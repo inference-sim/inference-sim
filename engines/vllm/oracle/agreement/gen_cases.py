@@ -92,6 +92,11 @@ def vllm_choices(src):
     out["quantization"] = list(typing.get_args(QuantizationMethods))
     out["speculative_method"] = list(typing.get_args(SpeculativeMethod))
     out["attention_backend"] = [m.name for m in AttentionBackendEnum]
+    # --moe-backend has no choice list since 9172ffc42e (#68968): its type is InTreeMoEBackend | str,
+    # the str for out-of-tree platforms' names (vllm/config/kernel.py:128-158@3b3ffc97); the in-tree
+    # literals are the values.
+    from vllm.config.kernel import InTreeMoEBackend
+    out.setdefault("moe_backend", [v for v in typing.get_args(InTreeMoEBackend) if v != "auto"])
     out.update(NUMERIC)
     missing = [o for o in OPTIONS if o not in out]
     if missing:

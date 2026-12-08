@@ -50,7 +50,7 @@ func TestThePlanStatesTheAll2AllBackendTheEngineRuns(t *testing.T) {
 	}
 }
 
-// vLLM refuses what bind_passthrough_all2all_backend refuses (vllm/config/kernel.py:206-227): a
+// vLLM refuses what bind_passthrough_all2all_backend refuses (vllm/config/kernel.py:206-227@3b3ffc97): a
 // FlashInfer MoE-EP backend beside an explicit all2all_backend, and passthrough beside any other MoE
 // backend. The lowering refuses both by name, citing vLLM's source, and builds the pairs vLLM
 // accepts; the note for a bound passthrough says the communication is inside the MoE kernel.

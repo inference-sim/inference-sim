@@ -183,3 +183,45 @@ func TestTheFirstCollectionEndsTheStartUpPolicy(t *testing.T) {
 		t.Errorf("memory limit %d after a collection, want none", got)
 	}
 }
+
+// A pool whose engine core schedules prefills every few steps (prefill_schedule_interval above 1) is a
+// limit the engine states on the reduced form (engine.ReducedFormLimit), whatever the loop: an open
+// loop opens the gap engine-reduced-form-limit and is answered by the event loop, so its figures are
+// run's. At interval 1 the reduced form answers the same open loop.
+func TestEstimateOpensTheFormLimitGapForAnOpenLoopAtAPrefillScheduleInterval(t *testing.T) {
+	scenarios, _, _ := kernelRepos(t)
+	body, err := os.ReadFile(scenarios + "/" + estDenseScenario)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const anchor = "      max_model_len: 32768\n"
+	if !strings.Contains(string(body), anchor) {
+		t.Fatalf("%s has no %q", estDenseScenario, anchor)
+	}
+	for _, interval := range []int{1, 8} {
+		dir := t.TempDir()
+		out := strings.Replace(string(body), anchor, anchor+"      prefill_schedule_interval: "+strconv.Itoa(interval)+"\n", 1)
+		if err := os.WriteFile(dir+"/"+estDenseScenario, []byte(out), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		args := estOpenLoop(10, 200, "--scenarios", dir)
+		stdout, stderr, err := blisLeg(t, "estimate", args...)
+		if err != nil {
+			t.Fatalf("interval %d: blis estimate: %v\n%s", interval, err, lastLines(stderr, 5))
+		}
+		est, gap := parseResult(t, stdout), openGapNamed(stderr)
+		if interval == 1 {
+			if gap != "" || est.Evaluator == nil || est.Evaluator.Form != result.FormReduced {
+				t.Errorf("interval 1: want the reduced form and no gap, got gap %q, %+v", gap, est.Evaluator)
+			}
+			continue
+		}
+		if gap != gapEngineFormLimit || est.Evaluator == nil || est.Evaluator.Form != result.FormTimed {
+			t.Fatalf("interval %d: want the gap %s and the timed form, got gap %q, %+v", interval, gapEngineFormLimit, gap, est.Evaluator)
+		}
+		run := legResult(t, "run", args)
+		if a, b := estFigure(t, run, "ttft_mean_ms"), estFigure(t, est, "ttft_mean_ms"); a != b {
+			t.Errorf("interval %d: ttft_mean_ms is %g by estimate and %g by run, which run the same loop", interval, b, a)
+		}
+	}
+}

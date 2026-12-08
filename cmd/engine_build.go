@@ -395,12 +395,12 @@ func setEngineFrontend(eng engine.Engine, version string) error {
 	fe, ok := eng.(coreengine.Frontender)
 	if !ok {
 		// SGLang has no such settings; the flags at their defaults state nothing to refuse.
-		if scenarioEngine.Kind == engineKindSGLang && rendererNumWorkers == 1 && apiServerCount == 0 {
+		if scenarioEngine.Kind == engineKindSGLang && rendererNumWorkers == defaultRendererNumWorkers && apiServerCount == 0 {
 			return nil
 		}
 		return fmt.Errorf("engine %s does not take API-server settings", version)
 	}
-	// An unstated count is vLLM's default for the balancing mode (serve.py:113-129): the ranks
+	// An unstated count is vLLM's default for the balancing mode (entrypoints/cli/serve.py:114-130@3b3ffc97): the ranks
 	// behind one endpoint, which is every rank of an internal balancer, a node's under hybrid, and
 	// one under external. The engine takes an unstated count as one client, so the host states it
 	// (the vLLM engine api_server_count: "a caller states the count it ran").
@@ -1052,7 +1052,7 @@ func hostOverheads(dcfg *sim.EngineDriverConfig, m latencyModel) {
 }
 
 // streamIntervalOf is the pool's engine.stream_interval, how many tokens the API server holds
-// before streaming them to the client (vllm/config/scheduler.py:284@0fda86a3), which the driver
+// before streaming them to the client (vllm/config/scheduler.py:313@3b3ffc97), which the driver
 // applies to the delivery of tokens. Zero, unstated, is vLLM's default of 1. A negative value never
 // gets here: the scenario's validation refuses it. A model that is not the engine's own reports
 // none.
@@ -1346,7 +1346,7 @@ func frontendConfigFromCLI() cengine.FrontendConfig {
 }
 
 // registerContractEngines registers the engine kind a contract-built release is built by:
-// the vLLM engine's translated v0.33.0 engine, with the latency kernel's step pricing and KV sizing
+// the vLLM engine's translated engine, with the latency kernel's step pricing and KV sizing
 // (its Register). It is the one place this binary links an engine the contract reaches;
 // later calls are no-ops.
 func registerContractEngines() { coreengine.Register() }

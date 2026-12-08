@@ -44,7 +44,7 @@ func pricedEverywhere(t *testing.T) (built int, coefficient, engine map[string]m
 			if err := os.WriteFile(filepath.Join(dir, "s.yaml"), []byte(body), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			r := Repos{Scenarios: dir, Data: d, Release: "0.33.0",
+			r := Repos{Scenarios: dir, Data: d, Release: testRelease,
 				Rules:      func(string) enginefacts.EngineRules { return inertRules{} },
 				DraftModel: noDrafter, Lower: func(in Inputs) (*plan.Lowered, error) {
 					return lowerTo(8192, 16, 0, func(l *plan.Lowered) {

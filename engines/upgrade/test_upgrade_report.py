@@ -249,6 +249,26 @@ class TestCitedFiles(unittest.TestCase):
         texts = {"core/y.go": "package y\n/* follows vllm/v1/worker/gpu_input_batch.py */\nvar s = \"vllm/in_a_string.py\"\n"}
         self.assertEqual(ur.cited_files(texts), {"vllm/v1/worker/gpu_input_batch.py": ["core/y.go"]})
 
+    def test_a_line_anchored_citation_in_a_string_is_read(self):
+        # A refusal or reason string cites upstream as path:lines(@rev); a bare path in a string is data.
+        texts = {"core/r.go": 'package r\nvar a = "refused (vllm/v1/a.py:42-46@v0.32.0)"\n'
+                              'var b = []string{"vllm/v1/b.py"}\nvar c = `see vllm/v1/c.py:7`\n'}
+        self.assertEqual(ur.cited_files(texts), {"vllm/v1/a.py": ["core/r.go"], "vllm/v1/c.py": ["core/r.go"]})
+
+    def test_go_files_outside_the_engine_directory_are_read_for_citations(self):
+        # The engine's cost model and the driver cite upstream too (substrate/kernel, sim): a git diff -M
+        # of the pin range found 23 changed files only those cite. They are keyed relative to the engine
+        # directory; the engine's own files keep their keys.
+        with tempfile.TemporaryDirectory() as repo:
+            for rel, text in {"engines/vllm/core/a.go": "// vllm/a.py\n", "substrate/kernel/b.go": "// vllm/b.py\n",
+                              "sim/c.go": "// vllm/c.py\n", "cmd/d.go": "// vllm/d.py\n", "docs/e.go": "// vllm/e.py\n"}.items():
+                os.makedirs(os.path.dirname(os.path.join(repo, rel)), exist_ok=True)
+                with open(os.path.join(repo, rel), "w") as f:
+                    f.write(text)
+            texts = ur.citing_sources(repo, os.path.join(repo, "engines", "vllm"))
+        self.assertEqual(ur.cited_files(texts), {"vllm/a.py": ["core/a.go"], "vllm/b.py": ["../../substrate/kernel/b.go"],
+                                                 "vllm/c.py": ["../../sim/c.go"], "vllm/d.py": ["../../cmd/d.go"]})
+
     def test_a_file_cited_by_its_new_name_after_a_rename_is_reported(self):
         # Review of #2780: changed_files holds the path at the pin; a comment may already name the new path.
         texts = {"core/z.go": "package z\n// see vllm/v1/kv_offload/async_lookup.py\n"}

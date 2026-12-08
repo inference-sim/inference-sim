@@ -1,16 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright contributors to the vLLM project
-// Derived from vllm/distributed/kv_transfer/kv_connector/v1/offloading/scheduler.py at vLLM v0.34.0+0fda86a35419 (0fda86a35419c9c70dbfada224c838c10fbb62ad).
+// Derived from vllm/distributed/kv_transfer/kv_connector/v1/offloading/scheduler.py at vLLM v0.35.0+3b3ffc977c2a (3b3ffc977c2acdaebfd3b02ac61ad88584266408).
 // Also vllm/distributed/kv_transfer/kv_connector/v1/offloading_connector.py (the scheduler-role
 // dispatch), offloading/common.py (TransferJob, OffloadingWorkerMetadata), offloading/config.py
 // (blocks_per_chunk) and vllm/v1/core/single_type_kv_cache_manager.py (the sliding window's
 // reachable_block_mask the store path calls).
 
 // Package offloading is the scheduler side of vLLM's OffloadingConnector
-// (vllm/distributed/kv_transfer/kv_connector/v1/offloading_connector.py:53@4ba787ec) over the CPU
-// tier: OffloadingConnectorScheduler (offloading/scheduler.py:563-2101) with
-// CPUOffloadingManager and its LRU policy (vllm/v1/kv_offload/cpu/manager.py:47,
-// cpu/policies/lru.py:16). It decides which prompt chunks a request finds offloaded (a hit
+// (vllm/distributed/kv_transfer/kv_connector/v1/offloading_connector.py:56@3b3ffc97) over the CPU
+// tier: OffloadingConnectorScheduler (offloading/scheduler.py:325-2075@3b3ffc97) with
+// CPUOffloadingManager and its LRU policy (vllm/v1/kv_offload/cpu/manager.py:63@3b3ffc97,
+// cpu/policies/lru.py:137@3b3ffc97). It decides which prompt chunks a request finds offloaded (a hit
 // loaded asynchronously into the request's blocks), which computed chunks are stored to the CPU
 // tier each step, which CPU chunks are evicted for them, and which in-flight jobs the worker
 // must flush first; it keeps the engine stepping while jobs are in flight. The worker, which
@@ -47,14 +47,14 @@ const (
 )
 
 // Group is one KV cache group as the connector sees it (GroupOffloadConfig,
-// offloading/scheduler.py:88-126): its block size, and for a sliding window the window and its
+// offloading/state.py:34-73@3b3ffc97): its block size, and for a sliding window the window and its
 // extra retained tokens.
 type Group struct {
 	BlockSize     int
 	Window        int // 0 is full attention
 	ExtraRetained int
 	// Mamba is a MambaSpec group with prefix caching (is_mamba_prefix_caching_group,
-	// offloading/scheduler.py:86-93, 265-267@v0.34.0). Its state is one chunk wide
+	// vllm/v1/core/kv_cache_utils.py:791-799@3b3ffc97, read as requires_cow_source at offloading/state.py:182@3b3ffc97). Its state is one chunk wide
 	// (get_sliding_window_size_in_chunks, offloading/config.py), so the lookup treats it as a window
 	// of one chunk, and its chunks are stored only from the KV cache manager's boundary-state
 	// hand-offs (requires_cow_source), never from the request's block table.
@@ -62,41 +62,37 @@ type Group struct {
 }
 
 // Config is the connector's configuration (SchedulerOffloadConfig.from_spec,
-// offloading/scheduler.py:176-344, over CPUOffloadingSpec).
+// offloading/state.py:129-256@3b3ffc97, over CPUOffloadingSpec).
 type Config struct {
 	// Groups are the offloaded KV cache groups, in the order the connector keeps them.
 	Groups []Group
 	// KVGroups is the engine's KV cache group id of each offloaded group, so Groups[i] is group
 	// KVGroups[i] of the blocks the scheduler passes. vLLM offloads only the prefix-cacheable groups
-	// (get_offloading_group_ids, vllm/distributed/kv_transfer/kv_connector/v1/offloading/config.py:38-45
-	// at v0.33.0), so a model with a ring or a bounded-replay window (DeepSeek V4.1) offloads some of
+	// (get_offloading_group_ids, offloading/config.py:38-45@3b3ffc97),
+	// so a model with a ring or a bounded-replay window (DeepSeek V4.1) offloads some of
 	// its groups. nil is every group, in order.
 	KVGroups []int
-	// BlocksPerChunk is blocks_per_chunk (offloading/config.py:98-134); 0 means 1.
+	// BlocksPerChunk is blocks_per_chunk (offloading/config.py:107-145@3b3ffc97); 0 means 1.
 	BlocksPerChunk int
 	// TokensPerHash is the scheduler's hash block size.
 	TokensPerHash int
 	// NumChunks is the CPU tier's capacity in chunks (NumChunks).
 	NumChunks int
-	// OffloadPromptOnly is offload_prompt_only (vllm/v1/kv_offload/base.py:617-623, default true).
+	// OffloadPromptOnly is offload_prompt_only (vllm/v1/kv_offload/base.py:877-883@3b3ffc97, default true).
 	OffloadPromptOnly bool
 	// PrefixCaching is enable_prefix_caching: with it, a chunk being loaded is tracked so a
-	// second request does not load it again (scheduler.py:619-621).
+	// second request does not load it again (offloading/scheduler.py:413-415@3b3ffc97).
 	PrefixCaching bool
-	// Workers is num_workers, the engine's world size (scheduler.py:335); 0 means 1. A job is
-	// pending on every worker until each reports it (TransferJobStatus.pending_count, :76-78).
+	// Workers is num_workers, the engine's world size (offloading/state.py:234@3b3ffc97); 0 means 1. A job is
+	// pending on every worker until each reports it (TransferJobStatus.pending_count,
+	// offloading/common.py:74-76@3b3ffc97).
 	Workers int
-	// EagleGroups flags each group that holds a drafter's layers with the drafter's block drop on
-	// (is_eagle_group, offloading/scheduler.py:115, :208-239, :265@4ba787ec, with use_eagle_block_drop at
-	// config/speculative.py:2122-2149): its trailing chunk is volatile while
-	// decoding and a hit on it peeks one chunk past the boundary. nil is none.
-	EagleGroups []bool
 	// RetentionInterval is prefix_cache_retention_interval: nil is dense retention, 0 vLLM's default
 	// for a model with Mamba groups. Only the shared-prefix junction reads it here; New refuses a
 	// value beside a sliding-window group, whose store mask it changes (reachable_block_mask).
 	RetentionInterval *int
 	// Manager builds the OffloadingManager over the CPU tier: TieringOffloadingSpec's
-	// TieringOffloadingManager with its secondary tiers (vllm/v1/kv_offload/tiering/spec.py@4ba787ec).
+	// TieringOffloadingManager with its secondary tiers (vllm/v1/kv_offload/tiering/spec.py@3b3ffc97).
 	// nil is the CPU tier alone (CPUOffloadingSpec, or TieringOffloadingSpec with no secondary tier).
 	Manager func(cpu *CPUPrimary) (Manager, error)
 }
@@ -117,7 +113,6 @@ func selected[T any](cfg Config, per []T) []T {
 // groupCfg is GroupOffloadConfig with its derived sizes.
 type groupCfg struct {
 	Group
-	eagle          bool
 	tokensPerChunk int
 	hashesPerChunk int
 	// windowChunks is sliding_window_size_in_chunks; 0 for full attention.
@@ -126,7 +121,7 @@ type groupCfg struct {
 
 func (g groupCfg) sliding() bool { return g.Window > 0 || g.Mamba }
 
-// loadWindowChunks is load_window_size_in_chunks (scheduler.py:109-126).
+// loadWindowChunks is load_window_size_in_chunks (offloading/state.py:55-73@3b3ffc97).
 func (g groupCfg) loadWindowChunks(numTokens int) int {
 	if !g.sliding() {
 		return 0
@@ -139,7 +134,7 @@ func (g groupCfg) loadWindowChunks(numTokens int) int {
 	return max(g.windowChunks, cdiv(g.Window-1+g.ExtraRetained+right, g.tokensPerChunk))
 }
 
-// Job is a TransferJob (offloading/common.py:53-63): one load or store between the GPU blocks
+// Job is a TransferJob (offloading/common.py:54-67@3b3ffc97): one load or store between the GPU blocks
 // and the CPU chunks.
 type Job struct {
 	ID    int
@@ -149,18 +144,18 @@ type Job struct {
 	CPU []int
 	// GPU are the GPU block ids, GroupSizes how many belong to each group in order, and
 	// BlockIndices each group's first block's index in the request (GPULoadStoreSpec,
-	// vllm/v1/kv_offload/base.py:438-469).
+	// vllm/v1/kv_offload/base.py:615-646@3b3ffc97).
 	GPU, GroupSizes, BlockIndices []int
 }
 
-// Meta is OffloadingConnectorMetadata (offloading/common.py:66-72): the step's jobs, each
+// Meta is OffloadingConnectorMetadata (offloading/common.py:93-100@3b3ffc97): the step's jobs, each
 // ordered by job id, and the in-flight jobs the worker must wait for before the step runs.
 type Meta struct {
 	Loads, Stores []Job
 	Flush         []int
 }
 
-// jobStatus is TransferJobStatus (scheduler.py:71-85).
+// jobStatus is TransferJobStatus (offloading/common.py:70-90@3b3ffc97).
 type jobStatus struct {
 	req      string
 	pending  int
@@ -168,16 +163,18 @@ type jobStatus struct {
 	store    bool
 	deferred []int // deferred_fence_block_ids
 	fenced   []int // fenced_block_ids
+	// failed is a job a worker reported in failed_jobs (fa3b9d1377 #69962).
+	failed bool
 }
 
-// groupState is RequestGroupState (scheduler.py:347-355).
+// groupState is RequestGroupState (offloading/state.py:305-315@3b3ffc97).
 type groupState struct {
 	keys       []Key
 	blockIDs   []int
 	nextStored int
 }
 
-// reqState is RequestOffloadState (scheduler.py:358-501).
+// reqState is RequestOffloadState (offloading/state.py:317-452@3b3ffc97).
 type reqState struct {
 	req      *sched.Request
 	access   *Access
@@ -187,15 +184,19 @@ type reqState struct {
 	signaled bool
 	// policy is offloading_context.policy, the manager's answer to on_new_request.
 	policy Policy
-	// scheduled is whether a step has scheduled the request, so the next is not its first.
-	scheduled bool
 	// maxLoad and maxOffload are the request's max_load_tokens and max_offload_tokens
-	// (kv_transfer_params, scheduler.py:383-410@4ba787ec); -1 is unstated.
+	// (kv_transfer_params, offloading/state.py:371-395@3b3ffc97); -1 is unstated.
 	maxLoad, maxOffload int
 	// loadRanges are load_key_ranges: each loaded key with the token range it covers.
 	loadRanges []loadRange
 	// memo is the last answer of lookupComplete and the inputs it was computed from.
 	memo lookupMemo
+	// loadSources are load_sources: the committed hit's keys with the tier each comes from
+	// (commit_hits, cc5f57ab40 #70759).
+	loadSources map[Key]string
+	// loadFailed is load_failed: a load of the request failed, so it never loads from the
+	// offloaded cache again (fa3b9d1377 #69962).
+	loadFailed bool
 }
 
 // lookupMemo is a request's last lookupComplete answer with everything the answer depends on:
@@ -213,13 +214,13 @@ type lookupMemo struct {
 	deferred         bool
 }
 
-// loadRange is one entry of load_key_ranges (scheduler.py:1440-1458@4ba787ec).
+// loadRange is one entry of load_key_ranges (scheduler.py:1382-1398@3b3ffc97).
 type loadRange struct {
 	lo, hi int
 	key    Key
 }
 
-// LookupResult is LookupResult (vllm/v1/kv_offload/base.py:155-161@0fda86a3).
+// LookupResult is LookupResult (vllm/v1/kv_offload/base.py:168-174@3b3ffc97).
 type LookupResult int
 
 const (
@@ -232,7 +233,7 @@ const (
 	Retry
 )
 
-// Policy is OffloadPolicy (base.py:174-181@0fda86a3).
+// Policy is OffloadPolicy (base.py:187-194@3b3ffc97).
 type Policy int
 
 const (
@@ -242,38 +243,60 @@ const (
 	RequestLevel
 )
 
-// ScheduleEnd is ScheduleEndContext (base.py:188-194@0fda86a3): the requests a step scheduled
-// for the first time, and those it preempted.
+// ScheduleEnd is ScheduleEndContext (base.py:201-207@3b3ffc97): the requests a step scheduled
+// for the first time, those it preempted, and those whose committed plan must keep its pins
+// (live_plan_req_ids, 025fef082a #71363).
 type ScheduleEnd struct {
-	NewReqIDs, PreemptedReqIDs []string
+	NewReqIDs, PreemptedReqIDs, LivePlanReqIDs []string
 }
 
-// Manager is the OffloadingManager (vllm/v1/kv_offload/base.py:283-505@4ba787ec) as the
-// connector's scheduler side calls it (offloading/scheduler.py@4ba787ec). The CPU tier is one
-// (the default); TieringOffloadingManager, which fronts the CPU tier with secondary tiers, is
-// another, supplied through Config.Manager. Every call about one request gets that request's
-// Access.
+// StoreOutput is PrepareStoreOutput (vllm/v1/kv_offload/base.py@3b3ffc97): the keys stored, the
+// chunk ids they are stored to, the keys evicted for room, and the offered keys the manager could
+// not take now (keys_to_retry, e72fc9ae50 #66719), which the connector offers again.
+type StoreOutput struct {
+	Stored   []Key
+	ChunkIDs []int
+	Evicted  []Key
+	Retry    []Key
+}
+
+// Transfer is CompletedTransfer (vllm/v1/kv_offload/base.py@3b3ffc97): a load (Store false) or a
+// store of one request's keys that every worker finished, and whether it succeeded.
+type Transfer struct {
+	Keys    []Key
+	Access  *Access
+	Store   bool
+	Success bool
+}
+
+// Manager is the OffloadingManager (vllm/v1/kv_offload/base.py@3b3ffc97) as the connector's
+// scheduler side calls it (offloading/scheduler.py@3b3ffc97). The CPU tier is one (the default);
+// TieringOffloadingManager, which fronts the CPU tier with secondary tiers, is another, supplied
+// through Config.Manager. Every call about one request gets that request's Access.
 type Manager interface {
 	// OnNewRequest is on_new_request: how the request's chunks are offloaded.
 	OnNewRequest(a *Access) Policy
 	Lookup(k Key, a *Access) LookupResult
-	// LoadSource is get_load_source, asked only of a key whose lookup was a hit: the
-	// CacheHitSource member's name (vllm/v1/metrics/cache_hit_source.py@4ba787ec), as HOST, of the
-	// tier it came from.
-	LoadSource(k Key, a *Access) string
+	// CommitHits is commit_hits (cc5f57ab40 #70759): the keys a load will read are committed, each
+	// with the CacheHitSource member's name (vllm/v1/metrics/cache_hit_source.py@3b3ffc97) of the
+	// tier it comes from; ok false (None) when they cannot all be served. An empty commit releases
+	// whatever an earlier commit of the request took.
+	CommitHits(keys []Key, a *Access) (sources map[Key]string, ok bool)
 	PrepareLoad(keys []Key, a *Access) []int
-	CompleteLoad(keys []Key, a *Access)
-	PrepareStore(keys []Key, a *Access) (stored []Key, chunkIDs []int, evicted []Key, ok bool)
-	CompleteStore(keys []Key, a *Access, success bool)
+	// PrepareStore is prepare_store with the ON_COMPUTE trigger; ok false is None.
+	PrepareStore(keys []Key, a *Access) (out StoreOutput, ok bool)
+	// OnStepEnd is on_step_end (2bb7eba339 #70192): the transfers the workers finished this step, in
+	// the order they completed; it answers StepResult.pending, whether the engine must keep stepping
+	// for the manager's own work.
+	OnStepEnd(ts []Transfer) (pending bool)
 	OnRequestFinished(a *Access)
-	// OnScheduleEnd is on_schedule_end, the last manager call of each step.
-	OnScheduleEnd(e ScheduleEnd)
-	// HasPendingWork is has_pending_work: while true the engine keeps stepping with no request.
-	HasPendingWork() bool
+	// OnScheduleEnd is on_schedule_end, the last manager call of each step; it answers the same
+	// pending flag.
+	OnScheduleEnd(e ScheduleEnd) (pending bool)
 }
 
 // cpuTier is the CPU tier as the connector's Manager (CPUOffloadingManager,
-// vllm/v1/kv_offload/cpu/manager.py@4ba787ec): each method is the cpuManager method it names. It
+// vllm/v1/kv_offload/cpu/manager.py@3b3ffc97): each method is the cpuManager method it names. It
 // never answers Retry, offloads at chunk level, and keeps no work of its own.
 type cpuTier struct{ m *cpuManager }
 
@@ -292,18 +315,43 @@ func (c cpuTier) Lookup(k Key, _ *Access) LookupResult {
 	return Miss
 }
 
-func (c cpuTier) LoadSource(Key, *Access) string { return c.m.loadSource() }
+func (c cpuTier) CommitHits(keys []Key, _ *Access) (map[Key]string, bool) {
+	src, ok := c.m.commitHits(keys)
+	if !ok {
+		return nil, false
+	}
+	out := make(map[Key]string, len(keys))
+	for _, k := range keys {
+		out[k] = src
+	}
+	return out, true
+}
+
 func (c cpuTier) PrepareLoad(keys []Key, a *Access) []int {
-	return c.m.prepareLoad(keys, a.a)
+	return c.m.prepareLoad(keys, a.a, true)
 }
-func (c cpuTier) CompleteLoad(keys []Key, _ *Access) { c.m.completeLoad(keys) }
-func (c cpuTier) PrepareStore(keys []Key, a *Access) (stored []Key, chunkIDs []int, evicted []Key, ok bool) {
-	return c.m.prepareStore(keys, a.a)
+
+func (c cpuTier) PrepareStore(keys []Key, a *Access) (StoreOutput, bool) {
+	o, ok := c.m.prepareStore(keys, a.a, true)
+	return StoreOutput{Stored: o.stored, ChunkIDs: o.chunkIDs, Evicted: o.evicted, Retry: o.retry}, ok
 }
-func (c cpuTier) CompleteStore(keys []Key, _ *Access, success bool) { c.m.completeStore(keys, success) }
-func (c cpuTier) OnRequestFinished(a *Access)                       { c.m.requestFinished(a.a) }
-func (c cpuTier) OnScheduleEnd(ScheduleEnd)                         {}
-func (c cpuTier) HasPendingWork() bool                              { return c.m.hasPendingWork() }
+
+func (c cpuTier) OnStepEnd(ts []Transfer) bool {
+	c.m.onStepEnd(internalTransfers(ts))
+	return false
+}
+
+func (c cpuTier) OnRequestFinished(a *Access)    { c.m.requestFinished(a.a) }
+func (c cpuTier) OnScheduleEnd(ScheduleEnd) bool { return false }
+
+// internalTransfers is the transfers as the CPU manager reads them.
+func internalTransfers(ts []Transfer) []transfer {
+	out := make([]transfer, len(ts))
+	for i, t := range ts {
+		out[i] = transfer{keys: t.Keys, store: t.Store, success: t.Success}
+	}
+	return out
+}
 
 // Scheduler is OffloadingConnectorScheduler for one engine.
 type Scheduler struct {
@@ -326,6 +374,9 @@ type Scheduler struct {
 	jobCounter int
 	jobs       map[int]*jobStatus
 	pendingOf  map[int]map[int]bool // _block_id_to_pending_jobs
+	// managerPending is _manager_results.pending: the manager's last answer from on_schedule_end or
+	// on_step_end, true until the first, so the engine steps once to ask (scheduler.py:242-265@3b3ffc97).
+	managerPending bool
 }
 
 // New builds the connector's scheduler side.
@@ -348,7 +399,8 @@ func New(cfg Config) (*Scheduler, error) {
 		}
 	}
 	s := &Scheduler{cfg: cfg, manager: mgr, cpu: cpu, reqs: map[string]*reqState{},
-		flush: map[int]bool{}, allocated: map[int]bool{}, jobs: map[int]*jobStatus{}, pendingOf: map[int]map[int]bool{}}
+		flush: map[int]bool{}, allocated: map[int]bool{}, jobs: map[int]*jobStatus{}, pendingOf: map[int]map[int]bool{},
+		managerPending: true}
 	if cfg.PrefixCaching {
 		s.loading = &keySet{m: map[Key]bool{}}
 	}
@@ -368,14 +420,14 @@ func New(cfg Config) (*Scheduler, error) {
 	for _, g := range cfg.Groups {
 		// Groups of several block sizes are accepted. The paths the earlier refusal named, the
 		// partial-tail hand-off and the Mamba alignment, are reached only through a Mamba group in
-		// align mode (supports_partial_tail needs has_partial_recurrent_group, scheduler.py:288-307
-		// and resolve_mamba_align_size, :148-165, @4ba787ec), and this port has neither. A connector
+		// align mode (supports_partial_tail needs has_partial_recurrent_group, offloading/state.py:186-208@3b3ffc97
+		// and resolve_mamba_align_size, state.py:76-95@3b3ffc97), and this port has neither. A connector
 		// whose groups are attention and sliding-window groups of their own block sizes (DeepSeek V4,
 		// MiniMax-M3.1-Flash) runs the same code each group already runs alone: tokens_per_chunk,
 		// hashes_per_chunk and the window are per group, and alignment_tokens is the full-attention
 		// groups' single chunk size, taken below. Not diff-tested against vLLM's oracle.
 		if g.Mamba && g.BlockSize > cfg.TokensPerHash && cfg.BlocksPerChunk == 1 {
-			// supports_partial_tail (offloading/scheduler.py:273-292@v0.34.0): a Mamba block larger than the
+			// supports_partial_tail (offloading/state.py:186-208@3b3ffc97): a Mamba block larger than the
 			// hash block makes the connector look up and store a state inside a block, which needs the
 			// KV cache manager's fine-grained partial hash hits and copy-on-write hand-off
 			// (kv/mamba_manager_align.go refuses a group whose block exceeds the hash block).
@@ -389,7 +441,6 @@ func New(cfg Config) (*Scheduler, error) {
 				cfg.TokensPerHash, BlockSizeIssue)
 		}
 		gc := groupCfg{Group: g, tokensPerChunk: g.BlockSize * cfg.BlocksPerChunk}
-		gc.eagle = len(s.groups) < len(cfg.EagleGroups) && cfg.EagleGroups[len(s.groups)]
 		gc.hashesPerChunk = gc.tokensPerChunk / cfg.TokensPerHash
 		if g.Mamba {
 			// get_sliding_window_size_in_chunks: a Mamba state is one chunk.
@@ -399,14 +450,14 @@ func New(cfg Config) (*Scheduler, error) {
 				return nil, errors.New("offloading: a Mamba group states no window")
 			}
 		} else if g.Window > 0 {
-			// get_sliding_window_size_in_chunks (scheduler.py:129-140).
+			// get_sliding_window_size_in_chunks (offloading/config.py:48-61@3b3ffc97).
 			gc.windowChunks = max(cdiv(g.Window, gc.tokensPerChunk), cdiv(g.Window-1+g.ExtraRetained, gc.tokensPerChunk))
 		} else {
 			fullChunk[gc.tokensPerChunk] = true
 		}
 		s.groups = append(s.groups, gc)
 	}
-	// alignment_tokens (scheduler.py:194-222).
+	// alignment_tokens (offloading/state.py:140-160@3b3ffc97).
 	if len(fullChunk) == 1 {
 		for t := range fullChunk {
 			s.alignment = t
@@ -416,11 +467,11 @@ func New(cfg Config) (*Scheduler, error) {
 			s.alignment = max(s.alignment, g.tokensPerChunk)
 		}
 	}
-	// resolve_mamba_align_size (scheduler.py:138-156): the Mamba groups agree on one chunk size,
+	// resolve_mamba_align_size (offloading/state.py:76-95@3b3ffc97): the Mamba groups agree on one chunk size,
 	// which the hit window is rounded down to.
 	if len(mambaChunks) > 1 {
 		return nil, fmt.Errorf("offloading: Mamba groups of several chunk sizes (%v) are not modelled: vLLM asserts they agree "+
-			"(resolve_mamba_align_size, scheduler.py:154)", mambaChunks)
+			"(resolve_mamba_align_size, offloading/state.py:93@3b3ffc97)", mambaChunks)
 	}
 	for t := range mambaChunks {
 		s.mambaAlign = t
@@ -439,16 +490,16 @@ func New(cfg Config) (*Scheduler, error) {
 // Options are the kv_connector_extra_config keys and engine settings Check refuses beside the
 // OffloadingConnector, with the vLLM code each would reach.
 type Options struct {
-	// SpecName is spec_name (vllm/v1/kv_offload/factory.py:31, default CPUOffloadingSpec).
+	// SpecName is spec_name (vllm/v1/kv_offload/factory.py:31@3b3ffc97, default CPUOffloadingSpec).
 	SpecName string
-	// SecondaryTiers is len(secondary_tiers) (vllm/v1/kv_offload/tiering/spec.py:285).
+	// SecondaryTiers is len(secondary_tiers) (vllm/v1/kv_offload/tiering/spec.py:367@3b3ffc97).
 	SecondaryTiers int
 	// Manager is whether the caller supplies Config.Manager, the TieringOffloadingManager that
 	// builds the secondary tiers; the caller builds or refuses each by its type.
 	Manager bool
-	// EvictionPolicy is eviction_policy (cpu/spec.py:131, default lru).
+	// EvictionPolicy is eviction_policy (cpu/spec.py:238@3b3ffc97, default lru).
 	EvictionPolicy string
-	// StoreThreshold is store_threshold (cpu/spec.py:139, default 0).
+	// StoreThreshold is store_threshold (cpu/spec.py:139@3b3ffc97, default 0).
 	StoreThreshold int
 	// RetentionInterval is prefix_cache_retention_interval; nil is dense retention.
 	RetentionInterval *int
@@ -457,30 +508,31 @@ type Options struct {
 // Check refuses a configuration this package does not model, naming the vLLM code it would
 // reach. TieringOffloadingSpec with no secondary tiers is the CPU tier: its manager forwards every
 // call the connector's scheduler side makes to its CPU primary tier, a CPUOffloadingManager with
-// the same policy (vllm/v1/kv_offload/tiering/manager.py:396-417, 569-661, 736-781, 843-873,
-// 912-921@5df63a72), which is what this package models.
+// the same policy: a primary miss has no secondary tier to try (lookup, commit_hits, prepare_load,
+// prepare_store, vllm/v1/kv_offload/tiering/manager.py:901-991, 994-1057, 1269-1293,
+// 1309-1380@3b3ffc97), which is what this package models.
 func Check(o Options) error {
 	switch {
 	case o.SpecName != "" && o.SpecName != "CPUOffloadingSpec" && o.SpecName != "TieringOffloadingSpec":
 		return fmt.Errorf("offloading: spec_name %q is not modelled; CPUOffloadingSpec and TieringOffloadingSpec are (%s)", o.SpecName, Issue)
 	case o.SecondaryTiers > 0 && !o.Manager:
-		// The secondary tiers' lookups, stores and promotions (tiering/manager.py@4ba787ec) run in
+		// The secondary tiers' lookups, stores and promotions (tiering/manager.py@3b3ffc97) run in
 		// the TieringOffloadingManager the caller supplies (Config.Manager), which builds or
 		// refuses each tier by its type. Without one only the CPU primary tier is modelled
 		// (https://github.com/inference-sim/inference-sim/issues/2621).
 		return fmt.Errorf("offloading: TieringOffloadingSpec with %d secondary tier(s) is not modelled, only its CPU "+
 			"primary tier (https://github.com/inference-sim/inference-sim/issues/2621)", o.SecondaryTiers)
 	case o.EvictionPolicy != "" && o.EvictionPolicy != "lru":
-		// ARC (cpu/policies/arc.py:16) is https://github.com/inference-sim/inference-sim/issues/2481.
+		// ARC (cpu/policies/arc.py:26@3b3ffc97) is https://github.com/inference-sim/inference-sim/issues/2481.
 		return fmt.Errorf("offloading: eviction_policy %q is not modelled, only lru "+
 			"(https://github.com/inference-sim/inference-sim/issues/2481)", o.EvictionPolicy)
 	case o.StoreThreshold >= 2:
-		// The admission tracker (cpu/manager.py:123-142, 272-281); TieringOffloadingSpec refuses
-		// it itself (tiering/spec.py:340-343).
+		// The admission tracker (cpu/manager.py:152-178, 363-372@3b3ffc97); TieringOffloadingSpec
+		// refuses it itself (tiering/spec.py:441-444@3b3ffc97).
 		return fmt.Errorf("offloading: store_threshold %d is not modelled (%s)", o.StoreThreshold, Issue)
 	case o.RetentionInterval != nil:
-		// Sparse retention (reachable_block_mask with retention_interval, single_type_kv_cache_manager.
-		// py:1093-1131; scheduler.py:1608-1612) is https://github.com/inference-sim/inference-sim/issues/2597.
+		// Sparse retention (reachable_block_mask with retention_interval, single_type_kv_cache_manager.py:1269-1309@3b3ffc97;
+		// store_triggers/candidates.py:77-84@3b3ffc97) is https://github.com/inference-sim/inference-sim/issues/2597.
 		return fmt.Errorf("offloading: prefix_cache_retention_interval %d is not modelled, only dense retention "+
 			"(https://github.com/inference-sim/inference-sim/issues/2597)", *o.RetentionInterval)
 	}
@@ -488,7 +540,7 @@ func Check(o Options) error {
 }
 
 // ConnectorModels states what the connector is diff-tested beside (sched.Capabilities): several
-// KV cache groups (it is SupportsHMA, offloading_connector.py:53), the batch queue and drafters
+// KV cache groups (it is SupportsHMA, offloading_connector.py:56@3b3ffc97), the batch queue and drafters
 // (oracle/run_offloading.py run_queued; fuzz seeds 60000+).
 func (s *Scheduler) ConnectorModels() sched.Capabilities {
 	return sched.Capabilities{HybridGroups: true, ConcurrentBatches: true, Drafters: true, PackedGroups: true,
@@ -509,7 +561,7 @@ func (s *Scheduler) ReadsBoundaryStates() bool {
 // LoadedGroups implements sched.GroupLoader: the offloading connector states no
 // get_loaded_kv_cache_group_ids of its own, so its load restores the prefix-cacheable groups
 // (KVConnectorBase_V1.get_loaded_kv_cache_group_ids, vllm/distributed/kv_transfer/kv_connector/v1/
-// base.py:505-515@4ba787ec), which are the groups it offloads: a bounded-replay window is never one.
+// base.py:597-607@3b3ffc97), which are the groups it offloads: a bounded-replay window is never one.
 func (s *Scheduler) LoadedGroups(_ *sched.Request, all []int) []int {
 	if s.cfg.KVGroups == nil {
 		return all
@@ -517,7 +569,7 @@ func (s *Scheduler) LoadedGroups(_ *sched.Request, all []int) []int {
 	return append([]int(nil), s.cfg.KVGroups...)
 }
 
-// RequiresKVDelivery is requires_kv_delivery (offloading_connector.py:72-76): a best-effort
+// RequiresKVDelivery is requires_kv_delivery (offloading_connector.py:76-80@3b3ffc97): a best-effort
 // cache, false.
 func (s *Scheduler) RequiresKVDelivery() bool { return false }
 
@@ -527,7 +579,8 @@ func (s *Scheduler) newJob() int {
 	return id
 }
 
-// updateKeys is update_offload_keys (scheduler.py:420-437): each group's keys for every whole
+// updateKeys is RequestGroupState.offload_keys, which vLLM derives lazily from the request's hashes
+// (_ChunkKeys, offloading/state.py:257-302, 353-368@3b3ffc97): each group's keys for every whole
 // chunk of the request's hashes, with the key's end position.
 func (s *Scheduler) updateKeys(st *reqState) {
 	hs := st.req.BlockHashes()
@@ -543,7 +596,8 @@ func (s *Scheduler) updateKeys(st *reqState) {
 
 // SetRequestParams states a request's kv_transfer_params (Request.kv_transfer_params) before it is
 // added to the scheduler: the connector reads max_load_tokens and max_offload_tokens from them
-// (scheduler.py:383-410@4ba787ec) and hands them to the manager's tiers (ReqContext).
+// (offloading/state.py:371-395@3b3ffc97, get_max_offload_tokens at kv_connector/utils.py:82-91@3b3ffc97)
+// and hands them to the manager's tiers (ReqContext).
 func (s *Scheduler) SetRequestParams(id string, params map[string]any) {
 	if s.params == nil {
 		s.params = map[string]map[string]any{}
@@ -553,7 +607,7 @@ func (s *Scheduler) SetRequestParams(id string, params map[string]any) {
 
 // tokenLimit is a request's max_load_tokens or max_offload_tokens: the stated value when it is a
 // non-negative int, else -1 (a negative value, or one that is not an int, is ignored with a
-// warning, scheduler.py:385-410@4ba787ec). A JSON number is an int when it has no fraction or
+// warning, offloading/state.py:373-395@3b3ffc97 and kv_connector/utils.py:82-91@3b3ffc97). A JSON number is an int when it has no fraction or
 // exponent, as Python's json.loads reads it.
 func tokenLimit(params map[string]any, key string) int {
 	switch v := params[key].(type) {
@@ -573,7 +627,7 @@ func tokenLimit(params map[string]any, key string) int {
 	return -1
 }
 
-// OnNewRequest is on_new_request (scheduler.py:1197-1208@4ba787ec): the manager's
+// OnNewRequest is on_new_request (scheduler.py:1012-1032@3b3ffc97): the manager's
 // on_new_request, whose answer is the request's offload policy.
 func (s *Scheduler) OnNewRequest(r *sched.Request) {
 	a := newAccess(r.ID)
@@ -594,14 +648,15 @@ func (s *Scheduler) MatchedTokens(r *sched.Request, local int) (int, bool) {
 	return n, async
 }
 
-// MatchedTokensOrDefer is get_num_new_matched_tokens (scheduler.py:1039-1097): the offloaded
+// MatchedTokensOrDefer is get_num_new_matched_tokens (offloading/scheduler.py:1034-1113@3b3ffc97): the offloaded
 // tokens beyond the local hit, loaded asynchronously; deferred while the request has jobs in
 // flight or a hit chunk is still being loaded for another request.
 func (s *Scheduler) MatchedTokensOrDefer(r *sched.Request, local int) (int, bool, bool) {
 	st := s.reqs[r.ID]
 	for _, gs := range st.groups {
 		gs.blockIDs = gs.blockIDs[:0]
-		// Restarting at token 0: every chunk is offered again (:1243-1245@4ba787ec).
+		// Restarting at token 0: every chunk is offered again (get_num_new_matched_tokens'
+		// on_request_restarted, offloading/scheduler.py:1068-1069@3b3ffc97 and store_triggers/on_compute.py:74-77@3b3ffc97).
 		gs.nextStored = 0
 	}
 	if len(st.jobs) > 0 {
@@ -609,15 +664,56 @@ func (s *Scheduler) MatchedTokensOrDefer(r *sched.Request, local int) (int, bool
 	}
 	s.updateKeys(st)
 	st.localHit = local
+	if st.loadFailed {
+		// skip_reading_external_kv / load_failed (scheduler.py:1080-1090@3b3ffc97): no hit.
+		return 0, false, false
+	}
 	n, deferred, boundary := s.lookupComplete(st)
 	if deferred {
 		return 0, false, true
+	}
+	if n > 0 {
+		n = s.commitLoad(st, n)
 	}
 	s.registerSharedPrefixJunction(st, boundary, n)
 	return n, n > 0, false
 }
 
-// prefixLookup is _maximal_prefix_lookup (scheduler.py:435-465@0fda86a3): the leading run of
+// commitLoad is _commit_load (scheduler.py:1116-1139@3b3ffc97): the keys the load reads are
+// committed (commit_hits); a refused commit is no hit.
+func (s *Scheduler) commitLoad(st *reqState, hit int) int {
+	keys := s.keysToCommit(st, st.localHit+hit)
+	if len(keys) == 0 {
+		return 0
+	}
+	sources, ok := s.manager.CommitHits(keys, st.access)
+	if !ok {
+		st.loadSources = nil
+		return 0
+	}
+	st.loadSources = sources
+	return hit
+}
+
+// keysToCommit is _keys_to_commit (scheduler.py:1141-1166@3b3ffc97): each group's keys from the
+// local hit's chunk, a sliding group's only within its load window, up to cached tokens.
+func (s *Scheduler) keysToCommit(st *reqState, cached int) []Key {
+	var keys []Key
+	for gi, g := range s.groups {
+		start := st.localHit / g.tokensPerChunk
+		n := cdiv(cached, g.tokensPerChunk)
+		if g.sliding() {
+			start = max(start, n-g.loadWindowChunks(cached))
+		}
+		gk := st.groups[gi].keys
+		for c := start; c < n && c < len(gk); c++ {
+			keys = append(keys, gk[c])
+		}
+	}
+	return keys
+}
+
+// prefixLookup is _maximal_prefix_lookup (scheduler.py:549-579@3b3ffc97): the leading run of
 // hits; deferred if one is still being stored (HIT_PENDING) or the manager has not resolved one
 // (RETRY). A RETRY is not a hit, and the scan goes on past it, so the manager is asked about
 // every key up to the first miss and can start each one's lookup.
@@ -639,7 +735,7 @@ func (s *Scheduler) prefixLookup(keys []Key, a *Access) (int, bool) {
 	return n, deferred
 }
 
-// windowLookup is _sliding_window_lookup (scheduler.py:467-509@0fda86a3): scanning from the
+// windowLookup is _sliding_window_lookup (scheduler.py:581-623@3b3ffc97): scanning from the
 // end, the end index of the last run of window consecutive hits, the first run allowed a larger
 // window; deferred when a pending chunk is in the run found, or when the manager answered RETRY
 // for any key scanned. A RETRY breaks the run as a miss does, and the scan goes on past it.
@@ -674,8 +770,9 @@ func (s *Scheduler) windowLookup(keys []Key, window, initial int, a *Access) (in
 	return run, pending || retry
 }
 
-// lookupComplete is _lookup_complete_chunks (scheduler.py:752-952) without an external bound
-// (max_num_new_tokens); max_load_tokens bounds the hit (:866-871, 915-920). With the CPU tier as
+// lookupComplete is _lookup_complete_chunks (offloading/scheduler.py:625-828@3b3ffc97) without an
+// external bound (max_num_new_tokens); max_load_tokens bounds the hit (offloading/scheduler.py:653-657,
+// 696-699@3b3ffc97). With the CPU tier as
 // the manager, whose lookups read only its chunks, an answer is reused while its inputs are
 // unchanged (lookupMemo). Any other manager is asked every time, since its lookups can start work.
 func (s *Scheduler) lookupComplete(st *reqState) (hit int, deferred bool, faBoundary int) {
@@ -759,7 +856,7 @@ func (s *Scheduler) scanComplete(st *reqState) (hit int, deferred bool, faBounda
 		maxHit--
 	}
 	if len(s.swa) > 0 && s.mambaAlign > 0 {
-		// Constrain the hit window to the Mamba chunk (scheduler.py:937-941@v0.34.0).
+		// Constrain the hit window to the Mamba chunk (scheduler.py:658-662@3b3ffc97).
 		maxHit -= maxHit % s.mambaAlign
 	}
 	hitTokens := 0
@@ -767,9 +864,6 @@ func (s *Scheduler) scanComplete(st *reqState) (hit int, deferred bool, faBounda
 	// Mamba group narrowed it, -1 until one is reached (full_attention_hit_boundary, :955-972).
 	faBoundary = -1
 	order := append(append([]int(nil), s.full...), s.swa...)
-	// eagleVerified are the drafter groups whose volatile trailing chunk this iteration has
-	// already popped (:790-793).
-	eagleVerified := map[int]bool{}
 	for len(order) > 0 {
 		lookedUpSWA := false
 		groups := order
@@ -777,7 +871,6 @@ func (s *Scheduler) scanComplete(st *reqState) (hit int, deferred bool, faBounda
 		for _, gi := range groups {
 			g := s.groups[gi]
 			keys := st.groups[gi].keys
-			unverified := g.eagle && !eagleVerified[gi]
 			maxHit = min(maxHit, len(keys)*g.tokensPerChunk)
 			if st.maxLoad >= 0 {
 				maxHit -= maxHit % g.tokensPerChunk
@@ -792,12 +885,7 @@ func (s *Scheduler) scanComplete(st *reqState) (hit int, deferred bool, faBounda
 					faBoundary = maxHit
 				}
 			}
-			// A drafter group queries one extra chunk, which it pops (:830-842).
-			queryMax := maxHit
-			if unverified {
-				queryMax = min(maxHit+g.tokensPerChunk, len(keys)*g.tokensPerChunk)
-			}
-			numChunks := min(cdiv(queryMax, g.tokensPerChunk), len(keys))
+			numChunks := min(cdiv(maxHit, g.tokensPerChunk), len(keys))
 			start := local / g.tokensPerChunk
 			ks := keys[start:numChunks]
 			var n int
@@ -805,13 +893,8 @@ func (s *Scheduler) scanComplete(st *reqState) (hit int, deferred bool, faBounda
 			if !g.sliding() {
 				n, pend = s.prefixLookup(ks, st.access)
 			} else {
-				window := g.windowChunks
-				drop := 0
-				if unverified {
-					window, drop = window+1, 1
-				}
-				end := min(maxHit, (numChunks-drop)*g.tokensPerChunk)
-				n, pend = s.windowLookup(ks, window, g.loadWindowChunks(end)+drop, st.access)
+				end := min(maxHit, numChunks*g.tokensPerChunk)
+				n, pend = s.windowLookup(ks, g.windowChunks, g.loadWindowChunks(end), st.access)
 			}
 			if n == 0 && !pend {
 				return 0, false, faBoundary
@@ -819,10 +902,6 @@ func (s *Scheduler) scanComplete(st *reqState) (hit int, deferred bool, faBounda
 			if pend {
 				deferred = true
 			} else {
-				if unverified {
-					n--
-					eagleVerified[gi] = true
-				}
 				maxHit = min(maxHit, g.tokensPerChunk*(start+n))
 			}
 			newHit := maxHit - local
@@ -830,9 +909,6 @@ func (s *Scheduler) scanComplete(st *reqState) (hit int, deferred bool, faBounda
 				return 0, false, faBoundary
 			}
 			if newHit < hitTokens {
-				if !g.eagle {
-					eagleVerified = map[int]bool{}
-				}
 				if deferred {
 					deferred = false
 					order = append(append([]int(nil), s.full...), s.swa...)
@@ -865,8 +941,8 @@ func (s *Scheduler) scanComplete(st *reqState) (hit int, deferred bool, faBounda
 	return hitTokens, false, faBoundary
 }
 
-// registerSharedPrefixJunction is _maybe_register_shared_prefix_junction (scheduler.py:1329-1342
-// @v0.34.0): where a sparse group (a window or a Mamba state) cut the hit below what the
+// registerSharedPrefixJunction is _maybe_register_shared_prefix_junction (offloading/scheduler.py:989-1002@3b3ffc97
+// @3b3ffc97): where a sparse group (a window or a Mamba state) cut the hit below what the
 // full-attention groups proved, the request pins that boundary as its shared-prefix junction, as
 // get_computed_blocks does for a local hit, so the recompute retains the state there.
 func (s *Scheduler) registerSharedPrefixJunction(st *reqState, boundary, hit int) {
@@ -876,10 +952,13 @@ func (s *Scheduler) registerSharedPrefixJunction(st *reqState, boundary, hit int
 	st.req.SetSharedPrefixBoundary(boundary)
 }
 
-// recordAllocations tracks reuse across the GPU block pool shared by all groups.
-func (s *Scheduler) recordAllocations(groups [][]int) {
-	for _, ids := range groups {
-		for _, id := range ids {
+// recordAllocations adds each KV cache group's blocks past its local prefix to the step's write
+// candidates (_current_batch_write_candidate_block_ids), null slots excluded: the blocks a step may
+// write, whose pending stores it must flush first (offloading/scheduler.py:1298-1309, 1473-1481@3b3ffc97
+// @3b3ffc97, bf6047487b #68860).
+func (s *Scheduler) recordAllocations(groups [][]int, localPrefix int) {
+	for kvg, ids := range groups {
+		for _, id := range ids[min(s.numPrefixBlocks(kvg, localPrefix), len(ids)):] {
 			if id != 0 {
 				s.allocated[id] = true
 			}
@@ -887,13 +966,40 @@ func (s *Scheduler) recordAllocations(groups [][]int) {
 	}
 }
 
-// AfterAlloc tracks the whole GPU block table before selecting the groups for a
-// restore. The vLLM 0.33 oracle counts full-attention prefix hits as allocations.
-// The model still does that; vLLM 0.34 excludes those touched blocks
-// (offloading/scheduler.py:1055-1082@0fda86a3).
+// numPrefixBlocks is _num_prefix_blocks (scheduler.py:1284-1291@3b3ffc97): the leading blocks of a
+// KV cache group a local hit covers, leading nulls included; 0 for a Mamba group, whose state stays a
+// write candidate, and for a group the connector does not offload.
+func (s *Scheduler) numPrefixBlocks(kvGroup, localPrefix int) int {
+	gi := kvGroup
+	if s.cfg.KVGroups != nil {
+		gi = -1
+		for i, g := range s.cfg.KVGroups {
+			if g == kvGroup {
+				gi = i
+			}
+		}
+	}
+	if gi < 0 || gi >= len(s.groups) || s.groups[gi].Mamba {
+		return 0
+	}
+	return localPrefix / s.groups[gi].BlockSize
+}
+
+// AfterAlloc is update_state_after_alloc (scheduler.py:1292-1441@3b3ffc97). With no external hit
+// the blocks past the local prefix are write candidates; with one, the load's destination blocks.
 func (s *Scheduler) AfterAlloc(r *sched.Request, blocks sched.AllocatedBlocks, external int) {
-	s.recordAllocations(blocks.Groups)
 	if external == 0 {
+		local := 0
+		if st := s.reqs[r.ID]; st != nil {
+			local = st.localHit
+		}
+		s.recordAllocations(blocks.Groups, local)
+		// The core dropped a committed hit, or there was none: release whatever the commit took
+		// (scheduler.py:1310-1315@3b3ffc97).
+		if st := s.reqs[r.ID]; st != nil {
+			s.manager.CommitHits(nil, st.access)
+			st.loadSources = nil
+		}
 		return
 	}
 	blocks.Groups = selected(s.cfg, blocks.Groups)
@@ -909,10 +1015,11 @@ func (s *Scheduler) AfterAlloc(r *sched.Request, blocks sched.AllocatedBlocks, e
 		numGPU := cdiv(cached, g.BlockSize)
 		first := cdiv(local, g.BlockSize)
 		start := numGPU
-		// The first block past the local hit that is neither null nor cached (:1186-1194). The
-		// local hit is block-aligned (:1196), so every block from first on is one allocate_slots
-		// took fresh off the free queue, which drops a cached hash (get_new_blocks,
-		// block_pool.py:666-700), or a sliding window's null slot.
+		// The first block past the local hit that is neither null nor cached, for an async load (a
+		// sync load matches by position; offloading/scheduler.py:1348-1357@3b3ffc97). The local hit
+		// is block-aligned (offloading/scheduler.py:1359@3b3ffc97), so every block from first on is
+		// one allocate_slots took fresh off the free queue, which drops a cached hash (get_new_blocks,
+		// v1/core/block_pool.py:673-714@3b3ffc97), or a sliding window's null slot.
 		for i := first; i < numGPU; i++ {
 			if gb[i] != 0 {
 				start = i
@@ -924,7 +1031,7 @@ func (s *Scheduler) AfterAlloc(r *sched.Request, blocks sched.AllocatedBlocks, e
 		if pendingBlocks > 0 {
 			gk := st.groups[gi].keys[start/bpc : numChunks]
 			keys = append(keys, gk...)
-			// load_key_ranges (:1440-1459@4ba787ec): each key's tokens, from the load's first block.
+			// load_key_ranges (:1382-1398@3b3ffc97): each key's tokens, from the load's first block.
 			for i, k := range gk {
 				c := start/bpc + i
 				if g.Mamba {
@@ -939,13 +1046,16 @@ func (s *Scheduler) AfterAlloc(r *sched.Request, blocks sched.AllocatedBlocks, e
 		job.GPU = append(job.GPU, gb[start:numGPU]...)
 		job.GroupSizes = append(job.GroupSizes, pendingBlocks)
 		job.BlockIndices = append(job.BlockIndices, start)
-		// CHUNK_LEVEL: the hit's chunks are not stored again; REQUEST_LEVEL stores every chunk of the
-		// request, the hit's too (:1468-1472@4ba787ec).
+		// CHUNK_LEVEL: the chunks the load filled whole are not stored again, rounded down so a
+		// chunk it filled in part is offered again; REQUEST_LEVEL stores every chunk of the request,
+		// the hit's too (on_load_scheduled, store_triggers/on_compute.py:53-68@3b3ffc97).
 		if st.policy == ChunkLevel {
-			st.groups[gi].nextStored = numChunks
+			st.groups[gi].nextStored = cached / g.tokensPerChunk
 		}
 	}
 	job.CPU = s.manager.PrepareLoad(keys, st.access)
+	// Null slots preserve transfer offsets and are excluded from fences (:1415-1418).
+	s.recordAllocations([][]int{job.GPU}, 0)
 	job.ID = s.newJob()
 	s.loadJobs = append(s.loadJobs, job)
 	st.jobs[job.ID] = true
@@ -956,16 +1066,16 @@ func (s *Scheduler) AfterAlloc(r *sched.Request, blocks sched.AllocatedBlocks, e
 // Finished is request_finished for one group (sched.Connector).
 func (s *Scheduler) Finished(r *sched.Request, _ []int) bool { return s.finished(r) }
 
-// FinishedAllGroups is request_finished_all_groups (offloading_connector.py:236-243).
+// FinishedAllGroups is request_finished_all_groups (offloading_connector.py:236-243@3b3ffc97).
 func (s *Scheduler) FinishedAllGroups(r *sched.Request, _ [][]int) bool { return s.finished(r) }
 
-// finished is request_finished (scheduler.py:2005-2044): the blocks are never held; the
+// finished is request_finished (offloading/scheduler.py:1907-1956@3b3ffc97): the blocks are never held; the
 // request's last chunks are stored at the next step, and the blocks its in-flight stores read
 // are watched for reuse from now on.
 func (s *Scheduler) finished(r *sched.Request) bool {
 	st := s.reqs[r.ID]
 	if st == nil {
-		// An untracked request (:2351-2359@4ba787ec): the manager sees it start and finish.
+		// An untracked request (:1937-1943@3b3ffc97): the manager sees it start and finish.
 		a := newAccess(r.ID)
 		a.params = s.params[r.ID]
 		delete(s.params, r.ID)
@@ -998,21 +1108,29 @@ func (s *Scheduler) unwatch(job int, blocks []int) {
 	}
 }
 
-// updateReqStates is _update_req_states (offloading/scheduler.py:1212-1251@0fda86a3).
-func (s *Scheduler) updateReqStates(step sched.StepOutput) {
+// updateReqStates is _update_req_states (offloading/scheduler.py:1443-1535@3b3ffc97).
+func (s *Scheduler) updateReqStates(step sched.StepOutput, full map[string]bool) {
 	ends := map[string][]int{}
 	for _, rq := range step.Reqs {
 		st := s.reqs[rq.ID]
 		s.updateKeys(st)
-		if rq.Resumed {
-			for _, gs := range st.groups {
-				gs.blockIDs = gs.blockIDs[:0]
-			}
-		}
 		if rq.NewBlocks == nil {
 			continue
 		}
-		s.recordAllocations(rq.NewBlocks)
+		// A full table (a new or resumed request) replaces the one held and skips its local prefix,
+		// which the core may have shortened after the lookup; a bounded replay (replay_start) moves
+		// the execution start without dropping the full-attention prefix (:1453-1472@3b3ffc97).
+		local := 0
+		if full[rq.ID] {
+			for _, gs := range st.groups {
+				gs.blockIDs = gs.blockIDs[:0]
+			}
+			local = st.localHit
+			if st.req.ReplayStart == 0 {
+				local = min(local, st.req.NumComputed)
+			}
+		}
+		s.recordAllocations(rq.NewBlocks, local)
 		newBlocks := selected(s.cfg, rq.NewBlocks)
 		if len(s.swa) > 0 {
 			e := make([]int, len(s.swa))
@@ -1023,6 +1141,12 @@ func (s *Scheduler) updateReqStates(step sched.StepOutput) {
 		}
 		for gi := range s.groups {
 			st.groups[gi].blockIDs = append(st.groups[gi].blockIDs, newBlocks[gi]...)
+		}
+	}
+	// The step's detached Mamba prefill checkpoints are written too (offloading/scheduler.py:1489-1491@3b3ffc97).
+	for _, id := range step.Checkpoints {
+		if id != 0 {
+			s.allocated[id] = true
 		}
 	}
 	if len(s.swa) == 0 || len(s.allocated) == 0 {
@@ -1056,9 +1180,10 @@ func (s *Scheduler) sortedReqIDs() []string {
 	return out
 }
 
-// offloadable is _calc_num_offloadable_tokens (scheduler.py:663-672).
+// offloadable is RequestOffloadState.num_offloadable_tokens (offloading/state.py:422-438@3b3ffc97):
+// only hashed tokens can be keyed, and a drafter's hash lookahead makes the hashes lag the tokens.
 func (s *Scheduler) offloadable(r *sched.Request, computed int) int {
-	n := min(computed, r.NumTokens())
+	n := min(computed, r.NumTokens(), len(r.BlockHashes())*s.cfg.TokensPerHash)
 	if st := s.reqs[r.ID]; st != nil && st.maxOffload >= 0 {
 		n = min(n, st.maxOffload)
 	}
@@ -1068,28 +1193,24 @@ func (s *Scheduler) offloadable(r *sched.Request, computed int) int {
 	return n
 }
 
-// storable is storable_chunks (scheduler.py:450-481): a drafter group's trailing chunk is
-// volatile while the request decodes and has not finished.
-func (s *Scheduler) storable(r *sched.Request, g groupCfg, gs *groupState, tokens int) int {
+// storable is storable_chunks (offloading/state.py:408-420@3b3ffc97).
+func (s *Scheduler) storable(g groupCfg, gs *groupState, tokens int) int {
 	n := tokens / g.tokensPerChunk
-	if g.eagle && tokens > r.NumPromptTokens() && !r.IsFinished() {
-		n = max(0, n-1)
-	}
 	return min(n, len(gs.blockIDs)/s.cfg.BlocksPerChunk, len(gs.keys))
 }
 
 func (s *Scheduler) advanceStored(st *reqState, tokens int) {
 	for gi, g := range s.groups {
 		gs := st.groups[gi]
-		gs.nextStored = max(gs.nextStored, s.storable(st.req, g, gs, tokens))
+		gs.nextStored = max(gs.nextStored, s.storable(g, gs, tokens))
 	}
 }
 
-// reachable is _reachable_store_block_mask (scheduler.py:1517-1554) over the managers'
+// reachable is _reachable_store_block_mask (store_triggers/candidates.py:208-246@3b3ffc97) over the managers'
 // reachable_block_mask with dense retention (retention_interval None): nil (every block) for full
-// attention (single_type_kv_cache_manager.py:535-560); for a sliding window, each alignment
-// segment's last blocks a hit can need, plus the final segment's tail
-// (SlidingWindowManager.reachable_block_mask, :1053-1133).
+// attention (single_type_kv_cache_manager.py:680-704@3b3ffc97); for a sliding window, each
+// alignment segment's last blocks a hit can need, plus the final segment's tail
+// (SlidingWindowManager.reachable_block_mask, single_type_kv_cache_manager.py:1239-1309@3b3ffc97).
 func (s *Scheduler) reachable(g groupCfg, start, end, finalEnd int) []bool {
 	if !g.sliding() || s.alignment == 0 || s.alignment%g.BlockSize != 0 {
 		return nil
@@ -1097,13 +1218,6 @@ func (s *Scheduler) reachable(g groupCfg, start, end, finalEnd int) []bool {
 	bpc := s.cfg.BlocksPerChunk
 	window := g.Window + g.ExtraRetained
 	need := cdiv(window-1, g.BlockSize)
-	// A drafter group's hit peeks one block past the boundary (_contiguous_blocks_for_hit,
-	// single_type_kv_cache_manager.py:943-953@5df63a72), so its run ends one block later.
-	shift := 0
-	if g.eagle {
-		need++
-		shift = 1
-	}
 	per := s.alignment / g.BlockSize
 	if need >= per {
 		return nil
@@ -1111,11 +1225,11 @@ func (s *Scheduler) reachable(g groupCfg, start, end, finalEnd int) []bool {
 	sb, eb := start*bpc, end*bpc
 	mask := make([]bool, eb-sb)
 	for i := sb; i < eb; i++ {
-		if i >= shift && (i-shift)%per >= per-need {
+		if i%per >= per-need {
 			mask[i-sb] = true
 		}
 	}
-	if finalEnd >= 0 && !g.eagle {
+	if finalEnd >= 0 {
 		fe := finalEnd * bpc
 		if size := fe % per; size > 0 {
 			from := max(fe-size, fe-need)
@@ -1130,7 +1244,9 @@ func (s *Scheduler) reachable(g groupCfg, start, end, finalEnd int) []bool {
 // storeRange is one group's [start, end) chunk range of a store.
 type storeRange struct{ start, end int }
 
-// buildStores is _build_store_jobs (scheduler.py:1570-1844) with dense retention.
+// buildStores is OnComputeStoreHandler.build_store_jobs
+// (store_triggers/on_compute.py:125-268@3b3ffc97) over select_store_candidates (store_triggers/candidates.py:37-206@3b3ffc97), with
+// dense retention.
 func (s *Scheduler) buildStores(step sched.StepOutput) []Job {
 	bpc := s.cfg.BlocksPerChunk
 	var out []Job
@@ -1153,20 +1269,21 @@ func (s *Scheduler) buildStores(step sched.StepOutput) []Job {
 		tokens := s.offloadable(r, after)
 		prompt := s.offloadable(r, r.NumPromptTokens())
 		var newKeys []Key
+		// keyChunks is each offered key's group and chunk (candidates.key_chunks).
+		var keyChunks [][2]int
 		ranges := make([]storeRange, len(s.groups))
 		for gi, g := range s.groups {
 			gs := st.groups[gi]
-			n := s.storable(r, g, gs, tokens)
+			n := s.storable(g, gs, tokens)
 			start := gs.nextStored
 			horizon := prompt / g.tokensPerChunk
 			finalAlign := 0
-			if g.sliding() && !g.Mamba && !g.eagle && s.alignment > 0 && s.alignment%g.BlockSize == 0 {
+			if g.sliding() && !g.Mamba && s.alignment > 0 && s.alignment%g.BlockSize == 0 {
 				finalAlign = s.alignment / g.BlockSize
 			}
 			reconsider := r.IsFinished() && n != horizon && finalAlign > 0
 			finalEnd := -1
 			switch {
-			case g.eagle:
 			case r.IsFinished():
 				finalEnd = n
 			case n <= horizon:
@@ -1202,24 +1319,44 @@ func (s *Scheduler) buildStores(step sched.StepOutput) []Job {
 					continue
 				}
 				// A reachable null block would leave part of the chunk unwritten
-				// (scheduler.py:2001-2012@4ba787ec).
+				// (store_triggers/candidates.py:189-195@3b3ffc97).
 				if nullReachable(gs.blockIDs[k*bpc:(k+1)*bpc], mask, idx*bpc) {
 					continue
 				}
 				newKeys = append(newKeys, gs.keys[k])
+				keyChunks = append(keyChunks, [2]int{gi, k})
 			}
 		}
 		if len(newKeys) == 0 {
 			s.advanceStored(st, tokens)
 			continue
 		}
-		stored, chunkIDs, _, ok := s.manager.PrepareStore(newKeys, st.access)
+		so, ok := s.manager.PrepareStore(newKeys, st.access)
 		if !ok {
-			// "cannot store chunks" (:1735-1740): nothing advances; the chunks are offered again.
+			// "cannot store chunks" (store_triggers/on_compute.py:162-165@3b3ffc97): nothing
+			// advances; the chunks are offered again.
 			continue
 		}
+		if len(so.Retry) > 0 {
+			// Each group's range ends at its first chunk to retry, which is offered again on the next
+			// step (on_compute.py:167-192@3b3ffc97, e72fc9ae50 #66719).
+			at := make(map[Key][2]int, len(newKeys))
+			for i, k := range newKeys {
+				at[k] = keyChunks[i]
+			}
+			for _, k := range so.Retry {
+				gc, offered := at[k]
+				if !offered {
+					panic("offloading: a key to retry was not offered")
+				}
+				ranges[gc[0]].end = min(ranges[gc[0]].end, gc[1])
+			}
+		}
+		stored, chunkIDs := so.Stored, so.ChunkIDs
 		if len(stored) == 0 {
-			s.advanceStored(st, tokens)
+			for gi, gs := range st.groups {
+				gs.nextStored = max(gs.nextStored, ranges[gi].end)
+			}
 			continue
 		}
 		storing := map[Key]bool{}
@@ -1236,16 +1373,19 @@ func (s *Scheduler) buildStores(step sched.StepOutput) []Job {
 				if !storing[gs.keys[k]] {
 					continue
 				}
+				// Null pages inside the chunk stay in the job as placeholders, so later blocks keep their
+				// offsets in the CPU chunk; a null page is not fenced
+				// (store_triggers/on_compute.py:212-238@3b3ffc97). The group's first block index is its first stored chunk's.
+				if first < 0 {
+					first = k * bpc
+				}
 				for b := 0; b < bpc; b++ {
 					bid := gs.blockIDs[k*bpc+b]
+					job.GPU = append(job.GPU, bid)
+					cnt++
 					if bid == 0 {
 						continue
 					}
-					if first < 0 {
-						first = k*bpc + b
-					}
-					job.GPU = append(job.GPU, bid)
-					cnt++
 					if g.sliding() {
 						fenced = append(fenced, bid)
 					} else {
@@ -1296,20 +1436,20 @@ func anyIn(mask []bool, from, n int) bool {
 	return false
 }
 
-// BuildMeta is build_connector_meta (scheduler.py:2115-2196@4ba787ec). Its last manager call is
+// BuildMeta is build_connector_meta (scheduler.py:1602-1711@3b3ffc97). Its last manager call is
 // on_schedule_end, with the requests the step scheduled for the first time and those it preempted.
 func (s *Scheduler) BuildMeta(step sched.StepOutput) any {
 	end := ScheduleEnd{PreemptedReqIDs: step.Preempted}
+	full := map[string]bool{}
 	for _, rq := range step.Reqs {
-		// scheduled_new_reqs: a request's first schedule. A resumed request is a cached one.
-		if st := s.reqs[rq.ID]; st != nil && !st.scheduled {
-			st.scheduled = true
-			if !rq.Resumed {
-				end.NewReqIDs = append(end.NewReqIDs, rq.ID)
-			}
+		// scheduled_new_reqs, new and resumed requests alike (yield_req_data's is_full_table,
+		// kv_connector/utils.py:395-412; new_req_ids, offloading/scheduler.py:1631@3b3ffc97).
+		if rq.Full {
+			full[rq.ID] = true
+			end.NewReqIDs = append(end.NewReqIDs, rq.ID)
 		}
 	}
-	s.updateReqStates(step)
+	s.updateReqStates(step, full)
 	for _, id := range step.Preempted {
 		if st := s.reqs[id]; st != nil {
 			for j := range st.jobs {
@@ -1322,8 +1462,8 @@ func (s *Scheduler) BuildMeta(step sched.StepOutput) any {
 			s.flush[j] = true
 		}
 	}
-	// _build_partial_tail_store_jobs first, then _build_store_jobs (scheduler.py:2341-2342): the
-	// hand-offs' jobs take the lower ids.
+	// The hand-off store handler runs before the on-compute one (offloading/scheduler.py:446-453,
+	// 1673-1675@3b3ffc97): the hand-offs' jobs take the lower ids.
 	stores := s.buildBoundaryStores(step)
 	m := Meta{Loads: s.loadJobs, Stores: append(stores, s.buildStores(step)...)}
 	for j := range s.flush {
@@ -1341,43 +1481,73 @@ func (s *Scheduler) BuildMeta(step sched.StepOutput) any {
 			delete(s.reqs, id)
 		}
 	}
+	end.LivePlanReqIDs = s.livePlanReqIDs(step)
 	s.loadJobs = nil
 	s.flush = map[int]bool{}
 	s.allocated = map[int]bool{}
-	s.manager.OnScheduleEnd(end)
+	s.managerPending = s.manager.OnScheduleEnd(end)
 	return m
 }
 
-// HasPendingPushWork is has_pending_push_work (scheduler.py:2198-2216@4ba787ec): jobs in flight,
-// or work the manager keeps of its own (a secondary tier's transfers or lookups).
-func (s *Scheduler) HasPendingPushWork() bool { return len(s.jobs) > 0 || s.manager.HasPendingWork() }
-
-// Completion is one job's count in OffloadingWorkerMetadata.completed_jobs: how many workers
-// reported it (offloading/common.py:76-104, merged across workers as KVOutputAggregator merges
-// them, vllm/distributed/kv_transfer/kv_connector/utils.py:144-150@5df63a72).
-type Completion struct {
-	Job, Workers int
+// livePlanReqIDs is _live_plan_req_ids (offloading/scheduler.py:1586-1600@3b3ffc97): the requests
+// the step scheduled, and those with a committed load that wait for it (WAITING_FOR_REMOTE_KVS). It is
+// a set; its order decides nothing.
+func (s *Scheduler) livePlanReqIDs(step sched.StepOutput) []string {
+	live := make([]string, 0, len(step.Scheduled))
+	for id := range step.Scheduled {
+		live = append(live, id)
+	}
+	for id, st := range s.reqs {
+		if _, in := step.Scheduled[id]; !in && len(st.loadSources) > 0 && st.req.Status == sched.WaitingForRemoteKVs {
+			live = append(live, id)
+		}
+	}
+	sort.Strings(live)
+	return live
 }
 
-// Completed is update_connector_output's worker metadata (scheduler.py:1952-1988): each job the
-// workers reported, in job-id order (the transport's order, oracle/mocks.json). A job completes
-// once every worker has.
+// HasPendingPushWork is has_pending_push_work (scheduler.py:1713-1729@3b3ffc97): jobs in flight,
+// or the pending flag the manager last reported (on_schedule_end or on_step_end). The port has no
+// cache-reset fence.
+func (s *Scheduler) HasPendingPushWork() bool { return len(s.jobs) > 0 || s.managerPending }
+
+// Completion is one job's count in OffloadingWorkerMetadata.completed_jobs: how many workers
+// reported it (offloading/common.py, merged across workers as KVOutputAggregator merges them,
+// vllm/distributed/kv_transfer/kv_connector/utils.py@3b3ffc97), and whether a worker reported it
+// in failed_jobs (fa3b9d1377 #69962).
+type Completion struct {
+	Job, Workers int
+	Failed       bool
+}
+
+// Completed is update_connector_output's worker metadata (scheduler.py:1742-1874@3b3ffc97): each
+// job the workers reported, in job-id order (the transport's order, oracle/mocks.json). A job
+// completes once every worker has; the step's completed transfers go to the manager's on_step_end
+// in that order, which it calls every step, and a request whose last job completed is removed
+// after it.
 func (s *Scheduler) Completed(done []Completion) {
+	var transfers []Transfer
+	var doneReqs []string
 	for _, c := range done {
 		j := c.Job
 		js := s.jobs[j]
 		if js == nil || c.Workers < 1 || c.Workers > js.pending {
 			panic(fmt.Sprintf("offloading: job %d reported by %d worker(s), %d pending", j, c.Workers, s.pendingOfJob(j)))
 		}
+		if c.Failed {
+			js.failed = true
+		}
 		js.pending -= c.Workers
 		if js.pending > 0 {
 			continue
 		}
 		st := s.reqs[js.req]
-		if js.store {
-			s.manager.CompleteStore(js.keys, st.access, true)
-		} else {
-			s.manager.CompleteLoad(js.keys, st.access)
+		if !js.store && js.failed {
+			// The request will not load from the offloaded cache again.
+			st.loadFailed = true
+		}
+		transfers = append(transfers, Transfer{Keys: js.keys, Access: st.access, Store: js.store, Success: !js.failed})
+		if !js.store {
 			s.loading.del(js.keys)
 		}
 		if len(s.pendingOf) > 0 {
@@ -1389,17 +1559,20 @@ func (s *Scheduler) Completed(done []Completion) {
 		delete(s.jobs, j)
 		delete(st.jobs, j)
 		if st.signaled && len(st.jobs) == 0 {
-			delete(s.reqs, js.req)
+			doneReqs = append(doneReqs, js.req)
 		}
+	}
+	s.managerPending = s.manager.OnStepEnd(transfers)
+	for _, id := range doneReqs {
+		delete(s.reqs, id)
 	}
 }
 
-// AfterOutput is update_connector_output (scheduler.py:1910-1988): the worker metadata is the
-// jobs the workers completed this step ([]Completion, in job-id order).
+// AfterOutput is update_connector_output (scheduler.py:1731-1874@3b3ffc97): the worker metadata is
+// the jobs the workers completed this step ([]Completion, in job-id order; none when it is not one).
 func (s *Scheduler) AfterOutput(o sched.TransferOutcome) {
-	if done, ok := o.WorkerMeta.([]Completion); ok {
-		s.Completed(done)
-	}
+	done, _ := o.WorkerMeta.([]Completion)
+	s.Completed(done)
 }
 
 func (s *Scheduler) pendingOfJob(j int) int {
@@ -1439,9 +1612,9 @@ type CPUChunk struct {
 	RefCnt int
 }
 
-// ExternalHitSources is get_external_cache_hit_sources (scheduler.py:1304-1349@4ba787ec): the
+// ExternalHitSources is get_external_cache_hit_sources (scheduler.py:1220-1280@3b3ffc97): the
 // request's accepted external hit of external tokens, split by the CacheHitSource of the tier
-// each loaded key came from (get_load_source). Where keys overlap, the tier farthest from the
+// each loaded key came from (the sources commit_hits returned, load_sources). Where keys overlap, the tier farthest from the
 // accelerator counts; tokens no loaded key covers are EXTERNAL_UNSPECIFIED. Keys are CacheHitSource
 // member names.
 func (s *Scheduler) ExternalHitSources(r *sched.Request, external int) map[string]int {
@@ -1462,7 +1635,10 @@ func (s *Scheduler) ExternalHitSources(r *sched.Request, external int) map[strin
 		if lo >= hi {
 			continue
 		}
-		src := s.manager.LoadSource(lr.key, st.access)
+		src, ok := st.loadSources[lr.key]
+		if !ok {
+			src = unspecifiedSource
+		}
 		edges = append(edges, edge{lo, 1, src}, edge{hi, -1, src})
 	}
 	// The sweep below reads the active sources only at the first edge of a new position, before
@@ -1490,7 +1666,7 @@ func (s *Scheduler) ExternalHitSources(r *sched.Request, external int) map[strin
 // unspecifiedSource is CacheHitSource.EXTERNAL_UNSPECIFIED.
 const unspecifiedSource = "EXTERNAL_UNSPECIFIED"
 
-// sourceRank is a CacheHitSource's order (vllm/v1/metrics/cache_hit_source.py:10-32@4ba787ec),
+// sourceRank is a CacheHitSource's order (vllm/v1/metrics/cache_hit_source.py:10-32@3b3ffc97),
 // by member name, accelerator first; outermost is the highest. A source the enum does not name
 // ranks with EXTERNAL_UNSPECIFIED.
 func sourceRank(src string) int {
@@ -1532,8 +1708,8 @@ func cdiv(a, b int) int { return (a + b - 1) / b }
 
 func mod(a, b int) int { return ((a % b) + b) % b }
 
-// buildBoundaryStores is _build_aligned_boundary_store_jobs (scheduler.py:1779-1830, reached through
-// _build_partial_tail_store_jobs :1832-1846@v0.34.0): each Mamba boundary state the KV cache manager
+// buildBoundaryStores is _build_aligned_boundary_store_jobs (store_triggers/on_handoff.py:73-134@3b3ffc97,
+// reached through build_store_jobs, store_triggers/on_handoff.py:59-71@3b3ffc97): each Mamba boundary state the KV cache manager
 // handed off at a chunk boundary the request may offload is offered to the manager as one chunk and
 // stored from its exact block. The partial-tail jobs that follow in vLLM are not modelled (New).
 func (s *Scheduler) buildBoundaryStores(step sched.StepOutput) []Job {
@@ -1563,7 +1739,8 @@ func (s *Scheduler) buildBoundaryStores(step sched.StepOutput) []Job {
 			}
 			key := makeKey(r.BlockHashes()[e.Boundary/s.cfg.TokensPerHash-1], gi)
 			st.access.a.positions[key] = e.Boundary
-			stored, chunkIDs, _, ok := s.manager.PrepareStore([]Key{key}, st.access)
+			so, ok := s.manager.PrepareStore([]Key{key}, st.access)
+			stored, chunkIDs := so.Stored, so.ChunkIDs
 			if !ok || len(stored) == 0 {
 				continue
 			}

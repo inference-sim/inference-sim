@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright contributors to the vLLM project
-// Derived from vllm/config/model.py at vLLM v0.34.0+0fda86a35419 (0fda86a35419c9c70dbfada224c838c10fbb62ad):
-// _get_and_verify_max_len (:2747-2880); also vllm/transformers_utils/model_arch_config_convertor.py
-// (derive_max_model_len_and_key, :380-410) at the same commit.
+// Derived from vllm/config/model.py at vLLM v0.35.0+3b3ffc977c2a (3b3ffc977c2acdaebfd3b02ac61ad88584266408):
+// _get_and_verify_max_len (vllm/config/model.py:2833-2975@3b3ffc97); also
+// vllm/transformers_utils/model_arch_config_convertor.py (derive_max_model_len_and_key,
+// model_arch_config_convertor.py:401-434@3b3ffc97) at the same commit.
 
 package engineconfig
 
@@ -12,13 +13,13 @@ import (
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/model"
 )
 
-// maxLenKeys is possible_keys in vLLM's order (model_arch_config_convertor.py:382-397). The order
+// maxLenKeys is possible_keys in vLLM's order (model_arch_config_convertor.py:403-420@3b3ffc97). The order
 // decides nothing but the reported key: the smallest stated value wins.
 var maxLenKeys = []string{"max_position_embeddings", "n_positions", "max_seq_len", "seq_length", "model_max_length",
 	"max_target_positions", "max_sequence_length", "max_seq_length", "seq_len"}
 
 // unscaledRopeTypes are the RoPE types whose factor vLLM does not apply to the length, because
-// their max_position_embeddings is already scaled (model.py:2806-2815).
+// their max_position_embeddings is already scaled (config/model.py:2895-2904@3b3ffc97).
 var unscaledRopeTypes = map[string]bool{"su": true, "longrope": true, "llama3": true, "yarn": true,
 	"deepseek_yarn": true, "deepseek_llama_scaling": true}
 
@@ -92,7 +93,7 @@ func MaxModelLenWindow(g *model.Graph) (derived, def int, ok bool) {
 }
 
 // AdmitsMaxModelLen reports whether vLLM starts with a stated max_model_len n against the graph's
-// derived window (model.py:2850-2878). A length above the derived one is refused unless the
+// derived window (config/model.py:2939-2967@3b3ffc97). A length above the derived one is refused unless the
 // configuration's model_max_length admits it; VLLM_ALLOW_LONG_MAX_MODEL_LEN, which no schema
 // field carries, is not read. ok is false when the graph states no window.
 func AdmitsMaxModelLen(g *model.Graph, n int) (admits, ok bool) {

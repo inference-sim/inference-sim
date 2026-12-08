@@ -8,14 +8,14 @@ import (
 )
 
 // The capture a deployment gets when it states neither max_cudagraph_capture_size nor
-// cudagraph_capture_sizes, as vLLM main head 0fda86a35419c9c70dbfada224c838c10fbb62ad
-// resolves it: VllmConfig._set_cudagraph_sizes (vllm/config/vllm.py:2465-2690) builds the
-// shared token ladder, then _split_cudagraph_capture_sizes (:2698-2870) resolves a prefill
+// cudagraph_capture_sizes, as vLLM main 3b3ffc977c2acdaebfd3b02ac61ad88584266408
+// resolves it: VllmConfig._set_cudagraph_sizes (vllm/config/vllm.py:2587-2812) builds the
+// shared token ladder, then _split_cudagraph_capture_sizes (:2820-2992) resolves a prefill
 // token grid and a decode request grid from the platform's CUDAGraphCaptureDefaults
 // (vllm/config/compilation.py) and records the union of every graph's token count as
 // cudagraph_capture_sizes. The platform split is vllm/platforms/cuda.py:640-652: compute
 // capability family 100 gets 1024 / 8192 / max_num_seqs / 8192, every other platform the
-// interface default (vllm/platforms/interface.py:1497-1523), which sets only the legacy 512
+// interface default (vllm/platforms/interface.py:1517-1543), which sets only the legacy 512
 // and leaves both split limits unset.
 //
 // Not modelled: performance_mode interactivity (the dense head of the prefill grid),

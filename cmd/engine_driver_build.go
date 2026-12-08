@@ -46,7 +46,7 @@ func engineDriverFactory(ref engineRef, horizon, seed int64, latency latencyMode
 	}
 	engineAssumed = map[int]map[string]bool{}
 	// Under external DP load balancing each rank is its own router-visible endpoint and the router
-	// picks the rank (vllm/entrypoints/cli/serve.py:107-116@0fda86a3). The host builds the shared
+	// picks the rank (vllm/entrypoints/cli/serve.py:108-117@3b3ffc97). The host builds the shared
 	// group once per replica and exposes its ranks as per-rank endpoint views (dpRankViews over the
 	// engine's dprankview, engine_build.go), one InstanceSimulator per rank; the sim leader/member
 	// path (sim/cluster buildDPReplicas) steps the shared group and splits each step across the
@@ -221,8 +221,8 @@ func engineDriverFactory(ref engineRef, horizon, seed int64, latency latencyMode
 	}
 }
 
-// reportAssumptions writes an engine's disclosed assumptions (for the vLLM engine's engine, that the
-// latency kernel's 0.31.0 tuning prices 0.32.0) to stderr once.
+// reportAssumptions writes the assumptions an engine discloses (its Assumptions method, such as
+// a setting the cost model prices under an assumption) to stderr once.
 func reportAssumptions(eng engine.Engine) {
 	if assumptionsReported {
 		return

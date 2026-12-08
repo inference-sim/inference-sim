@@ -528,6 +528,10 @@ func (i *InstanceSimulator) ReleaseHeldKV(req *sim.Request, now int64) {
 // pool's numbering; nil when it states nothing.
 func (i *InstanceSimulator) HandoffAt(req *sim.Request) *plan.Endpoint { return i.drv.HandoffAt(req) }
 
+// HandoffTokens are the prompt tokens this instance's engine says req's prefill computed
+// (engine.Handoff.Tokens); 0 when it states none.
+func (i *InstanceSimulator) HandoffTokens(req *sim.Request) int { return i.drv.HandoffTokens(req) }
+
 // KVBlocksOf returns the GPU blocks req holds on this instance (the store's own slice).
 func (i *InstanceSimulator) KVBlocksOf(req *sim.Request) []int64 {
 	return i.drv.HandoffBlocks(req) // the KV its engine holds for the pull (Result.Handoffs)
@@ -579,9 +583,9 @@ func (i *InstanceSimulator) EvictRequest(req *sim.Request, now int64) bool {
 
 // AddRemote hands the instance's engine a decode sub-request whose transfer may start, at now
 // (sim.EngineDriver.AddRemote): the engine holds it and starts its pull by its own admission
-// rule, from the prefill instance at peer.
-func (i *InstanceSimulator) AddRemote(req *sim.Request, peer plan.Endpoint, now int64) {
-	i.drv.AddRemote(req, peer, now)
+// rule, from the prefill instance at peer, which computed remoteTokens of the prompt.
+func (i *InstanceSimulator) AddRemote(req *sim.Request, peer plan.Endpoint, remoteTokens int, now int64) {
+	i.drv.AddRemote(req, peer, remoteTokens, now)
 }
 
 // setPullPriced installs the cluster's handling of a pull the instance's engine starts, which the

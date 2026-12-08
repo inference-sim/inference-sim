@@ -343,6 +343,9 @@ type Operation struct {
 	// plan states it ("" when it does not).
 	NonLatentPrefill bool
 	CacheDtype       string
+	// AttentionKind is the kind of the attention node an attention operation executes, as the
+	// graph states it ("" for an operation of another primitive).
+	AttentionKind string
 }
 
 // present reports whether a class has a usable family (classKey), or a coefficient is carried

@@ -11,8 +11,8 @@ import (
 	"github.com/inference-sim/inference-sim/sim/cluster"
 )
 
-// unindexable is an engine that says a router cannot index its KV events (the vLLM engine's v0.32.0
-// engine for DeepSeek V4's packed full-attention group, Engine.KVEventsRefusal).
+// unindexable is an engine that says a router cannot index its KV events (the vLLM engine
+// for DeepSeek V4's packed full-attention group, Engine.KVEventsRefusal).
 type unindexable struct{ engine.Engine }
 
 func (unindexable) EnableKVEvents()        {}

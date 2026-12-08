@@ -3,11 +3,12 @@
 package offloading
 
 // entryHeap is the eviction order of the LRU policy: a min-heap of the chunks that can be
-// evicted, ordered by rank and then by the key's bytes, which is the order of vLLM's
-// (rank, key) heap entries (vllm/v1/kv_offload/cpu/policies/lru.py:16, 70-102@4ba787ec). vLLM
-// pushes a new entry whenever a chunk's rank changes and drops the old one when it is popped;
-// this heap holds each chunk once, at an index kept in the chunk (hidx), and moves it when its
-// rank changes. Both pop the chunks in the same order, because the order is a strict total order
+// evicted, ordered by rank and then by the key's bytes, which is the (rank, key) order of vLLM's
+// eviction index within a retention class (LRUCachePolicy, _EvictionIndex, _SortedEntries,
+// vllm/v1/kv_offload/cpu/policies/lru.py:25-134, 137-153@3b3ffc97). vLLM keeps each evictable
+// chunk once, in an ordered tail or in sorted sublists; this heap holds each chunk once, at an
+// index kept in the chunk (hidx), and moves it when its rank changes. Both evict the chunks in
+// the same order, because the order is a strict total order
 // on (rank, key): a key is in the cache once, so no two live entries compare equal.
 //
 // compared counts the entries the heap has compared, the cost of the policy's heap work.

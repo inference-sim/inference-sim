@@ -1,6 +1,6 @@
 name: oracle-vllm
 
-# Tiers 1 to 5 of the vLLM engine's oracle (engines/vllm/oracle, engines/vllm/AGENTS.md): vLLM v0.33.0's own code,
+# Tiers 1 to 5 of the vLLM engine's oracle (engines/vllm/oracle, engines/vllm/AGENTS.md): the pinned vLLM's own code,
 # run on CPU in the hash-pinned locked environment, re-derives every committed golden and fuzz corpus and the Go
 # engine is compared with it. Ported from blis-vllm's ci.yml jobs oracle-scenarios, oracle-inertness and
 # oracle-fuzz. ci.yml calls it when a change touches engines/vllm or substrate (the `vllm` group of
@@ -19,6 +19,9 @@ on:
       runner:
         type: string
         default: ""
+    secrets:
+      HF_TOKEN:
+        required: false
   workflow_dispatch:
 
 permissions:
@@ -32,12 +35,14 @@ env:
   GOTOOLCHAIN: local
 
 jobs:
-  # Tier 2: vLLM v0.33.0's (4ba787ec) real Scheduler driven through every scenario, on CPU, and the other scenario-driven
+  # Tier 2: the pinned vLLM's (internal/upstream OracleCommit) real Scheduler driven through every scenario, on CPU, and the other scenario-driven
   # oracles. Every committed golden is re-derived from vLLM here on every run. The seeded fuzz corpora are the
   # jobs below this one; the mutation sweeps are mutation.yml's.
   oracle-scenarios:
     runs-on: ${{ inputs.runner || 'ubuntu-latest' }}
     timeout-minutes: 45
+    env:
+      HF_TOKEN: ${{ secrets.HF_TOKEN }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -62,6 +67,20 @@ jobs:
           rm -rf "$catalog"; cp -R "$GITHUB_WORKSPACE/substrate/catalog/models" "$catalog"
           find "$catalog" -name config.json.gz -exec gunzip {} +
           BLIS_ORACLE_CATALOG="$catalog" python -I oracle/blocksize/oracle.py vllm-engine-source check core/vllm/blocksize_table.json oracle/blocksize/TABLE.tsv
+      # A stated attention backend is checked against each layer by vLLM's own selection
+      # (core/lowering attention_backend.go): the oracle runs get_attn_backend_cls on this CPU for every
+      # layer shape of the catalog (oracle/attnbackend/domain.json), and the committed table must equal
+      # what it prints.
+      # About 10 minutes on a 4-CPU runner (3 workers). The bound frees the runner if the step hangs:
+      # a pool sized from the node's CPUs, not the pod's quota, once wedged every oracle runner.
+      - name: the attention-backend table is vLLM's own selection
+        timeout-minutes: 25
+        run: |
+          # The sparse-MLA layers read their model's config.json; a config.json over 1 MB is committed gzipped.
+          catalog="$RUNNER_TEMP/catalog-models"
+          rm -rf "$catalog"; cp -R "$GITHUB_WORKSPACE/substrate/catalog/models" "$catalog"
+          find "$catalog" -name config.json.gz -exec gunzip {} +
+          BLIS_ORACLE_CATALOG="$catalog" python -I oracle/attnbackend/oracle.py vllm-engine-source oracle/attnbackend/domain.json check core/lowering/attention_backends.json.gz
       # The quantization vLLM serves the DeepSeek-V4 FP8 and MiniMax-M3 MXFP8 and NVFP4 checkpoints
       # with, for each value a deployment can state, from vLLM's own ModelConfig over the catalog's
       # config.json, and the layout of each class of MiniMax-M3 layers from vLLM's quantization config.
@@ -122,7 +141,7 @@ jobs:
       # resolution and record-width code, run unmodified over a stub platform (FID-1, FID-8).
       - name: the indexer cache dtype table is vLLM's own
         run: |
-          python -I oracle/indexer/oracle.py vllm-source check core/rulepack/v0_33/testdata/vllm_indexer_kv_dtype.json
+          python -I oracle/indexer/oracle.py vllm-source check core/rulepack/v0_35/testdata/vllm_indexer_kv_dtype.json
           python3 -I oracle/lower/check_replacements.py oracle/indexer/oracle.py oracle/indexer/replacements.json
       # Tier 5: the families vLLM's own Prometheus logger registers at runtime agree with the
       # manifest the source scan wrote (type and labels).

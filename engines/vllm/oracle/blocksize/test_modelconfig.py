@@ -136,6 +136,167 @@ class ModelConfig(unittest.TestCase):
                 with self.assertRaises(mc.ConfigError):
                     mc.http_fetcher(url)
 
+    def test_http_fetcher_retries_on_429_then_succeeds(self):
+        url = "https://huggingface.co/Owner/Model-1/resolve/abc/config.json"
+        sleeps: list[float] = []
+
+        def fake_sleep(s):
+            sleeps.append(s)
+
+        calls = {"n": 0}
+
+        class FakeResp:
+            def __init__(self, data):
+                self._data = data
+
+            def read(self, n=-1):
+                return self._data[:n] if n != -1 else self._data
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+        class FakeOpener:
+            def open(self, req, timeout=None):
+                calls["n"] += 1
+                if calls["n"] == 1:
+                    raise urllib.error.HTTPError(url, 429, "Too Many Requests", {"Retry-After": "1"}, None)  # type: ignore[arg-type]
+                return FakeResp(b"ok")
+
+        import urllib.error
+
+        data = mc.http_fetcher(url, opener=FakeOpener(), sleep=fake_sleep)
+        self.assertEqual(data, b"ok")
+        self.assertEqual(calls["n"], 2)
+        self.assertEqual(sleeps, [1.0])
+
+    def test_http_fetcher_retries_on_5xx_then_succeeds(self):
+        url = "https://huggingface.co/Owner/Model-1/resolve/abc/config.json"
+        sleeps: list[float] = []
+
+        def fake_sleep(s):
+            sleeps.append(s)
+
+        calls = {"n": 0}
+
+        class FakeResp:
+            def __init__(self, data):
+                self._data = data
+
+            def read(self, n=-1):
+                return self._data[:n] if n != -1 else self._data
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+        class FakeOpener:
+            def open(self, req, timeout=None):
+                calls["n"] += 1
+                if calls["n"] == 1:
+                    raise urllib.error.HTTPError(url, 503, "Service Unavailable", {}, None)  # type: ignore[arg-type]
+                return FakeResp(b"ok2")
+
+        import urllib.error
+
+        data = mc.http_fetcher(url, opener=FakeOpener(), sleep=fake_sleep)
+        self.assertEqual(data, b"ok2")
+        self.assertEqual(calls["n"], 2)
+        self.assertEqual(len(sleeps), 1)
+
+    def test_http_fetcher_sends_token_when_set(self):
+        url = "https://huggingface.co/Owner/Model-1/resolve/abc/config.json"
+        seen: list[str | None] = []
+
+        class FakeResp:
+            def read(self, n=-1):
+                return b"ok"
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+        class FakeOpener:
+            def open(self, req, timeout=None):
+                seen.append(req.get_header("Authorization"))
+                return FakeResp()
+
+        old = os.environ.get("HF_TOKEN")
+        try:
+            os.environ["HF_TOKEN"] = "secret123"
+            mc.http_fetcher(url, opener=FakeOpener(), sleep=lambda _: None)
+            self.assertEqual(seen[-1], "Bearer secret123")
+            os.environ.pop("HF_TOKEN", None)
+            seen.clear()
+            mc.http_fetcher(url, opener=FakeOpener(), sleep=lambda _: None)
+            self.assertIsNone(seen[-1])
+        finally:
+            if old is None:
+                os.environ.pop("HF_TOKEN", None)
+            else:
+                os.environ["HF_TOKEN"] = old
+
+    def test_http_fetcher_retry_after_capped(self):
+        url = "https://huggingface.co/Owner/Model-1/resolve/abc/config.json"
+        sleeps: list[float] = []
+
+        class FakeResp:
+            def read(self, n=-1):
+                return b"ok"
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+        class FakeOpener:
+            def open(self, req, timeout=None):
+                raise urllib.error.HTTPError(req.full_url, 429, "Too Many Requests", {"Retry-After": "3600"}, None)  # type: ignore[arg-type]
+
+        import urllib.error
+
+        try:
+            mc.http_fetcher(url, opener=FakeOpener(), sleep=lambda s: sleeps.append(s))
+        except urllib.error.HTTPError:
+            pass
+        # First retry should be capped at RETRY_AFTER_CAP_S=60, not BACKOFF_CAP_S=10
+        self.assertEqual(sleeps[0], 60.0)
+
+    def test_http_fetcher_honours_retry_after(self):
+        url = "https://huggingface.co/Owner/Model-1/resolve/abc/config.json"
+        sleeps: list[float] = []
+
+        class FakeResp:
+            def read(self, n=-1):
+                return b"ok"
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+        calls = {"n": 0}
+
+        class FakeOpener:
+            def open(self, req, timeout=None):
+                calls["n"] += 1
+                if calls["n"] == 1:
+                    raise urllib.error.HTTPError(url, 429, "Too Many Requests", {"Retry-After": "2"}, None)  # type: ignore[arg-type]
+                return FakeResp()
+
+        import urllib.error
+
+        mc.http_fetcher(url, opener=FakeOpener(), sleep=lambda s: sleeps.append(s))
+        self.assertEqual(sleeps, [2.0])
+
 
 if __name__ == "__main__":
     unittest.main()
