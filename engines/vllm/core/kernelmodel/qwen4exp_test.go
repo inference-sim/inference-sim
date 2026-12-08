@@ -321,7 +321,7 @@ pools:
 // the dtype the QSA layer reads (cache_dtype, qsa.py:361-368), the indexer's two are bf16 or
 // indexer_kv_dtype -- so the pool's page bytes are the specs' and none is derived from the memory
 // model's bytes, which count the graph's stated caches at a width the TP split does not give
-// (inference-sim/inference-sim#2491). Laws at every tensor-parallel size the model shards to: it opens, no cache is
+// (inference-sim/inference-sim#2491). Laws at every tensor-parallel size the model shards to (vLLM refuses 16, which does not divide its 24 heads): it opens, no cache is
 // left without an element size, the main cache's follows cache_dtype, and the pool's bytes a
 // block do not depend on the memory model's page.
 func TestQwen4ExpPoolPageIsTheSpecsAndNotTheMemoryModels(t *testing.T) {
@@ -329,7 +329,8 @@ func TestQwen4ExpPoolPageIsTheSpecsAndNotTheMemoryModels(t *testing.T) {
 		dtype string
 		elem  int
 	}{{"", 2}, {"bfloat16", 2}, {"fp8", 1}, {"fp8_e4m3", 1}} {
-		for _, tp := range []int{2, 4, 8, 16} {
+		// 16 does not divide the model's 24 attention heads, a width vLLM refuses at start-up.
+		for _, tp := range []int{2, 4, 8} {
 			scen, r := qwen4ExpScenario(t, "qwen3.8-flash-next", tp, c.dtype)
 			m, err := Open(scen, r)
 			if err != nil {

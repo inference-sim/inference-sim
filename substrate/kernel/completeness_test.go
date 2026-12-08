@@ -17,7 +17,7 @@ import (
 // today, not a missing coefficient. The boundary transition moves them to the engine
 // (SUB-6); until then they are tracked apart from coefficient fallbacks.
 var engineResolution = map[string]bool{
-	"cudagraph_mode": true, "engine_version": true, "mamba_cache_mode": true,
+	"cudagraph_mode": true, "mamba_cache_mode": true,
 	"max_cudagraph_capture_size": true, "modality": true,
 }
 

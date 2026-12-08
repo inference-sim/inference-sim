@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/inference-sim/inference-sim/engines/sglang/internal/testgz"
+	"github.com/inference-sim/inference-sim/engines/sglang/internal/vendorfacts"
 )
 
 // answers is config/testdata/serverargs.json: SGLang's own resolution of each case of
@@ -42,6 +43,30 @@ func readAnswers(t *testing.T) answers {
 	}
 	if len(a.Cases) == 0 {
 		t.Fatal("testdata/serverargs.json holds no case")
+	}
+	// is_kimi_int4 postdates the recording: it is SGLang's predicate on each case's vendor config.json
+	// (internal/vendorfacts), not a value keyed by architecture, so a ModelOpt sibling of the same class
+	// is not given it.
+	var cases struct {
+		Cases []struct{ Name, Model string } `json:"cases"`
+	}
+	cb, err := os.ReadFile("../oracle/serverargs/cases.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(cb, &cases); err != nil {
+		t.Fatal(err)
+	}
+	modelOf := map[string]string{}
+	for _, c := range cases.Cases {
+		modelOf[c.Name] = c.Model
+	}
+	for i := range a.Cases {
+		k, err := vendorfacts.KimiInt4("../../../substrate/catalog/models", modelOf[a.Cases[i].Name])
+		if err != nil {
+			t.Fatal(err)
+		}
+		a.Cases[i].ModelFacts.IsKimiInt4 = k
 	}
 	return a
 }
@@ -147,7 +172,7 @@ func TestResolveRefusesWhatItDoesNotModelByName(t *testing.T) {
 		issue string
 	}{
 		{"attn_cp_size", 2, "inference-sim/inference-sim#2448"},
-		{"pp_size", 2, "inference-sim/inference-sim#2358"},
+		{"pp_async_batch_depth", 1, "inference-sim/inference-sim#2358"},
 		{"disaggregation_transfer_backend", "mori", "inference-sim/inference-sim#2353"},
 	} {
 		in := Input{Args: map[string]any{"model_path": "<model>"}, Chip: c.Chip, Model: c.ModelFacts}
@@ -163,12 +188,12 @@ func TestResolveRefusesWhatItDoesNotModelByName(t *testing.T) {
 			t.Errorf("%s=%v: got %v, want NotModelled naming it and %s", tc.field, tc.value, err, tc.issue)
 		}
 	}
-	// P/D over the default transfer backend, mooncake, is refused citing its own issue.
+	// P/D over the default transfer backend, mooncake, is resolved (the backend is ported,
+	// core/disagg/mooncake.go); mooncake_tcp stays refused above.
 	in := Input{Args: map[string]any{"model_path": "<model>", "disaggregation_mode": "prefill"}, Chip: c.Chip, Model: c.ModelFacts}
-	_, err := Resolve(in)
-	var nm *NotModelled
-	if !errors.As(err, &nm) || nm.Name != "disaggregation_transfer_backend" || nm.Issue != "inference-sim/inference-sim#2446" {
-		t.Errorf("P/D over mooncake: got %v, want NotModelled naming disaggregation_transfer_backend and #2446", err)
+	res, err := Resolve(in)
+	if err != nil || res.Args.DisaggregationTransferBackend != "mooncake" {
+		t.Errorf("P/D over the default backend: got %v, want it resolved as mooncake", err)
 	}
 }
 
@@ -195,14 +220,13 @@ func TestResolveRefusalsNameTheIssueOfTheFeature(t *testing.T) {
 		{"hicache_storage_backend", "aibrix", "2445"},
 		{"hicache_storage_backend", "tensorcast", "2445"},
 		{"hicache_storage_backend_extra_config", "@storage.json", "2459"},
-		{"load_balance_method", "minimum_tokens", "2356"},
 		{"enable_dp_lm_head", true, "2356"},
 		{"deepep_mode", "low_latency", "2357"},
 		{"enable_eplb", true, "2357"},
 		{"enable_two_batch_overlap", true, "2357"},
 		{"moe_a2a_backend", "mooncake", "2450"},
 		{"moe_a2a_backend", "mori", "2357"},
-		{"pp_max_micro_batch_size", 2, "2358"},
+		{"pp_async_batch_depth", 2, "2358"},
 		{"swa_full_tokens_ratio", 0.5, "2359"},
 		{"mamba_backend", "flashinfer", "2366"},
 		{"speculative_algorithm", "STANDALONE", "2460"},
