@@ -632,6 +632,40 @@
     "name": "UCX_CUDA_IPC_ENABLE_MNNVL"
    }
   },
+  "VLLM_ENGINE_READY_TIMEOUT_S": {
+   "value_classes": {
+    "type": "numeric",
+    "covered_classes": [
+     0
+    ]
+   },
+   "basis": {
+    "kind": "numeric",
+    "numeric_type": "int",
+    "classes": [
+     {
+      "lo": null,
+      "hi": null,
+      "lo_closed": false,
+      "hi_closed": false,
+      "compared_at": [],
+      "uncut": true,
+      "covered_by": [
+       "oracle/inertness/VLLM_ENGINE_READY_TIMEOUT_S.json"
+      ]
+     }
+    ],
+    "relations": [],
+    "sites": [],
+    "stated": [
+     {
+      "value": 1800,
+      "trace": "oracle/inertness/VLLM_ENGINE_READY_TIMEOUT_S.json"
+     }
+    ],
+    "name": "VLLM_ENGINE_READY_TIMEOUT_S"
+   }
+  },
   "VLLM_MEMORY_PROFILER_ESTIMATE_CUDAGRAPHS": {
    "value_classes": {
     "type": "boolean",

@@ -8778,12 +8778,12 @@
   },
   "env:VLLM_ENGINE_READY_TIMEOUT_S": {
    "estimation": {
-    "rule": "leave_unset"
+    "rule": "none"
    },
    "evidence": {
-    "note": "accuracy-dashboard orchestrator/vllm_arg_policy.yaml marks it inert; no inertness proof yet (VLM-3, due in M2)"
+    "proof": "oracle/inertness/VLLM_ENGINE_READY_TIMEOUT_S.json"
    },
-   "status": "inert_unproven"
+   "status": "proven_inert"
   },
   "env:VLLM_EXECUTE_MODEL_TIMEOUT_SECONDS": {
    "estimation": {

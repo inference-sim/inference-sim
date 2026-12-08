@@ -672,5 +672,9 @@
     "why": "the engine test takes 1, the GB200 recipe's, which prices as unset, and refuses 0"
    }
   ]
+ },
+ "VLLM_ENGINE_READY_TIMEOUT_S": {
+  "kind": "numeric",
+  "why": "the serving process reads the variable only to bound start-up waits and compares no stated value with a threshold, so one class holds every value"
  }
 }

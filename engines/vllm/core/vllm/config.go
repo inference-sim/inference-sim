@@ -928,8 +928,9 @@ func checkAllocatorWithConnector(c Config) error {
 // VLLM_ROUTED_DOWN_PROJ_STREAM_TOKEN_THRESHOLD is named by no file of the pinned release (the cut-off it
 // suggests is a constant of the Kimi-K3 model file), so vLLM ignores a stated value. VLLM_USE_FLASHINFER_MOE_FP4 is
 // read by no code of the pinned release either (an earlier release chose the NVFP4 MoE backend with it).
+// VLLM_ENGINE_READY_TIMEOUT_S bounds only start-up waits for an engine to report ready.
 var inertEnv = []string{"PYTHONUNBUFFERED", "HF_HUB_CACHE", "HUGGINGFACE_HUB_CACHE", "TRANSFORMERS_CACHE",
-	"VLLM_ROUTED_DOWN_PROJ_STREAM_TOKEN_THRESHOLD", "VLLM_USE_FLASHINFER_MOE_FP4"}
+	"VLLM_ROUTED_DOWN_PROJ_STREAM_TOKEN_THRESHOLD", "VLLM_USE_FLASHINFER_MOE_FP4", "VLLM_ENGINE_READY_TIMEOUT_S"}
 
 // ncclEnv are the NCCL variables a GB200 recipe states (recipes/models/Amazon-FMR/Ergo.yaml@3b3ffc97),
 // with the values the engine takes. vLLM does not read them; NCCL does, so each is a choice of the

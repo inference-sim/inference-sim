@@ -24,3 +24,11 @@ func TestTheEngineTakesTheRecipesNCCLSettings(t *testing.T) {
 		}
 	}
 }
+
+// VLLM_ENGINE_READY_TIMEOUT_S is proven inert (oracle/inertness/VLLM_ENGINE_READY_TIMEOUT_S.json): it
+// bounds only start-up waits, so the engine takes the recipe's 1800.
+func TestTheEngineTakesTheEngineReadyTimeout(t *testing.T) {
+	if err := refuseUnmodelled(engineconfig.Engine{Env: map[string]string{"VLLM_ENGINE_READY_TIMEOUT_S": "1800"}}); err != nil {
+		t.Errorf("VLLM_ENGINE_READY_TIMEOUT_S is refused although proven inert: %v", err)
+	}
+}
