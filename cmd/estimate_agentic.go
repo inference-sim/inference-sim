@@ -534,7 +534,6 @@ func (s *replaySession) estimateAgentic(d deployFacts) estimateCause {
 	var settledA *reducedAnswer
 	var settledWin float64
 	var settledMeasured int
-	var settledW *reducedWorkload
 	var mod, settledMod *estimate.Modulation // the driver's time series of the latest pass and of the settled one
 	rend := simworkload.NewAgentXRenderer()
 	if _, ok, _ := agxEngineReplay(drv.Engine(), rend); ok {
@@ -656,7 +655,7 @@ func (s *replaySession) estimateAgentic(d deployFacts) estimateCause {
 				// The session model has settled: the engine's cache takes over.
 				replaying, hist, bracketing, sessionHit = true, nil, false, lawOf.hit
 				fast, slow = agxLaw{}, agxLaw{}
-				settledA, settledWin, settledMeasured, settledW, settledMod = a, win, measured, w, mod
+				settledA, settledWin, settledMeasured, settledMod = a, win, measured, mod
 				continue
 			}
 		}
@@ -666,7 +665,7 @@ func (s *replaySession) estimateAgentic(d deployFacts) estimateCause {
 		// on until they settle.
 		// The settled pass's answer stands, its stream unmoved by the engine's hits.
 		if replayed == 1 && math.Abs(lawOf.hit-sessionHit) < 0.01 && math.Abs(float64(measured)/float64(settledMeasured)-1) < 0.02 {
-			a, win, w, mod = settledA, settledWin, settledW, settledMod
+			a, win, mod = settledA, settledWin, settledMod
 			break
 		}
 		if (settled && (!engineCache || replayed >= 1)) || replayed >= agxReplayPasses {
