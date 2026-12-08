@@ -1,0 +1,2032 @@
+{
+ "field": "reasoning_parser",
+ "kind": "named",
+ "release": "0.35.0+3b3ffc977c2a 3b3ffc977c2acdaebfd3b02ac61ad88584266408",
+ "claim": "Reviewed static fact, not a run of vLLM's code: the serving process names reasoning_parser only at the sites listed. At start-up EngineArgs copies it into structured_outputs_config and reasoning_config (vllm/engine/arg_utils.py:2264-2265,3196-3200), VllmConfig resolves the reasoning token ids from it (vllm/config/reasoning.py:69-95, called at vllm/config/vllm.py:2396), and the structured-output manager loads its class (vllm/v1/structured_output/__init__.py:104-110@3b3ffc97). In the engine core the parser acts only for a request with a structured-output request (_get_reasoner, :116-129) or a thinking-token budget (v1/worker/gpu/sample/thinking_budget.py:82-96); for any other request it does nothing, and Ergo's strict-thinking logits processor is added by the tokenizer mode, not by this flag (vllm/model_executor/models/config.py:1002-1009). The API server uses it to split reasoning from content in a response. Each load site parses the flag or resolves the configuration at start-up (EngineArgs, VllmConfig, the CLI of the Rust front end), each test site is test code the serving binary does not build, and each frontend site is the API server (vllm/entrypoints, vllm/parser, vllm/renderers, the Rust front end), which parses a response's text for the client or prepares a request before it reaches the engine core. Scope of the claim: a request that carries no tools, no structured-output parameters and no thinking budget, as every simulated request is. The Ergo recipe states ergo (recipes/models/Amazon-FMR/Ergo.yaml@3b3ffc97). Pinned by core/rulepack/v0_35 TestToolAndReasoningParsersMatchSource.",
+ "argument": "reviewed_static_fact",
+ "names": [
+  "reasoning_parser"
+ ],
+ "sites": {
+  "reasoning_parser": [
+   {
+    "file": "vllm/v1/structured_output/__init__.py",
+    "line": 104,
+    "text": "reasoning_parser = (",
+    "role": "load"
+   },
+   {
+    "file": "vllm/v1/structured_output/__init__.py",
+    "line": 105,
+    "text": "self.vllm_config.structured_outputs_config.reasoning_parser",
+    "role": "load"
+   },
+   {
+    "file": "vllm/v1/structured_output/__init__.py",
+    "line": 107,
+    "text": "if reasoning_parser:",
+    "role": "load"
+   },
+   {
+    "file": "vllm/v1/structured_output/__init__.py",
+    "line": 109,
+    "text": "reasoning_parser",
+    "role": "load"
+   },
+   {
+    "file": "vllm/renderers/online_derenderer.py",
+    "line": 85,
+    "text": "reasoning_parser: str | None = None,",
+    "role": "frontend"
+   },
+   {
+    "file": "vllm/renderers/online_derenderer.py",
+    "line": 113,
+    "text": "reasoning_parser_name=reasoning_parser,",
+    "role": "frontend"
+   },
+   {
+    "file": "vllm/renderers/online_derenderer.py",
+    "line": 123,
+    "text": "self.include_reasoning_tokens_details = bool(reasoning_parser)",
+    "role": "frontend"
+   },
+   {
+    "file": "vllm/renderers/online_renderer.py",
+    "line": 173,
+    "text": "reasoning_parser: str | None = None,",
+    "role": "frontend"
+   },
+   {
+    "file": "vllm/renderers/online_renderer.py",
+    "line": 186,
+    "text": "reasoning_parser_name=reasoning_parser,",
+    "role": "frontend"
+   },
+   {
+    "file": "vllm/config/reasoning.py",
+    "line": 22,
+    "text": "reasoning_parser: str = \"\"",
+    "role": "load"
+   },
+   {
+    "file": "vllm/config/reasoning.py",
+    "line": 83,
+    "text": "if self.reasoning_parser:",
+    "role": "load"
+   },
+   {
+    "file": "vllm/config/reasoning.py",
+    "line": 85,
+    "text": "self.reasoning_parser",
+    "role": "load"
+   },
+   {
+    "file": "vllm/config/reasoning.py",
+    "line": 87,
+    "text": "reasoning_parser = parser_cls(tokenizer)",
+    "role": "load"
+   },
+   {
+    "file": "vllm/config/reasoning.py",
+    "line": 88,
+    "text": "start_token = reasoning_parser.reasoning_start_str",
+    "role": "load"
+   },
+   {
+    "file": "vllm/config/reasoning.py",
+    "line": 92,
+    "text": "end_token = reasoning_parser.reasoning_end_str",
+    "role": "load"
+   },
+   {
+    "file": "vllm/config/structured_outputs.py",
+    "line": 31,
+    "text": "reasoning_parser: str = \"\"",
+    "role": "load"
+   },
+   {
+    "file": "vllm/model_executor/models/config.py",
+    "line": 1127,
+    "text": "if structured_outputs_config.reasoning_parser == \"\":",
+    "role": "load"
+   },
+   {
+    "file": "vllm/model_executor/models/config.py",
+    "line": 1128,
+    "text": "structured_outputs_config.reasoning_parser = \"openai_gptoss\"",
+    "role": "load"
+   },
+   {
+    "file": "vllm/parser/harmony.py",
+    "line": 111,
+    "text": "if self.reasoning_parser and not isinstance(",
+    "role": "frontend"
+   },
+   {
+    "file": "vllm/parser/harmony.py",
+    "line": 112,
+    "text": "self.reasoning_parser, GptOssReasoningParser",
+    "role": "frontend"
+   },
+   {
+    "file": "vllm/parser/harmony.py",
+    "line": 116,
+    "text": "f\"got {self.reasoning_parser.__class__.__name__}.\"",
+    "role": "frontend"
+   },
+   {
+    "file": "vllm/parser/harmony.py",
+    "line": 226,
+    "text": "case _SegmentType.REASONING if self.reasoning_parser and text:",
+    "role": "frontend"
+   },
+   {
+    "file": "vllm/parser/harmony.py",
+    "line": 282,
+    "text": "case _SegmentType.REASONING if self.reasoning_parser:",
+    "role": "frontend"
+   },
+   {
+    "file": "vllm/parser/parser_manager.py",
+    "line": 207,
+    "text": "reasoning_parser=reasoning_parser_name,",
+    "role": "frontend"
+   },
+   {
+    "file": "vllm/parser/abstract_parser.py",
+    "line": 187,
+    "text": "def reasoning_parser(self) -> ReasoningParser | None:",
+    "role": "frontend"
+   },
+   {
+    "file": "vllm/parser/abstract_parser.py",
+    "line": 901,
+    "text": "reasoning_parser = self._reasoning_parser",
+    "role": "frontend"
+   },
+   {
+    "file": "vllm/parser/abstract_parser.py",
+    "line": 902,
+    "text": "if reasoning_parser is not None and reasoning_parser.engine_based_streaming:",
+    "role": "frontend"
+   },
+   {
+    "file": "vllm/parser/abstract_parser.py",
+    "line": 904,
+    "text": "reasoning_parser.has_engine_confirmed_reasoning_end()",
+    "role": "frontend"
+   },
+   {
+    "file": "vllm/parser/abstract_parser.py",
+    "line": 918,
+    "text": "reasoning_parser.finish_streaming()  # type: ignore[union-attr, attr-defined]",
+    "role": "frontend"
+   },
+   {
+    "file": "vllm/parser/abstract_parser.py",
+    "line": 919,
+    "text": "if reasoning_parser is not None",
+    "role": "frontend"
+   },
+   {
+    "file": "vllm/parser/abstract_parser.py",
+    "line": 920,
+    "text": "and reasoning_parser.engine_based_streaming",
+    "role": "frontend"
+   },
+   {
+    "file": "vllm/parser/kimi_k3.py",
+    "line": 35,
+    "text": "reasoning_parser = self._reasoning_parser",
+    "role": "frontend"
+   },
+   {
+    "file": "vllm/parser/kimi_k3.py",
+    "line": 36,
+    "text": "if not isinstance(reasoning_parser, KimiK3ReasoningParser):",
+    "role": "frontend"
+   },
+   {
+    "file": "vllm/parser/kimi_k3.py",
+    "line": 43,
+    "text": "reasoning, content = reasoning_parser.extract_reasoning(",
+    "role": "frontend"
+   },
+   {
+    "file": "vllm/parser/response_template.py",
+    "line": 144,
+    "text": "reasoning_parser: str | None,",
+    "role": "frontend"
+   },
+   {
+    "file": "vllm/parser/response_template.py",
+    "line": 154,
+    "text": "(\"--reasoning-parser\", reasoning_parser),",
+    "role": "frontend"
+   },
+   {
+    "file": "vllm/parser/response_template.py",
+    "line": 167,
+    "text": "if reasoning_parser and fields.keys().isdisjoint(_REASONING_FIELDS):",
+    "role": "frontend"
+   },
+   {
+    "file": "vllm/parser/response_template.py",
+    "line": 169,
+    "text": "f\"--reasoning-parser {reasoning_parser} requires a response_template \"",
+    "role": "frontend"
+   },
+   {
+    "file": "vllm/entrypoints/cohere/serving.py",
+    "line": 248,
+    "text": "reasoning_parser: str = \"\",",
+    "role": "frontend"
+   },
+   {
+    "file": "vllm/entrypoints/cohere/serving.py",
+    "line": 265,
+    "text": "reasoning_parser=reasoning_parser,",
+    "role": "frontend"
+   },
+   {
+    "file": "vllm/entrypoints/common/cli_args.py",
+    "line": 572,
+    "text": "getattr(args, \"reasoning_parser\", None),",
+    "role": "frontend"
+   },
+   {
+    "file": "vllm/entrypoints/common/cli_args.py",
+    "line": 664,
+    "text": "reasoning_parser := args.structured_outputs_config.reasoning_parser",
+    "role": "frontend"
+   },
+   {
+    "file": "vllm/entrypoints/common/cli_args.py",
+    "line": 665,
+    "text": ") and reasoning_parser not in valid_reasoning_parsers:",
+    "role": "frontend"
+   },
+   {
+    "file": "vllm/entrypoints/common/cli_args.py",
+    "line": 667,
+    "text": "f\"invalid reasoning parser: {reasoning_parser} \"",
+    "role": "frontend"
+   },
+   {
+    "file": "vllm/entrypoints/launchers/render/app_state.py",
+    "line": 60,
+    "text": "# Keep `args.reasoning_parser` as the first source so callers that build",
+    "role": "frontend"
+   },
+   {
+    "file": "vllm/entrypoints/launchers/render/app_state.py",
+    "line": 62,
+    "text": "reasoning_parser = (",
+    "role": "frontend"
+   },
+   {
+    "file": "vllm/entrypoints/launchers/render/app_state.py",
+    "line": 63,
+    "text": "args.reasoning_parser or vllm_config.structured_outputs_config.reasoning_parser",
+    "role": "frontend"
+   },
+   {
+    "file": "vllm/entrypoints/launchers/render/app_state.py",
+    "line": 90,
+    "text": "reasoning_parser=reasoning_parser,",
+    "role": "frontend"
+   },
+   {
+    "file": "vllm/entrypoints/launchers/render/app_state.py",
+    "line": 104,
+    "text": "reasoning_parser=reasoning_parser,",
+    "role": "frontend"
+   },
+   {
+    "file": "vllm/entrypoints/launchers/api_server/app_state.py",
+    "line": 115,
+    "text": "reasoning_parser=args.structured_outputs_config.reasoning_parser,",
+    "role": "frontend"
+   },
+   {
+    "file": "vllm/entrypoints/launchers/api_server/app_state.py",
+    "line": 129,
+    "text": "reasoning_parser=args.structured_outputs_config.reasoning_parser,",
+    "role": "frontend"
+   },
+   {
+    "file": "vllm/entrypoints/launchers/run_batch.py",
+    "line": 961,
+    "text": "reasoning_parser := args.structured_outputs_config.reasoning_parser",
+    "role": "frontend"
+   },
+   {
+    "file": "vllm/entrypoints/launchers/run_batch.py",
+    "line": 962,
+    "text": ") and reasoning_parser not in valid_reasoning_parsers:",
+    "role": "frontend"
+   },
+   {
+    "file": "vllm/entrypoints/launchers/run_batch.py",
+    "line": 964,
+    "text": "f\"invalid reasoning parser: {reasoning_parser} \"",
+    "role": "frontend"
+   },
+   {
+    "file": "vllm/entrypoints/generate/api_router.py",
+    "line": 111,
+    "text": "reasoning_parser=args.structured_outputs_config.reasoning_parser,",
+    "role": "frontend"
+   },
+   {
+    "file": "vllm/entrypoints/generate/api_router.py",
+    "line": 131,
+    "text": "reasoning_parser=args.structured_outputs_config.reasoning_parser,",
+    "role": "frontend"
+   },
+   {
+    "file": "vllm/entrypoints/generate/api_router.py",
+    "line": 173,
+    "text": "reasoning_parser=args.structured_outputs_config.reasoning_parser,",
+    "role": "frontend"
+   },
+   {
+    "file": "vllm/entrypoints/generate/api_router.py",
+    "line": 195,
+    "text": "reasoning_parser=args.structured_outputs_config.reasoning_parser,",
+    "role": "frontend"
+   },
+   {
+    "file": "vllm/entrypoints/anthropic/serving.py",
+    "line": 262,
+    "text": "reasoning_parser: str = \"\",",
+    "role": "frontend"
+   },
+   {
+    "file": "vllm/entrypoints/anthropic/serving.py",
+    "line": 280,
+    "text": "reasoning_parser=reasoning_parser,",
+    "role": "frontend"
+   },
+   {
+    "file": "vllm/entrypoints/openai/responses/serving.py",
+    "line": 111,
+    "text": "reasoning_parser: str = \"\",",
+    "role": "frontend"
+   },
+   {
+    "file": "vllm/entrypoints/openai/responses/serving.py",
+    "line": 135,
+    "text": "reasoning_parser_name=reasoning_parser,",
+    "role": "frontend"
+   },
+   {
+    "file": "vllm/entrypoints/openai/responses/serving.py",
+    "line": 470,
+    "text": "and context.response_parser.reasoning_parser is not None",
+    "role": "frontend"
+   },
+   {
+    "file": "vllm/entrypoints/openai/responses/serving.py",
+    "line": 485,
+    "text": "context.response_parser.reasoning_parser.prepare_structured_tag(",
+    "role": "frontend"
+   },
+   {
+    "file": "vllm/entrypoints/openai/chat_completion/serving.py",
+    "line": 134,
+    "text": "reasoning_parser: str = \"\",",
+    "role": "frontend"
+   },
+   {
+    "file": "vllm/entrypoints/openai/chat_completion/serving.py",
+    "line": 158,
+    "text": "self._include_reasoning_tokens_details = bool(reasoning_parser)",
+    "role": "frontend"
+   },
+   {
+    "file": "vllm/entrypoints/openai/chat_completion/serving.py",
+    "line": 161,
+    "text": "reasoning_parser_name=reasoning_parser,",
+    "role": "frontend"
+   },
+   {
+    "file": "vllm/entrypoints/openai/chat_completion/serving.py",
+    "line": 238,
+    "text": "if parser is not None and parser.reasoning_parser is not None:",
+    "role": "frontend"
+   },
+   {
+    "file": "vllm/entrypoints/openai/chat_completion/protocol.py",
+    "line": 668,
+    "text": "if parser is not None and parser.reasoning_parser is not None:",
+    "role": "frontend"
+   },
+   {
+    "file": "vllm/engine/arg_utils.py",
+    "line": 728,
+    "text": "reasoning_parser: str = StructuredOutputsConfig.reasoning_parser",
+    "role": "load"
+   },
+   {
+    "file": "vllm/engine/arg_utils.py",
+    "line": 1149,
+    "text": "structured_outputs_kwargs[\"reasoning_parser\"][\"type\"] = parse_reasoning_parser",
+    "role": "load"
+   },
+   {
+    "file": "vllm/engine/arg_utils.py",
+    "line": 1150,
+    "text": "structured_outputs_kwargs[\"reasoning_parser\"][\"help\"] += (",
+    "role": "load"
+   },
+   {
+    "file": "vllm/engine/arg_utils.py",
+    "line": 1160,
+    "text": "**structured_outputs_kwargs[\"reasoning_parser\"],",
+    "role": "load"
+   },
+   {
+    "file": "vllm/engine/arg_utils.py",
+    "line": 2264,
+    "text": "if self.reasoning_parser:",
+    "role": "load"
+   },
+   {
+    "file": "vllm/engine/arg_utils.py",
+    "line": 2265,
+    "text": "self.structured_outputs_config.reasoning_parser = self.reasoning_parser",
+    "role": "load"
+   },
+   {
+    "file": "vllm/engine/arg_utils.py",
+    "line": 2910,
+    "text": "# Pass reasoning_parser into StructuredOutputsConfig",
+    "role": "load"
+   },
+   {
+    "file": "vllm/engine/arg_utils.py",
+    "line": 3196,
+    "text": "if not self.reasoning_parser:",
+    "role": "load"
+   },
+   {
+    "file": "vllm/engine/arg_utils.py",
+    "line": 3200,
+    "text": "self.reasoning_config.reasoning_parser = self.reasoning_parser",
+    "role": "load"
+   },
+   {
+    "file": "rust/proto/control.proto",
+    "line": 90,
+    "text": "string reasoning_parser = 24;",
+    "role": "frontend"
+   },
+   {
+    "file": "rust/src/cmd/src/cli/tests.rs",
+    "line": 165,
+    "text": "assert_eq!(config.reasoning_parser, ParserSelection::Auto);",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/cmd/src/cli/tests.rs",
+    "line": 322,
+    "text": "reasoning_parser: Auto,",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/cmd/src/cli/tests.rs",
+    "line": 1108,
+    "text": "\"reasoning_parser\": \"\",",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/cmd/src/cli/tests.rs",
+    "line": 1589,
+    "text": "assert_eq!(args.runtime.reasoning_parser, ParserSelection::Auto);",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/cmd/src/cli/tests.rs",
+    "line": 2602,
+    "text": "reasoning_parser: None,",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/cmd/src/cli/tests.rs",
+    "line": 2731,
+    "text": "assert_eq!(args.runtime.reasoning_parser, ParserSelection::None);",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/cmd/src/cli/tests.rs",
+    "line": 3074,
+    "text": "r#\"{\"model_tag\":\"Qwen/Qwen3-0.6B\",\"generation_config\":\"vllm\",\"revision\":\"release\",\"engine_ready_timeout_secs\":42,\"tool_call_parser\":\"hermes\",\"reasoning_parser\":\"qwen3_thinking\",\"tokenizer_mode\":\"deepseek_v32\",\"language_model_only\":true,\"max_logprobs\":-1,\"shutdown_timeout\":3}\"#,",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/cmd/src/cli/tests.rs",
+    "line": 3089,
+    "text": "args.runtime.reasoning_parser,",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/cmd/src/cli/tests.rs",
+    "line": 3144,
+    "text": "assert_eq!(args.runtime.reasoning_parser, ParserSelection::None);",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/cmd/src/cli/tests.rs",
+    "line": 4204,
+    "text": "reasoning_parser: Auto,",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/cmd/src/cli/tests.rs",
+    "line": 4537,
+    "text": "reasoning_parser: Auto,",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/cmd/src/cli/tests.rs",
+    "line": 4699,
+    "text": "reasoning_parser: Auto,",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/cmd/src/cli/tests.rs",
+    "line": 4964,
+    "text": "reasoning_parser: None,",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/cmd/src/cli.rs",
+    "line": 187,
+    "text": "reasoning_parser: ParserSelection,",
+    "role": "load"
+   },
+   {
+    "file": "rust/src/cmd/src/cli.rs",
+    "line": 304,
+    "text": "reasoning_parser: self.reasoning_parser,",
+    "role": "load"
+   },
+   {
+    "file": "rust/src/cmd/src/cli.rs",
+    "line": 446,
+    "text": "pub reasoning_parser: ParserSelection,",
+    "role": "load"
+   },
+   {
+    "file": "rust/src/cmd/src/cli.rs",
+    "line": 1236,
+    "text": "reasoning_parser: self.reasoning_parser.clone(),",
+    "role": "load"
+   },
+   {
+    "file": "rust/src/cmd/src/cli.rs",
+    "line": 1880,
+    "text": "let reasoning_parser = effective_engine_reasoning_parser(",
+    "role": "load"
+   },
+   {
+    "file": "rust/src/cmd/src/cli.rs",
+    "line": 1881,
+    "text": "&self.runtime.reasoning_parser,",
+    "role": "load"
+   },
+   {
+    "file": "rust/src/cmd/src/cli.rs",
+    "line": 1935,
+    "text": "reasoning_parser.as_deref(),",
+    "role": "load"
+   },
+   {
+    "file": "rust/src/chat/tests/roundtrip.rs",
+    "line": 56,
+    "text": "reasoning_parser: ParserSelection,",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/chat/tests/roundtrip.rs",
+    "line": 227,
+    "text": "reasoning_parser: ParserSelection::Auto,",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/chat/tests/roundtrip.rs",
+    "line": 241,
+    "text": "reasoning_parser: ParserSelection::Auto,",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/chat/tests/roundtrip.rs",
+    "line": 255,
+    "text": "reasoning_parser: ParserSelection::Auto,",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/chat/tests/roundtrip.rs",
+    "line": 269,
+    "text": "reasoning_parser: ParserSelection::Auto,",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/chat/tests/roundtrip.rs",
+    "line": 283,
+    "text": "reasoning_parser: ParserSelection::Auto,",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/chat/tests/roundtrip.rs",
+    "line": 302,
+    "text": "reasoning_parser: ParserSelection::Auto,",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/chat/tests/roundtrip.rs",
+    "line": 316,
+    "text": "reasoning_parser: ParserSelection::Auto,",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/chat/tests/roundtrip.rs",
+    "line": 330,
+    "text": "reasoning_parser: ParserSelection::Auto,",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/chat/tests/roundtrip.rs",
+    "line": 344,
+    "text": "reasoning_parser: ParserSelection::Auto,",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/chat/tests/roundtrip.rs",
+    "line": 363,
+    "text": "reasoning_parser: ParserSelection::Auto,",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/chat/tests/roundtrip.rs",
+    "line": 377,
+    "text": "reasoning_parser: ParserSelection::Auto,",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/chat/tests/roundtrip.rs",
+    "line": 391,
+    "text": "reasoning_parser: ParserSelection::Auto,",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/chat/tests/roundtrip.rs",
+    "line": 403,
+    "text": "reasoning_parser: ParserSelection::Explicit(\"hf\".to_string()),",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/chat/tests/roundtrip.rs",
+    "line": 415,
+    "text": "reasoning_parser: ParserSelection::Auto,",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/chat/tests/roundtrip.rs",
+    "line": 433,
+    "text": "reasoning_parser: ParserSelection::Auto,",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/chat/tests/roundtrip.rs",
+    "line": 448,
+    "text": "reasoning_parser: ParserSelection::Auto,",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/chat/tests/roundtrip.rs",
+    "line": 473,
+    "text": "reasoning_parser: ParserSelection::Explicit(\"muse\".to_owned()),",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/chat/tests/roundtrip.rs",
+    "line": 494,
+    "text": "reasoning_parser: ParserSelection::Auto,",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/chat/tests/roundtrip.rs",
+    "line": 512,
+    "text": "reasoning_parser: ParserSelection::Auto,",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/chat/tests/roundtrip.rs",
+    "line": 531,
+    "text": "reasoning_parser: ParserSelection::Auto,",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/chat/tests/roundtrip.rs",
+    "line": 545,
+    "text": "reasoning_parser: ParserSelection::Auto,",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/chat/tests/roundtrip.rs",
+    "line": 559,
+    "text": "reasoning_parser: ParserSelection::Auto,",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/chat/tests/roundtrip.rs",
+    "line": 574,
+    "text": "reasoning_parser: ParserSelection::Auto,",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/chat/tests/roundtrip.rs",
+    "line": 588,
+    "text": "reasoning_parser: ParserSelection::Auto,",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/chat/tests/roundtrip.rs",
+    "line": 602,
+    "text": "reasoning_parser: ParserSelection::Auto,",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/chat/tests/roundtrip.rs",
+    "line": 617,
+    "text": "reasoning_parser: ParserSelection::Explicit(\"mistral\".to_owned()),",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/chat/tests/roundtrip.rs",
+    "line": 915,
+    "text": "reasoning_parser: case.reasoning_parser.clone(),",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/chat/tests/chat.rs",
+    "line": 235,
+    "text": "reasoning_parser: ParserSelection,",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/chat/tests/chat.rs",
+    "line": 241,
+    "text": "reasoning_parser,",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/chat/tests/chat.rs",
+    "line": 251,
+    "text": "reasoning_parser: ParserSelection,",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/chat/tests/chat.rs",
+    "line": 257,
+    "text": "&reasoning_parser,",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/chat/src/output/default/parsers.rs",
+    "line": 108,
+    "text": "reasoning_parser: &ParserSelection,",
+    "role": "frontend"
+   },
+   {
+    "file": "rust/src/chat/src/output/default/parsers.rs",
+    "line": 116,
+    "text": "reasoning_parser,",
+    "role": "frontend"
+   },
+   {
+    "file": "rust/src/chat/src/output/default/parsers.rs",
+    "line": 128,
+    "text": "reasoning_parser: &ParserSelection,",
+    "role": "frontend"
+   },
+   {
+    "file": "rust/src/chat/src/output/default/parsers.rs",
+    "line": 132,
+    "text": "let reasoning_auto = matches!(reasoning_parser, ParserSelection::Auto);",
+    "role": "frontend"
+   },
+   {
+    "file": "rust/src/chat/src/output/default/parsers.rs",
+    "line": 134,
+    "text": "let reasoning_name = registry.resolve_reasoning_parser(reasoning_parser, model_id);",
+    "role": "frontend"
+   },
+   {
+    "file": "rust/src/chat/src/output/default/parsers.rs",
+    "line": 269,
+    "text": "let reasoning_parser = reasoning",
+    "role": "frontend"
+   },
+   {
+    "file": "rust/src/chat/src/output/default/parsers.rs",
+    "line": 275,
+    "text": "Ok(Box::new(CombinedParser::new(reasoning_parser, tool_parser)))",
+    "role": "frontend"
+   },
+   {
+    "file": "rust/src/chat/src/output/default/mod.rs",
+    "line": 170,
+    "text": "reasoning_parser: &ParserSelection,",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/chat/src/output/default/mod.rs",
+    "line": 179,
+    "text": "reasoning_parser,",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/chat/src/output/default/mod.rs",
+    "line": 191,
+    "text": "reasoning_parser: &ParserSelection,",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/chat/src/output/default/mod.rs",
+    "line": 199,
+    "text": "reasoning_parser,",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/chat/src/output/default/mod.rs",
+    "line": 226,
+    "text": "/// parser `parser` and `reasoning_parser`.",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/chat/src/output/default/mod.rs",
+    "line": 229,
+    "text": "reasoning_parser: &ParserSelection,",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/chat/src/output/default/mod.rs",
+    "line": 254,
+    "text": "reasoning_parser,",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/chat/src/output/default/mod.rs",
+    "line": 298,
+    "text": "reasoning_parser: &ParserSelection,",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/chat/src/output/default/mod.rs",
+    "line": 311,
+    "text": "reasoning_parser,",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/chat/src/output/default/mod.rs",
+    "line": 344,
+    "text": "for (tool_parser, reasoning_parser, text, auto_content, none_content) in [",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/chat/src/output/default/mod.rs",
+    "line": 355,
+    "text": "run(tool_parser, reasoning_parser, text, ChatToolChoice::Auto).await,",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/chat/src/output/default/mod.rs",
+    "line": 359,
+    "text": "run(tool_parser, reasoning_parser, text, ChatToolChoice::None).await,",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/chat/src/output/default/mod.rs",
+    "line": 368,
+    "text": "run(tool_parser, reasoning_parser, text, no_tools_allowed).await,",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/chat/src/output/default/mod.rs",
+    "line": 388,
+    "text": "let build = |parser, reasoning_parser, level| {",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/chat/src/output/default/mod.rs",
+    "line": 389,
+    "text": "search_grammar(parser, reasoning_parser, level, None, ChatToolChoice::Auto)",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/chat/src/output/default/mod.rs",
+    "line": 395,
+    "text": "for (parser, reasoning_parser) in [(\"glm47\", &ParserSelection::None), (\"ergo\", &ergo)] {",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/chat/src/output/default/mod.rs",
+    "line": 396,
+    "text": "let function = build(parser, reasoning_parser, Some(ToolStrictLevel::Function));",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/chat/src/output/default/mod.rs",
+    "line": 397,
+    "text": "assert_eq!(build(parser, reasoning_parser, None), function, \"{parser}\");",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/chat/src/output/default/mod.rs",
+    "line": 400,
+    "text": "build(parser, reasoning_parser, Some(ToolStrictLevel::Auto)).is_none(),",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/chat/src/backend/mod.rs",
+    "line": 103,
+    "text": "pub reasoning_parser: ParserSelection,",
+    "role": "frontend"
+   },
+   {
+    "file": "rust/src/chat/src/backend/hf.rs",
+    "line": 77,
+    "text": "&options.reasoning_parser,",
+    "role": "frontend"
+   },
+   {
+    "file": "rust/src/chat/src/backend/hf.rs",
+    "line": 343,
+    "text": "reasoning_parser: ParserSelection::Auto,",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/chat/src/backend/hf.rs",
+    "line": 705,
+    "text": "reasoning_parser: ParserSelection| {",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/chat/src/backend/hf.rs",
+    "line": 711,
+    "text": "reasoning_parser,",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/chat/src/parser/mod.rs",
+    "line": 79,
+    "text": "reasoning_parser: &ParserSelection,",
+    "role": "frontend"
+   },
+   {
+    "file": "rust/src/chat/src/parser/mod.rs",
+    "line": 88,
+    "text": "reasoning_parser,",
+    "role": "frontend"
+   },
+   {
+    "file": "rust/src/managed-engine/src/cli.rs",
+    "line": 95,
+    "text": "reasoning_parser: Option<&str>,",
+    "role": "load"
+   },
+   {
+    "file": "rust/src/managed-engine/src/cli.rs",
+    "line": 121,
+    "text": "if let Some(reasoning_parser) = reasoning_parser {",
+    "role": "load"
+   },
+   {
+    "file": "rust/src/managed-engine/src/cli.rs",
+    "line": 123,
+    "text": "python_args.push(reasoning_parser.to_string());",
+    "role": "load"
+   },
+   {
+    "file": "rust/src/server/examples/external_engine_openai_qwen.rs",
+    "line": 72,
+    "text": "reasoning_parser: ParserSelection::Auto,",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/server/src/grpc/control.rs",
+    "line": 239,
+    "text": "reasoning_parser: self",
+    "role": "frontend"
+   },
+   {
+    "file": "rust/src/server/src/grpc/tests.rs",
+    "line": 2588,
+    "text": "assert!(model.reasoning_parser.is_empty());",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/server/src/config.rs",
+    "line": 393,
+    "text": "pub reasoning_parser: ParserSelection,",
+    "role": "frontend"
+   },
+   {
+    "file": "rust/src/server/src/config.rs",
+    "line": 525,
+    "text": "registry.validate_parser_overrides(&self.tool_call_parser, &self.reasoning_parser)?;",
+    "role": "frontend"
+   },
+   {
+    "file": "rust/src/server/src/render.rs",
+    "line": 50,
+    "text": "pub reasoning_parser: ParserSelection,",
+    "role": "frontend"
+   },
+   {
+    "file": "rust/src/server/src/render.rs",
+    "line": 81,
+    "text": "registry.validate_parser_overrides(&self.tool_call_parser, &self.reasoning_parser)?;",
+    "role": "frontend"
+   },
+   {
+    "file": "rust/src/server/src/render.rs",
+    "line": 197,
+    "text": "reasoning_parser: config.reasoning_parser.clone(),",
+    "role": "frontend"
+   },
+   {
+    "file": "rust/src/server/src/render.rs",
+    "line": 339,
+    "text": "reasoning_parser: ParserSelection::Auto,",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/server/src/render.rs",
+    "line": 364,
+    "text": "reasoning_parser: ParserSelection::Explicit(\"typo\".to_string()),",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/server/src/render.rs",
+    "line": 410,
+    "text": "reasoning_parser: ParserSelection::Explicit(\"qwen3\".to_string()),",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/server/src/lib.rs",
+    "line": 147,
+    "text": "reasoning_parser: config.reasoning_parser.clone(),",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/server/src/serve_tests.rs",
+    "line": 125,
+    "text": "reasoning_parser: ParserSelection::None,",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/server/src/routes/tests.rs",
+    "line": 540,
+    "text": "reasoning_parser: ParserSelection,",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/server/src/routes/tests.rs",
+    "line": 546,
+    "text": "&reasoning_parser,",
+    "role": "test"
+   }
+  ]
+ },
+ "probes": [
+  {
+   "label": "ergo (the Ergo recipe)",
+   "value": "ergo"
+  }
+ ],
+ "result": {
+  "vllm_commit": "0.35.0+3b3ffc977c2a 3b3ffc977c2acdaebfd3b02ac61ad88584266408",
+  "files_scanned": 5649,
+  "occurrences": {
+   "reasoning_parser": [
+    {
+     "file": "rust/proto/control.proto",
+     "line": 90,
+     "role": "frontend"
+    },
+    {
+     "file": "rust/src/chat/src/backend/hf.rs",
+     "line": 77,
+     "role": "frontend"
+    },
+    {
+     "file": "rust/src/chat/src/backend/hf.rs",
+     "line": 343,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/chat/src/backend/hf.rs",
+     "line": 705,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/chat/src/backend/hf.rs",
+     "line": 711,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/chat/src/backend/mod.rs",
+     "line": 103,
+     "role": "frontend"
+    },
+    {
+     "file": "rust/src/chat/src/output/default/mod.rs",
+     "line": 170,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/chat/src/output/default/mod.rs",
+     "line": 179,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/chat/src/output/default/mod.rs",
+     "line": 191,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/chat/src/output/default/mod.rs",
+     "line": 199,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/chat/src/output/default/mod.rs",
+     "line": 226,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/chat/src/output/default/mod.rs",
+     "line": 229,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/chat/src/output/default/mod.rs",
+     "line": 254,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/chat/src/output/default/mod.rs",
+     "line": 298,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/chat/src/output/default/mod.rs",
+     "line": 311,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/chat/src/output/default/mod.rs",
+     "line": 344,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/chat/src/output/default/mod.rs",
+     "line": 355,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/chat/src/output/default/mod.rs",
+     "line": 359,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/chat/src/output/default/mod.rs",
+     "line": 368,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/chat/src/output/default/mod.rs",
+     "line": 388,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/chat/src/output/default/mod.rs",
+     "line": 389,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/chat/src/output/default/mod.rs",
+     "line": 395,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/chat/src/output/default/mod.rs",
+     "line": 396,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/chat/src/output/default/mod.rs",
+     "line": 397,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/chat/src/output/default/mod.rs",
+     "line": 400,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/chat/src/output/default/parsers.rs",
+     "line": 108,
+     "role": "frontend"
+    },
+    {
+     "file": "rust/src/chat/src/output/default/parsers.rs",
+     "line": 116,
+     "role": "frontend"
+    },
+    {
+     "file": "rust/src/chat/src/output/default/parsers.rs",
+     "line": 128,
+     "role": "frontend"
+    },
+    {
+     "file": "rust/src/chat/src/output/default/parsers.rs",
+     "line": 132,
+     "role": "frontend"
+    },
+    {
+     "file": "rust/src/chat/src/output/default/parsers.rs",
+     "line": 134,
+     "role": "frontend"
+    },
+    {
+     "file": "rust/src/chat/src/output/default/parsers.rs",
+     "line": 269,
+     "role": "frontend"
+    },
+    {
+     "file": "rust/src/chat/src/output/default/parsers.rs",
+     "line": 275,
+     "role": "frontend"
+    },
+    {
+     "file": "rust/src/chat/src/parser/mod.rs",
+     "line": 79,
+     "role": "frontend"
+    },
+    {
+     "file": "rust/src/chat/src/parser/mod.rs",
+     "line": 88,
+     "role": "frontend"
+    },
+    {
+     "file": "rust/src/chat/tests/chat.rs",
+     "line": 235,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/chat/tests/chat.rs",
+     "line": 241,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/chat/tests/chat.rs",
+     "line": 251,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/chat/tests/chat.rs",
+     "line": 257,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/chat/tests/roundtrip.rs",
+     "line": 56,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/chat/tests/roundtrip.rs",
+     "line": 227,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/chat/tests/roundtrip.rs",
+     "line": 241,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/chat/tests/roundtrip.rs",
+     "line": 255,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/chat/tests/roundtrip.rs",
+     "line": 269,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/chat/tests/roundtrip.rs",
+     "line": 283,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/chat/tests/roundtrip.rs",
+     "line": 302,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/chat/tests/roundtrip.rs",
+     "line": 316,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/chat/tests/roundtrip.rs",
+     "line": 330,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/chat/tests/roundtrip.rs",
+     "line": 344,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/chat/tests/roundtrip.rs",
+     "line": 363,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/chat/tests/roundtrip.rs",
+     "line": 377,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/chat/tests/roundtrip.rs",
+     "line": 391,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/chat/tests/roundtrip.rs",
+     "line": 403,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/chat/tests/roundtrip.rs",
+     "line": 415,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/chat/tests/roundtrip.rs",
+     "line": 433,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/chat/tests/roundtrip.rs",
+     "line": 448,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/chat/tests/roundtrip.rs",
+     "line": 473,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/chat/tests/roundtrip.rs",
+     "line": 494,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/chat/tests/roundtrip.rs",
+     "line": 512,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/chat/tests/roundtrip.rs",
+     "line": 531,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/chat/tests/roundtrip.rs",
+     "line": 545,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/chat/tests/roundtrip.rs",
+     "line": 559,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/chat/tests/roundtrip.rs",
+     "line": 574,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/chat/tests/roundtrip.rs",
+     "line": 588,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/chat/tests/roundtrip.rs",
+     "line": 602,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/chat/tests/roundtrip.rs",
+     "line": 617,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/chat/tests/roundtrip.rs",
+     "line": 915,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/cmd/src/cli.rs",
+     "line": 187,
+     "role": "load"
+    },
+    {
+     "file": "rust/src/cmd/src/cli.rs",
+     "line": 304,
+     "role": "load"
+    },
+    {
+     "file": "rust/src/cmd/src/cli.rs",
+     "line": 446,
+     "role": "load"
+    },
+    {
+     "file": "rust/src/cmd/src/cli.rs",
+     "line": 1236,
+     "role": "load"
+    },
+    {
+     "file": "rust/src/cmd/src/cli.rs",
+     "line": 1880,
+     "role": "load"
+    },
+    {
+     "file": "rust/src/cmd/src/cli.rs",
+     "line": 1881,
+     "role": "load"
+    },
+    {
+     "file": "rust/src/cmd/src/cli.rs",
+     "line": 1935,
+     "role": "load"
+    },
+    {
+     "file": "rust/src/cmd/src/cli/tests.rs",
+     "line": 165,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/cmd/src/cli/tests.rs",
+     "line": 322,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/cmd/src/cli/tests.rs",
+     "line": 1108,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/cmd/src/cli/tests.rs",
+     "line": 1589,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/cmd/src/cli/tests.rs",
+     "line": 2602,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/cmd/src/cli/tests.rs",
+     "line": 2731,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/cmd/src/cli/tests.rs",
+     "line": 3074,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/cmd/src/cli/tests.rs",
+     "line": 3089,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/cmd/src/cli/tests.rs",
+     "line": 3144,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/cmd/src/cli/tests.rs",
+     "line": 4204,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/cmd/src/cli/tests.rs",
+     "line": 4537,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/cmd/src/cli/tests.rs",
+     "line": 4699,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/cmd/src/cli/tests.rs",
+     "line": 4964,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/managed-engine/src/cli.rs",
+     "line": 95,
+     "role": "load"
+    },
+    {
+     "file": "rust/src/managed-engine/src/cli.rs",
+     "line": 121,
+     "role": "load"
+    },
+    {
+     "file": "rust/src/managed-engine/src/cli.rs",
+     "line": 123,
+     "role": "load"
+    },
+    {
+     "file": "rust/src/server/examples/external_engine_openai_qwen.rs",
+     "line": 72,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/server/src/config.rs",
+     "line": 393,
+     "role": "frontend"
+    },
+    {
+     "file": "rust/src/server/src/config.rs",
+     "line": 525,
+     "role": "frontend"
+    },
+    {
+     "file": "rust/src/server/src/grpc/control.rs",
+     "line": 239,
+     "role": "frontend"
+    },
+    {
+     "file": "rust/src/server/src/grpc/tests.rs",
+     "line": 2588,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/server/src/lib.rs",
+     "line": 147,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/server/src/render.rs",
+     "line": 50,
+     "role": "frontend"
+    },
+    {
+     "file": "rust/src/server/src/render.rs",
+     "line": 81,
+     "role": "frontend"
+    },
+    {
+     "file": "rust/src/server/src/render.rs",
+     "line": 197,
+     "role": "frontend"
+    },
+    {
+     "file": "rust/src/server/src/render.rs",
+     "line": 339,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/server/src/render.rs",
+     "line": 364,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/server/src/render.rs",
+     "line": 410,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/server/src/routes/tests.rs",
+     "line": 540,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/server/src/routes/tests.rs",
+     "line": 546,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/server/src/serve_tests.rs",
+     "line": 125,
+     "role": "test"
+    },
+    {
+     "file": "vllm/config/reasoning.py",
+     "line": 22,
+     "role": "load"
+    },
+    {
+     "file": "vllm/config/reasoning.py",
+     "line": 83,
+     "role": "load"
+    },
+    {
+     "file": "vllm/config/reasoning.py",
+     "line": 85,
+     "role": "load"
+    },
+    {
+     "file": "vllm/config/reasoning.py",
+     "line": 87,
+     "role": "load"
+    },
+    {
+     "file": "vllm/config/reasoning.py",
+     "line": 88,
+     "role": "load"
+    },
+    {
+     "file": "vllm/config/reasoning.py",
+     "line": 92,
+     "role": "load"
+    },
+    {
+     "file": "vllm/config/structured_outputs.py",
+     "line": 31,
+     "role": "load"
+    },
+    {
+     "file": "vllm/engine/arg_utils.py",
+     "line": 728,
+     "role": "load"
+    },
+    {
+     "file": "vllm/engine/arg_utils.py",
+     "line": 1149,
+     "role": "load"
+    },
+    {
+     "file": "vllm/engine/arg_utils.py",
+     "line": 1150,
+     "role": "load"
+    },
+    {
+     "file": "vllm/engine/arg_utils.py",
+     "line": 1160,
+     "role": "load"
+    },
+    {
+     "file": "vllm/engine/arg_utils.py",
+     "line": 2264,
+     "role": "load"
+    },
+    {
+     "file": "vllm/engine/arg_utils.py",
+     "line": 2265,
+     "role": "load"
+    },
+    {
+     "file": "vllm/engine/arg_utils.py",
+     "line": 2910,
+     "role": "load"
+    },
+    {
+     "file": "vllm/engine/arg_utils.py",
+     "line": 3196,
+     "role": "load"
+    },
+    {
+     "file": "vllm/engine/arg_utils.py",
+     "line": 3200,
+     "role": "load"
+    },
+    {
+     "file": "vllm/entrypoints/anthropic/serving.py",
+     "line": 262,
+     "role": "frontend"
+    },
+    {
+     "file": "vllm/entrypoints/anthropic/serving.py",
+     "line": 280,
+     "role": "frontend"
+    },
+    {
+     "file": "vllm/entrypoints/cohere/serving.py",
+     "line": 248,
+     "role": "frontend"
+    },
+    {
+     "file": "vllm/entrypoints/cohere/serving.py",
+     "line": 265,
+     "role": "frontend"
+    },
+    {
+     "file": "vllm/entrypoints/common/cli_args.py",
+     "line": 572,
+     "role": "frontend"
+    },
+    {
+     "file": "vllm/entrypoints/common/cli_args.py",
+     "line": 664,
+     "role": "frontend"
+    },
+    {
+     "file": "vllm/entrypoints/common/cli_args.py",
+     "line": 665,
+     "role": "frontend"
+    },
+    {
+     "file": "vllm/entrypoints/common/cli_args.py",
+     "line": 667,
+     "role": "frontend"
+    },
+    {
+     "file": "vllm/entrypoints/generate/api_router.py",
+     "line": 111,
+     "role": "frontend"
+    },
+    {
+     "file": "vllm/entrypoints/generate/api_router.py",
+     "line": 131,
+     "role": "frontend"
+    },
+    {
+     "file": "vllm/entrypoints/generate/api_router.py",
+     "line": 173,
+     "role": "frontend"
+    },
+    {
+     "file": "vllm/entrypoints/generate/api_router.py",
+     "line": 195,
+     "role": "frontend"
+    },
+    {
+     "file": "vllm/entrypoints/launchers/api_server/app_state.py",
+     "line": 115,
+     "role": "frontend"
+    },
+    {
+     "file": "vllm/entrypoints/launchers/api_server/app_state.py",
+     "line": 129,
+     "role": "frontend"
+    },
+    {
+     "file": "vllm/entrypoints/launchers/render/app_state.py",
+     "line": 60,
+     "role": "frontend"
+    },
+    {
+     "file": "vllm/entrypoints/launchers/render/app_state.py",
+     "line": 62,
+     "role": "frontend"
+    },
+    {
+     "file": "vllm/entrypoints/launchers/render/app_state.py",
+     "line": 63,
+     "role": "frontend"
+    },
+    {
+     "file": "vllm/entrypoints/launchers/render/app_state.py",
+     "line": 90,
+     "role": "frontend"
+    },
+    {
+     "file": "vllm/entrypoints/launchers/render/app_state.py",
+     "line": 104,
+     "role": "frontend"
+    },
+    {
+     "file": "vllm/entrypoints/launchers/run_batch.py",
+     "line": 961,
+     "role": "frontend"
+    },
+    {
+     "file": "vllm/entrypoints/launchers/run_batch.py",
+     "line": 962,
+     "role": "frontend"
+    },
+    {
+     "file": "vllm/entrypoints/launchers/run_batch.py",
+     "line": 964,
+     "role": "frontend"
+    },
+    {
+     "file": "vllm/entrypoints/openai/chat_completion/protocol.py",
+     "line": 668,
+     "role": "frontend"
+    },
+    {
+     "file": "vllm/entrypoints/openai/chat_completion/serving.py",
+     "line": 134,
+     "role": "frontend"
+    },
+    {
+     "file": "vllm/entrypoints/openai/chat_completion/serving.py",
+     "line": 158,
+     "role": "frontend"
+    },
+    {
+     "file": "vllm/entrypoints/openai/chat_completion/serving.py",
+     "line": 161,
+     "role": "frontend"
+    },
+    {
+     "file": "vllm/entrypoints/openai/chat_completion/serving.py",
+     "line": 238,
+     "role": "frontend"
+    },
+    {
+     "file": "vllm/entrypoints/openai/responses/serving.py",
+     "line": 111,
+     "role": "frontend"
+    },
+    {
+     "file": "vllm/entrypoints/openai/responses/serving.py",
+     "line": 135,
+     "role": "frontend"
+    },
+    {
+     "file": "vllm/entrypoints/openai/responses/serving.py",
+     "line": 470,
+     "role": "frontend"
+    },
+    {
+     "file": "vllm/entrypoints/openai/responses/serving.py",
+     "line": 485,
+     "role": "frontend"
+    },
+    {
+     "file": "vllm/model_executor/models/config.py",
+     "line": 1127,
+     "role": "load"
+    },
+    {
+     "file": "vllm/model_executor/models/config.py",
+     "line": 1128,
+     "role": "load"
+    },
+    {
+     "file": "vllm/parser/abstract_parser.py",
+     "line": 187,
+     "role": "frontend"
+    },
+    {
+     "file": "vllm/parser/abstract_parser.py",
+     "line": 901,
+     "role": "frontend"
+    },
+    {
+     "file": "vllm/parser/abstract_parser.py",
+     "line": 902,
+     "role": "frontend"
+    },
+    {
+     "file": "vllm/parser/abstract_parser.py",
+     "line": 904,
+     "role": "frontend"
+    },
+    {
+     "file": "vllm/parser/abstract_parser.py",
+     "line": 918,
+     "role": "frontend"
+    },
+    {
+     "file": "vllm/parser/abstract_parser.py",
+     "line": 919,
+     "role": "frontend"
+    },
+    {
+     "file": "vllm/parser/abstract_parser.py",
+     "line": 920,
+     "role": "frontend"
+    },
+    {
+     "file": "vllm/parser/harmony.py",
+     "line": 111,
+     "role": "frontend"
+    },
+    {
+     "file": "vllm/parser/harmony.py",
+     "line": 112,
+     "role": "frontend"
+    },
+    {
+     "file": "vllm/parser/harmony.py",
+     "line": 116,
+     "role": "frontend"
+    },
+    {
+     "file": "vllm/parser/harmony.py",
+     "line": 226,
+     "role": "frontend"
+    },
+    {
+     "file": "vllm/parser/harmony.py",
+     "line": 282,
+     "role": "frontend"
+    },
+    {
+     "file": "vllm/parser/kimi_k3.py",
+     "line": 35,
+     "role": "frontend"
+    },
+    {
+     "file": "vllm/parser/kimi_k3.py",
+     "line": 36,
+     "role": "frontend"
+    },
+    {
+     "file": "vllm/parser/kimi_k3.py",
+     "line": 43,
+     "role": "frontend"
+    },
+    {
+     "file": "vllm/parser/parser_manager.py",
+     "line": 207,
+     "role": "frontend"
+    },
+    {
+     "file": "vllm/parser/response_template.py",
+     "line": 144,
+     "role": "frontend"
+    },
+    {
+     "file": "vllm/parser/response_template.py",
+     "line": 154,
+     "role": "frontend"
+    },
+    {
+     "file": "vllm/parser/response_template.py",
+     "line": 167,
+     "role": "frontend"
+    },
+    {
+     "file": "vllm/parser/response_template.py",
+     "line": 169,
+     "role": "frontend"
+    },
+    {
+     "file": "vllm/renderers/online_derenderer.py",
+     "line": 85,
+     "role": "frontend"
+    },
+    {
+     "file": "vllm/renderers/online_derenderer.py",
+     "line": 113,
+     "role": "frontend"
+    },
+    {
+     "file": "vllm/renderers/online_derenderer.py",
+     "line": 123,
+     "role": "frontend"
+    },
+    {
+     "file": "vllm/renderers/online_renderer.py",
+     "line": 173,
+     "role": "frontend"
+    },
+    {
+     "file": "vllm/renderers/online_renderer.py",
+     "line": 186,
+     "role": "frontend"
+    },
+    {
+     "file": "vllm/v1/structured_output/__init__.py",
+     "line": 104,
+     "role": "load"
+    },
+    {
+     "file": "vllm/v1/structured_output/__init__.py",
+     "line": 105,
+     "role": "load"
+    },
+    {
+     "file": "vllm/v1/structured_output/__init__.py",
+     "line": 107,
+     "role": "load"
+    },
+    {
+     "file": "vllm/v1/structured_output/__init__.py",
+     "line": 109,
+     "role": "load"
+    }
+   ]
+  },
+  "problems": [],
+  "verdict": "inert"
+ }
+}

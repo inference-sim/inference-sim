@@ -19,9 +19,13 @@ after --write, the result. Runs:
 
   A proof file of kind "named" is for a variable the serving process names only at the sites the file lists,
   each a reviewed static fact: {"kind": "named", "names": [...], "sites": {name: [{"file", "line", "text",
-  "role"}]}}. The role is "load" (a site that runs once at start-up, before the first request) or "test"
-  (after the file's first #[cfg(test)] line, or anywhere in a tests.rs its parent declares as
-  `#[cfg(test)] mod tests;`, which the harness checks). The check fails when the source
+  "role"}]}}. The role is "load" (a site that runs once at start-up, before the first request), "test"
+  (after the file's first #[cfg(test)] line, anywhere in a Rust module file its parent declares under
+  `#[cfg(test)]`, or in a cargo crate's tests/ or examples/ directory, none of which the serving binary
+  builds; the harness checks it) or "frontend" (a site of the API server, Python under vllm/entrypoints/,
+  vllm/parser/ or vllm/renderers/, or the Rust front end under rust/, that acts on a request's text or
+  its output for the client; that it hands the engine core nothing a simulated request would carry is
+  the proof's reviewed claim, and the harness checks the path). The check fails when the source
   names the variable anywhere the file does not list, or a listed site is not there.
 
   scheduler   vLLM's real Scheduler on an oracle scenario (oracle/run_scheduler.py) with the probe applied
@@ -477,17 +481,30 @@ def rust_test_file(rel):
 
 
 def test_module_declared(root, rel):
-    """Whether rust file a/b/tests.rs is the module that its parent a/b.rs (or a/b/mod.rs) declares with
-    `#[cfg(test)]` on the line before `mod tests;`: then every line of it is test code."""
-    base = rel[: -len("/tests.rs")]
-    for parent in (base + ".rs", base + "/mod.rs"):
+    """Whether rust file a/b/X.rs is a module that its parent declares with `#[cfg(test)]` on the line
+    before `mod X;`: a/b.rs or a/b/mod.rs for any X, and also a/b/lib.rs or a/b/main.rs (a crate root's
+    sibling module) for X other than tests. Then every line of it is test code."""
+    d, fn = os.path.split(rel)
+    name = fn[: -len(".rs")]
+    parents = [d + ".rs", d + "/mod.rs", d + "/lib.rs", d + "/main.rs"]
+    for parent in parents:
         try:
             lines = [l.strip() for l in read_lines(os.path.join(root, parent))]
         except OSError:
             continue
-        if any(a == "#[cfg(test)]" and b == "mod tests;" for a, b in zip(lines, lines[1:])):
+        if any(a == "#[cfg(test)]" and b == "mod %s;" % name for a, b in zip(lines, lines[1:])):
             return True
     return False
+
+
+def cargo_test_or_example(rel):
+    """Whether a rust file is in a cargo crate's tests/ or examples/ directory (rust/src/<crate>/tests/...),
+    which cargo builds only for `cargo test` or as an example, never into the serving binary."""
+    parts = rel.split("/")
+    return rel.startswith("rust/") and rel.endswith(".rs") and ("tests" in parts[2:-1] or "examples" in parts[2:-1])
+
+
+FRONTEND_PREFIXES = ("vllm/entrypoints/", "vllm/parser/", "vllm/renderers/", "rust/")
 
 
 def evaluate(vllm_root, spec):
@@ -648,7 +665,7 @@ def evaluate_named(vllm_root, spec):
                     continue
                 scanned += 1
                 rel = os.path.relpath(path, root)
-                if rel.endswith("/tests.rs") and test_module_declared(root, rel):
+                if rel.endswith(".rs") and (cargo_test_or_example(rel) or test_module_declared(root, rel)):
                     first_test[rel] = 0  # the whole file is a #[cfg(test)] module of its parent
                 for i, line in enumerate(lines, 1):
                     if rel.endswith(".rs") and rel not in first_test and line.strip() == "#[cfg(test)]":
@@ -675,8 +692,11 @@ def evaluate_named(vllm_root, spec):
                 problems.append("%s at %s:%d is listed as test code and does not follow a #[cfg(test)] line" % (n, o["file"], o["line"]))
             elif role == "load" and o["file"] in first_test and o["line"] > first_test[o["file"]]:
                 problems.append("%s at %s:%d is listed as load code and follows a #[cfg(test)] line" % (n, o["file"], o["line"]))
-            elif role not in ("load", "test"):
-                problems.append("%s at %s:%d has role %r, not load or test" % (n, o["file"], o["line"], role))
+            elif role == "frontend" and (not o["file"].startswith(FRONTEND_PREFIXES) or
+                                         (o["file"] in first_test and o["line"] > first_test[o["file"]])):
+                problems.append("%s at %s:%d is listed as front-end code and is not in the API server" % (n, o["file"], o["line"]))
+            elif role not in ("load", "test", "frontend"):
+                problems.append("%s at %s:%d has role %r, not load, test or frontend" % (n, o["file"], o["line"], role))
             occurrences[n].append({"file": o["file"], "line": o["line"], "role": role})
         for (f, ln) in sorted(by_at):
             problems.append("%s is listed at %s:%d and is not named there" % (n, f, ln))

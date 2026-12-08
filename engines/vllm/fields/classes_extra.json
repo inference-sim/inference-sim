@@ -726,6 +726,9 @@
   ]
  },
  "tool_call_parser": {
+  "kind": "enumerated",
+  "values": ["ergo"],
+  "why": "a free string naming a registered tool parser; the class is the one value the proof's probe and the recipe state, and a recipe that states another parser falls outside it and is estimated by the scorer",
   "stated": [
    {
     "trace": "core/engineconfig/ergo_test.go",
@@ -750,6 +753,9 @@
   ]
  },
  "reasoning_parser": {
+  "kind": "enumerated",
+  "values": ["ergo"],
+  "why": "a free string naming a registered reasoning parser; the class is the one value the proof's probe and the recipe state, and a recipe that states another parser falls outside it and is estimated by the scorer",
   "stated": [
    {
     "trace": "core/engineconfig/ergo_test.go",

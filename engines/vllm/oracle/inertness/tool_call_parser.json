@@ -1,0 +1,1086 @@
+{
+ "field": "tool_call_parser",
+ "kind": "named",
+ "release": "0.35.0+3b3ffc977c2a 3b3ffc977c2acdaebfd3b02ac61ad88584266408",
+ "claim": "Reviewed static fact, not a run of vLLM's code: the serving process names tool_call_parser only at the sites listed. It selects the parser the API server uses to read tool calls out of a response's text and, for a request that carries tools, to build its structural tag (vllm/parser/abstract_parser.py:505-510, vllm/tool_parsers/structural_tag_registry.py:187-192,588-631@3b3ffc97); a request without tools gets no tag, so the engine core schedules and runs the same steps whatever parser is named. Each load site parses the flag or resolves the configuration at start-up (EngineArgs, VllmConfig, the CLI of the Rust front end), each test site is test code the serving binary does not build, and each frontend site is the API server (vllm/entrypoints, vllm/parser, vllm/renderers, the Rust front end), which parses a response's text for the client or prepares a request before it reaches the engine core. Scope of the claim: a request that carries no tools, no structured-output parameters and no thinking budget, as every simulated request is. The Ergo recipe states ergo (recipes/models/Amazon-FMR/Ergo.yaml@3b3ffc97). Pinned by core/rulepack/v0_35 TestToolAndReasoningParsersMatchSource.",
+ "argument": "reviewed_static_fact",
+ "names": [
+  "tool_call_parser"
+ ],
+ "sites": {
+  "tool_call_parser": [
+   {
+    "file": "vllm/entrypoints/common/cli_args.py",
+    "line": 130,
+    "text": "tool_call_parser: str | None = None",
+    "role": "frontend"
+   },
+   {
+    "file": "vllm/entrypoints/common/cli_args.py",
+    "line": 268,
+    "text": "frontend_kwargs[\"tool_call_parser\"][\"metavar\"] = (",
+    "role": "frontend"
+   },
+   {
+    "file": "vllm/entrypoints/common/cli_args.py",
+    "line": 571,
+    "text": "args.tool_call_parser,",
+    "role": "frontend"
+   },
+   {
+    "file": "vllm/entrypoints/common/cli_args.py",
+    "line": 583,
+    "text": "if args.enable_auto_tool_choice and not args.tool_call_parser:",
+    "role": "frontend"
+   },
+   {
+    "file": "vllm/entrypoints/common/cli_args.py",
+    "line": 656,
+    "text": "if args.enable_auto_tool_choice and args.tool_call_parser not in valid_tool_parses:",
+    "role": "frontend"
+   },
+   {
+    "file": "vllm/entrypoints/common/cli_args.py",
+    "line": 658,
+    "text": "f\"invalid tool call parser: {args.tool_call_parser} \"",
+    "role": "frontend"
+   },
+   {
+    "file": "vllm/entrypoints/launchers/render/app_state.py",
+    "line": 88,
+    "text": "tool_parser=args.tool_call_parser,",
+    "role": "frontend"
+   },
+   {
+    "file": "vllm/entrypoints/launchers/render/app_state.py",
+    "line": 102,
+    "text": "tool_parser=args.tool_call_parser,",
+    "role": "frontend"
+   },
+   {
+    "file": "vllm/entrypoints/launchers/api_server/app_state.py",
+    "line": 33,
+    "text": "if args.tool_call_parser is not None:",
+    "role": "frontend"
+   },
+   {
+    "file": "vllm/entrypoints/launchers/api_server/app_state.py",
+    "line": 113,
+    "text": "tool_parser=args.tool_call_parser,",
+    "role": "frontend"
+   },
+   {
+    "file": "vllm/entrypoints/launchers/api_server/app_state.py",
+    "line": 127,
+    "text": "tool_parser=args.tool_call_parser,",
+    "role": "frontend"
+   },
+   {
+    "file": "vllm/entrypoints/generate/api_router.py",
+    "line": 108,
+    "text": "tool_parser=args.tool_call_parser,",
+    "role": "frontend"
+   },
+   {
+    "file": "vllm/entrypoints/generate/api_router.py",
+    "line": 129,
+    "text": "tool_parser=args.tool_call_parser,",
+    "role": "frontend"
+   },
+   {
+    "file": "vllm/entrypoints/generate/api_router.py",
+    "line": 171,
+    "text": "tool_parser=args.tool_call_parser,",
+    "role": "frontend"
+   },
+   {
+    "file": "vllm/entrypoints/generate/api_router.py",
+    "line": 193,
+    "text": "tool_parser=args.tool_call_parser,",
+    "role": "frontend"
+   },
+   {
+    "file": "rust/proto/control.proto",
+    "line": 91,
+    "text": "string tool_call_parser = 25;",
+    "role": "frontend"
+   },
+   {
+    "file": "rust/src/cmd/src/cli/tests.rs",
+    "line": 164,
+    "text": "assert_eq!(config.tool_call_parser, ParserSelection::Auto);",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/cmd/src/cli/tests.rs",
+    "line": 321,
+    "text": "tool_call_parser: Auto,",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/cmd/src/cli/tests.rs",
+    "line": 2601,
+    "text": "tool_call_parser: None,",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/cmd/src/cli/tests.rs",
+    "line": 2730,
+    "text": "assert_eq!(args.runtime.tool_call_parser, ParserSelection::None);",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/cmd/src/cli/tests.rs",
+    "line": 3074,
+    "text": "r#\"{\"model_tag\":\"Qwen/Qwen3-0.6B\",\"generation_config\":\"vllm\",\"revision\":\"release\",\"engine_ready_timeout_secs\":42,\"tool_call_parser\":\"hermes\",\"reasoning_parser\":\"qwen3_thinking\",\"tokenizer_mode\":\"deepseek_v32\",\"language_model_only\":true,\"max_logprobs\":-1,\"shutdown_timeout\":3}\"#,",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/cmd/src/cli/tests.rs",
+    "line": 3085,
+    "text": "args.runtime.tool_call_parser,",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/cmd/src/cli/tests.rs",
+    "line": 3145,
+    "text": "assert_eq!(args.runtime.tool_call_parser, ParserSelection::Auto);",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/cmd/src/cli/tests.rs",
+    "line": 4203,
+    "text": "tool_call_parser: Auto,",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/cmd/src/cli/tests.rs",
+    "line": 4536,
+    "text": "tool_call_parser: Auto,",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/cmd/src/cli/tests.rs",
+    "line": 4698,
+    "text": "tool_call_parser: Auto,",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/cmd/src/cli/tests.rs",
+    "line": 4963,
+    "text": "tool_call_parser: None,",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/cmd/src/cli.rs",
+    "line": 183,
+    "text": "tool_call_parser: ParserSelection,",
+    "role": "load"
+   },
+   {
+    "file": "rust/src/cmd/src/cli.rs",
+    "line": 303,
+    "text": "tool_call_parser: self.tool_call_parser,",
+    "role": "load"
+   },
+   {
+    "file": "rust/src/cmd/src/cli.rs",
+    "line": 441,
+    "text": "pub tool_call_parser: ParserSelection,",
+    "role": "load"
+   },
+   {
+    "file": "rust/src/cmd/src/cli.rs",
+    "line": 1235,
+    "text": "tool_call_parser: self.tool_call_parser.clone(),",
+    "role": "load"
+   },
+   {
+    "file": "rust/src/chat/tests/roundtrip.rs",
+    "line": 54,
+    "text": "tool_call_parser: ParserSelection,",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/chat/tests/roundtrip.rs",
+    "line": 226,
+    "text": "tool_call_parser: ParserSelection::Auto,",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/chat/tests/roundtrip.rs",
+    "line": 240,
+    "text": "tool_call_parser: ParserSelection::Auto,",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/chat/tests/roundtrip.rs",
+    "line": 254,
+    "text": "tool_call_parser: ParserSelection::Auto,",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/chat/tests/roundtrip.rs",
+    "line": 268,
+    "text": "tool_call_parser: ParserSelection::Auto,",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/chat/tests/roundtrip.rs",
+    "line": 282,
+    "text": "tool_call_parser: ParserSelection::Auto,",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/chat/tests/roundtrip.rs",
+    "line": 301,
+    "text": "tool_call_parser: ParserSelection::Auto,",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/chat/tests/roundtrip.rs",
+    "line": 315,
+    "text": "tool_call_parser: ParserSelection::Auto,",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/chat/tests/roundtrip.rs",
+    "line": 329,
+    "text": "tool_call_parser: ParserSelection::Auto,",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/chat/tests/roundtrip.rs",
+    "line": 343,
+    "text": "tool_call_parser: ParserSelection::Auto,",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/chat/tests/roundtrip.rs",
+    "line": 362,
+    "text": "tool_call_parser: ParserSelection::Auto,",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/chat/tests/roundtrip.rs",
+    "line": 376,
+    "text": "tool_call_parser: ParserSelection::Auto,",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/chat/tests/roundtrip.rs",
+    "line": 390,
+    "text": "tool_call_parser: ParserSelection::Auto,",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/chat/tests/roundtrip.rs",
+    "line": 402,
+    "text": "tool_call_parser: ParserSelection::Explicit(\"hf\".to_string()),",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/chat/tests/roundtrip.rs",
+    "line": 414,
+    "text": "tool_call_parser: ParserSelection::Auto,",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/chat/tests/roundtrip.rs",
+    "line": 432,
+    "text": "tool_call_parser: ParserSelection::Auto,",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/chat/tests/roundtrip.rs",
+    "line": 447,
+    "text": "tool_call_parser: ParserSelection::Auto,",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/chat/tests/roundtrip.rs",
+    "line": 472,
+    "text": "tool_call_parser: ParserSelection::Explicit(\"muse\".to_owned()),",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/chat/tests/roundtrip.rs",
+    "line": 493,
+    "text": "tool_call_parser: ParserSelection::Auto,",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/chat/tests/roundtrip.rs",
+    "line": 511,
+    "text": "tool_call_parser: ParserSelection::Auto,",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/chat/tests/roundtrip.rs",
+    "line": 530,
+    "text": "tool_call_parser: ParserSelection::Auto,",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/chat/tests/roundtrip.rs",
+    "line": 544,
+    "text": "tool_call_parser: ParserSelection::Auto,",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/chat/tests/roundtrip.rs",
+    "line": 558,
+    "text": "tool_call_parser: ParserSelection::Auto,",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/chat/tests/roundtrip.rs",
+    "line": 573,
+    "text": "tool_call_parser: ParserSelection::Auto,",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/chat/tests/roundtrip.rs",
+    "line": 587,
+    "text": "tool_call_parser: ParserSelection::Auto,",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/chat/tests/roundtrip.rs",
+    "line": 601,
+    "text": "tool_call_parser: ParserSelection::Auto,",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/chat/tests/roundtrip.rs",
+    "line": 616,
+    "text": "tool_call_parser: ParserSelection::Explicit(\"mistral\".to_owned()),",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/chat/tests/roundtrip.rs",
+    "line": 914,
+    "text": "tool_call_parser: case.tool_call_parser.clone(),",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/chat/tests/chat.rs",
+    "line": 234,
+    "text": "tool_call_parser: ParserSelection,",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/chat/tests/chat.rs",
+    "line": 240,
+    "text": "tool_call_parser,",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/chat/tests/chat.rs",
+    "line": 250,
+    "text": "tool_call_parser: ParserSelection,",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/chat/tests/chat.rs",
+    "line": 256,
+    "text": "&tool_call_parser,",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/chat/src/output/default/parsers.rs",
+    "line": 107,
+    "text": "tool_call_parser: &ParserSelection,",
+    "role": "frontend"
+   },
+   {
+    "file": "rust/src/chat/src/output/default/parsers.rs",
+    "line": 115,
+    "text": "tool_call_parser,",
+    "role": "frontend"
+   },
+   {
+    "file": "rust/src/chat/src/output/default/parsers.rs",
+    "line": 127,
+    "text": "tool_call_parser: &ParserSelection,",
+    "role": "frontend"
+   },
+   {
+    "file": "rust/src/chat/src/output/default/parsers.rs",
+    "line": 131,
+    "text": "let tool_auto = matches!(tool_call_parser, ParserSelection::Auto);",
+    "role": "frontend"
+   },
+   {
+    "file": "rust/src/chat/src/output/default/parsers.rs",
+    "line": 133,
+    "text": "let tool_name = registry.resolve_tool_parser(tool_call_parser, model_id);",
+    "role": "frontend"
+   },
+   {
+    "file": "rust/src/chat/src/output/default/parsers.rs",
+    "line": 200,
+    "text": "None if matches!(tool_call_parser, ParserSelection::None) => ToolParsing::Disabled,",
+    "role": "frontend"
+   },
+   {
+    "file": "rust/src/chat/src/output/default/mod.rs",
+    "line": 169,
+    "text": "tool_call_parser: &ParserSelection,",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/chat/src/output/default/mod.rs",
+    "line": 178,
+    "text": "tool_call_parser,",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/chat/src/output/default/mod.rs",
+    "line": 190,
+    "text": "tool_call_parser: &ParserSelection,",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/chat/src/output/default/mod.rs",
+    "line": 198,
+    "text": "tool_call_parser,",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/chat/src/backend/mod.rs",
+    "line": 101,
+    "text": "pub tool_call_parser: ParserSelection,",
+    "role": "frontend"
+   },
+   {
+    "file": "rust/src/chat/src/backend/hf.rs",
+    "line": 76,
+    "text": "&options.tool_call_parser,",
+    "role": "frontend"
+   },
+   {
+    "file": "rust/src/chat/src/backend/hf.rs",
+    "line": 342,
+    "text": "tool_call_parser: ParserSelection::Auto,",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/chat/src/backend/hf.rs",
+    "line": 704,
+    "text": "tool_call_parser: ParserSelection,",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/chat/src/backend/hf.rs",
+    "line": 710,
+    "text": "tool_call_parser,",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/chat/src/backend/hf.rs",
+    "line": 873,
+    "text": "tool_call_parser: ParserSelection::Explicit(\"json\".to_string()),",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/chat/src/parser/mod.rs",
+    "line": 78,
+    "text": "tool_call_parser: &ParserSelection,",
+    "role": "frontend"
+   },
+   {
+    "file": "rust/src/chat/src/parser/mod.rs",
+    "line": 82,
+    "text": "tool_call_parser,",
+    "role": "frontend"
+   },
+   {
+    "file": "rust/src/server/examples/external_engine_openai_qwen.rs",
+    "line": 71,
+    "text": "tool_call_parser: ParserSelection::Auto,",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/server/src/grpc/control.rs",
+    "line": 245,
+    "text": "tool_call_parser: self",
+    "role": "frontend"
+   },
+   {
+    "file": "rust/src/server/src/grpc/tests.rs",
+    "line": 2589,
+    "text": "assert!(model.tool_call_parser.is_empty());",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/server/src/config.rs",
+    "line": 391,
+    "text": "pub tool_call_parser: ParserSelection,",
+    "role": "frontend"
+   },
+   {
+    "file": "rust/src/server/src/config.rs",
+    "line": 525,
+    "text": "registry.validate_parser_overrides(&self.tool_call_parser, &self.reasoning_parser)?;",
+    "role": "frontend"
+   },
+   {
+    "file": "rust/src/server/src/render.rs",
+    "line": 49,
+    "text": "pub tool_call_parser: ParserSelection,",
+    "role": "frontend"
+   },
+   {
+    "file": "rust/src/server/src/render.rs",
+    "line": 81,
+    "text": "registry.validate_parser_overrides(&self.tool_call_parser, &self.reasoning_parser)?;",
+    "role": "frontend"
+   },
+   {
+    "file": "rust/src/server/src/render.rs",
+    "line": 196,
+    "text": "tool_call_parser: config.tool_call_parser.clone(),",
+    "role": "frontend"
+   },
+   {
+    "file": "rust/src/server/src/render.rs",
+    "line": 338,
+    "text": "tool_call_parser: ParserSelection::Auto,",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/server/src/lib.rs",
+    "line": 146,
+    "text": "tool_call_parser: config.tool_call_parser.clone(),",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/server/src/serve_tests.rs",
+    "line": 124,
+    "text": "tool_call_parser: ParserSelection::None,",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/server/src/routes/tests.rs",
+    "line": 539,
+    "text": "tool_call_parser: ParserSelection,",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/server/src/routes/tests.rs",
+    "line": 545,
+    "text": "&tool_call_parser,",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/server/src/routes/tests.rs",
+    "line": 928,
+    "text": "for (tool_call_parser, message) in cases {",
+    "role": "test"
+   },
+   {
+    "file": "rust/src/server/src/routes/tests.rs",
+    "line": 934,
+    "text": ".with_parser_selections(tool_call_parser, ParserSelection::Auto),",
+    "role": "test"
+   }
+  ]
+ },
+ "probes": [
+  {
+   "label": "ergo (the Ergo recipe)",
+   "value": "ergo"
+  }
+ ],
+ "result": {
+  "vllm_commit": "0.35.0+3b3ffc977c2a 3b3ffc977c2acdaebfd3b02ac61ad88584266408",
+  "files_scanned": 5649,
+  "occurrences": {
+   "tool_call_parser": [
+    {
+     "file": "rust/proto/control.proto",
+     "line": 91,
+     "role": "frontend"
+    },
+    {
+     "file": "rust/src/chat/src/backend/hf.rs",
+     "line": 76,
+     "role": "frontend"
+    },
+    {
+     "file": "rust/src/chat/src/backend/hf.rs",
+     "line": 342,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/chat/src/backend/hf.rs",
+     "line": 704,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/chat/src/backend/hf.rs",
+     "line": 710,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/chat/src/backend/hf.rs",
+     "line": 873,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/chat/src/backend/mod.rs",
+     "line": 101,
+     "role": "frontend"
+    },
+    {
+     "file": "rust/src/chat/src/output/default/mod.rs",
+     "line": 169,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/chat/src/output/default/mod.rs",
+     "line": 178,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/chat/src/output/default/mod.rs",
+     "line": 190,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/chat/src/output/default/mod.rs",
+     "line": 198,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/chat/src/output/default/parsers.rs",
+     "line": 107,
+     "role": "frontend"
+    },
+    {
+     "file": "rust/src/chat/src/output/default/parsers.rs",
+     "line": 115,
+     "role": "frontend"
+    },
+    {
+     "file": "rust/src/chat/src/output/default/parsers.rs",
+     "line": 127,
+     "role": "frontend"
+    },
+    {
+     "file": "rust/src/chat/src/output/default/parsers.rs",
+     "line": 131,
+     "role": "frontend"
+    },
+    {
+     "file": "rust/src/chat/src/output/default/parsers.rs",
+     "line": 133,
+     "role": "frontend"
+    },
+    {
+     "file": "rust/src/chat/src/output/default/parsers.rs",
+     "line": 200,
+     "role": "frontend"
+    },
+    {
+     "file": "rust/src/chat/src/parser/mod.rs",
+     "line": 78,
+     "role": "frontend"
+    },
+    {
+     "file": "rust/src/chat/src/parser/mod.rs",
+     "line": 82,
+     "role": "frontend"
+    },
+    {
+     "file": "rust/src/chat/tests/chat.rs",
+     "line": 234,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/chat/tests/chat.rs",
+     "line": 240,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/chat/tests/chat.rs",
+     "line": 250,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/chat/tests/chat.rs",
+     "line": 256,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/chat/tests/roundtrip.rs",
+     "line": 54,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/chat/tests/roundtrip.rs",
+     "line": 226,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/chat/tests/roundtrip.rs",
+     "line": 240,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/chat/tests/roundtrip.rs",
+     "line": 254,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/chat/tests/roundtrip.rs",
+     "line": 268,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/chat/tests/roundtrip.rs",
+     "line": 282,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/chat/tests/roundtrip.rs",
+     "line": 301,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/chat/tests/roundtrip.rs",
+     "line": 315,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/chat/tests/roundtrip.rs",
+     "line": 329,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/chat/tests/roundtrip.rs",
+     "line": 343,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/chat/tests/roundtrip.rs",
+     "line": 362,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/chat/tests/roundtrip.rs",
+     "line": 376,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/chat/tests/roundtrip.rs",
+     "line": 390,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/chat/tests/roundtrip.rs",
+     "line": 402,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/chat/tests/roundtrip.rs",
+     "line": 414,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/chat/tests/roundtrip.rs",
+     "line": 432,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/chat/tests/roundtrip.rs",
+     "line": 447,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/chat/tests/roundtrip.rs",
+     "line": 472,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/chat/tests/roundtrip.rs",
+     "line": 493,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/chat/tests/roundtrip.rs",
+     "line": 511,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/chat/tests/roundtrip.rs",
+     "line": 530,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/chat/tests/roundtrip.rs",
+     "line": 544,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/chat/tests/roundtrip.rs",
+     "line": 558,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/chat/tests/roundtrip.rs",
+     "line": 573,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/chat/tests/roundtrip.rs",
+     "line": 587,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/chat/tests/roundtrip.rs",
+     "line": 601,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/chat/tests/roundtrip.rs",
+     "line": 616,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/chat/tests/roundtrip.rs",
+     "line": 914,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/cmd/src/cli.rs",
+     "line": 183,
+     "role": "load"
+    },
+    {
+     "file": "rust/src/cmd/src/cli.rs",
+     "line": 303,
+     "role": "load"
+    },
+    {
+     "file": "rust/src/cmd/src/cli.rs",
+     "line": 441,
+     "role": "load"
+    },
+    {
+     "file": "rust/src/cmd/src/cli.rs",
+     "line": 1235,
+     "role": "load"
+    },
+    {
+     "file": "rust/src/cmd/src/cli/tests.rs",
+     "line": 164,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/cmd/src/cli/tests.rs",
+     "line": 321,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/cmd/src/cli/tests.rs",
+     "line": 2601,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/cmd/src/cli/tests.rs",
+     "line": 2730,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/cmd/src/cli/tests.rs",
+     "line": 3074,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/cmd/src/cli/tests.rs",
+     "line": 3085,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/cmd/src/cli/tests.rs",
+     "line": 3145,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/cmd/src/cli/tests.rs",
+     "line": 4203,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/cmd/src/cli/tests.rs",
+     "line": 4536,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/cmd/src/cli/tests.rs",
+     "line": 4698,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/cmd/src/cli/tests.rs",
+     "line": 4963,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/server/examples/external_engine_openai_qwen.rs",
+     "line": 71,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/server/src/config.rs",
+     "line": 391,
+     "role": "frontend"
+    },
+    {
+     "file": "rust/src/server/src/config.rs",
+     "line": 525,
+     "role": "frontend"
+    },
+    {
+     "file": "rust/src/server/src/grpc/control.rs",
+     "line": 245,
+     "role": "frontend"
+    },
+    {
+     "file": "rust/src/server/src/grpc/tests.rs",
+     "line": 2589,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/server/src/lib.rs",
+     "line": 146,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/server/src/render.rs",
+     "line": 49,
+     "role": "frontend"
+    },
+    {
+     "file": "rust/src/server/src/render.rs",
+     "line": 81,
+     "role": "frontend"
+    },
+    {
+     "file": "rust/src/server/src/render.rs",
+     "line": 196,
+     "role": "frontend"
+    },
+    {
+     "file": "rust/src/server/src/render.rs",
+     "line": 338,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/server/src/routes/tests.rs",
+     "line": 539,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/server/src/routes/tests.rs",
+     "line": 545,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/server/src/routes/tests.rs",
+     "line": 928,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/server/src/routes/tests.rs",
+     "line": 934,
+     "role": "test"
+    },
+    {
+     "file": "rust/src/server/src/serve_tests.rs",
+     "line": 124,
+     "role": "test"
+    },
+    {
+     "file": "vllm/entrypoints/common/cli_args.py",
+     "line": 130,
+     "role": "frontend"
+    },
+    {
+     "file": "vllm/entrypoints/common/cli_args.py",
+     "line": 268,
+     "role": "frontend"
+    },
+    {
+     "file": "vllm/entrypoints/common/cli_args.py",
+     "line": 571,
+     "role": "frontend"
+    },
+    {
+     "file": "vllm/entrypoints/common/cli_args.py",
+     "line": 583,
+     "role": "frontend"
+    },
+    {
+     "file": "vllm/entrypoints/common/cli_args.py",
+     "line": 656,
+     "role": "frontend"
+    },
+    {
+     "file": "vllm/entrypoints/common/cli_args.py",
+     "line": 658,
+     "role": "frontend"
+    },
+    {
+     "file": "vllm/entrypoints/generate/api_router.py",
+     "line": 108,
+     "role": "frontend"
+    },
+    {
+     "file": "vllm/entrypoints/generate/api_router.py",
+     "line": 129,
+     "role": "frontend"
+    },
+    {
+     "file": "vllm/entrypoints/generate/api_router.py",
+     "line": 171,
+     "role": "frontend"
+    },
+    {
+     "file": "vllm/entrypoints/generate/api_router.py",
+     "line": 193,
+     "role": "frontend"
+    },
+    {
+     "file": "vllm/entrypoints/launchers/api_server/app_state.py",
+     "line": 33,
+     "role": "frontend"
+    },
+    {
+     "file": "vllm/entrypoints/launchers/api_server/app_state.py",
+     "line": 113,
+     "role": "frontend"
+    },
+    {
+     "file": "vllm/entrypoints/launchers/api_server/app_state.py",
+     "line": 127,
+     "role": "frontend"
+    },
+    {
+     "file": "vllm/entrypoints/launchers/render/app_state.py",
+     "line": 88,
+     "role": "frontend"
+    },
+    {
+     "file": "vllm/entrypoints/launchers/render/app_state.py",
+     "line": 102,
+     "role": "frontend"
+    }
+   ]
+  },
+  "problems": [],
+  "verdict": "inert"
+ }
+}
