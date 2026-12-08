@@ -2,15 +2,45 @@
  "causes": [
   {
    "class": "beyond_oracle_depth",
-   "cause": "kernelmodel: No available memory for the cache blocks. The extensible KV cache already takes all device memory left after the model, its activations, CUDA graphs and warmup within `gpu_memory_utilization`=<x>; decrease `max_model_len` or `max_num_seqs` (a 48.0 GiB device against 47.7 GiB of fixed o",
+   "cause": "kernelmodel: No available memory for the cache blocks. The extensible KV cache already takes all device memory left after the model, its activations, CUDA graphs and warmup; decrease `max_model_len` or `max_num_seqs`, or the model needs a device with more memory. CUDA graphs take less with fewer or ",
+   "cases": 2,
+   "pr_cases": 1
+  },
+  {
+   "class": "beyond_oracle_depth",
+   "cause": "Selected backend AttentionBackendEnum.FLASHINFER_MLA_SPARSE_SM90 is not valid for this configuration. Reason: ['kv_cache_dtype not supported', 'compute capability not supported']",
    "cases": 1,
    "pr_cases": 0
   },
   {
    "class": "beyond_oracle_depth",
-   "cause": "kernelmodel: No available memory for the cache blocks. The extensible KV cache already takes all device memory left after the model, its activations, CUDA graphs and warmup within `gpu_memory_utilization`=<x>; decrease `max_model_len` or `max_num_seqs` (a 79.2 GiB device against 77.3 GiB of fixed o",
+   "cause": "Selected backend AttentionBackendEnum.FLASHINFER_TS is not valid for this configuration. Reason: ['compute capability not supported']",
    "cases": 1,
-   "pr_cases": 1
+   "pr_cases": 0
+  },
+  {
+   "class": "beyond_oracle_depth",
+   "cause": "Selected backend AttentionBackendEnum.FLASHINFER_TS is not valid for this configuration. Reason: ['head_size not supported', 'MLA not supported', 'sparse not supported', 'compute capability not supported', 'FLASHINFER_TS supports dense non-MLA attention only']",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "beyond_oracle_depth",
+   "cause": "Selected backend AttentionBackendEnum.TOKENSPEED_MLA is not valid for this configuration. Reason: ['head_size not supported', 'kv_cache_dtype not supported', 'non-MLA not supported', 'attention sinks not supported', 'sliding window not supported', 'tokenspeed_mla requires DeepSeek R1 MLA dimensions ",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "beyond_oracle_depth",
+   "cause": "Selected backend AttentionBackendEnum.TOKENSPEED_MLA is not valid for this configuration. Reason: ['head_size not supported', 'kv_cache_dtype not supported', 'non-MLA not supported', 'tokenspeed_mla requires DeepSeek R1 MLA dimensions (qk_nope_head_dim=128, qk_rope_head_dim=64, v_head_dim=128), got ",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "beyond_oracle_depth",
+   "cause": "Selected backend AttentionBackendEnum.TOKENSPEED_MLA is not valid for this configuration. Reason: ['head_size not supported', 'non-MLA not supported', 'compute capability not supported', 'tokenspeed_mla requires DeepSeek R1 MLA dimensions (qk_nope_head_dim=128, qk_rope_head_dim=64, v_head_dim=128), ",
+   "cases": 1,
+   "pr_cases": 0
   },
   {
    "class": "beyond_oracle_depth",
@@ -278,13 +308,13 @@
   },
   {
    "class": "beyond_oracle_depth",
-   "cause": "vllm: kv: To serve at least one request with the model's max seq len (1048576), (14.66 GiB KV cache is needed, which is larger than the available KV cache memory (12.46 GiB). Based on the available memory, the estimated maximum model length is 891264. Try increasing ",
+   "cause": "vllm: kv: To serve at least one request with the model's max seq len (1048576), (14.68 GiB KV cache is needed, which is larger than the available KV cache memory (12.46 GiB). Based on the available memory, the estimated maximum model length is 890112. The extensible ",
    "cases": 1,
    "pr_cases": 0
   },
   {
    "class": "beyond_oracle_depth",
-   "cause": "vllm: kv: To serve at least one request with the model's max seq len (262144), (8.04 GiB KV cache is needed, which is larger than the available KV cache memory (2.21 GiB). Based on the available memory, the estimated maximum model length is 63360. Try increasing `gpu",
+   "cause": "vllm: kv: To serve at least one request with the model's max seq len (262144), (8.22 GiB KV cache is needed, which is larger than the available KV cache memory (2.21 GiB). Based on the available memory, the estimated maximum model length is 57024. The extensible KV c",
    "cases": 1,
    "pr_cases": 0
   },
@@ -302,7 +332,7 @@
   },
   {
    "class": "cause_differs",
-   "cause": "no sparse-MLA backend in vLLM v0.31.0 runs below compute capability 9.0 -- each requires SM90, SM100 or SM120 -- so the engine refuses a DSA model on this part at startup",
+   "cause": "no sparse-MLA backend runs below compute capability 9.0 -- each requires SM90, SM100 or SM120 -- so vLLM finds none for a sparse-MLA layer on this part and refuses it at startup (\"No valid attention backend found\", CudaPlatform.get_attn_backend_cls, vllm/platforms/cuda.py:513-517@3b3ffc97)",
    "cases": 121,
    "pr_cases": 36
   },
@@ -380,6 +410,12 @@
   },
   {
    "class": "cause_differs",
+   "cause": "the deployment drafts with \"bailing_hybrid_mtp\" and the model graph states a \"dspark\" speculator; a bailing_hybrid_mtp drafter is not described by this graph, so it cannot be priced",
+   "cases": 44,
+   "pr_cases": 4
+  },
+  {
+   "class": "cause_differs",
    "cause": "the deployment drafts with \"pangu_ultra_moe_mtp\" and the model graph states a \"dspark\" speculator; a pangu_ultra_moe_mtp drafter is not described by this graph, so it cannot be priced",
    "cases": 44,
    "pr_cases": 4
@@ -389,12 +425,6 @@
    "cause": "cache_dtype \"ultraquant_4bit\" is a vLLM format this kernel does not price: its page carries scales or a packing the kernel does not size",
    "cases": 43,
    "pr_cases": 1
-  },
-  {
-   "class": "cause_differs",
-   "cause": "the deployment drafts with \"bailing_hybrid_mtp\" and the model graph states a \"dspark\" speculator; a bailing_hybrid_mtp drafter is not described by this graph, so it cannot be priced",
-   "cases": 43,
-   "pr_cases": 4
   },
   {
    "class": "cause_differs",
@@ -914,6 +944,12 @@
   },
   {
    "class": "cause_differs",
+   "cause": "the deployment drafts with \"extract_hidden_states\" and the model graph states a \"dspark\" speculator; a extract_hidden_states drafter is not described by this graph, so it cannot be priced",
+   "cases": 23,
+   "pr_cases": 3
+  },
+  {
+   "class": "cause_differs",
    "cause": "colocated pool: Muse-Spark on h100 (compute capability 9.0) requires data parallelism 1 and prefill-context parallelism 1 (got dp 2, pcp 0): its MoE layers take the route-major Marlin path on Hopper, which vLLM refuses to build with more (\"Muse Spark Triton/Marlin currently requires DP1 and PCP1.\", ",
    "cases": 22,
    "pr_cases": 0
@@ -935,12 +971,6 @@
    "cause": "quantization \"w4afp8\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to fp8",
    "cases": 22,
    "pr_cases": 0
-  },
-  {
-   "class": "cause_differs",
-   "cause": "the deployment drafts with \"extract_hidden_states\" and the model graph states a \"dspark\" speculator; a extract_hidden_states drafter is not described by this graph, so it cannot be priced",
-   "cases": 22,
-   "pr_cases": 3
   },
   {
    "class": "cause_differs",
@@ -1094,6 +1124,12 @@
   },
   {
    "class": "cause_differs",
+   "cause": "pipeline parallelism (pp 2) with data parallelism (dp 4) is not priced: each data-parallel rank would be a pipeline of its own, which no stage split here describes",
+   "cases": 8,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
    "cause": "pools[0].parallel: Total number of attention heads (72) must be divisible by tensor parallel size (16). Engine 0.35.0+3b3ffc977c2a refuses it at startup",
    "cases": 8,
    "pr_cases": 1
@@ -1214,12 +1250,6 @@
   },
   {
    "class": "cause_differs",
-   "cause": "pipeline parallelism (pp 2) with data parallelism (dp 4) is not priced: each data-parallel rank would be a pipeline of its own, which no stage split here describes",
-   "cases": 7,
-   "pr_cases": 0
-  },
-  {
-   "class": "cause_differs",
    "cause": "quantization \"online\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to int4",
    "cases": 7,
    "pr_cases": 0
@@ -1274,6 +1304,18 @@
   },
   {
    "class": "cause_differs",
+   "cause": "draft_passes_unstated: the engine states no DraftFirstPassRows for the model graph's own speculator, so the drafter's passes would be priced by guess; the pool's plan must state it (per_request or scheduled)",
+   "cases": 5,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "pipeline parallelism (pp 2) with data parallelism (dp 2) is not priced: each data-parallel rank would be a pipeline of its own, which no stage split here describes",
+   "cases": 5,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
    "cause": "quantization \"auto_gptq\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to int4",
    "cases": 5,
    "pr_cases": 1
@@ -1305,18 +1347,6 @@
   {
    "class": "cause_differs",
    "cause": "all2all_backend \"mori\" beside moe_backend \"flashinfer_moe_ep_mega_deep_gemm\": the MoE backend dispatches and combines itself, and vLLM refuses any explicit all2all_backend with it; leave all2all_backend unset (vllm/config/kernel.py:206-215)",
-   "cases": 4,
-   "pr_cases": 0
-  },
-  {
-   "class": "cause_differs",
-   "cause": "draft_passes_unstated: the engine states no DraftFirstPassRows for the model graph's own speculator, so the drafter's passes would be priced by guess; the pool's plan must state it (per_request or scheduled)",
-   "cases": 4,
-   "pr_cases": 0
-  },
-  {
-   "class": "cause_differs",
-   "cause": "pipeline parallelism (pp 2) with data parallelism (dp 2) is not priced: each data-parallel rank would be a pipeline of its own, which no stage split here describes",
    "cases": 4,
    "pr_cases": 0
   },
@@ -1550,6 +1580,12 @@
   },
   {
    "class": "cause_differs",
+   "cause": "coefficient \"hbm_derate\" is not in the resolved set; available: activation_buffer_count_dense_1rank, activation_buffer_count_dense_2rank, activation_buffer_count_dense_4rank, activation_buffer_count_dense_8rank, activation_buffer_count_moe_1rank, activation_buffer_count_moe_2rank, activation_buffer_",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
    "cause": "colocated pool: quantization \"deepseek_v4_fp8\" is refused: vLLM raises, ModelConfig._verify_quantization (vllm/config/model.py:1558-1566@3b3ffc97): Quantization method specified in the model config (mxfp8) does not match the quantization method specified in the `quantization` argument (deepseek_v4_f",
    "cases": 2,
    "pr_cases": 0
@@ -1580,7 +1616,7 @@
   },
   {
    "class": "cause_differs",
-   "cause": "no sparse-MLA backend in vLLM v0.31.0 serves a \"fp8_e5m2\" cache with dcp 0, pcp 0 on this part (candidates FLASHINFER_MLA_SPARSE, FLASHMLA_SPARSE): the engine refuses this layout at startup",
+   "cause": "no sparse-MLA backend takes a \"fp8_e5m2\" cache at head size 576 with dcp 0, pcp 0 on this part (candidates FLASHINFER_MLA_SPARSE, FLASHMLA_SPARSE), so vLLM refuses this layout at startup (\"No valid attention backend found\", CudaPlatform.get_attn_backend_cls, vllm/platforms/cuda.py:513-517@3b3ffc97)",
    "cases": 2,
    "pr_cases": 0
   },
@@ -1910,7 +1946,79 @@
   },
   {
    "class": "cause_differs",
+   "cause": "the deployment drafts with \"ngram\" and the model graph states a \"dspark\" speculator; a ngram drafter is not described by this graph, so it cannot be priced",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
    "cause": "Selected backend AttentionBackendEnum.FLASHINFER is not valid for this configuration. Reason: ['head_size not supported', 'MLA not supported']",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "Selected backend AttentionBackendEnum.FLASHINFER_TS is not valid for this configuration. Reason: ['head_size not supported', 'MLA not supported', 'FLASHINFER_TS supports dense non-MLA attention only']",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "Selected backend AttentionBackendEnum.FLASHINFER_TS is not valid for this configuration. Reason: ['head_size not supported', 'MLA not supported', 'sparse not supported', 'compute capability not supported', 'FLASHINFER_TS supports dense non-MLA attention only']",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "Selected backend AttentionBackendEnum.FLASHINFER_TS is not valid for this configuration. Reason: ['kv_cache_dtype not supported', 'compute capability not supported']",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "Selected backend AttentionBackendEnum.FLASHINFER_TS is not valid for this configuration. Reason: ['kv_cache_dtype not supported']",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "Selected backend AttentionBackendEnum.FLASH_ATTN is not valid for this configuration. Reason: ['MLA not supported', 'sparse not supported', 'FP8 KV requires FA3 (SM90), FA4 with equal head sizes 64, 96, 128, 192, 256 or 512 (SM90), or FA4 (SM100).']",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "Selected backend AttentionBackendEnum.FLASH_ATTN_MLA_SPARSE is not valid for this configuration. Reason: ['kv_cache_dtype not supported', 'compute capability not supported', 'FlashAttention MLA Sparse currently supports only FP16/BF16 KV cache']",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "Selected backend AttentionBackendEnum.FLASH_ATTN_MLA_SPARSE_FA4 is not valid for this configuration. Reason: ['kv_cache_dtype not supported']",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "Selected backend AttentionBackendEnum.TOKENSPEED_MLA is not valid for this configuration. Reason: ['compute capability not supported']",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "Selected backend AttentionBackendEnum.TOKENSPEED_MLA is not valid for this configuration. Reason: ['head_size not supported', 'kv_cache_dtype not supported', 'non-MLA not supported', 'tokenspeed_mla requires DeepSeek R1 MLA dimensions (qk_nope_head_dim=128, qk_rope_head_dim=64, v_head_dim=128), got ",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "Selected backend AttentionBackendEnum.TOKENSPEED_MLA is not valid for this configuration. Reason: ['kv_cache_dtype not supported', 'block_size not supported', 'compute capability not supported']",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
+   "cause": "Selected backend AttentionBackendEnum.TRITON_ATTN is not valid for this configuration. Reason: ['MLA not supported', 'sparse not supported']",
    "cases": 1,
    "pr_cases": 0
   },
@@ -2007,12 +2115,6 @@
   {
    "class": "cause_differs",
    "cause": "cache_dtype \"nvfp4_ds_mla\" is served only by the sparse-MLA backends, and this model's attention includes swa",
-   "cases": 1,
-   "pr_cases": 0
-  },
-  {
-   "class": "cause_differs",
-   "cause": "coefficient \"hbm_derate\" is not in the resolved set; available: activation_buffer_count_dense_1rank, activation_buffer_count_dense_2rank, activation_buffer_count_dense_4rank, activation_buffer_count_dense_8rank, activation_buffer_count_moe_1rank, activation_buffer_count_moe_2rank, activation_buffer_",
    "cases": 1,
    "pr_cases": 0
   },
@@ -2696,13 +2798,19 @@
   },
   {
    "class": "cause_differs",
+   "cause": "the deployment drafts with \"draft_model\" and the model graph states a \"mtp\" speculator; a draft_model drafter is not described by this graph, so it cannot be priced",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_differs",
    "cause": "the deployment drafts with \"eagle\" and the model graph states a \"mtp\" speculator; a eagle drafter is not described by this graph, so it cannot be priced",
    "cases": 1,
    "pr_cases": 0
   },
   {
    "class": "cause_differs",
-   "cause": "the deployment drafts with \"ngram\" and the model graph states a \"dspark\" speculator; a ngram drafter is not described by this graph, so it cannot be priced",
+   "cause": "the deployment drafts with \"eagle3\" and the model graph states a \"mtp\" speculator; a eagle3 drafter is not described by this graph, so it cannot be priced",
    "cases": 1,
    "pr_cases": 0
   },
@@ -2720,31 +2828,13 @@
   },
   {
    "class": "cause_is_blis_gap",
-   "cause": "attention_backend FLASHINFER_MLA_SPARSE_DSV4 is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
-   "cases": 9,
-   "pr_cases": 0
-  },
-  {
-   "class": "cause_is_blis_gap",
    "cause": "colocated pool: Qwen4ExpForConditionalGeneration: cache_dtype \"float16\": the QSA layer requires a BF16, FP8-e4m3 or NVFP4 main KV cache (qsa.py:758-767@3b3ffc97) (inference-sim/inference-sim#2650)",
    "cases": 9,
    "pr_cases": 0
   },
   {
    "class": "cause_is_blis_gap",
-   "cause": "attention_backend CUTLASS_MSA is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
-   "cases": 8,
-   "pr_cases": 0
-  },
-  {
-   "class": "cause_is_blis_gap",
-   "cause": "attention_backend FLASH_ATTN_MLA is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
-   "cases": 8,
-   "pr_cases": 0
-  },
-  {
-   "class": "cause_is_blis_gap",
-   "cause": "attention_backend ROCM_AITER_MLA is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cause": "attention_backend FLASHINFER_MLA_SPARSE_DSV4 is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2",
    "cases": 8,
    "pr_cases": 0
   },
@@ -2762,31 +2852,13 @@
   },
   {
    "class": "cause_is_blis_gap",
-   "cause": "attention_backend FLASHINFER_MLA_SPARSE_SM120 is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cause": "attention_backend FLASHINFER_MLA_SPARSE_SM120 is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/",
    "cases": 7,
    "pr_cases": 0
   },
   {
    "class": "cause_is_blis_gap",
-   "cause": "attention_backend FLASH_ATTN_MLA_SPARSE is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
-   "cases": 7,
-   "pr_cases": 0
-  },
-  {
-   "class": "cause_is_blis_gap",
-   "cause": "attention_backend ROCM_FLASHMLA_SPARSE_DSV4 is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
-   "cases": 7,
-   "pr_cases": 0
-  },
-  {
-   "class": "cause_is_blis_gap",
-   "cause": "attention_backend ROCM_RDNA_ATTN is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
-   "cases": 7,
-   "pr_cases": 0
-  },
-  {
-   "class": "cause_is_blis_gap",
-   "cause": "attention_backend TRITON_MSA is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cause": "attention_backend ROCM_AITER_MLA is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
    "cases": 7,
    "pr_cases": 0
   },
@@ -2822,25 +2894,37 @@
   },
   {
    "class": "cause_is_blis_gap",
-   "cause": "attention_backend CPU_ATTN is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cause": "attention_backend CPU_ATTN is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
    "cases": 6,
    "pr_cases": 0
   },
   {
    "class": "cause_is_blis_gap",
-   "cause": "attention_backend CUSTOM is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cause": "attention_backend CUSTOM is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
    "cases": 6,
    "pr_cases": 0
   },
   {
    "class": "cause_is_blis_gap",
-   "cause": "attention_backend FLASHINFER_MLA_SPARSE_SM90 is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cause": "attention_backend FLASHINFER_MLA_SPARSE_SM90 is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2",
    "cases": 6,
    "pr_cases": 1
   },
   {
    "class": "cause_is_blis_gap",
-   "cause": "attention_backend KIMI_K3_KV_BALANCED_MLA is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cause": "attention_backend FLASH_ATTN_MLA is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 6,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "attention_backend FLASH_ATTN_MLA_SPARSE is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 6,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "attention_backend TRITON_MSA is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
    "cases": 6,
    "pr_cases": 0
   },
@@ -2858,49 +2942,43 @@
   },
   {
    "class": "cause_is_blis_gap",
-   "cause": "attention_backend FLASH_ATTN_MLA_SPARSE_FA4 is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cause": "attention_backend CUTLASS_MSA is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
    "cases": 5,
    "pr_cases": 0
   },
   {
    "class": "cause_is_blis_gap",
-   "cause": "attention_backend FLEX_ATTENTION is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cause": "attention_backend KIMI_K3_KV_BALANCED_MLA is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627",
    "cases": 5,
    "pr_cases": 0
   },
   {
    "class": "cause_is_blis_gap",
-   "cause": "attention_backend HPC_ATTN is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cause": "attention_backend ROCM_AITER_MLA_SPARSE is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
    "cases": 5,
    "pr_cases": 0
   },
   {
    "class": "cause_is_blis_gap",
-   "cause": "attention_backend MINIMAX_M3_SPARSE is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cause": "attention_backend ROCM_FLASHMLA_SPARSE_DSV4 is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/26",
    "cases": 5,
    "pr_cases": 0
   },
   {
    "class": "cause_is_blis_gap",
-   "cause": "attention_backend NEMOTRON_SHORTCUT_SDSA is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cause": "attention_backend ROCM_RDNA_ATTN is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
    "cases": 5,
    "pr_cases": 0
   },
   {
    "class": "cause_is_blis_gap",
-   "cause": "attention_backend ROCM_AITER_MLA_SPARSE is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cause": "attention_backend TRITON_MLA is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
    "cases": 5,
    "pr_cases": 0
   },
   {
    "class": "cause_is_blis_gap",
-   "cause": "attention_backend TRITON_MLA is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
-   "cases": 5,
-   "pr_cases": 0
-  },
-  {
-   "class": "cause_is_blis_gap",
-   "cause": "attention_backend TURBOQUANT is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cause": "attention_backend TURBOQUANT is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
    "cases": 5,
    "pr_cases": 0
   },
@@ -2942,91 +3020,61 @@
   },
   {
    "class": "cause_is_blis_gap",
-   "cause": "attention_backend AMX_MLA is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
-   "cases": 4,
-   "pr_cases": 0
-  },
-  {
-   "class": "cause_is_blis_gap",
-   "cause": "attention_backend B12X is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cause": "attention_backend B12X is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
    "cases": 4,
    "pr_cases": 1
   },
   {
    "class": "cause_is_blis_gap",
-   "cause": "attention_backend CAKE is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cause": "attention_backend CAKE is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
    "cases": 4,
    "pr_cases": 0
   },
   {
    "class": "cause_is_blis_gap",
-   "cause": "attention_backend CPU_MLA is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cause": "attention_backend FLASHINFER_MLA is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
    "cases": 4,
    "pr_cases": 0
   },
   {
    "class": "cause_is_blis_gap",
-   "cause": "attention_backend FLASHINFER_MLA is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cause": "attention_backend FLASHMLA_SPARSE is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
    "cases": 4,
    "pr_cases": 0
   },
   {
    "class": "cause_is_blis_gap",
-   "cause": "attention_backend FLASHINFER_TS is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cause": "attention_backend FLASH_ATTN_MLA_SPARSE_FA4 is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/26",
    "cases": 4,
    "pr_cases": 0
   },
   {
    "class": "cause_is_blis_gap",
-   "cause": "attention_backend FLASHMLA_SPARSE is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cause": "attention_backend FLEX_ATTENTION is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
    "cases": 4,
    "pr_cases": 0
   },
   {
    "class": "cause_is_blis_gap",
-   "cause": "attention_backend FLASHMLA_SPARSE_DSV4 is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cause": "attention_backend HPC_ATTN is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
    "cases": 4,
    "pr_cases": 0
   },
   {
    "class": "cause_is_blis_gap",
-   "cause": "attention_backend ROCM_AITER_FA is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cause": "attention_backend MINIMAX_M3_SPARSE is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
    "cases": 4,
    "pr_cases": 0
   },
   {
    "class": "cause_is_blis_gap",
-   "cause": "attention_backend ROCM_ATTN is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cause": "attention_backend ROCM_ATTN is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
    "cases": 4,
    "pr_cases": 1
   },
   {
    "class": "cause_is_blis_gap",
-   "cause": "attention_backend ROCM_FLASHMLA_SPARSE_DSV41 is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
-   "cases": 4,
-   "pr_cases": 0
-  },
-  {
-   "class": "cause_is_blis_gap",
-   "cause": "attention_backend ROCM_OCTAVE is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
-   "cases": 4,
-   "pr_cases": 0
-  },
-  {
-   "class": "cause_is_blis_gap",
-   "cause": "attention_backend ROCM_SEGMENTED_ATTN is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
-   "cases": 4,
-   "pr_cases": 0
-  },
-  {
-   "class": "cause_is_blis_gap",
-   "cause": "attention_backend TRITON_ATTN_DIFFKV is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
-   "cases": 4,
-   "pr_cases": 0
-  },
-  {
-   "class": "cause_is_blis_gap",
-   "cause": "attention_backend TRITON_FLASH_ATTN is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cause": "attention_backend TRITON_ATTN_DIFFKV is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
    "cases": 4,
    "pr_cases": 0
   },
@@ -3044,61 +3092,97 @@
   },
   {
    "class": "cause_is_blis_gap",
-   "cause": "attention_backend CUTLASS_MLA is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cause": "attention_backend AMX_MLA is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
    "cases": 3,
    "pr_cases": 0
   },
   {
    "class": "cause_is_blis_gap",
-   "cause": "attention_backend FLASHINFER_MLA_SPARSE_DSV41 is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cause": "attention_backend CPU_MLA is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
    "cases": 3,
    "pr_cases": 0
   },
   {
    "class": "cause_is_blis_gap",
-   "cause": "attention_backend FLASHMLA is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cause": "attention_backend FLASHINFER_MLA_SPARSE_DSV41 is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/",
+   "cases": 3,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "attention_backend FLASHMLA is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
    "cases": 3,
    "pr_cases": 1
   },
   {
    "class": "cause_is_blis_gap",
-   "cause": "attention_backend FLASHMLA_MEGA_ATTN_DSV41 is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cause": "attention_backend FLASHMLA_MEGA_ATTN_DSV41 is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/262",
    "cases": 3,
    "pr_cases": 0
   },
   {
    "class": "cause_is_blis_gap",
-   "cause": "attention_backend FLASHMLA_SPARSE_DSV41 is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cause": "attention_backend FLASHMLA_SPARSE_DSV4 is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
    "cases": 3,
    "pr_cases": 0
   },
   {
    "class": "cause_is_blis_gap",
-   "cause": "attention_backend NO_ATTENTION is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cause": "attention_backend FLASHMLA_SPARSE_DSV41 is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
    "cases": 3,
    "pr_cases": 0
   },
   {
    "class": "cause_is_blis_gap",
-   "cause": "attention_backend ROCM_AITER_TRITON_MLA is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cause": "attention_backend NEMOTRON_SHORTCUT_SDSA is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
    "cases": 3,
    "pr_cases": 0
   },
   {
    "class": "cause_is_blis_gap",
-   "cause": "attention_backend TOKENSPEED_MLA is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cause": "attention_backend NO_ATTENTION is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
    "cases": 3,
    "pr_cases": 0
   },
   {
    "class": "cause_is_blis_gap",
-   "cause": "attention_backend TRITON_FLASHINFER is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cause": "attention_backend ROCM_AITER_FA is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
    "cases": 3,
    "pr_cases": 0
   },
   {
    "class": "cause_is_blis_gap",
-   "cause": "attention_backend XPU_MLA_SPARSE is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cause": "attention_backend ROCM_AITER_TRITON_MLA is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 3,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "attention_backend ROCM_FLASHMLA_SPARSE_DSV41 is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2",
+   "cases": 3,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "attention_backend ROCM_OCTAVE is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA, FLASH_ATTN_MLA_SPARSE, FLASH_ATTN_MLA_SPARSE_FA4, FLASHMLA_SPARSE, FLASHINFER_MLA_SPARSE, FLASHINFER_MLA_SPARSE_SM90 are; no other backend's validity is recorded from vLLM's select",
+   "cases": 3,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "attention_backend ROCM_SEGMENTED_ATTN is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 3,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "attention_backend TRITON_FLASHINFER is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 3,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "attention_backend XPU_MLA_SPARSE is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
    "cases": 3,
    "pr_cases": 1
   },
@@ -3110,31 +3194,49 @@
   },
   {
    "class": "cause_is_blis_gap",
-   "cause": "attention_backend FLASHINFER_MLA_SPARSE is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cause": "attention_backend CUTLASS_MLA is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
    "cases": 2,
    "pr_cases": 0
   },
   {
    "class": "cause_is_blis_gap",
-   "cause": "attention_backend ROCM_AITER_UNIFIED_ATTN is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cause": "attention_backend CUTLASS_MSA is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA, FLASH_ATTN_MLA_SPARSE, FLASH_ATTN_MLA_SPARSE_FA4, FLASHMLA_SPARSE, FLASHINFER_MLA_SPARSE, FLASHINFER_MLA_SPARSE_SM90 are; no other backend's validity is recorded from vLLM's select",
    "cases": 2,
    "pr_cases": 0
   },
   {
    "class": "cause_is_blis_gap",
-   "cause": "attention_backend STEP5_DSA is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
-   "cases": 2,
-   "pr_cases": 1
-  },
-  {
-   "class": "cause_is_blis_gap",
-   "cause": "attention_backend ULTRAQUANT is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cause": "attention_backend FLASHINFER_MLA_SPARSE is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
    "cases": 2,
    "pr_cases": 0
   },
   {
    "class": "cause_is_blis_gap",
-   "cause": "attention_backend FLASHINFER for the target's csa128_hash_first_moe layers: a sparse attention layer's backend is chosen by the model's own attention code, which is not modelled here (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cause": "attention_backend ROCM_FLASHMLA_SPARSE_DSV4 is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA, FLASH_ATTN_MLA_SPARSE, FLASH_ATTN_MLA_SPARSE_FA4, FLASHMLA_SPARSE, FLASHINFER_MLA_SPARSE, FLASHINFER_MLA_SPARSE_SM90 are; no other backend's validity is recorded from",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "attention_backend TRITON_FLASH_ATTN is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "attention_backend TRITON_FLASH_ATTN is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA, FLASH_ATTN_MLA_SPARSE, FLASH_ATTN_MLA_SPARSE_FA4, FLASHMLA_SPARSE, FLASHINFER_MLA_SPARSE, FLASHINFER_MLA_SPARSE_SM90 are; no other backend's validity is recorded from vLLM's ",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "attention_backend CPU_MLA is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA, FLASH_ATTN_MLA_SPARSE, FLASH_ATTN_MLA_SPARSE_FA4, FLASHMLA_SPARSE, FLASHINFER_MLA_SPARSE, FLASHINFER_MLA_SPARSE_SM90 are; no other backend's validity is recorded from vLLM's selector, ",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "attention_backend CUTLASS_MLA is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA, FLASH_ATTN_MLA_SPARSE, FLASH_ATTN_MLA_SPARSE_FA4, FLASHMLA_SPARSE, FLASHINFER_MLA_SPARSE, FLASHINFER_MLA_SPARSE_SM90 are; no other backend's validity is recorded from vLLM's select",
    "cases": 1,
    "pr_cases": 0
   },
@@ -3146,51 +3248,147 @@
   },
   {
    "class": "cause_is_blis_gap",
-   "cause": "attention_backend FLASH_ATTN for the target's csa128_hash_first_moe layers: a sparse attention layer's backend is chosen by the model's own attention code, which is not modelled here (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cause": "attention_backend FLASHINFER_MLA_SPARSE_DSV4 is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA, FLASH_ATTN_MLA_SPARSE, FLASH_ATTN_MLA_SPARSE_FA4, FLASHMLA_SPARSE, FLASHINFER_MLA_SPARSE, FLASHINFER_MLA_SPARSE_SM90 are; no other backend's validity is recorded fro",
    "cases": 1,
    "pr_cases": 0
   },
   {
    "class": "cause_is_blis_gap",
-   "cause": "attention_backend FLASH_ATTN for the target's mla_moe layers: a sparse attention layer's backend is chosen by the model's own attention code, which is not modelled here (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cause": "attention_backend FLASHMLA_SPARSE_DSV4 is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA, FLASH_ATTN_MLA_SPARSE, FLASH_ATTN_MLA_SPARSE_FA4, FLASHMLA_SPARSE, FLASHINFER_MLA_SPARSE, FLASHINFER_MLA_SPARSE_SM90 are; no other backend's validity is recorded from vLLM",
    "cases": 1,
    "pr_cases": 0
   },
   {
    "class": "cause_is_blis_gap",
-   "cause": "attention_backend FLASH_ATTN_DIFFKV is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cause": "attention_backend FLASH_ATTN_DIFFKV is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
    "cases": 1,
    "pr_cases": 0
   },
   {
    "class": "cause_is_blis_gap",
-   "cause": "attention_backend TRITON_ATTN for the target's attn_dense layers: a sparse attention layer's backend is chosen by the model's own attention code, which is not modelled here (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cause": "attention_backend FLASH_ATTN_MLA is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA, FLASH_ATTN_MLA_SPARSE, FLASH_ATTN_MLA_SPARSE_FA4, FLASHMLA_SPARSE, FLASHINFER_MLA_SPARSE, FLASHINFER_MLA_SPARSE_SM90 are; no other backend's validity is recorded from vLLM's sel",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "attention_backend FLEX_ATTENTION is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA, FLASH_ATTN_MLA_SPARSE, FLASH_ATTN_MLA_SPARSE_FA4, FLASHMLA_SPARSE, FLASHINFER_MLA_SPARSE, FLASHINFER_MLA_SPARSE_SM90 are; no other backend's validity is recorded from vLLM's sel",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "attention_backend HPC_ATTN is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA, FLASH_ATTN_MLA_SPARSE, FLASH_ATTN_MLA_SPARSE_FA4, FLASHMLA_SPARSE, FLASHINFER_MLA_SPARSE, FLASHINFER_MLA_SPARSE_SM90 are; no other backend's validity is recorded from vLLM's selector,",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "attention_backend KIMI_K3_KV_BALANCED_MLA is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA, FLASH_ATTN_MLA_SPARSE, FLASH_ATTN_MLA_SPARSE_FA4, FLASHMLA_SPARSE, FLASHINFER_MLA_SPARSE, FLASHINFER_MLA_SPARSE_SM90 are; no other backend's validity is recorded from v",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "attention_backend MINIMAX_M3_SPARSE is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA, FLASH_ATTN_MLA_SPARSE, FLASH_ATTN_MLA_SPARSE_FA4, FLASHMLA_SPARSE, FLASHINFER_MLA_SPARSE, FLASHINFER_MLA_SPARSE_SM90 are; no other backend's validity is recorded from vLLM's ",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "attention_backend NEMOTRON_SHORTCUT_SDSA is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA, FLASH_ATTN_MLA_SPARSE, FLASH_ATTN_MLA_SPARSE_FA4, FLASHMLA_SPARSE, FLASHINFER_MLA_SPARSE, FLASHINFER_MLA_SPARSE_SM90 are; no other backend's validity is recorded from vL",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "attention_backend ROCM_AITER_FA is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA, FLASH_ATTN_MLA_SPARSE, FLASH_ATTN_MLA_SPARSE_FA4, FLASHMLA_SPARSE, FLASHINFER_MLA_SPARSE, FLASHINFER_MLA_SPARSE_SM90 are; no other backend's validity is recorded from vLLM's sele",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "attention_backend ROCM_AITER_MLA is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA, FLASH_ATTN_MLA_SPARSE, FLASH_ATTN_MLA_SPARSE_FA4, FLASHMLA_SPARSE, FLASHINFER_MLA_SPARSE, FLASHINFER_MLA_SPARSE_SM90 are; no other backend's validity is recorded from vLLM's sel",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "attention_backend ROCM_AITER_UNIFIED_ATTN is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "attention_backend ROCM_AITER_UNIFIED_ATTN is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA, FLASH_ATTN_MLA_SPARSE, FLASH_ATTN_MLA_SPARSE_FA4, FLASHMLA_SPARSE, FLASHINFER_MLA_SPARSE, FLASHINFER_MLA_SPARSE_SM90 are; no other backend's validity is recorded from v",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "attention_backend ROCM_FLASHMLA_SPARSE_DSV41 is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA, FLASH_ATTN_MLA_SPARSE, FLASH_ATTN_MLA_SPARSE_FA4, FLASHMLA_SPARSE, FLASHINFER_MLA_SPARSE, FLASHINFER_MLA_SPARSE_SM90 are; no other backend's validity is recorded fro",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "attention_backend ROCM_OCTAVE is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "attention_backend ROCM_RDNA_ATTN is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA, FLASH_ATTN_MLA_SPARSE, FLASH_ATTN_MLA_SPARSE_FA4, FLASHMLA_SPARSE, FLASHINFER_MLA_SPARSE, FLASHINFER_MLA_SPARSE_SM90 are; no other backend's validity is recorded from vLLM's sel",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "attention_backend STEP5_DSA is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 1,
+   "pr_cases": 1
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "attention_backend STEP5_DSA is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA, FLASH_ATTN_MLA_SPARSE, FLASH_ATTN_MLA_SPARSE_FA4, FLASHMLA_SPARSE, FLASHINFER_MLA_SPARSE, FLASHINFER_MLA_SPARSE_SM90 are; no other backend's validity is recorded from vLLM's selector",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "attention_backend ULTRAQUANT is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "attention_backend ULTRAQUANT is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA, FLASH_ATTN_MLA_SPARSE, FLASH_ATTN_MLA_SPARSE_FA4, FLASHMLA_SPARSE, FLASHINFER_MLA_SPARSE, FLASHINFER_MLA_SPARSE_SM90 are; no other backend's validity is recorded from vLLM's selecto",
    "cases": 1,
    "pr_cases": 0
   },
   {
    "class": "coverage_gap",
    "cause": "pipeline parallelism (pp 2) with data parallelism (dp 2) is not priced: each data-parallel rank would be a pipeline of its own, which no stage split here describes",
-   "cases": 138,
+   "cases": 139,
    "pr_cases": 17
   },
   {
    "class": "coverage_gap",
    "cause": "pipeline parallelism (pp 2) with data parallelism (dp 4) is not priced: each data-parallel rank would be a pipeline of its own, which no stage split here describes",
-   "cases": 120,
+   "cases": 123,
    "pr_cases": 11
   },
   {
    "class": "coverage_gap",
-   "cause": "no sparse-MLA backend in vLLM v0.31.0 runs below compute capability 9.0 -- each requires SM90, SM100 or SM120 -- so the engine refuses a DSA model on this part at startup",
-   "cases": 58,
-   "pr_cases": 12
+   "cause": "coefficient \"hbm_derate\" is not in the resolved set; available: activation_buffer_count_dense_1rank, activation_buffer_count_dense_2rank, activation_buffer_count_dense_4rank, activation_buffer_count_dense_8rank, activation_buffer_count_moe_1rank, activation_buffer_count_moe_2rank, activation_buffer_",
+   "cases": 59,
+   "pr_cases": 3
   },
   {
    "class": "coverage_gap",
-   "cause": "coefficient \"hbm_derate\" is not in the resolved set; available: activation_buffer_count_dense_1rank, activation_buffer_count_dense_2rank, activation_buffer_count_dense_4rank, activation_buffer_count_dense_8rank, activation_buffer_count_moe_1rank, activation_buffer_count_moe_2rank, activation_buffer_",
-   "cases": 57,
-   "pr_cases": 3
+   "cause": "no sparse-MLA backend runs below compute capability 9.0 -- each requires SM90, SM100 or SM120 -- so vLLM finds none for a sparse-MLA layer on this part and refuses it at startup (\"No valid attention backend found\", CudaPlatform.get_attn_backend_cls, vllm/platforms/cuda.py:513-517@3b3ffc97)",
+   "cases": 58,
+   "pr_cases": 12
   },
   {
    "class": "coverage_gap",
@@ -3740,18 +3938,6 @@
   },
   {
    "class": "coverage_gap",
-   "cause": "attention_backend FLASHINFER_MLA_SPARSE_SM90 is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
-   "cases": 6,
-   "pr_cases": 0
-  },
-  {
-   "class": "coverage_gap",
-   "cause": "attention_backend XPU_MLA_SPARSE is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
-   "cases": 6,
-   "pr_cases": 0
-  },
-  {
-   "class": "coverage_gap",
    "cause": "block_size 128 on a DeepSeek-V4-family model: its sparse attention and indexer run 256-token kernel blocks on this part, so a stated size must be a multiple of it, and the engine refuses this layout at startup",
    "cases": 6,
    "pr_cases": 0
@@ -3776,12 +3962,6 @@
   },
   {
    "class": "coverage_gap",
-   "cause": "attention_backend TRITON_MLA is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
-   "cases": 5,
-   "pr_cases": 0
-  },
-  {
-   "class": "coverage_gap",
    "cause": "colocated pool: Muse-Spark on h100 (compute capability 9.0) requires data parallelism 1 and prefill-context parallelism 1 (got dp 2, pcp 0): its MoE layers take the route-major Marlin path on Hopper, which vLLM refuses to build with more (\"Muse Spark Triton/Marlin currently requires DP1 and PCP1.\", ",
    "cases": 5,
    "pr_cases": 0
@@ -3795,6 +3975,12 @@
   {
    "class": "coverage_gap",
    "cause": "colocated pool: Qwen4ExpForConditionalGeneration: cache_dtype \"nvfp4_ds_mla\": the QSA layer requires a BF16, FP8-e4m3 or NVFP4 main KV cache (qsa.py:758-767@3b3ffc97) (inference-sim/inference-sim#2650)",
+   "cases": 5,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "draft_passes_unstated: the engine states no DraftFirstPassRows for the model graph's own speculator, so the drafter's passes would be priced by guess; the pool's plan must state it (per_request or scheduled)",
    "cases": 5,
    "pr_cases": 0
   },
@@ -3824,31 +4010,7 @@
   },
   {
    "class": "coverage_gap",
-   "cause": "attention_backend FLASH_ATTN_MLA_SPARSE is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
-   "cases": 4,
-   "pr_cases": 0
-  },
-  {
-   "class": "coverage_gap",
-   "cause": "attention_backend ROCM_AITER_MLA_SPARSE is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
-   "cases": 4,
-   "pr_cases": 0
-  },
-  {
-   "class": "coverage_gap",
-   "cause": "attention_backend ROCM_FLASHMLA_SPARSE_DSV41 is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
-   "cases": 4,
-   "pr_cases": 0
-  },
-  {
-   "class": "coverage_gap",
-   "cause": "attention_backend TRITON_FLASHINFER is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
-   "cases": 4,
-   "pr_cases": 0
-  },
-  {
-   "class": "coverage_gap",
-   "cause": "attention_backend ULTRAQUANT is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cause": "attention_backend TRITON_MLA is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
    "cases": 4,
    "pr_cases": 0
   },
@@ -3878,12 +4040,6 @@
   },
   {
    "class": "coverage_gap",
-   "cause": "no sparse-MLA backend in vLLM v0.31.0 serves a \"fp8_e5m2\" cache with dcp 0, pcp 0 on this part (candidates FLASHINFER_MLA_SPARSE, FLASHMLA_SPARSE): the engine refuses this layout at startup",
-   "cases": 4,
-   "pr_cases": 0
-  },
-  {
-   "class": "coverage_gap",
    "cause": "pools[0].parallel: Total number of attention heads (72) must be divisible by tensor parallel size (16). Engine 0.35.0+3b3ffc977c2a refuses it at startup",
    "cases": 4,
    "pr_cases": 0
@@ -3896,43 +4052,43 @@
   },
   {
    "class": "coverage_gap",
-   "cause": "attention_backend CPU_MLA is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cause": "attention_backend FLASHINFER_MLA_SPARSE_SM90 is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2",
    "cases": 3,
    "pr_cases": 0
   },
   {
    "class": "coverage_gap",
-   "cause": "attention_backend FLASHINFER_TS is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cause": "attention_backend FLASH_ATTN_DIFFKV is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
    "cases": 3,
    "pr_cases": 0
   },
   {
    "class": "coverage_gap",
-   "cause": "attention_backend FLASH_ATTN_DIFFKV is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cause": "attention_backend NEMOTRON_SHORTCUT_SDSA is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
    "cases": 3,
    "pr_cases": 0
   },
   {
    "class": "coverage_gap",
-   "cause": "attention_backend FLEX_ATTENTION is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cause": "attention_backend ROCM_AITER_MLA_SPARSE is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
    "cases": 3,
    "pr_cases": 0
   },
   {
    "class": "coverage_gap",
-   "cause": "attention_backend NEMOTRON_SHORTCUT_SDSA is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cause": "attention_backend ROCM_FLASHMLA_SPARSE_DSV4 is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/26",
    "cases": 3,
    "pr_cases": 0
   },
   {
    "class": "coverage_gap",
-   "cause": "attention_backend ROCM_FLASHMLA_SPARSE_DSV4 is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cause": "attention_backend TRITON_FLASHINFER is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
    "cases": 3,
    "pr_cases": 0
   },
   {
    "class": "coverage_gap",
-   "cause": "attention_backend TOKENSPEED_MLA is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cause": "attention_backend ULTRAQUANT is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
    "cases": 3,
    "pr_cases": 0
   },
@@ -4016,85 +4172,73 @@
   },
   {
    "class": "coverage_gap",
-   "cause": "attention_backend CPU_ATTN is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cause": "attention_backend CPU_ATTN is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
    "cases": 2,
    "pr_cases": 0
   },
   {
    "class": "coverage_gap",
-   "cause": "attention_backend CUSTOM is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cause": "attention_backend CUTLASS_MLA is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
    "cases": 2,
    "pr_cases": 0
   },
   {
    "class": "coverage_gap",
-   "cause": "attention_backend CUTLASS_MLA is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cause": "attention_backend FLASHINFER_MLA is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
    "cases": 2,
    "pr_cases": 0
   },
   {
    "class": "coverage_gap",
-   "cause": "attention_backend FLASHINFER_MLA is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cause": "attention_backend FLASHINFER_MLA_SPARSE is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
    "cases": 2,
    "pr_cases": 0
   },
   {
    "class": "coverage_gap",
-   "cause": "attention_backend FLASHINFER_MLA_SPARSE is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cause": "attention_backend FLASHINFER_MLA_SPARSE_DSV41 is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/",
    "cases": 2,
    "pr_cases": 0
   },
   {
    "class": "coverage_gap",
-   "cause": "attention_backend FLASHINFER_MLA_SPARSE_DSV41 is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cause": "attention_backend FLASH_ATTN_MLA_SPARSE is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
    "cases": 2,
    "pr_cases": 0
   },
   {
    "class": "coverage_gap",
-   "cause": "attention_backend FLASHINFER_MLA_SPARSE_SM120 is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cause": "attention_backend FLEX_ATTENTION is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
    "cases": 2,
    "pr_cases": 0
   },
   {
    "class": "coverage_gap",
-   "cause": "attention_backend FLASH_ATTN_MLA is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cause": "attention_backend HPC_ATTN is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
    "cases": 2,
    "pr_cases": 0
   },
   {
    "class": "coverage_gap",
-   "cause": "attention_backend HPC_ATTN is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cause": "attention_backend ROCM_AITER_TRITON_MLA is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
    "cases": 2,
    "pr_cases": 0
   },
   {
    "class": "coverage_gap",
-   "cause": "attention_backend MINIMAX_M3_SPARSE is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cause": "attention_backend ROCM_FLASHMLA_SPARSE_DSV41 is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2",
    "cases": 2,
    "pr_cases": 0
   },
   {
    "class": "coverage_gap",
-   "cause": "attention_backend ROCM_AITER_MLA is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cause": "attention_backend XPU_MLA_SPARSE is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
    "cases": 2,
    "pr_cases": 0
   },
   {
    "class": "coverage_gap",
-   "cause": "attention_backend ROCM_AITER_TRITON_MLA is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
-   "cases": 2,
-   "pr_cases": 0
-  },
-  {
-   "class": "coverage_gap",
-   "cause": "attention_backend TRITON_FLASH_ATTN is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
-   "cases": 2,
-   "pr_cases": 0
-  },
-  {
-   "class": "coverage_gap",
-   "cause": "attention_backend TURBOQUANT is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cause": "attention_backend XPU_MLA_SPARSE is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA, FLASH_ATTN_MLA_SPARSE, FLASH_ATTN_MLA_SPARSE_FA4, FLASHMLA_SPARSE, FLASHINFER_MLA_SPARSE, FLASHINFER_MLA_SPARSE_SM90 are; no other backend's validity is recorded from vLLM's sel",
    "cases": 2,
    "pr_cases": 0
   },
@@ -4430,6 +4574,18 @@
   },
   {
    "class": "coverage_gap",
+   "cause": "no sparse-MLA backend takes a \"fp8_e5m2\" cache at head size 512 with dcp 0, pcp 0 on this part (candidates FLASHINFER_MLA_SPARSE, FLASHMLA_SPARSE), so vLLM refuses this layout at startup (\"No valid attention backend found\", CudaPlatform.get_attn_backend_cls, vllm/platforms/cuda.py:513-517@3b3ffc97)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "no sparse-MLA backend takes a \"fp8_e5m2\" cache at head size 576 with dcp 0, pcp 0 on this part (candidates FLASHINFER_MLA_SPARSE, FLASHMLA_SPARSE), so vLLM refuses this layout at startup (\"No valid attention backend found\", CudaPlatform.get_attn_backend_cls, vllm/platforms/cuda.py:513-517@3b3ffc97)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
    "cause": "quantization \"fp8_per_block\" is not one this kernel prices; add it to servedDType with its weight width rather than letting it fall through to fp16",
    "cases": 2,
    "pr_cases": 0
@@ -4538,6 +4694,18 @@
   },
   {
    "class": "coverage_gap",
+   "cause": "the deployment drafts with \"ngram_gpu\" and the model graph states a \"mtp\" speculator; a ngram_gpu drafter is not described by this graph, so it cannot be priced",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "FLASHINFER_MLA_SPARSE_SM120 is not a DeepSeek V4 attention backend. Use FLASHINFER_MLA_SPARSE_DSV4 for DeepSeek V4 FlashInfer sparse MLA.",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
    "cause": "a glm4_moe_mtp drafter's KV layers beside these KV cache specs are not mapped: the graph states no speculator to read them from",
    "cases": 1,
    "pr_cases": 0
@@ -4550,79 +4718,145 @@
   },
   {
    "class": "coverage_gap",
-   "cause": "attention_backend B12X is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cause": "attention_backend B12X is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA, FLASH_ATTN_MLA_SPARSE, FLASH_ATTN_MLA_SPARSE_FA4, FLASHMLA_SPARSE, FLASHINFER_MLA_SPARSE, FLASHINFER_MLA_SPARSE_SM90 are; no other backend's validity is recorded from vLLM's selector, and",
    "cases": 1,
    "pr_cases": 0
   },
   {
    "class": "coverage_gap",
-   "cause": "attention_backend CAKE is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cause": "attention_backend CAKE is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
    "cases": 1,
    "pr_cases": 0
   },
   {
    "class": "coverage_gap",
-   "cause": "attention_backend FLASHINFER_MLA_SPARSE_DSV4 is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cause": "attention_backend CPU_MLA is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
    "cases": 1,
    "pr_cases": 0
   },
   {
    "class": "coverage_gap",
-   "cause": "attention_backend FLASHMLA is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cause": "attention_backend CPU_MLA is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA, FLASH_ATTN_MLA_SPARSE, FLASH_ATTN_MLA_SPARSE_FA4, FLASHMLA_SPARSE, FLASHINFER_MLA_SPARSE, FLASHINFER_MLA_SPARSE_SM90 are; no other backend's validity is recorded from vLLM's selector, ",
    "cases": 1,
    "pr_cases": 0
   },
   {
    "class": "coverage_gap",
-   "cause": "attention_backend FLASHMLA_SPARSE_DSV41 is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cause": "attention_backend CUSTOM is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
    "cases": 1,
    "pr_cases": 0
   },
   {
    "class": "coverage_gap",
-   "cause": "attention_backend FLASH_ATTN_MLA_SPARSE_FA4 is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cause": "attention_backend CUSTOM is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA, FLASH_ATTN_MLA_SPARSE, FLASH_ATTN_MLA_SPARSE_FA4, FLASHMLA_SPARSE, FLASHINFER_MLA_SPARSE, FLASHINFER_MLA_SPARSE_SM90 are; no other backend's validity is recorded from vLLM's selector, a",
    "cases": 1,
    "pr_cases": 0
   },
   {
    "class": "coverage_gap",
-   "cause": "attention_backend KIMI_K3_KV_BALANCED_MLA is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cause": "attention_backend FLASHINFER_MLA_SPARSE_DSV4 is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2",
    "cases": 1,
    "pr_cases": 0
   },
   {
    "class": "coverage_gap",
-   "cause": "attention_backend ROCM_ATTN is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cause": "attention_backend FLASHINFER_MLA_SPARSE_SM120 is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/",
    "cases": 1,
    "pr_cases": 0
   },
   {
    "class": "coverage_gap",
-   "cause": "attention_backend ROCM_OCTAVE is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cause": "attention_backend FLASHMLA is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
    "cases": 1,
    "pr_cases": 0
   },
   {
    "class": "coverage_gap",
-   "cause": "attention_backend ROCM_RDNA_ATTN is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cause": "attention_backend FLASHMLA_SPARSE_DSV41 is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
    "cases": 1,
    "pr_cases": 0
   },
   {
    "class": "coverage_gap",
-   "cause": "attention_backend ROCM_SEGMENTED_ATTN is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cause": "attention_backend FLASH_ATTN_MLA is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
    "cases": 1,
    "pr_cases": 0
   },
   {
    "class": "coverage_gap",
-   "cause": "attention_backend TRITON_ATTN_DIFFKV is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cause": "attention_backend FLEX_ATTENTION is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA, FLASH_ATTN_MLA_SPARSE, FLASH_ATTN_MLA_SPARSE_FA4, FLASHMLA_SPARSE, FLASHINFER_MLA_SPARSE, FLASHINFER_MLA_SPARSE_SM90 are; no other backend's validity is recorded from vLLM's sel",
    "cases": 1,
    "pr_cases": 0
   },
   {
    "class": "coverage_gap",
-   "cause": "attention_backend TRITON_MSA is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cause": "attention_backend KIMI_K3_KV_BALANCED_MLA is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "attention_backend ROCM_AITER_MLA is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "attention_backend ROCM_AITER_MLA_SPARSE is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA, FLASH_ATTN_MLA_SPARSE, FLASH_ATTN_MLA_SPARSE_FA4, FLASHMLA_SPARSE, FLASHINFER_MLA_SPARSE, FLASHINFER_MLA_SPARSE_SM90 are; no other backend's validity is recorded from vLL",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "attention_backend ROCM_ATTN is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA, FLASH_ATTN_MLA_SPARSE, FLASH_ATTN_MLA_SPARSE_FA4, FLASHMLA_SPARSE, FLASHINFER_MLA_SPARSE, FLASHINFER_MLA_SPARSE_SM90 are; no other backend's validity is recorded from vLLM's selector",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "attention_backend ROCM_OCTAVE is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "attention_backend ROCM_RDNA_ATTN is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "attention_backend ROCM_SEGMENTED_ATTN is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "attention_backend TRITON_ATTN_DIFFKV is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "attention_backend TRITON_FLASH_ATTN is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "attention_backend TRITON_MLA is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA, FLASH_ATTN_MLA_SPARSE, FLASH_ATTN_MLA_SPARSE_FA4, FLASHMLA_SPARSE, FLASHINFER_MLA_SPARSE, FLASHINFER_MLA_SPARSE_SM90 are; no other backend's validity is recorded from vLLM's selecto",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "attention_backend TURBOQUANT is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA are; no other backend's validity is recorded from vLLM's selector, and no coefficient is keyed to its kernels (https://github.com/inference-sim/inference-sim/issues/2627)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "attention_backend ULTRAQUANT is not modelled: only FLASHINFER, FLASH_ATTN, TRITON_ATTN, FLASHINFER_TS, TOKENSPEED_MLA, FLASH_ATTN_MLA_SPARSE, FLASH_ATTN_MLA_SPARSE_FA4, FLASHMLA_SPARSE, FLASHINFER_MLA_SPARSE, FLASHINFER_MLA_SPARSE_SM90 are; no other backend's validity is recorded from vLLM's selecto",
    "cases": 1,
    "pr_cases": 0
   },
@@ -5769,6 +6003,42 @@
   {
    "class": "coverage_gap",
    "cause": "states dp 2 for a dense model; DP placement is modelled for MoE models only. Express N independent dense engines as --num-instances N with dp 1.",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "the deployment drafts with \"ernie_mtp\" and the model graph states a \"dspark\" speculator; a ernie_mtp drafter is not described by this graph, so it cannot be priced",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "the deployment drafts with \"glm_ocr_mtp\" and the model graph states a \"dspark\" speculator; a glm_ocr_mtp drafter is not described by this graph, so it cannot be priced",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "the deployment drafts with \"inkling_mtp\" and the model graph states a \"dspark\" speculator; a inkling_mtp drafter is not described by this graph, so it cannot be priced",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "the deployment drafts with \"qwen3_5_mtp\" and the model graph states a \"dspark\" speculator; a qwen3_5_mtp drafter is not described by this graph, so it cannot be priced",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "the deployment drafts with \"qwen4_exp_mtp\" and the model graph states a \"dspark\" speculator; a qwen4_exp_mtp drafter is not described by this graph, so it cannot be priced",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "the deployment drafts with \"step5_mtp\" and the model graph states a \"dspark\" speculator; a step5_mtp drafter is not described by this graph, so it cannot be priced",
    "cases": 1,
    "pr_cases": 0
   },
