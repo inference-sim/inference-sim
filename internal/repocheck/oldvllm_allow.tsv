@@ -22,8 +22,6 @@ engines/vllm/oracle/requirements.lock	this is the 0fda86a3-era lock	how the lock
 engines/vllm/oracle/blocksize/oracle.py	v0.33.0 4ba787ec9959e566d3b587a796dff07673324da5	the recorded block-size table of v0.33.0, the last release whose default block size was 16 (#2678); same comparison as blocksize.go's recordedRunsCommit
 engines/vllm/fields/gen_fields.py	(rust/src/cmd/src/cli.rs:951@4ba787ec)	an example of a form the generator still parses for older commits; the pin has no forwarding env closure (git grep at 3b3ffc97 finds none)
 engines/vllm/fields/gen_fields.py	(cli.rs:636-661@4ba787ec)	an example of a form the generator still parses for older commits; the pin has no forwarding env closure (git grep at 3b3ffc97 finds none)
-engines/vllm/docs/feature-matrix.md	A citation still tagged `@4ba787ec` (v0.33.0	the version note defines the old-release tags the port rows still use
-engines/vllm/docs/feature-matrix.md	(the pin; `@4ba787ec` is v0.33.0 and `@5df63a72` is v0.32.0	the column note defines the old-release tags the port rows still use
 engines/vllm/vllmengine/resolved_test.go	block_size resolves from the oracle's table as recorded at v0.33.0	the test compares with figures recorded under the v0.33.0 block-size table (kernelmodel.ReadBlockSizeTableAsRecorded, #2678); a comparison with recorded runs, not the modelled release
 substrate/tools/release/relaxations.go	Path: "rules/v0_31/"	release plan §3.3's relaxation for blis-vllm's former rules/v0_31 directory, a release-history record, not modelled vLLM
 substrate/tools/release/release_test.go	"rules/v0_29/", "rules/v0_31/"	pins relaxations.go's plan §3.3 list (TestRelaxationsMatchThePlan)
@@ -43,9 +41,6 @@ engines/vllm/core/vllm/kvlayers_test.go	// @5df63a72), printed from the pinned s
 engines/vllm/core/rulepack/doc_test.go	if Lookup("0.30.0") != nil {	an old release with no pack, on purpose: tests that Lookup returns nil rather than a neighbour's pack
 engines/vllm/core/rulepack/pack/kvcache_test.go	The golden files are named for the pack's directory when they were recorded (v0_33)	the golden file names keep the directory they were recorded under, on purpose, so moving the pin does not rename them
 engines/vllm/core/rulepack/pack/kvcache_test.go	name := c.layers + ".v0_33.block"	the golden file names keep the directory they were recorded under, on purpose (see the comment above)
-engines/vllm/kerneltests/_inpackage/caches_test.go	8x H200 under vLLM v0.31.0 (our calibration runs	measurement provenance: the golden is the engine log of a calibration run on v0.31.0; a comparison with recorded runs, not the modelled release
-engines/vllm/kerneltests/_inpackage/caches_test.go	sizing table under vLLM v0.31.0	measurement provenance: the calibration runs' sizing table was logged on v0.31.0
-engines/vllm/kerneltests/_inpackage/caches_test.go	whose pool sizing this checks against v0.31.0's	a comparison: the InferenceX nightly's logged pool is checked against the v0.31.0 sizing it was recorded beside
 substrate/kernel/new.go	fp8_block, v0.30.0/0.31.0), at the FP8 peak	measurement provenance: the AISimulate fp8_block GEMM sweep was taken under those vLLM releases
 substrate/kernel/new.go	// COVERAGE LIMIT: on DeepSeek-V4.1-Flash with expert parallelism, vLLM v0.31.0's	a comparison: the calibration runs' Model loading took figure was logged under v0.31.0
 substrate/kernel/new.go	The parameter and buffer paths read at v0.31.0 --	a comparison: the paths read to explain the v0.31.0 calibration figure; the gap stays a recorded coverage limit

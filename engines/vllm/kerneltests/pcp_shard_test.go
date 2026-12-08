@@ -5,7 +5,6 @@ package latencykernel_test
 import (
 	. "github.com/inference-sim/inference-sim/substrate/kernel"
 
-	"math"
 	"path/filepath"
 	"testing"
 
@@ -111,19 +110,24 @@ func TestPCPLowersAPrefillStepAndWideningItLowersFurther(t *testing.T) {
 	}
 }
 
-// PCP MUST NOT TOUCH THE DECODE READ. It splits prefill computation and leaves the KV
-// cache replicated -- "PCP expands the process world size but does not increase the
-// KV-cache shard count" (config/parallel.py:131-133) -- which is exactly the opposite of
-// DCP. Conflating the two is the single easiest thing to get backwards, so the non-effect
-// is asserted rather than inferred.
-func TestPCPDoesNotShardTheDecodeRead(t *testing.T) {
-	decode := decodeBatch(32, 1, 32768)
-	want := pcpKernel(t, pcpFixture, 1).StepTime(decode).NoOverlap
+// PCP WITHOUT DCP SHARDS THE DECODE REQUESTS, NOT THE CACHE. Each decode runs on one PCP
+// rank, the n-th of the step on rank n mod pcp (_iter_rank_chunks,
+// vllm/v1/worker/gpu/pcp_manager.py:292-300; pcp_shard_decode_requests, on at pcp > 1 and
+// dcp 1, vllm/config/parallel.py:837-849@3b3ffc97; vLLM 8486f1ebfe), and each rank still
+// holds the whole cache, which the next test asserts. So a rank's SM and HBM work for 32
+// decodes at pcp p is what ceil(32/p) of them cost at pcp 1, plus the LM head over the other
+// rows: sampling runs every row, on the hidden states gathered back (restore_for_sampling,
+// pcp_manager.py:895-904@3b3ffc97), which here is under 1% of the step.
+func TestPCPShardsTheDecodeRequests(t *testing.T) {
+	work := func(pcp, n int) float64 {
+		e := pcpKernel(t, pcpFixture, pcp).StepTime(decodeBatch(n, 1, 32768))
+		return e.PerResource[kernel.ResourceSM].Seconds() + e.PerResource[kernel.ResourceHBM].Seconds()
+	}
 	for _, pcp := range []int{2, 4, 8} {
-		if got := pcpKernel(t, pcpFixture, pcp).StepTime(decode).NoOverlap; got != want {
-			t.Errorf("pcp=%d priced a decode-only step at %v against %v at pcp=1; a "+
-				"decode row is replicated across prefill-context ranks, and the cache "+
-				"it reads is replicated too", pcp, got, want)
+		got, want := work(pcp, 32), work(1, (32+pcp-1)/pcp)
+		if got < want || got > 1.01*want {
+			t.Errorf("pcp=%d: a rank's SM and HBM work for 32 decodes is %.6f ms, want %.6f ms, "+
+				"the work of the %d decodes it owns and at most 1%% more for the head", pcp, got*1e3, want*1e3, (32+pcp-1)/pcp)
 		}
 	}
 }
@@ -157,18 +161,19 @@ func collectiveSeconds(e kernel.StepEstimate) float64 {
 // cache, so the ranks all-gather what they wrote. Omitting it would make PCP look like a
 // pure win, which it is not.
 //
-// Two properties: the gather exists on a prefill step, and it does NOT exist on a
-// decode-only one -- the engine keeps replicated decode writes local and gathers
-// partitioned prefills only (vllm/v1/attention/ops/pcp.py:16, :31-35 at v0.31.0).
-func TestPCPAddsAKVGatherOnPrefillOnly(t *testing.T) {
+// Without decode-context parallelism the decodes are sharded over the PCP ranks too, so a
+// decode-only step gathers its decode rows' KV (_gather_prefill_cache_inputs,
+// vllm/v1/attention/ops/pcp.py:38-42@3b3ffc97; vLLM 8486f1ebfe). At 32 one-token decodes the
+// gather's per-layer floors outweigh the halved tensor-parallel payload, so the collective
+// total rises.
+func TestPCPAddsAKVGather(t *testing.T) {
 	coll := func(pcp int, b kernel.Batch) float64 {
 		return collectiveSeconds(pcpKernel(t, pcpFixture, pcp).StepTime(b))
 	}
-	// A decode-only step carries no PCP gather at all.
 	decode := decodeBatch(32, 1, 32768)
-	if on, off := coll(2, decode), coll(1, decode); on != off {
+	if on, off := coll(2, decode), coll(1, decode); on <= off {
 		t.Errorf("a decode-only step carried %.6f ms of collective at pcp=2 against "+
-			"%.6f ms at pcp=1; a replicated decode write is not gathered", on*1e3, off*1e3)
+			"%.6f ms at pcp=1; the sharded decodes' KV is gathered", on*1e3, off*1e3)
 	}
 
 	// ON A SHORT PREFILL THE GATHER CHANGES THE SIGN, which is the shape that makes its
@@ -227,46 +232,6 @@ func TestThePCPGatherCrossesTheFabricExactlyWhenItsGroupDoes(t *testing.T) {
 			t.Errorf("tp=%d pcp=%d on %d node(s): the prefill charged %v to the fabric; "+
 				"the PCP group crosses a node: %v", c.tp, c.pcp, c.nodes, nic, c.crosses)
 		}
-	}
-}
-
-// The gather is charged on PREFILL tokens only. The engine gathers "partitioned prefills"
-// while keeping "replicated decode writes local" (vllm/v1/attention/ops/pcp.py:16 at
-// v0.31.0), so a 64-token prefill alone and the same prefill beside 64 decode rows must add
-// exactly the same gather.
-//
-// The gather is also scoped to KV-holding layers in the code (it divides the KV figure by
-// the KV-holding layer count and skips a layer with no attention). That half is not
-// exercised here because no admissible deployment can see it: at the pin every stack with a
-// cache-free layer has a recurrent mixer, and no recurrent backend supports PCP, so the
-// engine refuses those layouts and New refuses them too (see TestPCPRunsOnlyOnLatentStacks).
-// An earlier form of this test exercised it on Nemotron-3-Ultra, a Mamba hybrid, which
-// priced a layout the engine does not start.
-func TestThePCPGatherIsScopedToPrefillTokens(t *testing.T) {
-	coll := func(pcp int, b kernel.Batch) float64 {
-		return collectiveSeconds(pcpKernel(t, pcpFixture, pcp).StepTime(b))
-	}
-	alone := kernel.Batch{DecodeThreshold: 8, Reqs: []kernel.ReqShape{
-		{Scheduled: 64, Computed: 0, PromptLen: 64},
-	}}
-	withDecodes := kernel.Batch{DecodeThreshold: 8, Reqs: append(
-		[]kernel.ReqShape{{Scheduled: 64, Computed: 0, PromptLen: 64}},
-		make([]kernel.ReqShape, 64)...)}
-	for i := 1; i < len(withDecodes.Reqs); i++ {
-		withDecodes.Reqs[i] = kernel.ReqShape{
-			Scheduled: 1, Computed: 32767, PromptLen: 32768,
-		}
-	}
-	addedAlone := coll(2, alone) - coll(1, alone)
-	addedMixed := coll(2, withDecodes) - coll(1, withDecodes)
-	if addedAlone <= 0 {
-		t.Fatalf("the split added %.6f ms of collective on a 64-token prefill; the KV "+
-			"gather must appear", addedAlone*1e3)
-	}
-	if math.Abs(addedMixed-addedAlone) > 2e-9 {
-		t.Errorf("the gather added %.6f ms beside 64 decode rows against %.6f ms without "+
-			"them, on the same 64-token prefill; a replicated decode write is not "+
-			"gathered", addedMixed*1e3, addedAlone*1e3)
 	}
 }
 
@@ -386,12 +351,14 @@ func TestTheStepTokenCountStillCountsARequestTheLoopSkips(t *testing.T) {
 			"the step's token count", withSkipped.Tokens(), with, without,
 			withoutSkipped.Tokens())
 	}
-	// And PCP must not change that: it withholds only what it actually splits, and it
-	// splits nothing here, since neither request is in the prefill regime.
+	// And PCP must not change that: it withholds only what it shards. Here it shards the one
+	// decode, which rank 0 owns (the skipped request is no decode of the step), so the
+	// skipped request's tokens still count.
 	for _, pcp := range []int{2, 8} {
-		if got := pcpKernel(t, pcpFixture, pcp).StepTime(withSkipped).NoOverlap; got != with {
-			t.Errorf("pcp=%d repriced a batch it splits nothing in: %v against %v",
-				pcp, got, with)
+		k := pcpKernel(t, pcpFixture, pcp)
+		if with, without := k.StepTime(withSkipped).NoOverlap, k.StepTime(withoutSkipped).NoOverlap; with <= without {
+			t.Errorf("pcp=%d: a batch of %d tokens priced %v, at or below the %v of a batch of %d",
+				pcp, withSkipped.Tokens(), with, without, withoutSkipped.Tokens())
 		}
 	}
 }

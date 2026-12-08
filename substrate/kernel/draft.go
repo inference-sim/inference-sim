@@ -513,9 +513,15 @@ func (k *Kernel) liftStepTerms(c *resolve.Coefficients, g *model.Graph) error {
 	// (vllm/models/deepseek_v41/attention.py:1111-1134; deepseek_v4/attention.py:699-723@3b3ffc97)
 	// -- and, on V4.1 with its tables in host memory, each Engram layer's prefetch start and
 	// finish (Engram._start_prefetch, _finish_prefetch,
-	// vllm/models/deepseek_v41/common/engram.py:1819-1846@3b3ffc97). Not priced: EngramBatch,
-	// which stages every layer's rows of DP-sharded tables in one region a step instead
-	// (engram.py:1583-1690, chosen at deepseek_v41/nvidia/model.py:1041-1051@3b3ffc97).
+	// vllm/models/deepseek_v41/common/engram.py:1819-1846@3b3ffc97). EngramBatch, which stages
+	// every layer's rows of DP-sharded tables in one region a step instead (engram.py:1583-1690,
+	// chosen at deepseek_v41/nvidia/model.py:1041-1051@3b3ffc97), is built only when every
+	// Engram wkv takes FlashInfer's or Torch's MXFP8 linear kernel (can_fuse_query_quant,
+	// vllm/models/deepseek_v41/common/ops/query_quant.py:148-171@3b3ffc97). The one Engram
+	// checkpoint the catalog holds, DeepSeek-V4.1-Flash, is fp8 block-quantized, its wkv
+	// included, and vLLM refuses a stated quantization that differs from the checkpoint's
+	// (vllm/config/model.py:1558-1566@3b3ffc97), so EngramBatch.create returns None for every
+	// deployment of it on NVIDIA and these per-layer breaks are the ones that run.
 	// Not under dual-batch overlap: vLLM leaves the breakable wrapper off when it micro-batches
 	// (vllm/v1/worker/gpu_model_runner.py:5396-5407).
 	dbo := k.low.Microbatch

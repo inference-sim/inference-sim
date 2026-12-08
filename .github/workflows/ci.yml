@@ -1442,7 +1442,7 @@ jobs:
           { printf '%s\n' $EXCLUDED; } | sort -u > "$tmp/excluded"
           # Plain git ls-files and grep, not exclude pathspecs: git 2.43 (the scale sets' image) lists
           # nothing for 'engines/vllm/*.go' ':!:*_test.go', where 2.56 (hosted) lists the files.
-          git ls-files -- engines/vllm | grep '\.go$' | grep -v -e '_test\.go$' -e '/testdata/' -e '/_inpackage/' \
+          git ls-files -- engines/vllm | grep '\.go$' | grep -v -e '_test\.go$' -e '/testdata/' \
             | xargs grep -lE 'go func|sync\.|atomic\.|chan ' | xargs -n1 dirname | sort -u \
             | while read -r d; do go list "./$d"; done | sort -u > "$tmp/concurrent"
           echo "packages with concurrency primitives:"; cat "$tmp/concurrent"

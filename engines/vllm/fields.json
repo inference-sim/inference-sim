@@ -2153,7 +2153,7 @@
       },
       "estimation": {
         "rule": "leave_unset",
-        "preserves": "the value vLLM sets itself when the environment does not state one (nixl_utils.py:20-36@5df63a72)",
+        "preserves": "the value vLLM sets itself when the environment does not state one (nixl_utils.py:23-39@3b3ffc97)",
         "valid_when": [
           {
             "value_in": [
@@ -3252,7 +3252,7 @@
       },
       "estimation": {
         "rule": "leave_unset",
-        "preserves": "the backend vLLM's _resolve_fi_ar_backend picks for the tensor-parallel group (flashinfer_all_reduce.py:143-178@5df63a72). One node: auto picks mnnvl with a trtllm fallback when the multicast workspace cannot be created, and a stated mnnvl picks mnnvl with no fallback, so the two differ on a node without NVSwitch multicast, which the stand-in cannot be told. On compute capability 10.0 and up every node the recorded runs used has NVSwitch multicast (HGX B200 and B300, the GB200 and GB300 NVL72 trays), the fallback is never taken, and a stated mnnvl on one node is exact under that assumption, which the point's estimation text states; on a lower capability it is not exact. Several nodes: auto picks mnnvl without fallback on compute capability 10.0 and up, and turns FlashInfer all-reduce off below it.",
+        "preserves": "the backend vLLM's _resolve_fi_ar_backend picks for the tensor-parallel group (flashinfer_all_reduce.py:185-222@3b3ffc97). One node: auto picks mnnvl with a trtllm fallback when the multicast workspace cannot be created, and a stated mnnvl picks mnnvl with no fallback, so the two differ on a node without NVSwitch multicast, which the stand-in cannot be told. On compute capability 10.0 and up every node the recorded runs used has NVSwitch multicast (HGX B200 and B300, the GB200 and GB300 NVL72 trays), the fallback is never taken, and a stated mnnvl on one node is exact under that assumption, which the point's estimation text states; on a lower capability it is not exact. Several nodes: auto picks mnnvl without fallback on compute capability 10.0 and up, and turns FlashInfer all-reduce off below it.",
         "valid_when": [
           {
             "value_in": [
@@ -3788,7 +3788,7 @@
       },
       "estimation": {
         "rule": "leave_unset",
-        "preserves": "the scheduling and the step time: the variable is the period of the statistics log line (vllm/v1/engine/llm_engine.py:467 and vllm/entrypoints/launchers/utils/server_utils.py:83@4ba787ec); a shorter period logs more often from the front end and changes no scheduling decision",
+        "preserves": "the scheduling and the step time: the variable is the period of the statistics log line (vllm/v1/engine/llm_engine.py:467 and vllm/entrypoints/launchers/utils/server_utils.py:81@3b3ffc97); a shorter period logs more often from the front end and changes no scheduling decision",
         "valid_when": [
           {
             "value_in": [
@@ -5412,7 +5412,7 @@
       },
       "estimation": {
         "rule": "leave_unset",
-        "preserves": "the scheduling and the step time: the variable adds the development routes to the API server (vllm/entrypoints/launchers/api_server/routers.py:46@4ba787ec) and makes the log_error_stack default true (vllm/entrypoints/common/cli_args.py:209@4ba787ec); neither is read by the engine core, and a request that does not error never reaches the stack logging",
+        "preserves": "the scheduling and the step time: the variable adds the development routes to the API server (vllm/entrypoints/launchers/api_server/routers.py:46@3b3ffc97) and makes the log_error_stack default true (vllm/entrypoints/common/cli_args.py:211@3b3ffc97); neither is read by the engine core, and a request that does not error never reaches the stack logging",
         "valid_when": [
           {
             "value_in": [
@@ -6010,7 +6010,7 @@
             "env.VLLM_USE_NCCL_SYMM_MEM": null
           },
           "evidence": "the registry's all-reduce floors and rates, fitted on AISimulate's NCCL sweep at NCCL's defaults (cost-model-collectives)",
-          "differs": "a stated 1 changes how vLLM routes and allocates collectives, none of which the sweep ran: the all-reduce choice between the custom all-reduce and NCCL by message size (vllm/distributed/device_communicators/all_reduce_utils.py:123-156@0fda86a3), the all-gather and reduce-scatter (all_reduce_utils.py:159-168@0fda86a3), and the NCCL allocator pool buffers are registered from (pynccl_allocator.py:49-51, cuda_communicator.py:112@0fda86a3), so the NVLS symmetric kernels can run; every collective is priced at the default NCCL algorithm; a stated 0 is the default",
+          "differs": "a stated 1 changes how vLLM routes and allocates collectives, none of which the sweep ran: the all-reduce choice between the custom all-reduce and NCCL by message size (vllm/distributed/device_communicators/all_reduce_utils.py:123-156@3b3ffc97), the all-gather and reduce-scatter (all_reduce_utils.py:159-168@3b3ffc97), and the NCCL allocator pool buffers are registered from (pynccl_allocator.py:49-51, cuda_communicator.py:112@3b3ffc97), so the NVLS symmetric kernels can run; every collective is priced at the default NCCL algorithm; a stated 0 is the default",
           "when": [
             {
               "value_in": [
@@ -11969,7 +11969,7 @@
             "moe_backend": null
           },
           "evidence": "the registry prices a routed expert group by weight format on the ramp fitted for it (inference-sim/inference-sim#2394, inference-sim/blis-substrate#285), and records that the stated backend is not the one it measured",
-          "differs": "a stated backend (FlashInfer TRT-LLM, CUTLASS or CuteDSL, DeepGEMM mega-MoE, Marlin, or Triton) runs its own kernel with its own ramp; the experts are priced as the engine resolves the field when it is unset, so the step carries that backend's difference. On an SM90 part with block-FP8 experts the engine prices a stated Triton or FlashInfer CUTLASS backend from its own lane (the plan states the kernel, lowering expertsKernel); the point is still carried as this substitution because the unset field resolves Triton at expert-parallel width 1 and FlashInfer CUTLASS above it, so a stated backend that is not that one is priced from the other's lane. A stated marlin on an SM90 part with MXFP4 experts is the kernel the engine already prices: a part with no four-bit peak prices MXFP4 grouped routed experts as vLLM's Marlin W4A16 grouped GEMM on the registry's w4a16_mxfp4_grouped ramp (blis-substrate kernel formatFit; registry fit_marlin_grouped_ramp.py), while the unset field resolves Triton for gpt-oss on SM90 (oracle/mxfp4.py _get_priority_backends_for_gpt_oss, TRITON before MARLIN, vllm@4ba787ec). The SM90 clause is valid for block-FP8 experts (Triton, FlashInfer CUTLASS) and for MXFP4 experts (Marlin) only; the clause grammar cannot test the weight scheme (inference-sim/inference-sim#2525)), and the corpus has no other SM90 recipe that states any of these backends",
+          "differs": "a stated backend (FlashInfer TRT-LLM, CUTLASS or CuteDSL, DeepGEMM mega-MoE, Marlin, or Triton) runs its own kernel with its own ramp; the experts are priced as the engine resolves the field when it is unset, so the step carries that backend's difference. On an SM90 part with block-FP8 experts the engine prices a stated Triton or FlashInfer CUTLASS backend from its own lane (the plan states the kernel, lowering expertsKernel); the point is still carried as this substitution because the unset field resolves Triton at expert-parallel width 1 and FlashInfer CUTLASS above it, so a stated backend that is not that one is priced from the other's lane. A stated marlin on an SM90 part with MXFP4 experts is the kernel the engine already prices: a part with no four-bit peak prices MXFP4 grouped routed experts as vLLM's Marlin W4A16 grouped GEMM on the registry's w4a16_mxfp4_grouped ramp (blis-substrate kernel formatFit; registry fit_marlin_grouped_ramp.py), while the unset field resolves Triton for gpt-oss on SM90 (oracle/mxfp4.py _get_priority_backends_for_gpt_oss, TRITON before MARLIN, vllm/model_executor/layers/fused_moe/oracle/mxfp4.py:471, 478@3b3ffc97). The SM90 clause is valid for block-FP8 experts (Triton, FlashInfer CUTLASS) and for MXFP4 experts (Marlin) only; the clause grammar cannot test the weight scheme (inference-sim/inference-sim#2525)), and the corpus has no other SM90 recipe that states any of these backends",
           "when": [
             {
               "value_in": [
