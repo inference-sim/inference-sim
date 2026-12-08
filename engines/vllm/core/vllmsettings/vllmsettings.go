@@ -94,6 +94,8 @@ type Settings struct {
 	// NCCLNVLSEnable and NCCLMNNVLEnable are env NCCL_NVLS_ENABLE and NCCL_MNNVL_ENABLE as stated
 	// ("" when unstated).
 	NCCLNVLSEnable, NCCLMNNVLEnable string
+	// GEMMRS is env VLLM_ENABLE_GEMM_RS as stated ("" when unstated).
+	GEMMRS string
 }
 
 // FrontendRust is the Rust API-server frontend.
@@ -238,6 +240,7 @@ func Of(e engineconfig.Engine) Settings {
 		AttentionBackend:         e.AttentionBackend,
 		NCCLNVLSEnable:           e.Env["NCCL_NVLS_ENABLE"],
 		NCCLMNNVLEnable:          e.Env["NCCL_MNNVL_ENABLE"],
+		GEMMRS:                   e.Env["VLLM_ENABLE_GEMM_RS"],
 	}
 	if d := e.DisableFlashInferQQuantization; d != nil {
 		s.DisableFlashInferQQuantization = *d

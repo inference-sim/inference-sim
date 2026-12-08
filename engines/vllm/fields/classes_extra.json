@@ -738,5 +738,16 @@
     "why": "the engine test decodes the Ergo recipe's parser; it reaches the engine core only through a structured-output request or a thinking budget, which a simulated request does not state, and Ergo's strict thinking is gated on the tokenizer mode (source test)"
    }
   ]
+ },
+ "VLLM_ENABLE_GEMM_RS": {
+  "stated": [
+   {
+    "trace": "core/lowering/gemmrs_test.go",
+    "values": [
+      true
+     ],
+    "why": "the lowering test states 1, the Ergo recipe's, and finds Ergo's plan unchanged (its code does not read it) and MiniMax-M3, whose code does, refused"
+   }
+  ]
  }
 }

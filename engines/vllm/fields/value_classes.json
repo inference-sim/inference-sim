@@ -632,6 +632,78 @@
     "name": "UCX_CUDA_IPC_ENABLE_MNNVL"
    }
   },
+  "VLLM_ENABLE_GEMM_RS": {
+   "value_classes": {
+    "type": "boolean",
+    "covered": [
+     "true"
+    ]
+   },
+   "basis": {
+    "kind": "boolean",
+    "classes": [
+     {
+      "values": [
+       false
+      ],
+      "compared_at": [
+       "vllm/models/deepseek_v41/nvidia/model.py:349",
+       "vllm/models/kimi_k3/nvidia/specialized_decode/runtime/__init__.py:158",
+       "vllm/models/minimax_m3/nvidia/model.py:243"
+      ],
+      "covered_by": []
+     },
+     {
+      "values": [
+       true
+      ],
+      "compared_at": [
+       "vllm/models/deepseek_v41/nvidia/model.py:349",
+       "vllm/models/kimi_k3/nvidia/specialized_decode/runtime/__init__.py:158",
+       "vllm/models/minimax_m3/nvidia/model.py:243"
+      ],
+      "covered_by": [
+       "core/lowering/gemmrs_test.go"
+      ]
+     }
+    ],
+    "relations": [],
+    "sites": [
+     {
+      "at": "vllm/models/deepseek_v41/nvidia/model.py:349",
+      "expr": "envs.VLLM_ENABLE_GEMM_RS",
+      "op": "Truth",
+      "values": [
+       true
+      ]
+     },
+     {
+      "at": "vllm/models/kimi_k3/nvidia/specialized_decode/runtime/__init__.py:158",
+      "expr": "envs.VLLM_ENABLE_GEMM_RS",
+      "op": "Truth",
+      "values": [
+       true
+      ]
+     },
+     {
+      "at": "vllm/models/minimax_m3/nvidia/model.py:243",
+      "expr": "envs.VLLM_ENABLE_GEMM_RS",
+      "op": "Truth",
+      "values": [
+       true
+      ]
+     }
+    ],
+    "stated": [
+     {
+      "value": true,
+      "trace": "core/lowering/gemmrs_test.go",
+      "reviewed": true
+     }
+    ],
+    "name": "VLLM_ENABLE_GEMM_RS"
+   }
+  },
   "VLLM_ENGINE_READY_TIMEOUT_S": {
    "value_classes": {
     "type": "numeric",

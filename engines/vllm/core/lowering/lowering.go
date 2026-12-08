@@ -767,6 +767,9 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 	}
 	p.Layers = append(p.Layers, tl...)
 	ncclNotes(eng, lay, note)
+	if err := checkGEMMRS(eng, g); err != nil {
+		return nil, err
+	}
 
 	// Speculative decoding.
 	if spec > 0 {

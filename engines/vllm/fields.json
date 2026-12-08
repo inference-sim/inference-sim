@@ -3111,9 +3111,17 @@
     {
       "name": "VLLM_ENABLE_GEMM_RS",
       "source": "env",
-      "status": "not_modelled",
+      "status": "modelled",
       "evidence": {
-        "issue": "inference-sim/inference-sim#2611"
+        "traces": [
+          "core/lowering/gemmrs_test.go"
+        ]
+      },
+      "value_classes": {
+        "type": "boolean",
+        "covered": [
+          "true"
+        ]
       },
       "estimation": {
         "rule": "none"
