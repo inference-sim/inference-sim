@@ -908,10 +908,12 @@ case "$*" in
     if [ -n "$FAKE_FAIL_REVIEW" ]; then echo "HTTP 502" >&2; exit 1; fi
     last=""; case "$*" in *"--input -"*) last=$(tail -n 1 "$FAKE_DIR/inputs");; esac
     if [ -n "$FAKE_REFUSE_LINE" ] && case "$last" in *'"comments": [{'*) true;; *) false;; esac; then
-      echo "gh: Pull request review thread line must be part of the diff (HTTP 422)" >&2; exit 1; fi
+      echo '{"message":"Unprocessable Entity","errors":["Line could not be resolved"],"status":"422"}'
+      echo "gh: Unprocessable Entity (HTTP 422)" >&2; exit 1; fi
     case "$last" in *'"event": "APPROVE"'*) echo "APPROVE-PAYLOAD" >> "$FAKE_DIR/calls";; esac
     if [ -n "$FAKE_REFUSE_APPROVE" ] && case "$last" in *'"event": "APPROVE"'*) true;; *) false;; esac; then
-      echo "gh: $FAKE_REFUSE_APPROVE (HTTP 422)" >&2; exit 1; fi
+      echo "{\"message\":\"Unprocessable Entity\",\"errors\":[\"$FAKE_REFUSE_APPROVE\"],\"status\":\"422\"}"
+      echo "gh: Unprocessable Entity (HTTP 422)" >&2; exit 1; fi
     echo '{"id": 9}';;
   *"/reviews?per_page"*) echo "${FAKE_MY_REVIEWS:-[[]]}";;
   *--paginate*) echo '[[]]';;
@@ -2267,6 +2269,15 @@ func TestAutoReview_RefusedApprovalPostsAComment(t *testing.T) {
 	}
 	if strings.Count(calls, "APPROVE-PAYLOAD") != 1 {
 		t.Errorf("finish() tried to approve again after the refusal:\n%s", calls)
+	}
+
+	// Another refusal is named in GitHub's words, which gh prints on stdout.
+	_, inputs, _, _ = arPost(t, activeState("h0", map[string]any{"id": 1, "status": "fixed", "severity": "high",
+		"title": "t", "source": "review"}), clean, map[string]any{"parts": false}, nil, ciPass,
+		"FAKE_REFUSE_APPROVE=Can not approve your own pull request")
+	if rs = reviews(t, inputs); len(rs) != 2 ||
+		!strings.Contains(rs[1]["body"].(string), "**Approval:** could not approve: Can not approve your own pull request.") {
+		t.Errorf("the comment does not give GitHub's reason:\n%s", inputs)
 	}
 
 	low := map[string]any{"summary": "Checked `h1`.", "findings": []any{map[string]any{"id": 1, "status": "open",

@@ -28,7 +28,6 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import re
 import sys
 import tempfile
 from typing import Any
@@ -362,7 +361,10 @@ class Poster:
                 break
             except ghio.GhError as e:
                 msg = str(e)
-                if comments and "422" in msg and (event == "COMMENT" or LINE_REFUSAL_RE.search(msg)):
+                # GitHub refuses the whole review when one inline line is not in the diff, and gh
+                # puts the reason on stdout, so any 422 with inline comments retries without them
+                # first, keeping the event; only a refusal without them can be of the approval.
+                if comments and "422" in msg:
                     print(f"::warning::inline comments refused ({msg[:200]}); posting the findings in the body")
                     comments = []
                 elif event == "APPROVE" and ("422" in msg or "403" in msg):
@@ -452,7 +454,6 @@ class Poster:
 
 
 # How GitHub words a refusal of a review comment on a line outside the diff.
-LINE_REFUSAL_RE = re.compile(r"position|line|diff", re.IGNORECASE)
 
 SEVERITY_RANK = {"critical": 0, "high": 1, "medium": 2, "low": 3}
 
@@ -566,8 +567,20 @@ def change_text(f: dict[str, Any], head: str) -> str:
 
 
 def short_reason(err: str) -> str:
+    """GitHub's reason for a refused review: its `errors`, else its `message`, from the error body
+    gh printed; else the end of gh's own message."""
     if "not permitted to approve" in err or "approve pull requests" in err:
         return "the repository does not let GitHub Actions approve pull requests"
+    start = err.find("{")
+    if start >= 0:
+        try:
+            body = json.loads(err[start:])
+            errs = [e if isinstance(e, str) else e.get("message", "") for e in body.get("errors") or []]
+            reason = "; ".join(e for e in errs if e) or body.get("message", "")
+            if reason:
+                return reason.rstrip(".")[:150]
+        except (ValueError, AttributeError):
+            pass
     return err.split(":")[-1].strip()[:150] or "unknown error"
 
 
