@@ -180,10 +180,10 @@
   }
  ],
  "provenance": {
-  "blis_vllm_commit": "172bcfeb7e50c6428f5232881bcd812c8b9d3162",
+  "blis_vllm_commit": "25c73e342bdda6da9cd21572779e57d26ce552db",
   "kind": "direct",
   "lockfile_sha256": "80a8e7ca785964dad798d5ac56e57434258a2baa60aa56fdd80cc8ca3e608f1a",
-  "mock_version": "gpu-mock/15+e58bd69faafe",
+  "mock_version": "gpu-mock/16+8ff2d943439c",
   "mocks": [
    "vllm.v1.outputs.ModelRunnerOutput",
    "tests.v1.core.utils.create_scheduler",
@@ -223,14 +223,14 @@
   "oracle_inputs": {
    "oracle/drive_kv_interfaces.py": "be1e3134c3301106c9f2a479c64756dd6e29091cd3d90fbbc17fd0c47610f48a",
    "oracle/fake_nixl/nixl/__init__.py": "ca247dfae8186f95a1755b77cd056200ab911ca15256299f4bff38ed366cf85d",
-   "oracle/fake_nixl/nixl/_api.py": "7faa1f42756519afd3e941720ea5fa023bce86744c0fc665b6b7fb6590b06d3a",
+   "oracle/fake_nixl/nixl/_api.py": "598443457269e3d5a5142569ad823bc65b4fed236dd29aee3e6874784b369681",
    "oracle/fake_zmq/__init__.py": "d6ec93b43467a27753c7acd006cf72ac83275d8ef41337e80b483b76a7033d53",
    "oracle/fixed_hash_seed.py": "902b38c45ec4a0e53392ffa05196aaade6ed35d46db902c45f4e092a1030968c",
-   "oracle/kv_interfaces.py": "62308b3fc498e6ebf3d94b9ad656a00512c9da2161c6f0462137664224893999",
-   "oracle/mocks.json": "6cfbdd50a5b51e07e514075ee12a897572475c2769ebdaac6ed3c8a99d076e7e",
+   "oracle/kv_interfaces.py": "19b4a76414472b13942860aab01a75f73088428dc64ace354fcc4986bac66f80",
+   "oracle/mocks.json": "48ceff83ac21f02e965c51d465a97e53c6aa45ff1427375f9158b8faaeacd962",
    "oracle/requirements.lock": "94fc11a3d64443100a9e790415b27ce45f86847723a019ffca97f71a57759ef2",
    "oracle/run_scheduler.py": "ce77953374bdc08c7d04764cc3dec883dc71c09e8b1a99668714f011d0ec8aa0",
-   "oracle/run_tiering.py": "ce12a71676d078250b1952afbfc5edc0e6040fbab31c19c05951ffe56fac1e75",
+   "oracle/run_tiering.py": "37d72f8a4b0837ed0eb460beef2306e8585dae66f36f25f7b9dedca436313c87",
    "oracle/scenarios/tiering/p2p-load-timeout-abort.json": "0f11a7e35a5f458554793c5e3e8d19b371a9f3be811036d020e3391abd6ceb49"
   },
   "platform": "linux-x86_64",
