@@ -699,7 +699,9 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 		sp:        lay.SequenceParallelMoE,
 		eplb:      eng.EPLB != nil && eng.EPLB.Enabled,
 		agrs:      backend == "allgather_reducescatter",
-		agrsKnown: eng.All2AllBackend != "" && eng.All2AllBackend != "auto",
+		// A stated backend is known; "auto" (or unstated) is known where the release's rules resolve
+		// it for the deployment (resolvedAll2AllBackendIn), as the v0_35 pack does.
+		agrsKnown: (eng.All2AllBackend != "" && eng.All2AllBackend != "auto") || autoResolved(in),
 	})
 	if er, ewhy, ok, err := ergoMoE(g, &c, eng); err != nil {
 		return nil, err
@@ -1141,6 +1143,18 @@ func resolvedAll2AllBackend(r enginefacts.EngineRules, backend, moeBackend strin
 		return b.ResolvedAll2AllBackend(backend, moeBackend)
 	}
 	return r.EffectiveAll2AllBackend(backend)
+}
+
+// autoResolved reports whether the release's rules resolve all2all_backend "auto" against the
+// platform and the model (core/rulepack/pack ResolvedAll2AllBackendFor: _resolve_all2all_backend and
+// _maybe_fall_back_from_auto_one_sided_all2all, vllm/config/parallel.py:105-168,
+// vllm/config/vllm.py:1195-1211@3b3ffc97), so the backend resolvedAll2AllBackendIn gives is the one
+// that runs.
+func autoResolved(in Input) bool {
+	_, ok := in.Rules.(interface {
+		ResolvedAll2AllBackendFor(backend, moeBackend string, d pack.All2AllDeployment) (string, string)
+	})
+	return ok
 }
 
 // resolvedAll2AllBackendIn is the backend the engine runs for the pool's stated all2all_backend

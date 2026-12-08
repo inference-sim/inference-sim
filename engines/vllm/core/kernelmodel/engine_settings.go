@@ -169,7 +169,40 @@ func resolveEngine(in latencykernel.Inputs, e engineconfig.Engine) resolvedEngin
 			r.engine.BlockSize, r.sources["block_size"] = bs.Size, bs.Source
 		}
 	}
+	if b, ok := skipAlignedBlockSize(in.Model, r.engine); ok {
+		r.engine.BlockSize, r.sources["block_size"] = b, "vllm/platforms/interface.py:951-975@3b3ffc97 raises block_size "+
+			strconv.Itoa(r.engine.BlockSize)+" to "+strconv.Itoa(b)+" so the fp8 page covers a window page kept at the "+
+			"model dtype by kv_cache_dtype_skip_layers (Platform._align_heterogeneous_kv_block_size)"
+	}
 	return r
+}
+
+// skipAlignedBlockSize is the block size Platform._align_heterogeneous_kv_block_size raises the
+// engine's to under kv_cache_dtype_skip_layers (vllm/platforms/interface.py:951-975@3b3ffc97): the
+// smallest multiple of max(16, block_size) whose quantized page covers a model-dtype page of the
+// smallest kernel block, 16 on every GQA backend vLLM selects on CUDA (FlashInfer
+// _kernel_block_sizes, flashinfer.py:678-700; FlashAttention and Triton MultipleOf(16)). ok is false
+// when it keeps the block: no skip, an unquantized cache, an unresolved block, or a block already
+// large enough (every one of 32 or more for FP8 beside BF16).
+func skipAlignedBlockSize(g *model.Graph, e engineconfig.Engine) (int, bool) {
+	if len(e.KVCacheDTypeSkipLayers) == 0 || e.BlockSize <= 0 || g == nil {
+		return 0, false
+	}
+	quant, err := attentionElemBytes(e.CacheDType, g)
+	if err != nil || quant <= 0 {
+		return 0, false
+	}
+	auto, err := attentionElemBytes("auto", g)
+	if err != nil || auto <= quant {
+		return 0, false
+	}
+	const kmin = 16
+	align := int64(max(kmin, e.BlockSize))
+	b := align * ((auto*kmin + align*quant - 1) / (align * quant))
+	if b <= int64(e.BlockSize) {
+		return 0, false
+	}
+	return int(b), true
 }
 
 // blockSizeResolver is core/vllm.ResolveBlockSize, which refuses while the block-size oracle's table

@@ -66,8 +66,10 @@ func TestMuseSparkUnpoolerSplitsOnlyFromThirtyTwoTokensWhereTheTPGroupSpansHosts
 	if err != nil {
 		t.Fatal(err)
 	}
-	chip.GPUsPerNode = 4
-	l, err := tryLowerOn(t, muse, chip, vllmsettings.Settings{})
+	// A copy: the catalog's chip is shared by every test of the package.
+	four := *chip
+	four.GPUsPerNode = 4
+	l, err := tryLowerOn(t, muse, &four, vllmsettings.Settings{})
 	if err != nil {
 		t.Fatal(err)
 	}

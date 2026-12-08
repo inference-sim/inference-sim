@@ -32,7 +32,15 @@ func TestTRTLLMPrefillIsVLLMsSelection(t *testing.T) {
 		{"off, bf16 cache", &off, 64, "auto", false, false, false},
 		{"off, query fp8", &off, 64, "fp8", true, false, false},
 		{"auto, sinks", nil, 64, "fp8", false, true, true},
-		{"off, page 128", &off, 128, "fp8", false, false, true},
+		// Forced off, FlashInfer offers no kernel block of 128 or more (_kernel_block_sizes needs
+		// can_use_trtllm_attention, which is false when use_trtllm_attention is,
+		// v1/attention/backends/flashinfer.py:686-699, vllm/utils/flashinfer.py:927-928@3b3ffc97), so an
+		// engine block of 128 runs on 64-token kernel pages (select_common_block_size,
+		// vllm/v1/worker/utils.py:535-592) and nothing forces trtllm-gen: the sliding-window layer's
+		// page of B/2 under kv_cache_dtype_skip_layers and the global layer's page of B alike.
+		{"off, engine block 128", &off, 128, "fp8", false, false, false},
+		{"off, engine block 256, bf16 cache", &off, 256, "auto", false, false, false},
+		{"auto, page 128, fp8 cache, query bf16", nil, 128, "fp8", false, false, true},
 	} {
 		if got := trtllmPrefill(c.force, c.page, c.cache, c.qFP8, c.sinks); got != c.want {
 			t.Errorf("%s: trtllm-gen prefill %t, want %t", c.name, got, c.want)
@@ -50,7 +58,7 @@ func TestTRTLLMPrefillIsVLLMsSelection(t *testing.T) {
 // trtllm-gen prefill on SM90), or under decode context parallelism.
 func TestErgoPrefillStatesTheTRTLLMKernelPerLayer(t *testing.T) {
 	gb200 := where{"ergo", "gb200-nvl72", "tp: 4, pp: 1, dp: 2, enable_expert_parallel: true"}
-	on := true
+	on, off := true, false
 	skip := []string{"sliding_window"}
 	count := func(l *plan.Lowered) map[plan.Dtype]int {
 		n := map[plan.Dtype]int{}
@@ -76,6 +84,8 @@ func TestErgoPrefillStatesTheTRTLLMKernelPerLayer(t *testing.T) {
 		{"forced, every layer fp8", gb200, vllmsettings.Settings{CacheDType: "fp8", BlockSize: 64, UseTRTLLMAttention: &on}, 0, 64},
 		{"auto, query bf16", gb200, vllmsettings.Settings{CacheDType: "fp8", KVCacheDTypeSkipLayers: skip, BlockSize: 64,
 			DisableFlashInferQQuantization: true}, 48, 0},
+		{"forced off, block 128", gb200, vllmsettings.Settings{CacheDType: "fp8", KVCacheDTypeSkipLayers: skip, BlockSize: 128,
+			UseTRTLLMAttention: &off}, 0, 0},
 		{"no knob", gb200, vllmsettings.Settings{CacheDType: "fp8", KVCacheDTypeSkipLayers: skip, BlockSize: 64}, 0, 0},
 		{"h200", where{"ergo", "h200", "tp: 4, pp: 1, dp: 2, enable_expert_parallel: true"},
 			vllmsettings.Settings{UseTRTLLMAttention: &on}, 0, 0},

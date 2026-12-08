@@ -58,7 +58,8 @@ var lanePairs = []string{"bf16", "fp8"}
 // that implementation (the lookup returns it as exact). The registry's lane is transferred from
 // vLLM 0.25.0 and lists none, so on it the lane is not priced.
 //
-//   - A pair is exact: the lane prices the non-latent layers' prefill.
+//   - A pair is exact: the lane prices the non-latent layers' prefill; where the operations or
+//     the plan's lowered layers state the cache format, only the kinds they name.
 //   - The caller reported operations (Inputs.Operations), which state the cache format each
 //     non-latent prefill reads: the pair of that format is the one considered, so one kernel
 //     that serves both formats, and is listed by both pairs, is not ambiguous. Reported in
@@ -126,12 +127,9 @@ func (k *Kernel) applyAttentionLane(c *resolve.Coefficients, used map[model.Atte
 					"a bf16 and on an fp8 cache only, so it is not priced from it (the plan states the element type in "+
 					"PrimitiveShape.Dtype)", strings.Join(names, ", ")))
 			}
-		case len(formats) == 1 && len(other) == 0:
-			dtypes = nil
-			for f := range formats {
-				dtypes = []string{f}
-			}
 		case len(other) == 0 && oneFormatPerKind(byKind):
+			// Each kind the operations name is priced from its own format's pair, and a kind they
+			// do not name keeps the pooled pair, also when every named kind reads one format.
 			return k.applyLaneByKind(c, byKind)
 		default:
 			seen := slices.Sorted(maps.Keys(formats))
@@ -145,22 +143,22 @@ func (k *Kernel) applyAttentionLane(c *resolve.Coefficients, used map[model.Atte
 	} else if byKind := k.statedPrefillFormats(g); len(byKind) > 0 {
 		// Reported by primitive (Inputs.Implementations), with the plan's lowered prefill layers
 		// stating the element type of the cache each reads: the same rule as for operations.
+		// The plan states the kernel per layer: a kind it names no layer of runs another prefill
+		// (vLLM's use_trtllm_attention is decided per layer, vllm/utils/flashinfer.py:999-1003@3b3ffc97:
+		// an fp8 layer with an unquantized query auto-detects false beside a sliding-window layer
+		// kept at the model dtype, which auto-detects true), so it keeps the pooled pair.
+		if oneFormatPerKind(byKind) {
+			return k.applyLaneByKind(c, byKind)
+		}
 		formats := map[string]bool{}
 		for _, f := range byKind {
 			for w := range f {
 				formats[w] = true
 			}
 		}
-		switch {
-		case len(formats) == 1:
-			dtypes = slices.Collect(maps.Keys(formats))
-		case oneFormatPerKind(byKind):
-			return k.applyLaneByKind(c, byKind)
-		default:
-			return fmt.Errorf("the plan's non-latent prefill layers read caches of more than one element type (%s) "+
-				"within one attention kind, and the trtllm-gen lane is priced from one pair for the layers of a kind",
-				strings.Join(slices.Sorted(maps.Keys(formats)), ", "))
-		}
+		return fmt.Errorf("the plan's non-latent prefill layers read caches of more than one element type (%s) "+
+			"within one attention kind, and the trtllm-gen lane is priced from one pair for the layers of a kind",
+			strings.Join(slices.Sorted(maps.Keys(formats)), ", "))
 	}
 	for _, dtype := range dtypes {
 		ok, reason := laneExact(c, dtype)

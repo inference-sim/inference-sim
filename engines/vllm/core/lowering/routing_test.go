@@ -45,8 +45,15 @@ func TestTheLoweringStatesWhetherExpertSelectionIsItsOwnLaunch(t *testing.T) {
 			vllmsettings.Settings{All2AllBackend: "allgather_reducescatter"}, plan.RoutingFused, true},
 		{"bf16 on blackwell, dp8 ep, deepep", where{"qwen3-30b-a3b", "b200", "tp: 1, pp: 1, dp: 8, enable_expert_parallel: true"},
 			vllmsettings.Settings{All2AllBackend: "deepep_low_latency"}, plan.RoutingSeparate, false},
+		// all2all_backend "auto" is resolved by the lowering (ResolvedAll2AllBackendFor,
+		// vllm/config/parallel.py:105-168, vllm/config/vllm.py:1195-1211@3b3ffc97): on one HGX B200 node
+		// and on GB200 it is flashinfer_nvlink_one_sided, an all-to-all kernel that is not AG/RS, so
+		// the BF16 monolithic experts do not run (trtllm_bf16_moe.py:280-287@3b3ffc97) and the
+		// modular class selects first.
 		{"bf16 on blackwell, dp8 ep, auto", where{"qwen3-30b-a3b", "b200", "tp: 1, pp: 1, dp: 8, enable_expert_parallel: true"},
-			vllmsettings.Settings{}, plan.RoutingNotStated, true},
+			vllmsettings.Settings{}, plan.RoutingSeparate, false},
+		{"bf16 on gb200, dp4 ep, auto", where{"qwen3-30b-a3b", "gb200-nvl72", "tp: 1, pp: 1, dp: 4, enable_expert_parallel: true"},
+			vllmsettings.Settings{All2AllBackend: "auto"}, plan.RoutingSeparate, false},
 		// No routed experts: nothing to select.
 		{"dense", dense, vllmsettings.Settings{}, plan.RoutingNotStated, false},
 	} {

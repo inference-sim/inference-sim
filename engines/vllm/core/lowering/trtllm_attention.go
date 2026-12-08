@@ -32,13 +32,18 @@ func hasLatentAttention(g *model.Graph) bool {
 // use_trtllm_attention (vllm/utils/flashinfer.py:934-1028@3b3ffc97) as FlashInferMetadataBuilder
 // calls it for the prefill (v1/attention/backends/flashinfer.py:1916-1932). force is
 // attention_config.use_trtllm_attention (nil: auto-detect); a page of 128 tokens or more forces it
-// (:1917-1919). cache is the layer's own cache dtype ("auto" for a layer kept at the model dtype by
+// (:1917-1919). That page is the layer's kernel block, and FlashInfer offers one of 128 or more only
+// when use_trtllm_attention is not false (_kernel_block_sizes and can_use_trtllm_attention,
+// v1/attention/backends/flashinfer.py:686-699, vllm/utils/flashinfer.py:927-928): forced off, an
+// engine block of 128 or more runs on 64-token kernel pages (select_common_block_size,
+// vllm/v1/worker/utils.py:535-592), so nothing forces trtllm-gen, for the global layers at the engine
+// block and the sliding-window layers at their own alike. cache is the layer's own cache dtype ("auto" for a layer kept at the model dtype by
 // kv_cache_dtype_skip_layers, :1150-1186), and qFP8 whether its query is quantized to FP8
 // (get_q_data_type, :1404-1435). The platform is taken to support trtllm-gen prefill (SM100,
 // supports_trtllm_attention :885-907, with NVIDIA's artifactory reachable), and decode context
 // parallelism is off.
 func trtllmPrefill(force *bool, pageSize int, cache string, qFP8, sinks bool) bool {
-	if pageSize >= 128 {
+	if pageSize >= 128 && (force == nil || *force) {
 		t := true
 		force = &t
 	}

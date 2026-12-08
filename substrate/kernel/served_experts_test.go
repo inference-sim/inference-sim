@@ -73,3 +73,30 @@ func newKernel(t *testing.T, in Inputs) *Kernel {
 	}
 	return k
 }
+
+// A served format with no block scale (an fp8 expert at a per-tensor scale) is priced at its
+// element width, not a nil dereference: servedExperts returns no scale when ScaleElements is 0, and
+// the format the cost model reads keeps none.
+func TestServedExpertsWithoutAScaleArePriced(t *testing.T) {
+	d, err := load.Embedded()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const layout = "tp: 4, pp: 1, dp: 1"
+	in := planCase(t, d, "ergo-bf16", "gb200-nvl72", 1, layout,
+		func(l *plan.Lowered) { l.Plan.MoE.ServedExperts = plan.ServedFormat{DType: "fp8"} })
+	var k *Kernel
+	func() {
+		defer func() {
+			if r := recover(); r != nil {
+				t.Fatalf("New panics on a served format with no scale: %v", r)
+			}
+		}()
+		k = newKernel(t, in)
+	}()
+	scaled := newKernel(t, planCase(t, d, "ergo-bf16", "gb200-nvl72", 1, layout,
+		func(l *plan.Lowered) { l.Plan.MoE.ServedExperts = plan.ServedFormat{DType: "fp8", ScaleElements: 32, ScaleBytes: 1} }))
+	if pricesOf(k) == pricesOf(scaled) {
+		t.Error("the unscaled format is priced as the block-scaled one")
+	}
+}
