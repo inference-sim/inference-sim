@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/acceptance"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/hardware"
@@ -22,8 +23,11 @@ import (
 	"github.com/inference-sim/inference-sim/substrate/load"
 
 	sim "github.com/inference-sim/inference-sim/sim"
+	simworkload "github.com/inference-sim/inference-sim/sim/workload"
 
 	blissglang "github.com/inference-sim/inference-sim/engines/sglang"
+	sglangsched "github.com/inference-sim/inference-sim/engines/sglang/core/sched"
+	coresglang "github.com/inference-sim/inference-sim/engines/sglang/core/sglang"
 	sglanglower "github.com/inference-sim/inference-sim/engines/sglang/lower"
 	sglangrules "github.com/inference-sim/inference-sim/engines/sglang/rules"
 	"github.com/inference-sim/inference-sim/engines/sglang/sglangengine"
@@ -37,27 +41,6 @@ import (
 // engineKindSGLang is the SGLang engine kind.
 const engineKindSGLang = "sglang"
 
-// sglangContextOverheadGiB is the device memory CUDA and the driver hold before a model loads, on
-// each chip: the total the driver reports less the free figure vLLM's start-up logs on that chip
-// (the substrate catalog/hardware/<chip>.yaml, _comment_memory, each with its InferenceX run). On
-// the H200 vLLM reads 137.64 GiB free of the 139.8 GiB, 2.16 GiB. SGLang reads the same free figure
-// before it loads the weights (get_available_gpu_memory, tp_worker.py@297e54fd), but no SGLang log
-// states it, so it is vLLM's measurement carried over. A chip with no entry is refused until its
-// figure is measured.
-//
-// The b200 figure is SGLang's own: its start-up line `Load weight begin. avail mem=176.17 GB` (TP1) and
-// 176.23 (TP0) against the catalog's 178.35 GiB gives 2.12 to 2.18 GiB, taken as the midpoint 2.15
-// (vLLM's line gives 2.42). The b300 figure is the b200 SGLang figure plus vLLM's b300 minus b200
-// difference (2.45 - 2.42): no SGLang log states it.
-var sglangContextOverheadGiB = map[string]float64{
-	"h100":        79.19 - 76.0,
-	"h200":        2.16,
-	"b200":        2.15,
-	"b300":        2.18,
-	"gb200-nvl72": 184.0 - 180.15,
-	"gb300":       276.62 - 273.04,
-}
-
 type sglangHost struct{ data *load.Data }
 
 // sglangRepos is the roots and engine hooks a SGLang scenario opens with.
@@ -68,9 +51,13 @@ func sglangRepos(dir string, data *load.Data) latencykernel.Repos {
 		Rules:         latencykernel.RulesFrom(sglangrules.Lookup),
 		RulesKind:     sglangrules.Kind,
 		RulesVersions: sglangrules.Versions,
-		DraftModel:    func(*deployment.Deployment, int) (string, error) { return "", nil },
+		// A separate EAGLE3 draft checkpoint is a catalog model of its own, which the kernel grafts onto the
+		// target as its speculator; the engine names it from the pool's stated engine block.
+		DraftModel: func(dep *deployment.Deployment, pool int) (string, error) {
+			return sglanglower.DrafterOfBlock(sglanglower.PoolInput{Deployment: dep, PoolIndex: pool})
+		},
 		Lower: func(in latencykernel.Inputs) (*plan.Lowered, error) {
-			return sglanglower.Pool(sglanglower.PoolInput{Deployment: in.Deployment, PoolIndex: in.PoolIndex, Model: in.Model, Chip: in.Chip})
+			return sglanglower.Pool(sglanglower.PoolInput{Deployment: in.Deployment, PoolIndex: in.PoolIndex, Model: in.Model, Draft: in.Draft, Chip: in.Chip})
 		},
 	}
 }
@@ -86,7 +73,15 @@ func (h sglangHost) Open(s engine.Spec) (sglangengine.Pool, error) {
 	if err != nil {
 		return sglangengine.Pool{}, err
 	}
-	pin := sglanglower.PoolInput{Deployment: in.Deployment, PoolIndex: in.PoolIndex, Model: in.Model, Chip: in.Chip}
+	placementPool := in.Deployment.Pools[in.PoolIndex]
+	if len(placementPool.GPUPlacements) > 0 {
+		capacity := len(placementPool.GPUPlacements) / placementPool.Parallel.TP
+		if s.Replica < 0 || s.Replica >= capacity {
+			return sglangengine.Pool{}, fmt.Errorf("sglang engine: replica %d is outside the %s pool's %d explicitly placed replicas", s.Replica, placementPool.Role, capacity)
+		}
+		in.PoolFirstNode = &placementPool.GPUPlacements[s.Replica*placementPool.Parallel.TP].Node
+	}
+	pin := sglanglower.PoolInput{Deployment: in.Deployment, PoolIndex: in.PoolIndex, Model: in.Model, Draft: in.Draft, Chip: in.Chip}
 	// How a drafter's passes run is the engine's statement, not the catalog's: the pool's lowering
 	// states it in its plan (Drafts.FirstPassRows, PassRequests) and the kernel is told it here, as
 	// the vLLM host does from its settings. A pool that does not speculate states none.
@@ -110,26 +105,34 @@ func (h sglangHost) Open(s engine.Spec) (sglangengine.Pool, error) {
 	if err != nil {
 		return sglangengine.Pool{}, err
 	}
-	overhead, ok := sglangContextOverheadGiB[in.Chip.Name]
-	if !ok {
-		return sglangengine.Pool{}, fmt.Errorf("sglang engine: the memory CUDA holds before a model loads is not measured on the chip %q (inference-sim/inference-sim#2344)", in.Chip.Name)
+	// The memory SGLang reads free before the weights load is SGLang's own engine-path figure, which the
+	// engine module states per chip with its method (engines/sglang/lower PreModelLoadGiB).
+	preLoad, _, _, err := sglanglower.PreModelLoadGiB(in.Chip)
+	if err != nil {
+		return sglangengine.Pool{}, err
 	}
 	facts, err := sglanglower.ModelFactsOf(in.Model)
 	if err != nil {
 		return sglangengine.Pool{}, err
 	}
-	ctx := in.Model.Global.ContextWindow
+	// The context length SGLang settles: the stated context_length within the one it derives from
+	// the checkpoint's position facts, else that derived one (engines/sglang lower.ContextLength).
+	stated := 0
 	if v, ok := args["context_length"]; ok {
 		if n, isInt := v.(int); isInt && n > 0 {
-			ctx = n
+			stated = n
 		}
 	}
-	if ctx <= 0 {
+	ctx, known, err := sglanglower.ContextLength(in.Model, stated)
+	if err != nil {
+		return sglangengine.Pool{}, err
+	}
+	if !known || ctx <= 0 {
 		return sglangengine.Pool{}, fmt.Errorf("sglang engine: the model graph states no context window and the engine block no context_length (inference-sim/inference-sim#2344)")
 	}
 	pool := sglangengine.Pool{
 		Kernel: k, Chip: chip, Model: facts, Args: args,
-		PreModelLoadGiB: in.Chip.MemoryGiB - overhead,
+		PreModelLoadGiB: preLoad,
 		ContextLen:      ctx, VocabSize: in.Model.Global.VocabSize, Graph: in.Model,
 		HostKVTier: hostKVTier(in.Deployment.PoolOffload(in.PoolIndex)),
 		// The catalog carries no tokenizer. The simulator assigns each request its output and ends
@@ -467,4 +470,61 @@ func (e sglangHostDemand) PeerWriteDemand(p plan.PoolPlan, t engine.Transfer, by
 		return kernel.TransferDemand{}, errHostEnvironment("a peer WRITE outside a disaggregated run")
 	}
 	return sglangPD.peerWriteDemand(e.pool, p, t, bytes)
+}
+
+// sglangPrefixReplay is the SGLang engine's own prefix cache as blis estimate drives it (one request's
+// cache calls at a time, on page keys or, where states sit at any token, on tokens), or false for
+// another engine.
+func sglangPrefixReplay(eng engine.Engine, rend *simworkload.AgentXRenderer) (agxPrefixReplay, bool, error) {
+	e, ok := eng.(interface {
+		PrefixReplay() (*coresglang.PrefixReplay, error)
+	})
+	if !ok {
+		return nil, false, nil
+	}
+	r, err := e.PrefixReplay()
+	if err != nil {
+		return nil, true, err
+	}
+	return &sglangReplay{r: r, rend: rend}, true, nil
+}
+
+type sglangReplay struct {
+	r    *coresglang.PrefixReplay
+	rend *simworkload.AgentXRenderer
+}
+
+func (s *sglangReplay) At(int64)                              {}
+func (s *sglangReplay) CanAdmit() bool                        { return s.r.CanAdmit() }
+func (s *sglangReplay) Decode(id string, committed int) error { return s.r.Decode(id, committed) }
+
+func (s *sglangReplay) Admit(id string, shape simworkload.AgentXPromptShape, out int, prev *simworkload.AgentXPrompt) (int, []int64, error) {
+	var keys []int64
+	if u := s.r.PageTokens(); u > 1 {
+		keys = shape.PageKeys(u, 0)
+	} else {
+		keys = s.rend.Tokens(shape, 0, prev)
+	}
+	c, err := s.r.Admit(id, keys, shape.Len(), out)
+	if errors.Is(err, sglangsched.ErrNoRoom) {
+		return 0, nil, errAgxNoRoom
+	}
+	if s.r.PageTokens() > 1 {
+		keys = nil
+	}
+	return c, keys, err
+}
+
+func (s *sglangReplay) Finish(id string, shape simworkload.AgentXPromptShape, out int, keys []int64) error {
+	n := shape.Len()
+	if u := s.r.PageTokens(); u > 1 {
+		return s.r.Finish(id, shape.PageKeys(u, out), n+out)
+	}
+	// The prompt's tokens followed by the output's 1, 2, ...: the prompt is not rendered twice.
+	seq := make([]int64, 0, n+out)
+	seq = append(seq, keys[:n]...)
+	for k := 0; k < out; k++ {
+		seq = append(seq, int64(k+1))
+	}
+	return s.r.Finish(id, seq, n+out)
 }

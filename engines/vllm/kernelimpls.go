@@ -5,6 +5,7 @@ package blisvllm
 import (
 	_ "embed"
 	"fmt"
+	"sync"
 
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine/plan"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/kernelimpls"
@@ -20,12 +21,15 @@ import (
 //go:embed kernel_impls.json
 var KernelImplsJSON []byte
 
-// table is the embedded table, parsed once when the package is initialised.
-var table, tableErr = kernelimpls.Parse("kernel_impls.json", KernelImplsJSON)
+// table parses the embedded table once, on its first use: a command that never lowers a layer
+// does not pay for the parse at start-up.
+var table = sync.OnceValues(func() (*kernelimpls.Table, error) {
+	return kernelimpls.Parse("kernel_impls.json", KernelImplsJSON)
+})
 
 // KernelImpls returns the table, loaded through the substrate's strict loader, which recomputes
 // every row's code hash.
-func KernelImpls() (*kernelimpls.Table, error) { return table, tableErr }
+func KernelImpls() (*kernelimpls.Table, error) { return table() }
 
 // ArchOf names the architecture of a device of compute capability major.minor as the table
 // does: 9.0 is sm_90a, 10.0 sm_100a, 10.3 sm_103a.

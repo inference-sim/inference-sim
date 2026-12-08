@@ -1,0 +1,16 @@
+name: eagle3-gpt-oss-120b-bf16
+# The EAGLE-3 draft head the nightly serves gpt-oss-120b with (variant "MXFP4+Parsers+EAGLE3"). The nightly's run logs do not state the
+# draft path; lmsys/EAGLE3-gpt-oss-120b-bf16 is the head published for this model, so the drafter is a NAMED SUBSTITUTION. The repository
+# states no licence (its Hugging Face record carries no licence tag and the card names none), so only the config's hash and the derived
+# graph are committed (X12).
+source:
+  provider: huggingface
+  repo: lmsys/EAGLE3-gpt-oss-120b-bf16
+  revision: 21e624039fdac60defaaa74344e03da5627a8678
+  retrieved: 2026-12-05
+licence:
+  id: LicenseRef-unstated
+  evidence: https://huggingface.co/lmsys/EAGLE3-gpt-oss-120b-bf16/raw/21e624039fdac60defaaa74344e03da5627a8678/README.md
+config:
+  sha256: 053e564556198d021cdbaa05e0536367230dcec583ba7eb9244d86b4ea8b48f5
+targets: [gpt-oss-120b]

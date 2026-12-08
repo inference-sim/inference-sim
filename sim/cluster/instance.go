@@ -696,3 +696,8 @@ func (i *InstanceSimulator) AdapterCapacity() int {
 // AdapterPins is how many of the instance's requests pin each LoRA adapter's resident slot (nil
 // when LoRA is inert): an eviction must release its victim's pin (INV-L5).
 func (i *InstanceSimulator) AdapterPins() map[string]int { return i.drv.AdapterPins() }
+
+// Driver returns the instance's engine driver, nil for an instance built with no engine. A
+// caller that reads an instance's host facts (sim.EngineDriver.HostFacts) or summarizes its
+// engine's schedule (sim.SummarizeEngine) reaches the instance's engine through it.
+func (i *InstanceSimulator) Driver() *sim.EngineDriver { return i.drv }

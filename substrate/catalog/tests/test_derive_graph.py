@@ -76,6 +76,17 @@ def test_rederivation_is_stable():
     assert r.returncode == 0, f"re-derivation differs:\n{r.stderr}"
 
 
+# The onboarding contract test's fixtures (cmd/contract_catalog_onboarding_test.go, design T-M1): each is
+# what a catalog-only onboarding pull request adds, so its graph must be the deriver's own.
+ONBOARDING = ROOT.parent.parent / "cmd" / "testdata" / "onboarding"
+
+
+def test_the_onboarding_fixtures_are_what_the_deriver_writes():
+    assert (ONBOARDING / "models").is_dir(), f"no onboarding fixtures at {ONBOARDING}"
+    r = subprocess.run([sys.executable, str(DERIVER), str(ONBOARDING), "--check"], capture_output=True, text=True)
+    assert r.returncode == 0, f"an onboarding fixture's graph differs from its derivation:\n{r.stderr}"
+
+
 @pytest.fixture(scope="module")
 def tree_copy(tmp_path_factory):
     """One copy of the catalog the hand-edit tests mutate and restore."""
@@ -6167,7 +6178,8 @@ def test_eagle3_default_capture_layers_follow_the_targets_depth():
 
 
 @pytest.mark.parametrize("edit,why", [
-    ({"draft_vocab_size": 32000}, "draft_vocab_size differs"),
+    ({"draft_vocab_size": 200065}, "outside"),
+    ({"draft_vocab_size": 0}, "outside"),
     ({"num_hidden_layers": 2}, "draft layers"),
     ({"attention_bias": True}, "attention_bias"),
     ({"norm_before_fc": True}, "norm_before_fc"),
@@ -6179,6 +6191,63 @@ def test_eagle3_refuses_what_it_does_not_price(tmp_path, edit, why):
     import derive_graph  # noqa: E402
     with pytest.raises(derive_graph.DeriveError, match=why):
         _derive_raw({**EAGLE3_CFG, **edit}, tmp_path, "minimax-m3-eagle3")
+
+
+def test_eagle3_over_a_reduced_vocabulary_prices_its_own_head(tmp_path):
+    """A drafter that predicts over draft_vocab_size < vocab_size owns an lm_head of that width and reads
+    the target's full-vocabulary embedding; it no longer aliases the target's head."""
+    g = _derive_raw({**EAGLE3_CFG, "draft_vocab_size": 32000}, tmp_path, "minimax-m3-eagle3")
+    head = [n for n in g["speculator"]["head"] if n["role"] == "eagle3_lm_head"][0]
+    assert head["n"] == 32000 and "aliases" not in head
+    assert [n for n in g["speculator"]["embedding"] if n["role"] == "eagle3_embed_tokens"][0]["rows"] == 200064
+    full = _derive_raw(EAGLE3_CFG, tmp_path, "minimax-m3-eagle3")
+    assert [n for n in full["speculator"]["head"] if n["role"] == "eagle3_lm_head"][0]["aliases"] == "head.lm_head"
+
+
+def test_gpt_oss_states_its_token_embedding_at_the_base_width(tmp_path):
+    """gpt-oss stores its token embedding unquantized (bf16 [vocab_size, hidden_size]; the MXFP4
+    block covers the experts only). The graph states the lookup over the whole vocabulary at the
+    base width and the reduction of its rows, so that its EAGLE3 head, which reads the target's
+    table, names a node of this graph. The layers are the MoE handler's, unchanged."""
+    d = ROOT / "models" / "gpt-oss-120b"
+    if not d.is_dir():
+        pytest.skip("gpt-oss-120b is not in the catalog")
+    raw = config_of(d)
+    g = _derive_raw(raw, tmp_path, "gpt-oss-120b")
+    t = text_config(raw)
+    vocab, hidden = int(t["vocab_size"]), int(t["hidden_size"])
+    emb = g.get("embedding") or []
+    assert [(n["op"], n["role"]) for n in emb] == [("Gather", "embed_tokens"), ("AllReduce", "embed_out")]
+    gather = emb[0]
+    assert gather["rows"] == vocab and gather["row_bytes"] == 2 * hidden and gather["shard"] == "rows"
+    assert gather["out_bytes_per_token"] == 2 * hidden and gather["rows_per_token"] == 1
+    # The committed graph is this derivation's, and every alias the catalog's EAGLE3 head names on the
+    # target resolves to a node of it.
+    committed = graph_of(d)
+    assert committed["embedding"] == emb and committed["layer_kinds"] == g["layer_kinds"]
+    head = ROOT / "models" / "eagle3-gpt-oss-120b-bf16"
+    if head.is_dir():
+        roles = {"embedding." + n["role"] for n in emb}
+        aliases = [n["aliases"] for n in graph_of(head)["speculator"]["embedding"] if n.get("aliases")]
+        assert aliases and set(aliases) <= roles
+
+
+def test_gpt_oss_states_learned_sinks_on_every_attention(tmp_path):
+    """Every gpt-oss attention layer, the sliding-window and the full ones, holds learned sinks (one
+    logit a query head, model.layers.N.self_attn.sinks), which its config does not switch: the graph
+    states them on each Attention node so the cost model prices them. A model without sinks states
+    none."""
+    d = ROOT / "models" / "gpt-oss-120b"
+    if not d.is_dir():
+        pytest.skip("gpt-oss-120b is not in the catalog")
+    g = _derive_raw(config_of(d), tmp_path, "gpt-oss-120b")
+    attn = [n for k in g["layer_kinds"] for n in k["nodes"] if n["op"] == "Attention"]
+    assert {n.get("kind") for n in attn} == {"swa", "gqa"}
+    assert attn and all(n.get("sinks") is True for n in attn)
+    assert graph_of(d)["layer_kinds"] == g["layer_kinds"]
+    other = ROOT / "models" / "llama-3.3-70b-instruct-fp8"
+    if other.is_dir():
+        assert not any(n.get("sinks") for k in graph_of(other)["layer_kinds"] for n in k["nodes"])
 
 
 def test_eagle3_with_no_capture_layers_and_no_recorded_target_is_refused(tmp_path):
@@ -6327,6 +6396,9 @@ def _kimi_k25_nvfp4_raw(prefix: str = "language_model.model.layers.", **over) ->
     ignore = ["language_model.lm_head"] + [f"{prefix}{i}.self_attn*" for i in range(61)] + [
         "mm_projector*", "vision_tower*"]
     raw["quantization_config"] = {**_modelopt_block(ignore), **over}
+    # NVIDIA's pinned configuration names its text decoder deepseek_v3 where moonshotai's names it
+    # kimi_k2; the graph records the text model_type among its position facts.
+    raw["text_config"]["model_type"] = "deepseek_v3"
     return raw
 
 
@@ -11574,3 +11646,27 @@ def test_sarvam_builds_deepseek_v2_lite_projections_and_its_moe():
                                             * cfg["moe_intermediate_size"])
     assert layer_sequence(g["stack"]).count(next(
         k for k, r in kinds.items() if "router" not in r)) == cfg["first_k_dense_replace"]
+
+
+def test_a_per_layer_qk_norm_spanning_the_whole_width_follows_the_qkv_projection(tmp_path):
+    """MiniMax-M2's config states use_qk_norm with qk_norm_type per_layer: one q_norm weight of
+    num_attention_heads x head_dim and one k_norm weight of num_key_value_heads x head_dim a layer,
+    so q and k are normalized over their whole projected width. Each attention layer then carries,
+    right after qkv_proj, one elementwise pass that reads and writes q and k, named for a norm that
+    spans the whole width, and no collective (whether one runs is the engine's). The same config
+    with use_qk_norm false carries none, and a qk_norm_type the handler does not derive is refused."""
+    if not (MODELS / "minimax-m2.5").exists():
+        pytest.skip("minimax-m2.5 is not in the catalog")
+    g = _derived_edited(tmp_path, "minimax-m2.5")
+    for kind in g["layer_kinds"]:
+        roles = [n.get("role") for n in kind["nodes"]]
+        at = roles.index("qkv_proj")
+        ew = kind["nodes"][at + 1]
+        assert (ew["op"], ew["role"], ew["bytes_per_token"]) == ("Elementwise", "qk_norm_whole_rope", 2 * (48 + 8) * 128 * 2)
+        assert [n["op"] for n in kind["nodes"]].count("AllReduce") == 2  # attn_out and mlp_out only
+        assert kind["edges"] == [[i, i + 1] for i in range(len(kind["nodes"]) - 1)]
+    off = _derived_edited(tmp_path, "minimax-m2.5", lambda raw: raw.update(use_qk_norm=False))
+    for kind in off["layer_kinds"]:
+        assert "qk_norm_whole_rope" not in {n.get("role") for n in kind["nodes"]}
+    with pytest.raises(Exception, match="qk_norm_type"):
+        _derived_edited(tmp_path, "minimax-m2.5", lambda raw: raw.update(qk_norm_type="per_head"))

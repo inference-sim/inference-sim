@@ -8,36 +8,35 @@ Each cell is one model on one chip, over one fabric, in one serving mode, on one
 
 | | cells |
 |---|---|
-| cells | 4848 |
-| simulate | 2796 |
-| refused, a limit (capacity or upstream) | 8 |
-| refused, a defect | 2044 |
+| cells | 4896 |
+| simulate | 3252 |
+| refused, a limit (capacity or upstream) | 12 |
+| refused, a defect | 1632 |
 
 ## By engine and chip
 
 | engine | chip | simulate | limit | defect |
 |---|---|---|---|---|
-| sglang | b200 | 82 | 0 | 322 |
-| sglang | b300 | 82 | 0 | 322 |
-| sglang | gb200-nvl72 | 82 | 0 | 322 |
-| sglang | gb300 | 82 | 0 | 322 |
-| sglang | h100 | 50 | 0 | 354 |
-| sglang | h200 | 50 | 0 | 354 |
-| vllm | b200 | 396 | 0 | 8 |
-| vllm | b300 | 396 | 0 | 8 |
-| vllm | gb200-nvl72 | 396 | 0 | 8 |
-| vllm | gb300 | 396 | 0 | 8 |
-| vllm | h100 | 388 | 8 | 8 |
-| vllm | h200 | 396 | 0 | 8 |
+| sglang | b200 | 152 | 0 | 256 |
+| sglang | b300 | 152 | 0 | 256 |
+| sglang | gb200-nvl72 | 152 | 0 | 256 |
+| sglang | gb300 | 152 | 0 | 256 |
+| sglang | h100 | 128 | 0 | 280 |
+| sglang | h200 | 128 | 0 | 280 |
+| vllm | b200 | 400 | 0 | 8 |
+| vllm | b300 | 400 | 0 | 8 |
+| vllm | gb200-nvl72 | 398 | 2 | 8 |
+| vllm | gb300 | 398 | 2 | 8 |
+| vllm | h100 | 392 | 8 | 8 |
+| vllm | h200 | 400 | 0 | 8 |
 
 ## Defects, by issue
 
 | issue | cause | cells | models |
 |---|---|---|---|
-| inference-sim/inference-sim#2344 | the SGLang engine does not lower this architecture, chip or setting | 1904 | 86 |
-| inference-sim/inference-sim#2346 | the SGLang engine does not lower this architecture, chip or setting | 48 | 2 |
+| inference-sim/inference-sim#2344 | the SGLang engine does not lower this architecture, chip or setting | 1448 | 66 |
 | inference-sim/inference-sim#2650 | the SGLang engine does not lower this architecture, chip or setting | 48 | 4 |
-| inference-sim/inference-sim#2805 | the SGLang engine does not lower this architecture, chip or setting | 44 | 5 |
+| inference-sim/inference-sim#2805 | the SGLang engine does not lower this architecture, chip or setting | 136 | 12 |
 
 The models of each issue are the `model` and `engine` columns of `support-matrix.tsv` for its `issue`.
 
@@ -47,9 +46,9 @@ The share of the prices a cell's pools hold that each method supplies, summed ov
 
 | chip | measured | calibrated | transferred | literature | vendor_spec | roofline | assumed | not_charged |
 |---|---|---|---|---|---|---|---|---|
-| h100 | 65.0% | 0.0% | 0.3% | 0.3% | 8.0% | 0.0% | 25.9% | 0.6% |
-| h200 | 64.1% | 0.0% | 1.5% | 0.3% | 8.1% | 0.0% | 25.3% | 0.6% |
-| b200 | 61.3% | 0.1% | 2.2% | 0.3% | 7.8% | 0.0% | 27.8% | 0.6% |
-| b300 | 62.7% | 0.0% | 0.0% | 0.0% | 8.0% | 0.0% | 28.7% | 0.6% |
-| gb200-nvl72 | 72.7% | 0.0% | 3.4% | 0.3% | 8.0% | 0.0% | 15.0% | 0.6% |
-| gb300 | 54.5% | 0.0% | 0.0% | 0.0% | 8.2% | 0.0% | 36.7% | 0.6% |
+| h100 | 65.0% | 0.4% | 0.3% | 0.3% | 8.0% | 0.0% | 25.6% | 0.6% |
+| h200 | 64.1% | 0.5% | 1.5% | 0.3% | 8.1% | 0.0% | 25.0% | 0.6% |
+| b200 | 61.2% | 0.5% | 2.2% | 0.3% | 7.8% | 0.0% | 27.3% | 0.6% |
+| b300 | 62.7% | 0.4% | 0.0% | 0.0% | 8.0% | 0.0% | 28.3% | 0.6% |
+| gb200-nvl72 | 62.9% | 0.0% | 16.3% | 0.2% | 6.9% | 0.0% | 13.1% | 0.5% |
+| gb300 | 54.4% | 0.0% | 0.0% | 0.0% | 8.2% | 0.0% | 36.8% | 0.6% |

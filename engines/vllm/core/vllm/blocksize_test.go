@@ -13,12 +13,19 @@ import (
 // (blockSizes.Assumptions), and that size is the one the resolver returns. A resolved combination
 // carries the assumed facts exactly when its size is not the same under all 16 settings.
 func TestBlockSizeTableIsInternallyConsistent(t *testing.T) {
-	t.Run("pin", func(t *testing.T) { checkTableConsistency(t, blockSizes, false) })
-	t.Run("recorded", func(t *testing.T) { checkTableConsistency(t, recordedBlockSizes, true) })
+	// Each table is the oracle's output at the commit it records, and records the default block size
+	// that commit starts the selection from (CacheConfig.DEFAULT_BLOCK_SIZE, vllm/config/cache.py:185).
+	// The embedded pin table is the one for the commit this build models; the recorded one is for the
+	// release the committed run logs come from.
+	t.Run("pin", func(t *testing.T) { checkTableConsistency(t, blockSizes(), false, upstream.Commit, 64) })
+	t.Run("recorded", func(t *testing.T) { checkTableConsistency(t, recordedBlockSizes(), true, upstream.OracleCommit, 16) })
 }
 
-func checkTableConsistency(t *testing.T, blockSizes blockSizeFile, wantAssumed bool) {
+func checkTableConsistency(t *testing.T, blockSizes blockSizeFile, wantAssumed bool, commit string, defaultBlock int) {
 	t.Helper()
+	if blockSizes.VLLM != commit || blockSizes.DefaultBlockSize != defaultBlock {
+		t.Errorf("table records vLLM %s default %d; want %s default %d", blockSizes.VLLM, blockSizes.DefaultBlockSize, commit, defaultBlock)
+	}
 	if len(blockSizes.Facts) < 3 {
 		t.Errorf("the table names %d facts, want the ones the oracle toggles", len(blockSizes.Facts))
 	}
@@ -83,114 +90,178 @@ func checkTableConsistency(t *testing.T, blockSizes blockSizeFile, wantAssumed b
 	}
 }
 
-// One case per branch of the resolver: a resolved combination returns the oracle's size with a
-// source that cites vLLM; everything else is refused naming issue 68.
-func TestResolveBlockSizeAsRecorded(t *testing.T) {
-	base := BlockSizeInput{Model: "llama-3.1-70b-instruct", Capability: "9.0", KVCacheDType: "auto"}
-	with := func(f func(*BlockSizeInput)) BlockSizeInput { in := base; f(&in); return in }
+// What one table is expected to answer for an input: nothing stated (the other table's case), a
+// size (resolved with a cited source, resting on the named assumed fact when one is given), or a
+// refusal naming a fragment.
+type blockSizeWant struct {
+	size    int
+	assumes string // the assumed fact a resolved size rests on
+	refuses string // a fragment of the refusal
+	via     string // a fragment of how the size was reached: the backend a selector chose, or the layers' backends
+	stated  bool
+}
+
+func resolves(size int) blockSizeWant { return blockSizeWant{size: size, stated: true} }
+func resolvesAssuming(size int, fact string) blockSizeWant {
+	return blockSizeWant{size: size, assumes: fact, stated: true}
+}
+func resolvesVia(size int, via string) blockSizeWant {
+	return blockSizeWant{size: size, via: via, stated: true}
+}
+func refusedFor(why string) blockSizeWant { return blockSizeWant{refuses: why, stated: true} }
+
+// One case per branch of the resolver, against both tables: the recorded one (the oracle at the
+// release the committed run logs come from, default block size 16) and the pin's (default 64). A
+// resolved combination returns the oracle's size with a source citing vLLM's selection; everything
+// else is refused naming the issue. The recorded table's sizes that rest on a fact a CPU cannot
+// discover say so; the pin's rows need none.
+func TestResolveBlockSizeBothTables(t *testing.T) {
+	llama := BlockSizeInput{Model: "llama-3.1-70b-instruct", Capability: "9.0", KVCacheDType: "auto"}
+	with := func(f func(*BlockSizeInput)) BlockSizeInput { in := llama; f(&in); return in }
+	in := func(model, cap, kv string) BlockSizeInput {
+		return BlockSizeInput{Model: model, Capability: cap, KVCacheDType: kv}
+	}
+	textOnly := func(model, cap, kv string) BlockSizeInput {
+		i := in(model, cap, kv)
+		i.LanguageModelOnly = true
+		return i
+	}
+	none := blockSizeWant{}
 	for _, c := range []struct {
-		name string
-		in   BlockSizeInput
-		size int
-		why  string // a fragment of the refusal
+		name     string
+		in       BlockSizeInput
+		rec, pin blockSizeWant
 	}{
-		{"dense on Hopper", base, 16, ""},
-		{"dense on Blackwell", with(func(i *BlockSizeInput) { i.Capability = "10.0" }), 16, ""},
-		{"gpt-oss, which has sinks", BlockSizeInput{Model: "gpt-oss-120b", Capability: "10.3", KVCacheDType: "fp8"}, 16, ""},
-		{"MLA on Blackwell is FlashInfer MLA's 32", BlockSizeInput{Model: "deepseek-v3", Capability: "10.0", KVCacheDType: "auto"}, 32, ""},
-		{"MLA on Hopper with fp8 KV still depends on FlashMLA", BlockSizeInput{Model: "deepseek-v3", Capability: "9.0", KVCacheDType: "fp8"}, 0, "flashmla_built"},
-		{"Kimi-K2.5 on Hopper with fp8 KV still depends on FlashMLA", BlockSizeInput{Model: "kimi-k2.5", Capability: "9.0", KVCacheDType: "fp8"}, 0, "flashmla_built"},
-		{"MLA on Hopper with auto KV is FlashAttention MLA's 16, by the FA3 assumption", BlockSizeInput{Model: "deepseek-v3", Capability: "9.0", KVCacheDType: "auto"}, 16, "fa3_available"},
-		{"Kimi-K2.5 on Hopper with auto KV, by the FA3 assumption", BlockSizeInput{Model: "kimi-k2.5", Capability: "9.0", KVCacheDType: "auto"}, 16, "fa3_available"},
-		{"Kimi-K2.5 on Hopper with bfloat16 KV", BlockSizeInput{Model: "kimi-k2.5", Capability: "9.0", KVCacheDType: "bfloat16"}, 16, "fa3_available"},
-		{"Kimi-K2.5 on Blackwell needs no assumption", BlockSizeInput{Model: "kimi-k2.5", Capability: "10.0", KVCacheDType: "auto"}, 32, ""},
+		{"dense on Hopper, by the backend the selector chooses", llama, resolvesVia(16, "from the attention backend it selects"), resolvesVia(64, "from the attention backend it selects")},
+		{"dense on Blackwell", with(func(i *BlockSizeInput) { i.Capability = "10.0" }), resolves(16), none},
+		{"dense on Blackwell with fp8 KV", in("llama-3.1-70b-instruct", "10.0", "fp8"), none, resolves(64)},
+		{"gpt-oss, which has sinks", in("gpt-oss-120b", "10.3", "fp8"), resolves(16), resolves(64)},
+		{"MLA on Blackwell is FlashInfer MLA's 32 as recorded", in("deepseek-v3", "10.0", "auto"), resolves(32), resolves(64)},
+		{"MLA on Hopper with fp8 KV depends on FlashMLA as recorded, on no fact at the pin", in("deepseek-v3", "9.0", "fp8"), refusedFor("flashmla_built"), resolves(64)},
+		{"Kimi-K2.5 on Hopper with fp8 KV still depends on FlashMLA", in("kimi-k2.5", "9.0", "fp8"), refusedFor("flashmla_built"), none},
+		{"MLA on Hopper with auto KV is FlashAttention MLA's 16, by the FA3 assumption", in("deepseek-v3", "9.0", "auto"), resolvesAssuming(16, "fa3_available"), none},
+		{"Kimi-K2.5 on Hopper with auto KV", in("kimi-k2.5", "9.0", "auto"), resolvesAssuming(16, "fa3_available"), resolves(64)},
+		{"Kimi-K2.5 on Hopper with bfloat16 KV", in("kimi-k2.5", "9.0", "bfloat16"), resolvesAssuming(16, "fa3_available"), none},
+		{"Kimi-K2.5 on Blackwell needs no assumption", in("kimi-k2.5", "10.0", "auto"), resolves(32), none},
 		// Gemma-4 mixes sliding layers (head 256) and full layers (head 512): FlashAttention or FlashInfer
-		// takes both at 16, on Hopper and Blackwell (#2425).
-		// Llama-3.3-70B (FP8 and FP4 checkpoints) is Llama-3.1's attention shape: 16 on Hopper and Blackwell.
-		{"Llama-3.3-70B FP8 on Hopper with fp8 KV", BlockSizeInput{Model: "llama-3.3-70b-instruct-fp8", Capability: "9.0", KVCacheDType: "fp8"}, 16, ""},
-		{"Llama-3.3-70B FP4 on Blackwell", BlockSizeInput{Model: "llama-3.3-70b-instruct-fp4", Capability: "10.0", KVCacheDType: "fp8"}, 16, ""},
-		{"Gemma-4 31B on Hopper", BlockSizeInput{Model: "gemma-4-31b-it", Capability: "9.0", KVCacheDType: "auto"}, 16, ""},
-		// The FP8-dynamic checkpoint is a separate catalog model with the same attention layers (only the linear
-		// layers' quantization differs), so it resolves as the BF16 one does (#2425).
-		{"Gemma-4 26B-A4B FP8-dynamic on Hopper with fp8 KV", BlockSizeInput{Model: "gemma-4-26b-a4b-it-fp8-dynamic", Capability: "9.0", KVCacheDType: "fp8"}, 16, ""},
-		{"Gemma-4 26B-A4B FP8-dynamic on Hopper with auto KV", BlockSizeInput{Model: "gemma-4-26b-a4b-it-fp8-dynamic", Capability: "9.0", KVCacheDType: "auto"}, 16, ""},
-		{"Gemma-4 26B-A4B FP8-dynamic on Blackwell", BlockSizeInput{Model: "gemma-4-26b-a4b-it-fp8-dynamic", Capability: "10.0", KVCacheDType: "fp8"}, 16, ""},
-		{"Gemma-4 26B-A4B FP8-dynamic text-only drops the multimodal prefix, which the oracle did not run", BlockSizeInput{Model: "gemma-4-26b-a4b-it-fp8-dynamic", Capability: "9.0", KVCacheDType: "auto", LanguageModelOnly: true}, 0, "language_model_only"},
-		{"Gemma-4 26B-A4B on Blackwell with fp8 KV", BlockSizeInput{Model: "gemma-4-26b-a4b-it", Capability: "10.0", KVCacheDType: "fp8"}, 16, ""},
+		// takes both at 16, on Hopper and Blackwell (#2425). Llama-3.3-70B (FP8 and FP4 checkpoints) is
+		// Llama-3.1's attention shape.
+		{"Llama-3.3-70B FP8 on Hopper with fp8 KV", in("llama-3.3-70b-instruct-fp8", "9.0", "fp8"), resolves(16), none},
+		{"Llama-3.3-70B FP4 on Blackwell", in("llama-3.3-70b-instruct-fp4", "10.0", "fp8"), resolves(16), none},
+		{"Gemma-4 31B on Hopper", in("gemma-4-31b-it", "9.0", "auto"), resolves(16), resolves(64)},
+		// The FP8-dynamic checkpoint is a separate catalog model with the same attention layers, so it
+		// resolves as the BF16 one does (#2425).
+		{"Gemma-4 26B-A4B FP8-dynamic on Hopper with fp8 KV", in("gemma-4-26b-a4b-it-fp8-dynamic", "9.0", "fp8"), resolves(16), none},
+		{"Gemma-4 26B-A4B FP8-dynamic on Hopper with auto KV", in("gemma-4-26b-a4b-it-fp8-dynamic", "9.0", "auto"), resolves(16), none},
+		{"Gemma-4 26B-A4B FP8-dynamic on Blackwell", in("gemma-4-26b-a4b-it-fp8-dynamic", "10.0", "fp8"), resolves(16), none},
+		{"Gemma-4 26B-A4B FP8-dynamic text-only drops the multimodal prefix, which the oracle did not run", textOnly("gemma-4-26b-a4b-it-fp8-dynamic", "9.0", "auto"), refusedFor("language_model_only"), none},
+		{"Gemma-4 26B-A4B on Blackwell with fp8 KV", in("gemma-4-26b-a4b-it", "10.0", "fp8"), resolves(16), none},
 		// DeepSeek-V4 hands the platform its own backends: the sparse MLA and the indexer take 256, the
 		// sliding-window cache a multiple of 32, the compressor any size, so the smallest all accept is 256.
-		{"DeepSeek-V4 on Blackwell", BlockSizeInput{Model: "deepseek-v4-pro", Capability: "10.0", KVCacheDType: "auto"}, 256, ""},
-		{"DeepSeek-V4 on Hopper with fp8 KV", BlockSizeInput{Model: "deepseek-v4-pro", Capability: "9.0", KVCacheDType: "fp8"}, 256, ""},
-		{"DeepSeek-V4 NVFP4 on B300", BlockSizeInput{Model: "deepseek-v4-pro-nvfp4", Capability: "10.3", KVCacheDType: "auto"}, 256, ""},
-		{"DeepSeek-V4.1 has its own backends", BlockSizeInput{Model: "deepseek-v4.1-flash", Capability: "10.0", KVCacheDType: "auto"}, 0, "deepseek_v41"},
-		{"Gemma-4 text-only drops the multimodal prefix, which the oracle did not run", BlockSizeInput{Model: "gemma-4-31b-it", Capability: "9.0", KVCacheDType: "auto", LanguageModelOnly: true}, 0, "language_model_only"},
-		{"language_model_only changes nothing for a text-only model", BlockSizeInput{Model: "llama-3.1-70b-instruct", Capability: "9.0", KVCacheDType: "auto", LanguageModelOnly: true}, 16, ""},
-		{"a model the oracle does not resolve", BlockSizeInput{Model: "minimax-m3", Capability: "10.0", KVCacheDType: "fp8"}, 0, "MiniMaxM3SparseBackend"},
-		{"a hybrid model", BlockSizeInput{Model: "qwen3.5-397b-a17b", Capability: "10.0", KVCacheDType: "fp8"}, 0, "hybrid"},
-		{"a model the oracle has never seen", with(func(i *BlockSizeInput) { i.Model = "no-such-model" }), 0, "not a combination the oracle resolves"},
-		{"a KV dtype the oracle has not run", with(func(i *BlockSizeInput) { i.KVCacheDType = "nvfp4" }), 0, "not a combination the oracle resolves"},
-		{"a chip that states no compute capability", with(func(i *BlockSizeInput) { i.Capability = "" }), 0, "ComputeCapability"},
-		{"tensor parallelism wider than the oracle ran", with(func(i *BlockSizeInput) { i.TP = 32 }), 0, "tensor_parallel_size 32"},
-		{"the widest tensor parallelism the oracle ran", with(func(i *BlockSizeInput) { i.TP = MaxBlockSizeTP }), 16, ""},
-		{"a drafter adds layers", with(func(i *BlockSizeInput) { i.Speculative = true }), 0, "drafter"},
-		{"context parallelism", with(func(i *BlockSizeInput) { i.ContextParallel = true }), 0, "context parallelism"},
-		{"use_trtllm_attention stated", with(func(i *BlockSizeInput) { i.UsesTRTLLMAttention = true }), 0, "use_trtllm_attention"},
-		{"mla_prefill_backend stated", with(func(i *BlockSizeInput) { i.MLAPrefillBackend = "FLASHINFER" }), 0, "mla_prefill_backend"},
-		{"an attention environment variable", with(func(i *BlockSizeInput) { i.Env = map[string]string{"VLLM_ATTENTION_BACKEND": "TRITON_ATTN"} }), 0, "VLLM_ATTENTION_BACKEND"},
-		{"an unrelated environment variable is ignored", with(func(i *BlockSizeInput) { i.Env = map[string]string{"VLLM_LOGGING_LEVEL": "DEBUG"} }), 16, ""},
+		{"DeepSeek-V4 on Blackwell, by what its layers' backends all accept", in("deepseek-v4-pro", "10.0", "auto"), resolvesVia(256, "the attention backends of deepseek-v4-pro's layers all accept"), resolvesVia(256, "the attention backends of deepseek-v4-pro's layers all accept")},
+		{"DeepSeek-V4 on Hopper with fp8 KV", in("deepseek-v4-pro", "9.0", "fp8"), resolves(256), none},
+		{"DeepSeek-V4 NVFP4 on B300", in("deepseek-v4-pro-nvfp4", "10.3", "auto"), resolves(256), resolves(256)},
+		{"DeepSeek-V4.1 has its own backends", in("deepseek-v4.1-flash", "10.0", "auto"), refusedFor("deepseek_v41"), refusedFor("deepseek_v41")},
+		{"Gemma-4 text-only drops the multimodal prefix, which the oracle did not run", textOnly("gemma-4-31b-it", "9.0", "auto"), refusedFor("language_model_only"), refusedFor("language_model_only")},
+		{"language_model_only changes nothing for a text-only model", textOnly("llama-3.1-70b-instruct", "9.0", "auto"), resolves(16), none},
+		{"a model the oracle does not resolve", in("minimax-m3", "10.0", "fp8"), refusedFor("MiniMaxM3SparseBackend"), refusedFor("MiniMaxM3SparseBackend")},
+		{"a hybrid model", in("qwen3.5-397b-a17b", "10.0", "fp8"), refusedFor("hybrid"), refusedFor("hybrid")},
+		{"a model the oracle has never seen", with(func(i *BlockSizeInput) { i.Model = "no-such-model" }), refusedFor("not a combination the oracle resolves"), refusedFor("not a combination the oracle resolves")},
+		{"a KV dtype the oracle has not run", with(func(i *BlockSizeInput) { i.KVCacheDType = "nvfp4" }), refusedFor("not a combination the oracle resolves"), none},
+		{"a chip that states no compute capability", with(func(i *BlockSizeInput) { i.Capability = "" }), refusedFor("ComputeCapability"), refusedFor("ComputeCapability")},
+		{"tensor parallelism wider than the oracle ran", with(func(i *BlockSizeInput) { i.TP = 32 }), refusedFor("tensor_parallel_size 32"), refusedFor("tensor_parallel_size 32")},
+		{"the widest tensor parallelism the oracle ran", with(func(i *BlockSizeInput) { i.TP = MaxBlockSizeTP }), resolves(16), resolves(64)},
+		{"a drafter adds layers", with(func(i *BlockSizeInput) { i.Speculative = true }), refusedFor("drafter"), refusedFor("drafter")},
+		{"context parallelism", with(func(i *BlockSizeInput) { i.ContextParallel = true }), refusedFor("context parallelism"), refusedFor("context parallelism")},
+		{"use_trtllm_attention stated", with(func(i *BlockSizeInput) { i.UsesTRTLLMAttention = true }), refusedFor("use_trtllm_attention"), none},
+		{"mla_prefill_backend stated", with(func(i *BlockSizeInput) { i.MLAPrefillBackend = "FLASHINFER" }), refusedFor("mla_prefill_backend"), none},
+		{"an attention environment variable", with(func(i *BlockSizeInput) { i.Env = map[string]string{"VLLM_ATTENTION_BACKEND": "TRITON_ATTN"} }), refusedFor("VLLM_ATTENTION_BACKEND"), refusedFor("VLLM_ATTENTION_BACKEND")},
+		{"an unrelated environment variable is ignored", with(func(i *BlockSizeInput) { i.Env = map[string]string{"VLLM_LOGGING_LEVEL": "DEBUG"} }), resolves(16), none},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			got, err := ResolveBlockSizeAsRecorded(c.in)
-			if c.why == "" || c.size > 0 {
-				if err != nil || got.Size != c.size || !strings.Contains(got.Source, "vllm/platforms/interface.py:750-794@4ba787ec") {
-					t.Fatalf("got %+v, %v; want size %d with a cited source", got, err, c.size)
-				}
-				// A size that rests on an assumed fact says so, with its evidence; one that does not, does not.
-				if assumed := strings.Contains(got.Source, "assuming "); assumed != (c.why != "") {
-					t.Errorf("source %q: assumes a fact: %t, want %t", got.Source, assumed, c.why != "")
-				}
-				if c.why != "" && !strings.Contains(got.Source, "assuming "+c.why+": ") {
-					t.Errorf("source %q does not say it assumes %s", got.Source, c.why)
-				}
-				return
+			if c.rec.stated {
+				got, err := ResolveBlockSizeAsRecorded(c.in)
+				checkBlockSize(t, "recorded", got, err, c.rec, []string{"vllm/platforms/interface.py:750-794@4ba787ec"})
 			}
-			if err == nil || !strings.Contains(err.Error(), c.why) || !strings.Contains(err.Error(), BlockSizeIssue) {
-				t.Errorf("err %v, want a refusal containing %q and %s", err, c.why, BlockSizeIssue)
+			if c.pin.stated {
+				got, err := ResolveBlockSize(c.in)
+				checkBlockSize(t, "pin", got, err, c.pin, []string{"vllm/platforms/interface.py:796-810@0fda86a3", "vllm/config/cache.py:185@0fda86a3", "_preferred_block_size_for_backends :710-776"})
 			}
 		})
+	}
+}
+
+func checkBlockSize(t *testing.T, table string, got BlockSize, err error, want blockSizeWant, cites []string) {
+	t.Helper()
+	if want.refuses != "" {
+		if err == nil || !strings.Contains(err.Error(), want.refuses) || !strings.Contains(err.Error(), BlockSizeIssue) {
+			t.Errorf("%s: err %v, want a refusal containing %q and %s", table, err, want.refuses, BlockSizeIssue)
+		}
+		return
+	}
+	if err != nil || got.Size != want.size {
+		t.Fatalf("%s: got %+v, %v; want size %d", table, got, err, want.size)
+	}
+	for _, c := range cites {
+		if !strings.Contains(got.Source, c) {
+			t.Errorf("%s: source %q does not cite %s", table, got.Source, c)
+		}
+	}
+	if want.via != "" && !strings.Contains(got.Source, want.via) {
+		t.Errorf("%s: source %q does not say how the size was reached (%q)", table, got.Source, want.via)
+	}
+	// A size that rests on an assumed fact says so, with its evidence; one that does not, does not.
+	if assumed := strings.Contains(got.Source, "assuming "); assumed != (want.assumes != "") {
+		t.Errorf("%s: source %q: assumes a fact: %t, want %t", table, got.Source, assumed, want.assumes != "")
+	}
+	if want.assumes != "" && !strings.Contains(got.Source, "assuming "+want.assumes+": ") {
+		t.Errorf("%s: source %q does not say it assumes %s", table, got.Source, want.assumes)
+	}
+	if table == "pin" && (strings.Contains(got.Source, "4ba787ec") || strings.Contains(got.Source, "v0.33.0")) {
+		t.Errorf("pin: source %q cites another commit", got.Source)
 	}
 }
 
 // fp8_e4m3 is vLLM's name for fp8, and bfloat16 and float16 run as auto does where the model is
 // served in bfloat16 (CacheDType, vllm/config/cache.py:39-59). The oracle runs every one of these
 // names through vLLM's own selection, so the table, not an alias in Go, says they resolve alike:
-// each name must give the same answer, resolved or refused, as the name it stands for.
-func TestKVDTypeNamesResolveAsTheOraclesTwoNamesDo(t *testing.T) {
+// on each table, each name must give the same answer, resolved or refused, as the name it stands
+// for. The case the review reproduced: llama-3.1-70b-instruct on compute capability 9.0.
+func TestKVDTypeNamesResolveAsTheirAliasInBothTables(t *testing.T) {
 	alias := map[string]string{"fp8_e4m3": "fp8", "bfloat16": "auto", "float16": "auto"}
-	seen := 0
-	for _, c := range recordedBlockSizes.Combinations {
-		base, ok := alias[c.KVCacheDType]
-		if !ok {
-			continue
-		}
-		seen++
-		in := BlockSizeInput{Model: c.Model, Capability: c.Capability, KVCacheDType: c.KVCacheDType}
-		want := BlockSizeInput{Model: c.Model, Capability: c.Capability, KVCacheDType: base}
-		got, gerr := ResolveBlockSizeAsRecorded(in)
-		exp, eerr := ResolveBlockSizeAsRecorded(want)
-		if (gerr == nil) != (eerr == nil) || (gerr == nil && got.Size != exp.Size) {
-			t.Errorf("%s %s: %s gives %+v, %v but %s gives %+v, %v", c.Model, c.Capability, c.KVCacheDType, got, gerr, base, exp, eerr)
-		}
-	}
-	if seen == 0 {
-		t.Error("the table holds none of fp8_e4m3, bfloat16 or float16")
-	}
-	// The case the review reproduced: llama-3.1-70b-instruct on compute capability 9.0.
-	for _, kv := range []string{"fp8", "fp8_e4m3", "bfloat16", "float16", "auto"} {
-		got, err := ResolveBlockSizeAsRecorded(BlockSizeInput{Model: "llama-3.1-70b-instruct", Capability: "9.0", KVCacheDType: kv})
-		if err != nil || got.Size != 16 {
-			t.Errorf("llama-3.1-70b-instruct, 9.0, %s: %+v, %v; want 16", kv, got, err)
-		}
+	for _, tb := range []struct {
+		name        string
+		table       blockSizeFile
+		resolve     func(BlockSizeInput) (BlockSize, error)
+		llamaResolv int
+	}{
+		{"recorded", recordedBlockSizes(), ResolveBlockSizeAsRecorded, 16},
+		{"pin", blockSizes(), ResolveBlockSize, 64},
+	} {
+		t.Run(tb.name, func(t *testing.T) {
+			seen := 0
+			for _, c := range tb.table.Combinations {
+				base, ok := alias[c.KVCacheDType]
+				if !ok {
+					continue
+				}
+				seen++
+				got, gerr := tb.resolve(BlockSizeInput{Model: c.Model, Capability: c.Capability, KVCacheDType: c.KVCacheDType})
+				exp, eerr := tb.resolve(BlockSizeInput{Model: c.Model, Capability: c.Capability, KVCacheDType: base})
+				if (gerr == nil) != (eerr == nil) || (gerr == nil && got.Size != exp.Size) {
+					t.Errorf("%s %s: %s gives %+v, %v but %s gives %+v, %v", c.Model, c.Capability, c.KVCacheDType, got, gerr, base, exp, eerr)
+				}
+			}
+			if seen == 0 {
+				t.Error("the table holds none of fp8_e4m3, bfloat16 or float16")
+			}
+			for _, kv := range []string{"fp8", "fp8_e4m3", "bfloat16", "float16", "auto"} {
+				got, err := tb.resolve(BlockSizeInput{Model: "llama-3.1-70b-instruct", Capability: "9.0", KVCacheDType: kv})
+				if err != nil || got.Size != tb.llamaResolv {
+					t.Errorf("llama-3.1-70b-instruct, 9.0, %s: %+v, %v; want %d", kv, got, err, tb.llamaResolv)
+				}
+			}
+		})
 	}
 }
 
@@ -220,103 +291,6 @@ func TestMiniMaxM25NVFP4ResolvesAsMiniMaxM25Does(t *testing.T) {
 	}
 }
 
-// Each table is the oracle's output at the commit it records, and records the default block size
-// that commit starts the selection from (CacheConfig.DEFAULT_BLOCK_SIZE, vllm/config/cache.py:185).
-// The embedded pin table is the one for the commit this build models; the recorded one is for the
-// release the committed run logs come from.
-func TestTablesRecordTheirCommitAndDefaultBlockSize(t *testing.T) {
-	for _, c := range []struct {
-		name         string
-		table        blockSizeFile
-		commit       string
-		defaultBlock int
-	}{
-		{"pin", blockSizes, upstream.Commit, 64},
-		{"recorded", recordedBlockSizes, upstream.OracleCommit, 16},
-	} {
-		if c.table.VLLM != c.commit || c.table.DefaultBlockSize != c.defaultBlock {
-			t.Errorf("%s table: vLLM %s default %d; want %s default %d", c.name, c.table.VLLM, c.table.DefaultBlockSize, c.commit, c.defaultBlock)
-		}
-	}
-}
-
-// One case per branch of the resolver at the pin: a resolved combination returns the size vLLM's
-// own selection gives from the pin's default of 64, with a source that cites the pin; everything
-// else is refused naming issue 68.
-func TestResolveBlockSizeAtThePin(t *testing.T) {
-	for _, c := range []struct {
-		name string
-		in   BlockSizeInput
-		size int
-		why  string // a fragment of the refusal
-	}{
-		{"dense on Hopper", BlockSizeInput{Model: "llama-3.1-70b-instruct", Capability: "9.0", KVCacheDType: "auto"}, 64, ""},
-		{"dense on Blackwell with fp8 KV", BlockSizeInput{Model: "llama-3.1-70b-instruct", Capability: "10.0", KVCacheDType: "fp8"}, 64, ""},
-		{"gpt-oss on B300", BlockSizeInput{Model: "gpt-oss-120b", Capability: "10.3", KVCacheDType: "fp8"}, 64, ""},
-		{"MLA on Blackwell", BlockSizeInput{Model: "deepseek-v3", Capability: "10.0", KVCacheDType: "auto"}, 64, ""},
-		{"MLA on Hopper with fp8 KV needs no FlashMLA fact once the default is 64", BlockSizeInput{Model: "deepseek-v3", Capability: "9.0", KVCacheDType: "fp8"}, 64, ""},
-		{"Kimi-K2.5 on Hopper with auto KV", BlockSizeInput{Model: "kimi-k2.5", Capability: "9.0", KVCacheDType: "auto"}, 64, ""},
-		{"Gemma-4 on Hopper", BlockSizeInput{Model: "gemma-4-31b-it", Capability: "9.0", KVCacheDType: "auto"}, 64, ""},
-		{"DeepSeek-V4's backends accept 256 at the smallest", BlockSizeInput{Model: "deepseek-v4-pro", Capability: "10.0", KVCacheDType: "auto"}, 256, ""},
-		{"DeepSeek-V4 NVFP4 on B300", BlockSizeInput{Model: "deepseek-v4-pro-nvfp4", Capability: "10.3", KVCacheDType: "auto"}, 256, ""},
-		{"the widest tensor parallelism the oracle ran", BlockSizeInput{Model: "llama-3.1-70b-instruct", Capability: "9.0", KVCacheDType: "auto", TP: MaxBlockSizeTP}, 64, ""},
-		{"minimax-m3 picks its sparse backend outside the selector", BlockSizeInput{Model: "minimax-m3", Capability: "10.0", KVCacheDType: "fp8"}, 0, "MiniMaxM3SparseBackend"},
-		{"DeepSeek-V4.1 has its own backends", BlockSizeInput{Model: "deepseek-v4.1-flash", Capability: "10.0", KVCacheDType: "auto"}, 0, "deepseek_v41"},
-		{"a hybrid model is aligned to the recurrent page", BlockSizeInput{Model: "qwen3.5-397b-a17b", Capability: "10.0", KVCacheDType: "fp8"}, 0, "hybrid"},
-		{"a model the oracle has never seen", BlockSizeInput{Model: "no-such-model", Capability: "9.0", KVCacheDType: "auto"}, 0, "not a combination the oracle resolves"},
-		{"a chip that states no compute capability", BlockSizeInput{Model: "llama-3.1-70b-instruct", KVCacheDType: "auto"}, 0, "ComputeCapability"},
-		{"tensor parallelism wider than the oracle ran", BlockSizeInput{Model: "llama-3.1-70b-instruct", Capability: "9.0", KVCacheDType: "auto", TP: 32}, 0, "tensor_parallel_size 32"},
-		{"a drafter adds layers", BlockSizeInput{Model: "llama-3.1-70b-instruct", Capability: "9.0", KVCacheDType: "auto", Speculative: true}, 0, "drafter"},
-		{"context parallelism", BlockSizeInput{Model: "llama-3.1-70b-instruct", Capability: "9.0", KVCacheDType: "auto", ContextParallel: true}, 0, "context parallelism"},
-		{"an attention environment variable", BlockSizeInput{Model: "llama-3.1-70b-instruct", Capability: "9.0", KVCacheDType: "auto", Env: map[string]string{"VLLM_ATTENTION_BACKEND": "TRITON_ATTN"}}, 0, "VLLM_ATTENTION_BACKEND"},
-		{"Gemma-4 text-only drops the multimodal prefix, which the oracle did not run", BlockSizeInput{Model: "gemma-4-31b-it", Capability: "9.0", KVCacheDType: "auto", LanguageModelOnly: true}, 0, "language_model_only"},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			got, err := ResolveBlockSize(c.in)
-			if c.why == "" {
-				if err != nil || got.Size != c.size {
-					t.Fatalf("got %+v, %v; want size %d", got, err, c.size)
-				}
-				for _, want := range []string{"vllm/platforms/interface.py:796-810@0fda86a3", "vllm/config/cache.py:185@0fda86a3", "_preferred_block_size_for_backends :710-776"} {
-					if !strings.Contains(got.Source, want) {
-						t.Errorf("source %q does not cite %s", got.Source, want)
-					}
-				}
-				if strings.Contains(got.Source, "4ba787ec") || strings.Contains(got.Source, "v0.33.0") || strings.Contains(got.Source, "assuming ") {
-					t.Errorf("source %q cites another commit or rests on an assumed fact; the pin's rows need none", got.Source)
-				}
-				return
-			}
-			if err == nil || !strings.Contains(err.Error(), c.why) || !strings.Contains(err.Error(), BlockSizeIssue) {
-				t.Errorf("err %v, want a refusal containing %q and %s", err, c.why, BlockSizeIssue)
-			}
-		})
-	}
-}
-
-// fp8_e4m3, bfloat16 and float16 resolve as the names they stand for at the pin too: the table
-// runs every name through vLLM's own selection, so no alias in Go is needed (CacheDType,
-// vllm/config/cache.py:39-59).
-func TestKVDTypeNamesResolveAsTheirAliasAtThePin(t *testing.T) {
-	alias := map[string]string{"fp8_e4m3": "fp8", "bfloat16": "auto", "float16": "auto"}
-	seen := 0
-	for _, c := range blockSizes.Combinations {
-		base, ok := alias[c.KVCacheDType]
-		if !ok {
-			continue
-		}
-		seen++
-		got, gerr := ResolveBlockSize(BlockSizeInput{Model: c.Model, Capability: c.Capability, KVCacheDType: c.KVCacheDType})
-		exp, eerr := ResolveBlockSize(BlockSizeInput{Model: c.Model, Capability: c.Capability, KVCacheDType: base})
-		if (gerr == nil) != (eerr == nil) || (gerr == nil && got.Size != exp.Size) {
-			t.Errorf("%s %s: %s gives %+v, %v but %s gives %+v, %v", c.Model, c.Capability, c.KVCacheDType, got, gerr, base, exp, eerr)
-		}
-	}
-	if seen == 0 {
-		t.Error("the pin table holds none of fp8_e4m3, bfloat16 or float16")
-	}
-}
-
 // The two tables differ in one input only, CacheConfig.DEFAULT_BLOCK_SIZE (16 recorded, 64 at the
 // pin; the selection code is the same). So for every combination in both: the backends are the
 // same, and where both resolve, the pin's size is a multiple of the recorded one (a backend that
@@ -325,14 +299,14 @@ func TestKVDTypeNamesResolveAsTheirAliasAtThePin(t *testing.T) {
 func TestPinAndRecordedTablesDifferOnlyByTheDefault(t *testing.T) {
 	type key struct{ model, gpu, cap, kv string }
 	rec := map[key]blockSizeCombination{}
-	for _, c := range recordedBlockSizes.Combinations {
+	for _, c := range recordedBlockSizes().Combinations {
 		rec[key{c.Model, c.GPU, c.Capability, c.KVCacheDType}] = c
 	}
-	if len(rec) != len(recordedBlockSizes.Combinations) || len(blockSizes.Combinations) != len(rec) {
-		t.Fatalf("%d pin and %d recorded combinations (%d distinct recorded): the grids must match", len(blockSizes.Combinations), len(recordedBlockSizes.Combinations), len(rec))
+	if len(rec) != len(recordedBlockSizes().Combinations) || len(blockSizes().Combinations) != len(rec) {
+		t.Fatalf("%d pin and %d recorded combinations (%d distinct recorded): the grids must match", len(blockSizes().Combinations), len(recordedBlockSizes().Combinations), len(rec))
 	}
 	changed, refusedNowResolved := 0, 0
-	for _, p := range blockSizes.Combinations {
+	for _, p := range blockSizes().Combinations {
 		r, ok := rec[key{p.Model, p.GPU, p.Capability, p.KVCacheDType}]
 		if !ok {
 			t.Errorf("%s %s %s is at the pin and not in the recorded table", p.Model, p.GPU, p.KVCacheDType)
@@ -365,11 +339,30 @@ func TestPinAndRecordedTablesDifferOnlyByTheDefault(t *testing.T) {
 // oracle/blocksize.)
 func TestResolveBlockSizeRefusesATableFromAnotherCommit(t *testing.T) {
 	in := BlockSizeInput{Model: "llama-3.1-70b-instruct", Capability: "9.0", KVCacheDType: "auto"}
-	if got, err := resolveAtCommit(blockSizes, upstream.Commit, in); err != nil || got.Size != 64 {
+	if got, err := resolveAtCommit(blockSizes(), upstream.Commit, in); err != nil || got.Size != 64 {
 		t.Fatalf("the pin table at the pin: %+v, %v", got, err)
 	}
-	_, err := resolveAtCommit(recordedBlockSizes, upstream.Commit, in)
-	if err == nil || !strings.Contains(err.Error(), recordedBlockSizes.VLLM) || !strings.Contains(err.Error(), BlockSizeIssue) {
-		t.Fatalf("resolveAtCommit = %v, want a refusal naming the table's commit %s and %s", err, recordedBlockSizes.VLLM, BlockSizeIssue)
+	_, err := resolveAtCommit(recordedBlockSizes(), upstream.Commit, in)
+	if err == nil || !strings.Contains(err.Error(), recordedBlockSizes().VLLM) || !strings.Contains(err.Error(), BlockSizeIssue) {
+		t.Fatalf("resolveAtCommit = %v, want a refusal naming the table's commit %s and %s", err, recordedBlockSizes().VLLM, BlockSizeIssue)
+	}
+}
+
+// A speculating pool adds the drafter's attention layers to the selection exactly when its proposer
+// loads a model: no speculation and zero tokens add none, the n-gram and suffix proposers have no model,
+// and any other method is taken to add layers (a refusal rather than a guess).
+func TestSpeculationAddsAttentionLayersOnlyWhenTheProposerLoadsAModel(t *testing.T) {
+	for _, c := range []struct {
+		method string
+		tokens int
+		adds   bool
+	}{
+		{"", 0, false}, {"", 3, false}, {"eagle", 0, false}, {"eagle", -1, false},
+		{"ngram", 3, false}, {"ngram_gpu", 3, false}, {"suffix", 3, false},
+		{"eagle", 1, true}, {"mtp", 3, true}, {"draft_model", 2, true}, {"a-new-method", 1, true},
+	} {
+		if got := SpeculationAddsAttentionLayers(c.method, c.tokens); got != c.adds {
+			t.Errorf("method %q with %d tokens adds layers: %v, want %v", c.method, c.tokens, got, c.adds)
+		}
 	}
 }

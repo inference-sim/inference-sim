@@ -5,7 +5,6 @@ import (
 	"fmt"
 
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine"
-	"github.com/inference-sim/inference-sim/substrate/contracts/engine/env"
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine/plan"
 	"github.com/inference-sim/inference-sim/substrate/contracts/kernel"
 )
@@ -88,16 +87,7 @@ func (d *EngineDriver) startTransfersAfter(ts []engine.Transfer, now, computeEnd
 // Planned, a host with no Environment, and a transfer the contract or the cost model refuses are
 // each a failure of the run, never a transfer priced at zero.
 func (d *EngineDriver) priceTransfer(t engine.Transfer) kernel.TransferDemand {
-	p, ok := d.eng.(engine.Planned)
-	if !ok {
-		panic(fmt.Sprintf("engine driver: the engine started a %s transfer for %q and states no plan "+
-			"(engine.Planned), so the cost model cannot price it", t.Kind, t.Request))
-	}
-	if d.cfg.Environment == nil {
-		panic(fmt.Sprintf("engine driver: the engine started a %s transfer for %q, and the driver has no "+
-			"Environment to price it", t.Kind, t.Request))
-	}
-	demand, err := env.DemandFor(d.cfg.Environment, p.Plan(), t)
+	demand, err := TransferDemandOf(d.eng, d.cfg.Environment, t)
 	if err != nil {
 		panic(fmt.Sprintf("engine driver: transfer %d of %q: %v", t.ID, t.Request, err))
 	}

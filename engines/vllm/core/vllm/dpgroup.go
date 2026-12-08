@@ -44,8 +44,12 @@ import (
 // The iteration's own forward passes are what it prices; the group's all-reduce still ends
 // every iteration, so the contract keeps one iteration in flight.
 type DPGroup struct {
-	dp    *core.DP
-	ranks []*rankState
+	// settings are the resolved settings the group was built from, which its twins are built from, and
+	// rankPreempted counts the preemptions each rank's scheduler has made.
+	settings      settings
+	rankPreempted []int
+	dp            *core.DP
+	ranks         []*rankState
 	// pool is the pool's placement as last stated, with the rack of each of its nodes: a rank's
 	// engine keeps only its own endpoint, so PlaceAt starts from this and not from a rank's.
 	pool   *placement.Placement
@@ -107,12 +111,9 @@ type dpOpen struct {
 	waits []bool
 }
 
-// DPPricer prices one lockstep iteration of a data-parallel group from its per-rank batches,
-// returning each rank's forward pass; the group's step is the slowest. A rank with an empty
-// batch runs the dummy batch.
-type DPPricer interface {
-	StepTimesAcrossDP(ranks []engine.Batch) []engine.Duration
-}
+// DPPricer is engine.DPPricer: it prices one lockstep iteration of a data-parallel group from its
+// per-rank batches, each rank's forward pass; the group's step is the slowest.
+type DPPricer = engine.DPPricer
 
 // newDPGroup builds a group of st.dp.ranks engines from one resolved configuration.
 func newDPGroup(st settings, pricer Pricer) (*DPGroup, error) {
@@ -120,7 +121,7 @@ func newDPGroup(st settings, pricer Pricer) (*DPGroup, error) {
 		return nil, fmt.Errorf("vllm: a pricer is required: the latency kernel's, or fixed durations")
 	}
 	n := st.dp.ranks
-	g := &DPGroup{dp: &core.DP{LB: core.NewLoadBalancers(n, st.dp.clients)}, pricer: pricer, servesRender: st.servesRender, rankOf: map[string]int{}, abortedOn: map[string]int{},
+	g := &DPGroup{settings: st, rankPreempted: make([]int, n), dp: &core.DP{LB: core.NewLoadBalancers(n, st.dp.clients)}, pricer: pricer, servesRender: st.servesRender, rankOf: map[string]int{}, abortedOn: map[string]int{},
 		queueSize: max(st.queueSize, 1), statsIntervalUs: max(st.dp.statsIntervalUs, 1), epoch: -1}
 	if st.dp.balancing != dpInternal {
 		g.dp.Fronts = core.NewFronts(n, st.dp.local, st.dp.clients)
@@ -302,6 +303,7 @@ func (g *DPGroup) Schedule(now engine.Time) (engine.Batch, error) {
 				skipDrafts = skipDrafts && rb.SkipDrafts
 			}
 			it.batch.Preempted = append(it.batch.Preempted, rb.Preempted...)
+			g.rankPreempted[i] += len(rb.Preempted)
 			// The pulls this rank's schedule began, in rank order, whether or not it ran tokens: a
 			// decode rank admits a remote prefill into WAITING_FOR_REMOTE_KVS in a schedule that
 			// runs none.
@@ -387,24 +389,10 @@ func (g *DPGroup) polls() bool {
 	return false
 }
 
-// StepTime prices the iteration: the slowest rank's forward pass. A DPPricer prices each rank's
-// batch with the group's padding; another pricer prices each rank's batch alone.
+// StepTime prices the iteration: the slowest rank's forward pass (engine.SlowestRank). A DPPricer prices
+// each rank's batch with the group's padding; another pricer prices each rank's batch alone.
 func (g *DPGroup) StepTime(b engine.Batch) engine.Duration {
-	per := g.rankBatches(b)
-	if p, ok := g.pricer.(DPPricer); ok {
-		var worst engine.Duration
-		for _, d := range p.StepTimesAcrossDP(per) {
-			worst = max(worst, d)
-		}
-		return max(worst, 1)
-	}
-	var worst engine.Duration
-	for _, rb := range per {
-		if len(rb.Reqs) > 0 {
-			worst = max(worst, g.pricer.StepTime(rb))
-		}
-	}
-	return max(worst, 1)
+	return engine.SlowestRank(g.rankBatches(b), g.pricer, g.pricer.StepTime)
 }
 
 // inFlight reports whether an iteration in flight scheduled the request on rank r.
@@ -421,15 +409,7 @@ func (g *DPGroup) inFlight(r int, id string) bool {
 
 // rankBatches splits an iteration's batch into the ranks' own batches.
 func (g *DPGroup) rankBatches(b engine.Batch) []engine.Batch {
-	per := make([]engine.Batch, len(g.ranks))
-	for r := range per {
-		per[r].SkipDrafts = b.SkipDrafts
-	}
-	for _, s := range b.Reqs {
-		r := g.rankOf[s.ID]
-		per[r].Reqs = append(per[r].Reqs, s)
-	}
-	return per
+	return engine.SplitByRank(b, len(g.ranks), func(id string) (int, bool) { r, ok := g.rankOf[id]; return r, ok })
 }
 
 // Complete applies an in-flight iteration's batches: on each rank, its batch's sampled tokens
@@ -608,7 +588,7 @@ func (g *DPGroup) Metrics(now engine.Time) engine.Metrics {
 }
 
 // Fields implements engine.Engine: every rank runs one release, so the group's list is Engine's.
-func (g *DPGroup) Fields() fields.FieldList { return fieldList }
+func (g *DPGroup) Fields() fields.FieldList { return fieldList() }
 
 // Snapshot implements engine.Engine: the group's totals.
 func (g *DPGroup) Snapshot() engine.State {

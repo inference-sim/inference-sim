@@ -13,6 +13,14 @@ global:
   architecture: MuseSparkForConditionalGeneration
   context_window: 1048576
   pipeline_boundary_bytes_per_token: 32768
+  positions:
+    length_keys:
+      max_position_embeddings: 1048576
+    model_type: muse_spark_text
+    rope:
+      key: rope_parameters
+      blocks:
+      - rope_type: default
 layer_kinds:
 - id: swa_moe
   nodes:

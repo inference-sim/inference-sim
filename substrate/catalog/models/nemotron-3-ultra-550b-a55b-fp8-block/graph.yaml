@@ -13,6 +13,10 @@ global:
   architecture: NemotronHForCausalLM
   quant_method: compressed-tensors
   context_window: 262144
+  positions:
+    length_keys:
+      max_position_embeddings: 262144
+    model_type: nemotron_h
 layer_kinds:
 - id: mamba
   nodes:

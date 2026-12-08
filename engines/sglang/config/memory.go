@@ -27,10 +27,15 @@ func (r *resolver) parseCudaGraphConfig() {
 	r.declare("_parse_cuda_graph_config", "cuda_graph_config", defaultCudaGraphConfig())
 }
 
-// applyCudaGraphCompatibility is apply_cuda_graph_compatibility (cuda_graph_hook.py:136-167) with
-// pp_size 1.
+// applyCudaGraphCompatibility is apply_cuda_graph_compatibility (cuda_graph_hook.py:136-167@c4af57ff).
+// Under pipeline parallelism a breakable prefill graph is opt-in: the default is disabled (:150-162).
 func (r *resolver) applyCudaGraphCompatibility() {
 	if r.cgLocked[[2]string{"prefill", "backend"}] {
+		return
+	}
+	if r.cfg.PpSize > 1 && r.cfg.CudaGraphConfig.Prefill.Backend == backendBreakable {
+		r.declare("_apply_cuda_graph_compatibility", "cuda_graph_config",
+			r.cfg.CudaGraphConfig.withPhase("prefill", func(p *PhaseConfig) { p.Backend = backendDisabled }))
 		return
 	}
 	if r.cfg.CudaGraphConfig.Prefill.Backend == backendBreakable {
