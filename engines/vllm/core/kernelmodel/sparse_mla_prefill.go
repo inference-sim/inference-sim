@@ -14,11 +14,13 @@ import (
 // sparseMLAPrefillSubstitution names where the pool's sparse-MLA prefill is priced from a family it
 // does not hold in every step. vLLM runs a prefill whose longest sequence (computed plus scheduled
 // tokens) is at most the layer's top-k (index_topk, 2048 for GLM-5.3-Flash) as dense multi-head
-// attention, not as forward_mqa, unless sparse_mla_force_mqa or HiSparse is set
-// (_use_dense_mha_prefill, vllm/model_executor/layers/attention/sparse_mla_attention.py:136-144 and
-// :408-413; _use_sparse_mha, mla_attention.py:1215-1240; FlashInferMLASparseSM90Impl plans only the decode
-// prefix when a prefill takes that route, flashinfer_mla_sparse_sm90.py:535-545, all at 4ba787ec).
-// The masked-MHA alternative is SM100 only, so on an SM90 part the split is exactly the top-k.
+// attention, not as forward_mqa, unless sparse_mla_force_mqa, HiSparse or a DCP ShardQ split is
+// set, or PCP and DCP are both on (_prefill_route, vllm/model_executor/layers/attention/
+// sparse_mla_attention.py:662-682; _use_sparse_mha, mla_attention.py:1588-1593; the SM90 FlashInfer
+// sparse builder plans only the decode prefix when a prefill takes that route,
+// flashinfer_mla_sparse_sm90.py:667-674, all at 3b3ffc97). The masked-MHA alternative is SM100 only
+// (_is_masked_mha_available, sparse_mla_attention.py:234-244@3b3ffc97), so on an SM90 part the
+// split is exactly the top-k.
 //
 // A plan that states the sparse-MLA kernel for the prefill primitive prices every prefill step from the
 // family keyed to that kernel (VAL-8), which the registry fits on prefills whose prefix plus new tokens
@@ -52,7 +54,7 @@ func sparseMLAPrefillSubstitution(g *model.Graph, p plan.PoolPlan) *sim.Substitu
 		Stated: "unset (sparse_mla_force_mqa and HiSparse are not stated)",
 		Priced: "the sparse-MLA kernel's family for every prefill step",
 		Reason: "vLLM runs a prefill whose longest sequence is at most " + n + " tokens (the top-k) as dense multi-head " +
-			"attention, not as the sparse-MLA kernel (sparse_mla_attention.py _use_dense_mha_prefill at 4ba787ec); the pool " +
+			"attention, not as the sparse-MLA kernel (sparse_mla_attention.py _prefill_route at 3b3ffc97); the pool " +
 			"prices every prefill step from the family fitted above that length, which over-prices a short prefill " +
 			"(signed 1.171 over the registry's rows at or below it). Decode is always the sparse-MLA kernel"}
 }

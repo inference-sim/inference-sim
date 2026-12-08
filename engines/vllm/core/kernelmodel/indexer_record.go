@@ -19,10 +19,10 @@ import (
 // indexer's key cache has its own dtype, not kv_cache_dtype, so bytes_by_cache_dtype cannot
 // state it. "auto" is bf16 (vllm/models/minimax_m3/nvidia/model.py:959-963@3b3ffc97) and the
 // graph's 256 bytes are 128 bf16 values. fp8 and fp8_e4m3 store the same 128 values as
-// torch.float8_e4m3fn with no scale (MiniMaxM3IndexerCache, common/indexer.py:118-121 and
-// :145-154@5df63a72, a key-only MLAAttentionSpec of head_size 128 and that dtype; the score
-// kernels take the e4m3 keys as they are, common/ops/index_topk.py:129-133 and :385-403), 128
-// bytes. The kernel prices the cache at the graph's entry, so it is handed a graph whose
+// current_platform.fp8_dtype() (torch.float8_e4m3fn on CUDA) with no scale (MiniMaxM3IndexerCache,
+// common/indexer.py:133-138 and :170-179@3b3ffc97, a key-only MLAAttentionSpec of head_size 128
+// and that dtype; the score kernels take the e4m3 keys as they are,
+// common/ops/index_topk.py:129-133 and :385-403@3b3ffc97), 128 bytes. The kernel prices the cache at the graph's entry, so it is handed a graph whose
 // entry is 128.
 //
 // Only a graph that states the default record for the key (2 bytes a head_dim element) is

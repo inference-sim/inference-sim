@@ -51,7 +51,7 @@ func mustPlan(t *testing.T, g *model.Graph, e engineconfig.Engine, tp int) *mamb
 }
 
 // The per-rank state bytes are the sum over the state tensors of their elements times their dtype,
-// from vLLM's shape calculators (mamba_utils.py:195-327@5df63a72). Each case is worked by hand.
+// from vLLM's shape calculators (vllm/model_executor/layers/mamba/mamba_utils.py:166-337@3b3ffc97). Each case is worked by hand.
 //
 //	Kimi-K3, tp 8: conv (3 x 96 x 128 / 8 = 4608) x 3 = 13824 bf16 (27648 B), ssm 12 x 128 x 128 = 196608 fp32 (786432 B).
 //	Nemotron-3-Ultra, tp 8: conv (16384 + 2 x 8 x 128) / 8 = 2304, x 3 = 6912 bf16 (13824 B), ssm 32 x 64 x 128 = 262144 fp32.
@@ -204,7 +204,7 @@ func TestAttentionFreeModelKeepsItsBlockSize(t *testing.T) {
 	}
 }
 
-// What the graph or the engine block cannot state, or vLLM v0.32.0 does not accept, is refused by
+// What the graph or the engine block cannot state, or the pinned vLLM does not accept, is refused by
 // name, and the text is stable.
 func TestRecurrentLayersRefuseWhatTheyDoNotMap(t *testing.T) {
 	noDType := mamba2
@@ -269,7 +269,7 @@ func TestRecurrentLayersRefuseWhatTheyDoNotMap(t *testing.T) {
 // A 256-wide attention head beside recurrent layers is sized like a 128-wide one. At the modelled vLLM
 // no FlashAttention version chooses a kernel block for it: get_supported_kernel_block_sizes is
 // MultipleOf(16) (flash_attn.py:472-479@3b3ffc97), as FlashInfer's and Triton's smallest are
-// (flashinfer.py:596-613@0fda86a3, triton_attn.py:345-346@3b3ffc97), so whichever backend the install selects the
+// (flashinfer.py:678-700@3b3ffc97, triton_attn.py:345-346@3b3ffc97), so whichever backend the install selects the
 // smallest kernel block is 16 and the platform keeps CacheConfig.DEFAULT_BLOCK_SIZE for an unstated
 // block_size, 64 at the pin, so the hybrid alignment starts from 64 (#2678; it took 16 before).
 // Laws, for every head size up to 256 and both stated and unstated block: the kernel block is 16, the

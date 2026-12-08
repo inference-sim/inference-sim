@@ -74,7 +74,7 @@ func TestDeepSeekV4MXFP4IndexerKeysAre68Bytes(t *testing.T) {
 	}
 }
 
-// bf16 is not a DeepSeek indexer dtype in vLLM v0.33.0 (DSA_INDEXER_KV_DTYPES is fp8 and mxfp4,
+// bf16 is not a DeepSeek indexer dtype in the pinned vLLM (DSA_INDEXER_KV_DTYPES is fp8 and mxfp4,
 // vllm/v1/attention/backends/mla/indexer.py:63-73@3b3ffc97), so it is still refused.
 func TestDeepSeekV4BF16IndexerIsStillRefused(t *testing.T) {
 	m, err := openDSV4Indexer(t, "bf16")

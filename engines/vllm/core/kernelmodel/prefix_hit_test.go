@@ -47,7 +47,7 @@ func TestPrefixHit_DeepSeekV41LayoutFollowsTheDraftsWindowCache(t *testing.T) {
 // Bounded replay at the pin (deepseek_v41/attention.py:632-639@3b3ffc97): prefill context
 // parallelism turns it off only without prefix caching, and nothing the deployment states picks
 // another model runner (aac1b2a4f3 removed Model Runner V1): suffix speculation and dual batch
-// overlap, which forced V1 at v0.33.0, keep it on.
+// overlap, which forced V1 before aac1b2a4f3, keep it on.
 func TestPrefixHit_PCPWithoutPrefixCachingTurnsBoundedReplayOff(t *testing.T) {
 	for _, tt := range []struct {
 		name    string
@@ -188,7 +188,7 @@ func TestPrefixHit_MTPDropsNoBlock(t *testing.T) {
 	}
 }
 
-// vLLM 3b3ffc97 has one GPU model runner (aac1b2a4f3): every feature that forced V1 at v0.33.0
+// vLLM 3b3ffc97 has one GPU model runner (aac1b2a4f3): every feature that forced V1 before it
 // (suffix, custom_class, dual batch overlap) runs on it.
 func TestModelRunner_OneRunnerAtThePin(t *testing.T) {
 	spec := func(method string) func(e *engineconfig.Engine) {

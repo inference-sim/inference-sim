@@ -16,7 +16,7 @@ import (
 // Speculative acceptance reaches the kernel only for DSpark adaptive verification
 // (blis-substrate kernel/adaptive.go): vLLM's verifier then sizes its draft budget from each request's
 // survival probability (AdaptiveVerificationManager.get_num_tokens,
-// vllm/v1/worker/gpu/spec_decode/adaptive_verification.py:282-350@5df63a72), which the kernel
+// vllm/v1/worker/gpu/spec_decode/adaptive_verification.py:407-478@3b3ffc97), which the kernel
 // derives from the run's acceptance. It is resolved here, per pool, by blis-schemas'
 // acceptance.Resolve from the same layers the simulator's own resolution reads (core/build
 // ResolveAcceptance): the registry's profiles, the workload, the scenario's pin and the

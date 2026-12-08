@@ -24,7 +24,7 @@ func isMistralLarge4(g *model.Graph) bool {
 // (vllm/models/mistral/nvidia/attention.py@3b3ffc97, indexer.py):
 //
 //   - a layer that runs its own indexer registers the indexer's key cache first, an
-//     MLAAttentionSpec of one head holding a 132 B uint8 record (MistralIndexerCache, indexer.py:42-80);
+//     MLAAttentionSpec of one head holding a 132 B uint8 record (MistralIndexerCache, indexer.py:47-86@3b3ffc97);
 //   - a layer that owns its latent KV registers an MLAAttentionSpec of one head holding the
 //     record of the cache dtype that runs (656 B under fp8_ds_mla, 1152 B under auto);
 //   - a layer that shares another's KV (kv_sharing_target_layer_name) and one that reuses another
@@ -39,7 +39,7 @@ func isMistralLarge4(g *model.Graph) bool {
 // latent record is the draft's own cache dtype, "auto" (bf16) unless speculative_config states
 // kv_cache_dtype (adapt_draft_model_config, v1/worker/gpu/spec_decode/dspark/config.py:79-86, because the
 // target's fp8_ds_mla layout does not apply to dense draft layers). vLLM refuses fp8_ds_mla and
-// nvfp4_ds_mla on a sliding-window MLA layer (mla_attention.py:524-530), and so does this mapping.
+// nvfp4_ds_mla on a sliding-window MLA layer (mla_attention.py:881-893@3b3ffc97), and so does this mapping.
 func mistralKVLayers(g *model.Graph, _ deployment.Pool, engine engineconfig.Engine, ds deepseekServing) ([]KVLayerRun, error) {
 	kinds := map[string]model.LayerKind{}
 	for _, k := range g.LayerKinds {
@@ -83,7 +83,7 @@ func mistralKVLayers(g *model.Graph, _ deployment.Pool, engine engineconfig.Engi
 			elem = 1
 		default:
 			return nil, fmt.Errorf("speculative kv_cache_dtype %q: vLLM refuses it on the drafter's sliding-window MLA layers "+
-				"(vllm/model_executor/layers/attention/mla_attention.py:524-530@0fda86a3)", d)
+				"(vllm/model_executor/layers/attention/mla_attention.py:535, :881-893@3b3ffc97)", d)
 		}
 		for _, id := range g.Speculator.Stack.Expand() {
 			for _, n := range kinds[id].Nodes {

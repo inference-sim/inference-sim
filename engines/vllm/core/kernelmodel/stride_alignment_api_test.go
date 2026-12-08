@@ -12,10 +12,10 @@ import (
 )
 
 // What the substrate's KV grouping input can state about block-stride alignment today, and so
-// what the kernel can size a pool with. vLLM v0.32.0 pads each layer's page to its own alignment
-// when the layout is layer-outermost (_get_layer_block_stride, vllm/v1/core/kv_cache_utils.py:
-// 1515-1518@5df63a72) and rounds the summed block once to the lcm of the alignments when it is
-// block-outermost (:1540-1552). enginefacts.KVCacheGroupsInput carries one integer, the lcm, which is
+// what the kernel can size a pool with. The pinned vLLM pads each layer's page to its own alignment
+// when the layout is layer-outermost (_get_layer_block_stride, vllm/v1/core/kv_cache_planning.py:
+// 431-445@3b3ffc97) and rounds the summed block once to the lcm of the alignments when it is
+// block-outermost (:446-453). enginefacts.KVCacheGroupsInput carries one integer, the lcm, which is
 // the block-outermost rule and nothing else; the kernel passes none (kernel/caches.go
 // resolveKVPool, pinned substrate f70c6c7).
 //

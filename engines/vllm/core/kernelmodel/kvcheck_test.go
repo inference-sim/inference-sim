@@ -11,9 +11,9 @@ import (
 	"pgregory.net/rapid"
 )
 
-// vLLM v0.31.0 refuses to start an engine whose KV cache cannot hold one max_model_len request
-// (_check_enough_kv_cache_memory, vllm/v1/core/kv_cache_utils.py:898-935): needed <= available,
-// available being the pool less the null block (:2779-2786). So a pool of exactly the request's
+// The pinned vLLM refuses to start an engine whose KV cache cannot hold one max_model_len request
+// (_check_enough_kv_cache_memory, vllm/v1/core/kv_cache_planning.py:99-138@3b3ffc97): needed <=
+// available, available being the pool less the null block (:1426-1436). So a pool of exactly the request's
 // blocks plus the null block starts, and one block fewer is refused with vLLM's message and its
 // estimate of the longest window that fits; a pool with no room is refused as having no memory.
 func TestStartupKVCheck_ExactlyEnoughStartsAndOneBlockShortIsRefused(t *testing.T) {

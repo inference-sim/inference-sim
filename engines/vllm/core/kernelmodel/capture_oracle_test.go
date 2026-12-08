@@ -63,7 +63,7 @@ func loadCaptureOracle(t *testing.T) []captureOracleCase {
 
 var engineLine = regexp.MustCompile(`(?m)^( +)(max_num_batched_tokens|max_num_seqs|compilation_config): .*\n`)
 
-// openCapture opens a committed fixture at vLLM 0.32.0 on a chip with the case's batch limits,
+// openCapture opens a committed fixture (engine kind vllm, the pinned vLLM) on a chip with the case's batch limits,
 // cudagraph mode and capture knobs written into its engine block, and returns the kernel. A
 // case with speculation uses the GLM-5 MTP fixture, the rest the gpt-oss one.
 func openCapture(t *testing.T, c captureOracleCase, hardware string) *latencykernel.Kernel {

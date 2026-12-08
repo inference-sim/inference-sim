@@ -11,10 +11,11 @@ import (
 	"testing"
 
 	"github.com/inference-sim/inference-sim/engines/vllm/core/engineconfig"
+	"github.com/inference-sim/inference-sim/substrate/contracts/kernel"
 )
 
-// DeepSeek-V4.1 at vLLM v0.32.0 runs the layers after the last KV layer on each request's last 128
-// scheduled tokens in steps with no graph (decoder_replay.go). These tests read the price the
+// DeepSeek-V4.1 at the pinned vLLM (3b3ffc97) runs the layers after the last KV layer on each
+// request's last 128 scheduled tokens in steps with no graph (decoder_replay.go). These tests read the price the
 // pool's batch gets, so the rows the engine states show up only as time.
 
 const replayScenario = `kind: Scenario
@@ -90,8 +91,7 @@ func replayDecodes(n int) []ReqShape {
 	return out
 }
 
-// replayOff is the same pool with bounded replay switched off, which is the pool priced as vLLM 0.31.0
-// ran it before the replay: every layer on every scheduled token.
+// replayOff is the same pool with bounded replay switched off: every layer on every scheduled token.
 const replayOff = "      swa_bounded_replay: false\n"
 
 // A prefill chunk is cheaper than the same chunk on the pool that runs every layer on every token,
@@ -231,7 +231,7 @@ func TestAPoolThatCannotReplayDisclosesWhy(t *testing.T) {
 	}
 }
 
-// A data-parallel pool prices the decoder replay: it resolves on at dp > 1 (vLLM v0.34.0 runs the
+// A data-parallel pool prices the decoder replay: it resolves on at dp > 1 (vLLM 3b3ffc97 runs the
 // replay on every rank if any does, model_state.py:539-542@3b3ffc97), and the DP step pricer trims
 // each rank's tail so a loaded prefill rank is priced below the same rank with the replay off
 // (#2681). The two assertions kill each half of the fix: the first fails if the dp > 1 off-case is
@@ -280,7 +280,7 @@ func TestPricingAStepDoesNotChangeTheCallersRequests(t *testing.T) {
 // A step a piecewise graph covers trims when the graph it is padded to has decoder_replay_trim_threshold
 // (768) tokens or more, not when the step itself does: with captures up to 2048, a 752-token chunk
 // replays the 752 graph and keeps the whole batch, and one more token replays the 768 graph and trims
-// (model_state.py:455-460).
+// (model_state.py:546-551@3b3ffc97).
 func TestAPiecewiseStepTrimsByTheSizeOfTheGraphItIsPaddedTo(t *testing.T) {
 	trimmed := mustReplay(t, "      max_cudagraph_capture_size: 2048\n")
 	full := mustReplay(t, "      max_cudagraph_capture_size: 2048\n"+replayOff)
@@ -300,3 +300,102 @@ func TestAPiecewiseStepTrimsByTheSizeOfTheGraphItIsPaddedTo(t *testing.T) {
 		t.Errorf("a 4096-token chunk past the 2048 graph prices %d us with the replay and %d us without", a, b)
 	}
 }
+
+// A prefill chunk far from its prompt's end replays one row (vLLM b389f03ff6, vLLM PR 65524;
+// model_state.py:580-599@3b3ffc97): its KV floor is raised to the prompt's last
+// max_cudagraph_capture_size + 2 x window tokens, and at most to its own last row. The same chunk
+// as its prompt's last keeps 128 rows, so the far one prices less; with the replay off the two
+// price the same, so the difference is the rows the replay keeps.
+func TestAFarPrefillChunkReplaysOneRow(t *testing.T) {
+	trimmed, full := mustReplay(t, ""), mustReplay(t, replayOff)
+	if trimmed.replay == nil || trimmed.replay.tailRemain != trimmed.replay.ceiling+2*trimmed.replay.window {
+		t.Fatalf("the far-chunk rule is off on the default pool: %+v", trimmed.replay)
+	}
+	far := ReqShape{Scheduled: 4096, Computed: 0, PromptLen: 200_000}
+	last := replayChunk(4096, 0)
+	if a, b := full.StepTimeOfShapes([]ReqShape{far}), full.StepTimeOfShapes([]ReqShape{last}); a != b {
+		t.Fatalf("with the replay off a far chunk prices %d us and a last chunk %d us; the control needs them equal", a, b)
+	}
+	if a, b := trimmed.StepTimeOfShapes([]ReqShape{far}), trimmed.StepTimeOfShapes([]ReqShape{last}); a >= b {
+		t.Errorf("a far 4096-token chunk prices %d us and the prompt's last 4096-token chunk %d us; the far one replays 1 row, not 128", a, b)
+	}
+}
+
+// Each request's replay rows, by vLLM's KV-floor rule (model_state.py:580-609@3b3ffc97), with a
+// 128-token window and a 768-token prompt tail.
+func TestTheReplayBatchKeepsEachRequestsRowsFromItsKVFloor(t *testing.T) {
+	d := &decoderReplay{window: 128, tailRemain: 768}
+	for _, c := range []struct {
+		name  string
+		r     ReqShape
+		kept  int
+		needs bool
+	}{
+		{"a far chunk", ReqShape{Scheduled: 4096, Computed: 0, PromptLen: 100_000}, 1, true},
+		{"a small far chunk", ReqShape{Scheduled: 50, Computed: 1000, PromptLen: 100_000}, 1, true},
+		{"a chunk ending 100 tokens into the tail", ReqShape{Scheduled: 4096, Computed: 0, PromptLen: 4096 + 668}, 100, true},
+		{"the prompt's last chunk", ReqShape{Scheduled: 4096, Computed: 0, PromptLen: 4096}, 128, true},
+		{"a small last chunk", ReqShape{Scheduled: 90, Computed: 0, PromptLen: 90}, 90, false},
+		{"a decode", ReqShape{Scheduled: 6, Computed: 100_000, PromptLen: 90_000}, 6, false},
+	} {
+		kept, needs := d.keptRows(kernelBatch(c.r))
+		if kept[0] != c.kept || needs != c.needs {
+			t.Errorf("%s: keeps %d rows (needs a batch %v), want %d (%v)", c.name, kept[0], needs, c.kept, c.needs)
+		}
+	}
+	// With the rule off a far chunk keeps its last window.
+	off := &decoderReplay{window: 128}
+	if kept, _ := off.keptRows(kernelBatch(ReqShape{Scheduled: 4096, PromptLen: 100_000})); kept[0] != 128 {
+		t.Errorf("with the far-chunk rule off a far chunk keeps %d rows, want 128", kept[0])
+	}
+}
+
+// _skip_tail_min_remaining (model_state.py:169-208@3b3ffc97): max_cudagraph_capture_size + 2 x window,
+// or off under the priority policy or when the smallest step that cuts a chunk is no larger than
+// max_cudagraph_capture_size + window.
+func TestTheFarChunkTailIsVLLMs(t *testing.T) {
+	on := true
+	for _, c := range []struct {
+		name string
+		e    engineconfig.Engine
+		want int
+	}{
+		{"default", engineconfig.Engine{}, 512 + 256},
+		{"priority", engineconfig.Engine{SchedulingPolicy: "priority"}, 0},
+		{"a small long-prefill cap", engineconfig.Engine{LongPrefillTokenThreshold: 640}, 0},
+		{"a long-prefill cap above the bound", engineconfig.Engine{LongPrefillTokenThreshold: 641}, 768},
+		{"a small max_num_scheduled_tokens", engineconfig.Engine{MaxNumScheduledTokens: 600}, 0},
+		{"a draft model takes a slot a request", engineconfig.Engine{Speculative: &engineconfig.Speculative{Method: "draft_model", NumSpecTokens: 3}}, 0},
+		{"adaptive verification drops every draft", engineconfig.Engine{Speculative: &engineconfig.Speculative{Method: "dspark", NumSpecTokens: 5, EnableAdaptiveVerification: &on}}, 0},
+		{"dspark", engineconfig.Engine{Speculative: &engineconfig.Speculative{Method: "dspark", NumSpecTokens: 5}}, 768},
+	} {
+		// 256 requests of 8192 batched tokens: a draft slot each leaves 7936, every dropped draft
+		// of five 6656; both still exceed 640, so cap them to make the bound bind.
+		mnbt := 8192
+		if c.e.Speculative != nil && c.e.Speculative.NumSpecTokens > 0 && c.want == 0 {
+			mnbt = 256 + 640
+			if c.e.Speculative.Method == "dspark" {
+				mnbt = 256*5 + 640
+			}
+		}
+		if got := skipTailMinRemaining(c.e, 128, 512, 256, mnbt); got != c.want {
+			t.Errorf("%s: %d, want %d", c.name, got, c.want)
+		}
+	}
+	if got := skipTailMinRemaining(engineconfig.Engine{}, 128, 0, 256, 8192); got != 256 {
+		t.Errorf("cudagraph_mode NONE: %d, want 2 x window", got)
+	}
+}
+
+// A pool with LoRA builds no decoder replay (model.py:1083@3b3ffc97, vLLM a5d8174ea0), and says why.
+func TestAPoolWithLoRADoesNotReplay(t *testing.T) {
+	m, err := openReplay(t, "      max_loras: 1\n")
+	if err != nil {
+		t.Skipf("a V4.1 pool with LoRA does not open: %v", err)
+	}
+	if got := strings.Join(m.EngineAssumptions(), "\n"); !strings.Contains(got, "decoder_replay = off: LoRA is enabled") || m.replay != nil {
+		t.Errorf("a pool with max_loras 1 does not switch the replay off: %s", got)
+	}
+}
+
+func kernelBatch(reqs ...ReqShape) kernel.Batch { return kernel.Batch{Reqs: reqs} }
