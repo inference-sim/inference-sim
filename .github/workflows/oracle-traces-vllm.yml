@@ -163,6 +163,21 @@ jobs:
           git -C "$src" apply "$PWD/oracle/overlay/71223/vllm.patch"
           mkdir -p oracle/out
           python -I oracle/ergomoe/oracle_pr71223.py "$src" json > oracle/out/ergomoe-pr71223.json
+      # Build pr-72024's --draft-kv-pool plans (oracle/draftpool/oracle_plan.py): vLLM's own
+      # get_kv_cache_configs over each kv_plan case of oracle/scenarios/overlay-72024, as the CPU
+      # platform leaves the config and with async scheduling restored after its override, on the
+      # wheel with the PR's files overlaid. Recorded into oracle/out/draftpool-pr72024.json for
+      # core/vllm's TestDraftKVPoolPlanAgainstVLLM.
+      - name: record the draft KV pool plans of build pr-72024
+        if: always() && inputs.overlay == '72024' && steps.env.outcome == 'success'
+        env:
+          ORACLE_LOCKFILE: ${{ github.workspace }}/engines/vllm/oracle-env.lock
+          HF_HUB_OFFLINE: "1"
+          VLLM_ALLOW_LONG_MAX_MODEL_LEN: "1"
+        run: |
+          set -euo pipefail
+          mkdir -p oracle/out
+          python -I oracle/draftpool/oracle_plan.py vllm-source json > oracle/out/draftpool-pr72024.json
       # Runs whatever the recording steps did, so no uploaded recording made with an overlay lacks it.
       - name: record the overlay in every recording's provenance
         if: always() && inputs.overlay != '' && steps.env.outcome == 'success'
