@@ -109,13 +109,12 @@
   }
  },
  "provenance": {
-  "blis_vllm_commit": "25c73e342bdda6da9cd21572779e57d26ce552db",
+  "blis_vllm_commit": "27bb6a0b0315374a358037f4c7be3330e55276c3",
   "engine": {
    "async_scheduling": true,
    "max_concurrent_batches": 2,
    "pipeline_parallel_size": 1,
-   "scheduler_class": "AsyncScheduler",
-   "use_v2_model_runner": false
+   "scheduler_class": "AsyncScheduler"
   },
   "lockfile_sha256": "80a8e7ca785964dad798d5ac56e57434258a2baa60aa56fdd80cc8ca3e608f1a",
   "mock_version": "gpu-mock/16+8ff2d943439c",
@@ -158,14 +157,14 @@
   "oracle_inputs": {
    "oracle/mocks.json": "48ceff83ac21f02e965c51d465a97e53c6aa45ff1427375f9158b8faaeacd962",
    "oracle/requirements.lock": "94fc11a3d64443100a9e790415b27ce45f86847723a019ffca97f71a57759ef2",
-   "oracle/run_enginecore.py": "7abc350f34bdcaff303be32a89391a9892331d51afe4c79c09d8ff50230d31cf",
-   "oracle/run_scheduler.py": "ce77953374bdc08c7d04764cc3dec883dc71c09e8b1a99668714f011d0ec8aa0",
-   "oracle/scenarios-t3/t3-async.json": "7c21beaaa6b8fcd3a2c3204b452795ad3842bc4e31d38a24d9e2a7877acd35b6"
+   "oracle/run_enginecore.py": "5b5567ea270c2898a3a99217d756b11c558dc3f423b8013f33775bd044682cae",
+   "oracle/run_scheduler.py": "eab413161d3f234c1352681de301867ba0a6569965ca0a60f0f913feff29949a",
+   "oracle/scenarios-t3/t3-async.json": "5b0cb2ed7542fd807d8c511578ea7d06e27f4fc42b2f6add014a9241fa78f1fb"
   },
   "platform": "linux-x86_64",
   "python": "3.12.16",
   "requirements_lock_sha256": "94fc11a3d64443100a9e790415b27ce45f86847723a019ffca97f71a57759ef2",
-  "scenario_sha256": "7c21beaaa6b8fcd3a2c3204b452795ad3842bc4e31d38a24d9e2a7877acd35b6",
+  "scenario_sha256": "5b0cb2ed7542fd807d8c511578ea7d06e27f4fc42b2f6add014a9241fa78f1fb",
   "seed": null,
   "tier": 3,
   "vllm_commit": "3b3ffc977c2acdaebfd3b02ac61ad88584266408",
