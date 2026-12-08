@@ -430,12 +430,16 @@ func (s *Scheduler) Add(r *Request) error {
 	r.seq = s.seq
 	s.reuse.seed(r, s.KV.HashBlockSize(), s.hashLookahead)
 	r.updateHashes(s.KV.HashBlockSize(), s.hashLookahead)
+	// The connector's on_new_request runs before the request is queued and recorded ("Before
+	// enqueueing: may_load_async can use what this records", sched/scheduler.py:3384-3388@3b3ffc97).
+	if s.connector != nil {
+		s.connector.OnNewRequest(r)
+	}
 	// A new request holds no blocks, so _enqueue_waiting_request queues it in waiting (async_kv_waiting,
 	// with max_num_inflight_kv_loads or max_async_kv_loads_per_step, is not modelled) (sched/scheduler.py:3080-3095, 3387@3b3ffc97).
 	s.waiting.add(r)
 	s.requests[r.ID] = r
 	if s.connector != nil {
-		s.connector.OnNewRequest(r)
 		// A P/D request counts from arrival: connector matching is skipped while all run
 		// slots are taken (sched/scheduler.py:3393-3398@3b3ffc97).
 		if r.Transfer != nil && r.Transfer.DoRemotePrefill {
