@@ -48,11 +48,12 @@ var engineKeys = map[string][]string{
 	"all2all_backend":                       {"all2all_backend"},
 	"disable_custom_all_reduce":             {"disable_custom_all_reduce"},
 	"allreduce_backend":                     nil,
-	"vllm_build":                            nil, // names the vLLM build, no vLLM field (engineconfig.LookupBuild)
-	// Fields of build pr-72024 (vllm/config/cache.py:418-427@6cec31a2), not of the pin's fields.json;
-	// the pin refuses them by name (engineconfig notInVLLM).
-	"draft_kv_pool":                             nil,
-	"draft_kv_pool_cache_fraction":              nil,
+	"vllm_build":                            {"vllm_build"}, // names the vLLM build, no vLLM field (engineconfig.LookupBuild); fields.json lists it through status.json extra_config
+	// Fields of build pr-72024 (vllm/config/cache.py:418-427@6cec31a2), which the pin does not have;
+	// fields.json lists them through status.json extra_config, and the pin refuses them by name
+	// (engineconfig notInVLLM).
+	"draft_kv_pool":                             {"draft_kv_pool"},
+	"draft_kv_pool_cache_fraction":              {"draft_kv_pool_cache_fraction"},
 	"cudagraph_mode":                            {"compilation_config.cudagraph_mode"},
 	"enforce_eager":                             {"enforce_eager"},
 	"max_cudagraph_capture_size":                {"max_cudagraph_capture_size", "compilation_config.max_cudagraph_capture_size"},

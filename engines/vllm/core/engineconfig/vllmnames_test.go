@@ -251,6 +251,44 @@ func TestEveryBlockKeyIsAFieldsJSONName(t *testing.T) {
 	}
 }
 
+// vllm_build and every setting a named build takes are fields.json names too, though the pin has
+// none of them (status.json extra_config): a tool that checks an engine block against the list
+// (`blis fields`) must find each, or it refuses a deployment `blis run` accepts. Each is modelled.
+func TestNamedBuildKeysAreFieldsJSONNames(t *testing.T) {
+	raw, err := os.ReadFile("../../fields.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fl struct {
+		Fields []struct {
+			Name   string `json:"name"`
+			Source string `json:"source"`
+			Status string `json:"status"`
+		} `json:"fields"`
+	}
+	if err := json.Unmarshal(raw, &fl); err != nil {
+		t.Fatal(err)
+	}
+	status := map[string]string{}
+	for _, f := range fl.Fields {
+		if f.Source == "config" {
+			status[f.Name] = f.Status
+		}
+	}
+	want := []string{"vllm_build"}
+	for _, b := range builds {
+		want = append(want, b.Keys...)
+	}
+	for _, k := range want {
+		switch s, ok := status[k]; {
+		case !ok:
+			t.Errorf("%s: an engine block key of a named build that fields.json does not list", k)
+		case s != "modelled":
+			t.Errorf("%s: fields.json marks it %s; the engine block takes and prices it under its build", k, s)
+		}
+	}
+}
+
 // listsLeafOf reports whether fields.json lists a leaf of the config object at path, as it lists
 // quantization_config.moe.weight for the QuantSpec quantization_config.moe.
 func listsLeafOf(listed map[string]bool, path string) bool {
