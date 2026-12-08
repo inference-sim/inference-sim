@@ -275,7 +275,7 @@ func requireNIXLRules(scenario string, p *Pools, warnings *[]string) error {
 	if p.Connector == "MultiConnector" || p.decodeConnector() == "MultiConnector" {
 		// The schema states no MultiConnector children or their order, and the order decides
 		// which connector loads a request's KV: the first, in config order, that reports
-		// tokens (multi_connector.py:134-141, 429-448). BLIS assumes llm-d's composition,
+		// tokens (multi_connector.py:142-148, 527-546@3b3ffc97). BLIS assumes llm-d's composition,
 		// NIXL listed first, which it cannot check.
 		*warnings = append(*warnings, fmt.Sprintf("scenario %q: pd_transfer.connector MultiConnector is simulated as NixlConnector "+
 			"listed before OffloadingConnector (the first connector reporting tokens loads them); "+
@@ -316,7 +316,7 @@ func RequireNIXLHandoff(scenario, connector string) error {
 }
 
 // HoldsPrefillKV reports whether the run's prefill engines hold a finished request's KV for
-// the decode pull: every NIXL handoff does (nixl/pull_scheduler.py:252-272 and
+// the decode pull: every NIXL handoff does (nixl/pull_scheduler.py:253-272@3b3ffc97 and
 // push_scheduler.py:291-300@3b3ffc97). False for a colocated run (nil receiver).
 func (p *Pools) HoldsPrefillKV() bool {
 	return p != nil && nixlConnectors[p.Connector]

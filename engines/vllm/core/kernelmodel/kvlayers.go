@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright contributors to the vLLM project
 // Derived from vllm/model_executor/models/gpt_oss.py at vLLM v0.35.0+3b3ffc977c2a (3b3ffc977c2acdaebfd3b02ac61ad88584266408).
-// The KV cache spec each attention layer builds: gpt_oss.py:176 (per_layer_sliding_window),
-// vllm/models/minimax_m3/nvidia/model.py:562-571 (MiniMaxM3SparseAttention.get_kv_cache_spec)
-// and vllm/models/minimax_m3/common/indexer.py:145-154 (the indexer's), whose dtype is
-// indexer.py:118-127 and nvidia/model.py:505-509; DeepSeek V4's and V4.1's
-// caches as their modules register them: vllm/models/deepseek_v4/attention.py:286-372 and :856-925,
-// vllm/models/deepseek_v4/compressor.py:139-193, vllm/models/deepseek_v41/attention.py:420-600 and
-// :1138-1240, vllm/models/deepseek_v41/compressor.py:136-167 and
-// vllm/v1/attention/backends/mla/sparse_swa.py:74-140; a recurrent layer's MambaSpec is
+// The KV cache spec each attention layer builds: gpt_oss.py:180, 188@3b3ffc97 (per_layer_sliding_window),
+// vllm/models/minimax_m3/nvidia/model.py:1045-1055@3b3ffc97 (MiniMaxM3SparseAttention.get_kv_cache_config)
+// and vllm/models/minimax_m3/common/indexer.py:170-179@3b3ffc97 (the indexer's), whose dtype is
+// minimax_m3/common/indexer.py:135-148@3b3ffc97 and minimax_m3/nvidia/model.py:959-963@3b3ffc97;
+// DeepSeek V4's and V4.1's caches as their modules register them:
+// vllm/models/deepseek_v4/attention.py:296-378, 822-888@3b3ffc97,
+// vllm/models/deepseek_v4/compressor.py:187-246@3b3ffc97,
+// vllm/models/deepseek_v41/attention.py:426-605, 654-690, 1295-1326, 1338-1410@3b3ffc97,
+// vllm/models/deepseek_v41/compressor.py:237-270@3b3ffc97 and
+// vllm/v1/attention/backends/mla/sparse_swa.py:76-153@3b3ffc97; a recurrent layer's MambaSpec is
 // mamba_state.go's.
 
 package kernelmodel
@@ -544,14 +546,15 @@ type indexerKVDTypeRules interface {
 
 // deepseekKVLayers is DeepSeek V4's and V4.1's KV cache layers as the pinned vLLM registers them,
 // one per cache, in model order (all at 3b3ffc97): per layer of the target's stack, an indexer's key
-// cache (V4's ratio-4 layers, deepseek_v4/attention.py:307-329; V4.1's kv sources,
-// deepseek_v41/attention.py:541-568), the sliding window (DeepseekV4SWACache,
-// v1/attention/backends/mla/sparse_swa.py:120-147@3b3ffc97), then the compressed MLA cache (a V4 layer of
-// ratio above 1, deepseek_v4/attention.py:822-847; a V4.1 kv source, deepseek_v41/attention.py:
-// 1295-1327) and its compressor state, a sliding-window MLA spec on V4 (deepseek_v4/compressor.py:
-// 227-246) and a ring on V4.1 (deepseek_v41/compressor.py:260-270); then the drafter's layers,
-// which are pure sliding windows (MTP's, and DSpark's past the target's layers, of compress ratio 1:
-// deepseek_v4/attention.py:240-247).
+// cache (V4's ratio-4 layers, deepseek_v4/attention.py:307-328@3b3ffc97; V4.1's kv sources,
+// deepseek_v41/attention.py:541-569@3b3ffc97), the sliding window (DeepseekV4SWACache,
+// v1/attention/backends/mla/sparse_swa.py:120-148@3b3ffc97), then the compressed MLA cache (a V4 layer
+// of ratio above 1, deepseek_v4/attention.py:822-846@3b3ffc97; a V4.1 kv source,
+// deepseek_v41/attention.py:1295-1326@3b3ffc97) and its compressor state, a sliding-window MLA spec
+// on V4 (deepseek_v4/compressor.py:227-246@3b3ffc97) and a ring on V4.1
+// (deepseek_v41/compressor.py:260-270@3b3ffc97); then the drafter's layers, which are pure sliding
+// windows (MTP's, and DSpark's past the target's layers, of compress ratio 1:
+// deepseek_v4/attention.py:240-247@3b3ffc97).
 //
 // The graph's caches give each spec's record: a window cache is the sliding window, a kv or index
 // cache the compressed MLA cache at its tokens_per_entry, and a state cache the compressor's state,
@@ -656,8 +659,8 @@ func deepseekKVLayers(g *model.Graph, pool deployment.Pool, engine engineconfig.
 				}
 			}
 			// DeepseekV4IndexerCache: a key-only MLAAttentionSpec at the engine's block size, one
-			// state per compress_ratio tokens (deepseek_v4/attention.py:906-925,
-			// deepseek_v41/attention.py:1206-1240).
+			// state per compress_ratio tokens (deepseek_v4/attention.py:849-888@3b3ffc97,
+			// deepseek_v41/attention.py:1338-1410@3b3ffc97).
 			add(KVLayerRun{Spec: "mla", NumKVHeads: 1, HeadSize: index.BytesPerEntry,
 				BlockSize: e.BlockSize, TokensPerState: index.EntryTokens(), Alignment: index.PageAlignment})
 		}
@@ -679,7 +682,7 @@ func deepseekKVLayers(g *model.Graph, pool deployment.Pool, engine engineconfig.
 		case state == nil:
 		case v41 && ratio > 1:
 			// The compressor ring: drafts + bonus token + the previous row, as a power of two of at
-			// least 8 (deepseek_v41/compressor.py:150-153), float32 rows of 2 x head_dim.
+			// least 8 (deepseek_v41/compressor.py:251-254@3b3ffc97), float32 rows of 2 x head_dim.
 			add(KVLayerRun{Spec: "circular_buffer", NumKVHeads: 1, HeadSize: state.BytesPerEntry / 4,
 				BlockSize: pack.CompressorRingRows(k), ElemBytes: 4})
 		case v41:

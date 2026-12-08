@@ -86,10 +86,10 @@ type KVOffloadConfig struct {
 	LazyOffload bool
 	// LazyTargetFree is the lazy store window: how many blocks at the head of the GPU free
 	// queue are offered each step, 2 x ceil(max_num_batched_tokens / block_size) for one
-	// full-attention group (manager.py:312-330). Set by the caller from the engine config.
+	// full-attention group (simple_kv_offload/manager.py:331-352@3b3ffc97). Set by the caller from the engine config.
 	LazyTargetFree int64
 	// CPUStoreTime prices one GPU->CPU store of bytes, in ticks (the Simple connector's stores
-	// run on their own stream, worker.py:164-167); nil makes a store readable at once.
+	// run on their own stream, simple_kv_offload/worker.py:182-185@3b3ffc97); nil makes a store readable at once.
 	// Supplied at run time and never serialized.
 	CPUStoreTime func(bytes int64) int64 `yaml:"-" json:"-"`
 
@@ -99,7 +99,7 @@ type KVOffloadConfig struct {
 	// num_copies 1 with the budget divided by the engine's hosts, region_copies
 	// (vllm/v1/kv_offload/cpu/spec.py:184-196, 272-273@3b3ffc97; d619466567), so CPUCopies is the
 	// hosts there (kernelmodel OffloadCopies);
-	// offloading/config.py:158-171; the Simple connector divides the same way,
+	// offloading/config.py:187-198@3b3ffc97; the Simple connector divides the same way,
 	// simple_cpu_offload_connector.py:85-137@3b3ffc97). 0 is 1. Set from the engine layout; never
 	// serialized (it is derived).
 	CPUCopies int64 `yaml:"-" json:"-"`
@@ -114,7 +114,7 @@ type KVOffloadConfig struct {
 // file from the model, the layout and the chunk hash, with no data-parallel rank
 // (vllm/v1/kv_offload/file_mapper.py:21-144@3b3ffc97; the scheduler-side rank is 0,
 // config/parallel.py:545@3b3ffc97), and block hashes agree across processes by default
-// (tiering/fs/manager.py:96-104@3b3ffc97): the engines of a node that name one root_dir read and write
+// (tiering/fs/manager.py:72-80@3b3ffc97): the engines of a node that name one root_dir read and write
 // the same files on the same device.
 type OffloadTierSharing struct {
 	// NodeOf is the node an engine (its instance ID) runs on.

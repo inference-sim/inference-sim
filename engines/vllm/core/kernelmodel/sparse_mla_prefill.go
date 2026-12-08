@@ -18,7 +18,7 @@ import (
 // set, or PCP and DCP are both on (_prefill_route, vllm/model_executor/layers/attention/
 // sparse_mla_attention.py:662-682@3b3ffc97; _use_sparse_mha, mla_attention.py:1588-1593@3b3ffc97; the SM90 FlashInfer
 // sparse builder plans only the decode prefix when a prefill takes that route,
-// flashinfer_mla_sparse_sm90.py:667-674, all at 3b3ffc97). The masked-MHA alternative is SM100 only
+// flashinfer_mla_sparse_sm90.py:667-674@3b3ffc97). The masked-MHA alternative is SM100 only
 // (_is_masked_mha_available, sparse_mla_attention.py:234-244@3b3ffc97), so on an SM90 part the
 // split is exactly the top-k.
 //

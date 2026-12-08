@@ -233,7 +233,8 @@ func prefixPoint(t *testing.T, enabled bool) (Sweep, Config) {
 //
 // The mechanism is asserted on request 0 itself. A full prefix hit computes only the prompt's
 // last block (vLLM v0.31.0 KVCacheManager.get_computed_blocks, max_cache_hit_length =
-// num_tokens - 1, vllm/v1/core/kv_cache_manager.py:289-299), so its prefill is shorter. The
+// num_tokens - 1, unchanged at the pin: vllm/v1/core/kv_cache_manager.py:345-351@3b3ffc97,
+// vllm/v1/request.py:359-363@3b3ffc97), so its prefill is shorter. The
 // main-phase MEAN is not a measure of it: the client is closed-loop, each completion sends the
 // next request, so request 0 finishing sooner shifts every later arrival, and a shifted
 // arrival can land on another's prefill. At this point request 5 then queues ~19 ms longer and

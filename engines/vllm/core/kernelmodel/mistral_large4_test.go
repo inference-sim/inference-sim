@@ -102,7 +102,7 @@ func TestMistralLarge4KVLayersAreTheEnginesAndTheCacheDTypeIsFP8DSMLA(t *testing
 // window 2048 widened by the draft block (num_speculative_tokens), holding the draft's own bf16
 // latent record (576 elements x 2 B) because the draft does not use fp8_ds_mla
 // (v1/worker/gpu/spec_decode/dspark/config.py:120-127@3b3ffc97). A stated draft cache dtype of
-// fp8_ds_mla is refused where vLLM refuses it (mla_attention.py:535, :881-893@3b3ffc97).
+// fp8_ds_mla is refused where vLLM refuses it (mla_attention.py:535, 881-893@3b3ffc97).
 func TestMistralLarge4DSparkDraftLayersAreSlidingWindowMLA(t *testing.T) {
 	const spec = "speculative_config: {method: dspark, num_speculative_tokens: 3%s}"
 	for _, c := range []struct {

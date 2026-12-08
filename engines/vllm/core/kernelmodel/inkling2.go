@@ -62,11 +62,11 @@ func withInkling2ExpertParallel(in latencykernel.Inputs) latencykernel.Inputs {
 //     (head_size_v=0). Its page is far above the attention pages; unify_kv_cache_spec_page_size
 //     scales the attention blocks up to it, which kv.GroupLayers does;
 //   - the attention cache: a SlidingWindowSpec of sliding_window_size on a local layer, full
-//     attention on the others (_kv_cache_layer_config, attention.py:114-130@3b3ffc97), in the
-//     cache dtype (inkling2KVElemBytes); the conv state stays bf16 (sconv_swa_attn.py:175-204).
+//     attention on the others (_kv_cache_layer_config, inkling2/nvidia/attention.py:114-130@3b3ffc97), in the
+//     cache dtype (inkling2KVElemBytes); the conv state stays bf16 (inkling/nvidia/sconv_swa_attn.py:175-204@3b3ffc97).
 //
 // A DSpark drafter's layers register after the target's: each is a plain Attention of the
-// target's cache config (Inkling2DraftSelfAttention, dspark.py:118-181), a sliding window on a
+// target's cache config (Inkling2DraftSelfAttention, inkling2/nvidia/dspark.py:118-180@3b3ffc97), a sliding window on a
 // local layer and full attention on the other.
 func inkling2KVLayers(g *model.Graph, pool deployment.Pool, engine engineconfig.Engine, ds deepseekServing) ([]KVLayerRun, error) {
 	elem, err := inkling2KVElemBytes(ds.cacheDType, ds.family, engine)
@@ -173,7 +173,7 @@ func inkling2KVLayers(g *model.Graph, pool deployment.Pool, engine engineconfig.
 // everywhere, adds float16, fp8 and fp8_e4m3 on the SM12x family and fp8 and fp8_e4m3 below SM90,
 // and refuses float16 with speculative decoding (vllm/models/inkling2/nvidia/attention.py:293-303
 // @3b3ffc97; ab18334a4f, 43b5a7585b). The cache is an AttentionSpec of that dtype
-// (_kv_cache_layer_config, attention.py:114-130), so fp8 halves its page.
+// (_kv_cache_layer_config, inkling2/nvidia/attention.py:114-130@3b3ffc97), so fp8 halves its page.
 func inkling2KVElemBytes(cacheDType string, family int, engine engineconfig.Engine) (int, error) {
 	supported := []string{"auto", "bfloat16"}
 	switch {

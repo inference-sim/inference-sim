@@ -28,11 +28,11 @@ type KVCachePacking struct {
 	// when no balanced mixed-page bucket fixes a repeat pattern (is_state_bucket, kv_cache_planning.py:850-855@3b3ffc97).
 	LoneWindowIsState bool
 	// BlockStrideAlignment is whether the block's bytes round up to the least common
-	// multiple of every layer's block_stride_alignment (head _get_kv_cache_bytes_per_block, kv_cache_planning.py:436-455@3b3ffc97).
+	// multiple of every layer's block_stride_alignment (_get_kv_cache_bytes_per_block, kv_cache_planning.py:436-453@3b3ffc97).
 	BlockStrideAlignment bool
 	// StateRingFromSpecTokens is whether a state cache's ring holds
 	// CompressorRingRows(K) rows, derived from the deployment's K rather than stated
-	// (head vllm/models/deepseek_v41/compressor.py:253-254).
+	// (vllm/models/deepseek_v41/compressor.py:253-254@3b3ffc97).
 	StateRingFromSpecTokens bool
 }
 
@@ -68,7 +68,7 @@ func (k KVCachePacking) String() string {
 // (same manager config, block size and dcp sharding), balanced buckets
 // split into groups of the same number of pattern repeats, chosen by _approximate_gcd to
 // minimise padding, and state buckets split to fit the block the others need. The block
-// is the widest group (_get_kv_cache_bytes_per_block, kv_cache_planning.py:542-561@3b3ffc97).
+// is the widest group (_get_kv_cache_bytes_per_block, kv_cache_planning.py:436-453@3b3ffc97).
 //
 // A cache's uniform type follows the spec the engine gives it: kv and index caches are
 // full-attention specs at their block size, window caches sliding-window specs keyed by

@@ -21,7 +21,9 @@ type RankBatch struct {
 	MaxQueryLen int
 	// HasPrefill is the batch's has_prefill: some request is still prefilling its prompt
 	// (gpu/model_runner.py:1442@3b3ffc97). Such a batch leaves out the query-length bound
-	// (max_query_len = None, model_runner.py:1759-1762).
+	// (max_query_len = None). At 3b3ffc97 vLLM drops the bound when the batch is not
+	// decode_graph_eligible (gpu/model_runner.py:1914-1916@3b3ffc97), not on has_prefill alone;
+	// queryBound still keys on HasPrefill.
 	HasPrefill bool
 	// DecodeEligible is the batch's decode_graph_eligible: no request is prefilling, or each that
 	// is runs as a one-token extension over existing context (gpu/model_runner.py:1460-1471@3b3ffc97).
@@ -45,8 +47,8 @@ func (b RankBatch) queryBound() *int {
 }
 
 // DummyBatch is the batch a rank with no work runs to stay in the collective: a uniform decode of
-// decode_query_len tokens for one request (execute_dummy_batch, gpu_worker.py:1431-1437;
-// _dummy_run with uniform_decode, model_runner.py:838-850).
+// decode_query_len tokens for one request (execute_dummy_batch, v1/worker/gpu_worker.py:1616-1622@3b3ffc97;
+// _dummy_run with uniform_decode, gpu/model_runner.py:931-934@3b3ffc97).
 func DummyBatch(decodeQueryLen int) RankBatch {
 	return RankBatch{Reqs: 1, Tokens: decodeQueryLen, MaxQueryLen: decodeQueryLen, DecodeEligible: true}
 }
@@ -208,11 +210,12 @@ type DrafterPass struct {
 // Drafter is the drafter pass: the draft query rows are padded through the drafter's own graph
 // manager m (a FULL_DECODE_ONLY manager of decode query length 1+Steps), and the eager context
 // store is decided on the padded request count of the graph, not on the unpadded one
-// (dflash/speculator.py:440-491). Beside other data-parallel ranks the batch is as wide as the
-// target's agreement (_build_uniform_batch_dp_sync, spec_decode/speculator.py:547-564), but the
+// (dflash/speculator.py:234-264, 642-685@3b3ffc97). Beside other data-parallel ranks the batch is
+// as wide as the target's agreement (_build_uniform_batch_dp_sync,
+// gpu/spec_decode/speculator.py:747-765@3b3ffc97), but the
 // drafter dispatches afresh on its own manager even when the target's ranks agreed to run eager:
 // the rebuilt agreement carries eager=False, so dispatch_cg_and_sync_dp reads no eager reuse
-// (dp_utils.py:261). The oracle runs both functions (oracle/lower/extract.py, "drafter").
+// (gpu/dp_utils.py:293@3b3ffc97). The oracle runs both functions (oracle/lower/extract.py, "drafter").
 func Drafter(m *GraphManager, in DrafterInput) (DrafterPass, error) {
 	nq := 1 + in.Steps
 	if in.Steps < 1 || in.Reqs < 1 {

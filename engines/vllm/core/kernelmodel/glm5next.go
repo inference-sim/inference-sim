@@ -19,13 +19,15 @@ func isGlm5Next(g *model.Graph) bool {
 }
 
 // glm5NextIndexerQuantBlock is the width one fp32 scale covers in the indexer's key cache
-// (Indexer.quant_block_size, attention.py:289-291).
+// (Indexer.quant_block_size, glm5next/common/attention.py:289@3b3ffc97).
 const glm5NextIndexerQuantBlock = 128
 
 // glm5NextLayerRuns is the KV cache specs the sparse-MLA layer whose main node is n in layer kind
 // lk registers, in construction order: the indexer's key cache (Glm5NextIndexerCache,
-// common/attention.py:93-140@3b3ffc97, built at :298-305), the kpool tail ring (Glm5NextTailCache, :142-200, built
-// at :308-316) and the main latent (MLAAttentionSpec, mla_attention.py:1732-1768@3b3ffc97). Nothing for the
+// glm5next/common/attention.py:90-137@3b3ffc97, built at glm5next/common/attention.py:295-301@3b3ffc97), the kpool
+// tail ring (Glm5NextTailCache, glm5next/common/attention.py:139-199@3b3ffc97, built at
+// glm5next/common/attention.py:306-312@3b3ffc97) and the main latent (MLAAttentionSpec,
+// mla_attention.py:1734-1768@3b3ffc97). Nothing for the
 // indexer's scorer node, which registers its caches with its main node. The drafter's layer has the
 // same caches, marked as the drafter's. Every cache states its element size, the main latent's the
 // cache dtype's, so no page is taken from the memory model's remainder (inference-sim/inference-sim#2489).

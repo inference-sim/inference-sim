@@ -70,9 +70,9 @@ func (b BoundedState) Bytes(inFlightTokens int) int64 {
 // start on a page edge. That is the hold vLLM's allocate_slots reaches after
 // remove_skipped_blocks: blocks wholly before the window's trailing edge are freed
 // (get_num_skipped_tokens, SlidingWindowManager,
-// vllm/v1/core/single_type_kv_cache_manager.py:1153-1175, applied by remove_skipped_blocks,
-// :687-725), and new ones are allocated only for the tokens scheduled (get_num_blocks_to_allocate,
-// :178-238). Past the window it equals Bytes.
+// vllm/v1/core/single_type_kv_cache_manager.py:1311-1343@3b3ffc97, applied by remove_skipped_blocks,
+// single_type_kv_cache_manager.py:816-855@3b3ffc97), and new ones are allocated only for the tokens
+// scheduled (get_num_blocks_to_allocate, single_type_kv_cache_manager.py:287-381@3b3ffc97). Past the window it equals Bytes.
 //
 // KNOWN over-charge: a ring that has not yet outgrown its window starts on a page edge, so its
 // trailing page is charged though vLLM holds none, at most one page a ring.

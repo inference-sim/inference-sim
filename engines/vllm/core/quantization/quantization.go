@@ -6,7 +6,7 @@
 // vLLM does not serve what `--quantization` names. ModelConfig._verify_quantization
 // (vllm/config/model.py:1475-1567@3b3ffc97) reads the checkpoint's quantization_config, asks every
 // quantization class whether it claims the checkpoint (override_quantization_method,
-// vllm/model_executor/layers/quantization/modelopt.py:492-498, 835-841, 1336-1342,
+// vllm/model_executor/layers/quantization/modelopt.py:492-498, 835-841, 1336-1342, 1751-1756,
 // 2192-2198@3b3ffc97), and then either takes the claimed method whatever was stated
 // (vllm/config/model.py:1534-1555@3b3ffc97), accepts a stated value equal to the checkpoint's
 // method, or raises (vllm/config/model.py:1558-1566@3b3ffc97). The method it

@@ -62,7 +62,7 @@ func TestInkling2KVLayersAreTheEnginesConvStateAndAttention(t *testing.T) {
 }
 
 // A DSpark drafter's five attention layers register after the target's, as the target's own
-// cache config (dspark.py:118-181): three windows of 1024 around one full layer.
+// cache config (inkling2/nvidia/dspark.py:118-180@3b3ffc97): three windows of 1024 around one full layer.
 func TestInkling2DSparkDraftLayersAreDraftAttention(t *testing.T) {
 	m, err := openScenarioDir(t, "inkling-2-small", "inkling-2-small-gb200-tp4.yaml",
 		"speculative_config: {method: dspark, num_speculative_tokens: 7}")

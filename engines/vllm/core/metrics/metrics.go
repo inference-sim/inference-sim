@@ -41,7 +41,8 @@ type Admission struct {
 	// local hit, by a load that has finished or is still running (scheduler.py:1336-1342@3b3ffc97).
 	External int
 	// Connector is whether a KV connector is configured, so the admission also counts as a
-	// connector prefix-cache query (connector_prefix_cache_stats, sched/scheduler.py:1605-1624@3b3ffc97).
+	// connector prefix-cache query (connector_prefix_cache_stats, sched/scheduler.py:1616-1635@3b3ffc97;
+	// a deferred async load records it when the load starts, sched/scheduler.py:3604-3615@3b3ffc97).
 	Connector bool
 	// ExternalBySource splits External by the CacheHitSource of the tier that supplied it
 	// (get_external_cache_hit_sources, scheduler.py:1623-1632@3b3ffc97), by the label's value.
@@ -208,7 +209,7 @@ func (m *Model) Step(s Step) {
 	m.gauges["vllm:num_requests_waiting_by_reason{reason=deferred}"] = float64(s.Deferred)
 	m.gauges["vllm:kv_cache_usage_perc"] = s.KVUsage
 	for _, a := range s.Admitted {
-		// record_prefix_cache_stats at admission (scheduler.py:1508-1511): a preempted
+		// record_prefix_cache_stats at admission (sched/scheduler.py:1637-1641@3b3ffc97): a preempted
 		// request's lookup goes to preempted_*, which no vllm:* family exports
 		// (PrefixCacheStats.record, stats.py:137-146@3b3ffc97).
 		if a.Preempted {
@@ -220,7 +221,7 @@ func (m *Model) Step(s Step) {
 			m.counters["vllm:prompt_tokens_cached_by_source_total{source=device}"] += float64(a.LocalHit)
 		}
 		// The connector's prefix-cache query at admission: the tokens the local hit left, of which
-		// the connector supplied External (scheduler.py:1605-1624@3b3ffc97).
+		// the connector supplied External (sched/scheduler.py:1616-1635@3b3ffc97).
 		if a.Connector && a.PromptTokens-a.LocalHit != 0 {
 			m.counters["vllm:external_prefix_cache_queries_total"] += float64(a.PromptTokens - a.LocalHit)
 			m.counters["vllm:external_prefix_cache_hits_total"] += float64(a.External)

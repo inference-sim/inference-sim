@@ -99,9 +99,8 @@ type RankNode func(rank int) int
 
 // CheckHybridDPNodeLocal refuses the hybrid DP load balancer for a colocated replica whose
 // ranks span nodes. vLLM's hybrid balancer runs one front-end per node over that node's ranks
-// (DPLBAsyncMPClient over engine_ranks_managed, vllm/v1/engine/core_client.py:1500-1520;
-// api_server_count defaults to data_parallel_size_local, vllm/entrypoints/cli/serve.py:
-// 112-120), so a replica across nodes is several endpoints, which BLIS does not model. On one
+// (DPLBAsyncMPClient over engine_ranks_managed, vllm/v1/engine/core_client.py:781-789, 1796-1798@3b3ffc97;
+// api_server_count defaults to data_parallel_size_local, vllm/entrypoints/cli/serve.py:112-118@3b3ffc97), so a replica across nodes is several endpoints, which BLIS does not model. On one
 // node hybrid is the internal balancer. dp is the replica's ranks, instances the run's engine
 // count; nodeOf places a rank. A non-hybrid mode, no replica (dp <= 1) or no placement (nil
 // nodeOf) is not checked.

@@ -8,7 +8,7 @@ import (
 )
 
 // DeepSeek-V4.1's compressed and indexer caches take the page its sparse backends accept: 64 tokens on
-// SM90 and 128 on SM100 (deepseek_v41/sparse_mla.py:117, mla/indexer.py:325 at 3b3ffc97; #2470). The
+// SM90 and 128 on SM100 (deepseek_v41/sparse_mla.py:117@3b3ffc97, mla/indexer.py:325@3b3ffc97; #2470). The
 // bytes a sequence holds follow the page: a 128-token block holds twice the compressed entries per
 // page, and the 512 B alignment of an SM100 page pads half as often per token. Before the page followed
 // the chip, SM100 was priced at the SM90 block and held 17,563,648 B at 16,384 tokens, the SM90 figure.

@@ -398,7 +398,7 @@ var objectStores = map[string]bool{"s3": true}
 //
 // On an object store it is the obj tier (ObjTierManager, vllm/v1/kv_offload/tiering/obj/manager.py:134-145@3b3ffc97), in a bucket named by the
 // device, which the simulator shares between engines as it shares an fs tier's files
-// (core/vllm.TierBuckets). ObjStoreConfig requires an endpoint_override (obj/config.py:19); a
+// (core/vllm.TierBuckets). ObjStoreConfig requires an endpoint_override (tiering/obj/config.py:43@3b3ffc97); a
 // simulated bucket is reached at no address, so the engine is given the device's name as one, a
 // value no simulated outcome depends on.
 func deviceTierOf(m *kernelmodel.Model, i int, t deployment.Tier) (map[string]any, error) {

@@ -60,17 +60,18 @@ pools:
 
 // GLM-5.3-Flash's sparse-MLA layer beside its recurrent (KDA) layers registers three caches, in
 // the order its modules construct them (Indexer, then MultiHeadLatentAttentionWrapper,
-// glm5next/common/attention.py:298-316, :620-637): the indexer's key cache, an MLAAttentionSpec
-// of one 132-byte uint8 state per index_kpool tokens (Glm5NextIndexerCache, :93-140); the
-// kpool tail ring, a CircularBufferSpec of two bf16 head slots of the indexer's key width
-// (Glm5NextTailCache, :142-200); and the main MLA latent, one state a token
-// (MLAAttentionSpec, mla_attention.py:1733-1768@3b3ffc97). It was refused as "sparse_mla attention beside
+// glm5next/common/attention.py:295-312, 599-615@3b3ffc97): the indexer's key cache, an
+// MLAAttentionSpec of one 132-byte uint8 state per index_kpool tokens (Glm5NextIndexerCache,
+// glm5next/common/attention.py:90-137@3b3ffc97); the kpool tail ring, a CircularBufferSpec of two
+// bf16 head slots of the indexer's key width (Glm5NextTailCache,
+// glm5next/common/attention.py:139-199@3b3ffc97); and the main MLA latent, one state a token
+// (MLAAttentionSpec, mla_attention.py:1734-1768@3b3ffc97). It was refused as "sparse_mla attention beside
 // recurrent layers is not mapped" (inference-sim/inference-sim#2489). Laws, over the chips and the cache dtypes:
 // the model opens; per sparse-MLA layer of the graph there is one run of each of the three
 // caches (per stack position, the drafter's marked as the drafter's); every cache states its
 // element size, the main latent's following the cache dtype that runs (SM10x resolves an unstated
-// dtype to fp8, Glm5NextModelConfig, models/config.py:209-224); the block size the hybrid
-// alignment leaves is a multiple of 128 (an MLA model's floor, interface.py:1130-1138); and the
+// dtype to fp8, Glm5NextModelConfig, model_executor/models/config.py:211-226@3b3ffc97); the block size the hybrid
+// alignment leaves is a multiple of 128 (an MLA model's floor, platforms/interface.py:1174-1179@3b3ffc97); and the
 // pool's bytes a block do not follow the memory model's page.
 func TestGlm5NextSparseMLABesideRecurrentLayers(t *testing.T) {
 	for _, c := range []struct {

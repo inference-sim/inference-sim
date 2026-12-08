@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright contributors to the vLLM project
 // Derived from vllm/config/vllm.py at vLLM v0.35.0+3b3ffc977c2a (3b3ffc977c2acdaebfd3b02ac61ad88584266408):
-// VllmConfig._set_cudagraph_sizes (:2587-2818), _split_cudagraph_capture_sizes (:2820-3003),
-// get_varlen_decode_cudagraph_token_sizes (:843-863), DEFAULT_BREAKABLE_CUDAGRAPH_ARCHITECTURES
-// (:99-143) and default_breakable_cudagraph_architectures (:146-182). Also vllm/config/compilation.py
-// (the capture grids and CUDAGraphCaptureDefaults, :52-161; CUDAGraphMode, :163-221) and
-// vllm/platforms/cuda.py (CudaPlatformBase.get_cudagraph_capture_defaults, :640-652).
+// VllmConfig._set_cudagraph_sizes (vllm/config/vllm.py:2587-2818@3b3ffc97),
+// _split_cudagraph_capture_sizes (vllm/config/vllm.py:2820-3003@3b3ffc97),
+// get_varlen_decode_cudagraph_token_sizes (vllm/config/vllm.py:843-863@3b3ffc97),
+// DEFAULT_BREAKABLE_CUDAGRAPH_ARCHITECTURES (vllm/config/vllm.py:99-143@3b3ffc97) and
+// default_breakable_cudagraph_architectures (vllm/config/vllm.py:146-182@3b3ffc97). Also the capture
+// grids and CUDAGraphCaptureDefaults (vllm/config/compilation.py:52-161@3b3ffc97), CUDAGraphMode
+// (vllm/config/compilation.py:163-221@3b3ffc97) and CudaPlatformBase.get_cudagraph_capture_defaults
+// (vllm/platforms/cuda.py:640-652@3b3ffc97).
 
 // Package lower is the engine's half of the boundary with the cost model (design section 6,
 // SUB-6): the decisions vLLM makes about a launch, which the cost model must receive and not
@@ -98,9 +101,9 @@ type CaptureInput struct {
 	// are varlen graphs of get_varlen_decode_cudagraph_token_sizes. It needs SpecTokens > 0.
 	AdaptiveVerification bool
 	// Blackwell is current_platform.is_device_capability_family(100): CudaPlatformBase's capture
-	// defaults (cuda.py:640-652) are a legacy ceiling of 1024, a prefill token grid up to 8192, a
+	// defaults (vllm/platforms/cuda.py:640-652@3b3ffc97) are a legacy ceiling of 1024, a prefill token grid up to 8192, a
 	// decode request grid up to max_num_seqs and 8192 decode tokens; every other part has the
-	// interface default (interface.py:1517-1527): a legacy ceiling of 512 and no split limits.
+	// interface default (vllm/platforms/interface.py:1517-1527@3b3ffc97): a legacy ceiling of 512 and no split limits.
 	Blackwell bool
 	// Interactivity is performance_mode == "interactivity", which captures every size to 32.
 	Interactivity bool
@@ -125,7 +128,7 @@ type Capture struct {
 	Mode GraphMode
 }
 
-// captureDefaults is CUDAGraphCaptureDefaults (compilation.py:128-153); a negative split limit is
+// captureDefaults is CUDAGraphCaptureDefaults (vllm/config/compilation.py:128-153@3b3ffc97); a negative split limit is
 // None.
 type captureDefaults struct {
 	legacyMaxTokens, maxPrefillTokens, maxDecodeRequests, maxDecodeTokens int
@@ -134,7 +137,7 @@ type captureDefaults struct {
 var stockCaptureDefaults = captureDefaults{512, -1, -1, -1}
 
 // platformCaptureDefaults is current_platform.get_cudagraph_capture_defaults on a CUDA part
-// (cuda.py:640-652, interface.py:1517-1527).
+// (vllm/platforms/cuda.py:640-652@3b3ffc97, vllm/platforms/interface.py:1517-1527@3b3ffc97).
 func platformCaptureDefaults(blackwell bool, maxNumSeqs int) captureDefaults {
 	if blackwell {
 		return captureDefaults{1024, 8192, maxNumSeqs, 8192}
@@ -142,7 +145,7 @@ func platformCaptureDefaults(blackwell bool, maxNumSeqs int) captureDefaults {
 	return stockCaptureDefaults
 }
 
-// walkGrid is _walk_grid (compilation.py:76-84): sizes 1, ..., limit, each the next multiple of
+// walkGrid is _walk_grid (vllm/config/compilation.py:76-84@3b3ffc97): sizes 1, ..., limit, each the next multiple of
 // the largest power of two not above step(size).
 func walkGrid(limit int, step func(float64) float64) []int {
 	if limit <= 0 {
@@ -157,7 +160,7 @@ func walkGrid(limit int, step func(float64) float64) []int {
 	return append(grid, limit)
 }
 
-// prefillGrid is prefill_cudagraph_capture_grid (compilation.py:85-95@3b3ffc97).
+// prefillGrid is prefill_cudagraph_capture_grid (vllm/config/compilation.py:87-97@3b3ffc97).
 func prefillGrid(maxTokens int, denseHead bool) []int {
 	grid := walkGrid(maxTokens, func(t float64) float64 {
 		return math.Min(t, math.Min(math.Max(8, t/4), 0.07*math.Max(t, 4096)))
@@ -173,7 +176,7 @@ func prefillGrid(maxTokens int, denseHead bool) []int {
 	return grid
 }
 
-// varlenDecodeGrid is varlen_decode_cudagraph_capture_grid (compilation.py:100-117).
+// varlenDecodeGrid is varlen_decode_cudagraph_capture_grid (vllm/config/compilation.py:100-117@3b3ffc97).
 func varlenDecodeGrid(maxTokens int, denseHead bool) []int {
 	if maxTokens == 0 {
 		return []int{}
@@ -208,12 +211,12 @@ func varlenDecodeGrid(maxTokens int, denseHead bool) []int {
 	return dedupSorted(append(out, maxTokens))
 }
 
-// decodeGrid is decode_cudagraph_capture_grid (compilation.py:120-125).
+// decodeGrid is decode_cudagraph_capture_grid (vllm/config/compilation.py:120-125@3b3ffc97).
 func decodeGrid(maxRequests int) []int {
 	return walkGrid(maxRequests, func(n float64) float64 { return 0.65 * math.Pow(n, 2.0/3.0) })
 }
 
-// validateGrid is validate_cudagraph_capture_grid (compilation.py:156-160@3b3ffc97).
+// validateGrid is validate_cudagraph_capture_grid (vllm/config/compilation.py:156-160@3b3ffc97).
 func validateGrid(sizes []int, limit int) ([]int, error) {
 	for _, s := range sizes {
 		if s < 1 || s > limit {
@@ -227,7 +230,7 @@ func validateGrid(sizes []int, limit int) ([]int, error) {
 // decodeShape is a (num_reqs, query_len) uniform decode graph.
 type decodeShape struct{ reqs, q int }
 
-// decodeShapes is decode_cudagraph_capture_shapes (compilation.py:52-66) for the query lengths
+// decodeShapes is decode_cudagraph_capture_shapes (vllm/config/compilation.py:52-66@3b3ffc97) for the query lengths
 // queryLens (each mapped to the most requests its batches have, in ascending query length):
 // sorted by query length, then requests.
 func decodeShapes(sizes []int, queryLens [][2]int, maxTokens int) []decodeShape {
