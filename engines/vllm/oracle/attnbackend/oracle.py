@@ -33,6 +33,7 @@ Usage:
     python3 -I oracle/attnbackend/oracle.py <vllm checkout> <domain.json> check <attention_backends.json.gz>
 """
 import base64
+import concurrent.futures
 import gzip
 import hashlib
 import itertools
@@ -46,6 +47,8 @@ import types
 HERE = os.path.dirname(os.path.abspath(__file__))
 BLOCKSIZE = os.path.join(HERE, "..", "blocksize")
 sys.path.insert(0, BLOCKSIZE)
+sys.path.insert(0, os.path.join(HERE, ".."))
+import cpus  # noqa: E402
 
 # The facts run under every setting; flashmla_built is held false (see above).
 FACT_NAMES = ["fa3_available", "fa4_available", "trtllm_usable"]
@@ -287,14 +290,20 @@ def _resolve_chunk(args):
     return [resolve(q) for q in chunk]
 
 
+def workers(cgroup="/sys/fs/cgroup"):
+    """The pool's size: one fewer than the CPUs this process may use (oracle/cpus.py), at least 1."""
+    return max(1, cpus.cpus(cgroup) - 1)
+
+
 def run(vllm_dir, domain_path):
     raw = open(domain_path, "rb").read()
     domain = json.loads(raw)
     qs = queries(domain)
-    n = max(1, (os.cpu_count() or 2) - 1)
     size = 500
     chunks = [(vllm_dir, qs[i:i + size]) for i in range(0, len(qs), size)]
-    with multiprocessing.get_context("spawn").Pool(n) as pool:
+    # An executor, not multiprocessing.Pool: a worker that dies (out of memory, say) breaks the
+    # executor and the run fails, where a Pool starts another worker and its map waits forever.
+    with concurrent.futures.ProcessPoolExecutor(workers(), mp_context=multiprocessing.get_context("spawn")) as pool:
         results = [r for part in pool.map(_resolve_chunk, chunks) for r in part]
     _init(vllm_dir)
     messages = sorted({r[1] for r in results if r[0] == "!"})

@@ -66,7 +66,10 @@ jobs:
       # (core/lowering attention_backend.go): the oracle runs get_attn_backend_cls on this CPU for every
       # layer shape of the catalog (oracle/attnbackend/domain.json), and the committed table must equal
       # what it prints.
+      # About 10 minutes on a 4-CPU runner (3 workers). The bound frees the runner if the step hangs:
+      # a pool sized from the node's CPUs, not the pod's quota, once wedged every oracle runner.
       - name: the attention-backend table is vLLM's own selection
+        timeout-minutes: 25
         run: |
           # The sparse-MLA layers read their model's config.json; a config.json over 1 MB is committed gzipped.
           catalog="$RUNNER_TEMP/catalog-models"
