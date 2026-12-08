@@ -122,10 +122,13 @@ def run_one(vllm_root: str, scenario_path: str) -> dict:
         async_scheduling=async_sched,
         scheduler_cls=AsyncScheduler if async_sched else Scheduler,
     )
-    if spec:
+    if spec or cfg.get("scheduler_config"):
         # The drafter is tier 2's (oracle/run_scheduler.py build_scheduler): vLLM's own
         # SpeculativeConfig on a configuration-only draft checkpoint (oracle/drafts), which
         # names the drafter's architecture and its num_nextn_predict_layers, never weights.
+        # The SchedulerConfig fields a scenario states by name ("scheduler_config", such as
+        # prefill_schedule_interval, which EngineCore reads, core.py:281, 706-710@3b3ffc97) go
+        # to vLLM's own SchedulerConfig the same way, which validates them.
         here = os.path.dirname(os.path.abspath(__file__))
         if here not in sys.path:
             sys.path.insert(0, here)
