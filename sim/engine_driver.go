@@ -145,7 +145,7 @@ type EngineDriver struct {
 	// wait_event holds the main stream, so the next forward starts no earlier (noteEmptyStep).
 	emptyWait int64
 	// freedPending are the requests the engine finished since its last schedule, which the next
-	// schedule's finished_req_ids frees on the runner (model_runner.py:1152-1166@5df63a72).
+	// schedule's finished_req_ids frees on the runner (model_runner.py:1283-1297@3b3ffc97).
 	freedPending map[string]bool
 	// pipelineDrainsAt is when the last batch scheduled leaves the last stage, under a
 	// pipelined engine.
@@ -903,12 +903,12 @@ func (d *EngineDriver) timeBatchClasses(b engine.Batch, now int64, withClasses b
 	}
 	start = max(now, d.stageFreeAt[0])
 	// vLLM's V2 runner holds a non-last pipeline rank's step T until step T-pp's sampled tokens
-	// are broadcast (update_pp_decode_requests before the forward, model_runner.py:1171-1179,
-	// 1732@5df63a72; PPHandler.get_prev_sampled_outputs' wait_event on the slot pp steps back,
+	// are broadcast (update_pp_decode_requests before the forward, model_runner.py:1304-1310,
+	// 1883@3b3ffc97; PPHandler.get_prev_sampled_outputs' wait_event on the slot pp steps back,
 	// pp_utils.py:323-347@3b3ffc97). The wait is on the step, not on a shared request: it is
 	// skipped only when that step sampled for no request still live, its requests all non-final
 	// prefill chunks (compute_need_sampled_mask, pp_utils.py:37-53) or freed since (a preempted
-	// request's slot is freed by finish_requests, model_runner.py:1152-1166). So the first stage of
+	// request's slot is freed by finish_requests, model_runner.py:1283-1297@3b3ffc97). So the first stage of
 	// this batch waits for the batch pp steps back to leave the last stage when it sampled for a
 	// request not preempted since. The async scheduler's own stagger (a decode is eligible again
 	// only pp steps later, async_scheduler.py:52-57) is the engine's.
@@ -961,7 +961,7 @@ func (d *EngineDriver) noteStaged(b engine.Batch, end int64, pp int) {
 		if r := d.reqs[s.ID]; r != nil {
 			if r.req.State != StateRunning || r.prefillLen == 0 {
 				// Admitted by this schedule: the runner adds it with every token so far
-				// (model_runner.py:1181-1199@5df63a72).
+				// (add_requests, model_runner.py:1312-1328@3b3ffc97).
 				r.prefillLen = s.PromptLen + r.emitted
 			}
 			prefillLen, maxTokens = r.prefillLen, r.req.MaxOutputLen
@@ -1004,7 +1004,7 @@ type runnerStepper interface{ RunnerSteps() int }
 
 // noteEmptyStep records a schedule that ran nothing as a pipelined runner step when the engine
 // counts one. vLLM's execute_model still pops the slot pp steps back, waits on it and reserves an
-// empty one before it returns early (update_pp_decode_requests, model_runner.py:1729-1747@5df63a72;
+// empty one before it returns early (update_pp_decode_requests, model_runner.py:1880-1903@3b3ffc97;
 // pp_utils.py:323-347@3b3ffc97; no sample_tokens follows, core.py:811-813@3b3ffc97), so the step pp after
 // it waits on nothing, and its wait_event holds the main stream for the next forward.
 func (d *EngineDriver) noteEmptyStep(b engine.Batch) {
@@ -1024,7 +1024,7 @@ func (d *EngineDriver) noteEmptyStep(b engine.Batch) {
 }
 
 // noteFreed records a request the engine finished: the next schedule's finished_req_ids frees its
-// runner state (model_runner.py:1152-1166@5df63a72), so a later step no longer waits on its token.
+// runner state (model_runner.py:1283-1297@3b3ffc97), so a later step no longer waits on its token.
 func (d *EngineDriver) noteFreed(id string) {
 	if d.stageFreeAt == nil {
 		return
@@ -1312,7 +1312,7 @@ func (d *EngineDriver) StallErr() error { return d.stallErr }
 // finishUnrun ends the requests a scheduling decision finished without running them
 // (engine.Batch.Finished, blis-schemas 45f1d4e), at now: vLLM's update_from_output of a step that
 // ran nothing finishes a failed KV load under kv_load_failure_policy "fail" as FINISHED_ERROR
-// (vllm/v1/core/sched/scheduler.py:2306-2325@5df63a72). Such a request never appears in a Result,
+// (vllm/v1/core/sched/scheduler.py:2894-2917@3b3ffc97). Such a request never appears in a Result,
 // so without this it would stay on the driver's books, never done. An ID the driver does not hold
 // is skipped, as apply skips one: a decode handoff whose pull the host failed (FailRemote) left
 // the books when the cluster dropped it.

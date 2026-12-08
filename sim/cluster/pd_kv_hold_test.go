@@ -12,7 +12,7 @@ import (
 )
 
 // INV-PD-7 (#1934 point 3): a NIXL prefill engine keeps a finished request's KV blocks until
-// the decode side has pulled them (nixl/pull_scheduler.py:247-266 at v0.31.0). These tests pin
+// the decode side has pulled them (nixl/pull_scheduler.py:253-272@3b3ffc97). These tests pin
 // when the hold begins and ends, that it costs prefill KV capacity, and that it never leaks.
 
 // holdTestRequest is a request whose prompt is unique to id, so two of them share no prefix

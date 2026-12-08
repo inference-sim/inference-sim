@@ -23,7 +23,7 @@ const (
 	NIXLFreeNow NIXLRelease = iota
 	// NIXLHoldUntilFirstExpiry: the decode engine never received the request, so no notice comes and
 	// no heartbeat renews the lease; the blocks are freed when it runs out, one lease after the
-	// prefill completed (NIXLFirstExpiry; _reap_expired_send_leases, nixl/base_worker.py:3014-3040@5df63a72).
+	// prefill completed (NIXLFirstExpiry; _reap_expired_send_leases, nixl/base_worker.py:2622-2658@3b3ffc97).
 	NIXLHoldUntilFirstExpiry
 	// NIXLHoldUntilRenewedExpiry: the decode engine had the request and heartbeated until it
 	// vanished; the blocks are freed when the lease its last heartbeat granted runs out
@@ -81,7 +81,7 @@ func NIXLDecodeAccepts(promptKVBlocks, decodeKVBlocks int64) bool {
 
 // NIXLPullComplete is what a completed pull does: the decode side's connector reports the request
 // in finished_sending, so the prefill side frees the blocks it held
-// (nixl/base_worker.py:3578-3590@0fda86a3), and the decode scheduler caches the blocks it
+// (nixl/base_worker.py:2472-2473, 2592-2596@3b3ffc97), and the decode scheduler caches the blocks it
 // received, which only now may serve another request's prefix
 // (_update_waiting_for_remote_kv, sched/scheduler.py:4022-4025@3b3ffc97).
 type NIXLPullComplete struct {
