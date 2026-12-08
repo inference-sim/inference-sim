@@ -1281,21 +1281,6 @@ func dispatchKernel(backend string) plan.KernelImpl {
 	return plan.KernelImpl{Library: backend}
 }
 
-// refuseV4Layouts refuses the DeepSeek-V4-family layouts vLLM refuses at startup,
-// which no field validation catches and which would otherwise price as a deployment that
-// runs.
-//
-//   - V4.1's packed attention serves only fp8 caches: a cache dtype that resolves to neither
-//     packed record is a ValueError ("DeepseekV4 packed KV layouts only support fp8
-//     kv-cache", vllm/models/deepseek_v41/attention.py:245-253@3b3ffc97).
-//   - A mega-MoE backend needs expert parallelism ("DeepSeek V4 MegaMoE currently requires
-//     expert parallel", vllm/models/deepseek_v41/nvidia/model.py:891-898@3b3ffc97; the V4 model
-//     is the same, vllm/models/deepseek_v4/nvidia/model.py:870@3b3ffc97).
-//   - V4.1 with Engram layers refuses dual-batch overlap ("DeepseekV41ForCausalLM Engram does not
-//     support DBO or microbatching", vllm/config/vllm.py:1609-1622@3b3ffc97).
-//   - V4.1 refuses MTP drafting: its drafter is DSpark (the rules pack's
-//     deepseek-v41-refuses-mtp).
-//
 // refuseV4PCP refuses prefill-context parallelism where vLLM 3b3ffc97 refuses it on DeepSeek V4 and
 // V4.1 (vLLM fa75d3456d added V4.1's):
 //   - V4's sparse attention backends declare no PCP support, so the engine's assertion stops it
@@ -1351,6 +1336,20 @@ func refuseV4PCP(in Input, eng vllmsettings.Settings, family int) error {
 		"(vllm/models/deepseek_v41/nvidia/model.py:862-885@3b3ffc97)", pcp, arch, why)
 }
 
+// refuseV4Layouts refuses the DeepSeek-V4-family layouts vLLM refuses at startup,
+// which no field validation catches and which would otherwise price as a deployment that
+// runs.
+//
+//   - V4.1's packed attention serves only fp8 caches: a cache dtype that resolves to neither
+//     packed record is a ValueError ("DeepseekV4 packed KV layouts only support fp8
+//     kv-cache", vllm/models/deepseek_v41/attention.py:245-253@3b3ffc97).
+//   - A mega-MoE backend needs expert parallelism ("DeepSeek V4 MegaMoE currently requires
+//     expert parallel", vllm/models/deepseek_v41/nvidia/model.py:891-898@3b3ffc97; the V4 model
+//     is the same, vllm/models/deepseek_v4/nvidia/model.py:870@3b3ffc97).
+//   - V4.1 with Engram layers refuses dual-batch overlap ("DeepseekV41ForCausalLM Engram does not
+//     support DBO or microbatching", vllm/config/vllm.py:1609-1622@3b3ffc97).
+//   - V4.1 refuses MTP drafting: its drafter is DSpark (the rules pack's
+//     deepseek-v41-refuses-mtp).
 func refuseV4Layouts(in Input, grafted []model.LayerKind, eng vllmsettings.Settings, cacheDType string) error {
 	arch := in.Model.Global.Architecture
 	if arch != enginefacts.ArchDeepseekV4 && arch != enginefacts.ArchDeepseekV41 {
