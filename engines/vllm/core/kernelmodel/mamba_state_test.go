@@ -492,15 +492,18 @@ func TestUnmatchedRecurrentSettingsStayRefusals(t *testing.T) {
 			t.Errorf("%s stated: %v, want the engine block refused naming it", key, err)
 		}
 	}
+	// The scenario is refused when it is opened: the lowering refuses a stated mode before any
+	// layer is read.
 	for _, mode := range []string{"none", "align", "all"} {
-		m := ownScenario(t, fixture, func(s string) string {
-			return strings.Replace(s, "      block_size: 16\n", "      block_size: 16\n      mamba_cache_mode: "+mode+"\n", 1)
-		})
-		if _, err := m.KVLayers(); err == nil || !strings.HasPrefix(err.Error(), "recurrent layers: mamba_cache_mode \""+mode+"\"") {
-			t.Errorf("mamba_cache_mode %s: %v, want the refusal naming it", mode, err)
+		r := repos()
+		r.Scenarios = t.TempDir()
+		body := strings.Replace(string(src), "      block_size: 16\n", "      block_size: 16\n      mamba_cache_mode: "+mode+"\n", 1)
+		if err := os.WriteFile(filepath.Join(r.Scenarios, "s.yaml"), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
 		}
-		if pieces := m.V032Pieces(); len(pieces) != 1 || !strings.Contains(pieces[0], `mamba_cache_mode "`+mode+`"`) {
-			t.Errorf("mamba_cache_mode %s: V032Pieces %v, want the one hybrid KV groups piece naming it", mode, pieces)
+		if _, err := Open("s.yaml", r); err == nil || !strings.Contains(err.Error(), "mamba_cache_mode \""+mode+"\"") ||
+			!strings.Contains(err.Error(), "has no mamba_cache_mode") {
+			t.Errorf("mamba_cache_mode %s: %v, want the refusal naming it", mode, err)
 		}
 	}
 }
