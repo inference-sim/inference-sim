@@ -7,7 +7,7 @@ import (
 	"github.com/inference-sim/inference-sim/substrate/load"
 )
 
-// MiniMax-M2's gate is an fp32 GateLinear, whole on every rank (minimax_m2.py:106-122). Above the
+// MiniMax-M2's gate is an fp32 GateLinear, whole on every rank (models/minimax_m2.py:110-117@3b3ffc97). Above the
 // small-batch kernel vLLM runs it as bf16x3 on Hopper and Blackwell alike
 // (vllm/model_executor/layers/fused_moe/router/gate_linear.py:361-376@3b3ffc97; the Hopper kernel came
 // with vLLM 0076619a94, #61903, and before it a Hopper part ran F.linear on the fp32 weight, SGEMM on

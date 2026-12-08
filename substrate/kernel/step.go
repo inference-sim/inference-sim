@@ -106,7 +106,7 @@ func (k *Kernel) shapeOf(b kernel.Batch) stepShape {
 	var prefillTokens, withheldByPCP int
 	// Under prefill-context parallelism without decode-context parallelism vLLM shards the
 	// decode requests over the PCP ranks: the n-th decode of the step (counting decodes only)
-	// runs on rank n mod pcp alone (_iter_rank_chunks, vllm/v1/worker/gpu/pcp_manager.py:320-328@3b3ffc97,
+	// runs on rank n mod pcp alone (_iter_rank_chunks, vllm/v1/worker/gpu/pcp_manager.py:292-300@3b3ffc97,
 	// on when pcp > 1 and dcp == 1, ParallelConfig.pcp_shard_decode_requests,
 	// vllm/config/parallel.py:837-849@3b3ffc97; vLLM 8486f1ebfe). Rank 0 owns the most,
 	// ceil(n / pcp), so this rank is rank 0: a decode it does not own runs none of its terms

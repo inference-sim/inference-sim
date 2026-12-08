@@ -27,11 +27,12 @@ import (
 //
 // WHAT THE ENGINE DOES, which these tests encode:
 //
-//	a rank runs a forward over its own share   worker/gpu/pcp_manager.py:485
-//	the split is a zigzag over 2*pcp chunks    worker/gpu/pcp_manager.py:235-273
-//	decodes are replicated, not split          worker/gpu/pcp_manager.py:260-263
-//	the KV cache stays replicated              config/parallel.py:131-133
-//	so the ranks all-gather what they wrote     attention/ops/pcp.py:31-35
+//	a rank runs a forward over its own share   worker/gpu/pcp_manager.py:538@3b3ffc97
+//	the split is a zigzag over 2*pcp chunks    worker/gpu/pcp_manager.py:263-311@3b3ffc97
+//	a decode is not split: one owner rank      worker/gpu/pcp_manager.py:289-303@3b3ffc97
+//	runs it (pcp alone), every rank (with dcp)
+//	the KV cache stays replicated              config/parallel.py:256-258@3b3ffc97
+//	so the ranks all-gather what they wrote     attention/ops/pcp.py:11-65@3b3ffc97
 //
 // The asymmetry against DCP is the thing most easily got backwards, and two tests here
 // assert the non-effects rather than leaving them to inference.
@@ -112,7 +113,7 @@ func TestPCPLowersAPrefillStepAndWideningItLowersFurther(t *testing.T) {
 
 // PCP WITHOUT DCP SHARDS THE DECODE REQUESTS, NOT THE CACHE. Each decode runs on one PCP
 // rank, the n-th of the step on rank n mod pcp (_iter_rank_chunks,
-// vllm/v1/worker/gpu/pcp_manager.py:320-328@3b3ffc97; pcp_shard_decode_requests, on at pcp > 1 and
+// vllm/v1/worker/gpu/pcp_manager.py:292-300@3b3ffc97; pcp_shard_decode_requests, on at pcp > 1 and
 // dcp 1, vllm/config/parallel.py:837-849@3b3ffc97; vLLM 8486f1ebfe), and each rank still
 // holds the whole cache, which the next test asserts. So a rank's SM and HBM work for 32
 // decodes at pcp p is what ceil(32/p) of them cost at pcp 1, plus the LM head over the other
@@ -237,7 +238,7 @@ func TestThePCPGatherCrossesTheFabricExactlyWhenItsGroupDoes(t *testing.T) {
 
 // PCP runs only on a stack whose every layer's backend supports it, which at the pin is a
 // stack of latent attention alone (vllm/v1/worker/cp_utils.py:31-36@3b3ffc97;
-// vllm/v1/attention/backend.py:833, :1065, :248-253@3b3ffc97). New refuses the rest rather than pricing a layout the engine does not start,
+// vllm/v1/attention/backend.py:833, 1065, 248-253@3b3ffc97). New refuses the rest rather than pricing a layout the engine does not start,
 // and admits the latent stacks. PCP with DCP narrows it further, to DSA sparse-MLA layers;
 // TestNewRefusesTheContextParallelLayoutsTheEngineRefuses covers that.
 func TestPCPRunsOnlyOnLatentStacks(t *testing.T) {

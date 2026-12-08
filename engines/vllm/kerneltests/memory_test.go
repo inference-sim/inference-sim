@@ -162,7 +162,7 @@ func TestActivationScratchDoesNotFollowTheServedWeightFormat(t *testing.T) {
 
 // THE MODE IS CHOSEN PER BATCH. vLLM dispatches a uniform decode batch to a full
 // graph under FULL_AND_PIECEWISE and FULL_DECODE_ONLY, and every other batch to piecewise or
-// to no graph respectively (vllm/config/compilation.py:764-800@3b3ffc97,
+// to no graph respectively (vllm/config/compilation.py:750-786@3b3ffc97,
 // vllm/v1/worker/gpu/cudagraph_utils.py:554-597@3b3ffc97). So the host term of each mode must
 // equal the host term of the single mode that batch actually runs under. A uniform decode batch
 // with speculation verifies 1 + num_spec_tokens tokens per request (uniform_decode_query_len,
@@ -918,7 +918,7 @@ func TestTheDummySamplerRunCanSetTheActivationPeak(t *testing.T) {
 // E GiB (estimated)" per rank at each capture ceiling. At the published values this kernel's
 // form must give each E within 0.15 GiB, and with max_num_seqs cut to 8 at the 512 ceiling
 // (C_decode 48) it must charge less: the decode family follows max_num_seqs, as vLLM's
-// estimate does (_init_candidates, vllm/v1/worker/gpu/cudagraph_utils.py:313-327).
+// estimate does (_init_candidates, vllm/v1/worker/gpu/cudagraph_utils.py:330-354@3b3ffc97).
 func TestThePublishedV41CaptureFormReproducesItsStartUps(t *testing.T) {
 	published := []coefficient.Entry{}
 	for name, v := range map[string]float64{

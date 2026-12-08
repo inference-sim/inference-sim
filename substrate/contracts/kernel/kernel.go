@@ -326,7 +326,7 @@ type Batch struct {
 
 	// DraftPaddedTokens is the token count this rank's drafter launches, after its own graph
 	// bucket and the width its data-parallel group agreed (the drafter coordinates its padding
-	// apart from the target's: vllm/v1/worker/gpu/spec_decode/dflash/speculator.py:455-471). The
+	// apart from the target's: vllm/v1/worker/gpu/spec_decode/dflash/speculator.py:642-666@3b3ffc97). The
 	// drafter's passes run the GEMMs and the MoE paths over that many rows, of which only the
 	// rank's own draft rows are real. Zero means the drafter launches only its own rows; a figure
 	// below them is read the same way. It must not be negative (Validate).

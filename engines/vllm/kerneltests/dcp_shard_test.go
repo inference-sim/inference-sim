@@ -33,11 +33,11 @@ import (
 // WHAT THE ENGINE DOES, which these tests encode (vllm at 3b3ffc97, single_type_kv_cache_manager.py
 // is under vllm/v1/core/):
 //
-//	tokens divide, bytes per token do not   single_type_kv_cache_manager.py:122-142, :145-167@3b3ffc97
-//	a sliding window is refused outright    single_type_kv_cache_manager.py:1138-1141, :1168@3b3ffc97
+//	tokens divide, bytes per token do not   single_type_kv_cache_manager.py:122-142, 145-167@3b3ffc97
+//	a sliding window is refused outright    single_type_kv_cache_manager.py:1138-1141, 1168@3b3ffc97
 //	recurrent state is never sharded        single_type_kv_cache_manager.py:1918-1927@3b3ffc97
 //	the per-rank length, with striping      attention/backends/utils.py:1277-1290@3b3ffc97
-//	the ag_rs combine, three collectives    attention/ops/dcp.py:463, :498, :1867@3b3ffc97
+//	the ag_rs combine, three collectives    attention/ops/dcp.py:463, 498, 1867@3b3ffc97
 //
 // The fixtures are chosen for their layer kinds, which a probe confirmed: glm5-h200-tp8 is
 // 78 sparse_mla layers, deepseek-v3 is 61 mla, and gpt-oss-120b is the hybrid -- 18 gqa
@@ -394,7 +394,7 @@ func TestDecodeContextParallelWidthComesFromTheResolvedLayout(t *testing.T) {
 // not start. DCP alone is exercised at tp=8 by the tests above, where it is admissible.
 //
 // The backend is STATED, as the canary states it. GLM's model hook would otherwise choose
-// a2a with a replicated query projection (models/config.py:43-50), which is a different
+// a2a with a replicated query projection (models/config.py:204-208@3b3ffc97), which is a different
 // set of collectives; stating ag_rs is what the measured deployment did.
 //
 // Asserted as a matrix of non-interference rather than as figures: PCP must move prefill and

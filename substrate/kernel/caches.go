@@ -255,10 +255,13 @@ func packLayer(i, j int, t cacheTerm) enginefacts.KVCacheLayer {
 // packCaches groups the layers through the rules pack.
 func (k *Kernel) packCaches(layers []enginefacts.KVCacheLayer) (enginefacts.KVCacheGrouping, error) {
 	// No block-stride alignment: the one a V4.1 backend states is the indexer's under
-	// indexer_sparse_logits, off by default (vllm/config/attention.py:89;
-	// vllm/models/deepseek_v41/attention.py:1349-1354@3b3ffc97), and the deployment cannot state it.
+	// indexer_sparse_logits (vllm/models/deepseek_v41/attention.py:1355@3b3ffc97), and the deployment
+	// cannot state it. KNOWN gap: at the pin the default None turns it on for SM90 and supported
+	// SM100 configurations (vllm/config/attention.py:128-136@3b3ffc97, resolved at
+	// vllm/model_executor/models/config.py:967-968@3b3ffc97), so this leaves out an alignment the
+	// engine applies by default there.
 	// The deployment's K sizes a compressor ring as the engine does, max(8, the power of
-	// two above K + 1) rows (vllm/models/deepseek_v41/compressor.py:147-149), which the
+	// two above K + 1) rows (vllm/models/deepseek_v41/compressor.py:252-254@3b3ffc97), which the
 	// graph's fixed entry count states only for K below 7.
 	spec := k.numSpecTokens()
 	return k.groupingAnswer(enginefacts.KVCacheGroupsInput{
@@ -363,12 +366,12 @@ func (k *Kernel) cacheFixedBytes() float64 {
 }
 
 // cacheAdmissionBytes is what the bounded caches reserve for a request at the engine's
-// admission cap: each window ring at max_admission_blocks_per_request for the startup
-// sizing's max_in_flight_tokens and extra_retained_tokens (vllm/v1/kv_cache_interface.py:
-// 840-866), which the runtime admission gate clamps a request's reservation to
-// (vllm/v1/core/single_type_kv_cache_manager.py:216-229), and which the engine's own
-// capacity figure divides by (get_kv_cache_capacity, vllm/v1/core/kv_cache_utils.py:
-// 2444-2471).
+// admission cap: each window ring at max_admission_blocks for the startup
+// sizing's max_in_flight_tokens and extra_retained_tokens (SlidingWindowManager,
+// vllm/v1/core/single_type_kv_cache_manager.py:1101-1128@3b3ffc97), which the runtime admission
+// gate clamps a request's reservation to (vllm/v1/core/single_type_kv_cache_manager.py:326-338@3b3ffc97),
+// and which the engine's own capacity figure divides by (get_kv_cache_capacity,
+// vllm/v1/core/kv_cache_utils.py:1191-1199@3b3ffc97).
 func (k *Kernel) cacheAdmissionBytes() float64 {
 	return k.boundedBytes(k.heldPages(func(h plan.WindowHold) int {
 		if k.speculating {

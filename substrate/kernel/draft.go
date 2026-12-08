@@ -300,9 +300,9 @@ func (k *Kernel) priceDraft(b kernel.Batch, s *stepShape,
 
 // draftHasOwnGraphs is whether the drafter runs under its own CUDA graph manager rather than
 // inside the target's forward. A parallel-block drafter does: DSpark subclasses DFlash
-// (vllm/v1/worker/gpu/spec_decode/dspark/speculator.py:22-23, 40), whose speculator builds a
-// DFlashCudaGraphManager of its own (dflash/speculator.py:126-150; dflash/cudagraph.py:75@3b3ffc97)
-// and replays it apart from the target's step (:506-507).
+// (vllm/v1/worker/gpu/spec_decode/dspark/speculator.py:48, 54@3b3ffc97), whose speculator builds a
+// DFlashCudaGraphManager of its own (dflash/speculator.py:165-193@3b3ffc97; dflash/cudagraph.py:75@3b3ffc97)
+// and replays it apart from the target's step (dflash/speculator.py:707-709@3b3ffc97).
 //
 // COVERAGE LIMIT: an autoregressive drafter (MTP, EAGLE) is charged under the target's
 // graph mode and ceiling, as before; its own capture under Model Runner V2 is not modelled.
@@ -315,17 +315,19 @@ func (k *Kernel) draftHasOwnGraphs() bool {
 // the drafter's own graphs.
 //
 // Its manager captures FULL graphs only, FULL_DECODE_ONLY when the target's decode mode is
-// FULL and NONE otherwise -- "PIECEWISE cudagraphs are not supported for dflash"
-// (dflash/speculator.py:126-150) -- over the same capture sizes, each rounded to its own
+// FULL and the draft attention supports uniform-batch graphs (and the drafter is neither
+// context-KV-only nor a replicated PCP draft), NONE otherwise -- "PIECEWISE cudagraphs are
+// not supported for dflash" (dflash/speculator.py:165-193@3b3ffc97) -- over the same capture sizes, each rounded to its own
 // uniform query width, num_query_per_req, which is num_speculative_tokens for DSpark's
-// anchor-as-first layout (dspark/speculator.py:51-55) and is the positions priceDraft runs.
+// anchor-as-first layout (num_query_tokens with sample_from_anchor set, dflash/config.py:105-107@3b3ffc97) and is the positions priceDraft runs.
 // So its ceiling is its own, the largest capture size rounded up to K that stays within the
 // capture ceiling and max_num_seqs (uniformCaptureTokens; _init_candidates,
-// cudagraph_utils.py:313-327): at K = 5 under a 64-token capture the target's 6-token
+// gpu/cudagraph_utils.py:330-354@3b3ffc97): at K = 5 under a 64-token capture the target's 6-token
 // decode rows graph up to 10 requests and the drafter's 5-token rows up to 12, and under a
 // 512-token one up to 100, not 102, as 512 rounds to 515 and is dropped. Every request in the
-// batch is drafted (num_query_tokens = num_reqs x num_query_per_req, :363) and dispatched on
-// that count (:448-458); past every captured size it runs eagerly (_generate_draft, :509-517).
+// batch is drafted (num_query_tokens = num_reqs x num_query_per_req, dflash/speculator.py:542@3b3ffc97) and dispatched on
+// that count (dflash/speculator.py:652-662@3b3ffc97); past every captured size it runs eagerly
+// (_generate_draft, dflash/speculator.py:710-722@3b3ffc97).
 //
 // A replay is one graph replay, which also covers the context rows of one verify per request
 // (_num_graph_context_tokens, :309-311); a step scheduling more target tokens than that --
@@ -514,7 +516,7 @@ func (k *Kernel) liftStepTerms(c *resolve.Coefficients, g *model.Graph) error {
 	// -- and, on V4.1 with its tables in host memory, each Engram layer's prefetch start and
 	// finish (Engram._start_prefetch, _finish_prefetch,
 	// vllm/models/deepseek_v41/common/engram.py:1819-1846@3b3ffc97). EngramBatch, which stages
-	// every layer's rows of DP-sharded tables in one region a step instead (engram.py:1583-1690,
+	// every layer's rows of DP-sharded tables in one region a step instead (engram.py:1583-1701@3b3ffc97,
 	// chosen at deepseek_v41/nvidia/model.py:1041-1051@3b3ffc97), is built only when every
 	// Engram wkv takes FlashInfer's or Torch's MXFP8 linear kernel (can_fuse_query_quant,
 	// vllm/models/deepseek_v41/common/ops/query_quant.py:148-171@3b3ffc97). The one Engram

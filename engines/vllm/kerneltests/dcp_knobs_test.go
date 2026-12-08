@@ -82,9 +82,9 @@ func scaleFloors(sets []*coefficient.Set, primitive string, factor float64) []*c
 // PCP row is glm5 because PCP with DCP runs only on DSA sparse-MLA layers
 // (resolveContextParallel); deepseek-v3's plain MLA refuses it.
 //
-//	ag_rs, pcp off   reduce-scatter                  (cp_lse_ag_out_rs, dcp.py:493)
-//	a2a,   pcp off   all-to-all, and no reduce-scatter (dcp_a2a_lse_reduce, :939-1010)
-//	ag_rs, pcp on    neither: it all-reduces instead  (cp_lse_ag_out_ar, :526; :1525-1531)
+//	ag_rs, pcp off   reduce-scatter                  (cp_lse_ag_out_rs, dcp.py:498@3b3ffc97)
+//	a2a,   pcp off   all-to-all, and no reduce-scatter (dcp_a2a_lse_reduce, dcp.py:1027-1126@3b3ffc97)
+//	ag_rs, pcp on    neither: it all-reduces instead  (cp_lse_ag_out_ar, dcp.py:530, 1799-1805@3b3ffc97)
 //
 // A step whose combine launches the primitive must rise; one that does not must not move
 // at all. Decode only -- the combine is a decode-row collective -- and a prefill step is
@@ -310,7 +310,7 @@ func TestA2AIsRefusedAlongsidePCP(t *testing.T) {
 //
 // It takes effect only on a latent layer with dcp > 1 and pcp <= 1
 // (vllm/model_executor/models/deepseek_v2.py:1012-1016@3b3ffc97); there it costs a
-// projection built over tp/dcp ranks instead of tp (linear.py:632-659), which this kernel
+// projection built over tp/dcp ranks instead of tp (layers/linear.py:657-684@3b3ffc97), which this kernel
 // does not price, so it refuses rather than crediting the skipped gather alone. Everywhere
 // else the request changes nothing and must change nothing here.
 func TestAReplicatedQueryIsRefusedOnlyWhereItWouldTakeEffect(t *testing.T) {
@@ -549,8 +549,8 @@ func TestAFullAttentionDCPLayerCombinesEveryRowWhenContextIsRead(t *testing.T) {
 
 // A LATENT PREFILL READS ITS SHARDED CONTEXT BACK IN CHUNKS. The MHA prefill path attends
 // the whole context, so the group all-gathers each rank's shard of it, one all-gather per
-// workspace-sized chunk (vllm/model_executor/layers/attention/mla_attention.py:3090-3104,
-// workspace :2297-2320). deepseek-v3's fixture states max_model_len 32768, so a chunk is
+// workspace-sized chunk (vllm/model_executor/layers/attention/mla_attention.py:3465-3479@3b3ffc97,
+// workspace mla_attention.py:2615-2638@3b3ffc97). deepseek-v3's fixture states max_model_len 32768, so a chunk is
 // min(max(8 x 32768, ...), 65536) = 65,536 context tokens.
 //
 // Chunks pack consecutive context-reading prefills (plan_mla_context_chunks, :1922-1990),
@@ -612,7 +612,7 @@ func TestALatentPrefillGathersItsContextOnceAChunk(t *testing.T) {
 		{"three 30k contexts overflow one 65,536-token chunk", 0,
 			[]req{{256, 30000}, {256, 30000}, {256, 30000}}, 2},
 		// 130,000 tokens fit two chunks only if the overflowing request is split across
-		// them, as plan_mla_context_chunks does (mla_attention.py:1966-1975); starting a new
+		// them, as plan_mla_context_chunks does (mla_attention.py:2272-2281@3b3ffc97); starting a new
 		// chunk for each whole request that overflows would take three.
 		{"the overflowing request is split", 0, []req{{256, 30000}, {256, 30000},
 			{256, 30000}, {256, 30000}, {256, 10000}}, 2},

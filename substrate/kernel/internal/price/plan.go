@@ -535,8 +535,8 @@ type Adder interface {
 // engine's width. The default allgather_reducescatter backend (vllm/config/parallel.py:202)
 // quantizes the hidden state before gathering it -- moe_kernel_quantize_input in
 // _quantize_and_setup_dispatch, vllm/model_executor/layers/fused_moe/prepare_finalize/
-// naive_dp_ep.py:16-51 -- and gathers per-token or per-block scales beside it (a static
-// scalar scale is not gathered, :46-50), unless the experts kernel
+// naive_dp_ep.py:28-63@3b3ffc97 -- and gathers per-token or per-block scales beside it (a static
+// scalar scale is not gathered, naive_dp_ep.py:58-62@3b3ffc97), unless the experts kernel
 // quantizes its own input (expects_unquantized_inputs, modular_kernel.py:651-658@3b3ffc97). Which
 // experts kernel serves a layer is chosen per quantization method and platform, and this
 // kernel does not model that choice, so it cannot tell a 1-byte (fp8) or half-byte (fp4)
@@ -777,7 +777,7 @@ func planNodes(section string, nodes []model.Node, em Emitter, o PlanOptions,
 	// it, so its all-to-all carries latent rows: Nemotron-H passes the projection as
 	// routed_input_transform and builds FusedMoE at moe_latent_size
 	// (vllm/model_executor/models/nemotron_h.py:155-158, 232-252@3b3ffc97; applied before
-	// dispatch, fused_moe/runner/moe_runner.py:714-722), and Muse Spark pools to
+	// dispatch, fused_moe/runner/moe_runner.py:766-775@3b3ffc97), and Muse Spark pools to
 	// moe_hidden_size before its experts (MuseSpark1xMoE, vllm/models/muse_spark/nvidia/
 	// model.py:498-505, 672-676, 1039-1045@3b3ffc97). Read off every node first, so the order
 	// the graph states the All2All and the GroupedGEMM in does not matter.

@@ -211,8 +211,8 @@ func TestAZeroMemoryUtilizationIsRefusedNotDefaulted(t *testing.T) {
 // stream); one captured on an earlier stage is relayed out of the receive slot the stage
 // allocated at the model dtype and the hidden width (PPHandler.allocate_intermediate_tensors,
 // vllm/v1/worker/gpu/pp_utils.py:169-209@3b3ffc97, called with model_config.dtype at
-// gpu/model_runner.py:596-601@3b3ffc97, copied in at pp_utils.py:290-292, relayed as received at
-// :144-167), so it crosses at one hidden-width activation.
+// gpu/model_runner.py:596-601@3b3ffc97, copied in at pp_utils.py:290-292@3b3ffc97, relayed as received at
+// pp_utils.py:144-167@3b3ffc97), so it crosses at one hidden-width activation.
 func TestARelayedAuxStateCrossesAtTheModelDType(t *testing.T) {
 	aux := []int{14, 30, 46, 58, 62}
 	const own, act = 32768.0, 16384.0

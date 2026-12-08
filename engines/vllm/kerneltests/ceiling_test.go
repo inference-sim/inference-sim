@@ -20,7 +20,7 @@ import (
 // up to max_num_seqs (_split_cudagraph_capture_sizes, :2698-2870, with CUDA family 100's
 // defaults, vllm/platforms/cuda.py:640-652; pack.DefaultCUDAGraphCapture), and a step above
 // that runs with no graph, a uniform decode included
-// (vllm/v1/worker/gpu/cudagraph_utils.py:499-529). The fixture's own max_num_seqs, 256, puts
+// (vllm/v1/worker/gpu/cudagraph_utils.py:554-598@3b3ffc97). The fixture's own max_num_seqs, 256, puts
 // it at 512 on h200, which fixes neither the Blackwell figure nor the seqs term; these cases
 // move each:
 //
@@ -95,7 +95,7 @@ func TestTheCaptureCeilingFollowsTheEngineDefault(t *testing.T) {
 // Without the stride it would be priced as two adjacent ranks on one node's NVLink.
 //
 // glm5 states the ag_rs combine here and in the next test: GLM-5's model hook would
-// otherwise choose a2a (vllm/model_executor/models/config.py:43-50), which PCP with DCP
+// otherwise choose a2a (vllm/model_executor/models/config.py:204-208@3b3ffc97), which PCP with DCP
 // refuses (vllm/v1/worker/gpu/pcp_manager.py:215-222@3b3ffc97).
 func TestADCPGroupSitsWhereTheRankLayoutPutsIt(t *testing.T) {
 	k := mustDCPVariant(t, dcpSparseFixture, 8, 2, 2, agRS)
