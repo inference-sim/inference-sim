@@ -156,6 +156,9 @@ type Request struct {
 	// Placeholders is num_output_placeholders: tokens scheduled to be sampled whose output
 	// has not returned yet (async scheduling only).
 	Placeholders int
+	// placeholderSteps is num_output_placeholder_steps (vllm/v1/request.py:176@3b3ffc97): the
+	// in-flight steps that added placeholders.
+	placeholderSteps int
 	// gone is set when the scheduler drops the request from its table (freeBlocks).
 	gone bool
 	// numStale is num_stale_output_tokens: the in-flight tokens a preemption made stale,
@@ -662,11 +665,11 @@ func (s *Scheduler) ScheduleThrottled(throttle bool) Output {
 	draftSlots := s.cfg.Spec.DraftSlots
 	k := s.cfg.Spec.NumTokens
 	prefillScheduled := false
-	// drafts_needed (scheduler.py:731-734@4ba787ec): whether a request this step schedules can
-	// use the drafts proposed after it. It stays set if that request is preempted later in the
-	// step. It starts as not can_skip_drafts: only a drafter with its own forward pass, on the V2
-	// model runner, skips (:316-321).
-	canSkipDrafts := s.cfg.Spec.Lookahead > 0 && s.cfg.UseV2ModelRunner
+	// drafts_needed (vllm/v1/core/sched/scheduler.py:787-789@3b3ffc97): whether a request this
+	// step schedules can use the drafts proposed after it. It stays set if that request is
+	// preempted later in the step. It starts as not can_skip_drafts: only a drafter with its own
+	// forward pass, which reserves lookahead slots, skips (:367-370@3b3ffc97).
+	canSkipDrafts := s.cfg.Spec.Lookahead > 0
 	draftsNeeded := !canSkipDrafts
 
 	// The long-prefill cap applies only with chunked prefill on, and is waived when one
@@ -1068,6 +1071,7 @@ func (s *Scheduler) ScheduleThrottled(throttle bool) Output {
 			// step samples, and the drafts it verifies, are placeholders until the output
 			// returns.
 			r.Placeholders += 1 + len(out.SpecDecode[id])
+			r.placeholderSteps++ // async_scheduler.py:48@3b3ffc97
 			// The next step's drafts are num_spec_tokens_to_schedule placeholders (:28-31,
 			// :48-50): the worker proposes the real ones itself, and EngineCore.post_step
 			// never calls update_draft_token_ids under async scheduling
@@ -1097,8 +1101,14 @@ func (s *Scheduler) ScheduleThrottled(throttle bool) Output {
 // needsNoMoreSteps is _needs_no_more_steps (scheduler.py:3637-3647@3b3ffc97): under async
 // scheduling, the steps in flight already reach max_tokens even if every draft is rejected.
 func (r *Request) needsNoMoreSteps() bool {
-	return r.Placeholders > 0 && r.NumComputed+2-r.Placeholders >= len(r.Prompt)+r.MaxTokens
+	return r.Placeholders > 0 && r.NumComputed+1+r.minInFlightOutput()-r.Placeholders >= len(r.Prompt)+r.MaxTokens
 }
+
+// minInFlightOutput is _min_in_flight_output_tokens (vllm/v1/core/sched/scheduler.py:590-595@3b3ffc97):
+// the output tokens the in-flight steps add even if every draft is rejected, one a step and at
+// least one. num_sampled_tokens_per_step is 1: it is 0 only for pooling and diffusion models
+// (:171-178@3b3ffc97), which this scheduler does not run.
+func (r *Request) minInFlightOutput() int { return max(1, r.placeholderSteps) }
 
 // hasDecodeAwaitingCadence is _has_decode_awaiting_cadence (scheduler.py:3649-3655@3b3ffc97): a
 // running request still needs a decode but waits for its next_decode_eligible_step.
@@ -1115,7 +1125,7 @@ func (s *Scheduler) hasDecodeAwaitingCadence() bool {
 // schedules another step now rather than wait for one in flight.
 func (s *Scheduler) ShouldSchedule() bool { return s.idleStep == 0 && s.HasRequests() }
 
-// draftsUnused is Scheduler._drafts_unused (vllm/v1/core/sched/scheduler.py:502-544@4ba787ec):
+// draftsUnused is Scheduler._drafts_unused (vllm/v1/core/sched/scheduler.py:547-588@3b3ffc97):
 // whether the drafts proposed for r after a step that runs numNew tokens from computed are sure
 // to go unused. They are when the step is a non-final prefill chunk, which samples nothing, or
 // when it samples r's last output token: drafts may all be rejected, so only the output tokens
@@ -1127,8 +1137,8 @@ func draftsUnused(r *Request, computed, numNew int) bool {
 	}
 	minOutput := len(r.Output) + 1
 	if r.Placeholders > 0 {
-		// Async scheduling: a step that samples is still in flight and adds one more.
-		minOutput++
+		// Async scheduling: steps that sample are still in flight.
+		minOutput += r.minInFlightOutput()
 	}
 	return minOutput >= r.MaxTokens
 }
@@ -1204,6 +1214,7 @@ func (s *Scheduler) preempt(r *Request) {
 	r.dropStale = s.requiresKVDelivery || (r.dropStale && r.numStale > 0)
 	r.numStale = r.numInFlight
 	r.Placeholders = 0
+	r.placeholderSteps = 0 // scheduler.py:1993-1994@3b3ffc97
 	r.NumPreemptions++
 	delete(s.inflight, r)
 	s.waiting.prepend(r)
@@ -1282,6 +1293,11 @@ func (s *Scheduler) update(out Output, tokensOf func(i int, id string) []int64, 
 			continue
 		}
 		toks := tokensOf(i, id)
+		if !stale && r.placeholderSteps > 0 && (len(toks) > 0 || len(out.SpecDecode[id]) > 0) {
+			// Not a prefill chunk, so this step added placeholders
+			// (vllm/v1/core/sched/scheduler.py:2654-2658@3b3ffc97).
+			r.placeholderSteps--
+		}
 		if drafts := out.SpecDecode[id]; len(drafts) > 0 && len(toks) > 0 && !stale {
 			// A stale rejection count predates the preemption's rollback (:2118-2128).
 			rejected := len(drafts) - max(len(toks)-1, 0)
