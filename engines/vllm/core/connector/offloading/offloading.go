@@ -1170,10 +1170,10 @@ func (s *Scheduler) sortedReqIDs() []string {
 	return out
 }
 
-// offloadable is RequestOffloadState.num_offloadable_tokens (offloading/state.py:423-438@3b3ffc97),
-// without its cap at the hashed tokens (len(block_hashes) * tokens_per_hash).
+// offloadable is RequestOffloadState.num_offloadable_tokens (offloading/state.py:422-438@3b3ffc97):
+// only hashed tokens can be keyed, and a drafter's hash lookahead makes the hashes lag the tokens.
 func (s *Scheduler) offloadable(r *sched.Request, computed int) int {
-	n := min(computed, r.NumTokens())
+	n := min(computed, r.NumTokens(), len(r.BlockHashes())*s.cfg.TokensPerHash)
 	if st := s.reqs[r.ID]; st != nil && st.maxOffload >= 0 {
 		n = min(n, st.maxOffload)
 	}
