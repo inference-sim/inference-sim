@@ -41,7 +41,10 @@ type stepShape struct {
 	// logitsRows is the rows the LM head runs over: every decode row, and one per prefill
 	// request, its last scheduled token (input_batch.logits_indices,
 	// vllm/v1/worker/gpu/model_runner.py:1767-1768@3b3ffc97).
-	logitsRows                      float64
+	logitsRows float64
+	// pcpLocalDecodeTokens is the decode rows this rank computes when the decodes are sharded
+	// over the prefill-context-parallel ranks, zero otherwise; their KV is gathered too.
+	pcpLocalDecodeTokens            int
 	prefills                        []prefillShape
 	prefillRequests, decodeRequests int
 	decodeTokens, prefillTokens     int
@@ -101,6 +104,18 @@ func (k *Kernel) shapeOf(b kernel.Batch) stepShape {
 	// loses -- tracked as a DELTA rather than by re-summing the batch, so a request the
 	// loop below skips keeps contributing exactly what it contributed before.
 	var prefillTokens, withheldByPCP int
+	// Under prefill-context parallelism without decode-context parallelism vLLM shards the
+	// decode requests over the PCP ranks: the n-th decode of the step (counting decodes only)
+	// runs on rank n mod pcp alone (_iter_rank_chunks, vllm/v1/worker/gpu/pcp_manager.py:292-300,
+	// on when pcp > 1 and dcp == 1, ParallelConfig.pcp_shard_decode_requests,
+	// vllm/config/parallel.py:837-849@3b3ffc97; vLLM 8486f1ebfe). Rank 0 owns the most,
+	// ceil(n / pcp), so this rank is rank 0: a decode it does not own runs none of its terms
+	// here. The LM head and sampling still run every row, on the hidden states gathered back
+	// (restore_for_sampling, pcp_manager.py:895-904@3b3ffc97), so the logits rows stay the
+	// batch's. pcpLocalDecodeTokens is the decode rows this rank computes, whose new KV it
+	// all-gathers with the prefill's (pcp.py:38-42@3b3ffc97).
+	shardDecodes := k.layout.PCP > 1 && k.layout.DCP <= 1
+	var decodeOrdinal, pcpLocalDecodeTokens, globalDecodeTokens int
 	for i := range b.Reqs {
 		r := &b.Reqs[i]
 		ctx := r.Computed + r.Scheduled
@@ -181,16 +196,25 @@ func (k *Kernel) shapeOf(b kernel.Batch) stepShape {
 			prefills = append(prefills, prefillShape{r.Scheduled, r.Computed})
 			continue
 		}
+		globalDecodeTokens += r.Scheduled
+		if shardDecodes {
+			owner := decodeOrdinal % k.layout.PCP
+			decodeOrdinal++
+			if owner != 0 {
+				withheldByPCP += r.Scheduled
+				continue
+			}
+			pcpLocalDecodeTokens += r.Scheduled
+		}
 		decodeRequests++
 		decodeTokens += r.Scheduled
 		decodeKVTokens += float64(ctx)
 		decodeQueryCtx += float64(r.Scheduled) * float64(ctx)
 		decodeContexts = append(decodeContexts, ctx)
 		decodeRows = append(decodeRows, r.Scheduled)
-		// A decode row is REPLICATED across prefill-context-parallel ranks, not split:
-		// _iter_rank_chunks gives every rank chunk_indices = (0,) for a non-prefilling
-		// request, so each computes the whole one-token query. PCP divides prefill only,
-		// which is why nothing is withheld here.
+		// Alongside decode-context parallelism a decode row is REPLICATED across the PCP
+		// ranks: _iter_rank_chunks gives every rank chunk_indices = (0,) for it
+		// (pcp_manager.py:301-303@3b3ffc97), so nothing is withheld.
 	}
 	// The token count this rank actually runs a forward over: the batch's own count less
 	// whatever the prefill split withheld. Subtracting a delta rather than re-summing the
@@ -252,8 +276,9 @@ func (k *Kernel) shapeOf(b kernel.Batch) stepShape {
 		prefillRequests: prefillRequests, decodeRequests: decodeRequests,
 		decodeTokens: decodeTokens, prefillTokens: prefillTokens,
 		anyContext: anyContext, smDerate: smDerate,
-		logitsRows: float64(decodeTokens + prefillRequests),
-		graphed:    k.stepGraphed(b),
+		logitsRows:           float64(globalDecodeTokens + prefillRequests),
+		pcpLocalDecodeTokens: pcpLocalDecodeTokens,
+		graphed:              k.stepGraphed(b),
 	}
 }
 
@@ -1107,16 +1132,16 @@ func (k *Kernel) priceLayers(layers []price.PlannedLayer, fits [][]gemmFit, kv [
 
 		// Prefill-context parallelism's own collectives, which no model graph emits either.
 		//
-		// A PCP rank computes only its share of a prefill, so it writes only its share of
-		// the new KV. Every rank must still hold the WHOLE cache, because PCP "does not
+		// A PCP rank computes only its share of a prefill (and, without DCP, of the decodes),
+		// so it writes only its share of the new KV. Every rank must still hold the WHOLE cache, because PCP "does not
 		// increase the KV-cache shard count" (vllm/config/parallel.py:256-258@3b3ffc97)
 		// -- that is what distinguishes it from DCP. So the ranks all-gather the cache
-		// inputs they just computed, on the token dimension, carrying PREFILL tokens only:
-		// "Keep replicated decode writes local and gather partitioned prefills"
-		// (vllm/v1/attention/ops/pcp.py:11-52), since a replicated decode row is already
-		// on every rank. See pcpPrefillGathers for what crosses.
-		if s.prefillTokens > 0 && k.layout.PCP > 1 && l.AttnQHeads > 0 {
-			on, cross := k.pcpPrefillGathers(l, s.prefillTokens)
+		// inputs they just computed, on the token dimension: the prefill tokens alone where
+		// the decodes are replicated (alongside DCP), every local token where they are
+		// sharded (_gather_prefill_cache_inputs, vllm/v1/attention/ops/pcp.py:11-66@3b3ffc97).
+		// See pcpPrefillGathers for what crosses.
+		if local := s.prefillTokens + s.pcpLocalDecodeTokens; local > 0 && k.layout.PCP > 1 && l.AttnQHeads > 0 {
+			on, cross := k.pcpPrefillGathers(l, local)
 			onNode += on
 			crossNode += cross
 		}
