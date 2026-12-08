@@ -39,15 +39,20 @@ import (
 // the engine block has and fields.json does not name (allreduce_backend, vLLM's resolved override)
 // maps to none.
 var engineKeys = map[string][]string{
-	"enable_batch_sharded_sampling":             {"enable_batch_sharded_sampling"},
-	"kv_cache_dtype_skip_layers":                {"kv_cache_dtype_skip_layers"},
-	"quantization_config.linear.activation":     {"quantization_config.linear.activation"},
-	"quantization_config.linear.weight":         {"quantization_config.linear.weight"},
-	"quantization_config.moe.activation":        {"quantization_config.moe.activation"},
-	"quantization_config.moe.weight":            {"quantization_config.moe.weight"},
-	"all2all_backend":                           {"all2all_backend"},
-	"disable_custom_all_reduce":                 {"disable_custom_all_reduce"},
-	"allreduce_backend":                         nil,
+	"enable_batch_sharded_sampling":         {"enable_batch_sharded_sampling"},
+	"kv_cache_dtype_skip_layers":            {"kv_cache_dtype_skip_layers"},
+	"quantization_config.linear.activation": {"quantization_config.linear.activation"},
+	"quantization_config.linear.weight":     {"quantization_config.linear.weight"},
+	"quantization_config.moe.activation":    {"quantization_config.moe.activation"},
+	"quantization_config.moe.weight":        {"quantization_config.moe.weight"},
+	"all2all_backend":                       {"all2all_backend"},
+	"disable_custom_all_reduce":             {"disable_custom_all_reduce"},
+	"allreduce_backend":                     nil,
+	"vllm_build":                            nil, // names the vLLM build, no vLLM field (engineconfig.LookupBuild)
+	// Fields of build pr-72024 (vllm/config/cache.py:418-427@6cec31a2), not of the pin's fields.json;
+	// the pin refuses them by name (engineconfig notInVLLM).
+	"draft_kv_pool":                             nil,
+	"draft_kv_pool_cache_fraction":              nil,
 	"cudagraph_mode":                            {"compilation_config.cudagraph_mode"},
 	"enforce_eager":                             {"enforce_eager"},
 	"max_cudagraph_capture_size":                {"max_cudagraph_capture_size", "compilation_config.max_cudagraph_capture_size"},

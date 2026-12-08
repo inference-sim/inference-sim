@@ -20,6 +20,9 @@ var notInVLLM = map[string]string{
 	// vLLM's CLI has no such flag; open vLLM PR 72024 adds it.
 	"draft_kv_pool": "--draft-kv-pool is not a vLLM 3b3ffc97 flag (open vLLM PR 72024 gives the DFlash/DSpark " +
 		"drafter's KV its own block pool); on the pin the drafter's layers share the target's KV groups",
+	// Nor this one, which tunes the pool --draft-kv-pool adds (vllm/config/cache.py:427@6cec31a2).
+	"draft_kv_pool_cache_fraction": "--draft-kv-pool-cache-fraction is not a vLLM 3b3ffc97 flag (open vLLM PR 72024 " +
+		"adds it with --draft-kv-pool; name vllm_build: pr-72024 to run that build)",
 	// AttentionConfig is a @config dataclass with extra="forbid" (vllm/config/attention.py:36-37,
 	// vllm/config/utils.py:72@3b3ffc97), built as AttentionConfig(**dict) (engine/arg_utils.py:889-890),
 	// so vLLM refuses these keys at start-up.
