@@ -168,7 +168,7 @@
   }
  ],
  "provenance": {
-  "blis_vllm_commit": "b04c6dea6e02ed917c8bdf4df0aeb2dcf192c4ec",
+  "blis_vllm_commit": "172bcfeb7e50c6428f5232881bcd812c8b9d3162",
   "kind": "direct",
   "lockfile_sha256": "80a8e7ca785964dad798d5ac56e57434258a2baa60aa56fdd80cc8ca3e608f1a",
   "mock_version": "gpu-mock/15+e58bd69faafe",
@@ -213,11 +213,12 @@
    "oracle/fake_nixl/nixl/__init__.py": "ca247dfae8186f95a1755b77cd056200ab911ca15256299f4bff38ed366cf85d",
    "oracle/fake_nixl/nixl/_api.py": "7faa1f42756519afd3e941720ea5fa023bce86744c0fc665b6b7fb6590b06d3a",
    "oracle/fake_zmq/__init__.py": "d6ec93b43467a27753c7acd006cf72ac83275d8ef41337e80b483b76a7033d53",
+   "oracle/fixed_hash_seed.py": "902b38c45ec4a0e53392ffa05196aaade6ed35d46db902c45f4e092a1030968c",
    "oracle/kv_interfaces.py": "62308b3fc498e6ebf3d94b9ad656a00512c9da2161c6f0462137664224893999",
    "oracle/mocks.json": "6cfbdd50a5b51e07e514075ee12a897572475c2769ebdaac6ed3c8a99d076e7e",
    "oracle/requirements.lock": "94fc11a3d64443100a9e790415b27ce45f86847723a019ffca97f71a57759ef2",
-   "oracle/run_scheduler.py": "911288871554a5eef56cee71a36d4179dfc3aa1018074f47a1304a3207623107",
-   "oracle/run_tiering.py": "2a656e97aa2a3c4f0e9cfcaf4dd1a531cbca9a8b7dfa4bd1dac5f0f9c7aa6a7f",
+   "oracle/run_scheduler.py": "ce77953374bdc08c7d04764cc3dec883dc71c09e8b1a99668714f011d0ec8aa0",
+   "oracle/run_tiering.py": "ce12a71676d078250b1952afbfc5edc0e6040fbab31c19c05951ffe56fac1e75",
    "oracle/scenarios/tiering/p2p-abort-ack-timeout.json": "3986bdabcbdf3303e102d25907d27492d08fa58571a0c72ba7d6f57128577f33"
   },
   "platform": "linux-x86_64",

@@ -434,6 +434,42 @@ func (s *p2pServer) finish(id string) {
 	}
 }
 
+// drainStores is drain_stores (server.py:790-812@3b3ffc97): every round of the ids (nil is every
+// request, in insertion order) withdraws its supply and fails the store jobs no WRITE reads. A
+// round no lookup supplied is a P/D handoff, which cannot resume: its id is reaped. A round with
+// nothing in flight is finalized once it has demand or is such a handoff; an empty lookup round
+// stays for its late fetch. The failed stores are the queued results, which it hands over.
+// reapedPDIDs is a Python set; the port lists it in first-reaped order, which only orders the
+// manager's _reaped_stores.
+func (s *p2pServer) drainStores(ids []string) (stores []storeResult, reapedPDIDs []string) {
+	if ids == nil {
+		ids = s.requests.keys()
+	}
+	reaped := map[string]bool{}
+	for _, id := range ids {
+		st, ok := s.requests.get(id)
+		if !ok {
+			continue
+		}
+		for _, k := range st.outbound.keys() {
+			rnd, _ := st.outbound.get(k)
+			if !rnd.lookupSupplied && !reaped[id] {
+				reaped[id] = true
+				reapedPDIDs = append(reapedPDIDs, id)
+			}
+			rnd.available.clear()
+			rnd.finishing = true
+			s.pendingStoreResults = append(s.pendingStoreResults, s.failUnwrittenRoundJobs(rnd)...)
+			if rnd.inflight == 0 && (rnd.demandReceived || !rnd.lookupSupplied) {
+				s.finalizeCancelled(id, k)
+			}
+		}
+	}
+	stores = s.pendingStoreResults
+	s.pendingStoreResults = nil
+	return stores, reapedPDIDs
+}
+
 // collectResults is collect_results (server.py:814-908@3b3ffc97).
 func (s *p2pServer) collectResults() []storeResult {
 	results := s.timeoutPendingStoreJobs()
