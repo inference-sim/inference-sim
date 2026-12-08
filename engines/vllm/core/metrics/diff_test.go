@@ -157,11 +157,7 @@ func drive(t *testing.T, sc scenario, after func(step int, m *Model)) *Model {
 	if maxLen == 0 {
 		maxLen = c.MaxNumBatchedTokens
 	}
-	var spec sched.Spec
-	if c.Speculative != nil {
-		spec = sched.ResolveSpec(sched.SpecOptions{Method: c.Speculative.Method, NumTokens: c.Speculative.K,
-			ParallelDrafting: c.Speculative.ParallelDrafting, NextnPredictLayers: draftNextnLayers(t, c.Speculative.Draft)})
-	}
+	spec := scenarioSpec(t, sc)
 	s, err := sched.New(sched.Config{
 		Spec: spec, MaxNumSeqs: c.MaxNumSeqs, MaxNumBatchedTokens: c.MaxNumBatchedTokens, BlockSize: c.BlockSize,
 		NumBlocks: c.NumBlocks, MaxModelLen: maxLen, LongPrefillTokenThreshold: c.LongPrefillTokenThreshold,
@@ -549,6 +545,33 @@ func draftNextnLayers(t *testing.T, draft string) int {
 	return c.Layers
 }
 
+// scenarioSpec is the speculative configuration a scenario states, resolved as core/sched's driver
+// resolves it (and oracle/run_metrics.py's vLLM): the zero Spec without a drafter.
+func scenarioSpec(t *testing.T, sc scenario) sched.Spec {
+	t.Helper()
+	c := sc.Config.Speculative
+	if c == nil {
+		return sched.Spec{}
+	}
+	return sched.ResolveSpec(sched.SpecOptions{Method: c.Method, NumTokens: c.K, ParallelDrafting: c.ParallelDrafting,
+		NextnPredictLayers: draftNextnLayers(t, c.Draft), DraftModelType: draftModelType(t, c.Draft)})
+}
+
+// draftModelType is a drafter checkpoint's model_type, "" for none (as core/sched's driver reads
+// it): a minimax_m3_mtp drafter is one module whatever its num_nextn_predict_layers, so its prefill
+// lookahead is 1 (use_multi_module_mtp, vllm/config/speculative.py:2132-2146@3b3ffc97).
+func draftModelType(t *testing.T, draft string) string {
+	t.Helper()
+	if draft == "" {
+		return ""
+	}
+	var c struct {
+		ModelType string `json:"model_type"`
+	}
+	readJSON(t, filepath.Join("..", "..", "oracle", "drafts", draft, "config.json"), &c)
+	return c.ModelType
+}
+
 // adapterID is the lora_int_id the oracle gives an adapter: numbered from 1 in name order.
 func adapterID(sc scenario, name string) int {
 	names := map[string]bool{}
@@ -563,4 +586,35 @@ func adapterID(sc scenario, name string) int {
 	}
 	sort.Strings(sorted)
 	return sort.SearchStrings(sorted, name) + 1
+}
+
+// The metrics driver resolves a drafter as core/sched's driver does. The mtp-4 checkpoint is a
+// minimax_m3_mtp drafter with four nextn layers: vLLM runs it as one module, so its prefill
+// lookahead is 1, not K (use_multi_module_mtp, vllm/config/speculative.py:2132-2146@3b3ffc97).
+// Without the model type the driver reserved K-1 more blocks per prefill and drifted from vLLM's
+// kv_cache_usage_perc (fuzz-5004 of oracle/gen_fuzz.py, step 3). A multi-module drafter keeps K.
+func TestDriverResolvesTheDrafterAsTheSchedulerDriverDoes(t *testing.T) {
+	for _, tc := range []struct {
+		draft string
+		want  int
+	}{{"mtp-4", 1}, {"", 4}} {
+		var sc scenario
+		sc.Config.Speculative = &struct {
+			Method           string `json:"method"`
+			K                int    `json:"num_speculative_tokens"`
+			Draft            string `json:"draft"`
+			ParallelDrafting bool   `json:"parallel_drafting"`
+		}{Method: "mtp", K: 4, Draft: tc.draft}
+		if tc.draft == "" {
+			// A multi-module MTP drafter: four nextn layers and no model type.
+			got := sched.ResolveSpec(sched.SpecOptions{Method: "mtp", NumTokens: 4, NextnPredictLayers: 4}).PrefillLookahead
+			if got != tc.want {
+				t.Errorf("multi-module MTP drafter: prefill lookahead %d, want %d", got, tc.want)
+			}
+			continue
+		}
+		if got := scenarioSpec(t, sc).PrefillLookahead; got != tc.want {
+			t.Errorf("drafter %s: prefill lookahead %d, want %d", tc.draft, got, tc.want)
+		}
+	}
 }
