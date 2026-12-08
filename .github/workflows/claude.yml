@@ -59,9 +59,9 @@ jobs:
             // there is no PR to review — and still the safe side of the one-sided choice.
             const body = context.payload.comment?.body ?? context.payload.issue?.body ?? '';
             const isReview = body.toLowerCase().includes('/blis-pr-review');
-            // `/auto-review` belongs to auto-review.yml, which runs its own agent: 'auto' matches
-            // neither agent job's gate, so neither runs. A body that also names /blis-pr-review
-            // still routes to the review job, the safe side.
+            // `/auto-review` belongs to an external reviewing agent, so no agent job here may start
+            // for it: 'auto' matches neither agent job's gate, so neither runs. A body that also
+            // names /blis-pr-review still routes to the review job, the safe side.
             const isAuto = !isReview && body.toLowerCase().includes('/auto-review');
             core.setOutput('is_review', isAuto ? 'auto' : (isReview ? 'true' : 'false'));
             try {
@@ -182,8 +182,8 @@ jobs:
       # both agent jobs and report-status skip when author_allowed != 'true', posting nothing.
       - name: Gate on the item author's write access
         id: author_gate
-        # `/auto-review` runs no agent here (auto-review.yml gates its own author), so it posts no
-        # refusal either: a maintainer's override there must not meet a refusal from this job.
+        # `/auto-review` runs no agent here (the external reviewing agent gates its own author), so
+        # it posts no refusal either: a maintainer's override there must not meet a refusal here.
         if: steps.check.outputs.allowed == 'true' && steps.check.outputs.is_review != 'auto'
         env:
           GH_TOKEN: ${{ github.token }}
