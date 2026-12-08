@@ -11,6 +11,7 @@ import (
 	"reflect"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -1493,6 +1494,53 @@ func TestDeepseekV41SparsePagesMatchSource(t *testing.T) {
 		for family, tokens := range map[int]int{9: 64, 10: 128} {
 			if b, _, ok := p.Paging(enginefacts.ArchDeepseekV41, family, cache); !ok || b != tokens {
 				t.Errorf("the pack pages V4.1's %s cache %d tokens on family %d, the engine %d", cache, b, family, tokens)
+			}
+		}
+	}
+}
+
+// The one-sided "auto" rule (pack.OneSidedAll2All, ResolveAll2AllBackend) is the pin's: the
+// supported top_k set and the conditions of the two resolution steps are still in the source.
+func TestOneSidedAll2AllMatchSource(t *testing.T) {
+	root := vllmSource(t)
+	o := Pack().OneSidedAll2All
+	topK := make([]int, 0, len(o.SupportedTopK))
+	for k := range o.SupportedTopK {
+		topK = append(topK, k)
+	}
+	sort.Ints(topK)
+	parts := make([]string, len(topK))
+	for i, k := range topK {
+		parts[i] = strconv.Itoa(k)
+	}
+	vllmPy := readSource(t, root, "vllm", "config", "vllm.py")
+	parallelPy := readSource(t, root, "vllm", "config", "parallel.py")
+	for file, wants := range map[string][]string{
+		"vllm/config/vllm.py": {
+			"_ONE_SIDED_SUPPORTED_TOP_K = frozenset({" + strings.Join(parts, ", ") + "})",
+			`if quantization == "modelopt_fp4":`,
+			`if quantization == "fp8" and quant_cfg.get("weight_block_size") == [128, 128]:`,
+			"if model_config.dtype in (torch.bfloat16, torch.float16):",
+			`if self.lora_config is not None:`,
+			`if moe_backend != "auto":`,
+			"self._maybe_fall_back_from_auto_one_sided_all2all()",
+		},
+		"vllm/config/parallel.py": {
+			"if not config.enable_expert_parallel or config.enable_elastic_ep:",
+			"config.nnodes == 1",
+			"and config.data_parallel_size_local in (0, config.data_parallel_size)",
+			"return current_platform.is_device_capability_family(100)",
+			`requested = "` + o.Backend + `"`,
+			"self.all2all_backend = _resolve_all2all_backend(self)",
+		},
+	} {
+		src := vllmPy
+		if file == "vllm/config/parallel.py" {
+			src = parallelPy
+		}
+		for _, w := range wants {
+			if !strings.Contains(src, w) {
+				t.Errorf("%s no longer contains %q: the one-sided all2all rule may no longer be the engine's", file, w)
 			}
 		}
 	}

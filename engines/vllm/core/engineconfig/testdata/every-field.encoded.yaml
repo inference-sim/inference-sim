@@ -40,6 +40,7 @@ language_model_only: true
 cpu_offload_gb: 4
 max_model_len: auto
 kv_cache_memory_bytes: 123456789
+enable_extensible_kv_cache: false
 prefix_match_unit: 16
 prefix_cache_retention_interval: 3
 kv_events_config:

@@ -24,6 +24,12 @@ type resolvedEngine struct {
 	// gpu_memory_utilization, max_num_seqs, max_num_batched_tokens and block_size for a pool of the
 	// pin (vllm.Version), and nothing for another release.
 	sources map[string]string
+	// extensible is the resolved enable_extensible_kv_cache: the KV cache is sized from measured
+	// memory (KVMemory). It is kept beside the engine block, which stays as stated, and reported
+	// in sources.
+	extensible bool
+	// extensibleErr is vLLM's refusal of a stated enable_extensible_kv_cache, nil when it resolves.
+	extensibleErr error
 	// blockSizeErr is why an unstated block_size is not resolved, naming inference-sim/inference-sim#2425; nil when
 	// it is stated or resolved.
 	blockSizeErr error
@@ -48,8 +54,20 @@ type resolvedEngine struct {
 func resolveEngine(in latencykernel.Inputs, e engineconfig.Engine) resolvedEngine {
 	r := resolvedEngine{engine: e}
 	release := in.Scenario.EngineRelease()
-	if d, ok := vllm.DefaultMemoryUtilization(release); ok {
-		r.sources = map[string]string{"gpu_memory_utilization": vllm.SourceStated}
+	if _, ok := vllm.DefaultMemoryUtilization(release, false); ok {
+		// enable_extensible_kv_cache first: an unstated gpu_memory_utilization is resolved by it
+		// (resolved_gpu_memory_utilization, vllm/config/cache.py:494-500@3b3ffc97), and with it on
+		// the KV budget is sized from measured memory (KVMemory).
+		ext, err := vllm.ResolveExtensibleKVCache(vllm.ExtensibleKVCacheInput{
+			Stated:             e.EnableExtensibleKVCache,
+			KVCacheMemoryBytes: e.KVCacheMemoryBytes != nil,
+			Connectors:         poolConnectors(in.Deployment, in.PoolIndex),
+		})
+		r.extensibleErr = err
+		on := ext.On
+		r.extensible = on
+		r.sources = map[string]string{"gpu_memory_utilization": vllm.SourceStated, "enable_extensible_kv_cache": ext.Source}
+		d, _ := vllm.DefaultMemoryUtilization(release, on)
 		if e.GPUMemoryUtilization == 0 {
 			// 0 reads as unstated: the field is a number with omitempty, and the schema says
 			// "0 means unset" (core/engineconfig/validate.go:65). A negative value or one above 1
@@ -200,8 +218,9 @@ func resolveBlockSizeWith(resolve func(vllm.BlockSizeInput) (vllm.BlockSize, err
 // numbers would not reveal it: a scheduler admitting 512 sequences while the kernel priced a
 // 256-sequence engine.
 //
-// For a pool of the pin (vllm.Version) an unstated gpu_memory_utilization is vLLM's default,
-// 0.92 (memoryUtilizationDefaults), an unstated max_num_seqs or max_num_batched_tokens is vLLM's
+// For a pool of the pin (vllm.Version) an unstated gpu_memory_utilization is vLLM's default for the
+// sizing mode, 1.0 with the extensible KV cache and 0.92 without (memoryUtilizationDefaults), the
+// extensible KV cache is resolved (core/vllm ResolveExtensibleKVCache), an unstated max_num_seqs or max_num_batched_tokens is vLLM's
 // own default for the GPU (resolveEngine), and EngineSources says which values were stated. An
 // unstated block_size is vLLM's own too, for the models, GPUs and KV dtypes the block-size oracle
 // resolves (core/vllm.ResolveBlockSize); for any other it is refused, naming why and
@@ -213,6 +232,9 @@ func resolveBlockSizeWith(resolve func(vllm.BlockSizeInput) (vllm.BlockSize, err
 // a scenario, not part of the problem it states, so the error text says "deployment".
 func (m *Model) Engine() (engineconfig.Engine, error) {
 	e := m.resolved.engine
+	if m.resolved.extensibleErr != nil {
+		return e, m.resolved.extensibleErr
+	}
 	if e.BlockSize <= 0 {
 		if m.resolved.blockSizeErr != nil {
 			return e, fmt.Errorf("kernelmodel: deployment %w", m.resolved.blockSizeErr)
@@ -291,4 +313,21 @@ func architectureOf(g *model.Graph) string {
 		return v0_35.ArchGlmMoeDsa
 	}
 	return ""
+}
+
+// poolConnectors are the kv_connector names pool i runs: its P/D connector, and the
+// OffloadingConnector its offload tier replaces kv_connector with (kv_offloading_size,
+// vllm/config/vllm.py:1279-1304@3b3ffc97).
+func poolConnectors(d *deployment.Deployment, i int) []string {
+	if d == nil {
+		return nil
+	}
+	var out []string
+	if t := d.PoolPDTransfer(i); t != nil && t.Connector != "" {
+		out = append(out, t.Connector)
+	}
+	if d.PoolOffload(i) != nil {
+		out = append(out, "OffloadingConnector")
+	}
+	return out
 }
