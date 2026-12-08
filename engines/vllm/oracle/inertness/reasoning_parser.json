@@ -2,7 +2,7 @@
  "field": "reasoning_parser",
  "kind": "named",
  "release": "0.35.0+3b3ffc977c2a 3b3ffc977c2acdaebfd3b02ac61ad88584266408",
- "claim": "Reviewed static fact, not a run of vLLM's code: the serving process names reasoning_parser only at the sites listed. At start-up EngineArgs copies it into structured_outputs_config and reasoning_config (vllm/engine/arg_utils.py:2264-2265,3196-3200), VllmConfig resolves the reasoning token ids from it (vllm/config/reasoning.py:69-95, called at vllm/config/vllm.py:2396), and the structured-output manager loads its class (vllm/v1/structured_output/__init__.py:104-110@3b3ffc97). In the engine core the parser acts only for a request with a structured-output request (_get_reasoner, :116-129) or a thinking-token budget (v1/worker/gpu/sample/thinking_budget.py:82-96); for any other request it does nothing, and Ergo's strict-thinking logits processor is added by the tokenizer mode, not by this flag (vllm/model_executor/models/config.py:1002-1009). The API server uses it to split reasoning from content in a response. Each load site parses the flag or resolves the configuration at start-up (EngineArgs, VllmConfig, the CLI of the Rust front end), each test site is test code the serving binary does not build, and each frontend site is the API server (vllm/entrypoints, vllm/parser, vllm/renderers, the Rust front end), which parses a response's text for the client or prepares a request before it reaches the engine core. Scope of the claim: a request that carries no tools, no structured-output parameters and no thinking budget, as every simulated request is. The Ergo recipe states ergo (recipes/models/Amazon-FMR/Ergo.yaml@3b3ffc97). Pinned by core/rulepack/v0_35 TestToolAndReasoningParsersMatchSource.",
+ "claim": "Reviewed static fact, not a run of vLLM's code: the serving process names reasoning_parser only at the sites listed. At start-up EngineArgs copies it into structured_outputs_config and reasoning_config (vllm/engine/arg_utils.py:2264-2265,3196-3200), VllmConfig resolves the reasoning token ids from it (vllm/config/reasoning.py:69-95, called at vllm/config/vllm.py:2396), and the structured-output manager loads its class (vllm/v1/structured_output/__init__.py:104-110@3b3ffc97). In the engine core the parser acts only for a request with a structured-output request (_get_reasoner, :116-129) or a thinking-token budget (v1/worker/gpu/sample/thinking_budget.py:82-96); for any other request it does nothing, and Ergo's strict-thinking logits processor is added by the tokenizer mode, not by this flag (vllm/model_executor/models/config.py:1002-1009). The API server uses it to split reasoning from content in a response. Each load site parses the flag or resolves the configuration at start-up (EngineArgs, VllmConfig, the CLI of the Rust front end), each test site is test code the serving binary does not build, and each frontend site is the API server (vllm/entrypoints, vllm/parser, vllm/renderers; the Rust chat and server crates and the control API's control.proto, whose ModelInfo reply (GetModelInfo, rust/src/server/src/grpc/control.rs:239-250) reports the parser names to a client), which builds the server at start-up or parses a response's text for the client, and hands the engine core nothing; each structured_output site passes reasoning_ended, reasoning_parser_kwargs or a structural tag toward the engine core, which keeps them only on a request that carries structured outputs (vllm/v1/request.py:97-101, the gate each such site names). The Rust front end sends reasoning_ended None (rust/src/chat/src/lib.rs:261). No Rust crate that talks to the engine core (engine-core-client, mm-cache, mock-engine) names these fields; managed-engine passes --reasoning-parser to the Python engine it launches, a load site. Scope of the claim: a request that carries no tools, no structured-output parameters and no thinking budget, as every simulated request is. The Ergo recipe states ergo (recipes/models/Amazon-FMR/Ergo.yaml@3b3ffc97). Pinned by core/rulepack/v0_35 TestToolAndReasoningParsersMatchSource.",
  "argument": "reviewed_static_fact",
  "names": [
   "reasoning_parser"
@@ -385,13 +385,23 @@
     "file": "vllm/entrypoints/openai/responses/serving.py",
     "line": 470,
     "text": "and context.response_parser.reasoning_parser is not None",
-    "role": "frontend"
+    "role": "structured_output",
+    "gate": {
+     "file": "vllm/v1/request.py",
+     "line": 97,
+     "text": "if self.structured_output_request is not None:"
+    }
    },
    {
     "file": "vllm/entrypoints/openai/responses/serving.py",
     "line": 485,
     "text": "context.response_parser.reasoning_parser.prepare_structured_tag(",
-    "role": "frontend"
+    "role": "structured_output",
+    "gate": {
+     "file": "vllm/entrypoints/openai/responses/serving.py",
+     "line": 477,
+     "text": "struct_out := sampling_params.structured_outputs,"
+    }
    },
    {
     "file": "vllm/entrypoints/openai/chat_completion/serving.py",
@@ -415,13 +425,23 @@
     "file": "vllm/entrypoints/openai/chat_completion/serving.py",
     "line": 238,
     "text": "if parser is not None and parser.reasoning_parser is not None:",
-    "role": "frontend"
+    "role": "structured_output",
+    "gate": {
+     "file": "vllm/v1/request.py",
+     "line": 97,
+     "text": "if self.structured_output_request is not None:"
+    }
    },
    {
     "file": "vllm/entrypoints/openai/chat_completion/protocol.py",
     "line": 668,
     "text": "if parser is not None and parser.reasoning_parser is not None:",
-    "role": "frontend"
+    "role": "structured_output",
+    "gate": {
+     "file": "vllm/v1/request.py",
+     "line": 97,
+     "text": "if self.structured_output_request is not None:"
+    }
    },
    {
     "file": "vllm/engine/arg_utils.py",
@@ -1827,7 +1847,7 @@
     {
      "file": "vllm/entrypoints/openai/chat_completion/protocol.py",
      "line": 668,
-     "role": "frontend"
+     "role": "structured_output"
     },
     {
      "file": "vllm/entrypoints/openai/chat_completion/serving.py",
@@ -1847,7 +1867,7 @@
     {
      "file": "vllm/entrypoints/openai/chat_completion/serving.py",
      "line": 238,
-     "role": "frontend"
+     "role": "structured_output"
     },
     {
      "file": "vllm/entrypoints/openai/responses/serving.py",
@@ -1862,12 +1882,12 @@
     {
      "file": "vllm/entrypoints/openai/responses/serving.py",
      "line": 470,
-     "role": "frontend"
+     "role": "structured_output"
     },
     {
      "file": "vllm/entrypoints/openai/responses/serving.py",
      "line": 485,
-     "role": "frontend"
+     "role": "structured_output"
     },
     {
      "file": "vllm/model_executor/models/config.py",
