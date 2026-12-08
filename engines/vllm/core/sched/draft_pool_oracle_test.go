@@ -29,7 +29,7 @@ const overlayGoldenDir = "testdata/golden-overlay-72024"
 // _private_pool_num_blocks gave (vllm/v1/core/kv_cache_planning.py:647-694@6cec31a2, recorded as
 // kv_private_pools) equals kv.DraftPool.NumBlocks on the scenario's drafter group. A scenario
 // whose trace is not yet recorded is skipped by name.
-func TestDraftKVPoolSizeAgainstVLLM(t *testing.T) {
+func TestDraftKVPoolDifferentialAgainstVLLM(t *testing.T) {
 	scenarios, err := filepath.Glob("../../oracle/scenarios/overlay-72024/*.json")
 	if err != nil || len(scenarios) == 0 {
 		t.Fatalf("no build pr-72024 oracle scenarios (%v)", err)
