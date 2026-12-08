@@ -11,8 +11,8 @@ import (
 
 // A dense layer's MLP output is reduced by plain tensor parallelism, whatever the engine does to
 // an MoE's input. Whether the MoE input is sequence-parallel is decided by
-// ParallelConfig.use_sequence_parallel_moe (vllm/config/parallel.py:980-1004 at vLLM
-// 0.34.0+0fda86a35419), and only MoE code reads it: FusedMoE's is_sequence_parallel
+// ParallelConfig.use_sequence_parallel_moe (vllm/config/parallel.py:990-1009@3b3ffc97; the pin
+// adds mooncake_ep), and only MoE code reads it: FusedMoE's is_sequence_parallel
 // (vllm/model_executor/models/qwen3_moe.py:158 and the other MoE models). A dense MLP is
 // LlamaMLP's (and Qwen's, Mistral's) RowParallelLinear down_proj with reduce_results=True
 // (vllm/model_executor/models/llama.py:91-110), which all-reduces whenever tp > 1

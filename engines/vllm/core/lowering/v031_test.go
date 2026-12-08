@@ -173,7 +173,7 @@ func TestADSAModelOnAnArbitrarilyNamedPreHopperPartIsRefused(t *testing.T) {
 // storage width gave a half-byte KV element, which rounded to a per-block figure of
 // zero once paged, and the kernel refused twelve Kimi-K2.5 sweeps rather than divide a
 // budget by it. vLLM sizes an auto cache at the model dtype (vllm/platforms/interface.py:
-// 861-862 at v0.31.0) unless the checkpoint's quantization config declares a KV algorithm,
+// 1016-1017@3b3ffc97) unless the checkpoint's quantization config declares a KV algorithm,
 // which the graph does not carry; see cacheDTypeBytes.
 func TestAnAutoCacheFollowsTheComputeWidthNotTheStorageWidth(t *testing.T) {
 	for _, tc := range []struct {
@@ -316,8 +316,7 @@ func TestADeploymentMethodThatIsNotTheDraftersIsRefused(t *testing.T) {
 }
 
 // vLLM puts FlashInfer's SM90 sparse-MLA backend first when the MLA layer's head size is 512 and
-// FlashAttention's first otherwise (_get_backend_priorities, cuda.py:137-145 at v0.31.0 and
-// :139-147 at v0.33.0). The head size is kv_lora_rank + qk_rope_head_dim: 576 for a rope-64 model
+// FlashAttention's first otherwise (_get_backend_priorities, cuda.py:138-146@3b3ffc97). The head size is kv_lora_rank + qk_rope_head_dim: 576 for a rope-64 model
 // such as GLM-5 and DeepSeek-V3.2, 512 for GLM-5.3-Flash, a NoPE latent. This
 // assumes FlashInfer 0.6.18 or later is installed (the backend's own gate).
 func TestSparseMLAOnSM90PrefersFlashInferAtHeadSize512(t *testing.T) {
