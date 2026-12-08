@@ -1,6 +1,7 @@
 {
  "nested": {
   "attention_config": {
+   "disable_flashinfer_q_quantization": true,
    "indexer_kv_dtype": true,
    "mla_prefill_backend": true,
    "use_trtllm_attention": true
@@ -30,6 +31,7 @@
    "moe": true
   },
   "speculative_config": {
+   "attention_backend": true,
    "draft_sample_method": true,
    "enable_adaptive_verification": true,
    "kv_cache_dtype": true,
@@ -44,6 +46,7 @@
   "all2all_backend": true,
   "allreduce_backend": false,
   "async_scheduling": true,
+  "attention_backend": true,
   "attention_config": true,
   "block_size": true,
   "compilation_config": true,
@@ -59,6 +62,7 @@
   "disable_custom_all_reduce": true,
   "disable_hybrid_kv_cache_manager": true,
   "dp_sync_interval": true,
+  "enable_auto_tool_choice": false,
   "enable_batch_sharded_sampling": true,
   "enable_chunked_prefill": true,
   "enable_dbo": true,
@@ -91,15 +95,19 @@
   "max_num_scheduled_tokens": true,
   "max_num_seqs": true,
   "moe_backend": true,
+  "override_generation_config": true,
   "prefill_schedule_interval": true,
   "prefix_cache_retention_interval": true,
   "prefix_match_unit": true,
   "quantization": true,
   "quantization_config": true,
+  "reasoning_parser": true,
   "scheduling_policy": true,
   "speculative_config": true,
   "stream_interval": true,
   "swa_bounded_replay": true,
+  "tool_call_parser": false,
+  "tool_strict_level": false,
   "watermark": true
  }
 }

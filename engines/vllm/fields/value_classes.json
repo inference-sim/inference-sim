@@ -220,6 +220,144 @@
     "name": "MC_WORKERS_PER_CTX"
    }
   },
+  "NCCL_CUMEM_ENABLE": {
+   "value_classes": {
+    "type": "enumerated",
+    "values": [
+     "1"
+    ],
+    "covered": [
+     "1"
+    ]
+   },
+   "basis": {
+    "kind": "enumerated",
+    "classes": [
+     {
+      "values": [
+       "1"
+      ],
+      "uncompared": true,
+      "compared_at": [],
+      "covered_by": [
+       "core/vllm/nccl_env_test.go"
+      ]
+     }
+    ],
+    "enumeration": [
+     "1"
+    ],
+    "relations": [],
+    "sites": [],
+    "stated": [
+     {
+      "value": "1",
+      "trace": "core/vllm/nccl_env_test.go",
+      "reviewed": true
+     }
+    ],
+    "name": "NCCL_CUMEM_ENABLE"
+   }
+  },
+  "NCCL_MNNVL_ENABLE": {
+   "value_classes": {
+    "type": "enumerated",
+    "values": [
+     "1",
+     "2"
+    ],
+    "covered": [
+     "1",
+     "2"
+    ]
+   },
+   "basis": {
+    "kind": "enumerated",
+    "classes": [
+     {
+      "values": [
+       "1",
+       "2"
+      ],
+      "uncompared": true,
+      "compared_at": [],
+      "covered_by": [
+       "core/lowering/nccl_test.go"
+      ]
+     }
+    ],
+    "enumeration": [
+     "1",
+     "2"
+    ],
+    "relations": [],
+    "sites": [],
+    "stated": [
+     {
+      "value": "1",
+      "trace": "core/lowering/nccl_test.go",
+      "reviewed": true
+     },
+     {
+      "value": "2",
+      "trace": "core/lowering/nccl_test.go",
+      "reviewed": true
+     }
+    ],
+    "name": "NCCL_MNNVL_ENABLE"
+   }
+  },
+  "NCCL_NVLS_ENABLE": {
+   "value_classes": {
+    "type": "enumerated",
+    "values": [
+     "0",
+     "1",
+     "2"
+    ],
+    "covered": [
+     "0",
+     "2"
+    ]
+   },
+   "basis": {
+    "kind": "enumerated",
+    "classes": [
+     {
+      "values": [
+       "0",
+       "1",
+       "2"
+      ],
+      "uncompared": true,
+      "compared_at": [],
+      "covered_by": [
+       "core/lowering/nccl_test.go"
+      ]
+     }
+    ],
+    "enumeration": [
+     "0",
+     "1",
+     "2"
+    ],
+    "relations": [],
+    "sites": [],
+    "stated": [
+     {
+      "value": "0",
+      "trace": "core/lowering/nccl_test.go",
+      "reviewed": true
+     },
+     {
+      "value": "2",
+      "trace": "core/lowering/nccl_test.go",
+      "reviewed": true
+     }
+    ],
+    "name": "NCCL_NVLS_ENABLE"
+   }
+  },
   "PYTHONHASHSEED": {
    "value_classes": {
     "type": "enumerated",
@@ -492,6 +630,112 @@
      }
     ],
     "name": "UCX_CUDA_IPC_ENABLE_MNNVL"
+   }
+  },
+  "VLLM_ENABLE_GEMM_RS": {
+   "value_classes": {
+    "type": "boolean",
+    "covered": [
+     "true"
+    ]
+   },
+   "basis": {
+    "kind": "boolean",
+    "classes": [
+     {
+      "values": [
+       false
+      ],
+      "compared_at": [
+       "vllm/models/deepseek_v41/nvidia/model.py:349",
+       "vllm/models/kimi_k3/nvidia/specialized_decode/runtime/__init__.py:158",
+       "vllm/models/minimax_m3/nvidia/model.py:243"
+      ],
+      "covered_by": []
+     },
+     {
+      "values": [
+       true
+      ],
+      "compared_at": [
+       "vllm/models/deepseek_v41/nvidia/model.py:349",
+       "vllm/models/kimi_k3/nvidia/specialized_decode/runtime/__init__.py:158",
+       "vllm/models/minimax_m3/nvidia/model.py:243"
+      ],
+      "covered_by": [
+       "core/lowering/gemmrs_test.go"
+      ]
+     }
+    ],
+    "relations": [],
+    "sites": [
+     {
+      "at": "vllm/models/deepseek_v41/nvidia/model.py:349",
+      "expr": "envs.VLLM_ENABLE_GEMM_RS",
+      "op": "Truth",
+      "values": [
+       true
+      ]
+     },
+     {
+      "at": "vllm/models/kimi_k3/nvidia/specialized_decode/runtime/__init__.py:158",
+      "expr": "envs.VLLM_ENABLE_GEMM_RS",
+      "op": "Truth",
+      "values": [
+       true
+      ]
+     },
+     {
+      "at": "vllm/models/minimax_m3/nvidia/model.py:243",
+      "expr": "envs.VLLM_ENABLE_GEMM_RS",
+      "op": "Truth",
+      "values": [
+       true
+      ]
+     }
+    ],
+    "stated": [
+     {
+      "value": true,
+      "trace": "core/lowering/gemmrs_test.go",
+      "reviewed": true
+     }
+    ],
+    "name": "VLLM_ENABLE_GEMM_RS"
+   }
+  },
+  "VLLM_ENGINE_READY_TIMEOUT_S": {
+   "value_classes": {
+    "type": "numeric",
+    "covered_classes": [
+     0
+    ]
+   },
+   "basis": {
+    "kind": "numeric",
+    "numeric_type": "int",
+    "classes": [
+     {
+      "lo": null,
+      "hi": null,
+      "lo_closed": false,
+      "hi_closed": false,
+      "compared_at": [],
+      "uncut": true,
+      "covered_by": [
+       "oracle/inertness/VLLM_ENGINE_READY_TIMEOUT_S.json"
+      ]
+     }
+    ],
+    "relations": [],
+    "sites": [],
+    "stated": [
+     {
+      "value": 1800,
+      "trace": "oracle/inertness/VLLM_ENGINE_READY_TIMEOUT_S.json"
+     }
+    ],
+    "name": "VLLM_ENGINE_READY_TIMEOUT_S"
    }
   },
   "VLLM_MEMORY_PROFILER_ESTIMATE_CUDAGRAPHS": {
@@ -1215,6 +1459,750 @@
     "name": "async_scheduling"
    }
   },
+  "attention_backend": {
+   "value_classes": {
+    "type": "enumerated",
+    "values": [
+     "FLASHINFER",
+     "FLASH_ATTN"
+    ],
+    "covered": [
+     "FLASHINFER",
+     "FLASH_ATTN"
+    ]
+   },
+   "basis": {
+    "kind": "enumerated",
+    "classes": [
+     {
+      "values": [
+       "auto"
+      ],
+      "compared_at": [
+       "vllm/models/muse_spark/nvidia/specialized_decode/runtime/flashinfer_ops.py:162"
+      ],
+      "covered_by": []
+     },
+     {
+      "values": [
+       "mnnvl"
+      ],
+      "compared_at": [
+       "vllm/models/muse_spark/nvidia/specialized_decode/runtime/flashinfer_ops.py:162"
+      ],
+      "covered_by": []
+     },
+     {
+      "values": [
+       "vllm.models.deepseek_v4.amd.rocm.DeepseekV4ROCMAiterMLASparseBackend"
+      ],
+      "compared_at": [
+       "vllm/models/deepseek_v41/amd/model.py:207",
+       "vllm/models/deepseek_v41/amd/model.py:215"
+      ],
+      "covered_by": []
+     },
+     {
+      "values": [
+       "vllm.models.deepseek_v4.nvidia.flashinfer_sparse.DeepseekV4FlashInferMLASparseBackend"
+      ],
+      "compared_at": [
+       "vllm/models/deepseek_v4/nvidia/model.py:564",
+       "vllm/models/deepseek_v41/nvidia/model.py:276"
+      ],
+      "covered_by": []
+     },
+     {
+      "values": [
+       "vllm.models.deepseek_v4.sparse_mla.DeepseekV4FlashMLABackend"
+      ],
+      "compared_at": [
+       "vllm/models/deepseek_v4/nvidia/model.py:568",
+       "vllm/models/deepseek_v41/nvidia/model.py:250",
+       "vllm/models/deepseek_v41/nvidia/model.py:291"
+      ],
+      "covered_by": []
+     },
+     {
+      "values": [
+       "vllm.models.deepseek_v41.amd.rocm.DeepseekV41ROCMAiterMLASparseBackend"
+      ],
+      "compared_at": [
+       "vllm/models/deepseek_v41/amd/model.py:207"
+      ],
+      "covered_by": []
+     },
+     {
+      "values": [
+       "vllm.models.deepseek_v41.nvidia.flashinfer_sparse.DeepseekV4FlashInferMLASparseBackend"
+      ],
+      "compared_at": [
+       "vllm/models/deepseek_v41/nvidia/model.py:276",
+       "vllm/models/deepseek_v41/nvidia/specialized_decode/__init__.py:108"
+      ],
+      "covered_by": []
+     },
+     {
+      "values": [
+       "vllm.models.deepseek_v41.sparse_mla.DeepseekV4FlashMLABackend"
+      ],
+      "compared_at": [
+       "vllm/models/deepseek_v41/nvidia/model.py:250",
+       "vllm/models/deepseek_v41/nvidia/model.py:291"
+      ],
+      "covered_by": []
+     },
+     {
+      "values": [
+       "vllm.models.deepseek_v41.sparse_mla.FlashMLAMegaAttnBackend"
+      ],
+      "compared_at": [
+       "vllm/models/deepseek_v41/nvidia/model.py:283"
+      ],
+      "covered_by": []
+     },
+     {
+      "values": [
+       "vllm.v1.attention.backends.flash_attn.FlashAttentionBackend"
+      ],
+      "compared_at": [
+       "vllm/model_executor/models/config.py:337",
+       "vllm/model_executor/models/config.py:608",
+       "vllm/model_executor/models/config.py:916"
+      ],
+      "covered_by": []
+     },
+     {
+      "values": [
+       "vllm.v1.attention.backends.flashinfer.CakeBackend"
+      ],
+      "compared_at": [
+       "vllm/config/attention.py:254"
+      ],
+      "covered_by": []
+     },
+     {
+      "values": [
+       "vllm.v1.attention.backends.flashinfer.FlashInferBackend"
+      ],
+      "compared_at": [
+       "vllm/model_executor/models/config.py:730",
+       "vllm/model_executor/models/config.py:907"
+      ],
+      "covered_by": []
+     },
+     {
+      "values": [
+       "vllm.v1.attention.backends.flex_attention.FlexAttentionBackend"
+      ],
+      "compared_at": [
+       "vllm/model_executor/models/config.py:367"
+      ],
+      "covered_by": []
+     },
+     {
+      "values": [
+       "vllm.v1.attention.backends.hpc_attn.HpcAttentionBackend"
+      ],
+      "compared_at": [
+       "vllm/model_executor/layers/hpc/rope_norm.py:178"
+      ],
+      "covered_by": []
+     },
+     {
+      "values": [
+       "vllm.v1.attention.backends.mla.cpu_mla.CPUMLABackend"
+      ],
+      "compared_at": [
+       "vllm/platforms/cpu.py:285"
+      ],
+      "covered_by": []
+     },
+     {
+      "values": [
+       "vllm.v1.attention.backends.mla.flashinfer_mla_sparse.FlashInferMLASparseSM120Backend"
+      ],
+      "compared_at": [
+       "vllm/models/deepseek_v4/nvidia/model.py:555",
+       "vllm/models/deepseek_v41/nvidia/model.py:267"
+      ],
+      "covered_by": []
+     },
+     {
+      "values": [
+       "vllm.v1.attention.backends.mla.flashinfer_mla_sparse.FlashInferMLASparseTRTLLMBackend"
+      ],
+      "compared_at": [
+       "vllm/model_executor/models/config.py:1075",
+       "vllm/models/deepseek_v4/nvidia/model.py:555",
+       "vllm/models/deepseek_v41/nvidia/model.py:267"
+      ],
+      "covered_by": []
+     },
+     {
+      "values": [
+       "vllm.v1.attention.backends.mla.flashmla_sparse.FlashMLASparseBackend"
+      ],
+      "compared_at": [
+       "vllm/models/deepseek_v4/nvidia/model.py:568",
+       "vllm/models/deepseek_v41/nvidia/model.py:250",
+       "vllm/models/deepseek_v41/nvidia/model.py:291"
+      ],
+      "covered_by": []
+     },
+     {
+      "values": [
+       "vllm.v1.attention.backends.mla.rocm_aiter_mla.AiterMLABackend"
+      ],
+      "compared_at": [
+       "vllm/models/kimi_k3/amd/specialized_decode/runtime/__init__.py:125"
+      ],
+      "covered_by": []
+     },
+     {
+      "values": [
+       "vllm.v1.attention.backends.rocm_aiter_fa.AiterFlashAttentionBackend"
+      ],
+      "compared_at": [
+       "vllm/model_executor/models/config.py:265"
+      ],
+      "covered_by": []
+     },
+     {
+      "values": [
+       "vllm.v1.attention.backends.triton_attn.TritonAttentionBackend"
+      ],
+      "compared_at": [
+       "vllm/model_executor/models/config.py:362"
+      ],
+      "covered_by": []
+     },
+     {
+      "values": [
+       "FLASHINFER",
+       "FLASH_ATTN"
+      ],
+      "uncompared": true,
+      "compared_at": [],
+      "covered_by": [
+       "core/lowering/trtllm_attention_test.go"
+      ]
+     },
+     {
+      "unset": true,
+      "compared_at": [
+       "vllm/engine/arg_utils.py:2805",
+       "vllm/engine/arg_utils.py:2806",
+       "vllm/engine/arg_utils.py:2820",
+       "vllm/model_executor/layers/attention/encoder_only_attention.py:59",
+       "vllm/model_executor/models/config.py:1076",
+       "vllm/model_executor/models/config.py:1823",
+       "vllm/model_executor/models/config.py:259",
+       "vllm/model_executor/models/config.py:324",
+       "vllm/model_executor/models/config.py:623",
+       "vllm/model_executor/models/config.py:657",
+       "vllm/model_executor/models/config.py:714",
+       "vllm/model_executor/models/config.py:758",
+       "vllm/model_executor/models/config.py:913",
+       "vllm/model_executor/models/mimo_v2.py:325",
+       "vllm/model_executor/models/mimo_v2.py:330",
+       "vllm/models/deepseek_v41/amd/model.py:207",
+       "vllm/models/deepseek_v41/nvidia/model.py:239",
+       "vllm/models/deepseek_v41/nvidia/model.py:260",
+       "vllm/models/muse_spark/nvidia/specialized_decode/runtime/flashinfer_ops.py:154",
+       "vllm/v1/utils.py:810",
+       "vllm/v1/worker/gpu/spec_decode/gemma4/speculator.py:81"
+      ],
+      "covered_by": []
+     }
+    ],
+    "enumeration": [
+     "FLASHINFER",
+     "FLASH_ATTN"
+    ],
+    "relations": [
+     {
+      "at": "vllm/config/attention.py:249",
+      "expr": "self.backend in msa_aliases",
+      "with": "msa_aliases"
+     }
+    ],
+    "sites": [
+     {
+      "at": "vllm/config/attention.py:254",
+      "expr": "self.backend == AttentionBackendEnum.CAKE",
+      "op": "Eq",
+      "values": [
+       "vllm.v1.attention.backends.flashinfer.CakeBackend"
+      ]
+     },
+     {
+      "at": "vllm/engine/arg_utils.py:2805",
+      "expr": "self.attention_backend is not None",
+      "op": "IsNot",
+      "values": [
+       null
+      ]
+     },
+     {
+      "at": "vllm/engine/arg_utils.py:2806",
+      "expr": "attention_config.backend is not None",
+      "op": "IsNot",
+      "values": [
+       null
+      ]
+     },
+     {
+      "at": "vllm/engine/arg_utils.py:2820",
+      "expr": "attention_config.backend is None",
+      "op": "Is",
+      "values": [
+       null
+      ]
+     },
+     {
+      "at": "vllm/model_executor/layers/attention/encoder_only_attention.py:59",
+      "expr": "attention_config.backend is not None",
+      "op": "IsNot",
+      "values": [
+       null
+      ]
+     },
+     {
+      "at": "vllm/model_executor/layers/hpc/rope_norm.py:178",
+      "expr": "vllm_config.attention_config.backend != AttentionBackendEnum.HPC_ATTN",
+      "op": "NotEq",
+      "values": [
+       "vllm.v1.attention.backends.hpc_attn.HpcAttentionBackend"
+      ]
+     },
+     {
+      "at": "vllm/model_executor/models/config.py:259",
+      "expr": "attention_config.backend is None",
+      "op": "Is",
+      "values": [
+       null
+      ]
+     },
+     {
+      "at": "vllm/model_executor/models/config.py:265",
+      "expr": "attention_config.backend == AttentionBackendEnum.ROCM_AITER_FA",
+      "op": "Eq",
+      "values": [
+       "vllm.v1.attention.backends.rocm_aiter_fa.AiterFlashAttentionBackend"
+      ]
+     },
+     {
+      "at": "vllm/model_executor/models/config.py:324",
+      "expr": "attn_config.backend is None",
+      "op": "Is",
+      "values": [
+       null
+      ]
+     },
+     {
+      "at": "vllm/model_executor/models/config.py:337",
+      "expr": "attn_config.backend == AttentionBackendEnum.FLASH_ATTN",
+      "op": "Eq",
+      "values": [
+       "vllm.v1.attention.backends.flash_attn.FlashAttentionBackend"
+      ]
+     },
+     {
+      "at": "vllm/model_executor/models/config.py:362",
+      "expr": "attn_config.backend == AttentionBackendEnum.TRITON_ATTN",
+      "op": "Eq",
+      "values": [
+       "vllm.v1.attention.backends.triton_attn.TritonAttentionBackend"
+      ]
+     },
+     {
+      "at": "vllm/model_executor/models/config.py:367",
+      "expr": "attn_config.backend == AttentionBackendEnum.FLEX_ATTENTION",
+      "op": "Eq",
+      "values": [
+       "vllm.v1.attention.backends.flex_attention.FlexAttentionBackend"
+      ]
+     },
+     {
+      "at": "vllm/model_executor/models/config.py:534",
+      "expr": "vllm_config.attention_config.backend",
+      "op": "Truth",
+      "values": [
+       true
+      ]
+     },
+     {
+      "at": "vllm/model_executor/models/config.py:608",
+      "expr": "vllm_config.attention_config.backend in (None, AttentionBackendEnum.FLASH_ATTN)",
+      "op": "In",
+      "values": [
+       null,
+       "vllm.v1.attention.backends.flash_attn.FlashAttentionBackend"
+      ]
+     },
+     {
+      "at": "vllm/model_executor/models/config.py:623",
+      "expr": "vllm_config.attention_config.backend is None",
+      "op": "Is",
+      "values": [
+       null
+      ]
+     },
+     {
+      "at": "vllm/model_executor/models/config.py:657",
+      "expr": "attn_config.backend is None",
+      "op": "Is",
+      "values": [
+       null
+      ]
+     },
+     {
+      "at": "vllm/model_executor/models/config.py:714",
+      "expr": "attention_config.backend is None",
+      "op": "Is",
+      "values": [
+       null
+      ]
+     },
+     {
+      "at": "vllm/model_executor/models/config.py:730",
+      "expr": "attention_config.backend == AttentionBackendEnum.FLASHINFER",
+      "op": "Eq",
+      "values": [
+       "vllm.v1.attention.backends.flashinfer.FlashInferBackend"
+      ]
+     },
+     {
+      "at": "vllm/model_executor/models/config.py:758",
+      "expr": "attention_config.backend is None",
+      "op": "Is",
+      "values": [
+       null
+      ]
+     },
+     {
+      "at": "vllm/model_executor/models/config.py:907",
+      "expr": "attention_config.backend == AttentionBackendEnum.FLASHINFER",
+      "op": "Eq",
+      "values": [
+       "vllm.v1.attention.backends.flashinfer.FlashInferBackend"
+      ]
+     },
+     {
+      "at": "vllm/model_executor/models/config.py:913",
+      "expr": "attention_config.backend is None",
+      "op": "Is",
+      "values": [
+       null
+      ]
+     },
+     {
+      "at": "vllm/model_executor/models/config.py:916",
+      "expr": "attention_config.backend == AttentionBackendEnum.FLASH_ATTN",
+      "op": "Eq",
+      "values": [
+       "vllm.v1.attention.backends.flash_attn.FlashAttentionBackend"
+      ]
+     },
+     {
+      "at": "vllm/model_executor/models/config.py:1075",
+      "expr": "backend == AttentionBackendEnum.FLASHINFER_MLA_SPARSE",
+      "op": "Eq",
+      "values": [
+       "vllm.v1.attention.backends.mla.flashinfer_mla_sparse.FlashInferMLASparseTRTLLMBackend"
+      ]
+     },
+     {
+      "at": "vllm/model_executor/models/config.py:1076",
+      "expr": "backend is None",
+      "op": "Is",
+      "values": [
+       null
+      ]
+     },
+     {
+      "at": "vllm/model_executor/models/config.py:1823",
+      "expr": "attention_config.backend is None",
+      "op": "Is",
+      "values": [
+       null
+      ]
+     },
+     {
+      "at": "vllm/model_executor/models/mimo_v2.py:325",
+      "expr": "requested is not None",
+      "op": "IsNot",
+      "values": [
+       null
+      ]
+     },
+     {
+      "at": "vllm/model_executor/models/mimo_v2.py:330",
+      "expr": "requested is not None",
+      "op": "IsNot",
+      "values": [
+       null
+      ]
+     },
+     {
+      "at": "vllm/models/deepseek_v4/nvidia/model.py:555",
+      "expr": "backend in ( AttentionBackendEnum.FLASHINFER_MLA_SPARSE, AttentionBackendEnum.FLASHINFER_MLA_SPARSE_SM120, )",
+      "op": "In",
+      "values": [
+       "vllm.v1.attention.backends.mla.flashinfer_mla_sparse.FlashInferMLASparseTRTLLMBackend",
+       "vllm.v1.attention.backends.mla.flashinfer_mla_sparse.FlashInferMLASparseSM120Backend"
+      ]
+     },
+     {
+      "at": "vllm/models/deepseek_v4/nvidia/model.py:564",
+      "expr": "backend == AttentionBackendEnum.FLASHINFER_MLA_SPARSE_DSV4",
+      "op": "Eq",
+      "values": [
+       "vllm.models.deepseek_v4.nvidia.flashinfer_sparse.DeepseekV4FlashInferMLASparseBackend"
+      ]
+     },
+     {
+      "at": "vllm/models/deepseek_v4/nvidia/model.py:568",
+      "expr": "backend in ( AttentionBackendEnum.FLASHMLA_SPARSE, AttentionBackendEnum.FLASHMLA_SPARSE_DSV4, )",
+      "op": "In",
+      "values": [
+       "vllm.v1.attention.backends.mla.flashmla_sparse.FlashMLASparseBackend",
+       "vllm.models.deepseek_v4.sparse_mla.DeepseekV4FlashMLABackend"
+      ]
+     },
+     {
+      "at": "vllm/models/deepseek_v41/amd/model.py:207",
+      "expr": "backend is not None",
+      "op": "IsNot",
+      "values": [
+       null
+      ]
+     },
+     {
+      "at": "vllm/models/deepseek_v41/amd/model.py:207",
+      "expr": "backend not in ( AttentionBackendEnum.ROCM_FLASHMLA_SPARSE_DSV4, AttentionBackendEnum.ROCM_FLASHMLA_SPARSE_DSV41, )",
+      "op": "NotIn",
+      "values": [
+       "vllm.models.deepseek_v4.amd.rocm.DeepseekV4ROCMAiterMLASparseBackend",
+       "vllm.models.deepseek_v41.amd.rocm.DeepseekV41ROCMAiterMLASparseBackend"
+      ]
+     },
+     {
+      "at": "vllm/models/deepseek_v41/amd/model.py:215",
+      "expr": "backend is AttentionBackendEnum.ROCM_FLASHMLA_SPARSE_DSV4",
+      "op": "Is",
+      "values": [
+       "vllm.models.deepseek_v4.amd.rocm.DeepseekV4ROCMAiterMLASparseBackend"
+      ]
+     },
+     {
+      "at": "vllm/models/deepseek_v41/nvidia/model.py:239",
+      "expr": "backend is not None",
+      "op": "IsNot",
+      "values": [
+       null
+      ]
+     },
+     {
+      "at": "vllm/models/deepseek_v41/nvidia/model.py:250",
+      "expr": "backend not in ( None, AttentionBackendEnum.FLASHMLA_SPARSE, AttentionBackendEnum.FLASHMLA_SPARSE_DSV4, AttentionBackendEnum.FLASHMLA_SPARSE_DSV41, )",
+      "op": "NotIn",
+      "values": [
+       null,
+       "vllm.v1.attention.backends.mla.flashmla_sparse.FlashMLASparseBackend",
+       "vllm.models.deepseek_v4.sparse_mla.DeepseekV4FlashMLABackend",
+       "vllm.models.deepseek_v41.sparse_mla.DeepseekV4FlashMLABackend"
+      ]
+     },
+     {
+      "at": "vllm/models/deepseek_v41/nvidia/model.py:260",
+      "expr": "backend is None",
+      "op": "Is",
+      "values": [
+       null
+      ]
+     },
+     {
+      "at": "vllm/models/deepseek_v41/nvidia/model.py:267",
+      "expr": "backend in ( AttentionBackendEnum.FLASHINFER_MLA_SPARSE, AttentionBackendEnum.FLASHINFER_MLA_SPARSE_SM120, )",
+      "op": "In",
+      "values": [
+       "vllm.v1.attention.backends.mla.flashinfer_mla_sparse.FlashInferMLASparseTRTLLMBackend",
+       "vllm.v1.attention.backends.mla.flashinfer_mla_sparse.FlashInferMLASparseSM120Backend"
+      ]
+     },
+     {
+      "at": "vllm/models/deepseek_v41/nvidia/model.py:276",
+      "expr": "backend in ( AttentionBackendEnum.FLASHINFER_MLA_SPARSE_DSV4, AttentionBackendEnum.FLASHINFER_MLA_SPARSE_DSV41, )",
+      "op": "In",
+      "values": [
+       "vllm.models.deepseek_v4.nvidia.flashinfer_sparse.DeepseekV4FlashInferMLASparseBackend",
+       "vllm.models.deepseek_v41.nvidia.flashinfer_sparse.DeepseekV4FlashInferMLASparseBackend"
+      ]
+     },
+     {
+      "at": "vllm/models/deepseek_v41/nvidia/model.py:283",
+      "expr": "backend is AttentionBackendEnum.FLASHMLA_MEGA_ATTN_DSV41",
+      "op": "Is",
+      "values": [
+       "vllm.models.deepseek_v41.sparse_mla.FlashMLAMegaAttnBackend"
+      ]
+     },
+     {
+      "at": "vllm/models/deepseek_v41/nvidia/model.py:291",
+      "expr": "backend in ( AttentionBackendEnum.FLASHMLA_SPARSE, AttentionBackendEnum.FLASHMLA_SPARSE_DSV4, AttentionBackendEnum.FLASHMLA_SPARSE_DSV41, )",
+      "op": "In",
+      "values": [
+       "vllm.v1.attention.backends.mla.flashmla_sparse.FlashMLASparseBackend",
+       "vllm.models.deepseek_v4.sparse_mla.DeepseekV4FlashMLABackend",
+       "vllm.models.deepseek_v41.sparse_mla.DeepseekV4FlashMLABackend"
+      ]
+     },
+     {
+      "at": "vllm/models/deepseek_v41/nvidia/specialized_decode/__init__.py:108",
+      "expr": "attention.backend == AttentionBackendEnum.FLASHINFER_MLA_SPARSE_DSV41",
+      "op": "Eq",
+      "values": [
+       "vllm.models.deepseek_v41.nvidia.flashinfer_sparse.DeepseekV4FlashInferMLASparseBackend"
+      ]
+     },
+     {
+      "at": "vllm/models/kimi_k3/amd/specialized_decode/runtime/__init__.py:125",
+      "expr": "backend not in (None, AttentionBackendEnum.ROCM_AITER_MLA)",
+      "op": "NotIn",
+      "values": [
+       null,
+       "vllm.v1.attention.backends.mla.rocm_aiter_mla.AiterMLABackend"
+      ]
+     },
+     {
+      "at": "vllm/models/muse_spark/nvidia/specialized_decode/runtime/flashinfer_ops.py:154",
+      "expr": "backend is not None",
+      "op": "IsNot",
+      "values": [
+       null
+      ]
+     },
+     {
+      "at": "vllm/models/muse_spark/nvidia/specialized_decode/runtime/flashinfer_ops.py:162",
+      "expr": "backend not in ALL_REDUCE_BACKENDS",
+      "op": "NotIn",
+      "values": [
+       "auto",
+       "mnnvl"
+      ]
+     },
+     {
+      "at": "vllm/platforms/cpu.py:285",
+      "expr": "vllm_config.attention_config.backend != AttentionBackendEnum.CPU_MLA",
+      "op": "NotEq",
+      "values": [
+       "vllm.v1.attention.backends.mla.cpu_mla.CPUMLABackend"
+      ]
+     },
+     {
+      "at": "vllm/v1/utils.py:810",
+      "expr": "attention_config.backend is not None",
+      "op": "IsNot",
+      "values": [
+       null
+      ]
+     },
+     {
+      "at": "vllm/v1/worker/gpu/spec_decode/gemma4/speculator.py:81",
+      "expr": "target_backend is not None",
+      "op": "IsNot",
+      "values": [
+       null
+      ]
+     }
+    ],
+    "stated": [
+     {
+      "value": "FLASHINFER",
+      "trace": "core/lowering/trtllm_attention_test.go",
+      "reviewed": true
+     },
+     {
+      "value": "FLASH_ATTN",
+      "trace": "core/lowering/trtllm_attention_test.go",
+      "reviewed": true
+     }
+    ],
+    "name": "attention_backend"
+   }
+  },
+  "attention_config.disable_flashinfer_q_quantization": {
+   "value_classes": {
+    "type": "boolean",
+    "covered": [
+     "false",
+     "true"
+    ]
+   },
+   "basis": {
+    "kind": "boolean",
+    "classes": [
+     {
+      "values": [
+       false
+      ],
+      "compared_at": [
+       "vllm/v1/attention/backends/flashinfer.py:1407",
+       "vllm/v1/attention/backends/flashinfer.py:2486"
+      ],
+      "covered_by": [
+       "core/lowering/trtllm_attention_test.go"
+      ]
+     },
+     {
+      "values": [
+       true
+      ],
+      "compared_at": [
+       "vllm/v1/attention/backends/flashinfer.py:1407",
+       "vllm/v1/attention/backends/flashinfer.py:2486"
+      ],
+      "covered_by": [
+       "core/lowering/trtllm_attention_test.go"
+      ]
+     }
+    ],
+    "relations": [],
+    "sites": [
+     {
+      "at": "vllm/v1/attention/backends/flashinfer.py:1407",
+      "expr": "self.vllm_config.attention_config.disable_flashinfer_q_quantization",
+      "op": "Truth",
+      "values": [
+       true
+      ]
+     },
+     {
+      "at": "vllm/v1/attention/backends/flashinfer.py:2486",
+      "expr": "not vllm_config.attention_config.disable_flashinfer_q_quantization",
+      "op": "Truth",
+      "values": [
+       false
+      ]
+     }
+    ],
+    "stated": [
+     {
+      "value": true,
+      "trace": "core/lowering/trtllm_attention_test.go",
+      "reviewed": true
+     },
+     {
+      "value": false,
+      "trace": "core/lowering/trtllm_attention_test.go",
+      "reviewed": true
+     }
+    ],
+    "name": "attention_config.disable_flashinfer_q_quantization"
+   }
+  },
   "attention_config.indexer_kv_dtype": {
    "value_classes": {
     "type": "enumerated",
@@ -1357,6 +2345,84 @@
      }
     ],
     "name": "attention_config.indexer_kv_dtype"
+   }
+  },
+  "attention_config.use_trtllm_attention": {
+   "value_classes": {
+    "type": "boolean",
+    "covered": [
+     "true"
+    ]
+   },
+   "basis": {
+    "kind": "boolean",
+    "classes": [
+     {
+      "values": [
+       false
+      ],
+      "compared_at": [
+       "vllm/model_executor/models/config.py:1914",
+       "vllm/model_executor/models/config.py:715",
+       "vllm/model_executor/models/config.py:733",
+       "vllm/models/muse_spark/nvidia/specialized_decode/runtime/flashinfer_ops.py:152"
+      ],
+      "covered_by": []
+     },
+     {
+      "values": [
+       true
+      ],
+      "uncompared": true,
+      "compared_at": [],
+      "covered_by": [
+       "core/lowering/trtllm_attention_test.go"
+      ]
+     }
+    ],
+    "relations": [],
+    "sites": [
+     {
+      "at": "vllm/model_executor/models/config.py:715",
+      "expr": "attention_config.use_trtllm_attention is not False",
+      "op": "IsNot",
+      "values": [
+       false
+      ]
+     },
+     {
+      "at": "vllm/model_executor/models/config.py:733",
+      "expr": "attention_config.use_trtllm_attention is False",
+      "op": "Is",
+      "values": [
+       false
+      ]
+     },
+     {
+      "at": "vllm/model_executor/models/config.py:1914",
+      "expr": "attention_config.use_trtllm_attention is not False",
+      "op": "IsNot",
+      "values": [
+       false
+      ]
+     },
+     {
+      "at": "vllm/models/muse_spark/nvidia/specialized_decode/runtime/flashinfer_ops.py:152",
+      "expr": "getattr(attention_config, \"use_trtllm_attention\", None) is False",
+      "op": "Is",
+      "values": [
+       false
+      ]
+     }
+    ],
+    "stated": [
+     {
+      "value": true,
+      "trace": "core/lowering/trtllm_attention_test.go",
+      "reviewed": true
+     }
+    ],
+    "name": "attention_config.use_trtllm_attention"
    }
   },
   "block_size": {
@@ -7238,6 +8304,68 @@
      }
     ],
     "name": "dp_sync_interval"
+   }
+  },
+  "enable_auto_tool_choice": {
+   "value_classes": {
+    "type": "boolean",
+    "covered": [
+     "true"
+    ]
+   },
+   "basis": {
+    "kind": "boolean",
+    "classes": [
+     {
+      "values": [
+       false
+      ],
+      "compared_at": [
+       "vllm/entrypoints/common/cli_args.py:583",
+       "vllm/entrypoints/common/cli_args.py:656"
+      ],
+      "covered_by": []
+     },
+     {
+      "values": [
+       true
+      ],
+      "compared_at": [
+       "vllm/entrypoints/common/cli_args.py:583",
+       "vllm/entrypoints/common/cli_args.py:656"
+      ],
+      "covered_by": [
+       "core/engineconfig/ergo_test.go"
+      ]
+     }
+    ],
+    "relations": [],
+    "sites": [
+     {
+      "at": "vllm/entrypoints/common/cli_args.py:583",
+      "expr": "args.enable_auto_tool_choice",
+      "op": "Truth",
+      "values": [
+       true
+      ]
+     },
+     {
+      "at": "vllm/entrypoints/common/cli_args.py:656",
+      "expr": "args.enable_auto_tool_choice",
+      "op": "Truth",
+      "values": [
+       true
+      ]
+     }
+    ],
+    "stated": [
+     {
+      "value": true,
+      "trace": "core/engineconfig/ergo_test.go",
+      "reviewed": true
+     }
+    ],
+    "name": "enable_auto_tool_choice"
    }
   },
   "enable_batch_sharded_sampling": {
@@ -14374,6 +15502,72 @@
     "name": "max_num_seqs"
    }
   },
+  "override_generation_config": {
+   "value_classes": {
+    "type": "enumerated",
+    "covered": [
+     "max_new_tokens"
+    ]
+   },
+   "basis": {
+    "kind": "open",
+    "classes": [
+     {
+      "values": [
+       "max_new_tokens"
+      ],
+      "compared_at": [
+       "vllm/model_executor/models/config.py:797",
+       "vllm/model_executor/models/config.py:896",
+       "vllm/model_executor/models/config.py:957"
+      ],
+      "covered_by": [
+       "core/vllm/override_generation_test.go"
+      ]
+     },
+     {
+      "other": true,
+      "compared_at": [],
+      "covered_by": []
+     }
+    ],
+    "relations": [],
+    "sites": [
+     {
+      "at": "vllm/model_executor/models/config.py:797",
+      "expr": "\"max_new_tokens\" not in model_config.override_generation_config",
+      "op": "NotIn",
+      "values": [
+       "max_new_tokens"
+      ]
+     },
+     {
+      "at": "vllm/model_executor/models/config.py:896",
+      "expr": "\"max_new_tokens\" not in model_config.override_generation_config",
+      "op": "NotIn",
+      "values": [
+       "max_new_tokens"
+      ]
+     },
+     {
+      "at": "vllm/model_executor/models/config.py:957",
+      "expr": "\"max_new_tokens\" not in model_config.override_generation_config",
+      "op": "NotIn",
+      "values": [
+       "max_new_tokens"
+      ]
+     }
+    ],
+    "stated": [
+     {
+      "value": "max_new_tokens",
+      "trace": "core/vllm/override_generation_test.go",
+      "reviewed": true
+     }
+    ],
+    "name": "override_generation_config"
+   }
+  },
   "pipeline_parallel_size": {
    "value_classes": {
     "type": "numeric",
@@ -15769,6 +16963,105 @@
     "name": "quantization"
    }
   },
+  "reasoning_parser": {
+   "value_classes": {
+    "type": "enumerated",
+    "covered": [
+     "ergo"
+    ]
+   },
+   "basis": {
+    "kind": "open",
+    "classes": [
+     {
+      "values": [
+       ""
+      ],
+      "compared_at": [
+       "vllm/model_executor/models/config.py:1127"
+      ],
+      "covered_by": []
+     },
+     {
+      "other": true,
+      "compared_at": [],
+      "covered_by": [
+       "core/engineconfig/ergo_test.go"
+      ]
+     }
+    ],
+    "relations": [
+     {
+      "at": "vllm/entrypoints/common/cli_args.py:665",
+      "expr": "reasoning_parser not in valid_reasoning_parsers",
+      "with": "valid_reasoning_parsers"
+     },
+     {
+      "at": "vllm/entrypoints/launchers/run_batch.py:962",
+      "expr": "reasoning_parser not in valid_reasoning_parsers",
+      "with": "valid_reasoning_parsers"
+     }
+    ],
+    "sites": [
+     {
+      "at": "vllm/engine/arg_utils.py:2264",
+      "expr": "self.reasoning_parser",
+      "op": "Truth",
+      "values": [
+       true
+      ]
+     },
+     {
+      "at": "vllm/engine/arg_utils.py:3196",
+      "expr": "not self.reasoning_parser",
+      "op": "Truth",
+      "values": [
+       false
+      ]
+     },
+     {
+      "at": "vllm/entrypoints/launchers/render/app_state.py:63",
+      "expr": "args.reasoning_parser",
+      "op": "Truth",
+      "values": [
+       true
+      ]
+     },
+     {
+      "at": "vllm/entrypoints/launchers/render/app_state.py:63",
+      "expr": "vllm_config.structured_outputs_config.reasoning_parser",
+      "op": "Truth",
+      "values": [
+       true
+      ]
+     },
+     {
+      "at": "vllm/model_executor/models/config.py:1127",
+      "expr": "structured_outputs_config.reasoning_parser == \"\"",
+      "op": "Eq",
+      "values": [
+       ""
+      ]
+     },
+     {
+      "at": "vllm/v1/structured_output/__init__.py:107",
+      "expr": "reasoning_parser",
+      "op": "Truth",
+      "values": [
+       true
+      ]
+     }
+    ],
+    "stated": [
+     {
+      "value": "ergo",
+      "trace": "core/engineconfig/ergo_test.go",
+      "reviewed": true
+     }
+    ],
+    "name": "reasoning_parser"
+   }
+  },
   "scheduling_policy": {
    "value_classes": {
     "type": "enumerated",
@@ -15848,6 +17141,69 @@
      }
     ],
     "name": "scheduling_policy"
+   }
+  },
+  "speculative_config.attention_backend": {
+   "value_classes": {
+    "type": "enumerated",
+    "values": [
+     "FLASH_ATTN"
+    ],
+    "covered": [
+     "FLASH_ATTN"
+    ]
+   },
+   "basis": {
+    "kind": "enumerated",
+    "classes": [
+     {
+      "values": [
+       "FLASH_ATTN"
+      ],
+      "uncompared": true,
+      "compared_at": [],
+      "covered_by": [
+       "core/lowering/trtllm_attention_test.go"
+      ]
+     },
+     {
+      "unset": true,
+      "compared_at": [
+       "vllm/models/hy_v4/dfly_config.py:339"
+      ],
+      "covered_by": []
+     }
+    ],
+    "enumeration": [
+     "FLASH_ATTN"
+    ],
+    "relations": [],
+    "sites": [
+     {
+      "at": "vllm/models/hy_v4/dfly_config.py:339",
+      "expr": "spec.attention_backend is not None",
+      "op": "IsNot",
+      "values": [
+       null
+      ]
+     },
+     {
+      "at": "vllm/models/kimi_k3/nvidia/dense_draft.py:39",
+      "expr": "spec_config.attention_backend",
+      "op": "Truth",
+      "values": [
+       true
+      ]
+     }
+    ],
+    "stated": [
+     {
+      "value": "FLASH_ATTN",
+      "trace": "core/lowering/trtllm_attention_test.go",
+      "reviewed": true
+     }
+    ],
+    "name": "speculative_config.attention_backend"
    }
   },
   "speculative_config.draft_sample_method": {
@@ -18718,6 +20074,111 @@
      }
     ],
     "name": "tensor_parallel_size"
+   }
+  },
+  "tool_call_parser": {
+   "value_classes": {
+    "type": "enumerated",
+    "covered": [
+     "ergo"
+    ]
+   },
+   "basis": {
+    "kind": "open",
+    "classes": [
+     {
+      "other": true,
+      "compared_at": [],
+      "covered_by": [
+       "core/engineconfig/ergo_test.go"
+      ]
+     },
+     {
+      "unset": true,
+      "compared_at": [
+       "vllm/entrypoints/launchers/api_server/app_state.py:33"
+      ],
+      "covered_by": []
+     }
+    ],
+    "relations": [
+     {
+      "at": "vllm/entrypoints/common/cli_args.py:656",
+      "expr": "args.tool_call_parser not in valid_tool_parses",
+      "with": "valid_tool_parses"
+     }
+    ],
+    "sites": [
+     {
+      "at": "vllm/entrypoints/common/cli_args.py:583",
+      "expr": "not args.tool_call_parser",
+      "op": "Truth",
+      "values": [
+       false
+      ]
+     },
+     {
+      "at": "vllm/entrypoints/launchers/api_server/app_state.py:33",
+      "expr": "args.tool_call_parser is not None",
+      "op": "IsNot",
+      "values": [
+       null
+      ]
+     }
+    ],
+    "stated": [
+     {
+      "value": "ergo",
+      "trace": "core/engineconfig/ergo_test.go",
+      "reviewed": true
+     }
+    ],
+    "name": "tool_call_parser"
+   }
+  },
+  "tool_strict_level": {
+   "value_classes": {
+    "type": "enumerated",
+    "values": [
+     "auto",
+     "function",
+     "parameter"
+    ],
+    "covered": [
+     "function"
+    ]
+   },
+   "basis": {
+    "kind": "enumerated",
+    "classes": [
+     {
+      "values": [
+       "auto",
+       "function",
+       "parameter"
+      ],
+      "uncompared": true,
+      "compared_at": [],
+      "covered_by": [
+       "core/engineconfig/ergo_test.go"
+      ]
+     }
+    ],
+    "enumeration": [
+     "auto",
+     "function",
+     "parameter"
+    ],
+    "relations": [],
+    "sites": [],
+    "stated": [
+     {
+      "value": "function",
+      "trace": "core/engineconfig/ergo_test.go",
+      "reviewed": true
+     }
+    ],
+    "name": "tool_strict_level"
    }
   },
   "watermark": {

@@ -695,6 +695,14 @@ func (p pool) complete(given yaml.Node) yaml.Node {
 		// The memory the pool's blocks were sized from, for vLLM's start-up check's message.
 		setIfAbsent(&block, "kv_available_bytes", fmt.Sprint(p.kvBytes))
 	}
+	if p.model != nil {
+		// What the start-up check's messages read (kernelmodel KVMemoryHint).
+		h := p.model.KVMemoryHint()
+		if h.Extensible {
+			setIfAbsent(&block, "kv_extensible", "true")
+		}
+		setIfAbsent(&block, "kv_memory_utilization", fmt.Sprint(h.Utilization))
+	}
 	setIfAbsent(&block, "pipeline_parallel_size", fmt.Sprint(p.pp))
 	if p.dcp > 1 {
 		// The pool's parallel.dcp: each full-attention block spans block_size x dcp tokens (#2599).

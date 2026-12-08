@@ -35,6 +35,10 @@ type Config struct {
 	// num_prefill_lookahead_tokens - 1); 0 for a full-attention model without a
 	// multi-module MTP drafter. Backoff derives it.
 	PrefillBackoff int
+	// HashBlockSize and HashLookahead are the KV cache's hash_block_size and
+	// num_hash_lookahead_tokens, which a truncated prompt's block hashes are cut by
+	// (truncateForPrefill). HashBlockSize must be set when PrefillBackoff is above 0.
+	HashBlockSize, HashLookahead int
 	// Groups are the KV cache groups the connector moves, in group order, as block clipping reads
 	// them (blocks_per_sw, base_scheduler.py:143-153). Empty is one full-attention group.
 	Groups []Group
@@ -216,25 +220,34 @@ func (s *Scheduler) remoteTokenCount(promptTokens int) int {
 }
 
 // OnNewRequest is on_new_request (base_scheduler.py:199-238): a remote-decode request has its
-// prompt truncated by the backoff (_truncate_request_for_prefill, :405-438); heartbeats are
-// worker-side bookkeeping.
+// prompt truncated by the backoff (_truncate_request_for_prefill, :554-589@3b3ffc97); heartbeats
+// are worker-side bookkeeping.
 func (s *Scheduler) OnNewRequest(r *sched.Request) {
 	if p := r.Transfer; p != nil && p.DoRemoteDecode {
 		s.truncateForPrefill(r)
 	}
 }
 
-// truncateForPrefill is _truncate_request_for_prefill (base_scheduler.py:411-444): the
+// truncateForPrefill is _truncate_request_for_prefill
+// (vllm/distributed/kv_transfer/kv_connector/v1/nixl/base_scheduler.py:554-589@3b3ffc97): the
 // prefiller drops the trailing backoff prompt tokens, which the decoder recomputes, and samples
-// one token, once per request. The request's block hashes were computed when it was built
-// (Request.__init__, vllm/v1/request.py:245-250@3b3ffc97) and are not recomputed, as in vLLM.
+// one token, once per request. The block hashes computed when the request was built
+// (Request.__init__, vllm/v1/request.py:245-250@3b3ffc97) are cut to the blocks the remaining
+// tokens fill (truncate_block_hashes; vLLM commit 75be138428, vLLM PR 64096).
+// _num_prefill_backoff_tokens is the backoff itself: a prompt no longer than it is not cut
+// (:479-492@3b3ffc97), and mamba_checkpoint_backoff, off by default, is not modelled. No request
+// here skips reading external KV (prompt logprobs), the other case vLLM does not cut.
 func (s *Scheduler) truncateForPrefill(r *sched.Request) {
 	b := s.cfg.PrefillBackoff
 	if b == 0 || r.Transfer.PSideTruncated || len(r.Prompt) <= b {
 		return
 	}
+	if s.cfg.HashBlockSize <= 0 {
+		panic("nixl: Config.HashBlockSize is not set beside a prefill backoff")
+	}
 	r.Prompt = r.Prompt[:len(r.Prompt)-b]
 	r.MaxTokens = 1
+	r.TruncateBlockHashes(s.cfg.HashBlockSize, s.cfg.HashLookahead)
 	r.Transfer.PSideTruncated = true
 }
 

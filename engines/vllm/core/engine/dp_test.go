@@ -117,7 +117,7 @@ func runDP(t *testing.T, sc dpScenario) dpTrace {
 	}
 	// With async scheduling every rank runs the AsyncScheduler and step_with_batch_queue with a
 	// queue of max_concurrent_batches (oracle/run_dp_async.py); otherwise step() (run_dp.py).
-	queue := MaxConcurrentBatches(1, c.AsyncScheduling, false)
+	queue := MaxConcurrentBatches(1, c.AsyncScheduling)
 	for i := 0; i < n; i++ {
 		s, err := sched.New(sched.Config{
 			MaxNumSeqs: c.MaxNumSeqs, MaxNumBatchedTokens: c.MaxNumBatchedTokens, BlockSize: c.BlockSize,

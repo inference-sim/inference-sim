@@ -64,7 +64,7 @@ func TestBuildMetaSeesTheStep(t *testing.T) {
 		t.Fatalf("the step's metadata is %v, want the connector's", out.KVConnectorMetadata)
 	}
 	first := c.steps[0]
-	if len(first.Reqs) != 2 || len(first.Reqs[0].NewBlocks[0]) != 2 || first.Reqs[0].Resumed {
+	if len(first.Reqs) != 2 || len(first.Reqs[0].NewBlocks[0]) != 2 {
 		t.Fatalf("new requests: %+v, want two with their two blocks each", first.Reqs)
 	}
 	s.Update(out, map[string][]int64{"a": {7}, "b": {7}})

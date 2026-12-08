@@ -32,6 +32,7 @@ var moves = []move{
 	{"decoder_replay_cudagraph_capture_sizes", "compilation_config.decoder_replay_cudagraph_capture_sizes"},
 	{"custom_ops", "compilation_config.custom_ops"},
 	{"use_trtllm_attention", "attention_config.use_trtllm_attention"},
+	{"disable_flashinfer_q_quantization", "attention_config.disable_flashinfer_q_quantization"},
 	{"mla_prefill_backend", "attention_config.mla_prefill_backend"},
 	{"indexer_kv_dtype", "attention_config.indexer_kv_dtype"},
 	{"cache_dtype", "kv_cache_dtype"},
@@ -51,6 +52,7 @@ var moves = []move{
 	{"speculative.kv_cache_dtype", "speculative_config.kv_cache_dtype"},
 	{"speculative.draft_sample_method", "speculative_config.draft_sample_method"},
 	{"speculative.rejection_sample_method", "speculative_config.rejection_sample_method"},
+	{"speculative.attention_backend", "speculative_config.attention_backend"},
 	{"speculative.synthetic_acceptance_length", "speculative_config.synthetic_acceptance_length"},
 	{"speculative.enable_adaptive_verification", "speculative_config.enable_adaptive_verification"},
 }

@@ -34,6 +34,7 @@ func TestAFailedNIXLLoadUnderDCPTruncatesAtTheScaledBlock(t *testing.T) {
 		}
 		cfg := Default()
 		cfg.PrefillBackoff = Backoff(sched.Spec{}, false, false)
+		cfg.HashBlockSize, cfg.HashLookahead = s.KV.HashBlockSize(), s.HashLookahead()
 		cfg.Groups = []Group{{BlockSize: s.KV.GroupBlockSize(0)}}
 		conn := New(cfg)
 		if err := s.SetConnector(conn, sched.ConnectorConfig{Consumer: true}); err != nil {

@@ -50,11 +50,17 @@ dbo_decode_token_threshold: 32
 dbo_prefill_token_threshold: 0
 enable_eplb: true
 eplb_config: {num_redundant_experts: 32, window_size: 1000, step_interval: 3000}
-speculative_config: {method: mtp, num_speculative_tokens: 3, model: dsv4-mtp, kv_cache_dtype: fp8, draft_sample_method: greedy, rejection_sample_method: synthetic, synthetic_acceptance_length: 2.5, enable_adaptive_verification: true}
+speculative_config: {method: mtp, num_speculative_tokens: 3, model: dsv4-mtp, kv_cache_dtype: fp8, draft_sample_method: greedy, rejection_sample_method: synthetic, attention_backend: FLASH_ATTN, synthetic_acceptance_length: 2.5, enable_adaptive_verification: true}
 engram_config: {cpu_offload: false, dp_shared_memory: true, use_thp: false}
 dcp_comm_backend: ag_rs
 dcp_q_replicate: true
 cp_kv_cache_interleave_size: 2
 dcp_kv_cache_interleave_size: 2
 compilation_config: {cudagraph_mode: FULL_AND_PIECEWISE, decoder_replay_cudagraph_capture_sizes: [4], custom_ops: ["+rms_norm"]}
-attention_config: {use_trtllm_attention: false, mla_prefill_backend: FLASHINFER, indexer_kv_dtype: bf16}
+attention_config: {use_trtllm_attention: false, disable_flashinfer_q_quantization: true, mla_prefill_backend: FLASHINFER, indexer_kv_dtype: bf16}
+attention_backend: FLASHINFER
+override_generation_config: {max_new_tokens: 131072}
+enable_auto_tool_choice: true
+tool_call_parser: ergo
+tool_strict_level: function
+reasoning_parser: ergo

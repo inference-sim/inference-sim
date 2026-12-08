@@ -271,6 +271,11 @@ type Kernel struct {
 	// prefill primitive, and lanePair that pair (applyAttentionLane).
 	laneRuns bool
 	lanePair prefillPair
+	// laneByKind is the lane's pair for each non-latent attention kind whose layers read a cache
+	// of one element type when the kinds of the pool read different ones (a sliding-window kind
+	// kept at the model dtype beside a global kind on an fp8 cache): each kind is priced from the
+	// pair of its own cache, and a kind absent from it from the pooled pair (applyAttentionLane).
+	laneByKind map[model.AttentionKind]prefillPair
 
 	// Memory occupancy outside the KV budget, every magnitude from the registry (see
 	// liftMemory): the communicator reservation, the engine workspace, the graph capture,

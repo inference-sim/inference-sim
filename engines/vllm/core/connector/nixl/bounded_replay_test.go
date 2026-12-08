@@ -51,6 +51,7 @@ func flashSched(t *testing.T, consumer bool, wrap func(*Scheduler) sched.Connect
 	}
 	cfg := Default()
 	cfg.PrefillBackoff = Backoff(sched.Spec{}, false, s.KV.PrefixReplayTokens() > 0)
+	cfg.HashBlockSize, cfg.HashLookahead = s.KV.HashBlockSize(), s.HashLookahead()
 	for g := 0; g < s.KV.NumGroups(); g++ {
 		grp := Group{BlockSize: s.KV.GroupBlockSize(g)}
 		if gs := s.KV.GroupSpec(g); gs.Kind == kv.SlidingWindow || gs.Kind == kv.SlidingWindowMLA {

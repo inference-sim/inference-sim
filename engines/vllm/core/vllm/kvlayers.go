@@ -409,7 +409,10 @@ func checkKVLayersFit(c Config, blockSize, maxModelLen, inFlight, prefillLookahe
 		perBlock = c.KVAvailableBytes / int64(c.NumGPUBlocks)
 	}
 	limits := kv.RequestLimits{MaxModelLen: maxModelLen, MaxInFlightTokens: inFlight,
-		ExtraRetained: max(0, prefillLookahead-1), DCP: c.DecodeContextParallelSize}
+		ExtraRetained: max(0, prefillLookahead-1), DCP: c.DecodeContextParallelSize,
+		// The extensible KV cache's pool is the one measured after warmup, which
+		// shrink_kv_cache_configs checks with after_warmup (kv_cache_planning.py:1639-1646@3b3ffc97).
+		Hint: kv.MemoryHint{Extensible: c.KVExtensible, Utilization: c.KVMemoryUtilization, AfterWarmup: c.KVExtensible}}
 	if err := kv.CheckEnoughKVCacheMemory(layers, o, blockSize, limits, int64(c.NumGPUBlocks), perBlock,
 		c.KVAvailableBytes); err != nil {
 		return fmt.Errorf("vllm: %w", err)
