@@ -327,3 +327,25 @@ func TestMultiConnectorNIXLChildKeepsItsOwnRole(t *testing.T) {
 		t.Fatalf("a prefill leg on a kv_consumer NIXL child: %v, want a refusal naming kv_producer", err)
 	}
 }
+
+// A MultiConnector is a KV consumer when one of its children is: its own kv_role is not passed on,
+// so only its children's count (KVTransferConfig._connector_roles, vllm/config/kv_transfer.py:151-168
+// @3b3ffc97). The offloading child is kv_both, so with async scheduling the scheduler defers
+// freeing a finished request's blocks (defer_block_free, vllm/v1/core/sched/scheduler.py:208-216)
+// even when the wrapper and the NIXL child are kv_producer. The fuzz case that found it:
+// mfuzz-40030 (seed 40030 of oracle/gen_multiconnector_fuzz.py), step 1.
+func TestMultiConnectorConsumerRoleIsItsChildrens(t *testing.T) {
+	for _, order := range []string{nixlFirst, offloadFirst} {
+		for _, async := range []bool{true, false} {
+			blk := strings.Replace(multiBlock(order), "{kv_connector: NixlConnector, kv_role: kv_both}",
+				"{kv_connector: NixlConnector, kv_role: kv_producer}", 1)
+			blk = strings.Replace(blk, "connector: MultiConnector, kv_role: kv_both", "connector: MultiConnector, kv_role: kv_producer", 1)
+			if async {
+				blk += "async_scheduling: true\n"
+			}
+			if got := mustEngine(t, blk).s.DefersBlockFree(); got != async {
+				t.Errorf("%s, async scheduling %t: defer_block_free %t, want %t", order, async, got, async)
+			}
+		}
+	}
+}

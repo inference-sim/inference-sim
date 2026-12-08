@@ -337,8 +337,16 @@ func configure(t *testing.T, sc scenario) setup {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// A MultiConnector is a KV consumer or producer when one of its children is: its own kv_role
+	// is not passed on, so only theirs count (KVTransferConfig._connector_roles,
+	// vllm/config/kv_transfer.py:151-168@3b3ffc97).
+	consumer, producer := false, false
+	for _, cc := range c.Connector.ExtraConfig.Connectors {
+		consumer = consumer || cc.KVRole == "kv_consumer" || cc.KVRole == "kv_both"
+		producer = producer || isProducer(cc.KVRole)
+	}
 	err = s.SetConnector(out.m, sched.ConnectorConfig{RecomputeLoadFailures: c.Connector.KVLoadFailurePolicy == "recompute",
-		Consumer: top == "kv_consumer" || top == "kv_both", Producer: isProducer(top)})
+		Consumer: consumer, Producer: producer})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -264,7 +264,7 @@ func (e *Engine) buildConnectors(s *sched.Scheduler, st settings) error {
 	var conf sched.ConnectorConfig
 	nc := *st.connector
 	// The NIXL child's own kv_role gates its transfers; the scheduler's producer and consumer flags
-	// are the wrapper's (below).
+	// are its children's (below).
 	nc.Connector, nc.Role, nc.ExtraConfig = nixlName, kids.nixl.KVRole, nil
 	switch st.connector.Role {
 	case roleProducer, roleConsumer, roleBoth:
@@ -272,9 +272,12 @@ func (e *Engine) buildConnectors(s *sched.Scheduler, st settings) error {
 		return fmt.Errorf("vllm: kv_transfer.kv_role %q: want kv_producer, kv_consumer or kv_both", st.connector.Role)
 	}
 	if e.pd, err = buildConnector(s, &nc, st.pp, st.sched.Spec, facts, e.at, func(c sched.Connector, cf sched.ConnectorConfig) error {
-		// The MultiConnector's own roles and load-failure policy are kv_transfer's (scheduler.py:176-194).
+		// The MultiConnector's load-failure policy is kv_transfer's (scheduler.py:205-206@3b3ffc97); it is a KV
+		// consumer or producer when one of its children is, its own kv_role not counting
+		// (KVTransferConfig._connector_roles, vllm/config/kv_transfer.py:151-168@3b3ffc97). The
+		// offloading child is kv_both.
 		nixlConn, conf = c, cf
-		conf.Consumer, conf.Producer = st.connector.Role.consumer(), st.connector.Role.producer()
+		conf.Consumer, conf.Producer = true, true
 		return nil
 	}); err != nil {
 		return err
