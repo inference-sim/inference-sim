@@ -280,8 +280,9 @@ func TestRunCmd_RefusesAStatedEngineRelease(t *testing.T) {
 }
 
 // A vLLM scenario runs the vLLM engine, translated at the pinned release, through blis-schemas'
-// engine.Engine contract: every request completes, and the latency kernel's behaviour version
-// (blisvllm.BehaviourVersion), which prices the step, is disclosed on stderr.
+// engine.Engine contract: every request completes, the engine discloses its assumptions on
+// stderr, and, as the behaviour it encodes is the pin's (blisvllm.BehaviourVersion is
+// upstream.Version), it states no other release's behaviour (lowering.go's engine_version note).
 func TestRunCmd_A032ScenarioRunsThroughTheEngineContract(t *testing.T) {
 	dir := writeColocatedVariant(t)
 	stdout, stderr, err := runKernelCLI(t, "run", "--scenarios", dir, "--scenario", "variant.yaml",
@@ -292,8 +293,12 @@ func TestRunCmd_A032ScenarioRunsThroughTheEngineContract(t *testing.T) {
 	if !completedIs(stdout, 4) {
 		t.Errorf("want 4 completed requests; stdout:\n%s", stdout)
 	}
-	if !strings.Contains(stderr, "engine assumption: engine_version = "+blisvllm.BehaviourVersion) {
-		t.Errorf("the kernel's behaviour version must be disclosed; stderr:\n%s", lastLines(stderr, 6))
+	if !strings.Contains(stderr, "engine assumption: ") {
+		t.Errorf("the engine built through the contract discloses its assumptions; stderr:\n%s", lastLines(stderr, 6))
+	}
+	if strings.Contains(stderr, "engine assumption: engine_version = ") {
+		t.Errorf("the behaviour encoded is the pin's (%s), so no other release's is disclosed; stderr:\n%s",
+			blisvllm.BehaviourVersion, lastLines(stderr, 6))
 	}
 }
 
@@ -331,9 +336,11 @@ func TestReplayCmd_A032ScenarioReproducesTheRun(t *testing.T) {
 	if err != nil {
 		t.Fatalf("replay: %v\nstderr:\n%s", err, lastLines(repErr, 5))
 	}
-	if !strings.Contains(repErr, "engine assumption: engine_version = "+blisvllm.BehaviourVersion) {
-		t.Errorf("a vLLM replay must run the engine built through the contract, which discloses the "+
-			"kernel's behaviour version; stderr:\n%s", lastLines(repErr, 6))
+	built := builtEngines()["vllm"]
+	if e := parseResult(t, repOut).Engine; e.Kind != "vllm" || e.Version != built.Version || e.Commit != built.Commit ||
+		!strings.Contains(repErr, "engine assumption: ") {
+		t.Errorf("a vLLM replay must run the engine built through the contract (engine %+v, want vllm %s at %s, "+
+			"its assumptions disclosed); stderr:\n%s", e, built.Version, built.Commit, lastLines(repErr, 6))
 	}
 	if inv13View(t, runOut) != inv13View(t, repOut) {
 		t.Errorf("a vLLM replay does not reproduce its run (INV-13):\nrun:\n%s\nreplay:\n%s",
