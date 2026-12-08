@@ -388,11 +388,40 @@
   },
   "config:attention_backend": {
    "estimation": {
-    "rule": "none"
+    "rule": "none",
+    "approximates": {
+     "mode": {
+      "attention_backend": null
+     },
+     "evidence": "the registry prices dense attention from each part's pooled attention pairs, measured on the backend vLLM selects when none is stated (FLASHINFER for a causal layer on SM100, FLASH_ATTN on SM90 and SM8x; _get_backend_priorities, vllm/platforms/cuda.py:154-181@3b3ffc97); no registry entry is keyed to another backend's kernels (kernel_impls.json lists their builds, no coefficient names them)",
+     "differs": "a stated backend that is not vLLM's automatic choice for a layer runs its own kernels (FlashAttention 4 or FlashAttention 2, or the Triton unified attention kernel, instead of FlashInfer's; or FlashInfer instead of FlashAttention 3), and those layers are priced at the automatic choice's speed; the lowering names them (attention_backend_priced_as) and the Result carries the substitution. A stated backend that vLLM refuses for a layer is refused with vLLM's message, so it is never priced",
+     "when": [
+      {
+       "value_in": [
+        "FLASH_ATTN",
+        "TRITON_ATTN"
+       ],
+       "compute_capability": {
+        "gte": "10.0",
+        "lt": "11.0"
+       }
+      },
+      {
+       "value_in": [
+        "FLASHINFER",
+        "TRITON_ATTN"
+       ],
+       "compute_capability": {
+        "gte": "8.0",
+        "lt": "10.0"
+       }
+      }
+     ]
+    }
    },
    "evidence": {
     "traces": [
-     "core/lowering/trtllm_attention_test.go"
+     "core/lowering/attention_backend_test.go"
     ]
    },
    "status": "modelled"
@@ -5271,7 +5300,7 @@
    },
    "evidence": {
     "traces": [
-     "core/lowering/trtllm_attention_test.go"
+     "core/lowering/attention_backend_test.go"
     ]
    },
    "status": "modelled"

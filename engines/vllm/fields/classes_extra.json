@@ -600,23 +600,23 @@
  },
  "attention_backend": {
   "kind": "enumerated",
-  "values": ["FLASHINFER", "FLASH_ATTN"],
+  "values": ["FLASHINFER", "FLASH_ATTN", "TRITON_ATTN"],
   "stated": [
    {
-    "trace": "core/lowering/trtllm_attention_test.go",
-    "values": ["FLASHINFER", "FLASH_ATTN"],
-    "why": "the lowering tests accept the backend vLLM's priority list puts first (FLASHINFER on GB200, FLASH_ATTN on H200) and refuse any other"
+    "trace": "core/lowering/attention_backend_test.go",
+    "values": ["FLASHINFER", "FLASH_ATTN", "TRITON_ATTN"],
+    "why": "the lowering builds each layer with the stated backend where vLLM's own selection accepts it and refuses it with vLLM's message where it does not (attention_backends.json.gz, recorded by oracle/attnbackend); a backend that is not vLLM's automatic choice for a layer is priced from that choice's pooled pairs and recorded as a substitution; any other backend is refused as not modelled"
    }
   ]
  },
  "speculative_config.attention_backend": {
   "kind": "enumerated",
-  "values": ["FLASH_ATTN"],
+  "values": ["FLASHINFER", "FLASH_ATTN", "TRITON_ATTN"],
   "stated": [
    {
-    "trace": "core/lowering/trtllm_attention_test.go",
+    "trace": "core/lowering/attention_backend_test.go",
     "values": ["FLASH_ATTN"],
-    "why": "the lowering tests accept FLASH_ATTN for the DSpark drafter on GB200, the recipe's value, and refuse a backend vLLM's priority list does not put first"
+    "why": "the draft model's layers are built with the stated backend under vLLM's own selection, as the target's are (TestErgoRecipeBackendsPerLayerKind: FLASH_ATTN for the Ergo DSpark drafter on GB200, the recipe's value)"
    }
   ]
  }

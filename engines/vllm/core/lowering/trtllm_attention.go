@@ -3,7 +3,6 @@
 package lowering
 
 import (
-	"fmt"
 	"strconv"
 
 	blisvllm "github.com/inference-sim/inference-sim/engines/vllm"
@@ -19,56 +18,6 @@ const (
 	backendFlashAttn    = "FLASH_ATTN"
 	trtllmPrefillKernel = "trtllm_batch_context_with_kv_cache"
 )
-
-// defaultAttentionBackend is the backend vLLM picks for a causal, non-latent attention layer on a
-// part of the compute-capability major: the first of _get_backend_priorities (vllm/platforms/
-// cuda.py:154-179@3b3ffc97), FLASHINFER on SM100 and FLASH_ATTN elsewhere on CUDA. "" for a part
-// that states no capability.
-func defaultAttentionBackend(major int) string {
-	switch major {
-	case 0:
-		return ""
-	case 10:
-		return backendFlashInfer
-	}
-	return backendFlashAttn
-}
-
-// checkAttentionBackend refuses a stated attention_backend other than the backend vLLM would pick
-// for the target's layers on this part: the cost model prices attention from the registry's pooled
-// attention pairs, which are timings of the default selection, so another backend would be priced
-// as that one. A model with latent attention picks among the MLA backends, which this check does
-// not resolve, so a stated backend is refused for it.
-func checkAttentionBackend(eng vllmsettings.Settings, g *model.Graph, major int) error {
-	if s := eng.Speculative; s != nil && s.AttentionBackend != "" {
-		// The draft model's backend (speculative_config.attention_backend). vLLM's priority list
-		// puts FLASHINFER first for a causal layer on SM100 and FLASH_ATTN first for a non-causal
-		// one, the drafter's block attention of DFlash-style drafters (cuda.py:155-179@3b3ffc97);
-		// elsewhere FLASH_ATTN leads both. The cost model prices the draft's attention from the
-		// pooled pair of the part whichever of these runs.
-		ok := s.AttentionBackend == backendFlashAttn || (major == 10 && s.AttentionBackend == backendFlashInfer)
-		if !ok {
-			return fmt.Errorf("speculative_config.attention_backend %s: only a backend vLLM's priority list puts first "+
-				"for the draft's layers on this part (vllm/platforms/cuda.py:154-179@3b3ffc97) is modelled "+
-				"(https://github.com/inference-sim/inference-sim/issues/2627)", s.AttentionBackend)
-		}
-	}
-	if eng.AttentionBackend == "" {
-		return nil
-	}
-	if hasLatentAttention(g) {
-		return fmt.Errorf("attention_backend %s: the backend vLLM selects for a model with latent attention is not "+
-			"resolved here, so a stated one would be priced as the default (https://github.com/inference-sim/inference-sim/issues/2627)",
-			eng.AttentionBackend)
-	}
-	if want := defaultAttentionBackend(major); eng.AttentionBackend != want {
-		return fmt.Errorf("attention_backend %s: vLLM picks %s for a causal attention layer on this part "+
-			"(_get_backend_priorities, vllm/platforms/cuda.py:154-179@3b3ffc97), and the cost model prices that "+
-			"selection; another backend is not modelled (https://github.com/inference-sim/inference-sim/issues/2627)",
-			eng.AttentionBackend, want)
-	}
-	return nil
-}
 
 func hasLatentAttention(g *model.Graph) bool {
 	for _, a := range stackPrimaryAttentions(g) {
@@ -114,10 +63,11 @@ func trtllmPrefill(force *bool, pageSize int, cache string, qFP8, sinks bool) bo
 // prefill, vllm/utils/flashinfer.py:900-907), under decode context parallelism (:957-966), for a
 // head ratio the kernel refuses (:977-985), for a model with latent attention (the MLA backends
 // do not run this kernel), or at pipeline width above 1, where the stage of each layer is not
-// computed here. The draft model runs its own backend and is not stated. Decode is not stated:
+// computed here, nor for a layer a stated attention_backend builds with another backend. The draft model
+// runs its own backend and is not stated. Decode is not stated:
 // the registry prices decode from one family whatever kernel runs it.
 func trtllmPrefillKernels(g *model.Graph, c *lowerContext, eng vllmsettings.Settings, served model.DType, dcp, pp int,
-	note func(name, value, reason string)) ([]plan.LoweredLayer, error) {
+	backends *attentionSelection, note func(name, value, reason string)) ([]plan.LoweredLayer, error) {
 	if eng.UseTRTLLMAttention == nil && !eng.DisableFlashInferQQuantization {
 		return nil, nil
 	}
@@ -153,6 +103,11 @@ func trtllmPrefillKernels(g *model.Graph, c *lowerContext, eng vllmsettings.Sett
 			}
 		}
 		if !found || a.NumKVHeads <= 0 || a.NumQHeads%a.NumKVHeads != 0 {
+			continue
+		}
+		// A layer a stated attention_backend builds with another backend runs no FlashInfer kernel
+		// (resolveAttentionBackends).
+		if b, ok := backends.targetBackend(id); ok && b != backendFlashInfer {
 			continue
 		}
 		cache, dtype := "auto", autoDtype
