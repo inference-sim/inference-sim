@@ -227,12 +227,12 @@ func (p *Pack) All2AllBindingRefusal(backend, moeBackend string) string {
 	switch self := p.SelfCommunicatingMoEBackends[NormalizeMoEBackend(moeBackend)]; {
 	case self && stated != p.EffectiveAll2AllBackend("") && stated != "passthrough":
 		return fmt.Sprintf("all2all_backend %q beside moe_backend %q: the MoE backend dispatches and combines itself, "+
-			"and vLLM refuses any explicit all2all_backend with it; leave all2all_backend unset "+
-			"(vllm/config/kernel.py:206-215)", backend, moeBackend)
+			"and vLLM refuses any all2all_backend but allgather_reducescatter or passthrough with it; "+
+			"leave all2all_backend unset (vllm/config/kernel.py:235-244@3b3ffc97)", backend, moeBackend)
 	case !self && stated == "passthrough":
 		return fmt.Sprintf("all2all_backend passthrough beside moe_backend %q: passthrough is valid only beside a MoE backend "+
 			"that dispatches and combines itself, and vLLM refuses it otherwise "+
-			"(vllm/config/kernel.py:216-227)", moeBackend)
+			"(vllm/config/kernel.py:252-257@3b3ffc97)", moeBackend)
 	}
 	return ""
 }

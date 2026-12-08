@@ -304,7 +304,7 @@ func resolveBlockSizeFrom(blockSizes blockSizeFile, in BlockSizeInput) (BlockSiz
 	case in.Speculative:
 		return refuse("a speculative drafter adds attention layers whose backends join the selection, which the oracle does not run")
 	case in.ContextParallel:
-		return refuse("decode or prefill context parallelism changes which backends are valid (v1/attention/selector.py:149-155), which the oracle does not run")
+		return refuse("decode or prefill context parallelism changes which backends are valid (use_pcp and use_dcp, v1/attention/selector.py:175-177@3b3ffc97, refused by a backend without PCP or DCP support, v1/attention/backend.py:364-367@3b3ffc97), which the oracle does not run")
 	case in.UsesTRTLLMAttention:
 		return refuse("attention_config.use_trtllm_attention is stated, which the oracle does not run")
 	case in.MLAPrefillBackend != "":

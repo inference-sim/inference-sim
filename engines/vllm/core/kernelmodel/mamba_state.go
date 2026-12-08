@@ -37,7 +37,8 @@ import (
 const kdaGateLowerBoundAssumption = "kda_prefill_backend = flashkda: the graph does not carry the checkpoint's " +
 	"linear_attn_config.gate_lower_bound, which FlashKDA needs bounded (vllm/models/kimi_k3/nvidia/kda.py:359-375@3b3ffc97); " +
 	"the catalog's Kimi-K3 config states -5.0, and a KDA graph is taken to state one. A checkpoint without it runs the " +
-	"triton backend, which takes no prefill checkpoint block"
+	"triton backend, whose prefill checkpoint alignment is FLA_CHUNK_SIZE, 64, not FlashKDA's 16 " +
+	"(vllm/model_executor/layers/mamba/kda_checkpoint.py:24-29@3b3ffc97)"
 
 // mambaEnv is what the recurrent layers' spec turns on beside the graph and the engine block.
 type mambaEnv struct {

@@ -291,9 +291,39 @@ func (k *Kernel) liftPipeline(g *model.Graph) error {
 			"holds the fewest tokens binds")
 	k.assume("pp_layer_partition", "unset",
 		"VLLM_PP_LAYER_PARTITION is taken as unset, so the stages split the layers as "+
-			"get_pp_indices does by default (vllm/distributed/utils.py:142-169); a deployment "+
+			"get_pp_indices does by default (vllm/distributed/utils.py:211-265@3b3ffc97); a deployment "+
 			"cannot state the variable")
+	k.assumePPTransport()
 	return nil
+}
+
+// assumePPTransport names the transport the boundary sends are priced as where vLLM may pick
+// another. Under VLLM_PP_TRANSPORT=auto on CUDA vLLM runs the copy-engine transport when every
+// PP GPU is an NVLink peer (create_pp_transport, vllm/distributed/pp_transport/__init__.py:
+// 212-262@3b3ffc97; the one-node is_fully_connected check and the multi-node FABRIC mapping,
+// copy_engine.py:445-454@3b3ffc97): each TP rank then sends all rows of a non-sequence-parallel
+// tensor and the next stage all-gathers nothing (copy_engine.py:23-26@3b3ffc97). That pricing
+// needs two facts BLIS does not hold: which catalog parts are NVLink peers (the hardware entry
+// states a link rate, not its kind) and the copy engines' transfer floor (the registry measures
+// NCCL's only). So every boundary is priced as NCCL's, and a pipeline whose boundaries all stay
+// inside one NVLink domain says so (inference-sim/inference-sim#2889). A boundary over a NIC
+// leaves the domain, where vLLM runs NCCL too.
+func (k *Kernel) assumePPTransport() {
+	if len(k.stages) < 2 {
+		return
+	}
+	for _, st := range k.stages[:len(k.stages)-1] {
+		if st.overNIC {
+			return
+		}
+	}
+	k.assume("pp_transport", "nccl",
+		"each stage boundary is priced as vLLM's NCCL transport, a 1/tp slice per TP rank and an all-gather "+
+			"on the receiving stage; where every PP GPU is an NVLink peer vLLM's default (VLLM_PP_TRANSPORT=auto) "+
+			"runs the copy-engine transport instead, whole tensors per TP rank and no all-gather "+
+			"(vllm/distributed/pp_transport/__init__.py:212-262, copy_engine.py:23-26@3b3ffc97), which is not "+
+			"priced: the catalog does not state which parts are NVLink peers and the registry holds no "+
+			"copy-engine transfer floor (inference-sim/inference-sim#2889)")
 }
 
 // auxHiddenStates is the capture ids of the auxiliary hidden states the drafter reads, and one

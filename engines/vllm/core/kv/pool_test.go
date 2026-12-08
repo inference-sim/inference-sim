@@ -168,3 +168,21 @@ func TestNewPool_BuildsBlocksWhenHandedOut(t *testing.T) {
 		t.Fatalf("first block handed out has ID %d, want 1", got)
 	}
 }
+
+// The null block's reference count is not maintained: touch and free_blocks skip it
+// (vllm/v1/core/block_pool.py:162-165, 790-791, 823-824@3b3ffc97), so a request's table that
+// holds it any number of times leaves its count where the pool set it.
+func TestPoolNullBlockCountIsNotMaintained(t *testing.T) {
+	p := NewPool(4, true)
+	null := p.null
+	before := null.RefCnt
+	p.Touch([]*Block{null, null})
+	if null.RefCnt != before {
+		t.Errorf("touch moved the null block's count %d -> %d", before, null.RefCnt)
+	}
+	bs := p.New(1)
+	p.Free([]*Block{null, bs[0], null, null})
+	if null.RefCnt != before || bs[0].RefCnt != 0 {
+		t.Errorf("free moved the null block's count %d -> %d (block %d at %d)", before, null.RefCnt, bs[0].ID, bs[0].RefCnt)
+	}
+}

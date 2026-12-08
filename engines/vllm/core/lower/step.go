@@ -20,13 +20,12 @@ type RankBatch struct {
 	// MaxQueryLen is the largest tokens any request schedules.
 	MaxQueryLen int
 	// HasPrefill is the batch's has_prefill: some request is still prefilling its prompt
-	// (gpu/model_runner.py:1442@3b3ffc97). Such a batch leaves out the query-length bound
-	// (max_query_len = None). At 3b3ffc97 vLLM drops the bound when the batch is not
-	// decode_graph_eligible (gpu/model_runner.py:1914-1916@3b3ffc97), not on has_prefill alone;
-	// queryBound still keys on HasPrefill.
+	// (gpu/model_runner.py:1442@3b3ffc97).
 	HasPrefill bool
 	// DecodeEligible is the batch's decode_graph_eligible: no request is prefilling, or each that
 	// is runs as a one-token extension over existing context (gpu/model_runner.py:1460-1471@3b3ffc97).
+	// A batch that is not leaves out the query-length bound (max_query_len = None,
+	// gpu/model_runner.py:1914-1916@3b3ffc97); a prefilling batch that is keeps it.
 	DecodeEligible bool
 }
 
@@ -39,8 +38,11 @@ func (b RankBatch) Uniform() *int {
 	return nil
 }
 
+// queryBound is the max_query_len the batch dispatches with: none unless it is
+// decode_graph_eligible ("A query-length bound alone would admit a short prefill",
+// gpu/model_runner.py:1914-1916@3b3ffc97).
 func (b RankBatch) queryBound() *int {
-	if b.HasPrefill {
+	if !b.DecodeEligible {
 		return nil
 	}
 	return ptr(b.MaxQueryLen)
