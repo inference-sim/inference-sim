@@ -178,15 +178,30 @@ func TestSkippedSlidingWindowLayersKeepTheModelDType(t *testing.T) {
 	}
 }
 
-// enable_batch_sharded_sampling is refused where vLLM refuses it and noted as priced on the
-// all-gather path elsewhere; every Ergo plan notes the strict-thinking processor it does not price.
+// enable_batch_sharded_sampling is refused where vLLM refuses it and stated as row-sharded sampling
+// elsewhere; every Ergo plan states the strict-thinking processor's launches and traffic.
 func TestErgoTermsAreStated(t *testing.T) {
 	at := where{"ergo", "gb200-nvl72", "tp: 4, pp: 1, dp: 2, enable_expert_parallel: true"}
 	l := lowered(t, at, vllmsettings.Settings{BatchShardedSampling: true, MaxNumSeqs: 64})
-	for _, n := range []string{"batch_sharded_sampling", "ergo_strict_thinking", "ergo_fp32_logits"} {
-		if _, ok := noted(l, n); !ok {
-			t.Errorf("no %s note", n)
-		}
+	// The strict-thinking processor is stated, not noted: 25 eager launches and the FP32 copy, which reads
+	// the 4-byte logits and writes 4 bytes (strict_thinking.py:164-186, sampler.py:237-241@3b3ffc97).
+	if sp := l.Plan.Sampling; sp.ProcessorLaunches != 25 || sp.ProcessorBytesPerElement != 8 {
+		t.Errorf("Ergo's logits processors: %d launches, %v B an element; want 25 and 8", sp.ProcessorLaunches,
+			sp.ProcessorBytesPerElement)
+	}
+	if _, ok := noted(l, "ergo_strict_thinking"); ok {
+		t.Error("the strict-thinking processor is priced but still noted as unpriced")
+	}
+	// Ergo has compute_logits_local (models/ergo/nvidia/model.py:221-223@3b3ffc97), so vLLM shards the
+	// sampling by request and the plan states it; without the setting it gathers.
+	if !l.Plan.Sampling.RowSharded {
+		t.Error("enable_batch_sharded_sampling on Ergo: the plan does not state row-sharded sampling")
+	}
+	if _, ok := noted(l, "batch_sharded_sampling"); ok {
+		t.Error("Ergo's row-sharded sampling is priced but still noted as the all-gather path")
+	}
+	if lowered(t, at, vllmsettings.Settings{MaxNumSeqs: 64}).Plan.Sampling.RowSharded {
+		t.Error("row-sharded sampling stated without enable_batch_sharded_sampling")
 	}
 	if _, err := tryLower(t, at, vllmsettings.Settings{BatchShardedSampling: true, MaxNumSeqs: 2}); err == nil ||
 		!strings.Contains(err.Error(), "vllm.py:3613") {
@@ -197,7 +212,84 @@ func TestErgoTermsAreStated(t *testing.T) {
 		!strings.Contains(err.Error(), "vllm.py:3611") {
 		t.Errorf("tp 1: %v", err)
 	}
-	if _, ok := noted(lowered(t, dense, vllmsettings.Settings{}), "ergo_strict_thinking"); ok {
-		t.Error("a model that is not Ergo noted Ergo's processor")
+	if sp := lowered(t, dense, vllmsettings.Settings{}).Plan.Sampling; sp.ProcessorLaunches != 0 || sp.ProcessorBytesPerElement != 0 {
+		t.Errorf("a model that is not Ergo states Ergo's processor: %+v", sp)
+	}
+}
+
+// Ergo's head returns FP32 logits (head_dtype float32, vllm/models/ergo/configs.py:63-64@3b3ffc97;
+// torch.mm out_dtype, model_executor/layers/logits_processor.py:145-185): the plan states a 4-byte
+// logits element for Ergo, and none for a model whose head runs at the model dtype.
+func TestErgoLogitsAreFP32(t *testing.T) {
+	at := where{"ergo", "gb200-nvl72", "tp: 4, pp: 1, dp: 2, enable_expert_parallel: true"}
+	if b := lowered(t, at, vllmsettings.Settings{}).Plan.Sampling.LogitsElementBytes; b != 4 {
+		t.Errorf("Ergo's logits element is %v bytes, want 4", b)
+	}
+	if b := lowered(t, dense, vllmsettings.Settings{}).Plan.Sampling.LogitsElementBytes; b != 0 {
+		t.Errorf("a bf16-head model states a %v-byte logits element, want 0 (the activation width)", b)
+	}
+}
+
+// Ergo's per-expert output-norm scales are loaded for the rank's own experts only
+// (vllm/models/ergo/nvidia/moe.py:180-211@3b3ffc97): the plan lays the resident table out as
+// expert_rows, so it divides by the expert-parallel width.
+func TestErgoNormScalesFollowTheExperts(t *testing.T) {
+	at := where{"ergo", "gb200-nvl72", "tp: 4, pp: 1, dp: 2, enable_expert_parallel: true"}
+	g, err := data.Model("ergo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pos := -1
+	for i, n := range g.Embedding {
+		if n.Role == "expert_output_norm_scale" {
+			pos = i
+		}
+	}
+	for _, nl := range lowered(t, at, vllmsettings.Settings{}).Plan.Sharding {
+		if nl.Section == plan.SectionEmbedding && nl.Position == pos && nl.Op == "Gather" {
+			if nl.TP != plan.TPExpertRows {
+				t.Errorf("expert_output_norm_scale is laid out %q, want %q", nl.TP, plan.TPExpertRows)
+			}
+			return
+		}
+	}
+	t.Errorf("the plan states no layout for expert_output_norm_scale (embedding position %d)", pos)
+}
+
+// Under sequence-parallel MoE (EP with TP4 and DP2) Ergo gathers each MoE layer's routed output over
+// TP (vllm/models/ergo/nvidia/moe.py:305-309@3b3ffc97): the plan adds one hidden-wide BF16 all-gather
+// to each routed layer kind and none to the dense one; without sequence-parallel MoE (DP 1) it adds
+// none.
+func TestErgoGathersTheRoutedOutputUnderSequenceParallelMoE(t *testing.T) {
+	g, err := data.Model("ergo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	gathers := func(l *plan.Lowered) map[string]int {
+		out := map[string]int{}
+		for _, c := range l.Plan.Collectives.Added {
+			if c.Op == "AllGather" {
+				out[c.Section] = c.BytesPerToken
+			}
+		}
+		return out
+	}
+	sp := lowered(t, where{"ergo", "gb200-nvl72", "tp: 4, pp: 1, dp: 2, enable_expert_parallel: true"}, vllmsettings.Settings{})
+	if !sp.Plan.Collectives.SequenceParallelMoE {
+		t.Fatal("TP4 DP2 with expert parallelism is not sequence-parallel MoE")
+	}
+	got := gathers(sp)
+	for _, lk := range g.LayerKinds {
+		want := 0
+		if layerRunsRoutedExperts(lk.Nodes) {
+			want = g.Global.HiddenSize * 2
+		}
+		if got[plan.LayerSection(lk.ID)] != want {
+			t.Errorf("%s: the routed-output all-gather moves %d B a token, want %d", lk.ID, got[plan.LayerSection(lk.ID)], want)
+		}
+	}
+	if n := len(gathers(lowered(t, where{"ergo", "gb200-nvl72", "tp: 4, pp: 1, dp: 1, enable_expert_parallel: true"},
+		vllmsettings.Settings{}))); n != 0 {
+		t.Errorf("without sequence-parallel MoE the plan adds %d routed-output all-gathers", n)
 	}
 }

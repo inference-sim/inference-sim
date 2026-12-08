@@ -2,6 +2,7 @@ package latencykernel
 
 import (
 	"math"
+	"time"
 
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/model"
 
@@ -407,6 +408,8 @@ func (k *Kernel) priceHead(head price.PlannedLayer, s *stepShape,
 			headSM += rows * g.FLOPsPerToken / div / (fit.peak * eff) * s.smDerate
 		}
 	}
+	// The engine's logits processors' passes over the rows this rank samples (processorBytes).
+	elementwise += k.processorBytes(s.logitsRows)
 	headHBM := (weightBytes + elementwise) / k.hbmBytesPerSecond
 	var onNode, crossNode float64
 	for _, c := range head.Collectives {
@@ -417,7 +420,7 @@ func (k *Kernel) priceHead(head price.PlannedLayer, s *stepShape,
 			onNode += k.collectiveSeconds(key, s.tokensF*c.BytesPerToken)
 		}
 	}
-	gOn, gCross := k.logitsGather(head, s.logitsRows)
+	gOn, gCross := k.logitsGather(head, k.exchangedLogitsRows(s.logitsRows), k.logitsElementBytes())
 	onNode += gOn
 	crossNode += gCross
 	perResource[idxSM] += headSM
@@ -434,8 +437,10 @@ func (k *Kernel) priceHead(head price.PlannedLayer, s *stepShape,
 // tensor parallelism each rank holds a vocabulary shard of every logits row, and
 // LogitsProcessor gathers them (vllm/model_executor/layers/logits_processor.py:124-134,
 // 190-198@3b3ffc97; an all-gather on CUDA, vllm/platforms/interface.py:1456-1458@3b3ffc97). The
-// payload is the gathered BF16 logits, rows x vocabulary. A replicated head gathers nothing.
-func (k *Kernel) logitsGather(head price.PlannedLayer, rows float64) (onNode, crossNode float64) {
+// payload is the gathered logits, rows x vocabulary x elem bytes an element: the target's at the
+// width the plan states (logitsElementBytes), a drafter's at the activation width. A replicated
+// head gathers nothing.
+func (k *Kernel) logitsGather(head price.PlannedLayer, rows, elem float64) (onNode, crossNode float64) {
 	if k.layout.TP <= 1 || rows <= 0 {
 		return 0, 0
 	}
@@ -444,7 +449,7 @@ func (k *Kernel) logitsGather(head price.PlannedLayer, rows float64) (onNode, cr
 		if g.Replicated {
 			continue
 		}
-		bytes := rows * float64(g.N) * price.ActivationBytes
+		bytes := rows * float64(g.N) * elem
 		if k.crossesNodes(key) {
 			crossNode += k.collectiveSeconds(key, bytes*k.spanFor(key))
 		} else {
@@ -452,6 +457,66 @@ func (k *Kernel) logitsGather(head price.PlannedLayer, rows float64) (onNode, cr
 		}
 	}
 	return onNode, crossNode
+}
+
+// exchangedLogitsRows is the rows whose whole vocabulary the logits exchange delivers to one rank.
+// Gathered, that is every logits row. Row-sharded (plan.SamplingPlan.RowSharded), the ranks
+// exchange their vocabulary shards so each receives its own requests' rows, rows / tp of them:
+// the all-to-all moves into each rank (tp - 1) / tp of rows / tp x vocabulary, which is what the
+// all-gather of that 1/tp payload moves, so it is priced at the registry's all-gather over TP on
+// it (noteRowShardedSampling).
+func (k *Kernel) exchangedLogitsRows(rows float64) float64 {
+	if k.low.Sampling.RowSharded && k.tp > 1 {
+		return rows / k.tp
+	}
+	return rows
+}
+
+// sampledRows is the logits rows one rank samples: every row, or its own requests' rows under
+// row-sharded sampling (exchangedLogitsRows).
+func (k *Kernel) sampledRows(rows float64) float64 { return k.exchangedLogitsRows(rows) }
+
+// processorBytes is the HBM traffic of the engine's logits processors in a step of rows logits rows
+// (plan.SamplingPlan.ProcessorBytesPerElement): that many bytes for each element of the whole
+// vocabulary of each row the rank samples. Priced with the head's elementwise traffic, at the HBM
+// rate.
+func (k *Kernel) processorBytes(rows float64) float64 {
+	if rows <= 0 {
+		return 0
+	}
+	return k.sampledRows(rows) * float64(k.graph.Global.VocabSize) * k.low.Sampling.ProcessorBytesPerElement
+}
+
+// processorHost is the host cost of the engine's logits processors' launches in a step that
+// samples (plan.SamplingPlan.ProcessorLaunches): each is launched eagerly, outside the captured
+// graph, so each pays the eager launch and the per-kernel dispatch, as an eager drafter launch does.
+func (k *Kernel) processorHost(rows float64) time.Duration {
+	n := k.low.Sampling.ProcessorLaunches
+	if n <= 0 || rows <= 0 {
+		return 0
+	}
+	return time.Duration(float64(k.launchEager+k.launchPerKernel) * float64(n))
+}
+
+// noteRowShardedSampling records that the row-sharded logits exchange, an all-to-all over TP, is
+// priced at the registry's all-gather over TP on the 1/tp of the gather's payload each rank
+// receives, as no registry entry measures an all-to-all over the tensor-parallel group.
+func (k *Kernel) noteRowShardedSampling() {
+	if k.low.Sampling.RowSharded && k.tp > 1 {
+		k.assume("row_sharded_logits_exchange", "all_gather over tp at 1/tp of the payload",
+			"each rank receives its own requests' rows of the whole vocabulary from the all-to-all of "+
+				"vocabulary shards; that is priced at the registry's all-gather over the tensor-parallel group on "+
+				"rows/tp x vocabulary, the bytes the exchange moves, since no entry measures an all-to-all over TP")
+	}
+}
+
+// logitsElementBytes is the bytes of one of the target's logits elements as the engine's head
+// writes them (plan.SamplingPlan.LogitsElementBytes), the activation width where it states none.
+func (k *Kernel) logitsElementBytes() float64 {
+	if b := k.low.Sampling.LogitsElementBytes; b > 0 {
+		return b
+	}
+	return price.ActivationBytes
 }
 
 // shardsAtDecode reports whether the engine splits a replicated GEMM's output columns over the

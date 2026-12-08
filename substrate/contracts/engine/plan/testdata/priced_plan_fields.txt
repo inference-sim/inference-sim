@@ -127,3 +127,8 @@ MoEPlan.ServedExperts # kernel: TestErgosServedFormatsMoveAPrice
 ServedFormat.DType # kernel: TestErgosServedFormatsMoveAPrice
 ServedFormat.ScaleBytes # kernel: TestErgosServedFormatsMoveAPrice
 ServedFormat.ScaleElements # kernel: TestErgosServedFormatsMoveAPrice
+PoolPlan.Sampling # kernel: TestEachResolvedPlanSettingMovesAPrice
+SamplingPlan.LogitsElementBytes # kernel: TestTheLogitsWidthThePlanStatesPricesTheGatherAndTheSamplerPeak
+SamplingPlan.RowSharded # kernel: TestRowShardedSamplingExchangesATPthOfTheLogits
+SamplingPlan.ProcessorLaunches # kernel: TestTheLogitsProcessorsThePlanStatesArePricedInASamplingStep
+SamplingPlan.ProcessorBytesPerElement # kernel: TestTheLogitsProcessorsThePlanStatesArePricedInASamplingStep

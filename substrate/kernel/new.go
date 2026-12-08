@@ -528,6 +528,7 @@ func construct(in Inputs) (*Kernel, error) {
 	}
 	k.noteShardedProjections()
 	k.noteWorldSharded()
+	k.noteRowShardedSampling()
 	k.adoptRouting(in.Routing, k.totalExperts > 0)
 	if err := k.liftTiers(coeffs, in); err != nil {
 		return nil, err
@@ -1543,8 +1544,10 @@ func (k *Kernel) uniformCaptureTokens(q int) int {
 }
 
 // samplerPeakBytes is the profile run's dummy sampler pass (gpu/model_runner.py:942-954,
-// sample/sampler.py:239): logits for one row per dummy request in the head dtype, the
-// model's, and the sampler's FP32 copy of them, over the whole vocabulary, which
+// sample/sampler.py:239): logits for one row per dummy request in the head dtype (the plan's
+// logits width, logitsElementBytes), and the sampler's FP32 copy of them, which it makes whatever
+// the head dtype (torch.empty_like(dtype=float32).copy_, sample/sampler.py:240-241@3b3ffc97),
+// over the whole vocabulary, which
 // compute_logits gathers on every rank. The dummy batch holds min(max_num_batched_tokens,
 // max_num_seqs) requests, fewer where a parallel-block drafter's query rows would overrun
 // the token budget (_dummy_run, :785-830).
@@ -1553,7 +1556,7 @@ func (k *Kernel) samplerPeakBytes(g *model.Graph) float64 {
 	if d := k.plan.Draft; d != nil && k.speculating && d.Drafting == model.DraftingParallelBlock {
 		reqs = min(reqs, k.batchedTokens/max(k.numSpecTokens(), 1))
 	}
-	return float64(reqs) * float64(g.Global.VocabSize) * (price.ActivationBytes + 4)
+	return float64(reqs) * float64(g.Global.VocabSize) * (k.logitsElementBytes() + 4)
 }
 
 // activationWidth is h in the activation form: num_attention_heads x head_dim.
@@ -2653,8 +2656,9 @@ func (k *Kernel) geom(l *price.PlannedLayer) expertGeom {
 //   - Shared experts divide like a projection, or are whole under the model's sequence
 //     parallelism where they run on a token shard.
 //   - A table lookup holds its table where it is device-resident: split by row over tp, by
-//     hash head over its shards, or replicated. A host-resident table holds no HBM, and an
-//     aliased one holds its target's.
+//     hash head over its shards, or replicated; a per-expert table (plan.TPExpertRows) holds only
+//     the rank's experts' rows. A host-resident table holds no HBM, and an aliased one holds its
+//     target's.
 func (k *Kernel) residentBytes(l price.PlannedLayer) float64 {
 	sp := k.layout.ModelSequenceParallel
 	var b float64
@@ -2688,9 +2692,24 @@ func (k *Kernel) residentBytes(l price.PlannedLayer) float64 {
 		case model.ShardHeads:
 			table /= float64(k.gatherShards(gt))
 		}
+		if gt.ExpertRows {
+			table *= k.expertRowShare()
+		}
 		b += table
 	}
 	return b
+}
+
+// expertRowShare is the share of a per-expert table (plan.TPExpertRows) one rank holds: the slots
+// of the heaviest rank, redundant copies included, over the model's own experts. Without expert
+// parallelism a rank holds every expert, so the whole table; a model with no routed experts holds
+// it whole.
+func (k *Kernel) expertRowShare() float64 {
+	logical := k.totalExperts - k.low.MoE.RedundantExperts
+	if logical <= 0 || k.expertsPerRank <= 0 {
+		return 1
+	}
+	return k.expertsPerRank / float64(logical)
 }
 
 // worldTP is the ranks a world-sharded GEMM (plan.TPColumnWorld) splits over: the tensor-parallel width

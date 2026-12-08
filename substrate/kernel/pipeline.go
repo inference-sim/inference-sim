@@ -423,6 +423,10 @@ func (k *Kernel) stagedStepTime(b kernel.Batch,
 		per[clsCollectives] += on + cross
 		o += on + cross
 		host := k.stageHost(b, st, draftKernels)
+		if st.last {
+			// The last stage samples, and its logits processors launch eagerly (processorHost).
+			host += k.processorHost(s.logitsRows)
+		}
 		per[idxHost] = host.Seconds()
 		stageNo, _ := summarize(&per, nil)
 		if st.first {

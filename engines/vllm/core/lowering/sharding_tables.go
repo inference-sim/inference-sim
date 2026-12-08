@@ -315,6 +315,13 @@ var decoderTP = map[string]plan.TPLayout{
 var decoderTPByArch = map[string]map[string]plan.TPLayout{
 	// Architectures catalogued after the engine took the sharding over from the graphs; each entry is held to
 	// the graph's former annotation by testdata/graph-sharding/pre-strip.tsv.
+	// Ergo's per-expert output-norm scales are a parameter of each MoE layer's routed experts with one
+	// row per local expert slot (n_local_physical_experts x hidden, fp32): each rank loads only its
+	// own experts' rows (ErgoMoE.__init__, vllm/models/ergo/nvidia/moe.py:180-211@3b3ffc97), so the
+	// table follows the experts.
+	"ErgoForCausalLM": {
+		"Gather/expert_output_norm_scale": "expert_rows",
+	},
 	"LagunaForCausalLM": {
 		"GEMM/g_proj": "column",
 	},

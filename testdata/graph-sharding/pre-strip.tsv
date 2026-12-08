@@ -3565,6 +3565,7 @@ eagle3-gpt-oss-120b-bf16	speculator.embedding	AllReduce	eagle3_embed_out	0		tens
 eagle3-gpt-oss-120b-bf16	speculator.head	Elementwise	eagle3_final_norm	0	replicated	
 eagle3-gpt-oss-120b-bf16	speculator.head	GEMM	eagle3_lm_head	0	column	
 ergo	embedding	AllReduce	embed_out	0		tensor_parallel
+ergo	embedding	Gather	expert_output_norm_scale	0	expert_rows	
 ergo	layer:swa_dense	AllReduce	attn_out	0		tensor_parallel
 ergo	layer:swa_dense	AllReduce	mlp_out	0		tensor_parallel
 ergo	layer:swa_moe	AllReduce	attn_out	0		tensor_parallel
@@ -3588,6 +3589,7 @@ ergo	layer:full_moe	AllReduce	moe_route_rows	0		tensor_parallel_without_expert_p
 ergo	layer:full_moe	Elementwise	post_expert_norm	0	replicated	
 ergo	layer:full_moe	AllReduce	moe_combine	0		expert_parallel_without_dispatch
 ergo-bf16	embedding	AllReduce	embed_out	0		tensor_parallel
+ergo-bf16	embedding	Gather	expert_output_norm_scale	0	expert_rows	
 ergo-bf16	layer:swa_dense	AllReduce	attn_out	0		tensor_parallel
 ergo-bf16	layer:swa_dense	AllReduce	mlp_out	0		tensor_parallel
 ergo-bf16	layer:swa_moe	AllReduce	attn_out	0		tensor_parallel
@@ -3618,6 +3620,7 @@ ergo-dspark	speculator.head	Elementwise	dspark_final_norm	0	replicated
 ergo-dspark	speculator.head	GEMM	dspark_lm_head	0	column	
 ergo-dspark	speculator.sequential_head	GEMM	markov_w2	0	replicated	
 ergo-mxfp8	embedding	AllReduce	embed_out	0		tensor_parallel
+ergo-mxfp8	embedding	Gather	expert_output_norm_scale	0	expert_rows	
 ergo-mxfp8	layer:swa_dense	AllReduce	attn_out	0		tensor_parallel
 ergo-mxfp8	layer:swa_dense	AllReduce	mlp_out	0		tensor_parallel
 ergo-mxfp8	layer:swa_moe	AllReduce	attn_out	0		tensor_parallel

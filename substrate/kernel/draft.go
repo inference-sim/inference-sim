@@ -259,7 +259,7 @@ func (k *Kernel) priceDraft(b kernel.Batch, s *stepShape,
 	// The draft's logits are gathered like the target's, over every draft row
 	// (compute_draft_logits, vllm/models/deepseek_v41/nvidia/dspark.py:489-495@3b3ffc97).
 	if d.Head.Count > 0 {
-		on, cross := k.logitsGather(d.Head, ps.tokensF)
+		on, cross := k.logitsGather(d.Head, ps.tokensF, price.ActivationBytes)
 		per[idxNVLink] += on
 		per[idxNIC] += cross
 		per[clsCollectives] += on + cross

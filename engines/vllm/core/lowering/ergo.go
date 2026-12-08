@@ -178,43 +178,117 @@ func ergoExpertScale(g *model.Graph) int {
 //     @3b3ffc97): with it each TP rank computes its vocabulary shard of every logits row
 //     (compute_logits_local, models/ergo/nvidia/model.py:221-223) and the ranks exchange rows so each
 //     samples and verifies only the requests it owns, instead of all-gathering every row's full
-//     vocabulary. The cost model prices the all-gather path (logitsGather); the exchange moves about
-//     1/TP of its bytes and each rank samples 1/TP of the rows, so the sampling term is over-stated.
-//     vLLM refuses it at TP 1 or with max_num_seqs below TP (config/vllm.py:3602-3620).
+//     vocabulary. For Ergo the plan states it (plan.SamplingPlan.RowSharded); for another
+//     architecture it is noted and the all-gather path priced. vLLM refuses it at TP 1 or with
+//     max_num_seqs below TP (config/vllm.py:3602-3620).
 //   - Ergo's strict-thinking logits processor, which vLLM adds for every Ergo model
 //     (model_executor/models/config.py:997-1010) and which runs GPU ops on the logits every step
-//     (models/ergo/strict_thinking.py:105-186): unpriced. Open vLLM PR #72412 measures it at about 26
-//     launches and 70 us of GPU time a step outside the CUDA graph on 8 x B300.
-//   - The FP32 logits of Ergo's head (head_dtype float32, models/ergo/configs.py:63): the head GEMM's
-//     weights stay BF16 (torch.mm out_dtype=fp32, logits_processor.py:145-185), and the logits gather is
-//     priced at BF16 width, half the bytes vLLM moves.
+//     (models/ergo/strict_thinking.py:105-186): stated as its eager launches and the FP32 copy's
+//     traffic (ergoStrictThinkingLaunches).
+//
+// It returns how the logits are sampled (plan.SamplingPlan): Ergo's head produces FP32 logits
+// (ergoLogitsElementBytes).
 func ergoTerms(g *model.Graph, pl deploymentParallel, maxNumSeqs int, eng vllmsettings.Settings,
-	note func(name, value, reason string)) error {
+	note func(name, value, reason string)) (plan.SamplingPlan, error) {
+	var sp plan.SamplingPlan
+	sp.LogitsElementBytes = ergoLogitsElementBytes(g)
 	if eng.BatchShardedSampling {
 		switch {
 		case pl.TP <= 1:
-			return fmt.Errorf("enable_batch_sharded_sampling: vLLM refuses it: tensor_parallel_size is 1, so there is " +
+			return sp, fmt.Errorf("enable_batch_sharded_sampling: vLLM refuses it: tensor_parallel_size is 1, so there is " +
 				"nothing to shard (vllm/config/vllm.py:3611-3612@3b3ffc97)")
 		case maxNumSeqs > 0 && maxNumSeqs < pl.TP:
-			return fmt.Errorf("enable_batch_sharded_sampling: vLLM refuses it: max_num_seqs (%d) is below "+
+			return sp, fmt.Errorf("enable_batch_sharded_sampling: vLLM refuses it: max_num_seqs (%d) is below "+
 				"tensor_parallel_size (%d) (vllm/config/vllm.py:3613-3619@3b3ffc97)", maxNumSeqs, pl.TP)
 		}
-		note("batch_sharded_sampling", "priced as the logits all-gather",
-			"each TP rank samples only the requests it owns and the ranks exchange about 1/TP of the logits the "+
-				"all-gather moves (v1/worker/gpu/sample/batch_shard.py:63@3b3ffc97); the plan prices the all-gather "+
-				"path and every rank sampling every row")
+		if strings.TrimSpace(g.Global.Architecture) == ergoArchitecture {
+			// ErgoForCausalLM.compute_logits_local (models/ergo/nvidia/model.py:221-223) makes
+			// batch_sharded_sampling_enabled true (batch_shard.py:58-66), so the model runner shards:
+			// owner-sorted rows, compute_logits_local, all_to_all_vocab_shards (batch_shard.py:
+			// 386-419, v1/worker/gpu/model_runner.py:1749-1764), and each rank samples its own rows.
+			sp.RowSharded = true
+		} else {
+			note("batch_sharded_sampling", "priced as the logits all-gather",
+				"each TP rank samples only the requests it owns and the ranks exchange about 1/TP of the logits the "+
+					"all-gather moves (v1/worker/gpu/sample/batch_shard.py:63@3b3ffc97); whether this architecture "+
+					"has compute_logits_local, without which vLLM falls back to the gather, is not resolved here, so the "+
+					"plan prices the all-gather path and every rank sampling every row")
+		}
 	}
 	if strings.TrimSpace(g.Global.Architecture) == ergoArchitecture {
-		note("ergo_strict_thinking", "unpriced",
-			"vLLM adds Ergo's strict-thinking logits processor to every Ergo model (model_executor/models/config.py:"+
-				"997-1010@3b3ffc97) and it runs GPU ops on the logits each step (models/ergo/strict_thinking.py:105-186), "+
-				"about 26 launches and 70 us a step on 8 x B300 (open vLLM PR #72412); the plan prices none of it")
-		note("ergo_fp32_logits", "logits priced at bf16",
-			"Ergo's head produces FP32 logits (head_dtype, models/ergo/configs.py:63@3b3ffc97); the logits gather is "+
-				"priced at BF16 width")
+		sp.ProcessorLaunches = ergoStrictThinkingLaunches
+		// The FP32 working copy reads each logits element at the head's width and writes it at 4 bytes.
+		sp.ProcessorBytesPerElement = sp.LogitsElementBytes + 4
 	}
-	return nil
+	return sp, nil
+}
+
+// ergoStrictThinkingLaunches is the kernels one sampling step launches for Ergo's strict-thinking
+// logits processor, which ErgoForCausalLMConfig adds to every Ergo model served with the Ergo
+// tokenizer (vllm/model_executor/models/config.py:997-1010@3b3ffc97; tokenizer_mode "auto" resolves
+// to "ergo" for ErgoForCausalLM, config/model.py:839-840). Its add_request returns True, so every
+// request needs logits processing and Sampler.apply_sampling_params first copies the logits to a new
+// FP32 tensor (v1/worker/gpu/sample/sampler.py:237-241): 1 launch, reading each element at the logits'
+// width and writing it at 4 bytes, over the whole vocabulary of every row the rank samples
+// (plan.SamplingPlan.ProcessorBytesPerElement). ErgoStrictThinkingLogitsProcessor.apply
+// (models/ergo/strict_thinking.py:164-186) then launches, one CUDA kernel per torch op:
+//
+//	scan_block_end (the Triton _scan_block_end_kernel, :64-73)                  1
+//	self.closed[slots], prompt_len[slots] (index gathers, :178,182)            2
+//	mask_strict_thinking (:93-101):
+//	  input_ids == end_id, local_pos > 0, &, .to(int32), cumsum(0)              5
+//	  torch.arange, rows - local_pos, seen[...], ==, ~closed, &                  6
+//	  pos + 1, == prompt_len, &                                                  3
+//	  logits[:, excluded_ids] (gather), masked_fill (clone + fill), index_put   4
+//	  logits[:, end_id].masked_fill (clone + fill), the column copy back         3
+//
+// 24 launches, 25 with the copy. They run eagerly after the forward, outside the captured graph.
+// Open vLLM PR 72412 measures about 26 launches a step on 8 x B300, which this count agrees with.
+// The excluded-id columns (the tokenizer's special ids, a few hundred of 262,144) and the per-row
+// vectors are not counted as traffic. COVERAGE LIMIT: a stated tokenizer_mode other than "ergo" or
+// skip_tokenizer_init drops the processor in vLLM; neither is read by this engine (both
+// inert_unproven in fields.json), so the processor is always priced.
+const ergoStrictThinkingLaunches = 1 + 1 + 2 + 5 + 6 + 3 + 4 + 3
+
+// ergoLogitsElementBytes is the width of Ergo's logits: ErgoConfig defaults head_dtype to float32
+// (vllm/models/ergo/configs.py:63-64@3b3ffc97), ModelConfig.head_dtype returns it (config/model.py:
+// 2387-2413, _get_head_dtype :2809-2830), and on CUDA LogitsProcessor._apply_head runs the head as
+// torch.mm of the BF16 hidden states and the BF16 weight with out_dtype float32
+// (model_executor/layers/logits_processor.py:145-185), so the weight stays BF16 and the logits the
+// gather moves (:200-205) and the sampler reads are FP32. 0 (the activation width) for any other
+// model: a head_dtype from hf_overrides is not modelled (hf_overrides is not_modelled in fields.json).
+func ergoLogitsElementBytes(g *model.Graph) float64 {
+	if strings.TrimSpace(g.Global.Architecture) != ergoArchitecture {
+		return 0
+	}
+	return 4
 }
 
 // deploymentParallel is the parallel widths ergoTerms reads.
 type deploymentParallel struct{ TP int }
+
+// ergoRoutedOutputGathers is the all-gather Ergo adds to each MoE layer under sequence-parallel MoE.
+// With it ErgoMoE.forward chunks the layer input by TP rank (sequence_parallel_chunk), routes and runs
+// the experts on the rank's chunk, and gathers the routed output back over the tensor-parallel group,
+// tensor_model_parallel_all_gather(routed, 0) (vllm/models/ergo/nvidia/moe.py:117,305-309@3b3ffc97);
+// the graph states no node for it. The gathered tensor is every token's hidden-wide routed output in
+// the activation dtype (BF16), hidden x 2 bytes a token. One per layer kind that runs routed experts,
+// so the cost model prices it once per layer of the kind; none without sequence-parallel MoE (it
+// needs expert parallelism, TP > 1 and DP > 1, ParallelConfig.use_sequence_parallel_moe,
+// config/parallel.py:990-1009) or for a model that is not Ergo.
+func ergoRoutedOutputGathers(g *model.Graph, kinds []model.LayerKind, lay layout) []plan.AddedCollective {
+	if strings.TrimSpace(g.Global.Architecture) != ergoArchitecture || !lay.SequenceParallelMoE || lay.TP <= 1 {
+		return nil
+	}
+	var out []plan.AddedCollective
+	for _, lk := range kinds {
+		if layerRunsRoutedExperts(lk.Nodes) {
+			out = append(out, plan.AddedCollective{Section: plan.LayerSection(lk.ID), Op: string(model.OpAllGather),
+				BytesPerToken: g.Global.HiddenSize * ergoActivationBytes})
+		}
+	}
+	return out
+}
+
+// ergoActivationBytes is the width of Ergo's routed output, BF16 (the model dtype).
+const ergoActivationBytes = 2
