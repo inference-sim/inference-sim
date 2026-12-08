@@ -9,8 +9,8 @@ name: CI on retarget
 #
 # Marking a draft ready (`ready_for_review`) does not start ci.yml either (#2900): the draft's own
 # run is on the same commit. This workflow dispatches ci.yml for it only when the newest CI run on
-# the head did not pass (it failed, was cancelled, or there is none). A head whose newest run passed
-# or is still running gets no new run. The /auto-review loop needs none: scripts/auto_review/triage.py
+# the head did not succeed (any completed conclusion other than success), or there is none. A head
+# whose newest run passed or is still running gets no new run. The /auto-review loop needs none: scripts/auto_review/triage.py
 # reads CI on the head from the PR (statusCheckRollup), not from a run's completion. No all-skipped
 # CI run is ever made, so the green run stays the newest (#2261).
 #
@@ -46,9 +46,11 @@ jobs:
           set -euo pipefail
           if [[ "$ACTION" == ready_for_review ]]; then
             # The newest CI run on the head (a re-run counts from when it started): the ruleset
-            # reads the newest check run of each required name.
-            newest=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$HEAD_SHA&per_page=100" \
-              | jq -r '(.workflow_runs | max_by(.run_started_at // .created_at)) // {} | "\(.id // "-") \(.status // "none") \(.conclusion // "-")"')
+            # reads the newest check run of each required name. Every page is read: the API lists
+            # runs by creation, so a re-run of an old run can be past the first 100. The times are
+            # all ISO-8601 UTC ("...Z"), so comparing them as strings orders them by time.
+            newest=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$HEAD_SHA&per_page=100" \
+              | jq -rs 'map(.workflow_runs[]) | max_by(.run_started_at // .created_at) // {} | "\(.id // "-") \(.status // "none") \(.conclusion // "-")"')
             read -r run status conclusion <<< "$newest"
             echo "newest CI run on ${HEAD_SHA:0:7}: $run $status $conclusion"
             if [[ "$status" == completed && "$conclusion" == success ]]; then

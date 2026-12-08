@@ -15,7 +15,8 @@ import (
 
 // An edit of a pull request's title or body starts no CI run. The ruleset reads the newest CI run
 // on the head commit, so a run that skips every job leaves the required checks "expected" and
-// blocks the merge (#2261). A retarget is also an edit; a push or a close and reopen runs CI.
+// blocks the merge (#2261). A retarget is also an edit: ci-retarget.yml dispatches CI for it on a
+// same-repository head; a fork's pull request needs a push, or a close and reopen.
 // No check reads the text of a pull request or runs on a schedule (design §4.2): blis.yml,
 // private-names.yml and golden-change.yml do not run on an edit either, and none of the four
 // reads the title or the body.
@@ -383,8 +384,10 @@ func TestADraftMadeReadyRerunsNoGreenCI(t *testing.T) {
 }
 
 // dispatchScript runs the dispatch step of ci-retarget.yml with a fake gh that answers the CI runs
-// on the head and the PR's current head, and reports whether it dispatched ci.yml.
-func dispatchScript(t *testing.T, action, runs, tip string) (bool, string) {
+// on the head and the PR's current head, and reports whether it dispatched ci.yml. runs is the
+// first page of CI runs; more holds the later pages, which the fake gh prints only for --paginate,
+// as the real gh does.
+func dispatchScript(t *testing.T, action, runs, tip string, more ...string) (bool, string) {
 	t.Helper()
 	needJQ(t)
 	var w struct {
@@ -410,7 +413,11 @@ func dispatchScript(t *testing.T, action, runs, tip string) (bool, string) {
 	fake := `#!/bin/bash
 echo "$*" >> "$FAKE_DIR/calls"
 case "$*" in
-  "api "*"/actions/workflows/ci.yml/runs?head_sha=$HEAD_SHA&"*) echo "{\"workflow_runs\": $FAKE_RUNS}";;
+  "api "*"/actions/workflows/ci.yml/runs?head_sha=$HEAD_SHA&"*)
+    echo "{\"workflow_runs\": $FAKE_RUNS}"
+    if [[ " $* " == *" --paginate "* && -n "$FAKE_MORE" ]]; then
+      while IFS= read -r page; do echo "{\"workflow_runs\": $page}"; done <<< "$FAKE_MORE"
+    fi;;
   "api "*"/pulls/$PR") echo "{\"head\": {\"sha\": \"$FAKE_TIP\"}}";;
   "workflow run ci.yml --repo inference-sim/inference-sim --ref feat/x") echo;;
   *) echo "unexpected gh call: $*" >&2; exit 1;;
@@ -421,7 +428,7 @@ esac
 	}
 	cmd := exec.Command("bash", "-c", steps[0].Run)
 	cmd.Env = append(os.Environ(), "PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"),
-		"FAKE_DIR="+dir, "FAKE_RUNS="+runs, "FAKE_TIP="+tip, "GH_TOKEN=x",
+		"FAKE_DIR="+dir, "FAKE_RUNS="+runs, "FAKE_MORE="+strings.Join(more, "\n"), "FAKE_TIP="+tip, "GH_TOKEN=x",
 		"GITHUB_REPOSITORY=inference-sim/inference-sim", "ACTION="+action, "PR=7",
 		"HEAD_REF=feat/x", "HEAD_SHA=h1")
 	out, err := cmd.CombinedOutput()
@@ -467,4 +474,14 @@ func TestReadyDispatchesCIOnlyWithoutAGreenRun(t *testing.T) {
 			}
 		})
 	}
+	// More than 100 runs: the API lists runs newest-created first, so a green re-run of an old
+	// failed run can be on a later page. The newest run is that green re-run: no new run.
+	t.Run("newest run on the second page", func(t *testing.T) {
+		got, out := dispatchScript(t, "ready_for_review",
+			"["+run(5, "completed", "failure", "2026-12-01T02:00:00Z")+"]", "h1",
+			"["+run(4, "completed", "success", "2026-12-01T05:00:00Z")+"]")
+		if got {
+			t.Errorf("dispatched=true, want false\n%s", out)
+		}
+	})
 }

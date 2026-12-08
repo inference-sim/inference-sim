@@ -8,7 +8,7 @@ on:
     # No edited: an edit starts no run here (see the concurrency comment below; a retarget runs
     # through ci-retarget.yml). No ready_for_review: a draft runs CI like any pull request, so
     # marking it ready changes no code; ci-retarget.yml dispatches this workflow only when the
-    # newest run on the head failed, was cancelled, or does not exist (#2900).
+    # newest run on the head did not succeed, or does not exist (#2900).
     types: [opened, synchronize, reopened]
   # On-demand, so the L1 delivery loop (#1654) can run the REAL required checks against a
   # delivery branch. A bot-opened PR has its pull_request runs held for human approval, so the
@@ -40,7 +40,7 @@ on:
 # head branch for it. A fork's pull request needs a push, or a close and reopen, after its retarget.
 # No other workflow runs on an edit (scripts/ci_edit_test.go). Marking a draft ready starts no run
 # here either: a second run on a head with a green one only repeats it. ci-retarget.yml dispatches
-# this workflow when the newest run on the head failed, was cancelled, or does not exist (not while
+# this workflow when the newest run on the head did not succeed, or does not exist (not while
 # one runs). A dispatch runs every job, so the newest run is never all-skipped.
 # A fork's draft whose run did not pass needs a push, or a close and reopen, after it is made ready.
 concurrency:
