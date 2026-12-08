@@ -10,7 +10,7 @@
   "max_loras": 2
  },
  "provenance": {
-  "blis_vllm_commit": "25c73e342bdda6da9cd21572779e57d26ce552db",
+  "blis_vllm_commit": "27bb6a0b0315374a358037f4c7be3330e55276c3",
   "lockfile_sha256": "80a8e7ca785964dad798d5ac56e57434258a2baa60aa56fdd80cc8ca3e608f1a",
   "mock_version": "gpu-mock/16+8ff2d943439c",
   "mocks": [
@@ -53,7 +53,7 @@
    "oracle/mocks.json": "48ceff83ac21f02e965c51d465a97e53c6aa45ff1427375f9158b8faaeacd962",
    "oracle/requirements.lock": "94fc11a3d64443100a9e790415b27ce45f86847723a019ffca97f71a57759ef2",
    "oracle/run_lora_cache.py": "fbd3375c4ae440d4b23b8b66da0f68982438cc618b770dbbfc63a11c5400cc59",
-   "oracle/run_scheduler.py": "ce77953374bdc08c7d04764cc3dec883dc71c09e8b1a99668714f011d0ec8aa0",
+   "oracle/run_scheduler.py": "eab413161d3f234c1352681de301867ba0a6569965ca0a60f0f913feff29949a",
    "oracle/scenarios/lora-cache/eviction-and-reload.json": "b2dc6afbbd9b3233a1752d53c8c166ff423ff776800286ec4a7a718cf0c41a67"
   },
   "platform": "linux-x86_64",
