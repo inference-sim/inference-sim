@@ -254,7 +254,8 @@ type StoredRun struct {
 	// Keys are the request's hash keys, whose extra keys a BlockStored event reports per block.
 	Keys BlockKeys
 	// NumPromptTokens is request.num_prompt_tokens, which a Mamba align group reads to place its
-	// prompt checkpoint (single_type_kv_cache_manager.py:2033-2040@5df63a72); no event reports it.
+	// prefill checkpoint (_is_prefill_chunk and _select_prefill_checkpoint,
+	// single_type_kv_cache_manager.py:2194-2250@3b3ffc97); no event reports it.
 	NumPromptTokens int
 	// SharedPrefixBoundary is request.shared_prefix_boundary, read by a Mamba align group.
 	SharedPrefixBoundary int
@@ -262,7 +263,7 @@ type StoredRun struct {
 
 // SetHashLookahead sets the pool's num_hash_lookahead_tokens, n >= 0: the tokens after each block
 // its hash covers, which each BlockStored event then reports per block (Event.Lookahead). vLLM's
-// BlockPool takes it from the Scheduler (vllm/v1/core/sched/scheduler.py:342-358@4ba787ec).
+// BlockPool takes it from the Scheduler (vllm/v1/core/sched/scheduler.py:382-393@3b3ffc97).
 func (p *Pool) SetHashLookahead(n int) {
 	if n < 0 {
 		panic(fmt.Sprintf("kv: a negative hash lookahead %d", n))

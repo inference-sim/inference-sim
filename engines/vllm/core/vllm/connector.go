@@ -426,7 +426,13 @@ func (p *pd) aborted(id string) {
 }
 
 // Transfers implements core/engine.TransferGPU: the worker's kv_connector_output for the step
-// being applied, which carries every transfer that ended since the last. A step that ran no
+// being applied, which carries every transfer that ended since the last. That is vLLM's order
+// since 9fe4317d5d: the worker polls the connector every 0.4 ms between RPCs and while the step's
+// GPU work runs, and the step's output takes what it holds once that work is done
+// (vllm/v1/worker/gpu/kv_connector.py:39, 147-151, 308-361; async_utils.py:200-207;
+// multiproc_executor.py:1251-1258@3b3ffc97). The 0.4 ms poll interval is not modelled. Under
+// pipeline parallelism vLLM does not poll (:147-151) and collects at post_forward, after the
+// launch; that one-step lag is not modelled either. A step that ran no
 // model still reports it: with a connector, vLLM's runner returns the connector's output without
 // a forward pass (ActiveKVConnector.no_forward, vllm/v1/worker/gpu/kv_connector.py@3b3ffc97).
 func (g *batchOutput) Transfers(b core.Batch) sched.TransferOutcome {
