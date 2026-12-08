@@ -2155,3 +2155,10 @@ func (v *vllmReplay) Finish(id string, shape workload.AgentXPromptShape, out int
 	// The last sampled token is never computed: its KV is not written.
 	return v.r.Finish(id, shape.Len()+max(out-1, 0))
 }
+
+// resetEngineOverrides clears the command line's acceptance and routing layers the engine's cost
+// model reads (an in-process evaluation starts each call without the last call's).
+func resetEngineOverrides() {
+	kernelmodel.SetAcceptanceOverrides(kernelmodel.AcceptanceOverrides{})
+	kernelmodel.SetRoutingOverrides(kernelmodel.RoutingOverrides{})
+}
