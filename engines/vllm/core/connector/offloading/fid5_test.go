@@ -5,6 +5,7 @@ package offloading
 import (
 	"encoding/hex"
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -47,7 +48,12 @@ type pendingFID5 struct {
 
 func loadFID5(t *testing.T) map[string]fid5Trace {
 	t.Helper()
-	paths, err := testgz.Glob(filepath.Join("testdata", "golden-fid5", "*.fid5.json"))
+	dir := filepath.Join("testdata", "golden-fid5")
+	if d := os.Getenv("BLIS_VLLM_FID5_DIR"); d != "" {
+		// A directory of traces a local oracle run recorded, checked in place of the committed ones.
+		dir = d
+	}
+	paths, err := testgz.Glob(filepath.Join(dir, "*.fid5.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -120,8 +126,8 @@ func TestThePortAnswersEveryOffloadInterfaceCallAsVLLMDoes(t *testing.T) {
 				t.Fatal("manager calls with no spec that built the manager")
 			}
 			if tiering {
-				// From v0.33.0 a TieringOffloadingManager's get_stats adds its own tracker's series
-				// (vllm/v1/kv_offload/tiering/manager.py:1205-1229@4ba787ec), and its config_info a tier
+				// A TieringOffloadingManager's get_stats adds its own tracker's series
+				// (vllm/v1/kv_offload/tiering/manager.py:1848-1872@3b3ffc97), and its config_info a tier
 				// label, so its manager calls are the tiering layer's to answer, not the CPU tier's.
 				t.Skip("TieringOffloadingManager calls: replayed by core/connector/tiering against its manager with no secondary tiers over the CPU primary tier")
 			}
@@ -249,83 +255,107 @@ func replaySpec(t *testing.T, calls []fid5Call) *builtTier {
 	return built
 }
 
-// cpuStatNames are the CPU tier's get_stats metrics (vllm/v1/kv_offload/cpu/common.py:14-17@4ba787ec).
+// cpuStatNames are the CPU tier's get_stats metrics (vllm/v1/kv_offload/cpu/common.py:12-26@3b3ffc97).
 const (
-	statUsage = "vllm:kv_offload_cpu_cache_usage_perc"
-	statWrite = "vllm:kv_offload_cpu_cache_write_usage_perc"
-	statRead  = "vllm:kv_offload_cpu_cache_read_usage_perc"
-	statAlloc = "vllm:kv_offload_cpu_allocation_size"
+	statUsage     = "vllm:kv_offload_cpu_cache_usage_perc"
+	statWrite     = "vllm:kv_offload_cpu_cache_write_usage_perc"
+	statRead      = "vllm:kv_offload_cpu_cache_read_usage_perc"
+	statRetained  = "vllm:kv_offload_cpu_cache_retained_perc"
+	statResident  = "vllm:kv_offload_cpu_cache_resident_perc"
+	statAlloc     = "vllm:kv_offload_cpu_allocation_size"
+	statEvictions = "vllm:kv_offload_cpu_chunk_evictions"
+	statLifetime  = "vllm:kv_offload_cpu_chunk_lifetime_seconds"
+	statIdle      = "vllm:kv_offload_cpu_chunk_idle_before_evict_seconds"
+	statFirst     = "vllm:kv_offload_cpu_chunk_time_to_first_demand_seconds"
 )
+
+// fid5Contexts are the ReqContexts of a trace, by the name the trace gives each, with the request id
+// each was recorded with and the token positions its calls read.
+type fid5Contexts map[string]*reqAccess
+
+func (cs fid5Contexts) get(t *testing.T, c fid5Call) *reqAccess {
+	t.Helper()
+	name := arg[string](t, c, "ctx")
+	if cs[name] == nil {
+		cs[name] = newReqAccess(arg[string](t, c, "req"))
+	}
+	a := cs[name]
+	if raw, ok := c.Args["positions"]; ok {
+		var pos map[string]int
+		if err := json.Unmarshal(raw, &pos); err != nil {
+			t.Fatal(err)
+		}
+		for h, p := range pos {
+			a.positions[key(t, h)] = p
+		}
+	}
+	return a
+}
 
 func replayManager(t *testing.T, built builtTier, calls []fid5Call) {
 	m := newCPUManager(built.numChunks)
-	acc := map[string]*reqAccess{}
-	access := func(c fid5Call) *reqAccess {
-		name := arg[string](t, c, "ctx")
-		if acc[name] == nil {
-			acc[name] = newReqAccess()
-		}
-		return acc[name]
-	}
-	// positioned is the call's request with the token positions it held when vLLM's manager read
-	// them (prepare_load and prepare_store, cpu/manager.py:163-189 and :360-361@4ba787ec).
-	positioned := func(c fid5Call) *reqAccess {
-		a := access(c)
-		for h, p := range arg[map[string]int](t, c, "positions") {
-			a.positions[key(t, h)] = p
-		}
-		return a
-	}
+	ctxs := fid5Contexts{}
 	for i, c := range calls {
 		switch c.M {
 		case "on_new_request":
-			same(t, i, c, map[string]string{"policy": m.onNewRequest(access(c))})
+			same(t, i, c, map[string]string{"policy": m.onNewRequest(ctxs.get(t, c))})
 		case "lookup":
 			same(t, i, c, [...]string{"MISS", "HIT", "HIT_PENDING"}[m.lookup(key(t, arg[string](t, c, "key")))])
-		case "get_load_source":
-			same(t, i, c, m.loadSource())
-		case "prepare_load":
-			same(t, i, c, m.prepareLoad(keys(t, arg[[]string](t, c, "keys")), positioned(c)))
-		case "touch":
-			m.touch(keys(t, arg[[]string](t, c, "keys")))
-			same(t, i, c, nil)
-		case "complete_load":
-			m.completeLoad(keys(t, arg[[]string](t, c, "keys")))
-			same(t, i, c, nil)
-		case "prepare_store":
-			stored, ids, evicted, ok := m.prepareStore(keys(t, arg[[]string](t, c, "keys")), positioned(c))
+		case "commit_hits":
+			ks := keys(t, arg[[]string](t, c, "keys"))
+			src, ok := m.commitHits(ks)
 			if !ok {
 				same(t, i, c, nil)
 				break
 			}
-			same(t, i, c, map[string]any{"keys_to_store": hexes(stored), "ids": append([]int{}, ids...),
-				"evicted": hexes(evicted)})
-		case "complete_store":
-			m.completeStore(keys(t, arg[[]string](t, c, "keys")), arg[bool](t, c, "success"))
-			same(t, i, c, nil)
-		case "on_request_finished":
-			a := access(c)
-			for h, p := range arg[map[string]int](t, c, "positions") {
-				a.positions[key(t, h)] = p
+			got := map[string]string{}
+			for _, k := range ks {
+				got[hex.EncodeToString([]byte(k))] = src
 			}
-			m.requestFinished(a)
+			same(t, i, c, got)
+		case "prepare_load":
+			same(t, i, c, m.prepareLoad(keys(t, arg[[]string](t, c, "keys")), ctxs.get(t, c), true))
+		case "prepare_store":
+			if tr := arg[string](t, c, "trigger"); tr != "ON_COMPUTE" {
+				t.Fatalf("call %d: prepare_store with trigger %s is not replayed", i, tr)
+			}
+			out, ok := m.prepareStore(keys(t, arg[[]string](t, c, "keys")), ctxs.get(t, c), true)
+			if !ok {
+				same(t, i, c, nil)
+				break
+			}
+			same(t, i, c, map[string]any{"keys_to_store": hexes(out.stored), "ids": append([]int{}, out.chunkIDs...),
+				"evicted": hexes(out.evicted), "retry": hexes(out.retry)})
+		case "on_step_end":
+			var ts []struct {
+				Ctx     string   `json:"ctx"`
+				Req     string   `json:"req"`
+				Keys    []string `json:"keys"`
+				Success bool     `json:"success"`
+				Trigger *string  `json:"trigger"`
+			}
+			if err := json.Unmarshal(c.Args["transfers"], &ts); err != nil {
+				t.Fatal(err)
+			}
+			var in []transfer
+			for _, x := range ts {
+				in = append(in, transfer{keys: keys(t, x.Keys), store: x.Trigger != nil, success: x.Success})
+			}
+			compareStepEnd(t, i, c, m.onStepEnd(in))
+		case "on_request_finished":
+			m.requestFinished(ctxs.get(t, c))
 			same(t, i, c, nil)
-		case "on_schedule_end", "on_reset_flushed", "shutdown":
+		case "on_schedule_end":
+			// CPUOffloadingManager.on_schedule_end sweeps expired leases (none here) and answers False
+			// (cpu/manager.py:608-611@3b3ffc97); the trace records its repr.
+			same(t, i, c, "False")
+		case "on_reset_flushed", "on_workers_ready", "shutdown":
 			// OffloadingManager's defaults, which the CPU manager keeps: nothing to do
-			// (vllm/v1/kv_offload/base.py:463-510@4ba787ec). A tiering manager with no secondary
-			// tiers never holds promotions, so its on_reset_flushed has nothing to release either
-			// (tiering/manager.py:1199-1203).
+			// (vllm/v1/kv_offload/base.py@3b3ffc97).
 			same(t, i, c, nil)
-		case "has_pending_work":
-			same(t, i, c, m.hasPendingWork())
-		case "take_events":
-			// The CPU tier publishes no events in the port; vLLM's must be none too.
-			same(t, i, c, []any{})
 		case "reset_cache":
 			m.resetCache()
 			same(t, i, c, nil)
-		case "get_stats":
-			compareStats(t, i, c, m.stats())
 		case "config_info":
 			same(t, i, c, built.info)
 		default:
@@ -334,13 +364,23 @@ func replayManager(t *testing.T, built builtTier, calls []fid5Call) {
 	}
 }
 
-func compareStats(t *testing.T, i int, c fid5Call, st cpuStats) {
+// compareStepEnd checks on_step_end's StepResult: no events (the port's CPU tier publishes none),
+// not pending, and the stats.
+func compareStepEnd(t *testing.T, i int, c fid5Call, st cpuStats) {
 	t.Helper()
-	var got map[string]map[string]any
-	if err := json.Unmarshal(c.Ret, &got); err != nil {
-		t.Fatalf("call %d get_stats: %v", i, err)
+	var ret struct {
+		Events  []any                     `json:"events"`
+		Pending bool                      `json:"pending"`
+		Stats   map[string]map[string]any `json:"stats"`
 	}
-	want := map[string]map[string]any{statUsage: {"()": st.usage}, statWrite: {"()": st.write}, statRead: {"()": st.read}}
+	if err := json.Unmarshal(c.Ret, &ret); err != nil {
+		t.Fatalf("call %d on_step_end: %v", i, err)
+	}
+	if len(ret.Events) != 0 || ret.Pending {
+		t.Fatalf("call %d on_step_end: vLLM answers %s; the port publishes no events and is never pending", i, c.Ret)
+	}
+	want := map[string]map[string]any{statUsage: {"()": st.usage}, statWrite: {"()": st.write}, statRead: {"()": st.read},
+		statRetained: {"()": st.retained}, statResident: {"()": st.resident}}
 	if len(st.allocations) > 0 {
 		var sizes []any
 		for _, a := range st.allocations {
@@ -348,26 +388,31 @@ func compareStats(t *testing.T, i int, c fid5Call, st cpuStats) {
 		}
 		want[statAlloc] = map[string]any{"()": sizes}
 	}
-	if !reflect.DeepEqual(got, want) {
+	ev := map[string]any{}
+	if st.chunks.evictionsUnused > 0 {
+		ev["('false',)"] = float64(st.chunks.evictionsUnused)
+	}
+	if st.chunks.evictionsUsed > 0 {
+		ev["('true',)"] = float64(st.chunks.evictionsUsed)
+	}
+	if len(ev) > 0 {
+		want[statEvictions] = ev
+	}
+	for name, n := range map[string]int{statLifetime: st.chunks.lifetime, statIdle: st.chunks.idleBeforeEvict,
+		statFirst: st.chunks.toFirst} {
+		if n > 0 {
+			want[name] = map[string]any{"()": map[string]any{"observations": float64(n)}}
+		}
+	}
+	if !reflect.DeepEqual(ret.Stats, want) {
 		g, _ := json.Marshal(want)
-		t.Fatalf("call %d get_stats: the port reports %s, vLLM %s", i, g, c.Ret)
+		t.Fatalf("call %d on_step_end stats: the port reports %s, vLLM %s", i, g, c.Ret)
 	}
 }
 
 func replayPolicy(t *testing.T, calls []fid5Call) {
 	p := newLRU()
-	acc := map[string]*reqAccess{}
-	// access is the call's request, with the token positions vLLM read from it during the call.
-	access := func(c fid5Call) *reqAccess {
-		name := arg[string](t, c, "ctx")
-		if acc[name] == nil {
-			acc[name] = newReqAccess()
-		}
-		for h, v := range arg[map[string]int](t, c, "positions") {
-			acc[name].positions[key(t, h)] = v
-		}
-		return acc[name]
-	}
+	ctxs := fid5Contexts{}
 	for i, c := range calls {
 		switch c.M {
 		case "insert":
@@ -375,11 +420,14 @@ func replayPolicy(t *testing.T, calls []fid5Call) {
 				ID  int `json:"id"`
 				Ref int `json:"ref"`
 			}](t, c, "chunk")
-			// The storing request ranks a key it positions (lru.py:107-121@4ba787ec).
-			p.insert(key(t, arg[string](t, c, "key")), &chunk{refCnt: ch.Ref, id: ch.ID}, access(c))
+			// The storing request ranks a key it positions (lru.py:207-219@3b3ffc97).
+			p.insert(key(t, arg[string](t, c, "key")), &chunk{refCnt: ch.Ref, id: ch.ID}, ctxs.get(t, c))
 			same(t, i, c, nil)
 		case "on_request_access":
-			p.onRequestAccess(keys(t, arg[[]string](t, c, "keys")), access(c))
+			p.onRequestAccess(keys(t, arg[[]string](t, c, "keys")), ctxs.get(t, c))
+			same(t, i, c, nil)
+		case "on_store_miss":
+			// The base policy's no-op, which the LRU keeps (cpu/policies/base.py:92-100@3b3ffc97).
 			same(t, i, c, nil)
 		case "get":
 			// The chunk's ref_cnt is the manager's to change, outside the policy; its slot is the
@@ -406,22 +454,15 @@ func replayPolicy(t *testing.T, calls []fid5Call) {
 		case "mark_non_evictable":
 			p.markNonEvictable(key(t, arg[string](t, c, "key")))
 			same(t, i, c, nil)
-		case "touch":
-			p.touchReq(keys(t, arg[[]string](t, c, "keys")))
-			same(t, i, c, nil)
-		case "on_store_miss":
-			p.onStoreMiss(keys(t, arg[[]string](t, c, "keys")))
+		case "on_retention_changed":
+			p.onRetentionChanged(key(t, arg[string](t, c, "key")), arg[bool](t, c, "retained"))
 			same(t, i, c, nil)
 		case "on_request_finished":
 			var groups [][]Key
 			for _, g := range arg[[][]string](t, c, "groups") {
 				groups = append(groups, keys(t, g))
 			}
-			pos := map[Key]int{}
-			for h, v := range arg[map[string]int](t, c, "positions") {
-				pos[key(t, h)] = v
-			}
-			p.onRequestFinished(groups, pos)
+			p.onRequestFinished(groups, ctxs.get(t, c))
 			same(t, i, c, nil)
 		case "evict":
 			prot := map[Key]bool{}

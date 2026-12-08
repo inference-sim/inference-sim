@@ -24,7 +24,8 @@
     "core/kv/testdata/block_hashes.json"
   ],
   "harness_files": [
-    "run_*.py"
+    "run_*.py",
+    "cpu_build.py"
   ],
   "decision_prefixes": [
     "vllm.v1.core.",

@@ -10,7 +10,7 @@ import (
 	"testing"
 
 	"github.com/inference-sim/inference-sim/engines/vllm/core/rulepack/pack"
-	"github.com/inference-sim/inference-sim/engines/vllm/core/rulepack/v0_33"
+	"github.com/inference-sim/inference-sim/engines/vllm/core/rulepack/v0_35"
 	"github.com/inference-sim/inference-sim/substrate/contracts/enginefacts"
 )
 
@@ -18,7 +18,7 @@ import (
 // fields to the interface sees the same values: the four facts consumers read by type
 // assertion today, and the checks.
 func TestEngineRulesAnswersFromThePack(t *testing.T) {
-	for _, p := range []*pack.Pack{v0_33.Pack()} {
+	for _, p := range []*pack.Pack{v0_35.Pack()} {
 		t.Run(p.Version, func(t *testing.T) {
 			var r enginefacts.EngineRules = p
 			if r.EngineVersion() != p.Version {
@@ -94,7 +94,7 @@ func TestARuleCanBeWrittenOutsideThePackage(t *testing.T) {
 // passthrough beside any other, accepts the default and the removed names, and says nothing for a
 // release with no such backends.
 func TestAll2AllBindingRefusal(t *testing.T) {
-	p := v0_33.Pack()
+	p := v0_35.Pack()
 	for _, c := range []struct {
 		a2a, moe string
 		refused  bool

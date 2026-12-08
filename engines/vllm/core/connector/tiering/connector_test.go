@@ -194,7 +194,7 @@ type paramsTier struct {
 	seen map[string]map[string]any
 }
 
-func (p paramsTier) OnNewRequest(c *tiering.ReqContext) tiering.Policy {
+func (p paramsTier) OnNewRequest(c *tiering.ReqContext) tiering.TierRequest {
 	p.seen[c.ReqID] = c.Params
 	return p.FSTier.OnNewRequest(c)
 }
@@ -223,8 +223,8 @@ func TestATierSeesTheRequestsTransferParams(t *testing.T) {
 }
 
 // A request's max_load_tokens and max_offload_tokens bound what the connector loads and what it
-// offloads (RequestOffloadState, offloading/scheduler.py:383-410, _calc_num_offloadable_tokens :766
-// and _lookup_complete_chunks :866-920@4ba787ec): a load is whole chunks within the limit, an offload
+// offloads (RequestOffloadState, offloading/state.py:371-395@3b3ffc97, num_offloadable_tokens :423-438, and
+// _lookup_complete_chunks, offloading/scheduler.py:653-657, 694-698@3b3ffc97): a load is whole chunks within the limit, an offload
 // stops at it, and a limit that is not a non-negative int is ignored.
 func TestARequestsTokenLimitsBoundWhatItLoadsAndOffloads(t *testing.T) {
 	for _, c := range []struct {

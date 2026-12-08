@@ -3,10 +3,11 @@
 
 Each seed gives one scenario for oracle/run_enginecore.py: a random scheduler configuration
 as oracle/gen_fuzz.py draws it, plus an EngineCore configuration (async scheduling on or
-off, pipeline_parallel_size 1, 2 or 4, the V1 or V2 model runner), so the batch queue runs
-every size vLLM's max_concurrent_batches gives (1 to 5), with the async scheduler's
+off, pipeline_parallel_size 1, 2 or 4), so the batch queue runs every size vLLM's
+max_concurrent_batches gives (1 to 5: vllm/config/vllm.py:660-666@3b3ffc97), with the async scheduler's
 placeholders, PP decode spacing and preemptions with output in flight. The same seed always
-gives the same scenario, from Python's random.Random alone.
+gives the same scenario, from Python's random.Random alone. The pin has one model runner
+(aac1b2a4f3 "[Core] Remove Model Runner V1 (#63373)"), so no scenario states use_v2_model_runner.
 
 Usage: python -I oracle/gen_fuzz_t3.py <out dir> <first seed> <count>
 """
@@ -28,11 +29,6 @@ def scenario(seed: int) -> dict:
     sc["name"] = f"fuzz-t3-{seed}"
     sc["config"]["async_scheduling"] = rng.random() < 0.6
     sc["config"]["pipeline_parallel_size"] = rng.choice([1, 1, 2, 2, 4])
-    sc["config"]["use_v2_model_runner"] = rng.random() < 0.5
-    if sc["config"]["async_scheduling"] and sc["config"]["pipeline_parallel_size"] > 1:
-        # The V1 model runner refuses async scheduling with PP
-        # (vllm/config/vllm.py:3104-3108@4ba787ec), so that pairing takes the V2 runner.
-        sc["config"]["use_v2_model_runner"] = True
     sc["max_steps"] = 6000
     return sc
 

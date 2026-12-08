@@ -50,6 +50,7 @@ const (
 	gapEngineUnreadable  = "engine-unreadable"
 	gapLoadRefused       = "load-refused"
 	gapEngineFormLimit   = "engine-reduced-form-limit"
+	gapPDLockstep        = "pd-lockstep-bursts"
 )
 
 // estimateOpenGaps are the open gaps: the regimes run or replay answers that the reduced path does not
@@ -59,7 +60,7 @@ var estimateOpenGaps = []string{
 	gapAutoscaler, gapLoRA, gapPriorities, gapHorizon, gapDeadline, gapOpenLoopTransient, gapClosedLoopShort, gapSessionAccumulate, gapThinkTime,
 	gapClientFeatures, gapClientLengths, gapMixedLoops, gapCohorts, gapLengthLaw, gapArrivalProcess,
 	gapSessionRounds, gapSessionReplay, gapExpiredDeadline, gapMultimodal, gapSharedPrefix, gapStreamInterval,
-	gapEngineUnreadable, gapLoadRefused, gapEngineFormLimit, agenticGap,
+	gapEngineUnreadable, gapLoadRefused, gapEngineFormLimit, gapPDLockstep, agenticGap,
 }
 
 // estimateCause is why the reduced path does not answer an input: a human-readable text and, for an

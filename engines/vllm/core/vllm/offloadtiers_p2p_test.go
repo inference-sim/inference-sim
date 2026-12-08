@@ -385,17 +385,25 @@ func TestAP2PDecoderLoadsItsPromptFromThePrefiller(t *testing.T) {
 }
 
 // A symmetric consumer probes the producer, which answers from its own CPU tier: the prompt a
-// prior request left there crosses as WRITEs, and the consumer computes only the tail.
+// prior request left there crosses as WRITEs, and the consumer computes only the tail. A probe
+// never waits on a pending handshake (p2p/manager.py:463-468@3b3ffc97, 8b286ac2b4): the first
+// consumer request, which opens the session, MISSes and prefills its whole prompt locally, and
+// only a request scheduled after the producer acked the handshake fetches.
 func TestAP2PConsumerFetchesAPromptFromTheProducersCPUTier(t *testing.T) {
 	p, d := p2pEngine(t, 5710, prefillerAt), p2pEngine(t, 5711, decoderAt)
 	w := newP2PWorld(t, p, d)
 	w.placeAll(prefillerAt, decoderAt)
 	w.add(0, 0, req("a1", 96, 2))
-	w.add(500_000, 1, kvParams(req("b1", 100, 2), fromSource("kvs")))
+	// w01's prompt shares no block with a1's (req's tokens follow the id's length).
+	w.add(400_000, 1, kvParams(req("w01", 48, 1), fromSource("kvw")))
+	w.add(3_000_000, 1, kvParams(req("b1", 100, 2), fromSource("kvs")))
 	w.run(10_000_000)
 
 	if _, ok := w.nodes[1].finished["b1"]; !ok {
 		t.Fatal("the consumer's request did not finish")
+	}
+	if got := w.nodes[1].first["w01"]; got != 48 {
+		t.Errorf("the request that opened the session computed %d tokens first, want its whole prompt of 48 (no wait on the handshake)", got)
 	}
 	if got := w.nodes[1].first["b1"]; got != 4 {
 		t.Errorf("the consumer's first step computed %d tokens of b1, want the 4 past the producer's prompt", got)
@@ -413,7 +421,8 @@ func TestAP2PConsumerFetchesAPromptFromTheProducersCPUTier(t *testing.T) {
 }
 
 // A WRITE to a peer the simulator never placed is refused: no WRITE is reported, the decoder's
-// load fails, the request's lookups MISS from then on, and the decoder computes its whole prompt.
+// load fails, the request's lookups MISS once it is scheduled, and the decoder computes its whole
+// prompt.
 func TestAWriteToAPeerNeverPlacedIsRefused(t *testing.T) {
 	p, d := p2pEngine(t, 5710, prefillerAt), p2pEngine(t, 5711, decoderAt)
 	w := newP2PWorld(t, p, d)
@@ -424,18 +433,23 @@ func TestAWriteToAPeerNeverPlacedIsRefused(t *testing.T) {
 	w.add(0, 0, kvParams(req("p1", 96, 1), `{"remote_decoder":{"kv_request_id":"kv1"}}`))
 	dr := kvParams(req("d1", 100, 2), fromPrefiller("kv1"))
 	w.add(0, 1, dr)
-	// The tier's lookups for the request HIT while its session is up and MISS once its load failed.
+	// Once the request is scheduled its fetch is submitted, and the tier's lookups for it MISS
+	// (p2p/manager.py:476-479@3b3ffc97: a P/D decoder's later fetch could not be supplied); its
+	// load fails and they keep missing.
 	tier := d.off.peer().tier
 	ctx := &kvtier.ReqContext{ReqID: "d1", Params: map[string]any{"remote_prefiller": map[string]any{
 		"remote_host": "localhost", "remote_port": 5710.0, "kv_request_id": "kv1"}}}
 	var hit, miss bool
 	w.each = func() {
 		_, done := w.nodes[1].finished["d1"]
+		if _, started := w.nodes[1].first["d1"]; !started || done {
+			return
+		}
 		switch tier.Lookup(kvtier.MakeKey([]byte{1}, 0), ctx) {
 		case kvtier.Hit:
-			hit = hit || !done
+			hit = true
 		case kvtier.Miss:
-			miss = miss || !done && hit
+			miss = true
 		}
 	}
 	w.run(10_000_000)
@@ -449,8 +463,8 @@ func TestAWriteToAPeerNeverPlacedIsRefused(t *testing.T) {
 	if got := w.nodes[1].computed["d1"]; got != 100+1 {
 		t.Errorf("the decoder ran %d tokens of d1, want its whole 100-token prompt and one decode step", got)
 	}
-	if !hit || !miss {
-		t.Errorf("lookups for the request were HIT before its load failed: %v, and MISS after it: %v; want both", hit, miss)
+	if hit || !miss {
+		t.Errorf("lookups for the scheduled request HIT: %v, MISS: %v; want MISS only", hit, miss)
 	}
 }
 
@@ -671,12 +685,12 @@ func TestTheSideChannelAddressIsTheEnvironmentsOrTheTiers(t *testing.T) {
 
 // The tier-poll thread starts each round one tier_poll_interval_s after the last: its loop ends a
 // round with `self._tier_poll_stop.wait(self._tier_poll_interval_s)` (vllm/v1/kv_offload/tiering/
-// manager.py:395@4ba787ec), and Event.wait returns once the timeout has elapsed, so with a round that
-// takes no virtual time the next one is due at exactly last + interval (default 1 ms, manager.py:70).
+// manager.py:639@3b3ffc97), and Event.wait returns once the timeout has elapsed, so with a round that
+// takes no virtual time the next one is due at exactly last + interval (default 1 ms, tiering/manager.py:70-75@3b3ffc97).
 // The engine runs a round at the first schedule at or after that instant, and asks to be woken at it.
 //
 // The gate shows only in that wake. A p2p tier is also polled on every step (get_finished_jobs does one
-// _poll_once per step, p2p/manager.py:636-645), and a Schedule makes that sweep whether or not a thread
+// _poll_once per step, p2p/manager.py:732-741@3b3ffc97), and a Schedule makes that sweep whether or not a thread
 // round is due, so the messages and results a call produces are the same either way. What the round
 // decides is when the next one is due: one interval after this one, or, if it was skipped, at the next
 // instant the engine is asked. The oracle drives rounds explicitly (tier_poll_interval_s 0) and the
@@ -792,12 +806,12 @@ func p2pEngineOfWorld(t *testing.T, port int, at plan.Endpoint, world int, extra
 
 // A prefiller and a decoder of different tensor parallelism, with a model that is not MLA, are not
 // compatible peers: the handshake compares the FileMapper run config, which names the tensor-parallel
-// size unless is_parallelism_agnostic, and at vLLM 0.34.0+0fda86a35419 only canonical_layout makes a
+// size unless is_parallelism_agnostic, and at vLLM 3b3ffc97 only canonical_layout makes a
 // layout agnostic (offloading/config.py), whatever the model runner. vLLM rejects the peer's connect
 // (session.py _on_connect, "config fingerprint mismatch"), so the decoder computes the whole prompt
 // and no WRITE is made (inference-sim#2214). vLLM does not refuse the deployment.
 func TestAP2PDecoderOfAnotherTensorParallelismRecomputesItsPrompt(t *testing.T) {
-	for _, runner := range []string{"use_v2_model_runner: false\n", "use_v2_model_runner: true\n"} {
+	for _, runner := range []string{"", ""} {
 		p, d := p2pEngineOfWorld(t, 5710, prefillerAt, 4, runner), p2pEngineOfWorld(t, 5711, decoderAt, 8, runner)
 		w := newP2PWorld(t, p, d)
 		w.placeAll(prefillerAt, decoderAt)
@@ -831,7 +845,7 @@ func TestTheP2PFingerprintNamesTheParallelSizesOnlyWhenTheLayoutIsNotAgnostic(t 
 	}
 }
 
-// is_parallelism_agnostic at vLLM 0.34.0+0fda86a35419 needs canonical_layout, which the engine does not
+// is_parallelism_agnostic at vLLM 3b3ffc97 needs canonical_layout, which the engine does not
 // model: no layout it runs is agnostic, on either model runner and for any KV layers, and only an MLA
 // pool that is tensor-parallel only is replicated.
 func TestNoModelledLayoutIsParallelismAgnostic(t *testing.T) {
@@ -852,7 +866,7 @@ func TestNoModelledLayoutIsParallelismAgnostic(t *testing.T) {
 	}
 }
 
-// A tensor-parallel-only MLA pool is vLLM's replicated_layout (offloading/config.py@0fda86a35419):
+// A tensor-parallel-only MLA pool is vLLM's replicated_layout (offloading/config.py@3b3ffc97):
 // the latent is the same on every rank, so a prefiller and a decoder of different tensor parallelism
 // handshake and the decoder loads the prompt (inference-sim#2214 for the MLA models).
 func TestAnMLAPoolOfAnotherTensorParallelismLoadsItsPromptFromThePrefiller(t *testing.T) {

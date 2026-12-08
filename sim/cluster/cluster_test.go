@@ -142,7 +142,7 @@ func TestClusterSimulator_SingleInstance_GoldenEquivalence(t *testing.T) {
 			}
 			// Verify timing: SimEndedTime matches golden vllm_estimated_duration_s to 1e-5: the golden
 			// was recorded on the retired compatibility engine, which ended a run some tens of
-			// microseconds off the v0.33.0 engine's end.
+			// microseconds off the vLLM engine's end.
 			vllmRuntime := float64(m.SimEndedTime) / 1e6
 			testutil.AssertFloat64Equal(t, "vllm_estimated_duration_s",
 				tc.Metrics.VllmEstimatedDurationS, vllmRuntime, 1e-5)

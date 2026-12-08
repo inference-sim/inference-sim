@@ -1,7 +1,7 @@
 # Original to blis-vllm.
 """An in-memory NIXL agent: the byte transport of vLLM's obj and p2p secondary tiers.
 
-vLLM v0.33.0's ObjectStoreSecondaryTierManager (vllm/v1/kv_offload/tiering/obj/manager.py@4ba787ec)
+vLLM's ObjectStoreSecondaryTierManager (vllm/v1/kv_offload/tiering/obj/manager.py@3b3ffc97)
 moves blocks between host memory and an S3 bucket through NIXL's OBJ plugin. Neither NIXL nor a
 bucket is in the oracle's CPU environment, so oracle/run_tiering.py puts this package first on
 sys.path and vllm.distributed.nixl_utils imports it as nixl._api (nixl_utils.py:40-78). It is the
@@ -14,7 +14,7 @@ The bucket follows S3's object semantics, as the OBJ plugin uses them:
   fails, and NIXL reports the transfer as a whole (state "ERR");
 - buckets are shared by name across agents in the process, as two instances share one bucket.
 
-The p2p tier's NixlTransport (tiering/p2p/data/nixl.py@4ba787ec) uses the UCX backend: an agent's
+The p2p tier's NixlTransport (tiering/p2p/data/nixl.py@3b3ffc97) uses the UCX backend: an agent's
 metadata names it, add_remote_agent makes a peer's blocks addressable, and a WRITE copies the
 local blocks to the peer's (both instances' host memory is in this process). A peer that is
 down() fails the WRITEs to it, as UCX reports a lost endpoint.

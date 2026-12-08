@@ -218,12 +218,12 @@ type RankReducer interface {
 	RankTwin(l ClosedLoad) (twin Engine, ranks int, err error)
 }
 
-// ReducedFormLimit is implemented by an engine that knows a load on which the reduced queueing form is
-// not validated against its own scheduler: ReducedFormRefusal returns why, or the empty string when the
-// form may answer. A data-parallel group states one: its ranks finish a request in the same step, so
-// prompts reach the group in bursts of a rank each, which the form's one-by-one arrivals do not model.
+// ReducedFormLimit is implemented by an engine whose schedule the reduced queueing form is not
+// validated against, under any load, open or closed: ReducedFormRefusal returns why, or the empty
+// string when the form may answer. A vLLM engine core that schedules prefills only every
+// prefill_schedule_interval-th step states one: the form admits a prompt at the next step.
 type ReducedFormLimit interface {
-	ReducedFormRefusal(l ClosedLoad) string
+	ReducedFormRefusal() string
 }
 
 // ShapePriced is implemented by an engine whose StepTime is a pure function of the shapes of the batch's

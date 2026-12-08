@@ -21,7 +21,7 @@ func (p skipRecorder) StepTime(b engine.Batch) engine.Duration {
 func skipEngine(t *testing.T, dp int, seen *[]bool) engine.Engine {
 	t.Helper()
 	src := "block_size: 4\nmax_num_seqs: 4\nmax_num_batched_tokens: 8\nmax_model_len: 256\nnum_gpu_blocks: 80\n" +
-		"use_v2_model_runner: true\nasync_scheduling: false\npipeline_parallel_size: 1\n" +
+		"async_scheduling: false\npipeline_parallel_size: 1\n" +
 		"speculative_config: {method: eagle3, num_speculative_tokens: 2}\n"
 	if dp > 1 {
 		src += "data_parallel_size: 2\n"
@@ -55,10 +55,10 @@ func step(t *testing.T, e engine.Engine, now engine.Time) engine.Batch {
 	return b
 }
 
-// A batch states vLLM v0.33.0's skip_drafts, and the pricer is asked to price it so: a 20-token
+// A batch states vLLM 3b3ffc97's skip_drafts, and the pricer is asked to price it so: a 20-token
 // prompt at a budget of 8 runs two non-final chunks, whose drafts no step verifies, and then its
 // final chunk, which samples and drafts (Scheduler._drafts_unused,
-// vllm/v1/core/sched/scheduler.py:502-544@4ba787ec).
+// vllm/v1/core/sched/scheduler.py:547-588@3b3ffc97).
 func TestABatchStatesSkipDraftsAndIsPricedSo(t *testing.T) {
 	var seen []bool
 	e := skipEngine(t, 1, &seen)
@@ -75,7 +75,7 @@ func TestABatchStatesSkipDraftsAndIsPricedSo(t *testing.T) {
 }
 
 // Under data parallelism the drafters propose nothing only when every rank allows it
-// (dp_utils.py:75-88@4ba787ec). Two ranks each running a non-final chunk skip together, and every
+// (dp_utils.py:76-107@3b3ffc97). Two ranks each running a non-final chunk skip together, and every
 // rank's batch is priced so. A rank with nothing to run runs a dummy batch, whose empty scheduler
 // output does not allow it, so a lone non-final chunk on the other rank still drafts.
 func TestTheDPGroupSkipsDraftsOnlyWhenEveryRankAllowsIt(t *testing.T) {

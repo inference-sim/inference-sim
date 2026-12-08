@@ -17,7 +17,7 @@ import (
 // which layer allocates each cache, how large one stored record is, how many context
 // tokens a record covers, and whether a window or a fixed entry count bounds it. That is
 // what residency, P/D transfer volume and offload volume follow, and none of it is
-// recoverable from a read shape. For DeepSeek-V4.1-Flash on vLLM v0.31.0 the difference is
+// recoverable from a read shape. For DeepSeek-V4.1-Flash the difference is
 // an order of magnitude: one per-model figure times every attention layer charged 20,480
 // B a context token, where only four layers own a compressed cache, a compressed record
 // covers two tokens on three of them, and every layer's 128-token window is a bounded
@@ -38,8 +38,8 @@ type layerKV struct {
 	stated   bool
 	perToken float64
 	// window is a sliding-window primary's window where its cache is inferred: the cache is
-	// a ring of that many tokens, not one that grows with context (SlidingWindowSpec,
-	// vllm/v1/kv_cache_interface.py:840-907@v0.32.0), so perToken prices its read and its
+	// a ring of that many tokens, not one that grows with context (SlidingWindowManager.max_admission_blocks,
+	// vllm/v1/core/single_type_kv_cache_manager.py:1102-1128@3b3ffc97), so perToken prices its read and its
 	// ring's pages, and it adds nothing to the growing per-token figure (ringBytes).
 	window int
 	// inferred is the primary's inferred width whether or not it states its caches: the
@@ -52,8 +52,8 @@ type layerKV struct {
 // cache. A sparse or compressed layer's window bounds its read, not its cache, so only the
 // swa kind is a ring; and a sliding-window layer that owns an indexer's cache is a sparse
 // attention whose main cache the engine registers as full attention -- MiniMax-M3's
-// (get_kv_cache_spec returns FullAttentionSpec, vllm/models/minimax_m3/nvidia/model.py:
-// 562-571@v0.32.0), the rule blis-vllm's KV layer mapping applies too.
+// (get_kv_cache_config returns FullAttentionManager's layer config, vllm/models/minimax_m3/nvidia/model.py:
+// 1045-1055@3b3ffc97), the rule blis-vllm's KV layer mapping applies too.
 func ringed(l price.PlannedLayer) bool {
 	if l.AttnKind != model.AttentionSWA || l.AttnWindow <= 0 {
 		return false
@@ -188,13 +188,13 @@ func (k *Kernel) checkCaches() error {
 
 // kvPool is the engine's shared KV block pool, as the stated caches are drawn from it.
 //
-// vLLM v0.31.0 draws every KV cache group from one pool whose block costs the widest group's
+// vLLM draws every KV cache group from one pool whose block costs the widest group's
 // page bytes, every group's block alike ("Groups alias from byte 0",
-// get_kv_cache_config_from_groups, vllm/v1/core/kv_cache_utils.py:1768-1785;
-// _get_kv_cache_bytes_per_block, :1606-1632), and packs layers of mixed page sizes into
-// groups (_get_packed_kv_cache_groups, :2001-2120). A request holds whole blocks in each
-// group, and the sum over groups is what it draws from the pool
-// (get_max_concurrency_for_kv_cache_config, :1090-1122). Sizing each cache at its own page
+// get_kv_cache_config_from_groups, vllm/v1/core/kv_cache_planning.py:529-570@3b3ffc97;
+// _get_kv_cache_bytes_per_block, kv_cache_planning.py:436-453@3b3ffc97), and packs layers of
+// mixed page sizes into groups (_get_packed_kv_cache_groups, kv_cache_planning.py:776-896@3b3ffc97).
+// A request holds whole blocks in each group, and the sum over groups is what it draws from the
+// pool (get_max_concurrency_for_kv_cache_config, vllm/v1/core/kv_cache_utils.py:1146-1170@3b3ffc97). Sizing each cache at its own page
 // understates every group narrower than the widest: DeepSeek-V4.1-Flash on H200 holds 49
 // blocks of 116,928 B in steady decode, 5.73 MB, where its caches' own pages sum to 5.00 MB.
 type kvPool struct {
@@ -254,16 +254,18 @@ func packLayer(i, j int, t cacheTerm) enginefacts.KVCacheLayer {
 
 // packCaches groups the layers through the rules pack.
 func (k *Kernel) packCaches(layers []enginefacts.KVCacheLayer) (enginefacts.KVCacheGrouping, error) {
-	// No block-stride alignment: the one a V4.1 backend states is the indexer's under
-	// indexer_sparse_logits, off by default (vllm/config/attention.py:89;
-	// vllm/models/deepseek_v41/attention.py:1186-1191), and the deployment cannot state it.
+	// The block-stride alignment is the engine's (plan.CacheFormat.BlockStrideAlignment): the lcm
+	// of the alignments its KV cache specs state, which the graph does not carry. DeepSeek-V4.1's
+	// window and indexer specs state them (vllm/models/deepseek_v41/attention.py:666-670,
+	// 1395-1408@3b3ffc97); the rules pack rounds the block of a block-outermost pool to it
+	// (_get_kv_cache_bytes_per_block, vllm/v1/core/kv_cache_planning.py:436-453@3b3ffc97).
 	// The deployment's K sizes a compressor ring as the engine does, max(8, the power of
-	// two above K + 1) rows (vllm/models/deepseek_v41/compressor.py:147-149), which the
+	// two above K + 1) rows (vllm/models/deepseek_v41/compressor.py:252-254@3b3ffc97), which the
 	// graph's fixed entry count states only for K below 7.
 	spec := k.numSpecTokens()
 	return k.groupingAnswer(enginefacts.KVCacheGroupsInput{
 		Layers: layers, EngineBlockSize: k.blockSize, CacheDType: k.cacheDType,
-		NumSpecTokens: &spec,
+		BlockStrideAlignment: k.low.Cache.BlockStrideAlignment, NumSpecTokens: &spec,
 	})
 }
 
@@ -351,8 +353,8 @@ func (k *Kernel) variableBytesOf(c statedCaches, tokens int) float64 {
 //
 // vLLM caps a request at cdiv(min(window - 1 + extra_retained + max_in_flight_tokens,
 // max_model_len), block) + 1
-// pages (max_admission_blocks_per_request, vllm/v1/kv_cache_interface.py:840-866 at
-// v0.31.0), its in-flight term being the startup sizing's concurrent batches x
+// pages (SlidingWindowManager.max_admission_blocks,
+// vllm/v1/core/single_type_kv_cache_manager.py:1102-1127@3b3ffc97), its in-flight term being the startup sizing's concurrent batches x
 // max_num_batched_tokens. The kernel takes a request's steady-state decode hold instead:
 // 1 + num_spec_tokens tokens in flight and no extra retention, through the rules pack's
 // WindowPagesPerRequest. So DSpark's five draft tokens make a 128-token ring of 32-token
@@ -363,12 +365,12 @@ func (k *Kernel) cacheFixedBytes() float64 {
 }
 
 // cacheAdmissionBytes is what the bounded caches reserve for a request at the engine's
-// admission cap: each window ring at max_admission_blocks_per_request for the startup
-// sizing's max_in_flight_tokens and extra_retained_tokens (vllm/v1/kv_cache_interface.py:
-// 840-866), which the runtime admission gate clamps a request's reservation to
-// (vllm/v1/core/single_type_kv_cache_manager.py:216-229), and which the engine's own
-// capacity figure divides by (get_kv_cache_capacity, vllm/v1/core/kv_cache_utils.py:
-// 2444-2471).
+// admission cap: each window ring at max_admission_blocks for the startup
+// sizing's max_in_flight_tokens and extra_retained_tokens (SlidingWindowManager,
+// vllm/v1/core/single_type_kv_cache_manager.py:1101-1128@3b3ffc97), which the runtime admission
+// gate clamps a request's reservation to (vllm/v1/core/single_type_kv_cache_manager.py:326-338@3b3ffc97),
+// and which the engine's own capacity figure divides by (get_kv_cache_capacity,
+// vllm/v1/core/kv_cache_utils.py:1191-1199@3b3ffc97).
 func (k *Kernel) cacheAdmissionBytes() float64 {
 	return k.boundedBytes(k.heldPages(func(h plan.WindowHold) int {
 		if k.speculating {
@@ -521,13 +523,13 @@ func (k *Kernel) extraRetainedTokens() int {
 // cacheTransferBytes is what a P/D handoff moves of the stated caches for a sequence of
 // tokens: the target's owned caches only, as NIXL moves them -- the growing caches in full,
 // each window cache clipped to cdiv(window, block) + 1 pages
-// (vllm/distributed/kv_transfer/kv_connector/v1/nixl/base_scheduler.py:133-146 at v0.31.0,
+// (vllm/distributed/kv_transfer/kv_connector/v1/nixl/base_scheduler.py:150-163@3b3ffc97,
 // which clips the SlidingWindowSpec groups), and the state caches whole, as the kernel
 // takes them: they are a request's bounded state and cross with it.
 // A reader's cache is its owner's and crosses once; a speculator's caches cross with the
 // target's while the deployment speculates -- they share its KV cache groups, and every
-// group is transferable unless marked otherwise (KVCacheGroupSpec.enable_kv_transfer,
-// vllm/v1/kv_cache_interface.py:1461-1464, 1500-1507).
+// group is transferable unless marked otherwise (KVCacheGroup.enable_kv_transfer,
+// vllm/v1/kv_cache_interface.py:812-815, 1000-1007@3b3ffc97).
 func (k *Kernel) cacheTransferBytes(tokens int) float64 {
 	var total float64
 	for _, t := range k.caches {
