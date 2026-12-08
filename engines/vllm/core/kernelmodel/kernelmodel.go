@@ -559,6 +559,15 @@ func fromDecoded(in latencykernel.Inputs, engine engineconfig.Engine, data *load
 	if quant != nil {
 		m.substitutions = append(m.substitutions, *quant)
 	}
+	// A stated attention backend priced from the automatic selection's pairs (core/lowering).
+	stated := engine.AttentionBackend
+	if engine.Speculative != nil && engine.Speculative.AttentionBackend != "" {
+		stated += " (speculative_config.attention_backend " + engine.Speculative.AttentionBackend + ")"
+	}
+	if s := attentionBackendSubstitution(low, stated); s != nil {
+		m.substitutions = append(m.substitutions, *s)
+	}
+	m.assumed = append(m.assumed, attentionBackendAssumptions(low)...)
 	m.indexerRules, _ = in.Rules.(indexerKVDTypeRules)
 	m.pagingRules, _ = in.Rules.(pagingRules)
 	if in.Rules != nil {

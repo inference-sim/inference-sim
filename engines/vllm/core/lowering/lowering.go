@@ -766,11 +766,11 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 	p.Cache.LatentCellBytes = dsMLAStateBytes[layout]
 
 	// The attention backend and FlashInfer's prefill kernel of each non-latent layer.
-	major, _ := capability(c.chip)
-	if err := checkAttentionBackend(eng, g, major); err != nil {
+	backends, err := resolveAttentionBackends(in, eng, g, sp, c, note)
+	if err != nil {
 		return nil, err
 	}
-	tl, err := trtllmPrefillKernels(g, &c, eng, served, lay.DCP, pl.PP, note)
+	tl, err := trtllmPrefillKernels(g, &c, eng, served, lay.DCP, pl.PP, backends, note)
 	if err != nil {
 		return nil, err
 	}
