@@ -421,7 +421,8 @@ func TestAP2PConsumerFetchesAPromptFromTheProducersCPUTier(t *testing.T) {
 }
 
 // A WRITE to a peer the simulator never placed is refused: no WRITE is reported, the decoder's
-// load fails, the request's lookups MISS from then on, and the decoder computes its whole prompt.
+// load fails, the request's lookups MISS once it is scheduled, and the decoder computes its whole
+// prompt.
 func TestAWriteToAPeerNeverPlacedIsRefused(t *testing.T) {
 	p, d := p2pEngine(t, 5710, prefillerAt), p2pEngine(t, 5711, decoderAt)
 	w := newP2PWorld(t, p, d)
@@ -432,18 +433,23 @@ func TestAWriteToAPeerNeverPlacedIsRefused(t *testing.T) {
 	w.add(0, 0, kvParams(req("p1", 96, 1), `{"remote_decoder":{"kv_request_id":"kv1"}}`))
 	dr := kvParams(req("d1", 100, 2), fromPrefiller("kv1"))
 	w.add(0, 1, dr)
-	// The tier's lookups for the request HIT while its session is up and MISS once its load failed.
+	// Once the request is scheduled its fetch is submitted, and the tier's lookups for it MISS
+	// (p2p/manager.py:476-479@3b3ffc97: a P/D decoder's later fetch could not be supplied); its
+	// load fails and they keep missing.
 	tier := d.off.peer().tier
 	ctx := &kvtier.ReqContext{ReqID: "d1", Params: map[string]any{"remote_prefiller": map[string]any{
 		"remote_host": "localhost", "remote_port": 5710.0, "kv_request_id": "kv1"}}}
 	var hit, miss bool
 	w.each = func() {
 		_, done := w.nodes[1].finished["d1"]
+		if _, started := w.nodes[1].first["d1"]; !started || done {
+			return
+		}
 		switch tier.Lookup(kvtier.MakeKey([]byte{1}, 0), ctx) {
 		case kvtier.Hit:
-			hit = hit || !done
+			hit = true
 		case kvtier.Miss:
-			miss = miss || !done && hit
+			miss = true
 		}
 	}
 	w.run(10_000_000)
@@ -457,8 +463,8 @@ func TestAWriteToAPeerNeverPlacedIsRefused(t *testing.T) {
 	if got := w.nodes[1].computed["d1"]; got != 100+1 {
 		t.Errorf("the decoder ran %d tokens of d1, want its whole 100-token prompt and one decode step", got)
 	}
-	if !hit || !miss {
-		t.Errorf("lookups for the request were HIT before its load failed: %v, and MISS after it: %v; want both", hit, miss)
+	if hit || !miss {
+		t.Errorf("lookups for the scheduled request HIT: %v, MISS: %v; want MISS only", hit, miss)
 	}
 }
 

@@ -15,6 +15,9 @@ type sessionPoll struct {
 	loads    []loadResult
 	stores   []storeResult
 	fetchIDs []string
+	// terminalFetchIDs are the ids whose last fetch this poll carried no block indexes
+	// (terminal_fetch_ids, session.py:86@3b3ffc97).
+	terminalFetchIDs map[string]bool
 }
 
 // p2pSession is P2PSession (session.py:103-722): one peer's connection, with the client role (this
@@ -40,7 +43,9 @@ type p2pSession struct {
 	connected      bool
 	lastActivityAt float64
 	newFetchIDs    []string
-	pendingReg     P2PRegistration
+	// terminalFetchIDs is _terminal_fetch_ids (session.py:166@3b3ffc97).
+	terminalFetchIDs map[string]bool
+	pendingReg       P2PRegistration
 
 	client *p2pClient
 	server *p2pServer
@@ -152,9 +157,9 @@ func (s *p2pSession) poll() sessionPoll {
 	if _, ok := s.client.expiredLookup(); ok {
 		s.disconnect("lookup response timed out")
 	}
-	ids := s.newFetchIDs
-	s.newFetchIDs = nil
-	return sessionPoll{loads: loads, stores: stores, fetchIDs: ids}
+	ids, terminal := s.newFetchIDs, s.terminalFetchIDs
+	s.newFetchIDs, s.terminalFetchIDs = nil, nil
+	return sessionPoll{loads: loads, stores: stores, fetchIDs: ids, terminalFetchIDs: terminal}
 }
 
 // close is close (session.py:411-450@3b3ffc97); retained is the server's (a1cfd2c1b5).
@@ -236,6 +241,15 @@ func (s *p2pSession) dispatch(m P2PMsg) error {
 			return err
 		}
 		s.newFetchIDs = append(s.newFetchIDs, m.KVRequestID)
+		// session.py:601-605@3b3ffc97.
+		if len(m.BlockIndexes) > 0 {
+			delete(s.terminalFetchIDs, m.KVRequestID)
+		} else {
+			if s.terminalFetchIDs == nil {
+				s.terminalFetchIDs = map[string]bool{}
+			}
+			s.terminalFetchIDs[m.KVRequestID] = true
+		}
 	case p2pAbortFetch:
 		s.server.onAbortFetch(m.KVRequestID, m.RoundSeq)
 	case p2pTransferDone:
