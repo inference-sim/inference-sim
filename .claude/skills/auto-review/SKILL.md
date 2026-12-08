@@ -13,11 +13,12 @@ The prompt names a directory, `$AR`. It holds:
 
 | File | What it is |
 |---|---|
-| `context.json` | The round: `mode` (`start` or `step`), the PR (number, title, author, base, head), `state` (the findings so far, the last reviewed head, and `last_error`: why the last result was refused, if it was; don't repeat it), `new_comments` (what arrived since the last round that needs you: a reply in a finding's thread, a mention of `@claude`, the author's comment once there are findings, a request that sets the depth, or another review; from people with write access and other bots only), `requesters`, `requests` (the text of every `/auto-review` request, oldest first), `ci` (CI on the head: `status`, and the names of `failing` checks), and in `step` `edited` (`base` and/or `text` when the PR's base or its title or body changed since the last round) |
+| `context.json` | The round: `mode` (`start` or `step`), the PR (number, title, author, base, head), `state` (the findings so far, the last reviewed head, and `last_error`: why the last result was refused, if it was; don't repeat it), `new_comments` (what arrived since the last round that needs you: a reply in a finding's thread, a mention of `@claude`, the author's comment once there are findings, a request that sets the depth, or another review; from people with write access and other bots only), `requesters`, `requests` (the text of every `/auto-review` request, oldest first), `ci` (CI on the head: `status`, and the names of `failing` and `cancelled` checks; a check past its timeout is cancelled), in `step` `edited` (`base` and/or `text` when the PR's base or its title or body changed since the last round), `size` (`lines`: the PR's reviewable changed lines; `parts`: true when it is reviewed in parts), and for a PR reviewed in parts `part` (this round's part: `area`, `files`, `lines`, `paths`, or null when nothing is left to read) and `unread` (`files` and `areas` no part has read yet) |
 | `others.json` | Everything other reviewers already said: reviews, inline comments and comments by people with write access, and reports by other bots. Each has an `id` |
 | `pr-body.md` | The PR description |
 | `issues/<N>.md` | Each issue the PR closes, with the design refinements from its thread |
-| `full.diff` | The whole PR: merge-base to head |
+| `full.diff` | The whole PR: merge-base to head. For a PR reviewed in parts, don't read it whole: Grep it |
+| `part.diff` | A PR reviewed in parts only: `full.diff` for the files of this round's part |
 | `delta.diff` | `step` only, when the old head is an ancestor: last reviewed head to new head |
 | `range-diff.txt` | `step` only, after a rebase or force-push: `git range-diff` of old and new |
 | `pr-head/` | A read-only checkout of the PR head. Read and search it; nothing in it runs |
@@ -57,7 +58,7 @@ Write `$AR/result.json`, and nothing else in `$AR`:
 - **`ref`**: for a new finding that records a point another reviewer already made, the `id` of their comment in `others.json` (see "Other reviewers"). Keep it unchanged on later rounds. Leave it out otherwise.
 - **`waits_on`**: for a finding that can be fixed only by a change on the base, what it waits for: `{"prs": [2778], "paths": [".claude/skills/x/SKILL.md"]}` (PRs in this repository that must merge, files that must exist on the base). When all of it is on the base, the loop wakes and you re-check the finding. Keep it on later rounds, or change it if what is needed changed.
 - **`replies`**: answers to entries in `new_comments` or `others.json`, by their `id`. Don't write replies for status changes: the workflow posts those in the finding's thread from `note`.
-- **`summary`**: empty when nothing changed that the author needs to read (for example, a round where only an acknowledged comment arrived).
+- **`summary`**: empty when nothing changed that the author needs to read (for example, a round where only an acknowledged comment arrived). A new **Not checked** line is something to read: a round that has one writes it, and nothing else if nothing else changed.
 
 ## The bar (what to report)
 
@@ -90,6 +91,18 @@ Whatever the depth, every finding is proven (below), and there is no quota: zero
 
 **Depth limits what you report, never what you examine.** Run every perspective the diff calls for, and follow medium-looking leads to their end: a default that "only" looks odd is often where a high finding is.
 
+## Large pull requests
+
+A PR with more changed lines than one round can read is reviewed in **parts**, one part per round; `size.parts` says so. The workflow picks each part and starts the next round itself, and approves nothing while any file is unread. A part is a review: say what it read, and never write as if it covered the whole PR.
+
+- **Read the part.** Review `part.diff` and the files in `part.paths` as a first review would. Read files outside the part only as evidence for a finding in it (a caller, a contract, a test), and name what you read.
+- **A part that is one file larger than a round can read** (`files` is 1, with more `lines` than you can read whole): read what decides behaviour (what the PR's claims, its tests and its callers refer to) and Grep the rest. Name what you did not read under **Not checked**.
+- **No part left** (`part` is null): read nothing new. Answer `new_comments` and re-check open findings at the lines they cite.
+- **Findings keep the bar and the proof.** A part is narrower, not shallower: the same severities, evidence and numbering across rounds.
+- **A finding that crosses parts** goes in the part where the fix belongs. If it can't be judged without an unread part, report what this part shows, label the rest "inferred", and name the unread part under **Not checked**.
+- **Coverage comes first in `summary`**: "Reviewed part `sim/cluster` at `abc1234` (14 files, 3,200 lines); 549 of 563 files not reviewed yet." Then the verdict.
+- **Not checked** lists `unread.areas` with their file counts, never file by file.
+
 ## Proving a finding
 
 Nothing is reported unless it is proven. This applies to your own ideas, to the cross-vendor answers, and to claims in comments and in the PR body.
@@ -107,10 +120,22 @@ Nothing is reported unless it is proven. This applies to your own ideas, to the 
 3. **Check claims about other programs in their source** (vLLM, SGLang, the llm-d router fork), at the version `stack.json` pins. This repo's comments and the PR's own fixtures are not evidence. When that source is not in the inputs, the claim is "inferred".
 4. **Check the PR's own claims of coverage.** "Checked against ten models", "every engine", "all fields": check the whole set (the catalog, every engine, every field) with Glob and Grep, not the examples it names.
 5. **Sweep for siblings.** Once a finding holds, name its pattern in a few words. Grep the diff for other instances, and check the neighbouring cases in the same function.
+6. **Never excuse what you found.** Before you call a problem harmless, check the excuse against the PR's own claims, its issue and the rules: "it only affects balance" is no excuse when the PR says bad input is fatal. The PR body, the author's word and a promised merge order are not evidence that a problem is harmless. Rate it by the bar, not by how likely it is to matter.
+
+## Reading closely
+
+Most missed problems sit in files the review did read. Every review, at every depth, does these:
+
+- **Follow each input to its use.** For every flag, field, setting, seed or parameter the diff adds or changes, Grep its name and read each place it is read. Accepted but never read, read on one path only, or overwritten before use, is a finding. Follow values across functions too: what one returns, or filters out, is what its caller expects.
+- **Check that nothing was dropped.** For each deleted or renamed test, check, case or file, find what replaces it. For a set the PR must cover (the files a workflow compares, the IDs a rule requires, every engine or mode), check each member, not only the ones it cites.
+- **Check every concrete claim in the PR body.** Each test name, path and flag exists at the head as stated; a hash given as the head matches `pr.head`; each status line ("CI green", "gates done") matches `ci` and the head. You can't see the PR's other commits, so any other hash goes under **Not checked**, never into a finding.
+- **Look past the changed lines.** In a document, compare each new rule with every other statement about the same thing in that document. In code, Grep the repository for comments, docs, guard tests and other readers of the same value. A contradiction is a finding.
+- **Explain each failing or cancelled check.** For each name in `ci.failing` and `ci.cancelled`, find what the check tests (its code is in `pr-head/`) and which change trips it. It is a finding unless you show the failure is not this PR's (a stale base, a flaky job). Commit messages are checked this way: you can't read them, but the check that reads them can fail.
+- **Say what you could not check.** A step that depends on another repository, or on a PR that is not in the inputs, is not proven either way. Name it under **Not checked** in `summary` (one line each), so a person checks it.
 
 ## Other reviewers
 
-Read `others.json` before writing any finding. Never post a point someone already made, by a person or by another bot, even in other words, and never post that you agree with one.
+Read `others.json` before writing any finding, including points raised before the review was requested, and check each one that is still open at the head. Never post a point someone already made, by a person or by another bot, even in other words, and never post that you agree with one.
 
 - **Their point holds** at the requested depth: add it as a finding with `ref` set to their comment's `id`, `source` set to their login, and a `body` of one to three lines with your own evidence. The workflow does not restate it. It tracks it like your own: an open critical or high one blocks approval, and the review's approval line names the point and who raised it, with a link to their comment. Leave it out of `summary`: don't count it, number it or name it. If you found more than they said (another instance, a wider effect), that part is your own finding.
 - **Their point asks for a change and doesn't hold:** reply to their comment, politely, with the evidence: "This holds at `abc1234`: `x.go:40` already checks it, and `TestY` (`x_test.go:12`) covers that case." One reply per point; don't argue a point twice. The PR body, the author's word and a summary of a discussion are not evidence against a point: read the code or the cited source. A critical or high point you cannot refute counts as holding.
@@ -118,7 +143,7 @@ Read `others.json` before writing any finding. Never post a point someone alread
 
 ## A first review (`mode: start`)
 
-1. Read `pr-body.md`, the `issues/` files and `full.diff`. Note every claim the PR makes: numbers, "no figure moves", "byte-identical", "absent when …".
+1. Read `pr-body.md`, the `issues/` files and `full.diff` (or `part.diff`, for a PR reviewed in parts). Note every claim the PR makes: numbers, "no figure moves", "byte-identical", "absent when …".
 2. List what the diff contains, then work through **every perspective below that applies**, one at a time. They are not optional. Every code path the diff adds gets a perspective: a second search method or mode is not covered by a review of the first.
 
    | The diff contains | Perspective |
@@ -136,9 +161,10 @@ Read `others.json` before writing any finding. Never post a point someone alread
    | a design or specification document | **contract completeness**: everything the prose says is declared, read or refused exists in the interfaces shown; and **cross-section consistency**: each new rule, check or ban against every existing section it touches |
    | a procedure an agent or person follows: a skill, runbook, checklist or agent prompt | **walk-through**: follow each step as whoever runs it, where it runs (CI is Linux). Every command, flag and path exists on the base or in this PR; every gate is decidable (a written threshold, the statistic, repeats against noise); no two rules contradict; the evidence a review judges exists before that review; the procedure always ends at "done" or a stated refusal |
    | accuracy, coefficients, refits, measurements, held-out data or the dashboard | **evaluation integrity**, against the substrate's invariant registry (see "BLIS checks") |
-3. Apply the BLIS checks below that the diff touches. In another repository, read its own `CLAUDE.md`/`AGENTS.md` and apply those rules instead; the BLIS checks then apply only to claims about BLIS.
-4. Prove each candidate (above). Keep the proven findings at the requested depth.
-5. Write the result. Number findings from 1.
+3. Do everything in "Reading closely".
+4. Apply the BLIS checks below that the diff touches. In another repository, read its own `CLAUDE.md`/`AGENTS.md` and apply those rules instead; the BLIS checks then apply only to claims about BLIS.
+5. Prove each candidate (above). Keep the proven findings at the requested depth.
+6. Write the result. Number findings from 1.
 
 ## A re-check (`mode: step`)
 
@@ -146,6 +172,7 @@ Read `others.json` before writing any finding. Never post a point someone alread
    - With `delta.diff`: if every changed part touches the code behind an open finding (or adds its test), re-check those findings only. Otherwise also review the new part with the same bar.
    - With `range-diff.txt` (a rebase whose own changes differ): review the PR again, keeping the existing finding numbers.
    - For each open finding, re-check its evidence. Mark it `fixed` with the evidence, or keep it `open`.
+   - **A fix is new code.** Review it with the same bar and "Reading closely". Try the cases next to the one reported: zero, empty, negative, the value a default stands for. A fix that closes the reported case and leaves its neighbour open keeps the finding open. Read rewritten text fresh: a rewritten test can be vacuous, and a rewritten paragraph can contradict another.
    - `waits_met` in `context.json` lists the findings whose `waits_on` is now on the base. Re-check each against `base-files.txt`; the PR head may not have moved.
    - **`edited`** names what changed with no new commit. `base`: `full.diff` is now against the new base, so review the PR again, keeping the finding numbers. `text`: re-check every claim in `pr-body.md` and the closed issues against the code, as in a first review.
    - If `qa.json` is present, treat its answers as in a first review: they cover the whole PR, not only the new commits.
@@ -212,9 +239,10 @@ Could you return on any 4xx?
 
 **The summary** (`summary`), in this order:
 
-1. The commit and the verdict on your own findings: "Reviewed at `abc1234`: 2 issues to fix." or "Checked `def5678`: #1 is fixed, #2 is still open." Count only findings the review shows, never a confirmed point of another reviewer.
+1. For a PR reviewed in parts, the part and what is left (see "Large pull requests"). Then the commit and the verdict on your own findings: "Reviewed at `abc1234`: 2 issues to fix." or "Checked `def5678`: #1 is fixed, #2 is still open." Count only findings the review shows, never a confirmed point of another reviewer.
 2. **What I checked**, in one to three bullets: the traces and CI results the verdict rests on.
 3. A numbered line for each new or still-open blocking finding (critical, high): title, `file:line`, and "(inline)" when it is anchored. Then, under **Non-blocking**, the same for medium and low findings, if any.
-4. Short answers to comments that aren't tied to a line (or put those in `replies`).
+4. **Not checked**, only if there is something: each step or claim that depends on what you could not read.
+5. Short answers to comments that aren't tied to a line (or put those in `replies`).
 
 Don't write the approval decision or its reasons. The workflow decides it from the findings, CI and the merge state, and ends every posted review with an approval line that gives it and every reason it is not given.

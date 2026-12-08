@@ -7,9 +7,9 @@
  },
  "sites_under": "python/sglang/srt/",
  "counts": {
-  "modelled": 31,
+  "modelled": 32,
   "out_of_scope": 23,
-  "refused": 529
+  "refused": 528
  },
  "items": [
   {
@@ -19,8 +19,11 @@
    "site": "disaggregation/utils.py:1015",
    "manager": "MooncakeKVManager",
    "selected": "disaggregation/utils.py:1061",
-   "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2446"
+   "status": "modelled",
+   "evidence": [
+    "core/disagg/testdata/golden-pd/chunked-send.trace.json.gz",
+    "core/disagg/mooncake_test.go"
+   ]
   },
   {
    "id": "transfer_backend:mori",

@@ -10,13 +10,13 @@
   "data": {
     "catalog": {
       "source": "path",
-      "hash": "34ac30e885033977e37b6bfaa24fa86595e5804a276508ba9aedc8ad0ffe19fb",
-      "combined_hash": "34ac30e885033977e37b6bfaa24fa86595e5804a276508ba9aedc8ad0ffe19fb"
+      "hash": "68781455bb4909bd95ef1a00b3dbbe1605c9d6544ed4cbcd902e5db86245ba15",
+      "combined_hash": "68781455bb4909bd95ef1a00b3dbbe1605c9d6544ed4cbcd902e5db86245ba15"
     },
     "registry": {
       "source": "path",
-      "hash": "5c8b7216f855b5f3f9abd23b25504f8383089d34cecc3422640b36f1794f6b0e",
-      "combined_hash": "5c8b7216f855b5f3f9abd23b25504f8383089d34cecc3422640b36f1794f6b0e"
+      "hash": "4ace6daadabbb65f00c2c89e6ccf1c7803d9bdf32026dca31a00d5375570fa9c",
+      "combined_hash": "4ace6daadabbb65f00c2c89e6ccf1c7803d9bdf32026dca31a00d5375570fa9c"
     },
     "released_data": false,
     "build": "unreleased"
@@ -1656,13 +1656,14 @@
         },
         "cpu_tier_hit_rate": 0,
         "decode_busy_share": 0.49419801180402556,
+        "decode_step_mean_ms": 7.205916923076923,
         "engine_admissions": 6,
         "gateway_queue_delay_mean_ms": 0,
         "gateway_queue_delay_p90_ms": 0,
         "in_flight_requests_max": 6,
         "in_flight_requests_mean": 2.5976386884372293,
         "kv_allocation_failures": 0,
-        "kv_capacity_tokens_per_replica": 406672,
+        "kv_capacity_tokens_per_replica": 424065,
         "kv_thrashing_rate": 0,
         "measured_cancelled_requests": 0,
         "measured_context_overflow_requests": 0,
@@ -1795,6 +1796,7 @@
               }
             },
             "decode_busy_share": 0.9883960236080511,
+            "decode_step_mean_ms": 7.205916923076923,
             "e2e_mean_ms": 3035.3635,
             "e2e_p50_ms": 3112.6800000000003,
             "e2e_p90_ms": 4754.725,
@@ -1873,6 +1875,15 @@
           {
             "KernelMatch": "",
             "Method": "assumed",
+            "Name": "attention_backend",
+            "Primitive": "",
+            "Running": "",
+            "Scope": "fa3: the plan has no attention-backend slot: the substrate prices attention by the graph's attention kind with the registry's part-wide attention entries for the chip, whatever kernel the backend names; where those entries are measured, they are measured on vLLM's attention kernels, so the price of the backend SGLang runs is a transfer or an assumption, not a measurement of it",
+            "Set": "blis-latency-kernel"
+          },
+          {
+            "KernelMatch": "",
+            "Method": "assumed",
             "Name": "max_running_requests",
             "Primitive": "",
             "Running": "",
@@ -1886,15 +1897,6 @@
             "Primitive": "",
             "Running": "",
             "Scope": "0: no fit-unit group measures the non-torch memory vLLM grows inside the KV budget for this model and part (non_kv_cache_memory, gpu_worker.py:720-756@v0.33.0), so none is charged and the KV budget is overstated by it",
-            "Set": "blis-latency-kernel"
-          },
-          {
-            "KernelMatch": "",
-            "Method": "assumed",
-            "Name": "engine_version",
-            "Primitive": "",
-            "Running": "",
-            "Scope": "0.31.0: the scenario declares vLLM 1.0.0+c4af57ff93f3 and its rules pack is that release's, but the engine behaviour this kernel encodes -- backend selection, defaults, refusals -- is v0.31.0's (README, Sources of truth)",
             "Set": "blis-latency-kernel"
           }
         ],
@@ -2268,27 +2270,27 @@
           }
         ],
         "memory": {
-          "aggregate_blocks": 406672,
+          "aggregate_blocks": 424065,
           "block_size_tokens": 1,
           "cuda_graph_in_budget": true,
           "data_parallel": 1,
           "engine": "sglang",
           "gpus_per_replica": 1,
-          "kv_blocks": 406672,
+          "kv_blocks": 424065,
           "kv_bytes_per_block": 131072,
-          "num_gpu_blocks": 406672,
+          "num_gpu_blocks": 424065,
           "per_gpu": {
             "activation_peak_bytes": 738197504,
-            "budget_bytes": 81603922498,
+            "budget_bytes": 84286006886,
             "comm_buffers_bytes": 0,
             "cuda_graph_bytes": 1159725056,
             "device_total_bytes": 85520809984,
             "engine_buffers_bytes": 0,
             "eplb_redundant_bytes": 0,
-            "kv_pool_bytes": 53303344107,
+            "kv_pool_bytes": 55583115837,
             "lora_reserved_bytes": 0,
             "non_torch_in_budget_bytes": 0,
-            "slack_bytes": 10342665815,
+            "slack_bytes": 10744978473,
             "weights_bytes": 16059990016
           }
         },
@@ -2305,6 +2307,15 @@
       },
       "prefill": {
         "assumptions": [
+          {
+            "KernelMatch": "",
+            "Method": "assumed",
+            "Name": "attention_backend",
+            "Primitive": "",
+            "Running": "",
+            "Scope": "fa3: the plan has no attention-backend slot: the substrate prices attention by the graph's attention kind with the registry's part-wide attention entries for the chip, whatever kernel the backend names; where those entries are measured, they are measured on vLLM's attention kernels, so the price of the backend SGLang runs is a transfer or an assumption, not a measurement of it",
+            "Set": "blis-latency-kernel"
+          },
           {
             "KernelMatch": "",
             "Method": "assumed",
@@ -2331,15 +2342,6 @@
             "Running": "",
             "Scope": "0: no fit-unit group measures the non-torch memory vLLM grows inside the KV budget for this model and part (non_kv_cache_memory, gpu_worker.py:720-756@v0.33.0), so none is charged and the KV budget is overstated by it",
             "Set": "blis-latency-kernel"
-          },
-          {
-            "KernelMatch": "",
-            "Method": "assumed",
-            "Name": "engine_version",
-            "Primitive": "",
-            "Running": "",
-            "Scope": "0.31.0: the scenario declares vLLM 1.0.0+c4af57ff93f3 and its rules pack is that release's, but the engine behaviour this kernel encodes -- backend selection, defaults, refusals -- is v0.31.0's (README, Sources of truth)",
-            "Set": "blis-latency-kernel"
           }
         ],
         "evidence_source": "kernel",
@@ -2712,27 +2714,27 @@
           }
         ],
         "memory": {
-          "aggregate_blocks": 406672,
+          "aggregate_blocks": 424065,
           "block_size_tokens": 1,
           "cuda_graph_in_budget": true,
           "data_parallel": 1,
           "engine": "sglang",
           "gpus_per_replica": 1,
-          "kv_blocks": 406672,
+          "kv_blocks": 424065,
           "kv_bytes_per_block": 131072,
-          "num_gpu_blocks": 406672,
+          "num_gpu_blocks": 424065,
           "per_gpu": {
             "activation_peak_bytes": 738197504,
-            "budget_bytes": 81603922498,
+            "budget_bytes": 84286006886,
             "comm_buffers_bytes": 0,
             "cuda_graph_bytes": 858783744,
             "device_total_bytes": 85520809984,
             "engine_buffers_bytes": 0,
             "eplb_redundant_bytes": 0,
-            "kv_pool_bytes": 53303344107,
+            "kv_pool_bytes": 55583115837,
             "lora_reserved_bytes": 0,
             "non_torch_in_budget_bytes": 0,
-            "slack_bytes": 10643607127,
+            "slack_bytes": 11045919785,
             "weights_bytes": 16059990016
           }
         },

@@ -107,7 +107,7 @@ keeps or introduces; CI refuses an identifier that does not exist (X14).
   - `new`, pull_request: The surface list is regenerated from the pinned upstream source and matches the committed list
   - `new`, pull_request: Every item has a status, and every modelled item names its evidence
   - `new`, pull_request: Every out-of-scope item names one of the three allowed reasons and cites upstream. An engine release does not lower the weighted share of modelled items, and does not move an item from modelled to refused without a fidelity issue that explains why
-- **X11** (partial; target ci by M1) Pins are exact release tags.
+- **X11** (partial; target ci by M1) Pins are exact commits.
   - `new`, pull_request: Selected-version lint (LIF-2), in every repository: no replace outside inference-sim
   - `new`, pull_request: No other module requiring github.com/llm-d/llm-d-router
   - `new`, pull_request: No committed go.work
@@ -151,6 +151,8 @@ keeps or introduces; CI refuses an identifier that does not exist (X14).
   - `new`, nightly: A nightly job in every repository that resolves each cited issue and fails on a closed one
   - `new`, pull_request: A pull-request check that refuses a change closing an issue still cited elsewhere
   - `new`, nightly: The nightly job also reports an issue closed outside a merge
+- **X29** (new; target ci by M1) Each engine module, the substrate, the router fork and inference-sim document themselves in one README.md.
+  - `new`, practice: GitHub Pages is not enabled and no workflow generates or deploys documentation
 - **SUB-3** (partial; target ci by M4) The catalog holds declared facts only: figures read from a published source, each with a citation a reader can follow.
   - `new`, pull_request: A lint for model-name literals in kernel/ and in engine lowering code. Review: that each citation supports its figure
 - **SUB-10** (new; target ci by M2) contracts/conformance includes a set of unusual model shapes: every layer windowed, every layer recurrent, MLA only, a draft layer declared last, a single layer, and no attention at all.
@@ -163,8 +165,9 @@ keeps or introduces; CI refuses an identifier that does not exist (X14).
   - `new`, pull_request: The oracle's lock check and recorded-trace provenance check, from contracts/harness
 - **SGL-2** (new; target ci by M3) Every Go file states its provenance, as for VLM-2.
   - `new`, pull_request: Shared harness test
-- **SGL-3** (new; target ci by M3) The field list covers every configuration field and every environment variable the pinned SGLang release reads, under the rules of VLM-3.
+- **SGL-3** (partial; target ci by M3) The field list covers every configuration field and every environment variable the pinned SGLang release reads, under the rules of VLM-3.
   - `new`, pull_request: The field-list completeness check against SGLang's ServerArgs and environment variables, and the T1 default-resolution tier
+  - `ci`, pull_request: A contract test that the model facts the lowering hands the resolution hooks are SGLang's own reading of each catalog checkpoint: the oracle's ModelConfig record where the oracle read it, and the vendor config.json's quantization for every model the lowering accepts (`engines/sglang/lower: TestContract_EveryCheckpointSGLangReadLowersToSGLangsOwnFacts`)
 - **SGL-4** (new; target ci by M3) surface.json lists every transfer backend, HiCache storage backend, tree cache, tree core, allocator and memory-pool type, speculative algorithm, scheduling policy, metric family and KV-event type the pinned release can select, each with a status (X9).
   - `new`, pull_request: A generator that reads SGLang's registration tables and selection code at the pinned tag (§7.5), and a check that every item has a status
 - **SGL-5** (new; target ci by M3) KV events are emitted exactly as SGLang emits them: one BlockStored per page, merged in SGLang's event queue with the queue's last event when it has the same medium, LoRA adapter, block size, cache salt and session, and its parent hash continues that event's chain (mem_cache/events.py:140-170).
@@ -216,14 +219,13 @@ keeps or introduces; CI refuses an identifier that does not exist (X14).
   - `new`, pull_request: A field-access lint in inference-sim and each engine repository that refuses any read of the sampled length outside these declared sites and tests, with a known-bad input (X18)
 - **COV-1** (partial; target ci by M1) One scorer produces every number, and it lives only in accuracy-dashboard: no other repository compares a simulation with a measured end-to-end benchmark.
   - `new`, pull_request: A lint that refuses code outside accuracy-dashboard that reads end-to-end benchmark units to compute an error
-- **LIF-1** (new; target ci by M1) A tag names one commit forever.
-  - `new`, practice: Protected tags
-  - `new`, nightly: A nightly check that every tag resolves to its recorded commit
-- **LIF-2** (partial; target ci by M1) In every build, each BLIS module resolves to the exact version the release records in stack.json, and the router fork resolves to a -blis.N tag through inference-sim's one replace directive (X11).
+- **LIF-1** (new; target ci by M1) A tag names one commit forever, and a pinned commit stays on its branch forever.
+  - `new`, practice: Branch protection blocks force-pushes to main and release branches
+- **LIF-2** (partial; target ci by M1) In every build, each BLIS module resolves to the exact commit the release records in stack.json, and the router fork resolves to the commit stack.json records through inference-sim's one replace directive (X11).
   - `new`, pull_request: Selected-version lint (go list -m all), which for the router reads the replace target that go list -m -json reports, not the placeholder version on the require line
   - `new`, pull_request: A check that every module in go list -m -json all declares a GoVersion no higher than contracts/toolchain
   - `new`, pull_request: A CI step that fails if go version differs from it
-- **LIF-3** (new; target ci by M1) Only the release bot cuts releases, and only from a commit where every ci invariant passed.
+- **LIF-3** (new; target ci by M1) Only the release bot cuts releases.
   - `new`, practice: Repository settings that let only the release bot and people with write access create tags
   - `new`, nightly: A nightly check that every tag made by a person is annotated and listed in its release notes
 - **LIF-5** (new; target ci by M4) An engine module, or the router fork, models one upstream release.
@@ -237,7 +239,8 @@ repository as a whole and confirms it when the repository's settings change (des
 
 - [ ] **X17** The protected branch requires the repository's named checks, including formatting and lint
 - [ ] **X20** The person who takes responsibility for a commit signs it and signs it off, or instructs an agent to push it in that person's name. Encouraged, never checked before the closing step after M4
-- [ ] **LIF-1** Protected tags
+- [ ] **X29** GitHub Pages is not enabled and no workflow generates or deploys documentation
+- [ ] **LIF-1** Branch protection blocks force-pushes to main and release branches
 - [ ] **LIF-3** Repository settings that let only the release bot and people with write access create tags
 
 ### Agent guidance

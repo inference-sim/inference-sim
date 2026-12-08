@@ -1608,12 +1608,14 @@ clients:
 // that expired in flow control leaves at least the 2 s TTL after its arrival (the router's expiry
 // sweep notices it at the next sweep, so later, never earlier).
 func TestResult_ShedRowsStateWhenTheyWereShed(t *testing.T) {
+	// The arrival rate is high enough that the two instances' admission delay (16 ms) leaves requests queued
+	// in flow control past the 2 s TTL; at 2000 per second the faster instances drained the queue.
 	dir := colocatedRouterVariant(t, "router:\n  epp_flags: [--pool-name=vllm, --refresh-metrics-interval=20ms]\n"+
 		"  endpoint_picker_config: epp-config.yaml\n  manifests: [pool.yaml]\n", "      app: vllm\n",
 		map[string]string{"epp-config.yaml": writeRouterFile(t, "epp-config.yaml", inv13Config),
 			"pool.yaml": writeRouterFile(t, "pool.yaml", inv13Manifests)})
 	stdout, stderr, err := runKernelCLI(t, "run", "--scenarios", dir, "--scenario", "variant.yaml", "--num-instances", "2",
-		"--rate", "2000", "--num-requests", "1500", "--seed", "7", "--horizon", "600000000",
+		"--rate", "6000", "--num-requests", "4000", "--seed", "7", "--horizon", "600000000",
 		"--gateway-latency", "300", "--epp-scrape-jitter", "5000", noRenderQueue[0], noRenderQueue[1])
 	if err != nil {
 		t.Fatalf("run: %v\n%s", err, lastLines(stderr, 5))
