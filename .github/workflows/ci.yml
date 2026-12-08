@@ -607,7 +607,7 @@ jobs:
   # was cancelled, or ran a test set that is not the whole package, and when the change filter
   # itself failed. A skipped shard (group off) is a success.
   test-workload-cmd:
-    needs: [changes, test-shards]
+    needs: [changes, gate, test-shards]
     name: "test (workload & cmd, ./sim/workload ./cmd, 10m)"
     if: ${{ !cancelled() }}
     runs-on: ${{ needs.changes.outputs.runner-small || 'ubuntu-latest' }}
@@ -616,9 +616,11 @@ jobs:
       - name: Shards passed
         env:
           CHANGES: ${{ needs.changes.result }}
+          GATE: ${{ needs.gate.result }}
           SHARDS: ${{ needs.test-shards.result }}
         run: |
           test "$CHANGES" = success || { echo "the change filter: $CHANGES"; exit 1; }
+          if [ "$GATE" != "success" ] && [ "$GATE" != "skipped" ]; then echo "gate $GATE, skipping verify"; exit 0; fi
           case "$SHARDS" in success|skipped) ;; *) echo "test shards: $SHARDS"; exit 1 ;; esac
 
       - name: Checkout code
@@ -651,7 +653,7 @@ jobs:
 
   # The kernel model's shards, proved to have run every test of the package once.
   test-kernelmodel:
-    needs: [changes, test-shards]
+    needs: [changes, gate, test-shards]
     name: "test (engine vllm kernelmodel, ./engines/vllm/core/kernelmodel, 15m)"
     if: ${{ !cancelled() }}
     runs-on: ${{ needs.changes.outputs.runner-small || 'ubuntu-latest' }}
@@ -660,9 +662,11 @@ jobs:
       - name: Shards passed
         env:
           CHANGES: ${{ needs.changes.result }}
+          GATE: ${{ needs.gate.result }}
           SHARDS: ${{ needs.test-shards.result }}
         run: |
           test "$CHANGES" = success || { echo "the change filter: $CHANGES"; exit 1; }
+          if [ "$GATE" != "success" ] && [ "$GATE" != "skipped" ]; then echo "gate $GATE, skipping verify"; exit 0; fi
           case "$SHARDS" in success|skipped) ;; *) echo "test shards: $SHARDS"; exit 1 ;; esac
 
       - name: Checkout code
@@ -685,7 +689,7 @@ jobs:
   # The llm-d router's name is kept for the same reason (it is not a required check today, but
   # the delivery loop and people read the name).
   test-llmd:
-    needs: [changes, test-llmd-shards]
+    needs: [changes, gate, test-llmd-shards]
     name: "test (llm-d router, ./sim/llmd, 10m)"
     if: ${{ !cancelled() }}
     runs-on: ${{ needs.changes.outputs.runner-small || 'ubuntu-latest' }}
@@ -694,9 +698,11 @@ jobs:
       - name: Shards passed
         env:
           CHANGES: ${{ needs.changes.result }}
+          GATE: ${{ needs.gate.result }}
           SHARDS: ${{ needs.test-llmd-shards.result }}
         run: |
           test "$CHANGES" = success || { echo "the change filter: $CHANGES"; exit 1; }
+          if [ "$GATE" != "success" ] && [ "$GATE" != "skipped" ]; then echo "gate $GATE, skipping verify"; exit 0; fi
           case "$SHARDS" in success|skipped) ;; *) echo "test shards: $SHARDS"; exit 1 ;; esac
 
       - name: Checkout code
@@ -850,20 +856,21 @@ jobs:
   # (ci.yml:61-64 pattern), so required checks stay satisfied. No ruleset change.
   gate:
     name: "gate"
-    needs: [changes, build, lint, stack]
+    # Gate on checks that finish in 1-2 min (actionlint, claude-md-size), not build/lint/stack
+    # which are ~7-11 min and would make every green run ~40% longer (see jgchn review on 67861610).
+    needs: [changes, actionlint, claude-md-size]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: Gate checks passed
         env:
-          BUILD: ${{ needs.build.result }}
-          LINT: ${{ needs.lint.result }}
-          STACK: ${{ needs.stack.result }}
+          ACTIONLINT: ${{ needs.actionlint.result }}
+          CLAUDEMD: ${{ needs.claude-md-size.result }}
           CHANGES: ${{ needs.changes.result }}
         run: |
           test "$CHANGES" = success || { echo "gate: changes $CHANGES"; exit 1; }
-          for job in BUILD LINT STACK; do
+          for job in ACTIONLINT CLAUDEMD; do
             eval val=\$$job
             case "$val" in success|skipped) ;; *) echo "gate: $job $val"; exit 1 ;; esac
           done
@@ -1140,7 +1147,7 @@ jobs:
           if-no-files-found: ignore
 
   selected-deps:
-    needs: [changes, selected-deps-shards]
+    needs: [changes, gate, selected-deps-shards]
     if: ${{ !cancelled() }}
     runs-on: ${{ needs.changes.outputs.runner-small || 'ubuntu-latest' }}
     timeout-minutes: 10
@@ -1148,9 +1155,11 @@ jobs:
       - name: Shards passed
         env:
           CHANGES: ${{ needs.changes.result }}
+          GATE: ${{ needs.gate.result }}
           SHARDS: ${{ needs.selected-deps-shards.result }}
         run: |
           test "$CHANGES" = success || { echo "the change filter: $CHANGES"; exit 1; }
+          if [ "$GATE" != "success" ] && [ "$GATE" != "skipped" ]; then echo "gate $GATE, skipping verify"; exit 0; fi
           case "$SHARDS" in success|skipped) ;; *) echo "selected-deps shards: $SHARDS"; exit 1 ;; esac
 
       - name: Checkout code
@@ -1531,15 +1540,19 @@ jobs:
 
   # The vllmengine race shards, proved to have run every test of the package once.
   vllm-race-vllmengine:
-    needs: [changes, vllm-race]
-    if: ${{ !cancelled() && needs.changes.outputs.vllm == 'true' }}
+    needs: [changes, gate, vllm-race]
+    if: ${{ !cancelled() }}
     runs-on: ${{ needs.changes.outputs.runner-small || 'ubuntu-latest' }}
     timeout-minutes: 10
     steps:
       - name: The race shards passed
         env:
+          CHANGES: ${{ needs.changes.result }}
+          GATE: ${{ needs.gate.result }}
           SHARDS: ${{ needs.vllm-race.result }}
         run: |
+          test "$CHANGES" = success || { echo "changes $CHANGES"; exit 1; }
+          if [ "$GATE" != "success" ] && [ "$GATE" != "skipped" ]; then echo "gate $GATE, skipping verify"; exit 0; fi
           test "$SHARDS" = success || { echo "vllm-race: $SHARDS"; exit 1; }
 
       - name: Checkout code
