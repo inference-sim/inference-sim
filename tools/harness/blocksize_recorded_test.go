@@ -33,7 +33,7 @@ func TestAnUnstatedBlockSizeTakesTheRecordedReleasesSelection(t *testing.T) {
 	at := func(version string) PointConfig {
 		set := &EngineSettingSet{Settings: []SweepSettings{{Scenario: sw.Scenario, Label: sw.Label,
 			ByConcurrency: map[string]*PointSettings{"4": {Resolved: ResolvedSettings{EngineVersion: version}}}}}}
-		return resolveAdmission(sw, 4, stated, build.StatedBlockSize(m), m.Deployment(), set)
+		return resolveAdmission(sw, 4, stated, build.StatedBlockSize(m), m.ExtensibleKVCache(), m.Deployment(), set)
 	}
 	for _, tc := range []struct {
 		version string
@@ -56,7 +56,7 @@ func TestAnUnstatedBlockSizeTakesTheRecordedReleasesSelection(t *testing.T) {
 	set := &EngineSettingSet{Settings: []SweepSettings{{Scenario: sw.Scenario, Label: sw.Label,
 		ByConcurrency: map[string]*PointSettings{"4": {Passed: PassedSettings{BlockSize: &bs},
 			Resolved: ResolvedSettings{EngineVersion: "0.22.0"}}}}}}
-	if got := resolveAdmission(sw, 4, stated, build.StatedBlockSize(m), m.Deployment(), set); got.BlockSize != 32 || got.BlockFrom != SourceMeasured {
+	if got := resolveAdmission(sw, 4, stated, build.StatedBlockSize(m), m.ExtensibleKVCache(), m.Deployment(), set); got.BlockSize != 32 || got.BlockFrom != SourceMeasured {
 		t.Errorf("passed block_size: %d (%s), want 32 (measured)", got.BlockSize, got.BlockFrom)
 	}
 }
