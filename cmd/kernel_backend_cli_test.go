@@ -765,9 +765,6 @@ func TestRunCmd_KernelBackend_DisaggregatedRefusals(t *testing.T) {
 		// --num-instances alone is no topology: the counts must name both roles.
 		{"a disaggregated scenario run with only --num-instances", "needs a P/D topology",
 			pd(plain, "--num-instances", "4")},
-		{"a pool stating no max_model_len", "states no engine.max_model_len",
-			pd(writeScenarioVariant(t, "      max_model_len: 32768\n      gpu_memory_utilization: 0.9\n      compilation_config: {cudagraph_mode: PIECEWISE}\n  - role: decode",
-				"      gpu_memory_utilization: 0.9\n      compilation_config: {cudagraph_mode: PIECEWISE}\n  - role: decode"), topology...)},
 		// The decode pool caching bf16 behind an fp8 prefill pool: the handoff would move pages
 		// the decode engine does not hold.
 		{"pools caching KV in different formats", "caches KV as cache_dtype",
@@ -804,6 +801,15 @@ func TestRunCmd_KernelBackend_DisaggregatedRefusals(t *testing.T) {
 	if out, stderr, err := runKernelCLI(t, pd(plain, topology...)...); err != nil ||
 		!completedIs(out, 6) {
 		t.Errorf("a topology exactly filling the pools was not served: %v\n%s", err, lastLines(stderr, 3))
+	}
+	// A pool stating no max_model_len serves the window its model graph states, as vLLM takes
+	// it from the checkpoint's config (engines/vllm/core/build.RequireWindowFits refuses only a
+	// graph with no window either).
+	noWindow := writeScenarioVariant(t, "      max_model_len: 32768\n      gpu_memory_utilization: 0.9\n      compilation_config: {cudagraph_mode: PIECEWISE}\n  - role: decode",
+		"      gpu_memory_utilization: 0.9\n      compilation_config: {cudagraph_mode: PIECEWISE}\n  - role: decode")
+	if out, stderr, err := runKernelCLI(t, pd(noWindow, topology...)...); err != nil ||
+		!completedIs(out, 6) {
+		t.Errorf("a pool stating no max_model_len was not served from its graph's window: %v\n%s", err, lastLines(stderr, 3))
 	}
 	// qwen3.5's linear-attention layers carry recurrent state, which the engine maps to a Mamba
 	// cache spec. The P/D decode engine's recompute of the last prompt token is modelled

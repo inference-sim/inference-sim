@@ -12,6 +12,10 @@ global:
   weight_dtype: bf16
   architecture: MiniMaxM2ForCausalLM
   quant_method: modelopt
+  positions:
+    length_keys:
+      max_position_embeddings: 196608
+    model_type: minimax_m2
 layer_kinds:
 - id: attn_moe
   nodes:
@@ -22,6 +26,9 @@ layer_kinds:
     n: 8192
     k: 3072
     weight_dtype: bf16
+  - op: Elementwise
+    role: qk_norm_whole_rope
+    bytes_per_token: 28672
   - op: Attention
     holds_engine_kv: true
     kind: gqa
@@ -73,6 +80,8 @@ layer_kinds:
     - 8
   - - 8
     - 9
+  - - 9
+    - 10
 stack:
   pattern:
   - attn_moe

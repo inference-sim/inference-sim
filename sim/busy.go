@@ -36,6 +36,10 @@ type Busy struct {
 	// the part of it inside; PeakFLOPsPerGPU is one GPU's peak, both zero when the engine states
 	// none.
 	FLOPs, PeakFLOPsPerGPU float64
+	// DecodeSteps are the steps that start inside the interval and ran decode tokens only (no
+	// request still computing its prompt), and DecodeStepUs their whole lengths.
+	DecodeSteps  int
+	DecodeStepUs float64
 }
 
 // BusyOf splits a batch's scheduled tokens into prefill and decode: a request's tokens are
@@ -79,6 +83,10 @@ func (l *BusyLedger) Over(startUs, endUs int64) Busy {
 		}
 		d := float64(z - a)
 		out.BusyUs += d
+		if s.PrefillTokens == 0 && s.DecodeTokens > 0 && s.StartUs >= startUs {
+			out.DecodeSteps++
+			out.DecodeStepUs += float64(s.EndUs - s.StartUs)
+		}
 		out.FLOPs += s.FLOPs * d / float64(s.EndUs-s.StartUs)
 		if n := s.PrefillTokens + s.DecodeTokens; n > 0 {
 			out.PrefillUs += d * float64(s.PrefillTokens) / float64(n)

@@ -358,6 +358,11 @@ func TestEngineRefusesAnUnstatedBlockSizeOnAPoolWiderThanTheOracleRan(t *testing
 		}
 		m, err := Open("v.yaml", r)
 		if err != nil {
+			// The model's 48 attention heads do not divide by 32, which vLLM refuses before it
+			// reads the block size (ModelConfig.verify_with_parallel_config).
+			if c.refused && strings.Contains(err.Error(), "must be divisible by tensor parallel size (32)") {
+				continue
+			}
 			t.Fatalf("tp %d: %v", c.tp, err)
 		}
 		e, err := m.Engine()

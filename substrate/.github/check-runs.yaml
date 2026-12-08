@@ -72,6 +72,10 @@ blis-substrate:
   "ledger: TestWorkflowArtifactPinIsExact": [ledger]
   "ledger: TestExtractorPinEqualsTheLedgerEntry": [ledger]
   "ci.yml job required": [required]
+  "catalog/tests/test_contract_deriver_reads_only_the_checkpoint.py: every graph is written byte-identical from its checkpoint alone, with no engine package, no network and no engine file": [catalog]
+  "kernel: TestContract_TheEngineThatBuiltAPlanChangesNoPrice": [cost model]
+  "kernel: TestContract_EveryGraphNodeLaunchesGPUWork": [cost model]
+  "kernel: TestContract_AHostCostIsKeyedByCodeIdentityAndHostCPUNotByName": [cost model]
 blis-vllm:
   "oracle/check_mocks.py": [oracle-tier2]
   "oracle/check_lock.py": [oracle-tier2]
@@ -84,11 +88,14 @@ blis-vllm:
   "oracle/check_mocks.py oracle/mocks.json": [oracle-tier2]
   "core/sched: TestDifferentialAgainstVLLM": [oracle-tier2]
   "go run ./cmd/metricsmanifest -check": [metrics-manifest]
+blis-sglang:
+  "lower: TestContract_EveryCheckpointSGLangReadLowersToSGLangsOwnFacts": ["test (engine sglang,*"]
 inference-sim:
   "tools/harness: TestEveryMeasuredOrResolvedPointSentItsTarget": ["test (kernel backend,*"]
   "sim: TestINV1Accounted": ["test (core packages,*"]
   "sim/llmd: TestSupportedTypesAreHostedByTheFork": ["test (llm-d router,*"]
   "cmd: TestRunCmd_KernelBackend_ScenarioRefusals": ["test (workload & cmd,*"]
+  "cmd: TestContract_ACatalogEntryCopiedUnderAnotherNamePlansAndPricesTheSame": ["test (workload & cmd,*"]
   "internal/val8: TestEveryKeyedEntryIsSelectedOrPublished": ["test (other packages,*"]
   "sim/llmd: TestStartupRefusalMessages": ["test (llm-d router,*"]
   "sim/cluster: TestPDContention_*": ["test (cluster (heavy),*"]
@@ -97,6 +104,11 @@ inference-sim:
   "sim/llmd: TestRouterImportsOnlyTheEmbedConstructor": ["test (llm-d router,*"]
   "sim/llmd: TestDeterminism_AcrossProcesses": ["test (llm-d router,*"]
   "cmd: TestParity_RunStdout_DeterministicAndEagerLazyIdentical": ["test (workload & cmd,*"]
+  "cmd: TestCatalogOnboarding_ASyntheticMemberOfAFamilyRunsFromCatalogDataAlone": ["test (workload & cmd,*"]
+  "cmd: TestOneCostOwner_EstimateResolvesRunsPlanAndPricesItsSteps": ["test (workload & cmd,*"]
+  "cmd: TestEngineAgreement": ["test (workload & cmd,*"]
+  "cmd: TestMethodCoverage_EveryPriceRestsOnACoefficientWithAMethod": ["test (workload & cmd,*"]
+  "kernelmodel: TestPricedEqualsLaunched_EachStepPricesTheWorkVLLMBuildsForIt": ["test (kernelmodel shard*"]
 accuracy-dashboard:
   "orchestrator/test_build_summary.py": [orchestrator]
   ".github/workflows/api-nightly.yml job publish": [publish]

@@ -1,0 +1,34 @@
+# DeepSeek-R1 (fp8) on an h200 under SGLang v0.5.23, tp 8 settings of the InferenceX 1k1k recipe, run as attention data parallelism with expert parallelism over all 8 GPUs, 8 groups of tp 1.
+kind: Scenario
+name: sglang-dsr1-h200-dpattn-ep
+engine:
+  kind: sglang
+
+model: deepseek-r1-0528
+coefficients: [cost-model-primitives, cost-model-collectives, cost-model-host-overheads, cost-model-attention, cost-model-recurrent, cost-model-memory]
+
+cluster:
+  hardware: h200
+  nodes: 1
+  gpus_per_node: 8
+---
+kind: Deployment
+name: sglang-dsr1-h200-dpattn-ep
+
+pools:
+  - role: colocated
+    nodes: 1
+    parallel:
+      tp: 1
+      pp: 1
+      dp: 8
+      enable_expert_parallel: true
+    engine:
+      disable_radix_cache: true
+      max_running_requests: 256
+      chunked_prefill_size: 16384
+      mem_fraction_static: 0.82
+      attention_backend: flashinfer
+      stream_interval: 10
+      cuda_graph_max_bs_decode: 256
+      context_length: 163840

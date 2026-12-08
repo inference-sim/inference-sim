@@ -88,6 +88,7 @@
   - blis-sglang
   - blis-substrate
   - blis-vllm
+  - inference-sim
   checks:
   - repo: blis-substrate
     check: Deriver --check
@@ -120,6 +121,22 @@
       supports its figure
     runs: pull_request
     status: new
+  - repo: inference-sim
+    check: >-
+      A contract test that a catalog entry copied under another name, with the same checkpoint facts,
+      is planned, priced and refused by every engine exactly as the original, coefficient for
+      coefficient
+    runs: pull_request
+    status: ci
+    test: 'cmd: TestContract_ACatalogEntryCopiedUnderAnotherNamePlansAndPricesTheSame'
+  - repo: blis-substrate
+    check: >-
+      A contract test that every compute node of every catalog graph, stated once more in its layer,
+      adds at least one kernel launch per layer of its kind to a step's price, except the listed
+      nodes that launch nothing (a ratchet that may only shrink)
+    runs: pull_request
+    status: ci
+    test: 'kernel: TestContract_EveryGraphNodeLaunchesGPUWork'
   review: null
   status: partial
   target:
@@ -480,7 +497,8 @@
   - repo: blis-substrate
     check: A test that rederives every graph field from those inputs
     runs: pull_request
-    status: new
+    status: ci
+    test: 'catalog/tests/test_contract_deriver_reads_only_the_checkpoint.py: every graph is written byte-identical from its checkpoint alone, with no engine package, no network and no engine file'
   - repo: blis-substrate
     check: >-
       A check that graph vocabulary has no emit conditions. The deriver records each header's SHA-256
@@ -488,7 +506,7 @@
     runs: pull_request
     status: new
   review: null
-  status: new
+  status: partial
   target:
     status: ci
     milestone: 4

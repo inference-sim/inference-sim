@@ -101,8 +101,6 @@ func validatePD(cfg Config) error {
 		return refuse("HiSparse", DecodeRefusal)
 	case pd.HostReceiveThreshold != nil && *pd.HostReceiveThreshold < 1:
 		return refuse("a decode host receive threshold below 1", DecodeRefusal)
-	case cfg.speculative():
-		return refuse("speculative decoding on a P/D node", refusalFor(mode))
 	case cfg.Mamba != nil:
 		return refuse("a hybrid recurrent model on a P/D node", refusalFor(mode))
 	case cfg.EnablePriorityScheduling:
