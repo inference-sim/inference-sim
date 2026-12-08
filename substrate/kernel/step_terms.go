@@ -417,7 +417,7 @@ func (k *Kernel) priceHead(head price.PlannedLayer, s *stepShape,
 			onNode += k.collectiveSeconds(key, s.tokensF*c.BytesPerToken)
 		}
 	}
-	gOn, gCross := k.logitsGather(head, s.logitsRows)
+	gOn, gCross := k.logitsGather(head, s.logitsRows, k.logitsElementBytes())
 	onNode += gOn
 	crossNode += gCross
 	perResource[idxSM] += headSM
@@ -434,8 +434,10 @@ func (k *Kernel) priceHead(head price.PlannedLayer, s *stepShape,
 // tensor parallelism each rank holds a vocabulary shard of every logits row, and
 // LogitsProcessor gathers them (vllm/model_executor/layers/logits_processor.py:120-130,
 // 186-194 at v0.31.0; an all-gather on CUDA, vllm/platforms/interface.py:1165-1167). The
-// payload is the gathered BF16 logits, rows x vocabulary. A replicated head gathers nothing.
-func (k *Kernel) logitsGather(head price.PlannedLayer, rows float64) (onNode, crossNode float64) {
+// payload is the gathered logits, rows x vocabulary x elem bytes an element: the target's at the
+// width the plan states (logitsElementBytes), a drafter's at the activation width. A replicated
+// head gathers nothing.
+func (k *Kernel) logitsGather(head price.PlannedLayer, rows, elem float64) (onNode, crossNode float64) {
 	if k.layout.TP <= 1 || rows <= 0 {
 		return 0, 0
 	}
@@ -444,7 +446,7 @@ func (k *Kernel) logitsGather(head price.PlannedLayer, rows float64) (onNode, cr
 		if g.Replicated {
 			continue
 		}
-		bytes := rows * float64(g.N) * price.ActivationBytes
+		bytes := rows * float64(g.N) * elem
 		if k.crossesNodes(key) {
 			crossNode += k.collectiveSeconds(key, bytes*k.spanFor(key))
 		} else {
@@ -452,6 +454,15 @@ func (k *Kernel) logitsGather(head price.PlannedLayer, rows float64) (onNode, cr
 		}
 	}
 	return onNode, crossNode
+}
+
+// logitsElementBytes is the bytes of one of the target's logits elements as the engine's head
+// writes them (plan.SamplingPlan.LogitsElementBytes), the activation width where it states none.
+func (k *Kernel) logitsElementBytes() float64 {
+	if b := k.low.Sampling.LogitsElementBytes; b > 0 {
+		return b
+	}
+	return price.ActivationBytes
 }
 
 // shardsAtDecode reports whether the engine splits a replicated GEMM's output columns over the

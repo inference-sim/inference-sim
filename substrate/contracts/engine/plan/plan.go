@@ -83,6 +83,8 @@ type PoolPlan struct {
 	Cache CacheFormat
 	// MoE is how the engine runs mixture-of-experts layers.
 	MoE MoEPlan
+	// Sampling is how the engine gathers and samples the logits each step.
+	Sampling SamplingPlan
 	// SparsePrefillHeadPad is how a sparse-MLA layer's prefill kernel pads one rank's query heads under
 	// tensor parallelism, as the engine's chosen kernel does: the first step whose Below exceeds the
 	// rank's own head count (or whose Below is 0) gives the heads the kernel computes. Empty is no pad:

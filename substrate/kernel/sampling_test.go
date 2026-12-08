@@ -1,0 +1,61 @@
+package latencykernel
+
+import (
+	"testing"
+
+	"github.com/inference-sim/inference-sim/substrate/contracts/engine/plan"
+	"github.com/inference-sim/inference-sim/substrate/contracts/kernel"
+	"github.com/inference-sim/inference-sim/substrate/kernel/internal/price"
+	"github.com/inference-sim/inference-sim/substrate/load"
+)
+
+// samplingCase is a TP4 dense deployment whose plan states the sampling f sets.
+func samplingCase(t *testing.T, f func(*plan.SamplingPlan)) *Kernel {
+	t.Helper()
+	d, err := load.Embedded()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return mustKernel(t, planCase(t, d, "llama-3.1-70b-instruct", "h100", 1, "tp: 4, pp: 1, dp: 1",
+		func(l *plan.Lowered) {
+			if f != nil {
+				f(&l.Plan.Sampling)
+			}
+		}))
+}
+
+// decodeBatch is n decode requests at 4,096 tokens of context.
+func decodeBatch(n int) kernel.Batch {
+	reqs := make([]kernel.ReqShape, n)
+	for i := range reqs {
+		reqs[i] = kernel.ReqShape{Scheduled: 1, Computed: 4096, PromptLen: 1024}
+	}
+	return kernel.Batch{Reqs: reqs, DecodeThreshold: 1}
+}
+
+// A head that returns FP32 logits (plan.SamplingPlan.LogitsElementBytes 4) has its vocabulary
+// gather move twice the bytes of a BF16 one, and the profile's dummy sampler holds the FP32 logits
+// beside its FP32 copy (8 bytes an element, not 6). An unstated width is the activation width.
+func TestTheLogitsWidthThePlanStatesPricesTheGatherAndTheSamplerPeak(t *testing.T) {
+	bf16 := samplingCase(t, nil)
+	fp32 := samplingCase(t, func(s *plan.SamplingPlan) { s.LogitsElementBytes = 4 })
+	const rows = 64.0
+	b16, _ := bf16.logitsGather(bf16.plan.Head, rows, bf16.logitsElementBytes())
+	b32, _ := fp32.logitsGather(fp32.plan.Head, rows, fp32.logitsElementBytes())
+	big16, _ := bf16.logitsGather(bf16.plan.Head, 2*rows, bf16.logitsElementBytes())
+	if b32 <= b16 || b32 != big16 {
+		t.Errorf("logits gather of %v rows: %v s at fp32, %v s at bf16; want fp32 equal to bf16 at twice the rows (%v s)",
+			rows, b32, b16, big16)
+	}
+	if got := bf16.logitsElementBytes(); got != price.ActivationBytes {
+		t.Errorf("unstated logits width read as %v bytes, want the activation width %v", got, price.ActivationBytes)
+	}
+	g := bf16.graph
+	if p16, p32 := bf16.samplerPeakBytes(g), fp32.samplerPeakBytes(g); p32*6 != p16*8 {
+		t.Errorf("sampler peak %v B at fp32 logits, %v B at bf16; want the ratio 8:6", p32, p16)
+	}
+	if s16, s32 := bf16.StepTime(decodeBatch(64)), fp32.StepTime(decodeBatch(64)); s32.NoOverlap <= s16.NoOverlap {
+		t.Errorf("a 64-row decode step is %v with fp32 logits and %v with bf16; the wider gather must cost more",
+			s32.NoOverlap, s16.NoOverlap)
+	}
+}

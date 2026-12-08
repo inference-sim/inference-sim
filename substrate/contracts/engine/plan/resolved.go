@@ -151,6 +151,16 @@ type MoEPlan struct {
 	ServedExperts ServedFormat
 }
 
+// SamplingPlan is how the engine turns the head's output into sampled tokens each step: the width
+// of the logits it gathers and samples from. The zero value is the activation width (two bytes an
+// element).
+type SamplingPlan struct {
+	// LogitsElementBytes is the bytes of one logits element as the head writes it, which the
+	// vocabulary-parallel gather moves and the sampler reads: 4 where the head accumulates into and
+	// returns fp32 logits from bf16 operands, 0 for the activation width.
+	LogitsElementBytes float64
+}
+
 // ServedFormat is a weight format the engine serves: a dtype word of the model schema and, for a
 // block-scaled format, the weights one scale covers and the scale's bytes (MXFP8: fp8, 32, 1).
 type ServedFormat struct {

@@ -159,6 +159,9 @@ func (p PoolPlan) Validate() error {
 	if p.InFlight < 0 {
 		add("InFlight is %d", p.InFlight)
 	}
+	if b := p.Sampling.LogitsElementBytes; b < 0 {
+		add("Sampling.LogitsElementBytes is %v", b)
+	}
 	if len(bad) == 0 {
 		return nil
 	}

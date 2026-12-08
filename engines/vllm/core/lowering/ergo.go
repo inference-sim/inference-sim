@@ -185,18 +185,20 @@ func ergoExpertScale(g *model.Graph) int {
 //     (model_executor/models/config.py:997-1010) and which runs GPU ops on the logits every step
 //     (models/ergo/strict_thinking.py:105-186): unpriced. Open vLLM PR #72412 measures it at about 26
 //     launches and 70 us of GPU time a step outside the CUDA graph on 8 x B300.
-//   - The FP32 logits of Ergo's head (head_dtype float32, models/ergo/configs.py:63): the head GEMM's
-//     weights stay BF16 (torch.mm out_dtype=fp32, logits_processor.py:145-185), and the logits gather is
-//     priced at BF16 width, half the bytes vLLM moves.
+//
+// It returns how the logits are sampled (plan.SamplingPlan): Ergo's head produces FP32 logits
+// (ergoLogitsElementBytes).
 func ergoTerms(g *model.Graph, pl deploymentParallel, maxNumSeqs int, eng vllmsettings.Settings,
-	note func(name, value, reason string)) error {
+	note func(name, value, reason string)) (plan.SamplingPlan, error) {
+	var sp plan.SamplingPlan
+	sp.LogitsElementBytes = ergoLogitsElementBytes(g)
 	if eng.BatchShardedSampling {
 		switch {
 		case pl.TP <= 1:
-			return fmt.Errorf("enable_batch_sharded_sampling: vLLM refuses it: tensor_parallel_size is 1, so there is " +
+			return sp, fmt.Errorf("enable_batch_sharded_sampling: vLLM refuses it: tensor_parallel_size is 1, so there is " +
 				"nothing to shard (vllm/config/vllm.py:3611-3612@3b3ffc97)")
 		case maxNumSeqs > 0 && maxNumSeqs < pl.TP:
-			return fmt.Errorf("enable_batch_sharded_sampling: vLLM refuses it: max_num_seqs (%d) is below "+
+			return sp, fmt.Errorf("enable_batch_sharded_sampling: vLLM refuses it: max_num_seqs (%d) is below "+
 				"tensor_parallel_size (%d) (vllm/config/vllm.py:3613-3619@3b3ffc97)", maxNumSeqs, pl.TP)
 		}
 		note("batch_sharded_sampling", "priced as the logits all-gather",
@@ -209,11 +211,22 @@ func ergoTerms(g *model.Graph, pl deploymentParallel, maxNumSeqs int, eng vllmse
 			"vLLM adds Ergo's strict-thinking logits processor to every Ergo model (model_executor/models/config.py:"+
 				"997-1010@3b3ffc97) and it runs GPU ops on the logits each step (models/ergo/strict_thinking.py:105-186), "+
 				"about 26 launches and 70 us a step on 8 x B300 (open vLLM PR #72412); the plan prices none of it")
-		note("ergo_fp32_logits", "logits priced at bf16",
-			"Ergo's head produces FP32 logits (head_dtype, models/ergo/configs.py:63@3b3ffc97); the logits gather is "+
-				"priced at BF16 width")
 	}
-	return nil
+	return sp, nil
+}
+
+// ergoLogitsElementBytes is the width of Ergo's logits: ErgoConfig defaults head_dtype to float32
+// (vllm/models/ergo/configs.py:63-64@3b3ffc97), ModelConfig.head_dtype returns it (config/model.py:
+// 2387-2413, _get_head_dtype :2809-2830), and on CUDA LogitsProcessor._apply_head runs the head as
+// torch.mm of the BF16 hidden states and the BF16 weight with out_dtype float32
+// (model_executor/layers/logits_processor.py:145-185), so the weight stays BF16 and the logits the
+// gather moves (:200-205) and the sampler reads are FP32. 0 (the activation width) for any other
+// model: a head_dtype from hf_overrides is not modelled (hf_overrides is not_modelled in fields.json).
+func ergoLogitsElementBytes(g *model.Graph) float64 {
+	if strings.TrimSpace(g.Global.Architecture) != ergoArchitecture {
+		return 0
+	}
+	return 4
 }
 
 // deploymentParallel is the parallel widths ergoTerms reads.

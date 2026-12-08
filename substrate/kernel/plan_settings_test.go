@@ -205,6 +205,8 @@ func TestEachResolvedPlanSettingMovesAPrice(t *testing.T) {
 		{"CacheFormat.Record", v41, nil, func(l *plan.Lowered) { l.Plan.Cache.Record = "nvfp4_ds_mla" }},
 		{"CacheFormat.ElementBytes", dense, nil, func(l *plan.Lowered) { l.Plan.Cache.ElementBytes = 1 }},
 		{"CacheFormat.LatentCellBytes", latent, nil, func(l *plan.Lowered) { l.Plan.Cache.LatentCellBytes = 656 }},
+		{"CacheFormat.SlidingWindowElementBytes", ringed, func(l *plan.Lowered) { l.Plan.Cache.ElementBytes = 1 },
+			func(l *plan.Lowered) { l.Plan.Cache.SlidingWindowElementBytes = 2 }},
 		{"CacheFormat.StateElementBytes", hybrid, nil, func(l *plan.Lowered) { l.Plan.Cache.StateElementBytes = 2 }},
 		{"CacheFormat.Recurrent", hybrid, nil, func(l *plan.Lowered) { l.Plan.Cache.Recurrent = plan.RecurrentEveryPage }},
 		{"CacheFormat.TrackingSlots", hybrid, func(l *plan.Lowered) {
@@ -217,6 +219,10 @@ func TestEachResolvedPlanSettingMovesAPrice(t *testing.T) {
 			l.Plan.MoE.Experts = pinnedBuild(t, d, "gemm_floor_fp8_grouped_triton", "h200")
 		}},
 		{"MoEPlan.Routing", routed, nil, func(l *plan.Lowered) { l.Plan.MoE.Routing = plan.RoutingSeparate }},
+		{"MoEPlan.ServedExperts", routed, nil, func(l *plan.Lowered) {
+			l.Plan.MoE.ServedExperts = plan.ServedFormat{DType: "fp8", ScaleElements: 32, ScaleBytes: 1}
+		}},
+		{"SamplingPlan.LogitsElementBytes", dense, nil, func(l *plan.Lowered) { l.Plan.Sampling.LogitsElementBytes = 4 }},
 		{"MoEPlan.RedundantExperts", routed, nil, func(l *plan.Lowered) { l.Plan.MoE.RedundantExperts = 16 }},
 		{"CollectivePlan.AllReduce", dense, func(l *plan.Lowered) {
 			l.Reported.SMAllReduce, l.Plan.Collectives.AllReduce = true, plan.AllReduceCustom

@@ -684,7 +684,7 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 	if lay.ModelSequenceParallel {
 		p.TokenShardedRoles = tokenShardedRoles(arch)
 	}
-	if err := ergoTerms(g, deploymentParallel{TP: pl.TP}, eng.MaxNumSeqs, eng, note); err != nil {
+	if p.Sampling, err = ergoTerms(g, deploymentParallel{TP: pl.TP}, eng.MaxNumSeqs, eng, note); err != nil {
 		return nil, err
 	}
 	r, why := routingMode(g, &c, eng.MoEBackend)

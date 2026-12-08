@@ -183,7 +183,7 @@ func TestSkippedSlidingWindowLayersKeepTheModelDType(t *testing.T) {
 func TestErgoTermsAreStated(t *testing.T) {
 	at := where{"ergo", "gb200-nvl72", "tp: 4, pp: 1, dp: 2, enable_expert_parallel: true"}
 	l := lowered(t, at, vllmsettings.Settings{BatchShardedSampling: true, MaxNumSeqs: 64})
-	for _, n := range []string{"batch_sharded_sampling", "ergo_strict_thinking", "ergo_fp32_logits"} {
+	for _, n := range []string{"batch_sharded_sampling", "ergo_strict_thinking"} {
 		if _, ok := noted(l, n); !ok {
 			t.Errorf("no %s note", n)
 		}
@@ -199,5 +199,18 @@ func TestErgoTermsAreStated(t *testing.T) {
 	}
 	if _, ok := noted(lowered(t, dense, vllmsettings.Settings{}), "ergo_strict_thinking"); ok {
 		t.Error("a model that is not Ergo noted Ergo's processor")
+	}
+}
+
+// Ergo's head returns FP32 logits (head_dtype float32, vllm/models/ergo/configs.py:63-64@3b3ffc97;
+// torch.mm out_dtype, model_executor/layers/logits_processor.py:145-185): the plan states a 4-byte
+// logits element for Ergo, and none for a model whose head runs at the model dtype.
+func TestErgoLogitsAreFP32(t *testing.T) {
+	at := where{"ergo", "gb200-nvl72", "tp: 4, pp: 1, dp: 2, enable_expert_parallel: true"}
+	if b := lowered(t, at, vllmsettings.Settings{}).Plan.Sampling.LogitsElementBytes; b != 4 {
+		t.Errorf("Ergo's logits element is %v bytes, want 4", b)
+	}
+	if b := lowered(t, dense, vllmsettings.Settings{}).Plan.Sampling.LogitsElementBytes; b != 0 {
+		t.Errorf("a bf16-head model states a %v-byte logits element, want 0 (the activation width)", b)
 	}
 }

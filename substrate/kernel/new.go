@@ -1539,8 +1539,10 @@ func (k *Kernel) uniformCaptureTokens(q int) int {
 }
 
 // samplerPeakBytes is the profile run's dummy sampler pass (gpu/model_runner.py:942-954,
-// sample/sampler.py:239): logits for one row per dummy request in the head dtype, the
-// model's, and the sampler's FP32 copy of them, over the whole vocabulary, which
+// sample/sampler.py:239): logits for one row per dummy request in the head dtype (the plan's
+// logits width, logitsElementBytes), and the sampler's FP32 copy of them, which it makes whatever
+// the head dtype (torch.empty_like(dtype=float32).copy_, sample/sampler.py:240-241@3b3ffc97),
+// over the whole vocabulary, which
 // compute_logits gathers on every rank. The dummy batch holds min(max_num_batched_tokens,
 // max_num_seqs) requests, fewer where a parallel-block drafter's query rows would overrun
 // the token budget (_dummy_run, :785-830).
@@ -1549,7 +1551,7 @@ func (k *Kernel) samplerPeakBytes(g *model.Graph) float64 {
 	if d := k.plan.Draft; d != nil && k.speculating && d.Drafting == model.DraftingParallelBlock {
 		reqs = min(reqs, k.batchedTokens/max(k.numSpecTokens(), 1))
 	}
-	return float64(reqs) * float64(g.Global.VocabSize) * (price.ActivationBytes + 4)
+	return float64(reqs) * float64(g.Global.VocabSize) * (k.logitsElementBytes() + 4)
 }
 
 // activationWidth is h in the activation form: num_attention_heads x head_dim.
