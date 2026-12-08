@@ -38,6 +38,9 @@ type Engine struct {
 	// field. The rules packs read it (allreduce-backend-known, custom-allreduce-reachable), so
 	// it stays, and TestEveryBlockKeyIsAVLLMName lists it as the exception.
 	AllReduceBackend string `yaml:"allreduce_backend,omitempty"`
+	// VLLMBuild names the vLLM build the pool runs (LookupBuild): empty is the pin, a name is the
+	// pin plus one open vLLM PR's diff. It has no vLLM name: it says which vLLM, not how to run it.
+	VLLMBuild string `yaml:"vllm_build,omitempty"`
 	// CUDAGraphMode selects capture strategy, which sets the host launch term.
 	CUDAGraphMode string `yaml:"cudagraph_mode,omitempty"`
 	// EnforceEager is model_config.enforce_eager: vLLM sets compilation mode NONE and cudagraph

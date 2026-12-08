@@ -33,14 +33,27 @@ var notInVLLM = map[string]string{
 		"dedicated Ergo image",
 }
 
-// refuseNotInVLLM refuses a block that states a setting of notInVLLM, naming it and the tracking issue.
+// refuseNotInVLLM refuses a block that states a setting of notInVLLM, naming it and the tracking issue,
+// unless the block's vllm_build takes that setting (Build.Keys).
 func refuseNotInVLLM(n *yaml.Node) error {
 	n = resolveAliases(n, 0)
 	if n == nil || n.Kind != yaml.MappingNode {
 		return nil
 	}
+	build := ""
+	for i := 0; i+1 < len(n.Content); i += 2 {
+		if n.Content[i].Value == "vllm_build" {
+			build = n.Content[i+1].Value
+		}
+	}
+	if err := checkBuild(build); err != nil {
+		return err
+	}
 	for i := 0; i+1 < len(n.Content); i += 2 {
 		k, v := n.Content[i], n.Content[i+1]
+		if takesKey(build, k.Value) {
+			continue
+		}
 		if why, ok := notInVLLM[k.Value]; ok {
 			return fmt.Errorf("line %d: %s (%s)", k.Line, why, NotInVLLMIssue)
 		}

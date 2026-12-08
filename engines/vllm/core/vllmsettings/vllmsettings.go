@@ -26,6 +26,8 @@ type Settings struct {
 	MambaCacheDType string
 	MambaCacheMode  string
 	MoEBackend      string
+	// VLLMBuild is the named vLLM build the pool runs (engineconfig.LookupBuild); empty is the pin.
+	VLLMBuild string
 	// CPUOffloadGB is cpu_offload_gb: the GiB of weights each GPU keeps in host memory; zero is none.
 	CPUOffloadGB float64
 
@@ -215,6 +217,7 @@ func Of(e engineconfig.Engine) Settings {
 		MambaCacheDType:          e.MambaCacheDType,
 		MambaCacheMode:           e.MambaCacheMode,
 		MoEBackend:               e.MoEBackend,
+		VLLMBuild:                e.VLLMBuild,
 		BlockSize:                e.BlockSize,
 		MaxNumSeqs:               e.MaxNumSeqs,
 		MaxNumBatchedTokens:      e.MaxNumBatchedTokens,

@@ -109,6 +109,7 @@
   "swa_bounded_replay": true,
   "tool_call_parser": false,
   "tool_strict_level": false,
+  "vllm_build": false,
   "watermark": true
  }
 }

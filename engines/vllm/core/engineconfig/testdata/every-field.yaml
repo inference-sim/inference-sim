@@ -2,6 +2,7 @@ gpu_memory_utilization: 0.92
 all2all_backend: deepep_low_latency
 disable_custom_all_reduce: true
 allreduce_backend: nccl
+vllm_build: pr-71223
 max_cudagraph_capture_size: 512
 enforce_eager: true
 cudagraph_capture_sizes: [1, 8, 512]

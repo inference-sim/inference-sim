@@ -20,6 +20,7 @@ import (
 var notVLLMNames = map[string]string{
 	"env":                     "a container of environment variables, named as vLLM reads them",
 	"allreduce_backend":       "the resolved choice; EngineArgs has no such field",
+	"vllm_build":              "names which vLLM build runs (pin or pin + one open PR), not an EngineArgs field",
 	"mamba_cache_mode":        "removed from vllm/config/cache.py by vllm-project/vllm#63830 (absent at 3b3ffc97); the key stays so a stated value is refused naming the release (rule mamba-cache-mode-matches-model)",
 	"disable_cascade_attn":    "removed from EngineArgs and ModelConfig by vllm-project/vllm#68789 (6875771693, absent at 3b3ffc97); the key stays so a stated value is refused naming the release (rule disable-cascade-attn-removed)",
 	"enable_scale_out":        "a front-end argument of vllm serve (BaseFrontendArgs, entrypoints/common/cli_args.py:218@3b3ffc97), not an EngineArgs field",

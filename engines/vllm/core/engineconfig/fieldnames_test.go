@@ -26,6 +26,7 @@ func TestEngineFieldNames(t *testing.T) {
 		"all2all_backend":               "VLLM_ALL2ALL_BACKEND / --all2all-backend",
 		"disable_custom_all_reduce":     "--disable-custom-all-reduce",
 		"allreduce_backend":             "resolved override, not an engine field",
+		"vllm_build":                    "the named vLLM build, not an engine field",
 		"cudagraph_mode":                "-O/--compilation-config cudagraph_mode",
 		"enforce_eager":                 "--enforce-eager / --no-enforce-eager",
 		"max_cudagraph_capture_size":    "-O/--compilation-config max_cudagraph_capture_size",
