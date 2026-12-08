@@ -100,15 +100,11 @@ func TestKVPoolBlocksKeepAStatedElementSize(t *testing.T) {
 	}
 }
 
-// The drafter's groups are the ones holding a layer marked draft (KVCacheSpec.is_draft), tagged
-// when the method drops the EAGLE block (vllm/v1/core/kv_cache_planning.py:1650-1656@4ba787ec).
+// No group is flagged as the drafter's at the pin, whichever layer is marked draft and whatever
+// the method: vLLM 7fb48d1567 removed EAGLE block dropping and KVCacheGroupSpec.is_eagle_group.
 // Here two DeepSeek V4 windows and a compressed cache, packed as two window groups beside the
-// compressed one. v0.32.0 flagged the group of the model's last layer for MTP and DSpark alike
-// (_uses_trailing_mtp_layers, vllm/v1/core/kv_cache_utils.py:1997-2013@5df63a72). v0.33.0 flags
-// the group of the marked layer, which need not be last; flags none for DSpark, which drops no
-// block; and flags none when no layer is marked, so the coordinator then flags every group
-// (kv_cache_coordinator.py:129-135).
-func TestTheTrailingDrafterGroupIsFlagged(t *testing.T) {
+// compressed one.
+func TestNoDrafterGroupIsFlagged(t *testing.T) {
 	const deepseek = "kv_layers:\n" +
 		"- {count: 1, spec: sliding_window_mla, sliding_window: 128, num_kv_heads: 1, head_size: 512, block_size: 64, state_bytes: 584, alignment: 576}\n" +
 		"- {count: 1, spec: mla, num_kv_heads: 1, head_size: 512, block_size: 256, tokens_per_state: 128, state_bytes: 584, alignment: 576}\n" +
@@ -118,7 +114,7 @@ func TestTheTrailingDrafterGroupIsFlagged(t *testing.T) {
 		name, mark, extra string
 		eagle             []bool
 	}{
-		{"mtp, the last layer marked draft", ", draft: true", mtp, []bool{false, true, false}},
+		{"mtp, the last layer marked draft", ", draft: true", mtp, []bool{false, false, false}},
 		{"mtp, no layer marked", "", mtp, []bool{false, false, false}},
 		{"dspark", ", draft: true", "speculative_config: {method: dspark, num_speculative_tokens: 2}\n", []bool{false, false, false}},
 		{"no drafter", "", "", []bool{false, false, false}},

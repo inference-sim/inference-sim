@@ -29,7 +29,7 @@ func TestDeepSeekKVLayersGroupAsVLLMDoes(t *testing.T) {
 		{Kind: kv.FullAttention, BlockSize: 256}, {Kind: kv.SlidingWindowMLA, Window: 128, BlockSize: 8},
 		{Kind: kv.SlidingWindowMLA, Window: 8, BlockSize: 4}}
 	v4mtp := append([]kv.Group(nil), v4...)
-	v4mtp[1].Eagle = true
+	// MTP flags no group as the drafter's at the pin (vLLM 7fb48d1567 removed is_eagle_group).
 	var v41 []kv.Group
 	for range 8 {
 		v41 = append(v41, kv.Group{Kind: kv.SlidingWindowMLA, Window: 128, BlockSize: 32, BoundedReplay: true})
