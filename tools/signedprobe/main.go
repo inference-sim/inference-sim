@@ -27,7 +27,7 @@ func main() {
 	tier := flag.String("config-tier", "",
 		"restrict to \"measured\" sweeps (the run's own command line) or \"resolved\" "+
 			"(vLLM defaults). Same test metricscore applies, so the two agree on membership.")
-	blis := flag.String("blis", "", "path of the blis binary every point is simulated with (`go build -o blis main.go`); required")
+	blis := flag.String("blis", "", "path of the blis binary every point is simulated with (`go build -o blis .`); required")
 	gaps := flag.String("gaps", "", "write the coverage-gap report here (default stderr; never stdout)")
 	flag.Parse()
 	if err := harness.RequireBlis(*blis); err != nil {

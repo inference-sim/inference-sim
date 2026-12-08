@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"runtime/debug"
+	"strings"
 
 	"github.com/sirupsen/logrus"
 
@@ -66,9 +67,13 @@ func versionsFrom(info *debug.BuildInfo) *sim.BuildVersions {
 			}
 		}
 	}
-	if revision != "" {
+	// A package build's pseudo-version (under the pinned release in go.mod) already names the revision and the dirty tree,
+	// v0.22.1-0.<time>-<rev12>+dirty, so the revision is appended only where it is not there.
+	named := len(revision) >= 12 && strings.Contains(v.BLIS, revision[:12])
+	switch {
+	case revision != "" && !named:
 		v.BLIS += "+" + revision + dirty
-	} else if buildRevision != "" {
+	case revision == "" && buildRevision != "":
 		v.BLIS += "+" + buildRevision
 	}
 	// The cost model and the contracts are packages of this module (M3.2), so the kernel and

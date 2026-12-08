@@ -6478,6 +6478,331 @@ coefficients:
         - {kind: model, cite: "NVIDIA AISimulate systems/data/gb200/comm/nccl/2.23/nccl_perf.parquet (version column: 2.27.7, NVIDIA GB200-NVL72), alltoall, half, 8 ranks, 21 messages", role: primary}
       rationale: >
         The rate in the transition region a forward pass's messages land in, fitted by grid search against the three-parameter form the kernel evaluates. Geometric error 1.169x against 1.330x for the two-parameter form. VERSION MIX, STATED: this part's committed 2- and 4-rank entries cite NCCL 2.29.2, and this entry is NCCL 2.27.7. Both live in the directory named `2.23`, whose rows self-report two different versions -- the path is not the provenance, the column is. One collection per part is the rule this registry otherwise holds, and it is broken here deliberately because the alternative is no coefficient and a deployment the kernel then refuses to price. The disagreement is measured rather than assumed: on B200, where the same shapes exist at three NCCL minor versions, the shipped estimators agree to a median 1.01x-1.06x with p10-p90 inside +/-8%, and 2.29.2 is the fastest in all 24 cells -- so an older-version floor runs slightly HIGH and this entry over-states rather than under-states. Width-2 floors are the worst case for cross-version agreement (to 1.205x) and are not touched.
+  # --- gb200-nvl72 12-rank collectives: transferred from the part's own 8- and 16-rank figures (no 12-rank sweep exists) ---
+  - collective_floor_all_gather_fp16_12rank_gb200_nvl72:
+      value: 23.19
+      units: us_per_transfer
+      method: transferred
+      fitted: false
+      scope: {hardware: [gb200-nvl72]}
+      transferred_from: "collective_floor_all_gather_fp16_8rank_gb200_nvl72 (measured) and collective_floor_all_gather_fp16_16rank_gb200_nvl72 (measured), this part"
+      transfer_rule: "geometric interpolation in log2 of the rank width between the part's own 8- and 16-rank figures: value = v8^(1-a) * v16^a, a = log2(12/8) = 0.585"
+      sources:
+        - {kind: model, cite: "the two entries named in transferred_from, with their own sources", role: primary}
+      rationale: >
+        TRANSFERRED: no sweep measures a 12-rank all_gather on this part, and a 12-rank group (a disaggregated deployment over three 4-GPU trays) is one InferenceX runs. Checked leave-one-out on this part: interpolating its measured 8-rank figure from its 4- and 16-rank ones errs by 1.007x. The 8- and 16-rank entries' caveats carry over.
+  - collective_peak_rate_all_gather_fp16_12rank_gb200_nvl72:
+      value: 338697.1
+      units: bytes_per_us
+      method: transferred
+      fitted: false
+      scope: {hardware: [gb200-nvl72]}
+      transferred_from: "collective_peak_rate_all_gather_fp16_8rank_gb200_nvl72 (measured) and collective_peak_rate_all_gather_fp16_16rank_gb200_nvl72 (measured), this part"
+      transfer_rule: "geometric interpolation in log2 of the rank width between the part's own 8- and 16-rank figures: value = v8^(1-a) * v16^a, a = log2(12/8) = 0.585"
+      sources:
+        - {kind: model, cite: "the two entries named in transferred_from, with their own sources", role: primary}
+      rationale: >
+        TRANSFERRED: no sweep measures a 12-rank all_gather on this part, and a 12-rank group (a disaggregated deployment over three 4-GPU trays) is one InferenceX runs. Checked leave-one-out on this part: interpolating its measured 8-rank figure from its 4- and 16-rank ones errs by 1.031x. The 8- and 16-rank entries' caveats carry over.
+  - collective_transition_rate_all_gather_fp16_12rank_gb200_nvl72:
+      value: 313103.4
+      units: bytes_per_us
+      method: transferred
+      fitted: false
+      scope: {hardware: [gb200-nvl72]}
+      transferred_from: "collective_transition_rate_all_gather_fp16_8rank_gb200_nvl72 (measured) and collective_transition_rate_all_gather_fp16_16rank_gb200_nvl72 (measured), this part"
+      transfer_rule: "geometric interpolation in log2 of the rank width between the part's own 8- and 16-rank figures: value = v8^(1-a) * v16^a, a = log2(12/8) = 0.585"
+      sources:
+        - {kind: model, cite: "the two entries named in transferred_from, with their own sources", role: primary}
+      rationale: >
+        TRANSFERRED: no sweep measures a 12-rank all_gather on this part, and a 12-rank group (a disaggregated deployment over three 4-GPU trays) is one InferenceX runs. Checked leave-one-out on this part: interpolating its measured 8-rank figure from its 4- and 16-rank ones errs by 1.133x. The 8- and 16-rank entries' caveats carry over.
+  - collective_floor_all_gather_int8_12rank_gb200_nvl72:
+      value: 23.2
+      units: us_per_transfer
+      method: transferred
+      fitted: false
+      scope: {hardware: [gb200-nvl72]}
+      transferred_from: "collective_floor_all_gather_int8_8rank_gb200_nvl72 (measured) and collective_floor_all_gather_int8_16rank_gb200_nvl72 (measured), this part"
+      transfer_rule: "geometric interpolation in log2 of the rank width between the part's own 8- and 16-rank figures: value = v8^(1-a) * v16^a, a = log2(12/8) = 0.585"
+      sources:
+        - {kind: model, cite: "the two entries named in transferred_from, with their own sources", role: primary}
+      rationale: >
+        TRANSFERRED: no sweep measures a 12-rank all_gather on this part, and a 12-rank group (a disaggregated deployment over three 4-GPU trays) is one InferenceX runs. Checked leave-one-out on this part: interpolating its measured 8-rank figure from its 4- and 16-rank ones errs by 1.028x. The 8- and 16-rank entries' caveats carry over.
+  - collective_peak_rate_all_gather_int8_12rank_gb200_nvl72:
+      value: 673191.8
+      units: bytes_per_us
+      method: transferred
+      fitted: false
+      scope: {hardware: [gb200-nvl72]}
+      transferred_from: "collective_peak_rate_all_gather_int8_8rank_gb200_nvl72 (measured) and collective_peak_rate_all_gather_int8_16rank_gb200_nvl72 (measured), this part"
+      transfer_rule: "geometric interpolation in log2 of the rank width between the part's own 8- and 16-rank figures: value = v8^(1-a) * v16^a, a = log2(12/8) = 0.585"
+      sources:
+        - {kind: model, cite: "the two entries named in transferred_from, with their own sources", role: primary}
+      rationale: >
+        TRANSFERRED: no sweep measures a 12-rank all_gather on this part, and a 12-rank group (a disaggregated deployment over three 4-GPU trays) is one InferenceX runs. Checked leave-one-out on this part: interpolating its measured 8-rank figure from its 4- and 16-rank ones errs by 1.029x. The 8- and 16-rank entries' caveats carry over.
+  - collective_transition_rate_all_gather_int8_12rank_gb200_nvl72:
+      value: 628456.4
+      units: bytes_per_us
+      method: transferred
+      fitted: false
+      scope: {hardware: [gb200-nvl72]}
+      transferred_from: "collective_transition_rate_all_gather_int8_8rank_gb200_nvl72 (measured) and collective_transition_rate_all_gather_int8_16rank_gb200_nvl72 (measured), this part"
+      transfer_rule: "geometric interpolation in log2 of the rank width between the part's own 8- and 16-rank figures: value = v8^(1-a) * v16^a, a = log2(12/8) = 0.585"
+      sources:
+        - {kind: model, cite: "the two entries named in transferred_from, with their own sources", role: primary}
+      rationale: >
+        TRANSFERRED: no sweep measures a 12-rank all_gather on this part, and a 12-rank group (a disaggregated deployment over three 4-GPU trays) is one InferenceX runs. Checked leave-one-out on this part: interpolating its measured 8-rank figure from its 4- and 16-rank ones errs by 1.136x. The 8- and 16-rank entries' caveats carry over.
+  - collective_floor_all_reduce_fp16_12rank_gb200_nvl72:
+      value: 27.33
+      units: us_per_transfer
+      method: transferred
+      fitted: false
+      scope: {hardware: [gb200-nvl72]}
+      transferred_from: "collective_floor_all_reduce_fp16_8rank_gb200_nvl72 (transferred) and collective_floor_all_reduce_fp16_16rank_gb200_nvl72 (transferred), this part"
+      transfer_rule: "geometric interpolation in log2 of the rank width between the part's own 8- and 16-rank figures: value = v8^(1-a) * v16^a, a = log2(12/8) = 0.585"
+      sources:
+        - {kind: model, cite: "the two entries named in transferred_from, with their own sources", role: primary}
+      rationale: >
+        TRANSFERRED: no sweep measures a 12-rank all_reduce on this part, and a 12-rank group (a disaggregated deployment over three 4-GPU trays) is one InferenceX runs. This part carries no measured 4-rank figure for this lane, so the rule could not be checked leave-one-out here; on the alltoall lanes of this part, where it could, it errs by at most 1.017x. The 8- and 16-rank entries' caveats carry over.
+  - collective_peak_rate_all_reduce_fp16_12rank_gb200_nvl72:
+      value: 176988.1
+      units: bytes_per_us
+      method: transferred
+      fitted: false
+      scope: {hardware: [gb200-nvl72]}
+      transferred_from: "collective_peak_rate_all_reduce_fp16_8rank_gb200_nvl72 (transferred) and collective_peak_rate_all_reduce_fp16_16rank_gb200_nvl72 (transferred), this part"
+      transfer_rule: "geometric interpolation in log2 of the rank width between the part's own 8- and 16-rank figures: value = v8^(1-a) * v16^a, a = log2(12/8) = 0.585"
+      sources:
+        - {kind: model, cite: "the two entries named in transferred_from, with their own sources", role: primary}
+      rationale: >
+        TRANSFERRED: no sweep measures a 12-rank all_reduce on this part, and a 12-rank group (a disaggregated deployment over three 4-GPU trays) is one InferenceX runs. This part carries no measured 4-rank figure for this lane, so the rule could not be checked leave-one-out here; on the alltoall lanes of this part, where it could, it errs by at most 1.017x. The 8- and 16-rank entries' caveats carry over.
+  - collective_transition_rate_all_reduce_fp16_12rank_gb200_nvl72:
+      value: 153625.5
+      units: bytes_per_us
+      method: transferred
+      fitted: false
+      scope: {hardware: [gb200-nvl72]}
+      transferred_from: "collective_transition_rate_all_reduce_fp16_8rank_gb200_nvl72 (transferred) and collective_transition_rate_all_reduce_fp16_16rank_gb200_nvl72 (transferred), this part"
+      transfer_rule: "geometric interpolation in log2 of the rank width between the part's own 8- and 16-rank figures: value = v8^(1-a) * v16^a, a = log2(12/8) = 0.585"
+      sources:
+        - {kind: model, cite: "the two entries named in transferred_from, with their own sources", role: primary}
+      rationale: >
+        TRANSFERRED: no sweep measures a 12-rank all_reduce on this part, and a 12-rank group (a disaggregated deployment over three 4-GPU trays) is one InferenceX runs. This part carries no measured 4-rank figure for this lane, so the rule could not be checked leave-one-out here; on the alltoall lanes of this part, where it could, it errs by at most 1.017x. The 8- and 16-rank entries' caveats carry over.
+  - collective_floor_all_reduce_int8_12rank_gb200_nvl72:
+      value: 37.88
+      units: us_per_transfer
+      method: transferred
+      fitted: false
+      scope: {hardware: [gb200-nvl72]}
+      transferred_from: "collective_floor_all_reduce_int8_8rank_gb200_nvl72 (measured) and collective_floor_all_reduce_int8_16rank_gb200_nvl72 (measured), this part"
+      transfer_rule: "geometric interpolation in log2 of the rank width between the part's own 8- and 16-rank figures: value = v8^(1-a) * v16^a, a = log2(12/8) = 0.585"
+      sources:
+        - {kind: model, cite: "the two entries named in transferred_from, with their own sources", role: primary}
+      rationale: >
+        TRANSFERRED: no sweep measures a 12-rank all_reduce on this part, and a 12-rank group (a disaggregated deployment over three 4-GPU trays) is one InferenceX runs. Checked leave-one-out on this part: interpolating its measured 8-rank figure from its 4- and 16-rank ones errs by 1.009x. The 8- and 16-rank entries' caveats carry over.
+  - collective_peak_rate_all_reduce_int8_12rank_gb200_nvl72:
+      value: 350200.0
+      units: bytes_per_us
+      method: transferred
+      fitted: false
+      scope: {hardware: [gb200-nvl72]}
+      transferred_from: "collective_peak_rate_all_reduce_int8_8rank_gb200_nvl72 (measured) and collective_peak_rate_all_reduce_int8_16rank_gb200_nvl72 (measured), this part"
+      transfer_rule: "geometric interpolation in log2 of the rank width between the part's own 8- and 16-rank figures: value = v8^(1-a) * v16^a, a = log2(12/8) = 0.585"
+      sources:
+        - {kind: model, cite: "the two entries named in transferred_from, with their own sources", role: primary}
+      rationale: >
+        TRANSFERRED: no sweep measures a 12-rank all_reduce on this part, and a 12-rank group (a disaggregated deployment over three 4-GPU trays) is one InferenceX runs. Checked leave-one-out on this part: interpolating its measured 8-rank figure from its 4- and 16-rank ones errs by 1.034x. The 8- and 16-rank entries' caveats carry over.
+  - collective_transition_rate_all_reduce_int8_12rank_gb200_nvl72:
+      value: 288980.5
+      units: bytes_per_us
+      method: transferred
+      fitted: false
+      scope: {hardware: [gb200-nvl72]}
+      transferred_from: "collective_transition_rate_all_reduce_int8_8rank_gb200_nvl72 (measured) and collective_transition_rate_all_reduce_int8_16rank_gb200_nvl72 (measured), this part"
+      transfer_rule: "geometric interpolation in log2 of the rank width between the part's own 8- and 16-rank figures: value = v8^(1-a) * v16^a, a = log2(12/8) = 0.585"
+      sources:
+        - {kind: model, cite: "the two entries named in transferred_from, with their own sources", role: primary}
+      rationale: >
+        TRANSFERRED: no sweep measures a 12-rank all_reduce on this part, and a 12-rank group (a disaggregated deployment over three 4-GPU trays) is one InferenceX runs. Checked leave-one-out on this part: interpolating its measured 8-rank figure from its 4- and 16-rank ones errs by 1.182x. The 8- and 16-rank entries' caveats carry over.
+  - collective_floor_all_reduce_nccl_fp16_12rank_gb200_nvl72:
+      value: 38.08
+      units: us_per_transfer
+      method: transferred
+      fitted: false
+      scope: {hardware: [gb200-nvl72]}
+      transferred_from: "collective_floor_all_reduce_nccl_fp16_8rank_gb200_nvl72 (measured) and collective_floor_all_reduce_nccl_fp16_16rank_gb200_nvl72 (measured), this part"
+      transfer_rule: "geometric interpolation in log2 of the rank width between the part's own 8- and 16-rank figures: value = v8^(1-a) * v16^a, a = log2(12/8) = 0.585"
+      sources:
+        - {kind: model, cite: "the two entries named in transferred_from, with their own sources", role: primary}
+      rationale: >
+        TRANSFERRED: no sweep measures a 12-rank all_reduce_nccl on this part, and a 12-rank group (a disaggregated deployment over three 4-GPU trays) is one InferenceX runs. Checked leave-one-out on this part: interpolating its measured 8-rank figure from its 4- and 16-rank ones errs by 1.014x. The 8- and 16-rank entries' caveats carry over.
+  - collective_peak_rate_all_reduce_nccl_fp16_12rank_gb200_nvl72:
+      value: 196957.7
+      units: bytes_per_us
+      method: transferred
+      fitted: false
+      scope: {hardware: [gb200-nvl72]}
+      transferred_from: "collective_peak_rate_all_reduce_nccl_fp16_8rank_gb200_nvl72 (measured) and collective_peak_rate_all_reduce_nccl_fp16_16rank_gb200_nvl72 (measured), this part"
+      transfer_rule: "geometric interpolation in log2 of the rank width between the part's own 8- and 16-rank figures: value = v8^(1-a) * v16^a, a = log2(12/8) = 0.585"
+      sources:
+        - {kind: model, cite: "the two entries named in transferred_from, with their own sources", role: primary}
+      rationale: >
+        TRANSFERRED: no sweep measures a 12-rank all_reduce_nccl on this part, and a 12-rank group (a disaggregated deployment over three 4-GPU trays) is one InferenceX runs. Checked leave-one-out on this part: interpolating its measured 8-rank figure from its 4- and 16-rank ones errs by 1.010x. The 8- and 16-rank entries' caveats carry over.
+  - collective_transition_rate_all_reduce_nccl_fp16_12rank_gb200_nvl72:
+      value: 151159.3
+      units: bytes_per_us
+      method: transferred
+      fitted: false
+      scope: {hardware: [gb200-nvl72]}
+      transferred_from: "collective_transition_rate_all_reduce_nccl_fp16_8rank_gb200_nvl72 (measured) and collective_transition_rate_all_reduce_nccl_fp16_16rank_gb200_nvl72 (measured), this part"
+      transfer_rule: "geometric interpolation in log2 of the rank width between the part's own 8- and 16-rank figures: value = v8^(1-a) * v16^a, a = log2(12/8) = 0.585"
+      sources:
+        - {kind: model, cite: "the two entries named in transferred_from, with their own sources", role: primary}
+      rationale: >
+        TRANSFERRED: no sweep measures a 12-rank all_reduce_nccl on this part, and a 12-rank group (a disaggregated deployment over three 4-GPU trays) is one InferenceX runs. Checked leave-one-out on this part: interpolating its measured 8-rank figure from its 4- and 16-rank ones errs by 1.348x. The 8- and 16-rank entries' caveats carry over.
+  - collective_floor_alltoall_fp16_12rank_gb200_nvl72:
+      value: 11.49
+      units: us_per_transfer
+      method: transferred
+      fitted: false
+      scope: {hardware: [gb200-nvl72]}
+      transferred_from: "collective_floor_alltoall_fp16_8rank_gb200_nvl72 (measured) and collective_floor_alltoall_fp16_16rank_gb200_nvl72 (measured), this part"
+      transfer_rule: "geometric interpolation in log2 of the rank width between the part's own 8- and 16-rank figures: value = v8^(1-a) * v16^a, a = log2(12/8) = 0.585"
+      sources:
+        - {kind: model, cite: "the two entries named in transferred_from, with their own sources", role: primary}
+      rationale: >
+        TRANSFERRED: no sweep measures a 12-rank alltoall on this part, and a 12-rank group (a disaggregated deployment over three 4-GPU trays) is one InferenceX runs. Checked leave-one-out on this part: interpolating its measured 8-rank figure from its 4- and 16-rank ones errs by 1.006x. The 8- and 16-rank entries' caveats carry over.
+  - collective_peak_rate_alltoall_fp16_12rank_gb200_nvl72:
+      value: 330407.4
+      units: bytes_per_us
+      method: transferred
+      fitted: false
+      scope: {hardware: [gb200-nvl72]}
+      transferred_from: "collective_peak_rate_alltoall_fp16_8rank_gb200_nvl72 (measured) and collective_peak_rate_alltoall_fp16_16rank_gb200_nvl72 (measured), this part"
+      transfer_rule: "geometric interpolation in log2 of the rank width between the part's own 8- and 16-rank figures: value = v8^(1-a) * v16^a, a = log2(12/8) = 0.585"
+      sources:
+        - {kind: model, cite: "the two entries named in transferred_from, with their own sources", role: primary}
+      rationale: >
+        TRANSFERRED: no sweep measures a 12-rank alltoall on this part, and a 12-rank group (a disaggregated deployment over three 4-GPU trays) is one InferenceX runs. Checked leave-one-out on this part: interpolating its measured 8-rank figure from its 4- and 16-rank ones errs by 1.017x. The 8- and 16-rank entries' caveats carry over.
+  - collective_transition_rate_alltoall_fp16_12rank_gb200_nvl72:
+      value: 272041.8
+      units: bytes_per_us
+      method: transferred
+      fitted: false
+      scope: {hardware: [gb200-nvl72]}
+      transferred_from: "collective_transition_rate_alltoall_fp16_8rank_gb200_nvl72 (measured) and collective_transition_rate_alltoall_fp16_16rank_gb200_nvl72 (measured), this part"
+      transfer_rule: "geometric interpolation in log2 of the rank width between the part's own 8- and 16-rank figures: value = v8^(1-a) * v16^a, a = log2(12/8) = 0.585"
+      sources:
+        - {kind: model, cite: "the two entries named in transferred_from, with their own sources", role: primary}
+      rationale: >
+        TRANSFERRED: no sweep measures a 12-rank alltoall on this part, and a 12-rank group (a disaggregated deployment over three 4-GPU trays) is one InferenceX runs. Checked leave-one-out on this part: interpolating its measured 8-rank figure from its 4- and 16-rank ones errs by 1.015x. The 8- and 16-rank entries' caveats carry over.
+  - collective_floor_alltoall_int8_12rank_gb200_nvl72:
+      value: 11.41
+      units: us_per_transfer
+      method: transferred
+      fitted: false
+      scope: {hardware: [gb200-nvl72]}
+      transferred_from: "collective_floor_alltoall_int8_8rank_gb200_nvl72 (measured) and collective_floor_alltoall_int8_16rank_gb200_nvl72 (measured), this part"
+      transfer_rule: "geometric interpolation in log2 of the rank width between the part's own 8- and 16-rank figures: value = v8^(1-a) * v16^a, a = log2(12/8) = 0.585"
+      sources:
+        - {kind: model, cite: "the two entries named in transferred_from, with their own sources", role: primary}
+      rationale: >
+        TRANSFERRED: no sweep measures a 12-rank alltoall on this part, and a 12-rank group (a disaggregated deployment over three 4-GPU trays) is one InferenceX runs. Checked leave-one-out on this part: interpolating its measured 8-rank figure from its 4- and 16-rank ones errs by 1.005x. The 8- and 16-rank entries' caveats carry over.
+  - collective_peak_rate_alltoall_int8_12rank_gb200_nvl72:
+      value: 660625.3
+      units: bytes_per_us
+      method: transferred
+      fitted: false
+      scope: {hardware: [gb200-nvl72]}
+      transferred_from: "collective_peak_rate_alltoall_int8_8rank_gb200_nvl72 (measured) and collective_peak_rate_alltoall_int8_16rank_gb200_nvl72 (measured), this part"
+      transfer_rule: "geometric interpolation in log2 of the rank width between the part's own 8- and 16-rank figures: value = v8^(1-a) * v16^a, a = log2(12/8) = 0.585"
+      sources:
+        - {kind: model, cite: "the two entries named in transferred_from, with their own sources", role: primary}
+      rationale: >
+        TRANSFERRED: no sweep measures a 12-rank alltoall on this part, and a 12-rank group (a disaggregated deployment over three 4-GPU trays) is one InferenceX runs. Checked leave-one-out on this part: interpolating its measured 8-rank figure from its 4- and 16-rank ones errs by 1.016x. The 8- and 16-rank entries' caveats carry over.
+  - collective_transition_rate_alltoall_int8_12rank_gb200_nvl72:
+      value: 544954.0
+      units: bytes_per_us
+      method: transferred
+      fitted: false
+      scope: {hardware: [gb200-nvl72]}
+      transferred_from: "collective_transition_rate_alltoall_int8_8rank_gb200_nvl72 (measured) and collective_transition_rate_alltoall_int8_16rank_gb200_nvl72 (measured), this part"
+      transfer_rule: "geometric interpolation in log2 of the rank width between the part's own 8- and 16-rank figures: value = v8^(1-a) * v16^a, a = log2(12/8) = 0.585"
+      sources:
+        - {kind: model, cite: "the two entries named in transferred_from, with their own sources", role: primary}
+      rationale: >
+        TRANSFERRED: no sweep measures a 12-rank alltoall on this part, and a 12-rank group (a disaggregated deployment over three 4-GPU trays) is one InferenceX runs. Checked leave-one-out on this part: interpolating its measured 8-rank figure from its 4- and 16-rank ones errs by 1.011x. The 8- and 16-rank entries' caveats carry over.
+  - collective_floor_reduce_scatter_fp16_12rank_gb200_nvl72:
+      value: 23.39
+      units: us_per_transfer
+      method: transferred
+      fitted: false
+      scope: {hardware: [gb200-nvl72]}
+      transferred_from: "collective_floor_reduce_scatter_fp16_8rank_gb200_nvl72 (measured) and collective_floor_reduce_scatter_fp16_16rank_gb200_nvl72 (measured), this part"
+      transfer_rule: "geometric interpolation in log2 of the rank width between the part's own 8- and 16-rank figures: value = v8^(1-a) * v16^a, a = log2(12/8) = 0.585"
+      sources:
+        - {kind: model, cite: "the two entries named in transferred_from, with their own sources", role: primary}
+      rationale: >
+        TRANSFERRED: no sweep measures a 12-rank reduce_scatter on this part, and a 12-rank group (a disaggregated deployment over three 4-GPU trays) is one InferenceX runs. Checked leave-one-out on this part: interpolating its measured 8-rank figure from its 4- and 16-rank ones errs by 1.026x. The 8- and 16-rank entries' caveats carry over.
+  - collective_peak_rate_reduce_scatter_fp16_12rank_gb200_nvl72:
+      value: 342392.8
+      units: bytes_per_us
+      method: transferred
+      fitted: false
+      scope: {hardware: [gb200-nvl72]}
+      transferred_from: "collective_peak_rate_reduce_scatter_fp16_8rank_gb200_nvl72 (measured) and collective_peak_rate_reduce_scatter_fp16_16rank_gb200_nvl72 (measured), this part"
+      transfer_rule: "geometric interpolation in log2 of the rank width between the part's own 8- and 16-rank figures: value = v8^(1-a) * v16^a, a = log2(12/8) = 0.585"
+      sources:
+        - {kind: model, cite: "the two entries named in transferred_from, with their own sources", role: primary}
+      rationale: >
+        TRANSFERRED: no sweep measures a 12-rank reduce_scatter on this part, and a 12-rank group (a disaggregated deployment over three 4-GPU trays) is one InferenceX runs. Checked leave-one-out on this part: interpolating its measured 8-rank figure from its 4- and 16-rank ones errs by 1.033x. The 8- and 16-rank entries' caveats carry over.
+  - collective_transition_rate_reduce_scatter_fp16_12rank_gb200_nvl72:
+      value: 255168.5
+      units: bytes_per_us
+      method: transferred
+      fitted: false
+      scope: {hardware: [gb200-nvl72]}
+      transferred_from: "collective_transition_rate_reduce_scatter_fp16_8rank_gb200_nvl72 (measured) and collective_transition_rate_reduce_scatter_fp16_16rank_gb200_nvl72 (measured), this part"
+      transfer_rule: "geometric interpolation in log2 of the rank width between the part's own 8- and 16-rank figures: value = v8^(1-a) * v16^a, a = log2(12/8) = 0.585"
+      sources:
+        - {kind: model, cite: "the two entries named in transferred_from, with their own sources", role: primary}
+      rationale: >
+        TRANSFERRED: no sweep measures a 12-rank reduce_scatter on this part, and a 12-rank group (a disaggregated deployment over three 4-GPU trays) is one InferenceX runs. Checked leave-one-out on this part: interpolating its measured 8-rank figure from its 4- and 16-rank ones errs by 1.077x. The 8- and 16-rank entries' caveats carry over.
+  - collective_floor_reduce_scatter_int8_12rank_gb200_nvl72:
+      value: 23.45
+      units: us_per_transfer
+      method: transferred
+      fitted: false
+      scope: {hardware: [gb200-nvl72]}
+      transferred_from: "collective_floor_reduce_scatter_int8_8rank_gb200_nvl72 (measured) and collective_floor_reduce_scatter_int8_16rank_gb200_nvl72 (measured), this part"
+      transfer_rule: "geometric interpolation in log2 of the rank width between the part's own 8- and 16-rank figures: value = v8^(1-a) * v16^a, a = log2(12/8) = 0.585"
+      sources:
+        - {kind: model, cite: "the two entries named in transferred_from, with their own sources", role: primary}
+      rationale: >
+        TRANSFERRED: no sweep measures a 12-rank reduce_scatter on this part, and a 12-rank group (a disaggregated deployment over three 4-GPU trays) is one InferenceX runs. Checked leave-one-out on this part: interpolating its measured 8-rank figure from its 4- and 16-rank ones errs by 1.028x. The 8- and 16-rank entries' caveats carry over.
+  - collective_peak_rate_reduce_scatter_int8_12rank_gb200_nvl72:
+      value: 643938.4
+      units: bytes_per_us
+      method: transferred
+      fitted: false
+      scope: {hardware: [gb200-nvl72]}
+      transferred_from: "collective_peak_rate_reduce_scatter_int8_8rank_gb200_nvl72 (measured) and collective_peak_rate_reduce_scatter_int8_16rank_gb200_nvl72 (measured), this part"
+      transfer_rule: "geometric interpolation in log2 of the rank width between the part's own 8- and 16-rank figures: value = v8^(1-a) * v16^a, a = log2(12/8) = 0.585"
+      sources:
+        - {kind: model, cite: "the two entries named in transferred_from, with their own sources", role: primary}
+      rationale: >
+        TRANSFERRED: no sweep measures a 12-rank reduce_scatter on this part, and a 12-rank group (a disaggregated deployment over three 4-GPU trays) is one InferenceX runs. Checked leave-one-out on this part: interpolating its measured 8-rank figure from its 4- and 16-rank ones errs by 1.009x. The 8- and 16-rank entries' caveats carry over.
+  - collective_transition_rate_reduce_scatter_int8_12rank_gb200_nvl72:
+      value: 517952.5
+      units: bytes_per_us
+      method: transferred
+      fitted: false
+      scope: {hardware: [gb200-nvl72]}
+      transferred_from: "collective_transition_rate_reduce_scatter_int8_8rank_gb200_nvl72 (measured) and collective_transition_rate_reduce_scatter_int8_16rank_gb200_nvl72 (measured), this part"
+      transfer_rule: "geometric interpolation in log2 of the rank width between the part's own 8- and 16-rank figures: value = v8^(1-a) * v16^a, a = log2(12/8) = 0.585"
+      sources:
+        - {kind: model, cite: "the two entries named in transferred_from, with their own sources", role: primary}
+      rationale: >
+        TRANSFERRED: no sweep measures a 12-rank reduce_scatter on this part, and a 12-rank group (a disaggregated deployment over three 4-GPU trays) is one InferenceX runs. Checked leave-one-out on this part: interpolating its measured 8-rank figure from its 4- and 16-rank ones errs by 1.104x. The 8- and 16-rank entries' caveats carry over.
   - collective_floor_alltoall_fp16_16rank_gb200_nvl72:
       value: 11.67
       units: us_per_transfer

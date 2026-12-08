@@ -14,7 +14,7 @@ type busyInstance struct {
 }
 
 // busyFigures states the busy-time and utilization figures of the metric registry (busy_share,
-// prefill_busy_share, decode_busy_share, mfu; inference-sim#2081) over the measured window
+// prefill_busy_share, decode_busy_share, mfu; inference-sim#2081) and the mean decode-only step (decode_step_mean_ms) over the measured window
 // [startUs, endUs). With one instance it is that instance's figure; with several, the
 // instances' busy time over the window's length times their number, which is the pool's or the
 // cluster's. mfu is the model FLOPs run over the window's length times the GPUs times one GPU's
@@ -32,6 +32,8 @@ func busyFigures(insts []busyInstance, startUs, endUs int64) map[string]any {
 		b.PrefillUs += x.PrefillUs
 		b.DecodeUs += x.DecodeUs
 		b.FLOPs += x.FLOPs
+		b.DecodeSteps += x.DecodeSteps
+		b.DecodeStepUs += x.DecodeStepUs
 		flopsStated = flopsStated && x.PeakFLOPsPerGPU > 0
 		peakFLOPs += x.PeakFLOPsPerGPU * float64(in.gpus)
 	}
@@ -40,6 +42,9 @@ func busyFigures(insts []busyInstance, startUs, endUs int64) map[string]any {
 		"busy_share":         b.BusyUs / span,
 		"prefill_busy_share": b.PrefillUs / span,
 		"decode_busy_share":  b.DecodeUs / span,
+	}
+	if b.DecodeSteps > 0 {
+		out["decode_step_mean_ms"] = b.DecodeStepUs / float64(b.DecodeSteps) / 1e3
 	}
 	if flopsStated && peakFLOPs > 0 {
 		out["mfu"] = b.FLOPs / (float64(endUs-startUs) * 1e-6 * peakFLOPs)

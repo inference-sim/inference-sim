@@ -59,8 +59,14 @@ type peerNode struct {
 	rooms map[int64]string
 }
 
-func newPeerNode(mode string) *peerNode {
-	return &peerNode{mode: mode, be: disagg.NewPeerBackend(""), placed: map[string]plan.Endpoint{},
+// newPeerNode makes the peer machinery of a node over its transfer backend: Mooncake's transfer
+// queues (disagg.NewMooncakeBackend) or NIXL's writes, which start at once.
+func newPeerNode(mode, transfer string) *peerNode {
+	be := disagg.NewPeerBackend("")
+	if transfer == "mooncake" {
+		be = disagg.NewMooncakeBackend("", disagg.MooncakeQueues)
+	}
+	return &peerNode{mode: mode, be: be, placed: map[string]plan.Endpoint{},
 		writes: map[engine.TransferID]disagg.Write{}, rooms: map[int64]string{}}
 }
 
@@ -198,16 +204,24 @@ func (e *Engine) writeTransfer(w disagg.Write) (engine.Transfer, error) {
 }
 
 // PeerWriteBytes is the bytes of a WRITE: the pages of the chunk, whole pages as the transport moves
-// them, at the KV bytes of one page on this node's rank (engine.PeerWritePricer asks it).
+// them, at the KV bytes of one page on this node's rank (engine.PeerWritePricer asks it). It answers for
+// the writes of a run, and for the handoff moves this node states (HandoffMoves) by their own pages.
 func (e *Engine) PeerWriteBytes(t engine.Transfer) (int64, bool) {
 	if e.pd == nil || e.pd.kvToken <= 0 {
 		return 0, false
 	}
-	w, ok := e.pd.writes[t.ID]
-	if !ok {
+	pages := t.Blocks
+	if t.ID < handoffIDBase {
+		w, ok := e.pd.writes[t.ID]
+		if !ok {
+			return 0, false
+		}
+		pages = w.Pages
+	} else if t.Kind != engine.TransferStore || t.Move.Kind != plan.TransferPeer || t.Move.From != e.pd.at {
+		// A handoff move (HandoffMoves) is a write of this node to its peer, by its own pages.
 		return 0, false
 	}
-	return int64(w.Pages) * int64(e.cfg.PageSize) * e.pd.kvToken, true
+	return int64(pages) * int64(e.cfg.PageSize) * e.pd.kvToken, true
 }
 
 // SetKVBytesPerToken states the KV bytes one token holds on this node's rank, which a WRITE's bytes
@@ -219,8 +233,8 @@ func (e *Engine) SetKVBytesPerToken(n int64) {
 }
 
 // completePD is Complete of a P/D node: the rest of the iteration, once the pass has ended.
-func (e *Engine) completePD(f *flight) (engine.Result, error) {
-	c, err := e.sc.CompletePD(f.step)
+func (e *Engine) completePD(f *flight, accepted map[string]int) (engine.Result, error) {
+	c, err := e.sc.CompletePD(f.step, accepted)
 	if err != nil {
 		return engine.Result{}, err
 	}

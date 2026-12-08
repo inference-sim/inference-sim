@@ -49,12 +49,9 @@ const scorerKernel = "block_index_scores"
 
 // Kernel prices one deployment. Obtain one from New; the zero value is not usable.
 type Kernel struct {
-	// multiHeadMLAPrefill is whether this engine prefills a dense latent layer in the multi-head form
-	// (the graph's prefill widths and the cached latents' re-expansion): vLLM does, for every dense MLA
-	// backend (MLACommonImpl.forward_mha, v0.33.0). SGLang's choice depends on its backend, the cached
-	// prefix and graph capture (attention_backend_handler.py at v0.5.23: MHA one-shot or chunked-KV
-	// without a prefix or past chunked_prefix_cache_threshold, the absorbed method otherwise, and always
-	// under a captured prefill), which is not modelled, so another engine keeps the cache width.
+	// multiHeadMLAPrefill is whether the plan prefills a dense latent layer in the multi-head form
+	// (the graph's prefill widths and the cached latents' re-expansion), the negation of the plan's
+	// MLAPrefillAbsorbed: the engine's lowering states the form its kernel runs.
 	multiHeadMLAPrefill bool
 
 	// Resolved configuration, frozen at construction.
@@ -156,6 +153,14 @@ type Kernel struct {
 	// padFlashMLA is a DeepSeek-V4-family model on SM90 under tensor parallelism, whose
 	// FlashMLA kernels pad each rank's query heads to 64 or 128 (attentionHeads).
 	padFlashMLA bool
+	// dsaPad is the query-head count a DSA model's sparse prefill kernel runs a rank's own heads at,
+	// where the plan states a pad (nil: it does not). Prefill only: the
+	// decode terms read bytes and take no head factor.
+	dsaPad func(heads float64) float64
+	// gatherSparsePrefill is a DSA model whose plan states its sparse prefill as a gather
+	// (plan.SparsePrefillGather): not head-padded, and bound by gathering each query's index_topk selected
+	// cache entries from HBM, so its time is those bytes over the HBM rate, whatever the head count.
+	gatherSparsePrefill bool
 	// offloadFrac is, for each layer kind of the plan, the share of its layers whose weights the
 	// engine keeps in host memory (cpu_offload_gb), and offloadedBytes the bytes a rank keeps there.
 	// Empty and zero when nothing is offloaded.
@@ -173,6 +178,15 @@ type Kernel struct {
 	// breakableCapture is whether the model runs under a breakable capture at all, which a
 	// pipeline stage with no attention layer of its own (captureBreaks 0) still does.
 	breakableCapture bool
+
+	// stepDeviceOverhead is the engine-path device overhead (design 9.4): device time every step
+	// carries for kernels no engine setting decides, keyed by the engine's code identity and the
+	// chip (engine_step_device_overhead). Zero where the registry carries no entry.
+	stepDeviceOverhead time.Duration
+	// stepFactor is the engine-path step factor (design 9.4, a calibration overlay's
+	// engine_step_factor): every step's time, device and host, is this many times its price;
+	// stepDeviceOverhead is added unscaled. Zero or one is none.
+	stepFactor float64
 
 	// Constants lifted out of the coefficient set once, so the hot path reads fields
 	// rather than hashing strings.
@@ -261,9 +275,12 @@ type Kernel struct {
 	// Memory occupancy outside the KV budget, every magnitude from the registry (see
 	// liftMemory): the communicator reservation, the engine workspace, the graph capture,
 	// and the activation form's multiple, floor, width and token bound.
-	commBytes         int64
-	workspaceBytes    int64
-	captureBytes      int64
+	commBytes      int64
+	workspaceBytes int64
+	captureBytes   int64
+	// buildExtrapolated names the entries a build-time lookup read outside their fit range (VAL-10):
+	// the capture-memory terms, whose fit range is over the capture ceiling, not a step's tokens.
+	buildExtrapolated map[string]bool
 	activationBuffers float64
 	activationFloor   float64
 	activationWidth   float64
@@ -365,6 +382,8 @@ type Kernel struct {
 	// overrides are the settings the engine's lowering resolved to other than stated
 	// (plan.Lowered.Overrides), reported in Resolved as received.
 	overrides []plan.Override
+	// releaseNotes are the engine's notes on the release it models (plan.Lowered.Release).
+	releaseNotes []plan.Note
 
 	// Fixed occupancy, computed once.
 	fixed kernel.MemoryBreakdown
