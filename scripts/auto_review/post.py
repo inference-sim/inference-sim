@@ -203,8 +203,8 @@ class Poster:
         keep = [u for u in still if u not in promoted]
         held_now = [f for f in new if f.get("severity") not in state.BLOCKING] if quiet else []
         keep += [{k: f.get(k) for k in ("id", "title", "severity", "body")} for f in held_now]
-        if quiet and len(json.dumps(keep)) > UNSAID_LIMIT:
-            # Holding more would overflow the status comment that keeps them: say them now.
+        if quiet and not self.status_fits(clean, keep, sweep):
+            # Holding them would overflow the status comment that keeps them: say them now.
             held_now, quiet = [], False
             keep = [u for u in keep if u["id"] not in {f["id"] for f in new}]
         held = {u["id"] for u in self.st.get("unsaid") or []} | {f["id"] for f in held_now}
@@ -261,11 +261,14 @@ class Poster:
                 elsewhere.append(f"**Re: {state.mention(who)}'s comment** ({c.get('url') or ''})\n\n{r['body']}")
         if elsewhere:
             self.comment("\n\n---\n\n".join(elsewhere))
-        self.st["findings"] = [
-            {k: f.get(k) for k in ("id", "status", "severity", "title", "path", "line", "source", "note", "ref",
-                                   "waits_on")}
-            | {"thread": threads.get(f["id"], f.get("thread"))}
-            for f in clean["findings"]]
+        self.st["findings"] = stored(clean["findings"], threads)
+
+    def status_fits(self, clean: dict[str, Any], keep: list[dict[str, Any]], sweep: dict[str, Any] | None) -> bool:
+        """Whether the status comment, as this round would save it with `keep` held, stays under
+        STATUS_LIMIT: the visible table and the base64 marker of the whole state both count."""
+        trial = self.st | {"findings": stored(clean["findings"], {}), "unsaid": keep, "sweep": sweep,
+                           "run": self.a.run_url}
+        return len(state.render_status(trial, {})) <= STATUS_LIMIT
 
     def post_review(self, body: str, inline: list[dict[str, Any]]) -> dict[int, int]:
         """One COMMENT review; inline findings on their lines. Returns finding id -> thread id."""
@@ -339,9 +342,17 @@ class Poster:
         return 1
 
 
-# The most a part may hold back (as JSON) in the status comment, whose marker GitHub caps with the
-# comment at 65,536 characters.
-UNSAID_LIMIT = 20000
+# The longest status comment a part may hold findings back into. GitHub caps a comment at 65,536
+# characters; the rest is margin for what the live state adds (approval reasons, check names).
+STATUS_LIMIT = 60000
+
+
+def stored(findings: list[dict[str, Any]], threads: dict[int, int]) -> list[dict[str, Any]]:
+    """The findings as the status comment keeps them."""
+    return [{k: f.get(k) for k in ("id", "status", "severity", "title", "path", "line", "source", "note", "ref",
+                                   "waits_on")}
+            | {"thread": threads.get(f["id"], f.get("thread"))}
+            for f in findings]
 
 
 def held_text(u: dict[str, Any], f: dict[str, Any]) -> str:

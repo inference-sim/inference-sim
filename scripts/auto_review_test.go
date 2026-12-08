@@ -1843,6 +1843,40 @@ func TestAutoReview_PartsHoldNonBlockingFindings(t *testing.T) {
 	}
 }
 
+// Holding findings back never pushes the status comment past GitHub's 65,536 characters: the
+// whole rendered status counts (visible table and base64 marker), not the held text alone. With
+// 38 long findings already tracked, three held 6,000-character bodies would overflow it, so the
+// part posts them instead.
+func TestAutoReview_HoldingNeverOverflowsTheStatus(t *testing.T) {
+	st0 := activeState("h0")
+	st0["sweep"] = map[string]any{"head": "h0", "done": []string{"k0"}, "left": 3, "areas": []any{}}
+	var tracked, result []any
+	for i := 1; i <= 38; i++ {
+		f := map[string]any{"id": i, "status": "open", "severity": "medium", "title": strings.Repeat("t", 120),
+			"path": "sim/x.go", "line": 10, "source": "review", "note": strings.Repeat("n", 400), "thread": 123456789}
+		tracked = append(tracked, f)
+		result = append(result, map[string]any{"id": i, "status": "open", "severity": "medium", "note": strings.Repeat("n", 400)})
+	}
+	st0["findings"] = tracked
+	for i := 39; i <= 41; i++ {
+		result = append(result, map[string]any{"id": i, "status": "open", "severity": "medium", "title": "m",
+			"path": "a.go", "line": 3, "body": fmt.Sprintf("**%d. m**\n\n%s", i, strings.Repeat("b", 5980))})
+	}
+	part := map[string]any{"parts": true, "done": []string{"k1"}, "left": 2, "areas": []any{}}
+	_, inputs, st, code := arPost(t, st0, map[string]any{"summary": "Reviewed part `a`.", "findings": result}, part, nil)
+	if code != 0 || st == nil {
+		t.Fatalf("post.py exit %d, or no status saved", code)
+	}
+	if u, _ := st["unsaid"].([]any); len(u) != 0 || !strings.Contains(inputs, strings.Repeat("b", 5980)) {
+		t.Errorf("held %d findings that would overflow the status, want them posted now", len(u))
+	}
+	out, rc := runPy(t, "", "-c", "import sys, json; sys.path.insert(0, 'auto_review'); import state\n"+
+		"st = json.loads(sys.argv[1])\nprint(len(state.render_status(st, {})))", func() string { b, _ := json.Marshal(st); return string(b) }())
+	if n, err := strconv.Atoi(strings.TrimSpace(out)); rc != 0 || err != nil || n > 65536 {
+		t.Errorf("the saved status renders to %s characters (exit %d), over GitHub's 65,536", strings.TrimSpace(out), rc)
+	}
+}
+
 // The loop's own posts are the ones by the account it posts as, AUTO_REVIEW_BOT when set.
 func TestAutoReview_PosterIsConfigurable(t *testing.T) {
 	at := "2026-01-02T00:00:00Z"
