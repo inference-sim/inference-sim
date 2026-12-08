@@ -1,7 +1,7 @@
-// Package vllmtest builds the vLLM v0.33.0 engine for the simulator's own tests: from the
-// per-instance settings the cluster tests state (runconfig.SimConfig) and a latency model that
-// prices steps, with no catalog, registry or scenario. It is test support: nothing but _test.go
-// files links it (repocheck, X7).
+// Package vllmtest builds the vLLM engine at the pin (vllm.Version) for the simulator's own
+// tests: from the per-instance settings the cluster tests state (runconfig.SimConfig) and a
+// latency model that prices steps, with no catalog, registry or scenario. It is test support:
+// nothing but _test.go files links it (repocheck, X7).
 package vllmtest
 
 import (
@@ -91,7 +91,7 @@ func gpuOf(cfg runconfig.SimConfig) string {
 	return "test-gpu"
 }
 
-// Engine is the v0.33.0 engine for cfg, its steps priced by cfg.LatencyModel.
+// Engine is the vLLM engine at the pin (vllm.Version) for cfg, its steps priced by cfg.LatencyModel.
 func Engine(cfg runconfig.SimConfig, o Options) (engine.Engine, error) {
 	if cfg.LatencyModel == nil {
 		return nil, fmt.Errorf("vllmtest: SimConfig.LatencyModel is nil")

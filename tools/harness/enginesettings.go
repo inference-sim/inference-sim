@@ -351,8 +351,8 @@ func resolveAdmission(sw Sweep, concurrency int, stated build.RunSettings, block
 		resolveBlockSize()
 		// vLLM caches unless told not to.
 		a.PrefixCachingDisabled, a.PrefixFrom = false, SourceResolved
-		// ParallelConfig.enable_expert_parallel defaults to False (vllm/config/parallel.py,
-		// unchanged from v0.11.0 through v0.31.0), so a run that did not pass it ran
+		// ParallelConfig.enable_expert_parallel defaults to False (vllm/config/parallel.py:101@v0.11.0
+		// through :308@3b3ffc97, the pin), so a run that did not pass it ran
 		// without expert parallelism whatever the scenario file states.
 		a.EnableExpertParallel, a.EPFrom = false, SourceResolved
 		// gpu_memory_utilization's default depends on the engine version, which only a

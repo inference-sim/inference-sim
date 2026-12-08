@@ -103,7 +103,7 @@ func TestParseOldVLLMAllowNeedsAReason(t *testing.T) {
 	}
 }
 
-// Every part of BLIS that models vLLM models the pin: no line under engines, substrate, sim and cmd
+// Every part of BLIS that models vLLM models the pin: no line under OldVLLMDirs
 // names an earlier pin's commit, and no Go code names an old release, apart from the allow-list's
 // comparisons, each with its reason (#2808).
 func TestNoOldVLLMModellingIsLeft(t *testing.T) {
