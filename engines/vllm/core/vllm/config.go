@@ -9,6 +9,7 @@ package vllm
 import (
 	"bytes"
 	"fmt"
+	"maps"
 	"slices"
 	"sort"
 	"strings"
@@ -261,6 +262,8 @@ type settings struct {
 	// with HTTP 403 unless it is set or the server runs in a dedicated token-only mode, which
 	// this engine does not model (tokens_only stays refused).
 	servesRender bool
+	// overrideMaxTokens is override_generation_config.max_new_tokens, 0 when unstated.
+	overrideMaxTokens int
 }
 
 // dpSettings are a data-parallel group's settings.
@@ -526,6 +529,12 @@ func resolve(c Config) (settings, error) {
 	// core/engine.Core.StepBegin).
 
 	s.servesRender = e.EnableScaleOut != nil && *e.EnableScaleOut
+	if o := e.OverrideGenerationConfig; o != nil {
+		if o.MaxNewTokens < 0 {
+			return settings{}, fmt.Errorf("vllm: override_generation_config.max_new_tokens %d: it counts tokens and is not negative", o.MaxNewTokens)
+		}
+		s.overrideMaxTokens = o.MaxNewTokens
+	}
 	prefixCaching := e.EnablePrefixCaching == nil || *e.EnablePrefixCaching
 	if err := checkMambaCache(c, prefixCaching); err != nil {
 		return settings{}, err
@@ -739,6 +748,9 @@ func refuseUnmodelled(e engineconfig.Engine) error {
 			"change step time are the latency kernel's to price (https://github.com/inference-sim/inference-sim/issues/2627)",
 			strings.Join(keys, ", "), strings.Join(readEnv, ", "))
 	}
+	if err := checkNCCLEnv(e.Env); err != nil {
+		return err
+	}
 	if v, ok := e.Env["CUDA_LAUNCH_BLOCKING"]; ok && v != "0" && v != "1" {
 		// The CUDA runtime reads the variable as 0 (asynchronous launches) or 1 (each launch
 		// waits for its work); another value is not a mode this engine prices.
@@ -787,11 +799,14 @@ const issueBase = "https://github.com/inference-sim/blis-vllm/issues/"
 const issueSim = "https://github.com/inference-sim/inference-sim/issues/"
 
 var unreadSettings = []unreadSetting{
-	// AttentionConfig.use_trtllm_attention: None, auto-detect (vllm/config/attention.py:77@3b3ffc97);
-	// a stated true or false is a choice. Which prefill kernel runs is the engine's to resolve and
-	// to report as the implementation of attention.prefill, which this engine does not do yet; the
-	// kernel reads no such setting and would price a stated value as the default (VAL-8).
-	{"use_trtllm_attention", "attention_config.use_trtllm_attention", issueSim + "2627", func(e engineconfig.Engine) bool { return e.UseTRTLLMAttention != nil }},
+	// AttentionConfig.use_trtllm_attention: None, auto-detect (vllm/config/attention.py:77@3b3ffc97).
+	// A stated true is modelled: the lowering reports the trtllm-gen prefill kernel for each layer
+	// FlashInfer runs it for (core/lowering trtllmPrefillKernels), which the cost model prices from
+	// the registry's trtllm-gen lane. A stated false runs FlashInfer's native prefill, which no
+	// registry entry is keyed to, and the pooled pair would price it as the default (VAL-8).
+	{"use_trtllm_attention", "attention_config.use_trtllm_attention", issueSim + "2627", func(e engineconfig.Engine) bool {
+		return e.UseTRTLLMAttention != nil && !*e.UseTRTLLMAttention
+	}},
 	// AttentionConfig.mla_prefill_backend: None, selected automatically (vllm/config/attention.py:84@3b3ffc97).
 	{"mla_prefill_backend", "attention_config.mla_prefill_backend", issueSim + "2627", func(e engineconfig.Engine) bool { return e.MLAPrefillBackend != "" }},
 	// KernelConfig.linear_backend: "auto" (vllm/config/kernel.py:512@3b3ffc97). A value is lower-cased
@@ -878,9 +893,10 @@ func refuseUnreadSettings(e engineconfig.Engine) error {
 	return nil
 }
 
-// readEnv are the engine environment variables this engine reads (checkV2RunnerEnv).
+// readEnv are the engine environment variables this engine reads (checkV2RunnerEnv; VLLM_ENABLE_GEMM_RS
+// is the lowering's, core/lowering gemmRS).
 var readEnv = append([]string{"PYTHONHASHSEED", "VLLM_USE_V2_MODEL_RUNNER", "UCX_CUDA_IPC_ENABLE_MNNVL", "VLLM_MEMORY_PROFILER_ESTIMATE_CUDAGRAPHS",
-	"PYTORCH_CUDA_ALLOC_CONF", "CUDA_LAUNCH_BLOCKING"}, p2pEnvNames...)
+	"PYTORCH_CUDA_ALLOC_CONF", "CUDA_LAUNCH_BLOCKING", "VLLM_ENABLE_GEMM_RS"}, p2pEnvNames...)
 
 // checkAllocatorWithConnector refuses PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True beside a KV
 // connector, as VllmConfig._verify_kv_transfer_compat does (vllm/config/vllm.py:1373-1425@3b3ffc97):
@@ -922,14 +938,42 @@ func checkAllocatorWithConnector(c Config) error {
 // VLLM_ROUTED_DOWN_PROJ_STREAM_TOKEN_THRESHOLD is named by no file of the pinned release (the cut-off it
 // suggests is a constant of the Kimi-K3 model file), so vLLM ignores a stated value. VLLM_USE_FLASHINFER_MOE_FP4 is
 // read by no code of the pinned release either (an earlier release chose the NVFP4 MoE backend with it).
+// VLLM_ENGINE_READY_TIMEOUT_S bounds only start-up waits for an engine to report ready.
 var inertEnv = []string{"PYTHONUNBUFFERED", "HF_HUB_CACHE", "HUGGINGFACE_HUB_CACHE", "TRANSFORMERS_CACHE",
-	"VLLM_ROUTED_DOWN_PROJ_STREAM_TOKEN_THRESHOLD", "VLLM_USE_FLASHINFER_MOE_FP4"}
+	"VLLM_ROUTED_DOWN_PROJ_STREAM_TOKEN_THRESHOLD", "VLLM_USE_FLASHINFER_MOE_FP4", "VLLM_ENGINE_READY_TIMEOUT_S"}
+
+// ncclEnv are the NCCL variables a GB200 recipe states (recipes/models/Amazon-FMR/Ergo.yaml@3b3ffc97),
+// with the values the engine takes. vLLM does not read them; NCCL does, so each is a choice of the
+// collectives the cost model prices. NCCL_CUMEM_ENABLE=1 restates NCCL's own choice since 2.19 (cuMem
+// allocations wherever the system supports them), so it prices as unset. NCCL_MNNVL_ENABLE 2 is the
+// default and 1 forces the multi-node NVLink check on single-node communicators too (src/init.cc:1074,
+// 1377 at NVIDIA/nccl v2.32.6-1 ad2d192c); NCCL_NVLS_ENABLE 1 and 2 keep NVLink SHARP and 0 turns it off.
+// The lowering states what the cost model does with 1 and 0 (core/lowering ncclNotes). 0 for cuMem or
+// multi-node NVLink takes a cross-tray communicator off NVLink, which no coefficient measures, so it is
+// refused.
+var ncclEnv = map[string][]string{
+	"NCCL_CUMEM_ENABLE": {"1"},
+	"NCCL_MNNVL_ENABLE": {"1", "2"},
+	"NCCL_NVLS_ENABLE":  {"0", "1", "2"},
+}
+
+// checkNCCLEnv refuses an NCCL variable of ncclEnv at a value the engine does not take.
+func checkNCCLEnv(env map[string]string) error {
+	for _, k := range slices.Sorted(maps.Keys(ncclEnv)) {
+		if v, ok := env[k]; ok && !slices.Contains(ncclEnv[k], v) {
+			return fmt.Errorf("vllm: env %s=%q is not modelled: the engine takes %s=%s, NCCL's own values that keep "+
+				"its collectives on the paths the registry's NCCL sweeps measure (https://github.com/inference-sim/inference-sim/issues/2809)",
+				k, v, k, strings.Join(ncclEnv[k], " or "))
+		}
+	}
+	return nil
+}
 
 // unreadEnv are env's keys this engine neither reads nor knows to be inert, sorted.
 func unreadEnv(env map[string]string) []string {
 	var out []string
 	for k := range env {
-		if !slices.Contains(readEnv, k) && !slices.Contains(inertEnv, k) {
+		if _, nccl := ncclEnv[k]; !nccl && !slices.Contains(readEnv, k) && !slices.Contains(inertEnv, k) {
 			out = append(out, k)
 		}
 	}

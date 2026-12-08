@@ -39,106 +39,113 @@ import (
 // the engine block has and fields.json does not name (allreduce_backend, vLLM's resolved override)
 // maps to none.
 var engineKeys = map[string][]string{
-	"enable_batch_sharded_sampling":            {"enable_batch_sharded_sampling"},
-	"kv_cache_dtype_skip_layers":               {"kv_cache_dtype_skip_layers"},
-	"quantization_config.linear.activation":    {"quantization_config.linear.activation"},
-	"quantization_config.linear.weight":        {"quantization_config.linear.weight"},
-	"quantization_config.moe.activation":       {"quantization_config.moe.activation"},
-	"quantization_config.moe.weight":           {"quantization_config.moe.weight"},
-	"all2all_backend":                          {"all2all_backend"},
-	"disable_custom_all_reduce":                {"disable_custom_all_reduce"},
-	"allreduce_backend":                        nil,
-	"cudagraph_mode":                           {"compilation_config.cudagraph_mode"},
-	"enforce_eager":                            {"enforce_eager"},
-	"max_cudagraph_capture_size":               {"max_cudagraph_capture_size", "compilation_config.max_cudagraph_capture_size"},
-	"cudagraph_capture_sizes":                  {"cudagraph_capture_sizes", "compilation_config.cudagraph_capture_sizes"},
-	"custom_ops":                               {"compilation_config.custom_ops"},
-	"decoder_replay_cudagraph_capture_sizes":   {"compilation_config.decoder_replay_cudagraph_capture_sizes"},
-	"use_trtllm_attention":                     {"attention_config.use_trtllm_attention"},
-	"mla_prefill_backend":                      {"attention_config.mla_prefill_backend"},
-	"indexer_kv_dtype":                         {"attention_config.indexer_kv_dtype"},
-	"linear_backend":                           {"kernel_config.linear_backend", "linear_backend"},
-	"env":                                      nil,
-	"async_scheduling":                         {"async_scheduling"},
-	"frontend":                                 nil,
-	"disable_cascade_attn":                     nil, // gone from vLLM 3b3ffc97 (6875771693); the rules pack refuses it
-	"enable_prefix_caching":                    {"enable_prefix_caching"},
-	"swa_bounded_replay":                       {"swa_bounded_replay"},
-	"enable_scale_out":                         {"enable_scale_out"},
-	"block_size":                               {"block_size"},
-	"max_num_batched_tokens":                   {"max_num_batched_tokens"},
-	"max_num_seqs":                             {"max_num_seqs"},
-	"long_prefill_token_threshold":             {"long_prefill_token_threshold"},
-	"long_prefill_token_threshold_adaptive":    {"long_prefill_token_threshold_adaptive"},
-	"enable_chunked_prefill":                   {"enable_chunked_prefill"},
-	"max_num_scheduled_tokens":                 {"max_num_scheduled_tokens"},
-	"max_num_active_seqs":                      {"max_num_active_seqs"},
-	"watermark":                                {"watermark"},
-	"dp_sync_interval":                         {"dp_sync_interval"},
-	"prefill_schedule_interval":                {"prefill_schedule_interval"},
-	"stream_interval":                          {"stream_interval"},
-	"disable_hybrid_kv_cache_manager":          {"disable_hybrid_kv_cache_manager"},
-	"language_model_only":                      {"language_model_only"},
-	"cpu_offload_gb":                           {"cpu_offload_gb"},
-	"max_model_len":                            {"max_model_len"},
-	"kv_cache_memory_bytes":                    {"kv_cache_memory_bytes"},
-	"enable_extensible_kv_cache":               {"enable_extensible_kv_cache"},
-	"prefix_match_unit":                        {"prefix_match_unit"},
-	"prefix_cache_retention_interval":          {"prefix_cache_retention_interval"},
-	"kv_events.enable_kv_cache_events":         {"kv_events_config.enable_kv_cache_events"},
-	"kv_events.publisher":                      {"kv_events_config.publisher"},
-	"kv_events.topic":                          {"kv_events_config.topic"},
-	"max_loras":                                {"max_loras"},
-	"max_cpu_loras":                            {"max_cpu_loras"},
-	"quantization":                             {"quantization"},
-	"cache_dtype":                              {"kv_cache_dtype"},
-	"mamba_cache_dtype":                        {"mamba_cache_dtype"},
-	"mamba_ssm_cache_dtype":                    {"mamba_ssm_cache_dtype"},
-	"moe_backend":                              {"moe_backend", "kernel_config.moe_backend"},
-	"mamba_cache_mode":                         {}, // no name at the pin: removed by vllm-project/vllm#63830, the key is kept to refuse a stated value
-	"gpu_memory_utilization":                   {"gpu_memory_utilization"},
-	"scheduling_policy":                        {"scheduling_policy"},
-	"dbo.enable_dbo":                           {"enable_dbo"},
-	"dbo.dbo_decode_token_threshold":           {"dbo_decode_token_threshold"},
-	"dbo.dbo_prefill_token_threshold":          {"dbo_prefill_token_threshold"},
-	"eplb.enable_eplb":                         {"enable_eplb"},
-	"eplb.num_redundant_experts":               {"eplb_config.num_redundant_experts"},
-	"eplb.window_size":                         {"eplb_config.window_size"},
-	"eplb.step_interval":                       {"eplb_config.step_interval"},
-	"speculative.method":                       {"speculative_config.method"},
-	"speculative.num_spec_tokens":              {"speculative_config.num_speculative_tokens"},
-	"speculative.draft_model":                  {"speculative_config.model"},
-	"speculative.kv_cache_dtype":               {"speculative_config.kv_cache_dtype"},
-	"speculative.draft_sample_method":          {"speculative_config.draft_sample_method"},
-	"speculative.rejection_sample_method":      {"speculative_config.rejection_sample_method"},
-	"speculative.synthetic_acceptance_length":  {"speculative_config.synthetic_acceptance_length"},
-	"speculative.enable_adaptive_verification": {"speculative_config.enable_adaptive_verification"},
-	"engram_config.cpu_offload":                {"engram_config.cpu_offload"},
-	"engram_config.dp_shared_memory":           {"engram_config.dp_shared_memory"},
-	"engram_config.use_thp":                    {"engram_config.use_thp"},
-	"dcp_comm_backend":                         {"dcp_comm_backend"},
-	"dcp_q_replicate":                          {"dcp_q_replicate"},
-	"cp_kv_cache_interleave_size":              {"cp_kv_cache_interleave_size"},
-	"dcp_kv_cache_interleave_size":             {"dcp_kv_cache_interleave_size"},
+	"enable_batch_sharded_sampling":             {"enable_batch_sharded_sampling"},
+	"kv_cache_dtype_skip_layers":                {"kv_cache_dtype_skip_layers"},
+	"quantization_config.linear.activation":     {"quantization_config.linear.activation"},
+	"quantization_config.linear.weight":         {"quantization_config.linear.weight"},
+	"quantization_config.moe.activation":        {"quantization_config.moe.activation"},
+	"quantization_config.moe.weight":            {"quantization_config.moe.weight"},
+	"all2all_backend":                           {"all2all_backend"},
+	"disable_custom_all_reduce":                 {"disable_custom_all_reduce"},
+	"allreduce_backend":                         nil,
+	"cudagraph_mode":                            {"compilation_config.cudagraph_mode"},
+	"enforce_eager":                             {"enforce_eager"},
+	"max_cudagraph_capture_size":                {"max_cudagraph_capture_size", "compilation_config.max_cudagraph_capture_size"},
+	"cudagraph_capture_sizes":                   {"cudagraph_capture_sizes", "compilation_config.cudagraph_capture_sizes"},
+	"custom_ops":                                {"compilation_config.custom_ops"},
+	"decoder_replay_cudagraph_capture_sizes":    {"compilation_config.decoder_replay_cudagraph_capture_sizes"},
+	"use_trtllm_attention":                      {"attention_config.use_trtllm_attention"},
+	"mla_prefill_backend":                       {"attention_config.mla_prefill_backend"},
+	"indexer_kv_dtype":                          {"attention_config.indexer_kv_dtype"},
+	"linear_backend":                            {"kernel_config.linear_backend", "linear_backend"},
+	"env":                                       nil,
+	"async_scheduling":                          {"async_scheduling"},
+	"frontend":                                  nil,
+	"disable_cascade_attn":                      nil, // gone from vLLM 3b3ffc97 (6875771693); the rules pack refuses it
+	"enable_prefix_caching":                     {"enable_prefix_caching"},
+	"swa_bounded_replay":                        {"swa_bounded_replay"},
+	"enable_scale_out":                          {"enable_scale_out"},
+	"block_size":                                {"block_size"},
+	"max_num_batched_tokens":                    {"max_num_batched_tokens"},
+	"max_num_seqs":                              {"max_num_seqs"},
+	"long_prefill_token_threshold":              {"long_prefill_token_threshold"},
+	"long_prefill_token_threshold_adaptive":     {"long_prefill_token_threshold_adaptive"},
+	"enable_chunked_prefill":                    {"enable_chunked_prefill"},
+	"max_num_scheduled_tokens":                  {"max_num_scheduled_tokens"},
+	"max_num_active_seqs":                       {"max_num_active_seqs"},
+	"watermark":                                 {"watermark"},
+	"dp_sync_interval":                          {"dp_sync_interval"},
+	"prefill_schedule_interval":                 {"prefill_schedule_interval"},
+	"stream_interval":                           {"stream_interval"},
+	"disable_hybrid_kv_cache_manager":           {"disable_hybrid_kv_cache_manager"},
+	"language_model_only":                       {"language_model_only"},
+	"cpu_offload_gb":                            {"cpu_offload_gb"},
+	"max_model_len":                             {"max_model_len"},
+	"kv_cache_memory_bytes":                     {"kv_cache_memory_bytes"},
+	"enable_extensible_kv_cache":                {"enable_extensible_kv_cache"},
+	"prefix_match_unit":                         {"prefix_match_unit"},
+	"prefix_cache_retention_interval":           {"prefix_cache_retention_interval"},
+	"kv_events.enable_kv_cache_events":          {"kv_events_config.enable_kv_cache_events"},
+	"kv_events.publisher":                       {"kv_events_config.publisher"},
+	"kv_events.topic":                           {"kv_events_config.topic"},
+	"max_loras":                                 {"max_loras"},
+	"max_cpu_loras":                             {"max_cpu_loras"},
+	"quantization":                              {"quantization"},
+	"cache_dtype":                               {"kv_cache_dtype"},
+	"mamba_cache_dtype":                         {"mamba_cache_dtype"},
+	"mamba_ssm_cache_dtype":                     {"mamba_ssm_cache_dtype"},
+	"moe_backend":                               {"moe_backend", "kernel_config.moe_backend"},
+	"mamba_cache_mode":                          {}, // no name at the pin: removed by vllm-project/vllm#63830, the key is kept to refuse a stated value
+	"gpu_memory_utilization":                    {"gpu_memory_utilization"},
+	"scheduling_policy":                         {"scheduling_policy"},
+	"dbo.enable_dbo":                            {"enable_dbo"},
+	"dbo.dbo_decode_token_threshold":            {"dbo_decode_token_threshold"},
+	"dbo.dbo_prefill_token_threshold":           {"dbo_prefill_token_threshold"},
+	"eplb.enable_eplb":                          {"enable_eplb"},
+	"eplb.num_redundant_experts":                {"eplb_config.num_redundant_experts"},
+	"eplb.window_size":                          {"eplb_config.window_size"},
+	"eplb.step_interval":                        {"eplb_config.step_interval"},
+	"speculative.method":                        {"speculative_config.method"},
+	"speculative.num_spec_tokens":               {"speculative_config.num_speculative_tokens"},
+	"speculative.draft_model":                   {"speculative_config.model"},
+	"speculative.kv_cache_dtype":                {"speculative_config.kv_cache_dtype"},
+	"speculative.draft_sample_method":           {"speculative_config.draft_sample_method"},
+	"speculative.rejection_sample_method":       {"speculative_config.rejection_sample_method"},
+	"speculative.synthetic_acceptance_length":   {"speculative_config.synthetic_acceptance_length"},
+	"speculative.enable_adaptive_verification":  {"speculative_config.enable_adaptive_verification"},
+	"engram_config.cpu_offload":                 {"engram_config.cpu_offload"},
+	"engram_config.dp_shared_memory":            {"engram_config.dp_shared_memory"},
+	"engram_config.use_thp":                     {"engram_config.use_thp"},
+	"dcp_comm_backend":                          {"dcp_comm_backend"},
+	"dcp_q_replicate":                           {"dcp_q_replicate"},
+	"cp_kv_cache_interleave_size":               {"cp_kv_cache_interleave_size"},
+	"dcp_kv_cache_interleave_size":              {"dcp_kv_cache_interleave_size"},
+	"disable_flashinfer_q_quantization":         {"attention_config.disable_flashinfer_q_quantization"},
+	"attention_backend":                         {"attention_backend"},
+	"override_generation_config.max_new_tokens": {"override_generation_config"},
+	"enable_auto_tool_choice":                   {"enable_auto_tool_choice"},
+	"tool_call_parser":                          {"tool_call_parser"},
+	"tool_strict_level":                         {"tool_strict_level"},
+	"reasoning_parser":                          {"reasoning_parser"},
+	"speculative.attention_backend":             {"speculative_config.attention_backend"},
 }
 
 // refused sets each refused field in the engine block, as YAML under pools[0].engine.
 var refused = map[string]string{
-	"attention_config.use_trtllm_attention": "attention_config: {use_trtllm_attention: true}\n",
-	"attention_config.mla_prefill_backend":  "attention_config: {mla_prefill_backend: FLASHINFER}\n",
-	"kernel_config.linear_backend":          "linear_backend: flashinfer\n",
-	"linear_backend":                        "linear_backend: flashinfer\n",
-	"compilation_config.custom_ops":         "compilation_config: {custom_ops: ['+rms_norm']}\n",
-	"speculative_config.kv_cache_dtype":     "speculative_config: {method: eagle3, num_speculative_tokens: 3, kv_cache_dtype: fp8}\n",
-	"kv_events_config.publisher":            "kv_events_config: {enable_kv_cache_events: true, publisher: \"null\"}\n",
-	"kv_events_config.topic":                "kv_events_config: {enable_kv_cache_events: true, topic: kv}\n",
-	"mamba_ssm_cache_dtype":                 "mamba_ssm_cache_dtype: float32\n",
-	"dbo_decode_token_threshold":            "enable_dbo: true\ndbo_decode_token_threshold: 64\n",
-	"dbo_prefill_token_threshold":           "enable_dbo: true\ndbo_prefill_token_threshold: 1024\n",
-	"eplb_config.window_size":               "enable_eplb: true\neplb_config: {window_size: 500}\n",
-	"eplb_config.step_interval":             "enable_eplb: true\neplb_config: {step_interval: 100}\n",
-	"prefix_match_unit":                     "prefix_match_unit: 8\n",
-	"prefix_cache_retention_interval":       "prefix_cache_retention_interval: 256\n",
+	"attention_config.mla_prefill_backend": "attention_config: {mla_prefill_backend: FLASHINFER}\n",
+	"kernel_config.linear_backend":         "linear_backend: flashinfer\n",
+	"linear_backend":                       "linear_backend: flashinfer\n",
+	"compilation_config.custom_ops":        "compilation_config: {custom_ops: ['+rms_norm']}\n",
+	"speculative_config.kv_cache_dtype":    "speculative_config: {method: eagle3, num_speculative_tokens: 3, kv_cache_dtype: fp8}\n",
+	"kv_events_config.publisher":           "kv_events_config: {enable_kv_cache_events: true, publisher: \"null\"}\n",
+	"kv_events_config.topic":               "kv_events_config: {enable_kv_cache_events: true, topic: kv}\n",
+	"mamba_ssm_cache_dtype":                "mamba_ssm_cache_dtype: float32\n",
+	"dbo_decode_token_threshold":           "enable_dbo: true\ndbo_decode_token_threshold: 64\n",
+	"dbo_prefill_token_threshold":          "enable_dbo: true\ndbo_prefill_token_threshold: 1024\n",
+	"eplb_config.window_size":              "enable_eplb: true\neplb_config: {window_size: 500}\n",
+	"eplb_config.step_interval":            "enable_eplb: true\neplb_config: {step_interval: 100}\n",
+	"prefix_match_unit":                    "prefix_match_unit: 8\n",
+	"prefix_cache_retention_interval":      "prefix_cache_retention_interval: 256\n",
 }
 
 // atDefault is the partner of each refused case (SIM-9's refusal pair): the same setting stated at
@@ -163,10 +170,9 @@ var atDefault = map[string]string{
 // noDefaultValue lists the refused keys that vLLM leaves unstated (None), so no stated value is the
 // default and every stated one is a choice. Each cites the line that makes it None.
 var noDefaultValue = map[string]string{
-	"attention_config.use_trtllm_attention": "vllm/config/attention.py:77@3b3ffc97",
-	"attention_config.mla_prefill_backend":  "vllm/config/attention.py:84@3b3ffc97",
-	"speculative_config.kv_cache_dtype":     "vllm/config/speculative.py:513@3b3ffc97",
-	"prefix_match_unit":                     "vllm/config/cache.py:204@3b3ffc97",
+	"attention_config.mla_prefill_backend": "vllm/config/attention.py:84@3b3ffc97",
+	"speculative_config.kv_cache_dtype":    "vllm/config/speculative.py:513@3b3ffc97",
+	"prefix_match_unit":                    "vllm/config/cache.py:204@3b3ffc97",
 }
 
 // pricedByTheKernel is the allow-list: keys the latency kernel prices through the lowering of the
@@ -519,13 +525,13 @@ func TestPrepareStatesMambaModelOnlyForARecurrentModel(t *testing.T) {
 	}
 }
 
-// attention_config.use_trtllm_attention is refused whatever its value, on every part. Which prefill
-// kernel runs is the engine's to resolve and to report as the implementation of attention.prefill
-// (VAL-8); this engine reports none yet, which needs the code hash of the trtllm-gen prefill kernel of
-// its FlashInfer pin, published by an engine release's kernel_impls.json (inference-sim/inference-sim#2466).
-// The kernel reads no such setting, so a stated value would be priced as the default and dropped
-// without a word; the engine says so first, citing inference-sim/inference-sim#2627.
-func TestTheEngineRefusesUseTRTLLMAttentionWhateverItsValue(t *testing.T) {
+// attention_config.use_trtllm_attention true is modelled: the lowering states the trtllm-gen prefill
+// kernel for each layer FlashInfer runs it for (core/lowering trtllmPrefillKernels), which the cost
+// model prices from the registry's trtllm-gen lane, and on a part without trtllm-gen prefill (SM90) it
+// states nothing, as vLLM runs nothing different there. A stated false runs FlashInfer's native
+// prefill, which no registry entry is keyed to, so it stays refused citing
+// inference-sim/inference-sim#2627.
+func TestTheEngineRefusesUseTRTLLMAttentionFalse(t *testing.T) {
 	Register()
 	build := func(t *testing.T, chip, line string) error {
 		t.Helper()
@@ -541,14 +547,14 @@ func TestTheEngineRefusesUseTRTLLMAttentionWhateverItsValue(t *testing.T) {
 		_, err = engine.New(engine.Spec{Kind: "vllm", UpstreamVersion: "0.35.0+3b3ffc977c2a", Roots: roots})
 		return err
 	}
-	for _, c := range []struct{ chip, line string }{
-		{"b200", "attention_config: {use_trtllm_attention: true}\n"}, {"h200", "attention_config: {use_trtllm_attention: true}\n"},
-		{"b200", "attention_config: {use_trtllm_attention: false}\n"}, {"h200", "attention_config: {use_trtllm_attention: false}\n"},
-	} {
-		err := build(t, c.chip, c.line)
+	for _, chip := range []string{"b200", "h200"} {
+		if err := build(t, chip, "attention_config: {use_trtllm_attention: true}\n"); err != nil {
+			t.Errorf("use_trtllm_attention true on %s: %v", chip, err)
+		}
+		err := build(t, chip, "attention_config: {use_trtllm_attention: false}\n")
 		if err == nil || !strings.Contains(err.Error(), "attention_config.use_trtllm_attention") ||
 			!strings.Contains(err.Error(), "inference-sim/issues/2627") {
-			t.Errorf("%s on %s: %v, want a refusal naming the field and inference-sim/inference-sim#2627", strings.TrimSpace(c.line), c.chip, err)
+			t.Errorf("use_trtllm_attention false on %s: %v, want a refusal naming the field and inference-sim/inference-sim#2627", chip, err)
 		}
 	}
 }

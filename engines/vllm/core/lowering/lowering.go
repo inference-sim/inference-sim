@@ -768,6 +768,21 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 	}
 	p.Cache.LatentCellBytes = dsMLAStateBytes[layout]
 
+	// The attention backend and FlashInfer's prefill kernel of each non-latent layer.
+	major, _ := capability(c.chip)
+	if err := checkAttentionBackend(eng, g, major); err != nil {
+		return nil, err
+	}
+	tl, err := trtllmPrefillKernels(g, &c, eng, served, lay.DCP, pl.PP, note)
+	if err != nil {
+		return nil, err
+	}
+	p.Layers = append(p.Layers, tl...)
+	ncclNotes(eng, lay, note)
+	if err := checkGEMMRS(eng, g); err != nil {
+		return nil, err
+	}
+
 	// Speculative decoding.
 	if spec > 0 {
 		s := eng.Speculative

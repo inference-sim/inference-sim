@@ -50,3 +50,31 @@ func TestOnlineMoEWeight(t *testing.T) {
 		}
 	}
 }
+
+// The recipe's tool and reasoning flags decode; auto tool choice without a parser and an unknown
+// strict level are refused as vLLM refuses them (cli_args.py:582-584,
+// tool_parsers/tool_strict_level.py:7@3b3ffc97).
+func TestToolAndReasoningFlags(t *testing.T) {
+	recipe := "enable_auto_tool_choice: true\ntool_call_parser: ergo\ntool_strict_level: function\nreasoning_parser: ergo"
+	check := func(src string) error {
+		e, err := Decode(yamlBlock(t, src))
+		if err != nil {
+			return err
+		}
+		if p := engineOnly(e).Validate(); !p.OK() {
+			return p
+		}
+		return nil
+	}
+	if err := check(recipe); err != nil {
+		t.Errorf("the recipe's flags: %v", err)
+	}
+	for src, want := range map[string]string{
+		"enable_auto_tool_choice: true":                    "requires tool_call_parser",
+		"tool_call_parser: ergo\ntool_strict_level: strict": "not auto, function or parameter",
+	} {
+		if err := check(src); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: %v, want %q", src, err, want)
+		}
+	}
+}

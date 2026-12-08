@@ -9,8 +9,8 @@ import (
 )
 
 // A run that prices the trtllm-gen prefill lane on a b200 (the lane an unstated setting selects there;
-// a stated use_trtllm_attention is refused until an engine reports the implementation of
-// attention.prefill, see TestTheKernelDecidesUseTRTLLMAttention) must produce selected entries the Result validator accepts: the
+// a stated use_trtllm_attention reports the implementation of attention.prefill, see
+// core/lowering TestErgoPrefillStatesTheTRTLLMKernelPerLayer) must produce selected entries the Result validator accepts: the
 // lane's registry entries carry a fit range, and the report holds the closeness data the engine's
 // kernel recorded for them. This builds the engine through engine.New, prices a prefill step,
 // registers the engine's kernel with the host's Data as the host does, and validates the report's

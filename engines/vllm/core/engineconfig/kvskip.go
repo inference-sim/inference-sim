@@ -12,6 +12,16 @@ var kvSkipLayerKinds = map[string]bool{"sliding_window": true}
 // validateErgoSettings checks the settings vLLM 3b3ffc97 takes for Ergo: the quantization_config read
 // with quantization "online", and kv_cache_dtype_skip_layers.
 func validateErgoSettings(p *validate.Problems, at string, e Engine) {
+	// The API server refuses auto tool choice without a parser (cli_args.py:582-584@3b3ffc97), and
+	// tool_strict_level is a Literal (vllm/tool_parsers/tool_strict_level.py:7@3b3ffc97).
+	if e.EnableAutoToolChoice != nil && *e.EnableAutoToolChoice && e.ToolCallParser == "" {
+		p.Field(at+".engine.enable_auto_tool_choice", "requires tool_call_parser (vllm/entrypoints/common/cli_args.py:582-584@3b3ffc97)")
+	}
+	switch e.ToolStrictLevel {
+	case "", "auto", "function", "parameter":
+	default:
+		p.Field(at+".engine.tool_strict_level", "%q is not auto, function or parameter (vllm/tool_parsers/tool_strict_level.py:7@3b3ffc97)", e.ToolStrictLevel)
+	}
 	if _, err := e.OnlineMoEWeight(); err != nil {
 		p.Field(at+".engine.quantization_config", "%v", err)
 	}

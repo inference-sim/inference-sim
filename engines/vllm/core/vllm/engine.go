@@ -99,6 +99,9 @@ type Engine struct {
 	hashSeed *string
 	// servesRender is whether the server answers the router's render calls (ServesRender).
 	servesRender bool
+	// overrideMaxTokens is the server's cap on every request's output tokens
+	// (override_generation_config.max_new_tokens), 0 for none.
+	overrideMaxTokens int
 	// aborted are the requests Finish aborted, or that finished, while a batch in flight scheduled
 	// them: their entries in reqs go once no batch in flight does.
 	aborted map[string]bool
@@ -219,7 +222,7 @@ func newEngine(st settings, pricer Pricer) (*Engine, error) {
 		s: s, pricer: pricer, reqs: map[string]*reqState{}, aborted: map[string]bool{},
 		metrics:  metrics.New(histogramBounds(st.sched.MaxModelLen)),
 		maxLoRAs: st.sched.MaxLoRAs, specTokens: st.sched.Spec.NumTokens, async: st.sched.Async,
-		pp: max(st.sched.DecodeStagger, 1), hashSeed: st.hashSeed, servesRender: st.servesRender, kvCapacity: st.kvCapacity,
+		pp: max(st.sched.DecodeStagger, 1), hashSeed: st.hashSeed, servesRender: st.servesRender, overrideMaxTokens: st.overrideMaxTokens, kvCapacity: st.kvCapacity,
 	}
 	if st.maxCPULoRAs > 0 {
 		if e.adapterCache, err = lora.New(st.sched.MaxLoRAs, st.maxCPULoRAs); err != nil {
@@ -388,6 +391,11 @@ func (e *Engine) Add(r engine.Request, now engine.Time) error {
 	maxTokens := r.MaxOutputTokens
 	if maxTokens <= 0 {
 		maxTokens = maxLen - len(r.Prompt)
+	}
+	// override_generation_config max_new_tokens caps every request's max_tokens, its own or the
+	// default (get_max_tokens, vllm/entrypoints/serve/utils/api_utils.py:231-264@3b3ffc97).
+	if c := e.overrideMaxTokens; c > 0 && c < maxTokens {
+		maxTokens = c
 	}
 	prompt := make([]int64, len(r.Prompt))
 	for i, t := range r.Prompt {

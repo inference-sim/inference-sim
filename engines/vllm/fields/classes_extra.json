@@ -600,5 +600,175 @@
     "why": "the kvskip tests state kv_cache_dtype_skip_layers [sliding_window] with kv_cache_dtype fp8 (core/kernelmodel/kvskip_test.go:35) and check vLLM's per-layer KV dtype (vllm/config/cache.py:297, model_executor/layers/attention/attention.py:333-347@3b3ffc97)"
    }
   ]
+ },
+ "attention_config.use_trtllm_attention": {
+  "stated": [
+   {
+    "trace": "core/lowering/trtllm_attention_test.go",
+    "values": [true],
+    "why": "the lowering tests state it on Ergo at GB200 (SM100) and H200 and find the trtllm-gen prefill kernel stated for each layer vLLM's use_trtllm_attention selects it for, and nothing where it does not; a stated false is refused (core/vllm unreadSettings)"
+   }
+  ]
+ },
+ "attention_config.disable_flashinfer_q_quantization": {
+  "stated": [
+   {
+    "trace": "core/lowering/trtllm_attention_test.go",
+    "values": [true, false],
+    "why": "the lowering tests state it with and without use_trtllm_attention on Ergo at GB200: with use_trtllm_attention unset the global fp8 layers run FlashInfer's own prefill and only the bf16 sliding-window layers state trtllm-gen; forced, every layer does"
+   }
+  ]
+ },
+ "attention_backend": {
+  "kind": "enumerated",
+  "values": ["FLASHINFER", "FLASH_ATTN"],
+  "stated": [
+   {
+    "trace": "core/lowering/trtllm_attention_test.go",
+    "values": ["FLASHINFER", "FLASH_ATTN"],
+    "why": "the lowering tests accept the backend vLLM's priority list puts first (FLASHINFER on GB200, FLASH_ATTN on H200) and refuse any other"
+   }
+  ]
+ },
+ "speculative_config.attention_backend": {
+  "kind": "enumerated",
+  "values": ["FLASH_ATTN"],
+  "stated": [
+   {
+    "trace": "core/lowering/trtllm_attention_test.go",
+    "values": ["FLASH_ATTN"],
+    "why": "the lowering tests accept FLASH_ATTN for the DSpark drafter on GB200, the recipe's value, and refuse a backend vLLM's priority list does not put first"
+   }
+  ]
+ },
+ "NCCL_NVLS_ENABLE": {
+  "kind": "enumerated",
+  "values": [
+   "0",
+   "1",
+   "2"
+  ],
+  "why": "vLLM sets the variable for NCCL and compares no stated value, so the classes are NCCL's three documented values",
+  "stated": [
+   {
+    "trace": "core/lowering/nccl_test.go",
+    "values": [
+     "0",
+     "2"
+    ],
+    "why": "the lowering test states 0, the GB200 recipe's, and finds the transfer from NCCL's default-settings sweep stated for the collectives on NCCL, and 2, the default, which states nothing; core/vllm/nccl_env_test.go takes 0, 1 and 2 and refuses another value"
+   }
+  ]
+ },
+ "NCCL_MNNVL_ENABLE": {
+  "kind": "enumerated",
+  "values": [
+   "1",
+   "2"
+  ],
+  "why": "vLLM does not read the variable; the classes are the two values the engine takes (0 is refused: it takes a cross-tray communicator off NVLink)",
+  "stated": [
+   {
+    "trace": "core/lowering/nccl_test.go",
+    "values": [
+     "1",
+     "2"
+    ],
+    "why": "the lowering test states 1, the GB200 recipe's, and finds the single-tray tensor-parallel group's transfer stated, and 2, the default, which states nothing"
+   }
+  ]
+ },
+ "NCCL_CUMEM_ENABLE": {
+  "kind": "enumerated",
+  "values": [
+   "1"
+  ],
+  "why": "1 restates NCCL's own choice since 2.19 (cuMem wherever supported); 0 is refused, as multi-node NVLink needs cuMem",
+  "stated": [
+   {
+    "trace": "core/vllm/nccl_env_test.go",
+    "values": [
+     "1"
+    ],
+    "why": "the engine test takes 1, the GB200 recipe's, which prices as unset, and refuses 0"
+   }
+  ]
+ },
+ "VLLM_ENGINE_READY_TIMEOUT_S": {
+  "kind": "numeric",
+  "why": "the serving process reads the variable only to bound start-up waits and compares no stated value with a threshold, so one class holds every value"
+ },
+ "override_generation_config": {
+  "kind": "enumerated",
+  "values": [
+   "max_new_tokens"
+  ],
+  "why": "a dict of generation parameters; the engine takes one key, max_new_tokens, the server's cap on every request's output tokens, and refuses the others, which change only what is sampled",
+  "stated": [
+   {
+    "trace": "core/vllm/override_generation_test.go",
+    "values": [
+     "max_new_tokens"
+    ],
+    "why": "the engine test states max_new_tokens 10 and finds every request's max_tokens capped at it, below its own and the default, and a smaller stated max_tokens kept"
+   }
+  ]
+ },
+ "enable_auto_tool_choice": {
+  "stated": [
+   {
+    "trace": "core/engineconfig/ergo_test.go",
+    "values": [
+     true
+    ],
+    "why": "the engine test decodes the Ergo recipe's flags; the source test pins that the structural tag is attached only to requests that carry tools, which a simulated request does not"
+   }
+  ]
+ },
+ "tool_call_parser": {
+  "stated": [
+   {
+    "trace": "core/engineconfig/ergo_test.go",
+    "values": [
+     "ergo"
+    ],
+    "why": "the engine test decodes the Ergo recipe's parser; it parses output text and tags only requests that carry tools (source test)"
+   }
+  ]
+ },
+ "tool_strict_level": {
+  "kind": "enumerated",
+  "values": ["auto", "function", "parameter"],
+  "stated": [
+   {
+    "trace": "core/engineconfig/ergo_test.go",
+    "values": [
+     "function"
+    ],
+    "why": "the engine test decodes the Ergo recipe's level and refuses a value outside the Literal; the level shapes the structural tag of a request with tools only (source test)"
+   }
+  ]
+ },
+ "reasoning_parser": {
+  "stated": [
+   {
+    "trace": "core/engineconfig/ergo_test.go",
+    "values": [
+     "ergo"
+    ],
+    "why": "the engine test decodes the Ergo recipe's parser; it reaches the engine core only through a structured-output request or a thinking budget, which a simulated request does not state, and Ergo's strict thinking is gated on the tokenizer mode (source test)"
+   }
+  ]
+ },
+ "VLLM_ENABLE_GEMM_RS": {
+  "stated": [
+   {
+    "trace": "core/lowering/gemmrs_test.go",
+    "values": [
+      true
+     ],
+    "why": "the lowering test states 1, the Ergo recipe's, and finds Ergo's plan unchanged (its code does not read it) and MiniMax-M3, whose code does, refused"
+   }
+  ]
  }
 }

@@ -85,6 +85,17 @@ type Settings struct {
 	KVCacheDTypeSkipLayers []string
 	// BatchShardedSampling is enable_batch_sharded_sampling.
 	BatchShardedSampling bool
+	// UseTRTLLMAttention is attention_config.use_trtllm_attention as stated (nil: auto-detect),
+	// DisableFlashInferQQuantization attention_config.disable_flashinfer_q_quantization, and
+	// AttentionBackend attention_backend ("" selects automatically).
+	UseTRTLLMAttention             *bool
+	DisableFlashInferQQuantization bool
+	AttentionBackend               string
+	// NCCLNVLSEnable and NCCLMNNVLEnable are env NCCL_NVLS_ENABLE and NCCL_MNNVL_ENABLE as stated
+	// ("" when unstated).
+	NCCLNVLSEnable, NCCLMNNVLEnable string
+	// GEMMRS is env VLLM_ENABLE_GEMM_RS as stated ("" when unstated).
+	GEMMRS string
 }
 
 // FrontendRust is the Rust API-server frontend.
@@ -118,6 +129,8 @@ type Speculative struct {
 	// (vllm/config/speculative.py:629-631@3b3ffc97). A plain bool, so a copy of the struct is a
 	// deep copy (Clone).
 	EnableAdaptiveVerification bool
+	// AttentionBackend is speculative_config.attention_backend, "" when unstated.
+	AttentionBackend string
 }
 
 // EngramConfig is where an Engram table lives. Each nil field is the engine's default.
@@ -149,7 +162,7 @@ func (m MaxModelLen) Stated() (int, bool) {
 // already made from them.
 func (s Settings) Clone() Settings {
 	for _, b := range []**bool{&s.EnablePrefixCaching, &s.AsyncScheduling, &s.DisableCascadeAttn,
-		&s.DisableCustomAllReduce, &s.DCPQReplicate, &s.LanguageModelOnly} {
+		&s.DisableCustomAllReduce, &s.DCPQReplicate, &s.LanguageModelOnly, &s.UseTRTLLMAttention} {
 		if *b != nil {
 			v := **b
 			*b = &v
@@ -223,6 +236,14 @@ func Of(e engineconfig.Engine) Settings {
 		LaunchBlocking:           e.Env["CUDA_LAUNCH_BLOCKING"] == "1",
 		KVCacheDTypeSkipLayers:   e.KVCacheDTypeSkipLayers,
 		BatchShardedSampling:     e.EnableBatchShardedSampling,
+		UseTRTLLMAttention:       e.UseTRTLLMAttention,
+		AttentionBackend:         e.AttentionBackend,
+		NCCLNVLSEnable:           e.Env["NCCL_NVLS_ENABLE"],
+		NCCLMNNVLEnable:          e.Env["NCCL_MNNVL_ENABLE"],
+		GEMMRS:                   e.Env["VLLM_ENABLE_GEMM_RS"],
+	}
+	if d := e.DisableFlashInferQQuantization; d != nil {
+		s.DisableFlashInferQQuantization = *d
 	}
 	if q := e.QuantizationConfig; q != nil && q.MoE != nil {
 		s.QuantizationConfigMoE = q.MoE.Weight
@@ -239,7 +260,8 @@ func Of(e engineconfig.Engine) Settings {
 			// Tri-state in the engine block, nil being vLLM's default false
 			// (vllm/config/speculative.py:629@3b3ffc97).
 			EnableAdaptiveVerification: e.Speculative.EnableAdaptiveVerification != nil &&
-				*e.Speculative.EnableAdaptiveVerification}
+				*e.Speculative.EnableAdaptiveVerification,
+			AttentionBackend: e.Speculative.AttentionBackend}
 	}
 	if e.EngramConfig != nil {
 		s.EngramConfig = &EngramConfig{CPUOffload: e.EngramConfig.CPUOffload,
