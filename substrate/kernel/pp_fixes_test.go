@@ -238,3 +238,29 @@ func TestARelayedAuxStateCrossesAtTheModelDType(t *testing.T) {
 		t.Errorf("pp 2 stage 0: %v B, want %v", got, 2*own)
 	}
 }
+
+// The target's input embedding is on the last pipeline stage too exactly when the plan says the
+// engine builds it there (plan.DraftPolicy.TargetEmbedOnLastStage; vLLM's
+// spec_decode_needs_target_embed, vllm/model_executor/models/utils.py:959-972@3b3ffc97). The
+// cost model decides nothing from the draft method's name. A 1000 x 100 bf16 table is
+// 200,000 B: stated, the last stage holds it beside the first; unstated, the first alone.
+func TestTheLastStageHoldsTheTargetEmbedWhereThePlanSays(t *testing.T) {
+	for _, on := range []bool{false, true} {
+		k := &Kernel{chip: hardware.Chip{MemoryGiB: 80}, blockSize: 16, speculating: true, tp: 1, expertTensorShards: 1,
+			graph:  &model.Graph{Global: model.GlobalShape{VocabSize: 1000, HiddenSize: 100, WeightDType: model.DTypeBF16}},
+			low:    plan.PoolPlan{MemoryFraction: 0.92, Drafts: plan.DraftPolicy{Chain: 1, TargetEmbedOnLastStage: on}},
+			plan:   &price.Plan{Draft: &price.DraftPlan{Method: "eagle3"}},
+			stages: []pipelineStage{{first: true}, {last: true}}}
+		if err := k.liftPipelineMemory(); err != nil {
+			t.Fatal(err)
+		}
+		want := 0.0
+		if on {
+			want = 200000
+		}
+		if w0, w1 := k.stages[0].memory.weights, k.stages[1].memory.weights; w0 != 200000 || w1 != want {
+			t.Errorf("TargetEmbedOnLastStage %t: the stages hold %v B and %v B of weights, want 200000 B and %v B",
+				on, w0, w1, want)
+		}
+	}
+}

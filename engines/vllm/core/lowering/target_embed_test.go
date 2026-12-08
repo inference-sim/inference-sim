@@ -12,7 +12,7 @@ import (
 // too only when the speculator reads the target's hidden states, the drafter's class may reuse
 // the target's embedding, and the target's model code asks spec_decode_needs_target_embed
 // (vllm/model_executor/models/utils.py:959-972@3b3ffc97). LAW: the plan states it for exactly
-// those pairs, and never at one stage. The method name alone (the rule BLIS kept from v0.32.0)
+// those pairs, and never at one stage. The method name alone (the rule BLIS kept before)
 // put it there for DeepSeek-V4.1's DSpark, whose target builds it on the first stage alone
 // (vllm/models/deepseek_v41/nvidia/model.py:961), and left it off for the MTP drafters of
 // DeepSeek-V4, MiniMax-M3 and Nemotron-H, which reuse it (deepseek_v4/nvidia/mtp.py:300,
