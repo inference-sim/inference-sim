@@ -7426,17 +7426,19 @@ def handler_glm5_next(cfg, raw, model):
 
 
 # --- Muse Spark -------------------------------------------------------------------
-# Every fact below is read from vLLM's Muse Spark model code as merged in
-# vllm-project/vllm#61879 (merge commit 0f6b26191064384aa35060c87f4ed570c7875e66, cited
-# as @0f6b2619), the code the vLLM recipe serves the model with. Muse Spark support
-# landed after vLLM v0.32.0, so these are model-code facts at that commit, not v0.32.0
-# behaviour.
-MUSE_SPARK_SOURCE = "vllm/models/muse_spark/nvidia/model.py@0f6b2619"
+# Every fact below is read from vLLM's Muse Spark model code at the pin, 3b3ffc97
+# (3b3ffc977c2acdaebfd3b02ac61ad88584266408): bare model.py is
+# vllm/models/muse_spark/nvidia/model.py, common/ and muse_moe_runner.py are under
+# vllm/models/muse_spark/, and every line cited without a commit is at 3b3ffc97. The code
+# was first read at its merge, vLLM commit 0f6b2619, and each citation was re-read at the
+# pin: the classes lost their "1x" (MuseSpark1xAttention is MuseSparkAttention), the target
+# layers share their RoPE tables, and the rest is unchanged or lowering.
+MUSE_SPARK_SOURCE = "vllm/models/muse_spark/nvidia/model.py@3b3ffc97"
 
 # Per token, a fused residual boundary reads the branch (activation width) and the fp32
 # residual stream, writes the stream back and the normalized activation for the next
 # block: post-norm, residual add and pre-norm in one pass (norm_residual_then_norm,
-# model.py:1425-1500). The stream is carried in fp32 (residual_dtype, model.py:1396).
+# model.py:1578-1667). The stream is carried in fp32 (residual_dtype, model.py:1545).
 def _muse_boundary_bytes(hidden: int, act: int) -> int:
     fp32 = DTYPE_WIDTHS["fp32"]
     return hidden * act + 2 * hidden * fp32 + hidden * act
@@ -7446,30 +7448,35 @@ def handler_muse_spark(cfg, raw, model):
     """Muse Spark: GQA with a hybrid sliding-window/full pattern, an MoE on every layer
     whose experts run at a narrower latent width, and an fp32 residual stream.
 
-    The layer (MuseSpark1xDecoderLayer and its attention and MoE, model.py@0f6b2619):
+    The layer (MuseSparkDecoderLayer and its attention and MoE, model.py@3b3ffc97):
 
       * attention: a fused [Q, K, V, O-gate] projection of 2 (nq + nkv) d_h rows
-        (MuseSpark1xQKVOGateParallelLinear, common/layers.py:339-369), QK-norm and RoPE
-        fused with the KV-cache insert (model.py:1167-1222), GQA over a 2048-token window
+        (MuseSparkQKVOGateParallelLinear, common/layers.py:340-370), QK-norm and RoPE
+        fused with the KV-cache insert (model.py:1300-1355), GQA over a 2048-token window
         on the sliding layers and the whole context on the full ones (layer_types,
-        model.py:1101-1110), the per-head output norm fused with its sigmoid gate
-        (model.py:1240-1262), the row-parallel o_proj and its TP all-reduce;
-      * the MoE (MuseSpark1xMoE, model.py:373-940): an fp32 router over the hidden state
-        before the squeeze (GateLinear with fp32 params and fp32 input, :413-428), the
+        model.py:1226-1235), the per-head output norm fused with its sigmoid gate
+        (model.py:1383-1405), the row-parallel o_proj and its TP all-reduce (fused into
+        the next boundary's norm for at most 48 tokens, model.py:175, 1617-1645, a
+        lowering that keeps its bytes);
+      * the MoE (MuseSparkMoE, model.py:407-1061): an fp32 router over the hidden state
+        before the squeeze (GateLinear with fp32 params and fp32 input, :467-474), the
         replicated pooler hidden -> moe_hidden_size and its norm, 256 experts at top-8
         whose GEMMs run at the latent width (latent_size), the post-expert finalize
-        (a per-route RMSNorm, then the fp32 weighted sum, muse_moe_runner.py:160-330),
+        (a per-route RMSNorm, then the fp32 weighted sum, muse_moe_runner.py:185-355),
         and the replicated unpooler back to hidden. No shared expert.
       * the reductions an MoE layer runs depend on the mode, so each states its own
         condition. Under tensor parallelism without expert parallelism the experts'
         GEMM2 rows are partial sums and RMS is not linear in them, so the top_k
         per-route rows are all-reduced BEFORE the norm (needs_pre_norm_all_reduce,
-        common/moe.py:114-120; muse_moe_runner.py:288-290). Under expert parallelism
+        common/moe.py:151-157; muse_moe_runner.py:313-315). Under expert parallelism
         with every token on every rank (no dispatch: dp 1, no sequence parallelism),
         each rank's combined latent output is partial over its experts and is
-        all-reduced once (_create_all_reduce, muse_moe_runner.py:200-215). With a
+        all-reduced once (_create_all_reduce, muse_moe_runner.py:225-240). With a
         dispatch (data parallelism), the all-to-all moves it. The unpooler's output is
         replicated, so nothing reduces at hidden width after the MoE.
+      * RoPE: every rotating target layer takes its cos/sin table from get_rope, which
+        returns one fp32 table per theta (model.py:1202-1211), so the graph states the
+        tables once, resident only, beside the embedding (see rope_tables).
 
     The NVFP4 checkpoint (ModelOpt, quant_algo NVFP4, group 16) leaves the attention,
     lm_head and the experts of layers 0 and 61 at BF16 by its exclude_modules, the list
@@ -7482,39 +7489,32 @@ def handler_muse_spark(cfg, raw, model):
 
     KNOWN GAPS, recorded rather than priced:
       * Under PP the residual stream is not fused across layers (fuse_across_layers is
-        pp == 1, model.py:1533): every layer's output runs norm_then_gated_residual
-        (model.py:1711-1712) and the next layer's input norm runs on its own, one extra
+        pp == 1, model.py:1745): every layer's output runs norm_then_gated_residual
+        (model.py:1946-1947) and the next layer's input norm runs on its own, one extra
         fp32 stream pass, hidden x 4 B a token a layer, against the fused boundary priced
         here. No emit condition names pipeline parallelism, so it is not priced (about
         +9% of a layer's elementwise traffic under PP).
-      * The token-embedding norm (tok_embeddings_norm, model.py:1662-1664) reads the bf16
+      * The token-embedding norm (tok_embeddings_norm, model.py:1898-1900) reads the bf16
         lookup and writes the fp32 stream, hidden x (2 + 4) B a token, and layer 0's input
-        norm then runs on its own (model.py:1431-1435), hidden x (4 + 2) B, where the
+        norm then runs on its own (model.py:1584-1588), hidden x (4 + 2) B, where the
         layer kind prices the fused boundary, hidden x (2 + 8 + 2) B. The two offset
         exactly in bytes; one launch is unpriced.
-      * The fp32 router input for 32 < tokens <= 128 (wants_fp32_router_input,
-        model.py:670-677, 1451-1455) is on only where torch allows TF32 matmuls
-        (model.py:413-416), which VLLM_FLOAT32_MATMUL_PRECISION's default "highest" does
+      * The fp32 router input for 16 < tokens <= 128 (wants_fp32_router_input,
+        model.py:747-754, 1614-1618) is on only where torch allows TF32 matmuls
+        (model.py:462), which VLLM_FLOAT32_MATMUL_PRECISION's default "highest" does
         not; no node can scope bytes to a token range, so it is not priced.
-      * Under EP the finalize reads only the rank's local routes (fused_finalize.py
-        masks remote experts, muse_moe_runner.py:340-342), where post_expert_norm charges
+      * Under EP the finalize reads only the rank's local routes (the finalize masks
+        remote experts, muse_moe_runner.py:365-367), where post_expert_norm charges
         every rank all top_k rows; no node scales its bytes by the expert-parallel width.
-      * The native finalize (_finalize_chunk, muse_moe_runner.py:433-439) materialises a
-        (tokens x top_k x moe_hidden_size) fp32 intermediate; it runs only on Blackwell at
-        TP > 1 above 8192 tokens or where FlashInfer's TP finalize is unavailable.
-      * Each layer with a positive layer_rope_theta builds its own RotaryEmbedding, a
-        non-persistent fp32 cos/sin buffer of max_position_embeddings rows by head_dim
-        (MuseSpark1xAttention, model.py:1081-1092, not the shared get_rope; rotary_embedding/
-        base.py:59-63, 94-103), 256 MiB at 1M positions, on every rank and not sharded. The
-        graph states it as a replicated Gather on those layers, so the weights a rank holds
-        include it (inference-sim/blis-substrate#378). The fused QK-norm/RoPE kernel that reads
-        a row per token is the qk_norm_rope node's, so the Gather is resident only: it adds
-        bytes and neither a launch nor traffic. vLLM changed this after v0.33.0 (#65206 shares
-        one table), so the graph is the v0.33.0 path.
+      * The native finalize (_finalize_chunk, muse_moe_runner.py:471-477) materialises an
+        fp32 (tokens x top_k x moe_hidden_size) intermediate, in chunks of at most 32M
+        elements (_FINALIZE_CHUNK_ELEMS, muse_moe_runner.py:182, 356-372); it runs only on
+        Blackwell at TP > 1 above 8192 tokens or where FlashInfer's TP finalize is
+        unavailable.
       * The final logit soft-cap (final_logit_softcapping) runs on the sampled rows'
         vocabulary-wide logits, which no node of a head can scope to sampled rows, so it
         is not priced.
-      * Under sequence-parallel MoE the gathered unpooler output (model.py:936-938) is
+      * Under sequence-parallel MoE the gathered unpooler output (model.py:1053-1055) is
         not stated; Muse runs data parallelism only on Blackwell's TRT-LLM experts.
     """
     def whole(v, key):
@@ -7537,7 +7537,7 @@ def handler_muse_spark(cfg, raw, model):
         raise DeriveError(f"{model}: top-{top_k} routing over {experts} experts")
     if int(pick(cfg, "num_shared_experts") or 0):
         raise DeriveError(f"{model}: a shared expert, which this architecture's MoE never "
-                          f"builds (model.py:373-470)")
+                          f"builds (model.py:407-511)")
     if not 0 < latent <= hidden:
         raise DeriveError(f"{model}: moe_hidden_size {latent} is not a narrowing of "
                           f"hidden_size {hidden}")
@@ -7559,14 +7559,17 @@ def handler_muse_spark(cfg, raw, model):
     act = DTYPE_WIDTHS[base]
     fp32 = DTYPE_WIDTHS["fp32"]
 
-    # Which layers build a RoPE cos/sin table (layer_rope_theta > 0, model.py:970-974). A
-    # config that states none builds one on every layer from its single rope_theta; this
-    # handler reads the per-layer vector the checkpoint states, and refuses a vector of the
-    # wrong length.
+    # Which layers rotate (layer_rope_theta > 0, model.py:1087-1091@3b3ffc97), and so which
+    # RoPE tables the target holds. A rotating target layer asks get_rope for an fp32 table
+    # keyed by its theta (MuseSparkAttention, model.py:1202-1211@3b3ffc97), and get_rope
+    # returns one table per key (_ROPE_DICT, rotary_embedding/__init__.py:27, 61-71@3b3ffc97),
+    # so the target holds one table per distinct positive theta, not one a layer. A config
+    # that states no vector rotates every layer at its single rope_theta; a vector of the
+    # wrong length is refused.
     rope_theta = cfg.get("layer_rope_theta")
     if rope_theta is not None and len(rope_theta) != layers:
         raise DeriveError(f"{model}: layer_rope_theta has {len(rope_theta)} entries for {layers} layers")
-    has_rope = [bool(rope_theta[i] > 0) if rope_theta is not None else True for i in range(layers)]
+    rope_tables = len({float(th) for th in rope_theta if th > 0}) if rope_theta is not None else 1
     max_positions = whole(require_key(cfg, "max_position_embeddings", model), "max_position_embeddings")
 
     # Which layers' experts the checkpoint quantizes. A layer the exclusion list names
@@ -7582,20 +7585,20 @@ def handler_muse_spark(cfg, raw, model):
         if expert_fmt is None:
             raise DeriveError(f"{model}: quant_algo {quant.get('quant_algo')!r}")
         # The list vLLM reads (exclude_modules here), matched as vLLM matches it, against
-        # the module names vLLM builds: MuseSpark1xForCausalLM's "model.layers.{i}" with
-        # the MoE at ".feed_forward" (model.py:1352-1357) and its FusedMoE at ".experts"
-        # (:597-605). The checkpoint's legacy modules_to_not_convert is not read. The
-        # Omni WeightsMapper, which vLLM applies to the list (model_loader/utils.py:379),
+        # the module names vLLM builds: MuseSparkForCausalLM's "model.layers.{i}" with
+        # the MoE at ".feed_forward" (model.py:1501-1506) and its FusedMoE at ".experts"
+        # (:672-680). The checkpoint's legacy modules_to_not_convert is not read. The
+        # Omni WeightsMapper, which vLLM applies to the list (model_loader/utils.py:384),
         # rewrites only "model.language_model." and "model.layers.N.mlp..." spellings
         # (common/omni.py:44-76@3b3ffc97), which the committed list does not use.
         excluded = modelopt_exclusions(quant)
         bf16_experts = {i for i in range(layers) if modelopt_excluded(
             f"model.layers.{i}.feed_forward.experts", excluded)}
         # The attention projections and lm_head take the quant config and are quantized
-        # unless the list names them (model.py:1062-1080; LlamaForCausalLM's
+        # unless the list names them (model.py:1179-1197; LlamaForCausalLM's
         # ParallelLMHead), and this handler prices them at the base width, so a list that
         # leaves them quantized is a layout it does not price. The router and the
-        # pooler/unpooler are built without a quant config (model.py:421-428, 450-463).
+        # pooler/unpooler are built without a quant config (model.py:467-474, 498-511).
         for what, where in (("attention", "model.layers.{}.self_attn.qkv_proj"),
                             ("attention", "model.layers.{}.self_attn.o_proj")):
             left = [i for i in range(layers)
@@ -7617,22 +7620,10 @@ def handler_muse_spark(cfg, raw, model):
         node = dict(norm(role), bytes_per_token=int(nbytes))
         return node
 
-    def rope_table(rope):
-        # The layer's own cos/sin buffer, fp32, head_dim wide (cos and sin halves), one row
-        # per position, replicated: 1,048,576 x 64 x 4 B = 256 MiB. The fused QK-norm and RoPE
-        # kernel that indexes it is the qk_norm_rope node's, so the table is resident only.
-        # This is vLLM v0.33.0's NVIDIA path; vllm-project/vllm#65206 (after v0.33.0) shares
-        # one table across the layers (get_rope), a release difference this graph does not
-        # state.
-        if not rope:
-            return []
-        return [{"op": "Gather", "role": "rope_cos_sin_cache", "rows": max_positions,
-                 "row_bytes": dh * fp32, "resident_only": True}]
-
-    def attention_nodes(win, rope):
+    def attention_nodes(win):
         # The target always projects Q, K, V and the output gate in one fused linear that
         # slices by head group and cannot replicate a KV head (use_o_gate is True off the
-        # drafter, model.py:977; MuseSpark1xQKVOGateParallelLinear asserts
+        # drafter, model.py:1094; MuseSparkQKVOGateParallelLinear asserts
         # total_num_kv_heads % tp_size == 0, common/layers.py:369-372@3b3ffc97).
         attn = {"op": "Attention", "holds_engine_kv": True, "kind": "swa" if win else "gqa", "n_q": nq,
                 "n_kv": nkv, "d_h": dh, "kv_heads_not_replicated": True}
@@ -7646,7 +7637,6 @@ def handler_muse_spark(cfg, raw, model):
             # QK-norm and RoPE read and write Q and K once, fused with the cache insert,
             # whose record the attention's cache accounts for.
             traffic("qk_norm_rope", 2 * (nq + nkv) * dh * act),
-            *rope_table(rope),
             attn,
             # The per-head output norm and its sigmoid gate: read the output and the gate,
             # write the gated output.
@@ -7684,21 +7674,17 @@ def handler_muse_spark(cfg, raw, model):
             gemm_at("routed_expert_up_proj", hidden, latent),
         ]
 
-    kinds, sequence, seen, rope_of = [], [], set(), {}
+    kinds, sequence, seen = [], [], set()
     for i, t in enumerate(attn_types):
         win = window if t == "sliding_attention" else None
         dtype = base if i in bf16_experts else expert_fmt
         kid = ("swa" if win else "full") + "_moe" + (
             "_" + base if expert_fmt and i in bf16_experts else "")
-        if kid in rope_of and rope_of[kid] != has_rope[i]:
-            raise DeriveError(f"{model}: layers of kind {kid} differ in whether they build a "
-                              f"RoPE table (layer {i}); one layer kind cannot price both")
-        rope_of[kid] = has_rope[i]
         sequence.append(kid)
         if kid in seen:
             continue
         seen.add(kid)
-        nodes = attention_nodes(win, has_rope[i]) + moe_nodes(dtype)
+        nodes = attention_nodes(win) + moe_nodes(dtype)
         kinds.append({"id": kid, "nodes": nodes, "edges": chain(nodes)})
 
     embed = {"op": "Gather", "role": "embed_tokens", "rows": vocab,
@@ -7715,12 +7701,19 @@ def handler_muse_spark(cfg, raw, model):
                                     "max_position_embeddings"),
             # What a pipeline stage hands the next: the fp32 residual stream alone, with
             # the residual folded into it and no separate residual tensor
-            # (_make_empty_intermediate_tensors, model.py:1639-1650; the send carries
-            # hidden_states and any captured aux states only, :1724-1731).
+            # (_make_empty_intermediate_tensors, model.py:1875-1886; the send carries
+            # hidden_states and any captured aux states only, :1959-1966).
             "pipeline_boundary_bytes_per_token": hidden * fp32,
         },
-        # A vocabulary-parallel lookup whose partials are all-reduced.
-        "embedding": [embed, collective("AllReduce", "embed_out")],
+        # A vocabulary-parallel lookup whose partials are all-reduced, then the target's
+        # shared RoPE tables: fp32, head_dim wide (cos and sin halves), one row a position,
+        # replicated, 1,048,576 x 64 x 4 B = 256 MiB each, one node holding every distinct
+        # theta's table. The fused QK-norm and RoPE kernel that indexes them is the
+        # qk_norm_rope node's, so they are resident only, stated once here for every
+        # rotating layer, because a layer-kind node must launch work of its own.
+        "embedding": [embed, collective("AllReduce", "embed_out")] + ([
+            {"op": "Gather", "role": "rope_cos_sin_cache", "rows": rope_tables * max_positions,
+             "row_bytes": dh * fp32, "resident_only": True}] if rope_tables else []),
         "head": head,
     }
     return kinds, compress(sequence), extras
@@ -7733,7 +7726,7 @@ def handler_muse_spark_dspark(cfg, raw, model):
 
     The graph is the drafter, and states itself as the speculator a kernel prices beside
     the target: num_hidden_layers dense Muse layers, each sliding-window only
-    (global_attn_cfg, model.py:1101-1108), that draft block_size tokens in ONE pass;
+    (global_attn_cfg, model.py:1226-1233@3b3ffc97), that draft block_size tokens in ONE pass;
     before it, the context stack over the target's scheduled tokens (the fc projection of
     the target's hidden states at target_layer_ids and its norm, then each layer's
     pre-norm and K/V projection and cache insert, _project_muse_context_kv and
@@ -7762,7 +7755,7 @@ def handler_muse_spark_dspark(cfg, raw, model):
     # The draft MLP's width is intermediate_size_mlp, which vLLM's config computes from
     # the multiplier and does not read from the file (int(ffn_dim_multiplier *
     # hidden_size), configs/muse_spark.py:252@3b3ffc97, default multiplier 1.0 at :116;
-    # LlamaMLP(intermediate_size=config.intermediate_size_mlp), model.py:1360-1366).
+    # LlamaMLP(intermediate_size=config.intermediate_size_mlp), model.py:1509-1515@3b3ffc97).
     mult = cfg.get("ffn_dim_multiplier", 1.0)
     if isinstance(mult, bool) or not isinstance(mult, (int, float)) or mult <= 0:
         raise DeriveError(f"{model}: ffn_dim_multiplier is {mult!r}")
@@ -7810,7 +7803,7 @@ def handler_muse_spark_dspark(cfg, raw, model):
                  "window": window, "kv_heads_not_replicated": True}
 
     # Each draft layer builds its own RotaryEmbedding, in every engine build (the draft path keeps
-    # it where vllm-project/vllm#65206 shares the target's, model.py MuseSpark1xAttention): a
+    # it where vLLM PR 65206 shares the target's, MuseSparkAttention, model.py:1212-1224@3b3ffc97): a
     # cos/sin table of max_position_embeddings rows by head_dim values, fp32 when the config
     # computes the outer product in fp32 and the activation width otherwise, replicated and
     # resident (inference-sim/blis-substrate#378). A draft layer that skips RoPE
