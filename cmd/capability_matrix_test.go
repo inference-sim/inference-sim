@@ -287,7 +287,7 @@ func TestCapabilityMatrix_Policies(t *testing.T) {
 		// Two 20000-token prompts at once: each smaller chunk adds a step and its fixed cost, so
 		// TTFT rises monotonically as the threshold falls (0 = no per-request threshold). A
 		// prompt alone in the scheduler takes the whole budget whatever the threshold
-		// (vllm/v1/core/sched/scheduler.py:611-626 at v0.31.0, vLLM #57951).
+		// (vllm/v1/core/sched/scheduler.py:809-815, 3405-3415@3b3ffc97, vLLM #57951).
 		var prev, lone float64
 		for i, threshold := range []string{"0", "2048", "512"} {
 			// The threshold is the scenario's engine.long_prefill_token_threshold (#2021 B6).

@@ -21,7 +21,7 @@ import (
 	"github.com/inference-sim/inference-sim/engines/vllm/internal/upstream"
 )
 
-// eosToken is tests/v1/core/utils.py:49@4ba787ec, which the GPU mock samples last.
+// eosToken is tests/v1/core/utils.py:54@3b3ffc97, which the GPU mock samples last.
 const eosToken = 50256
 
 // pageSize is the page size the CPU chunk size is rounded up to (oracle/run_offloading.py).
@@ -240,7 +240,7 @@ func configure(t *testing.T, sc scenario) setup {
 	var spec sched.Spec
 	if sp := c.Speculative; sp != nil {
 		spec = sched.ResolveSpec(sched.SpecOptions{Method: sp.Method, NumTokens: sp.NumTokens,
-			NextnPredictLayers: draftNextnLayers(t, sp.Draft)})
+			NextnPredictLayers: draftNextnLayers(t, sp.Draft), DraftModelType: draftModelType(t, sp.Draft)})
 	}
 	var layers []kv.Group
 	var groups []offloading.Group
@@ -261,17 +261,16 @@ func configure(t *testing.T, sc scenario) setup {
 		groups = []offloading.Group{{BlockSize: c.BlockSize}}
 	}
 	pp := max(c.PipelineParallelSize, 1)
-	v2 := c.UseV2ModelRunner || (c.Speculative != nil && c.Speculative.Method == "dspark")
 	queue := 1
 	if c.AsyncScheduling || pp > 1 {
-		queue = engine.MaxConcurrentBatches(pp, c.AsyncScheduling, v2)
+		queue = engine.MaxConcurrentBatches(pp, c.AsyncScheduling)
 	}
 	s, err := sched.New(sched.Config{KVTransfer: true, // the connector this test installs (kv_transfer_config)
 		MaxNumSeqs: c.MaxNumSeqs, MaxNumBatchedTokens: c.MaxNumBatchedTokens, BlockSize: c.BlockSize,
 		NumBlocks: c.NumBlocks, MaxModelLen: c.MaxModelLen, LongPrefillTokenThreshold: c.LongPrefillTokenThreshold,
 		EnableChunkedPrefill: chunked, Policy: sched.Policy(c.SchedulingPolicy), EnablePrefixCaching: caching,
 		ReserveFullSequence: true, Watermark: c.Watermark, Spec: spec, KVGroups: kv.ResolveGroups(layers, false),
-		Async: c.AsyncScheduling, DecodeStagger: pp, UseV2ModelRunner: v2, MaxConcurrentBatches: queue,
+		Async: c.AsyncScheduling, DecodeStagger: pp, MaxConcurrentBatches: queue, SkipIdleSteps: pp > 1, PipelineParallelSize: pp, PPMicrobatchMinTokens: 4096,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -298,6 +297,7 @@ func configure(t *testing.T, sc scenario) setup {
 			}
 			ncfg := nixl.Default()
 			ncfg.PrefillBackoff = nixl.Backoff(spec, false, false)
+			ncfg.HashBlockSize, ncfg.HashLookahead = s.KV.HashBlockSize(), s.HashLookahead()
 			if v, ok := ex["kv_recompute_threshold"].(float64); ok {
 				ncfg.RecomputeThreshold = int(v)
 			}
@@ -321,15 +321,9 @@ func configure(t *testing.T, sc scenario) setup {
 			perBlock := int64(2*c.BlockSize*heads*head*4) * int64(len(groups))
 			workers := max(c.TensorParallelSize, 1) * pp
 			out.chunks = offloading.NumChunks(int64(cpuBytes), perBlock, workers, bpc, pageSize)
-			eagle := make([]bool, s.KV.NumGroups())
-			if spec.EagleBlockDrop {
-				for g := range eagle {
-					eagle[g] = s.KV.GroupSpec(g).Eagle
-				}
-			}
 			out.off, err = offloading.New(offloading.Config{Groups: groups, BlocksPerChunk: bpc,
 				TokensPerHash: s.KV.HashBlockSize(), NumChunks: out.chunks, OffloadPromptOnly: promptOnly,
-				PrefixCaching: caching, Workers: workers, EagleGroups: eagle})
+				PrefixCaching: caching, Workers: workers})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -343,8 +337,16 @@ func configure(t *testing.T, sc scenario) setup {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// A MultiConnector is a KV consumer or producer when one of its children is: its own kv_role
+	// is not passed on, so only theirs count (KVTransferConfig._connector_roles,
+	// vllm/config/kv_transfer.py:151-168@3b3ffc97).
+	consumer, producer := false, false
+	for _, cc := range c.Connector.ExtraConfig.Connectors {
+		consumer = consumer || cc.KVRole == "kv_consumer" || cc.KVRole == "kv_both"
+		producer = producer || isProducer(cc.KVRole)
+	}
 	err = s.SetConnector(out.m, sched.ConnectorConfig{RecomputeLoadFailures: c.Connector.KVLoadFailurePolicy == "recompute",
-		Consumer: top == "kv_consumer" || top == "kv_both", Producer: isProducer(top)})
+		Consumer: consumer, Producer: producer})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1032,7 +1034,7 @@ func checkProvenance(t *testing.T, scenarioPath string, tr trace) {
 	p := tr.Provenance
 	for _, c := range []struct{ field, got, want string }{
 		{"scenario_sha256", p.ScenarioSHA256, hex.EncodeToString(sum[:])},
-		{"vllm_version", strings.SplitN(p.VLLMVersion, "+", 2)[0], upstream.OracleVersion},
+		{"vllm_version", p.VLLMVersion, upstream.OracleWheelVersion},
 		{"vllm_commit", p.VLLMCommit, upstream.OracleCommit},
 		{"mock_version", p.MockVersion, mocks.Version},
 	} {
@@ -1048,7 +1050,7 @@ func checkProvenance(t *testing.T, scenarioPath string, tr trace) {
 
 // TestMultiConnectorAgainstVLLM runs every MultiConnector scenario under
 // oracle/scenarios/multiconnector through core/sched with this package's wrapper over the NIXL
-// and offloading schedulers, and compares each step with the trace vLLM v0.32.0's own
+// and offloading schedulers, and compares each step with the trace vLLM 3b3ffc97's own
 // MultiConnector, NixlConnectorScheduler and OffloadingConnectorScheduler produced on its real
 // Scheduler (testdata/golden). The target is zero mismatches.
 func TestMultiConnectorAgainstVLLM(t *testing.T) {
@@ -1065,7 +1067,7 @@ func TestMultiConnectorAgainstVLLM(t *testing.T) {
 			readJSON(t, filepath.Join("testdata", "golden", name+".json"), &want)
 			checkProvenance(t, path, want)
 			if d := earliestDivergence(want, run(t, sc)); d != "" {
-				t.Fatalf("earliest divergence from vLLM v0.33.0: %s", d)
+				t.Fatalf("earliest divergence from vLLM 3b3ffc97: %s", d)
 			}
 		})
 	}
@@ -1094,7 +1096,7 @@ func TestMultiConnectorFuzzCorpusAgainstVLLM(t *testing.T) {
 		if d := earliestDivergence(want, run(t, sc)); d != "" {
 			mismatches++
 			if mismatches <= 20 {
-				t.Errorf("%s: earliest divergence from vLLM v0.33.0: %s", name, d)
+				t.Errorf("%s: earliest divergence from vLLM 3b3ffc97: %s", name, d)
 			}
 		}
 	}
@@ -1102,4 +1104,19 @@ func TestMultiConnectorFuzzCorpusAgainstVLLM(t *testing.T) {
 	if mismatches > 0 {
 		t.Fatalf("%d of %d fuzz scenarios differ from vLLM", mismatches, len(traces))
 	}
+}
+
+// draftModelType is a drafter checkpoint's model_type (oracle/drafts/<name>), "" for none: a
+// minimax_m3_mtp drafter is single-module MTP whatever its module count
+// (use_multi_module_mtp, vllm/config/speculative.py:2132-2146@3b3ffc97).
+func draftModelType(t *testing.T, draft string) string {
+	t.Helper()
+	if draft == "" {
+		return ""
+	}
+	var c struct {
+		ModelType string `json:"model_type"`
+	}
+	readJSON(t, filepath.Join("..", "..", "..", "oracle", "drafts", draft, "config.json"), &c)
+	return c.ModelType
 }

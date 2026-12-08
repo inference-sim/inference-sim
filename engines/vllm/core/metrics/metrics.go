@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright contributors to the vLLM project
-// Derived from vllm/v1/metrics/loggers.py at vLLM v0.34.0+0fda86a35419 (0fda86a35419c9c70dbfada224c838c10fbb62ad).
+// Derived from vllm/v1/metrics/loggers.py at vLLM v0.35.0+3b3ffc977c2a (3b3ffc977c2acdaebfd3b02ac61ad88584266408).
 // Also vllm/v1/metrics/stats.py (PrefixCacheStats, PromptTokenStats, PrefillStats,
 // IterationStats) and the PrefillStats bookkeeping of vllm/v1/core/sched/scheduler.py.
 
@@ -8,7 +8,7 @@
 // scheduler alone decides (class "exact" in oracle/metrics/manifest.json): request counts, KV
 // usage, prefix-cache queries and hits, preemptions, prompt and generation tokens, finished
 // requests by reason, and tokens per step. It reads what one engine step decided and keeps
-// each series as vLLM's PrometheusStatLogger.record does (loggers.py:1138-1330@4ba787ec).
+// each series as vLLM's PrometheusStatLogger.record does (loggers.py:1152-1344@3b3ffc97).
 //
 // Families that need time (latencies) or supplied inputs (spec-decode acceptance, transfer
 // durations) are not here: they are "derived" in the manifest and reported on the
@@ -33,18 +33,19 @@ type Admission struct {
 	// Preempted is whether the request was preempted before (num_preemptions > 0).
 	Preempted bool
 	// CacheLookup is whether a local prefix-cache lookup ran: prefix caching is on
-	// (prefix_cache_lookup_enabled, kv_cache_manager.py:251-253@4ba787ec). Only a lookup that
-	// ran is counted (record_prefix_cache_stats, :255-264), though the prompt is counted
+	// (prefix_cache_lookup_enabled, kv_cache_manager.py:260-262@3b3ffc97). Only a lookup that
+	// ran is counted (record_prefix_cache_stats, :304-313@3b3ffc97), though the prompt is counted
 	// either way.
 	CacheLookup bool
 	// External is num_external_computed_tokens: the tokens a KV connector supplied beyond the
-	// local hit, by a load that has finished or is still running (scheduler.py:1251-1257@4ba787ec).
+	// local hit, by a load that has finished or is still running (scheduler.py:1336-1342@3b3ffc97).
 	External int
 	// Connector is whether a KV connector is configured, so the admission also counts as a
-	// connector prefix-cache query (connector_prefix_cache_stats, scheduler.py:1476-1495).
+	// connector prefix-cache query (connector_prefix_cache_stats, sched/scheduler.py:1616-1635@3b3ffc97;
+	// a deferred async load records it when the load starts, sched/scheduler.py:3604-3615@3b3ffc97).
 	Connector bool
 	// ExternalBySource splits External by the CacheHitSource of the tier that supplied it
-	// (get_external_cache_hit_sources, scheduler.py:1494-1503@4ba787ec), by the label's value.
+	// (get_external_cache_hit_sources, scheduler.py:1623-1632@3b3ffc97), by the label's value.
 	ExternalBySource map[string]int
 }
 
@@ -58,10 +59,11 @@ type Finish struct {
 	// Preemptions is how many times the request was preempted.
 	Preemptions int
 	// MaxTokens is the request's max_tokens as the engine received it (SamplingParams
-	// .max_tokens, observed when non-zero, loggers.py:1339-1342@0fda86a3).
+	// .max_tokens, observed when non-zero, loggers.py:1339-1342@3b3ffc97).
 	MaxTokens int
 	// CachedTokens is the request's cached prompt tokens as its first output reported them
-	// (RequestState.num_cached_tokens, output_processor.py:793-797@0fda86a3); Model fills it.
+	// (RequestState.num_cached_tokens, observe_prefill, output_processor.py:280-287@3b3ffc97); Model
+	// fills it.
 	CachedTokens int
 }
 
@@ -86,7 +88,7 @@ type Step struct {
 	Finished []Finish
 	// Forgotten are the requests a client aborted (AsyncLLM.abort): the frontend drops the request
 	// state before any output carries the abort back (OutputProcessor.abort_requests,
-	// output_processor.py:552-613@5df63a72), so the request is in no finish-reason sample and
+	// output_processor.py:637-698@3b3ffc97), so the request is in no finish-reason sample and
 	// the events it held (a preemption, its prefill stats) are never counted. A request the
 	// engine itself ends (a pause in abort mode, a shutdown with no timeout) arrives instead as
 	// a Finished entry with Reason "abort", and is counted.
@@ -94,7 +96,7 @@ type Step struct {
 	// EngineAborts is the number of requests the engine itself aborted this step (each is also a
 	// Finished entry with reason "abort"). The frontend processes their abort outputs as an
 	// iteration of their own, before the step's batch (EngineCoreProc._send_abort_outputs,
-	// core.py:2132-2140@5df63a72).
+	// core.py:2678-2688@3b3ffc97).
 	EngineAborts int
 	// Drafts are the requests that verified drafts this step, in scheduled order. The counters
 	// they feed are SpecDecodingStats.observe_draft's (vllm/v1/spec_decode/metrics.py:41-49).
@@ -102,8 +104,9 @@ type Step struct {
 }
 
 // Draft is one request's verify step: the drafts it was scheduled and the drafts the target
-// accepted. A grammar-invalidated draft is not counted as proposed (make_spec_decoding_stats,
-// scheduler.py:3305-3322@4ba787ec); the caller passes the count net of those.
+// accepted. Proposed is the drafted count the model runner reports, which no longer nets out
+// grammar-invalidated drafts (num_drafted_tokens_per_req and make_spec_decoding_stats,
+// scheduler.py:2662-2668, 3805-3821@3b3ffc97; vLLM 157e42a762 #64156).
 type Draft struct {
 	Proposed, Accepted int
 }
@@ -123,11 +126,8 @@ type Model struct {
 	counters   map[string]float64
 	hists      map[string]*histogram
 	// pending is each admitted request's PrefillStats, set at its first admission and
-	// emitted with its first output token (scheduler.py:1251-1257, 2454-2458@4ba787ec).
+	// emitted with its first output token (scheduler.py:1336-1342, 2774-2778@3b3ffc97).
 	pending map[string]prefill
-	// preemptions are the PREEMPTED events each request holds until its next output takes
-	// them (scheduler.py:1838-1839, 2522@4ba787ec).
-	preemptions map[string]int
 	// cached is each request's cached prompt tokens from its first output, until it finishes.
 	cached map[string]int
 }
@@ -142,11 +142,11 @@ type histogram struct {
 }
 
 // finishReasons are FinishReason's strings, every one of which vLLM pre-registers at zero
-// (loggers.py:833-840@0fda86a3; vllm/v1/engine/__init__.py:69-91@0fda86a3).
+// (loggers.py:833-840@3b3ffc97; vllm/v1/engine/__init__.py:77-99@3b3ffc97).
 var finishReasons = []string{"stop", "length", "abort", "error", "repetition"}
 
 // promptSources and hitSources are PromptTokenStats.ALL_SOURCES and CacheHitSource
-// (vllm/v1/metrics/stats.py; vllm/v1/metrics/cache_hit_source.py:18-24@0fda86a3).
+// (vllm/v1/metrics/stats.py; vllm/v1/metrics/cache_hit_source.py:18-24@3b3ffc97).
 var (
 	promptSources = []string{"local_compute", "local_cache_hit", "external_kv_transfer"}
 	hitSources    = []string{"device", "host", "p2p", "disk", "external_unspecified"}
@@ -156,7 +156,7 @@ var (
 // whose bounds are given.
 func New(hists []Bucketed) *Model {
 	m := &Model{gauges: map[string]float64{}, counters: map[string]float64{},
-		hists: map[string]*histogram{}, pending: map[string]prefill{}, preemptions: map[string]int{}, cached: map[string]int{}}
+		hists: map[string]*histogram{}, pending: map[string]prefill{}, cached: map[string]int{}}
 	for _, g := range []string{"vllm:num_requests_running", "vllm:num_requests_waiting", "vllm:kv_cache_usage_perc",
 		"vllm:num_requests_waiting_by_reason{reason=capacity}", "vllm:num_requests_waiting_by_reason{reason=deferred}"} {
 		m.gauges[g] = 0
@@ -184,8 +184,9 @@ func New(hists []Bucketed) *Model {
 
 // WithSpeculation registers the speculative-decoding counters, at zero, for a pool that drafts
 // numSpecTokens tokens a step: the three totals and one accepted-tokens counter for each draft
-// position (SpecDecodingProm.__init__, vllm/v1/spec_decode/metrics.py:200-258@4ba787ec). A pool
-// without speculation registers none of them.
+// position (SpecDecodingProm.__init__, vllm/v1/spec_decode/metrics.py:218-305@3b3ffc97). A pool
+// without speculation registers none of them. The pin's verified-token families
+// (vllm:spec_decode_num_verified_tokens and _per_pos, :255, 292@3b3ffc97) are not registered.
 func (m *Model) WithSpeculation(numSpecTokens int) *Model {
 	m.specTokens = numSpecTokens
 	for _, c := range []string{"vllm:spec_decode_num_drafts_total", "vllm:spec_decode_num_draft_tokens_total",
@@ -201,16 +202,16 @@ func (m *Model) WithSpeculation(numSpecTokens int) *Model {
 // Step records one engine step: its scheduler stats, then the iteration stats its outputs
 // carry, in the order PrometheusStatLogger.record applies them.
 func (m *Model) Step(s Step) {
-	// SchedulerStats (loggers.py:1146-1177@4ba787ec).
+	// SchedulerStats (loggers.py:1160-1189@3b3ffc97).
 	m.gauges["vllm:num_requests_running"] = float64(s.Running)
 	m.gauges["vllm:num_requests_waiting"] = float64(s.Waiting)
 	m.gauges["vllm:num_requests_waiting_by_reason{reason=capacity}"] = float64(s.Waiting - s.Deferred)
 	m.gauges["vllm:num_requests_waiting_by_reason{reason=deferred}"] = float64(s.Deferred)
 	m.gauges["vllm:kv_cache_usage_perc"] = s.KVUsage
 	for _, a := range s.Admitted {
-		// record_prefix_cache_stats at admission (scheduler.py:1508-1511): a preempted
+		// record_prefix_cache_stats at admission (sched/scheduler.py:1637-1641@3b3ffc97): a preempted
 		// request's lookup goes to preempted_*, which no vllm:* family exports
-		// (PrefixCacheStats.record, stats.py:136-145@4ba787ec).
+		// (PrefixCacheStats.record, stats.py:137-146@3b3ffc97).
 		if a.Preempted {
 			continue
 		}
@@ -220,7 +221,7 @@ func (m *Model) Step(s Step) {
 			m.counters["vllm:prompt_tokens_cached_by_source_total{source=device}"] += float64(a.LocalHit)
 		}
 		// The connector's prefix-cache query at admission: the tokens the local hit left, of which
-		// the connector supplied External (scheduler.py:1476-1495@4ba787ec).
+		// the connector supplied External (sched/scheduler.py:1616-1635@3b3ffc97).
 		if a.Connector && a.PromptTokens-a.LocalHit != 0 {
 			m.counters["vllm:external_prefix_cache_queries_total"] += float64(a.PromptTokens - a.LocalHit)
 			m.counters["vllm:external_prefix_cache_hits_total"] += float64(a.External)
@@ -228,30 +229,14 @@ func (m *Model) Step(s Step) {
 				m.counters["vllm:prompt_tokens_cached_by_source_total{source="+src+"}"] += float64(a.ExternalBySource[src])
 			}
 		}
-		// PrefillStats.set at the first admission (scheduler.py:1251-1257@4ba787ec): a request
+		// PrefillStats.set at the first admission (scheduler.py:1336-1342@3b3ffc97): a request
 		// not preempted before is being admitted for the first time.
 		m.pending[a.ID] = prefill{prompt: a.PromptTokens, localHit: a.LocalHit, external: a.External}
 	}
-	// IterationStats (loggers.py:1259-1330@4ba787ec), built from the step's outputs. A
-	// preemption is an event on the request, which the request's next emitted output carries
-	// to the frontend; IterationStats counts it there (stats.py:578-581@4ba787ec).
-	for _, id := range s.Preempted {
-		m.preemptions[id]++
-	}
-	// The counter adds integers, so the order of the requests does not matter, and a request
-	// named twice adds its preemptions once (the entry is deleted when read).
-	if len(m.preemptions) > 0 {
-		for id, n := range s.Emitted {
-			if n > 0 {
-				m.counters["vllm:num_preemptions_total"] += float64(m.preemptions[id])
-				delete(m.preemptions, id)
-			}
-		}
-		for _, f := range s.Finished {
-			m.counters["vllm:num_preemptions_total"] += float64(m.preemptions[f.ID])
-			delete(m.preemptions, f.ID)
-		}
-	}
+	// The scheduler counts each preemption when it happens (_num_preempted_reqs, sched/scheduler.py:1997@3b3ffc97
+	// @3b3ffc97) and reports the step's count in its SchedulerStats (make_stats, :3783), which
+	// increments vllm:num_preemptions (loggers.py:1160-1163@3b3ffc97, 2be71b1831 #65317).
+	m.counters["vllm:num_preemptions_total"] += float64(len(s.Preempted))
 	computed := 0
 	for _, id := range s.FirstTokens {
 		// The first output carries the request's PrefillStats (PromptTokenStats.update_from_output).
@@ -261,7 +246,7 @@ func (m *Model) Step(s Step) {
 		}
 		delete(m.pending, id)
 		// PromptTokenStats.update_from_output: the tokens skipped are the local hit and the
-		// external ones (stats.py:426-460@4ba787ec).
+		// external ones (stats.py:452-486@3b3ffc97).
 		cached := p.localHit + p.external
 		m.cached[id] = cached
 		m.counters["vllm:prompt_tokens_total"] += float64(p.prompt)
@@ -301,7 +286,6 @@ func (m *Model) Step(s Step) {
 	}
 	for _, id := range s.Forgotten {
 		delete(m.pending, id)
-		delete(m.preemptions, id)
 		delete(m.cached, id)
 	}
 	for _, f := range s.Finished {
@@ -309,7 +293,7 @@ func (m *Model) Step(s Step) {
 		delete(m.cached, f.ID)
 		m.counters["vllm:request_success_total{finished_reason="+f.Reason+"}"]++
 		m.observe("vllm:request_prompt_tokens", float64(f.PromptTokens))
-		// The prompt tokens computed rather than cached (loggers.py:1312-1318@4ba787ec): the
+		// The prompt tokens computed rather than cached (loggers.py:1326-1332@3b3ffc97): the
 		// first-admission cache hit the request's PrefillStats recorded.
 		m.observe("vllm:request_prefill_kv_computed_tokens", float64(f.PromptTokens-max(f.CachedTokens, 0)))
 		m.observe("vllm:request_generation_tokens", float64(f.GenerationTokens))

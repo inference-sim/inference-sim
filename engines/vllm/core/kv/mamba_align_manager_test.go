@@ -68,7 +68,7 @@ func TestManagerMambaAlign_HybridHitDeferredThenAdmitted(t *testing.T) {
 }
 
 // A Mamba group that stops short of a longer full-attention hit reports the gap as the shared
-// prefix boundary (kv_cache_coordinator.py:922-930, kv_cache_manager.py:313-321): r1 cached
+// prefix boundary (kv_cache_coordinator.py:804-811@3b3ffc97, kv_cache_manager.py:369-377@3b3ffc97): r1 cached
 // three full blocks but only the last Mamba state, so a request that may use 11 tokens finds
 // 8 tokens in the full-attention group, no state in the Mamba group, hit 0, boundary 8.
 func TestManagerMambaAlign_SharedPrefixBoundaryIsTheLongestSingleGroupHit(t *testing.T) {
@@ -107,7 +107,7 @@ func TestManagerMambaAlign_MambaOnlyDecode(t *testing.T) {
 		t.Errorf("table after crossing = %q, want nhbbb", got)
 	}
 	free := m.Pool.NumFree()
-	m.RemoveSkipped("r", 9)
+	m.RemoveSkipped("r", 9, -1)
 	if got := shape(m.GroupBlocks(0, "r")); got != "nnbbb" || m.Pool.NumFree() != free+1 {
 		t.Errorf("after RemoveSkipped(9): table %q, free %d (was %d); want nnbbb and one more free", got, m.Pool.NumFree(), free)
 	}

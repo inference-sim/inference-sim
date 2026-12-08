@@ -32,7 +32,7 @@ func streamRun(t *testing.T, interval int) ([]*Request, *EngineDriver) {
 	return reqs, d
 }
 
-// vLLM's rule (output_processor.py:324-343@5df63a72): the first output at once, then a group each
+// vLLM's rule (output_processor.py:406-425@3b3ffc97): the first output at once, then a group each
 // time stream_interval tokens have accumulated, and the rest at the finish. A request alone with
 // 25 tokens at interval 10 is sent 1, then 10 (tokens 2-11), 10 (12-21) and 4 (22-25): after the
 // first token, three client ITL entries, each the steps since the last send plus the group's

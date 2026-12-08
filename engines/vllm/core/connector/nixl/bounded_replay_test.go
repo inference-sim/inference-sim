@@ -19,7 +19,7 @@ const flashBlock = 128
 
 // storeLoad is a connector that moves blocks as a prefix-cache store does: it restores no
 // bounded-replay window, which vLLM's default get_loaded_kv_cache_group_ids states
-// (kv_connector/v1/base.py:505-515@4ba787ec).
+// (kv_connector/v1/base.py:597-607@3b3ffc97).
 type storeLoad struct{ *Scheduler }
 
 func (storeLoad) LoadedGroups(_ *sched.Request, _ []int) []int { return nil }
@@ -51,6 +51,7 @@ func flashSched(t *testing.T, consumer bool, wrap func(*Scheduler) sched.Connect
 	}
 	cfg := Default()
 	cfg.PrefillBackoff = Backoff(sched.Spec{}, false, s.KV.PrefixReplayTokens() > 0)
+	cfg.HashBlockSize, cfg.HashLookahead = s.KV.HashBlockSize(), s.HashLookahead()
 	for g := 0; g < s.KV.NumGroups(); g++ {
 		grp := Group{BlockSize: s.KV.GroupBlockSize(g)}
 		if gs := s.KV.GroupSpec(g); gs.Kind == kv.SlidingWindow || gs.Kind == kv.SlidingWindowMLA {
@@ -102,7 +103,7 @@ func pullThrough(t *testing.T, s *sched.Scheduler, conn *Scheduler, prompt int) 
 // NIXL restores every group's blocks of the request's own prompt, the bounded-replay windows
 // included, so the decoder replays nothing: it loads all the prompt but the one token the
 // prefiller's backoff left (the prefiller does not compute the last token of a prompt under
-// bounded replay, nixl/base_scheduler.py:385-400@4ba787ec), and computes that token alone.
+// bounded replay, nixl/base_scheduler.py:459-474@3b3ffc97), and computes that token alone.
 func TestDecoderBesideBoundedReplayLoadsThePromptAndReplaysNothing(t *testing.T) {
 	for _, prompt := range []int{456, 300, 100} {
 		s, conn := flashSched(t, true, nil)
@@ -269,7 +270,7 @@ func (n noLoadedGroups) FinishedAllGroups(r *sched.Request, ids [][]int) bool {
 func (n noLoadedGroups) ConnectorModels() sched.Capabilities { return n.s.ConnectorModels() }
 
 // A Mamba group's exchange keeps the one running-state block: the speculative scratch slots behind
-// it are dropped (clip_ssm_state_blocks, kv_connector/utils.py:89-96), and a table holding fewer
+// it are dropped (clip_ssm_state_blocks, kv_connector/utils.py:94-101@3b3ffc97), and a table holding fewer
 // blocks than the scratch count still keeps its last. Other groups clip as before.
 func TestAMambaGroupExchangesItsOneStateBlock(t *testing.T) {
 	cfg := Config{Groups: []Group{{BlockSize: 16}, {BlockSize: 16, SSM: true, SpecBlocks: 2}}}

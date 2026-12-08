@@ -1,0 +1,318 @@
+kind: ModelGraph
+name: ergo-bf16
+derived_from:
+  format: hf_config_json
+  path: config.json
+  sha256: f57d7aae41634f1348aa973799d6309adbf6a3073ea2999b1618c805c86c243b
+  deriver_version: 1
+global:
+  hidden_size: 8192
+  vocab_size: 262144
+  tie_word_embeddings: false
+  weight_dtype: bf16
+  architecture: ErgoForCausalLM
+  positions:
+    length_keys:
+      max_position_embeddings: 1048576
+    model_type: ergo
+layer_kinds:
+- id: swa_dense
+  nodes:
+  - op: GEMM
+    role: qkv_proj
+    n: 10240
+    k: 8192
+  - op: Elementwise
+    role: qk_norm_rope
+    bytes_per_token: 36864
+  - op: Attention
+    holds_engine_kv: true
+    kind: swa
+    n_q: 64
+    n_kv: 8
+    d_h: 128
+    window: 512
+  - op: GEMM
+    role: o_proj
+    n: 8192
+    k: 8192
+  - op: AllReduce
+    role: attn_out
+  - op: Elementwise
+    role: post_attn_norm
+    bytes_per_token: 98304
+  - op: GEMM
+    role: mlp_up
+    n: 32768
+    k: 8192
+  - op: Elementwise
+    role: mlp_act
+    bytes_per_token: 131072
+  - op: GEMM
+    role: mlp_down
+    n: 8192
+    k: 32768
+  - op: AllReduce
+    role: mlp_out
+  - op: Elementwise
+    role: post_ffn_norm
+    bytes_per_token: 98304
+  edges:
+  - - 0
+    - 1
+  - - 1
+    - 2
+  - - 2
+    - 3
+  - - 3
+    - 4
+  - - 4
+    - 5
+  - - 5
+    - 6
+  - - 6
+    - 7
+  - - 7
+    - 8
+  - - 8
+    - 9
+  - - 9
+    - 10
+- id: swa_moe
+  nodes:
+  - op: GEMM
+    role: qkv_proj
+    n: 10240
+    k: 8192
+  - op: Elementwise
+    role: qk_norm_rope
+    bytes_per_token: 36864
+  - op: Attention
+    holds_engine_kv: true
+    kind: swa
+    n_q: 64
+    n_kv: 8
+    d_h: 128
+    window: 512
+  - op: GEMM
+    role: o_proj
+    n: 8192
+    k: 8192
+  - op: AllReduce
+    role: attn_out
+  - op: Elementwise
+    role: post_attn_norm
+    bytes_per_token: 98304
+  - op: GEMM
+    role: shared_up
+    n: 8192
+    k: 8192
+  - op: Elementwise
+    role: shared_act
+    bytes_per_token: 32768
+  - op: GEMM
+    role: shared_down
+    n: 8192
+    k: 8192
+  - op: AllReduce
+    role: shared_out
+  - op: GEMM
+    role: router
+    n: 256
+    k: 8192
+    weight_dtype: bf16
+  - op: GroupedGEMM
+    shared: false
+    role: experts
+    n: 4096
+    k: 8192
+    experts: 256
+    top_k: 8
+    ungated: true
+  - op: All2All
+    role: moe_dispatch_combine
+  - op: AllReduce
+    role: moe_route_rows
+    bytes_per_token: 147456
+  - op: Elementwise
+    role: post_expert_norm
+    bytes_per_token: 147456
+  - op: AllReduce
+    role: moe_combine
+    bytes_per_token: 16384
+  - op: Elementwise
+    role: post_ffn_norm
+    bytes_per_token: 114688
+  edges:
+  - - 0
+    - 1
+  - - 1
+    - 2
+  - - 2
+    - 3
+  - - 3
+    - 4
+  - - 4
+    - 5
+  - - 5
+    - 6
+  - - 6
+    - 7
+  - - 7
+    - 8
+  - - 8
+    - 9
+  - - 9
+    - 10
+  - - 10
+    - 11
+  - - 11
+    - 12
+  - - 12
+    - 13
+  - - 13
+    - 14
+  - - 14
+    - 15
+  - - 15
+    - 16
+- id: full_moe
+  nodes:
+  - op: GEMM
+    role: qkv_proj
+    n: 10240
+    k: 8192
+  - op: Elementwise
+    role: qk_norm_rope
+    bytes_per_token: 36864
+  - op: Attention
+    holds_engine_kv: true
+    kind: gqa
+    n_q: 64
+    n_kv: 8
+    d_h: 128
+  - op: GEMM
+    role: o_proj
+    n: 8192
+    k: 8192
+  - op: AllReduce
+    role: attn_out
+  - op: Elementwise
+    role: post_attn_norm
+    bytes_per_token: 98304
+  - op: GEMM
+    role: shared_up
+    n: 8192
+    k: 8192
+  - op: Elementwise
+    role: shared_act
+    bytes_per_token: 32768
+  - op: GEMM
+    role: shared_down
+    n: 8192
+    k: 8192
+  - op: AllReduce
+    role: shared_out
+  - op: GEMM
+    role: router
+    n: 256
+    k: 8192
+    weight_dtype: bf16
+  - op: GroupedGEMM
+    shared: false
+    role: experts
+    n: 4096
+    k: 8192
+    experts: 256
+    top_k: 8
+    ungated: true
+  - op: All2All
+    role: moe_dispatch_combine
+  - op: AllReduce
+    role: moe_route_rows
+    bytes_per_token: 147456
+  - op: Elementwise
+    role: post_expert_norm
+    bytes_per_token: 147456
+  - op: AllReduce
+    role: moe_combine
+    bytes_per_token: 16384
+  - op: Elementwise
+    role: post_ffn_norm
+    bytes_per_token: 114688
+  edges:
+  - - 0
+    - 1
+  - - 1
+    - 2
+  - - 2
+    - 3
+  - - 3
+    - 4
+  - - 4
+    - 5
+  - - 5
+    - 6
+  - - 6
+    - 7
+  - - 7
+    - 8
+  - - 8
+    - 9
+  - - 9
+    - 10
+  - - 10
+    - 11
+  - - 11
+    - 12
+  - - 12
+    - 13
+  - - 13
+    - 14
+  - - 14
+    - 15
+  - - 15
+    - 16
+stack:
+  prologue:
+  - swa_dense
+  pattern:
+  - swa_moe
+  - swa_moe
+  - full_moe
+  - swa_moe
+  repeat: 15
+  epilogue:
+  - swa_moe
+  - swa_moe
+  - full_moe
+embedding:
+- op: Gather
+  role: embed_tokens
+  rows: 262144
+  row_bytes: 32768
+  rows_per_token: 1
+  out_bytes_per_token: 32768
+  shard: rows
+- op: AllReduce
+  role: embed_out
+  bytes_per_token: 32768
+- op: Elementwise
+  role: input_norm
+  bytes_per_token: 49152
+- op: Gather
+  role: expert_output_norm_scale
+  rows: 16128
+  row_bytes: 32768
+  resident_only: true
+- op: Gather
+  role: rope_cos_sin_cache
+  rows: 1048576
+  row_bytes: 512
+  resident_only: true
+head:
+- op: GEMM
+  role: lm_head
+  n: 262144
+  k: 8192
+  weight_dtype: bf16

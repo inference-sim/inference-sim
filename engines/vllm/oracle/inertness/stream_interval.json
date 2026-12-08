@@ -1,7 +1,7 @@
 {
  "field": "stream_interval",
- "release": "v0.33.0 4ba787ec9959e566d3b587a796dff07673324da5",
- "claim": "The engine (scheduler, KV cache, engine core, cost model) makes no decision from stream_interval. It sets how many new tokens the front end groups into one delivery to the client: in the Python front end the OutputProcessor (vllm/v1/engine/output_processor.py:379-395@4ba787ec), in the Rust front end the per-request output channel (rust/src/engine-core-client/src/client/output_channel.rs:65-74@4ba787ec), whose source says the engine core ignores the value (rust/src/engine-core-client/src/protocol/sampling.rs:166-168@4ba787ec). Scope of the evidence. The read scan (readers) is of Python. The Rust front end reads the setting too (rust/src/cmd/src/cli.rs:300-301, rust/src/llm/src/lib.rs:99-104, rust/src/engine-core-client/src/client.rs:639-646 and the files named_in lists): those reads are listed by file and reviewed, and the harness does not run Rust. named_in lists every file of vllm/ and rust/ (tests excluded for rust) that names the field at all, and the check fails when the tree names it anywhere else, so no file of the engine (vllm/v1/core, vllm/v1/engine/core.py, the workers) reads it. What the runs show: the scheduler traces, the whole resolved scheduler, cache, parallel and compilation config except the field itself, and the requests the OutputProcessor hands back to the engine core to abort are identical at every probe. The delivery to the client differs (frontend_effect_differs), as it should. output_processor.py:300-302, the request's own interval, runs only for the one scripted request that states 4. What this does not give. The simulator's delivery stage does not read stream_interval yet (inference-sim#2035 is open). The field is inert for the engine, and is not G1-eligible until that stage reads it: a recorded point that states 20 or 32 is simulated without the grouping its client saw (inter-token latency and chunk timing).",
+ "release": "0.35.0+3b3ffc977c2a 3b3ffc977c2acdaebfd3b02ac61ad88584266408",
+ "claim": "The engine (scheduler, KV cache, engine core, cost model) makes no decision from stream_interval. It sets how many new tokens the front end groups into one delivery to the client: in the Python front end the OutputProcessor (vllm/v1/engine/output_processor.py:406-425@3b3ffc97), in the Rust front end the per-request output channel (rust/src/engine-core-client/src/client/output_channel.rs:66-98@3b3ffc97), whose source says the engine core ignores the value (rust/src/engine-core-client/src/protocol/sampling.rs:165-169@3b3ffc97). Scope of the evidence. The read scan (readers) is of Python. The Rust front end reads the setting too (rust/src/cmd/src/cli.rs:491-492 and 1276, rust/src/llm/src/lib.rs:226-227 and 316-321, rust/src/engine-core-client/src/client.rs:816-823 and the files named_in lists; at 3b3ffc97 three more name it, each the request's own stream_interval in the front end: rust/src/remote-llm/src/lib.rs:237-240 refuses it for a remote gRPC worker, rust/src/server/src/grpc/convert.rs:101-105 copies it from a gRPC request (refusing 0), and rust/src/server/src/error.rs:646-660 is test code after its #[cfg(test)] line (251)): those reads are listed by file and reviewed, and the harness does not run Rust. named_in lists every file of vllm/ and rust/ (tests excluded for rust) that names the field at all, and the check fails when the tree names it anywhere else, so no file of the engine (vllm/v1/core, vllm/v1/engine/core.py, the workers) reads it. What the runs show: the scheduler traces, the whole resolved scheduler, cache, parallel and compilation config except the field itself, and the requests the OutputProcessor hands back to the engine core to abort are identical at every probe. The delivery to the client differs (frontend_effect_differs), as it should. output_processor.py:325-327, the request's own interval, runs only for the one scripted request that states 4. What this does not give. The simulator's delivery stage does not read stream_interval yet (inference-sim#2035 is open). The field is inert for the engine, and is not G1-eligible until that stage reads it: a recorded point that states 20 or 32 is simulated without the grouping its client saw (inter-token latency and chunk timing).",
  "probes": [
   {
    "label": "default (1: every token is delivered)",
@@ -207,14 +207,14 @@
  ],
  "readers": [
   {
-   "at": "vllm/engine/arg_utils.py:2682",
+   "at": "vllm/engine/arg_utils.py:2756",
    "disposition": {
     "kind": "run",
     "run": "config"
    }
   },
   {
-   "at": "vllm/v1/engine/async_llm.py:183",
+   "at": "vllm/v1/engine/async_llm.py:197",
    "disposition": {
     "kind": "pass_through",
     "callee": "OutputProcessor",
@@ -222,7 +222,7 @@
    }
   },
   {
-   "at": "vllm/v1/engine/llm_engine.py:107",
+   "at": "vllm/v1/engine/llm_engine.py:120",
    "disposition": {
     "kind": "pass_through",
     "callee": "OutputProcessor",
@@ -230,7 +230,7 @@
    }
   },
   {
-   "at": "vllm/v1/engine/output_processor.py:245",
+   "at": "vllm/v1/engine/output_processor.py:252",
    "reviewed": true,
    "expr": "self.stream_interval = stream_interval",
    "disposition": {
@@ -239,7 +239,7 @@
    }
   },
   {
-   "at": "vllm/v1/engine/output_processor.py:302",
+   "at": "vllm/v1/engine/output_processor.py:327",
    "reviewed": true,
    "expr": "stream_interval = max(sampling_params.stream_interval, stream_interval)",
    "disposition": {
@@ -248,7 +248,7 @@
    }
   },
   {
-   "at": "vllm/v1/engine/output_processor.py:345",
+   "at": "vllm/v1/engine/output_processor.py:370",
    "reviewed": true,
    "expr": "stream_interval=stream_interval,",
    "disposition": {
@@ -258,7 +258,7 @@
    }
   },
   {
-   "at": "vllm/v1/engine/output_processor.py:379",
+   "at": "vllm/v1/engine/output_processor.py:406",
    "reviewed": true,
    "expr": "if self.stream_interval > 1:",
    "disposition": {
@@ -267,7 +267,7 @@
    }
   },
   {
-   "at": "vllm/v1/engine/output_processor.py:390",
+   "at": "vllm/v1/engine/output_processor.py:417",
    "reviewed": true,
    "expr": ">= self.stream_interval",
    "disposition": {
@@ -276,7 +276,7 @@
    }
   },
   {
-   "at": "vllm/v1/engine/output_processor.py:565",
+   "at": "vllm/v1/engine/output_processor.py:603",
    "reviewed": true,
    "expr": "self.stream_interval = stream_interval",
    "disposition": {
@@ -285,7 +285,7 @@
    }
   },
   {
-   "at": "vllm/v1/engine/output_processor.py:685",
+   "at": "vllm/v1/engine/output_processor.py:723",
    "reviewed": true,
    "expr": "stream_interval=self.stream_interval,",
    "disposition": {
@@ -316,8 +316,11 @@
    "rust/src/engine-core-client/src/protocol/sampling.rs",
    "rust/src/llm/src/lib.rs",
    "rust/src/llm/src/output.rs",
+   "rust/src/remote-llm/src/lib.rs",
    "rust/src/server/examples/external_engine_openai_qwen.rs",
    "rust/src/server/src/config.rs",
+   "rust/src/server/src/error.rs",
+   "rust/src/server/src/grpc/convert.rs",
    "rust/src/server/src/lib.rs",
    "rust/src/server/src/routes/openai/chat_completions/convert.rs",
    "rust/src/server/src/routes/openai/chat_completions/types.rs",
@@ -336,10 +339,10 @@
   "core/kernelmodel/kernelmodel.go"
  ],
  "result": {
-  "vllm_commit": "v0.33.0 4ba787ec9959e566d3b587a796dff07673324da5",
+  "vllm_commit": "0.35.0+3b3ffc977c2a 3b3ffc977c2acdaebfd3b02ac61ad88584266408",
   "problems": [],
   "named_in": {
-   "rust": 18,
+   "rust": 21,
    "vllm": 8
   },
   "runs": {
@@ -353,9 +356,9 @@
    },
    "config": {
     "decisions": {
-     "default (1: every token is delivered)": "3a5ff2fb321e4f6a17e16bbccc377f9ca1432bbef3fbccd81852b699cf852906",
-     "20 (580 InferenceX points)": "3a5ff2fb321e4f6a17e16bbccc377f9ca1432bbef3fbccd81852b699cf852906",
-     "32 (186 points)": "3a5ff2fb321e4f6a17e16bbccc377f9ca1432bbef3fbccd81852b699cf852906"
+     "default (1: every token is delivered)": "df738dad2f3060ded28f63b8ce1b2f346bf9a84ea53f287c98ce7d4be692b6e3",
+     "20 (580 InferenceX points)": "df738dad2f3060ded28f63b8ce1b2f346bf9a84ea53f287c98ce7d4be692b6e3",
+     "32 (186 points)": "df738dad2f3060ded28f63b8ce1b2f346bf9a84ea53f287c98ce7d4be692b6e3"
     },
     "identical": true,
     "compared_sections": [
@@ -369,19 +372,19 @@
       "scheduler_config.max_num_seqs": 128,
       "scheduler_config.max_num_batched_tokens": 2048,
       "scheduler_config.enable_chunked_prefill": true,
-      "cache_config.block_size": 16
+      "cache_config.block_size": 64
      },
      "20 (580 InferenceX points)": {
       "scheduler_config.max_num_seqs": 128,
       "scheduler_config.max_num_batched_tokens": 2048,
       "scheduler_config.enable_chunked_prefill": true,
-      "cache_config.block_size": 16
+      "cache_config.block_size": 64
      },
      "32 (186 points)": {
       "scheduler_config.max_num_seqs": 128,
       "scheduler_config.max_num_batched_tokens": 2048,
       "scheduler_config.enable_chunked_prefill": true,
-      "cache_config.block_size": 16
+      "cache_config.block_size": 64
      }
     },
     "echo": {
@@ -407,61 +410,61 @@
   },
   "readers": [
    {
-    "at": "vllm/engine/arg_utils.py:2682",
+    "at": "vllm/engine/arg_utils.py:2756",
     "disposition": "run",
     "ran_in": [
      "config"
     ]
    },
    {
-    "at": "vllm/v1/engine/async_llm.py:183",
+    "at": "vllm/v1/engine/async_llm.py:197",
     "disposition": "pass_through"
    },
    {
-    "at": "vllm/v1/engine/llm_engine.py:107",
+    "at": "vllm/v1/engine/llm_engine.py:120",
     "disposition": "pass_through"
    },
    {
-    "at": "vllm/v1/engine/output_processor.py:245",
+    "at": "vllm/v1/engine/output_processor.py:252",
     "disposition": "run",
     "ran_in": [
      "outputproc"
     ]
    },
    {
-    "at": "vllm/v1/engine/output_processor.py:302",
+    "at": "vllm/v1/engine/output_processor.py:327",
     "disposition": "run",
     "ran_in": [
      "outputproc"
     ]
    },
    {
-    "at": "vllm/v1/engine/output_processor.py:345",
+    "at": "vllm/v1/engine/output_processor.py:370",
     "disposition": "pass_through"
    },
    {
-    "at": "vllm/v1/engine/output_processor.py:379",
+    "at": "vllm/v1/engine/output_processor.py:406",
     "disposition": "run",
     "ran_in": [
      "outputproc"
     ]
    },
    {
-    "at": "vllm/v1/engine/output_processor.py:390",
+    "at": "vllm/v1/engine/output_processor.py:417",
     "disposition": "run",
     "ran_in": [
      "outputproc"
     ]
    },
    {
-    "at": "vllm/v1/engine/output_processor.py:565",
+    "at": "vllm/v1/engine/output_processor.py:603",
     "disposition": "run",
     "ran_in": [
      "outputproc"
     ]
    },
    {
-    "at": "vllm/v1/engine/output_processor.py:685",
+    "at": "vllm/v1/engine/output_processor.py:723",
     "disposition": "pass_through"
    }
   ],

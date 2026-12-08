@@ -173,11 +173,11 @@ type GlobalShape struct {
 	// Zero means vLLM's standard pair, hidden_states and residual, each one hidden-width
 	// activation: 2 x hidden_size x 2 bytes a token
 	// (make_empty_intermediate_tensors_factory(["hidden_states", "residual"], ...),
-	// vllm/model_executor/models/llama.py:399-401 at v0.32.0). A model that sends
+	// vllm/model_executor/models/llama.py:399-401@3b3ffc97). A model that sends
 	// something else states it: Muse Spark folds its residual into one fp32 stream and
 	// sends that alone, so a boundary moves 4 x hidden_size bytes a token
-	// (_make_empty_intermediate_tensors, vllm/models/muse_spark/nvidia/model.py:1639-1650
-	// at vllm-project/vllm 0f6b2619). Auxiliary hidden states a drafter reads
+	// (_make_empty_intermediate_tensors,
+	// vllm/models/muse_spark/nvidia/model.py:1875-1886@3b3ffc97). Auxiliary hidden states a drafter reads
 	// (Speculator.AuxHiddenStateLayers) are not part of this figure.
 	PipelineBoundaryBytesPerToken int `yaml:"pipeline_boundary_bytes_per_token,omitempty"`
 }
@@ -305,10 +305,11 @@ type Speculator struct {
 	// NumSpec is the draft length the checkpoint defaults to: the value vLLM gives
 	// num_speculative_tokens when a deployment states none (n_predict for an MTP draft,
 	// num_mtp_modules for MiniMax-M3; block_size or dspark_block_size for DSpark;
-	// vllm/config/speculative.py:1479-1492@v0.32.0). It is not a limit and not the draft layer
+	// resolve_num_speculative_tokens, vllm/v1/worker/gpu/spec_decode/speculator_config.py:343-359@3b3ffc97,
+	// dspark/config.py:130-137@3b3ffc97 and vllm/config/speculative.py:1322,1333@3b3ffc97). It is not a limit and not the draft layer
 	// count: DeepSeek-V4.1's DSpark drafts dspark_block_size = 5 tokens through
 	// num_nextn_predict_layers = 3 layers. A method with no default (eagle, eagle3, dflash,
-	// draft_model: the engine refuses a deployment that states none, speculative.py:1502-1507)
+	// draft_model: the engine refuses a deployment that states none, speculative.py:1990-1995@3b3ffc97)
 	// states 1, the least a deployment can state. One entry states a count its configuration
 	// does not: Kimi-K3's DSpark drafter states 7, the model card's, where vLLM refuses a
 	// deployment that states none. A deployment's own count replaces it, and
@@ -359,22 +360,21 @@ type Speculator struct {
 	// set_aux_hidden_state_layers receives them. An EAGLE3, DFlash or dense-DSpark
 	// drafter's configuration states its target_layer_ids one lower, and the engine adds
 	// one (get_eagle3_aux_layers_from_config,
-	// vllm/v1/worker/gpu/spec_decode/eagle/eagle3_utils.py:98-135 at v0.32.0).
+	// vllm/v1/worker/gpu/spec_decode/eagle/eagle3_utils.py:47-84@3b3ffc97).
 	//
 	// Under pipeline parallelism a captured state travels with the intermediate tensors
 	// from the stage that captures it to the last stage, where the drafter runs: each
 	// boundary carries every state captured upstream of it (pack_local_aux_hidden_states
-	// and collect_remote_aux_hidden_states, vllm/model_executor/models/interfaces.py:
-	// 1569-1645; relay_aux_hidden_states, vllm/v1/worker/gpu/pp_utils.py:102-123).
+	// and aux_hidden_state_slot_keys, vllm/model_executor/models/interfaces.py:1738-1772@3b3ffc97;
+	// relay_aux_hidden_states, vllm/v1/worker/gpu/pp_utils.py:144-166@3b3ffc97).
 	// Absent means the drafter reads none. Each id is in [0, target layers], and the
 	// list is strictly increasing.
 	AuxHiddenStateLayers []int `yaml:"aux_hidden_state_layers,omitempty"`
 	// AuxHiddenStateBytesPerToken is one captured state's bytes a token. Zero means one
 	// hidden-width activation, which is what a model that carries hidden_states and
-	// residual apart captures (their sum, _maybe_add_hidden_state, interfaces.py:
-	// 1600-1611). A target whose residual stream is wider states it: Muse Spark captures
-	// its fp32 stream, 4 x hidden_size bytes (vllm/models/muse_spark/nvidia/
-	// model.py:1705-1722 at vllm-project/vllm 0f6b2619). Only with AuxHiddenStateLayers.
+	// residual apart captures (their sum, _maybe_add_hidden_state, interfaces.py:1719-1736@3b3ffc97). A target whose residual stream is wider states it: Muse Spark captures
+	// its fp32 stream, 4 x hidden_size bytes
+	// (vllm/models/muse_spark/nvidia/model.py:1940-1957@3b3ffc97). Only with AuxHiddenStateLayers.
 	AuxHiddenStateBytesPerToken int `yaml:"aux_hidden_state_bytes_per_token,omitempty"`
 	// SharesTargetHead says the drafter ships no LM head and reads its target's: the
 	// engine loads a head into the draft only when the checkpoint holds one
@@ -492,6 +492,15 @@ type Node struct {
 	// changes both the expert FLOP count and the all-to-all volume, which is why it
 	// is a node parameter rather than a global one.
 	LatentSize int `yaml:"latent_size,omitempty"`
+	// Ungated, on a GroupedGEMM node, says each expert is two matrices, an up projection of N
+	// rows and a down projection back, around an activation of one input (ReLU squared), where
+	// a gated expert holds a third, the gate, and its activation multiplies two inputs. So an
+	// ungated expert holds 2 N K weights and does 2 N K multiply-adds a routed token, against
+	// 3 N K for a gated one. Absent means gated, the meaning every graph had before the field
+	// existed. Ergo's routed experts are ungated: FusedMoEFactory(activation="relu2_no_mul"),
+	// vllm/models/ergo/nvidia/moe.py:143-166 at vllm-project/vllm 3b3ffc97, whose checkpoint
+	// names up_proj and down_proj and no gate (ckpt_names, :157).
+	Ungated bool `yaml:"ungated,omitempty"`
 
 	// Attention.
 	//
@@ -516,8 +525,8 @@ type Node struct {
 	// DeepSeek-V3 and Kimi-K2.5) and the value width (v_head_dim, 128). d_h is the cache width
 	// (kv_lora_rank + qk_rope_head_dim), the width of the absorbed form decode runs in; vLLM
 	// prefills a latent layer by expanding the latents through kv_b_proj and attending at these
-	// widths (MLACommonImpl.forward_mha, vllm/model_executor/layers/attention/mla_attention.py,
-	// at v0.33.0). A consumer that prices prefill attention by the cache width charges
+	// widths (MLACommonBaseImpl.forward_mha,
+	// vllm/model_executor/layers/attention/mla_attention.py:3541-3570@3b3ffc97). A consumer that prices prefill attention by the cache width charges
 	// d_h / ((qk + v) / 2) times the work (3.6 for DeepSeek-V3). Both are set, or neither: absent
 	// means the consumer has no prefill widths and prices prefill at d_h, as before. Only an mla
 	// node states them; sparse_mla runs another kernel.
@@ -543,12 +552,11 @@ type Node struct {
 	// KVHeadsNotReplicated, on an Attention node, says its projection cannot replicate a KV
 	// head across tensor-parallel ranks: the tensor-parallel width must divide n_kv. vLLM's
 	// standard QKV projection replicates a head over ranks when tp exceeds n_kv
-	// (QKVParallelLinear num_kv_head_replicas, vllm/model_executor/layers/linear.py:1050-1058
-	// at v0.32.0), so a deployment at tp 32 over 16 KV heads starts; a fused projection that
+	// (QKVParallelLinear num_kv_head_replicas,
+	// vllm/model_executor/layers/linear.py:1147-1155@3b3ffc97), so a deployment at tp 32 over 16 KV heads starts; a fused projection that
 	// slices by head group does not, and the engine asserts n_kv % tp == 0 at load. Muse
 	// Spark's fused [Q, K, V, O-gate] projection is one ("KV-head padding is not supported",
-	// MuseSpark1xQKVOGateParallelLinear, vllm/models/muse_spark/common/layers.py:339-371 at
-	// vllm-project/vllm 0f6b2619). Absent means the standard projection.
+	// MuseSparkQKVOGateParallelLinear, vllm/models/muse_spark/common/layers.py:340-374@3b3ffc97). Absent means the standard projection.
 	KVHeadsNotReplicated bool `yaml:"kv_heads_not_replicated,omitempty"`
 	// Sinks, on an Attention node, says the checkpoint holds one learned logit a query head (its
 	// attention sinks) that joins every softmax denominator of the layer and adds no value row: the

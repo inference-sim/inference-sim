@@ -61,6 +61,12 @@ var notVisibleCases = []struct {
 	{"secondary tier from a module path", "kv_connector_extra_config.secondary_tiers[].module_path",
 		offloadWith(tiering + ", secondary_tiers: [{type: MyTier, module_path: my_pkg.tier}]"),
 		"kv_offload.secondary_tiers[0].module_path", "my_pkg.tier"},
+	{"FS backend from a module path", "kv_connector_extra_config.fs_backend_module_path (fs_backend names the class)",
+		offloadWith(", spec: FSOffloadingSpec, fs_backend: MyBackend, fs_backend_module_path: my_pkg.fs"),
+		"kv_offload.fs_backend_module_path", "my_pkg.fs"},
+	{"FS backend from a module path, in the MultiConnector child", "",
+		childWith(", spec_name: FSOffloadingSpec, fs_backend: MyBackend, fs_backend_module_path: my_pkg.fs"),
+		"kv_transfer.kv_connector_extra_config.connectors[1].kv_connector_extra_config.fs_backend_module_path", "my_pkg.fs"},
 	{"a secondary tier no release registers", "",
 		offloadWith(tiering + ", secondary_tiers: [{type: MyTier}]"), "kv_offload.secondary_tiers[0].type", "MyTier"},
 	{"eviction policy from a module path", "kv_connector_extra_config.cache_policy_module_path",
@@ -82,12 +88,6 @@ var notVisibleCases = []struct {
 		"kv_events_config: {enable_kv_cache_events: true, publisher: kafka}\n", "kv_events_config.publisher", "kafka"},
 	{"scheduler class from a qualified name", "scheduler_config.scheduler_cls",
 		"scheduler_cls: my_pkg.MyScheduler\n", "scheduler_cls", "my_pkg.MyScheduler"},
-	{"custom_class proposer", "speculative_config.method custom_class (speculative_config.model as a module path)",
-		"speculative_config: {method: custom_class, num_speculative_tokens: 2, model: my_pkg.Proposer}\n",
-		"speculative_config.model", "my_pkg.Proposer"},
-	{"custom_class inferred from a dotted model", "",
-		"speculative_config: {num_speculative_tokens: 2, model: my_pkg.Proposer}\n",
-		"speculative_config.model", "my_pkg.Proposer"},
 }
 
 // refusedByStrictParsing are the path-loaded components whose setting the engine block has no key
@@ -95,8 +95,24 @@ var notVisibleCases = []struct {
 // TestAPathLoaderTheBlockHasNoKeyForIsRefusedByStrictParsing runs. Each is a surface.json item.
 var refusedByStrictParsing = map[string]string{
 	// SpeculatorConfig.speculator_class, a qualified name a speculator registered through
-	// register_speculative_method supplies (vllm/v1/worker/gpu/spec_decode/__init__.py:36@0fda86a3).
+	// register_speculative_method supplies (vllm/v1/worker/gpu/spec_decode/__init__.py:36@3b3ffc97).
 	"speculative_config.speculator_config.speculator_class (qualified name)": "speculator_config",
+}
+
+// custom_class is not a speculative method at the pin: vLLM aac1b2a4f3 removed the module-path
+// proposer and SpeculativeConfig._is_custom_proposer_path, and a custom method is one a plugin
+// registers with register_speculative_method (vllm/config/speculative.py:1519-1527,
+// vllm/v1/worker/gpu/spec_decode/speculator_config.py:397-430@3b3ffc97). The block is refused as a
+// method the release does not accept, not as code loaded from a module path.
+func TestCustomClassIsNotASpeculativeMethod(t *testing.T) {
+	_, err := build(t, "speculative_config: {method: custom_class, num_speculative_tokens: 2, model: my_pkg.Proposer}\n")()
+	if err == nil || !strings.Contains(err.Error(), "custom_class") {
+		t.Fatalf("err %v, want a refusal naming custom_class", err)
+	}
+	var nv *CodeNotVisibleError
+	if errors.As(err, &nv) {
+		t.Errorf("refused as code_not_visible (%v); custom_class loads no module path at the pin", err)
+	}
 }
 
 func TestAPathLoaderTheBlockHasNoKeyForIsRefusedByStrictParsing(t *testing.T) {
@@ -150,8 +166,8 @@ func TestAPathVLLMDoesNotReadIsNotCodeNotVisible(t *testing.T) {
 	}
 }
 
-// The kvcr and example tiers are registered in-tree (vllm/v1/kv_offload/tiering/factory.py:146-174
-// @5df63a72); like fs, obj and p2p they are refused by type as not modelled, not as code BLIS lacks.
+// The kvcr and example tiers are registered in-tree (vllm/v1/kv_offload/tiering/factory.py:146-174@3b3ffc97
+// @3b3ffc97); like fs, obj and p2p they are refused by type as not modelled, not as code BLIS lacks.
 func TestEveryRegisteredSecondaryTierIsRefusedByItsType(t *testing.T) {
 	// The tiers the engine builds are the ones surface.json marks modelled; every other is refused.
 	for _, it := range surfaceItems(t, "secondary_tier") {
@@ -248,5 +264,32 @@ func TestTheRegisteredNamesAreTheSurfaceList(t *testing.T) {
 		if !slices.Equal(got, want) {
 			t.Errorf("%s: the engine takes %v as in-tree, surface.json lists %v", c.category, got, want)
 		}
+	}
+}
+
+// PrefillBenchConnector and FSOffloadingSpec are registered in-tree at vLLM 3b3ffc97
+// (kv_connector/factory.py:256-260@3b3ffc97, kv_offload/factory.py:71-73@3b3ffc97), so they are not code BLIS
+// lacks; the engine does not model them and refuses each by name (surface.json: refused, #2640 and
+// #2889). fs_backend_module_path beside the registered gds backend loads nothing.
+func TestTheRegisteredComponentsTheEngineDoesNotBuildAreRefusedByName(t *testing.T) {
+	for _, c := range []struct{ name, block, want string }{
+		{"PrefillBenchConnector", "kv_transfer: {connector: PrefillBenchConnector, kv_role: kv_producer}\n", `"PrefillBenchConnector" is not modelled`},
+		{"FSOffloadingSpec", offloadWith(", spec: FSOffloadingSpec"), `"FSOffloadingSpec" is not modelled`},
+		{"FSOffloadingSpec, gds beside a module path", offloadWith(", spec: FSOffloadingSpec, fs_backend: gds, fs_backend_module_path: my_pkg.fs"),
+			"issues/2889"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			_, err := build(t, c.block)()
+			if err == nil {
+				t.Fatal("built, want refused")
+			}
+			var nv *CodeNotVisibleError
+			if errors.As(err, &nv) {
+				t.Fatalf("refused as code_not_visible, want not modelled: %v", err)
+			}
+			if !strings.Contains(err.Error(), c.want) {
+				t.Errorf("refusal %v does not contain %q", err, c.want)
+			}
+		})
 	}
 }

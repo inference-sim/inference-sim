@@ -12,7 +12,7 @@ import (
 
 // The first pass of an EAGLE3 drafter runs its layers and its token lookup over every token the
 // target scheduled that step, on the target's batch shape (vllm/v1/worker/gpu/spec_decode/
-// target_dependent_ar/speculator.py, _prefill :432-478 and its call :232-295 at v0.32.0); only
+// target_dependent_ar/speculator.py, _prefill :339-389 and its call :237-246@3b3ffc97); only
 // the later K - 1 passes run one row per request. priceDraft used to charge every pass at one
 // row per request, so a step with a drafter that schedules more than one token a request was
 // priced without that work and nothing in the price said so.
@@ -26,7 +26,8 @@ func passesOf(in Inputs, rows plan.FirstPassRows, reqs plan.PassRequests) Inputs
 
 // eagle3Kernel is the kernel for a MiniMax-M3 target speculating with a named EAGLE3 head at
 // the given draft length, the engine model stating that its first pass processes every
-// scheduled token and that the head and later passes run for every request (vLLM v0.32.0).
+// scheduled token and that the head and later passes run for every request (vLLM at 3b3ffc97,
+// target_dependent_ar/speculator.py:103-270@3b3ffc97).
 func eagle3Kernel(t *testing.T, d *load.Data, target, drafter, chip string, n int) *Kernel {
 	t.Helper()
 	k := mustKernel(t, withNamedDrafter(t, d, target, drafter, chip, n))

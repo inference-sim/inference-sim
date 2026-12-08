@@ -15,7 +15,7 @@ const valid = `{
   "kind": "FieldList",
   "engine": {
     "kind": "vllm",
-    "version": "0.32.0"
+    "version": "0.35.0"
   },
   "fields": [
     {
@@ -101,7 +101,7 @@ func TestAValidListParsesAndMarshalsToItsOwnBytes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(l.Fields) != 4 || l.Engine != (Engine{Kind: "vllm", Version: "0.32.0"}) {
+	if len(l.Fields) != 4 || l.Engine != (Engine{Kind: "vllm", Version: "0.35.0"}) {
 		t.Fatalf("parsed %+v", l)
 	}
 	if got := l.Fields[1].Estimation.Setting["max_num_seqs"]; got != json.Number("256") {
@@ -155,7 +155,7 @@ func TestEveryMalformedListIsRefusedNamingWhatIsWrong(t *testing.T) {
 			[]string{"unknown key \"extra\"", "the top level"}},
 		{"key differing only in case", edit(t, `"kind": "FieldList",`, `"Kind": "FieldList",`),
 			[]string{"unknown key \"Kind\""}},
-		{"unknown engine key", edit(t, `"version": "0.32.0"`, `"version": "0.32.0", "commit": "x"`),
+		{"unknown engine key", edit(t, `"version": "0.35.0"`, `"version": "0.35.0", "commit": "x"`),
 			[]string{"engine", "unknown key \"commit\""}},
 		{"unknown field key", edit(t, `"name": "max_num_seqs",
       "source": "config",`, `"name": "max_num_seqs",
@@ -178,12 +178,12 @@ func TestEveryMalformedListIsRefusedNamingWhatIsWrong(t *testing.T) {
 			[]string{"outside the range"}},
 		{"a non-finite number", edit(t, `"max_num_seqs": 256`, `"max_num_seqs": NaN`),
 			[]string{"invalid character"}},
-		{"wrong type", edit(t, `"version": "0.32.0"`, `"version": 32`), []string{"version"}},
+		{"wrong type", edit(t, `"version": "0.35.0"`, `"version": 32`), []string{"version"}},
 
 		// The validator.
 		{"wrong kind", edit(t, `"kind": "FieldList"`, `"kind": "Fields"`), []string{"kind", "must be \"FieldList\""}},
 		{"no engine kind", edit(t, `"kind": "vllm",`, `"kind": "",`), []string{"engine.kind", "required"}},
-		{"no engine version", edit(t, `"version": "0.32.0"`, `"version": ""`), []string{"engine.version", "required"}},
+		{"no engine version", edit(t, `"version": "0.35.0"`, `"version": ""`), []string{"engine.version", "required"}},
 		{"empty name", edit(t, `"name": "VLLM_USE_V2_MODEL_RUNNER"`, `"name": ""`), []string{"fields[0].name", "required"}},
 		{"unknown source", edit(t, `"source": "env",
       "status": "inert_unproven"`, `"source": "cli",
@@ -260,7 +260,7 @@ func TestValidateReportsEveryProblem(t *testing.T) {
 func ExampleParse() {
 	l, err := Parse([]byte(`{
   "kind": "FieldList",
-  "engine": {"kind": "vllm", "version": "0.32.0"},
+  "engine": {"kind": "vllm", "version": "0.35.0"},
   "fields": [
     {"name": "max_num_seqs", "source": "config", "status": "modelled",
      "evidence": {"traces": ["oracle/traces/t2-basic.json"]},

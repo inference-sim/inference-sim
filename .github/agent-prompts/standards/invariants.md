@@ -131,7 +131,7 @@ Two guard tests keep that arrangement honest. `TestINV1_HelperMatchesRegistry` d
 
 **Verification:** State machine assertions in request processing code.
 
-**Preemption edge (running -> queued):** as vLLM v0.31.0's `_preempt_request` (`sched/scheduler.py:1538-1580`), a preempted request frees its blocks and its computed tokens return to 0, but the output it emitted stands: it resumes as one prefill of prompt and output (`Request.PrefillEnd`; vLLM schedules `num_tokens - num_computed_tokens`, `:1084`), whose step samples its next token. Its TTFT is its first prefill's, its inter-token history is kept and the resumed token's interval runs from its last token. `TestSimulator_PreemptionKeepsOutputAndResumesInOnePrefill` (`sim`).
+**Preemption edge (running -> queued):** as vLLM's `_preempt_request` (`sched/scheduler.py:1956-2001` at 3b3ffc97), a preempted request frees its blocks and its computed tokens return to 0, but the output it emitted stands: it resumes as one prefill of prompt and output (`Request.PrefillEnd`; vLLM schedules `num_tokens - num_computed_tokens`, `:1411`), whose step samples its next token. Its TTFT is its first prefill's, its inter-token history is kept and the resumed token's interval runs from its last token. `TestSimulator_PreemptionKeepsOutputAndResumesInOnePrefill` (`sim`).
 
 **The state machine at client granularity (SIM-8).** `sim.FateLedger` holds each request's lifecycle: created, arrived, ended. A created request may only end `not_started`; an arrived one may end in any other fate (completed; dropped, with a reason; timed out; in flight or queued at the horizon); an ended one has no edge. The edge table is `validLifecycleEdges` (`sim/fate.go`), tested by `TestFateLedger_TransitionTable`. A request identifier is never reused within a run (`TestFateLedger_IDReuseFails`). The engine-side states above (queued, running, waiting for remote KV) are the states of a request on one engine; a P/D request's stages are states of its sub-requests, each with an edge to an end state. Code that ends a request writes its fate before the gateway, a session driver or a hook is told.
 
@@ -300,8 +300,8 @@ the catalog or the registry. This is design §3.3 at the CLI. Three clauses:
    Deployment file) on both `blis run` and `blis replay`; omitting it is refused. No flag
    restates the model, the hardware or the tensor-parallel width.
 
-**Status at this commit:** clauses 1, 2 and 3 hold, except that the v0.33.0 engine refuses a
-run with an overlay (`--catalog-overlay` or `--registry-overlay`) until it reads overlays.
+**Status at this commit:** clauses 1, 2 and 3 hold, except that the vLLM engine refuses a
+run with an overlay (`engines/vllm/vllmengine/vllmengine.go:182`) (`--catalog-overlay` or `--registry-overlay`) until it reads overlays.
 
 **Why this tier:** like INV-9 and INV-A2 this constrains *what the code may do* rather than
 describing simulation state. A run that writes a catalog entry can leave that run's output
@@ -354,7 +354,7 @@ Scoped to one subsystem or one optional feature. Outside that subsystem they are
 
 #### INV-K3: A Sequence's Bounded State Is Held on Demand and Gated at Admission
 
-**Statement:** After every allocation a request holds exactly `SequenceState.Hold(computed, inFlight)` blocks for its bounded per-sequence state -- window rings, compressor and indexer state, bounded recurrent state -- where `computed` is its tokens computed before the step and `inFlight` those scheduled in it: the kernel's `SequenceBoundedBytesAt` in whole pool blocks (blis-latency-kernel#46/#56). That is vLLM's on-demand hold: `allocate_slots` allocates a window group's blocks for the scheduled tokens after `remove_skipped_blocks` frees those the window has passed (`single_type_kv_cache_manager.py:178-238, 687-725, 1153-1175` at v0.31.0), so the hold grows through a prefill chunk and settles at the steady `SequenceFixedBytes` while decoding; a shrink frees its blocks before any are taken. The admission cap (`SequenceAdmissionBytes`, `max_admission_blocks_per_request`) is only a gate: a request's first allocation is refused unless its whole prompt and its state at `SequenceState.Gate(prompt)` = each window group at `min(cdiv(prompt), cap)` are free (`full_sequence_must_fit`, `kv_cache_manager.py:517-534`, `single_type_kv_cache_manager.py:216-229`). State blocks hold no tokens or hash, are freed with the request, and are counted in INV-4. A model whose kernel reports no bounded per-sequence state has no `SequenceState`, no gate, and byte-identical output.
+**Statement:** After every allocation a request holds exactly `SequenceState.Hold(computed, inFlight)` blocks for its bounded per-sequence state -- window rings, compressor and indexer state, bounded recurrent state -- where `computed` is its tokens computed before the step and `inFlight` those scheduled in it: the kernel's `SequenceBoundedBytesAt` in whole pool blocks (blis-latency-kernel#46/#56). That is vLLM's on-demand hold: `allocate_slots` allocates a window group's blocks for the scheduled tokens after `remove_skipped_blocks` frees those the window has passed (`single_type_kv_cache_manager.py:287-347, 816-854, 1311-1333` at 3b3ffc97), so the hold grows through a prefill chunk and settles at the steady `SequenceFixedBytes` while decoding; a shrink frees its blocks before any are taken. The admission cap (`SequenceAdmissionBytes`, `max_admission_blocks_per_request`) is only a gate: a request's first allocation is refused unless its whole prompt and its state at `SequenceState.Gate(prompt)` = each window group at `min(cdiv(prompt), cap)` are free (`full_sequence_must_fit`, `kv_cache_manager.py:580-601`, `single_type_kv_cache_manager.py:326-338`). State blocks hold no tokens or hash, are freed with the request, and are counted in INV-4. A model whose kernel reports no bounded per-sequence state has no `SequenceState`, no gate, and byte-identical output.
 
 **Enforced:** the engine's KV cache manager (`engines/vllm/core/kv/manager.go`: `AllocateSlots`, `RemoveSkipped`, `Free`), which allocates a window or state group's blocks for the scheduled tokens and frees those the window has passed, and the scheduler's admission (`engines/vllm/core/sched/scheduler.go`); the figures it works from (the hold, the fixed term and the admission cap) are `engines/vllm/core/kernelmodel` `Settings.SequenceState`.
 
@@ -362,7 +362,7 @@ Scoped to one subsystem or one optional feature. Outside that subsystem they are
 
 #### INV-K4: A Speculating Request Holds Its Verify Width and Lookahead
 
-**Statement:** On a speculating instance (`K > 0`), after any allocation a request holds `max(blocks held before, token blocks, ceil(min(end + L, max_model_len) / block))` token and spare blocks besides its INV-K3 state blocks, where `end` is its computed tokens plus everything scheduled this step and `L` is vLLM's `num_lookahead_tokens` for the method (vLLM v0.31.0 `allocate_slots`, `num_tokens_need_slot`, `kv_cache_manager.py:536-538`; a running request's slots are never handed back, `single_type_kv_cache_manager.py:223-228`); a speculating decode schedules and debits `1 + K` of `max_num_batched_tokens` (fewer only when the budget or `max_model_len` leaves less), never less than it advances; every scheduled request also debits the drafter's `max_num_new_slots_for_drafting` from the input budget (`stepBudget`, scheduler.py:682, 825-826, 1073, 1313-1314); a preemption returns what the victim debited, draft slots included. Progress is still the accepted count (INV-K2). A run without speculation reserves nothing extra and is byte-identical.
+**Statement:** On a speculating instance (`K > 0`), after any allocation a request holds `max(blocks held before, token blocks, ceil(min(end + L, max_model_len) / block))` token and spare blocks besides its INV-K3 state blocks, where `end` is its computed tokens plus everything scheduled this step and `L` is vLLM's `num_lookahead_tokens` for the method (vLLM `allocate_slots`, `num_tokens_need_slot`, `kv_cache_manager.py:604-606` at 3b3ffc97; a running request's slots are never handed back, `single_type_kv_cache_manager.py:332-337`); a speculating decode schedules and debits `1 + K` of `max_num_batched_tokens` (fewer only when the budget or `max_model_len` leaves less), never less than it advances; every scheduled request also debits the drafter's `max_num_new_slots_for_drafting` from the input budget (`stepBudget`, scheduler.py:857, 1040-1041, 1400, 1697-1698); a preemption returns what the victim debited, draft slots included. Progress is still the accepted count (INV-K2). A run without speculation reserves nothing extra and is byte-identical.
 
 **Enforced:** the speculative reservation in the engine's scheduler (`engines/vllm/core/sched/spec.go`: `Lookahead`, `PrefillLookahead`) and KV cache manager (`engines/vllm/core/kv/manager.go`, `AllocateSlots`), which hand a request its verify width and lookahead slots as vLLM's `allocate_slots` does; the engine build (`cmd/engine_build.go`) hands the `SpeculativeConfig` to the engine.
 
@@ -378,11 +378,11 @@ Scoped to one subsystem or one optional feature. Outside that subsystem they are
 - *Stores.* A store offers only whole chunks of the offloadable (prompt-clamped) range.
 - *b = 1* is block-granular offload, byte-identical to the pre-chunk mechanism.
 
-vLLM v0.31.0 sources:
-- `offloading/scheduler.py:418-436` (`update_offload_keys`);
-- `:448-479` (`storable_chunks`);
-- `:818-821`, `:841`, `:888-891` (lookup start and "less than a chunk" skip);
-- `kv_offload/cpu/spec.py:108-121` (chunk sizing).
+vLLM sources at 3b3ffc97:
+- `offloading/state.py:257-300` (`_ChunkKeys`, one key per chunk of the request's block hashes);
+- `:408-420` (`storable_chunks`);
+- `offloading/scheduler.py:699-702`, `:722`, `:768-771` (lookup start and "less than a chunk" skip);
+- `kv_offload/cpu/spec.py:185-215` (chunk sizing).
 
 **Enforced:** the engine's offloading connector (`engines/vllm/core/connector/offloading`: `offloading.go`, `cpu.go`), which keys, sizes, stores and loads whole chunks as vLLM's offloading scheduler does; `engines/vllm/core/build` `SizeOffloadBlocks` sizes the block and refuses a tier that cannot hold one chunk (at the CLI, run, replay and per P/D pool).
 
@@ -390,7 +390,7 @@ vLLM v0.31.0 sources:
 
 #### INV-K7: A CPU-Tier Hit Waits for Its Load
 
-**Statement:** A new prefill admission whose prefix is CPU-resident is not scheduled until its CPU->GPU load lands: the load moves the blocks of its loadable chunks not already on the GPU, is priced by the kernel at the catalog `cpu_dram` device and the host link (`TierTime`, the slower binds), and starts no earlier than the previous load ends, so a hit waits at least `bytes / host-device bandwidth`. The request is admitted on the first step at or after the load lands; other requests are scheduled meanwhile, and its chunks stay pinned until then. vLLM v0.31.0 reports every offload hit as an async load (`offloading/scheduler.py:1036-1094`), holds the request in `WAITING_FOR_REMOTE_KVS` (`scheduler.py:1258-1275`, `3052-3106`), and chains the copies on the handler's streams (`kv_offload/cpu/gpu_worker.py:676-752`). **The load holds its GPU blocks from its start:** as vLLM's async-load admission (`sched/scheduler.py:1177-1220`), the request takes the blocks of its GPU hit and of every token the load brings when the load starts -- no new tokens, no lookahead, the full-sequence gate, and refused (stopping the admission loop) unless the in-flight prefills' remaining blocks and one speculative step each stay free (`reserved_blocks`, `:1194-1205`, `3003-3036`); the blocks are cached only when the load lands (`:3052-3085`); requests holding blocks are drained ahead of the waiting queue (`kv_holding_waiting`, `:887`, `1343`), and a landed one is scheduled from the prefix its load computed with no new lookup (`:1041-1048`); one that leaves frees its blocks. A store without a `CPULoadTime` keeps the same-step reload and is byte-identical.
+**Statement:** A new prefill admission whose prefix is CPU-resident is not scheduled until its CPU->GPU load lands: the load moves the blocks of its loadable chunks not already on the GPU, is priced by the kernel at the catalog `cpu_dram` device and the host link (`TierTime`, the slower binds), and starts no earlier than the previous load ends, so a hit waits at least `bytes / host-device bandwidth`. The request is admitted on the first step at or after the load lands; other requests are scheduled meanwhile, and its chunks stay pinned until then. vLLM reports every offload hit as an async load while `sync_load_budget_bytes` is 0, its default (`offloading/scheduler.py:1034-1112`, `:1195-1210`, `offloading/state.py:108` at 3b3ffc97; BLIS refuses a non-zero budget), holds the request in `WAITING_FOR_REMOTE_KVS` (`scheduler.py:1643-1669`, `3991-4063`), and chains the copies on the handler's streams (`kv_offload/cpu/worker.py:588-648`). **The load holds its GPU blocks from its start:** as vLLM's async-load admission (`sched/scheduler.py:1531-1579`), the request takes the blocks of its GPU hit and of every token the load brings when the load starts -- no new tokens, no lookahead, the full-sequence gate, and refused (stopping the admission loop) unless the in-flight prefills' remaining blocks and one speculative step each stay free (`reserved_blocks`, `:1548-1559`, `3912-3945`); the blocks are cached only when the load lands (`:3991-4025`); requests holding blocks are drained ahead of the waiting queue (`kv_holding_waiting`, `:1138-1142`, `1742`), and a landed one is scheduled from the prefix its load computed with no new lookup (`:1347-1354`); one that leaves frees its blocks. A store without a `CPULoadTime` keeps the same-step reload and is byte-identical.
 
 **Enforced:** the engine's offloading connector and scheduler (`engines/vllm/core/connector/offloading`, `engines/vllm/core/sched/connector_offload.go`), which report an offload hit as an async load and hold the request in `WAITING_FOR_REMOTE_KVS` until it lands; `engines/vllm/core/build` `priceOffload` (called from `cmd/engine_build.go`) installs `KVOffloadConfig.CPULoadTime`.
 
@@ -398,7 +398,7 @@ vLLM v0.31.0 sources:
 
 #### INV-K8: A Loaded Prefix Is Computed, Not In Flight
 
-**Statement:** A new admission whose prefix an offload tier loads sizes its bounded state (INV-K3) from the end of the loaded prefix, capped below the prompt's last token, not from its GPU-cached prefix: the loaded tokens are computed, and only the tokens scheduled past them are in flight. vLLM v0.31.0 sizes a window group from `total_computed_tokens`, the local and external hits together, and skips the blocks the window has passed (`single_type_kv_cache_manager.py:178-245`). So a queued request whose sequence fits the pool is scheduled within its load and one step once the pool frees, and a CPU tier never leaves unstarted a request that starts without it. Charging the loaded prefix as in flight sized a DSV4 rank's state at the whole prompt, more than a DP rank's pool, and refused the request at every step of the run.
+**Statement:** A new admission whose prefix an offload tier loads sizes its bounded state (INV-K3) from the end of the loaded prefix, capped below the prompt's last token, not from its GPU-cached prefix: the loaded tokens are computed, and only the tokens scheduled past them are in flight. vLLM sizes a window group from `total_computed_tokens`, the local and external hits together, and skips the blocks the window has passed (`single_type_kv_cache_manager.py:287-357` at 3b3ffc97). So a queued request whose sequence fits the pool is scheduled within its load and one step once the pool frees, and a CPU tier never leaves unstarted a request that starts without it. Charging the loaded prefix as in flight sized a DSV4 rank's state at the whole prompt, more than a DP rank's pool, and refused the request at every step of the run.
 
 **Enforced:** the engine's KV cache manager (`engines/vllm/core/kv/manager.go`), which sizes a window group from the local and external hits together (vLLM `total_computed_tokens`), as the statement says.
 
@@ -406,7 +406,7 @@ vLLM v0.31.0 sources:
 
 #### INV-K9: The Admission Gate Counts the Computed Prefix Against the Window Cap
 
-**Statement:** The admission gate (INV-K3) charges a request's bounded state `Gate(tokens) - Gate(computed) + Gate(0)`, never less than `Gate(0)`, where `computed` is its GPU prefix hit or, when an offload tier loads its prefix, the end of the load (INV-K8). vLLM v0.31.0 gates each window group at `max(min(cdiv(num_tokens), max_admission_blocks_per_request) - max(skipped blocks of total_computed_tokens, local computed blocks), 0)` (`get_num_blocks_to_allocate`, `single_type_kv_cache_manager.py:216-268`, called with `apply_admission_cap` and `total_computed_tokens` by `kv_cache_manager.py:519-536`) and each state group at one block (`:1214-1225`), so a long hit needs no window blocks past those it claims. A request without a hit is gated at `Gate(tokens)` as before. Charging the whole window cap regardless of the hit refused mostly cached long prompts on a DSV4 rank with room for them (at DEP8 C=256 the full 16,425-block cap was charged to a request with 102,976 of its 103,433 tokens cached, on a rank with 17,323 blocks free). Simplification: a loaded prefix's skipped blocks are taken as all of it, which under-charges a loaded admission by at most the window's pages per ring.
+**Statement:** The admission gate (INV-K3) charges a request's bounded state `Gate(tokens) - Gate(computed) + Gate(0)`, never less than `Gate(0)`, where `computed` is its GPU prefix hit or, when an offload tier loads its prefix, the end of the load (INV-K8). vLLM gates each window group at `max(min(cdiv(num_tokens), max_admission_blocks_per_request) - max(skipped blocks of total_computed_tokens, local computed blocks), 0)` (`get_num_blocks_to_allocate`, `single_type_kv_cache_manager.py:326-381` at 3b3ffc97, called with `apply_admission_cap` and `total_computed_tokens` by `kv_cache_manager.py:580-601`) and each state group at one block (`:1604-1615`), so a long hit needs no window blocks past those it claims. A request without a hit is gated at `Gate(tokens)` as before. Charging the whole window cap regardless of the hit refused mostly cached long prompts on a DSV4 rank with room for them (at DEP8 C=256 the full 16,425-block cap was charged to a request with 102,976 of its 103,433 tokens cached, on a rank with 17,323 blocks free). Simplification: a loaded prefix's skipped blocks are taken as all of it, which under-charges a loaded admission by at most the window's pages per ring.
 
 **Enforced:** the engine's KV cache manager (`engines/vllm/core/kv/manager.go`), which counts the computed prefix against each group's admission cap as vLLM's `get_num_blocks_to_allocate` does; the pool is sized from the same cap (INV-K3, INV-K10).
 
@@ -414,7 +414,7 @@ vLLM v0.31.0 sources:
 
 #### INV-K10: An Engine Starts Only If One max_model_len Request Fits Its KV Cache
 
-**Statement:** After BLIS sizes each engine's (each DP rank's) KV pool, the run is refused at start-up -- the CLI exits 1 with a `level=fatal` line -- unless one request of `max_model_len` tokens fits: its token pages plus each bounded group at its admission cap, against the pool less the null block. The refusal is vLLM v0.31.0's (`_check_enough_kv_cache_memory`, `vllm/v1/core/kv_cache_utils.py:898-935`, applied per worker at `:2788-2800` after the null block is reserved at `:2779-2786`): "No available memory for the cache blocks ..." when no KV is left, else "To serve at least one request with the model's max seq len (N), (X GiB KV cache is needed, which is larger than the available KV cache memory (Y GiB). Based on the available memory, the estimated maximum model length is M. ..." with M vLLM's binary search (`_estimate_max_model_len_from_groups`, `:2531-2572`) and GiB rounded as `format_gib`. `max_model_len: auto` is fitted by the same search (`_auto_fit_max_model_len`, `:2575-2640`). An engine that fits starts unchanged.
+**Statement:** After BLIS sizes each engine's (each DP rank's) KV pool, the run is refused at start-up -- the CLI exits 1 with a `level=fatal` line -- unless one request of `max_model_len` tokens fits: its token pages plus each bounded group at its admission cap, against the pool less the null block. The refusal is vLLM's (`_check_enough_kv_cache_memory`, `vllm/v1/core/kv_cache_planning.py:99-138` at 3b3ffc97, applied per worker at `:1442-1447` after the null block is reserved at `:1426-1435`): "No available memory for the cache blocks ..." when no KV is left, else "To serve at least one request with the model's max seq len (N), (X GiB KV cache is needed, which is larger than the available KV cache memory (Y GiB). Based on the available memory, the estimated maximum model length is M. ..." with M vLLM's binary search (`_estimate_max_model_len_from_groups`, `:1113-1160`) and GiB rounded as `format_gib`. `max_model_len: auto` is fitted by the same search (`_auto_fit_max_model_len`, `:1162-1296`). An engine that fits starts unchanged.
 
 **Enforced:** `engines/vllm/core/kernelmodel` `checkEnoughKVCacheMemory`, `estimateMaxModelLen`, `requestBlocks` in `SettingsReserving`; `KVBudgetReserving` (no memory left).
 
@@ -508,9 +508,9 @@ exercised the paths it claims); `TestBuildMeasured_InvariantsHoldOverRandomReque
 #### INV-M2: Derived Aggregates Are Exactly Their Definitions
 
 **Statement:** a request's aiperf latency is `FirstTokenTime + ΣITL`, the time of its last
-streamed token. vLLM v0.31.0 queues the final token's output (`v1/engine/output_processor.py:745`)
-before it frees the request (`:759`) and records finish stats (`:766`), and the chat stream
-yields that chunk (`entrypoints/openai/chat_completion/serving.py:828`) before usage and
+streamed token. vLLM queues the final token's output (`v1/engine/output_processor.py:901` at 3b3ffc97)
+before it frees the request (`:915`) and records finish stats (`:923`), and the chat stream
+yields that chunk (`entrypoints/openai/chat_completion/serving.py:869`) before usage and
 `[DONE]`, so the latency model's completion overhead, which E2E carries, is not in it.
 `request_itl = (latency − ttft)/(osl − 1)` over `osl ≥ 2`; `interactivity_pNN == 1000 /
 request_itl_pNN_ms` exactly; `output_tok_per_user_mean` averages `1000/request_itl` over records
@@ -530,9 +530,9 @@ linear percentiles are not invariant under duplication (`[0,1]` p90 0.9, `[0,0,1
 #### INV-M3: Cluster Cache Hit Rate Is Prompt-Lookup-Weighted
 
 **Statement:** `cache_hit_rate` is summed prompt-token prefix hits over summed prompt-token
-queries, recorded per admission as vLLM v0.31.0 counts them (`v1/core/sched/scheduler.py:1252-1256`,
-`v1/core/kv_cache_manager.py:253-262`): a new request's prompt is queried once, a re-admission
-after preemption is not counted (`v1/metrics/stats.py:132-143`), and decode growth and decode-pool
+queries, recorded per admission as vLLM counts them (`v1/core/sched/scheduler.py:1637-1641` at 3b3ffc97,
+`v1/core/kv_cache_manager.py:304-313`): a new request's prompt is queried once, a re-admission
+after preemption is not counted (`v1/metrics/stats.py:140-156`), and decode growth and decode-pool
 admissions query nothing. It is the GPU prefix cache's local rate; `cpu_tier_hit_rate` is the
 offload tier's share of the same queried tokens. So the cluster rate lies within the rates of the
 instances that queried anything, and adding idle or decode-only instances leaves it unchanged.
@@ -745,7 +745,7 @@ phase starts (the warm-up's last return); profiling requests are sent only in
 
 **Statement:** An engine that states an admission queue in its plan (`plan.HostPlan.Admission`: `Servers` independent queues of `WorkersPerServer` servers; zero workers is no queue) has each request wait in it before the engine sees the request. The cost model gives the request's demand on it (`env.Environment.HostDemand`): `Service`, the time it holds one server, and `Delay`, the time it waits holding none; `Service + Delay` is the kernel's admission overhead. Arrivals join the queues in turn. Within a queue a request starts at `max(arrival, earliest server free)` in arrival order and holds that server for `Service`, so a queue never runs more than `WorkersPerServer` requests at once and a request waits only while all are busy (FIFO M/G/c). The request enters the engine at `end of service + Delay`. Every arrival is admitted exactly once. A stage with a server per request, or no queue, gives `arrival + Service + Delay`; one request alone always waits its whole overhead. The ranks of a replica behind one balancer share one stage (`sim.ShareAdmissionStage`); an external-balancer rank and a P/D pool rank each have their own. A P/D decode sub-request is not admitted again.
 
-The host knows nothing of what the servers are. The engine resolves its own settings into the shape: for vLLM v0.33.0, `renderer_num_workers` threads on each of `api_server_count` servers, on which the tokenizer and the chat template run (the admission-split page of the blis-vllm documentation).
+The host knows nothing of what the servers are. The engine resolves its own settings into the shape: for vLLM at the pin, `renderer_num_workers` threads on each of `api_server_count` servers (default 4 for a generative model, `vllm/config/model.py:86-87, 442-444, 754-757@3b3ffc97`), on which the tokenizer and the chat template run (the admission-split page of the blis-vllm documentation).
 
 **Assumption:** The kernel's per-request term (40 ms, method `assumed`, a latency of unknown origin) is charged as `Delay`, not as `Service`. Charging it as `Service` caps a one-server queue at 1 / 40 ms = 25 requests a second; charging none of it as `Service` leaves the cap at the per-token term's rate. The truth lies between if part of it is work a server does.
 
@@ -873,12 +873,12 @@ A prompt that fits the decode KV but finds it full waits in the decode engine's 
 
 The held KV is a subset of what the prefill instance has allocated, equal to it when nothing else is queued or running there. It never exceeds the instance's capacity, and it is fully released by the end of an unbounded run.
 
-**Source:** vLLM v0.31.0:
+**Source:** vLLM at 3b3ffc97:
 
-- `nixl/pull_scheduler.py:247-266`: `request_finished` returns `delay_free_blocks` with a lease deadline.
-- `:213-232`: an abort on the decode side before the pull, with `do_remote_prefill` still set, notifies the prefill side to free; a request the decode engine never saw sends nothing.
-- `nixl/base_worker.py:2902-3031`: `finished_sending` frees on pull completion.
-- `:3056-3096`, `base_scheduler.py:81-87` and `base_worker.py:563-567`: the 30 s lease, heartbeats every `lease//6`, each extending to `2/3·lease`.
+- `nixl/pull_scheduler.py:252-268`: `request_finished` returns `delay_free_blocks` with a lease deadline.
+- `:218-237`: an abort on the decode side before the pull, with `do_remote_prefill` still set, notifies the prefill side to free; a request the decode engine never saw sends nothing.
+- `nixl/base_worker.py:2465-2593`: `finished_sending` frees on pull completion.
+- `:2629-2676`, `base_scheduler.py:87-93` and `base_worker.py:599-603` (`nixl/utils.py:81-83`): the 30 s lease, heartbeats every `lease//6`, each extending to `2/3·lease`.
 - `sched/scheduler.py`: the waiting queue stops at the first request it cannot allocate.
 
 **Verification:**
@@ -900,9 +900,9 @@ The held KV is a subset of what the prefill instance has allocated, equal to it 
 
 #### INV-PD-8: Decode-Side Load Path
 
-**Statement:** A decode sub-request's reservation takes the decode instance's own GPU prefix-cache hit first -- never on blocks another pull is still filling, which join the prefix cache only when that pull lands (`delay_cache_blocks`, `sched/scheduler.py:1216, 3052-3085`) -- (whole blocks, never the prompt's last token, none with prefix caching off) and the handoff moves and is priced for only the remaining blocks (`ParentRequest.PulledKVBlocks`). The decode instance's CPU offload tier is never consulted for that reservation, so under `--pd-decider always` a decode-pool CPU tier changes no latency.
+**Statement:** A decode sub-request's reservation takes the decode instance's own GPU prefix-cache hit first -- never on blocks another pull is still filling, which join the prefix cache only when that pull lands (`delay_cache_blocks`, `sched/scheduler.py:1570, 3991-4025` at 3b3ffc97) -- (whole blocks, never the prompt's last token, none with prefix caching off) and the handoff moves and is priced for only the remaining blocks (`ParentRequest.PulledKVBlocks`). The decode instance's CPU offload tier is never consulted for that reservation, so under `--pd-decider always` a decode-pool CPU tier changes no latency.
 
-**Source:** vLLM v0.31.0 `v1/core/sched/scheduler.py:525-537, 949` (local hit, then `get_num_new_matched_tokens` for the rest), `v1/core/kv_cache_manager.py:290-299` (hit capped at `num_tokens - 1`), `nixl/pull_scheduler.py:149-177` (pull only the unhashed blocks), `multi_connector.py:134-141, 429-448` (the first connector reporting tokens loads them; NIXL, listed first, claims a remotely prefilled prompt).
+**Source:** vLLM at 3b3ffc97 `v1/core/sched/scheduler.py:709-720, 1222-1224` (local hit, then `get_num_new_matched_tokens` for the rest), `v1/core/kv_cache_manager.py:345-351` (hit capped at `num_tokens - 1`), `nixl/pull_scheduler.py:151-182` (pull only the unhashed blocks), `multi_connector.py:142-149, 527-546` (the first connector reporting tokens loads them; NIXL, listed first, claims a remotely prefilled prompt).
 
 **Verification:** `sim/cluster/pd_decode_load_test.go` — `TestPDDecodeLoad_PullsOnlyWhatTheDecodeCacheLacks`, `TestPDDecodeLoad_LocalHitStopsBeforeTheLastToken`, `TestPDDecodeLoad_DecodeCPUTierNeverServesAHandoff` (metamorphic), `TestPDDecodeLoad_InFlightBlocksAreNotAPrefixHit`; `sim/cluster/pd_offload_test.go` — `TestPDOffload_PrefillTierServesALaterTurnsPrefix` (the prefill pool's tier does serve its own prompts).
 
@@ -920,7 +920,7 @@ The schedule point requires all of the following:
 - the wait queue ahead is empty;
 - fewer than `max_num_seqs` requests run.
 
-Admission follows the decode engine's own order and stops at the first handoff that does not fit. vLLM v0.33.0 orders a priority pool's waiters by priority (`request_queue.py:202-205`), which is https://github.com/inference-sim/blis-vllm/issues/30. It must leave free the reservation of the other admitted handoffs (pulls in flight, and landed ones not yet run) plus its own first-decode-step blocks.
+Admission follows the decode engine's own order and stops at the first handoff that does not fit. vLLM orders a priority pool's waiters by priority (`request_queue.py:258-259` at 3b3ffc97), which is https://github.com/inference-sim/blis-vllm/issues/30. It must leave free the reservation of the other admitted handoffs (pulls in flight, and landed ones not yet run) plus its own first-decode-step blocks.
 
 Consequences:
 - A handoff holding transferred KV is never preempted and keeps its whole prompt until its pull lands.
@@ -929,13 +929,13 @@ Consequences:
 - Every new admission is gated on the whole prompt fitting (`full_sequence_must_fit`, every model).
 - A saturated pool queues its handoffs rather than thrashing.
 
-vLLM v0.31.0 sources:
-- `sched/scheduler.py:872-894` (WAITING phase, the KV-holding queue first);
-- `:1195-1229` (`reserved_blocks`, `delay_cache_blocks`, refusal breaks);
-- `:1258-1287` (WAITING_FOR_REMOTE_KVS);
-- `:3003-3036` (`_request_remaining_blocks`);
-- `kv_cache_manager.py:517-576`;
-- `config/scheduler.py:191` (`scheduler_reserve_full_isl` True).
+vLLM sources at 3b3ffc97:
+- `sched/scheduler.py:1100-1142` (WAITING phase, the KV-holding queue first);
+- `:1548-1588` (`reserved_blocks`, `delay_cache_blocks`, refusal breaks);
+- `:1643-1669` (WAITING_FOR_REMOTE_KVS);
+- `:3912-3945` (`_request_remaining_blocks`);
+- `kv_cache_manager.py:577-653`;
+- `config/scheduler.py:231` (`scheduler_reserve_full_isl` True).
 
 **Limitation:** a BLIS preemption restarts a request's output, whereas vLLM keeps generated tokens. Under long outputs, some growth preemption therefore remains.
 

@@ -11,8 +11,8 @@ import (
 )
 
 // SUB-6, SUB-11: the launches the engine's fused kernels remove (plan.PoolPlan.Launches) are not
-// charged. Muse Spark on GB200 at TP8 with expert parallelism is the layout blis-vllm#192 resolves
-// for vLLM v0.33.0: three fewer launches a layer at 1-128 tokens and two fewer at 129-256. A
+// charged. Muse Spark on GB200 at TP8 with expert parallelism is the layout blis-vllm#192 resolves,
+// stated here as a fixture: three fewer launches a layer at 1-128 tokens and two fewer at 129-256. A
 // FULL-graph decode step in a range then costs the stated launches times the per-launch term
 // less, a step past every range costs the same, and a pool that states no change prices as before.
 func TestTheLaunchesTheEnginesFusedKernelsRemoveAreNotCharged(t *testing.T) {

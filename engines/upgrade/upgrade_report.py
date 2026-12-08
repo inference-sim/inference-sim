@@ -51,6 +51,10 @@ import sys
 FALLBACK = "transformers_fallback"
 DERIVED = re.compile(r"^// Derived from (\S+) at ", re.M)
 COMMENT = re.compile(r"//[^\n]*|/\*.*?\*/", re.S)
+# A Go string literal (interpreted or raw), and a path in one anchored to a line (a.py:42 or
+# a.py:42-46@rev): a refusal or reason that cites upstream. A bare path in a string is data.
+STRING = re.compile(r'"(?:[^"\\\n]|\\.)*"|`[^`]*`')
+LINE_CITE = re.compile(r"((?:[A-Za-z0-9_][A-Za-z0-9_./-]*/)?[A-Za-z0-9_][A-Za-z0-9_.-]*\.py):\d")
 PY_PATH = re.compile(r"(?:[A-Za-z0-9_][A-Za-z0-9_./-]*/)?[A-Za-z0-9_][A-Za-z0-9_.-]*\.py\b")
 CODE_IDS = re.compile(r"\bcode_ids:\s*\[([^\]]*)\]")
 IMPLS = re.compile(r"\bkernel_impls:\s*\[(.*)\]\s*$", re.M)
@@ -269,12 +273,15 @@ def derived_files(texts):
 
 
 def cited_files(texts):
-    """{upstream path: [file]} for every upstream path (a/b.py) a comment of a file names; texts is
-    {file: text}. A citation is not a port: these files are reported apart from derived_files."""
+    """{upstream path: [file]} for every upstream path (a/b.py) a comment of a file names, or a string
+    of it names with a line (a/b.py:42); texts is {file: text}. A citation is not a port: these files are reported apart from derived_files."""
     out = {}
     for name, text in texts.items():
         for c in COMMENT.findall(text):
             for u in PY_PATH.findall(c):
+                out.setdefault(u, set()).add(name)
+        for lit in STRING.findall(COMMENT.sub("", text)):
+            for u in LINE_CITE.findall(lit):
                 out.setdefault(u, set()).add(name)
     return {k: sorted(v) for k, v in sorted(out.items())}
 
@@ -476,6 +483,22 @@ def go_sources(root):
     return out
 
 
+# The repository directories outside the engine's whose Go files cite upstream too: the cost model
+# (substrate/kernel) and the driver and CLI price and drive what the engine decides.
+CITING_DIRS = ("substrate", "sim", "cmd", "internal")
+
+
+def citing_sources(repo, base):
+    """{file: text} of every Go file that may cite upstream: the engine directory's (keyed relative to
+    it, as go_sources keys them) and those of CITING_DIRS (keyed relative to the engine directory too,
+    ../../substrate/...)."""
+    out = go_sources(base)
+    for top in CITING_DIRS:
+        for rel, text in go_sources(os.path.join(repo, top)).items():
+            out[os.path.relpath(os.path.join(repo, top, rel), base)] = text
+    return out
+
+
 def git(src, *args):
     r = subprocess.run(["git", "-C", src] + list(args), capture_output=True, text=True)
     if r.returncode != 0:
@@ -549,7 +572,7 @@ def build_report(a):
     def py_tree(rev):
         return [p for p in git(a.source, "ls-tree", "-r", "--name-only", rev).splitlines()
                 if p.endswith(".py") and any(p.startswith(r) for r in roots)] if roots else []
-    cited = resolve_cited(cited_files(texts), roots,
+    cited = resolve_cited(cited_files(citing_sources(a.repo, base)), roots,
                           lambda p: p in changed_set or os.path.isfile(os.path.join(a.source, p)),
                           py_tree(pin), py_tree("HEAD"))
     report["source"] = source_diff(derived_files(texts), changed, paths, impls, renames, cited)

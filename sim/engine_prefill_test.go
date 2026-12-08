@@ -276,7 +276,7 @@ func (sglangPricer100) StepTime(engine.Batch) engine.Duration { return 100 }
 func TestStepPricerPricesAPromptWhosePrefixEndsInsideABlock(t *testing.T) {
 	const base, perTok, perCtx = 2000.0, 20.0, 3.0
 	e := pricedEngineOf(t, "block_size: 512\nmax_num_seqs: 12\nmax_num_batched_tokens: 2048\nmax_model_len: 8192\nnum_gpu_blocks: 200"+
-		"\nuse_v2_model_runner: false\nasync_scheduling: true\npipeline_parallel_size: 1\n", ctxPriced{base, perTok, perCtx})
+		"\nasync_scheduling: true\npipeline_parallel_size: 1\n", ctxPriced{base, perTok, perCtx})
 	sp, err := NewStepPricer(e)
 	if err != nil {
 		t.Fatal(err)
@@ -303,7 +303,7 @@ func (c countPriced) StepTime(engine.Batch) engine.Duration { *c.calls++; return
 func TestStepPriceDoesNotLengthenTheOutputOfAStepTheEngineCannotHold(t *testing.T) {
 	calls := 0
 	e := pricedEngineOf(t, "block_size: 16\nmax_num_seqs: 12\nmax_num_batched_tokens: 512\nmax_model_len: 200000\nnum_gpu_blocks: 40000\n"+
-		"use_v2_model_runner: false\nasync_scheduling: true\npipeline_parallel_size: 1\n", countPriced{&calls}) // a request bound of 12
+		"async_scheduling: true\npipeline_parallel_size: 1\n", countPriced{&calls}) // a request bound of 12
 	sp, err := NewStepPricer(e)
 	if err != nil {
 		t.Fatal(err)

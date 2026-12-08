@@ -19,7 +19,7 @@ import (
 	"github.com/inference-sim/inference-sim/engines/vllm/core/engineconfig"
 	vllmrules "github.com/inference-sim/inference-sim/engines/vllm/core/rulepack"
 	"github.com/inference-sim/inference-sim/engines/vllm/core/rulepack/pack"
-	"github.com/inference-sim/inference-sim/engines/vllm/core/rulepack/v0_33"
+	"github.com/inference-sim/inference-sim/engines/vllm/core/rulepack/v0_35"
 	sim "github.com/inference-sim/inference-sim/engines/vllm/core/runconfig"
 	"github.com/inference-sim/inference-sim/engines/vllm/internal/upstream"
 )
@@ -260,7 +260,7 @@ func checkBackportEquivalence(t *testing.T, bs []upstream.Backport, patches map[
 		t.Fatal("no vLLM fixture found: the check would compare nothing")
 	}
 	r := repos()
-	withAll, err := vllmrules.WithBackports(v0_33.Pack(), bs, patches)
+	withAll, err := vllmrules.WithBackports(v0_35.Pack(), bs, patches)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -278,7 +278,7 @@ func checkBackportEquivalence(t *testing.T, bs []upstream.Backport, patches map[
 				restPatches[o.Commit] = patches[o.Commit]
 			}
 		}
-		without, err := vllmrules.WithBackports(v0_33.Pack(), rest, restPatches)
+		without, err := vllmrules.WithBackports(v0_35.Pack(), rest, restPatches)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -321,7 +321,7 @@ func TestRecordedBackportsDoNotMoveAModelThatDoesNotUseThem(t *testing.T) {
 func logCoverage(t *testing.T) {
 	t.Helper()
 	fixtures := vllmFixtures(t)
-	base := v0_33.Pack()
+	base := v0_35.Pack()
 	var committed, synthetic, refused []string
 	for _, m := range repos().Data.Models() {
 		fs := fixtures[m]
@@ -362,7 +362,7 @@ func TestObservationFillsEveryDimensionAndRepeats(t *testing.T) {
 			if c.synthetic {
 				continue
 			}
-			if o := observe(c.dir, c.name, v0_33.Pack(), repos()); o.OpenErr == "" && o.EngineErr == "" && o.SettingsErr == "" {
+			if o := observe(c.dir, c.name, v0_35.Pack(), repos()); o.OpenErr == "" && o.EngineErr == "" && o.SettingsErr == "" {
 				f, a = c, o
 				break
 			}
@@ -393,7 +393,7 @@ func TestObservationFillsEveryDimensionAndRepeats(t *testing.T) {
 			t.Errorf("batch %d is priced at %d, not a step time", i, d)
 		}
 	}
-	if b := observe(f.dir, f.name, v0_33.Pack(), repos()); !reflect.DeepEqual(a, b) {
+	if b := observe(f.dir, f.name, v0_35.Pack(), repos()); !reflect.DeepEqual(a, b) {
 		t.Errorf("two observations of %s differ: %s", f.name, describeDifference(a, b))
 	}
 }
@@ -473,4 +473,4 @@ func TestEquivalenceCheckSeparatesAFaithfulBackportFromALeakyOne(t *testing.T) {
 }
 
 // glmArch is the architecture whose unstated cache dtype the pack resolves on a Blackwell chip.
-const glmArch = v0_33.ArchGlmMoeDsa
+const glmArch = v0_35.ArchGlmMoeDsa

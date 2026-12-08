@@ -23,7 +23,7 @@ var (
 
 // --- BC-S2 differential test: drain order vs thread_pool.py's worker loop ------
 
-// vLLM's DualQueueThreadPool._worker (tiering/fs/thread_pool.py:165-197) pops from
+// vLLM's DualQueueThreadPool._worker (tiering/fs/thread_pool.py:165-197@3b3ffc97) pops from
 // its primary queue if non-empty, else the secondary queue. Load-priority threads
 // have primary=load(read); store-priority threads have primary=store(write). These
 // tests encode that discipline as the expected drain behavior and assert the
@@ -61,7 +61,7 @@ func TestBCS2_Differential_Priority(t *testing.T) {
 }
 
 // Fallback: with only writes waiting, a read-priority server drains the write
-// queue (its primary read queue is empty) — thread_pool.py:174-176. Both servers
+// queue (its primary read queue is empty) — thread_pool.py:174-176@3b3ffc97. Both servers
 // end up serving writes, and a server never idles while a queue is non-empty.
 func TestBCS2_Differential_Fallback(t *testing.T) {
 	s := mustNew(t, Config{Tiers: []TierConfig{{
@@ -109,7 +109,7 @@ func TestBCS2_NoServerIdlesWhileWorkWaits(t *testing.T) {
 
 // A single job carrying a large multi-block payload is served as ONE unit that
 // occupies exactly one server for base+bytes/bandwidth — never split into
-// per-block sub-tasks (enqueue_store(job_id, 1, [task]), fs/manager.py:229).
+// per-block sub-tasks (enqueue_store(job_id, 1, [task]), tiering/fs/manager.py:229@3b3ffc97).
 func TestBCS5_JobIsTheUnitOfService(t *testing.T) {
 	s := mustNew(t, oneTier(1, 0, 0, 0)) // 1 read server, bandwidth 1 → serviceTicks = bytes
 	// One job of 1000 bytes = many blocks batched into a single task.

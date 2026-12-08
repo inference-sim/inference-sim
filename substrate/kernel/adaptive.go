@@ -11,11 +11,11 @@ import (
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/model"
 )
 
-// Adaptive verification (speculative_config.enable_adaptive_verification, vLLM v0.32.0,
-// vllm/config/speculative.py:668-670@0fda86a3): the verifier runs a draft budget the engine
+// Adaptive verification (speculative_config.enable_adaptive_verification, vLLM at 3b3ffc97,
+// vllm/config/speculative.py:629-631@3b3ffc97): the verifier runs a draft budget the engine
 // chooses each step, rather than every draft the scheduler budgeted. The scheduler still
 // budgets 1 + K tokens a request (nothing under vllm/v1/core reads the flag), the drafter still
-// runs full blocks (vllm/v1/attention/selector.py:148-157@0fda86a3), and only the target's
+// runs full blocks (vllm/v1/attention/selector.py:148-157@3b3ffc97), and only the target's
 // forward runs the trimmed width.
 
 // adaptiveVerify is the resolved adaptive-verification state; nil when the engine does not
@@ -33,11 +33,11 @@ type adaptiveVerify struct {
 }
 
 // adaptiveProfileContext is VLLM_ADAPTIVE_VERIFICATION_PROFILE_CONTEXT_LEN's default, the
-// context each profiled request carries (vllm/envs.py:65, 1179-1180@0fda86a3).
+// context each profiled request carries (vllm/envs.py:69, 1159-1160@3b3ffc97).
 const adaptiveProfileContext = 8192
 
 // maxChunkBytes is the rejection sampler's chunk, MAX_CHUNK_BYTES
-// (vllm/v1/worker/gpu/spec_decode/rejection_sampler.py:32@0fda86a3).
+// (vllm/v1/worker/gpu/spec_decode/rejection_sampler.py:32@3b3ffc97).
 const maxChunkBytes = 1 << 30
 
 // resolveAdaptive settles adaptive verification from the engine settings and the run's
@@ -56,7 +56,7 @@ func (k *Kernel) resolveAdaptive(acc *acceptance.Resolution) error {
 	}
 	if k.layout.PP > 1 {
 		return fmt.Errorf("speculative.enable_adaptive_verification: vLLM refuses adaptive " +
-			"verification with pipeline parallelism (vllm/config/vllm.py:3469-3478@0fda86a3)")
+			"verification with pipeline parallelism (vllm/config/vllm.py:3591-3600@3b3ffc97)")
 	}
 	survival := acc.PerPositionRates
 	if len(survival) != n || acc.RatesDerived {
@@ -67,18 +67,18 @@ func (k *Kernel) resolveAdaptive(acc *acceptance.Resolution) error {
 		survival = r
 		k.assume("adaptive_verification_survival", fmt.Sprint(r),
 			"the engine ranks each draft slot by its predicted survival, the running product of an "+
-				"online per-position acceptance estimate (adaptive_verification.py:434-438, "+
-				"acceptance_estimator.py@0fda86a3); the kernel has the run's mean acceptance length "+
+				"online per-position acceptance estimate (adaptive_verification.py:434-438@3b3ffc97, "+
+				"acceptance_estimator.py@3b3ffc97); the kernel has the run's mean acceptance length "+
 				strconv.FormatFloat(acc.AcceptanceLength, 'f', -1, 64)+" at num_spec_tokens "+
 				strconv.Itoa(n)+" and no per-position rates, so survival is vLLM's minimum-variance "+
 				"schedule for it (SpeculativeConfig._acceptance_length_to_rates, "+
-				"vllm/config/speculative.py:682-689@0fda86a3), the same for every request; natural "+
+				"vllm/config/speculative.py:643-650@3b3ffc97), the same for every request; natural "+
 				"acceptance spreads more, so the trimmed budget is a lower bound")
 	} else {
 		survival = append([]float64(nil), survival...)
 		k.assume("adaptive_verification_survival", fmt.Sprint(survival),
 			"the run's stated per-position acceptance rates, the same for every request, stand in "+
-				"for the engine's online per-request estimate (adaptive_verification.py:434-438@0fda86a3)")
+				"for the engine's online per-request estimate (adaptive_verification.py:434-438@3b3ffc97)")
 	}
 	k.adaptive = &adaptiveVerify{survival: survival,
 		maxTotalLogits: max(1, maxChunkBytes/max(k.graph.Global.VocabSize*4, 1))}
@@ -90,7 +90,7 @@ func (k *Kernel) resolveAdaptive(acc *acceptance.Resolution) error {
 		"the engine profiles its draft and verify cost curves by timing dummy steps at the capture "+
 			"sizes and tail sizes, each request at "+strconv.Itoa(adaptiveProfileContext)+" tokens of "+
 			"context (batches_to_profile, set_initial_cost_curves, "+
-			"vllm/v1/worker/gpu/spec_decode/adaptive_verification.py:313-356@0fda86a3); the kernel "+
+			"vllm/v1/worker/gpu/spec_decode/adaptive_verification.py:313-356@3b3ffc97); the kernel "+
 			"prices the same dummy steps (NoOverlap) and builds the tables as the engine does "+
 			"(build_cost_tables_from_curves, :163-211), so the budget follows this kernel's prices, "+
 			"not measured timings; the drafter's cost is the step priced with it less without it")
@@ -98,8 +98,11 @@ func (k *Kernel) resolveAdaptive(acc *acceptance.Resolution) error {
 }
 
 // profileAdaptive builds the cost tables from the dummy steps batches_to_profile runs
-// (adaptive_verification.py:188-210@5df63a72), each priced by this kernel as _dummy_run shapes
-// it (vllm/v1/worker/gpu/model_runner.py:841-876@5df63a72).
+// (adaptive_verification.py:313-335@3b3ffc97), each priced by this kernel as _dummy_run shapes
+// it (vllm/v1/worker/gpu/model_runner.py:931-961@3b3ffc97). COVERAGE LIMIT: two of _dummy_run's
+// bounds are not applied. A request's draft slots (max_num_new_slots_for_drafting, one only for
+// a standalone draft model, vllm/config/speculative.py:2111-2119@3b3ffc97) are not reserved
+// from the token budget, and the tokens are not capped at max_model_len a request (:945).
 func (k *Kernel) profileAdaptive() error {
 	maxTokens := k.batchedTokens
 	sizes := append([]int(nil), k.captureSizes...)
@@ -125,7 +128,7 @@ func (k *Kernel) profileAdaptive() error {
 	}
 	perReq := 1
 	if d := k.plan.Draft; d != nil && d.Drafting == model.DraftingParallelBlock {
-		perReq = k.numSpecTokens() // DSpark's anchor-as-first num_query_per_req (dspark/speculator.py:51-55)
+		perReq = k.numSpecTokens() // DSpark's anchor-as-first num_query_per_req (num_query_tokens, dflash/config.py:105-107@3b3ffc97, with the checkpoint's sample_from_anchor set)
 	}
 	var draftCurve, verifyCurve [][2]float64
 	for _, tokens := range sizes {
@@ -160,7 +163,7 @@ func (k *Kernel) profileAdaptive() error {
 	draftCurve, verifyCurve = medianCurve(draftCurve), medianCurve(verifyCurve)
 	if len(draftCurve) == 0 || len(verifyCurve) == 0 {
 		return fmt.Errorf("speculative.enable_adaptive_verification: \"Adaptive verification could " +
-			"not profile step costs\" (adaptive_verification.py:241-246@5df63a72): the deployment " +
+			"not profile step costs\" (adaptive_verification.py:366-371@3b3ffc97): the deployment " +
 			"captures no full decode graph to profile the drafter under")
 	}
 	k.adaptive.draftCost = costTable(draftCurve, k.maxNumSeqs, 0, 0)
@@ -187,8 +190,8 @@ func medianCurve(points [][2]float64) [][2]float64 {
 	return out
 }
 
-// costTable is build_cost_tables_from_curves' build_table (adaptive_verification.py:100-128@
-// 5df63a72): a running maximum over the curve, a step function up to the capture limit, linear
+// costTable is build_cost_tables_from_curves' build_table (adaptive_verification.py:183-211@3b3ffc97):
+// a running maximum over the curve, a step function up to the capture limit, linear
 // interpolation between the points above it, linear extrapolation past the last, floored.
 func costTable(curve [][2]float64, size, captureLimit int, floor float64) []float64 {
 	xs := make([]float64, len(curve))
@@ -253,8 +256,8 @@ func lookup(t []float64, i int) float64 {
 	return t[n-1] + (t[n-1]-t[n-2])*float64(i-n+1)
 }
 
-// budget is get_num_tokens' draft budget B for a batch (adaptive_verification.py:282-350@
-// 5df63a72): every scheduled (request, step) slot is scored by its survival, and B maximises
+// budget is get_num_tokens' draft budget B for a batch (adaptive_verification.py:407-477@3b3ffc97):
+// every scheduled (request, step) slot is scored by its survival, and B maximises
 // (sampling requests + the top-B scores' sum) / (draft cost at the request count + verify cost
 // at the non-draft tokens + B). It also returns each request's scheduled drafts.
 func (a *adaptiveVerify) budget(k *Kernel, b kernel.Batch) (int, []int) {
@@ -292,7 +295,8 @@ func (a *adaptiveVerify) budget(k *Kernel, b kernel.Batch) (int, []int) {
 // admit spreads a budget over the requests as reallocate_drafts does: the globally best slots
 // win, and since every request here shares one survival curve, which never rises along the
 // steps, that is every drafting request's first step, then every one's second, in batch order
-// (_assign_draft_token_budget, adaptive_verification.py:46-72@5df63a72).
+// (assign_draft_token_budget, adaptive_verification.py:60-160@3b3ffc97, which hands out tied
+// slots in request order).
 func admit(budget int, drafts []int) []int {
 	out := make([]int, len(drafts))
 	for step := 0; budget > 0; step++ {
@@ -318,7 +322,7 @@ func (a *adaptiveVerify) verified(k *Kernel, b kernel.Batch) []int {
 }
 
 // trim is the batch the verifier runs: each request's non-draft tokens and its admitted drafts
-// (reallocate_drafts, adaptive_verification.py:392-447@5df63a72).
+// (reallocate_drafts, adaptive_verification.py:519-594@3b3ffc97).
 func (a *adaptiveVerify) trim(k *Kernel, b kernel.Batch) kernel.Batch {
 	v := a.verified(k, b)
 	out := b
@@ -331,7 +335,7 @@ func (a *adaptiveVerify) trim(k *Kernel, b kernel.Batch) kernel.Batch {
 
 // decodeGraphed is whether a step replays the decode graph. Under adaptive verification the
 // engine captures varlen decode graphs, which take any mix of 1 to decode_query_len tokens a
-// request (vllm/v1/worker/gpu/cudagraph_utils.py:297-313@5df63a72), so a trimmed decode batch
+// request (vllm/v1/worker/gpu/cudagraph_utils.py:312-329@3b3ffc97), so a trimmed decode batch
 // still replays one; otherwise only a uniform decode does.
 func (k *Kernel) decodeGraphed(b kernel.Batch) bool {
 	if len(b.Reqs) == 0 || b.UniformDecode(k.uniformDecodeWidth) {

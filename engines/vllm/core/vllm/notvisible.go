@@ -17,23 +17,20 @@ import (
 // (surface.json, category path_loader):
 //
 //   - kv_connector_module_path: the connector class is imported from it, ahead of the registry
-//     (vllm/distributed/kv_transfer/kv_connector/factory.py:103-124@5df63a72);
+//     (vllm/distributed/kv_transfer/kv_connector/factory.py:112-133@3b3ffc97);
 //   - spec_module_path: the offloading spec, when spec_name is not registered
-//     (vllm/v1/kv_offload/factory.py:30-51@5df63a72);
+//     (vllm/v1/kv_offload/factory.py:30-51@3b3ffc97);
 //   - secondary_tiers[].module_path: a secondary tier, when its type is not registered
-//     (vllm/v1/kv_offload/tiering/factory.py:100-144@5df63a72);
+//     (vllm/v1/kv_offload/tiering/factory.py:100-144@3b3ffc97);
 //   - cache_policy_module_path: the CPU tier's eviction policy, when eviction_policy is not
-//     registered (vllm/v1/kv_offload/cpu/policies/factory.py:38-81@5df63a72);
+//     registered (vllm/v1/kv_offload/cpu/policies/factory.py:38-81@3b3ffc97);
 //   - a dotted backpressure_cls or policy_cls in a tier's backpressure block, and a dotted kvcr
-//     tier policy (tiering/factory.py:20-35, tiering/kvcr/manager.py:100-118@5df63a72);
+//     tier policy (tiering/factory.py:20-35@3b3ffc97, tiering/kvcr/manager.py:103-121@3b3ffc97);
 //   - EventPublisherFactory.register_publisher: an out-of-tree publisher, which a plugin
 //     registers under a name KVEventsConfig's literal does not hold (vllm/distributed/kv_events.py:
-//     566-598, vllm/config/kv_events.py:19@5df63a72);
+//     566-598, vllm/config/kv_events.py:18@3b3ffc97);
 //   - scheduler_cls, a qualified name the scheduler class is resolved from
-//     (vllm/config/scheduler.py:228-253@5df63a72);
-//   - speculative method custom_class, whose proposer is imported from the module path
-//     speculative_config.model names (vllm/config/speculative.py:1110-1134,
-//     vllm/v1/spec_decode/custom_class_proposer.py:30-40@5df63a72).
+//     (vllm/config/scheduler.py:328-353@3b3ffc97).
 //
 // A name the release does not register reaches the same code: vLLM refuses it unless something
 // outside the release registered it first, so a run that states one ran code BLIS cannot see. Each
@@ -70,23 +67,27 @@ const release = "vLLM " + Version
 // that registers others).
 var (
 	// registeredConnectors: KVConnectorFactory.register_connector
-	// (vllm/distributed/kv_transfer/kv_connector/factory.py:153-285@0fda86a3; UMBPStoreConnector is new
-	// since 5df63a72).
+	// (vllm/distributed/kv_transfer/kv_connector/factory.py:185-292@3b3ffc97; UMBPStoreConnector and
+	// PrefillBenchConnector among them, factory.py:256-260@3b3ffc97).
 	registeredConnectors = []string{"DecodeBenchConnector", "ExampleConnector", "ExampleHiddenStatesConnector",
 		"FlexKVConnectorV1", "HF3FSKVConnector", "HiSparseConnector", "LMCacheConnectorV1", "LMCacheMPConnector",
 		"MoRIIOConnector", "MooncakeConnector", "MooncakeStoreConnector", "MultiConnector", "NixlConnector",
-		"NixlPullConnector", "NixlPushConnector", "OffloadingConnector", "SimpleCPUOffloadConnector", "UMBPStoreConnector"}
-	// registeredSpecs: OffloadingSpecFactory.register_spec (vllm/v1/kv_offload/factory.py:62-68@5df63a72).
-	registeredSpecs = []string{"CPUOffloadingSpec", "TieringOffloadingSpec"}
-	// registeredTiers: SecondaryTierFactory.register_tier (vllm/v1/kv_offload/tiering/factory.py:146-174@4ba787ec).
+		"NixlPullConnector", "NixlPushConnector", "OffloadingConnector", "PrefillBenchConnector",
+		"SimpleCPUOffloadConnector", "UMBPStoreConnector"}
+	// registeredSpecs: OffloadingSpecFactory.register_spec (vllm/v1/kv_offload/factory.py:61-73@3b3ffc97;
+	// FSOffloadingSpec among them, and not modelled, buildOffload).
+	registeredSpecs = []string{"CPUOffloadingSpec", "FSOffloadingSpec", "TieringOffloadingSpec"}
+	// registeredFSBackends: FSWorkerFactory.register_backend (vllm/v1/kv_offload/fs/factory.py:112-114@3b3ffc97).
+	registeredFSBackends = []string{"gds"}
+	// registeredTiers: SecondaryTierFactory.register_tier (vllm/v1/kv_offload/tiering/factory.py:146-174@3b3ffc97).
 	registeredTiers = []string{"example", "fs", "kvcr", "obj", "p2p"}
 	// registeredPolicies: CachePolicyFactory.register_cache_policy
-	// (vllm/v1/kv_offload/cpu/policies/factory.py:86-91@5df63a72).
+	// (vllm/v1/kv_offload/cpu/policies/factory.py:86-91@3b3ffc97).
 	registeredPolicies = []string{"arc", "lru"}
-	// registeredPublishers: EventPublisherFactory._registry (vllm/distributed/kv_events.py:567-570@5df63a72).
+	// registeredPublishers: EventPublisherFactory._registry (vllm/distributed/kv_events.py:611-614@3b3ffc97).
 	registeredPublishers = []string{"null", "zmq"}
 	// backpressureClasses: the classes a short backpressure_cls or policy_cls resolves to in
-	// vllm/v1/kv_offload/tiering/backpressure.py@5df63a72 (tiering/factory.py:20-35).
+	// vllm/v1/kv_offload/tiering/backpressure.py@3b3ffc97 (tiering/factory.py:20-35@3b3ffc97).
 	backpressureClasses = []string{"DropAccountingPolicy", "DropStorePolicy", "EMABackpressureDetector", "ThrottledDropPolicy"}
 )
 
@@ -121,56 +122,18 @@ func refuseNotVisible(c Config) error {
 	if ev := c.KVEvents; ev != nil && ev.Publisher != "" && !slices.Contains(registeredPublishers, ev.Publisher) {
 		return &CodeNotVisibleError{Setting: "kv_events_config.publisher", Value: ev.Publisher,
 			Loads: release + " publishes through null or zmq only; another publisher is one a plugin registered with " +
-				"EventPublisherFactory.register_publisher (vllm/distributed/kv_events.py:566-598@5df63a72)"}
+				"EventPublisherFactory.register_publisher (vllm/distributed/kv_events.py:610-644@3b3ffc97)"}
 	}
 	if c.SchedulerCls != "" {
 		// A name under vllm. is a class the release ships; this engine still does not read the setting.
 		if !strings.HasPrefix(c.SchedulerCls, "vllm.") {
 			return &CodeNotVisibleError{Setting: "scheduler_cls", Value: c.SchedulerCls,
-				Loads: "vLLM imports the scheduler class from this qualified name (vllm/config/scheduler.py:228-253@5df63a72)"}
+				Loads: "vLLM imports the scheduler class from this qualified name (vllm/config/scheduler.py:328-353@3b3ffc97)"}
 		}
 		return fmt.Errorf("vllm: scheduler_cls %q is not modelled: the engine runs the Scheduler or AsyncScheduler that "+
 			"async scheduling selects (%s)", c.SchedulerCls, issueSim+"2623")
 	}
-	if sp := c.Speculative; sp != nil && (sp.Method == "custom_class" || (sp.Method == "" && customProposerPath(sp.DraftModel))) {
-		return &CodeNotVisibleError{Setting: "speculative_config.model", Value: sp.DraftModel,
-			Loads: "speculative method custom_class imports its proposer from this module path " +
-				"(vllm/config/speculative.py:1110-1134, vllm/v1/spec_decode/custom_class_proposer.py:30-40@5df63a72)"}
-	}
 	return nil
-}
-
-// customProposerPath is SpeculativeConfig._is_custom_proposer_path (vllm/config/speculative.py:1110-1119@5df63a72):
-// a dotted import path, not a URL or a file path.
-func customProposerPath(model string) bool {
-	if model == "" || strings.HasPrefix(model, "http://") || strings.HasPrefix(model, "https://") ||
-		strings.HasPrefix(model, "file://") || strings.Contains(model, "/") {
-		return false
-	}
-	parts := strings.Split(model, ".")
-	if len(parts) < 2 {
-		return false
-	}
-	for _, p := range parts {
-		if !identifier(p) {
-			return false
-		}
-	}
-	return true
-}
-
-// identifier is Python's str.isidentifier for an ASCII name.
-func identifier(s string) bool {
-	if s == "" {
-		return false
-	}
-	for i, r := range s {
-		letter := r == '_' || (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z')
-		if !letter && (i == 0 || r < '0' || r > '9') {
-			return false
-		}
-	}
-	return true
 }
 
 // connectorNotVisible refuses a connector loaded from a module path, or one the release does not
@@ -180,11 +143,11 @@ func connectorNotVisible(at, name string, modulePath *string) error {
 	if modulePath != nil {
 		if *modulePath == "" {
 			return fmt.Errorf("vllm: %s.kv_connector_module_path is empty, which vLLM refuses "+
-				"(vllm/distributed/kv_transfer/kv_connector/factory.py:104-105@5df63a72)", at)
+				"(vllm/distributed/kv_transfer/kv_connector/factory.py:113-114@3b3ffc97)", at)
 		}
 		return &CodeNotVisibleError{Setting: at + ".kv_connector_module_path", Value: *modulePath,
 			Loads: fmt.Sprintf("vLLM imports connector %q from this module, ahead of its own registry "+
-				"(vllm/distributed/kv_transfer/kv_connector/factory.py:103-124@5df63a72)", name)}
+				"(vllm/distributed/kv_transfer/kv_connector/factory.py:112-133@3b3ffc97)", name)}
 	}
 	if name != "" && !slices.Contains(registeredConnectors, name) {
 		key := ".connector"
@@ -193,7 +156,7 @@ func connectorNotVisible(at, name string, modulePath *string) error {
 		}
 		return &CodeNotVisibleError{Setting: at + key, Value: name,
 			Loads: release + " registers no such connector, so only one an out-of-tree plugin registered could run " +
-				"(vllm/distributed/kv_transfer/kv_connector/factory.py:125-131@5df63a72)"}
+				"(vllm/distributed/kv_transfer/kv_connector/factory.py:134-143@3b3ffc97)"}
 	}
 	return nil
 }
@@ -203,6 +166,8 @@ type offloadKeys struct {
 	spec, specModulePath, policy, policyModulePath string
 	tiers                                          []map[string]any
 	backpressure                                   map[string]any
+	// fsBackend and fsBackendModulePath are FSOffloadingSpec's backend keys.
+	fsBackend, fsBackendModulePath string
 }
 
 // offloadNotVisible refuses an offloading spec, eviction policy, secondary tier or backpressure class
@@ -215,20 +180,30 @@ func offloadNotVisible(at string, k offloadKeys) error {
 			loads = fmt.Sprintf("vLLM imports spec %q from spec_module_path %q", spec, k.specModulePath)
 		}
 		return &CodeNotVisibleError{Setting: at + ".spec_name", Value: spec,
-			Loads: loads + " (vllm/v1/kv_offload/factory.py:30-51@5df63a72)"}
+			Loads: loads + " (vllm/v1/kv_offload/factory.py:30-51@3b3ffc97)"}
 	}
-	// Both registered specs read eviction_policy and cache_policy_module_path (cpu/spec.py:134-137,
-	// tiering/spec.py:365@5df63a72); the path is read only for a name the registry does not hold.
+	// Both registered specs read eviction_policy and cache_policy_module_path (cpu/spec.py:238-241@3b3ffc97,
+	// tiering/spec.py:467@3b3ffc97); the path is read only for a name the registry does not hold.
 	if policy := defaultOr(k.policy, "lru"); !slices.Contains(registeredPolicies, policy) {
 		loads := release + " registers no such eviction policy, so only one a plugin registered could run"
 		if k.policyModulePath != "" {
 			loads = fmt.Sprintf("vLLM imports policy %q from cache_policy_module_path %q", policy, k.policyModulePath)
 		}
 		return &CodeNotVisibleError{Setting: at + ".eviction_policy", Value: policy,
-			Loads: loads + " (vllm/v1/kv_offload/cpu/policies/factory.py:38-81@5df63a72)"}
+			Loads: loads + " (vllm/v1/kv_offload/cpu/policies/factory.py:38-81@3b3ffc97)"}
 	}
-	// Only TieringOffloadingSpec reads secondary_tiers and backpressure (tiering/spec.py:241-250,
-	// 285-313@5df63a72); CPUOffloadingSpec ignores them.
+	// FSOffloadingSpec imports fs_backend from fs_backend_module_path when its registry does not hold
+	// the name (gds is the one in-tree backend; vllm/v1/kv_offload/fs/factory.py:63-87, 112-114@3b3ffc97).
+	if spec == "FSOffloadingSpec" {
+		if backend := defaultOr(k.fsBackend, "gds"); !slices.Contains(registeredFSBackends, backend) && k.fsBackendModulePath != "" {
+			return &CodeNotVisibleError{Setting: at + ".fs_backend_module_path", Value: k.fsBackendModulePath,
+				Loads: fmt.Sprintf("vLLM imports FS offloading backend %q from this module "+
+					"(vllm/v1/kv_offload/fs/factory.py:63-87@3b3ffc97)", backend)}
+		}
+		return nil
+	}
+	// Only TieringOffloadingSpec reads secondary_tiers and backpressure (tiering/spec.py:329-330, 584-593,
+	// 367-413@3b3ffc97); CPUOffloadingSpec ignores them.
 	if spec != "TieringOffloadingSpec" {
 		return nil
 	}
@@ -243,15 +218,15 @@ func offloadNotVisible(at string, k offloadKeys) error {
 		case typ != "" && !slices.Contains(registeredTiers, typ) && mp != "":
 			return &CodeNotVisibleError{Setting: tat + ".module_path", Value: mp,
 				Loads: fmt.Sprintf("vLLM imports secondary tier %q from this module "+
-					"(vllm/v1/kv_offload/tiering/factory.py:100-144@5df63a72)", typ)}
+					"(vllm/v1/kv_offload/tiering/factory.py:100-144@3b3ffc97)", typ)}
 		case typ != "" && !slices.Contains(registeredTiers, typ):
 			return &CodeNotVisibleError{Setting: tat + ".type", Value: typ,
 				Loads: release + " registers no such secondary tier, so only one a plugin registered could run " +
-					"(vllm/v1/kv_offload/tiering/factory.py:100-144@5df63a72)"}
+					"(vllm/v1/kv_offload/tiering/factory.py:100-144@3b3ffc97)"}
 		}
 		if p, ok := t["policy"].(string); ok && typ == "kvcr" && strings.Contains(p, ".") {
 			return &CodeNotVisibleError{Setting: tat + ".policy", Value: p,
-				Loads: "the kvcr tier imports a dotted policy name (vllm/v1/kv_offload/tiering/kvcr/manager.py:100-118@5df63a72)"}
+				Loads: "the kvcr tier imports a dotted policy name (vllm/v1/kv_offload/tiering/kvcr/manager.py:103-121@3b3ffc97)"}
 		}
 		bp, _ := t["backpressure"].(map[string]any)
 		if err := backpressureNotVisible(tat+".backpressure", bp); err != nil {
@@ -262,8 +237,8 @@ func offloadNotVisible(at string, k offloadKeys) error {
 }
 
 // backpressureNotVisible refuses a backpressure_cls or policy_cls that is a dotted path, which vLLM
-// imports, or a short name its backpressure module does not define (tiering/factory.py:20-35,
-// 72-89@5df63a72).
+// imports, or a short name its backpressure module does not define (tiering/factory.py:20-35@3b3ffc97,
+// 72-89@3b3ffc97).
 func backpressureNotVisible(at string, bp map[string]any) error {
 	keys := make([]string, 0, len(bp))
 	for k := range bp {
@@ -283,7 +258,7 @@ func backpressureNotVisible(at string, bp map[string]any) error {
 			loads = "vllm/v1/kv_offload/tiering/backpressure.py defines no such class"
 		}
 		return &CodeNotVisibleError{Setting: at + "." + k, Value: name,
-			Loads: loads + " (vllm/v1/kv_offload/tiering/factory.py:20-35@5df63a72)"}
+			Loads: loads + " (vllm/v1/kv_offload/tiering/factory.py:20-35@3b3ffc97)"}
 	}
 	return nil
 }
