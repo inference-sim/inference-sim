@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 
+	"github.com/inference-sim/inference-sim/sim/fpmath"
 	"github.com/inference-sim/inference-sim/substrate/contracts/kernel"
 )
 
@@ -317,7 +318,7 @@ func nodeAround(n int, per float64) (lo, hi int) {
 	if n <= 1 {
 		return n, n
 	}
-	step := math.Pow(2, 1/per)
+	step := fpmath.Pow(2, 1/per)
 	node := 1.0
 	lo = 1
 	for {

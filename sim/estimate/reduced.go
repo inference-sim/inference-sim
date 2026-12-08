@@ -849,7 +849,7 @@ func specSD(k, al float64) float64 {
 	p := 0.5 * (lo + hi)
 	m1, m2 := 0.0, 0.0
 	for j := 0; j <= K; j++ {
-		pr := math.Pow(p, float64(j))
+		pr := fpmath.Pow(p, float64(j))
 		if j < K {
 			pr *= 1 - p
 		}

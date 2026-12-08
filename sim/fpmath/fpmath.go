@@ -1,6 +1,6 @@
-// Package fpmath is erfc, exp and log that give the same bits on every architecture.
+// Package fpmath is erfc, exp, log, log1p and pow that give the same bits on every architecture.
 //
-// math.Erfc, math.Exp and math.Log are pure Go on some architectures and assembly on others, and the
+// math.Erfc, math.Exp, math.Log, math.Log1p and math.Pow are pure Go on some architectures and assembly on others, and the
 // Go compiler fuses x*y+z into one fused multiply-add on arm64 but not on amd64, so the standard
 // library's answer can differ in its last bits between the two. The estimate's reported statistics
 // are compared byte for byte across architectures (internal/bytegate), so what they read through
@@ -224,4 +224,203 @@ func Erfc(x float64) float64 {
 		return 2
 	}
 	return 0
+}
+
+// Log1p is log(1+x) (Go's math.log1p with rounded products).
+func Log1p(x float64) float64 {
+	const (
+		sqrt2M1     = 4.142135623730950488017e-01
+		sqrt2HalfM1 = -2.928932188134524755992e-01
+		small       = 1.0 / (1 << 29)
+		tiny        = 1.0 / (1 << 54)
+		two53       = 1 << 53
+		ln2Hi       = 6.93147180369123816490e-01
+		ln2Lo       = 1.90821492927058770002e-10
+		lp1         = 6.666666666666735130e-01
+		lp2         = 3.999999999940941908e-01
+		lp3         = 2.857142874366239149e-01
+		lp4         = 2.222219843214978396e-01
+		lp5         = 1.818357216161805012e-01
+		lp6         = 1.531383769920937332e-01
+		lp7         = 1.479819860511658591e-01
+	)
+	switch {
+	case x < -1 || math.IsNaN(x):
+		return math.NaN()
+	case x == -1:
+		return math.Inf(-1)
+	case math.IsInf(x, 1):
+		return math.Inf(1)
+	}
+	absx := math.Abs(x)
+	var f float64
+	var iu uint64
+	k := 1
+	if absx < sqrt2M1 {
+		if absx < small {
+			if absx < tiny {
+				return x
+			}
+			return x - float64(float64(x*x)*0.5)
+		}
+		if x > sqrt2HalfM1 {
+			k = 0
+			f = x
+			iu = 1
+		}
+	}
+	var c float64
+	if k != 0 {
+		var u float64
+		if absx < two53 {
+			u = 1.0 + x
+			iu = math.Float64bits(u)
+			k = int((iu >> 52) - 1023)
+			if k > 0 {
+				c = 1.0 - (u - x)
+			} else {
+				c = x - (u - 1.0)
+			}
+			c /= u
+		} else {
+			u = x
+			iu = math.Float64bits(u)
+			k = int((iu >> 52) - 1023)
+			c = 0
+		}
+		iu &= 0x000fffffffffffff
+		if iu < 0x0006a09e667f3bcd {
+			u = math.Float64frombits(iu | 0x3ff0000000000000)
+		} else {
+			k++
+			u = math.Float64frombits(iu | 0x3fe0000000000000)
+			iu = (0x0010000000000000 - iu) >> 2
+		}
+		f = u - 1.0
+	}
+	hfsq := float64(float64(0.5*f) * f)
+	kf := float64(k)
+	if iu == 0 {
+		if f == 0 {
+			if k == 0 {
+				return 0
+			}
+			c += float64(kf * ln2Lo)
+			return float64(kf*ln2Hi) + c
+		}
+		r := float64(hfsq * (1.0 - float64(0.66666666666666666*f)))
+		if k == 0 {
+			return f - r
+		}
+		return float64(kf*ln2Hi) - ((r - (float64(kf*ln2Lo) + c)) - f)
+	}
+	s := f / (2.0 + f)
+	z := float64(s * s)
+	r := float64(z * horner(z, lp1, lp2, lp3, lp4, lp5, lp6, lp7))
+	if k == 0 {
+		return f - (hfsq - float64(s*(hfsq+r)))
+	}
+	return float64(kf*ln2Hi) - ((hfsq - (float64(s*(hfsq+r)) + (float64(kf*ln2Lo) + c))) - f)
+}
+
+// isOddInt says x is an odd integer.
+func isOddInt(x float64) bool {
+	if math.Abs(x) >= 1<<53 {
+		return false
+	}
+	xi, xf := math.Modf(x)
+	return xf == 0 && int64(xi)&1 == 1
+}
+
+// Pow is x**y (Go's math.pow, built on this package's Exp and Log, with rounded products).
+func Pow(x, y float64) float64 {
+	switch {
+	case y == 0 || x == 1:
+		return 1
+	case y == 1:
+		return x
+	case math.IsNaN(x) || math.IsNaN(y):
+		return math.NaN()
+	case x == 0:
+		switch {
+		case y < 0:
+			if math.Signbit(x) && isOddInt(y) {
+				return math.Inf(-1)
+			}
+			return math.Inf(1)
+		case y > 0:
+			if math.Signbit(x) && isOddInt(y) {
+				return x
+			}
+			return 0
+		}
+	case math.IsInf(y, 0):
+		switch {
+		case x == -1:
+			return 1
+		case (math.Abs(x) < 1) == math.IsInf(y, 1):
+			return 0
+		default:
+			return math.Inf(1)
+		}
+	case math.IsInf(x, 0):
+		if math.IsInf(x, -1) {
+			return Pow(1/x, -y)
+		}
+		switch {
+		case y < 0:
+			return 0
+		case y > 0:
+			return math.Inf(1)
+		}
+	case y == 0.5:
+		return math.Sqrt(x)
+	case y == -0.5:
+		return 1 / math.Sqrt(x)
+	}
+	yi, yf := math.Modf(math.Abs(y))
+	if yf != 0 && x < 0 {
+		return math.NaN()
+	}
+	if yi >= 1<<63 {
+		switch {
+		case x == -1:
+			return 1
+		case (math.Abs(x) < 1) == (y > 0):
+			return 0
+		default:
+			return math.Inf(1)
+		}
+	}
+	a1 := 1.0
+	ae := 0
+	if yf != 0 {
+		if yf > 0.5 {
+			yf--
+			yi++
+		}
+		a1 = Exp(float64(yf * Log(x)))
+	}
+	x1, xe := math.Frexp(x)
+	for i := int64(yi); i != 0; i >>= 1 {
+		if xe < -1<<12 || 1<<12 < xe {
+			ae += xe
+			break
+		}
+		if i&1 == 1 {
+			a1 = float64(a1 * x1)
+			ae += xe
+		}
+		x1 = float64(x1 * x1)
+		xe <<= 1
+		if x1 < .5 {
+			x1 += x1
+			xe--
+		}
+	}
+	if y < 0 {
+		a1 = 1 / a1
+		ae = -ae
+	}
+	return math.Ldexp(a1, ae)
 }

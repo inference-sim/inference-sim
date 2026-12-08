@@ -120,7 +120,7 @@ func logAdd(x, y float64) float64 {
 	if x < y {
 		x, y = y, x
 	}
-	return x + math.Log1p(fpmath.Exp(y-x))
+	return x + fpmath.Log1p(fpmath.Exp(y-x))
 }
 
 // meanAt is a station's mean population: sum_k k f(k) G_rest(C-k) / G(C), with the logs given.
