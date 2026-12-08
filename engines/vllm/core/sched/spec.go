@@ -125,7 +125,7 @@ var parallelDraftingMethods = map[string]bool{"dflash": true, "dflash2": true, "
 // accepted (vLLM only warns that the field is deprecated).
 func CheckParallelDrafting(o SpecOptions) error {
 	if o.ParallelDrafting && !parallelDraftingMethods[o.Method] {
-		return fmt.Errorf("parallel_drafting is not supported by method '%s'.", o.Method)
+		return fmt.Errorf("parallel_drafting is not supported by method '%s'.", o.Method) //nolint:staticcheck // vLLM's message, verbatim (vllm/config/speculative.py:2029@3b3ffc97)
 	}
 	return nil
 }

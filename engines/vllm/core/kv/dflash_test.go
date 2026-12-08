@@ -159,7 +159,7 @@ func TestDFlashWindowAdmissionCapCoversLookaheadSlots(t *testing.T) {
 		capped := windowAdmissionBlocks(g, 4, 0, slices.Max(c.chunks), 1000)
 		g.DFlash.NumLookaheadTokens = 0
 		without := windowAdmissionBlocks(g, 4, 0, slices.Max(c.chunks), 1000)
-		if !(without < maxHeld && maxHeld <= capped) {
+		if without >= maxHeld || maxHeld > capped {
 			t.Errorf("k %d: held at most %d blocks, want above %d (the cap without lookahead) and at most %d", c.k, maxHeld, without, capped)
 		}
 	}
