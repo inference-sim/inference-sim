@@ -82,10 +82,10 @@ type Config struct {
 	// placeholder, so the next step can schedule it again before that token returns.
 	Async bool
 	// DecodeStagger is the AsyncScheduler's decode_stagger, pipeline_parallel_size
-	// (async_scheduler.py:19-23); with UseV2ModelRunner a request's next decode waits that
-	// many steps (next_decode_eligible_step, :52-58; scheduler.py:680-684).
-	DecodeStagger    int
-	UseV2ModelRunner bool
+	// (async_scheduler.py:19-23): a request's next decode waits that many steps
+	// (next_decode_eligible_step, async_scheduler.py:53-55@3b3ffc97). The pin has only the V2
+	// model runner (vLLM commit aac1b2a4f3), whose rules this scheduler runs.
+	DecodeStagger int
 	// SkipIdleSteps is skip_idle_steps (scheduler.py:420-426@3b3ffc97): pipeline_parallel_size > 1
 	// with data_parallel_size 1 (DP's busy loop runs a dummy batch on idle steps). An empty step no
 	// request needs then blocks ShouldSchedule until a step with tokens, that step's output or a new
@@ -1085,9 +1085,7 @@ func (s *Scheduler) ScheduleThrottled(throttle bool) Output {
 			if k := s.cfg.Spec.NumTokens; k > 0 {
 				r.SpecTokens = placeholderDrafts(k)
 			}
-			if s.cfg.UseV2ModelRunner {
-				r.nextDecodeStep = s.currentStep + max(s.cfg.DecodeStagger, 1)
-			}
+			r.nextDecodeStep = s.currentStep + max(s.cfg.DecodeStagger, 1)
 		}
 		if !r.IsPrefillChunk {
 			delete(s.inflight, r)

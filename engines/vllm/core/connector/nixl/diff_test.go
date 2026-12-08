@@ -46,8 +46,9 @@ type scenario struct {
 		// DisableHybridKVCacheManager promotes the windows to full attention before grouping
 		// (unify_hybrid_kv_cache_specs), which leaves one group.
 		DisableHybridKVCacheManager bool `json:"disable_hybrid_kv_cache_manager"`
-		// AsyncScheduling, PipelineParallelSize and UseV2ModelRunner put more than one batch in
-		// flight, as tier 3 states them: the engine is then core/engine's batch queue.
+		// AsyncScheduling and PipelineParallelSize put more than one batch in flight, as tier 3
+		// states them: the engine is then core/engine's batch queue. UseV2ModelRunner is the
+		// scenario's flag, which changes nothing: the pin has only the V2 model runner.
 		AsyncScheduling      bool `json:"async_scheduling"`
 		PipelineParallelSize int  `json:"pipeline_parallel_size"`
 		UseV2ModelRunner     bool `json:"use_v2_model_runner"`
@@ -185,17 +186,16 @@ func run(t *testing.T, sc scenario) trace {
 		}
 	}
 	pp := max(c.PipelineParallelSize, 1)
-	v2 := c.UseV2ModelRunner || (c.Speculative != nil && c.Speculative.Method == "dspark")
 	queue := 1
 	if c.AsyncScheduling || pp > 1 {
-		queue = engine.MaxConcurrentBatches(pp, c.AsyncScheduling, v2)
+		queue = engine.MaxConcurrentBatches(pp, c.AsyncScheduling)
 	}
 	s, err := sched.New(sched.Config{KVTransfer: true, // the connector this test installs (kv_transfer_config)
 		MaxNumSeqs: c.MaxNumSeqs, MaxNumBatchedTokens: c.MaxNumBatchedTokens, BlockSize: c.BlockSize,
 		NumBlocks: c.NumBlocks, MaxModelLen: c.MaxModelLen, LongPrefillTokenThreshold: c.LongPrefillTokenThreshold,
 		EnableChunkedPrefill: chunked, Policy: sched.Policy(c.SchedulingPolicy), EnablePrefixCaching: caching,
 		ReserveFullSequence: true, Watermark: c.Watermark, Spec: spec, KVGroups: kvGroups(packed, layers, c.DisableHybridKVCacheManager),
-		Async: c.AsyncScheduling, DecodeStagger: pp, UseV2ModelRunner: v2, MaxConcurrentBatches: queue, SkipIdleSteps: pp > 1, PipelineParallelSize: pp, PPMicrobatchMinTokens: 4096,
+		Async: c.AsyncScheduling, DecodeStagger: pp, MaxConcurrentBatches: queue, SkipIdleSteps: pp > 1, PipelineParallelSize: pp, PPMicrobatchMinTokens: 4096,
 	})
 	if err != nil {
 		t.Fatal(err)

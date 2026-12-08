@@ -172,12 +172,12 @@ func run(t *testing.T, sc scenario) trace {
 		spec = sched.ResolveSpec(sched.SpecOptions{Method: sp.Method, NumTokens: sp.NumTokens,
 			NextnPredictLayers: draftNextnLayers(t, sp.Draft), DraftModelType: draftModelType(t, sp.Draft)})
 	}
-	queue := MaxConcurrentBatches(pp, c.AsyncScheduling, c.UseV2ModelRunner)
+	queue := MaxConcurrentBatches(pp, c.AsyncScheduling)
 	s, err := sched.New(sched.Config{
 		MaxNumSeqs: c.MaxNumSeqs, MaxNumBatchedTokens: c.MaxNumBatchedTokens, BlockSize: c.BlockSize,
 		NumBlocks: c.NumBlocks, MaxModelLen: maxLen, LongPrefillTokenThreshold: c.LongPrefillTokenThreshold,
 		EnableChunkedPrefill: c.EnableChunkedPrefill == nil || *c.EnableChunkedPrefill, Policy: sched.Policy(c.SchedulingPolicy), EnablePrefixCaching: c.EnablePrefixCaching,
-		ReserveFullSequence: true, Async: c.AsyncScheduling, DecodeStagger: pp, UseV2ModelRunner: c.UseV2ModelRunner, SkipIdleSteps: pp > 1, PipelineParallelSize: pp, PPMicrobatchMinTokens: 4096,
+		ReserveFullSequence: true, Async: c.AsyncScheduling, DecodeStagger: pp, SkipIdleSteps: pp > 1, PipelineParallelSize: pp, PPMicrobatchMinTokens: 4096,
 		Spec: spec, MaxConcurrentBatches: queue,
 	})
 	if err != nil {
@@ -434,7 +434,7 @@ func TestEngineCoreAgainstVLLM(t *testing.T) {
 			readJSON(t, filepath.Join("testdata", "golden", name+".json"), &want)
 			checkProvenance(t, path, want)
 			got := run(t, sc)
-			if q := MaxConcurrentBatches(max(sc.Config.PipelineParallelSize, 1), sc.Config.AsyncScheduling, sc.Config.UseV2ModelRunner); q != want.Provenance.Engine.MaxConcurrentBatches {
+			if q := MaxConcurrentBatches(max(sc.Config.PipelineParallelSize, 1), sc.Config.AsyncScheduling); q != want.Provenance.Engine.MaxConcurrentBatches {
 				t.Fatalf("max_concurrent_batches: vLLM %d, blis-vllm %d", want.Provenance.Engine.MaxConcurrentBatches, q)
 			}
 			if d := earliestDivergence(want, got); d != "" {

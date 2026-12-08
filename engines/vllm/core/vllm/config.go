@@ -508,13 +508,13 @@ func resolve(c Config) (settings, error) {
 		return s, err
 	}
 	async := resolveAsync(e.AsyncScheduling)
-	if err := engine.CheckConfig(pp, async, true); err != nil {
+	if err := engine.CheckConfig(pp); err != nil {
 		return s, fmt.Errorf("vllm: %w", err)
 	}
 	// max_concurrent_batches is pp + async_scheduling_depth - 1 with async scheduling, else pp
 	// (vllm/config/vllm.py:659-666@3b3ffc97). The engine block has no async_scheduling_depth key,
 	// so it is its default 2 (vllm/config/scheduler.py:304@3b3ffc97): pp + 1.
-	queue := engine.MaxConcurrentBatches(pp, async, true)
+	queue := engine.MaxConcurrentBatches(pp, async)
 	// Async scheduling with a drafter runs the AsyncScheduler's placeholder drafts
 	// (async_scheduler.py:18-62@3b3ffc97), diff-tested with MTP and DSpark against vLLM's own
 	// EngineCore through the batch queue (core/engine/testdata/golden/t3-async-mtp*.json,
@@ -576,7 +576,6 @@ func resolve(c Config) (settings, error) {
 		MaxConcurrentBatches: queue,
 		Async:                async,
 		DecodeStagger:        pp,
-		UseV2ModelRunner:     true,
 		// skip_idle_steps: PP without DP (vllm/v1/core/sched/scheduler.py:420-426@3b3ffc97).
 		SkipIdleSteps:        pp > 1 && max(c.DataParallelSize, 1) == 1,
 		PipelineParallelSize: pp,

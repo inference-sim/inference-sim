@@ -258,7 +258,7 @@ func runDPNixl(t *testing.T, sc dpnScenario) dpnTrace {
 	if c.EnableChunkedPrefill != nil {
 		chunked = *c.EnableChunkedPrefill
 	}
-	queue := MaxConcurrentBatches(1, c.AsyncScheduling, false)
+	queue := MaxConcurrentBatches(1, c.AsyncScheduling)
 	reqs := append(sc.Requests[:0:0], sc.Requests...)
 	sort.SliceStable(reqs, func(i, j int) bool {
 		if reqs[i].ArrivalStep != reqs[j].ArrivalStep {

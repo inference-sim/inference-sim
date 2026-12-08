@@ -1112,11 +1112,6 @@ func (s *Scheduler) updateReqStates(step sched.StepOutput, full map[string]bool)
 	for _, rq := range step.Reqs {
 		st := s.reqs[rq.ID]
 		s.updateKeys(st)
-		if rq.Resumed {
-			for _, gs := range st.groups {
-				gs.blockIDs = gs.blockIDs[:0]
-			}
-		}
 		if rq.NewBlocks == nil {
 			continue
 		}
@@ -1429,16 +1424,11 @@ func (s *Scheduler) BuildMeta(step sched.StepOutput) any {
 	end := ScheduleEnd{PreemptedReqIDs: step.Preempted}
 	full := map[string]bool{}
 	for _, rq := range step.Reqs {
-		if rq.Resumed {
-			full[rq.ID] = true
-		}
-		// scheduled_new_reqs: a request's first schedule. A resumed request is a cached one.
+		// scheduled_new_reqs: a request's first schedule.
 		if st := s.reqs[rq.ID]; st != nil && !st.scheduled {
 			st.scheduled = true
 			full[rq.ID] = true
-			if !rq.Resumed {
-				end.NewReqIDs = append(end.NewReqIDs, rq.ID)
-			}
+			end.NewReqIDs = append(end.NewReqIDs, rq.ID)
 		}
 	}
 	s.updateReqStates(step, full)
