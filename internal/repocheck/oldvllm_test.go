@@ -66,6 +66,15 @@ func TestScanOldVLLMFindsOldCommitsAnywhereAndOldNamesInGo(t *testing.T) {
 	}
 }
 
+// A .gz file that is not a gzip stream cannot be read, so the scan fails naming it rather than pass
+// it unread.
+func TestScanOldVLLMRefusesAGzThatIsNotGzip(t *testing.T) {
+	root := writeTree(t, map[string]string{"engines/vllm/testdata/golden/a.json.gz": "{\"commit\": \"0fda86a3\"}\n"})
+	if _, _, err := ScanOldVLLM(root, nil); err == nil || !strings.Contains(err.Error(), "a.json.gz: not a gzip stream") {
+		t.Fatalf("err %v, want one naming a.json.gz as not gzip", err)
+	}
+}
+
 func TestScanOldVLLMAllowListCoversALineAndReportsStaleEntries(t *testing.T) {
 	root := writeTree(t, map[string]string{"engines/vllm/a.go": "// compared with v0.33.0 (4ba787ec) runs\n// x.py:1@5df63a72\n"})
 	allow := []OldVLLMAllow{

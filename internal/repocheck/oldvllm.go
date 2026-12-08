@@ -68,6 +68,9 @@ func ParseOldVLLMAllow(text string) ([]OldVLLMAllow, error) {
 // is read decompressed), and returns the lines that match OldVLLMCommits (any file) or OldVLLMNames
 // (Go files) and no allow-list entry covers, and the allow-list entries that cover no line (stale).
 // A recording that names an old commit is a stale recording: oracle/list_recordings.py lists them.
+// A .gz file that is not a gzip stream is an error, since its text cannot be read. A file with a
+// NUL byte (after decompression) is binary, such as the embedded snapshot gob: it is generated, not
+// written, so it is skipped unread.
 func ScanOldVLLM(root string, allow []OldVLLMAllow) (findings []OldVLLMFinding, stale []OldVLLMAllow, err error) {
 	used := make([]bool, len(allow))
 	for _, top := range OldVLLMDirs {
@@ -91,7 +94,7 @@ func ScanOldVLLM(root string, allow []OldVLLMAllow) (findings []OldVLLMFinding, 
 			if strings.HasSuffix(path, ".gz") {
 				zr, zerr := gzip.NewReader(bytes.NewReader(body))
 				if zerr != nil {
-					return nil // not a gzip stream: binary
+					return fmt.Errorf("%s: not a gzip stream: %w", path, zerr)
 				}
 				body, rerr = io.ReadAll(zr)
 				if rerr != nil {
