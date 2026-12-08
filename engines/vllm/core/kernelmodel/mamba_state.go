@@ -208,14 +208,19 @@ func planMamba(g *model.Graph, e engineconfig.Engine, env mambaEnv) (*mambaPlan,
 	plan := &mambaPlan{node: recurrentGeometry(n)}
 	run := KVLayerRun{Count: 1, Spec: "mamba", StateBytes: int(state), MambaCacheMode: mode,
 		NumSpeculativeBlocks: numSpec}
-	switch n.RecurrentKind {
-	case model.RecurrentMamba2:
-		run.NumPrefillCheckpointBlocks, run.PrefillCheckpointAlignment = 1, 1
-	case model.RecurrentKDA:
-		if kdaPrefillBackend(env.capability, modelBF16, n.StateSize, ssmBytes) == "flashkda" {
-			run.NumPrefillCheckpointBlocks, run.PrefillCheckpointAlignment = 1, 16
+	kdaBackend := ""
+	if n.RecurrentKind == model.RecurrentKDA {
+		kdaBackend = kdaPrefillBackend(env.capability, modelBF16, n.StateSize, ssmBytes)
+		if kdaBackend == "flashkda" {
 			plan.assumptions = append(plan.assumptions, kdaGateLowerBoundAssumption)
 		}
+	}
+	checkpoint, grid := 0, false
+	if mode == "align" {
+		checkpoint, grid = prefillCheckpointAlignment(n, kdaBackend, env.capability)
+	}
+	if checkpoint > 0 {
+		run.NumPrefillCheckpointBlocks, run.PrefillCheckpointAlignment = 1, checkpoint
 	}
 
 	// Without prefix caching the Mamba block covers max_model_len, and with it the Mamba block is the
@@ -299,7 +304,7 @@ func planMamba(g *model.Graph, e engineconfig.Engine, env mambaEnv) (*mambaPlan,
 	hb, err := vllm.AlignHybridBlockSize(vllm.HybridBlockInput{
 		Block: block, AttnPage1Token: attn.page1Token, MambaPage: page,
 		KernelBlockMin: attn.kernelMin, BackendBlockLCM: int(lcm64(int64(attn.kernelMin), int64(max(attn.indexerAlign, 1)))), MLA: attn.mla,
-		MambaCacheMode: mode, MambaBlockSize: mambaBlock, Packed: packed,
+		MambaCacheMode: mode, MambaBlockSize: mambaBlock, Packed: packed, CheckpointAlignment: checkpoint,
 	})
 	if err != nil {
 		return refuse("%v", err)
@@ -308,14 +313,51 @@ func planMamba(g *model.Graph, e engineconfig.Engine, env mambaEnv) (*mambaPlan,
 	plan.source = fmt.Sprintf("vLLM 3b3ffc97 aligns a hybrid model's block_size so the attention page (%d bytes a token) holds the "+
 		"%d-byte Mamba page (Platform._align_hybrid_block_size, vllm/platforms/interface.py:987-1247@3b3ffc97)", attn.page1Token, page)
 	run.BlockSize, run.PageSizePadded = hb.MambaBlockSize, int(hb.PageSizePadded)
-	plan.run, plan.runs = run, runsOf(run, states)
-	if len(extra) > 0 {
-		plan.assumptions = append(plan.assumptions, "the per-layer embedding's short-convolution layer takes no prefill checkpoint block: "+
-			"it exports an alignment of 1 (qwen4_exp/nvidia/ple_layer.py:196-197@3b3ffc97) and its spec takes one block at the model-wide "+
-			"checkpoint alignment under prefix caching when every Mamba layer exports one "+
-			"(MambaBase.get_kv_cache_config, vllm/model_executor/layers/mamba/abstract.py:103-112,128-147,181-191@3b3ffc97), which is not modelled")
+	if grid {
+		// FlashInfer's GDN prefill keeps every checkpoint offset on the prefix-cache grid:
+		// lcm(prefix_match_unit, alignment), or with no prefix_match_unit the mamba_block_size, which the hybrid alignment made a multiple of the
+		// checkpoint alignment (get_mamba_prefill_checkpoint_grid and get_kv_cache_checkpoint_alignment,
+		// vllm/model_executor/layers/mamba/abstract.py:162-192@3b3ffc97).
+		run.PrefillCheckpointAlignment = hb.MambaBlockSize
+		if u := e.PrefixMatchUnit; u > 0 {
+			run.PrefillCheckpointAlignment = int(lcm64(int64(u), int64(checkpoint)))
+		}
 	}
+	// Every Mamba spec, the per-layer embedding's short convolutions too, takes the model-wide
+	// alignment (MambaBase.get_kv_cache_config, abstract.py:103-112@3b3ffc97); a short convolution
+	// exports 1 (qwen4_exp/nvidia/ple_layer.py:196-197@3b3ffc97), so the lcm is the main layer's.
+	plan.run, plan.runs = run, runsOf(run, states)
 	return plan, nil
+}
+
+// prefillCheckpointAlignment is the prefill checkpoint alignment a recurrent layer exports on CUDA
+// with prefix caching on (get_cache_checkpoint_alignment), or 0 where it exports none, and whether
+// the checkpoint offsets keep to the prefix-cache grid (requires_grid_checkpoint_alignment):
+//
+//   - Mamba2 and a short convolution: 1 (mamba_mixer2.py:1206-1211, short_conv.py:355-358@3b3ffc97).
+//   - KDA: its prefill backend's, 16 for FlashKDA and FLA_CHUNK_SIZE 64 for Triton
+//     (kda_checkpoint.py:22-33@3b3ffc97).
+//   - Gated DeltaNet: 64 on either CUDA prefill backend, FlashInfer's
+//     FLASHINFER_GDN_CHECKPOINT_ALIGNMENT or Triton/FLA's FLA_CHUNK_SIZE
+//     (qwen_gdn_linear_attn.py:1010-1022@3b3ffc97; gdn_attn.py:46, flash_linear_attention/ops/utils.py:32@3b3ffc97, vLLM
+//     29c6cfc457 for Triton), FlashInfer's on the grid. FlashInfer runs where head_k_dim and
+//     head_v_dim are 128 on SM90, and on SM10x and SM12x with CUDA runtime 13
+//     (_resolve_gdn_prefill_backend, qwen_gdn_linear_attn.py:455-485@3b3ffc97); the pin's image is
+//     CUDA 13.2.1 (docker/Dockerfile:25@3b3ffc97), so the runtime is taken as 13.
+func prefillCheckpointAlignment(n model.Node, kdaBackend string, capability int) (alignment int, grid bool) {
+	switch n.RecurrentKind {
+	case model.RecurrentMamba2, model.RecurrentShortConv:
+		return 1, false
+	case model.RecurrentKDA:
+		if kdaBackend == "flashkda" {
+			return 16, false
+		}
+		return 64, false
+	case model.RecurrentGDN:
+		flashinfer := n.StateSize == 128 && (capability == 9 || capability == 10 || capability == 12)
+		return 64, flashinfer
+	}
+	return 0, false
 }
 
 // runsOf is the "mamba" run of each geometry: the plan's run with that geometry's own state bytes.
