@@ -26,7 +26,7 @@
   }
  },
  "provenance": {
-  "blis_vllm_commit": "25c73e342bdda6da9cd21572779e57d26ce552db",
+  "blis_vllm_commit": "27bb6a0b0315374a358037f4c7be3330e55276c3",
   "engine": {
    "connector": "NixlConnector",
    "data_parallel_size": 2,
@@ -80,10 +80,10 @@
   "oracle_inputs": {
    "oracle/mocks.json": "48ceff83ac21f02e965c51d465a97e53c6aa45ff1427375f9158b8faaeacd962",
    "oracle/requirements.lock": "94fc11a3d64443100a9e790415b27ce45f86847723a019ffca97f71a57759ef2",
-   "oracle/run_connector.py": "aa7a7827c8bda26a110b2d67717bffa5b24f52ebc23f3e49e0d3d2a9c0fcf65b",
+   "oracle/run_connector.py": "c6241d8323077944b578afcc7b6dc14a8c456a3743e182f1b61f47d8974dc66d",
    "oracle/run_dp.py": "3f9edf1c093c8b83a5575e20ff2cf1e69397c7dcf1897e5a52f3db62c4e12468",
-   "oracle/run_enginecore.py": "7abc350f34bdcaff303be32a89391a9892331d51afe4c79c09d8ff50230d31cf",
-   "oracle/run_scheduler.py": "ce77953374bdc08c7d04764cc3dec883dc71c09e8b1a99668714f011d0ec8aa0",
+   "oracle/run_enginecore.py": "5b5567ea270c2898a3a99217d756b11c558dc3f423b8013f33775bd044682cae",
+   "oracle/run_scheduler.py": "eab413161d3f234c1352681de301867ba0a6569965ca0a60f0f913feff29949a",
    "oracle/scenarios-dp-nixl/dp2-nixl-prefill-chunked-off.json": "bc6d3beaca29352c2e22cc37cd1aedcdc46dd4f1a3a09e4d1e14cfa38567ff90"
   },
   "platform": "linux-x86_64",
