@@ -1,0 +1,5 @@
+# Graph nodes that launch no GPU work: "<model> <layer kind> <role> # why". A ratchet that may only shrink (SUB-3).
+muse-spark-open-816b-a42b swa_moe rope_cos_sin_cache # resident_only: the RoPE cos/sin table the engine holds in HBM and the attention kernel reads; it launches nothing of its own, so residency belongs outside the graph's nodes
+muse-spark-open-816b-a42b-nvfp4 swa_moe_bf16 rope_cos_sin_cache # resident_only, as above
+muse-spark-open-816b-a42b-nvfp4 swa_moe rope_cos_sin_cache # resident_only, as above
+muse-spark-open-dspark dspark_layer rope_cos_sin_cache # resident_only, as above

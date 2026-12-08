@@ -8,7 +8,9 @@ package lower
 
 import (
 	"fmt"
+	"path"
 	"slices"
+	"strings"
 
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine/plan"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/coefficient"
@@ -28,7 +30,9 @@ type PoolInput struct {
 	Deployment *deployment.Deployment
 	PoolIndex  int
 	Model      *model.Graph
-	Chip       *hardware.Chip
+	// Draft is the catalog graph of a separate drafter checkpoint (DrafterOf names it), nil for none.
+	Draft *model.Graph
+	Chip  *hardware.Chip
 }
 
 // Args are the pool's ServerArgs as the lowering and the engine both read them: the engine block's
@@ -52,6 +56,10 @@ func Args(in PoolInput) (map[string]any, error) {
 	if args == nil {
 		args = map[string]any{}
 	}
+	// SGLang refuses a removed option before it reads the model or the parallelism.
+	if err := config.CheckRemoved(args); err != nil {
+		return nil, err
+	}
 	// The pool's role is the server's disaggregation_mode: llm-d launches a prefill pool with
 	// --disaggregation-mode prefill and a decode pool with decode. A block that states another mode
 	// disagrees with its pool and is refused.
@@ -62,33 +70,78 @@ func Args(in PoolInput) (map[string]any, error) {
 		args["disaggregation_mode"] = mode
 	}
 	pl := pool.Parallel
-	if pl.PP > 1 || pl.DCP > 1 || pl.PCP > 1 {
-		return nil, &NotLowered{Name: "pool parallelism beyond tensor and data (pp, dcp, pcp)", Issue: issueLower}
+	if pl.DCP > 1 || pl.PCP > 1 {
+		return nil, &NotLowered{Name: "pool context parallelism (dcp, pcp)", Issue: issueLower}
 	}
+	// A pool's parallelism is the tensor width of one attention group and the number of groups: with
+	// data parallelism that is SGLang's attention data parallelism, in which tp_size spans every GPU
+	// (tp_size = tp x dp) and attn_dp_size is the number of groups, one scheduler each
+	// (runtime_context.py:142-215, derive_parallel_widths@c4af57ff). dp_size, the replica count of
+	// SGLang's data-parallel controller, stays one: replicas beside attention groups are refused by
+	// handle_data_parallelism.
+	tp, dp := max(pl.TP, 1), max(pl.DP, 1)
+	world := tp * dp
 	if pl.EnableExpertParallel {
 		// Expert parallel is SGLang's ep_size: the experts shard over ep_size ranks of the
 		// tensor-parallel group (moe_ep_size = ep_size, tp_size % ep_size == 0). A pool that enables
-		// expert parallel spans the experts over the whole tensor-parallel group, the form SGLang
-		// recipes pass (--tp N --ep-size N). Data parallelism beside it is not lowered: the experts'
-		// width would then be tp x dp, which SGLang's ep_size cannot state.
-		if max(pl.DP, 1) > 1 {
-			return nil, &NotLowered{Name: "expert parallel beside data parallel", Issue: issueLower}
-		}
+		// expert parallel spans the experts over every GPU of its tensor-parallel group, the form SGLang
+		// recipes pass (--tp N --ep-size N); with attention groups that group is tp x dp wide.
 		if got, ok := args["ep_size"]; ok {
-			if n, isInt := asInt(got); !isInt || n != max(pl.TP, 1) {
-				return nil, fmt.Errorf("the engine block states ep_size %v and the pool's expert parallelism spans tp_size %d: they must agree", got, max(pl.TP, 1))
+			if n, isInt := asInt(got); !isInt || n != world {
+				return nil, fmt.Errorf("the engine block states ep_size %v and the pool's expert parallelism spans tp_size %d: they must agree", got, world)
 			}
 		}
-		args["ep_size"] = max(pl.TP, 1)
+		args["ep_size"] = world
 	}
-	for name, want := range map[string]int{"tp_size": max(pl.TP, 1), "dp_size": max(pl.DP, 1)} {
+	want := map[string]int{"tp_size": world, "dp_size": 1}
+	// The pool's pipeline depth is SGLang's pp_size: pp_size stages of tp_size ranks each. A block that
+	// states another depth disagrees with its pool.
+	if pl.PP > 1 {
+		want["pp_size"] = pl.PP
+	} else if got, ok := args["pp_size"]; ok {
+		if n, isInt := asInt(got); !isInt || n != 1 {
+			return nil, fmt.Errorf("the engine block states pp_size %v and the pool's parallelism states pipeline depth 1: state the stages as the pool's pp", got)
+		}
+	}
+	if dp > 1 {
+		want["attn_dp_size"] = dp
+	} else if got, ok := args["attn_dp_size"]; ok {
+		// The pool's data-parallel width is the number of attention groups: a block that states groups the
+		// pool's parallelism does not have would be priced as one group.
+		if n, isInt := asInt(got); !isInt || n > 1 {
+			return nil, fmt.Errorf("the engine block states attn_dp_size %v and the pool's parallelism states data parallel width 1: state the groups as the pool's dp", got)
+		}
+	}
+	for name, w := range want {
 		if got, ok := args[name]; ok {
 			n, isInt := asInt(got)
-			if !isInt || n != want {
-				return nil, fmt.Errorf("the engine block states %s %v and the pool's parallelism states %d: they must agree", name, got, want)
+			if !isInt || n != w {
+				return nil, fmt.Errorf("the engine block states %s %v and the pool's parallelism states %d: they must agree", name, got, w)
 			}
 		}
-		args[name] = want
+		args[name] = w
+	}
+	// A draft path that is the target's own checkpoint is the path SGLang gives an MTP/EAGLE head that ships
+	// inside the target: _handle_eagle_family sets speculative_draft_model_path to model_path and the
+	// revision to the target's when the path is unset (arg_groups/speculative_hook.py:1332-1342@c4af57ff).
+	// SGLang compares nothing here: the default IS model_path, so a stated path is the default exactly when
+	// it equals model_path. Where the block states its model_path the two are compared as strings. Where it
+	// does not (the pool's model is named by the catalog, and the placeholder below stands for its
+	// checkpoint), the catalog cannot say which repository the checkpoint came from, so the path's base name
+	// is compared with the model's catalog name: a LIMIT of this lowering, under which a separate drafter in
+	// a directory of the target's name would be taken as the default. A path that differs is kept and
+	// Resolve refuses it by name.
+	if dp, ok := args["speculative_draft_model_path"].(string); ok && in.Model != nil {
+		same := false
+		if mp, stated := args["model_path"].(string); stated {
+			same = dp == mp
+		} else {
+			same = strings.EqualFold(path.Base(dp), in.Model.Name)
+		}
+		if rev, has := args["speculative_draft_model_revision"]; same && (!has || rev == nil) {
+			delete(args, "speculative_draft_model_path")
+			delete(args, "speculative_draft_model_revision")
+		}
 	}
 	if _, ok := args["model_path"]; !ok {
 		// The catalog names the model; SGLang's ServerArgs requires a path and the resolution reads
@@ -147,16 +200,26 @@ func Pool(in PoolInput) (*plan.Lowered, error) {
 	if err != nil {
 		return nil, err
 	}
-	return Lower(&res.Args, in.Model, in.Chip)
+	return LowerWithDraft(&res.Args, in.Model, in.Draft, in.Chip)
 }
 
-// Lower is Pool over arguments already resolved.
+// Lower is Pool over arguments already resolved, for a pool with no separate drafter checkpoint.
 func Lower(a *config.ServerArgs, g *model.Graph, chip *hardware.Chip) (*plan.Lowered, error) {
+	return LowerWithDraft(a, g, nil, chip)
+}
+
+// LowerWithDraft is Lower for a pool whose drafter may be a checkpoint of its own: draft is that checkpoint's
+// catalog graph, which must be the one the arguments name (DrafterOf), or nil when they name none.
+func LowerWithDraft(a *config.ServerArgs, g, draft *model.Graph, chip *hardware.Chip) (*plan.Lowered, error) {
 	if err := check(a); err != nil {
 		return nil, err
 	}
 	out := &plan.Lowered{}
 	p := &out.Plan
+	out.Drafter = DrafterOf(a.SpeculativeAlgorithm, a.SpeculativeDraftModelPath)
+	if err := checkDrafter(g, draft, out.Drafter); err != nil {
+		return nil, err
+	}
 	// The identity of the code that does the host and the launch work (Table DC): the engine-path
 	// coefficients are keyed by it, so a release that changes that code is priced by its own.
 	p.Host = HostPlan(a)
@@ -189,6 +252,13 @@ func Lower(a *config.ServerArgs, g *model.Graph, chip *hardware.Chip) (*plan.Low
 		case q == "fp8" && g.Global.WeightDType == model.DTypeFP8:
 			served = "fp8"
 		case q == "modelopt_fp4" && storesNVFP4(g):
+		case modeloptServesItsOwn(g, q):
+			// A ModelOpt checkpoint's parsed method replaces the stated one (ModelConfig._verify_quantization,
+			// configs/model_config.py:2371-2381, with _modelopt_override_quantization_method, layers/quantization/
+			// base_config.py:223-253, and ModelOptMixedPrecisionConfig.override_quantization_method,
+			// modelopt_quant.py:832-838): the weights are served as the graph stores them, node by node.
+		case q == "compressed-tensors" && g.Global.WeightDType == model.DTypeINT4 && g.Global.QuantMethod == "compressed-tensors":
+			// The checkpoint's own format: the quantization method only names the loader.
 		default:
 			why := " on a " + string(g.Global.WeightDType) + " checkpoint"
 			if q == "modelopt_fp4" {
@@ -211,6 +281,9 @@ func Lower(a *config.ServerArgs, g *model.Graph, chip *hardware.Chip) (*plan.Low
 	// The kernel requires the recurrent state's width stated even for a model with no recurrent
 	// layer (SUB-6); a model with one states it from mamba_ssm_dtype (qwen35.go).
 	p.Cache.StateElementBytes = 4
+	// The small kernels a decoder layer makes a prefill token, in passes over the hidden state (smallKernelPasses); the
+	// cost model prices what its own graph nodes carry and adds the rest.
+	p.PrefillSmallKernelPasses = smallKernelPasses(g)
 	if hasRecurrent {
 		if err := lowerRecurrent(a, g, &p.Cache, note); err != nil {
 			return nil, err
@@ -225,6 +298,30 @@ func Lower(a *config.ServerArgs, g *model.Graph, chip *hardware.Chip) (*plan.Low
 	}
 	if a.DsaDecodeBackend != nil {
 		override("dsa_decode_backend", *a.DsaDecodeBackend, dsaPricedAs, dsaReason)
+	}
+	// Any other attention: the same slot is missing, so the backend SGLang resolves is not what is
+	// priced either. The pool names the backends it resolved, so a result can name the substitution.
+	// A model with learned attention sinks states its attention backend below, with the sink term it is priced without.
+	if a.DsaPrefillBackend == nil && a.DsaDecodeBackend == nil && holdsEngineAttention(g) && !archTable[g.Global.Architecture].attentionSinks {
+		prefill, decode := AttentionBackends(a)
+		value := prefill
+		if decode != prefill {
+			value = "prefill " + prefill + ", decode " + decode
+		}
+		note("attention_backend", value, attentionReason)
+	}
+
+	// A P/D node on Mooncake moves its KV with the external mooncake transfer engine, which is not
+	// SGLang's code (core/disagg/mooncake.go): its writes are priced as peer writes over the pool's
+	// fabric, and its transfer queue is chosen by the decode node's peer port.
+	if a.DisaggregationMode != "null" && a.DisaggregationTransferBackend == "mooncake" {
+		note("disaggregation_transfer_backend", "mooncake", mooncakeReason)
+	}
+	// A speculating P/D node moves the drafter's KV rows with the target's in each write
+	// (draft_token_to_kv_pool, disaggregation/prefill.py:380-449@c4af57ff); a write is priced at the
+	// pool's KV bytes of a token.
+	if a.DisaggregationMode != "null" && a.SpeculativeAlgorithm != nil {
+		note("pd_draft_kv", *a.SpeculativeAlgorithm, pdDraftKVReason)
 	}
 
 	// Batch limits and the page.
@@ -308,6 +405,12 @@ func Lower(a *config.ServerArgs, g *model.Graph, chip *hardware.Chip) (*plan.Low
 	if !a.DisableOverlapSchedule {
 		p.InFlight = 2
 	}
+	// Pipeline parallelism: each stage holds its share of the decoder layers (get_pp_indices), and the
+	// loop keeps one batch in flight per stage (event_loop_pp, core/sched pp.go).
+	if a.PpSize > 1 {
+		p.Stages = ppStages(len(g.Stack.Expand()), a.PpSize)
+		p.InFlight = a.PpSize
+	}
 
 	// Speculative decoding at top-k 1 (inference-sim/inference-sim#2355): a chain of speculative_num_steps
 	// drafts, verified in one target pass. The draft passes are the engine's execution decisions and are
@@ -327,17 +430,64 @@ func Lower(a *config.ServerArgs, g *model.Graph, chip *hardware.Chip) (*plan.Low
 				"is priced inside that step")
 	}
 
+	// A multimodal class builds its vision tower beside the language model whatever the requests carry
+	// (models/kimi_k25.py:676-686@c4af57ff builds MoonViT unconditionally). This lowering states no encoder run
+	// (Lowered.Encoder nil): the substrate holds no tower weights and refuses an image request, so the tower's
+	// resident bytes are left in the KV pool. The note names that substitution on every such pool.
+	if g.PricesEncoder() {
+		note("vision_tower", "not_resident",
+			"SGLang builds and holds the graph's vision tower; this lowering states no encoder run, so the tower's weights are not "+
+				"held (their bytes stay in the KV pool) and a request with an image is refused: a substitution, exact only for text requests "+
+				"in a pool that is not KV-bound")
+	}
+
+	// Learned attention sinks (ModelConfig.has_attention_sinks): one logit a head that joins each softmax
+	// denominator, a parameter of num_heads per rank handed to the attention backend (models/gpt_oss.py:430-436,
+	// 498-508@c4af57ff). The backends that take them (trtllm_mha on SM100 and fa3 on SM90, the defaults
+	// _gpt_oss_overrides resolves; any backend model_hook.py:522-546 accepts) run the sink inside the attention
+	// kernel, with no launch of its own; the graph states the sinks and the cost model prices them. The plan has
+	// no attention-backend slot: the substrate prices this attention from the graph's sliding-window and full
+	// attention nodes with the registry's part-wide attention pair, which no measurement of these kernels keys.
+	// The backend is therefore a substitution the pool states, so every Result names it (as the DSA backends are
+	// named above).
+	if archTable[g.Global.Architecture].attentionSinks {
+		backend := "unstated"
+		if a.AttentionBackend != nil {
+			backend = *a.AttentionBackend
+		}
+		override("attention_backend", backend, sinkAttentionPricedAs, sinkAttentionReason)
+	}
+
 	// The routed experts' kernel (layers/quantization/fp8.py:2962-2972@297e54fd): under
 	// moe_runner_backend auto, a block-fp8 MoE runs Triton's fused_moe unless the DeepEP-family
 	// all-to-all selects DeepGEMM; the all-to-all backends are refused above (config).
 	if moe {
-		experts, routing, err := expertsKernel(a, g)
+		var experts plan.KernelImpl
+		var routing plan.MoERouting
+		var err error
+		if a.MoeRunnerBackend == "flashinfer_mxfp4" {
+			experts, routing, err = mxfp4Experts(a, g, chip, note)
+		} else {
+			experts, routing, err = expertsKernel(a, g, chip, note)
+		}
 		if err != nil {
 			return nil, err
 		}
 		p.MoE.Experts, p.MoE.Routing = experts, routing
+		if experts == plan.ExpertsTriton {
+			if routedExpertsDType(g) == model.DTypeBF16 {
+				note("moe_runner_backend", a.MoeRunnerBackend, tritonBF16ExpertsReason)
+			} else {
+				note("moe_runner_backend", a.MoeRunnerBackend, tritonExpertsReason)
+			}
+		}
 		if a.MoeRunnerBackend == "flashinfer_trtllm" {
-			if routedExpertsDType(g) == model.DTypeNVFP4 {
+			if routedExpertsDType(g) == model.DTypeINT4 {
+				note("int4_experts_ramp", "flashinfer_trtllm",
+					"the routed experts run FlashInfer's TRT-LLM MXINT4 MoE (CompressedTensorsMxInt4MoE, compressed_tensors.py:1043-1048@c4af57ff); "+
+						"the registry holds no MXINT4 grouped-expert ramp, so the substrate prices them on the Marlin W4A16 grouped ramp "+
+						"(measured on the int4 MoE of vLLM's Marlin kernel): a transfer to another kernel, not a measurement of this one")
+			} else if routedExpertsDType(g) == model.DTypeNVFP4 {
 				note("nvfp4_experts_ramp", "flashinfer_trtllm",
 					"the routed experts run FlashInfer's TRT-LLM NVFP4 fused MoE (trtllm_fp4_block_scale_moe, layers/quantization/modelopt_quant.py); "+
 						"the registry holds no NVFP4 grouped-expert ramp for the B200 or B300, so the substrate prices them on the dense NVFP4 "+
@@ -352,11 +502,25 @@ func Lower(a *config.ServerArgs, g *model.Graph, chip *hardware.Chip) (*plan.Low
 		}
 	}
 
+	// Engram lookup tables (DeepSeek-V4.1): placement "gpu" is the default (EngramPlacement.GPU,
+	// arg_groups/engram_config.py:42@c4af57ff), the rows are sharded over the tensor-parallel group in
+	// device memory (layers/engram.py shard_range, :1230-1248@c4af57ff), and --engram-config is not a field
+	// resolution accepts away from its default, so the tables sit on the device split tp_size ways.
+	hasEngram := false
+	g.EachNode(func(_ string, n model.Node) {
+		hasEngram = hasEngram || (n.Op == model.OpGather && n.ResidencyControl == model.ResidencyEngramCPUOffload)
+	})
+	if hasEngram {
+		p.Engram = plan.EngramPlacement{Host: false, Shards: max(a.TpSize, 1)}
+	}
+
 	// Allreduce: SGLang's CustomAllreduce handles a width in {2, 4, 6, 8} unless disabled
 	// (custom_all_reduce.py:41,90@297e54fd); the cost model prices that backend as it does the SM
 	// all-reduce.
-	out.Reported.SMAllReduce = a.TpSize > 1 && !a.DisableCustomAllReduce &&
-		slices.Contains([]int{2, 4, 6, 8}, a.TpSize)
+	// With attention data parallelism the all-reduce is the attention group's.
+	attnTP := ParallelOf(a).AttnTPSize
+	out.Reported.SMAllReduce = attnTP > 1 && !a.DisableCustomAllReduce &&
+		slices.Contains([]int{2, 4, 6, 8}, attnTP)
 
 	// FlashInfer all-reduce fusion. Resolution turns it on (backend "auto") for the architectures
 	// of overrides.py:929 on SM90/SM100 at tp > 1 without attention DP or an all-to-all
@@ -379,16 +543,39 @@ func Lower(a *config.ServerArgs, g *model.Graph, chip *hardware.Chip) (*plan.Low
 					"2048 tokens; the first layer's input norm follows no all-reduce and is counted as fused too")
 		}
 	}
-	runs, err := collectiveRuns(a, g)
+	runs, err := collectiveRuns(a, g, draft)
 	if err != nil {
 		return nil, err
 	}
 	p.Collectives.Runs = runs
-	p.Sharding = nodeLayouts(g)
+	p.Collectives.Added = wholeWidthQKNormReductions(g, ParallelOf(a).AttnTPSize)
+	// Under attention data parallelism the language-model head is still vocabulary-parallel over the whole
+	// tensor-parallel group, not one attention group, unless enable_dp_lm_head moves it onto the groups
+	// (glm4_moe.py:996, deepseek_v2.py:3453@c4af57ff: use_attn_tp_group=get_parallel().enable_dp_lm_head).
+	p.Sharding = nodeLayouts(g, draft, ParallelOf(a).AttnDPEnabled && !a.EnableDpLmHead)
 	p.Collectives.MoEGroupWidth, p.Collectives.MoEDispatches = moeGroup(a)
-	p.Cache.WindowHolds = windowHolds(g)
+	draftWidth := 1
+	if p.Drafts.Chain > 0 {
+		draftWidth = p.Drafts.Chain + 1
+	}
+	p.Cache.WindowHolds = windowHolds(g, int(p.PageTokens), draftWidth)
+	p.SparsePrefillHeadPad, p.SparsePrefillGather = sparsePrefillForm(g, chip, p.Cache.Record, a.DsaPrefillBackend)
+	// SGLang's MLA prefill form depends on its backend, the cached prefix and graph capture
+	// (attention_backend_handler.py at v0.5.23: MHA one-shot or chunked-KV without a prefix or past
+	// chunked_prefix_cache_threshold, the absorbed method otherwise, and always under a captured
+	// prefill); that choice is not modelled, and the pool is priced in the absorbed form.
+	p.MLAPrefillAbsorbed = true
 	return out, nil
 }
+
+// sinkAttentionPricedAs and sinkAttentionReason are the substitution a pool with learned attention sinks states
+// for its attention backend.
+const (
+	sinkAttentionPricedAs = "the part-wide attention pair over the graph's sliding-window and full attention nodes"
+	sinkAttentionReason   = "the plan has no attention-backend slot, so the kernel the backend names is not what is priced: " +
+		"the substrate prices the attention from the graph's windowed and full nodes with the registry's part-wide pair, " +
+		"a transfer from kernels measured without sinks, not a measurement of this backend"
+)
 
 // dsaPricedAs and dsaReason are the substitution a DSA pool states for its attention backends.
 const (
@@ -399,6 +586,37 @@ const (
 		"not a measurement of SGLang's (attention_backend nsa is the deprecated alias of dsa: " +
 		"layers/attention/attention_registry.py:166-176@297e54fd)"
 )
+
+// attentionReason is the substitution a pool states for any attention backend other than DSA's.
+const attentionReason = "the plan has no attention-backend slot: the substrate prices attention by the graph's attention kind with " +
+	"the registry's part-wide attention entries for the chip, whatever kernel the backend names; where those entries are " +
+	"measured, they are measured on vLLM's attention kernels, so the price of the backend SGLang runs is a transfer or an " +
+	"assumption, not a measurement of it"
+
+// tritonExpertsReason is the substitution a pool states when its routed experts run SGLang's Triton fused MoE.
+const tritonExpertsReason = "the routed experts run SGLang's Triton fused MoE (layers/moe/fused_moe_triton); the plan names the " +
+	"fused_moe_kernel variant, whose registry ramp is measured on vLLM's build of that kernel, and where no such entry " +
+	"applies to the chip the substrate prices the experts on the dense block-FP8 GEMM ramp; neither is a measurement of " +
+	"SGLang's kernel"
+
+// tritonBF16ExpertsReason is the substitution note for unquantized routed experts on SGLang's Triton fused MoE:
+// UnquantizedFusedMoEMethod runs fused_experts, the same fused_moe_kernel with no weight quantization
+// (create_moe_runner falls through to MoeRunnerBackend.TRITON, layers/quantization/unquant.py:1679-1702@c4af57ff). The registry measures that kernel's
+// grouped ramp only for FP8 weights, so the substrate prices bf16 routed experts on the bf16 GEMM ramp of their
+// weight format.
+const tritonBF16ExpertsReason = "the routed experts run SGLang's Triton fused MoE on unquantized bf16 weights " +
+	"(UnquantizedFusedMoEMethod, layers/quantization/unquant.py:1679-1702@c4af57ff); the registry measures that kernel's grouped ramp only " +
+	"for FP8 weights, so the substrate prices the experts on the bf16 GEMM ramp of their weight format, not a " +
+	"measurement of SGLang's kernel"
+
+// holdsEngineAttention is whether any node of the graph is an attention that holds the engine's KV cache.
+func holdsEngineAttention(g *model.Graph) bool {
+	holds := false
+	g.EachNode(func(_ string, n model.Node) {
+		holds = holds || n.ReadsEngineKV()
+	})
+	return holds
+}
 
 // allreduceFusionMaxTokens is FUSE_ALLREDUCE_MAX_BATCH_SIZE (layer_boundary/residual/add_norm.py:141@297e54fd).
 const allreduceFusionMaxTokens = 2048
@@ -426,13 +644,38 @@ func maxInt(l []int) int {
 // expertsKernel is the kernel SGLang runs the routed experts with, for a block-fp8 or bf16
 // checkpoint under the resolved moe_runner_backend. Every backend this does not name is refused
 // by name until its kernel is lowered.
-func expertsKernel(a *config.ServerArgs, g *model.Graph) (plan.KernelImpl, plan.MoERouting, error) {
+func expertsKernel(a *config.ServerArgs, g *model.Graph, chip *hardware.Chip, note func(name, value, reason string)) (plan.KernelImpl, plan.MoERouting, error) {
 	if a2aBackend(a) != "none" {
 		return plan.KernelImpl{}, "", &NotLowered{Name: "moe_a2a_backend=" + a2aBackend(a), Issue: issueLower}
 	}
 	switch a.MoeRunnerBackend {
 	case "auto", "triton":
-		if g.Global.WeightDType != model.DTypeFP8 {
+		if routedExpertsDType(g) == model.DTypeINT4 && int4Group32(g) {
+			// CompressedTensorsWNA16 on symmetric int4 groups of 32 (compressed_tensors.py:1041-1080@c4af57ff).
+			// SGLang's own top-k selects the experts and the kernel takes the ids in either form.
+			//   - triton, or auto on SM100/SM103 (use_blackwell_triton, :1053-1077): CompressedTensorsWNA16TritonMoE,
+			//     Triton's fused_moe_kernel_gptq_awq over the int4 groups (fused_moe_triton_kernels.py:966-989).
+			//     The plan names that kernel; the registry measures no ramp for it, so the substrate records that
+			//     the routed term is priced by the int4 weight format (the Marlin W4A16 grouped ramp), and the
+			//     plan notes the transfer.
+			//   - auto elsewhere (:1079-1080): CompressedTensorsWNA16MoE, Marlin W4A16, which that ramp measures.
+			major, _ := chip.CapabilityMajor()
+			if a.MoeRunnerBackend == "triton" || major == 10 {
+				note("int4_experts_ramp", a.MoeRunnerBackend,
+					"the routed experts run Triton's WNA16 fused MoE (CompressedTensorsWNA16TritonMoE, fused_moe_kernel_gptq_awq; "+
+						"compressed_tensors.py:1053-1077@c4af57ff); the registry holds no ramp for it, so the substrate prices them on the "+
+						"Marlin W4A16 grouped ramp (measured on the int4 MoE of vLLM's Marlin kernel): a transfer to another kernel")
+				return plan.KernelImpl{Library: "triton", Variant: "fused_moe_kernel_gptq_awq"}, plan.RoutingSeparate, nil
+			}
+			return plan.KernelImpl{}, plan.RoutingSeparate, nil
+		}
+		// Block-FP8 experts run Fp8MoEMethod's Triton path and unquantized bf16 experts UnquantizedFusedMoEMethod's
+		// (MixtralForCausalLM and Qwen3MoeForCausalLM checkpoints are bf16 and name no runner, so auto is Triton
+		// on SM90, and on SM100 for Mixtral, which no model override names; the oracle's mixtral-* and qwen3moe-h200-*
+		// cases resolve moe_runner_backend auto).
+		switch routedExpertsDType(g) {
+		case model.DTypeFP8, model.DTypeBF16:
+		default:
 			return plan.KernelImpl{}, "", &NotLowered{Name: "moe_runner_backend=" + a.MoeRunnerBackend + " on " + string(g.Global.WeightDType) + " experts", Issue: issueLower}
 		}
 		return plan.ExpertsTriton, plan.RoutingSeparate, nil
@@ -443,12 +686,20 @@ func expertsKernel(a *config.ServerArgs, g *model.Graph) (plan.KernelImpl, plan.
 		// nvfp4 form (trtllm_fp4_block_scale_moe) are priced.
 		switch routedExpertsDType(g) {
 		case model.DTypeFP8, model.DTypeNVFP4:
+		case model.DTypeINT4:
+			// CompressedTensorsMxInt4MoE, the TRT-LLM MXINT4 kernel, for symmetric int4 groups of 32 under
+			// this backend (_is_mxint4a16, compressed_tensors.py:757-768, 1043-1048@c4af57ff); the substrate
+			// prices int4 routed experts by its Marlin W4A16 ramp, which is a transfer, not this kernel's
+			// measurement (the int4_experts_ramp note). Another int4 layout runs another kernel.
+			if !int4Group32(g) {
+				return plan.KernelImpl{}, "", &NotLowered{Name: "moe_runner_backend=flashinfer_trtllm on int4 experts", Issue: issueLower}
+			}
 		case model.DTypeBF16:
 			// FlashInfer's bf16 TRT-LLM MoE (trtllm_bf16_moe) takes router logits like the other two
 			// forms; the substrate prices it from the routed experts' bf16 format and the grouped-GEMM
 			// ramp the registry holds for the chip. Only an architecture whose routing is stated below
 			// reaches it.
-			if g.Global.Architecture != "Qwen3_5MoeForConditionalGeneration" {
+			if a := g.Global.Architecture; a != "Qwen3_5MoeForConditionalGeneration" && a != "Qwen3MoeForCausalLM" && a != "NemotronHForCausalLM" {
 				return plan.KernelImpl{}, "", &NotLowered{Name: "moe_runner_backend=flashinfer_trtllm on " + string(routedExpertsDType(g)) + " experts", Issue: issueLower}
 			}
 		default:
@@ -464,11 +715,27 @@ func expertsKernel(a *config.ServerArgs, g *model.Graph) (plan.KernelImpl, plan.
 		//     correction bias, renormalised): the kernel takes the logits, selection is fused.
 		//   - DeepseekV4ForCausalLM: sqrt-softplus scoring (config.sqrtsoftplus_log1p), which the bypass
 		//     test refuses: SGLang runs its own top-k, a launch of its own.
-		switch g.Global.Architecture {
-		case "DeepseekV3ForCausalLM", "GlmMoeDsaForCausalLM":
+		//   - a multimodal class whose language model is one of these routes as that model does (textArch).
+		//   - NemotronHForCausalLM: NemotronHMoE binds RoutingMethodType.DeepSeekV3 with a grouped top-k over a
+		//     correction bias and renormalize=norm_topk_prob (models/nemotron_h.py:265-304@c4af57ff), its shared
+		//     expert a separate MLP (:307-325), so the bypass holds iff norm_topk_prob does. The catalog commits
+		//     no config.json for these checkpoints (licence); norm_topk_prob is true in the vendor config.json of
+		//     both Nemotron-3-Super checkpoints the oracle reads (revisions 2dc98e2a, ff433f54). ASSUMED for the
+		//     other Nemotron-H checkpoints; were it false, SGLang's own top-k would be a launch of its own.
+		switch textArchitecture(g) {
+		case "DeepseekV3ForCausalLM", "GlmMoeDsaForCausalLM", "NemotronHForCausalLM":
 			return plan.KernelImpl{}, plan.RoutingFused, nil
-		case "DeepseekV4ForCausalLM":
+		case "DeepseekV4ForCausalLM", "DeepseekV41ForCausalLM":
 			return plan.KernelImpl{}, plan.RoutingSeparate, nil
+		case "Qwen3MoeForCausalLM":
+			// Qwen3MoeSparseMoeBlock builds TopK(top_k, renormalize=norm_topk_prob, use_grouped_topk=False) with a
+			// plain softmax and binds RoutingMethodType.Renormalize (models/qwen3_moe.py:255-268, 308-315@c4af57ff); it
+			// has no shared expert, so num_shared_topk_slots is 0, and the bypass test (_can_bypass_trtllm_routing,
+			// layers/moe/topk.py) holds iff renormalize is true. norm_topk_prob is getattr(config, "norm_topk_prob",
+			// True) (:255), false only for a GGUF checkpoint (:256-257), which no graph states. ASSUMED: the checkpoint
+			// does not set it false; the graph does not carry it (qwen3-30b-a3b's config.json states true). If it were
+			// false SGLang would select the experts in a launch of its own (RoutingSeparate).
+			return plan.KernelImpl{}, plan.RoutingFused, nil
 		case "Qwen3_5MoeForConditionalGeneration":
 			// Qwen2MoeSparseMoeBlock builds TopK(top_k, renormalize=norm_topk_prob) with a plain softmax
 			// (no grouped top-k, no correction bias) and binds RoutingMethodType.RenormalizeNaive
@@ -485,9 +752,81 @@ func expertsKernel(a *config.ServerArgs, g *model.Graph) (plan.KernelImpl, plan.
 		}
 		return plan.KernelImpl{}, "", &NotLowered{Name: "moe_runner_backend=flashinfer_trtllm on " + g.Global.Architecture +
 			" (whether SGLang bypasses its own top-k depends on the router's method, scoring and renormalisation, which the graph does not carry; " +
-			"a plain Renormalize softmax router, such as Qwen3 MoE's, bypasses it only when norm_topk_prob holds)", Issue: issueLower}
+			"a plain Renormalize softmax router, such as Qwen3-Next's, bypasses it only when norm_topk_prob holds)", Issue: issueLower}
+	case "flashinfer_cutlass":
+		// FlashInfer's CUTLASS fused MoE (layers/moe/moe_runner/flashinfer_cutlass.py@c4af57ff), which the
+		// unquantized method (quantization/unquant.py:1264, 1401-1410), the FP8 and the NVFP4 ModelOpt methods
+		// (modelopt_quant.py:1292-1296, 2387 ff.) run under this backend: SGLang's own top-k selects the experts
+		// and the kernel takes their ids. The plan names the kernel; the registry measures its ramp on block-FP8
+		// experts on the H100 (gemm_*_fp8_grouped_flashinfer_cutlass), and another format or part is priced by
+		// the experts' weight format, which the Result records.
+		switch routedExpertsDType(g) {
+		case model.DTypeBF16, model.DTypeFP8, model.DTypeNVFP4:
+			return plan.ExpertsFlashInferCutlass, plan.RoutingSeparate, nil
+		}
+		return plan.KernelImpl{}, "", &NotLowered{Name: "moe_runner_backend=flashinfer_cutlass on " + string(routedExpertsDType(g)) + " experts", Issue: issueLower}
+	case "marlin":
+		// Marlin's FP4 MoE on NVFP4 experts below compute capability 10 (ModelOptNvFp4FusedMoEMethod's Marlin
+		// path, modelopt_quant.py:2406, 2760; prepare_moe_nvfp4_layer_for_marlin, marlin_utils_fp4.py): 4-bit
+		// weights dequantized in the kernel against bf16 activations, after SGLang's own top-k. The substrate
+		// prices NVFP4 experts on Hopper as that W4A16 form by their weight format.
+		if major, _ := chip.CapabilityMajor(); routedExpertsDType(g) == model.DTypeNVFP4 && major >= 8 && major < 10 {
+			return plan.KernelImpl{}, plan.RoutingSeparate, nil
+		}
+		return plan.KernelImpl{}, "", &NotLowered{Name: "moe_runner_backend=marlin on " + string(routedExpertsDType(g)) + " experts on compute capability " + chip.ComputeCapability, Issue: issueLower}
 	}
 	return plan.KernelImpl{}, "", &NotLowered{Name: "moe_runner_backend=" + a.MoeRunnerBackend, Issue: issueLower}
+}
+
+// mxfp4Experts is the kernel of --moe-runner-backend flashinfer_mxfp4 on MXFP4 routed experts, the
+// backend DeepSeek-V4 resolves to on SM90 and SM100 (arg_groups/model_overrides/deepseek_v4.py:93-96@c4af57ff).
+// Mxfp4MoEMethod picks the kernel by the part (layers/quantization/mxfp4.py:379-407@c4af57ff):
+// SM100 runs FlashInfer's TRT-LLM-gen MXFP4 block-scale MoE (_fused_experts_flashinfer_mxfp4_sm100_trtllm_gen,
+// moe_runner/flashinfer_trtllm.py), which the registry measures (ExpertsFlashInferTRTLLMMXFP4); SM90 runs
+// FlashInfer's CUTLASS mixed-input fused MoE with W4 group scaling (cutlass_sm90), for which the registry
+// holds no ramp, so the plan states no kernel and the substrate prices the experts by their weight format.
+// Expert selection is a launch of its own: DeepSeek-V4 selects with its own top-k (sqrt-softplus scores,
+// hash routing in the first layers), which the kernel receives as packed ids.
+func mxfp4Experts(a *config.ServerArgs, g *model.Graph, chip *hardware.Chip, note func(name, value, reason string)) (plan.KernelImpl, plan.MoERouting, error) {
+	if a2aBackend(a) != "none" {
+		return plan.KernelImpl{}, "", &NotLowered{Name: "moe_a2a_backend=" + a2aBackend(a), Issue: issueLower}
+	}
+	switch routedExpertsDType(g) {
+	case model.DTypeMXFP4:
+	case model.DTypeNVFP4:
+		// A graph that stores the routed experts as NVFP4 (a catalog entry that prices the checkpoint's
+		// 4-bit experts at NVFP4's width) is run by the engine on the MXFP4 kernel the backend names. The
+		// registry's MXFP4 ramp is measured for MXFP4 weights, so none is claimed: the substrate prices the
+		// experts by the graph's weight format, and the plan says so.
+		note("moe_runner_backend", "flashinfer_mxfp4",
+			"the graph stores the routed experts as nvfp4 and the engine runs the MXFP4 kernel the backend names; the plan names no experts kernel "+
+				"and the substrate prices them by the graph's nvfp4 weight format, not by the MXFP4 ramp")
+		return plan.KernelImpl{}, plan.RoutingSeparate, nil
+	default:
+		return plan.KernelImpl{}, "", &NotLowered{Name: "moe_runner_backend=flashinfer_mxfp4 on " + string(routedExpertsDType(g)) + " experts", Issue: issueLower}
+	}
+	switch g.Global.Architecture {
+	case "DeepseekV4ForCausalLM", "DeepseekV41ForCausalLM":
+	case "GptOssForCausalLM":
+		// GPT-OSS builds TopK(top_k, renormalize=True) (models/gpt_oss.py:215-219@c4af57ff); under the
+		// flashinfer_mxfp4 runner the top-k is materialized, not bypassed (layers/moe/topk.py
+		// bind_runner_backend: is_flashinfer_mxfp4 and not is_fp4_experts) and the kernel takes the ids
+		// (_trtllm_mxfp4_moe_runner routing_method_type TopK, moe_runner/flashinfer_trtllm.py:332), so
+		// selection is a launch of its own, as for DeepSeek-V4.
+	default:
+		return plan.KernelImpl{}, "", &NotLowered{Name: "moe_runner_backend=flashinfer_mxfp4 on " + g.Global.Architecture + " (its routing is not stated)", Issue: issueLower}
+	}
+	major, _ := chip.CapabilityMajor()
+	switch major {
+	case 10:
+		return plan.ExpertsFlashInferTRTLLMMXFP4, plan.RoutingSeparate, nil
+	case 9:
+		note("moe_runner_backend", "flashinfer_mxfp4",
+			"on SM90 the routed experts run FlashInfer's CUTLASS mixed-input MXFP4 fused MoE (cutlass_sm90, W4A16); the registry measures no ramp "+
+				"for it, so the plan names no experts kernel and the substrate prices them by the MXFP4 weight format")
+		return plan.KernelImpl{}, plan.RoutingSeparate, nil
+	}
+	return plan.KernelImpl{}, "", &NotLowered{Name: "moe_runner_backend=flashinfer_mxfp4 on compute capability " + chip.ComputeCapability, Issue: issueLower}
 }
 
 // mainStackKinds are the layer kinds the model's own stack uses (its prologue, pattern and epilogue); the
@@ -548,6 +887,56 @@ func routedExpertsDType(g *model.Graph) model.DType {
 	return d
 }
 
+// checkDrafter holds a separate drafter's catalog graph to the one the arguments name (DrafterOf): the plan
+// states collectives and layouts for its sections (collectiveRuns, nodeLayouts) as the cost model grafts it. A
+// target that states a speculator of its own beside a separate drafter is refused: which of the two drafts is not
+// modelled here.
+func checkDrafter(g, draft *model.Graph, name string) error {
+	switch {
+	case name == "" && draft == nil:
+		return nil
+	case draft == nil:
+		return fmt.Errorf("the pool drafts with the separate checkpoint %q, whose catalog graph was not given", name)
+	case draft.Name != name:
+		return fmt.Errorf("the pool drafts with %q and the drafter graph given is %q", name, draft.Name)
+	case draft.Speculator == nil:
+		return fmt.Errorf("the drafter %s states no speculator, so its graph does not describe a drafter", draft.Name)
+	case g.Speculator != nil:
+		return &NotLowered{Name: "a separate drafter checkpoint beside the target's own speculator", Issue: issueLower}
+	case !drafterArchitectures[draft.Global.Architecture]:
+		return &NotLowered{Name: "a drafter checkpoint of architecture " + draft.Global.Architecture + " (its sharding is not stated)", Issue: issueLower}
+	}
+	return nil
+}
+
+// DrafterOf names the catalog model whose graph is the pool's drafter: the repository a separate EAGLE3 draft
+// checkpoint's speculative_draft_model_path ends in, lower-cased, which the host hands back to the environment to
+// fetch the graph (the kernel grafts it onto the target as its speculator). SGLang loads that checkpoint as the
+// draft model of its EAGLE3 worker (speculative_hook.py:131-141, models/llama_eagle3.py@c4af57ff). "" is no
+// separate drafter: the pool does not speculate, or its draft ships inside the target (EAGLE, NEXTN), whose graph
+// states it as its own speculator.
+func DrafterOf(algorithm, draftPath *string) string {
+	if algorithm == nil || draftPath == nil || *draftPath == "" || !strings.EqualFold(*algorithm, "EAGLE3") {
+		return ""
+	}
+	return DrafterName(*draftPath)
+}
+
+// DrafterName is the catalog name a draft checkpoint's path names: its last element, lower-cased.
+func DrafterName(draftPath string) string { return strings.ToLower(path.Base(draftPath)) }
+
+// DrafterOfBlock is DrafterOf over a pool's stated engine block, before any resolution: the draft path is
+// never defaulted to a separate checkpoint, so the stated block names the drafter the resolved one does.
+func DrafterOfBlock(in PoolInput) (string, error) {
+	args, err := Args(in)
+	if err != nil {
+		return "", err
+	}
+	alg, _ := args["speculative_algorithm"].(string)
+	dp, _ := args["speculative_draft_model_path"].(string)
+	return DrafterOf(&alg, &dp), nil
+}
+
 // DraftPasses states how the drafter's passes run when the resolved arguments speculate, and
 // ok=false when they do not. SGLang's EAGLE worker (v2) extends the draft model over every token the
 // target scheduled in a prefill step to write the draft KV (_draft_extend_for_prefill,
@@ -562,3 +951,9 @@ func DraftPasses(a *config.ServerArgs) (first plan.FirstPassRows, passes plan.Pa
 	}
 	return plan.FirstPassScheduled, plan.PassRequestsSampling, true
 }
+
+// mooncakeReason names the substitutions of a P/D node on the Mooncake transfer backend.
+const mooncakeReason = "mooncake-transfer-engine: the external transfer engine's synchronous batch transfer is priced as a peer write over the pool's fabric, one chunk at a time on each of SGLang's transfer queues (mooncake/conn.py:3134-3572@c4af57ff); mooncake-session-port: the queue is chosen by the decode node's peer port, standing for the transfer engine's RPC port, which no record states"
+
+// pdDraftKVReason names the substitution of a speculating P/D node's transfer.
+const pdDraftKVReason = "pd-draft-kv: SGLang moves the drafter's KV rows (draft_token_to_kv_pool) in the same writes as the target's (disaggregation/prefill.py:380-449@c4af57ff); each write is priced at the pool's KV bytes per token, which holds the drafter's rows only where the pool's plan counts its layers; the first draft's seed (hidden state, top-k, DSA indices; build_eagle_disagg_draft_input, speculative/eagle_disaggregation.py:50-162@c4af57ff) travels in the metadata row, priced as the control message that carries it"

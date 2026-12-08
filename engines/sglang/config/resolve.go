@@ -34,6 +34,10 @@ func (c Chip) sm() int       { return c.Capability[0]*10 + c.Capability[1] }
 func (c Chip) isSM90() bool  { return c.sm() == 90 }
 func (c Chip) isSM100() bool { return c.Capability[0] == 10 }
 
+// isSM120 is is_sm120_supported (utils/device.py:302-305): compute capability major 12 with CUDA 12.8 or
+// newer, which SGLang's CUDA 13.0 image is.
+func (c Chip) isSM120() bool { return c.Capability[0] == 12 }
+
 // isHopperWithCUDA123 is the platform fact is_hopper_with_cuda_12_3: SM90 with CUDA 12.3 or
 // newer. SGLang's CUDA image ships CUDA 13.0 (docker/Dockerfile:1@297e54fd).
 func (c Chip) isHopperWithCUDA123() bool { return c.isSM90() }
@@ -77,6 +81,16 @@ type ModelFacts struct {
 	// MixedPrecisionMoEQuantAlgos is _mixed_precision_moe_quant_algos(hf_config): the quant_algo
 	// of the checkpoint's expert layers, upper case (model_overrides/qwen3_moe.py:17-26).
 	MixedPrecisionMoEQuantAlgos []string `json:"mixed_precision_moe_quant_algos"`
+	// IsKimiInt4 is is_kimi_k2_k25_thinking_int4 of _deepseek_moe_quant_resolution (arg_groups/overrides.py:959-965): the
+	// checkpoint's compressed-tensors group_0 weights are 4-bit integers in groups of 32 (strategy group). The
+	// oracle's recording predates this fact: the config tests apply SGLang's predicate to each case's vendor
+	// config.json (internal/vendorfacts).
+	IsKimiInt4 bool `json:"is_kimi_int4"`
+	// ModelQuantization is ModelConfig.quantization, QuantAlgo is quantization_config.quant_algo and MlpHiddenAct is
+	// hf_config.mlp_hidden_act: what _nemotron_h_overrides reads (model_overrides/nemotron_h.py:31-55).
+	ModelQuantization *string `json:"model_quantization"`
+	QuantAlgo         *string `json:"quant_algo"`
+	MlpHiddenAct      *string `json:"mlp_hidden_act"`
 }
 
 func (m ModelFacts) useMLA() bool { return m.AttentionArch == "MLA" }
@@ -350,8 +364,8 @@ func (r *resolver) run() {
 	r.handleA2AMoE()
 	// handle_shared_experts_tp, handle_eplb_and_dispatch: no change here.
 	r.handleExpertDistributionMetrics()
-	// handle_elastic_ep, validate_experimental_sgl_marlin, _pipeline_parallel_overlap_disable
-	// (pp_size is 1): no change here.
+	// handle_elastic_ep, validate_experimental_sgl_marlin: no change here.
+	r.pipelineParallelOverlapDisable()
 	r.handleSpeculativeDecoding()
 	r.resolveBoundaryReduction()
 	// handle_layernorm_sp and the token-budget validations: no change here.

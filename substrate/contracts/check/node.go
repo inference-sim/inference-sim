@@ -438,7 +438,13 @@ func checkNumbers(n *yaml.Node, t reflect.Type, at string, depth int, inf bool, 
 				continue
 			}
 			if ft, ok := fields[k.Value]; ok {
-				if err := checkNumbers(v, ft.typ, join(at, k.Value), depth+1, ft.inf, w); err != nil {
+				path := join(at, k.Value)
+				if ft.nonNullSequence {
+					if err := checkNonNullSequence(v, path); err != nil {
+						return err
+					}
+				}
+				if err := checkNumbers(v, ft.typ, path, depth+1, ft.inf, w); err != nil {
 					return err
 				}
 			} else {
@@ -517,15 +523,32 @@ func exactInt(n *yaml.Node, bits int) bool {
 	return acc == big.Exact
 }
 
-// yamlField is what a struct key decodes into: the field's type, and whether it opts in to
-// +infinity.
-type yamlField struct {
-	typ reflect.Type
-	inf bool
+func checkNonNullSequence(n *yaml.Node, path string) error {
+	value := resolve(n)
+	if value == nil {
+		return nil
+	}
+	if value.ShortTag() == "!!null" {
+		return fmt.Errorf("line %d: %s must not be null", n.Line, path)
+	}
+	if value.Kind == yaml.SequenceNode {
+		for i, item := range value.Content {
+			if itemValue := resolve(item); itemValue != nil && itemValue.ShortTag() == "!!null" {
+				return fmt.Errorf("line %d: %s[%d] must not be null", item.Line, path, i)
+			}
+		}
+	}
+	return nil
 }
 
-// yamlFields maps the keys a struct decodes to their field types and infinity opt-ins,
-// merging inline structs.
+// yamlField describes the field type and its opt-in validation rules.
+type yamlField struct {
+	typ             reflect.Type
+	inf             bool
+	nonNullSequence bool
+}
+
+// yamlFields maps a struct's YAML keys to their fields, merging inline structs.
 func yamlFields(t reflect.Type) map[string]yamlField {
 	out := map[string]yamlField{}
 	for i := 0; i < t.NumField(); i++ {
@@ -553,7 +576,7 @@ func yamlFields(t reflect.Type) map[string]yamlField {
 		if key == "" {
 			key = strings.ToLower(f.Name)
 		}
-		out[key] = yamlField{typ: f.Type, inf: AllowsInfinity(f)}
+		out[key] = yamlField{typ: f.Type, inf: AllowsInfinity(f), nonNullSequence: f.Tag.Get("nonnull") == "sequence"}
 	}
 	return out
 }
