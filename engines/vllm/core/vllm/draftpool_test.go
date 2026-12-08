@@ -86,3 +86,38 @@ func TestDraftKVPoolRefusesMemoryWithoutItsPage(t *testing.T) {
 		t.Fatalf("resolve = %v, want the double count refused", err)
 	}
 }
+
+// Under --draft-kv-pool the router's KV usage is vLLM's: the fullest block pool's
+// (KVCacheManager.usage, vllm/v1/core/kv_cache_manager.py:240-249@6cec31a2). A request whose
+// drafter window fills more of the small drafter pool than of the shared pool reports the
+// drafter pool's fraction through Snapshot, in the shared pool's blocks.
+func TestDraftKVPoolSnapshotReportsTheFullestPool(t *testing.T) {
+	e := mustEngine(t, "kv_layers:\n"+
+		"- {count: 2, spec: full, num_kv_heads: 1, head_size: 64}\n"+
+		"- {count: 1, spec: sliding_window, sliding_window: 2048, num_kv_heads: 1, head_size: 64, draft: true}\n"+
+		"speculative_config: {method: dspark, num_speculative_tokens: 4}\nnum_gpu_blocks: 4000\n"+
+		"vllm_build: pr-72024\ndraft_kv_pool: true\n")
+	if e.s.KV.NumPools() != 2 {
+		t.Fatalf("%d block pools, want the shared and the drafter's", e.s.KV.NumPools())
+	}
+	if err := e.Add(req("a", 64, 4), 0); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := e.Schedule(0); err != nil || b.Empty() {
+		t.Fatalf("schedule: %v %v", b, err)
+	}
+	shared := e.s.KV.Pool
+	if e.s.KV.FullestPool() == shared {
+		t.Fatalf("shared pool usage %v is the fullest, %v overall: the case needs the drafter pool fuller",
+			shared.Usage(), e.s.KV.Usage())
+	}
+	s := e.Snapshot()
+	if s.KVBlocksTotal != int64(shared.NumBlocks()-1) {
+		t.Errorf("KVBlocksTotal %d, want the shared pool's %d", s.KVBlocksTotal, shared.NumBlocks()-1)
+	}
+	got, want := float64(s.KVBlocksUsed)/float64(s.KVBlocksTotal), e.s.KV.Usage()
+	if got < want || got > want+1/float64(s.KVBlocksTotal) {
+		t.Errorf("Snapshot usage %d/%d = %v, want the fullest pool's %v (shared %v)",
+			s.KVBlocksUsed, s.KVBlocksTotal, got, want, shared.Usage())
+	}
+}

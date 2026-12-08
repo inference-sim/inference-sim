@@ -1142,6 +1142,17 @@ func (m *Manager) Usage() float64 {
 	return u
 }
 
+// FullestPool is the block pool Usage reads: the fullest, the shared pool on a tie or with one pool.
+func (m *Manager) FullestPool() *Pool {
+	f := m.pools[0]
+	for _, p := range m.pools[1:] {
+		if p.Usage() > f.Usage() {
+			f = p
+		}
+	}
+	return f
+}
+
 // EnableEvents turns KV cache events on: the shared pool's queue, which a private pool publishes
 // into (SharedEventQueueBlockPool, vllm/v1/hisparse/block_pool.py:8-27@6cec31a2).
 func (m *Manager) EnableEvents() {
