@@ -10,7 +10,7 @@ import (
 	"github.com/inference-sim/inference-sim/engines/vllm/core/sched"
 )
 
-// The connector protocol of vLLM v0.33.0 (offloading/scheduler.py@4ba787ec) as a manager other
+// The connector protocol of vLLM at the pin (offloading/scheduler.py@3b3ffc97) as a manager other
 // than the CPU tier answers it: RETRY, on_new_request's policy, on_schedule_end,
 // has_pending_work and get_load_source. scripted is the CPU tier with the answers a test sets.
 
@@ -229,7 +229,7 @@ func TestARetryInASlidingWindowBreaksTheRunAndDefers(t *testing.T) {
 }
 
 // on_new_request's policy decides whether a prefix hit is stored again: CHUNK_LEVEL skips the
-// hit's chunks, REQUEST_LEVEL offloads every chunk of the request (:1468-1472@4ba787ec).
+// hit's chunks, REQUEST_LEVEL offloads every chunk of the request (store_triggers/on_compute.py:53-68@3b3ffc97).
 func TestRequestLevelPolicyStoresThePrefixHitAgain(t *testing.T) {
 	for _, tc := range []struct {
 		policy  Policy
@@ -255,8 +255,36 @@ func TestRequestLevelPolicyStoresThePrefixHitAgain(t *testing.T) {
 	}
 }
 
+// Under CHUNK_LEVEL a load skips storing the chunks it filled whole: the next stored chunk is
+// num_cached_tokens // tokens_per_chunk, rounded down so a chunk the load filled only in part is
+// offered again (OnComputeStoreHandler.on_load_scheduled, store_triggers/on_compute.py:53-68@3b3ffc97,
+// vLLM 18af054a09 #69048). A sliding-window model loads at most num_tokens - 1, so a 64-token prompt's
+// load ends inside chunk 3, which is offered again.
+func TestAChunkLoadedInPartIsOfferedForStoreAgain(t *testing.T) {
+	for _, tc := range []struct {
+		n, window, want int
+	}{{4 * protoBlock, 0, 4}, {4 * protoBlock, 32, 3}, {4*protoBlock + 5, 32, 4}} {
+		s, conn, m := protoSetup(t, tc.window)
+		m.policy = ChunkLevel
+		r := add(t, s, "b", prompt(tc.n, 100))
+		st := conn.reqs[r.ID]
+		conn.updateKeys(st)
+		for g := range st.groups {
+			ks := st.groups[g].keys
+			conn.cpu.prepareStore(ks, st.access.a, true)
+			conn.cpu.completeStore(ks, true)
+		}
+		stepOnce(t, s, newWorker(), 0)
+		for g := range st.groups {
+			if got := st.groups[g].nextStored; got != tc.want {
+				t.Errorf("%d tokens, window %d, group %d: next stored chunk %d, want %d", tc.n, tc.window, g, got, tc.want)
+			}
+		}
+	}
+}
+
 // on_schedule_end is the last manager call of each step, after on_request_finished, with the
-// requests the step scheduled for the first time (build_connector_meta, :2131-2195@4ba787ec).
+// requests the step scheduled for the first time (_build_connector_meta, :1614-1711@3b3ffc97).
 func TestOnScheduleEndIsEachStepsLastCallWithItsNewRequests(t *testing.T) {
 	s, _, m := protoSetup(t, 0)
 	// Each samples three tokens, so later steps schedule both again as running requests.
@@ -299,7 +327,7 @@ func TestOnScheduleEndIsEachStepsLastCallWithItsNewRequests(t *testing.T) {
 }
 
 // A request that finishes before the connector tracked it is started and finished on the
-// manager (request_finished, :2351-2359@4ba787ec).
+// manager (request_finished, :1937-1943@3b3ffc97).
 func TestAnUntrackedRequestIsStartedAndFinishedOnTheManager(t *testing.T) {
 	_, conn, m := protoSetup(t, 0)
 	r := &sched.Request{ID: "x", Prompt: prompt(4, 1), MaxTokens: 1}
