@@ -2465,21 +2465,33 @@ func (k *Kernel) draftResidentBytes() float64 {
 // state: hc_mult, which widens the residual stream to hc_mult x hidden_size
 // (vllm/models/deepseek_v41/nvidia/model.py:903@3b3ffc97), and candidate_topk_blocks, the width of the
 // candidate-block buffer (deepseek_v41/nvidia/model.py:949-959@3b3ffc97). The prefill chunk is the attention class's own
-// constant (vllm/models/deepseek_v41/attention.py:298@3b3ffc97). The indexer's gather holds 40 x
-// max_model_len entries before the compress ratio divides it, 8 x sparse_mla_prefill_workspace_factor
-// (get_max_prefill_buffer_size, vllm/v1/attention/backends/mla/indexer.py:907-918@3b3ffc97);
-// COVERAGE LIMIT: the factor resolves to 5 (40) only up to a 256K max_model_len and to 2 (16)
-// above it (vllm/config/vllm.py:2061-2069@3b3ffc97), which dsv41IndexerGatherFactor does not follow; and its
-// profile run allocates VLLM_SPARSE_INDEXER_MAX_LOGITS_MB, 512 MiB by default, to stand for
-// its logits (vllm/envs.py:61).
+// constant (vllm/models/deepseek_v41/attention.py:298@3b3ffc97). The indexer's gather holds
+// 8 x sparse_mla_prefill_workspace_factor x max_model_len entries before the compress ratio
+// divides it (get_max_prefill_buffer_size, vllm/v1/attention/backends/mla/indexer.py:907-918@3b3ffc97),
+// the factor resolving to 5 up to a 256K max_model_len and to 2 above it
+// (vllm/config/vllm.py:2061-2069@3b3ffc97; dsv41IndexerGatherFactor); and its profile run
+// allocates VLLM_SPARSE_INDEXER_MAX_LOGITS_MB, 512 MiB by default, to stand for its logits
+// (vllm/envs.py:67@3b3ffc97).
 const (
 	dsv41HCMult              = 4
 	dsv41CandidateTopKBlocks = 2048
 	dsv41PrefillChunkSize    = 4
-	dsv41IndexerGatherFactor = 40
-	dsv41IndexerLogitsBytes  = 512 << 20
 	dsv41RadixTopKWorkspace  = 1 << 20
+	dsv41IndexerLogitsBytes  = 512 << 20
 )
+
+// dsv41IndexerGatherFactor is the indexer gather's entries a max_model_len token:
+// (576 x 2) / 132 = 8 times sparse_mla_prefill_workspace_factor, which the engine resolves to 5
+// up to a 262,144-token max_model_len and to 2 above it (vllm/config/vllm.py:2061-2069@3b3ffc97;
+// get_max_prefill_buffer_size, vllm/v1/attention/backends/mla/indexer.py:907-918@3b3ffc97). The
+// factor is not a deployment field BLIS reads, so it is the engine's default.
+func dsv41IndexerGatherFactor(maxModelLen int) int {
+	factor := 5
+	if maxModelLen > 256*1024 {
+		factor = 2
+	}
+	return 576 * 2 / 132 * factor
+}
 
 // engineBufferBytes is what DeepSeek-V4.1's model code allocates beside its weights at the
 // token budget and the context bound, none of which the registry's generic activation
@@ -2502,10 +2514,10 @@ const (
 //     round_up(index_topk + window, 128) and max_num_batched_tokens int32 indices, each
 //     rounded to 256 B (vllm/models/deepseek_v41/nvidia/flashmla.py:120-143@3b3ffc97 and
 //     flash_mla_mega_attn.py:382-405@3b3ffc97 on SM100); a window-only layer gathers no compressed
-//     context and selects no top-k. The indexer's: 40 x max_model_len / compress_ratio
-//     entries of head_dim FP8 values and 4 scale bytes, and the 1 MiB radix top-k workspace
-//     (vllm/model_executor/layers/sparse_attn_indexer.py:682-700, 522-540@3b3ffc97;
-//     indexer_topk.py:20@3b3ffc97). At a 1M context the indexer's is the larger;
+//     context and selects no top-k. The indexer's: dsv41IndexerGatherFactor x max_model_len /
+//     compress_ratio entries of head_dim FP8 values and 4 scale bytes, and the 1 MiB radix
+//     top-k workspace (vllm/model_executor/layers/sparse_attn_indexer.py:682-700,
+//     522-540@3b3ffc97; indexer_topk.py:20@3b3ffc97);
 //   - DSpark's own workspace: the V2 model runner gives the drafter a lane of its own
 //     (_num_workspace_lanes, gpu_worker.py:159-163@3b3ffc97; gpu/model_runner.py:223-226@3b3ffc97), and its
 //     dummy run proposes in that lane (draft_context, gpu/model_runner.py:628-632, 1016-1034@3b3ffc97), so its window-only
@@ -2572,7 +2584,7 @@ func (k *Kernel) engineBufferBytes(g *model.Graph) float64 {
 					continue
 				}
 				indexed = true
-				entries := float64(dsv41IndexerGatherFactor * k.maxModelLen / max(a.CompressRatio, 1))
+				entries := float64(dsv41IndexerGatherFactor(k.maxModelLen) * k.maxModelLen / max(a.CompressRatio, 1))
 				ws = math.Max(ws, aligned(entries*float64(a.HeadDim))+aligned(entries*4)+
 					dsv41RadixTopKWorkspace)
 			}
