@@ -334,7 +334,7 @@ type Batch struct {
 
 	// SkipDrafts is a step whose drafter proposes no drafts, because no request on any rank of
 	// the data-parallel group can use them: vLLM v0.33.0's V2 model runner then proposes zero
-	// tokens (skip_drafts, vllm/v1/worker/gpu/model_runner.py:2117-2135@4ba787ec, ANDed across
+	// tokens (skip_drafts, vllm/v1/worker/gpu/model_runner.py:2250-2268@3b3ffc97, ANDed across
 	// the group in vllm/v1/worker/gpu/dp_utils.py:75-88). The drafter still runs the work that
 	// keeps its KV in step with the target: an EAGLE-style drafter's first pass over the
 	// scheduled tokens, with no head or sampling (spec_decode/target_dependent_ar/speculator.py:

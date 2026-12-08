@@ -298,7 +298,7 @@ func (k *Kernel) recurrentSeconds(l *price.PlannedLayer, s *stepShape) float64 {
 // which backend the engine picked, and prices the Marlin and TRTLLM rule.
 //
 // NVFP4, on a part without a four-bit peak: Marlin W4A16 pads each tensor-parallel slice's
-// intermediate width up to a multiple of 128 (oracle/mxfp4.py:752-757@v0.31.0): at TP8,
+// intermediate width up to a multiple of 128 (oracle/mxfp4.py:1002-1007@3b3ffc97): at TP8,
 // DeepSeek-V4.1's 2,304 / 8 = 288 pads to 384.
 func (k *Kernel) expertPadding(l *price.PlannedLayer) float64 {
 	if l.ExpertInner <= 0 {
