@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright contributors to the vLLM project
 // Derived from vllm/config/scheduler.py at vLLM v0.35.0+3b3ffc977c2a (3b3ffc977c2acdaebfd3b02ac61ad88584266408).
-// Also vllm/model_executor/models/config.py (the Mamba hook's chunked-prefill assertion) and
+// Also vllm/model_executor/models/config.py (the Mamba hook, which no longer asserts chunked prefill) and
 // vllm/v1/core/sched/scheduler.py (the waiting-queue check that chunked prefill off changes).
 
 package vllm
@@ -51,7 +51,7 @@ func ResolveChunkedPrefill(stated *bool) bool {
 	return stated == nil || *stated
 }
 
-// checkChunkedPrefill refuses enable_chunked_prefill false where vLLM v0.32.0 refuses it, and
+// checkChunkedPrefill refuses enable_chunked_prefill false where vLLM refuses it, and
 // where this engine has no oracle evidence that its scheduler matches vLLM's. The scheduler's
 // code for it is one line in the waiting loop (core/sched/scheduler.go, vllm/v1/core/sched/
 // scheduler.py:1443@3b3ffc97); a configuration is allowed only if a committed scenario runs it
@@ -69,12 +69,6 @@ func checkChunkedPrefill(c Config, chunked bool, in chunkedInput) error {
 			"sequences. Please increase max_num_batched_tokens or decrease max_model_len "+
 			"(vllm/config/scheduler.py:434-447@3b3ffc97)", in.budget, in.maxModelLen)
 	}
-	if c.MambaModel && in.prefixCaching {
-		// The Mamba hook sets mamba_cache_mode "align" under prefix caching and asserts on it
-		// (effectiveMambaCacheMode).
-		return fmt.Errorf("vllm: enable_chunked_prefill false: Chunked prefill is required for mamba cache mode 'align', " +
-			"which a Mamba model runs with enable_prefix_caching (vllm/model_executor/models/config.py:694-696@5df63a72)")
-	}
 	// What this engine does not model with it off.
 	var with string
 	switch {
@@ -88,6 +82,12 @@ func checkChunkedPrefill(c Config, chunked bool, in chunkedInput) error {
 		with = "pipeline parallelism"
 	case len(in.groups) > 1:
 		with = "hybrid KV cache groups"
+	case c.MambaModel && in.prefixCaching:
+		// vLLM ran this until b3a483bc56, when the Mamba hook asserted chunked prefill under
+		// prefix caching; at the pin the hook no longer asserts it (MambaModelConfig,
+		// vllm/model_executor/models/config.py:1361-1366@3b3ffc97), and no oracle scenario runs
+		// Mamba's align-mode split with chunked prefill off.
+		with = "a Mamba model with enable_prefix_caching"
 	case e.LongPrefillTokenThresholdAdaptive != nil && *e.LongPrefillTokenThresholdAdaptive:
 		with = "long_prefill_token_threshold_adaptive"
 	case e.MaxNumScheduledTokens != 0:

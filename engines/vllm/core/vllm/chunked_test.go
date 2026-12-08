@@ -80,9 +80,10 @@ func TestChunkedPrefillOffRefusals(t *testing.T) {
 		// vLLM's own refusals.
 		{"budget below max_model_len", "max_num_batched_tokens: 63\n",
 			"max_num_batched_tokens (63) is smaller than max_model_len (64)", "max_num_batched_tokens: 64\n"},
+		// What the engine does not model with it off. vLLM no longer asserts chunked prefill for a
+		// Mamba model under prefix caching (b3a483bc56), and no oracle scenario runs it.
 		{"a Mamba model with prefix caching", "mamba_model: true\nenable_prefix_caching: true\n",
-			"Chunked prefill is required for mamba cache mode 'align'", "mamba_model: true\nenable_prefix_caching: false\n"},
-		// What the engine does not model with it off.
+			"enable_chunked_prefill false with a Mamba model with enable_prefix_caching", "mamba_model: true\nenable_prefix_caching: false\n"},
 		{"speculative decoding", "speculative_config: {method: eagle3, num_speculative_tokens: 3}\n",
 			"enable_chunked_prefill false with speculative decoding", ""},
 		{"LoRA", "max_loras: 2\n", "enable_chunked_prefill false with max_loras", "max_loras: 0\n"},
