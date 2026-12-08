@@ -233,10 +233,13 @@ jobs:
             flag: root
           # The CI shell scripts are driven by a test-only package. The matrix lists
           # packages explicitly rather than ./..., so this entry is what makes them run.
+          # timeout in the job name stays 5m to keep the required check name stable;
+          # test_timeout is the real go test timeout, sized for 1.8x slower runs under load (#2905).
           - name: "scripts"
             packages: "./scripts ./scripts/kernel/equalityprobe"
             name_packages: "./scripts"
             timeout: "5m"
+            test_timeout: "10m"
             flag: scripts
           # The byte gate (design SIM-4, X13): a fixed set of runs whose standard output must not
           # change in a refactor, compared byte for byte (outside the Result's runtime member)
@@ -404,7 +407,7 @@ jobs:
           if [ -z "$EXCLUDE" ]; then pkgs="$(go list $PACKAGES)"; else pkgs="$(go list $PACKAGES | grep -vxF -f <(go list $EXCLUDE))"; fi
           test -n "$pkgs"
           # shellcheck disable=SC2086
-          go test -v -timeout ${{ matrix.timeout }} $pkgs
+          go test -v -timeout ${{ matrix.test_timeout || matrix.timeout }} $pkgs
 
   # The packages that dominate the wall clock are split by test name into parallel shards
   # (scripts/ci-shard.sh): a test belongs to the shard cksum(name) mod N picks, so the shards
@@ -713,7 +716,8 @@ jobs:
     # Required check: it always reports; the linter runs when a Go file or a module file changed.
     if: ${{ !cancelled() }}
     runs-on: ${{ needs.changes.outputs.runner-small || 'ubuntu-latest' }}
-    timeout-minutes: 20
+    # 20m -> 40m: under load jobs run ~1.8x slower (see #2905, p90 queue 16.3m, lint hit 20m); give headroom while keeping cache-restore time.
+    timeout-minutes: 40
     steps:
       - name: The change filter ran
         run: test "${{ needs.changes.result }}" = success
@@ -796,7 +800,8 @@ jobs:
     needs: changes
     if: ${{ needs.changes.outputs.stack == 'true' }}
     runs-on: ${{ needs.changes.outputs.runner-small || 'ubuntu-latest' }}
-    timeout-minutes: 15
+    # 15m -> 30m: under load 1.5 GB cache restored at 2.9 MB/s, ~1.8x slowdown (#2905).
+    timeout-minutes: 30
     env:
       GOTOOLCHAIN: local
     steps:
@@ -1264,6 +1269,8 @@ jobs:
     if: ${{ needs.changes.outputs.runner-oracle != '' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.save_cache)) }}
     runs-on: ${{ needs.changes.outputs.runner-oracle }}
     timeout-minutes: 45
+    env:
+      HF_TOKEN: ${{ secrets.HF_TOKEN }}
     strategy:
       fail-fast: false
       matrix:
@@ -1527,6 +1534,8 @@ jobs:
     uses: ./.github/workflows/oracle-vllm.yml
     with:
       runner: ${{ needs.changes.outputs.runner-oracle }}
+    secrets:
+      HF_TOKEN: ${{ secrets.HF_TOKEN }}
 
   oracle-sglang:
     needs: changes
@@ -1538,6 +1547,8 @@ jobs:
     uses: ./.github/workflows/oracle-sglang.yml
     with:
       runner: ${{ needs.changes.outputs.runner-oracle }}
+    secrets:
+      HF_TOKEN: ${{ secrets.HF_TOKEN }}
 
   # The one status to require. Every job above reports success, failure or skipped; this one
   # succeeds when none failed or was cancelled and the change filter itself ran, so a skipped job

@@ -11,18 +11,91 @@ bytes of the shard; the function reads no further.
 
 Usage: python -I oracle/serverargs/fetch_models.py <cases.json> <dir>
 """
+import http.client
 import json
 import os
 import struct
 import sys
+import time
+import urllib.error
 import urllib.request
 
+MAX_ATTEMPTS = 4
+BACKOFF_S = 1.0
+BACKOFF_CAP_S = 10.0
 
-def _range(repo: str, revision: str, name: str, start: int, end: int) -> bytes:
+
+def _is_retryable(err: Exception) -> bool:
+    if isinstance(err, urllib.error.HTTPError):
+        return err.code == 429 or 500 <= err.code <= 599
+    return isinstance(err, (urllib.error.URLError, OSError, http.client.HTTPException))
+
+
+def _retry_after(err: Exception):
+    headers = None
+    if isinstance(err, urllib.error.HTTPError):
+        headers = err.headers
+    else:
+        resp = getattr(err, "response", None)
+        if resp is not None:
+            headers = getattr(resp, "headers", None)
+    if headers is None:
+        return None
+    try:
+        val = headers.get("Retry-After")  # type: ignore[union-attr]
+    except Exception:
+        return None
+    if not val:
+        return None
+    val = str(val).strip()
+    try:
+        return float(val)
+    except ValueError:
+        pass
+    try:
+        from email.utils import parsedate_to_datetime
+        import datetime
+
+        dt = parsedate_to_datetime(val)
+        if dt is not None:
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=datetime.timezone.utc)
+            now = datetime.datetime.now(datetime.timezone.utc)
+            delta = (dt - now).total_seconds()
+            return max(0.0, delta)
+    except Exception:
+        pass
+    return None
+
+
+def _range(repo: str, revision: str, name: str, start: int, end: int, opener=None, sleep=time.sleep) -> bytes:
     url = "https://huggingface.co/%s/resolve/%s/%s" % (repo, revision, name)
-    req = urllib.request.Request(url, headers={"Range": "bytes=%d-%d" % (start, end - 1)})
-    with urllib.request.urlopen(req) as r:
-        return r.read()
+    delay = BACKOFF_S
+    last: Exception | None = None
+    for attempt in range(1, MAX_ATTEMPTS + 1):
+        try:
+            headers = {"Range": "bytes=%d-%d" % (start, end - 1)}
+            if os.environ.get("HF_TOKEN"):
+                headers["Authorization"] = "Bearer " + os.environ["HF_TOKEN"]
+            req = urllib.request.Request(url, headers=headers)
+            op = opener if opener is not None else urllib.request.urlopen
+            with op(req) as r:  # type: ignore[operator]
+                return r.read()
+        except (OSError, urllib.error.URLError, http.client.HTTPException) as e:
+            if not _is_retryable(e):
+                raise
+            last = e
+            if attempt == MAX_ATTEMPTS:
+                raise
+            wait = _retry_after(e)
+            if wait is not None:
+                sleep(wait)
+            else:
+                sleep(min(delay, BACKOFF_CAP_S))
+                delay *= 2
+    if last is not None:
+        raise last  # type: ignore[misc]
+    raise RuntimeError("unreachable")
 
 
 def fetch_header(repo: str, revision: str, dest: str) -> None:
@@ -38,6 +111,46 @@ def fetch_header(repo: str, revision: str, dest: str) -> None:
         f.write(struct.pack("<Q", n) + header)
 
 
+def _is_snapshot_retryable(err: Exception) -> bool:
+    # huggingface_hub raises HfHubHTTPError (with .response.status_code) or urllib errors.
+    code = getattr(err, "code", None)
+    if isinstance(code, int) and (code == 429 or 500 <= code <= 599):
+        return True
+    resp = getattr(err, "response", None)
+    if resp is not None:
+        sc = getattr(resp, "status_code", None)
+        if isinstance(sc, int) and (sc == 429 or 500 <= sc <= 599):
+            return True
+    msg = str(err)
+    # Fallback: look for status in message (covers wrapped errors).
+    for needle in ("429", "Too Many Requests", " 500 ", " 502 ", " 503 ", " 504 "):
+        if needle in msg:
+            return True
+    # Transport errors are retryable.
+    return isinstance(err, (OSError, http.client.HTTPException))
+
+
+def _snapshot_retry_after(err: Exception):
+    resp = getattr(err, "response", None)
+    headers = None
+    if resp is not None:
+        headers = getattr(resp, "headers", None)
+    if headers is None and isinstance(err, urllib.error.HTTPError):
+        headers = err.headers
+    if headers is None:
+        return None
+    try:
+        val = headers.get("Retry-After")  # type: ignore[union-attr]
+    except Exception:
+        return None
+    if not val:
+        return None
+    try:
+        return float(str(val).strip())
+    except ValueError:
+        return None
+
+
 def main(cases_path: str, out: str) -> int:
     from huggingface_hub import snapshot_download
 
@@ -48,7 +161,20 @@ def main(cases_path: str, out: str) -> int:
         if m.get("checkpoint_files"):
             patterns += ["model.safetensors.index.json", "hf_quant_config.json"]
         dest = "%s/%s" % (out, name)
-        snapshot_download(m["repo"], revision=m["revision"], local_dir=dest, allow_patterns=patterns)
+        delay = BACKOFF_S
+        for attempt in range(1, MAX_ATTEMPTS + 1):
+            try:
+                snapshot_download(m["repo"], revision=m["revision"], local_dir=dest, allow_patterns=patterns)
+                break
+            except Exception as e:  # noqa: BLE001
+                if not _is_snapshot_retryable(e) or attempt == MAX_ATTEMPTS:
+                    raise
+                wait = _snapshot_retry_after(e)
+                if wait is not None:
+                    time.sleep(wait)
+                else:
+                    time.sleep(min(delay, BACKOFF_CAP_S))
+                    delay *= 2
         if m.get("checkpoint_files"):
             fetch_header(m["repo"], m["revision"], dest)
     return 0
