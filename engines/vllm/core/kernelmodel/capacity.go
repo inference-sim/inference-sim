@@ -41,6 +41,7 @@ import (
 	"math"
 	"strings"
 
+	"github.com/inference-sim/inference-sim/engines/vllm/core/kv"
 	"github.com/inference-sim/inference-sim/substrate/contracts/kernel"
 	latencykernel "github.com/inference-sim/inference-sim/substrate/kernel"
 )
@@ -131,10 +132,7 @@ func (m *Model) kvBudget(reservedBytes int64, grouped bool) (KVBudget, error) {
 
 	blocks := allocatable / perBlock
 	if blocks <= 0 {
-		return KVBudget{}, fmt.Errorf(
-			"kernelmodel: No available memory for the cache blocks. Try increasing "+
-				"`gpu_memory_utilization` when initializing the engine (computed 0 KV blocks: "+
-				"allocatable %.2f GiB, per block %d bytes)",
+		return KVBudget{}, m.noKVMemory("computed 0 KV blocks: allocatable %.2f GiB, per block %d bytes",
 			float64(allocatable)/float64(gibToBytes), perBlock)
 	}
 
@@ -284,14 +282,10 @@ func (m *Model) kvMemory(reservedBytes int64) (KVMemory, error) {
 		}
 		kv := measuredKVBytes(deviceBytes, budget, pre, fixedBytes, graphsEstimated) - reservedBytes/int64(m.k.Resolved().TensorParallel())
 		if kv <= 0 {
-			// The extensible cache's start-up refusal (_check_enough_kv_cache_memory with the
-			// extensible hint, vllm/v1/core/kv_cache_planning.py:63-92@3b3ffc97).
-			return KVMemory{}, fmt.Errorf(
-				"kernelmodel: No available memory for the cache blocks. The extensible KV cache already takes "+
-					"all device memory left after the model, its activations, CUDA graphs and warmup within "+
-					"`gpu_memory_utilization`=%.2f; decrease `max_model_len` or `max_num_seqs` (a %.1f GiB device "+
-					"against %.1f GiB of fixed occupancy per rank)",
-				util, float64(deviceBytes)/float64(gibToBytes), float64(fixed)/float64(gibToBytes))
+			// The extensible cache's start-up refusal, with the extensible hint after warmup
+			// (shrink_kv_cache_configs, vllm/v1/core/kv_cache_planning.py:1639-1646@3b3ffc97).
+			return KVMemory{}, m.noKVMemory("a %.1f GiB device at utilization %.2f against %.1f GiB of fixed occupancy per rank",
+				float64(deviceBytes)/float64(gibToBytes), util, float64(fixed)/float64(gibToBytes))
 		}
 		// BudgetBytes is the memory the measured sizing leaves the engine: its fixed occupancy and
 		// the KV cache, so BudgetBytes - AllocatableBytes is the fixed occupancy, as on the
@@ -305,12 +299,9 @@ func (m *Model) kvMemory(reservedBytes int64) (KVMemory, error) {
 	allocatable := budget - profiled - reservedBytes/int64(m.k.Resolved().TensorParallel())
 	if allocatable <= 0 {
 		// vLLM's start-up refusal when nothing is left for the cache
-		// (_check_enough_kv_cache_memory, vllm/v1/core/kv_cache_planning.py:99-112@3b3ffc97).
-		return KVMemory{}, fmt.Errorf(
-			"kernelmodel: No available memory for the cache blocks. Try increasing "+
-				"`gpu_memory_utilization` when initializing the engine (no room for KV: a %.1f GiB "+
-				"device at utilization %.2f gives a %.1f GiB budget against %.1f GiB of fixed "+
-				"occupancy per rank)",
+		// (_check_enough_kv_cache_memory, vllm/v1/core/kv_cache_planning.py:106-112@3b3ffc97).
+		return KVMemory{}, m.noKVMemory("no room for KV: a %.1f GiB device at utilization %.2f gives a "+
+			"%.1f GiB budget against %.1f GiB of fixed occupancy per rank",
 			float64(deviceBytes)/float64(gibToBytes), util,
 			float64(budget)/float64(gibToBytes), float64(fixed)/float64(gibToBytes))
 	}
@@ -321,6 +312,23 @@ func (m *Model) kvMemory(reservedBytes int64) (KVMemory, error) {
 // warmup (enable_extensible_kv_cache as resolveEngine resolves it; false for a release without
 // the mode).
 func (m *Model) ExtensibleKVCache() bool { return m.resolved.extensible }
+
+// KVMemoryHint is what vLLM's start-up messages tell the user to make room with
+// (_more_kv_cache_memory_hint, vllm/v1/core/kv_cache_planning.py:63-96@3b3ffc97): the resolved
+// extensible KV cache and gpu_memory_utilization. With the extensible KV cache the pool BLIS checks
+// is the one measured after warmup, which vLLM checks with after_warmup (shrink_kv_cache_configs,
+// :1639-1646@3b3ffc97).
+func (m *Model) KVMemoryHint() kv.MemoryHint {
+	return kv.MemoryHint{Extensible: m.resolved.extensible, Utilization: m.engine.GPUMemoryUtilization,
+		AfterWarmup: m.resolved.extensible}
+}
+
+// noKVMemory is vLLM's refusal of a KV cache with no memory, word for word
+// (_check_enough_kv_cache_memory, vllm/v1/core/kv_cache_planning.py:106-112@3b3ffc97), followed by
+// BLIS's figures in parentheses.
+func (m *Model) noKVMemory(detail string, args ...any) error {
+	return fmt.Errorf("kernelmodel: %s (%s)", kv.NoMemoryMessage(m.KVMemoryHint()), fmt.Sprintf(detail, args...))
+}
 
 // The extensible KV cache's sizing margin (vllm/v1/worker/extensible_kv_cache.py:72-73@3b3ffc97,
 // CUDA): max(1 GiB, 0.75 x the transient peak) is kept free beside the peak itself.
@@ -472,9 +480,7 @@ func (m *Model) StageBudgets() ([]StageBudget, error) {
 			allocatable = measuredKVBytes(b.DeviceBytes, requested, pre, st.Fixed, graphsEstimated)
 		}
 		if allocatable <= 0 {
-			return nil, fmt.Errorf("kernelmodel: No available memory for the cache blocks. Try "+
-				"increasing `gpu_memory_utilization` when initializing the engine (pipeline stage "+
-				"%d holds %.1f GiB of fixed occupancy against a %.1f GiB budget)", i,
+			return nil, m.noKVMemory("pipeline stage %d holds %.1f GiB of fixed occupancy against a %.1f GiB budget", i,
 				float64(st.Fixed.Total())/float64(gibToBytes), float64(b.BudgetBytes)/float64(gibToBytes))
 		}
 		out[i] = StageBudget{AllocatableBytes: allocatable, PageBytes: st.LayerPageBytes}

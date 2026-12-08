@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	"pgregory.net/rapid"
+
+	"github.com/inference-sim/inference-sim/engines/vllm/core/kv"
 )
 
 // The pinned vLLM refuses to start an engine whose KV cache cannot hold one max_model_len request
@@ -29,7 +31,7 @@ func TestStartupKVCheck_ExactlyEnoughStartsAndOneBlockShortIsRefused(t *testing.
 			pool--
 		}
 		b := KVBudget{PerRankBlocks: pool, PerBlockBytes: perBlock, AllocatableBytes: pool * perBlock}
-		err := checkEnoughKVCacheMemory(b, need, window)
+		err := checkEnoughKVCacheMemory(b, need, window, kv.MemoryHint{})
 		if (err != nil) != short {
 			rt.Fatalf("pool %d blocks for a %d-block request (+1 null): err=%v, want refused=%v", pool, need(window), err, short)
 		}
@@ -50,7 +52,7 @@ func TestStartupKVCheck_ExactlyEnoughStartsAndOneBlockShortIsRefused(t *testing.
 			}
 		}
 	})
-	if err := checkEnoughKVCacheMemory(KVBudget{PerRankBlocks: 1, PerBlockBytes: 1}, func(int) int64 { return 1 }, 8); err == nil ||
+	if err := checkEnoughKVCacheMemory(KVBudget{PerRankBlocks: 1, PerBlockBytes: 1}, func(int) int64 { return 1 }, 8, kv.MemoryHint{}); err == nil ||
 		!strings.Contains(err.Error(), "No available memory for the cache blocks") {
 		t.Errorf("a pool of only the null block: %v", err)
 	}
@@ -153,4 +155,27 @@ func openDEP8(t *testing.T, src []byte, gmu string) *Model {
 		t.Fatalf("gmu %s: %v", gmu, err)
 	}
 	return m
+}
+
+// The engine's start-up refusals carry vLLM's hint for the sizing mode: the auto-fit refusal after
+// warmup is its own sentence, otherwise _more_kv_cache_memory_hint's
+// (vllm/v1/core/kv_cache_planning.py:63-96, 1208-1220@3b3ffc97), and the capacity refusal ends on
+// the hint and vLLM's closing sentences (:129-138@3b3ffc97).
+func TestStartupRefusalsCarryVLLMsHint(t *testing.T) {
+	ext := kv.MemoryHint{Extensible: true, Utilization: 1, AfterWarmup: true}
+	if got, want := autoFitMessage(ext), "Cannot auto-fit max_model_len: not enough GPU memory available to serve even "+
+		"a single token. CUDA graph capture and warmup left no memory for the KV cache. Increase "+
+		"`gpu_memory_utilization`, reduce the memory CUDA graphs take (fewer or smaller capture sizes in the "+
+		"compilation config), or use more GPUs."; got != want {
+		t.Errorf("auto-fit after warmup:\n got %q\nwant %q", got, want)
+	}
+	if got := autoFitMessage(kv.MemoryHint{}); !strings.HasSuffix(got, kv.MemoryHint{}.String()) {
+		t.Errorf("auto-fit without the extensible cache: %q", got)
+	}
+	b := KVBudget{PerRankBlocks: 3, PerBlockBytes: 1 << 30, AllocatableBytes: 3 << 30}
+	err := checkEnoughKVCacheMemory(b, func(n int) int64 { return int64(n) }, 8, ext)
+	if err == nil || !strings.HasSuffix(err.Error(), ext.String()+" Decreasing `max_model_len` also reduces what is "+
+		"needed. See https://docs.vllm.ai/en/latest/configuration/conserving_memory/ for more details.") {
+		t.Errorf("capacity refusal: %v", err)
+	}
 }

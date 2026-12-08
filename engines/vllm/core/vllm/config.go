@@ -116,6 +116,12 @@ type Config struct {
 	// num_gpu_blocks from memory: the start-up check then states vLLM's numbers in GiB
 	// (kv_cache_planning.py:130-138@3b3ffc97). Unstated, it states them in blocks.
 	KVAvailableBytes int64 `yaml:"kv_available_bytes,omitempty"`
+	// KVExtensible and KVMemoryUtilization are what the start-up check's messages read
+	// (_more_kv_cache_memory_hint, kv_cache_planning.py:63-96@3b3ffc97): the resolved
+	// enable_extensible_kv_cache and resolved_gpu_memory_utilization, stated by the caller that
+	// sized the pool. Unstated, the messages take the hint without the extensible KV cache.
+	KVExtensible        bool    `yaml:"kv_extensible,omitempty"`
+	KVMemoryUtilization float64 `yaml:"kv_memory_utilization,omitempty"`
 	// Placement is where the pool sits: its chip, network, layout and the node this engine is on. The
 	// engine states every transfer it starts against it (engine.Transfer.Move) and builds the plan
 	// those transfers are priced against from it (Plan), so a pool that can start a transfer (a P/D
