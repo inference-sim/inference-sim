@@ -28,9 +28,9 @@ type DFlashParams struct {
 
 // ProjectsContextKV is speculative_config.speculator_config.projects_context_kv for a method:
 // true for DFlash and the speculator configs that subclass it, DSpark among them
-// (vllm/v1/worker/gpu/spec_decode/dflash/config.py:23@3b3ffc97; dspark/config.py:30, dflash2/config.py:6,
-// dspine/config.py:6, lilicorr/config.py:6, xpress/config.py:7@3b3ffc97), false for the rest
-// (speculator_config.py:70@3b3ffc97). DFly is not one (dfly/config.py:14).
+// (vllm/v1/worker/gpu/spec_decode/dflash/config.py:23@3b3ffc97; dspark/config.py:30@3b3ffc97,
+// dflash2/config.py:6@3b3ffc97, dspine/config.py:6@3b3ffc97, lilicorr/config.py:6@3b3ffc97, xpress/config.py:7@3b3ffc97), false for the rest
+// (speculator_config.py:70@3b3ffc97). DFly is not one (dfly/config.py:14@3b3ffc97).
 func ProjectsContextKV(method string) bool {
 	switch method {
 	case "dflash", "dflash2", "dspark", "dspine", "lilicorr", "xpress":

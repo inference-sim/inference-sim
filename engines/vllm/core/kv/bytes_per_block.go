@@ -164,10 +164,10 @@ func StagePoolBytesPerBlock(layers []Layer, on []bool, o GroupOptions, blockSize
 // StageGroupCopyBytes is, for each of the model's KV cache groups in GroupLayers' order, the bytes
 // the stage's worker copies for one block of that group when it offloads it: vLLM's CPU offload
 // worker copies a group's blocks one (block, layer) page at a time over the group's layers on that
-// worker, each at its unpadded page (_fill_direct_ops, vllm/v1/kv_offload/cpu/gpu_worker.py:424-445;
+// worker, each at its unpadded page (_fill_direct_ops, vllm/v1/kv_offload/cpu/worker.py:341-379@3b3ffc97;
 // group_data_refs, offloading/worker.py:223-228@3b3ffc97), so a group of fewer layers than the
 // widest moves fewer bytes a block than the pool's stride. A packed layout (DeepSeek V4's) copies
-// the whole packed block for every group (offloading/worker.py:144-161), the stage's pool bytes
+// the whole packed block for every group (offloading/worker.py:154-183@3b3ffc97), the stage's pool bytes
 // per block (StagePoolBytesPerBlock).
 func StageGroupCopyBytes(layers []Layer, on []bool, o GroupOptions, blockSize int) ([]int64, error) {
 	if len(on) != len(layers) {

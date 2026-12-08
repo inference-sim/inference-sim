@@ -60,7 +60,7 @@ type GPU interface {
 	Output(b Batch) map[string][]int64
 }
 
-// Core is EngineCore with a batch queue of QueueSize (core.py:216-226).
+// Core is EngineCore with a batch queue of QueueSize (engine/core.py:231-241@3b3ffc97).
 type Core struct {
 	Sched     *sched.Scheduler
 	QueueSize int
@@ -95,7 +95,7 @@ type StepResult struct {
 }
 
 // Schedules is how many batches the scheduler has made, each one execute_model call
-// (engine/core.py:722-727, 664-665@3b3ffc97), including those that ran no tokens.
+// (engine/core.py:722-727@3b3ffc97, engine/core.py:801-805@3b3ffc97), including those that ran no tokens.
 func (c *Core) Schedules() int { return c.nextID }
 
 // InFlight is how many batches are queued.
@@ -132,7 +132,7 @@ func (c *Core) schedule() Batch {
 
 // TransferGPU is a GPU whose worker also reports the KV transfers it finished with a batch's
 // output: ModelRunnerOutput.kv_connector_output (vllm/v1/outputs.py:246-268@3b3ffc97), which
-// update_from_output applies (vllm/v1/core/sched/scheduler.py:2588-2601, 2933-2934@3b3ffc97).
+// update_from_output applies (vllm/v1/core/sched/scheduler.py:2588-2601@3b3ffc97, sched/scheduler.py:2920-2921@3b3ffc97).
 type TransferGPU interface {
 	GPU
 	Transfers(b Batch) sched.TransferOutcome
@@ -175,8 +175,8 @@ func (c *Core) process(b Batch) []sched.Finished {
 	return c.Sched.UpdateWith(b.Out, toks, o)
 }
 
-// Step is one engine step: step_with_batch_queue (core.py:698-810) when QueueSize > 1,
-// step() (core.py:657-687) otherwise. It is StepBegin, then StepEnd when the step blocks.
+// Step is one engine step: step_with_batch_queue (engine/core.py:774-903@3b3ffc97) when QueueSize > 1,
+// step() (engine/core.py:712-742@3b3ffc97) otherwise. It is StepBegin, then StepEnd when the step blocks.
 func (c *Core) Step() StepResult {
 	res, block := c.StepBegin()
 	if !block {
@@ -194,8 +194,8 @@ func (c *Core) Step() StepResult {
 // With QueueSize 1, step() (core.py:712-742@3b3ffc97) schedules and then always blocks on the
 // batch it scheduled. With a batch queue, step_with_batch_queue (core.py:774-900@3b3ffc97) blocks
 // unless the queue has room and the batch ran tokens or the scheduler should schedule more
-// (engine/core.py:916-923@3b3ffc97); when it should not schedule it blocks on the oldest queued batch, if any
-// (engine/core.py:925-929@3b3ffc97). _wait_for_new_request (engine/core.py:744-751@3b3ffc97) is EngineCore's, false: a request
+// (engine/core.py:835-843@3b3ffc97); when it should not schedule it blocks on the oldest queued batch, if any
+// (engine/core.py:855-858@3b3ffc97). _wait_for_new_request (engine/core.py:744-751@3b3ffc97) is EngineCore's, false: a request
 // added while a step runs waits for the next step.
 func (c *Core) StepBegin() (res StepResult, block bool) {
 	if c.QueueSize <= 1 {
@@ -228,7 +228,7 @@ func (c *Core) StepBegin() (res StepResult, block bool) {
 }
 
 // StepEnd is the rest of a step StepBegin left blocked: it dequeues the oldest batch and
-// applies its output (update_from_output, core.py:768-783).
+// applies its output (update_from_output, engine/core.py:855-871@3b3ffc97).
 func (c *Core) StepEnd(res StepResult) StepResult {
 	b := c.queue[0]
 	c.queue = c.queue[1:]
@@ -246,7 +246,7 @@ func (c *Core) Oldest() (b Batch, ok bool) {
 	return c.queue[0], true
 }
 
-// Executed reports whether a batch ran tokens (model_executed, core.py:733).
+// Executed reports whether a batch ran tokens (model_executed, engine/core.py:807@3b3ffc97).
 func Executed(b Batch) bool { return total(b) > 0 }
 
 // Schedule is the first half of a step for a caller that runs the batch queue itself, as a

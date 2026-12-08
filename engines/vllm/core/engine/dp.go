@@ -11,14 +11,14 @@ import (
 	"math"
 )
 
-// Wave is one DP rank's wave state in DPEngineCoreProc (core.py:2298-2314): the step counter
+// Wave is one DP rank's wave state in DPEngineCoreProc (engine/core.py:2858-2873@3b3ffc97): the step counter
 // the sync cadence and the prefill throttle read, the wave number, and whether the rank's
 // busy loop is stepping.
 type Wave struct {
 	// PrefillScheduleInterval is scheduler_config.prefill_schedule_interval
 	// (vllm/config/scheduler.py:244@3b3ffc97); 1 never throttles.
 	PrefillScheduleInterval int
-	// SyncInterval is parallel_config.dp_sync_interval (vllm/config/parallel.py:163, default 16).
+	// SyncInterval is parallel_config.dp_sync_interval (vllm/config/parallel.py:281@3b3ffc97, default 16).
 	SyncInterval int
 
 	StepCounter int
@@ -32,9 +32,10 @@ func (w *Wave) Throttle() bool {
 	return w.PrefillScheduleInterval > 1 && w.StepCounter%w.PrefillScheduleInterval != 0
 }
 
-// Sync is _has_global_unfinished_reqs (core.py:2407-2428) without a pause: the step counter
+// Sync is _has_global_unfinished_reqs (engine/core.py:2974-3004@3b3ffc97) without a pause: the step counter
 // advances; the ranks' all-reduce runs at the wave's first step and then every
-// SyncInterval steps; between syncs the wave continues. global is the all-reduce's answer
+// SyncInterval steps (every step when the scheduler shares DP state, collect_dp_state, which
+// is not modelled); between syncs the wave continues. global is the all-reduce's answer
 // (any rank has unfinished requests).
 func (w *Wave) Sync(global func() bool) bool {
 	w.StepCounter++
@@ -45,7 +46,7 @@ func (w *Wave) Sync(global func() bool) bool {
 }
 
 // DP is a data-parallel engine group stepping in lockstep, each rank's iteration being one
-// pass of DPEngineCoreProc.run_busy_loop (core.py:2328-2405).
+// pass of DPEngineCoreProc.run_busy_loop (engine/core.py:2884-2972@3b3ffc97).
 type DP struct {
 	Ranks []*Core
 	Waves []*Wave
@@ -128,17 +129,18 @@ type RankStep struct {
 	// Throttled is whether this step deferred prefills.
 	Throttled bool
 	// Dummy is whether the rank ran a dummy batch: nothing it scheduled ran, but it has
-	// unfinished requests or its wave is still running (core.py:2357-2368).
+	// unfinished requests or its wave is still running (engine/core.py:2917-2932@3b3ffc97).
 	Dummy bool
 	// Block is whether the rank's step blocked on its oldest queued batch's output: the batch
-	// it scheduled, with a queue of one (step(), core.py:657-687), or with a batch queue the
-	// one step_with_batch_queue waits on (engine/core.py:769-781@3b3ffc97). Core.StepEnd applies it.
+	// it scheduled, with a queue of one (step(), engine/core.py:712-742@3b3ffc97), or with a batch queue the
+	// one step_with_batch_queue waits on (engine/core.py:855-858@3b3ffc97). Core.StepEnd applies it.
 	Block bool
 }
 
 // Add routes a request with the internal load balancer and hands it to the rank it picks.
-// A request arriving while its rank's wave is idle starts the next wave on every rank
-// (FIRST_REQ, core_client.py:1590-1593; START_DP_WAVE, coordinator.py:363-374 and
+// A request arriving while its rank's wave is idle starts the next wave on every rank: the
+// idle rank that receives it notifies the coordinator (start_wave, engine/core.py:2780-2793@3b3ffc97),
+// which broadcasts START_DP_WAVE to the others (coordinator.py:433-447@3b3ffc97 and
 // engine/core.py:2838-2855@3b3ffc97).
 func (d *DP) Add(id string) int {
 	rank := d.LB.Choose(id)
@@ -155,8 +157,8 @@ func (d *DP) AddVia(client int, id string) int {
 }
 
 // AddTo hands a request to the rank the client named (EngineCoreRequest.data_parallel_rank):
-// get_core_engine_for_request obeys it without consulting the load counts (core_client.py:
-// 1647-1650), so the counts and the rotating scan start stay as they were, and the request
+// get_core_engine_for_request obeys it without consulting the load counts (core_client.py:1848-1853@3b3ffc97),
+// so the counts and the rotating scan start stay as they were, and the request
 // counts against the rank's in-flight total. The wave starts as Add's does. A P/D proxy that
 // picks the prefill or decode rank itself sends its requests this way.
 func (d *DP) AddTo(id string, rank int) int {
@@ -192,8 +194,8 @@ func (d *DP) Step() []RankStep {
 // (step(), or step_with_batch_queue with a batch queue) up to where it blocks on a GPU result.
 // A rank with requests schedules, throttled as _should_throttle_prefills says
 // (engine/core.py:2875-2882@3b3ffc97), and queues the batch its forward pass then runs; a rank with no requests
-// but batches still queued blocks on the oldest (engine/core.py:775-781@3b3ffc97). A rank with neither steps
-// nothing: its loop waits for input (_process_input_queue, core.py:1573-1594). The caller
+// but batches still queued blocks on the oldest (engine/core.py:855-858@3b3ffc97). A rank with neither steps
+// nothing: its loop waits for input (_process_input_queue, engine/core.py:1905-1938@3b3ffc97). The caller
 // applies the output each blocked rank waits on (Core.StepEnd) and then calls EndStep.
 func (d *DP) StepBegin() []RankStep {
 	out := make([]RankStep, len(d.Ranks))
@@ -213,7 +215,7 @@ func (d *DP) StepBegin() []RankStep {
 
 // EndStep is the rest of the iteration once every rank's output is applied: a rank that ran
 // nothing but has unfinished requests, or whose wave is still running, ran a dummy batch
-// (core.py:2357-2368); then every rank's wave takes the all-reduce of the ranks' unfinished
+// (engine/core.py:2917-2932@3b3ffc97); then every rank's wave takes the all-reduce of the ranks' unfinished
 // flags (_has_global_unfinished_reqs, engine/core.py:2934-2958@3b3ffc97).
 func (d *DP) EndStep(out []RankStep) {
 	local := make([]bool, len(d.Ranks))
@@ -234,7 +236,7 @@ func (d *DP) EndStep(out []RankStep) {
 		}
 		w.Running = w.Sync(func() bool { return any })
 		if !w.Running {
-			// The wave is complete: the next starts with its counter at 0 (core.py:2378-2394).
+			// The wave is complete: the next starts with its counter at 0 (engine/core.py:2939-2957@3b3ffc97).
 			w.Current++
 			w.StepCounter = 0
 		}
@@ -270,7 +272,7 @@ type lbRoute struct{ client, engine int }
 func NewLoadBalancer(n int) *LoadBalancer { return NewLoadBalancers(n, 1) }
 
 // NewLoadBalancers is clientCount clients for n engines. Client i starts its scan at
-// n*i/clientCount (eng_start_index, core_client.py:1623-1625); a count below 1 is 1.
+// n*i/clientCount (eng_start_index, core_client.py:1833-1835@3b3ffc97); a count below 1 is 1.
 func NewLoadBalancers(n, clientCount int) *LoadBalancer {
 	clientCount = max(clientCount, 1)
 	lb := &LoadBalancer{reqs: map[string]lbRoute{}, Counts: make([][3]float64, n)}
@@ -296,7 +298,7 @@ func (lb *LoadBalancer) SetClientCount(k int) error {
 func (lb *LoadBalancer) ClientCount() int { return len(lb.clients) }
 
 // Publish is the coordinator's stats update, which rebinds every client's counts
-// (core_client.py:1562-1575).
+// (core_client.py:1675-1689@3b3ffc97).
 func (lb *LoadBalancer) Publish(counts [][3]float64) {
 	lb.Counts = append([][3]float64(nil), counts...)
 	for _, c := range lb.clients {
@@ -319,7 +321,7 @@ func (lb *LoadBalancer) Choose(id string) int {
 	return lb.ChooseVia(client, id)
 }
 
-// ChooseVia is get_core_engine_for_request (core_client.py:1642-1697) on the given client, for a
+// ChooseVia is get_core_engine_for_request (core_client.py:1837-1898@3b3ffc97) on the given client, for a
 // request with no explicit data_parallel_rank: the engine whose load score is lowest, scanning
 // from the client's rotating start; the score is the greater of its waiting + running snapshot and
 // client_count times this client's in-flight count, plus a penalty for waiting requests on a
@@ -352,9 +354,9 @@ func (lb *LoadBalancer) ChooseVia(client int, id string) int {
 	return choice
 }
 
-// Pin is get_core_engine_for_request for a request that names its rank (core_client.py:1647-1650,
-// 1692-1696): the rank is the request's, and only the in-flight count and the request's route
-// change. A request already routed keeps its engine (session affinity, :1643-1645). The request
+// Pin is get_core_engine_for_request for a request that names its rank (core_client.py:1848-1853,
+// 1894-1898@3b3ffc97): the rank is the request's, and only the in-flight count and the request's route
+// change. A request already routed keeps its engine (session affinity, core_client.py:1844-1846@3b3ffc97). The request
 // reaches the next client in turn, as Choose spreads.
 func (lb *LoadBalancer) Pin(id string, rank int) int {
 	if r, ok := lb.reqs[id]; ok {

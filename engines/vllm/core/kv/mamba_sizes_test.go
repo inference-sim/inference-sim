@@ -38,7 +38,7 @@ func TestHybridMambaPoolAndGroupPages(t *testing.T) {
 }
 
 // The offload worker copies a block of a group layer by layer at the unpadded page
-// (canonical_mapping.py:396-399, _fill_direct_ops, cpu/worker.py:358-377@3b3ffc97): a Mamba
+// (canonical_mapping.py:394-399@3b3ffc97, _fill_direct_ops, cpu/worker.py:358-377@3b3ffc97): a Mamba
 // layer's is its states' 600 bytes, not the 1024 it is padded to. Stage layers 0-7 hold two
 // layers of every group.
 func TestMambaOffloadCopiesTheUnpaddedState(t *testing.T) {
@@ -84,7 +84,7 @@ func TestMaxRequestBlocksCountsMambaStates(t *testing.T) {
 	}
 }
 
-// The start-up check and the longest model length that fits (kv_cache_planning.py:99-138,
+// The start-up check and the longest model length that fits (kv_cache_planning.py:99-138@3b3ffc97,
 // 1113-1155@3b3ffc97): in none mode the three Mamba groups take 6 blocks at any length, so a pool
 // of 70 usable blocks leaves 64 for attention: cdiv(n, 16) <= 64, n <= 1024; one token more needs
 // 65 blocks.

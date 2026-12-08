@@ -5,9 +5,9 @@
 // FullAttentionManager, SlidingWindowManager) and vllm/v1/core/kv_cache_coordinator.py
 // (UnitaryKVCacheCoordinator, HybridKVCacheCoordinator) for full-attention and
 // sliding-window KV cache groups over one block pool, and CircularBufferManager
-// (single_type_kv_cache_manager.py:1173-1260) and groups of their own block sizes
-// (resolve_kv_cache_block_sizes, vllm/v1/core/kv_cache_utils.py:804-904; BlockHashListWithBlockSize,
-// :2690-2763) for DeepSeek V4's packed groups.
+// (single_type_kv_cache_manager.py:1552-1675@3b3ffc97) and groups of their own block sizes
+// (resolve_kv_cache_block_sizes, vllm/v1/core/kv_cache_utils.py:859-984@3b3ffc97; BlockHashListWithBlockSize,
+// kv_cache_utils.py:1228-1298@3b3ffc97) for DeepSeek V4's packed groups.
 
 package kv
 
@@ -22,14 +22,16 @@ const (
 	FullAttention GroupKind = iota
 	// SlidingWindow is SlidingWindowSpec.
 	SlidingWindow
-	// SlidingWindowMLA is SlidingWindowMLASpec, DeepSeek V4's sliding-window caches; vLLM
-	// manages it with the SlidingWindowManager (single_type_kv_cache_manager.py:2663-2667).
+	// SlidingWindowMLA is KVCacheSpecKind.SLIDING_WINDOW_MLA, DeepSeek V4's sliding-window caches:
+	// MLAAttentionSpec layers that vLLM manages with the SlidingWindowManager
+	// (deepseek_v4/compressor.py:240-246@3b3ffc97; _MLA_KINDS, single_type_kv_cache_manager.py:3419-3422@3b3ffc97).
 	SlidingWindowMLA
-	// CircularBuffer is CircularBufferSpec, one ring block per request (CircularBufferManager,
-	// single_type_kv_cache_manager.py:1173-1260).
+	// CircularBuffer is a CircularBufferManager group, one ring block per request
+	// (single_type_kv_cache_manager.py:1552-1675@3b3ffc97).
 	CircularBuffer
-	// Mamba is MambaSpec, managed by the MambaManager (single_type_kv_cache_manager.py:1415-2112;
-	// registered :2671). Its mode and counts are the Group's Mamba* fields.
+	// Mamba is MambaSpec, managed by the MambaManager (single_type_kv_cache_manager.py:1846-2824@3b3ffc97;
+	// chosen by MambaManager.layer_config, mamba/abstract.py:103-112@3b3ffc97). Its mode and counts are
+	// the Group's Mamba* fields.
 	Mamba
 )
 
@@ -194,7 +196,7 @@ type Options struct {
 	// group's token positions (vllm/config/parallel.py:553-557@3b3ffc97); 0 and 1 are off. A
 	// sharded group's block spans block_size x DCP tokens (resolve_dcp_kv_block_size,
 	// vllm/v1/core/kv_cache_utils.py:780-782@3b3ffc97; SingleTypeKVCacheManager.__init__,
-	// single_type_kv_cache_manager.py:107-109), and the scheduler and hash block sizes follow
+	// single_type_kv_cache_manager.py:219-222@3b3ffc97), and the scheduler and hash block sizes follow
 	// (resolve_kv_cache_block_sizes, :859-986@3b3ffc97). Only full-attention groups are sharded (dcpSharded).
 	DCP int
 }
@@ -440,9 +442,9 @@ func (m *Manager) RemoveSkipped(id string, processed, numPrompt int) {
 // every group can serve from cached blocks, capped so the last token is always recomputed
 // (max_cache_hit_length = num_tokens - 1), each group's blocks for it, and the tokens they
 // cover. With one group it is that group's own lookup (UnitaryKVCacheCoordinator,
-// kv_cache_coordinator.py:574-591): the full-attention scan, or for a model whose every layer
+// kv_cache_coordinator.py:559-577@3b3ffc97): the full-attention scan, or for a model whose every layer
 // is one sliding window, the window's; with several it is HybridKVCacheCoordinator's fixed
-// point (kv_cache_coordinator.py:796-931).
+// point (kv_cache_coordinator.py:710-811@3b3ffc97).
 func (m *Manager) ComputedBlocks(hashes []BlockHash, numTokens int) ([][]*Block, int) {
 	blocks, n, _ := m.ComputedBlocksWithBoundary(hashes, numTokens)
 	return blocks, n
@@ -497,7 +499,7 @@ func (m *Manager) cachedInAll(h BlockHash, ids []uint32) bool {
 // shared_prefix_boundary (kv_cache_manager.py:369-377@3b3ffc97): where a sparse-retention
 // group (Mamba) stops short of a longer hit another group has, num_new_computed_tokens plus
 // the longest single-group hit beyond it (num_uncached_common_prefix_tokens,
-// kv_cache_coordinator.py:932-940), 0 when there is none.
+// kv_cache_coordinator.py:804-807@3b3ffc97), 0 when there is none.
 func (m *Manager) ComputedBlocksWithBoundary(hashes []BlockHash, numTokens int) ([][]*Block, int, int) {
 	if !m.caching {
 		return make([][]*Block, len(m.groups)), 0, 0
@@ -530,7 +532,7 @@ func (m *Manager) ComputedBlocksWithBoundary(hashes []BlockHash, numTokens int) 
 
 // groupHashes is the request's block hashes at a group's block size: the hash at the last
 // hash_block_size boundary of each of the group's blocks, which chains over its whole prefix
-// (BlockHashListWithBlockSize, kv_cache_utils.py:1252-1325@3b3ffc97; resolve_block_hashes,
+// (BlockHashListWithBlockSize, kv_cache_utils.py:1228-1298@3b3ffc97; resolve_block_hashes,
 // :1304-1334@3b3ffc97).
 func (m *Manager) groupHashes(hashes []BlockHash, blockSize int) []BlockHash {
 	scale := blockSize / m.hashBlockSize
@@ -544,15 +546,16 @@ func (m *Manager) groupHashes(hashes []BlockHash, blockSize int) []BlockHash {
 	return out
 }
 
-// specGroup is the coordinator's SpecGroup (kv_cache_coordinator.py:594-607): groups with
-// one spec, looked up together.
+// specGroup is the coordinator's PrefixLookupGroup (vllm/v1/kv_cache_interface.py:911-921@3b3ffc97):
+// groups with one manager policy, block size and DCP sharding, looked up together.
 type specGroup struct {
 	spec Group
 	ids  []int
 }
 
-// specGroups is verify_and_split_kv_cache_groups (kv_cache_coordinator.py:713-765): groups
-// with equal specs merged, full attention first.
+// specGroups is verify_and_split_kv_cache_groups (kv_cache_coordinator.py:671-700@3b3ffc97): groups
+// with equal specs merged (prefix_lookup_groups, vllm/v1/kv_cache_interface.py:924-937@3b3ffc97),
+// full attention first.
 func (m *Manager) specGroups() []specGroup {
 	var out []specGroup
 	for i, g := range m.groups {
@@ -573,7 +576,7 @@ func (m *Manager) specGroups() []specGroup {
 			out = append(out, specGroup{spec: g.spec, ids: []int{i}})
 		}
 	}
-	// A stable sort with full attention first (:745-749).
+	// A stable sort with full attention first (kv_cache_coordinator.py:685-689@3b3ffc97).
 	var fulls, others []specGroup
 	for _, sg := range out {
 		if sg.spec.Kind == FullAttention {
@@ -585,8 +588,8 @@ func (m *Manager) specGroups() []specGroup {
 	return append(fulls, others...)
 }
 
-// hybridHit is HybridKVCacheCoordinator.find_longest_cache_hit (kv_cache_coordinator.py:
-// 796-931): each spec group accepts the candidate length or shortens it, and when one
+// hybridHit is HybridKVCacheCoordinator.find_longest_cache_hit (kv_cache_coordinator.py:710-811@3b3ffc97):
+// each spec group accepts the candidate length or shortens it, and when one
 // shortens it every group is checked again, until none does. Full attention is looked up
 // once and then only trimmed.
 func (m *Manager) hybridHit(hashes []BlockHash, maxLen int) ([][]*Block, int, int) {
@@ -652,9 +655,9 @@ func (m *Manager) hybridHit(hashes []BlockHash, maxLen int) ([][]*Block, int, in
 	return blocks, hitLength, longest - hitLength
 }
 
-// fullHit is FullAttentionManager.find_longest_cache_hit (single_type_kv_cache_manager.py:
-// 733-827) over full-attention groups at once: a block matches only if every group caches
-// its hash (get_cached_block, block_pool.py:198-224).
+// fullHit is FullAttentionManager.find_longest_cache_hit (single_type_kv_cache_manager.py:876-956@3b3ffc97)
+// over full-attention groups at once: a block matches only if every group caches
+// its hash (get_cached_block, block_pool.py:175-201@3b3ffc97).
 func (m *Manager) fullHit(hashes []BlockHash, maxLen int, gis []int) [][]*Block {
 	out := make([][]*Block, len(gis))
 	bs := m.groups[gis[0]].blockSize
@@ -688,8 +691,8 @@ func (m *Manager) fullHit(hashes []BlockHash, maxLen int, gis []int) [][]*Block 
 	return out
 }
 
-// windowHit is SlidingWindowManager.find_longest_cache_hit (single_type_kv_cache_manager.py:
-// 955-1051) with block_size equal to the alignment, over the spec group's groups at once:
+// windowHit is SlidingWindowManager.find_longest_cache_hit (single_type_kv_cache_manager.py:1152-1236@3b3ffc97)
+// with block_size equal to the alignment, over the spec group's groups at once:
 // scanning right to left for the window's contiguous cached blocks, with null blocks below
 // the window.
 func (m *Manager) windowHit(hashes []BlockHash, maxLen int, sg specGroup) ([][]*Block, int) {
@@ -772,7 +775,7 @@ type Alloc struct {
 	// stops there, so an unverified draft is never cached.
 	NumTokens int
 	// InFlight is the request's num_in_flight_tokens: blocks a step still reads are freed
-	// only once it settles (kv_cache_manager.py:545-557).
+	// only once it settles (kv_cache_manager.py:608-621@3b3ffc97).
 	InFlight int
 	// Run is what a BlockStored event reports (its tokens and adapter); used only with
 	// events on.
@@ -781,25 +784,25 @@ type Alloc struct {
 	// applies the watermark.
 	Waiting, HasScheduled bool
 	// FullSequenceMustFit is scheduler_reserve_full_isl (vllm/config/scheduler.py:231@3b3ffc97,
-	// default True; kv_cache_manager.py:514-541): admit a new request only if its whole
+	// default True; kv_cache_manager.py:579-601@3b3ffc97): admit a new request only if its whole
 	// sequence fits.
 	FullSequenceMustFit bool
 	// External is num_external_computed_tokens: tokens a KV connector supplies past the
 	// local hit, whose blocks are allocated here and filled by the connector's load.
 	External int
 	// Reserved is reserved_blocks: free blocks the call must leave for other in-flight
-	// sequences (an asynchronous load's admission, kv_cache_manager.py:577-584).
+	// sequences (an asynchronous load's admission, kv_cache_manager.py:636-653@3b3ffc97).
 	Reserved int
 	// PrefillEnd is the scheduler's prefill_end, max(num_prompt_tokens, num_tokens - 1)
 	// (kv_cache_manager.py:577@3b3ffc97), which a Mamba align group reads to tell a prefill
 	// chunk from a decode.
 	PrefillEnd int
 	// DelayCache is delay_cache_blocks: the blocks are not cached yet, because an
-	// asynchronous load fills them in a later step (:676-679).
+	// asynchronous load fills them in a later step (kv_cache_manager.py:677-680@3b3ffc97).
 	DelayCache bool
 }
 
-// AllocateSlots is allocate_slots (kv_cache_manager.py:353-611) for one full-attention
+// AllocateSlots is allocate_slots (kv_cache_manager.py:428-704@3b3ffc97) for one full-attention
 // group.
 func (m *Manager) AllocateSlots(id string, computed, numNew int, newComputed []*Block, hashes []BlockHash,
 	numTokens int, waiting, hasScheduled, fullSequenceMustFit bool) bool {
@@ -841,8 +844,8 @@ func (m *Manager) Allocate(id string, a Alloc) bool {
 		return false
 	}
 	// Adopt the prefix hit in every group before allocating any new block, then allocate
-	// the blocks a connector's external tokens fill (:577-590, kv_cache_coordinator.py:
-	// 261-310); a running request has neither.
+	// the blocks a connector's external tokens fill (kv_cache_manager.py:655-668@3b3ffc97,
+	// kv_cache_coordinator.py:244-295@3b3ffc97); a running request has neither.
 	if (adopting > 0 || a.External > 0) && !m.isRunning(id) {
 		for i, g := range m.groups {
 			if g.spec.Kind == CircularBuffer {
@@ -871,7 +874,7 @@ func (m *Manager) Allocate(id string, a Alloc) bool {
 			sl.cached, sl.hasCached = len(sl.blocks), true
 		}
 		if a.External > 0 {
-			// allocate_external_computed_blocks (single_type_kv_cache_manager.py:328-367).
+			// allocate_external_computed_blocks (single_type_kv_cache_manager.py:442-491@3b3ffc97).
 			total := localComputed + a.External
 			for _, g := range m.groups {
 				if g.align != nil {
@@ -956,7 +959,7 @@ func (m *Manager) claimRing(g *group, id string) {
 	}
 }
 
-// RemainingBlocks is the scheduler's _request_remaining_blocks (scheduler.py:3060-3076): the
+// RemainingBlocks is the scheduler's _request_remaining_blocks (sched/scheduler.py:3912-3929@3b3ffc97): the
 // blocks a request still needs to hold numTokens, given numComputed, as the full-sequence
 // admission gate counts them.
 func (m *Manager) RemainingBlocks(id string, numTokens, numComputed int) int {
@@ -1003,12 +1006,12 @@ func (m *Manager) cacheable(g *group, numTokens int) int {
 	return numTokens / m.blockSize * m.blockSize
 }
 
-// skippedTokens is get_num_skipped_tokens (single_type_kv_cache_manager.py:712-723, :1135-1171
-// and :1954-1960): the tokens below a sliding window less the extra ones it retains, all but the
+// skippedTokens is get_num_skipped_tokens (single_type_kv_cache_manager.py:856-867, 1311-1343@3b3ffc97
+// and single_type_kv_cache_manager.py:2592-2597@3b3ffc97): the tokens below a sliding window less the extra ones it retains, all but the
 // last computed token for Mamba, none for full attention.
 func (g *group) skippedTokens(computed int) int {
 	if g.spec.Kind == Mamba {
-		// MambaManager.get_num_skipped_tokens (:1954-1960): only the last computed token's
+		// MambaManager.get_num_skipped_tokens (single_type_kv_cache_manager.py:2592-2597@3b3ffc97): only the last computed token's
 		// state is needed, so every token before it is skipped.
 		return max(0, computed-1)
 	}
@@ -1018,9 +1021,9 @@ func (g *group) skippedTokens(computed int) int {
 	return max(0, computed-g.spec.Window+1-g.extraRetained)
 }
 
-// removeSkipped is remove_skipped_blocks (single_type_kv_cache_manager.py:672-710): each
+// removeSkipped is remove_skipped_blocks (single_type_kv_cache_manager.py:816-854@3b3ffc97): each
 // sliding-window group frees the blocks wholly below its window, tail first, into null slots
-// (_remove_blocks_in_range, :645-670).
+// (_remove_blocks_in_range, single_type_kv_cache_manager.py:789-814@3b3ffc97).
 func (m *Manager) removeSkipped(id string, processed, numPrompt int) {
 	st := m.reqs[id]
 	for _, g := range m.groups {
@@ -1055,12 +1058,13 @@ func (m *Manager) removeSkipped(id string, processed, numPrompt int) {
 	}
 }
 
-// toAllocate is the coordinator's get_num_blocks_to_allocate (kv_cache_coordinator.py:
-// 186-259) summed over groups, each group's single_type_kv_cache_manager.py:174-251: new
+// toAllocate is the coordinator's get_num_blocks_to_allocate (kv_cache_coordinator.py:155-242@3b3ffc97)
+// summed over groups, each group's single_type_kv_cache_manager.py:287-381@3b3ffc97: new
 // blocks, plus prefix-hit blocks that are free (a touch takes them out of the free queue),
 // not counting what a sliding window skips. admission applies a sliding window's
 // recycling-aware cap, as the full-sequence gate does. A running request may need fewer
-// blocks than it holds, after rejected drafts (:220-223); it then needs none.
+// blocks than it holds, after rejected drafts (single_type_kv_cache_manager.py:342-350@3b3ffc97); it then
+// needs none.
 func (m *Manager) toAllocate(id string, numTokens int, newComputed [][]*Block, totalComputed int, admission bool) int {
 	return m.toAllocateMain(id, numTokens, numTokens, newComputed, totalComputed, totalComputed, admission, 0, -1)
 }
@@ -1120,10 +1124,11 @@ func (m *Manager) toAllocateMain(id string, numTokens, main int, newComputed [][
 	return total
 }
 
-// CacheUpTo is cache_blocks (kv_cache_manager.py:782-792; kv_cache_coordinator.py:353-376):
+// CacheUpTo is cache_blocks (kv_cache_manager.py:854-864@3b3ffc97; kv_cache_coordinator.py:336-359@3b3ffc97):
 // it records the request's full blocks up to numTokens as prefix-cached in every group, less
-// what a drafter may re-prefill, for a request that holds blocks. The AsyncScheduler calls it
-// when a sampled token replaces its placeholder (async_scheduler.py:74-78).
+// what a drafter may re-prefill, for a request that holds blocks. The scheduler calls it for a
+// running request whose output lands, up to num_computed_tokens - num_in_flight_tokens
+// (update_from_output, sched/scheduler.py:2717-2734@3b3ffc97).
 func (m *Manager) CacheUpTo(id string, hashes []BlockHash, numTokens int, run StoredRun) {
 	if !m.caching {
 		return
@@ -1143,8 +1148,8 @@ func (m *Manager) CacheUpTo(id string, hashes []BlockHash, numTokens int, run St
 	}
 }
 
-// CacheBlocks is cache_blocks (kv_cache_manager.py:782-792; kv_cache_coordinator.py:353-376)
-// as a landed asynchronous load calls it (scheduler.py:3123-3160): it records the request's
+// CacheBlocks is cache_blocks (kv_cache_manager.py:854-864@3b3ffc97; kv_cache_coordinator.py:336-359@3b3ffc97)
+// as a landed asynchronous load calls it (sched/scheduler.py:3991-4028@3b3ffc97): it records the request's
 // full blocks up to numComputed as prefix-cached in every group, less what a drafter may
 // re-prefill.
 func (m *Manager) CacheBlocks(id string, hashes []BlockHash, numComputed int, run StoredRun) {
@@ -1157,9 +1162,9 @@ func (m *Manager) CacheBlocks(id string, hashes []BlockHash, numComputed int, ru
 }
 
 // cache records the request's full blocks up to numTokens as prefix-cached in one group
-// (cache_blocks, single_type_kv_cache_manager.py:468-516).
-// A group that opts out of prefix caching caches nothing (:498-499, the ring's no-op
-// :1229-1237); a group of its own block size caches its blocks under the hashes at that size.
+// (cache_blocks, single_type_kv_cache_manager.py:618-677@3b3ffc97).
+// A group that opts out of prefix caching caches nothing (single_type_kv_cache_manager.py:641-642@3b3ffc97,
+// the ring's no-op single_type_kv_cache_manager.py:1647-1655@3b3ffc97); a group of its own block size caches its blocks under the hashes at that size.
 // A sliding window whose block size is below the scheduler block size caches only the blocks a
 // hit at an aligned boundary can use (reachableWindowBlocks).
 func (m *Manager) cache(g *group, id string, hashes []BlockHash, numTokens int, run StoredRun) {
@@ -1240,7 +1245,7 @@ func (r FreeInfo) mamba(id string) mambaFreeReq {
 }
 
 // Free releases the request's blocks, each group's tail first, so tail blocks are evicted
-// first (free, single_type_kv_cache_manager.py:726-734; kv_cache_coordinator.py:384-393@3b3ffc97),
+// first (free, single_type_kv_cache_manager.py:726-734@3b3ffc97; kv_cache_coordinator.py:384-393@3b3ffc97),
 // for a request whose state nothing reads (FreeRequest with no FreeInfo).
 func (m *Manager) Free(id string) { m.FreeRequest(id, FreeInfo{}) }
 
