@@ -176,6 +176,12 @@ func validateSchedulerKnobs(p *validate.Problems, at string, e Engine) {
 	if b := e.KVCacheMemoryBytes; b != nil && *b < 1 {
 		p.Field(at+".engine.kv_cache_memory_bytes", "must be positive, got %d; omit it to size the cache from gpu_memory_utilization", *b)
 	}
+	// _resolve_extensible_kv_cache raises on an explicit request it cannot serve
+	// (vllm/config/vllm.py:3487-3491, 3547-3548@3b3ffc97).
+	if x := e.EnableExtensibleKVCache; x != nil && *x && e.KVCacheMemoryBytes != nil {
+		p.Field(at+".engine.enable_extensible_kv_cache", "enable_extensible_kv_cache: it sizes the KV cache from "+
+			"measured memory, which kv_cache_memory_bytes overrides; vLLM refuses the pair")
+	}
 	// Field(ge=0), vllm/config/cache.py:289@3b3ffc97.
 	if r := e.PrefixCacheRetentionInterval; r != nil && *r < 0 {
 		p.Field(at+".engine.prefix_cache_retention_interval", "must not be negative, got %d", *r)

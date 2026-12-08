@@ -73,6 +73,7 @@ func TestEngineFieldNames(t *testing.T) {
 		"language_model_only":                    "--language-model-only / --no-language-model-only",
 		"cpu_offload_gb":                         "--cpu-offload-gb",
 		"kv_cache_memory_bytes":                  "--kv-cache-memory-bytes",
+		"enable_extensible_kv_cache":             "--enable-extensible-kv-cache",
 		"prefix_match_unit":                      "--prefix-match-unit",
 		"prefix_cache_retention_interval":        "--prefix-cache-retention-interval",
 		"kv_events":                              "--kv-events-config (enable_kv_cache_events, publisher, topic)",

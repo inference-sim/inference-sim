@@ -41,7 +41,10 @@ import (
 	"math"
 	"strings"
 
+	"github.com/inference-sim/inference-sim/substrate/contracts/kernel"
 	latencykernel "github.com/inference-sim/inference-sim/substrate/kernel"
+
+	"github.com/inference-sim/inference-sim/engines/vllm/core/engineconfig"
 )
 
 // KVBudget is the KV-block budget derived from a kernel, with the terms that produced it.
@@ -275,6 +278,27 @@ func (m *Model) kvMemory(reservedBytes int64) (KVMemory, error) {
 	if err != nil {
 		return KVMemory{}, err
 	}
+	if extensibleKVCache(e) {
+		pre, err := m.preSnapshotBytes()
+		if err != nil {
+			return KVMemory{}, err
+		}
+		kv := measuredKVBytes(deviceBytes, budget, pre, fixedBytes, graphsEstimated) - reservedBytes/int64(m.k.Resolved().TensorParallel())
+		if kv <= 0 {
+			// The extensible cache's start-up refusal (_check_enough_kv_cache_memory with the
+			// extensible hint, vllm/v1/core/kv_cache_planning.py:63-92@3b3ffc97).
+			return KVMemory{}, fmt.Errorf(
+				"kernelmodel: No available memory for the cache blocks. The extensible KV cache already takes "+
+					"all device memory left after the model, its activations, CUDA graphs and warmup within "+
+					"`gpu_memory_utilization`=%.2f; decrease `max_model_len` or `max_num_seqs` (a %.1f GiB device "+
+					"against %.1f GiB of fixed occupancy per rank)",
+				util, float64(deviceBytes)/float64(gibToBytes), float64(fixed)/float64(gibToBytes))
+		}
+		// BudgetBytes is the memory the measured sizing leaves the engine: its fixed occupancy and
+		// the KV cache, so BudgetBytes - AllocatableBytes is the fixed occupancy, as on the
+		// estimate path.
+		return KVMemory{DeviceBytes: deviceBytes, BudgetBytes: fixed + kv, FixedBytes: fixed, AllocatableBytes: kv}, nil
+	}
 	profiled := fixed
 	if !graphsEstimated {
 		profiled -= graphCapture
@@ -292,6 +316,71 @@ func (m *Model) kvMemory(reservedBytes int64) (KVMemory, error) {
 			float64(budget)/float64(gibToBytes), float64(fixed)/float64(gibToBytes))
 	}
 	return KVMemory{DeviceBytes: deviceBytes, BudgetBytes: budget, FixedBytes: fixed, AllocatableBytes: allocatable}, nil
+}
+
+// extensibleKVCache reports whether the resolved engine sizes the KV cache from measured memory
+// (enable_extensible_kv_cache, resolved by resolveEngine; nil, for a release that has no such
+// mode, is off).
+func extensibleKVCache(e engineconfig.Engine) bool {
+	return e.EnableExtensibleKVCache != nil && *e.EnableExtensibleKVCache
+}
+
+// The extensible KV cache's sizing margin (vllm/v1/worker/extensible_kv_cache.py:72-73@3b3ffc97,
+// CUDA): max(1 GiB, 0.75 x the transient peak) is kept free beside the peak itself.
+const (
+	kvCacheMarginFloorBytes = 1 << 30
+	kvCacheMarginFraction   = 0.75
+)
+
+// measuredKVBytes is the KV cache bytes a rank's extensible KV cache commits:
+// measure_kv_cache_bytes (vllm/v1/worker/extensible_kv_cache.py:628-654@3b3ffc97), called after
+// warmup and CUDA graph capture (gpu_worker.py:1271-1283@3b3ffc97), priced from the kernel's
+// memory terms:
+//
+//	non_kv_used = init_free - free - committed    every resident byte vLLM allocated after its
+//	                                              start-up snapshot: weights, CUDA graphs, DeepEP
+//	                                              buffers, engine buffers, non-torch growth
+//	headroom    = free + committed                 the device less the pre-snapshot memory
+//	                                              (communicators, CUDA context) and non_kv_used
+//	margin      = max(1 GiB, 0.75 x transient)
+//	available   = min(requested - non_kv_used, headroom - margin) - max(transient, torch growth)
+//
+// requested is ceil(total x gpu_memory_utilization) (request_memory, vllm/v1/worker/utils.py:
+// 792-801@3b3ffc97). transient is reserved_headroom_bytes: the profiled activation peak plus the
+// CUDA graph estimate (peak_activation_memory, gpu_worker.py:814-816, set as the headroom at
+// :984-986@3b3ffc97), or the warmup's allocated peak where larger (record_transient_peak,
+// :277-286). The graphs are therefore taken twice when the profiler estimates them, once resident
+// and once in the headroom, as vLLM does; with VLLM_MEMORY_PROFILER_ESTIMATE_CUDAGRAPHS=0 the
+// headroom is the activation peak alone.
+//
+// APPROXIMATIONS, each a quantity vLLM measures and no allowed data gives: the warmup's own peak
+// and torch's reservation growth over a sizing step (torch_reserve_growth_bytes) are taken to be
+// no larger than the profiled headroom; the device is taken to be free at start-up, so init_free
+// is the device less the pre-snapshot memory; the multimodal IPC reservation is not taken.
+func measuredKVBytes(device, requested, preSnapshot int64, f kernel.MemoryBreakdown, graphsEstimated bool) int64 {
+	transient := f.ActivationPeak
+	if graphsEstimated {
+		transient += f.CUDAGraph
+	}
+	nonKV := f.Total() - f.ActivationPeak
+	headroom := device - preSnapshot - nonKV
+	margin := max(int64(kvCacheMarginFloorBytes), int64(float64(transient)*kvCacheMarginFraction))
+	return min(requested-nonKV, headroom-margin) - transient
+}
+
+// preSnapshotReporter is the kernel's memory held before vLLM's start-up snapshot (communicators,
+// the CUDA context allowance), exported by the substrate kernel beside the published interface.
+type preSnapshotReporter interface {
+	PreSnapshotBytes() int64
+}
+
+func (m *Model) preSnapshotBytes() (int64, error) {
+	p, ok := m.k.(preSnapshotReporter)
+	if !ok {
+		return 0, fmt.Errorf("kernelmodel: the kernel (%T) does not report the memory it holds before vLLM's "+
+			"start-up snapshot (PreSnapshotBytes), which the extensible KV cache's sizing leaves free", m.k)
+	}
+	return p.PreSnapshotBytes(), nil
 }
 
 // admissionReserver is the kernel's bounded per-sequence state, exported by
@@ -364,9 +453,27 @@ func (m *Model) StageBudgets() ([]StageBudget, error) {
 	if err != nil {
 		return nil, err
 	}
+	// With the extensible KV cache each stage's rank measures its own memory after warmup
+	// (measure_kv_cache_blocks runs on every worker, gpu_worker.py:1271-1283@3b3ffc97), so a
+	// stage's pool is measuredKVBytes over its own fixed occupancy.
+	var pre int64
+	graphsEstimated := false
+	ext := extensibleKVCache(m.engine)
+	if ext {
+		if pre, err = m.preSnapshotBytes(); err != nil {
+			return nil, err
+		}
+		if graphsEstimated, err = profilerEstimatesGraphs(m.engine.Env); err != nil {
+			return nil, err
+		}
+	}
+	requested := int64(math.Ceil(float64(b.DeviceBytes) * m.engine.GPUMemoryUtilization))
 	out := make([]StageBudget, len(stages))
 	for i, st := range stages {
 		allocatable := b.BudgetBytes - st.Fixed.Total()
+		if ext {
+			allocatable = measuredKVBytes(b.DeviceBytes, requested, pre, st.Fixed, graphsEstimated)
+		}
 		if allocatable <= 0 {
 			return nil, fmt.Errorf("kernelmodel: No available memory for the cache blocks. Try "+
 				"increasing `gpu_memory_utilization` when initializing the engine (pipeline stage "+

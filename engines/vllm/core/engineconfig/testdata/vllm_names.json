@@ -73,6 +73,7 @@
   "kv_cache_dtype": true,
   "kv_cache_dtype_skip_layers": true,
   "kv_cache_memory_bytes": true,
+  "enable_extensible_kv_cache": true,
   "kv_events_config": true,
   "language_model_only": true,
   "linear_backend": true,
