@@ -43,11 +43,13 @@ type qsaSettings struct {
 	EnableHCSP bool
 }
 
-// qsaKVDTypes are the main-cache dtypes the layer accepts (qsa.py:361-368).
+// qsaKVDTypes are the main-cache dtypes the layer accepts and BLIS sizes: the pin's layer also takes
+// nvfp4 (nvidia/qsa.py:758-767@3b3ffc97, added by 4f086f584f), whose packed page is not modelled.
 var qsaKVDTypes = map[string]bool{"": true, "auto": true, "bfloat16": true, "fp8": true, "fp8_e4m3": true}
 
-// checkQwen4Exp refuses what vLLM v0.33.0 refuses for a Qwen4Exp deployment, naming the
-// source. It returns nil for any other architecture.
+// checkQwen4Exp refuses what the pinned vLLM refuses for a Qwen4Exp deployment, naming the
+// source, and an NVFP4 main KV cache, which the pin serves and BLIS does not size. It returns nil
+// for any other architecture.
 func checkQwen4Exp(s qsaSettings) error {
 	if !isQwen4Exp(s.Arch) {
 		return nil
@@ -55,21 +57,22 @@ func checkQwen4Exp(s qsaSettings) error {
 	const issue = "inference-sim/inference-sim#2650"
 	switch {
 	case s.DCP > 1:
-		return fmt.Errorf("%s: decode context parallelism %d: the QSA backend refuses it (Qwen4ExpQSAFlashAttentionImpl "+
-			"supports_dcp False, qsa.py:212-213, :254-256; the layer, qsa.py:370-377) (%s)", s.Arch, s.DCP, issue)
+		return fmt.Errorf("%s: decode context parallelism %d: the QSA backend refuses it (Qwen4ExpQSAImpl "+
+			"raises on it, nvidia/qsa.py:434-437@3b3ffc97; the layer, supports_dcp False and :770-777) (%s)", s.Arch, s.DCP, issue)
 	case s.PCP > 1:
-		return fmt.Errorf("%s: prefill context parallelism %d: the QSA layer refuses it (qsa.py:370-377) (%s)", s.Arch, s.PCP, issue)
+		return fmt.Errorf("%s: prefill context parallelism %d: the QSA layer refuses it (nvidia/qsa.py:770-777@3b3ffc97) (%s)", s.Arch, s.PCP, issue)
 	case s.KVConnector:
 		return fmt.Errorf("%s: a KV connector: the QWEN4_EXP_QSA_TRITON backend reports supports_kv_connector False "+
-			"(qsa.py:205-206) (%s)", s.Arch, issue)
+			"(nvidia/qsa.py:408-410@3b3ffc97) (%s)", s.Arch, issue)
 	case !qsaKVDTypes[s.CacheDType]:
-		return fmt.Errorf("%s: cache_dtype %q: the QSA layer requires a BF16 or FP8-e4m3 main KV cache (qsa.py:361-368) (%s)",
+		return fmt.Errorf("%s: cache_dtype %q: the QSA layer takes a BF16, FP8-e4m3 or NVFP4 main KV cache (nvidia/qsa.py:758-767@3b3ffc97), "+
+			"and an NVFP4 one's packed page is not modelled (%s)",
 			s.Arch, s.CacheDType, issue)
 	case s.BlockSize != 0 && s.BlockSize%16 != 0:
-		return fmt.Errorf("%s: block_size %d: the backend's kernel block sizes are MultipleOf(16) (qsa.py:188-190) (%s)",
+		return fmt.Errorf("%s: block_size %d: the backend's kernel block sizes are MultipleOf(16) (nvidia/qsa.py:391-394@3b3ffc97) (%s)",
 			s.Arch, s.BlockSize, issue)
 	case s.EnableHCSP && s.PP > 1:
-		return fmt.Errorf("%s: --enable-hc-sp requires pipeline_parallel_size 1, got %d (config/model.py:1549-1556) (%s)",
+		return fmt.Errorf("%s: --enable-hc-sp requires pipeline_parallel_size 1, got %d (ModelConfig.verify_with_parallel_config, vllm/config/model.py:1684-1690@3b3ffc97) (%s)",
 			s.Arch, s.PP, issue)
 	}
 	return nil

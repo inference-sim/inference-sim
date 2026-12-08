@@ -103,7 +103,7 @@ func hasRecurrent(g *model.Graph) bool {
 	return found
 }
 
-// planMamba is the spec vLLM v0.32.0 builds for each of a graph's recurrent layers, and the block
+// planMamba is the spec the pinned vLLM builds for each of a graph's recurrent layers, and the block
 // size its platform leaves the engine, for the engine block e (its unstated cache dtype already
 // resolved). It is nil for a graph with no recurrent layer. What it does not read it refuses by
 // name, naming the setting or the graph field.
@@ -262,9 +262,10 @@ func planMamba(g *model.Graph, e engineconfig.Engine, env mambaEnv) (*mambaPlan,
 			return refuse("block_size is not stated, and %v (%s)", attn.kernelErr, vllm.BlockSizeIssue)
 		default:
 			// Every non-MLA CUDA attention backend accepts a 16-token block (FlashAttention
-			// flash_attn.py:455-464, FlashInfer flashinfer.py:596-613, Triton triton_attn.py:339-340
-			// @0fda86a3) and prefers none other (backend.py:167-176; FlashAttention's preference
-			// differs only at fp8 KV and head size 512 on SM90, flash_attn.py:467-472), so the platform
+			// flash_attn.py:472-480, FlashInfer flashinfer.py:678-700,732-749, Triton
+			// triton_attn.py:345-346@3b3ffc97) and prefers none other (backend.py:167-176@3b3ffc97;
+			// FlashAttention's preference differs only at fp8 KV and head size 512 on SM90,
+			// flash_attn.py:484-490@3b3ffc97), so the platform
 			// keeps CacheConfig.DEFAULT_BLOCK_SIZE (_preferred_block_size_for_backends,
 			// vllm/platforms/interface.py:729-788@3b3ffc97), for the head sizes attentionOf accepts.
 			block = vllm.DefaultBlockSize()
@@ -304,13 +305,15 @@ func planMamba(g *model.Graph, e engineconfig.Engine, env mambaEnv) (*mambaPlan,
 		return refuse("%v", err)
 	}
 	plan.blockSize = hb.BlockSize
-	plan.source = fmt.Sprintf("vLLM v0.32.0 aligns a hybrid model's block_size so the attention page (%d bytes a token) holds the "+
-		"%d-byte Mamba page (Platform._align_hybrid_block_size, vllm/platforms/interface.py:939-1126@5df63a72)", attn.page1Token, page)
+	plan.source = fmt.Sprintf("vLLM 3b3ffc97 aligns a hybrid model's block_size so the attention page (%d bytes a token) holds the "+
+		"%d-byte Mamba page (Platform._align_hybrid_block_size, vllm/platforms/interface.py:987-1247@3b3ffc97)", attn.page1Token, page)
 	run.BlockSize, run.PageSizePadded = hb.MambaBlockSize, int(hb.PageSizePadded)
 	plan.run, plan.runs = run, runsOf(run, states)
 	if len(extra) > 0 {
 		plan.assumptions = append(plan.assumptions, "the per-layer embedding's short-convolution layer takes no prefill checkpoint block: "+
-			"its spec carries one only under mamba_cache_mode align and a grid the scheduler states (qwen4_exp/nvidia/ple_layer.py:196-211@4ba787ec), which is not modelled")
+			"it exports an alignment of 1 (qwen4_exp/nvidia/ple_layer.py:196-197@3b3ffc97) and its spec takes one block at the model-wide "+
+			"checkpoint alignment under prefix caching when every Mamba layer exports one "+
+			"(MambaBase.get_kv_cache_config, vllm/model_executor/layers/mamba/abstract.py:103-112,128-147,181-191@3b3ffc97), which is not modelled")
 	}
 	return plan, nil
 }
@@ -404,7 +407,7 @@ func stateDTypes(n model.Node, e engineconfig.Engine, modelBytes int) (conv, ssm
 }
 
 // stateElems is the elements of the conv state and of the temporal state one rank holds for one
-// layer, from the shape calculators (mamba_utils.py:195-327@5df63a72), in the "SD" layout whose
+// layer, from the shape calculators (vllm/model_executor/layers/mamba/mamba_utils.py:166-337@3b3ffc97), in the "SD" layout whose
 // element count the layout does not change. numSpec widens the conv state's window.
 func stateElems(n model.Node, tp, numSpec int) (conv, ssm int64, err error) {
 	tp = max(tp, 1)
@@ -475,7 +478,8 @@ func stateElems(n model.Node, tp, numSpec int) (conv, ssm int64, err error) {
 		// The conv state spans q, k and v: intermediate_size is its whole width, 2 x
 		// num_k_heads x head_k_dim + num_v_heads x head_v_dim, and the temporal state is
 		// (num_v_heads, head_v_dim, head_k_dim) with n_heads the value heads and state_size both
-		// head dimensions (gated_delta_net_state_shape, mamba_utils.py:280-302@5df63a72).
+		// head dimensions (gated_delta_net_state_shape without ReplaySSM rings, which use_replayssm off
+		// leaves out: mamba_utils.py:279-311@3b3ffc97, vllm/config/cache.py:330@3b3ffc97).
 		if err := need("intermediate_size", n.IntermediateSize); err != nil {
 			return 0, 0, err
 		}
@@ -527,14 +531,14 @@ type attentionFacts struct {
 	kernelErr error
 	// page1Token is the page of one token on a rank in bytes; kernelMin the smallest kernel block
 	// of the attention backends, 16 for every non-MLA CUDA backend at a head size up to 256
-	// (FlashAttention flash_attn.py:455-464, FlashInfer flashinfer.py:596-613 and Triton
-	// triton_attn.py:339-340 @0fda86a3).
+	// (FlashAttention flash_attn.py:472-480, FlashInfer flashinfer.py:678-700 and Triton
+	// triton_attn.py:345-346@3b3ffc97).
 	page1Token int64
 	kernelMin  int
 }
 
 // attentionOf reads the model-level attention geometry _align_hybrid_block_size uses
-// (model_config.get_num_kv_heads, get_head_size, use_mla, interface.py:970-1038@5df63a72) from
+// (model_config.get_num_kv_heads, get_head_size, use_mla, interface.py:1016-1139@3b3ffc97) from
 // the target's and its drafter's attention nodes, and refuses a model whose attention it cannot
 // reduce to one.
 func attentionOf(g *model.Graph, e engineconfig.Engine, tp int) (attentionFacts, error) {
@@ -552,8 +556,8 @@ func attentionOf(g *model.Graph, e engineconfig.Engine, tp int) (attentionFacts,
 			return
 		}
 		// A sparse-GQA layer's indexer scorer keeps caches of its own that size no page of the
-		// model's attention (qwen4ExpAttentionRuns); its main node is a FullAttentionSpec of
-		// K and V like a grouped-query layer's (qsa.py:552-561@4ba787ec).
+		// model's attention (qwen4ExpAttentionRuns); its main node is an AttentionSpec of
+		// K and V like a grouped-query layer's (qwen4_exp/nvidia/qsa.py:980-995@3b3ffc97).
 		qsa := n.AttentionKind == sparseGQA
 		if qsa && !n.ReadsEngineKV() {
 			return
@@ -584,7 +588,7 @@ func attentionOf(g *model.Graph, e engineconfig.Engine, tp int) (attentionFacts,
 		case !mla && !qsa && head > 256 && out.kernelErr == nil:
 			// Only FlashAttention 4 serves a head above 256 (FlashAttentionBackend.supports_head_size,
 			// flash_attn.py:536-546@3b3ffc97), whether the install has it is not stated, and on SM90 with
-			// an fp8 KV cache its kernel block at head size 512 is 64, not 16 (:408-451@0fda86a3). Up to 256 every
+			// an fp8 KV cache its kernel block at head size 512 is 64, not 16 (:426-453). Up to 256 every
 			// backend's smallest kernel block is 16 and no FlashAttention version changes it.
 			out.kernelErr = fmt.Errorf("layer kind %s: an attention head size %d beside recurrent layers: only FlashAttention 4 serves "+
 				"a head above 256, and its kernel block at fp8 KV on SM90 is 64 where it is 16 otherwise, which the install and the "+
@@ -608,8 +612,8 @@ func attentionOf(g *model.Graph, e engineconfig.Engine, tp int) (attentionFacts,
 		return out, err
 	}
 	kv, head := int64(shape[0]), int64(shape[1])
-	// FullAttentionSpec: K and V, MLAAttentionSpec: the latent alone
-	// (vllm/v1/kv_cache_interface.py:511-575, 686-700@5df63a72).
+	// AttentionSpec: K and V, MLAAttentionSpec: the latent alone
+	// (vllm/v1/kv_cache_interface.py:589-649, 652-667@3b3ffc97).
 	out.page1Token = kv * head * elem * 2
 	out.kernelMin = 16
 	if out.mla {
