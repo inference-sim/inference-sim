@@ -3537,6 +3537,32 @@ def handler_opt(cfg, raw, model):
     return kinds, {"pattern": ["opt_layer"], "repeat": layers}, extras
 
 
+def handler_gpt_oss(cfg, raw, model):
+    """GPT-OSS: the MoE handler's layers, with learned sinks on every attention, plus the token embedding.
+
+    The checkpoint stores the token embedding at the base width (embedding.weight, bf16
+    [vocab_size, hidden_size]); its MXFP4 quantization block covers the experts only. The graph
+    states the lookup and the reduction of its rows, as the other handlers with a stated embedding
+    do, so that an EAGLE3 head that reads the target's table (aliases `embedding.embed_tokens`)
+    names a node of this graph. How a lowering shards the table, and whether the reduction runs,
+    is the engine's.
+    """
+    kinds, sequence = handler_moe(cfg, raw, model)
+    # Every attention layer holds learned sinks, one logit a query head (the checkpoint's
+    # model.layers.N.self_attn.sinks, [num_attention_heads]); the config states no switch for them.
+    for kind in kinds:
+        for node in kind["nodes"]:
+            if node["op"] == "Attention":
+                node["sinks"] = True
+    vocab = int(require(cfg, "vocab_size", model))
+    hidden = int(require(cfg, "hidden_size", model))
+    row = hidden * DTYPE_WIDTHS[base_dtype(cfg, raw, model)]
+    return kinds, sequence, {"embedding": [
+        {"op": "Gather", "role": "embed_tokens", "rows": vocab, "row_bytes": row,
+         "rows_per_token": 1, "out_bytes_per_token": row, "shard": "rows"},
+        collective("AllReduce", "embed_out")]}
+
+
 def handler_minimax_m2(cfg, raw, model):
     """MiniMax-M2: GQA attention plus a routed expert layer on every layer.
 
@@ -3559,7 +3585,32 @@ def handler_minimax_m2(cfg, raw, model):
                 f"than collapsed to one"
             )
     result = handler_moe(cfg, raw, model)
-    return modelopt_placed(result, raw, model)
+    placed = modelopt_placed(result, raw, model)
+    if raw.get("use_qk_norm"):
+        qk_norm_type = raw.get("qk_norm_type", "per_layer")
+        if qk_norm_type != "per_layer":
+            raise DeriveError(f"{model}: qk_norm_type {qk_norm_type!r}; this handler derives the "
+                              f"per_layer form only")
+        # use_qk_norm with qk_norm_type per_layer: the checkpoint stores one q_norm weight of
+        # num_attention_heads x head_dim and one k_norm weight of num_key_value_heads x head_dim per
+        # layer, so each normalizes q or k over its whole projected width, not per head. One
+        # Elementwise node, qk_norm_whole_rope, reads and writes q and k (the norm and the partial
+        # rotary embedding, rotary_dim of head_dim). Its role says the norm spans the whole width;
+        # what a layout that splits the heads must do about that is lowering, not a graph fact.
+        nq = int(require(cfg, "num_q_heads", model))
+        nkv = int(require(cfg, "num_kv_heads", model))
+        dh = head_dim(cfg, model)
+        act = DTYPE_WIDTHS[base_dtype(cfg, raw, model)]
+        for kind in placed[0]:
+            nodes = kind["nodes"]
+            at = next((i for i, n in enumerate(nodes) if n.get("role") == "qkv_proj"), None)
+            if at is None:
+                raise DeriveError(f"{model}: layer kind {kind.get('id')!r} has no qkv_proj for its QK norm")
+            nodes[at + 1:at + 1] = [
+                dict(norm("qk_norm_whole_rope"), bytes_per_token=2 * (nq + nkv) * dh * act),
+            ]
+            kind["edges"] = chain(nodes)
+    return placed
 
 
 def handler_mimo_v2(cfg, raw, model):
@@ -8227,9 +8278,13 @@ def handler_llama_eagle3(cfg, raw, model):
     if layers != 1:
         raise DeriveError(f"{model}: {layers} draft layers; this handler prices the one-layer "
                           f"EAGLE3 drafter (layers after the first read only the hidden state)")
-    if whole(cfg.get("draft_vocab_size", vocab), "draft_vocab_size") != vocab:
-        raise DeriveError(f"{model}: draft_vocab_size differs from vocab_size, so the drafter "
-                          f"carries a draft-to-target id map this handler does not price")
+    # A drafter that predicts over a reduced vocabulary (draft_vocab_size < vocab_size) stores an lm_head of
+    # that width ([draft_vocab_size, hidden_size]) and a d2t tensor that maps each drafted id back to the
+    # target's (one index per drafted token, no node of its own). Its embedding is the target's, over the
+    # full vocabulary. A drafter with no reduced vocabulary shares the target's head as before.
+    draft_vocab = whole(cfg.get("draft_vocab_size", vocab), "draft_vocab_size")
+    if not 0 < draft_vocab <= vocab:
+        raise DeriveError(f"{model}: draft_vocab_size {draft_vocab} is outside (0, vocab_size {vocab}]")
     if cfg.get("sliding_window") or cfg.get("use_sliding_window"):
         raise DeriveError(f"{model}: a sliding-window EAGLE3 layer; this handler prices full attention")
     if cfg.get("attention_bias"):
@@ -8290,13 +8345,17 @@ def handler_llama_eagle3(cfg, raw, model):
               "rows_per_token": 1, "out_bytes_per_token": hidden * act, "shard": "rows"},
              collective("AllReduce", "embed_out")]
     head = [traffic("final_norm", 2 * hidden * act),
-            gemm("lm_head", vocab, hidden)]
+            gemm("lm_head", draft_vocab, hidden)]
     spec_embed = [dict(embed[0], role="eagle3_embed_tokens", aliases="embedding.embed_tokens"),
                   collective("AllReduce", "eagle3_embed_out")]
+    head_node = {**gemm("eagle3_lm_head", draft_vocab, hidden)}
+    if draft_vocab == vocab:
+        head_node["aliases"] = "head.lm_head"
     extras = {
         "global": {"architecture": raw["architectures"][0]},
         "embedding": embed,
         "head": head,
+        "head_vocab_size": draft_vocab,
         "speculator": {
             "method": "eagle3",
             # One token per pass: the drafter runs autoregressively, once per drafted token,
@@ -8305,9 +8364,7 @@ def handler_llama_eagle3(cfg, raw, model):
             "embedding": spec_embed,
             "stack": {"pattern": ["eagle3_layer"], "repeat": layers},
             "context_stack": {"pattern": ["eagle3_context"], "repeat": 1},
-            "head": [traffic("eagle3_final_norm", 2 * hidden * act),
-                     {**gemm("eagle3_lm_head", vocab, hidden),
-                      "aliases": "head.lm_head"}],
+            "head": [traffic("eagle3_final_norm", 2 * hidden * act), head_node],
             "aux_hidden_state_layers": aux,
         },
     }
@@ -9531,7 +9588,7 @@ HANDLERS = {
     "InklingForConditionalGeneration": handler_moe,
     "Inkling2ForConditionalGeneration": handler_inkling2,
     "PixtralForConditionalGeneration": handler_mistral_large4,
-    "GptOssForCausalLM": handler_moe,
+    "GptOssForCausalLM": handler_gpt_oss,
     "MiniMaxM2ForCausalLM": handler_minimax_m2,
     "MiniMaxM3SparseForCausalLM": handler_minimax_m3,
     "MiniMaxM3SparseForConditionalGeneration": handler_minimax_m3,
@@ -10135,7 +10192,7 @@ def derive_encoder(raw: dict[str, Any], arch: str, text_hidden: int, model: str)
 # --- Driver ---------------------------------------------------------------------
 
 # What a handler's optional third result may carry; see derive().
-EXTRAS_KEYS = frozenset({"global", "embedding", "head", "head_input_width", "speculator",
+EXTRAS_KEYS = frozenset({"global", "embedding", "head", "head_input_width", "head_vocab_size", "speculator",
                          "base_capability_families", "arch_overrides"})
 # The global shapes a handler may add; the rest derive() computes itself.
 def architecture_of(raw: dict, model: str) -> str:
@@ -10160,6 +10217,57 @@ def declared_quant_method(cfg: dict[str, Any], raw: dict[str, Any]) -> str:
     method = quant.get("quant_method")
     return method.strip().lower() if isinstance(method, str) else ""
 
+
+# The configuration keys an engine reads a context length from: SGLang's CONTEXT_LENGTH_KEYS
+# (srt/hf_transformers/common.py:679-691@c4af57ff) and vLLM's possible_keys
+# (transformers_utils/model_arch_config_convertor.py:380-410@0fda86a). The catalog records whichever
+# the text config states; each engine applies its own order and rule.
+POSITION_LENGTH_KEYS = ("max_position_embeddings", "n_positions", "max_seq_len", "seq_length",
+                        "model_max_length", "max_target_positions", "max_sequence_length",
+                        "max_seq_length", "seq_len")
+# The scalar members of a RoPE block that decide a context length. LongRoPE's per-dimension factor
+# lists are not facts any engine's length rule reads.
+ROPE_LENGTH_MEMBERS = ("rope_type", "type", "factor", "original_max_position_embeddings")
+
+
+def rope_block(block: dict[str, Any]) -> dict[str, Any]:
+    return {m: block[m] for m in ROPE_LENGTH_MEMBERS if block.get(m) is not None}
+
+
+def position_facts(raw: dict[str, Any], model: str) -> dict[str, Any]:
+    """`global.positions`: the text config's position facts as the vendor config states them, namely
+    its model_type, its stated length keys and its RoPE blocks. These are checkpoint facts only. Each
+    engine derives the context length it admits from them by its own rule, so no derived length is
+    written here (SUB-15). The RoPE block comes from rope_scaling, or from rope_parameters where the
+    config uses that spelling, and the key it came from is recorded. A rope_parameters keyed by layer
+    type is nested, and each layer type's block is recorded under its layer type."""
+    text = text_config(raw)
+    keys = {}
+    for k in POSITION_LENGTH_KEYS:
+        v = text.get(k)
+        if v is None:
+            continue
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or int(v) != v or v < 1:
+            raise DeriveError(f"{model}: {k} is {v!r}, not a positive whole number")
+        keys[k] = int(v)
+    out: dict[str, Any] = {"length_keys": keys}
+    mt = text.get("model_type")
+    if isinstance(mt, str) and mt:
+        out["model_type"] = mt
+    for where in ("rope_scaling", "rope_parameters"):
+        block = text.get(where)
+        if block is None and text is not raw:
+            block = raw.get(where)
+        if not isinstance(block, dict) or not block:
+            continue
+        nested = {lt: b for lt, b in block.items() if isinstance(b, dict)}
+        if nested:
+            out["rope"] = {"key": where, "nested": True,
+                           "blocks": [{"layer_type": lt, **rope_block(b)} for lt, b in nested.items() if b]}
+        else:
+            out["rope"] = {"key": where, "blocks": [rope_block(block)]}
+        break
+    return out
 
 EXTRA_GLOBAL_KEYS = frozenset({"architecture", "weight_scale", "context_window",
                                "default_context_window",
@@ -10557,6 +10665,7 @@ def _derive(config_path: Path, model: str) -> dict[str, Any]:
         raise DeriveError(f"{model}: handler restates global {sorted(clash)}, which "
                           f"derive() computes itself")
     graph["global"].update(extra_global)
+    graph["global"]["positions"] = position_facts(raw, model)
     scale = int_group_scale(cfg, raw, model)
     if scale and graph["global"]["weight_dtype"] in ("int4", "int8"):
         if graph["global"].get("weight_scale") not in (None, scale):
@@ -10611,10 +10720,11 @@ def _derive(config_path: Path, model: str) -> dict[str, Any]:
         # The width of the state the head reads is hidden_size unless a projection narrows it
         # first, which the handler states (OPT-350m's project_out).
         head_k = int(extras.get("head_input_width", hidden))
-        if len(heads) != 1 or (heads[0].get("n"), heads[0].get("k")) != (
-                graph["global"]["vocab_size"], head_k):
+        # An EAGLE3 drafter over a reduced vocabulary states the width of its own head.
+        head_n = int(extras.get("head_vocab_size", graph["global"]["vocab_size"]))
+        if len(heads) != 1 or (heads[0].get("n"), heads[0].get("k")) != (head_n, head_k):
             raise DeriveError(f"{model}: handler head does not state one "
-                              f"{graph['global']['vocab_size']} x {head_k} lm_head")
+                              f"{head_n} x {head_k} lm_head")
         if head_widths.get("lm_head") not in (None, heads[0].get("weight_dtype")):
             raise DeriveError(
                 f"{model}: the fp8 exclusion list gives lm_head {head_widths['lm_head']} "

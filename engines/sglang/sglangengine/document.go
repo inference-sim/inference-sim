@@ -4,7 +4,6 @@ package sglangengine
 
 import (
 	"fmt"
-	"path"
 	"strconv"
 	"strings"
 
@@ -157,23 +156,30 @@ func resolveFromPool(pool Pool, s engine.Spec) (resolution, error) {
 	in := sglang.PoolInput{PreModelLoadGiB: pool.PreModelLoadGiB, MemFractionStatic: *a.MemFractionStatic,
 		PageSize: sa.PageSize, MaxTotalTokens: a.MaxTotalTokens, MaxRunningRequests: a.MaxRunningRequests,
 		ContextLen: pool.ContextLen, AttnDPSize: max(a.AttnDpSize, 1)}
-	if a.UsesMambaRadixCache {
-		// A hybrid model that keeps the states of cached prefixes: its state pool shares the cache
-		// budget (mamba_full_memory_ratio, 0.9 unset: arg_groups/fields/schedule.py:261-268).
+	// A hybrid model holds a state slot per running request whether or not its radix cache keeps the
+	// states of cached prefixes: with the radix cache disabled the pool is still allocated, one slot per
+	// running request (MambaRatio is 1; kv_cache_configurator.py:3119-3229@297e54fd). The pool is
+	// planned from the state a request holds, which the graph states when there is one and the cost
+	// model's per-sequence bytes otherwise.
+	var perReq int64
+	if pool.Graph != nil {
+		if perReq, err = lower.StatePerRequestBytes(pool.Graph, max(a.TpSize, 1), a.MambaSsmDtype); err != nil {
+			return resolution{}, err
+		}
+	}
+	if a.UsesMambaRadixCache || (a.DisableRadixCache && config.HoldsMambaStates(pool.Model.Architecture)) {
+		// Its state pool shares the cache budget (mamba_full_memory_ratio, 0.9 unset:
+		// arg_groups/fields/schedule.py:261-268).
 		ratio := 0.9
 		if a.MambaFullMemoryRatio != nil {
 			ratio = *a.MambaFullMemoryRatio
 		}
-		var perReq int64
-		if pool.Graph != nil {
-			if perReq, err = lower.StatePerRequestBytes(pool.Graph, max(a.TpSize, 1), a.MambaSsmDtype); err != nil {
-				return resolution{}, err
-			}
-		}
 		in.Mamba = &sglang.MambaPoolInput{StatePerReqBytes: perReq, Strategy: cache.MambaStrategy(a.MambaRadixCacheStrategy),
 			DisableOverlap: a.DisableOverlapSchedule, MaxMambaCacheSize: a.MaxMambaCacheSize, FullMemoryRatio: ratio,
-			SpecDraftTokens: sa.SpeculativeNumDraftTokens}
-		sa.MambaStrategy = a.MambaRadixCacheStrategy
+			SpecDraftTokens: sa.SpeculativeNumDraftTokens, DisableRadixCache: a.DisableRadixCache}
+		if a.UsesMambaRadixCache {
+			sa.MambaStrategy = a.MambaRadixCacheStrategy
+		}
 	}
 	rt, err := sglang.PoolPlan(pool.Kernel, in)
 	if err != nil {
@@ -209,14 +215,25 @@ func newFromDocument(h Host, s engine.Spec) (engine.Engine, error) {
 	if err != nil {
 		return nil, err
 	}
-	eng, err := sglang.New(cfg, &pricer{k: r.pool.Kernel, buckets: buckets, width: width}, list)
-	if err != nil {
-		return nil, err
-	}
-	eng.SetHost(lower.HostPlan(&a))
-	eng.SetHostFacts(hostFactsOf(&a, cfg))
-	if r.sa.SpeculativeNumDraftTokens > 0 {
-		eng.SetDrafting(draftingOf(&a, r.pool.Graph))
+	pr := &pricer{k: r.pool.Kernel, buckets: buckets, width: width}
+	var eng pdNode
+	if a.AttnDpSize > 1 {
+		g, err := newDPGroup(r, cfg, pr, list)
+		if err != nil {
+			return nil, err
+		}
+		eng = g
+	} else {
+		e, err := sglang.New(cfg, pr, list)
+		if err != nil {
+			return nil, err
+		}
+		e.SetHost(lower.HostPlan(&a))
+		e.SetHostFacts(hostFactsOf(&a, cfg))
+		if r.sa.SpeculativeNumDraftTokens > 0 {
+			e.SetDrafting(draftingOf(&a, r.pool.Graph))
+		}
+		eng = e
 	}
 	if a.DisaggregationMode == "prefill" || a.DisaggregationMode == "decode" {
 		// The address the peer reaches the node at: SGLang's bootstrap server of a prefill node
@@ -236,8 +253,38 @@ func newFromDocument(h Host, s engine.Spec) (engine.Engine, error) {
 			return nil, err
 		}
 	}
+	if cfg.PPSize > 1 {
+		if err := ppAwaitsOracle(cfg.PPSize); err != nil {
+			return nil, err
+		}
+		colocated, ok := eng.(*sglang.Engine)
+		if !ok {
+			return nil, fmt.Errorf("sglangengine: pipeline parallelism runs on a colocated pool only (event_loop_pp); a disaggregated node runs event_loop_pp_disagg_*, which the port does not run")
+		}
+		return ppEngine{colocated, pr}, nil
+	}
 	return eng, nil
 }
+
+// ppAwaitsOracle is the one refusal left of pipeline parallelism: the pool resolves, lowers and sizes
+// as SGLang's does (pp_size, its stages and the event_loop_pp scheduler, core/sched pp.go), and is
+// refused after every other check until the scheduler oracle records event_loop_pp traces for the
+// port to be compared with (X9: a loop runs once it is modelled with oracle evidence). A test that
+// drives the ported loop replaces it.
+var ppAwaitsOracle = func(pp int) error {
+	return fmt.Errorf("sglangengine: pipeline parallelism (pp_size %d, event_loop_pp) runs once the scheduler oracle records its traces (%s)", pp, sched.PPRefusal)
+}
+
+// ppEngine is a pipeline-parallel engine: its passes run through pp_size stages, each priced over its
+// own layers (Plan.Stages), so a simulator overlaps the stages of successive batches (engine.Pipelined).
+// An engine at pp_size 1 is not wrapped and prices each pass once.
+type ppEngine struct {
+	*sglang.Engine
+	pr *pricer
+}
+
+// StageTimes implements engine.Pipelined.
+func (e ppEngine) StageTimes(b engine.Batch) []engine.Duration { return e.pr.StageTimes(b) }
 
 // hostFactsOf states what the host adopts of the pool beside its plan, from the settings SGLang
 // resolved: the request bound and where it is enforced (validate_input_length runs in the
@@ -313,6 +360,15 @@ func draftingOf(a *config.ServerArgs, g *model.Graph) engine.DraftSpec {
 		d.Method = "dspark"
 	case "DFLASH", "DFLASH2":
 		d.Method = "dflash"
+	case "EAGLE3":
+		// The head's vocabulary may be reduced: its lm_head spans draft_vocab_size (ParallelLMHead,
+		// srt/models/llama_eagle3.py:309-314@c4af57ff) and d2t maps drafted ids to the target's (:350-353).
+		// EAGLE3 drafts with a separate head checkpoint (the catalog drafter named for the repository its
+		// speculative_draft_model_path ends in); without a path it reads the target's own speculator.
+		if a.SpeculativeDraftModelPath == nil || *a.SpeculativeDraftModelPath == "" {
+			return d
+		}
+		d.Method = "eagle3"
 	default:
 		if g != nil && g.Speculator != nil && g.Speculator.Method != "" {
 			d.Method = g.Speculator.Method
@@ -320,9 +376,18 @@ func draftingOf(a *config.ServerArgs, g *model.Graph) engine.DraftSpec {
 		return d
 	}
 	if a.SpeculativeDraftModelPath != nil && *a.SpeculativeDraftModelPath != "" {
-		d.Drafter = strings.ToLower(path.Base(*a.SpeculativeDraftModelPath))
+		d.Drafter = lower.DrafterName(*a.SpeculativeDraftModelPath)
 	}
 	return d
+}
+
+// pdNode is what the engine builds for a pool: one scheduler or an attention-DP group, either of which
+// can be a node of a P/D pair.
+type pdNode interface {
+	engine.Engine
+	SetPeerAddr(addr string) error
+	SetKVBytesPerToken(n int64)
+	SetPoolPlacement(nodes int, fabric string) error
 }
 
 type factory struct{ host Host }
@@ -336,10 +401,8 @@ func refuseUnmodelled(a *config.ServerArgs) error {
 	switch {
 	case a.SpeculativeEagleTopk != nil && *a.SpeculativeEagleTopk > 1:
 		return fmt.Errorf("sglangengine: tree drafting and tree verification (speculative_eagle_topk %d) are not modelled by the engine (inference-sim/inference-sim#2355)", *a.SpeculativeEagleTopk)
-	case a.AttnDpSize > 1 || a.DpSize > 1:
-		return fmt.Errorf("sglangengine: DP attention is not modelled by the engine (inference-sim/inference-sim#2356)")
-	case a.PpSize > 1:
-		return fmt.Errorf("sglangengine: pipeline parallelism is not modelled by the engine (inference-sim/inference-sim#2358)")
+	case a.DpSize > 1:
+		return fmt.Errorf("sglangengine: data-parallel replicas behind the DP controller (dp_size %d) are not modelled by the engine: state the pool's data parallelism as its attention groups", a.DpSize)
 	case a.UsesMambaRadixCache && (a.EnableLinearReplayssm || a.EnableLinearReplayssmSpec):
 		return fmt.Errorf("sglangengine: the replay-SSM state ring (enable_linear_replayssm, enable_linear_replayssm_spec) is not modelled by the engine (inference-sim/inference-sim#2355)")
 	case a.UsesMambaRadixCache && a.EnableInt8MambaCheckpoint:
@@ -396,12 +459,36 @@ type pricer struct {
 	// width is the tokens a decode request carries in a pass: 1, or num_draft_tokens under
 	// speculation (the verify pass feeds the pending token and the drafts after it).
 	width int
+	// gather is whether the MoE input is gathered across attention-DP groups (require_mlp_tp_gather),
+	// so each group's batch states the tokens of the whole group.
+	gather bool
 }
 
 func (p *pricer) StepTime(b engine.Batch) engine.Duration {
 	// NoOverlap is the edge the vLLM engine measured nearly unbiased (engines/vllm/core/kernelmodel); microseconds,
 	// at least one so a pass always takes time.
 	return max(engine.Duration(p.k.StepTime(p.shape(b)).NoOverlap.Microseconds()), 1)
+}
+
+// StageTimes is the pass split by pipeline stage, in stage order (the kernel's StepEstimate.Stages):
+// each stage's NoOverlap in microseconds, at least one, the last absorbing the rounding so they sum to
+// StepTime. A kernel that states no stages gives the one StepTime.
+func (p *pricer) StageTimes(b engine.Batch) []engine.Duration {
+	e := p.k.StepTime(p.shape(b))
+	total := max(engine.Duration(e.NoOverlap.Microseconds()), 1)
+	if len(e.Stages) == 0 {
+		return []engine.Duration{total}
+	}
+	out := make([]engine.Duration, len(e.Stages))
+	var sum engine.Duration
+	for i, st := range e.Stages {
+		out[i] = max(engine.Duration(st.NoOverlap.Microseconds()), 1)
+		sum += out[i]
+	}
+	if d := total - sum; d != 0 {
+		out[len(out)-1] = max(out[len(out)-1]+d, 1)
+	}
+	return out
 }
 
 // StepClassNanos is where the pass's time goes by kernel class (core/sglang.ClassPricer), from the same shape StepTime priced.
@@ -429,6 +516,28 @@ func classNanos(e kernel.StepEstimate) map[string]int64 {
 
 // shape is the batch the cost model prices for a pass.
 func (p *pricer) shape(b engine.Batch) kernel.Batch {
+	kb := p.shapeOf(b)
+	decode := len(b.Reqs) > 0
+	width := max(p.width, 1)
+	for _, r := range b.Reqs {
+		decode = decode && r.Tokens == width && r.Drafts == width-1
+	}
+	if decode && len(p.buckets) > 0 {
+		if padded, ok := lower.PadToBucket(len(b.Reqs), p.buckets); ok {
+			kb.PadTokens = (padded - len(b.Reqs)) * width
+		}
+	}
+	return kb
+}
+
+// kernelBatch is a rank's batch in a lock-step step and whether the rank ran requests.
+type kernelBatch struct {
+	b   kernel.Batch
+	run bool
+}
+
+// shapeOf is the batch's requests as the cost model states them, without padding.
+func (p *pricer) shapeOf(b engine.Batch) kernel.Batch {
 	// A request that schedules its decode width is a decode: SGLang's decode pass runs one token per
 	// request, a verify pass num_draft_tokens, so the kernel counts a request as a prefill only above it.
 	// With the threshold left at zero the kernel prices every decode request through the prefill
@@ -436,15 +545,8 @@ func (p *pricer) shape(b engine.Batch) kernel.Batch {
 	// classifier (engines/vllm/core/kernelmodel DecodeThreshold); SGLang has no such short-chunk class.
 	width := max(p.width, 1)
 	kb := kernel.Batch{Reqs: make([]kernel.ReqShape, len(b.Reqs)), DecodeThreshold: width}
-	decode := len(b.Reqs) > 0
 	for i, r := range b.Reqs {
 		kb.Reqs[i] = kernel.ReqShape{Scheduled: r.Tokens, Computed: r.Computed, PromptLen: r.PromptLen, CachedTokens: r.CachedTokens}
-		decode = decode && r.Tokens == width && r.Drafts == width-1
-	}
-	if decode && len(p.buckets) > 0 {
-		if padded, ok := lower.PadToBucket(len(b.Reqs), p.buckets); ok {
-			kb.PadTokens = (padded - len(b.Reqs)) * width
-		}
 	}
 	return kb
 }

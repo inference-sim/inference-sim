@@ -147,7 +147,11 @@ func (p *Pool) Cached(h BlockHash) *Block { return p.CachedIn(h, 0) }
 
 // CachedIn returns the first block caching hash in KV cache group g, or nil.
 func (p *Pool) CachedIn(h BlockHash, g uint32) *Block {
-	if bs := p.cached[string(WithGroup(h, g))]; len(bs) > 0 {
+	// The key is built in a stack buffer when it fits: a map lookup by string(bytes) copies
+	// nothing, so a lookup allocates nothing (WithGroup would allocate the key every call).
+	var buf [64]byte
+	key := append(append(buf[:0], h...), byte(g>>24), byte(g>>16), byte(g>>8), byte(g))
+	if bs := p.cached[string(key)]; len(bs) > 0 {
 		return bs[0]
 	}
 	return nil
@@ -222,8 +226,12 @@ func (p *Pool) Free(ordered []*Block) {
 
 // StoredRun is what a BlockStored event reports about the request whose blocks are cached.
 type StoredRun struct {
-	// Tokens are the request's tokens (prompt then output), at least through numFull blocks.
+	// Tokens are the request's tokens (prompt then output), at least through numFull blocks. When
+	// Output is set they are the prompt only and the output follows them, so a caller states the
+	// request's tokens without copying them.
 	Tokens []int64
+	// Output is the request's output tokens, which follow Tokens; nil when Tokens holds all of them.
+	Output []int64
 	// LoRA is the request's adapter name, "" for the base model.
 	LoRA string
 	// LoRAID is the adapter's lora_int_id, 0 for the base model.
@@ -250,10 +258,24 @@ func (p *Pool) SetHashLookahead(n int) {
 // lookaheadAfter is _lookahead_token_ids (block_pool.py:368-371@4ba787ec): the run's tokens from
 // end, at most hashLookahead of them.
 func (p *Pool) lookaheadAfter(run StoredRun, end int) []int64 {
-	if end >= len(run.Tokens) {
+	if end >= run.numTokens() {
 		return []int64{}
 	}
-	return append([]int64{}, run.Tokens[end:min(end+p.hashLookahead, len(run.Tokens))]...)
+	return run.copyRange(end, min(end+p.hashLookahead, run.numTokens()), []int64{})
+}
+
+// numTokens is how many tokens the run holds, prompt and output together.
+func (r StoredRun) numTokens() int { return len(r.Tokens) + len(r.Output) }
+
+// copyRange appends the run's tokens from from to to, as if Tokens and Output were one array, to dst.
+func (r StoredRun) copyRange(from, to int, dst []int64) []int64 {
+	if from < len(r.Tokens) {
+		dst = append(dst, r.Tokens[from:min(to, len(r.Tokens))]...)
+	}
+	if to > len(r.Tokens) {
+		dst = append(dst, r.Output[max(from, len(r.Tokens))-len(r.Tokens):to-len(r.Tokens)]...)
+	}
+	return dst
 }
 
 // CacheFull records blocks[numCached:numFull] as cached under their hashes in KV cache
@@ -305,7 +327,7 @@ func (p *Pool) CacheFullMaskedIn(g uint32, blocks []*Block, hashes []BlockHash, 
 			extra = append(extra, run.Keys.ExtraFor(i))
 		}
 		*p.events = append(*p.events, Event{Hashes: stored, Parent: parent,
-			Tokens:    append([]int64(nil), run.Tokens[numCached*blockSize:numFull*blockSize]...),
+			Tokens:    run.copyRange(numCached*blockSize, numFull*blockSize, nil),
 			BlockSize: blockSize, LoRA: run.LoRA, LoRAID: run.LoRAID, Extra: extra, Group: g, Lookahead: lookahead})
 	}
 }
@@ -320,15 +342,24 @@ func WithGroup(h BlockHash, group uint32) []byte {
 // takes is its primary one, with the prefix length it covers; a later one is an extra key to
 // the same block.
 func (p *Pool) insert(h []byte, b *Block, tokens int) {
-	if bytes.Equal(b.Hash, h) || p.holds(h, b) {
+	if bytes.Equal(b.Hash, h) {
 		return
+	}
+	// One lookup serves the check that b does not hold h and the append; the entry is then stored
+	// once. (Looking the key up for the check, again for the append and storing it were three
+	// hashings of a key in a map of millions.)
+	bs := p.cached[string(h)]
+	for _, x := range bs {
+		if x == b {
+			return
+		}
 	}
 	if b.Hash == nil {
 		b.Hash, b.HashTokens = h, tokens
 	} else {
 		b.extra = append(b.extra, h)
 	}
-	p.cached[string(h)] = append(p.cached[string(h)], b)
+	p.cached[string(h)] = append(bs, b)
 }
 
 func (p *Pool) holds(h []byte, b *Block) bool {
@@ -348,21 +379,26 @@ func (p *Pool) evict(b *Block) bool {
 	if b.Hash == nil {
 		return false
 	}
-	for _, h := range append([][]byte{b.Hash}, b.extra...) {
-		k := string(h)
-		bs := p.cached[k]
+	// The hashes that reach b are its primary one, then its extras; each is taken out of the map
+	// by one lookup, and its key string is made only when the entry is stored back.
+	for i := -1; i < len(b.extra); i++ {
+		h := b.Hash
+		if i >= 0 {
+			h = b.extra[i]
+		}
+		bs := p.cached[string(h)]
 		found := false
-		for i, x := range bs {
+		for j, x := range bs {
 			if x == b {
-				bs = append(bs[:i], bs[i+1:]...)
+				bs = append(bs[:j], bs[j+1:]...)
 				found = true
 				break
 			}
 		}
 		if len(bs) == 0 {
-			delete(p.cached, k)
+			delete(p.cached, string(h))
 		} else {
-			p.cached[k] = bs
+			p.cached[string(h)] = bs
 		}
 		if found && p.events != nil {
 			n := len(h) - 4
@@ -415,7 +451,7 @@ func (p *Pool) CachePartialBlock(g uint32, b *Block, hashes []BlockHash, numToke
 		}
 		start := (n - 1) * hashBlockSize
 		ev := Event{Hashes: []BlockHash{hashes[n-1]}, Parent: parent,
-			Tokens:    append([]int64(nil), run.Tokens[start:numTokens]...),
+			Tokens:    run.copyRange(start, numTokens, nil),
 			BlockSize: numTokens - start, LoRA: run.LoRA, LoRAID: run.LoRAID,
 			Extra: [][]ExtraKey{run.Keys.ExtraFor(n - 1)}, Group: g}
 		if p.hashLookahead > 0 {

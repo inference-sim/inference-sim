@@ -180,9 +180,11 @@ func (p *Pack) ResolveCacheDType(_ string, _, _ int, requested string) string {
 	return requested
 }
 
-// WindowPagesPerRequest implements enginefacts.EngineRules: sliding-window caches are SWA pools, which
-// are refused until inference-sim/inference-sim#2359; zero makes the kernel refuse a graph that has one.
-func (p *Pack) WindowPagesPerRequest(model.Cache, int, int, int, int) int { return 0 }
+// WindowPagesPerRequest implements enginefacts.EngineRules: the pages a running request holds in a
+// sliding-window cache of a DeepSeek-V4 pool (blissglang.SWAPagesPerRequest).
+func (p *Pack) WindowPagesPerRequest(c model.Cache, engineBlock, inFlight, _, _ int) int {
+	return blissglang.SWAPagesPerRequest(c.Window, engineBlock, inFlight)
+}
 
 // KVCacheGroups implements enginefacts.EngineRules: SGLang v0.5.23 allocates every layer's KV from the
 // same token index (the one TokenToKVPoolAllocator, mem_cache/allocator.py), so all owned caches

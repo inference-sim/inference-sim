@@ -286,3 +286,34 @@ func TestAnOverlayMayAddTheSameNameAndScopeAtAnotherMethod(t *testing.T) {
 		t.Errorf("the overlay should add one entry: %d, base %d", len(set.Coefficients), len(baseSet.Coefficients))
 	}
 }
+
+// Overlays compose in the order given (design 3.3): a later overlay's entry with the identity of
+// an earlier one replaces it. This is how a calibration's deviation overlay (an image or a month)
+// is layered on its model's overlay: listed second, its values are the ones a run reads; listed
+// first, the model's replace them.
+func TestRegistryOverlaysComposeInOrderALaterEntryReplacesAnEarlierOne(t *testing.T) {
+	model, deviation := t.TempDir(), t.TempDir()
+	write(t, filepath.Join(model, "coefficients", "cost-model-fabric.yaml"), fabricOverlay)
+	write(t, filepath.Join(deviation, "coefficients", "cost-model-fabric.yaml"),
+		strings.Replace(fabricOverlay, "value: 0.7", "value: 0.6", 1))
+	read := func(dirs ...string) float64 {
+		d, err := Open(Options{RegistryOverlays: dirs})
+		if err != nil {
+			t.Fatal(err)
+		}
+		set, _ := d.CoefficientSet("cost-model-fabric")
+		for _, e := range set.Coefficients {
+			if e.Rationale == "an overlay's addition" {
+				return e.Value
+			}
+		}
+		t.Fatal("the overlay's entry is missing")
+		return 0
+	}
+	if got := read(model, deviation); got != 0.6 {
+		t.Errorf("model then deviation: %v, want the deviation's 0.6", got)
+	}
+	if got := read(deviation, model); got != 0.7 {
+		t.Errorf("deviation then model: %v, want the model's 0.7", got)
+	}
+}
