@@ -53,13 +53,13 @@
      "fixed_length": {
       "bounds": {
        "X": 0.5433783394882354,
-       "I": 0.7697777597314563
+       "I": 0.7687972178576175
       },
-      "pairs": 468
+      "pairs": 275
      },
      "other": {
       "bounds": null,
-      "pairs": 10
+      "pairs": 6
      }
     }
    },
@@ -67,14 +67,14 @@
     "regimes": {
      "fixed_length": {
       "bounds": {
-       "X": 0.5738106422772358,
-       "T": 1.1476212401038153
+       "X": 0.5633850654496761,
+       "T": 1.1057739889792007
       },
-      "pairs": 468
+      "pairs": 275
      },
      "other": {
       "bounds": null,
-      "pairs": 10
+      "pairs": 6
      }
     }
    },
@@ -82,14 +82,14 @@
     "regimes": {
      "fixed_length": {
       "bounds": {
-       "I": 0.8629282283859814,
+       "I": 0.82913338634817,
        "T": 1.1968371656806283
       },
-      "pairs": 468
+      "pairs": 275
      },
      "other": {
       "bounds": null,
-      "pairs": 10
+      "pairs": 6
      }
     }
    },
@@ -97,15 +97,15 @@
     "regimes": {
      "fixed_length": {
       "bounds": {
-       "X": 0.6613197182737842,
-       "I": 0.8846887933305267,
+       "X": 0.6266126593381056,
+       "I": 0.8629282283859814,
        "T": 1.4008613341193428
       },
-      "pairs": 468
+      "pairs": 275
      },
      "other": {
       "bounds": null,
-      "pairs": 10
+      "pairs": 6
      }
     }
    }
@@ -950,26 +950,26 @@
     "fronts": {
      "XI": {
       "pairs": 3289,
-      "certified": 179,
-      "certified_wrong": 13,
-      "share_certified": 0.05442383703253269,
-      "error_rate": 0.07262569832402235,
+      "certified": 172,
+      "certified_wrong": 6,
+      "share_certified": 0.05229553055640012,
+      "error_rate": 0.03488372093023256,
       "error_rate_wilson95": [
-       0.042931010871061735,
-       0.1202784661473295
+       0.01608376602793619,
+       0.07400567580267316
       ],
-      "certified_dominance": 87,
-      "wrong_dominance": 13,
+      "certified_dominance": 71,
+      "wrong_dominance": 6,
       "regimes": {
        "fixed_length": {
         "pairs": 3204,
-        "certified": 179,
-        "certified_wrong": 13,
-        "share_certified": 0.055867665418227214,
-        "error_rate": 0.07262569832402235,
+        "certified": 172,
+        "certified_wrong": 6,
+        "share_certified": 0.05368289637952559,
+        "error_rate": 0.03488372093023256,
         "error_rate_wilson95": [
-         0.042931010871061735,
-         0.1202784661473295
+         0.01608376602793619,
+         0.07400567580267316
         ]
        },
        "other": {
@@ -984,26 +984,26 @@
      },
      "XT": {
       "pairs": 3289,
-      "certified": 71,
-      "certified_wrong": 6,
-      "share_certified": 0.021587108543630284,
-      "error_rate": 0.08450704225352113,
+      "certified": 80,
+      "certified_wrong": 7,
+      "share_certified": 0.024323502584372148,
+      "error_rate": 0.0875,
       "error_rate_wilson95": [
-       0.0393065074809029,
-       0.17236038301119327
+       0.04303200154719592,
+       0.16976795588861404
       ],
-      "certified_dominance": 2,
-      "wrong_dominance": 0,
+      "certified_dominance": 3,
+      "wrong_dominance": 1,
       "regimes": {
        "fixed_length": {
         "pairs": 3204,
-        "certified": 71,
-        "certified_wrong": 6,
-        "share_certified": 0.02215980024968789,
-        "error_rate": 0.08450704225352113,
+        "certified": 80,
+        "certified_wrong": 7,
+        "share_certified": 0.024968789013732832,
+        "error_rate": 0.0875,
         "error_rate_wilson95": [
-         0.0393065074809029,
-         0.17236038301119327
+         0.04303200154719592,
+         0.16976795588861404
         ]
        },
        "other": {
@@ -1018,26 +1018,26 @@
      },
      "IT": {
       "pairs": 3289,
-      "certified": 46,
+      "certified": 50,
       "certified_wrong": 4,
-      "share_certified": 0.013986013986013986,
-      "error_rate": 0.08695652173913043,
+      "share_certified": 0.015202189115232594,
+      "error_rate": 0.08,
       "error_rate_wilson95": [
-       0.034335867656048014,
-       0.20324664190688416
+       0.03154951386931146,
+       0.1883824702807244
       ],
-      "certified_dominance": 1,
+      "certified_dominance": 4,
       "wrong_dominance": 0,
       "regimes": {
        "fixed_length": {
         "pairs": 3204,
-        "certified": 46,
+        "certified": 50,
         "certified_wrong": 4,
-        "share_certified": 0.01435705368289638,
-        "error_rate": 0.08695652173913043,
+        "share_certified": 0.015605493133583021,
+        "error_rate": 0.08,
         "error_rate_wilson95": [
-         0.034335867656048014,
-         0.20324664190688416
+         0.03154951386931146,
+         0.1883824702807244
         ]
        },
        "other": {
@@ -1052,26 +1052,26 @@
      },
      "XIT": {
       "pairs": 3289,
-      "certified": 109,
+      "certified": 133,
       "certified_wrong": 4,
-      "share_certified": 0.033140772271207056,
-      "error_rate": 0.03669724770642202,
+      "share_certified": 0.040437823046518696,
+      "error_rate": 0.03007518796992481,
       "error_rate_wilson95": [
-       0.014361701465885425,
-       0.09057720129814802
+       0.011756525832034537,
+       0.07477762089588036
       ],
       "certified_dominance": 0,
       "wrong_dominance": 0,
       "regimes": {
        "fixed_length": {
         "pairs": 3204,
-        "certified": 109,
+        "certified": 133,
         "certified_wrong": 4,
-        "share_certified": 0.034019975031210986,
-        "error_rate": 0.03669724770642202,
+        "share_certified": 0.041510611735330834,
+        "error_rate": 0.03007518796992481,
         "error_rate_wilson95": [
-         0.014361701465885425,
-         0.09057720129814802
+         0.011756525832034537,
+         0.07477762089588036
         ]
        },
        "other": {
@@ -1187,7 +1187,7 @@
    "writer": {
     "tool": "frontfit",
     "version": "1",
-    "commit": "ecff9a46c4ed5dd2e5165ea29db312f48747bd36"
+    "commit": "e46dd3a9ec3e7bdb38c00c71b1970a88f7aa2c38"
    }
   }
  }

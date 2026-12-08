@@ -119,17 +119,17 @@ What to read, and how far to trust it:
   far the simulator's predicted difference stands beyond the 5 percent tolerance; the bound on it is
   the 1 - alpha quantile (alpha is 0.10 in the shipped artifact) of that objective's separating error,
   the absolute difference between two points' errors, over the training pairs of the pair's workload
-  regime: every pair of one case at one load with different configurations. The regime is fixed-length
+  regime: every pair of one case at one load with different configurations, of points of one training role. The regime is fixed-length
   when both points state their input and output lengths, and other (a trace or an agentic workload)
   when either does not. A regime with fewer than 30 training pairs has no bounds, and certifies nothing:
   the shipped artifact has none for the other regime. The bounds use training rows only (DEC-2) and
   nothing of your case.
 
   What it gives, from the shipped artifact's own out-of-fold grades (`chosen.grades.certification`): of
-  3,204 fixed-length pairs of held-out model-chip groups on each front, 179 (5.6 percent) on XI, 71
-  (2.2) on XT, 46 (1.4) on IT and 109 (3.4) on XIT are certified, and 13, 6, 4 and 4 of those are not the
-  measured relation (7.3, 8.5, 8.7 and 3.7 percent; Wilson 95 percent intervals 4.3 to 12.0, 3.9 to 17.2, 3.4 to 20.3
-  and 1.4 to 9.1). Most pairs are not certified, and each front's interval is wide: do not rely on a
+  3,204 fixed-length pairs of held-out model-chip groups on each front, 172 (5.4 percent) on XI, 80
+  (2.5) on XT, 50 (1.6) on IT and 133 (4.2) on XIT are certified, and 6, 7, 4 and 4 of those are not the
+  measured relation (3.5, 8.8, 8.0 and 3.0 percent; Wilson 95 percent intervals 1.6 to 7.4, 4.3 to 17.0, 3.2 to 18.8
+  and 1.2 to 7.5). Most pairs are not certified, and each front's interval is wide: do not rely on a
   certified pair beyond what you measure yourself. Front membership is
   almost never certifiable: the report certifies pairs, not front points. The share is of all pairs of the held-out groups,
   and the `coverage` in your report is over every pair of your points; the two are measured alike. A pair with an estimated point is never certified
