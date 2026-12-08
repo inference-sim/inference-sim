@@ -31,28 +31,69 @@ func engineCluster(t *testing.T, args []string, command string) map[string]any {
 	return cl
 }
 
+func schedPair(t *testing.T, args []string) (est map[string]float64, run map[string]any) {
+	t.Helper()
+	return engineCluster(t, args, "estimate")["summary"].(map[string]float64), engineCluster(t, args, "run")
+}
+
 func TestEstimateStatesTheCountsTheRunHas(t *testing.T) {
-	for _, c := range []int{4, 16} {
-		args := estClosedLoop(c)
-		est := engineCluster(t, args, "estimate")["summary"].(map[string]float64)
-		run := engineCluster(t, args, "run")
-		if got, want := est["sched_prompt_tokens"], num(run["total_input_tokens"]); got != want {
-			t.Errorf("c=%d prompt tokens: estimate %v, run %v", c, got, want)
+	for _, c := range []int{1, 4, 16} {
+		est, run := schedPair(t, estClosedLoop(c))
+		for key, want := range map[string]float64{
+			"sched_prompt_tokens": num(run["total_input_tokens"]), "sched_output_tokens": num(run["total_output_tokens"]),
+			"sched_requests": num(run["engine_admissions"]), "sched_running_peak": num(run["in_flight_requests_max"])} {
+			if got := est[key]; got != want {
+				t.Errorf("c=%d %s: estimate %v, run %v", c, key, got, want)
+			}
 		}
-		if got, want := est["sched_output_tokens"], num(run["total_output_tokens"]); got != want {
-			t.Errorf("c=%d output tokens: estimate %v, run %v", c, got, want)
-		}
-		if got, want := est["sched_requests"], num(run["engine_admissions"]); got != want {
-			t.Errorf("c=%d requests: estimate %v, run %v", c, got, want)
-		}
-		if got, want := est["sched_running_peak"], num(run["in_flight_requests_max"]); got != want {
-			t.Errorf("c=%d peak running: estimate %v, run %v", c, got, want)
-		}
-		if got, want := est["sched_steps"], num(run["steps"]); math.Abs(got/want-1) > 0.15 {
+		// Every step counts, the prompt chunks as well as the decode steps: at one client a request takes its chunk and then
+		// 63 decode steps, so 8 requests take at least 512 steps and the decode steps alone (504) are too few.
+		if got, want := est["sched_steps"], num(run["steps"]); math.Abs(got/want-1) > 0.10 {
 			t.Errorf("c=%d steps: estimate %v, run %v", c, got, want)
 		}
-		if kv := est["sched_kv_peak_tokens"]; kv < est["sched_running_peak"]*512 || kv > num(run["kv_capacity_tokens_per_replica"]) {
-			t.Errorf("c=%d KV peak %v outside [running x prompt, pool]", c, kv)
+		if c == 1 && est["sched_steps"] <= 504 {
+			t.Errorf("steps %v leave out the prefill steps", est["sched_steps"])
+		}
+		// The KV bound holds the peak batch at full context: it is above what the prompts alone hold and within the pool.
+		if kv := est["sched_kv_full_context_tokens"]; kv < est["sched_running_peak"]*512 || kv > num(run["kv_capacity_tokens_per_replica"]) {
+			t.Errorf("c=%d KV bound %v outside [running x prompt, pool]", c, kv)
+		}
+	}
+}
+
+// Under random lengths the run's tokens are the draws, not the law's mean: the estimate names its figure a mean, states the
+// law's quantiles, and does not state an exact count.
+func TestEstimateNamesATokenMeanAMeanWhereLengthsSpread(t *testing.T) {
+	args := []string{"--scenario", estDenseScenario, "--concurrency", "8", "--num-requests", "96"}
+	est, run := schedPair(t, args)
+	for _, name := range []string{"sched_prompt_tokens", "sched_output_tokens"} {
+		if _, ok := est[name]; ok {
+			t.Errorf("%s is stated as an exact count under a law with spread", name)
+		}
+	}
+	mean, tok := est["sched_output_tokens_mean"], num(run["total_output_tokens"])
+	if mean <= 0 || math.Abs(mean/tok-1) > 0.15 {
+		t.Errorf("output tokens mean %v, run %v", mean, tok)
+	}
+	if !(est["sched_output_len_p50"] <= est["sched_output_len_p90"] && est["sched_output_len_p90"] <= est["sched_output_len_p99"] &&
+		est["sched_output_len_p99"] <= est["sched_output_len_max"]) || est["sched_prompt_len_max"] == 0 {
+		t.Errorf("the law's quantiles are not stated in order: %v", est)
+	}
+}
+
+// A request in a disaggregated pair is in flight in both pools at once under the push protocol (SGLang) and in one at a time
+// under the pull (vLLM); the estimate states the peak as the run counts it, and each pool's.
+func TestEstimateStatesAPairsRunningPeakAsTheRunCountsIt(t *testing.T) {
+	for name, args := range map[string][]string{
+		"sglang push": pdArgs("../testdata/bytegate/scenarios", "sglang-llama-pd-2p2d.yaml", 2, 2, "2048", "256", "--concurrency", "8", "--num-requests", "96"),
+		"vllm pull":   pdArgs("../examplescenarios", "glm-5-h200-3p1d-ib.yaml", 3, 1, "2048", "256", "--concurrency", "16", "--num-requests", "160"),
+	} {
+		est, run := schedPair(t, args)
+		if got, want := est["sched_running_peak"], num(run["in_flight_requests_max"]); got != want {
+			t.Errorf("%s: peak estimate %v, run %v", name, got, want)
+		}
+		if est["sched_running_peak_prefill_pool"] == 0 || est["sched_running_peak_decode_pool"] == 0 {
+			t.Errorf("%s: a pool's peak is not stated: %v", name, est)
 		}
 	}
 }

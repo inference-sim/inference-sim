@@ -652,6 +652,9 @@ type reducedAnswer struct {
 	// which the Result states in place of the one engine's.
 	regime string
 	stats  map[string]float64
+	// pair says the answer is a disaggregated pair, and pushed that the run hands both of a request's legs to their engines when it
+	// dispatches it (the push protocol), so the run counts the request in flight in both pools at once.
+	pair, pushed bool
 }
 
 // passStat is one phase of a repeating trace.
@@ -1268,7 +1271,7 @@ func (d deployFacts) emitReduced(a *reducedAnswer, ctx emitContext) {
 			// The KV the running requests hold: each at its mean context, half its output done.
 			"kv_tokens_in_use": kvInUse, "kv_pool_tokens": a.load.KVTokens, "kv_occupancy": kvInUse / math.Max(a.load.KVTokens, 1)}),
 		PerRequest: result.NoPerRequestStatement}
-	schedulingStatements(res.Evaluator.Summary, a, n, intervals, stepIntervals)
+	schedulingStatements(res.Evaluator.Summary, a, n)
 	res.Estimate.NoInterval = estimateNoInterval
 	if len(res.Metrics) == 0 {
 		logrus.Fatalf("the estimate states no figure: the load has no completed request")
@@ -1279,20 +1282,41 @@ func (d deployFacts) emitReduced(a *reducedAnswer, ctx emitContext) {
 }
 
 // schedulingStatements adds to the evaluator's summary the counts from which a run or replay of the same point can be
-// predicted in wall time and memory: the requests, the prompt and output tokens they carry, the engine steps, the most
-// requests the engine runs in one step, and the KV tokens that peak holds. They are the quantities run's engine report states
-// as total_input_tokens, total_output_tokens, class_shares steps, in_flight_requests_max and its KV pool; they come from
-// figures the form already has, so they cost no price. Steps and the peak are the recurrence's own where the form stepped
-// one (cohort and trajectory), and otherwise follow from the schedule summary: each step advances every running request
-// one decode step, so the decode step intervals divided by the mean batch.
-func schedulingStatements(m map[string]float64, a *reducedAnswer, n, intervals, stepIntervals int) {
-	w, r := a.w, a.res
-	m["sched_requests"] = float64(w.generated)
-	m["sched_prompt_tokens"] = math.Round(float64(w.generated) * w.promptMean)
-	m["sched_output_tokens"] = math.Round(float64(w.generated) * w.outMean)
+// predicted in wall time and memory. They are the quantities run's engine report states (total_input_tokens,
+// total_output_tokens, the steps of class_shares, in_flight_requests_max); they come from figures the form already has, so
+// they cost no price.
+//
+//   - sched_requests is exact.
+//   - Tokens: where the law has no spread the prompt and output tokens are exact (sched_prompt_tokens, sched_output_tokens).
+//     Where it has, the run's draws are not the law's mean, so the figures are named as means (sched_prompt_tokens_mean,
+//     sched_output_tokens_mean: requests times the law's mean) and the law's quantiles state the tail (sched_prompt_len_p50,
+//     _p90, _p99, _max, and the same for output).
+//   - sched_steps is every step the run takes, prefill and mixed steps included: each request is scheduled for the chunks of its
+//     prompt and then for ceil((output-1)/accepted length) decode steps (the first token comes with the last chunk), over the
+//     law's quantiles; the engine's steps are those request-steps over the mean batch. A closed loop whose clients stay in step
+//     takes a wave's prompt chunks together and its decode steps once. The recurrence's own count is used where the form
+//     stepped one (cohort and trajectory).
+//   - sched_running_peak is the most requests the run counts in flight. A disaggregated pair run by the push
+//     protocol counts a request in both pools, as run does, and states each pool's peak
+//     (sched_running_peak_prefill_pool, sched_running_peak_decode_pool).
+//   - sched_kv_full_context_tokens is the KV the peak batch holds if every request is at its full context (prompt plus
+//     output at the law's means), capped at the pool: an upper bound of the KV in use, not a prediction of the run's peak (run
+//     states no KV peak in its Result).
+func schedulingStatements(m map[string]float64, a *reducedAnswer, n int) {
+	w, r, ld := a.w, a.res, a.load
+	gen := float64(w.generated)
+	m["sched_requests"] = gen
+	lawFields(m, "prompt", gen, w.promptMean, w.promptSD, w.promptQ)
+	lawFields(m, "output", gen, w.outMean, w.outputSD, w.outputQ)
+
 	steps, peak := float64(r.Steps), r.RunningPeak
 	if steps == 0 {
-		steps = math.Round(float64(stepIntervals) / math.Max(a.summary.Running, 1))
+		steps = math.Round(requestSteps(a) / math.Max(a.summary.Running, 1))
+		if ld.Lockstep && !ld.NoMix && w.open == nil {
+			waves := math.Ceil(gen / float64(max(w.clients, 1)))
+			lead := math.Ceil(float64(min(float64(w.clients), ld.MaxSeqs)) * math.Max(w.promptMean, 1) / math.Max(ld.TokenBudget, 1))
+			steps = math.Round(waves * (lead + stepsOver(w.outputQ, w.outMean, func(o float64) float64 { return math.Ceil((o - 1) / math.Max(ld.AcceptLen, 1)) })))
+		}
 	}
 	if peak == 0 {
 		if w.open == nil {
@@ -1301,8 +1325,71 @@ func schedulingStatements(m map[string]float64, a *reducedAnswer, n, intervals, 
 			peak = math.Min(math.Ceil(a.summary.Running), float64(n))
 		}
 	}
+	if a.pair {
+		in := peak
+		if a.pushed {
+			peak = 2 * in
+		}
+		m["sched_running_peak_prefill_pool"], m["sched_running_peak_decode_pool"] = in, in
+	}
 	m["sched_steps"], m["sched_running_peak"] = steps, peak
-	m["sched_kv_peak_tokens"] = math.Min(peak*(w.promptMean+w.outMean), a.load.KVTokens)
+	m["sched_kv_full_context_tokens"] = math.Min(poolPeak(a, peak)*(w.promptMean+w.outMean), ld.KVTokens)
+}
+
+// poolPeak is the peak of one pool's requests: a pair under the push protocol states twice that as its in-flight peak.
+func poolPeak(a *reducedAnswer, peak float64) float64 {
+	if a.pair && a.pushed {
+		return peak / 2
+	}
+	return peak
+}
+
+// lawFields states a length law's tokens over gen requests: exactly where the law has no spread, else as a mean with the
+// law's quantiles.
+func lawFields(m map[string]float64, name string, gen, mean, sd float64, q []int) {
+	if sd == 0 && (len(q) == 0 || q[0] == q[len(q)-1]) {
+		m["sched_"+name+"_tokens"] = math.Round(gen * mean)
+		return
+	}
+	m["sched_"+name+"_tokens_mean"] = math.Round(gen * mean)
+	if len(q) == 0 {
+		return
+	}
+	at := func(p float64) float64 { return float64(q[min(int(p*float64(len(q))), len(q)-1)]) }
+	m["sched_"+name+"_len_p50"], m["sched_"+name+"_len_p90"], m["sched_"+name+"_len_p99"] = at(0.5), at(0.9), at(0.99)
+	m["sched_"+name+"_len_max"] = float64(q[len(q)-1])
+}
+
+// stepsOver is the mean of f over a law's quantiles, or f at the mean where the law states none.
+func stepsOver(q []int, mean float64, f func(float64) float64) float64 {
+	if len(q) == 0 {
+		return f(mean)
+	}
+	t := 0.0
+	for _, v := range q {
+		t += f(float64(v))
+	}
+	return t / float64(len(q))
+}
+
+// requestSteps is the steps the engine schedules requests for, summed: each request takes the chunks of its prompt (the
+// tokens the step budget leaves a prompt, at the mean batch) and then its decode steps.
+func requestSteps(a *reducedAnswer) float64 {
+	w, ld := a.w, a.load
+	chunk := ld.TokenBudget - a.summary.Running
+	if ld.Budget != nil {
+		chunk = ld.Budget(a.summary.Running)
+	}
+	if ld.MaxChunk > 0 {
+		chunk = math.Min(chunk, ld.MaxChunk)
+	}
+	chunk = math.Max(chunk, 1)
+	chunks := stepsOver(w.promptQ, w.promptMean, func(p float64) float64 { return math.Max(math.Ceil(p/chunk), 1) })
+	dec := stepsOver(w.outputQ, w.outMean, func(o float64) float64 { return math.Ceil(math.Max(o-1, 0) / math.Max(ld.AcceptLen, 1)) })
+	if a.pair { // the answer is the decode node's, whose budget says nothing of the prefill pool's chunks: one step a prompt
+		chunks = 1
+	}
+	return float64(w.generated) * (chunks + dec)
 }
 
 // summaryKind says how the engine's summary was made, for the Result's path.

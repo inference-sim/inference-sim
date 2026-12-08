@@ -322,6 +322,7 @@ func (d deployFacts) reducePair(w *reducedWorkload) (*reducedAnswer, estimateCau
 			a.byLength[i] = ad.byLength[i] - wd.preExtra + (ap.byLength[i] - gateway) + xfer
 		}
 	}
+	a.pair, a.pushed = true, pdPushProtocol()
 	a.regime = fmt.Sprintf("a disaggregated %s pair of %d prefill and %d decode instances, each node by the reduced form "+
 		"of one engine and the handoff priced as the run prices it", scenarioEngine.Kind, len(pre), len(dec))
 	if w.open == nil {
