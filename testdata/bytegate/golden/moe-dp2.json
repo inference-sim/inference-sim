@@ -15,8 +15,8 @@
     },
     "registry": {
       "source": "path",
-      "hash": "b70a7a3329e552fabd921c4670b197df8064323f0808d55812b6e586058bd5e8",
-      "combined_hash": "b70a7a3329e552fabd921c4670b197df8064323f0808d55812b6e586058bd5e8"
+      "hash": "44fef9ef74ada706910484f4213310c4a9b3a20ee1744f5e4315572ede765351",
+      "combined_hash": "44fef9ef74ada706910484f4213310c4a9b3a20ee1744f5e4315572ede765351"
     },
     "released_data": false,
     "build": "unreleased"
@@ -287,7 +287,7 @@
       {
         "set": "cost-model-host-overheads",
         "name": "host_admission_per_request",
-        "method": "calibrated",
+        "method": "transferred",
         "scope": {
           "hardware": [
             "b200",
@@ -2076,7 +2076,7 @@
           "trtllm_gen_prefill_lane = pooled: the trtllm-gen prefill pair cannot be shown valid for the prefill implementation reported (no implementation reported for attention.prefill): attention_prefill_floor_trtllm_gen_kv_bf16 states no kernel implementation it is valid for (kernel_impls), so it applies to every build of the kernel and nothing shows it was measured on, or moved to, the one the engine runs; attention_prefill_floor_trtllm_gen_kv_fp8 states no kernel implementation it is valid for (kernel_impls), so it applies to every build of the kernel and nothing shows it was measured on, or moved to, the one the engine runs. Needed: the code hash of the trtllm-gen prefill kernel of the engine's FlashInfer pin, which an engine release's kernel_impls.json would publish (inference-sim/inference-sim#2466), stated on the entries and reported by the engine as the implementation of attention.prefill. The part's pooled pair prices the prefill."
         ],
         "evidence_source": "kernel",
-        "evidenced": 125,
+        "evidenced": 124,
         "fallback_or_assumed": [
           {
             "KernelMatch": "unkeyed",
@@ -2433,6 +2433,17 @@
             "CodeID": "c8c35a81ddb3f773886ae571ba101e2e66235ae8ef70994edc07aa7a01bd94d7",
             "CodeMatch": "exact",
             "KernelMatch": "unkeyed",
+            "Method": "transferred",
+            "Name": "host_admission_per_request",
+            "Primitive": "",
+            "Running": "",
+            "Scope": "hardware: b200; transferred from code_id=1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521",
+            "Set": "cost-model-host-overheads"
+          },
+          {
+            "CodeID": "c8c35a81ddb3f773886ae571ba101e2e66235ae8ef70994edc07aa7a01bd94d7",
+            "CodeMatch": "exact",
+            "KernelMatch": "unkeyed",
             "Method": "assumed",
             "Name": "host_admission_per_token",
             "Primitive": "",
@@ -2537,10 +2548,9 @@
         },
         "method_counts": {
           "assumed": 52,
-          "calibrated": 1,
           "measured": 110,
           "not_charged": 1,
-          "transferred": 4,
+          "transferred": 5,
           "vendor_spec": 14
         },
         "routing": {

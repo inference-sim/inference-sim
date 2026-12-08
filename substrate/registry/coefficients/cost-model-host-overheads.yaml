@@ -82,27 +82,26 @@ coefficients:
       value: 16000.0
       units: us_per_request
       # engine: vllm
-      method: calibrated
-      fitted: true
+      method: transferred
+      fitted: false
       scope: {hardware: [b200, b300, h100, h200], host_cpu: [x86]}
       code_ids: [c8c35a81ddb3f773886ae571ba101e2e66235ae8ef70994edc07aa7a01bd94d7]
-      measures:
-        time: device_and_host
-        execution: eager
-        harness: "client-observed mean TTFT of InferenceX fit-role points of this code identity at concurrency 1 and 1,024-token prompts (the cost is length independent: the 8,192-token points were read and their excess is prefill pricing, so the stated range spans both lengths), minus BLIS's prediction for the same point with this entry's value taken as zero (the prefill step and first decode step the cost model prices); the median of the residuals (scripts/fit_host_admission.py)"
+      transferred_from: "code_id=1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521"
+      transfer_rule: "the value fitted on the vLLM host path at CodeID 1226cbf6d263 (vLLM 0fda86a35419) is used unchanged at c8c35a81ddb3 (vLLM 3b3ffc977c2a), which has no measured point; the path changed in 7 of 14 functions (Scheduler.schedule and update_from_output add work every step; _free_request, EngineCore.preprocess_add_request and InputProcessor.process_inputs add feature-gated checks; OutputProcessor.process_outputs and RequestState.make_request_output carry cached-token counts), so the admission cost at the pin is not checked and may be higher"
       fit_range:
         - {dim: context_tokens, low: 0.0, high: 8192.0}
       validated:
-        - "fit-role points of this code identity at concurrency 2 and 4 with 1,024-token prompts (n=12 and 41, not used by the fit): median residual 23.7 and 33.0 ms, which is the part of the shortfall that grows with concurrency and is not in this entry"
+        - "fit-role points of CodeID 1226cbf6d263 at concurrency 2 and 4 with 1,024-token prompts (n=12 and 41, not used by the fit): median residual 23.7 and 33.0 ms, which is the part of the shortfall that grows with concurrency and is not in this entry"
       ci95: [13200, 18600]
       sources:
-        - {kind: measured_case, cite: "InferenceX fit-role points of this code identity at concurrency 1 with 1,024-token prompts (22 points: ids 420183, 420187, 422473, 423717, 423724, 423759, 427172, 427218, 427225, 427384, 427429, 427614, 429037, 429391, 429760, 433113, 433310, 433314, 433464, 434497, 435182, 435219); median of measured mean TTFT less BLIS's priced TTFT with no admission delay is 16.0 ms (interquartile range 12.5 to 19.2 ms; B300 about 12, B200 about 17, H200 about 15)", role: primary}
+        - {kind: measured_case, cite: "InferenceX fit-role points of CodeID 1226cbf6d263 at concurrency 1 with 1,024-token prompts (22 points: ids 420183, 420187, 422473, 423717, 423724, 423759, 427172, 427218, 427225, 427384, 427429, 427614, 429037, 429391, 429760, 433113, 433310, 433314, 433464, 434497, 435182, 435219); median of measured mean TTFT less BLIS's priced TTFT with no admission delay is 16.0 ms (interquartile range 12.5 to 19.2 ms; B300 about 12, B200 about 17, H200 about 15)", role: primary}
       rationale: >
-        CALIBRATED (design section 9.2): the time between a request reaching the engine's API server and the engine core
+        TRANSFERRED at vLLM 3b3ffc977c2a from the entry calibrated on CodeID 1226cbf6d263 (transfer_rule above; no point
+        exists at c8c35a81ddb3). As calibrated (design section 9.2): the time between a request reaching the engine's API server and the engine core
         scheduling it, plus what the client sees around it (HTTP, first streamed chunk), for a prompt of about
         1,000 tokens at concurrency 1. It replaces an assumed 40 ms that was derived from the ratio of 8k to
         1k time to first token and put 47.6 ms of scheduling delay on an InferenceX run whose whole measured
-        time to first token for a 1,024-token prompt is 67 ms. The path of this code identity (a renderer thread
+        time to first token for a 1,024-token prompt is 67 ms. The path of CodeID 1226cbf6d263 (a renderer thread
         pool, input processing, one message send, an idle engine core blocked on its input queue) holds CPU work and
         no fixed wait. The 22 fit-role points give a median residual of 16.0 ms (interquartile range 12.5 to
         19.2 ms) at 1,024 tokens, which is an upper bound on host work because it also holds whatever the priced
