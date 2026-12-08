@@ -870,7 +870,7 @@ func checkProvenance(t *testing.T, scenarioPath string, tr trace) {
 
 // TestOffloadingAgainstVLLM runs every OffloadingConnector scenario under
 // oracle/scenarios/offloading through core/sched with this package's scheduler side, and compares
-// each step with the trace vLLM v0.32.0's own Scheduler and OffloadingConnectorScheduler produced
+// each step with the trace vLLM 3b3ffc97's own Scheduler and OffloadingConnectorScheduler produced
 // (testdata/golden). The target is zero mismatches.
 func TestOffloadingAgainstVLLM(t *testing.T) {
 	scenarios, err := filepath.Glob("../../../oracle/scenarios/offloading/offloading-*.json")
@@ -886,7 +886,7 @@ func TestOffloadingAgainstVLLM(t *testing.T) {
 			readJSON(t, filepath.Join("testdata", "golden", name+".json"), &want)
 			checkProvenance(t, path, want)
 			if d := earliestDivergence(want, run(t, sc)); d != "" {
-				t.Fatalf("earliest divergence from vLLM v0.33.0: %s", d)
+				t.Fatalf("earliest divergence from vLLM 3b3ffc97: %s", d)
 			}
 		})
 	}
@@ -915,7 +915,7 @@ func TestOffloadingFuzzCorpusAgainstVLLM(t *testing.T) {
 		if d := earliestDivergence(want, run(t, sc)); d != "" {
 			mismatches++
 			if mismatches <= 20 {
-				t.Errorf("%s: earliest divergence from vLLM v0.33.0: %s", name, d)
+				t.Errorf("%s: earliest divergence from vLLM 3b3ffc97: %s", name, d)
 			}
 		}
 	}
@@ -974,9 +974,9 @@ func TestCapabilitiesAndTheDrafterGroupRefusal(t *testing.T) {
 	}
 }
 
-// A drafter whose method drops its last block (EAGLE-3) on a scheduler with prefix caching is
-// built with lookahead block hashes unless the engine states a kv_transfer_config
-// (vllm/config/vllm.py:678-692@4ba787ec); the offloading connector is one, so the scenario
+// A drafter (EAGLE-3) on a scheduler with prefix caching keeps the hash lookahead its speculator
+// config states beside a kv_transfer_config too (_resolve_num_hash_lookahead_tokens,
+// vllm/config/vllm.py:757-766@3b3ffc97); the offloading connector is one, so the scenario
 // must run. The seeded fuzz corpus draws EAGLE-3 scenarios from oracle/gen_offloading_fuzz.py.
 func TestAnEagle3ScenarioWithPrefixCachingRunsBesideTheConnector(t *testing.T) {
 	var sc scenario

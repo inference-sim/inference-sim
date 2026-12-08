@@ -9,8 +9,8 @@ import (
 	"testing"
 )
 
-// lazyLRU is the policy as it was before the eviction heap held each chunk once: vLLM's
-// lazy-invalidating heap (lru.py:16, 70-102@4ba787ec), a recency change pushing a new entry and a
+// lazyLRU is the policy as it was before the eviction heap held each chunk once: the
+// lazy-invalidating heap vLLM's LRU policy kept until b365572548 (#69540), a recency change pushing a new entry and a
 // popped entry that no longer matches its key's rank or evictability being dropped, with the
 // rebuild and compaction rules. It is the reference the indexed heap must give the same evictions
 // as: the same keys, in the same order, whatever sequence of operations led there.

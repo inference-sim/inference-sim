@@ -11,8 +11,8 @@ import (
 )
 
 // refEvict is what eviction must choose, stated without a heap: the n evictable keys that are not
-// protected, least recent first by rank and then by key bytes (the order of vLLM's (rank, key)
-// heap entries, lru.py:16, 70-74@4ba787ec). nil when fewer than n qualify.
+// protected, least recent first by rank and then by key bytes (vLLM's (rank, key) order within a
+// retention class, lru.py:137-153@3b3ffc97). nil when fewer than n qualify.
 func refEvict(p *lruPolicy, n int, protected map[Key]bool) []Key {
 	var cands []Key
 	for k, c := range p.chunks.m {
