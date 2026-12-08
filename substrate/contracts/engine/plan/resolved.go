@@ -165,6 +165,12 @@ type SamplingPlan struct {
 	// them, and samples only those. false is the gather of every row's whole vocabulary to every
 	// rank. Read only above one tensor-parallel rank.
 	RowSharded bool
+	// ProcessorLaunches is the kernels the engine's logits processors launch in each step that
+	// samples, outside any captured graph, so each is an eager launch; 0 is none.
+	ProcessorLaunches int
+	// ProcessorBytesPerElement is the HBM bytes those processors move for each logits element of the
+	// rows a rank samples (reads and writes together); 0 is none.
+	ProcessorBytesPerElement float64
 }
 
 // ServedFormat is a weight format the engine serves: a dtype word of the model schema and, for a

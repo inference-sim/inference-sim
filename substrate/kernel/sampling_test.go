@@ -2,6 +2,7 @@ package latencykernel
 
 import (
 	"testing"
+	"time"
 
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine/plan"
 	"github.com/inference-sim/inference-sim/substrate/contracts/kernel"
@@ -94,5 +95,38 @@ func TestRowShardedSamplingExchangesATPthOfTheLogits(t *testing.T) {
 	}
 	if a, b := one(true).StepTime(decodeBatch(8)), one(false).StepTime(decodeBatch(8)); a.NoOverlap != b.NoOverlap || a.Overlap != b.Overlap {
 		t.Errorf("at TP 1 row sharding moved a step from %v to %v", b, a)
+	}
+}
+
+// The engine's logits processors (plan.SamplingPlan.ProcessorLaunches, ProcessorBytesPerElement) are
+// priced in a step that samples: each launch is eager, at the registry's eager launch and per-kernel
+// dispatch, and their traffic is that many bytes for every element of the vocabulary of every row
+// the rank samples, read at the HBM rate. Under row-sharded sampling a rank processes its own rows.
+func TestTheLogitsProcessorsThePlanStatesArePricedInASamplingStep(t *testing.T) {
+	plain := samplingCase(t, nil)
+	with := samplingCase(t, func(s *plan.SamplingPlan) { s.ProcessorLaunches, s.ProcessorBytesPerElement = 25, 8 })
+	sharded := samplingCase(t, func(s *plan.SamplingPlan) {
+		s.ProcessorLaunches, s.ProcessorBytesPerElement, s.RowSharded = 25, 8, true
+	})
+	want := time.Duration(25 * float64(with.launchEager+with.launchPerKernel))
+	if got := with.processorHost(64); got != want || want <= 0 {
+		t.Errorf("25 processor launches cost the host %v, want %v (eager launch plus dispatch each)", got, want)
+	}
+	if got := with.processorHost(0); got != 0 {
+		t.Errorf("a step that samples nothing pays %v of processor launches", got)
+	}
+	vocab := float64(with.graph.Global.VocabSize)
+	if got := with.processorBytes(64); got != 64*vocab*8 {
+		t.Errorf("processor traffic of 64 rows is %v B, want %v", got, 64*vocab*8)
+	}
+	if got := sharded.processorBytes(64); got != 16*vocab*8 {
+		t.Errorf("row-sharded at TP4, processor traffic of 64 rows is %v B, want a quarter (%v)", got, 16*vocab*8)
+	}
+	p, w := plain.StepTime(decodeBatch(64)), with.StepTime(decodeBatch(64))
+	if w.NoOverlap <= p.NoOverlap {
+		t.Errorf("a 64-row decode step is %v with the processors and %v without; they must cost", w.NoOverlap, p.NoOverlap)
+	}
+	if plain.processorHost(64) != 0 || plain.processorBytes(64) != 0 {
+		t.Error("an unstated plan pays for logits processors")
 	}
 }

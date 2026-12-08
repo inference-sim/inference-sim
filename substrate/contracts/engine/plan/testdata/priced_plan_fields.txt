@@ -130,3 +130,5 @@ ServedFormat.ScaleBytes # kernel: TestServedExpertsApplyToRoutedExpertsOnly
 PoolPlan.Sampling # kernel: TestEachResolvedPlanSettingMovesAPrice
 SamplingPlan.LogitsElementBytes # kernel: TestTheLogitsWidthThePlanStatesPricesTheGatherAndTheSamplerPeak
 SamplingPlan.RowSharded # kernel: TestRowShardedSamplingExchangesATPthOfTheLogits
+SamplingPlan.ProcessorLaunches # kernel: TestTheLogitsProcessorsThePlanStatesArePricedInASamplingStep
+SamplingPlan.ProcessorBytesPerElement # kernel: TestTheLogitsProcessorsThePlanStatesArePricedInASamplingStep

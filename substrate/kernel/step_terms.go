@@ -2,6 +2,7 @@ package latencykernel
 
 import (
 	"math"
+	"time"
 
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/model"
 
@@ -407,6 +408,8 @@ func (k *Kernel) priceHead(head price.PlannedLayer, s *stepShape,
 			headSM += rows * g.FLOPsPerToken / div / (fit.peak * eff) * s.smDerate
 		}
 	}
+	// The engine's logits processors' passes over the rows this rank samples (processorBytes).
+	elementwise += k.processorBytes(s.logitsRows)
 	headHBM := (weightBytes + elementwise) / k.hbmBytesPerSecond
 	var onNode, crossNode float64
 	for _, c := range head.Collectives {
@@ -467,6 +470,32 @@ func (k *Kernel) exchangedLogitsRows(rows float64) float64 {
 		return rows / k.tp
 	}
 	return rows
+}
+
+// sampledRows is the logits rows one rank samples: every row, or its own requests' rows under
+// row-sharded sampling (exchangedLogitsRows).
+func (k *Kernel) sampledRows(rows float64) float64 { return k.exchangedLogitsRows(rows) }
+
+// processorBytes is the HBM traffic of the engine's logits processors in a step of rows logits rows
+// (plan.SamplingPlan.ProcessorBytesPerElement): that many bytes for each element of the whole
+// vocabulary of each row the rank samples. Priced with the head's elementwise traffic, at the HBM
+// rate.
+func (k *Kernel) processorBytes(rows float64) float64 {
+	if rows <= 0 {
+		return 0
+	}
+	return k.sampledRows(rows) * float64(k.graph.Global.VocabSize) * k.low.Sampling.ProcessorBytesPerElement
+}
+
+// processorHost is the host cost of the engine's logits processors' launches in a step that
+// samples (plan.SamplingPlan.ProcessorLaunches): each is launched eagerly, outside the captured
+// graph, so each pays the eager launch and the per-kernel dispatch, as an eager drafter launch does.
+func (k *Kernel) processorHost(rows float64) time.Duration {
+	n := k.low.Sampling.ProcessorLaunches
+	if n <= 0 || rows <= 0 {
+		return 0
+	}
+	return time.Duration(float64(k.launchEager+k.launchPerKernel) * float64(n))
 }
 
 // noteRowShardedSampling records that the row-sharded logits exchange, an all-to-all over TP, is

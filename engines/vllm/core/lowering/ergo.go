@@ -183,8 +183,8 @@ func ergoExpertScale(g *model.Graph) int {
 //     max_num_seqs below TP (config/vllm.py:3602-3620).
 //   - Ergo's strict-thinking logits processor, which vLLM adds for every Ergo model
 //     (model_executor/models/config.py:997-1010) and which runs GPU ops on the logits every step
-//     (models/ergo/strict_thinking.py:105-186): unpriced. Open vLLM PR #72412 measures it at about 26
-//     launches and 70 us of GPU time a step outside the CUDA graph on 8 x B300.
+//     (models/ergo/strict_thinking.py:105-186): stated as its eager launches and the FP32 copy's
+//     traffic (ergoStrictThinkingLaunches).
 //
 // It returns how the logits are sampled (plan.SamplingPlan): Ergo's head produces FP32 logits
 // (ergoLogitsElementBytes).
@@ -216,13 +216,39 @@ func ergoTerms(g *model.Graph, pl deploymentParallel, maxNumSeqs int, eng vllmse
 		}
 	}
 	if strings.TrimSpace(g.Global.Architecture) == ergoArchitecture {
-		note("ergo_strict_thinking", "unpriced",
-			"vLLM adds Ergo's strict-thinking logits processor to every Ergo model (model_executor/models/config.py:"+
-				"997-1010@3b3ffc97) and it runs GPU ops on the logits each step (models/ergo/strict_thinking.py:105-186), "+
-				"about 26 launches and 70 us a step on 8 x B300 (open vLLM PR #72412); the plan prices none of it")
+		sp.ProcessorLaunches = ergoStrictThinkingLaunches
+		// The FP32 working copy reads each logits element at the head's width and writes it at 4 bytes.
+		sp.ProcessorBytesPerElement = sp.LogitsElementBytes + 4
 	}
 	return sp, nil
 }
+
+// ergoStrictThinkingLaunches is the kernels one sampling step launches for Ergo's strict-thinking
+// logits processor, which ErgoForCausalLMConfig adds to every Ergo model served with the Ergo
+// tokenizer (vllm/model_executor/models/config.py:997-1010@3b3ffc97; tokenizer_mode "auto" resolves
+// to "ergo" for ErgoForCausalLM, config/model.py:839-840). Its add_request returns True, so every
+// request needs logits processing and Sampler.apply_sampling_params first copies the logits to a new
+// FP32 tensor (v1/worker/gpu/sample/sampler.py:237-241): 1 launch, reading each element at the logits'
+// width and writing it at 4 bytes, over the whole vocabulary of every row the rank samples
+// (plan.SamplingPlan.ProcessorBytesPerElement). ErgoStrictThinkingLogitsProcessor.apply
+// (models/ergo/strict_thinking.py:164-186) then launches, one CUDA kernel per torch op:
+//
+//	scan_block_end (the Triton _scan_block_end_kernel, :64-73)                  1
+//	self.closed[slots], prompt_len[slots] (index gathers, :178,182)            2
+//	mask_strict_thinking (:93-101):
+//	  input_ids == end_id, local_pos > 0, &, .to(int32), cumsum(0)              5
+//	  torch.arange, rows - local_pos, seen[...], ==, ~closed, &                  6
+//	  pos + 1, == prompt_len, &                                                  3
+//	  logits[:, excluded_ids] (gather), masked_fill (clone + fill), index_put   4
+//	  logits[:, end_id].masked_fill (clone + fill), the column copy back         3
+//
+// 24 launches, 25 with the copy. They run eagerly after the forward, outside the captured graph.
+// Open vLLM PR 72412 measures about 26 launches a step on 8 x B300, which this count agrees with.
+// The excluded-id columns (the tokenizer's special ids, a few hundred of 262,144) and the per-row
+// vectors are not counted as traffic. COVERAGE LIMIT: a stated tokenizer_mode other than "ergo" or
+// skip_tokenizer_init drops the processor in vLLM; neither is read by this engine (both
+// inert_unproven in fields.json), so the processor is always priced.
+const ergoStrictThinkingLaunches = 1 + 1 + 2 + 5 + 6 + 3 + 4 + 3
 
 // ergoLogitsElementBytes is the width of Ergo's logits: ErgoConfig defaults head_dtype to float32
 // (vllm/models/ergo/configs.py:63-64@3b3ffc97), ModelConfig.head_dtype returns it (config/model.py:

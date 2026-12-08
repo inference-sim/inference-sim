@@ -178,15 +178,19 @@ func TestSkippedSlidingWindowLayersKeepTheModelDType(t *testing.T) {
 	}
 }
 
-// enable_batch_sharded_sampling is refused where vLLM refuses it and noted as priced on the
-// all-gather path elsewhere; every Ergo plan notes the strict-thinking processor it does not price.
+// enable_batch_sharded_sampling is refused where vLLM refuses it and stated as row-sharded sampling
+// elsewhere; every Ergo plan states the strict-thinking processor's launches and traffic.
 func TestErgoTermsAreStated(t *testing.T) {
 	at := where{"ergo", "gb200-nvl72", "tp: 4, pp: 1, dp: 2, enable_expert_parallel: true"}
 	l := lowered(t, at, vllmsettings.Settings{BatchShardedSampling: true, MaxNumSeqs: 64})
-	for _, n := range []string{"ergo_strict_thinking"} {
-		if _, ok := noted(l, n); !ok {
-			t.Errorf("no %s note", n)
-		}
+	// The strict-thinking processor is stated, not noted: 25 eager launches and the FP32 copy, which reads
+	// the 4-byte logits and writes 4 bytes (strict_thinking.py:164-186, sampler.py:237-241@3b3ffc97).
+	if sp := l.Plan.Sampling; sp.ProcessorLaunches != 25 || sp.ProcessorBytesPerElement != 8 {
+		t.Errorf("Ergo's logits processors: %d launches, %v B an element; want 25 and 8", sp.ProcessorLaunches,
+			sp.ProcessorBytesPerElement)
+	}
+	if _, ok := noted(l, "ergo_strict_thinking"); ok {
+		t.Error("the strict-thinking processor is priced but still noted as unpriced")
 	}
 	// Ergo has compute_logits_local (models/ergo/nvidia/model.py:221-223@3b3ffc97), so vLLM shards the
 	// sampling by request and the plan states it; without the setting it gathers.
@@ -208,8 +212,8 @@ func TestErgoTermsAreStated(t *testing.T) {
 		!strings.Contains(err.Error(), "vllm.py:3611") {
 		t.Errorf("tp 1: %v", err)
 	}
-	if _, ok := noted(lowered(t, dense, vllmsettings.Settings{}), "ergo_strict_thinking"); ok {
-		t.Error("a model that is not Ergo noted Ergo's processor")
+	if sp := lowered(t, dense, vllmsettings.Settings{}).Plan.Sampling; sp.ProcessorLaunches != 0 || sp.ProcessorBytesPerElement != 0 {
+		t.Errorf("a model that is not Ergo states Ergo's processor: %+v", sp)
 	}
 }
 
