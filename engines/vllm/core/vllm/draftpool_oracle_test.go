@@ -77,13 +77,15 @@ func TestDraftKVPoolPlanAgainstVLLM(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := sc.Config
+	// The CPU platform the oracle runs on turns async scheduling off (vllm/platforms/cpu.py:358-360@6cec31a2),
+	// so vLLM plans at the max_concurrent_batches it recorded; BLIS is resolved at the same.
 	// kv_page_bytes is the kernel's block of every layer at block_size: each layer states its
 	// element size here, so it sizes nothing (deriveElemBytes), but draftPool reads it as the
 	// sign that the caller sized the pool from memory.
 	cfg, err := decodeConfig(block(t, fmt.Sprintf("kv_layers: %s\nblock_size: %d\nmax_num_seqs: %d\nmax_num_batched_tokens: %d\n"+
-		"max_model_len: %d\nasync_scheduling: true\nnum_gpu_blocks: 100000\nkv_available_bytes: %d\nkv_page_bytes: 1\n"+
+		"max_model_len: %d\nasync_scheduling: %t\nnum_gpu_blocks: 100000\nkv_available_bytes: %d\nkv_page_bytes: 1\n"+
 		"speculative_config: {method: %s, num_speculative_tokens: %d}\nvllm_build: pr-72024\ndraft_kv_pool: true\n",
-		layers, c.BlockSize, c.MaxNumSeqs, c.MaxNumBatchedTokens, c.MaxModelLen, c.KVAvailableBytes, c.Speculative.Method, c.Speculative.NumTokens)))
+		layers, c.BlockSize, c.MaxNumSeqs, c.MaxNumBatchedTokens, c.MaxModelLen, plan.MaxConcurrentBatches > 1, c.KVAvailableBytes, c.Speculative.Method, c.Speculative.NumTokens)))
 	if err != nil {
 		t.Fatal(err)
 	}
