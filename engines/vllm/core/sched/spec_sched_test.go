@@ -88,10 +88,10 @@ func TestABudgetNoLargerThanTheLookaheadIsRefused(t *testing.T) {
 // after a step in which no scheduled request can use the drafts. A non-final prefill chunk
 // samples nothing; a step that samples a request's last output token ends it.
 func TestSkipDraftsWhenNoScheduledRequestCanUseThem(t *testing.T) {
-	newSched := func(t *testing.T, method string, v2 bool) *Scheduler {
+	newSched := func(t *testing.T, method string) *Scheduler {
 		t.Helper()
 		s, err := New(Config{MaxNumSeqs: 4, MaxNumBatchedTokens: 8, BlockSize: 4, NumBlocks: 64,
-			MaxModelLen: 64, EnableChunkedPrefill: true, UseV2ModelRunner: v2, Spec: ResolveSpec(SpecOptions{Method: method, NumTokens: 2})})
+			MaxModelLen: 64, EnableChunkedPrefill: true, Spec: ResolveSpec(SpecOptions{Method: method, NumTokens: 2})})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -106,7 +106,7 @@ func TestSkipDraftsWhenNoScheduledRequestCanUseThem(t *testing.T) {
 	}
 
 	t.Run("a non-final chunk, then the final one", func(t *testing.T) {
-		s := newSched(t, "eagle3", true)
+		s := newSched(t, "eagle3")
 		if err := s.Add(&Request{ID: "a", Prompt: prompt(12), MaxTokens: 4, EOS: eosToken}); err != nil {
 			t.Fatal(err)
 		}
@@ -120,7 +120,7 @@ func TestSkipDraftsWhenNoScheduledRequestCanUseThem(t *testing.T) {
 		}
 	})
 	t.Run("a request whose one output token this step samples", func(t *testing.T) {
-		s := newSched(t, "eagle3", true)
+		s := newSched(t, "eagle3")
 		if err := s.Add(&Request{ID: "a", Prompt: prompt(4), MaxTokens: 1, EOS: eosToken}); err != nil {
 			t.Fatal(err)
 		}
@@ -129,7 +129,7 @@ func TestSkipDraftsWhenNoScheduledRequestCanUseThem(t *testing.T) {
 		}
 	})
 	t.Run("one request that can use them keeps them for the step", func(t *testing.T) {
-		s := newSched(t, "eagle3", true)
+		s := newSched(t, "eagle3")
 		for id, mt := range map[string]int{"a": 1, "b": 4} {
 			if err := s.Add(&Request{ID: id, Prompt: prompt(4), MaxTokens: mt, EOS: eosToken}); err != nil {
 				t.Fatal(err)
@@ -139,18 +139,16 @@ func TestSkipDraftsWhenNoScheduledRequestCanUseThem(t *testing.T) {
 			t.Fatalf("scheduled %v with skip_drafts %t; want both, drafts kept for b", out.Scheduled, out.SkipDrafts)
 		}
 	})
-	// can_skip_drafts is num_lookahead_tokens > 0 (:367-370@3b3ffc97), whatever the runner flag:
-	// vLLM has only the V2 runner.
+	// can_skip_drafts is num_lookahead_tokens > 0 (:367-370@3b3ffc97).
 	for _, c := range []struct {
 		name, method string
-		v2           bool
 		skips        bool
 	}{
-		{"eagle3 with the runner flag off", "eagle3", false, true},
-		{"a drafter without its own pass (ngram)", "ngram", true, false},
+		{"eagle3", "eagle3", true},
+		{"a drafter without its own pass (ngram)", "ngram", false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			s := newSched(t, c.method, c.v2)
+			s := newSched(t, c.method)
 			if err := s.Add(&Request{ID: "a", Prompt: prompt(12), MaxTokens: 4, EOS: eosToken}); err != nil {
 				t.Fatal(err)
 			}
@@ -169,7 +167,7 @@ func TestSkipDraftsWhenNoScheduledRequestCanUseThem(t *testing.T) {
 // the last token, so its drafts go unused. Counting one in-flight step would keep them.
 func TestDraftsUnusedCountsEveryInFlightStep(t *testing.T) {
 	s, err := New(Config{MaxNumSeqs: 4, MaxNumBatchedTokens: 64, BlockSize: 4, NumBlocks: 64,
-		MaxModelLen: 64, Async: true, MaxConcurrentBatches: 3, UseV2ModelRunner: true,
+		MaxModelLen: 64, Async: true, MaxConcurrentBatches: 3,
 		Spec: ResolveSpec(SpecOptions{Method: "eagle3", NumTokens: 2})})
 	if err != nil {
 		t.Fatal(err)

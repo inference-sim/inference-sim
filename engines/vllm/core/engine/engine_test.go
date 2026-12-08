@@ -9,34 +9,30 @@ import (
 
 // max_concurrent_batches. At the pin it is pp + async_scheduling_depth - 1 with async
 // scheduling, else pp (vllm/config/vllm.py:659-666@3b3ffc97), and the depth defaults to 2
-// (vllm/config/scheduler.py:304@3b3ffc97): the V2 rows. The pin has no V1 model runner; its rows
-// are kept for the callers that still pass v2Runner false (core/engine dp tests).
+// (vllm/config/scheduler.py:304@3b3ffc97).
 func TestMaxConcurrentBatches(t *testing.T) {
 	for _, c := range []struct {
-		pp        int
-		async, v2 bool
-		want      int
+		pp    int
+		async bool
+		want  int
 	}{
-		{1, false, false, 1}, {1, false, true, 1}, {2, false, false, 2}, {4, false, true, 4},
-		{1, true, false, 2}, {1, true, true, 2}, {2, true, true, 3}, {4, true, true, 5},
+		{1, false, 1}, {2, false, 2}, {4, false, 4}, {1, true, 2}, {2, true, 3}, {4, true, 5},
 	} {
-		if got := MaxConcurrentBatches(c.pp, c.async, c.v2); got != c.want {
-			t.Errorf("pp %d async %v v2 %v: %d, want %d", c.pp, c.async, c.v2, got, c.want)
+		if got := MaxConcurrentBatches(c.pp, c.async); got != c.want {
+			t.Errorf("pp %d async %v: %d, want %d", c.pp, c.async, got, c.want)
 		}
 	}
 }
 
-// The V1 model runner refuses async scheduling with PP; everything else starts.
+// Only a pipeline_parallel_size below 1 is refused: PP with async scheduling starts on the V2
+// runner, the pin's only one (vLLM commit aac1b2a4f3).
 func TestCheckConfigRefusesWhatVLLMRefuses(t *testing.T) {
-	if err := CheckConfig(2, true, false); err == nil {
-		t.Error("PP 2 with async scheduling on the V1 runner was accepted")
+	if err := CheckConfig(0); err == nil {
+		t.Error("pipeline_parallel_size 0 was accepted")
 	}
-	for _, c := range []struct {
-		pp        int
-		async, v2 bool
-	}{{1, true, false}, {2, true, true}, {2, false, false}, {1, false, false}} {
-		if err := CheckConfig(c.pp, c.async, c.v2); err != nil {
-			t.Errorf("pp %d async %v v2 %v refused: %v", c.pp, c.async, c.v2, err)
+	for _, pp := range []int{1, 2, 4} {
+		if err := CheckConfig(pp); err != nil {
+			t.Errorf("pp %d refused: %v", pp, err)
 		}
 	}
 }

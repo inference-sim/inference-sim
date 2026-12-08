@@ -190,6 +190,7 @@ func buildConnector(s *sched.Scheduler, c *connectorConfig, pp int, spec sched.S
 		hasMamba = hasMamba || s.KV.GroupSpec(g).Kind == kv.Mamba
 	}
 	cfg.PrefillBackoff = nixl.Backoff(spec, hasMamba, s.KV.PrefixReplayTokens() > 0)
+	cfg.HashBlockSize, cfg.HashLookahead = s.KV.HashBlockSize(), s.HashLookahead()
 	for g := 0; g < s.KV.NumGroups(); g++ {
 		// blocks_per_sw reads the window of a SlidingWindowSpec (SlidingWindowMLASpec is one) and the
 		// group's own block size (base_scheduler.py:155-165@3b3ffc97).

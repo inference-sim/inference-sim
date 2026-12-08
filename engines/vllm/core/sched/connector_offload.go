@@ -72,17 +72,25 @@ type BoundaryStateReader interface {
 }
 
 // StepRequest is one request of yield_req_data: its new block ids per KV cache group (nil when
-// none, get_block_ids(allow_none=True), kv_cache_manager.py:81-107) and whether it resumed from
-// preemption (resumed_req_ids).
+// none, get_block_ids(allow_none=True), kv_cache_manager.py:81-107). The V2 model runner, the pin's
+// only one, sends a resumed request in scheduled_new_reqs; there are no resumed_req_ids.
 type StepRequest struct {
 	ID        string
 	NewBlocks [][]int
-	Resumed   bool
 }
 
 // BlockHashes is the request's block_hashes (Request.block_hashes), its full blocks' hashes at the
 // hash block size. The slice is the request's own.
 func (r *Request) BlockHashes() []kv.BlockHash { return r.hashes }
+
+// TruncateBlockHashes is Request.truncate_block_hashes (vllm/v1/request.py:312-320@3b3ffc97): after
+// its tokens are cut, the request keeps the hashes of the blocks its remaining tokens still fill,
+// less the lookahead each hash covers.
+func (r *Request) TruncateBlockHashes(hashBlockSize, lookahead int) {
+	if n := max(0, r.NumTokens()-lookahead) / hashBlockSize; n < len(r.hashes) {
+		r.hashes = r.hashes[:n]
+	}
+}
 
 // NumPromptTokens is num_prompt_tokens.
 func (r *Request) NumPromptTokens() int { return len(r.Prompt) }
@@ -155,14 +163,9 @@ func (s *Scheduler) buildConnectorMeta(out *Output, running, admitted []*Request
 		}
 		return ids
 	}
-	var resumed []*Request
-	// scheduled_new_reqs: requests admitted from WAITING (:1352-1357); with the V2 model
-	// runner, resumed ones join them (:1418-1420).
+	// scheduled_new_reqs: requests admitted from WAITING, resumed ones among them: the V2 model
+	// runner, the pin's only one, sends a resumed request whole (:1352-1357, 1418-1420).
 	for _, r := range admitted {
-		if r.NumPreemptions > 0 && !s.cfg.UseV2ModelRunner {
-			resumed = append(resumed, r)
-			continue
-		}
 		step.Reqs = append(step.Reqs, StepRequest{ID: r.ID, NewBlocks: full(r)})
 	}
 	// scheduled_cached_reqs: running requests with the blocks this step appended, then resumed
@@ -187,9 +190,6 @@ func (s *Scheduler) buildConnectorMeta(out *Output, running, admitted []*Request
 			ids = nil
 		}
 		step.Reqs = append(step.Reqs, StepRequest{ID: r.ID, NewBlocks: ids})
-	}
-	for _, r := range resumed {
-		step.Reqs = append(step.Reqs, StepRequest{ID: r.ID, NewBlocks: full(r), Resumed: true})
 	}
 	s.tableLens = nil
 	out.KVConnectorMetadata = mb.BuildMeta(step)
