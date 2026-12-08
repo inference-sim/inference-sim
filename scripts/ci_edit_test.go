@@ -293,8 +293,7 @@ func TestAnEditOfThePullRequestTextStartsNoCIRun(t *testing.T) {
 // Marking a draft ready reruns no CI on a head that already has a green run (#2900). ci.yml does
 // not run on ready_for_review: its run would be the newest on the head and repeat the draft's.
 // ci-retarget.yml dispatches ci.yml on the head branch only when the newest CI run there did not
-// pass, so no all-skipped run ever hides a green one (#2261). auto-review.yml wakes on ready itself
-// (pull_request_target), since no CI run's completion wakes it any more.
+// pass, so no all-skipped run ever hides a green one (#2261).
 
 func onTypes(t *testing.T, text, event string) []any {
 	t.Helper()
@@ -312,7 +311,7 @@ func onTypes(t *testing.T, text, event string) []any {
 func readyFiles(t *testing.T) map[string]string {
 	t.Helper()
 	m := map[string]string{}
-	for _, f := range []string{"ci.yml", "ci-retarget.yml", "auto-review.yml"} {
+	for _, f := range []string{"ci.yml", "ci-retarget.yml"} {
 		b, err := os.ReadFile(filepath.Join("..", ".github", "workflows", f))
 		if err != nil {
 			t.Fatal(err)
@@ -330,9 +329,6 @@ func readyFindings(t *testing.T, files map[string]string) []string {
 	}
 	if !slices.Contains(onTypes(t, files["ci-retarget.yml"], "pull_request"), any("ready_for_review")) {
 		bad = append(bad, "ci-retarget.yml: does not run for a draft made ready, so a head with no green run gets no CI")
-	}
-	if !slices.Contains(onTypes(t, files["auto-review.yml"], "pull_request_target"), any("ready_for_review")) {
-		bad = append(bad, "auto-review.yml: does not wake on ready_for_review, so a draft made ready waits for a CI run that never comes")
 	}
 	job := readWf(t, files["ci-retarget.yml"]).Jobs["dispatch-ci"]
 	for _, c := range []struct {
@@ -380,9 +376,6 @@ func TestADraftMadeReadyRerunsNoGreenCI(t *testing.T) {
 	})
 	t.Run("ci-retarget.yml ignores ready", func(t *testing.T) {
 		has(t, mutate("ci-retarget.yml", "types: [edited, ready_for_review]", "types: [edited]"), "ci-retarget.yml: does not run for a draft made ready")
-	})
-	t.Run("auto-review.yml ignores ready", func(t *testing.T) {
-		has(t, mutate("auto-review.yml", "types: [reopened, closed, edited, ready_for_review]", "types: [reopened, closed, edited]"), "auto-review.yml: does not wake on ready_for_review")
 	})
 	t.Run("the dispatch runs for a fork", func(t *testing.T) {
 		has(t, mutate("ci-retarget.yml", " && github.event.pull_request.head.repo.full_name == github.repository", ""), "a fork's draft made ready, want false")

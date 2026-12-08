@@ -8,8 +8,7 @@ on:
     # No edited: an edit starts no run here (see the concurrency comment below; a retarget runs
     # through ci-retarget.yml). No ready_for_review: a draft runs CI like any pull request, so
     # marking it ready changes no code; ci-retarget.yml dispatches this workflow only when the
-    # newest run on the head failed, was cancelled, or does not exist, and auto-review.yml
-    # reviews on ready itself (#2900).
+    # newest run on the head failed, was cancelled, or does not exist (#2900).
     types: [opened, synchronize, reopened]
   # On-demand, so the L1 delivery loop (#1654) can run the REAL required checks against a
   # delivery branch. A bot-opened PR has its pull_request runs held for human approval, so the

@@ -4,15 +4,17 @@ and decide on approval.
 
     python3 scripts/auto_review/post.py --repo <o/n> --pr <N> --ar <dir> --run-url <url>
         [--reviewed-head <sha> --reviewed-tree <tree> --review-outcome <result> --rebase-only <bool>]
-        [--dispatch-ref <branch>]
 
-The agent never posts, labels or approves: this script does, as github-actions[bot], from
+The agent never posts, labels or approves: this script does, as state.BOT, from
 <dir>/plan.json (triage) and <dir>/result.json (the agent). It checks the result against the
 state the agent was given (state.validate_result) and strips anything that could forge a marker.
 Approval follows from the findings, CI and the merge state alone (state.approval_action), never
 from the agent's prose. A large PR is reviewed in parts (prepare.py's record, <dir>/part-record.json):
-each posted part is recorded in `sweep`, the next part is dispatched at once, nothing is approved
-while a file is unread, and a review of the whole PR counts as one round toward the limit. Every failure is recorded in the status comment and fails the job (R1).
+each posted part is recorded in `sweep`, nothing is approved while a file is unread, and a review of
+the whole PR counts as one round toward the limit. Nothing starts the next part from here: the
+harness runs triage again, which finds a part unread (state.decide). Until the last part, a part
+posts only its blocking findings and holds the rest in `unsaid`; the last part posts them in its
+review body. Every failure is recorded in the status comment and fails the run (R1).
 """
 
 from __future__ import annotations
@@ -70,8 +72,8 @@ class Poster:
             ghio.run(["gh", "pr", "edit", str(self.pr), "--repo", self.repo,
                       "--add-label" if add else "--remove-label", state.LABEL])
         except ghio.GhError as e:
-            # Triage decides from the status comment, so a missing label loses no state; it is how
-            # the find-pr job finds a PR from a fork after CI, so every later run adds it again.
+            # Triage decides from the status comment, so a missing label loses no state; every
+            # later round adds it again.
             print(f"::warning::could not {'add' if add else 'remove'} the {state.LABEL} label: {e}")
 
     # ── The modes ──
@@ -115,7 +117,7 @@ class Poster:
         if mode == "start":
             self.st.update({"active": True, "refused": "", "rounds": 0, "paused": False, "superseded": None,
                             "stopped_by": "", "author_override": self.plan.get("author_override") or "",
-                            "sweep": None})
+                            "sweep": None, "unsaid": [], "ci_absent_head": None})
         self.label(True)
         if self.plan.get("resume"):
             self.st.update({"paused": False, "rounds": 0})
@@ -123,8 +125,9 @@ class Poster:
             self.st.update({"head": self.a.reviewed_head, "tree": self.a.reviewed_tree, "last_error": "",
                             "seen": self.plan.get("seen")})
             print("rebase only: the PR's own changes are unchanged; no re-review")
-            # The files the parts read are unchanged too; the parts left still need a round.
-            return self.finish_and_continue()
+            # The files the parts read are unchanged too; the parts left still need a round, which
+            # the next triage starts (state.decide).
+            return self.finish()
         if self.a.review_outcome != "success":
             return self.fail(f"the review job ended `{self.a.review_outcome or 'unknown'}`")
         try:
@@ -138,12 +141,20 @@ class Poster:
             return self.fail("the review wrote no result")
         except (ValueError, json.JSONDecodeError) as e:
             return self.fail(f"the review result was invalid ({str(e)[:200]})")
-        now = ghio.pr_view(self.repo, self.pr)["headRefOid"]
+        view = ghio.pr_view(self.repo, self.pr)
+        now = view["headRefOid"]
+        ci_now = state.ci_status(view.get("statusCheckRollup") or [])
         if now != self.a.reviewed_head:
             # The PR moved while the agent worked: findings at old lines would mislead. Post
             # nothing, keep the old head and comment mark, and let the next run review `now`.
             print(f"superseded: reviewed {self.a.reviewed_head[:7]}, head is now {now[:7]}; not posting")
             self.st["superseded"] = {"reviewed": self.a.reviewed_head, "by": now}
+            self.st["handled_up_to"] = self.plan["state"].get("handled_up_to", "")
+            return self.finish()
+        if self.plan.get("ci_absent") and ci_now != "none":
+            # Reviewed because no CI run existed for the head, and one has appeared since: post
+            # nothing and keep the old head, so the next round reviews it with CI's results.
+            print(f"CI appeared on {now[:7]} while it was reviewed without any ({ci_now}); not posting")
             self.st["handled_up_to"] = self.plan["state"].get("handled_up_to", "")
             return self.finish()
         try:
@@ -164,48 +175,57 @@ class Poster:
             self.st["rounds"] = int(self.st.get("rounds") or 0) + 1
         # The arrivals this round has seen: each wakes the agent once.
         self.st["waits_seen"] = list(self.plan.get("waits_keys") or [])
+        # A head reviewed with no CI run is reviewed once more when CI reports on it (state.decide).
+        no_ci = ci_now == "none" and (self.plan.get("ci_absent")
+                                      or self.st.get("ci_absent_head") == self.a.reviewed_head)
+        self.st["ci_absent_head"] = self.a.reviewed_head if no_ci else None
         self.st.update({"active": True, "head": self.a.reviewed_head, "tree": self.a.reviewed_tree,
                         "last_error": "", "superseded": None, "seen": self.plan.get("seen"), "sweep": sweep})
-        return self.finish_and_continue()
-
-    def finish_and_continue(self) -> int:
-        """finish(), then start the round that reviews the next part, if any is unread. A dispatch
-        with GITHUB_TOKEN starts a workflow; wait_ci keeps a new head waiting for CI, as an
-        event-driven run does. A failed dispatch is recorded in the status comment and fails the
-        job (R1); the next event on the PR then starts that round (state.decide)."""
-        rc = self.finish()
-        if rc != 0 or not state.unread(self.st):
-            return rc
-        try:
-            ghio.run(["gh", "workflow", "run", "auto-review.yml", "--repo", self.repo,
-                      "--ref", self.a.dispatch_ref, "-f", f"pr={self.pr}", "-f", "wait_ci=true"])
-            print(f"dispatched the next part: {state.unread(self.st)} files left")
-            return 0
-        except ghio.GhError as e:
-            reason = f"the next part of the review could not be started ({str(e)[:200]})"
-            print(f"::error::auto-review: {reason}")
-            self.st["last_error"] = reason
-            try:
-                self.save_status(ghio.live(self.repo, self.pr))
-            except ghio.GhError as e2:
-                print(f"::error::could not record the failure in the status comment: {e2}")
-            return 1
+        # The next part, if one is unread, is started by the next triage (state.decide); nothing is
+        # dispatched here.
+        return self.finish()
 
     def publish(self, clean: dict[str, Any], sweep: dict[str, Any] | None = None) -> None:
         old = {f["id"]: f for f in self.st.get("findings", [])}
         # A point another reviewer made is tracked for approval but never posted: no agreement,
         # no restating. Only a reply that disputes it (in replies) is posted.
         new = [f for f in clean["findings"] if f["new"] and not f.get("ref")]
+        # A large PR speaks once: until its last part, a part posts only its blocking findings and
+        # holds the rest, which the last part posts in its body (the head may have moved since, so
+        # their lines may be outside the diff). Held ones are tracked in `findings` like any other,
+        # so a re-check can fix, drop or re-anchor them first.
+        quiet = bool(state.unread({"sweep": sweep}))
+        current = {f["id"]: f for f in clean["findings"]}
+        # Held earlier and still open: a fixed or dropped one is never said; one re-rated to
+        # blocking is said now, since it holds the approval.
+        still = [u for u in self.st.get("unsaid") or [] if (current.get(u["id"]) or {}).get("status") == "open"]
+        promoted = [u for u in still if current[u["id"]].get("severity") in state.BLOCKING]
+        keep = [u for u in still if u not in promoted]
+        held_now = [f for f in new if f.get("severity") not in state.BLOCKING] if quiet else []
+        keep += [{k: f.get(k) for k in ("id", "title", "severity", "body")} for f in held_now]
+        if quiet and not self.status_fits(clean, keep, sweep):
+            # Holding them would overflow the status comment that keeps them: say them now.
+            held_now, quiet = [], False
+            keep = [u for u in keep if u["id"] not in {f["id"] for f in new}]
+        held = {u["id"] for u in self.st.get("unsaid") or []} | {f["id"] for f in held_now}
+        new = [f for f in new if f["id"] not in {h["id"] for h in held_now}]
+        said = promoted + ([] if quiet else keep)
+        self.st["unsaid"] = keep if quiet else []
         # A point another reviewer made that now holds approval: not restated, but the review says
         # that it holds approval and whose it is (approval_note), so the author is not left guessing.
         confirmed = [f for f in clean["findings"] if f["new"] and f.get("ref") and state.blocking_open(f)]
         inline = [f for f in new if f["path"] and f["line"]]
         body = clean["summary"].strip()
-        if new or (body and self.plan["mode"] == "start"):
+        if quiet and not new and not confirmed and not said:
+            # A part that is not the last one speaks only for a blocking finding.
+            body = ""
+        if new or said or (body and self.plan["mode"] == "start"):
             body = (body + "\n\n" + state.CHECK_FIRST).strip()
         body_only = [f for f in new if f not in inline]
         if body_only:
             body += "\n\n" + "\n\n".join(heading(f) for f in body_only)
+        if said:
+            body += "\n\n" + "\n\n".join(held_text(u, current[u["id"]]) for u in said)
         threads: dict[int, int] = {}
         if body.strip() or inline or confirmed:
             # Every posted review ends with where approval stands and why, from the facts finish()
@@ -225,7 +245,9 @@ class Poster:
         # conversation when it has none.
         for f in clean["findings"]:
             prev = old.get(f["id"])
-            if prev and not f.get("ref") and (prev.get("status") != f["status"] or f.get("was")):
+            # A held finding was never posted, so a change to it is not said either.
+            if (prev and not f.get("ref") and f["id"] not in held
+                    and (prev.get("status") != f["status"] or f.get("was"))):
                 if f.get("thread"):
                     self.reply_inline(f["thread"], change_text(f, self.a.reviewed_head))
                 else:
@@ -239,11 +261,14 @@ class Poster:
                 elsewhere.append(f"**Re: {state.mention(who)}'s comment** ({c.get('url') or ''})\n\n{r['body']}")
         if elsewhere:
             self.comment("\n\n---\n\n".join(elsewhere))
-        self.st["findings"] = [
-            {k: f.get(k) for k in ("id", "status", "severity", "title", "path", "line", "source", "note", "ref",
-                                   "waits_on")}
-            | {"thread": threads.get(f["id"], f.get("thread"))}
-            for f in clean["findings"]]
+        self.st["findings"] = stored(clean["findings"], threads)
+
+    def status_fits(self, clean: dict[str, Any], keep: list[dict[str, Any]], sweep: dict[str, Any] | None) -> bool:
+        """Whether the status comment, as this round would save it with `keep` held, stays under
+        STATUS_LIMIT: the visible table and the base64 marker of the whole state both count."""
+        trial = self.st | {"findings": stored(clean["findings"], {}), "unsaid": keep, "sweep": sweep,
+                           "run": self.a.run_url}
+        return len(state.render_status(trial, {})) <= STATUS_LIMIT
 
     def post_review(self, body: str, inline: list[dict[str, Any]]) -> dict[int, int]:
         """One COMMENT review; inline findings on their lines. Returns finding id -> thread id."""
@@ -317,6 +342,26 @@ class Poster:
         return 1
 
 
+# The longest status comment a part may hold findings back into. GitHub caps a comment at 65,536
+# characters; the rest is margin for what the live state adds (approval reasons, check names).
+STATUS_LIMIT = 60000
+
+
+def stored(findings: list[dict[str, Any]], threads: dict[int, int]) -> list[dict[str, Any]]:
+    """The findings as the status comment keeps them."""
+    return [{k: f.get(k) for k in ("id", "status", "severity", "title", "path", "line", "source", "note", "ref",
+                                   "waits_on")}
+            | {"thread": threads.get(f["id"], f.get("thread"))}
+            for f in findings]
+
+
+def held_text(u: dict[str, Any], f: dict[str, Any]) -> str:
+    """A held finding, posted in the review body with where it is now (never inline)."""
+    where = f"`{f['path']}:{f['line']}`" if f.get("path") and f.get("line") else (f"`{f['path']}`" if f.get("path") else "")
+    text = heading(u | {"severity": f.get("severity") or u.get("severity")})
+    return f"{text}\n\nAt {where}." if where else text
+
+
 def heading(f: dict[str, Any]) -> str:
     """A new finding's text, starting with its number so the thread reads on its own. A finding
     that does not block approval says so on its first line."""
@@ -364,7 +409,6 @@ def main() -> int:
     ap.add_argument("--reviewed-tree", default="")
     ap.add_argument("--review-outcome", default="")
     ap.add_argument("--rebase-only", default="false")
-    ap.add_argument("--dispatch-ref", default="main", help="the branch the next part's run uses")
     p = Poster(ap.parse_args())
     try:
         return p.run()

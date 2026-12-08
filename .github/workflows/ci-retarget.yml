@@ -10,8 +10,9 @@ name: CI on retarget
 # Marking a draft ready (`ready_for_review`) does not start ci.yml either (#2900): the draft's own
 # run is on the same commit. This workflow dispatches ci.yml for it only when the newest CI run on
 # the head did not pass (it failed, was cancelled, or there is none). A head whose newest run passed
-# or is still running gets no new run, and auto-review.yml reviews it from its pull_request_target
-# trigger. No all-skipped CI run is ever made, so the green run stays the newest (#2261).
+# or is still running gets no new run. The /auto-review loop needs none: scripts/auto_review/triage.py
+# reads CI on the head from the PR (statusCheckRollup), not from a run's completion. No all-skipped
+# CI run is ever made, so the green run stays the newest (#2261).
 #
 # Either way, nothing is dispatched once the head branch has moved past the event's commit: that
 # push started its own CI run.
