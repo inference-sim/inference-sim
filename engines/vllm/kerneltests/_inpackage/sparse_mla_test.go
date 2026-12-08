@@ -9,7 +9,7 @@ import (
 )
 
 // A DSA MODEL RUNS 64-TOKEN BLOCKS. Its indexer's backend takes exactly 64
-// (vllm/v1/attention/backends/mla/indexer.py:203-204 at v0.31.0), so the engine picks 64 when
+// (vllm/v1/attention/backends/mla/indexer.py:240-241@3b3ffc97), so the engine picks 64 when
 // no size is stated and refuses a stated size that is not a multiple of 64. Asserted on glm5:
 // 16 and 32 refused, 128 accepted, and an unstated size charged as 64 -- 1 and 64 tokens
 // occupy one page, 65 occupy two -- and disclosed as an assumption. A non-DSA model keeps the

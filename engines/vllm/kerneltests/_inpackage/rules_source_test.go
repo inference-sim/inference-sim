@@ -324,9 +324,9 @@ func TestTheMissingReleaseRefusalListsVersionsOnlyWhenKnown(t *testing.T) {
 	if strings.Contains(err.Error(), "known versions") {
 		t.Errorf("with no RulesVersions the refusal still claims a version list: %v", err)
 	}
-	r.RulesVersions = func() []string { return []string{"0.29.0", "0.31.0"} }
+	r.RulesVersions = func() []string { return []string{"0.0.1", "0.0.2"} }
 	_, err = Open("minimax-m25-h200-ep8.yaml", r)
-	if err == nil || !strings.Contains(err.Error(), "known versions are [0.29.0 0.31.0]") {
+	if err == nil || !strings.Contains(err.Error(), "known versions are [0.0.1 0.0.2]") {
 		t.Errorf("with RulesVersions the refusal does not list them: %v", err)
 	}
 }

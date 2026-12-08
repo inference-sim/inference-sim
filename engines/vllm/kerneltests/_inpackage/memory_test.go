@@ -145,8 +145,8 @@ func TestActivationWidthIsHeadsTimesHeadDim(t *testing.T) {
 	}
 }
 
-// THE CAPTURE IS KEYED BY THE MODE THAT RUNS, and an unstated mode is vLLM v0.31.0's
-// default, FULL_AND_PIECEWISE (vllm/config/compilation.py:614) -- for memory and for host
+// THE CAPTURE IS KEYED BY THE MODE THAT RUNS, and an unstated mode is vLLM's
+// default, FULL_AND_PIECEWISE (vllm/config/compilation.py:758@3b3ffc97) -- for memory and for host
 // time alike, and disclosed as an assumption because the engine downgrades it where a
 // backend cannot capture a full graph.
 func TestTheCaptureIsTheResolvedModesAndAnUnstatedModeIsTheDefault(t *testing.T) {
@@ -274,8 +274,7 @@ func TestASparseMLALayersIndexerIsAPiecewiseSplitPoint(t *testing.T) {
 }
 
 // A PACKED SPARSE-MLA CACHE IS ITS OWN SIZE. fp8_ds_mla stores 656 bytes a token per layer
-// and nvfp4_ds_mla 352 (vllm/model_executor/layers/attention/mla_attention.py:1361-1363 at
-// v0.31.0), where the per-element formula gives 576 at one byte. Stated on glm5 (a 576-wide
+// and nvfp4_ds_mla 352 (DS_MLA_STATE_CONTENT_BYTES, vllm/v1/kv_cache_interface.py:37@3b3ffc97), where the per-element formula gives 576 at one byte. Stated on glm5 (a 576-wide
 // head), a 64-token page -- the block a DSA model runs -- must hold exactly that times its
 // layers.
 //
@@ -324,9 +323,9 @@ func TestAPackedSparseMLACacheIsItsOwnSize(t *testing.T) {
 // A MIXED STEP IS ONE ATTENTION LAUNCH ON FLASHATTENTION. Without DCP, FlashAttention runs
 // one dense varlen kernel over every row of a mixed batch
 // (vllm/v1/attention/backends/flash_attn.py:1326-1478 at v0.31.0), so it pays one launch per
-// layer where FlashInfer, which splits decode from prefill, pays two. v0.31.0 picks
+// layer where FlashInfer, which splits decode from prefill, pays two. vLLM picks
 // FlashAttention for causal full attention everywhere but data-center Blackwell
-// (vllm/platforms/cuda.py:154-179).
+// (vllm/platforms/cuda.py:154-179@3b3ffc97).
 //
 // Asserted as a contrast on one deployment: minimax-m2.5 on h200, and the same chip marked as
 // data-center Blackwell (native NVFP4, which nothing else in this fp8-served deployment
@@ -416,9 +415,9 @@ func TestV41EngineBuffersAreChargedAtTheEnginesFigures(t *testing.T) {
 	}
 }
 
-// A STATED CAPTURE SIZE IS THE CEILING (https://github.com/inference-sim/blis-latency-kernel/issues/54). vLLM v0.31.0
+// A STATED CAPTURE SIZE IS THE CEILING (https://github.com/inference-sim/blis-latency-kernel/issues/54). vLLM
 // captures up to max_cudagraph_capture_size and runs a larger step with no graph
-// (vllm/v1/worker/gpu/cudagraph_utils.py:499-529). Stated at 64 with DSpark's K = 5, a
+// (vllm/v1/worker/gpu/cudagraph_utils.py:554-597@3b3ffc97). Stated at 64 with DSpark's K = 5, a
 // uniform decode of n requests verifies 6n tokens, so ten requests replay a graph and eleven
 // run the target eager. The drafter has its own graphs of 5n tokens
 // (dflash/speculator.py:126-150), so at eleven and twelve it still replays one, and only at

@@ -96,7 +96,7 @@ func fixtureInputs(t testing.TB, scenario string) Inputs {
 	return in
 }
 
-// draftPasses is how vLLM v0.32.0 runs an autoregressive drafter's passes, from a pool's engine block:
+// draftPasses is how the pinned vLLM runs an autoregressive drafter's passes, from a pool's engine block:
 // the engine states them (SUB-6) and the kernel prices what it is told.
 func draftPasses(dep *deployment.Deployment, pool int) (plan.FirstPassRows, plan.PassRequests) {
 	e, err := vllmsettings.Decode(dep.Pools[pool])

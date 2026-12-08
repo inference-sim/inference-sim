@@ -28,3 +28,6 @@ engines/vllm/core/vllm/kvlayers_test.go	// @5df63a72), printed from the pinned s
 engines/vllm/core/rulepack/doc_test.go	if Lookup("0.30.0") != nil {	an old release with no pack, on purpose: tests that Lookup returns nil rather than a neighbour's pack
 engines/vllm/core/rulepack/pack/kvcache_test.go	The golden files are named for the pack's directory when they were recorded (v0_33)	the golden file names keep the directory they were recorded under, on purpose, so moving the pin does not rename them
 engines/vllm/core/rulepack/pack/kvcache_test.go	name := c.layers + ".v0_33.block"	the golden file names keep the directory they were recorded under, on purpose (see the comment above)
+engines/vllm/kerneltests/_inpackage/caches_test.go	8x H200 under vLLM v0.31.0 (our calibration runs	measurement provenance: the golden is the engine log of a calibration run on v0.31.0; a comparison with recorded runs, not the modelled release
+engines/vllm/kerneltests/_inpackage/caches_test.go	sizing table under vLLM v0.31.0	measurement provenance: the calibration runs' sizing table was logged on v0.31.0
+engines/vllm/kerneltests/_inpackage/caches_test.go	whose pool sizing this checks against v0.31.0's	a comparison: the InferenceX nightly's logged pool is checked against the v0.31.0 sizing it was recorded beside
