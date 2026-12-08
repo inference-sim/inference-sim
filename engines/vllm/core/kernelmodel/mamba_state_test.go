@@ -591,3 +591,19 @@ func TestGDNCheckpointsKeepToTheGridOnFlashInfer(t *testing.T) {
 		t.Errorf("without prefix caching: %+v, %v; want no checkpoint block and the 528-token block the page alone needs", p, err)
 	}
 }
+
+// The FlashKDA assumption names what the other backend does: at the pin Triton KDA exports a
+// prefill checkpoint at FLA_CHUNK_SIZE, 64, and FlashKDA at 16 (_KDA_PREFILL_CHECKPOINT_ALIGNMENT,
+// vllm/model_executor/layers/mamba/kda_checkpoint.py:24-29@3b3ffc97). The text states the values
+// prefillCheckpointAlignment gives, and never that Triton takes no checkpoint block.
+func TestKDAAssumptionStatesTheTritonCheckpointAlignment(t *testing.T) {
+	triton, _ := prefillCheckpointAlignment(kda, "triton", 8)
+	flash, _ := prefillCheckpointAlignment(kda, "flashkda", 9)
+	if triton != 64 || flash != 16 {
+		t.Fatalf("triton %d, flashkda %d; want 64 and 16", triton, flash)
+	}
+	if strings.Contains(kdaGateLowerBoundAssumption, "no prefill checkpoint") ||
+		!strings.Contains(kdaGateLowerBoundAssumption, "64") || !strings.Contains(kdaGateLowerBoundAssumption, "16") {
+		t.Errorf("assumption %q does not state Triton's 64 and FlashKDA's 16", kdaGateLowerBoundAssumption)
+	}
+}
