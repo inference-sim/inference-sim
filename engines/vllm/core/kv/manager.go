@@ -258,8 +258,8 @@ func NewManagerWith(numBlocks, blockSize, maxModelLen int, enableCaching bool, w
 	m.Pool.SetHashLookahead(o.HashLookahead)
 	m.pools, m.watermarks = []*Pool{m.Pool}, []int{watermarkBlocks}
 	if o.DraftPoolBlocks > 0 {
-		// SharedEventQueueBlockPool (kv_cache_coordinator.py:140-151@6cec31a2); its KV events are not
-		// modelled, so a private pool is refused with events on (Scheduler).
+		// SharedEventQueueBlockPool (kv_cache_coordinator.py:140-151@6cec31a2): a private pool
+		// publishes its KV events into the shared pool's queue (EnableEvents).
 		dp := NewPool(o.DraftPoolBlocks, enableCaching)
 		dp.SetHashLookahead(o.HashLookahead)
 		m.pools, m.watermarks = append(m.pools, dp), append(m.watermarks, o.DraftWatermark)

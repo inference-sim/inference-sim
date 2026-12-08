@@ -88,10 +88,9 @@
  ],
  "head": "6cec31a283237fa7de954aa80f7b370e25aa4c15",
  "merge_base": "2e609948d8067cefeacab6217863c9a608d8719c",
- "patch": "vllm.patch",
  "patch_sha256": "f4cd572ee262b3771f6ac89fb3a757cc325043bf4f98fd2cb379525d8a780678",
  "pin": "3b3ffc977c2acdaebfd3b02ac61ad88584266408",
  "pr": 72024,
- "tree": "pin + git diff --full-index 2e609948d8067cefeacab6217863c9a608d8719c 6cec31a283237fa7de954aa80f7b370e25aa4c15 -- 'vllm/*.py' (vllm.patch); each file's sha256 is of the file in that tree",
+ "tree": "pin + git diff --full-index 2e609948d8067cefeacab6217863c9a608d8719c 6cec31a283237fa7de954aa80f7b370e25aa4c15 -- 'vllm/*.py', fetched by commit at run time (no vLLM file is committed); patch_sha256 is the sha256 of that diff (the patch), each file's sha256 is of the file in that tree",
  "url": "https://github.com/vllm-project/vllm/pull/72024"
 }

@@ -2,7 +2,7 @@
 """Ergo MegaMoE oracle for build pr-71223: what vLLM 3b3ffc97 plus `vllm-project/vllm#71223` (head
 42df5c5d3588efcce8cd643aa311da26443c223f) decides for Ergo with --moe-backend deep_gemm_mega_moe, on
 a CPU, as vLLM wrote it. It needs the PR's files: run it on a vLLM checkout at the pin with the
-overlay's patch applied (oracle/overlay/71223/vllm.patch, `git apply`; HEAD stays the pin), which CI's
+overlay's checked diff applied (oracle/overlay/overlay.py apply --diff-out, then `git apply`; HEAD stays the pin), which CI's
 oracle-traces-vllm.yml does when its input overlay is 71223. Without vllm/models/ergo/nvidia/mega_moe.py
 it refuses to run.
 
@@ -86,7 +86,7 @@ def load(vllm_dir):
     L = base.load(vllm_dir)
     path = os.path.join(vllm_dir, "vllm", "models", "ergo", "nvidia", "mega_moe.py")
     if not os.path.exists(path):
-        raise SystemExit(f"{path} is missing: apply oracle/overlay/{PR}/vllm.patch to the pin first")
+        raise SystemExit(f"{path} is missing: apply the overlay's diff (oracle/overlay/overlay.py apply {PR} --diff-out) to the pin first")
     import torch
     import vllm.utils.deep_gemm as dg
     import vllm.model_executor.layers.fused_moe.deep_gemm_mega_moe as dmm

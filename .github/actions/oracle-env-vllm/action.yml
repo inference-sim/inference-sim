@@ -18,10 +18,12 @@ inputs:
       Empty (the default) for the pin's wheel alone. A vLLM PR number with a committed overlay
       (engines/vllm/oracle/overlay/<PR>: 72024 or 71223) also copies that PR's changed .py files under
       vllm/ over the installed vllm package, after the wheel is installed and checked against the lock
-      as without one. The files are the pin's (vllm-source) with the overlay's vllm.patch applied;
-      oracle/overlay/overlay.py checks the patch and every file's sha256 against the overlay's
-      manifest and fails closed. The record of what was overlaid is written to
-      engines/vllm/oracle-overlay.json, for the caller to stamp into its recordings' provenance.
+      as without one. No vLLM file is committed (X12): oracle/overlay/overlay.py fetches the PR's head
+      and merge base by commit into vllm-source (its HEAD stays the pin), computes the PR's diff of
+      vllm/*.py there, checks it and every built file's sha256 against the overlay's manifest, and
+      fails closed. The record of what was overlaid is written to engines/vllm/oracle-overlay.json,
+      for the caller to stamp into its recordings' provenance, and the checked diff to
+      engines/vllm/oracle-overlay.diff.
     required: false
     default: ""
 outputs:
@@ -153,7 +155,7 @@ runs:
           *) echo "overlay $OVERLAY: not one of 72024, 71223"; exit 1 ;;
         esac
         ORACLE_VLLM_SOURCE="$PWD/vllm-source" python -I oracle/overlay/test_overlay.py
-        python -I oracle/overlay/overlay.py apply "$OVERLAY" --pin "$PIN" --source vllm-source --record oracle-overlay.json
+        python -I oracle/overlay/overlay.py apply "$OVERLAY" --pin "$PIN" --source vllm-source --record oracle-overlay.json --diff-out oracle-overlay.diff
     # The scheduler helper's default model, as configuration only (no weights), at a pinned
     # revision, so a change on the Hub cannot change a run.
     - name: fetch the helper model's configuration at its pinned revision
