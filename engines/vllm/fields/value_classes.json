@@ -8234,6 +8234,68 @@
     "name": "dp_sync_interval"
    }
   },
+  "enable_auto_tool_choice": {
+   "value_classes": {
+    "type": "boolean",
+    "covered": [
+     "true"
+    ]
+   },
+   "basis": {
+    "kind": "boolean",
+    "classes": [
+     {
+      "values": [
+       false
+      ],
+      "compared_at": [
+       "vllm/entrypoints/common/cli_args.py:583",
+       "vllm/entrypoints/common/cli_args.py:656"
+      ],
+      "covered_by": []
+     },
+     {
+      "values": [
+       true
+      ],
+      "compared_at": [
+       "vllm/entrypoints/common/cli_args.py:583",
+       "vllm/entrypoints/common/cli_args.py:656"
+      ],
+      "covered_by": [
+       "core/engineconfig/ergo_test.go"
+      ]
+     }
+    ],
+    "relations": [],
+    "sites": [
+     {
+      "at": "vllm/entrypoints/common/cli_args.py:583",
+      "expr": "args.enable_auto_tool_choice",
+      "op": "Truth",
+      "values": [
+       true
+      ]
+     },
+     {
+      "at": "vllm/entrypoints/common/cli_args.py:656",
+      "expr": "args.enable_auto_tool_choice",
+      "op": "Truth",
+      "values": [
+       true
+      ]
+     }
+    ],
+    "stated": [
+     {
+      "value": true,
+      "trace": "core/engineconfig/ergo_test.go",
+      "reviewed": true
+     }
+    ],
+    "name": "enable_auto_tool_choice"
+   }
+  },
   "enable_batch_sharded_sampling": {
    "value_classes": {
     "type": "boolean",
@@ -16496,6 +16558,105 @@
     "name": "quantization"
    }
   },
+  "reasoning_parser": {
+   "value_classes": {
+    "type": "enumerated",
+    "covered": [
+     "ergo"
+    ]
+   },
+   "basis": {
+    "kind": "open",
+    "classes": [
+     {
+      "values": [
+       ""
+      ],
+      "compared_at": [
+       "vllm/model_executor/models/config.py:1127"
+      ],
+      "covered_by": []
+     },
+     {
+      "other": true,
+      "compared_at": [],
+      "covered_by": [
+       "core/engineconfig/ergo_test.go"
+      ]
+     }
+    ],
+    "relations": [
+     {
+      "at": "vllm/entrypoints/common/cli_args.py:665",
+      "expr": "reasoning_parser not in valid_reasoning_parsers",
+      "with": "valid_reasoning_parsers"
+     },
+     {
+      "at": "vllm/entrypoints/launchers/run_batch.py:962",
+      "expr": "reasoning_parser not in valid_reasoning_parsers",
+      "with": "valid_reasoning_parsers"
+     }
+    ],
+    "sites": [
+     {
+      "at": "vllm/engine/arg_utils.py:2264",
+      "expr": "self.reasoning_parser",
+      "op": "Truth",
+      "values": [
+       true
+      ]
+     },
+     {
+      "at": "vllm/engine/arg_utils.py:3196",
+      "expr": "not self.reasoning_parser",
+      "op": "Truth",
+      "values": [
+       false
+      ]
+     },
+     {
+      "at": "vllm/entrypoints/launchers/render/app_state.py:63",
+      "expr": "args.reasoning_parser",
+      "op": "Truth",
+      "values": [
+       true
+      ]
+     },
+     {
+      "at": "vllm/entrypoints/launchers/render/app_state.py:63",
+      "expr": "vllm_config.structured_outputs_config.reasoning_parser",
+      "op": "Truth",
+      "values": [
+       true
+      ]
+     },
+     {
+      "at": "vllm/model_executor/models/config.py:1127",
+      "expr": "structured_outputs_config.reasoning_parser == \"\"",
+      "op": "Eq",
+      "values": [
+       ""
+      ]
+     },
+     {
+      "at": "vllm/v1/structured_output/__init__.py:107",
+      "expr": "reasoning_parser",
+      "op": "Truth",
+      "values": [
+       true
+      ]
+     }
+    ],
+    "stated": [
+     {
+      "value": "ergo",
+      "trace": "core/engineconfig/ergo_test.go",
+      "reviewed": true
+     }
+    ],
+    "name": "reasoning_parser"
+   }
+  },
   "scheduling_policy": {
    "value_classes": {
     "type": "enumerated",
@@ -19508,6 +19669,111 @@
      }
     ],
     "name": "tensor_parallel_size"
+   }
+  },
+  "tool_call_parser": {
+   "value_classes": {
+    "type": "enumerated",
+    "covered": [
+     "ergo"
+    ]
+   },
+   "basis": {
+    "kind": "open",
+    "classes": [
+     {
+      "other": true,
+      "compared_at": [],
+      "covered_by": [
+       "core/engineconfig/ergo_test.go"
+      ]
+     },
+     {
+      "unset": true,
+      "compared_at": [
+       "vllm/entrypoints/launchers/api_server/app_state.py:33"
+      ],
+      "covered_by": []
+     }
+    ],
+    "relations": [
+     {
+      "at": "vllm/entrypoints/common/cli_args.py:656",
+      "expr": "args.tool_call_parser not in valid_tool_parses",
+      "with": "valid_tool_parses"
+     }
+    ],
+    "sites": [
+     {
+      "at": "vllm/entrypoints/common/cli_args.py:583",
+      "expr": "not args.tool_call_parser",
+      "op": "Truth",
+      "values": [
+       false
+      ]
+     },
+     {
+      "at": "vllm/entrypoints/launchers/api_server/app_state.py:33",
+      "expr": "args.tool_call_parser is not None",
+      "op": "IsNot",
+      "values": [
+       null
+      ]
+     }
+    ],
+    "stated": [
+     {
+      "value": "ergo",
+      "trace": "core/engineconfig/ergo_test.go",
+      "reviewed": true
+     }
+    ],
+    "name": "tool_call_parser"
+   }
+  },
+  "tool_strict_level": {
+   "value_classes": {
+    "type": "enumerated",
+    "values": [
+     "auto",
+     "function",
+     "parameter"
+    ],
+    "covered": [
+     "function"
+    ]
+   },
+   "basis": {
+    "kind": "enumerated",
+    "classes": [
+     {
+      "values": [
+       "auto",
+       "function",
+       "parameter"
+      ],
+      "uncompared": true,
+      "compared_at": [],
+      "covered_by": [
+       "core/engineconfig/ergo_test.go"
+      ]
+     }
+    ],
+    "enumeration": [
+     "auto",
+     "function",
+     "parameter"
+    ],
+    "relations": [],
+    "sites": [],
+    "stated": [
+     {
+      "value": "function",
+      "trace": "core/engineconfig/ergo_test.go",
+      "reviewed": true
+     }
+    ],
+    "name": "tool_strict_level"
    }
   },
   "watermark": {

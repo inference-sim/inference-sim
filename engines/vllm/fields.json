@@ -8939,12 +8939,21 @@
     {
       "name": "enable_auto_tool_choice",
       "source": "config",
-      "status": "inert_unproven",
+      "status": "modelled",
       "evidence": {
-        "note": "accuracy-dashboard orchestrator/vllm_arg_policy.yaml marks it inert; no inertness proof yet (VLM-3, due in M2)"
+        "traces": [
+          "core/rulepack/v0_35/parsers_source_test.go",
+          "core/engineconfig/ergo_test.go"
+        ]
+      },
+      "value_classes": {
+        "type": "boolean",
+        "covered": [
+          "true"
+        ]
       },
       "estimation": {
-        "rule": "leave_unset"
+        "rule": "none"
       }
     },
     {
@@ -12851,12 +12860,21 @@
     {
       "name": "reasoning_parser",
       "source": "config",
-      "status": "inert_unproven",
+      "status": "modelled",
       "evidence": {
-        "note": "accuracy-dashboard orchestrator/vllm_arg_policy.yaml marks it inert; no inertness proof yet (VLM-3, due in M2)"
+        "traces": [
+          "core/rulepack/v0_35/parsers_source_test.go",
+          "core/engineconfig/ergo_test.go"
+        ]
+      },
+      "value_classes": {
+        "type": "enumerated",
+        "covered": [
+          "ergo"
+        ]
       },
       "estimation": {
-        "rule": "leave_unset"
+        "rule": "none"
       }
     },
     {
@@ -14207,12 +14225,21 @@
     {
       "name": "tool_call_parser",
       "source": "config",
-      "status": "inert_unproven",
+      "status": "modelled",
       "evidence": {
-        "note": "accuracy-dashboard orchestrator/vllm_arg_policy.yaml marks it inert; no inertness proof yet (VLM-3, due in M2)"
+        "traces": [
+          "core/rulepack/v0_35/parsers_source_test.go",
+          "core/engineconfig/ergo_test.go"
+        ]
+      },
+      "value_classes": {
+        "type": "enumerated",
+        "covered": [
+          "ergo"
+        ]
       },
       "estimation": {
-        "rule": "leave_unset"
+        "rule": "none"
       }
     },
     {
@@ -14240,9 +14267,23 @@
     {
       "name": "tool_strict_level",
       "source": "config",
-      "status": "not_modelled",
+      "status": "modelled",
       "evidence": {
-        "issue": "inference-sim/inference-sim#2612"
+        "traces": [
+          "core/rulepack/v0_35/parsers_source_test.go",
+          "core/engineconfig/ergo_test.go"
+        ]
+      },
+      "value_classes": {
+        "type": "enumerated",
+        "values": [
+          "auto",
+          "function",
+          "parameter"
+        ],
+        "covered": [
+          "function"
+        ]
       },
       "estimation": {
         "rule": "none"

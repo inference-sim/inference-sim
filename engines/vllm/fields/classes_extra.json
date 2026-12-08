@@ -692,5 +692,51 @@
     "why": "the engine test states max_new_tokens 10 and finds every request's max_tokens capped at it, below its own and the default, and a smaller stated max_tokens kept"
    }
   ]
+ },
+ "enable_auto_tool_choice": {
+  "stated": [
+   {
+    "trace": "core/engineconfig/ergo_test.go",
+    "values": [
+     true
+    ],
+    "why": "the engine test decodes the Ergo recipe's flags; the source test pins that the structural tag is attached only to requests that carry tools, which a simulated request does not"
+   }
+  ]
+ },
+ "tool_call_parser": {
+  "stated": [
+   {
+    "trace": "core/engineconfig/ergo_test.go",
+    "values": [
+     "ergo"
+    ],
+    "why": "the engine test decodes the Ergo recipe's parser; it parses output text and tags only requests that carry tools (source test)"
+   }
+  ]
+ },
+ "tool_strict_level": {
+  "kind": "enumerated",
+  "values": ["auto", "function", "parameter"],
+  "stated": [
+   {
+    "trace": "core/engineconfig/ergo_test.go",
+    "values": [
+     "function"
+    ],
+    "why": "the engine test decodes the Ergo recipe's level and refuses a value outside the Literal; the level shapes the structural tag of a request with tools only (source test)"
+   }
+  ]
+ },
+ "reasoning_parser": {
+  "stated": [
+   {
+    "trace": "core/engineconfig/ergo_test.go",
+    "values": [
+     "ergo"
+    ],
+    "why": "the engine test decodes the Ergo recipe's parser; it reaches the engine core only through a structured-output request or a thinking budget, which a simulated request does not state, and Ergo's strict thinking is gated on the tokenizer mode (source test)"
+   }
+  ]
  }
 }

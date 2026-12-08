@@ -59,3 +59,7 @@ compilation_config: {cudagraph_mode: FULL_AND_PIECEWISE, decoder_replay_cudagrap
 attention_config: {use_trtllm_attention: false, disable_flashinfer_q_quantization: true, mla_prefill_backend: FLASHINFER, indexer_kv_dtype: bf16}
 attention_backend: FLASHINFER
 override_generation_config: {max_new_tokens: 131072}
+enable_auto_tool_choice: true
+tool_call_parser: ergo
+tool_strict_level: function
+reasoning_parser: ergo
