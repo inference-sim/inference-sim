@@ -255,9 +255,14 @@ graph holds what the checkpoint states; lowering is the engine's).
 
 1. Add `substrate/catalog/models/<name>/model.yaml`. Pin the Hugging Face repository at an exact
    revision. Commit `config.json` only when its licence is on the allow-list; otherwise commit only
-   its SHA-256 (X12). Separately, when `config.json` does not state the checkpoint's quantization,
-   pin each safetensors shard header and the shard index by hash (`headers` and `shard_index`,
-   `substrate/contracts/spec/model/identity.go:54-65`), so the deriver can read stored widths.
+   its SHA-256 (X12). Separately, pin each safetensors shard header and the shard index by hash
+   (`headers` and `shard_index`, `substrate/contracts/spec/model/identity.go:54-65`) when
+   `config.json` alone does not give the deriver the checkpoint's stored widths or tensor shapes.
+   That covers three cases: a quantized checkpoint whose `config.json` states no quantization
+   (`deepseek-r1-0528-fp4-v2`); one whose stated quantization does not cover every tensor
+   (`inkling-2-small`); and a shape only the tensors hold (the n-gram embedding of
+   `qwen3.8-flash-next`). A checkpoint whose `config.json` gives all of these, such as `opt-350m`,
+   pins none.
 2. Derive the graph, then check it. From `substrate/catalog/`:
 
 ```sh
