@@ -77,6 +77,9 @@ type BoundaryStateReader interface {
 type StepRequest struct {
 	ID        string
 	NewBlocks [][]int
+	// Full is yield_req_data's is_full_table (kv_connector/utils.py:395-412@3b3ffc97): the request is
+	// in scheduled_new_reqs, new or resumed, and NewBlocks is its whole block table.
+	Full bool
 }
 
 // BlockHashes is the request's block_hashes (Request.block_hashes), its full blocks' hashes at the
@@ -166,7 +169,7 @@ func (s *Scheduler) buildConnectorMeta(out *Output, running, admitted []*Request
 	// scheduled_new_reqs: requests admitted from WAITING, resumed ones among them: the V2 model
 	// runner, the pin's only one, sends a resumed request whole (:1352-1357, 1418-1420).
 	for _, r := range admitted {
-		step.Reqs = append(step.Reqs, StepRequest{ID: r.ID, NewBlocks: full(r)})
+		step.Reqs = append(step.Reqs, StepRequest{ID: r.ID, NewBlocks: full(r), Full: true})
 	}
 	// scheduled_cached_reqs: running requests with the blocks this step appended, then resumed
 	// ones with their whole table (_make_cached_request_data, :1693-1750).
