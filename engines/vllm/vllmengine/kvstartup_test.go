@@ -80,13 +80,18 @@ func kvStartupEngine(t *testing.T, scenario string, pinGiB float64) engine.Engin
 		t.Fatal(err)
 	}
 	body := string(raw)
+	loc := engineBlockStart.FindStringSubmatchIndex(body)
+	if loc == nil {
+		t.Fatalf("%s has no engine block", scenario)
+	}
+	indent := body[loc[2]:loc[3]]
 	if pinGiB > 0 {
-		loc := engineBlockStart.FindStringSubmatchIndex(body)
-		if loc == nil {
-			t.Fatalf("%s has no engine block", scenario)
-		}
-		indent := body[loc[2]:loc[3]]
 		body = body[:loc[1]-len(indent)] + fmt.Sprintf("%skv_cache_memory_bytes: %d\n", indent, int64(math.Round(pinGiB*(1<<30)))) + body[loc[1]-len(indent):]
+	} else {
+		// Every recorded run is of a vLLM that predates the extensible KV cache (vLLM 860da3dafd,
+		// the pin's default) and sized the KV cache from the profiling estimate. The run is
+		// restated in its own sizing mode.
+		body = body[:loc[1]-len(indent)] + indent + "enable_extensible_kv_cache: false\n" + body[loc[1]-len(indent):]
 	}
 	path := filepath.Join(t.TempDir(), scenario)
 	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
