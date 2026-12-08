@@ -465,25 +465,6 @@ func (f Front) objectives(p, q Point) []float64 {
 	return d
 }
 
-func margin(d []float64, e float64) float64 {
-	dominates := true
-	for _, v := range d {
-		dominates = dominates && v > e
-	}
-	m := math.Inf(1)
-	if !dominates {
-		m = math.Inf(-1)
-	}
-	for _, v := range d {
-		if dominates {
-			m = math.Min(m, v-e)
-		} else {
-			m = math.Max(m, e-v)
-		}
-	}
-	return m
-}
-
 // PredictedDominance reports whether the simulator's own predictions put p above q by more than the
 // tolerance on every objective of the front: the relation whose margin Certified tests. False when
 // either point is not answered on the front.
