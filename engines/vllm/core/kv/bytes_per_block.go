@@ -23,15 +23,15 @@ type PageLayer struct {
 // PageGroup is one KV cache group's layers.
 type PageGroup []PageLayer
 
-// BytesPerBlock is _get_kv_cache_bytes_per_block (kv_cache_utils.py:1521-1553@5df63a72): the
+// BytesPerBlock is _get_kv_cache_bytes_per_block (kv_cache_planning.py:436-453@3b3ffc97): the
 // bytes one block of the shared pool takes, which is the largest group's. Every group's
 // blocks come from one pool and alias from byte 0, so the widest group sets the stride.
 //
 //   - layer-outer layouts (blockOutermost false): each layer's block stride is its own page,
-//     padded to its alignment (_get_layer_block_stride, :1516-1518), summed over the group;
+//     padded to its alignment (_get_layer_block_stride, :431-433), summed over the group;
 //   - block-outer layouts: the group's pages are summed, and the largest sum is rounded up to
-//     the least common multiple of every layer's alignment. (vLLM adds HiSparse hot groups'
-//     pages to those alignments; no spec here is one.)
+//     the least common multiple of every layer's alignment. (A HiSparse hot spec states its own
+//     stride alignment; no spec here is one.)
 func BytesPerBlock(groups []PageGroup, blockOutermost bool) (int64, error) {
 	if len(groups) == 0 {
 		return 0, errors.New("kv: bytes per block of no KV cache groups")
@@ -62,7 +62,7 @@ func BytesPerBlock(groups []PageGroup, blockOutermost bool) (int64, error) {
 	return roundUp(widest, lcm), nil
 }
 
-// NumBlocks is get_kv_cache_config_from_groups' block count (kv_cache_planning.py:669-675@0fda86a3):
+// NumBlocks is get_kv_cache_configs' block count (kv_cache_planning.py:1456-1461@3b3ffc97):
 // the memory available for the KV cache over BytesPerBlock, floored.
 func NumBlocks(availableBytes int64, groups []PageGroup, blockOutermost bool) (int64, error) {
 	per, err := BytesPerBlock(groups, blockOutermost)
@@ -122,7 +122,7 @@ func PoolBytesPerBlock(layers []Layer, o GroupOptions, blockSize int) (int64, er
 // sizing under pipeline parallelism: get_kv_cache_groups runs over the merged specs of every
 // worker, _project_kv_cache_groups_to_worker keeps each group's layers on that worker, and the
 // worker's pool is its memory over the projected groups' bytes per block
-// (vllm/v1/core/kv_cache_utils.py:2486-2528, 2595-2603, 2650-2660@5df63a72). A group with
+// (vllm/v1/core/kv_cache_planning.py:1298-1333, 1530-1567, 1450-1465@3b3ffc97). A group with
 // none of the stage's layers contributes no bytes, and a stage holding no layer has none: 0.
 //
 // Grouping a stage's layers by themselves is not the same: 20 full and 30 sliding-window

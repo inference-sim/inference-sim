@@ -4,9 +4,9 @@ package kv
 
 import "testing"
 
-// A partial entry (cache_partial_block, block_pool.py:449-547@5df63a72) makes a block with a
-// primary hash reachable under a second key; evicting the block removes both
-// (_remove_cached_block_hashes, :549-573), and each removal is reported.
+// A partial entry (cache_partial_block, vllm/v1/core/block_pool.py:459-596@3b3ffc97) makes a
+// block with a primary hash reachable under a second key; evicting the block removes both
+// (_remove_cached_block_hashes, :597-616), and each removal is reported.
 func TestPoolCachePartialBlock_SecondKeyAndEviction(t *testing.T) {
 	p := NewPool(6, true)
 	p.EnableEvents()

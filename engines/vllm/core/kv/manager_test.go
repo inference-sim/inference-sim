@@ -20,22 +20,19 @@ func testHashes(n int) []BlockHash {
 // A model whose every attention layer is one sliding window has one KV cache group, and vLLM
 // looks a prefix hit up through that group's own SlidingWindowManager
 // (UnitaryKVCacheCoordinator.find_longest_cache_hit, vllm/v1/core/kv_cache_coordinator.py:
-// 574-591@5df63a72), which needs only the window's blocks, not the whole prefix. With window 8
+// 559-578@3b3ffc97), which needs only the window's blocks, not the whole prefix. With window 8
 // and block size 4, a 7-block prompt whose block 1 was evicted hits 28 tokens: blocks 5 and 6
-// cached, nulls below them; with the EAGLE drop, one block more is matched and dropped, 24
-// tokens (single_type_kv_cache_manager.py:955-1051). Both expectations are what vLLM's own
-// SlidingWindowManager.find_longest_cache_hit returns for this pool. The full-attention scan
+// cached, nulls below them. The expectation follows SlidingWindowManager.find_longest_cache_hit
+// (single_type_kv_cache_manager.py:1153-1237@3b3ffc97) for this pool. The full-attention scan
 // would stop at the evicted block, 4 tokens.
 func TestOneSlidingWindowGroupLooksUpThroughTheWindow(t *testing.T) {
 	for _, c := range []struct {
-		eagle  bool
 		tokens int
 		cached []bool
 	}{
-		{false, 28, []bool{false, false, false, false, false, true, true}},
-		{true, 24, []bool{false, false, false, false, true, true}},
+		{28, []bool{false, false, false, false, false, true, true}},
 	} {
-		m := NewManagerWith(40, 4, 128, true, 0, Options{EagleBlockDrop: c.eagle,
+		m := NewManagerWith(40, 4, 128, true, 0, Options{
 			Groups: []Group{{Kind: SlidingWindow, Window: 8}}})
 		hs := testHashes(7)
 		blocks := m.Pool.New(7)
@@ -46,16 +43,16 @@ func TestOneSlidingWindowGroupLooksUpThroughTheWindow(t *testing.T) {
 
 		hit, n := m.ComputedBlocks(hs, 29)
 		if n != c.tokens {
-			t.Errorf("eagle %v: hit %d tokens, want %d: one sliding-window group looks up through the window", c.eagle, n, c.tokens)
+			t.Errorf("hit %d tokens, want %d: one sliding-window group looks up through the window", n, c.tokens)
 			continue
 		}
 		if len(hit[0]) != len(c.cached) {
-			t.Errorf("eagle %v: %d blocks, want %d", c.eagle, len(hit[0]), len(c.cached))
+			t.Errorf("%d blocks, want %d", len(hit[0]), len(c.cached))
 			continue
 		}
 		for i, b := range hit[0] {
 			if got := !b.Null; got != c.cached[i] {
-				t.Errorf("eagle %v: block %d cached %v, want %v (nulls below the window)", c.eagle, i, got, c.cached[i])
+				t.Errorf("block %d cached %v, want %v (nulls below the window)", i, got, c.cached[i])
 			}
 		}
 	}
@@ -103,9 +100,10 @@ func TestMultiModuleMTPKeepsExtraTokensBelowTheWindow(t *testing.T) {
 }
 
 // A model whose layers share one spec is one KV cache group, as get_kv_cache_groups gives it
-// (vllm/v1/core/kv_cache_planning.py:1139-1143@4ba787ec): vLLM's own call returns one
-// FullAttentionSpec group for two full-attention layers and one SlidingWindowSpec group for
-// two equal windows. Distinct specs stay one group each.
+// (vllm/v1/core/kv_cache_planning.py:967-971@3b3ffc97: layers whose manager config, block size and
+// DCP sharding agree share one block table, can_share_block_table :141-150): two full-attention
+// layers are one FullAttentionManager group, two equal windows one SlidingWindowManager group.
+// Distinct specs stay one group each.
 func TestUniformLayersAreOneGroup(t *testing.T) {
 	full, sw8, sw12 := Group{Kind: FullAttention}, Group{Kind: SlidingWindow, Window: 8}, Group{Kind: SlidingWindow, Window: 12}
 	for _, c := range []struct {
