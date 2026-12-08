@@ -2204,7 +2204,8 @@ func TestAutoReview_ApprovalIsOneReviewWithTheFindings(t *testing.T) {
 	_, inputs, _, _ = arPost(t, st0, fixed, map[string]any{"parts": false}, nil, ciPending)
 	if strings.Contains(inputs, "Findings in this review") || strings.Contains(inputs, `"APPROVE"`) {
 		t.Errorf("a fix-only re-check that does not approve lists the findings:\n%s", inputs)
-	}	// A part with files still unread never approves, however clean.
+	}
+	// A part with files still unread never approves, however clean.
 	part := map[string]any{"parts": true, "done": []string{"k1"}, "left": 3, "areas": []any{}}
 	calls, inputs, _, _ = arPost(t, st0, fixed, part, nil, ciPass)
 	if strings.Contains(inputs, `"APPROVE"`) || strings.Contains(calls, "event=APPROVE") {
