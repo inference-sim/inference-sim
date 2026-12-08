@@ -614,41 +614,43 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Shards passed
+        id: shards-check
         env:
           CHANGES: ${{ needs.changes.result }}
           GATE: ${{ needs.gate.result }}
           SHARDS: ${{ needs.test-shards.result }}
         run: |
           test "$CHANGES" = success || { echo "the change filter: $CHANGES"; exit 1; }
-          if [ "$GATE" != "success" ] && [ "$GATE" != "skipped" ]; then echo "gate $GATE, skipping verify"; exit 0; fi
+          if [ "$GATE" != "success" ] && [ "$GATE" != "skipped" ]; then echo "gate $GATE, skipping verify"; echo "run=false" >> "$GITHUB_OUTPUT"; exit 0; fi
           case "$SHARDS" in success|skipped) ;; *) echo "test shards: $SHARDS"; exit 1 ;; esac
+          echo "run=true" >> "$GITHUB_OUTPUT"
 
       - name: Checkout code
-        if: needs.changes.outputs.workload == 'true' || needs.changes.outputs.cmd == 'true'
+        if: steps.shards-check.outputs.run == 'true' && (needs.changes.outputs.workload == 'true' || needs.changes.outputs.cmd == 'true')
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
 
       - name: Fetch the workload evidence
-        if: needs.changes.outputs.workload == 'true'
+        if: steps.shards-check.outputs.run == 'true' && needs.changes.outputs.workload == 'true'
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           pattern: evidence-workload-*
           path: gathered/workload
 
       - name: Fetch the cmd evidence
-        if: needs.changes.outputs.cmd == 'true'
+        if: steps.shards-check.outputs.run == 'true' && needs.changes.outputs.cmd == 'true'
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           pattern: evidence-cmd-*
           path: gathered/cmd
 
       - name: Every workload test ran in exactly one shard
-        if: needs.changes.outputs.workload == 'true'
+        if: steps.shards-check.outputs.run == 'true' && needs.changes.outputs.workload == 'true'
         run: scripts/ci-shard-verify.sh 2 gathered/workload
 
       - name: Every cmd test ran in exactly one shard
-        if: needs.changes.outputs.cmd == 'true'
+        if: steps.shards-check.outputs.run == 'true' && needs.changes.outputs.cmd == 'true'
         run: scripts/ci-shard-verify.sh 5 gathered/cmd
 
   # The kernel model's shards, proved to have run every test of the package once.
@@ -660,30 +662,32 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Shards passed
+        id: shards-check
         env:
           CHANGES: ${{ needs.changes.result }}
           GATE: ${{ needs.gate.result }}
           SHARDS: ${{ needs.test-shards.result }}
         run: |
           test "$CHANGES" = success || { echo "the change filter: $CHANGES"; exit 1; }
-          if [ "$GATE" != "success" ] && [ "$GATE" != "skipped" ]; then echo "gate $GATE, skipping verify"; exit 0; fi
+          if [ "$GATE" != "success" ] && [ "$GATE" != "skipped" ]; then echo "gate $GATE, skipping verify"; echo "run=false" >> "$GITHUB_OUTPUT"; exit 0; fi
           case "$SHARDS" in success|skipped) ;; *) echo "test shards: $SHARDS"; exit 1 ;; esac
+          echo "run=true" >> "$GITHUB_OUTPUT"
 
       - name: Checkout code
-        if: needs.changes.outputs.vllm == 'true'
+        if: steps.shards-check.outputs.run == 'true' && needs.changes.outputs.vllm == 'true'
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
 
       - name: Fetch the evidence
-        if: needs.changes.outputs.vllm == 'true'
+        if: steps.shards-check.outputs.run == 'true' && needs.changes.outputs.vllm == 'true'
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           pattern: evidence-kernelmodel-*
           path: gathered/kernelmodel
 
       - name: Every test of the package ran in exactly one shard
-        if: needs.changes.outputs.vllm == 'true'
+        if: steps.shards-check.outputs.run == 'true' && needs.changes.outputs.vllm == 'true'
         run: scripts/ci-shard-verify.sh 3 gathered/kernelmodel
 
   # The llm-d router's name is kept for the same reason (it is not a required check today, but
@@ -696,30 +700,32 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Shards passed
+        id: shards-check
         env:
           CHANGES: ${{ needs.changes.result }}
           GATE: ${{ needs.gate.result }}
           SHARDS: ${{ needs.test-llmd-shards.result }}
         run: |
           test "$CHANGES" = success || { echo "the change filter: $CHANGES"; exit 1; }
-          if [ "$GATE" != "success" ] && [ "$GATE" != "skipped" ]; then echo "gate $GATE, skipping verify"; exit 0; fi
+          if [ "$GATE" != "success" ] && [ "$GATE" != "skipped" ]; then echo "gate $GATE, skipping verify"; echo "run=false" >> "$GITHUB_OUTPUT"; exit 0; fi
           case "$SHARDS" in success|skipped) ;; *) echo "test shards: $SHARDS"; exit 1 ;; esac
+          echo "run=true" >> "$GITHUB_OUTPUT"
 
       - name: Checkout code
-        if: needs.changes.outputs.llmd == 'true'
+        if: steps.shards-check.outputs.run == 'true' && needs.changes.outputs.llmd == 'true'
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
 
       - name: Fetch the evidence
-        if: needs.changes.outputs.llmd == 'true'
+        if: steps.shards-check.outputs.run == 'true' && needs.changes.outputs.llmd == 'true'
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           pattern: evidence-llmd-*
           path: gathered/llmd
 
       - name: Every test of the package ran in exactly one shard
-        if: needs.changes.outputs.llmd == 'true'
+        if: steps.shards-check.outputs.run == 'true' && needs.changes.outputs.llmd == 'true'
         run: scripts/ci-shard-verify.sh 2 gathered/llmd
 
   lint:
@@ -1153,30 +1159,32 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Shards passed
+        id: shards-check
         env:
           CHANGES: ${{ needs.changes.result }}
           GATE: ${{ needs.gate.result }}
           SHARDS: ${{ needs.selected-deps-shards.result }}
         run: |
           test "$CHANGES" = success || { echo "the change filter: $CHANGES"; exit 1; }
-          if [ "$GATE" != "success" ] && [ "$GATE" != "skipped" ]; then echo "gate $GATE, skipping verify"; exit 0; fi
+          if [ "$GATE" != "success" ] && [ "$GATE" != "skipped" ]; then echo "gate $GATE, skipping verify"; echo "run=false" >> "$GITHUB_OUTPUT"; exit 0; fi
           case "$SHARDS" in success|skipped) ;; *) echo "selected-deps shards: $SHARDS"; exit 1 ;; esac
+          echo "run=true" >> "$GITHUB_OUTPUT"
 
       - name: Checkout code
-        if: needs.changes.outputs.selected == 'true'
+        if: steps.shards-check.outputs.run == 'true' && needs.changes.outputs.selected == 'true'
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
 
       - name: Fetch the other packages' evidence
-        if: needs.changes.outputs.selected == 'true'
+        if: steps.shards-check.outputs.run == 'true' && needs.changes.outputs.selected == 'true'
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           pattern: evidence-selected-rest-*
           path: gathered/rest
 
       - name: Every other package ran in exactly one shard
-        if: needs.changes.outputs.selected == 'true'
+        if: steps.shards-check.outputs.run == 'true' && needs.changes.outputs.selected == 'true'
         run: scripts/ci-shard-verify.sh 2 gathered/rest
 
   # A NEW job, not a step added to an existing shard: renaming a required check blocks PRs, so the
@@ -1541,19 +1549,38 @@ jobs:
   # The vllmengine race shards, proved to have run every test of the package once.
   vllm-race-vllmengine:
     needs: [changes, gate, vllm-race]
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && needs.changes.outputs.vllm == 'true' }}
     runs-on: ${{ needs.changes.outputs.runner-small || 'ubuntu-latest' }}
     timeout-minutes: 10
     steps:
       - name: The race shards passed
+        id: shards-check
         env:
           CHANGES: ${{ needs.changes.result }}
           GATE: ${{ needs.gate.result }}
           SHARDS: ${{ needs.vllm-race.result }}
         run: |
           test "$CHANGES" = success || { echo "changes $CHANGES"; exit 1; }
-          if [ "$GATE" != "success" ] && [ "$GATE" != "skipped" ]; then echo "gate $GATE, skipping verify"; exit 0; fi
-          test "$SHARDS" = success || { echo "vllm-race: $SHARDS"; exit 1; }
+          if [ "$GATE" != "success" ] && [ "$GATE" != "skipped" ]; then echo "gate $GATE, skipping verify"; echo "run=false" >> "$GITHUB_OUTPUT"; exit 0; fi
+          case "$SHARDS" in success|skipped) ;; *) echo "vllm-race: $SHARDS"; exit 1 ;; esac
+          echo "run=true" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout code
+        if: steps.shards-check.outputs.run == 'true'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Fetch the evidence
+        if: steps.shards-check.outputs.run == 'true'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: evidence-vllmengine-race-*
+          path: gathered/vllmengine-race
+
+      - name: Every test of the package ran in exactly one shard
+        if: steps.shards-check.outputs.run == 'true'
+        run: scripts/ci-shard-verify.sh 5 gathered/vllmengine-race
 
       - name: Checkout code
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
