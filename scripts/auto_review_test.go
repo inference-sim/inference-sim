@@ -2282,6 +2282,12 @@ func TestAutoReview_RefusedApprovalPostsAComment(t *testing.T) {
 
 	low := map[string]any{"summary": "Checked `h1`.", "findings": []any{map[string]any{"id": 1, "status": "open",
 		"severity": "low", "title": "nit", "path": "a.go", "line": 3, "body": "why"}}}
+	// A refused approval with an inline finding: the comment carries the finding on its line again.
+	_, inputs, _, _ = arPost(t, activeState("h0"), low, map[string]any{"parts": false}, nil, ciPass,
+		"FAKE_REFUSE_APPROVE=Can not approve your own pull request")
+	if rs = reviews(t, inputs); len(rs) != 3 || rs[2]["event"] != "COMMENT" || len(rs[2]["comments"].([]any)) != 1 {
+		t.Errorf("want APPROVE, APPROVE, then COMMENT with the inline finding, got:\n%s", inputs)
+	}
 	_, inputs, _, _ = arPost(t, activeState("h0"), low, map[string]any{"parts": false}, nil, ciPass, "FAKE_REFUSE_LINE=1")
 	rs = reviews(t, inputs)
 	if len(rs) != 2 || rs[1]["event"] != "APPROVE" || len(rs[1]["comments"].([]any)) != 0 ||

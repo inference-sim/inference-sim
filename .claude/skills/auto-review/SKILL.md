@@ -205,6 +205,6 @@ Could you return on any 4xx?
 4. **Not checked**, only if there is something: each step or claim that depends on what you could not read.
 5. Short answers to comments that aren't tied to a line (or put those in `replies`).
 
-**Say that a head is clean, once.** A round that finds nothing blocking still writes a `summary`: one line naming the head. The approval line `post.py` appends already says where the approval stands and why, so do not restate the decision yourself: say what you found, and let that line speak. Never repeat this for a head that already carries it, and never on a part before the last: such a part speaks only for a critical or high finding.
+**Say that a head is clean, once.** A round that finds nothing blocking still writes a `summary`: one line naming the head. `post.py` already says where the approval stands: an approving review is the approval, and any other review ends with an approval line that says why not. So do not restate the decision yourself: say what you found. Never repeat this for a head that already carries it, and never on a part before the last: such a part speaks only for a critical or high finding.
 
 Don't write the approval decision or its reasons. `post.py` decides it from the findings, CI and the merge state (`LOOP.md`), and ends every posted review that does not approve with an approval line that gives every reason it is not given.

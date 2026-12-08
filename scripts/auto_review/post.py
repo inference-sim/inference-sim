@@ -342,9 +342,11 @@ class Poster:
         """One review of the reviewed commit, with inline findings on their lines. Returns finding id ->
         thread id, and why an approval was refused ("" when it was not).
 
-        A refusal is told apart by its message: a line outside the diff posts the inline findings in
-        the body instead, with the same event; any other refusal of an approval (Actions may not
-        approve, or the account is the author) posts the same body as a comment that says so."""
+        A refusal is told apart by whether inline findings are attached: a 422 with them retries
+        once with them in the body instead, with the same event, since a line outside the diff
+        refuses the whole review. A refusal of an approval without them (Actions may not approve,
+        or the account is the author) posts the same body as a comment that says so, with the
+        inline findings on their lines again; if a line was also refused, they go in the body."""
         comments, refused = inline, ""
         while True:
             text = body
@@ -369,7 +371,8 @@ class Poster:
                     comments = []
                 elif event == "APPROVE" and ("422" in msg or "403" in msg):
                     print(f"::warning::could not approve ({msg[:200]}); posting the review as a comment")
-                    refused, event = short_reason(msg), "COMMENT"
+                    # The approval was refused, not the lines: the comment carries them again.
+                    refused, event, comments = short_reason(msg), "COMMENT", inline
                 else:
                     raise
         if not comments:
@@ -452,8 +455,6 @@ class Poster:
             print(f"::error::could not record the failure in the status comment: {e}")
         return 1
 
-
-# How GitHub words a refusal of a review comment on a line outside the diff.
 
 SEVERITY_RANK = {"critical": 0, "high": 1, "medium": 2, "low": 3}
 
