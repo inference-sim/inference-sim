@@ -302,7 +302,7 @@
   },
   {
    "class": "cause_differs",
-   "cause": "no sparse-MLA backend in vLLM v0.31.0 runs below compute capability 9.0 -- each requires SM90, SM100 or SM120 -- so the engine refuses a DSA model on this part at startup",
+   "cause": "no sparse-MLA backend runs below compute capability 9.0 -- each requires SM90, SM100 or SM120 -- so vLLM finds none for a sparse-MLA layer on this part and refuses it at startup (\"No valid attention backend found\", CudaPlatform.get_attn_backend_cls, vllm/platforms/cuda.py:513-517@3b3ffc97)",
    "cases": 107,
    "pr_cases": 36
   },
@@ -1166,7 +1166,7 @@
   },
   {
    "class": "coverage_gap",
-   "cause": "no sparse-MLA backend in vLLM v0.31.0 runs below compute capability 9.0 -- each requires SM90, SM100 or SM120 -- so the engine refuses a DSA model on this part at startup",
+   "cause": "no sparse-MLA backend runs below compute capability 9.0 -- each requires SM90, SM100 or SM120 -- so vLLM finds none for a sparse-MLA layer on this part and refuses it at startup (\"No valid attention backend found\", CudaPlatform.get_attn_backend_cls, vllm/platforms/cuda.py:513-517@3b3ffc97)",
    "cases": 55,
    "pr_cases": 12
   },

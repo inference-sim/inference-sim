@@ -24,9 +24,9 @@ import (
 
 // SUB-6: the lowering resolves every setting the cost model prices, so the kernel receives a
 // value for each and applies no default. Each case lowers a catalog deployment that leaves one
-// setting unstated, or states it, and checks the value the plan carries: the one vLLM v0.31.0
-// resolves it to, which is what the kernel resolved before the resolution moved here. A lowering
-// that left the value to the cost model would hand it zero, and fails the case.
+// setting unstated, or states it, and checks the value the plan carries: the one vLLM 3b3ffc97
+// resolves it to. A lowering that left the value to the cost model would hand it zero, and fails
+// the case.
 
 var data = mustData()
 
@@ -146,13 +146,14 @@ func TestTheLoweringResolvesEverySettingTheKernelPrices(t *testing.T) {
 		set   vllmsettings.Settings
 		check func(*testing.T, *plan.Lowered)
 	}{
-		{"an unstated block size is vLLM's default of 16", dense, vllmsettings.Settings{},
+		// CacheConfig.DEFAULT_BLOCK_SIZE is 64 at the pin (vllm/config/cache.py:185@3b3ffc97).
+		{"an unstated block size is vLLM's default of 64", dense, vllmsettings.Settings{},
 			func(t *testing.T, l *plan.Lowered) {
-				if l.Plan.PageTokens != 16 {
-					t.Errorf("PageTokens %d, want 16", l.Plan.PageTokens)
+				if l.Plan.PageTokens != 64 {
+					t.Errorf("PageTokens %d, want 64", l.Plan.PageTokens)
 				}
-				if v, ok := noted(l, "block_size"); !ok || v != "16" {
-					t.Errorf("block_size note %q (%t), want 16", v, ok)
+				if v, ok := noted(l, "block_size"); !ok || v != "64" {
+					t.Errorf("block_size note %q (%t), want 64", v, ok)
 				}
 			}},
 		{"an unstated block size on a DSA model is the indexer's 64", dsa, vllmsettings.Settings{},
@@ -541,7 +542,7 @@ func TestTheLoweringResolvesEverySettingTheKernelPrices(t *testing.T) {
 	}
 }
 
-// The lowering refuses what vLLM v0.31.0 refuses at startup, as the cost model did.
+// The lowering refuses what vLLM 3b3ffc97 refuses at startup.
 func TestTheLoweringRefusesWhatTheEngineRefuses(t *testing.T) {
 	for _, c := range []struct {
 		name, want string
@@ -555,6 +556,10 @@ func TestTheLoweringRefusesWhatTheEngineRefuses(t *testing.T) {
 		{"DeepSeek-V4.1 with a bf16 cache", "cache_dtype", v41, vllmsettings.Settings{CacheDType: "bfloat16"}},
 		{"a recurrent cache mode the cost model does not price", "mamba_cache_mode", hybrid,
 			vllmsettings.Settings{MambaCacheMode: "sometimes"}},
+		// vLLM 3b3ffc97 has no mamba_cache_mode (9a4930a797): any stated mode is refused.
+		{"a stated align mode", "has no mamba_cache_mode", hybrid, vllmsettings.Settings{MambaCacheMode: "align"}},
+		{"a stated none mode", "has no mamba_cache_mode", hybrid,
+			vllmsettings.Settings{MambaCacheMode: "none", EnablePrefixCaching: ptr(false)}},
 		{"a replicated query projection on a latent model", "dcp_q_replicate", dsaDCP,
 			vllmsettings.Settings{CacheDType: "fp8", DCPQReplicate: ptr(true)}},
 	} {

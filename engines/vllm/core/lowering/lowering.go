@@ -8,9 +8,8 @@
 // capture size, in the plan's words, with the record of how each was resolved (SUB-6, design
 // §6.1). The cost model applies no default to the plan and reads no vLLM setting.
 //
-// KNOWN DIVERGENCE. The resolution is the one the substrate's kernel ran, moved here unchanged so
-// that every price stays what it was: it encodes vLLM v0.31.0's behaviour, whatever release a
-// scenario declares, and says so in its notes. Moving it to v0.32.0 is inference-sim/inference-sim#2626.
+// The resolution encodes the engine behaviour of the release blisvllm.BehaviourVersion names,
+// whatever release a scenario declares, and says so in its notes where the two differ.
 package lowering
 
 import (
@@ -163,10 +162,10 @@ func Lower(in Input) (low *plan.Lowered, err error) {
 	low.Plan.Cache.Paging = paging
 	low.Plan.Cache.WindowHolds = windowHolds(in, &low.Plan, c.pool.Parallel.PP, paging, g, draftGraph)
 	low.Plan.Stages = ppStages(len(g.Stack.Expand()), c.pool.Parallel.PP)
-	// The behaviour lowered here is vLLM v0.31.0's, whatever release the scenario declares; the
-	// rules pack follows the declared release. Where they differ, a behaviour that changed between
-	// the two is priced at v0.31.0, and that is disclosed rather than left for a reader to infer
-	// from the version string.
+	// The behaviour lowered here is the release blisvllm.BehaviourVersion names, whatever release
+	// the scenario declares; the rules pack follows the declared release. Where they differ, a
+	// behaviour that changed between the two is priced at BehaviourVersion, and that is disclosed
+	// rather than left for a reader to infer from the version string.
 	if v := in.Scenario.EngineRelease(); v != blisvllm.BehaviourVersion {
 		low.Release = append(low.Release, plan.Note{Name: "engine_version", Value: blisvllm.BehaviourVersion,
 			Reason: "the scenario declares vLLM " + v + " and its rules pack is that release's, but " +
@@ -348,44 +347,33 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 		return nil, err
 	}
 
-	// The recurrent cache mode as it runs. The config's default is "none"
-	// (vllm/config/cache.py:190), and for a hybrid model vLLM v0.31.0 turns "none" into
-	// "align" whenever prefix caching is on (vllm/model_executor/models/config.py:640-642) --
-	// a STATED "none" included, since the hook cannot tell it from the default. Prefix caching
-	// is on unless disabled (vllm/config/cache.py:142).
+	// The recurrent cache as it runs. vLLM 3b3ffc97 has no mamba_cache_mode (9a4930a797): a
+	// recurrent layer's state is kept at each block boundary when prefix caching is on, and only
+	// the latest state otherwise (MambaModelConfig sets mamba_block_size to block_size under
+	// prefix caching and to max_model_len without it,
+	// vllm/model_executor/models/config.py:1361-1368@3b3ffc97). Prefix caching is on unless
+	// disabled (vllm/config/cache.py:271@3b3ffc97). A stated mode is refused, as vLLM's argument
+	// parser refuses the flag.
 	hybrid := stackHasRecurrent(g)
 	prefixCaching := eng.EnablePrefixCaching == nil || *eng.EnablePrefixCaching
-	stated := eng.MambaCacheMode
-	mode := stated
-	if mode == "" {
-		mode = "none"
+	if eng.MambaCacheMode != "" {
+		return nil, fmt.Errorf("mamba_cache_mode %q: vLLM 3b3ffc97 has no mamba_cache_mode (9a4930a797); "+
+			"whether a recurrent layer's state is cached follows enable_prefix_caching (%t here)",
+			eng.MambaCacheMode, prefixCaching)
 	}
-	if hybrid && prefixCaching && mode == "none" {
+	mode := "none"
+	if hybrid && prefixCaching {
 		mode = "align"
 	}
 	if hybrid {
-		switch {
-		case stated == "":
-			note("mamba_cache_mode", mode,
-				"vLLM v0.31.0's choice for a hybrid model: align with prefix caching on, "+
-					"none with it off (vllm/model_executor/models/config.py:640-642)")
-		case stated != mode:
-			override("mamba_cache_mode", stated, mode,
-				"with prefix caching on, vLLM v0.31.0 runs a hybrid model's "+
-					"recurrent cache in align mode whatever none was stated "+
-					"(vllm/model_executor/models/config.py:640-642)")
-		}
+		note("mamba_cache_mode", mode,
+			"how vLLM 3b3ffc97 keeps a hybrid model's recurrent state: at each block boundary "+
+				"with prefix caching on, the latest state with it off "+
+				"(vllm/model_executor/models/config.py:1361-1368@3b3ffc97)")
 	}
-	switch mode {
-	case "none":
-		p.Cache.Recurrent = plan.RecurrentLatest
-	case "align":
+	p.Cache.Recurrent = plan.RecurrentLatest
+	if mode == "align" {
 		p.Cache.Recurrent = plan.RecurrentPageAligned
-	case "all":
-		p.Cache.Recurrent = plan.RecurrentEveryPage
-	default:
-		return nil, fmt.Errorf("mamba_cache_mode %q is not one this kernel prices: it keeps the "+
-			"latest state (none), one a page boundary (align) or one a page (all)", mode)
 	}
 
 	// The context bound: a count, auto, or unstated.
@@ -406,9 +394,9 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 	case v4 && block <= 0:
 		block = v4BlockSize(arch, c.hopper)
 		note("block_size", strconv.Itoa(block),
-			"what vLLM v0.31.0 picks for a DeepSeek-V4-family model on this part, the only "+
+			"what vLLM picks for a DeepSeek-V4-family model on this part, the only "+
 				"kernel block its sparse backends accept (vllm/models/deepseek_v41/"+
-				"sparse_mla.py:89-90; vllm/models/deepseek_v4/sparse_mla.py:59-61)")
+				"sparse_mla.py:115-117@3b3ffc97; vllm/models/deepseek_v4/sparse_mla.py:59-61@3b3ffc97)")
 	case dsa && block > 0 && block%dsaBlockSize != 0:
 		return nil, fmt.Errorf("block_size %d on a DSA sparse-MLA model: its indexer runs "+
 			"on %d-token kernel blocks, so a stated size must be a multiple of %d, and the "+
@@ -421,12 +409,12 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 				"only 64-token blocks (vllm/v1/attention/backends/mla/indexer.py:240-241@3b3ffc97; "+
 				"vllm/platforms/interface.py:797-828@3b3ffc97)")
 	case block <= 0:
-		block = 16
-		note("block_size", "16",
-			"CacheConfig.DEFAULT_BLOCK_SIZE (vllm/config/cache.py:71 at v0.31.0); the "+
+		block = 64
+		note("block_size", "64",
+			"CacheConfig.DEFAULT_BLOCK_SIZE (vllm/config/cache.py:185@3b3ffc97, applied at :488); the "+
 				"platform substitutes a size every attention backend supports where the "+
 				"default is not one, and aligns a hybrid model's block to its recurrent "+
-				"page even over a stated size (vllm/platforms/interface.py:683-702), "+
+				"page even over a stated size (vllm/platforms/interface.py:797-840@3b3ffc97), "+
 				"neither of which the kernel can see")
 	}
 	p.PageTokens = units.Tokens(block)
@@ -699,7 +687,14 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 	if p.Sampling, err = ergoTerms(g, deploymentParallel{TP: pl.TP}, eng.MaxNumSeqs, eng, note); err != nil {
 		return nil, err
 	}
-	r, why := routingMode(g, &c, eng.MoEBackend)
+	r, why := routingMode(g, &c, eng.MoEBackend, moeDispatch{
+		dp:        lay.DP,
+		all2all:   pl.EnableExpertParallel && (lay.DP > 1 || lay.PCP > 1 || lay.SequenceParallelMoE),
+		sp:        lay.SequenceParallelMoE,
+		eplb:      eng.EPLB != nil && eng.EPLB.Enabled,
+		agrs:      backend == "allgather_reducescatter",
+		agrsKnown: eng.All2AllBackend != "" && eng.All2AllBackend != "auto",
+	})
 	if er, ewhy, ok, err := ergoMoE(g, &c, eng); err != nil {
 		return nil, err
 	} else if ok {
@@ -718,28 +713,30 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 	// (sparseMLABackend).
 	layout := eng.CacheDType
 	if dsa || nopeSparseMLA(g, v4) {
-		heads, headSize := 0, 0
+		heads, rank, rope, topK := 0, 0, 0, 0
 		for _, a := range stackPrimaryAttentions(g) {
 			if a.AttentionKind == model.AttentionSparseMLA && a.NumQHeads > 0 {
 				heads = max(heads, a.NumQHeads)
-				// The head size vLLM's MLA layer hands the selector (mla_attention.py:479-480).
-				headSize = max(headSize, a.KVLoRARank+a.QKRopeHeadDim)
+				rank, rope, topK = max(rank, a.KVLoRARank), max(rope, a.QKRopeHeadDim), max(topK, a.IndexTopK)
 			}
 		}
+		// The head size vLLM's MLA layer hands the selector (mla_attention.py:543-551@3b3ffc97).
+		headSize := rank + rope
 		preHopper, err := c.preHopper()
 		if err != nil {
 			return nil, err
 		}
 		be, dsaLayout, err := sparseMLABackend(sparseMLABackendRequest{
-			cache:        eng.CacheDType,
-			headsPerRank: heads / max(lay.TP, 1),
-			headSize:     headSize,
-			sm100:        c.chip.NVFP4Peak > 0,
-			preHopper:    preHopper,
-			tp:           lay.TP,
-			dcp:          lay.DCP,
-			pcp:          lay.PCP,
-			dcpComm:      dc.CommBackend,
+			cache:         eng.CacheDType,
+			headsPerRank:  heads / max(lay.TP, 1),
+			kvLoRARank:    rank,
+			qkRopeHeadDim: rope,
+			indexTopK:     topK,
+			sm100:         c.chip.NVFP4Peak > 0,
+			preHopper:     preHopper,
+			tp:            lay.TP,
+			dcp:           lay.DCP,
+			pcp:           lay.PCP,
 		})
 		if err != nil {
 			return nil, err

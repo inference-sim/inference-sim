@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright contributors to the vLLM project
 // Derived from vllm/models/muse_spark/nvidia/model.py at vLLM v0.35.0+3b3ffc977c2a (3b3ffc977c2acdaebfd3b02ac61ad88584266408):
-// MuseSpark1xAttention (:1138-1146, :1167-1238), MuseSpark1xMoE (:505-539, :613-617, :638-644),
-// MuseSpark1xDecoderLayer (:1456-1497), MuseSpark1xModel (:1533, :1577-1610), gather_columns
-// (:158-167), _all_gather_norm_residual_then_norm (:214-252) and norm_residual_then_norm (:255-271). Also
-// vllm/models/muse_spark/nvidia/muse_moe_runner.py (MusePostExpertFinalize, :151-313),
-// vllm/models/muse_spark/nvidia/ops/mnnvl_fusions.py (:20-58, :61-82, :105-126),
+// MuseSparkAttention (:1263-1271, :1300-1381), MuseSparkMoE (:565-597, :690, :707-721),
+// MuseSparkDecoderLayer (:1705-1709), MuseSparkModel (:1745, :1791-1821), gather_columns
+// (:182-191), _all_gather_norm_residual_then_norm (:238-276) and norm_residual_then_norm (:284-302). Also
+// vllm/models/muse_spark/nvidia/muse_moe_runner.py (MusePostExpertFinalize, :176-338),
+// vllm/models/muse_spark/nvidia/ops/mnnvl_fusions.py (:20-58, :61-82, :125-146),
 // vllm/models/muse_spark/common/ops/fused_qk_norm_rope_kv.py (:17-38),
-// vllm/models/muse_spark/common/moe.py (needs_pre_norm_all_reduce, :114-119) and
-// vllm/platforms/cuda.py (_get_backend_priorities, :156-181).
+// vllm/models/muse_spark/common/moe.py (needs_pre_norm_all_reduce, :151-156) and
+// vllm/platforms/cuda.py (_get_backend_priorities, :154-179).
 
 package lower
 
@@ -24,7 +24,7 @@ import (
 // vllm/config/vllm.py:133-134@3b3ffc97; c3a347a548 renamed MuseSpark1xForCausalLM).
 var MuseSparkArchitectures = []string{"MuseSparkForCausalLM", "MuseSparkForConditionalGeneration"}
 
-// MuseSparkLayout is what vLLM v0.33.0 reads to decide which of Muse Spark's fused kernels it
+// MuseSparkLayout is what vLLM 3b3ffc97 reads to decide which of Muse Spark's fused kernels it
 // builds. Each field is a resolved value: a setting the deployment left unstated carries vLLM's
 // default.
 type MuseSparkLayout struct {
@@ -50,26 +50,26 @@ type MuseSparkLayout struct {
 
 func atLeastOne(n int) int { return max(n, 1) }
 
-// MuseSparkFusions is which of the three fused kernels vLLM v0.33.0 builds for a Muse Spark
+// MuseSparkFusions is which of the three fused kernels vLLM 3b3ffc97 builds for a Muse Spark
 // deployment, and the step sizes at which each runs.
 type MuseSparkFusions struct {
-	// QKNormRopeKVInsert is MuseSpark1xAttention.fused_qk_norm_rope_kv_insert on the target
+	// QKNormRopeKVInsert is MuseSparkAttention.fused_qk_norm_rope_kv_insert on the target
 	// model's layers: QK-norm, RoPE and the KV-cache write run as one launch
-	// (ops.fused_muse_spark_qknorm_rope_kv_insert, model.py:1178-1189), and the attention layer is
-	// given no k and v so its backend writes nothing (:1235-1236). It does not depend on the step size.
+	// (fused_qk_norm_rope_kv_insert, model.py:1311-1322), and the attention layer is
+	// given no k and v so its backend writes nothing (:1376-1378). It does not depend on the step size.
 	QKNormRopeKVInsert bool
 	// MoEFinalizeAllReduceMaxTokens is the largest step that runs the MoE finalize, its
 	// post-expert norm and the expert-parallel combine all-reduce as one launch
-	// (moe_finalize_rmsnorm_allreduce, muse_moe_runner.py:252-274); 0 when the workspace is not
+	// (moe_finalize_rmsnorm_allreduce, muse_moe_runner.py:276-298); 0 when the workspace is not
 	// built. A larger step finalizes and then all-reduces separately.
 	MoEFinalizeAllReduceMaxTokens int
 	// ColumnGatherBoundary is that every sharded MoE layer's unpooler hands its columns to the
 	// next boundary, which gathers them, applies the gated residual and the next RMSNorm as one
-	// launch (all_gather_gated_residual_next_rmsnorm, model.py:214-252, :1577-1610).
+	// launch (all_gather_gated_residual_next_rmsnorm, model.py:238-276, :1791-1821).
 	ColumnGatherBoundary bool
 	// UnpoolerShardedMinTokens and UnpoolerShardedMaxTokens bound the steps on which the MoE
 	// unpooler's output columns are split over the tensor-parallel ranks (shards_unpooler,
-	// model.py:638-644); both 0 when it never is.
+	// model.py:716-721); both 0 when it never is.
 	UnpoolerShardedMinTokens, UnpoolerShardedMaxTokens int
 }
 
@@ -84,61 +84,60 @@ func (f MuseSparkFusions) UnpoolerSharded(tokens int) bool {
 }
 
 // GatherDeferred reports whether a step of tokens defers the unpooler's gather to the fused
-// boundary (_defers_column_gather, model.py:1493-1497). A sharded step that does not defer it
-// gathers the columns with gather_columns before the boundary (model.py:263-271).
+// boundary (_defers_column_gather, model.py:1705-1709). A sharded step that does not defer it
+// gathers the columns with gather_columns before the boundary (model.py:295-300).
 func (f MuseSparkFusions) GatherDeferred(tokens int) bool {
 	return f.ColumnGatherBoundary && f.UnpoolerSharded(tokens)
 }
 
-// The bounds vLLM v0.33.0 compares a step's tokens with.
+// The bounds vLLM 3b3ffc97 compares a step's tokens with.
 const (
-	// _SHARDED_PROJECTION_MAX_TOKENS (model.py:151) and _MULTI_NODE_SHARDED_UNPOOLER_MIN_TOKENS
-	// (:154).
+	// _SHARDED_PROJECTION_MAX_TOKENS (model.py:173) and _MULTI_NODE_SHARDED_UNPOOLER_MIN_TOKENS
+	// (:178).
 	museShardedProjectionMaxTokens  = 256
 	museMultiNodeShardedUnpoolerMin = 32
-	museFusedAllReduceMaxTokens     = 256 // _FUSED_ALL_REDUCE_MAX_TOKENS, muse_moe_runner.py:151
-	museMultiNodeFusedAllReduceMax  = 128 // _MULTI_NODE_FUSED_ALL_REDUCE_MAX_TOKENS, :152
+	museFusedAllReduceMaxTokens     = 256 // _FUSED_ALL_REDUCE_MAX_TOKENS, muse_moe_runner.py:176
+	museMultiNodeFusedAllReduceMax  = 128 // _MULTI_NODE_FUSED_ALL_REDUCE_MAX_TOKENS, :177
 )
 
 // museFusedQKNormRopeHeadDims are the head sizes the fused QK-norm, RoPE and KV-insert kernel is
-// built for (model.py:1143).
+// built for (model.py:1268).
 var museFusedQKNormRopeHeadDims = []int{64, 128, 256}
 
 // museFusedKVInsertDTypes is SUPPORTED_KV_CACHE_DTYPES (fused_qk_norm_rope_kv.py:17-20): NVFP4
 // pages a different layout and keeps the unfused path.
 var museFusedKVInsertDTypes = []string{"auto", "bfloat16", "float16", "fp8", "fp8_e4m3", "fp8_e5m2"}
 
-// MuseSparkFusionsFor resolves which fused kernels vLLM v0.33.0 builds for a Muse Spark target
+// MuseSparkFusionsFor resolves which fused kernels vLLM 3b3ffc97 builds for a Muse Spark target
 // model whose attention heads are headDim wide, under the layout l, with vLLM's default
 // attention backend, MoE backend and model options.
 //
 // The attention backend is the first valid one in the CUDA priority list: FLASHINFER on
-// capability 10 and FLASH_ATTN on 9 (_get_backend_priorities, platforms/cuda.py:156-181; Muse
+// capability 10 and FLASH_ATTN on 9 (_get_backend_priorities, platforms/cuda.py:154-179; Muse
 // Spark is not a multimodal-prefix model, and its target attention is causal). On 9 with an fp8
 // KV cache and no FA3, FLASHINFER is chosen instead. Each of these keeps the KV write out of its
-// forward and supports the bypass (flashinfer.py:555, :737; flash_attn.py:287, :369), so the fused
+// forward and supports the bypass (flashinfer.py:704, :914; flash_attn.py:415, :482), so the fused
 // insert runs unless the KV cache is NVFP4 or decode-context parallelism is on
 // (supports_fused_kv_insert, fused_qk_norm_rope_kv.py:23-38). A stated attention_backend is not
 // modelled (fields.json), so it is not read here. On 9 no backend takes an NVFP4 KV cache, so
 // vLLM does not start, and that is refused.
 //
-// The two Blackwell fusions need tep_default (model.py:505-517): tensor parallelism above 1 with
-// replicated tokens -- no MegaMoE (moe_backend deep_gemm_mega_moe, not modelled), so no sequence
-// parallelism (:361-370); data parallelism 1, so no sequence-parallel MoE
-// (config/parallel.py:768-785); no batch invariance (VLLM_BATCH_INVARIANT, unset) -- on capability
-// 10 or above. The checkpoint's config states none of the muse_spark_tep_* overrides. Each MNNVL
-// workspace is then built only on capability family 10 with NVLink multicast
-// (_create_on_all_tp_ranks, mnnvl_fusions.py:32-58).
+// The two Blackwell fusions need use_tep_optimizations (model.py:565-581): tensor parallelism
+// above 1 with replicated tokens -- no MegaMoE (moe_backend deep_gemm_mega_moe, not modelled), so
+// no sequence parallelism (is_sequence_parallel_enabled, :395-405); data parallelism 1, so no
+// sequence-parallel MoE (config/parallel.py:990-1009); no batch invariance (VLLM_BATCH_INVARIANT,
+// unset) -- on capability 10 or above. Each MNNVL workspace is then built only on capability
+// family 10 with NVLink multicast (_create_on_all_tp_ranks, mnnvl_fusions.py:32-58).
 //
 // The fused finalize all-reduce also needs the expert-parallel combine to be the late all-reduce
-// of replicated tokens (_create_all_reduce, muse_moe_runner.py:200-216): expert parallelism over
+// of replicated tokens (_create_all_reduce, muse_moe_runner.py:225-266): expert parallelism over
 // exactly the tensor-parallel ranks (ep_size = tp x pcp x dp equals tp), data and prefill-context
 // parallelism 1, no all-to-all kernels and no sequence parallelism. Under expert parallelism the
 // experts are not tensor-sharded (FusedMoEParallelConfig.make sets tp_size 1), so no pre-norm
-// all-reduce is needed (needs_pre_norm_all_reduce, common/moe.py:114-119).
+// all-reduce is needed (needs_pre_norm_all_reduce, common/moe.py:151-156).
 //
 // The fused gather boundary also needs the model on one pipeline stage (fuse_across_layers,
-// model.py:1533); muse_spark_tep_fused_boundary defaults to true (:1589).
+// model.py:1745, read at :1800).
 func MuseSparkFusionsFor(headDim int, l MuseSparkLayout) (MuseSparkFusions, error) {
 	var f MuseSparkFusions
 	major := l.CapabilityMajor
@@ -147,7 +146,7 @@ func MuseSparkFusionsFor(headDim int, l MuseSparkLayout) (MuseSparkFusions, erro
 			"another part's attention-backend priority list is not ported (inference-sim/inference-sim#2438)", major)
 	}
 	if major == 9 && l.KVCacheDType == "nvfp4" {
-		return f, fmt.Errorf("lower: no attention backend vLLM v0.33.0 builds on compute capability 9 takes an NVFP4 KV cache " +
+		return f, fmt.Errorf("lower: no attention backend vLLM 3b3ffc97 builds on compute capability 9 takes an NVFP4 KV cache " +
 			"for Muse Spark's head size, so vLLM does not start (platforms/cuda.py get_valid_backends)")
 	}
 	tp, dp, pcp := atLeastOne(l.TP), atLeastOne(l.DP), atLeastOne(l.PCP)
@@ -159,7 +158,7 @@ func MuseSparkFusionsFor(headDim int, l MuseSparkLayout) (MuseSparkFusions, erro
 	if !tepDefault {
 		return f, nil
 	}
-	// shard_unpooler (model.py:521-523) and min_sharded_unpooler_tokens (:535-539).
+	// shard_unpooler (model.py:581) and min_sharded_unpooler_tokens (:593-597).
 	f.UnpoolerShardedMinTokens, f.UnpoolerShardedMaxTokens = 1, museShardedProjectionMaxTokens
 	if l.TPSpansNodes {
 		f.UnpoolerShardedMinTokens = museMultiNodeShardedUnpoolerMin
@@ -188,7 +187,7 @@ const (
 )
 
 // NodeLaunches is how many kernel launches one graph node makes in a step: as the cost model's
-// per-primitive table counts them (Graph), and as vLLM v0.33.0 launches them (Engine). A launch a
+// per-primitive table counts them (Graph), and as vLLM 3b3ffc97 launches them (Engine). A launch a
 // fused kernel makes is counted on the first node it replaces, and the nodes it absorbs launch
 // nothing of their own.
 type NodeLaunches struct {
@@ -211,49 +210,49 @@ type NodeLaunches struct {
 // A node a fusion leaves unfused is counted as the graph counts it, with two exceptions. The
 // post-expert norm never launches on its own: it runs inside the MoE finalize on every finalize
 // path an expert-parallel layer takes (CuTeDSL moe_finalize_with_rmsnorm on capability family 10,
-// the Triton fused_post_expert_finalize otherwise, muse_moe_runner.py:288-313). And the unfused
+// the Triton fused_post_expert_finalize otherwise, muse_moe_runner.py:314-338). And the unfused
 // gather, which the graph counts no launch for, is gather_columns: one all-gather and, for more
-// than one token, the copy its transpose needs (model.py:158-167). The unfused QK-norm and RoPE
+// than one token, the copy its transpose needs (model.py:182-191). The unfused QK-norm and RoPE
 // launches are not counted here (inference-sim/inference-sim#2438).
 func MuseSparkLayerLaunches(f MuseSparkFusions, tokens int, ep bool) []NodeLaunches {
 	out := make([]NodeLaunches, 0, 6)
 	if f.QKNormRopeKVInsert {
 		out = append(out,
-			NodeLaunches{museRoleQKNormRope, 1, 1, "fused_qk_norm_rope_kv_insert, model.py:1178-1189"},
-			NodeLaunches{"attention (cache write)", 1, 0, "k and v withheld from the attention layer, model.py:1235-1236"})
+			NodeLaunches{museRoleQKNormRope, 1, 1, "fused_qk_norm_rope_kv_insert, model.py:1311-1322"},
+			NodeLaunches{"attention (cache write)", 1, 0, "k and v withheld from the attention layer, model.py:1376-1378"})
 	} else {
 		out = append(out,
-			NodeLaunches{museRoleQKNormRope, 1, 1, "unfused QK-norm and RoPE, not counted (model.py:1198-1222, inference-sim/inference-sim#2438)"},
+			NodeLaunches{museRoleQKNormRope, 1, 1, "unfused QK-norm and RoPE, not counted (model.py:1333-1356, inference-sim/inference-sim#2438)"},
 			NodeLaunches{"attention (cache write)", 1, 1, "the backend's KV-cache update"})
 	}
 	if ep {
 		out = append(out, NodeLaunches{museRolePostExpertNorm, 1, 0,
-			"inside the MoE finalize, muse_moe_runner.py:288-313"})
+			"inside the MoE finalize, muse_moe_runner.py:314-338"})
 		if f.MoEFinalizeAllReduce(tokens) {
 			out = append(out, NodeLaunches{museRoleMoECombine, 1, 0,
-				"inside the finalize, moe_finalize_rmsnorm_allreduce, muse_moe_runner.py:252-274"})
+				"inside the finalize, moe_finalize_rmsnorm_allreduce, muse_moe_runner.py:276-298"})
 		} else {
 			out = append(out, NodeLaunches{museRoleMoECombine, 1, 1, "the separate combine all-reduce"})
 		}
 	}
 	gather := 0
-	why := "the unpooler is not sharded at this step size (shards_unpooler, model.py:638-644)"
+	why := "the unpooler is not sharded at this step size (shards_unpooler, model.py:716-721)"
 	switch {
 	case f.GatherDeferred(tokens):
-		why = "inside the next boundary, all_gather_gated_residual_next_rmsnorm, model.py:214-252"
+		why = "inside the next boundary, all_gather_gated_residual_next_rmsnorm, model.py:238-276"
 	case f.UnpoolerSharded(tokens):
 		gather = 1
 		if tokens > 1 {
 			gather = 2
 		}
-		why = "gather_columns before the boundary: an all-gather, and a copy above one token, model.py:158-167"
+		why = "gather_columns before the boundary: an all-gather, and a copy above one token, model.py:182-191"
 	}
 	out = append(out, NodeLaunches{"unpooler gather", 0, gather, why})
 	return out
 }
 
 // MuseSparkStepLaunchChange is the change, for a decode step of tokens, from the launches the
-// cost model's per-primitive table counts for graph g to those vLLM v0.33.0 makes, over the nodes
+// cost model's per-primitive table counts for graph g to those vLLM 3b3ffc97 makes, over the nodes
 // the three fusions decide (MuseSparkLayerLaunches), summed over every layer of the target stack.
 // It refuses a graph whose architecture is not Muse Spark's, or whose layers lack a node the
 // fusions act on.
