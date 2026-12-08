@@ -192,8 +192,8 @@ func TestSetConnectorRefusesWhatItDoesNotModel(t *testing.T) {
 // With several KV cache groups the connector sees every group's block ids: at admission
 // (update_state_after_alloc's KVCacheBlocks, AllocatedBlocks.Groups), and at finish through
 // request_finished_all_groups, after each sliding window freed its blocks below the window
-// (_connector_finished, vllm/v1/core/sched/scheduler.py:3368-3402@4ba787ec), each group clipped
-// to the blocks covering the computed tokens, a freed slot as the null block's id (0).
+// (_connector_finished, vllm/v1/core/sched/scheduler.py:3852-3910@3b3ffc97), each attention group
+// clipped to the blocks covering the computed tokens, a freed slot as the null block's id (0).
 func TestAnHMAConnectorSeesEveryGroupsBlocks(t *testing.T) {
 	s, err := New(Config{MaxNumSeqs: 4, MaxNumBatchedTokens: 64, BlockSize: 4, NumBlocks: 40, MaxModelLen: 128,
 		EnableChunkedPrefill: true, Policy: FCFS, EnablePrefixCaching: true, ReserveFullSequence: true,
@@ -236,5 +236,41 @@ func TestAnHMAConnectorSeesEveryGroupsBlocks(t *testing.T) {
 	}
 	if c.groups[1][3] == 0 {
 		t.Errorf("the window's last block was freed: %v", c.groups[1])
+	}
+}
+
+// get_block_ids_for_computed_tokens clips only attention groups to the computed tokens; a Mamba
+// group's block ids, its speculative and checkpoint blocks among them, reach the connector whole
+// (vllm/v1/core/kv_cache_manager.py:812-829@3b3ffc97).
+func TestAnHMAConnectorSeesAMambaGroupUnclipped(t *testing.T) {
+	s, err := New(Config{MaxNumSeqs: 4, MaxNumBatchedTokens: 64, BlockSize: 4, NumBlocks: 80, MaxModelLen: 128,
+		EnableChunkedPrefill: true, Policy: FCFS, EnablePrefixCaching: true, KVTransfer: true,
+		KVGroups: []kv.Group{{Kind: kv.FullAttention},
+			{Kind: kv.Mamba, MambaCacheMode: "align", MambaSpeculativeBlocks: 2, MambaCheckpointBlocks: 1}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := &loadingHMA{hmaConnector{caps: Capabilities{HybridGroups: true, MambaGroups: true}}}
+	if err := s.SetConnector(c, ConnectorConfig{}); err != nil {
+		t.Fatal(err)
+	}
+	prompt := make([]int64, 10)
+	for i := range prompt {
+		prompt[i] = int64(200 + i)
+	}
+	if err := s.Add(&Request{ID: "a", Prompt: prompt, MaxTokens: 4, EOS: eosToken}); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		s.Update(s.Schedule(), map[string][]int64{"a": {7}})
+	}
+	held := len(s.KV.GroupBlocks(1, "a"))
+	computed := s.requests["a"].NumComputed
+	if held <= cdiv(computed, 4) {
+		t.Fatalf("the Mamba group holds %d blocks for %d computed tokens; the case needs more than the computed cover", held, computed)
+	}
+	s.Abort([]string{"a"})
+	if len(c.groups) != 2 || len(c.groups[0]) != cdiv(computed, 4) || len(c.groups[1]) != held {
+		t.Errorf("block ids %v: want full attention clipped to %d, the Mamba group whole (%d)", c.groups, cdiv(computed, 4), held)
 	}
 }

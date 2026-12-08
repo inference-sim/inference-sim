@@ -73,7 +73,7 @@ type Config struct {
 	// BlockSize x DCP tokens, and the scheduler and hash block sizes follow (kv.Options.DCP). 0 and
 	// 1 are off.
 	DCP int
-	// MaxConcurrentBatches is max_concurrent_batches (vllm/config/vllm.py:577-588@5df63a72);
+	// MaxConcurrentBatches is max_concurrent_batches (vllm/config/vllm.py:659-666@3b3ffc97);
 	// 0 means 1, this scheduler's synchronous case.
 	MaxConcurrentBatches int
 	// Async selects vLLM's AsyncScheduler (vllm/v1/core/sched/async_scheduler.py:14), which
@@ -156,6 +156,9 @@ type Request struct {
 	// Placeholders is num_output_placeholders: tokens scheduled to be sampled whose output
 	// has not returned yet (async scheduling only).
 	Placeholders int
+	// placeholderSteps is num_output_placeholder_steps (vllm/v1/request.py:176@3b3ffc97): the
+	// in-flight steps that added placeholders.
+	placeholderSteps int
 	// gone is set when the scheduler drops the request from its table (freeBlocks).
 	gone bool
 	// numStale is num_stale_output_tokens: the in-flight tokens a preemption made stale,
@@ -188,7 +191,7 @@ func (r *Request) numTokensWithSpec() int { return r.NumTokens() + len(r.SpecTok
 // block's extra keys from kv.BlockKeys.ExtraFor, as kv.BlockHashes keys them. It reads only
 // the new blocks' tokens, so a decode step costs one block, not the whole context.
 //
-// With lookahead L > 0 (num_hash_lookahead_tokens, vllm/config/vllm.py:678-692@4ba787ec) a
+// With lookahead L > 0 (num_hash_lookahead_tokens, vllm/config/vllm.py:757-766@3b3ffc97) a
 // block's hash also covers the L tokens after it, so it is emitted only once they exist
 // (get_request_block_hasher, vllm/v1/core/kv_cache_utils.py:1013-1099@3b3ffc97).
 func (r *Request) updateHashes(blockSize, lookahead int) {
@@ -240,7 +243,7 @@ type Output struct {
 	// PrefixHit is the locally cached tokens of each request whose admission took a prefix
 	// lookup this step: a request admitted to run, and one parked on an asynchronous KV load
 	// (WAITING_FOR_REMOTE_KVS), which is admitted to the KV cache at this step and runs in a
-	// later one (scheduler.py:1251-1257, 1496-1534@4ba787ec). Only the first is in NewIDs.
+	// later one (scheduler.py:1336-1343, 1636-1670@3b3ffc97). Only the first is in NewIDs.
 	PrefixHit map[string]int
 	// PrefixExternal is num_external_computed_tokens of each such request: the tokens the KV
 	// connector supplies beyond the local hit (scheduler.py:1336-1342@3b3ffc97). It is set, even
@@ -282,7 +285,7 @@ type Scheduler struct {
 	// hashLookahead is num_hash_lookahead_tokens: the tokens after each block its hash covers.
 	hashLookahead int
 	KV            *kv.Manager
-	// mamba is the aligned split's state (scheduler.py:375-410@5df63a72).
+	// mamba is the aligned split's state (scheduler.py:461-499@3b3ffc97).
 	mamba    *MambaSplit
 	requests map[string]*Request
 	running  []*Request
@@ -351,16 +354,15 @@ func New(cfg Config) (*Scheduler, error) {
 	if err := kv.CheckRetention(cfg.KVGroups, cfg.RetentionInterval); err != nil {
 		return nil, err
 	}
-	// VllmConfig._set_max_num_scheduled_tokens (vllm/config/vllm.py:2368-2396@4ba787ec) refuses a
+	// VllmConfig._set_max_num_scheduled_tokens (vllm/config/vllm.py:2556-2585@3b3ffc97) refuses a
 	// budget no larger than num_lookahead_tokens, which is at least every method's draft slots
-	// and covers the DFlash/DSpark draft pass's query rows. v0.32.0 compared the draft slots
-	// (vllm/config/vllm.py:2285-2290@5df63a72).
+	// and covers the DFlash/DSpark draft pass's query rows.
 	if cfg.Spec.NumTokens > 0 && cfg.MaxNumBatchedTokens <= cfg.Spec.Lookahead {
 		return nil, fmt.Errorf("sched: max_num_batched_tokens %d leaves no room beside %d lookahead tokens "+
 			"(vllm/config/vllm.py:2557-2563@3b3ffc97)", cfg.MaxNumBatchedTokens, cfg.Spec.Lookahead)
 	}
 	// Then DFlash and DSpark lower max_num_active_seqs to the requests whose draft pass fits in
-	// max_num_batched_tokens, num_lookahead_tokens query rows each (:2377-2396@4ba787ec).
+	// max_num_batched_tokens, num_lookahead_tokens query rows each (max_num_draft_seqs, :2565-2585@3b3ffc97).
 	if cfg.Spec.DraftQueryPass && cfg.Spec.Lookahead > 0 {
 		active := cfg.MaxNumActiveSeqs
 		if active == 0 {
@@ -496,8 +498,14 @@ func (s *Scheduler) SetConnector(c Connector, conf ConnectorConfig) error {
 	if b, ok := c.(BoundaryStateReader); ok && b.ReadsBoundaryStates() {
 		s.KV.OfferBoundaryStates()
 	}
-	// defer_block_free and requires_kv_delivery (scheduler.py:184-194@5df63a72).
-	s.deferBlockFree = max(s.cfg.MaxConcurrentBatches, 1) > 1 && conf.Consumer
+	// defer_block_free and requires_kv_delivery (vllm/v1/core/sched/scheduler.py:208-224@3b3ffc97):
+	// with several batches in flight a connector that receives KV, or loads it unordered, defers
+	// freeing blocks (has_unordered_loads, vLLM commit eebc0751f7, vLLM PR 69905).
+	unordered := false
+	if u, ok := c.(UnorderedLoads); ok {
+		unordered = u.HasUnorderedLoads()
+	}
+	s.deferBlockFree = max(s.cfg.MaxConcurrentBatches, 1) > 1 && (conf.Consumer || unordered)
 	s.requiresKVDelivery = conf.Producer
 	if d, ok := c.(KVDelivery); ok {
 		s.requiresKVDelivery = d.RequiresKVDelivery()
@@ -662,11 +670,11 @@ func (s *Scheduler) ScheduleThrottled(throttle bool) Output {
 	draftSlots := s.cfg.Spec.DraftSlots
 	k := s.cfg.Spec.NumTokens
 	prefillScheduled := false
-	// drafts_needed (scheduler.py:731-734@4ba787ec): whether a request this step schedules can
-	// use the drafts proposed after it. It stays set if that request is preempted later in the
-	// step. It starts as not can_skip_drafts: only a drafter with its own forward pass, on the V2
-	// model runner, skips (:316-321).
-	canSkipDrafts := s.cfg.Spec.Lookahead > 0 && s.cfg.UseV2ModelRunner
+	// drafts_needed (vllm/v1/core/sched/scheduler.py:787-789@3b3ffc97): whether a request this
+	// step schedules can use the drafts proposed after it. It stays set if that request is
+	// preempted later in the step. It starts as not can_skip_drafts: only a drafter with its own
+	// forward pass, which reserves lookahead slots, skips (:367-370@3b3ffc97).
+	canSkipDrafts := s.cfg.Spec.Lookahead > 0
 	draftsNeeded := !canSkipDrafts
 
 	// The long-prefill cap applies only with chunked prefill on, and is waived when one
@@ -772,7 +780,7 @@ func (s *Scheduler) ScheduleThrottled(throttle bool) Output {
 				// The request was the lowest-priority running one and preempted itself. The
 				// requests after it have higher priority and may fit in the blocks it just freed;
 				// it left s.running, so reqIndex already names the next one
-				// (vllm/v1/core/sched/scheduler.py:1021-1030@3b3ffc97). v0.32.0 stopped here.
+				// (vllm/v1/core/sched/scheduler.py:1020-1030@3b3ffc97).
 				continue
 			}
 			break
@@ -799,8 +807,7 @@ func (s *Scheduler) ScheduleThrottled(throttle bool) Output {
 	}
 
 	// The LoRAs every running request holds, scheduled this step or not: one left out of this
-	// step can join a later batch (vllm/v1/core/sched/scheduler.py:1089-1098@3b3ffc97; v0.32.0
-	// counted only the scheduled ones).
+	// step can join a later batch (vllm/v1/core/sched/scheduler.py:1089-1098@3b3ffc97).
 	scheduledLoRAs := map[int]bool{}
 	if s.cfg.MaxLoRAs > 0 {
 		for _, r := range s.running {
@@ -939,9 +946,9 @@ func (s *Scheduler) ScheduleThrottled(throttle bool) Output {
 				}
 				numNew = s.reservePrefillLookahead(r, numComputed, numNew)
 				if numNew <= 0 {
-					// v0.33.0 requeues a request the lookahead leaves nothing to schedule, so it does not
-					// stall the requests behind it (vLLM #59030,
-					// vllm/v1/core/sched/scheduler.py:1394-1398@4ba787ec); v0.32.0 stopped here.
+					// A request the lookahead leaves nothing to schedule is requeued, so it does not
+					// stall the requests behind it (vllm/v1/core/sched/scheduler.py:1512-1526@3b3ffc97;
+					// the encoder-cache release there has no counterpart: no encoder inputs here).
 					skip(q)
 					continue
 				}
@@ -1068,6 +1075,7 @@ func (s *Scheduler) ScheduleThrottled(throttle bool) Output {
 			// step samples, and the drafts it verifies, are placeholders until the output
 			// returns.
 			r.Placeholders += 1 + len(out.SpecDecode[id])
+			r.placeholderSteps++ // async_scheduler.py:48@3b3ffc97
 			// The next step's drafts are num_spec_tokens_to_schedule placeholders (:28-31,
 			// :48-50): the worker proposes the real ones itself, and EngineCore.post_step
 			// never calls update_draft_token_ids under async scheduling
@@ -1097,8 +1105,14 @@ func (s *Scheduler) ScheduleThrottled(throttle bool) Output {
 // needsNoMoreSteps is _needs_no_more_steps (scheduler.py:3637-3647@3b3ffc97): under async
 // scheduling, the steps in flight already reach max_tokens even if every draft is rejected.
 func (r *Request) needsNoMoreSteps() bool {
-	return r.Placeholders > 0 && r.NumComputed+2-r.Placeholders >= len(r.Prompt)+r.MaxTokens
+	return r.Placeholders > 0 && r.NumComputed+1+r.minInFlightOutput()-r.Placeholders >= len(r.Prompt)+r.MaxTokens
 }
+
+// minInFlightOutput is _min_in_flight_output_tokens (vllm/v1/core/sched/scheduler.py:590-595@3b3ffc97):
+// the output tokens the in-flight steps add even if every draft is rejected, one a step and at
+// least one. num_sampled_tokens_per_step is 1: it is 0 only for pooling and diffusion models
+// (:171-178@3b3ffc97), which this scheduler does not run.
+func (r *Request) minInFlightOutput() int { return max(1, r.placeholderSteps) }
 
 // hasDecodeAwaitingCadence is _has_decode_awaiting_cadence (scheduler.py:3649-3655@3b3ffc97): a
 // running request still needs a decode but waits for its next_decode_eligible_step.
@@ -1115,7 +1129,7 @@ func (s *Scheduler) hasDecodeAwaitingCadence() bool {
 // schedules another step now rather than wait for one in flight.
 func (s *Scheduler) ShouldSchedule() bool { return s.idleStep == 0 && s.HasRequests() }
 
-// draftsUnused is Scheduler._drafts_unused (vllm/v1/core/sched/scheduler.py:502-544@4ba787ec):
+// draftsUnused is Scheduler._drafts_unused (vllm/v1/core/sched/scheduler.py:547-588@3b3ffc97):
 // whether the drafts proposed for r after a step that runs numNew tokens from computed are sure
 // to go unused. They are when the step is a non-final prefill chunk, which samples nothing, or
 // when it samples r's last output token: drafts may all be rejected, so only the output tokens
@@ -1127,8 +1141,8 @@ func draftsUnused(r *Request, computed, numNew int) bool {
 	}
 	minOutput := len(r.Output) + 1
 	if r.Placeholders > 0 {
-		// Async scheduling: a step that samples is still in flight and adds one more.
-		minOutput++
+		// Async scheduling: steps that sample are still in flight.
+		minOutput += r.minInFlightOutput()
 	}
 	return minOutput >= r.MaxTokens
 }
@@ -1204,6 +1218,7 @@ func (s *Scheduler) preempt(r *Request) {
 	r.dropStale = s.requiresKVDelivery || (r.dropStale && r.numStale > 0)
 	r.numStale = r.numInFlight
 	r.Placeholders = 0
+	r.placeholderSteps = 0 // scheduler.py:1993-1994@3b3ffc97
 	r.NumPreemptions++
 	delete(s.inflight, r)
 	s.waiting.prepend(r)
@@ -1282,6 +1297,11 @@ func (s *Scheduler) update(out Output, tokensOf func(i int, id string) []int64, 
 			continue
 		}
 		toks := tokensOf(i, id)
+		if !stale && r.placeholderSteps > 0 && (len(toks) > 0 || len(out.SpecDecode[id]) > 0) {
+			// Not a prefill chunk, so this step added placeholders
+			// (vllm/v1/core/sched/scheduler.py:2654-2658@3b3ffc97).
+			r.placeholderSteps--
+		}
 		if drafts := out.SpecDecode[id]; len(drafts) > 0 && len(toks) > 0 && !stale {
 			// A stale rejection count predates the preemption's rollback (:2118-2128).
 			rejected := len(drafts) - max(len(toks)-1, 0)
@@ -1314,8 +1334,8 @@ func (s *Scheduler) update(out Output, tokensOf func(i int, id string) []int64, 
 				break
 			}
 		}
-		// Scheduler._update_request_with_output (vllm/v1/core/sched/scheduler.py:3187-3213@3b3ffc97),
-		// which v0.33.0 moved here from AsyncScheduler: a stop trims the tokens after it and
+		// Scheduler._update_request_with_output (vllm/v1/core/sched/scheduler.py:3187-3213@3b3ffc97):
+		// a stop trims the tokens after it and
 		// uncounts them from num_computed_tokens, so a resumable request resumes from what it
 		// kept; every returned token, trimmed or not, resolves its placeholder; stale output
 		// changes neither.
@@ -1328,9 +1348,12 @@ func (s *Scheduler) update(out Output, tokensOf func(i int, id string) []int64, 
 			}
 		}
 		// update_from_output then caches the blocks the now-known tokens fill, for a request
-		// that was running and had output placeholders, or whenever speculative decoding is on,
-		// up to what is computed and no longer in flight (:2401-2415).
-		if !stale && running && (hadPlaceholders || s.cfg.Spec.NumTokens > 0) {
+		// that was running and had output placeholders, whenever speculative decoding is on, or
+		// for a synchronous Mamba model with prefix caching, which publishes the checkpoints the
+		// output finalizes (vLLM commit 750cad1973, vLLM PR 55688), up to what is computed and no
+		// longer in flight (vllm/v1/core/sched/scheduler.py:2711-2734@3b3ffc97).
+		syncMamba := s.mamba.Needed() && !s.cfg.Async
+		if !stale && running && (hadPlaceholders || s.cfg.Spec.NumTokens > 0 || syncMamba) {
 			s.KV.CacheUpTo(r.ID, r.hashes, r.NumComputed-r.numInFlight, s.run(r))
 		}
 		if !stop {

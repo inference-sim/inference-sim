@@ -43,7 +43,7 @@ type Deferrer interface {
 }
 
 // StepOutput is the part of a step's SchedulerOutput a connector reads (vllm/v1/core/sched/
-// output.py:229-292@5df63a72).
+// output.py:245-367@3b3ffc97).
 type StepOutput struct {
 	// Scheduled is num_scheduled_tokens; Order its insertion order (Output.Order).
 	Scheduled map[string]int
