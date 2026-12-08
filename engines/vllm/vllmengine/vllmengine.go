@@ -701,7 +701,7 @@ func (p pool) complete(given yaml.Node) yaml.Node {
 		// window. A stated count, and a stated auto, are never replaced.
 		setIfAbsent(&block, "max_model_len", fmt.Sprint(p.maxModelLen))
 	}
-	if p.kvBytes > 0 && !(statedBlocks && p.resolved.DraftKVPool) {
+	if p.kvBytes > 0 && (!statedBlocks || !p.resolved.DraftKVPool) {
 		// The memory the pool's blocks were sized from, for vLLM's start-up check's message. A
 		// caller's own num_gpu_blocks beside --draft-kv-pool is the shared pool's as stated
 		// (num_gpu_blocks_override), which no memory figure re-plans (core/vllm draftPool).
