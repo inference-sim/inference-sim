@@ -22,7 +22,7 @@ import (
 // but only as a side effect of the expert group -- ExpertParallelWidth widens with pcp --
 // so a wider PCP sharded more experts and paid a wider all-to-all. The sharding PCP is
 // NAMED for -- "Number of ranks that split prefill sequence computation"
-// (vllm/config/parallel.py:131-133 at v0.31.0) -- was not credited at all, so a PCP
+// (vllm/config/parallel.py:256-258@3b3ffc97) -- was not credited at all, so a PCP
 // deployment's prefill was priced as whole work on every rank. The error is one-sided and
 // the opposite of DCP's: prefill was OVERSTATED.
 //
@@ -54,7 +54,7 @@ func pcpKernel(t testing.TB, fixture string, pcp int) *Kernel {
 // pcp AND the nodes to hold it.
 //
 // PCP EXPANDS THE WORLD SIZE. vLLM's ParallelConfig sets world_size = pp * tp * pcp
-// (vllm/config/parallel.py:899-903 at v0.31.0) -- DCP reuses ranks, PCP adds them -- so a
+// (vllm/config/parallel.py:1222-1226@3b3ffc97) -- DCP reuses ranks, PCP adds them -- so a
 // tp=8 fixture on one 8-GPU node at pcp=2 needs sixteen GPUs. An earlier form of this
 // helper set the width alone and priced exactly that sixteen-rank layout on eight GPUs,
 // which the engine cannot start; blis-schemas v0.2.2 refuses it ("needs 16 GPUs (pp 1 x
@@ -198,7 +198,7 @@ func TestPCPAddsAKVGatherOnPrefillOnly(t *testing.T) {
 // group across nodes, and to NVLink otherwise.
 //
 // vLLM lays ranks out with the tensor-parallel axis innermost, so a PCP group's members are
-// tp ranks apart (vllm/distributed/parallel_state.py:2054-2060, :2155-2160 at v0.31.0). On
+// tp ranks apart (vllm/distributed/parallel_state.py:2206-2212, :2333-2338@3b3ffc97). On
 // 8-GPU nodes: tp=8, pcp=2 puts one member on each of two nodes, every hop crossing; tp=4,
 // pcp=2 and tp=2, pcp=4 fit one node. Only the gather moves between the two -- a decode
 // step has none, and the tensor-parallel group stays on a node in all three layouts -- so
@@ -237,7 +237,7 @@ func TestThePCPGatherCrossesTheFabricExactlyWhenItsGroupDoes(t *testing.T) {
 //
 // The gather is also scoped to KV-holding layers in the code (it divides the KV figure by
 // the KV-holding layer count and skips a layer with no attention). That half is not
-// exercised here because no admissible deployment can see it: at v0.31.0 every stack with a
+// exercised here because no admissible deployment can see it: at the pin every stack with a
 // cache-free layer has a recurrent mixer, and no recurrent backend supports PCP, so the
 // engine refuses those layouts and New refuses them too (see TestPCPRunsOnlyOnLatentStacks).
 // An earlier form of this test exercised it on Nemotron-3-Ultra, a Mamba hybrid, which
@@ -270,9 +270,9 @@ func TestThePCPGatherIsScopedToPrefillTokens(t *testing.T) {
 	}
 }
 
-// PCP runs only on a stack whose every layer's backend supports it, which at v0.31.0 is a
-// stack of latent attention alone (vllm/v1/worker/cp_utils.py:35-38; backend.py:843, :1048,
-// :230-235). New refuses the rest rather than pricing a layout the engine does not start,
+// PCP runs only on a stack whose every layer's backend supports it, which at the pin is a
+// stack of latent attention alone (vllm/v1/worker/cp_utils.py:31-36@3b3ffc97;
+// vllm/v1/attention/backend.py:833, :1065, :248-253@3b3ffc97). New refuses the rest rather than pricing a layout the engine does not start,
 // and admits the latent stacks. PCP with DCP narrows it further, to DSA sparse-MLA layers;
 // TestNewRefusesTheContextParallelLayoutsTheEngineRefuses covers that.
 func TestPCPRunsOnlyOnLatentStacks(t *testing.T) {
@@ -302,12 +302,12 @@ func TestPCPRunsOnlyOnLatentStacks(t *testing.T) {
 // The expert group spans the prefill-context ranks as well as the tensor- and data-parallel
 // ones: vLLM builds it over all three axes together, `data_parallel_size *
 // prefill_context_model_parallel_size * tensor_model_parallel_size`
-// (vllm/distributed/parallel_state.py:2212-2220 at v0.31.0).
+// (vllm/distributed/parallel_state.py:2404-2412@3b3ffc97).
 //
 // THE CASE THAT SEPARATES THE TWO FORMULAS is dp > 1 AND pcp > 1. blis-schemas v0.2.0
 // computed tp * max(dp, pcp), which agrees with the product whenever one of dp and pcp is
 // one -- every layout that version admitted -- and is a factor of min(dp, pcp) narrow once
-// both exceed one, which v0.31.0 runs ("DP 4 x PCP 8 is an expert group of 32, not 8", in
+// both exceed one, which vLLM runs ("DP 4 x PCP 8 is an expert group of 32, not 8", in
 // v0.2.2's own changelog). So the grid below includes that corner, and a regression to the
 // max would fail exactly there.
 //
@@ -397,8 +397,8 @@ func TestTheStepTokenCountStillCountsARequestTheLoopSkips(t *testing.T) {
 }
 
 // THE PCP GATHER CROSSES AT THE MODEL DTYPE. It runs before the cache write quantizes
-// (vllm/model_executor/layers/attention/mla_attention.py:781-800 at v0.31.0; on a DSA
-// layer, vllm/models/deepseek_v32/attention.py:511-529), so an fp8
+// (vllm/model_executor/layers/attention/mla_attention.py:934-953@3b3ffc97; on a DSA
+// layer, vllm/models/deepseek_v32/attention.py:605-623@3b3ffc97), so an fp8
 // cache must not change what a prefill step's gather costs.
 func TestThePCPGatherIgnoresTheCacheDType(t *testing.T) {
 	prefill := decodeBatch(1, 4096, 4096)

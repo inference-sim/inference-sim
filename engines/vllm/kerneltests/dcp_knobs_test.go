@@ -20,7 +20,7 @@ import (
 
 // The three decode-context-parallel engine knobs blis-schemas v0.2.2 made expressible --
 // dcp_comm_backend, dcp_q_replicate, cp_kv_cache_interleave_size -- priced the way vLLM
-// v0.31.0 runs them. resolve.ResolveDecodeContext and dcpDecodeCollectives carry the
+// runs them. resolve.ResolveDecodeContext and dcpDecodeCollectives carry the
 // citations; these pin the behaviour.
 
 // dcpVariant is a committed fixture with one pool's DCP, PCP, TP and node count set, and
@@ -161,7 +161,7 @@ func TestUnderPCPTheCombineIsAnLSEGatherAndAnAllReduce(t *testing.T) {
 // THE QUERY GATHER UNDER PCP. With prefill-context parallelism on, a DSA layer -- the only
 // kind that runs PCP with DCP -- gathers its query over the tensor-parallel group only when
 // the decode-context group spans the whole tp x pcp block, and not at all when it spans the
-// PCP axis alone (vllm/models/deepseek_v32/attention.py:560-563 at v0.31.0).
+// PCP axis alone (vllm/models/deepseek_v32/attention.py:668-671@3b3ffc97).
 //
 // Asked the same way: at tp=2 the tensor-parallel all-gather is the 2-rank one, and the
 // decode-context group is 4 or 8 ranks wide, so inflating the 2-rank all-gather floor moves
@@ -295,7 +295,7 @@ func TestAStatedBackendTheReleaseCouldNotCheckIsDisclosed(t *testing.T) {
 }
 
 // a2a is refused alongside PCP: "MRV2 PCP + DCP requires dcp_comm_backend='ag_rs'"
-// (vllm/v1/worker/gpu/pcp_manager.py:188-194 at v0.31.0).
+// (vllm/v1/worker/gpu/pcp_manager.py:216-222@3b3ffc97).
 func TestA2AIsRefusedAlongsidePCP(t *testing.T) {
 	if _, err := dcpVariant(t, dcpSparseFixture, 2, 4, 4, withBackend("a2a")); err == nil {
 		t.Error("a2a with pcp=4, dcp=4 was priced; the engine refuses it")
@@ -309,7 +309,7 @@ func TestA2AIsRefusedAlongsidePCP(t *testing.T) {
 // the engine ignores it.
 //
 // It takes effect only on a latent layer with dcp > 1 and pcp <= 1
-// (vllm/model_executor/models/deepseek_v2.py:1072-1076 at v0.31.0); there it costs a
+// (vllm/model_executor/models/deepseek_v2.py:1012-1016@3b3ffc97); there it costs a
 // projection built over tp/dcp ranks instead of tp (linear.py:632-659), which this kernel
 // does not price, so it refuses rather than crediting the skipped gather alone. Everywhere
 // else the request changes nothing and must change nothing here.
@@ -351,7 +351,7 @@ func TestAReplicatedQueryIsRefusedOnlyWhereItWouldTakeEffect(t *testing.T) {
 
 // THE STRIPE. cp_kv_cache_interleave_size sets how many consecutive tokens a rank holds,
 // and the slowest rank binds, so a coarse stripe makes a short context's read land on one
-// rank (vllm/v1/attention/backends/utils.py:1143-1156 at v0.31.0).
+// rank (vllm/v1/attention/backends/utils.py:1277-1290@3b3ffc97).
 //
 // At a 100-token context over 8 ranks the slowest rank holds 13 tokens at a stripe of 1 and
 // 64 at a stripe of 64, so a decode read must cost more; at a context that is a multiple of
@@ -384,12 +384,13 @@ func TestTheInterleaveSetsTheSlowestRanksShareOfTheRead(t *testing.T) {
 	}
 }
 
-// UNDER NIXL AN UNSTATED STRIPE IS THE BLOCK SIZE. v0.31.0 pins an unstated
-// cp_kv_cache_interleave_size to the local block size when NixlConnector is configured, and
-// honours a stated one; any other connector leaves the default of 1. vLLM looks inside a
-// MultiConnector for a NIXL child (vllm/config/kv_transfer.py:156-163), but a deployment does
-// not name its children, so the answer is unknown and the kernel refuses rather than guess
-// (vllm/config/vllm.py:3333-3378).
+// UNDER NIXL AN UNSTATED STRIPE IS THE BLOCK SIZE. vLLM pins an unstated
+// cp_kv_cache_interleave_size to the local block size when a NIXL pull connector is configured,
+// and honours a stated one; any other connector BLIS models leaves the default of 1 (MoRIIO, which
+// also pins it, is not one). vLLM looks inside a MultiConnector for a NIXL child
+// (has_connector, vllm/config/kv_transfer.py:208-219@3b3ffc97), but a deployment does not name its
+// children, so the answer is unknown and the kernel refuses rather than guess
+// (adjust_dcp_kv_cache_interleave_size, vllm/config/vllm.py:3777-3840@3b3ffc97).
 //
 // Priced on the decode pool of a disaggregated deployment, which is the case the pin exists
 // for: a decode pool sharding its cache while NIXL moves blocks in from prefill.
@@ -449,7 +450,7 @@ func TestUnderNIXLAnUnstatedInterleaveIsTheBlockSize(t *testing.T) {
 
 // A STATED STRIPE MUST FIT THE BLOCK. Under DCP the engine asserts the interleave is no larger
 // than the block and divides it, under every connector: vLLM at 3b3ffc97 validates after
-// it resolves an unstated size from NIXL, where v0.31.0 skipped the assert under NIXL
+// it resolves an unstated size from NIXL, where an earlier release skipped the assert under NIXL
 // (VllmConfig.validate_block_size, vllm/config/vllm.py:3842-3860@3b3ffc97). On the disaggregated decode
 // pool at block 64: 32 and 64 start, 48 and 128 do not, under NIXL too, and under a MultiConnector
 // -- whose NIXL child a deployment cannot name -- a misfit is refused rather than guessed. Against a
@@ -483,7 +484,7 @@ func TestAStatedInterleaveMustFitTheBlock(t *testing.T) {
 		{"MooncakeConnector", 64, 128, false},
 		// The head asserts the fit after the NIXL resolution, which only an unstated size takes, so a
 		// stated misfit is refused under NIXL too (VllmConfig.validate_block_size runs after
-		// adjust_dcp_kv_cache_interleave_size, vllm/config/vllm.py:3842-3860@3b3ffc97); v0.31.0 skipped it.
+		// adjust_dcp_kv_cache_interleave_size, vllm/config/vllm.py:3842-3860@3b3ffc97); an earlier release skipped it.
 		{"NixlConnector", 64, 128, false},
 		{"MultiConnector", 64, 128, false},
 		{"MooncakeConnector", 0, 128, false},
@@ -515,7 +516,7 @@ func TestAStatedInterleaveMustFitTheBlock(t *testing.T) {
 // A FULL-ATTENTION DCP LAYER COMBINES EVERY QUERY ROW WHEN ANY REQUEST READS CONTEXT.
 // FlashAttention runs one context pass over the whole step's queries -- gathering them all
 // and combining every row -- and skips it when no request has cached context
-// (vllm/v1/attention/backends/flash_attn.py:1591-1686 at v0.31.0). So beside decode rows a
+// (vllm/v1/attention/backends/flash_attn.py:1657-1752@3b3ffc97). So beside decode rows a
 // prefill's tokens join the combine; on a step of fresh prefills nothing is combined at all.
 func TestAFullAttentionDCPLayerCombinesEveryRowWhenContextIsRead(t *testing.T) {
 	const fixture = "minimax-m25-h200-tp8.yaml" // gqa
