@@ -909,9 +909,11 @@ case "$*" in
     last=""; case "$*" in *"--input -"*) last=$(tail -n 1 "$FAKE_DIR/inputs");; esac
     if [ -n "$FAKE_REFUSE_LINE" ] && case "$last" in *'"comments": [{'*) true;; *) false;; esac; then
       echo "gh: Pull request review thread line must be part of the diff (HTTP 422)" >&2; exit 1; fi
-    if [ -n "$FAKE_REFUSE_APPROVE" ] && case "$*|$last" in *event=APPROVE*|*'"event": "APPROVE"'*) true;; *) false;; esac; then
+    case "$last" in *'"event": "APPROVE"'*) echo "APPROVE-PAYLOAD" >> "$FAKE_DIR/calls";; esac
+    if [ -n "$FAKE_REFUSE_APPROVE" ] && case "$last" in *'"event": "APPROVE"'*) true;; *) false;; esac; then
       echo "gh: $FAKE_REFUSE_APPROVE (HTTP 422)" >&2; exit 1; fi
     echo '{"id": 9}';;
+  *"/reviews?per_page"*) echo "${FAKE_MY_REVIEWS:-[[]]}";;
   *--paginate*) echo '[[]]';;
   *"/comments"*) echo '{"id": 5}';;
   *) echo '{}';;
@@ -1026,8 +1028,27 @@ func TestAutoReview_ApprovalNamesTheReviewedCommit(t *testing.T) {
 		t.Fatalf("post.py exit %d: %s", code, out)
 	}
 	calls := readFileOrFail(t, filepath.Join(dir, "calls"))
-	if !strings.Contains(calls, "commit_id=h1") || !strings.Contains(calls, "event=APPROVE") {
-		t.Errorf("the approval does not name the reviewed commit:\n%s", calls)
+	inputs := readFileOrFail(t, filepath.Join(dir, "inputs"))
+	rs := reviews(t, inputs)
+	if len(rs) != 1 || rs[0]["commit_id"] != "h1" || rs[0]["event"] != "APPROVE" {
+		t.Fatalf("the approval does not name the reviewed commit:\n%s\n%s", inputs, calls)
+	}
+	// A check round's approval is the combined review too: the Result line and the findings list.
+	body := rs[0]["body"].(string)
+	if !strings.HasPrefix(body, "**Result:** no open findings; 1 finding on this PR, all closed.") ||
+		!strings.Contains(body, "**Findings on this PR** (1)") {
+		t.Errorf("a check round's approval lacks the Result line or the findings list:\n%s", body)
+	}
+	// Refused, it posts the same review as a comment that says why.
+	refuseDir, refuseEnv := fakeGh(t, "h1", 0)
+	refuseEnv = append(refuseEnv, `FAKE_CI=[{"__typename":"CheckRun","status":"COMPLETED","conclusion":"SUCCESS","workflowName":"CI"}]`,
+		"FAKE_REFUSE_APPROVE=GitHub Actions is not permitted to approve pull requests.")
+	if out, code := runWith(t, refuseEnv, "auto_review/post.py", "--repo", "o/r", "--pr", "1", "--ar", ar, "--run-url", "u"); code != 0 {
+		t.Fatalf("post.py exit %d: %s", code, out)
+	}
+	rs = reviews(t, readFileOrFail(t, filepath.Join(refuseDir, "inputs")))
+	if len(rs) != 2 || rs[1]["event"] != "COMMENT" || !strings.Contains(rs[1]["body"].(string), "**Approval:** could not approve:") {
+		t.Errorf("a refused check-round approval did not post a comment saying why: %v", rs)
 	}
 }
 
@@ -1077,7 +1098,7 @@ func TestAutoReview_RoundLimitDoesNotApprovePastAReview(t *testing.T) {
 	if out, code := runWith(t, env, "auto_review/post.py", "--repo", "o/r", "--pr", "1", "--ar", ar, "--run-url", "u"); code != 0 {
 		t.Fatalf("post.py exit %d: %s", code, out)
 	}
-	if calls := readFileOrFail(t, filepath.Join(dir, "calls")); strings.Contains(calls, "event=APPROVE") {
+	if calls := readFileOrFail(t, filepath.Join(dir, "calls")); strings.Contains(calls, "APPROVE-PAYLOAD") {
 		t.Errorf("the pause approved past an unread review:\n%s", calls)
 	}
 }
@@ -1774,7 +1795,7 @@ func TestAutoReview_PostRecordsEachPart(t *testing.T) {
 	if code != 0 || st["rounds"].(float64) != 2 || st["sweep"].(map[string]any)["left"].(float64) != 2 {
 		t.Errorf("after a part with 2 files left: exit %d, rounds %v, sweep %v; want rounds 2 and 2 left", code, st["rounds"], st["sweep"])
 	}
-	if strings.Contains(calls, "workflow run") || strings.Contains(calls, "event=APPROVE") {
+	if strings.Contains(calls, "workflow run") || strings.Contains(calls, "APPROVE-PAYLOAD") {
 		t.Errorf("a part with files left dispatched a run or approved:\n%s", calls)
 	}
 	calls, _, st, _ = arPost(t, st0(), result, map[string]any{"parts": true, "done": []string{"k1", "k2"}, "left": 0, "areas": []any{}}, nil)
@@ -1796,7 +1817,7 @@ func TestAutoReview_PostRecordsEachPart(t *testing.T) {
 		t.Errorf("after a failed post: exit %d, sweep %v, rounds %v, waits_seen %v; want a failure and the old state",
 			code, st["sweep"], st["rounds"], st["waits_seen"])
 	}
-	if strings.Contains(calls, "workflow run") || strings.Contains(calls, "event=APPROVE") {
+	if strings.Contains(calls, "workflow run") || strings.Contains(calls, "APPROVE-PAYLOAD") {
 		t.Errorf("a failed post dispatched or approved:\n%s", calls)
 	}
 }
@@ -2195,7 +2216,7 @@ func TestAutoReview_ApprovalIsOneReviewWithTheFindings(t *testing.T) {
 			t.Errorf("the approval lacks %q:\n%s", w, body)
 		}
 	}
-	if strings.Contains(calls, "event=APPROVE") {
+	if strings.Count(calls, "APPROVE-PAYLOAD") != 1 {
 		t.Errorf("finish() approved a second time:\n%s", calls)
 	}
 	if st["findings_said_head"] != "h1" {
@@ -2210,13 +2231,13 @@ func TestAutoReview_ApprovalIsOneReviewWithTheFindings(t *testing.T) {
 	calls, inputs, _, _ = arPost(t, activeState("h0"), map[string]any{"summary": "", "findings": []any{}},
 		map[string]any{"parts": false}, nil, ciPass)
 	if rs := reviews(t, inputs); len(rs) != 1 || rs[0]["event"] != "APPROVE" ||
-		!strings.HasPrefix(rs[0]["body"].(string), "**Result:** no findings.") || strings.Contains(calls, "event=APPROVE") {
+		!strings.HasPrefix(rs[0]["body"].(string), "**Result:** no findings.") || strings.Count(calls, "APPROVE-PAYLOAD") != 1 {
 		t.Errorf("an empty clean round did not approve with one combined review:\n%s\n%s", inputs, calls)
 	}
 	// A part with files still unread never approves, however clean.
 	part := map[string]any{"parts": true, "done": []string{"k1"}, "left": 3, "areas": []any{}}
 	calls, inputs, _, _ = arPost(t, st0, fixed, part, nil, ciPass)
-	if strings.Contains(inputs, `"APPROVE"`) || strings.Contains(calls, "event=APPROVE") {
+	if strings.Contains(inputs, `"APPROVE"`) || strings.Contains(calls, "APPROVE-PAYLOAD") {
 		t.Errorf("a part with 3 files unread approved:\n%s", inputs)
 	}
 }
@@ -2244,7 +2265,7 @@ func TestAutoReview_RefusedApprovalPostsAComment(t *testing.T) {
 	if b, _ := st["approve_blocked"].(map[string]any); b == nil || b["head"] != "h1" {
 		t.Errorf("approve_blocked = %v", st["approve_blocked"])
 	}
-	if strings.Contains(calls, "event=APPROVE") {
+	if strings.Count(calls, "APPROVE-PAYLOAD") != 1 {
 		t.Errorf("finish() tried to approve again after the refusal:\n%s", calls)
 	}
 
@@ -2294,6 +2315,14 @@ func TestAutoReview_OneReviewPerHead(t *testing.T) {
 		map[string]any{"id": 1, "status": "fixed", "severity": "high", "note": "the test passes"}}}
 	if calls, _, _, _ = arPost(t, first, fixed, map[string]any{"parts": false}, nil, ciPending); posts(calls) != 1 {
 		t.Errorf("a fixed finding at the same head did not post:\n%s", calls)
+	}
+	// After an approval, a repeat round at the head stays quiet: its line ("my approval stands")
+	// is the one the approving round recorded.
+	clean := map[string]any{"summary": "Checked `h1`.", "findings": []any{}}
+	_, _, approvedSt, _ := arPost(t, activeState("h0"), clean, map[string]any{"parts": false}, nil, ciPass)
+	stood := `FAKE_MY_REVIEWS=[[{"state":"APPROVED","submitted_at":"2026-01-03T00:00:00Z","commit_id":"h1","user":{"login":"github-actions[bot]"}}]]`
+	if calls, _, _, _ = arPost(t, approvedSt, clean, map[string]any{"parts": false}, nil, ciPass, stood); posts(calls) != 0 {
+		t.Errorf("a repeat round after the approval posted again:\n%s", calls)
 	}
 	// A fixed low finding leaves the approval line as it was: the fix alone is the news.
 	lowSt := activeState("h0", finding(2, "open"))

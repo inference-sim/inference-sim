@@ -304,7 +304,10 @@ class Poster:
                                            people, self.plan.get("others"))
             self.st["check_first_said"] = bool(self.st.get("check_first_said") or first)
             self.st["posted_head"] = self.a.reviewed_head
-            self.st["last_note"] = note or ""
+            # After an approval the next round's line is "my approval stands": record that one, so an
+            # unchanged head does not post again only to say so.
+            self.st["last_note"] = (stands_note(now_st, lv, people, self.plan.get("others"))
+                                    if self.approved_head else note or "")
             if closing:
                 self.st["findings_said_head"] = self.a.reviewed_head
         shown = {str(c["id"]): c for c in self.plan["new_comments"]}
@@ -335,7 +338,8 @@ class Poster:
                            "run": self.a.run_url}
         return len(state.render_status(trial, {})) <= STATUS_LIMIT
 
-    def post_review(self, body: str, inline: list[dict[str, Any]], event: str = "COMMENT") -> tuple[dict[int, int], str]:
+    def post_review(self, body: str, inline: list[dict[str, Any]], event: str = "COMMENT",
+                    commit: str | None = None) -> tuple[dict[int, int], str]:
         """One review of the reviewed commit, with inline findings on their lines. Returns finding id ->
         thread id, and why an approval was refused ("" when it was not).
 
@@ -349,7 +353,7 @@ class Poster:
                 text += "\n\n" + "\n\n".join(heading(f) for f in inline)
             if refused:
                 text += f"\n\n**Approval:** could not approve: {refused}."
-            payload = {"commit_id": self.a.reviewed_head, "event": event, "body": tagged(text.strip() or "(see inline)"),
+            payload = {"commit_id": commit or self.a.reviewed_head, "event": event, "body": tagged(text.strip() or "(see inline)"),
                        "comments": [{"path": f["path"], "line": f["line"], "side": "RIGHT", "body": tagged(heading(f))}
                                     for f in comments]}
             try:
@@ -397,16 +401,30 @@ class Poster:
         if self.st.get("approve_blocked") and self.st["approve_blocked"].get("head") != lv["head"]:
             self.st["approve_blocked"] = None
         if action == "approve":
-            text = f"Checked `{lv['head'][:7]}`; approving. No blocking finding is open, CI is green and the branch merges cleanly."
+            # A round with no review to post (CI arrived on a reviewed head): the approval is still the
+            # combined review, from the state: the Result line, the findings list once per head, and
+            # a comment saying why if GitHub refuses it.
+            people = state.pr_people(self.plan)
+            findings = self.st.get("findings") or []
+            parts = [result_line(findings, {u["id"] for u in self.st.get("unsaid") or []}, people),
+                     f"Checked `{lv['head'][:7]}`; approving. No blocking finding is open, CI is green and the branch merges cleanly."]
+            listed = bool(findings) and self.st.get("findings_said_head") != self.st["head"]
+            if listed:
+                parts.append(findings_list(findings, people))
             try:
                 # Bound to the reviewed commit: if the PR moved since, the approval lands on the old
                 # commit, which GitHub then treats as stale, never on code nobody reviewed.
-                ghio.run(["gh", "api", "-X", "POST", f"repos/{self.repo}/pulls/{self.pr}/reviews",
-                          "-f", f"commit_id={self.st['head']}", "-f", "event=APPROVE",
-                          "-F", f"body=@{self._body_file(text)}"])
+                _, refused = self.post_review("\n\n".join(parts), [], "APPROVE", commit=self.st["head"])
             except ghio.GhError as e:
                 print(f"::warning::could not approve: {e}")
-                self.st["approve_blocked"] = {"head": lv["head"], "reason": short_reason(str(e))}
+                refused = short_reason(str(e))
+            if refused:
+                self.st["approve_blocked"] = {"head": lv["head"], "reason": refused}
+            else:
+                self.st["posted_head"] = self.st["head"]
+                self.st["last_note"] = stands_note(self.st, lv, people, self.plan.get("others"))
+                if listed:
+                    self.st["findings_said_head"] = self.st["head"]
         elif action == "withdraw":
             open_ = [f for f in self.st["findings"] if state.blocking_open(f)]
             text = "Withdrawing my approval: " + "; ".join(
@@ -454,6 +472,12 @@ def stored(findings: list[dict[str, Any]], threads: dict[int, int]) -> list[dict
 def short_title(f: dict[str, Any]) -> str:
     title = " ".join(str(f.get("title") or "").split())
     return title if len(title) <= 70 else title[:67].rstrip() + "…"
+
+
+def stands_note(st: dict[str, Any], lv: dict[str, Any], people: list[str], others: Any) -> str:
+    """The approval line once this run's approval stands: what the next round at the head computes."""
+    stood = lv | {"my_reviews": [{"state": "APPROVED", "submitted_at": "9999"}]}
+    return state.approval_note(st, stood, people, others)
 
 
 def finding_name(f: dict[str, Any], people: list[str]) -> str:
