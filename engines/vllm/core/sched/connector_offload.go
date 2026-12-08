@@ -15,28 +15,28 @@ import (
 )
 
 // The hooks a connector that plans its own transfers each step uses: vLLM's Scheduler hands it
-// the step's SchedulerOutput in build_connector_meta (scheduler.py:1527-1530), keeps the engine
-// stepping while it reports pending work (has_pending_push_work, :2823-2838), lets it defer a
-// request whose hit it cannot size yet (get_num_new_matched_tokens returning None, :983-988),
+// the step's SchedulerOutput in build_connector_meta (sched/scheduler.py:1898-1901@3b3ffc97), keeps the engine
+// stepping while it reports pending work (has_pending_push_work, sched/scheduler.py:3660-3676@3b3ffc97), lets it defer a
+// request whose hit it cannot size yet (get_num_new_matched_tokens returning None, sched/scheduler.py:1229-1233@3b3ffc97),
 // and hands it the worker's report (KVConnectorOutput.kv_connector_worker_meta,
 // vllm/v1/outputs.py:252@3b3ffc97). A connector implements whichever it needs; NIXL needs none.
 
 // MetaBuilder is a connector whose build_connector_meta reads the step's scheduler output.
 type MetaBuilder interface {
-	// BuildMeta is build_connector_meta (scheduler.py:1527-1530), called after the step is
+	// BuildMeta is build_connector_meta (sched/scheduler.py:1898-1901@3b3ffc97), called after the step is
 	// scheduled and before _update_after_schedule advances the requests' computed tokens. Its
 	// result is the step's Output.KVConnectorMetadata.
 	BuildMeta(step StepOutput) any
 }
 
 // PushWork is a connector whose has_pending_push_work keeps the engine stepping
-// (scheduler.py:2823-2838): HasRequests is true while it reports work.
+// (sched/scheduler.py:3660-3676@3b3ffc97): HasRequests is true while it reports work.
 type PushWork interface {
 	HasPendingPushWork() bool
 }
 
 // Deferrer is a connector whose get_num_new_matched_tokens may return None: the connector cannot
-// size the hit yet, and the scheduler skips the request this step (scheduler.py:983-988).
+// size the hit yet, and the scheduler skips the request this step (sched/scheduler.py:1229-1233@3b3ffc97).
 type Deferrer interface {
 	// MatchedTokensOrDefer is MatchedTokens with defer: true is None.
 	MatchedTokensOrDefer(r *Request, localComputed int) (tokens int, async, deferred bool)
@@ -56,8 +56,8 @@ type StepOutput struct {
 	// order"), and this matches it.
 	Finished []string
 	// Reqs are the scheduled requests as yield_req_data yields them
-	// (vllm/distributed/kv_transfer/kv_connector/utils.py:295-312): scheduled_new_reqs, then
-	// scheduled_cached_reqs (running, then resumed).
+	// (vllm/distributed/kv_transfer/kv_connector/utils.py:395-412@3b3ffc97): scheduled_new_reqs (new and
+	// resumed requests), then scheduled_cached_reqs (running).
 	Reqs []StepRequest
 	// BoundaryStates is kv_connector_block_state.boundary_state_offloads (sched/scheduler.py:1823-1838@3b3ffc97):
 	// the Mamba boundary-state blocks the KV cache manager hands off this step, by request in
@@ -72,7 +72,7 @@ type BoundaryStateReader interface {
 }
 
 // StepRequest is one request of yield_req_data: its new block ids per KV cache group (nil when
-// none, get_block_ids(allow_none=True), kv_cache_manager.py:81-107). The V2 model runner, the pin's
+// none, get_block_ids(allow_none=True), kv_cache_manager.py:82-108@3b3ffc97). The V2 model runner, the pin's
 // only one, sends a resumed request in scheduled_new_reqs; there are no resumed_req_ids.
 type StepRequest struct {
 	ID        string
@@ -98,7 +98,7 @@ func (r *Request) NumPromptTokens() int { return len(r.Prompt) }
 // IsFinished is is_finished().
 func (r *Request) IsFinished() bool { return r.Status >= FinishedStopped }
 
-// matchedTokens is get_num_new_matched_tokens (scheduler.py:976-988) for any connector: deferred
+// matchedTokens is get_num_new_matched_tokens (sched/scheduler.py:1219-1233@3b3ffc97) for any connector: deferred
 // is the connector's None.
 func (s *Scheduler) matchedTokens(r *Request, local int) (tokens int, async, deferred bool) {
 	if d, ok := s.connector.(Deferrer); ok {
@@ -108,7 +108,7 @@ func (s *Scheduler) matchedTokens(r *Request, local int) (tokens int, async, def
 	return tokens, async, false
 }
 
-// hasPushWork is the connector side of has_requests (scheduler.py:2833).
+// hasPushWork is the connector side of has_requests (sched/scheduler.py:3671@3b3ffc97).
 func (s *Scheduler) hasPushWork() bool {
 	p, ok := s.connector.(PushWork)
 	return ok && p.HasPendingPushWork()
@@ -116,7 +116,7 @@ func (s *Scheduler) hasPushWork() bool {
 
 // noteTable records a running request's block table lengths before this step allocates for it,
 // so the step's new block ids are the blocks appended after them (allocate_slots' new blocks,
-// kv_cache_manager.py:594-617).
+// kv_cache_manager.py:670-704@3b3ffc97).
 func (s *Scheduler) noteTable(r *Request) {
 	if _, ok := s.connector.(MetaBuilder); !ok {
 		return
@@ -139,7 +139,7 @@ func (s *Scheduler) noteFinished(r *Request) {
 	}
 }
 
-// buildConnectorMeta is the connector part of schedule() (scheduler.py:1413-1530): the step's
+// buildConnectorMeta is the connector part of schedule() (sched/scheduler.py:1778-1901@3b3ffc97): the step's
 // SchedulerOutput as yield_req_data reads it, handed to build_connector_meta.
 func (s *Scheduler) buildConnectorMeta(out *Output, running, admitted []*Request) {
 	mb, ok := s.connector.(MetaBuilder)
@@ -163,13 +163,13 @@ func (s *Scheduler) buildConnectorMeta(out *Output, running, admitted []*Request
 		}
 		return ids
 	}
-	// scheduled_new_reqs: requests admitted from WAITING, resumed ones among them: the V2 model
-	// runner, the pin's only one, sends a resumed request whole (:1352-1357, 1418-1420).
+	// scheduled_new_reqs: requests admitted from WAITING, resumed ones among them, each sent
+	// whole (sched/scheduler.py:1682-1689@3b3ffc97).
 	for _, r := range admitted {
 		step.Reqs = append(step.Reqs, StepRequest{ID: r.ID, NewBlocks: full(r)})
 	}
-	// scheduled_cached_reqs: running requests with the blocks this step appended, then resumed
-	// ones with their whole table (_make_cached_request_data, :1693-1750).
+	// scheduled_cached_reqs: running requests with the blocks this step appended
+	// (_make_cached_request_data, sched/scheduler.py:2113-2165@3b3ffc97).
 	for _, r := range running {
 		lens := s.tableLens[r.ID]
 		ids := make([][]int, s.KV.NumGroups())

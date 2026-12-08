@@ -52,7 +52,7 @@ func TestPDDecodeKVWait_FullDecodeKVWaitsRatherThanDrops(t *testing.T) {
 
 // A decode instance that is unroutable when the prefill finishes never received the request,
 // so it sends no abort notice and no heartbeat: the prefill side frees its KV only when the
-// lease that began at prefill completion runs out (nixl/base_worker.py:3056-3082).
+// lease that began at prefill completion runs out (nixl/base_worker.py:2629-2658@3b3ffc97).
 func TestPDDecodeKVWait_DecodeThatNeverHadTheRequestLeavesTheLease(t *testing.T) {
 	const lease = 3_000_000
 	run := func(horizon int64) *ClusterSimulator {

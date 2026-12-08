@@ -55,7 +55,7 @@ func TestPDDecodeLoad_PullsOnlyWhatTheDecodeCacheLacks(t *testing.T) {
 }
 
 // The local hit stops short of the prompt's last token, as vLLM's does
-// (kv_cache_manager.py:290-299): a block-aligned prompt the decode cache holds entirely still
+// (kv_cache_manager.py:345-356@3b3ffc97; Request.get_max_cache_hit_length, vllm/v1/request.py:359-363@3b3ffc97): a block-aligned prompt the decode cache holds entirely still
 // pulls its last block.
 func TestPDDecodeLoad_LocalHitStopsBeforeTheLastToken(t *testing.T) {
 	turn1 := holdTestRequest("t1", 1, 0, 160, 4)
@@ -107,8 +107,8 @@ func TestPDDecodeLoad_DecodeCPUTierNeverServesAHandoff(t *testing.T) {
 }
 
 // Blocks a pull is still filling are no prefix hit: vLLM allocates them with
-// delay_cache_blocks and caches them only once the pull lands (sched/scheduler.py:1216,
-// 3052-3085). Two handoffs of the same prompt from two prefill instances to one decode
+// delay_cache_blocks and caches them only once the pull lands (sched/scheduler.py:1570@3b3ffc97,
+// sched/scheduler.py:3991-4025@3b3ffc97). Two handoffs of the same prompt from two prefill instances to one decode
 // instance, overlapping, both pull every block; once the first has landed, a third pulls only
 // the last block.
 func TestPDDecodeLoad_InFlightBlocksAreNotAPrefixHit(t *testing.T) {

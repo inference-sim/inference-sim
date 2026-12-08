@@ -908,11 +908,11 @@ func (d *EngineDriver) timeBatchClasses(b engine.Batch, now int64, withClasses b
 	// 1883@3b3ffc97; PPHandler.get_prev_sampled_outputs' wait_event on the slot pp steps back,
 	// pp_utils.py:323-347@3b3ffc97). The wait is on the step, not on a shared request: it is
 	// skipped only when that step sampled for no request still live, its requests all non-final
-	// prefill chunks (compute_need_sampled_mask, pp_utils.py:37-53) or freed since (a preempted
+	// prefill chunks (compute_need_sampled_mask, gpu/pp_utils.py:43-57@3b3ffc97) or freed since (a preempted
 	// request's slot is freed by finish_requests, model_runner.py:1283-1297@3b3ffc97). So the first stage of
 	// this batch waits for the batch pp steps back to leave the last stage when it sampled for a
 	// request not preempted since. The async scheduler's own stagger (a decode is eligible again
-	// only pp steps later, async_scheduler.py:52-57) is the engine's.
+	// only pp steps later, async_scheduler.py:53-55@3b3ffc97) is the engine's.
 	pp := len(stages)
 	start = max(start, d.ppWait(pp), d.emptyWait)
 	d.emptyWait = 0

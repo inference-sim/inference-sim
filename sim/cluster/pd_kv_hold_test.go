@@ -110,7 +110,7 @@ func TestPrefillKVHold_HeldBlocksGateTheNextPrefill(t *testing.T) {
 }
 
 // A decode side that cannot take the request aborts it before pulling, which notifies the
-// prefill side to free at once (pull_scheduler.py:219-232): nothing waits for the lease.
+// prefill side to free at once (pull_scheduler.py:224-237@3b3ffc97): nothing waits for the lease.
 func TestPrefillKVHold_DropAtTransferStartFreesAtOnce(t *testing.T) {
 	cfg := holdConfig(true, 1000)
 	tiny := int64(2)
@@ -142,7 +142,7 @@ func (e *pdDrainAt) Execute(cs *ClusterSimulator) {
 
 // A decode side that vanishes mid-pull sends neither a completion notice nor more heartbeats,
 // so the prefill side frees only at lease expiry: the later of prefill end + lease and the
-// vanish time + 2/3 lease (nixl/base_worker.py:563-567, 3056-3096).
+// vanish time + 2/3 lease (nixl/base_worker.py:599-603, 2629-2676@3b3ffc97).
 func TestPrefillKVHold_VanishedDecodeFreesAtLeaseExpiry(t *testing.T) {
 	const lease = 3_000_000
 	// A short pull vanishes before the decode side's heartbeats outlast the first deadline; a
@@ -177,7 +177,7 @@ func TestPrefillKVHold_VanishedDecodeFreesAtLeaseExpiry(t *testing.T) {
 // A decode instance that stopped being routable before the handoff began never received the
 // request, so it sends neither an abort nor a heartbeat: the prefill side's blocks are held, and
 // freed exactly when the first lease from the prefill's completion runs out
-// (nixl/base_worker.py:3056-3082), neither at once nor later.
+// (nixl/base_worker.py:2629-2658@3b3ffc97), neither at once nor later.
 //
 // Using the vanished-decode rule (NIXLExpiryAfterVanish) at this drop instead would be an
 // equivalent mutant, not a missed one: the transfer-start event runs at the prefill's completion
@@ -231,10 +231,10 @@ func (e *pdHandoffDropAt) Execute(cs *ClusterSimulator) {
 // The host applies the connector's release rule for each way a handoff can end without a pull
 // (code review S8 of #2033). The drop here comes well after the prefill completed, the one case
 // in which the rules' expiries differ: a decode side that never received the request leaves
-// the first lease, prefill end + lease (nixl/base_worker.py:3056-3082); one that had it and
+// the first lease, prefill end + lease (nixl/base_worker.py:2629-2658@3b3ffc97); one that had it and
 // vanished at the drop holds until drop + 2/3 lease, the extension its last heartbeat granted
-// (base_worker.py:563-567, 3084-3096); one that rejected it frees at once
-// (pull_scheduler.py:219-232). The cluster's own drops at transfer start run at the prefill's
+// (base_worker.py:599-603, 2664-2676@3b3ffc97); one that rejected it frees at once
+// (pull_scheduler.py:224-237@3b3ffc97). The cluster's own drops at transfer start run at the prefill's
 // completion, where the first two coincide (TestPrefillKVHold_UnroutableDecodeAtStartWaitsOutTheFirstLease).
 func TestPrefillKVHold_DropReleasesAsTheConnectorRuleSays(t *testing.T) {
 	const (

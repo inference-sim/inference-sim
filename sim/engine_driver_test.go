@@ -538,9 +538,9 @@ func TestEngineDriver_OneStageBatchDoesNotOvertakeThePipeline(t *testing.T) {
 //   - a decode of a at batch 0, preempted at batch 1, does not hold batch 2: 28, 36, 44.
 //
 // Whether step T-pp sampled for a request is computed + scheduled >= prefill_len, less a final
-// prefill chunk whose one token reaches the length cap (compute_need_sampled_mask, pp_utils.py:
-// 42-56@3b3ffc97). prefill_len is the prompt plus the outputs before the request's admission
-// (states.py:104-110@3b3ffc97), and the cap is prompt + max_tokens (states.py:104):
+// prefill chunk whose one token reaches the length cap (compute_need_sampled_mask,
+// gpu/pp_utils.py:43-57@3b3ffc97). prefill_len is the prompt plus the outputs before the request's admission
+// (gpu/states.py:104-110@3b3ffc97), and the cap is prompt + max_tokens (gpu/states.py:104@3b3ffc97):
 //   - a final chunk that reaches prefill_len exactly samples, so it holds batch 2: 56;
 //   - a final chunk of a max_tokens-1 request (every P/D prefill leg) samples nothing: 44;
 //   - a resumed request's recompute of its prompt alone, short of prompt + outputs, samples
