@@ -208,11 +208,11 @@ func TestAZeroMemoryUtilizationIsRefusedNotDefaulted(t *testing.T) {
 
 // A boundary carries each auxiliary state the drafter reads that was captured upstream of it.
 // One captured on the sending stage crosses at the width the graph states (Muse Spark's fp32
-// stream); one captured on an earlier stage is relayed out of the receive slot the stage before
-// allocated at the model dtype (reserve_aux_intermediate_tensor_slots,
-// vllm/v1/worker/gpu/spec_decode/eagle/eagle3_utils.py:89-95@v0.32.0, sized at
-// model_config.dtype, gpu/model_runner.py:537-541, copied in at :1980, relayed as received,
-// gpu/pp_utils.py:109-123), so it crosses at one hidden-width activation.
+// stream); one captured on an earlier stage is relayed out of the receive slot the stage
+// allocated at the model dtype and the hidden width (PPHandler.allocate_intermediate_tensors,
+// vllm/v1/worker/gpu/pp_utils.py:169-209@3b3ffc97, called with model_config.dtype at
+// gpu/model_runner.py:596-601, copied in at pp_utils.py:290-292, relayed as received at
+// :144-167), so it crosses at one hidden-width activation.
 func TestARelayedAuxStateCrossesAtTheModelDType(t *testing.T) {
 	aux := []int{14, 30, 46, 58, 62}
 	const own, act = 32768.0, 16384.0
