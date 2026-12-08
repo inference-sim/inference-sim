@@ -40,7 +40,7 @@ func ppInputs(t *testing.T, fix string, pp, tp int) Inputs {
 
 // stageWeights is one stage's resident weights as vLLM's worker loads them, recomputed from
 // the plan: its layers, the embedding on the first, the head and drafter on the last, and the
-// target's embedding there too for an EAGLE-family drafter.
+// target's embedding there too where the plan says the engine builds it there.
 func stageWeights(k *Kernel, st *pipelineStage) float64 {
 	var w float64
 	for _, l := range st.layers {
@@ -51,7 +51,7 @@ func stageWeights(k *Kernel, st *pipelineStage) float64 {
 	}
 	if st.last {
 		w += k.residentBytes(k.plan.Head) + k.draftResidentBytes()
-		if k.speculating && needsTargetEmbed(k.plan.Draft.Method) {
+		if k.speculating && k.low.Drafts.TargetEmbedOnLastStage {
 			w += k.embeddingResidentBytes(k.graph)
 		}
 	}
@@ -228,7 +228,7 @@ func TestPPReceivingStageAllGathersTheSlices(t *testing.T) {
 func TestPPBoundaryCarriesTheDrafterAuxStates(t *testing.T) {
 	// Each stage sends the fp32 stream, its own captures at fp32, and the captures it relays
 	// from upstream at the model dtype, bf16: the receive slots are allocated at
-	// model_config.dtype (eagle3_utils.py:89-95, gpu/model_runner.py:537-541@v0.32.0). At pp 4
+	// model_config.dtype (vllm/v1/worker/gpu/pp_utils.py:169-209, gpu/model_runner.py:596-601@3b3ffc97). At pp 4
 	// over 62 layers ([0,15) [15,31) [31,47) [47,62)) stage 1 relays 14 and captures 30, and
 	// stage 2 relays 14 and 30 and captures 46.
 	for _, c := range []struct {
