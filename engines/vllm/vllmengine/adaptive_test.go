@@ -51,7 +51,7 @@ func decodeBatch(n, ctx, k int) engine.Batch {
 // The recipe default prices a K=7 decode below the same deployment without adaptive
 // verification, and says which drafts it verified: the verify forward runs the trimmed width
 // (blis-substrate kernel/adaptive.go; vllm/v1/attention/selector.py:146-155 and
-// vllm/v1/worker/gpu/spec_decode/adaptive_verification.py:305-373@4ba787ec). Without the flag
+// vllm/v1/worker/gpu/spec_decode/adaptive_verification.py:407-478@3b3ffc97). Without the flag
 // nothing is trimmed (VerifiedDrafts nil).
 func TestAdaptiveVerificationPricesTheTrimmedVerify(t *testing.T) {
 	spec := func(r map[string]string) engine.Spec {

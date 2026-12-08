@@ -15,16 +15,15 @@ import (
 )
 
 // DeepSeek V4's and V4.1's KV cache layers, mapped from the catalog's model graph, group as vLLM
-// v0.33.0 groups them: the groups core/kv's TestPackedGroupsAreVLLMs pins as vLLM's own
-// get_kv_cache_groups output for those layers, from its own spec classes, with the drafter's
-// groups tagged as get_global_kv_cache_groups tags them (vllm/v1/core/kv_cache_planning.py:
-// 1650-1656@4ba787ec): the groups holding a draft layer, under use_eagle_block_drop only.
+// groups them: the groups core/kv's TestPackedGroupsAreVLLMs pins as vLLM's own
+// get_kv_cache_groups output for those layers, from its own spec classes.
 // deepseek-v4-pro has two windows at 64, the compressed caches at 256 and the two compressor
-// states at 8 and 4, with MTP's layer in the second window group, which is tagged;
-// deepseek-v4.1-flash at block 64 with DSpark eight windows at 32 (bounded replay on, as the V2
-// runner DSpark needs leaves it), the compressed caches at 64 and the ring. DSpark drops no EAGLE
-// block (needs_eagle_block_drop, vllm/config/speculative.py:2122-2129@4ba787ec), so none of its
-// groups is tagged; v0.32.0 tagged the third window group, the one holding the last layer.
+// states at 8 and 4, with MTP's layer in the second window group; deepseek-v4.1-flash at block 64
+// with DSpark eight windows at 32 (bounded replay on, as the V2 runner DSpark needs leaves it),
+// the compressed caches at 64 and the ring. The group holding MTP's layer carries BLIS's draft tag
+// (kv.Group.Eagle), which vLLM no longer has: vLLM 7fb48d1567 (#66234) removed the EAGLE block
+// drop the tag selected, so at 3b3ffc97 the tag changes no outcome (core/sched never sets the
+// drop). DSpark's groups carry none.
 func TestDeepSeekKVLayersGroupAsVLLMDoes(t *testing.T) {
 	v4 := []kv.Group{{Kind: kv.SlidingWindowMLA, Window: 128, BlockSize: 64}, {Kind: kv.SlidingWindowMLA, Window: 128, BlockSize: 64},
 		{Kind: kv.FullAttention, BlockSize: 256}, {Kind: kv.SlidingWindowMLA, Window: 128, BlockSize: 8},
@@ -184,13 +183,13 @@ func deepseekV41FlashFixture(blockSize, numSpec int, replay bool) []kv.Layer {
 	return out
 }
 
-// DeepSeek V4 and V4.1 build on 0.32.0 through engine.New, with their packed KV cache groups,
+// DeepSeek V4 and V4.1 build at the pin through engine.New, with their packed KV cache groups,
 // their drafters and a pool sized over the groups as vLLM sizes it, and run requests to
 // completion: d000 (deepseek-v4-pro), d001 (with MTP) and d027 (deepseek-v4.1-flash with DSpark).
 //
 // The pool is the KV memory over vLLM's bytes per block, the widest group's pages on the
-// block-outermost layout DeepSeek V4 runs (get_kv_cache_config_from_groups,
-// vllm/v1/core/kv_cache_utils.py:1521-1553, 1622-1628@5df63a72). For deepseek-v4-pro that is over
+// block-outermost layout DeepSeek V4 runs (_get_kv_cache_bytes_per_block and get_kv_cache_configs,
+// vllm/v1/core/kv_cache_planning.py:436-454, 1455-1460@3b3ffc97). For deepseek-v4-pro that is over
 // core/kv's fixture of vLLM's own modules. For d027, on SM100, V4.1's MXFP8 window record (528 B)
 // and NVFP4 compressed record (288 B) run, at 512 B pages (vllm/models/deepseek_v41/attention.py:
 // 613-626@3b3ffc97), and the compressed and indexer caches take the engine's block, 128

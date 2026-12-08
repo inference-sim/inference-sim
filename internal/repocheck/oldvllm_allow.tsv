@@ -9,3 +9,4 @@ substrate/registry/scripts/emit_attention_trtllm_gen.py	vLLM 5df63a72, v0.32.0	h
 engines/vllm/tools/citations/recite.py	2276-2297@5df63a72	doc example of the citation form
 engines/vllm/tools/surface/test_gen_surface.py	5df63a72	test fixtures
 engines/vllm/tools/surface/test_gen_surface.py	4ba787ec	test fixtures
+engines/vllm/vllmengine/resolved_test.go	block_size resolves from the oracle's table as recorded at v0.33.0	the test compares with figures recorded under the v0.33.0 block-size table (kernelmodel.ReadBlockSizeTableAsRecorded, #2678); a comparison with recorded runs, not the modelled release

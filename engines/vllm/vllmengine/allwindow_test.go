@@ -3,6 +3,7 @@
 package vllmengine
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/inference-sim/inference-sim/substrate/contracts/conformance/enginetest"
@@ -14,8 +15,8 @@ import (
 // A model whose every KV layer is bounded -- muse-spark-open-dspark's five attention layers are
 // all sliding_window 2048 -- has no growing-context page (SequenceVariableBytes 0), and vLLM
 // still starts it: its pool is cut from the window groups' own pages
-// (get_kv_cache_config_from_groups, vllm/v1/core/kv_cache_utils.py:1622-1628@5df63a72), at pp 1
-// and, per pipeline rank, at pp 2 (get_kv_cache_configs, :2595-2680). The engine sizes it from
+// (get_kv_cache_configs over _pool_bytes_per_block_from_builder, vllm/v1/core/kv_cache_planning.py:
+// 1455-1460@3b3ffc97), at pp 1 and, per pipeline rank, at pp 2 (the smallest rank's count, :1468-1481). The engine sizes it from
 // those pages, its block count is the binding rank's allocatable bytes over that rank's bytes a
 // block, and it runs a request through, at both. Before, both refused with "per-block KV
 // resolved to 0 bytes".
@@ -53,8 +54,8 @@ func TestAnAllWindowModelSizesItsPoolFromItsGroupsPages(t *testing.T) {
 				t.Errorf("%d blocks, want the binding rank's %d bytes over its %d a block = %d",
 					sp.blocks, sp.avail[sp.binding], sp.perBlock[sp.binding], want)
 			}
-			if per, err := offloadBytesPerBlock(p.model); err != nil || per != sp.perBlock[0] {
-				t.Errorf("offload bytes a block %d (%v), want rank 0's %d", per, err, sp.perBlock[0])
+			if per, err := offloadBytesPerBlock(p.model); err != nil || per != slices.Max(sp.perBlock) {
+				t.Errorf("offload bytes a block %d (%v), want the largest stage's %d", per, err, slices.Max(sp.perBlock))
 			}
 
 			spec := engine.Spec{Kind: "vllm", UpstreamVersion: "0.35.0+3b3ffc977c2a", Roots: roots(t, c.scenario)}

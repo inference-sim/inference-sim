@@ -75,8 +75,8 @@ func secondAdmission(t *testing.T, r map[string]string, prompt int) engine.Sched
 }
 
 // swa_bounded_replay: false on DeepSeek-V4.1 under the V2 runner (DSpark needs it) leaves the
-// sliding-window caches prefix-cacheable with no replay window (SlidingWindowMLASpec.prefix_cacheable
-// and prefix_replay_tokens, vllm/v1/kv_cache_interface.py:1027-1033@4ba787ec). The default, bounded
+// sliding-window caches prefix-cacheable with no replay window (SlidingWindowManager.prefix_cacheable
+// and prefix_replay_tokens, vllm/v1/core/single_type_kv_cache_manager.py:1083-1093@3b3ffc97). The default, bounded
 // replay, recomputes the last window (128 tokens) of every hit: a repeated 1000-token prompt
 // hits 960 tokens either way, but the bounded engine computes the 128 before the hit again and
 // the unbounded one only the 40 past it. The pool holds the same blocks (only the sliding-window
@@ -173,7 +173,7 @@ func TestDisablingTheHybridManagerOnDeepSeekIsVLLMsOwnStartupFailure(t *testing.
 // A P/D pair of Muse-Spark pools with the hybrid manager off runs through NIXL as one
 // full-attention group: the prefill hands off its 8192-token prompt, the decoder pulls all of it
 // and emits (vLLM keeps the hybrid manager off when a user states it, and NIXL then needs no HMA,
-// nixl/base_scheduler.py:95-100@4ba787ec).
+// nixl/base_scheduler.py:100-105@3b3ffc97).
 func TestAPDPairWithTheHybridManagerOffRuns(t *testing.T) {
 	r := withEngineLines(t, "muse-h100-roce-1p1d.yaml", "      disable_hybrid_kv_cache_manager: true\n")
 	var engines [2]engine.Engine

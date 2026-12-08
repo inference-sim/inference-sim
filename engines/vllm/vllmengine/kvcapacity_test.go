@@ -27,7 +27,7 @@ func startupFigure(t *testing.T, e engine.Engine) (tokens int64, concurrency flo
 	return c.FieldByName("Tokens").Int(), c.FieldByName("Concurrency").Float()
 }
 
-// poolCapacityOracle is vLLM v0.33.0's own get_kv_cache_capacity for deepseek-v4-pro's registered
+// poolCapacityOracle is vLLM 3b3ffc97's own get_kv_cache_capacity for deepseek-v4-pro's registered
 // spec classes (oracle/lower/extract.py kv_pool_cases; core/lower/testdata/vllm_lower.json): the
 // answer for a model length, max_in_flight_tokens, retained tokens and pool of blocks.
 func poolCapacityOracle(t *testing.T, mml, inFlight, retained int, blocks int64) (tokens int64, concurrency float64) {

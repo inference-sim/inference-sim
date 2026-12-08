@@ -13,7 +13,7 @@ import (
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine"
 )
 
-// scenarioWithout writes a committed 0.32.0 fixture to a temporary directory with the named
+// scenarioWithout writes a committed fixture to a temporary directory with the named
 // settings removed, as a regenerated deployment states none (X19), and returns its roots.
 func scenarioWithout(t *testing.T, fixture string, drop ...string) map[string]string {
 	t.Helper()

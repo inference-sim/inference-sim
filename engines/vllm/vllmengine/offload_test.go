@@ -57,7 +57,7 @@ func TestMuseSparkArmDOffload(t *testing.T) {
 			"32768 bytes a block", o)
 	}
 	// A worker's bytes a block are its KV tensor over its blocks (worker_kv_bytes_per_block,
-	// offloading/config.py:174-183@4ba787ec): vLLM groups Muse's layers so each worker's block is 8
+	// offloading/config.py:160-171@3b3ffc97): vLLM groups Muse's layers so each worker's block is 8
 	// layer pages at PP2 (16 at PP1), each 16 tokens x 2 KV heads a rank at TP8 x 64 x K,V x 1 byte
 	// of fp8 = 4096 bytes.
 	twinO, _ := preparedOffload(t, engine.Spec{Kind: "vllm", UpstreamVersion: "0.35.0+3b3ffc977c2a",
@@ -273,16 +273,17 @@ func armDVariant(t *testing.T, parallel string) map[string]string {
 	return r
 }
 
-// Under pipeline parallelism the CPU tier is sized from pipeline rank 0's bytes a block, not the
-// binding stage's: the scheduler's KV cache config, which its OffloadingConnector reads
-// worker_kv_bytes_per_block from (offloading/config.py:137-147), is a deep copy of worker 0's
-// (generate_scheduler_kv_cache_config, vllm/v1/core/kv_cache_utils.py:2289; vllm/v1/engine/
-// core.py:339@5df63a72). Arm D at PP8 x TP2 holds 8 KV heads a rank (16 x 8 x 64 x K,V x 1 byte of
-// fp8 = 16384 bytes a page). Muse's 51 window layers (DSpark's 5 included) fall into four window
-// groups by [i::4] and its 16 full layers into one: rank 0 holds window layers 0-4 and full
-// layers 0-1, at most 2 pages in a group, 32768 bytes; the last rank holds window layers 41-50,
-// 3 of them in groups 1 and 2, 49152 bytes, and with the least memory binds the pool.
-func TestAPipelinedCPUTierIsSizedFromRankZero(t *testing.T) {
+// Under pipeline parallelism the CPU tier is sized from the largest stage's bytes a block, not
+// rank 0's: every KV cache config, the scheduler's included, carries each stage's pool bytes a
+// block (get_pipeline_stages, vllm/v1/core/kv_cache_planning.py:1336-1352; vllm/v1/engine/
+// core.py:401-408@3b3ffc97), and the OffloadingConnector takes the largest as
+// worker_kv_bytes_per_block (offloading/config.py:172-177@3b3ffc97; vLLM b6fc215006). Arm D at
+// PP8 x TP2 holds 8 KV heads a rank (16 x 8 x 64 x K,V x 1 byte of fp8 = 16384 bytes a page).
+// Muse's 51 window layers (DSpark's 5 included) fall into four window groups by [i::4] and its 16
+// full layers into one: rank 0 holds window layers 0-4 and full layers 0-1, at most 2 pages in a
+// group, 32768 bytes; the last rank holds window layers 41-50, 3 of them in groups 1 and 2, 49152
+// bytes, the largest, and with the least memory binds the pool.
+func TestAPipelinedCPUTierIsSizedFromTheLargestStage(t *testing.T) {
 	Register()
 	r := armDVariant(t, "{tp: 2, pp: 8, dp: 1, enable_expert_parallel: true}")
 	p, err := open(engine.Spec{Kind: "vllm", UpstreamVersion: "0.35.0+3b3ffc977c2a", Roots: r}, nil)
@@ -302,8 +303,13 @@ func TestAPipelinedCPUTierIsSizedFromRankZero(t *testing.T) {
 			sp.perBlock, sp.binding)
 	}
 	o, _ := preparedOffload(t, engine.Spec{Kind: "vllm", UpstreamVersion: "0.35.0+3b3ffc977c2a", Roots: r})
-	if o.BytesPerBlock != 32768 || o.Workers != 16 || o.Copies != 16 {
-		t.Fatalf("kv_offload %+v, want rank 0's 32768 bytes a block over 16 workers and copies", o)
+	for _, b := range sp.perBlock {
+		if b > 49152 {
+			t.Fatalf("stage bytes a block %v: a stage holds more than the last rank's 49152", sp.perBlock)
+		}
+	}
+	if o.BytesPerBlock != 49152 || o.Workers != 16 || o.Copies != 16 {
+		t.Fatalf("kv_offload %+v, want the largest stage's 49152 bytes a block over 16 workers and copies", o)
 	}
 }
 
