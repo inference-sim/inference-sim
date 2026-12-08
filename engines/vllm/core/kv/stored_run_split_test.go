@@ -38,7 +38,7 @@ func TestRunWithOutputStatedApartReportsTheSameEvents(t *testing.T) {
 			p.CacheFull(blocks, hashes, 0, nBlocks-1, run, blockSize)
 			p.CacheFull(blocks, hashes, nBlocks-1, nBlocks, run, blockSize)
 			pb := p.New(1)[0]
-			p.CachePartialBlock(0, pb, hashes, blockSize*nBlocks, blockSize, run, false)
+			p.CachePartialBlock(0, pb, hashes, blockSize*nBlocks, blockSize, run)
 			return p.TakeEvents()
 		}
 		if a, b := events(whole), events(parts); !reflect.DeepEqual(a, b) {

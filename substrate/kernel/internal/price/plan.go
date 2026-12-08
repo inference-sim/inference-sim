@@ -248,7 +248,7 @@ type PlannedLayer struct {
 	// It is carried for the decode-context combine, whose OUTPUT crosses at this width
 	// while its query crosses at the full head width: MLADCPManager is built with
 	// query_head_dim = kv_lora_rank + qk_rope_head_dim and output_head_dim = kv_lora_rank
-	// (vllm/model_executor/layers/attention/mla_attention.py:697-708 at v0.31.0).
+	// (vllm/model_executor/layers/attention/mla_attention.py:794-805@3b3ffc97).
 	AttnKVLoRARank int
 
 	// AttnPrefillQKDim and AttnPrefillVDim are the widths of the multi-head form an mla layer
@@ -297,8 +297,8 @@ type PlannedLayer struct {
 	// PrefillOnlyKernels is how many of Kernels come from nodes whose context traffic the
 	// graph marks phase: prefill. The engine runs those only when the batch has prefills --
 	// DeepSeek-V4.1's KV dequantize-and-gather (vllm/models/deepseek_v41/nvidia/
-	// flashmla.py:143-165, 305, 317 at v0.31.0) and its indexer's K gather
-	// (vllm/model_executor/layers/sparse_attn_indexer.py:416-417, 481) -- so a decode-only
+	// flashmla.py:175-196, 338, 350@3b3ffc97) and its indexer's K gather
+	// (vllm/model_executor/layers/sparse_attn_indexer.py:782-788, 843@3b3ffc97) -- so a decode-only
 	// step launches Kernels minus these.
 	PrefillOnlyKernels int
 
@@ -312,6 +312,9 @@ type PlannedLayer struct {
 	// ExpertInner is the routed experts' inner width, n, which a kernel that pads each
 	// tensor-parallel slice of it pads.
 	ExpertInner int
+	// ExpertMatrices is the weight matrices of one routed expert: 3 gated, 2 ungated
+	// (Node.Ungated); 0 where the layer runs no routed experts.
+	ExpertMatrices int
 	// SharedFormat is the shared experts' compute format. SharedTokenSharded is whether
 	// the model's sequence parallelism runs them on a token shard with their whole weight,
 	// as DeepSeek-V4.1 does; otherwise they are tensor-parallel sharded like a projection.
@@ -359,8 +362,9 @@ var mhcFn = regexp.MustCompile(`^hc_.*fn`)
 // consecutive column-parallel GEMMs over one hidden state are still separate launches. Gated
 // DeltaNet's in_proj_qkvz and in_proj_ba are two ColumnParallelLinear/MergedColumnParallelLinear
 // modules called one after the other (QwenGatedDeltaNetAttention,
-// vllm/model_executor/layers/mamba/gdn/qwen_gdn_linear_attn.py:803-851, forward_cuda :1134-1148
-// at v0.33.0), not one matmul with the widths summed.
+// vllm/model_executor/layers/mamba/gdn/qwen_gdn_linear_attn.py:909-930@3b3ffc97, forward_cuda :1581-1615
+// @3b3ffc97; under graph capture at a small batch the ba GEMM overlaps on an aux stream, still
+// its own launch), not one matmul with the widths summed.
 var ownModule = regexp.MustCompile(`^recurrent_in_proj`)
 
 // PlannedCache is one cache an attention node names, with its record resolved.
@@ -393,6 +397,9 @@ type PlannedGather struct {
 	Residency        model.Residency
 	Control          model.ResidencyControl
 	Shard            model.GatherShard
+	// ExpertRows is a table of one row block per routed expert that each rank holds only for the
+	// experts it holds (plan.TPExpertRows).
+	ExpertRows bool
 	// Aliased reads another node's table, so it adds traffic but no residency.
 	Aliased      bool
 	TokenSharded bool
@@ -518,8 +525,8 @@ type Adder interface {
 // ActivationBytes is the width an activation crosses a collective or a normalization at:
 // the model's compute dtype, bf16, whatever format the weights are served in. vLLM's
 // quantized linears quantize their input transiently and return out_dtype=x.dtype
-// (vllm/model_executor/kernels/linear/scaled_mm/ScaledMMLinearKernel.py:142-157 and
-// cutlass.py:147,153 at v0.31.0), so the hidden state between projections, the reductions
+// (vllm/model_executor/kernels/linear/scaled_mm/ScaledMMLinearKernel.py:110-125 and
+// cutlass.py:144-150@3b3ffc97), so the hidden state between projections, the reductions
 // over it and the norms that read it are 16-bit on an fp8, int8 or fp4 deployment as on a
 // bf16 one.
 //
@@ -528,9 +535,9 @@ type Adder interface {
 // engine's width. The default allgather_reducescatter backend (vllm/config/parallel.py:202)
 // quantizes the hidden state before gathering it -- moe_kernel_quantize_input in
 // _quantize_and_setup_dispatch, vllm/model_executor/layers/fused_moe/prepare_finalize/
-// naive_dp_ep.py:16-51 -- and gathers per-token or per-block scales beside it (a static
-// scalar scale is not gathered, :46-50), unless the experts kernel
-// quantizes its own input (expects_unquantized_inputs, modular_kernel.py:505-512). Which
+// naive_dp_ep.py:28-63@3b3ffc97 -- and gathers per-token or per-block scales beside it (a static
+// scalar scale is not gathered, naive_dp_ep.py:58-62@3b3ffc97), unless the experts kernel
+// quantizes its own input (expects_unquantized_inputs, modular_kernel.py:651-658@3b3ffc97). Which
 // experts kernel serves a layer is chosen per quantization method and platform, and this
 // kernel does not model that choice, so it cannot tell a 1-byte (fp8) or half-byte (fp4)
 // dispatch from a 2-byte one. COVERAGE LIMIT: an fp8 w8a8 deployment whose experts kernel
@@ -543,7 +550,7 @@ const ActivationBytes = 2.0
 
 // PiecewiseSegments is how many graph segments a PIECEWISE capture splits a step into: the
 // split points plus one. vLLM splits at every op in CompilationConfig._attention_ops
-// (vllm/config/compilation.py:764-782 at v0.31.0) -- each layer's attention or recurrent
+// (vllm/config/compilation.py:971-995@3b3ffc97) -- each layer's attention or recurrent
 // mixer, and on a sparse-MLA layer its indexer as well (vllm::sparse_attn_indexer), which
 // the graph states as a second, cache-less attention node.
 func (p *Plan) PiecewiseSegments() int {
@@ -553,7 +560,7 @@ func (p *Plan) PiecewiseSegments() int {
 // PiecewiseSegmentsOf is PiecewiseSegments over any share of the stack: totalLayers decoder
 // layers, of which layers are the kinds with their counts. A pipeline stage is its own
 // compiled graph, split at its own layers' attention ops (each stage's worker compiles
-// and captures the layers it holds, vllm/model_executor/models/utils.py:895-919@v0.32.0
+// and captures the layers it holds, vllm/model_executor/models/utils.py:984-1008@3b3ffc97
 // make_layers), so a stage's segment count is this over its layers.
 func PiecewiseSegmentsOf(totalLayers int, layers []PlannedLayer) int {
 	splits := totalLayers
@@ -769,10 +776,10 @@ func planNodes(section string, nodes []model.Node, em Emitter, o PlanOptions,
 	// A latent MoE projects to that width before the experts run, and FusedMoE is built at
 	// it, so its all-to-all carries latent rows: Nemotron-H passes the projection as
 	// routed_input_transform and builds FusedMoE at moe_latent_size
-	// (vllm/model_executor/models/nemotron_h.py:153-156, 230-250@v0.32.0; applied before
-	// dispatch, fused_moe/runner/moe_runner.py:714-722), and Muse Spark pools to
+	// (vllm/model_executor/models/nemotron_h.py:155-158, 232-252@3b3ffc97; applied before
+	// dispatch, fused_moe/runner/moe_runner.py:766-775@3b3ffc97), and Muse Spark pools to
 	// moe_hidden_size before its experts (MuseSpark1xMoE, vllm/models/muse_spark/nvidia/
-	// model.py:450-457, 597-601, 922-928@0f6b2619). Read off every node first, so the order
+	// model.py:498-505, 672-676, 1039-1045@3b3ffc97). Read off every node first, so the order
 	// the graph states the All2All and the GroupedGEMM in does not matter.
 	dispatchWidth := hidden
 	// routedExperts is the expert count of the layer's routed GroupedGEMM. A GEMM that writes one score per
@@ -928,10 +935,11 @@ func planNodes(section string, nodes []model.Node, em Emitter, o PlanOptions,
 				// hidden state: a latent projection runs before the ROUTED experts only
 				// (Nemotron-H passes it as routed_input_transform, vllm/model_executor/
 				// models/nemotron_h.py), so latent_size does not narrow it.
-				shared := 3 * float64(n.N) * float64(n.K) * float64(max(n.Experts, 1))
+				m := expertMatrices(n)
+				shared := float64(m) * float64(n.N) * float64(n.K) * float64(max(n.Experts, 1))
 				pl.SharedExpertFLOPsPerToken += 2 * shared
 				pl.SharedExpertWeightBytes += shared * ew
-				pl.SharedExpertWeightBytes += biasBytes(n, float64(2*n.N+n.K)*float64(max(n.Experts, 1)))
+				pl.SharedExpertWeightBytes += biasBytes(n, float64((m-1)*n.N+n.K)*float64(max(n.Experts, 1)))
 				if err := setFormat(&pl.SharedFormat, &sharedSet, o.Format(n),
 					"shared-expert"); err != nil {
 					return pl, err
@@ -939,26 +947,30 @@ func planNodes(section string, nodes []model.Node, em Emitter, o PlanOptions,
 				pl.SharedTokenSharded = tokenSharded
 				break
 			}
-			// A gated expert holds three matrices; the node's N is the inner width. The
-			// reduction is latent_size where the graph states one: a projection to that
-			// narrower space runs before the routed experts, so K for their matmuls is the
-			// latent width, not the hidden size (blis-schemas Node.LatentSize).
+			// A gated expert holds three matrices, an ungated one two (an up projection and a
+			// down projection, Node.Ungated: Ergo's relu2_no_mul experts,
+			// vllm/models/ergo/nvidia/moe.py:155@3b3ffc97, whose fused_moe activation
+			// applies to the whole up output, fused_moe/activation.py:45@3b3ffc97); the node's N is
+			// the inner width. The reduction is latent_size where the graph states one: a
+			// projection to that narrower space runs before the routed experts, so K for
+			// their matmuls is the latent width, not the hidden size (blis-schemas
+			// Node.LatentSize).
 			//
-			// COVERAGE LIMIT: every expert is priced as gated. A non-gated expert (relu2,
-			// as Nemotron-H's are) holds two matrices, and blis-schemas v0.3.0 has no field
-			// that says which an expert is, so such a model's experts are over-stated by
-			// half.
+			// COVERAGE LIMIT: a graph that does not state ungated is priced as gated:
+			// Nemotron-H's relu2 experts are over-stated by half until its graphs state it.
 			k := n.K
 			if n.LatentSize > 0 {
 				k = n.LatentSize
 			}
-			perExpert := 3 * float64(n.N) * float64(k)
+			matrices := expertMatrices(n)
+			pl.ExpertMatrices = matrices
+			perExpert := float64(matrices) * float64(n.N) * float64(k)
 			pl.ExpertFLOPsPerTokenPerExpert += 2 * perExpert
 			// Only the WEIGHT terms take a node's dtype override: activations and
 			// collectives cross at the served width whatever the weights are stored as.
 			pl.ExpertWeightBytesPerExpert += perExpert * ew
 			// A routed expert's bias: N for each of the gate and the up projection, K for the down.
-			pl.ExpertBiasShardedBytesPerExpert += biasBytes(n, float64(2*n.N))
+			pl.ExpertBiasShardedBytesPerExpert += biasBytes(n, float64((matrices-1)*n.N))
 			pl.ExpertBiasReplicatedBytesPerExpert += biasBytes(n, float64(n.K))
 			pl.TopK = max(pl.TopK, n.TopK)
 			pl.Experts = max(pl.Experts, n.Experts)
@@ -973,7 +985,7 @@ func planNodes(section string, nodes []model.Node, em Emitter, o PlanOptions,
 				if n.SharedIntermediateSize > 0 {
 					inner = n.SharedIntermediateSize
 				}
-				shared := 3 * float64(inner) * float64(n.K) * float64(n.SharedExperts)
+				shared := float64(matrices) * float64(inner) * float64(n.K) * float64(n.SharedExperts)
 				pl.SharedExpertFLOPsPerToken += 2 * shared
 				pl.SharedExpertWeightBytes += shared * ew
 				if err := setFormat(&pl.SharedFormat, &sharedSet, o.Format(n),
@@ -1016,8 +1028,8 @@ func planNodes(section string, nodes []model.Node, em Emitter, o PlanOptions,
 			heads := n.NumHeads
 			if n.RecurrentKind == model.RecurrentShortConv {
 				// One unsplittable unit: the engine builds its state at tensor-parallel
-				// width 1 and replicates it (is_kv_cache_tp_replicated, ple_layer.py:169-175
-				// at v0.33.0), so no rank holds a share of it.
+				// width 1 and replicates it (is_kv_cache_tp_replicated, qwen4_exp/nvidia/ple_layer.py:176-178
+				// @3b3ffc97), so no rank holds a share of it.
 				heads = 1
 			}
 			pl.RecurrentHeads = max(pl.RecurrentHeads, heads)
@@ -1074,7 +1086,7 @@ func planNodes(section string, nodes []model.Node, em Emitter, o PlanOptions,
 			pl.Gathers = append(pl.Gathers, PlannedGather{
 				Rows: n.Rows, RowBytes: n.RowBytes, RowsPerToken: n.RowsPerToken,
 				OutBytesPerToken: n.OutBytesPerToken, Residency: n.Residency.Effective(),
-				Control: n.ResidencyControl, Shard: n.Shard.Effective(),
+				Control: n.ResidencyControl, Shard: n.Shard.Effective(), ExpertRows: layout == plan.TPExpertRows,
 				Aliased: n.Aliases != "", TokenSharded: tokenSharded, Role: n.Role,
 			})
 		case model.OpAllReduce, model.OpAllGather, model.OpReduceScatter:
@@ -1156,4 +1168,13 @@ func biasBytes(n model.Node, elements float64) float64 {
 		return 0
 	}
 	return elements * model.StoredBytes(n.BiasDType, nil)
+}
+
+// expertMatrices is the weight matrices of one expert of a GroupedGEMM node: a gated expert's gate,
+// up and down projections, or an ungated expert's up and down (Node.Ungated).
+func expertMatrices(n model.Node) int {
+	if n.Ungated {
+		return 2
+	}
+	return 3
 }

@@ -34,7 +34,7 @@ type FieldList struct {
 type Engine struct {
 	// Kind is the engine kind the repository registers, for example "vllm".
 	Kind string `json:"kind" yaml:"kind"`
-	// Version is the upstream release, for example "0.32.0".
+	// Version is the upstream release, for example "0.35.0".
 	Version string `json:"version" yaml:"version"`
 }
 

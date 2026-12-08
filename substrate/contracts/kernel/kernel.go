@@ -162,7 +162,7 @@ type MemoryBreakdown struct {
 	CommBuffers    int64 // collective and all-to-all buffers
 	// NonTorchInBudget is the non-torch memory a rank grows inside the KV budget while the
 	// engine loads and profiles: the non-torch part of vLLM's non_kv_cache_memory
-	// (vllm/v1/worker/gpu_worker.py:720-756@v0.33.0), which it subtracts with the weights and the
+	// (vllm/v1/worker/gpu_worker.py:784-823@3b3ffc97), which it subtracts with the weights and the
 	// transient peak. Not a communicator reservation held before the budget's snapshot.
 	NonTorchInBudget int64
 	// EngineBuffers are the per-rank GPU buffers and workspaces the engine states in its plan
@@ -301,7 +301,7 @@ type Batch struct {
 
 	// PadTokens are the tokens this data-parallel rank pads its step with under the engine's DP
 	// lockstep. Every rank of a data-parallel group runs each step at the group's largest
-	// token count (v1/worker/dp_utils.py:99-111 _post_process_dp_padding),
+	// token count (v1/worker/dp_utils.py:99-111@3b3ffc97 _post_process_dp_padding),
 	// passed to the forward context as num_tokens (v1/worker/gpu_model_runner.py:
 	// 4407-4413); a rank with nothing scheduled runs a dummy batch of
 	// num_tokens_unpadded = 0 (:6090, _dummy_run from :5784). Pad tokens run the GEMMs, the
@@ -326,16 +326,16 @@ type Batch struct {
 
 	// DraftPaddedTokens is the token count this rank's drafter launches, after its own graph
 	// bucket and the width its data-parallel group agreed (the drafter coordinates its padding
-	// apart from the target's: vllm/v1/worker/gpu/spec_decode/dflash/speculator.py:455-471). The
+	// apart from the target's: vllm/v1/worker/gpu/spec_decode/dflash/speculator.py:642-666@3b3ffc97). The
 	// drafter's passes run the GEMMs and the MoE paths over that many rows, of which only the
 	// rank's own draft rows are real. Zero means the drafter launches only its own rows; a figure
 	// below them is read the same way. It must not be negative (Validate).
 	DraftPaddedTokens int
 
 	// SkipDrafts is a step whose drafter proposes no drafts, because no request on any rank of
-	// the data-parallel group can use them: vLLM v0.33.0's V2 model runner then proposes zero
-	// tokens (skip_drafts, vllm/v1/worker/gpu/model_runner.py:2117-2135@4ba787ec, ANDed across
-	// the group in vllm/v1/worker/gpu/dp_utils.py:75-88). The drafter still runs the work that
+	// the data-parallel group can use them: vLLM's V2 model runner then proposes zero
+	// tokens (skip_drafts, vllm/v1/worker/gpu/model_runner.py:2250-2268@3b3ffc97, ANDed across
+	// the group in vllm/v1/worker/gpu/dp_utils.py:76-107@3b3ffc97). The drafter still runs the work that
 	// keeps its KV in step with the target: an EAGLE-style drafter's first pass over the
 	// scheduled tokens, with no head or sampling (spec_decode/target_dependent_ar/speculator.py:
 	// 281-300), and a parallel-block drafter's context K/V (spec_decode/dflash/speculator.py:

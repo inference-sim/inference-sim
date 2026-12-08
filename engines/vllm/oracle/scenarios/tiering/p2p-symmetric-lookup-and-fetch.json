@@ -56,12 +56,18 @@
    ]
   },
   {
-   "m": "complete_store",
+   "m": "on_step_end",
    "inst": 0,
-   "ctx": "a",
-   "keys": [
-    "k1",
-    "k2"
+   "transfers": [
+    {
+     "ctx": "a",
+     "keys": [
+      "k1",
+      "k2"
+     ],
+     "trigger": "ON_COMPUTE",
+     "success": true
+    }
    ]
   },
   {
@@ -212,10 +218,12 @@
    "key": "k1"
   },
   {
-   "m": "get_load_source",
+   "m": "commit_hits",
    "inst": 1,
    "ctx": "c",
-   "key": "k1"
+   "keys": [
+    "k1"
+   ]
   },
   {
    "m": "on_request_finished",
@@ -244,7 +252,7 @@
    "inst": 1
   },
   {
-   "m": "has_pending_work",
+   "m": "on_step_end",
    "inst": 0
   }
  ]

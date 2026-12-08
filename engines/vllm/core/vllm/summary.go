@@ -50,9 +50,12 @@ var _ engine.StubTwin = (*Engine)(nil)
 
 // ClosedFormSummary implements engine.ClosedFormSummary from the scheduler's own test of whether any
 // cap can bind the load (sched.Scheduler.UnboundFor). It refuses, as StubTwin does, a pool whose
-// schedule depends on its transfers or on its group.
+// schedule depends on its transfers or on its group, and a pool whose engine core throttles prefills
+// (prefill_schedule_interval above 1): that rule is the core's (core.Core.PrefillScheduleInterval),
+// which the scheduler's test does not see.
 func (e *Engine) ClosedFormSummary(l engine.ClosedLoad) (engine.ScheduleSummary, bool) {
-	if l.Validate() != nil || e.settings.connector != nil || e.settings.offload != nil || e.dp != 1 {
+	if l.Validate() != nil || e.settings.connector != nil || e.settings.offload != nil || e.dp != 1 ||
+		e.settings.dp.prefillInterval > 1 {
 		return engine.ScheduleSummary{}, false
 	}
 	peak, maxPrompt := 0, 0
@@ -70,3 +73,16 @@ func (e *Engine) ClosedFormSummary(l engine.ClosedLoad) (engine.ScheduleSummary,
 }
 
 var _ engine.ClosedFormSummary = (*Engine)(nil)
+
+// ReducedFormRefusal implements engine.ReducedFormLimit: the reduced queueing form admits a prompt at the
+// next step, so it does not model an engine core that schedules prefills only every
+// prefill_schedule_interval-th step (_should_throttle_prefills, vllm/v1/engine/core.py:706-710@3b3ffc97).
+func (e *Engine) ReducedFormRefusal() string {
+	if n := e.settings.dp.prefillInterval; n > 1 {
+		return fmt.Sprintf("a pool whose engine core schedules prefills every %d steps (prefill_schedule_interval %d), "+
+			"which the reduced form does not model", n, n)
+	}
+	return ""
+}
+
+var _ engine.ReducedFormLimit = (*Engine)(nil)

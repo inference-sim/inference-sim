@@ -8,7 +8,7 @@ import (
 )
 
 // vLLM sizes DeepEP's low-latency RDMA buffer by max_num_batched_tokens and nothing else
-// (FusedMoEConfig.max_num_tokens, fused_moe/layer.py:272,359; all2all_utils.py:244-246), so
+// (FusedMoEConfig.max_num_tokens, fused_moe/layer.py:298,395@3b3ffc97; all2all_utils.py:272-274@3b3ffc97), so
 // a DEP8 DeepSeek-V4.1 engine at 8,192 tokens asks for ~122 GiB per rank and fails at weight
 // loading. BLIS refuses it, names the cause, and accepts the same engine at 256.
 func TestALowLatencyBufferThatCannotBeAllocatedIsRefused(t *testing.T) {

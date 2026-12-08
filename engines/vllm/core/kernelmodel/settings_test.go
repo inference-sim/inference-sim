@@ -72,7 +72,7 @@ func TestSettingsAreTheKernelsOwnAnswers(t *testing.T) {
 	}
 }
 
-// max_model_len resolves as vLLM v0.31.0 starts the engine: a count is kept even when one rank
+// max_model_len resolves as the pinned vLLM starts the engine: a count is kept even when one rank
 // cannot hold it (the caller refuses that), unstated takes the graph's window, and auto takes
 // the graph's window shrunk to what one rank's KV cache holds.
 func TestMaxModelLenResolvesAsTheEngineStarts(t *testing.T) {
