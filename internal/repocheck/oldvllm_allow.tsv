@@ -69,7 +69,7 @@ substrate/catalog/ledger/units/inferencex.jsonl.gz	69d14a2ac986a6ab553b1e0062375
 substrate/registry/scripts/fit_deepseek_v41_h200.py	WHAT vLLM v0.31.0 RUNS ON SM90 FOR THIS MODEL (read from the tag, db9527a4)	fit provenance: the fit read the kernels v0.31.0 runs and emits that source into its coefficients (fit_deepseek_v41_h200.py:486, 551, 615, 653); moving it to the pin is a refit, which substrate/registry/gates/criteria/vllm-3b3ffc97-refit.md holds
 internal/ratchetcheck/ratchetcheck_test.go	oldPin   = "0fda86a35419c9c70dbfada224c838c10fbb62ad"	test fixture: TestAPinMoveRebaselinesTheSpaceOnlyWithNoDefect (ratchetcheck_test.go:122) needs a recording at an earlier pin to move from
 internal/stack/stack_test.go	exclude github.com/x/y v0.32.0	test fixture: a bad go.mod form TestGoModLintCatchesEachBadForm (stack_test.go:37) must refuse; not a vLLM release
-internal/stack/stack_test.go	require github.com/inference-sim/blis-vllm v0.33.0	test fixture: a retired engine module TestGoModLintCatchesEachBadForm (stack_test.go:37) must refuse
+internal/stack/stack_test.go	require github.com/inference-sim/blis-vllm v0.3	test fixture: a retired engine module TestGoModLintCatchesEachBadForm (stack_test.go:37) must refuse
 internal/stack/stack_test.go	Engines: []Upstream{{Kind: "vllm", Version: "0.32.0", Commit: "c"}}	test fixture: TestDiffSeesEachDrift (stack_test.go:133) needs any engine version to drift from
 internal/stack/stack_test.go	Module{Path: "github.com/x/y", Version: "v0.32.0"}	test fixture: an extra module TestDiffSeesEachDrift (stack_test.go:133) must see; not a vLLM release
 internal/stack/stack_test.go	s.Engines[0].Version = "0.31.0"	test fixture: an engine version drift TestDiffSeesEachDrift (stack_test.go:133) must see
