@@ -191,7 +191,7 @@ func TestExpertDivisibility(t *testing.T) {
 		t.Errorf("divisibility rule fired on a divisible layout:\n%s", p.Error())
 	}
 	// An unstated count is the engine's to fill in with one that divides
-	// (vllm/config/vllm.py:1626-1630@0fda86a35419); a stated 0 is refused.
+	// (vllm/config/vllm.py:1730-1734@3b3ffc97); a stated 0 is refused.
 	unstated := dep(colocated(pl, engineconfig.Engine{EPLB: &engineconfig.EPLB{Enabled: true}}))
 	if p := run(t, unstated, moe224Graph()); fired(p, "expert-divisibility-under-eplb") {
 		t.Errorf("divisibility rule fired on an unstated count:\n%s", p.Error())

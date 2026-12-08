@@ -580,7 +580,7 @@ func TestRunCmd_A032DataParallelGroupRendersOnOneAPIServerPerRank(t *testing.T) 
 
 // With EPLB on, vLLM refuses an expert-parallel width that does not divide the experts plus the
 // redundant ones ("EPLB currently only supports even distribution of experts across ranks",
-// vllm/model_executor/layers/fused_moe/layer.py:283-291@0fda86a35419). The dp 2 MoE scenario's
+// vllm/model_executor/layers/fused_moe/layer.py:284-291@3b3ffc97). The dp 2 MoE scenario's
 // 256 experts with 1 redundant are 257 over width 4: refused with exit 1 and the rule's message.
 // The closest accepted layout, 4 redundant (260 over 4), runs (SIM-9). The same 4 redundant
 // with EPLB off is refused.
@@ -605,7 +605,7 @@ func TestRunCmd_RefusesAnEPLBLayoutWhoseExpertsDoNotDivide(t *testing.T) {
 		t.Errorf("260 experts over width 4 divide and must run: %v\n%s", err, lastLines(stderr, 4))
 	}
 	// Redundant experts with EPLB off are refused at startup too
-	// (eplb-needs-expert-parallelism, vllm/config/parallel.py@0fda86a35419).
+	// (eplb-needs-expert-parallelism, vllm/config/parallel.py@3b3ffc97).
 	off := dp032Variant(t, "      async_scheduling: false\n      eplb_config:\n        num_redundant_experts: 4\n")
 	const wantOff = "num_redundant_experts is 4 but enable_eplb is off"
 	_, stderr, err = runKernelCLI(t, run(off)...)

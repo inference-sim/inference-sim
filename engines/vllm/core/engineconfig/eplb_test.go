@@ -7,7 +7,7 @@ import (
 )
 
 // An unstated redundant count and a stated 0 decode apart, since the engine fills in only an
-// unstated one (vllm/config/vllm.py:1626-1630@0fda86a35419).
+// unstated one (vllm/config/vllm.py:1730-1734@3b3ffc97).
 func TestEPLBKeepsAnUnstatedCountApartFromZero(t *testing.T) {
 	var unstated, zero EPLB
 	if err := yaml.Unmarshal([]byte("enable_eplb: true\n"), &unstated); err != nil {
@@ -25,7 +25,7 @@ func TestEPLBKeepsAnUnstatedCountApartFromZero(t *testing.T) {
 }
 
 // An unstated redundant count resolves to the smallest that makes the width divide, as vLLM's
-// get_min_num_redundant_experts does (vllm/config/parallel.py:39-41@0fda86a35419); a stated
+// get_min_num_redundant_experts does (vllm/config/parallel.py:39-41@3b3ffc97); a stated
 // count is kept as stated.
 func TestRedundantExpertsResolvesAnUnstatedCount(t *testing.T) {
 	for _, c := range []struct {
