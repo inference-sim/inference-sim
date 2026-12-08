@@ -158,7 +158,15 @@ def _is_snapshot_retryable(err: Exception) -> bool:
                 return True
             if 400 <= sc <= 499:
                 return False
-    # Transport errors (e.g. ConnectionResetError, socket.timeout which are OSError) without a 4xx are retryable.
+    # Transport errors without a 4xx are retryable. huggingface_hub 1.33 uses httpx, so
+    # httpx.TransportError (ConnectError, ReadTimeout, etc.) must be included alongside
+    # the stdlib transport types; otherwise a closed-port test raises httpx.ConnectError and is not retried.
+    try:
+        import httpx  # type: ignore
+        if isinstance(err, httpx.TransportError):
+            return True
+    except Exception:
+        pass
     return isinstance(err, (urllib.error.URLError, OSError, http.client.HTTPException)) and not isinstance(err, urllib.error.HTTPError)
 
 
