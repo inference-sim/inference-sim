@@ -12,6 +12,9 @@ global:
   weight_dtype: bf16
   architecture: Inkling2ForConditionalGeneration
   quant_method: modelopt
+  positions:
+    length_keys:
+      model_max_length: 1048576
 layer_kinds:
 - id: swa_nvfp4
   nodes:

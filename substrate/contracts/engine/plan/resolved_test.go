@@ -76,6 +76,15 @@ func TestValidateResolvedRefusesEachMeaninglessSettingByName(t *testing.T) {
 		{"Collectives.Runs[1] names AllReduce \"attn_out\" in \"layer:dense\", which Collectives.Runs[0] already does", func(p *PoolPlan) {
 			p.Collectives.Runs[1].Role = "attn_out"
 		}},
+		{"Collectives.Added[0] names section \"head\", which is not a layer kind", func(p *PoolPlan) {
+			p.Collectives.Added = []AddedCollective{{Section: SectionHead, Op: "AllReduce", BytesPerToken: 8}}
+		}},
+		{"Collectives.Added[0] names op \"All2All\", which is not a tensor-parallel collective", func(p *PoolPlan) {
+			p.Collectives.Added = []AddedCollective{{Section: LayerSection("dense"), Op: "All2All", BytesPerToken: 8}}
+		}},
+		{"Collectives.Added[0] moves 0 bytes a token", func(p *PoolPlan) {
+			p.Collectives.Added = []AddedCollective{{Section: LayerSection("dense"), Op: "AllReduce"}}
+		}},
 		{"TokenShardedRoles[0] names no role", func(p *PoolPlan) { p.TokenShardedRoles[0] = "" }},
 		{"TokenShardedRoles[1] names role \"router\", which TokenShardedRoles[0] already does", func(p *PoolPlan) { p.TokenShardedRoles[1] = "router" }},
 	} {

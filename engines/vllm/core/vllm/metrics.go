@@ -125,16 +125,14 @@ func (e *Engine) finishStep(b core.Batch, emitted map[string]int, drafts []metri
 	sc := e.sched[b.ID]
 	delete(e.sched, b.ID)
 	st := metrics.Step{Scheduled: sc.tokens, Preempted: sc.preempted, Admitted: sc.admitted,
-		Emitted: map[string]int{}, Drafts: drafts}
+		Emitted: emitted, Drafts: drafts}
 	for id, n := range emitted {
-		st.Emitted[id] = n
-	}
-	for _, id := range sortedKeys(emitted) {
-		if r := e.reqs[id]; r != nil && r.emitted == emitted[id] {
+		if r := e.reqs[id]; r != nil && r.emitted == n {
 			// This batch emitted the request's first output token.
 			st.FirstTokens = append(st.FirstTokens, id)
 		}
 	}
+	sort.Strings(st.FirstTokens)
 	for _, f := range fins {
 		r := e.reqs[f.ID]
 		reason := "stop"
@@ -158,6 +156,11 @@ func (e *Engine) finishStep(b core.Batch, emitted map[string]int, drafts []metri
 
 // prefixCaching reports whether the scheduler's prefix-cache lookups run.
 func (e *Engine) prefixCaching() bool { return e.s.PrefixCaching() }
+
+// PrefixCaching implements engine.PrefixCaching: enable_prefix_caching as resolved (on unless the configuration turns it off).
+func (e *Engine) PrefixCaching() bool { return e.prefixCaching() }
+
+var _ engine.PrefixCaching = (*Engine)(nil)
 
 // Metrics implements engine.Engine: every series core/metrics keeps, as Prometheus exposes
 // it, grouped into families by name.

@@ -30,6 +30,7 @@ import (
 	"github.com/inference-sim/inference-sim/substrate/contracts/units"
 
 	blisvllm "github.com/inference-sim/inference-sim/engines/vllm"
+	"github.com/inference-sim/inference-sim/engines/vllm/core/engineconfig"
 	"github.com/inference-sim/inference-sim/engines/vllm/core/rulepack/pack"
 	"github.com/inference-sim/inference-sim/engines/vllm/core/vllmsettings"
 )
@@ -161,6 +162,16 @@ func Lower(in Input) (low *plan.Lowered, err error) {
 	low.Plan.Cache.Paging = paging
 	low.Plan.Cache.WindowHolds = windowHolds(in, &low.Plan, c.pool.Parallel.PP, paging, g, draftGraph)
 	low.Plan.Stages = ppStages(len(g.Stack.Expand()), c.pool.Parallel.PP)
+	// The behaviour lowered here is vLLM v0.31.0's, whatever release the scenario declares; the
+	// rules pack follows the declared release. Where they differ, a behaviour that changed between
+	// the two is priced at v0.31.0, and that is disclosed rather than left for a reader to infer
+	// from the version string.
+	if v := in.Scenario.EngineRelease(); v != blisvllm.BehaviourVersion {
+		low.Release = append(low.Release, plan.Note{Name: "engine_version", Value: blisvllm.BehaviourVersion,
+			Reason: "the scenario declares vLLM " + v + " and its rules pack is that release's, but " +
+				"the engine behaviour this kernel encodes -- backend selection, defaults, " +
+				"refusals -- is v" + blisvllm.BehaviourVersion + "'s (README, Sources of truth)"})
+	}
 	return low, nil
 }
 
@@ -256,6 +267,18 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 		return nil, err
 	}
 	p.Collectives.Runs = runs
+	p.Collectives.Added = wholeWidthQKNormReductions(targetKinds, lay.TP)
+	if len(p.Collectives.Added) > 0 {
+		// At most MINIMAX_QK_NORM_MAX_TOKEN_NUM (2048) tokens vLLM runs the reduction and the norm in one
+		// fused kernel, the Lamport all-reduce minimax_allreduce_rms_qk where it is built, else AITER's
+		// custom_fused_qknorm_ar on ROCm (minimax_qk_norm_fusion,
+		// model_executor/layers/minimax_rms_norm/rms_norm_tp.py:23, 209-252@0fda86a); otherwise the
+		// variance kernel, the all-reduce and the apply kernel run apart (:153-206).
+		note("qk_norm_allreduce_fusion", "fused at most 2048 tokens",
+			"at most 2048 tokens a step, vLLM runs the QK norm's variance all-reduce and the norm in one fused kernel; "+
+				"the plan prices the reduction and the graph's norm node apart, so such a step is priced as the "+
+				"unfused path vLLM takes above 2048 tokens")
+	}
 	// The method the deployment states; a shard with none stated falls back to its checkpoint's own.
 	c.shard.quantization, c.draftShard.quantization = strings.ToLower(eng.Quantization), strings.ToLower(eng.Quantization)
 	p.Sharding = nodeLayouts(c.shard, c.draftShard, g, sp, draftKinds, targetKinds)
@@ -303,7 +326,10 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 			" serves this cache as "+record+" (rules pack CacheDTypeResolutions)")
 	}
 	p.Cache.Record = record
+	p.SparsePrefillHeadPad, p.SparsePrefillGather = sparsePrefillForm(g, c.chip, record, pl.DCP)
 	p.Cache.StateElementBytes = cacheDTypeBytes(eng.MambaCacheDType, model.DTypeFP32)
+	// The small kernels a decoder layer makes a prefill token, in passes over the hidden state (smallKernelPasses).
+	p.PrefillSmallKernelPasses = smallKernelPasses(g)
 	out.DefaultCacheRecord = in.Rules.ResolveCacheDType(arch, c.family, lay.TP, "")
 	if s := eng.Speculative; s != nil {
 		out.Drafter = s.DraftModel
@@ -799,7 +825,7 @@ func lowerMaxModelLen(mml vllmsettings.MaxModelLen, g *model.Graph, note func(na
 	if n, ok := mml.Stated(); ok {
 		return n
 	}
-	n := g.Global.DefaultWindow()
+	_, n, _ := engineconfig.MaxModelLenWindow(g)
 	switch {
 	case mml.Auto() && n > 0:
 		note("max_model_len", strconv.Itoa(n),

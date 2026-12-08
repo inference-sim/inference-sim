@@ -45,8 +45,8 @@ One canonical form per command. `--help` and the guides carry the full flag surf
 - saturation detectors → `.github/agent-prompts/saturation-analyzer-extension.md`
 
 ```bash
-# Build
-go build -o blis main.go
+# Build (a package build stamps the commit into every Result's revisions)
+go build -o blis .
 
 # Run. Scenario required; catalog and registry default to the embedded copies.
 ./blis run --scenario llama-3.1-70b-instruct-h200-fp8-vllm-tp4.yaml \

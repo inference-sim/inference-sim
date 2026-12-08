@@ -126,7 +126,7 @@ func TestPoolSettingsOf_ReservationAndFlag(t *testing.T) {
 func TestAnAllWindowModelOpensAndSizesBothPDPools(t *testing.T) {
 	repos := vendoredRepos(t)
 	dir := t.TempDir()
-	const pool = "    nodes: 1\n    parallel: {tp: 8, pp: 1, dp: 1, enable_expert_parallel: true}\n" +
+	const pool = "    nodes: 1\n    parallel: {tp: 8, pp: 1, dp: 1}\n" +
 		"    engine: &e\n      block_size: 16\n      max_num_seqs: 64\n      max_num_batched_tokens: 8192\n" +
 		"      max_model_len: 262144\n      moe_backend: marlin\n      enable_prefix_caching: true\n" +
 		"      gpu_memory_utilization: 0.9\n      async_scheduling: true\n"
@@ -134,7 +134,7 @@ func TestAnAllWindowModelOpensAndSizesBothPDPools(t *testing.T) {
 		"coefficients: [cost-model-primitives, cost-model-collectives, cost-model-host-overheads, cost-model-attention, cost-model-recurrent, cost-model-memory, cost-model-fabric]\n" +
 		"cluster:\n  hardware: h100\n  fabric: roce-200g\n  nodes: 2\n  gpus_per_node: 8\n---\n" +
 		"kind: Deployment\nname: variant\npools:\n  - role: prefill\n" + pool +
-		"  - role: decode\n    nodes: 1\n    parallel: {tp: 8, pp: 1, dp: 1, enable_expert_parallel: true}\n    engine: *e\n" +
+		"  - role: decode\n    nodes: 1\n    parallel: {tp: 8, pp: 1, dp: 1}\n    engine: *e\n" +
 		"pd_transfer:\n  connector: NixlConnector\n"
 	if err := os.WriteFile(filepath.Join(dir, "variant.yaml"), []byte(body), 0o644); err != nil {
 		t.Fatal(err)
