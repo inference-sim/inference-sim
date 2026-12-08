@@ -8,8 +8,8 @@ import (
 	"testing"
 )
 
-// The pool's block is the widest group's bytes (get_kv_cache_config_from_groups,
-// kv_cache_utils.py:1521-1553@5df63a72). nemotronLike's four groups are 4 layers of a 1024-byte
+// The pool's block is the widest group's bytes (_get_kv_cache_bytes_per_block,
+// kv_cache_planning.py:436-453@3b3ffc97). nemotronLike's four groups are 4 layers of a 1024-byte
 // page each: 4096. Each group's own block size is its spec's: Mamba's is max_model_len in none
 // mode.
 func TestHybridMambaPoolAndGroupPages(t *testing.T) {
@@ -66,9 +66,10 @@ func startupLayers(mode string) []Layer {
 	return ls
 }
 
-// MambaSpec.max_memory_usage_bytes over its page (kv_cache_interface.py:1136-1142@4ba787ec): in
-// none mode 1 + num_speculative_blocks pages, in align mode 2 + num_speculative_blocks +
-// num_prefill_checkpoint_blocks. Three Mamba groups and the attention group, max_model_len 1000
+// MambaManager.max_allocated_blocks_per_request (single_type_kv_cache_manager.py:
+// 1884-1915@3b3ffc97): without prefix caching ("none") 1 + num_speculative_blocks pages, with it
+// ("align") 2 + decode_hold + num_speculative_blocks + num_prefill_checkpoint_blocks (decode_hold
+// 0 here). Three Mamba groups and the attention group, max_model_len 1000
 // at 16-token blocks (cdiv(1000, 16) = 63): none 63 + 3 x 2 = 69; align 63 + 3 x 4 = 75.
 func TestMaxRequestBlocksCountsMambaStates(t *testing.T) {
 	limits := RequestLimits{MaxModelLen: 1000}
@@ -83,8 +84,8 @@ func TestMaxRequestBlocksCountsMambaStates(t *testing.T) {
 	}
 }
 
-// The start-up check and the longest model length that fits (kv_cache_utils.py:1003-1040,
-// 2369-2412@5df63a72): in none mode the three Mamba groups take 6 blocks at any length, so a pool
+// The start-up check and the longest model length that fits (kv_cache_planning.py:99-138,
+// 1113-1155@3b3ffc97): in none mode the three Mamba groups take 6 blocks at any length, so a pool
 // of 70 usable blocks leaves 64 for attention: cdiv(n, 16) <= 64, n <= 1024; one token more needs
 // 65 blocks.
 func TestEstimateMaxModelLenWithMambaStates(t *testing.T) {

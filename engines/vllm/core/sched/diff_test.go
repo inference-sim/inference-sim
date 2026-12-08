@@ -231,7 +231,8 @@ func scenarioConfig(t *testing.T, sc scenario) Config {
 		// No group is tagged as the drafter's: vLLM 3b3ffc97 has no EAGLE block drop (vLLM commit
 		// 7fb48d1567, vLLM PR 66234), as core/vllm's TagsDraftGroups states.
 		KVGroups: kvGroups(t, c.KVGroups, c.KVLayers, kv.GroupOptions{DisableHybrid: c.DisableHybridKVCacheManager,
-			BlockSize: c.BlockSize, DFlash: dflashParams(method, spec)}),
+			BlockSize: c.BlockSize,
+			DFlash:    dflashParams(method, spec)}),
 	}
 }
 

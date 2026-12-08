@@ -20,10 +20,8 @@ import (
 // deepseek-v4-pro has two windows at 64, the compressed caches at 256 and the two compressor
 // states at 8 and 4, with MTP's layer in the second window group; deepseek-v4.1-flash at block 64
 // with DSpark eight windows at 32 (bounded replay on, as the V2 runner DSpark needs leaves it),
-// the compressed caches at 64 and the ring. The group holding MTP's layer carries BLIS's draft tag
-// (kv.Group.Eagle), which vLLM no longer has: vLLM 7fb48d1567 (#66234) removed the EAGLE block
-// drop the tag selected, so at 3b3ffc97 the tag changes no outcome (core/sched never sets the
-// drop). DSpark's groups carry none.
+// the compressed caches at 64 and the ring. No group is the drafter's: vLLM 7fb48d1567 removed
+// EAGLE block dropping and KVCacheGroupSpec.is_eagle_group.
 func TestDeepSeekKVLayersGroupAsVLLMDoes(t *testing.T) {
 	v4 := []kv.Group{{Kind: kv.SlidingWindowMLA, Window: 128, BlockSize: 64}, {Kind: kv.SlidingWindowMLA, Window: 128, BlockSize: 64},
 		{Kind: kv.FullAttention, BlockSize: 256}, {Kind: kv.SlidingWindowMLA, Window: 128, BlockSize: 8},
@@ -50,15 +48,7 @@ func TestDeepSeekKVLayersGroupAsVLLMDoes(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			e, err := p.model.Engine()
-			if err != nil {
-				t.Fatal(err)
-			}
-			method := ""
-			if e.Speculative != nil && e.Speculative.NumSpecTokens > 0 {
-				method = e.Speculative.Method
-			}
-			got, err := vllm.KVGroups(vllmRuns(runs), false, vllm.TagsDraftGroups(method))
+			got, err := vllm.KVGroups(vllmRuns(runs), false)
 			if err != nil {
 				t.Fatal(err)
 			}

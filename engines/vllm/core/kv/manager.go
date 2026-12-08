@@ -13,7 +13,8 @@ package kv
 
 import "fmt"
 
-// GroupKind is a KV cache group's attention type (vllm/v1/kv_cache_interface.py@5df63a72).
+// GroupKind is a KV cache group's kind (KVCacheSpecKind, vllm/v1/kv_cache_interface.py:156-166@3b3ffc97,
+// from the group's manager: _MANAGER_KINDS, single_type_kv_cache_manager.py:3410-3422@3b3ffc97).
 type GroupKind int
 
 const (
@@ -38,21 +39,18 @@ type Group struct {
 	// Window is SlidingWindowSpec.sliding_window, in tokens.
 	Window int
 	// BlockSize is the group's own block size, in tokens, when it differs from the engine's
-	// (_get_packed_kv_cache_groups' groups, vllm/v1/core/kv_cache_utils.py:1860-2014@5df63a72);
+	// (_get_packed_kv_cache_groups' groups, vllm/v1/core/kv_cache_planning.py:776-896@3b3ffc97);
 	// 0 is the engine's.
 	BlockSize int
 	// BoundedReplay is a sliding-window MLA group kept out of prefix caching
-	// (SlidingWindowMLASpec.prefix_cacheable, vllm/v1/kv_cache_interface.py:1003-1009@5df63a72).
+	// (SlidingWindowManager.Params.bounded_replay and prefix_cacheable,
+	// vllm/v1/core/single_type_kv_cache_manager.py:1076, 1084-1087@3b3ffc97).
 	BoundedReplay bool
-	// Eagle is KVCacheGroupSpec.is_eagle_group: the group holds a drafter's layers
-	// (_annotate_eagle_groups, vllm/v1/core/kv_cache_utils.py:2051-2109@5df63a72). With EAGLE block
-	// drop on, only such groups drop the block; when none is, every group does
-	// (kv_cache_coordinator.py:127-133).
-	Eagle bool
-	// The fields below are a Mamba group's: its MambaSpec's mamba_cache_mode, speculative and
-	// prefill-checkpoint blocks (Layer carries the same names). Two mamba layers are one group
-	// only when all four agree (MambaSpec.is_uniform_with_collection, kv_cache_interface.py:
-	// 1093-1103@5df63a72).
+	// The fields below are a Mamba group's: its prefix caching (MambaCacheMode, "align" on and
+	// "none" off), speculative and prefill-checkpoint blocks (Layer carries the same names). Two
+	// Mamba layers are one group only when their manager configs agree (MambaManager.Params,
+	// single_type_kv_cache_manager.py:1864-1869@3b3ffc97; can_share_block_table,
+	// kv_cache_planning.py:141-150@3b3ffc97).
 	MambaCacheMode           string
 	MambaSpeculativeBlocks   int
 	MambaCheckpointBlocks    int
@@ -63,14 +61,14 @@ type Group struct {
 }
 
 // ResolveGroups is the grouping of a model's layer specs that the scheduler sees
-// (get_kv_cache_groups, vllm/v1/core/kv_cache_utils.py:2159-2243@5df63a72), for layers that
-// are full attention or sliding windows of one block size. A model whose layers all share
-// one spec is one group (_get_kv_cache_groups_uniform_spec, :2185-2189); with disableHybrid
-// (disable_hybrid_kv_cache_manager, vllm/config/scheduler.py:182) every sliding window is
-// first promoted to full attention when full attention is present
-// (unify_hybrid_kv_cache_specs, :1799-1822), which leaves one group. A hybrid model's layers
+// (get_kv_cache_groups, vllm/v1/core/kv_cache_planning.py:943-1033@3b3ffc97), for layers that
+// are full attention or sliding windows of one block size. A model whose layers can all share
+// one block table is one group (:967-971); with disableHybrid
+// (disable_hybrid_kv_cache_manager, vllm/config/scheduler.py:223@3b3ffc97) every sliding window
+// is first promoted to full attention when full attention is present
+// (unify_hybrid_kv_cache_specs, :714-738), which leaves one group. A hybrid model's layers
 // are taken as its groups, one each, in order: vLLM's split of a hybrid model into
-// equal-size groups (_get_kv_cache_groups_uniform_page_size, :1362-1502) gives that for one
+// equal-size groups (_get_kv_cache_groups_uniform_page_size, :296-428) gives that for one
 // layer per attention type, which is what the scenarios state.
 func ResolveGroups(layers []Group, disableHybrid bool) []Group {
 	if len(layers) == 0 {
@@ -101,23 +99,18 @@ type Manager struct {
 	Pool *Pool
 	// blockSize is the scheduler block size: the engine's block size for one group, the LCM of
 	// the groups' block sizes for several (resolve_kv_cache_block_sizes, kv_cache_utils.py:
-	// 804-861@5df63a72). Hits and the hybrid coordinator's caching are aligned to it.
+	// 859-986@3b3ffc97). Hits and the hybrid coordinator's caching are aligned to it.
 	blockSize int
 	// hashBlockSize is the block size request block hashes are computed at: the GCD of the
-	// prefix-cacheable groups' block sizes (:863-890); the scheduler block size for one group.
+	// prefix-cacheable groups' block sizes (:927-933); the scheduler block size for one group.
 	hashBlockSize int
 	maxModelLen   int
 	caching       bool
 	watermark     int // blocks kept free when admitting a waiting request
-	// eagle is use_eagle_block_drop: an EAGLE-family drafter's groups drop the last matched
-	// block of a prefix hit (single_type_kv_cache_manager.py:819-820) and cache one block past
-	// the aligned boundary (kv_cache_coordinator.py:779-794).
-	eagle bool
-	// reprefillable is num_reprefillable_tokens, max(0, num_prefill_lookahead - 1): the trailing
-	// computed tokens a multi-module MTP drafter may re-prefill, never cached
-	// (kv_cache_coordinator.py:117, 346-352). The same count is every sliding window's
-	// extra_retained_tokens (get_kv_cache_configs, kv_cache_utils.py:2582-2589): tokens kept
-	// below the window so the drafter's re-prefill can still read them.
+	// reprefillable is num_reprefillable_tokens, max(0, num_prefill_lookahead - 1)
+	// (vllm/config/vllm.py:751-755@3b3ffc97): every sliding window's extra_retained_tokens
+	// (get_global_kv_cache_groups, kv_cache_planning.py:1551-1562@3b3ffc97), tokens kept below the
+	// window so a multi-module MTP drafter's re-prefill can still read them.
 	reprefillable int
 	groups        []*group
 	retention     *int // prefix_cache_retention_interval, nil for dense
@@ -169,9 +162,6 @@ type group struct {
 	// extraRetained is a sliding window's extra_retained_tokens
 	// (single_type_kv_cache_manager.py:1070-1075@3b3ffc97), 0 for full attention.
 	extraRetained int
-	// eagle is the manager's use_eagle: the group drops the EAGLE block
-	// (kv_cache_coordinator.py:127-133, 572, 760-765@5df63a72).
-	eagle bool
 	// align is the MambaManager of a group with mamba_cache_mode "align", nil for every other
 	// group (mamba_manager_align.go).
 	align *mambaAlign
@@ -180,13 +170,11 @@ type group struct {
 // Options are the parts of the KV manager's configuration a drafter or a hybrid model
 // changes.
 type Options struct {
-	// EagleBlockDrop is the scheduler's use_eagle_block_drop
-	// (vllm/v1/core/sched/scheduler.py:330-331, 356@4ba787ec).
-	EagleBlockDrop bool
-	// PrefillLookahead is num_prefill_lookahead_tokens (vllm/config/vllm.py:655-676@4ba787ec).
+	// PrefillLookahead is num_prefill_lookahead_tokens (vllm/config/vllm.py:734-750@3b3ffc97).
 	PrefillLookahead int
 	// HashLookahead is the block pool's num_hash_lookahead_tokens (block_pool.py, set from
-	// Scheduler.__init__, vllm/v1/core/sched/scheduler.py:342-358@4ba787ec): the tokens past each
+	// Scheduler.__init__, vllm/v1/core/sched/scheduler.py:382-399@3b3ffc97, and resolved by
+	// _resolve_num_hash_lookahead_tokens, vllm/config/vllm.py:757-766@3b3ffc97): the tokens past each
 	// block its hash covers. A Mamba align group's prompt checkpoint leaves them uncomputed.
 	HashLookahead int
 	// Groups are the KV cache groups; none means one full-attention group.
@@ -195,8 +183,8 @@ type Options struct {
 	// max_concurrent_batches times max_num_batched_tokens.
 	MaxInFlightTokens int
 	// RetentionInterval is CacheConfig.prefix_cache_retention_interval for a model with a Mamba
-	// group: nil is dense retention, 0 vLLM's default, a positive multiple of the scheduler
-	// block size a periodic state (vllm/config/cache.py:276-281@4ba787ec). Only a Mamba align
+	// group: nil is dense retention and 0 vLLM's default; a positive value is refused beside a
+	// Mamba group (vllm/config/cache.py:289-296@3b3ffc97, CheckRetention). Only a Mamba align
 	// group reads it.
 	RetentionInterval *int
 	// PrefixMatchUnit is cache_config.prefix_match_unit: the hash block size when set
@@ -207,7 +195,7 @@ type Options struct {
 	// sharded group's block spans block_size x DCP tokens (resolve_dcp_kv_block_size,
 	// vllm/v1/core/kv_cache_utils.py:780-782@3b3ffc97; SingleTypeKVCacheManager.__init__,
 	// single_type_kv_cache_manager.py:107-109), and the scheduler and hash block sizes follow
-	// (resolve_kv_cache_block_sizes, :816-916). Only full-attention groups are sharded (dcpSharded).
+	// (resolve_kv_cache_block_sizes, :859-986@3b3ffc97). Only full-attention groups are sharded (dcpSharded).
 	DCP int
 }
 
@@ -241,7 +229,7 @@ func NewManagerWith(numBlocks, blockSize, maxModelLen int, enableCaching bool, w
 	dcp := max(o.DCP, 1)
 	m := &Manager{
 		Pool: NewPool(numBlocks, enableCaching), blockSize: blockSize, maxModelLen: maxModelLen,
-		caching: enableCaching, watermark: watermarkBlocks, eagle: o.EagleBlockDrop,
+		caching: enableCaching, watermark: watermarkBlocks,
 		retention: o.RetentionInterval, reprefillable: max(0, o.PrefillLookahead-1), maxInFlight: o.MaxInFlightTokens,
 	}
 	m.reqs = map[string]*reqState{}
@@ -281,25 +269,6 @@ func NewManagerWith(numBlocks, blockSize, maxModelLen int, enableCaching bool, w
 			g.align = a
 		}
 	}
-	// eagle_group_ids: the groups flagged as the drafter's, or every group when none is
-	// (kv_cache_coordinator.py:129-135@4ba787ec).
-	flagged := false
-	for _, g := range specs {
-		flagged = flagged || g.Eagle
-	}
-	for _, g := range m.groups {
-		g.eagle = m.eagle && (g.spec.Eagle || !flagged)
-	}
-	// The coordinator then propagates the bit to every member of a spec group holding a
-	// drafter's group (verify_and_split_kv_cache_groups, kv_cache_coordinator.py:736-746 and
-	// 771-775@4ba787ec): a target group of the drafter group's spec drops the EAGLE block too.
-	for _, sg := range m.specGroups() {
-		if sg.eagle {
-			for _, i := range sg.ids {
-				m.groups[i].eagle = true
-			}
-		}
-	}
 	return m
 }
 
@@ -329,11 +298,11 @@ func CheckRetention(groups []Group, retention *int) error {
 	return nil
 }
 
-// blockSizes is resolve_kv_cache_block_sizes (vllm/v1/core/kv_cache_utils.py:816-916@4ba787ec)
+// blockSizes is resolve_kv_cache_block_sizes (vllm/v1/core/kv_cache_utils.py:859-986@3b3ffc97)
 // without a connector: one group runs at the engine's block size, times dcp when the group is
-// DCP-sharded (:840-843); several at the LCM of their block sizes (each times dcp when sharded,
-// resolve_dcp_kv_block_size :740-742), with hashes at the GCD of the prefix-cacheable ones' when
-// prefix caching is on, at the LCM when it is off (:868-873). The connector branch (:861-866) keeps
+// DCP-sharded (:885-888); several at the LCM of their block sizes (each times dcp when sharded,
+// resolve_dcp_kv_block_size :780-782), with hashes at the GCD of the prefix-cacheable ones' when
+// prefix caching is on, at the LCM when it is off (:914-916, 927-933). The connector branch (:914-916) keeps
 // hashing at the GCD with prefix caching off when a KV connector is configured; this port does not
 // take it (several groups with a connector and no prefix caching only).
 func blockSizes(groups []Group, engine int, caching bool, dcp int) (scheduler, hash int) {
@@ -371,20 +340,15 @@ func gcd(a, b int) int {
 	return a
 }
 
-// cacheable is the group spec's prefix_cacheable: a ring never is (CircularBufferSpec,
-// vllm/v1/kv_cache_interface.py:998-1000), nor a bounded-replay window (:1062-1064@4ba787ec).
+// cacheable is the group spec's prefix_cacheable: a ring never is (CircularBufferManager.prefix_cacheable,
+// vllm/v1/core/single_type_kv_cache_manager.py:1566-1568@3b3ffc97),
+// nor a bounded-replay window (:1084-1087@3b3ffc97).
 func (g Group) cacheable() bool {
 	return g.Kind != CircularBuffer && !g.BoundedReplay
 }
 
-// sameSpec is whether two groups have one spec, the drafter flag aside.
-func (g Group) sameSpec(o Group) bool {
-	g.Eagle, o.Eagle = false, false
-	return g == o
-}
-
 // window reports whether a group is a sliding window, of either spec, managed by the
-// SlidingWindowManager (single_type_kv_cache_manager.py:2678-2690@4ba787ec).
+// SlidingWindowManager (_MANAGER_KINDS, single_type_kv_cache_manager.py:3414, 3421@3b3ffc97).
 func (g Group) window() bool { return g.Kind == SlidingWindow || g.Kind == SlidingWindowMLA }
 
 // BlockSize is the scheduler block size, in tokens: the engine's block size for one group.
@@ -551,10 +515,10 @@ func (m *Manager) ComputedBlocksWithBoundary(hashes []BlockHash, numTokens int) 
 			return hit, n, 0
 		}
 		if g := m.groups[0]; g.spec.window() {
-			hit, n := m.windowHit(hashes, maxLen, specGroup{spec: g.spec, ids: []int{0}}, g.eagle)
+			hit, n := m.windowHit(hashes, maxLen, specGroup{spec: g.spec, ids: []int{0}})
 			return hit, n, 0
 		}
-		hit := m.fullHit(hashes, maxLen, []int{0}, m.groups[0].eagle)
+		hit := m.fullHit(hashes, maxLen, []int{0})
 		return hit, len(hit[0]) * m.blockSize, 0
 	}
 	blocks, n, uncached := m.hybridHit(hashes, maxLen)
@@ -583,9 +547,8 @@ func (m *Manager) groupHashes(hashes []BlockHash, blockSize int) []BlockHash {
 // specGroup is the coordinator's SpecGroup (kv_cache_coordinator.py:594-607): groups with
 // one spec, looked up together.
 type specGroup struct {
-	spec  Group
-	ids   []int
-	eagle bool
+	spec Group
+	ids  []int
 }
 
 // specGroups is verify_and_split_kv_cache_groups (kv_cache_coordinator.py:713-765): groups
@@ -600,17 +563,14 @@ func (m *Manager) specGroups() []specGroup {
 		}
 		found := false
 		for j := range out {
-			// Specs compare without the drafter flag, which is the group's, not its spec's
-			// (SpecGroup's spec, :726-736); the merged group drops if any member does.
-			if out[j].spec.sameSpec(g.spec) {
+			if out[j].spec == g.spec {
 				out[j].ids = append(out[j].ids, i)
-				out[j].eagle = out[j].eagle || g.eagle
 				found = true
 				break
 			}
 		}
 		if !found {
-			out = append(out, specGroup{spec: g.spec, ids: []int{i}, eagle: g.eagle})
+			out = append(out, specGroup{spec: g.spec, ids: []int{i}})
 		}
 	}
 	// A stable sort with full attention first (:745-749).
@@ -628,8 +588,7 @@ func (m *Manager) specGroups() []specGroup {
 // hybridHit is HybridKVCacheCoordinator.find_longest_cache_hit (kv_cache_coordinator.py:
 // 796-931): each spec group accepts the candidate length or shortens it, and when one
 // shortens it every group is checked again, until none does. Full attention is looked up
-// once and then only trimmed; an EAGLE group matches one block past the candidate before its
-// drop, and its drop is redone after any group shortens the length (issue #32802).
+// once and then only trimmed.
 func (m *Manager) hybridHit(hashes []BlockHash, maxLen int) ([][]*Block, int, int) {
 	sgs := m.specGroups()
 	n := len(m.groups)
@@ -638,22 +597,15 @@ func (m *Manager) hybridHit(hashes []BlockHash, maxLen int) ([][]*Block, int, in
 	have := make([]bool, n)
 	lengths := make([]int, n)
 	simple := len(sgs) == 2 && sgs[0].spec.Kind == FullAttention
-	eagleVerified := map[int]bool{}
 	for {
 		curr := hitLength
-		for idx, sg := range sgs {
+		for _, sg := range sgs {
 			first := sg.ids[0]
 			if sg.spec.Kind == FullAttention && have[first] {
 				curr = min(curr, lengths[first])
 				continue
 			}
-			drop := sg.eagle && !eagleVerified[idx]
 			maxScan := curr
-			if drop && sg.spec.Kind != Mamba {
-				// eagle_proof_margin: one of the group's blocks (kv_cache_utils.py:792-801); a
-				// Mamba finder never drops, so it gets none (kv_cache_coordinator.py:853-857).
-				maxScan = min(curr+m.groups[first].blockSize, len(hashes)*m.hashBlockSize)
-			}
 			var hit [][]*Block
 			var got int
 			if m.groups[first].align != nil {
@@ -663,19 +615,14 @@ func (m *Manager) hybridHit(hashes []BlockHash, maxLen int) ([][]*Block, int, in
 				}
 				hit, got = mambaFindLongestHit(m.Pool, hashes, maxScan, gids, m.groups[first].blockSize, m.blockSize)
 			} else if sg.spec.Kind == FullAttention {
-				hit = m.fullHit(hashes, maxScan, sg.ids, drop)
+				hit = m.fullHit(hashes, maxScan, sg.ids)
 				got = len(hit[0]) * m.groups[first].blockSize
 			} else if sg.spec.DFlash.On {
 				// num_request_tokens is max_cache_hit_length + 1 for every group and pass
 				// (kv_cache_coordinator.py:737-738@3b3ffc97).
 				hit, got = m.dflashHit(hashes, maxScan, maxLen+1, sg)
 			} else {
-				hit, got = m.windowHit(hashes, maxScan, sg, drop)
-			}
-			if drop {
-				eagleVerified[idx] = true
-			} else if got < curr {
-				eagleVerified = map[int]bool{}
+				hit, got = m.windowHit(hashes, maxScan, sg)
 			}
 			curr = got
 			longest = max(longest, curr)
@@ -707,8 +654,8 @@ func (m *Manager) hybridHit(hashes []BlockHash, maxLen int) ([][]*Block, int, in
 
 // fullHit is FullAttentionManager.find_longest_cache_hit (single_type_kv_cache_manager.py:
 // 733-827) over full-attention groups at once: a block matches only if every group caches
-// its hash (get_cached_block, block_pool.py:198-224); then, with drop, the EAGLE drop.
-func (m *Manager) fullHit(hashes []BlockHash, maxLen int, gis []int, drop bool) [][]*Block {
+// its hash (get_cached_block, block_pool.py:198-224).
+func (m *Manager) fullHit(hashes []BlockHash, maxLen int, gis []int) [][]*Block {
 	out := make([][]*Block, len(gis))
 	bs := m.groups[gis[0]].blockSize
 	hashes = m.groupHashes(hashes, bs)
@@ -732,11 +679,6 @@ func (m *Manager) fullHit(hashes []BlockHash, maxLen int, gis []int, drop bool) 
 			out[j] = append(out[j], row[j])
 		}
 	}
-	if drop && len(out[0]) > 0 {
-		for j := range out {
-			out[j] = out[j][:len(out[j])-1]
-		}
-	}
 	// The hit is rounded down to the alignment, the scheduler block size (:821-826).
 	if n := len(out[0]) * bs / m.blockSize * m.blockSize / bs; n < len(out[0]) {
 		for j := range out {
@@ -749,16 +691,13 @@ func (m *Manager) fullHit(hashes []BlockHash, maxLen int, gis []int, drop bool) 
 // windowHit is SlidingWindowManager.find_longest_cache_hit (single_type_kv_cache_manager.py:
 // 955-1051) with block_size equal to the alignment, over the spec group's groups at once:
 // scanning right to left for the window's contiguous cached blocks, with null blocks below
-// the window; with drop, one block more is needed and then dropped.
-func (m *Manager) windowHit(hashes []BlockHash, maxLen int, sg specGroup, drop bool) ([][]*Block, int) {
+// the window.
+func (m *Manager) windowHit(hashes []BlockHash, maxLen int, sg specGroup) ([][]*Block, int) {
 	bs := m.groups[sg.ids[0]].blockSize
 	hashes = m.groupHashes(hashes, bs)
 	// aligned is whether i blocks end on the alignment, the scheduler block size (:1006-1012).
 	aligned := func(i int) bool { return i*bs%m.blockSize == 0 }
 	need := cdiv(sg.spec.Window-1, bs) // _contiguous_blocks_for_hit, :943-955
-	if drop {
-		need++
-	}
 	maxBlocks := min(maxLen/bs, len(hashes))
 	computed := make([][]*Block, len(sg.ids))
 	for j := range computed {
@@ -782,15 +721,9 @@ func (m *Manager) windowHit(hashes []BlockHash, maxLen int, sg specGroup, drop b
 			contiguous = 0
 			continue
 		}
-		// A run starts only where the hit, after the EAGLE drop, ends on the alignment.
-		if contiguous == 0 && bs != m.blockSize {
-			end := i + 1
-			if drop {
-				end = i
-			}
-			if !aligned(end) {
-				continue
-			}
+		// A run starts only where the hit ends on the alignment.
+		if contiguous == 0 && bs != m.blockSize && !aligned(i+1) {
+			continue
 		}
 		for j := range sg.ids {
 			computed[j][i] = row[j]
@@ -817,23 +750,17 @@ func (m *Manager) windowHit(hashes []BlockHash, maxLen int, sg specGroup, drop b
 		}
 		trimToAlignment()
 	}
-	if drop && len(computed[0]) > 0 {
-		for j := range computed {
-			computed[j] = computed[j][:len(computed[j])-1]
-		}
-		trimToAlignment()
-	}
 	return computed, len(computed[0]) * bs
 }
 
-// Alloc is one allocate_slots call (kv_cache_manager.py:353-617).
+// Alloc is one allocate_slots call (kv_cache_manager.py:428-705@3b3ffc97).
 type Alloc struct {
 	// Computed is the request's num_computed_tokens before the call.
 	Computed int
 	// New is num_new_tokens: the tokens to compute this step, drafts included.
 	New int
 	// Lookahead is num_lookahead_tokens: slots past the scheduled tokens a drafter writes
-	// (vllm/config/vllm.py:615-641@5df63a72).
+	// (vllm/config/vllm.py:718-732@3b3ffc97).
 	Lookahead int
 	// NewComputed are the prefix-hit blocks to adopt, one list per group.
 	NewComputed [][]*Block
@@ -1265,11 +1192,11 @@ func (m *Manager) cache(g *group, id string, hashes []BlockHash, numTokens int, 
 }
 
 // reachableWindowBlocks is SlidingWindowManager.reachable_block_mask
-// (single_type_kv_cache_manager.py:1067-1146@4ba787ec) for blocks [from, to) of a window
+// (single_type_kv_cache_manager.py:1239-1309@3b3ffc97) for blocks [from, to) of a window
 // group, with hits aligned to the scheduler block size and dense retention (a retention
 // interval of None, which the oracle's KV cache config carries): a hit needs the window's
 // contiguous blocks ending on an aligned boundary, so of each aligned segment only its last
-// `need` blocks (one further along with the EAGLE peek) are kept. nil caches every block: full
+// `need` blocks are kept. nil caches every block: full
 // attention, and a window whose run covers its whole segment, as one at the scheduler block
 // size always does.
 func (m *Manager) reachableWindowBlocks(g *group, from, to int) []bool {
@@ -1283,17 +1210,13 @@ func (m *Manager) reachableWindowBlocks(g *group, from, to int) []bool {
 		return nil
 	}
 	perSegment := m.blockSize / g.blockSize
-	need := cdiv(g.spec.Window-1, g.blockSize) // _contiguous_blocks_for_hit, :956-968
-	shift := 0
-	if g.eagle {
-		need, shift = need+1, 1
-	}
+	need := cdiv(g.spec.Window-1, g.blockSize) // :1265@3b3ffc97
 	if need >= perSegment {
 		return nil
 	}
 	mask := make([]bool, to-from)
 	for i := from; i < to; i++ {
-		mask[i-from] = i >= shift && (i-shift)%perSegment >= perSegment-need
+		mask[i-from] = i%perSegment >= perSegment-need
 	}
 	return mask
 }
