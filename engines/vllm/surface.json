@@ -237,7 +237,7 @@
    "class": "vllm.v1.kv_offload.fs.spec.FSOffloadingSpec",
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2889",
-   "why": "an offload spec added after 0fda86a3 (vllm/v1/kv_offload/factory.py:70@3b3ffc97); engines/vllm does not model it"
+   "why": "an offload spec new at the pin (vllm/v1/kv_offload/factory.py:70@3b3ffc97; the previous pin registers only CPU and tiering specs); engines/vllm does not model it"
   },
   {
    "id": "secondary_tier:example",
@@ -497,7 +497,7 @@
     "oracle/scenarios/hybrid-swa.json",
     "core/sched/testdata/golden/hybrid-swa.json"
    ],
-   "why": "re-keyed from kv_cache_spec:FullAttentionSpec of v0.33.0; its evidence was recorded at v0.33.0 and is not re-run at 0fda86a3 (inference-sim/inference-sim#2290)"
+   "why": "re-keyed from kv_cache_spec:FullAttentionSpec of v0.33.0; its evidence is recorded at the pin 3b3ffc97 (oracle/list_recordings.py)"
   },
   {
    "id": "kv_cache_manager:RSWAManager",
@@ -519,7 +519,7 @@
     "oracle/scenarios/hybrid-swa.json",
     "core/sched/testdata/golden/hybrid-swa.json"
    ],
-   "why": "re-keyed from kv_cache_spec:SlidingWindowSpec of v0.33.0; its evidence was recorded at v0.33.0 and is not re-run at 0fda86a3 (inference-sim/inference-sim#2290)"
+   "why": "re-keyed from kv_cache_spec:SlidingWindowSpec of v0.33.0; its evidence is recorded at the pin 3b3ffc97 (oracle/list_recordings.py)"
   },
   {
    "id": "kv_cache_manager:DFlashSlidingWindowManager",
@@ -547,7 +547,7 @@
     "oracle/scenarios/dashboard-deepseek-v4.1-flash-layers.json",
     "core/sched/testdata/golden/dashboard-deepseek-v4.1-flash-layers.json"
    ],
-   "why": "re-keyed from kv_cache_spec:CircularBufferSpec of v0.33.0; its evidence was recorded at v0.33.0 and is not re-run at 0fda86a3 (inference-sim/inference-sim#2290)"
+   "why": "re-keyed from kv_cache_spec:CircularBufferSpec of v0.33.0; its evidence is recorded at the pin 3b3ffc97 (oracle/list_recordings.py)"
   },
   {
    "id": "kv_cache_manager:ChunkedLocalAttentionManager",
@@ -570,7 +570,7 @@
     "core/sched/testdata/golden/mamba-align-prefix-hit.json",
     "oracle/scenarios/mamba-none-preempt.json"
    ],
-   "why": "re-keyed from kv_cache_spec:MambaSpec of v0.33.0; its evidence was recorded at v0.33.0 and is not re-run at 0fda86a3 (inference-sim/inference-sim#2290)"
+   "why": "re-keyed from kv_cache_spec:MambaSpec of v0.33.0; its evidence is recorded at the pin 3b3ffc97 (oracle/list_recordings.py)"
   },
   {
    "id": "kv_cache_manager:CrossAttentionManager",
@@ -1381,7 +1381,7 @@
    "site": "vllm/v1/kv_offload/tiering/base.py:85",
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2290",
-   "why": "the tiering transfer-job interface added after 0fda86a3 (vllm/v1/kv_offload/tiering/base.py:85@3b3ffc97); decided by the offload port stage"
+   "why": "the tiering transfer-job interface, an abstract class at the pin where the previous pin had a plain record (vllm/v1/kv_offload/tiering/base.py:85@3b3ffc97); decided by the offload port stage"
   },
   {
    "id": "framework:ParentManager",
@@ -4053,7 +4053,7 @@
    "manifest_class": "unavailable",
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2889",
-   "why": "a family added after 0fda86a3; engines/vllm does not emit it"
+   "why": "a family new at the pin 3b3ffc97 (the previous pin names it nowhere); engines/vllm does not emit it"
   },
   {
    "id": "metric_family:vllm:kv_offload_cpu_cache_retained_perc",
@@ -4063,7 +4063,7 @@
    "manifest_class": "unavailable",
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2889",
-   "why": "a family added after 0fda86a3; engines/vllm does not emit it"
+   "why": "a family new at the pin 3b3ffc97 (the previous pin names it nowhere); engines/vllm does not emit it"
   },
   {
    "id": "metric_family:vllm:kv_offload_cpu_cache_usage_perc",
@@ -4091,7 +4091,7 @@
    "manifest_class": "unavailable",
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2889",
-   "why": "a family added after 0fda86a3; engines/vllm does not emit it"
+   "why": "a family new at the pin 3b3ffc97 (the previous pin names it nowhere); engines/vllm does not emit it"
   },
   {
    "id": "metric_family:vllm:kv_offload_cpu_chunk_idle_before_evict_seconds",
@@ -4101,7 +4101,7 @@
    "manifest_class": "unavailable",
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2889",
-   "why": "a family added after 0fda86a3; engines/vllm does not emit it"
+   "why": "a family new at the pin 3b3ffc97 (the previous pin names it nowhere); engines/vllm does not emit it"
   },
   {
    "id": "metric_family:vllm:kv_offload_cpu_chunk_lifetime_seconds",
@@ -4111,7 +4111,7 @@
    "manifest_class": "unavailable",
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2889",
-   "why": "a family added after 0fda86a3; engines/vllm does not emit it"
+   "why": "a family new at the pin 3b3ffc97 (the previous pin names it nowhere); engines/vllm does not emit it"
   },
   {
    "id": "metric_family:vllm:kv_offload_cpu_chunk_time_to_first_demand_seconds",
@@ -4121,7 +4121,7 @@
    "manifest_class": "unavailable",
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2889",
-   "why": "a family added after 0fda86a3; engines/vllm does not emit it"
+   "why": "a family new at the pin 3b3ffc97 (the previous pin names it nowhere); engines/vllm does not emit it"
   },
   {
    "id": "metric_family:vllm:kv_offload_load_bytes",
@@ -4290,20 +4290,18 @@
    "category": "metric_family",
    "name": "vllm:kv_offload_tiering_deferred_release_chunks",
    "site": "vllm/v1/kv_offload/tiering/spec.py:281",
-   "manifest_class": "unavailable",
+   "manifest_class": "exact",
    "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2290",
-   "why": "a family added after v0.33.0; engines/vllm does not emit it"
+   "issue": "https://github.com/inference-sim/inference-sim/issues/2621"
   },
   {
    "id": "metric_family:vllm:kv_offload_tiering_deferred_release_hold_seconds",
    "category": "metric_family",
    "name": "vllm:kv_offload_tiering_deferred_release_hold_seconds",
    "site": "vllm/v1/kv_offload/tiering/spec.py:291",
-   "manifest_class": "unavailable",
+   "manifest_class": "derived",
    "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2290",
-   "why": "a family added after v0.33.0; engines/vllm does not emit it"
+   "issue": "https://github.com/inference-sim/inference-sim/issues/2621"
   },
   {
    "id": "metric_family:vllm:kv_offload_tiering_lookup_async_delay_seconds",
@@ -4322,7 +4320,7 @@
    "manifest_class": "unavailable",
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2889",
-   "why": "a family added after 0fda86a3; engines/vllm does not emit it"
+   "why": "a family new at the pin 3b3ffc97 (the previous pin names it nowhere); engines/vllm does not emit it"
   },
   {
    "id": "metric_family:vllm:kv_offload_tiering_lookup_sync_delay_seconds",
@@ -4341,7 +4339,7 @@
    "manifest_class": "unavailable",
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2889",
-   "why": "a family added after 0fda86a3; engines/vllm does not emit it"
+   "why": "a family new at the pin 3b3ffc97 (the previous pin names it nowhere); engines/vllm does not emit it"
   },
   {
    "id": "metric_family:vllm:kv_offload_tiering_primary_read_usage_perc",
