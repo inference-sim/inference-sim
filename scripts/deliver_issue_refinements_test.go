@@ -1,6 +1,7 @@
 package scripts_test
 
 import (
+	"context"
 	"errors"
 	"os"
 	"os/exec"
@@ -97,6 +98,40 @@ func payloadOf(cs ...refinementComment) string {
 func jsonString(s string) string {
 	r := strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\n", `\n`, "\t", `\t`)
 	return `"` + r.Replace(s) + `"`
+}
+
+// A long UTF-8 comment with whitespace on every line exercises the case that stalled Bash 3.2 (#2029).
+func TestCommentDigests_RenderLargeMarkdown(t *testing.T) {
+	needJQ(t)
+	body := strings.Repeat("- Keep the default — update the table.\n\tVerify each value.\n", 1024) + "End of review."
+	for _, tc := range []struct {
+		script  string
+		payload string
+	}{
+		{"deliver-issue-refinements.sh", payloadOf(refinementComment{login: "maint", body: body, writeAccess: true})},
+		{"deliver-trusted-comments.sh", trustedPayload(tcComment{login: "maint", body: body, writeAccess: true})},
+	} {
+		t.Run(tc.script, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "payload.json")
+			if err := os.WriteFile(path, []byte(tc.payload), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			cmd := exec.CommandContext(ctx, "bash", scriptPath(t, tc.script), "--render", path)
+			cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "LANG=en_US.UTF-8"}
+			out, err := cmd.Output()
+			if ctx.Err() == context.DeadlineExceeded {
+				t.Fatal("rendering the digest exceeded the 5s deadline")
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.HasSuffix(string(out), "\n\n"+body+"\n") {
+				t.Errorf("the %d-byte digest did not include the complete comment body", len(out))
+			}
+		})
+	}
 }
 
 // A design refinement written by someone with write access is surfaced. This is the whole point:
