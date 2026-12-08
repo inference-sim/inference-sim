@@ -457,5 +457,40 @@ class GoldensHoldNoHarnessCrash(unittest.TestCase):
         self.assertEqual(found, [])
 
 
+
+class NoScenarioNamesTheV1Runner(unittest.TestCase):
+    """vLLM removed the V1 model runner and refuses it (vllm/platforms/interface.py:1697-1702@3b3ffc97).
+    The runners refuse a scenario that states use_v2_model_runner false (run_scheduler.refuse_v1_runner),
+    and no committed scenario states it, so no golden records V2's run under a V1 label."""
+
+    def test_false_is_refused_and_true_or_unstated_runs(self):
+        import run_scheduler
+        with self.assertRaises(SystemExit) as e:
+            run_scheduler.refuse_v1_runner({"use_v2_model_runner": False}, "s.json")
+        self.assertIn("Model Runner V1 has been removed", str(e.exception))
+        run_scheduler.refuse_v1_runner({"use_v2_model_runner": True}, "s.json")
+        run_scheduler.refuse_v1_runner({}, "s.json")
+
+    def test_every_runner_that_reads_a_scenario_config_refuses_it(self):
+        for name in ("run_enginecore.py", "run_connector.py", "run_multiconnector.py", "run_offloading.py"):
+            with open(os.path.join(HERE, name)) as f:
+                self.assertIn("refuse_v1_runner(cfg, scenario_path)", f.read(), name)
+        with open(os.path.join(HERE, "run_scheduler.py")) as f:
+            self.assertIn('refuse_v1_runner(cfg, "config")', f.read())
+
+    def test_no_committed_scenario_states_false(self):
+        found = []
+        for root, _, files in os.walk(HERE):
+            for f in files:
+                if not f.endswith(".json") or f.endswith(".trace.json"):
+                    continue
+                with open(os.path.join(root, f)) as fh:
+                    doc = json.load(fh)
+                cfg = doc.get("config") if isinstance(doc, dict) else None
+                if isinstance(cfg, dict) and cfg.get("use_v2_model_runner", True) is not True:
+                    found.append(os.path.relpath(os.path.join(root, f), HERE))
+        self.assertEqual(sorted(found), [])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -328,8 +328,10 @@ def run_one(vllm_root: str, scenario_path: str) -> dict:
     spec = cfg.get("speculative")
     async_sched = bool(cfg.get("async_scheduling", False))
     pp = int(cfg.get("pipeline_parallel_size", 1))
-    # A scenario's use_v2_model_runner selects nothing: the pin has one model runner (aac1b2a4f3
-    # "[Core] Remove Model Runner V1 (#63373)").
+    # A scenario's use_v2_model_runner true selects nothing: the pin has one model runner (aac1b2a4f3
+    # "[Core] Remove Model Runner V1 (#63373)"); false is refused, as vLLM refuses V1.
+    from run_scheduler import refuse_v1_runner  # noqa: E402
+    refuse_v1_runner(cfg, scenario_path)
     from run_enginecore import set_async  # noqa: E402
 
     vllm_config = build_config(cfg, model)

@@ -271,6 +271,7 @@ func TestFactoryRefuses(t *testing.T) {
 		{"the V1 runner as its env key", Version, "" +
 			"env: {VLLM_USE_V2_MODEL_RUNNER: \"0\"}\nspeculative_config: {method: dspark, num_speculative_tokens: 3}\n", "no longer supported"},
 		{"a runner field", Version, "use_v2_model_runner: true\n", "use_v2_model_runner"},
+		{"the V1 runner as a field", Version, "use_v2_model_runner: false\n", "use_v2_model_runner"},
 		{"an mtp drafter without its layer count", Version, "speculative_config: {method: mtp, num_speculative_tokens: 2}\n", "mtp_nextn_predict_layers"},
 		{"prefix_match_unit", Version, "prefix_match_unit: 8\n", "prefix_match_unit"},
 		{"max_cpu_loras", Version, "max_cpu_loras: 4\n", "max_cpu_loras"},
