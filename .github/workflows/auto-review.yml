@@ -28,7 +28,8 @@ name: Auto Review
 # reads only text by people with write access (scripts/deliver-trusted-comments.sh, #1806). No job
 # runs PR code: the agent's evidence is the code and CI's results. The scripts and the skill always
 # come from the default branch, never from the PR. Comments posted with
-# GITHUB_TOKEN start no workflow, so the loop cannot trigger itself.
+# GITHUB_TOKEN start no workflow, so a post cannot trigger the loop. The one run the loop starts
+# itself is the next part of a large PR's review (post dispatches it; state.next_part).
 
 permissions: {}
 
@@ -221,6 +222,8 @@ jobs:
       reviewed_tree: ${{ steps.reviewed.outputs.tree }}
       rebase_only: ${{ steps.prepare.outputs.rebase_only }}
       has_result: ${{ steps.result.outputs.has_result }}
+      # success when prepare wrote the part record (which part of a large PR this round reads).
+      prepared: ${{ steps.prepare.outcome }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -259,9 +262,19 @@ jobs:
         id: prepare
         env:
           BASE: ${{ needs.triage.outputs.base }}
+          # Lines per part of a large PR (default state.PART_LINES).
+          PART_LINES: ${{ vars.AUTO_REVIEW_PART_LINES }}
         run: |
           set -euo pipefail
-          python3 scripts/auto_review/prepare.py --ar "$RUNNER_TEMP/ar" --base "$BASE" >> "$GITHUB_OUTPUT"
+          # The part record goes outside ar/, where the agent can neither read nor write it.
+          python3 scripts/auto_review/prepare.py --ar "$RUNNER_TEMP/ar" --base "$BASE" \
+            --part-out "$RUNNER_TEMP/part-record.json" --part-lines "${PART_LINES:-0}" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always() && steps.prepare.outcome == 'success'
+        with:
+          name: auto-review-part
+          path: ${{ runner.temp }}/part-record.json
+          if-no-files-found: error
       # Cross-vendor questions (the qa-review scripts, as deliver-verify.yml runs them) over the
       # whole PR, from the trusted checkout. The answerer runs --no-exec: it reads the PR head and
       # never runs it. The answers are one more input for the agent, which proves each claim before
@@ -375,6 +388,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
+      # To dispatch the next part of a large PR's review.
+      actions: write
       contents: read
       pull-requests: write
       issues: write
@@ -395,6 +410,11 @@ jobs:
         with:
           name: auto-review-result
           path: ${{ runner.temp }}/ar
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        if: needs.review.outputs.prepared == 'success'
+        with:
+          name: auto-review-part
+          path: ${{ runner.temp }}/ar
       - name: Post, keep the status comment, decide on approval
         env:
           GH_TOKEN: ${{ github.token }}
@@ -403,10 +423,12 @@ jobs:
           REVIEWED_TREE: ${{ needs.review.outputs.reviewed_tree }}
           REVIEW_OUTCOME: ${{ needs.review.result }}
           REBASE_ONLY: ${{ needs.review.outputs.rebase_only }}
+          DISPATCH_REF: ${{ github.event.repository.default_branch }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
           python3 scripts/auto_review/post.py --repo "$GITHUB_REPOSITORY" --pr "$PR" \
             --ar "$RUNNER_TEMP/ar" --run-url "$RUN_URL" \
             --reviewed-head "$REVIEWED_HEAD" --reviewed-tree "$REVIEWED_TREE" \
-            --review-outcome "$REVIEW_OUTCOME" --rebase-only "${REBASE_ONLY:-false}"
+            --review-outcome "$REVIEW_OUTCOME" --rebase-only "${REBASE_ONLY:-false}" \
+            --dispatch-ref "$DISPATCH_REF"
