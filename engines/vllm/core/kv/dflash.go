@@ -98,7 +98,7 @@ func (m *Manager) padUnbacked(id string, g *group, n int) {
 	}
 	sl := &m.ensure(id).slots[g.id]
 	for len(sl.blocks) < n {
-		sl.blocks = append(sl.blocks, m.Pool.null)
+		sl.blocks = append(sl.blocks, g.pool.null)
 	}
 	sl.has = true
 }
@@ -107,7 +107,7 @@ func (m *Manager) padUnbacked(id string, g *group, n int) {
 // earlier chunks' tails sit above null runs, so the scan frees every non-null block below last
 // down to the prefix known to be null, without stopping at the first null, and the known prefix
 // grows to last.
-func (m *Manager) dflashRemove(sl *slot, last int) {
+func (m *Manager) dflashRemove(g *group, sl *slot, last int) {
 	bs := sl.blocks
 	last = min(last, len(bs))
 	start := sl.nullPrefix
@@ -115,11 +115,11 @@ func (m *Manager) dflashRemove(sl *slot, last int) {
 	for i := last - 1; i >= start; i-- {
 		if !bs[i].Null {
 			freed = append(freed, bs[i])
-			bs[i] = m.Pool.null
+			bs[i] = g.pool.null
 		}
 	}
 	if len(freed) > 0 {
-		m.Pool.Free(freed)
+		g.pool.Free(freed)
 	}
 	sl.nullPrefix = max(start, last)
 }
@@ -163,14 +163,14 @@ func (m *Manager) dflashHit(hashes []BlockHash, maxLen, numRequestTokens int, sg
 	for j := range computed {
 		computed[j] = make([]*Block, maxBlocks)
 		for i := range computed[j] {
-			computed[j][i] = m.Pool.null
+			computed[j][i] = m.groups[sg.ids[j]].pool.null
 		}
 	}
 	n := min(first, maxBlocks)
 	for n < maxBlocks && n < len(hashes) {
 		row := make([]*Block, 0, len(sg.ids))
 		for _, gi := range sg.ids {
-			b := m.Pool.CachedIn(hashes[n], m.groups[gi].id)
+			b := m.groups[gi].pool.CachedIn(hashes[n], m.groups[gi].id)
 			if b == nil {
 				row = nil
 				break

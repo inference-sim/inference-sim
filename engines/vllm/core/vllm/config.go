@@ -116,6 +116,11 @@ type Config struct {
 	// num_gpu_blocks from memory: the start-up check then states vLLM's numbers in GiB
 	// (kv_cache_planning.py:130-138@3b3ffc97). Unstated, it states them in blocks.
 	KVAvailableBytes int64 `yaml:"kv_available_bytes,omitempty"`
+	// KVPageBytes is the kernel's bytes for one block of every KV layer, which the caller sized
+	// num_gpu_blocks from (vllmengine stagePoolsOf, KVPoolBytesPerBlock's kernelPerBlock). Stated
+	// beside kv_available_bytes, it lets --draft-kv-pool (build pr-72024) re-plan the shared pool in
+	// the memory the drafter's private pool leaves (draftPool).
+	KVPageBytes int64 `yaml:"kv_page_bytes,omitempty"`
 	// KVExtensible and KVMemoryUtilization are what the start-up check's messages read
 	// (_more_kv_cache_memory_hint, kv_cache_planning.py:63-96@3b3ffc97): the resolved
 	// enable_extensible_kv_cache and resolved_gpu_memory_utilization, stated by the caller that
@@ -558,9 +563,21 @@ func resolve(c Config) (settings, error) {
 	}
 	// The engine's block size is passed: layers of unequal pages are unified against it (kv.unifyPageSizes).
 	dflash := DFlashManager(method, spec, queue)
-	groups, err := KVGroupsWith(c.KVLayers, kv.GroupOptions{DisableHybrid: e.DisableHybridKVCacheManager != nil && *e.DisableHybridKVCacheManager,
-		BlockSize: blockSize, DFlash: dflash})
-	if err != nil {
+	groupOpts := kv.GroupOptions{DisableHybrid: e.DisableHybridKVCacheManager != nil && *e.DisableHybridKVCacheManager,
+		BlockSize: blockSize, DFlash: dflash}
+	var groups []kv.Group
+	var err error
+	draftBlocks := 0
+	if e.DraftKVPool {
+		// --draft-kv-pool (build pr-72024): the drafter's window grouped in its own pool, apart from
+		// the target's layers, and the shared pool planned in the memory that pool leaves (draftPool).
+		var dp draftPoolPlan
+		if dp, err = draftPool(c, groupOpts, draftPoolInput{seqs: seqs, budget: budget, queue: queue, maxLen: maxLen,
+			blockSize: blockSize, prefillLookahead: spec.PrefillLookahead, pp: pp, dflash: dflash}); err != nil {
+			return settings{}, err
+		}
+		groups, draftBlocks, c = dp.groups, dp.draftBlocks, dp.shared
+	} else if groups, err = KVGroupsWith(c.KVLayers, groupOpts); err != nil {
 		return settings{}, err
 	}
 	if err := checkKVLayersFit(c, blockSize, maxLen, queue*budget, spec.PrefillLookahead, method, dflash); err != nil {
@@ -604,6 +621,7 @@ func resolve(c Config) (settings, error) {
 		// (vllm/config/scheduler.py:118-121@3b3ffc97).
 		PPMicrobatchMinTokens: 4096,
 		KVGroups:              groups,
+		DraftPoolBlocks:       draftBlocks,
 		DCP:                   c.DecodeContextParallelSize,
 	}
 	s.queueSize = queue

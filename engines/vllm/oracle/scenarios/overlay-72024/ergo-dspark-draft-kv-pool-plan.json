@@ -1,0 +1,299 @@
+{
+ "name": "ergo-dspark-draft-kv-pool-plan",
+ "description": "What vLLM's get_kv_cache_configs plans (vllm/v1/core/kv_cache_planning.py:1537-1700@6cec31a2, build pr-72024) for the KV layers BLIS derives for Ergo with its ergo-dspark drafter at testdata/scenarios/ergo/ergo-gb200-dep2-tp4-dspark-pr72024.yaml's settings, one rank: 48 sliding-window layers (window 512, block 32, bf16: kv_cache_dtype_skip_layers sliding_window), 16 full-attention layers (fp8, block 64), the drafter's 5 sliding-window layers (window 32768, bf16), max_num_seqs 64, max_num_batched_tokens 8192, async scheduling, max_model_len 1048576, --draft-kv-pool at the default cache fraction 4, and the rank's KV memory as BLIS sizes it. Recorded: the shared pool's blocks and bytes a block, the drafter pool's blocks, each group's pool and page, each tensor. No request runs.",
+ "require_overlay": "72024",
+ "config": {
+  "model_checkpoint": "long-context-1m",
+  "max_num_seqs": 64,
+  "max_num_batched_tokens": 8192,
+  "block_size": 64,
+  "num_blocks": 100000,
+  "max_model_len": 1048576,
+  "long_prefill_token_threshold": 0,
+  "enable_prefix_caching": true,
+  "scheduling_policy": "fcfs",
+  "engine_core_block_sizes": true,
+  "scheduler_config": {
+   "async_scheduling": true
+  },
+  "kv_layers": [
+   {
+    "count": 3,
+    "spec": "sliding_window",
+    "num_kv_heads": 2,
+    "head_size": 128,
+    "elem_bytes": 2,
+    "sliding_window": 512,
+    "block_size": 32
+   },
+   {
+    "count": 1,
+    "spec": "full",
+    "num_kv_heads": 2,
+    "head_size": 128,
+    "elem_bytes": 1
+   },
+   {
+    "count": 3,
+    "spec": "sliding_window",
+    "num_kv_heads": 2,
+    "head_size": 128,
+    "elem_bytes": 2,
+    "sliding_window": 512,
+    "block_size": 32
+   },
+   {
+    "count": 1,
+    "spec": "full",
+    "num_kv_heads": 2,
+    "head_size": 128,
+    "elem_bytes": 1
+   },
+   {
+    "count": 3,
+    "spec": "sliding_window",
+    "num_kv_heads": 2,
+    "head_size": 128,
+    "elem_bytes": 2,
+    "sliding_window": 512,
+    "block_size": 32
+   },
+   {
+    "count": 1,
+    "spec": "full",
+    "num_kv_heads": 2,
+    "head_size": 128,
+    "elem_bytes": 1
+   },
+   {
+    "count": 3,
+    "spec": "sliding_window",
+    "num_kv_heads": 2,
+    "head_size": 128,
+    "elem_bytes": 2,
+    "sliding_window": 512,
+    "block_size": 32
+   },
+   {
+    "count": 1,
+    "spec": "full",
+    "num_kv_heads": 2,
+    "head_size": 128,
+    "elem_bytes": 1
+   },
+   {
+    "count": 3,
+    "spec": "sliding_window",
+    "num_kv_heads": 2,
+    "head_size": 128,
+    "elem_bytes": 2,
+    "sliding_window": 512,
+    "block_size": 32
+   },
+   {
+    "count": 1,
+    "spec": "full",
+    "num_kv_heads": 2,
+    "head_size": 128,
+    "elem_bytes": 1
+   },
+   {
+    "count": 3,
+    "spec": "sliding_window",
+    "num_kv_heads": 2,
+    "head_size": 128,
+    "elem_bytes": 2,
+    "sliding_window": 512,
+    "block_size": 32
+   },
+   {
+    "count": 1,
+    "spec": "full",
+    "num_kv_heads": 2,
+    "head_size": 128,
+    "elem_bytes": 1
+   },
+   {
+    "count": 3,
+    "spec": "sliding_window",
+    "num_kv_heads": 2,
+    "head_size": 128,
+    "elem_bytes": 2,
+    "sliding_window": 512,
+    "block_size": 32
+   },
+   {
+    "count": 1,
+    "spec": "full",
+    "num_kv_heads": 2,
+    "head_size": 128,
+    "elem_bytes": 1
+   },
+   {
+    "count": 3,
+    "spec": "sliding_window",
+    "num_kv_heads": 2,
+    "head_size": 128,
+    "elem_bytes": 2,
+    "sliding_window": 512,
+    "block_size": 32
+   },
+   {
+    "count": 1,
+    "spec": "full",
+    "num_kv_heads": 2,
+    "head_size": 128,
+    "elem_bytes": 1
+   },
+   {
+    "count": 3,
+    "spec": "sliding_window",
+    "num_kv_heads": 2,
+    "head_size": 128,
+    "elem_bytes": 2,
+    "sliding_window": 512,
+    "block_size": 32
+   },
+   {
+    "count": 1,
+    "spec": "full",
+    "num_kv_heads": 2,
+    "head_size": 128,
+    "elem_bytes": 1
+   },
+   {
+    "count": 3,
+    "spec": "sliding_window",
+    "num_kv_heads": 2,
+    "head_size": 128,
+    "elem_bytes": 2,
+    "sliding_window": 512,
+    "block_size": 32
+   },
+   {
+    "count": 1,
+    "spec": "full",
+    "num_kv_heads": 2,
+    "head_size": 128,
+    "elem_bytes": 1
+   },
+   {
+    "count": 3,
+    "spec": "sliding_window",
+    "num_kv_heads": 2,
+    "head_size": 128,
+    "elem_bytes": 2,
+    "sliding_window": 512,
+    "block_size": 32
+   },
+   {
+    "count": 1,
+    "spec": "full",
+    "num_kv_heads": 2,
+    "head_size": 128,
+    "elem_bytes": 1
+   },
+   {
+    "count": 3,
+    "spec": "sliding_window",
+    "num_kv_heads": 2,
+    "head_size": 128,
+    "elem_bytes": 2,
+    "sliding_window": 512,
+    "block_size": 32
+   },
+   {
+    "count": 1,
+    "spec": "full",
+    "num_kv_heads": 2,
+    "head_size": 128,
+    "elem_bytes": 1
+   },
+   {
+    "count": 3,
+    "spec": "sliding_window",
+    "num_kv_heads": 2,
+    "head_size": 128,
+    "elem_bytes": 2,
+    "sliding_window": 512,
+    "block_size": 32
+   },
+   {
+    "count": 1,
+    "spec": "full",
+    "num_kv_heads": 2,
+    "head_size": 128,
+    "elem_bytes": 1
+   },
+   {
+    "count": 3,
+    "spec": "sliding_window",
+    "num_kv_heads": 2,
+    "head_size": 128,
+    "elem_bytes": 2,
+    "sliding_window": 512,
+    "block_size": 32
+   },
+   {
+    "count": 1,
+    "spec": "full",
+    "num_kv_heads": 2,
+    "head_size": 128,
+    "elem_bytes": 1
+   },
+   {
+    "count": 3,
+    "spec": "sliding_window",
+    "num_kv_heads": 2,
+    "head_size": 128,
+    "elem_bytes": 2,
+    "sliding_window": 512,
+    "block_size": 32
+   },
+   {
+    "count": 1,
+    "spec": "full",
+    "num_kv_heads": 2,
+    "head_size": 128,
+    "elem_bytes": 1
+   },
+   {
+    "count": 3,
+    "spec": "sliding_window",
+    "num_kv_heads": 2,
+    "head_size": 128,
+    "elem_bytes": 2,
+    "sliding_window": 512,
+    "block_size": 32
+   },
+   {
+    "count": 1,
+    "spec": "full",
+    "num_kv_heads": 2,
+    "head_size": 128,
+    "elem_bytes": 1
+   },
+   {
+    "count": 5,
+    "spec": "sliding_window",
+    "num_kv_heads": 2,
+    "head_size": 128,
+    "elem_bytes": 2,
+    "sliding_window": 32768,
+    "draft": true
+   }
+  ],
+  "speculative": {
+   "method": "dspark",
+   "num_speculative_tokens": 8
+  },
+  "kv_available_bytes": 100205592576,
+  "kv_startup_check": true,
+  "kv_plan": true,
+  "cache_config": {
+   "draft_kv_pool": true
+  }
+ },
+ "requests": [],
+ "max_steps": 0
+}

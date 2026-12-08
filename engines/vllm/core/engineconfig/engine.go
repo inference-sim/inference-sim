@@ -38,6 +38,9 @@ type Engine struct {
 	// field. The rules packs read it (allreduce-backend-known, custom-allreduce-reachable), so
 	// it stays, and TestEveryBlockKeyIsAVLLMName lists it as the exception.
 	AllReduceBackend string `yaml:"allreduce_backend,omitempty"`
+	// VLLMBuild names the vLLM build the pool runs (LookupBuild): empty is the pin, a name is the
+	// pin plus one open vLLM PR's diff. It has no vLLM name: it says which vLLM, not how to run it.
+	VLLMBuild string `yaml:"vllm_build,omitempty"`
 	// CUDAGraphMode selects capture strategy, which sets the host launch term.
 	CUDAGraphMode string `yaml:"cudagraph_mode,omitempty"`
 	// EnforceEager is model_config.enforce_eager: vLLM sets compilation mode NONE and cudagraph
@@ -268,6 +271,15 @@ type Engine struct {
 	// it out (core/vllm ResolveExtensibleKVCache); false turns it off. The engine resolves it
 	// (core/kernelmodel resolveEngine, reported by Model.ExtensibleKVCache and EngineSources).
 	EnableExtensibleKVCache *bool `yaml:"enable_extensible_kv_cache,omitempty"`
+	// DraftKVPool is CacheConfig.draft_kv_pool (--draft-kv-pool, vllm/config/cache.py:418@6cec31a2),
+	// which only build pr-72024 takes (VLLMBuild; the pin refuses it, notInVLLM): a DFlash or DSpark
+	// drafter's sliding-window KV gets its own block pool. vLLM's default is false.
+	DraftKVPool bool `yaml:"draft_kv_pool,omitempty"`
+	// DraftKVPoolCacheFraction is CacheConfig.draft_kv_pool_cache_fraction
+	// (--draft-kv-pool-cache-fraction, vllm/config/cache.py:427@6cec31a2, build pr-72024 only): the
+	// drafter pool's extra blocks for prefix-cached drafter KV, as a fraction of its running requests'
+	// window tails. Nil is vLLM's default, 4.0 (DefaultDraftKVPoolCacheFraction); vLLM takes ge=0.
+	DraftKVPoolCacheFraction *float64 `yaml:"draft_kv_pool_cache_fraction,omitempty"`
 	// PrefixMatchUnit is the finest token boundary a prefix-cache hit can land on, which may
 	// be finer than the KV block size where every group's block size divides by it
 	// (vllm/config/cache.py:204@3b3ffc97). Zero means unset: the block size.
@@ -556,3 +568,7 @@ func (f Frontend) Effective() Frontend {
 type GenerationOverride struct {
 	MaxNewTokens *int `yaml:"max_new_tokens,omitempty"`
 }
+
+// DefaultDraftKVPoolCacheFraction is draft_kv_pool_cache_fraction's default,
+// Field(default=4.0, ge=0) (vllm/config/cache.py:427@6cec31a2).
+const DefaultDraftKVPoolCacheFraction = 4.0

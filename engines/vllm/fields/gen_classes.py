@@ -766,6 +766,9 @@ SCENARIO_ALIASES = {
     "speculative.num_speculative_tokens": "speculative_config.num_speculative_tokens",
     "speculative.model": "speculative_config.model",
     "speculative.enable_adaptive_verification": "speculative_config.enable_adaptive_verification",
+    # Build pr-72024's CacheConfig fields, which the engine block takes flat (status.json extra_config).
+    "cache_config.draft_kv_pool": "draft_kv_pool",
+    "cache_config.draft_kv_pool_cache_fraction": "draft_kv_pool_cache_fraction",
 }
 
 
@@ -876,6 +879,18 @@ def entry_for(src, root, name, field, repo):
             # A variable no code compares whose value is a string the list has no class for (a directory):
             # the values it lists are the ones the evidence states (reviewed, with the reason in the file).
             kind, extra, optional = "enumerated", list(read_json(EXTRA_PATH)[name]["values"]), False
+    elif "not_at_pin" in read_json(EXTRA_PATH).get(name, {}):
+        # A setting of status.json's extra_config: the engine block takes it, the pinned vLLM has
+        # no such field, so the pin compares it nowhere (the scan below finds no site) and its
+        # values are one class no comparison singles out. Its type is the declaration the entry
+        # quotes from the build that adds it, or the values it lists (reviewed, with the reason).
+        x = read_json(EXTRA_PATH)[name]
+        owner, leaf, ea_name = None, name, name
+        node = ast.parse(x["declared"]).body[0] if "declared" in x else None
+        if node is not None:
+            kind, extra, optional = src.kind_of(node.annotation)
+        else:
+            kind, extra, optional = "enumerated", list(x["values"]), False
     else:
         owner, leaf, ea_name, node = src.resolve(name)
         kind, extra, optional = src.kind_of(node.annotation)

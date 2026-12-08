@@ -1368,13 +1368,16 @@ jobs:
           python3 -I tools/surface/gen_surface.py vllm-source tools/surface/status.json --check surface.json
           python3 -I tools/surface/test_gen_surface.py
 
-      # Each guard must fail on the violation it exists to catch.
-      - name: The oracle guards, the engine-block migration and the block-size fetch
+      # Each guard must fail on the violation it exists to catch. The overlay's tests run on a local
+      # fixture repository (no network, no vLLM checkout); its one test that fetches vLLM runs only
+      # with ORACLE_VLLM_SOURCE set (oracle-env-vllm).
+      - name: The oracle guards, the overlay, the engine-block migration and the block-size fetch
         working-directory: engines/vllm
         run: |
           set -euo pipefail
           python3 -I oracle/test_checks.py
           python3 -I oracle/test_cpus.py
+          python3 -I oracle/overlay/test_overlay.py
           python3 -I tools/migrateengineblock/test_migrate.py
           python3 -I oracle/blocksize/test_modelconfig.py
 

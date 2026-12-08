@@ -36,6 +36,11 @@
   "env:GLOO_SOCKET_IFNAME": "Gloo reads GLOO_SOCKET_IFNAME to choose the interface it binds (torch/csrc/distributed/c10d/ProcessGroupGloo.cpp:567-568 at pytorch v2.11.0), and vLLM names it nowhere. The variable is not in the collectives the cost model prices (they are NCCL or the custom all-reduce kernel); a stated eth0 differs from an unset one only if automatic selection would bind another interface for the control traffic, which no priced quantity depends on. The field's valid_when holds eth0, the one value the corpus states",
   "env:NCCL_SOCKET_IFNAME": "NCCL reads NCCL_SOCKET_IFNAME in ncclFindInterfaces (src/misc/socket.cc:217-222 at NVIDIA/nccl v2.32.6-1 ad2d192c) for the bootstrap that connects the ranks (src/bootstrap.cc:127) and the socket transport, and vLLM names it nowhere. A node that reaches its peers over NVLink, PCIe peer-to-peer or IB/RoCE does not move collective data over the socket transport, so a stated eth0 and an unset variable run alike unless the socket transport is the only one available, which the cost model does not price for either value (the same standing as UCX_RCACHE_MAX_UNRELEASED). The field's valid_when holds eth0, the one value the corpus states"
  },
+ "extra_config": {
+  "draft_kv_pool": "--draft-kv-pool, a CacheConfig field of build pr-72024 (vllm/config/cache.py:418, engine/arg_utils.py:863@6cec31a2) that vLLM 3b3ffc97 does not have; the engine block takes it only with vllm_build: pr-72024 and refuses it otherwise (core/engineconfig builds.go, notinvllm.go)",
+  "draft_kv_pool_cache_fraction": "--draft-kv-pool-cache-fraction, a CacheConfig field of build pr-72024 (vllm/config/cache.py:427, engine/arg_utils.py:864@6cec31a2) that vLLM 3b3ffc97 does not have; the engine block takes it only with vllm_build: pr-72024 and refuses it otherwise (core/engineconfig builds.go, notinvllm.go)",
+  "vllm_build": "BLIS's name for the vLLM build a pool runs, the pin or the pin plus one open vLLM PR (core/engineconfig builds.go); not a vLLM setting. Unset runs the pin"
+ },
  "extra_env": [
   "CUDA_LAUNCH_BLOCKING",
   "DYN_REQUEST_PLANE_CODEC",
@@ -1858,6 +1863,37 @@
    "evidence": {
     "traces": [
      "core/engine/testdata/golden-dp/dp2-waves.json"
+    ]
+   },
+   "status": "modelled"
+  },
+  "config:draft_kv_pool": {
+   "estimation": {
+    "rule": "none"
+   },
+   "evidence": {
+    "traces": [
+     "core/sched/draft_pool_oracle_test.go",
+     "core/sched/testdata/golden-overlay-72024/ergo-dspark-draft-kv-pool-plan.json",
+     "core/sched/testdata/golden-overlay-72024/spec-dspark-draft-kv-pool-pressure.json",
+     "core/sched/testdata/golden-overlay-72024/spec-dspark-draft-kv-pool-prefix.json",
+     "core/sched/testdata/golden-overlay-72024/spec-dspark-draft-kv-pool-watermark.json",
+     "core/vllm/draftpool_oracle_test.go",
+     "core/vllm/draftpool_test.go"
+    ]
+   },
+   "status": "modelled"
+  },
+  "config:draft_kv_pool_cache_fraction": {
+   "estimation": {
+    "rule": "none"
+   },
+   "evidence": {
+    "traces": [
+     "core/engineconfig/draftkvpool_test.go",
+     "core/sched/draft_pool_oracle_test.go",
+     "core/sched/testdata/golden-overlay-72024/spec-dspark-draft-kv-pool-pressure.json",
+     "core/sched/testdata/golden-overlay-72024/spec-dspark-draft-kv-pool-watermark.json"
     ]
    },
    "status": "modelled"
@@ -6109,6 +6145,20 @@
     "issue": "inference-sim/inference-sim#2615"
    },
    "status": "not_modelled"
+  },
+  "config:vllm_build": {
+   "estimation": {
+    "rule": "none"
+   },
+   "evidence": {
+    "traces": [
+     "core/engineconfig/builds_test.go",
+     "core/lowering/ergo_megamoe_test.go",
+     "core/vllm/draftpool_oracle_test.go",
+     "core/vllm/draftpool_test.go"
+    ]
+   },
+   "status": "modelled"
   },
   "config:watchdog_config.check_interval": {
    "estimation": {

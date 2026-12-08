@@ -68,6 +68,10 @@ type Config struct {
 	// KVGroups are a hybrid model's KV cache groups (full attention, sliding windows); none
 	// means one full-attention group.
 	KVGroups []kv.Group
+	// DraftPoolBlocks is the drafter's private block pool under --draft-kv-pool (build pr-72024):
+	// private_pool_num_blocks[DRAFT_KV_POOL_ID], kv.DraftPool.NumBlocks, for the KVGroups of
+	// PoolID kv.DraftPoolID (kv.PlaceDraftPool). Zero is none.
+	DraftPoolBlocks int
 	// DCP is decode_context_parallel_size (vllm/config/parallel.py:553-557@3b3ffc97): the ranks that
 	// shard a full-attention group's token positions. Above 1 each such group's block spans
 	// BlockSize x DCP tokens, and the scheduler and hash block sizes follow (kv.Options.DCP). 0 and
@@ -350,6 +354,12 @@ func New(cfg Config) (*Scheduler, error) {
 	if cfg.Policy != FCFS && cfg.Policy != Priority {
 		return nil, fmt.Errorf("sched: unknown policy %q; vLLM accepts fcfs and priority", cfg.Policy)
 	}
+	if cfg.DraftPoolBlocks > 0 && cfg.KVTransfer {
+		// A KV connector's loads reserve blocks per pool (scheduler.py:1532-1547@6cec31a2) and free
+		// blocks of either pool; BLIS's connectors free into the shared pool only.
+		return nil, fmt.Errorf("sched: --draft-kv-pool beside a KV connector or offload is not modelled: " +
+			"build pr-72024 reserves an asynchronous load's blocks per device pool (vllm/v1/core/sched/scheduler.py:1532-1547@6cec31a2)")
+	}
 	// KVCacheCoordinator.__init__ refuses a positive retention interval beside a Mamba group
 	// (_validate_prefix_cache_retention_interval, kv_cache_coordinator.py:29-46@3b3ffc97).
 	if err := kv.CheckRetention(cfg.KVGroups, cfg.RetentionInterval); err != nil {
@@ -387,7 +397,8 @@ func New(cfg Config) (*Scheduler, error) {
 		cfg: cfg, hashLookahead: lookahead,
 		KV: kv.NewManagerWith(cfg.NumBlocks, cfg.BlockSize, cfg.MaxModelLen, cfg.EnablePrefixCaching, wm,
 			kv.Options{RetentionInterval: cfg.RetentionInterval, PrefixMatchUnit: cfg.PrefixMatchUnit, PrefillLookahead: cfg.Spec.PrefillLookahead, HashLookahead: lookahead,
-				Groups: cfg.KVGroups, DCP: cfg.DCP, MaxInFlightTokens: max(cfg.MaxConcurrentBatches, 1) * cfg.MaxNumBatchedTokens}),
+				Groups: cfg.KVGroups, DCP: cfg.DCP, MaxInFlightTokens: max(cfg.MaxConcurrentBatches, 1) * cfg.MaxNumBatchedTokens,
+				DraftPoolBlocks: cfg.DraftPoolBlocks, DraftWatermark: int(cfg.Watermark * float64(cfg.DraftPoolBlocks))}),
 		requests: map[string]*Request{},
 		waiting:  queue{priority: cfg.Policy == Priority},
 		holding:  queue{priority: cfg.Policy == Priority},
@@ -400,7 +411,7 @@ func New(cfg Config) (*Scheduler, error) {
 		PartialHashHits: s.KV.EnablePartialHashHits()})
 	s.ppCap = newPPMicrobatchCap(cfg, s.mamba.Needed())
 	if cfg.KVEvents {
-		s.KV.Pool.EnableEvents()
+		s.KV.EnableEvents()
 	}
 	return s, nil
 }
@@ -409,7 +420,7 @@ func New(cfg Config) (*Scheduler, error) {
 // simulator switches them on when a router consumes them.
 func (s *Scheduler) EnableKVEvents() {
 	s.cfg.KVEvents = true
-	s.KV.Pool.EnableEvents()
+	s.KV.EnableEvents()
 }
 
 // TakeKVEvents returns the KV cache events of the last step, in the order vLLM queues them
