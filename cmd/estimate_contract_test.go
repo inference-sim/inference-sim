@@ -306,7 +306,7 @@ func TestEstimateClosedLoopsOnTheReadmeScenarioAreWithinBounds(t *testing.T) {
 	}
 	listed := readEstimateOutOfBounds(t)
 	base := []string{"--scenarios", "../examplescenarios", "--scenario", "deepseek-v4.1-flash-h100-tp8-dspark5.yaml"}
-	for _, k := range []struct{ clients, requests string }{{"8", "400"}, {"16", "800"}, {"32", "1600"}, {"64", "640"}, {"128", "6400"}} {
+	for _, k := range []struct{ clients, requests string }{{"1", "50"}, {"2", "100"}, {"4", "200"}, {"8", "400"}, {"16", "800"}, {"32", "1600"}, {"64", "640"}, {"128", "6400"}} {
 		c := contractCase{"readme-closed/" + k.clients + "-clients", "run", append(append([]string{}, base...), "--concurrency", k.clients, "--num-requests", k.requests)}
 		runOut, runErr, err := blisLeg(t, c.verb, c.args...)
 		if err != nil {

@@ -1558,20 +1558,20 @@
     },
     "summary": {
       "decode_step_intervals": 8070,
-      "host_path_s": 0.001423507019057679,
+      "host_path_s": 0.0014243143949898443,
       "inter_token_intervals": 32846,
       "kv_occupancy": 0.001988331089335687,
       "kv_pool_tokens": 6.206848e+06,
       "kv_tokens_in_use": 12341.268845181032,
-      "own_prefill_s": 0.13280310047577704,
+      "own_prefill_s": 0.09797758671821835,
       "preemptions_per_request": 0,
       "recurrence_steps": 0,
-      "request_rate": 3.4556026278893315,
+      "request_rate": 3.90882178510145,
       "running": 16,
-      "running_little": 15.700588712752541,
-      "step_alignment_s": 0.010553872716124731,
+      "running_little": 15.747385555218695,
+      "step_alignment_s": 0.0105748399378103,
       "waiting": 0,
-      "waiting_little": 0.2994112872474594
+      "waiting_little": 0.2526144447813049
     },
     "per_request": "absent: the evaluator answers the aggregates and simulates no section for a request"
   },
@@ -1581,73 +1581,73 @@
   },
   "window": {
     "start_us": 0,
-    "end_us": 19064995,
-    "duration_s": 19.064995,
+    "end_us": 16752317,
+    "duration_s": 16.752317,
     "requests": 64
   },
   "metrics": {
     "e2e_mean_ms": {
-      "value": 4474.114561628862,
+      "value": 3983.8832402526773,
       "samples": 64,
       "scope": "cluster"
     },
     "interactivity_of_mean_tpot": {
-      "value": 120.98778717873076,
+      "value": 134.7562464546312,
       "samples": 32846,
       "scope": "cluster"
     },
     "interactivity_p90": {
-      "value": 105.98192499158293,
+      "value": 120.98843659421911,
       "samples": 32846,
       "scope": "cluster"
     },
     "output_tok_s": {
-      "value": 1726.2028899616591,
+      "value": 1964.50736928852,
       "samples": 64,
       "scope": "cluster"
     },
     "output_tok_s_per_gpu": {
-      "value": 215.7753612452074,
+      "value": 245.563421161065,
       "samples": 64,
       "scope": "cluster"
     },
     "request_throughput": {
-      "value": 3.3569376755671847,
+      "value": 3.8203670572852695,
       "samples": 64,
       "scope": "cluster"
     },
     "total_tokens_per_second_per_gpu": {
-      "value": 431.5507224904148,
+      "value": 491.12684232213,
       "samples": 64,
       "scope": "cluster"
     },
     "tpot_mean_ms": {
-      "value": 8.265297046244322,
+      "value": 7.420806280298652,
       "samples": 32846,
       "scope": "cluster"
     },
     "tpot_p90_ms": {
-      "value": 9.435571207820766,
+      "value": 8.265252681575525,
       "samples": 32846,
       "scope": "cluster"
     },
     "ttft_mean_ms": {
-      "value": 231.42565313419533,
+      "value": 174.60349015074718,
       "samples": 64,
       "scope": "cluster"
     },
     "ttft_p90_ms": {
-      "value": 358.0325522131725,
+      "value": 254.9576230352142,
       "samples": 64,
       "scope": "cluster"
     },
     "ttft_p95_ms": {
-      "value": 463.5417008238457,
+      "value": 330.80147725833154,
       "samples": 64,
       "scope": "cluster"
     },
     "ttft_p99_ms": {
-      "value": 718.7062945261396,
+      "value": 517.9851164733495,
       "samples": 64,
       "scope": "cluster"
     }
@@ -1664,7 +1664,7 @@
   "reports": {
     "engine": {
       "cluster": {
-        "decode_step_mean_ms": 22.51492846106609
+        "decode_step_mean_ms": 22.55965853399531
       }
     },
     "kernel": {
