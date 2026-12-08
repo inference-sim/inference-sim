@@ -10,7 +10,7 @@ Clones archon-go at a tag and builds it, so every caller reviews with the same a
 Called by `.github/workflows/archon.yml`, `.github/workflows/pr-review.yml`,
 `.github/workflows/deliver-verify.yml` and `.github/workflows/deliver-implement.yml`, and
 referenced from `k8s/agents/values-agents.yaml` and `k8s/agents/values-pr-review.yaml`.
-Requires `git` and `go`.
+Requires `git` and `go` 1.26+.
 
 ```bash
 ARCHON_BIN=$(scripts/archon-build.sh)          # version from .archon-version
