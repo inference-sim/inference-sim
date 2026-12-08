@@ -16,6 +16,7 @@ cudagraph_capture_sizes:
 attention_config:
     use_trtllm_attention: false
     disable_flashinfer_q_quantization: true
+    backend: FLASHMLA_SPARSE_DSV41
     mla_prefill_backend: FLASHINFER
     indexer_kv_dtype: bf16
 attention_backend: FLASHINFER

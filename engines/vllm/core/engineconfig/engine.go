@@ -83,6 +83,11 @@ type Engine struct {
 	// (vllm/engine/arg_utils.py:812, AttentionConfig.backend vllm/config/attention.py:40@3b3ffc97). Empty selects automatically
 	// (_get_backend_priorities, vllm/platforms/cuda.py:82-179@3b3ffc97).
 	AttentionBackend string `yaml:"attention_backend,omitempty"`
+	// AttentionConfigBackend is attention_config.backend, the same choice as attention_backend
+	// (AttentionConfig.backend, vllm/config/attention.py:40@3b3ffc97); vLLM refuses a run that states
+	// both ("attention_backend and attention_config.backend are mutually exclusive",
+	// vllm/engine/arg_utils.py:2805-2814@3b3ffc97).
+	AttentionConfigBackend string `yaml:"attention_config_backend,omitempty"`
 	// OverrideGenerationConfig is override_generation_config, the generation parameters the server
 	// applies over the model's generation config (vllm/config/model.py:386-387, 2152-2174@3b3ffc97).
 	// Only max_new_tokens is a key: the server's cap on every request's output tokens.

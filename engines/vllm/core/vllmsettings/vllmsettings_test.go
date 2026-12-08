@@ -258,3 +258,14 @@ func TestDraftPassesAreStatedForTheSpeculatorVLLMSharesOnly(t *testing.T) {
 		t.Errorf("no speculation: %q, %q; want neither", rows, reqs)
 	}
 }
+
+// attention_config.backend is the same choice as attention_backend (vllm/engine/arg_utils.py:2805-2814@3b3ffc97):
+// stated alone it is the backend; stated beside attention_backend it is kept apart, which the lowering refuses.
+func TestAttentionConfigBackendIsTheAttentionBackend(t *testing.T) {
+	if s := Of(engineconfig.Engine{AttentionConfigBackend: "FLASHMLA_SPARSE_DSV41"}); s.AttentionBackend != "FLASHMLA_SPARSE_DSV41" || s.AttentionConfigBackend != "" {
+		t.Errorf("alone: %q, %q", s.AttentionBackend, s.AttentionConfigBackend)
+	}
+	if s := Of(engineconfig.Engine{AttentionBackend: "FLASHINFER", AttentionConfigBackend: "FLASH_ATTN"}); s.AttentionBackend != "FLASHINFER" || s.AttentionConfigBackend != "FLASH_ATTN" {
+		t.Errorf("both: %q, %q", s.AttentionBackend, s.AttentionConfigBackend)
+	}
+}

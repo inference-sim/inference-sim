@@ -30,6 +30,8 @@ type attnShape struct {
 	HasSink       bool `json:"has_sink"`
 	SlidingWindow bool `json:"has_sliding_window"`
 	UseMLA        bool `json:"use_mla"`
+	// Model is the catalog model of a sparse-MLA shape, whose config.json the backends read.
+	Model string `json:"model,omitempty"`
 }
 
 // attnDomain is domain.json: the shapes and the lists the oracle crosses them with.
@@ -40,6 +42,15 @@ type attnDomain struct {
 	KVCacheDTypes []string    `json:"kv_cache_dtypes"`
 	BlockSizes    []int       `json:"block_sizes"`
 	Backends      []string    `json:"backends"`
+	// The sparse-MLA layers the selector builds (the DSA family and GLM-5.3-Flash): each stated
+	// backend, no automatic row (the lowering resolves that choice, sparseMLABackend).
+	SparseShapes        []attnShape `json:"sparse_shapes"`
+	SparseKVCacheDTypes []string    `json:"sparse_kv_cache_dtypes"`
+	SparseBackends      []string    `json:"sparse_backends"`
+	// MLAShapes are the latent (non-sparse) layers, each with its model, for the backends whose
+	// answer reads the model's config.json (modelKeyed); the dense shapes answer the others.
+	MLAShapes   []attnShape `json:"mla_shapes"`
+	MLABackends []string    `json:"mla_backends"`
 }
 
 // The domain the oracle records: every attention layer kind of every catalog model (its target and
@@ -51,6 +62,8 @@ var (
 	attnDomainTP         = []int{1, 2, 4, 8, 16}
 	attnDomainCacheDType = []string{"auto", "float16", "bfloat16", "fp8", "fp8_e4m3", "fp8_e5m2", "nvfp4"}
 	attnDomainBlockSize  = []int{0, 16, 32, 64, 128, 256}
+	// A sparse-MLA layer adds the packed DeepSeek layouts its backends list.
+	attnDomainSparseCacheDType = append(append([]string{}, attnDomainCacheDType...), "fp8_ds_mla", "nvfp4_ds_mla")
 )
 
 // attentionQueryDomain is the domain the table must answer, and its queries sorted by key.
@@ -67,6 +80,8 @@ func attentionQueryDomain(t *testing.T) (attnDomain, []attnQuery) {
 		}
 	}
 	nodes := map[string]model.Node{}
+	sparse := map[string]model.Node{}
+	mla := map[string]model.Node{}
 	for _, name := range data.Models() {
 		g, err := data.Model(name)
 		if err != nil {
@@ -77,10 +92,24 @@ func attentionQueryDomain(t *testing.T) (attnDomain, []attnQuery) {
 			if err != nil {
 				continue
 			}
+			selectorSparse := selectorSparseMLA(gc)
 			for _, lk := range gc.LayerKinds {
 				for _, n := range lk.Nodes {
+					if selectorSparse && n.ReadsEngineKV() && n.AttentionKind == model.AttentionSparseMLA {
+						s := attnShape{HeadSize: n.HeadDim, NumQHeads: n.NumQHeads, NumKVHeads: n.NumKVHeads,
+							UseMLA: true, Model: name}
+						k, _ := json.Marshal(s)
+						sparse[string(k)] = n
+						continue
+					}
 					if !n.ReadsEngineKV() || n.AttentionKind.Sparse() {
 						continue
+					}
+					if n.AttentionKind.LatentKV() {
+						s := attnShape{HeadSize: n.HeadDim, NumQHeads: n.NumQHeads, NumKVHeads: n.NumKVHeads,
+							UseMLA: true, Model: name}
+						k, _ := json.Marshal(s)
+						mla[string(k)] = n
 					}
 					s := attnShape{HeadSize: n.HeadDim, NumQHeads: n.NumQHeads, NumKVHeads: n.NumKVHeads,
 						HasSink: n.Sinks, SlidingWindow: n.AttentionKind == model.AttentionSWA,
@@ -115,9 +144,66 @@ func attentionQueryDomain(t *testing.T) (attnDomain, []attnQuery) {
 					for _, bs := range d.BlockSizes {
 						for _, b := range d.Backends {
 							q := attnQueryFor(n, c, tp, kv, bs, b)
-							if b == "" && q.UseMLA {
+							if b == "" && q.UseMLA || modelKeyed(q) {
 								continue
 							}
+							if k := q.key(); !seen[k] {
+								seen[k] = true
+								out = append(out, q)
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+	d.SparseKVCacheDTypes = attnDomainSparseCacheDType
+	d.SparseBackends = append(append([]string{}, modelledAttentionBackends...), modelledSparseBackends...)
+	skeys := make([]string, 0, len(sparse))
+	for k := range sparse {
+		skeys = append(skeys, k)
+	}
+	sort.Strings(skeys)
+	for _, k := range skeys {
+		n := sparse[k]
+		var s attnShape
+		_ = json.Unmarshal([]byte(k), &s)
+		d.SparseShapes = append(d.SparseShapes, s)
+		for _, c := range d.Capabilities {
+			for _, tp := range d.TP {
+				for _, kv := range d.SparseKVCacheDTypes {
+					for _, bs := range d.BlockSizes {
+						for _, b := range d.SparseBackends {
+							q := attnQueryFor(n, c, tp, kv, bs, b)
+							q.Model = s.Model
+							if k := q.key(); !seen[k] {
+								seen[k] = true
+								out = append(out, q)
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+	d.MLABackends = []string{backendTokenSpeedMLA}
+	mkeys := make([]string, 0, len(mla))
+	for k := range mla {
+		mkeys = append(mkeys, k)
+	}
+	sort.Strings(mkeys)
+	for _, k := range mkeys {
+		n := mla[k]
+		var s attnShape
+		_ = json.Unmarshal([]byte(k), &s)
+		d.MLAShapes = append(d.MLAShapes, s)
+		for _, c := range d.Capabilities {
+			for _, tp := range d.TP {
+				for _, kv := range d.SparseKVCacheDTypes {
+					for _, bs := range d.BlockSizes {
+						for _, b := range d.MLABackends {
+							q := attnQueryFor(n, c, tp, kv, bs, b)
+							q.Model = s.Model
 							if k := q.key(); !seen[k] {
 								seen[k] = true
 								out = append(out, q)

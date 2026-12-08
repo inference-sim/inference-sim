@@ -67,7 +67,12 @@ jobs:
       # layer shape of the catalog (oracle/attnbackend/domain.json), and the committed table must equal
       # what it prints.
       - name: the attention-backend table is vLLM's own selection
-        run: python -I oracle/attnbackend/oracle.py vllm-engine-source oracle/attnbackend/domain.json check core/lowering/attention_backends.json.gz
+        run: |
+          # The sparse-MLA layers read their model's config.json; a config.json over 1 MB is committed gzipped.
+          catalog="$RUNNER_TEMP/catalog-models"
+          rm -rf "$catalog"; cp -R "$GITHUB_WORKSPACE/substrate/catalog/models" "$catalog"
+          find "$catalog" -name config.json.gz -exec gunzip {} +
+          BLIS_ORACLE_CATALOG="$catalog" python -I oracle/attnbackend/oracle.py vllm-engine-source oracle/attnbackend/domain.json check core/lowering/attention_backends.json.gz
       # The quantization vLLM serves the DeepSeek-V4 FP8 and MiniMax-M3 MXFP8 and NVFP4 checkpoints
       # with, for each value a deployment can state, from vLLM's own ModelConfig over the catalog's
       # config.json, and the layout of each class of MiniMax-M3 layers from vLLM's quantization config.

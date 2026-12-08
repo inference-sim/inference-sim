@@ -33,6 +33,7 @@ var moves = []move{
 	{"custom_ops", "compilation_config.custom_ops"},
 	{"use_trtllm_attention", "attention_config.use_trtllm_attention"},
 	{"disable_flashinfer_q_quantization", "attention_config.disable_flashinfer_q_quantization"},
+	{"attention_config_backend", "attention_config.backend"},
 	{"mla_prefill_backend", "attention_config.mla_prefill_backend"},
 	{"indexer_kv_dtype", "attention_config.indexer_kv_dtype"},
 	{"cache_dtype", "kv_cache_dtype"},

@@ -341,6 +341,317 @@
   "",
   "FLASHINFER",
   "FLASH_ATTN",
-  "TRITON_ATTN"
+  "TRITON_ATTN",
+  "FLASHINFER_TS",
+  "TOKENSPEED_MLA"
+ ],
+ "sparse_shapes": [
+  {
+   "head_size": 512,
+   "num_q_heads": 64,
+   "num_kv_heads": 1,
+   "has_sink": false,
+   "has_sliding_window": false,
+   "use_mla": true,
+   "model": "glm-5.3-flash"
+  },
+  {
+   "head_size": 512,
+   "num_q_heads": 64,
+   "num_kv_heads": 1,
+   "has_sink": false,
+   "has_sliding_window": false,
+   "use_mla": true,
+   "model": "glm-5.3-flash-nvfp4"
+  },
+  {
+   "head_size": 576,
+   "num_q_heads": 64,
+   "num_kv_heads": 1,
+   "has_sink": false,
+   "has_sliding_window": false,
+   "use_mla": true,
+   "model": "glm-5"
+  },
+  {
+   "head_size": 576,
+   "num_q_heads": 64,
+   "num_kv_heads": 1,
+   "has_sink": false,
+   "has_sliding_window": false,
+   "use_mla": true,
+   "model": "glm-5-nvfp4"
+  },
+  {
+   "head_size": 576,
+   "num_q_heads": 64,
+   "num_kv_heads": 1,
+   "has_sink": false,
+   "has_sliding_window": false,
+   "use_mla": true,
+   "model": "glm-5.1-fp8"
+  },
+  {
+   "head_size": 576,
+   "num_q_heads": 64,
+   "num_kv_heads": 1,
+   "has_sink": false,
+   "has_sliding_window": false,
+   "use_mla": true,
+   "model": "glm-5.1-nvfp4"
+  },
+  {
+   "head_size": 576,
+   "num_q_heads": 64,
+   "num_kv_heads": 1,
+   "has_sink": false,
+   "has_sliding_window": false,
+   "use_mla": true,
+   "model": "glm-5.2"
+  },
+  {
+   "head_size": 576,
+   "num_q_heads": 64,
+   "num_kv_heads": 1,
+   "has_sink": false,
+   "has_sliding_window": false,
+   "use_mla": true,
+   "model": "glm-5.2-fp8"
+  },
+  {
+   "head_size": 576,
+   "num_q_heads": 64,
+   "num_kv_heads": 1,
+   "has_sink": false,
+   "has_sliding_window": false,
+   "use_mla": true,
+   "model": "glm-5.2-nvfp4"
+  },
+  {
+   "head_size": 576,
+   "num_q_heads": 64,
+   "num_kv_heads": 1,
+   "has_sink": false,
+   "has_sliding_window": false,
+   "use_mla": true,
+   "model": "glm-5.2-nvfp4-fp8"
+  },
+  {
+   "head_size": 576,
+   "num_q_heads": 64,
+   "num_kv_heads": 1,
+   "has_sink": false,
+   "has_sliding_window": false,
+   "use_mla": true,
+   "model": "glm-5.3"
+  },
+  {
+   "head_size": 576,
+   "num_q_heads": 64,
+   "num_kv_heads": 1,
+   "has_sink": false,
+   "has_sliding_window": false,
+   "use_mla": true,
+   "model": "glm-5.3-mxfp4"
+  },
+  {
+   "head_size": 576,
+   "num_q_heads": 64,
+   "num_kv_heads": 1,
+   "has_sink": false,
+   "has_sliding_window": false,
+   "use_mla": true,
+   "model": "glm-5.3-nvfp4"
+  }
+ ],
+ "sparse_kv_cache_dtypes": [
+  "auto",
+  "float16",
+  "bfloat16",
+  "fp8",
+  "fp8_e4m3",
+  "fp8_e5m2",
+  "nvfp4",
+  "fp8_ds_mla",
+  "nvfp4_ds_mla"
+ ],
+ "sparse_backends": [
+  "FLASHINFER",
+  "FLASH_ATTN",
+  "TRITON_ATTN",
+  "FLASHINFER_TS",
+  "TOKENSPEED_MLA",
+  "FLASH_ATTN_MLA_SPARSE",
+  "FLASH_ATTN_MLA_SPARSE_FA4",
+  "FLASHMLA_SPARSE",
+  "FLASHINFER_MLA_SPARSE",
+  "FLASHINFER_MLA_SPARSE_SM90"
+ ],
+ "mla_shapes": [
+  {
+   "head_size": 576,
+   "num_q_heads": 128,
+   "num_kv_heads": 1,
+   "has_sink": false,
+   "has_sliding_window": false,
+   "use_mla": true,
+   "model": "deepseek-r1-0528"
+  },
+  {
+   "head_size": 576,
+   "num_q_heads": 128,
+   "num_kv_heads": 1,
+   "has_sink": false,
+   "has_sliding_window": false,
+   "use_mla": true,
+   "model": "deepseek-r1-0528-fp4-v2"
+  },
+  {
+   "head_size": 576,
+   "num_q_heads": 128,
+   "num_kv_heads": 1,
+   "has_sink": false,
+   "has_sliding_window": false,
+   "use_mla": true,
+   "model": "deepseek-r1-0528-nvfp4-v2"
+  },
+  {
+   "head_size": 576,
+   "num_q_heads": 128,
+   "num_kv_heads": 1,
+   "has_sink": false,
+   "has_sliding_window": false,
+   "use_mla": true,
+   "model": "deepseek-v3"
+  },
+  {
+   "head_size": 576,
+   "num_q_heads": 128,
+   "num_kv_heads": 1,
+   "has_sink": false,
+   "has_sliding_window": false,
+   "use_mla": true,
+   "model": "mistral-large-3-675b-instruct-2512"
+  },
+  {
+   "head_size": 576,
+   "num_q_heads": 128,
+   "num_kv_heads": 1,
+   "has_sink": false,
+   "has_sliding_window": false,
+   "use_mla": true,
+   "model": "mistral-large-3-675b-instruct-2512-nvfp4"
+  },
+  {
+   "head_size": 576,
+   "num_q_heads": 16,
+   "num_kv_heads": 1,
+   "has_sink": false,
+   "has_sliding_window": false,
+   "use_mla": true,
+   "model": "deepseek-v2-lite"
+  },
+  {
+   "head_size": 576,
+   "num_q_heads": 32,
+   "num_kv_heads": 1,
+   "has_sink": false,
+   "has_sliding_window": false,
+   "use_mla": true,
+   "model": "longcat-flash-lite-fp8"
+  },
+  {
+   "head_size": 576,
+   "num_q_heads": 64,
+   "num_kv_heads": 1,
+   "has_sink": false,
+   "has_sliding_window": false,
+   "use_mla": true,
+   "model": "kimi-k2.5"
+  },
+  {
+   "head_size": 576,
+   "num_q_heads": 64,
+   "num_kv_heads": 1,
+   "has_sink": false,
+   "has_sliding_window": false,
+   "use_mla": true,
+   "model": "kimi-k2.5-nvfp4"
+  },
+  {
+   "head_size": 576,
+   "num_q_heads": 64,
+   "num_kv_heads": 1,
+   "has_sink": false,
+   "has_sliding_window": false,
+   "use_mla": true,
+   "model": "kimi-k2.6"
+  },
+  {
+   "head_size": 576,
+   "num_q_heads": 64,
+   "num_kv_heads": 1,
+   "has_sink": false,
+   "has_sliding_window": false,
+   "use_mla": true,
+   "model": "kimi-k2.6-nvfp4"
+  },
+  {
+   "head_size": 576,
+   "num_q_heads": 64,
+   "num_kv_heads": 1,
+   "has_sink": false,
+   "has_sliding_window": false,
+   "use_mla": true,
+   "model": "kimi-k3-dspark"
+  },
+  {
+   "head_size": 576,
+   "num_q_heads": 64,
+   "num_kv_heads": 1,
+   "has_sink": false,
+   "has_sliding_window": false,
+   "use_mla": true,
+   "model": "mistral-large-4-1t-a52b"
+  },
+  {
+   "head_size": 576,
+   "num_q_heads": 64,
+   "num_kv_heads": 1,
+   "has_sink": false,
+   "has_sliding_window": false,
+   "use_mla": true,
+   "model": "mistral-large-4-1t-a52b-nvfp4"
+  },
+  {
+   "head_size": 576,
+   "num_q_heads": 64,
+   "num_kv_heads": 1,
+   "has_sink": false,
+   "has_sliding_window": false,
+   "use_mla": true,
+   "model": "sarvam-105b"
+  },
+  {
+   "head_size": 576,
+   "num_q_heads": 96,
+   "num_kv_heads": 1,
+   "has_sink": false,
+   "has_sliding_window": false,
+   "use_mla": true,
+   "model": "kimi-k3"
+  },
+  {
+   "head_size": 576,
+   "num_q_heads": 96,
+   "num_kv_heads": 1,
+   "has_sink": false,
+   "has_sliding_window": false,
+   "use_mla": true,
+   "model": "kimi-k3.1-dspark"
+  }
+ ],
+ "mla_backends": [
+  "TOKENSPEED_MLA"
  ]
 }

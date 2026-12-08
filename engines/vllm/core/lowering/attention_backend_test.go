@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/inference-sim/inference-sim/engines/vllm/core/vllmsettings"
 	vllmrules "github.com/inference-sim/inference-sim/engines/vllm/core/rulepack"
+	"github.com/inference-sim/inference-sim/engines/vllm/core/vllmsettings"
 	blisschemas "github.com/inference-sim/inference-sim/substrate/contracts"
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine/plan"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/model"
@@ -241,6 +241,152 @@ func TestAStatedNonFlashInferBackendStatesNoTRTLLMPrefill(t *testing.T) {
 		}
 		if got != c.want {
 			t.Errorf("%s: a trtllm-gen prefill kernel stated %t, want %t", c.backend, got, c.want)
+		}
+	}
+}
+
+// DeepSeek-V4.1's _select_dsv4_attn_cls (vllm/models/deepseek_v41/nvidia/model.py:226-307@3b3ffc97), by its
+// branches: SM80 takes no backend, PCP takes only FlashMLA sparse, an unstated backend is the Hopper class on
+// SM90 and mega attention on SM100 where it serves the layout, the generic FlashInfer sparse names are refused,
+// LoRA turns a stated mega attention into FlashMLA, and an unrelated name falls through to the default.
+func TestDeepSeekV41AttentionClassIsVLLMs(t *testing.T) {
+	for _, c := range []struct {
+		backend      string
+		family, pcp  int
+		lora, mega   bool
+		want, refuse string
+	}{
+		{"", 8, 1, false, false, v41AmpereAttention, ""},
+		{"FLASHMLA_SPARSE_DSV41", 8, 1, false, false, "", "takes no attention backend choice"},
+		{"FLASHMLA_SPARSE_DSV41", 10, 2, false, true, v4FlashMLA, ""},
+		{"", 10, 2, false, true, v4FlashMLA, ""},
+		{"FLASHINFER_MLA_SPARSE_DSV41", 10, 2, false, true, "", "DeepSeek-V4.1 PCP requires FlashMLA sparse attention."},
+		{"", 9, 1, false, false, v41HopperAttention, ""},
+		{"FLASHMLA_SPARSE", 9, 1, false, false, v4FlashMLA, ""},
+		{"FLASHINFER_MLA_SPARSE", 10, 1, false, true, "", "is not a DeepSeek V4.1 attention backend"},
+		{"FLASHINFER_MLA_SPARSE_DSV41", 12, 1, false, false, v4FlashInferSM120, ""},
+		{"FLASHINFER_MLA_SPARSE_DSV41", 10, 1, false, true, v4FlashInferMLA, ""},
+		{"FLASHMLA_MEGA_ATTN_DSV41", 10, 1, true, false, v4FlashMLA, ""},
+		{"FLASHMLA_MEGA_ATTN_DSV41", 10, 1, false, false, v4MegaAttn, ""},
+		{"", 10, 1, false, true, v4MegaAttn, ""},
+		{"", 10, 1, false, false, v4FlashMLA, ""},
+		{"FLASH_ATTN", 10, 1, false, true, v4MegaAttn, ""},
+		{"", 12, 1, false, false, v4FlashInferSM120, ""},
+	} {
+		got, err := v41AttentionClass(c.backend, c.family, c.pcp, c.lora, c.mega)
+		if got != c.want || (c.refuse == "") != (err == nil) || (err != nil && !strings.Contains(err.Error(), c.refuse)) {
+			t.Errorf("%+v: %q, %v", c, got, err)
+		}
+	}
+}
+
+// A stated backend for a sparse-MLA layer: DeepSeek-V4.1's own class selection, and for GLM-5's DSA layers
+// vLLM's generic selector as attention_backends.json.gz records it. A stated backend equal to the choice the
+// lowering resolves (sparseMLABackend, or the V4.1 class it prices) is exact; another is priced as that choice
+// and named.
+func TestAStatedSparseBackendIsVLLMsSelection(t *testing.T) {
+	v41 := where{"deepseek-v4.1-flash", "b200", "tp: 4, pp: 1, dp: 1"}
+	v41pcp := where{"deepseek-v4.1-flash", "b200", "tp: 4, pp: 1, dp: 1, pcp: 2"}
+	glm := where{"glm-5", "h200", "tp: 8, pp: 1, dp: 1"}
+	for _, c := range []struct {
+		name     string
+		at       where
+		backend  string
+		runs     string
+		pricedAs bool
+		refusal  string
+	}{
+		{"V4.1 PCP FLASHMLA_SPARSE_DSV41 is the PCP choice", v41pcp, "FLASHMLA_SPARSE_DSV41", v4FlashMLA, false, ""},
+		{"V4.1 SM100 FLASHMLA_SPARSE_DSV41 is not mega attention", v41, "FLASHMLA_SPARSE_DSV41", v4FlashMLA, true, ""},
+		{"V4.1 mega attention stated is the default", v41, "FLASHMLA_MEGA_ATTN_DSV41", v4MegaAttn, false, ""},
+		{"V4.1 generic FlashInfer sparse", v41, "FLASHINFER_MLA_SPARSE", "", false, "is not a DeepSeek V4.1 attention backend"},
+		{"GLM-5 SM90 FlashAttention sparse is the default", glm, "FLASH_ATTN_MLA_SPARSE", "FLASH_ATTN_MLA_SPARSE", false, ""},
+		{"GLM-5 SM90 FlashMLA sparse runs, priced as FlashAttention", glm, "FLASHMLA_SPARSE", "FLASHMLA_SPARSE", true, ""},
+		{"GLM-5 SM90 a dense backend is refused as vLLM refuses it", glm, "FLASHINFER", "", false,
+			"Selected backend AttentionBackendEnum.FLASHINFER is not valid for this configuration. Reason: ['head_size not supported', 'MLA not supported', 'sparse not supported']"},
+		{"GLM-5 SM90 an SM100 sparse backend", glm, "FLASHINFER_MLA_SPARSE", "", false, "compute capability not supported"},
+	} {
+		bs := 64
+		if c.at.model == "deepseek-v4.1-flash" {
+			bs = 128 // the family's kernel block on SM100 (v4BlockSize)
+		}
+		l, err := tryLowerEngine(t, c.at, fmt.Sprintf("block_size: %d", bs), vllmsettings.Settings{AttentionBackend: c.backend, BlockSize: bs})
+		if c.refusal != "" {
+			if err == nil || !strings.Contains(err.Error(), c.refusal) {
+				t.Errorf("%s: %v, want a refusal containing %q", c.name, err, c.refusal)
+			}
+			continue
+		}
+		if err != nil {
+			t.Errorf("%s: %v", c.name, err)
+			continue
+		}
+		if v, _ := noted(l, "attention_backend"); !strings.Contains(v, ": "+c.runs) {
+			t.Errorf("%s: attention_backend noted %q, want %s", c.name, v, c.runs)
+		}
+		if _, ok := noted(l, "attention_backend_priced_as"); ok != c.pricedAs {
+			t.Errorf("%s: attention_backend_priced_as noted %t, want %t", c.name, ok, c.pricedAs)
+		}
+	}
+}
+
+// attention_config.backend is the same choice as attention_backend, and vLLM refuses a run stating both
+// (vllm/engine/arg_utils.py:2805-2814@3b3ffc97); a stated mega attention needs WV_GROUP_SIZE heads per
+// group and SM100 (flash_mla_mega_attn.py:191-226@3b3ffc97); a name outside AttentionBackendEnum is
+// vLLM's unknown-backend refusal; the draft model's measured backends run on its layers.
+func TestMeasuredAttentionBackendsAreVLLMs(t *testing.T) {
+	v41 := where{"deepseek-v4.1-flash", "b200", "tp: 4, pp: 1, dp: 1"}
+	v41tp16 := where{"deepseek-v4.1-flash", "b200", "tp: 16, pp: 1, dp: 1"}
+	v41h200 := where{"deepseek-v4.1-flash", "h200", "tp: 4, pp: 1, dp: 1"}
+	gb200 := where{"ergo", "gb200-nvl72", "tp: 4, pp: 1, dp: 1, enable_expert_parallel: true"}
+	target, _ := data.Model("ergo")
+	draft, _ := data.Model("ergo-dspark")
+	for _, c := range []struct {
+		name    string
+		at      where
+		block   int
+		s       vllmsettings.Settings
+		graphs  []*model.Graph
+		runs    string
+		refusal string
+	}{
+		{"mega attention stated is SM100's automatic class", v41, 128, vllmsettings.Settings{AttentionBackend: "FLASHMLA_MEGA_ATTN_DSV41"}, nil, v4MegaAttn, ""},
+		{"both stated", v41, 128, vllmsettings.Settings{AttentionBackend: "FLASHINFER", AttentionConfigBackend: "FLASHMLA_SPARSE_DSV41"}, nil,
+			"", "attention_backend and attention_config.backend are mutually exclusive"},
+		{"attention_backend auto beside attention_config.backend", v41, 128,
+			vllmsettings.Settings{AttentionBackend: "auto", AttentionConfigBackend: "FLASHINFER_MLA_SPARSE_DSV41"}, nil, v4FlashInferMLA, ""},
+		{"mega attention at tp 16", v41tp16, 128, vllmsettings.Settings{AttentionBackend: "FLASHMLA_MEGA_ATTN_DSV41"}, nil,
+			"", "mega attention needs the local head count (4) to be a multiple of 8."},
+		{"mega attention on SM90", v41h200, 64, vllmsettings.Settings{AttentionBackend: "FLASHMLA_MEGA_ATTN_DSV41"}, nil,
+			"", "runs on SM100 only"},
+		{"a name not in vLLM", gb200, 64, vllmsettings.Settings{Speculative: &vllmsettings.Speculative{Method: "dspark",
+			NumSpecTokens: 8, DraftModel: "ergo-dspark", AttentionBackend: "KIMI_K3_FLYDSL_SWA_GQA"}}, []*model.Graph{target, draft},
+			"", "Unknown attention backend: 'KIMI_K3_FLYDSL_SWA_GQA'"},
+		{"draft FLASHINFER_TS", gb200, 64, vllmsettings.Settings{Speculative: &vllmsettings.Speculative{Method: "dspark",
+			NumSpecTokens: 8, DraftModel: "ergo-dspark", AttentionBackend: "FLASHINFER_TS"}}, []*model.Graph{target, draft},
+			"drafter dspark_layer: FLASHINFER_TS", ""},
+		{"draft TRITON_ATTN", gb200, 64, vllmsettings.Settings{Speculative: &vllmsettings.Speculative{Method: "dspark",
+			NumSpecTokens: 8, DraftModel: "ergo-dspark", AttentionBackend: "TRITON_ATTN"}}, []*model.Graph{target, draft},
+			"drafter dspark_layer: TRITON_ATTN", ""},
+		{"draft TOKENSPEED_MLA on a GQA drafter", gb200, 64, vllmsettings.Settings{Speculative: &vllmsettings.Speculative{Method: "dspark",
+			NumSpecTokens: 8, DraftModel: "ergo-dspark", AttentionBackend: "TOKENSPEED_MLA"}}, []*model.Graph{target, draft},
+			"", "Selected backend AttentionBackendEnum.TOKENSPEED_MLA is not valid for this configuration"},
+	} {
+		s := c.s
+		s.BlockSize = c.block
+		l, err := tryLowerEngine(t, c.at, fmt.Sprintf("block_size: %d", c.block), s, c.graphs...)
+		if c.refusal != "" {
+			if err == nil || !strings.Contains(err.Error(), c.refusal) {
+				t.Errorf("%s: %v, want a refusal containing %q", c.name, err, c.refusal)
+			}
+			continue
+		}
+		if err != nil {
+			t.Errorf("%s: %v", c.name, err)
+			continue
+		}
+		if v, _ := noted(l, "attention_backend"); !strings.Contains(v, c.runs) {
+			t.Errorf("%s: attention_backend noted %q, want %s", c.name, v, c.runs)
 		}
 	}
 }
