@@ -53,8 +53,8 @@ A PR with more changed lines than one round can read is reviewed in **parts**, o
 - **No part left** (`part` is null): read nothing new. Answer `new_comments` and re-check open findings at the lines they cite.
 - **Findings keep the bar and the proof.** A part is narrower, not shallower: the same severities, evidence and numbering across rounds.
 - **A finding that crosses parts** goes in the part where the fix belongs. If it can't be judged without an unread part, report what this part shows, label the rest "inferred", and name the unread part under **Not checked**.
-- **Coverage comes first in `summary`** of a part that posts: "Reviewed part `sim/cluster` at `abc1234` (14 files, 3,200 lines); 549 of 563 files not reviewed yet." Then the verdict. A part before the last posts only for a critical or high finding; the others stay silent, and the status comment records their coverage. The last part reports the whole PR's coverage once.
-- **Not checked** lists `unread.areas` with their file counts, never file by file.
+- **Coverage comes first in `summary`** of a part that posts: "Reviewed part `sim/cluster` at `abc1234` (14 files, 3,200 lines); 549 of 563 files not reviewed yet." A part before the last posts only for a critical or high finding; the others stay silent, and the status comment records their coverage. The last part reports the whole PR's coverage once.
+- **Not checked** lists `unread.areas` with their file counts, never file by file: in the **closing** review of a review in parts, or in any review that is not part of one. A part that posts for a blocking finding says nothing about the areas it has not read; the approval line `post.py` appends ("N changed files are not reviewed yet") covers that.
 
 ## Proving a finding
 
@@ -194,8 +194,13 @@ Could you return on any 4xx?
 
 **The summary** (`summary`), in this order:
 
-1. For a PR reviewed in parts, the part and what is left (see "Large pull requests"). Then the commit and the verdict on your own findings: "Reviewed at `abc1234`: 2 issues to fix." or "Checked `def5678`: #1 is fixed, #2 is still open." Count only findings the review shows, never a confirmed point of another reviewer.
-2. **What I checked**, in one to three bullets: the traces and CI results the verdict rests on.
+1. For a PR reviewed in parts, the part and what is left (see "Large pull requests"). `post.py` opens the review with a **Result** line written from the findings; don't write a verdict of your own.
+2. **Claims checked**: anchored to what the PR *claims*, not to what you happened to read. Each line quotes or names a claim from the PR body, the closed issue, a commit message or a comment, and ends in a verdict with a pointer:
+   - "no figure moves": `cmd/estimate_contract_test.go:309` walks 1…128 clients; the bounds list is empty.
+   - "only paths that exist are named": docrefs reproduced over the head; clean.
+   - "CI is green": 28 checks were still queued on `ef28b665`; not confirmed (see **Not checked**).
+
+   A claim you did not check does not belong here; it goes under **Not checked**. Omit the section when the change makes no claims.
 3. A numbered line for each new or still-open blocking finding (critical, high): title, `file:line`, and "(inline)" when it is anchored. Then, under **Non-blocking**, the same for medium and low findings, if any.
 4. **Not checked**, only if there is something: each step or claim that depends on what you could not read.
 5. Short answers to comments that aren't tied to a line (or put those in `replies`).
