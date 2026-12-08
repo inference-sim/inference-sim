@@ -9,7 +9,7 @@ import (
 )
 
 // Inkling 2 registers two caches a layer, the conv state then the attention
-// (vllm/models/inkling2/nvidia/model.py@0fda86a3). At TP4 each rank holds 2 of the 8 KV heads, so
+// (vllm/models/inkling2/nvidia/model.py:182-200@3b3ffc97). At TP4 each rank holds 2 of the 8 KV heads, so
 // the conv state's head is the next power of two over 2 x 128 + 2 x (4608 / 2) = 4864, which is
 // 8192; the 40 local layers' attention is a sliding window of 1024, the 8 full layers' is full.
 // Its page, 4 tokens x 2 heads x 8192 x 2 B, is above every attention page at block 16, so the
@@ -91,13 +91,13 @@ func TestInkling2DSparkDraftLayersAreDraftAttention(t *testing.T) {
 	if window != 4 || full != 1 {
 		t.Errorf("draft layers: %d windowed, %d full; want 4 and 1", window, full)
 	}
-	// The attention layer asserts a cache dtype of auto or bfloat16.
+	// On SM100 the attention layer accepts a cache dtype of auto or bfloat16 alone.
 	m2, err := openScenarioDir(t, "inkling-2-small", "inkling-2-small-gb200-tp4.yaml", "kv_cache_dtype: fp8")
 	if err == nil {
 		_, err = m2.KVLayers()
 	}
-	if err == nil || !strings.Contains(err.Error(), "attention.py:215") {
-		t.Errorf("fp8 cache: got %v, want the attention layer's assertion named", err)
+	if err == nil || !strings.Contains(err.Error(), "KV cache dtype must be one of") {
+		t.Errorf("fp8 cache: got %v, want the attention layer's refusal named", err)
 	}
 }
 
@@ -142,8 +142,8 @@ func openInkling2H200(t *testing.T, expertParallel bool, dp int, extra string) *
 
 // Inkling 2 runs its routed experts expert-parallel across the tensor-parallel group whatever
 // enable_expert_parallel says: Inkling2Experts takes ep_size and ep_rank from the tensor-parallel
-// group and holds num_experts / ep_size whole experts (vllm/models/inkling2/nvidia/moe.py:93-96@
-// 0fda86a3), and the recipe says TP4 means TP4 attention with EP4 experts. A scenario that leaves
+// group and holds num_experts / ep_size whole experts (vllm/models/inkling2/nvidia/moe.py:98-101@
+// 3b3ffc97), and the recipe says TP4 means TP4 attention with EP4 experts. A scenario that leaves
 // the flag off therefore serves the same layout as one that sets it: 96 whole experts a rank, not
 // a 576-wide slice of every expert padded up to 640 for the Hopper repack, which is 11% more
 // NVFP4 expert weight than the rank holds.
@@ -175,5 +175,108 @@ func TestInkling2WithDataParallelismKeepsTheFlagAsStated(t *testing.T) {
 	m := openInkling2H200(t, false, 2, "")
 	if got := m.k.Resolved().ExpertParallel(); got != 1 {
 		t.Errorf("expert-parallel width %d (tp %d dp %d), want 1 as the pool states it", got, m.k.Resolved().TensorParallel(), m.k.Resolved().DataParallel())
+	}
+}
+
+// openInkling2On opens the TP4 Inkling 2 fixture on a chip of another compute capability, with a
+// stated kv_cache_dtype and engine line beside it.
+func openInkling2On(t *testing.T, hardware, cacheDType, extra string) (*Model, error) {
+	t.Helper()
+	dir := filepath.Join(ownRoot(), "..", "..", "testdata", "scenarios", "inkling-2-small")
+	raw, err := os.ReadFile(filepath.Join(dir, "inkling-2-small-gb200-tp4.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := strings.Replace(string(raw), "  gpus_per_rack: 72\n", "", 1)
+	body = strings.Replace(body, "hardware: gb200-nvl72", "hardware: "+hardware, 1)
+	const anchor = "      async_scheduling: true\n"
+	add := "      kv_cache_dtype: " + cacheDType + "\n"
+	if extra != "" {
+		add += "      " + extra + "\n"
+	}
+	body = strings.Replace(body, anchor, anchor+add, 1)
+	r := repos()
+	r.Scenarios = t.TempDir()
+	if err := os.WriteFile(filepath.Join(r.Scenarios, "v.yaml"), []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	m, err := Open("v.yaml", r)
+	if err != nil {
+		return nil, err
+	}
+	_, err = m.KVLayers()
+	return m, err
+}
+
+// Inkling 2's attention accepts a cache dtype by the chip (Inkling2Attention.__init__,
+// vllm/models/inkling2/nvidia/attention.py:293-303@3b3ffc97, vLLM commits ab18334a4f and
+// 43b5a7585b): auto and bfloat16 everywhere, float16, fp8 and fp8_e4m3 on the SM12x family, fp8
+// and fp8_e4m3 below SM90, and float16 only without speculative decoding. The attention cache is
+// then the cache dtype's (kv_cache_dtype_str_to_dtype, :114-130), one byte under fp8, while the
+// conv state stays bf16 (sconv_swa_attn.py:175-178, :198-204).
+func TestInkling2CacheDTypeIsAcceptedByTheChip(t *testing.T) {
+	for _, c := range []struct {
+		hw, dtype, extra string
+		elem             int
+		refused          string
+	}{
+		{hw: "l40s", dtype: "fp8", elem: 1},
+		{hw: "a100-80", dtype: "fp8_e4m3", elem: 1},
+		{hw: "h200", dtype: "fp8", refused: "KV cache dtype must be one of"},
+		{hw: "b200", dtype: "fp8", refused: "KV cache dtype must be one of"},
+		{hw: "a100-80", dtype: "float16", refused: "KV cache dtype must be one of"},
+	} {
+		m, err := openInkling2On(t, c.hw, c.dtype, c.extra)
+		if c.refused != "" {
+			if err == nil || !strings.Contains(err.Error(), c.refused) {
+				t.Errorf("%s %s: got %v, want vLLM's refusal %q", c.hw, c.dtype, err, c.refused)
+			}
+			continue
+		}
+		if err != nil {
+			t.Errorf("%s %s: %v, want the cache accepted", c.hw, c.dtype, err)
+			continue
+		}
+		runs, _ := m.KVLayers()
+		for _, r := range runs {
+			want := c.elem
+			if r.Spec == "sliding_window" && r.SlidingWindow == 4 {
+				want = 2
+			}
+			if r.ElemBytes != want {
+				t.Errorf("%s %s: run %+v, want %d-byte elements", c.hw, c.dtype, r, want)
+			}
+		}
+	}
+}
+
+// The SM12x family's list, which no fixture chip with coefficients reaches, by the rule itself.
+func TestInkling2CacheDTypeRuleOnSM12x(t *testing.T) {
+	for _, c := range []struct {
+		dtype   string
+		family  int
+		spec    bool
+		elem    int
+		refused string
+	}{
+		{dtype: "fp8", family: 12, elem: 1},
+		{dtype: "fp8_e4m3", family: 12, elem: 1},
+		{dtype: "float16", family: 12, elem: 2},
+		{dtype: "float16", family: 12, spec: true, refused: "FP16 KV requires speculative decoding disabled"},
+		{dtype: "float16", family: 8, refused: "must be one of"},
+		{dtype: "fp8", family: 10, refused: "must be one of"},
+		{dtype: "fp8", family: 0, refused: "must be one of"},
+		{dtype: "", family: 9, elem: 2},
+	} {
+		elem, err := inkling2CacheDType(c.dtype, c.family, c.spec)
+		if c.refused != "" {
+			if err == nil || !strings.Contains(err.Error(), c.refused) {
+				t.Errorf("%q on %d.x (spec %t): got %v, want %q", c.dtype, c.family, c.spec, err, c.refused)
+			}
+			continue
+		}
+		if err != nil || elem != c.elem {
+			t.Errorf("%q on %d.x: %d, %v; want %d", c.dtype, c.family, elem, err, c.elem)
+		}
 	}
 }

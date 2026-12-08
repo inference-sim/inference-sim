@@ -46,9 +46,9 @@ type KVLayerRun struct {
 	// BlockOutermost marks a run whose backend supports block-outermost layouts only (kv.Layer).
 	BlockOutermost bool
 	// Draft marks a run of the drafter's layers: vLLM marks every attention layer the drafter
-	// registers is_draft_layer (vllm/v1/worker/gpu/spec_decode/speculator.py:225-242@4ba787ec),
-	// and its spec is_draft (vllm/v1/worker/gpu/attn_utils.py:150-151), which tags the groups that
-	// hold it as the drafter's (core/vllm KVLayerRun.Draft).
+	// registers is_draft_layer (vllm/v1/worker/gpu/spec_decode/speculator.py:300-319@3b3ffc97),
+	// and its layer config is_draft (vllm/v1/worker/gpu/attn_utils.py:152-153@3b3ffc97), which tags
+	// the groups that hold it as the drafter's (core/vllm KVLayerRun.Draft).
 	Draft bool
 	// A "mamba" run is MambaSpec (core/vllm KVLayerRun): StateBytes per rank, BlockSize the
 	// mamba_block_size, and the rest of the spec.
@@ -59,15 +59,15 @@ type KVLayerRun struct {
 	PrefillCheckpointAlignment int
 }
 
-// KVLayers is the pool's attention layers by the KV cache spec vLLM v0.32.0 builds for each, in
+// KVLayers is the pool's attention layers by the KV cache spec the pinned vLLM builds for each, in
 // model order:
 //
 //   - a sliding-window attention node is SlidingWindowSpec (gpt-oss's even layers,
-//     gpt_oss.py:176), except in a layer whose indexer selects positions from the whole
+//     gpt_oss.py:180@3b3ffc97), except in a layer whose indexer selects positions from the whole
 //     context: that layer keeps full-attention KV, and the window bounds only what its sparse
-//     kernel reads (MiniMax-M3's sparse layers, minimax_m3/nvidia/model.py:562-571);
+//     kernel reads (MiniMax-M3's sparse layers, minimax_m3/nvidia/model.py:1045-1055@3b3ffc97);
 //   - a grouped-query node owning an index cache is the indexer's key-only spec, one head
-//     (indexer.py:145-154);
+//     (minimax_m3/common/indexer.py:170-179@3b3ffc97);
 //   - any other attention node is full attention;
 //   - a recurrent node (Mamba-2, KDA, GDN) is MambaSpec, a "mamba" run (planMamba), beside the
 //     attention layers' runs in model order.
@@ -224,7 +224,7 @@ func kvLayersRead(g *model.Graph, pool deployment.Pool, engine engineconfig.Engi
 	plain, shared := true, false
 	// Beside recurrent layers a model is a hybrid, whose groups are sized by page bytes, and an
 	// MLA layer's page is one latent a token, not keys and values (MLAAttentionSpec,
-	// vllm/v1/kv_cache_interface.py:686-760@5df63a72). An MLA-only model is one full-attention
+	// vllm/v1/kv_cache_interface.py:653-667@3b3ffc97). An MLA-only model is one full-attention
 	// group the kernel sizes, so its layers stay "full".
 	hybridMLA := false
 	for _, id := range g.Stack.Expand() {
@@ -451,7 +451,7 @@ func kvLayersRead(g *model.Graph, pool deployment.Pool, engine engineconfig.Engi
 // whose entry is that (the page the kernel infers). A layer whose value head is narrower than its
 // key head (MiMo-V2: head_dim 192, v_head_dim 128) is one: vLLM's AttentionSpec sizes its page as
 // kv heads x block x (head_size + head_size_v) x dtype
-// (vllm/v1/kv_cache_interface.py:511-604@0fda86a35419), which is what the graph's entry states,
+// (vllm/v1/kv_cache_interface.py:243-252, :645-649@3b3ffc97), which is what the graph's entry states,
 // so the run states the page's content (state_content_bytes) as the graph gives it and the
 // engine sizes the page from that instead of from head_size elements. It is 0 too for an entry
 // that is not a whole number of bytes a head, a cache of several tokens an entry, or a cache
@@ -483,10 +483,12 @@ func mlaLatent(r *KVLayerRun, n model.Node, hybridMLA bool) {
 // m3IndexerElemBytes is the element size of MiniMax-M3's indexer key cache, which has its own
 // dtype, attention_config.indexer_kv_dtype, not the cache dtype: "auto" (or unstated) is the
 // model's default, bf16 (vllm/models/minimax_m3/nvidia/model.py:959-963@3b3ffc97), and the
-// indexer refuses every dtype but bf16 and fp8/fp8_e4m3 (vllm/models/minimax_m3/common/indexer.py:
-// 118-127@5df63a72). The latency kernel prices the cache as the catalog graph states it, the
-// model's default entry (c.BytesPerEntry, one key of head_dim elements), so a stated dtype whose
-// entry differs from it is refused by name rather than sized one way and priced another.
+// indexer refuses every dtype but bf16, fp8/fp8_e4m3 and nvfp4 (vllm/models/minimax_m3/common/
+// indexer.py:135-148@3b3ffc97). nvfp4 (vLLM commit dbd49af222) packs head_dim/2 + head_dim/16
+// bytes a key and runs on SM10x alone (vllm/config/attention.py:108-114@3b3ffc97); it is not
+// modelled and is refused by name. The latency kernel prices the cache as the catalog graph states
+// it, the model's default entry (c.BytesPerEntry, one key of head_dim elements), so a stated dtype
+// whose entry differs from it is refused by name rather than sized one way and priced another.
 func m3IndexerElemBytes(dtype string, c model.Cache, headDim int) (int, error) {
 	elem := 0
 	switch dtype {
@@ -494,9 +496,12 @@ func m3IndexerElemBytes(dtype string, c model.Cache, headDim int) (int, error) {
 		elem = 2
 	case "fp8", "fp8_e4m3":
 		elem = 1
+	case "nvfp4":
+		return 0, fmt.Errorf("indexer_kv_dtype=%q: vLLM's MiniMax M3 indexer cache accepts it, but its packed NVFP4 "+
+			"keys are not modelled (https://github.com/inference-sim/inference-sim/issues/2629)", dtype)
 	default:
-		return 0, fmt.Errorf("indexer_kv_dtype=%q is not supported by the MiniMax M3 indexer cache (only 'bf16' or "+
-			"'fp8'/'fp8_e4m3'; https://github.com/inference-sim/inference-sim/issues/2629)", dtype)
+		return 0, fmt.Errorf("indexer_kv_dtype=%q is not supported by the MiniMax M3 indexer cache (only 'bf16', "+
+			"'fp8'/'fp8_e4m3' or 'nvfp4'; https://github.com/inference-sim/inference-sim/issues/2629)", dtype)
 	}
 	if headDim <= 0 || elem*headDim != c.BytesPerEntry {
 		return 0, fmt.Errorf("indexer_kv_dtype %q stores %d bytes a key of %d elements, and the catalog graph's %s "+
@@ -509,7 +514,8 @@ func m3IndexerElemBytes(dtype string, c model.Cache, headDim int) (int, error) {
 
 // deepseekServing is what DeepSeek V4's caches turn on beside the graph and the pool: the model
 // runner (V4.1's bounded replay needs V2) and the chip's compute-capability family, which picks
-// V4.1's KV record (_use_v41_mxfp8_kv_record, vllm/models/deepseek_v41/attention.py:128-129@5df63a72)
+// V4.1's KV record (_use_v41_mxfp8_kv_record, vllm/models/deepseek_v41/attention.py:203-210@3b3ffc97:
+// the SM10x family, and Ampere since vLLM commit 352dbd1db9, which the catalog graph does not state)
 // and the graph's architecture overlay.
 type deepseekServing struct {
 	runner string
@@ -536,14 +542,16 @@ type indexerKVDTypeRules interface {
 	ResolveIndexerKVDType(architecture string, family int, requested string) (resolved string, known bool, err error)
 }
 
-// deepseekKVLayers is DeepSeek V4's and V4.1's KV cache layers as vLLM v0.32.0 registers them, one
-// per cache, in model order: per layer of the target's stack, an indexer's key cache (V4's ratio-4
-// layers, attention.py:298-317; V4.1's kv sources, :432-455), the sliding window
-// (DeepseekV4SWACache, sparse_swa.py:116-140), then the compressed MLA cache (a V4 layer of ratio
-// above 1, attention.py:856-880; a V4.1 kv source, :1138-1165) and its compressor state, a
-// SlidingWindowMLASpec on V4 (compressor.py:179-193) and a ring on V4.1 (compressor.py:159-167);
-// then the drafter's layers, which are pure sliding windows (MTP's, and DSpark's past the target's
-// layers, attention.py:310-315).
+// deepseekKVLayers is DeepSeek V4's and V4.1's KV cache layers as the pinned vLLM registers them,
+// one per cache, in model order (all at 3b3ffc97): per layer of the target's stack, an indexer's key
+// cache (V4's ratio-4 layers, deepseek_v4/attention.py:307-329; V4.1's kv sources,
+// deepseek_v41/attention.py:541-568), the sliding window (DeepseekV4SWACache,
+// v1/attention/backends/mla/sparse_swa.py:120-147), then the compressed MLA cache (a V4 layer of
+// ratio above 1, deepseek_v4/attention.py:822-847; a V4.1 kv source, deepseek_v41/attention.py:
+// 1295-1327) and its compressor state, a sliding-window MLA spec on V4 (deepseek_v4/compressor.py:
+// 227-246) and a ring on V4.1 (deepseek_v41/compressor.py:260-270); then the drafter's layers,
+// which are pure sliding windows (MTP's, and DSpark's past the target's layers, of compress ratio 1:
+// deepseek_v4/attention.py:240-247).
 //
 // The graph's caches give each spec's record: a window cache is the sliding window, a kv or index
 // cache the compressed MLA cache at its tokens_per_entry, and a state cache the compressor's state,
@@ -705,7 +713,7 @@ func resolveIndexerDType(arch string, ds deepseekServing, requested string) (str
 		resolved, known, err := ds.indexer.ResolveIndexerKVDType(arch, ds.family, requested)
 		if err != nil {
 			return "", fmt.Errorf("deepseek KV layers: indexer_kv_dtype=%q: vLLM refuses it for the DeepSeek sparse indexer: %w "+
-				"(vllm/v1/attention/backends/mla/indexer.py:59-84@5df63a72; https://github.com/inference-sim/inference-sim/issues/2629)",
+				"(vllm/v1/attention/backends/mla/indexer.py:66-108@3b3ffc97; https://github.com/inference-sim/inference-sim/issues/2629)",
 				requested, err)
 		}
 		if known {
@@ -725,8 +733,8 @@ func sameRun(a, b KVLayerRun) bool {
 	return a == b
 }
 
-// v4CompressorState is DeepSeek V4's CompressorStateCache spec (deepseek_v4/compressor.py:139-193
-// @5df63a72): a SlidingWindowMLASpec of coff x ratio tokens (coff 2 at ratio 4, else 1), at block
+// v4CompressorState is DeepSeek V4's CompressorStateCache spec (deepseek_v4/compressor.py:187-246
+// @3b3ffc97): an MLAAttentionSpec in a sliding window of coff x ratio tokens (coff 2 at ratio 4, else 1), at block
 // 4 for ratio 4 and 8 for 128, of float32 rows of 2 x coff x head_dim, which the graph states as
 // its bytes per entry, aligned as the layer's fp8_ds_mla pages are.
 func v4CompressorState(c *model.Cache, ratio, alignment int) KVLayerRun {
