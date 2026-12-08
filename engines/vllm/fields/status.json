@@ -388,12 +388,14 @@
   },
   "config:attention_backend": {
    "estimation": {
-    "rule": "leave_unset"
+    "rule": "none"
    },
    "evidence": {
-    "issue": "inference-sim/inference-sim#2627"
+    "traces": [
+     "core/lowering/trtllm_attention_test.go"
+    ]
    },
-   "status": "not_modelled"
+   "status": "modelled"
   },
   "config:attention_config.backend": {
    "estimation": {
@@ -415,12 +417,14 @@
   },
   "config:attention_config.disable_flashinfer_q_quantization": {
    "estimation": {
-    "rule": "leave_unset"
+    "rule": "none"
    },
    "evidence": {
-    "note": "accuracy-dashboard orchestrator/vllm_arg_policy.yaml marks it inert; no inertness proof yet (VLM-3, due in M2). Policy note: Attention kernel tuning knobs at vLLM's defaults or with no Deployment field BLIS prices them by."
+    "traces": [
+     "core/lowering/trtllm_attention_test.go"
+    ]
    },
-   "status": "inert_unproven"
+   "status": "modelled"
   },
   "config:attention_config.flash_attn_max_num_splits_for_cuda_graph": {
    "estimation": {
@@ -681,30 +685,14 @@
   },
   "config:attention_config.use_trtllm_attention": {
    "estimation": {
-    "rule": "none",
-    "approximates": {
-     "mode": {
-      "attention_config.use_trtllm_attention": null
-     },
-     "evidence": "the registry's attention lanes, fitted on AISimulate attention timings on b200 and b300 of vLLM's FlashInfer kernels, among them the trtllm-gen prefill rows (vllm_flashinfer_trtllmprefill, 12360 of the 27574 prefill rows the pooled pair is fitted on), with the engine's attention implementation unreported so the pooled pair prices",
-     "differs": "a stated true forces FlashInfer's trtllm-gen kernels for prefill and decode (vllm/utils/flashinfer.py:724-812 at 4ba787ec9959); auto uses trtllm-gen for decode when the query is fp8-quantised (an fp8 KV cache) but for prefill only with an auto KV dtype, so on the fp8-KV recipes the prefill kernel differs; the pooled prefill pair averages the trtllm-gen and the other rows, so the prefill is priced at their mean speed, not trtllm-gen's",
-     "when": [
-      {
-       "value_in": [
-        "true"
-       ],
-       "compute_capability": {
-        "gte": "10.0",
-        "lt": "11.0"
-       }
-      }
-     ]
-    }
+    "rule": "none"
    },
    "evidence": {
-    "issue": "inference-sim/inference-sim#2627"
+    "traces": [
+     "core/lowering/trtllm_attention_test.go"
+    ]
    },
-   "status": "not_modelled"
+   "status": "modelled"
   },
   "config:aux_output_config.enable_return_routed_experts": {
    "estimation": {
@@ -5279,12 +5267,14 @@
   },
   "config:speculative_config.attention_backend": {
    "estimation": {
-    "rule": "leave_unset"
+    "rule": "none"
    },
    "evidence": {
-    "note": "accuracy-dashboard orchestrator/vllm_arg_policy.yaml marks it inert; no inertness proof yet (VLM-3, due in M2). Policy note: The drafter's attention backend; BLIS prices the drafter from the catalog graph."
+    "traces": [
+     "core/lowering/trtllm_attention_test.go"
+    ]
    },
-   "status": "inert_unproven"
+   "status": "modelled"
   },
   "config:speculative_config.code_revision": {
    "estimation": {

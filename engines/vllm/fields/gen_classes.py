@@ -879,6 +879,11 @@ def entry_for(src, root, name, field, repo):
     else:
         owner, leaf, ea_name, node = src.resolve(name)
         kind, extra, optional = src.kind_of(node.annotation)
+        if kind == "structured" and override == "enumerated":
+            # An enumeration whose class the source scan cannot read (AttentionBackendEnum is built by a
+            # registry, not declared as a Literal): the values listed are the ones the evidence states
+            # (reviewed, with the reason in the file).
+            kind, extra = "enumerated", list(read_json(EXTRA_PATH)[name]["values"])
     m = Matcher(src, name, owner, leaf, ea_name, name if is_env else None)
     sites, relations = find_sites(m, root)
     e = {"kind": kind}

@@ -81,6 +81,8 @@ func TestEngineFieldNames(t *testing.T) {
 		"decoder_replay_cudagraph_capture_sizes": "-O/--compilation-config decoder_replay_cudagraph_capture_sizes",
 		"custom_ops":                             "-O/--compilation-config custom_ops",
 		"use_trtllm_attention":                   "--attention-config use_trtllm_attention",
+		"disable_flashinfer_q_quantization":      "--attention-config disable_flashinfer_q_quantization",
+		"attention_backend":                      "--attention-backend",
 		"mla_prefill_backend":                    "--attention-config mla_prefill_backend",
 		"indexer_kv_dtype":                       "--attention-config indexer_kv_dtype",
 		"linear_backend":                         "--kernel-config linear_backend",

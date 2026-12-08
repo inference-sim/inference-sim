@@ -1,6 +1,7 @@
 {
  "nested": {
   "attention_config": {
+   "disable_flashinfer_q_quantization": true,
    "indexer_kv_dtype": true,
    "mla_prefill_backend": true,
    "use_trtllm_attention": true
@@ -30,6 +31,7 @@
    "moe": true
   },
   "speculative_config": {
+   "attention_backend": true,
    "draft_sample_method": true,
    "enable_adaptive_verification": true,
    "kv_cache_dtype": true,
@@ -44,6 +46,7 @@
   "all2all_backend": true,
   "allreduce_backend": false,
   "async_scheduling": true,
+  "attention_backend": true,
   "attention_config": true,
   "block_size": true,
   "compilation_config": true,

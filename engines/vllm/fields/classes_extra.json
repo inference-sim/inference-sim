@@ -579,5 +579,45 @@
     "why": "the kvskip tests state kv_cache_dtype_skip_layers [sliding_window] with kv_cache_dtype fp8 (core/kernelmodel/kvskip_test.go:35) and check vLLM's per-layer KV dtype (vllm/config/cache.py:297, model_executor/layers/attention/attention.py:333-347@3b3ffc97)"
    }
   ]
+ },
+ "attention_config.use_trtllm_attention": {
+  "stated": [
+   {
+    "trace": "core/lowering/trtllm_attention_test.go",
+    "values": [true],
+    "why": "the lowering tests state it on Ergo at GB200 (SM100) and H200 and find the trtllm-gen prefill kernel stated for each layer vLLM's use_trtllm_attention selects it for, and nothing where it does not; a stated false is refused (core/vllm unreadSettings)"
+   }
+  ]
+ },
+ "attention_config.disable_flashinfer_q_quantization": {
+  "stated": [
+   {
+    "trace": "core/lowering/trtllm_attention_test.go",
+    "values": [true, false],
+    "why": "the lowering tests state it with and without use_trtllm_attention on Ergo at GB200: with use_trtllm_attention unset the global fp8 layers run FlashInfer's own prefill and only the bf16 sliding-window layers state trtllm-gen; forced, every layer does"
+   }
+  ]
+ },
+ "attention_backend": {
+  "kind": "enumerated",
+  "values": ["FLASHINFER", "FLASH_ATTN"],
+  "stated": [
+   {
+    "trace": "core/lowering/trtllm_attention_test.go",
+    "values": ["FLASHINFER", "FLASH_ATTN"],
+    "why": "the lowering tests accept the backend vLLM's priority list puts first (FLASHINFER on GB200, FLASH_ATTN on H200) and refuse any other"
+   }
+  ]
+ },
+ "speculative_config.attention_backend": {
+  "kind": "enumerated",
+  "values": ["FLASH_ATTN"],
+  "stated": [
+   {
+    "trace": "core/lowering/trtllm_attention_test.go",
+    "values": ["FLASH_ATTN"],
+    "why": "the lowering tests accept FLASH_ATTN for the DSpark drafter on GB200, the recipe's value, and refuse a backend vLLM's priority list does not put first"
+   }
+  ]
  }
 }
