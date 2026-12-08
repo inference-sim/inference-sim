@@ -244,7 +244,7 @@ Per step: `scheduled` (tokens per request), `preempted`, `finished`, `free_block
 
 `scenarios-dp-nixl/` runs `run_dp.py` with a NIXL connector on every rank. A rank is one DP engine
 core: its own vLLM `Scheduler`, KV cache and `NixlConnector` scheduler side, as vLLM gives each rank
-its own `engine_id` (`<uuid>_dp<rank>`, `vllm/v1/engine/core.py:1488-1497@4ba787ec`). The prefill rank
+its own `engine_id` (`<uuid>_dp<rank>`, `vllm/v1/engine/core.py:1731-1740@3b3ffc97`). The prefill rank
 that ran a request names itself in the request's `kv_transfer_params`, and the decode side pulls that
 rank's blocks for that request, so a P/D pair at DP is per rank and per request; the ranks are coupled
 only by the DP wave (lockstep steps, dummy batches, the all-reduce of the unfinished flags). The
@@ -282,7 +282,7 @@ abort (the client drops a finished request when the engine reports it, `core_cli
 
 ## Hybrid Mamba scenarios
 
-A `kv_layers` run `{"spec": "mamba", ...}` is vLLM's `MambaSpec` (`vllm/v1/kv_cache_interface.py:1035-1127@5df63a72`),
+A `kv_layers` run `{"spec": "mamba", ...}` is vLLM's `MambaSpec` (`vllm/v1/kv_cache_interface.py:678-706@3b3ffc97`),
 the recurrent state of a Mamba-2, GDN or KDA layer: one uint8 tensor of `state_bytes`, so the state's content size is
 `state_bytes`. The run's fields:
 
@@ -292,13 +292,13 @@ the recurrent state of a Mamba-2, GDN or KDA layer: one uint8 tensor of `state_b
 | `state_bytes` | `shapes=((state_bytes,),)`, uint8 | the state's bytes per tensor-parallel rank |
 | `page_size_padded` | `page_size_padded` | the attention page the platform pads the Mamba page to; omitted or 0 is none |
 | `block_size` | `block_size` | `mamba_block_size`, in tokens: the attention block size in align mode, `max_model_len` in none mode |
-| `mamba_cache_mode` | `mamba_cache_mode` | `"align"` (prefix caching on) or `"none"` (default) |
+| `mamba_cache_mode` | the Mamba manager's `enable_prefix_caching` | `"align"` (prefix caching on) or `"none"` (default); vLLM 9a4930a797 removed the field |
 | `num_speculative_blocks` | same | the speculative tokens of the scenario's `speculative` block |
 | `num_prefill_checkpoint_blocks`, `prefill_checkpoint_alignment` | same | Mamba-2: 1 and 1; KDA with flashkda: 1 and 16 |
 
-The runner builds vLLM's `Scheduler` the way the engine core does for several groups: the Mamba runs' mode and block
-size go to vLLM's own `CacheConfig` (`mamba_cache_mode`, `mamba_block_size`), so `has_mamba_layers`,
-`need_mamba_block_aligned_split` and `MambaManager` run; the scheduler and hash block sizes come from
+The runner builds vLLM's `Scheduler` the way the engine core does for several groups: the Mamba runs' block size goes to
+vLLM's own `CacheConfig` (`mamba_block_size`) and their mode to the `MambaManager`'s `enable_prefix_caching`, so
+`has_mamba_layers`, `need_mamba_block_aligned_split` and `MambaManager` run; the scheduler and hash block sizes come from
 `resolve_kv_cache_block_sizes`; and the `KVCacheConfig` carries `prefix_cache_retention_interval` from the
 `CacheConfig`, as `get_kv_cache_config_from_groups` sets it (vLLM's default 0 keeps only the prompt's last Mamba
 state; the dataclass's own default `None` would keep every one). A scenario's optional `config.cache_config` names
@@ -318,7 +318,7 @@ Per step (beside `scheduled`, `preempted`, `finished`, `free_blocks`, `blocks`, 
 | `blocks` | as for any hybrid model: per running request, one list per KV cache group in group order; a null slot is `["null", 0]`, every other block `[hash or null, ref_cnt]`, never a block id. A Mamba group in align mode holds null blocks for the states it has retired, so the positions of the null blocks are part of the contract |
 | `num_computed` | request id to `num_computed_tokens` after the step, for every running request |
 | `num_tokens` | request id to `num_tokens` (prompt plus outputs so far); the scheduler's `prefill_end` is `max(prompt length, num_tokens - 1)`, so a resumed request replays its outputs |
-| `prefix_hit` | for each request whose first prefill this step scheduled, the tokens that schedule took from the prefix cache (`PrefillStats.num_cached_tokens`, `vllm/v1/metrics/stats.py:308-346@4ba787ec`); a resumed request is not listed again |
+| `prefix_hit` | for each request whose first prefill this step scheduled, the tokens that schedule took from the prefix cache (`PrefillStats.num_cached_tokens`, `vllm/v1/metrics/stats.py:320-358@3b3ffc97`); a resumed request is not listed again |
 
 The aligned split's chunk sizes are the existing `scheduled` map.
 
@@ -339,34 +339,25 @@ reports every scenario that fails before exiting non-zero, not only the first.
 is `gpu-mock/5`: `tests.v1.core.utils.CacheConfig` is called with the Mamba settings, which the list now states.
 
 
-## DCP at the modelled commit
+## DCP at the pin
 
 The DCP scheduler and start-up goldens (`core/sched/testdata/golden-dcp`, 24 scenarios, and the DCP
-fuzz corpus) are recorded at `OracleCommit`, vLLM v0.33.0 (4ba787ec). The engine models
-`Commit`, 0fda86a35419 (FID-2, FID-14). `oracle/dcp/pin_compare.py` runs the same scenarios through
-`run_scheduler.py` at both commits and compares every trace:
+fuzz corpus) are recorded at `OracleCommit`, which is `Commit`, 3b3ffc977c2a (FID-2, FID-14).
+`oracle/dcp/pin_compare.py` runs the same scenarios through `run_scheduler.py` at two commits and
+compares every trace, for a pin move whose goldens are not yet re-recorded:
 
 ```
-python -I oracle/dcp/pin_compare.py <vLLM at 4ba787ec> <vLLM at 0fda86a35419> <work dir>
+python -I oracle/dcp/pin_compare.py <vLLM at the golden commit> <vLLM at the modelled commit> <work dir>
 ```
 
 It runs the 24 scenarios of `oracle/scenarios/dcp` and the corpus the oracle workflow generates
 (`gen_fuzz_dcp.py`: 1,000 single-group seeds, 500 two-group seeds, DCP 2, 8 and 16, prefix caching,
-preemption), and exits 1 if a trace differs. `run_scheduler.py` reads the KV layers of either
-commit: where the per-class specs are gone it builds the full-attention and latent layers as an
-`AttentionSpec` or `MLAAttentionSpec` with the `FullAttentionManager`'s layer configuration
-(`layer_configs_at_pin`); the other layer kinds are not ported to that commit.
+preemption), and exits 1 if a trace differs. Two differences are renames or advice text, not
+decisions, and are normalised: the class `FullAttentionSpec` is `AttentionSpec` at later commits,
+and the four start-up refusals end with a different advice sentence (their verdict, block count and
+estimated maximum model length are compared). Its last run before a re-recording, 3 December 2026,
+compared v0.33.0 (4ba787ec) with 0fda86a35419: all 1,524 traces were identical.
 
-Result, 3 December 2026 (macOS, CPU torch, the uses-standalone-CPU-runner switch forced off as
-`oracle/README.md` says for a host without Triton): all 1,524 traces are identical between the
-commits. Two differences are renames or advice text, not decisions, and are normalised: the class
-`FullAttentionSpec` is `AttentionSpec` at the later commit, and the four start-up refusals end with
-a different advice sentence (their verdict, block count and estimated maximum model length are
-equal). The recordings were not re-made at 0fda86a35419: `oracle-traces-vllm` and `oracle-vllm`
-check vLLM out at `OracleCommit` and run every scenario with a golden, and 82 of the 111
-scheduler scenarios do not yet build at the later commit, so one dispatch cannot record
-`golden-dcp` there; moving `OracleCommit` is the L16 migration (inference-sim#2787).
-
-What no scenario at either commit runs, and the pack refuses by name (`dcp-window-groups`,
+What no DCP scenario runs, and the pack refuses by name (`dcp-window-groups`,
 `dcp-speculation`, `engines/vllm/core/rulepack/v0_35/pack.go`): a DCP width above 1 beside a
 sliding-window, chunked-local or circular-buffer KV group, and beside speculative decoding.

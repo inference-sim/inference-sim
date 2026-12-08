@@ -454,7 +454,7 @@ def dp_cases(ns):
             else:
                 d = m.dispatch(k["reqs"], k["tokens"], k["uniform"], num_active_loras=0, max_query_len=k["mql"])
             descs.append(d)
-        # The function's own seven rows (vllm/v1/worker/gpu/dp_utils.py:68-75@4ba787ec); no rank
+        # The function's own seven rows (vllm/v1/worker/gpu/dp_utils.py:69-76@3b3ffc97); no rank
         # here allows skipping the drafts (allow_skip_drafts, its default False).
         g = torch.zeros(7, n, dtype=torch.int32)
         for i, k in enumerate(c["ranks"]):

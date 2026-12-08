@@ -9,7 +9,7 @@ random.Random alone, so a failing seed reproduces anywhere. The scenario runs on
 real Scheduler through oracle/run_scheduler.py, as every tier-2 scenario does, and the Go side
 reads the pair (scenario, trace) through core/sched's fuzz test (BLIS_VLLM_FUZZ_DIR).
 
-What a seed draws, each as the engine would run it (vllm/platforms/interface.py:759-1126@5df63a72):
+What a seed draws, each as the engine would run it (vllm/platforms/interface.py:805-1248@3b3ffc97):
   - the attention block size 16, 32 or 64, which is the engine's block size;
   - "align" mode (prefix caching on, mamba block size = block size; seven seeds in ten) or "none"
     mode (prefix caching off, mamba block size = max_model_len);

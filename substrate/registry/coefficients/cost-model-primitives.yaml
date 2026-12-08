@@ -1006,7 +1006,7 @@ coefficients:
       method: measured
       fitted: true
       scope: {hardware: [h100]}
-      kernel_impls: [{library: flashinfer, variant: cutlass_fused_moe, code_hash: 965c1e944c21379c7b3658edd50415ea2cef5bbf20984f234667b73f4ed7bdaa}]
+      kernel_impls: [{library: flashinfer, variant: cutlass_fused_moe, code_hash: 0a56b77488036facf4c677b4ced3bb608381f5109cbb9ad5658b5f503e486fbb}]
       measures:
         time: device
         execution: captured
@@ -1025,7 +1025,7 @@ coefficients:
       method: measured
       fitted: true
       scope: {hardware: [h100]}
-      kernel_impls: [{library: flashinfer, variant: cutlass_fused_moe, code_hash: 965c1e944c21379c7b3658edd50415ea2cef5bbf20984f234667b73f4ed7bdaa}]
+      kernel_impls: [{library: flashinfer, variant: cutlass_fused_moe, code_hash: 0a56b77488036facf4c677b4ced3bb608381f5109cbb9ad5658b5f503e486fbb}]
       measures:
         time: device
         execution: captured
@@ -1044,7 +1044,7 @@ coefficients:
       method: measured
       fitted: true
       scope: {hardware: [h100]}
-      kernel_impls: [{library: flashinfer, variant: cutlass_fused_moe, code_hash: 965c1e944c21379c7b3658edd50415ea2cef5bbf20984f234667b73f4ed7bdaa}]
+      kernel_impls: [{library: flashinfer, variant: cutlass_fused_moe, code_hash: 0a56b77488036facf4c677b4ced3bb608381f5109cbb9ad5658b5f503e486fbb}]
       measures:
         time: device
         execution: captured
@@ -1118,9 +1118,9 @@ coefficients:
       fitted: false
       scope: {hardware: [h100]}
       kernel_impls: [{library: flashinfer, variant: cutlass_fused_moe, code_hash: 278063be714aedae19ae271ca1e21f58aab75acd5d2755e55009f4758b97e477}]
-      measured_on: [{library: flashinfer, variant: cutlass_fused_moe, code_hash: 965c1e944c21379c7b3658edd50415ea2cef5bbf20984f234667b73f4ed7bdaa}]
+      measured_on: [{library: flashinfer, variant: cutlass_fused_moe, code_hash: 0a56b77488036facf4c677b4ced3bb608381f5109cbb9ad5658b5f503e486fbb}]
       transferred_from: "hardware=h100"
-      transfer_rule: "measured on the flashinfer 0.6.18.post1 build of cutlass_fused_moe (965c1e944c21) that the run image installs, on this chip, and used for FlashInfer 0.7.6.post1's build (278063be714a), the one vLLM 3b3ffc977c2a pins (requirements/cuda.txt:13@3b3ffc97), on the same chip; the measured and pinned builds differ, so the value is moved, not shown, and nothing is moved between chips. RISK, the kernel changed: against FlashInfer 0.7.4's build, the one vLLM 0fda86a35419 pinned (2eb9160a5521), the CUTLASS MoE sources change on SM90 paths (flashinfer #9380, #9493, #9507, #9514, #9640; scripts/audit_pin_builds.py, docs/pin-3b3ffc97-build-audit.json). Not re-measured on it; no kernel-level row at FlashInfer 0.7.6.post1 exists, and the refit gate is registry/gates/criteria/vllm-3b3ffc97-refit.md (K3)."
+      transfer_rule: "measured on the flashinfer 0.6.18.post1 build of cutlass_fused_moe (0a56b7748803) that the run image installs, on this chip, and used for FlashInfer 0.7.6.post1's build (278063be714a), the one vLLM 3b3ffc977c2a pins (requirements/cuda.txt:13@3b3ffc97), on the same chip; the measured and pinned builds differ, so the value is moved, not shown, and nothing is moved between chips. RISK, the kernel changed: against FlashInfer 0.7.4's build, the one vLLM 0fda86a35419 pinned (2eb9160a5521), the CUTLASS MoE sources change on SM90 paths (flashinfer #9380, #9493, #9507, #9514, #9640; scripts/audit_pin_builds.py, docs/pin-3b3ffc97-build-audit.json). Not re-measured on it; no kernel-level row at FlashInfer 0.7.6.post1 exists, and the refit gate is registry/gates/criteria/vllm-3b3ffc97-refit.md (K3)."
       ci95: [0.335, 0.385]
       fit_range:
         - {dim: tokens, low: 1.0, high: 16384.0}
@@ -1136,9 +1136,9 @@ coefficients:
       fitted: false
       scope: {hardware: [h100]}
       kernel_impls: [{library: flashinfer, variant: cutlass_fused_moe, code_hash: 278063be714aedae19ae271ca1e21f58aab75acd5d2755e55009f4758b97e477}]
-      measured_on: [{library: flashinfer, variant: cutlass_fused_moe, code_hash: 965c1e944c21379c7b3658edd50415ea2cef5bbf20984f234667b73f4ed7bdaa}]
+      measured_on: [{library: flashinfer, variant: cutlass_fused_moe, code_hash: 0a56b77488036facf4c677b4ced3bb608381f5109cbb9ad5658b5f503e486fbb}]
       transferred_from: "hardware=h100"
-      transfer_rule: "measured on the flashinfer 0.6.18.post1 build of cutlass_fused_moe (965c1e944c21) that the run image installs, on this chip, and used for FlashInfer 0.7.6.post1's build (278063be714a), the one vLLM 3b3ffc977c2a pins (requirements/cuda.txt:13@3b3ffc97), on the same chip; the measured and pinned builds differ, so the value is moved, not shown, and nothing is moved between chips. RISK, the kernel changed: against FlashInfer 0.7.4's build, the one vLLM 0fda86a35419 pinned (2eb9160a5521), the CUTLASS MoE sources change on SM90 paths (flashinfer #9380, #9493, #9507, #9514, #9640; scripts/audit_pin_builds.py, docs/pin-3b3ffc97-build-audit.json). Not re-measured on it; no kernel-level row at FlashInfer 0.7.6.post1 exists, and the refit gate is registry/gates/criteria/vllm-3b3ffc97-refit.md (K3)."
+      transfer_rule: "measured on the flashinfer 0.6.18.post1 build of cutlass_fused_moe (0a56b7748803) that the run image installs, on this chip, and used for FlashInfer 0.7.6.post1's build (278063be714a), the one vLLM 3b3ffc977c2a pins (requirements/cuda.txt:13@3b3ffc97), on the same chip; the measured and pinned builds differ, so the value is moved, not shown, and nothing is moved between chips. RISK, the kernel changed: against FlashInfer 0.7.4's build, the one vLLM 0fda86a35419 pinned (2eb9160a5521), the CUTLASS MoE sources change on SM90 paths (flashinfer #9380, #9493, #9507, #9514, #9640; scripts/audit_pin_builds.py, docs/pin-3b3ffc97-build-audit.json). Not re-measured on it; no kernel-level row at FlashInfer 0.7.6.post1 exists, and the refit gate is registry/gates/criteria/vllm-3b3ffc97-refit.md (K3)."
       ci95: [1, 4]
       fit_range:
         - {dim: tokens, low: 1.0, high: 16384.0}
@@ -1154,9 +1154,9 @@ coefficients:
       fitted: false
       scope: {hardware: [h100]}
       kernel_impls: [{library: flashinfer, variant: cutlass_fused_moe, code_hash: 278063be714aedae19ae271ca1e21f58aab75acd5d2755e55009f4758b97e477}]
-      measured_on: [{library: flashinfer, variant: cutlass_fused_moe, code_hash: 965c1e944c21379c7b3658edd50415ea2cef5bbf20984f234667b73f4ed7bdaa}]
+      measured_on: [{library: flashinfer, variant: cutlass_fused_moe, code_hash: 0a56b77488036facf4c677b4ced3bb608381f5109cbb9ad5658b5f503e486fbb}]
       transferred_from: "hardware=h100"
-      transfer_rule: "measured on the flashinfer 0.6.18.post1 build of cutlass_fused_moe (965c1e944c21) that the run image installs, on this chip, and used for FlashInfer 0.7.6.post1's build (278063be714a), the one vLLM 3b3ffc977c2a pins (requirements/cuda.txt:13@3b3ffc97), on the same chip; the measured and pinned builds differ, so the value is moved, not shown, and nothing is moved between chips. RISK, the kernel changed: against FlashInfer 0.7.4's build, the one vLLM 0fda86a35419 pinned (2eb9160a5521), the CUTLASS MoE sources change on SM90 paths (flashinfer #9380, #9493, #9507, #9514, #9640; scripts/audit_pin_builds.py, docs/pin-3b3ffc97-build-audit.json). Not re-measured on it; no kernel-level row at FlashInfer 0.7.6.post1 exists, and the refit gate is registry/gates/criteria/vllm-3b3ffc97-refit.md (K3)."
+      transfer_rule: "measured on the flashinfer 0.6.18.post1 build of cutlass_fused_moe (0a56b7748803) that the run image installs, on this chip, and used for FlashInfer 0.7.6.post1's build (278063be714a), the one vLLM 3b3ffc977c2a pins (requirements/cuda.txt:13@3b3ffc97), on the same chip; the measured and pinned builds differ, so the value is moved, not shown, and nothing is moved between chips. RISK, the kernel changed: against FlashInfer 0.7.4's build, the one vLLM 0fda86a35419 pinned (2eb9160a5521), the CUTLASS MoE sources change on SM90 paths (flashinfer #9380, #9493, #9507, #9514, #9640; scripts/audit_pin_builds.py, docs/pin-3b3ffc97-build-audit.json). Not re-measured on it; no kernel-level row at FlashInfer 0.7.6.post1 exists, and the refit gate is registry/gates/criteria/vllm-3b3ffc97-refit.md (K3)."
       ci95: [31.5, 34.5]
       fit_range:
         - {dim: tokens, low: 1.0, high: 16384.0}
@@ -1458,7 +1458,7 @@ coefficients:
       method: measured
       fitted: true
       scope: {hardware: [h200]}
-      kernel_impls: [{library: flashinfer, variant: cutlass_fused_moe, code_hash: 965c1e944c21379c7b3658edd50415ea2cef5bbf20984f234667b73f4ed7bdaa}]
+      kernel_impls: [{library: flashinfer, variant: cutlass_fused_moe, code_hash: 0a56b77488036facf4c677b4ced3bb608381f5109cbb9ad5658b5f503e486fbb}]
       measures:
         time: device
         execution: captured
@@ -1477,7 +1477,7 @@ coefficients:
       method: measured
       fitted: true
       scope: {hardware: [h200]}
-      kernel_impls: [{library: flashinfer, variant: cutlass_fused_moe, code_hash: 965c1e944c21379c7b3658edd50415ea2cef5bbf20984f234667b73f4ed7bdaa}]
+      kernel_impls: [{library: flashinfer, variant: cutlass_fused_moe, code_hash: 0a56b77488036facf4c677b4ced3bb608381f5109cbb9ad5658b5f503e486fbb}]
       measures:
         time: device
         execution: captured
@@ -1496,7 +1496,7 @@ coefficients:
       method: measured
       fitted: true
       scope: {hardware: [h200]}
-      kernel_impls: [{library: flashinfer, variant: cutlass_fused_moe, code_hash: 965c1e944c21379c7b3658edd50415ea2cef5bbf20984f234667b73f4ed7bdaa}]
+      kernel_impls: [{library: flashinfer, variant: cutlass_fused_moe, code_hash: 0a56b77488036facf4c677b4ced3bb608381f5109cbb9ad5658b5f503e486fbb}]
       measures:
         time: device
         execution: captured
@@ -1570,9 +1570,9 @@ coefficients:
       fitted: false
       scope: {hardware: [h200]}
       kernel_impls: [{library: flashinfer, variant: cutlass_fused_moe, code_hash: 278063be714aedae19ae271ca1e21f58aab75acd5d2755e55009f4758b97e477}]
-      measured_on: [{library: flashinfer, variant: cutlass_fused_moe, code_hash: 965c1e944c21379c7b3658edd50415ea2cef5bbf20984f234667b73f4ed7bdaa}]
+      measured_on: [{library: flashinfer, variant: cutlass_fused_moe, code_hash: 0a56b77488036facf4c677b4ced3bb608381f5109cbb9ad5658b5f503e486fbb}]
       transferred_from: "hardware=h200"
-      transfer_rule: "measured on the flashinfer 0.6.18.post1 build of cutlass_fused_moe (965c1e944c21) that the run image installs, on this chip, and used for FlashInfer 0.7.6.post1's build (278063be714a), the one vLLM 3b3ffc977c2a pins (requirements/cuda.txt:13@3b3ffc97), on the same chip; the measured and pinned builds differ, so the value is moved, not shown, and nothing is moved between chips. RISK, the kernel changed: against FlashInfer 0.7.4's build, the one vLLM 0fda86a35419 pinned (2eb9160a5521), the CUTLASS MoE sources change on SM90 paths (flashinfer #9380, #9493, #9507, #9514, #9640; scripts/audit_pin_builds.py, docs/pin-3b3ffc97-build-audit.json). Not re-measured on it; no kernel-level row at FlashInfer 0.7.6.post1 exists, and the refit gate is registry/gates/criteria/vllm-3b3ffc97-refit.md (K3)."
+      transfer_rule: "measured on the flashinfer 0.6.18.post1 build of cutlass_fused_moe (0a56b7748803) that the run image installs, on this chip, and used for FlashInfer 0.7.6.post1's build (278063be714a), the one vLLM 3b3ffc977c2a pins (requirements/cuda.txt:13@3b3ffc97), on the same chip; the measured and pinned builds differ, so the value is moved, not shown, and nothing is moved between chips. RISK, the kernel changed: against FlashInfer 0.7.4's build, the one vLLM 0fda86a35419 pinned (2eb9160a5521), the CUTLASS MoE sources change on SM90 paths (flashinfer #9380, #9493, #9507, #9514, #9640; scripts/audit_pin_builds.py, docs/pin-3b3ffc97-build-audit.json). Not re-measured on it; no kernel-level row at FlashInfer 0.7.6.post1 exists, and the refit gate is registry/gates/criteria/vllm-3b3ffc97-refit.md (K3)."
       ci95: [0.345, 0.385]
       fit_range:
         - {dim: tokens, low: 1.0, high: 16384.0}
@@ -1588,9 +1588,9 @@ coefficients:
       fitted: false
       scope: {hardware: [h200]}
       kernel_impls: [{library: flashinfer, variant: cutlass_fused_moe, code_hash: 278063be714aedae19ae271ca1e21f58aab75acd5d2755e55009f4758b97e477}]
-      measured_on: [{library: flashinfer, variant: cutlass_fused_moe, code_hash: 965c1e944c21379c7b3658edd50415ea2cef5bbf20984f234667b73f4ed7bdaa}]
+      measured_on: [{library: flashinfer, variant: cutlass_fused_moe, code_hash: 0a56b77488036facf4c677b4ced3bb608381f5109cbb9ad5658b5f503e486fbb}]
       transferred_from: "hardware=h200"
-      transfer_rule: "measured on the flashinfer 0.6.18.post1 build of cutlass_fused_moe (965c1e944c21) that the run image installs, on this chip, and used for FlashInfer 0.7.6.post1's build (278063be714a), the one vLLM 3b3ffc977c2a pins (requirements/cuda.txt:13@3b3ffc97), on the same chip; the measured and pinned builds differ, so the value is moved, not shown, and nothing is moved between chips. RISK, the kernel changed: against FlashInfer 0.7.4's build, the one vLLM 0fda86a35419 pinned (2eb9160a5521), the CUTLASS MoE sources change on SM90 paths (flashinfer #9380, #9493, #9507, #9514, #9640; scripts/audit_pin_builds.py, docs/pin-3b3ffc97-build-audit.json). Not re-measured on it; no kernel-level row at FlashInfer 0.7.6.post1 exists, and the refit gate is registry/gates/criteria/vllm-3b3ffc97-refit.md (K3)."
+      transfer_rule: "measured on the flashinfer 0.6.18.post1 build of cutlass_fused_moe (0a56b7748803) that the run image installs, on this chip, and used for FlashInfer 0.7.6.post1's build (278063be714a), the one vLLM 3b3ffc977c2a pins (requirements/cuda.txt:13@3b3ffc97), on the same chip; the measured and pinned builds differ, so the value is moved, not shown, and nothing is moved between chips. RISK, the kernel changed: against FlashInfer 0.7.4's build, the one vLLM 0fda86a35419 pinned (2eb9160a5521), the CUTLASS MoE sources change on SM90 paths (flashinfer #9380, #9493, #9507, #9514, #9640; scripts/audit_pin_builds.py, docs/pin-3b3ffc97-build-audit.json). Not re-measured on it; no kernel-level row at FlashInfer 0.7.6.post1 exists, and the refit gate is registry/gates/criteria/vllm-3b3ffc97-refit.md (K3)."
       ci95: [1, 8]
       fit_range:
         - {dim: tokens, low: 1.0, high: 16384.0}
@@ -1606,9 +1606,9 @@ coefficients:
       fitted: false
       scope: {hardware: [h200]}
       kernel_impls: [{library: flashinfer, variant: cutlass_fused_moe, code_hash: 278063be714aedae19ae271ca1e21f58aab75acd5d2755e55009f4758b97e477}]
-      measured_on: [{library: flashinfer, variant: cutlass_fused_moe, code_hash: 965c1e944c21379c7b3658edd50415ea2cef5bbf20984f234667b73f4ed7bdaa}]
+      measured_on: [{library: flashinfer, variant: cutlass_fused_moe, code_hash: 0a56b77488036facf4c677b4ced3bb608381f5109cbb9ad5658b5f503e486fbb}]
       transferred_from: "hardware=h200"
-      transfer_rule: "measured on the flashinfer 0.6.18.post1 build of cutlass_fused_moe (965c1e944c21) that the run image installs, on this chip, and used for FlashInfer 0.7.6.post1's build (278063be714a), the one vLLM 3b3ffc977c2a pins (requirements/cuda.txt:13@3b3ffc97), on the same chip; the measured and pinned builds differ, so the value is moved, not shown, and nothing is moved between chips. RISK, the kernel changed: against FlashInfer 0.7.4's build, the one vLLM 0fda86a35419 pinned (2eb9160a5521), the CUTLASS MoE sources change on SM90 paths (flashinfer #9380, #9493, #9507, #9514, #9640; scripts/audit_pin_builds.py, docs/pin-3b3ffc97-build-audit.json). Not re-measured on it; no kernel-level row at FlashInfer 0.7.6.post1 exists, and the refit gate is registry/gates/criteria/vllm-3b3ffc97-refit.md (K3)."
+      transfer_rule: "measured on the flashinfer 0.6.18.post1 build of cutlass_fused_moe (0a56b7748803) that the run image installs, on this chip, and used for FlashInfer 0.7.6.post1's build (278063be714a), the one vLLM 3b3ffc977c2a pins (requirements/cuda.txt:13@3b3ffc97), on the same chip; the measured and pinned builds differ, so the value is moved, not shown, and nothing is moved between chips. RISK, the kernel changed: against FlashInfer 0.7.4's build, the one vLLM 0fda86a35419 pinned (2eb9160a5521), the CUTLASS MoE sources change on SM90 paths (flashinfer #9380, #9493, #9507, #9514, #9640; scripts/audit_pin_builds.py, docs/pin-3b3ffc97-build-audit.json). Not re-measured on it; no kernel-level row at FlashInfer 0.7.6.post1 exists, and the refit gate is registry/gates/criteria/vllm-3b3ffc97-refit.md (K3)."
       ci95: [34.5, 38.5]
       fit_range:
         - {dim: tokens, low: 1.0, high: 16384.0}

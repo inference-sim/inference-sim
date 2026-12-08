@@ -26,7 +26,7 @@ MLA = "TestMLAPrefillBackendKnown"
 
 # (id, the clause it breaks, file, exact old text, new text, the tests that must catch it)
 MUTANTS = [
-    # dcp-divides-tp (vllm/config/parallel.py:590-599@5df63a72).
+    # dcp-divides-tp (vllm/config/parallel.py:766-775@3b3ffc97).
     ("C1", "dcp-divides-tp: with pcp off, tp % dcp must be 0", PACK,
      "case pcp == 1 && tp%dcp != 0:", "case pcp == 1 && tp%dcp != 0 && false:", DCP),
     ("C2", "dcp-divides-tp: the modulus is tp by dcp, not dcp by tp", PACK,
@@ -40,7 +40,7 @@ MUTANTS = [
     ("C5", "dcp-divides-tp: an unstated dcp is one, not zero", PACK,
      "tp, pcp, dcp := pl.TP, max(pl.PCP, 1), max(pl.DCP, 1)",
      "tp, pcp, dcp := pl.TP, max(pl.PCP, 1), max(pl.DCP, 0)", DCP),
-    # The data v0.32.0 changed (vllm/config/parallel.py:44-59, cache.py:39-63, kernel.py:122-169@5df63a72).
+    # The data the pack restates (vllm/config/parallel.py:53-72, cache.py:44-68, kernel.py:128-196@3b3ffc97).
     ("C6", "all2all_backend gains passthrough", PACK,
      '"mori_low_latency", "moonep", "nixl_ep", "passthrough"),',
      '"mori_low_latency", "moonep", "nixl_ep"),',
@@ -61,7 +61,7 @@ MUTANTS = [
     ("C11", "MEGA_MOE_BACKENDS is NATIVE | FLASHINFER_MOE_EP", PACK,
      '\t\t\t"flashinfer_moe_ep_mega_deep_gemm"),', '\t\t\t"flashinfer_moe_ep_mega_deep_gemm", "aiter_mega_moe"),',
      "TestMoEBackendsMatchSource"),
-    # The new rule moe-ep-backend-binds-passthrough (vllm/config/kernel.py:194-227@5df63a72).
+    # The new rule moe-ep-backend-binds-passthrough (vllm/config/kernel.py:223-257@3b3ffc97).
     ("C12", "moe-ep-backend-binds-passthrough: both FlashInfer MoE-EP backends communicate themselves", PACK,
      'selfCommunicating := moe == "flashinfer_moe_ep_cutedsl" || moe == "flashinfer_moe_ep_mega_deep_gemm"',
      'selfCommunicating := moe == "flashinfer_moe_ep_cutedsl"', BIND),
@@ -88,7 +88,7 @@ MUTANTS = [
      "\t\t\t\tDataParallelRouteNeedsPipelineParallelOne: true},",
      "enginefacts.ArchDeepseekV4: pack.SequenceParallelCondition{ExpertParallel: true,\n"
      "\t\t\t\tTensorParallelAboveOne: true},", "TestModelSequenceParallelRulesMatchSource"),
-    # mla-prefill-backend-known (vllm/config/attention.py:195-201@5df63a72; the members are
+    # mla-prefill-backend-known (vllm/config/attention.py:320-326@3b3ffc97; the members are
     # MLAPrefillBackendEnum's, vllm/v1/attention/backends/mla/prefill/registry.py:37-65).
     ("C20", "mla-prefill-backend-known: the rule fires", PACK,
      "case e.MLAPrefillBackend == \"\" || known[name]:", "case true:", MLA),
@@ -104,7 +104,7 @@ MUTANTS = [
     ("C25", "MLAPrefillBackendEnum: no name it lacks is accepted", PACK,
      "\"ROCM_AITER_FA\", \"CPU\", \"ZEN_CPU\", \"CUSTOM\"}", "\"ROCM_AITER_FA\", \"CPU\", \"ZEN_CPU\", \"CUSTOM\", \"TRTLLM\"}",
      "TestMLAPrefillBackendsMatchSource"),
-    # A plugin can register only a Python identifier (registry.py:85-86@5df63a72), so a name that
+    # A plugin can register only a Python identifier (vllm/v1/attention/backends/mla/prefill/registry.py:89-90@3b3ffc97), so a name that
     # is not one is refused, not warned.
     ("C26", "mla-prefill-backend-known: a name no plugin can register is an error", PACK,
      "case !pythonIdentifier(name):", "case false:", MLA),

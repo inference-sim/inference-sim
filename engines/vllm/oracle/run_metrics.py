@@ -5,7 +5,7 @@ It drives the scenario exactly as oracle/run_scheduler.py does (vLLM's real Sche
 same GPU mock), and feeds every step's outputs through vLLM's own frontend: the
 OutputProcessor builds IterationStats from the EngineCoreOutputs, and PrometheusStatLogger
 records them with the step's SchedulerStats, as AsyncLLM's output handler does
-(vllm/v1/engine/async_llm.py:845-905@5df63a72). After the last step it reads every vllm:*
+(vllm/v1/engine/async_llm.py:908-966@3b3ffc97). After the last step it reads every vllm:*
 sample from the Prometheus registry, and after every step the samples of the families
 whose values the scheduler decides step by step (gauges and counters, not histograms), so a
 rule that moves a count to another step, or a gauge that is wrong mid-run, cannot hide behind
@@ -139,14 +139,14 @@ def run_one(vllm_root: str, scenario_path: str) -> dict:
             scheduling_policy=cfg.get("scheduling_policy", "fcfs"),
         )
     # A fresh registry view per scenario: the logger unregisters earlier vllm:* collectors
-    # itself (unregister_vllm_metrics, vllm/v1/metrics/prometheus.py:56-69@4ba787ec).
+    # itself (unregister_vllm_metrics, vllm/v1/metrics/prometheus.py:56-69@3b3ffc97).
     logger = PrometheusStatLogger(scheduler.vllm_config, [0])
     # collect_stats: log_stats renamed in vLLM a688ceac39 (vllm/v1/engine/output_processor.py:592-600@3b3ffc97)
     frontend = OutputProcessor(None, collect_stats=True)
 
     init_none_hash(sha256)
     # The engine core builds the hasher with vllm_config.num_hash_lookahead_tokens
-    # (vllm/v1/engine/core.py:220-230@4ba787ec), so an EAGLE-family drafter with prefix caching
+    # (vllm/v1/engine/core.py:258-268@3b3ffc97), so an EAGLE-family drafter with prefix caching
     # and no KV connector hashes the tokens past each block; the harness does the same.
     hasher = get_request_block_hasher(block_size, sha256, scheduler.vllm_config.num_hash_lookahead_tokens)
     pending = sorted(sc["requests"], key=lambda r: (r["arrival_step"], r["id"]))
@@ -202,10 +202,10 @@ def run_one(vllm_root: str, scenario_path: str) -> dict:
         # finish-reason counter:
         #  - "client" (the default): AsyncLLM.abort. The frontend's OutputProcessor forgets the
         #    request (async_llm.py:955), then EngineCore finishes it in the scheduler
-        #    (core.py:564-569@4ba787ec). No output carries the abort back, so the request is in
+        #    (vllm/v1/engine/core.py:609-614@3b3ffc97). No output carries the abort back, so the request is in
         #    no vllm:request_success sample.
         #  - "engine": the engine ends the request itself (pause in abort mode, shutdown with a
-        #    zero timeout; core.py:1725-1728, 2209-2212@4ba787ec). EngineCoreProc._send_abort_outputs,
+        #    zero timeout; vllm/v1/engine/core.py:1994-1997, 2552-2555@3b3ffc97). EngineCoreProc._send_abort_outputs,
         #    vLLM's own method, queues an output with finish_reason ABORT, which the frontend
         #    processes while it still holds the request, so the abort is counted.
         client = sorted(rid for rid, r in by_id.items() if r.get("abort_step") == step
@@ -281,9 +281,9 @@ def run_one(vllm_root: str, scenario_path: str) -> dict:
         if eco is not None:
             iteration = IterationStats() if eco.outputs else None
             frontend.process_outputs(eco.outputs, float(step), iteration)
-            # AsyncLLM does this before it logs (async_llm.py:893@5df63a72): the frontend's
+            # AsyncLLM does this before it logs (async_llm.py:958@3b3ffc97): the frontend's
             # LoRARequestStates fills the running and waiting adapter sets that
-            # vllm:lora_requests_info carries as labels (stats.py:696-700@5df63a72).
+            # vllm:lora_requests_info carries as labels (vllm/v1/metrics/stats.py:727-732@3b3ffc97).
             frontend.update_scheduler_stats(eco.scheduler_stats)
             logger.record(scheduler_stats=eco.scheduler_stats, iteration_stats=iteration, engine_idx=0)
         per_step.append(collect(include_histograms=False))

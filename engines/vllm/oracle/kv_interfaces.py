@@ -138,7 +138,7 @@ class Monitor:
             if m in ("get", "remove", "mark_evictable", "mark_non_evictable"):
                 out["key"] = self.key(a["key"])
             elif m == "insert":
-                # The storing request's position of the key ranks the chunk (lru.py:107-121@4ba787ec).
+                # The storing request's position of the key ranks the chunk (cpu/policies/lru.py:208-219@3b3ffc97).
                 out["key"], out["chunk"] = self.key(a["key"]), self.chunk(a["chunk"])
                 out["positions"] = self.positions(a["req_context"], [a["key"]])
             elif m == "on_request_access":
@@ -164,7 +164,7 @@ class Monitor:
                    "replicated_layout": bool(s.replicated_layout), "alignment": int(s.BLOCK_SIZE_ALIGNMENT),
                    "eviction_policy": s.eviction_policy, "offload_prompt_only": bool(s.offload_prompt_only),
                    "secondary_tiers": len(s.extra_config.get("secondary_tiers") or []),
-                   # config_info's tokens at max_model_len read these (cpu/common.py:59-72@4ba787ec).
+                   # config_info's tokens at max_model_len read these (cpu/common.py:67-80@3b3ffc97).
                    "max_model_len": int(c.model.max_model_len),
                    "groups": [{"tokens_per_block": int(g.tokens_per_block),
                                "window_chunks": g.sliding_window_size_in_chunks} for g in c.groups]}

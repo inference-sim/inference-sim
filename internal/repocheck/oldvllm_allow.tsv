@@ -9,3 +9,20 @@ substrate/registry/scripts/emit_attention_trtllm_gen.py	vLLM 5df63a72, v0.32.0	h
 engines/vllm/tools/citations/recite.py	2276-2297@5df63a72	doc example of the citation form
 engines/vllm/tools/surface/test_gen_surface.py	5df63a72	test fixtures
 engines/vllm/tools/surface/test_gen_surface.py	4ba787ec	test fixtures
+substrate/registry/coefficients/cost-model-attention.yaml	the one vLLM 0fda86a35419 pinned	pin-move audit: a transfer rule states the old pin's build it was carried from and what changed against it (scripts/audit_pin_builds.py); a comparison, not the modelled release
+substrate/registry/coefficients/cost-model-primitives.yaml	the one vLLM 0fda86a35419 pinned	pin-move audit: a transfer rule states the old pin's build it was carried from and what changed against it (scripts/audit_pin_builds.py); a comparison, not the modelled release
+substrate/registry/coefficients/cost-model-primitives.yaml	Against vLLM 0fda86a35419's build	pin-move audit: a transfer rule states the old pin's build it was carried from and what changed against it (scripts/audit_pin_builds.py); a comparison, not the modelled release
+substrate/registry/coefficients/cost-model-host-overheads.yaml	(the pin after 0fda86a35419)	pin-move history: the entries moved from the old pin's CodeIDs to the pin's with values unchanged
+substrate/registry/gates/criteria/vllm-3b3ffc97-refit.md	at or after 0fda86a35419	refit gate: no measured unit exists at or after the old pin, the reason no refit runs yet
+substrate/registry/gates/preregistrations/refit-engine-path-vllm.yaml	The pin before (0fda86a35419)	pin-move history: the old pin's code ids the refit compares against
+substrate/registry/scripts/audit_pin_builds.py	vLLM 0fda86a35419c9c70dbfada224c838c10fbb62ad -> 3b3ffc97	the audit compares the old pin with the pin by design
+substrate/registry/scripts/audit_pin_builds.py	v_old, v_new = "0fda86a35419	the audit compares the old pin with the pin by design
+engines/vllm/oracle/README.md	compared v0.33.0 (4ba787ec) with 0fda86a35419	a dated record of a past run that compared two earlier releases
+engines/vllm/oracle/requirements.lock	this is the 0fda86a3-era lock	how the lock was produced: the old lock re-resolved for the pin
+engines/vllm/oracle/blocksize/oracle.py	v0.33.0 4ba787ec9959e566d3b587a796dff07673324da5	the recorded block-size table of v0.33.0, the last release whose default block size was 16 (#2678); same comparison as blocksize.go's recordedRunsCommit
+engines/vllm/fields/gen_fields.py	(rust/src/cmd/src/cli.rs:951@4ba787ec)	an example of a form the generator still parses for older commits; the pin has no forwarding env closure (git grep at 3b3ffc97 finds none)
+engines/vllm/fields/gen_fields.py	(cli.rs:636-661@4ba787ec)	an example of a form the generator still parses for older commits; the pin has no forwarding env closure (git grep at 3b3ffc97 finds none)
+engines/vllm/docs/feature-matrix.md	A citation still tagged `@4ba787ec` (v0.33.0	the version note defines the old-release tags the port rows still use
+engines/vllm/docs/feature-matrix.md	(the pin; `@4ba787ec` is v0.33.0 and `@5df63a72` is v0.32.0	the column note defines the old-release tags the port rows still use
+engines/vllm/docs/feature-matrix.md	Port row: models v0.33.0's default (the `@4ba787ec` citations of this row)	port row written as a comparison: v0.33.0's gpu_memory_utilization default against the pin's (cache.py:220-238@3b3ffc97)
+engines/vllm/docs/feature-matrix.md	Port row (the default backend): models v0.33.0's default	port row written as a comparison: v0.33.0's all2all backend default against the pin's auto (parallel.py:339-346@3b3ffc97)
