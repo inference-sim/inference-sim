@@ -1582,20 +1582,6 @@ jobs:
         if: steps.shards-check.outputs.run == 'true'
         run: scripts/ci-shard-verify.sh 5 gathered/vllmengine-race
 
-      - name: Checkout code
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          persist-credentials: false
-
-      - name: Fetch the evidence
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with:
-          pattern: evidence-vllmengine-race-*
-          path: gathered/vllmengine-race
-
-      - name: Every test of the package ran in exactly one shard
-        run: scripts/ci-shard-verify.sh 5 gathered/vllmengine-race
-
   # The oracle tiers run the engine's real source on CPU in a hash-locked Python environment and
   # compare. They need network access to the engine's repository and Hugging Face (config files
   # only), so they are reusable workflows run when the engine's group is on.
