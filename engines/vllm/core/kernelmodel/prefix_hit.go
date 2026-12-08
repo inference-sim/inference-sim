@@ -174,7 +174,7 @@ type PrefixHitResolution struct {
 // PrefixHit is how the pool's KV cache groups cut a prefix-cache hit in vLLM v0.31.0.
 // DeepSeek-V4.1's SWA bounded replay (cache.py:242, on by default) is kept only under the V2
 // model runner, and under prefill context parallelism only with prefix caching on
-// (deepseek_v41/attention.py:538-561@4ba787ec).
+// (deepseek_v41/attention.py:538-561@4ba787ec; the PCP guard is :627-634@0fda86a3).
 // The pool's engine.swa_bounded_replay, when stated, is CacheConfig.swa_bounded_replay:
 // false turns it off, and true still yields to those conditions, as in vLLM. override
 // (the --swa-bounded-replay flag), when non-nil, replaces the whole resolution (an engine

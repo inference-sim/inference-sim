@@ -133,8 +133,9 @@ type Engine struct {
 	// false lets the window cache take part in prefix caching (retained window tails).
 	//
 	// Tri-state: nil is the engine's resolution. vLLM v0.31.0 defaults it to true
-	// (vllm/config/cache.py:242) and keeps it only under the V2 model runner, without
-	// prefill context parallelism and not on ROCm (models/deepseek_v41/attention.py:519-546).
+	// (vllm/config/cache.py:242) and keeps it only under the V2 model runner, under prefill
+	// context parallelism only with prefix caching on, and not on ROCm
+	// (models/deepseek_v41/attention.py:538-561@4ba787ec).
 	// Only DeepSeek-V4.1 reads it.
 	SWABoundedReplay *bool `yaml:"swa_bounded_replay,omitempty"`
 

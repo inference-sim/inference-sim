@@ -30,7 +30,8 @@ import (
 // TailPadTokens); this file is where the engine states it, from vLLM's own rules:
 //
 //   - The model has the mechanism when it is DeepSeek-V4.1 and its SWA bounded replay resolved on
-//     (Model.PrefixHit: the V2 model runner, no prefill context parallelism, not switched off).
+//     (Model.PrefixHit: the V2 model runner, prefill context parallelism only with prefix
+//     caching on, not switched off).
 //     The decoder side adds its own conditions (_decoder_replay_supported, model.py:1202-1238):
 //     the stage that holds the last KV layer holds every layer after it, no model sequence
 //     parallelism, prefill context parallelism or micro-batching, no Engram layer at or after the

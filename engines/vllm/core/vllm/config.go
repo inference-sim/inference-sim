@@ -445,7 +445,8 @@ func resolve(c Config) (settings, error) {
 		// DeepSeek-V4.1's sliding-window MLA specs prefix-cacheable with no replay window
 		// (SlidingWindowMLASpec.prefix_cacheable and prefix_replay_tokens,
 		// vllm/v1/kv_cache_interface.py:968-974), which is the layout the V1 runner and prefill
-		// context parallelism force (vllm/models/deepseek_v41/attention.py:529-547). It is carried
+		// context parallelism without prefix caching force
+		// (vllm/models/deepseek_v41/attention.py:538-561@4ba787ec). It is carried
 		// by the layers: each kv_layers run states its own bounded_replay, which the host sets
 		// from this flag, and the groups, the pool and the lookup follow the runs. A run that
 		// still states a bounded replay contradicts the flag.
