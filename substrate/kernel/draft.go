@@ -509,10 +509,13 @@ func (k *Kernel) liftStepTerms(c *resolve.Coefficients, g *model.Graph) error {
 	k.gatherSparsePrefill = dsaFamily(g) && k.low.SparsePrefillGather
 
 	// The eager regions of a breakable capture: one per attention layer -- each layer's
-	// indexer and attention are one @eager_break_during_capture region
-	// (vllm/models/deepseek_v41/attention.py:766-792, 947-971; deepseek_v4/attention.py:538,
-	// 733 at v0.31.0) -- and, on V4.1 with its tables in host memory, the Engram prefetch's
-	// start and finish (nvidia/engram.py:464-492).
+	// indexer and attention are one @eager_break_during_capture region, _sparse_indexer_and_attn
+	// (vllm/models/deepseek_v41/attention.py:1111-1134; deepseek_v4/attention.py:699-723@3b3ffc97)
+	// -- and, on V4.1 with its tables in host memory, each Engram layer's prefetch start and
+	// finish (Engram._start_prefetch, _finish_prefetch,
+	// vllm/models/deepseek_v41/common/engram.py:1819-1846@3b3ffc97). Not priced: EngramBatch,
+	// which stages every layer's rows of DP-sharded tables in one region a step instead
+	// (engram.py:1583-1690, chosen at deepseek_v41/nvidia/model.py:1041-1051@3b3ffc97).
 	// Not under dual-batch overlap: vLLM leaves the breakable wrapper off when it micro-batches
 	// (vllm/v1/worker/gpu_model_runner.py:5396-5407).
 	dbo := k.low.Microbatch

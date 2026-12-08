@@ -11,7 +11,7 @@ import (
 )
 
 // The resident weights a rank holds, as the kernel plans them from a catalog graph, against the
-// bytes vLLM v0.33.0 allocates for the checkpoint at the same width (inference-sim/blis-substrate
+// bytes vLLM 3b3ffc97 allocates for the checkpoint at the same width (inference-sim/blis-substrate
 // #2473, #2406, #2461). The expected side is computed here from the checkpoint's shapes and stored
 // widths -- its config.json and safetensors headers at the catalog's pinned revision -- and the
 // rule vLLM applies to each module: which modules its quantization method builds unquantized,

@@ -66,6 +66,7 @@ DecodeContextPlan.Combine # kernel: TestEachResolvedPlanSettingMovesAPrice
 DecodeContextPlan.Interleave # kernel: TestEachResolvedPlanSettingMovesAPrice
 DraftPolicy.OwnWorkspace # kernel: TestEachResolvedPlanSettingMovesAPrice
 DraftPolicy.RetainedTokens # kernel: TestEachResolvedPlanSettingMovesAPrice
+DraftPolicy.TargetEmbedOnLastStage # kernel: TestTheLastStageHoldsTheTargetEmbedWhereThePlanSays
 DraftPolicy.Chain # kernel: TestEachResolvedPlanSettingMovesAPrice
 EngramPlacement.Host # kernel: TestEachResolvedPlanSettingMovesAPrice
 EngramPlacement.Shards # kernel: TestEachResolvedPlanSettingMovesAPrice

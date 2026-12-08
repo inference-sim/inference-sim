@@ -653,10 +653,8 @@ func (k *Kernel) checkStageReaders(seq []string, kind map[string]int) error {
 //
 //   - weights: its layers'; the embedding on the first (stated, or inferred as a vocab x
 //     hidden table); the head and drafter on the last, and the target's embedding there too
-//     when the drafter is an EAGLE-family one that reads it under PP
-//     (spec_decode_needs_target_embed, vllm/model_executor/models/utils.py:863-883, built at
-//     llama.py:377-382, deepseek_v4/nvidia/model.py:1330, kimi_k3/nvidia/model.py:1143,
-//     minimax_m3/nvidia/model.py:814);
+//     where the engine builds it there for the drafter (plan.DraftPolicy.TargetEmbedOnLastStage;
+//     vLLM's spec_decode_needs_target_embed, vllm/model_executor/models/utils.py:959-972@3b3ffc97);
 //   - EPLB's redundant replicas, over its own MoE layers;
 //   - activation: every stage runs the profile forward at max_num_batched_tokens; only the
 //     last runs the dummy sampler (vllm/v1/worker/gpu/model_runner.py:1010-1015);
@@ -672,8 +670,7 @@ func (k *Kernel) checkStageReaders(seq []string, kind map[string]int) error {
 // pool at its own budget reads PipelineStageMemory.
 func (k *Kernel) liftPipelineMemory() error {
 	embedding := k.embeddingResidentBytes(k.graph)
-	targetEmbedOnLast := k.speculating && k.plan.Draft != nil &&
-		needsTargetEmbed(k.plan.Draft.Method) && len(k.stages) > 1
+	targetEmbedOnLast := k.speculating && k.low.Drafts.TargetEmbedOnLastStage && len(k.stages) > 1
 	for i := range k.stages {
 		st := &k.stages[i]
 		m := stageMemory{layers: st.layers, kv: st.kv, drafter: st.last, caches: st.caches}
@@ -751,18 +748,6 @@ func (k *Kernel) bindStage() error {
 			"(get_kv_cache_configs, vllm/v1/core/kv_cache_planning.py:1450-1483@3b3ffc97); "+
 			"PipelineStageMemory reports every stage")
 	return nil
-}
-
-// needsTargetEmbed reports whether a draft method's drafter reads the target's input
-// embedding on the last pipeline stage, which the target then builds there:
-// spec_decode_needs_target_embed's methods (vllm/model_executor/models/utils.py:863-883@
-// v0.32.0), MTP excluded as by default.
-func needsTargetEmbed(method string) bool {
-	switch method {
-	case "eagle", "eagle3", "dflash", "dspark":
-		return true
-	}
-	return false
 }
 
 // StageMemory is one pipeline rank's memory: what the rank holds outside its KV pool, and

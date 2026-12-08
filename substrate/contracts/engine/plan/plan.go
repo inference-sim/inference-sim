@@ -551,6 +551,11 @@ type DraftPolicy struct {
 	// OwnWorkspace is true when the drafter's attention runs in a workspace of its own, held
 	// beside the target's, rather than inside the target's.
 	OwnWorkspace bool
+	// TargetEmbedOnLastStage is true when, under pipeline parallelism, the target also builds its
+	// input embedding on the last stage, for the drafter there to read: the engine's decision from
+	// the target model and the drafter, stated here so the cost model resolves none (SUB-6). It
+	// is false at one stage, where the first stage is the last.
+	TargetEmbedOnLastStage bool
 }
 
 // FirstPassRows is which rows an autoregressive drafter's first pass processes. Every pass
