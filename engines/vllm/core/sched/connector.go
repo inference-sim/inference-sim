@@ -157,8 +157,18 @@ type ConnectorConfig struct {
 	// (vllm/config/kv_transfer.py:117@3b3ffc97; scheduler.py:184-185).
 	RecomputeLoadFailures bool
 	// Consumer and Producer are is_kv_consumer and is_kv_producer
-	// (vllm/config/kv_transfer.py:130-136@4ba787ec): kv_consumer, kv_producer, or both for kv_both.
+	// (vllm/config/kv_transfer.py:151-157@3b3ffc97): kv_consumer, kv_producer, or both for kv_both;
+	// for a MultiConnector, any child's role.
 	Consumer, Producer bool
+}
+
+// UnorderedLoads is a connector that states has_unordered_loads beyond its consumer role
+// (vllm/distributed/kv_transfer/kv_connector/v1/base.py:239-247@3b3ffc97): it may load KV into
+// blocks without ordering the writes after the steps in flight, so with several batches in flight
+// the scheduler defers freeing blocks (scheduler.py:208-216@3b3ffc97). The base class's default
+// is the consumer role, which the scheduler checks itself (ConnectorConfig.Consumer).
+type UnorderedLoads interface {
+	HasUnorderedLoads() bool
 }
 
 // KVDelivery is a connector that states requires_kv_delivery
