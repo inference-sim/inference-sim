@@ -78,7 +78,7 @@ type KVOffloadConfig struct {
 	CPULoadTime func(bytes int64) int64 `yaml:"-" json:"-"`
 
 	// Simple selects vLLM's SimpleCPUOffloadConnector instead of the OffloadingConnector
-	// (vllm/v1/simple_kv_offload/manager.py at v0.31.0): a block-granular CPU cache whose stores
+	// (SimpleCPUOffloadScheduler, vllm/v1/simple_kv_offload/manager.py:143-153@3b3ffc97): a block-granular CPU cache whose stores
 	// are asynchronous copies, readable once they land. LazyOffload is its lazy_offload (default
 	// false): stores only GPU blocks near eviction instead of every computed block. A Simple
 	// config has no secondary tiers and blocks_per_chunk 1.
@@ -96,7 +96,9 @@ type KVOffloadConfig struct {
 	// CPUCopies is how many workers' copies of each block the CPU tier holds: vLLM sizes the
 	// tier as cpu_bytes_to_use // (worker bytes per block x num_copies), num_copies = 1 under
 	// the replicated layout (an MLA cache that every TP rank holds alike) and world_size =
-	// PP x TP x PCP otherwise (vllm/v1/kv_offload/cpu/spec.py:103-121 at v0.31.0;
+	// PP x TP x PCP otherwise (vllm/v1/kv_offload/cpu/spec.py:185-196, 272-273@3b3ffc97; under the
+	// replicated layout vLLM also divides the budget by the engine's hosts, :188-190, which is 1
+	// for the one-node engines BLIS gives that layout;
 	// offloading/config.py:158-171; the Simple connector divides the same way,
 	// simple_cpu_offload_connector.py:85-137). 0 is 1. Set from the engine layout; never
 	// serialized (it is derived).
@@ -110,8 +112,8 @@ type KVOffloadConfig struct {
 
 // OffloadTierSharing places engines' secondary tiers by node. vLLM's fs tier names a chunk's
 // file from the model, the layout and the chunk hash, with no data-parallel rank
-// (vllm/v1/kv_offload/file_mapper.py:21-144 at v0.31.0; the scheduler-side rank is 0,
-// config/parallel.py:347), and block hashes agree across processes by default
+// (vllm/v1/kv_offload/file_mapper.py:21-144@3b3ffc97; the scheduler-side rank is 0,
+// config/parallel.py:545@3b3ffc97), and block hashes agree across processes by default
 // (tiering/fs/manager.py:96-104): the engines of a node that name one root_dir read and write
 // the same files on the same device.
 type OffloadTierSharing struct {
@@ -355,7 +357,8 @@ func validatePositiveFinite(v float64, index int, field string) error {
 
 // CPUChunkCapacity is the CPU tier's size in offload chunks, as vLLM's CPU spec sizes it:
 // cpu_bytes_to_use // (kv_bytes_per_block * blocks_per_chunk)
-// (vllm/v1/kv_offload/cpu/spec.py:108-121 at v0.31.0). 0 until PerBlockBytes is resolved.
+// (vllm/v1/kv_offload/cpu/spec.py:190-211@3b3ffc97, which also rounds each chunk up to
+// BLOCK_SIZE_ALIGNMENT; that padding is not modelled). 0 until PerBlockBytes is resolved.
 func (c KVOffloadConfig) CPUChunkCapacity() int64 {
 	if c.PerBlockBytes <= 0 || c.BlocksPerChunk <= 0 {
 		return 0
