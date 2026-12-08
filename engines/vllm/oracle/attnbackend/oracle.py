@@ -32,12 +32,14 @@ Usage:
     BLIS_ORACLE_CATALOG=<catalog models, config.json unpacked> python3 -I oracle/attnbackend/oracle.py <vllm checkout> <domain.json> write <attention_backends.json.gz>
     python3 -I oracle/attnbackend/oracle.py <vllm checkout> <domain.json> check <attention_backends.json.gz>
 """
+import base64
 import gzip
 import hashlib
 import itertools
 import json
 import multiprocessing
 import os
+import struct
 import sys
 import types
 
@@ -297,12 +299,18 @@ def run(vllm_dir, domain_path):
     _init(vllm_dir)
     messages = sorted({r[1] for r in results if r[0] == "!"})
     index = {m: i for i, m in enumerate(messages)}
-    rows = []
+    row_answers = []
     for q, (kind, val, rests) in zip(qs, results):
         a = {"=": "=" + val, "!": "!" + str(index.get(val, -1)), "?": "?" + val}[kind]
         if rests:
             a += "@" + rests
-        rows.append([key(q), a])
+        row_answers.append(a)
+    # One entry per distinct answer; each query, in key order, names its answer by index.
+    answers = sorted(set(row_answers))
+    if len(answers) > 0xFFFF:
+        raise SystemExit("more distinct answers than a uint16 index holds")
+    at = {a: i for i, a in enumerate(answers)}
+    packed = struct.pack("<%dH" % len(row_answers), *(at[a] for a in row_answers))
     return {
         "vllm": _V.commit,
         "domain_sha256": hashlib.sha256(raw).hexdigest(),
@@ -312,7 +320,9 @@ def run(vllm_dir, domain_path):
         "replacements": [{"what": a, "why": b} for a, b in _V.stubs.REPLACEMENTS] +
                         [{"what": "fact flashmla_built", "why": "held false: it decides only the FLASHMLA backend"}],
         "messages": messages,
-        "rows": rows,
+        "domain": domain,
+        "answers": answers,
+        "index": base64.b64encode(packed).decode(),
     }
 
 

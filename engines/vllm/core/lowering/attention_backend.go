@@ -5,6 +5,8 @@ package lowering
 import (
 	"bytes"
 	"compress/gzip"
+	"encoding/base64"
+	"encoding/binary"
 	_ "embed"
 	"encoding/json"
 	"errors"
@@ -186,10 +188,16 @@ type attnTable struct {
 	} `json:"replacements"`
 	// Messages are vLLM's refusals, each once; a row names one by its index.
 	Messages []string `json:"messages"`
-	// Rows are [query key, answer]: "=NAME" the backend selected, "!N" the refusal Messages[N],
-	// "?fact,fact" an answer that differs by those facts; a suffix "@fact,fact" names the assumed
-	// facts the answer rests on.
-	Rows [][2]string `json:"rows"`
+	// Domain is the domain the oracle ran (oracle/attnbackend/domain.json); its queries, expanded by
+	// attentionQueries and sorted by key, are the table's rows in order.
+	Domain attnDomain `json:"domain"`
+	// Answers are the distinct answers, each once: "=NAME" the backend selected, "!N" the refusal
+	// Messages[N], "?fact,fact" an answer that differs by those facts; a suffix "@fact,fact" names the
+	// assumed facts the answer rests on.
+	Answers []string `json:"answers"`
+	// Index is, for each query in order, the index of its answer in Answers: little-endian uint16s,
+	// base64-encoded.
+	Index string `json:"index"`
 }
 
 type attnAssumed struct {
@@ -224,9 +232,9 @@ var attentionBackends = sync.OnceValues(func() (map[string]attnAnswer, error) {
 		return nil, fmt.Errorf("attention_backends.json.gz was recorded at vLLM %s, and this build models %s; "+
 			"re-run oracle/attnbackend at the pin", t.VLLM, upstream.Commit)
 	}
-	out := make(map[string]attnAnswer, len(t.Rows))
-	for _, r := range t.Rows {
-		v, assumed, _ := strings.Cut(r[1], "@")
+	answers := make([]attnAnswer, len(t.Answers))
+	for i, raw := range t.Answers {
+		v, assumed, _ := strings.Cut(raw, "@")
 		a := attnAnswer{}
 		if assumed != "" {
 			a.Assumed = strings.Split(assumed, ",")
@@ -235,17 +243,33 @@ var attentionBackends = sync.OnceValues(func() (map[string]attnAnswer, error) {
 		case strings.HasPrefix(v, "="):
 			a.Selected = v[1:]
 		case strings.HasPrefix(v, "!"):
-			i, err := strconv.Atoi(v[1:])
-			if err != nil || i < 0 || i >= len(t.Messages) {
-				return nil, fmt.Errorf("attention_backends.json.gz: row %q names message %q", r[0], v)
+			m, err := strconv.Atoi(v[1:])
+			if err != nil || m < 0 || m >= len(t.Messages) {
+				return nil, fmt.Errorf("attention_backends.json.gz: answer %q names no message", raw)
 			}
-			a.Refusal = t.Messages[i]
+			a.Refusal = t.Messages[m]
 		case strings.HasPrefix(v, "?"):
 			a.Depends = strings.Split(v[1:], ",")
 		default:
-			return nil, fmt.Errorf("attention_backends.json.gz: row %q has answer %q", r[0], v)
+			return nil, fmt.Errorf("attention_backends.json.gz: answer %q is not one", raw)
 		}
-		out[r[0]] = a
+		answers[i] = a
+	}
+	index, err := base64.StdEncoding.DecodeString(t.Index)
+	if err != nil {
+		return nil, fmt.Errorf("attention_backends.json.gz: index: %w", err)
+	}
+	qs := attentionQueries(t.Domain)
+	if len(index) != 2*len(qs) {
+		return nil, fmt.Errorf("attention_backends.json.gz: %d index bytes for %d queries", len(index), len(qs))
+	}
+	out := make(map[string]attnAnswer, len(qs))
+	for i, q := range qs {
+		n := int(binary.LittleEndian.Uint16(index[2*i:]))
+		if n >= len(answers) {
+			return nil, fmt.Errorf("attention_backends.json.gz: query %s names answer %d of %d", q.key(), n, len(answers))
+		}
+		out[q.key()] = answers[n]
 	}
 	return out, nil
 })
@@ -564,4 +588,90 @@ func (s *attentionSelection) targetBackend(kind string) (string, bool) {
 	}
 	b, ok := s.Target[kind]
 	return b, ok
+}
+
+// attnShape is one attention layer shape of the domain: what attnQueryFor reads of a node.
+type attnShape struct {
+	HeadSize      int  `json:"head_size"`
+	NumQHeads     int  `json:"num_q_heads"`
+	NumKVHeads    int  `json:"num_kv_heads"`
+	HasSink       bool `json:"has_sink"`
+	SlidingWindow bool `json:"has_sliding_window"`
+	UseMLA        bool `json:"use_mla"`
+	// Model is the catalog model of a sparse-MLA shape, whose config.json the backends read.
+	Model string `json:"model,omitempty"`
+}
+
+// attnDomain is domain.json: the shapes and the lists the oracle crosses them with.
+type attnDomain struct {
+	Shapes        []attnShape `json:"shapes"`
+	Capabilities  []string    `json:"capabilities"`
+	TP            []int       `json:"tp"`
+	KVCacheDTypes []string    `json:"kv_cache_dtypes"`
+	BlockSizes    []int       `json:"block_sizes"`
+	Backends      []string    `json:"backends"`
+	// The sparse-MLA layers the selector builds (the DSA family and GLM-5.3-Flash): each stated
+	// backend, no automatic row (the lowering resolves that choice, sparseMLABackend).
+	SparseShapes        []attnShape `json:"sparse_shapes"`
+	SparseKVCacheDTypes []string    `json:"sparse_kv_cache_dtypes"`
+	SparseBackends      []string    `json:"sparse_backends"`
+	// MLAShapes are the latent (non-sparse) layers, each with its model, for the backends whose
+	// answer reads the model's config.json (modelKeyed); the dense shapes answer the others.
+	MLAShapes   []attnShape `json:"mla_shapes"`
+	MLABackends []string    `json:"mla_backends"`
+}
+
+// attentionQueries are the domain's queries sorted by key, as oracle/attnbackend expands them: every
+// dense shape (no automatic row for a latent layer, and no model-keyed row) and every model-keyed shape
+// (sparse-MLA layers, and latent layers for the backends whose answer reads the model's config), crossed
+// with the capabilities, tensor-parallel widths, cache dtypes, block sizes and backends listed for it.
+func attentionQueries(d attnDomain) []attnQuery {
+	seen := map[string]bool{}
+	var out []attnQuery
+	add := func(q attnQuery) {
+		if k := q.key(); !seen[k] {
+			seen[k] = true
+			out = append(out, q)
+		}
+	}
+	cross := func(s attnShape, kind model.AttentionKind, kvs []string, backends []string, keyed bool) {
+		n := model.Node{HeadDim: s.HeadSize, NumQHeads: s.NumQHeads, NumKVHeads: s.NumKVHeads, Sinks: s.HasSink,
+			AttentionKind: kind}
+		for _, c := range d.Capabilities {
+			for _, tp := range d.TP {
+				for _, kv := range kvs {
+					for _, bs := range d.BlockSizes {
+						for _, b := range backends {
+							q := attnQueryFor(n, c, tp, kv, bs, b)
+							switch {
+							case keyed:
+								q.Model = s.Model
+							case b == "" && q.UseMLA || modelKeyed(q):
+								continue
+							}
+							add(q)
+						}
+					}
+				}
+			}
+		}
+	}
+	for _, s := range d.Shapes {
+		kind := model.AttentionGQA
+		switch {
+		case s.UseMLA:
+			kind = model.AttentionMLA
+		case s.SlidingWindow:
+			kind = model.AttentionSWA
+		}
+		cross(s, kind, d.KVCacheDTypes, d.Backends, false)
+	}
+	for _, s := range d.SparseShapes {
+		cross(s, model.AttentionSparseMLA, d.SparseKVCacheDTypes, d.SparseBackends, true)
+	}
+	for _, s := range d.MLAShapes {
+		cross(s, model.AttentionMLA, d.SparseKVCacheDTypes, d.MLABackends, true)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].key() < out[j].key() })
+	return out
 }
