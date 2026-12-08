@@ -678,7 +678,14 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 	if p.Sampling, err = ergoTerms(g, deploymentParallel{TP: pl.TP}, eng.MaxNumSeqs, eng, note); err != nil {
 		return nil, err
 	}
-	r, why := routingMode(g, &c, eng.MoEBackend)
+	r, why := routingMode(g, &c, eng.MoEBackend, moeDispatch{
+		dp:        lay.DP,
+		all2all:   pl.EnableExpertParallel && (lay.DP > 1 || lay.PCP > 1 || lay.SequenceParallelMoE),
+		sp:        lay.SequenceParallelMoE,
+		eplb:      eng.EPLB != nil && eng.EPLB.Enabled,
+		agrs:      backend == "allgather_reducescatter",
+		agrsKnown: eng.All2AllBackend != "" && eng.All2AllBackend != "auto",
+	})
 	if er, ewhy, ok, err := ergoMoE(g, &c, eng); err != nil {
 		return nil, err
 	} else if ok {
