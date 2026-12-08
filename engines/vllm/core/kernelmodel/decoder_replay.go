@@ -219,8 +219,10 @@ func drafterOutsideWindow(g *model.Graph, e engineconfig.Engine, window int) str
 
 // replayGraphSizes are the trimmed batch's graph sizes: the stated ones, or, unstated, multiples
 // of the window up to min(max_cudagraph_capture_size, max_num_seqs x window), stepping by 1/8 of
-// the power-of-two interval once wider than 16 windows (decoder_replay_cudagraph.py:24-40). A size
-// above max_num_batched_tokens is vLLM's startup error (:42-46).
+// the power-of-two interval once wider than 16 windows, plus the powers of two below
+// min(window, that bound), which a prefill chunk far from its prompt's end replays on
+// (vllm/models/deepseek_v41/nvidia/decoder_replay_cudagraph.py:29-44@3b3ffc97). A size above
+// max_num_batched_tokens is vLLM's startup error (:45-49).
 func replayGraphSizes(e engineconfig.Engine, window, ceiling, maxNumSeqs int) ([]int, error) {
 	sizes := slices.Clone(e.DecoderReplayCUDAGraphCaptureSizes)
 	if len(sizes) == 0 {
@@ -228,6 +230,10 @@ func replayGraphSizes(e engineconfig.Engine, window, ceiling, maxNumSeqs int) ([
 		sizes = []int{bound}
 		for s := window; s < bound; s += max(window, 1<<max(bits.Len(uint(s))-4, 0)) {
 			sizes = append(sizes, s)
+		}
+		small := min(window, bound)
+		for p := 1; p < small; p <<= 1 {
+			sizes = append(sizes, p)
 		}
 	}
 	sort.Ints(sizes)

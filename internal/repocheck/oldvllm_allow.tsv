@@ -53,3 +53,5 @@ substrate/kernel/new.go	// COVERAGE LIMIT: on DeepSeek-V4.1-Flash with expert pa
 substrate/kernel/new.go	The parameter and buffer paths read at v0.31.0 --	a comparison: the paths read to explain the v0.31.0 calibration figure; the gap stays a recorded coverage limit
 substrate/kernel/gemm_compose_test.go	AISimulate systems/data/h100_sxm/gemm/vllm/0.31.0	measurement provenance: the AISimulate data directory names the release the sweep ran under
 substrate/kernel/glm53_attention_rest_test.go	blis-vllm (e7855679, vLLM v0.32.0's rules)	fixture provenance: the plan the table measurement was taken with, lowered at v0.32.0
+substrate/kernel/muse_rope_tables_test.go	256 MiB, replicated, where vLLM v0.33.0 built one a layer	comparison: the v0.33.0 per-layer tables against the pin's one shared table (model.py:1202-1211@3b3ffc97)
+substrate/kernel/muse_rope_tables_test.go	TP8 with expert parallelism v0.33.0 logged 81.00 GiB	comparison: the weights measured at v0.33.0, less the 45 tables the pin no longer builds, are the test's expectation

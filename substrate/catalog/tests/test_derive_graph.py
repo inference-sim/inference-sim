@@ -5617,46 +5617,43 @@ def test_muse_spark_layers_follow_layer_types():
     assert sum(lt == "full_attention" for lt in t["layer_types"]) == 16
 
 
-def test_muse_spark_states_a_rope_table_on_exactly_the_layers_that_rotate(tmp_path):
-    """MuseSpark1xAttention builds its own fp32 cos/sin table in every layer whose
-    layer_rope_theta is positive (46 of 62 here), replicated on every rank
-    (inference-sim/blis-substrate#378). The graph states it as a Gather of max_position_embeddings
-    rows of head_dim fp32 values, resident only, on those layers and no other; a layer kind that would mix
-    rotating and non-rotating layers is refused."""
+def test_muse_spark_holds_one_shared_rope_table_per_theta(tmp_path):
+    """At vLLM 3b3ffc97 every rotating target layer takes its fp32 cos/sin table from get_rope
+    (MuseSparkAttention, vllm/models/muse_spark/nvidia/model.py:1202-1211@3b3ffc97), which
+    returns one table per key (_ROPE_DICT, rotary_embedding/__init__.py:27, 61-71@3b3ffc97).
+    The checkpoint rotates 46 of 62 layers, all at one theta, so the target holds ONE table of
+    max_position_embeddings rows of head_dim fp32 values, replicated and resident only, stated
+    once beside the embedding and on no layer kind. A second theta adds a second table."""
     for model in (MUSE, MUSE_NVFP4):
         raw = config_of(model)
         t = text_config(raw)
         g = graph_of(model)
-        rotating = [i for i, th in enumerate(t["layer_rope_theta"]) if th > 0]
-        assert len(rotating) == 46
+        assert len([th for th in t["layer_rope_theta"] if th > 0]) == 46
+        assert len({th for th in t["layer_rope_theta"] if th > 0}) == 1
         for i in range(t["num_hidden_layers"]):
-            tables = [n for n in _kind_of(g, i)["nodes"] if n.get("role") == "rope_cos_sin_cache"]
-            if i in rotating:
-                assert len(tables) == 1 and tables[0]["op"] == "Gather", i
-                assert tables[0]["rows"] == t["max_position_embeddings"], i
-                assert tables[0]["row_bytes"] == t["head_dim"] * 4, i
-                assert "shard" not in tables[0], i  # replicated
-                # resident memory, not step work: no lookup of its own to launch or move rows
-                assert tables[0]["resident_only"] is True, i
-                assert "rows_per_token" not in tables[0] and "out_bytes_per_token" not in tables[0], i
-            else:
-                assert not tables, i
+            assert not [n for n in _kind_of(g, i)["nodes"] if n.get("role") == "rope_cos_sin_cache"], i
+        tables = [n for n in g["embedding"] if n.get("role") == "rope_cos_sin_cache"]
+        assert tables == [{"op": "Gather", "role": "rope_cos_sin_cache",
+                           "rows": t["max_position_embeddings"], "row_bytes": t["head_dim"] * 4,
+                           "resident_only": True}]
     raw = config_of(MUSE)
-    bad = json.loads(json.dumps(raw))
-    bad["text_config"]["layer_rope_theta"][2] = 0  # a sliding layer that does not rotate
-    sys.path.insert(0, str(DERIVER.parent))
-    import derive_graph  # noqa: E402
-    with pytest.raises(derive_graph.DeriveError, match="RoPE table"):
-        _derive_raw(bad, tmp_path)
+    two = json.loads(json.dumps(raw))
+    thetas = two["text_config"]["layer_rope_theta"]
+    thetas[next(i for i, th in enumerate(thetas) if th > 0)] = 10000.0
+    g = _derive_raw(two, tmp_path)
+    tables = [n for n in g["embedding"] if n.get("role") == "rope_cos_sin_cache"]
+    assert len(tables) == 1 and tables[0]["rows"] == 2 * text_config(raw)["max_position_embeddings"]
     short = json.loads(json.dumps(raw))
     short["text_config"]["layer_rope_theta"].pop()
+    sys.path.insert(0, str(DERIVER.parent))
+    import derive_graph  # noqa: E402
     with pytest.raises(derive_graph.DeriveError, match="layer_rope_theta"):
         _derive_raw(short, tmp_path)
 
 
 def test_muse_spark_dspark_drafter_holds_a_rope_table_in_each_layer(tmp_path):
     """The DSpark drafter's attention builds its own RotaryEmbedding in every layer, in every
-    engine build (vllm-project/vllm#65206 shares only the target's): max_position_embeddings
+    engine build (vLLM PR 65206 shares only the target's): max_position_embeddings
     rows of head_dim values, fp32 because its config computes the outer product in fp32,
     resident and not a step's work (inference-sim/blis-substrate#378)."""
     raw = config_of(MUSE_DSPARK)
@@ -5710,7 +5707,9 @@ def test_muse_spark_parameters_match_the_checkpoint():
                 total += per * n["experts"]
                 active += per * n["top_k"]
     total += sum(n["n"] * n["k"] for n in g["head"] if n["op"] == "GEMM")
-    total += sum(n["rows"] * n["row_bytes"] // 2 for n in g["embedding"] if n["op"] == "Gather")
+    # The RoPE table beside the embedding is a buffer the engine computes, not a parameter.
+    total += sum(n["rows"] * n["row_bytes"] // 2 for n in g["embedding"]
+                 if n["op"] == "Gather" and not n.get("resident_only"))
     assert round(total / 1e9, 1) == 820.0
     assert round(active / 1e9, 1) == 42.8
 
@@ -11593,14 +11592,27 @@ def test_a_float32_checkpoint_is_priced_at_the_width_the_engines_serve():
     """dtype=auto downcasts a float32 config to 2 bytes in both engines: bf16 in vLLM
     (vllm/config/model.py:2728-2730@3b3ffc97), fp16 in SGLang
     (configs/model_config.py:2566-2582@c4af57ff). Sarvam-105B's checkpoint is F32 on disk
-    and would otherwise price every weight, and its base-dtype router, at 4 bytes."""
+    and would otherwise price every weight at 4 bytes."""
     d = deriver()
     assert d.base_dtype({"dtype": "float32"}, {}, "synthetic") == "bf16"
     assert d.base_dtype({"dtype": "bfloat16"}, {}, "synthetic") == "bf16"
     g = _sarvam_graph()
     assert g["global"]["weight_dtype"] == "bf16"
+
+
+def test_sarvam_routes_through_an_fp32_router_on_the_transformers_backend():
+    """vLLM serves SarvamMLAForCausalLM on the Transformers backend
+    (vllm/model_executor/models/registry.py:833@3b3ffc97), which builds Transformers'
+    DeepseekV3MoE: its router weight is an fp32 parameter (DeepseekV3TopkRouter,
+    modeling_deepseek_v3.py:119-157 at Transformers v5.25.1), and the MoE fuser keeps that
+    dtype when it rebuilds the gate (transformers/fusers/moe.py:479-496@3b3ffc97). So the
+    router is fp32 while every other weight is bf16."""
+    g = _sarvam_graph()
     routers = [n for k in g["layer_kinds"] for n in k["nodes"] if n.get("role") == "router"]
-    assert routers and all(n["weight_dtype"] == "bf16" for n in routers)
+    assert routers and all(n["weight_dtype"] == "fp32" for n in routers)
+    others = [n for k in g["layer_kinds"] for n in k["nodes"]
+              if n.get("op") == "GEMM" and n.get("role") != "router"]
+    assert others and all(n.get("weight_dtype", "bf16") == "bf16" for n in others)
 
 
 def test_a_latent_config_need_not_state_kv_heads_but_a_head_config_must():
@@ -11620,11 +11632,12 @@ def test_a_latent_config_need_not_state_kv_heads_but_a_head_config_must():
 
 
 def test_sarvam_builds_deepseek_v2_lite_projections_and_its_moe():
-    """SarvamMLAForCausalLM (vllm/model_executor/models/sarvam.py@0fda86a35419): a direct
-    q_proj with no q_lora_rank, one kv_a_proj_with_mqa of kv_lora + rope (137-221); a
-    128-way base-dtype GateLinear router, top-8 experts, and a shared expert of
-    num_shared_experts x moe_intermediate_size (314-365); first_k_dense_replace dense
-    layers before the MoE stack."""
+    """SarvamMLAForCausalLM, Transformers' DeepseekV3ForCausalLM on vLLM's Transformers
+    backend (registry.py:833@3b3ffc97; modeling_deepseek_v3.py at Transformers v5.25.1): a
+    direct q_proj with no q_lora_rank, one kv_a_proj_with_mqa of kv_lora + rope (:333-408); a
+    128-way GateLinear router, top-8 experts, and a shared expert of n_shared_experts x
+    moe_intermediate_size (:200-221); first_k_dense_replace dense layers before the MoE
+    stack."""
     cfg = _sarvam_config()
     g = _sarvam_graph()
     kinds = {k["id"]: {n.get("role"): n for n in k["nodes"]} for k in g["layer_kinds"]}
