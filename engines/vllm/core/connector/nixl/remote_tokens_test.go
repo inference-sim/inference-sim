@@ -66,3 +66,21 @@ func TestThePrefillerReportsTheTokensItComputed(t *testing.T) {
 		t.Error("the count outlived the read")
 	}
 }
+
+// _prefill_backoff reads num_reprefillable_tokens at the pin, max(0, num_prefill_lookahead_tokens
+// - 1) (nixl/base_scheduler.py:459-474, vllm/config/vllm.py:750-755@3b3ffc97), where the old pins
+// read num_prefill_lookahead_tokens - 1. Under the max with the floor, which is never negative, the
+// two agree at every lookahead, the 0 of a pool that does not draft included.
+func TestTheBackoffReadsTheReprefillableTokens(t *testing.T) {
+	for lookahead := 0; lookahead <= 5; lookahead++ {
+		for _, floor := range []bool{false, true} {
+			want := max(0, lookahead-1)
+			if floor {
+				want = max(1, want)
+			}
+			if got := Backoff(sched.Spec{PrefillLookahead: lookahead}, floor, false); got != want {
+				t.Errorf("lookahead %d, Mamba %v: backoff %d, want %d", lookahead, floor, got, want)
+			}
+		}
+	}
+}
