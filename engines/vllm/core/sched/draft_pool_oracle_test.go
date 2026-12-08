@@ -10,7 +10,16 @@ import (
 	"github.com/inference-sim/inference-sim/engines/vllm/core/engineconfig"
 	"github.com/inference-sim/inference-sim/engines/vllm/core/kv"
 	"github.com/inference-sim/inference-sim/engines/vllm/internal/testgz"
+	"github.com/inference-sim/inference-sim/engines/vllm/internal/upstream"
 )
+
+// full0 is the golden as the differential test reads it.
+func full0(t *testing.T, golden string) trace {
+	t.Helper()
+	var tr trace
+	readJSON(t, golden, &tr)
+	return tr
+}
 
 // overlayGoldenDir holds the traces oracle/run_scheduler.py records for
 // oracle/scenarios/overlay-72024 on vLLM with `vllm-project/vllm#72024` overlaid (build pr-72024).
@@ -48,12 +57,25 @@ func TestDraftKVPoolSizeAgainstVLLM(t *testing.T) {
 				t.Skipf("no golden trace %s yet: the oracle records it on the 72024 overlay", golden)
 			}
 			var want struct {
+				Provenance struct {
+					// Overlay is what oracle-traces-vllm overlaid onto the pin's wheel.
+					Overlay *struct {
+						PR   int    `json:"pr"`
+						Head string `json:"head"`
+						Pin  string `json:"pin"`
+					} `json:"overlay"`
+				} `json:"provenance"`
 				KVPrivatePools map[string]struct {
 					NumBlocks            int `json:"num_blocks"`
 					MaxConcurrentBatches int `json:"max_concurrent_batches"`
 				} `json:"kv_private_pools"`
 			}
 			readJSON(t, golden, &want)
+			b, _ := engineconfig.LookupBuild(engineconfig.BuildDraftKVPool)
+			if o := want.Provenance.Overlay; o == nil || o.PR != b.PR || o.Head != b.Head || o.Pin != upstream.Commit {
+				t.Fatalf("%s was not recorded on the pin with build %s overlaid: provenance.overlay %+v", golden, engineconfig.BuildDraftKVPool, o)
+			}
+			checkProvenance(t, path, full0(t, golden))
 			rec, ok := want.KVPrivatePools["1"]
 			if !ok || len(want.KVPrivatePools) != 1 {
 				t.Fatalf("%s records private pools %+v, want pool 1 alone (DRAFT_KV_POOL_ID)", golden, want.KVPrivatePools)
@@ -76,6 +98,13 @@ func TestDraftKVPoolSizeAgainstVLLM(t *testing.T) {
 				MaxModelLen: cfg.MaxModelLen, CacheFraction: frac}
 			if got := pool.NumBlocks(groups); got != rec.NumBlocks {
 				t.Errorf("drafter pool %d blocks, vLLM %d", got, rec.NumBlocks)
+			}
+			// And the whole run: every step's decisions, block tables and KV usage, with the drafter
+			// in its private pool (scenarioConfig, draftPoolBlocks).
+			var full trace
+			readJSON(t, golden, &full)
+			if d := earliestDivergence(full, run(t, sc)); d != "" {
+				t.Errorf("diverges from vLLM with build pr-72024: %s", d)
 			}
 		})
 	}

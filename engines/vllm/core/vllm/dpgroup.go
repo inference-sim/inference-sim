@@ -181,7 +181,7 @@ func (g *DPGroup) publish(now engine.Time) {
 	counts := make([][3]float64, len(g.ranks))
 	for i, r := range g.ranks {
 		nr, nw := r.e.s.Counts()
-		counts[i] = [3]float64{float64(nw), float64(nr), r.e.s.KV.Pool.Usage()}
+		counts[i] = [3]float64{float64(nw), float64(nr), r.e.s.KV.Usage()}
 	}
 	if len(g.dp.Fronts) > 0 {
 		g.dp.PublishFronts(counts)

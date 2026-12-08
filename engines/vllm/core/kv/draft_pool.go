@@ -70,3 +70,30 @@ func (p DraftPool) NumBlocks(groups []DraftPoolGroup) int {
 	}
 	return numBlocks
 }
+
+// PlaceDraftPool is the grouping --draft-kv-pool gives (get_global_kv_cache_groups with
+// _pop_draft_kv_pool_layers, vllm/v1/core/kv_cache_planning.py:1721-1779, 1853-1867@6cec31a2): the
+// drafter's DFlashSlidingWindowManager layers leave the shared groups and become one group of their
+// own in pool DraftPoolID, appended after the shared pool's groups. groups are the groups vLLM
+// builds without the flag; the drafter's window is a group of its own there too, since its manager
+// config differs from every target layer's.
+func PlaceDraftPool(groups []Group) ([]Group, error) {
+	var shared, draft []Group
+	for _, g := range groups {
+		if g.DFlash.On && g.window() {
+			g.PoolID = DraftPoolID
+			draft = append(draft, g)
+		} else {
+			shared = append(shared, g)
+		}
+	}
+	if len(draft) == 0 || len(shared) == 0 {
+		return nil, fmt.Errorf("kv: --draft-kv-pool needs sliding-window drafter layers next to target layers. " +
+			"(vllm/v1/core/kv_cache_planning.py:1771-1774@6cec31a2)")
+	}
+	if len(draft) > 1 {
+		return nil, fmt.Errorf("kv: the drafter's sliding-window layers must be uniform. " +
+			"(vllm/v1/core/kv_cache_planning.py:1775-1776@6cec31a2)")
+	}
+	return append(shared, draft...), nil
+}
