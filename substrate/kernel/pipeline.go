@@ -291,7 +291,7 @@ func (k *Kernel) liftPipeline(g *model.Graph) error {
 			"holds the fewest tokens binds")
 	k.assume("pp_layer_partition", "unset",
 		"VLLM_PP_LAYER_PARTITION is taken as unset, so the stages split the layers as "+
-			"get_pp_indices does by default (vllm/distributed/utils.py:142-169); a deployment "+
+			"get_pp_indices does by default (vllm/distributed/utils.py:211-265@3b3ffc97); a deployment "+
 			"cannot state the variable")
 	return nil
 }

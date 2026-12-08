@@ -61,7 +61,7 @@ func (k *Kernel) liftDraft(c *resolve.Coefficients, inferred func(price.PlannedL
 			k.assume("sparse_read_per_query", "1 + num_spec_tokens",
 				"a verify step's sparse attention is charged one window-and-top-k read per "+
 					"query token, as vLLM gathers them (vllm/models/deepseek_v41/nvidia/"+
-					"flashmla.py:200-203); the registry's sparse rate was fitted on single-token "+
+					"flashmla.py:220-236@3b3ffc97); the registry's sparse rate was fitted on single-token "+
 					"decode, and how much of that read a request's tokens share in cache was "+
 					"never measured")
 			break

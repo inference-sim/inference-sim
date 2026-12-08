@@ -1731,7 +1731,7 @@
             "Name": "sparse_read_per_query",
             "Primitive": "",
             "Running": "",
-            "Scope": "1 + num_spec_tokens: a verify step's sparse attention is charged one window-and-top-k read per query token, as vLLM gathers them (vllm/models/deepseek_v41/nvidia/flashmla.py:200-203); the registry's sparse rate was fitted on single-token decode, and how much of that read a request's tokens share in cache was never measured",
+            "Scope": "1 + num_spec_tokens: a verify step's sparse attention is charged one window-and-top-k read per query token, as vLLM gathers them (vllm/models/deepseek_v41/nvidia/flashmla.py:220-236@3b3ffc97); the registry's sparse rate was fitted on single-token decode, and how much of that read a request's tokens share in cache was never measured",
             "Set": "blis-latency-kernel"
           },
           {
@@ -1764,7 +1764,7 @@
           "moe_routing = : the experts class vLLM resolves for mxfp4 routed experts (moe_backend \"\") is not resolved here, so no selection launch is counted",
           "nontorch_in_budget_bytes_8rank = 0: no fit-unit group measures the non-torch memory vLLM grows inside the KV budget for this model and part (non_kv_cache_memory, gpu_worker.py:784-823@3b3ffc97), so none is charged and the KV budget is overstated by it",
           "routing_imbalance = balls-in-bins expectation: no default-role routing profile for deepseek-v4.1-flash//decode/linear/ep8: the busiest expert-parallel rank is priced by the balls-in-bins expectation, the expected maximum of uniform independent routing of a step's tokens x top-k over the ranks (inference-sim#2801): assumed, not measured",
-          "sparse_read_per_query = 1 + num_spec_tokens: a verify step's sparse attention is charged one window-and-top-k read per query token, as vLLM gathers them (vllm/models/deepseek_v41/nvidia/flashmla.py:200-203); the registry's sparse rate was fitted on single-token decode, and how much of that read a request's tokens share in cache was never measured"
+          "sparse_read_per_query = 1 + num_spec_tokens: a verify step's sparse attention is charged one window-and-top-k read per query token, as vLLM gathers them (vllm/models/deepseek_v41/nvidia/flashmla.py:220-236@3b3ffc97); the registry's sparse rate was fitted on single-token decode, and how much of that read a request's tokens share in cache was never measured"
         ],
         "evidence_source": "kernel",
         "evidenced": 146,
