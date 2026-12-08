@@ -51,7 +51,12 @@ The upgrade is done only when ALL of these are true. Never defer one to a follow
 - The vLLM entry in `stack.json`; `engines/vllm/oracle/requirements.lock`, then `engines/vllm/oracle/lock.sh`; the Upstream record in `engines/vllm/internal/upstream/upstream.go`.
 - Copy the new kernel implementations table over `engines/vllm/kernel_impls.json` (CI checks it: "kernel_impls.json is current for the modelled release").
 - Version strings and provenance headers: `python3 -I tools/reversion/reversion.py <old> <new> --header <old commit> <new commit> --write <files>`.
-- Re-record the oracle goldens at the new commit with the runners (`BLIS_VLLM_ALLOW_GOLDEN_UPDATE=1`, see `engines/vllm/oracle/README.md`). Refresh their provenance from CI's environment with `.github/workflows/oracle-traces-vllm.yml` (`workflow_dispatch`).
+- Re-record the oracle goldens at the new commit with the runners (`BLIS_VLLM_ALLOW_GOLDEN_UPDATE=1`, see `engines/vllm/oracle/README.md`). Refresh their provenance from CI's environment with `.github/workflows/oracle-traces-vllm.yml` (`workflow_dispatch`). The oracle environment on CI needs three things:
+  - Size every process pool with `cpus()` from `engines/vllm/oracle/cpus.py` (the fewest of the cgroup CPU quota, the CPU affinity and `os.cpu_count()`), never with `os.cpu_count()`. Use a `ProcessPoolExecutor`, so a dead worker fails the run. On the 4-CPU runner pods of 224-CPU nodes, a pool of 223 workers that each import vLLM wedged all 6 self-hosted oracle runners (a0742160a4ed4ec2280dae1f7da91921c4f8684d).
+  - If vLLM refuses to start on x86 CPUs ("requires Triton (triton-cpu)"), the shim `engines/vllm/oracle/cpu_build.py` sets `HAS_TRITON` as vLLM's CPU build does. Keep `test_cpu_build.py` passing (0982f2496e89ada2a2d5c9a8328d5fcda5017b4c, 76f31821efcf278960f7c3adc5fcc33de8de07c2, 6a8db258e98acb1d8191df1c1d41429f00300e24).
+  - A runner whose vLLM code walks a set of hashed keys starts through `fix_hash_seed` (`engines/vllm/oracle/fixed_hash_seed.py`). Without it, the goldens change order between runs (294149caeb7fe3308eeae15421613dcce6fc91eb, `run_tiering.py`).
+- Re-record the agreement space at the new pin. The ratchet (`internal/ratchetcheck`) takes the new counts as the baseline only when they were recorded at the head's `upstream.Commit` and count 0 `accepts_refused` cases. Any other re-record still runs the count ratchet (9a344bce64f409faeb91152c88f0b804f288ee2e).
+- Run the old-vLLM gate: `go test ./internal/repocheck/` (`TestNoOldVLLMModellingIsLeft`). It reads every file under `engines`, `substrate`, `sim` and `cmd`, including JSON, `.gz` (decompressed) and testdata (dfa85e3dd1bdab878c43c5d64da7cee640d3c6b5). Re-cite or regenerate each finding. Add a line to `internal/repocheck/oldvllm_allow.tsv` only for a comparison kept on purpose, and its reason names the file:line (and test) that keeps it (a9a40e09b65c0bf8a26002ca224893083c990383, 3db6651d57647854c421a1a7a41a490c34bc640b).
 - Run a canary immediately: one `blis run` and one `blis replay` on the new release. If they do not run, that is the first thing to fix, not a follow-up.
 
 ### 2. Port, in small pieces
@@ -72,6 +77,8 @@ Group the checklist rows into about 4 to 6 **stages** in dependency order. For e
   - **Inert:** a changed item that does not affect timing or memory. It needs a passing inertness proof at the new commit (VLM-3, `engines/vllm/oracle/inertness/`) before it is labelled inert.
   - **Not delivered:** keep one list in the checklist for everything else. Each item has a clear reason (out of scope, or a gap and what it needs), checked against the code at the new commit. Decide the list again at each upgrade; never carry it over. Open one tracking issue per upgrade with the whole list. BLIS refuses each item by name when a scenario sets it, and the refusal cites that issue. Never ignore an item silently.
   - Double-check every decision: re-read the upstream code, then prove it with a test or a run.
+- **A rule that moves upstream.** When the release moves a scheduling rule to another component (at 3b3ffc97 the prefill cadence moved from the Scheduler into the engine core), find every BLIS guard that read the rule in its old place. `blis estimate`'s closed form and reduced form must decline the case for both loops, closed (`--concurrency`) and open (`--rate`) (3b9f70620b594a3fcf0cb05122b9c809ff844722, 95e6eaaafe45ff54c355feea3c8ec16c5b400120). Prove it: `blis estimate` and `blis run` on the same scenario give the same TTFT. A case that a form cannot price routes to a named open gap, for example `pd-lockstep-bursts` for a P/D closed loop with fixed output lengths (30352d1869e3d0b0eb903080cb9f110713ecc521).
+- **The byte gate runs on arm64 and amd64.** arm64 fuses `a + b*c` into one FMA and amd64 does not, so the last bit differs. Write `a + float64(b*c)` (design X6), and run the byte gate with `GOARCH=amd64` too, under Rosetta on a Mac (781c188b0b5b87da4e373e4a05c084a058b61d97).
 - Commit after every step. CI and the sample accuracy check run once per stage, not per step (step 3).
 
 ### 3. Check accuracy in tiers (the full dashboard is too slow to rerun per change)
@@ -108,6 +115,7 @@ Simulating is cheap and scoring is slow. So simulate first, and score only the p
 
 - Before and after, count answered and refused points per source, and group the refusals by reason (missing coefficients, missing drafter, unmodelled setting, missing model).
 - The report's demand section says which refusals the new commit can answer. Port those settings first. Report the change by reason. Coverage never drops.
+- The dashboard must read every setting the new pin models. In accuracy-dashboard's orchestrator/ingest/settings.py, each new `modelled` field that a measured run or a catalog recipe sets needs a `LOCATIONS` entry, a `VLLM_BLOCK_MOVES` move if vLLM nests it in a config block, and a `MODELLED_ONLY` entry, so older releases that refuse the key still score. Without them every such point is refused as `setting_differs`: 74 of 85 points (accuracy-dashboard PR 230, merged as aa8a0faaaf0b17280ebf4aaa7eee8e260916f6b7). Before the release, score the committed logs with the old and new ingest, and list the new `fields.json`'s modelled fields that have no location. File the rest (accuracy-dashboard#232).
 
 ### 5. Refit and catalog
 
@@ -120,6 +128,7 @@ Simulating is cheap and scoring is slow. So simulate first, and score only the p
   - scoring on held units only through the dashboard's gate job (D7).
   
   Keep the old coefficients if the refit is not better. The PR states both change classes and shows the two sets of tables apart.
+- **A coefficient that is not refit.** A coefficient re-keyed to new code that changed, with no measured point on it, is a transfer, not a calibration: `method: transferred`, `fitted: false`, `transferred_from` with the old CodeID, and a `transfer_rule` that names the changed functions (9cbe978fc3c15ee8ef42035f1f1aac80c140e8b4). When a method changes, update the registry validator's tables in the same commit (the fitted-count ratchet in `substrate/registry/validator/test_coefficient_properties.py`, and `test_host_overheads_code_keys.py`), then run `python -m pytest substrate/registry/validator`. Tests that need fetched curves run on CI only (6dadf49a440cb7b6a48f2ed670c3b1ee629bcddd). Name the old code by its CodeID, never by the old pin's commit, or the old-vLLM gate fails (c59ffab3d087bcecdd425c13ac76c7c7de9ab2f6).
 - Catalog: add the models the release newly supports and the dashboard measures. For each one, run phases 1, 2, 4 and 5 of the onboard-model skill (#2778) at the new pin. This upgrade moves the pin. Its Phase 3 asks for an explicit go-ahead before a refit; the refit stage of this skill is that go-ahead. Check FID-7 for each one (resident weights equal what upstream allocates; its CI check does not exist yet, so check it by hand).
 
 ### 6. PR and review
@@ -132,6 +141,7 @@ Simulating is cheap and scoring is slow. So simulate first, and score only the p
   - the coverage change by reason;
   - the refit tables (if a refit stage ran), apart from the port's tables, and the catalog evidence;
   - the cost table.
+- Commit messages, comments and PR bodies name an upstream pull request as "vLLM PR 72024". Never write the repository-qualified form, a bare `#N` (it links an inference-sim issue) or a vLLM URL: those make links and backlinks on the wrong project (bcb51416ed83d565d03367110fb31673b55ea2a1, c912262955741a3f21f413e523e00a5fca2226ee).
 - Self-review with `/blis-pr-review`. Check the invariant registry (`substrate/contracts/invariants/`) and the cost table. Fix what it finds.
 - Team review: a maintainer comments `@claude /auto-review` on the PR (#2784). It reviews again after each push or comment, until the PR is merged or closed. Answer every finding with a fix or with evidence. The team approves the code before Tier C, so Tier C runs once.
 - Then run Tier C (step 3), post its table, and get a reviewer's confirmation of it at the same head. Never merge.
