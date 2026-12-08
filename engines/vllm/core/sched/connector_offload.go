@@ -63,6 +63,9 @@ type StepOutput struct {
 	// the Mamba boundary-state blocks the KV cache manager hands off this step, by request in
 	// dict order. nil when no connector asked for them.
 	BoundaryStates []kv.BoundaryRequest
+	// Checkpoints are the block ids of mamba_prefill_checkpoints (scheduler.py:1843-1856, 1889@3b3ffc97):
+	// the detached Mamba prefill checkpoint blocks this step writes, which no request's block table holds.
+	Checkpoints []int
 }
 
 // BoundaryStateReader is a connector that stores the Mamba boundary states the KV cache manager
@@ -144,13 +147,14 @@ func (s *Scheduler) noteFinished(r *Request) {
 
 // buildConnectorMeta is the connector part of schedule() (scheduler.py:1820-1901): the step's
 // SchedulerOutput as yield_req_data reads it, handed to build_connector_meta.
-func (s *Scheduler) buildConnectorMeta(out *Output, running, admitted []*Request) {
+func (s *Scheduler) buildConnectorMeta(out *Output, running, admitted []*Request, checkpoints []int) {
 	mb, ok := s.connector.(MetaBuilder)
 	if !ok {
 		return
 	}
 	step := StepOutput{Scheduled: out.Scheduled, Order: out.Order, Preempted: out.Preempted}
 	step.BoundaryStates = s.KV.TakeBoundaryStateOffloads()
+	step.Checkpoints = checkpoints
 	step.Finished = append([]string(nil), s.finishedIDs...)
 	sort.Strings(step.Finished)
 	s.finishedIDs = nil

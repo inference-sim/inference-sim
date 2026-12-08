@@ -1143,6 +1143,12 @@ func (s *Scheduler) updateReqStates(step sched.StepOutput, full map[string]bool)
 			st.groups[gi].blockIDs = append(st.groups[gi].blockIDs, newBlocks[gi]...)
 		}
 	}
+	// The step's detached Mamba prefill checkpoints are written too (offloading/scheduler.py:1489-1491@3b3ffc97).
+	for _, id := range step.Checkpoints {
+		if id != 0 {
+			s.allocated[id] = true
+		}
+	}
 	if len(s.swa) == 0 || len(s.allocated) == 0 {
 		return
 	}

@@ -1059,16 +1059,21 @@ func (s *Scheduler) ScheduleThrottled(throttle bool) Output {
 	for _, r := range preempted {
 		out.Preempted = append(out.Preempted, r.ID)
 	}
-	if s.connector != nil {
-		s.buildConnectorMeta(&out, scheduledRunning, admitted)
-	}
-	out.SkipDrafts = !draftsNeeded // skip_drafts=not drafts_needed (sched/scheduler.py:2163@3b3ffc97)
 	// The detached Mamba prefill checkpoints run with this step: the first non-empty step at or
 	// after it gets seq schedSeq + 1, and its completion implies they have run
-	// (scheduler.py:1843-1854@3b3ffc97).
+	// (scheduler.py:1843-1854@3b3ffc97). schedule() takes them before build_connector_meta
+	// (:1900@3b3ffc97), whose SchedulerOutput carries them (mamba_prefill_checkpoints, :1889@3b3ffc97).
+	var ckptIDs []int
 	if ckpts := s.KV.TakeMambaPrefillCheckpoints(); len(ckpts) > 0 {
+		for _, b := range ckpts {
+			ckptIDs = append(ckptIDs, b.ID)
+		}
 		s.freeRetained(ckpts, s.schedSeq+1)
 	}
+	if s.connector != nil {
+		s.buildConnectorMeta(&out, scheduledRunning, admitted, ckptIDs)
+	}
+	out.SkipDrafts = !draftsNeeded // skip_drafts=not drafts_needed (sched/scheduler.py:2163@3b3ffc97)
 	// The fence advances only for steps that write KV (sched/scheduler.py:1926-1929@3b3ffc97).
 	if s.deferBlockFree && len(out.Scheduled) > 0 {
 		s.schedSeq++
