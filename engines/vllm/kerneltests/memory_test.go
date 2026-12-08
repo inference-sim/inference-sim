@@ -378,19 +378,19 @@ func TestEPLBReplicasAreCountedOnce(t *testing.T) {
 	}
 }
 
-// AN UNSTATED RECURRENT CACHE MODE IS WHAT THE ENGINE RUNS. The config default is "none"
-// (vllm/config/cache.py:190 at v0.31.0), but vLLM sets a hybrid model's mode to "align"
-// whenever prefix caching is on (vllm/model_executor/models/config.py:640-642), and prefix
-// caching is on by default (cache.py:142). The hook cannot tell a stated "none" from the
-// default, so a stated "none" runs as "align" too, and is reported in Resolved. So on
-// Nemotron-3-Ultra an unstated or stated-none mode must hold what "align" holds, and "none"
-// only once prefix caching is turned off.
-func TestAnUnstatedRecurrentCacheModeIsTheEnginesEffectiveDefault(t *testing.T) {
-	build := func(mode string, prefixCaching *bool) int64 {
+// A HYBRID MODEL'S RECURRENT STATE IS CACHED WHEN PREFIX CACHING IS ON. At 3b3ffc97 vLLM has no
+// mamba_cache_mode (vLLM 9a4930a797 removed it): a hybrid model's state is cached at block
+// boundaries when prefix caching is on, which it is by default (vllm/config/cache.py:271@3b3ffc97),
+// with mamba_block_size at block_size, and otherwise only the latest state is kept, the block at
+// max_model_len (MambaModelConfig, vllm/model_executor/models/config.py:1361-1368@3b3ffc97). A
+// stated mode does not start (the release's rule pack refuses it). So on Nemotron-3-Ultra prefix
+// caching on must hold more state a sequence than prefix caching off.
+func TestARecurrentStateIsCachedWhenPrefixCachingIsOn(t *testing.T) {
+	build := func(prefixCaching *bool) int64 {
 		t.Helper()
 		in := fixtureInputs(t, "nemotron3-ultra-h100-agg.yaml")
 		e := mustDecode(t, in.Deployment.Pools[0])
-		e.MambaCacheMode, e.EnablePrefixCaching = mode, prefixCaching
+		e.MambaCacheMode, e.EnablePrefixCaching = "", prefixCaching
 		setEngine(t, &in.Deployment.Pools[0], e)
 		k, err := newKernel(in)
 		if err != nil {
@@ -398,37 +398,15 @@ func TestAnUnstatedRecurrentCacheModeIsTheEnginesEffectiveDefault(t *testing.T) 
 		}
 		return k.SequenceFixedBytes()
 	}
-	off := false
-	align, none := build("align", nil), build("none", &off)
-	if align <= none {
-		t.Fatalf("align holds %d bytes per sequence against none's %d; the comparison needs "+
-			"them to differ", align, none)
+	on, off := true, false
+	unstated, cached, latest := build(nil), build(&on), build(&off)
+	if cached <= latest {
+		t.Errorf("prefix caching on holds %d bytes a sequence against %d off; the cached states "+
+			"must cost more than the latest alone", cached, latest)
 	}
-	if got := build("none", nil); got != align {
-		t.Errorf("a stated none with prefix caching on holds %d bytes, want align's %d: the "+
-			"engine overrides it", got, align)
-	}
-	in := fixtureInputs(t, "nemotron3-ultra-h100-agg.yaml")
-	editEngine(t, &in, func(e *engineconfig.Engine) { e.MambaCacheMode = "none" })
-	k, err := newKernel(in)
-	if err != nil {
-		t.Fatal(err)
-	}
-	reported := false
-	for _, o := range k.Resolved().Overrides {
-		reported = reported || (o.Field == "mamba_cache_mode" && o.Resolved == "align")
-	}
-	if !reported {
-		t.Errorf("a stated none run as align is not reported in Resolved: %+v",
-			k.Resolved().Overrides)
-	}
-	if got := build("", nil); got != align {
-		t.Errorf("an unstated mode with prefix caching on holds %d bytes, want align's %d",
-			got, align)
-	}
-	if got := build("", &off); got != none {
-		t.Errorf("an unstated mode with prefix caching off holds %d bytes, want none's %d",
-			got, none)
+	if unstated != cached {
+		t.Errorf("an unstated prefix caching holds %d bytes a sequence, want prefix caching on's %d",
+			unstated, cached)
 	}
 }
 
