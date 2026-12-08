@@ -139,6 +139,13 @@ type unboundBatch struct {
 
 type backoff struct{ wait, retryAt float64 }
 
+// fetchingReq is _FetchingRequest (p2p/manager.py:201-207@3b3ffc97): an unfinished consumer
+// request, kept for its lookups. pdFetchSubmitted survives the decoder's preemptions.
+type fetchingReq struct {
+	source           srcInfo
+	pdFetchSubmitted bool
+}
+
 // P2PTier is P2PSecondaryTierManager (p2p/manager.py:212-1127): KV shared between instances. Each
 // remote peer has one session carrying both directions. A P/D decoder's lookups HIT at once and
 // its promotion fetches from the prefiller, whose stores are parked until that fetch binds them; a
@@ -165,8 +172,11 @@ type P2PTier struct {
 	reapedStores     omap[string, float64]
 	finished         []JobResult
 	failedReqIDs     map[string]bool
-	failedServeCtxs  []*ReqContext
-	reaped           []*p2pSession
+	// fetching is _fetching (:426-429@3b3ffc97): req_id → the consumer request, from
+	// on_new_request until on_request_finished.
+	fetching        map[string]*fetchingReq
+	failedServeCtxs []*ReqContext
+	reaped          []*p2pSession
 	// retained is _retained (p2p/manager.py:438-441@3b3ffc97): transfer id → the transfers of
 	// reaped sessions that may still be writing; see pollRetained.
 	retained             omap[int, retainedXfer]
@@ -205,7 +215,7 @@ func NewP2PTier(cfg P2PConfig, control P2PControl, data P2PData) *P2PTier {
 		panic("tiering: a p2p tier needs the virtual clock (P2PConfig.Now)")
 	}
 	return &P2PTier{cfg: cfg, now: cfg.Now, data: data, control: control, dataPlaneFaults: map[string]int{},
-		failedReqIDs: map[string]bool{}}
+		failedReqIDs: map[string]bool{}, fetching: map[string]*fetchingReq{}}
 }
 
 func (t *P2PTier) Type() string           { return "p2p" }
@@ -217,18 +227,36 @@ func (t *P2PTier) Backpressure() Detector { return nil }  // refused for p2p (:2
 func (t *P2PTier) OffThreadPolling() bool { return true } // :230
 func (t *P2PTier) TakeEvents() []Event    { return nil }
 
-// HasPendingWork is has_pending_work (:647-653): always, so the engine keeps polling the peers.
-func (t *P2PTier) HasPendingWork() bool { return true }
+// HasPendingWork is has_pending_work (p2p/manager.py:743-752@3b3ffc97): peer-originated work,
+// not idle polling. The manager never asks it while the tier is polled off-thread
+// (manager.py:1744-1750@3b3ffc97).
+func (t *P2PTier) HasPendingWork() bool {
+	if len(t.finished) > 0 || len(t.failedServeCtxs) > 0 || t.unboundStores.len() > 0 {
+		return true
+	}
+	for _, s := range t.sessions.values() {
+		if s.hasPendingWork() {
+			return true
+		}
+	}
+	return false
+}
 
-// Lookup is lookup (:408-435): MISS for a request that is no consumer or has failed; a symmetric
-// consumer's probe RETRYs until the peer answers; a P/D decoder HITs at once.
+// Lookup is lookup (p2p/manager.py:447-480@3b3ffc97): MISS for a request that is no open
+// consumer or has failed; a symmetric consumer's probe RETRYs until the peer answers; a P/D
+// decoder HITs until its fetch is submitted. vLLM's _request_is_ready gate (:449) always passes:
+// every port tier is ready once built (async_init off).
 func (t *P2PTier) Lookup(k Key, c *ReqContext) Lookup {
-	src := parseSource(c.Params)
-	if src == nil || t.failedReqIDs[src.kvID] {
+	req, ok := t.fetching[c.ReqID]
+	if !ok {
+		return Miss
+	}
+	src := req.source
+	if t.failedReqIDs[src.kvID] {
 		return Miss
 	}
 	if src.probe {
-		// Until the peer acks the handshake, prefill locally (8b286ac2b4 #64501).
+		// Until the peer acks the handshake, prefill locally (8b286ac2b4, vLLM PR 64501).
 		s, ok := t.sessions.get(src.peer)
 		if !ok || !s.sendReady {
 			return Miss
@@ -241,13 +269,21 @@ func (t *P2PTier) Lookup(k Key, c *ReqContext) Lookup {
 		}
 		return Retry
 	}
+	// P/D stores bind to round 0: a later fetch, after a preemption or a partial promotion,
+	// could not be supplied (:476-479).
+	if req.pdFetchSubmitted {
+		return Miss
+	}
 	return Hit
 }
 
-// OnNewRequest is on_new_request (:437-463): a consumer opens its session to the producer, and a
-// producer for a remote decoder with an id asks for REQUEST_LEVEL.
+// OnNewRequest is on_new_request (p2p/manager.py:482-516@3b3ffc97): a consumer is kept for its
+// lookups and opens its session to the producer, and a producer for a remote decoder with an id
+// asks for REQUEST_LEVEL. The not-ready branch (:501-506, _skipped_prefill_ids) is unreachable:
+// every port tier is ready once built.
 func (t *P2PTier) OnNewRequest(c *ReqContext) TierRequest {
 	if src := parseSource(c.Params); src != nil {
+		t.fetching[c.ReqID] = &fetchingReq{source: *src}
 		if t.getOrCreateSession(src.peer) == nil {
 			t.failedReqIDs[src.kvID] = true
 		}
@@ -256,34 +292,49 @@ func (t *P2PTier) OnNewRequest(c *ReqContext) TierRequest {
 	if dst != nil && dst.kvID != "" {
 		return TierRequest{Policy: RequestLevel, ReceivesStores: true}
 	}
-	// A request without a remote decoder has no destination for its stored chunks
-	// (p2p/manager.py:482-516@3b3ffc97).
+	// A request without a remote decoder has no destination for its stored chunks.
 	return TierRequest{Policy: ChunkLevel, ReceivesStores: dst != nil}
 }
 
 var _ Tier = (*P2PTier)(nil)
 
-// OnRequestFinished is on_request_finished (:465-500).
+// OnRequestFinished is on_request_finished (p2p/manager.py:518-579@3b3ffc97). Each role finishes
+// on its own session: the consumer role on the producer's session, where a P/D consumer that
+// submitted no fetch also sends the terminal fetch that releases the prefiller's parked stores;
+// the producer role on the session its id is bound to, unless that is the same session and id.
 func (t *P2PTier) OnRequestFinished(c *ReqContext) {
+	req := t.fetching[c.ReqID]
+	delete(t.fetching, c.ReqID)
 	src, dst := parseSource(c.Params), parseDest(c.Params)
-	id := ""
+	srcID, dstID := "", ""
 	if src != nil {
-		id = src.kvID
-	} else if dst != nil {
-		id = dst.kvID
+		srcID = src.kvID
 	}
-	if id == "" {
+	if dst != nil {
+		dstID = dst.kvID
+	}
+	if srcID == "" && dstID == "" {
 		return
 	}
-	delete(t.failedReqIDs, id)
+	if srcID != "" {
+		delete(t.failedReqIDs, srcID)
+	}
+	if dstID != "" && dstID != srcID {
+		delete(t.failedReqIDs, dstID)
+	}
+	var srcSession *p2pSession
 	if src != nil {
 		if s, ok := t.sessions.get(src.peer); ok {
-			s.finishRequest(id, false)
+			srcSession = s
+			// A submitted P/D fetch closes its own round; symmetric consumers send their terminal
+			// in the client's finish.
+			s.finishRequest(srcID, !src.probe && (req == nil || !req.pdFetchSubmitted))
 		}
-		return
 	}
-	if s, ok := t.kvToSession.pop(id); ok {
-		s.finishRequest(id, false)
+	if dstID != "" {
+		if s, ok := t.kvToSession.pop(dstID); ok && (s != srcSession || dstID != srcID) {
+			s.finishRequest(dstID, false)
+		}
 	}
 }
 
@@ -337,6 +388,9 @@ func (t *P2PTier) SubmitLoad(j *TransferJob) {
 		return
 	}
 	s.requestBlocks(j.ID, src.kvID, j.Keys, j.ChunkIDs)
+	if req, ok := t.fetching[j.Req.ReqID]; ok && !src.probe {
+		req.pdFetchSubmitted = true // :728-730
+	}
 }
 
 // FinishedJobs is get_finished_jobs (:636-645): one polling sweep, then what has accumulated.
@@ -703,6 +757,17 @@ func (t *P2PTier) pollOnce(draining bool) {
 			continue
 		}
 		for _, id := range r.fetchIDs {
+			if r.terminalFetchIDs[id] {
+				// A terminal fetch (no block indexes): the consumer needs none of this id's blocks,
+				// so its later stores fail rather than park (p2p/manager.py:1275-1282@3b3ffc97).
+				t.reapedStores.set(id, t.now())
+				t.kvToSession.pop(id)
+				b, _ := t.unboundStores.pop(id)
+				for _, x := range b {
+					t.finished = append(t.finished, JobResult{ID: x.job})
+				}
+				continue
+			}
 			if t.reapedStores.has(id) {
 				// A fetch for a reaped id is answered at once with a failure, and the id stays
 				// unbound (:1042-1059).

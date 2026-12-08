@@ -34,6 +34,8 @@ type drainPeers struct {
 	net                *tiering.P2PNetwork
 	consumer, producer *tiering.P2PTier
 	cctl, pctl         *hookControl
+	// csent records what the consumer sends on the connections it opens.
+	csent *sentControl
 }
 
 func newDrainPeers() *drainPeers {
@@ -42,7 +44,11 @@ func newDrainPeers() *drainPeers {
 	net := tiering.NewP2PNetwork()
 	d := &drainPeers{now: &now, net: net}
 	build := func(id string) (*tiering.P2PTier, *hookControl) {
-		ctl := &hookControl{P2PControl: net.Control(id)}
+		sc := &sentControl{P2PControl: net.Control(id)}
+		if id == "A:1" {
+			d.csent = sc
+		}
+		ctl := &hookControl{P2PControl: sc}
 		return tiering.NewP2PTier(tiering.P2PConfig{Now: clock, LocalID: id, BlockBytes: 4096}, ctl,
 			net.Data(id, 8, 4096, "fp")), ctl
 	}
