@@ -46,8 +46,12 @@ on:
   # are cancelled, costs one review and the review has the CI result in hand.
   # `edited`: a new base changes the reviewed diff, and a new title or body can change what the PR
   # claims or closes, so either is re-checked (state.decide).
+  # `ready_for_review`: CI does not run again when a draft is made ready (#2900), so this event
+  # wakes the loop instead. triage decides from the PR's state, as on workflow_run: a head with a
+  # finished CI run is handled now; a head whose CI is running, or that ci-retarget.yml dispatched
+  # CI for, is handled when that run completes.
   pull_request_target:
-    types: [reopened, closed, edited]
+    types: [reopened, closed, edited, ready_for_review]
   workflow_run:
     workflows: [CI, Auto Review Relay]
     types: [completed]

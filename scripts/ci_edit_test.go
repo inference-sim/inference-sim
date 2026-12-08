@@ -3,6 +3,7 @@ package scripts_test
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -19,7 +20,13 @@ import (
 // private-names.yml and golden-change.yml do not run on an edit either, and none of the four
 // reads the title or the body.
 
-type ghEvent struct{ action string }
+// headRepo is the head repository of the pull request (empty: this repository); baseChanged
+// says whether an edit changed the base.
+type ghEvent struct {
+	action      string
+	headRepo    string
+	baseChanged bool
+}
 
 var (
 	eventPush = ghEvent{action: "synchronize"}
@@ -46,7 +53,8 @@ func readWf(t *testing.T, text string) wfFile {
 }
 
 // evalExpr evaluates the ${{ }} expressions of s for the event, over the few names the workflows
-// use here: github.event.action, github.event.pull_request.number,
+// use here: github.event.action, github.event.pull_request.number, github.repository,
+// github.event.pull_request.head.repo.full_name, github.event.changes.base,
 // github.ref, always(), strings, ==, !=, &&, ||, ! and parentheses.
 func evalExpr(t *testing.T, s string, ev ghEvent) string {
 	t.Helper()
@@ -150,6 +158,18 @@ func (p *editExprParser) unary() string {
 		return p.ev.action
 	case "github.event.pull_request.number":
 		return "7"
+	case "github.repository":
+		return "inference-sim/inference-sim"
+	case "github.event.pull_request.head.repo.full_name":
+		if p.ev.headRepo != "" {
+			return p.ev.headRepo
+		}
+		return "inference-sim/inference-sim"
+	case "github.event.changes.base":
+		if p.ev.baseChanged {
+			return "{ref: {from: main}}"
+		}
+		return ""
 	case "github.ref":
 		return "refs/pull/7/merge"
 	case "github.event_name":
@@ -251,7 +271,7 @@ func TestAnEditOfThePullRequestTextStartsNoCIRun(t *testing.T) {
 		}
 	}
 	t.Run("ci.yml runs on an edit", func(t *testing.T) {
-		has(t, mutate("ci.yml", "types: [opened, synchronize, reopened, ready_for_review]", "types: [opened, edited, synchronize, reopened, ready_for_review]"), "runs for an edited pull request")
+		has(t, mutate("ci.yml", "types: [opened, synchronize, reopened]", "types: [opened, edited, synchronize, reopened]"), "runs for an edited pull request")
 	})
 	t.Run("a required check changes its name on an edit", func(t *testing.T) {
 		has(t, mutate("ci.yml", `name: "lint"`, `name: "lint${{ github.event.action == 'edited' && ' (edit)' || '' }}"`), "job lint has a name that depends on the event")
@@ -268,4 +288,190 @@ func TestAnEditOfThePullRequestTextStartsNoCIRun(t *testing.T) {
 	t.Run("blis.yml runs on a schedule", func(t *testing.T) {
 		has(t, mutate("blis.yml", "  pull_request:\n", "  schedule:\n    - cron: \"17 5 * * *\"\n  pull_request:\n"), "blis.yml: runs on a schedule")
 	})
+}
+
+// Marking a draft ready reruns no CI on a head that already has a green run (#2900). ci.yml does
+// not run on ready_for_review: its run would be the newest on the head and repeat the draft's.
+// ci-retarget.yml dispatches ci.yml on the head branch only when the newest CI run there did not
+// pass, so no all-skipped run ever hides a green one (#2261). auto-review.yml wakes on ready itself
+// (pull_request_target), since no CI run's completion wakes it any more.
+
+func onTypes(t *testing.T, text, event string) []any {
+	t.Helper()
+	var w struct {
+		On map[string]any `yaml:"on"`
+	}
+	if err := yaml.Unmarshal([]byte(text), &w); err != nil {
+		t.Fatal(err)
+	}
+	ev, _ := w.On[event].(map[string]any)
+	types, _ := ev["types"].([]any)
+	return types
+}
+
+func readyFiles(t *testing.T) map[string]string {
+	t.Helper()
+	m := map[string]string{}
+	for _, f := range []string{"ci.yml", "ci-retarget.yml", "auto-review.yml"} {
+		b, err := os.ReadFile(filepath.Join("..", ".github", "workflows", f))
+		if err != nil {
+			t.Fatal(err)
+		}
+		m[f] = string(b)
+	}
+	return m
+}
+
+func readyFindings(t *testing.T, files map[string]string) []string {
+	t.Helper()
+	var bad []string
+	if slices.Contains(onTypes(t, files["ci.yml"], "pull_request"), any("ready_for_review")) {
+		bad = append(bad, "ci.yml: runs for a draft made ready, which repeats the draft's run on the same head (#2900)")
+	}
+	if !slices.Contains(onTypes(t, files["ci-retarget.yml"], "pull_request"), any("ready_for_review")) {
+		bad = append(bad, "ci-retarget.yml: does not run for a draft made ready, so a head with no green run gets no CI")
+	}
+	if !slices.Contains(onTypes(t, files["auto-review.yml"], "pull_request_target"), any("ready_for_review")) {
+		bad = append(bad, "auto-review.yml: does not wake on ready_for_review, so a draft made ready waits for a CI run that never comes")
+	}
+	job := readWf(t, files["ci-retarget.yml"]).Jobs["dispatch-ci"]
+	for _, c := range []struct {
+		ev   ghEvent
+		want bool
+		what string
+	}{
+		{ghEvent{action: "ready_for_review"}, true, "a draft made ready"},
+		{ghEvent{action: "edited", baseChanged: true}, true, "a retarget"},
+		{ghEvent{action: "edited"}, false, "an edit of the title or body"},
+		{ghEvent{action: "ready_for_review", headRepo: "someone/fork"}, false, "a fork's draft made ready"},
+		{ghEvent{action: "edited", baseChanged: true, headRepo: "someone/fork"}, false, "a fork's retarget"},
+	} {
+		if got := editTruthy(evalExpr(t, job.If, c.ev)); got != c.want {
+			bad = append(bad, fmt.Sprintf("ci-retarget.yml: dispatch-ci runs=%v for %s, want %v", got, c.what, c.want))
+		}
+	}
+	return bad
+}
+
+func TestADraftMadeReadyRerunsNoGreenCI(t *testing.T) {
+	files := readyFiles(t)
+	if bad := readyFindings(t, files); len(bad) > 0 {
+		t.Fatalf("findings:\n%s", strings.Join(bad, "\n"))
+	}
+	mutate := func(file, old, new string) map[string]string {
+		m := map[string]string{}
+		for k, v := range files {
+			m[k] = v
+		}
+		if !strings.Contains(m[file], old) {
+			t.Fatalf("%s: %q not found", file, old)
+		}
+		m[file] = strings.Replace(m[file], old, new, 1)
+		return m
+	}
+	has := func(t *testing.T, m map[string]string, want string) {
+		t.Helper()
+		if got := strings.Join(readyFindings(t, m), "\n"); !strings.Contains(got, want) {
+			t.Errorf("no finding contains %q; got:\n%s", want, got)
+		}
+	}
+	t.Run("ci.yml runs on ready", func(t *testing.T) {
+		has(t, mutate("ci.yml", "types: [opened, synchronize, reopened]", "types: [opened, synchronize, reopened, ready_for_review]"), "ci.yml: runs for a draft made ready")
+	})
+	t.Run("ci-retarget.yml ignores ready", func(t *testing.T) {
+		has(t, mutate("ci-retarget.yml", "types: [edited, ready_for_review]", "types: [edited]"), "ci-retarget.yml: does not run for a draft made ready")
+	})
+	t.Run("auto-review.yml ignores ready", func(t *testing.T) {
+		has(t, mutate("auto-review.yml", "types: [reopened, closed, edited, ready_for_review]", "types: [reopened, closed, edited]"), "auto-review.yml: does not wake on ready_for_review")
+	})
+	t.Run("the dispatch runs for a fork", func(t *testing.T) {
+		has(t, mutate("ci-retarget.yml", " && github.event.pull_request.head.repo.full_name == github.repository", ""), "a fork's draft made ready, want false")
+	})
+}
+
+// dispatchScript runs the dispatch step of ci-retarget.yml with a fake gh that answers the CI runs
+// on the head and the PR's current head, and reports whether it dispatched ci.yml.
+func dispatchScript(t *testing.T, action, runs, tip string) (bool, string) {
+	t.Helper()
+	needJQ(t)
+	var w struct {
+		Jobs map[string]struct {
+			Steps []struct {
+				Name string `yaml:"name"`
+				Run  string `yaml:"run"`
+			} `yaml:"steps"`
+		} `yaml:"jobs"`
+	}
+	b, err := os.ReadFile(filepath.Join("..", ".github", "workflows", "ci-retarget.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := yaml.Unmarshal(b, &w); err != nil {
+		t.Fatal(err)
+	}
+	steps := w.Jobs["dispatch-ci"].Steps
+	if len(steps) != 1 || steps[0].Run == "" {
+		t.Fatalf("dispatch-ci has %d steps, want one run step", len(steps))
+	}
+	dir := t.TempDir()
+	fake := `#!/bin/bash
+echo "$*" >> "$FAKE_DIR/calls"
+case "$*" in
+  "api "*"/actions/workflows/ci.yml/runs?head_sha=$HEAD_SHA&"*) echo "{\"workflow_runs\": $FAKE_RUNS}";;
+  "api "*"/pulls/$PR") echo "{\"head\": {\"sha\": \"$FAKE_TIP\"}}";;
+  "workflow run ci.yml --repo inference-sim/inference-sim --ref feat/x") echo;;
+  *) echo "unexpected gh call: $*" >&2; exit 1;;
+esac
+`
+	if err := os.WriteFile(filepath.Join(dir, "gh"), []byte(fake), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("bash", "-c", steps[0].Run)
+	cmd.Env = append(os.Environ(), "PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"),
+		"FAKE_DIR="+dir, "FAKE_RUNS="+runs, "FAKE_TIP="+tip, "GH_TOKEN=x",
+		"GITHUB_REPOSITORY=inference-sim/inference-sim", "ACTION="+action, "PR=7",
+		"HEAD_REF=feat/x", "HEAD_SHA=h1")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("the dispatch step failed: %v\n%s", err, out)
+	}
+	calls, _ := os.ReadFile(filepath.Join(dir, "calls"))
+	return strings.Contains(string(calls), "workflow run ci.yml"), string(out)
+}
+
+func TestReadyDispatchesCIOnlyWithoutAGreenRun(t *testing.T) {
+	run := func(id int, status, conclusion, started string) string {
+		c := "null"
+		if conclusion != "" {
+			c = `"` + conclusion + `"`
+		}
+		return fmt.Sprintf(`{"id": %d, "status": %q, "conclusion": %s, "created_at": "2026-12-01T00:00:00Z", "run_started_at": %q}`,
+			id, status, c, started)
+	}
+	green := run(1, "completed", "success", "2026-12-01T01:00:00Z")
+	for _, c := range []struct {
+		name, action, runs, tip string
+		want                    bool
+	}{
+		{"green head", "ready_for_review", "[" + green + "]", "h1", false},
+		{"no run on the head", "ready_for_review", "[]", "h1", true},
+		{"newest run cancelled after a green one", "ready_for_review",
+			"[" + green + "," + run(2, "completed", "cancelled", "2026-12-01T02:00:00Z") + "]", "h1", true},
+		{"newest run failed", "ready_for_review", "[" + run(2, "completed", "failure", "2026-12-01T02:00:00Z") + "]", "h1", true},
+		{"a green re-run of a failed run", "ready_for_review",
+			"[" + run(3, "completed", "failure", "2026-12-01T02:00:00Z") + "," + run(2, "completed", "success", "2026-12-01T03:00:00Z") + "]", "h1", false},
+		{"run in progress", "ready_for_review", "[" + run(2, "in_progress", "", "2026-12-01T02:00:00Z") + "]", "h1", false},
+		{"queued after a failed run", "ready_for_review",
+			"[" + run(2, "completed", "failure", "2026-12-01T02:00:00Z") + "," + run(3, "queued", "", "2026-12-01T03:00:00Z") + "]", "h1", false},
+		{"head moved after ready", "ready_for_review", "[]", "h2", false},
+		{"retarget with a green run", "edited", "[" + green + "]", "h1", true},
+		{"retarget after a push", "edited", "[" + green + "]", "h2", false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			got, out := dispatchScript(t, c.action, c.runs, c.tip)
+			if got != c.want {
+				t.Errorf("dispatched=%v, want %v\n%s", got, c.want, out)
+			}
+		})
+	}
 }

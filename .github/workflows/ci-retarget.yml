@@ -7,24 +7,62 @@ name: CI on retarget
 # a run made after the retarget, not one made against the old base. An edit of the title or body
 # does nothing here.
 #
+# Marking a draft ready (`ready_for_review`) does not start ci.yml either (#2900): the draft's own
+# run is on the same commit. This workflow dispatches ci.yml for it only when the newest CI run on
+# the head did not pass (it failed, was cancelled, or there is none). A head whose newest run passed
+# or is still running gets no new run, and auto-review.yml reviews it from its pull_request_target
+# trigger. No all-skipped CI run is ever made, so the green run stays the newest (#2261).
+#
+# Either way, nothing is dispatched once the head branch has moved past the event's commit: that
+# push started its own CI run.
+#
 # A pull request from a fork cannot be dispatched on (the branch is not in this repository, and the
-# token is read-only): push a commit, or close and reopen the pull request, to run CI after its retarget.
+# token is read-only): push a commit, or close and reopen the pull request, to run CI after its
+# retarget, or after it is made ready when its draft run did not pass.
 on:
   pull_request:
     branches: [main, 'feature/**', llm-d-r]
-    types: [edited]
+    types: [edited, ready_for_review]
 
 permissions:
   actions: write
+  pull-requests: read
 
 jobs:
   dispatch-ci:
-    if: ${{ github.event.changes.base && github.event.pull_request.head.repo.full_name == github.repository }}
+    if: ${{ (github.event.changes.base || github.event.action == 'ready_for_review') && github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: Dispatch ci.yml on the head branch
         env:
           GH_TOKEN: ${{ github.token }}
+          ACTION: ${{ github.event.action }}
+          PR: ${{ github.event.pull_request.number }}
           HEAD_REF: ${{ github.event.pull_request.head.ref }}
-        run: gh workflow run ci.yml --repo "$GITHUB_REPOSITORY" --ref "$HEAD_REF"
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          if [[ "$ACTION" == ready_for_review ]]; then
+            # The newest CI run on the head (a re-run counts from when it started): the ruleset
+            # reads the newest check run of each required name.
+            newest=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$HEAD_SHA&per_page=100" \
+              | jq -r '(.workflow_runs | max_by(.run_started_at // .created_at)) // {} | "\(.id // "-") \(.status // "none") \(.conclusion // "-")"')
+            read -r run status conclusion <<< "$newest"
+            echo "newest CI run on ${HEAD_SHA:0:7}: $run $status $conclusion"
+            if [[ "$status" == completed && "$conclusion" == success ]]; then
+              echo "CI already passed on this head; no new run"
+              exit 0
+            fi
+            if [[ "$status" != completed && "$status" != none ]]; then
+              echo "CI is still running on this head; its result stands"
+              exit 0
+            fi
+          fi
+          tip=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" | jq -r .head.sha)
+          if [[ "$tip" != "$HEAD_SHA" ]]; then
+            echo "the head moved to ${tip:0:7}; its push started CI"
+            exit 0
+          fi
+          gh workflow run ci.yml --repo "$GITHUB_REPOSITORY" --ref "$HEAD_REF"
+          echo "dispatched ci.yml on $HEAD_REF"
