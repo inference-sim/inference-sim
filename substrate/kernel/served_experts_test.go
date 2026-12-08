@@ -95,7 +95,9 @@ func TestServedExpertsWithoutAScaleArePriced(t *testing.T) {
 		k = newKernel(t, in)
 	}()
 	scaled := newKernel(t, planCase(t, d, "ergo-bf16", "gb200-nvl72", 1, layout,
-		func(l *plan.Lowered) { l.Plan.MoE.ServedExperts = plan.ServedFormat{DType: "fp8", ScaleElements: 32, ScaleBytes: 1} }))
+		func(l *plan.Lowered) {
+			l.Plan.MoE.ServedExperts = plan.ServedFormat{DType: "fp8", ScaleElements: 32, ScaleBytes: 1}
+		}))
 	if pricesOf(k) == pricesOf(scaled) {
 		t.Error("the unscaled format is priced as the block-scaled one")
 	}
