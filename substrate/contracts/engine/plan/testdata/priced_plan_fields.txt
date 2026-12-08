@@ -122,3 +122,8 @@ PoolPlan.SparsePrefillHeadPad # kernel: TestTheSparsePrefillHeadPadMovesTheStepP
 PoolPlan.PrefillSmallKernelPasses # kernel: TestTheSmallKernelPassesAreTheEnginesWholeCountLessWhatTheGraphPrices
 HeadPad.Below # kernel: TestTheSparsePrefillHeadPadMovesTheStepPrice
 HeadPad.Heads # kernel: TestTheSparsePrefillHeadPadMovesTheStepPrice
+CacheFormat.SlidingWindowElementBytes # kernel: TestErgosServedFormatsMoveAPrice
+MoEPlan.ServedExperts # kernel: TestErgosServedFormatsMoveAPrice
+ServedFormat.DType # kernel: TestErgosServedFormatsMoveAPrice
+ServedFormat.ScaleBytes # kernel: TestErgosServedFormatsMoveAPrice
+ServedFormat.ScaleElements # kernel: TestErgosServedFormatsMoveAPrice

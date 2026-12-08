@@ -267,3 +267,40 @@ func TestUnequalPagesAreUnifiedAgainstTheEnginesBlockSize(t *testing.T) {
 		}
 	}
 }
+
+// A pipeline rank's page sizes the model's block of every layer with the layers that state their
+// dtype at their own width: MiniMax-M3's indexer caches state theirs, and a rank holding more of
+// them than its share of the other layers must not count them at the cache dtype. The model's
+// page then derives the rank's own page back, and the pool sizes each stage.
+func TestTheModelPageCountsStatedLayersAtTheirOwnWidth(t *testing.T) {
+	runs := []KVLayerRun{
+		{Count: 3, Spec: "full", NumKVHeads: 2, HeadSize: 128},
+		{Count: 3, Spec: "indexer", NumKVHeads: 1, HeadSize: 132, ElemBytes: 1},
+		{Count: 5, Spec: "full", NumKVHeads: 2, HeadSize: 128},
+	}
+	const block, elem = 16, 2
+	// One block of a layer at one byte an element, as deriveElemBytes counts it.
+	full, idx := int64(block*2*2*128), int64(block*132)
+	stages := [][2]int{{0, 6}, {6, 11}}
+	page := func(fulls, indexers int64) int64 { return fulls*full*elem + indexers*idx }
+	want := page(8, 3)
+	for s, kernel := range []int64{page(3, 3), page(5, 0)} {
+		got, err := KVModelPageBytes(runs, stages[s], block, kernel)
+		if err != nil || got != want {
+			t.Errorf("stage %d's page %d: the model's page is %d (%v), want %d", s, kernel, got, err, want)
+		}
+	}
+	per, err := KVStagePoolBytesPerBlock(runs, stages, false, block, want)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if per[0] <= 0 || per[1] <= 0 {
+		t.Errorf("stage pools %v: each stage holds KV layers", per)
+	}
+	if !StatesElemBytes(runs) || StatesElemBytes(runs[:1]) {
+		t.Error("StatesElemBytes: the indexer runs state their element size, the full runs do not")
+	}
+	if _, err := KVModelPageBytes(runs, stages[0], block, page(3, 3)+1); err == nil {
+		t.Error("a stage page that is no whole number of bytes an element was accepted")
+	}
+}

@@ -137,7 +137,7 @@ func TestKernelProvenance_IsEmptyNotAbsentWithoutAKernel(t *testing.T) {
 
 // The Result's engine report carries, per pool, a prefix_cache block: each pool's prefix-hit resolution as the engine model
 // gives it (build.PrefixHitOf), --swa-bounded-replay included: DeepSeek-V4.1's bounded replay on
-// by vLLM v0.31.0's default (a replay window), and off by the flag (the window group instead).
+// by the pin's default (vllm/config/cache.py:376@3b3ffc97, a replay window), and off by the flag (the window group instead).
 func TestResult_PrefixCacheIsTheModelsResolution(t *testing.T) {
 	_, catalog, registry := kernelRepos(t)
 	m, err := kernelmodel.Open(dsparkScenario, reposOf(pdScenarios, catalog, registry))
@@ -154,7 +154,7 @@ func TestResult_PrefixCacheIsTheModelsResolution(t *testing.T) {
 		model     *kernelmodel.Model
 		from      string
 	}{
-		{"the scenario as stated", pdScenarios, m, "v0.31.0 default"},
+		{"the scenario as stated", pdScenarios, m, "the default (vllm/config/cache.py:376@3b3ffc97)"},
 		{"swa_bounded_replay: false", offDir, mOff, "engine.swa_bounded_replay"},
 	} {
 		args := []string{"run", "--scenarios", c.dir, "--scenario", dsparkScenario,

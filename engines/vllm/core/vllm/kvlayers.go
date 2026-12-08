@@ -225,6 +225,79 @@ func statesBytes(layers []kv.Layer) bool {
 	return slices.ContainsFunc(layers, func(l kv.Layer) bool { return l.Spec != kv.LayerMamba && l.StateBytes > 0 })
 }
 
+// StatesElemBytes is whether a layer other than a Mamba one states its element size while no
+// layer states its packed state's bytes: the layers whose element sizes deriveElemBytes takes as
+// stated and derives the rest around.
+func StatesElemBytes(runs []KVLayerRun) bool {
+	stated, packed := false, false
+	for _, r := range runs {
+		if r.Spec == "mamba" {
+			continue
+		}
+		stated = stated || r.ElemBytes > 0
+		packed = packed || r.StateBytes > 0
+	}
+	return stated && !packed
+}
+
+// KVModelPageBytes is the bytes one block of every KV layer of the model takes (the
+// kernelPerBlock KVStagePoolBytesPerBlock reads), from stagePage, the bytes one block of the
+// layers in span (one pipeline stage's [lo, hi) of KVLayers' layers) takes. A layer that states
+// its element size (MiniMax-M3's indexer cache, at the indexer's dtype) takes its own bytes in
+// both; every other layer is at the one cache dtype, so the stage's bytes left after its stated
+// layers, over its other elements, is the bytes an element. Scaling the stage's whole page by
+// elements instead counts a stated layer at the cache dtype's width, which is wrong wherever the
+// stages hold stated layers out of proportion to the others. A model whose layers state their
+// packed state (statesBytes) derives nothing from it.
+func KVModelPageBytes(runs []KVLayerRun, span [2]int, blockSize int, stagePage int64) (int64, error) {
+	layers, err := KVLayers(runs)
+	if err != nil {
+		return 0, err
+	}
+	if span[0] < 0 || span[1] > len(layers) || span[0] >= span[1] {
+		return 0, fmt.Errorf("vllm: kv_layers: a stage holds layers [%d, %d) of %d", span[0], span[1], len(layers))
+	}
+	var statedAll, elemsAll, statedStage, elemsStage int64
+	for i, l := range layers {
+		if l.Spec == kv.LayerMamba {
+			continue
+		}
+		bytes := l.ElemBytes
+		l.BlockSize, l.ElemBytes = blockSize, max(l.ElemBytes, 1)
+		one, err := kv.PoolBytesPerBlock([]kv.Layer{l}, kv.GroupOptions{}, blockSize)
+		if err != nil {
+			return 0, fmt.Errorf("vllm: kv_layers: %w", err)
+		}
+		in := i >= span[0] && i < span[1]
+		switch {
+		case bytes > 0:
+			statedAll += one
+			if in {
+				statedStage += one
+			}
+		default:
+			elemsAll += one
+			if in {
+				elemsStage += one
+			}
+		}
+	}
+	if statesBytes(layers) || elemsAll == 0 {
+		return statedAll, nil
+	}
+	if elemsStage == 0 {
+		return 0, fmt.Errorf("vllm: kv_layers: the stage of layers [%d, %d) holds only layers stating their dtype, "+
+			"so its %d bytes a block size no other layer's element", span[0], span[1], stagePage)
+	}
+	rest := stagePage - statedStage
+	if rest <= 0 || rest%elemsStage != 0 {
+		return 0, fmt.Errorf("vllm: kv_layers: the stage's %d bytes a block, less the %d its layers stating their dtype "+
+			"take, are not a whole number of bytes for each of its other layers' %d elements a block",
+			stagePage, statedStage, elemsStage)
+	}
+	return statedAll + rest/elemsStage*elemsAll, nil
+}
+
 // deriveElemBytes gives every layer that states no element size the bytes kernelPerBlock leaves
 // after the layers that state one, split evenly over their elements (KVPoolBlocks). With no
 // layer stating one, each layer takes kernelPerBlock over every layer's elements, as before.
