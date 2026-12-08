@@ -2531,10 +2531,14 @@ func dsv41IndexerGatherFactor(maxModelLen int) int {
 //     (nvidia/dspark.py:134-138@3b3ffc97);
 //   - the candidate-block buffer, where a layer publishes candidates (deepseek_v41/nvidia/model.py:949-959@3b3ffc97);
 //   - the drafter's hidden-state buffer, max_num_batched_tokens x hc_mult x hidden_size in
-//     the model dtype, whenever the deployment speculates (nvidia/model.py:1151-1159@3b3ffc97).
-//     KNOWN over-charge: at the pin only a drafter that reads the target's hidden states and
-//     not aux hidden states gets it (needs_mtp_hidden_buffer,
-//     vllm/models/deepseek_v4/common/spec_decode.py:17-25@3b3ffc97), so DSpark does not.
+//     the model dtype (nvidia/model.py:1151-1159@3b3ffc97), only for a drafter that reads the
+//     target's hidden states and not its aux hidden states (needs_mtp_hidden_buffer,
+//     vllm/models/deepseek_v4/common/spec_decode.py:17-25@3b3ffc97): an autoregressive one (MTP,
+//     EAGLE). A parallel-block drafter (DFlash, and DSpark, which subclasses it) reads aux hidden
+//     states (DFlashSpeculatorConfig.uses_aux_hidden_states,
+//     vllm/v1/worker/gpu/spec_decode/dflash/config.py:68-70@3b3ffc97), so it gets none. KNOWN
+//     over-charge: an EAGLE3 drafter is autoregressive and reads aux hidden states by default
+//     (eagle/config.py:77-81@3b3ffc97); no catalog DeepSeek-V4.1 drafter is one.
 //
 // KNOWN over-charge: the workspace manager's buffer is shared scratch, and the MoE modular
 // kernels grow the same one (workspace.py:53-58@3b3ffc97), so the engine holds the larger of the two
@@ -2611,7 +2615,7 @@ func (k *Kernel) engineBufferBytes(g *model.Graph) float64 {
 	if paddedToMaxModelLen(g) {
 		total += tokens * dsv41CandidateTopKBlocks * 4
 	}
-	if k.speculating {
+	if d := k.plan.Draft; k.speculating && d != nil && d.Drafting != model.DraftingParallelBlock {
 		total += tokens * dsv41HCMult * float64(g.Global.HiddenSize) * price.ActivationBytes
 	}
 	return total + k.dsv41RopeCacheBytes(g)

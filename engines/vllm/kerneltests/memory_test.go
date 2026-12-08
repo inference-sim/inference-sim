@@ -621,8 +621,10 @@ func TestUnderDCPAMixedStepGetsNoOneLaunchRebate(t *testing.T) {
 }
 
 // The buffers scale as vLLM sizes them: the indexer's gather with the context bound, at 40 x
-// 132 B a token of context on a ratio-1 layer, and the drafter's hidden-state and top-k
-// buffers and its workspace lane only while the deployment speculates.
+// 132 B a token of context on a ratio-1 layer up to a 256K bound, and DSpark's top-k buffer and
+// its workspace lane only while the deployment speculates. DSpark reads aux hidden states, so the
+// target allocates no hidden-state buffer for it (needs_mtp_hidden_buffer,
+// vllm/models/deepseek_v4/common/spec_decode.py:17-25@3b3ffc97).
 func TestV41EngineBuffersFollowTheContextBoundAndSpeculation(t *testing.T) {
 	with := func(edit func(*engineconfig.Engine)) *Kernel {
 		in := fixtureInputs(t, v41)
@@ -636,10 +638,10 @@ func TestV41EngineBuffersFollowTheContextBoundAndSpeculation(t *testing.T) {
 			"the indexer gather's 40 x 131,072 x 132 = %d", d, 40*131072*132)
 	}
 	plain := with(func(e *engineconfig.Engine) { e.Speculative = nil })
-	const drafter = 8192*20480*2 + 8192*512*4 + 38305792
+	const drafter = 8192*512*4 + 38305792
 	if d := base.FixedBytes().ActivationPeak - plain.FixedBytes().ActivationPeak; d != drafter {
-		t.Errorf("speculation adds %d B of buffers, want DSpark's hidden-state and top-k "+
-			"buffers and its workspace lane, %d", d, drafter)
+		t.Errorf("speculation adds %d B of buffers, want DSpark's top-k buffer and its "+
+			"workspace lane, %d", d, drafter)
 	}
 }
 

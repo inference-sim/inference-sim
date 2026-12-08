@@ -96,3 +96,29 @@ func TestDeepseekV41IndexerReservesWhatTheProfileRunReserves(t *testing.T) {
 		})
 	}
 }
+
+// DeepSeek-V4.1 allocates the drafter's hidden-state buffer, max_num_batched_tokens x hc_mult x
+// hidden_size in the model dtype, only for a drafter that reads the target's hidden states and
+// not its aux hidden states (needs_mtp_hidden_buffer,
+// vllm/models/deepseek_v4/common/spec_decode.py:17-25@3b3ffc97). DSpark, a parallel-block
+// drafter, reads aux hidden states (dflash/config.py:68-70@3b3ffc97), so it gets none; an
+// autoregressive drafter does. Before, every speculating deployment was charged it.
+func TestOnlyADrafterOfTheTargetsHiddenStatesGetsTheHiddenBuffer(t *testing.T) {
+	const tokens, hidden = 8192, 4096
+	g := &model.Graph{Global: model.GlobalShape{Architecture: enginefacts.ArchDeepseekV41, HiddenSize: hidden}}
+	held := func(drafting model.Drafting) float64 {
+		k := &Kernel{
+			plan:          &price.Plan{Draft: &price.DraftPlan{Drafting: drafting}},
+			maxModelLen:   1 << 16,
+			batchedTokens: tokens,
+			maxNumSeqs:    256,
+			family:        10,
+			speculating:   true,
+		}
+		return k.engineBufferBytes(g)
+	}
+	block, chain := held(model.DraftingParallelBlock), held(model.DraftingAutoregressive)
+	if want := float64(tokens * 4 * hidden * 2); chain-block != want {
+		t.Errorf("an autoregressive drafter holds %.0f B more than DSpark's parallel block, want the %.0f B buffer", chain-block, want)
+	}
+}
