@@ -331,6 +331,12 @@ type Scope struct {
 	// that scales with the prompt's tokens moves with the tokenizer's code and vocabulary, not with the
 	// model's name. A point whose model pins no tokenizer is outside a tokenizer-scoped entry.
 	Tokenizer []string `yaml:"tokenizer,omitempty"`
+	// ClientPath lists the client paths the value holds for (client.Path*: "api" or "batch"). A frontend
+	// cost is paid on the path a request takes into the server, and that path is a fact of the client that
+	// sent it, not of the engine: an API server that templates, validates and streams each request costs
+	// more than a call that posts a batch of ready token lists. A point whose scenario states no client
+	// path is on the API path, the one every other measurement was made through.
+	ClientPath []string `yaml:"client_path,omitempty"`
 }
 
 // UnmarshalYAML rejects unknown scope keys before decoding. The typed fields alone would
@@ -355,7 +361,7 @@ func (s *Scope) UnmarshalYAML(node *yaml.Node) error {
 func (s Scope) Empty() bool {
 	return len(s.Hardware) == 0 && len(s.Model) == 0 && len(s.TP) == 0 &&
 		len(s.EP) == 0 && len(s.NodesSpanned) == 0 && len(s.Fabric) == 0 && len(s.HostCPU) == 0 &&
-		len(s.Tokenizer) == 0
+		len(s.Tokenizer) == 0 && len(s.ClientPath) == 0
 }
 
 // Key returns a canonical string identifying this scope, for use as a map key.
@@ -401,6 +407,7 @@ func (s Scope) Key() string {
 	writeStrings("fabric", s.Fabric)
 	writeStrings("host_cpu", s.HostCPU)
 	writeStrings("tokenizer", s.Tokenizer)
+	writeStrings("client_path", s.ClientPath)
 	return b.String()
 }
 

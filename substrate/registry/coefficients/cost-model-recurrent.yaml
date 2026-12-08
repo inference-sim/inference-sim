@@ -421,3 +421,207 @@ coefficients:
 # 36 entries: a floor and a rate for each of three recurrent families (kda, gdn, mamba2)
 # on each of six parts. See the COVERAGE note in the header for which parts are
 # deliberately absent and why.
+  - recurrent_prefill_floor_gdn:
+      value: 15.6
+      units: us_per_transfer
+      method: measured
+      fitted: true
+      scope: {hardware: [h100]}
+      measures:
+        time: device_and_host
+        execution: captured
+        harness: "AISimulate gdn_perf.parquet, chunk_gated_delta_rule (SGLang 0.5.14 rows), value heads 8 and 64 at 1,024 to 32,768 tokens; bootstrap (500 resamples of the fitted rows) for the interval"
+      fit_range:
+        - {dim: tokens, low: 1024.0, high: 32768.0}
+      ci95: [1.44, 20.49]
+      sources:
+        - {kind: model, cite: "NVIDIA AISimulate systems/data/h100_sxm/linear_attention/sglang/0.5.14/gdn_perf.parquet (SGLang v0.5.14 image digest sha256:5027e95bf6ec536856b1b52a91d1f35ff5c564ab83e8a94758a169ff09bb8df3, Apache-2.0, SPDX in collection_meta.yaml), kernel chunk_gated_delta_rule, context phase, batch 1, geometries (key, value heads) 2/8, 4/16, 16/64, median of repeats; fitted by scripts/fit_gdn_prefill.py on value heads 8 and 64 at 1,024 to 32,768 tokens, held out: value heads 16 and sizes 512 and 4,096 (mean error 2.9 percent fitted, 15.0 percent held out)", role: primary}
+      rationale: >
+        The gated-delta-rule chunk kernels of a prefill layer (FLA chunk_gated_delta_rule: chunk_local_cumsum, kkt and solve_tril, recompute_w_u_fwd, the state scan chunk_gated_delta_rule_fwd_h and chunk_fwd_o; chunk size 64). Form: time = floor + tokens / scan rate + tokens x value heads a rank / head rate: the state scan loops over the chunks of a sequence (chunk_delta_h.py:155) and grows with tokens, the other kernels run one program per (chunk, head) and grow with tokens x heads. Measured on SGLang v0.5.14's FLA copy (python/sglang/srt/layers/attention/fla); the engine pin c4af57ff moved those files (kernels/ops/attention/fla) and changed them: chunk_delta_h.py by 277 lines, chunk_o.py by 281, wy_fast.py by 100, chunk.py by 110 and cumsum.py by 122, and chunk_scaled_dot_kkt.py and solve_tril.py no longer exist at the pin (diff of the two trees). The rows are therefore measured on a different kernel set than the pin runs: the value is a named substitution on the closest measured build, same algorithm and chunk size, and is checked on the Qwen3.5 CI traces (the aggregate per layer within 35 percent at 8,192 and 4,096 tokens), not on the pin's own kernels. It prices SGLang's prefill only: the plan states the kernel (RecurrentPrefill, SGLang's lowering); vLLM's lowering does not, and vLLM's Qwen3.5 GDN prefill stays unpriced, after the vLLM pin moves (vLLM runs FlashInfer's kernel on SM90 and on SM100 with a 128-wide key head, a different kernel from these rows). Checked against the Qwen3.5 CI traces and never fitted to them., the launch and setup floor of the layer's chunk kernels.
+  - recurrent_prefill_scan_rate_gdn:
+      value: 35.25
+      units: tokens
+      method: measured
+      fitted: true
+      scope: {hardware: [h100]}
+      measures:
+        time: device_and_host
+        execution: captured
+        harness: "AISimulate gdn_perf.parquet, chunk_gated_delta_rule (SGLang 0.5.14 rows), value heads 8 and 64 at 1,024 to 32,768 tokens; bootstrap (500 resamples of the fitted rows) for the interval"
+      fit_range:
+        - {dim: tokens, low: 1024.0, high: 32768.0}
+      ci95: [32.43, 41.95]
+      sources:
+        - {kind: model, cite: "NVIDIA AISimulate systems/data/h100_sxm/linear_attention/sglang/0.5.14/gdn_perf.parquet (SGLang v0.5.14 image digest sha256:5027e95bf6ec536856b1b52a91d1f35ff5c564ab83e8a94758a169ff09bb8df3, Apache-2.0, SPDX in collection_meta.yaml), kernel chunk_gated_delta_rule, context phase, batch 1, geometries (key, value heads) 2/8, 4/16, 16/64, median of repeats; fitted by scripts/fit_gdn_prefill.py on value heads 8 and 64 at 1,024 to 32,768 tokens, held out: value heads 16 and sizes 512 and 4,096 (mean error 2.9 percent fitted, 15.0 percent held out)", role: primary}
+      rationale: >
+        The gated-delta-rule chunk kernels of a prefill layer (FLA chunk_gated_delta_rule: chunk_local_cumsum, kkt and solve_tril, recompute_w_u_fwd, the state scan chunk_gated_delta_rule_fwd_h and chunk_fwd_o; chunk size 64). Form: time = floor + tokens / scan rate + tokens x value heads a rank / head rate: the state scan loops over the chunks of a sequence (chunk_delta_h.py:155) and grows with tokens, the other kernels run one program per (chunk, head) and grow with tokens x heads. Measured on SGLang v0.5.14's FLA copy (python/sglang/srt/layers/attention/fla); the engine pin c4af57ff moved those files (kernels/ops/attention/fla) and changed them: chunk_delta_h.py by 277 lines, chunk_o.py by 281, wy_fast.py by 100, chunk.py by 110 and cumsum.py by 122, and chunk_scaled_dot_kkt.py and solve_tril.py no longer exist at the pin (diff of the two trees). The rows are therefore measured on a different kernel set than the pin runs: the value is a named substitution on the closest measured build, same algorithm and chunk size, and is checked on the Qwen3.5 CI traces (the aggregate per layer within 35 percent at 8,192 and 4,096 tokens), not on the pin's own kernels. It prices SGLang's prefill only: the plan states the kernel (RecurrentPrefill, SGLang's lowering); vLLM's lowering does not, and vLLM's Qwen3.5 GDN prefill stays unpriced, after the vLLM pin moves (vLLM runs FlashInfer's kernel on SM90 and on SM100 with a 128-wide key head, a different kernel from these rows). Checked against the Qwen3.5 CI traces and never fitted to them., the scan's tokens per microsecond.
+  - recurrent_prefill_head_rate_gdn:
+      value: 471.84
+      units: tokens
+      method: measured
+      fitted: true
+      scope: {hardware: [h100]}
+      measures:
+        time: device_and_host
+        execution: captured
+        harness: "AISimulate gdn_perf.parquet, chunk_gated_delta_rule (SGLang 0.5.14 rows), value heads 8 and 64 at 1,024 to 32,768 tokens; bootstrap (500 resamples of the fitted rows) for the interval"
+      fit_range:
+        - {dim: tokens, low: 1024.0, high: 32768.0}
+      ci95: [450.79, 486.97]
+      sources:
+        - {kind: model, cite: "NVIDIA AISimulate systems/data/h100_sxm/linear_attention/sglang/0.5.14/gdn_perf.parquet (SGLang v0.5.14 image digest sha256:5027e95bf6ec536856b1b52a91d1f35ff5c564ab83e8a94758a169ff09bb8df3, Apache-2.0, SPDX in collection_meta.yaml), kernel chunk_gated_delta_rule, context phase, batch 1, geometries (key, value heads) 2/8, 4/16, 16/64, median of repeats; fitted by scripts/fit_gdn_prefill.py on value heads 8 and 64 at 1,024 to 32,768 tokens, held out: value heads 16 and sizes 512 and 4,096 (mean error 2.9 percent fitted, 15.0 percent held out)", role: primary}
+      rationale: >
+        The gated-delta-rule chunk kernels of a prefill layer (FLA chunk_gated_delta_rule: chunk_local_cumsum, kkt and solve_tril, recompute_w_u_fwd, the state scan chunk_gated_delta_rule_fwd_h and chunk_fwd_o; chunk size 64). Form: time = floor + tokens / scan rate + tokens x value heads a rank / head rate: the state scan loops over the chunks of a sequence (chunk_delta_h.py:155) and grows with tokens, the other kernels run one program per (chunk, head) and grow with tokens x heads. Measured on SGLang v0.5.14's FLA copy (python/sglang/srt/layers/attention/fla); the engine pin c4af57ff moved those files (kernels/ops/attention/fla) and changed them: chunk_delta_h.py by 277 lines, chunk_o.py by 281, wy_fast.py by 100, chunk.py by 110 and cumsum.py by 122, and chunk_scaled_dot_kkt.py and solve_tril.py no longer exist at the pin (diff of the two trees). The rows are therefore measured on a different kernel set than the pin runs: the value is a named substitution on the closest measured build, same algorithm and chunk size, and is checked on the Qwen3.5 CI traces (the aggregate per layer within 35 percent at 8,192 and 4,096 tokens), not on the pin's own kernels. It prices SGLang's prefill only: the plan states the kernel (RecurrentPrefill, SGLang's lowering); vLLM's lowering does not, and vLLM's Qwen3.5 GDN prefill stays unpriced, after the vLLM pin moves (vLLM runs FlashInfer's kernel on SM90 and on SM100 with a 128-wide key head, a different kernel from these rows). Checked against the Qwen3.5 CI traces and never fitted to them., the head-parallel kernels' value-head-tokens per microsecond.
+  - recurrent_prefill_floor_gdn:
+      value: 12.5
+      units: us_per_transfer
+      method: measured
+      fitted: true
+      scope: {hardware: [h200]}
+      measures:
+        time: device_and_host
+        execution: captured
+        harness: "AISimulate gdn_perf.parquet, chunk_gated_delta_rule (SGLang 0.5.14 rows), value heads 8 and 64 at 1,024 to 32,768 tokens; bootstrap (500 resamples of the fitted rows) for the interval"
+      fit_range:
+        - {dim: tokens, low: 1024.0, high: 32768.0}
+      ci95: [-47.33, 20.7]
+      sources:
+        - {kind: model, cite: "NVIDIA AISimulate systems/data/h200_sxm/linear_attention/sglang/0.5.14/gdn_perf.parquet (SGLang v0.5.14 image digest sha256:5027e95bf6ec536856b1b52a91d1f35ff5c564ab83e8a94758a169ff09bb8df3, Apache-2.0, SPDX in collection_meta.yaml), kernel chunk_gated_delta_rule, context phase, batch 1, geometries (key, value heads) 2/8, 4/16, 16/64, median of repeats; fitted by scripts/fit_gdn_prefill.py on value heads 8 and 64 at 1,024 to 32,768 tokens, held out: value heads 16 and sizes 512 and 4,096 (mean error 8.3 percent fitted, 21.6 percent held out)", role: primary}
+      rationale: >
+        The gated-delta-rule chunk kernels of a prefill layer (FLA chunk_gated_delta_rule: chunk_local_cumsum, kkt and solve_tril, recompute_w_u_fwd, the state scan chunk_gated_delta_rule_fwd_h and chunk_fwd_o; chunk size 64). Form: time = floor + tokens / scan rate + tokens x value heads a rank / head rate: the state scan loops over the chunks of a sequence (chunk_delta_h.py:155) and grows with tokens, the other kernels run one program per (chunk, head) and grow with tokens x heads. Measured on SGLang v0.5.14's FLA copy (python/sglang/srt/layers/attention/fla); the engine pin c4af57ff moved those files (kernels/ops/attention/fla) and changed them: chunk_delta_h.py by 277 lines, chunk_o.py by 281, wy_fast.py by 100, chunk.py by 110 and cumsum.py by 122, and chunk_scaled_dot_kkt.py and solve_tril.py no longer exist at the pin (diff of the two trees). The rows are therefore measured on a different kernel set than the pin runs: the value is a named substitution on the closest measured build, same algorithm and chunk size, and is checked on the Qwen3.5 CI traces (the aggregate per layer within 35 percent at 8,192 and 4,096 tokens), not on the pin's own kernels. It prices SGLang's prefill only: the plan states the kernel (RecurrentPrefill, SGLang's lowering); vLLM's lowering does not, and vLLM's Qwen3.5 GDN prefill stays unpriced, after the vLLM pin moves (vLLM runs FlashInfer's kernel on SM90 and on SM100 with a 128-wide key head, a different kernel from these rows). Checked against the Qwen3.5 CI traces and never fitted to them., the launch and setup floor of the layer's chunk kernels.
+  - recurrent_prefill_scan_rate_gdn:
+      value: 46.59
+      units: tokens
+      method: measured
+      fitted: true
+      scope: {hardware: [h200]}
+      measures:
+        time: device_and_host
+        execution: captured
+        harness: "AISimulate gdn_perf.parquet, chunk_gated_delta_rule (SGLang 0.5.14 rows), value heads 8 and 64 at 1,024 to 32,768 tokens; bootstrap (500 resamples of the fitted rows) for the interval"
+      fit_range:
+        - {dim: tokens, low: 1024.0, high: 32768.0}
+      ci95: [38.87, 62.26]
+      sources:
+        - {kind: model, cite: "NVIDIA AISimulate systems/data/h200_sxm/linear_attention/sglang/0.5.14/gdn_perf.parquet (SGLang v0.5.14 image digest sha256:5027e95bf6ec536856b1b52a91d1f35ff5c564ab83e8a94758a169ff09bb8df3, Apache-2.0, SPDX in collection_meta.yaml), kernel chunk_gated_delta_rule, context phase, batch 1, geometries (key, value heads) 2/8, 4/16, 16/64, median of repeats; fitted by scripts/fit_gdn_prefill.py on value heads 8 and 64 at 1,024 to 32,768 tokens, held out: value heads 16 and sizes 512 and 4,096 (mean error 8.3 percent fitted, 21.6 percent held out)", role: primary}
+      rationale: >
+        The gated-delta-rule chunk kernels of a prefill layer (FLA chunk_gated_delta_rule: chunk_local_cumsum, kkt and solve_tril, recompute_w_u_fwd, the state scan chunk_gated_delta_rule_fwd_h and chunk_fwd_o; chunk size 64). Form: time = floor + tokens / scan rate + tokens x value heads a rank / head rate: the state scan loops over the chunks of a sequence (chunk_delta_h.py:155) and grows with tokens, the other kernels run one program per (chunk, head) and grow with tokens x heads. Measured on SGLang v0.5.14's FLA copy (python/sglang/srt/layers/attention/fla); the engine pin c4af57ff moved those files (kernels/ops/attention/fla) and changed them: chunk_delta_h.py by 277 lines, chunk_o.py by 281, wy_fast.py by 100, chunk.py by 110 and cumsum.py by 122, and chunk_scaled_dot_kkt.py and solve_tril.py no longer exist at the pin (diff of the two trees). The rows are therefore measured on a different kernel set than the pin runs: the value is a named substitution on the closest measured build, same algorithm and chunk size, and is checked on the Qwen3.5 CI traces (the aggregate per layer within 35 percent at 8,192 and 4,096 tokens), not on the pin's own kernels. It prices SGLang's prefill only: the plan states the kernel (RecurrentPrefill, SGLang's lowering); vLLM's lowering does not, and vLLM's Qwen3.5 GDN prefill stays unpriced, after the vLLM pin moves (vLLM runs FlashInfer's kernel on SM90 and on SM100 with a 128-wide key head, a different kernel from these rows). Checked against the Qwen3.5 CI traces and never fitted to them., the scan's tokens per microsecond.
+  - recurrent_prefill_head_rate_gdn:
+      value: 454.66
+      units: tokens
+      method: measured
+      fitted: true
+      scope: {hardware: [h200]}
+      measures:
+        time: device_and_host
+        execution: captured
+        harness: "AISimulate gdn_perf.parquet, chunk_gated_delta_rule (SGLang 0.5.14 rows), value heads 8 and 64 at 1,024 to 32,768 tokens; bootstrap (500 resamples of the fitted rows) for the interval"
+      fit_range:
+        - {dim: tokens, low: 1024.0, high: 32768.0}
+      ci95: [372.33, 538.56]
+      sources:
+        - {kind: model, cite: "NVIDIA AISimulate systems/data/h200_sxm/linear_attention/sglang/0.5.14/gdn_perf.parquet (SGLang v0.5.14 image digest sha256:5027e95bf6ec536856b1b52a91d1f35ff5c564ab83e8a94758a169ff09bb8df3, Apache-2.0, SPDX in collection_meta.yaml), kernel chunk_gated_delta_rule, context phase, batch 1, geometries (key, value heads) 2/8, 4/16, 16/64, median of repeats; fitted by scripts/fit_gdn_prefill.py on value heads 8 and 64 at 1,024 to 32,768 tokens, held out: value heads 16 and sizes 512 and 4,096 (mean error 8.3 percent fitted, 21.6 percent held out)", role: primary}
+      rationale: >
+        The gated-delta-rule chunk kernels of a prefill layer (FLA chunk_gated_delta_rule: chunk_local_cumsum, kkt and solve_tril, recompute_w_u_fwd, the state scan chunk_gated_delta_rule_fwd_h and chunk_fwd_o; chunk size 64). Form: time = floor + tokens / scan rate + tokens x value heads a rank / head rate: the state scan loops over the chunks of a sequence (chunk_delta_h.py:155) and grows with tokens, the other kernels run one program per (chunk, head) and grow with tokens x heads. Measured on SGLang v0.5.14's FLA copy (python/sglang/srt/layers/attention/fla); the engine pin c4af57ff moved those files (kernels/ops/attention/fla) and changed them: chunk_delta_h.py by 277 lines, chunk_o.py by 281, wy_fast.py by 100, chunk.py by 110 and cumsum.py by 122, and chunk_scaled_dot_kkt.py and solve_tril.py no longer exist at the pin (diff of the two trees). The rows are therefore measured on a different kernel set than the pin runs: the value is a named substitution on the closest measured build, same algorithm and chunk size, and is checked on the Qwen3.5 CI traces (the aggregate per layer within 35 percent at 8,192 and 4,096 tokens), not on the pin's own kernels. It prices SGLang's prefill only: the plan states the kernel (RecurrentPrefill, SGLang's lowering); vLLM's lowering does not, and vLLM's Qwen3.5 GDN prefill stays unpriced, after the vLLM pin moves (vLLM runs FlashInfer's kernel on SM90 and on SM100 with a 128-wide key head, a different kernel from these rows). Checked against the Qwen3.5 CI traces and never fitted to them., the head-parallel kernels' value-head-tokens per microsecond.
+  - recurrent_prefill_floor_gdn:
+      value: 26.1
+      units: us_per_transfer
+      method: measured
+      fitted: true
+      scope: {hardware: [b200]}
+      measures:
+        time: device_and_host
+        execution: captured
+        harness: "AISimulate gdn_perf.parquet, chunk_gated_delta_rule (SGLang 0.5.14 rows), value heads 8 and 64 at 1,024 to 32,768 tokens; bootstrap (500 resamples of the fitted rows) for the interval"
+      fit_range:
+        - {dim: tokens, low: 1024.0, high: 32768.0}
+      ci95: [17.8, 31.44]
+      sources:
+        - {kind: model, cite: "NVIDIA AISimulate systems/data/b200_sxm/linear_attention/sglang/0.5.14/gdn_perf.parquet (SGLang v0.5.14 image digest sha256:5027e95bf6ec536856b1b52a91d1f35ff5c564ab83e8a94758a169ff09bb8df3, Apache-2.0, SPDX in collection_meta.yaml), kernel chunk_gated_delta_rule, context phase, batch 1, geometries (key, value heads) 2/8, 4/16, 16/64, median of repeats; fitted by scripts/fit_gdn_prefill.py on value heads 8 and 64 at 1,024 to 32,768 tokens, held out: value heads 16 and sizes 512 and 4,096 (mean error 2.9 percent fitted, 5.4 percent held out)", role: primary}
+      rationale: >
+        The gated-delta-rule chunk kernels of a prefill layer (FLA chunk_gated_delta_rule: chunk_local_cumsum, kkt and solve_tril, recompute_w_u_fwd, the state scan chunk_gated_delta_rule_fwd_h and chunk_fwd_o; chunk size 64). Form: time = floor + tokens / scan rate + tokens x value heads a rank / head rate: the state scan loops over the chunks of a sequence (chunk_delta_h.py:155) and grows with tokens, the other kernels run one program per (chunk, head) and grow with tokens x heads. Measured on SGLang v0.5.14's FLA copy (python/sglang/srt/layers/attention/fla); the engine pin c4af57ff moved those files (kernels/ops/attention/fla) and changed them: chunk_delta_h.py by 277 lines, chunk_o.py by 281, wy_fast.py by 100, chunk.py by 110 and cumsum.py by 122, and chunk_scaled_dot_kkt.py and solve_tril.py no longer exist at the pin (diff of the two trees). The rows are therefore measured on a different kernel set than the pin runs: the value is a named substitution on the closest measured build, same algorithm and chunk size, and is checked on the Qwen3.5 CI traces (the aggregate per layer within 35 percent at 8,192 and 4,096 tokens), not on the pin's own kernels. It prices SGLang's prefill only: the plan states the kernel (RecurrentPrefill, SGLang's lowering); vLLM's lowering does not, and vLLM's Qwen3.5 GDN prefill stays unpriced, after the vLLM pin moves (vLLM runs FlashInfer's kernel on SM90 and on SM100 with a 128-wide key head, a different kernel from these rows). Checked against the Qwen3.5 CI traces and never fitted to them., the launch and setup floor of the layer's chunk kernels.
+  - recurrent_prefill_scan_rate_gdn:
+      value: 34.38
+      units: tokens
+      method: measured
+      fitted: true
+      scope: {hardware: [b200]}
+      measures:
+        time: device_and_host
+        execution: captured
+        harness: "AISimulate gdn_perf.parquet, chunk_gated_delta_rule (SGLang 0.5.14 rows), value heads 8 and 64 at 1,024 to 32,768 tokens; bootstrap (500 resamples of the fitted rows) for the interval"
+      fit_range:
+        - {dim: tokens, low: 1024.0, high: 32768.0}
+      ci95: [31.82, 39.07]
+      sources:
+        - {kind: model, cite: "NVIDIA AISimulate systems/data/b200_sxm/linear_attention/sglang/0.5.14/gdn_perf.parquet (SGLang v0.5.14 image digest sha256:5027e95bf6ec536856b1b52a91d1f35ff5c564ab83e8a94758a169ff09bb8df3, Apache-2.0, SPDX in collection_meta.yaml), kernel chunk_gated_delta_rule, context phase, batch 1, geometries (key, value heads) 2/8, 4/16, 16/64, median of repeats; fitted by scripts/fit_gdn_prefill.py on value heads 8 and 64 at 1,024 to 32,768 tokens, held out: value heads 16 and sizes 512 and 4,096 (mean error 2.9 percent fitted, 5.4 percent held out)", role: primary}
+      rationale: >
+        The gated-delta-rule chunk kernels of a prefill layer (FLA chunk_gated_delta_rule: chunk_local_cumsum, kkt and solve_tril, recompute_w_u_fwd, the state scan chunk_gated_delta_rule_fwd_h and chunk_fwd_o; chunk size 64). Form: time = floor + tokens / scan rate + tokens x value heads a rank / head rate: the state scan loops over the chunks of a sequence (chunk_delta_h.py:155) and grows with tokens, the other kernels run one program per (chunk, head) and grow with tokens x heads. Measured on SGLang v0.5.14's FLA copy (python/sglang/srt/layers/attention/fla); the engine pin c4af57ff moved those files (kernels/ops/attention/fla) and changed them: chunk_delta_h.py by 277 lines, chunk_o.py by 281, wy_fast.py by 100, chunk.py by 110 and cumsum.py by 122, and chunk_scaled_dot_kkt.py and solve_tril.py no longer exist at the pin (diff of the two trees). The rows are therefore measured on a different kernel set than the pin runs: the value is a named substitution on the closest measured build, same algorithm and chunk size, and is checked on the Qwen3.5 CI traces (the aggregate per layer within 35 percent at 8,192 and 4,096 tokens), not on the pin's own kernels. It prices SGLang's prefill only: the plan states the kernel (RecurrentPrefill, SGLang's lowering); vLLM's lowering does not, and vLLM's Qwen3.5 GDN prefill stays unpriced, after the vLLM pin moves (vLLM runs FlashInfer's kernel on SM90 and on SM100 with a 128-wide key head, a different kernel from these rows). Checked against the Qwen3.5 CI traces and never fitted to them., the scan's tokens per microsecond.
+  - recurrent_prefill_head_rate_gdn:
+      value: 801.97
+      units: tokens
+      method: measured
+      fitted: true
+      scope: {hardware: [b200]}
+      measures:
+        time: device_and_host
+        execution: captured
+        harness: "AISimulate gdn_perf.parquet, chunk_gated_delta_rule (SGLang 0.5.14 rows), value heads 8 and 64 at 1,024 to 32,768 tokens; bootstrap (500 resamples of the fitted rows) for the interval"
+      fit_range:
+        - {dim: tokens, low: 1024.0, high: 32768.0}
+      ci95: [765.75, 838.43]
+      sources:
+        - {kind: model, cite: "NVIDIA AISimulate systems/data/b200_sxm/linear_attention/sglang/0.5.14/gdn_perf.parquet (SGLang v0.5.14 image digest sha256:5027e95bf6ec536856b1b52a91d1f35ff5c564ab83e8a94758a169ff09bb8df3, Apache-2.0, SPDX in collection_meta.yaml), kernel chunk_gated_delta_rule, context phase, batch 1, geometries (key, value heads) 2/8, 4/16, 16/64, median of repeats; fitted by scripts/fit_gdn_prefill.py on value heads 8 and 64 at 1,024 to 32,768 tokens, held out: value heads 16 and sizes 512 and 4,096 (mean error 2.9 percent fitted, 5.4 percent held out)", role: primary}
+      rationale: >
+        The gated-delta-rule chunk kernels of a prefill layer (FLA chunk_gated_delta_rule: chunk_local_cumsum, kkt and solve_tril, recompute_w_u_fwd, the state scan chunk_gated_delta_rule_fwd_h and chunk_fwd_o; chunk size 64). Form: time = floor + tokens / scan rate + tokens x value heads a rank / head rate: the state scan loops over the chunks of a sequence (chunk_delta_h.py:155) and grows with tokens, the other kernels run one program per (chunk, head) and grow with tokens x heads. Measured on SGLang v0.5.14's FLA copy (python/sglang/srt/layers/attention/fla); the engine pin c4af57ff moved those files (kernels/ops/attention/fla) and changed them: chunk_delta_h.py by 277 lines, chunk_o.py by 281, wy_fast.py by 100, chunk.py by 110 and cumsum.py by 122, and chunk_scaled_dot_kkt.py and solve_tril.py no longer exist at the pin (diff of the two trees). The rows are therefore measured on a different kernel set than the pin runs: the value is a named substitution on the closest measured build, same algorithm and chunk size, and is checked on the Qwen3.5 CI traces (the aggregate per layer within 35 percent at 8,192 and 4,096 tokens), not on the pin's own kernels. It prices SGLang's prefill only: the plan states the kernel (RecurrentPrefill, SGLang's lowering); vLLM's lowering does not, and vLLM's Qwen3.5 GDN prefill stays unpriced, after the vLLM pin moves (vLLM runs FlashInfer's kernel on SM90 and on SM100 with a 128-wide key head, a different kernel from these rows). Checked against the Qwen3.5 CI traces and never fitted to them., the head-parallel kernels' value-head-tokens per microsecond.
+  - recurrent_prefill_floor_gdn:
+      value: 22.7
+      units: us_per_transfer
+      method: measured
+      fitted: true
+      scope: {hardware: [gb300]}
+      measures:
+        time: device_and_host
+        execution: captured
+        harness: "AISimulate gdn_perf.parquet, chunk_gated_delta_rule (SGLang 0.5.14 rows), value heads 8 and 64 at 1,024 to 32,768 tokens; bootstrap (500 resamples of the fitted rows) for the interval"
+      fit_range:
+        - {dim: tokens, low: 1024.0, high: 32768.0}
+      ci95: [13.85, 28.06]
+      sources:
+        - {kind: model, cite: "NVIDIA AISimulate systems/data/gb300/linear_attention/sglang/0.5.14/gdn_perf.parquet (SGLang v0.5.14 image digest sha256:5027e95bf6ec536856b1b52a91d1f35ff5c564ab83e8a94758a169ff09bb8df3, Apache-2.0, SPDX in collection_meta.yaml), kernel chunk_gated_delta_rule, context phase, batch 1, geometries (key, value heads) 2/8, 4/16, 16/64, median of repeats; fitted by scripts/fit_gdn_prefill.py on value heads 8 and 64 at 1,024 to 32,768 tokens, held out: value heads 16 and sizes 512 and 4,096 (mean error 2.8 percent fitted, 6.9 percent held out)", role: primary}
+      rationale: >
+        The gated-delta-rule chunk kernels of a prefill layer (FLA chunk_gated_delta_rule: chunk_local_cumsum, kkt and solve_tril, recompute_w_u_fwd, the state scan chunk_gated_delta_rule_fwd_h and chunk_fwd_o; chunk size 64). Form: time = floor + tokens / scan rate + tokens x value heads a rank / head rate: the state scan loops over the chunks of a sequence (chunk_delta_h.py:155) and grows with tokens, the other kernels run one program per (chunk, head) and grow with tokens x heads. Measured on SGLang v0.5.14's FLA copy (python/sglang/srt/layers/attention/fla); the engine pin c4af57ff moved those files (kernels/ops/attention/fla) and changed them: chunk_delta_h.py by 277 lines, chunk_o.py by 281, wy_fast.py by 100, chunk.py by 110 and cumsum.py by 122, and chunk_scaled_dot_kkt.py and solve_tril.py no longer exist at the pin (diff of the two trees). The rows are therefore measured on a different kernel set than the pin runs: the value is a named substitution on the closest measured build, same algorithm and chunk size, and is checked on the Qwen3.5 CI traces (the aggregate per layer within 35 percent at 8,192 and 4,096 tokens), not on the pin's own kernels. It prices SGLang's prefill only: the plan states the kernel (RecurrentPrefill, SGLang's lowering); vLLM's lowering does not, and vLLM's Qwen3.5 GDN prefill stays unpriced, after the vLLM pin moves (vLLM runs FlashInfer's kernel on SM90 and on SM100 with a 128-wide key head, a different kernel from these rows). Checked against the Qwen3.5 CI traces and never fitted to them., the launch and setup floor of the layer's chunk kernels.
+  - recurrent_prefill_scan_rate_gdn:
+      value: 33.96
+      units: tokens
+      method: measured
+      fitted: true
+      scope: {hardware: [gb300]}
+      measures:
+        time: device_and_host
+        execution: captured
+        harness: "AISimulate gdn_perf.parquet, chunk_gated_delta_rule (SGLang 0.5.14 rows), value heads 8 and 64 at 1,024 to 32,768 tokens; bootstrap (500 resamples of the fitted rows) for the interval"
+      fit_range:
+        - {dim: tokens, low: 1024.0, high: 32768.0}
+      ci95: [31.76, 38.78]
+      sources:
+        - {kind: model, cite: "NVIDIA AISimulate systems/data/gb300/linear_attention/sglang/0.5.14/gdn_perf.parquet (SGLang v0.5.14 image digest sha256:5027e95bf6ec536856b1b52a91d1f35ff5c564ab83e8a94758a169ff09bb8df3, Apache-2.0, SPDX in collection_meta.yaml), kernel chunk_gated_delta_rule, context phase, batch 1, geometries (key, value heads) 2/8, 4/16, 16/64, median of repeats; fitted by scripts/fit_gdn_prefill.py on value heads 8 and 64 at 1,024 to 32,768 tokens, held out: value heads 16 and sizes 512 and 4,096 (mean error 2.8 percent fitted, 6.9 percent held out)", role: primary}
+      rationale: >
+        The gated-delta-rule chunk kernels of a prefill layer (FLA chunk_gated_delta_rule: chunk_local_cumsum, kkt and solve_tril, recompute_w_u_fwd, the state scan chunk_gated_delta_rule_fwd_h and chunk_fwd_o; chunk size 64). Form: time = floor + tokens / scan rate + tokens x value heads a rank / head rate: the state scan loops over the chunks of a sequence (chunk_delta_h.py:155) and grows with tokens, the other kernels run one program per (chunk, head) and grow with tokens x heads. Measured on SGLang v0.5.14's FLA copy (python/sglang/srt/layers/attention/fla); the engine pin c4af57ff moved those files (kernels/ops/attention/fla) and changed them: chunk_delta_h.py by 277 lines, chunk_o.py by 281, wy_fast.py by 100, chunk.py by 110 and cumsum.py by 122, and chunk_scaled_dot_kkt.py and solve_tril.py no longer exist at the pin (diff of the two trees). The rows are therefore measured on a different kernel set than the pin runs: the value is a named substitution on the closest measured build, same algorithm and chunk size, and is checked on the Qwen3.5 CI traces (the aggregate per layer within 35 percent at 8,192 and 4,096 tokens), not on the pin's own kernels. It prices SGLang's prefill only: the plan states the kernel (RecurrentPrefill, SGLang's lowering); vLLM's lowering does not, and vLLM's Qwen3.5 GDN prefill stays unpriced, after the vLLM pin moves (vLLM runs FlashInfer's kernel on SM90 and on SM100 with a 128-wide key head, a different kernel from these rows). Checked against the Qwen3.5 CI traces and never fitted to them., the scan's tokens per microsecond.
+  - recurrent_prefill_head_rate_gdn:
+      value: 885.31
+      units: tokens
+      method: measured
+      fitted: true
+      scope: {hardware: [gb300]}
+      measures:
+        time: device_and_host
+        execution: captured
+        harness: "AISimulate gdn_perf.parquet, chunk_gated_delta_rule (SGLang 0.5.14 rows), value heads 8 and 64 at 1,024 to 32,768 tokens; bootstrap (500 resamples of the fitted rows) for the interval"
+      fit_range:
+        - {dim: tokens, low: 1024.0, high: 32768.0}
+      ci95: [843.09, 918.69]
+      sources:
+        - {kind: model, cite: "NVIDIA AISimulate systems/data/gb300/linear_attention/sglang/0.5.14/gdn_perf.parquet (SGLang v0.5.14 image digest sha256:5027e95bf6ec536856b1b52a91d1f35ff5c564ab83e8a94758a169ff09bb8df3, Apache-2.0, SPDX in collection_meta.yaml), kernel chunk_gated_delta_rule, context phase, batch 1, geometries (key, value heads) 2/8, 4/16, 16/64, median of repeats; fitted by scripts/fit_gdn_prefill.py on value heads 8 and 64 at 1,024 to 32,768 tokens, held out: value heads 16 and sizes 512 and 4,096 (mean error 2.8 percent fitted, 6.9 percent held out)", role: primary}
+      rationale: >
+        The gated-delta-rule chunk kernels of a prefill layer (FLA chunk_gated_delta_rule: chunk_local_cumsum, kkt and solve_tril, recompute_w_u_fwd, the state scan chunk_gated_delta_rule_fwd_h and chunk_fwd_o; chunk size 64). Form: time = floor + tokens / scan rate + tokens x value heads a rank / head rate: the state scan loops over the chunks of a sequence (chunk_delta_h.py:155) and grows with tokens, the other kernels run one program per (chunk, head) and grow with tokens x heads. Measured on SGLang v0.5.14's FLA copy (python/sglang/srt/layers/attention/fla); the engine pin c4af57ff moved those files (kernels/ops/attention/fla) and changed them: chunk_delta_h.py by 277 lines, chunk_o.py by 281, wy_fast.py by 100, chunk.py by 110 and cumsum.py by 122, and chunk_scaled_dot_kkt.py and solve_tril.py no longer exist at the pin (diff of the two trees). The rows are therefore measured on a different kernel set than the pin runs: the value is a named substitution on the closest measured build, same algorithm and chunk size, and is checked on the Qwen3.5 CI traces (the aggregate per layer within 35 percent at 8,192 and 4,096 tokens), not on the pin's own kernels. It prices SGLang's prefill only: the plan states the kernel (RecurrentPrefill, SGLang's lowering); vLLM's lowering does not, and vLLM's Qwen3.5 GDN prefill stays unpriced, after the vLLM pin moves (vLLM runs FlashInfer's kernel on SM90 and on SM100 with a 128-wide key head, a different kernel from these rows). Checked against the Qwen3.5 CI traces and never fitted to them., the head-parallel kernels' value-head-tokens per microsecond.

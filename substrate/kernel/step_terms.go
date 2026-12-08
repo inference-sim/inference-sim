@@ -263,6 +263,13 @@ func (k *Kernel) recurrentSeconds(l *price.PlannedLayer, s *stepShape) float64 {
 	if s.prefillTokens <= 0 {
 		return t
 	}
+	if cf, ok := k.recurrentChunk[l.RecurrentKind]; ok {
+		// The chunked scan's measured form: the scan over the chunks grows with the tokens, the head-parallel kernels with the tokens and
+		// the value heads a rank runs.
+		heads := math.Max(float64(l.RecurrentHeads)/k.tp, 1)
+		tokens := float64(s.prefillTokens)
+		return t + cf.floor.Seconds() + tokens/cf.scan + tokens*heads/cf.head
+	}
 	if fr, ok := k.recurrentPrefill[l.RecurrentKind]; ok {
 		return t + fr.floor.Seconds() + float64(s.prefillTokens)/fr.rate
 	}

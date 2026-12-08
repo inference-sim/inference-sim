@@ -42,6 +42,10 @@ ADDED_AFTER_SNAPSHOT = {
         "the same value on the x86 parts with no residual, transferred from the calibrated entry (VAL-10: a calibrated scope is the parts its fit covers)",
     ("host_admission_per_request", ("gb200-nvl72", "gb300"), (), "assumed"):
         "the same value on the Grace parts, assumed: a different CPU architecture from the fitted x86 parts (VAL-10)",
+    ("host_admission_per_request", ("b200",), ("client_path:batch",), "calibrated"):
+        "SGLang's admission delay on B200 for a client that posts a batch of token ids in one call, fitted on the batch-1 rows of that path only",
+    ("host_admission_per_request", ("h200",), ("client_path:batch",), "calibrated"):
+        "the same on H200",
     ("host_launch_eager_per_kernel", ("h200",), ("deepseek-v4-pro",), "calibrated"):
         "row 29: DeepSeek-V4-Pro's uncompiled prefill dispatch on H200, fitted on fit-role units only",
     ("host_launch_blocking_per_kernel", ("h200",), ("kimi-k3",), "calibrated"):
@@ -85,6 +89,7 @@ ENGINE_SCOPED = {
     ("host_admission_per_request", ("gb200-nvl72", "gb300"), "assumed"): ["vllm"],
     ("host_admission_per_request", tuple(p for p in ALL_PARTS if p != "b200"), "assumed"): ["sglang"],
     ("host_admission_per_request", ("b200",), "calibrated"): ["sglang"],
+    ("host_admission_per_request", ("h200",), "calibrated"): ["sglang"],
 }
 
 
@@ -103,7 +108,7 @@ def _split(entry: dict) -> tuple[str, dict]:
 
 def _identity(name: str, body: dict) -> tuple:
     sc = body["scope"]
-    return (name, tuple(sc.get("hardware", ())), tuple(sc.get("model", ())) + tuple("tokenizer:" + t for t in sc.get("tokenizer", ())), body["method"])
+    return (name, tuple(sc.get("hardware", ())), tuple(sc.get("model", ())) + tuple("tokenizer:" + t for t in sc.get("tokenizer", ())) + tuple("client_path:" + c for c in sc.get("client_path", ())), body["method"])
 
 
 def test_every_value_is_carried_to_its_new_key_unchanged():

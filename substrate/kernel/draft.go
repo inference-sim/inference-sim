@@ -408,6 +408,16 @@ func (k *Kernel) liftStepTerms(c *resolve.Coefficients, g *model.Graph) error {
 		if !usedRec[kind] {
 			continue
 		}
+		scan, head := c.ValueOr("recurrent_prefill_scan_rate_"+suffix, 0), c.ValueOr("recurrent_prefill_head_rate_"+suffix, 0)
+		if scan > 0 && head > 0 && k.low.RecurrentPrefill == plan.RecurrentPrefillTriton {
+			if k.recurrentChunk == nil {
+				k.recurrentChunk = map[model.RecurrentKind]chunkForm{}
+			}
+			floor := k.optional(c, "recurrent_prefill_floor_"+suffix, true,
+				"the "+suffix+" mixer's chunked prefill floor is not charged")
+			k.recurrentChunk[kind] = chunkForm{floor: time.Duration(floor * float64(time.Microsecond)), scan: scan * 1e6, head: head * 1e6}
+			continue
+		}
 		rate := c.ValueOr("recurrent_prefill_rate_"+suffix, 0)
 		if rate > 0 {
 			floor := k.optional(c, "recurrent_prefill_floor_"+suffix, true,

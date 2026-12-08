@@ -150,6 +150,9 @@ type Kernel struct {
 	hiddenSize int
 	// recurrentPrefill holds a recurrent kind's measured prefill form, where one exists.
 	recurrentPrefill map[model.RecurrentKind]floorRate
+	// recurrentChunk holds a recurrent kind's measured chunked-scan prefill form, per chip, where one exists: the floor, the scan's
+	// tokens a second and the head-parallel kernels' value-head-tokens a second (recurrent_prefill_{floor,scan_rate,head_rate}_<kind>).
+	recurrentChunk map[model.RecurrentKind]chunkForm
 	// padFlashMLA is a DeepSeek-V4-family model on SM90 under tensor parallelism, whose
 	// FlashMLA kernels pad each rank's query heads to 64 or 128 (attentionHeads).
 	padFlashMLA bool
@@ -443,6 +446,13 @@ type prefillForm struct {
 // tokens that read bytes.
 func (f prefillForm) seconds(requests, tokens, bytes float64) float64 {
 	return f.floor + requests*f.perRequest + tokens*f.perToken + bytes/f.rate
+}
+
+// chunkForm is time = floor + tokens / scan + tokens x heads / head, the form of a chunked recurrent scan whose state scan
+// loops over the chunks of a sequence while its other kernels run one program per (chunk, head).
+type chunkForm struct {
+	floor      time.Duration
+	scan, head float64 // tokens, and value-head-tokens, per second
 }
 
 type floorRate struct {

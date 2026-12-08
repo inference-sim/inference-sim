@@ -36,7 +36,7 @@ CATALOG = HERE.parents[1] / "catalog" / "hardware"
 PART_WIDE = ("host_admission_per_request", "host_admission_per_token", "host_output_token", "host_completion",
              "host_launch_eager_per_layer", "host_replay_graph_per_step", "host_launch_per_kernel")
 ENTRY = re.compile(r"^  - (\w+):\n(?:(?!  - ).*\n)*", re.M)
-SCOPE = re.compile(r"^(      scope: \{hardware: \[)([^\]]*)(\])((?:, (?:model|tokenizer): \[[^\]]*\])?)((?:, host_cpu: \[[^\]]*\])?)(\})$", re.M)
+SCOPE = re.compile(r"^(      scope: \{hardware: \[)([^\]]*)(\])((?:, (?:model|tokenizer|client_path): \[[^\]]*\])*)((?:, host_cpu: \[[^\]]*\])?)(\})$", re.M)
 ENGINE = re.compile(r"^      # engine: (\w+)$", re.M)
 CODE_IDS = re.compile(r"^      code_ids: .*\n", re.M)
 

@@ -19,6 +19,9 @@ func (p PoolPlan) Validate() error {
 	if strings.TrimSpace(p.Hardware) == "" {
 		add("Hardware is empty; a plan names its catalog chip")
 	}
+	if !p.RecurrentPrefill.Valid() {
+		add("RecurrentPrefill %q is not a kernel the cost model prices (%q or %q)", p.RecurrentPrefill, RecurrentPrefillUnstated, RecurrentPrefillTriton)
+	}
 	if err := p.Host.Admission.Validate(); err != nil {
 		add("Host.Admission: %v", err)
 	}

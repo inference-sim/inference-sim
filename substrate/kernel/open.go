@@ -360,7 +360,7 @@ func OpenInputsIn(scenario string, r Repos, poolIndex int, nodePool string) (Inp
 	}
 	in := Inputs{
 		Scenario: sc, Deployment: dep, PoolIndex: poolIndex,
-		Model: graph, Tokenizer: tokenizer, SameCheckpoint: r.Data.SameCheckpoint(sc.Model), Draft: draft, Chip: chip, Fabric: fabric,
+		Model: graph, Tokenizer: tokenizer, ClientPath: sc.ClientPath(), SameCheckpoint: r.Data.SameCheckpoint(sc.Model), Draft: draft, Chip: chip, Fabric: fabric,
 		Devices: devices, Coefficients: sets, Rules: er, Check: er,
 		group: GroupWith(er),
 	}

@@ -30,6 +30,9 @@ func (s *Scenario) Validate() *validate.Problems {
 		}
 	}
 	s.validateEngine(p)
+	if s.Client != nil && s.Client.Path != PathAPI && s.Client.Path != PathBatch {
+		p.Field("client.path", "must be %q or %q, got %q", PathAPI, PathBatch, s.Client.Path)
+	}
 	if len(s.Coefficients) == 0 {
 		p.Field("coefficients",
 			"at least one set is required; an estimate with no coefficients is not an estimate")

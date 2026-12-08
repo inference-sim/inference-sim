@@ -23,6 +23,9 @@ type Point struct {
 	// Tokenizer is the SHA-256 of the model's tokenizer file as its catalog entry pins it, or "" when
 	// the entry pins none.
 	Tokenizer string
+	// ClientPath is the path the scenario's client sends requests by ("api" or "batch"), or "" when the
+	// scenario states none, which is the API path.
+	ClientPath string
 	// SameCheckpoint are the other catalog names of the model's checkpoint: entries whose graph is
 	// the model's in every field but the name. A model-scoped entry names a checkpoint by one of its
 	// catalog names, and covers the checkpoint under any of them (design §9).
@@ -59,7 +62,18 @@ func (s Scope) Admits(p Point) bool {
 	if len(s.Tokenizer) > 0 && (p.Tokenizer == "" || !containsFold(s.Tokenizer, p.Tokenizer)) {
 		return false
 	}
+	if len(s.ClientPath) > 0 && !containsFold(s.ClientPath, p.path()) {
+		return false
+	}
 	return true
+}
+
+// path is the point's client path, the API path when the scenario states none.
+func (p Point) path() string {
+	if p.ClientPath == "" {
+		return "api"
+	}
+	return p.ClientPath
 }
 
 // PrecedenceOrder is the written order in which scope dimensions decide between two entries
@@ -79,7 +93,7 @@ func (s Scope) Admits(p Point) bool {
 // layout widths (tp, ep), the nodes spanned, the fabric, and last the host CPU, which narrows a
 // value the GPU-side dimensions have already placed. Two entries equal on every dimension are
 // not ordered either.
-var PrecedenceOrder = []string{"model", "tokenizer", "hardware", "tp", "ep", "nodes_spanned", "fabric", "host_cpu"}
+var PrecedenceOrder = []string{"model", "tokenizer", "client_path", "hardware", "tp", "ep", "nodes_spanned", "fabric", "host_cpu"}
 
 // ComparePrecedence orders two scopes by PrecedenceOrder. It returns -1 when a is chosen
 // over b, +1 when b is chosen over a, and ordered=false when the order does not choose.
@@ -91,6 +105,8 @@ func ComparePrecedence(a, b Scope) (cmp int, ordered bool) {
 			sa, sb = a.Model, b.Model
 		case "tokenizer":
 			sa, sb = a.Tokenizer, b.Tokenizer
+		case "client_path":
+			sa, sb = a.ClientPath, b.ClientPath
 		case "hardware":
 			sa, sb = a.Hardware, b.Hardware
 		case "tp":

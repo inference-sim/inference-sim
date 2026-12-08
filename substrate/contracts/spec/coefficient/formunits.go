@@ -58,6 +58,7 @@ var FormUnits = []FormUnit{
 	{`^offload_tier_[a-z0-9_]+_base_latency$`, vocab.UnitMicrosecondsPerXfer, "the floor of one transfer, in microseconds"},
 	{`^recurrent_(decode|prefill)_floor_`, vocab.UnitMicrosecondsPerXfer, "the floor of one scan call, in microseconds"},
 	{`^recurrent_(decode|prefill)_rate_`, vocab.UnitTokens, "tokens per microsecond past the floor; the form divides a token count by it"},
+	{`^recurrent_prefill_(scan|head)_rate_`, vocab.UnitTokens, "tokens (or value-head-tokens) per microsecond of the chunk scan or of the head-parallel kernels; the form divides by it"},
 }
 
 // FormUnit is one row of FormUnits: names matching Pattern must carry Unit.

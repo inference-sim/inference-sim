@@ -93,6 +93,22 @@ func TestAPlanThatNoPoolCanHaveIsRefused(t *testing.T) {
 	}
 }
 
+// A kernel word the cost model does not price is refused by name, not priced as if the engine had said nothing (SIM-2); the two words it prices pass.
+func TestARecurrentPrefillKernelTheCostModelDoesNotPriceIsRefused(t *testing.T) {
+	for _, k := range []RecurrentPrefillKernel{RecurrentPrefillUnstated, RecurrentPrefillTriton} {
+		p := goodPlan()
+		p.RecurrentPrefill = k
+		if err := p.Validate(); err != nil {
+			t.Errorf("RecurrentPrefill %q refused: %v", k, err)
+		}
+	}
+	p := goodPlan()
+	p.RecurrentPrefill = "flashinfer"
+	if err := p.Validate(); err == nil || !strings.Contains(err.Error(), `RecurrentPrefill "flashinfer"`) {
+		t.Errorf("an unpriced recurrent prefill kernel was accepted or refused without naming it: %v", err)
+	}
+}
+
 func TestAStepThatNoEngineCanFormIsRefused(t *testing.T) {
 	good := func() StepShape {
 		return StepShape{

@@ -15,8 +15,8 @@
     },
     "registry": {
       "source": "path",
-      "hash": "4ace6daadabbb65f00c2c89e6ccf1c7803d9bdf32026dca31a00d5375570fa9c",
-      "combined_hash": "4ace6daadabbb65f00c2c89e6ccf1c7803d9bdf32026dca31a00d5375570fa9c"
+      "hash": "794ace3c85d3767b5c3c3967f6faf6d6ab5c405159ede45e8a024d762fd42e24",
+      "combined_hash": "794ace3c85d3767b5c3c3967f6faf6d6ab5c405159ede45e8a024d762fd42e24"
     },
     "released_data": false,
     "build": "unreleased"
@@ -813,6 +813,56 @@
         "file": "coefficients/cost-model-recurrent.yaml",
         "primitive": "recurrent.update",
         "kernel_match": "unkeyed"
+      },
+      {
+        "set": "cost-model-recurrent",
+        "name": "recurrent_prefill_head_rate_gdn",
+        "method": "measured",
+        "scope": {
+          "hardware": [
+            "b200"
+          ]
+        },
+        "file": "coefficients/cost-model-recurrent.yaml",
+        "primitive": "recurrent.update",
+        "kernel_match": "unkeyed",
+        "fit_range": [
+          {
+            "dim": "tokens",
+            "low": 1024,
+            "high": 32768
+          }
+        ],
+        "ci95": [
+          765.75,
+          838.43
+        ],
+        "extrapolated": true
+      },
+      {
+        "set": "cost-model-recurrent",
+        "name": "recurrent_prefill_scan_rate_gdn",
+        "method": "measured",
+        "scope": {
+          "hardware": [
+            "b200"
+          ]
+        },
+        "file": "coefficients/cost-model-recurrent.yaml",
+        "primitive": "recurrent.update",
+        "kernel_match": "unkeyed",
+        "fit_range": [
+          {
+            "dim": "tokens",
+            "low": 1024,
+            "high": 32768
+          }
+        ],
+        "ci95": [
+          31.82,
+          39.07
+        ],
+        "extrapolated": true
       }
     ],
     "unread_files": [
@@ -2137,7 +2187,7 @@
           "trtllm_gen_prefill_lane = pooled: the trtllm-gen prefill pair cannot be shown valid for the prefill implementation reported (no implementation reported for attention.prefill): attention_prefill_floor_trtllm_gen_kv_bf16 states no kernel implementation it is valid for (kernel_impls), so it applies to every build of the kernel and nothing shows it was measured on, or moved to, the one the engine runs; attention_prefill_floor_trtllm_gen_kv_fp8 states no kernel implementation it is valid for (kernel_impls), so it applies to every build of the kernel and nothing shows it was measured on, or moved to, the one the engine runs. Needed: the code hash of the trtllm-gen prefill kernel of the engine's FlashInfer pin, which an engine release's kernel_impls.json would publish (inference-sim/inference-sim#2466), stated on the entries and reported by the engine as the implementation of attention.prefill. The part's pooled pair prices the prefill."
         ],
         "evidence_source": "kernel",
-        "evidenced": 125,
+        "evidenced": 128,
         "fallback_or_assumed": [
           {
             "KernelMatch": "unkeyed",
@@ -2599,7 +2649,7 @@
         "method_counts": {
           "assumed": 51,
           "calibrated": 1,
-          "measured": 110,
+          "measured": 113,
           "not_charged": 1,
           "transferred": 4,
           "vendor_spec": 14
@@ -2646,7 +2696,7 @@
           "qwen4-exp-qsa-backend",
           "sequence-parallel-moe-implied"
         ],
-        "total": 181
+        "total": 184
       }
     }
   },

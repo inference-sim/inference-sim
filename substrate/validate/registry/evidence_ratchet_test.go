@@ -24,7 +24,10 @@ import (
 // inference-sim/blis-substrate#116): 27 triples of measured NCCL sweep statistics beside the ~870
 // collective entries that state no kernel_impls either. The kernel implementation an NCCL all-reduce
 // runs (library build, code hash) is not recorded by the sweeps, and the engine states none.
-const maxFittedWithoutKernelImpls = 951
+// Raised by 12 (951 to 963) for the gated-delta-rule chunk kernels' prefill form (registry/scripts/fit_gdn_prefill.py): floor, scan rate and head
+// rate on four parts, fitted on sweeps that record the kernel's name but not the build. The engine states the kernel word (plan RecurrentPrefill),
+// not a code hash.
+const maxFittedWithoutKernelImpls = 963
 
 type fittedEntry struct {
 	set   string

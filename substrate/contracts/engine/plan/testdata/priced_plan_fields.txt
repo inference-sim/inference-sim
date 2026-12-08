@@ -120,5 +120,6 @@ PoolPlan.SparsePrefillGather # kernel: TestTheSparsePrefillGatherMovesTheStepPri
 PoolPlan.MLAPrefillAbsorbed # kernel: TestAnAbsorbedMLAPrefillPlanKeepsTheCacheWidth
 PoolPlan.SparsePrefillHeadPad # kernel: TestTheSparsePrefillHeadPadMovesTheStepPrice
 PoolPlan.PrefillSmallKernelPasses # kernel: TestTheSmallKernelPassesAreTheEnginesWholeCountLessWhatTheGraphPrices
+PoolPlan.RecurrentPrefill # kernel: TestAGatedDeltaRulePrefillIsPricedFromTheChunkKernelsOnlyWhenTheEngineStatesThem
 HeadPad.Below # kernel: TestTheSparsePrefillHeadPadMovesTheStepPrice
 HeadPad.Heads # kernel: TestTheSparsePrefillHeadPadMovesTheStepPrice

@@ -101,6 +101,9 @@ type PoolPlan struct {
 	// fills), as the engine's lowering counts them for the architecture and quantization. The cost model prices the part its
 	// graph's elementwise nodes already carry and adds the rest. 0 is not counted: the nodes' bytes are priced and nothing is added.
 	PrefillSmallKernelPasses float64
+	// RecurrentPrefill is the kernel a gated-delta-rule layer's prefill runs on, in the engine's own word (the constants of RecurrentPrefillKernel).
+	// Empty is not stated, and the layer's prefill is priced as before; a word the cost model does not know is refused (Validate), not priced as unstated.
+	RecurrentPrefill RecurrentPrefillKernel
 	// Collectives says which collectives the engine's layers run.
 	Collectives CollectivePlan
 	// Sharding is how the engine divides each node of the pool's model graph across the
@@ -1013,4 +1016,19 @@ func (w WeightOffload) Valid() error {
 		return fmt.Errorf("plan: weight offload backend %q; only uva is described", w.Backend)
 	}
 	return nil
+}
+
+// RecurrentPrefillKernel names the kernel a recurrent layer's prefill runs on.
+type RecurrentPrefillKernel string
+
+const (
+	// RecurrentPrefillUnstated is an engine that does not say; the layer is priced as it was before the kernel was named.
+	RecurrentPrefillUnstated RecurrentPrefillKernel = ""
+	// RecurrentPrefillTriton is the FLA Triton chunk kernels of a gated-delta-rule layer.
+	RecurrentPrefillTriton RecurrentPrefillKernel = "triton"
+)
+
+// Valid reports whether the cost model prices the word.
+func (k RecurrentPrefillKernel) Valid() bool {
+	return k == RecurrentPrefillUnstated || k == RecurrentPrefillTriton
 }

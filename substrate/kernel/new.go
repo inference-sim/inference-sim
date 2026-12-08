@@ -50,6 +50,9 @@ type Inputs struct {
 	// of the checkpoint identity, design 6.1); "" when the entry pins none. It is a coefficient lookup
 	// key only (coefficient.Scope.Tokenizer).
 	Tokenizer string
+	// ClientPath is the path the scenario's client sends requests by (scenario.Client.Path), "" when it
+	// states none. A coefficient lookup key only (coefficient.Scope.ClientPath).
+	ClientPath string
 	// SameCheckpoint are the model's other catalog names: entries whose graph is this model's in
 	// every field but the name (load.Data.SameCheckpoint). A coefficient scoped to any of them is
 	// scoped to this checkpoint (design §9), so a model priced under another name prices the same.
@@ -319,6 +322,7 @@ func construct(in Inputs) (*Kernel, error) {
 		Implementations: running, Operations: ops,
 		HostCPU:        in.Chip.HostCPU,
 		Tokenizer:      in.Tokenizer,
+		ClientPath:     in.ClientPath,
 		SameCheckpoint: in.SameCheckpoint,
 		CodeIDs: map[string]string{
 			coefficient.CodePathHost:   in.Lowered.Plan.Host.CodeID,
@@ -2929,6 +2933,9 @@ func scopeString(e coefficient.Entry, chip string) string {
 		} else {
 			out += ", tokenizer: " + tok
 		}
+	}
+	if len(s.ClientPath) > 0 {
+		out += ", client path: " + strings.Join(s.ClientPath, "/")
 	}
 	if e.TransferredFrom != "" {
 		out += "; transferred from " + e.TransferredFrom

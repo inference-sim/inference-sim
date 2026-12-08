@@ -222,6 +222,16 @@ func perturbationScenariosFor(t *testing.T, d *load.Data, m, c, offload, sets st
 					out = append(out, perturbationCase{label + "/custom-allreduce", cuIn})
 				}
 			}
+			// The same scenario with the engine stating the Triton chunk kernels for a gated-delta-rule prefill
+			// (SGLang does; the lowered plans of these scenarios state none), which prices the chunked form.
+			if tr := *in.Lowered; tr.Plan.RecurrentPrefill == plan.RecurrentPrefillUnstated {
+				tr.Plan.RecurrentPrefill = plan.RecurrentPrefillTriton
+				trIn := in
+				trIn.Lowered = &tr
+				if _, err := New(trIn); err == nil {
+					out = append(out, perturbationCase{label + "/chunk-kernels", trIn})
+				}
+			}
 			// The same scenario with the trtllm-gen prefill lane priced, where the chip
 			// carries it: the lane's bf16 pair is read at an auto cache and the fp8 pair
 			// only at an fp8 cache, so each is perturbed here. The registry's lane states no

@@ -312,7 +312,7 @@ def test_every_name_resolves_to_one_entry_per_part_model_and_method():
         for eng in _engines_of(body):
             for hw in scope.get("hardware", []):
                 for m in (models if isinstance(models, list) else [models]):
-                    key = (setname, name, hw, m, body["method"]) + ((eng,) if eng else ())
+                    key = (setname, name, hw, m, body["method"], tuple(scope.get("client_path") or ())) + ((eng,) if eng else ())
                     if key in seen:
                         clashes.append(key)
                     seen[key] = True
@@ -660,6 +660,12 @@ def test_hardware_independent_sets_cover_every_catalog_part():
         if setname not in ("cost-model-host-overheads.yaml", "cost-model-memory.yaml"):
             continue
         scope = body.get("scope") or {}
+        if scope.get("client_path"):
+            # An entry for one client path refines, for its parts, the path-independent entry beside it
+            # (client_path precedes hardware in the precedence order); a part it does not name falls back to
+            # that entry, so it need not cover every part and does not count against the part-wide coverage.
+            assert body.get("ci95"), f"{name} for {scope}: a path's own value must carry its interval"
+            continue
         models = tuple(scope.get("model") or ()) + tuple("tokenizer:" + t for t in scope.get("tokenizer") or ())
         # `host_*` in cost-model-host-overheads only. `host_link_bandwidth` lives in
         # cost-model-primitives and is a genuinely PER-PART figure -- NVIDIA's descriptor
@@ -1118,6 +1124,9 @@ FITTED = [(s, n, b) for s, n, b in ENTRIES if b.get("method") in ("measured", "c
 # that states measures, fit_range and ci95, so the three counts below do not move.
 # Raised by one (1026 to 1027 fitted entries): SGLang's admission delay on B200, a calibrated entry that states
 # measures, fit_range and ci95, so the three counts below do not move.
+# Raised by 14 (1029 to 1043 fitted entries): the gated-delta-rule chunk kernels' prefill form (12 entries: floor, scan rate and head rate on four
+# parts) and SGLang's admission delay for a client that posts a batch (2: B200, H200), every one stating measures, fit_range and ci95, so the
+# three counts below do not move.
 MAX_FITTED_WITHOUT = {"measures": 976, "fit_range": 976, "ci95": 976}
 
 
@@ -1127,7 +1136,7 @@ def test_fitted_entries_without_an_evidence_record_only_go_down(field):
     assert len(missing) <= MAX_FITTED_WITHOUT[field], (
         f"{len(missing)} measured or calibrated entries state no {field}, above the "
         f"{MAX_FITTED_WITHOUT[field]} committed. A new fitted entry records {field}.")
-    assert len(FITTED) == 1029, f"{len(FITTED)} fitted entries; update the ratchets with it"
+    assert len(FITTED) == 1043, f"{len(FITTED)} fitted entries; update the ratchets with it"
 
 
 def fitted_without(field, entries):

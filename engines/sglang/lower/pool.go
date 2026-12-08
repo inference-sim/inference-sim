@@ -303,7 +303,9 @@ func LowerWithDraft(a *config.ServerArgs, g, draft *model.Graph, chip *hardware.
 	p.Cache.StateElementBytes = 4
 	// The small kernels a decoder layer makes a prefill token, in passes over the hidden state (smallKernelPasses); the
 	// cost model prices what its own graph nodes carry and adds the rest.
-	p.PrefillSmallKernelPasses = smallKernelPasses(g)
+	p.PrefillSmallKernelPasses = smallKernelPasses(g, chip)
+	// SGLang runs the FLA Triton chunk kernels for a gated-delta-rule prefill (the CI traces name them).
+	p.RecurrentPrefill = plan.RecurrentPrefillTriton
 	if hasRecurrent {
 		if err := lowerRecurrent(a, g, &p.Cache, note); err != nil {
 			return nil, err

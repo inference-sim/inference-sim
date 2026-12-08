@@ -199,6 +199,72 @@ coefficients:
         run on both hosts, with the SGLang release and the host CPU. Reproduce with
         scripts/fit_sglang_admission.py.
   - host_admission_per_request:
+      value: 18270.0
+      units: us_per_request
+      # engine: sglang
+      method: calibrated
+      fitted: true
+      scope: {hardware: [b200], client_path: [batch], host_cpu: [x86]}
+      code_ids: [633f073b5ee057417583d09b720db20df2545a8ff841c478d713743fc6bbe40a]
+      measures:
+        time: device_and_host
+        execution: eager
+        harness: "client-observed time to the last request's first token of SGLang CI nightly runs on B200 at batch 1 (one request posted in one call as token ids), minus the BLIS prediction with this entry's value taken as zero (the prefill step and first decode step the cost model prices, gated-delta-rule chunk kernels included); the median of the residuals of the Qwen3.5-397B runs, whose prefill step the CI traces check"
+      fit_range:
+        - {dim: requests, low: 1.0, high: 1.0}
+        - {dim: context_tokens, low: 0.0, high: 8192.0}
+      validated:
+        - "batches 2 to 8 and 16 of the same runs, not used by the fit: TTFT of the batch's last request, median signed log error -0.03 and -0.03 (MdAPE 3.0 and 3.0, n=38 each), against -0.06 and -0.12 (6.3 and 11.1) before the chunk kernels and this entry"
+      ci95: [18003, 18749]
+      sources:
+        - {kind: measured_case, cite: "SGLang CI nightly consolidated-metrics runs of Qwen3.5-397B-A17B-FP8 on B200, 8,192-token prompts at batch 1 (n=38); residual of the reported ttft_ms over the BLIS prediction with no admission delay (scripts/fit_sglang_batch_admission.py)", role: primary}
+      rationale: >
+        CALIBRATED: SGLang's request path before the first token when the client posts a batch of ready token ids to the
+        native generate call in one request (scenario client path "batch"): no chat template, no text to tokenize and no
+        stream to open. The API path's entry of this name (client path "api", the same on every other measurement) is
+        larger because the server does that work for each request; on a B200 it is 106.5 ms against 18 here. The value
+        is fitted on the batch-1 runs of one model whose prefill step is checked against traces; the runs of the other
+        model (GLM-5.2) leave 33 to 66 ms more, which is that model's prefill price (the DSA attention rows), not
+        admission, and are not used. Fitted on the rows of this path only: no InferenceX or vLLM CI row (API path) is read.
+        The path is the nightly bench's one batched generate call (SGLang c4af57ff, python/sglang/benchmark/one_batch_server.py: the payload of lines 959 to 970 holds the batch's
+        input_ids, posted once by _stream_batch, lines 655 to 657, to /generate, the urls built at line 1086; the other backend branch, line 957, posts to /v1/completions); the scenario's client.kind static_batch records it.
+        The value applies to every model on this part and path. That is a judgement, not a measurement: the cost is the frontend's (HTTP, request parsing, tokenizer-manager hop), which does not read
+        the model, and the registry's API-path entries make the same assumption and carry one value per part. What the data say: the two parts fit within 2 ms of each other (18.3 and 16.2 ms, 1.2 to
+        1.5 percent of the TTFT when one is applied to the other), and GLM-5.2's batch-1 residual on the same parts is 37 ms (b200) and -16 ms (h200), which is its own unpriced kernels (the SM100 absorbed MLA matmul, the SM90 torch top-k), not a second admission value. The fit reads batch 1 only, so batches 2 to 16 are a leave-one-batch-size-out check; the dataset is training-only (no held-out role exists for it), so neither is a held-out claim.
+  - host_admission_per_request:
+      value: 16236.0
+      units: us_per_request
+      # engine: sglang
+      method: calibrated
+      fitted: true
+      scope: {hardware: [h200], client_path: [batch], host_cpu: [x86]}
+      code_ids: [633f073b5ee057417583d09b720db20df2545a8ff841c478d713743fc6bbe40a]
+      measures:
+        time: device_and_host
+        execution: eager
+        harness: "client-observed time to the last request's first token of SGLang CI nightly runs on H200 at batch 1 (one request posted in one call as token ids), minus the BLIS prediction with this entry's value taken as zero (the prefill step and first decode step the cost model prices, gated-delta-rule chunk kernels included); the median of the residuals of the Qwen3.5-397B runs, whose prefill step the CI traces check"
+      fit_range:
+        - {dim: requests, low: 1.0, high: 1.0}
+        - {dim: context_tokens, low: 0.0, high: 8192.0}
+      validated:
+        - "batches 2 to 8 and 16 of the same runs, not used by the fit: TTFT of the batch's last request, median signed log error -0.04 and -0.04 (MdAPE 4.3 and 3.9, n=12 and 5), against -0.12 and -0.13 (11.4 and 12.0) before the chunk kernels and this entry"
+      ci95: [15729, 20636]
+      sources:
+        - {kind: measured_case, cite: "SGLang CI nightly consolidated-metrics runs of Qwen3.5-397B-A17B-FP8 on H200, 8,192-token prompts at batch 1 (n=8); residual of the reported ttft_ms over the BLIS prediction with no admission delay (scripts/fit_sglang_batch_admission.py)", role: primary}
+      rationale: >
+        CALIBRATED: SGLang's request path before the first token when the client posts a batch of ready token ids to the
+        native generate call in one request (scenario client path "batch"): no chat template, no text to tokenize and no
+        stream to open. The API path's entry of this name (client path "api", the same on every other measurement) is
+        larger because the server does that work for each request; on a B200 it is 106.5 ms against 18 here. The value
+        is fitted on the batch-1 runs of one model whose prefill step is checked against traces; the runs of the other
+        model (GLM-5.2) leave 33 to 66 ms more, which is that model's prefill price (the DSA attention rows), not
+        admission, and are not used. Fitted on the rows of this path only: no InferenceX or vLLM CI row (API path) is read.
+        The path is the nightly bench's one batched generate call (SGLang c4af57ff, python/sglang/benchmark/one_batch_server.py: the payload of lines 959 to 970 holds the batch's
+        input_ids, posted once by _stream_batch, lines 655 to 657, to /generate, the urls built at line 1086; the other backend branch, line 957, posts to /v1/completions); the scenario's client.kind static_batch records it.
+        The value applies to every model on this part and path. That is a judgement, not a measurement: the cost is the frontend's (HTTP, request parsing, tokenizer-manager hop), which does not read
+        the model, and the registry's API-path entries make the same assumption and carry one value per part. What the data say: the two parts fit within 2 ms of each other (18.3 and 16.2 ms, 1.2 to
+        1.5 percent of the TTFT when one is applied to the other), and GLM-5.2's batch-1 residual on the same parts is 37 ms (b200) and -16 ms (h200), which is its own unpriced kernels (the SM100 absorbed MLA matmul, the SM90 torch top-k), not a second admission value. The fit reads batch 1 only, so batches 2 to 16 are a leave-one-batch-size-out check; the dataset is training-only (no held-out role exists for it), so neither is a held-out claim.
+  - host_admission_per_request:
       value: 0.0
       units: us_per_request
       method: not_charged

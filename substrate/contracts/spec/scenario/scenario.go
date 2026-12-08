@@ -55,6 +55,10 @@ type Scenario struct {
 	// (routing.Resolve).
 	Routing *routing.Pin `yaml:"routing,omitempty"`
 
+	// Client states how the traffic reaches the server, a fact of the client that sent the run's requests
+	// and of nothing the engine does. Omitted, the traffic arrives by the API path.
+	Client *Client `yaml:"client,omitempty"`
+
 	// Engine names the engine that runs the scenario, by kind (SIM-1). The simulator chooses
 	// the engine by it. It is distinct from the per-pool engine settings a Deployment states.
 	Engine *Engine `yaml:"engine,omitempty"`
@@ -64,6 +68,31 @@ type Scenario struct {
 	// leaves it open, how many GPUs each holds, and the storage classes a deployment may
 	// offload onto.
 	Cluster Cluster `yaml:"cluster"`
+}
+
+// The client paths a scenario may state. The frontend's host cost is priced per path
+// (coefficient.Scope.ClientPath).
+const (
+	// PathAPI is a request sent to the server's request API one at a time: the server validates it,
+	// applies the chat template, tokenizes the text and streams the answer back.
+	PathAPI = "api"
+	// PathBatch is a whole batch of requests posted in one call as lists of ready token ids, answered
+	// when the batch is done: the server has no template to apply, no text to tokenize and no stream.
+	PathBatch = "batch"
+)
+
+// Client is how a scenario's client reaches the server.
+type Client struct {
+	// Path is PathAPI or PathBatch.
+	Path string `yaml:"path"`
+}
+
+// ClientPath returns the scenario's client path, "" when it states none (the API path).
+func (s *Scenario) ClientPath() string {
+	if s == nil || s.Client == nil {
+		return ""
+	}
+	return s.Client.Path
 }
 
 // Engine is the engine a scenario names: its kind. A scenario states no release of an

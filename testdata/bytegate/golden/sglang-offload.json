@@ -15,8 +15,8 @@
     },
     "registry": {
       "source": "path",
-      "hash": "4ace6daadabbb65f00c2c89e6ccf1c7803d9bdf32026dca31a00d5375570fa9c",
-      "combined_hash": "4ace6daadabbb65f00c2c89e6ccf1c7803d9bdf32026dca31a00d5375570fa9c"
+      "hash": "794ace3c85d3767b5c3c3967f6faf6d6ab5c405159ede45e8a024d762fd42e24",
+      "combined_hash": "794ace3c85d3767b5c3c3967f6faf6d6ab5c405159ede45e8a024d762fd42e24"
     },
     "released_data": false,
     "build": "unreleased"
@@ -1860,7 +1860,7 @@
           }
         ],
         "evidence_source": "kernel",
-        "evidenced": 129,
+        "evidenced": 132,
         "fallback_or_assumed": [
           {
             "KernelMatch": "unkeyed",
@@ -2283,7 +2283,7 @@
         "method_counts": {
           "assumed": 43,
           "literature": 1,
-          "measured": 114,
+          "measured": 117,
           "not_charged": 1,
           "transferred": 2,
           "vendor_spec": 14
@@ -2298,7 +2298,7 @@
             "stated": "SGLang's HiCache copy (io backend kernel, the pool's page layout)"
           }
         ],
-        "total": 175
+        "total": 178
       }
     }
   },
