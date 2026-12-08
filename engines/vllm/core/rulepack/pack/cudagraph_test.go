@@ -107,13 +107,13 @@ func TestCUDAGraphCaptureSizesProperties(t *testing.T) {
 	}
 }
 
-// The v0.32.0 pack gives vLLM's own sizes for every configuration the oracle holds that states
+// The pin's pack gives vLLM's own sizes for every configuration the oracle holds that states
 // max_cudagraph_capture_size or cudagraph_capture_sizes (core/lower/testdata/vllm_lower.json,
-// resolved by VllmConfig._set_cudagraph_sizes at vllm/config/vllm.py@5df63a72): the stated
+// resolved by VllmConfig._set_cudagraph_sizes at vllm/config/vllm.py@3b3ffc97): the stated
 // values 2048, 2 and 1000 (992 on the stride), a maximum above or equal to
 // max_num_batched_tokens, and stated sizes. A deployment that states neither is the consumer's
 // to resolve, and the pack says so.
-func TestCUDAGraphCaptureSizesAreVLLMs032(t *testing.T) {
+func TestCUDAGraphCaptureSizesAreVLLMs(t *testing.T) {
 	raw, err := testgz.ReadFile(filepath.Join("..", "..", "lower", "testdata", "vllm_lower.json"))
 	if err != nil {
 		t.Fatal(err)

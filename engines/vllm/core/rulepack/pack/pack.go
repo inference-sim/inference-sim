@@ -3,7 +3,7 @@
 // Package pack is the shape of a vLLM rules pack: one release's accepted values, its
 // defaults and its version-scoped checks, as data (Pack), and the behaviour a consumer
 // resolves against it. It implements blis-schemas' engine-neutral rules.EngineRules. The
-// packs themselves (v0_29, v0_31, v0_32) declare their data with it.
+// pin's pack (v0_35) declares its data with it.
 //
 // It moved from blis-schemas, which keeps only the engine-neutral contract (GOAL.md phase 2b).
 package pack

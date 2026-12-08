@@ -1,36 +1,10 @@
-// Original to blis-vllm. Begun as a copy of the v0_32 pack, itself a copy of the v0_31 pack
-// (moved from inference-sim/blis-schemas/rules/v0_31/pack.go at
-// c197a5ad5b2091f003ad2c3d016f3ef9738a6459), then re-derived against vLLM v0.33.0
-// (4ba787ec9959e566d3b587a796dff07673324da5). The earlier packs are gone; git history has them.
+// Original to blis-vllm. It began as a copy of an earlier release's pack (moved from
+// inference-sim/blis-schemas at c197a5ad5b2091f003ad2c3d016f3ef9738a6459);
+// the earlier packs are gone, and git history has them and what moved between them.
 
 // Package v0_35 is the rules pack for vLLM 0.35.0+3b3ffc977c2a (commit 3b3ffc97), the release
-// blis-vllm executes (Version). It was the v0_33 pack, re-checked against 3b3ffc97 by
-// source_test.go and renamed; what moved from v0.33.0 to the pin is in git log.
-//
-// The v0_33 pack began as a copy of v0_32. What moved between the two releases, each checked in the
-// engine source by source_test.go:
-//
-//   - The cache dtypes gain the ROCm octave dtypes octave_k3v4, octave_k3v3 and
-//     octave_k3v3_compact (vllm/config/cache.py:44-66@3b3ffc97). cache_dtype is now
-//     CacheDType | str, a name a plugin registers with register_kv_cache_dtype (:130); the pack
-//     accepts the in-tree names and refuses any other by name.
-//   - The MoE backends gain aiter_triton_mxfp4_mxfp4, ROCm (vllm/config/kernel.py:122-146@4ba787ec).
-//   - The speculative methods lose medusa and mlp_speculator and gain step5_mtp
-//     (vllm/config/speculative.py:38-82@4ba787ec).
-//   - The speculative methods that keep async scheduling are the same set, but the check is
-//     now one of the V1 model runner's incompatibilities (vllm/config/vllm.py:1651-1666@4ba787ec):
-//     the V2 runner takes any method.
-//   - The KV cache packing functions moved to vllm/v1/core/kv_cache_planning.py. Three are
-//     byte-identical; _get_packed_kv_cache_groups lost only its EAGLE-group annotation, which
-//     names groups and does not change how pages are packed.
-//   - DeepSeek-V4's mega-MoE path now hands the unfused shared expert to the MegaMoE call,
-//     which adds it to the routed output (vllm/models/deepseek_v4/nvidia/model.py:519-521;
-//     vllm/model_executor/layers/fused_moe/deep_gemm_mega_moe.py:722-854@4ba787ec), with no
-//     all-reduce, as v0.32.0 did in the model; the sequence-parallel rule data is unchanged.
-//
-// Everything else source_test.go checks is unchanged from v0.32.0 and passes against the
-// v0.33.0 tree as transcribed there. Comments citing @5df63a72 still describe v0.32.0's code;
-// the citation pass (tools/citations) moves each one it verifies at v0.33.0.
+// blis-vllm executes (Version). source_test.go checks the data it transcribes against the engine
+// source at 3b3ffc97.
 //
 // Each rule states, in its Because field, what breaks without it. That is not
 // decoration: a reader deciding whether to waive a rule needs to know what the rule
@@ -84,8 +58,8 @@ func set[T comparable](vs ...T) map[T]bool {
 }
 
 // mtpMethods is the engine's MTPModelTypes literal, in declaration order
-// (vllm/config/speculative.py:76-106@3b3ffc97; v0.33.0 adds step5_mtp, the pin
-// nemotron3_5_transcribe_mtp and nemotron_shortcut_mtp). Every name but
+// (vllm/config/speculative.py:76-106@3b3ffc97, step5_mtp, nemotron3_5_transcribe_mtp and
+// nemotron_shortcut_mtp among them). Every name but
 // mtp is accepted and rewritten to mtp with a deprecation warning
 // (vllm/config/speculative.py), so each is a name a launch line may carry.
 var mtpMethods = []string{"deepseek_mtp", "dots3_note_mtp", "mimo_mtp", "mimo_v2_mtp",
@@ -101,7 +75,7 @@ var mtpMethods = []string{"deepseek_mtp", "dots3_note_mtp", "mimo_mtp", "mimo_v2
 var engramRefusesDBO = set(enginefacts.ArchDeepseekV41, "HYV4FlashForCausalLM", "HYV4FlashVLForConditionalGeneration")
 
 // mlaPrefillBackends are the in-tree members of the engine's MLAPrefillBackendEnum
-// (vllm/v1/attention/backends/mla/prefill/registry.py:37-65@5df63a72). attention_config parses
+// (vllm/v1/attention/backends/mla/prefill/registry.py:37-69@3b3ffc97). attention_config parses
 // mla_prefill_backend by looking the upper-cased name up in it and refuses one it lacks
 // (vllm/config/attention.py:320-326@3b3ffc97). A plugin can add a member under a new name
 // (registry.py:190), and vllm serve loads plugins while it builds its parser, before it parses
@@ -141,7 +115,7 @@ func Pack() *pack.Pack {
 		Version: Version,
 
 		// Transcribed from the engine's All2AllBackend literal (vllm/config/parallel.py:53-72
-		// @3b3ffc97). Eighteen members: v0.33.0's seventeen and mooncake_ep (944ec109da). A name
+		// @3b3ffc97). Eighteen members, mooncake_ep among them (944ec109da). A name
 		// outside this set is priced with the wrong volume basis.
 		All2AllBackends: set("naive", "allgather_reducescatter", "pplx",
 			"deepep_high_throughput", "deepep_low_latency", "deepep_v2",
@@ -165,8 +139,8 @@ func Pack() *pack.Pack {
 			"FULL_AND_PIECEWISE"),
 
 		// Transcribed from the CacheDType literal (vllm/config/cache.py:44-66@3b3ffc97):
-		// twenty-two members, v0.32.0's nineteen and the ROCm octave dtypes octave_k3v4,
-		// octave_k3v3 and octave_k3v3_compact. cache_dtype is now CacheDType | str, a
+		// twenty-two members, the ROCm octave dtypes octave_k3v4, octave_k3v3 and
+		// octave_k3v3_compact among them. cache_dtype is CacheDType | str, a
 		// name a plugin registers with register_kv_cache_dtype (:130); this pack accepts
 		// the in-tree names only, so a registered one is refused by name.
 		CacheDTypes: set("auto", "float16", "bfloat16", "fp8", "fp8_e4m3",
@@ -181,9 +155,9 @@ func Pack() *pack.Pack {
 		// this, not against CacheDTypes, which lacks float32.
 		MambaDTypes: set("auto", "float32", "float16", "bfloat16"),
 
-		// The InTreeMoEBackend literal of vllm/config/kernel.py (:128-156@3b3ffc97; v0.33.0 added
-		// aiter_triton_mxfp4_mxfp4, the pin aiter_flydsl_mxfp4_bf16 and aiter_triton_mxfp8_mxfp8,
-		// ROCm; 9172ffc42e renamed the literal, as an out-of-tree platform can add names through
+		// The InTreeMoEBackend literal of vllm/config/kernel.py (:128-156@3b3ffc97; the ROCm
+		// aiter_triton_mxfp4_mxfp4, aiter_flydsl_mxfp4_bf16 and aiter_triton_mxfp8_mxfp8 among them;
+		// 9172ffc42e renamed the literal, as an out-of-tree platform can add names through
 		// Platform.get_moe_backends, which CUDA does not), and its MEGA_MOE_BACKENDS
 		// (NATIVE_MEGA_MOE_BACKENDS | FLASHINFER_MOE_EP_BACKENDS).
 		MoEBackends: set("auto", "triton", "batched_triton", "deep_gemm", "deep_gemm_mega_moe", "cutlass",
@@ -252,7 +226,7 @@ func Pack() *pack.Pack {
 			},
 			// GlmMoeDsaForCausalLM.verify_and_update_config changes an unstated (auto) cache dtype to
 			// fp8_e4m3 on CUDA capability family 100, SM10x (vllm/model_executor/models/config.py:190-202
-			// @3b3ffc97; the hook is registered at :2018). v0.31.0 has no such branch. A stated dtype,
+			// @3b3ffc97; the hook is registered at :2018). A stated dtype,
 			// fp8 included, is not "auto" and runs as stated. GLM-5, 5.2, 5.2-fp8 and 5.3 are this class.
 			ArchGlmMoeDsa: {
 				{CapabilityFamily: 10, Requested: []string{"auto"}, ResolvesTo: "fp8_e4m3"},
@@ -283,7 +257,7 @@ func Pack() *pack.Pack {
 		// is vllm/config/attention.py:13, the accepted members and the default are
 		// vllm/v1/attention/backends/mla/indexer.py:17,23-27,61, and mxfp4 needs SM10x (:80-84). The
 		// table is compared with vLLM's own functions (oracle/indexer/oracle.py,
-		// testdata/vllm_indexer_kv_dtype.json). v0.31.0's pack has no such rule.
+		// testdata/vllm_indexer_kv_dtype.json).
 		DSAIndexer: &pack.DSAIndexerKVDTypes{
 			Architectures: set(enginefacts.ArchDeepseekV4, enginefacts.ArchDeepseekV41),
 			Literal:       []string{"auto", "bf16", "fp8", "mxfp4", "nvfp4"},
@@ -303,8 +277,8 @@ func Pack() *pack.Pack {
 		// MTP-family method for it and serves dspark ("DeepSeek V4.1 has no classic-MTP
 		// draft"), which the deepseek-v41-refuses-mtp rule enforces for a graph that
 		// names its architecture.
-		// v0.33.0 removed medusa and mlp_speculator (the SpeculativeMethod literal,
-		// vllm/config/speculative.py:74-82@4ba787ec).
+		// The SpeculativeMethod literal has no medusa, mlp_speculator or custom_class
+		// (vllm/config/speculative.py:75-121@3b3ffc97).
 		SpeculativeMethods: set(append([]string{"ngram",
 			"draft_model", "suffix", "eagle", "eagle3",
 			"extract_hidden_states", "dflash", "dfly", "ngram_gpu", "dspark"},
@@ -351,9 +325,8 @@ func Pack() *pack.Pack {
 		TritonFetchPageBytes: 28 * 1024,
 		TritonFetchSMs:       12,
 
-		// CascadeAttnOptIn stays false: v0.32.0 removed cascade attention. disable_cascade_attn,
-		// a deprecated no-op since (vllm/config/model.py:312-314@5df63a72), left ModelConfig at
-		// the pin (6875771693), so the flag no longer parses.
+		// CascadeAttnOptIn stays false: vLLM removed cascade attention, and disable_cascade_attn,
+		// a deprecated no-op since, left ModelConfig (6875771693), so the flag no longer parses.
 
 		// all2all_backend: All2AllBackend = "allgather_reducescatter" (vllm/config/parallel.py),
 		// and the two accepted names it replaces with that one ("has been removed. Falling
@@ -621,7 +594,7 @@ func ruleList(p *pack.Pack) []pack.Rule {
 		{
 			Name: "dcp-window-groups",
 			Because: "decode-context parallelism beside a sliding-window, chunked-local or circular-buffer KV group is not modelled: " +
-				"v0.33.0 asserts \"DCP not support sliding window attn now\" (single_type_kv_cache_manager.py:1168@3b3ffc97), and the " +
+				"vLLM asserts \"DCP not support sliding window attn now\" (single_type_kv_cache_manager.py:1168@3b3ffc97), and the " +
 				"modelled commit runs such a group with dcp_sharded false, which no scheduler oracle scenario at either commit exercises " +
 				"(oracle/scenarios/dcp holds full-attention and latent-attention groups only); the engine refuses it until it is " +
 				"modelled (https://github.com/inference-sim/inference-sim/issues/2799)",
@@ -948,10 +921,10 @@ func ruleList(p *pack.Pack) []pack.Rule {
 		{
 			Name: "qwen4-exp-qsa-backend",
 			Because: "Qwen4Exp's full-attention layers run the QWEN4_EXP_QSA_TRITON backend, which refuses decode-context " +
-				"parallelism (supports_dcp False, vllm/models/qwen4_exp/nvidia/qsa.py:212-213, :254-256) and, with the layer, " +
-				"prefill-context parallelism (:370-377), reports supports_kv_connector False (:205-206), accepts only " +
-				"MultipleOf(16) kernel block sizes (:188-190), and requires a BF16 or FP8-e4m3 main KV cache (:361-368); " +
-				"a graph that names no Qwen4Exp architecture is not checked (vLLM v0.33.0, 4ba787ec9959e566d3b587a796dff07673324da5)",
+				"parallelism (supports_dcp False, vllm/models/qwen4_exp/nvidia/qsa.py:725, :434-437@3b3ffc97) and, with the layer, " +
+				"prefill-context parallelism (:771-777), reports supports_kv_connector False (:408-410), accepts only " +
+				"MultipleOf(16) kernel block sizes (:392-394), and requires a BF16 or FP8-e4m3 main KV cache, NVFP4 being " +
+				"for Qwen4MoeForConditionalGeneration only (:746-767); a graph that names no Qwen4Exp architecture is not checked",
 			Check: func(in pack.Input, out *validate.Problems) {
 				if in.Model == nil || !qwen4ExpArchitectures[in.Model.Global.Architecture] {
 					return
@@ -1658,7 +1631,7 @@ func effectiveBlocksOn(p *pack.Pack, g *model.Graph, family, stated, pcp int) []
 }
 
 // qwen4ExpArchitectures are the architectures whose attention layers are QSA
-// (vllm/models/qwen4_exp/nvidia/model.py at v0.33.0).
+// (vllm/models/qwen4_exp/__init__.py:16-24, vllm/model_executor/models/registry.py:116, 647, 790@3b3ffc97).
 var qwen4ExpArchitectures = map[string]bool{
 	"Qwen4ExpForCausalLM": true, "Qwen4ExpForConditionalGeneration": true, "Qwen4ExpMTP": true,
 }
