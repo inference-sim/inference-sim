@@ -109,26 +109,31 @@ What to read, and how far to trust it:
   percentiles of each run, in its Result). They are the simulator's predictions. The SLO check says what the
   simulator predicts, not what the hardware will do.
 - **Certified pairs.** With `--pair` or `--all-pairs`, each pair carries `certified`, and the report
-  has a `certification` member: `alpha`, and for each front its `bound`, the training pairs behind it,
+  has a `certification` member: `alpha`, and for each front its bounds (`regimes`: for each workload regime,
+  a bound on each objective of the front), the training pairs behind them,
   the pairs placed, how many are `certified` (`coverage`), and how many of the pairs in which the
   simulator predicts a winner (`dominance_pairs`) are certified (`certified_dominance`). A pair is
-  certified when the smaller of its two margins exceeds the front's bound, strictly. The margin is how
-  far the simulator's predicted differences stand beyond the 5 percent tolerance (the amount by which
-  the predicted relation, a wins, b wins or neither, would have to be wrong); the bound is the 1 - alpha
-  quantile (alpha is 0.10 in the shipped artifact) of the separating error, the larger of the two
-  points' errors in a difference of predictions, over training pairs of which one point measurably
-  dominates. It uses training rows only (DEC-2) and nothing of your case.
+  certified when one point is certified to dominate (on every objective, its margin exceeds that
+  objective's bound, strictly) or when each point is certified not to dominate the other (on some
+  objective, its shortfall exceeds that objective's bound). The margin on an objective is how
+  far the simulator's predicted difference stands beyond the 5 percent tolerance; the bound on it is
+  the 1 - alpha quantile (alpha is 0.10 in the shipped artifact) of that objective's separating error,
+  the absolute difference between two points' errors, over the training pairs of the pair's workload
+  regime: every pair of one case at one load with different configurations. The regime is fixed-length
+  when both points state their input and output lengths, and other (a trace or an agentic workload)
+  when either does not. A regime with fewer than 30 training pairs has no bounds, and certifies nothing:
+  the shipped artifact has none for the other regime. The bounds use training rows only (DEC-2) and
+  nothing of your case.
 
-  What it gives, from the shipped artifact's own out-of-fold grades (`chosen.grades.certification`, the
-  four fronts together): of 6,752 pairs with a measured winner, 24 (0.4 percent) are certified and 17 of
-  those are right (0.71, with 24 pairs behind it, so a wide interval). Certification is rare, and with so
-  few pairs its accuracy is not established: do not rely on a certified pair beyond what you measure
-  yourself. The wider evaluation of the whole method in "When to trust what" reports more pairs
-  certified and more of them right; it is a different procedure on different folds. Front membership is
-  almost never certifiable: the report certifies pairs, not front points. The share is of pairs with a measured winner; the
-  `coverage` in your report is over every pair of your points, which includes the pairs that neither
-  point dominates, so the two are not the same number. A pair with an estimated point is never certified,
-  and an artifact without bounds (schema version 1 or 2) certifies nothing and says
+  What it gives, from the shipped artifact's own out-of-fold grades (`chosen.grades.certification`): of
+  3,204 fixed-length pairs of held-out model-chip groups on each front, 179 (5.6 percent) on XI, 71
+  (2.2) on XT, 46 (1.4) on IT and 109 (3.4) on XIT are certified, and 13, 6, 4 and 4 of those are not the
+  measured relation (7.3, 8.5, 8.7 and 3.7 percent; Wilson 95 percent intervals 4.3 to 12.0, 3.9 to 17.2, 3.4 to 20.3
+  and 1.4 to 9.1). Most pairs are not certified, and each front's interval is wide: do not rely on a
+  certified pair beyond what you measure yourself. Front membership is
+  almost never certifiable: the report certifies pairs, not front points. The share is of all pairs of the held-out groups,
+  and the `coverage` in your report is over every pair of your points; the two are measured alike. A pair with an estimated point is never certified
+  without its estimate error, and an artifact without bounds (schema version 1 or 2) certifies nothing and says
   `"available": false`. `blis front fit` writes the bounds of your own fit, from your training rows, and
   grades them on held-out groups: `chosen.grades.certification` in its `artifact.json`.
 

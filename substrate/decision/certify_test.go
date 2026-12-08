@@ -173,19 +173,20 @@ func TestAnArtifactWithoutABoundCertifiesNothing(t *testing.T) {
 	}
 }
 
-// The shipped artifact is version 3: version 2's files plus the certification bounds. A version 2 artifact still loads
+// The shipped artifact is version 4: version 2's files plus the certification bounds of each objective and regime. A version 2 artifact still loads
 // and certifies nothing; a bound stated in a version 2 artifact, or missing in a version 3, is refused.
 func TestSchemaVersion3CarriesTheBoundsAndEarlierVersionsLoadWithout(t *testing.T) {
 	s, a, err := LoadShipped(DefaultEpsilon)
-	if err != nil || a.SchemaVersion != ArtifactVersionCertified || s.Cert == nil || s.Cert.Alpha != 0.1 {
+	if err != nil || a.SchemaVersion != ArtifactVersionObjectiveBounds || s.Cert == nil || s.Cert.Alpha != 0.1 {
 		t.Fatalf("shipped artifact: %v %+v", err, a)
 	}
 	for _, f := range Fronts {
-		if b, ok := s.CertifiedBound(f); !ok || !(b > 0) || s.Cert.Fronts[string(f)].Pairs < s.Cert.MinPairs {
-			t.Errorf("the shipped artifact states no usable bound on %s: %v %v", f, b, ok)
+		r := s.Cert.Fronts[string(f)].Regimes[RegimeFixedLength]
+		if len(r.Bounds) != len(f.objectiveNames()) || r.Pairs < s.Cert.MinPairs || !s.HasCertification(f) {
+			t.Errorf("the shipped artifact states no usable bounds on %s: %+v", f, r)
 		}
 	}
-	if !s.Certified(FrontXI, pt(20, 9, 1), pt(0, 0, 9)) || s.Certified(FrontXI, pt(10.01, 5.01, 1), pt(10, 5, 1)) {
+	if !s.Certified(FrontXI, withLengths(pt(20, 9, 1)), withLengths(pt(0, 0, 9))) || s.Certified(FrontXI, pt(10.01, 5.01, 1), pt(10, 5, 1)) {
 		t.Errorf("the shipped artifact certifies a pair far apart and not one a hair apart")
 	}
 	dir := t.TempDir()

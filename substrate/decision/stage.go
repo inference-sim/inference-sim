@@ -292,7 +292,23 @@ func (s *Stage) Front(f Front, pts []Point) (m []Membership, pi [][]float64, err
 	return m, pi, nil
 }
 
-// CertifiedBound is the bound a pair's margin must exceed on the front, and whether the stage has one.
+// objectiveNames names the objectives of the front in the order objectives lists them: X throughput per GPU, I interactivity, T time to first token.
+func (f Front) objectiveNames() []string {
+	x, i, t := f.uses()
+	var n []string
+	for _, o := range []struct {
+		on   bool
+		name string
+	}{{x, "X"}, {i, "I"}, {t, "T"}} {
+		if o.on {
+			n = append(n, o.name)
+		}
+	}
+	return n
+}
+
+// CertifiedBound is the one bound of a version 3 artifact on the front, and whether the stage has it. A version 4
+// artifact has a bound for each objective and regime, which PairBounds gives; here it has none.
 func (s *Stage) CertifiedBound(f Front) (float64, bool) {
 	if s.Cert == nil {
 		return 0, false
@@ -304,17 +320,86 @@ func (s *Stage) CertifiedBound(f Front) (float64, bool) {
 	return *b.Bound, true
 }
 
+// lengthsStated reports whether the point's workload has fixed input and output lengths: a replayed trace or an agentic workload states none.
+func (p Point) lengthsStated() bool {
+	return !math.IsNaN(p.LISL) && !math.IsNaN(p.LOSL)
+}
+
+// PairRegime is the workload regime of the pair of points: RegimeFixedLength when both state their lengths, else RegimeOther.
+func PairRegime(p, q Point) string {
+	if p.lengthsStated() && q.lengthsStated() {
+		return RegimeFixedLength
+	}
+	return RegimeOther
+}
+
+// PairBounds gives the bound on each objective of the front, in the order objectives lists them, that the pair's
+// margins must exceed, and whether the stage has them. A version 3 artifact's one bound stands for every objective of
+// every pair. A version 4 artifact's are those of the pair's regime; a regime with too few training pairs has none.
+func (s *Stage) PairBounds(f Front, p, q Point) ([]float64, bool) {
+	if s.Cert == nil {
+		return nil, false
+	}
+	fb, ok := s.Cert.Fronts[string(f)]
+	if !ok {
+		return nil, false
+	}
+	names := f.objectiveNames()
+	out := make([]float64, len(names))
+	if len(fb.Regimes) == 0 {
+		if fb.Bound == nil {
+			return nil, false
+		}
+		for k := range out {
+			out[k] = *fb.Bound
+		}
+		return out, true
+	}
+	r, ok := fb.Regimes[PairRegime(p, q)]
+	if !ok || r.Bounds == nil {
+		return nil, false
+	}
+	for k, n := range names {
+		v, ok := r.Bounds[n]
+		if !ok {
+			return nil, false
+		}
+		out[k] = v
+	}
+	return out, true
+}
+
+// HasCertification reports whether the stage can certify some pair on the front: it has a bound for it, in some regime.
+func (s *Stage) HasCertification(f Front) bool {
+	if s.Cert == nil {
+		return false
+	}
+	fb, ok := s.Cert.Fronts[string(f)]
+	if !ok {
+		return false
+	}
+	if len(fb.Regimes) == 0 {
+		return fb.Bound != nil
+	}
+	for _, r := range fb.Regimes {
+		if r.Bounds != nil {
+			return true
+		}
+	}
+	return false
+}
+
 // Certified reports whether the stage certifies that the predicted dominance relation of p and q on the
-// front is the measured one: the simulator answered both points on the front, and the smaller of the
-// two margins of the predicted relation exceeds the front's bound, strictly. A pair with a point the
-// simulator did not answer on the front (an estimated point) is never certified, nor is any pair when
-// the artifact has no bound for the front.
+// front is the measured one: the simulator answered both points on the front, and the pair's margins exceed the
+// bounds of its regime, strictly, as Theorem 1 asks. A pair with a point the simulator did not answer on the front
+// (an estimated point) is never certified, nor is any pair of a regime the artifact has no bound for.
 //
-// The margin of the ordered pair (p, q) is, with D the simulator's predicted difference p minus q on
-// each objective of the front (log scale, time to first token negated) and e = log(1 + Epsilon):
-// min_k(D_k - e) when p is predicted to dominate q (every D_k above e), and max_k(e - D_k) otherwise.
+// With D the simulator's predicted difference p minus q on each objective of the front (log scale, time to first
+// token negated), e = log(1 + Epsilon) and b the pair's bound on each objective, the ordered pair (p, q) is
+// certified dominating when D_k - e > b_k on every objective, and certified non-dominating when e - D_k > b_k on
+// some objective. The pair is certified when one order is certified dominating, or both are certified non-dominating.
 func (s *Stage) Certified(f Front, p, q Point) bool {
-	bound, ok := s.CertifiedBound(f)
+	bound, ok := s.PairBounds(f, p, q)
 	if !ok || !p.Answered(f) || !q.Answered(f) {
 		return false
 	}
@@ -324,7 +409,15 @@ func (s *Stage) Certified(f Front, p, q Point) bool {
 	for i := range d {
 		neg[i] = -d[i]
 	}
-	return math.Min(margin(d, e), margin(neg, e)) > bound
+	dom, ndPQ, ndQP := true, false, false
+	domRev := true
+	for k := range d {
+		dom = dom && d[k]-e > bound[k]
+		domRev = domRev && neg[k]-e > bound[k]
+		ndPQ = ndPQ || e-d[k] > bound[k]
+		ndQP = ndQP || e-neg[k] > bound[k]
+	}
+	return dom || domRev || (ndPQ && ndQP)
 }
 
 // objectives lists the predicted differences p minus q on the front's objectives, higher better.

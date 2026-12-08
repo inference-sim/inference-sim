@@ -1,6 +1,6 @@
 {
  "kind": "DecisionArtifact",
- "schema_version": 3,
+ "schema_version": 4,
  "epsilon": 0.05,
  "training_data_hash": "sha256:b3d2501b3abdf3e2aef871666987383963a1635b8dde7cf0c776b48b96a594d3",
  "role_counts": {
@@ -49,20 +49,65 @@
   "min_pairs": 30,
   "fronts": {
    "XI": {
-    "bound": 0.9297796183339262,
-    "pairs": 195
+    "regimes": {
+     "fixed_length": {
+      "bounds": {
+       "X": 0.5433783394882354,
+       "I": 0.7697777597314563
+      },
+      "pairs": 468
+     },
+     "other": {
+      "bounds": null,
+      "pairs": 10
+     }
+    }
    },
    "XT": {
-    "bound": 1.823009782438259,
-    "pairs": 124
+    "regimes": {
+     "fixed_length": {
+      "bounds": {
+       "X": 0.5738106422772358,
+       "T": 1.1476212401038153
+      },
+      "pairs": 468
+     },
+     "other": {
+      "bounds": null,
+      "pairs": 10
+     }
+    }
    },
    "IT": {
-    "bound": 1.4417423652701875,
-    "pairs": 230
+    "regimes": {
+     "fixed_length": {
+      "bounds": {
+       "I": 0.8629282283859814,
+       "T": 1.1968371656806283
+      },
+      "pairs": 468
+     },
+     "other": {
+      "bounds": null,
+      "pairs": 10
+     }
+    }
    },
    "XIT": {
-    "bound": 1.823009782438259,
-    "pairs": 71
+    "regimes": {
+     "fixed_length": {
+      "bounds": {
+       "X": 0.6613197182737842,
+       "I": 0.8846887933305267,
+       "T": 1.4008613341193428
+      },
+      "pairs": 468
+     },
+     "other": {
+      "bounds": null,
+      "pairs": 10
+     }
+    }
    }
   }
  },
@@ -904,34 +949,245 @@
     "min_pairs": 30,
     "fronts": {
      "XI": {
-      "eligible_pairs": 1929,
-      "certified": 16,
-      "certified_correct": 13,
-      "share_certified": 0.00829445308449974,
-      "accuracy_certified": 0.8125
+      "pairs": 3289,
+      "certified": 179,
+      "certified_wrong": 13,
+      "share_certified": 0.05442383703253269,
+      "error_rate": 0.07262569832402235,
+      "error_rate_wilson95": [
+       0.042931010871061735,
+       0.1202784661473295
+      ],
+      "certified_dominance": 87,
+      "wrong_dominance": 13,
+      "regimes": {
+       "fixed_length": {
+        "pairs": 3204,
+        "certified": 179,
+        "certified_wrong": 13,
+        "share_certified": 0.055867665418227214,
+        "error_rate": 0.07262569832402235,
+        "error_rate_wilson95": [
+         0.042931010871061735,
+         0.1202784661473295
+        ]
+       },
+       "other": {
+        "pairs": 85,
+        "certified": 0,
+        "certified_wrong": 0,
+        "share_certified": 0.0,
+        "error_rate": null,
+        "error_rate_wilson95": null
+       }
+      }
      },
      "XT": {
-      "eligible_pairs": 1566,
-      "certified": 0,
-      "certified_correct": 0,
-      "share_certified": 0.0,
-      "accuracy_certified": null
+      "pairs": 3289,
+      "certified": 71,
+      "certified_wrong": 6,
+      "share_certified": 0.021587108543630284,
+      "error_rate": 0.08450704225352113,
+      "error_rate_wilson95": [
+       0.0393065074809029,
+       0.17236038301119327
+      ],
+      "certified_dominance": 2,
+      "wrong_dominance": 0,
+      "regimes": {
+       "fixed_length": {
+        "pairs": 3204,
+        "certified": 71,
+        "certified_wrong": 6,
+        "share_certified": 0.02215980024968789,
+        "error_rate": 0.08450704225352113,
+        "error_rate_wilson95": [
+         0.0393065074809029,
+         0.17236038301119327
+        ]
+       },
+       "other": {
+        "pairs": 85,
+        "certified": 0,
+        "certified_wrong": 0,
+        "share_certified": 0.0,
+        "error_rate": null,
+        "error_rate_wilson95": null
+       }
+      }
      },
      "IT": {
-      "eligible_pairs": 2313,
-      "certified": 8,
-      "certified_correct": 4,
-      "share_certified": 0.0034587116299178555,
-      "accuracy_certified": 0.5
+      "pairs": 3289,
+      "certified": 46,
+      "certified_wrong": 4,
+      "share_certified": 0.013986013986013986,
+      "error_rate": 0.08695652173913043,
+      "error_rate_wilson95": [
+       0.034335867656048014,
+       0.20324664190688416
+      ],
+      "certified_dominance": 1,
+      "wrong_dominance": 0,
+      "regimes": {
+       "fixed_length": {
+        "pairs": 3204,
+        "certified": 46,
+        "certified_wrong": 4,
+        "share_certified": 0.01435705368289638,
+        "error_rate": 0.08695652173913043,
+        "error_rate_wilson95": [
+         0.034335867656048014,
+         0.20324664190688416
+        ]
+       },
+       "other": {
+        "pairs": 85,
+        "certified": 0,
+        "certified_wrong": 0,
+        "share_certified": 0.0,
+        "error_rate": null,
+        "error_rate_wilson95": null
+       }
+      }
      },
      "XIT": {
-      "eligible_pairs": 944,
-      "certified": 0,
-      "certified_correct": 0,
-      "share_certified": 0.0,
-      "accuracy_certified": null
+      "pairs": 3289,
+      "certified": 109,
+      "certified_wrong": 4,
+      "share_certified": 0.033140772271207056,
+      "error_rate": 0.03669724770642202,
+      "error_rate_wilson95": [
+       0.014361701465885425,
+       0.09057720129814802
+      ],
+      "certified_dominance": 0,
+      "wrong_dominance": 0,
+      "regimes": {
+       "fixed_length": {
+        "pairs": 3204,
+        "certified": 109,
+        "certified_wrong": 4,
+        "share_certified": 0.034019975031210986,
+        "error_rate": 0.03669724770642202,
+        "error_rate_wilson95": [
+         0.014361701465885425,
+         0.09057720129814802
+        ]
+       },
+       "other": {
+        "pairs": 85,
+        "certified": 0,
+        "certified_wrong": 0,
+        "share_certified": 0.0,
+        "error_rate": null,
+        "error_rate_wilson95": null
+       }
+      }
      }
     }
+   }
+  },
+  "certification_source": {
+   "pointer": {
+    "kind": "TrainingDataPointer",
+    "path": "shipped-table.jsonl.gz",
+    "sha256": "d3be75efbaf2e7f76f4aee5ac752b9e5b645464faa5cf975917dfd2ea9993214",
+    "rows": 13259,
+    "case_names": {
+     "models": {
+      "dsr1": [
+       "deepseek-r1-0528",
+       "deepseek-r1-0528-fp4-v2",
+       "deepseek-r1-0528-nvfp4-v2"
+      ],
+      "dsv4": [
+       "deepseek-v4-pro",
+       "deepseek-v4-pro-0813",
+       "deepseek-v4-pro-nvfp4"
+      ],
+      "dsv41flash": [
+       "deepseek-v4.1-flash"
+      ],
+      "glm5": [
+       "glm-5",
+       "glm-5-nvfp4"
+      ],
+      "glm5.1": [
+       "glm-5.1-fp8",
+       "glm-5.1-nvfp4"
+      ],
+      "glm5.2": [
+       "glm-5.2",
+       "glm-5.2-fp8",
+       "glm-5.2-nvfp4",
+       "glm-5.2-nvfp4-fp8"
+      ],
+      "glm5.3": [
+       "glm-5.3",
+       "glm-5.3-mxfp4",
+       "glm-5.3-nvfp4"
+      ],
+      "glm5.3flash": [
+       "glm-5.3-flash",
+       "glm-5.3-flash-nvfp4"
+      ],
+      "gptoss120b": [
+       "gpt-oss-120b"
+      ],
+      "kimik2.5": [
+       "kimi-k2.5",
+       "kimi-k2.5-nvfp4"
+      ],
+      "kimik3": [
+       "kimi-k3",
+       "kimi-k3-dspark"
+      ],
+      "kimik3.1": [
+       "kimi-k3.1",
+       "kimi-k3.1-dspark"
+      ],
+      "minimaxm2.5": [
+       "minimax-m2.5",
+       "minimax-m2.5-nvfp4"
+      ],
+      "minimaxm3": [
+       "minimax-m3",
+       "minimax-m3-eagle3",
+       "minimax-m3-eagle3-gqa",
+       "minimax-m3-mxfp8",
+       "minimax-m3-nvfp4"
+      ],
+      "minimaxm31flash": [
+       "minimax-m3.1-flash",
+       "minimax-m3.1-flash-dspark"
+      ],
+      "qwen3.5": [
+       "qwen3.5-397b-a17b",
+       "qwen3.5-397b-a17b-fp8",
+       "qwen3.5-397b-a17b-nvfp4",
+       "qwen3.5-397b-a17b-nvfp4-v2"
+      ],
+      "musespark": [
+       "muse-spark-open-816b-a42b",
+       "muse-spark-open-816b-a42b-nvfp4",
+       "muse-spark-open-dflash2",
+       "muse-spark-open-dspark"
+      ]
+     },
+     "chips": {
+      "gb200": [
+       "gb200-nvl72"
+      ]
+     }
+    }
+   },
+   "table_sha256": "d3be75efbaf2e7f76f4aee5ac752b9e5b645464faa5cf975917dfd2ea9993214",
+   "rows": 13259,
+   "rows_left_out": 4606,
+   "writer": {
+    "tool": "frontfit",
+    "version": "1",
+    "commit": "ecff9a46c4ed5dd2e5165ea29db312f48747bd36"
    }
   }
  }

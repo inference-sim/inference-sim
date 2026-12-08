@@ -19,9 +19,13 @@ const (
 	ArtifactKind            = "DecisionArtifact"
 	ArtifactVersion         = 1
 	ArtifactVersionFallback = 2
-	// ArtifactVersionCertified is version 2 with the certification bounds: for each front, the bound
+	// ArtifactVersionCertified is version 2 with the certification bounds: for each front, the one bound
 	// on the simulator's separating error that a pair's predicted margin must exceed to be certified.
 	ArtifactVersionCertified = 3
+	// ArtifactVersionObjectiveBounds is version 3 with the bounds of Theorem 1's own form: for each front and
+	// workload regime, one bound for each objective of the front (design 15.7). Version 3 is still read, its
+	// one bound standing for every objective in every regime.
+	ArtifactVersionObjectiveBounds = 4
 )
 
 // DefaultEpsilon is the dominance tolerance the dashboard and blis front use unless told another.
@@ -49,7 +53,7 @@ type Artifact struct {
 	// differences. They were missing in every training row of the fallback, and the stage passes
 	// them as missing. Version 2 requires it; version 1 has no fallback and must not have it.
 	FallbackMasked []string `json:"fallback_masked_features,omitempty"`
-	// Certification holds the bound of each front (version 3). A version 1 or 2 artifact has none and certifies nothing.
+	// Certification holds the bounds of each front (versions 3 and 4). A version 1 or 2 artifact has none and certifies nothing.
 	Certification *Certification `json:"certification,omitempty"`
 	// CaseContext holds, for the models and chips of the training data, the case figures the models were fitted on (m_tot, m_act, c_hbm,
 	// c_bw, c_fp8), so that `blis front` gives a candidate exactly the figures its model and chip had in training. Nil in an artifact that
@@ -114,11 +118,24 @@ func (t *TrainingSupport) validate() []string {
 	return bad
 }
 
-// Certification is what makes a pair certifiable: a pair is certified when the margin of its predicted
-// relation, from the simulator's differences, exceeds the bound of the front. The bound is the 1 - Alpha
-// quantile of the separating error (the largest difference between the simulator's errors at the two
-// points, over the objectives of the front) over the training pairs of which one point dominates the other
-// in the measurements, from training rows only (DEC-2). It is recorded with the pairs behind it.
+// Workload regimes of a pair, the strata a version 4 bound is estimated in. The separating error of a simulator is an order of magnitude larger
+// on a trace or agentic workload than on a fixed-length one (a pool of the two sets every bound by the worse), so each has its own bound.
+const (
+	// RegimeFixedLength: both points of the pair state the input and output lengths of their workload.
+	RegimeFixedLength = "fixed_length"
+	// RegimeOther: at least one point states no lengths (a replayed trace or an agentic workload).
+	RegimeOther = "other"
+)
+
+// Certification is what makes a pair certifiable (design 15.7). Theorem 1 of the paper says a pair's predicted
+// relation is the true one when, on every objective, the difference of the two points' separating errors is
+// below the predicted margin on that objective. The artifact holds, for each front and workload regime, one bound
+// for each objective of the front: the (1 - Alpha) quantile of the objective's separating error over the training
+// pairs, at one level for all objectives chosen so that at most Alpha of the pairs have an error above its bound
+// on some objective. Dominance is certified when every objective's margin exceeds its bound, non-dominance when
+// one objective's does. The training pairs are every pair of points of a case with different configurations at
+// the same concurrency, from training rows only (DEC-2). A version 3 artifact has the one bound per front instead:
+// the quantile of the largest separating error over the objectives, of pairs measured to dominate.
 type Certification struct {
 	Alpha    float64 `json:"alpha"`
 	MinPairs int     `json:"min_pairs"`
@@ -126,11 +143,21 @@ type Certification struct {
 	Fronts map[string]FrontBound `json:"fronts"`
 }
 
-// FrontBound is one front's bound. Bound is null when fewer than MinPairs training pairs were eligible:
-// nothing is certified on that front.
+// FrontBound is one front's bound. In a version 3 artifact Bound is the one bound, null when fewer than
+// MinPairs training pairs were eligible: nothing is certified on that front. In a version 4 artifact Bound is
+// absent and Regimes holds the bounds of each regime.
 type FrontBound struct {
-	Bound *float64 `json:"bound"`
-	Pairs int      `json:"pairs"`
+	Bound   *float64               `json:"bound"`
+	Pairs   int                    `json:"pairs"`
+	Regimes map[string]RegimeBound `json:"regimes,omitempty"`
+}
+
+// RegimeBound is the bound of one workload regime on one front (version 4): Bounds names each objective of
+// the front ("X", "I", "T") and is null when fewer than MinPairs training pairs were of the regime, so that
+// nothing of the regime is certified. Pairs counts the training pairs behind it.
+type RegimeBound struct {
+	Bounds map[string]float64 `json:"bounds"`
+	Pairs  int                `json:"pairs"`
 }
 
 // CaseContext is the case figures of the training data, by model and by chip, as the training table states them.
@@ -292,8 +319,8 @@ func (a *Artifact) Validate() error {
 	if a.Kind != ArtifactKind {
 		bad = append(bad, fmt.Sprintf("kind is %q, want %q", a.Kind, ArtifactKind))
 	}
-	if a.SchemaVersion != ArtifactVersion && a.SchemaVersion != ArtifactVersionFallback && a.SchemaVersion != ArtifactVersionCertified {
-		bad = append(bad, fmt.Sprintf("schema_version is %d, want %d, %d or %d", a.SchemaVersion, ArtifactVersion, ArtifactVersionFallback, ArtifactVersionCertified))
+	if a.SchemaVersion != ArtifactVersion && a.SchemaVersion != ArtifactVersionFallback && a.SchemaVersion != ArtifactVersionCertified && a.SchemaVersion != ArtifactVersionObjectiveBounds {
+		bad = append(bad, fmt.Sprintf("schema_version is %d, want %d, %d, %d or %d", a.SchemaVersion, ArtifactVersion, ArtifactVersionFallback, ArtifactVersionCertified, ArtifactVersionObjectiveBounds))
 	}
 	if !(a.Epsilon > 0 && a.Epsilon < 1) || math.IsNaN(a.Epsilon) {
 		bad = append(bad, fmt.Sprintf("epsilon %v is not in (0, 1)", a.Epsilon))
@@ -353,14 +380,14 @@ func (a *Artifact) Validate() error {
 
 func (a *Artifact) validateCertification() []string {
 	c := a.Certification
-	if a.SchemaVersion != ArtifactVersionCertified {
+	if a.SchemaVersion != ArtifactVersionCertified && a.SchemaVersion != ArtifactVersionObjectiveBounds {
 		if c != nil {
-			return []string{fmt.Sprintf("certification is set, and schema version %d has none (version %d does)", a.SchemaVersion, ArtifactVersionCertified)}
+			return []string{fmt.Sprintf("certification is set, and schema version %d has none (versions %d and %d do)", a.SchemaVersion, ArtifactVersionCertified, ArtifactVersionObjectiveBounds)}
 		}
 		return nil
 	}
 	if c == nil {
-		return []string{"a version 3 artifact states its certification"}
+		return []string{fmt.Sprintf("a version %d artifact states its certification", a.SchemaVersion)}
 	}
 	var bad []string
 	if !(c.Alpha > 0 && c.Alpha < 1) {
@@ -369,15 +396,52 @@ func (a *Artifact) validateCertification() []string {
 	if c.MinPairs < 1 {
 		bad = append(bad, fmt.Sprintf("certification min_pairs %d is below 1", c.MinPairs))
 	}
+	finite := func(v float64) bool { return !math.IsNaN(v) && !math.IsInf(v, 0) && v >= 0 }
 	for _, f := range Fronts {
 		b, ok := c.Fronts[string(f)]
-		switch {
-		case !ok:
+		if !ok {
 			bad = append(bad, fmt.Sprintf("certification has no entry for front %s", f))
-		case b.Bound != nil && (math.IsNaN(*b.Bound) || math.IsInf(*b.Bound, 0) || *b.Bound < 0):
-			bad = append(bad, fmt.Sprintf("certification bound of front %s is %v, not a finite number of at least 0", f, *b.Bound))
-		case b.Bound != nil && b.Pairs < c.MinPairs:
-			bad = append(bad, fmt.Sprintf("certification bound of front %s rests on %d pairs, below min_pairs %d", f, b.Pairs, c.MinPairs))
+			continue
+		}
+		if a.SchemaVersion == ArtifactVersionCertified {
+			switch {
+			case len(b.Regimes) > 0:
+				bad = append(bad, fmt.Sprintf("certification of front %s names regimes, and a version %d artifact has one bound", f, ArtifactVersionCertified))
+			case b.Bound != nil && !finite(*b.Bound):
+				bad = append(bad, fmt.Sprintf("certification bound of front %s is %v, not a finite number of at least 0", f, *b.Bound))
+			case b.Bound != nil && b.Pairs < c.MinPairs:
+				bad = append(bad, fmt.Sprintf("certification bound of front %s rests on %d pairs, below min_pairs %d", f, b.Pairs, c.MinPairs))
+			}
+			continue
+		}
+		if b.Bound != nil {
+			bad = append(bad, fmt.Sprintf("certification of front %s states one bound, and a version %d artifact states a bound for each objective of each regime", f, ArtifactVersionObjectiveBounds))
+		}
+		for _, name := range []string{RegimeFixedLength, RegimeOther} {
+			if _, ok := b.Regimes[name]; !ok {
+				bad = append(bad, fmt.Sprintf("certification of front %s has no entry for the regime %s", f, name))
+			}
+		}
+		if len(b.Regimes) > 2 {
+			bad = append(bad, fmt.Sprintf("certification of front %s names a regime that does not exist", f))
+		}
+		for name, r := range b.Regimes {
+			if r.Bounds == nil {
+				continue
+			}
+			if r.Pairs < c.MinPairs {
+				bad = append(bad, fmt.Sprintf("certification bounds of front %s, regime %s, rest on %d pairs, below min_pairs %d", f, name, r.Pairs, c.MinPairs))
+			}
+			for _, o := range f.objectiveNames() {
+				if v, ok := r.Bounds[o]; !ok {
+					bad = append(bad, fmt.Sprintf("certification of front %s, regime %s, has no bound for objective %s", f, name, o))
+				} else if !finite(v) {
+					bad = append(bad, fmt.Sprintf("certification bound of front %s, regime %s, objective %s is %v, not a finite number of at least 0", f, name, o, v))
+				}
+			}
+			if len(r.Bounds) != len(f.objectiveNames()) {
+				bad = append(bad, fmt.Sprintf("certification of front %s, regime %s, bounds objectives the front does not have", f, name))
+			}
 		}
 	}
 	if len(c.Fronts) > len(Fronts) {

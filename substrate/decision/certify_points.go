@@ -8,8 +8,9 @@ import (
 // Certifying the place of a point on a front, from values of two kinds.
 //
 // A case may hold points valued by the detailed simulator (blis run, blis replay) and points valued only
-// by the estimate (blis estimate). The artifact's bound b is the separating error of the detailed
-// simulator against measurement, learned on training pairs. An estimated point carries a second error,
+// by the estimate (blis estimate). The artifact's bounds b_k, one for each objective k of the front and
+// each workload regime of the pair, are the separating error of the detailed simulator against
+// measurement, learned on training pairs. An estimated point carries a second error,
 // its estimate's own, which the caller states for each objective as eps_k >= 0 (the largest log-scale
 // distance the estimate has been seen to lie from the simulator on that objective). The stage never
 // computes eps_k; blis-config-search supplies it.
@@ -18,7 +19,7 @@ import (
 // and e = log(1 + Epsilon) the dominance tolerance. For an ordered pair (q, p) let d_k be the predicted
 // advantage of q over p on objective k. The pair's requirement on objective k is
 //
-//	t_k(q, p) = b + [q estimated] eps_k(q) + [p estimated] eps_k(p)        (t_k >= 0 because b >= 0)
+//	t_k(q, p) = b_k + [q estimated] eps_k(q) + [p estimated] eps_k(p)      (t_k >= 0 because b_k >= 0)
 //
 // and two excesses over it are defined:
 //
@@ -26,7 +27,7 @@ import (
 //	nd(q, p)  = max_k ( e - d_k - t_k )    q fails to dominate p on some objective by more than the tolerance
 //
 // The ordered pair is certified dominating when dom(q, p) > 0 and certified non-dominating when
-// nd(q, p) > 0. With every point detailed-simulated, t_k = b, and an unordered pair is certified in the
+// nd(q, p) > 0. With every point detailed-simulated, t_k = b_k, and an unordered pair is certified in the
 // sense of Stage.Certified exactly when it is certified dominating in one order, or certified
 // non-dominating in both (a test checks that the two agree).
 //
@@ -47,8 +48,8 @@ import (
 //
 // Soundness (the deterministic case of the separating-error certificate). Write each true objective as
 // the value plus an error shared by the case, plus a separating error s_k(.) of the point. If for every
-// pair |s_k(q) - s_k(p)| <= t_k(q, p) (the bound for the detailed simulator, and an estimated point's eps
-// added to it) then a pair certified dominating is a true dominance, a pair certified non-dominating is
+// pair |s_k(q) - s_k(p)| <= t_k(q, p) (the objective's bound for the detailed simulator, and an estimated
+// point's eps added to it) then a pair certified dominating is a true dominance, a pair certified non-dominating is
 // a true non-dominance, so every certified-on point is on the true front and no certified-off point is.
 // The shared error cancels in every difference. The proof is the inequality chain above with the true
 // difference d_k + s_k(q) - s_k(p) in place of d_k.
@@ -123,7 +124,6 @@ type PointCertificate struct {
 // FrontCertificate is the certification of every point of one case on one front.
 type FrontCertificate struct {
 	Front  Front
-	Bound  float64
 	Points []PointCertificate
 	// dom[q][p] and nd[q][p] are the excesses of the ordered pair; -Inf where a point has no value.
 	dom, nd [][]float64
@@ -142,8 +142,7 @@ func (c *FrontCertificate) PairDominates(i, j int) bool { return c.dom[i][j] > 0
 // CertifyFront certifies the place of every point of pts on front f. ev gives how each point's values
 // were made, one entry for each point. It returns false when the stage has no bound for the front.
 func (s *Stage) CertifyFront(f Front, pts []Point, ev []Evidence) (*FrontCertificate, bool, error) {
-	bound, ok := s.CertifiedBound(f)
-	if !ok {
+	if !s.HasCertification(f) {
 		return nil, false, nil
 	}
 	if len(ev) != len(pts) {
@@ -168,7 +167,7 @@ func (s *Stage) CertifyFront(f Front, pts []Point, ev []Evidence) (*FrontCertifi
 		eps[i] = ev[i].forFront(f)
 	}
 	negInf := math.Inf(-1)
-	c := &FrontCertificate{Front: f, Bound: bound, Points: make([]PointCertificate, n), usable: usable}
+	c := &FrontCertificate{Front: f, Points: make([]PointCertificate, n), usable: usable}
 	c.dom, c.nd = make([][]float64, n), make([][]float64, n)
 	for q := range c.dom {
 		c.dom[q], c.nd[q] = make([]float64, n), make([]float64, n)
@@ -177,10 +176,14 @@ func (s *Stage) CertifyFront(f Front, pts []Point, ev []Evidence) (*FrontCertifi
 			if q == p || !usable[q] || !usable[p] {
 				continue
 			}
+			bound, has := s.PairBounds(f, pts[q], pts[p])
+			if !has { // the pair's regime has no bound: nothing about the pair is certified
+				continue
+			}
 			d := f.objectives(pts[q], pts[p])
 			dom, nd := math.Inf(1), negInf
 			for k := range d {
-				t := bound + eps[q][k] + eps[p][k]
+				t := bound[k] + eps[q][k] + eps[p][k]
 				dom = math.Min(dom, d[k]-tol-t)
 				nd = math.Max(nd, tol-d[k]-t)
 			}

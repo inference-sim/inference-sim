@@ -142,9 +142,9 @@ type frontReport struct {
 	ClassBPairs []frontVerdictPair `json:"class_b_pairs,omitempty"`
 }
 
-// frontCertification is the certification of the report's pairs. A pair is certified when the margin of
-// the relation the simulator's differences predict exceeds the front's bound, estimated by the artifact
-// from its training rows at level 1 - Alpha; the relation (one point dominates, the other does, or neither)
+// frontCertification is the certification of the report's pairs. A pair is certified when the margins of
+// the relation the simulator's differences predict exceed, objective by objective, the bounds of the pair's
+// workload regime, estimated by the artifact from its training rows at level 1 - Alpha (design 15.7); the relation (one point dominates, the other does, or neither)
 // is then the measured one, with the frequency the artifact's grades state. A pair with an estimated
 // point is never certified. Without a bound nothing is.
 type frontCertification struct {
@@ -156,10 +156,14 @@ type frontCertification struct {
 
 // frontCertCoverage counts, for one front, the unordered pairs of the points the report places.
 type frontCertCoverage struct {
-	Bound         *float64 `json:"bound"`
-	TrainingPairs int      `json:"training_pairs"`
-	Pairs         int      `json:"pairs"`
-	Certified     int      `json:"certified"`
+	// Bound is the one bound of a version 3 artifact; null for a version 4 artifact, whose bounds are Regimes.
+	Bound *float64 `json:"bound"`
+	// Regimes holds, for a version 4 artifact, the bound on each objective of the front in each workload regime
+	// (null where the regime had too few training pairs, so that its pairs are not certified) and the pairs behind it.
+	Regimes       map[string]decision.RegimeBound `json:"regimes,omitempty"`
+	TrainingPairs int                             `json:"training_pairs"`
+	Pairs         int                             `json:"pairs"`
+	Certified     int                             `json:"certified"`
 	// Coverage is Certified over Pairs.
 	Coverage float64 `json:"coverage"`
 	// DominancePairs are the pairs in which the simulator predicts one point to dominate the other, and
@@ -534,7 +538,10 @@ func certificationReport(stage *decision.Stage, art *decision.Artifact, fronts [
 	out := frontCertification{Available: true, Alpha: art.Certification.Alpha, MinPairs: art.Certification.MinPairs, Fronts: map[string]frontCertCoverage{}}
 	for _, f := range fronts {
 		fb := art.Certification.Fronts[string(f)]
-		c := frontCertCoverage{Bound: fb.Bound, TrainingPairs: fb.Pairs}
+		c := frontCertCoverage{Bound: fb.Bound, Regimes: fb.Regimes, TrainingPairs: fb.Pairs}
+		for _, r := range fb.Regimes {
+			c.TrainingPairs += r.Pairs
+		}
 		cert := certs[f]
 		if cert != nil {
 			for _, pc := range cert.Points {
