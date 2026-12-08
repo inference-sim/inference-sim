@@ -1519,10 +1519,14 @@ func (k *Kernel) captureMemory(c *resolve.Coefficients, flat float64) int64 {
 	return int64(bytes)
 }
 
-// decodeCaptureTokens is the largest uniform-decode FULL graph vLLM v0.31.0 captures: each
-// capture size rounded up to a multiple of the decode query length, kept where it is within
-// max_num_seqs requests and the capture ceiling (_init_candidates,
-// vllm/v1/worker/gpu/cudagraph_utils.py:313-327).
+// decodeCaptureTokens is the largest uniform-decode FULL graph vLLM captures: n requests of q
+// tokens, n at most min(max_num_seqs, ceiling // q) (decode_cudagraph_capture_shapes,
+// vllm/config/compilation.py:52-74@3b3ffc97; _init_candidates,
+// vllm/v1/worker/gpu/cudagraph_utils.py:177-180, 330-354@3b3ffc97). It is read from the
+// plan's recorded token counts, each rounded up to whole requests and kept within those
+// bounds. That is inferred to match the pin wherever the decode request grid reaches the
+// limit; where max_decode_cudagraph_capture_requests stops it short, a rounded-up prefill
+// size can overstate the decode graph.
 func (k *Kernel) decodeCaptureTokens() int { return k.uniformCaptureTokens(k.uniformDecodeWidth) }
 
 // uniformCaptureTokens is decodeCaptureTokens at a uniform query width of q tokens a request.
@@ -2009,7 +2013,7 @@ func formatFit(f price.Format, grouped bool, chip hardware.Chip, hopper, router 
 	bf16 := chip.BF16Peak * 1e12
 	switch {
 	case f.DType == model.DTypeFP32 && router:
-		return fp32RouterFit(chip, bf16)
+		return fp32RouterFit(chip, bf16, hopper)
 	case f.DType == model.DTypeFP32:
 		return fitSpec{suffix: "bf16", peak: bf16 / 2,
 			why: "FP32 weights run at the TF32 tensor-core rate, taken as half the dense BF16 " +
@@ -2081,7 +2085,8 @@ func (k *Kernel) addFit(c *resolve.Coefficients, f price.Format, grouped, router
 		return nil
 	}
 	hopper := false
-	if f.DType == model.DTypeFP8 && (f.MX() || k.groupedExperts(grouped) != "") {
+	if f.DType == model.DTypeFP8 && (f.MX() || k.groupedExperts(grouped) != "") ||
+		f.DType == model.DTypeFP32 && router {
 		hopper = k.hopper()
 	}
 	experts := k.groupedExperts(grouped)
@@ -3061,35 +3066,41 @@ func (k *Kernel) checkCollectivesStayInAGroup(firstNode int) error {
 var fp32CUDACoreTFlops = map[string]float64{"h100": 67, "h200": 67, "a100-sxm": 19.5, "a100-80": 19.5}
 
 // fp32RouterFit is the kernel a routed MoE layer's fp32 gate runs. vLLM's GateLinear
-// (model_executor/layers/fused_moe/router/gate_linear.py:50-136 at v0.33.0 4ba787ec) runs a
-// specialised fp32 kernel for at most 32 tokens on Hopper and Blackwell; there the gate is bound
-// by its 3 MB weight read and the FLOPs are negligible whatever the rate. Above 32 tokens a
-// Blackwell part runs bf16x3 (three BF16 GEMMs on the fp32 weight: a third of the BF16 peak) and
-// a Hopper part falls back to F.linear on the fp32 weight, which is SGEMM on CUDA cores because
-// the engine's default VLLM_FLOAT32_MATMUL_PRECISION is "highest" (envs.py:92, set at
-// v1/worker/gpu_worker.py:219-220). A part with no stated CUDA-core rate keeps the TF32 reading
-// (half the BF16 peak) and the assumption is recorded.
-func fp32RouterFit(chip hardware.Chip, bf16 float64) fitSpec {
-	spec := fp32RouterLargeM(chip, bf16)
-	if chip.NVFP4Peak > 0 || fp32CUDACoreTFlops[chip.Name] > 0 {
-		// Up to 32 tokens the specialised kernel runs (Hopper and Blackwell alike); the gate is bound by
-		// its weight read there, so it keeps the BF16-rate reading the ramp has always priced it at.
+// (vllm/model_executor/layers/fused_moe/router/gate_linear.py:26-401@3b3ffc97) runs a
+// specialised fp32 kernel for a small batch on Hopper and Blackwell; there the gate is bound
+// by its weight read and the FLOPs are negligible whatever the rate. Above it both run bf16x3
+// (three BF16 GEMMs on the fp32 weight: a third of the BF16 peak; the Hopper kernel came with
+// vLLM 0076619a94, #61903, gate_linear.py:361-376@3b3ffc97). Any other part falls back to
+// F.linear on the fp32 weight, which is SGEMM on CUDA cores because the engine's default
+// VLLM_FLOAT32_MATMUL_PRECISION is "highest" (vllm/envs.py:99, set at
+// vllm/v1/worker/gpu_worker.py:225-226@3b3ffc97). A part with no stated CUDA-core rate keeps the
+// TF32 reading (half the BF16 peak) and the assumption is recorded.
+//
+// The small batch is up to 32 tokens; on Hopper the fp32 kernel hands over to bf16x3 at 24 tokens
+// for the instantiated gate shapes (_SM90_FP32_ROUTER_GEMM_MAX_TOKENS, gate_linear.py:443-445,
+// 545-592@3b3ffc97). Both kernels are weight-read bound at 25-32 tokens, so 32 is kept for every
+// shape (inferred from the gate's 3 MB weight read against its FLOPs at that size).
+func fp32RouterFit(chip hardware.Chip, bf16 float64, hopper bool) fitSpec {
+	spec := fp32RouterLargeM(chip, bf16, hopper)
+	if chip.NVFP4Peak > 0 || hopper {
+		// The specialised kernel runs (Hopper and Blackwell alike); the gate is bound by its weight
+		// read there, so it keeps the BF16-rate reading the ramp has always priced it at.
 		spec.smallRows, spec.smallPeak = 32, bf16/2
 	}
 	return spec
 }
 
-func fp32RouterLargeM(chip hardware.Chip, bf16 float64) fitSpec {
-	if chip.NVFP4Peak > 0 {
+func fp32RouterLargeM(chip hardware.Chip, bf16 float64, hopper bool) fitSpec {
+	if chip.NVFP4Peak > 0 || hopper {
 		return fitSpec{suffix: "bf16", peak: bf16 / 3,
-			why: "an fp32 router gate above 32 tokens runs bf16x3 on a Blackwell part (gate_linear.py:116-136): " +
-				"three BF16 GEMMs, a third of the BF16 peak, on the BF16 ramp"}
+			why: "an fp32 router gate above 32 tokens runs bf16x3 on a Hopper or Blackwell part " +
+				"(gate_linear.py:361-376@3b3ffc97): three BF16 GEMMs, a third of the BF16 peak, on the BF16 ramp"}
 	}
 	if tf, ok := fp32CUDACoreTFlops[chip.Name]; ok {
 		return fitSpec{suffix: "bf16", peak: tf * 1e12,
-			why: "an fp32 router gate above 32 tokens runs F.linear on the fp32 weight (gate_linear.py:116-136), " +
-				"SGEMM on CUDA cores at the datasheet FP32 rate since VLLM_FLOAT32_MATMUL_PRECISION defaults to " +
-				"highest (envs.py:92), on the BF16 ramp"}
+			why: "an fp32 router gate runs F.linear on the fp32 weight on a part before Hopper " +
+				"(gate_linear.py:386-401@3b3ffc97), SGEMM on CUDA cores at the datasheet FP32 rate since " +
+				"VLLM_FLOAT32_MATMUL_PRECISION defaults to highest (vllm/envs.py:99), on the BF16 ramp"}
 	}
 	return fitSpec{suffix: "bf16", peak: bf16 / 2,
 		why: "FP32 weights run at the TF32 tensor-core rate, taken as half the dense BF16 peak; this part states " +
