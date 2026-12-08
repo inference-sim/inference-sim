@@ -181,7 +181,7 @@ func TestSchemaVersion3CarriesTheBoundsAndEarlierVersionsLoadWithout(t *testing.
 		t.Fatalf("shipped artifact: %v %+v", err, a)
 	}
 	for _, f := range Fronts {
-		r := s.Cert.Fronts[string(f)].Regimes[RegimeFixedLength]
+		r := s.Cert.Fronts[string(f)].Strata[Strata[0]]
 		if len(r.Bounds) != len(f.objectiveNames()) || r.Pairs < s.Cert.MinPairs || !s.HasCertification(f) {
 			t.Errorf("the shipped artifact states no usable bounds on %s: %+v", f, r)
 		}

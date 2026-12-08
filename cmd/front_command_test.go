@@ -737,7 +737,7 @@ func TestFrontMarksCertifiedPairsAndStatesTheCoverage(t *testing.T) {
 	}
 	// the shipped artifact carries bounds
 	if sh := frontOut(t, opts("")); !sh.Certification.Available || sh.Certification.Alpha != 0.1 || sh.Certification.Fronts["XI"].Bound != nil ||
-		sh.Certification.Fronts["XI"].Regimes[decision.RegimeFixedLength].Bounds["X"] <= 0 || sh.Certification.Fronts["XI"].TrainingPairs < 30 {
+		sh.Certification.Fronts["XI"].Strata[decision.Strata[0]].Bounds["X"] <= 0 || sh.Certification.Fronts["XI"].TrainingPairs < 30 {
 		t.Errorf("the shipped artifact reports %+v", sh.Certification)
 	}
 }

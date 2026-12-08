@@ -49,61 +49,106 @@
   "min_pairs": 30,
   "fronts": {
    "XI": {
-    "regimes": {
-     "fixed_length": {
+    "strata": {
+     "fixed_length/one_setting": {
       "bounds": {
        "X": 0.5433783394882354,
-       "I": 0.7687972178576175
+       "I": 0.5863429394661797
       },
-      "pairs": 275
+      "pairs": 77
      },
-     "other": {
+     "fixed_length/several": {
+      "bounds": {
+       "X": 0.5446165598399393,
+       "I": 0.7937552918959812
+      },
+      "pairs": 198
+     },
+     "other/one_setting": {
+      "bounds": null,
+      "pairs": 0
+     },
+     "other/several": {
       "bounds": null,
       "pairs": 6
      }
     }
    },
    "XT": {
-    "regimes": {
-     "fixed_length": {
+    "strata": {
+     "fixed_length/one_setting": {
       "bounds": {
-       "X": 0.5633850654496761,
-       "T": 1.1057739889792007
+       "X": 0.5433783394882354,
+       "T": 0.9519345586726574
       },
-      "pairs": 275
+      "pairs": 77
      },
-     "other": {
+     "fixed_length/several": {
+      "bounds": {
+       "X": 0.6266126593381056,
+       "T": 1.4008613341193428
+      },
+      "pairs": 198
+     },
+     "other/one_setting": {
+      "bounds": null,
+      "pairs": 0
+     },
+     "other/several": {
       "bounds": null,
       "pairs": 6
      }
     }
    },
    "IT": {
-    "regimes": {
-     "fixed_length": {
+    "strata": {
+     "fixed_length/one_setting": {
       "bounds": {
-       "I": 0.82913338634817,
-       "T": 1.1968371656806283
+       "I": 0.5863429394661797,
+       "T": 0.9519345586726574
       },
-      "pairs": 275
+      "pairs": 77
      },
-     "other": {
+     "fixed_length/several": {
+      "bounds": {
+       "I": 0.8629282283859814,
+       "T": 1.4008613341193428
+      },
+      "pairs": 198
+     },
+     "other/one_setting": {
+      "bounds": null,
+      "pairs": 0
+     },
+     "other/several": {
       "bounds": null,
       "pairs": 6
      }
     }
    },
    "XIT": {
-    "regimes": {
-     "fixed_length": {
+    "strata": {
+     "fixed_length/one_setting": {
       "bounds": {
-       "X": 0.6266126593381056,
-       "I": 0.8629282283859814,
-       "T": 1.4008613341193428
+       "X": 0.5482845830983383,
+       "I": 0.7910058018393484,
+       "T": 1.0787850831046635
       },
-      "pairs": 275
+      "pairs": 77
      },
-     "other": {
+     "fixed_length/several": {
+      "bounds": {
+       "X": 0.6702086651467312,
+       "I": 0.8647831951283207,
+       "T": 1.4559926799857774
+      },
+      "pairs": 198
+     },
+     "other/one_setting": {
+      "bounds": null,
+      "pairs": 0
+     },
+     "other/several": {
       "bounds": null,
       "pairs": 6
      }
@@ -950,30 +995,53 @@
     "fronts": {
      "XI": {
       "pairs": 3289,
-      "certified": 172,
-      "certified_wrong": 6,
-      "share_certified": 0.05229553055640012,
-      "error_rate": 0.03488372093023256,
+      "certified": 265,
+      "certified_wrong": 22,
+      "share_certified": 0.08057160231073275,
+      "error_rate": 0.0830188679245283,
       "error_rate_wilson95": [
-       0.01608376602793619,
-       0.07400567580267316
+       0.05546185685867318,
+       0.12249231390194551
       ],
-      "certified_dominance": 71,
-      "wrong_dominance": 6,
-      "regimes": {
-       "fixed_length": {
-        "pairs": 3204,
-        "certified": 172,
-        "certified_wrong": 6,
-        "share_certified": 0.05368289637952559,
-        "error_rate": 0.03488372093023256,
+      "certified_dominance": 137,
+      "wrong_dominance": 21,
+      "measured_winners": 1231,
+      "winners_certified": 121,
+      "winners_certified_right": 116,
+      "share_of_winners_certified_right": 0.09423233143785541,
+      "strata": {
+       "fixed_length/one_setting": {
+        "pairs": 976,
+        "certified": 173,
+        "certified_wrong": 17,
+        "share_certified": 0.17725409836065573,
+        "error_rate": 0.09826589595375723,
         "error_rate_wilson95": [
-         0.01608376602793619,
-         0.07400567580267316
+         0.062260182813831125,
+         0.15172503943372398
         ]
        },
-       "other": {
-        "pairs": 85,
+       "fixed_length/several": {
+        "pairs": 2228,
+        "certified": 92,
+        "certified_wrong": 5,
+        "share_certified": 0.04129263913824058,
+        "error_rate": 0.05434782608695652,
+        "error_rate_wilson95": [
+         0.02343506380028783,
+         0.12098530545180455
+        ]
+       },
+       "other/one_setting": {
+        "pairs": 32,
+        "certified": 0,
+        "certified_wrong": 0,
+        "share_certified": 0.0,
+        "error_rate": null,
+        "error_rate_wilson95": null
+       },
+       "other/several": {
+        "pairs": 53,
         "certified": 0,
         "certified_wrong": 0,
         "share_certified": 0.0,
@@ -984,30 +1052,53 @@
      },
      "XT": {
       "pairs": 3289,
-      "certified": 80,
-      "certified_wrong": 7,
-      "share_certified": 0.024323502584372148,
-      "error_rate": 0.0875,
+      "certified": 79,
+      "certified_wrong": 6,
+      "share_certified": 0.024019458802067496,
+      "error_rate": 0.0759493670886076,
       "error_rate_wilson95": [
-       0.04303200154719592,
-       0.16976795588861404
+       0.035272048244099144,
+       0.15595416982619484
       ],
-      "certified_dominance": 3,
-      "wrong_dominance": 1,
-      "regimes": {
-       "fixed_length": {
-        "pairs": 3204,
-        "certified": 80,
-        "certified_wrong": 7,
-        "share_certified": 0.024968789013732832,
-        "error_rate": 0.0875,
+      "certified_dominance": 2,
+      "wrong_dominance": 0,
+      "measured_winners": 822,
+      "winners_certified": 8,
+      "winners_certified_right": 2,
+      "share_of_winners_certified_right": 0.0024330900243309003,
+      "strata": {
+       "fixed_length/one_setting": {
+        "pairs": 976,
+        "certified": 13,
+        "certified_wrong": 0,
+        "share_certified": 0.01331967213114754,
+        "error_rate": 0.0,
         "error_rate_wilson95": [
-         0.04303200154719592,
-         0.16976795588861404
+         0.0,
+         0.22809537513180025
         ]
        },
-       "other": {
-        "pairs": 85,
+       "fixed_length/several": {
+        "pairs": 2228,
+        "certified": 66,
+        "certified_wrong": 6,
+        "share_certified": 0.0296229802513465,
+        "error_rate": 0.09090909090909091,
+        "error_rate_wilson95": [
+         0.04233297482305079,
+         0.1844872997680123
+        ]
+       },
+       "other/one_setting": {
+        "pairs": 32,
+        "certified": 0,
+        "certified_wrong": 0,
+        "share_certified": 0.0,
+        "error_rate": null,
+        "error_rate_wilson95": null
+       },
+       "other/several": {
+        "pairs": 53,
         "certified": 0,
         "certified_wrong": 0,
         "share_certified": 0.0,
@@ -1018,30 +1109,53 @@
      },
      "IT": {
       "pairs": 3289,
-      "certified": 50,
-      "certified_wrong": 4,
-      "share_certified": 0.015202189115232594,
-      "error_rate": 0.08,
+      "certified": 49,
+      "certified_wrong": 5,
+      "share_certified": 0.014898145332927942,
+      "error_rate": 0.10204081632653061,
       "error_rate_wilson95": [
-       0.03154951386931146,
-       0.1883824702807244
+       0.044379546463914475,
+       0.21756361661925666
       ],
-      "certified_dominance": 4,
+      "certified_dominance": 7,
       "wrong_dominance": 0,
-      "regimes": {
-       "fixed_length": {
-        "pairs": 3204,
-        "certified": 50,
-        "certified_wrong": 4,
-        "share_certified": 0.015605493133583021,
-        "error_rate": 0.08,
+      "measured_winners": 1561,
+      "winners_certified": 12,
+      "winners_certified_right": 7,
+      "share_of_winners_certified_right": 0.004484304932735426,
+      "strata": {
+       "fixed_length/one_setting": {
+        "pairs": 976,
+        "certified": 18,
+        "certified_wrong": 1,
+        "share_certified": 0.018442622950819672,
+        "error_rate": 0.05555555555555555,
         "error_rate_wilson95": [
-         0.03154951386931146,
-         0.1883824702807244
+         0.00987519086877697,
+         0.2575730099608091
         ]
        },
-       "other": {
-        "pairs": 85,
+       "fixed_length/several": {
+        "pairs": 2228,
+        "certified": 31,
+        "certified_wrong": 4,
+        "share_certified": 0.013913824057450628,
+        "error_rate": 0.12903225806451613,
+        "error_rate_wilson95": [
+         0.05134284338910198,
+         0.2885240640684635
+        ]
+       },
+       "other/one_setting": {
+        "pairs": 32,
+        "certified": 0,
+        "certified_wrong": 0,
+        "share_certified": 0.0,
+        "error_rate": null,
+        "error_rate_wilson95": null
+       },
+       "other/several": {
+        "pairs": 53,
         "certified": 0,
         "certified_wrong": 0,
         "share_certified": 0.0,
@@ -1052,30 +1166,53 @@
      },
      "XIT": {
       "pairs": 3289,
-      "certified": 133,
+      "certified": 148,
       "certified_wrong": 4,
-      "share_certified": 0.040437823046518696,
-      "error_rate": 0.03007518796992481,
+      "share_certified": 0.04499847978108848,
+      "error_rate": 0.02702702702702703,
       "error_rate_wilson95": [
-       0.011756525832034537,
-       0.07477762089588036
+       0.01055938504018977,
+       0.06742629139191836
       ],
       "certified_dominance": 0,
       "wrong_dominance": 0,
-      "regimes": {
-       "fixed_length": {
-        "pairs": 3204,
-        "certified": 133,
-        "certified_wrong": 4,
-        "share_certified": 0.041510611735330834,
-        "error_rate": 0.03007518796992481,
+      "measured_winners": 440,
+      "winners_certified": 4,
+      "winners_certified_right": 0,
+      "share_of_winners_certified_right": 0.0,
+      "strata": {
+       "fixed_length/one_setting": {
+        "pairs": 976,
+        "certified": 52,
+        "certified_wrong": 0,
+        "share_certified": 0.05327868852459016,
+        "error_rate": 0.0,
         "error_rate_wilson95": [
-         0.011756525832034537,
-         0.07477762089588036
+         0.0,
+         0.06879223713445441
         ]
        },
-       "other": {
-        "pairs": 85,
+       "fixed_length/several": {
+        "pairs": 2228,
+        "certified": 96,
+        "certified_wrong": 4,
+        "share_certified": 0.04308797127468582,
+        "error_rate": 0.041666666666666664,
+        "error_rate_wilson95": [
+         0.016320707422926933,
+         0.10228191531493394
+        ]
+       },
+       "other/one_setting": {
+        "pairs": 32,
+        "certified": 0,
+        "certified_wrong": 0,
+        "share_certified": 0.0,
+        "error_rate": null,
+        "error_rate_wilson95": null
+       },
+       "other/several": {
+        "pairs": 53,
         "certified": 0,
         "certified_wrong": 0,
         "share_certified": 0.0,
@@ -1187,7 +1324,7 @@
    "writer": {
     "tool": "frontfit",
     "version": "1",
-    "commit": "e46dd3a9ec3e7bdb38c00c71b1970a88f7aa2c38"
+    "commit": "70413fee4165f1dfa629f0757ab7c18ce06745fe"
    }
   }
  }

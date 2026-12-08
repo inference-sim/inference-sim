@@ -325,17 +325,46 @@ func (p Point) lengthsStated() bool {
 	return !math.IsNaN(p.LISL) && !math.IsNaN(p.LOSL)
 }
 
-// PairRegime is the workload regime of the pair of points: RegimeFixedLength when both state their lengths, else RegimeOther.
-func PairRegime(p, q Point) string {
+// PairStratum is the stratum of the pair of points: the workload regime (fixed-length when both state their lengths) and the pair kind (one
+// setting when the engines are the same and at most one setting differs).
+func PairStratum(p, q Point) string {
+	regime := RegimeOther
 	if p.lengthsStated() && q.lengthsStated() {
-		return RegimeFixedLength
+		regime = RegimeFixedLength
 	}
-	return RegimeOther
+	kind := KindSeveral
+	if sameFigure(p.Engine, q.Engine) && settingsDiffering(p, q) <= 1 {
+		kind = KindOneSetting
+	}
+	return regime + "/" + kind
+}
+
+// sameFigure compares two figures a point may leave missing: two missing figures are equal.
+func sameFigure(a, b float64) bool {
+	if math.IsNaN(a) || math.IsNaN(b) {
+		return math.IsNaN(a) && math.IsNaN(b)
+	}
+	return math.Round(a*1e9) == math.Round(b*1e9)
+}
+
+// settingsDiffering counts the settings in which two points differ: the layout kind, the parallel degrees of the main pool, disaggregation,
+// speculation, the two batch limits and the prefill share. The GPU count follows from them.
+func settingsDiffering(p, q Point) int {
+	n := 0
+	if p.Kind != q.Kind {
+		n++
+	}
+	for _, c := range [][2]float64{{p.TP, q.TP}, {p.EP, q.EP}, {p.DP, q.DP}, {p.PD, q.PD}, {p.Spec, q.Spec}, {p.Seqs, q.Seqs}, {p.Btok, q.Btok}, {p.PDFrac, q.PDFrac}} {
+		if !sameFigure(c[0], c[1]) {
+			n++
+		}
+	}
+	return n
 }
 
 // PairBounds gives the bound on each objective of the front, in the order objectives lists them, that the pair's
 // margins must exceed, and whether the stage has them. A version 3 artifact's one bound stands for every objective of
-// every pair. A version 4 artifact's are those of the pair's regime; a regime with too few training pairs has none.
+// every pair. A version 4 artifact's are those of the pair's stratum; a stratum with too few training pairs has none.
 func (s *Stage) PairBounds(f Front, p, q Point) ([]float64, bool) {
 	if s.Cert == nil {
 		return nil, false
@@ -346,7 +375,7 @@ func (s *Stage) PairBounds(f Front, p, q Point) ([]float64, bool) {
 	}
 	names := f.objectiveNames()
 	out := make([]float64, len(names))
-	if len(fb.Regimes) == 0 {
+	if len(fb.Strata) == 0 {
 		if fb.Bound == nil {
 			return nil, false
 		}
@@ -355,7 +384,7 @@ func (s *Stage) PairBounds(f Front, p, q Point) ([]float64, bool) {
 		}
 		return out, true
 	}
-	r, ok := fb.Regimes[PairRegime(p, q)]
+	r, ok := fb.Strata[PairStratum(p, q)]
 	if !ok || r.Bounds == nil {
 		return nil, false
 	}
@@ -369,7 +398,7 @@ func (s *Stage) PairBounds(f Front, p, q Point) ([]float64, bool) {
 	return out, true
 }
 
-// HasCertification reports whether the stage can certify some pair on the front: it has a bound for it, in some regime.
+// HasCertification reports whether the stage can certify some pair on the front: it has a bound for it, in some stratum.
 func (s *Stage) HasCertification(f Front) bool {
 	if s.Cert == nil {
 		return false
@@ -378,10 +407,10 @@ func (s *Stage) HasCertification(f Front) bool {
 	if !ok {
 		return false
 	}
-	if len(fb.Regimes) == 0 {
+	if len(fb.Strata) == 0 {
 		return fb.Bound != nil
 	}
-	for _, r := range fb.Regimes {
+	for _, r := range fb.Strata {
 		if r.Bounds != nil {
 			return true
 		}
@@ -391,8 +420,8 @@ func (s *Stage) HasCertification(f Front) bool {
 
 // Certified reports whether the stage certifies that the predicted dominance relation of p and q on the
 // front is the measured one: the simulator answered both points on the front, and the pair's margins exceed the
-// bounds of its regime, strictly, as Theorem 1 asks. A pair with a point the simulator did not answer on the front
-// (an estimated point) is never certified, nor is any pair of a regime the artifact has no bound for.
+// bounds of its stratum, strictly, as Theorem 1 asks. A pair with a point the simulator did not answer on the front
+// (an estimated point) is never certified, nor is any pair of a stratum the artifact has no bound for.
 //
 // With D the simulator's predicted difference p minus q on each objective of the front (log scale, time to first
 // token negated), e = log(1 + Epsilon) and b the pair's bound on each objective, the ordered pair (p, q) is

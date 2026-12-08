@@ -118,18 +118,27 @@ func (t *TrainingSupport) validate() []string {
 	return bad
 }
 
-// Workload regimes of a pair, the strata a version 4 bound is estimated in. The separating error of a simulator is an order of magnitude larger
-// on a trace or agentic workload than on a fixed-length one (a pool of the two sets every bound by the worse), so each has its own bound.
+// Strata of a pair, the groups a version 4 bound is estimated in: a workload regime and a pair kind, written "regime/kind". The separating error
+// of a simulator is an order of magnitude larger on a trace or agentic workload than on a fixed-length one, and larger for pairs that differ in
+// several settings than for pairs that differ in one, so a pool of them sets every bound by the worse.
 const (
 	// RegimeFixedLength: both points of the pair state the input and output lengths of their workload.
 	RegimeFixedLength = "fixed_length"
 	// RegimeOther: at least one point states no lengths (a replayed trace or an agentic workload).
 	RegimeOther = "other"
+	// KindOneSetting: the two points have the same engine and differ in at most one setting (layout kind, a parallel degree, disaggregation,
+	// speculation, a batch limit or the prefill share).
+	KindOneSetting = "one_setting"
+	// KindSeveral: any other pair of one case.
+	KindSeveral = "several"
 )
+
+// Strata are the four strata of a version 4 certification.
+var Strata = []string{RegimeFixedLength + "/" + KindOneSetting, RegimeFixedLength + "/" + KindSeveral, RegimeOther + "/" + KindOneSetting, RegimeOther + "/" + KindSeveral}
 
 // Certification is what makes a pair certifiable (design 15.7). Theorem 1 of the paper says a pair's predicted
 // relation is the true one when, on every objective, the difference of the two points' separating errors is
-// below the predicted margin on that objective. The artifact holds, for each front and workload regime, one bound
+// below the predicted margin on that objective. The artifact holds, for each front and stratum, one bound
 // for each objective of the front: the (1 - Alpha) quantile of the objective's separating error over the training
 // pairs, at one level for all objectives chosen so that at most Alpha of the pairs have an error above its bound
 // on some objective. Dominance is certified when every objective's margin exceeds its bound, non-dominance when
@@ -145,17 +154,17 @@ type Certification struct {
 
 // FrontBound is one front's bound. In a version 3 artifact Bound is the one bound, null when fewer than
 // MinPairs training pairs were eligible: nothing is certified on that front. In a version 4 artifact Bound is
-// absent and Regimes holds the bounds of each regime.
+// absent and Strata holds the bounds of each stratum.
 type FrontBound struct {
-	Bound   *float64               `json:"bound"`
-	Pairs   int                    `json:"pairs"`
-	Regimes map[string]RegimeBound `json:"regimes,omitempty"`
+	Bound  *float64                `json:"bound"`
+	Pairs  int                     `json:"pairs"`
+	Strata map[string]StratumBound `json:"strata,omitempty"`
 }
 
-// RegimeBound is the bound of one workload regime on one front (version 4): Bounds names each objective of
-// the front ("X", "I", "T") and is null when fewer than MinPairs training pairs were of the regime, so that
-// nothing of the regime is certified. Pairs counts the training pairs behind it.
-type RegimeBound struct {
+// StratumBound is the bound of one stratum on one front (version 4): Bounds names each objective of
+// the front ("X", "I", "T") and is null when too few training pairs were of the stratum, so that
+// nothing of the stratum is certified. Pairs counts the training pairs behind it.
+type StratumBound struct {
 	Bounds map[string]float64 `json:"bounds"`
 	Pairs  int                `json:"pairs"`
 }
@@ -405,8 +414,8 @@ func (a *Artifact) validateCertification() []string {
 		}
 		if a.SchemaVersion == ArtifactVersionCertified {
 			switch {
-			case len(b.Regimes) > 0:
-				bad = append(bad, fmt.Sprintf("certification of front %s names regimes, and a version %d artifact has one bound", f, ArtifactVersionCertified))
+			case len(b.Strata) > 0:
+				bad = append(bad, fmt.Sprintf("certification of front %s names strata, and a version %d artifact has one bound", f, ArtifactVersionCertified))
 			case b.Bound != nil && !finite(*b.Bound):
 				bad = append(bad, fmt.Sprintf("certification bound of front %s is %v, not a finite number of at least 0", f, *b.Bound))
 			case b.Bound != nil && b.Pairs < c.MinPairs:
@@ -415,32 +424,32 @@ func (a *Artifact) validateCertification() []string {
 			continue
 		}
 		if b.Bound != nil {
-			bad = append(bad, fmt.Sprintf("certification of front %s states one bound, and a version %d artifact states a bound for each objective of each regime", f, ArtifactVersionObjectiveBounds))
+			bad = append(bad, fmt.Sprintf("certification of front %s states one bound, and a version %d artifact states a bound for each objective of each stratum", f, ArtifactVersionObjectiveBounds))
 		}
-		for _, name := range []string{RegimeFixedLength, RegimeOther} {
-			if _, ok := b.Regimes[name]; !ok {
-				bad = append(bad, fmt.Sprintf("certification of front %s has no entry for the regime %s", f, name))
+		for _, name := range Strata {
+			if _, ok := b.Strata[name]; !ok {
+				bad = append(bad, fmt.Sprintf("certification of front %s has no entry for the stratum %s", f, name))
 			}
 		}
-		if len(b.Regimes) > 2 {
-			bad = append(bad, fmt.Sprintf("certification of front %s names a regime that does not exist", f))
+		if len(b.Strata) > len(Strata) {
+			bad = append(bad, fmt.Sprintf("certification of front %s names a stratum that does not exist", f))
 		}
-		for name, r := range b.Regimes {
+		for name, r := range b.Strata {
 			if r.Bounds == nil {
 				continue
 			}
 			if r.Pairs < c.MinPairs {
-				bad = append(bad, fmt.Sprintf("certification bounds of front %s, regime %s, rest on %d pairs, below min_pairs %d", f, name, r.Pairs, c.MinPairs))
+				bad = append(bad, fmt.Sprintf("certification bounds of front %s, stratum %s, rest on %d pairs, below min_pairs %d", f, name, r.Pairs, c.MinPairs))
 			}
 			for _, o := range f.objectiveNames() {
 				if v, ok := r.Bounds[o]; !ok {
-					bad = append(bad, fmt.Sprintf("certification of front %s, regime %s, has no bound for objective %s", f, name, o))
+					bad = append(bad, fmt.Sprintf("certification of front %s, stratum %s, has no bound for objective %s", f, name, o))
 				} else if !finite(v) {
-					bad = append(bad, fmt.Sprintf("certification bound of front %s, regime %s, objective %s is %v, not a finite number of at least 0", f, name, o, v))
+					bad = append(bad, fmt.Sprintf("certification bound of front %s, stratum %s, objective %s is %v, not a finite number of at least 0", f, name, o, v))
 				}
 			}
 			if len(r.Bounds) != len(f.objectiveNames()) {
-				bad = append(bad, fmt.Sprintf("certification of front %s, regime %s, bounds objectives the front does not have", f, name))
+				bad = append(bad, fmt.Sprintf("certification of front %s, stratum %s, bounds objectives the front does not have", f, name))
 			}
 		}
 	}

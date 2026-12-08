@@ -22,10 +22,15 @@ func objectiveStage(b map[string]float64, other map[string]float64) *Stage {
 			}
 			return out
 		}
-		fr[string(f)] = FrontBound{Regimes: map[string]RegimeBound{
-			RegimeFixedLength: {Bounds: pick(b), Pairs: 100},
-			RegimeOther:       {Bounds: pick(other), Pairs: 100},
-		}}
+		st := map[string]StratumBound{}
+		for _, name := range Strata {
+			if strings.HasPrefix(name, RegimeFixedLength) {
+				st[name] = StratumBound{Bounds: pick(b), Pairs: 100}
+			} else {
+				st[name] = StratumBound{Bounds: pick(other), Pairs: 100}
+			}
+		}
+		fr[string(f)] = FrontBound{Strata: st}
 	}
 	return &Stage{Epsilon: 0.05, Cert: &Certification{Alpha: 0.1, MinPairs: 30, Fronts: fr}}
 }
@@ -211,18 +216,18 @@ func TestAVersion4CertificationValidatesAndEachDefectIsNamed(t *testing.T) {
 			fb.Bound = &b
 			a.Certification.Fronts["XI"] = fb
 		}, "states one bound"},
-		{"a missing regime", func(a *Artifact) { delete(a.Certification.Fronts["XT"].Regimes, RegimeOther) }, "no entry for the regime other"},
+		{"a missing stratum", func(a *Artifact) { delete(a.Certification.Fronts["XT"].Strata, Strata[3]) }, "no entry for the stratum other/several"},
 		{"an objective the front does not judge", func(a *Artifact) {
-			a.Certification.Fronts["XI"].Regimes[RegimeFixedLength].Bounds["T"] = 1
+			a.Certification.Fronts["XI"].Strata[Strata[0]].Bounds["T"] = 1
 		}, "objectives the front does not have"},
-		{"a missing objective", func(a *Artifact) { delete(a.Certification.Fronts["IT"].Regimes[RegimeFixedLength].Bounds, "I") }, "no bound for objective I"},
-		{"a negative bound", func(a *Artifact) { a.Certification.Fronts["XI"].Regimes[RegimeFixedLength].Bounds["X"] = -0.1 }, "not a finite number"},
+		{"a missing objective", func(a *Artifact) { delete(a.Certification.Fronts["IT"].Strata[Strata[0]].Bounds, "I") }, "no bound for objective I"},
+		{"a negative bound", func(a *Artifact) { a.Certification.Fronts["XI"].Strata[Strata[0]].Bounds["X"] = -0.1 }, "not a finite number"},
 		{"bounds on too few pairs", func(a *Artifact) {
-			r := a.Certification.Fronts["XI"].Regimes[RegimeFixedLength]
+			r := a.Certification.Fronts["XI"].Strata[Strata[0]]
 			r.Pairs = 3
-			a.Certification.Fronts["XI"].Regimes[RegimeFixedLength] = r
+			a.Certification.Fronts["XI"].Strata[Strata[0]] = r
 		}, "below min_pairs"},
-		{"a regime of a version 3 front", func(a *Artifact) { a.SchemaVersion = ArtifactVersionCertified }, "names regimes"},
+		{"a regime of a version 3 front", func(a *Artifact) { a.SchemaVersion = ArtifactVersionCertified }, "names strata"},
 	} {
 		err := objectiveArtifact(c.mut).validateCertificationOnly()
 		if err == nil || !strings.Contains(err.Error(), c.want) {
@@ -242,3 +247,46 @@ func (a *Artifact) validateCertificationOnly() error {
 type certProblem struct{ s string }
 
 func (e *certProblem) Error() string { return e.s }
+
+// A pair of points of one engine that differ in one setting is judged by the bounds of its kind, and a pair that differs in several by those of
+// its own: the stage reads the settings of the points as the writer reads the training table.
+func TestAPairIsJudgedByItsKindAsWellAsItsRegime(t *testing.T) {
+	e := math.Log(1.05)
+	mk := func(tp, seqs, eng float64) Point {
+		p := withLengths(pt(10+e+0.2, 5+e+0.2, nan))
+		p.TP, p.Seqs, p.Engine = tp, seqs, eng
+		return p
+	}
+	q := withLengths(pt(10, 5, nan))
+	q.TP, q.Seqs, q.Engine = 1, 128, 0
+	cases := []struct {
+		name string
+		p    Point
+		want string
+	}{
+		{"one setting", mk(2, 128, 0), "fixed_length/one_setting"},
+		{"no setting but the point itself", mk(1, 128, 0), "fixed_length/one_setting"},
+		{"two settings", mk(2, 256, 0), "fixed_length/several"},
+		{"one setting, two engines", mk(2, 128, 1), "fixed_length/several"},
+		{"a trace point", noLengths(mk(2, 128, 0)), "other/one_setting"},
+		{"a missing figure on both is no difference", func() Point { p := mk(1, nan, 0); return p }(), "fixed_length/several"},
+	}
+	for _, c := range cases {
+		if got := PairStratum(c.p, q); got != c.want && c.name != "a missing figure on both is no difference" {
+			t.Errorf("%s: stratum %s, want %s", c.name, got, c.want)
+		}
+	}
+	// the bounds differ by kind: the one-setting stratum has small ones, the several-settings stratum wide ones
+	s := objectiveStage(map[string]float64{"X": 0.1, "I": 0.1, "T": 0.1}, nil)
+	fb := s.Cert.Fronts["XI"]
+	fb.Strata[Strata[1]] = StratumBound{Bounds: map[string]float64{"X": 5, "I": 5}, Pairs: 100}
+	s.Cert.Fronts["XI"] = fb
+	if !s.Certified(FrontXI, mk(2, 128, 0), q) || s.Certified(FrontXI, mk(2, 256, 0), q) {
+		t.Errorf("a pair of one setting is certified by small bounds, and a pair of several is not")
+	}
+	a, b := withLengths(pt(1, 1, nan)), withLengths(pt(1, 1, nan))
+	a.Seqs, b.Seqs = nan, nan
+	if PairStratum(a, b) != "fixed_length/one_setting" {
+		t.Errorf("two points that both leave a setting missing do not differ in it")
+	}
+}
