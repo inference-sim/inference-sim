@@ -50,7 +50,7 @@ func withInkling2ExpertParallel(in latencykernel.Inputs) latencykernel.Inputs {
 
 // inkling2KVLayers is the KV cache specs Inkling 2 registers, in model order. Each decoder layer
 // registers two caches, the conv state first (Inkling2DecoderLayer builds InklingConvState before
-// Inkling2Attention, vllm/models/inkling2/nvidia/model.py@0fda86a3):
+// Inkling2Attention, vllm/models/inkling2/nvidia/model.py:182-200@3b3ffc97):
 //
 //   - the conv state, one sliding-window AttentionSpec of window and block size sconv_kernel_size,
 //     holding the layer's four short-convolution streams (K, V, attention output, MLP output)

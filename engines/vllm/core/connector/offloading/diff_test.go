@@ -213,10 +213,9 @@ func configure(t *testing.T, sc scenario) setup {
 		groups = []Group{{BlockSize: c.BlockSize}}
 	}
 	pp := max(c.PipelineParallelSize, 1)
-	v2 := c.UseV2ModelRunner || (c.Speculative != nil && c.Speculative.Method == "dspark")
 	queue := 1
 	if c.AsyncScheduling || pp > 1 {
-		queue = engine.MaxConcurrentBatches(pp, c.AsyncScheduling, v2)
+		queue = engine.MaxConcurrentBatches(pp, c.AsyncScheduling)
 	}
 	var retention *int
 	if hasMamba {
@@ -230,7 +229,7 @@ func configure(t *testing.T, sc scenario) setup {
 		NumBlocks: c.NumBlocks, MaxModelLen: c.MaxModelLen, LongPrefillTokenThreshold: c.LongPrefillTokenThreshold,
 		EnableChunkedPrefill: chunked, Policy: sched.Policy(c.SchedulingPolicy), EnablePrefixCaching: caching,
 		ReserveFullSequence: true, Watermark: c.Watermark, Spec: spec, KVGroups: resolve(layers, hasMamba),
-		Async: c.AsyncScheduling, DecodeStagger: pp, UseV2ModelRunner: v2, MaxConcurrentBatches: queue, SkipIdleSteps: pp > 1, PipelineParallelSize: pp, PPMicrobatchMinTokens: 4096,
+		Async: c.AsyncScheduling, DecodeStagger: pp, MaxConcurrentBatches: queue, SkipIdleSteps: pp > 1, PipelineParallelSize: pp, PPMicrobatchMinTokens: 4096,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -958,7 +957,7 @@ func TestCheckRefusesWhatIsNotModelled(t *testing.T) {
 func TestCapabilitiesAndTheDrafterGroupRefusal(t *testing.T) {
 	for _, cfg := range []sched.Config{
 		{MaxNumSeqs: 2, MaxNumBatchedTokens: 32, BlockSize: 4, NumBlocks: 20, MaxModelLen: 64, MaxConcurrentBatches: 3,
-			Async: true, UseV2ModelRunner: true, DecodeStagger: 2},
+			Async: true, DecodeStagger: 2},
 		{MaxNumSeqs: 2, MaxNumBatchedTokens: 64, BlockSize: 4, NumBlocks: 20, MaxModelLen: 64, MaxConcurrentBatches: 2,
 			Async: true, Spec: sched.ResolveSpec(sched.SpecOptions{Method: "dspark", NumTokens: 7})},
 	} {

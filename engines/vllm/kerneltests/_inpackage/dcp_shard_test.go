@@ -202,8 +202,8 @@ func TestDCPShardsAtTheEngineDefaultTokenInterleave(t *testing.T) {
 // The capacity shard must agree with the engine's LOGICAL BLOCK, which DCP widens.
 //
 // vLLM scales the scheduler's block to its token span under DCP:
-// resolve_dcp_kv_block_size returns `spec.block_size * dcp_world_size` for a sharded spec
-// (vllm/v1/core/kv_cache_utils.py:717-719 at v0.31.0). So a sequence is allocated in units
+// resolve_dcp_kv_block_size returns `group.block_size * dcp_world_size` for a sharded group
+// (vllm/v1/core/kv_cache_utils.py:780-782@3b3ffc97). So a sequence is allocated in units
 // of block_size*dcp tokens, of which each rank stores block_size -- which is why a real
 // deployment keeps the product in sync with its router's block size, the GLM-5.3-Flash
 // canary running KV_BLOCK_SIZE 64 at DCP_SIZE 8 for a 512-token logical block.

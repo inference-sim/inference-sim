@@ -2051,12 +2051,15 @@
   },
   "config:enable_auto_tool_choice": {
    "estimation": {
-    "rule": "leave_unset"
+    "rule": "none"
    },
    "evidence": {
-    "note": "accuracy-dashboard orchestrator/vllm_arg_policy.yaml marks it inert; no inertness proof yet (VLM-3, due in M2)"
+    "traces": [
+     "core/rulepack/v0_35/parsers_source_test.go",
+     "core/engineconfig/ergo_test.go"
+    ]
    },
-   "status": "inert_unproven"
+   "status": "modelled"
   },
   "config:enable_batch_sharded_sampling": {
    "estimation": {
@@ -4399,9 +4402,11 @@
     "rule": "none"
    },
    "evidence": {
-    "issue": "inference-sim/inference-sim#2612"
+    "traces": [
+     "core/vllm/override_generation_test.go"
+    ]
    },
-   "status": "not_modelled"
+   "status": "modelled"
   },
   "config:per_request_spec_decode_metrics": {
    "estimation": {
@@ -5018,12 +5023,15 @@
   },
   "config:reasoning_parser": {
    "estimation": {
-    "rule": "leave_unset"
+    "rule": "none"
    },
    "evidence": {
-    "note": "accuracy-dashboard orchestrator/vllm_arg_policy.yaml marks it inert; no inertness proof yet (VLM-3, due in M2)"
+    "traces": [
+     "core/rulepack/v0_35/parsers_source_test.go",
+     "core/engineconfig/ergo_test.go"
+    ]
    },
-   "status": "inert_unproven"
+   "status": "modelled"
   },
   "config:reasoning_parser_plugin": {
    "estimation": {
@@ -5970,12 +5978,15 @@
   },
   "config:tool_call_parser": {
    "estimation": {
-    "rule": "leave_unset"
+    "rule": "none"
    },
    "evidence": {
-    "note": "accuracy-dashboard orchestrator/vllm_arg_policy.yaml marks it inert; no inertness proof yet (VLM-3, due in M2)"
+    "traces": [
+     "core/rulepack/v0_35/parsers_source_test.go",
+     "core/engineconfig/ergo_test.go"
+    ]
    },
-   "status": "inert_unproven"
+   "status": "modelled"
   },
   "config:tool_parser_plugin": {
    "estimation": {
@@ -6000,9 +6011,12 @@
     "rule": "none"
    },
    "evidence": {
-    "issue": "inference-sim/inference-sim#2612"
+    "traces": [
+     "core/rulepack/v0_35/parsers_source_test.go",
+     "core/engineconfig/ergo_test.go"
+    ]
    },
-   "status": "not_modelled"
+   "status": "modelled"
   },
   "config:trust_remote_code": {
    "estimation": {
@@ -7100,9 +7114,11 @@
     ]
    },
    "evidence": {
-    "issue": "inference-sim/inference-sim#2809"
+    "traces": [
+     "core/vllm/nccl_env_test.go"
+    ]
    },
-   "status": "not_modelled"
+   "status": "modelled"
   },
   "env:NCCL_CUMEM_HOST_ENABLE": {
    "estimation": {
@@ -7197,9 +7213,12 @@
     ]
    },
    "evidence": {
-    "issue": "inference-sim/inference-sim#2809"
+    "traces": [
+     "core/lowering/nccl_test.go",
+     "core/vllm/nccl_env_test.go"
+    ]
    },
-   "status": "not_modelled"
+   "status": "modelled"
   },
   "env:NCCL_NO_CACHE": {
    "estimation": {
@@ -7233,9 +7252,12 @@
     ]
    },
    "evidence": {
-    "issue": "inference-sim/inference-sim#2809"
+    "traces": [
+     "core/lowering/nccl_test.go",
+     "core/vllm/nccl_env_test.go"
+    ]
    },
-   "status": "not_modelled"
+   "status": "modelled"
   },
   "env:NCCL_P2P_DISABLE": {
    "estimation": {
@@ -8734,9 +8756,11 @@
     "rule": "none"
    },
    "evidence": {
-    "issue": "inference-sim/inference-sim#2611"
+    "traces": [
+     "core/lowering/gemmrs_test.go"
+    ]
    },
-   "status": "not_modelled"
+   "status": "modelled"
   },
   "env:VLLM_ENABLE_HPC_OPS": {
    "estimation": {
@@ -8803,12 +8827,12 @@
   },
   "env:VLLM_ENGINE_READY_TIMEOUT_S": {
    "estimation": {
-    "rule": "leave_unset"
+    "rule": "none"
    },
    "evidence": {
-    "note": "accuracy-dashboard orchestrator/vllm_arg_policy.yaml marks it inert; no inertness proof yet (VLM-3, due in M2)"
+    "proof": "oracle/inertness/VLLM_ENGINE_READY_TIMEOUT_S.json"
    },
-   "status": "inert_unproven"
+   "status": "proven_inert"
   },
   "env:VLLM_EXECUTE_MODEL_TIMEOUT_SECONDS": {
    "estimation": {

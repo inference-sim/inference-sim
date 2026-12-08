@@ -385,7 +385,7 @@ func TestMuseSparkOnHopperRefusesDataAndPrefillContextParallelism(t *testing.T) 
 }
 
 // vLLM asks for ceil(total memory x utilization) bytes (request_memory,
-// vllm/v1/worker/utils.py:724-726 at v0.32.0), so a total whose product has a fractional byte is
+// vllm/v1/worker/utils.py:800-801@3b3ffc97), so a total whose product has a fractional byte is
 // rounded up, not truncated. 141 GiB at 0.9 is 136.2... GiB-bytes with a fractional byte (141 x 9 x
 // 2^30 is not a multiple of 10), written here in integers so the expectation does not share the
 // float expression the code uses.

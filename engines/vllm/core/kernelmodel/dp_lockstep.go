@@ -57,15 +57,14 @@ func dpPaddingOf(k kernel.Kernel, specTokens int) (dpPadding, error) {
 // forward pass priced with the group's padding, an empty rank as the dummy batch. The shapes
 // are the caller's: under speculation a decode's Scheduled is already its verify width.
 //
-// vLLM v0.31.0 all-reduces every rank's token count before each forward
-// (coordinate_batch_across_dp, vllm/v1/worker/dp_utils.py:190-260) and, when the step runs
-// under a CUDA graph on every rank, pads each rank to the largest count
-// (_post_process_dp_padding, :99-111; should_dp_pad, :177-181). The graph mode is synced
-// as the minimum across ranks (:114-119), so one rank past the capture ceiling, or a mixed
-// batch under FULL_DECODE_ONLY, runs the step eagerly everywhere and nothing is padded.
-// A rank with nothing ready runs the dummy batch: a uniform decode of
-// uniform_decode_query_len tokens (vllm/v1/worker/gpu_worker.go:1376-1382) with no real
-// tokens (num_tokens_unpadded 0), so all of it is pad, padded like any other rank.
+// The pinned vLLM all-reduces every rank's token count and graph mode before each forward
+// (sync_cudagraph_and_dp_padding, vllm/v1/worker/gpu/dp_utils.py:49-80@3b3ffc97) and, when the
+// step runs under a CUDA graph on every rank, pads each rank to the largest count (:206-220).
+// The graph mode is synced as the minimum across ranks (:181-200), so one rank past the capture
+// ceiling, or a mixed batch under FULL_DECODE_ONLY, runs the step eagerly everywhere and nothing
+// is padded. A rank with nothing ready runs the dummy batch: a uniform decode of
+// decode_query_len tokens (execute_dummy_batch, vllm/v1/worker/gpu_worker.py:1616-1622@3b3ffc97)
+// with no real request behind it, so all of it is priced as pad, padded like any other rank.
 //
 // The experts of an attention-data-parallel group run over every rank's tokens gathered, so each
 // rank's batch states the group's total (Batch.GroupTokens), not dp times its own.
@@ -156,8 +155,8 @@ func (m *Model) lockstepBatches(ranks [][]ReqShape, skipDrafts bool) []kernel.Ba
 // kernel prices as it is told.
 //
 // The drafter's batch is built from the group's largest real request count, not from the rank's
-// own: _build_uniform_batch_dp_sync (vllm/v1/worker/gpu/spec_decode/speculator.py:747-765 at
-// 0fda86a35419) gives every rank num_reqs_across_dp.max() (gpu/dp_utils.py, num_reqs) times the
+// own: _build_uniform_batch_dp_sync (vllm/v1/worker/gpu/spec_decode/speculator.py:747-765@3b3ffc97)
+// gives every rank num_reqs_across_dp.max() (gpu/dp_utils.py, num_reqs) times the
 // drafter's query rows per request, and states it uniform and not eager. It is independent of
 // the target's pad: it holds when the target steps run eagerly or past the capture ceiling, and
 // the idle rank's dummy propose (model_runner.py:1014-1051) launches it too. A parallel-block

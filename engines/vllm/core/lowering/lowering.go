@@ -778,6 +778,10 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 		return nil, err
 	}
 	p.Layers = append(p.Layers, tl...)
+	ncclNotes(eng, lay, note)
+	if err := checkGEMMRS(eng, g); err != nil {
+		return nil, err
+	}
 
 	// Speculative decoding.
 	if spec > 0 {
@@ -785,6 +789,11 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 		p.Drafts.Chain = spec
 		p.Drafts.Adaptive = s.EnableAdaptiveVerification
 		p.Drafts.OwnWorkspace = s.Method == "dspark"
+		method := specMethod(s.Method)
+		if method == "" && sp != nil {
+			method = specMethod(sp.Method)
+		}
+		p.Drafts.TargetEmbedOnLastStage = pl.PP > 1 && targetEmbedOnLastStage(arch, method)
 		// A different method is a different drafter, which this graph does not describe, so it
 		// is refused rather than priced as the graph's.
 		if sp != nil {

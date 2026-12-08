@@ -83,6 +83,22 @@ type Engine struct {
 	// (vllm/engine/arg_utils.py:812, AttentionConfig.backend vllm/config/attention.py:40@3b3ffc97). Empty selects automatically
 	// (_get_backend_priorities, vllm/platforms/cuda.py:82-179@3b3ffc97).
 	AttentionBackend string `yaml:"attention_backend,omitempty"`
+	// OverrideGenerationConfig is override_generation_config, the generation parameters the server
+	// applies over the model's generation config (vllm/config/model.py:386-387, 2152-2174@3b3ffc97).
+	// Only max_new_tokens is a key: the server's cap on every request's output tokens.
+	OverrideGenerationConfig *GenerationOverride `yaml:"override_generation_config,omitempty"`
+	// EnableAutoToolChoice, ToolCallParser and ToolStrictLevel are the API server's
+	// enable_auto_tool_choice, tool_call_parser and tool_strict_level (FrontendArgs,
+	// vllm/entrypoints/common/cli_args.py:124,131,139@3b3ffc97), and ReasoningParser is
+	// reasoning_parser (vllm/engine/arg_utils.py@3b3ffc97). They parse a request's tool calls and
+	// reasoning out of its output text and, for a request that carries tools, attach a structural tag
+	// to it (vllm/parser/abstract_parser.py:505-510@3b3ffc97). A simulated request carries no tools
+	// and no structured-output or thinking-budget parameters, so none of them changes a step it runs
+	// (core/rulepack/v0_35 TestToolAndReasoningParsersMatchSource).
+	EnableAutoToolChoice *bool  `yaml:"enable_auto_tool_choice,omitempty"`
+	ToolCallParser       string `yaml:"tool_call_parser,omitempty"`
+	ToolStrictLevel      string `yaml:"tool_strict_level,omitempty"`
+	ReasoningParser      string `yaml:"reasoning_parser,omitempty"`
 	// MLAPrefillBackend is attention_config.mla_prefill_backend: FLASH_ATTN, FLASHINFER or
 	// TRTLLM_RAGGED (vllm/config/attention.py:84@3b3ffc97). Empty selects
 	// automatically. Which names a release accepts is its rules pack's to say.
@@ -523,4 +539,14 @@ func (f Frontend) Effective() Frontend {
 		return FrontendPython
 	}
 	return f
+}
+
+// GenerationOverride is override_generation_config. MaxNewTokens is max_new_tokens, which vLLM renames
+// max_tokens (vllm/config/model.py:2171-2174@3b3ffc97) and serving passes as override_max_tokens: a
+// request's max_tokens is min(its own or the default, max_new_tokens, max_model_len - prompt)
+// (vllm/entrypoints/serve/utils/api_utils.py:231-264, chat_completion/serving.py:173-179,352-360@3b3ffc97).
+// The other generation parameters change what is sampled, which a simulated request's assigned output
+// already fixes, and are not keys: the strict decoder refuses them.
+type GenerationOverride struct {
+	MaxNewTokens int `yaml:"max_new_tokens,omitempty"`
 }

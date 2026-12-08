@@ -11,7 +11,7 @@ import (
 )
 
 // Inkling 2 registers two caches a layer, the conv state then the attention
-// (vllm/models/inkling2/nvidia/model.py@0fda86a3). At TP4 each rank holds 2 of the 8 KV heads, so
+// (vllm/models/inkling2/nvidia/model.py:182-200@3b3ffc97). At TP4 each rank holds 2 of the 8 KV heads, so
 // the conv state's head is the next power of two over 2 x 128 + 2 x (4608 / 2) = 4864, which is
 // 8192; the 40 local layers' attention is a sliding window of 1024, the 8 full layers' is full.
 // Its page, 4 tokens x 2 heads x 8192 x 2 B, is above every attention page at block 16, so the
@@ -211,8 +211,8 @@ func openInkling2H200(t *testing.T, expertParallel bool, dp int, extra string) *
 
 // Inkling 2 runs its routed experts expert-parallel across the tensor-parallel group whatever
 // enable_expert_parallel says: Inkling2Experts takes ep_size and ep_rank from the tensor-parallel
-// group and holds num_experts / ep_size whole experts (vllm/models/inkling2/nvidia/moe.py:93-96@
-// 0fda86a3), and the recipe says TP4 means TP4 attention with EP4 experts. A scenario that leaves
+// group and holds num_experts / ep_size whole experts (vllm/models/inkling2/nvidia/moe.py:98-101@
+// 3b3ffc97), and the recipe says TP4 means TP4 attention with EP4 experts. A scenario that leaves
 // the flag off therefore serves the same layout as one that sets it: 96 whole experts a rank, not
 // a 576-wide slice of every expert padded up to 640 for the Hopper repack, which is 11% more
 // NVFP4 expert weight than the rank holds.

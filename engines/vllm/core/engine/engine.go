@@ -22,30 +22,20 @@ import (
 // MaxConcurrentBatches is VllmConfig.max_concurrent_batches: PP needs pipeline_parallel_size
 // batches in flight to fill the pipeline, and async scheduling adds async_scheduling_depth - 1,
 // pp_size + 1 at the default depth 2 (vllm/config/vllm.py:659-666@3b3ffc97,
-// vllm/config/scheduler.py:304@3b3ffc97). That is the v2Runner result. The pin has only the V2
-// model runner; v2Runner false keeps the removed V1 runner's rule (2 without PP, pp_size with
-// it) for callers that still pass it.
-func MaxConcurrentBatches(pp int, async, v2Runner bool) int {
+// vllm/config/scheduler.py:304@3b3ffc97). The pin has only the V2 model runner (vLLM commit
+// aac1b2a4f3).
+func MaxConcurrentBatches(pp int, async bool) int {
 	pp = max(pp, 1)
 	if async {
-		if v2Runner {
-			return pp + 1
-		}
-		if pp <= 1 {
-			return 2
-		}
+		return pp + 1
 	}
 	return pp
 }
 
-// CheckConfig refuses an EngineCore configuration vLLM refuses to start: the V1 model runner
-// does not support pipeline parallelism with async scheduling
-// (_get_v1_model_runner_unsupported_features, vllm/config/vllm.py:2970-2974).
-func CheckConfig(pp int, async, v2Runner bool) error {
-	if pp > 1 && async && !v2Runner {
-		return fmt.Errorf("engine: the V1 model runner does not support pipeline parallelism (%d) "+
-			"with async scheduling; vLLM refuses to start (use the V2 model runner)", pp)
-	}
+// CheckConfig refuses an EngineCore configuration vLLM refuses to start. The V1 model runner's
+// refusal of pipeline parallelism with async scheduling went with that runner (vLLM commit
+// aac1b2a4f3).
+func CheckConfig(pp int) error {
 	if pp < 1 {
 		return fmt.Errorf("engine: pipeline_parallel_size %d is not positive", pp)
 	}

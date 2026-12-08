@@ -21,7 +21,7 @@ func (s *Scheduler) UnboundFor(clients, peakTokens, maxPrompt int) (running int,
 		return 0, false
 	}
 	if c.KVTransfer || s.connector != nil || c.MaxLoRAs > 0 || c.DCP > 1 ||
-		c.UseV2ModelRunner && c.DecodeStagger > 1 {
+		c.DecodeStagger > 1 {
 		return 0, false
 	}
 	running = min(clients, s.maxActive())

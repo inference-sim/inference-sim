@@ -10,9 +10,10 @@ import (
 )
 
 // How many pages a request holds in a window ring is vLLM's KV manager rule
-// (SlidingWindowSpec.max_admission_blocks_per_request, vllm/v1/kv_cache_interface.py:840-866 at
-// v0.31.0), so it is decided here and not in the cost model (X3, SUB-6). The kernel lists the rings
-// a request holds and prices the pages stated for them.
+// (SlidingWindowManager.max_admission_blocks,
+// vllm/v1/core/single_type_kv_cache_manager.py:1101-1127@3b3ffc97), so it is decided here and
+// not in the cost model (X3, SUB-6). The kernel lists the rings a request holds and prices the
+// pages stated for them.
 
 // WindowRings is what the kernel reports of the rings a request holds.
 type WindowRings interface {

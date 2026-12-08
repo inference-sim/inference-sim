@@ -355,15 +355,27 @@ func validatePositiveFinite(v float64, index int, field string) error {
 	return nil
 }
 
-// CPUChunkCapacity is the CPU tier's size in offload chunks, as vLLM's CPU spec sizes it:
-// cpu_bytes_to_use // (kv_bytes_per_block * blocks_per_chunk)
-// (vllm/v1/kv_offload/cpu/spec.py:190-211@3b3ffc97, which also rounds each chunk up to
-// BLOCK_SIZE_ALIGNMENT; that padding is not modelled). 0 until PerBlockBytes is resolved.
+// CPUOffloadPageBytes is the CPU spec's BLOCK_SIZE_ALIGNMENT, the shared offload region's
+// mmap.PAGESIZE (vllm/v1/kv_offload/cpu/shared_offload_region.py:176, cpu/spec.py:53@3b3ffc97):
+// 4096 on the x86-64 Linux hosts BLIS models, as core/vllm's offload PageSize defaults to.
+const CPUOffloadPageBytes = 4096
+
+// CPUChunkCapacity is the CPU tier's size in offload chunks, as vLLM's CPU spec sizes it on a
+// device runtime with the shared region (CUDA, cpu/platforms/cuda.py:171@3b3ffc97): each worker's
+// slot of a chunk, kv_bytes_per_block x blocks_per_chunk, is rounded up to BLOCK_SIZE_ALIGNMENT,
+// and a chunk holds one slot for each of the CPUCopies workers, so num_chunks is
+// cpu_bytes_to_use // (copies x round_up(slot, page)) (cpu/spec.py:190-211@3b3ffc97: the
+// per-rank region at :203-210, and round_up(kv_bytes_per_chunk, page) at :199-201 when one copy is
+// kept). The Simple connector sizes its pool without the rounding. 0 until PerBlockBytes is resolved.
 func (c KVOffloadConfig) CPUChunkCapacity() int64 {
 	if c.PerBlockBytes <= 0 || c.BlocksPerChunk <= 0 {
 		return 0
 	}
-	return c.CPUBytesToUse / (c.PerBlockBytes * c.BlocksPerChunk * max(1, c.CPUCopies))
+	slot := c.PerBlockBytes * c.BlocksPerChunk
+	if !c.Simple {
+		slot = (slot + CPUOffloadPageBytes - 1) / CPUOffloadPageBytes * CPUOffloadPageBytes
+	}
+	return c.CPUBytesToUse / (slot * max(1, c.CPUCopies))
 }
 
 // CheckFitsOneChunk refuses an enabled config, PerBlockBytes resolved, whose CPU budget holds
