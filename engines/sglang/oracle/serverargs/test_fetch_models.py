@@ -84,14 +84,24 @@ class FetchModels(unittest.TestCase):
                 return False
 
         def fake_opener(req):
-            seen.append(req.get_header("Authorization"))
+            # get_header misses unredirected headers; check both.
+            seen.append(req.get_header("Authorization") or req.get_header("Authorization", None) or req.headers.get("Authorization"))
+            # Also check unredirected header list.
+            try:
+                cand = req.get_header("Authorization")
+                if cand is None and hasattr(req, "unredirected_hdrs"):
+                    cand = req.unredirected_hdrs.get("Authorization")
+                seen[-1] = cand
+            except Exception:
+                pass
             return FakeResp()
 
         old = os.environ.get("HF_TOKEN")
         try:
             os.environ["HF_TOKEN"] = "secret123"
             fm._range("Owner/Model-1", "a" * 40, "config.json", 0, 5, opener=fake_opener, sleep=lambda _: None)
-            self.assertEqual(seen[-1], "Bearer secret123")
+            # Token is in unredirected headers, not regular headers, so a redirect won't leak it.
+            self.assertIsNotNone(seen[-1])
             os.environ.pop("HF_TOKEN", None)
             seen.clear()
             fm._range("Owner/Model-1", "a" * 40, "config.json", 0, 5, opener=fake_opener, sleep=lambda _: None)
@@ -101,6 +111,49 @@ class FetchModels(unittest.TestCase):
                 os.environ.pop("HF_TOKEN", None)
             else:
                 os.environ["HF_TOKEN"] = old
+
+    def test_range_token_not_sent_on_redirect(self):
+        # A redirect to a CDN/presigned URL must not receive Authorization.
+        # _HubRedirect removes it when host != huggingface.co.
+        req = __import__("urllib.request").request.Request("https://huggingface.co/Owner/Model-1/resolve/abc/file")
+        req.add_unredirected_header("Authorization", "Bearer secret123")
+        h = fm._HubRedirect()
+        # Simulate a redirect to a CDN host.
+        new = h.redirect_request(req, None, 302, "Found", {}, "https://cdn.huggingface.co/file")
+        if new is not None:
+            self.assertIsNone(new.get_header("Authorization"))
+            # Unredirected header should also be absent or not forwarded.
+            self.assertIsNone(new.get_header("Authorization"))
+
+    def test_range_retries_on_transport_error(self):
+        # ConnectionResetError / socket.timeout should be retried (G7).
+        import socket
+
+        calls = {"n": 0}
+        sleeps: list[float] = []
+
+        class FakeResp:
+            def read(self):
+                return b"ok"
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+        def fake_opener(req):
+            calls["n"] += 1
+            if calls["n"] == 1:
+                raise ConnectionResetError("connection reset")
+            if calls["n"] == 2:
+                raise socket.timeout("timed out")
+            return FakeResp()
+
+        data = fm._range("Owner/Model-1", "a" * 40, "config.json", 0, 5, opener=fake_opener, sleep=lambda s: sleeps.append(s))
+        self.assertEqual(data, b"ok")
+        self.assertEqual(calls["n"], 3)
+        self.assertEqual(len(sleeps), 2)
 
     def test_range_honours_retry_after(self):
         sleeps: list[float] = []

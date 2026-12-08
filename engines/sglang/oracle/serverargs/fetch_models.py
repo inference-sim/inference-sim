@@ -18,11 +18,33 @@ import struct
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
+HOSTS_OK = ("huggingface.co", ".huggingface.co", ".hf.co")
+TIMEOUT_S = 60
 MAX_ATTEMPTS = 4
 BACKOFF_S = 1.0
 BACKOFF_CAP_S = 10.0
+
+
+def _host_allowed(host):
+    host = (host or "").lower()
+    return any(host == h or (h.startswith(".") and host.endswith(h)) for h in HOSTS_OK)
+
+
+class _HubRedirect(urllib.request.HTTPRedirectHandler):
+    """Follows a redirect only to https on huggingface.co or its CDN; the token goes to
+    huggingface.co itself and nowhere else."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        u = urllib.parse.urlsplit(urllib.parse.urljoin(req.full_url, newurl))
+        if u.scheme != "https" or not _host_allowed(u.hostname):
+            raise RuntimeError(f"redirect to {newurl!r} refused: only https on huggingface.co or its CDN is allowed")
+        new = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if new is not None and u.hostname.lower() != "huggingface.co":
+            new.remove_header("Authorization")
+        return new
 
 
 def _is_retryable(err: Exception) -> bool:
@@ -74,12 +96,13 @@ def _range(repo: str, revision: str, name: str, start: int, end: int, opener=Non
     last: Exception | None = None
     for attempt in range(1, MAX_ATTEMPTS + 1):
         try:
-            headers = {"Range": "bytes=%d-%d" % (start, end - 1)}
+            req = urllib.request.Request(url, headers={"Range": "bytes=%d-%d" % (start, end - 1)})
             if os.environ.get("HF_TOKEN"):
-                headers["Authorization"] = "Bearer " + os.environ["HF_TOKEN"]
-            req = urllib.request.Request(url, headers=headers)
-            op = opener if opener is not None else urllib.request.urlopen
-            with op(req) as r:  # type: ignore[operator]
+                # Unredirected so a 302 to a CDN/presigned URL does not leak the token (see namasl review).
+                req.add_unredirected_header("Authorization", "Bearer " + os.environ["HF_TOKEN"])
+            op = opener if opener is not None else urllib.request.build_opener(_HubRedirect).open
+            # Pass timeout explicitly so a stalled fetch does not hang the job.
+            with (op(req, timeout=TIMEOUT_S) if opener is None else op(req)) as r:  # type: ignore[operator]
                 return r.read()
         except (OSError, urllib.error.URLError, http.client.HTTPException) as e:
             if not _is_retryable(e):
@@ -133,24 +156,8 @@ def _is_snapshot_retryable(err: Exception) -> bool:
 
 
 def _snapshot_retry_after(err: Exception):
-    resp = getattr(err, "response", None)
-    headers = None
-    if resp is not None:
-        headers = getattr(resp, "headers", None)
-    if headers is None and isinstance(err, urllib.error.HTTPError):
-        headers = err.headers
-    if headers is None:
-        return None
-    try:
-        val = headers.get("Retry-After")  # type: ignore[union-attr]
-    except Exception:
-        return None
-    if not val:
-        return None
-    try:
-        return float(str(val).strip())
-    except ValueError:
-        return None
+    # Reuse the same parsing as _retry_after (seconds or HTTP-date).
+    return _retry_after(err)
 
 
 def main(cases_path: str, out: str) -> int:
