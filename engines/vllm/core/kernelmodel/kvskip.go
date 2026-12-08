@@ -122,7 +122,7 @@ func windowKernelBlock(g *model.Graph, engine engineconfig.Engine, r KVLayerRun,
 		stated = strings.ToUpper(engine.AttentionConfigBackend)
 	}
 	multimodal := g != nil && g.Modality != "" && g.Modality != model.ModalityTextOnly
-	if large && !(stated == backendFlashInfer && multimodal) {
+	if large && (stated != backendFlashInfer || !multimodal) {
 		for _, s := range []int{128, 256, 512, 1024} {
 			if s <= budget {
 				flashinfer = s
