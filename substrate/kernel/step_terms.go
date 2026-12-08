@@ -17,9 +17,9 @@ import (
 // decode-context shard leave it (dcpDecodeTokens).
 //
 // A SPARSE layer's read is per query row, not per request. Its kernel takes an explicit set
-// of positions for every query -- the window and the selected top-k -- and vLLM v0.31.0
+// of positions for every query -- the window and the selected top-k -- and vLLM
 // gathers that set for each query token of a request separately: "We treat queries in the
-// same seq as different queries" (vllm/models/deepseek_v41/nvidia/flashmla.py:200-203). A
+// same seq as different queries" (vllm/models/deepseek_v41/nvidia/flashmla.py:233-236@3b3ffc97). A
 // speculative verify of 1 + K tokens therefore reads 1 + K sets, where dense attention
 // over a shared prefix reads it once. The registry's sparse rate was fitted on single-token
 // decode rows, where the two agree.
@@ -91,9 +91,9 @@ func (k *Kernel) prefillAttention(work float64, s *stepShape, kind model.Attenti
 //
 // DeepSeek-V4-family FlashMLA pads them, on SM90 and SM100 alike. Its FP8 kernels take only 64 or 128 query
 // heads, so each rank pads its local heads up -- "return 64 if num_heads <= 64 else 128"
-// (vllm/models/deepseek_v41/nvidia/flashmla.py:66-74 at v0.31.0) -- and computes the
+// (vllm/models/deepseek_v41/nvidia/flashmla.py:92-100@3b3ffc97) -- and computes the
 // padded ones. That happens only where tensor parallelism splits the heads
-// (n_local_heads = n_heads // tp_size, attention.py:276-284): at TP8 a 64-head V4.1 rank
+// (n_local_heads = n_heads // tp_size, vllm/models/deepseek_v41/attention.py:395-404@3b3ffc97): at TP8 a 64-head V4.1 rank
 // holds 8 heads and computes 64, and a 128-head V4-Pro rank holds 16 and computes 64. Under
 // attention data parallelism a rank keeps every head and pads nothing.
 func (k *Kernel) attentionHeads(q int, replicated bool, kind model.AttentionKind) float64 {
@@ -141,7 +141,7 @@ func (k *Kernel) sinkPrefillFLOPs(l *price.PlannedLayer, s *stepShape, heads flo
 // schemas model.ContextWork): work that scales with the attended context rather than with
 // the scheduled tokens, such as DeepSeek-V4.1's prefill dequantize of a request's whole
 // compressed stream into a BF16 workspace (vllm/models/deepseek_v41/nvidia/flashmla.py:
-// 305-313 at v0.31.0) and its indexer's logits and candidate masks, which run one row per
+// 338-346@3b3ffc97) and its indexer's logits and candidate masks, which run one row per
 // query token over the whole logits width.
 func (k *Kernel) contextBytes(l *price.PlannedLayer, s *stepShape) float64 {
 	var total float64
@@ -285,7 +285,7 @@ func (k *Kernel) recurrentSeconds(l *price.PlannedLayer, s *stepShape) float64 {
 // expertPadding is how much a rank's slice of the routed experts grows when the engine
 // allocates it at padded shapes, as weight and as work.
 //
-// MXFP4, on every part: vLLM v0.33.0 rounds the layer's hidden size up to a multiple of 256
+// MXFP4, on every part: vLLM rounds the layer's hidden size up to a multiple of 256
 // and each rank's intermediate size up to a multiple of 128 before it creates the weights,
 // for the Marlin and TRTLLM backends that serve MXFP4 experts on Hopper and Blackwell
 // (mxfp4_round_up_hidden_size_and_intermediate_size, vllm/model_executor/layers/fused_moe/
@@ -298,7 +298,7 @@ func (k *Kernel) recurrentSeconds(l *price.PlannedLayer, s *stepShape) float64 {
 // which backend the engine picked, and prices the Marlin and TRTLLM rule.
 //
 // NVFP4, on a part without a four-bit peak: Marlin W4A16 pads each tensor-parallel slice's
-// intermediate width up to a multiple of 128 (oracle/mxfp4.py:752-757@v0.31.0): at TP8,
+// intermediate width up to a multiple of 128 (oracle/mxfp4.py:1002-1007@3b3ffc97): at TP8,
 // DeepSeek-V4.1's 2,304 / 8 = 288 pads to 384.
 func (k *Kernel) expertPadding(l *price.PlannedLayer) float64 {
 	if l.ExpertInner <= 0 {
@@ -369,7 +369,7 @@ func sparseCausalFLOPs(chunks []chunk, window, topk, ratio int) float64 {
 // graph states a width for, and its collectives. It returns the stage time.
 //
 // The LM head runs over the logits rows, not every scheduled token: vLLM computes logits on
-// hidden_states[logits_indices] (vllm/v1/worker/gpu/model_runner.py:1578-1579 at v0.31.0),
+// hidden_states[logits_indices] (vllm/v1/worker/gpu/model_runner.py:1767-1768@3b3ffc97),
 // one row per decode token and one per prefill request. An 8,192-token prefill chunk runs
 // the head over one row. The norms and collectives before it still see every token. The
 // vocabulary-parallel logits are then gathered (logitsGather).
@@ -432,8 +432,8 @@ func (k *Kernel) priceHead(head price.PlannedLayer, s *stepShape,
 
 // logitsGather prices the all-gather that completes a vocabulary-parallel LM head: under
 // tensor parallelism each rank holds a vocabulary shard of every logits row, and
-// LogitsProcessor gathers them (vllm/model_executor/layers/logits_processor.py:120-130,
-// 186-194 at v0.31.0; an all-gather on CUDA, vllm/platforms/interface.py:1165-1167). The
+// LogitsProcessor gathers them (vllm/model_executor/layers/logits_processor.py:124-134,
+// 190-198@3b3ffc97; an all-gather on CUDA, vllm/platforms/interface.py:1456-1458@3b3ffc97). The
 // payload is the gathered BF16 logits, rows x vocabulary. A replicated head gathers nothing.
 func (k *Kernel) logitsGather(head price.PlannedLayer, rows float64) (onNode, crossNode float64) {
 	if k.layout.TP <= 1 || rows <= 0 {
@@ -494,8 +494,8 @@ func (k *Kernel) noteWorldSharded() {
 // them at all. The engine fuses those gathers into the next norm (and, for the pooler, its
 // NVFP4 quantize) with its own multi-node NVLink kernels where it can
 // (_configure_column_gather and _configure_pooler_gather, maybe_create_all_gather_dual_norm and
-// maybe_create_all_gather_norm_quant, vllm/models/muse_spark/nvidia/model.py:1585-1637@
-// 0f6b2619), which no registry entry measures.
+// maybe_create_all_gather_norm_quant, vllm/models/muse_spark/nvidia/model.py:1791-1874@3b3ffc97),
+// which no registry entry measures.
 func (k *Kernel) noteShardedProjections() {
 	for _, l := range k.plan.Layers {
 		for i := range l.DenseGEMMs {
@@ -504,7 +504,7 @@ func (k *Kernel) noteShardedProjections() {
 					"a replicated projection the engine splits over TP at decode (sharded_at_decode) "+
 						"is reassembled by an all-gather priced at the registry's NCCL all_gather over "+
 						"TP; the engine fuses it into the next norm with its own NVLink kernels "+
-						"(vllm/models/muse_spark/nvidia/model.py:1585-1637@0f6b2619), which no "+
+						"(vllm/models/muse_spark/nvidia/model.py:1791-1874@3b3ffc97), which no "+
 						"registry entry measures")
 				return
 			}

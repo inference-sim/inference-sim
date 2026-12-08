@@ -36,11 +36,11 @@ func decoder(t *testing.T, policy string) *vllm.Engine {
 // either kv_load_failure_policy, and runs nothing for it:
 //   - evicted mid-pull (AbortRemote): vLLM's finish_requests delays the free of a request whose
 //     load is in flight until the worker reports the load over in finished_recving
-//     (vllm/v1/core/sched/scheduler.py:2690-2700, 3226-3231@5df63a72), so the host must end the
+//     (vllm/v1/core/sched/scheduler.py:3478-3492, 4107-4119@3b3ffc97), so the host must end the
 //     pull it gives up on, or the blocks stay held for the run;
 //   - failed by the host (FailRemote, the decode instance gone unroutable): the cluster drops the
 //     request, so the engine must not keep it, which under "recompute" it would run as a local
-//     prefill (scheduler.py:3132-3153, 3341-3354@5df63a72).
+//     prefill (scheduler.py:4000-4021, 4230-4244@3b3ffc97).
 func TestEngineDriver_AHandoffTheHostEndsMidPullHoldsNothing(t *testing.T) {
 	for _, policy := range []string{"fail", "recompute"} {
 		for _, how := range []string{"abort", "fail"} {

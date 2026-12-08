@@ -14,7 +14,7 @@ import (
 // passes, alone and across a data-parallel group. d034 is deepseek-v4.1-flash on H200 with DSpark
 // K=2 on the V2 runner. The batch is four decodes, each verifying its two drafts and sampling its
 // last output token, so no step verifies the drafts proposed after it (Scheduler._drafts_unused,
-// vllm/v1/core/sched/scheduler.py:502-544@4ba787ec). Skipping costs less, and still more than an
+// vllm/v1/core/sched/scheduler.py:547-589@3b3ffc97). Skipping costs less, and still more than an
 // empty step, because the target's forward pass and DSpark's context K/V still run
 // (spec_decode/dflash/speculator.py:633-640@3b3ffc97).
 func TestASkippingBatchIsPricedWithoutTheProposingPasses(t *testing.T) {

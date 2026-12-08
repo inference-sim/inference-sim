@@ -22,7 +22,7 @@ type DeploymentConfig struct {
 	ClusterAutoscaler ClusterAutoscalerConfig
 
 	// NewEngine builds an instance's engine through blis-schemas' engine.Engine contract, for a
-	// release the compatibility engine does not model (engine release 0.33.0, GOAL.md); nil
+	// release the compatibility engine does not model (GOAL.md); nil
 	// builds the compatibility engine (sim.NewEngine). It receives the instance's index in the
 	// cluster and its configuration, resolved for its pool role as the compatibility engine's is.
 	// The build site (cmd/engine_build.go) supplies it, so this package names no engine
@@ -44,8 +44,8 @@ type DeploymentConfig struct {
 	DPLockstepRanks int
 
 	// DPLoadBalancing is how a lockstep replica's requests reach its ranks (#1909), as vLLM
-	// v0.31.0's serve flags choose (vllm/engine/arg_utils.py:536-538, :1225-1242;
-	// EngineCoreClient.make_async_mp_client, vllm/v1/engine/core_client.py:155-166):
+	// serve flags choose (vllm/engine/arg_utils.py:540-542, 1298-1315@3b3ffc97;
+	// EngineCoreClient.make_async_mp_client, vllm/v1/engine/core_client.py:172-183@3b3ffc97):
 	//   - DPLoadBalancingInternal ("" or "internal", vLLM's default) and
 	//     DPLoadBalancingHybrid (--data-parallel-hybrid-lb): one endpoint per replica,
 	//     whose front-end balances requests over its ranks (DPLBAsyncMPClient). Hybrid
@@ -123,8 +123,8 @@ type DeploymentConfig struct {
 	// PDPrefillKVHold keeps a finished prefill sub-request's KV blocks allocated on its
 	// prefill instance until the decode side has pulled them, as a NIXL prefill engine does:
 	// request_finished returns delay_free_blocks and records a lease deadline instead of
-	// freeing (vllm/distributed/kv_transfer/kv_connector/v1/nixl/pull_scheduler.py:247-266 at
-	// v0.31.0; push_scheduler.py:260-270 likewise). The blocks are freed when the pull
+	// freeing (vllm/distributed/kv_transfer/kv_connector/v1/nixl/pull_scheduler.py:253-272@3b3ffc97;
+	// push_scheduler.py:291-301@3b3ffc97 likewise). The blocks are freed when the pull
 	// completes, at once when the decode side aborts the request before pulling, and at lease
 	// expiry when the decode side vanishes (#1934, INV-PD-7). False frees them when the
 	// prefill finishes, the behaviour before #1934.

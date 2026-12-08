@@ -66,7 +66,7 @@ func poolEngine(t *testing.T, scenario string) yaml.Node {
 	}
 }
 
-// compatBlocks is the compatibility engine's KV block count for the same deployment at 0.31.0.
+// compatBlocks is core/kernelmodel's KV block count (Settings().KVBlocks) for the same deployment.
 func compatBlocks(t *testing.T, scenario031 string) int64 {
 	t.Helper()
 	r := roots(t, scenario031)
@@ -82,9 +82,9 @@ func compatBlocks(t *testing.T, scenario031 string) int64 {
 	return s.KVBlocks
 }
 
-// A dashboard deployment at 0.32.0 builds through blis-schemas' registry with the latency
+// A dashboard deployment builds through blis-schemas' registry with the latency
 // kernel's pricing and KV sizing, runs requests to completion through the engine.Engine
-// contract, and holds exactly the compatibility engine's block count for the same deployment.
+// contract, and holds exactly core/kernelmodel's block count for the same deployment (compatBlocks).
 func TestDashboardDeploymentsBuildAndRun(t *testing.T) {
 	Register()
 	for _, name := range []string{
@@ -125,7 +125,7 @@ func TestDashboardDeploymentsBuildAndRun(t *testing.T) {
 				}
 			}
 			if a, ok := e.(interface{ Assumptions() []string }); !ok || len(a.Assumptions()) == 0 {
-				t.Errorf("the engine discloses no pricing assumption; the kernel's 0.31.0 tuning prices 0.32.0")
+				t.Errorf("the engine discloses no pricing assumption")
 			}
 		})
 	}
@@ -200,7 +200,7 @@ func stated(block yaml.Node, key string) string {
 
 // Prepare states an MTP drafter's layer count from the catalog: the model graph's speculator
 // stack, whose layers are the checkpoint's num_nextn_predict_layers (deepseek-v4-pro: one), so
-// the factory resolves the prefill lookahead vLLM reserves (vllm/config/vllm.py:655-675@4ba787ec).
+// the factory resolves the prefill lookahead vLLM reserves (vllm/config/vllm.py:733-748; vllm/config/speculative.py:2128-2146@3b3ffc97).
 // A block that states the field keeps its own value, and a pool drafting with DSpark states none.
 func TestPrepareStatesTheMTPDrafterLayers(t *testing.T) {
 	d001 := openPool(t, "d001-032.yaml")
@@ -322,7 +322,7 @@ func TestDashboardDataParallelDeploymentsRun(t *testing.T) {
 // The hybrid-KV dashboard models whose layers vLLM groups at one block size build through
 // engine.New with vLLM's groups and run requests to completion: gpt-oss-120b's windowed and
 // full layers are two groups, window first, and MiniMax-M3's full-attention and indexer layers
-// are one, as vLLM v0.32.0's get_kv_cache_groups groups them (core/sched's dashboard-* diff
+// are one, as vLLM's get_kv_cache_groups groups them (core/sched's dashboard-* diff
 // scenarios).
 func TestDashboardHybridKVDeploymentsBuildAndRun(t *testing.T) {
 	Register()
@@ -364,12 +364,12 @@ func TestDashboardHybridKVDeploymentsBuildAndRun(t *testing.T) {
 }
 
 // The KV pool holds what vLLM's would for the same memory: the memory left for KV over the widest
-// KV cache group's bytes per block (get_kv_cache_config_from_groups,
-// vllm/v1/core/kv_cache_utils.py:1622-1628@5df63a72). gpt-oss-120b's 36 layers are two groups of
+// KV cache group's bytes per block (get_kv_cache_configs over
+// _pool_bytes_per_block_from_builder, vllm/v1/core/kv_cache_planning.py:1455-1460@3b3ffc97). gpt-oss-120b's 36 layers are two groups of
 // 18, a window and full attention, so a block is 18 layers' pages: the kernel's per-block bytes,
 // which are its 18 full-attention layers' (the window layers' rings are bounded per sequence, not
 // paged with context), and half its 36 layers' page bytes. A model of one group keeps the
-// compatibility engine's count: MiniMax-M3 (full attention and its indexers, one uniform-type
+// kernel's count (compatBlocks): MiniMax-M3 (full attention and its indexers, one uniform-type
 // group) and kimi-k2.5 (full attention only).
 func TestKVPoolBlocksAreVLLMsOverTheKVCacheGroups(t *testing.T) {
 	Register()
@@ -418,8 +418,8 @@ func TestKVPoolBlocksAreVLLMsOverTheKVCacheGroups(t *testing.T) {
 	}
 }
 
-// vLLM v0.32.0 refuses to start an engine whose KV pool cannot hold one max_model_len request
-// across every KV cache group (get_kv_cache_configs, vllm/v1/core/kv_cache_utils.py:2627-2646@5df63a72),
+// vLLM refuses to start an engine whose KV pool cannot hold one max_model_len request
+// across every KV cache group (get_kv_cache_configs, vllm/v1/core/kv_cache_planning.py:1426-1447@3b3ffc97),
 // and so does the factory. Dashboard d025 (deepseek-v4-pro, h200, tp1 dp8, max_model_len 9472)
 // has 3.01 GiB of KV per rank, 2250 blocks. vLLM resolves async scheduling on for it, two
 // batches in flight, so each sliding window's admission cap holds window - 1 + 2 x 8192 tokens:

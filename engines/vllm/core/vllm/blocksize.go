@@ -194,8 +194,9 @@ type BlockSizeInput struct {
 // size after the model and the drafter are loaded (uniproc_executor.py:71-72,
 // multiproc_executor.py:889-890@3b3ffc97), from every attention layer in the static forward
 // context (Platform._find_non_ssm_backends, vllm/platforms/interface.py:703-726@3b3ffc97). A
-// drafter with a model loads layers into it (the EAGLE family, MTP, DFlash and DSpark by
-// SpeculativeConfig.use_eagle, vllm/config/speculative.py:1944-1948@5df63a72; draft_model). The
+// drafter with a model loads layers into it: the EAGLE family, MTP, DFlash, DSpark and
+// draft_model, whose SpeculatorConfig.speculator_class names a DraftModelSpeculator (e.g.
+// vllm/v1/worker/gpu/spec_decode/eagle/config.py:36, mtp/config.py:21@3b3ffc97). The
 // n-gram proposers and suffix decoding have no model to load (the model runner loads only a
 // DraftModelSpeculator, vllm/v1/worker/gpu/model_runner.py:445-447; NgramGPUSpeculator and
 // SuffixSpeculator are BaseSpeculators, vllm/v1/worker/gpu/spec_decode/speculator.py:74@3b3ffc97), so the selection sees

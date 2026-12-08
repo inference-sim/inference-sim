@@ -20,7 +20,7 @@ import (
 func row(file string, i int64, m float64, set map[string]any) configiq.Row {
 	cols := map[string]any{
 		"pair_id": "openai_gpt_oss_120b__b200", "model": "openai/gpt-oss-120b", "model_id": "openai/gpt-oss-120b",
-		"accelerator": "B200", "backend": "vllm", "version": "vLLM-0.32.0", "backend_version": "vLLM-0.32.0",
+		"accelerator": "B200", "backend": "vllm", "version": "vLLM-0.35.0", "backend_version": "vLLM-0.35.0",
 		"tp": 1.0, "isl": 1000.0, "osl": 1000.0, "concurrency": 32.0, "turns": 1.0,
 		"prefix_tokens": nil, "prefix_count": nil, "prefix_caching": "yes", "request_type": "/v1/completions",
 		"spec_decoding": "", "gpu_memory_utilization": "0.92", "max_num_seqs": nil, "max_seq_len": nil,

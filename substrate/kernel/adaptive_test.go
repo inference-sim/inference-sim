@@ -12,7 +12,7 @@ import (
 )
 
 // The budget is vLLM's get_num_tokens objective (vllm/v1/worker/gpu/spec_decode/
-// adaptive_verification.py:282-350@5df63a72). The wants below are what this Python reference,
+// adaptive_verification.py:407-477@3b3ffc97). The wants below are what this Python reference,
 // a transcription of that method over the same inputs, prints with numpy 1.26:
 //
 //	import numpy as np
@@ -20,17 +20,17 @@ import (
 //	                   max_total_logits, bonus=1):
 //	    sched_tokens = np.array(sched_tokens); sched_drafts = np.array(sched_drafts)
 //	    nreq = len(sched_tokens); nsteps = conf.shape[1]
-//	    nd = sched_tokens - sched_drafts                                   # :303
-//	    surv = np.cumprod(conf.astype(np.float64), axis=1)                 # :310
-//	    valid = np.arange(nsteps)[None, :] < sched_drafts[:, None]         # :311-312
-//	    scores = np.sort(surv[valid])[::-1]                                # :313
+//	    nd = sched_tokens - sched_drafts                                   # :428
+//	    surv = np.cumprod(conf.astype(np.float64), axis=1)                 # :435
+//	    valid = np.arange(nsteps)[None, :] < sched_drafts[:, None]         # :436-437
+//	    scores = np.sort(surv[valid])[::-1]                                # :438
 //	    ndt = int(nd.sum())
-//	    maxb = min(int(sched_drafts.sum()), max(0, max_total_logits - nreq * bonus))  # :315-318
+//	    maxb = min(int(sched_drafts.sum()), max(0, max_total_logits - nreq * bonus))  # :440-443
 //	    scores = scores[:maxb]
-//	    acc = np.concatenate(([sampling], sampling + np.cumsum(scores)))   # :325-327
-//	    costs = draft_cost[nreq] + verify_cost[ndt:ndt + maxb + 1]         # :328-335
-//	    return int(np.argmax(acc / costs))                                 # :344
-//	def rates(length, n):  # SpeculativeConfig._acceptance_length_to_rates, config/speculative.py:556-563
+//	    acc = np.concatenate(([sampling], sampling + np.cumsum(scores)))   # :450-452
+//	    costs = draft_cost[nreq] + verify_cost[ndt:ndt + maxb + 1]         # :453-460
+//	    return int(np.argmax(acc / costs))                                 # :469
+//	def rates(length, n):  # SpeculativeConfig._acceptance_length_to_rates, config/speculative.py:643-650
 //	    d = length - 1; f = int(d); return ([1.0] * f + [d - f] + [0.0] * (n - f - 1))[:n]
 //	verify = np.array([1.0 + 0.05 * t + (2.0 if t > 16 else 0.0) for t in range(65)])
 //	draft = np.array([0.5 + 0.01 * r for r in range(9)])
@@ -88,8 +88,9 @@ func TestAdaptiveBudgetIsVLLMsObjective(t *testing.T) {
 }
 
 // The budget's slots go to every request's first step before any request's second, the
-// global top-k over one non-increasing survival curve (_assign_draft_token_budget,
-// adaptive_verification.py:46-72@5df63a72), and never past a request's own drafts.
+// global top-k over one non-increasing survival curve, ties in request order
+// (assign_draft_token_budget, adaptive_verification.py:60-160@3b3ffc97), and never past a
+// request's own drafts.
 func TestAdmitTakesTheBestSlotsFirst(t *testing.T) {
 	got := admit(5, []int{3, 0, 1, 3})
 	want := []int{2, 0, 1, 2}

@@ -208,8 +208,8 @@ func TestResult_TPOTIsPerTokenAndTheStepIntervalIsPerStep(t *testing.T) {
 	// Non-vacuity: with drafts accepted, a step emits more than one token, so the median request's
 	// TPOT is below the median step interval. The comparison is at the median, not in the tail. A
 	// request with two output tokens has one decode step, which accepts no draft, so its TPOT is
-	// that step's interval. The step samples the request's last token, so vLLM v0.33.0 proposes no
-	// drafts after it (Scheduler._drafts_unused, vllm/v1/core/sched/scheduler.py:502-544@4ba787ec).
+	// that step's interval. The step samples the request's last token, so vLLM proposes no
+	// drafts after it (Scheduler._drafts_unused, vllm/v1/core/sched/scheduler.py:547-588@3b3ffc97).
 	// DSpark then stores its context K/V with eager launches and replays no graph
 	// (vllm/v1/worker/gpu/spec_decode/dflash/speculator.py:633-640@3b3ffc97), where a drafting step
 	// stores it inside its captured graph (:216-232, replayed at :707-709). The eager launches cost

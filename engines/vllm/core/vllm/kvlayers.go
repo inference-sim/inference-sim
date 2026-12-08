@@ -37,8 +37,8 @@ type KVLayerRun struct {
 	BoundedReplay   bool   `yaml:"bounded_replay,omitempty"`
 	// BlockOutermost marks a layer whose backend supports block-outermost layouts only (kv.Layer).
 	BlockOutermost bool `yaml:"block_outermost,omitempty"`
-	// Draft marks a drafter's layers (KVCacheSpec.is_draft, vllm/v1/kv_cache_interface.py:215
-	// @4ba787ec): the groups holding them are the drafter's (kv.GroupOptions.TagDraftGroups).
+	// Draft marks a drafter's layers (KVCacheSpec.is_draft, vllm/v1/kv_cache_interface.py:778
+	// @3b3ffc97): a draft-only sliding-window bucket does not size the groups (kv).
 	Draft bool `yaml:"draft,omitempty"`
 	// A "mamba" run is MambaSpec (kv.LayerMamba): StateBytes is its state_content_bytes per
 	// rank, BlockSize its mamba_block_size, and the fields below the rest of the spec.
@@ -51,8 +51,8 @@ type KVLayerRun struct {
 
 // KVGroups is the scheduler's KV cache groups for a model's layers, as vLLM groups them
 // (kv.GroupLayers); nil for no layers. disableHybrid is disable_hybrid_kv_cache_manager, and
-// tagDraftGroups is use_eagle_block_drop (TagsDraftGroups): the groups holding a run marked
-// draft are then the drafter's (vllm/v1/core/kv_cache_planning.py:1650-1656@4ba787ec).
+// tagDraftGroups flags the groups holding a run marked draft as the drafter's
+// (kv.GroupOptions.TagDraftGroups); vLLM flags none at the pin (TagsDraftGroups).
 func KVGroups(runs []KVLayerRun, disableHybrid, tagDraftGroups bool) ([]kv.Group, error) {
 	return KVGroupsWith(runs, kv.GroupOptions{DisableHybrid: disableHybrid, TagDraftGroups: tagDraftGroups})
 }
@@ -102,7 +102,8 @@ func KVPoolBlocks(runs []KVLayerRun, disableHybrid bool, blockSize int, kernelPe
 // KV cache group's (kv.PoolBytesPerBlock), with the layers' element sizes resolved from
 // kernelPerBlock as KVPoolBlocks resolves them. It is the worker_kv_bytes_per_block an
 // OffloadingConnector sizes its CPU tier from (the KV tensor's bytes over its blocks,
-// vllm/distributed/kv_transfer/kv_connector/v1/offloading/config.py:158-169@0fda86a3).
+// vllm/distributed/kv_transfer/kv_connector/v1/offloading/config.py:160-171@3b3ffc97; under
+// pipeline parallelism the largest stage's, :172-177, which vllmengine.offloadBytesPerBlock takes).
 func KVPoolBytesPerBlock(runs []KVLayerRun, disableHybrid bool, blockSize int, kernelPerBlock int64) (int64, error) {
 	layers, err := KVLayers(runs)
 	if err != nil {
@@ -366,19 +367,11 @@ func KVLayers(runs []KVLayerRun) ([]kv.Layer, error) {
 }
 
 // TagsDraftGroups is whether get_kv_cache_groups tags the drafter's groups for a speculative
-// method: the speculative config's use_eagle_block_drop, which holds for eagle, eagle3 and mtp
-// (needs_eagle_block_drop, vllm/config/speculative.py:2122-2149@4ba787ec;
-// vllm/v1/core/kv_cache_planning.py:1650-1656). The drafter's groups are then the ones holding
-// a run marked draft, whatever the model. v0.32.0 found the drafter's group by position instead,
-// the one holding the model's last layer, for MTP and DeepSeek V4 drafters only
-// (_uses_trailing_mtp_layers, vllm/v1/core/kv_cache_utils.py:1997-2013@5df63a72).
-func TagsDraftGroups(method string) bool {
-	switch method {
-	case "eagle", "eagle3", "mtp":
-		return true
-	}
-	return false
-}
+// method. At the pin it tags none for any method: vLLM 7fb48d1567 (#66234) removed EAGLE block
+// dropping, use_eagle_block_drop and KVCacheGroupSpec.is_eagle_group, and defaults to lookahead
+// hashes (get_kv_cache_groups returns the groups untagged, vllm/v1/core/kv_cache_planning.py
+// @3b3ffc97 names no is_eagle_group).
+func TagsDraftGroups(string) bool { return false }
 
 // DFlashManager is the DFlashSlidingWindowManager parameters a drafter's sliding-window layers take
 // (Attention.get_kv_cache_config, vllm/model_executor/layers/attention/attention.py:731-745@3b3ffc97)

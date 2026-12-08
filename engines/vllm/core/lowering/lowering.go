@@ -299,8 +299,9 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 	if deepseekV4Family(g) && g.Global.WeightDType == model.DTypeFP8 && quantization != "" {
 		if quantization != "deepseek_v4_fp8" {
 			override("quantization", quantization, "deepseek_v4_fp8",
-				"vLLM v0.31.0 serves a DeepSeek-V4-family FP8 checkpoint with its own "+
-					"quantization method whatever is requested")
+				"vLLM serves a DeepSeek-V4-family FP8 checkpoint with its own "+
+					"quantization method whatever is requested (core/quantization/resolved.json, "+
+					"recorded at 3b3ffc97)")
 		}
 		quantization = ""
 	}
@@ -414,9 +415,9 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 	case dsa && block <= 0:
 		block = dsaBlockSize
 		note("block_size", strconv.Itoa(dsaBlockSize),
-			"what vLLM v0.31.0 picks for a DSA sparse-MLA model, whose indexer accepts "+
-				"only 64-token blocks (vllm/v1/attention/backends/mla/indexer.py:203-204; "+
-				"vllm/platforms/interface.py:666-689)")
+			"what vLLM picks for a DSA sparse-MLA model, whose indexer accepts "+
+				"only 64-token blocks (vllm/v1/attention/backends/mla/indexer.py:240-241@3b3ffc97; "+
+				"vllm/platforms/interface.py:797-828@3b3ffc97)")
 	case block <= 0:
 		block = 16
 		note("block_size", "16",
@@ -428,7 +429,7 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 	}
 	p.PageTokens = units.Tokens(block)
 
-	// Decode-context parallelism, as vLLM v0.34.0+0fda86a35419 resolves it (dcp.go). A replicated
+	// Decode-context parallelism, as vLLM resolves it (dcp.go). A replicated
 	// query projection is not priced, so it is refused where a stated value would take effect
 	// (dcp > 1, pcp <= 1, on a latent layer).
 	latent := false
@@ -469,7 +470,7 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 				"chooses first (ParallelConfig.set_dcp_defaults, called from "+
 				"vllm/model_executor/models/config.py for GlmMoeDsaForCausalLM and "+
 				"MistralLarge4ForCausalLM), then the stock default ag_rs "+
-				"(vllm/config/vllm.py:1620-1626 at v0.34.0+0fda86a35419)")
+				"(vllm/config/vllm.py:1725-1728@3b3ffc97)")
 	}
 	if dc.QReplicate && pl.DCP > 1 && pl.PCP <= 1 && latent && (eng.DCPQReplicate == nil || !*eng.DCPQReplicate) {
 		note("dcp_q_replicate", "true",
@@ -479,7 +480,9 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 				"with the query gathered")
 	}
 
-	// Asynchronous scheduling (vllm/config/vllm.py:1544-1635 at v0.31.0).
+	// Asynchronous scheduling, on unless refused (vllm/config/vllm.py:1851-1891@3b3ffc97). The
+	// draft methods that keep it on are the rules pack's: at the pin every accepted one, since
+	// the config reads no speculative method (rulepack v0_35 AsyncCompatibleSpec).
 	spec := 0
 	method := ""
 	if s := eng.Speculative; s != nil && s.NumSpecTokens > 0 {
@@ -499,9 +502,8 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 	if a := eng.AsyncScheduling; a != nil {
 		if *a && knownIncompatible {
 			return nil, fmt.Errorf("async_scheduling is requested with draft method %q, which "+
-				"vLLM v0.31.0 refuses: async scheduling is only supported with "+
-				"EAGLE/MTP/Draft Model/NGram GPU/DSpark/DFlash speculative decoding "+
-				"(vllm/config/vllm.py:1553-1567)", method)
+				"the rules pack's vLLM refuses with async scheduling (its AsyncCompatibleSpec "+
+				"does not list it)", method)
 		}
 		async = *a
 	}
@@ -520,9 +522,9 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 	p.Host.CodeID = blisvllm.CodeIDOf(coefficient.CodePathHost)
 	p.Graphs.CodeID = blisvllm.CodeIDOf(coefficient.CodePathGraphs)
 
-	// The CUDA graph mode, per batch (vllm/config/compilation.py:604-640;
-	// vllm/v1/cudagraph_dispatcher.py:233-310 at v0.31.0). FULL_AND_PIECEWISE is v0.31.0's
-	// default.
+	// The CUDA graph mode, per batch (vllm/config/compilation.py:750-786@3b3ffc97).
+	// FULL_AND_PIECEWISE is the default at optimization levels 2 and 3
+	// (vllm/config/vllm.py:366, 387@3b3ffc97).
 	if err := refuseAll2AllBinding(in.Rules, eng.All2AllBackend, eng.MoEBackend); err != nil {
 		return nil, err
 	}
@@ -531,28 +533,28 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 	if graphMode == "" {
 		graphMode = "FULL_AND_PIECEWISE"
 		note("cudagraph_mode", graphMode,
-			"vLLM v0.31.0's default (vllm/config/compilation.py:614); the engine "+
+			"vLLM's default (vllm/config/vllm.py:366, 387@3b3ffc97); the engine "+
 				"downgrades it where an attention backend does not support full graphs, "+
 				"which the kernel cannot see")
 	}
 	// Two MoE dispatch backends cannot be captured, and the engine turns graphs off for them
 	// whatever was stated: DeepEP high-throughput with dp above one
-	// (vllm/config/compilation.py:1237-1253), and MoonEP wherever the all-to-all runs
-	// (vllm/config/vllm.py:2098-2106; use_all2all, vllm/config/parallel.py:738-743).
+	// (vllm/config/compilation.py:1415-1431@3b3ffc97), and MoonEP wherever the all-to-all runs
+	// (vllm/config/vllm.py:2323-2335@3b3ffc97; use_all2all, vllm/config/parallel.py).
 	useAll2All := lay.DP > 1 || lay.SequenceParallelMoE || (pl.EnableExpertParallel && lay.PCP > 1)
 	if graphMode != "NONE" && ((backend == "deepep_high_throughput" && lay.DP > 1) ||
 		(backend == "moonep" && useAll2All)) {
 		override("cudagraph_mode", graphMode, "NONE",
-			"the "+backend+" all-to-all cannot be captured, so vLLM v0.31.0 "+
+			"the "+backend+" all-to-all cannot be captured, so vLLM "+
 				"runs this layout with no CUDA graphs")
 		graphMode = "NONE"
 	}
 	// enforce_eager turns compilation and CUDA graphs off whatever cudagraph_mode was stated
-	// (vllm/config/vllm.py:1766-1769, :2004-2009 at 4ba787ec9959).
+	// (vllm/config/vllm.py:1951-1953, :2175-2180@3b3ffc97).
 	if eng.EnforceEager && graphMode != "NONE" {
 		override("cudagraph_mode", graphMode, "NONE",
 			"enforce_eager is stated, so vLLM runs every step eagerly with no CUDA graph "+
-				"(vllm/config/vllm.py:2004-2009 at 4ba787ec9959)")
+				"(vllm/config/vllm.py:2175-2180@3b3ffc97)")
 		graphMode = "NONE"
 	}
 	switch graphMode {
@@ -574,13 +576,13 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 	uniformDecodeWidth := 1 + spec
 
 	// The sequence cap and the capture ceiling (VllmConfig._set_cudagraph_sizes,
-	// vllm/config/vllm.py:2388-2660 at v0.31.0).
+	// vllm/config/vllm.py:2587-2819@3b3ffc97).
 	seqs := eng.MaxNumSeqs
 	if seqs <= 0 {
 		seqs = defaultMaxNumSeqs(c.chip)
 		note("max_num_seqs", strconv.Itoa(seqs),
-			"vLLM v0.31.0's OpenAI-API-server default for this part's memory "+
-				"(EngineArgs.get_batch_defaults, vllm/engine/arg_utils.py:2858-2887); it sets "+
+			"vLLM's OpenAI-API-server default for this part's memory "+
+				"(EngineArgs.get_batch_defaults, vllm/engine/arg_utils.py:3024-3123@3b3ffc97); it sets "+
 				"the cudagraph capture ceiling and the MLA context-gather chunk")
 	}
 	p.Batch.Requests = seqs
@@ -606,13 +608,13 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 			p.Graphs.Buckets = capture.Sizes
 			if m := eng.MaxCUDAGraphCaptureSize; m != nil && *m != capture.Max {
 				override("max_cudagraph_capture_size", strconv.Itoa(*m), strconv.Itoa(capture.Max),
-					"vLLM v0.31.0 caps the capture at max_num_batched_tokens and "+
+					"vLLM caps the capture at max_num_batched_tokens and "+
 						"captures only the sizes on its ladder (1, 2, 4, every 8 below 256, "+
 						"every 16 from it), so the largest graph that runs is this")
 			}
 			if len(capture.Dropped) > 0 {
 				override("cudagraph_capture_sizes", fmt.Sprint(eng.CUDAGraphCaptureSizes),
-					fmt.Sprint(capture.Sizes), "vLLM v0.31.0 drops the sizes above max_num_batched_tokens")
+					fmt.Sprint(capture.Sizes), "vLLM drops the sizes above max_num_batched_tokens")
 			}
 		} else {
 			// The default capture of vLLM main head 0fda86a: the shared ladder, then a
@@ -644,12 +646,12 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 
 	// A stated dispatch backend that cannot take effect: with expert parallelism on and none
 	// of dp > 1, pcp > 1 or a sequence-parallel MoE input, no backend's kernels are built
-	// (vllm/model_executor/layers/fused_moe/config.py:1024-1027, all2all_utils.py:188-214).
+	// (vllm/model_executor/layers/fused_moe/config.py:1093-1096, all2all_utils.py:203-245@3b3ffc97).
 	if b := eng.All2AllBackend; b != "" && stackRoutedExperts(g) > 0 &&
 		pl.EnableExpertParallel && !lay.moeDispatches() {
 		override("all2all_backend", b, "none",
 			"expert parallelism with dp 1, pcp 1 and no sequence-parallel MoE input "+
-				"runs no dispatch in vLLM v0.31.0: the experts run on the replicated tokens "+
+				"runs no dispatch in vLLM: the experts run on the replicated tokens "+
 				"and the tensor-parallel all-reduce combines them")
 	}
 	if e := eng.EPLB; e != nil && e.Enabled {
@@ -670,7 +672,7 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 		why := "the backend vLLM runs for the stated all2all_backend " +
 			strconv.Quote(eng.All2AllBackend) + " beside moe_backend " + strconv.Quote(eng.MoEBackend) +
 			" (vllm/config/parallel.py:537, vllm/config/kernel.py:194-227, " +
-			"vllm/distributed/device_communicators/cuda_communicator.py:253-262 at 4ba787ec9959)"
+			"vllm/distributed/device_communicators/cuda_communicator.py:280-299@3b3ffc97)"
 		if backend == "passthrough" {
 			why += "; the MoE kernel dispatches and combines the tokens itself, so that communication is inside the " +
 				"kernel's price and is not priced as a separate collective"
@@ -737,7 +739,7 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 				"chosen as vLLM would choose it (head size "+strconv.Itoa(headSize)+"), which assumes "+
 					"FlashInfer 0.6.18 or later is installed, the backend's own gate "+
 					"(has_flashinfer_sm90_nope_mla; flashinfer_mla_sparse_sm90.py:194-199); "+
-					"without it vLLM runs "+backendFlashAttnMLASparse+" (_get_backend_priorities, cuda.py:137-145 at v0.31.0)")
+					"without it vLLM runs "+backendFlashAttnMLASparse+" (_get_backend_priorities, cuda.py:138-146@3b3ffc97)")
 			if p.Layers, err = sparseMLAKernels(g, &c, pl.PP, be, note); err != nil {
 				return nil, err
 			}
@@ -823,13 +825,13 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 	p.Batch.Tokens = units.Tokens(eng.MaxNumBatchedTokens)
 	if p.Batch.Tokens <= 0 {
 		p.Batch.Tokens = units.Tokens(defaultBatched)
-		why := "vLLM v0.31.0's OpenAI-API-server default for this part's memory " +
-			"(EngineArgs.get_batch_defaults, vllm/engine/arg_utils.py:2858-2887); " +
+		why := "vLLM's OpenAI-API-server default for this part's memory " +
+			"(EngineArgs.get_batch_defaults, vllm/engine/arg_utils.py:3024-3123@3b3ffc97); " +
 			"the offline LLM class defaults higher on every part below 160 GiB"
 		if batchedDPMoE {
-			why = "vLLM v0.31.0's default under a batched data-parallel MoE " +
-				"(DEFAULT_MAX_NUM_BATCHED_TOKENS_FOR_BATCHED_DP, vllm/config/scheduler.py:43; " +
-				"vllm/engine/arg_utils.py:3046-3051), which also sizes the DeepEP " +
+			why = "vLLM's default under a batched data-parallel MoE " +
+				"(DEFAULT_MAX_NUM_BATCHED_TOKENS_FOR_BATCHED_DP, vllm/config/scheduler.py:41@3b3ffc97; " +
+				"vllm/engine/arg_utils.py:3250-3254@3b3ffc97), which also sizes the DeepEP " +
 				"low-latency buffer"
 		}
 		note("max_num_batched_tokens", strconv.Itoa(defaultBatched), why)
@@ -890,11 +892,11 @@ func lowerEngram(in Input, pool deployment.Pool, eng vllmsettings.Settings, lay 
 }
 
 // expertsKernel names the kernel the routed experts' grouped GEMMs run on, in the plan's words,
-// where the lowering knows it: block-FP8 experts on an SM90 part. vLLM v0.33.0 orders the FP8
+// where the lowering knows it: block-FP8 experts on an SM90 part. vLLM orders the FP8
 // MoE backends and, for 128-block FP8 weights on SM90, moves Triton to the front at
 // expert-parallel width 1 and FlashInfer's CUTLASS experts above it
 // (model_executor/layers/fused_moe/oracle/fp8.py:85-136@3b3ffc97); a stated moe_backend is
-// taken as stated (:274-282@4ba787ec). A stated backend outside those two is named by its own word, and
+// taken as stated (:288-312, 476-490@3b3ffc97). A stated backend outside those two is named by its own word, and
 // the cost model prices it by weight format and records that. Any other format or part states
 // none.
 func expertsKernel(g *model.Graph, c *lowerContext, stated string) (plan.KernelImpl, error) {
@@ -968,13 +970,13 @@ func statedMXExperts(g *model.Graph, c *lowerContext, stated string) (string, bo
 
 // trtllmMXFP4Experts reports whether vLLM runs the routed experts of this model on FlashInfer's TRT-LLM
 // routed MoE with MXFP4 weights and MXFP8 activations (TrtLlmMxfp4ExpertsModular, which wraps
-// trtllm_fp4_block_scale_routed_moe: experts/trtllm_mxfp4_moe.py:287-488@0fda86a3). A DeepSeek-V4 family
+// trtllm_fp4_block_scale_routed_moe: experts/trtllm_mxfp4_moe.py:288-511@3b3ffc97). A DeepSeek-V4 family
 // checkpoint with MXFP4 experts is served by Mxfp4MoEMethod, whose backend selection
-// (select_deepseek_v4_mxfp4_moe_backend, oracle/mxfp4.py:795-865@0fda86a3) takes the first of
+// (select_deepseek_v4_mxfp4_moe_backend, oracle/mxfp4.py:895-972@3b3ffc97) takes the first of
 // FLASHINFER_TRTLLM_MXFP4_MXFP8, DEEPGEMM_MXFP4, MARLIN, BATCHED_MARLIN, HUMMING
-// (_get_priority_backends, :468-492) the part supports; the TRT-LLM one supports a compute-capability-10
-// family part with FlashInfer (_supports_current_device, trtllm_mxfp4_moe.py:127-129). A stated moe_backend
-// is honoured as stated (:810-835): "flashinfer_trtllm" and "flashinfer_trtllm_afp8" name it (the BF16
+// (_get_priority_backends, :501-526) the part supports; the TRT-LLM one supports a compute-capability-10
+// family part with FlashInfer (_supports_current_device, trtllm_mxfp4_moe.py:123-125@3b3ffc97). A stated
+// moe_backend is honoured as stated (:913-940, map_mxfp4_backend :408-459@3b3ffc97): "flashinfer_trtllm" and "flashinfer_trtllm_afp8" name it (the BF16
 // variant is gated to SM90), any other names another kernel, which the plan then leaves unstated. gpt-oss
 // has its own method and priority list (GptOssMxfp4MoEMethod, BF16 activations first) and is not stated here.
 func trtllmMXFP4Experts(g *model.Graph, c *lowerContext, stated string) bool {
@@ -1008,8 +1010,8 @@ func trtllmMXFP4Experts(g *model.Graph, c *lowerContext, stated string) bool {
 // sparseMLAKernels states, for each layer whose primary attention is a sparse MLA run by
 // FLASHINFER_MLA_SPARSE_SM90, the kernel that backend runs for the prefill and for the decode: its
 // FlashInferMLASparseSM90Impl builds a BatchMLAPagedAttentionWrapper with backend="fa3"
-// (v1/attention/backends/mla/flashinfer_mla_sparse_sm90.py:259-290@0fda86a3) and is supported on
-// compute capability 9.x (:191-192). The registry keys the GLM-5.3 sparse-MLA family to that build
+// (v1/attention/backends/mla/flashinfer_mla_sparse_sm90.py:297-305@3b3ffc97) and is supported on
+// compute capability 9.x (:201-202). The registry keys the GLM-5.3 sparse-MLA family to that build
 // (VAL-8), so without the statement the cost model reads no entry of it. The stage of a layer is
 // the pipeline partition's, which the lowering does not compute: at pipeline width above 1 nothing is
 // stated (the family is then not read, as before), and the lowering says so. No other sparse-MLA
@@ -1142,18 +1144,18 @@ func dispatchKernel(backend string) plan.KernelImpl {
 	return plan.KernelImpl{Library: backend}
 }
 
-// refuseV4Layouts refuses the DeepSeek-V4-family layouts vLLM v0.31.0 refuses at startup,
+// refuseV4Layouts refuses the DeepSeek-V4-family layouts vLLM refuses at startup,
 // which no field validation catches and which would otherwise price as a deployment that
 // runs.
 //
 //   - V4.1's packed attention serves only fp8 caches: a cache dtype that resolves to neither
 //     packed record is a ValueError ("DeepseekV4 packed KV layouts only support fp8
-//     kv-cache", vllm/models/deepseek_v41/attention.py:147-155).
+//     kv-cache", vllm/models/deepseek_v41/attention.py:245-253@3b3ffc97).
 //   - A mega-MoE backend needs expert parallelism ("DeepSeek V4 MegaMoE currently requires
-//     expert parallel", vllm/models/deepseek_v41/nvidia/model.py:630-635; the V4 model is
-//     the same).
-//   - V4.1 with Engram layers refuses dual-batch overlap ("DeepSeek V4.1 Engram does not
-//     support DBO or microbatching", vllm/config/vllm.py).
+//     expert parallel", vllm/models/deepseek_v41/nvidia/model.py:891-898@3b3ffc97; the V4 model
+//     is the same, vllm/models/deepseek_v4/nvidia/model.py:870@3b3ffc97).
+//   - V4.1 with Engram layers refuses dual-batch overlap ("DeepseekV41ForCausalLM Engram does not
+//     support DBO or microbatching", vllm/config/vllm.py:1609-1622@3b3ffc97).
 //   - V4.1 refuses MTP drafting: its drafter is DSpark (the rules pack's
 //     deepseek-v41-refuses-mtp).
 func refuseV4Layouts(in Input, grafted []model.LayerKind, eng vllmsettings.Settings, cacheDType string) error {
@@ -1165,7 +1167,7 @@ func refuseV4Layouts(in Input, grafted []model.LayerKind, eng vllmsettings.Setti
 	family, _ := in.Chip.CapabilityMajor()
 	if in.Rules.MegaMoEBackend(eng.MoEBackend) {
 		if !pool.Parallel.EnableExpertParallel {
-			return fmt.Errorf("moe_backend %q on %s needs expert parallelism: vLLM v0.31.0 "+
+			return fmt.Errorf("moe_backend %q on %s needs expert parallelism: vLLM "+
 				"refuses mega-MoE without it", eng.MoEBackend, arch)
 		}
 		if family != 10 {
@@ -1175,11 +1177,11 @@ func refuseV4Layouts(in Input, grafted []model.LayerKind, eng vllmsettings.Setti
 		}
 	}
 	// The family's sparse attention backends declare no implementation class, so PCP support
-	// reads as no and the engine's assertion stops it (vllm/v1/worker/cp_utils.py:31-38). Nor
+	// reads as no and the engine's assertion stops it (vllm/v1/worker/cp_utils.py:31-36@3b3ffc97). Nor
 	// does the family's attention implement decode-context sharding.
 	if pool.Parallel.PCP > 1 {
 		return fmt.Errorf("prefill-context parallelism (pcp %d) on %s: its sparse attention "+
-			"backends do not support PCP, and vLLM v0.31.0 refuses it at startup",
+			"backends do not support PCP, and vLLM refuses it at startup",
 			pool.Parallel.PCP, arch)
 	}
 	if pool.Parallel.DCP > 1 {
@@ -1197,17 +1199,17 @@ func refuseV4Layouts(in Input, grafted []model.LayerKind, eng vllmsettings.Setti
 	}
 	if (family == 9 || family == 10) && !strings.HasSuffix(cacheDType, "_ds_mla") {
 		return fmt.Errorf("cache_dtype %q on %s: its packed attention serves only fp8 "+
-			"caches, as fp8_ds_mla or nvfp4_ds_mla, and vLLM v0.31.0 refuses any other",
+			"caches, as fp8_ds_mla or nvfp4_ds_mla, and vLLM refuses any other",
 			eng.CacheDType, arch)
 	}
 	if s := eng.Speculative; s != nil && s.NumSpecTokens > 0 &&
 		strings.Contains(strings.ToLower(s.Method), "mtp") {
 		return fmt.Errorf("speculative method %q on %s: its drafter is DSpark, and vLLM "+
-			"v0.31.0 refuses MTP for it", s.Method, arch)
+			"refuses MTP for it (the rules pack's deepseek-v41-refuses-mtp)", s.Method, arch)
 	}
 	if d := eng.DBO; d != nil && d.Enabled && kindsHaveEngram(grafted) {
-		return fmt.Errorf("dual-batch overlap on %s with Engram layers: vLLM v0.31.0 "+
-			"refuses it at startup", arch)
+		return fmt.Errorf("dual-batch overlap on %s with Engram layers: vLLM "+
+			"refuses it at startup (vllm/config/vllm.py:1609-1622@3b3ffc97)", arch)
 	}
 	return nil
 }

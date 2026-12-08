@@ -188,7 +188,7 @@ func buildOffload(s *sched.Scheduler, c *offloadConfig, spec sched.Spec, method 
 			"which sizes the CPU tier in chunks (offloading/config.py:160-181@3b3ffc97); the caller's memory model states it")
 	}
 	if c.Spec == "FSOffloadingSpec" {
-		// Registered in-tree since 0fda86a3 (vllm/v1/kv_offload/factory.py:70@3b3ffc97): a file-system
+		// Registered in-tree (vllm/v1/kv_offload/factory.py:70@3b3ffc97): a file-system
 		// tier behind the CPU tier, which the engine does not build.
 		return nil, fmt.Errorf("vllm: kv_offload spec_name \"FSOffloadingSpec\" is not modelled: vLLM 3b3ffc97 "+
 			"registers it (vllm/v1/kv_offload/factory.py:70@3b3ffc97), and the engine builds CPUOffloadingSpec and "+
@@ -292,15 +292,16 @@ func buildOffload(s *sched.Scheduler, c *offloadConfig, spec sched.Spec, method 
 		Alignment: page, Replicated: replicated, SharedRegion: perRankShared})
 	if chunks < 1 {
 		return nil, fmt.Errorf("vllm: kv_offload.cpu_bytes %d holds no chunk of %d block(s) of %d bytes for %d "+
-			"worker copies (cpu/spec.py:107-121@5df63a72)", c.CPUBytes, bpc, c.BytesPerBlock, copies)
+			"worker copies (cpu/spec.py:184-211@3b3ffc97)", c.CPUBytes, bpc, c.BytesPerBlock, copies)
 	}
 	tiers, err := buildTiers(c, bpc, bs, chunkBytes, chunks, tierNamespace(s, bpc, world, layout, c.MLA))
 	if err != nil {
 		return nil, err
 	}
 	// The connector reads prefix_cache_retention_interval from the same CacheConfig as the KV cache
-	// manager (offloading/scheduler.py:217@v0.34.0). A model without Mamba groups is modelled with
-	// dense retention, as before.
+	// manager (offloading/state.py:162@3b3ffc97); with Mamba groups only 0 or unset is accepted
+	// (state.py:211-216; MambaModelConfig, vllm/model_executor/models/config.py:1354-1359@3b3ffc97).
+	// A model without Mamba groups is modelled with dense retention, as before.
 	var retention *int
 	for _, g := range groups {
 		if g.Mamba {
@@ -390,8 +391,11 @@ func (o *offload) groupSizes(id engine.TransferID) []int {
 	return o.groups[id]
 }
 
-// done records a transfer's end for the next applied output. A failed transfer is refused: vLLM
-// v0.32.0's offloading worker asserts every job succeeds (worker.py:293-294@5df63a72).
+// done records a transfer's end for the next applied output. A failed transfer is refused as not
+// modelled: at the pin vLLM's offloading worker marks a failed job completed unsuccessfully, a
+// failed load fails its request's receive and a failed sync load raises
+// (vllm/distributed/kv_transfer/kv_connector/v1/offloading/worker.py:326-336@3b3ffc97; fa3b9d1377),
+// none of which this engine runs.
 func (o *offload) done(id engine.TransferID, ok bool) error {
 	if o == nil {
 		return engine.ErrUnknownTransfer
@@ -408,8 +412,8 @@ func (o *offload) done(id engine.TransferID, ok bool) error {
 		return engine.ErrUnknownTransfer
 	}
 	if !ok {
-		return fmt.Errorf("vllm: offload transfer %d failed, which vLLM's offloading worker does not support "+
-			"(it asserts success, offloading/worker.py:293-294@5df63a72)", id)
+		return fmt.Errorf("vllm: offload transfer %d failed, which is not modelled: vLLM's offloading worker "+
+			"then fails the request's receive or raises (offloading/worker.py:326-336@3b3ffc97)", id)
 	}
 	o.complete(j)
 	return nil

@@ -131,8 +131,8 @@ func (d *EngineDriver) LandRemote(req *Request, now int64) {
 // request (its decode instance went unroutable): the engine ends the request as well (Finish,
 // abort) and is told the pull is over, so what the pull reserved is freed and nothing runs for
 // it. Failing the pull alone would leave the request to the engine's kv_load_failure_policy,
-// which under "recompute" prefills it locally (vllm/v1/core/sched/scheduler.py:3684-3705,
-// 3898-3911@0fda86a3), a request the cluster no longer counts.
+// which under "recompute" prefills it locally (vllm/v1/core/sched/scheduler.py:4000-4021,
+// 4230-4244@3b3ffc97), a request the cluster no longer counts.
 func (d *EngineDriver) FailRemote(req *Request, now int64) {
 	defer d.drainPeer(now)
 	if _, ok := d.pulls[req.ID]; !ok {
@@ -155,7 +155,7 @@ func (d *EngineDriver) AbortRemote(req *Request, now int64) {
 // request (finish_requests, FINISHED_ABORTED), and a pull in flight for it is reported over. vLLM
 // delays the free of a request whose load is in flight until the worker reports the load done
 // (finish_requests' delay_free_blocks, then _update_from_kv_xfer_finished's free of a finished
-// request, scheduler.py:2690-2700, 3226-3231@5df63a72); unreported, its blocks stay held for the
+// request, scheduler.py:3478-3492, 4107-4119@3b3ffc97); unreported, its blocks stay held for the
 // rest of the run. The pull is reported over at now, which frees the blocks when the host gives
 // up rather than when the abandoned read would have ended.
 func (d *EngineDriver) endRemote(req *Request, now int64) {
@@ -225,11 +225,12 @@ func (d *EngineDriver) noteHandoffs(hs []engine.Handoff) {
 // when it lands. The tier's streams are the engine's (below), so a copy is never slowed by
 // another: its price is the demand with every link to itself.
 // vLLM's CPU offload worker has one handler a direction (store_handler, load_handler), each
-// starting a transfer only after the one before it on that handler ends (stream.wait_event of the
-// last transfer's end event), and every transfer's stream first waits on the compute stream
-// (stream.wait_stream(current_stream)), so it starts after the forward pass of the step that
-// carried it (SingleDirectionOffloadingHandler.transfer_async, vllm/v1/kv_offload/cpu/
-// gpu_worker.py:665-670, 834-852@5df63a72): a step's loads are submitted in its post_forward and
+// starting a transfer only after the one before it on that handler ends (stream.wait_for of the
+// last transfer's stream), and every transfer's stream first waits on the compute stream
+// (stream.wait_for_compute), so it starts after the forward pass of the step that carried it
+// (SingleDirectionOffloadingHandler.transfer_async, vllm/v1/kv_offload/cpu/
+// worker.py:608-621, 845-846@3b3ffc97; a load a running request waits on within its step takes a
+// third, expedited stream, :847-848, 911-915, not modelled here): a step's loads are submitted in its post_forward and
 // its stores in the next step's pre_forward, before that step's forward is queued
 // (vllm/v1/worker/gpu/kv_connector.py:81, 131-138; offloading/worker.py:218-236). Loads therefore never overlap each other, nor stores each other, but a load and a
 // store do.

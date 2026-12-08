@@ -68,7 +68,7 @@ type BlockSizeStatement struct {
 	// (RunSettings.BlockSize is that resolution).
 	Stated bool
 	// AsRecorded is the size an unstated block_size resolves to on the releases whose default was
-	// 16, as the block-size oracle recorded it at v0.33.0 (kernelmodel.Model.BlockSizeAsRecorded);
+	// 16, as the block-size oracle recorded it on such a release (kernelmodel.Model.BlockSizeAsRecorded);
 	// zero when the pool states one, or that table does not resolve the deployment.
 	AsRecorded int
 }

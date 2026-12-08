@@ -12,7 +12,7 @@ import (
 )
 
 // ConnectorOptions are the KV connector options a deployment states, from vLLM's
-// kv_transfer_config (vllm/config/kv_transfer.py@5df63a72) and its kv_connector_extra_config,
+// kv_transfer_config (KVTransferConfig, vllm/config/kv_transfer.py:85-219@3b3ffc97) and its kv_connector_extra_config,
 // each read by the connector named. Typed rather than a free map, so a misspelled option fails
 // to load instead of being dropped. Every one is a tri-state request: nil is the connector's
 // default.
@@ -27,7 +27,8 @@ type ConnectorOptions struct {
 	// default false: vllm/distributed/mooncake_store.py:37,81@3b3ffc97).
 	EnableOffload *bool `yaml:"enable_offload,omitempty"`
 	// EnableCrossLayersBlocks stores one block across all layers rather than per layer
-	// (MooncakeStoreConnector's layout check, .../mooncake/store/worker.py:1553@5df63a72).
+	// (MooncakeStoreConnector's layout check, where it is a fallback reason,
+	// .../mooncake_store/worker.py:1969-1972@3b3ffc97).
 	EnableCrossLayersBlocks *bool `yaml:"enable_cross_layers_blocks,omitempty"`
 	// LazyOffload defers a CPU write until a block is evicted (SimpleCPUOffloadConnector,
 	// default false: .../simple_cpu_offload_connector.py:134@3b3ffc97).
@@ -40,7 +41,7 @@ type ConnectorOptions struct {
 	KVLoadFailurePolicy string `yaml:"kv_load_failure_policy,omitempty"`
 	// SecondaryTiers are TieringOffloadingSpec's tiers that sit on no catalog device, stated as vLLM
 	// states them in kv_connector_extra_config.secondary_tiers (tiering/spec.py:367-369@3b3ffc97): a
-	// p2p tier, the host memory of a peer instance (tiering/p2p/manager.py:232-246@4ba787ec). A tier on a
+	// p2p tier, the host memory of a peer instance (P2PSecondaryTierManager, tiering/p2p/manager.py:226-244@3b3ffc97). A tier on a
 	// device (fs, obj) is one of the offload block's tiers instead.
 	SecondaryTiers []map[string]any `yaml:"secondary_tiers,omitempty"`
 }

@@ -6,12 +6,13 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// The front-end flags default to vLLM v0.31.0's settings (INV-R1): one render thread per API
-// server (renderer_num_workers, vllm/config/model.py:378) and vLLM's per-mode API-server
-// count (0 here, resolved per endpoint).
+// The front-end flags default to vLLM's settings at the pin (INV-R1): four render threads per
+// API server for a generative runner (renderer_num_workers unset resolves to
+// DEFAULT_RENDERER_NUM_WORKERS = 4, vllm/config/model.py:87, 754-757@3b3ffc97; vLLM 93bb688f48
+// #69041 raised it from 1) and vLLM's per-mode API-server count (0 here, resolved per endpoint).
 func TestFrontendFlagsDefaultToVLLMs(t *testing.T) {
 	for _, c := range []*cobra.Command{runCmd, replayCmd} {
-		for name, want := range map[string]string{"renderer-num-workers": "1", "api-server-count": "0"} {
+		for name, want := range map[string]string{"renderer-num-workers": "4", "api-server-count": "0"} {
 			f := c.Flags().Lookup(name)
 			if f == nil {
 				t.Fatalf("%s has no --%s", c.Name(), name)

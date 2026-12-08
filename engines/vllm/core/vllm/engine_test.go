@@ -275,7 +275,7 @@ func TestFactoryRefuses(t *testing.T) {
 		{"prefix_match_unit", Version, "prefix_match_unit: 8\n", "prefix_match_unit"},
 		{"max_cpu_loras", Version, "max_cpu_loras: 4\n", "max_cpu_loras"},
 		{"active seqs above max_num_seqs", Version, "max_num_active_seqs: 9\n", "max_num_active_seqs"},
-		// What vLLM v0.32.0 refuses at startup (review I1, S10, S11).
+		// What vLLM refuses at startup (review I1, S10, S11).
 		{"a KV pool below one max_model_len sequence", Version, "num_gpu_blocks: 32\n", "cannot hold one max_model_len"},
 		{"a budget below max_num_seqs", Version, "max_num_seqs: 8\nmax_num_batched_tokens: 7\n", "below max_num_seqs"},
 		{"a negative max_num_scheduled_tokens", Version, "max_num_scheduled_tokens: -1\n", "max_num_scheduled_tokens -1 is negative"},
@@ -300,9 +300,9 @@ func TestFactoryRefuses(t *testing.T) {
 		{"adaptive verification with a lowercase piecewise mode", Version, "speculative_config: {method: dspark, num_speculative_tokens: 3, enable_adaptive_verification: true}\ncompilation_config: {cudagraph_mode: piecewise}\n", "requires full CUDA graphs"},
 		{"adaptive verification with PP", Version, "pipeline_parallel_size: 2\nspeculative_config: {method: dspark, num_speculative_tokens: 3, enable_adaptive_verification: true}\n", "pipeline parallelism"},
 		// What core/rulepack/v0_35 refuses in an engine block (inference-sim issue 2021 B11 step 2).
-		{"a cache dtype v0.32.0 does not accept", Version, "kv_cache_dtype: fp9\n", "enum-values-known"},
-		{"an all2all backend v0.32.0 does not accept", Version, "all2all_backend: carrier_pigeon\n", "all2all-backend-known"},
-		{"a moe backend v0.32.0 does not accept", Version, "moe_backend: flashinfer_moe_ep_mega_cutedsl\n", "moe_backend"},
+		{"a cache dtype vLLM does not accept", Version, "kv_cache_dtype: fp9\n", "enum-values-known"},
+		{"an all2all backend vLLM does not accept", Version, "all2all_backend: carrier_pigeon\n", "all2all-backend-known"},
+		{"a moe backend vLLM does not accept", Version, "moe_backend: flashinfer_moe_ep_mega_cutedsl\n", "moe_backend"},
 		// No plugin can register an MLA prefill backend that is not a Python identifier
 		// (vllm/v1/attention/backends/mla/prefill/registry.py:89-90@3b3ffc97), so vLLM refuses it
 		// at startup whatever plugins are loaded, and so does the factory.
@@ -435,7 +435,7 @@ func TestFactoryRulesIgnoreClausesOnUnstatedWidths(t *testing.T) {
 		{"refused at pp 1, stated 1", 1, func(pl deployment.Parallelism) bool { return pl.PP == 1 }, true},
 	} {
 		fires := c.fires
-		probe := &pack.Pack{Version: "0.32.0", Rules: []pack.Rule{{Name: "probe", Check: func(in pack.Input, out *validate.Problems) {
+		probe := &pack.Pack{Version: Version, Rules: []pack.Rule{{Name: "probe", Check: func(in pack.Input, out *validate.Problems) {
 			if fires(in.Deployment.Pools[0].Parallel) {
 				out.RuleErrorf("probe", "pools[0].engine: refused")
 			}

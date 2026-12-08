@@ -65,8 +65,8 @@ func dcpKernel(t testing.TB, fixture string, dcp int) *Kernel {
 // The shard is applied PER REQUEST at the call site, not as one ratio over the batch.
 //
 // The engine keeps a per-request vector of local lengths and sums it in the kernel
-// (dcp_local_seq_lens, vllm/v1/attention/backend.py:427-428, built per request at
-// flash_attn.py:884-893 of v0.31.0). Each sequence's shard rounds on its own, so a batch
+// (dcp_local_seq_lens, vllm/v1/attention/backend.py:448-449, built per request at
+// vllm/v1/attention/backends/flash_attn.py:1017-1026@3b3ffc97). Each sequence's shard rounds on its own, so a batch
 // of many short contexts reads more than one long context of the same total -- every
 // request pays its own ceiling.
 //
@@ -161,7 +161,7 @@ func TestDCPShardsEachRequestSeparatelyAtTheCallSite(t *testing.T) {
 // With the interleave unstated and no NIXL connector, the pricer must shard at the engine's
 // DEFAULT of one token.
 //
-// cp_kv_cache_interleave_size defaults to 1 (vllm/config/parallel.py:393 at v0.31.0):
+// cp_kv_cache_interleave_size defaults to 1 (vllm/config/parallel.py:593@3b3ffc97):
 // "Interleave_size=1: token-level alignment, where token `i` is stored on dcp_rank
 // `i % dcp_world_size`." At that value the slowest rank holds exactly ceil(context/dcp).
 //

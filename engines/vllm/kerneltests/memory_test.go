@@ -126,7 +126,7 @@ func TestMemoryMagnitudesMoveOccupancyAndNoStepTime(t *testing.T) {
 // ACTIVATION SCRATCH DOES NOT FOLLOW THE SERVED WEIGHT FORMAT. #22 proposed sizing it at the
 // served width, which would halve it for fp8. https://github.com/inference-sim/blis-registry/issues/33 established the opposite and
 // this kernel follows it: vLLM's fp8 linears return out_dtype=x.dtype
-// (vllm/model_executor/kernels/linear/scaled_mm/cutlass.py at v0.31.0), so the residual
+// (vllm/model_executor/kernels/linear/scaled_mm/cutlass.py:144-150@3b3ffc97), so the residual
 // stream and the inter-layer buffers stay bf16 under fp8 weights.
 //
 // qwen3-30b-a3b is a bf16 checkpoint, so serving it fp8 is a genuine change of weight
@@ -160,12 +160,13 @@ func TestActivationScratchDoesNotFollowTheServedWeightFormat(t *testing.T) {
 	}
 }
 
-// THE MODE IS CHOSEN PER BATCH. vLLM v0.31.0 dispatches a uniform decode batch to a full
+// THE MODE IS CHOSEN PER BATCH. vLLM dispatches a uniform decode batch to a full
 // graph under FULL_AND_PIECEWISE and FULL_DECODE_ONLY, and every other batch to piecewise or
-// to no graph respectively (vllm/config/compilation.py:604-640,
-// vllm/v1/cudagraph_dispatcher.py:233-310). So the host term of each mode must equal the
-// host term of the single mode that batch actually runs under. A uniform decode batch with
-// speculation verifies 1 + num_spec_tokens tokens per request (gpu_model_runner.py:883).
+// to no graph respectively (vllm/config/compilation.py:750-786,
+// vllm/v1/worker/gpu/cudagraph_utils.py:554-597@3b3ffc97). So the host term of each mode must
+// equal the host term of the single mode that batch actually runs under. A uniform decode batch
+// with speculation verifies 1 + num_spec_tokens tokens per request (uniform_decode_query_len,
+// vllm/config/vllm.py:769-787@3b3ffc97).
 func TestTheGraphModeIsChosenPerBatch(t *testing.T) {
 	host := func(mode string, spec int, b kernel.Batch) int64 {
 		t.Helper()
@@ -224,8 +225,7 @@ func TestTheGraphModeIsChosenPerBatch(t *testing.T) {
 // filled in must appear as a kernel assumption, which a fully stated deployment has none of
 // -- except the cudagraph capture ceiling, which blis-schemas has no field to state, so any
 // capturing deployment reports vLLM's default for it, and the engine release, which the
-// fixture declares as 0.32.0 (a release the vLLM rules packs cover) where the kernel encodes
-// 0.31.0.
+// fixture leaves unstated where the kernel encodes blisvllm.BehaviourVersion (engine_version).
 func TestProvenanceSeesEveryFigureFixedBytesReports(t *testing.T) {
 	k := fixture(t, memoryFixture)
 	sets := map[string]string{}
@@ -323,7 +323,7 @@ func hasAssumption(k *Kernel, name string) bool {
 
 // AN MLA TOKEN IS ONE LATENT VECTOR, end to end. deepseek-v3 caches kv_lora_rank +
 // qk_rope_head_dim = 576 elements per token per layer, over 61 layers, at one byte under an
-// fp8 cache, with no value tensor (vllm/v1/kv_cache_interface.py:674-675 at v0.31.0) and no
+// fp8 cache, with no value tensor (vllm/v1/kv_cache_interface.py:659-660@3b3ffc97) and no
 // tensor-parallel reduction of its single head. One 16-token page is therefore
 // 16 x 61 x 576 bytes on every rank, at tp=8 as at tp=1.
 func TestAnMLATokenCachesOneLatentVector(t *testing.T) {
@@ -435,7 +435,7 @@ func TestAnUnstatedRecurrentCacheModeIsTheEnginesEffectiveDefault(t *testing.T) 
 // COLLECTIVES MOVE ACTIVATIONS, AND ACTIVATIONS ARE BF16. Serving a bf16 checkpoint fp8
 // halves its weight bytes and must leave every collective exactly where it was: a quantized
 // linear returns its input's dtype (vllm/model_executor/kernels/linear/scaled_mm/
-// cutlass.py:147,153 at v0.31.0), so the hidden state a tensor-parallel all-reduce carries is
+// cutlass.py:144,150@3b3ffc97), so the hidden state a tensor-parallel all-reduce carries is
 // bf16 either way. An earlier form sized it at the served width and halved it under fp8.
 func TestServingFP8LeavesTheCollectivesWhereTheyWere(t *testing.T) {
 	qwen, err := schemas.LoadModelGraph(
@@ -465,11 +465,11 @@ func TestServingFP8LeavesTheCollectivesWhereTheyWere(t *testing.T) {
 }
 
 // A DATA-PARALLEL MoE WITH EXPERT PARALLELISM OFF IS ONE SHARED MoE, NOT dp REPLICAS.
-// vLLM v0.31.0 shards every expert over the dp x pcp x tp ranks
-// (flatten_tp_across_dp_and_pcp, vllm/model_executor/layers/fused_moe/config.py:1090-1098;
+// vLLM shards every expert over the dp x pcp x tp ranks
+// (flatten_tp_across_dp_and_pcp, vllm/model_executor/layers/fused_moe/config.py:1182-1190@3b3ffc97;
 // pcp is 1 here, so dp x tp) and gathers every rank's tokens to it with an all-gather/reduce-scatter dispatch, whatever all2all backend is named
 // ("Detected DP deployment with no --enable-expert-parallel. Falling back to
-// AllGather+ReduceScatter", all2all_utils.py:202-214). Four consequences, each asserted on
+// AllGather+ReduceScatter", all2all_utils.py:230-241@3b3ffc97). Four consequences, each asserted on
 // minimax-m2.5 at tp=8 with dp 1, 2 and 4:
 //
 //   - a rank's expert weights divide by dp: the expert part of Weights halves per doubling;
@@ -546,10 +546,11 @@ func TestADataParallelMoEWithoutExpertParallelismIsShared(t *testing.T) {
 	}
 }
 
-// PAST THE CAPTURE CEILING NO GRAPH RUNS. vLLM v0.31.0 captures token counts up to
+// PAST THE CAPTURE CEILING NO GRAPH RUNS. vLLM captures token counts up to
 // max_cudagraph_capture_size -- unstated, min(max_num_seqs x decode_query_len x 2, 512) off
-// data-center Blackwell (vllm/config/vllm.py:2442-2460) -- and dispatches a larger batch with
-// no graph whatever the mode (vllm/v1/worker/gpu/cudagraph_utils.py:499-529). The fixture
+// data-center Blackwell (vllm/config/vllm.py:2663-2670, the legacy_max_tokens default 512,
+// vllm/config/compilation.py:135@3b3ffc97) -- and dispatches a larger batch with no graph
+// whatever the mode (vllm/v1/worker/gpu/cudagraph_utils.py:554-597@3b3ffc97). The fixture
 // states max_num_seqs 256, so its ceiling is 512 tokens: a 512-token prefill runs piecewise,
 // a 513-token one runs eager, and under every capturing mode the two sides of the ceiling
 // must price like PIECEWISE and NONE respectively.
@@ -581,7 +582,7 @@ func TestABatchPastTheCaptureCeilingRunsWithNoGraph(t *testing.T) {
 
 // UNDER DCP A MIXED STEP IS TWO LAUNCHES EVEN ON FLASHATTENTION. With decode-context
 // parallelism FlashAttention runs _forward_with_dcp instead of its one varlen kernel
-// (vllm/v1/attention/backends/flash_attn.py:1344-1357 at v0.31.0): a context pass and a
+// (vllm/v1/attention/backends/flash_attn.py:1447-1460@3b3ffc97): a context pass and a
 // query pass over the whole step, then a merge (:1543-1717). So the one-launch rebate the
 // previous test asserts must not apply. The two backends' attention kernels have their own rates,
 // so the mixed step itself prices differently on each; what must agree is the rebate: what the
@@ -771,7 +772,7 @@ func TestGraphModesAreTheResolvedOnes(t *testing.T) {
 // A RECURRENT STATE IS SHARDED BY TENSOR PARALLELISM. vLLM divides a recurrent layer's
 // conv and temporal state by the tensor-parallel width (mamba2_state_shape,
 // gated_delta_net_state_shape, kda_state_shape, vllm/model_executor/layers/mamba/
-// mamba_utils.py:195-326 at v0.31.0), so a sequence's fixed state halves each time the width
+// mamba_utils.py:185-351@3b3ffc97), so a sequence's fixed state halves each time the width
 // doubles. The graph states the whole model's heads. An earlier form charged every rank
 // the whole state: about 377 MB a sequence at every width on Qwen3.5-397B.
 func TestRecurrentStateIsShardedByTensorParallelism(t *testing.T) {

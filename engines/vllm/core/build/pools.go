@@ -198,8 +198,8 @@ func openPools(scenario string, repos kernelmodel.Repos, kernelOpen bool, top To
 	p.Connector, p.DecodeConnector = shape.PoolPDConnectors[pre], shape.PoolPDConnectors[dec]
 	// vLLM's p2p tier hands a request off with the OffloadingConnector alone: the decode engine
 	// loads the prompt from the prefill engine's CPU tier through its own p2p tier, which the
-	// v0.33.0 engines run (docs/features/kv_offloading_usage.md "P2P (Including P/D)" at vLLM
-	// v0.33.0; #2439). NIXL's rules (the connector, MultiConnector's order, the prefill backoff) are
+	// vLLM engines run (docs/features/kv_offloading_usage.md:436 "P2P (Including P/D)"@3b3ffc97;
+	// #2439). NIXL's rules (the connector, MultiConnector's order, the prefill backoff) are
 	// not that handoff's; the rules every P/D run keeps follow.
 	p.P2P = p.Connector == p2pHandoffConnector && StatesP2PTier(shape.PoolOffloads[pre])
 	if p.P2P && p.DecodeConnector != p2pHandoffConnector {
@@ -256,8 +256,8 @@ func openPools(scenario string, repos kernelmodel.Repos, kernelOpen bool, top To
 	return p, nil
 }
 
-// nixlConnectors are the pd_transfer connectors whose handoff BLIS models: vLLM v0.31.0's
-// NIXL connectors (NixlConnector is an alias of NixlPullConnector, nixl/connector.py:9-12), and
+// nixlConnectors are the pd_transfer connectors whose handoff BLIS models: vLLM's NIXL
+// connectors (NixlConnector is an alias of NixlPullConnector, nixl/connector.py:9-12@3b3ffc97), and
 // MultiConnector, which llm-d composes from a NixlConnector and an OffloadingConnector. The
 // schema cannot see a MultiConnector's children, so, as the blis-schemas rules pack does
 // (core/rulepack/v0_35 pack.go), it is taken to carry the NIXL one.
@@ -316,8 +316,8 @@ func RequireNIXLHandoff(scenario, connector string) error {
 }
 
 // HoldsPrefillKV reports whether the run's prefill engines hold a finished request's KV for
-// the decode pull: every NIXL handoff does (nixl/pull_scheduler.py:247-266 and
-// push_scheduler.py:260-270 at v0.31.0). False for a colocated run (nil receiver).
+// the decode pull: every NIXL handoff does (nixl/pull_scheduler.py:252-272 and
+// push_scheduler.py:291-300@3b3ffc97). False for a colocated run (nil receiver).
 func (p *Pools) HoldsPrefillKV() bool {
 	return p != nil && nixlConnectors[p.Connector]
 }
@@ -685,7 +685,7 @@ func priceOffload(m *kernelmodel.Model, cfg *runconfig.KVOffloadConfig, in Offlo
 			}
 		}
 		// vLLM's CPU->GPU loads run one at a time on the handler's stream chain
-		// (kv_offload/cpu/gpu_worker.py:696-701 at v0.31.0), so each is priced alone.
+		// (kv_offload/cpu/worker.py:617-621@3b3ffc97), so each is priced alone.
 		if _, err := tierTicks(m, KernelCPUTier, false, perBlock, 1); err != nil {
 			return 0, err
 		}
@@ -694,7 +694,7 @@ func priceOffload(m *kernelmodel.Model, cfg *runconfig.KVOffloadConfig, in Offlo
 		}
 		if cfg.Simple {
 			// The Simple connector's stores are device-to-host copies on their own stream
-			// (vllm/v1/simple_kv_offload/worker.py:164-167, 273-295 at v0.31.0).
+			// (vllm/v1/simple_kv_offload/worker.py:182-185, 347-369@3b3ffc97).
 			if _, err := tierTicks(m, KernelCPUTier, true, perBlock, 1); err != nil {
 				return 0, err
 			}
@@ -737,8 +737,7 @@ func (p *Pools) PriceOffloadPools(scenario string, prefillCfg, decodeCfg runconf
 	}
 	// A disaggregated engine with an offload tier runs both connectors, which only a
 	// MultiConnector composes: with kv_offloading_size set, vLLM overwrites kv_connector with
-	// the OffloadingConnector and kv_role with kv_both (vllm/config/vllm.py:1124-1158 at
-	// v0.31.0), so a plain NIXL connector and a tier cannot run together. A p2p handoff runs the
+	// the OffloadingConnector and kv_role with kv_both (vllm/config/vllm.py:1273-1306@3b3ffc97), so a plain NIXL connector and a tier cannot run together. A p2p handoff runs the
 	// OffloadingConnector alone, its tiers the handoff's (openPools). The rule is each pool's own:
 	// a pool with no tier runs whichever NIXL connector it states.
 	for _, c := range []struct {

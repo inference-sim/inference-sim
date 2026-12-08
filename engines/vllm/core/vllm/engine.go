@@ -11,9 +11,9 @@
 // The mapping is EngineCore's, split at the points where vLLM blocks on the GPU:
 //
 //   - Schedule is schedule() plus the batch enqueue of step_with_batch_queue
-//     (vllm/v1/engine/core.py:698-760@5df63a72): it runs the scheduler and returns the batch,
+//     (vllm/v1/engine/core.py:799-842@3b3ffc97): it runs the scheduler and returns the batch,
 //     which stays in flight until Complete names it.
-//   - Complete is the dequeue and update_from_output (:762-783), given the tokens the batch
+//   - Complete is the dequeue and update_from_output (:848-866), given the tokens the batch
 //     sampled. The simulator supplies the step's outcome; the engine samples the request's
 //     assigned output, one token per sampling request plus the drafts the outcome accepted,
 //     the last assigned token as the end-of-sequence token, as the shared GPU mock does
@@ -206,8 +206,9 @@ func newEngine(st settings, pricer Pricer) (*Engine, error) {
 	if pricer == nil {
 		return nil, fmt.Errorf("vllm: a pricer is required: the latency kernel's, or fixed durations")
 	}
-	// A P/D connector or a KV offload is the engine's kv_transfer_config, which keeps the legacy
-	// block hashes (vllm/config/vllm.py:688-690@4ba787ec).
+	// A P/D connector or a KV offload is the engine's kv_transfer_config, with which the block
+	// hashes cover the drafter's lookahead even with prefix caching off
+	// (_resolve_num_hash_lookahead_tokens, vllm/config/vllm.py:757-766@3b3ffc97; sched.Config.KVTransfer).
 	st.sched.KVTransfer = st.connector != nil || st.offload != nil
 	s, err := sched.New(st.sched)
 	if err != nil {
@@ -467,10 +468,10 @@ func (e *Engine) maxModelLen() int {
 // @3b3ffc97), and the step completes when the simulator completes its batch.
 //
 // With a batch queue (max_concurrent_batches > 1: async scheduling or PP) it is
-// step_with_batch_queue's first half (core.py:708-770@4ba787ec), run only where vLLM's busy loop
+// step_with_batch_queue's first half (core.py:774-846@3b3ffc97), run only where vLLM's busy loop
 // would run it. That loop schedules a batch, queues it, and returns without blocking unless the
-// queue is full or nothing more can be scheduled (:764-769). A step that would block waits on
-// the oldest batch's output, and no new batch forms until that batch completes (:770-793). So
+// queue is full or nothing more can be scheduled (:835-842). A step that would block waits on
+// the oldest batch's output, and no new batch forms until that batch completes (:848-866). So
 // Schedule returns an empty batch, scheduling nothing, while a step is blocked: the simulator's
 // next Complete ends that step, and its following Schedule call is the loop's next step.
 func (e *Engine) Schedule(now engine.Time) (engine.Batch, error) {
@@ -519,10 +520,10 @@ func (e *Engine) schedule(now engine.Time) (engine.Batch, error) {
 	return e.admit(cb, now)
 }
 
-// scheduleQueued is one step_with_batch_queue (vllm/v1/engine/core.py:708-820@4ba787ec) up to the
+// scheduleQueued is one step_with_batch_queue (vllm/v1/engine/core.py:774-900@3b3ffc97) up to the
 // point where it waits on a GPU result. The step schedules a batch when the scheduler has
 // requests and queues it. When the queue is then full, or nothing more can be scheduled, it pops
-// the oldest queued batch and waits for that batch's output (:764-776). A schedule that ran no
+// the oldest queued batch and waits for that batch's output (:835-856). A schedule that ran no
 // tokens has no forward pass to wait for, so its output is applied at once and the step ends.
 // A batch in flight is waited on: the engine is blocked until the simulator completes it.
 func (e *Engine) scheduleQueued(now engine.Time) (engine.Batch, error) {
@@ -809,7 +810,7 @@ func (e *Engine) TransferTime(t engine.Transfer) (engine.Duration, bool) {
 }
 
 // Assumptions are the pricer's disclosed assumptions, when it records any: for the latency
-// kernel, that it prices vLLM 0.31.0's engine behaviour for a 0.32.0 scenario. A simulator reads
+// kernel, the facts it assumes where the deployment states none. A simulator reads
 // them by type-asserting interface{ Assumptions() []string } on the engine.Engine.
 func (e *Engine) Assumptions() []string {
 	if a, ok := e.pricer.(interface{ Assumptions() []string }); ok {
@@ -956,10 +957,15 @@ func (e *Engine) apply(b core.Batch, outcome engine.Outcome, end engine.Time, ta
 		}
 	}
 	e.gpu.ordered = ordered
-	// Each verifying request's drafts for the spec_decode counters: the drafts it was scheduled
-	// (placeholders included, as make_spec_decoding_stats counts len(scheduled_spec_token_ids)),
+	// Each verifying request's drafts for the spec_decode counters: the drafts it was scheduled,
 	// and those the target accepted, the tokens sampled beyond the one the step always samples
-	// (scheduler.py:2352-2355@4ba787ec), counted before a stop discards any.
+	// (vllm/v1/core/sched/scheduler.py:2659-2686@3b3ffc97), counted before a stop discards any.
+	// At the pin the drafted count is the model runner's (num_drafted_tokens_per_req: the slots
+	// holding a draft, vllm/v1/worker/gpu/model_runner.py:2495-2510@3b3ffc97; 157e42a762), which
+	// equals the scheduled slots wherever the drafter fills every slot it is given; a drafter that
+	// proposes fewer under async scheduling is counted high here (inferred from those lines, not
+	// diff-tested), and the verified-token families it added (vllm:spec_decode_num_verified_tokens
+	// and _per_pos, vllm/v1/spec_decode/metrics.py:255,292@3b3ffc97) are not exported.
 	var drafts []metrics.Draft
 	for i, rid := range pb.b.Out.Order {
 		if d := pb.b.Out.SpecDecode[rid]; len(d) > 0 && len(ordered[i]) > 0 {

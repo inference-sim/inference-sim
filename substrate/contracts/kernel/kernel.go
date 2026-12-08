@@ -162,7 +162,7 @@ type MemoryBreakdown struct {
 	CommBuffers    int64 // collective and all-to-all buffers
 	// NonTorchInBudget is the non-torch memory a rank grows inside the KV budget while the
 	// engine loads and profiles: the non-torch part of vLLM's non_kv_cache_memory
-	// (vllm/v1/worker/gpu_worker.py:720-756@v0.33.0), which it subtracts with the weights and the
+	// (vllm/v1/worker/gpu_worker.py:784-823@3b3ffc97), which it subtracts with the weights and the
 	// transient peak. Not a communicator reservation held before the budget's snapshot.
 	NonTorchInBudget int64
 	// EngineBuffers are the per-rank GPU buffers and workspaces the engine states in its plan
@@ -333,9 +333,9 @@ type Batch struct {
 	DraftPaddedTokens int
 
 	// SkipDrafts is a step whose drafter proposes no drafts, because no request on any rank of
-	// the data-parallel group can use them: vLLM v0.33.0's V2 model runner then proposes zero
-	// tokens (skip_drafts, vllm/v1/worker/gpu/model_runner.py:2117-2135@4ba787ec, ANDed across
-	// the group in vllm/v1/worker/gpu/dp_utils.py:75-88). The drafter still runs the work that
+	// the data-parallel group can use them: vLLM's V2 model runner then proposes zero
+	// tokens (skip_drafts, vllm/v1/worker/gpu/model_runner.py:2250-2268@3b3ffc97, ANDed across
+	// the group in vllm/v1/worker/gpu/dp_utils.py:76-107@3b3ffc97). The drafter still runs the work that
 	// keeps its KV in step with the target: an EAGLE-style drafter's first pass over the
 	// scheduled tokens, with no head or sampling (spec_decode/target_dependent_ar/speculator.py:
 	// 281-300), and a parallel-block drafter's context K/V (spec_decode/dflash/speculator.py:

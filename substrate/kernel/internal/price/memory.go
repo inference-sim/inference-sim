@@ -23,9 +23,9 @@ import "math"
 //
 // Latent attention holds ONE vector per token, with no separate value: "MLA stores a single
 // latent vector per state; there is no separate V", head_size_v = 0
-// (vllm/v1/kv_cache_interface.py:674-676 at v0.31.0), and a page is
+// (vllm/v1/kv_cache_interface.py:659-660@3b3ffc97), and a page is
 // (head_size + head_size_v) * dtype per head unless a spec states its own state size
-// (:521-525). So a latent layer is charged one tensor, not two. Its head count is one
+// (:645-649). So a latent layer is charged one tensor, not two. Its head count is one
 // whatever the config says and no tensor-parallel width reduces it; the model graph records
 // nKV = 1 for those kinds. An earlier form charged a latent layer two tensors -- every MLA
 // and sparse-MLA model's cache at double its size -- against a decode rate blis-registry

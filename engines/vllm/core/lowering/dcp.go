@@ -1,7 +1,9 @@
 // Original to blis-vllm.
 // Moved from blis-substrate's kernel/internal/resolve/dcp.go at 00817b10798cbc00f560e51921c30c7084fa5e0c,
 // when the engine-settings resolution left the cost model (inference-sim/inference-sim#2479), and
-// re-derived from vLLM v0.34.0+0fda86a35419 (0fda86a35419c9c70dbfada224c838c10fbb62ad) for #2599 B4.
+// re-derived from vLLM for #2599 B4. At the pin the hooks (vllm/model_executor/models/config.py:149-206@3b3ffc97),
+// set_dcp_defaults and the CUDA connectors' interleave rule (vllm/config/vllm.py:3777-3840@3b3ffc97) are
+// those it was derived from; the pin adds only a MoRIIO (ROCm) branch, which is not modelled.
 
 package lowering
 
@@ -94,7 +96,7 @@ func dcpModelDefaults(architecture string, latentText bool, pcp int) (backend st
 }
 
 // resolveDecodeContext settles the decode-context-parallel engine knobs the way vLLM
-// v0.34.0+0fda86a35419 settles them: the combine backend and the query replication (a model's
+// settles them: the combine backend and the query replication (a model's
 // hook, then the stock defaults, under what the deployment states), the interleave (stated, else
 // the NIXL pull connector's pin to the local block size).
 //
@@ -143,7 +145,7 @@ func resolveDecodeContext(in decodeContextInput) (DecodeContext, []plan.Override
 	var overrides []plan.Override
 	conn := connectorFacts(in.dep, in.poolIndex, in.pool.Role)
 	// A stated size stands unless the deprecated name overrides it, and then only on a KV-transfer
-	// instance (VllmConfig.adjust_dcp_kv_cache_interleave_size, vllm/config/vllm.py:3655-3704).
+	// instance (VllmConfig.adjust_dcp_kv_cache_interleave_size, vllm/config/vllm.py:3777-3840@3b3ffc97).
 	stated := e.CPKVCacheInterleaveSize
 	if stated > 0 {
 		out.Interleave = stated
@@ -159,9 +161,9 @@ func resolveDecodeContext(in decodeContextInput) (DecodeContext, []plan.Override
 		out.Interleave = e.DCPKVCacheInterleaveSize
 	}
 	// Only an unstated size is auto-resolved (_allow_auto_resolve_cp_interleave_size is set exactly
-	// when the flag is omitted, vllm/engine/arg_utils.py:2627-2634): with a NIXL pull connector on a
+	// when the flag is omitted, vllm/engine/arg_utils.py:2678-2680@3b3ffc97): with a NIXL pull connector on a
 	// KV-transfer instance, to the local block size, deliberately not the DCP-scaled one, for
-	// block-level alignment across the transfer (vllm/config/vllm.py:3685-3704).
+	// block-level alignment across the transfer (vllm/config/vllm.py:3821-3840@3b3ffc97).
 	if conn.instance && stated == 0 {
 		if conn.unknown {
 			return DecodeContext{}, nil, fmt.Errorf(

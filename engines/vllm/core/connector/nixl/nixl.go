@@ -239,7 +239,7 @@ func (s *Scheduler) truncateForPrefill(r *sched.Request) {
 }
 
 // ConnectorModels implements sched.ConnectorCapabilities: what this model of NIXL's scheduler
-// side is diff-tested beside, against vLLM v0.32.0 (oracle/run_connector.py).
+// side is diff-tested beside, against vLLM 3b3ffc97 (oracle/run_connector.py; testdata/golden).
 func (s *Scheduler) ConnectorModels() sched.Capabilities {
 	return sched.Capabilities{HybridGroups: true, Drafters: true, ConcurrentBatches: true, PackedGroups: true,
 		MambaGroups: true}

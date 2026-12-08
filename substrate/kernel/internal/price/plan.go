@@ -248,7 +248,7 @@ type PlannedLayer struct {
 	// It is carried for the decode-context combine, whose OUTPUT crosses at this width
 	// while its query crosses at the full head width: MLADCPManager is built with
 	// query_head_dim = kv_lora_rank + qk_rope_head_dim and output_head_dim = kv_lora_rank
-	// (vllm/model_executor/layers/attention/mla_attention.py:697-708 at v0.31.0).
+	// (vllm/model_executor/layers/attention/mla_attention.py:794-805@3b3ffc97).
 	AttnKVLoRARank int
 
 	// AttnPrefillQKDim and AttnPrefillVDim are the widths of the multi-head form an mla layer
@@ -297,8 +297,8 @@ type PlannedLayer struct {
 	// PrefillOnlyKernels is how many of Kernels come from nodes whose context traffic the
 	// graph marks phase: prefill. The engine runs those only when the batch has prefills --
 	// DeepSeek-V4.1's KV dequantize-and-gather (vllm/models/deepseek_v41/nvidia/
-	// flashmla.py:143-165, 305, 317 at v0.31.0) and its indexer's K gather
-	// (vllm/model_executor/layers/sparse_attn_indexer.py:416-417, 481) -- so a decode-only
+	// flashmla.py:175-196, 338, 350@3b3ffc97) and its indexer's K gather
+	// (vllm/model_executor/layers/sparse_attn_indexer.py:782-788, 843@3b3ffc97) -- so a decode-only
 	// step launches Kernels minus these.
 	PrefillOnlyKernels int
 
@@ -362,8 +362,9 @@ var mhcFn = regexp.MustCompile(`^hc_.*fn`)
 // consecutive column-parallel GEMMs over one hidden state are still separate launches. Gated
 // DeltaNet's in_proj_qkvz and in_proj_ba are two ColumnParallelLinear/MergedColumnParallelLinear
 // modules called one after the other (QwenGatedDeltaNetAttention,
-// vllm/model_executor/layers/mamba/gdn/qwen_gdn_linear_attn.py:803-851, forward_cuda :1134-1148
-// at v0.33.0), not one matmul with the widths summed.
+// vllm/model_executor/layers/mamba/gdn/qwen_gdn_linear_attn.py:909-930, forward_cuda :1581-1615
+// @3b3ffc97; under graph capture at a small batch the ba GEMM overlaps on an aux stream, still
+// its own launch), not one matmul with the widths summed.
 var ownModule = regexp.MustCompile(`^recurrent_in_proj`)
 
 // PlannedCache is one cache an attention node names, with its record resolved.
@@ -521,8 +522,8 @@ type Adder interface {
 // ActivationBytes is the width an activation crosses a collective or a normalization at:
 // the model's compute dtype, bf16, whatever format the weights are served in. vLLM's
 // quantized linears quantize their input transiently and return out_dtype=x.dtype
-// (vllm/model_executor/kernels/linear/scaled_mm/ScaledMMLinearKernel.py:142-157 and
-// cutlass.py:147,153 at v0.31.0), so the hidden state between projections, the reductions
+// (vllm/model_executor/kernels/linear/scaled_mm/ScaledMMLinearKernel.py:110-125 and
+// cutlass.py:144-150@3b3ffc97), so the hidden state between projections, the reductions
 // over it and the norms that read it are 16-bit on an fp8, int8 or fp4 deployment as on a
 // bf16 one.
 //
@@ -546,7 +547,7 @@ const ActivationBytes = 2.0
 
 // PiecewiseSegments is how many graph segments a PIECEWISE capture splits a step into: the
 // split points plus one. vLLM splits at every op in CompilationConfig._attention_ops
-// (vllm/config/compilation.py:764-782 at v0.31.0) -- each layer's attention or recurrent
+// (vllm/config/compilation.py:971-995@3b3ffc97) -- each layer's attention or recurrent
 // mixer, and on a sparse-MLA layer its indexer as well (vllm::sparse_attn_indexer), which
 // the graph states as a second, cache-less attention node.
 func (p *Plan) PiecewiseSegments() int {

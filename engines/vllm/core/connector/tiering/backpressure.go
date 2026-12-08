@@ -10,6 +10,8 @@ import (
 	"math"
 	"sort"
 	"strings"
+
+	"github.com/inference-sim/inference-sim/engines/vllm/internal/upstream"
 )
 
 // BackpressureIssue tracks the tiered-offload decision clocks on virtual time.
@@ -251,7 +253,8 @@ func NewBackpressure(cfg map[string]any, tierType, locality string, clock func()
 	}
 	if cls != "EMABackpressureDetector" {
 		// BackpressureDetector is abstract; any other short name is not a detector class.
-		return nil, fmt.Errorf("tiering: backpressure_cls %q is not a detector vLLM v0.33.0 ships; EMABackpressureDetector is (%s)", cls, BackpressureIssue)
+		// The detectors and policies vLLM ships: vllm/v1/kv_offload/tiering/backpressure.py:55-62, 189@3b3ffc97.
+		return nil, fmt.Errorf("tiering: backpressure_cls %q is not a detector vLLM %s ships; EMABackpressureDetector is (%s)", cls, upstream.Version, BackpressureIssue)
 	}
 	var policy bpPolicy = &throttledDrop{ramp: 2}
 	if p, ok := c["policy_cls"]; ok {
@@ -263,7 +266,7 @@ func NewBackpressure(cfg map[string]any, tierType, locality string, clock func()
 			policy = &dropStore{}
 		default:
 			// BackpressurePolicy and DropAccountingPolicy are abstract and cannot be built.
-			return nil, fmt.Errorf("tiering: policy_cls %v is not a policy vLLM v0.33.0 can build; DropStorePolicy and ThrottledDropPolicy are (%s)", p, BackpressureIssue)
+			return nil, fmt.Errorf("tiering: policy_cls %v is not a policy vLLM %s can build; DropStorePolicy and ThrottledDropPolicy are (%s)", p, upstream.Version, BackpressureIssue)
 		}
 	}
 	remote := strings.EqualFold(locality, "REMOTE")

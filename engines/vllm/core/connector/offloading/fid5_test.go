@@ -126,7 +126,7 @@ func TestThePortAnswersEveryOffloadInterfaceCallAsVLLMDoes(t *testing.T) {
 				t.Fatal("manager calls with no spec that built the manager")
 			}
 			if tiering {
-				// From v0.33.0 a TieringOffloadingManager's get_stats adds its own tracker's series
+				// A TieringOffloadingManager's get_stats adds its own tracker's series
 				// (vllm/v1/kv_offload/tiering/manager.py:1848-1872@3b3ffc97), and its config_info a tier
 				// label, so its manager calls are the tiering layer's to answer, not the CPU tier's.
 				t.Skip("TieringOffloadingManager calls: replayed by core/connector/tiering against its manager with no secondary tiers over the CPU primary tier")

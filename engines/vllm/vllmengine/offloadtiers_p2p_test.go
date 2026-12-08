@@ -79,7 +79,7 @@ func TestAConnectorOptionTierThatIsNotP2PIsRefused(t *testing.T) {
 }
 
 // A P/D deployment over vLLM's p2p tier states the OffloadingConnector as its only KV connector
-// (docs/features/kv_offloading_usage.md "P2P (Including P/D)" at vLLM v0.33.0). Each pool builds a
+// (docs/features/kv_offloading_usage.md:436-553@3b3ffc97, "P2P (Including P/D)"). Each pool builds a
 // peered engine whose offload is that connector, with the p2p tier, and no kv_transfer. Before, the
 // factory stated the OffloadingConnector as a kv_transfer beside kv_offload, which the engine refuses.
 func TestAP2PHandoffDeploymentBuildsBothPoolsPeered(t *testing.T) {

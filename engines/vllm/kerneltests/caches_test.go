@@ -404,8 +404,8 @@ func TestAdmissionReservationProperties(t *testing.T) {
 // hold never falls as tokens in flight or tokens computed grow; and once a request has
 // computed a window's worth, what it has computed no longer matters, as vLLM frees every
 // block wholly behind the window (SlidingWindowManager.get_num_skipped_tokens and
-// remove_skipped_blocks, vllm/v1/core/single_type_kv_cache_manager.py:687-725, 1153-1175 at
-// v0.31.0). A request that has seen nothing holds only its compressor rings.
+// remove_skipped_blocks, vllm/v1/core/single_type_kv_cache_manager.py:816-855, 1311-1342, over
+// sliding_window_reach :1096-1099@3b3ffc97). A request that has seen nothing holds only its compressor rings.
 func TestSequenceBoundedBytesProperties(t *testing.T) {
 	in := fixtureInputs(t, v41)
 	k := boundedOf(build(t, in), in)

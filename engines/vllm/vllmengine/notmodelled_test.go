@@ -23,7 +23,7 @@ import (
 
 // VLM-3: a field marked not modelled is refused when it is set away from its default, and the
 // refusal names the field and cites the open issue fields.json cites. This walks every
-// not-modelled configuration entry of fields.json and sets it in a v0.32.0 deployment:
+// not-modelled configuration entry of fields.json and sets it in a deployment at the pin:
 //
 //   - an entry that is a key of an engine block (engineKeys) must be refused by engine.New,
 //     naming the field and citing its issue (refused), unless the latency kernel reads and
@@ -170,10 +170,10 @@ var noDefaultValue = map[string]string{
 
 // pricedByTheKernel is the allow-list: keys the latency kernel prices through the lowering of the
 // settings (vllmsettings.Settings, package lowering), so the engine must accept them. Their status is not_modelled because the
-// kernel prices them with vLLM v0.31.0's policy, not v0.32.0's; the issue is the open one fields.json
-// cites for each. VLM-3 and design 11.2 say a field the engine reads and prices when stated is a
-// status to correct, to modelled with evidence or to refused when stated; neither is possible while
-// the policy is v0.31.0's, and refusing would refuse every committed deployment that states them.
+// kernel prices them with the policy of blisvllm.BehaviourVersion, not the pin's; the issue is the
+// open one fields.json cites for each. VLM-3 and design 11.2 say a field the engine reads and prices
+// when stated is a status to correct, to modelled with evidence or to refused when stated; neither is
+// possible while the policy is BehaviourVersion's, and refusing would refuse every committed deployment that states them.
 // The test checks each really reaches the kernel's settings (vllmsettings.Of), so an entry cannot
 // outlive the kernel reading the key.
 var pricedByTheKernel = map[string]string{

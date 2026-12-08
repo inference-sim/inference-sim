@@ -26,13 +26,13 @@ type Completion struct {
 	Overhead     int64 // the post-decode overhead e2e includes
 }
 
-// PrefixLookup is one admission's prefix-cache lookup in prompt tokens, as vLLM v0.31.0
+// PrefixLookup is one admission's prefix-cache lookup in prompt tokens, as vLLM
 // counts it: recorded when a new request is admitted, not when a lookup is attempted
-// (vllm/v1/core/sched/scheduler.py:1252-1256 "Record at admission so unscheduled lookups are
+// (vllm/v1/core/sched/scheduler.py:1637-1641@3b3ffc97 "Record at admission so unscheduled lookups are
 // not counted"), with queries = the request's tokens and hits = its locally computed prefix
-// (vllm/v1/core/kv_cache_manager.py:253-262). A previously preempted request is kept out of
+// (vllm/v1/core/kv_cache_manager.py:304-313@3b3ffc97). A previously preempted request is kept out of
 // these counts, as PrefixCacheStats keeps it in separate preempted_* fields
-// (vllm/v1/metrics/stats.py:132-143). CPUHitTokens is the prefix the offload tier supplies
+// (vllm/v1/metrics/stats.py:139-156@3b3ffc97). CPUHitTokens is the prefix the offload tier supplies
 // beyond the GPU hit, vLLM's external computed tokens.
 type PrefixLookup struct {
 	QueryTokens  int64

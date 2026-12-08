@@ -111,18 +111,19 @@ func TestAnUnmeasuredDeepEPBackendIsRecorded(t *testing.T) {
 	t.Error("the fallback to the generic routed all-to-all is not in Provenance")
 }
 
-// DeepEP v2 runs its capturable path whenever enforce_eager is off and its expanding eager
-// path otherwise (all2all_utils.py:286-298), so the two take different measurements.
-func TestDeepEPV2TakesItsPathFromTheGraphMode(t *testing.T) {
+// DeepEP v2 runs one non-expanded path at the pin whatever the graph mode
+// (DeepEPV2PrepareAndFinalize, all2all_utils.py:297-322@3b3ffc97; vLLM 7c1a90d091 removed
+// the expanded path enforce_eager chose), so NONE takes the deepep_v2_graph measurement
+// too, even where a deepep_v2_eager one is present.
+func TestDeepEPV2TakesTheGraphMeasurementInEveryMode(t *testing.T) {
 	entries := priced("deepep_v2_graph", 50, 1e5)
 	for n, v := range priced("deepep_v2_eager", 500, 1e5) {
 		entries[n] = v
 	}
-	for mode, want := range map[string]string{
-		"FULL_AND_PIECEWISE": "deepep_v2_graph", "NONE": "deepep_v2_eager"} {
+	for _, mode := range []string{"FULL_AND_PIECEWISE", "NONE"} {
 		k := dep8(t, "deepep_v2", mode, 2048, entries)
-		if k.deepEP == nil || k.deepEP.variant != want {
-			t.Errorf("cudagraph_mode %s: priced %v, want %s", mode, k.deepEP, want)
+		if k.deepEP == nil || k.deepEP.variant != "deepep_v2_graph" {
+			t.Errorf("cudagraph_mode %s: priced %v, want deepep_v2_graph", mode, k.deepEP)
 		}
 	}
 }

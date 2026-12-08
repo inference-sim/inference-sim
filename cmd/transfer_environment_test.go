@@ -273,7 +273,7 @@ func openPools(t *testing.T, dir, scenario string, prefill, decode int) (*kernel
 }
 
 // Two decode instances of one pool, on two nodes, state different nodes for themselves through the
-// engine this binary builds (0.32.0): the host places each instance (placeInstance) from the
+// engine this binary builds (the pin's): the host places each instance (placeInstance) from the
 // endpoint it states to a decode engine as its peer, so a pull's near end is the instance's own
 // node and rack and not the pool's first. Without the call both would report node 0. The pools are
 // the 3P1D scenario with a decode pool of two nodes, one instance on each.

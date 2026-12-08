@@ -10,10 +10,10 @@ import (
 )
 
 // The decode side's load path (INV-PD-8): the decode engine takes its own prefix-cache hit
-// first and NIXL pulls only the rest (sched/scheduler.py:525-537 and 949,
-// nixl/pull_scheduler.py:149-177 at v0.31.0); under a MultiConnector the decode engine's CPU
+// first and NIXL pulls only the rest (sched/scheduler.py:709-721, 1205-1224@3b3ffc97,
+// nixl/pull_scheduler.py:151-182@3b3ffc97); under a MultiConnector the decode engine's CPU
 // tier never serves a remotely prefilled prompt, because NIXL, listed first, claims it
-// (multi_connector.py:429-448).
+// (multi_connector.py:527-546@3b3ffc97).
 
 // extend is r's prompt followed by extra fresh tokens: a later turn of the same session.
 func extend(id string, r *sim.Request, arrival int64, extra, outputLen int) *sim.Request {

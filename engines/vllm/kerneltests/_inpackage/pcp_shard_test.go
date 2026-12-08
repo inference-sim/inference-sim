@@ -21,7 +21,7 @@ import (
 // but only as a side effect of the expert group -- ExpertParallelWidth widens with pcp --
 // so a wider PCP sharded more experts and paid a wider all-to-all. The sharding PCP is
 // NAMED for -- "Number of ranks that split prefill sequence computation"
-// (vllm/config/parallel.py:131-133 at v0.31.0) -- was not credited at all, so a PCP
+// (vllm/config/parallel.py:256-258@3b3ffc97) -- was not credited at all, so a PCP
 // deployment's prefill was priced as whole work on every rank. The error is one-sided and
 // the opposite of DCP's: prefill was OVERSTATED.
 //
@@ -53,7 +53,7 @@ func pcpKernel(t testing.TB, fixture string, pcp int) *Kernel {
 // pcp AND the nodes to hold it.
 //
 // PCP EXPANDS THE WORLD SIZE. vLLM's ParallelConfig sets world_size = pp * tp * pcp
-// (vllm/config/parallel.py:899-903 at v0.31.0) -- DCP reuses ranks, PCP adds them -- so a
+// (vllm/config/parallel.py:1222-1226@3b3ffc97) -- DCP reuses ranks, PCP adds them -- so a
 // tp=8 fixture on one 8-GPU node at pcp=2 needs sixteen GPUs. An earlier form of this
 // helper set the width alone and priced exactly that sixteen-rank layout on eight GPUs,
 // which the engine cannot start; blis-schemas v0.2.2 refuses it ("needs 16 GPUs (pp 1 x

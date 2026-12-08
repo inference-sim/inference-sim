@@ -31,7 +31,7 @@ import (
 //	                 the next, as MTP and EAGLE drafters run
 //	parallel_block   ONE pass of num_spec_tokens positions per request, DSpark's "each
 //	                 request emits exactly N = num_speculative_tokens query tokens"
-//	                 (vllm/v1/worker/gpu/spec_decode/dspark/speculator.py at v0.31.0)
+//	                 (vllm/v1/worker/gpu/spec_decode/dspark/speculator.py:10-11@3b3ffc97)
 //
 // Around each pass run the draft's own embedding and head, over the same rows; a
 // parallel-block drafter's sequential head runs once per draft position over one row per
@@ -130,9 +130,9 @@ func (k *Kernel) liftDraft(c *resolve.Coefficients, inferred func(price.PlannedL
 //
 // With FirstPassScheduled the first pass processes every token the target scheduled this step
 // (vLLM's draft "prefill", _prefill, vllm/v1/worker/gpu/spec_decode/target_dependent_ar/
-// speculator.py:432-478@v0.32.0), and with PassRequestsAll the head and the later passes run for
-// every request, one still in the middle of its prompt included (the same file, :232-295 and
-// :480-530).
+// speculator.py:339-389@3b3ffc97), and with PassRequestsAll the head and the later passes run for
+// every request, one still in the middle of its prompt included (the same file, propose
+// :103-271 and _decode :391-440).
 func (k *Kernel) liftDraftPasses(d *price.DraftPlan, drafter string) error {
 	if d.Drafting != model.DraftingAutoregressive && d.Drafting != model.DraftingParallelBlock {
 		return nil
@@ -257,7 +257,7 @@ func (k *Kernel) priceDraft(b kernel.Batch, s *stepShape,
 		t += k.priceLayers([]price.PlannedLayer{d.Head}, nil, one, &ps, &per)
 	}
 	// The draft's logits are gathered like the target's, over every draft row
-	// (compute_draft_logits, vllm/models/deepseek_v41/nvidia/dspark.py:341-347 at v0.31.0).
+	// (compute_draft_logits, vllm/models/deepseek_v41/nvidia/dspark.py:489-495@3b3ffc97).
 	if d.Head.Count > 0 {
 		on, cross := k.logitsGather(d.Head, ps.tokensF)
 		per[idxNVLink] += on

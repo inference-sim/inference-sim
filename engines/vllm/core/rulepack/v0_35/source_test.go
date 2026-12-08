@@ -486,8 +486,8 @@ func literalTree(t *testing.T, src, name string) []string {
 	return out
 }
 
-// The speculative-method set is the whole SpeculativeMethod literal, so unlike v0.29's
-// curated set it can be checked member by member.
+// The speculative-method set is the whole SpeculativeMethod literal, so it can be checked
+// member by member.
 func TestSpeculativeMethodsMatchSource(t *testing.T) {
 	root := vllmSource(t)
 	src := readSource(t, root, "vllm", "config", "speculative.py")
@@ -522,8 +522,8 @@ func TestAsyncCompatibleSpecMatchSource(t *testing.T) {
 	assertSameSet(t, "AsyncCompatibleSpec", Pack().AsyncCompatibleSpec, keysOf(Pack().SpeculativeMethods))
 }
 
-// Each startup refusal a 0.31.0 rule encodes is asserted present by its message text, and
-// the PCP-with-DP refusal 0.29.0 had is asserted absent. This pins that the refusals exist,
+// Each startup refusal a rule encodes is asserted present by its message text, and the
+// PCP-with-DP refusal an earlier release had is asserted absent. This pins that the refusals exist,
 // not the conditions that trigger them, which rest on review and on the rules' own tests;
 // a release that drops a refusal fails here rather than leaving a rule refusing what the
 // engine runs.
@@ -843,7 +843,7 @@ func TestModelSequenceParallelCollectivesMatchSource(t *testing.T) {
 		{"the shared expert reducing itself under native mega-MoE", "reduce_results=self.use_native_mega_moe,"},
 		{"native mega-MoE being the native backend set", "self.use_native_mega_moe = moe_backend in NATIVE_MEGA_MOE_BACKENDS"},
 		{"the shared expert fusing only under sequence parallelism or tp 1", "and (self.use_sequence_parallel or self.tp_size == 1)"},
-		// v0.33.0 passes the unfused shared expert into the MegaMoE call, which adds it
+		// The model passes the unfused shared expert into the MegaMoE call, which adds it
 		// (deepseek_v4/nvidia/model.py:527-529@3b3ffc97; DeepGemmMegaMoE.forward, below).
 		{"the unfused shared expert handed to the mega-MoE call", "hidden_states, topk_weights, topk_ids, self.shared_experts\n"},
 		{"a fused shared expert leaving no unfused one", "if self.experts.has_fused_shared_experts:\n            self.shared_experts = None"},
@@ -863,7 +863,7 @@ func TestModelSequenceParallelCollectivesMatchSource(t *testing.T) {
 		t.Error("the mega-MoE forward path now all-reduces its routed output")
 	}
 	// DeepGemmMegaMoE.forward adds the unfused shared expert to the routed output and
-	// all-reduces neither (vllm/model_executor/layers/fused_moe/deep_gemm_mega_moe.py:722-854@4ba787ec).
+	// all-reduces neither (vllm/model_executor/layers/fused_moe/deep_gemm_mega_moe.py:989-1111@3b3ffc97).
 	mm := readSource(t, root, "vllm", "model_executor", "layers", "fused_moe", "deep_gemm_mega_moe.py")
 	f := strings.Index(mm, "    def forward(\n        self,\n        hidden_states: torch.Tensor,\n        topk_weights: torch.Tensor,")
 	if f < 0 {
@@ -942,7 +942,7 @@ func TestSequenceParallelSplitsMatchSource(t *testing.T) {
 	if embed < 0 || shard < 0 || embed > shard {
 		t.Error("the DSpark drafter no longer embeds before it shards its stream")
 	}
-	// v0.32.0 puts the reduction behind reduce_results and an optional parallel group
+	// vLLM puts the reduction behind reduce_results and an optional parallel group
 	// (vllm/model_executor/layers/vocab_parallel_embedding.py:581-586@3b3ffc97). The
 	// drafter builds its embedding with neither argument (dspark.py:118-122@3b3ffc97), so the
 	// defaults decide: reduce_results=True and no group, which is the tensor-parallel
@@ -1073,7 +1073,6 @@ func TestCacheDTypeResolutionsMatchSource(t *testing.T) {
 
 // The GlmMoeDsaForCausalLM resolution in CacheDTypeResolutions: the hook changes "auto" to
 // fp8_e4m3 only on CUDA with capability family 100, and is the one registered for the architecture.
-// v0.31.0 had no such branch.
 func TestGlmMoeDsaCacheDTypeResolutionMatchesSource(t *testing.T) {
 	root := vllmSource(t)
 	src := readSource(t, root, "vllm", "model_executor", "models", "config.py")

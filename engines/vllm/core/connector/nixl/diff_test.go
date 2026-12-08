@@ -932,7 +932,7 @@ func readJSON(t *testing.T, path string, v any) {
 
 // TestNIXLAgainstVLLM runs every NIXL scenario under oracle/scenarios/connector through
 // core/sched with this package's scheduler side, and compares each step with the trace vLLM
-// v0.32.0's own Scheduler and NixlPullConnectorScheduler produced (testdata/golden). The
+// 3b3ffc97's own Scheduler and NixlPullConnectorScheduler produced (testdata/golden). The
 // target is zero mismatches.
 func TestNIXLAgainstVLLM(t *testing.T) {
 	scenarios, err := filepath.Glob("../../../oracle/scenarios/connector/nixl-*.json")
@@ -948,7 +948,7 @@ func TestNIXLAgainstVLLM(t *testing.T) {
 			readJSON(t, filepath.Join("testdata", "golden", name+".json"), &want)
 			checkProvenance(t, path, want)
 			if d := earliestDivergence(want, run(t, sc)); d != "" {
-				t.Fatalf("earliest divergence from vLLM v0.33.0: %s", d)
+				t.Fatalf("earliest divergence from vLLM 3b3ffc97: %s", d)
 			}
 		})
 	}
@@ -976,7 +976,7 @@ func TestNIXLFuzzCorpusAgainstVLLM(t *testing.T) {
 		checkProvenance(t, filepath.Join(dir, name+".json"), want)
 		if d := earliestDivergence(want, run(t, sc)); d != "" {
 			mismatches++
-			t.Errorf("%s: earliest divergence from vLLM v0.33.0: %s", name, d)
+			t.Errorf("%s: earliest divergence from vLLM 3b3ffc97: %s", name, d)
 		}
 	}
 	t.Logf("connector fuzz corpus: %d scenarios, %d mismatches", len(traces), mismatches)

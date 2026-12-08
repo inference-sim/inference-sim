@@ -59,7 +59,7 @@ func IndexerRecordBytes(resolved string, headDim int) int {
 //
 //   - a value outside IndexerKVDType is refused (pydantic, when the configuration is built);
 //   - "auto" resolves to fp8, and fp8 and mxfp4 are the only values the indexer accepts
-//     (dsa_indexer_uses_fp4, indexer.py:59-84@5df63a72), so bf16 and nvfp4 are refused although the
+//     (dsa_indexer_uses_fp4, indexer.py:66-109@3b3ffc97; the ROCm branch is not CUDA's), so bf16 and nvfp4 are refused although the
 //     configuration accepts them;
 //   - mxfp4 needs compute-capability major 10.
 //

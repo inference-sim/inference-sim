@@ -28,7 +28,9 @@ import (
 // What crosses a boundary is the model's intermediate tensors, sent from one stage's TP
 // rank to the same rank of the next with each rank sending only its 1/tp slice
 // (isend_tensor_dict with all_gather_group=tp, vllm/distributed/parallel_state.py:
-// 1183-1249@3b3ffc97, gpu_worker.py:1306-1360@5df63a72): per token, the graph's
+// 1183-1249@3b3ffc97, PPTransport.send, vllm/distributed/pp_transport/__init__.py:144-162@3b3ffc97;
+// a tensor the model declares sequence-parallel is already one TP rank's rows and crosses whole,
+// the same 1/tp, vllm/v1/worker/gpu/pp_utils.py:182-191@3b3ffc97): per token, the graph's
 // pipeline_boundary_bytes_per_token -- vLLM's standard pair, hidden_states and residual, two
 // hidden-width activations, when unstated (make_empty_intermediate_tensors_factory(
 // ["hidden_states", "residual"]), vllm/model_executor/models/llama.py:399-401) -- plus every
@@ -291,10 +293,11 @@ func (k *Kernel) liftPipeline(g *model.Graph) error {
 // state's bytes a token, where the deployment drafts with a speculator that states them.
 //
 // The engine captures them on the stage that holds the layer and carries them in the
-// intermediate tensors to the last stage (EagleModelMixin, interfaces.py:1569-1645@v0.32.0;
-// v2 model runner, vllm/v1/worker/gpu/model_runner.py:405-412), each a hidden-width tensor
-// at the activation dtype (reserve_aux_intermediate_tensor_slots,
-// eagle3_utils.py:62-95) unless the graph states a wider one.
+// intermediate tensors to the last stage (EagleModelMixin,
+// vllm/model_executor/models/interfaces.py:1686-1802@3b3ffc97; relayed by
+// vllm/v1/worker/gpu/pp_utils.py:133-166@3b3ffc97), each a hidden-width tensor
+// at the activation dtype (allocate_intermediate_tensors, pp_utils.py:198-207@3b3ffc97)
+// unless the graph states a wider one.
 func (k *Kernel) auxHiddenStates(g *model.Graph, layers int) ([]int, float64, error) {
 	sp := g.Speculator
 	if !k.speculating || sp == nil || len(sp.AuxHiddenStateLayers) == 0 {
@@ -499,10 +502,11 @@ func (k *Kernel) stageHost(b kernel.Batch, st *pipelineStage, draftKernels int) 
 // liftStageCaches splits the caches a graph states over the stages. Each stage's rank holds
 // the caches of its own layers, in the engine's shared block pool over the global KV cache
 // groups projected onto them: the groups are cut from the whole model's layers in stack order
-// (get_global_kv_cache_groups, vllm/v1/core/kv_cache_planning.py:1637@v0.33.0), every group
+// (get_global_kv_cache_groups, vllm/v1/core/kv_cache_planning.py:1530-1567@3b3ffc97), every group
 // stays on every worker with only that worker's layers (_project_kv_cache_groups_to_worker,
-// :1418-1453), and the pool's block costs the widest group's page bytes over the worker's own
-// layers (_get_kv_cache_bytes_per_block, :542-566), so a request holds the same blocks on every
+// :1298-1333), and the pool's block costs the widest group's page bytes over the worker's own
+// layers (_get_kv_cache_bytes_per_block, :436-453; KVCacheGroup.page_size_bytes,
+// vllm/v1/kv_cache_interface.py:857-859@3b3ffc97), so a request holds the same blocks on every
 // stage and each stage pays them at its own bytes. The drafter's caches are the last stage's.
 //
 // A cache one layer reads from an owner on an earlier stage is refused: an engine worker holds
@@ -759,8 +763,8 @@ func needsTargetEmbed(method string) bool {
 
 // StageMemory is one pipeline rank's memory: what the rank holds outside its KV pool, and
 // what a block of its KV pool costs. It is what an engine model sizing each stage's pool
-// separately reads, as vLLM sizes each worker's (get_kv_cache_configs, kv_cache_utils.py:
-// 2531-2680@5df63a72): a stage's pool is (budget - Fixed.Total()) over PerBlockBytes, and the
+// separately reads, as vLLM sizes each worker's (get_kv_cache_configs, vllm/v1/core/
+// kv_cache_planning.py:1355-1497@3b3ffc97): a stage's pool is (budget - Fixed.Total()) over PerBlockBytes, and the
 // engine keeps the smallest.
 type StageMemory struct {
 	// Fixed is the stage rank's request-independent occupancy, as FixedBytes reports the

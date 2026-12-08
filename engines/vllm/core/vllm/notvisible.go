@@ -30,10 +30,7 @@ import (
 //     registers under a name KVEventsConfig's literal does not hold (vllm/distributed/kv_events.py:
 //     566-598, vllm/config/kv_events.py:18@3b3ffc97);
 //   - scheduler_cls, a qualified name the scheduler class is resolved from
-//     (vllm/config/scheduler.py:328-353@3b3ffc97);
-//   - speculative method custom_class, whose proposer is imported from the module path
-//     speculative_config.model names (vllm/config/speculative.py:1110-1134,
-//     vllm/v1/spec_decode/custom_class_proposer.py:30-40@5df63a72).
+//     (vllm/config/scheduler.py:328-353@3b3ffc97).
 //
 // A name the release does not register reaches the same code: vLLM refuses it unless something
 // outside the release registered it first, so a run that states one ran code BLIS cannot see. Each
@@ -70,15 +67,15 @@ const release = "vLLM " + Version
 // that registers others).
 var (
 	// registeredConnectors: KVConnectorFactory.register_connector
-	// (vllm/distributed/kv_transfer/kv_connector/factory.py:185-292@3b3ffc97; UMBPStoreConnector is new
-	// since 5df63a72, PrefillBenchConnector since 0fda86a3, factory.py:256-260@3b3ffc97).
+	// (vllm/distributed/kv_transfer/kv_connector/factory.py:185-292@3b3ffc97; UMBPStoreConnector and
+	// PrefillBenchConnector among them, factory.py:256-260@3b3ffc97).
 	registeredConnectors = []string{"DecodeBenchConnector", "ExampleConnector", "ExampleHiddenStatesConnector",
 		"FlexKVConnectorV1", "HF3FSKVConnector", "HiSparseConnector", "LMCacheConnectorV1", "LMCacheMPConnector",
 		"MoRIIOConnector", "MooncakeConnector", "MooncakeStoreConnector", "MultiConnector", "NixlConnector",
 		"NixlPullConnector", "NixlPushConnector", "OffloadingConnector", "PrefillBenchConnector",
 		"SimpleCPUOffloadConnector", "UMBPStoreConnector"}
 	// registeredSpecs: OffloadingSpecFactory.register_spec (vllm/v1/kv_offload/factory.py:61-73@3b3ffc97;
-	// FSOffloadingSpec is new since 0fda86a3, and not modelled, buildOffload).
+	// FSOffloadingSpec among them, and not modelled, buildOffload).
 	registeredSpecs = []string{"CPUOffloadingSpec", "FSOffloadingSpec", "TieringOffloadingSpec"}
 	// registeredFSBackends: FSWorkerFactory.register_backend (vllm/v1/kv_offload/fs/factory.py:112-114@3b3ffc97).
 	registeredFSBackends = []string{"gds"}
@@ -136,45 +133,7 @@ func refuseNotVisible(c Config) error {
 		return fmt.Errorf("vllm: scheduler_cls %q is not modelled: the engine runs the Scheduler or AsyncScheduler that "+
 			"async scheduling selects (%s)", c.SchedulerCls, issueSim+"2623")
 	}
-	if sp := c.Speculative; sp != nil && (sp.Method == "custom_class" || (sp.Method == "" && customProposerPath(sp.DraftModel))) {
-		return &CodeNotVisibleError{Setting: "speculative_config.model", Value: sp.DraftModel,
-			Loads: "speculative method custom_class imports its proposer from this module path " +
-				"(vllm/config/speculative.py:1110-1134, vllm/v1/spec_decode/custom_class_proposer.py:30-40@5df63a72)"}
-	}
 	return nil
-}
-
-// customProposerPath is SpeculativeConfig._is_custom_proposer_path (vllm/config/speculative.py:1110-1119@5df63a72):
-// a dotted import path, not a URL or a file path.
-func customProposerPath(model string) bool {
-	if model == "" || strings.HasPrefix(model, "http://") || strings.HasPrefix(model, "https://") ||
-		strings.HasPrefix(model, "file://") || strings.Contains(model, "/") {
-		return false
-	}
-	parts := strings.Split(model, ".")
-	if len(parts) < 2 {
-		return false
-	}
-	for _, p := range parts {
-		if !identifier(p) {
-			return false
-		}
-	}
-	return true
-}
-
-// identifier is Python's str.isidentifier for an ASCII name.
-func identifier(s string) bool {
-	if s == "" {
-		return false
-	}
-	for i, r := range s {
-		letter := r == '_' || (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z')
-		if !letter && (i == 0 || r < '0' || r > '9') {
-			return false
-		}
-	}
-	return true
 }
 
 // connectorNotVisible refuses a connector loaded from a module path, or one the release does not

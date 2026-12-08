@@ -32,11 +32,11 @@ func TestTheRegistryValidates(t *testing.T) {
 }
 
 // An entry earns behaves_like only by passing the differential tests (#2021 B10): every
-// model an entry names must be one this module diff-tests against vLLM v0.32.0, and every
+// model an entry names must be one this module diff-tests against the pinned vLLM, and every
 // connector so tested must be registered. "Diff-tested" is checked on the evidence itself, not
 // on file names: the model's package must have a diff test that names it, golden traces that
-// are vLLM v0.32.0's own output at the release's commit, one per committed scenario, each
-// for this connector, and the entry must name a connector vLLM v0.32.0 registers.
+// are the pinned vLLM's own output at its commit, one per committed scenario, each for this
+// connector, and the entry must name a connector that vLLM registers.
 func TestEveryEntryIsEarnedByADiffTest(t *testing.T) {
 	r, err := schemas.LoadConnectorRegistry("connectors.yaml")
 	if err != nil {
@@ -55,7 +55,7 @@ func TestEveryEntryIsEarnedByADiffTest(t *testing.T) {
 		for _, p := range earned("..", m) {
 			t.Errorf("%s behaves like %q: %s", name, e.BehavesLike, p)
 		}
-		if !strings.Contains(e.Evidence, "v0.32.0") {
+		if !strings.Contains(e.Evidence, upstream.Commit[:8]) {
 			t.Errorf("%s: evidence %q does not name the release it was tested against", name, e.Evidence)
 		}
 	}
@@ -78,7 +78,7 @@ func TestEveryEntryIsEarnedByADiffTest(t *testing.T) {
 }
 
 // earned lists what is missing from a model's evidence, its paths relative to the module root: a diff test that runs the model's
-// scenarios, and, for every committed scenario, a golden trace that vLLM v0.32.0 produced for
+// scenarios, and, for every committed scenario, a golden trace that the pinned vLLM produced for
 // it with one of the model's connectors. A golden that is not such a trace (an empty object, a
 // trace of another release or another scenario set) does not count.
 func earned(root string, m model) []string {
@@ -157,8 +157,8 @@ func contains(xs []string, x string) bool {
 }
 
 // TestEveryEntryNamesAConnectorVLLMRegisters: a registry entry is a connector name a vLLM
-// deployment can state, so it must be one vLLM v0.32.0's KVConnectorFactory registers
-// (vllm/distributed/kv_transfer/kv_connector/factory.py@5df63a72). VLLM_SOURCE, when set (CI's
+// deployment can state, so it must be one the pinned vLLM's KVConnectorFactory registers
+// (vllm/distributed/kv_transfer/kv_connector/factory.py@3b3ffc97). VLLM_SOURCE, when set (CI's
 // packs job checks out the release), is read for the list; otherwise the names checked are
 // those this module's diff tests run, which an invented entry also fails.
 func TestEveryEntryNamesAConnectorVLLMRegisters(t *testing.T) {
@@ -187,7 +187,7 @@ func TestEveryEntryNamesAConnectorVLLMRegisters(t *testing.T) {
 	}
 	for _, name := range r.Names() {
 		if !known[name] {
-			t.Errorf("%s is not a connector vLLM v0.32.0 registers", name)
+			t.Errorf("%s is not a connector vLLM %s registers", name, upstream.Version)
 		}
 	}
 }
@@ -271,7 +271,7 @@ func TestMultiConnectorIsServedAsACompositeOnly(t *testing.T) {
 // even in a registry that is otherwise valid.
 func TestLoadRefusesUnknownFields(t *testing.T) {
 	entry := "kind: ConnectorRegistry\nname: x\nconnectors:\n  NixlConnector:\n    upstream: KVConnectorBase_V1\n" +
-		"    behaves_like: nixl-pull\n    roles: [pd_transfer]\n    evidence: \"diff-test @ vLLM v0.32.0\"\n"
+		"    behaves_like: nixl-pull\n    roles: [pd_transfer]\n    evidence: \"diff-test @ vLLM 3b3ffc97\"\n"
 	if _, err := decode([]byte(entry)); err != nil {
 		t.Fatalf("the valid registry is refused: %v", err)
 	}
@@ -288,7 +288,7 @@ func TestLoadRefusesAnInvalidRegistry(t *testing.T) {
 	// An interface vLLM does not define is refused here, where the release's interfaces are
 	// known; blis-schemas checks only that an entry names one.
 	entry := "kind: ConnectorRegistry\nname: x\nconnectors:\n  NixlConnector:\n    upstream: KVConnectorBase_V2\n" +
-		"    behaves_like: nixl-pull\n    roles: [pd_transfer]\n    evidence: \"diff-test @ vLLM v0.32.0\"\n"
+		"    behaves_like: nixl-pull\n    roles: [pd_transfer]\n    evidence: \"diff-test @ vLLM 3b3ffc97\"\n"
 	if _, err := decode([]byte(entry)); err == nil ||
 		!strings.Contains(err.Error(), `connectors.NixlConnector.upstream: "KVConnectorBase_V2" is not a known connector interface (KVConnectorBase_V1)`) {
 		t.Errorf("an unknown upstream interface: %v", err)
@@ -313,7 +313,7 @@ func TestEvidenceRefusesWhatIsNotATrace(t *testing.T) {
 	}{
 		{"valid evidence", good, m.scenarios, scenario, ""},
 		{"an empty object", `{}`, m.scenarios, scenario, "records no steps"},
-		{"another release", golden("0.31.0", upstream.OracleCommit, hex.EncodeToString(sum[:]), 4, `[{}]`), m.scenarios, scenario, "is vLLM 0.31.0"},
+		{"another release", golden("0.0.1", upstream.OracleCommit, hex.EncodeToString(sum[:]), 4, `[{}]`), m.scenarios, scenario, "is vLLM 0.0.1"},
 		{"another scenario", golden(upstream.OracleWheelVersion, upstream.OracleCommit, "00", 4, `[{}]`), m.scenarios, scenario, "not produced from the committed scenario"},
 		{"another tier", golden(upstream.OracleWheelVersion, upstream.OracleCommit, hex.EncodeToString(sum[:]), 2, `[{}]`), m.scenarios, scenario, "tier-2 trace"},
 		{"no golden", "", m.scenarios, scenario, "has no golden trace"},

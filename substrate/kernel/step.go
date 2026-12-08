@@ -40,7 +40,7 @@ type stepShape struct {
 	decodeRows []int
 	// logitsRows is the rows the LM head runs over: every decode row, and one per prefill
 	// request, its last scheduled token (input_batch.logits_indices,
-	// vllm/v1/worker/gpu/model_runner.py:1578-1579 at v0.31.0).
+	// vllm/v1/worker/gpu/model_runner.py:1767-1768@3b3ffc97).
 	logitsRows                      float64
 	prefills                        []prefillShape
 	prefillRequests, decodeRequests int
@@ -63,9 +63,9 @@ func (k *Kernel) shapeOf(b kernel.Batch) stepShape {
 	// bandwidth-bound in context. A request is in the prefill regime when it schedules more
 	// than the batch's decode threshold -- the cost model's batch-region classifier. vLLM's
 	// MLA and FlashInfer backends make the same split (split_decodes_and_prefills,
-	// vllm/v1/attention/backends/utils.py:799-870 at v0.31.0), each at its own threshold;
+	// vllm/v1/attention/backends/utils.py:996-1067@3b3ffc97), each at its own threshold;
 	// FlashAttention does not split, and runs one varlen kernel over the mixed batch
-	// (flash_attn.py:1450-1476).
+	// (flash_attn.py:1545-1570@3b3ffc97).
 	//
 	// causalFLOPs halves the naive count because attention attends only to earlier
 	// positions. decodeKVTokens is the context those requests read.
@@ -203,7 +203,7 @@ func (k *Kernel) shapeOf(b kernel.Batch) stepShape {
 	// THIS IS THE RANK-LOCAL COUNT, AND THE EFFICIENCY RAMP THEREFORE SEES IT. That is a
 	// decision rather than a side effect, and the engine settles it: a prefill-context
 	// rank fills its input_ids and positions buffers with only num_local_tokens_padded
-	// rows (vllm/v1/worker/gpu/pcp_manager.py:519-532 at v0.31.0) and runs the forward on
+	// rows (vllm/v1/worker/gpu/pcp_manager.py:572-585@3b3ffc97) and runs the forward on
 	// that, so every GEMM in the layer genuinely sees a shorter m. A narrower GEMM reaches
 	// a lower fraction of peak, so a PCP rank is LESS efficient per token than an
 	// unsplit one -- measured here at 3.4% above the ideal half at pcp 2 and 10.1% above
@@ -694,7 +694,7 @@ func (k *Kernel) priceLayers(layers []price.PlannedLayer, fits [][]gemmFit, kv [
 				// its whole prefix: min(ctx, window) + min(ctx / ratio, index_topk) keys, or
 				// the whole compressed stream where it selects nothing. DeepSeek-V4.1 runs
 				// round_up(index_topk + window, 128) keys a query
-				// (vllm/models/deepseek_v41/nvidia/flashmla.py:292 at v0.31.0); the kernel
+				// (vllm/models/deepseek_v41/nvidia/flashmla.py:325@3b3ffc97); the kernel
 				// charges the unpadded count.
 				layerCausalFLOPs = sparseCausalFLOPs(s.prefillChunks, l.AttnWindow,
 					l.AttnIndexTopK, l.AttnCompressRatio)
@@ -704,15 +704,15 @@ func (k *Kernel) priceLayers(layers []price.PlannedLayer, fits [][]gemmFit, kv [
 			heads := k.attentionHeads(l.AttnQHeads, l.AttnReplicated, l.AttnKind)
 			// ONE LAUNCH ON A ONE-KERNEL BACKEND. Where full or windowed attention runs on
 			// FlashAttention, a mixed step is one dense varlen kernel over every row
-			// (vllm/v1/attention/backends/flash_attn.py:1326-1478 at v0.31.0), so it pays one
+			// (vllm/v1/attention/backends/flash_attn.py:1545-1570@3b3ffc97), so it pays one
 			// launch, not one per regime: the smaller of the two floors is taken back out.
-			// FlashAttention is v0.31.0's default for causal non-MLA attention everywhere
+			// FlashAttention is vLLM's default for causal non-MLA attention everywhere
 			// but data-center Blackwell, where FlashInfer, which splits the batch, is
-			// (vllm/platforms/cuda.py:154-179); the catalog marks that family by native NVFP4.
+			// (vllm/platforms/cuda.py:154-179@3b3ffc97); the catalog marks that family by native NVFP4.
 			//
 			// Not under decode-context parallelism: there FlashAttention runs
-			// _forward_with_dcp instead (flash_attn.py:1344-1357), a context pass and a query
-			// pass over the whole step and a merge (:1543-1717), so a mixed step whose
+			// _forward_with_dcp instead (flash_attn.py:1447-1460@3b3ffc97), a context pass and a query
+			// pass over the whole step and a merge (:1608-1787), so a mixed step whose
 			// decodes read context is two launches -- which the two floors already charge.
 			if s.decodeRequests > 0 && s.prefillRequests > 0 && !latentAttention(l.AttnKind) &&
 				k.layout.DCP <= 1 &&
@@ -759,8 +759,12 @@ func (k *Kernel) priceLayers(layers []price.PlannedLayer, fits [][]gemmFit, kv [
 				}
 				// The scorer's prefill: every prefill query scores every compressed
 				// position it can see, over the scorer's own heads (fp8_fp4_mqa_logits,
-				// vllm/model_executor/layers/sparse_attn_indexer.py:583-625 at v0.31.0).
+				// vllm/model_executor/layers/sparse_attn_indexer.py:1025-1033@3b3ffc97).
 				// One matmul, not attention's two, so it is half attention's FLOPs a pair.
+				// COVERAGE LIMIT: the engine skips the scoring in a step of prefills only
+				// whose every prefill fits in the top-k (dense MHA route) and that replays no
+				// FULL graph (should_skip_indexer_scoring, :595-612, called at :829-834;
+				// sparse_mla_attention.py:676-681@3b3ffc97); this still charges it there.
 				// An earlier form skipped every secondary kernel in a step with no decode,
 				// which made the scan free in prefill.
 				if pf, ok := k.attentionPrefillByRole[scorerKernel]; ok && s.prefillRequests > 0 &&
@@ -900,9 +904,9 @@ func (k *Kernel) priceLayers(layers []price.PlannedLayer, fits [][]gemmFit, kv [
 		//
 		// PER PHASE. The registry's pair is fitted on the decode kernels, a sequential
 		// per-token scan, and vLLM runs a different kernel for prefill: KDA dispatches
-		// FlashKDA or the chunked chunk_kda_with_fused_gate when a step has prefills, and
-		// runs fused_recurrent_kda for decode rows only
-		// (vllm/models/glm5next/common/kda.py:644-702 at v0.31.0; Kimi-K3's path is the
+		// FlashInfer, FlashKDA or the chunked chunk_kda_with_fused_gate when a step has
+		// prefills, and runs fused_recurrent_kda for decode rows only
+		// (vllm/models/glm5next/common/kda.py:1309-1432@3b3ffc97; Kimi-K3's path is the
 		// same). The chunked kernel parallelises within a sequence, so charging prefill
 		// tokens at the decode scan's rate priced an 8,192-token GLM-5.3-Flash prefill at
 		// over a second. See recurrentSeconds.
@@ -1060,7 +1064,7 @@ func (k *Kernel) priceLayers(layers []price.PlannedLayer, fits [][]gemmFit, kv [
 		// computes a PARTIAL attention output and the group must combine them. That combine
 		// is the cost DCP trades for the capacity it buys, and omitting it would make DCP
 		// look free in both directions. dcpDecodeCollectives prices exactly the set vLLM
-		// v0.31.0 launches for the resolved backend and layout.
+		// launches for the resolved backend and layout at 3b3ffc97.
 		//
 		// NOT planned as a PlannedCollective: the plan is per-layer-kind and
 		// shape-independent, while whether this fires depends on the batch: its decode rows
@@ -1079,8 +1083,8 @@ func (k *Kernel) priceLayers(layers []price.PlannedLayer, fits [][]gemmFit, kv [
 			// and prefill alike -- whenever any request reads cached context: it gathers
 			// the whole step's query and combines the whole step's output
 			// (FlashAttentionImpl._forward_with_dcp, vllm/v1/attention/backends/
-			// flash_attn.py:1591-1686 at v0.31.0), and skips both when no request has
-			// context (max_dcp_context_kv_len == 0, :1565-1589).
+			// flash_attn.py:1608-1787@3b3ffc97), and skips both when no request has
+			// context (max_dcp_context_kv_len == 0, :1630-1655).
 			rows := s.decodeTokens
 			if !latentAttention(l.AttnKind) {
 				rows = 0
@@ -1104,7 +1108,7 @@ func (k *Kernel) priceLayers(layers []price.PlannedLayer, fits [][]gemmFit, kv [
 		//
 		// A PCP rank computes only its share of a prefill, so it writes only its share of
 		// the new KV. Every rank must still hold the WHOLE cache, because PCP "does not
-		// increase the KV-cache shard count" (vllm/config/parallel.py:131-133 at v0.31.0)
+		// increase the KV-cache shard count" (vllm/config/parallel.py:256-258@3b3ffc97)
 		// -- that is what distinguishes it from DCP. So the ranks all-gather the cache
 		// inputs they just computed, on the token dimension, carrying PREFILL tokens only:
 		// "Keep replicated decode writes local and gather partitioned prefills"

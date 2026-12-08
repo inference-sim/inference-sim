@@ -385,7 +385,7 @@ func construct(in Inputs) (*Kernel, error) {
 	// Pipeline parallelism is priced per stage (pipeline.go). What it is not combined with
 	// here is refused rather than priced half-way: a stage-level split of data or context
 	// parallelism, which no stage split here describes (DP with PP is refused by
-	// blis-vllm's v0.32.0 engine as well, core/vllm/config.go). A tensor-parallel width that
+	// the vLLM engine as well, engines/vllm/core/vllm/config.go). A tensor-parallel width that
 	// does not divide a node is priced: liftPipeline places a stage's ranks one by one.
 	if pp := pool.Parallel.PP; pp > 1 {
 		switch {
@@ -460,7 +460,7 @@ func construct(in Inputs) (*Kernel, error) {
 		EntryBytes: func(c model.Cache) int { return c.EntryBytes(k.cacheDType) },
 		StateBytes: stateBytes,
 		// Expert selection is a launch of its own on a modular experts backend
-		// (vllm/model_executor/layers/fused_moe/runner/moe_runner.py:620-643@4ba787ec).
+		// (vllm/model_executor/layers/fused_moe/runner/moe_runner.py:677-692@3b3ffc97).
 		RoutingLaunch: k.low.MoE.Routing == plan.RoutingSeparate,
 		DecodeShard: func(n model.Node) (price.TokenRange, bool) {
 			for _, d := range k.low.DecodeShards {
@@ -557,27 +557,27 @@ func construct(in Inputs) (*Kernel, error) {
 }
 
 // resolveContextParallel settles the decode-context knobs and refuses the context-parallel
-// layouts vLLM v0.31.0 cannot run for THIS model. blis-schemas refuses the layouts that are
-// inadmissible for every model (parallel.py:563-578 and the world size); what remains
+// layouts vLLM cannot run for THIS model. blis-schemas refuses the layouts that are
+// inadmissible for every model (parallel.py:766-779@3b3ffc97 and the world size); what remains
 // depends on the model's attention, which only the graph knows.
 func (k *Kernel) resolveContextParallel(in Inputs) error {
 	pl := k.pool.Parallel
 
-	// PCP RUNS ONLY WHERE EVERY LAYER'S BACKEND SUPPORTS IT, which at v0.31.0 means a
+	// PCP RUNS ONLY WHERE EVERY LAYER'S BACKEND SUPPORTS IT, which at the pin means a
 	// stack of latent attention and nothing else. The engine asserts it per layer at startup
-	// (vllm/v1/worker/cp_utils.py:35-38, "PCP requires attention backend support"), and a
+	// (vllm/v1/worker/cp_utils.py:31-36@3b3ffc97, "PCP requires attention backend support"), and a
 	// backend reports support through its implementation class:
 	//
 	//   - attention implementations default to no (AttentionImplBase.supports_pcp = False,
-	//     vllm/v1/attention/backend.py:843) and only MLAAttentionImpl says yes (:1048);
+	//     vllm/v1/attention/backend.py:833@3b3ffc97) and only MLAAttentionImpl says yes (:1065);
 	//   - recurrent backends -- Mamba1, Mamba2, GDN, linear attention, and Kimi-K3's KDA,
 	//     which subclasses GDN -- declare no implementation class at all, so the lookup
-	//     raises and support reads as no (:230-235).
+	//     raises and support reads as no (:248-253).
 	//
 	// So a stack with any full-attention, sliding-window or recurrent layer does not start
 	// under pcp > 1, whichever backend is chosen, and pricing it would describe nothing the
 	// engine runs. Model Runner V2, which runs PCP, says the same in one line: "MRV2 PCP
-	// currently supports MLA models only" (vllm/v1/worker/gpu/pcp_manager.py:132-133).
+	// currently supports MLA models only" (vllm/v1/worker/gpu/pcp_manager.py:168-169@3b3ffc97).
 	//
 	// Admitting every latent stack is the other edge, and it is not exact: a latent layer
 	// served by a backend that declares no implementation class refuses PCP too, and
@@ -1065,8 +1065,8 @@ func (k *Kernel) lift(c *resolve.Coefficients, g *model.Graph, cacheBytes float6
 	k.admissionPerToken = time.Duration(k.optional(c, "host_admission_per_token", true,
 		hostWithout("admission cost per token")) * float64(time.Microsecond))
 	// The frontend tokenizes every prompt before the engine admits it, and the Rust one
-	// (engine.frontend: rust, vLLM's VLLM_USE_RUST_FRONTEND=1; vllm/envs.py:169 and
-	// vllm/entrypoints/cli/serve.py:64 at v0.31.0) does it through fastokens at its own
+	// (engine.frontend: rust, vLLM's VLLM_USE_RUST_FRONTEND=1; vllm/envs.py:187 and
+	// vllm/entrypoints/cli/serve.py:67@3b3ffc97) does it through fastokens at its own
 	// rate. A deployment on it takes that rate where the registry states one, and keeps
 	// the Python path's, recorded as an assumption, where it does not.
 	if k.low.Host.NativeFrontend {
@@ -1140,9 +1140,9 @@ func (k *Kernel) lift(c *resolve.Coefficients, g *model.Graph, cacheBytes float6
 	k.replayPerStep = time.Duration(k.optional(c, "host_replay_graph_per_step", true,
 		hostWithout("graph replay cost")) * float64(time.Microsecond))
 	// How much of a step a captured graph covers, which sets the launch count rather
-	// than only whether capture happens. The mode decides it PER BATCH: vLLM v0.31.0
-	// documents each (vllm/config/compilation.py:604-640) and dispatches each step by
-	// whether it is a uniform decode batch (vllm/v1/cudagraph_dispatcher.py:233-310):
+	// than only whether capture happens. The mode decides it PER BATCH: vLLM
+	// documents each (vllm/config/compilation.py:750-786@3b3ffc97) and dispatches each step by
+	// whether it is a uniform decode batch (vllm/v1/worker/gpu/cudagraph_utils.py:554-597@3b3ffc97):
 	//
 	//	PIECEWISE           piecewise for every step
 	//	FULL                one full graph for every step
@@ -1177,7 +1177,7 @@ func (k *Kernel) lift(c *resolve.Coefficients, g *model.Graph, cacheBytes float6
 	// The rows one chunk of an MLA prefill's context gather covers:
 	// min(max(8 x max_model_len, 4 x max_num_seqs x block_size), 65536)
 	// (determine_chunked_prefill_workspace_size, vllm/model_executor/layers/attention/
-	// mla_attention.py:2297-2320 at v0.31.0). Where neither the deployment nor the graph
+	// mla_attention.py:2615-2638@3b3ffc97). Where neither the deployment nor the graph
 	// states a context length (resolveMaxModelLen), it is taken at the 65,536 cap: exact for
 	// any window of 8,192 tokens or more, which every latent model in the catalog has.
 	chunk := 65536
@@ -1216,12 +1216,12 @@ func (k *Kernel) lift(c *resolve.Coefficients, g *model.Graph, cacheBytes float6
 	// How an expert's weights are divided, which depends on whether expert parallelism
 	// is on. vLLM gives a rank whole experts when it is (ep_size the group width, tp_size 1)
 	// and a tensor slice of every expert when it is not (ep_size 1)
-	// (FusedMoEParallelConfig.make, vllm/model_executor/layers/fused_moe/config.py:1186-1214
-	// at v0.31.0). So exactly one of the two axes divides an expert, never both.
+	// (FusedMoEParallelConfig.make, vllm/model_executor/layers/fused_moe/config.py:1279-1323@3b3ffc97).
+	// So exactly one of the two axes divides an expert, never both.
 	//
 	// The slice is over every rank the MoE spans, not the tensor-parallel group alone: with
 	// expert parallelism off vLLM flattens tp across dp and pcp, "so we shard across all
-	// devices" (flatten_tp_across_dp_and_pcp, config.py:1090-1098). An earlier form divided
+	// devices" (flatten_tp_across_dp_and_pcp, config.py:1181-1190@3b3ffc97). An earlier form divided
 	// by tp, which priced a dp > 1 deployment's experts as dp independent replicas, each rank
 	// holding dp times its true share.
 	//
@@ -1251,7 +1251,7 @@ func (k *Kernel) lift(c *resolve.Coefficients, g *model.Graph, cacheBytes float6
 		}
 		// The HEAVIEST rank is the one priced. An uneven split gives the first
 		// experts % width ranks one expert more (vllm/model_executor/layers/fused_moe/
-		// expert_map_manager.py:67-69 at v0.31.0), and that rank bounds both answers: its
+		// expert_map_manager.py:67-69@3b3ffc97), and that rank bounds both answers: its
 		// memory fills first, and the dispatch and combine wait for its experts to finish.
 		// An earlier form priced the lighter rank, understating minimax-m2.5 at ep72 --
 		// 256 experts, 40 ranks holding 4 -- by a quarter of its expert weights.
@@ -1280,7 +1280,7 @@ func (k *Kernel) lift(c *resolve.Coefficients, g *model.Graph, cacheBytes float6
 	// The packed DeepSeek sparse-MLA layouts state their own page cell: fp8_ds_mla packs the
 	// latent with its scales into 656 bytes a token and nvfp4_ds_mla into 352, against 576
 	// elements by the per-element formula (state_content_bytes,
-	// vllm/model_executor/layers/attention/mla_attention.py:1361-1363 at v0.31.0). On a DSA
+	// DS_MLA_STATE_CONTENT_BYTES, vllm/v1/kv_cache_interface.py:37@3b3ffc97). On a DSA
 	// model the layout is the one its backend allocates. The plan states the cell
 	// (Plan.Cache.LatentCellBytes) as the engine's backend packs it, or none where the
 	// per-element width applies.
@@ -1410,7 +1410,7 @@ func (k *Kernel) liftMemory(c *resolve.Coefficients, g *model.Graph) error {
 		k.nonTorchInBudget = int64(c.ValueOr(nonTorch, 0))
 	} else {
 		k.assume(nonTorch, "0", "no fit-unit group measures the non-torch memory vLLM grows inside the "+
-			"KV budget for this model and part (non_kv_cache_memory, gpu_worker.py:720-756@v0.33.0), so "+
+			"KV budget for this model and part (non_kv_cache_memory, gpu_worker.py:784-823@3b3ffc97), so "+
 			"none is charged and the KV budget is overstated by it")
 	}
 
@@ -1441,11 +1441,11 @@ func (k *Kernel) liftMemory(c *resolve.Coefficients, g *model.Graph) error {
 	return nil
 }
 
-// captureMemory is the CUDA-graph memory vLLM v0.31.0 takes from the KV budget: the
-// estimate determine_available_memory subtracts (vllm/v1/worker/gpu_worker.py:628-676),
+// captureMemory is the CUDA-graph memory vLLM takes from the KV budget: the
+// estimate determine_available_memory subtracts (vllm/v1/worker/gpu_worker.py:714-823@3b3ffc97),
 // which profile_cudagraph_memory measures by capturing every PIECEWISE and drafter graph and
 // the two largest FULL graphs, extrapolating the rest (vllm/v1/worker/gpu/
-// cudagraph_utils.py:854-968). Each family's cost grows with its largest captured shape: the
+// cudagraph_utils.py:1024-1141@3b3ffc97). Each family's cost grows with its largest captured shape: the
 // mixed (PIECEWISE) family's is the capture ceiling, the uniform-decode FULL family's is
 // bounded by max_num_seqs as well (decodeCaptureTokens), and the drafter's FULL graphs follow
 // the decode family's request counts (dflash/speculator.py:126-150).
@@ -1519,10 +1519,14 @@ func (k *Kernel) captureMemory(c *resolve.Coefficients, flat float64) int64 {
 	return int64(bytes)
 }
 
-// decodeCaptureTokens is the largest uniform-decode FULL graph vLLM v0.31.0 captures: each
-// capture size rounded up to a multiple of the decode query length, kept where it is within
-// max_num_seqs requests and the capture ceiling (_init_candidates,
-// vllm/v1/worker/gpu/cudagraph_utils.py:313-327).
+// decodeCaptureTokens is the largest uniform-decode FULL graph vLLM captures: n requests of q
+// tokens, n at most min(max_num_seqs, ceiling // q) (decode_cudagraph_capture_shapes,
+// vllm/config/compilation.py:52-74@3b3ffc97; _init_candidates,
+// vllm/v1/worker/gpu/cudagraph_utils.py:177-180, 330-354@3b3ffc97). It is read from the
+// plan's recorded token counts, each rounded up to whole requests and kept within those
+// bounds. That is inferred to match the pin wherever the decode request grid reaches the
+// limit; where max_decode_cudagraph_capture_requests stops it short, a rounded-up prefill
+// size can overstate the decode graph.
 func (k *Kernel) decodeCaptureTokens() int { return k.uniformCaptureTokens(k.uniformDecodeWidth) }
 
 // uniformCaptureTokens is decodeCaptureTokens at a uniform query width of q tokens a request.
@@ -1997,9 +2001,9 @@ const fp8BlockScaleElements = 128 * 128
 //     BF16 figure on every part the catalog carries, which is what is taken.
 //   - An FP32 router gate (MiniMax-M2's GateLinear) is not an mHC projection; see fp32RouterFit.
 //   - MXFP8 on SM90: the FlashInfer MXFP8 kernels ranked ahead of Marlin require SM100, so
-//     vLLM v0.31.0 serves it with MarlinMxfp8LinearKernel, "MXFP8 W8A16 GEMM via Marlin"
-//     (vllm/model_executor/kernels/linear/__init__.py:529-538, mxfp8/flashinfer.py:47-53,
-//     134-141, mxfp8/marlin.py:13-14): BF16 compute, on the registry's w8a16_mxfp8 ramp.
+//     vLLM serves it with MarlinMxfp8LinearKernel, "MXFP8 W8A16 GEMM via Marlin"
+//     (vllm/model_executor/kernels/linear/__init__.py:604-614@3b3ffc97, mxfp8/flashinfer.py:71-81,
+//     167-176, mxfp8/marlin.py:19): BF16 compute, on the registry's w8a16_mxfp8 ramp.
 //   - Four-bit weights on a part without a four-bit peak are weight-only too: Marlin
 //     W4A16 for the MXFP4 MoE backends on SM90 (fused_moe/oracle/mxfp4.py:381-390, the
 //     TRTLLM and DeepGEMM backends being SM100/SM120 only), at the BF16 rate. An earlier
@@ -2009,7 +2013,7 @@ func formatFit(f price.Format, grouped bool, chip hardware.Chip, hopper, router 
 	bf16 := chip.BF16Peak * 1e12
 	switch {
 	case f.DType == model.DTypeFP32 && router:
-		return fp32RouterFit(chip, bf16)
+		return fp32RouterFit(chip, bf16, hopper)
 	case f.DType == model.DTypeFP32:
 		return fitSpec{suffix: "bf16", peak: bf16 / 2,
 			why: "FP32 weights run at the TF32 tensor-core rate, taken as half the dense BF16 " +
@@ -2062,7 +2066,7 @@ func formatFit(f price.Format, grouped bool, chip hardware.Chip, hopper, router 
 // format's own ramp (formatFit) applies.
 //
 // Block-FP8 routed experts on SM90 run the grouped kernel the engine's MoE backend selects, not
-// the dense FP8 linear the fp8 ramp measures: vLLM v0.33.0 runs Triton's fused experts at
+// the dense FP8 linear the fp8 ramp measures: vLLM runs Triton's fused experts at
 // expert-parallel width 1 and FlashInfer's CUTLASS experts above it unless moe_backend says
 // otherwise (fused_moe/oracle/fp8.py:85-136@3b3ffc97). Each has its own measured ramp and floor
 // (gemm_*_fp8_grouped_<backend>, scripts/fit_hopper_fp8_grouped_ramp.py), read where the
@@ -2081,7 +2085,8 @@ func (k *Kernel) addFit(c *resolve.Coefficients, f price.Format, grouped, router
 		return nil
 	}
 	hopper := false
-	if f.DType == model.DTypeFP8 && (f.MX() || k.groupedExperts(grouped) != "") {
+	if f.DType == model.DTypeFP8 && (f.MX() || k.groupedExperts(grouped) != "") ||
+		f.DType == model.DTypeFP32 && router {
 		hopper = k.hopper()
 	}
 	experts := k.groupedExperts(grouped)
@@ -2348,7 +2353,7 @@ func (k *Kernel) computeFixedBytes(g *model.Graph) kernel.MemoryBreakdown {
 // layers, and the embedding table stays at the checkpoint's width. Nor is an embedding
 // quantized by a quantized CHECKPOINT: the FP8 quant config returns no method for one, and
 // vLLM falls back to UnquantizedEmbeddingMethod (vllm/model_executor/layers/quantization/
-// fp8.py:177-209, vocab_parallel_embedding.py:314-317 at v0.31.0), so an inferred table is
+// fp8.py:179-228, vocab_parallel_embedding.py:324-328@3b3ffc97), so an inferred table is
 // sized at the checkpoint's width where that is a compute width and at BF16 where it is a
 // storage one. Sizing DeepSeek-V4.1's at its FP8 global dtype halved a 1.32 GB table.
 func (k *Kernel) embeddingResidentBytes(g *model.Graph) float64 {
@@ -2396,8 +2401,8 @@ func (k *Kernel) eplbRedundantBytes(layers []price.PlannedLayer) float64 {
 //
 // The 2 is the ACTIVATION width, which is the model's compute dtype and does not follow the
 // served weight format: vLLM's fp8 and fp4 linears quantize their input transiently and
-// return out_dtype=x.dtype (vllm/model_executor/kernels/linear/scaled_mm/cutlass.py at
-// v0.31.0), so an fp8 deployment's residual stream and inter-layer buffers stay bf16. Sizing
+// return out_dtype=x.dtype (vllm/model_executor/kernels/linear/scaled_mm/cutlass.py:144-150@3b3ffc97),
+// so an fp8 deployment's residual stream and inter-layer buffers stay bf16. Sizing
 // it at the served width would halve this term on an fp8 deployment and understate its
 // occupancy.
 func (k *Kernel) activationBytes(g *model.Graph, samples bool) float64 {
@@ -2447,11 +2452,11 @@ const (
 
 // engineBufferBytes is what DeepSeek-V4.1's model code allocates beside its weights at the
 // token budget and the context bound, none of which the registry's generic activation
-// multiple can hold, since NVIDIA's coefficient knows no model's buffers. vLLM v0.31.0 counts
+// multiple can hold, since NVIDIA's coefficient knows no model's buffers. vLLM counts
 // all of it against the KV cache: the profiler's non-KV figure is everything consumed since
 // the instance was created plus the profile run's transient peak (memory_profiling,
-// vllm/utils/mem_utils.py:300-330; determine_available_memory, vllm/v1/worker/
-// gpu_worker.py:612-676). The buffers below are allocated in the model's __init__, inside
+// vllm/utils/mem_utils.py:245-336@3b3ffc97; determine_available_memory, vllm/v1/worker/
+// gpu_worker.py:714-823@3b3ffc97). The buffers below are allocated in the model's __init__, inside
 // load_model; the gather workspaces are reserved by the profile run itself, which both model
 // runners run with no attention metadata (vllm/v1/worker/gpu_model_runner.py:6468-6470,
 // gpu/model_runner.py:973-977), so the attention's forward_mqa and the indexer each take
@@ -2616,8 +2621,8 @@ type expertGeom struct {
 // geom returns the expert geometry of a layer, by its own expert count. The target's layers
 // share the geometry lift resolved, EPLB's redundant replicas included; a layer of another
 // count -- DeepSeek-V4.1's DSpark draft layers route over 128 experts against the target's
-// 384 (dspark_n_routed_experts, vllm/models/deepseek_v41/nvidia/model.py:126-135 at
-// v0.31.0) -- divides its own experts over the same group.
+// 384 (dspark_n_routed_experts,
+// vllm/models/deepseek_v41/nvidia/model.py:155-164@3b3ffc97) -- divides its own experts over the same group.
 func (k *Kernel) geom(l *price.PlannedLayer) expertGeom {
 	if g, ok := k.expertGeoms[l.Experts]; ok {
 		return g
@@ -3061,35 +3066,41 @@ func (k *Kernel) checkCollectivesStayInAGroup(firstNode int) error {
 var fp32CUDACoreTFlops = map[string]float64{"h100": 67, "h200": 67, "a100-sxm": 19.5, "a100-80": 19.5}
 
 // fp32RouterFit is the kernel a routed MoE layer's fp32 gate runs. vLLM's GateLinear
-// (model_executor/layers/fused_moe/router/gate_linear.py:50-136 at v0.33.0 4ba787ec) runs a
-// specialised fp32 kernel for at most 32 tokens on Hopper and Blackwell; there the gate is bound
-// by its 3 MB weight read and the FLOPs are negligible whatever the rate. Above 32 tokens a
-// Blackwell part runs bf16x3 (three BF16 GEMMs on the fp32 weight: a third of the BF16 peak) and
-// a Hopper part falls back to F.linear on the fp32 weight, which is SGEMM on CUDA cores because
-// the engine's default VLLM_FLOAT32_MATMUL_PRECISION is "highest" (envs.py:92, set at
-// v1/worker/gpu_worker.py:219-220). A part with no stated CUDA-core rate keeps the TF32 reading
-// (half the BF16 peak) and the assumption is recorded.
-func fp32RouterFit(chip hardware.Chip, bf16 float64) fitSpec {
-	spec := fp32RouterLargeM(chip, bf16)
-	if chip.NVFP4Peak > 0 || fp32CUDACoreTFlops[chip.Name] > 0 {
-		// Up to 32 tokens the specialised kernel runs (Hopper and Blackwell alike); the gate is bound by
-		// its weight read there, so it keeps the BF16-rate reading the ramp has always priced it at.
+// (vllm/model_executor/layers/fused_moe/router/gate_linear.py:26-401@3b3ffc97) runs a
+// specialised fp32 kernel for a small batch on Hopper and Blackwell; there the gate is bound
+// by its weight read and the FLOPs are negligible whatever the rate. Above it both run bf16x3
+// (three BF16 GEMMs on the fp32 weight: a third of the BF16 peak; the Hopper kernel came with
+// vLLM 0076619a94, #61903, gate_linear.py:361-376@3b3ffc97). Any other part falls back to
+// F.linear on the fp32 weight, which is SGEMM on CUDA cores because the engine's default
+// VLLM_FLOAT32_MATMUL_PRECISION is "highest" (vllm/envs.py:99, set at
+// vllm/v1/worker/gpu_worker.py:225-226@3b3ffc97). A part with no stated CUDA-core rate keeps the
+// TF32 reading (half the BF16 peak) and the assumption is recorded.
+//
+// The small batch is up to 32 tokens; on Hopper the fp32 kernel hands over to bf16x3 at 24 tokens
+// for the instantiated gate shapes (_SM90_FP32_ROUTER_GEMM_MAX_TOKENS, gate_linear.py:443-445,
+// 545-592@3b3ffc97). Both kernels are weight-read bound at 25-32 tokens, so 32 is kept for every
+// shape (inferred from the gate's 3 MB weight read against its FLOPs at that size).
+func fp32RouterFit(chip hardware.Chip, bf16 float64, hopper bool) fitSpec {
+	spec := fp32RouterLargeM(chip, bf16, hopper)
+	if chip.NVFP4Peak > 0 || hopper {
+		// The specialised kernel runs (Hopper and Blackwell alike); the gate is bound by its weight
+		// read there, so it keeps the BF16-rate reading the ramp has always priced it at.
 		spec.smallRows, spec.smallPeak = 32, bf16/2
 	}
 	return spec
 }
 
-func fp32RouterLargeM(chip hardware.Chip, bf16 float64) fitSpec {
-	if chip.NVFP4Peak > 0 {
+func fp32RouterLargeM(chip hardware.Chip, bf16 float64, hopper bool) fitSpec {
+	if chip.NVFP4Peak > 0 || hopper {
 		return fitSpec{suffix: "bf16", peak: bf16 / 3,
-			why: "an fp32 router gate above 32 tokens runs bf16x3 on a Blackwell part (gate_linear.py:116-136): " +
-				"three BF16 GEMMs, a third of the BF16 peak, on the BF16 ramp"}
+			why: "an fp32 router gate above 32 tokens runs bf16x3 on a Hopper or Blackwell part " +
+				"(gate_linear.py:361-376@3b3ffc97): three BF16 GEMMs, a third of the BF16 peak, on the BF16 ramp"}
 	}
 	if tf, ok := fp32CUDACoreTFlops[chip.Name]; ok {
 		return fitSpec{suffix: "bf16", peak: tf * 1e12,
-			why: "an fp32 router gate above 32 tokens runs F.linear on the fp32 weight (gate_linear.py:116-136), " +
-				"SGEMM on CUDA cores at the datasheet FP32 rate since VLLM_FLOAT32_MATMUL_PRECISION defaults to " +
-				"highest (envs.py:92), on the BF16 ramp"}
+			why: "an fp32 router gate runs F.linear on the fp32 weight on a part before Hopper " +
+				"(gate_linear.py:386-401@3b3ffc97), SGEMM on CUDA cores at the datasheet FP32 rate since " +
+				"VLLM_FLOAT32_MATMUL_PRECISION defaults to highest (vllm/envs.py:99), on the BF16 ramp"}
 	}
 	return fitSpec{suffix: "bf16", peak: bf16 / 2,
 		why: "FP32 weights run at the TF32 tensor-core rate, taken as half the dense BF16 peak; this part states " +

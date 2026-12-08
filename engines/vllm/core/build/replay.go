@@ -83,8 +83,8 @@ func FrontendConfigOf(rendererNumWorkers, apiServerCount int) (runconfig.Fronten
 
 // DPLockstepRanks is how many consecutive engine replicas of one logical instance step in
 // lockstep as one vLLM DP group: dp for an MoE model at dp > 1, which runs as DPEngineCoreProc
-// ranks that step in lockstep (vllm/v1/engine/core.py:1386-1395 at v0.31.0) with or without
-// expert parallelism (use_all2all is true at dp > 1, vllm/config/parallel.py:738-743), behind
+// ranks that step in lockstep (vllm/v1/engine/core.py:1789-1798@3b3ffc97) with or without
+// expert parallelism (use_all2all is true at dp > 1, vllm/config/parallel.py:1012-1017@3b3ffc97), behind
 // one API endpoint (#1909); else 0, an independent engine per replica.
 func DPLockstepRanks(isMoE bool, dp int) int {
 	if !isMoE || dp <= 1 {

@@ -14,9 +14,9 @@ import (
 // A harness restates a measured point's gpu_memory_utilization on a scenario with ScenarioVariant.
 // The stated value must reach the pool the engine sizes: vLLM takes ceil(total memory x util) as
 // the memory it may use, less what profiling finds is not KV cache, and cuts the rest into blocks
-// (request_memory, vllm/v1/worker/utils.py:716-726; Worker.determine_available_memory,
-// vllm/v1/worker/gpu_worker.py:733-745; get_kv_cache_config_from_groups,
-// vllm/v1/core/kv_cache_utils.py:1588, all at v0.32.0). So 0.95 must give more blocks than 0.9, by
+// (request_memory, vllm/v1/worker/utils.py:800-801@3b3ffc97; Worker.determine_available_memory,
+// vllm/v1/worker/gpu_worker.py:819-823@3b3ffc97; get_kv_cache_configs,
+// vllm/v1/core/kv_cache_planning.py:1459-1461@3b3ffc97). So 0.95 must give more blocks than 0.9, by
 // exactly the extra 5% of the device over the page, and the stated 0.95 and 0.9 must bracket the
 // pool of an unstated value (vLLM's default, 0.92), which would be the case only if the stated
 // value, not the default, sized it.

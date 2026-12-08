@@ -331,7 +331,7 @@ func resolveDPBalancing(c Config, dp int) (mode string, local int, err error) {
 // maxModelLenIssue is the open issue an unstated max_model_len cites (design X28).
 const maxModelLenIssue = "https://github.com/inference-sim/inference-sim/issues/2625"
 
-// resolve turns an engine block into the scheduler configuration vLLM v0.32.0 would run, or
+// resolve turns an engine block into the scheduler configuration vLLM would run, or
 // refuses it. A setting that changes scheduling and that this engine does not model is refused
 // rather than ignored (refuseUnmodelled): a run that drops one would still produce numbers, and
 // nothing would say they describe another engine. Settings that change only step time or
@@ -487,8 +487,8 @@ func resolve(c Config) (settings, error) {
 	if e.SWABoundedReplay != nil && !*e.SWABoundedReplay {
 		// CacheConfig.swa_bounded_replay: true (vllm/config/cache.py:376@3b3ffc97). False makes
 		// DeepSeek-V4.1's sliding-window MLA specs prefix-cacheable with no replay window
-		// (SlidingWindowMLASpec.prefix_cacheable and prefix_replay_tokens,
-		// vllm/v1/kv_cache_interface.py:968-974@4ba787ec), which is also the layout prefill context
+		// (SlidingWindowManager.prefix_cacheable and prefix_replay_tokens over Params.bounded_replay,
+		// vllm/v1/core/single_type_kv_cache_manager.py:1083-1093@3b3ffc97), which is also the layout prefill context
 		// parallelism without prefix caching and ROCm force
 		// (vllm/models/deepseek_v41/attention.py:632-653@3b3ffc97). It is carried
 		// by the layers: each kv_layers run states its own bounded_replay, which the host sets
@@ -522,7 +522,8 @@ func resolve(c Config) (settings, error) {
 	// included, stated or resolved on.
 	// max_concurrent_batches > 1 runs vLLM's batch queue: the adapter keeps step_with_batch_queue's
 	// loop state (an empty schedule occupies a slot, a full queue blocks on the oldest batch, and a
-	// blocked step schedules nothing until that batch completes; vllm/v1/engine/core.py:698-810@5df63a72).
+	// blocked step schedules nothing until that batch completes; vllm/v1/engine/core.py:774-900@3b3ffc97;
+	// core/engine.Core.StepBegin).
 
 	s.servesRender = e.EnableScaleOut != nil && *e.EnableScaleOut
 	prefixCaching := e.EnablePrefixCaching == nil || *e.EnablePrefixCaching
@@ -638,7 +639,7 @@ func resolve(c Config) (settings, error) {
 	if pp > 1 && !async {
 		// Synchronous pipeline parallelism runs vLLM's batch queue at max_concurrent_batches = pp
 		// without the async scheduler (vllm/config/vllm.py:659-666@3b3ffc97). The adapter's loop
-		// matches step_with_batch_queue (core.py:698-810@5df63a72) with async scheduling
+		// matches step_with_batch_queue (core.py:774-900@3b3ffc97) with async scheduling
 		// (TestBatchQueueAgainstVLLM: t3-async-v2-pp2, t3-v2-pp2-async-stagger), but not
 		// without it (t3-pp2-concurrent and t3-pp4-sync diverge), so it is refused rather than run.
 		return settings{}, fmt.Errorf("vllm: synchronous pipeline parallelism (pp %d, async_scheduling off) is not "+
@@ -1058,7 +1059,7 @@ type offloadLayoutFacts struct {
 // is_parallelism_agnostic drops the parallel sizes from the layout the p2p handshake compares and the
 // fs tier names files by (FileMapper.from_offloading_spec, vllm/v1/kv_offload/file_mapper.py:100-127).
 // At this pin only kv_connector_extra_config.canonical_layout can make it true: the V1 model runner,
-// which made a plain full-attention group agnostic at v0.33.0, is removed. The engine does not model
+// which made a plain full-attention group agnostic, is removed. The engine does not model
 // canonical_layout (the key is refused), so no layout it runs is agnostic, and pools of different
 // tensor parallelism reject each other's p2p connect (config fingerprint mismatch).
 //

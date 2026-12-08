@@ -8,7 +8,7 @@
 // scheduler alone decides (class "exact" in oracle/metrics/manifest.json): request counts, KV
 // usage, prefix-cache queries and hits, preemptions, prompt and generation tokens, finished
 // requests by reason, and tokens per step. It reads what one engine step decided and keeps
-// each series as vLLM's PrometheusStatLogger.record does (loggers.py:1138-1330@4ba787ec).
+// each series as vLLM's PrometheusStatLogger.record does (loggers.py:1152-1344@3b3ffc97).
 //
 // Families that need time (latencies) or supplied inputs (spec-decode acceptance, transfer
 // durations) are not here: they are "derived" in the manifest and reported on the
@@ -33,8 +33,8 @@ type Admission struct {
 	// Preempted is whether the request was preempted before (num_preemptions > 0).
 	Preempted bool
 	// CacheLookup is whether a local prefix-cache lookup ran: prefix caching is on
-	// (prefix_cache_lookup_enabled, kv_cache_manager.py:251-253@4ba787ec). Only a lookup that
-	// ran is counted (record_prefix_cache_stats, :255-264), though the prompt is counted
+	// (prefix_cache_lookup_enabled, kv_cache_manager.py:260-262@3b3ffc97). Only a lookup that
+	// ran is counted (record_prefix_cache_stats, :304-313@3b3ffc97), though the prompt is counted
 	// either way.
 	CacheLookup bool
 	// External is num_external_computed_tokens: the tokens a KV connector supplied beyond the
@@ -61,7 +61,8 @@ type Finish struct {
 	// .max_tokens, observed when non-zero, loggers.py:1339-1342@3b3ffc97).
 	MaxTokens int
 	// CachedTokens is the request's cached prompt tokens as its first output reported them
-	// (RequestState.num_cached_tokens, output_processor.py:793-797@0fda86a3); Model fills it.
+	// (RequestState.num_cached_tokens, observe_prefill, output_processor.py:280-287@3b3ffc97); Model
+	// fills it.
 	CachedTokens int
 }
 
@@ -94,7 +95,7 @@ type Step struct {
 	// EngineAborts is the number of requests the engine itself aborted this step (each is also a
 	// Finished entry with reason "abort"). The frontend processes their abort outputs as an
 	// iteration of their own, before the step's batch (EngineCoreProc._send_abort_outputs,
-	// core.py:2132-2140@5df63a72).
+	// core.py:2678-2688@3b3ffc97).
 	EngineAborts int
 	// Drafts are the requests that verified drafts this step, in scheduled order. The counters
 	// they feed are SpecDecodingStats.observe_draft's (vllm/v1/spec_decode/metrics.py:41-49).
@@ -102,8 +103,9 @@ type Step struct {
 }
 
 // Draft is one request's verify step: the drafts it was scheduled and the drafts the target
-// accepted. A grammar-invalidated draft is not counted as proposed (make_spec_decoding_stats,
-// scheduler.py:3305-3322@4ba787ec); the caller passes the count net of those.
+// accepted. Proposed is the drafted count the model runner reports, which no longer nets out
+// grammar-invalidated drafts (num_drafted_tokens_per_req and make_spec_decoding_stats,
+// scheduler.py:2662-2668, 3805-3821@3b3ffc97; vLLM 157e42a762 #64156).
 type Draft struct {
 	Proposed, Accepted int
 }
@@ -181,8 +183,9 @@ func New(hists []Bucketed) *Model {
 
 // WithSpeculation registers the speculative-decoding counters, at zero, for a pool that drafts
 // numSpecTokens tokens a step: the three totals and one accepted-tokens counter for each draft
-// position (SpecDecodingProm.__init__, vllm/v1/spec_decode/metrics.py:200-258@4ba787ec). A pool
-// without speculation registers none of them.
+// position (SpecDecodingProm.__init__, vllm/v1/spec_decode/metrics.py:218-305@3b3ffc97). A pool
+// without speculation registers none of them. The pin's verified-token families
+// (vllm:spec_decode_num_verified_tokens and _per_pos, :255, 292@3b3ffc97) are not registered.
 func (m *Model) WithSpeculation(numSpecTokens int) *Model {
 	m.specTokens = numSpecTokens
 	for _, c := range []string{"vllm:spec_decode_num_drafts_total", "vllm:spec_decode_num_draft_tokens_total",
@@ -198,7 +201,7 @@ func (m *Model) WithSpeculation(numSpecTokens int) *Model {
 // Step records one engine step: its scheduler stats, then the iteration stats its outputs
 // carry, in the order PrometheusStatLogger.record applies them.
 func (m *Model) Step(s Step) {
-	// SchedulerStats (loggers.py:1146-1177@4ba787ec).
+	// SchedulerStats (loggers.py:1160-1189@3b3ffc97).
 	m.gauges["vllm:num_requests_running"] = float64(s.Running)
 	m.gauges["vllm:num_requests_waiting"] = float64(s.Waiting)
 	m.gauges["vllm:num_requests_waiting_by_reason{reason=capacity}"] = float64(s.Waiting - s.Deferred)
