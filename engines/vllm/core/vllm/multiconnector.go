@@ -104,6 +104,8 @@ type childExtra struct {
 	// FSBackend and FSBackendModulePath are FSOffloadingSpec's, as offloadConfig's.
 	FSBackend           string `yaml:"fs_backend,omitempty"`
 	FSBackendModulePath string `yaml:"fs_backend_module_path,omitempty"`
+	// SyncLoadBudgetBytes is sync_load_budget_bytes, as offloadConfig's.
+	SyncLoadBudgetBytes int64 `yaml:"sync_load_budget_bytes,omitempty"`
 }
 
 // offloadKeys are the child's code-choosing keys.
@@ -217,7 +219,7 @@ func checkConnectorPair(c *connectorConfig, off *offloadConfig) (*offloadConfig,
 		{"spec_module_path", off.SpecModulePath != ""}, {"cache_policy_module_path", off.CachePolicyModulePath != ""},
 		{"secondary_tiers", off.SecondaryTiers != nil}, {"backpressure", off.Backpressure != nil},
 		{"tier_poll_interval_s", off.TierPollIntervalS != nil}, {"fs_backend", off.FSBackend != ""},
-		{"fs_backend_module_path", off.FSBackendModulePath != ""}} {
+		{"fs_backend_module_path", off.FSBackendModulePath != ""}, {"sync_load_budget_bytes", off.SyncLoadBudgetBytes != 0}} {
 		if d.stated {
 			return nil, fmt.Errorf("vllm: kv_offload.%s beside a MultiConnector: the offloading child's own "+
 				"kv_connector_extra_config states it as vLLM does; state it there once", d.key)
@@ -234,6 +236,7 @@ func checkConnectorPair(c *connectorConfig, off *offloadConfig) (*offloadConfig,
 	merged.SecondaryTiers, merged.Backpressure = x.SecondaryTiers, x.Backpressure
 	merged.TierPollIntervalS = x.TierPollIntervalS
 	merged.FSBackend, merged.FSBackendModulePath = x.FSBackend, x.FSBackendModulePath
+	merged.SyncLoadBudgetBytes = x.SyncLoadBudgetBytes
 	return &merged, nil
 }
 

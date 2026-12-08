@@ -471,7 +471,7 @@ func New(cfg Config) (*Scheduler, error) {
 	// which the hit window is rounded down to.
 	if len(mambaChunks) > 1 {
 		return nil, fmt.Errorf("offloading: Mamba groups of several chunk sizes (%v) are not modelled: vLLM asserts they agree "+
-			"(resolve_mamba_align_size, scheduler.py:154)", mambaChunks)
+			"(resolve_mamba_align_size, offloading/state.py:93@3b3ffc97)", mambaChunks)
 	}
 	for t := range mambaChunks {
 		s.mambaAlign = t
@@ -1118,13 +1118,17 @@ func (s *Scheduler) updateReqStates(step sched.StepOutput, full map[string]bool)
 			continue
 		}
 		// A full table (a new or resumed request) replaces the one held and skips its local prefix,
-		// which the core may have shortened after the lookup (:1453-1472@3b3ffc97).
+		// which the core may have shortened after the lookup; a bounded replay (replay_start) moves
+		// the execution start without dropping the full-attention prefix (:1453-1472@3b3ffc97).
 		local := 0
 		if full[rq.ID] {
 			for _, gs := range st.groups {
 				gs.blockIDs = gs.blockIDs[:0]
 			}
-			local = min(st.localHit, st.req.NumComputed)
+			local = st.localHit
+			if st.req.ReplayStart == 0 {
+				local = min(local, st.req.NumComputed)
+			}
 		}
 		s.recordAllocations(rq.NewBlocks, local)
 		newBlocks := selected(s.cfg, rq.NewBlocks)
@@ -1137,6 +1141,12 @@ func (s *Scheduler) updateReqStates(step sched.StepOutput, full map[string]bool)
 		}
 		for gi := range s.groups {
 			st.groups[gi].blockIDs = append(st.groups[gi].blockIDs, newBlocks[gi]...)
+		}
+	}
+	// The step's detached Mamba prefill checkpoints are written too (offloading/scheduler.py:1489-1491@3b3ffc97).
+	for _, id := range step.Checkpoints {
+		if id != 0 {
+			s.allocated[id] = true
 		}
 	}
 	if len(s.swa) == 0 || len(s.allocated) == 0 {
@@ -1170,10 +1180,10 @@ func (s *Scheduler) sortedReqIDs() []string {
 	return out
 }
 
-// offloadable is RequestOffloadState.num_offloadable_tokens (offloading/state.py:423-438@3b3ffc97),
-// without its cap at the hashed tokens (len(block_hashes) * tokens_per_hash).
+// offloadable is RequestOffloadState.num_offloadable_tokens (offloading/state.py:422-438@3b3ffc97):
+// only hashed tokens can be keyed, and a drafter's hash lookahead makes the hashes lag the tokens.
 func (s *Scheduler) offloadable(r *sched.Request, computed int) int {
-	n := min(computed, r.NumTokens())
+	n := min(computed, r.NumTokens(), len(r.BlockHashes())*s.cfg.TokensPerHash)
 	if st := s.reqs[r.ID]; st != nil && st.maxOffload >= 0 {
 		n = min(n, st.maxOffload)
 	}

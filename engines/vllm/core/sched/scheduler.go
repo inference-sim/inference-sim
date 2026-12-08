@@ -430,12 +430,16 @@ func (s *Scheduler) Add(r *Request) error {
 	r.seq = s.seq
 	s.reuse.seed(r, s.KV.HashBlockSize(), s.hashLookahead)
 	r.updateHashes(s.KV.HashBlockSize(), s.hashLookahead)
+	// The connector's on_new_request runs before the request is queued and recorded ("Before
+	// enqueueing: may_load_async can use what this records", sched/scheduler.py:3384-3388@3b3ffc97).
+	if s.connector != nil {
+		s.connector.OnNewRequest(r)
+	}
 	// A new request holds no blocks, so _enqueue_waiting_request queues it in waiting (async_kv_waiting,
 	// with max_num_inflight_kv_loads or max_async_kv_loads_per_step, is not modelled) (sched/scheduler.py:3080-3095, 3387@3b3ffc97).
 	s.waiting.add(r)
 	s.requests[r.ID] = r
 	if s.connector != nil {
-		s.connector.OnNewRequest(r)
 		// A P/D request counts from arrival: connector matching is skipped while all run
 		// slots are taken (sched/scheduler.py:3393-3398@3b3ffc97).
 		if r.Transfer != nil && r.Transfer.DoRemotePrefill {
@@ -1055,16 +1059,21 @@ func (s *Scheduler) ScheduleThrottled(throttle bool) Output {
 	for _, r := range preempted {
 		out.Preempted = append(out.Preempted, r.ID)
 	}
-	if s.connector != nil {
-		s.buildConnectorMeta(&out, scheduledRunning, admitted)
-	}
-	out.SkipDrafts = !draftsNeeded // skip_drafts=not drafts_needed (sched/scheduler.py:2163@3b3ffc97)
 	// The detached Mamba prefill checkpoints run with this step: the first non-empty step at or
 	// after it gets seq schedSeq + 1, and its completion implies they have run
-	// (scheduler.py:1843-1854@3b3ffc97).
+	// (scheduler.py:1843-1854@3b3ffc97). schedule() takes them before build_connector_meta
+	// (:1900@3b3ffc97), whose SchedulerOutput carries them (mamba_prefill_checkpoints, :1889@3b3ffc97).
+	var ckptIDs []int
 	if ckpts := s.KV.TakeMambaPrefillCheckpoints(); len(ckpts) > 0 {
+		for _, b := range ckpts {
+			ckptIDs = append(ckptIDs, b.ID)
+		}
 		s.freeRetained(ckpts, s.schedSeq+1)
 	}
+	if s.connector != nil {
+		s.buildConnectorMeta(&out, scheduledRunning, admitted, ckptIDs)
+	}
+	out.SkipDrafts = !draftsNeeded // skip_drafts=not drafts_needed (sched/scheduler.py:2163@3b3ffc97)
 	// The fence advances only for steps that write KV (sched/scheduler.py:1926-1929@3b3ffc97).
 	if s.deferBlockFree && len(out.Scheduled) > 0 {
 		s.schedSeq++

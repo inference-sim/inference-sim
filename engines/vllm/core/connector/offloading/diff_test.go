@@ -71,7 +71,10 @@ type scenario struct {
 			CheckpointBlocks    int `json:"num_prefill_checkpoint_blocks"`
 			CheckpointAlignment int `json:"prefill_checkpoint_alignment"`
 		} `json:"mamba"`
-		PrefixCacheRetentionInterval *int `json:"prefix_cache_retention_interval"`
+		// PrefixCacheRetentionInterval is raw so that a stated null (None, dense retention) is told
+		// from an absent key (vLLM's default 0 beside Mamba groups), as run_offloading_mamba.py's
+		// cfg.get("prefix_cache_retention_interval", 0) tells them.
+		PrefixCacheRetentionInterval json.RawMessage `json:"prefix_cache_retention_interval"`
 		Transfer                     struct {
 			LoadDelay  *int `json:"load_delay"`
 			StoreDelay *int `json:"store_delay"`
@@ -217,12 +220,10 @@ func configure(t *testing.T, sc scenario) setup {
 	if c.AsyncScheduling || pp > 1 {
 		queue = engine.MaxConcurrentBatches(pp, c.AsyncScheduling)
 	}
-	var retention *int
-	if hasMamba {
+	retention := statedRetention(t, c.PrefixCacheRetentionInterval)
+	if hasMamba && c.PrefixCacheRetentionInterval == nil {
 		zero := 0
-		if retention = c.PrefixCacheRetentionInterval; retention == nil {
-			retention = &zero
-		}
+		retention = &zero
 	}
 	s, err := sched.New(sched.Config{RetentionInterval: retention, KVTransfer: true, // the connector this test installs (kv_transfer_config)
 		MaxNumSeqs: c.MaxNumSeqs, MaxNumBatchedTokens: c.MaxNumBatchedTokens, BlockSize: c.BlockSize,
@@ -1030,4 +1031,17 @@ func draftModelType(t *testing.T, draft string) string {
 	}
 	readJSON(t, filepath.Join("..", "..", "..", "oracle", "drafts", draft, "config.json"), &c)
 	return c.ModelType
+}
+
+// statedRetention is a scenario's prefix_cache_retention_interval: nil when absent or null (dense).
+func statedRetention(t *testing.T, raw json.RawMessage) *int {
+	t.Helper()
+	if raw == nil || string(raw) == "null" {
+		return nil
+	}
+	var n int
+	if err := json.Unmarshal(raw, &n); err != nil {
+		t.Fatalf("prefix_cache_retention_interval %s: %v", raw, err)
+	}
+	return &n
 }
