@@ -550,9 +550,10 @@ func TestRunCmd_A032DataParallelGroupRunsAnExternalBalancer(t *testing.T) {
 func TestRunCmd_A032DataParallelGroupRendersOnOneAPIServerPerRank(t *testing.T) {
 	dir := dp032Variant(t, "")
 	ttft := func(extra ...string) float64 {
+		// One render thread a server, so the server count decides the render contention.
 		args := append([]string{"run", "--scenarios", dir, "--scenario", "v032-dp2.yaml",
 			"--concurrency", "128", "--num-requests", "128", "--prompt-tokens", "1024", "--output-tokens", "8",
-			"--seed", "7"}, extra...)
+			"--seed", "7", "--renderer-num-workers", "1"}, extra...)
 		stdout, stderr, err := runKernelCLI(t, args...)
 		if err != nil {
 			t.Fatalf("%v: %v\nstderr:\n%s", extra, err, lastLines(stderr, 5))

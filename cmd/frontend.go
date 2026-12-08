@@ -16,8 +16,11 @@ var (
 	apiServerCount     int // --api-server-count: vLLM --api-server-count; 0 = vLLM's per-mode default
 )
 
+// defaultRendererNumWorkers is --renderer-num-workers' default, vLLM's DEFAULT_RENDERER_NUM_WORKERS.
+const defaultRendererNumWorkers = 4
+
 func registerFrontendFlags(cmd *cobra.Command) {
-	cmd.Flags().IntVar(&rendererNumWorkers, "renderer-num-workers", 4, "Render threads per API server (vLLM renderer_num_workers, default 4). "+
+	cmd.Flags().IntVar(&rendererNumWorkers, "renderer-num-workers", defaultRendererNumWorkers, "Render threads per API server (vLLM renderer_num_workers, default 4). "+
 		"Each request holds one for its per-token admission time (chat template + tokenize, priced by the kernel), in arrival order, "+
 		"so requests queue for it; 0 makes the whole admission time an uncontended delay")
 	cmd.Flags().IntVar(&apiServerCount, "api-server-count", 0, "API servers per endpoint (vLLM --api-server-count). 0 = vLLM's default: "+

@@ -395,7 +395,7 @@ func setEngineFrontend(eng engine.Engine, version string) error {
 	fe, ok := eng.(coreengine.Frontender)
 	if !ok {
 		// SGLang has no such settings; the flags at their defaults state nothing to refuse.
-		if scenarioEngine.Kind == engineKindSGLang && rendererNumWorkers == 1 && apiServerCount == 0 {
+		if scenarioEngine.Kind == engineKindSGLang && rendererNumWorkers == defaultRendererNumWorkers && apiServerCount == 0 {
 			return nil
 		}
 		return fmt.Errorf("engine %s does not take API-server settings", version)
