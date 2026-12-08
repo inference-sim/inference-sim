@@ -933,6 +933,10 @@
  ],
  "unenrolled": [
   "eagle3-gpt-oss-120b-bf16",
+  "ergo",
+  "ergo-bf16",
+  "ergo-dspark",
+  "ergo-mxfp8",
   "kimi-k3-dspark",
   "kimi-k3.1-dspark",
   "muse-spark-open-dspark"
