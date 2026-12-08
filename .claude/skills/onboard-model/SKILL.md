@@ -388,10 +388,12 @@ a `transfer_rule` naming the changed functions (9cbe978fc3c15ee8ef42035f1f1aac80
 same commit updates the validator's tables (the fitted-count ratchet in
 `substrate/registry/validator/test_coefficient_properties.py`, and
 `test_host_overheads_code_keys.py`, which keys entries by method) and runs `python -m pytest
-substrate/registry/validator`; tests that need fetched curves run on CI only
+substrate/registry/validator` from the repository root; tests that need fetched curves run on CI only
 (6dadf49a440cb7b6a48f2ed670c3b1ee629bcddd). Name the old code by its CodeID, never by an earlier
-vLLM pin's commit — the old-vLLM gate (`go test ./internal/repocheck/`) fails on that commit
-anywhere under `engines`, `substrate`, `sim` or `cmd` (c59ffab3d087bcecdd425c13ac76c7c7de9ab2f6).
+vLLM pin's commit — where `internal/repocheck` has the old-vLLM gate, `go test ./internal/repocheck/`
+(run from the repository root) fails on that commit anywhere under `engines`, `substrate`, `sim`
+or `cmd` (c59ffab3d087bcecdd425c13ac76c7c7de9ab2f6). The SHAs cited here are on
+inference-sim#2890; after its squash merge, fetch them with `git fetch origin pull/2890/head`.
 
 **Done when:** either no new
 coefficients were needed (existing coverage confirmed), or a new entry was added for the actual
@@ -430,15 +432,18 @@ scenario/testdata fixture (checked directly); don't commit or push them. What go
 BLIS's own changes: the catalog entry, any deriver/engine-side work, registry, goldens,
 support-matrix.
 
-**Check that the accuracy dashboard can read every recipe setting BLIS models.** A setting the
-recipe sets that the dashboard's ingest has no location for refuses every point that sets it as
-`setting_differs`, even though BLIS models it: the Ergo recipe's
-`disable_flashinfer_q_quantization` and speculative `attention_backend` lost 74 of 85 points
-until accuracy-dashboard PR 230 (merged as aa8a0faaaf0b17280ebf4aaa7eee8e260916f6b7). For each
-such field, that repo's orchestrator/ingest/settings.py needs a `LOCATIONS` entry, a
-`VLLM_BLOCK_MOVES` move if vLLM nests the field in a config block, and a `MODELLED_ONLY` entry so
-releases that don't model it still score. Prove it by scoring the same logs before and after;
-file any field with no location and no measured run yet (accuracy-dashboard#232), don't skip it.
+**Check that the accuracy dashboard can read every recipe setting BLIS models.** A modelled
+field that a run sets and the dashboard's ingest cannot place is `setting_differs`. That is a run
+fault, not a refusal: the point goes to `failed.jsonl`, and the night publishes nothing
+(accuracy-dashboard orchestrator/ingest/CONTRACT.md "Failed points", COV-8; `refused_faults` and
+`PublishRefused` in orchestrator/build_summary_v2.py). The rule, the same in the
+blis-vllm-upgrade skill: every modelled field that a measured run or the catalog recipe sets gets
+its entries in that repo's orchestrator/ingest/settings.py before the catalog entry lands: a
+`LOCATIONS` entry, a `VLLM_BLOCK_MOVES` move if vLLM nests the field in a config block, and a
+`MODELLED_ONLY` entry so releases that don't model it still score. A new model has no measured run
+yet, so add a `test_locations.py` case for each recipe field. File only fields that nothing sets.
+Prove it by scoring the same logs before and after. accuracy-dashboard#232 lists recipe fields
+that still need placing (the Ergo recipe sets 4 of its 5).
 
 **Done when:** `blis schema`/`blis fields` validate the scenario and a trial
 `blis run` executes cleanly for each target hardware+network combo. A refusal citing an open
