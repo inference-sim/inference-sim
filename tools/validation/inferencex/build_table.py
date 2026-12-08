@@ -3,7 +3,8 @@
 Reads the inventory ($IX_INVENTORY), maps each run's image/version to a vLLM ref (release tag,
 main commit, or the merge base of a fork commit), and evaluates each behaviour at that ref
 from source (git show for local refs, the GitHub contents API for fork-only commits). Every
-value carries file:line citations at the ref and a function-limited comparison with v0.31.0.
+value carries file:line citations at the ref and a function-limited comparison with the vLLM
+commit BLIS models (BASE, the pin in engines/vllm/internal/upstream/upstream.go).
 
 Usage: uv run --no-project python -I build_table.py   (writes $IX_BEHAVIOUR; needs $IX_VLLM_REPO)
 """
@@ -21,7 +22,8 @@ import paths as PX  # noqa: E402
 
 VLLM = str(PX.VLLM_REPO)
 GH = "vllm-project/vllm"
-BASE = "v0.31.0"
+# The vLLM commit BLIS models: engines/vllm/internal/upstream/upstream.go Commit.
+BASE = "3b3ffc977c2acdaebfd3b02ac61ad88584266408"
 RELEASES = [
     "v0.10.1", "v0.10.2", "v0.11.0", "v0.11.1", "v0.11.2", "v0.12.0", "v0.13.0", "v0.14.0",
     "v0.15.1", "v0.16.0", "v0.17.0", "v0.18.0", "v0.19.0", "v0.19.1", "v0.20.0", "v0.20.1",
@@ -179,8 +181,22 @@ def frozenset_after(src, path, name):
     return sorted(re.findall(r'"([A-Za-z0-9_]+)"', m.group(1))) if m else None
 
 
+V1_REMOVED = r"Model Runner V1 has been removed"
+
+
+def v1_removed(src):
+    """(line, text) of the start-up check that refuses the removed V1 runner, or None."""
+    return src.find("vllm/platforms/interface.py", V1_REMOVED)
+
+
 def b_runner(src):
     envs = src.find("vllm/envs.py", r"^\s+VLLM_USE_V2_MODEL_RUNNER: ")
+    gone = v1_removed(src)
+    if not envs and gone:
+        return {"value": "V2 only (Model Runner V1 removed; VLLM_USE_V2_MODEL_RUNNER other than 1 is refused)",
+                "citation": [f"vllm/platforms/interface.py:{gone[0]}@{src.label()}"],
+                "anchor": ("vllm/platforms/interface.py", V1_REMOVED),
+                "dsv4_cuda": "V2", "dsv4_rocm": "V2", "dsv41_cuda": "V2", "dsv41_rocm": "V2"}
     if not envs:
         return {"value": "V1 only (no V2 model runner)", "citation": ["vllm/envs.py (no VLLM_USE_V2_MODEL_RUNNER)"],
                 "anchor": None, "dsv4_cuda": "V1", "dsv4_rocm": "V1", "dsv41_cuda": "V1", "dsv41_rocm": "V1"}
@@ -378,6 +394,12 @@ def b_block_drop(src):
     p = spec_path(src)
     text = src.get(p)
     m = re.search(r"def use_eagle\(self\) -> bool:.*?return self\.method in \((.*?)\)", text, re.S)
+    if not m and "disable_eagle_block_drop" not in text:
+        sch = src.find("vllm/v1/core/sched/scheduler.py", r"No-op for eagle-family drafters")
+        return {"value": "absent: no trailing prefix-cache block drop for any method (lookahead block hashes)",
+                "citation": [f"{p} (no use_eagle, no disable_eagle_block_drop)"]
+                + ([f"vllm/v1/core/sched/scheduler.py:{sch[0]}@{src.label()}"] if sch else []),
+                "anchor": None}
     methods = sorted(re.findall(r'"(\w+)"', m.group(1)))
     hit = src.find(p, r"def use_eagle\(self\) -> bool")
     cites = [f"{p}:{hit[0]}@{src.label()}"]
@@ -398,6 +420,11 @@ def b_nspec(src):
     p = spec_path(src)
     h = src.find(p, r"self.num_speculative_tokens = n_predict")
     val = "None -> draft hf_config n_predict (MTP: num_nextn_predict_layers)"
+    if not h:
+        sc = "vllm/v1/worker/gpu/spec_decode/speculator_config.py"
+        h = src.find(sc, r"spec.num_speculative_tokens = n_predict")
+        return {"value": val + " (speculator config class resolve_num_speculative_tokens)",
+                "citation": [f"{sc}:{h[0]}@{src.label()}"], "anchor": (sc, r"spec.num_speculative_tokens = n_predict")}
     cites = [f"{p}:{h[0]}@{src.label()}"]
     d = src.find(p, r"self.num_speculative_tokens = block_size")
     if d:
@@ -423,6 +450,11 @@ def b_sample(src):
 def b_padded(src):
     p = spec_path(src)
     h = src.find(p, r"disable_padded_drafter_batch: bool = ")
+    gone = v1_removed(src)
+    if not h and gone:
+        return {"value": "removed with Model Runner V1: the V2 runner's drafter batch, no option",
+                "citation": [f"{p} (no disable_padded_drafter_batch)",
+                             f"vllm/platforms/interface.py:{gone[0]}@{src.label()}"], "anchor": None}
     if not h:
         return {"value": "absent: no padded drafter batch (introduced v0.11.0, #24539)",
                 "citation": [f"{p} (no disable_padded_drafter_batch)"], "anchor": None}
@@ -461,7 +493,8 @@ def b_block_prefix(src):
     upd = src.find(ip, r"def update_block_size_for_backend")
     dflt = src.find(cp, r"DEFAULT_BLOCK_SIZE: ClassVar\[int\] = ")
     if upd:
-        bs = ("16 (CacheConfig.DEFAULT_BLOCK_SIZE) then the attention backend's preferred size"
+        n = re.search(r"= (\d+)", dflt[1]).group(1) if dflt else "16"
+        bs = (f"{n} (CacheConfig.DEFAULT_BLOCK_SIZE) then the attention backend's preferred size"
               + (" common to every backend" if pref else ""))
         cites += [c for c in [dflt and f"{cp}:{dflt[0]}@{src.label()}", f"{ip}:{upd[0]}@{src.label()}",
                               pref and f"{ip}:{pref[0]}@{src.label()}"] if c]
@@ -487,6 +520,15 @@ def b_block_prefix(src):
 
 def b_gmu(src):
     h = src.find("vllm/config/cache.py", r"gpu_memory_utilization: float = ")
+    if not h:
+        cp = "vllm/config/cache.py"
+        d = src.find(cp, r"DEFAULT_GPU_MEMORY_UTILIZATION: ClassVar\[float\] = ")
+        r = src.find(cp, r"def resolved_gpu_memory_utilization")
+        v = re.search(r"(0\.\d+)", d[1]).group(1)
+        ext = r and "enable_extensible_kv_cache" in enclosing_block(src.get(cp), r[0])[0]
+        return {"value": f"None -> {v}" + ("; 1.0 with the extensible KV cache" if ext else ""),
+                "citation": [f"{cp}:{d[0]}@{src.label()}"] + ([f"{cp}:{r[0]}@{src.label()}"] if r else []),
+                "anchor": (cp, r"def resolved_gpu_memory_utilization")}
     v = re.search(r"(0\.\d+)", h[1]).group(1)
     return {"value": v, "citation": [f"vllm/config/cache.py:{h[0]}@{src.label()}"],
             "anchor": ("vllm/config/cache.py", r"gpu_memory_utilization: float = ")}
@@ -512,7 +554,7 @@ def evaluate(src, base, base_vals):
             continue
         anchor = r.pop("anchor")
         if base_vals is not None:
-            r["same_as_v0.31.0"] = r["value"] == base_vals[name]["value"]
+            r["same_as_pin"] = r["value"] == base_vals[name]["value"]
             if anchor:
                 r["diff_evidence"] = diff_evidence(src, base, *anchor)
         out[name] = r
@@ -708,6 +750,9 @@ def main():
     fps = fork_points()
     base = Src(BASE)
     base_vals = evaluate(base, base, None)
+    bad = {k: v["error"] for k, v in base_vals.items() if "error" in v}
+    if bad:  # every cell is compared with the pin's, so the pin's must evaluate
+        raise SystemExit(f"behaviour evaluators fail at the pin {BASE}: {bad}")
     merged = collections.OrderedDict()
     for (kind, ident), b in builds.items():
         res = resolve(kind, ident, fps)

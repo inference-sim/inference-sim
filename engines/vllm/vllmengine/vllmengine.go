@@ -1,6 +1,6 @@
 // Original to blis-vllm.
 
-// Package vllmengine is how a simulator gets blis-vllm's vLLM v0.32.0 engine (core/vllm) without
+// Package vllmengine is how a simulator gets blis-vllm's vLLM engine (core/vllm) without
 // naming any of its packages: Register makes Kind "vllm" available in blis-schemas' engine
 // registry, built from nothing but an engine.Spec, and the simulator drives it through
 // engine.Engine.
@@ -24,9 +24,9 @@
 // https://github.com/inference-sim/blis-vllm/issues/90. For that pool the factory:
 //
 //   - prices every step with blis-latency-kernel, the same kernel the compatibility engine's
-//     core/kernelmodel opens, so a 0.32.0 run and a 0.31.0 run of one deployment are priced by
-//     one cost model. The kernel's engine behaviour is vLLM 0.31.0's; it records that as an
-//     assumption for a 0.32.0 scenario, and the engine discloses it (Assumptions);
+//     core/kernelmodel opens. The kernel's lowering encodes the engine behaviour of
+//     blisvllm.BehaviourVersion; where the scenario's release differs it records that as the
+//     engine_version note (core/lowering), and the engine discloses its assumptions (Assumptions);
 //   - sizes the KV cache from the kernel's memory model (core/kernelmodel KVBudget): the
 //     compatibility engine's block count for a model of one full-attention group, and for a
 //     hybrid model the memory left for KV over its widest KV cache group's bytes per block, as
@@ -80,8 +80,8 @@ const (
 )
 
 // Register makes Kind "vllm" available in blis-schemas' engine registry, built as this package's
-// doc comment says. A 0.29.0 or 0.31.0 spec is refused: a simulator runs those releases on the
-// compatibility engine itself. Later calls are no-ops.
+// doc comment says. A spec of any release other than the pin (core/vllm.Version) is refused
+// (core/vllm Factory.New). Later calls are no-ops.
 func Register() { vllm.Register(Factory()) }
 
 // Factory is the production factory Register registers. It is given no Data, so each call it
@@ -99,7 +99,7 @@ type Input struct {
 	Data *load.Data
 }
 
-// New builds a v0.32.0 engine (and refuses other releases, as the registered factory does)
+// New builds the pinned release's engine (and refuses other releases, as the registered factory does)
 // from in, reading in.Data when set.
 func New(in Input) (engine.Engine, error) { return factoryFor(in.Data).New(in.Spec) }
 
@@ -135,6 +135,9 @@ type pool struct {
 	resolved engineconfig.Engine
 	blocks   int64
 	kvBytes  int64
+	// kvPage is the kernel's bytes for one block of every KV layer the pool was sized from
+	// (stagePools.page), 0 for a pool sized without kv_layers.
+	kvPage int64
 	// maxModelLen is the window the pool serves as the kernel resolves it: the stated count, else
 	// the model graph's context window (Settings.MaxModelLen), 0 when neither exists.
 	maxModelLen int
@@ -209,7 +212,7 @@ func open(s engine.Spec, given *load.Data) (pool, error) {
 	if missing := m.V032Pieces(); len(missing) > 0 {
 		// Refused rather than run without the piece: a run that dropped a sliding-window group,
 		// a drafter's lookahead or a rank's wave would still produce numbers.
-		return pool{}, fmt.Errorf("vllmengine: %s needs %s, which blis-vllm's v0.32.0 engine does not build yet",
+		return pool{}, fmt.Errorf("vllmengine: %s needs %s, which this vLLM engine does not build yet",
 			filepath.Base(path), strings.Join(missing, ", "))
 	}
 	// The engine runs vLLM's start-up check over the KV cache groups (core/vllm checkKVLayersFit).
@@ -228,7 +231,7 @@ func open(s engine.Spec, given *load.Data) (pool, error) {
 	if err := refuseDenseLocalCadence(filepath.Base(path), m.Deployment().MoE, par.DP, resolvedInterval(node)); err != nil {
 		return pool{}, err
 	}
-	blocks, kvBytes, err := poolBlocks(m, st)
+	blocks, kvBytes, kvPage, err := poolBlocks(m, st)
 	if err != nil {
 		return pool{}, fmt.Errorf("vllmengine: %s: %w", filepath.Base(path), err)
 	}
@@ -254,7 +257,7 @@ func open(s engine.Spec, given *load.Data) (pool, error) {
 	if err != nil {
 		return pool{}, fmt.Errorf("vllmengine: %s: %w", filepath.Base(path), err)
 	}
-	return pool{model: m, resolved: resolved, blocks: blocks, kvBytes: kvBytes, maxModelLen: st.MaxModelLen, engine: node, pp: max(par.PP, 1), dp: max(par.DP, 1), dcp: max(par.DCP, 1),
+	return pool{model: m, resolved: resolved, blocks: blocks, kvBytes: kvBytes, kvPage: kvPage, maxModelLen: st.MaxModelLen, engine: node, pp: max(par.PP, 1), dp: max(par.DP, 1), dcp: max(par.DCP, 1),
 		externalLB: max(par.DP, 1) > 1 && m.ResolveDPLoadBalancing(par) == deployment.DPLBExternal,
 		role:       m.Role(), connector: poolConnector, offload: off}, nil
 }
@@ -274,13 +277,13 @@ const cpuTier = "cpu_dram"
 // offloadOf maps a deployment's offload block onto the engine block's kv_offload, or refuses what
 // the engine does not model. The OffloadingConnector's kv_connector_extra_config is its CPU tier:
 // cpu_bytes_to_use is the tier's bytes, the engine's, which vLLM divides among its workers'
-// copies (vllm/v1/kv_offload/cpu/spec.py:107-125@4ba787ec), as the compatibility engine reads the
-// same tier (core/build KVOffloadBlockFromDeployment), so one deployment's 0.31.0 and 0.32.0
-// runs hold one CPU tier. eviction_policy and spec_name pass through, and blocks_per_chunk comes from the connector options. What vLLM derives at start-up
+// copies, and for the replicated layout among its hosts' shared rows
+// (vllm/v1/kv_offload/cpu/spec.py:179-211@3b3ffc97), as core/build KVOffloadBlockFromDeployment
+// reads the same tier. eviction_policy and spec_name pass through, and blocks_per_chunk comes from the connector options. What vLLM derives at start-up
 // the kernel states: one worker's KV bytes for one GPU block over the offloaded groups
-// (worker_kv_bytes_per_block, offloading/config.py:174-189), the engine's world size (num_workers,
-// offloading/scheduler.py:313) and how many workers' copies of a block the tier holds
-// (OffloadCopies: one for the replicated latent layout, offloading/config.py:196-209).
+// (worker_kv_bytes_per_block, offloading/config.py:160-186@3b3ffc97), the engine's world size
+// and how many workers' copies of a block the tier holds (OffloadCopies: one for the replicated
+// latent layout, offloading/config.py:187-198@3b3ffc97).
 // The tier's bytes are not reduced by the host memory the model holds (DeepSeek-V4.1's engram
 // tables), and the engram's PCIe reads are not charged: a documented deviation, issue 1924.
 func offloadOf(m *kernelmodel.Model, o *deployment.Offload) (*yaml.Node, error) {
@@ -288,7 +291,7 @@ func offloadOf(m *kernelmodel.Model, o *deployment.Offload) (*yaml.Node, error) 
 		return nil, nil
 	}
 	if o.Connector != "" && o.Connector != "OffloadingConnector" {
-		return nil, fmt.Errorf("offload.connector %q is not built by the v0.32.0 engine, which runs vLLM's "+
+		return nil, fmt.Errorf("offload.connector %q is not built by this vLLM engine, which runs vLLM's "+
 			"OffloadingConnector (%s)", o.Connector, offloadIssue)
 	}
 	if o.PrefetchDepth != 0 {
@@ -314,7 +317,7 @@ func offloadOf(m *kernelmodel.Model, o *deployment.Offload) (*yaml.Node, error) 
 	}
 	if cpu <= 0 {
 		return nil, fmt.Errorf("offload states no %s tier: the OffloadingConnector's tier is host DRAM "+
-			"(cpu_bytes_to_use, required by vLLM, cpu/spec.py:101-105@4ba787ec)", cpuTier)
+			"(cpu_bytes_to_use, required by vLLM, cpu/spec.py:174-178@3b3ffc97)", cpuTier)
 	}
 	opts, err := engineconfig.DecodeConnectorOptions(o.ConnectorOptions)
 	if err != nil {
@@ -358,6 +361,9 @@ func offloadOf(m *kernelmodel.Model, o *deployment.Offload) (*yaml.Node, error) 
 		"workers":         m.WorldSize(),
 		"mla":             m.UsesMLA(),
 		"copies":          m.OffloadCopies(),
+		// A GPU's device runtime maps the CPU tier as the shared region (CUDA's capabilities,
+		// vllm/v1/kv_offload/cpu/platforms/cuda.py:171@3b3ffc97), which page-aligns each rank's slot.
+		"shared_region": true,
 	}
 	if o.Spec != "" {
 		c["spec"] = o.Spec
@@ -388,14 +394,14 @@ var objectStores = map[string]bool{"s3": true}
 // moves both ways (its offload_tier_<device>_* coefficients), as core/build refuses an unpriced
 // tier. The tier's bytes are the device's capacity, which neither tier bounds: neither evicts, and a
 // block file or object is present until something outside vLLM removes it
-// (vllm/v1/kv_offload/tiering/fs/manager.py:86-104, obj/manager.py@4ba787ec).
+// (vllm/v1/kv_offload/tiering/fs/manager.py:62-79@3b3ffc97, obj/manager.py@3b3ffc97).
 //
 // On a file system it is the fs tier. The deployment states no root_dir: the tier's files are under
 // one named by the device, and which engines share them is the simulator's (core/vllm.TierStorage).
 //
-// On an object store it is the obj tier (obj/manager.py:106-117@4ba787ec), in a bucket named by the
+// On an object store it is the obj tier (ObjTierManager, vllm/v1/kv_offload/tiering/obj/manager.py:134-145@3b3ffc97), in a bucket named by the
 // device, which the simulator shares between engines as it shares an fs tier's files
-// (core/vllm.TierBuckets). ObjStoreConfig requires an endpoint_override (obj/config.py:19); a
+// (core/vllm.TierBuckets). ObjStoreConfig requires an endpoint_override (tiering/obj/config.py:43@3b3ffc97); a
 // simulated bucket is reached at no address, so the engine is given the device's name as one, a
 // value no simulated outcome depends on.
 func deviceTierOf(m *kernelmodel.Model, i int, t deployment.Tier) (map[string]any, error) {
@@ -419,12 +425,13 @@ func deviceTierOf(m *kernelmodel.Model, i int, t deployment.Tier) (map[string]an
 
 // offloadBytesPerBlock is one worker's KV bytes for one GPU block: the kernel's per-block KV bytes
 // for a model of one full-attention group, and the pool's widest KV cache group's bytes for a
-// hybrid model, as vLLM's KV tensor holds them (poolBlocks). Under pipeline parallelism it is
-// pipeline rank 0's, not the binding stage's: the scheduler's KV cache config, which its
-// OffloadingConnector sizes the CPU tier from (worker_kv_bytes_per_block, offloading/config.py:
-// 137-147), is a copy of worker 0's (generate_scheduler_kv_cache_config, vllm/v1/core/
-// kv_cache_utils.py:1109; vllm/v1/engine/core.py:334@4ba787ec), whose KV tensor is the shared
-// block count times rank 0's own bytes a block (get_kv_cache_configs step 5, :2807-2818).
+// hybrid model, as vLLM's KV tensor holds them (poolBlocks). Under pipeline parallelism it is the
+// largest of the stages' bytes a block, not rank 0's nor the binding stage's: the engine core
+// gives every KV cache config, the scheduler's included, each stage's pool bytes a block read off
+// its first worker (get_pipeline_stages, vllm/v1/core/kv_cache_planning.py:1336-1352@3b3ffc97; set at
+// vllm/v1/engine/core.py:401-408@3b3ffc97), and the OffloadingConnector sizes CPU chunks by the
+// stage with the largest blocks "so their chunk counts and row layouts match"
+// (worker_kv_bytes_per_block, offloading/config.py:160-177@3b3ffc97; vLLM b6fc215006, #69348).
 func offloadBytesPerBlock(m *kernelmodel.Model) (int64, error) {
 	runs, err := m.KVLayers()
 	if err != nil {
@@ -438,11 +445,15 @@ func offloadBytesPerBlock(m *kernelmodel.Model) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	if p.perBlock[0] <= 0 {
-		return 0, fmt.Errorf("vllmengine: pipeline rank 0 holds no KV layer, so vLLM's scheduler sizes no CPU tier " +
-			"(worker_kv_bytes_per_block 0, offloading/config.py:175-190@4ba787ec)")
+	var most int64
+	for _, b := range p.perBlock {
+		most = max(most, b)
 	}
-	return p.perBlock[0], nil
+	if most <= 0 {
+		return 0, fmt.Errorf("vllmengine: no pipeline stage holds a KV layer, so vLLM's scheduler sizes no CPU tier " +
+			"(worker_kv_bytes_per_block 0, offloading/config.py:160-177@3b3ffc97)")
+	}
+	return most, nil
 }
 
 // offloadGroupBytes is, for each pipeline rank and each of the scheduler's KV cache groups, the
@@ -482,7 +493,7 @@ type stagePools struct {
 // stagePoolsOf sizes a pool over its KV cache groups. vLLM forms the groups once over every
 // layer (get_kv_cache_groups) and sizes each worker's pool from its own memory over the groups
 // projected onto its layers (_project_kv_cache_groups_to_worker), keeping the smallest
-// (get_kv_cache_configs, vllm/v1/core/kv_cache_utils.py:2486-2528, 2595-2603, 2650-2680@5df63a72).
+// (get_kv_cache_configs, vllm/v1/core/kv_cache_planning.py:1398-1401, 1449-1481@3b3ffc97).
 // A rank's memory is the kernel's for that rank (kernelmodel StageBudgets): its own budget less
 // its own fixed occupancy. The layers' element bytes come from the kernel's bytes for one block of
 // every KV layer (KVLayerPageBytes), window layers included, not from SequenceVariableBytes,
@@ -521,11 +532,12 @@ func stagePoolsOf(m *kernelmodel.Model, runs []kernelmodel.KVLayerRun) (stagePoo
 		return stagePools{}, err
 	}
 	// Every stage's span of the model's layers, in model order. The kernel's page bytes are the
-	// binding rank's; every layer is at one cache dtype, so its bytes over that rank's elements
-	// is the bytes an element, which sizes the whole model's block of every layer.
+	// binding rank's; they size the whole model's block of every layer (vllm.KVModelPageBytes),
+	// the layers stating their own dtype at their own width.
 	spans := make([][2]int, pp)
 	avail := make([]int64, pp)
-	at, bindElems := 0, int64(0)
+	at, bind := 0, -1
+	stageRuns := make([][]kernelmodel.KVLayerRun, pp)
 	for s := range pp {
 		stage, err := m.KVLayersOfStage(s)
 		if err != nil {
@@ -535,21 +547,28 @@ func stagePoolsOf(m *kernelmodel.Model, runs []kernelmodel.KVLayerRun) (stagePoo
 		for _, r := range stage {
 			n += r.Count
 		}
-		spans[s] = [2]int{at, at + n}
+		spans[s], stageRuns[s] = [2]int{at, at + n}, stage
 		at += n
 		avail[s] = budgets[s].AllocatableBytes
-		if budgets[s].PageBytes == page && bindElems == 0 {
-			bindElems = kvElems(stage)
+		if budgets[s].PageBytes == page && bind < 0 && kvElems(stage) > 0 {
+			bind = s
 		}
 	}
 	whole := 0
 	for _, r := range runs {
 		whole += r.Count
 	}
-	if at != whole || bindElems == 0 {
+	if at != whole || bind < 0 {
 		return stagePools{}, fmt.Errorf("vllmengine: the pipeline stages hold %d KV layers of the model's %d", at, whole)
 	}
-	modelPage := page * kvElems(runs) / bindElems
+	// With every layer at one cache dtype, the binding rank's bytes over its elements is the bytes
+	// an element; a layer stating its own dtype is counted at its own width.
+	modelPage := page * kvElems(runs) / kvElems(stageRuns[bind])
+	if vllm.StatesElemBytes(vllmRuns(runs)) {
+		if modelPage, err = vllm.KVModelPageBytes(vllmRuns(runs), spans[bind], e.BlockSize, page); err != nil {
+			return stagePools{}, err
+		}
+	}
 	per, err := vllm.KVStagePoolBytesPerBlock(vllmRuns(runs), spans, disable, e.BlockSize, modelPage)
 	if err != nil {
 		return stagePools{}, err
@@ -562,10 +581,10 @@ func stagePoolsOf(m *kernelmodel.Model, runs []kernelmodel.KVLayerRun) (stagePoo
 }
 
 // poolBlocks is the KV pool's block count. vLLM sizes the pool over its KV cache groups: the
-// memory left for KV over the widest group's bytes per block (get_kv_cache_config_from_groups,
-// vllm/v1/core/kv_cache_planning.py:669-675@0fda86a3), because every group draws its blocks from
-// one shared pool. A model of one full-attention group is the compatibility engine's count, the
-// kernel's allocatable bytes over its bytes for one block of every layer; a hybrid model's
+// memory left for KV over the widest group's bytes per block (get_kv_cache_configs over
+// _pool_bytes_per_block_from_builder, vllm/v1/core/kv_cache_planning.py:436-454, 1455-1460@3b3ffc97),
+// because every group draws its blocks from one shared pool. A model of one full-attention group
+// is the kernel's allocatable bytes over its bytes for one block of every layer; a hybrid model's
 // groups each hold a share of the layers, so its pool holds more blocks than that
 // (gpt-oss-120b's two groups of 18 layers, twice as many).
 //
@@ -575,16 +594,16 @@ func stagePoolsOf(m *kernelmodel.Model, runs []kernelmodel.KVLayerRun) (stagePoo
 // Under pipeline parallelism each stage's rank sizes its own pool from its own memory over the
 // model's groups projected onto its layers, and the engine keeps the smallest (stagePoolsOf);
 // the memory returned is the binding rank's.
-func poolBlocks(m *kernelmodel.Model, st kernelmodel.Settings) (int64, int64, error) {
+func poolBlocks(m *kernelmodel.Model, st kernelmodel.Settings) (int64, int64, int64, error) {
 	runs, err := m.KVLayers()
 	if err != nil || len(runs) == 0 {
-		return st.KVBlocks, 0, err
+		return st.KVBlocks, 0, 0, err
 	}
 	p, err := stagePoolsOf(m, runs)
 	if err != nil {
-		return 0, 0, err
+		return 0, 0, 0, err
 	}
-	return p.blocks, p.avail[p.binding], nil
+	return p.blocks, p.avail[p.binding], p.page, nil
 }
 
 // kvElems is the KV elements one token of these layers holds: what scales a block's bytes
@@ -661,23 +680,40 @@ func (p pool) complete(given yaml.Node) yaml.Node {
 	if p.model.HasRecurrentLayers() {
 		// A hybrid model's block size is vLLM's aligned one even over a stated size: the platform
 		// raises the attention block until its page covers the recurrent state's
-		// (update_block_size_for_backend, vllm/platforms/interface.py:759-800@4ba787ec), which
+		// (update_block_size_for_backend, vllm/platforms/interface.py:806-847@3b3ffc97), which
 		// resolved.BlockSize holds as the larger of that and the stated size.
 		deleteKey(&block, "block_size")
 	}
 	setIfAbsent(&block, "block_size", fmt.Sprint(p.resolved.BlockSize))
 	setIfAbsent(&block, "max_num_seqs", fmt.Sprint(p.resolved.MaxNumSeqs))
 	setIfAbsent(&block, "max_num_batched_tokens", fmt.Sprint(p.resolved.MaxNumBatchedTokens))
+	_, statedBlocks := mapGet(&block, "num_gpu_blocks")
 	setIfAbsent(&block, "num_gpu_blocks", fmt.Sprint(p.blocks))
+	if !statedBlocks && p.kvBytes > 0 && p.kvPage > 0 && p.resolved.DraftKVPool {
+		// --draft-kv-pool (build pr-72024), as the block decodes (any spelling YAML reads as true):
+		// the shared pool is re-planned in the memory the drafter's pool leaves (core/vllm
+		// draftPool), from the same page the blocks above were cut from.
+		setIfAbsent(&block, "kv_page_bytes", fmt.Sprint(p.kvPage))
+	}
 	if p.maxModelLen > 0 {
 		// An unstated window is the model's own: vLLM derives it from the model configuration
 		// (vllm/config/model.py _get_and_verify_max_len), which the graph states as its context
 		// window. A stated count, and a stated auto, are never replaced.
 		setIfAbsent(&block, "max_model_len", fmt.Sprint(p.maxModelLen))
 	}
-	if p.kvBytes > 0 {
-		// The memory the pool's blocks were sized from, for vLLM's start-up check's message.
+	if p.kvBytes > 0 && (!statedBlocks || !p.resolved.DraftKVPool) {
+		// The memory the pool's blocks were sized from, for vLLM's start-up check's message. A
+		// caller's own num_gpu_blocks beside --draft-kv-pool is the shared pool's as stated
+		// (num_gpu_blocks_override), which no memory figure re-plans (core/vllm draftPool).
 		setIfAbsent(&block, "kv_available_bytes", fmt.Sprint(p.kvBytes))
+	}
+	if p.model != nil {
+		// What the start-up check's messages read (kernelmodel KVMemoryHint).
+		h := p.model.KVMemoryHint()
+		if h.Extensible {
+			setIfAbsent(&block, "kv_extensible", "true")
+		}
+		setIfAbsent(&block, "kv_memory_utilization", fmt.Sprint(h.Utilization))
 	}
 	setIfAbsent(&block, "pipeline_parallel_size", fmt.Sprint(p.pp))
 	if p.dcp > 1 {
@@ -699,15 +735,17 @@ func (p pool) complete(given yaml.Node) yaml.Node {
 		// The model runs vLLM's Mamba hook, which resolves mamba_cache_mode (core/vllm checkMambaCache).
 		setIfAbsent(&block, "mamba_model", "true")
 	}
-	runner, _ := p.model.ModelRunner()
-	setIfAbsent(&block, "use_v2_model_runner", fmt.Sprint(runner == "v2"))
+	// No runner is stated: Model Runner V1 is removed and V2 is the only runner (aac1b2a4f3).
 	if n := p.model.MTPDraftLayers(); n > 0 {
-		// An MTP drafter's prefill lookahead turns on its checkpoint's layer count
-		// (vllm/config/vllm.py:655-675@4ba787ec), which the catalog's model graph holds.
+		// An MTP drafter's prefill lookahead turns on its module count, n_predict, which vLLM's MTP
+		// config conversions take from the checkpoint's num_nextn_predict_layers: the
+		// MultiModuleMTPSpeculatorConfig's num_speculative_tokens, else the one token a hidden-state
+		// drafter reads (vllm/config/vllm.py:733-748; vllm/config/speculative.py:2128-2146@3b3ffc97).
+		// The catalog's model graph holds the layer count.
 		setIfAbsent(&block, "mtp_nextn_predict_layers", fmt.Sprint(n))
 	}
 	// vLLM's P/D deployment over its p2p tier states the OffloadingConnector as its only KV connector
-	// (docs/features/kv_offloading_usage.md "P2P (Including P/D)" at vLLM v0.33.0): the engine runs it
+	// (docs/features/kv_offloading_usage.md:436-553@3b3ffc97, "P2P (Including P/D)"): the engine runs it
 	// as kv_offload, whose p2p tier loads the decode's prompt, so the pool states no kv_transfer.
 	p2pHandoff := p.connector == offloadChild && p.offload != nil
 	if role := kvRoleOf(p.role); role != "" && p.connector != "" && !p2pHandoff {
@@ -733,6 +771,11 @@ func (p pool) complete(given yaml.Node) yaml.Node {
 		}
 		setNodeIfAbsent(&block, "kv_offload", off)
 	}
+	if _, kt := mapGet(&block, "kv_transfer"); kt {
+		// model_config.use_mla, which vLLM's NIXL worker reads for its pipeline-parallel refusals
+		// (base_worker.py:839-848@3b3ffc97; core/vllm Config.UseMLA).
+		setIfAbsent(&block, "use_mla", fmt.Sprint(p.model.UsesMLA()))
+	}
 	if _, kt := mapGet(&block, "kv_transfer"); kt || p.offload != nil {
 		// A pool that can start a transfer states them against its placement and is priced against the plan
 		// built from it (core/vllm Config.Placement; engine.Planned).
@@ -742,7 +785,7 @@ func (p pool) complete(given yaml.Node) yaml.Node {
 	}
 	if runs, err := p.model.KVLayers(); err == nil && len(runs) > 0 {
 		// The model's attention layers by the KV cache spec vLLM builds for each, which the
-		// factory groups as get_kv_cache_groups does (vllm/v1/core/kv_cache_planning.py:1113@4ba787ec).
+		// factory groups as get_kv_cache_groups does (vllm/v1/core/kv_cache_planning.py:943@3b3ffc97).
 		setNodeIfAbsent(&block, "kv_layers", kvLayersNode(runs))
 	}
 	return block
@@ -850,7 +893,7 @@ func (k kernelPricer) TierTransferTime(t engine.Transfer, bytes int64) engine.Du
 // GroupTransferTime implements core/vllm.GroupTransferPricer: an offload job of groupBlocks[g]
 // GPU blocks of each KV cache group moves, on each worker, those blocks' pages of the group's
 // layers on that worker (vLLM's CPU offload worker copies one (block, layer) page at a time,
-// _fill_direct_ops, vllm/v1/kv_offload/cpu/gpu_worker.py:424-445@4ba787ec), and the job ends
+// _fill_direct_ops, vllm/v1/kv_offload/cpu/worker.py:341-375@3b3ffc97), and the job ends
 // when the worker moving the most bytes does. A group of fewer layers than the widest moves
 // fewer bytes a block than the pool's stride.
 func (k kernelPricer) GroupTransferTime(t engine.Transfer, groupBlocks []int) engine.Duration {
@@ -880,8 +923,7 @@ func (k kernelPricer) StageTimes(b engine.Batch) []engine.Duration {
 }
 
 // Assumptions are the kernel's recorded assumptions for this pool, each as "name = value:
-// reason". For a 0.32.0 scenario they include that the kernel prices vLLM 0.31.0's engine
-// behaviour.
+// reason".
 func (k kernelPricer) Assumptions() []string {
 	var out []string
 	for _, a := range k.m.Provenance().Assumptions {
@@ -992,7 +1034,7 @@ const (
 // states pd_transfer.connector: MultiConnector and an offload block: a NIXL child in the pool's
 // kv_role, then the OffloadingConnector as kv_both. The schema does not state the children or their
 // order (the startup warning says so), so llm-d's composition is assumed, NIXL first, the first
-// connector that reports tokens loading them (multi_connector.py:505-527@0fda86a3). A pool that
+// connector that reports tokens loading them (multi_connector.py:527-549@3b3ffc97). A pool that
 // states its own kv_transfer in its engine block states the order itself.
 func multiChildren(role string) *yaml.Node {
 	var n yaml.Node
@@ -1084,9 +1126,10 @@ type (
 const denseLocalCadenceIssue = "https://github.com/inference-sim/inference-sim/issues/2656"
 
 // refuseDenseLocalCadence refuses a dense (non-MoE) model at data_parallel_size above 1 with
-// prefill_schedule_interval above 1. vLLM v0.33.0 reconfigures each rank of such a deployment to
-// data_parallel_size 1, so the rank is not DP-coordinated and its Scheduler applies the interval as
-// its own local cadence (vllm/v1/core/sched/scheduler.py:398-403 at v0.33.0). DPGroup runs the ranks
+// prefill_schedule_interval above 1. vLLM reconfigures each rank of such a deployment to
+// data_parallel_size 1 (reconfigure_for_independent_dp_rank, vllm/v1/engine/core.py:1793-1798@3b3ffc97),
+// so the rank runs a plain EngineCoreProc, not DP-coordinated, and throttles prefills on its own
+// executed-step count (EngineCore._should_throttle_prefills, core.py:706-710@3b3ffc97). DPGroup runs the ranks
 // as one lockstep wave under the engine-core cadence, which is the MoE regime, so running the
 // combination would price a different throttle without saying so.
 func refuseDenseLocalCadence(scenario string, moe bool, dp, interval int) error {
@@ -1094,7 +1137,7 @@ func refuseDenseLocalCadence(scenario string, moe bool, dp, interval int) error 
 		return nil
 	}
 	return fmt.Errorf("vllmengine: %s: dense_dp_local_prefill_cadence: prefill_schedule_interval %d on a dense model at "+
-		"data_parallel_size %d gives each rank vLLM v0.33.0's own local cadence, which the data-parallel group does not "+
+		"data_parallel_size %d gives each rank vLLM's own local cadence, which the data-parallel group does not "+
 		"model (%s)", scenario, interval, dp, denseLocalCadenceIssue)
 }
 

@@ -724,6 +724,13 @@ func (d deployFacts) reduceEngine(w *reducedWorkload) (*reducedAnswer, estimateC
 	}
 	// The engine's own summary of how it schedules this load: closed-form where no cap binds, else
 	// its twin under a closed loop (SIM-30), with the host's delays the run's driver takes.
+	// The engine states the schedules the reduced form does not model (a prefill cadence), for an open
+	// loop as for a closed one: the form is chosen here, before the closed loop's summary is asked.
+	if lim, ok := eng.(engine.ReducedFormLimit); ok {
+		if why := lim.ReducedFormRefusal(); why != "" {
+			return nil, causeOf(gapEngineFormLimit, why)
+		}
+	}
 	abl := ablationsOfEnv()
 	var sum engine.ScheduleSummary
 	if !abl.noSummary && w.open == nil { // an open loop's running set is the form's own (Little's law), not a closed loop's
@@ -732,12 +739,6 @@ func (d deployFacts) reduceEngine(w *reducedWorkload) (*reducedAnswer, estimateC
 			Clients: w.clients, Requests: max(w.requests, 6*w.clients, 48), PromptTokens: w.promptQ, OutputTokens: w.outputQ, Acceptance: alpha,
 			Host: engine.HostDelays{QueueingUs: d.router.GatewayLatencyUs + h.Total().Microseconds() + int64(math.Round(w.preExtra*1e6)),
 				OutputTokenUs: hf.OutputTokenProcessingTime, PostDecodeUs: hf.PostDecodeFixedOverhead + int64(math.Round(w.afterExtra*1e6))}}
-		// The engine states the loads its schedule is not reduced for (a data-parallel group's bursts).
-		if lim, ok := eng.(engine.ReducedFormLimit); ok {
-			if why := lim.ReducedFormRefusal(load); why != "" {
-				return nil, causeOf(gapEngineFormLimit, why)
-			}
-		}
 		sum, err = sim.SummarizeEngine(eng, load)
 		if err != nil {
 			return nil, causeOf(gapEngineUnreadable, "an engine with no schedule summary: "+err.Error())
@@ -1154,7 +1155,10 @@ func (d deployFacts) emitReduced(a *reducedAnswer, ctx emitContext) {
 		n = r.Served
 	}
 	step := r.State.Step
-	e2e := r.TTFTMean + (w.outMean-1)*r.TPOTMean + a.load.CompletionHost // a token every TPOT: a step emits AcceptLen of them
+	// float64(...) rounds the product before the sum, so no platform fuses it into the addition:
+	// arm64 fused it into one FMADDD and amd64 did not, which moved the last bit of e2e_mean_ms
+	// between platforms (design X6).
+	e2e := r.TTFTMean + float64((w.outMean-1)*r.TPOTMean) + a.load.CompletionHost // a token every TPOT: a step emits AcceptLen of them
 	sum := sim.MeasuredSummary{}
 	sum.MeasuredCompletedRequests = n
 	sum.MeasuredWindowS = r.Duration

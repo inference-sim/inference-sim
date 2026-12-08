@@ -20,7 +20,7 @@ type Spec struct {
 	// Kind names the engine model, as its factory registers it.
 	Kind string
 	// UpstreamVersion is the release of the real engine the configuration was written
-	// for, such as "0.32.0". An engine refuses a release it does not model rather than
+	// for, such as "0.35.0". An engine refuses a release it does not model rather than
 	// running it as another; the version is a check, not a selector.
 	UpstreamVersion string
 	// Config is the engine's configuration block, exactly as the document gave it. A

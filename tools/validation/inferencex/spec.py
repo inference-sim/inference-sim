@@ -3,7 +3,7 @@
 Every deployment value comes from the run's own vLLM server log (the InferenceX DB, by the
 inventory's server_log_ids) or, without a log, from the recipe at the run's commit
 (repos/cov/recipe_recon.jsonl). Where both are silent, the value is the default OF THE RUN'S
-OWN vLLM VERSION (IMAGE_DEFAULTS, read with git show <tag>:<file>), never v0.31.0's. Every
+OWN vLLM VERSION (IMAGE_DEFAULTS, read with git show <tag>:<file>), never the pin's. Every
 setting BLIS cannot state is a named MISMATCH, and every resolved default is recorded with its
 source, so a point's provenance shows how each scenario field was decided.
 """
@@ -17,6 +17,10 @@ import sys as _s
 from pathlib import Path
 _s.path.insert(0, str(Path(__file__).resolve().parent))
 import paths as PX  # noqa: E402
+
+# The vLLM commit BLIS models (engines/vllm/internal/upstream/upstream.go Commit and Version).
+PIN = "3b3ffc977c2acdaebfd3b02ac61ad88584266408"
+PIN_VERSION = "0.35.0+3b3ffc977c2a"
 
 # Defaults by vLLM release, each read from the tag (vllm repo, git show <tag>:<path>):
 #   gmu: vllm/config/cache.py gpu_memory_utilization Field default (0.9 through v0.19.1, 0.92 from v0.20.0).
@@ -74,13 +78,14 @@ def _first(pat, text, g=1):
 def log_block_size(text: str) -> str | None:
     """The engine's final cache_config.block_size as the log states it.
 
-    vLLM v0.31.0 Platform.update_block_size_for_backend first picks the backends' common size
-    ("Setting kv cache block size to N for X backend(s)", vllm/platforms/interface.py:693), then a
-    hybrid model raises it so one attention page covers a Mamba/KDA state or a padded higher-precision
-    page ("Setting attention block size to N tokens ...", :809 and :990). Each later line assigns
-    cache_config.block_size again, and in mamba "align" mode mamba_block_size follows it (:996-997),
-    so prefix hits land on that block (single_type_kv_cache_manager.py:1488-1560). The last
-    attention-block line therefore wins; without one, the kv-cache line.
+    vLLM's Platform.update_block_size_for_backend first picks the backends' common size
+    ("Setting kv cache block size to N for X backend(s)", vllm/platforms/interface.py:824@3b3ffc97),
+    then a hybrid model raises it so one attention page covers a Mamba/KDA state or a padded
+    higher-precision page ("Setting attention block size to N tokens ...", :972 and :1216). Each
+    later line assigns cache_config.block_size again, and with prefix caching on mamba_block_size
+    follows it (:1221-1222), so prefix hits land on that block (MambaManager.find_longest_cache_hit,
+    single_type_kv_cache_manager.py:2008-2080@3b3ffc97). The last attention-block line therefore
+    wins; without one, the kv-cache line.
     """
     attn = re.findall(r"Setting attention block size to (\d+) tokens", text)
     return attn[-1] if attn else _first(r"Setting kv cache block size to (\d+)", text)
@@ -368,7 +373,8 @@ def resolve(inv: dict, log: dict | None, recon: dict | None, conc: int, catalog_
         raise Unexpressible(f"cpu_offload_gb={wo} (UVA weight offload) is not modelled")
     if (log or {}).get("quantization") and catalog_models.get("_quant_" + model) is None:
         d["quantization_log"] = log["quantization"]
-    # model runner: BLIS resolves v0.31.0's (V2 unless a feature forces V1); the schema has no field for it
+    # model runner: BLIS models the pin's, V2 only (Model Runner V1 removed,
+    # vllm/platforms/interface.py:1697-1702@3b3ffc97); the schema has no field for it
     d["model_runner_image"] = "v2" if (log or {}).get("v2_runner_log") else dflt["model_runner"]
     apply_build(d, mism, inv.get("engine_image"), ver, model, spec_method, bool((log or {}).get("cudagraph_mode")))
     d["engine"] = eng
@@ -378,15 +384,22 @@ def resolve(inv: dict, log: dict | None, recon: dict | None, conc: int, catalog_
     if log is None:
         mism.append(_mm("server log", "absent", f"config from recipe {recon.get('_provenance') if recon else '?'}; "
                         "the logged KV pool and resolved defaults are unavailable", False))
-    if ver and vtuple(ver) != (0, 31, 0):
+    if ver and not runs_pin(ver):
         mism.append(_mm("vLLM engine", f"v{ver} ({inv.get('engine_image')})",
-                        "BLIS kernel prices vLLM v0.31.0 mechanism; version-specific defaults stated above", False))
+                        f"BLIS kernel prices vLLM {PIN[:8]} (the pin) mechanism; version-specific defaults "
+                        "stated above", False))
     return d
 
 
+def runs_pin(ver: str) -> bool:
+    """Whether a run's logged vLLM version is the pin's build (its version or a +g<sha> of the pin)."""
+    m = re.search(r"\+g?([0-9a-f]{7,40})", ver or "")
+    return ver == PIN_VERSION or bool(m and PIN.startswith(m.group(1)))
+
+
 BEHAVIOUR_TABLE = str(PX.BEHAVIOUR)
-# Cells blis-schemas d48d263 cannot state (IMAGE_RESOLUTION.md "Schema gaps"): a cell that differs from v0.31.0 is a
-# named MISMATCH on the point, never silently v0.31.0's behaviour.
+# Cells blis-schemas d48d263 cannot state (IMAGE_RESOLUTION.md "Schema gaps"): a cell that differs from the pin's is a
+# named MISMATCH on the point, never silently the pin's behaviour. build_table.py compares every cell with the pin.
 UNSTATEABLE = {"model_runner": "model runner V1/V2 (VLLM_USE_V2_MODEL_RUNNER)",
                "eagle_block_drop": "EAGLE/MTP/DSpark last-block drop (disable_eagle_block_drop)",
                "sample_methods": "draft/rejection sample methods", "padded_drafter_batch": "padded drafter batch"}
@@ -398,6 +411,10 @@ def build_for(image: str | None, ver: str | None):
     global _BT
     if _BT is None:
         d = __import__("json").load(open(BEHAVIOUR_TABLE))
+        base = (d.get("baseline") or {}).get("ref")
+        if base != PIN:
+            raise SystemExit(f"{BEHAVIOUR_TABLE} compares builds with {base}, not the pin {PIN}: "
+                             "rebuild it with build_table.py")
         _BT = {"by_image": {}, "by_build": {}}
         for b in d["builds"]:
             _BT["by_build"][b["build"]] = b
@@ -432,7 +449,7 @@ def apply_build(d: dict, mism: list, image, ver, model, spec_method, log_has_cgm
     d["build"]["citations"] = cite
     for k, label in UNSTATEABLE.items():
         c = beh.get(k)
-        if not c or c.get("same_as_v0.31.0"):
+        if not c or c.get("same_as_pin"):
             continue
         if k in ("eagle_block_drop", "sample_methods", "padded_drafter_batch") and not spec_method:
             continue
@@ -441,9 +458,9 @@ def apply_build(d: dict, mism: list, image, ver, model, spec_method, log_has_cgm
             if key and c.get(key) == "V2":
                 continue
         mism.append(_mm(label, f"{c['value'][:160]} ({', '.join(c.get('citation', [])[:2])})",
-                        "not stateable in blis-schemas d48d263: BLIS applies v0.31.0's behaviour", False))
+                        "not stateable in blis-schemas d48d263: BLIS applies the pin's behaviour", False))
     cg = beh.get("cudagraph_mode", {})
-    if not log_has_cgmode and cg and not cg.get("same_as_v0.31.0") and "breakable" in cg.get("value", "") \
+    if not log_has_cgmode and cg and not cg.get("same_as_pin") and "breakable" in cg.get("value", "") \
             and model in ("deepseek-v4-pro", "deepseek-v4.1-flash"):
         mism.append(_mm("breakable CUDA graphs / optimization_level", cg["value"][:160],
                         "not stateable; cudagraph_mode stated from the log where printed", False))
@@ -459,7 +476,7 @@ VLLM_REPO = str(PX.VLLM_REPO)
 def unstated_scheduler_args(nd: dict, recon: dict | None, mism: list, d: dict) -> None:
     """Run args that change scheduling or client-visible streaming but have no blis-schemas field. Each is a
     named MISMATCH, never silently dropped. stream_interval > 1 also sets d["stream_interval"]: vLLM then sends
-    one chunk per stream_interval tokens (vllm/v1/engine/output_processor.py:315-327@v0.31.0), so vllm bench's
+    one chunk per stream_interval tokens (vllm/v1/engine/output_processor.py:406-418@3b3ffc97), so vllm bench's
     pooled per-chunk ITL is a gap of ~stream_interval tokens, which BLIS's per-step ITL is not."""
     rc = recon or {}
     si = nd.get("stream_interval") or rc.get("stream-interval")
@@ -471,7 +488,7 @@ def unstated_scheduler_args(nd: dict, recon: dict | None, mism: list, d: dict) -
     psi = nd.get("prefill_schedule_interval") or rc.get("prefill-schedule-interval")
     if psi and int(psi) > 1:
         mism.append(_mm("prefill_schedule_interval", f"waiting prefills admitted every {psi} steps",
-                        "every step (no schema field)", False, "vllm/config/scheduler.py:204@v0.31.0"))
+                        "every step (no schema field)", False, "vllm/config/scheduler.py:244@3b3ffc97"))
     asc = nd.get("api_server_count") or rc.get("api-server-count")
     if asc and int(asc) > 1:
         mism.append(_mm("api_server_count", f"{asc} API server processes", "one frontend (no schema field)", False))

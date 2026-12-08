@@ -128,9 +128,18 @@ func (c *CacheReplay) AdmitScheduled(id string, keys []int64, promptTokens, firs
 		c.Refused++
 		return 0, fmt.Errorf("sched: request %s: %w", id, ErrNoRoom)
 	}
+	c.releaseCheckpoints()
 	q.computed = numComputed + first
 	c.reqs[id] = q
 	return numComputed, nil
+}
+
+// releaseCheckpoints frees the step's detached Mamba prefill checkpoints, as schedule() does once
+// the step is built (scheduler.py:1843-1854@3b3ffc97; no step is in flight here).
+func (c *CacheReplay) releaseCheckpoints() {
+	if ckpts := c.s.KV.TakeMambaPrefillCheckpoints(); len(ckpts) > 0 {
+		c.s.KV.Pool.Free(ckpts)
+	}
 }
 
 // chunk is the most tokens one step computes for a request.
@@ -157,6 +166,7 @@ func (c *CacheReplay) advance(id string, q *vllmReplayReq, target, numTokens int
 			c.Refused++
 			return nil
 		}
+		c.releaseCheckpoints()
 		q.computed += n
 	}
 	return nil
@@ -178,7 +188,11 @@ func (c *CacheReplay) Finish(id string, seqTokens int) error {
 	if err := c.Decode(id, seqTokens); err != nil {
 		return err
 	}
-	c.s.KV.Free(id)
+	q := c.reqs[id]
+	// The request finished normally: its blocks are freed with what cache_blocks_on_free reads
+	// (single_type_kv_cache_manager.py:2658-2688@3b3ffc97).
+	c.s.KV.FreeRequest(id, kv.FreeInfo{NumComputed: seqTokens, Hashes: c.hashesUpTo(q, max(seqTokens+1, q.prompt)), Finished: true,
+		Run: kv.StoredRun{NumPromptTokens: q.prompt, SharedPrefixBoundary: q.boundary}})
 	delete(c.reqs, id)
 	return nil
 }
@@ -186,4 +200,4 @@ func (c *CacheReplay) Finish(id string, seqTokens int) error {
 // Running is the requests the replay holds, and KVUsage the share of the KV pool's blocks in use:
 // what a rank publishes to a data-parallel coordinator.
 func (c *CacheReplay) Running() int     { return len(c.reqs) }
-func (c *CacheReplay) KVUsage() float64 { return c.s.KV.Pool.Usage() }
+func (c *CacheReplay) KVUsage() float64 { return c.s.KV.Usage() }

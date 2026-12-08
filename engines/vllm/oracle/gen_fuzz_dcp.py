@@ -5,8 +5,8 @@
 Each seed gives a scenario for oracle/run_scheduler.py on the configuration-only checkpoint
 oracle/models/dcp-mqa-16: a decode context parallel size of 2, 8 or 16, a tensor parallel size
 that is a multiple of it (vLLM requires tensor_parallel_size % decode_context_parallel_size == 0,
-vllm/config/parallel.py:593-600@4ba787ec) of at most 16 (the checkpoint's heads), a block size of 1
-to 8 tokens with a context-parallel interleave that divides it (vllm/config/vllm.py:3404-3412), a
+vllm/config/parallel.py:766-772@3b3ffc97) of at most 16 (the checkpoint's heads), a block size of 1
+to 8 tokens with a context-parallel interleave that divides it (VllmConfig.validate_block_size, vllm/config/vllm.py:3842-3871@3b3ffc97), a
 scheduler configuration as oracle/gen_fuzz.py draws it, and a request stream whose shared prefixes
 straddle the block span block_size x dcp, where a prefix-cache hit lands (a hit is whole spans).
 The pool is sized in spans, between "the largest request fits alone" and "everything fits", so some
@@ -14,7 +14,8 @@ seeds preempt. The same seed always gives the same scenario, from Python's rando
 
 `--startup` gives the start-up check scenarios: one max_model_len and a KV memory at, and one page
 short of, what vLLM's own check needs once the length is divided by the DCP size
-(vllm/v1/kv_cache_interface.py: FullAttentionSpec.max_memory_usage_bytes@4ba787ec).
+(KVCacheLayerConfig.max_memory_usage_bytes, vllm/v1/kv_cache_interface.py:786-793@3b3ffc97, and
+SingleTypeKVCacheManager.max_allocated_blocks_per_request, vllm/v1/core/single_type_kv_cache_manager.py:122-142@3b3ffc97).
 
 Usage: python -I oracle/gen_fuzz_dcp.py <out dir> <first seed> <count>
        python -I oracle/gen_fuzz_dcp.py --startup <out dir>
@@ -97,12 +98,12 @@ def scenario(seed: int) -> dict:
 def multi(seed: int) -> dict:
     """A scenario of two full-attention KV cache groups of different spec types and block sizes: a
     model's full-attention layers beside a compressed MLA cache of its own block size (the
-    MLAAttentionSpec of DeepSeek V4's attention, vllm/models/deepseek_v4/attention.py:856-925). The
+    MLAAttentionSpec of DeepSeek V4's attention, vllm/models/deepseek_v4/attention.py:822-888@3b3ffc97). The
     block size of the MLA run is twice the engine's; its width gives pages equal to the full layers'.
-    (A page three times as large, which vLLM v0.33.0 leaves at its own block size and the Go port
+    (A page three times as large, which vLLM v0.33.0 left at its own block size and the Go port
     unifies, differs from vLLM without DCP too; it is outside this corpus, #2799.) The scheduler runs at the LCM of the groups' block sizes
     and hashes at their GCD, each group's times the DCP width (resolve_kv_cache_block_sizes,
-    vllm/v1/core/kv_cache_utils.py:816-916@4ba787ec). The trace's `parallel` record holds the sizes the
+    vllm/v1/core/kv_cache_utils.py:859-986@3b3ffc97). The trace's `parallel` record holds the sizes the
     Scheduler resolved."""
     rng = random.Random(seed * 7919 + 17)
     sc = scenario(seed)
@@ -134,7 +135,7 @@ def startup(dcp: int, tp: int, block: int, max_len: int, layers: int, head_size:
     """One start-up check scenario. A full-attention layer of one KV head of head_size float32
     holds 2 * block * head_size * 4 bytes a page; one request of max_len tokens needs
     cdiv(cdiv(max_len, dcp), block) pages a layer, and the pool keeps one block back as its null
-    block (vllm/v1/core/kv_cache_utils.py:1003-1040@4ba787ec). `outcome` is the memory stated:
+    block (the capacity check plans against usable blocks, vllm/v1/core/kv_cache_planning.py:1426-1446@3b3ffc97). `outcome` is the memory stated:
     "fits" is that need and the null block (a model that ignores DCP would ask for dcp times as
     many pages and refuse), "refused" one block of every layer short of it."""
     page = 2 * block * head_size * 4

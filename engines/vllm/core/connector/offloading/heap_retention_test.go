@@ -39,8 +39,8 @@ func TestResetReleasesTheOldTier(t *testing.T) {
 	for i := range done {
 		addTracked(p, makeKey([]byte{byte(i), 9}, 0), &done[i])
 	}
-	if p.heap.Len() != 3 {
-		t.Fatalf("heap holds %d chunks, want 3", p.heap.Len())
+	if p.heaps[0].Len() != 3 {
+		t.Fatalf("heap holds %d chunks, want 3", p.heaps[0].Len())
 	}
 	p.clear()
 	for i := range done {
@@ -48,8 +48,8 @@ func TestResetReleasesTheOldTier(t *testing.T) {
 			t.Fatalf("chunk %d of the old tier is still reachable after the cache was reset", i)
 		}
 	}
-	if p.heap.Len() != 0 {
-		t.Fatalf("heap holds %d chunks after the reset", p.heap.Len())
+	if p.heaps[0].Len() != 0 {
+		t.Fatalf("heap holds %d chunks after the reset", p.heaps[0].Len())
 	}
 }
 

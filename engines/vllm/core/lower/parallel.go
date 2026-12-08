@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright contributors to the vLLM project
-// Derived from vllm/config/parallel.py at vLLM v0.34.0+0fda86a35419 (0fda86a35419c9c70dbfada224c838c10fbb62ad):
-// ParallelConfig.use_ubatching and num_ubatches (:636-646) and set_dcp_defaults (:607-620). Also
-// vllm/v1/worker/ubatch_utils.py (check_ubatch_thresholds, :140-148) and
-// vllm/model_executor/models/config.py (GlmMoeDsaForCausalLM, :66-70).
+// Derived from vllm/config/parallel.py at vLLM v0.35.0+3b3ffc977c2a (3b3ffc977c2acdaebfd3b02ac61ad88584266408):
+// ParallelConfig.use_ubatching and num_ubatches (:850-856) and set_dcp_defaults (:817-830). Also
+// vllm/v1/worker/ubatch_utils.py (check_ubatch_thresholds, :139-147) and
+// vllm/model_executor/models/config.py (MistralLarge4ForCausalLM, :149-179, and
+// GlmMoeDsaForCausalLM, :190-207).
 
 package lower
 
@@ -50,12 +51,19 @@ type DCP struct {
 	QReplicate bool
 }
 
-// DCPModelPreference is what a model's verify_and_update_config hook passes to set_dcp_defaults.
-// The stock preference (ag_rs, no query replication) applies when the model sets none. In v0.32.0
-// only GlmMoeDsaForCausalLM sets one: a2a with query replication (models/config.py:66-70).
-func DCPModelPreference(architecture string) DCP {
-	if architecture == "GlmMoeDsaForCausalLM" {
+// DCPModelPreference is what a model's verify_and_update_config hook passes to set_dcp_defaults,
+// for a pool of prefill-context-parallel size pcp. The stock preference (ag_rs, no query
+// replication) applies when the model sets none. GlmMoeDsaForCausalLM sets a2a with query
+// replication (models/config.py:190-207@3b3ffc97); MistralLarge4ForCausalLM sets a2a when pcp is 1,
+// as PCP with DCP supports only the all-gather and reduce-scatter (:149-161@3b3ffc97). A
+// PixtralForConditionalGeneration whose text model is mistral_large_4 runs the Mistral Large 4
+// hook too (:182-187@3b3ffc97); that is not modelled here, as the preference is by architecture.
+func DCPModelPreference(architecture string, pcp int) DCP {
+	switch {
+	case architecture == "GlmMoeDsaForCausalLM":
 		return DCP{Backend: "a2a", QReplicate: true}
+	case architecture == "MistralLarge4ForCausalLM" && pcp == 1:
+		return DCP{Backend: "a2a"}
 	}
 	return DCP{Backend: "ag_rs"}
 }

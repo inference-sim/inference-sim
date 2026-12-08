@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// ParseTierFilter answers as vLLM's _parse_tier_filter does (offloading/scheduler.py:496-537@4ba787ec)
+// ParseTierFilter answers as vLLM's _parse_tier_filter does (offloading/scheduler.py:86-127@3b3ffc97)
 // on a table of kv_load_tiers values: each row is the value as JSON and, for the nine pairs of a
 // tier's medium (none, CPU, STORAGE) and locality (none, LOCAL, REMOTE), whether vLLM's TierFilter
 // allows a tier of that medium and locality ("1") or not ("0"). The rows were produced by running

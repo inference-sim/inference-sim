@@ -6,7 +6,7 @@ import (
 )
 
 // vLLM keys the prefix-cache blocks of a LoRA request by its adapter's name and path
-// (kv_cache_utils.py _gen_lora_extra_hash_keys, v0.32.0). Two requests that differ only in
+// (_gen_lora_extra_hash_keys, vllm/v1/core/kv_cache_utils.py:630-647@3b3ffc97). Two requests that differ only in
 // the path must therefore be distinguishable: the field exists and is a plain string.
 func TestRequestCarriesTheAdapterPathSeparatelyFromTheName(t *testing.T) {
 	a := Request{ID: "a", Adapter: "sql", AdapterPath: "/loras/sql-v1"}

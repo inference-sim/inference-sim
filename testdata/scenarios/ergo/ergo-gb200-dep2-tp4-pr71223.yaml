@@ -1,0 +1,52 @@
+# Opt-in variant of ergo-gb200-dep2-tp4.yaml: the recipe's --moe-backend deep_gemm_mega_moe
+# (recipes/models/Amazon-FMR/Ergo.yaml:257-258@3b3ffc97, preset gb200_dep2_tp4) with its
+# VLLM_ENABLE_GEMM_RS=1 (Ergo.yaml:147), on the named build pr-71223 = vLLM 3b3ffc97 +
+# `vllm-project/vllm#71223` at 42df5c5d3588efcce8cd643aa311da26443c223f, which gives Ergo MegaMoE, the
+# sequence-parallel residual and attention's wo fused with the reduce-scatter.
+kind: Scenario
+name: ergo-gb200-dep2-tp4-pr71223
+engine: {kind: vllm}
+model: ergo
+coefficients: [cost-model-primitives, cost-model-collectives, cost-model-host-overheads, cost-model-attention, cost-model-recurrent, cost-model-memory, cost-model-fabric]
+cluster:
+  hardware: gb200-nvl72
+  fabric: ib-400g
+  nodes: 2
+---
+kind: Deployment
+name: ergo-gb200-dep2-tp4-pr71223
+pools:
+  - role: colocated
+    nodes: 2
+    parallel: {tp: 4, pp: 1, dp: 2, enable_expert_parallel: true, data_parallel_load_balancing: external}
+    engine:
+      vllm_build: pr-71223
+      moe_backend: deep_gemm_mega_moe
+      kv_cache_dtype: fp8
+      kv_cache_dtype_skip_layers: [sliding_window]
+      enable_batch_sharded_sampling: true
+      block_size: 64
+      max_num_seqs: 64
+      max_num_batched_tokens: 8192
+      max_model_len: 1048576
+      enable_prefix_caching: true
+      async_scheduling: true
+      attention_backend: FLASHINFER
+      attention_config: {use_trtllm_attention: true, disable_flashinfer_q_quantization: true}
+      override_generation_config: {max_new_tokens: 131072}
+      enable_auto_tool_choice: true
+      tool_call_parser: ergo
+      tool_strict_level: function
+      reasoning_parser: ergo
+      env:
+        VLLM_USE_RUST_FRONTEND: "1"
+        PYTORCH_CUDA_ALLOC_CONF: "expandable_segments:True"
+        VLLM_ENGINE_READY_TIMEOUT_S: "1800"
+        VLLM_ENABLE_GEMM_RS: "1"
+        NCCL_CUMEM_ENABLE: "1"
+        NCCL_MNNVL_ENABLE: "1"
+        NCCL_NVLS_ENABLE: "0"
+router:
+  epp_flags: [--pool-name=blis-pool, --pool-namespace=default, --allow-experimental-plugins]
+  endpoint_picker_config: router/sticky-least-loaded-epp.yaml
+  manifests: [router/inferencepool.yaml]

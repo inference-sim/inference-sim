@@ -12,14 +12,14 @@ import (
 // encoderRun is what the engine does with a graph's vision tower, as the plan states it; nil for a
 // graph that prices none.
 //
-// language_model_only true makes every modality's limit 0 (vllm/config/multimodal.py:696-700@v0.33.0),
+// language_model_only true makes every modality's limit 0 (vllm/config/multimodal.py:729-733@3b3ffc97),
 // so _mark_tower_model builds the tower as a StageMissingLayer with no weights and the scheduler gives
-// the encoder no budget (model_executor/models/interfaces.py:339-396@v0.33.0): the tower is not
+// the encoder no budget (model_executor/models/interfaces.py:384-436@3b3ffc97): the tower is not
 // resident. Unset or false is vLLM's default, which keeps it.
 //
 // A resident tower divides by its weights over the tensor-parallel ranks (mm_encoder_tp_mode's default,
-// "weights", config/multimodal.py:385@v0.33.0), except where the head count does not divide the width:
-// is_vit_use_data_parallel forces the data mode then (model_executor/models/vision.py:149-155@v0.33.0),
+// "weights", config/multimodal.py:419@3b3ffc97), except where the head count does not divide the width:
+// is_vit_use_data_parallel forces the data mode then (model_executor/models/vision.py:150-156@3b3ffc97),
 // every rank holding the whole tower and encoding its share of the images. The deployment cannot state
 // mm_encoder_tp_mode today, so the default is what runs.
 //

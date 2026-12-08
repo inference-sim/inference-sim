@@ -13,12 +13,12 @@ const roleQKNormWhole = "qk_norm_whole_rope"
 
 // qkNormVariancesBytesPerToken is what the reduction moves a token: the q and k variances, two fp32
 // values ([T, 2] float32, flattened before tensor_model_parallel_all_reduce:
-// model_executor/layers/minimax_rms_norm/rms_norm_tp.py:30-41@0fda86a).
+// model_executor/layers/minimax_rms_norm/rms_norm_tp.py:30-41@3b3ffc97).
 const qkNormVariancesBytesPerToken = 2 * 4
 
 // wholeWidthQKNormReductions is the all-reduce vLLM adds to each layer whose QK norm spans the whole
 // width, at tp > 1 (MiniMaxText01RMSNormTP.forward_qkv: tp 1 normalizes locally, tp > 1 runs
-// minimax_qk_norm_fusion, rms_norm_tp.py:393-420@0fda86a).
+// minimax_qk_norm_fusion, rms_norm_tp.py:393-420@3b3ffc97).
 func wholeWidthQKNormReductions(kinds []model.LayerKind, tp int) []plan.AddedCollective {
 	if tp <= 1 {
 		return nil
