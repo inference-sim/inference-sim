@@ -297,7 +297,7 @@ func planMamba(g *model.Graph, e engineconfig.Engine, env mambaEnv) (*mambaPlan,
 	}
 	hb, err := vllm.AlignHybridBlockSize(vllm.HybridBlockInput{
 		Block: block, AttnPage1Token: attn.page1Token, MambaPage: page,
-		KernelBlockMin: attn.kernelMin, BackendBlockLCM: attn.kernelMin, MLA: attn.mla,
+		KernelBlockMin: attn.kernelMin, BackendBlockLCM: int(lcm64(int64(attn.kernelMin), int64(max(attn.indexerAlign, 1)))), MLA: attn.mla,
 		MambaCacheMode: mode, MambaBlockSize: mambaBlock, Packed: packed,
 	})
 	if err != nil {
@@ -535,6 +535,10 @@ type attentionFacts struct {
 	// triton_attn.py:339-340 @0fda86a3).
 	page1Token int64
 	kernelMin  int
+	// indexerAlign is the least common multiple of the smallest kernel blocks of the attention
+	// backends that hold no page of the model's attention, 1 when there are none: a QSA
+	// indexer's (qsaIndexerBlockAlignment). It joins the backend LCM.
+	indexerAlign int
 }
 
 // attentionOf reads the model-level attention geometry _align_hybrid_block_size uses
@@ -542,10 +546,14 @@ type attentionFacts struct {
 // the target's and its drafter's attention nodes, and refuses a model whose attention it cannot
 // reduce to one.
 func attentionOf(g *model.Graph, e engineconfig.Engine, tp int) (attentionFacts, error) {
-	var out attentionFacts
+	out := attentionFacts{indexerAlign: 1}
 	var shape [3]int
 	var err error
 	packedKinds := packedDSAKinds(g)
+	numSpec := 0
+	if e.Speculative != nil {
+		numSpec = e.Speculative.NumSpecTokens
+	}
 	visit := func(id string, n model.Node) {
 		if n.Op != model.OpAttention || err != nil {
 			return
@@ -560,6 +568,9 @@ func attentionOf(g *model.Graph, e engineconfig.Engine, tp int) (attentionFacts,
 		// K and V like a grouped-query layer's (qsa.py:552-561@4ba787ec).
 		qsa := n.AttentionKind == sparseGQA
 		if qsa && !n.ReadsEngineKV() {
+			if n.CompressRatio > 0 {
+				out.indexerAlign = int(lcm64(int64(out.indexerAlign), int64(qsaIndexerBlockAlignment(n.CompressRatio, numSpec))))
+			}
 			return
 		}
 		// GLM-5.3-Flash's sparse-MLA layer is an MLAAttentionSpec of its main latent
