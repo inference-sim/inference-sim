@@ -59,6 +59,7 @@ var resultFlagsExempt = map[string]map[string]string{
 		"slo-itl":           "goodput.targets",
 		"slo-e2e":           "goodput.targets",
 	},
+	"estimate": {}, // filled from run's by estimate.go: the same flags, less the replications
 	"replay": {
 		"help":                "no effect",
 		"format":              "output encoding only",

@@ -43,6 +43,18 @@ func (r *Result) Validate() *validate.Problems {
 	r.Frame.validate(p)
 	r.Revisions.validate(p)
 	r.validateRerun(p)
+	if r.Evaluator != nil {
+		e := r.Evaluator
+		if e.Command == "" || e.Regime == "" || e.Path == "" {
+			p.Field("evaluator", "must state its command, regime and path")
+		}
+		if e.Form != FormReduced && e.Form != FormTimed {
+			p.Field("evaluator.form", "must be %q or %q, got %q", FormReduced, FormTimed, e.Form)
+		}
+		if len(r.RequestRows) != 0 {
+			p.Field("request_rows", "an evaluator that simulates no request has no section for one")
+		}
+	}
 	r.Estimate.validate(p)
 	r.Window.validate(p)
 	r.validateMetrics(p)

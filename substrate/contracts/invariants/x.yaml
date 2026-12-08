@@ -169,6 +169,24 @@
     runs: pull_request
     status: new
   - repo: blis-substrate
+    check: >-
+      A contract test that a plan is priced the same, with the same registry entries, whichever
+      engine name or release the scenario states (one no engine module has included), whatever the
+      pool's engine block says, and whatever the plan records for readers; and that a plan with any
+      field at its zero value is priced or refused naming what it lacks, never a crash
+    runs: pull_request
+    status: ci
+    test: 'kernel: TestContract_TheEngineThatBuiltAPlanChangesNoPrice'
+  - repo: blis-substrate
+    check: >-
+      A contract test that the registry entries every price rests on are the same under any engine
+      name and any catalog name of the checkpoint, and that no engine-path host cost rests on an
+      entry scoped to a model, except a listed one that names the general form replacing it (a
+      ratchet that may only shrink)
+    runs: pull_request
+    status: ci
+    test: 'kernel: TestContract_AHostCostIsKeyedByCodeIdentityAndHostCPUNotByName'
+  - repo: blis-substrate
     check: Coefficient scope keys come from a fixed set with no engine key
     runs: pull_request
     status: new
@@ -193,7 +211,7 @@
       - '**/*_test.go'
       - '**/testdata/**'
       - '**/tests/**'
-  status: new
+  status: partial
   target:
     status: ci
     milestone: 4
@@ -661,6 +679,13 @@
       are read from their owner at the pinned version
     runs: pull_request
     status: new
+  - repo: inference-sim
+    check: >-
+      One cost owner: for the same input, blis estimate and blis run or replay state the same plan
+      and price each step the same
+    runs: pull_request
+    status: ci
+    test: 'cmd: TestOneCostOwner_EstimateResolvesRunsPlanAndPricesItsSteps'
   review:
   - question: Does this change give a second home to a fact another repository owns?
     expertise: expertise in the changed repository
@@ -847,6 +872,24 @@
       modelled to refused without a fidelity issue that explains why
     runs: pull_request
     status: new
+  - repo: inference-sim
+    check: >-
+      Engine agreement (SGLang and vLLM): for every catalog model, over
+      seeded all-pairs covering arrays of chip, layout and every option that decides start-up (the
+      engine's own choice lists at the pin), BLIS never starts what the pinned engine's start-up
+      refuses, and the cases it disagrees on are a ratchet of named causes with counts that only fall
+      (the engine's oracle/agreement/known_causes.json); the verdicts are recorded at the pinned
+      commit
+    runs: pull_request
+    status: ci
+    test: 'cmd: TestEngineAgreement'
+  - repo: inference-sim
+    check: >-
+      A synthetic model of a family the catalog holds, added as catalog data only, runs on an engine
+      exactly when its family runs there (T-M1)
+    runs: pull_request
+    status: ci
+    test: 'cmd: TestCatalogOnboarding_ASyntheticMemberOfAFamilyRunsFromCatalogDataAlone'
   review:
   - question: >-
       Is this "out of scope" reason one of the three allowed, with a citation that supports it, and
@@ -860,7 +903,7 @@
       - llm-d-router
       paths:
       - surface.json
-  status: new
+  status: partial
   target:
     status: ci
     milestone: 3

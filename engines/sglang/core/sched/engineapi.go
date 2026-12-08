@@ -31,6 +31,8 @@ type Launched struct {
 	Aborted []string
 	batch   *Batch
 	reqs    []*Req
+	// mb is the micro-batch a pipeline-parallel loop launched the pass for.
+	mb int
 }
 
 // Enqueue is the ingest of one arrival (Scheduler.handle_generate_request). A feature the port
@@ -61,6 +63,16 @@ func (s *Scheduler) recoverRefusal(err *error) {
 // aborts of an iteration that runs nothing are returned by TakeAborted.
 func (s *Scheduler) Launch() (l *Launched, err error) {
 	defer s.recoverRefusal(&err)
+	if s.pp != nil {
+		batch, mb := s.ppIterate(s.nextBatch)
+		if batch != nil {
+			return &Launched{Forward: s.runBatch(batch), batch: batch, reqs: slices.Clone(batch.Reqs), mb: mb}, nil
+		}
+		if s.ppIdle() && !s.pp.blocked() {
+			s.onIdle()
+		}
+		return nil, nil
+	}
 	batch := s.nextBatch()
 	if batch != nil {
 		l = &Launched{Forward: s.runBatch(batch), batch: batch, reqs: slices.Clone(batch.Reqs)}
@@ -114,7 +126,11 @@ func (s *Scheduler) Complete(l *Launched, accepted map[string]int) (c Completion
 		before[r] = len(r.C.OutputIDs)
 	}
 	s.finishedThisStep = nil
-	s.processBatchResult(b)
+	if s.pp != nil {
+		s.ppComplete(b, l.mb)
+	} else {
+		s.processBatchResult(b)
+	}
 	c.Emitted = map[string]int{}
 	for _, r := range b.Reqs {
 		if d := len(r.C.OutputIDs) - before[r]; d > 0 {
@@ -144,7 +160,12 @@ func (s *Scheduler) TakeAborted() []string {
 // Waiting, Running and InFlight describe the scheduler for a router: the waiting queue, the
 // running batch, and the passes launched and not yet completed.
 func (s *Scheduler) Waiting() int { return len(s.waiting) }
-func (s *Scheduler) Running() int { return len(s.running.Reqs) }
+func (s *Scheduler) Running() int {
+	if s.pp != nil {
+		return len(s.ppRunning())
+	}
+	return len(s.running.Reqs)
+}
 
 // Pool reports the KV pool: its capacity and the tokens in use (neither free nor evictable).
 func (s *Scheduler) Pool() (total, used int) {
@@ -184,6 +205,10 @@ func (s *Scheduler) Finish(id string) {
 			s.chunkedReq = nil
 		}
 		s.releaseKVCache(r, false)
+	}
+	if s.pp != nil {
+		s.ppFinish(end)
+		return
 	}
 	for _, r := range s.running.Reqs {
 		end(r)

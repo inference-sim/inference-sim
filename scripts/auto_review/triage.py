@@ -62,7 +62,9 @@ def main() -> int:
                    "base": view.get("baseRefName"), "head": view["headRefOid"]},
             "state": {"head": (st or {}).get("head"), "findings": (st or {}).get("findings", []),
                       # Why the last round's result was refused, so this round does not repeat it.
-                      "last_error": (st or {}).get("last_error") or ""},
+                      "last_error": (st or {}).get("last_error") or "",
+                      # A large PR's review in parts: which files earlier parts read (prepare.py).
+                      "sweep": (st or {}).get("sweep")},
             "new_comments": [{k: c.get(k) for k in ("id", "source", "author", "body", "createdAt", "location", "inReplyTo", "state")}
                              for c in plan["new_comments"]],
             "requesters": plan["requesters"],
@@ -70,7 +72,7 @@ def main() -> int:
             # "base" or "text" (title or body) when either changed since the last posted round.
             "edited": plan.get("edited") or [],
             # The agent runs nothing, so CI's results on this head are its evidence of what runs.
-            "ci": {"status": snap["ci"], "failing": state.ci_failing(view.get("statusCheckRollup") or [])},
+            "ci": state.ci_context(view.get("statusCheckRollup") or []),
             "requests": plan["requests"],
         }
         with open(os.path.join(a.out, "context.json"), "w") as f:

@@ -102,6 +102,9 @@ func (k *Kernel) attentionHeads(q int, replicated bool, kind model.AttentionKind
 		return h
 	}
 	h /= k.tp
+	if k.dsaPad != nil && kind == model.AttentionSparseMLA && k.tp > 1 {
+		return k.dsaPad(h)
+	}
 	if k.padFlashMLA && kind == model.AttentionSparseMLA && k.tp > 1 {
 		if h <= 64 {
 			return 64
@@ -109,6 +112,29 @@ func (k *Kernel) attentionHeads(q int, replicated bool, kind model.AttentionKind
 		return 128
 	}
 	return h
+}
+
+// sinkRowFLOPs is the work a learned attention sink adds to one query row of one head: the online
+// softmax folds the sink logit in as one more score with no value row, a max, a subtraction and
+// exponential, and an add to the denominator.
+const sinkRowFLOPs = 3
+
+// sinkBytes is what one rank reads of a layer's learned sink logits in a step: its heads' share of
+// them (attentionHeads), zero for a layer without sinks.
+func (k *Kernel) sinkBytes(l *price.PlannedLayer) float64 {
+	if l.AttnSinkBytes <= 0 || l.AttnQHeads <= 0 {
+		return 0
+	}
+	return l.AttnSinkBytes / float64(l.AttnQHeads) * k.attentionHeads(l.AttnQHeads, l.AttnReplicated, l.AttnKind)
+}
+
+// sinkPrefillFLOPs is the prefill work a layer's learned sinks add, over the heads one rank runs:
+// sinkRowFLOPs for every prefill query row of every head. Zero for a layer without sinks.
+func (k *Kernel) sinkPrefillFLOPs(l *price.PlannedLayer, s *stepShape, heads float64) float64 {
+	if l.AttnSinkBytes <= 0 {
+		return 0
+	}
+	return float64(s.prefillTokens) * heads * sinkRowFLOPs
 }
 
 // contextBytes is one layer's context-proportional Elementwise traffic this step (blis-
@@ -202,6 +228,16 @@ func (k *Kernel) gatherShards(g price.PlannedGather) int {
 	return max(k.layout.TP, 1)
 }
 
+// recurrentHeadShare is the share of a recurrent layer's heads one rank runs: 1/tp, or one head's
+// share where tp exceeds the head count. A layer that states no head count is run whole.
+func (k *Kernel) recurrentHeadShare(l *price.PlannedLayer) float64 {
+	h := float64(l.RecurrentHeads)
+	if h <= 0 {
+		return 1
+	}
+	return math.Max(h/k.tp, 1) / h
+}
+
 // recurrentSeconds is one recurrent layer's mixer time this step, decode rows and prefill
 // tokens each at their own phase's form.
 //
@@ -218,7 +254,10 @@ func (k *Kernel) recurrentSeconds(l *price.PlannedLayer, s *stepShape) float64 {
 	var t float64
 	if s.decodeTokens > 0 {
 		if fr, ok := k.recurrent[l.RecurrentKind]; ok {
-			t += fr.floor.Seconds() + float64(s.decodeTokens)/fr.rate
+			// The decode pair is fitted at the model's own head count, and the scan's time past its
+			// floor is proportional to the heads it runs; a rank runs its tp-th share of them (a head
+			// is never split), as recurrentRankBytes holds its share of the state.
+			t += fr.floor.Seconds() + float64(s.decodeTokens)/fr.rate*k.recurrentHeadShare(l)
 		}
 	}
 	if s.prefillTokens <= 0 {
@@ -353,12 +392,17 @@ func (k *Kernel) priceHead(head price.PlannedLayer, s *stepShape,
 	headSM += mhcSM
 	for _, g := range head.DenseGEMMs {
 		div := k.tp
-		if g.Replicated {
+		rows := s.logitsRows
+		switch {
+		case g.Replicated:
 			div = 1
+		case g.WorldSharded:
+			// The head's columns split over every rank of the pool and each rank computes them for the
+			// tokens of all the data-parallel groups, gathered to it.
+			div, rows = k.worldTP(), rows*k.dpGroups()
 		}
 		weightBytes += g.WeightReadBytes / div
 		fit := k.fit(g.Format, false)
-		rows := s.logitsRows
 		if eff := price.Efficiency(rows, fit.epsMax, fit.mHalf); eff > 0 {
 			headSM += rows * g.FLOPsPerToken / div / (fit.peak * eff) * s.smDerate
 		}
@@ -429,6 +473,22 @@ func (k *Kernel) columnGatherSeconds(bytes float64) (onNode, crossNode float64) 
 	return k.collectiveSeconds(key, bytes), 0
 }
 
+// noteWorldSharded records that a world-sharded GEMM (plan.TPColumnWorld) is priced with its
+// columns and tokens as the engine runs them, without the collectives that gather the groups'
+// hidden states to it and its logits back, which no registry entry measures for a group of one.
+func (k *Kernel) noteWorldSharded() {
+	for _, l := range append(append([]price.PlannedLayer{}, k.plan.Layers...), k.plan.Head) {
+		for i := range l.DenseGEMMs {
+			if l.DenseGEMMs[i].WorldSharded {
+				k.assume("world_sharded_head_gather", "not priced",
+					"a head whose columns split over every rank of the pool computes them for the tokens of all "+
+						"attention groups; the all-gather of those tokens and of the logits is not priced")
+				return
+			}
+		}
+	}
+}
+
 // noteShardedProjections records that a graph's decode-sharded projections are reassembled by
 // an all-gather priced at the registry's NCCL all-gather over TP, where the deployment shards
 // them at all. The engine fuses those gathers into the next norm (and, for the pooler, its
@@ -461,7 +521,7 @@ func (k *Kernel) noteShardedProjections() {
 // decode runs in; vLLM prefills a dense latent layer in the multi-head form (MLACommonImpl.forward_mha,
 // vllm/model_executor/layers/attention/mla_attention.py at v0.33.0), q and k 192 wide, v 128, a mean
 // of 160. Sparse MLA keeps the cache width: it runs another kernel and has its own measured forms, and so
-// does an engine that is not vLLM (see Kernel.multiHeadMLAPrefill).
+// does a plan whose engine prefills in the absorbed form (plan.MLAPrefillAbsorbed).
 func (k *Kernel) prefillHeadWidth(l *price.PlannedLayer) float64 {
 	if k.multiHeadMLAPrefill && l.AttnKind == model.AttentionMLA && l.AttnPrefillQKDim > 0 && l.AttnPrefillVDim > 0 {
 		return float64(l.AttnPrefillQKDim+l.AttnPrefillVDim) / 2
@@ -521,6 +581,8 @@ func (k *Kernel) mlaContextExpandSeconds(l *price.PlannedLayer, fits []gemmFit, 
 	switch {
 	case g.Replicated:
 		div = 1
+	case g.WorldSharded:
+		rows, n, div = rows*k.dpGroups(), n/k.worldTP(), k.worldTP()
 	case g.ShardN:
 		n /= k.tp
 	default:

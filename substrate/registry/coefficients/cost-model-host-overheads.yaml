@@ -67,63 +67,83 @@ name: cost-model-host-overheads
 
 coefficients:
   - host_admission_per_request:
-      value: 40000.0
+      value: 16000.0
+      units: us_per_request
+      # engine: vllm
+      method: calibrated
+      fitted: true
+      scope: {hardware: [b200, b300, h100, h200], host_cpu: [x86]}
+      code_ids: [1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521]
+      measures:
+        time: device_and_host
+        execution: eager
+        harness: "client-observed mean TTFT of InferenceX fit-role points of this code identity at concurrency 1 and 1,024-token prompts (the cost is length independent: the 8,192-token points were read and their excess is prefill pricing, so the stated range spans both lengths), minus BLIS's prediction for the same point with this entry's value taken as zero (the prefill step and first decode step the cost model prices); the median of the residuals (scripts/fit_host_admission.py)"
+      fit_range:
+        - {dim: context_tokens, low: 0.0, high: 8192.0}
+      validated:
+        - "fit-role points of this code identity at concurrency 2 and 4 with 1,024-token prompts (n=12 and 41, not used by the fit): median residual 23.7 and 33.0 ms, which is the part of the shortfall that grows with concurrency and is not in this entry"
+      ci95: [13200, 18600]
+      sources:
+        - {kind: measured_case, cite: "InferenceX fit-role points of this code identity at concurrency 1 with 1,024-token prompts (22 points: ids 420183, 420187, 422473, 423717, 423724, 423759, 427172, 427218, 427225, 427384, 427429, 427614, 429037, 429391, 429760, 433113, 433310, 433314, 433464, 434497, 435182, 435219); median of measured mean TTFT less BLIS's priced TTFT with no admission delay is 16.0 ms (interquartile range 12.5 to 19.2 ms; B300 about 12, B200 about 17, H200 about 15)", role: primary}
+      rationale: >
+        CALIBRATED (design section 9.2): the time between a request reaching the engine's API server and the engine core
+        scheduling it, plus what the client sees around it (HTTP, first streamed chunk), for a prompt of about
+        1,000 tokens at concurrency 1. It replaces an assumed 40 ms that was derived from the ratio of 8k to
+        1k time to first token and put 47.6 ms of scheduling delay on an InferenceX run whose whole measured
+        time to first token for a 1,024-token prompt is 67 ms. The path of this code identity (a renderer thread
+        pool, input processing, one message send, an idle engine core blocked on its input queue) holds CPU work and
+        no fixed wait. The 22 fit-role points give a median residual of 16.0 ms (interquartile range 12.5 to
+        19.2 ms) at 1,024 tokens, which is an upper bound on host work because it also holds whatever the priced
+        prefill step lacks at that length. Fitted on fit-role units only (D1, D5); no residency, engine CI or
+        nightly row was read. No per-token term is fitted: the residual is larger at 8,192 tokens (median 72.6 ms,
+        n=27), and client-only data cannot say how much of that grows with the prompt on the host and how much
+        belongs to the prefill step's price. The part of the shortfall that grows with concurrency (23.7 ms at
+        concurrency 2 and 33.0 ms at 4 on 1k prompts) is not in this entry. Reproduce with
+        scripts/fit_host_admission.py.
+        SCOPE (VAL-10): the four parts and the one host CPU architecture (x86) that have residuals: B200 (7 points), B300 (9),
+        H100 (1) and H200 (5). The other parts and the Grace parts carry the same value as separate entries below, as
+        transferred and assumed, because no fit-role point measured this cost on them.
+  - host_admission_per_request:
+      value: 16000.0
+      units: us_per_request
+      # engine: vllm
+      method: transferred
+      fitted: false
+      scope: {hardware: [a100-80, a100-sxm, l40s, rtx6000pro-server], host_cpu: [x86]}
+      code_ids: [1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521]
+      fit_range:
+        - {dim: context_tokens, low: 0.0, high: 8192.0}
+      transferred_from: "hardware=b200,b300,h100,h200"
+      transfer_rule: "the same engine code identity on the same host CPU architecture (x86): the cost is Python work in the API server and engine core with no accelerator part in it, so the value fitted on B200, B300, H100 and H200 is used unchanged; the spread across the fitted parts (B300 about 12 ms, H200 about 15, B200 about 17) is inside the interval below, and the value is not checked on any of these four parts"
+      ci95: [13200, 18600]
+      sources:
+        - {kind: measured_case, cite: "InferenceX fit-role points of this code identity at concurrency 1 with 1,024-token prompts on b200 (7), b300 (9), h100 (1) and h200 (5) (scripts/fit_host_admission.py); none is on this entry's parts", role: primary}
+      rationale: >
+        TRANSFERRED from the calibrated entry of this name scoped to b200, b300, h100 and h200 (design section 9.2), at
+        the same value, 16 ms per request, so no price moved when the one broad entry was split. A100 (two variants), L40S
+        and RTX 6000 Pro server have no InferenceX fit-role point of this code identity at concurrency 1 that BLIS
+        answers, so the cost was never measured on them. What carries it over is that the work is host CPU work in the
+        engine's Python path and these parts use the same CPU architecture as the fitted ones. That is a judgement, not a
+        check: the host CPU model and core count of these machines are not in the data, and the four fitted parts differ
+        by about 5 ms among themselves. A fit-role point of this code identity on one of these parts would replace this
+        entry with a calibrated one.
+  - host_admission_per_request:
+      value: 16000.0
       units: us_per_request
       # engine: vllm
       method: assumed
       fitted: false
-      scope: {hardware: [a100-80, a100-sxm, b200, b300, gb200-nvl72, gb300, h100, h200, l40s, rtx6000pro-server], host_cpu: [x86, grace]}
+      scope: {hardware: [gb200-nvl72, gb300], host_cpu: [grace]}
       code_ids: [1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521]
       sources:
-        - kind: discussion
-          cite: "SemiAnalysis InferenceX concurrency-1 absolutes, used for the MAGNITUDE only; see the provenance caveat below"
-          role: supporting
+        - {kind: discussion, cite: "the value fitted on B200, B300, H100 and H200 (x86 hosts); no fit-role point of this code identity at concurrency 1 on a Grace host", role: primary}
       rationale: >
-        A length-INDEPENDENT host cost before a request's first token. The DIMENSION is
-        established from physics and the MAGNITUDE is not yet measured, so the two are
-        stated separately.
-        DIMENSION (derived, defensible). At concurrency 1 the queue is empty, so TTFT is
-        one request's prefill plus whatever fixed cost precedes it. Across the six
-        non-sliding-window vLLM scenarios that carry both input lengths, measured TTFT
-        scales as L^0.575 from 1,024 to 8,192 input tokens -- a median ratio of 3.39,
-        where pure linear compute would give 8.0. Sub-linear scaling against a prefill
-        term that is already linear in L is only possible if a fixed per-request
-        component is present. Charging the same deficit per TOKEN adds steepness to an
-        already-too-steep term and costs 0.797 points of TTFT shape per point of TTFT
-        mape closed, against 0.453 for this per-request form: the dimension is not a
-        preference, it is 1.76x more efficient on the same corpus.
-        MAGNITUDE (orientation only -- THIS IS THE CAVEAT). Solving
-        TTFT(8k)/TTFT(1k) = (F + 8c)/(F + c) per scenario gives F of 41.6, 17.2, 40.0,
-        32.6, 58.4 and 85.2 ms, median 40.8. That is a derivation from ratio structure
-        rather than a search over scores, but its inputs are InferenceX, which is the
-        evaluation corpus. It independently reproduces the 17-85 ms range obtained hours
-        earlier by a linear two-point fit, and lands on the end-to-end optimum of a
-        20/40/60 ms probe -- three routes agreeing. It is NOT a fitted coefficient and
-        must not be presented as one.
-        WHAT IT IS NOT. Frontend host work: tokenisation, Jinja2 chat templating,
-        msgspec encode/decode and the ZMQ frontend-to-core hop were all measured
-        directly and total 0.0153 ms (this work) and 0.1083 ms (an independent
-        measurement with real IPC sockets). 40 ms is 370x the larger figure, so the term
-        is real but misnamed if read as frontend overhead. Candidates not yet separated:
-        first-request eager execution before graph capture, sampler and logits-processor
-        construction, and the first detokenisation.
-        KNOWN LIMITATION, in the concurrency dimension. A constant adds the same amount at
-        every concurrency, so it lifts the low-concurrency anchor and compresses TTFT's
-        growth curve. Across the 95 vLLM sweeps carrying both concurrency 4 and 64,
-        measured TTFT rises 3.056x at the median (p10 2.144x) against ITL's 2.364x, and
-        rises faster than ITL in 72.6% of them -- an arriving request queues behind whole
-        prefills while a decode step grows only with the batch it joins. With this term
-        charged the model rises 1.407x against its own ITL's 2.128x, so the ordering
-        inverts. inference-sim's TestTTFTRisesWithConcurrency asserted both properties and
-        was relaxed to "TTFT must rise at all" with that measurement recorded in it. The
-        fix this points at is charging the deficit through a quantity that grows with queue
-        depth rather than a constant, which needs the measurement below rather than another
-        reading of the evaluation corpus.
-        TO REPLACE THIS WITH A MEASUREMENT. Time client-observed TTFT against a running
-        vLLM server at 1-token and 1,024-token prompts on the target part, at
-        concurrency 1 with a warm cache; the intercept of those two points is F with no
-        evaluation data involved. Until that exists this entry is `method: assumed` and
-        carries the dimension's justification, not the magnitude's.
+        ASSUMED (design section 9.2): the 16 ms per request fitted on four x86 parts (the calibrated entry of this name),
+        carried to the Grace-hosted parts, GB200 NVL72 and GB300, at the same value so no price moved when the one broad
+        entry was split. It is not transferred: Grace is a different CPU architecture from the x86 hosts the value was
+        fitted on, and Python-path cost can differ between them, so no rule that moves the value across architectures is
+        stated or checked here. It is an assumption of this size until a fit-role point of this code identity at
+        concurrency 1 on a Grace host measures it.
   - host_admission_per_request:
       value: 40000.0
       units: us_per_request
@@ -183,12 +203,12 @@ coefficients:
       units: us_per_request
       method: not_charged
       fitted: false
-      scope: {hardware: [a100-80, a100-sxm, b200, b300, gb200-nvl72, gb300, h100, h200, l40s, rtx6000pro-server], model: [deepseek-v4.1-flash], host_cpu: [x86, grace]}
+      scope: {hardware: [a100-80, a100-sxm, b200, b300, gb200-nvl72, gb300, h100, h200, l40s, rtx6000pro-server], tokenizer: [c90dfa01249db1be4245780a052ede752e1361c612ac6d08e2bdada7d599476b], host_cpu: [x86, grace]}
       code_ids: [1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521, 633f073b5ee057417583d09b720db20df2545a8ff841c478d713743fc6bbe40a]
       sources:
-        - {kind: discussion, cite: "validator/testdata/anchors/v41_frontend_bench.json: diagnosis/frontend/bench_frontend.py (sha256 338a7feffa10): median of 5 timings per step of json.loads of the chat request body, vLLM v0.31.0 deepseek_v41_encoding.encode_messages (verbatim, thinking_mode=thinking), HF tokenizers encode with the DeepSeek-V4.1 tokenizer.json @5254448, sha256 over pickled (parent, 64-token block); synthetic conversations of random vocabulary ids (seed 42)", role: primary}
+        - {kind: discussion, cite: "validator/testdata/anchors/v41_frontend_bench.json: a frontend microbenchmark of internal experiments (script sha256 338a7feffa10): median of 5 timings per step of json.loads of the chat request body, the serving engine's DeepSeek-V4.1 chat encoder at its pinned release (verbatim, thinking mode), HF tokenizers encode with the DeepSeek-V4.1 tokenizer.json @5254448, sha256 over pickled (parent, 64-token block); synthetic conversations of random vocabulary ids (seed 42)", role: primary}
       rationale: >
-        NOT CHARGED (0.0) for DeepSeek-V4.1-Flash -- but the zero is an empirical inference, not a structural zero; it carries not_charged only because blis-schemas requires that method for a value of 0, and is an assumption in substance. What was timed has no fixed per-request component above noise -- a least-squares line over the 4 bench rows has slope 2.79 us/token and intercept -7.8 ms (not positive), and every timed step (JSON, render, tokenize, hash) scales with the prompt -- but the bench does not time HTTP handling, request validation, the IPC to EngineCore or scheduler admission, so it cannot show those carry no fixed cost. THE BOUND that is the actual argument is end-to-end: an internal v0.30.0 TP8 run of this model at an 8,030-token prompt, 99.6% prefix hit, c1, measures TTFT 37.15 ms in total, so a fixed per-request cost is well under 37 ms there, which rules out the part-wide 40 ms (backed out of InferenceX TTFT ratios; its own rationale calls it misnamed if read as front-end overhead) but not a smaller one. DIRECTION: optimistic, by an unmeasured fixed cost; it matters most on short-prompt, high-QPS workloads. TO REPLACE IT: the client-observed TTFT of short prompts at c1 against the timed front end on the serving node. Paired with host_admission_per_token; see it for the measurement, the host it was taken on (not a serving node) and its caveats.
+        NOT CHARGED (0.0) for the DeepSeek-V4.1 tokenizer (scope: the SHA-256 of its tokenizer.json, which the catalog's model.yaml pins) -- but the zero is an empirical inference, not a structural zero; it carries not_charged only because blis-schemas requires that method for a value of 0, and is an assumption in substance. What was timed has no fixed per-request component above noise -- a least-squares line over the 4 bench rows has slope 2.79 us/token and intercept -7.8 ms (not positive), and every timed step (JSON, render, tokenize, hash) scales with the prompt -- but the bench does not time HTTP handling, request validation, the IPC to EngineCore or scheduler admission, so it cannot show those carry no fixed cost. THE BOUND that is the actual argument is end-to-end: an internal TP8 run of this model at an 8,030-token prompt, 99.6% prefix hit, c1, measures TTFT 37.15 ms in total, so a fixed per-request cost is well under 37 ms there, which rules out the part-wide 40 ms (backed out of InferenceX TTFT ratios; its own rationale calls it misnamed if read as front-end overhead) but not a smaller one. DIRECTION: optimistic, by an unmeasured fixed cost; it matters most on short-prompt, high-QPS workloads. TO REPLACE IT: the client-observed TTFT of short prompts at c1 against the timed front end on the serving node. Paired with host_admission_per_token; see it for the measurement, the host it was taken on (not a serving node) and its caveats.
   - host_admission_per_token:
       value: 0.35
       units: us_per_token
@@ -223,25 +243,133 @@ coefficients:
       units: us_per_token
       method: assumed
       fitted: false
-      scope: {hardware: [a100-80, a100-sxm, b200, b300, gb200-nvl72, gb300, h100, h200, l40s, rtx6000pro-server], model: [deepseek-v4.1-flash], host_cpu: [x86, grace]}
+      scope: {hardware: [a100-80, a100-sxm, b200, b300, gb200-nvl72, gb300, h100, h200, l40s, rtx6000pro-server], tokenizer: [c90dfa01249db1be4245780a052ede752e1361c612ac6d08e2bdada7d599476b], host_cpu: [x86, grace]}
       code_ids: [1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521, 633f073b5ee057417583d09b720db20df2545a8ff841c478d713743fc6bbe40a]
       sources:
-        - {kind: discussion, cite: "validator/testdata/anchors/v41_frontend_bench.json: diagnosis/frontend/bench_frontend.py (sha256 338a7feffa10): median of 5 timings per step of json.loads of the chat request body, vLLM v0.31.0 deepseek_v41_encoding.encode_messages (verbatim, thinking_mode=thinking), HF tokenizers encode with the DeepSeek-V4.1 tokenizer.json @5254448, sha256 over pickled (parent, 64-token block); synthetic conversations of random vocabulary ids (seed 42)", role: primary}
+        - {kind: discussion, cite: "validator/testdata/anchors/v41_frontend_bench.json: a frontend microbenchmark of internal experiments (script sha256 338a7feffa10): median of 5 timings per step of json.loads of the chat request body, the serving engine's DeepSeek-V4.1 chat encoder at its pinned release (verbatim, thinking mode), HF tokenizers encode with the DeepSeek-V4.1 tokenizer.json @5254448, sha256 over pickled (parent, 64-token block); synthetic conversations of random vocabulary ids (seed 42)", role: primary}
       rationale: >
-        ASSUMED: A MEASUREMENT ON ANOTHER HOST, TRANSFERRED. 2.67 us per prompt token was measured on the diagnosis workstation, an Apple M1 Max (10 cores, 64 GB, macOS 27.0.1), one Python thread, run 2026-10-15 -- not an H200 or H100 serving node's CPU, with synthetic token text -- NOT on any serving node: no part this entry is scoped to matches the host it was measured on, so on every part it is an assumed transfer of that measurement (the schema has no way to say 'measured on another host'). DIRECTION: a server core slower per thread than the M1 Max makes it optimistic; real conversation text tokenizes at a different rate than random vocabulary ids, direction unknown. TO REPLACE IT: the same timing (diagnosis/frontend/bench_frontend.py: vLLM v0.31.0's V4.1 encoder, tokenizer and block hash) on the serving node's CPU, ideally over real corpus prompts. WHAT WAS TIMED: front-end work before a DeepSeek-V4.1-Flash request can be scheduled, on vLLM v0.31.0's own code path for this model: json.loads of the request body, deepseek_v41_encoding.encode_messages (the v0.31.0 file, verbatim), the HF tokenizers encode of the rendered prompt (DeepSeek-V4.1 tokenizer.json), and sha256 block hashing over pickled 64-token blocks (vllm/config/cache.py:144-150). The value is the row nearest the transfer workload's ~89k-token mean prompt: 68,442 tokens in 182.7 ms. Across the bench it is 1.93-2.74 us/token (8,232: 1.93, 23,782: 2.45, 68,442: 2.67, 136,524: 2.74): it rises with length, so a short-prompt workload is over-priced by up to 38%. Tokenization is 98% of it, rendering 0.2%, hashing 1.2%, JSON 0.7%. CROSS-CHECKS, not used to derive it: an internal v0.30.0 TP8 run of this model at an 8,030-token prompt, 99.6% hit, c1 measures TTFT 37.15 ms in total, bounding any fixed + per-token front-end cost at 8k below 37 ms (this value charges ~21 ms there); and the in-sample calibration on the transfer check's TP8 c8 TTFT gave 2.24 us/token, which is not used. MODEL-SCOPED because the cost is V4.1's Python encoder and tokenizer; nothing here shows it general. Not modelled: vLLM's renderer is one FIFO thread shared by every request, so under load requests also wait for each other's admission, which a per-request cost cannot carry. Reproduce with scripts/fit_deepseek_v41_host.py.
+        ASSUMED: A MEASUREMENT ON ANOTHER HOST, TRANSFERRED. 2.67 us per prompt token was measured on the diagnosis workstation, an Apple M1 Max (10 cores, 64 GB, macOS 27.0.1), one Python thread, run 2026-10-15 -- not an H200 or H100 serving node's CPU, with synthetic token text -- NOT on any serving node: no part this entry is scoped to matches the host it was measured on, so on every part it is an assumed transfer of that measurement (the schema has no way to say 'measured on another host'). DIRECTION: a server core slower per thread than the M1 Max makes it optimistic; real conversation text tokenizes at a different rate than random vocabulary ids, direction unknown. TO REPLACE IT: the same timing (the engine's V4.1 chat encoder, tokenizer and block hash) on the serving node's CPU, ideally over real corpus prompts. WHAT WAS TIMED: front-end work before a DeepSeek-V4.1-Flash request can be scheduled, on the engine's own code path for this model at its pinned release: json.loads of the request body, the V4.1 chat encoder (verbatim), the HF tokenizers encode of the rendered prompt (DeepSeek-V4.1 tokenizer.json), and sha256 block hashing over pickled 64-token blocks (the engine's prefix-cache hash). The value is the row nearest the transfer workload's ~89k-token mean prompt: 68,442 tokens in 182.7 ms. Across the bench it is 1.93-2.74 us/token (8,232: 1.93, 23,782: 2.45, 68,442: 2.67, 136,524: 2.74): it rises with length, so a short-prompt workload is over-priced by up to 38%. Tokenization is 98% of it, rendering 0.2%, hashing 1.2%, JSON 0.7%. CROSS-CHECKS, not used to derive it: an internal TP8 run of this model at an 8,030-token prompt, 99.6% hit, c1 measures TTFT 37.15 ms in total, bounding any fixed + per-token front-end cost at 8k below 37 ms (this value charges ~21 ms there); and the in-sample calibration on the transfer check's TP8 c8 TTFT gave 2.24 us/token, which is not used. KEYED BY CODE IDENTITY, HOST CPU AND TOKENIZER (design 9): code_ids are the frontend call closure, host_cpu the CPU class it is applied on, and the tokenizer scope is the data that code runs on. Tokenization is 98% of the cost, so every checkpoint shipping this tokenizer.json is covered and the catalog's name for the model does not choose it; the chat encoder (0.2%) is not keyed apart. Not modelled: whether requests that arrive together queue for one frontend thread is the engine's to state, and the queue is the simulator's. Reproduce with scripts/fit_deepseek_v41_host.py.
+  - host_admission_per_token:
+      value: 1.44
+      units: us_per_token
+      method: assumed
+      fitted: false
+      scope: {hardware: [a100-80, a100-sxm, b200, b300, gb200-nvl72, gb300, h100, h200, l40s, rtx6000pro-server], tokenizer: [757622126525aeeb131756849d93298070ff3f0319c455ec8c5bb0f6b1cebbe8], host_cpu: [x86, grace]}
+      code_ids: [1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521, 633f073b5ee057417583d09b720db20df2545a8ff841c478d713743fc6bbe40a]
+      ci95: [1.18, 1.44]
+      sources:
+        - {kind: discussion, cite: "A tokenizer microbenchmark of internal experiments: median of 7 timings of the HF tokenizer encode of random-vocabulary-id prompts (seed 42) decoded to text, tokenizer.json of MiniMaxAI/MiniMax-M2.5, transformers 5 and tokenizers; 1.12 us/token at 1,046 tokens and 1.44 at 8,366", role: primary}
+      rationale: >
+        ASSUMED: A MEASUREMENT ON ANOTHER HOST, TRANSFERRED. CPU time per prompt token that the serving frontend spends tokenizing a MiniMax-M2.5 prompt before the
+        engine can schedule it. Measured at 8,192 prompt tokens on the Apple M5 Max of the analysis
+        workstation (18 cores, one Python thread), NOT on a serving node: the part and host-CPU scope
+        above is where the value is applied, not where it was measured (the schema has no field for
+        'measured on another host'). DIRECTION: OPTIMISTIC. A server core is usually slower per thread
+        than this one, so the rate on a serving node is at or above this value (expected 1.5 to 2 times
+        for x86 server parts; not measured). Random vocabulary ids decoded to text tokenize at a rate that
+        may differ from real prompts; the benchmark's prompts are of this kind. The chat-template render and the request JSON
+        parse measured 0.03 to 0.16 ms and 0.1 ms and are not charged here. This entry prices one
+        prompt's tokenization; whether prompts that arrive together queue for one tokenizer thread is the
+        engine's to state, and the queue is the simulator's. PENDING (M3 item):
+        the same timing on the serving node's own CPU, which replaces this value. The generic
+        host_admission_per_token entry stays for every other tokenizer. The scope is the tokenizer file's
+        SHA-256 (the catalog's model.yaml pins it), so every checkpoint shipping this tokenizer is covered. ci95 is not a
+        confidence interval of a fit: it is the 5th to 95th percentile of 31 repeated 8k encodes on this host, widened to the
+        first run's median, so it states the run-to-run spread on one machine and nothing about another host.
+  - host_admission_per_token:
+      value: 1.28
+      units: us_per_token
+      method: assumed
+      fitted: false
+      scope: {hardware: [a100-80, a100-sxm, b200, b300, gb200-nvl72, gb300, h100, h200, l40s, rtx6000pro-server], tokenizer: [bb1f1626cf01448f1e3b6036d0a061ffc66c91d9046aada14ea23a5441b5ad6e], host_cpu: [x86, grace]}
+      code_ids: [1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521, 633f073b5ee057417583d09b720db20df2545a8ff841c478d713743fc6bbe40a]
+      ci95: [1.18, 1.37]
+      sources:
+        - {kind: discussion, cite: "A tokenizer microbenchmark of internal experiments: median of 7 timings of the HF tokenizer encode of random-vocabulary-id prompts (seed 42) decoded to text, tokenizer.json of MiniMaxAI/MiniMax-M3, transformers 5 and tokenizers; 1.17 us/token at 1,046 tokens and 1.28 at 8,366", role: primary}
+      rationale: >
+        ASSUMED: A MEASUREMENT ON ANOTHER HOST, TRANSFERRED. CPU time per prompt token that the serving frontend spends tokenizing a MiniMax-M3 prompt before the
+        engine can schedule it. Measured at 8,192 prompt tokens on the Apple M5 Max of the analysis
+        workstation (18 cores, one Python thread), NOT on a serving node: the part and host-CPU scope
+        above is where the value is applied, not where it was measured (the schema has no field for
+        'measured on another host'). DIRECTION: OPTIMISTIC. A server core is usually slower per thread
+        than this one, so the rate on a serving node is at or above this value (expected 1.5 to 2 times
+        for x86 server parts; not measured). Random vocabulary ids decoded to text tokenize at a rate that
+        may differ from real prompts; the benchmark's prompts are of this kind. The chat-template render and the request JSON
+        parse measured 0.03 to 0.16 ms and 0.1 ms and are not charged here. This entry prices one
+        prompt's tokenization; whether prompts that arrive together queue for one tokenizer thread is the
+        engine's to state, and the queue is the simulator's. PENDING (M3 item):
+        the same timing on the serving node's own CPU, which replaces this value. The generic
+        host_admission_per_token entry stays for every other tokenizer. The scope is the tokenizer file's
+        SHA-256 (the catalog's model.yaml pins it), so every checkpoint shipping this tokenizer is covered. ci95 is not a
+        confidence interval of a fit: it is the 5th to 95th percentile of 31 repeated 8k encodes on this host, widened to the
+        first run's median, so it states the run-to-run spread on one machine and nothing about another host.
+  - host_admission_per_token:
+      value: 1.17
+      units: us_per_token
+      method: assumed
+      fitted: false
+      scope: {hardware: [a100-80, a100-sxm, b200, b300, gb200-nvl72, gb300, h100, h200, l40s, rtx6000pro-server], tokenizer: [0614fe83cadab421296e664e1f48f4261fa8fef6e03e63bb75c20f38e37d07d3], host_cpu: [x86, grace]}
+      code_ids: [1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521, 633f073b5ee057417583d09b720db20df2545a8ff841c478d713743fc6bbe40a]
+      ci95: [1.05, 1.3]
+      sources:
+        - {kind: discussion, cite: "A tokenizer microbenchmark of internal experiments: median of 7 timings of the HF tokenizer encode of random-vocabulary-id prompts (seed 42) decoded to text, tokenizer.json of openai/gpt-oss-120b, transformers 5 and tokenizers; 1.05 us/token at 1,044 tokens and 1.17 at 8,473", role: primary}
+      rationale: >
+        ASSUMED: A MEASUREMENT ON ANOTHER HOST, TRANSFERRED. CPU time per prompt token that the serving frontend spends tokenizing a gpt-oss-120b prompt before the
+        engine can schedule it. Measured at 8,192 prompt tokens on the Apple M5 Max of the analysis
+        workstation (18 cores, one Python thread), NOT on a serving node: the part and host-CPU scope
+        above is where the value is applied, not where it was measured (the schema has no field for
+        'measured on another host'). DIRECTION: OPTIMISTIC. A server core is usually slower per thread
+        than this one, so the rate on a serving node is at or above this value (expected 1.5 to 2 times
+        for x86 server parts; not measured). Random vocabulary ids decoded to text tokenize at a rate that
+        may differ from real prompts; the benchmark's prompts are of this kind. The chat-template render and the request JSON
+        parse measured 0.03 to 0.16 ms and 0.1 ms and are not charged here. This entry prices one
+        prompt's tokenization; whether prompts that arrive together queue for one tokenizer thread is the
+        engine's to state, and the queue is the simulator's. PENDING (M3 item):
+        the same timing on the serving node's own CPU, which replaces this value. The generic
+        host_admission_per_token entry stays for every other tokenizer. The scope is the tokenizer file's
+        SHA-256 (the catalog's model.yaml pins it), so every checkpoint shipping this tokenizer is covered. ci95 is not a
+        confidence interval of a fit: it is the 5th to 95th percentile of 31 repeated 8k encodes on this host, widened to the
+        first run's median, so it states the run-to-run spread on one machine and nothing about another host.
+  - host_admission_per_token:
+      value: 0.53
+      units: us_per_token
+      method: assumed
+      fitted: false
+      scope: {hardware: [a100-80, a100-sxm, b200, b300, gb200-nvl72, gb300, h100, h200, l40s, rtx6000pro-server], tokenizer: [b6c497a7469b33ced9c38afb1ad6e47f03f5e5dc05f15930799210ec050c5103], host_cpu: [x86, grace]}
+      code_ids: [1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521, 633f073b5ee057417583d09b720db20df2545a8ff841c478d713743fc6bbe40a]
+      ci95: [0.51, 1.01]
+      sources:
+        - {kind: discussion, cite: "A tokenizer microbenchmark of internal experiments: median of 7 timings of the HF tokenizer encode of random-vocabulary-id prompts (seed 42) decoded to text, tokenization_kimi.py tiktoken class of moonshotai/Kimi-K2.5 with its tiktoken.model, transformers 5 and tokenizers; 0.56 us/token at 1,037 tokens and 0.53 at 8,354", role: primary}
+      rationale: >
+        ASSUMED: A MEASUREMENT ON ANOTHER HOST, TRANSFERRED. CPU time per prompt token that the serving frontend spends tokenizing a Kimi-K2.5 prompt before the
+        engine can schedule it. Measured at 8,192 prompt tokens on the Apple M5 Max of the analysis
+        workstation (18 cores, one Python thread), NOT on a serving node: the part and host-CPU scope
+        above is where the value is applied, not where it was measured (the schema has no field for
+        'measured on another host'). DIRECTION: OPTIMISTIC. A server core is usually slower per thread
+        than this one, so the rate on a serving node is at or above this value (expected 1.5 to 2 times
+        for x86 server parts; not measured). Random vocabulary ids decoded to text tokenize at a rate that
+        may differ from real prompts; the benchmark's prompts are of this kind. The chat-template render and the request JSON
+        parse measured 0.03 to 0.16 ms and 0.1 ms and are not charged here. This entry prices one
+        prompt's tokenization; whether prompts that arrive together queue for one tokenizer thread is the
+        engine's to state, and the queue is the simulator's. PENDING (M3 item):
+        the same timing on the serving node's own CPU, which replaces this value. The generic
+        host_admission_per_token entry stays for every other tokenizer. The scope is the tokenizer file's
+        SHA-256 (the catalog's model.yaml pins it), so every checkpoint shipping this tokenizer is covered. ci95 is not a
+        confidence interval of a fit: it is the 5th to 95th percentile of 31 repeated 8k encodes on this host, widened to the
+        first run's median, so it states the run-to-run spread on one machine and nothing about another host.
   - host_admission_per_token_rust_frontend:
       value: 0.267
       units: us_per_token
       method: assumed
       fitted: false
-      scope: {hardware: [a100-80, a100-sxm, b200, b300, gb200-nvl72, gb300, h100, h200, l40s, rtx6000pro-server], model: [deepseek-v4.1-flash], host_cpu: [x86, grace]}
+      scope: {hardware: [a100-80, a100-sxm, b200, b300, gb200-nvl72, gb300, h100, h200, l40s, rtx6000pro-server], tokenizer: [c90dfa01249db1be4245780a052ede752e1361c612ac6d08e2bdada7d599476b], host_cpu: [x86, grace]}
       code_ids: [1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521, 633f073b5ee057417583d09b720db20df2545a8ff841c478d713743fc6bbe40a]
       sources:
         - {kind: discussion, cite: "crusoecloud/fastokens 7923de6c76753347d4090c444e22f6c95a15f01b README.md (blob e0bb3b7811029d8c7d7f97823ad179c87cc9a715): 'on average achieves a 10x+ faster tokenization compared to the tokenizers library'", role: primary}
         - {kind: discussion, cite: "vllm-project/vllm#47583 benchmark: DeepSeek-V3 tokenizer cold encode 35.66 ms at 32K, 160.40 ms at 128K tokens", role: supporting}
         - {kind: discussion, cite: "validator/testdata/anchors/v41_rust_frontend_ttft_bound.json: client TTFT and prompt-length percentiles of the H200 DeepSeek-V4.1-Flash rows that ran this frontend (InferenceX run 42341901521, development split validation); an upper bound of 1.09 us/token, not a derivation", role: supporting}
       rationale: >
-        ASSUMED: A VENDOR CLAIM APPLIED TO THE PYTHON-PATH VALUE. The per-prompt-token admission cost when the pool serves through vLLM's Rust frontend (blis-schemas engine.frontend: rust; vLLM launches vllm-rs only with VLLM_USE_RUST_FRONTEND=1, vllm/envs.py:169 and vllm/entrypoints/cli/serve.py:64 at v0.31.0), which renders and tokenizes in Rust and loads its tokenizer through fastokens. Value = host_admission_per_token (2.67 us, the Python path) / 10, fastokens' stated average speedup over HF tokenizers = 0.267 us/token. RANGE 0.11-0.267 us/token: the low end divides the public Python-path rate (vllm-project/vllm#47583, DeepSeek-V3 tokenizer, 1.11 us/token) instead, and the README says '10x+' and that the gap widens with prompt length, so this value is the slow end. NOT MEASURED on any serving node, not fitted, and NOT derived from any InferenceX TTFT. ONE-SIDED CHECK, not used to set it: the client export of the H200 DeepSeek-V4.1-Flash rows (vLLM v0.33.0, which logged 'Launching Rust frontend' and 'loading tokenizer with fastokens'; development split validation, in-sample) shows that at 8 GPUs and 1 client some request with a prompt of at least 416,686 tokens (p90 of TTFT = 455 ms against p75 of prompt; at least 15% of the requests are in both sets) saw its first token within 455 ms, so this frontend's whole admission rate is at most 1.09 us/token. That rules out the Python-path value (2.67 us/token) for this frontend and leaves this value 4.1x below the bound. It gives NO lower bound: a rate of zero satisfies it, and a regression of the rows' mean TTFT on their mean prompt, with or without the computed-token count, is not identified (slope -0.1 to 3.1 us/token across the specifications tried). A published single-core benchmark of the same tokenizer library (vllm-project/vllm#51027, open: fastokens 0.3.1, 11,776-byte Kimi-K2.5 fixture, ordinary encode 44.2 us, 254 MiB/s) implies a tokenization cost well under this value per token, on a different tokenizer and CPU, and excludes rendering and IPC. TO MEASURE IT: time the Rust frontend's admission of real corpus prompts on the serving node's CPU (a named M3 item). It is the same rate for the Rust frontend's rendering, which the Python path spends in encode_messages (0.2% there). Use: pricing deployments that state engine.frontend: rust; every other deployment takes host_admission_per_token. Reproduce with scripts/fit_deepseek_v41_host.py.
+        ASSUMED: A VENDOR CLAIM APPLIED TO THE PYTHON-PATH VALUE. The per-prompt-token admission cost when the pool serves through the engine's native (Rust) frontend (engine.frontend: rust in the deployment), which renders and tokenizes in Rust and loads its tokenizer through fastokens. KEYED BY CODE IDENTITY, HOST CPU AND TOKENIZER (design 9): code_ids are the frontend call closure, host_cpu the CPU class it is applied on, and the tokenizer the SHA-256 of the checkpoint's tokenizer.json (the catalog's model.yaml pins it), so every checkpoint shipping this tokenizer is covered and the catalog's name for the model does not choose it. Value = host_admission_per_token (2.67 us, the Python path) / 10, fastokens' stated average speedup over HF tokenizers = 0.267 us/token. RANGE 0.11-0.267 us/token: the low end divides the public Python-path rate (vllm-project/vllm#47583, DeepSeek-V3 tokenizer, 1.11 us/token) instead, and the README says '10x+' and that the gap widens with prompt length, so this value is the slow end. NOT MEASURED on any serving node, not fitted, and NOT derived from any InferenceX TTFT. ONE-SIDED CHECK, not used to set it: the client export of the H200 DeepSeek-V4.1-Flash rows (the engine logged 'Launching Rust frontend' and 'loading tokenizer with fastokens'; development split validation, in-sample) shows that at 8 GPUs and 1 client some request with a prompt of at least 416,686 tokens (p90 of TTFT = 455 ms against p75 of prompt; at least 15% of the requests are in both sets) saw its first token within 455 ms, so this frontend's whole admission rate is at most 1.09 us/token. That rules out the Python-path value (2.67 us/token) for this frontend and leaves this value 4.1x below the bound. It gives NO lower bound: a rate of zero satisfies it, and a regression of the rows' mean TTFT on their mean prompt, with or without the computed-token count, is not identified (slope -0.1 to 3.1 us/token across the specifications tried). A published single-core benchmark of the same tokenizer library (vllm-project/vllm#51027, open: fastokens 0.3.1, 11,776-byte Kimi-K2.5 fixture, ordinary encode 44.2 us, 254 MiB/s) implies a tokenization cost well under this value per token, on a different tokenizer and CPU, and excludes rendering and IPC. TO MEASURE IT: time the Rust frontend's admission of real corpus prompts on the serving node's CPU (a named M3 item). It is the same rate for the Rust frontend's rendering, which the Python path spends in encode_messages (0.2% there). Use: pricing deployments that state engine.frontend: rust; every other deployment takes host_admission_per_token. Reproduce with scripts/fit_deepseek_v41_host.py.
   - host_output_token:
       value: 45.9
       units: us_per_token

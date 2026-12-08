@@ -94,8 +94,10 @@ func TestP2PWriteQueueDelayReportsWithoutPDPullContention(t *testing.T) {
 func TestP2PHandoffCutOffDuringWriteDoesNotWarnNoKV(t *testing.T) {
 	// The first request has started its peer WRITE, but the horizon comes
 	// before the write lands. Its NIC concurrency distinguishes this from
-	// a handshake rejection where no write is started.
-	d, stderr := p2pRun(t, "8", "8", "", "--horizon", "604000")
+	// a handshake rejection where no write is started. The horizon is the write's start in this fixture's
+	// timeline: 604 ms with vLLM's assumed 40 ms admission delay, 556 ms with the measured 16 ms (the
+	// first handoff and its write both wait on the host, so the window moves by twice the 24 ms).
+	d, stderr := p2pRun(t, "8", "8", "", "--horizon", "556000")
 	if d.num("breakdowns.pd.p2p_handoffs") != 1 || d.num("breakdowns.pd.p2p_writes") != 0 {
 		t.Fatal("fixture must stop one peer handoff before its write lands")
 	}

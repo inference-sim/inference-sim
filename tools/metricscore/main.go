@@ -29,7 +29,7 @@
 //
 // Usage:
 //
-//	go build -o blis main.go
+//	go build -o blis .
 //	go run ./tools/metricscore -blis ./blis    # kernel vs AISimulate vs AIC
 package main
 
@@ -85,7 +85,7 @@ func main() {
 	simulatedOnly := flag.Bool("simulated-only", false,
 		"score only the simulated arms; for a corpus with no published predictions")
 	seed := flag.Int64("seed", 42, "")
-	blis := flag.String("blis", "", "path of the blis binary every point is simulated with (`go build -o blis main.go`); required")
+	blis := flag.String("blis", "", "path of the blis binary every point is simulated with (`go build -o blis .`); required")
 	gaps := flag.String("gaps", "", "write the coverage-gap report here (default stderr; never stdout)")
 	flag.Parse()
 	if err := harness.RequireBlis(*blis); err != nil {
