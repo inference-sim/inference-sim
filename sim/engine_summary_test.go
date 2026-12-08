@@ -169,14 +169,13 @@ func TestClosedFormGuardAgreesWithTheTwinOnBothSidesOfItsBoundary(t *testing.T) 
 // The reduced form does not model the engine core's prefill cadence: a pool with prefill_schedule_interval
 // above 1 states it as a limit (engine.ReducedFormLimit), so estimate names a gap; interval 1 states none.
 func TestReducedFormRefusesAPrefillScheduleInterval(t *testing.T) {
-	l := engine.ClosedLoad{Clients: 12, Requests: 96, PromptTokens: []int{100}, OutputTokens: []int{150}}
 	for _, interval := range []int{1, 4} {
 		var e engine.Engine = vllmEngineWith(t, 8, 4000, 100, "prefill_schedule_interval: "+itoa(interval)+"\n")
 		lim, ok := e.(engine.ReducedFormLimit)
 		if !ok {
 			t.Fatal("the vLLM engine states no reduced-form limit")
 		}
-		why := lim.ReducedFormRefusal(l)
+		why := lim.ReducedFormRefusal()
 		if (why != "") != (interval > 1) || (interval > 1 && !strings.Contains(why, "prefill_schedule_interval")) {
 			t.Errorf("prefill_schedule_interval %d: refusal %q", interval, why)
 		}

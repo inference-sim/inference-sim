@@ -724,6 +724,13 @@ func (d deployFacts) reduceEngine(w *reducedWorkload) (*reducedAnswer, estimateC
 	}
 	// The engine's own summary of how it schedules this load: closed-form where no cap binds, else
 	// its twin under a closed loop (SIM-30), with the host's delays the run's driver takes.
+	// The engine states the schedules the reduced form does not model (a prefill cadence), for an open
+	// loop as for a closed one: the form is chosen here, before the closed loop's summary is asked.
+	if lim, ok := eng.(engine.ReducedFormLimit); ok {
+		if why := lim.ReducedFormRefusal(); why != "" {
+			return nil, causeOf(gapEngineFormLimit, why)
+		}
+	}
 	abl := ablationsOfEnv()
 	var sum engine.ScheduleSummary
 	if !abl.noSummary && w.open == nil { // an open loop's running set is the form's own (Little's law), not a closed loop's
@@ -732,12 +739,6 @@ func (d deployFacts) reduceEngine(w *reducedWorkload) (*reducedAnswer, estimateC
 			Clients: w.clients, Requests: max(w.requests, 6*w.clients, 48), PromptTokens: w.promptQ, OutputTokens: w.outputQ, Acceptance: alpha,
 			Host: engine.HostDelays{QueueingUs: d.router.GatewayLatencyUs + h.Total().Microseconds() + int64(math.Round(w.preExtra*1e6)),
 				OutputTokenUs: hf.OutputTokenProcessingTime, PostDecodeUs: hf.PostDecodeFixedOverhead + int64(math.Round(w.afterExtra*1e6))}}
-		// The engine states the loads its schedule is not reduced for (a data-parallel group's bursts).
-		if lim, ok := eng.(engine.ReducedFormLimit); ok {
-			if why := lim.ReducedFormRefusal(load); why != "" {
-				return nil, causeOf(gapEngineFormLimit, why)
-			}
-		}
 		sum, err = sim.SummarizeEngine(eng, load)
 		if err != nil {
 			return nil, causeOf(gapEngineUnreadable, "an engine with no schedule summary: "+err.Error())

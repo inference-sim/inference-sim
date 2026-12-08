@@ -77,7 +77,7 @@ var _ engine.ClosedFormSummary = (*Engine)(nil)
 // ReducedFormRefusal implements engine.ReducedFormLimit: the reduced queueing form admits a prompt at the
 // next step, so it does not model an engine core that schedules prefills only every
 // prefill_schedule_interval-th step (_should_throttle_prefills, vllm/v1/engine/core.py:706-710@3b3ffc97).
-func (e *Engine) ReducedFormRefusal(engine.ClosedLoad) string {
+func (e *Engine) ReducedFormRefusal() string {
 	if n := e.settings.dp.prefillInterval; n > 1 {
 		return fmt.Sprintf("a pool whose engine core schedules prefills every %d steps (prefill_schedule_interval %d), "+
 			"which the reduced form does not model", n, n)
