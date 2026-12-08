@@ -19,6 +19,8 @@ attention_config:
     mla_prefill_backend: FLASHINFER
     indexer_kv_dtype: bf16
 attention_backend: FLASHINFER
+override_generation_config:
+    max_new_tokens: 131072
 linear_backend: cutlass
 async_scheduling: true
 disable_cascade_attn: true

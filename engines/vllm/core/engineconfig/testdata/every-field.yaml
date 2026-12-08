@@ -58,3 +58,4 @@ dcp_kv_cache_interleave_size: 2
 compilation_config: {cudagraph_mode: FULL_AND_PIECEWISE, decoder_replay_cudagraph_capture_sizes: [4], custom_ops: ["+rms_norm"]}
 attention_config: {use_trtllm_attention: false, disable_flashinfer_q_quantization: true, mla_prefill_backend: FLASHINFER, indexer_kv_dtype: bf16}
 attention_backend: FLASHINFER
+override_generation_config: {max_new_tokens: 131072}

@@ -4366,9 +4366,11 @@
     "rule": "none"
    },
    "evidence": {
-    "issue": "inference-sim/inference-sim#2612"
+    "traces": [
+     "core/vllm/override_generation_test.go"
+    ]
    },
-   "status": "not_modelled"
+   "status": "modelled"
   },
   "config:per_request_spec_decode_metrics": {
    "estimation": {

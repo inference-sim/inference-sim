@@ -93,6 +93,7 @@
   "max_num_scheduled_tokens": true,
   "max_num_seqs": true,
   "moe_backend": true,
+  "override_generation_config": true,
   "prefill_schedule_interval": true,
   "prefix_cache_retention_interval": true,
   "prefix_match_unit": true,

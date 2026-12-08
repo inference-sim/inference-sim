@@ -83,6 +83,10 @@ type Engine struct {
 	// (vllm/engine/arg_utils.py:812, AttentionConfig.backend vllm/config/attention.py:40@3b3ffc97). Empty selects automatically
 	// (_get_backend_priorities, vllm/platforms/cuda.py:82-179@3b3ffc97).
 	AttentionBackend string `yaml:"attention_backend,omitempty"`
+	// OverrideGenerationConfig is override_generation_config, the generation parameters the server
+	// applies over the model's generation config (vllm/config/model.py:386-387, 2152-2174@3b3ffc97).
+	// Only max_new_tokens is a key: the server's cap on every request's output tokens.
+	OverrideGenerationConfig *GenerationOverride `yaml:"override_generation_config,omitempty"`
 	// MLAPrefillBackend is attention_config.mla_prefill_backend: FLASH_ATTN, FLASHINFER or
 	// TRTLLM_RAGGED (vllm/config/attention.py:84@3b3ffc97). Empty selects
 	// automatically. Which names a release accepts is its rules pack's to say.
@@ -509,4 +513,14 @@ func (f Frontend) Effective() Frontend {
 		return FrontendPython
 	}
 	return f
+}
+
+// GenerationOverride is override_generation_config. MaxNewTokens is max_new_tokens, which vLLM renames
+// max_tokens (vllm/config/model.py:2171-2174@3b3ffc97) and serving passes as override_max_tokens: a
+// request's max_tokens is min(its own or the default, max_new_tokens, max_model_len - prompt)
+// (vllm/entrypoints/serve/utils/api_utils.py:231-264, chat_completion/serving.py:173-179,352-360@3b3ffc97).
+// The other generation parameters change what is sampled, which a simulated request's assigned output
+// already fixes, and are not keys: the strict decoder refuses them.
+type GenerationOverride struct {
+	MaxNewTokens int `yaml:"max_new_tokens,omitempty"`
 }

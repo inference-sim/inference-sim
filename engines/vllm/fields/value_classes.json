@@ -15035,6 +15035,72 @@
     "name": "max_num_seqs"
    }
   },
+  "override_generation_config": {
+   "value_classes": {
+    "type": "enumerated",
+    "covered": [
+     "max_new_tokens"
+    ]
+   },
+   "basis": {
+    "kind": "open",
+    "classes": [
+     {
+      "values": [
+       "max_new_tokens"
+      ],
+      "compared_at": [
+       "vllm/model_executor/models/config.py:797",
+       "vllm/model_executor/models/config.py:896",
+       "vllm/model_executor/models/config.py:957"
+      ],
+      "covered_by": [
+       "core/vllm/override_generation_test.go"
+      ]
+     },
+     {
+      "other": true,
+      "compared_at": [],
+      "covered_by": []
+     }
+    ],
+    "relations": [],
+    "sites": [
+     {
+      "at": "vllm/model_executor/models/config.py:797",
+      "expr": "\"max_new_tokens\" not in model_config.override_generation_config",
+      "op": "NotIn",
+      "values": [
+       "max_new_tokens"
+      ]
+     },
+     {
+      "at": "vllm/model_executor/models/config.py:896",
+      "expr": "\"max_new_tokens\" not in model_config.override_generation_config",
+      "op": "NotIn",
+      "values": [
+       "max_new_tokens"
+      ]
+     },
+     {
+      "at": "vllm/model_executor/models/config.py:957",
+      "expr": "\"max_new_tokens\" not in model_config.override_generation_config",
+      "op": "NotIn",
+      "values": [
+       "max_new_tokens"
+      ]
+     }
+    ],
+    "stated": [
+     {
+      "value": "max_new_tokens",
+      "trace": "core/vllm/override_generation_test.go",
+      "reviewed": true
+     }
+    ],
+    "name": "override_generation_config"
+   }
+  },
   "pipeline_parallel_size": {
    "value_classes": {
     "type": "numeric",

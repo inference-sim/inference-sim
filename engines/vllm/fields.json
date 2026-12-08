@@ -12053,9 +12053,17 @@
     {
       "name": "override_generation_config",
       "source": "config",
-      "status": "not_modelled",
+      "status": "modelled",
       "evidence": {
-        "issue": "inference-sim/inference-sim#2612"
+        "traces": [
+          "core/vllm/override_generation_test.go"
+        ]
+      },
+      "value_classes": {
+        "type": "enumerated",
+        "covered": [
+          "max_new_tokens"
+        ]
       },
       "estimation": {
         "rule": "none"

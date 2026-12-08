@@ -676,5 +676,21 @@
  "VLLM_ENGINE_READY_TIMEOUT_S": {
   "kind": "numeric",
   "why": "the serving process reads the variable only to bound start-up waits and compares no stated value with a threshold, so one class holds every value"
+ },
+ "override_generation_config": {
+  "kind": "enumerated",
+  "values": [
+   "max_new_tokens"
+  ],
+  "why": "a dict of generation parameters; the engine takes one key, max_new_tokens, the server's cap on every request's output tokens, and refuses the others, which change only what is sampled",
+  "stated": [
+   {
+    "trace": "core/vllm/override_generation_test.go",
+    "values": [
+     "max_new_tokens"
+    ],
+    "why": "the engine test states max_new_tokens 10 and finds every request's max_tokens capped at it, below its own and the default, and a smaller stated max_tokens kept"
+   }
+  ]
  }
 }

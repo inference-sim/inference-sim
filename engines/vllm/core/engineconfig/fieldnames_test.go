@@ -83,6 +83,7 @@ func TestEngineFieldNames(t *testing.T) {
 		"use_trtllm_attention":                   "--attention-config use_trtllm_attention",
 		"disable_flashinfer_q_quantization":      "--attention-config disable_flashinfer_q_quantization",
 		"attention_backend":                      "--attention-backend",
+		"override_generation_config":             "--override-generation-config (max_new_tokens)",
 		"mla_prefill_backend":                    "--attention-config mla_prefill_backend",
 		"indexer_kv_dtype":                       "--attention-config indexer_kv_dtype",
 		"linear_backend":                         "--kernel-config linear_backend",

@@ -262,6 +262,8 @@ type settings struct {
 	// with HTTP 403 unless it is set or the server runs in a dedicated token-only mode, which
 	// this engine does not model (tokens_only stays refused).
 	servesRender bool
+	// overrideMaxTokens is override_generation_config.max_new_tokens, 0 when unstated.
+	overrideMaxTokens int
 }
 
 // dpSettings are a data-parallel group's settings.
@@ -526,6 +528,12 @@ func resolve(c Config) (settings, error) {
 	// blocked step schedules nothing until that batch completes; vllm/v1/engine/core.py:698-810@5df63a72).
 
 	s.servesRender = e.EnableScaleOut != nil && *e.EnableScaleOut
+	if o := e.OverrideGenerationConfig; o != nil {
+		if o.MaxNewTokens < 0 {
+			return settings{}, fmt.Errorf("vllm: override_generation_config.max_new_tokens %d: it counts tokens and is not negative", o.MaxNewTokens)
+		}
+		s.overrideMaxTokens = o.MaxNewTokens
+	}
 	prefixCaching := e.EnablePrefixCaching == nil || *e.EnablePrefixCaching
 	if err := checkMambaCache(c, prefixCaching); err != nil {
 		return settings{}, err
