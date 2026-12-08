@@ -16,7 +16,9 @@ import (
 
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine"
 
+	"github.com/inference-sim/inference-sim/engines/vllm/core/build"
 	"github.com/inference-sim/inference-sim/engines/vllm/core/kernelmodel"
+	"github.com/inference-sim/inference-sim/engines/vllm/core/vllm"
 	"github.com/inference-sim/inference-sim/engines/vllm/internal/testgz"
 )
 
@@ -72,26 +74,49 @@ var engineBlockStart = regexp.MustCompile(`(?m)^\s+engine:[ \t]*\n(\s+)`)
 
 // kvStartupEngine builds the engine for a recorded run's scenario. With pinGiB > 0 the pool is
 // sized from that many GiB per GPU (kv_cache_memory_bytes), the memory the run's own log says it had
-// for KV, so only the pool's structure and the start-up figure's formula are compared.
-func kvStartupEngine(t *testing.T, scenario string, pinGiB float64) engine.Engine {
+// for KV, so only the pool's structure and the start-up figure's formula are compared. Otherwise the
+// scenario is restated as a scoring harness restates a recorded run (core/build ScenarioVariant),
+// for the vLLM release the run logged: one before the extensible KV cache (vLLM 860da3dafd,
+// v0.34.0) is restated in its own sizing mode, the profiling estimate.
+func kvStartupEngine(t *testing.T, scenario, loggedVLLM string, pinGiB float64) engine.Engine {
 	t.Helper()
-	raw, err := os.ReadFile(filepath.Join("testdata", "kvstartup", scenario))
-	if err != nil {
-		t.Fatal(err)
-	}
-	body := string(raw)
-	loc := engineBlockStart.FindStringSubmatchIndex(body)
-	if loc == nil {
-		t.Fatalf("%s has no engine block", scenario)
-	}
-	indent := body[loc[2]:loc[3]]
+	src := filepath.Join("testdata", "kvstartup", scenario)
+	var body string
 	if pinGiB > 0 {
+		raw, err := os.ReadFile(src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body = string(raw)
+		loc := engineBlockStart.FindStringSubmatchIndex(body)
+		if loc == nil {
+			t.Fatalf("%s has no engine block", scenario)
+		}
+		indent := body[loc[2]:loc[3]]
 		body = body[:loc[1]-len(indent)] + fmt.Sprintf("%skv_cache_memory_bytes: %d\n", indent, int64(math.Round(pinGiB*(1<<30)))) + body[loc[1]-len(indent):]
 	} else {
-		// Every recorded run is of a vLLM that predates the extensible KV cache (vLLM 860da3dafd,
-		// the pin's default) and sized the KV cache from the profiling estimate. The run is
-		// restated in its own sizing mode.
-		body = body[:loc[1]-len(indent)] + indent + "enable_extensible_kv_cache: false\n" + body[loc[1]-len(indent):]
+		r := kernelmodel.DefaultRepos()
+		r.Scenarios = filepath.Dir(src)
+		m, err := kernelmodel.Open(scenario, r)
+		if err != nil {
+			t.Fatalf("%s: %v", scenario, err)
+		}
+		rs, err := build.StatedRunSettings(m)
+		if err != nil {
+			t.Fatalf("%s: %v", scenario, err)
+		}
+		rs.EngineVersion = loggedVLLM
+		// StatedRunSettings carries the pin's resolution of an unstated utilization; the harness
+		// restates that by the run's release (tools/harness vllmDefaultGPUMemUtil). Here it is left
+		// unstated, so the engine resolves it in the restated sizing mode.
+		if m.EngineSources()["gpu_memory_utilization"] != vllm.SourceStated {
+			rs.GPUMemoryUtilization = 0
+		}
+		out, err := build.ScenarioVariant(src, rs, nil)
+		if err != nil {
+			t.Fatalf("%s: %v", scenario, err)
+		}
+		body = string(out)
 	}
 	path := filepath.Join(t.TempDir(), scenario)
 	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
@@ -147,11 +172,18 @@ func TestEngineKVStartupFigureAgainstTheLoggedOne(t *testing.T) {
 		}
 		t.Run(strings.TrimSuffix(fx.Scenario, ".yaml"), func(t *testing.T) {
 			t.Parallel()
-			e2eTokens, _ := startupFigure(t, kvStartupEngine(t, fx.Scenario, 0))
+			// One end-to-end figure per scenario, so its runs must agree on the sizing mode.
+			logged := fx.Observations[0].LoggedVLLM
+			for _, o := range fx.Observations {
+				if build.PredatesExtensibleKVCache(o.LoggedVLLM) != build.PredatesExtensibleKVCache(logged) {
+					t.Fatalf("runs of vLLM %s and %s straddle the extensible KV cache", logged, o.LoggedVLLM)
+				}
+			}
+			e2eTokens, _ := startupFigure(t, kvStartupEngine(t, fx.Scenario, logged, 0))
 			var e2e, pinned []float64
 			for _, o := range fx.Observations {
 				e2e = append(e2e, float64(e2eTokens)/float64(o.LoggedTokens)-1)
-				tokens, _ := startupFigure(t, kvStartupEngine(t, fx.Scenario, o.LoggedAvailableGiB))
+				tokens, _ := startupFigure(t, kvStartupEngine(t, fx.Scenario, o.LoggedVLLM, o.LoggedAvailableGiB))
 				pinned = append(pinned, float64(tokens)/float64(o.LoggedTokens)-1)
 			}
 			mu.Lock()

@@ -207,7 +207,7 @@ func (pc PointConfig) runSettings() build.RunSettings {
 		MaxNumSeqs: pc.MaxNumSeqs, MaxNumBatchedTokens: pc.MaxNumBatchedTokens, BlockSize: pc.BlockSize,
 		PrefixCachingDisabled: pc.PrefixCachingDisabled, MaxModelLen: pc.MaxModelLen,
 		GPUMemoryUtilization: pc.GPUMemoryUtilization, EnableExpertParallel: pc.EnableExpertParallel,
-		MaxCUDAGraphCaptureSize: pc.MaxCUDAGraphCaptureSize,
+		MaxCUDAGraphCaptureSize: pc.MaxCUDAGraphCaptureSize, EngineVersion: pc.EngineVersion,
 	}
 }
 

@@ -6,7 +6,6 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"regexp"
 	"testing"
 
 	"github.com/inference-sim/inference-sim/engines/vllm/core/kernelmodel"
@@ -42,17 +41,14 @@ func TestAStatedMemoryUtilizationSizesTheKVPoolByVLLMsRule(t *testing.T) {
 		t.Helper()
 		rs := rs
 		rs.GPUMemoryUtilization = util
+		// A run of a release before the extensible KV cache, which the variant restates in that
+		// release's sizing mode (vLLM's estimate rule); at the pin the pool is sized from measured
+		// memory (core/kernelmodel KVMemory).
+		rs.EngineVersion = "0.25.0"
 		body, err := ScenarioVariant(src, rs, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
-		// The estimate rule is vLLM's with the extensible KV cache off; with it on (the pin's
-		// default) the pool is sized from measured memory (core/kernelmodel KVMemory).
-		re := regexp.MustCompile(`(?m)^( +)engine:\n( +)`)
-		if !re.Match(body) {
-			t.Fatal("variant has no engine block")
-		}
-		body = re.ReplaceAll(body, []byte("${1}engine:\n${2}enable_extensible_kv_cache: false\n${2}"))
 		dir := t.TempDir()
 		if err := os.WriteFile(filepath.Join(dir, "variant.yaml"), body, 0o644); err != nil {
 			t.Fatal(err)
