@@ -8,7 +8,7 @@
  "dedicated_mode": false,
  "field_default": false,
  "provenance": {
-  "blis_vllm_commit": "b04c6dea6e02ed917c8bdf4df0aeb2dcf192c4ec",
+  "blis_vllm_commit": "5f47de575be60c487400ab461a4e44b57dd2ffe1",
   "lockfile_sha256": "80a8e7ca785964dad798d5ac56e57434258a2baa60aa56fdd80cc8ca3e608f1a",
   "mock_version": "gpu-mock/15+e58bd69faafe",
   "mocks": [
@@ -51,7 +51,7 @@
    "oracle/mocks.json": "6cfbdd50a5b51e07e514075ee12a897572475c2769ebdaac6ed3c8a99d076e7e",
    "oracle/requirements.lock": "94fc11a3d64443100a9e790415b27ce45f86847723a019ffca97f71a57759ef2",
    "oracle/run_render.py": "6c93f4c5ab766a36b05fe4bbaa756f7ba92a6224d4d717deb1ca2c27d1f9b197",
-   "oracle/run_scheduler.py": "911288871554a5eef56cee71a36d4179dfc3aa1018074f47a1304a3207623107",
+   "oracle/run_scheduler.py": "ce77953374bdc08c7d04764cc3dec883dc71c09e8b1a99668714f011d0ec8aa0",
    "oracle/scenarios/render/unset.json": "f312539acad315866b94e7881a6ebc47ae703fb57c5994f0cbf2c0576411fea4"
   },
   "platform": "linux-x86_64",

@@ -132,7 +132,7 @@ func (t *recTier) HasPendingWork() bool {
 }
 func (t *recTier) TakeEvents() []tiering.Event {
 	ev := t.Tier.TakeEvents()
-	if t.Tier.Type() == "p2p" {
+	if t.Type() == "p2p" {
 		// The p2p tier keeps SecondaryTierManager.take_events, a function that returns (), which
 		// the monitor records by its repr; the fs and obj tiers' are generators.
 		if len(ev) > 0 {

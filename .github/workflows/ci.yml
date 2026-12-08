@@ -347,7 +347,7 @@ jobs:
         with:
           persist-credentials: false
           repository: vllm-project/vllm
-          ref: 0fda86a35419c9c70dbfada224c838c10fbb62ad
+          ref: 3b3ffc977c2acdaebfd3b02ac61ad88584266408
           path: upstream/vllm
           fetch-depth: 1
 
@@ -461,7 +461,7 @@ jobs:
         with:
           persist-credentials: false
           repository: vllm-project/vllm
-          ref: 0fda86a35419c9c70dbfada224c838c10fbb62ad
+          ref: 3b3ffc977c2acdaebfd3b02ac61ad88584266408
           path: upstream/vllm
           sparse-checkout: recipes/models
 
@@ -1311,12 +1311,12 @@ jobs:
         with:
           persist-credentials: false
           repository: vllm-project/vllm
-          ref: 0fda86a35419c9c70dbfada224c838c10fbb62ad
+          ref: 3b3ffc977c2acdaebfd3b02ac61ad88584266408
           path: engines/vllm/vllm-source
           fetch-depth: 1
 
       - name: The checked-out vLLM is the pinned commit
-        run: test "$(git -C engines/vllm/vllm-source rev-parse HEAD)" = 0fda86a35419c9c70dbfada224c838c10fbb62ad
+        run: test "$(git -C engines/vllm/vllm-source rev-parse HEAD)" = 3b3ffc977c2acdaebfd3b02ac61ad88584266408
 
       # Tier 1: the hand-transcribed rule pack re-derived from the release's own source, in
       # both directions. The connector registry's entries are connectors the release registers.

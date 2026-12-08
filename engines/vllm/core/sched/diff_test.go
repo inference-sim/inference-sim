@@ -212,7 +212,9 @@ func scenarioConfig(t *testing.T, sc scenario) Config {
 	t.Helper()
 	c := sc.Config
 	var spec Spec
+	method := ""
 	if c.Speculative != nil {
+		method = c.Speculative.Method
 		spec = ResolveSpec(SpecOptions{Method: c.Speculative.Method, NumTokens: c.Speculative.NumTokens,
 			ParallelDrafting: c.Speculative.ParallelDrafting, NextnPredictLayers: draftNextnLayers(t, c.Speculative.Draft),
 			DraftModelType: draftModelType(t, c.Speculative.Draft)})
@@ -227,7 +229,8 @@ func scenarioConfig(t *testing.T, sc scenario) Config {
 		MaxNumScheduledTokens: c.MaxNumScheduledTokens, LongPrefillAdaptive: c.LongPrefillAdaptive,
 		Spec: spec, MaxLoRAs: c.MaxLoRAs, KVEvents: c.KVEvents, DCP: c.Parallel.DecodeContextParallelSize,
 		KVGroups: kvGroups(t, c.KVGroups, c.KVLayers, kv.GroupOptions{DisableHybrid: c.DisableHybridKVCacheManager,
-			TagDraftGroups: c.Speculative != nil && trailingDrafter(c.Speculative.Method), BlockSize: c.BlockSize}),
+			TagDraftGroups: c.Speculative != nil && trailingDrafter(c.Speculative.Method), BlockSize: c.BlockSize,
+			DFlash: dflashParams(method, spec)}),
 	}
 }
 
@@ -621,6 +624,18 @@ func hasMambaRun(runs []kvLayerRun) bool {
 // (vllm/v1/core/kv_cache_planning.py:1650-1656@4ba787ec).
 func trailingDrafter(method string) bool {
 	return method == "eagle" || method == "eagle3" || method == "mtp"
+}
+
+// dflashParams is the DFlashSlidingWindowManager parameters the runner's VllmConfig gives a drafter
+// that projects its context K/V (oracle/run_scheduler.py layer_specs, as Attention picks the manager,
+// vllm/model_executor/layers/attention/attention.py:731-745@3b3ffc97): the runner's scheduler is
+// synchronous, so max_concurrent_batches is 1.
+func dflashParams(method string, spec Spec) kv.DFlashParams {
+	if !kv.ProjectsContextKV(method) || spec.NumTokens == 0 {
+		return kv.DFlashParams{}
+	}
+	return kv.DFlashParams{On: true, NumSpeculativeTokens: spec.NumTokens, MaxInFlightSteps: 1,
+		NumLookaheadTokens: spec.Lookahead}
 }
 
 // kvGroups is the scenario's KV cache groups for the scheduler: its "kv_layers" through

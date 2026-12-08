@@ -1432,15 +1432,4 @@ func (m *Manager) TakeBoundaryStateOffloads() []BoundaryRequest {
 // construction.
 func (m *Manager) EnablePartialHashHits() bool { return false }
 
-// anyFlagged is whether any group is a drafter's, which with EAGLE off still makes
-// eagle_group_ids non-empty.
-func anyFlagged(specs []Group) bool {
-	for _, g := range specs {
-		if g.Eagle {
-			return true
-		}
-	}
-	return false
-}
-
 func cdiv(a, b int) int { return (a + b - 1) / b }

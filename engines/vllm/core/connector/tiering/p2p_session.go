@@ -96,6 +96,11 @@ func (s *p2pSession) finishRequest(id string, notifyPeer bool) {
 	s.server.finish(id)
 }
 
+// drainStores is drain_stores (session.py:283-287@3b3ffc97).
+func (s *p2pSession) drainStores(ids []string) ([]storeResult, []string) {
+	return s.server.drainStores(ids)
+}
+
 // abortLoads is abort_loads (session.py:301-303@3b3ffc97).
 func (s *p2pSession) abortLoads() { s.client.abortLoads() }
 

@@ -26,6 +26,19 @@ type DFlashParams struct {
 	NumLookaheadTokens int
 }
 
+// ProjectsContextKV is speculative_config.speculator_config.projects_context_kv for a method:
+// true for DFlash and the speculator configs that subclass it, DSpark among them
+// (vllm/v1/worker/gpu/spec_decode/dflash/config.py:23; dspark/config.py:30, dflash2/config.py:6,
+// dspine/config.py:6, lilicorr/config.py:6, xpress/config.py:7@3b3ffc97), false for the rest
+// (speculator_config.py:70@3b3ffc97). DFly is not one (dfly/config.py:14).
+func ProjectsContextKV(method string) bool {
+	switch method {
+	case "dflash", "dflash2", "dspark", "dspine", "lilicorr", "xpress":
+		return true
+	}
+	return false
+}
+
 // tailTokens is Params.tail_tokens (:1372-1380): the tokens below the last target token a draft
 // step can still read, the window plus the drafts each in-flight step counts and may reject.
 func (p DFlashParams) tailTokens(window int) int {
