@@ -206,6 +206,7 @@ func run(t *testing.T, sc scenario) trace {
 	}
 	ncfg := Default()
 	ncfg.PrefillBackoff = Backoff(spec, false, s.KV.PrefixReplayTokens() > 0)
+	ncfg.HashBlockSize, ncfg.HashLookahead = s.KV.HashBlockSize(), s.HashLookahead()
 	for g := 0; g < s.KV.NumGroups(); g++ {
 		grp := Group{BlockSize: s.KV.GroupBlockSize(g)}
 		if gs := s.KV.GroupSpec(g); gs.Kind == kv.SlidingWindow || gs.Kind == kv.SlidingWindowMLA {

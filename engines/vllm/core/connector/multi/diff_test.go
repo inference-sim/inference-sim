@@ -297,6 +297,7 @@ func configure(t *testing.T, sc scenario) setup {
 			}
 			ncfg := nixl.Default()
 			ncfg.PrefillBackoff = nixl.Backoff(spec, false, false)
+			ncfg.HashBlockSize, ncfg.HashLookahead = s.KV.HashBlockSize(), s.HashLookahead()
 			if v, ok := ex["kv_recompute_threshold"].(float64); ok {
 				ncfg.RecomputeThreshold = int(v)
 			}

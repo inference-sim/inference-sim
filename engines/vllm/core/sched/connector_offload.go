@@ -83,6 +83,15 @@ type StepRequest struct {
 // hash block size. The slice is the request's own.
 func (r *Request) BlockHashes() []kv.BlockHash { return r.hashes }
 
+// TruncateBlockHashes is Request.truncate_block_hashes (vllm/v1/request.py:312-320@3b3ffc97): after
+// its tokens are cut, the request keeps the hashes of the blocks its remaining tokens still fill,
+// less the lookahead each hash covers.
+func (r *Request) TruncateBlockHashes(hashBlockSize, lookahead int) {
+	if n := max(0, r.NumTokens()-lookahead) / hashBlockSize; n < len(r.hashes) {
+		r.hashes = r.hashes[:n]
+	}
+}
+
 // NumPromptTokens is num_prompt_tokens.
 func (r *Request) NumPromptTokens() int { return len(r.Prompt) }
 

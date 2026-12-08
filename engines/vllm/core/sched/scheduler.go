@@ -415,6 +415,9 @@ func (s *Scheduler) EnableKVEvents() {
 // (kv_cache_manager.take_events, scheduler.py:2962@3b3ffc97).
 func (s *Scheduler) TakeKVEvents() []kv.Event { return s.KV.Pool.TakeEvents() }
 
+// HashLookahead is num_hash_lookahead_tokens: the tokens after each block its hash covers.
+func (s *Scheduler) HashLookahead() int { return s.hashLookahead }
+
 // Add is add_request.
 func (s *Scheduler) Add(r *Request) error {
 	s.idleStep = 0 // add_request (scheduler.py:3367@3b3ffc97)
