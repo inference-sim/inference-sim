@@ -14,7 +14,7 @@ import (
 // interval; in a data-parallel group the DP engine core's step-counter cadence overrides it
 // (core.py:2875-2882@3b3ffc97, core.Wave); a value below 1 is refused as vLLM refuses it
 // (vllm/config/scheduler.py:244@3b3ffc97). The Scheduler itself no longer throttles
-// (TestDifferentialAgainstVLLM, oracle/scenarios/prefill-interval-*, in core/sched).
+// (TestEngineCoreAgainstVLLM, oracle/scenarios-t3/t3-prefill-interval-*, in core/engine).
 func TestPrefillScheduleIntervalIsTheEngineCoresCadence(t *testing.T) {
 	for _, c := range []struct {
 		name, block string
