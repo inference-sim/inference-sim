@@ -10174,8 +10174,14 @@ HANDLERS = {
 
 # --- Vision towers ----------------------------------------------------------------
 # The encoder section of a multimodal graph (contracts/spec/model/encoder.go). Every tower
-# below is built from the checkpoint's vision_config, verified against vllm-project/vllm
-# v0.33.0 (@4ba787ec9959e566d3b587a796dff07673324da5) unless a citation says otherwise. A
+# below is built from the checkpoint's vision_config, verified against vLLM at its pin,
+# 3b3ffc97 (3b3ffc977c2acdaebfd3b02ac61ad88584266408), unless a citation says otherwise: each
+# builder was first read at v0.33.0 and re-read at the pin, where only kernels fused, code moved
+# and DP-mode options were added. One change is not priced: MiniMax-M3 now keeps its patch
+# embedding in fp32 (minimax_m3/common/vision_tower.py:57-78@3b3ffc97), and the builder states
+# the tower's width for it: 1,505,280 parameters at 4 B rather than 2, 3 MB a rank on
+# MiniMax-M3. Stating it needs a re-derivation of minimax-m3.1-flash, whose config is pinned
+# by hash and not re-derivable offline, so it stays a known gap here. A
 # tower is the engine's code, so each family has a builder; a family without one, or a tower
 # whose stored dtype the checkpoint does not state, is listed under encoder.omitted with the
 # open issue that tracks it (X28) rather than priced from a default.
@@ -10259,7 +10265,8 @@ def tower_moonvit(vc: dict[str, Any], raw: dict[str, Any], text_hidden: int, dty
                   v2: bool) -> dict[str, Any]:
     """Kimi's MoonViT (model_executor/models/kimi_k25_vit.py; Kimi-K3's variant sets
     attn/linear/patch-embed biases off, RMSNorm, a head dimension of qkv_hidden_size / heads and
-    the patchmergerv2 projector, configs/kimi_k3.py:38-42, vit.py:951-961)."""
+    the patchmergerv2 projector, transformers_utils/configs/kimi_k3.py:38-42@3b3ffc97,
+    kimi_k25_vit.py:928-938@3b3ffc97)."""
     H, I, nh, L, p = _need(vc, ("vt_hidden_size", "vt_intermediate_size", "vt_num_attention_heads",
                                "vt_num_hidden_layers", "patch_size"), model)
     mk = vc.get("merge_kernel_size") or [2, 2]
@@ -10291,19 +10298,19 @@ def tower_moonvit(vc: dict[str, Any], raw: dict[str, Any], text_hidden: int, dty
                 _vnode("elementwise", "merge_act", bytes_per_row=2 * M * 2, rows="output_tokens"),
                 _gemm("merge_fc2", text_hidden, M, bias=True, rows="output_tokens")]
     # Kimi's projector and patch embed are ReplicatedLinear/Conv; the tower's linears are
-    # tensor-parallel in the default "weights" mode (vit.py:911-946).
+    # tensor-parallel in the default "weights" mode (kimi_k25_vit.py:888-923@3b3ffc97).
     return _tower(vc, text_hidden, dtype, patch=p, temporal=1, channels=3, merge=merge, parallel="tensor",
                   embedding=emb, block=block, layers=int(L), projector=proj)
 
 
 def tower_qwen3_vl(vc: dict[str, Any], raw: dict[str, Any], text_hidden: int, dtype: str, model: str) -> dict[str, Any]:
-    """Qwen3-VL's vision transformer (model_executor/models/qwen3_vl.py:391-558), as
+    """Qwen3-VL's vision transformer (model_executor/models/qwen3_vl.py:401-568@3b3ffc97), as
     Qwen3-VL, Qwen3.5 and Qwen3.6 use it. Each block deepstack_visual_indexes names also feeds
-    its own Qwen3_VisionPatchMerger with use_postshuffle_norm=True (:644-656, :893-904): its
-    LayerNorm runs over the merged width, after the view (:524-526, :549-551), so the whole
+    its own Qwen3_VisionPatchMerger with use_postshuffle_norm=True (:653-665, :902-913): its
+    LayerNorm runs over the merged width, after the view (:534-536, :559-561), so the whole
     merger runs on the merged rows. The tap's position in the stack does not change its cost,
     so the mergers follow the main one in the projector. The decoder's addition of each merger's
-    output into its first layers, on image-token rows only (:1879-1885), is not priced
+    output into its first layers, on image-token rows only (:1828-1834), is not priced
     (inference-sim/inference-sim#2751)."""
     H, I, nh, L, p, tp_, sm, out = _need(vc, ("hidden_size", "intermediate_size", "num_heads", "depth",
                                                 "patch_size", "temporal_patch_size", "spatial_merge_size",
@@ -10335,7 +10342,7 @@ def tower_qwen3_vl(vc: dict[str, Any], raw: dict[str, Any], text_hidden: int, dt
 
 
 def tower_glm5_next(vc: dict[str, Any], raw: dict[str, Any], text_hidden: int, dtype: str, model: str) -> dict[str, Any]:
-    """GLM-5.3's vision transformer (vllm/models/glm5next/common/multimodal.py:67-338, 427-435)."""
+    """GLM-5.3's vision transformer (vllm/models/glm5next/common/multimodal.py:75-348, 437-445@3b3ffc97)."""
     H, I, nh, L, p, tp_, sm, out, pi = _need(vc, ("hidden_size", "intermediate_size", "num_heads", "depth",
                                                    "patch_size", "temporal_patch_size", "spatial_merge_size",
                                                    "out_hidden_size", "projection_intermediate_size"), model)
@@ -10360,7 +10367,7 @@ def tower_glm5_next(vc: dict[str, Any], raw: dict[str, Any], text_hidden: int, d
 
 
 def tower_deepseek_v41(vc: dict[str, Any], raw: dict[str, Any], text_hidden: int, dtype: str, model: str) -> dict[str, Any]:
-    """DeepSeek-V4.1's vision path (vllm/models/deepseek_v4/common/vision.py:85-475): a ViT of
+    """DeepSeek-V4.1's vision path (vllm/models/deepseek_v4/common/vision.py:87-543@3b3ffc97): a ViT of
     gated-MLP blocks, then a 3x3 unfold aligner and three learned vectors (start, newline, end)."""
     H, I, nh, L, p, ds = _need(vc, ("hidden_size", "intermediate_size", "num_attention_heads",
                                     "num_hidden_layers", "patch_size", "downsample_ratio"), model)
@@ -10379,8 +10386,9 @@ def tower_deepseek_v41(vc: dict[str, Any], raw: dict[str, Any], text_hidden: int
 
 def tower_gemma4(vc: dict[str, Any], raw: dict[str, Any], text_hidden: int, dtype: str, model: str) -> dict[str, Any]:
     """Gemma 4's vision tower, transformers' Gemma4VisionModel as vLLM builds it with every
-    linear replicated (model_executor/models/gemma4_mm.py:1101-1113; transformers 5.20.2
-    models/gemma4/modeling_gemma4.py:585-1013, the version v0.33.0's requirements admit)."""
+    linear replicated (model_executor/models/gemma4_mm.py:1262-1275@3b3ffc97; Transformers
+    v5.25.1, commit 377606c5730cb01c00c9e45b2a64849c94caac4e, the release vLLM tests with,
+    models/gemma4/modeling_gemma4.py:575-1050, whose vision classes are those of 5.20.2)."""
     H, I, nh, L, p, k, pe = _need(vc, ("hidden_size", "intermediate_size", "num_attention_heads",
                                        "num_hidden_layers", "patch_size", "pooling_kernel_size",
                                        "position_embedding_size"), model)
@@ -10404,7 +10412,7 @@ def tower_gemma4(vc: dict[str, Any], raw: dict[str, Any], text_hidden: int, dtyp
 
 
 def tower_llama4(vc: dict[str, Any], raw: dict[str, Any], text_hidden: int, dtype: str, model: str) -> dict[str, Any]:
-    """Llama 4's vision model (model_executor/models/mllama4.py:155-537): 336-pixel tiles,
+    """Llama 4's vision model (model_executor/models/mllama4.py:154-519@3b3ffc97): 336-pixel tiles,
     a class token, a pixel shuffle and a two-layer adapter."""
     H, I, nh, L, p, img, ratio = _need(vc, ("hidden_size", "intermediate_size", "num_attention_heads",
                                             "num_hidden_layers", "patch_size", "image_size",
@@ -10431,7 +10439,7 @@ def tower_llama4(vc: dict[str, Any], raw: dict[str, Any], text_hidden: int, dtyp
 
 def tower_minimax_m3(vc: dict[str, Any], raw: dict[str, Any], text_hidden: int, dtype: str, model: str) -> dict[str, Any]:
     """MiniMax-M3's CLIP-style tower with 3D RoPE (vllm/models/minimax_m3/common/vision_tower.py:
-    55-678): a projector on every patch, then a merger over 2x2 neighbours."""
+    57-690@3b3ffc97): a projector on every patch, then a merger over 2x2 neighbours."""
     H, I, nh, L, p = _need(vc, ("hidden_size", "intermediate_size", "num_attention_heads",
                                 "num_hidden_layers", "patch_size"), model)
     mid = int(raw.get("projector_hidden_size") or text_hidden)
@@ -10449,7 +10457,7 @@ def tower_minimax_m3(vc: dict[str, Any], raw: dict[str, Any], text_hidden: int, 
 
 
 def tower_muse_spark(vc: dict[str, Any], raw: dict[str, Any], text_hidden: int, dtype: str, model: str) -> dict[str, Any]:
-    """Muse Spark's NaViT (vllm/models/muse_spark/common/vision.py:85-751): window attention in
+    """Muse Spark's NaViT (vllm/models/muse_spark/common/vision.py:87-752@3b3ffc97): window attention in
     most layers (32x32 patches), full attention in every fourth."""
     H, I, nh, L, p, pt, ms, ph, pw = _need(vc, ("hidden_size", "intermediate_size", "num_attention_heads",
                                                 "num_hidden_layers", "patch_size", "patch_temporal",
