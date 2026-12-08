@@ -121,7 +121,7 @@ func TestAReplayedPointIsTheBenchmarksMainPhase(t *testing.T) {
 	ps := &PointSettings{Passed: PassedSettings{EnablePrefixCaching: &disabled}}
 	set := &EngineSettingSet{Settings: []SweepSettings{{Scenario: sw.Scenario, Label: sw.Label,
 		ByConcurrency: map[string]*PointSettings{"4": ps}}}}
-	pc := resolveAdmission(sw, conc, eng, build.StatedBlockSize(m), m.Deployment(), set)
+	pc := resolveAdmission(sw, conc, eng, build.StatedBlockSize(m), m.ExtensibleKVCache(), m.Deployment(), set)
 	cfg := Config{Repos: testRepos(), Blis: testBlis(t), Seed: 42}
 	out, err := runBlis(cfg, sw.Scenario, pc, mainPhase(pl))
 	if err != nil {
@@ -304,7 +304,7 @@ func TestThePrimedMainPhaseDoesNotDependOnHowManyCopiesRan(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pc := resolveAdmission(sw, 4, eng, build.StatedBlockSize(m), m.Deployment(), cfg.EngineSettings)
+	pc := resolveAdmission(sw, 4, eng, build.StatedBlockSize(m), m.ExtensibleKVCache(), m.Deployment(), cfg.EngineSettings)
 	if pc.PrefixCachingDisabled || m.Deployment().DP != 1 {
 		t.Fatalf("the reference point must cache prefixes on one replica: %+v dp=%d", pc, m.Deployment().DP)
 	}
