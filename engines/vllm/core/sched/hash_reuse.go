@@ -126,7 +126,7 @@ func commonPrefix(a, b []int64) int {
 // it, for the whole blocks that prefix fills. A block's hash with lookahead also covers the
 // lookahead tokens after it, so those must lie inside the shared prefix too.
 func (p *prefixReuse) seed(r *Request, blockSize, lookahead int) {
-	if len(r.hashes) != 0 || len(p.ring) == 0 || len(r.Prompt) < blockSize {
+	if !memoOn || len(r.hashes) != 0 || len(p.ring) == 0 || len(r.Prompt) < blockSize {
 		return
 	}
 	best, bestBlocks := -1, 0

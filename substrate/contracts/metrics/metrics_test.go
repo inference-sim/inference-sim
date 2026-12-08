@@ -23,7 +23,9 @@ func TestEveryDefinitionIsComplete(t *testing.T) {
 		if d.Statistic.Percentile() != (d.PercentileMethod != "") {
 			t.Errorf("%s: statistic %s with percentile method %q", d.ID, d.Statistic, d.PercentileMethod)
 		}
-		if d.Unit == UnitMs && d.Unfinished != UnfinishedExcluded {
+		// A length of the engine's own steps (population ran_steps) is no request's latency, so
+		// the question of unfinished requests does not arise for it.
+		if d.Unit == UnitMs && d.Population != PopulationRanSteps && d.Unfinished != UnfinishedExcluded {
 			t.Errorf("%s is a latency and must state how unfinished requests are treated", d.ID)
 		}
 	}

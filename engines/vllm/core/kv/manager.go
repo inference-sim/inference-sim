@@ -121,6 +121,32 @@ type Manager struct {
 	// maxInFlight is max_in_flight_tokens, which bounds a sliding window's admission
 	// reservation (vllm/v1/kv_cache_interface.py:859-885@5df63a72).
 	maxInFlight int
+	// reqs is each request's per-group block table and cached-block count, found once per call by the
+	// request's ID; a request holds an entry from its first block until Free or PopBlocks.
+	reqs map[string]*reqState
+}
+
+// slot is one request's state in one non-Mamba-align group: its block table (has is whether the group
+// holds one, even an empty one) and the full blocks of it already cached (hasCached is whether that
+// count is set: a running request has it).
+type slot struct {
+	blocks    []*Block
+	has       bool
+	cached    int
+	hasCached bool
+}
+
+// reqState holds a request's slot in every group, indexed by group.id.
+type reqState struct{ slots []slot }
+
+// ensure returns the request's state, creating it.
+func (m *Manager) ensure(id string) *reqState {
+	st := m.reqs[id]
+	if st == nil {
+		st = &reqState{slots: make([]slot, len(m.groups))}
+		m.reqs[id] = st
+	}
+	return st
 }
 
 // group is one SingleTypeKVCacheManager.
@@ -130,6 +156,8 @@ type group struct {
 	// blockSize is the group's own block size (SingleTypeKVCacheManager.block_size,
 	// single_type_kv_cache_manager.py:108@5df63a72).
 	blockSize int
+	// reqBlocks and numCached are the state of a Mamba align group (mamba_manager_align.go), keyed by
+	// request; every other group keeps its requests' state in Manager.reqs.
 	reqBlocks map[string][]*Block
 	numCached map[string]int // full blocks of the request already cached
 	// extraRetained is a sliding window's extra_retained_tokens
@@ -210,6 +238,7 @@ func NewManagerWith(numBlocks, blockSize, maxModelLen int, enableCaching bool, w
 		caching: enableCaching, watermark: watermarkBlocks, eagle: o.EagleBlockDrop,
 		retention: o.RetentionInterval, reprefillable: max(0, o.PrefillLookahead-1), maxInFlight: o.MaxInFlightTokens,
 	}
+	m.reqs = map[string]*reqState{}
 	m.Pool.SetHashLookahead(o.HashLookahead)
 	for i, g := range specs {
 		bs := g.BlockSize
@@ -375,10 +404,18 @@ func (m *Manager) PrefixReplayTokens() int {
 }
 
 // Blocks returns the request's block table in group 0. The slice is the manager's own.
-func (m *Manager) Blocks(id string) []*Block { return m.groups[0].reqBlocks[id] }
+func (m *Manager) Blocks(id string) []*Block { return m.GroupBlocks(0, id) }
 
 // GroupBlocks returns the request's block table in group g. The slice is the manager's own.
-func (m *Manager) GroupBlocks(g int, id string) []*Block { return m.groups[g].reqBlocks[id] }
+func (m *Manager) GroupBlocks(g int, id string) []*Block {
+	if m.groups[g].align != nil {
+		return m.groups[g].reqBlocks[id]
+	}
+	if st := m.reqs[id]; st != nil {
+		return st.slots[g].blocks
+	}
+	return nil
+}
 
 // GroupBlockSize is group g's own block size, in tokens.
 func (m *Manager) GroupBlockSize(g int) int { return m.groups[g].blockSize }
@@ -810,8 +847,9 @@ func (m *Manager) Allocate(id string, a Alloc) bool {
 			for j := 0; j < skipped; j++ {
 				blocks = append(blocks, m.Pool.null)
 			}
-			g.reqBlocks[id] = append(blocks, bs...)
-			g.numCached[id] = len(g.reqBlocks[id])
+			sl := &m.ensure(id).slots[g.id]
+			sl.blocks, sl.has = append(blocks, bs...), true
+			sl.cached, sl.hasCached = len(sl.blocks), true
 		}
 		if a.External > 0 {
 			// allocate_external_computed_blocks (single_type_kv_cache_manager.py:328-367).
@@ -829,8 +867,9 @@ func (m *Manager) Allocate(id string, a Alloc) bool {
 				if skipped := g.skippedTokens(total); skipped > 0 && total-skipped <= 0 {
 					continue
 				}
-				if need := cdiv(total, g.blockSize) - len(g.reqBlocks[id]); need > 0 {
-					g.reqBlocks[id] = append(g.reqBlocks[id], m.Pool.New(need)...)
+				if need := cdiv(total, g.blockSize) - len(m.GroupBlocks(int(g.id), id)); need > 0 {
+					sl := &m.ensure(id).slots[g.id]
+					sl.blocks, sl.has = append(sl.blocks, m.Pool.New(need)...), true
 				}
 			}
 		}
@@ -844,8 +883,9 @@ func (m *Manager) Allocate(id string, a Alloc) bool {
 			m.claimRing(g, id)
 			continue
 		}
-		if need := g.slotBlocks(needSlots) - len(g.reqBlocks[id]); need > 0 {
-			g.reqBlocks[id] = append(g.reqBlocks[id], m.Pool.New(need)...)
+		if need := g.slotBlocks(needSlots) - len(m.GroupBlocks(int(g.id), id)); need > 0 {
+			sl := &m.ensure(id).slots[g.id]
+			sl.blocks, sl.has = append(sl.blocks, m.Pool.New(need)...), true
 		}
 	}
 	if m.caching && !a.DelayCache {
@@ -859,14 +899,15 @@ func (m *Manager) Allocate(id string, a Alloc) bool {
 // claimRing is CircularBufferManager._claim_ring_block (single_type_kv_cache_manager.py:
 // 1178-1188@5df63a72): a request's ring is one block for its whole life, taken once.
 func (m *Manager) claimRing(g *group, id string) {
-	if len(g.reqBlocks[id]) > 0 {
+	if len(m.GroupBlocks(int(g.id), id)) > 0 {
 		return
 	}
-	g.reqBlocks[id] = append(g.reqBlocks[id], m.Pool.New(1)...)
-	if _, ok := g.numCached[id]; !ok {
+	sl := &m.ensure(id).slots[g.id]
+	sl.blocks, sl.has = append(sl.blocks, m.Pool.New(1)...), true
+	if !sl.hasCached {
 		// The ring never caches, but a request holding it is running: a later step must not
 		// adopt a hit for it (allocate_new_computed_blocks' running check, :280-286).
-		g.numCached[id] = 0
+		sl.cached, sl.hasCached = 0, true
 	}
 }
 
@@ -884,12 +925,25 @@ func (m *Manager) RemainingBlocksFor(id string, numTokens, main, numComputed, pr
 }
 
 func (m *Manager) isRunning(id string) bool {
+	st := m.reqs[id]
 	for _, g := range m.groups {
-		if _, ok := g.numCached[id]; ok {
+		if g.align != nil {
+			if _, ok := g.numCached[id]; ok {
+				return true
+			}
+		} else if st != nil && st.slots[g.id].hasCached {
 			return true
 		}
 	}
 	return false
+}
+
+// tableOf is the request's block table in g, nil without one.
+func tableOf(st *reqState, g *group) []*Block {
+	if st == nil {
+		return nil
+	}
+	return st.slots[g.id].blocks
 }
 
 // cacheable is get_num_cacheable_tokens (kv_cache_coordinator.py:346-352 for one group,
@@ -927,6 +981,7 @@ func (g *group) skippedTokens(computed int) int {
 // sliding-window group frees the blocks wholly below its window, tail first, into null slots
 // (_remove_blocks_in_range, :645-670).
 func (m *Manager) removeSkipped(id string, processed int) {
+	st := m.reqs[id]
 	for _, g := range m.groups {
 		if g.align != nil {
 			g.align.removeSkippedBlocks(id, processed)
@@ -936,10 +991,10 @@ func (m *Manager) removeSkipped(id string, processed int) {
 		if n <= 0 {
 			continue
 		}
-		bs, ok := g.reqBlocks[id]
-		if !ok {
+		if st == nil || !st.slots[g.id].has {
 			continue
 		}
+		bs := st.slots[g.id].blocks
 		last := min(n/g.blockSize, len(bs))
 		var freed []*Block
 		for i := last - 1; i >= 0; i-- {
@@ -970,8 +1025,9 @@ func (m *Manager) toAllocate(id string, numTokens int, newComputed [][]*Block, t
 func (m *Manager) toAllocateMain(id string, numTokens, main int, newComputed [][]*Block, totalComputed, localComputed int,
 	admission bool, prefillEnd int) int {
 	total := 0
+	st := m.reqs[id]
 	for i, g := range m.groups {
-		have := len(g.reqBlocks[id])
+		have := len(tableOf(st, g))
 		if g.spec.Kind == CircularBuffer {
 			// CircularBufferManager.get_num_blocks_to_allocate (:1190-1201): the ring's one
 			// block, until the request holds it.
@@ -994,7 +1050,7 @@ func (m *Manager) toAllocateMain(id string, numTokens, main int, newComputed [][
 			capTokens := min(g.spec.Window-1+g.extraRetained+m.maxInFlight, m.maxModelLen)
 			required = min(required, cdiv(capTokens, g.blockSize)+1)
 		}
-		if _, ok := g.numCached[id]; ok {
+		if st != nil && st.slots[g.id].hasCached {
 			total += max(required-have, 0)
 			continue
 		}
@@ -1024,7 +1080,11 @@ func (m *Manager) CacheUpTo(id string, hashes []BlockHash, numTokens int, run St
 	// A running request holds blocks in every group (Allocate gives each group at least
 	// one); one that holds none has nothing to cache. numCached is no test: it is unset
 	// until a request's first block is full.
-	if _, holds := m.groups[0].reqBlocks[id]; !holds {
+	if g0 := m.groups[0]; g0.align != nil {
+		if _, holds := g0.reqBlocks[id]; !holds {
+			return
+		}
+	} else if st := m.reqs[id]; st == nil || !st.slots[0].has {
 		return
 	}
 	for _, g := range m.groups {
@@ -1060,7 +1120,11 @@ func (m *Manager) cache(g *group, id string, hashes []BlockHash, numTokens int, 
 			SharedPrefixBoundary: run.SharedPrefixBoundary}, numTokens)
 		return
 	}
-	numCached := g.numCached[id]
+	st := m.reqs[id]
+	numCached := 0
+	if st != nil {
+		numCached = st.slots[g.id].cached
+	}
 	numFull := numTokens / g.blockSize
 	if numCached >= numFull {
 		return
@@ -1071,8 +1135,9 @@ func (m *Manager) cache(g *group, id string, hashes []BlockHash, numTokens int, 
 		return
 	}
 	mask := m.reachableWindowBlocks(g, numCached, numFull)
-	m.Pool.CacheFullMaskedIn(g.id, g.reqBlocks[id], hashes, numCached, numFull, run, g.blockSize, mask)
-	g.numCached[id] = numFull
+	m.Pool.CacheFullMaskedIn(g.id, tableOf(st, g), hashes, numCached, numFull, run, g.blockSize, mask)
+	sl := &m.ensure(id).slots[g.id]
+	sl.cached, sl.hasCached = numFull, true
 }
 
 // reachableWindowBlocks is SlidingWindowManager.reachable_block_mask
@@ -1106,20 +1171,20 @@ func (m *Manager) reachableWindowBlocks(g *group, from, to int) []bool {
 // Free releases the request's blocks, each group's tail first, so tail blocks are evicted
 // first (free, single_type_kv_cache_manager.py:581-589; kv_cache_coordinator.py:400-408).
 func (m *Manager) Free(id string) {
+	st := m.reqs[id]
 	for _, g := range m.groups {
 		if g.align != nil {
 			g.align.free(id)
 			continue
 		}
-		bs := trimNullHead(g.reqBlocks[id])
+		bs := trimNullHead(tableOf(st, g))
 		rev := make([]*Block, len(bs))
 		for i, b := range bs {
 			rev[len(bs)-1-i] = b
 		}
 		m.Pool.Free(rev)
-		delete(g.reqBlocks, id)
-		delete(g.numCached, id)
 	}
+	delete(m.reqs, id)
 }
 
 // trimNullHead is trim_null_head (vllm/v1/core/kv_cache_utils.py:227-250@4ba787ec): a
@@ -1139,15 +1204,15 @@ func trimNullHead(bs []*Block) []*Block {
 // group's in allocation order, group after group. The caller frees them later, reversed.
 func (m *Manager) PopBlocks(id string) []*Block {
 	var out []*Block
+	st := m.reqs[id]
 	for _, g := range m.groups {
 		if g.align != nil {
 			out = append(out, g.align.popBlocksForFree(id)...)
 			continue
 		}
-		out = append(out, trimNullHead(g.reqBlocks[id])...)
-		delete(g.reqBlocks, id)
-		delete(g.numCached, id)
+		out = append(out, trimNullHead(tableOf(st, g))...)
 	}
+	delete(m.reqs, id)
 	return out
 }
 

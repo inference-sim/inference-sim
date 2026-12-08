@@ -3,7 +3,7 @@
 package latencykernel_test
 
 import (
-	. "github.com/inference-sim/inference-sim/substrate/kernel"
+	blisvllm "github.com/inference-sim/inference-sim/engines/vllm"
 
 	"testing"
 
@@ -86,7 +86,7 @@ func TestTheEngineReleasePricedIsDisclosed(t *testing.T) {
 	if !declared("0.32.0") {
 		t.Error("a 0.32.0 scenario priced at 0.31.0's behaviour discloses nothing")
 	}
-	if declared(EngineBehaviourVersion) {
-		t.Errorf("a %s scenario discloses a version mismatch", EngineBehaviourVersion)
+	if declared(blisvllm.BehaviourVersion) {
+		t.Errorf("a %s scenario discloses a version mismatch", blisvllm.BehaviourVersion)
 	}
 }

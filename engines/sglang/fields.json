@@ -19720,6 +19720,7 @@
           "humming"
         ],
         "covered": [
+          "compressed-tensors",
           "fp8",
           "modelopt_fp4",
           "modelopt_mixed"

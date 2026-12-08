@@ -119,6 +119,48 @@ def test_r6_anchor_reproduces(tmp_path):
     assert got["output_tput_tps"] == lv["blis"]["output_tput_tps"]
 
 
+def test_unforced_acceptance_uses_the_runs_own_logged_mean(monkeypatch):
+    """A speculative run that did not force an acceptance length is replayed at the mean acceptance length
+    its own server log reports, not at the registry's coding-trace value."""
+    monkeypatch.setattr(S, "build_for", lambda image, ver: None)  # the build table is not under test
+    inv = {"gpu": "h200", "parallel": {"decode": {"tp": 8, "ep": 1, "gpus": 8}, "disagg": False},
+           "hf_repo": "x/M", "engine_image": "vllm/vllm-openai:v0.27.1", "spec_method": "mtp"}
+    log = {"non_default": {"tensor_parallel_size": 8, "max_model_len": 1000, "model": "x/M",
+                           "speculative_config": {"method": "mtp", "num_speculative_tokens": 3}},
+           "vllm_version": "0.27.1", "mean_al": [2.0, 2.4, 2.2]}
+    d = S.resolve(inv, log, None, 4, {"m": "m"})
+    assert d["acceptance_length"] == pytest.approx(2.2)
+    forced = {"method": "mtp", "num_speculative_tokens": 3, "rejection_sample_method": "synthetic",
+              "synthetic_acceptance_length": 3.0}
+    log["non_default"]["speculative_config"] = forced
+    assert S.resolve(inv, log, None, 4, {"m": "m"})["acceptance_length"] == 3.0
+    log["non_default"]["speculative_config"] = {"method": "mtp", "num_speculative_tokens": 3}
+    log["mean_al"] = []
+    assert S.resolve(inv, log, None, 4, {"m": "m"})["acceptance_length"] is None
+
+
+def test_the_pool_is_the_one_the_runs_own_log_reports(monkeypatch):
+    """A run whose server log reports the KV cache memory its profile left is replayed with that pool, stated as
+    kv_cache_memory_bytes (vLLM sizes the cache from it whole and skips the profile), not with a pool the
+    simulator re-derives from gpu_memory_utilization; without the line the pool stays the simulator's. The
+    resolved point renders as a Scenario and Deployment pair with the engine stated as vllm and the pool stated."""
+    yaml = pytest.importorskip("yaml")
+    monkeypatch.setattr(S, "build_for", lambda image, ver: None)  # the build table is not under test
+    inv = {"gpu": "b200", "parallel": {"decode": {"tp": 4, "ep": 1, "gpus": 4}, "disagg": False},
+           "hf_repo": "x/M", "engine_image": "vllm/vllm-openai:v0.27.1"}
+    log = {"non_default": {"tensor_parallel_size": 4, "max_model_len": 1000, "model": "x/M"},
+           "vllm_version": "0.27.1", "avail_gib": [27.24]}
+    d = S.resolve(inv, log, None, 4, {"m": "m"})
+    assert d["engine"]["kv_cache_memory_bytes"] == round(27.24 * 2 ** 30)
+    scenario, deployment = list(yaml.safe_load_all(S.scenario_yaml("p", d)))
+    pool = deployment["pools"][0]
+    assert scenario["engine"] == {"kind": "vllm"} and pool["parallel"]["tp"] == 4
+    assert pool["engine"]["max_model_len"] == 1000
+    assert pool["engine"]["kv_cache_memory_bytes"] == round(27.24 * 2 ** 30)
+    log["avail_gib"] = []
+    assert "kv_cache_memory_bytes" not in S.resolve(inv, log, None, 4, {"m": "m"})["engine"]
+
+
 def test_unresolvable_build_flagged():
     """A build outside vllm-project/vllm history (179dd0fa9) is flagged, not resolved to a release."""
     inv = {"gpu": "h100", "parallel": {"decode": {"tp": 8, "ep": 1, "gpus": 8}, "disagg": False},
