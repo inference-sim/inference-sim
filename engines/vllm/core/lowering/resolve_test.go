@@ -32,49 +32,94 @@ func TestModelSpecificMTPNamesAreMTP(t *testing.T) {
 	}
 }
 
-// Layouts no catalog fixture reaches, asserted on the selection directly. A 128-head DSA
-// model (DeepSeek-V3.2) at tp=8 holds 16 heads a rank: at dcp=8 they gather to 128, which pads
-// to a different fp8 decode size from the local 16, and FlashMLA-sparse refuses it; at dcp=4
-// they gather to 64 and it starts (flashmla_sparse.py:436-460, :684-687). With PCP the gathered
-// count is heads x tp when dcp spans tp x pcp: at tp4/pcp2/dcp8, 32 local heads gather to
-// 128 and are refused, where pcp2/dcp2 leaves them at 32 (vLLM admits dcp only as 1, pcp or
-// tp x pcp under PCP, vllm/config/parallel.py:760-770@3b3ffc97). At vLLM v0.34.0+0fda86a35419 FlashMLA-sparse
-// takes the a2a combine and a 16-bit cache under DCP, which v0.31.0 refused (it reads neither the
-// combine nor, for the 16-bit kernel, the head counts: flashmla_sparse.py:462-496), and a dtype no
-// backend lists has none.
+// dsaRequest is a DSA layer's request (DeepSeek-V3.2 and GLM-5: kv_lora_rank 512, qk_rope_head_dim
+// 64, index_topk 2048) on SM90 unless sm100 is set.
+func dsaRequest(cache string, heads, tp, dcp, pcp int, sm100 bool) sparseMLABackendRequest {
+	return sparseMLABackendRequest{cache: cache, headsPerRank: heads, kvLoRARank: 512, qkRopeHeadDim: 64,
+		indexTopK: 2048, sm100: sm100, tp: tp, dcp: dcp, pcp: pcp}
+}
+
+// Layouts no catalog fixture reaches, asserted on the selection directly, as vLLM 3b3ffc97's
+// FlashMLA-sparse metadata builder decides them (flashmla_sparse.py:490-525@3b3ffc97): on a quantized
+// cache under DCP it refuses more than 128 gathered query heads (FP8_SPARSE_DECODE_MAX_HEADS, :94;
+// vLLM b26e084013 replaced the rule that the local and gathered counts pad alike). A 128-head DSA
+// model at tp=8 holds 16 heads a rank: at dcp=8 they gather to 128 and it starts, at dcp=16 to 256
+// and it refuses. With PCP the gathered count is heads x tp when dcp exceeds pcp: at tp4/pcp2/dcp8,
+// 32 local heads gather to 128 and start, 64 gather to 256 and are refused. The 16-bit kernel
+// meets none of these limits, PCP with DCP needs an fp8_ds_mla cache, and a dtype no backend lists
+// has none.
 func TestSparseMLABackendRefusesWhatNoBackendServes(t *testing.T) {
-	starts := func(r sparseMLABackendRequest) bool {
-		if r.dcpComm == "" {
-			r.dcpComm = DCPAllGatherReduceScatter
-		}
-		_, _, err := sparseMLABackend(r)
-		return err == nil
-	}
 	for _, c := range []struct {
 		name string
 		r    sparseMLABackendRequest
 		want bool
 	}{
-		{"128 heads, tp8 dcp8", sparseMLABackendRequest{cache: "fp8", headsPerRank: 16,
-			tp: 8, dcp: 8, pcp: 1}, false},
-		{"128 heads, tp8 dcp4", sparseMLABackendRequest{cache: "fp8", headsPerRank: 16,
-			tp: 8, dcp: 4, pcp: 1}, true},
-		{"128 heads, tp4 pcp2 dcp8", sparseMLABackendRequest{cache: "fp8", headsPerRank: 32,
-			tp: 4, dcp: 8, pcp: 2}, false},
-		{"128 heads, tp8 pcp2 dcp2", sparseMLABackendRequest{cache: "fp8", headsPerRank: 16,
-			tp: 8, dcp: 2, pcp: 2}, true},
-		{"a2a combine", sparseMLABackendRequest{cache: "fp8", headsPerRank: 8, tp: 8, dcp: 2,
-			pcp: 1, dcpComm: DCPAllToAll}, true},
-		{"16-bit cache, 128 heads gathered", sparseMLABackendRequest{cache: "auto", headsPerRank: 16,
-			tp: 8, dcp: 8, pcp: 1}, true},
-		{"16-bit cache with pcp", sparseMLABackendRequest{cache: "auto", headsPerRank: 16,
-			tp: 8, dcp: 2, pcp: 2}, false},
-		{"fp8_e5m2 on hopper", sparseMLABackendRequest{cache: "fp8_e5m2", headsPerRank: 8,
-			tp: 8, dcp: 1, pcp: 1}, false},
+		{"16 heads, tp8 dcp8: 128 gathered", dsaRequest("fp8", 16, 8, 8, 1, false), true},
+		{"16 heads, tp8 dcp16: 256 gathered", dsaRequest("fp8", 16, 8, 16, 1, false), false},
+		{"16 heads, tp8 dcp4", dsaRequest("fp8", 16, 8, 4, 1, false), true},
+		{"32 heads, dcp2 without pcp", dsaRequest("fp8", 32, 4, 2, 1, false), false},
+		{"32 heads, tp4 pcp2 dcp8: 128 gathered", dsaRequest("fp8", 32, 4, 8, 2, false), true},
+		{"64 heads, tp4 pcp2 dcp8: 256 gathered", dsaRequest("fp8", 64, 4, 8, 2, false), false},
+		{"16 heads, tp8 pcp2 dcp2", dsaRequest("fp8", 16, 8, 2, 2, false), true},
+		{"16-bit cache, 128 heads gathered", dsaRequest("auto", 16, 8, 8, 1, false), true},
+		{"16-bit cache, 256 heads gathered", dsaRequest("auto", 16, 8, 16, 1, false), true},
+		{"16-bit cache with pcp", dsaRequest("auto", 16, 8, 2, 2, false), false},
+		{"fp8_e5m2 on hopper", dsaRequest("fp8_e5m2", 8, 8, 1, 1, false), false},
 	} {
-		if got := starts(c.r); got != c.want {
-			t.Errorf("%s: starts %v, want %v", c.name, got, c.want)
+		_, _, err := sparseMLABackend(c.r)
+		if got := err == nil; got != c.want {
+			t.Errorf("%s: starts %v (%v), want %v", c.name, got, err, c.want)
 		}
+	}
+}
+
+// On SM100 the backend is vLLM 3b3ffc97's: FA4 sparse first for a 16-bit cache at up to 16 heads a
+// rank (_get_backend_priorities, cuda.py:107-113@3b3ffc97; vLLM 31e90ac370), where its own checks
+// pass (flashattn_mla_sparse.py:310-348@3b3ffc97); FlashInfer for a quantized cache, nvfp4_ds_mla
+// included, which it runs on the prims_ts kernel (flashinfer_mla_sparse.py:99-106@3b3ffc97; vLLM
+// 4088c2838a), so FlashMLA-sparse's DCP limits no longer bind there; and FlashMLA-sparse at head
+// size 512 on SM90 only (flashmla_sparse.py:260-290@3b3ffc97; vLLM 91d7324cb1).
+func TestSparseMLABackendIsThePinsOnSM100(t *testing.T) {
+	nope := sparseMLABackendRequest{cache: "auto", headsPerRank: 8, kvLoRARank: 512, indexTopK: 2048,
+		sm100: true, tp: 8, dcp: 1, pcp: 1}
+	nopeNVFP4 := nope
+	nopeNVFP4.cache = "nvfp4_ds_mla"
+	topK96 := dsaRequest("auto", 8, 8, 1, 1, true)
+	topK96.indexTopK = 96
+	for _, c := range []struct {
+		name, want, layout string
+		r                  sparseMLABackendRequest
+	}{
+		{"16-bit, 8 heads a rank", backendFlashAttnMLASparseFA4, "auto", dsaRequest("auto", 8, 8, 1, 1, true)},
+		{"16-bit, 16 heads a rank, dcp4: 64 gathered", backendFlashAttnMLASparseFA4, "bfloat16", dsaRequest("bfloat16", 16, 4, 4, 1, true)},
+		{"16-bit, 16 heads a rank, dcp8: 128 gathered under DCP", backendFlashInferMLASparse, "auto", dsaRequest("auto", 16, 8, 8, 1, true)},
+		{"float16 is not FA4's", backendFlashInferMLASparse, "float16", dsaRequest("float16", 8, 8, 1, 1, true)},
+		{"index_topk 96 is not FA4's", backendFlashInferMLASparse, "auto", topK96},
+		{"16-bit, 32 heads a rank", backendFlashMLASparse, "auto", dsaRequest("auto", 32, 2, 1, 1, true)},
+		{"fp8", backendFlashInferMLASparse, "fp8", dsaRequest("fp8", 32, 2, 1, 1, true)},
+		{"fp8_ds_mla", backendFlashMLASparse, "fp8_ds_mla", dsaRequest("fp8_ds_mla", 8, 8, 1, 1, true)},
+		{"nvfp4_ds_mla, 32 heads a rank, dcp2", backendFlashInferMLASparse, "nvfp4_ds_mla", dsaRequest("nvfp4_ds_mla", 32, 2, 2, 1, true)},
+		{"NoPE 16-bit", backendFlashInferMLASparse, "auto", nope},
+	} {
+		got, layout, err := sparseMLABackend(c.r)
+		if err != nil || got != c.want || layout != c.layout {
+			t.Errorf("%s: selected %q serving %q (%v), want %q serving %q", c.name, got, layout, err, c.want, c.layout)
+		}
+	}
+	// FlashInfer is chosen for a NoPE nvfp4_ds_mla cache, and its prims_ts kernel needs a rope.
+	if _, _, err := sparseMLABackend(nopeNVFP4); err == nil || !strings.Contains(err.Error(), "prims_ts") {
+		t.Errorf("NoPE nvfp4_ds_mla on SM100: err = %v, want FlashInfer's prims_ts refusal", err)
+	}
+	// FlashMLA-sparse takes head size 512 on SM90 alone, and FlashInfer takes no fp8_ds_mla cache.
+	nopeDS := nope
+	nopeDS.cache = "fp8_ds_mla"
+	if _, _, err := sparseMLABackend(nopeDS); err == nil {
+		t.Error("NoPE fp8_ds_mla on SM100 started; FlashMLA-sparse takes head size 512 on SM90 only")
+	}
+	// Nor does FlashInfer take PCP with DCP.
+	if _, _, err := sparseMLABackend(sparseMLABackendRequest{cache: "auto", headsPerRank: 8, kvLoRARank: 512,
+		indexTopK: 2048, sm100: true, tp: 8, dcp: 2, pcp: 2}); err == nil {
+		t.Error("NoPE with pcp and dcp on SM100 started; neither FlashInfer nor FlashMLA-sparse takes it")
 	}
 }
 
@@ -320,21 +365,18 @@ func TestADeploymentMethodThatIsNotTheDraftersIsRefused(t *testing.T) {
 // such as GLM-5 and DeepSeek-V3.2, 512 for GLM-5.3-Flash, a NoPE latent. This
 // assumes FlashInfer 0.6.18 or later is installed (the backend's own gate).
 func TestSparseMLAOnSM90PrefersFlashInferAtHeadSize512(t *testing.T) {
-	base := sparseMLABackendRequest{cache: "auto", headsPerRank: 8, tp: 8, dcp: 1, pcp: 1}
 	for _, c := range []struct {
-		name     string
-		headSize int
-		dcp      int
-		want     string
+		name string
+		rope int
+		dcp  int
+		want string
 	}{
-		{"head size 512 selects FlashInfer SM90", 512, 1, backendFlashInferSM90},
-		{"head size 576 selects FlashAttention sparse", 576, 1, backendFlashAttnMLASparse},
-		{"no head size stated keeps FlashAttention sparse", 0, 1, backendFlashAttnMLASparse},
-		{"head size 512 under DCP falls to FlashMLA sparse (no DCP in FlashInfer SM90 or FlashAttention)", 512, 2, backendFlashMLASparse},
+		{"head size 512 selects FlashInfer SM90", 0, 1, backendFlashInferSM90},
+		{"head size 576 selects FlashAttention sparse", 64, 1, backendFlashAttnMLASparse},
+		{"head size 512 under DCP falls to FlashMLA sparse (no DCP in FlashInfer SM90 or FlashAttention)", 0, 2, backendFlashMLASparse},
 	} {
-		r := base
-		r.headSize, r.dcp = c.headSize, c.dcp
-		r.dcpComm = DCPAllGatherReduceScatter
+		r := sparseMLABackendRequest{cache: "auto", headsPerRank: 8, kvLoRARank: 512, qkRopeHeadDim: c.rope,
+			indexTopK: 2048, tp: 8, dcp: c.dcp, pcp: 1}
 		got, _, err := sparseMLABackend(r)
 		if err != nil || got != c.want {
 			t.Errorf("%s: selected %q (%v), want %q", c.name, got, err, c.want)

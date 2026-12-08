@@ -709,28 +709,30 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 	// (sparseMLABackend).
 	layout := eng.CacheDType
 	if dsa || nopeSparseMLA(g, v4) {
-		heads, headSize := 0, 0
+		heads, rank, rope, topK := 0, 0, 0, 0
 		for _, a := range stackPrimaryAttentions(g) {
 			if a.AttentionKind == model.AttentionSparseMLA && a.NumQHeads > 0 {
 				heads = max(heads, a.NumQHeads)
-				// The head size vLLM's MLA layer hands the selector (mla_attention.py:479-480).
-				headSize = max(headSize, a.KVLoRARank+a.QKRopeHeadDim)
+				rank, rope, topK = max(rank, a.KVLoRARank), max(rope, a.QKRopeHeadDim), max(topK, a.IndexTopK)
 			}
 		}
+		// The head size vLLM's MLA layer hands the selector (mla_attention.py:543-551@3b3ffc97).
+		headSize := rank + rope
 		preHopper, err := c.preHopper()
 		if err != nil {
 			return nil, err
 		}
 		be, dsaLayout, err := sparseMLABackend(sparseMLABackendRequest{
-			cache:        eng.CacheDType,
-			headsPerRank: heads / max(lay.TP, 1),
-			headSize:     headSize,
-			sm100:        c.chip.NVFP4Peak > 0,
-			preHopper:    preHopper,
-			tp:           lay.TP,
-			dcp:          lay.DCP,
-			pcp:          lay.PCP,
-			dcpComm:      dc.CommBackend,
+			cache:         eng.CacheDType,
+			headsPerRank:  heads / max(lay.TP, 1),
+			kvLoRARank:    rank,
+			qkRopeHeadDim: rope,
+			indexTopK:     topK,
+			sm100:         c.chip.NVFP4Peak > 0,
+			preHopper:     preHopper,
+			tp:            lay.TP,
+			dcp:           lay.DCP,
+			pcp:           lay.PCP,
 		})
 		if err != nil {
 			return nil, err
