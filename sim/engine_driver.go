@@ -851,7 +851,8 @@ func (d *EngineDriver) kick(now int64) {
 // (engine.Pipelined, vLLM at pipeline_parallel_size > 1), each stage is its own device: stage s
 // of the batch starts once the batch has left stage s-1 and stage s has finished the batch
 // ahead of it, and the batch ends when its last stage does -- the overlap vLLM's batch queue
-// keeps max_concurrent_batches batches in flight for (vllm/v1/engine/core.py:698-810@5df63a72).
+// keeps max_concurrent_batches batches in flight for (batch_queue_size, step_with_batch_queue,
+// vllm/v1/engine/core.py:235-241, 774-903@3b3ffc97).
 // The contract is blis-schemas engine.Pipelined; its stages sum to StepTime.
 func (d *EngineDriver) timeBatch(b engine.Batch, now int64) (start, end int64) {
 	start, end, _ = d.timeBatchClasses(b, now, false)
