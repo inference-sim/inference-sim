@@ -1,0 +1,29 @@
+# gpt-oss-120b (MXFP4 experts, sliding-window and full attention with learned sinks) on a b200 under SGLang, tp 8, the
+# nightly test's stated settings (mem_fraction_static 0.85, context_length 32768).
+kind: Scenario
+name: gpt-oss-120b-b200-sglang-tp8
+engine:
+  kind: sglang
+
+model: gpt-oss-120b
+coefficients: [cost-model-primitives, cost-model-collectives, cost-model-host-overheads, cost-model-attention, cost-model-recurrent, cost-model-memory]
+
+cluster:
+  hardware: b200
+  nodes: 1
+  gpus_per_node: 8
+---
+kind: Deployment
+name: gpt-oss-120b-b200-sglang-tp8
+
+pools:
+  - role: colocated
+    nodes: 1
+    parallel:
+      tp: 8
+      pp: 1
+      dp: 1
+      enable_expert_parallel: false
+    engine:
+      mem_fraction_static: 0.85
+      context_length: 32768

@@ -1,0 +1,27 @@
+kind: Scenario
+name: glm-5.2-fp8-h200-sglang-dpa-eagle
+engine:
+  kind: sglang
+model: glm-5.2-fp8
+coefficients: [cost-model-primitives, cost-model-collectives, cost-model-host-overheads, cost-model-attention, cost-model-recurrent, cost-model-memory, cost-model-fabric]
+cluster:
+  hardware: h200
+  nodes: 1
+  gpus_per_node: 8
+---
+kind: Deployment
+name: glm-5.2-fp8-h200-sglang-dpa-eagle
+pools:
+  - role: colocated
+    nodes: 1
+    parallel:
+      tp: 1
+      pp: 1
+      dp: 8
+      enable_expert_parallel: false
+    engine:
+      speculative_algorithm: "EAGLE"
+      speculative_num_steps: 3
+      speculative_eagle_topk: 1
+      speculative_num_draft_tokens: 4
+      context_length: 32768

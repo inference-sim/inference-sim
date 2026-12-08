@@ -83,6 +83,24 @@ type PoolPlan struct {
 	Cache CacheFormat
 	// MoE is how the engine runs mixture-of-experts layers.
 	MoE MoEPlan
+	// SparsePrefillHeadPad is how a sparse-MLA layer's prefill kernel pads one rank's query heads under
+	// tensor parallelism, as the engine's chosen kernel does: the first step whose Below exceeds the
+	// rank's own head count (or whose Below is 0) gives the heads the kernel computes. Empty is no pad:
+	// the rank computes its own heads.
+	SparsePrefillHeadPad []HeadPad
+	// SparsePrefillGather is a sparse-MLA layer's prefill running as a gather of each query's selected
+	// cache entries from HBM (bound by those bytes, no head factor), as the engine's chosen kernel runs
+	// it; false is the head-scaled form.
+	SparsePrefillGather bool
+	// MLAPrefillAbsorbed is a dense latent (MLA) layer's prefill running in the absorbed form, at the
+	// cache width, as decode does; false is the multi-head form, at the graph's prefill widths, with the
+	// cached prefix's latents re-expanded each step. The engine's kernel choice decides it.
+	MLAPrefillAbsorbed bool
+	// PrefillSmallKernelPasses is the engine's whole count of passes over the hidden state, per token and decoder layer, that the
+	// small kernels of a step with prefill tokens make (norms, activation quantisation, gates and their combine, copies and
+	// fills), as the engine's lowering counts them for the architecture and quantization. The cost model prices the part its
+	// graph's elementwise nodes already carry and adds the rest. 0 is not counted: the nodes' bytes are priced and nothing is added.
+	PrefillSmallKernelPasses float64
 	// Collectives says which collectives the engine's layers run.
 	Collectives CollectivePlan
 	// Sharding is how the engine divides each node of the pool's model graph across the
@@ -121,6 +139,13 @@ type PoolPlan struct {
 	// states only what each node is and the engine names the ones it shards. Every node of
 	// the pool's model with a listed role is token-sharded. Empty is none.
 	TokenShardedRoles []string
+}
+
+// HeadPad is one step of a kernel's query-head padding: a rank whose own head count is below Below
+// (any count when Below is 0) computes Heads heads.
+type HeadPad struct {
+	Below float64
+	Heads float64
 }
 
 // DecodeShard is one replicated GEMM the engine splits over the tensor-parallel ranks for a step
@@ -932,6 +957,12 @@ const (
 	// TPColumn, on a GEMM: the output width n splits across ranks (ColumnParallelLinear). Each rank
 	// holds n/tp x k and computes its share.
 	TPColumn TPLayout = "column"
+	// TPColumnWorld, on a GEMM: the output width n splits across every rank of the pool, the
+	// attention groups' ranks included, not across one group's tensor-parallel ranks. An engine whose
+	// attention runs in data-parallel groups (attention data parallelism) still shards a vocabulary-parallel
+	// head over the whole tensor-parallel group; each rank then computes its columns for the tokens of
+	// every group, which are gathered to it. With no data parallelism the layout is TPColumn.
+	TPColumnWorld TPLayout = "column_world"
 	// TPRow, on a GEMM: the input width k splits across ranks (RowParallelLinear), and the partial
 	// outputs are summed by a collective.
 	TPRow TPLayout = "row"
@@ -949,7 +980,7 @@ const (
 // have no per-node choice: a GroupedGEMM's split is decided by the expert- and tensor-parallel
 // layout together, and a collective is defined by its group.
 var tpLayoutsByOp = map[string]map[TPLayout]bool{
-	"GEMM":        {TPColumn: true, TPRow: true, TPReplicated: true},
+	"GEMM":        {TPColumn: true, TPColumnWorld: true, TPRow: true, TPReplicated: true},
 	"Elementwise": {TPSharded: true, TPReplicated: true},
 	"Attention":   {TPSharded: true, TPReplicated: true},
 }

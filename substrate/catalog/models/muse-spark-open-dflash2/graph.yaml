@@ -11,6 +11,14 @@ global:
   tie_word_embeddings: false
   weight_dtype: bf16
   architecture: DFlash2DraftModel
+  positions:
+    length_keys:
+      max_position_embeddings: 1048576
+    model_type: qwen3
+    rope:
+      key: rope_parameters
+      blocks:
+      - rope_type: default
 layer_kinds:
 - id: dflash_layer
   nodes:

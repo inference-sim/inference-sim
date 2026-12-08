@@ -476,6 +476,15 @@ func measuredStepIntervals(all IntSeries, owners []StepOwner, inWindow func(int6
 // returns, sorted, the entries of the measured requests whose completion is in the window.
 func measuredOwned(all IntSeries, owners []StepOwner, count func(StepOwner) int, inWindow func(int64) bool) []int64 {
 	var out []int64
+	total := 0
+	for _, o := range owners {
+		if o.Phase.Measured() && inWindow(o.CompletionUs) {
+			total += count(o)
+		}
+	}
+	if total > 0 {
+		out = make([]int64, 0, total)
+	}
 	cur := seriesCursor{s: all}
 	for _, o := range owners {
 		n := count(o)
@@ -485,8 +494,43 @@ func measuredOwned(all IntSeries, owners []StepOwner, count func(StepOwner) int,
 			cur.take(n, nil)
 		}
 	}
-	slices.Sort(out)
+	sortInt64s(out)
 	return out
+}
+
+// sortInt64s sorts v ascending. The latency series it sorts are whole microseconds, usually over a narrow
+// range, so a counting sort does it in two passes; a wide range of non-negative values takes a radix
+// sort, and anything else the comparison sort.
+// Either way the result is the same sorted slice.
+func sortInt64s(v []int64) {
+	if len(v) < 4096 {
+		slices.Sort(v)
+		return
+	}
+	lo, hi := v[0], v[0]
+	for _, x := range v {
+		lo, hi = min(lo, x), max(hi, x)
+	}
+	if lo < 0 {
+		// A negative value (no latency series has one) may make hi-lo overflow; compare.
+		slices.Sort(v)
+		return
+	}
+	if hi-lo >= 1<<20 {
+		radixSortNonNegative(v, hi)
+		return
+	}
+	counts := make([]int32, hi-lo+1)
+	for _, x := range v {
+		counts[x-lo]++
+	}
+	i := 0
+	for k, c := range counts {
+		for ; c > 0; c-- {
+			v[i] = lo + int64(k)
+			i++
+		}
+	}
 }
 
 // inFlightOver returns the time-weighted mean and the maximum of the in-flight step
@@ -511,4 +555,30 @@ func inFlightOver(samples []InFlightSample, startUs, endUs int64) (float64, int)
 	area += float64(float64(current) * float64(endUs-at))
 	peak = max(peak, current)
 	return area / float64(endUs-startUs), peak
+}
+
+// radixSortNonNegative sorts v, whose entries are in [0, hi], by 11-bit digits, least significant first.
+func radixSortNonNegative(v []int64, hi int64) {
+	const bits = 11
+	tmp := make([]int64, len(v))
+	src, dst := v, tmp
+	for shift := uint(0); hi>>shift > 0; shift += bits {
+		var count [1 << bits]int
+		for _, x := range src {
+			count[(x>>shift)&(1<<bits-1)]++
+		}
+		sum := 0
+		for i, c := range count {
+			count[i], sum = sum, sum+c
+		}
+		for _, x := range src {
+			d := (x >> shift) & (1<<bits - 1)
+			dst[count[d]] = x
+			count[d]++
+		}
+		src, dst = dst, src
+	}
+	if &src[0] != &v[0] {
+		copy(v, src)
+	}
 }
