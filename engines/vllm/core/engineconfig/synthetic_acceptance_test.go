@@ -4,6 +4,7 @@ package engineconfig
 
 import (
 	"encoding/json"
+	"github.com/inference-sim/inference-sim/engines/vllm/internal/upstream"
 	"math"
 	"path/filepath"
 	"slices"
@@ -41,8 +42,8 @@ func loadSyntheticAcceptance(t *testing.T) syntheticAcceptanceRecord {
 	if err := json.Unmarshal(raw, &r); err != nil {
 		t.Fatal(err)
 	}
-	if r.Commit != "4ba787ec9959e566d3b587a796dff07673324da5" {
-		t.Fatalf("the record is for commit %s, not the one it was recorded at", r.Commit)
+	if r.Commit != upstream.Commit {
+		t.Fatalf("the record is for commit %s, not the pin %s", r.Commit, upstream.Commit)
 	}
 	return r
 }
