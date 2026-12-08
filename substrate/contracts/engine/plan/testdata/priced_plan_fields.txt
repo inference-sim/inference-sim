@@ -133,3 +133,4 @@ SamplingPlan.LogitsElementBytes # kernel: TestTheLogitsWidthThePlanStatesPricesT
 SamplingPlan.RowSharded # kernel: TestRowShardedSamplingExchangesATPthOfTheLogits
 SamplingPlan.ProcessorLaunches # kernel: TestTheLogitsProcessorsThePlanStatesArePricedInASamplingStep
 SamplingPlan.ProcessorBytesPerElement # kernel: TestTheLogitsProcessorsThePlanStatesArePricedInASamplingStep
+CacheFormat.BlockStrideAlignment # kernel: TestTheBlockStrideAlignmentTheEngineStatesMovesThePrice
