@@ -804,7 +804,7 @@ class CasePairs:
     objective, and fixed whether both points state their lengths. Measured dominance is not asked of a pair: the bound serves every pair the rule certifies,
     and choosing the pairs by their measured relation would choose the pairs in which the prediction failed (design 15.7)."""
 
-    def __init__(self, P, idx, front):
+    def __init__(self, P, idx, front, same_role=False):
         ks = list(FRONTS[front])
         idx = np.asarray(idx)
         sim, meas = np.where(P.ok[idx][:, None], P.S[idx][:, ks], np.nan), P.V[idx][:, ks]
@@ -815,6 +815,8 @@ class CasePairs:
         fin = np.isfinite(err).all(axis=1) & np.isfinite(meas).all(axis=1)
         ii, jj = np.triu_indices(n, 1)
         m = fin[ii] & fin[jj] & (cfg[ii] != cfg[jj]) & (conc[ii] == conc[jj])
+        if same_role:      # a training pair is read under one role (design 15.4, D2)
+            m &= P.role[idx][ii] == P.role[idx][jj]
         ii, jj = ii[m], jj[m]
         self.i, self.j = idx[ii], idx[jj]
         self.D, self.M = sim[ii] - sim[jj], meas[ii] - meas[jj]
@@ -869,7 +871,7 @@ def pair_cases(P, include, front):
     """CasePairs of each case of the points `include` marks (cases of the simulator's points only)."""
     out = []
     for idx in cases_of(P, include).values():
-        cp = CasePairs(P, idx, front)
+        cp = CasePairs(P, idx, front, same_role=True)
         if len(cp):
             out.append(cp)
     return out

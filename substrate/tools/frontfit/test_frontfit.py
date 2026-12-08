@@ -972,3 +972,14 @@ def test_simulated_values_of_two_evaluators_are_refused(tmp_path):
     with pytest.raises(F.Refusal, match="more than one evaluator"):
         F.run(F.parser().parse_args(argv(tmp_path, tmp_path / "mixed")))
     assert not (tmp_path / "mixed").exists()
+
+
+def test_a_training_pair_has_two_points_of_one_role():
+    rng = np.random.default_rng(23)
+    P = cert_points(rng.normal(0, 0.2, (12, 3)))
+    P.role[:6] = "fit"
+    P.role[6:] = "select"
+    got = F.certification_bounds(P, np.ones(P.n, bool), 0.1, 1, EPS)["fronts"]["XI"]["regimes"]["fixed_length"]["pairs"]
+    assert got == 2 * (6 * 5 // 2)                      # pairs inside each role; none across
+    P.role[:] = "fit"
+    assert F.certification_bounds(P, np.ones(P.n, bool), 0.1, 1, EPS)["fronts"]["XI"]["regimes"]["fixed_length"]["pairs"] == 66
