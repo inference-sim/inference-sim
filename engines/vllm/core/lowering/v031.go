@@ -43,9 +43,10 @@ func latentAttention(kind model.AttentionKind) bool {
 	return kind == model.AttentionMLA || kind == model.AttentionSparseMLA
 }
 
-// a100Parts are the catalog's A100 parts, by catalog key. vLLM v0.31.0's batch defaults
+// a100Parts are the catalog's A100 parts, by catalog key. vLLM's batch defaults
 // exclude an A100 by its device name (EngineArgs.get_batch_defaults, vllm/engine/arg_utils.py:
-// 2858-2887: the 70 GiB tier applies to a device not named A100), an identity the compute
+// 3024-3123@3b3ffc97: the 70 GiB tier applies to a device not named A100, and at the pin not
+// to a GB10, which the catalog does not carry), an identity the compute
 // capability does not carry -- SM80 is every A100, and SM89 parts such as the L40S are not
 // A100s but are not SM80 either -- so the parts are named exactly rather than matched by a
 // substring of the name.
@@ -54,9 +55,9 @@ var a100Parts = map[string]bool{"a100-80": true, "a100-sxm": true}
 // isA100 reports whether the chip is one of the catalog's A100 parts.
 func isA100(chip hardware.Chip) bool { return a100Parts[chip.Name] }
 
-// defaultMaxNumSeqs is vLLM v0.31.0's default sequence cap for a part in the
+// defaultMaxNumSeqs is vLLM's default sequence cap for a part in the
 // OpenAI-API-server context (EngineArgs.get_batch_defaults, vllm/engine/arg_utils.py:
-// 2858-2887): 1,024 on a part with at least 70 GiB that is not an A100, 256 otherwise.
+// 3024-3123@3b3ffc97): 1,024 on a part with at least 70 GiB that is not an A100, 256 otherwise.
 func defaultMaxNumSeqs(chip hardware.Chip) int {
 	if chip.MemoryGiB >= 70 && !isA100(chip) {
 		return 1024
@@ -64,9 +65,9 @@ func defaultMaxNumSeqs(chip hardware.Chip) int {
 	return 256
 }
 
-// defaultMaxNumBatchedTokens is vLLM v0.31.0's default token budget for a part, in the
+// defaultMaxNumBatchedTokens is vLLM's default token budget for a part, in the
 // OpenAI-API-server usage context an llm-d deployment serves through
-// (EngineArgs.get_batch_defaults, vllm/engine/arg_utils.py:2858-2887): 16,384 on a part
+// (EngineArgs.get_batch_defaults, vllm/engine/arg_utils.py:3024-3123@3b3ffc97): 16,384 on a part
 // with at least 160 GiB, 8,192 on one with at least 70 GiB that is not an A100, 2,048
 // otherwise.
 func defaultMaxNumBatchedTokens(chip hardware.Chip) int {
@@ -87,7 +88,7 @@ func defaultMaxNumBatchedTokens(chip hardware.Chip) int {
 //
 // A checkpoint already stored in the format the value names is served as stored. vLLM reads a
 // pre-quantized checkpoint's own method from its quantization_config and raises when the stated
-// value differs (ModelConfig._verify_quantization, vllm/config/model.py:1383-1462@v0.33.0), so a
+// value differs (ModelConfig._verify_quantization, vllm/config/model.py:1475-1567@3b3ffc97), so a
 // stated mxfp4 or modelopt_fp4 on gpt-oss-120b or Kimi-K2.5-NVFP4 names the method the checkpoint
 // is loaded with and quantizes nothing further: their attention and heads stay BF16
 // (Mxfp4Config gives every LinearBase UnquantizedLinearMethod; ModelOpt leaves its exclusions
@@ -143,7 +144,7 @@ func statedDType(checkpoint model.DType, quantization string) (model.DType, erro
 // quantize the routed experts and nothing else, on a checkpoint whose routed experts are stored in
 // MXFP4. It returns vLLM's refusal for a stated MXFP4 method the checkpoint cannot be served with.
 //
-// In v0.33.0 both methods leave every linear layer unquantized: Mxfp4Config.get_quant_method returns
+// At the pin both methods leave every linear layer unquantized: Mxfp4Config.get_quant_method returns
 // UnquantizedLinearMethod for a LinearBase ("MXFP4 linear layer is not implemented",
 // vllm/model_executor/layers/quantization/mxfp4.py:99-115@3b3ffc97) and an MXFP4 MoE method for the
 // routed experts; GptOssMxfp4Config is that config with the GPT-OSS MoE method (:124-157). So the
@@ -194,8 +195,8 @@ func routedExpertsIn(g *model.Graph, d model.DType) bool {
 // cacheDTypeBytes resolves the KV or state cache width.
 //
 // "auto" follows the model's COMPUTE dtype: vLLM sizes an auto cache at
-// model_config.dtype (vllm/platforms/interface.py:861-862, vllm/utils/torch_utils.py:527-529
-// at v0.31.0), which is bf16 or fp16 whatever the weights are stored in. That is not the
+// model_config.dtype (vllm/platforms/interface.py:1016-1017@3b3ffc97, vllm/utils/torch_utils.py:546-548@3b3ffc97),
+// which is bf16 or fp16 whatever the weights are stored in. That is not the
 // weight storage width on a quantized checkpoint, and the difference is not cosmetic. A
 // W4A16 checkpoint -- Kimi-K2.5 is compressed-tensors int4 at group_size 32 -- stores
 // weights at four bits and computes in bf16, so following the weight width gave a
@@ -240,8 +241,9 @@ func cacheDTypeBytes(declared string, fallback model.DType) float64 {
 	return fallback.Bytes()
 }
 
-// The KV cache dtypes vLLM v0.31.0 accepts (CacheDType, vllm/config/cache.py:39-58), split by
-// whether this kernel prices them. The turboquant and per-token-head formats are real but
+// The KV cache dtypes vLLM accepts (CacheDType, vllm/config/cache.py:44-68@3b3ffc97), split by
+// whether this kernel prices them. The turboquant, octave, ultraquant, mxfp4_mla and per-token-head
+// formats are real but
 // carry per-token scales or packings whose page size this kernel does not compute
 // (MLACommonBackend.customize_spec, mla_attention.py:1580-1593, for the per-token-head
 // ones), so they are refused rather than priced at a width they do not have. Some of the
@@ -256,8 +258,11 @@ var (
 		"turboquant_k8v4": true, "turboquant_4bit_nc": true, "turboquant_k3v4_nc": true,
 		"turboquant_3bit_nc": true, "int4_per_token_head": true,
 		"int8_per_token_head": true, "fp8_per_token_head": true,
+		// Added at the pin (vllm/config/cache.py:58-61, 67@3b3ffc97).
+		"octave_k3v4": true, "octave_k3v3": true, "octave_k3v3_compact": true,
+		"ultraquant_4bit": true, "mxfp4_mla": true,
 	}
-	// The recurrent state dtypes (MambaDType, vllm/config/cache.py:61).
+	// The recurrent state dtypes (MambaDType, vllm/config/cache.py:176@3b3ffc97).
 	mambaCacheDTypes = map[string]bool{
 		"": true, "auto": true, "float32": true, "float16": true, "bfloat16": true,
 	}
@@ -267,10 +272,10 @@ var (
 // this kernel does not price, and one no backend serves for this model's attention kind:
 //
 //   - fp8_inc is listed by no CUDA attention backend (it appears only in
-//     vllm/config/cache.py:46 and vllm/utils/torch_utils.py:46);
+//     vllm/config/cache.py:51 and vllm/utils/torch_utils.py:54@3b3ffc97);
 //   - fp8_ds_mla and nvfp4_ds_mla are listed only by the sparse-MLA backends;
 //   - plain nvfp4 on a latent model is refused outright (validate_nvfp4_kv_cache_with_mla,
-//     vllm/config/vllm.py:3414-3430).
+//     vllm/config/vllm.py:3874-3890@3b3ffc97).
 //
 // An unchecked name used to fall through to the weight width, which on an nvfp4-served
 // model charged an unknown cache at half a byte.
@@ -291,23 +296,23 @@ func checkCacheDTypes(cache, mamba string, kinds map[model.AttentionKind]bool) e
 	switch {
 	case cache == "fp8_inc":
 		return fmt.Errorf("cache_dtype fp8_inc is served by no CUDA attention backend in " +
-			"vLLM v0.31.0")
+			"vLLM")
 	case strings.HasSuffix(cache, "_ds_mla") && (len(kinds) == 0 || notSparse != ""):
 		return fmt.Errorf("cache_dtype %q is served only by the sparse-MLA backends, and "+
 			"this model's attention includes %s", cache, notSparse)
 	case strings.HasPrefix(cache, "nvfp4") && !strings.HasSuffix(cache, "_ds_mla") &&
 		latent:
-		return fmt.Errorf("cache_dtype %q on a latent-attention model: vLLM v0.31.0 "+
-			"refuses plain nvfp4 with MLA (vllm/config/vllm.py:3414-3430)", cache)
+		return fmt.Errorf("cache_dtype %q on a latent-attention model: vLLM "+
+			"refuses plain nvfp4 with MLA (vllm/config/vllm.py:3874-3890@3b3ffc97)", cache)
 	case unpricedCacheDTypes[cache]:
-		return fmt.Errorf("cache_dtype %q is a vLLM v0.31.0 format this kernel does not "+
+		return fmt.Errorf("cache_dtype %q is a vLLM format this kernel does not "+
 			"price: its page carries scales or a packing the kernel does not size", cache)
 	case !pricedCacheDTypes[cache]:
-		return fmt.Errorf("cache_dtype %q is not a vLLM v0.31.0 cache dtype "+
-			"(vllm/config/cache.py:39-58); the engine refuses it", cache)
+		return fmt.Errorf("cache_dtype %q is not a vLLM cache dtype "+
+			"(vllm/config/cache.py:44-68@3b3ffc97); the engine refuses it", cache)
 	case !mambaCacheDTypes[mamba]:
-		return fmt.Errorf("mamba_cache_dtype %q is not a vLLM v0.31.0 recurrent state "+
-			"dtype (vllm/config/cache.py:61); the engine refuses it", mamba)
+		return fmt.Errorf("mamba_cache_dtype %q is not a vLLM recurrent state "+
+			"dtype (vllm/config/cache.py:176@3b3ffc97); the engine refuses it", mamba)
 	}
 	return nil
 }
@@ -581,9 +586,9 @@ func sparseMLABackend(r sparseMLABackendRequest) (backend, layout string, err er
 	return backend, layout, nil
 }
 
-// specMethod is a speculative method's name as vLLM v0.31.0 runs it: every model-specific
-// MTP name (deepseek_mtp, nemotron_h_mtp, ... -- MTPModelTypes) is replaced with mtp
-// (vllm/config/speculative.py:39-67, 1135-1139).
+// specMethod is a speculative method's name as vLLM runs it: every model-specific
+// MTP name (deepseek_mtp, nemotron_h_mtp, ... -- MTPModelTypes, each ending in _mtp) is replaced
+// with mtp (vllm/config/speculative.py:75-105, 1536-1540@3b3ffc97).
 func specMethod(m string) string {
 	if strings.HasSuffix(m, "_mtp") {
 		return "mtp"

@@ -5,9 +5,9 @@ import (
 	"testing"
 )
 
-// The stage split is vLLM's own: these are get_pp_indices's outputs at vLLM v0.32.0
-// (vllm/distributed/utils.py:126-169@5df63a72), printed from the pinned source with
-// VLLM_PP_LAYER_PARTITION unset, for layer counts with and without a remainder.
+// The stage split is vLLM's own: these are get_pp_indices's outputs with VLLM_PP_LAYER_PARTITION
+// unset, for layer counts with and without a remainder, printed from an earlier pin whose split
+// the pin keeps (get_default_pp_partition, vllm/distributed/utils.py:211-265@3b3ffc97).
 func TestPipelineStagesSplitLayersAsVLLMDoes(t *testing.T) {
 	for _, c := range []struct {
 		layers, pp int
