@@ -100,7 +100,9 @@ func recorded(t *testing.T, commit, sha string) string {
 	t.Helper()
 	var b bytes.Buffer
 	zw := gzip.NewWriter(&b)
-	fmt.Fprintf(zw, `{"provenance":{"commit":%q,"cases_sha256":%q},"verdicts":{}}`, commit, sha)
+	if _, err := fmt.Fprintf(zw, `{"provenance":{"commit":%q,"cases_sha256":%q},"verdicts":{}}`, commit, sha); err != nil {
+		t.Fatal(err)
+	}
 	if err := zw.Close(); err != nil {
 		t.Fatal(err)
 	}
