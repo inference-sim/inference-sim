@@ -264,3 +264,33 @@ func TestTheLastStageHoldsTheTargetEmbedWhereThePlanSays(t *testing.T) {
 		}
 	}
 }
+
+// A pipeline whose boundaries all stay in one NVLink domain names the transport its sends are
+// priced as: vLLM's default there may be the copy-engine transport (create_pp_transport,
+// vllm/distributed/pp_transport/__init__.py:212-262@3b3ffc97), which is not priced. A boundary
+// over a NIC runs NCCL in vLLM too, so that pipeline states nothing.
+func TestAnNVLinkPipelineNamesItsTransport(t *testing.T) {
+	named := func(k *Kernel) bool {
+		for _, a := range k.assumptions {
+			if a.Name == "pp_transport" && strings.HasPrefix(a.Scope, "nccl: ") && strings.Contains(a.Scope, "copy-engine") {
+				return true
+			}
+		}
+		return false
+	}
+	inDomain := &Kernel{stages: []pipelineStage{{}, {}, {}}}
+	inDomain.assumePPTransport()
+	if !named(inDomain) {
+		t.Errorf("a pipeline inside one NVLink domain does not name its transport: %+v", inDomain.assumptions)
+	}
+	overNIC := &Kernel{stages: []pipelineStage{{}, {overNIC: true}, {}}}
+	overNIC.assumePPTransport()
+	if named(overNIC) {
+		t.Errorf("a pipeline with a boundary over a NIC names the copy-engine transport: %+v", overNIC.assumptions)
+	}
+	one := &Kernel{stages: []pipelineStage{{}}}
+	one.assumePPTransport()
+	if len(one.assumptions) != 0 {
+		t.Errorf("one stage states %+v", one.assumptions)
+	}
+}
