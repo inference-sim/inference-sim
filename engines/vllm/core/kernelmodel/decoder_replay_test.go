@@ -6,8 +6,11 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/inference-sim/inference-sim/engines/vllm/core/engineconfig"
 )
 
 // DeepSeek-V4.1 at vLLM v0.32.0 runs the layers after the last KV layer on each request's last 128
@@ -185,6 +188,32 @@ func TestTheStatedReplayGraphSizesPadTheTrimmedBatch(t *testing.T) {
 	_, err := openReplay(t, "      compilation_config: {decoder_replay_cudagraph_capture_sizes: [16384]}\n")
 	if err == nil || !strings.Contains(err.Error(), "decoder_replay_cudagraph_capture_sizes") {
 		t.Errorf("a size above max_num_batched_tokens: %v", err)
+	}
+}
+
+// Unstated, the replay graph sizes are vLLM's default: the powers of two below the window, the
+// window's multiples up to min(max_cudagraph_capture_size, max_num_seqs x window), coarser past
+// 16 windows, and that bound (decoder_replay_cudagraph.py:29-44@3b3ffc97). A bound below the
+// window keeps only the powers of two below the bound.
+func TestTheDefaultReplayGraphSizesAreVLLMs(t *testing.T) {
+	for _, c := range []struct {
+		window, ceiling, seqs int
+		want                  []int
+	}{
+		{128, 512, 256, []int{1, 2, 4, 8, 16, 32, 64, 128, 256, 384, 512}},
+		{128, 4096, 2, []int{1, 2, 4, 8, 16, 32, 64, 128, 256}},
+		{128, 100, 256, []int{1, 2, 4, 8, 16, 32, 64, 100}},
+		{4, 4096, 64, []int{1, 2, 4, 8, 12, 16, 20, 24, 28, 32, 36, 40, 44, 48, 52, 56, 60, 64, 72, 80, 88, 96, 104,
+			112, 120, 128, 144, 160, 176, 192, 208, 224, 240, 256}},
+	} {
+		got, err := replayGraphSizes(engineconfig.Engine{}, c.window, c.ceiling, c.seqs)
+		if err != nil || !slices.Equal(got, c.want) {
+			t.Errorf("window %d, ceiling %d, max_num_seqs %d: sizes %v, %v; want %v", c.window, c.ceiling, c.seqs, got, err, c.want)
+		}
+	}
+	stated, _ := replayGraphSizes(engineconfig.Engine{DecoderReplayCUDAGraphCaptureSizes: []int{512, 64, 512}}, 128, 4096, 256)
+	if !slices.Equal(stated, []int{64, 512}) {
+		t.Errorf("stated sizes %v, want [64 512]: vLLM adds nothing to stated sizes", stated)
 	}
 }
 
