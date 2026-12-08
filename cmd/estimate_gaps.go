@@ -78,19 +78,17 @@ func (c estimateCause) some() bool { return c.text != "" || c.gap != "" }
 
 func (c estimateCause) String() string { return c.text }
 
-// agenticGap is the open gap of the agentic presets (agentx-*): every agentic replay the reduced path does
-// not answer yet, whatever its cause, which the Result's regime states.
+// agenticGap is the open gap of an agentic replay whose own stream the reduced form cannot follow: its driver
+// refuses the corpus, the engine's prefix cache cannot be replayed, or no request completes in the window. An
+// agentic replay that falls into another gap (a KV offload tier, an unpriced step) names that gap.
 const agenticGap = "agentic"
 
 // refuseUnlessOpenGap refuses an input without a reduced form, naming its cause, unless the cause is an
-// open gap's (or the input is an agentic replay); it then warns and returns the gap's name.
-func refuseUnlessOpenGap(why estimateCause, agentic bool) string {
+// open gap's; it then warns and returns the gap's name.
+func refuseUnlessOpenGap(why estimateCause) string {
 	gap := why.gap
 	if gap != "" && !slices.Contains(estimateOpenGaps, gap) {
 		panic("estimate: a cause names the open gap " + gap + ", which is not in estimateOpenGaps")
-	}
-	if agentic {
-		gap = agenticGap
 	}
 	if gap == "" {
 		logrus.Fatalf("estimate: no reduced form answers this input: %s", why)

@@ -179,9 +179,21 @@ type Result struct {
 	TTFTMax    float64 // the last request's first token: of a static batch, the batch's time to first token
 	TTFTP99    float64 // of a wave of fewer than 100 requests, the last one's time: the batch's maximum
 	TPOTMean   float64
-	TPOTP90    float64 // 90th percentile of a request's time per output token
-	Throughput float64 // tokens (prompt and output) per second over the run
-	Duration   float64
+	// TPOTService, when positive, is the time per output token a request's duration follows (every output token
+	// weighed alike), where TPOTMean is the mean over requests of a request's own (the modulated form's two differ:
+	// modulated.go). Zero: TPOTMean is both.
+	TPOTService float64
+	TPOTP90     float64 // 90th percentile of a request's time per output token
+	Throughput  float64 // tokens (prompt and output) per second over the run
+	Duration    float64
+}
+
+// PerToken is the time per output token that a request's duration follows.
+func (r Result) PerToken() float64 {
+	if r.TPOTService > 0 {
+		return r.TPOTService
+	}
+	return r.TPOTMean
 }
 
 // Validate refuses a load the form cannot answer, naming the field.

@@ -225,7 +225,7 @@ func (s *inferenceSession) estimate() {
 			return
 		}
 	}
-	gap := refuseUnlessOpenGap(why, false)
+	gap := refuseUnlessOpenGap(why)
 	restoreGC()
 	s.runLoop(&result.Evaluator{Command: "estimate", Form: result.FormTimed, Regime: why.text,
 		Path:       "the instances' event loop, as run drives it, for the open gap " + gap + "; no section for a request",
@@ -252,7 +252,7 @@ func (s *replaySession) estimate() {
 			return
 		}
 	}
-	gap := refuseUnlessOpenGap(why, s.agx != nil)
+	gap := refuseUnlessOpenGap(why)
 	restoreGC()
 	s.runLoop(&result.Evaluator{Command: "estimate", Form: result.FormTimed, Regime: why.text,
 		Path:       "the instances' event loop, as replay drives it, for the open gap " + gap + "; no section for a request",
@@ -646,6 +646,8 @@ type reducedAnswer struct {
 	// byLength is an open loop's mean time to first token for each prompt length of its law, in
 	// the order the arrival side states them (openSide).
 	byLength []float64
+	// modulate, for an open loop, states the answer's time per output token on the loop's own time series (sim/estimate/modulated.go).
+	modulate func(r estimate.Result, m *estimate.Modulation) (estimate.Result, bool)
 	// regime and stats, when set, are the regime and the statistics of a form over several engines (the pair form),
 	// which the Result states in place of the one engine's.
 	regime string
@@ -884,6 +886,7 @@ func (d deployFacts) reduceEngine(w *reducedWorkload) (*reducedAnswer, estimateC
 	given := !abl.noSummary
 	var res estimate.Result
 	var byLength []float64
+	var modulate func(r estimate.Result, m *estimate.Modulation) (estimate.Result, bool)
 	if o := w.open; o != nil {
 		var op estimate.Open
 		if op, err = d.openSide(w, hf); err != nil {
@@ -892,6 +895,9 @@ func (d deployFacts) reduceEngine(w *reducedWorkload) (*reducedAnswer, estimateC
 		ol := ld
 		ol.PreEngine = float64(d.router.GatewayLatencyUs)/1e6 + w.preExtra // each length's own host delay is in op.Host
 		res, byLength, err = estimate.SolveOpenByLength(ol, op, pricer)
+		modulate = func(r estimate.Result, m *estimate.Modulation) (estimate.Result, bool) {
+			return estimate.Modulate(ol, op, pricer, r, m)
+		}
 		sum.Running = res.State.M + res.State.U
 		// A loop too short for the steady state (its requests' time in the system a large share of the span they arrive
 		// over) is run step by step from empty instead.
@@ -913,7 +919,7 @@ func (d deployFacts) reduceEngine(w *reducedWorkload) (*reducedAnswer, estimateC
 	if err := p.Err(); err != nil {
 		return nil, causeOf(gapStepUnpriced, "a step the engine refused to price: "+err.Error())
 	}
-	a := &reducedAnswer{w: w, load: ld, summary: sum, res: res, priced: priced, calls: calls, byLength: byLength}
+	a := &reducedAnswer{w: w, load: ld, summary: sum, res: res, priced: priced, calls: calls, byLength: byLength, modulate: modulate}
 	cachingOn := false
 	if w.warm != nil {
 		pc, ok := eng.(engine.PrefixCaching)
@@ -1052,7 +1058,7 @@ func transientShare(w *reducedWorkload, res estimate.Result, l estimate.Load) fl
 	if w == nil || w.open == nil || w.requests < 1 || !(w.open.rate > 0) {
 		return 0
 	}
-	e2e := res.TTFTMean + (w.outMean-1)*res.TPOTMean + l.CompletionHost
+	e2e := res.TTFTMean + (w.outMean-1)*res.PerToken() + l.CompletionHost
 	return w.open.rate * e2e / float64(w.requests)
 }
 
@@ -1159,7 +1165,7 @@ func (d deployFacts) emitReduced(a *reducedAnswer, ctx emitContext) {
 		n = r.Served
 	}
 	step := r.State.Step
-	e2e := r.TTFTMean + (w.outMean-1)*r.TPOTMean + a.load.CompletionHost // a token every TPOT: a step emits AcceptLen of them
+	e2e := r.TTFTMean + (w.outMean-1)*r.PerToken() + a.load.CompletionHost // a token every TPOT: a step emits AcceptLen of them
 	sum := sim.MeasuredSummary{}
 	sum.MeasuredCompletedRequests = n
 	sum.MeasuredWindowS = r.Duration

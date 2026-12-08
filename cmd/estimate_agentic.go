@@ -12,7 +12,11 @@ package cmd
 // in whole blocks and never the whole prompt (the engine recomputes the last token); the trees are
 // resident least recently used first within the pool's tokens, as the engine's free-block queue
 // evicts the blocks freed longest ago. The service law and the driver's stream are iterated to a
-// fixed point: the stream depends on how fast requests return, and the prices on the stream.
+// fixed point: the stream depends on how fast requests return, and the prices on the stream. Under aiperf's
+// constant load the driver recycles a session as soon as one ends, so the stream answers the law with a gain
+// above one; the passes are then relaxed (each priced on the geometric mean of the law and the one its stream
+// implies). The time per output token a Result states is read on the driver's own time series, not on the
+// time average: the prompts of a fan-out arrive together, where many requests decode (sim/estimate/modulated.go).
 
 import (
 	"errors"
@@ -28,6 +32,7 @@ import (
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine"
 
 	sim "github.com/inference-sim/inference-sim/sim"
+	"github.com/inference-sim/inference-sim/sim/estimate"
 	"github.com/inference-sim/inference-sim/sim/fpmath"
 	simworkload "github.com/inference-sim/inference-sim/sim/workload"
 )
@@ -48,6 +53,7 @@ type agxRec struct {
 	prompt, cached, out int
 	profile             bool
 	doneUs              int64
+	sentUs, firstUs     int64 // when the request reached the engine, and when its first token is out
 }
 
 // agxStreamCache is one stream's part of the prefix cache: the latest prompt it sent, the deepest
@@ -376,13 +382,12 @@ func (a *agentXRun) agxStreamOf(service func(prompt, cached, out int) int64, cac
 			cached = cache.send(r, shape)
 		}
 		idx[r] = len(recs)
-		recs = append(recs, agxRec{prompt: shape.Len(), cached: cached, out: len(r.OutputTokens),
-			profile: r.Phase == sim.PhaseProfile, doneUs: -1})
 		svc := max(service(len(r.InputTokens), cached, len(r.OutputTokens)), 1)
 		end := max(sent+svc, now+1)
+		first := min(now+max(service(len(r.InputTokens), cached, 1), 0), end)
+		recs = append(recs, agxRec{prompt: shape.Len(), cached: cached, out: len(r.OutputTokens),
+			profile: r.Phase == sim.PhaseProfile, doneUs: -1, sentUs: sent, firstUs: first})
 		if rp != nil {
-			ttft := max(service(len(r.InputTokens), cached, 1), 0)
-			first := min(now+ttft, end)
 			live = append(live, &agxLive{req: r, shape: shape, start: now, end: end, first: first, prompt: shape.Len(),
 				out: len(r.OutputTokens), keys: keys, decoded: cached, cached: cached})
 		}
@@ -474,11 +479,8 @@ func (a *agentXRun) agxStreamOf(service func(prompt, cached, out int) int64, cac
 // estimateAgentic answers an agentic replay by the reduced form and writes the Result, or returns
 // why the reduced form does not answer it.
 func (s *replaySession) estimateAgentic(d deployFacts) estimateCause {
-	if s.agx.spec != nil && s.agx.spec.Load != nil {
-		// aiperf's constant-load scenario recycles sessions to hold the load, which the session model does not follow: on the
-		// catalog's agentx-constant-load-uncapped preset its time to first token was 711 s against replay's 0.47 s.
-		return causeOf(agenticGap, "an agentic replay under constant load (sessions recycled to hold it), which the session model does not follow")
-	}
+	// aiperf's constant-load scenario recycles sessions to hold the load: the driver stepped below does it, as replay's does.
+	constantLoad := s.agx.spec != nil && s.agx.spec.Load != nil
 	// A disaggregated pair holds the prompts' prefix cache on its prefill node, and its service law is the pair form's.
 	node := 0
 	if d.isPair() {
@@ -532,6 +534,8 @@ func (s *replaySession) estimateAgentic(d deployFacts) estimateCause {
 	var settledA *reducedAnswer
 	var settledWin float64
 	var settledMeasured int
+	var settledW *reducedWorkload
+	var mod, settledMod *estimate.Modulation // the driver's time series of the latest pass and of the settled one
 	rend := simworkload.NewAgentXRenderer()
 	if _, ok, _ := agxEngineReplay(drv.Engine(), rend); ok {
 		// The engine's cache allocates for every request it holds: the collector runs, less often
@@ -586,7 +590,8 @@ func (s *replaySession) estimateAgentic(d deployFacts) estimateCause {
 		lawOf = agenticLawOf(m)
 		lawOf.stats = stats
 		w = &reducedWorkload{requests: len(m), clients: 1, generated: len(recs), agentic: lawOf, maxRunning: max(peak, 1),
-			open: &openArrivals{rate: float64(len(m)) / win, scv: 1, span: win}}
+			open: &openArrivals{rate: float64(len(m)) / win, scv: agxArrivalSCV(recs, ps, pe), span: win}}
+		mod = agxModulation(recs, ps, pe) // read once, on the answer's pass
 		prompts, outs := make([]int, len(m)), make([]int, len(m))
 		for i, r := range m {
 			prompts[i], outs[i] = max(r.prompt, 1), max(r.out, 1)
@@ -616,7 +621,7 @@ func (s *replaySession) estimateAgentic(d deployFacts) estimateCause {
 		// priced on their geometric mean (a bisection in the law's logarithm); a loop that does not swing
 		// takes each new law as it is.
 		cur := agxLaw{ttftOf, tpot}
-		if cur.towards(agxLaw{next, a.res.TPOTMean}, xs) > 0 {
+		if cur.towards(agxLaw{next, a.res.PerToken()}, xs) > 0 {
 			fast = cur
 		} else {
 			slow = cur
@@ -626,10 +631,18 @@ func (s *replaySession) estimateAgentic(d deployFacts) estimateCause {
 			math.Abs(fpmath.Log(hist[n-1]/hist[n-2])) > fpmath.Log(1.5) {
 			bracketing = true
 		}
-		if bracketing && fast.ttft != nil && slow.ttft != nil {
+		switch {
+		case bracketing && fast.ttft != nil && slow.ttft != nil:
 			ttftOf, tpot = fast.mean(slow)
-		} else {
-			ttftOf, tpot = next, a.res.TPOTMean
+		case constantLoad:
+			// aiperf's constant load recycles a session as soon as one ends, so a faster law sends more requests and
+			// the load they bring slows it: the stream answers the law with a gain above one, and the plain iteration
+			// swings (310, 1,856 and 8 measured requests on the catalog's constant-load preset). Each pass is priced on
+			// the geometric mean of the law and the one its stream implies (a relaxed iteration), which settles while
+			// the gain stays below three.
+			ttftOf, tpot = cur.mean(agxLaw{next, a.res.PerToken()})
+		default:
+			ttftOf, tpot = next, a.res.PerToken()
 		}
 		logrus.Infof("estimate: agentic pass %d: %d measured, hit share %.4f, TPOT %.2f ms", iter, measured, lawOf.hit, 1000*a.res.TPOTMean)
 		settled := prev > 0 && math.Abs(float64(measured)/prev-1) < 0.01 && (!replaying || math.Abs(lawOf.hit-prevHit) < 0.01)
@@ -643,7 +656,7 @@ func (s *replaySession) estimateAgentic(d deployFacts) estimateCause {
 				// The session model has settled: the engine's cache takes over.
 				replaying, hist, bracketing, sessionHit = true, nil, false, lawOf.hit
 				fast, slow = agxLaw{}, agxLaw{}
-				settledA, settledWin, settledMeasured = a, win, measured
+				settledA, settledWin, settledMeasured, settledW, settledMod = a, win, measured, w, mod
 				continue
 			}
 		}
@@ -653,11 +666,17 @@ func (s *replaySession) estimateAgentic(d deployFacts) estimateCause {
 		// on until they settle.
 		// The settled pass's answer stands, its stream unmoved by the engine's hits.
 		if replayed == 1 && math.Abs(lawOf.hit-sessionHit) < 0.01 && math.Abs(float64(measured)/float64(settledMeasured)-1) < 0.02 {
-			a, win = settledA, settledWin
+			a, win, w, mod = settledA, settledWin, settledW, settledMod
 			break
 		}
 		if (settled && (!engineCache || replayed >= 1)) || replayed >= agxReplayPasses {
 			break
+		}
+	}
+	// The time per output token is read on the driver's own time series, the answer's pass.
+	if a.modulate != nil {
+		if r, ok := a.modulate(a.res, mod); ok {
+			a.res = r
 		}
 	}
 	// The window is the driver's (aiperf's profiling phase), not the open loop's span and drain.
@@ -697,4 +716,91 @@ func agenticLawOf(m []agxRec) *agenticLaw {
 		g.hit = hit / tot
 	}
 	return g
+}
+
+// agxModulationSlices is the most slices of the driver's time series.
+const agxModulationSlices = 100
+
+// agxModulation is the driver's stream as the time series the modulated form reads (sim/estimate): in each
+// slice of the measured window the prompts that reach the engine per second and the requests decoding
+// (their time from the first token to the end).
+func agxModulation(recs []agxRec, ps, pe int64) *estimate.Modulation {
+	if pe <= ps {
+		return nil
+	}
+	h := math.Max(float64(pe-ps)/1e6/agxModulationSlices, 1)
+	n := int(math.Ceil(float64(pe-ps) / 1e6 / h))
+	mod := &estimate.Modulation{Slice: h, Decoding: make([]float64, n), DecodingSq: make([]float64, n)}
+	us := h * 1e6
+	slice := func(t int64) int { return min(max(int(float64(t-ps)/us), 0), n-1) }
+	type edge struct {
+		at    int64
+		delta int
+	}
+	var edges []edge
+	for _, r := range recs {
+		if r.sentUs >= ps && r.sentUs <= pe {
+			mod.Sends = append(mod.Sends, estimate.Send{At: float64(r.sentUs-ps) / 1e6, Fresh: math.Max(float64(r.prompt-r.cached), 1)})
+		}
+		if r.out <= 1 {
+			continue
+		}
+		a, b := max(r.firstUs, ps), pe
+		if r.doneUs >= 0 {
+			b = min(r.doneUs, pe)
+		}
+		if a < b {
+			edges = append(edges, edge{a, 1}, edge{b, -1})
+		}
+	}
+	// The count of requests decoding is a step function: its time integral and the integral of its square, slice by slice.
+	sort.Slice(edges, func(i, j int) bool { return edges[i].at < edges[j].at })
+	count, at := 0, ps
+	flush := func(to int64) {
+		for at < to {
+			i := slice(at)
+			end := to
+			if i < n-1 {
+				end = min(to, ps+int64(math.Ceil(float64(i+1)*us)))
+			}
+			end = max(end, min(at+1, to)) // a boundary lost to rounding never stalls the sweep
+			w := float64(end-at) / us
+			mod.Decoding[i] += float64(count) * w
+			mod.DecodingSq[i] += float64(count*count) * w
+			at = end
+		}
+	}
+	for _, e := range edges {
+		flush(e.at)
+		count += e.delta
+	}
+	flush(pe)
+	return mod
+}
+
+// agxArrivalSCV is the squared coefficient of variation of the gaps between the prompts the driver sends in the
+// window (1, Poisson, with too few to say): sessions fan out and recycle, so the gaps are far more spread than
+// a Poisson process's, which the form reads in the wait of a prompt for the steps' token budget.
+func agxArrivalSCV(recs []agxRec, ps, pe int64) float64 {
+	var ts []int64
+	for _, r := range recs {
+		if r.sentUs >= ps && r.sentUs <= pe {
+			ts = append(ts, r.sentUs)
+		}
+	}
+	if len(ts) < 3 {
+		return 1
+	}
+	sort.Slice(ts, func(i, j int) bool { return ts[i] < ts[j] })
+	n := len(ts)
+	mean := float64(ts[n-1]-ts[0]) / float64(n-1)
+	if mean <= 0 {
+		return 1
+	}
+	var ss float64
+	for i := 1; i < n; i++ {
+		g := float64(ts[i]-ts[i-1]) - mean
+		ss += float64(g * g)
+	}
+	return math.Min(ss/float64(n-2)/(mean*mean), 25)
 }

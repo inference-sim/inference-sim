@@ -66,8 +66,6 @@ var contractAgenticModels = []contractModel{
 // contractExpectedGaps are the open gaps each case falls into today, by case name; a case not listed must answer by a
 // reduced form. The list shrinks as gaps close, and is then empty.
 var contractExpectedGaps = map[string]string{
-	"agentx-constant-load-256k/vllm/deepseek-v4.1-flash-h100-tp8-dspark5":     "agentic",
-	"agentx-constant-load-uncapped/vllm/deepseek-v4.1-flash-h100-tp8-dspark5": "agentic",
 	// A speculating engine's short open loop: the trajectory form is 12 to 31 percent off in time per output token there.
 	"short-open/readme-example":  gapOpenLoopTransient,
 	"short-closed/16-clients-16": gapClosedLoopShort,
