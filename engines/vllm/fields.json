@@ -9023,16 +9023,14 @@
     {
       "name": "enable_auto_tool_choice",
       "source": "config",
-      "status": "modelled",
+      "status": "proven_inert",
       "evidence": {
-        "traces": [
-          "core/rulepack/v0_35/parsers_source_test.go",
-          "core/engineconfig/ergo_test.go"
-        ]
+        "proof": "oracle/inertness/enable_auto_tool_choice.json"
       },
       "value_classes": {
         "type": "boolean",
         "covered": [
+          "false",
           "true"
         ]
       },
@@ -12165,6 +12163,9 @@
       },
       "value_classes": {
         "type": "enumerated",
+        "values": [
+          "max_new_tokens"
+        ],
         "covered": [
           "max_new_tokens"
         ]
@@ -12955,15 +12956,15 @@
     {
       "name": "reasoning_parser",
       "source": "config",
-      "status": "modelled",
+      "status": "proven_inert",
       "evidence": {
-        "traces": [
-          "core/rulepack/v0_35/parsers_source_test.go",
-          "core/engineconfig/ergo_test.go"
-        ]
+        "proof": "oracle/inertness/reasoning_parser.json"
       },
       "value_classes": {
         "type": "enumerated",
+        "values": [
+          "ergo"
+        ],
         "covered": [
           "ergo"
         ]
@@ -14337,15 +14338,15 @@
     {
       "name": "tool_call_parser",
       "source": "config",
-      "status": "modelled",
+      "status": "proven_inert",
       "evidence": {
-        "traces": [
-          "core/rulepack/v0_35/parsers_source_test.go",
-          "core/engineconfig/ergo_test.go"
-        ]
+        "proof": "oracle/inertness/tool_call_parser.json"
       },
       "value_classes": {
         "type": "enumerated",
+        "values": [
+          "ergo"
+        ],
         "covered": [
           "ergo"
         ]

@@ -2056,12 +2056,9 @@
     "rule": "none"
    },
    "evidence": {
-    "traces": [
-     "core/rulepack/v0_35/parsers_source_test.go",
-     "core/engineconfig/ergo_test.go"
-    ]
+    "proof": "oracle/inertness/enable_auto_tool_choice.json"
    },
-   "status": "modelled"
+   "status": "proven_inert"
   },
   "config:enable_batch_sharded_sampling": {
    "estimation": {
@@ -5028,12 +5025,9 @@
     "rule": "none"
    },
    "evidence": {
-    "traces": [
-     "core/rulepack/v0_35/parsers_source_test.go",
-     "core/engineconfig/ergo_test.go"
-    ]
+    "proof": "oracle/inertness/reasoning_parser.json"
    },
-   "status": "modelled"
+   "status": "proven_inert"
   },
   "config:reasoning_parser_plugin": {
    "estimation": {
@@ -5983,12 +5977,9 @@
     "rule": "none"
    },
    "evidence": {
-    "traces": [
-     "core/rulepack/v0_35/parsers_source_test.go",
-     "core/engineconfig/ergo_test.go"
-    ]
+    "proof": "oracle/inertness/tool_call_parser.json"
    },
-   "status": "modelled"
+   "status": "proven_inert"
   },
   "config:tool_parser_plugin": {
    "estimation": {

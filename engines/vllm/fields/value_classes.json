@@ -9101,6 +9101,7 @@
    "value_classes": {
     "type": "boolean",
     "covered": [
+     "false",
      "true"
     ]
    },
@@ -9115,7 +9116,9 @@
        "vllm/entrypoints/common/cli_args.py:583",
        "vllm/entrypoints/common/cli_args.py:656"
       ],
-      "covered_by": []
+      "covered_by": [
+       "oracle/inertness/enable_auto_tool_choice.json"
+      ]
      },
      {
       "values": [
@@ -9126,7 +9129,8 @@
        "vllm/entrypoints/common/cli_args.py:656"
       ],
       "covered_by": [
-       "core/engineconfig/ergo_test.go"
+       "core/engineconfig/ergo_test.go",
+       "oracle/inertness/enable_auto_tool_choice.json"
       ]
      }
     ],
@@ -9150,6 +9154,14 @@
      }
     ],
     "stated": [
+     {
+      "value": true,
+      "trace": "oracle/inertness/enable_auto_tool_choice.json"
+     },
+     {
+      "value": false,
+      "trace": "oracle/inertness/enable_auto_tool_choice.json"
+     },
      {
       "value": true,
       "trace": "core/engineconfig/ergo_test.go",
@@ -16296,12 +16308,15 @@
   "override_generation_config": {
    "value_classes": {
     "type": "enumerated",
+    "values": [
+     "max_new_tokens"
+    ],
     "covered": [
      "max_new_tokens"
     ]
    },
    "basis": {
-    "kind": "open",
+    "kind": "enumerated",
     "classes": [
      {
       "values": [
@@ -16315,12 +16330,10 @@
       "covered_by": [
        "core/vllm/override_generation_test.go"
       ]
-     },
-     {
-      "other": true,
-      "compared_at": [],
-      "covered_by": []
      }
+    ],
+    "enumeration": [
+     "max_new_tokens"
     ],
     "relations": [],
     "sites": [
@@ -17757,12 +17770,15 @@
   "reasoning_parser": {
    "value_classes": {
     "type": "enumerated",
+    "values": [
+     "ergo"
+    ],
     "covered": [
      "ergo"
     ]
    },
    "basis": {
-    "kind": "open",
+    "kind": "enumerated",
     "classes": [
      {
       "values": [
@@ -17774,12 +17790,19 @@
       "covered_by": []
      },
      {
-      "other": true,
+      "values": [
+       "ergo"
+      ],
+      "uncompared": true,
       "compared_at": [],
       "covered_by": [
-       "core/engineconfig/ergo_test.go"
+       "core/engineconfig/ergo_test.go",
+       "oracle/inertness/reasoning_parser.json"
       ]
      }
+    ],
+    "enumeration": [
+     "ergo"
     ],
     "relations": [
      {
@@ -17844,6 +17867,10 @@
      }
     ],
     "stated": [
+     {
+      "value": "ergo",
+      "trace": "oracle/inertness/reasoning_parser.json"
+     },
      {
       "value": "ergo",
       "trace": "core/engineconfig/ergo_test.go",
@@ -20930,18 +20957,25 @@
   "tool_call_parser": {
    "value_classes": {
     "type": "enumerated",
+    "values": [
+     "ergo"
+    ],
     "covered": [
      "ergo"
     ]
    },
    "basis": {
-    "kind": "open",
+    "kind": "enumerated",
     "classes": [
      {
-      "other": true,
+      "values": [
+       "ergo"
+      ],
+      "uncompared": true,
       "compared_at": [],
       "covered_by": [
-       "core/engineconfig/ergo_test.go"
+       "core/engineconfig/ergo_test.go",
+       "oracle/inertness/tool_call_parser.json"
       ]
      },
      {
@@ -20951,6 +20985,9 @@
       ],
       "covered_by": []
      }
+    ],
+    "enumeration": [
+     "ergo"
     ],
     "relations": [
      {
@@ -20978,6 +21015,10 @@
      }
     ],
     "stated": [
+     {
+      "value": "ergo",
+      "trace": "oracle/inertness/tool_call_parser.json"
+     },
      {
       "value": "ergo",
       "trace": "core/engineconfig/ergo_test.go",
