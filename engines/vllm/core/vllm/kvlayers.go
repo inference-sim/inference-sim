@@ -102,7 +102,8 @@ func KVPoolBlocks(runs []KVLayerRun, disableHybrid bool, blockSize int, kernelPe
 // KV cache group's (kv.PoolBytesPerBlock), with the layers' element sizes resolved from
 // kernelPerBlock as KVPoolBlocks resolves them. It is the worker_kv_bytes_per_block an
 // OffloadingConnector sizes its CPU tier from (the KV tensor's bytes over its blocks,
-// vllm/distributed/kv_transfer/kv_connector/v1/offloading/config.py:158-169@0fda86a3).
+// vllm/distributed/kv_transfer/kv_connector/v1/offloading/config.py:160-171@3b3ffc97; under
+// pipeline parallelism the largest stage's, :172-177, which vllmengine.offloadBytesPerBlock takes).
 func KVPoolBytesPerBlock(runs []KVLayerRun, disableHybrid bool, blockSize int, kernelPerBlock int64) (int64, error) {
 	layers, err := KVLayers(runs)
 	if err != nil {

@@ -67,15 +67,15 @@ const release = "vLLM " + Version
 // that registers others).
 var (
 	// registeredConnectors: KVConnectorFactory.register_connector
-	// (vllm/distributed/kv_transfer/kv_connector/factory.py:185-292@3b3ffc97; UMBPStoreConnector is new
-	// since 5df63a72, PrefillBenchConnector since 0fda86a3, factory.py:256-260@3b3ffc97).
+	// (vllm/distributed/kv_transfer/kv_connector/factory.py:185-292@3b3ffc97; UMBPStoreConnector and
+	// PrefillBenchConnector among them, factory.py:256-260@3b3ffc97).
 	registeredConnectors = []string{"DecodeBenchConnector", "ExampleConnector", "ExampleHiddenStatesConnector",
 		"FlexKVConnectorV1", "HF3FSKVConnector", "HiSparseConnector", "LMCacheConnectorV1", "LMCacheMPConnector",
 		"MoRIIOConnector", "MooncakeConnector", "MooncakeStoreConnector", "MultiConnector", "NixlConnector",
 		"NixlPullConnector", "NixlPushConnector", "OffloadingConnector", "PrefillBenchConnector",
 		"SimpleCPUOffloadConnector", "UMBPStoreConnector"}
 	// registeredSpecs: OffloadingSpecFactory.register_spec (vllm/v1/kv_offload/factory.py:61-73@3b3ffc97;
-	// FSOffloadingSpec is new since 0fda86a3, and not modelled, buildOffload).
+	// FSOffloadingSpec among them, and not modelled, buildOffload).
 	registeredSpecs = []string{"CPUOffloadingSpec", "FSOffloadingSpec", "TieringOffloadingSpec"}
 	// registeredFSBackends: FSWorkerFactory.register_backend (vllm/v1/kv_offload/fs/factory.py:112-114@3b3ffc97).
 	registeredFSBackends = []string{"gds"}

@@ -188,7 +188,7 @@ func buildOffload(s *sched.Scheduler, c *offloadConfig, spec sched.Spec, method 
 			"which sizes the CPU tier in chunks (offloading/config.py:160-181@3b3ffc97); the caller's memory model states it")
 	}
 	if c.Spec == "FSOffloadingSpec" {
-		// Registered in-tree since 0fda86a3 (vllm/v1/kv_offload/factory.py:70@3b3ffc97): a file-system
+		// Registered in-tree (vllm/v1/kv_offload/factory.py:70@3b3ffc97): a file-system
 		// tier behind the CPU tier, which the engine does not build.
 		return nil, fmt.Errorf("vllm: kv_offload spec_name \"FSOffloadingSpec\" is not modelled: vLLM 3b3ffc97 "+
 			"registers it (vllm/v1/kv_offload/factory.py:70@3b3ffc97), and the engine builds CPUOffloadingSpec and "+
