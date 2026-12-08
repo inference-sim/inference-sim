@@ -91,7 +91,7 @@ func TestExternalDP_RemotePrefilledDecodeCompletes(t *testing.T) {
 	}
 
 	req := &Request{ID: "d0", InputTokens: tokens(80), OutputTokens: tokens(5), State: StateWaitingForRemoteKVs, IsDecodeSubRequest: true}
-	drivers[rank].AddRemote(req, plan.Endpoint{Node: 0}, 0)
+	drivers[rank].AddRemote(req, plan.Endpoint{Node: 0}, 0, 0)
 
 	// Let the group step so rank 2's schedule starts the pull, then land it.
 	pump(func() bool { return pulled != nil })

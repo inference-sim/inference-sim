@@ -23,12 +23,14 @@ import (
 // peer is where that prefill's workers sit, in the prefill pool's own numbering: the engine
 // learns where it pulls from only through the request (engine.Request.Peer). An engine with no
 // other work admits it at once, as vLLM's idle engine schedules a new request (it is stepped
-// here); one with work admits it in a later schedule.
-func (d *EngineDriver) AddRemote(req *Request, peer plan.Endpoint, now int64) {
+// here); one with work admits it in a later schedule. remoteTokens are the prompt tokens that
+// prefill computed (HandoffTokens on its engine's driver), 0 when its engine stated none.
+func (d *EngineDriver) AddRemote(req *Request, peer plan.Endpoint, remoteTokens int, now int64) {
 	defer d.drainPeer(now)
 	er := d.engineRequest(req)
 	er.RemotePrefill = true
 	er.Peer = &peer
+	er.RemoteTokens = remoteTokens
 	// Whether the engine had other work is read before the handoff reaches it: an engine that
 	// queues the handoff as a waiting request (the vLLM engine) would otherwise count
 	// it as that work, and an idle engine would never be stepped to start the pull.
@@ -191,6 +193,12 @@ func (d *EngineDriver) HandoffAt(req *Request) *plan.Endpoint {
 		return h.At
 	}
 	return nil
+}
+
+// HandoffTokens are the prompt tokens the engine says req's prefill computed (engine.Handoff.Tokens),
+// 0 when it states none.
+func (d *EngineDriver) HandoffTokens(req *Request) int {
+	return d.holds[req.ID].Tokens
 }
 
 // ReleaseHandoff ends the hold of req's prefill KV at now: the pull completed, or the hold ran out.
