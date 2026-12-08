@@ -103,38 +103,9 @@ type peerWriteBytes interface {
 // states no bytes for the WRITE, a host with no Environment or an Environment that cannot price a
 // WRITE, and a WRITE the cost model refuses are each a failure of the run, never a zero price.
 func (d *EngineDriver) priceWrite(t engine.Transfer) kernel.TransferDemand {
-	p, ok := d.eng.(engine.Planned)
-	if !ok {
-		panic(fmt.Sprintf("engine driver: the engine started a peer WRITE %d for %q and states no plan "+
-			"(engine.Planned), so the cost model cannot price it", t.ID, t.Request))
-	}
-	b, ok := d.eng.(peerWriteBytes)
-	if !ok {
-		panic(fmt.Sprintf("engine driver: the engine started a peer WRITE %d for %q and cannot state its bytes "+
-			"(PeerWriteBytes), so the cost model cannot price it", t.ID, t.Request))
-	}
-	bytes, ok := b.PeerWriteBytes(t)
-	if !ok {
-		panic(fmt.Sprintf("engine driver: the engine states no bytes for its peer WRITE %d of %q", t.ID, t.Request))
-	}
-	if d.cfg.Environment == nil {
-		panic(fmt.Sprintf("engine driver: the engine started peer WRITE %d for %q, and the driver has no "+
-			"Environment to price it", t.ID, t.Request))
-	}
-	w, ok := d.cfg.Environment.(PeerWritePricer)
-	if !ok {
-		panic(fmt.Sprintf("engine driver: peer WRITE %d of %q: the driver's Environment (%T) cannot price a "+
-			"peer WRITE (PeerWriteDemand)", t.ID, t.Request, d.cfg.Environment))
-	}
-	if err := t.Validate(); err != nil {
-		panic(fmt.Sprintf("engine driver: peer WRITE %d of %q: %v", t.ID, t.Request, err))
-	}
-	if err := p.Plan().CheckTransfer(t.Move); err != nil {
-		panic(fmt.Sprintf("engine driver: peer WRITE %d of %q: %v", t.ID, t.Request, err))
-	}
-	demand, err := w.PeerWriteDemand(p.Plan(), t, bytes)
+	demand, err := TransferDemandOf(d.eng, d.cfg.Environment, t)
 	if err != nil {
-		panic(fmt.Sprintf("engine driver: peer WRITE %d of %q: %v", t.ID, t.Request, err))
+		panic("engine driver: " + err.Error())
 	}
 	return demand
 }

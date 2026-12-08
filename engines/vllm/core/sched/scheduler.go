@@ -149,6 +149,8 @@ type Request struct {
 	// Placeholders is num_output_placeholders: tokens scheduled to be sampled whose output
 	// has not returned yet (async scheduling only).
 	Placeholders int
+	// gone is set when the scheduler drops the request from its table (freeBlocks).
+	gone bool
 	// numStale is num_stale_output_tokens: the in-flight tokens a preemption made stale,
 	// whose outputs still return but must not move the reset counters (scheduler.py:1596-1607).
 	numStale int
@@ -165,15 +167,15 @@ type Request struct {
 	ReplayStart int
 }
 
+// Live reports whether the scheduler still holds the request: it has not been freed by a finish or
+// an abort, which is when Scheduler.Request stops returning it.
+func (r *Request) Live() bool { return !r.gone }
+
 // NumTokens is len(all_token_ids): prompt plus output.
 func (r *Request) NumTokens() int { return len(r.Prompt) + len(r.Output) }
 
 // numTokensWithSpec is num_tokens_with_spec (vllm/v1/request.py:298-300).
 func (r *Request) numTokensWithSpec() int { return r.NumTokens() + len(r.SpecTokens) }
-
-func (r *Request) allTokens() []int64 {
-	return append(append(make([]int64, 0, r.NumTokens()), r.Prompt...), r.Output...)
-}
 
 // updateHashes appends the hashes of newly full blocks (update_block_hashes), with each
 // block's extra keys from kv.BlockKeys.ExtraFor, as kv.BlockHashes keys them. It reads only
@@ -220,6 +222,10 @@ type Output struct {
 	Scheduled map[string]int
 	// Order lists the scheduled requests: running ones in running order, then new ones.
 	Order []string
+	// Reqs are the requests of Order, aligned with it, so that a reader of the step does not look
+	// each up by ID. A request that finishes or is aborted before the step completes is no longer
+	// Live.
+	Reqs []*Request
 	// Preempted is preempted_req_ids, in preemption order.
 	Preempted []string
 	// NewIDs are requests admitted from the waiting queue this step.
@@ -259,6 +265,9 @@ type Finished struct {
 
 // Scheduler is vLLM's Scheduler.
 type Scheduler struct {
+	// reuse is the hashes of recently finished requests, for a new request to start its chain from (hash_reuse.go).
+	reuse prefixReuse
+
 	cfg Config
 	// hashLookahead is num_hash_lookahead_tokens: the tokens after each block its hash covers.
 	hashLookahead int
@@ -408,6 +417,7 @@ func (s *Scheduler) Add(r *Request) error {
 	r.Status = Waiting
 	s.seq++
 	r.seq = s.seq
+	s.reuse.seed(r, s.KV.HashBlockSize(), s.hashLookahead)
 	r.updateHashes(s.KV.HashBlockSize(), s.hashLookahead)
 	// A new request holds no blocks, so _enqueue_waiting_request queues it in waiting
 	// (scheduler.py:2457-2462, 2633).
@@ -651,7 +661,7 @@ func (s *Scheduler) ScheduleThrottled(throttle bool) Output {
 		}
 	}
 	prefillAdmitted := false
-	out := Output{Scheduled: map[string]int{}, PrefixHit: map[string]int{}, SpecDecode: map[string][]int64{}}
+	out := Output{Scheduled: make(map[string]int, len(s.running)), PrefixHit: map[string]int{}, SpecDecode: map[string][]int64{}}
 	tokenBudget := s.maxScheduled()
 	inputBudget := s.cfg.MaxNumBatchedTokens
 	draftSlots := s.cfg.Spec.DraftSlots
@@ -678,7 +688,7 @@ func (s *Scheduler) ScheduleThrottled(throttle bool) Output {
 	}
 
 	// Running requests (:657-886).
-	var scheduledRunning []*Request
+	scheduledRunning := make([]*Request, 0, len(s.running))
 	var preempted []*Request
 	reqIndex := 0
 	for reqIndex < len(s.running) && tokenBudget > 0 {
@@ -1036,11 +1046,15 @@ func (s *Scheduler) ScheduleThrottled(throttle bool) Output {
 		s.lastPrefillStep = s.numExecutedSteps
 	}
 
+	out.Order = make([]string, 0, len(scheduledRunning)+len(admitted))
+	out.Reqs = make([]*Request, 0, len(scheduledRunning)+len(admitted))
 	for _, r := range scheduledRunning {
 		out.Order = append(out.Order, r.ID)
+		out.Reqs = append(out.Reqs, r)
 	}
 	for _, r := range admitted {
 		out.Order = append(out.Order, r.ID)
+		out.Reqs = append(out.Reqs, r)
 		out.NewIDs = append(out.NewIDs, r.ID)
 	}
 	for _, r := range preempted {
@@ -1152,7 +1166,7 @@ func (s *Scheduler) run(r *Request) kv.StoredRun {
 	if !s.cfg.KVEvents {
 		return kv.StoredRun{NumPromptTokens: len(r.Prompt), SharedPrefixBoundary: r.sharedPrefixBoundary}
 	}
-	return kv.StoredRun{Tokens: r.allTokens(), LoRA: r.LoRAName, LoRAID: r.LoRA, Keys: r.Keys, NumPromptTokens: len(r.Prompt),
+	return kv.StoredRun{Tokens: r.Prompt, Output: r.Output, LoRA: r.LoRAName, LoRAID: r.LoRA, Keys: r.Keys, NumPromptTokens: len(r.Prompt),
 		SharedPrefixBoundary: r.sharedPrefixBoundary}
 }
 
@@ -1202,6 +1216,17 @@ func (s *Scheduler) Update(out Output, sampled map[string][]int64) []Finished {
 // visited (scheduler.py:2058-2071), the requests a "fail" policy fails are finished as errors
 // after them (:2306-2324), and finished transfers are applied last (:2342-2343).
 func (s *Scheduler) UpdateWith(out Output, sampled map[string][]int64, o TransferOutcome) []Finished {
+	return s.update(out, func(_ int, id string) []int64 { return sampled[id] }, o)
+}
+
+// UpdateOrdered is UpdateWith for a worker that reports each request's sampled tokens in a slice
+// aligned with out.Order, nil for a request that sampled none: the same update without a map of
+// every request in the step.
+func (s *Scheduler) UpdateOrdered(out Output, sampled [][]int64, o TransferOutcome) []Finished {
+	return s.update(out, func(i int, _ string) []int64 { return sampled[i] }, o)
+}
+
+func (s *Scheduler) update(out Output, tokensOf func(i int, id string) []int64, o TransferOutcome) []Finished {
 	var finished []Finished
 	var stopped []*Request
 	var skip map[string]bool
@@ -1215,8 +1240,11 @@ func (s *Scheduler) UpdateWith(out Output, sampled map[string][]int64, o Transfe
 	if !o.empty() {
 		skip, fail = s.failedLoads(o, out.Scheduled)
 	}
-	for _, id := range out.Order {
-		r := s.requests[id]
+	for i, id := range out.Order {
+		r := out.Reqs[i]
+		if r.gone {
+			r = nil
+		}
 		stale := false
 		if r != nil {
 			r.numInFlight -= out.Scheduled[id]
@@ -1236,7 +1264,7 @@ func (s *Scheduler) UpdateWith(out Output, sampled map[string][]int64, o Transfe
 			// Drop-mode stale output is discarded entirely (:2101-2103).
 			continue
 		}
-		toks := sampled[id]
+		toks := tokensOf(i, id)
 		if drafts := out.SpecDecode[id]; len(drafts) > 0 && len(toks) > 0 && !stale {
 			// A stale rejection count predates the preemption's rollback (:2118-2128).
 			rejected := len(drafts) - max(len(toks)-1, 0)

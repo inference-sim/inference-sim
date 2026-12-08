@@ -86,6 +86,11 @@ type Data struct {
 	running map[string]map[coefficient.KernelImpl]bool
 	// observers are asked at report time whether a coefficient was read outside its fit range.
 	observers []ExtrapolationObserver
+
+	// sameCheckpoint maps each catalog model to the other catalog names of its checkpoint
+	// (SameCheckpoint), computed once.
+	sameCheckpointOnce sync.Once
+	sameCheckpoint     map[string][]string
 }
 
 // Embedded opens the embedded catalog and registry with no overlay.
@@ -100,6 +105,18 @@ func Open(o Options) (*Data, error) {
 	reg, regProv, err := readBase("registry", o.Registry, substrate.Registry, registryRules())
 	if err != nil {
 		return nil, err
+	}
+
+	// The embedded data with no overlay: the checked snapshot, when it was written from these
+	// very files (snapshot.go). Anything else is read and checked below.
+	if o.Catalog == "" && o.Registry == "" && len(o.CatalogOverlays) == 0 && len(o.RegistryOverlays) == 0 {
+		if c, r, setFile, err := fromSnapshot(embeddedSnapshot, catProv.Hash, regProv.Hash); err == nil && c != nil {
+			d := &Data{Catalog: catProv, Registry: regProv, catalog: c, registry: r, setFile: setFile,
+				loaded: map[string]bool{}, selected: map[string]Selected{}}
+			d.Catalog.CombinedHash = combinedHash(d.Catalog.Hash, nil)
+			d.Registry.CombinedHash = combinedHash(d.Registry.Hash, nil)
+			return d, nil
+		}
 	}
 
 	// The base data are checked before overlays, so a fault in the released data is
