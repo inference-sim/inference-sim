@@ -54,10 +54,10 @@ func openEdited(t *testing.T, drop ...string) *Model {
 	return m
 }
 
-// At vLLM 0.32.0, Engine returns the batch settings as vLLM resolves them: a stated value is
+// At the pinned vLLM, Engine returns the batch settings as vLLM resolves them: a stated value is
 // kept, and an unstated one is vLLM's default for the GPU (h200: 1024 sequences, 8192 tokens;
-// vllm/engine/arg_utils.py:2933-2942@5df63a72), each with its source in EngineSources.
-func TestEngineResolvesUnstatedBatchSettingsAt032(t *testing.T) {
+// vllm/engine/arg_utils.py:3067-3080@3b3ffc97), each with its source in EngineSources.
+func TestEngineResolvesUnstatedBatchSettingsAtThePin(t *testing.T) {
 	for _, c := range []struct {
 		name         string
 		drop         []string
@@ -93,7 +93,7 @@ func TestEngineResolvesUnstatedBatchSettingsAt032(t *testing.T) {
 	}
 }
 
-// At vLLM 0.32.0 an unstated max_num_batched_tokens is raised to max_model_len when the engine
+// At the pinned vLLM an unstated max_num_batched_tokens is raised to max_model_len when the engine
 // block states enable_chunked_prefill false (vllm/engine/arg_utils.py:3274-3279@3b3ffc97), and
 // stays the GPU's default when it states true or nothing.
 func TestEngineResolvesTheTokenBudgetFromEnableChunkedPrefill(t *testing.T) {
@@ -127,16 +127,16 @@ func TestEngineResolvesTheTokenBudgetFromEnableChunkedPrefill(t *testing.T) {
 	}
 }
 
-// An unstated block_size at 0.32.0 is still refused, naming the open issue (#2425); at 0.31.0 the
-// block is returned as stated, and an unstated batch setting is refused, as before.
+// An unstated block_size on this fixture (GLM-5 with an MTP draft, which adds attention layers) is
+// refused at the pin, naming the open issue (#2425).
 func TestEngineRefusesWhatItDoesNotResolve(t *testing.T) {
 	_, err := openEdited(t, "block_size: 64").Engine()
 	if err == nil || !strings.Contains(err.Error(), "inference-sim/issues/2425") {
-		t.Errorf("0.32.0 without block_size: %v, want a refusal citing inference-sim/inference-sim#2425", err)
+		t.Errorf("without block_size: %v, want a refusal citing inference-sim/inference-sim#2425", err)
 	}
 }
 
-// openWithoutBlockSize opens a committed 0.32.0 fixture with its block_size removed, as a
+// openWithoutBlockSize opens a committed fixture with its block_size removed, as a
 // generated deployment states none (X19).
 func openWithoutBlockSize(t *testing.T, fixture string) (*Model, error) {
 	t.Helper()
@@ -164,7 +164,7 @@ func openWithoutBlockSize(t *testing.T, fixture string) (*Model, error) {
 
 // An unstated block_size resolves at the pin as vLLM's own selection does from the pin's default
 // block size of 64 (vllm/config/cache.py:185@3b3ffc97), with the source citing the pin's
-// update_block_size_for_backend lines, not the as-recorded v0.33.0 table (default 16). The sizes are
+// update_block_size_for_backend lines, not the as-recorded table (default 16). The sizes are
 // the pin table's: 64 for the single-backend fixtures, 256 for DeepSeek-V4's layer backends. The
 // as-recorded table stays tested against the logs it came from (blocksize_recorded_test.go).
 func TestEngineResolvesAnUnstatedBlockSizeAtThePin(t *testing.T) {
@@ -188,8 +188,8 @@ func TestEngineResolvesAnUnstatedBlockSizeAtThePin(t *testing.T) {
 				t.Fatalf("Engine: block_size %d, %v; want %d", e.BlockSize, err, c.size)
 			}
 			src := m.EngineSources()["block_size"]
-			if !strings.Contains(src, "vllm/platforms/interface.py:814-828@3b3ffc97") || strings.Contains(src, "4ba787ec") {
-				t.Errorf("source %q, want it to cite the pin's update_block_size_for_backend and not v0.33.0", src)
+			if !strings.Contains(src, "vllm/platforms/interface.py:814-828@3b3ffc97") || !strings.HasPrefix(src, "vLLM "+upstream.Tag+" ") {
+				t.Errorf("source %q, want it to name the pin and cite the pin's update_block_size_for_backend", src)
 			}
 		})
 	}
@@ -395,8 +395,9 @@ func TestEngineRefusesAnUnstatedBlockSizeOnAPoolWiderThanTheOracleRan(t *testing
 
 // The kernel prices the engine Engine reports and the scheduler runs, for all four resolved
 // settings. Under a batched data-parallel MoE (DeepEP low-latency, nixl_ep or alltoall_batched,
-// expert parallel, DP > 1) vLLM caps an unstated max_num_seqs and max_num_batched_tokens at 256; the kernel's own
-// fallback is v0.31.0's, which skips that cap.
+// expert parallel, DP > 1) vLLM caps an unstated max_num_batched_tokens at 256 (vllm/engine/arg_utils.py:3250-3254@3b3ffc97)
+// and an unstated max_num_seqs at that budget (:3316-3318@3b3ffc97); the lowering's own fallback
+// caps the budget but not max_num_seqs.
 func TestKernelPricesTheEngineSettingsEngineReportsInBatchedDP(t *testing.T) {
 	withRecordedBlockSizeTable(t)
 	const fixture = "minimax-m2.5-b200-fp4-vllm-tp2-ep4-dp2.yaml"
@@ -445,7 +446,7 @@ func checkBatchedDPSettings(t *testing.T, fixture, body string) {
 	}
 }
 
-// openGPTOSSWithSpeculation opens the gpt-oss-120b Hopper fixture at 0.32.0 with block_size
+// openGPTOSSWithSpeculation opens the gpt-oss-120b Hopper fixture with block_size
 // removed, the KV dtype auto and the given speculative block ("" for none).
 func openGPTOSSWithSpeculation(t *testing.T, speculative string) (*Model, error) {
 	t.Helper()
@@ -561,7 +562,7 @@ func TestIndexerKVDTypeIsReadForMiniMaxM3Only(t *testing.T) {
 
 // DeepSeek V4 and V4.1 build their indexer cache as an MLA spec, so attention_config.indexer_kv_dtype
 // is neither "read only for MiniMax-M3" nor absent for them: vLLM resolves it
-// (dsa_indexer_uses_fp4, vllm/v1/attention/backends/mla/indexer.py:59-84@5df63a72; the table in
+// (dsa_indexer_uses_fp4, vllm/v1/attention/backends/mla/indexer.py:66-109@3b3ffc97; the table in
 // core/rulepack/v0_35/testdata/vllm_indexer_kv_dtype.json is that function's output). auto and fp8 are the
 // 132-byte record the catalog graph states, so they are accepted and leave the KV layers unchanged;
 // bf16 and nvfp4 are refused with vLLM's reason, fp8_e4m3 is not a member of the dtype's type, and
@@ -853,7 +854,7 @@ func TestEngineResolvesAnUnstatedBlockSizeForGemma4(t *testing.T) {
 }
 
 // withRecordedBlockSizeTable runs the test with the block-size oracle's table read as recorded
-// (v0.33.0), whatever commit the build models: the tests that follow check what kernelmodel does
+// (at an earlier pin, default 16), whatever commit the build models: the tests that follow check what kernelmodel does
 // with a resolved or refused size, not what the pin resolves, which TestEngineRefusesAnUnstatedBlockSize
 // WhileTheTableIsFromAnotherCommit holds.
 func withRecordedBlockSizeTable(t *testing.T) {
