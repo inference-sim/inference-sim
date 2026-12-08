@@ -1496,9 +1496,12 @@ func checkSpeculativeMethod(in latencykernel.Inputs, engine engineconfig.Engine)
 // vllm/config/model.py:1634-1656@0fda86a35419): a tensor width that does not divide the model's
 // attention heads, and expert parallelism on a model with no routed experts. With EPLB on, an
 // expert-parallel width that does not divide the experts plus the redundant ones is refused too
-// (FusedMoEFactory, vllm/model_executor/layers/fused_moe/layer.py:283-291@0fda86a35419).
+// (FusedMoEFactory, vllm/model_executor/layers/fused_moe/layer.py:283-291@0fda86a35419), as is
+// EPLB without expert parallelism ("enable_expert_parallel must be True to use EPLB.",
+// vllm/config/parallel.py:728-729@0fda86a35419) or with a single rank, and redundant experts
+// without EPLB, which the same EPLB checks of vllm/config/parallel.py refuse.
 var parallelModelRules = []string{"tp-divides-attention-heads", "expert-parallelism-needs-experts",
-	"expert-divisibility-under-eplb"}
+	"expert-divisibility-under-eplb", "eplb-needs-expert-parallelism"}
 
 // checkParallelAgainstModel refuses the pool's layout where the release's rules in
 // parallelModelRules do, with the engine's own message.

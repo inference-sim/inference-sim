@@ -2263,7 +2263,6 @@
           "engram-excludes-dbo",
           "engram-residency-default",
           "enum-values-known",
-          "eplb-needs-expert-parallelism",
           "eviction-policy-known",
           "expert-imbalance-without-eplb",
           "flashinfer-mega-deep-gemm-model",
