@@ -17,8 +17,8 @@ const NotInVLLMIssue = "https://github.com/inference-sim/inference-sim/issues/28
 // image vllm/vllm-openai:amazon-fmr-ergo, which is ahead of main. Each is refused by name rather than
 // by the strict decoder's generic message, so a reader of the refusal learns why.
 var notInVLLM = map[string]string{
-	// vLLM's CLI has no such flag; open vLLM PR #72024 adds it.
-	"draft_kv_pool": "--draft-kv-pool is not a vLLM 3b3ffc97 flag (open vLLM PR #72024 gives the DFlash/DSpark " +
+	// vLLM's CLI has no such flag; open vLLM PR 72024 adds it.
+	"draft_kv_pool": "--draft-kv-pool is not a vLLM 3b3ffc97 flag (open vLLM PR 72024 gives the DFlash/DSpark " +
 		"drafter's KV its own block pool); on the pin the drafter's layers share the target's KV groups",
 	// AttentionConfig is a @config dataclass with extra="forbid" (vllm/config/attention.py:36-37,
 	// vllm/config/utils.py:72@3b3ffc97), built as AttentionConfig(**dict) (engine/arg_utils.py:889-890),
