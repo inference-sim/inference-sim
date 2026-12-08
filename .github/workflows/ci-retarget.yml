@@ -10,7 +10,11 @@ name: CI on retarget
 # Marking a draft ready (`ready_for_review`) does not start ci.yml either (#2900): the draft's own
 # run is on the same commit. This workflow dispatches ci.yml for it only when the newest CI run on
 # the head did not succeed (any completed conclusion other than success), or there is none. A head
-# whose newest run passed or is still running gets no new run. The /auto-review loop needs none: scripts/auto_review/triage.py
+# whose newest run passed or is still running gets no new run. A push just before "ready" may not
+# have its run listed yet, so when the query finds no run the step waits READY_RECHECK_SECONDS
+# (default 30) and queries once more; it dispatches only when the recheck also finds none, or finds
+# a completed run that did not succeed (#2903). No run on the head means CI is needed. A failed query
+# (gh or jq exits non-zero) fails the step and dispatches nothing. The /auto-review loop needs none: scripts/auto_review/triage.py
 # reads CI on the head from the PR (statusCheckRollup), not from a run's completion. No all-skipped
 # CI run is ever made, so the green run stays the newest (#2261).
 #
@@ -49,10 +53,20 @@ jobs:
             # reads the newest check run of each required name. Every page is read: the API lists
             # runs by creation, so a re-run of an old run can be past the first 100. The times are
             # all ISO-8601 UTC ("...Z"), so comparing them as strings orders them by time.
-            newest=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$HEAD_SHA&per_page=100" \
-              | jq -rs 'map(.workflow_runs[]) | max_by(.run_started_at // .created_at) // {} | "\(.id // "-") \(.status // "none") \(.conclusion // "-")"')
+            newest_run() {
+              gh api --paginate "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$HEAD_SHA&per_page=100" \
+                | jq -rs 'map(.workflow_runs[]) | max_by(.run_started_at // .created_at) // {} | "\(.id // "-") \(.status // "none") \(.conclusion // "-")"'
+            }
+            newest=$(newest_run)
             read -r run status conclusion <<< "$newest"
             echo "newest CI run on ${HEAD_SHA:0:7}: $run $status $conclusion"
+            if [[ "$status" == none ]]; then
+              # A push's run can be listed a few seconds after the push: look once more.
+              sleep "${READY_RECHECK_SECONDS:-30}"
+              newest=$(newest_run)
+              read -r run status conclusion <<< "$newest"
+              echo "recheck after ${READY_RECHECK_SECONDS:-30}s: $run $status $conclusion"
+            fi
             if [[ "$status" == completed && "$conclusion" == success ]]; then
               echo "CI already passed on this head; no new run"
               exit 0

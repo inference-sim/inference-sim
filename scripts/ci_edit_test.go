@@ -386,8 +386,28 @@ func TestADraftMadeReadyRerunsNoGreenCI(t *testing.T) {
 // dispatchScript runs the dispatch step of ci-retarget.yml with a fake gh that answers the CI runs
 // on the head and the PR's current head, and reports whether it dispatched ci.yml. runs is the
 // first page of CI runs; more holds the later pages, which the fake gh prints only for --paginate,
-// as the real gh does.
+// as the real gh does. The step must succeed.
 func dispatchScript(t *testing.T, action, runs, tip string, more ...string) (bool, string) {
+	t.Helper()
+	got, out, err := runDispatch(t, fakeGH{action: action, runs: runs, tip: tip, more: more})
+	if err != nil {
+		t.Fatalf("the dispatch step failed: %v\n%s", err, out)
+	}
+	return got, out
+}
+
+// fakeGH sets what the fake gh answers. recheck, when set, is the CI runs from the second query
+// on (the first query gets runs); fail makes the runs query exit non-zero, as on a rate limit or
+// a 5xx.
+type fakeGH struct {
+	action, runs, recheck, tip string
+	more                       []string
+	fail                       bool
+}
+
+// runDispatch runs the dispatch step with the fake gh and returns whether it dispatched ci.yml,
+// its output and its exit error. The recheck wait is 0 s.
+func runDispatch(t *testing.T, f fakeGH) (bool, string, error) {
 	t.Helper()
 	needJQ(t)
 	var w struct {
@@ -414,7 +434,11 @@ func dispatchScript(t *testing.T, action, runs, tip string, more ...string) (boo
 echo "$*" >> "$FAKE_DIR/calls"
 case "$*" in
   "api "*"/actions/workflows/ci.yml/runs?head_sha=$HEAD_SHA&"*)
-    echo "{\"workflow_runs\": $FAKE_RUNS}"
+    if [[ -n "$FAKE_FAIL" ]]; then echo "gh: HTTP 502" >&2; exit 1; fi
+    n=$(( $(cat "$FAKE_DIR/n" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$FAKE_DIR/n"
+    runs=$FAKE_RUNS
+    if [[ $n -gt 1 && -n "$FAKE_RECHECK" ]]; then runs=$FAKE_RECHECK; fi
+    echo "{\"workflow_runs\": $runs}"
     if [[ " $* " == *" --paginate "* && -n "$FAKE_MORE" ]]; then
       while IFS= read -r page; do echo "{\"workflow_runs\": $page}"; done <<< "$FAKE_MORE"
     fi;;
@@ -427,16 +451,18 @@ esac
 		t.Fatal(err)
 	}
 	cmd := exec.Command("bash", "-c", steps[0].Run)
+	fail := ""
+	if f.fail {
+		fail = "1"
+	}
 	cmd.Env = append(os.Environ(), "PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"),
-		"FAKE_DIR="+dir, "FAKE_RUNS="+runs, "FAKE_MORE="+strings.Join(more, "\n"), "FAKE_TIP="+tip, "GH_TOKEN=x",
-		"GITHUB_REPOSITORY=inference-sim/inference-sim", "ACTION="+action, "PR=7",
+		"FAKE_DIR="+dir, "FAKE_RUNS="+f.runs, "FAKE_RECHECK="+f.recheck, "FAKE_FAIL="+fail,
+		"FAKE_MORE="+strings.Join(f.more, "\n"), "FAKE_TIP="+f.tip, "GH_TOKEN=x", "READY_RECHECK_SECONDS=0",
+		"GITHUB_REPOSITORY=inference-sim/inference-sim", "ACTION="+f.action, "PR=7",
 		"HEAD_REF=feat/x", "HEAD_SHA=h1")
 	out, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("the dispatch step failed: %v\n%s", err, out)
-	}
 	calls, _ := os.ReadFile(filepath.Join(dir, "calls"))
-	return strings.Contains(string(calls), "workflow run ci.yml"), string(out)
+	return strings.Contains(string(calls), "workflow run ci.yml"), string(out), err
 }
 
 func TestReadyDispatchesCIOnlyWithoutAGreenRun(t *testing.T) {
@@ -482,6 +508,34 @@ func TestReadyDispatchesCIOnlyWithoutAGreenRun(t *testing.T) {
 			"["+run(4, "completed", "success", "2026-12-01T05:00:00Z")+"]")
 		if got {
 			t.Errorf("dispatched=true, want false\n%s", out)
+		}
+	})
+}
+
+// The failure paths and the recheck of the ready path (#2903).
+func TestReadyRecheckAndFailurePaths(t *testing.T) {
+	inProgress := `[{"id": 2, "status": "in_progress", "conclusion": null, "created_at": "2026-12-01T00:00:00Z", "run_started_at": "2026-12-01T02:00:00Z"}]`
+	// A failed query (rate limit, 5xx) must not be read as "no run": the step fails and
+	// dispatches nothing.
+	t.Run("gh exits non-zero", func(t *testing.T) {
+		got, out, err := runDispatch(t, fakeGH{action: "ready_for_review", runs: "[]", tip: "h1", fail: true})
+		if err == nil || got {
+			t.Errorf("err=%v dispatched=%v, want a failed step and no dispatch\n%s", err, got, out)
+		}
+	})
+	// No run on the head, on the query and on the recheck, means CI is needed: dispatch.
+	t.Run("empty response twice means no run, so CI is needed", func(t *testing.T) {
+		got, out, err := runDispatch(t, fakeGH{action: "ready_for_review", runs: "[]", recheck: "[]", tip: "h1"})
+		if err != nil || !got {
+			t.Errorf("err=%v dispatched=%v, want a dispatch\n%s", err, got, out)
+		}
+	})
+	// The push just before "ready" was not listed on the first query, but its run is on the
+	// recheck: that run stands, so no second run on the same head.
+	t.Run("empty first response, a run in progress on the recheck", func(t *testing.T) {
+		got, out, err := runDispatch(t, fakeGH{action: "ready_for_review", runs: "[]", recheck: inProgress, tip: "h1"})
+		if err != nil || got {
+			t.Errorf("err=%v dispatched=%v, want no dispatch\n%s", err, got, out)
 		}
 	})
 }
