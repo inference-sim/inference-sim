@@ -1372,6 +1372,12 @@ jobs:
           python3 -I tools/migrateengineblock/test_migrate.py
           python3 -I oracle/blocksize/test_modelconfig.py
 
+      # Every committed oracle recording records the pin (or is kept with its reason), and each
+      # parses; it reads only the repository's files, not vLLM's source.
+      - name: Every oracle recording is at the pin
+        working-directory: engines/vllm
+        run: python3 -I oracle/list_recordings.py
+
       # The upgrade report (design 12.4) over synthetic trees. engines/upgrade is a path no class of
       # scripts/ci-changes.sh names, so a change there runs every group, this one included.
       - name: The upgrade report's tests
