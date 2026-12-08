@@ -527,6 +527,198 @@ eagle3-gpt-oss-120b-bf16	vllm	h200	ib-400g	agg	1	16	runs			measured=110;calibrat
 eagle3-gpt-oss-120b-bf16	vllm	h200	ib-400g	pd	1	16	runs			measured=220;calibrated=2;transferred=4;literature=2;vendor_spec=28;assumed=78;not_charged=2	
 eagle3-gpt-oss-120b-bf16	vllm	h200	roce-400g	agg	1	16	runs			measured=110;calibrated=1;transferred=2;vendor_spec=14;assumed=40;not_charged=1	
 eagle3-gpt-oss-120b-bf16	vllm	h200	roce-400g	pd	1	16	runs			measured=220;calibrated=2;transferred=4;vendor_spec=28;assumed=80;not_charged=2	
+ergo-bf16	sglang	b200	ib-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture ErgoForCausalLM is not lowered (inference-sim/inference-sim#2344)
+ergo-bf16	sglang	b200	ib-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture ErgoForCausalLM is not lowered (inference-sim/inference-sim#2344)
+ergo-bf16	sglang	b200	roce-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture ErgoForCausalLM is not lowered (inference-sim/inference-sim#2344)
+ergo-bf16	sglang	b200	roce-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture ErgoForCausalLM is not lowered (inference-sim/inference-sim#2344)
+ergo-bf16	sglang	b300	ib-800g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture ErgoForCausalLM is not lowered (inference-sim/inference-sim#2344)
+ergo-bf16	sglang	b300	ib-800g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture ErgoForCausalLM is not lowered (inference-sim/inference-sim#2344)
+ergo-bf16	sglang	b300	roce-800g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture ErgoForCausalLM is not lowered (inference-sim/inference-sim#2344)
+ergo-bf16	sglang	b300	roce-800g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture ErgoForCausalLM is not lowered (inference-sim/inference-sim#2344)
+ergo-bf16	sglang	gb200-nvl72	ib-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture ErgoForCausalLM is not lowered (inference-sim/inference-sim#2344)
+ergo-bf16	sglang	gb200-nvl72	ib-400g	pd	4	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture ErgoForCausalLM is not lowered (inference-sim/inference-sim#2344)
+ergo-bf16	sglang	gb200-nvl72	roce-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture ErgoForCausalLM is not lowered (inference-sim/inference-sim#2344)
+ergo-bf16	sglang	gb200-nvl72	roce-400g	pd	4	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture ErgoForCausalLM is not lowered (inference-sim/inference-sim#2344)
+ergo-bf16	sglang	gb300	ib-800g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture ErgoForCausalLM is not lowered (inference-sim/inference-sim#2344)
+ergo-bf16	sglang	gb300	ib-800g	pd	4	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture ErgoForCausalLM is not lowered (inference-sim/inference-sim#2344)
+ergo-bf16	sglang	gb300	roce-800g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture ErgoForCausalLM is not lowered (inference-sim/inference-sim#2344)
+ergo-bf16	sglang	gb300	roce-800g	pd	4	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture ErgoForCausalLM is not lowered (inference-sim/inference-sim#2344)
+ergo-bf16	sglang	h100	ib-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture ErgoForCausalLM is not lowered (inference-sim/inference-sim#2344)
+ergo-bf16	sglang	h100	ib-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture ErgoForCausalLM is not lowered (inference-sim/inference-sim#2344)
+ergo-bf16	sglang	h100	roce-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture ErgoForCausalLM is not lowered (inference-sim/inference-sim#2344)
+ergo-bf16	sglang	h100	roce-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture ErgoForCausalLM is not lowered (inference-sim/inference-sim#2344)
+ergo-bf16	sglang	h200	ib-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture ErgoForCausalLM is not lowered (inference-sim/inference-sim#2344)
+ergo-bf16	sglang	h200	ib-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture ErgoForCausalLM is not lowered (inference-sim/inference-sim#2344)
+ergo-bf16	sglang	h200	roce-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture ErgoForCausalLM is not lowered (inference-sim/inference-sim#2344)
+ergo-bf16	sglang	h200	roce-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture ErgoForCausalLM is not lowered (inference-sim/inference-sim#2344)
+ergo-bf16	vllm	b200	ib-400g	agg	16	16	runs			measured=110;calibrated=1;transferred=4;literature=1;vendor_spec=14;assumed=49;not_charged=1	
+ergo-bf16	vllm	b200	ib-400g	pd	16	16	runs			measured=220;calibrated=2;transferred=8;literature=2;vendor_spec=28;assumed=98;not_charged=2	
+ergo-bf16	vllm	b200	roce-400g	agg	16	16	runs			measured=110;calibrated=1;transferred=4;vendor_spec=14;assumed=50;not_charged=1	
+ergo-bf16	vllm	b200	roce-400g	pd	16	16	runs			measured=220;calibrated=2;transferred=8;vendor_spec=28;assumed=100;not_charged=2	
+ergo-bf16	vllm	b300	ib-800g	agg	16	16	runs			measured=110;calibrated=1;vendor_spec=14;assumed=50;not_charged=1	
+ergo-bf16	vllm	b300	ib-800g	pd	16	16	runs			measured=220;calibrated=2;vendor_spec=28;assumed=100;not_charged=2	
+ergo-bf16	vllm	b300	roce-800g	agg	16	16	runs			measured=110;calibrated=1;vendor_spec=14;assumed=50;not_charged=1	
+ergo-bf16	vllm	b300	roce-800g	pd	16	16	runs			measured=220;calibrated=2;vendor_spec=28;assumed=100;not_charged=2	
+ergo-bf16	vllm	gb200-nvl72	ib-400g	agg	16	16	runs			measured=127;transferred=33;literature=1;vendor_spec=14;assumed=26;not_charged=1	
+ergo-bf16	vllm	gb200-nvl72	ib-400g	pd	16	16	runs			measured=254;transferred=66;literature=2;vendor_spec=28;assumed=52;not_charged=2	
+ergo-bf16	vllm	gb200-nvl72	roce-400g	agg	16	16	runs			measured=127;transferred=33;vendor_spec=14;assumed=27;not_charged=1	
+ergo-bf16	vllm	gb200-nvl72	roce-400g	pd	16	16	runs			measured=254;transferred=66;vendor_spec=28;assumed=54;not_charged=2	
+ergo-bf16	vllm	gb300	ib-800g	agg	16	16	runs			measured=93;vendor_spec=14;assumed=63;not_charged=1	
+ergo-bf16	vllm	gb300	ib-800g	pd	16	16	runs			measured=186;vendor_spec=28;assumed=126;not_charged=2	
+ergo-bf16	vllm	gb300	roce-800g	agg	16	16	runs			measured=93;vendor_spec=14;assumed=63;not_charged=1	
+ergo-bf16	vllm	gb300	roce-800g	pd	16	16	runs			measured=186;vendor_spec=28;assumed=126;not_charged=2	
+ergo-bf16	vllm	h100	ib-400g	agg	32	16	runs			measured=114;calibrated=1;literature=1;vendor_spec=14;assumed=44;not_charged=1	
+ergo-bf16	vllm	h100	ib-400g	pd	32	16	runs			measured=228;calibrated=2;literature=2;vendor_spec=28;assumed=88;not_charged=2	
+ergo-bf16	vllm	h100	roce-400g	agg	32	16	runs			measured=114;calibrated=1;vendor_spec=14;assumed=45;not_charged=1	
+ergo-bf16	vllm	h100	roce-400g	pd	32	16	runs			measured=228;calibrated=2;vendor_spec=28;assumed=90;not_charged=2	
+ergo-bf16	vllm	h200	ib-400g	agg	32	16	runs			measured=110;calibrated=1;transferred=2;literature=1;vendor_spec=14;assumed=42;not_charged=1	
+ergo-bf16	vllm	h200	ib-400g	pd	32	16	runs			measured=220;calibrated=2;transferred=4;literature=2;vendor_spec=28;assumed=84;not_charged=2	
+ergo-bf16	vllm	h200	roce-400g	agg	32	16	runs			measured=110;calibrated=1;transferred=2;vendor_spec=14;assumed=43;not_charged=1	
+ergo-bf16	vllm	h200	roce-400g	pd	32	16	runs			measured=220;calibrated=2;transferred=4;vendor_spec=28;assumed=86;not_charged=2	
+ergo-dspark	sglang	b200	ib-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DSparkDraftModel is not lowered (inference-sim/inference-sim#2344)
+ergo-dspark	sglang	b200	ib-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DSparkDraftModel is not lowered (inference-sim/inference-sim#2344)
+ergo-dspark	sglang	b200	roce-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DSparkDraftModel is not lowered (inference-sim/inference-sim#2344)
+ergo-dspark	sglang	b200	roce-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DSparkDraftModel is not lowered (inference-sim/inference-sim#2344)
+ergo-dspark	sglang	b300	ib-800g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DSparkDraftModel is not lowered (inference-sim/inference-sim#2344)
+ergo-dspark	sglang	b300	ib-800g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DSparkDraftModel is not lowered (inference-sim/inference-sim#2344)
+ergo-dspark	sglang	b300	roce-800g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DSparkDraftModel is not lowered (inference-sim/inference-sim#2344)
+ergo-dspark	sglang	b300	roce-800g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DSparkDraftModel is not lowered (inference-sim/inference-sim#2344)
+ergo-dspark	sglang	gb200-nvl72	ib-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DSparkDraftModel is not lowered (inference-sim/inference-sim#2344)
+ergo-dspark	sglang	gb200-nvl72	ib-400g	pd	4	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DSparkDraftModel is not lowered (inference-sim/inference-sim#2344)
+ergo-dspark	sglang	gb200-nvl72	roce-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DSparkDraftModel is not lowered (inference-sim/inference-sim#2344)
+ergo-dspark	sglang	gb200-nvl72	roce-400g	pd	4	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DSparkDraftModel is not lowered (inference-sim/inference-sim#2344)
+ergo-dspark	sglang	gb300	ib-800g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DSparkDraftModel is not lowered (inference-sim/inference-sim#2344)
+ergo-dspark	sglang	gb300	ib-800g	pd	4	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DSparkDraftModel is not lowered (inference-sim/inference-sim#2344)
+ergo-dspark	sglang	gb300	roce-800g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DSparkDraftModel is not lowered (inference-sim/inference-sim#2344)
+ergo-dspark	sglang	gb300	roce-800g	pd	4	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DSparkDraftModel is not lowered (inference-sim/inference-sim#2344)
+ergo-dspark	sglang	h100	ib-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DSparkDraftModel is not lowered (inference-sim/inference-sim#2344)
+ergo-dspark	sglang	h100	ib-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DSparkDraftModel is not lowered (inference-sim/inference-sim#2344)
+ergo-dspark	sglang	h100	roce-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DSparkDraftModel is not lowered (inference-sim/inference-sim#2344)
+ergo-dspark	sglang	h100	roce-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DSparkDraftModel is not lowered (inference-sim/inference-sim#2344)
+ergo-dspark	sglang	h200	ib-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DSparkDraftModel is not lowered (inference-sim/inference-sim#2344)
+ergo-dspark	sglang	h200	ib-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DSparkDraftModel is not lowered (inference-sim/inference-sim#2344)
+ergo-dspark	sglang	h200	roce-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DSparkDraftModel is not lowered (inference-sim/inference-sim#2344)
+ergo-dspark	sglang	h200	roce-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DSparkDraftModel is not lowered (inference-sim/inference-sim#2344)
+ergo-dspark	vllm	b200	ib-400g	agg	1	16	runs			measured=110;calibrated=1;transferred=4;literature=1;vendor_spec=14;assumed=45;not_charged=1	
+ergo-dspark	vllm	b200	ib-400g	pd	1	16	runs			measured=220;calibrated=2;transferred=8;literature=2;vendor_spec=28;assumed=90;not_charged=2	
+ergo-dspark	vllm	b200	roce-400g	agg	1	16	runs			measured=110;calibrated=1;transferred=4;vendor_spec=14;assumed=46;not_charged=1	
+ergo-dspark	vllm	b200	roce-400g	pd	1	16	runs			measured=220;calibrated=2;transferred=8;vendor_spec=28;assumed=92;not_charged=2	
+ergo-dspark	vllm	b300	ib-800g	agg	1	16	runs			measured=110;calibrated=1;vendor_spec=14;assumed=46;not_charged=1	
+ergo-dspark	vllm	b300	ib-800g	pd	1	16	runs			measured=220;calibrated=2;vendor_spec=28;assumed=92;not_charged=2	
+ergo-dspark	vllm	b300	roce-800g	agg	1	16	runs			measured=110;calibrated=1;vendor_spec=14;assumed=46;not_charged=1	
+ergo-dspark	vllm	b300	roce-800g	pd	1	16	runs			measured=220;calibrated=2;vendor_spec=28;assumed=92;not_charged=2	
+ergo-dspark	vllm	gb200-nvl72	ib-400g	agg	1	16	runs			measured=127;transferred=33;literature=1;vendor_spec=14;assumed=22;not_charged=1	
+ergo-dspark	vllm	gb200-nvl72	ib-400g	pd	4	16	runs			measured=254;transferred=66;literature=2;vendor_spec=28;assumed=46;not_charged=2	
+ergo-dspark	vllm	gb200-nvl72	roce-400g	agg	1	16	runs			measured=127;transferred=33;vendor_spec=14;assumed=23;not_charged=1	
+ergo-dspark	vllm	gb200-nvl72	roce-400g	pd	4	16	runs			measured=254;transferred=66;vendor_spec=28;assumed=48;not_charged=2	
+ergo-dspark	vllm	gb300	ib-800g	agg	1	16	runs			measured=93;vendor_spec=14;assumed=59;not_charged=1	
+ergo-dspark	vllm	gb300	ib-800g	pd	4	16	runs			measured=186;vendor_spec=28;assumed=120;not_charged=2	
+ergo-dspark	vllm	gb300	roce-800g	agg	1	16	runs			measured=93;vendor_spec=14;assumed=59;not_charged=1	
+ergo-dspark	vllm	gb300	roce-800g	pd	4	16	runs			measured=186;vendor_spec=28;assumed=120;not_charged=2	
+ergo-dspark	vllm	h100	ib-400g	agg	1	16	runs			measured=114;calibrated=1;literature=1;vendor_spec=14;assumed=41;not_charged=1	
+ergo-dspark	vllm	h100	ib-400g	pd	1	16	runs			measured=228;calibrated=2;literature=2;vendor_spec=28;assumed=82;not_charged=2	
+ergo-dspark	vllm	h100	roce-400g	agg	1	16	runs			measured=114;calibrated=1;vendor_spec=14;assumed=42;not_charged=1	
+ergo-dspark	vllm	h100	roce-400g	pd	1	16	runs			measured=228;calibrated=2;vendor_spec=28;assumed=84;not_charged=2	
+ergo-dspark	vllm	h200	ib-400g	agg	1	16	runs			measured=110;calibrated=1;transferred=2;literature=1;vendor_spec=14;assumed=39;not_charged=1	
+ergo-dspark	vllm	h200	ib-400g	pd	1	16	runs			measured=220;calibrated=2;transferred=4;literature=2;vendor_spec=28;assumed=78;not_charged=2	
+ergo-dspark	vllm	h200	roce-400g	agg	1	16	runs			measured=110;calibrated=1;transferred=2;vendor_spec=14;assumed=40;not_charged=1	
+ergo-dspark	vllm	h200	roce-400g	pd	1	16	runs			measured=220;calibrated=2;transferred=4;vendor_spec=28;assumed=80;not_charged=2	
+ergo-mxfp8	sglang	b200	ib-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture ErgoForCausalLM is not lowered (inference-sim/inference-sim#2344)
+ergo-mxfp8	sglang	b200	ib-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture ErgoForCausalLM is not lowered (inference-sim/inference-sim#2344)
+ergo-mxfp8	sglang	b200	roce-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture ErgoForCausalLM is not lowered (inference-sim/inference-sim#2344)
+ergo-mxfp8	sglang	b200	roce-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture ErgoForCausalLM is not lowered (inference-sim/inference-sim#2344)
+ergo-mxfp8	sglang	b300	ib-800g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture ErgoForCausalLM is not lowered (inference-sim/inference-sim#2344)
+ergo-mxfp8	sglang	b300	ib-800g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture ErgoForCausalLM is not lowered (inference-sim/inference-sim#2344)
+ergo-mxfp8	sglang	b300	roce-800g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture ErgoForCausalLM is not lowered (inference-sim/inference-sim#2344)
+ergo-mxfp8	sglang	b300	roce-800g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture ErgoForCausalLM is not lowered (inference-sim/inference-sim#2344)
+ergo-mxfp8	sglang	gb200-nvl72	ib-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture ErgoForCausalLM is not lowered (inference-sim/inference-sim#2344)
+ergo-mxfp8	sglang	gb200-nvl72	ib-400g	pd	4	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture ErgoForCausalLM is not lowered (inference-sim/inference-sim#2344)
+ergo-mxfp8	sglang	gb200-nvl72	roce-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture ErgoForCausalLM is not lowered (inference-sim/inference-sim#2344)
+ergo-mxfp8	sglang	gb200-nvl72	roce-400g	pd	4	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture ErgoForCausalLM is not lowered (inference-sim/inference-sim#2344)
+ergo-mxfp8	sglang	gb300	ib-800g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture ErgoForCausalLM is not lowered (inference-sim/inference-sim#2344)
+ergo-mxfp8	sglang	gb300	ib-800g	pd	4	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture ErgoForCausalLM is not lowered (inference-sim/inference-sim#2344)
+ergo-mxfp8	sglang	gb300	roce-800g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture ErgoForCausalLM is not lowered (inference-sim/inference-sim#2344)
+ergo-mxfp8	sglang	gb300	roce-800g	pd	4	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture ErgoForCausalLM is not lowered (inference-sim/inference-sim#2344)
+ergo-mxfp8	sglang	h100	ib-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture ErgoForCausalLM is not lowered (inference-sim/inference-sim#2344)
+ergo-mxfp8	sglang	h100	ib-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture ErgoForCausalLM is not lowered (inference-sim/inference-sim#2344)
+ergo-mxfp8	sglang	h100	roce-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture ErgoForCausalLM is not lowered (inference-sim/inference-sim#2344)
+ergo-mxfp8	sglang	h100	roce-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture ErgoForCausalLM is not lowered (inference-sim/inference-sim#2344)
+ergo-mxfp8	sglang	h200	ib-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture ErgoForCausalLM is not lowered (inference-sim/inference-sim#2344)
+ergo-mxfp8	sglang	h200	ib-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture ErgoForCausalLM is not lowered (inference-sim/inference-sim#2344)
+ergo-mxfp8	sglang	h200	roce-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture ErgoForCausalLM is not lowered (inference-sim/inference-sim#2344)
+ergo-mxfp8	sglang	h200	roce-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture ErgoForCausalLM is not lowered (inference-sim/inference-sim#2344)
+ergo-mxfp8	vllm	b200	ib-400g	agg	1	16	refused	upstream_experts_backend			vLLM 3b3ffc97 refuses ergo-mxfp8 with moe_backend "auto" on SM100: Ergo normalizes every route before the top-k sum, which needs DeepGEMM, Marlin, Triton or TRTLLM-Gen MXFP4 experts; got TrtLlmFp8ExpertsModular from ModelOptMxFp8FusedMoE. (vllm/models/ergo/nvidia/moe.py:258@3b3ffc97; engines/vllm/or
+ergo-mxfp8	vllm	b200	ib-400g	pd	1	16	refused	upstream_experts_backend			the scenario's prefill pool: vLLM 3b3ffc97 refuses ergo-mxfp8 with moe_backend "auto" on SM100: Ergo normalizes every route before the top-k sum, which needs DeepGEMM, Marlin, Triton or TRTLLM-Gen MXFP4 experts; got TrtLlmFp8ExpertsModular from ModelOptMxFp8FusedMoE. (vllm/models/ergo/nvidia/moe.py:
+ergo-mxfp8	vllm	b200	roce-400g	agg	1	16	refused	upstream_experts_backend			vLLM 3b3ffc97 refuses ergo-mxfp8 with moe_backend "auto" on SM100: Ergo normalizes every route before the top-k sum, which needs DeepGEMM, Marlin, Triton or TRTLLM-Gen MXFP4 experts; got TrtLlmFp8ExpertsModular from ModelOptMxFp8FusedMoE. (vllm/models/ergo/nvidia/moe.py:258@3b3ffc97; engines/vllm/or
+ergo-mxfp8	vllm	b200	roce-400g	pd	1	16	refused	upstream_experts_backend			the scenario's prefill pool: vLLM 3b3ffc97 refuses ergo-mxfp8 with moe_backend "auto" on SM100: Ergo normalizes every route before the top-k sum, which needs DeepGEMM, Marlin, Triton or TRTLLM-Gen MXFP4 experts; got TrtLlmFp8ExpertsModular from ModelOptMxFp8FusedMoE. (vllm/models/ergo/nvidia/moe.py:
+ergo-mxfp8	vllm	b300	ib-800g	agg	1	16	refused	upstream_experts_backend			vLLM 3b3ffc97 refuses ergo-mxfp8 with moe_backend "auto" on SM100: Ergo normalizes every route before the top-k sum, which needs DeepGEMM, Marlin, Triton or TRTLLM-Gen MXFP4 experts; got TrtLlmFp8ExpertsModular from ModelOptMxFp8FusedMoE. (vllm/models/ergo/nvidia/moe.py:258@3b3ffc97; engines/vllm/or
+ergo-mxfp8	vllm	b300	ib-800g	pd	1	16	refused	upstream_experts_backend			the scenario's prefill pool: vLLM 3b3ffc97 refuses ergo-mxfp8 with moe_backend "auto" on SM100: Ergo normalizes every route before the top-k sum, which needs DeepGEMM, Marlin, Triton or TRTLLM-Gen MXFP4 experts; got TrtLlmFp8ExpertsModular from ModelOptMxFp8FusedMoE. (vllm/models/ergo/nvidia/moe.py:
+ergo-mxfp8	vllm	b300	roce-800g	agg	1	16	refused	upstream_experts_backend			vLLM 3b3ffc97 refuses ergo-mxfp8 with moe_backend "auto" on SM100: Ergo normalizes every route before the top-k sum, which needs DeepGEMM, Marlin, Triton or TRTLLM-Gen MXFP4 experts; got TrtLlmFp8ExpertsModular from ModelOptMxFp8FusedMoE. (vllm/models/ergo/nvidia/moe.py:258@3b3ffc97; engines/vllm/or
+ergo-mxfp8	vllm	b300	roce-800g	pd	1	16	refused	upstream_experts_backend			the scenario's prefill pool: vLLM 3b3ffc97 refuses ergo-mxfp8 with moe_backend "auto" on SM100: Ergo normalizes every route before the top-k sum, which needs DeepGEMM, Marlin, Triton or TRTLLM-Gen MXFP4 experts; got TrtLlmFp8ExpertsModular from ModelOptMxFp8FusedMoE. (vllm/models/ergo/nvidia/moe.py:
+ergo-mxfp8	vllm	gb200-nvl72	ib-400g	agg	1	16	refused	upstream_experts_backend			vLLM 3b3ffc97 refuses ergo-mxfp8 with moe_backend "auto" on SM100: Ergo normalizes every route before the top-k sum, which needs DeepGEMM, Marlin, Triton or TRTLLM-Gen MXFP4 experts; got TrtLlmFp8ExpertsModular from ModelOptMxFp8FusedMoE. (vllm/models/ergo/nvidia/moe.py:258@3b3ffc97; engines/vllm/or
+ergo-mxfp8	vllm	gb200-nvl72	ib-400g	pd	4	16	refused	upstream_experts_backend			the scenario's prefill pool: vLLM 3b3ffc97 refuses ergo-mxfp8 with moe_backend "auto" on SM100: Ergo normalizes every route before the top-k sum, which needs DeepGEMM, Marlin, Triton or TRTLLM-Gen MXFP4 experts; got TrtLlmFp8ExpertsModular from ModelOptMxFp8FusedMoE. (vllm/models/ergo/nvidia/moe.py:
+ergo-mxfp8	vllm	gb200-nvl72	roce-400g	agg	1	16	refused	upstream_experts_backend			vLLM 3b3ffc97 refuses ergo-mxfp8 with moe_backend "auto" on SM100: Ergo normalizes every route before the top-k sum, which needs DeepGEMM, Marlin, Triton or TRTLLM-Gen MXFP4 experts; got TrtLlmFp8ExpertsModular from ModelOptMxFp8FusedMoE. (vllm/models/ergo/nvidia/moe.py:258@3b3ffc97; engines/vllm/or
+ergo-mxfp8	vllm	gb200-nvl72	roce-400g	pd	4	16	refused	upstream_experts_backend			the scenario's prefill pool: vLLM 3b3ffc97 refuses ergo-mxfp8 with moe_backend "auto" on SM100: Ergo normalizes every route before the top-k sum, which needs DeepGEMM, Marlin, Triton or TRTLLM-Gen MXFP4 experts; got TrtLlmFp8ExpertsModular from ModelOptMxFp8FusedMoE. (vllm/models/ergo/nvidia/moe.py:
+ergo-mxfp8	vllm	gb300	ib-800g	agg	1	16	refused	upstream_experts_backend			vLLM 3b3ffc97 refuses ergo-mxfp8 with moe_backend "auto" on SM100: Ergo normalizes every route before the top-k sum, which needs DeepGEMM, Marlin, Triton or TRTLLM-Gen MXFP4 experts; got TrtLlmFp8ExpertsModular from ModelOptMxFp8FusedMoE. (vllm/models/ergo/nvidia/moe.py:258@3b3ffc97; engines/vllm/or
+ergo-mxfp8	vllm	gb300	ib-800g	pd	4	16	refused	upstream_experts_backend			the scenario's prefill pool: vLLM 3b3ffc97 refuses ergo-mxfp8 with moe_backend "auto" on SM100: Ergo normalizes every route before the top-k sum, which needs DeepGEMM, Marlin, Triton or TRTLLM-Gen MXFP4 experts; got TrtLlmFp8ExpertsModular from ModelOptMxFp8FusedMoE. (vllm/models/ergo/nvidia/moe.py:
+ergo-mxfp8	vllm	gb300	roce-800g	agg	1	16	refused	upstream_experts_backend			vLLM 3b3ffc97 refuses ergo-mxfp8 with moe_backend "auto" on SM100: Ergo normalizes every route before the top-k sum, which needs DeepGEMM, Marlin, Triton or TRTLLM-Gen MXFP4 experts; got TrtLlmFp8ExpertsModular from ModelOptMxFp8FusedMoE. (vllm/models/ergo/nvidia/moe.py:258@3b3ffc97; engines/vllm/or
+ergo-mxfp8	vllm	gb300	roce-800g	pd	4	16	refused	upstream_experts_backend			the scenario's prefill pool: vLLM 3b3ffc97 refuses ergo-mxfp8 with moe_backend "auto" on SM100: Ergo normalizes every route before the top-k sum, which needs DeepGEMM, Marlin, Triton or TRTLLM-Gen MXFP4 experts; got TrtLlmFp8ExpertsModular from ModelOptMxFp8FusedMoE. (vllm/models/ergo/nvidia/moe.py:
+ergo-mxfp8	vllm	h100	ib-400g	agg	32	16	runs			measured=114;calibrated=1;transferred=3;literature=1;vendor_spec=14;assumed=44;not_charged=1	
+ergo-mxfp8	vllm	h100	ib-400g	pd	32	16	runs			measured=228;calibrated=2;transferred=6;literature=2;vendor_spec=28;assumed=88;not_charged=2	
+ergo-mxfp8	vllm	h100	roce-400g	agg	32	16	runs			measured=114;calibrated=1;transferred=3;vendor_spec=14;assumed=45;not_charged=1	
+ergo-mxfp8	vllm	h100	roce-400g	pd	32	16	runs			measured=228;calibrated=2;transferred=6;vendor_spec=28;assumed=90;not_charged=2	
+ergo-mxfp8	vllm	h200	ib-400g	agg	16	16	runs			measured=110;calibrated=1;transferred=5;literature=1;vendor_spec=14;assumed=43;not_charged=1	
+ergo-mxfp8	vllm	h200	ib-400g	pd	16	16	runs			measured=220;calibrated=2;transferred=10;literature=2;vendor_spec=28;assumed=86;not_charged=2	
+ergo-mxfp8	vllm	h200	roce-400g	agg	16	16	runs			measured=110;calibrated=1;transferred=5;vendor_spec=14;assumed=44;not_charged=1	
+ergo-mxfp8	vllm	h200	roce-400g	pd	16	16	runs			measured=220;calibrated=2;transferred=10;vendor_spec=28;assumed=88;not_charged=2	
+ergo	sglang	b200	ib-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture ErgoForCausalLM is not lowered (inference-sim/inference-sim#2344)
+ergo	sglang	b200	ib-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture ErgoForCausalLM is not lowered (inference-sim/inference-sim#2344)
+ergo	sglang	b200	roce-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture ErgoForCausalLM is not lowered (inference-sim/inference-sim#2344)
+ergo	sglang	b200	roce-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture ErgoForCausalLM is not lowered (inference-sim/inference-sim#2344)
+ergo	sglang	b300	ib-800g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture ErgoForCausalLM is not lowered (inference-sim/inference-sim#2344)
+ergo	sglang	b300	ib-800g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture ErgoForCausalLM is not lowered (inference-sim/inference-sim#2344)
+ergo	sglang	b300	roce-800g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture ErgoForCausalLM is not lowered (inference-sim/inference-sim#2344)
+ergo	sglang	b300	roce-800g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture ErgoForCausalLM is not lowered (inference-sim/inference-sim#2344)
+ergo	sglang	gb200-nvl72	ib-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture ErgoForCausalLM is not lowered (inference-sim/inference-sim#2344)
+ergo	sglang	gb200-nvl72	ib-400g	pd	4	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture ErgoForCausalLM is not lowered (inference-sim/inference-sim#2344)
+ergo	sglang	gb200-nvl72	roce-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture ErgoForCausalLM is not lowered (inference-sim/inference-sim#2344)
+ergo	sglang	gb200-nvl72	roce-400g	pd	4	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture ErgoForCausalLM is not lowered (inference-sim/inference-sim#2344)
+ergo	sglang	gb300	ib-800g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture ErgoForCausalLM is not lowered (inference-sim/inference-sim#2344)
+ergo	sglang	gb300	ib-800g	pd	4	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture ErgoForCausalLM is not lowered (inference-sim/inference-sim#2344)
+ergo	sglang	gb300	roce-800g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture ErgoForCausalLM is not lowered (inference-sim/inference-sim#2344)
+ergo	sglang	gb300	roce-800g	pd	4	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture ErgoForCausalLM is not lowered (inference-sim/inference-sim#2344)
+ergo	sglang	h100	ib-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture ErgoForCausalLM is not lowered (inference-sim/inference-sim#2344)
+ergo	sglang	h100	ib-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture ErgoForCausalLM is not lowered (inference-sim/inference-sim#2344)
+ergo	sglang	h100	roce-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture ErgoForCausalLM is not lowered (inference-sim/inference-sim#2344)
+ergo	sglang	h100	roce-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture ErgoForCausalLM is not lowered (inference-sim/inference-sim#2344)
+ergo	sglang	h200	ib-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture ErgoForCausalLM is not lowered (inference-sim/inference-sim#2344)
+ergo	sglang	h200	ib-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture ErgoForCausalLM is not lowered (inference-sim/inference-sim#2344)
+ergo	sglang	h200	roce-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture ErgoForCausalLM is not lowered (inference-sim/inference-sim#2344)
+ergo	sglang	h200	roce-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture ErgoForCausalLM is not lowered (inference-sim/inference-sim#2344)
+ergo	vllm	b200	ib-400g	agg	4	16	runs			measured=110;calibrated=1;transferred=4;literature=1;vendor_spec=14;assumed=48;not_charged=1	
+ergo	vllm	b200	ib-400g	pd	4	16	runs			measured=220;calibrated=2;transferred=8;literature=2;vendor_spec=28;assumed=96;not_charged=2	
+ergo	vllm	b200	roce-400g	agg	4	16	runs			measured=110;calibrated=1;transferred=4;vendor_spec=14;assumed=49;not_charged=1	
+ergo	vllm	b200	roce-400g	pd	4	16	runs			measured=220;calibrated=2;transferred=8;vendor_spec=28;assumed=98;not_charged=2	
+ergo	vllm	b300	ib-800g	agg	4	16	runs			measured=110;calibrated=1;vendor_spec=14;assumed=49;not_charged=1	
+ergo	vllm	b300	ib-800g	pd	4	16	runs			measured=220;calibrated=2;vendor_spec=28;assumed=98;not_charged=2	
+ergo	vllm	b300	roce-800g	agg	4	16	runs			measured=110;calibrated=1;vendor_spec=14;assumed=49;not_charged=1	
+ergo	vllm	b300	roce-800g	pd	4	16	runs			measured=220;calibrated=2;vendor_spec=28;assumed=98;not_charged=2	
+ergo	vllm	gb200-nvl72	ib-400g	agg	4	16	runs			measured=127;transferred=33;literature=1;vendor_spec=14;assumed=25;not_charged=1	
+ergo	vllm	gb200-nvl72	ib-400g	pd	4	16	runs			measured=254;transferred=66;literature=2;vendor_spec=28;assumed=50;not_charged=2	
+ergo	vllm	gb200-nvl72	roce-400g	agg	4	16	runs			measured=127;transferred=33;vendor_spec=14;assumed=26;not_charged=1	
+ergo	vllm	gb200-nvl72	roce-400g	pd	4	16	runs			measured=254;transferred=66;vendor_spec=28;assumed=52;not_charged=2	
+ergo	vllm	gb300	ib-800g	agg	4	16	runs			measured=93;vendor_spec=14;assumed=62;not_charged=1	
+ergo	vllm	gb300	ib-800g	pd	4	16	runs			measured=186;vendor_spec=28;assumed=124;not_charged=2	
+ergo	vllm	gb300	roce-800g	agg	4	16	runs			measured=93;vendor_spec=14;assumed=62;not_charged=1	
+ergo	vllm	gb300	roce-800g	pd	4	16	runs			measured=186;vendor_spec=28;assumed=124;not_charged=2	
+ergo	vllm	h100	ib-400g	agg	16	16	runs			measured=114;calibrated=1;literature=1;vendor_spec=14;assumed=45;not_charged=1	
+ergo	vllm	h100	ib-400g	pd	16	16	runs			measured=228;calibrated=2;literature=2;vendor_spec=28;assumed=90;not_charged=2	
+ergo	vllm	h100	roce-400g	agg	16	16	runs			measured=114;calibrated=1;vendor_spec=14;assumed=46;not_charged=1	
+ergo	vllm	h100	roce-400g	pd	16	16	runs			measured=228;calibrated=2;vendor_spec=28;assumed=92;not_charged=2	
+ergo	vllm	h200	ib-400g	agg	8	16	runs			measured=110;calibrated=1;transferred=2;literature=1;vendor_spec=14;assumed=43;not_charged=1	
+ergo	vllm	h200	ib-400g	pd	8	16	runs			measured=220;calibrated=2;transferred=4;literature=2;vendor_spec=28;assumed=86;not_charged=2	
+ergo	vllm	h200	roce-400g	agg	8	16	runs			measured=110;calibrated=1;transferred=2;vendor_spec=14;assumed=44;not_charged=1	
+ergo	vllm	h200	roce-400g	pd	8	16	runs			measured=220;calibrated=2;transferred=4;vendor_spec=28;assumed=88;not_charged=2	
 gemma-4-26b-a4b-it-fp8-dynamic	sglang	b200	ib-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture Gemma4ForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)
 gemma-4-26b-a4b-it-fp8-dynamic	sglang	b200	ib-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture Gemma4ForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)
 gemma-4-26b-a4b-it-fp8-dynamic	sglang	b200	roce-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture Gemma4ForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)
