@@ -39,9 +39,22 @@ def test_every_width_of_the_lane_is_a_complete_triple_citing_a_version_column():
     assert got, "no NCCL lane entries"
     for (part, w), triple in got.items():
         assert set(triple) == {"floor", "peak_rate", "transition_rate"}, (part, w, sorted(triple))
-        for body in triple.values():
-            assert body["method"] == "measured"
-            assert "version column:" in body["sources"][0]["cite"], (part, w)
+        for kind, body in triple.items():
+            if body["method"] == "measured":
+                assert "version column:" in body["sources"][0]["cite"], (part, w)
+            else:
+                # Design 9.2 (VAL-1): a transferred entry names its source entries and its rule;
+                # each source must itself be a measured entry of this lane that cites a version column.
+                assert body["method"] == "transferred", (part, w, kind, body["method"])
+                assert body.get("transfer_rule"), (part, w, kind)
+                named = re.findall(r"collective_\w+", body["transferred_from"])
+                assert len(named) >= 2, (part, w, kind, body["transferred_from"])
+                for src in named:
+                    m = LANE.match(src)
+                    assert m and m.group(1) == kind and m.group(3) == part, (part, w, kind, src)
+                    assert int(m.group(2)) != w, (part, w, kind, src)
+                    assert NAMES[src][0]["method"] == "measured", (part, w, kind, src)
+                    assert "version column:" in NAMES[src][0]["sources"][0]["cite"], (src,)
         assert triple["transition_rate"]["value"] <= triple["peak_rate"]["value"], (part, w)
 
 

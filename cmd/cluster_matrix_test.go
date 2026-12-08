@@ -93,7 +93,14 @@ type matrixCell struct {
 	Class, Issue                      string // of a refusal
 	Methods                           string // "method=count;..." of the cell's prices, summed over its pools
 	Detail                            string // the refusal's reason
+	// Layout beyond tensor parallelism, which the recorded matrix leaves at its neutral values
+	// (pp 1, dp 1, no expert parallelism) and the layout-totality test varies.
+	PP, DP int
+	EP     bool
 }
+
+// gpusPerPool is the GPUs one pool of the cell holds: its tensor, pipeline and data widths.
+func (c matrixCell) gpusPerPool() int { return c.TP * max(c.PP, 1) * max(c.DP, 1) }
 
 func (c matrixCell) key() string {
 	return strings.Join([]string{c.Model, c.Engine, c.Chip, c.Fabric, c.Mode}, "/")
@@ -119,12 +126,14 @@ type matrixClass struct {
 var matrixClasses = []matrixClass{
 	{id: "block_size_multiple", re: regexp.MustCompile(`block_size \d+ on a .*a stated size must be a multiple`), step: "block",
 		why: "the stated block size is not a multiple of the attention kernel's block"},
-	{id: "capacity", re: regexp.MustCompile(`does not fit [\d.]+ GiB devices|No available memory for the cache blocks|loaded weights leave no GPU memory for the KV cache|larger than the available KV c|per-rank fixed occupancy`), step: "tp",
+	{id: "capacity", re: regexp.MustCompile(`does not fit [\d.]+ GiB devices|No available memory for the cache blocks|loaded weights leave no GPU memory for the KV cache|larger than the available KV c|per-rank fixed occupancy|not enough GPU memory for hybrid \(mamba/linear-attention\) state cache`), step: "tp",
 		why: "the model does not fit the device at this tensor-parallel size"},
 	{id: "kv_heads_not_divisible", re: regexp.MustCompile(`does not divide the \d+ KV heads of`), step: "tp",
 		why: "the tensor-parallel size does not divide the KV head count of a projection that cannot replicate a head"},
-	{id: "heads_not_divisible", re: regexp.MustCompile(`is not divisible by tensor_parallel_size`), step: "tp",
+	{id: "heads_not_divisible", re: regexp.MustCompile(`is not divisible by tensor_parallel_size|must be divisible by tensor parallel size`), step: "tp",
 		why: "the tensor-parallel size does not divide the head count"},
+	{id: "recurrent_heads_not_divisible", re: regexp.MustCompile(`tensor parallelism \d+ does not divide the \d+ heads of the \w+ layer`), step: "tp",
+		why: "the tensor-parallel size does not divide the heads of a gated-delta-rule, KDA or Mamba-2 layer, which vLLM and SGLang shard by heads and never replicate"},
 	{id: "sglang_pd_not_modelled", re: regexp.MustCompile(`prefill/decode disaggregation is not modelled yet \(inference-sim/(?:blis-sglang|inference-sim)#\d+\)`), defect: true,
 		why: "the SGLang engine does not model prefill/decode disaggregation"},
 	{id: "sglang_pd_not_placeable", re: regexp.MustCompile(`the engine does not implement engine\.Placeable`), defect: true, issue: "inference-sim/inference-sim#2805",
@@ -135,6 +144,12 @@ var matrixClasses = []matrixClass{
 		issue: "inference-sim/inference-sim#2489", why: "sparse MLA attention beside recurrent layers is not mapped"},
 	{id: "recurrent_head_size_256", re: regexp.MustCompile(`an attention head size 256 beside recurrent layers`), defect: true,
 		issue: "inference-sim/inference-sim#2490", why: "a 256-wide attention head beside recurrent layers: the kernel block depends on the FlashAttention version"},
+	{id: "dense_data_parallel_not_modelled", re: regexp.MustCompile(`states dp \d+ for a dense model; DP placement is modelled for MoE models only`), defect: true,
+		why: "data-parallel ranks of a dense model are not placed; vLLM runs them, BLIS asks for independent instances instead"},
+	{id: "upstream_refuses_parallelism", re: regexp.MustCompile(`requires data parallelism 1 and prefill-context parallelism 1 \(got dp \d+, pcp \d+\): .* which vLLM refuses to build with more`),
+		why: "vLLM refuses this data or prefill-context parallelism for the model on this chip (an upstream rule, quoted in the refusal)"},
+	{id: "upstream_ep_needs_experts", re: regexp.MustCompile(`Number of experts in the model must be greater than 0 when expert parallelism is enabled`),
+		why: "vLLM refuses expert parallelism for a model with no experts (an upstream rule, quoted in the refusal)"},
 	{id: "upstream_no_kv_connector", re: regexp.MustCompile(`supports_kv_connector False`),
 		why: "vLLM's own attention backend for this model supports no KV connector, so it cannot serve P/D"},
 }
@@ -207,7 +222,10 @@ func newMatrixRunner(t *testing.T) *matrixRunner {
 func matrixScenario(c matrixCell) (name, doc string) {
 	chip := matrixChipOf(c.Chip)
 	name = strings.NewReplacer(".", "_", "/", "-").Replace(fmt.Sprintf("%s-%s-%s-%s-%s-tp%d-b%d", c.Model, c.Engine, c.Chip, c.Fabric, c.Mode, c.TP, c.BlockSize))
-	perPool := (c.TP + chip.gpusPerNode - 1) / chip.gpusPerNode
+	if c.PP > 1 || c.DP > 1 || c.EP {
+		name += fmt.Sprintf("-pp%d-dp%d-ep%t", max(c.PP, 1), max(c.DP, 1), c.EP)
+	}
+	perPool := (c.gpusPerPool() + chip.gpusPerNode - 1) / chip.gpusPerNode
 	var engine string
 	switch c.Engine {
 	case "vllm":
@@ -215,12 +233,12 @@ func matrixScenario(c matrixCell) (name, doc string) {
 	default:
 		engine = fmt.Sprintf("    engine:\n      mem_fraction_static: 0.85\n      context_length: %d\n", matrixMaxModelLen)
 		if c.Mode != "agg" {
-			// llm-d runs SGLang's P/D over NIXL (its guide's --disaggregation-transfer-backend nixl); SGLang's own
-			// default, mooncake, is refused until inference-sim/inference-sim#2446.
+			// llm-d runs SGLang's P/D over NIXL (its guide's --disaggregation-transfer-backend nixl), not SGLang's
+			// own default, mooncake.
 			engine += "      disaggregation_transfer_backend: nixl\n"
 		}
 	}
-	parallel := fmt.Sprintf("    parallel: {tp: %d, pp: 1, dp: 1, enable_expert_parallel: false}\n", c.TP)
+	parallel := fmt.Sprintf("    parallel: {tp: %d, pp: %d, dp: %d, enable_expert_parallel: %t}\n", c.TP, max(c.PP, 1), max(c.DP, 1), c.EP)
 	var pools, tail string
 	nodes := perPool
 	if c.Mode == "agg" {
@@ -264,7 +282,7 @@ var matrixFatal = regexp.MustCompile(`level=(fatal|error) .*msg=(.*)$`)
 // matrixEngineRefused is an engine's refusal of a request, which a run reports as dropped
 // requests rather than a startup failure (SGLang prefill/decode disaggregation).
 var matrixEngineRefused = regexp.MustCompile(`(?m)the engine refused it: (.*?)(?:: request \S+)?"?$`)
-var matrixScenarioPrefix = regexp.MustCompile(`scenario \\?"[^ ]*?\\?": |[a-z0-9._-]+-tp\d+-b\d+\.yaml: `)
+var matrixScenarioPrefix = regexp.MustCompile(`scenario \\?"[^ ]*?\\?": |[a-z0-9._-]+-tp\d+-b\d+(?:-pp\d+-dp\d+-ep(?:true|false))?\.yaml: `)
 
 // run simulates a cell. A failure to start the process is a test failure; the process refusing
 // the cell is the outcome.

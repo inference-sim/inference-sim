@@ -119,29 +119,71 @@ func StatePerRequestBytes(g *model.Graph, tp int, mambaSsmDtype *string) (int64,
 			if n.Op != model.OpRecurrentUpdate {
 				continue
 			}
+			if n.RecurrentKind == model.RecurrentMamba2 {
+				b, err := mamba2StateBytes(n, tp, mambaSsmDtype)
+				if err != nil {
+					return 0, err
+				}
+				total += b
+				continue
+			}
 			if n.RecurrentKind != model.RecurrentGDN {
 				return 0, &NotLowered{Name: "the state of recurrent family " + string(n.RecurrentKind), Issue: issueHybrid}
 			}
 			if n.IntermediateSize%tp != 0 || n.NumHeads%tp != 0 || (n.NumGroups > 0 && n.NumGroups%tp != 0) || (n.NumGroups == 0 && tp > 16) {
 				return 0, &NotLowered{Name: fmt.Sprintf("a state of %d channels and %d heads at tensor parallel width %d", n.IntermediateSize, n.NumHeads, tp), Issue: issueHybrid}
 			}
-			temporal := n.StateDType
-			if temporal == "" {
-				temporal = model.DTypeFP32
-			}
-			if mambaSsmDtype != nil {
-				switch *mambaSsmDtype {
-				case "float32":
-					temporal = model.DTypeFP32
-				case "bfloat16":
-					temporal = model.DTypeBF16
-				case "float16":
-					temporal = model.DTypeFP16
-				}
-			}
+			temporal := temporalDType(n, mambaSsmDtype)
 			conv := int64(n.IntermediateSize/tp) * int64(n.ConvKernel-1) * 2
 			total += conv + int64(float64(n.NumHeads/tp*n.StateSize*n.StateSize)*temporal.Bytes())
 		}
 	}
 	return total, nil
+}
+
+// temporalDType is mamba2_state_dtype's temporal element (configs/mamba_utils.py:47-110): --mamba-ssm-dtype,
+// then the recurrent node's state_dtype, then float32.
+func temporalDType(n model.Node, mambaSsmDtype *string) model.DType {
+	temporal := n.StateDType
+	if temporal == "" {
+		temporal = model.DTypeFP32
+	}
+	if mambaSsmDtype != nil {
+		switch *mambaSsmDtype {
+		case "float32":
+			temporal = model.DTypeFP32
+		case "bfloat16":
+			temporal = model.DTypeBF16
+		case "float16":
+			temporal = model.DTypeFP16
+		}
+	}
+	return temporal
+}
+
+// mamba2StateBytes is one Mamba2 layer's part of mamba_cache_per_req (Mamba2CacheParams, configs/
+// mamba_utils.py:116-125) on one rank of the attention tensor-parallel group, the shape Nemotron-H builds
+// (NemotronHConfig.mamba2_cache_params, configs/nemotron_h.py:444-458; Mamba2StateShape.create,
+// configs/mamba_utils.py:194-243): the convolution state is conv_dim/tp by conv_kernel-1 in bfloat16, with
+// conv_dim = intermediate_size + 2 n_groups state_size, and the temporal state is num_heads/tp by head_dim
+// (intermediate_size/num_heads) by state_size in the temporal dtype. SGLang widens n_groups to cover each
+// head shard when tp does not divide it (extra_groups_for_head_shards, to tp groups); heads that tp does not
+// divide are refused by name.
+func mamba2StateBytes(n model.Node, tp int, mambaSsmDtype *string) (int64, error) {
+	if n.NumHeads <= 0 || n.IntermediateSize%n.NumHeads != 0 || n.NumHeads%tp != 0 || n.NumGroups <= 0 {
+		return 0, &NotLowered{Name: fmt.Sprintf("a Mamba2 state of %d heads and %d groups at tensor parallel width %d", n.NumHeads, n.NumGroups, tp), Issue: issueHybrid}
+	}
+	headDim := n.IntermediateSize / n.NumHeads
+	groups := n.NumGroups
+	if groups%tp != 0 {
+		// extra_groups_for_head_shards (configs/mamba_utils.py:29-38): the groups are replicated up to tp.
+		groups += tp - groups
+	}
+	convDim := n.IntermediateSize + 2*groups*n.StateSize
+	if convDim%tp != 0 {
+		return 0, &NotLowered{Name: fmt.Sprintf("a Mamba2 convolution of %d channels at tensor parallel width %d", convDim, tp), Issue: issueHybrid}
+	}
+	conv := int64(convDim/tp) * int64(n.ConvKernel-1) * 2
+	temporal := float64(n.NumHeads/tp*headDim*n.StateSize) * temporalDType(n, mambaSsmDtype).Bytes()
+	return conv + int64(temporal), nil
 }

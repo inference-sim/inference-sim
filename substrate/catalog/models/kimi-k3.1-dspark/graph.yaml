@@ -11,6 +11,16 @@ global:
   tie_word_embeddings: false
   weight_dtype: bf16
   architecture: K3DSparkModel
+  positions:
+    length_keys:
+      max_position_embeddings: 1048576
+    model_type: k3_dspark
+    rope:
+      key: rope_parameters
+      blocks:
+      - rope_type: yarn
+        factor: 32.0
+        original_max_position_embeddings: 32768
 layer_kinds:
 - id: dspark_layer
   nodes:

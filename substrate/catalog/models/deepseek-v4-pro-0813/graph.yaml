@@ -14,6 +14,16 @@ global:
   quant_method: fp8
   context_window: 1048576
   pipeline_boundary_bytes_per_token: 57344
+  positions:
+    length_keys:
+      max_position_embeddings: 1048576
+    model_type: deepseek_v4
+    rope:
+      key: rope_scaling
+      blocks:
+      - type: yarn
+        factor: 16
+        original_max_position_embeddings: 65536
 layer_kinds:
 - id: csa128_hash_first_moe
   nodes:

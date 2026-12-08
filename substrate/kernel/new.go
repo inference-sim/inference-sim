@@ -44,12 +44,20 @@ type Inputs struct {
 	Deployment *deployment.Deployment
 	// PoolIndex selects which pool of a disaggregated deployment this kernel prices. Each
 	// pool runs its own engine with its own settings, so one kernel per pool.
-	PoolIndex    int
-	Model        *model.Graph
-	Chip         *hardware.Chip
-	Fabric       *hardware.Fabric
-	Devices      []*hardware.StorageDevice
-	Coefficients []*coefficient.Set
+	PoolIndex int
+	Model     *model.Graph
+	// Tokenizer is the SHA-256 of the model's tokenizer file, as the catalog's model.yaml pins it (part
+	// of the checkpoint identity, design 6.1); "" when the entry pins none. It is a coefficient lookup
+	// key only (coefficient.Scope.Tokenizer).
+	Tokenizer string
+	// SameCheckpoint are the model's other catalog names: entries whose graph is this model's in
+	// every field but the name (load.Data.SameCheckpoint). A coefficient scoped to any of them is
+	// scoped to this checkpoint (design §9), so a model priced under another name prices the same.
+	SameCheckpoint []string
+	Chip           *hardware.Chip
+	Fabric         *hardware.Fabric
+	Devices        []*hardware.StorageDevice
+	Coefficients   []*coefficient.Set
 	// Rules are the engine release's rules, carried for the engine's adapter, which reads them to
 	// answer the kernel's requests (KVGrouping) and for its own purposes. The cost model reads
 	// none of them: a lint fails if a non-test file under this package reads the field (SUB-6).
@@ -309,7 +317,9 @@ func construct(in Inputs) (*Kernel, error) {
 		TP: layout.TP, EP: layout.ExpertWidth, NodesSpanned: layout.NodesSpanned,
 		Fabric:          fabricName,
 		Implementations: running, Operations: ops,
-		HostCPU: in.Chip.HostCPU,
+		HostCPU:        in.Chip.HostCPU,
+		Tokenizer:      in.Tokenizer,
+		SameCheckpoint: in.SameCheckpoint,
 		CodeIDs: map[string]string{
 			coefficient.CodePathHost:   in.Lowered.Plan.Host.CodeID,
 			coefficient.CodePathGraphs: in.Lowered.Plan.Graphs.CodeID,
@@ -330,9 +340,8 @@ func construct(in Inputs) (*Kernel, error) {
 
 	k := &Kernel{layout: layout, fabric: fab, pool: pool, chip: *in.Chip,
 		groupingAnswers: in.KVGrouping, groupingSink: in.groupingSink,
-		multiHeadMLAPrefill: in.Scenario == nil || in.Scenario.Engine == nil ||
-			in.Scenario.Engine.Kind == "" || in.Scenario.Engine.Kind == legacyRulesKind,
-		family: family, architecture: g.Global.Architecture, graph: g,
+		multiHeadMLAPrefill: !in.Lowered.Plan.MLAPrefillAbsorbed,
+		family:              family, architecture: g.Global.Architecture, graph: g,
 		switching: sw, drafterName: drafter,
 		statedFirstPassRows: in.DraftFirstPassRows, statedPassRequests: in.DraftPassRequests}
 	// The engine's resolved settings, the plan its lowering handed over.
@@ -393,6 +402,9 @@ func construct(in Inputs) (*Kernel, error) {
 	if err := refuseUnsplittableKVHeads(in.Model, layout.TP); err != nil {
 		return nil, err
 	}
+	if err := refuseUnsplittableRecurrentHeads(in.Model, layout.TP); err != nil {
+		return nil, err
+	}
 	if in.Lowered.Encoder != nil {
 		e := *in.Lowered.Encoder
 		if e.Resident && !e.Mode.Valid() {
@@ -425,7 +437,14 @@ func construct(in Inputs) (*Kernel, error) {
 	for _, r := range k.low.TokenShardedRoles {
 		tokenShardedRoles[r] = true
 	}
-	built, err := price.BuildPlanWith(in.Model, newEmitter(k.low.Collectives.Runs, k.low.Sharding), price.PlanOptions{
+	// A collective the engine adds to a layer kind the graph does not have would go unpriced.
+	for _, c := range k.low.Collectives.Added {
+		if !slices.ContainsFunc(in.Model.LayerKinds, func(lk model.LayerKind) bool { return plan.LayerSection(lk.ID) == c.Section }) {
+			return nil, fmt.Errorf("the plan adds a %s to %q (Plan.Collectives.Added), which is no layer kind of the "+
+				"model, so pricing would drop it", c.Op, c.Section)
+		}
+	}
+	built, err := price.BuildPlanWith(in.Model, newEmitter(k.low.Collectives.Runs, k.low.Sharding, k.low.Collectives.Added), price.PlanOptions{
 		WeightBytesPerParam: func(n model.Node) float64 {
 			return weightBytesPerParam(in.Model, n, served)
 		},
@@ -500,19 +519,14 @@ func construct(in Inputs) (*Kernel, error) {
 		return nil, err
 	}
 	k.noteShardedProjections()
+	k.noteWorldSharded()
 	k.adoptRouting(in.Routing, k.totalExperts > 0)
 	if err := k.liftTiers(coeffs, in); err != nil {
 		return nil, err
 	}
-	// The engine behaviour priced here is vLLM v0.31.0's, whatever release the scenario
-	// declares; the rules pack follows the declared release. Where they differ, a behaviour
-	// that changed between the two is priced at v0.31.0, and that is disclosed rather than
-	// left for a reader to infer from the version string.
-	if v := in.Scenario.EngineRelease(); v != EngineBehaviourVersion {
-		k.assume("engine_version", EngineBehaviourVersion,
-			"the scenario declares vLLM "+v+" and its rules pack is that release's, but "+
-				"the engine behaviour this kernel encodes -- backend selection, defaults, "+
-				"refusals -- is v"+EngineBehaviourVersion+"'s (README, Sources of truth)")
+	// The engine's notes on the release it models, after the cost model's own assumptions.
+	for _, n := range k.releaseNotes {
+		k.assume(n.Name, n.Value, n.Reason)
 	}
 	// Last before provenance: the adaptive budget's cost curves are this kernel's own step
 	// prices, so every pricing term is settled first (adaptive.go).
@@ -523,6 +537,7 @@ func construct(in Inputs) (*Kernel, error) {
 	k.selected = coeffs.Selected()
 	k.running = coeffs.Implementations()
 	k.trust = buildTrust(k.selected)
+	markBuildExtrapolated(k.trust, k.buildExtrapolated)
 	if err := k.liftWeightOffload(); err != nil {
 		return nil, err
 	}
@@ -632,6 +647,28 @@ func refuseUnsplittableKVHeads(g *model.Graph, tp int) error {
 	return err
 }
 
+// refuseUnsplittableRecurrentHeads refuses a tensor-parallel width that does not divide the heads
+// of a gated-delta-rule, KDA or Mamba-2 layer. Such a layer's heads are sharded over the group and a
+// head is never replicated, so a width that leaves a remainder places some heads on no rank, and a
+// width above the head count leaves a rank with none: an inconsistent plan, which no engine serves.
+// Short convolutions are replicated, not split, so they are exempt.
+func refuseUnsplittableRecurrentHeads(g *model.Graph, tp int) error {
+	if tp <= 1 {
+		return nil
+	}
+	var err error
+	g.EachNode(func(at string, n model.Node) {
+		if err != nil || n.Op != model.OpRecurrentUpdate || n.RecurrentKind == model.RecurrentShortConv ||
+			n.NumHeads <= 0 || n.NumHeads%tp == 0 {
+			return
+		}
+		err = fmt.Errorf("tensor parallelism %d does not divide the %d heads of the %s layer %s, "+
+			"whose heads are sharded over the group and never replicated, so the remainder heads "+
+			"would run on no rank", tp, n.NumHeads, n.RecurrentKind, at)
+	})
+	return err
+}
+
 // weightBytesPerParam is the resident bytes of one parameter of a GEMM or GroupedGEMM
 // node, scales included (blis-schemas Graph.WeightBytesPerParam), as the deployment serves
 // it. A --quantization that serves the checkpoint in another format replaces the global
@@ -723,6 +760,7 @@ func clonePool(p deployment.Pool) deployment.Pool {
 type emitter struct {
 	runs    map[collectiveKey]bool
 	layouts map[layoutKey]plan.TPLayout
+	added   map[string][]plan.AddedCollective
 }
 
 type collectiveKey struct{ section, op, role string }
@@ -732,8 +770,12 @@ type layoutKey struct {
 	position    int
 }
 
-func newEmitter(runs []plan.CollectiveRun, layouts []plan.NodeLayout) emitter {
-	e := emitter{runs: make(map[collectiveKey]bool, len(runs)), layouts: make(map[layoutKey]plan.TPLayout, len(layouts))}
+func newEmitter(runs []plan.CollectiveRun, layouts []plan.NodeLayout, added []plan.AddedCollective) emitter {
+	e := emitter{runs: make(map[collectiveKey]bool, len(runs)), layouts: make(map[layoutKey]plan.TPLayout, len(layouts)),
+		added: make(map[string][]plan.AddedCollective, len(added))}
+	for _, c := range added {
+		e.added[c.Section] = append(e.added[c.Section], c)
+	}
 	for _, r := range runs {
 		e.runs[collectiveKey{r.Section, r.Op, r.Role}] = r.Runs
 	}
@@ -742,6 +784,9 @@ func newEmitter(runs []plan.CollectiveRun, layouts []plan.NodeLayout) emitter {
 	}
 	return e
 }
+
+// Added is the collectives the engine adds to every layer of the section (Plan.Collectives.Added).
+func (e emitter) Added(section string) []plan.AddedCollective { return e.added[section] }
 
 // Layout is how the engine divides the node across the tensor-parallel ranks, "" where it states
 // no layout (Plan.Sharding).
@@ -1082,6 +1127,11 @@ func (k *Kernel) lift(c *resolve.Coefficients, g *model.Graph, cacheBytes float6
 				"faster than the run (https://github.com/inference-sim/inference-sim/issues/2811)")
 		}
 	}
+	// The engine-path device overhead (stepDeviceOverhead); absent is none.
+	k.stepDeviceOverhead = time.Duration(k.optional(c, "engine_step_device_overhead", false, "") *
+		float64(time.Microsecond))
+	// The engine-path step factor (stepFactor); absent is none.
+	k.stepFactor = k.optional(c, "engine_step_factor", false, "")
 	k.replayPerStep = time.Duration(k.optional(c, "host_replay_graph_per_step", true,
 		hostWithout("graph replay cost")) * float64(time.Microsecond))
 	// How much of a step a captured graph covers, which sets the launch count rather
@@ -1438,6 +1488,22 @@ func (k *Kernel) captureMemory(c *resolve.Coefficients, flat float64) int64 {
 	for _, n := range names {
 		if n != floorName {
 			bytes += c.ValueOr(n, 0) * terms[n]
+		}
+	}
+	// The form's fit range is over the ceiling each term multiplies (the floor's and the mixed
+	// term's is the capture ceiling, the decode term's the decode ceiling). A ceiling outside it is
+	// an extrapolated lookup, which ranks with transferred and is named (VAL-10); the step-time
+	// check cannot see it, since a step's tokens are not the ceiling.
+	ceiling := map[string]float64{floorName: float64(k.captureTokens)}
+	for n, v := range terms {
+		ceiling[n] = v
+	}
+	for _, n := range names {
+		if r, ok := c.Entry(n); ok && r.Entry.Extrapolated(map[string]float64{string(vocab.FitTokens): ceiling[n]}) {
+			if k.buildExtrapolated == nil {
+				k.buildExtrapolated = map[string]bool{}
+			}
+			k.buildExtrapolated[n] = true
 		}
 	}
 	return int64(bytes)
@@ -2580,6 +2646,8 @@ func (k *Kernel) residentBytes(l price.PlannedLayer) float64 {
 	for _, g := range l.DenseGEMMs {
 		if g.Replicated || (g.TokenSharded && sp) {
 			b += g.WeightBytes
+		} else if g.WorldSharded {
+			b += g.WeightBytes / k.worldTP()
 		} else {
 			b += g.WeightBytes / k.tp
 		}
@@ -2609,6 +2677,13 @@ func (k *Kernel) residentBytes(l price.PlannedLayer) float64 {
 	}
 	return b
 }
+
+// worldTP is the ranks a world-sharded GEMM (plan.TPColumnWorld) splits over: the tensor-parallel width
+// of one group times the data-parallel groups.
+func (k *Kernel) worldTP() float64 { return k.tp * float64(max(k.layout.DP, 1)) }
+
+// dpGroups is the data-parallel groups whose tokens a world-sharded GEMM computes.
+func (k *Kernel) dpGroups() float64 { return float64(max(k.layout.DP, 1)) }
 
 // runningImpls converts the engine's implementations to the registry's key: library, variant and
 // code hash. The toolkit is recorded by the engine and is not part of the key (design 6.2).
@@ -2692,13 +2767,6 @@ func codeMatchOf(name string, r resolve.Resolved) string {
 // set can take this name, since registry sets are named for their coefficient family, so a
 // consumer can tell the two apart without parsing anything else.
 const KernelAssumptionSet = "blis-latency-kernel"
-
-// EngineBehaviourVersion is the vLLM release whose engine behaviour this kernel encodes.
-const EngineBehaviourVersion = "0.31.0"
-
-// EngineBehaviourCommit is the commit of vLLM's EngineBehaviourVersion tag. A comment citing
-// vllm/<path>:<lines> means those lines at this commit.
-const EngineBehaviourCommit = "db9527a46873454610df6dbedf79a36d6bf1a7f6"
 
 // optional reads a coefficient the kernel can price without, returning zero when the
 // scenario's sets do not carry it. Where the deployment needs it, its absence is recorded as
@@ -2873,9 +2941,9 @@ func (k *Kernel) assume(name, value, reason string) {
 }
 
 // scopeString is an entry's scope as Provenance records it: the part (the deployment's, where
-// the entry lists several), its model where it states one, and the scope a copied value came
-// from, so a reader can tell a model's own value, and a copy of another part's, from a
-// part-wide one.
+// the entry lists several), its model and its tokenizer where it states them, and the scope a
+// copied value came from, so a reader can tell a model's or a tokenizer's own value, and a copy
+// of another part's, from a part-wide one.
 func scopeString(e coefficient.Entry, chip string) string {
 	s := e.Scope
 	part := ""
@@ -2897,6 +2965,18 @@ func scopeString(e coefficient.Entry, chip string) string {
 		out = "model: " + s.Model[0]
 	default:
 		out = "unscoped"
+	}
+	if len(s.Tokenizer) > 0 {
+		// The tokenizer's own value: its file's SHA-256, shortened to the 12 hex digits a reader compares.
+		tok := s.Tokenizer[0]
+		if len(tok) > 12 {
+			tok = tok[:12]
+		}
+		if out == "unscoped" {
+			out = "tokenizer: " + tok
+		} else {
+			out += ", tokenizer: " + tok
+		}
 	}
 	if e.TransferredFrom != "" {
 		out += "; transferred from " + e.TransferredFrom

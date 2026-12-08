@@ -34,6 +34,8 @@ type Spec struct {
 	// Pool selects one pool of a multi-pool document, such as the prefill or the decode
 	// pool of a disaggregated deployment. Each pool is one engine.
 	Pool int
+	// Replica selects the zero-based engine replica within the pool's explicit placement.
+	Replica int
 	// Seed is the run's seed, for an engine that draws anything at random.
 	Seed int64
 }

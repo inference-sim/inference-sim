@@ -15,7 +15,7 @@ keeps or introduces; CI refuses an identifier that does not exist (X14).
 
 - **X1** (partial; target ci by M3) What a user would hand llm-d, vLLM or SGLang is what they hand BLIS, in the upstream's own field names, types, defaults and errors.
   - `ci`, pull_request: The scenario's router flags, configuration file and manifests reach the router unchanged, and the router parses them with its own code (`cmd: TestScenarioRouterInputs_MapsTheRouterBlock`)
-- **X2** (new; target ci by M4) Outside its tests, blis-substrate contains no engine name, no engine version and no engine's policy.
+- **X2** (partial; target ci by M4) Outside its tests, blis-substrate contains no engine name, no engine version and no engine's policy.
   - `new`, pull_request: PoolPlan, StepShape and Transfer contain no field whose values come from an engine's vocabulary, and a zero value means "absent" or the field's documented neutral value (such as stage 0), never an engine default (a reflection test). Separately, a scenario both engines support is priced from each engine's plan, and every price difference is traced to a named difference between the plans
 - **X3** (partial; target ci by M4) Scheduling, KV management, KV connectors and tiering decisions, default resolution, and lowering a model to kernel implementations belong to blis-vllm or blis-sglang.
   - `ci`, pull_request: The simulator reaches engines only through engine.Engine, at one build site (`cmd: TestTheBinaryReachesBlisVLLMOnlyThroughTheBuildSite`)
@@ -32,11 +32,14 @@ keeps or introduces; CI refuses an identifier that does not exist (X14).
 - **X7** (partial; target ci by M4) Contracts live in blis-substrate/contracts.
   - `new`, pull_request: A lower repository refers to accuracy-dashboard only through the harness pin file
   - `new`, pull_request: Every generated file matches its generator's output
+  - `ci`, pull_request: One cost owner: for the same input, blis estimate and blis run or replay state the same plan and price each step the same (`cmd: TestOneCostOwner_EstimateResolvesRunsPlanAndPricesItsSteps`)
 - **X8** (new; target ci by M3) Every number records the exact versions and data it came from, and can be regenerated from them.
   - `new`, pull_request: Every Result records the module versions, the source and content hash of the catalog and the registry, any overlay hashes, and whether the run used released data
   - `new`, pull_request: An accuracy change's success criteria are committed before any commit that reads its held-out data
-- **X9** (new; target ci by M3) For every pinned upstream release, each feature the upstream offers has exactly one status in a generated list.
+- **X9** (partial; target ci by M3) For every pinned upstream release, each feature the upstream offers has exactly one status in a generated list.
   - `new`, pull_request: Coverage of the llm-d stack's published configurations is computed and published per release
+  - `ci`, pull_request: Engine agreement (SGLang and vLLM): for every catalog model, over seeded all-pairs covering arrays of chip, layout and every option that decides start-up (the engine's own choice lists at the pin), BLIS never starts what the pinned engine's start-up refuses, and the cases it disagrees on are a ratchet of named causes with counts that only fall (the engine's oracle/agreement/known_causes.json); the verdicts are recorded at the pinned commit (`cmd: TestEngineAgreement`)
+  - `ci`, pull_request: A synthetic model of a family the catalog holds, added as catalog data only, runs on an engine exactly when its family runs there (T-M1) (`cmd: TestCatalogOnboarding_ASyntheticMemberOfAFamilyRunsFromCatalogDataAlone`)
 - **X11** (partial; target ci by M1) Pins are exact commits.
   - `new`, pull_request: Selected-version lint (LIF-2), in every repository: no replace outside inference-sim
   - `new`, pull_request: In inference-sim, exactly one, from github.com/llm-d/llm-d-router to github.com/inference-sim/llm-d-router at a -blis.N tag
@@ -87,6 +90,8 @@ keeps or introduces; CI refuses an identifier that does not exist (X14).
   - `new`, nightly: The nightly job also reports an issue closed outside a merge
 - **X29** (new; target ci by M1) Each engine module, the substrate, the router fork and inference-sim document themselves in one README.md.
   - `new`, practice: GitHub Pages is not enabled and no workflow generates or deploys documentation
+- **SUB-3** (partial; target ci by M4) The catalog holds declared facts only: figures read from a published source, each with a citation a reader can follow.
+  - `ci`, pull_request: A contract test that a catalog entry copied under another name, with the same checkpoint facts, is planned, priced and refused by every engine exactly as the original, coefficient for coefficient (`cmd: TestContract_ACatalogEntryCopiedUnderAnotherNamePlansAndPricesTheSame`)
 - **SUB-12** (partial; target ci by M2) Every loader of a BLIS document refuses unknown keys, duplicate keys, numbers that do not convert exactly, non-finite numbers and recursive aliases.
   - `new`, pull_request: The shared set of malformed documents, run against the repository's loaders
 - **SUB-14** (new; target ci by M2) The memory breakdown closes.
@@ -154,6 +159,8 @@ keeps or introduces; CI refuses an identifier that does not exist (X14).
   - `new`, pull_request: A test with engines of two models and two root_dir values: a block file published by one engine is found by the engines of its model on its root_dir and by no other
 - **FID-9** (new; target ci by M2) The engine is tested as the simulator drives it, not only on its own.
   - `new`, pull_request: The coupled replay test in inference-sim's CI, over every engine repository's recorded traces
+- **FID-11** (partial; target ci by M3) The work a step shape asks the cost model to price equals what the pinned upstream launches for the same step, for each layer: the rows of every matrix multiply, each operation's FLOPs and bytes, the token count of every draft pass, and the context entries each context-dependent operation reads, bounded by its window where it has one.
+  - `ci`, pull_request: Priced equals launched, matrix multiplies and attention (vLLM): each catalog model built by vLLM's model code at the pin on meta tensors at tp 1 under a one-rank process group states its work per token, per sampling row and per attention layer; the kernel's step FLOPs for a prefill and a decode step match it within 1%, and each model that differs is listed with its cause, the list only shrinking. It reads the built modules, not a forward pass (`kernelmodel: TestPricedEqualsLaunched_EachStepPricesTheWorkVLLMBuildsForIt`)
 - **DEV-1** (new; target ci by M2) Components interact only through timestamped messages.
   - `new`, pull_request: In the router fork and inference-sim, unexported constructors for the router's view types, so only the message-delivery code can build them
   - `new`, pull_request: An import-graph test that finds no import of engine-internal packages from router-side packages
@@ -189,6 +196,8 @@ keeps or introduces; CI refuses an identifier that does not exist (X14).
   - `new`, pull_request: In every repository, the change class in the pull-request template, and a check that the outputs that moved match the declared class
 - **DEV-13** (new; target ci by M2) A request's sampled output length is written by the workload generator and read only by the trace writer, by replay, and by the engine's stop check, where it acts as an end-of-sequence token at that position.
   - `new`, pull_request: A field-access lint in inference-sim and each engine repository that refuses any read of the sampled length outside these declared sites and tests, with a known-bad input (X18)
+- **VAL-1** (ci; target reached) Every coefficient records exactly one method from the list in §9.2, or not_charged, with the sources that method needs: measured, calibrated: the data units it was fitted to; transferred: the source coefficient and the transfer rule; literature: an exact citation; vendor_spec: a datasheet citation; roofline: the catalog facts it was computed from; assumed, not_charged: a written reason.
+  - `ci`, pull_request: Every coefficient a price uses, on every catalog model and chip an engine starts, has one method of §9.2, and the method mix is reported (T-M3) (`cmd: TestMethodCoverage_EveryPriceRestsOnACoefficientWithAMethod`)
 - **VAL-8** (partial; target ci by M2) A lookup matches a coefficient only for the exact kernel implementation that runs.
   - `ci`, pull_request: A simulator-package test: every registry entry that states a kernel implementation is selected by a byte-gate run or has its kernel hash in an engine's kernel_impls.json copy under registry/inputs, which each engine's test holds to the table it embeds (`internal/val8: TestEveryKeyedEntryIsSelectedOrPublished`)
 - **COV-1** (partial; target ci by M1) One scorer produces every number, and it lives only in accuracy-dashboard: no other repository compares a simulation with a measured end-to-end benchmark.
