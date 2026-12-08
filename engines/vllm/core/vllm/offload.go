@@ -113,6 +113,10 @@ type offloadConfig struct {
 	// read so that an out-of-tree backend is refused (refuseNotVisible); the spec is not modelled.
 	FSBackend           string `yaml:"fs_backend,omitempty"`
 	FSBackendModulePath string `yaml:"fs_backend_module_path,omitempty"`
+	// SyncLoadBudgetBytes is sync_load_budget_bytes (offloading/state.py:108, 244-246@3b3ffc97): the
+	// bytes a step may load synchronously. 0, vLLM's default, loads every hit asynchronously; a
+	// positive budget is refused (buildOffload).
+	SyncLoadBudgetBytes int64 `yaml:"sync_load_budget_bytes,omitempty"`
 
 	// env is the engine's environment (the engine block's env:), which the p2p tier reads its
 	// VLLM_P2P_* limits and the hash seed from. It is not a key of the block.
@@ -208,6 +212,13 @@ func buildOffload(s *sched.Scheduler, c *offloadConfig, spec sched.Spec, method 
 			return nil, fmt.Errorf("vllm: kv_offload secondary_tiers[%d] type %q is not modelled: TieringOffloadingSpec runs only "+
 				"its CPU primary tier here (vllm/v1/kv_offload/tiering/factory.py:146-174@3b3ffc97; %s)", i, typ, issueSim+"2621")
 		}
+	}
+	if c.SyncLoadBudgetBytes != 0 {
+		// A positive budget loads a hit inside the step that schedules it (_reserve_sync_load,
+		// offloading/scheduler.py:1195-1218@3b3ffc97); the engine models only the asynchronous load.
+		return nil, fmt.Errorf("vllm: kv_offload sync_load_budget_bytes %d is not modelled: vLLM 3b3ffc97 loads a hit "+
+			"synchronously within that budget (_reserve_sync_load, offloading/scheduler.py:1195-1218@3b3ffc97), and "+
+			"the engine models only the asynchronous load; leave it out or state 0 (%s)", c.SyncLoadBudgetBytes, issueSim+"2889")
 	}
 	if err := offloading.Check(offloading.Options{SpecName: c.Spec, EvictionPolicy: c.EvictionPolicy}); err != nil {
 		return nil, fmt.Errorf("vllm: %w", err)
