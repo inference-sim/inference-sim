@@ -317,7 +317,7 @@ func TestPPEPLBRedundancyIsPerStage(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		eng.EPLB = &vllmsettings.EPLB{Enabled: true, NumRedundantExperts: 32}
+		eng.EPLB = &vllmsettings.EPLB{Enabled: true, NumRedundantExperts: new(32)}
 		in.Lowered = mustLower(t, in, eng)
 		k, err := New(in)
 		if err != nil {

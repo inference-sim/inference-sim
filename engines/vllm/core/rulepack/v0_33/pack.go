@@ -717,19 +717,21 @@ func ruleList(p *pack.Pack) []pack.Rule {
 				}
 				forEachPool(in, func(at string, pool engineconfig.Pool) {
 					e := pool.Engine
-					if e.EPLB == nil || !e.EPLB.Enabled {
+					// An unstated count is the engine's to fill in, and it fills in one that divides.
+					if e.EPLB == nil || !e.EPLB.Enabled || e.EPLB.NumRedundantExperts == nil {
 						return
 					}
 					ep := pool.Parallel.ExpertParallelWidth()
 					if ep < 2 {
 						return
 					}
-					physical := experts + e.EPLB.NumRedundantExperts
+					redundant := *e.EPLB.NumRedundantExperts
+					physical := experts + redundant
 					if physical%ep != 0 {
 						need := (ep - physical%ep) % ep
 						out.RuleErrorf("expert-divisibility-under-eplb",
 							"%s: %d experts plus %d redundant is %d, which expert-parallel width %d does not divide; %d more redundant experts would make it divide",
-							at, experts, e.EPLB.NumRedundantExperts, physical, ep, need)
+							at, experts, redundant, physical, ep, need)
 					}
 				})
 			},
@@ -1200,10 +1202,10 @@ func ruleList(p *pack.Pack) []pack.Rule {
 						out.RuleErrorf("eplb-needs-expert-parallelism",
 							"%s.engine.eplb: enable_eplb needs tensor, prefill-context or data parallelism above 1 (tp %d, pcp %d, dp %d); engine %s refuses it at startup",
 							at, pl.TP, pl.PCP, pl.DP, p.Version)
-					case !on && e.EPLB != nil && e.EPLB.NumRedundantExperts != 0:
+					case !on && e.EPLB != nil && e.EPLB.NumRedundantExperts != nil && *e.EPLB.NumRedundantExperts != 0:
 						out.RuleErrorf("eplb-needs-expert-parallelism",
 							"%s.engine.eplb: num_redundant_experts is %d but enable_eplb is off; engine %s refuses it at startup (enable EPLB or unset it)",
-							at, e.EPLB.NumRedundantExperts, p.Version)
+							at, *e.EPLB.NumRedundantExperts, p.Version)
 					}
 				})
 			},

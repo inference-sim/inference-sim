@@ -355,7 +355,7 @@ func TestEPLBReplicasAreCountedOnce(t *testing.T) {
 		in := fixtureInputs(t, "minimax-m25-h200-ep8.yaml")
 		if redundant > 0 {
 			editEngine(t, &in, func(e *engineconfig.Engine) {
-				e.EPLB = &engineconfig.EPLB{Enabled: true, NumRedundantExperts: redundant}
+				e.EPLB = &engineconfig.EPLB{Enabled: true, NumRedundantExperts: &redundant}
 			})
 		}
 		k, err := newKernel(in)

@@ -367,11 +367,31 @@ type DBO struct {
 // EPLB is expert-parallel load balancing. NumRedundantExperts is not cosmetic: with
 // EPLB enabled the EP width must divide the physical expert count, so this field
 // decides whether a layout is feasible at all.
+//
+// NumRedundantExperts is a pointer because a stated 0 and an unstated count are different
+// launches: with EPLB on, the engine replaces an unstated count with the smallest one that
+// makes the expert-parallel width divide the experts (compute_eplb_num_redundant_experts,
+// vllm/config/parallel.py:773-805, called from vllm/config/vllm.py:1626-1630@0fda86a35419),
+// and refuses a stated count that does not divide.
 type EPLB struct {
 	Enabled             bool `yaml:"enable_eplb"`
-	NumRedundantExperts int  `yaml:"num_redundant_experts,omitempty"`
+	NumRedundantExperts *int `yaml:"num_redundant_experts,omitempty"`
 	WindowSize          int  `yaml:"window_size,omitempty"`
 	StepInterval        int  `yaml:"step_interval,omitempty"`
+}
+
+// RedundantExperts is the redundant expert count the engine runs with for experts routed
+// experts over expert-parallel width ep: the stated count, or where none is stated, the
+// smallest that makes ep divide the physical count (get_min_num_redundant_experts,
+// vllm/config/parallel.py:39-41@0fda86a35419).
+func RedundantExperts(stated *int, experts, ep int) int {
+	if stated != nil {
+		return *stated
+	}
+	if ep < 2 || experts <= 0 {
+		return 0
+	}
+	return (ep - experts%ep) % ep
 }
 
 // KVEvents is vLLM's --kv-events-config: whether the engine publishes the changes to the
