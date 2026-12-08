@@ -24,28 +24,30 @@ const (
 	LayerSlidingWindow
 	// LayerIndexer is a key-only MLAAttentionSpec with the INDEXER role, as a lightning
 	// indexer builds it (vllm/models/minimax_m3/common/indexer.py:170-179@3b3ffc97). It is a
-	// FullAttentionSpec subclass, so it shares full attention's uniform type
-	// (register_all_kvcache_specs, vllm/v1/core/single_type_kv_cache_manager.py:2633-2710).
+	// FullAttentionManager layer, so it shares full attention's bucket
+	// (can_share_block_table, vllm/v1/core/kv_cache_planning.py:141-150@3b3ffc97).
 	LayerIndexer
 	// LayerMLA is a compressed MLAAttentionSpec: one latent per TokensPerState tokens, as
 	// DeepSeek V4's attention and indexer key caches build it
-	// (vllm/models/deepseek_v4/attention.py:856-925, vllm/models/deepseek_v41/attention.py:
-	// 1138-1240@5df63a72). A FullAttentionSpec subclass, so full attention's uniform type.
+	// (vllm/models/deepseek_v4/attention.py:822-847, 873-886, vllm/models/deepseek_v41/attention.py:
+	// 1295-1325, 1370-1410@3b3ffc97). A FullAttentionManager layer, so it shares full attention's
+	// bucket (can_share_block_table, vllm/v1/core/kv_cache_planning.py:141-150@3b3ffc97).
 	LayerMLA
-	// LayerSlidingWindowMLA is SlidingWindowMLASpec: DeepSeek V4's sliding-window KV
-	// (DeepseekV4SWACache, vllm/v1/attention/backends/mla/sparse_swa.py:116-140) and its
-	// compressor state (vllm/models/deepseek_v4/compressor.py:179-193@5df63a72). Its own base
-	// spec: a sliding-window manager, a type apart from SlidingWindowSpec.
+	// LayerSlidingWindowMLA is an MLAAttentionSpec under SlidingWindowManager: DeepSeek V4's
+	// sliding-window KV (DeepseekV4SWACache, vllm/v1/attention/backends/mla/sparse_swa.py:
+	// 120-148@3b3ffc97) and its compressor state (vllm/models/deepseek_v4/compressor.py:
+	// 226-246@3b3ffc97). BLIS keeps it a type apart from SlidingWindowSpec; vLLM would bucket the
+	// two together at one window, block size and replay setting, which no modelled model has.
 	LayerSlidingWindowMLA
-	// LayerCircularBuffer is CircularBufferSpec: one ring block per request, never prefix
-	// cached, as DeepSeek V4.1's compressor state builds it
-	// (vllm/models/deepseek_v41/compressor.py:136-167@5df63a72).
+	// LayerCircularBuffer is a key-only AttentionSpec under CircularBufferManager: one ring block
+	// per request, never prefix cached, as DeepSeek V4.1's compressor state builds it
+	// (vllm/models/deepseek_v41/compressor.py:237-268@3b3ffc97).
 	LayerCircularBuffer
 	// LayerMamba is MambaSpec: the fixed-size recurrent state of a Mamba-2, GDN or KDA layer
-	// (vllm/v1/kv_cache_interface.py:1035-1108@5df63a72). One state is StateBytes (the sum of
-	// its conv and temporal tensors, per tensor-parallel rank), padded up to PageSizePadded
-	// when the hybrid block-size alignment pads it to the attention page
-	// (vllm/platforms/interface.py:1118-1126). Its own base spec: a MambaManager, a type
+	// (vllm/v1/kv_cache_interface.py:678-707@3b3ffc97, its page at :243-252). One state is
+	// StateBytes (the sum of its conv and temporal tensors, per tensor-parallel rank), padded up
+	// to PageSizePadded when the hybrid block-size alignment pads it to the attention page
+	// (vllm/platforms/interface.py:1240-1248@3b3ffc97). Its own base spec: a MambaManager, a type
 	// apart from every attention spec.
 	LayerMamba
 )
@@ -53,9 +55,9 @@ const (
 // Layer is one attention layer's KV cache spec, at the engine's one block size.
 type Layer struct {
 	Spec LayerSpec
-	// Draft is KVCacheSpec.is_draft (vllm/v1/kv_cache_interface.py:778@3b3ffc97): the layer is a
-	// drafter's, registered by an attention module the model runner marks is_draft_layer
-	// (vllm/v1/worker/gpu/attn_utils.py:150, 168-213@4ba787ec).
+	// Draft is KVCacheLayerConfig.is_draft (vllm/v1/kv_cache_interface.py:778-780@3b3ffc97): the
+	// layer is a drafter's, registered by an attention module the model runner marks
+	// is_draft_layer (vllm/v1/worker/gpu/attn_utils.py:152-153, 170-217@3b3ffc97).
 	Draft bool
 	// Window is SlidingWindowSpec.sliding_window, in tokens.
 	Window int
@@ -75,8 +77,9 @@ type Layer struct {
 	// Alignment is the spec's alignment, which pads its page (MLAAttentionSpec.__post_init__,
 	// vllm/v1/kv_cache_interface.py:662-667@3b3ffc97); 0 is none.
 	Alignment int
-	// BoundedReplay is SlidingWindowMLASpec.bounded_replay: DeepSeek V4.1's sliding window
-	// kept out of prefix caching (vllm/v1/kv_cache_interface.py:1003-1009@5df63a72).
+	// BoundedReplay is SlidingWindowManager.Params.bounded_replay: DeepSeek V4.1's sliding window
+	// kept out of prefix caching (vllm/v1/core/single_type_kv_cache_manager.py:1076,
+	// 1084-1087@3b3ffc97).
 	BoundedReplay bool
 	// StrideAlignment is the spec's get_block_stride_alignment(), the bytes a stride between
 	// physical blocks must be a multiple of (vllm/v1/kv_cache_interface.py:222-232@3b3ffc97),
@@ -90,12 +93,13 @@ type Layer struct {
 	BlockOutermost bool
 	// The fields below are MambaSpec's, read only by LayerMamba. StateBytes is
 	// state_content_bytes and BlockSize is mamba_block_size, in tokens: the engine's block size
-	// in align mode, max_model_len in none mode (MambaModelConfig, vllm/model_executor/models/
-	// config.py:672-706@5df63a72).
+	// with prefix caching on, max_model_len with it off (MambaModelConfig, vllm/model_executor/
+	// models/config.py:1361-1368@3b3ffc97).
 	//
 	// PageSizePadded is page_size_padded: 0 is the state's own bytes.
 	PageSizePadded int
-	// MambaCacheMode is mamba_cache_mode as it runs, "none" or "align" ("all" is refused).
+	// MambaCacheMode is BLIS's name for the Mamba group's prefix caching, "none" (off) or
+	// "align" (on); vLLM has no such field since 9a4930a797 ("all" is refused).
 	MambaCacheMode string
 	// NumSpeculativeBlocks is num_speculative_blocks, the draft tokens of speculative decoding
 	// (vllm/model_executor/layers/mamba/abstract.py:69-85).
@@ -110,23 +114,23 @@ type Layer struct {
 	DFlash DFlashParams
 }
 
-// GroupsOfLayers is get_kv_cache_groups (kv_cache_utils.py:2159-2253@5df63a72) over a model's
+// GroupsOfLayers is get_kv_cache_groups (kv_cache_planning.py:943-1033@3b3ffc97) over a model's
 // attention layers, in model order, all at one block size:
 //
 //   - one spec for every layer, or one uniform type (full attention and its MLA indexers, or
-//     sliding windows of one size), is one group (:2185-2193);
+//     sliding windows of one size), is one group (:967-971);
 //   - otherwise, at one page size, each spec type is a bucket in order of first appearance,
 //     the group size is the fewest layers of a type (the most, when that is under 1.5 times
 //     the fewest), a bucket of only a drafter's sliding-window layers not counted, and a bucket of
 //     n layers is ceil(n / size) groups of its type, its last one padded
-//     (_get_kv_cache_groups_uniform_page_size, :1362-1502).
+//     (_get_kv_cache_groups_uniform_page_size, :296-428).
 //
-// With disableHybrid (unify_hybrid_kv_cache_specs, :1799-1822) sliding windows are promoted to
+// With disableHybrid (unify_hybrid_kv_cache_specs, :714-738) sliding windows are promoted to
 // full attention when full attention is present, which leaves one group. Layers whose page
 // bytes differ, DeepSeek V4's, are packed into groups of several block sizes, one block of each
-// sharing a physical block (_get_packed_kv_cache_groups, :1860-2014, packedGroups); other
+// sharing a physical block (_get_packed_kv_cache_groups, :776-896, packedGroups); other
 // layers whose pages differ are refused, as vLLM unifies their pages another way
-// (unify_kv_cache_spec_page_size, :2213-2221), which is not modelled.
+// (unify_kv_cache_spec_page_size, :996-1003), which is not modelled.
 func GroupsOfLayers(layers []Layer, disableHybrid bool) ([]Group, error) {
 	return GroupLayers(layers, GroupOptions{DisableHybrid: disableHybrid})
 }
@@ -358,13 +362,13 @@ func promoteDeepseekLocal(layers []Layer, engine int) ([]Layer, error) {
 	return out, nil
 }
 
-// unifyHybrid is unify_hybrid_kv_cache_specs (kv_cache_utils.py:1799-1822@5df63a72) with
-// _promote_local_kv_cache_specs (:1684-1761): the layers are split into the replicated attention
+// unifyHybrid is unify_hybrid_kv_cache_specs (kv_cache_planning.py:714-738@3b3ffc97) with
+// _promote_local_kv_cache_specs (:617-672): the layers are split into the replicated attention
 // specs and the rest, Mamba's, and each part is promoted by itself. Attention gets its sliding
 // windows promoted to full attention when full attention is present, which keeps every layer's
 // page (the promoted spec has the same page bytes). A part that is neither one spec nor one
 // uniform type afterwards raises "Failed to promote local KV cache specs to one unified type"
-// (:1759-1760): for Mamba, layers of more than one MambaSpec, which no promotion merges. The
+// (:669-670): for Mamba, layers of more than one MambaSpec, which no promotion merges. The
 // DeepSeek V4 kinds are left to the caller, which refuses them under disableHybrid.
 func unifyHybrid(layers []Layer) ([]Layer, error) {
 	var mamba []Layer
@@ -376,7 +380,7 @@ func unifyHybrid(layers []Layer) ([]Layer, error) {
 	if len(mamba) > 0 && !uniformType(mamba) {
 		return nil, errors.New("kv: disable_hybrid_kv_cache_manager with Mamba layers of more than one spec: vLLM's " +
 			"unify_hybrid_kv_cache_specs raises \"Failed to promote local KV cache specs to one unified type\" " +
-			"(vllm/v1/core/kv_cache_utils.py:1759-1760@5df63a72)")
+			"(vllm/v1/core/kv_cache_planning.py:669-670@3b3ffc97)")
 	}
 	attn := make([]Layer, 0, len(layers))
 	for _, l := range layers {
@@ -402,13 +406,13 @@ func unifyHybrid(layers []Layer) ([]Layer, error) {
 	return out, nil
 }
 
-// unifyPageSizes is unify_kv_cache_spec_page_size (vllm/v1/core/kv_cache_planning.py:346-408@4ba787ec) for the layers the
-// grouping reaches when their pages differ (get_kv_cache_groups :1113-1200: not one spec, not one uniform type, not
+// unifyPageSizes is unify_kv_cache_spec_page_size (vllm/v1/core/kv_cache_planning.py:214-293@3b3ffc97) for the layers the
+// grouping reaches when their pages differ (get_kv_cache_groups :943-1033: not one spec, not one uniform type, not
 // block-outermost). As vLLM does, a layer of a smaller page whose page divides the largest takes the block size
 // block_size * (max_page / page), whatever its kind (full attention, sliding windows, the MLA kinds, the circular buffer).
 // Only when the page does not divide does vLLM differ by kind, and the port refuses by name: an MLA-kind layer (the
 // compressed latent and the indexer, MLAAttentionSpec) raises NotImplementedError in vLLM, which then tries the
-// full-allocation fallback (:400-406); any other attention layer is padded (page_size_padded, :396-399), which is not
+// full-allocation fallback (:280-290); any other attention layer is padded (page_size_padded, :278-279), which is not
 // modelled (inference-sim/inference-sim#2661). A Mamba layer is neither unified nor counted for the largest page (vLLM pads a smaller Mamba page and takes
 // it into the maximum; the port refuses a Mamba page unequal to the attention page, checkEqualPages, as before). engine is
 // the engine's block size, which a layer that states none has; without it the pages are not comparable and the layers
@@ -441,11 +445,11 @@ func unifyPageSizes(layers []Layer, engine int) ([]Layer, error) {
 		if maxPage%p != 0 {
 			if l.Spec == LayerMLA || l.Spec == LayerIndexer {
 				return nil, fmt.Errorf("kv: an MLA-kind layer's page of %d bytes does not divide the largest page, %d: vLLM raises "+
-					"NotImplementedError (unify_kv_cache_spec_page_size :400-406@4ba787ec: padding is only for non-MLA attention layers) "+
+					"NotImplementedError (unify_kv_cache_spec_page_size, vllm/v1/core/kv_cache_planning.py:280-290@3b3ffc97: padding is only for non-MLA attention layers) "+
 					"and tries the full-allocation fallback, which is not modelled", p, maxPage)
 			}
 			return nil, fmt.Errorf("kv: a layer's page of %d bytes does not divide the largest page, %d: vLLM pads it "+
-				"(page_size_padded, unify_kv_cache_spec_page_size :396-399@4ba787ec), which is not modelled (inference-sim/inference-sim#2661)", p, maxPage)
+				"(page_size_padded, unify_kv_cache_spec_page_size, vllm/v1/core/kv_cache_planning.py:278-279@3b3ffc97), which is not modelled (inference-sim/inference-sim#2661)", p, maxPage)
 		}
 		if l.BlockSize == 0 {
 			l.BlockSize = engine
@@ -501,7 +505,7 @@ func checkEqualPages(layers []Layer, blockSize int) error {
 	for _, l := range layers {
 		if l.Spec == LayerMamba && pageBytes(l) != attnPage {
 			return fmt.Errorf("kv: a Mamba layer's page of %d bytes beside attention pages of %d bytes: vLLM unifies "+
-				"them with unify_kv_cache_spec_page_size (vllm/v1/core/kv_cache_planning.py:346-408@4ba787ec), "+
+				"them with unify_kv_cache_spec_page_size (vllm/v1/core/kv_cache_planning.py:250-257@3b3ffc97), "+
 				"which is not modelled", pageBytes(l), attnPage)
 		}
 	}
@@ -541,9 +545,9 @@ func deepseek(layers []Layer) bool {
 	return false
 }
 
-// uniformType is whether every layer is one spec type: UniformTypeKVCacheSpecs.is_uniform_type
-// at one block size, where full attention takes its indexers and a sliding window only windows
-// of its own size (vllm/v1/kv_cache_interface.py:957-962@4ba787ec).
+// uniformType is whether every layer can share one block table (can_share_block_table,
+// vllm/v1/core/kv_cache_planning.py:141-150@3b3ffc97): one manager config and one block size,
+// where full attention takes its indexers and a sliding window only windows of its own size.
 func uniformType(layers []Layer) bool {
 	for _, l := range layers {
 		if groupOf(l) != groupOf(layers[0]) {

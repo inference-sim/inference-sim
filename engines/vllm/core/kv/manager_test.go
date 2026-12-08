@@ -100,9 +100,10 @@ func TestMultiModuleMTPKeepsExtraTokensBelowTheWindow(t *testing.T) {
 }
 
 // A model whose layers share one spec is one KV cache group, as get_kv_cache_groups gives it
-// (vllm/v1/core/kv_cache_planning.py:1139-1143@4ba787ec): vLLM's own call returns one
-// FullAttentionSpec group for two full-attention layers and one SlidingWindowSpec group for
-// two equal windows. Distinct specs stay one group each.
+// (vllm/v1/core/kv_cache_planning.py:967-971@3b3ffc97: layers whose manager config, block size and
+// DCP sharding agree share one block table, can_share_block_table :141-150): two full-attention
+// layers are one FullAttentionManager group, two equal windows one SlidingWindowManager group.
+// Distinct specs stay one group each.
 func TestUniformLayersAreOneGroup(t *testing.T) {
 	full, sw8, sw12 := Group{Kind: FullAttention}, Group{Kind: SlidingWindow, Window: 8}, Group{Kind: SlidingWindow, Window: 12}
 	for _, c := range []struct {
