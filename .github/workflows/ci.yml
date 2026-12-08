@@ -186,7 +186,7 @@ jobs:
         run: go build -v ./...
 
   test:
-    needs: changes
+    needs: [changes, gate]
     # Spelled out as GitHub derives a matrix job's name, because the names are main's required
     # checks: an entry whose packages moved keeps its old name (name_packages), byte for byte.
     name: test (${{ matrix.name }}, ${{ matrix.name_packages || matrix.packages }}, ${{ matrix.timeout }})
@@ -313,9 +313,11 @@ jobs:
         id: gate
         env:
           CHANGES: ${{ needs.changes.result }}
+          GATE: ${{ needs.gate.result }}
           ON: ${{ needs.changes.outputs[matrix.flag] }}
         run: |
           test "$CHANGES" = success || { echo "the change filter: $CHANGES"; exit 1; }
+          if [ "$GATE" != "success" ] && [ "$GATE" != "skipped" ]; then echo "gate $GATE, skipping heavy work"; echo "run=false" >> "$GITHUB_OUTPUT"; exit 0; fi
           echo "run=$ON" >> "$GITHUB_OUTPUT"
 
       - name: Checkout code
@@ -423,7 +425,7 @@ jobs:
   # alone, its five slowest tests fell in shard 3/4, which ran 7.8 to 10.3 min while the others
   # ran 4 to 7 (#2793). A large entry runs on the self-hosted scale set, as in the test job.
   test-shards:
-    needs: changes
+    needs: [changes, gate]
     name: test (${{ matrix.name }}, ${{ matrix.packages }}, ${{ matrix.timeout }})
     if: ${{ !cancelled() }}
     runs-on: ${{ (matrix.large && needs.changes.outputs.runner-large) || needs.changes.outputs.runner-small || 'ubuntu-latest' }}
@@ -449,9 +451,11 @@ jobs:
         id: gate
         env:
           CHANGES: ${{ needs.changes.result }}
+          GATE: ${{ needs.gate.result }}
           ON: ${{ needs.changes.outputs[matrix.flag] }}
         run: |
           test "$CHANGES" = success || { echo "the change filter: $CHANGES"; exit 1; }
+          if [ "$GATE" != "success" ] && [ "$GATE" != "skipped" ]; then echo "gate $GATE, skipping heavy work"; echo "run=false" >> "$GITHUB_OUTPUT"; exit 0; fi
           echo "run=$ON" >> "$GITHUB_OUTPUT"
 
       - name: Checkout code
@@ -529,7 +533,7 @@ jobs:
           if-no-files-found: ignore
 
   test-llmd-shards:
-    needs: changes
+    needs: [changes, gate]
     name: test (${{ matrix.name }}, ${{ matrix.packages }}, ${{ matrix.timeout }})
     if: ${{ !cancelled() }}
     runs-on: ${{ needs.changes.outputs.runner-small || 'ubuntu-latest' }}
@@ -547,9 +551,11 @@ jobs:
         id: gate
         env:
           CHANGES: ${{ needs.changes.result }}
+          GATE: ${{ needs.gate.result }}
           ON: ${{ needs.changes.outputs[matrix.flag] }}
         run: |
           test "$CHANGES" = success || { echo "the change filter: $CHANGES"; exit 1; }
+          if [ "$GATE" != "success" ] && [ "$GATE" != "skipped" ]; then echo "gate $GATE, skipping heavy work"; echo "run=false" >> "$GITHUB_OUTPUT"; exit 0; fi
           echo "run=$ON" >> "$GITHUB_OUTPUT"
 
       - name: Checkout code
@@ -838,6 +844,31 @@ jobs:
       - name: Rendered version strings
         run: go run ./internal/stack/cmd/versions-doc -check
 
+  # Gate stage (Option A, approved by mtoslalibu on #2905): cheap checks that fail fast on a
+  # stale file, so heavy jobs never start. The heavy jobs get `needs: [changes, gate]` and skip
+  # their steps when gate fails, but keep reporting via `if: !cancelled()` + step-level skip
+  # (ci.yml:61-64 pattern), so required checks stay satisfied. No ruleset change.
+  gate:
+    name: "gate"
+    needs: [changes, build, lint, stack]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Gate checks passed
+        env:
+          BUILD: ${{ needs.build.result }}
+          LINT: ${{ needs.lint.result }}
+          STACK: ${{ needs.stack.result }}
+          CHANGES: ${{ needs.changes.result }}
+        run: |
+          test "$CHANGES" = success || { echo "gate: changes $CHANGES"; exit 1; }
+          for job in BUILD LINT STACK; do
+            eval val=\$$job
+            case "$val" in success|skipped) ;; *) echo "gate: $job $val"; exit 1 ;; esac
+          done
+          echo "gate: all cheap checks passed"
+
   # The checks of the substrate/ directory that no Go test of the simulator runs (the substrate's own
   # Go tests run in the jobs above, which a substrate/ change always turns on). Ported from the
   # former blis-substrate repository's ci.yml (jobs contracts-checks, catalog, registry, ledger, mutants); each runs from
@@ -845,8 +876,8 @@ jobs:
   # hold a token or the ledger seed (ledger.yml, nightly-fetch-configs.yml, acceptance-refresh.yml)
   # and the sharded and gate workflows are not ported yet.
   substrate-checks:
-    needs: changes
-    if: ${{ needs.changes.outputs.substrate == 'true' }}
+    needs: [changes, gate]
+    if: ${{ !cancelled() && needs.changes.outputs.substrate == 'true' && needs.gate.result == 'success' }}
     runs-on: ${{ needs.changes.outputs.runner-small || 'ubuntu-latest' }}
     timeout-minutes: 20
     env:
@@ -898,8 +929,8 @@ jobs:
           python3 -I substrate/kernel/scripts/test_extract_aisimulate_e2e.py
 
   substrate-mutants:
-    needs: changes
-    if: ${{ needs.changes.outputs.substrate == 'true' }}
+    needs: [changes, gate]
+    if: ${{ !cancelled() && needs.changes.outputs.substrate == 'true' && needs.gate.result == 'success' }}
     runs-on: ${{ needs.changes.outputs.runner-small || 'ubuntu-latest' }}
     timeout-minutes: 40
     env:
@@ -918,8 +949,8 @@ jobs:
         run: go test -count=1 -v -run '^TestGuardedPropertiesKillTheirMutants$' ./substrate/kernel/
 
   substrate-catalog:
-    needs: changes
-    if: ${{ needs.changes.outputs.substrate == 'true' }}
+    needs: [changes, gate]
+    if: ${{ !cancelled() && needs.changes.outputs.substrate == 'true' && needs.gate.result == 'success' }}
     runs-on: ${{ needs.changes.outputs.runner-small || 'ubuntu-latest' }}
     timeout-minutes: 30
     env:
@@ -966,8 +997,8 @@ jobs:
   # The refit tool of the decision artifact (design 15.4): its tests hold it to the shipped writer's
   # models, to blis front's reading of a Result and to the analysis that defined certification.
   substrate-frontfit:
-    needs: changes
-    if: ${{ needs.changes.outputs.substrate == 'true' }}
+    needs: [changes, gate]
+    if: ${{ !cancelled() && needs.changes.outputs.substrate == 'true' && needs.gate.result == 'success' }}
     runs-on: ${{ needs.changes.outputs.runner-small || 'ubuntu-latest' }}
     timeout-minutes: 20
     steps:
@@ -990,8 +1021,8 @@ jobs:
         run: python -m pytest -q
 
   substrate-registry:
-    needs: changes
-    if: ${{ needs.changes.outputs.substrate == 'true' }}
+    needs: [changes, gate]
+    if: ${{ !cancelled() && needs.changes.outputs.substrate == 'true' && needs.gate.result == 'success' }}
     # Hosted: its tests run setup-python's Python with an empty environment, and only a hosted image
     # finds that Python's shared library without LD_LIBRARY_PATH (a scale-set pod fails them, 127).
     runs-on: ubuntu-latest
@@ -1061,9 +1092,9 @@ jobs:
   # packages are split by import path into parallel shards; the job named selected-deps, after the
   # shards, fails unless they ran every package once.
   selected-deps-shards:
-    needs: changes
+    needs: [changes, gate]
     name: selected-deps (${{ matrix.kind }} ${{ matrix.shard }}/${{ matrix.shards }})
-    if: ${{ needs.changes.outputs.selected == 'true' }}
+    if: ${{ !cancelled() && needs.changes.outputs.selected == 'true' && needs.gate.result == 'success' }}
     runs-on: ${{ needs.changes.outputs.runner-small || 'ubuntu-latest' }}
     timeout-minutes: 25
     env:
@@ -1294,8 +1325,8 @@ jobs:
   # repository; the old job names are in the pull request that ported them). One job, run when the
   # vllm group is on. Step paths are the ones the engine had as a repository root.
   vllm-checks:
-    needs: changes
-    if: ${{ needs.changes.outputs.vllm == 'true' }}
+    needs: [changes, gate]
+    if: ${{ !cancelled() && needs.changes.outputs.vllm == 'true' && needs.gate.result == 'success' }}
     runs-on: ${{ needs.changes.outputs.runner-small || 'ubuntu-latest' }}
     timeout-minutes: 40
     env:
@@ -1404,8 +1435,8 @@ jobs:
   # package added later cannot escape the race run. The legs run side by side.
   vllm-race:
     name: vllm-race (${{ matrix.name }})
-    needs: changes
-    if: ${{ needs.changes.outputs.vllm == 'true' }}
+    needs: [changes, gate]
+    if: ${{ !cancelled() && needs.changes.outputs.vllm == 'true' && needs.gate.result == 'success' }}
     runs-on: ${{ (matrix.large && needs.changes.outputs.runner-large) || needs.changes.outputs.runner-small || 'ubuntu-latest' }}
     timeout-minutes: 60
     strategy:
@@ -1529,8 +1560,8 @@ jobs:
   # compare. They need network access to the engine's repository and Hugging Face (config files
   # only), so they are reusable workflows run when the engine's group is on.
   oracle-vllm:
-    needs: changes
-    if: ${{ needs.changes.outputs.vllm == 'true' }}
+    needs: [changes, gate]
+    if: ${{ !cancelled() && needs.changes.outputs.vllm == 'true' && needs.gate.result == 'success' }}
     uses: ./.github/workflows/oracle-vllm.yml
     with:
       runner: ${{ needs.changes.outputs.runner-oracle }}
@@ -1538,8 +1569,8 @@ jobs:
       HF_TOKEN: ${{ secrets.HF_TOKEN }}
 
   oracle-sglang:
-    needs: changes
-    if: ${{ needs.changes.outputs.sglang == 'true' }}
+    needs: [changes, gate]
+    if: ${{ !cancelled() && needs.changes.outputs.sglang == 'true' && needs.gate.result == 'success' }}
     # Its oracle-run jobs go where the vLLM oracle's go (runner-oracle, 4 CPU / 16 GiB pods, the
     # size of a hosted runner), in the hosted layout, one case at a time; its other jobs stay
     # hosted. The lock's resolution check, which asks PyPI and took about 2 min of every job's setup
@@ -1554,7 +1585,7 @@ jobs:
   # succeeds when none failed or was cancelled and the change filter itself ran, so a skipped job
   # (its group off) is a success and a job skipped because the filter broke is not.
   required:
-    needs: [changes, build, test, test-shards, test-workload-cmd, test-kernelmodel, test-llmd-shards, test-llmd, lint, stack, substrate-checks, substrate-mutants, substrate-catalog, substrate-frontfit, substrate-registry, selected-deps-shards, selected-deps, actionlint, claude-md-size, ratchets, vllm-checks, vllm-race, vllm-race-vllmengine, oracle-vllm, oracle-sglang]
+    needs: [changes, build, test, test-shards, test-workload-cmd, test-kernelmodel, test-llmd-shards, test-llmd, lint, stack, gate, substrate-checks, substrate-mutants, substrate-catalog, substrate-frontfit, substrate-registry, selected-deps-shards, selected-deps, actionlint, claude-md-size, ratchets, vllm-checks, vllm-race, vllm-race-vllmengine, oracle-vllm, oracle-sglang]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
