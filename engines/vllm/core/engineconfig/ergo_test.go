@@ -70,7 +70,7 @@ func TestToolAndReasoningFlags(t *testing.T) {
 		t.Errorf("the recipe's flags: %v", err)
 	}
 	for src, want := range map[string]string{
-		"enable_auto_tool_choice: true":                    "requires tool_call_parser",
+		"enable_auto_tool_choice: true":                     "requires tool_call_parser",
 		"tool_call_parser: ergo\ntool_strict_level: strict": "not auto, function or parameter",
 	} {
 		if err := check(src); err == nil || !strings.Contains(err.Error(), want) {
