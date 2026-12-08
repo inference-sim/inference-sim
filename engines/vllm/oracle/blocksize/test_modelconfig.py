@@ -136,6 +136,17 @@ class ModelConfig(unittest.TestCase):
                 with self.assertRaises(mc.ConfigError):
                     mc.http_fetcher(url)
 
+    def test_http_fetcher_refused_redirect_is_a_config_error(self):
+        url = "https://huggingface.co/Owner/Model-1/resolve/abc/config.json"
+
+        class RedirectingOpener:
+            def open(self, req, timeout=None):
+                return mc.hf_fetch.HubRedirect().redirect_request(req, None, 302, "Found", {}, "https://example.com/x")
+
+        with self.assertRaises(mc.ConfigError) as cm:
+            mc.http_fetcher(url, opener=RedirectingOpener(), sleep=lambda _: None)
+        self.assertIn("example.com", str(cm.exception))
+
     def test_http_fetcher_retries_on_429_then_succeeds(self):
         url = "https://huggingface.co/Owner/Model-1/resolve/abc/config.json"
         sleeps: list[float] = []
@@ -211,6 +222,7 @@ class ModelConfig(unittest.TestCase):
     def test_http_fetcher_sends_token_when_set(self):
         url = "https://huggingface.co/Owner/Model-1/resolve/abc/config.json"
         seen: list[str | None] = []
+        reqs = []
 
         class FakeResp:
             def read(self, n=-1):
@@ -225,6 +237,7 @@ class ModelConfig(unittest.TestCase):
         class FakeOpener:
             def open(self, req, timeout=None):
                 seen.append(req.get_header("Authorization"))
+                reqs.append(req)
                 return FakeResp()
 
         old = os.environ.get("HF_TOKEN")
@@ -232,6 +245,8 @@ class ModelConfig(unittest.TestCase):
             os.environ["HF_TOKEN"] = "secret123"
             mc.http_fetcher(url, opener=FakeOpener(), sleep=lambda _: None)
             self.assertEqual(seen[-1], "Bearer secret123")
+            # Unredirected, so urllib never copies the token onto a redirect (oracle/hf_fetch.py).
+            self.assertNotIn("Authorization", reqs[-1].headers)
             os.environ.pop("HF_TOKEN", None)
             seen.clear()
             mc.http_fetcher(url, opener=FakeOpener(), sleep=lambda _: None)
