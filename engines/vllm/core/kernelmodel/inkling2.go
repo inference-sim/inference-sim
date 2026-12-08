@@ -62,21 +62,28 @@ func withInkling2ExpertParallel(in latencykernel.Inputs) latencykernel.Inputs {
 //     (head_size_v=0). Its page is far above the attention pages; unify_kv_cache_spec_page_size
 //     scales the attention blocks up to it, which kv.GroupLayers does;
 //   - the attention cache: a SlidingWindowSpec of sliding_window_size on a local layer, full
-//     attention on the others (Inkling2Attention.get_kv_cache_config, attention.py:318-324 and
-//     _kv_cache_layer_config, :112-130@3b3ffc97), in the cache dtype, which the layer accepts by
-//     the chip (inkling2CacheDType).
+//     attention on the others (_kv_cache_layer_config, attention.py:114-130@3b3ffc97), in the
+//     cache dtype (inkling2KVElemBytes); the conv state stays bf16 (sconv_swa_attn.py:175-204).
 //
 // A DSpark drafter's layers register after the target's: each is a plain Attention of the
 // target's cache config (Inkling2DraftSelfAttention, dspark.py:118-181), a sliding window on a
 // local layer and full attention on the other.
 func inkling2KVLayers(g *model.Graph, pool deployment.Pool, engine engineconfig.Engine, ds deepseekServing) ([]KVLayerRun, error) {
-	elem, err := inkling2CacheDType(ds.cacheDType, ds.family, engine.Speculative != nil && engine.Speculative.NumSpecTokens > 0)
+	elem, err := inkling2KVElemBytes(ds.cacheDType, ds.family, engine)
 	if err != nil {
 		return nil, err
 	}
 	if sp := engine.Speculative; sp != nil && sp.NumSpecTokens > 0 {
 		switch sp.KVCacheDType {
-		case "", "auto", "bfloat16":
+		case "auto", "bfloat16":
+		case "":
+			// The draft inherits the target's cache dtype (_DRAFT_VLLM_CONFIG_OVERRIDES,
+			// vllm/config/speculative.py:431-438@3b3ffc97); its plain FlashAttention layers
+			// (dspark.py:163-171) are mapped at the model dtype only.
+			if elem != 2 {
+				return nil, fmt.Errorf("cache dtype %q with a drafter: the draft inherits it (vllm/config/speculative.py:431-438@3b3ffc97), "+
+					"and this mapping sizes the draft's FlashAttention cache bf16 only", ds.cacheDType)
+			}
 		default:
 			return nil, fmt.Errorf("speculative kv_cache_dtype %q: the draft's cache is the model dtype's, and this mapping "+
 				"sizes it bf16 only", sp.KVCacheDType)
@@ -161,15 +168,13 @@ func inkling2KVLayers(g *model.Graph, pool deployment.Pool, engine engineconfig.
 	return runs, nil
 }
 
-// inkling2CacheDType is the element size of Inkling 2's attention cache under a cache dtype on a
-// chip of a compute-capability major family, or vLLM's refusal. Inkling2Attention accepts auto and
-// bfloat16 everywhere, adds float16, fp8 and fp8_e4m3 on the SM12x family and fp8 and fp8_e4m3
-// below SM90, and refuses float16 beside speculative decoding
-// (vllm/models/inkling2/nvidia/attention.py:293-303@3b3ffc97; the SM12x list, the float16 refusal
-// and the cache-dtype spec came in vLLM commit ab18334a4f, the SM8x list in 43b5a7585b). The cache
-// is then kv_cache_dtype_str_to_dtype of that dtype (:112-130): one byte under fp8, two otherwise. An unknown family (0) keeps auto and bfloat16
-// alone, since which list vLLM builds is not known.
-func inkling2CacheDType(dtype string, family int, speculative bool) (int, error) {
+// inkling2KVElemBytes is the element size of Inkling 2's attention caches for the cache dtype that
+// runs on a chip of the given compute-capability major. Inkling2Attention accepts auto and bfloat16
+// everywhere, adds float16, fp8 and fp8_e4m3 on the SM12x family and fp8 and fp8_e4m3 below SM90,
+// and refuses float16 with speculative decoding (vllm/models/inkling2/nvidia/attention.py:293-303
+// @3b3ffc97; ab18334a4f, 43b5a7585b). The cache is an AttentionSpec of that dtype
+// (_kv_cache_layer_config, attention.py:114-130), so fp8 halves its page.
+func inkling2KVElemBytes(cacheDType string, family int, engine engineconfig.Engine) (int, error) {
 	supported := []string{"auto", "bfloat16"}
 	switch {
 	case family == 12:
@@ -177,18 +182,19 @@ func inkling2CacheDType(dtype string, family int, speculative bool) (int, error)
 	case family > 0 && family < 9:
 		supported = append(supported, "fp8", "fp8_e4m3")
 	}
-	if dtype == "" {
-		dtype = "auto"
+	d := cacheDType
+	if d == "" {
+		d = "auto"
 	}
-	if !slices.Contains(supported, dtype) {
-		return 0, fmt.Errorf("cache dtype %q on compute capability %d.x: Inkling2 KV cache dtype must be one of %q "+
-			"(vllm/models/inkling2/nvidia/attention.py:293-300@3b3ffc97)", dtype, family, supported)
+	if !slices.Contains(supported, d) {
+		return 0, fmt.Errorf("cache dtype %q: Inkling 2's KV cache dtype must be one of %v on compute capability %d.x "+
+			"(vllm/models/inkling2/nvidia/attention.py:293-300@3b3ffc97)", cacheDType, supported, family)
 	}
-	if dtype == "float16" && speculative {
-		return 0, fmt.Errorf("cache dtype float16: Inkling2 FP16 KV requires speculative decoding disabled " +
+	if d == "float16" && engine.Speculative != nil {
+		return 0, fmt.Errorf("cache dtype float16: Inkling 2's FP16 KV requires speculative decoding disabled " +
 			"(vllm/models/inkling2/nvidia/attention.py:302-303@3b3ffc97)")
 	}
-	if dtype == "fp8" || dtype == "fp8_e4m3" {
+	if d == "fp8" || d == "fp8_e4m3" {
 		return 1, nil
 	}
 	return 2, nil

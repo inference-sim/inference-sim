@@ -473,6 +473,7 @@ func fromDecoded(in latencykernel.Inputs, engine engineconfig.Engine, data *load
 	// A KV connector is the deployment's P/D transfer or its offload tiers.
 	if err := checkQwen4Exp(qsaSettings{Arch: architectureOf(in.Model), TP: pool.Parallel.TP, PP: pool.Parallel.PP,
 		DCP: pool.Parallel.DCP, PCP: pool.Parallel.PCP, BlockSize: engine.BlockSize, CacheDType: engine.CacheDType,
+		IndexerKVDType: engine.IndexerKVDType, Capability: in.Chip.ComputeCapability,
 		KVConnector: in.Deployment.PoolPDTransfer(in.PoolIndex) != nil || in.Deployment.PoolOffload(in.PoolIndex) != nil}); err != nil {
 		return nil, fmt.Errorf("%s pool: %w", pool.Role, err)
 	}

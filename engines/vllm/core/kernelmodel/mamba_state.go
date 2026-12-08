@@ -298,7 +298,7 @@ func planMamba(g *model.Graph, e engineconfig.Engine, env mambaEnv) (*mambaPlan,
 	}
 	hb, err := vllm.AlignHybridBlockSize(vllm.HybridBlockInput{
 		Block: block, AttnPage1Token: attn.page1Token, MambaPage: page,
-		KernelBlockMin: attn.kernelMin, BackendBlockLCM: attn.kernelMin, MLA: attn.mla,
+		KernelBlockMin: attn.kernelMin, BackendBlockLCM: int(lcm64(int64(attn.kernelMin), int64(max(attn.indexerAlign, 1)))), MLA: attn.mla,
 		MambaCacheMode: mode, MambaBlockSize: mambaBlock, Packed: packed,
 	})
 	if err != nil {
@@ -407,8 +407,12 @@ func stateDTypes(n model.Node, e engineconfig.Engine, modelBytes int) (conv, ssm
 }
 
 // stateElems is the elements of the conv state and of the temporal state one rank holds for one
-// layer, from the shape calculators (vllm/model_executor/layers/mamba/mamba_utils.py:166-337@3b3ffc97), in the "SD" layout whose
-// element count the layout does not change. numSpec widens the conv state's window.
+// layer, from the shape calculators (mamba_utils.py:183-337@3b3ffc97), in the "SD" layout whose
+// element count the layout does not change. numSpec widens the conv state's window. The ReplaySSM
+// rings and trackers (append_replayssm_ring, mamba_utils.py:82-98,213-254@3b3ffc97, and the rings
+// gated_delta_net_state_shape adds at :302-311) are appended only under use_replayssm, false by
+// default (vllm/config/cache.py:330@3b3ffc97) and refused where the engine block is read, so a
+// page holds the conv and temporal states alone.
 func stateElems(n model.Node, tp, numSpec int) (conv, ssm int64, err error) {
 	tp = max(tp, 1)
 	if n.RecurrentKind == model.RecurrentShortConv {
@@ -478,8 +482,7 @@ func stateElems(n model.Node, tp, numSpec int) (conv, ssm int64, err error) {
 		// The conv state spans q, k and v: intermediate_size is its whole width, 2 x
 		// num_k_heads x head_k_dim + num_v_heads x head_v_dim, and the temporal state is
 		// (num_v_heads, head_v_dim, head_k_dim) with n_heads the value heads and state_size both
-		// head dimensions (gated_delta_net_state_shape without ReplaySSM rings, which use_replayssm off
-		// leaves out: mamba_utils.py:279-311@3b3ffc97, vllm/config/cache.py:330@3b3ffc97).
+		// head dimensions (gated_delta_net_state_shape, mamba_utils.py:280-303@3b3ffc97).
 		if err := need("intermediate_size", n.IntermediateSize); err != nil {
 			return 0, 0, err
 		}
@@ -535,6 +538,10 @@ type attentionFacts struct {
 	// triton_attn.py:345-346@3b3ffc97).
 	page1Token int64
 	kernelMin  int
+	// indexerAlign is the least common multiple of the smallest kernel blocks of the attention
+	// backends that hold no page of the model's attention, 1 when there are none: a QSA
+	// indexer's (qsaIndexerBlockAlignment). It joins the backend LCM.
+	indexerAlign int
 }
 
 // attentionOf reads the model-level attention geometry _align_hybrid_block_size uses
@@ -542,10 +549,14 @@ type attentionFacts struct {
 // the target's and its drafter's attention nodes, and refuses a model whose attention it cannot
 // reduce to one.
 func attentionOf(g *model.Graph, e engineconfig.Engine, tp int) (attentionFacts, error) {
-	var out attentionFacts
+	out := attentionFacts{indexerAlign: 1}
 	var shape [3]int
 	var err error
 	packedKinds := packedDSAKinds(g)
+	numSpec := 0
+	if e.Speculative != nil {
+		numSpec = e.Speculative.NumSpecTokens
+	}
 	visit := func(id string, n model.Node) {
 		if n.Op != model.OpAttention || err != nil {
 			return
@@ -560,6 +571,9 @@ func attentionOf(g *model.Graph, e engineconfig.Engine, tp int) (attentionFacts,
 		// K and V like a grouped-query layer's (qwen4_exp/nvidia/qsa.py:980-995@3b3ffc97).
 		qsa := n.AttentionKind == sparseGQA
 		if qsa && !n.ReadsEngineKV() {
+			if n.CompressRatio > 0 {
+				out.indexerAlign = int(lcm64(int64(out.indexerAlign), int64(qsaIndexerBlockAlignment(n.CompressRatio, numSpec))))
+			}
 			return
 		}
 		// GLM-5.3-Flash's sparse-MLA layer is an MLAAttentionSpec of its main latent

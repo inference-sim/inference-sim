@@ -43,7 +43,7 @@ type RequestLimits struct {
 
 // MaxRequestBlocks is the pool blocks one request of limits.MaxModelLen tokens takes at most,
 // over the layers' KV cache groups: _max_memory_usage_bytes_from_groups over the pool's bytes
-// per block (kv_cache_utils.py:2337-2366@5df63a72). Every group claims its own blocks from the
+// per block (kv_cache_planning.py:1085-1110@3b3ffc97). Every group claims its own blocks from the
 // one pool, so a request's blocks are the sum over groups of what its spec holds, in pages:
 //
 //   - full attention (and MLA, and an indexer): every token, cdiv(max_model_len, block_size);
@@ -166,11 +166,11 @@ func EstimateMaxModelLen(layers []Layer, o GroupOptions, blockSize int, limits R
 }
 
 // CheckEnoughKVCacheMemory is vLLM's start-up check that a rank's KV cache holds one request of
-// max_model_len tokens (get_kv_cache_configs, kv_cache_utils.py:2627-2646@5df63a72, calling
-// _check_enough_kv_cache_memory, :1003-1040): the pool less the null block BlockPool holds back
+// max_model_len tokens (get_kv_cache_configs, kv_cache_planning.py:1426-1447@3b3ffc97, calling
+// _check_enough_kv_cache_memory, :99-138): the pool less the null block BlockPool holds back
 // must take MaxRequestBlocks. In whole blocks of the pool, needed = bytes_per_block x blocks <=
 // available - bytes_per_block is blocks <= num_blocks - 1, where num_blocks =
-// available // bytes_per_block (get_kv_cache_config_from_groups, :1622-1628).
+// available // bytes_per_block (get_kv_cache_configs, :1456-1461).
 //
 // numBlocks is the rank's pool. bytesPerBlock is the pool's bytes per block (PoolBytesPerBlock)
 // when the caller knows the pool's bytes, which gives vLLM's message in GiB; 0 states the
@@ -180,7 +180,7 @@ func CheckEnoughKVCacheMemory(layers []Layer, o GroupOptions, blockSize int, lim
 	usable := numBlocks - 1
 	if usable <= 0 {
 		return fmt.Errorf("kv: No available memory for the cache blocks. Try increasing `gpu_memory_utilization` " +
-			"when initializing the engine (vllm/v1/core/kv_cache_utils.py:1009-1017@5df63a72)")
+			"when initializing the engine (vllm/v1/core/kv_cache_planning.py:92-96, 106-111@3b3ffc97)")
 	}
 	need, err := MaxRequestBlocks(layers, o, blockSize, limits)
 	if err != nil {

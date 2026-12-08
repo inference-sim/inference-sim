@@ -17,9 +17,13 @@ type HybridBlockInput struct {
 	// size every attention backend accepts (update_block_size_for_backend phase 1,
 	// interface.py:818-830@3b3ffc97).
 	Block int
-	// AttnPage1Token is the attention page of one token on a rank: an AttentionSpec (or, for
-	// an MLA model, MLAAttentionSpec) of block_size 1 as the backend customizes it
-	// (interface.py:1018-1139@3b3ffc97), in bytes.
+	// AttnPage1Token is the attention page of one token on a rank: an AttentionSpec (or, for an
+	// MLA model, MLAAttentionSpec) of block_size 1 after the first backend's customize_spec
+	// (interface.py:1020-1124@3b3ffc97; vLLM 43c7ceb404 applies it to the MLA page too), in bytes.
+	// For the cache dtypes the caller sizes (auto, float16, bfloat16, fp8) no CUDA backend's
+	// customize_spec changes the page: MLACommonBackend adds a scale pair only for per-token-head
+	// modes (mla_attention.py:1999-2012@3b3ffc97), and the sparse MLA backends set block_stride_alignment
+	// (sparse_utils.py:60-63), which page_size_bytes does not read (kv_cache_interface.py:246-253).
 	AttnPage1Token int64
 	// MambaPage is the Mamba page, MambaSpec(block_size=-1).page_size_bytes: the state tensors'
 	// bytes (interface.py:1137-1153@3b3ffc97). Zero returns the input unchanged (:1154-1155).

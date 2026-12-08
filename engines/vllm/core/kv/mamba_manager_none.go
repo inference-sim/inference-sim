@@ -39,10 +39,12 @@ func (g *group) slotBlocks(numTokens int) int {
 
 // CheckGroups refuses the groups a manager cannot run for the cache setting: a Mamba group whose
 // mamba_cache_mode is not "none" or "align", and a Mamba group in mode "none" under prefix
-// caching. vLLM cannot reach the second:
-// MambaModelConfig.verify_and_update_config turns "none" into "align" when prefix caching is on
-// and sets "none" when it is off (vllm/model_executor/models/config.py:672-706@5df63a72). The
-// mode "none" caches nothing, so this port, which models the cached-state lookup only for
+// caching. vLLM cannot reach the second: it has no mamba_cache_mode (removed by vLLM 9a4930a797),
+// and a Mamba group runs with prefix caching exactly when cache_config.enable_prefix_caching is set
+// (MambaMixerBase.get_kv_cache_config, vllm/model_executor/layers/mamba/abstract.py:103-111@3b3ffc97);
+// MambaModelConfig sets mamba_block_size to block_size with it and to max_model_len without
+// (vllm/model_executor/models/config.py:1361-1368@3b3ffc97). "none" is BLIS's name for prefix
+// caching off, "align" for on. The mode "none" caches nothing, so this port, which models the cached-state lookup only for
 // "align", refuses the pair by name.
 func CheckGroups(groups []Group, enableCaching bool) error {
 	for i, g := range groups {
@@ -54,8 +56,8 @@ func CheckGroups(groups []Group, enableCaching bool) error {
 		case "none":
 			if enableCaching {
 				return fmt.Errorf("kv: KV cache group %d is a Mamba group in mamba_cache_mode \"none\" with prefix caching on: "+
-					"vLLM sets the mode to \"align\" when prefix caching is on, so this setting is unreachable "+
-					"(vllm/model_executor/models/config.py:672-706@5df63a72)", i)
+					"vLLM manages a Mamba group with prefix caching whenever prefix caching is on, so this setting is unreachable "+
+					"(vllm/model_executor/layers/mamba/abstract.py:103-111@3b3ffc97)", i)
 			}
 		default:
 			return fmt.Errorf("kv: KV cache group %d has mamba_cache_mode %q, which is not modelled: only \"none\" and \"align\" are", i, mode)
