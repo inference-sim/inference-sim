@@ -33,7 +33,7 @@ func TestSkipSlidingWindowKVIsVLLMsMixedPage(t *testing.T) {
 		all = append(all, runs...)
 	}
 	eng := engineconfig.Engine{CacheDType: "fp8", KVCacheDTypeSkipLayers: []string{"sliding_window"}, BlockSize: 64}
-	got, err := skipSlidingWindowKV(g, eng, all)
+	got, err := skipSlidingWindowKV(g, eng, all, 10, 4)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,14 +76,64 @@ func TestSkipSlidingWindowKVIsVLLMsMixedPage(t *testing.T) {
 		}
 	}
 	// A drafter's window layer keeps the engine block at BF16.
-	dr, err := skipSlidingWindowKV(g, eng, []KVLayerRun{{Count: 5, Spec: "sliding_window", SlidingWindow: 32768, NumKVHeads: 2, HeadSize: 128, Draft: true}})
+	dr, err := skipSlidingWindowKV(g, eng, []KVLayerRun{{Count: 5, Spec: "sliding_window", SlidingWindow: 32768, NumKVHeads: 2, HeadSize: 128, Draft: true}}, 10, 4)
 	if err != nil || dr[0].ElemBytes != 2 || dr[0].BlockSize != 0 {
 		t.Errorf("drafter window layer: %+v, %v", dr, err)
 	}
 	// No skip list, or an unquantized cache: the runs are the ones given.
 	for _, e := range []engineconfig.Engine{{CacheDType: "fp8", BlockSize: 64}, {KVCacheDTypeSkipLayers: []string{"sliding_window"}, BlockSize: 64}} {
-		if out, _ := skipSlidingWindowKV(g, e, runs); out[0].ElemBytes != 0 || out[0].BlockSize != 0 {
+		if out, _ := skipSlidingWindowKV(g, e, runs, 10, 4); out[0].ElemBytes != 0 || out[0].BlockSize != 0 {
 			t.Errorf("%+v: the runs changed: %+v", e, out)
+		}
+	}
+}
+
+// The window layer's block is the largest kernel block of its backend within the shared page
+// (_largest_kernel_block_within, model_executor/layers/attention/attention.py:106-157, 676-721@3b3ffc97).
+// At block 256 that page holds 128 BF16 tokens: FlashAttention offers every multiple of 16
+// (flash_attn.py:473-480) and FlashInfer with large pages 128 (flashinfer.py:678-700), so the window
+// block is 128; FlashInfer without large pages (use_trtllm_attention false, or off SM100) offers 64 at
+// most, and vLLM pads a 64-token window page to the shared page, which is refused, not priced at 128.
+// At block 64 every backend agrees on 32. An unstated backend is refused only where they differ.
+func TestSkipSlidingWindowBlockIsTheBackendsKernelBlock(t *testing.T) {
+	d, err := DefaultData()
+	if err != nil {
+		t.Fatal(err)
+	}
+	g, err := d.Model("ergo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	runs := []KVLayerRun{{Count: 3, Spec: "sliding_window", SlidingWindow: 512, NumKVHeads: 2, HeadSize: 128},
+		{Count: 1, Spec: "full", NumKVHeads: 2, HeadSize: 128}}
+	off := false
+	for _, c := range []struct {
+		name    string
+		backend string
+		trtllm  *bool
+		family  int
+		block   int
+		want    int // the window block; 0 refused
+	}{
+		{"flashinfer, large pages", "FLASHINFER", nil, 10, 256, 128},
+		{"flashinfer, use_trtllm_attention false", "FLASHINFER", &off, 10, 256, 0},
+		{"flashinfer on sm90", "FLASHINFER", nil, 9, 256, 0},
+		{"flash_attn on sm90", "FLASH_ATTN", nil, 9, 256, 128},
+		{"unstated on sm100", "", nil, 10, 256, 128},
+		{"unstated on sm90", "", nil, 9, 256, 0},
+		{"flashinfer, use_trtllm_attention false, block 64", "FLASHINFER", &off, 10, 64, 32},
+		{"unstated on sm90, block 128", "", nil, 9, 128, 64},
+	} {
+		eng := engineconfig.Engine{CacheDType: "fp8", KVCacheDTypeSkipLayers: []string{"sliding_window"}, BlockSize: c.block,
+			AttentionBackend: c.backend, UseTRTLLMAttention: c.trtllm}
+		got, err := skipSlidingWindowKV(g, eng, runs, c.family, 4)
+		switch {
+		case c.want == 0 && err == nil:
+			t.Errorf("%s: window block %d, want refused (vLLM pads the window page)", c.name, got[0].BlockSize)
+		case c.want != 0 && err != nil:
+			t.Errorf("%s: %v", c.name, err)
+		case c.want != 0 && got[0].BlockSize != c.want:
+			t.Errorf("%s: window block %d, want %d", c.name, got[0].BlockSize, c.want)
 		}
 	}
 }
