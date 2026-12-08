@@ -357,6 +357,27 @@
      0.8
     ],
     "why": "the logged-figure test states 0.8 on DeepSeek-V4.1-Flash at tp 8 and reproduces vLLM's per-request token capacity from vLLM's logged 61.18 GiB; the sweep test raises the value between 0.75 and 0.95 and finds the pool never smaller"
+   },
+   {
+    "trace": "core/kernelmodel/engine_settings_test.go",
+    "values": [
+     0.85,
+     0.92,
+     0.99
+    ],
+    "why": "the tests state 0.92 with the extensible KV cache off and find vLLM's estimate rule, and 0.85 and 0.99 with it on and find measure_kv_cache_bytes's pool"
+   }
+  ]
+ },
+ "enable_extensible_kv_cache": {
+  "stated": [
+   {
+    "trace": "core/kernelmodel/engine_settings_test.go",
+    "values": [
+     false,
+     true
+    ],
+    "why": "the tests state false and find the 0.92 default and vLLM's estimate-sized pool, and true beside kv_cache_memory_bytes and find vLLM's refusal; unstated they find 1.0 and the measured pool"
    }
   ]
  },

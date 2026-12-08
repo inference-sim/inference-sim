@@ -9,13 +9,14 @@ import (
 	"github.com/inference-sim/inference-sim/engines/vllm/core/kv"
 )
 
-// n-gram speculation drafts from the prompt on the CPU and is not an EAGLE-family method
-// (SpeculativeConfig.use_eagle is false for it, vllm/config/speculative.py:1944-1948@5df63a72), so
-// the scheduler keeps the last cached block that EAGLE drops, reserves no KV lookahead and no
-// prefill lookahead, and adds no draft slots (vllm/config/vllm.py:625-665@5df63a72;
-// speculative.py:1895-1926). The tier-2 scenarios spec-ngram and spec-ngram-prefix-hit show the
-// same against vLLM's own Scheduler; this checks the numbers they rest on, beside the EAGLE
-// family's, so a method table that sorted ngram with the EAGLE methods fails here.
+// n-gram speculation drafts from the prompt and does not use the target's hidden states: its
+// speculator config keeps SpeculatorConfig's defaults (NgramSpeculatorConfig,
+// vllm/v1/worker/gpu/spec_decode/ngram/config.py:11-16@3b3ffc97), so it reserves no KV lookahead,
+// no prefill lookahead and no hash lookahead, and adds no draft slots
+// (speculator_config.py:140-169@3b3ffc97). The tier-2 scenarios spec-ngram and
+// spec-ngram-prefix-hit show the same against vLLM's own Scheduler; this checks the numbers they
+// rest on, beside the EAGLE family's, so a method table that sorted ngram with the EAGLE methods
+// fails here.
 func TestNgramResolvesNoLookaheadAndKeepsTheLastBlock(t *testing.T) {
 	got := ResolveSpec(SpecOptions{Method: "ngram", NumTokens: 3})
 	if want := (Spec{NumTokens: 3}); got != want {

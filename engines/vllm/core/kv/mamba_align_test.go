@@ -9,7 +9,7 @@ import (
 )
 
 // The tests drive mambaAlign through the sequence vLLM's allocate_slots runs for one Mamba
-// "align" group (vllm/v1/core/kv_cache_manager.py:353-617@5df63a72), and compare block tables
+// "align" group (vllm/v1/core/kv_cache_manager.py:408-705@3b3ffc97), and compare block tables
 // with what the Python methods give when read line by line; each test cites the lines. Block
 // size is 4 tokens, so a table reads at a glance. A table is shown as one letter a block:
 // n is the null block, h a block that holds a cached hash, b a block with none.

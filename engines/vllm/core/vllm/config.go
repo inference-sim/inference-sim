@@ -538,7 +538,7 @@ func resolve(c Config) (settings, error) {
 	// The engine's block size is passed: layers of unequal pages are unified against it (kv.unifyPageSizes).
 	dflash := DFlashManager(method, spec, queue)
 	groups, err := KVGroupsWith(c.KVLayers, kv.GroupOptions{DisableHybrid: e.DisableHybridKVCacheManager != nil && *e.DisableHybridKVCacheManager,
-		TagDraftGroups: TagsDraftGroups(method), BlockSize: blockSize, DFlash: dflash})
+		BlockSize: blockSize, DFlash: dflash})
 	if err != nil {
 		return settings{}, err
 	}

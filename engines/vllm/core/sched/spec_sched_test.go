@@ -4,19 +4,21 @@
 
 package sched
 
-import "testing"
+import (
+	"fmt"
+	"testing"
+)
 
 // A Mamba align prompt whose block hashes cover the drafter's lookahead stops its chunk where
 // the checkpoint leaves those tokens uncomputed: get_reusable_prefix_length leaves
-// max(1, num_hash_lookahead_tokens) tokens (vllm/v1/kv_cache_interface.py:709-719@3b3ffc97),
-// where v0.32.0 left one whatever the lookahead.
+// max(1, num_hash_lookahead_tokens) tokens (vllm/v1/kv_cache_interface.py:709-719@3b3ffc97).
 func TestMambaSplitLeavesTheHashLookaheadUncomputed(t *testing.T) {
 	for _, c := range []struct {
 		name      string
 		lookahead int
 		want      int
 	}{
-		// 98 tokens, block 16: (98 - 3) // 16 * 16 = 80. v0.32.0's (98 - 1) // 16 * 16 is 96.
+		// 98 tokens, block 16: (98 - 3) // 16 * 16 = 80. Leaving one token would give 96.
 		{"multi-module MTP, lookahead 3", 3, 80},
 		// A lookahead of 1 leaves one token, as no lookahead does.
 		{"EAGLE, lookahead 1", 1, 96},
@@ -36,8 +38,9 @@ func TestMambaSplitLeavesTheHashLookaheadUncomputed(t *testing.T) {
 
 // DFlash and DSpark lower max_num_active_seqs to max_num_batched_tokens // num_lookahead_tokens,
 // so every running request's draft pass fits in the batch (VllmConfig._set_max_num_scheduled_tokens,
-// vllm/config/vllm.py:2377-2396@4ba787ec). DSpark K=3 has a lookahead of 3; a budget of 12 runs
-// at most 4 requests, though 8 one-token prompts fit in it. v0.32.0 admitted all 8.
+// vllm/config/vllm.py:2565-2585@3b3ffc97; max_num_draft_seqs,
+// vllm/v1/worker/gpu/spec_decode/dflash/config.py:113-116@3b3ffc97). DSpark K=3 has a lookahead of
+// 3; a budget of 12 runs at most 4 requests, though 8 one-token prompts fit in it.
 func TestDSparkCapsActiveRequestsAtItsDraftPass(t *testing.T) {
 	for _, c := range []struct {
 		method string
@@ -67,8 +70,7 @@ func TestDSparkCapsActiveRequestsAtItsDraftPass(t *testing.T) {
 }
 
 // The budget must exceed num_lookahead_tokens (vllm/config/vllm.py:2557-2563@3b3ffc97). EAGLE-3
-// with K=3 takes no draft slots but writes 3 lookahead slots, so a budget of 3 is refused;
-// v0.32.0 compared the draft slots (0) and started it.
+// with K=3 takes no draft slots but writes 3 lookahead slots, so a budget of 3 is refused.
 func TestABudgetNoLargerThanTheLookaheadIsRefused(t *testing.T) {
 	cfg := Config{MaxNumSeqs: 4, MaxNumBatchedTokens: 3, BlockSize: 4, NumBlocks: 16, MaxModelLen: 32,
 		Spec: ResolveSpec(SpecOptions{Method: "eagle3", NumTokens: 3})}
@@ -81,11 +83,10 @@ func TestABudgetNoLargerThanTheLookaheadIsRefused(t *testing.T) {
 	}
 }
 
-// skip_drafts (Scheduler._drafts_unused, vllm/v1/core/sched/scheduler.py:502-544, 731-734,
-// 1005-1007, 1575-1577 and 1748@4ba787ec): on the V2 runner, a drafter with its own forward pass
-// proposes nothing after a step in which no scheduled request can use the drafts. A non-final
-// prefill chunk samples nothing; a step that samples a request's last output token ends it.
-// v0.32.0 had no such field, and its runner always drafted.
+// skip_drafts (Scheduler._drafts_unused, vllm/v1/core/sched/scheduler.py:547-588, 787-789,
+// 1043-1045, 1702-1704 and 1892@3b3ffc97): a drafter with its own forward pass proposes nothing
+// after a step in which no scheduled request can use the drafts. A non-final prefill chunk
+// samples nothing; a step that samples a request's last output token ends it.
 func TestSkipDraftsWhenNoScheduledRequestCanUseThem(t *testing.T) {
 	newSched := func(t *testing.T, method string, v2 bool) *Scheduler {
 		t.Helper()
@@ -138,21 +139,97 @@ func TestSkipDraftsWhenNoScheduledRequestCanUseThem(t *testing.T) {
 			t.Fatalf("scheduled %v with skip_drafts %t; want both, drafts kept for b", out.Scheduled, out.SkipDrafts)
 		}
 	})
+	// can_skip_drafts is num_lookahead_tokens > 0 (:367-370@3b3ffc97), whatever the runner flag:
+	// vLLM has only the V2 runner.
 	for _, c := range []struct {
 		name, method string
 		v2           bool
+		skips        bool
 	}{
-		{"the V1 runner", "eagle3", false},
-		{"a drafter without its own pass (ngram)", "ngram", true},
+		{"eagle3 with the runner flag off", "eagle3", false, true},
+		{"a drafter without its own pass (ngram)", "ngram", true, false},
 	} {
-		t.Run(c.name+" never skips", func(t *testing.T) {
+		t.Run(c.name, func(t *testing.T) {
 			s := newSched(t, c.method, c.v2)
 			if err := s.Add(&Request{ID: "a", Prompt: prompt(12), MaxTokens: 4, EOS: eosToken}); err != nil {
 				t.Fatal(err)
 			}
-			if out := s.Schedule(); out.SkipDrafts {
-				t.Fatalf("%s set skip_drafts on a non-final chunk; can_skip_drafts is false", c.name)
+			if out := s.Schedule(); out.SkipDrafts != c.skips {
+				t.Fatalf("%s: skip_drafts %t on a non-final chunk, want %t", c.name, out.SkipDrafts, c.skips)
 			}
 		})
+	}
+}
+
+// _drafts_unused and _needs_no_more_steps count every in-flight step that samples, one output
+// token each even if every draft is rejected (_min_in_flight_output_tokens,
+// vllm/v1/core/sched/scheduler.py:590-595@3b3ffc97; num_output_placeholder_steps,
+// async_scheduler.py:48@3b3ffc97). A 4-token prompt with max_tokens 3 is scheduled three times
+// with no output back: after the prefill and one decode are in flight, the third step samples
+// the last token, so its drafts go unused. Counting one in-flight step would keep them.
+func TestDraftsUnusedCountsEveryInFlightStep(t *testing.T) {
+	s, err := New(Config{MaxNumSeqs: 4, MaxNumBatchedTokens: 64, BlockSize: 4, NumBlocks: 64,
+		MaxModelLen: 64, Async: true, MaxConcurrentBatches: 3, UseV2ModelRunner: true,
+		Spec: ResolveSpec(SpecOptions{Method: "eagle3", NumTokens: 2})})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Add(&Request{ID: "a", Prompt: []int64{1, 2, 3, 4}, MaxTokens: 3, EOS: eosToken}); err != nil {
+		t.Fatal(err)
+	}
+	want := []bool{false, false, true}
+	for step, skip := range want {
+		out := s.Schedule()
+		if out.Scheduled["a"] == 0 {
+			t.Fatalf("step %d did not schedule a: %v", step+1, out.Scheduled)
+		}
+		if out.SkipDrafts != skip {
+			t.Fatalf("step %d: skip_drafts %t, want %t (in-flight steps %d)", step+1, out.SkipDrafts, skip,
+				s.requests["a"].placeholderSteps)
+		}
+	}
+}
+
+// parallel_drafting changes no number the scheduler reads: vLLM refuses it true for a method that
+// does not draft in parallel and otherwise ignores it (vllm/config/speculative.py:2026-2035@3b3ffc97),
+// and max_num_new_slots_for_drafting is 1 for the draft model and 0 for every other speculator
+// (speculator_config.py:166-169, standalone_ar/config.py:24-27@3b3ffc97).
+func TestParallelDraftingChangesNoResolvedNumber(t *testing.T) {
+	for _, m := range []string{"eagle", "eagle3", "mtp", "draft_model", "dflash", "dspark", "ngram"} {
+		base := ResolveSpec(SpecOptions{Method: m, NumTokens: 3, NextnPredictLayers: 1})
+		if got := ResolveSpec(SpecOptions{Method: m, NumTokens: 3, NextnPredictLayers: 1, ParallelDrafting: true}); got != base {
+			t.Errorf("%s K=3: parallel_drafting gives %+v, without it %+v", m, got, base)
+		}
+		want := 0
+		if m == "draft_model" {
+			want = 1
+		}
+		if base.DraftSlots != want {
+			t.Errorf("%s K=3: %d draft slots, want %d", m, base.DraftSlots, want)
+		}
+	}
+}
+
+// DFlash and DSpark reserve num_query_tokens, K plus a bonus query unless the drafter samples from
+// the anchor (dflash/config.py:104-111@3b3ffc97). sample_from_anchor defaults to false for DFlash
+// (dflash/config.py:72-102@3b3ffc97) and to true for DSpark (dspark/config.py:200-205@3b3ffc97);
+// anchor-first DFlash is vLLM commit e2052f5c7a (vLLM PR 68827).
+func TestSampleFromAnchorDropsTheBonusQuery(t *testing.T) {
+	yes, no := true, false
+	for _, c := range []struct {
+		method string
+		anchor *bool
+		want   int
+	}{
+		{"dflash", nil, 4}, {"dflash", &no, 4}, {"dflash", &yes, 3},
+		{"dspark", nil, 3}, {"dspark", &yes, 3}, {"dspark", &no, 4},
+	} {
+		if got := ResolveSpec(SpecOptions{Method: c.method, NumTokens: 3, SampleFromAnchor: c.anchor}).Lookahead; got != c.want {
+			stated := "unset"
+			if c.anchor != nil {
+				stated = fmt.Sprint(*c.anchor)
+			}
+			t.Errorf("%s K=3, sample_from_anchor %s: lookahead %d, want %d", c.method, stated, got, c.want)
+		}
 	}
 }

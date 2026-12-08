@@ -9382,6 +9382,323 @@
     "name": "enable_expert_parallel"
    }
   },
+  "enable_extensible_kv_cache": {
+   "value_classes": {
+    "type": "boolean",
+    "covered": [
+     "false",
+     "true"
+    ]
+   },
+   "basis": {
+    "kind": "boolean",
+    "classes": [
+     {
+      "values": [
+       false
+      ],
+      "compared_at": [
+       "vllm/config/cache.py:498",
+       "vllm/config/vllm.py:3526",
+       "vllm/config/vllm.py:3548",
+       "vllm/config/vllm.py:3550",
+       "vllm/distributed/kv_transfer/kv_connector/v1/lmcache_mp_connector.py:179",
+       "vllm/distributed/kv_transfer/kv_connector/v1/mooncake/mooncake_connector.py:1514",
+       "vllm/model_executor/models/config.py:486",
+       "vllm/model_executor/warmup/kernel_warmup.py:429",
+       "vllm/v1/attention/backends/utils.py:467",
+       "vllm/v1/core/kv_cache_planning.py:1231",
+       "vllm/v1/core/kv_cache_planning.py:70",
+       "vllm/v1/engine/core.py:1129",
+       "vllm/v1/engine/core.py:314",
+       "vllm/v1/engine/core.py:387",
+       "vllm/v1/engine/core.py:414",
+       "vllm/v1/worker/gpu/model_runner.py:1150",
+       "vllm/v1/worker/gpu_worker.py:1054",
+       "vllm/v1/worker/gpu_worker.py:1107",
+       "vllm/v1/worker/gpu_worker.py:1111",
+       "vllm/v1/worker/gpu_worker.py:1271",
+       "vllm/v1/worker/gpu_worker.py:571",
+       "vllm/v1/worker/gpu_worker.py:867",
+       "vllm/v1/worker/gpu_worker.py:952",
+       "vllm/v1/worker/gpu_worker.py:979",
+       "vllm/v1/worker/utils.py:819",
+       "vllm/v1/worker/utils.py:843"
+      ],
+      "covered_by": [
+       "core/kernelmodel/engine_settings_test.go"
+      ]
+     },
+     {
+      "values": [
+       true
+      ],
+      "compared_at": [
+       "vllm/config/cache.py:498",
+       "vllm/config/vllm.py:3548",
+       "vllm/config/vllm.py:3550",
+       "vllm/distributed/kv_transfer/kv_connector/v1/lmcache_mp_connector.py:179",
+       "vllm/distributed/kv_transfer/kv_connector/v1/mooncake/mooncake_connector.py:1514",
+       "vllm/model_executor/models/config.py:486",
+       "vllm/model_executor/warmup/kernel_warmup.py:429",
+       "vllm/v1/attention/backends/utils.py:467",
+       "vllm/v1/core/kv_cache_planning.py:1231",
+       "vllm/v1/core/kv_cache_planning.py:70",
+       "vllm/v1/engine/core.py:1129",
+       "vllm/v1/engine/core.py:314",
+       "vllm/v1/engine/core.py:387",
+       "vllm/v1/engine/core.py:414",
+       "vllm/v1/worker/gpu/model_runner.py:1150",
+       "vllm/v1/worker/gpu_worker.py:1054",
+       "vllm/v1/worker/gpu_worker.py:1107",
+       "vllm/v1/worker/gpu_worker.py:1111",
+       "vllm/v1/worker/gpu_worker.py:1271",
+       "vllm/v1/worker/gpu_worker.py:571",
+       "vllm/v1/worker/gpu_worker.py:867",
+       "vllm/v1/worker/gpu_worker.py:952",
+       "vllm/v1/worker/gpu_worker.py:979",
+       "vllm/v1/worker/utils.py:819",
+       "vllm/v1/worker/utils.py:843"
+      ],
+      "covered_by": [
+       "core/kernelmodel/engine_settings_test.go"
+      ]
+     }
+    ],
+    "relations": [],
+    "sites": [
+     {
+      "at": "vllm/config/cache.py:498",
+      "expr": "self.enable_extensible_kv_cache",
+      "op": "Truth",
+      "values": [
+       true
+      ]
+     },
+     {
+      "at": "vllm/config/vllm.py:3526",
+      "expr": "requested is False",
+      "op": "Is",
+      "values": [
+       false
+      ]
+     },
+     {
+      "at": "vllm/config/vllm.py:3538",
+      "expr": "requested is None",
+      "op": "Is",
+      "values": [
+       null
+      ]
+     },
+     {
+      "at": "vllm/config/vllm.py:3548",
+      "expr": "requested",
+      "op": "Truth",
+      "values": [
+       true
+      ]
+     },
+     {
+      "at": "vllm/config/vllm.py:3550",
+      "expr": "cache_config.enable_extensible_kv_cache",
+      "op": "Truth",
+      "values": [
+       true
+      ]
+     },
+     {
+      "at": "vllm/distributed/kv_transfer/kv_connector/v1/lmcache_mp_connector.py:179",
+      "expr": "getattr(vllm_config.cache_config, \"enable_extensible_kv_cache\", False)",
+      "op": "Truth",
+      "values": [
+       true
+      ]
+     },
+     {
+      "at": "vllm/distributed/kv_transfer/kv_connector/v1/mooncake/mooncake_connector.py:1514",
+      "expr": "vllm_config.cache_config.enable_extensible_kv_cache",
+      "op": "Truth",
+      "values": [
+       true
+      ]
+     },
+     {
+      "at": "vllm/model_executor/models/config.py:486",
+      "expr": "vllm_config.cache_config.enable_extensible_kv_cache",
+      "op": "Truth",
+      "values": [
+       true
+      ]
+     },
+     {
+      "at": "vllm/model_executor/warmup/kernel_warmup.py:429",
+      "expr": "runner.cache_config.enable_extensible_kv_cache",
+      "op": "Truth",
+      "values": [
+       true
+      ]
+     },
+     {
+      "at": "vllm/v1/attention/backends/utils.py:467",
+      "expr": "cache_config.enable_extensible_kv_cache",
+      "op": "Truth",
+      "values": [
+       true
+      ]
+     },
+     {
+      "at": "vllm/v1/core/kv_cache_planning.py:70",
+      "expr": "cache_config.enable_extensible_kv_cache",
+      "op": "Truth",
+      "values": [
+       true
+      ]
+     },
+     {
+      "at": "vllm/v1/core/kv_cache_planning.py:1231",
+      "expr": "vllm_config.cache_config.enable_extensible_kv_cache",
+      "op": "Truth",
+      "values": [
+       true
+      ]
+     },
+     {
+      "at": "vllm/v1/engine/core.py:314",
+      "expr": "vllm_config.cache_config.enable_extensible_kv_cache",
+      "op": "Truth",
+      "values": [
+       true
+      ]
+     },
+     {
+      "at": "vllm/v1/engine/core.py:387",
+      "expr": "not extensible",
+      "op": "Truth",
+      "values": [
+       false
+      ]
+     },
+     {
+      "at": "vllm/v1/engine/core.py:414",
+      "expr": "extensible",
+      "op": "Truth",
+      "values": [
+       true
+      ]
+     },
+     {
+      "at": "vllm/v1/engine/core.py:1129",
+      "expr": "executor.vllm_config.cache_config.enable_extensible_kv_cache",
+      "op": "Truth",
+      "values": [
+       true
+      ]
+     },
+     {
+      "at": "vllm/v1/worker/gpu/model_runner.py:1150",
+      "expr": "self.cache_config.enable_extensible_kv_cache",
+      "op": "Truth",
+      "values": [
+       true
+      ]
+     },
+     {
+      "at": "vllm/v1/worker/gpu_worker.py:571",
+      "expr": "self.cache_config.enable_extensible_kv_cache",
+      "op": "Truth",
+      "values": [
+       true
+      ]
+     },
+     {
+      "at": "vllm/v1/worker/gpu_worker.py:867",
+      "expr": "not self.cache_config.enable_extensible_kv_cache",
+      "op": "Truth",
+      "values": [
+       false
+      ]
+     },
+     {
+      "at": "vllm/v1/worker/gpu_worker.py:952",
+      "expr": "self.cache_config.enable_extensible_kv_cache",
+      "op": "Truth",
+      "values": [
+       true
+      ]
+     },
+     {
+      "at": "vllm/v1/worker/gpu_worker.py:979",
+      "expr": "self.cache_config.enable_extensible_kv_cache",
+      "op": "Truth",
+      "values": [
+       true
+      ]
+     },
+     {
+      "at": "vllm/v1/worker/gpu_worker.py:1054",
+      "expr": "self.cache_config.enable_extensible_kv_cache",
+      "op": "Truth",
+      "values": [
+       true
+      ]
+     },
+     {
+      "at": "vllm/v1/worker/gpu_worker.py:1107",
+      "expr": "self.cache_config.enable_extensible_kv_cache",
+      "op": "Truth",
+      "values": [
+       true
+      ]
+     },
+     {
+      "at": "vllm/v1/worker/gpu_worker.py:1111",
+      "expr": "self.cache_config.enable_extensible_kv_cache",
+      "op": "Truth",
+      "values": [
+       true
+      ]
+     },
+     {
+      "at": "vllm/v1/worker/gpu_worker.py:1271",
+      "expr": "self.cache_config.enable_extensible_kv_cache",
+      "op": "Truth",
+      "values": [
+       true
+      ]
+     },
+     {
+      "at": "vllm/v1/worker/utils.py:819",
+      "expr": "not cache_config.enable_extensible_kv_cache",
+      "op": "Truth",
+      "values": [
+       false
+      ]
+     },
+     {
+      "at": "vllm/v1/worker/utils.py:843",
+      "expr": "not cache_config.enable_extensible_kv_cache",
+      "op": "Truth",
+      "values": [
+       false
+      ]
+     }
+    ],
+    "stated": [
+     {
+      "value": false,
+      "trace": "core/kernelmodel/engine_settings_test.go",
+      "reviewed": true
+     },
+     {
+      "value": true,
+      "trace": "core/kernelmodel/engine_settings_test.go",
+      "reviewed": true
+     }
+    ],
+    "name": "enable_extensible_kv_cache"
+   }
+  },
   "enable_prefix_caching": {
    "value_classes": {
     "type": "boolean",
@@ -10261,7 +10578,8 @@
       ],
       "covered_by": [
        "core/build/memory_utilization_test.go",
-       "core/kernelmodel/capacity_test.go"
+       "core/kernelmodel/capacity_test.go",
+       "core/kernelmodel/engine_settings_test.go"
       ]
      },
      {
@@ -10332,6 +10650,21 @@
      {
       "value": 0.8,
       "trace": "core/kernelmodel/capacity_test.go",
+      "reviewed": true
+     },
+     {
+      "value": 0.85,
+      "trace": "core/kernelmodel/engine_settings_test.go",
+      "reviewed": true
+     },
+     {
+      "value": 0.92,
+      "trace": "core/kernelmodel/engine_settings_test.go",
+      "reviewed": true
+     },
+     {
+      "value": 0.99,
+      "trace": "core/kernelmodel/engine_settings_test.go",
       "reviewed": true
      }
     ],

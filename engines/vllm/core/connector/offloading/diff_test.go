@@ -59,7 +59,9 @@ type scenario struct {
 		KVGroups []struct {
 			Kind          string `json:"kind"`
 			SlidingWindow int    `json:"sliding_window"`
-			// Eagle marks the group as holding a drafter's layer (KVCacheGroupSpec.is_eagle_group).
+			// Eagle marks the group as holding a drafter's layer, which oracle/run_offloading.py
+			// marks is_draft. It changes no outcome: vLLM 7fb48d1567 removed EAGLE block dropping,
+			// so the Go side reads no such mark.
 			Eagle bool `json:"eagle"`
 		} `json:"kv_groups"`
 		// Mamba is the MambaSpec of every "mamba" KV group (oracle/run_offloading_mamba.py): the mode
@@ -192,10 +194,10 @@ func configure(t *testing.T, sc scenario) setup {
 	for _, g := range c.KVGroups {
 		switch g.Kind {
 		case "full":
-			layers = append(layers, kv.Group{Kind: kv.FullAttention, Eagle: g.Eagle})
+			layers = append(layers, kv.Group{Kind: kv.FullAttention})
 			groups = append(groups, Group{BlockSize: c.BlockSize})
 		case "sliding_window":
-			layers = append(layers, kv.Group{Kind: kv.SlidingWindow, Window: g.SlidingWindow, Eagle: g.Eagle})
+			layers = append(layers, kv.Group{Kind: kv.SlidingWindow, Window: g.SlidingWindow})
 			groups = append(groups, Group{BlockSize: c.BlockSize, Window: g.SlidingWindow, ExtraRetained: extra})
 		case "mamba":
 			m := c.Mamba

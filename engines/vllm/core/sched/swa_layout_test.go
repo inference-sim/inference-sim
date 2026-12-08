@@ -10,7 +10,7 @@ import (
 
 // swaLayout is what oracle/run_swa_layout.py records beside the trace: vLLM's own resolution of the
 // scenario's stated swa_bounded_replay (the statements of DeepseekV4Attention.__init__,
-// vllm/models/deepseek_v41/attention.py:529-556@5df63a72) and the layout its SlidingWindowMLASpec
+// vllm/models/deepseek_v41/attention.py:632-653@3b3ffc97) and the layout its SlidingWindowMLASpec
 // reports for it.
 type swaLayout struct {
 	SWALayout struct {

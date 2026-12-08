@@ -31,6 +31,7 @@ import (
 
 	blisvllm "github.com/inference-sim/inference-sim/engines/vllm"
 	"github.com/inference-sim/inference-sim/engines/vllm/core/engineconfig"
+	"github.com/inference-sim/inference-sim/engines/vllm/core/quantization"
 	"github.com/inference-sim/inference-sim/engines/vllm/core/rulepack/pack"
 	"github.com/inference-sim/inference-sim/engines/vllm/core/vllmsettings"
 )
@@ -529,7 +530,7 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 	if err := refuseAll2AllBinding(in.Rules, eng.All2AllBackend, eng.MoEBackend); err != nil {
 		return nil, err
 	}
-	backend := resolvedAll2AllBackend(in.Rules, eng.All2AllBackend, eng.MoEBackend)
+	backend, autoWhy := resolvedAll2AllBackendIn(in, &c, eng)
 	graphMode := strings.ToUpper(eng.CUDAGraphMode)
 	if graphMode == "" {
 		graphMode = "FULL_AND_PIECEWISE"
@@ -678,7 +679,15 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 			why += "; the MoE kernel dispatches and combines the tokens itself, so that communication is inside the " +
 				"kernel's price and is not priced as a separate collective"
 		}
+		if (eng.All2AllBackend == "" || eng.All2AllBackend == "auto") && backend != "passthrough" {
+			why = "the backend vLLM's all2all_backend \"auto\" runs here: flashinfer_nvlink_one_sided with expert " +
+				"parallelism on GB200, GB300, VR200 or one HGX B200 or B300 node for a model it supports " +
+				"(_resolve_all2all_backend and _maybe_fall_back_from_auto_one_sided_all2all, " +
+				"vllm/config/parallel.py:129-172, :708 and vllm/config/vllm.py:1195-1211, :2033@3b3ffc97)"
+		}
 		note("all2all_backend", backend, why)
+	} else if autoWhy != "" && stackRoutedExperts(g) > 0 {
+		note("all2all_backend", backend, autoWhy+" (vllm/config/vllm.py:1195-1211@3b3ffc97)")
 	}
 	if p.MoE.Experts, err = expertsKernel(g, &c, eng.MoEBackend); err != nil {
 		return nil, err
@@ -1118,6 +1127,110 @@ func resolvedAll2AllBackend(r enginefacts.EngineRules, backend, moeBackend strin
 		return b.ResolvedAll2AllBackend(backend, moeBackend)
 	}
 	return r.EffectiveAll2AllBackend(backend)
+}
+
+// resolvedAll2AllBackendIn is the backend the engine runs for the pool's stated all2all_backend
+// beside its MoE backend, in the pool's deployment: a pack that resolves "auto" against the
+// platform and the model (core/rulepack/pack ResolvedAll2AllBackendFor) answers with the
+// deployment it reads; any other rules value gives resolvedAll2AllBackend's answer. The second
+// value is vLLM's reason when "auto" fell back from the one-sided backend.
+func resolvedAll2AllBackendIn(in Input, c *lowerContext, eng vllmsettings.Settings) (string, string) {
+	r, ok := in.Rules.(interface {
+		ResolvedAll2AllBackendFor(backend, moeBackend string, d pack.All2AllDeployment) (string, string)
+	})
+	if !ok {
+		return resolvedAll2AllBackend(in.Rules, eng.All2AllBackend, eng.MoEBackend), ""
+	}
+	pl := c.pool.Parallel
+	d := pack.All2AllDeployment{
+		ExpertParallel:    pl.EnableExpertParallel,
+		ComputeCapability: c.chip.ComputeCapability,
+		HostCPU:           c.chip.HostCPU,
+		OneNode:           oneNodeLaunch(pl, c.lay.GPUsPerNode),
+		LoRA:              len(in.Deployment.Adapters) > 0,
+		MoEBackend:        eng.MoEBackend,
+		// VLLM_BATCH_INVARIANT is not a variable the engine block accepts (fields.json: not
+		// modelled), so it is unset. The speculative config states no moe_backend: "auto".
+		Model: oneSidedModel(in.Model, eng),
+	}
+	if in.Draft != nil {
+		dm := oneSidedModel(in.Draft, vllmsettings.Settings{})
+		d.Draft = &dm
+	}
+	return r.ResolvedAll2AllBackendFor(eng.All2AllBackend, eng.MoEBackend, d)
+}
+
+// oneNodeLaunch is _prefers_one_sided_all2all's HGX launch condition (vllm/config/parallel.py:
+// 119-126@3b3ffc97): nnodes 1 and data_parallel_size_local 0 or data_parallel_size, with vLLM's
+// own executor (mp: a deployment here states no other). One engine's world fits one node, and every
+// data-parallel rank is local: an unstated dp_local is data_parallel_size (vllm/engine/
+// arg_utils.py:2586-2587@3b3ffc97), and external load balancing launches each rank alone
+// (data_parallel_size_local 1).
+func oneNodeLaunch(pl deployment.Parallelism, gpusPerNode int) bool {
+	world := max(pl.TP, 1) * max(pl.PP, 1) * max(pl.DP, 1) * max(pl.PCP, 1)
+	if gpusPerNode > 0 && world > gpusPerNode {
+		return false
+	}
+	if pl.DP > 1 && pl.DataParallelLoadBalancing.Mode() == deployment.DPLBExternal {
+		return false
+	}
+	return pl.DPLocal == 0 || pl.DPLocal == pl.DP
+}
+
+// oneSidedModel is what _one_sided_model_unsupported_reason reads of graph g served with eng:
+// the routed experts' count and top_k, whether they differ between MoE layers, and
+// model_config.quantization as _verify_quantization settles it (vllm/config/model.py:
+// 1475-1567@3b3ffc97): the checkpoint's own method where the quantization registry covers it
+// (core/quantization), else the stated --quantization ("online" for an online recipe), else the
+// checkpoint's quant_method, with a ModelOpt checkpoint of NVFP4 experts as modelopt_fp4
+// (ModelOptNvFp4Config.override_quantization_method).
+//
+// APPROXIMATIONS: vLLM finds heterogeneous MoE layers only in hf_text_config.block_configs; the
+// graph's MoE layers stand for them. weight_block_size [128, 128] is read as a 128 x 128 block
+// scale (16384 elements a scale). model_config.dtype is the graph's weight dtype. A stated
+// "nvfp4", which vLLM does not name, is read as modelopt_fp4.
+func oneSidedModel(g *model.Graph, eng vllmsettings.Settings) pack.OneSidedModel {
+	var m pack.OneSidedModel
+	if g == nil {
+		return m
+	}
+	type shape struct{ experts, topK int }
+	shapes := map[shape]bool{}
+	nvfp4Experts := false
+	for _, lk := range stackKinds(g.LayerKinds, g.Stack) {
+		for _, n := range lk.Nodes {
+			if n.Op != model.OpGroupedGEMM || n.TopK <= 0 || n.IsSharedExpert() {
+				continue
+			}
+			shapes[shape{n.Experts, n.TopK}] = true
+			m.Experts, m.TopK = n.Experts, n.TopK
+			if n.WeightDType == model.DTypeNVFP4 {
+				nvfp4Experts = true
+			}
+		}
+	}
+	m.MoE = len(shapes) > 0
+	m.HeterogeneousMoE = len(shapes) > 1
+	m.DType = string(g.Global.WeightDType)
+	switch {
+	case eng.ServedWeights != nil:
+		if low, err := quantization.Lower(g.DerivedFrom.SHA256, ""); err == nil && low != nil {
+			m.Quantization = low.Method
+		}
+	case eng.Quantization == "nvfp4":
+		// Not a vLLM method name at the pin: the AISimulate scenarios state it for a ModelOpt NVFP4
+		// checkpoint, which the lowering prices as modelopt_fp4 (v031.go), and so it is read here.
+		m.Quantization = "modelopt_fp4"
+	case eng.Quantization != "":
+		m.Quantization = eng.Quantization
+	default:
+		m.Quantization = g.Global.QuantMethod
+		if m.Quantization == "modelopt" && nvfp4Experts {
+			m.Quantization = "modelopt_fp4"
+		}
+	}
+	m.FP8Block128 = g.Global.WeightScale != nil && g.Global.WeightScale.Elements == 128*128
+	return m
 }
 
 // refuseAll2AllBinding refuses what bind_passthrough_all2all_backend refuses: the pack's own

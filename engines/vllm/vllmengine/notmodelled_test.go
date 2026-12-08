@@ -85,6 +85,7 @@ var engineKeys = map[string][]string{
 	"cpu_offload_gb":                           {"cpu_offload_gb"},
 	"max_model_len":                            {"max_model_len"},
 	"kv_cache_memory_bytes":                    {"kv_cache_memory_bytes"},
+	"enable_extensible_kv_cache":               {"enable_extensible_kv_cache"},
 	"prefix_match_unit":                        {"prefix_match_unit"},
 	"prefix_cache_retention_interval":          {"prefix_cache_retention_interval"},
 	"kv_events.enable_kv_cache_events":         {"kv_events_config.enable_kv_cache_events"},

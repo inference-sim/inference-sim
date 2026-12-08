@@ -6,6 +6,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"regexp"
 	"testing"
 
 	"github.com/inference-sim/inference-sim/engines/vllm/core/kernelmodel"
@@ -18,8 +19,9 @@ import (
 // vllm/v1/worker/gpu_worker.py:819-823@3b3ffc97; get_kv_cache_configs,
 // vllm/v1/core/kv_cache_planning.py:1459-1461@3b3ffc97). So 0.95 must give more blocks than 0.9, by
 // exactly the extra 5% of the device over the page, and the stated 0.95 and 0.9 must bracket the
-// pool of an unstated value (vLLM's default, 0.92), which would be the case only if the stated
-// value, not the default, sized it.
+// pool of an unstated value (vLLM's default with the extensible KV cache off, 0.92,
+// vllm/config/cache.py:186, 494-500@3b3ffc97), which would be the case only if the stated value, not
+// the default, sized it.
 func TestAStatedMemoryUtilizationSizesTheKVPoolByVLLMsRule(t *testing.T) {
 	src := filepath.Join(kernelmodel.DefaultScenarios(), "gpt-oss-120b-h200-fp4-vllm-tp4.yaml")
 	base, err := kernelmodel.Open(filepath.Base(src), kernelmodel.DefaultRepos())
@@ -44,6 +46,13 @@ func TestAStatedMemoryUtilizationSizesTheKVPoolByVLLMsRule(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		// The estimate rule is vLLM's with the extensible KV cache off; with it on (the pin's
+		// default) the pool is sized from measured memory (core/kernelmodel KVMemory).
+		re := regexp.MustCompile(`(?m)^( +)engine:\n( +)`)
+		if !re.Match(body) {
+			t.Fatal("variant has no engine block")
+		}
+		body = re.ReplaceAll(body, []byte("${1}engine:\n${2}enable_extensible_kv_cache: false\n${2}"))
 		dir := t.TempDir()
 		if err := os.WriteFile(filepath.Join(dir, "variant.yaml"), body, 0o644); err != nil {
 			t.Fatal(err)

@@ -7,8 +7,8 @@ import (
 	"testing"
 )
 
-// The grouping of a dashboard model's attention layers is vLLM v0.32.0's get_kv_cache_groups
-// (vllm/v1/core/kv_cache_utils.py:2159-2253@5df63a72), as the oracle's dashboard-* scenarios
+// The grouping of a dashboard model's attention layers is vLLM's get_kv_cache_groups
+// (vllm/v1/core/kv_cache_planning.py:943-1033@3b3ffc97), as the oracle's dashboard-* scenarios
 // check against vLLM itself.
 func TestGroupsOfLayers(t *testing.T) {
 	full := Layer{Spec: LayerFull, KVHeads: 8, HeadSize: 64}

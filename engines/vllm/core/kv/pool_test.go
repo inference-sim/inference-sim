@@ -9,7 +9,7 @@ import (
 )
 
 // Freeing a block that holds no reference is a caller's double free: vLLM's free_blocks
-// assumes it never happens (vllm/v1/core/block_pool.py:774-805@5df63a72). The pool refuses it
+// assumes it never happens (vllm/v1/core/block_pool.py:804-845@3b3ffc97). The pool refuses it
 // loudly rather than leaving a negative count and a block queued twice, and a normal free
 // still returns every block to the free queue.
 func TestPoolFree_RefusesADoubleFree(t *testing.T) {

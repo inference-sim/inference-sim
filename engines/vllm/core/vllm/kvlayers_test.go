@@ -100,41 +100,41 @@ func TestKVPoolBlocksKeepAStatedElementSize(t *testing.T) {
 	}
 }
 
-// No group is flagged as the drafter's at the pin, whichever layer is marked draft and whatever
-// the method: vLLM 7fb48d1567 removed EAGLE block dropping and KVCacheGroupSpec.is_eagle_group.
-// Here two DeepSeek V4 windows and a compressed cache, packed as two window groups beside the
-// compressed one.
+// A drafter leaves the KV cache groups as they are without one, whichever layer is marked draft
+// and whatever the method: vLLM 7fb48d1567 removed EAGLE block dropping and
+// KVCacheGroupSpec.is_eagle_group, so get_kv_cache_groups (vllm/v1/core/kv_cache_planning.py:
+// 943-1033@3b3ffc97) gives a draft layer's group no mark. Here two DeepSeek V4 windows and a
+// compressed cache, packed as two window groups beside the compressed one.
 func TestNoDrafterGroupIsFlagged(t *testing.T) {
 	const deepseek = "kv_layers:\n" +
 		"- {count: 1, spec: sliding_window_mla, sliding_window: 128, num_kv_heads: 1, head_size: 512, block_size: 64, state_bytes: 584, alignment: 576}\n" +
 		"- {count: 1, spec: mla, num_kv_heads: 1, head_size: 512, block_size: 256, tokens_per_state: 128, state_bytes: 584, alignment: 576}\n" +
 		"- {count: 1, spec: sliding_window_mla, sliding_window: 128, num_kv_heads: 1, head_size: 512, block_size: 64, state_bytes: 584, alignment: 576%s}\n"
 	const mtp = "speculative_config: {method: mtp, num_speculative_tokens: 1}\nmtp_nextn_predict_layers: 1\n"
-	for _, c := range []struct {
-		name, mark, extra string
-		eagle             []bool
-	}{
-		{"mtp, the last layer marked draft", ", draft: true", mtp, []bool{false, false, false}},
-		{"mtp, no layer marked", "", mtp, []bool{false, false, false}},
-		{"dspark", ", draft: true", "speculative_config: {method: dspark, num_speculative_tokens: 2}\n", []bool{false, false, false}},
-		{"no drafter", "", "", []bool{false, false, false}},
+	groups := func(t *testing.T, mark, extra string) []kv.Group {
+		t.Helper()
+		cfg, err := decodeConfig(block(t, fmt.Sprintf(deepseek, mark)+"block_size: 256\n"+extra))
+		if err != nil {
+			t.Fatal(err)
+		}
+		s, err := resolve(cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s.sched.KVGroups
+	}
+	want := groups(t, "", "")
+	if len(want) != 3 {
+		t.Fatalf("groups %v, want three", want)
+	}
+	for _, c := range []struct{ name, mark, extra string }{
+		{"mtp, the last layer marked draft", ", draft: true", mtp},
+		{"mtp, no layer marked", "", mtp},
+		{"dspark", ", draft: true", "speculative_config: {method: dspark, num_speculative_tokens: 2}\n"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			cfg, err := decodeConfig(block(t, fmt.Sprintf(deepseek, c.mark)+"block_size: 256\n"+c.extra))
-			if err != nil {
-				t.Fatal(err)
-			}
-			s, err := resolve(cfg)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if len(s.sched.KVGroups) != len(c.eagle) {
-				t.Fatalf("groups %v, want %d", s.sched.KVGroups, len(c.eagle))
-			}
-			for i, g := range s.sched.KVGroups {
-				if g.Eagle != c.eagle[i] {
-					t.Errorf("group %d (%v) Eagle %t, want %t", i, g, g.Eagle, c.eagle[i])
-				}
+			if got := groups(t, c.mark, c.extra); !reflect.DeepEqual(got, want) {
+				t.Errorf("groups %v, want %v as without a drafter", got, want)
 			}
 		})
 	}
