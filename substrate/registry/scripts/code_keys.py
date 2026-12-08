@@ -32,7 +32,8 @@ INPUT = REGISTRY / "inputs" / "engine_code_ids.json"
 CPU_ORDER = ("x86", "grace")
 
 HOST_NAMES = ("host_admission_per_request", "host_admission_per_token", "host_admission_per_token_rust_frontend",
-              "host_output_token", "host_completion", "host_step_per_request")
+              "host_output_token", "host_completion", "host_step_per_request",
+              "engine_step_device_overhead", "engine_step_factor")
 GRAPHS_NAMES = ("host_launch_eager_per_layer", "host_launch_eager_per_kernel", "host_launch_per_kernel",
                 "host_launch_blocking_per_kernel", "host_replay_graph_per_step")
 
@@ -88,7 +89,7 @@ def code_ids_of(name: str, ids: dict[str, dict[str, str]], engines: list[str] | 
     return sorted(set(path.values()))
 
 
-SCOPE_LINE = re.compile(r"^(      scope: \{hardware: \[)([^\]]*)(\])(, model: \[[^\]]*\])?(, host_cpu: \[[^\]]*\])?(\})$")
+SCOPE_LINE = re.compile(r"^(      scope: \{hardware: \[)([^\]]*)(\])(, (?:model|tokenizer): \[[^\]]*\])?(, host_cpu: \[[^\]]*\])?(\})$")
 
 
 def keyed_scope(line: str, cpus: dict[str, str]) -> str:

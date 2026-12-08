@@ -734,7 +734,7 @@ func (s *keySet) version() uint64 {
 }
 
 // reuseLookups is whether lookupComplete reuses answers; a test turns it off to compare.
-var reuseLookups = true
+var reuseLookups = memoOn
 
 func sameKeyLens(lens []int, groups []*groupState) bool {
 	if len(lens) != len(groups) {

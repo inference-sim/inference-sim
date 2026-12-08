@@ -1,0 +1,2518 @@
+{
+ "models": {
+  "codellama-34b-instruct-hf": {
+   "architectures": [
+    "LlamaForCausalLM"
+   ],
+   "attention": [
+    {
+     "head_size": 128,
+     "layer": "model.layers.0.self_attn.attn",
+     "q_heads": 64,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.1.self_attn.attn",
+     "q_heads": 64,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.2.self_attn.attn",
+     "q_heads": 64,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.3.self_attn.attn",
+     "q_heads": 64,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.4.self_attn.attn",
+     "q_heads": 64,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.5.self_attn.attn",
+     "q_heads": 64,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.6.self_attn.attn",
+     "q_heads": 64,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.7.self_attn.attn",
+     "q_heads": 64,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.8.self_attn.attn",
+     "q_heads": 64,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.9.self_attn.attn",
+     "q_heads": 64,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.10.self_attn.attn",
+     "q_heads": 64,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.11.self_attn.attn",
+     "q_heads": 64,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.12.self_attn.attn",
+     "q_heads": 64,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.13.self_attn.attn",
+     "q_heads": 64,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.14.self_attn.attn",
+     "q_heads": 64,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.15.self_attn.attn",
+     "q_heads": 64,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.16.self_attn.attn",
+     "q_heads": 64,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.17.self_attn.attn",
+     "q_heads": 64,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.18.self_attn.attn",
+     "q_heads": 64,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.19.self_attn.attn",
+     "q_heads": 64,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.20.self_attn.attn",
+     "q_heads": 64,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.21.self_attn.attn",
+     "q_heads": 64,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.22.self_attn.attn",
+     "q_heads": 64,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.23.self_attn.attn",
+     "q_heads": 64,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.24.self_attn.attn",
+     "q_heads": 64,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.25.self_attn.attn",
+     "q_heads": 64,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.26.self_attn.attn",
+     "q_heads": 64,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.27.self_attn.attn",
+     "q_heads": 64,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.28.self_attn.attn",
+     "q_heads": 64,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.29.self_attn.attn",
+     "q_heads": 64,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.30.self_attn.attn",
+     "q_heads": 64,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.31.self_attn.attn",
+     "q_heads": 64,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.32.self_attn.attn",
+     "q_heads": 64,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.33.self_attn.attn",
+     "q_heads": 64,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.34.self_attn.attn",
+     "q_heads": 64,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.35.self_attn.attn",
+     "q_heads": 64,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.36.self_attn.attn",
+     "q_heads": 64,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.37.self_attn.attn",
+     "q_heads": 64,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.38.self_attn.attn",
+     "q_heads": 64,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.39.self_attn.attn",
+     "q_heads": 64,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.40.self_attn.attn",
+     "q_heads": 64,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.41.self_attn.attn",
+     "q_heads": 64,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.42.self_attn.attn",
+     "q_heads": 64,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.43.self_attn.attn",
+     "q_heads": 64,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.44.self_attn.attn",
+     "q_heads": 64,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.45.self_attn.attn",
+     "q_heads": 64,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.46.self_attn.attn",
+     "q_heads": 64,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.47.self_attn.attn",
+     "q_heads": 64,
+     "window": 0
+    }
+   ],
+   "class": "TransformersForCausalLM",
+   "dense_flops_per_token": 66437775360,
+   "expert_flops_per_token": 0,
+   "head_flops_per_row": 524288000,
+   "left_out_modules": 0
+  },
+  "deepseek-v3": {
+   "not_built": "RuntimeError: torch.cuda.Stream requires CUDA support"
+  },
+  "glm-4.6": {
+   "not_built": "no configuration"
+  },
+  "gpt-oss-120b": {
+   "architectures": [
+    "GptOssForCausalLM"
+   ],
+   "attention": [
+    {
+     "head_size": 64,
+     "layer": "model.layers.0.attn.attn",
+     "q_heads": 64,
+     "window": 128
+    },
+    {
+     "head_size": 64,
+     "layer": "model.layers.1.attn.attn",
+     "q_heads": 64,
+     "window": 0
+    },
+    {
+     "head_size": 64,
+     "layer": "model.layers.2.attn.attn",
+     "q_heads": 64,
+     "window": 128
+    },
+    {
+     "head_size": 64,
+     "layer": "model.layers.3.attn.attn",
+     "q_heads": 64,
+     "window": 0
+    },
+    {
+     "head_size": 64,
+     "layer": "model.layers.4.attn.attn",
+     "q_heads": 64,
+     "window": 128
+    },
+    {
+     "head_size": 64,
+     "layer": "model.layers.5.attn.attn",
+     "q_heads": 64,
+     "window": 0
+    },
+    {
+     "head_size": 64,
+     "layer": "model.layers.6.attn.attn",
+     "q_heads": 64,
+     "window": 128
+    },
+    {
+     "head_size": 64,
+     "layer": "model.layers.7.attn.attn",
+     "q_heads": 64,
+     "window": 0
+    },
+    {
+     "head_size": 64,
+     "layer": "model.layers.8.attn.attn",
+     "q_heads": 64,
+     "window": 128
+    },
+    {
+     "head_size": 64,
+     "layer": "model.layers.9.attn.attn",
+     "q_heads": 64,
+     "window": 0
+    },
+    {
+     "head_size": 64,
+     "layer": "model.layers.10.attn.attn",
+     "q_heads": 64,
+     "window": 128
+    },
+    {
+     "head_size": 64,
+     "layer": "model.layers.11.attn.attn",
+     "q_heads": 64,
+     "window": 0
+    },
+    {
+     "head_size": 64,
+     "layer": "model.layers.12.attn.attn",
+     "q_heads": 64,
+     "window": 128
+    },
+    {
+     "head_size": 64,
+     "layer": "model.layers.13.attn.attn",
+     "q_heads": 64,
+     "window": 0
+    },
+    {
+     "head_size": 64,
+     "layer": "model.layers.14.attn.attn",
+     "q_heads": 64,
+     "window": 128
+    },
+    {
+     "head_size": 64,
+     "layer": "model.layers.15.attn.attn",
+     "q_heads": 64,
+     "window": 0
+    },
+    {
+     "head_size": 64,
+     "layer": "model.layers.16.attn.attn",
+     "q_heads": 64,
+     "window": 128
+    },
+    {
+     "head_size": 64,
+     "layer": "model.layers.17.attn.attn",
+     "q_heads": 64,
+     "window": 0
+    },
+    {
+     "head_size": 64,
+     "layer": "model.layers.18.attn.attn",
+     "q_heads": 64,
+     "window": 128
+    },
+    {
+     "head_size": 64,
+     "layer": "model.layers.19.attn.attn",
+     "q_heads": 64,
+     "window": 0
+    },
+    {
+     "head_size": 64,
+     "layer": "model.layers.20.attn.attn",
+     "q_heads": 64,
+     "window": 128
+    },
+    {
+     "head_size": 64,
+     "layer": "model.layers.21.attn.attn",
+     "q_heads": 64,
+     "window": 0
+    },
+    {
+     "head_size": 64,
+     "layer": "model.layers.22.attn.attn",
+     "q_heads": 64,
+     "window": 128
+    },
+    {
+     "head_size": 64,
+     "layer": "model.layers.23.attn.attn",
+     "q_heads": 64,
+     "window": 0
+    },
+    {
+     "head_size": 64,
+     "layer": "model.layers.24.attn.attn",
+     "q_heads": 64,
+     "window": 128
+    },
+    {
+     "head_size": 64,
+     "layer": "model.layers.25.attn.attn",
+     "q_heads": 64,
+     "window": 0
+    },
+    {
+     "head_size": 64,
+     "layer": "model.layers.26.attn.attn",
+     "q_heads": 64,
+     "window": 128
+    },
+    {
+     "head_size": 64,
+     "layer": "model.layers.27.attn.attn",
+     "q_heads": 64,
+     "window": 0
+    },
+    {
+     "head_size": 64,
+     "layer": "model.layers.28.attn.attn",
+     "q_heads": 64,
+     "window": 128
+    },
+    {
+     "head_size": 64,
+     "layer": "model.layers.29.attn.attn",
+     "q_heads": 64,
+     "window": 0
+    },
+    {
+     "head_size": 64,
+     "layer": "model.layers.30.attn.attn",
+     "q_heads": 64,
+     "window": 128
+    },
+    {
+     "head_size": 64,
+     "layer": "model.layers.31.attn.attn",
+     "q_heads": 64,
+     "window": 0
+    },
+    {
+     "head_size": 64,
+     "layer": "model.layers.32.attn.attn",
+     "q_heads": 64,
+     "window": 128
+    },
+    {
+     "head_size": 64,
+     "layer": "model.layers.33.attn.attn",
+     "q_heads": 64,
+     "window": 0
+    },
+    {
+     "head_size": 64,
+     "layer": "model.layers.34.attn.attn",
+     "q_heads": 64,
+     "window": 128
+    },
+    {
+     "head_size": 64,
+     "layer": "model.layers.35.attn.attn",
+     "q_heads": 64,
+     "window": 0
+    }
+   ],
+   "class": "GptOssForCausalLM",
+   "dense_flops_per_token": 1937571840,
+   "expert_flops_per_token": 7644119040,
+   "head_flops_per_row": 1158266880,
+   "left_out_modules": 0
+  },
+  "llama-2-7b-hf": {
+   "architectures": [
+    "LlamaForCausalLM"
+   ],
+   "attention": [
+    {
+     "head_size": 128,
+     "layer": "model.layers.0.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.1.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.2.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.3.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.4.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.5.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.6.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.7.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.8.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.9.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.10.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.11.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.12.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.13.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.14.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.15.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.16.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.17.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.18.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.19.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.20.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.21.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.22.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.23.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.24.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.25.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.26.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.27.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.28.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.29.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.30.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.31.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    }
+   ],
+   "class": "TransformersForCausalLM",
+   "dense_flops_per_token": 12952010752,
+   "expert_flops_per_token": 0,
+   "head_flops_per_row": 262144000,
+   "left_out_modules": 0
+  },
+  "llama-3.1-70b-instruct": {
+   "not_built": "the build process gave no answer"
+  },
+  "llama-3.1-8b-instruct": {
+   "architectures": [
+    "LlamaForCausalLM"
+   ],
+   "attention": [
+    {
+     "head_size": 128,
+     "layer": "model.layers.0.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.1.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.2.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.3.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.4.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.5.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.6.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.7.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.8.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.9.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.10.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.11.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.12.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.13.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.14.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.15.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.16.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.17.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.18.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.19.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.20.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.21.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.22.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.23.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.24.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.25.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.26.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.27.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.28.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.29.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.30.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.31.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    }
+   ],
+   "class": "TransformersForCausalLM",
+   "dense_flops_per_token": 13958643712,
+   "expert_flops_per_token": 0,
+   "head_flops_per_row": 1050673152,
+   "left_out_modules": 0
+  },
+  "mistral-nemo-instruct-2407": {
+   "architectures": [
+    "MistralForCausalLM"
+   ],
+   "attention": [
+    {
+     "head_size": 128,
+     "layer": "model.layers.0.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.1.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.2.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.3.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.4.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.5.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.6.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.7.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.8.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.9.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.10.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.11.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.12.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.13.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.14.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.15.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.16.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.17.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.18.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.19.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.20.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.21.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.22.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.23.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.24.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.25.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.26.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.27.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.28.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.29.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.30.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.31.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.32.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.33.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.34.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.35.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.36.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.37.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.38.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.39.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    }
+   ],
+   "class": "MistralForCausalLM",
+   "dense_flops_per_token": 21810380800,
+   "expert_flops_per_token": 0,
+   "head_flops_per_row": 1342177280,
+   "left_out_modules": 0
+  },
+  "mixtral-8x7b-v0.1": {
+   "architectures": [
+    "MixtralForCausalLM"
+   ],
+   "attention": [
+    {
+     "head_size": 128,
+     "layer": "model.layers.0.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.1.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.2.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.3.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.4.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.5.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.6.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.7.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.8.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.9.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.10.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.11.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.12.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.13.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.14.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.15.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.16.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.17.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.18.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.19.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.20.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.21.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.22.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.23.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.24.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.25.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.26.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.27.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.28.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.29.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.30.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.31.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    }
+   ],
+   "class": "MixtralForCausalLM",
+   "dense_flops_per_token": 2686451712,
+   "expert_flops_per_token": 22548578304,
+   "head_flops_per_row": 262144000,
+   "left_out_modules": 0
+  },
+  "opt-350m": {
+   "not_built": "no configuration"
+  },
+  "qwen2.5-7b-instruct": {
+   "architectures": [
+    "Qwen2ForCausalLM"
+   ],
+   "attention": [
+    {
+     "head_size": 128,
+     "layer": "model.layers.0.self_attn.attn",
+     "q_heads": 28,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.1.self_attn.attn",
+     "q_heads": 28,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.2.self_attn.attn",
+     "q_heads": 28,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.3.self_attn.attn",
+     "q_heads": 28,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.4.self_attn.attn",
+     "q_heads": 28,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.5.self_attn.attn",
+     "q_heads": 28,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.6.self_attn.attn",
+     "q_heads": 28,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.7.self_attn.attn",
+     "q_heads": 28,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.8.self_attn.attn",
+     "q_heads": 28,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.9.self_attn.attn",
+     "q_heads": 28,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.10.self_attn.attn",
+     "q_heads": 28,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.11.self_attn.attn",
+     "q_heads": 28,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.12.self_attn.attn",
+     "q_heads": 28,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.13.self_attn.attn",
+     "q_heads": 28,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.14.self_attn.attn",
+     "q_heads": 28,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.15.self_attn.attn",
+     "q_heads": 28,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.16.self_attn.attn",
+     "q_heads": 28,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.17.self_attn.attn",
+     "q_heads": 28,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.18.self_attn.attn",
+     "q_heads": 28,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.19.self_attn.attn",
+     "q_heads": 28,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.20.self_attn.attn",
+     "q_heads": 28,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.21.self_attn.attn",
+     "q_heads": 28,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.22.self_attn.attn",
+     "q_heads": 28,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.23.self_attn.attn",
+     "q_heads": 28,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.24.self_attn.attn",
+     "q_heads": 28,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.25.self_attn.attn",
+     "q_heads": 28,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.26.self_attn.attn",
+     "q_heads": 28,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.27.self_attn.attn",
+     "q_heads": 28,
+     "window": 0
+    }
+   ],
+   "class": "TransformersForCausalLM",
+   "dense_flops_per_token": 13050576896,
+   "expert_flops_per_token": 0,
+   "head_flops_per_row": 1089994752,
+   "left_out_modules": 0
+  },
+  "qwen3-14b": {
+   "architectures": [
+    "Qwen3ForCausalLM"
+   ],
+   "attention": [
+    {
+     "head_size": 128,
+     "layer": "model.layers.0.self_attn.attn",
+     "q_heads": 40,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.1.self_attn.attn",
+     "q_heads": 40,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.2.self_attn.attn",
+     "q_heads": 40,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.3.self_attn.attn",
+     "q_heads": 40,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.4.self_attn.attn",
+     "q_heads": 40,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.5.self_attn.attn",
+     "q_heads": 40,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.6.self_attn.attn",
+     "q_heads": 40,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.7.self_attn.attn",
+     "q_heads": 40,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.8.self_attn.attn",
+     "q_heads": 40,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.9.self_attn.attn",
+     "q_heads": 40,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.10.self_attn.attn",
+     "q_heads": 40,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.11.self_attn.attn",
+     "q_heads": 40,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.12.self_attn.attn",
+     "q_heads": 40,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.13.self_attn.attn",
+     "q_heads": 40,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.14.self_attn.attn",
+     "q_heads": 40,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.15.self_attn.attn",
+     "q_heads": 40,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.16.self_attn.attn",
+     "q_heads": 40,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.17.self_attn.attn",
+     "q_heads": 40,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.18.self_attn.attn",
+     "q_heads": 40,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.19.self_attn.attn",
+     "q_heads": 40,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.20.self_attn.attn",
+     "q_heads": 40,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.21.self_attn.attn",
+     "q_heads": 40,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.22.self_attn.attn",
+     "q_heads": 40,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.23.self_attn.attn",
+     "q_heads": 40,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.24.self_attn.attn",
+     "q_heads": 40,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.25.self_attn.attn",
+     "q_heads": 40,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.26.self_attn.attn",
+     "q_heads": 40,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.27.self_attn.attn",
+     "q_heads": 40,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.28.self_attn.attn",
+     "q_heads": 40,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.29.self_attn.attn",
+     "q_heads": 40,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.30.self_attn.attn",
+     "q_heads": 40,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.31.self_attn.attn",
+     "q_heads": 40,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.32.self_attn.attn",
+     "q_heads": 40,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.33.self_attn.attn",
+     "q_heads": 40,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.34.self_attn.attn",
+     "q_heads": 40,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.35.self_attn.attn",
+     "q_heads": 40,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.36.self_attn.attn",
+     "q_heads": 40,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.37.self_attn.attn",
+     "q_heads": 40,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.38.self_attn.attn",
+     "q_heads": 40,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.39.self_attn.attn",
+     "q_heads": 40,
+     "window": 0
+    }
+   ],
+   "class": "Qwen3ForCausalLM",
+   "dense_flops_per_token": 26424115200,
+   "expert_flops_per_token": 0,
+   "head_flops_per_row": 1555824640,
+   "left_out_modules": 0
+  },
+  "qwen3-30b-a3b": {
+   "architectures": [
+    "Qwen3MoeForCausalLM"
+   ],
+   "attention": [
+    {
+     "head_size": 128,
+     "layer": "model.layers.0.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.1.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.2.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.3.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.4.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.5.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.6.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.7.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.8.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.9.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.10.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.11.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.12.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.13.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.14.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.15.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.16.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.17.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.18.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.19.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.20.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.21.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.22.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.23.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.24.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.25.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.26.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.27.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.28.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.29.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.30.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.31.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.32.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.33.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.34.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.35.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.36.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.37.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.38.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.39.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.40.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.41.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.42.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.43.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.44.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.45.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.46.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.47.self_attn.attn",
+     "q_heads": 32,
+     "window": 0
+    }
+   ],
+   "class": "Qwen3MoeForCausalLM",
+   "dense_flops_per_token": 1837105152,
+   "expert_flops_per_token": 3623878656,
+   "head_flops_per_row": 622329856,
+   "left_out_modules": 0
+  },
+  "yi-34b": {
+   "architectures": [
+    "LlamaForCausalLM"
+   ],
+   "attention": [
+    {
+     "head_size": 128,
+     "layer": "model.layers.0.self_attn.attn",
+     "q_heads": 56,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.1.self_attn.attn",
+     "q_heads": 56,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.2.self_attn.attn",
+     "q_heads": 56,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.3.self_attn.attn",
+     "q_heads": 56,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.4.self_attn.attn",
+     "q_heads": 56,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.5.self_attn.attn",
+     "q_heads": 56,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.6.self_attn.attn",
+     "q_heads": 56,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.7.self_attn.attn",
+     "q_heads": 56,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.8.self_attn.attn",
+     "q_heads": 56,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.9.self_attn.attn",
+     "q_heads": 56,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.10.self_attn.attn",
+     "q_heads": 56,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.11.self_attn.attn",
+     "q_heads": 56,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.12.self_attn.attn",
+     "q_heads": 56,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.13.self_attn.attn",
+     "q_heads": 56,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.14.self_attn.attn",
+     "q_heads": 56,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.15.self_attn.attn",
+     "q_heads": 56,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.16.self_attn.attn",
+     "q_heads": 56,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.17.self_attn.attn",
+     "q_heads": 56,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.18.self_attn.attn",
+     "q_heads": 56,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.19.self_attn.attn",
+     "q_heads": 56,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.20.self_attn.attn",
+     "q_heads": 56,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.21.self_attn.attn",
+     "q_heads": 56,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.22.self_attn.attn",
+     "q_heads": 56,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.23.self_attn.attn",
+     "q_heads": 56,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.24.self_attn.attn",
+     "q_heads": 56,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.25.self_attn.attn",
+     "q_heads": 56,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.26.self_attn.attn",
+     "q_heads": 56,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.27.self_attn.attn",
+     "q_heads": 56,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.28.self_attn.attn",
+     "q_heads": 56,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.29.self_attn.attn",
+     "q_heads": 56,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.30.self_attn.attn",
+     "q_heads": 56,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.31.self_attn.attn",
+     "q_heads": 56,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.32.self_attn.attn",
+     "q_heads": 56,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.33.self_attn.attn",
+     "q_heads": 56,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.34.self_attn.attn",
+     "q_heads": 56,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.35.self_attn.attn",
+     "q_heads": 56,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.36.self_attn.attn",
+     "q_heads": 56,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.37.self_attn.attn",
+     "q_heads": 56,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.38.self_attn.attn",
+     "q_heads": 56,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.39.self_attn.attn",
+     "q_heads": 56,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.40.self_attn.attn",
+     "q_heads": 56,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.41.self_attn.attn",
+     "q_heads": 56,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.42.self_attn.attn",
+     "q_heads": 56,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.43.self_attn.attn",
+     "q_heads": 56,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.44.self_attn.attn",
+     "q_heads": 56,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.45.self_attn.attn",
+     "q_heads": 56,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.46.self_attn.attn",
+     "q_heads": 56,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.47.self_attn.attn",
+     "q_heads": 56,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.48.self_attn.attn",
+     "q_heads": 56,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.49.self_attn.attn",
+     "q_heads": 56,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.50.self_attn.attn",
+     "q_heads": 56,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.51.self_attn.attn",
+     "q_heads": 56,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.52.self_attn.attn",
+     "q_heads": 56,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.53.self_attn.attn",
+     "q_heads": 56,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.54.self_attn.attn",
+     "q_heads": 56,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.55.self_attn.attn",
+     "q_heads": 56,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.56.self_attn.attn",
+     "q_heads": 56,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.57.self_attn.attn",
+     "q_heads": 56,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.58.self_attn.attn",
+     "q_heads": 56,
+     "window": 0
+    },
+    {
+     "head_size": 128,
+     "layer": "model.layers.59.self_attn.attn",
+     "q_heads": 56,
+     "window": 0
+    }
+   ],
+   "class": "TransformersForCausalLM",
+   "dense_flops_per_token": 66941091840,
+   "expert_flops_per_token": 0,
+   "head_flops_per_row": 917504000,
+   "left_out_modules": 0
+  }
+ },
+ "provenance": {
+  "chip": "h200",
+  "commit": "0fda86a35419c9c70dbfada224c838c10fbb62ad",
+  "engine": "vllm",
+  "tp": 1
+ }
+}

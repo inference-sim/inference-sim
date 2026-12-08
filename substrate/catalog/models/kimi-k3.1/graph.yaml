@@ -13,6 +13,10 @@ global:
   architecture: KimiK31ForConditionalGeneration
   quant_method: compressed-tensors
   context_window: 1048576
+  positions:
+    length_keys:
+      max_position_embeddings: 1048576
+    model_type: kimi_linear
 layer_kinds:
 - id: kda_moe
   nodes:

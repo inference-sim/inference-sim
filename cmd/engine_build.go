@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
 	"path/filepath"
 	"reflect"
@@ -39,7 +40,6 @@ import (
 	"github.com/inference-sim/inference-sim/substrate/contracts/kernel"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/hardware"
 	specmodel "github.com/inference-sim/inference-sim/substrate/contracts/spec/model"
-	latencykernel "github.com/inference-sim/inference-sim/substrate/kernel"
 )
 
 // The one place inference-sim builds the vLLM engine (#2021 B2). The engine's configuration -- the
@@ -349,7 +349,7 @@ func (p *kernelPools) instanceEndpoint() func(cluster.InstanceID) plan.Endpoint 
 			m = p.decode
 		}
 		at := m.GroupPlacementOf(build.RankInPool(string(id), firstDecode))
-		local, err := poolOrigin(m).Local(plan.Endpoint{Node: at.Node, Rack: at.Rack})
+		local, err := poolEndpoint(m, at)
 		if err != nil {
 			panic(fmt.Sprintf("instance endpoint: instance %q: %v", id, err))
 		}
@@ -875,6 +875,12 @@ func checkParallelism(moe bool) error {
 	return build.CheckParallelism(kernelScenario, model, dataParallelism, enableExpertParallel, moe)
 }
 
+// checkDataParallelism refuses data parallelism a dense model cannot run, and leaves expert
+// parallelism to the engine (build.CheckParallelism with no expert parallelism stated).
+func checkDataParallelism(moe bool) error {
+	return build.CheckParallelism(kernelScenario, model, dataParallelism, false, moe)
+}
+
 // The engine's types that the rest of cmd names: the kernel for one pool, the scenario's
 // deployment shape, and the routing overrides handed to the pools; and the compatibility
 // engine's configuration types, which only the build site opens (the host holds the engine's
@@ -1362,7 +1368,7 @@ func EngineReleases() []stack.Upstream {
 //     stack.json records and every Result's engine record states, and the tree the engine's rules
 //     were ported from.
 //   - KernelBehaviourVersion and KernelBehaviourCommit are the release whose engine behaviour the
-//     cost model runs (the substrate's EngineBehaviourVersion). They are a separate pin from the
+//     cost model runs (blisvllm.BehaviourVersion). They are a separate pin from the
 //     engine tree the rules came from, and need not name the same release.
 //
 // Roles are the engine's own declaration (core/vllm.Roles), not a list held here. A vLLM pool can
@@ -1377,8 +1383,8 @@ func vllmEngineModel() engineReport {
 		Kind:                   upstream.Kind,
 		Version:                upstream.Version,
 		Commit:                 upstream.Commit,
-		KernelBehaviourVersion: latencykernel.EngineBehaviourVersion,
-		KernelBehaviourCommit:  latencykernel.EngineBehaviourCommit,
+		KernelBehaviourVersion: blisvllm.BehaviourVersion,
+		KernelBehaviourCommit:  blisvllm.BehaviourCommit,
 		Roles:                  coreengine.Roles(),
 	}
 }
@@ -1634,9 +1640,9 @@ func resolvePoolConfig(global engineConfig, overrides poolOverrides) engineConfi
 //
 //   - A move between pools (plan.TransferPeer) is a decode engine's pull. The KV is the prefill
 //     pool's, so the prefill pool's kernel states it (Kernel.PDTransferDemand) between the two
-//     placements; the move's endpoints are each in their own pool's numbering, and a placement
-//     is the pool's first node plus the endpoint's node. The KV moves in whole blocks, so the
-//     tokens priced are the blocks' capacity.
+//     placements. Each endpoint uses its own pool's numbering: whole-node pools use offsets
+//     from their first node, and explicit pools number physical nodes in allocation order.
+//     The KV moves in whole blocks, so the tokens priced are the blocks' capacity.
 //   - A move to or from a tier (plan.TransferToTier, plan.TransferFromTier) is an offload copy.
 //     The kernel prices it as a time (Kernel.TierTime) and not as a demand, so the tier's link
 //     is recovered from that price: the floor is the price of no bytes, and the rate is what a
@@ -1678,7 +1684,7 @@ func newTransferEnvironment(own, peer *kernelmodel.Model) (*transferEnvironment,
 
 // poolOrigin is where the pool's own numbering starts in the cluster's: the lowest node and the
 // lowest rack among the places of the pool's groups (GroupPlacementOf, the places instanceEndpoint
-// states). Every plan.Endpoint is counted from it in both coordinates (engine.PoolOrigin), so two
+// states). Endpoints count racks and legacy whole-node placements from this origin, so two
 // pools whose local rack 0 are different racks of the cluster stay different when a pull's two
 // ends are turned back into cluster placements. It is the minimum over the groups and not the
 // first group's place, so that no group of the pool is below it.
@@ -1745,11 +1751,22 @@ func (e *transferEnvironment) blocksOf(tokens int64) int64 {
 	return (tokens + e.blockSize - 1) / e.blockSize
 }
 
-// placement is the cluster's placement of an endpoint in the numbering of pool m, node and rack
-// both: the pool's origin added to each coordinate.
-func placement(m *kernelmodel.Model, at plan.Endpoint) kernel.Placement {
-	g := poolOrigin(m).Global(at)
-	return kernel.Placement{Node: g.Node, Rack: g.Rack, Pool: m.PlacementOf(0).Pool}
+func poolEndpoint(m *kernelmodel.Model, at kernel.Placement) (plan.Endpoint, error) {
+	node, ok := m.PoolNode(at.Node)
+	if !ok {
+		return plan.Endpoint{}, fmt.Errorf("physical node %d is not allocated to pool %s", at.Node, m.Role())
+	}
+	return plan.Endpoint{Node: node, Rack: at.Rack - poolOrigin(m).Rack}, nil
+}
+
+// placement reverses poolEndpoint. The host derives instance endpoints from the same validated
+// placements, so a node outside the mapping indicates an inconsistent endpoint, not a layout choice.
+func placement(m *kernelmodel.Model, at plan.Endpoint) (kernel.Placement, error) {
+	node, ok := m.PhysicalNode(at.Node)
+	if !ok {
+		return kernel.Placement{}, fmt.Errorf("endpoint node %d is not in pool %s", at.Node, m.Role())
+	}
+	return kernel.Placement{Node: node, Rack: at.Rack + poolOrigin(m).Rack, Pool: m.Role()}, nil
 }
 
 // ownEndpoint refuses an endpoint of the engine's own pool that the pool's plan does not have;
@@ -1774,7 +1791,14 @@ func (e *transferEnvironment) pullDemand(p plan.PoolPlan, t plan.Transfer) (kern
 	if err := ownEndpoint(p, t.To); err != nil {
 		return kernel.TransferDemand{}, fmt.Errorf("pull destination: %w", err)
 	}
-	from, to := placement(e.peer, t.From), placement(e.own, t.To)
+	from, err := placement(e.peer, t.From)
+	if err != nil {
+		return kernel.TransferDemand{}, err
+	}
+	to, err := placement(e.own, t.To)
+	if err != nil {
+		return kernel.TransferDemand{}, err
+	}
 	tokens := e.blocksOf(int64(t.Tokens)) * e.blockSize
 	d := e.peer.Kernel().PDTransferDemand(int(tokens), from, to)
 	if err := d.Check(); err != nil {
@@ -1821,7 +1845,14 @@ func (e *transferEnvironment) PeerWriteDemand(p plan.PoolPlan, t engine.Transfer
 	if t.Move.To.Node < 0 || t.Move.To.Rack < 0 || t.Move.From.Node < 0 || t.Move.From.Rack < 0 {
 		return kernel.TransferDemand{}, fmt.Errorf("peer WRITE ends %+v -> %+v do not resolve", t.Move.From, t.Move.To)
 	}
-	from, to := placement(e.own, t.Move.From), placement(dest, t.Move.To)
+	from, err := placement(e.own, t.Move.From)
+	if err != nil {
+		return kernel.TransferDemand{}, err
+	}
+	to, err := placement(dest, t.Move.To)
+	if err != nil {
+		return kernel.TransferDemand{}, err
+	}
 	k := e.own.Kernel()
 	if from.Node == to.Node {
 		rate := e.hostRate()
@@ -1871,7 +1902,10 @@ func (e *transferEnvironment) tierDemand(t plan.Transfer) (kernel.TransferDemand
 		dir = kernel.DirectionToTier
 	}
 	k := e.own.Kernel()
-	node := placement(e.own, t.From)
+	node, err := placement(e.own, t.From)
+	if err != nil {
+		return kernel.TransferDemand{}, err
+	}
 	bytes := e.blocksOf(int64(t.Tokens)) * k.SequenceVariableBytes(int(e.blockSize))
 	price := k.TierTime(t.Tier, dir, bytes, 1)
 	if price < 0 || price >= time.Duration(math.MaxInt64/2) {
@@ -2024,14 +2058,13 @@ func peerEndpoint(pd *kernelPools, colocated *kernelmodel.Model) func(cluster.In
 	if colocated == nil {
 		return nil
 	}
-	origin := poolOrigin(colocated)
 	return func(id cluster.InstanceID) plan.Endpoint {
 		n, err := strconv.Atoi(strings.TrimPrefix(string(id), "instance_"))
 		if err != nil || n < 0 || n >= colocated.GroupCapacity() {
 			panic(fmt.Sprintf("peer endpoint: instance %q is not one of the pool's %d groups", id, colocated.GroupCapacity()))
 		}
 		at := colocated.GroupPlacementOf(n)
-		local, err := origin.Local(plan.Endpoint{Node: at.Node, Rack: at.Rack})
+		local, err := poolEndpoint(colocated, at)
 		if err != nil {
 			panic(fmt.Sprintf("peer endpoint: instance %q: %v", id, err))
 		}
@@ -2087,4 +2120,38 @@ func (s *adoptedSGLangRun) acceptanceInputs(in build.AcceptanceInputs) build.Acc
 	in.DraftSampler, in.Verifier = acceptance.DraftSampler(d.DraftSampler), acceptance.Verifier(d.Verifier)
 	in.DefaultDraftSampler, in.DefaultVerifier = acceptance.DraftSampler(d.DefaultDraftSampler), acceptance.Verifier(d.DefaultVerifier)
 	return in
+}
+
+// vllmPrefixReplay is the vLLM engine's own KV cache manager as blis estimate drives it (one
+// request's cache calls at a time, on block keys): a single engine's, or a data-parallel group's
+// ranks' behind the group's own load balancer; or false for another engine.
+func vllmPrefixReplay(eng engine.Engine) (agxPrefixReplay, bool, error) {
+	r, ok, err := build.PrefixReplay(eng)
+	if !ok || err != nil {
+		return nil, ok, err
+	}
+	return &vllmReplay{r: r}, true, nil
+}
+
+type vllmReplay struct{ r build.CacheReplay }
+
+func (v *vllmReplay) At(now int64) {
+	if t, ok := v.r.(interface{ At(int64) }); ok {
+		t.At(now)
+	}
+}
+func (v *vllmReplay) CanAdmit() bool                        { return v.r.CanAdmit() }
+func (v *vllmReplay) Decode(id string, committed int) error { return v.r.Decode(id, committed) }
+
+func (v *vllmReplay) Admit(id string, shape workload.AgentXPromptShape, out int, _ *workload.AgentXPrompt) (int, []int64, error) {
+	c, err := v.r.Admit(id, shape.BlockKeys(v.r.HashBlockTokens(), v.r.Lookahead(), out), shape.Len())
+	if errors.Is(err, build.ErrNoRoom) {
+		err = errAgxNoRoom
+	}
+	return c, nil, err
+}
+
+func (v *vllmReplay) Finish(id string, shape workload.AgentXPromptShape, out int, _ []int64) error {
+	// The last sampled token is never computed: its KV is not written.
+	return v.r.Finish(id, shape.Len()+max(out-1, 0))
 }

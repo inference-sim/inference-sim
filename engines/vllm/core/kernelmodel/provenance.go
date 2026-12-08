@@ -15,12 +15,15 @@ import (
 )
 
 // enforcedRules are the release rules a run is refused on: deepseek-v41-refuses-mtp by the
-// kernel (refuseV4Layouts), speculative-method-known's engine half by checkSpeculativeMethod.
+// kernel (refuseV4Layouts), speculative-method-known's engine half by checkSpeculativeMethod, and
+// the two head and expert rules of verify_with_parallel_config by checkParallelAgainstModel.
 // The kernel applies only the field layer of blis-schemas validation, so every other rule
 // of the pack goes unapplied.
 var enforcedRules = map[string]bool{
-	"deepseek-v41-refuses-mtp": true,
-	"speculative-method-known": true,
+	"deepseek-v41-refuses-mtp":         true,
+	"speculative-method-known":         true,
+	"tp-divides-attention-heads":       true,
+	"expert-parallelism-needs-experts": true,
 }
 
 // ruleReport is what the scenario's release rules say about a pool that BLIS runs anyway.
