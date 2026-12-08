@@ -385,7 +385,7 @@ func construct(in Inputs) (*Kernel, error) {
 	// Pipeline parallelism is priced per stage (pipeline.go). What it is not combined with
 	// here is refused rather than priced half-way: a stage-level split of data or context
 	// parallelism, which no stage split here describes (DP with PP is refused by
-	// the vLLM engine as well, engines/vllm/core/vllm/config.go). A tensor-parallel width that
+	// the vLLM engine's configuration check as well). A tensor-parallel width that
 	// does not divide a node is priced: liftPipeline places a stage's ranks one by one.
 	if pp := pool.Parallel.PP; pp > 1 {
 		switch {
