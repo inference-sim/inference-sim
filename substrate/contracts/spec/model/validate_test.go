@@ -454,6 +454,37 @@ func TestKVHeadsNotReplicatedPlacement(t *testing.T) {
 	}
 }
 
+// ungated belongs on a GroupedGEMM node only, and a graph that states it round-trips it: the
+// strict loader would refuse the key if the struct did not hold it.
+func TestUngatedPlacement(t *testing.T) {
+	g := validGraph()
+	g.LayerKinds[0].Nodes[5].Ungated = true
+	if p := g.Validate(); !p.OK() {
+		t.Fatalf("a GroupedGEMM stating it was rejected:\n%s", p.Error())
+	}
+	out, err := yaml.Marshal(g.LayerKinds[0].Nodes[5])
+	if err != nil || !strings.Contains(string(out), "ungated: true") {
+		t.Fatalf("the field does not serialize as ungated: %v\n%s", err, out)
+	}
+	var back Node
+	if err := yaml.Unmarshal(out, &back); err != nil || !back.Ungated {
+		t.Fatalf("ungated did not round-trip: %v %+v", err, back)
+	}
+	if out, _ := yaml.Marshal(validGraph().LayerKinds[0].Nodes[5]); strings.Contains(string(out), "ungated") {
+		t.Errorf("a gated expert states ungated:\n%s", out)
+	}
+	for name, mutate := range map[string]func(*Graph){
+		"on a GEMM":       func(g *Graph) { g.LayerKinds[0].Nodes[1].Ungated = true },
+		"on an Attention": func(g *Graph) { g.LayerKinds[0].Nodes[2].Ungated = true },
+	} {
+		g := validGraph()
+		mutate(g)
+		if p := g.Validate(); p.OK() || !strings.Contains(p.Error(), "ungated: only a GroupedGEMM") {
+			t.Errorf("%s: want an ungated problem, got %v", name, p)
+		}
+	}
+}
+
 // SUB-20: holds_engine_kv is required on every Attention node and shared on every
 // GroupedGEMM node, and each is refused on any other op. A missing value is refused, so an
 // absent field can never silently mean either answer.

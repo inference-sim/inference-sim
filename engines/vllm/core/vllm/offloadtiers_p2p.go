@@ -37,8 +37,8 @@ import (
 // Time. The tier's deadlines read a clock the engine sets from the instant of every call that
 // carries one (Add, Schedule, Complete, TransferDone, Finish, Deliver); it never goes back, and no
 // call reads the time package or starts a goroutine. vLLM's tier-poll thread (a round of
-// Manager.poll_tiers every tier_poll_interval_s, 1 ms unstated; tiering/manager.py:66-71,
-// 385-399@0fda86a3) is the engine's poll: Schedule runs a round when the interval has passed since
+// Manager.poll_tiers every tier_poll_interval_s, 1 ms unstated; tiering/manager.py:70-75,
+// 536-550@3b3ffc97) is the engine's poll: Schedule runs a round when the interval has passed since
 // the last, and NextWake asks the simulator for the next one.
 //
 // Substitutions, named (inference-sim/inference-sim#2439):
@@ -62,16 +62,17 @@ import (
 const p2pIssue = issueSim + "2439"
 
 // p2pKeys are the p2p tier's keys in secondary_tiers (P2PSecondaryTierManager.__init__,
-// tiering/p2p/manager.py:232-246@4ba787ec). type is the factory's (tiering/factory.py:59-63).
-// backpressure is refused by name, not read. locality is not a p2p key.
+// tiering/p2p/manager.py:249-261@3b3ffc97). type is the factory's (tiering/factory.py:68-71@3b3ffc97).
+// backpressure is refused by name, not read. locality is not a p2p key. access_mode is read by
+// checkTierAccessMode.
 var p2pKeys = map[string]bool{"type": true, "host": true, "port": true, "backends": true, "num_threads": true,
-	"unbound_store_timeout_s": true}
+	"unbound_store_timeout_s": true, "access_mode": true}
 
-// p2pEnvNames are the engine environment variables the p2p tier reads (vllm/envs.py:250-254@0fda86a3).
+// p2pEnvNames are the engine environment variables the p2p tier reads (vllm/envs.py:258-262@3b3ffc97).
 var p2pEnvNames = []string{"VLLM_P2P_SIDE_CHANNEL_HOST", "VLLM_P2P_SIDE_CHANNEL_PORT", "VLLM_P2P_MAX_PEERS",
 	"VLLM_P2P_HANDSHAKE_TIMEOUT_S", "VLLM_P2P_IDLE_TIMEOUT_S"}
 
-// defaultTierPollUs is DEFAULT_TIER_POLL_INTERVAL_S, 1 ms (tiering/manager.py:71@0fda86a3).
+// defaultTierPollUs is DEFAULT_TIER_POLL_INTERVAL_S, 1 ms (tiering/manager.py:75@3b3ffc97).
 const defaultTierPollUs = engine.Duration(1000)
 
 // p2pPeer is the engine's end of a p2p tier: its address, its clock, the two transports, and
@@ -183,13 +184,16 @@ func buildP2P(i int, raw map[string]any, topBackpressure map[string]any, chunkBy
 		}
 		if !p2pKeys[k] {
 			// vLLM passes every other key to P2PSecondaryTierManager, whose **kwargs are reserved
-			// (tiering/p2p/manager.py:232-246); the engine refuses what it cannot say it models.
-			return nil, at("%q is not a key of the p2p tier (p2p/manager.py:232-246@4ba787ec)", k)
+			// (tiering/p2p/manager.py:249-261@3b3ffc97); the engine refuses what it cannot say it models.
+			return nil, at("%q is not a key of the p2p tier (p2p/manager.py:249-261@3b3ffc97)", k)
 		}
 	}
+	if err := checkTierAccessMode(raw); err != nil {
+		return nil, at("%v", err)
+	}
 	if raw["backpressure"] != nil || topBackpressure != nil {
-		// The p2p tier itself refuses a detector (p2p/manager.py:291-304@4ba787ec).
-		return nil, at("store backpressure is not supported for the p2p tier: vLLM refuses it (p2p/manager.py:291-304@4ba787ec; %s)",
+		// The p2p tier itself refuses a detector (p2p/manager.py:314-327@3b3ffc97).
+		return nil, at("store backpressure is not supported for the p2p tier: vLLM refuses it (p2p/manager.py:314-327@3b3ffc97; %s)",
 			issueSim+"2484")
 	}
 	env := c.env
@@ -219,7 +223,7 @@ func buildP2P(i int, raw map[string]any, topBackpressure map[string]any, chunkBy
 		}
 		port = n
 	}
-	// The bound port is the base plus the data-parallel index (p2p/manager.py:325-333@4ba787ec);
+	// The bound port is the base plus the data-parallel index (p2p/manager.py:349-357@3b3ffc97);
 	// an engine with an offload is one rank (config.go), index 0.
 	if port < 1 || port > 65535 {
 		return nil, at("port %d must be in 1..65535", port)
@@ -258,7 +262,7 @@ func buildP2P(i int, raw map[string]any, topBackpressure map[string]any, chunkBy
 			return nil, at("unbound_store_timeout_s %v must be a positive number", v)
 		}
 		if !(f > 0) || math.IsInf(f, 0) {
-			return nil, at("unbound_store_timeout_s %v must be a positive number (p2p/manager.py:309-313@4ba787ec)", v)
+			return nil, at("unbound_store_timeout_s %v must be a positive number (p2p/manager.py:333-337@3b3ffc97)", v)
 		}
 		cfg.UnboundStoreTimeoutS = f
 	}
@@ -298,7 +302,7 @@ func buildP2P(i int, raw map[string]any, topBackpressure map[string]any, chunkBy
 	cfg.Now = p.nowS
 	p.ctl = &p2pControl{p: p, conns: map[string]*p2pConn{}}
 	// The fingerprint is the config the handshake compares: FileMapper's run config, built with
-	// parallel_agnostic=True (p2p/manager.py:363-368@0fda86a3), so an agnostic layout names no
+	// parallel_agnostic=True (p2p/manager.py:375-380@3b3ffc97), so an agnostic layout names no
 	// parallel size and peers of different tensor parallelism agree.
 	p.data = &p2pData{p: p, numBlocks: chunks, blockLen: chunkBytes, fingerprint: ns.RunConfig(),
 		remote: map[string]bool{}, strikes: map[string]int{}, faults: map[string]string{}, peerGen: map[string]int{}}
@@ -555,12 +559,15 @@ func (c *p2pControl) Close() {
 // ---- the data transport ----
 
 // p2pWrite is one WRITE: the local chunks and the peer's they go to. It is in flight (PROC) until
-// the simulator reports its transfer done (DONE) or failed (ERR), and leaves when polled.
+// the simulator reports its transfer done (DONE) or failed (ERR), and leaves when polled. retired is
+// set once its peer is removed while it still runs (data/nixl.py:101-115@3b3ffc97): only
+// PollRetired sees it from then on, and it still runs until the simulator ends it.
 type p2pWrite struct {
 	id            int
 	peer          string
 	local, remote []int
 	state         string
+	retired       bool
 }
 
 // p2pReg is a peer registration: it publishes the peer's handles at the next round unless the peer
@@ -643,12 +650,40 @@ func (d *p2pData) AddRemotePeerAsync(peer string, _ []byte, _ int64, _ int, _ in
 	return r
 }
 
+// RemoveRemotePeer is remove_remote_peer (data/nixl.py:271-292@3b3ffc97): WRITEs still in flight
+// to the peer are retired, so a reconnected session under the same id never sees them (a1cfd2c1b5).
+// The engine holds no remote handle, so vLLM's _deferred_remote list has nothing to keep.
 func (d *p2pData) RemoveRemotePeer(peer string) {
 	d.peerGen[peer]++
 	delete(d.remote, peer)
 	delete(d.strikes, peer)
 	delete(d.faults, peer)
+	for _, w := range d.writes {
+		if w.peer == peer {
+			w.retired = true
+		}
+	}
 }
+
+// PollRetired is poll_retired (data/nixl.py:543-568@3b3ffc97): the retired WRITEs that have
+// stopped leave, and their peer is not charged.
+func (d *p2pData) PollRetired() []int {
+	var stopped []int
+	for _, w := range append([]*p2pWrite(nil), d.writes...) {
+		if !w.retired {
+			continue
+		}
+		if st := d.stateOf(w); st != "PROC" && st != "PEND" {
+			stopped = append(stopped, w.id)
+			d.drop(w)
+		}
+	}
+	return stopped
+}
+
+// ForceReleaseRetired is force_release_retired (data/nixl.py:570-573@3b3ffc97): retired WRITEs
+// still running are released at the hold cap.
+func (d *p2pData) ForceReleaseRetired(ids []int) { d.Cancel(ids, false) }
 
 // WriteBlocks submits one WRITE; false, with no WRITE, for a peer that is not registered or was
 // never placed (PlacePeer): the engine could not say where the bytes go.
@@ -693,12 +728,12 @@ func (d *p2pData) find(id int) *p2pWrite {
 	return nil
 }
 
-// Poll reports the peer's WRITEs that ended since the last poll.
+// Poll reports the peer's WRITEs that ended since the last poll; it skips retired WRITEs.
 func (d *p2pData) Poll(peer string) kvtier.P2PPollResult {
 	var done, failed []int
 	var ended []*p2pWrite
 	for _, w := range append([]*p2pWrite(nil), d.writes...) {
-		if w.peer != peer {
+		if w.retired || w.peer != peer {
 			continue
 		}
 		switch d.stateOf(w) {
@@ -716,7 +751,7 @@ func (d *p2pData) Poll(peer string) kvtier.P2PPollResult {
 	}
 	for range failed {
 		d.strikes[peer]++
-		if d.strikes[peer] >= 3 { // _MAX_CONSECUTIVE_TRANSFER_FAILURES (data/nixl.py:64)
+		if d.strikes[peer] >= 3 { // _MAX_CONSECUTIVE_TRANSFER_FAILURES (p2p/data/nixl.py:64@3b3ffc97)
 			if _, ok := d.faults[peer]; !ok {
 				d.faults[peer] = fmt.Sprintf("%d consecutive transfer failures (last: state ERR)", d.strikes[peer])
 			}
@@ -799,7 +834,7 @@ func (d *p2pData) ResolveLookups() {}
 
 // PeerWriteBytes is the bytes a WRITE to a peer moves, for the simulator to price it: its chunks of
 // the CPU tier, each the primary view's stride over every worker's copy, which is the region
-// NixlTransport registers and writes from (tiering/p2p/data/nixl.py:181-223@0fda86a3). False for a transfer that is
+// NixlTransport registers and writes from (tiering/p2p/data/nixl.py:185-227@3b3ffc97). False for a transfer that is
 // not a WRITE to a peer. A simulator reads it by type-asserting
 // interface{ PeerWriteBytes(engine.Transfer) (int64, bool) } on the engine.Engine.
 func (e *Engine) PeerWriteBytes(t engine.Transfer) (int64, bool) {

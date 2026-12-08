@@ -1,0 +1,14 @@
+name: ergo-mxfp8
+# The Amazon Ergo Open Weight License is not on the allow-list (contracts/vocab/licence.go), so
+# only the config.json hash and the derived graph are committed (X12).
+source:
+  provider: huggingface
+  repo: Amazon-FMR/Ergo-mxfp8
+  revision: b6194d88041d5270a533cafe46c3855cdc378edb
+  retrieved: 2026-12-07
+licence:
+  id: LicenseRef-amazon-ergo-open-weight-license
+  evidence: https://huggingface.co/Amazon-FMR/Ergo-mxfp8/raw/b6194d88041d5270a533cafe46c3855cdc378edb/LICENSE.md
+config:
+  sha256: 03a2eaf7b45d291d1367f03a0c5c502457ec725935b430bcbce882ddd03ce51a
+drafters: [ergo-dspark]

@@ -4,12 +4,13 @@ package sched
 
 import (
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/inference-sim/inference-sim/engines/vllm/core/kv"
 )
 
-// TestUnequalPagesGroupAsVLLMDoes holds core/kv's handling of attention layers of unequal pages to vLLM v0.33.0's: the
+// TestUnequalPagesGroupAsVLLMDoes holds core/kv's handling of attention layers of unequal pages to vLLM 3b3ffc97's: the
 // gemma4-unequal-pages scenarios (Gemma 4's layer pattern, the sliding layers' pages twice the full layers') are run
 // by vLLM's own get_kv_cache_groups, which unifies the pages with unify_kv_cache_spec_page_size, and the golden records what
 // the Scheduler resolved (oracle/run_scheduler.py block_config): the groups, each group's block size and page, the
@@ -53,9 +54,13 @@ func TestUnequalPagesGroupAsVLLMDoes(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			kinds := map[string]kv.GroupKind{"FullAttentionSpec": kv.FullAttention, "SlidingWindowSpec": kv.SlidingWindow}
+			// At 3b3ffc97 a group's spec class no longer names its attention type: full and
+			// sliding-window layers are both AttentionSpec, the manager config carries the window
+			// (43c1db8c9f). The golden records the spec class, so a group of either attention kind
+			// matches it.
+			kinds := map[string][]kv.GroupKind{"AttentionSpec": {kv.FullAttention, kv.SlidingWindow}}
 			for i, w := range want.KVBlocks.Groups {
-				if k, ok := kinds[w.Type]; !ok || groups[i].Kind != k {
+				if !slices.Contains(kinds[w.Type], groups[i].Kind) {
 					t.Errorf("group %d: kind %v, vLLM's %s", i, groups[i].Kind, w.Type)
 				}
 				if pages[i].BlockTokens != w.BlockSize {

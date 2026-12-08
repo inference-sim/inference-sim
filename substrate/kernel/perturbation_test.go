@@ -200,7 +200,7 @@ func perturbationScenariosFor(t *testing.T, d *load.Data, m, c, offload, sets st
 			if err := os.WriteFile(filepath.Join(dir, "s.yaml"), []byte(body), 0o644); err != nil {
 				return nil, err
 			}
-			r := Repos{Scenarios: dir, Data: d, Release: "0.33.0", Rules: func(string) enginefacts.EngineRules { return windowedRules{} },
+			r := Repos{Scenarios: dir, Data: d, Release: testRelease, Rules: func(string) enginefacts.EngineRules { return windowedRules{} },
 				DraftModel: noDrafter, Lower: lowerTo(8192, st.block, 0, st.edit)}
 			in, err := OpenInputs("s.yaml", r, 0)
 			if err != nil {

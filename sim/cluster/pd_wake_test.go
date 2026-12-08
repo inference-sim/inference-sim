@@ -48,6 +48,9 @@ func TestPD_LandedDecodeIsSteppedWhenAHandoffArrivesAtItsWake(t *testing.T) {
 // request is accounted for (INV-1).
 func TestPD_WorkDeferredPastTheHorizonEndsAtTheHorizon(t *testing.T) {
 	cfg := holdConfig(true, 1)
+	// One render thread on both pools, set before the prefill pool takes its own copy: with
+	// vLLM's default of four, the three prompts render at once and decode never defers.
+	editEngine(&cfg, func(c *simConfig) { c.Frontend.RendererNumWorkers = 1 })
 	editPrefill(&cfg, func(c *simConfig) { c.TotalKVBlocks = 13 })
 	cfg.Horizon = 18_979
 	reqs := []*sim.Request{

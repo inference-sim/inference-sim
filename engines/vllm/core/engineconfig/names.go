@@ -32,6 +32,8 @@ var moves = []move{
 	{"decoder_replay_cudagraph_capture_sizes", "compilation_config.decoder_replay_cudagraph_capture_sizes"},
 	{"custom_ops", "compilation_config.custom_ops"},
 	{"use_trtllm_attention", "attention_config.use_trtllm_attention"},
+	{"disable_flashinfer_q_quantization", "attention_config.disable_flashinfer_q_quantization"},
+	{"attention_config_backend", "attention_config.backend"},
 	{"mla_prefill_backend", "attention_config.mla_prefill_backend"},
 	{"indexer_kv_dtype", "attention_config.indexer_kv_dtype"},
 	{"cache_dtype", "kv_cache_dtype"},
@@ -51,12 +53,13 @@ var moves = []move{
 	{"speculative.kv_cache_dtype", "speculative_config.kv_cache_dtype"},
 	{"speculative.draft_sample_method", "speculative_config.draft_sample_method"},
 	{"speculative.rejection_sample_method", "speculative_config.rejection_sample_method"},
+	{"speculative.attention_backend", "speculative_config.attention_backend"},
 	{"speculative.synthetic_acceptance_length", "speculative_config.synthetic_acceptance_length"},
 	{"speculative.enable_adaptive_verification", "speculative_config.enable_adaptive_verification"},
 }
 
 // rustFrontendEnv is the environment variable vLLM selects its front end with
-// (vllm/envs.py:180@0fda86a3); the block's earlier frontend key was a name for it.
+// (vllm/envs.py:187@3b3ffc97); the block's earlier frontend key was a name for it.
 const rustFrontendEnv = "VLLM_USE_RUST_FRONTEND"
 
 // refusedKeys are earlier top-level names that now have another spelling, with what to write for
@@ -336,8 +339,16 @@ func VLLMKeys() (top []string, nested map[string][]string) {
 			nested["engram_config"] = append(nested["engram_config"], leaf)
 		}
 	}
+	// quantization_config is a config object the block holds as it is; its leaves are
+	// QuantizationConfig's yaml names (each a QuantSpec, whose own leaves fields.json lists).
+	qt := reflect.TypeOf(QuantizationConfig{})
+	for i := 0; i < qt.NumField(); i++ {
+		if leaf, _, _ := strings.Cut(qt.Field(i).Tag.Get("yaml"), ","); leaf != "" && leaf != "-" {
+			nested["quantization_config"] = append(nested["quantization_config"], leaf)
+		}
+	}
 	for g := range nested {
-		if g != "engram_config" {
+		if g != "engram_config" && g != "quantization_config" {
 			top = append(top, g)
 		}
 		sort.Strings(nested[g])

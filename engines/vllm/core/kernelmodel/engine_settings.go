@@ -12,7 +12,7 @@ import (
 	latencykernel "github.com/inference-sim/inference-sim/substrate/kernel"
 
 	"github.com/inference-sim/inference-sim/engines/vllm/core/engineconfig"
-	"github.com/inference-sim/inference-sim/engines/vllm/core/rulepack/v0_33"
+	"github.com/inference-sim/inference-sim/engines/vllm/core/rulepack/v0_35"
 	"github.com/inference-sim/inference-sim/engines/vllm/core/vllm"
 )
 
@@ -21,9 +21,15 @@ import (
 type resolvedEngine struct {
 	engine engineconfig.Engine
 	// sources names, for each setting the release resolves, "stated" or the rule that set it:
-	// gpu_memory_utilization for every release this package knows (0.29.0, 0.31.0, 0.32.0), and
-	// max_num_seqs, max_num_batched_tokens and block_size for 0.32.0.
+	// gpu_memory_utilization, max_num_seqs, max_num_batched_tokens and block_size for a pool of the
+	// pin (vllm.Version), and nothing for another release.
 	sources map[string]string
+	// extensible is the resolved enable_extensible_kv_cache: the KV cache is sized from measured
+	// memory (KVMemory). It is kept beside the engine block, which stays as stated, and reported
+	// in sources.
+	extensible bool
+	// extensibleErr is vLLM's refusal of a stated enable_extensible_kv_cache, nil when it resolves.
+	extensibleErr error
 	// blockSizeErr is why an unstated block_size is not resolved, naming inference-sim/inference-sim#2425; nil when
 	// it is stated or resolved.
 	blockSizeErr error
@@ -40,16 +46,28 @@ type resolvedEngine struct {
 	mambaErr error
 }
 
-// resolveEngine resolves the pool's engine settings as its release does. For vLLM 0.32.0 an
-// unstated max_num_seqs or max_num_batched_tokens takes vLLM's own default for the GPU
-// (vllm.ResolveBatch, vllm/engine/arg_utils.py:2893-2985, 3097-3186@5df63a72). A deployment
+// resolveEngine resolves the pool's engine settings as the pin does. For a pool of the pin
+// (vllm.Version) an unstated max_num_seqs or max_num_batched_tokens takes vLLM's own default for
+// the GPU (vllm.ResolveBatch, vllm/engine/arg_utils.py:3023-3123, 3235-3324@3b3ffc97). A deployment
 // generated under X19 states only what the run stated, so these defaults are the engine's to
-// fill, not the generator's. For 0.29.0 and 0.31.0 the block is returned as stated, as before.
+// fill, not the generator's. For another release the block is returned as stated.
 func resolveEngine(in latencykernel.Inputs, e engineconfig.Engine) resolvedEngine {
 	r := resolvedEngine{engine: e}
 	release := in.Scenario.EngineRelease()
-	if d, ok := vllm.DefaultMemoryUtilization(release); ok {
-		r.sources = map[string]string{"gpu_memory_utilization": vllm.SourceStated}
+	if _, ok := vllm.DefaultMemoryUtilization(release, false); ok {
+		// enable_extensible_kv_cache first: an unstated gpu_memory_utilization is resolved by it
+		// (resolved_gpu_memory_utilization, vllm/config/cache.py:494-500@3b3ffc97), and with it on
+		// the KV budget is sized from measured memory (KVMemory).
+		ext, err := vllm.ResolveExtensibleKVCache(vllm.ExtensibleKVCacheInput{
+			Stated:             e.EnableExtensibleKVCache,
+			KVCacheMemoryBytes: e.KVCacheMemoryBytes != nil,
+			Connectors:         poolConnectors(in.Deployment, in.PoolIndex),
+		})
+		r.extensibleErr = err
+		on := ext.On
+		r.extensible = on
+		r.sources = map[string]string{"gpu_memory_utilization": vllm.SourceStated, "enable_extensible_kv_cache": ext.Source}
+		d, _ := vllm.DefaultMemoryUtilization(release, on)
 		if e.GPUMemoryUtilization == 0 {
 			// 0 reads as unstated: the field is a number with omitempty, and the schema says
 			// "0 means unset" (core/engineconfig/validate.go:65). A negative value or one above 1
@@ -59,7 +77,7 @@ func resolveEngine(in latencykernel.Inputs, e engineconfig.Engine) resolvedEngin
 		}
 	}
 	// An unstated cache dtype is "auto", which an architecture's own hook can change on the
-	// chip that runs it (GlmMoeDsaForCausalLM on SM10x: fp8_e4m3, core/rulepack/v0_33). A stated dtype is
+	// chip that runs it (GlmMoeDsaForCausalLM on SM10x: fp8_e4m3, core/rulepack/v0_35). A stated dtype is
 	// never changed here. A DeepSeek-V4 or V4.1 graph is left to the kernel, which resolves that
 	// packed layout itself. Every other graph is resolved here, whether it names its architecture
 	// (the catalog's GLM-5 graphs do since the layer-10 pin) or is named by its config digest.
@@ -68,7 +86,7 @@ func resolveEngine(in latencykernel.Inputs, e engineconfig.Engine) resolvedEngin
 		if arch := architectureOf(in.Model); arch != "" {
 			if kv := in.Rules.ResolveCacheDType(arch, fam, max(in.Deployment.Pools[in.PoolIndex].Parallel.TP, 1), "auto"); kv != "auto" {
 				r.engine.CacheDType = kv
-				r.sources["cache_dtype"] = "vllm/model_executor/models/config.py:43-55@5df63a72 changes an unstated cache dtype to " + kv +
+				r.sources["cache_dtype"] = "vllm/model_executor/models/config.py:190-202@3b3ffc97 changes an unstated cache dtype to " + kv +
 					" for " + arch + " on compute capability " + strconv.Itoa(fam) + ".x (rules pack CacheDTypeResolutions)"
 			}
 		}
@@ -84,7 +102,7 @@ func resolveEngine(in latencykernel.Inputs, e engineconfig.Engine) resolvedEngin
 	maxLen, _ := e.MaxModelLen.Stated()
 	if maxLen == 0 {
 		// An unstated window is the model's own, which the graph states
-		// (vllm/config/model.py _get_and_verify_max_len@5df63a72).
+		// (vllm/config/model.py _get_and_verify_max_len, :2833@3b3ffc97).
 		_, maxLen, _ = engineconfig.MaxModelLenWindow(in.Model)
 	}
 	backend := e.All2AllBackend
@@ -96,11 +114,14 @@ func resolveEngine(in latencykernel.Inputs, e engineconfig.Engine) resolvedEngin
 		MaxNumBatchedTokens: e.MaxNumBatchedTokens,
 		DeviceMemoryBytes:   int64(in.Chip.MemoryGiB * float64(int64(1)<<30)),
 		DeviceName:          in.Chip.Name,
-		// use_batched_dp_moe (vllm/config/parallel.py:792-801@5df63a72).
-		BatchedDPMoE: (backend == "deepep_low_latency" || backend == "nixl_ep" || backend == "alltoall_batched") &&
+		// current_platform.is_device_capability((12, 1)): a GB10 stays on the small tier
+		// (vllm/engine/arg_utils.py:3045-3047@3b3ffc97, 2631afd3fe).
+		GB10: in.Chip.ComputeCapability == "12.1",
+		// use_batched_dp_moe (vllm/config/parallel.py:1020-1032@3b3ffc97; 944ec109da adds mooncake_ep).
+		BatchedDPMoE: (backend == "deepep_low_latency" || backend == "nixl_ep" || backend == "mooncake_ep" || backend == "alltoall_batched") &&
 			pool.Parallel.EnableExpertParallel && pool.Parallel.DP > 1,
 		// The deployment schema has no performance_mode, so it is vLLM's default, balanced
-		// (vllm/config/vllm.py:433@5df63a72).
+		// (vllm/config/vllm.py:547@3b3ffc97).
 		ThroughputMode: false,
 		// The stated enable_chunked_prefill, else vLLM's default, on (core/vllm ResolveChunkedPrefill).
 		ChunkedPrefill: vllm.ResolveChunkedPrefill(e.EnableChunkedPrefill),
@@ -113,7 +134,7 @@ func resolveEngine(in latencykernel.Inputs, e engineconfig.Engine) resolvedEngin
 	if hasRecurrent(in.Model) {
 		// A model with recurrent layers is a hybrid (or attention-free) model: the platform aligns
 		// its block size to the Mamba page instead of reading it from the attention backends
-		// (Platform.update_block_size_for_backend, vllm/platforms/interface.py:750-794@5df63a72), and
+		// (Platform.update_block_size_for_backend, vllm/platforms/interface.py:797-841@3b3ffc97), and
 		// the recurrent layers' spec is built with that block size.
 		fam, _ := in.Chip.CapabilityMajor()
 		window, _ := e.MaxModelLen.Stated()
@@ -148,7 +169,40 @@ func resolveEngine(in latencykernel.Inputs, e engineconfig.Engine) resolvedEngin
 			r.engine.BlockSize, r.sources["block_size"] = bs.Size, bs.Source
 		}
 	}
+	if b, ok := skipAlignedBlockSize(in.Model, r.engine); ok {
+		r.engine.BlockSize, r.sources["block_size"] = b, "vllm/platforms/interface.py:951-975@3b3ffc97 raises block_size "+
+			strconv.Itoa(r.engine.BlockSize)+" to "+strconv.Itoa(b)+" so the fp8 page covers a window page kept at the "+
+			"model dtype by kv_cache_dtype_skip_layers (Platform._align_heterogeneous_kv_block_size)"
+	}
 	return r
+}
+
+// skipAlignedBlockSize is the block size Platform._align_heterogeneous_kv_block_size raises the
+// engine's to under kv_cache_dtype_skip_layers (vllm/platforms/interface.py:951-975@3b3ffc97): the
+// smallest multiple of max(16, block_size) whose quantized page covers a model-dtype page of the
+// smallest kernel block, 16 on every GQA backend vLLM selects on CUDA (FlashInfer
+// _kernel_block_sizes, flashinfer.py:678-700; FlashAttention and Triton MultipleOf(16)). ok is false
+// when it keeps the block: no skip, an unquantized cache, an unresolved block, or a block already
+// large enough (every one of 32 or more for FP8 beside BF16).
+func skipAlignedBlockSize(g *model.Graph, e engineconfig.Engine) (int, bool) {
+	if len(e.KVCacheDTypeSkipLayers) == 0 || e.BlockSize <= 0 || g == nil {
+		return 0, false
+	}
+	quant, err := attentionElemBytes(e.CacheDType, g)
+	if err != nil || quant <= 0 {
+		return 0, false
+	}
+	auto, err := attentionElemBytes("auto", g)
+	if err != nil || auto <= quant {
+		return 0, false
+	}
+	const kmin = 16
+	align := int64(max(kmin, e.BlockSize))
+	b := align * ((auto*kmin + align*quant - 1) / (align * quant))
+	if b <= int64(e.BlockSize) {
+		return 0, false
+	}
+	return int(b), true
 }
 
 // blockSizeResolver is core/vllm.ResolveBlockSize, which refuses while the block-size oracle's table
@@ -156,7 +210,7 @@ func resolveEngine(in latencykernel.Inputs, e engineconfig.Engine) resolvedEngin
 // as recorded.
 var blockSizeResolver = vllm.ResolveBlockSize
 
-// resolveBlockSize resolves an unstated block_size as vLLM v0.32.0 does, for the models, GPUs
+// resolveBlockSize resolves an unstated block_size as the pin does, for the models, GPUs
 // and KV dtypes the block-size oracle resolves (core/vllm.ResolveBlockSize).
 func resolveBlockSize(in latencykernel.Inputs, e engineconfig.Engine, pool deployment.Pool) (vllm.BlockSize, error) {
 	return resolveBlockSizeWith(blockSizeResolver, in, e, pool)
@@ -197,19 +251,23 @@ func resolveBlockSizeWith(resolve func(vllm.BlockSizeInput) (vllm.BlockSize, err
 // numbers would not reveal it: a scheduler admitting 512 sequences while the kernel priced a
 // 256-sequence engine.
 //
-// An unstated gpu_memory_utilization is the release's default, 0.92, in all three releases
-// (memoryUtilizationDefaults). For vLLM 0.32.0 an unstated max_num_seqs or max_num_batched_tokens is vLLM's own default
-// for the GPU (resolveEngine), and EngineSources says which values were stated. An unstated
-// block_size is vLLM's own too, for the models, GPUs and KV dtypes the block-size oracle
+// For a pool of the pin (vllm.Version) an unstated gpu_memory_utilization is vLLM's default for the
+// sizing mode, 1.0 with the extensible KV cache and 0.92 without (memoryUtilizationDefaults), the
+// extensible KV cache is resolved (core/vllm ResolveExtensibleKVCache), an unstated max_num_seqs or max_num_batched_tokens is vLLM's
+// own default for the GPU (resolveEngine), and EngineSources says which values were stated. An
+// unstated block_size is vLLM's own too, for the models, GPUs and KV dtypes the block-size oracle
 // resolves (core/vllm.ResolveBlockSize); for any other it is refused, naming why and
-// https://github.com/inference-sim/inference-sim/issues/2425. For 0.29.0 and 0.31.0 it returns the
+// https://github.com/inference-sim/inference-sim/issues/2425. For another release it returns the
 // deployment's own values, and refuses an unstated max_num_seqs, max_num_batched_tokens or
-// block_size, as before.
+// block_size.
 //
 // The settings live on the DEPLOYMENT: engine knobs are tunable configuration chosen against
 // a scenario, not part of the problem it states, so the error text says "deployment".
 func (m *Model) Engine() (engineconfig.Engine, error) {
 	e := m.resolved.engine
+	if m.resolved.extensibleErr != nil {
+		return e, m.resolved.extensibleErr
+	}
 	if e.BlockSize <= 0 {
 		if m.resolved.blockSizeErr != nil {
 			return e, fmt.Errorf("kernelmodel: deployment %w", m.resolved.blockSizeErr)
@@ -226,7 +284,8 @@ func (m *Model) Engine() (engineconfig.Engine, error) {
 }
 
 // BlockSizeAsRecorded is the block size an unstated block_size resolves to on the vLLM releases
-// whose default was 16, as the oracle recorded it at v0.33.0 (core/vllm.ResolveBlockSizeAsRecorded).
+// whose default was 16, as the oracle recorded it at core/vllm.recordedRunsCommit
+// (core/vllm.ResolveBlockSizeAsRecorded).
 // It returns zero when the pool states a block_size (nothing is resolved), when the model has
 // recurrent layers (their alignment is not re-derived for that release), or when the recorded
 // table does not resolve the combination; the error then says why, and is nil for a stated one.
@@ -241,7 +300,7 @@ func (m *Model) BlockSizeAsRecorded() (int, error) {
 
 // EngineSources reports where each setting Engine resolves came from: "stated", or the rule
 // that set it, with its citation. It names max_num_seqs and max_num_batched_tokens for a
-// vLLM 0.32.0 pool, and nothing for a release whose settings are returned as stated.
+// pool of the pin, and nothing for a release whose settings are returned as stated.
 func (m *Model) EngineSources() map[string]string {
 	out := make(map[string]string, len(m.resolved.sources))
 	for k, v := range m.resolved.sources {
@@ -285,7 +344,24 @@ func architectureOf(g *model.Graph) string {
 		return g.Global.Architecture
 	}
 	if _, ok := glmMoeDsaConfigs[g.DerivedFrom.SHA256]; ok {
-		return v0_33.ArchGlmMoeDsa
+		return v0_35.ArchGlmMoeDsa
 	}
 	return ""
+}
+
+// poolConnectors are the kv_connector names pool i runs: its P/D connector, and the
+// OffloadingConnector its offload tier replaces kv_connector with (kv_offloading_size,
+// vllm/config/vllm.py:1279-1304@3b3ffc97).
+func poolConnectors(d *deployment.Deployment, i int) []string {
+	if d == nil {
+		return nil
+	}
+	var out []string
+	if t := d.PoolPDTransfer(i); t != nil && t.Connector != "" {
+		out = append(out, t.Connector)
+	}
+	if d.PoolOffload(i) != nil {
+		out = append(out, "OffloadingConnector")
+	}
+	return out
 }

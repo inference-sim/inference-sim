@@ -133,7 +133,7 @@ layer_kinds:
     role: router
     n: 128
     k: 4096
-    weight_dtype: bf16
+    weight_dtype: fp32
   - op: GroupedGEMM
     shared: false
     role: experts

@@ -66,6 +66,15 @@ GOLDEN_PATH = _LOCK["path"]
 GOLDEN = Path(os.environ.get("INFERENCEX_GOLDEN")
               or LOCK.parent / "cache" / INFERENCEX_SHA / "golden_al_distribution")
 CATALOG = Path(os.environ.get("BLIS_CATALOG") or REPO.parent / "catalog")
+# Curves pinned at a commit of their own, beside the pin: each a file and that commit's
+# identities.yaml, with their SHA-256 (curves.json "additions"). One is added when its model's
+# only curve lands after the pin and moving the pin would change other profiles. An addition is
+# carried as a pinned curve is, but is not fitted into the shapes, which stay the pin's.
+ADDITIONS = _LOCK.get("additions", [])
+
+
+def addition_dir(a: dict) -> Path:
+    return LOCK.parent / "cache" / a["commit"] / "golden_al_distribution"
 IDENTITIES = "identities.yaml"
 
 THINKING = {"thinking_on": "on", "thinking_off": "off"}
@@ -90,7 +99,35 @@ TRANSFERS: dict[str, tuple[str, str, str]] = {
         "serves glm-5.3-nvfp4), which is a quantization of zai-org/GLM-5.3, the catalog's "
         "glm-5.3. The quantized target accepts slightly differently from the checkpoint the "
         "catalog describes; no curve measures that checkpoint"),
+    "ergo-mxfp8__dspark__ergo-dspark__probabilistic-block": [
+        ("ergo",
+         "the acceptance length measured on Ergo-mxfp8 with the same DSpark drafter, draft sampler and "
+         "verifier is carried unchanged to Ergo, whose MXFP4 routed experts quantize the same model",
+         "InferenceX measures Ergo's DSpark acceptance only on Amazon-FMR/Ergo-mxfp8 "
+         "(benchmarks/single_node/speedbench/ergo_fp4_b300_vllm.sh at 4c3062beeaf6). Ergo and Ergo-mxfp8 "
+         "are one model, released with MXFP4 and MXFP8 routed experts and every other weight BF16 "
+         "(recipes/models/Amazon-FMR/Ergo.yaml@3b3ffc97, variants), and share the drafter "
+         "Amazon-FMR/Ergo-dspark. Acceptance depends on the target's token distribution, which the "
+         "coarser MXFP4 experts move from the MXFP8 ones by an amount no curve measures"),
+        ("ergo-bf16",
+         "the acceptance length measured on Ergo-mxfp8 with the same DSpark drafter, draft sampler and "
+         "verifier is carried unchanged to Ergo-bf16 served with online MXFP8 routed experts",
+         "InferenceX measures Ergo's DSpark acceptance only on Amazon-FMR/Ergo-mxfp8. The recipe serves "
+         "Ergo-bf16 with --quantization online --quantization-config '{\"moe\":\"mxfp8\"}', whose "
+         "experts are quantized to MXFP8 at load, 'bit-identical to the reference's online quantization' "
+         "(recipes/models/Amazon-FMR/Ergo.yaml@3b3ffc97, variant bf16); the catalog cannot check that "
+         "against the Ergo-mxfp8 weights, and a run of Ergo-bf16 served BF16 has a token distribution "
+         "no curve measures"),
+    ],
 }
+
+def transfers_of(stem: str) -> list[tuple[str, str, str]]:
+    """A curve's transfers: TRANSFERS states one (model, rule, evidence), or a list of them."""
+    t = TRANSFERS.get(stem)
+    if t is None:
+        return []
+    return list(t) if isinstance(t, list) else [t]
+
 
 # The part each source run ran on, read from its job's runner through the GitHub API
 # (repos/SemiAnalysisAI/InferenceX/actions/runs/<id>/jobs) on 2026-10-14. Used where a file
@@ -142,6 +179,7 @@ class Curve:
     collection: dict | None
     header: list[str]
     sha256: str
+    commit: str = INFERENCEX_SHA
 
 
 @dataclass
@@ -268,8 +306,8 @@ def catalog_drafter(model: str, draft: str, cat: Catalog) -> str:
         raise Refused(str(e))
 
 
-def source_url(stem: str) -> str:
-    return f"{INFERENCEX_URL}/blob/{INFERENCEX_SHA}/{GOLDEN_PATH}/{stem}.yaml"
+def source_url(stem: str, commit: str = INFERENCEX_SHA) -> str:
+    return f"{INFERENCEX_URL}/blob/{commit}/{GOLDEN_PATH}/{stem}.yaml"
 
 
 def header_pieces(line: str) -> list[tuple[str, str]]:
@@ -426,7 +464,7 @@ def provenance(c: Curve, cat_root: Path) -> tuple[dict, dict, dict, list[str], s
         if fact["value"] is not None:
             v = fact["value"]
             settings[name] = json.dumps(v) if isinstance(v, bool) else str(v)
-    prov = {"source": source_url(c.stem), "sha256": c.sha256, "run": c.source_run,
+    prov = {"source": source_url(c.stem, c.commit), "sha256": c.sha256, "run": c.source_run,
             "benchmark": bench, "hardware": hardware,
             "engine_image": image or IMAGE_UNRECORDED}
     if tp:
@@ -509,6 +547,18 @@ def verify_inputs(golden: Path = GOLDEN, lock: dict = _LOCK) -> None:
     for name, want in sorted(lock["files"].items()):
         if have[name] != want:
             raise SystemExit(f"{golden}/{name}: SHA-256 {have[name]}, curves.json pins {want}")
+    for a in lock.get("additions", []):
+        if not str(a.get("why", "")).strip():
+            raise SystemExit(f"addition {a.get('name')}: states no reason")
+        d = addition_dir(a)
+        for name, want in ((a["name"], a["sha256"]), (IDENTITIES, a["identities_sha256"])):
+            p = d / name
+            if not p.is_file():
+                raise SystemExit(f"{p}: missing; run scripts/fetch_inferencex_curves.py")
+            if (got := hashlib.sha256(p.read_bytes()).hexdigest()) != want:
+                raise SystemExit(f"{p}: SHA-256 {got}, curves.json pins {want}")
+        if a["name"] in lock["files"]:
+            raise SystemExit(f"addition {a['name']} is also a pinned file; drop the addition")
 
 
 def collect(golden: Path = GOLDEN, catalog: Path = CATALOG):
@@ -520,13 +570,19 @@ def collect(golden: Path = GOLDEN, catalog: Path = CATALOG):
     for stem, reason in SKIP.items():
         if stem not in stems or not reason.strip():
             raise SystemExit(f"SKIP {stem}: a skip names a curve file and states a reason")
+    added = []
+    for a in ADDITIONS:
+        c = read_curve(addition_dir(a) / a["name"], load_identities(addition_dir(a)))
+        c.commit = a["commit"]
+        added.append(c)
+    stems |= {c.stem for c in added}
     for stem in TRANSFERS:
         if stem not in stems:
             raise SystemExit(f"TRANSFERS {stem} names no curve file; the transfer is stale")
     cat = load_catalog(catalog)
     targets = cat.targets()
     # Every file is read, carried or not, so a format change anywhere fails here.
-    curves = [read_curve(p, identities) for p in files]
+    curves = [read_curve(p, identities) for p in files] + added
     for c in curves:
         check_curve(c)
     carried: list[Carried] = []
@@ -545,8 +601,7 @@ def collect(golden: Path = GOLDEN, catalog: Path = CATALOG):
             except Refused:
                 if c.stem not in TRANSFERS:
                     raise
-            if c.stem in TRANSFERS:
-                target, rule, why = TRANSFERS[c.stem]
+            for target, rule, why in transfers_of(c.stem):
                 if target not in targets:
                     raise SystemExit(f"TRANSFERS {c.stem}: {target} is not a catalog model")
                 homes.append((target, (rule, why)))
@@ -583,7 +638,7 @@ def collect(golden: Path = GOLDEN, catalog: Path = CATALOG):
         raise SystemExit(f"expected one category, found {sorted(categories)}")
     category = categories.pop()
     # A transfer fills a model no curve measures; once one does, the transfer is stale.
-    for stem, (model, _, _) in TRANSFERS.items():
+    for stem, model in ((s, t[0]) for s in TRANSFERS for t in transfers_of(s)):
         for k in carried:
             if k.transfer is None and k.model == model and k.curve.method == \
                     next(c.method for c in curves if c.stem == stem):
@@ -634,7 +689,7 @@ def collect(golden: Path = GOLDEN, catalog: Path = CATALOG):
 
 
 # The values a profile key takes for a sampler and a verifier (acceptance.DraftSampler,
-# acceptance.Verifier; the verifier in vLLM v0.33.0's vocabulary).
+# acceptance.Verifier; the verifier in vLLM 3b3ffc97's vocabulary).
 DRAFT_SAMPLERS = ("greedy", "probabilistic")
 VERIFIERS = ("standard", "block", "fly")
 # The marker a profile states for a setting its source left at the engine's default. The lookup
@@ -646,8 +701,8 @@ ENGINE_DEFAULT = "default"
 # Verifiers InferenceX's vocabulary lists that no engine release the catalog models implements,
 # each with the release that lacks it. A curve measured with one is refused with this reason.
 UNIMPLEMENTED = {
-    "relaxed": "InferenceX lists it without defining it, and vLLM v0.33.0's RejectionSampleMethod "
-               "is standard, synthetic, block or fly (vllm/config/speculative.py:83), so no engine "
+    "relaxed": "InferenceX lists it without defining it, and vLLM 3b3ffc97's RejectionSampleMethod "
+               "is standard, synthetic, block or fly (vllm/config/speculative.py:122@3b3ffc97), so no engine "
                "release this repository models implements it",
 }
 
@@ -743,6 +798,11 @@ def caveats(carried: list[Carried], skipped, category: str) -> list[str]:
         out.append(f"Drafter revision unstated: {', '.join(unrevised)}. The source names the drafter "
                    "but not the revision it was measured at, so the profile may describe a revision "
                    "other than the catalog entry's.")
+    for a in ADDITIONS:
+        out.append(f"{a['name']} is pinned at its own commit {a['commit'][:12]}, SHA-256 {a['sha256']}, "
+                   f"its identity from {IDENTITIES} at that commit, SHA-256 {a['identities_sha256']} "
+                   f"({INFERENCEX_URL}/blob/{a['commit']}/{GOLDEN_PATH}/{IDENTITIES}): {a['why']} "
+                   "It is not fitted into the shapes.")
     out.append(f"Collection settings are transcribed from {IDENTITIES} at {INFERENCEX_SHA[:12]}, "
                f"SHA-256 {_LOCK['files'][IDENTITIES]} ({INFERENCEX_URL}/blob/{INFERENCEX_SHA}/"
                f"{GOLDEN_PATH}/{IDENTITIES}).")

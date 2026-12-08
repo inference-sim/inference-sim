@@ -7,10 +7,10 @@ import (
 	"github.com/inference-sim/inference-sim/engines/vllm/core/vllmsettings"
 )
 
-// vLLM v0.33.0's MXFP4 methods quantize the routed experts and leave every linear layer
-// unquantized (Mxfp4Config.get_quant_method, quantization/mxfp4.py:91-107@4ba787ec). A GPT-OSS
+// vLLM's MXFP4 methods quantize the routed experts and leave every linear layer
+// unquantized (Mxfp4Config.get_quant_method, quantization/mxfp4.py:99-115@3b3ffc97). A GPT-OSS
 // checkpoint stores its experts in MXFP4 and its linears in bf16, and vLLM names its method
-// gpt_oss_mxfp4 (GptOssMxfp4Config, :116-149): stated either way, the linears are served in bf16,
+// gpt_oss_mxfp4 (GptOssMxfp4Config, :124-157): stated either way, the linears are served in bf16,
 // as they are when the quantization is left unstated.
 func TestAnMXFP4MethodOnGPTOSSServesTheLinearsAtTheCheckpointsWidth(t *testing.T) {
 	at := where{"gpt-oss-120b", "h100", "tp: 2, pp: 1, dp: 1"}
@@ -34,7 +34,7 @@ func TestAnMXFP4MethodOnGPTOSSServesTheLinearsAtTheCheckpointsWidth(t *testing.T
 }
 
 // gpt_oss_mxfp4 is the method vLLM gives a GPT-OSS checkpoint only (override_quantization_method
-// requires model_type gpt_oss, mxfp4.py:129-146@4ba787ec), and an MXFP4 method loads only a
+// requires model_type gpt_oss, mxfp4.py:137-154@3b3ffc97), and an MXFP4 method loads only a
 // checkpoint whose routed experts are stored in MXFP4. Kimi-K3 stores MXFP4 experts and is not
 // GPT-OSS; MiniMax-M3's NVFP4 checkpoint stores no MXFP4 experts.
 func TestAnMXFP4MethodTheCheckpointCannotLoadIsRefused(t *testing.T) {

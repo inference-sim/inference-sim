@@ -11,7 +11,7 @@ import (
 // A scoring harness reads fields.json and, for each setting a recorded run made, either states it to the
 // engine (modelled), records it and states nothing (proven inert), takes the field's estimation rule
 // (not modelled, with a rule) or refuses the point (the release has no such field, or it is not modelled
-// and has no rule). The sixteen InferenceX DeepSeek-V4.1-Flash H200 rows (vLLM v0.33.0, agentic, DSpark)
+// and has no rule). The sixteen InferenceX DeepSeek-V4.1-Flash H200 rows (recorded on an earlier vLLM, agentic, DSpark)
 // were refused for the three settings below; each is now one the harness states or records, at the value
 // the rows used.
 func TestTheH200RowsSettingsAreNotRefusedByTheFieldList(t *testing.T) {

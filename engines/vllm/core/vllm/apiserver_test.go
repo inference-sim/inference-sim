@@ -11,7 +11,7 @@ import (
 )
 
 const dp4 = "block_size: 4\nmax_num_seqs: 4\nmax_num_batched_tokens: 32\nmax_model_len: 256\nnum_gpu_blocks: 80\n" +
-	"use_v2_model_runner: false\nasync_scheduling: false\npipeline_parallel_size: 1\ndata_parallel_size: 4\n"
+	"async_scheduling: false\npipeline_parallel_size: 1\ndata_parallel_size: 4\n"
 
 func ranksOf(t *testing.T, extra string, setFrontend *Frontend) []int {
 	t.Helper()

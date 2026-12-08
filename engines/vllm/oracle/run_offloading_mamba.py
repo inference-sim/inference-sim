@@ -1,17 +1,15 @@
 # Original to blis-vllm.
 """Tier-4 oracle for the OffloadingConnector beside Mamba KV cache groups.
 
-vLLM's real Scheduler with its real OffloadingConnector (offloading/scheduler.py, v0.34.0), the
+vLLM's real Scheduler with its real OffloadingConnector (offloading/scheduler.py@3b3ffc97), the
 worker mocked, over KV cache groups of full attention, sliding windows and Mamba "align" state
-(MambaSpec). It is oracle/run_offloading.py's synchronous loop, with two differences that the
-release it runs against needs:
-
-- a scenario's "kv_groups" may hold {"kind": "mamba"} entries, built as vLLM's own MambaSpec with
-  mamba_cache_mode "align" (the scenario's "mamba": num_speculative_blocks,
-  num_prefill_checkpoint_blocks, prefill_checkpoint_alignment), and the CacheConfig the helper
-  would build is built here with mamba_cache_mode and mamba_block_size, so VllmConfig's own
-  validators run on them;
-- ModelRunnerOutput is built without req_id_to_index, which v0.34.0 no longer takes.
+(MambaSpec). It is oracle/run_offloading.py's synchronous loop, with one difference: a scenario's
+"kv_groups" may hold {"kind": "mamba"} entries, built as vLLM's own MambaSpec under the
+MambaManager with prefix caching on (the "align" mode: vLLM 9a4930a797 "[Core][Mamba] Remove
+mamba_cache_mode (#63830)" moved it onto the manager's enable_prefix_caching; the scenario's
+"mamba": num_speculative_blocks, num_prefill_checkpoint_blocks, prefill_checkpoint_alignment), and
+the CacheConfig the helper would build is built here with mamba_block_size, so VllmConfig's own
+validators run on it.
 
 It writes nothing into a vLLM object: every replacement it makes is one oracle/mocks.json lists
 for run_offloading.py (the GPU, the worker's transport, the finished_req_ids order, which it takes
@@ -67,11 +65,13 @@ def build_config(cfg: dict, model: str, mamba: dict | None):
         long_prefill_token_threshold=cfg.get("long_prefill_token_threshold", 0),
         watermark=cfg.get("watermark", 0.0))
     # A model with Mamba groups keeps vLLM's default retention (0: the replay boundaries' states only);
-    # a scenario may state another multiple of the block size.
+    # a scenario may state None (dense). vLLM refuses any other value beside Mamba (a5777563e9
+    # "[Core][Mamba] Restrict prefix_cache_retention_interval to 0 or None for Mamba models (#72081)",
+    # kv_cache_coordinator.py:29-67@3b3ffc97).
     retention = None
     cache_kw = {}
     if mamba is not None:
-        cache_kw = {"mamba_cache_mode": "align", "mamba_block_size": cfg["block_size"]}
+        cache_kw = {"mamba_block_size": cfg["block_size"]}
         retention = cfg.get("prefix_cache_retention_interval", 0)
     cache_config = CacheConfig(block_size=cfg["block_size"], gpu_memory_utilization=0.9, cache_dtype="auto",
                                enable_prefix_caching=cfg.get("enable_prefix_caching", True),
@@ -85,45 +85,48 @@ def build_config(cfg: dict, model: str, mamba: dict | None):
                       attention_config=AttentionConfig(), parallel_config=parallel)
 
 
-def kv_cache_config(cfg: dict, num_blocks: int, retention):
-    """The scenario's KV cache groups, one layer each: vLLM's own FullAttentionSpec,
-    SlidingWindowSpec or MambaSpec of the scenario's page (kv_page: num_kv_heads, head_size,
-    float32). A Mamba group's page_size_padded is that same page, so every group's CPU chunk is
-    one page. A page that is a multiple of 16 KiB makes the CPU chunk size the same on a 4 KiB-page
-    and a 16 KiB-page host (cpu/spec.py)."""
+def kv_cache_config(cfg: dict, num_blocks: int, retention, vllm_config):
+    """The scenario's KV cache groups, one layer each: vLLM's own AttentionSpec under the
+    FullAttentionManager or the SlidingWindowManager, or MambaSpec under the MambaManager with prefix
+    caching on (align), of the scenario's page (kv_page: num_kv_heads, head_size, float32), completed
+    as the engine core completes the scheduler's config (run_connector.py engine_kv_cache_config).
+    A Mamba group's page_size_padded is that same page, so every group's CPU chunk is one page. A page
+    that is a multiple of 16 KiB makes the CPU chunk size the same on a 4 KiB-page and a 16 KiB-page
+    host (cpu/spec.py). Returns the config, the scheduler block size and the hash block size."""
     import torch  # noqa: E402
-    from vllm.v1.kv_cache_interface import (  # noqa: E402
-        FullAttentionSpec,
-        KVCacheConfig,
-        KVCacheGroupSpec,
-        MambaSpec,
-        SlidingWindowSpec,
+    from run_connector import engine_kv_cache_config  # noqa: E402
+    from vllm.v1.core.single_type_kv_cache_manager import (  # noqa: E402
+        FullAttentionManager,
+        MambaManager,
+        SlidingWindowManager,
     )
+    from vllm.v1.kv_cache_interface import AttentionSpec, KVCacheConfig, KVCacheGroup, MambaSpec  # noqa: E402
 
     page = cfg.get("kv_page") or {}
     heads, head = page.get("num_kv_heads", 1), page.get("head_size", 1)
-    common = {"block_size": cfg["block_size"], "num_kv_heads": heads, "head_size": head, "dtype": torch.float32}
+    attn = AttentionSpec(block_size=cfg["block_size"], num_kv_heads=heads, head_size=head, dtype=torch.float32)
     mamba = cfg.get("mamba") or {}
-    specs = []
+    groups = []
     for i, g in enumerate(cfg.get("kv_groups") or [{"kind": "full"}]):
         if g["kind"] == "full":
-            layer = FullAttentionSpec(**common)
+            layer = FullAttentionManager.layer_config(attn)
         elif g["kind"] == "sliding_window":
-            layer = SlidingWindowSpec(sliding_window=g["sliding_window"], **common)
+            layer = SlidingWindowManager.layer_config(attn, sliding_window=g["sliding_window"])
         elif g["kind"] == "mamba":
-            layer = MambaSpec(
-                block_size=cfg["block_size"], shapes=((mamba.get("state_bytes", 1024),),), dtypes=(torch.uint8,),
-                page_size_padded=2 * cfg["block_size"] * heads * head * 4, mamba_cache_mode="align",
+            layer = MambaManager.layer_config(
+                MambaSpec(block_size=cfg["block_size"], shapes=((mamba.get("state_bytes", 1024),),),
+                          dtypes=(torch.uint8,), page_size_padded=2 * cfg["block_size"] * heads * head * 4),
+                enable_prefix_caching=True,
                 num_speculative_blocks=mamba.get("num_speculative_blocks", 0),
                 num_prefill_checkpoint_blocks=mamba.get("num_prefill_checkpoint_blocks", 0),
                 prefill_checkpoint_alignment=mamba.get("prefill_checkpoint_alignment"))
         else:
             raise ValueError(f"unknown KV cache group kind {g['kind']!r}")
-        specs.append(KVCacheGroupSpec([f"layer{i}"], layer))
+        groups.append(KVCacheGroup.from_layers({f"layer{i}": layer}))
     # The planner copies the CacheConfig's retention into the KVCacheConfig the Scheduler reads
-    # (kv_cache_planning.py:777-779), as the connector reads the CacheConfig's own.
-    return KVCacheConfig(num_blocks=num_blocks, kv_cache_tensors=[], kv_cache_groups=specs,
-                         prefix_cache_retention_interval=retention)
+    # (kv_cache_planning.py:601-608@3b3ffc97), as the connector reads the CacheConfig's own.
+    return engine_kv_cache_config(KVCacheConfig(num_blocks=num_blocks, kv_cache_tensors=[], kv_cache_groups=groups,
+                                                prefix_cache_retention_interval=retention), vllm_config)
 
 
 def provenance(vllm_root: str, scenario_path: str) -> dict:
@@ -132,6 +135,7 @@ def provenance(vllm_root: str, scenario_path: str) -> dict:
     import subprocess  # noqa: E402
 
     import run_scheduler as t2  # noqa: E402
+    import vllm  # noqa: E402
 
     def git(*args):
         try:
@@ -147,7 +151,7 @@ def provenance(vllm_root: str, scenario_path: str) -> dict:
         mocks = json.load(f)
     return {
         "vllm_commit": git("rev-parse", "HEAD"),
-        "vllm_version": "0.34.0",
+        "vllm_version": vllm.__version__,
         "scenario_sha256": digest,
         "mock_version": mocks["version"],
         "model": "facebook/opt-125m",
@@ -178,7 +182,7 @@ def run_one(vllm_root: str, scenario_path: str) -> dict:
     )
     from vllm.sampling_params import SamplingParams  # noqa: E402
     from vllm.utils.hashing import sha256  # noqa: E402
-    from vllm.v1.core.kv_cache_utils import get_request_block_hasher, init_none_hash, resolve_kv_cache_block_sizes  # noqa: E402
+    from vllm.v1.core.kv_cache_utils import get_request_block_hasher, init_none_hash  # noqa: E402
     from vllm.v1.metrics.stats import KV_FETCH_STAGES  # noqa: E402
     from vllm.v1.outputs import KVConnectorOutput, ModelRunnerOutput  # noqa: E402
     from vllm.v1.request import Request  # noqa: E402
@@ -199,11 +203,13 @@ def run_one(vllm_root: str, scenario_path: str) -> dict:
         sys.exit(f"{scenario_path}: async scheduling, pipeline parallelism and drafters are run_offloading.py's")
     has_mamba = any(g["kind"] == "mamba" for g in cfg.get("kv_groups") or [])
     vllm_config = build_config(cfg, model, cfg.get("mamba") if has_mamba else None)
-    kv_config = kv_cache_config(cfg, cfg["num_blocks"], vllm_config.cache_config.prefix_cache_retention_interval)
-    # Groups of one block size: the helper's block_size is the scheduler's and the hash block size.
-    sched_bs, hash_bs = resolve_kv_cache_block_sizes(kv_config, vllm_config)
+    kv_config, sched_bs, hash_bs = kv_cache_config(cfg, cfg["num_blocks"],
+                                                   vllm_config.cache_config.prefix_cache_retention_interval,
+                                                   vllm_config)
+    # The block sizes vLLM resolves, as the engine core hands them to the Scheduler
+    # (vllm/v1/engine/core.py:202-214@3b3ffc97).
     scheduler = helpers.create_scheduler(vllm_config, num_blocks=cfg["num_blocks"], kv_cache_config=kv_config,
-                                         hash_block_size=hash_bs)
+                                         hash_block_size=hash_bs, scheduler_block_size=sched_bs)
     assert scheduler.max_model_len == cfg["max_model_len"] and scheduler.block_size == sched_bs
     cs = scheduler.connector.connector_scheduler
     manager = cs.manager
@@ -312,7 +318,7 @@ def run_one(vllm_root: str, scenario_path: str) -> dict:
             "kv_fetch_stages": [scheduler._kv_fetch_counts[s] for s in KV_FETCH_STAGES],
             "num_requests": len(scheduler.requests),
         })
-        off["jobs"] = sorted(cs._jobs)
+        off["jobs"] = sorted(cs._job_statuses)
         off["pending_push"] = cs.has_pending_push_work()
         off["cpu"] = cpu_state()
         record["offload"] = off

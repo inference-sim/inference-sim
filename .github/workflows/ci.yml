@@ -6,9 +6,10 @@ on:
   pull_request:
     branches: [main, 'feature/**', llm-d-r]
     # No edited: an edit starts no run here (see the concurrency comment below; a retarget runs
-    # through ci-retarget.yml). ready_for_review
-    # starts CI for a draft made ready.
-    types: [opened, synchronize, reopened, ready_for_review]
+    # through ci-retarget.yml). No ready_for_review: a draft runs CI like any pull request, so
+    # marking it ready changes no code; ci-retarget.yml dispatches this workflow only when the
+    # newest run on the head did not succeed, or does not exist (#2900).
+    types: [opened, synchronize, reopened]
   # On-demand, so the L1 delivery loop (#1654) can run the REAL required checks against a
   # delivery branch. A bot-opened PR has its pull_request runs held for human approval, so the
   # loop cannot rely on them; a workflow_dispatch run always starts and produces check runs with
@@ -37,7 +38,11 @@ on:
 # the newest CI run on the head commit, so a run that skips every job blocks the merge (#2261).
 # A retarget (a change of the base) is also an edit: ci-retarget.yml dispatches this workflow on the
 # head branch for it. A fork's pull request needs a push, or a close and reopen, after its retarget.
-# No other workflow runs on an edit (scripts/ci_edit_test.go).
+# No other workflow runs on an edit (scripts/ci_edit_test.go). Marking a draft ready starts no run
+# here either: a second run on a head with a green one only repeats it. ci-retarget.yml dispatches
+# this workflow when the newest run on the head did not succeed, or does not exist (not while
+# one runs). A dispatch runs every job, so the newest run is never all-skipped.
+# A fork's draft whose run did not pass needs a push, or a close and reopen, after it is made ready.
 concurrency:
   group: ci-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -347,7 +352,7 @@ jobs:
         with:
           persist-credentials: false
           repository: vllm-project/vllm
-          ref: 0fda86a35419c9c70dbfada224c838c10fbb62ad
+          ref: 3b3ffc977c2acdaebfd3b02ac61ad88584266408
           path: upstream/vllm
           fetch-depth: 1
 
@@ -461,7 +466,7 @@ jobs:
         with:
           persist-credentials: false
           repository: vllm-project/vllm
-          ref: 0fda86a35419c9c70dbfada224c838c10fbb62ad
+          ref: 3b3ffc977c2acdaebfd3b02ac61ad88584266408
           path: upstream/vllm
           sparse-checkout: recipes/models
 
@@ -1302,8 +1307,8 @@ jobs:
         with:
           python-version: "3.12"
 
-      # The commit is the one the engine models (engines/vllm/internal/upstream.Commit, not the
-      # v0.33.0 the oracle recordings were taken at): the rule pack and the manifests are
+      # The commit is the one the engine models (engines/vllm/internal/upstream.Commit, which the
+      # oracle recordings are taken at too): the rule pack and the manifests are
       # derived from it. It is pinned, so a moved ref fails the check below instead of changing
       # what they are compared against.
       - name: Check out vLLM at the engine's pinned commit
@@ -1311,12 +1316,12 @@ jobs:
         with:
           persist-credentials: false
           repository: vllm-project/vllm
-          ref: 0fda86a35419c9c70dbfada224c838c10fbb62ad
+          ref: 3b3ffc977c2acdaebfd3b02ac61ad88584266408
           path: engines/vllm/vllm-source
           fetch-depth: 1
 
       - name: The checked-out vLLM is the pinned commit
-        run: test "$(git -C engines/vllm/vllm-source rev-parse HEAD)" = 0fda86a35419c9c70dbfada224c838c10fbb62ad
+        run: test "$(git -C engines/vllm/vllm-source rev-parse HEAD)" = 3b3ffc977c2acdaebfd3b02ac61ad88584266408
 
       # Tier 1: the hand-transcribed rule pack re-derived from the release's own source, in
       # both directions. The connector registry's entries are connectors the release registers.
@@ -1326,7 +1331,7 @@ jobs:
           VLLM_SOURCE_REQUIRED: "1"
         run: |
           set -euo pipefail
-          go test -count=1 -v -run MatchSource ./engines/vllm/core/rulepack/v0_33/
+          go test -count=1 -v -run MatchSource ./engines/vllm/core/rulepack/v0_35/
           go test -count=1 -v -run TestEveryEntryNamesAConnectorVLLMRegisters ./engines/vllm/registry/
 
       # Tier 5: every vllm:* family, every config field, kernel table and surface item the
@@ -1369,8 +1374,15 @@ jobs:
         run: |
           set -euo pipefail
           python3 -I oracle/test_checks.py
+          python3 -I oracle/test_cpus.py
           python3 -I tools/migrateengineblock/test_migrate.py
           python3 -I oracle/blocksize/test_modelconfig.py
+
+      # Every committed oracle recording records the pin (or is kept with its reason), and each
+      # parses; it reads only the repository's files, not vLLM's source.
+      - name: Every oracle recording is at the pin
+        working-directory: engines/vllm
+        run: python3 -I oracle/list_recordings.py
 
       # The upgrade report (design 12.4) over synthetic trees. engines/upgrade is a path no class of
       # scripts/ci-changes.sh names, so a change there runs every group, this one included.
@@ -1394,7 +1406,7 @@ jobs:
       matrix:
         include:
           - name: core
-            pkgs: "./engines/vllm ./engines/vllm/internal/substratedata ./engines/vllm/core/vllm ./engines/vllm/core/sched ./engines/vllm/core/engine ./engines/vllm/core/kvtransfer ./engines/vllm/core/connector/... ./engines/vllm/core/kv"
+            pkgs: "./engines/vllm ./engines/vllm/internal/substratedata ./engines/vllm/core/vllm ./engines/vllm/core/sched ./engines/vllm/core/engine ./engines/vllm/core/kvtransfer ./engines/vllm/core/connector/... ./engines/vllm/core/kv ./engines/vllm/core/lowering"
           # The package's tests, split by name (scripts/ci-shard.sh): the tests with a recorded
           # -race duration (.github/ci-durations/vllmengine-race.tsv) are dealt longest first onto
           # the least-loaded shard, any other test is hashed, and vllm-race-vllmengine proves the
@@ -1420,6 +1432,7 @@ jobs:
         ./engines/vllm ./engines/vllm/internal/substratedata ./engines/vllm/core/vllm ./engines/vllm/core/sched
         ./engines/vllm/core/engine ./engines/vllm/vllmengine ./engines/vllm/core/kvtransfer
         ./engines/vllm/core/connector/... ./engines/vllm/core/kernelmodel ./engines/vllm/core/kv
+        ./engines/vllm/core/lowering
       # Import paths of packages with concurrency primitives that run without -race, space
       # separated, each with its reason stated here. None today.
       EXCLUDED: ""
@@ -1442,7 +1455,7 @@ jobs:
           { printf '%s\n' $EXCLUDED; } | sort -u > "$tmp/excluded"
           # Plain git ls-files and grep, not exclude pathspecs: git 2.43 (the scale sets' image) lists
           # nothing for 'engines/vllm/*.go' ':!:*_test.go', where 2.56 (hosted) lists the files.
-          git ls-files -- engines/vllm | grep '\.go$' | grep -v -e '_test\.go$' -e '/testdata/' -e '/_inpackage/' \
+          git ls-files -- engines/vllm | grep '\.go$' | grep -v -e '_test\.go$' -e '/testdata/' \
             | xargs grep -lE 'go func|sync\.|atomic\.|chan ' | xargs -n1 dirname | sort -u \
             | while read -r d; do go list "./$d"; done | sort -u > "$tmp/concurrent"
           echo "packages with concurrency primitives:"; cat "$tmp/concurrent"

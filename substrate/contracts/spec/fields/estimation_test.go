@@ -9,7 +9,7 @@ import (
 func listWith(est string) []byte {
 	return []byte(`{
   "kind": "FieldList",
-  "engine": {"kind": "vllm", "version": "0.32.0"},
+  "engine": {"kind": "vllm", "version": "0.35.0"},
   "fields": [
     {"name": "VLLM_FLASHINFER_ALLREDUCE_BACKEND", "source": "env", "status": "not_modelled",
      "evidence": {"issue": "a/b#5"},

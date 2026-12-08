@@ -1,7 +1,9 @@
 // Original to blis-vllm.
 // Moved from blis-substrate's kernel/internal/resolve/dcp.go at 00817b10798cbc00f560e51921c30c7084fa5e0c,
 // when the engine-settings resolution left the cost model (inference-sim/inference-sim#2479), and
-// re-derived from vLLM v0.34.0+0fda86a35419 (0fda86a35419c9c70dbfada224c838c10fbb62ad) for #2599 B4.
+// re-derived from vLLM for #2599 B4. At the pin the hooks (vllm/model_executor/models/config.py:149-206@3b3ffc97),
+// set_dcp_defaults and the CUDA connectors' interleave rule (vllm/config/vllm.py:3777-3840@3b3ffc97) are
+// those it was derived from; the pin adds only a MoRIIO (ROCm) branch, which is not modelled.
 
 package lowering
 
@@ -17,14 +19,14 @@ import (
 )
 
 // The decode-context-parallel combine backends the engine release accepts: its DCPCommBackend
-// literal (vllm/config/parallel.py:48@0fda86a35419). Each launches a different set of collectives
+// literal (vllm/config/parallel.py:48@3b3ffc97). Each launches a different set of collectives
 // per decode layer; see dcpDecodeCollectives.
 const (
 	// DCPAllGatherReduceScatter is the engine default: a log-sum-exp all-gather, then an
-	// output reduce-scatter (vllm/v1/attention/ops/dcp.py:438-500).
+	// output reduce-scatter (_cp_lse_common, cp_lse_ag_out_rs, vllm/v1/attention/ops/dcp.py:443-507@3b3ffc97).
 	DCPAllGatherReduceScatter = "ag_rs"
 	// DCPAllToAll packs the partial output and its log-sum-exp into one buffer and
-	// exchanges it with a single all-to-all (dcp.py:939-1010).
+	// exchanges it with a single all-to-all (dcp_a2a_lse_reduce, dcp.py:1027-1133@3b3ffc97).
 	DCPAllToAll = "a2a"
 )
 
@@ -64,15 +66,15 @@ type decodeContextInput struct {
 }
 
 // dcpModelDefaults is what a model's configuration hook passes to ParallelConfig.set_dcp_defaults
-// before the stock call (vllm/config/vllm.py:1620-1626@0fda86a35419), by the architecture the
+// before the stock call (vllm/config/vllm.py:1724-1730@3b3ffc97), by the architecture the
 // engine serves the checkpoint with (MODELS_CONFIG_MAP, vllm/model_executor/models/config.py): the
 // hooks and what they pass are listed by oracle/dcp/oracle.py, whose answers
 // (core/lowering/testdata/vllm_dcp.json) this table is held to.
 //
-//   - GlmMoeDsaForCausalLM: a2a, with the query projection replicated (config.py:188-206);
-//   - MistralLarge4ForCausalLM: a2a when prefill context parallelism is off (config.py:147-178),
+//   - GlmMoeDsaForCausalLM: a2a, with the query projection replicated (models/config.py:190-208@3b3ffc97);
+//   - MistralLarge4ForCausalLM: a2a when prefill context parallelism is off (models/config.py:149-179@3b3ffc97),
 //     and through PixtralForConditionalGeneration when its text model is mistral_large_4
-//     (config.py:180-186). The graph carries no text model_type; a Pixtral graph whose attention
+//     (models/config.py:182-188@3b3ffc97). The graph carries no text model_type; a Pixtral graph whose attention
 //     is latent is that model, as no other Pixtral checkpoint has latent attention.
 //
 // A stated value is never replaced (set_dcp_defaults fills only what is None).
@@ -94,7 +96,7 @@ func dcpModelDefaults(architecture string, latentText bool, pcp int) (backend st
 }
 
 // resolveDecodeContext settles the decode-context-parallel engine knobs the way vLLM
-// v0.34.0+0fda86a35419 settles them: the combine backend and the query replication (a model's
+// settles them: the combine backend and the query replication (a model's
 // hook, then the stock defaults, under what the deployment states), the interleave (stated, else
 // the NIXL pull connector's pin to the local block size).
 //
@@ -133,7 +135,7 @@ func resolveDecodeContext(in decodeContextInput) (DecodeContext, []plan.Override
 	// Where PCP with DCP runs at all (the DSA layers that opt in; New refuses the rest), the
 	// combine is an all-gather and an all-reduce, and the engine refuses the all-to-all
 	// there outright: "MRV2 PCP + DCP requires dcp_comm_backend='ag_rs'"
-	// (vllm/v1/worker/gpu/pcp_manager.py:211-216@0fda86a35419).
+	// (vllm/v1/worker/gpu/pcp_manager.py:217-222@3b3ffc97).
 	if pcp > 1 && out.CommBackend == DCPAllToAll {
 		return DecodeContext{}, nil, fmt.Errorf(
 			"dcp_comm_backend a2a with pcp %d: the engine requires ag_rs when prefill- "+
@@ -143,7 +145,7 @@ func resolveDecodeContext(in decodeContextInput) (DecodeContext, []plan.Override
 	var overrides []plan.Override
 	conn := connectorFacts(in.dep, in.poolIndex, in.pool.Role)
 	// A stated size stands unless the deprecated name overrides it, and then only on a KV-transfer
-	// instance (VllmConfig.adjust_dcp_kv_cache_interleave_size, vllm/config/vllm.py:3655-3704).
+	// instance (VllmConfig.adjust_dcp_kv_cache_interleave_size, vllm/config/vllm.py:3777-3840@3b3ffc97).
 	stated := e.CPKVCacheInterleaveSize
 	if stated > 0 {
 		out.Interleave = stated
@@ -159,9 +161,9 @@ func resolveDecodeContext(in decodeContextInput) (DecodeContext, []plan.Override
 		out.Interleave = e.DCPKVCacheInterleaveSize
 	}
 	// Only an unstated size is auto-resolved (_allow_auto_resolve_cp_interleave_size is set exactly
-	// when the flag is omitted, vllm/engine/arg_utils.py:2627-2634): with a NIXL pull connector on a
+	// when the flag is omitted, vllm/engine/arg_utils.py:2678-2680@3b3ffc97): with a NIXL pull connector on a
 	// KV-transfer instance, to the local block size, deliberately not the DCP-scaled one, for
-	// block-level alignment across the transfer (vllm/config/vllm.py:3685-3704).
+	// block-level alignment across the transfer (vllm/config/vllm.py:3821-3840@3b3ffc97).
 	if conn.instance && stated == 0 {
 		if conn.unknown {
 			return DecodeContext{}, nil, fmt.Errorf(
@@ -183,7 +185,7 @@ func resolveDecodeContext(in decodeContextInput) (DecodeContext, []plan.Override
 		}
 	}
 	// The size must then fit the block: no larger, and dividing it, with or without a connector
-	// (VllmConfig.validate_block_size, vllm/config/vllm.py:3706-3724@0fda86a35419, which runs after
+	// (VllmConfig.validate_block_size, vllm/config/vllm.py:3842-3860@3b3ffc97, which runs after
 	// the resolution above).
 	if fits := out.Interleave <= in.blockSize && in.blockSize%out.Interleave == 0; !fits {
 		switch {

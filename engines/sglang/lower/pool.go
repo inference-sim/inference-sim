@@ -744,7 +744,7 @@ func expertsKernel(a *config.ServerArgs, g *model.Graph, chip *hardware.Chip, no
 			// num_shared_topk_slots is 0. The bypass test (_can_bypass_trtllm_routing, topk.py:613-650)
 			// then holds iff scoring is softmax and renormalize is true. ASSUMED: norm_topk_prob is true.
 			// The checkpoint's config.json does not state it; vLLM reads this family with
-			// getattr(config, "norm_topk_prob", True) (qwen3_next.py:232@4ba787ec), and Hugging Face's
+			// getattr(config, "norm_topk_prob", True) (qwen3_next.py:250@3b3ffc97), and Hugging Face's
 			// Qwen3.5 router divides the top-k weights by their sum unconditionally. If it were false the
 			// experts would be selected by a launch of SGLang's own (RoutingSeparate), a small step-time
 			// difference.

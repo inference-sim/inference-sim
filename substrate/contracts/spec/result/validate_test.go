@@ -30,7 +30,7 @@ func valid() *Result {
 		Kind:          Kind,
 		SchemaVersion: SchemaVersion,
 		Name:          "llama-h100-tp2.c64-s1",
-		Engine:        Engine{Kind: "vllm", Version: "0.32.0", Commit: strings.Repeat("a", 40)},
+		Engine:        Engine{Kind: "vllm", Version: "0.35.0", Commit: strings.Repeat("a", 40)},
 		Data: Data{
 			Catalog:  DataSource{Source: SourceEmbedded, Hash: hashA, CombinedHash: hashA},
 			Registry: DataSource{Source: SourcePath, Hash: hashB, CombinedHash: hashB},

@@ -4,7 +4,7 @@ scratch copy of the module, run the metrics unit, diff and fuzz tests, and repor
 is caught.
 
 Each mutant breaks one rule vLLM's PrometheusStatLogger follows (vllm/v1/metrics/loggers.py,
-stats.py@5df63a72), so the supported "values of the scheduler-decided exact families" row
+stats.py@3b3ffc97), so the supported "values of the scheduler-decided exact families" row
 (docs/feature-matrix.md) names mutants that exist and run in CI.
 
 Usage: python3 oracle/mutate_metrics.py <blis-vllm checkout> <fuzz dir> <scratch dir> [X1,...]
@@ -50,8 +50,8 @@ MUTANTS = [
      "for i := 0; i < d.Accepted && i < m.specTokens; i++ {", "for i := 0; i < d.Accepted-1 && i < m.specTokens; i++ {"),
     ("X12", "one accepted-tokens counter is registered for every draft position", "core/metrics/metrics.go",
      "for i := range numSpecTokens {", "for i := range numSpecTokens - 1 {"),
-    # The deferred side of vllm:num_requests_waiting_by_reason (loggers.py:547-567), and aborts
-    # (output_processor.py:552-613, core.py:2132-2140@5df63a72).
+    # The deferred side of vllm:num_requests_waiting_by_reason (loggers.py:561-581, 1168-1177), and
+    # aborts (output_processor.py:637-698, core.py:2678-2688@3b3ffc97).
     ("X13", "capacity is the waiting requests less the deferred ones", "core/metrics/metrics.go",
      "float64(s.Waiting - s.Deferred)", "float64(s.Waiting)"),
     ("X14", "the deferred gauge is the deferred requests", "core/metrics/metrics.go",

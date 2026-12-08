@@ -1,6 +1,6 @@
 {
  "name": "t3-async",
- "description": "async scheduling on the V1 runner at PP 1: a batch queue of 2, placeholders run one step ahead.",
+ "description": "async scheduling at PP 1: a batch queue of 2, placeholders run one step ahead.",
  "config": {
   "max_num_seqs": 2,
   "max_num_batched_tokens": 10,
@@ -10,8 +10,7 @@
   "enable_prefix_caching": false,
   "scheduling_policy": "fcfs",
   "pipeline_parallel_size": 1,
-  "async_scheduling": true,
-  "use_v2_model_runner": false
+  "async_scheduling": true
  },
  "requests": [
   {

@@ -217,7 +217,7 @@ func modeConfig(sc modeScenario, internal bool) string {
 	c := sc.Config
 	var b strings.Builder
 	fmt.Fprintf(&b, "block_size: %v\nmax_num_seqs: %v\nmax_num_batched_tokens: %v\nmax_model_len: %v\nnum_gpu_blocks: %v\n"+
-		"use_v2_model_runner: false\nasync_scheduling: false\npipeline_parallel_size: 1\ndata_parallel_size: %v\nenable_prefix_caching: %v\n",
+		"async_scheduling: false\npipeline_parallel_size: 1\ndata_parallel_size: %v\nenable_prefix_caching: %v\n",
 		c["block_size"], c["max_num_seqs"], c["max_num_batched_tokens"], 32, c["num_blocks"], c["data_parallel_size"],
 		c["enable_prefix_caching"] == true)
 	if !internal {
