@@ -80,3 +80,48 @@ func TestDraftPoolRefusesAnotherManager(t *testing.T) {
 	DraftPool{MaxNumSeqs: 1, MaxConcurrentBatches: 1, MaxNumBatchedTokens: 16, MaxModelLen: 64}.
 		NumBlocks([]DraftPoolGroup{{Group: Group{Kind: SlidingWindow, Window: 8}, BlockSize: 4}})
 }
+
+// The drafter's window moves to pool 1 after the target's groups; a model without one, or with
+// only drafter windows, is refused with vLLM's message (_pop_draft_kv_pool_layers).
+func TestPlaceDraftPool(t *testing.T) {
+	d := Group{Kind: SlidingWindow, Window: 32, DFlash: DFlashParams{On: true, NumSpeculativeTokens: 8, MaxInFlightSteps: 1}}
+	full, swa := Group{Kind: FullAttention}, Group{Kind: SlidingWindow, Window: 8}
+	got, err := PlaceDraftPool([]Group{full, d, swa})
+	if err != nil || len(got) != 3 || got[0] != full || got[1] != swa || got[2].PoolID != DraftPoolID || !got[2].DFlash.On {
+		t.Fatalf("PlaceDraftPool = %+v, %v; want full, window, then the drafter in pool 1", got, err)
+	}
+	if _, err := PlaceDraftPool([]Group{full, swa}); err == nil {
+		t.Error("no drafter window: want the refusal")
+	}
+	if _, err := PlaceDraftPool([]Group{d}); err == nil {
+		t.Error("drafter windows alone: want the refusal")
+	}
+}
+
+// Each pool admits on its own free blocks: a drafter pool too small for the request refuses the
+// allocation though the shared pool has room (_free_block_deficits, kv_cache_manager.py:599-605,
+// 642-657@6cec31a2), and the usage is the fuller pool's (:240-249@6cec31a2).
+func TestDraftPoolDeficitRefusesTheAllocation(t *testing.T) {
+	d := Group{Kind: SlidingWindow, Window: 8, PoolID: DraftPoolID, DFlash: DFlashParams{On: true, NumSpeculativeTokens: 1, MaxInFlightSteps: 1}}
+	groups := []Group{{Kind: FullAttention}, d}
+	mk := func(draftBlocks int) *Manager {
+		return NewManagerWith(100, 4, 256, true, 0, Options{Groups: groups, MaxInFlightTokens: 64, DraftPoolBlocks: draftBlocks})
+	}
+	// 16 prompt tokens: 4 full-attention blocks; the window backs 4 blocks (tail cdiv(8+1, 4)+1).
+	if m := mk(3); m.Allocate("r", Alloc{New: 16, NumTokens: 16}) {
+		t.Error("a 3-block drafter pool (2 usable) admitted a request needing more")
+	}
+	m := mk(50)
+	if !m.Allocate("r", Alloc{New: 16, NumTokens: 16}) {
+		t.Fatal("a 50-block drafter pool refused the request")
+	}
+	if len(m.GroupBlocks(1, "r")) == 0 || m.pools[1].NumFree() == 49 {
+		t.Fatalf("the drafter's blocks did not come from its pool: table %v, free %d", m.GroupBlocks(1, "r"), m.pools[1].NumFree())
+	}
+	if m.Pool.NumFree() != 99-4 {
+		t.Errorf("shared pool free %d, want 95: only the target's blocks", m.Pool.NumFree())
+	}
+	if want := max(m.Pool.Usage(), m.pools[1].Usage()); m.Usage() != want || m.Usage() == m.Pool.Usage() {
+		t.Errorf("usage %v, want the fuller pool's %v", m.Usage(), want)
+	}
+}

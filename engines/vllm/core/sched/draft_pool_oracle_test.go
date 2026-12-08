@@ -77,6 +77,13 @@ func TestDraftKVPoolSizeAgainstVLLM(t *testing.T) {
 			if got := pool.NumBlocks(groups); got != rec.NumBlocks {
 				t.Errorf("drafter pool %d blocks, vLLM %d", got, rec.NumBlocks)
 			}
+			// And the whole run: every step's decisions, block tables and KV usage, with the drafter
+			// in its private pool (scenarioConfig, draftPoolBlocks).
+			var full trace
+			readJSON(t, golden, &full)
+			if d := earliestDivergence(full, run(t, sc)); d != "" {
+				t.Errorf("diverges from vLLM with build pr-72024: %s", d)
+			}
 		})
 	}
 }

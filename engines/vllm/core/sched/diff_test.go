@@ -14,6 +14,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/inference-sim/inference-sim/engines/vllm/core/engineconfig"
 	"github.com/inference-sim/inference-sim/engines/vllm/core/kv"
 	"github.com/inference-sim/inference-sim/engines/vllm/internal/testgz"
 	"github.com/inference-sim/inference-sim/engines/vllm/internal/upstream"
@@ -91,6 +92,10 @@ type scenario struct {
 			PrefixMatchUnit              int             `json:"prefix_match_unit"`
 			// EnableMambaSharedPrefixCheckpoint is enable_mamba_shared_prefix_checkpoint.
 			EnableMambaSharedPrefixCheckpoint bool `json:"enable_mamba_shared_prefix_checkpoint"`
+			// DraftKVPool and DraftKVPoolCacheFraction are build pr-72024's
+			// (vllm/config/cache.py:418-427@6cec31a2): a scenario of oracle/scenarios/overlay-72024.
+			DraftKVPool              bool     `json:"draft_kv_pool"`
+			DraftKVPoolCacheFraction *float64 `json:"draft_kv_pool_cache_fraction"`
 		} `json:"cache_config"`
 		Speculative *struct {
 			Method           string `json:"method"`
@@ -219,7 +224,15 @@ func scenarioConfig(t *testing.T, sc scenario) Config {
 			ParallelDrafting: c.Speculative.ParallelDrafting, NextnPredictLayers: draftNextnLayers(t, c.Speculative.Draft),
 			DraftModelType: draftModelType(t, c.Speculative.Draft)})
 	}
+	groups := kvGroups(t, c.KVGroups, c.KVLayers, kv.GroupOptions{DisableHybrid: c.DisableHybridKVCacheManager,
+		BlockSize: c.BlockSize,
+		DFlash:    dflashParams(method, spec)})
+	draftBlocks := 0
+	if c.CacheConfig.DraftKVPool {
+		draftBlocks = draftPoolBlocks(t, &groups, sc, spec)
+	}
 	return Config{
+		DraftPoolBlocks:   draftBlocks,
 		PrefixMatchUnit:   c.CacheConfig.PrefixMatchUnit,
 		RetentionInterval: retentionInterval(t, c.KVLayers, c.CacheConfig.PrefixCacheRetentionInterval),
 		MaxNumSeqs:        c.MaxNumSeqs, MaxNumBatchedTokens: c.MaxNumBatchedTokens, BlockSize: c.BlockSize,
@@ -230,10 +243,34 @@ func scenarioConfig(t *testing.T, sc scenario) Config {
 		Spec: spec, MaxLoRAs: c.MaxLoRAs, KVEvents: c.KVEvents, DCP: c.Parallel.DecodeContextParallelSize,
 		// No group is tagged as the drafter's: vLLM 3b3ffc97 has no EAGLE block drop (vLLM commit
 		// 7fb48d1567, vLLM PR 66234), as core/vllm's TagsDraftGroups states.
-		KVGroups: kvGroups(t, c.KVGroups, c.KVLayers, kv.GroupOptions{DisableHybrid: c.DisableHybridKVCacheManager,
-			BlockSize: c.BlockSize,
-			DFlash:    dflashParams(method, spec)}),
+		KVGroups: groups,
 	}
+}
+
+// draftPoolBlocks places a --draft-kv-pool scenario's drafter window in its private pool
+// (kv.PlaceDraftPool) and sizes the pool as the runner does, with vLLM's _private_pool_num_blocks
+// (oracle/run_scheduler.py kv_cache_config): the runner's scheduler is synchronous, so
+// max_concurrent_batches is 1, and it has no KV connector, so no async loads.
+func draftPoolBlocks(t *testing.T, groups *[]kv.Group, sc scenario, spec Spec) int {
+	t.Helper()
+	c := sc.Config
+	placed, err := kv.PlaceDraftPool(*groups)
+	if err != nil {
+		t.Fatal(err)
+	}
+	*groups = placed
+	frac := engineconfig.DefaultDraftKVPoolCacheFraction
+	if f := c.CacheConfig.DraftKVPoolCacheFraction; f != nil {
+		frac = *f
+	}
+	var pool []kv.DraftPoolGroup
+	for _, g := range placed {
+		if g.PoolID == kv.DraftPoolID {
+			pool = append(pool, kv.DraftPoolGroup{Group: g, BlockSize: c.BlockSize, ExtraRetained: max(0, spec.PrefillLookahead-1)})
+		}
+	}
+	return kv.DraftPool{MaxNumSeqs: c.MaxNumSeqs, MaxConcurrentBatches: 1, MaxNumBatchedTokens: c.MaxNumBatchedTokens,
+		MaxInFlightTokens: c.MaxNumBatchedTokens, MaxModelLen: c.MaxModelLen, CacheFraction: frac}.NumBlocks(pool)
 }
 
 // run drives the scenario through the Go scheduler exactly as oracle/run_scheduler.py drives
@@ -374,7 +411,7 @@ func run(t *testing.T, sc scenario) trace {
 		st := step{
 			Step: i, Scheduled: out.Scheduled, Preempted: sortedStrings(out.Preempted), Finished: done,
 			FreeBlocks: s.KV.Pool.NumFree(), Running: sortedStrings(s.Running()), NumRunning: nr, NumWaiting: nw,
-			KVUsage: s.KV.Pool.Usage(), Blocks: map[string][]any{},
+			KVUsage: s.KV.Usage(), Blocks: map[string][]any{},
 		}
 		if len(specScheduled) > 0 {
 			st.SpecScheduled = specScheduled
