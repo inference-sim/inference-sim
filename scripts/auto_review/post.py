@@ -276,7 +276,8 @@ class Poster:
             print(f"quiet: head {self.a.reviewed_head[:7]} already carries a review; nothing new", file=sys.stderr)
             body = ""
         threads: dict[int, int] = {}
-        if body.strip() or inline or confirmed or closing or note_changed:
+        # An approval is always the combined review, even with nothing else to say.
+        if body.strip() or inline or confirmed or closing or note_changed or approving:
             parts = [result_line(clean["findings"], {u["id"] for u in self.st["unsaid"]}, people)]
             if superseded:
                 parts.append(f"**Superseded:** the head moved to `{superseded['by'][:7]}` while this round ran. "

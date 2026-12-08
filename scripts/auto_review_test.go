@@ -2205,6 +2205,14 @@ func TestAutoReview_ApprovalIsOneReviewWithTheFindings(t *testing.T) {
 	if strings.Contains(inputs, "Findings on this PR") || strings.Contains(inputs, `"APPROVE"`) {
 		t.Errorf("a fix-only re-check that does not approve lists the findings:\n%s", inputs)
 	}
+	// With an empty summary and no findings, the approval is still one review opening with its
+	// Result line, never finish()'s short approval.
+	calls, inputs, _, _ = arPost(t, activeState("h0"), map[string]any{"summary": "", "findings": []any{}},
+		map[string]any{"parts": false}, nil, ciPass)
+	if rs := reviews(t, inputs); len(rs) != 1 || rs[0]["event"] != "APPROVE" ||
+		!strings.HasPrefix(rs[0]["body"].(string), "**Result:** no findings.") || strings.Contains(calls, "event=APPROVE") {
+		t.Errorf("an empty clean round did not approve with one combined review:\n%s\n%s", inputs, calls)
+	}
 	// A part with files still unread never approves, however clean.
 	part := map[string]any{"parts": true, "done": []string{"k1"}, "left": 3, "areas": []any{}}
 	calls, inputs, _, _ = arPost(t, st0, fixed, part, nil, ciPass)
