@@ -41,8 +41,8 @@ type Connector interface {
 type SupportsHMA interface {
 	// FinishedAllGroups is request_finished_all_groups: blockIDs are the request's block ids
 	// covering its computed tokens, one list per KV cache group in group order
-	// (get_block_ids_for_computed_tokens, vllm/v1/core/kv_cache_manager.py:740-758@4ba787ec), a
-	// sliding window's freed slots as the null block's id.
+	// (get_block_ids_for_computed_tokens, vllm/v1/core/kv_cache_manager.py:812-829@3b3ffc97), a
+	// sliding window's freed slots as the null block's id; a Mamba group's are not clipped.
 	FinishedAllGroups(r *Request, blockIDs [][]int) (delayFree bool)
 }
 
@@ -66,7 +66,7 @@ type TransferParams struct {
 	// RemoteBlocksProcessed is _remote_blocks_processed.
 	RemoteBlocksProcessed bool
 	// PSideTruncated is _p_side_truncated: the prefiller has dropped the prompt's trailing
-	// prefill-backoff tokens (nixl/base_scheduler.py:411-444@4ba787ec).
+	// prefill-backoff tokens (nixl/base_scheduler.py:554-584@3b3ffc97).
 	PSideTruncated bool
 }
 
@@ -104,7 +104,8 @@ type ConnectorCapabilities interface {
 }
 
 // AllocatedBlocks is what update_state_after_alloc sees of a request's blocks
-// (kv_cache_manager.get_blocks, scheduler.py:1288-1293@5df63a72).
+// (kv_cache_manager.get_blocks, scheduler.py:1610-1615@3b3ffc97; the deferred load beside it is
+// HiSparse's, defer_async_loads, :217-222@3b3ffc97, which this scheduler does not run).
 type AllocatedBlocks struct {
 	// IDs and Hashed are group 0's blocks: each block's id, and whether it is prefix-cached
 	// (has a hash) and not the null block.
@@ -121,7 +122,7 @@ type AllocatedBlocks struct {
 }
 
 // TransferOutcome is the worker side's report for one step (KVConnectorOutput,
-// vllm/v1/outputs.py:215-233@4ba787ec).
+// vllm/v1/outputs.py:245-268@3b3ffc97; its M-RoPE deltas are multimodal, none here).
 type TransferOutcome struct {
 	// FinishedRecving are requests whose asynchronous KV load completed.
 	FinishedRecving []string
@@ -360,18 +361,22 @@ func (s *Scheduler) freeRequest(r *Request, delayFree bool) {
 	}
 }
 
-// connectorFinished is _connector_finished (scheduler.py:3005-3058): each sliding window first
-// frees the blocks wholly below its window, on the processed-token basis (:3024-3031), then the
-// connector sees the block ids covering the computed tokens, per group
-// (get_block_ids_for_computed_tokens, vllm/v1/core/kv_cache_manager.py:731-749@5df63a72). A
-// SupportsHMA connector gets every group's (request_finished_all_groups); any other runs only
-// beside one group (SetConnector) and gets group 0's (:3045-3053).
+// connectorFinished is _connector_finished (vllm/v1/core/sched/scheduler.py:3852-3910@3b3ffc97):
+// each sliding window first frees the blocks wholly below its window, on the processed-token
+// basis, then the connector sees the block ids covering the computed tokens, per group
+// (get_block_ids_for_computed_tokens, vllm/v1/core/kv_cache_manager.py:812-829@3b3ffc97). A group
+// that is not attention, a Mamba group here, is handed whole. A SupportsHMA connector gets every
+// group's (request_finished_all_groups); any other runs only beside one group (SetConnector) and
+// gets group 0's. The M-RoPE delta vLLM adds to kv_transfer_params there is multimodal; none here.
 func (s *Scheduler) connectorFinished(r *Request) bool {
 	s.KV.RemoveSkipped(r.ID, max(0, r.NumComputed-r.numInFlight), len(r.Prompt))
 	ids := make([][]int, s.KV.NumGroups())
 	for g := range ids {
 		blocks := s.KV.GroupBlocks(g, r.ID)
 		n := min(cdiv(r.NumComputed, s.KV.GroupBlockSize(g)), len(blocks))
+		if s.KV.GroupKind(g) == kv.Mamba {
+			n = len(blocks)
+		}
 		ids[g] = make([]int, n)
 		for i := 0; i < n; i++ {
 			ids[g][i] = blocks[i].ID

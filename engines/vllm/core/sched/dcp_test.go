@@ -16,7 +16,8 @@ import (
 // parallelResolved is what a scheduler resolved from a scenario's parallel sizes, in the shape of
 // the oracle's parallel_record (oracle/run_scheduler.py): the sizes, the scheduler and hash block
 // sizes, each group's manager block size, the block size of full attention (the engine core's
-// effective_attention_block_size, vllm/v1/engine/core.py:418-431@4ba787ec) and the pool.
+// effective_attention_block_size, the FullAttentionManagers' one block size,
+// vllm/v1/engine/core.py:460-473@3b3ffc97) and the pool.
 type parallelResolved struct {
 	TensorParallelSize          int   `json:"tensor_parallel_size"`
 	DecodeContextParallelSize   int   `json:"decode_context_parallel_size"`
