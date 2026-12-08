@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/inference-sim/inference-sim/substrate/contracts/engine/plan"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/coefficient"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/model"
 	"github.com/inference-sim/inference-sim/substrate/kernel/internal/resolve"
@@ -30,6 +31,9 @@ type prefillPair struct {
 // non-latent layer when the lane is priced (applyAttentionLane), the part's pooled pair
 // otherwise. A latent layer is a different kernel and keeps the pooled pair.
 func (k *Kernel) prefillFor(kind model.AttentionKind) prefillPair {
+	if p, ok := k.laneByKind[kind]; ok {
+		return p
+	}
 	if k.laneRuns && !latentAttention(kind) {
 		return k.lanePair
 	}
@@ -58,7 +62,10 @@ var lanePairs = []string{"bf16", "fp8"}
 //   - The caller reported operations (Inputs.Operations), which state the cache format each
 //     non-latent prefill reads: the pair of that format is the one considered, so one kernel
 //     that serves both formats, and is listed by both pairs, is not ambiguous. Reported in
-//     two formats, the lane is refused: it is priced from one pair for the layers of a kind.
+//     two formats for the layers of one attention kind, the lane is refused: it is priced from
+//     one pair for the layers of a kind. Two kinds that each read one format (vLLM's
+//     kv_cache_dtype_skip_layers keeps the sliding-window layers at the model dtype beside an
+//     fp8 cache for the others) are each priced from their own format's pair (laneByKind).
 //   - Only the kernels by primitive were reported (Inputs.Implementations), and both pairs are
 //     exact: refused, because the entries do not say which cache dtype the implementation
 //     serves.
@@ -72,7 +79,7 @@ var lanePairs = []string{"bf16", "fp8"}
 // implementation cannot admit the pair. When the plan reports several prefill implementations, a
 // pair is exact only if it lists every one of them: one value cannot price a prefill that runs
 // two kernels.
-func (k *Kernel) applyAttentionLane(c *resolve.Coefficients, used map[model.AttentionKind]bool) error {
+func (k *Kernel) applyAttentionLane(c *resolve.Coefficients, used map[model.AttentionKind]bool, g *model.Graph) error {
 	plain := false
 	for kind, u := range used {
 		plain = plain || (u && !latentAttention(kind))
@@ -89,6 +96,7 @@ func (k *Kernel) applyAttentionLane(c *resolve.Coefficients, used map[model.Atte
 		// serve both formats and so be listed by both pairs; the format, not the kernel, says
 		// which pair prices.
 		formats, other := map[string]bool{}, map[string]bool{}
+		byKind := map[string]map[string]bool{}
 		for _, op := range ops {
 			if !op.NonLatentPrefill {
 				continue
@@ -101,6 +109,10 @@ func (k *Kernel) applyAttentionLane(c *resolve.Coefficients, used map[model.Atte
 			}
 			if f != "" {
 				formats[f] = true
+				if byKind[op.AttentionKind] == nil {
+					byKind[op.AttentionKind] = map[string]bool{}
+				}
+				byKind[op.AttentionKind][f] = true
 			} else {
 				other[op.CacheDtype] = true
 			}
@@ -119,6 +131,8 @@ func (k *Kernel) applyAttentionLane(c *resolve.Coefficients, used map[model.Atte
 			for f := range formats {
 				dtypes = []string{f}
 			}
+		case len(other) == 0 && oneFormatPerKind(byKind):
+			return k.applyLaneByKind(c, byKind)
 		default:
 			seen := slices.Sorted(maps.Keys(formats))
 			for _, o := range slices.Sorted(maps.Keys(other)) {
@@ -128,32 +142,33 @@ func (k *Kernel) applyAttentionLane(c *resolve.Coefficients, used map[model.Atte
 				"trtllm-gen lane is priced from one pair for the layers of a kind; the engine must report one cache "+
 				"element type for them", strings.Join(seen, ", "))
 		}
+	} else if byKind := k.statedPrefillFormats(g); len(byKind) > 0 {
+		// Reported by primitive (Inputs.Implementations), with the plan's lowered prefill layers
+		// stating the element type of the cache each reads: the same rule as for operations.
+		formats := map[string]bool{}
+		for _, f := range byKind {
+			for w := range f {
+				formats[w] = true
+			}
+		}
+		switch {
+		case len(formats) == 1:
+			dtypes = slices.Collect(maps.Keys(formats))
+		case oneFormatPerKind(byKind):
+			return k.applyLaneByKind(c, byKind)
+		default:
+			return fmt.Errorf("the plan's non-latent prefill layers read caches of more than one element type (%s) "+
+				"within one attention kind, and the trtllm-gen lane is priced from one pair for the layers of a kind",
+				strings.Join(slices.Sorted(maps.Keys(formats)), ", "))
+		}
 	}
 	for _, dtype := range dtypes {
-		floor, scale := trtllmGenPrefillFloor+dtype, trtllmGenPrefillScale+dtype
-		// The rule the resolver uses to decide which operations read the part-wide pair: the
-		// whole family carried, each member shown valid for the implementation that runs. An
-		// entry of the pair keyed to another build is refused beside one keyed to the build that
-		// runs; the exact one prices, and the refusal of its sibling says nothing against it.
-		isExact := func(n string) bool { r, _ := c.Admitted(n); return r.Match == coefficient.KernelExact }
-		if c.Has(floor) && c.Has(scale) && coefficient.ClassUsable(laneRunningPrimitive, "kv_"+dtype, c.Has, isExact) {
+		ok, reason := laneExact(c, dtype)
+		switch {
+		case ok:
 			exact = append(exact, dtype)
-			continue
-		}
-		if r := laneRefusedByImplementation(c, floor, scale); r != "" {
-			why = append(why, r)
-			continue
-		}
-		if !c.Has(floor) || !c.Has(scale) {
-			continue
-		}
-		for _, name := range []string{floor, scale} {
-			if !isExact(name) {
-				why = append(why, fmt.Sprintf("%s states no kernel implementation it is valid for (kernel_impls), so it "+
-					"applies to every build of the kernel and nothing shows it was measured on, or moved to, the one the "+
-					"engine runs", name))
-				break
-			}
+		case reason != "":
+			why = append(why, reason)
 		}
 	}
 	switch {
@@ -162,19 +177,128 @@ func (k *Kernel) applyAttentionLane(c *resolve.Coefficients, used map[model.Atte
 			"engine reports (%s), so the kernel cannot tell which cache dtype it serves; each pair must list the "+
 			"build it was moved to", exact, describeLaneRunning(c))
 	case len(exact) == 1:
-		floor, scale := trtllmGenPrefillFloor+exact[0], trtllmGenPrefillScale+exact[0]
 		k.laneRuns = true
-		k.lanePair = prefillPair{time.Duration(c.ValueOr(floor, 0) * float64(time.Microsecond)), c.ValueOr(scale, 0)}
+		k.lanePair = lanePairOf(c, exact[0])
 		return nil
 	}
+	k.assumeLanePooled(c, why)
+	return nil
+}
+
+// assumeLanePooled records why the lane did not price a prefill it could have, when it did not.
+func (k *Kernel) assumeLanePooled(c *resolve.Coefficients, why []string) {
 	if len(why) == 0 {
-		return nil
+		return
 	}
 	k.assume("trtllm_gen_prefill_lane", "pooled", "the trtllm-gen prefill pair cannot be shown valid for the prefill "+
 		"implementation reported ("+describeLaneRunning(c)+"): "+strings.Join(why, "; ")+". Needed: the code hash of the "+
 		"trtllm-gen prefill kernel of the engine's FlashInfer pin, which an engine release's kernel_impls.json would "+
 		"publish (inference-sim/inference-sim#2466), stated on the entries and reported by the engine as the "+
 		"implementation of attention.prefill. The part's pooled pair prices the prefill.")
+}
+
+// laneExact reports whether the lane's pair of a cache dtype prices the reported prefill: the
+// rule the resolver uses to decide which operations read the part-wide pair, the whole family
+// carried and each member shown valid for the implementation that runs. An entry of the pair
+// keyed to another build is refused beside one keyed to the build that runs; the exact one
+// prices, and the refusal of its sibling says nothing against it. When it does not, reason says
+// why, or is "" when the sets do not carry the pair at all.
+func laneExact(c *resolve.Coefficients, dtype string) (bool, string) {
+	floor, scale := trtllmGenPrefillFloor+dtype, trtllmGenPrefillScale+dtype
+	isExact := func(n string) bool { r, _ := c.Admitted(n); return r.Match == coefficient.KernelExact }
+	if c.Has(floor) && c.Has(scale) && coefficient.ClassUsable(laneRunningPrimitive, "kv_"+dtype, c.Has, isExact) {
+		return true, ""
+	}
+	if r := laneRefusedByImplementation(c, floor, scale); r != "" {
+		return false, r
+	}
+	if !c.Has(floor) || !c.Has(scale) {
+		return false, ""
+	}
+	for _, name := range []string{floor, scale} {
+		if !isExact(name) {
+			return false, fmt.Sprintf("%s states no kernel implementation it is valid for (kernel_impls), so it "+
+				"applies to every build of the kernel and nothing shows it was measured on, or moved to, the one the "+
+				"engine runs", name)
+		}
+	}
+	return false, ""
+}
+
+// lanePairOf is the lane's pair of a cache dtype, as the sets carry it.
+func lanePairOf(c *resolve.Coefficients, dtype string) prefillPair {
+	floor, scale := trtllmGenPrefillFloor+dtype, trtllmGenPrefillScale+dtype
+	return prefillPair{time.Duration(c.ValueOr(floor, 0) * float64(time.Microsecond)), c.ValueOr(scale, 0)}
+}
+
+// statedPrefillFormats are the cache element types the pool plan's lowered prefill layers state
+// (plan.LoweredLayer Shape.Dtype), by the attention kind of the layer's primary attention, for the
+// non-latent layers. It is empty unless every non-latent prefill layer the plan names states a
+// lane element type (bf16 or fp8).
+func (k *Kernel) statedPrefillFormats(g *model.Graph) map[string]map[string]bool {
+	if g == nil {
+		return nil
+	}
+	stack := g.Stack.Expand()
+	kinds := map[string]model.LayerKind{}
+	for _, lk := range g.LayerKinds {
+		kinds[lk.ID] = lk
+	}
+	out := map[string]map[string]bool{}
+	for _, l := range k.low.Layers {
+		if l.Primitive != plan.PrimAttentionPrefill || l.Scorer || l.Layer < 0 || l.Layer >= len(stack) {
+			continue
+		}
+		node, ok := attentionNodeOf(kinds[stack[l.Layer]], false)
+		if !ok || latentAttention(node.AttentionKind) {
+			continue
+		}
+		w := cacheDtypeWord(string(l.Shape.Dtype))
+		if w == "" {
+			return nil
+		}
+		kind := string(node.AttentionKind)
+		if out[kind] == nil {
+			out[kind] = map[string]bool{}
+		}
+		out[kind][w] = true
+	}
+	return out
+}
+
+// oneFormatPerKind reports whether the non-latent prefill operations of each attention kind read
+// a cache of one element type.
+func oneFormatPerKind(byKind map[string]map[string]bool) bool {
+	for _, f := range byKind {
+		if len(f) != 1 {
+			return false
+		}
+	}
+	return len(byKind) > 0
+}
+
+// applyLaneByKind prices each non-latent attention kind's prefill from the lane's pair of the one
+// cache dtype its operations read, when that pair is exact for the reported implementation; a
+// kind whose pair is not exact, and a kind no operation reports, keep the pooled pair, the first
+// with the reason recorded.
+func (k *Kernel) applyLaneByKind(c *resolve.Coefficients, byKind map[string]map[string]bool) error {
+	var why []string
+	for _, kind := range slices.Sorted(maps.Keys(byKind)) {
+		for dtype := range byKind[kind] {
+			ok, reason := laneExact(c, dtype)
+			if !ok {
+				if reason != "" {
+					why = append(why, "the "+kind+" layers: "+reason)
+				}
+				continue
+			}
+			if k.laneByKind == nil {
+				k.laneByKind = map[model.AttentionKind]prefillPair{}
+			}
+			k.laneByKind[model.AttentionKind(kind)] = lanePairOf(c, dtype)
+		}
+	}
+	k.assumeLanePooled(c, why)
 	return nil
 }
 
