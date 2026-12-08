@@ -11593,14 +11593,27 @@ def test_a_float32_checkpoint_is_priced_at_the_width_the_engines_serve():
     """dtype=auto downcasts a float32 config to 2 bytes in both engines: bf16 in vLLM
     (vllm/config/model.py:2728-2730@3b3ffc97), fp16 in SGLang
     (configs/model_config.py:2566-2582@c4af57ff). Sarvam-105B's checkpoint is F32 on disk
-    and would otherwise price every weight, and its base-dtype router, at 4 bytes."""
+    and would otherwise price every weight at 4 bytes."""
     d = deriver()
     assert d.base_dtype({"dtype": "float32"}, {}, "synthetic") == "bf16"
     assert d.base_dtype({"dtype": "bfloat16"}, {}, "synthetic") == "bf16"
     g = _sarvam_graph()
     assert g["global"]["weight_dtype"] == "bf16"
+
+
+def test_sarvam_routes_through_an_fp32_router_on_the_transformers_backend():
+    """vLLM serves SarvamMLAForCausalLM on the Transformers backend
+    (vllm/model_executor/models/registry.py:833@3b3ffc97), which builds Transformers'
+    DeepseekV3MoE: its router weight is an fp32 parameter (DeepseekV3TopkRouter,
+    modeling_deepseek_v3.py:119-157 at Transformers v5.25.1), and the MoE fuser keeps that
+    dtype when it rebuilds the gate (transformers/fusers/moe.py:479-496@3b3ffc97). So the
+    router is fp32 while every other weight is bf16."""
+    g = _sarvam_graph()
     routers = [n for k in g["layer_kinds"] for n in k["nodes"] if n.get("role") == "router"]
-    assert routers and all(n["weight_dtype"] == "bf16" for n in routers)
+    assert routers and all(n["weight_dtype"] == "fp32" for n in routers)
+    others = [n for k in g["layer_kinds"] for n in k["nodes"]
+              if n.get("op") == "GEMM" and n.get("role") != "router"]
+    assert others and all(n.get("weight_dtype", "bf16") == "bf16" for n in others)
 
 
 def test_a_latent_config_need_not_state_kv_heads_but_a_head_config_must():
@@ -11620,11 +11633,12 @@ def test_a_latent_config_need_not_state_kv_heads_but_a_head_config_must():
 
 
 def test_sarvam_builds_deepseek_v2_lite_projections_and_its_moe():
-    """SarvamMLAForCausalLM (vllm/model_executor/models/sarvam.py@0fda86a35419): a direct
-    q_proj with no q_lora_rank, one kv_a_proj_with_mqa of kv_lora + rope (137-221); a
-    128-way base-dtype GateLinear router, top-8 experts, and a shared expert of
-    num_shared_experts x moe_intermediate_size (314-365); first_k_dense_replace dense
-    layers before the MoE stack."""
+    """SarvamMLAForCausalLM, Transformers' DeepseekV3ForCausalLM on vLLM's Transformers
+    backend (registry.py:833@3b3ffc97; modeling_deepseek_v3.py at Transformers v5.25.1): a
+    direct q_proj with no q_lora_rank, one kv_a_proj_with_mqa of kv_lora + rope (:333-408); a
+    128-way GateLinear router, top-8 experts, and a shared expert of n_shared_experts x
+    moe_intermediate_size (:200-221); first_k_dense_replace dense layers before the MoE
+    stack."""
     cfg = _sarvam_config()
     g = _sarvam_graph()
     kinds = {k["id"]: {n.get("role"): n for n in k["nodes"]} for k in g["layer_kinds"]}

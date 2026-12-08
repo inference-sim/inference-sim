@@ -1802,11 +1802,11 @@ def moe(cfg: dict[str, Any], model: str, hidden: int) -> dict[str, Any]:
     return node
 
 
-# How vLLM v0.33.0 (4ba787ec) builds each routed-MoE family's router and shared experts on
-# NVIDIA parts, for moe_block. Every family's router is a GateLinear, a ReplicatedLinear
-# (fused_moe/router/gate_linear.py:21-22): one GEMM of [experts x hidden], whole on every
-# rank, launched by the model or by the MoE runner before routing. What differs is the
-# width its weight is resident at:
+# How vLLM (at 3b3ffc97, its pin) builds each routed-MoE family's router and shared experts
+# on NVIDIA parts, for moe_block. Every family's router is a GateLinear, a ReplicatedLinear
+# (vllm/model_executor/layers/fused_moe/router/gate_linear.py:25-26@3b3ffc97): one GEMM of
+# [experts x hidden], whole on every rank, launched by the model or by the MoE runner before
+# routing. What differs is the width its weight is resident at:
 #   "base"    built with no quant config and no params_dtype, so at the model dtype;
 #   "fp32"    built with params_dtype float32;
 #   "global"  given the model's quant config, so quantized as its linears are.
@@ -1816,21 +1816,24 @@ def moe(cfg: dict[str, Any], model: str, hidden: int) -> dict[str, Any]:
 # family it is passed to FusedMoE as `shared_experts` (or run beside it) with
 # reduce_results=False, so its partial joins the routed experts' reduction; vLLM fuses it
 # into the routed kernel only under ROCm AITER (resolve_layer_fused_shared_expert,
-# layers/fused_moe/utils.py:55-130, which reads rocm_aiter_ops and returns False on CUDA), so
-# on NVIDIA parts its GEMMs and activation are launches of their own. Whether it runs on the
-# auxiliary stream beside the routed experts (SharedExperts, runner/shared_experts.py:120-140,
-# below VLLM_SHARED_EXPERTS_STREAM_TOKEN_THRESHOLD) is scheduling, the engine's to state.
-# `shared_gate` is Qwen's sigmoid expert gate, a ReplicatedLinear [1 x hidden] built with no
-# quant config and applied to the shared expert's output (qwen3_next.py:197-203,
-# qwen2_moe.py:115-123). `router_counts_shared` is Inkling's gate, which scores the routed and
-# the sink experts in one matrix. `implied_shared` is a shared expert the model class always
-# builds although the config states no count, as (count, config key of its inner width).
+# layers/fused_moe/utils.py:67-164@3b3ffc97, which reads rocm_aiter_ops and returns False on
+# CUDA), so on NVIDIA parts its GEMMs and activation are launches of their own. Whether it
+# runs on the auxiliary stream beside the routed experts (SharedExperts,
+# runner/shared_experts.py:120-140@3b3ffc97, below VLLM_SHARED_EXPERTS_STREAM_TOKEN_THRESHOLD)
+# is scheduling, the engine's to state. `shared_gate` is Qwen's sigmoid expert gate, a
+# ReplicatedLinear [1 x hidden] built with no quant config and applied to the shared expert's
+# output (qwen3_next.py:215-221@3b3ffc97; on the Transformers backend, which now serves
+# Qwen2-MoE, MoEBlockFuser.shared_expert_gate, transformers/fusers/moe.py:498-513@3b3ffc97).
+# `router_counts_shared` is Inkling's gate, which scores the routed and the sink experts in
+# one matrix. `implied_shared` is a shared expert the model class always builds although the
+# config states no count, as (count, config key of its inner width).
 #
 # The routing selection itself (top-k, grouped top-k) is not a node: whether it is its own
 # launch depends on the experts backend vLLM resolves (MoERunner hands router_logits to a
-# monolithic TRT-LLM kernel and runs router.select_experts first for a modular one,
-# runner/moe_runner.py:620-643), which is lowering (SUB-15, X3) and stays in the GroupedGEMM
-# primitive's launch count; inference-sim/inference-sim#2649 lowers it per backend.
+# monolithic TRT-LLM kernel, and runs router.select_experts first for a modular one or, under
+# data parallelism with padded rows, for a monolithic kernel that takes precomputed routing,
+# runner/moe_runner.py:647-692@3b3ffc97), which is lowering (SUB-15, X3) and stays in the
+# GroupedGEMM primitive's launch count; inference-sim/inference-sim#2649 lowers it per backend.
 MOE_FAMILIES: dict[str, dict[str, Any]] = {
     # Inkling2MoE: a GateLinear-style router at the model dtype, no shared expert (n_shared_experts 0).
     "Inkling2ForConditionalGeneration": {"router": "base", "shared": "gated"},
@@ -1857,10 +1860,17 @@ MOE_FAMILIES: dict[str, dict[str, Any]] = {
     # (vllm/models/deepseek_v32/nvidia/model.py:98-104).
     "DeepseekV2ForCausalLM": {"router": "base", "shared": "gated"},
     "DeepseekV3ForCausalLM": {"router": "base", "shared": "gated"},
-    # SarvamMLAMoE (sarvam.py:314-365@0fda86a35419): a GateLinear with no params_dtype, so its
-    # weight is at the model dtype (out_dtype only sets the logits' width), and num_shared_experts
-    # gated SiLU MLPs of moe_intermediate_size, folded into one MLP of their summed width.
-    "SarvamMLAForCausalLM": {"router": "base", "shared": "gated"},
+    # Sarvam-105B runs on the Transformers backend (registry.py:833@3b3ffc97): vLLM builds
+    # Transformers' DeepseekV3MoE, whose router weight is an fp32 parameter
+    # (DeepseekV3TopkRouter, models/deepseek_v3/modeling_deepseek_v3.py:119-157 at Transformers
+    # v5.25.1, commit 377606c5730cb01c00c9e45b2a64849c94caac4e, the release vLLM tests with,
+    # requirements/test/cuda.in:43@3b3ffc97). The MoE fuser rebuilds it as a GateLinear with
+    # params_dtype the HF weight's dtype (transformers/fusers/moe.py:479-496@3b3ffc97), so the
+    # router is resident and read at fp32. The shared expert is DeepseekV3MLP of
+    # moe_intermediate_size x n_shared_experts, a gated SiLU MLP (modeling_deepseek_v3.py:
+    # 103-116, 200-221), passed to the fused MoE as its shared experts (transformers/moe.py:
+    # 476-489@3b3ffc97).
+    "SarvamMLAForCausalLM": {"router": "fp32", "shared": "gated"},
     "KimiK25ForConditionalGeneration": {"router": "base", "shared": "gated"},
     "GlmMoeDsaForCausalLM": {"router": "base", "shared": "gated"},
     # Glm5NextMoE (vllm/models/glm5next/common/model.py:250-255, 283-297).
@@ -2430,10 +2440,13 @@ def chain(nodes: list[dict[str, Any]]) -> list[list[int]]:
 MLA_LAYOUTS = {
     "DeepseekV2ForCausalLM": {"fused_a": True, "fused_norm": False, "replicated_a": True},
     "DeepseekV3ForCausalLM": {"fused_a": True, "fused_norm": False, "replicated_a": True},
-    # SarvamMLAAttention builds the KV A-projection as a ReplicatedLinear and, with no
-    # q_lora_rank, a column-parallel q_proj; it passes fused_qkv_a_proj=None to the MLA wrapper
-    # (sarvam.py:137-221@0fda86a35419), as DeepSeek-V2-Lite's attention does. Documentation
-    # only for now: with no q_lora_rank the default layout derives the same graph.
+    # Sarvam-105B's attention is Transformers' DeepseekV3Attention with no q_lora_rank, which
+    # the Transformers backend's MLA fuser rebuilds with the KV A-projection replicated and a
+    # column-parallel q_proj, kv_b_proj and a row-parallel o_proj (transformers/fusers/mla.py:
+    # 294-303@3b3ffc97), MLA because the latent width 576 is one MLA supports
+    # (is_deepseek_mla, transformers_utils/model_arch_config_convertor.py:301-317@3b3ffc97), as
+    # DeepSeek-V2-Lite's attention does. Documentation only for now: with no q_lora_rank the
+    # default layout derives the same graph.
     "SarvamMLAForCausalLM": {"fused_a": True, "fused_norm": False, "replicated_a": True},
     # MistralLarge3ForCausalLM subclasses DeepseekV3ForCausalLM and adds only a weight-name
     # mapper (models/mistral_large_3.py@3b3ffc97), so it builds DeepseekV2MLAAttention.
@@ -10074,10 +10087,13 @@ HANDLERS = {
     "DeepseekV2ForCausalLM": handler_moe,
     # Sarvam-105B is DeepSeek-V2-Lite's shape at another size: MLA with no q_lora_rank (a direct
     # q_proj beside the replicated KV A-projection), a dense first layer (first_k_dense_replace)
-    # and sparse layers with one gated shared expert (SarvamMLABlock, SarvamMLAAttention,
-    # SarvamMLAMoE, vllm/model_executor/models/sarvam.py:108-447@0fda86a35419). Its sigmoid
-    # scoring with an expert-score bias is routing selection, which is no node (MOE_FAMILIES).
-    # The config's use_qk_norm is read by neither engine's model class.
+    # and sparse layers with one gated shared expert. vLLM no longer has a Sarvam class: the
+    # architecture runs on the Transformers backend (TransformersMoEForCausalLM,
+    # vllm/model_executor/models/registry.py:833@3b3ffc97), which builds Transformers'
+    # DeepseekV3ForCausalLM over SarvamMLAConfig (models/auto/modeling_auto.py:970 at Transformers
+    # v5.25.1, commit 377606c5730cb01c00c9e45b2a64849c94caac4e). Its sigmoid scoring with an expert-score
+    # bias is routing selection, which is no node (MOE_FAMILIES). The config's use_qk_norm is
+    # read by neither engine's model class.
     "SarvamMLAForCausalLM": handler_moe,
     # V3 is the same shape family as V2: MLA attention keyed by kv_lora_rank, a routed
     # expert layer, and a dense prologue named by first_k_dense_replace. Every difference
