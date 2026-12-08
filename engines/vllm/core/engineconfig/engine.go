@@ -551,7 +551,8 @@ func (f Frontend) Effective() Frontend {
 // request's max_tokens is min(its own or the default, max_new_tokens, max_model_len - prompt)
 // (vllm/entrypoints/serve/utils/api_utils.py:231-264, chat_completion/serving.py:173-179,352-360@3b3ffc97).
 // The other generation parameters change what is sampled, which a simulated request's assigned output
-// already fixes, and are not keys: the strict decoder refuses them.
+// already fixes, and are not keys: the strict decoder refuses them. Nil is unstated; a stated 0 is a
+// value (vLLM keeps any value that is not None, vllm/config/model.py:2151, 2167@3b3ffc97).
 type GenerationOverride struct {
-	MaxNewTokens int `yaml:"max_new_tokens,omitempty"`
+	MaxNewTokens *int `yaml:"max_new_tokens,omitempty"`
 }

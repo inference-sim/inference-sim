@@ -536,10 +536,16 @@ func resolve(c Config) (settings, error) {
 
 	s.servesRender = e.EnableScaleOut != nil && *e.EnableScaleOut
 	if o := e.OverrideGenerationConfig; o != nil {
-		if o.MaxNewTokens < 0 {
-			return settings{}, fmt.Errorf("vllm: override_generation_config.max_new_tokens %d: it counts tokens and is not negative", o.MaxNewTokens)
+		// A stated value below 1 becomes every request's max_tokens (get_max_tokens takes the min of
+		// the values that are not None, vllm/entrypoints/serve/utils/api_utils.py:231-264@3b3ffc97),
+		// and SamplingParams refuses each request (vllm/sampling_params.py:731-733@3b3ffc97).
+		if n := o.MaxNewTokens; n != nil && *n < 1 {
+			return settings{}, fmt.Errorf("vllm: override_generation_config.max_new_tokens %d: vLLM refuses every request "+
+				"it caps with \"max_tokens must be at least 1, got %d.\" (vllm/sampling_params.py:731-733@3b3ffc97)", *n, *n)
 		}
-		s.overrideMaxTokens = o.MaxNewTokens
+		if n := o.MaxNewTokens; n != nil {
+			s.overrideMaxTokens = *n
+		}
 	}
 	prefixCaching := e.EnablePrefixCaching == nil || *e.EnablePrefixCaching
 	if err := checkMambaCache(c, prefixCaching); err != nil {
