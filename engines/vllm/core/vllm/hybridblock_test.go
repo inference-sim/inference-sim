@@ -44,6 +44,14 @@ func TestHybridBlockSizeHoldsOneMambaPage(t *testing.T) {
 		// In none mode the Mamba block stays the window it was given, and the page still pads.
 		{"none mode", HybridBlockInput{Block: 16, AttnPage1Token: 1152, MambaPage: 814080, KernelBlockMin: 64,
 			BackendBlockLCM: 64, MLA: true, MambaCacheMode: "none", MambaBlockSize: 262144}, 768, 262144, 884736},
+		// With prefix caching the alignment is a multiple of the Mamba layers' prefill checkpoint
+		// alignment (interface.py:1180-1187@3b3ffc97): lcm(16, 24) = 48, 48 x ceil(100000 / (48 x 512))
+		// = 48 x 5 = 240. Without prefix caching the checkpoint alignment is not read:
+		// 16 x ceil(100000 / 8192) = 208.
+		{"checkpoint alignment", HybridBlockInput{Block: 16, AttnPage1Token: 512, MambaPage: 100000, KernelBlockMin: 16,
+			BackendBlockLCM: 16, MambaCacheMode: "align", CheckpointAlignment: 24}, 240, 240, 240 * 512},
+		{"checkpoint alignment, none mode", HybridBlockInput{Block: 16, AttnPage1Token: 512, MambaPage: 100000, KernelBlockMin: 16,
+			BackendBlockLCM: 16, MambaCacheMode: "none", MambaBlockSize: 4096, CheckpointAlignment: 24}, 208, 4096, 208 * 512},
 		// No Mamba page: nothing to align.
 		{"no mamba page", HybridBlockInput{Block: 16, AttnPage1Token: 512, KernelBlockMin: 16, BackendBlockLCM: 16,
 			MambaCacheMode: "align"}, 16, 16, 0},
