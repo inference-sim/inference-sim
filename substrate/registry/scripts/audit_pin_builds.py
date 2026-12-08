@@ -2,6 +2,7 @@
 """Compare the kernel builds and the host code a pin move re-keys, file by file, against upstream git.
 
     python scripts/audit_pin_builds.py --flashinfer <flashinfer clone> --vllm <vllm clone> \
+        --code-paths <the vLLM engine's code_paths.json, repository-relative> \
         [--old-rev e7597a8c] [--json docs/pin-3b3ffc97-build-audit.json]
 
 A coefficient keyed (kernel_impls) to the old pin's build of a kernel, or (code_ids) to the old pin's
@@ -10,7 +11,8 @@ evidence for each move. It reads:
 
   - the kernel-implementation table at the old pin (git show <old-rev>:substrate/registry/inputs/
     kernel_impls.vllm.json) and at the new pin (the working tree's copy);
-  - the engine code-path tables (engines/vllm/code_paths.json) at <old-rev> and in the working tree;
+  - the engine code-path table the caller names with --code-paths (a path relative to the repository
+    root; the substrate names no file of an engine module, X7) at <old-rev> and in the working tree;
   - the FlashInfer and vLLM git repositories at the commits the tables' libraries[].origin name
     (FlashInfer v0.7.4 = 77039051b0be921788dc2784ec41423b558878ec, the old pin's;
      v0.7.6.post1 = f0f9df2bc4f0f8115cc128a6ea15891b2cd152bd, the new pin's, vllm requirements/cuda.txt:13@3b3ffc97;
@@ -59,7 +61,6 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[3]
 TABLE = "substrate/registry/inputs/kernel_impls.vllm.json"
-CODE_PATHS = "engines/vllm/code_paths.json"
 OLD_REV = "e7597a8c"
 
 # (variant, target arch, primitive) of the builds the re-keyed coefficients name.
@@ -153,8 +154,8 @@ def function_source(text: str, qual: str) -> list[str]:
 
 
 def audit_code_paths(args) -> list[dict]:
-    old = json.loads(git(REPO, "show", f"{args.old_rev}:{CODE_PATHS}"))
-    new = json.loads((REPO / CODE_PATHS).read_text())
+    old = json.loads(git(REPO, "show", f"{args.old_rev}:{args.code_paths}"))
+    new = json.loads((REPO / args.code_paths).read_text())
     oc, nc = old["engine"]["commit"], new["engine"]["commit"]
     out = []
     for po in old["paths"]:
@@ -257,6 +258,8 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--flashinfer", type=Path, required=True, help="a clone of github.com/flashinfer-ai/flashinfer")
     ap.add_argument("--vllm", type=Path, required=True, help="a clone of github.com/vllm-project/vllm")
+    ap.add_argument("--code-paths", required=True,
+                    help="the engine's CodePathTable, a path relative to the repository root (the caller names it: X7)")
     ap.add_argument("--old-rev", default=OLD_REV, help="the inference-sim revision of the old pin's tables")
     ap.add_argument("--json", type=Path, help="write the full record here")
     args = ap.parse_args()
