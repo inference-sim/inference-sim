@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"strconv"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -27,6 +28,12 @@ import (
 // bound, the memory utilization, expert parallelism and, when the run passed one, the CUDA graph
 // capture ceiling. The engine block is the engine model's, so the harness hands these over and
 // this package writes them onto it (ScenarioVariant).
+//
+// EngineVersion is the vLLM release the measured run ran, as its log records it (the same version
+// the harness restates block_size by, #2678), or empty for a point of the pin. A release before the
+// extensible KV cache became the default (PredatesExtensibleKVCache) sized its KV cache from the
+// profiling estimate, so its variant states enable_extensible_kv_cache: false; a release at or
+// after it, or an unknown one, states nothing and takes the pin's default.
 type RunSettings struct {
 	MaxNumSeqs              int
 	MaxNumBatchedTokens     int
@@ -36,6 +43,23 @@ type RunSettings struct {
 	GPUMemoryUtilization    float64
 	EnableExpertParallel    bool
 	MaxCUDAGraphCaptureSize *int
+	EngineVersion           string
+}
+
+// PredatesExtensibleKVCache is whether the vLLM release named by version (a log's version string,
+// such as "0.25.0" or "0.23.1rc1.dev231+g8b00f4123") is before v0.34.0, the first release with the
+// extensible KV cache (vLLM 860da3dafd, #56492), which _resolve_extensible_kv_cache turns on where
+// it is unset (vllm/config/vllm.py:3180-3260@v0.34.0). Such a release sized the KV pool from the
+// profiling estimate, and its unstated gpu_memory_utilization was 0.92, not 1.0. A version that
+// does not parse is not known to predate it: false.
+func PredatesExtensibleKVCache(version string) bool {
+	parts := strings.SplitN(version, ".", 3)
+	if len(parts) < 2 {
+		return false
+	}
+	major, err1 := strconv.Atoi(parts[0])
+	minor, err2 := strconv.Atoi(parts[1])
+	return err1 == nil && err2 == nil && major == 0 && minor < 34
 }
 
 // StatedRunSettings are the run settings m's pool states, which a harness restates a point with
@@ -87,8 +111,9 @@ func StatedBlockSize(m *kernelmodel.Model) BlockSizeStatement {
 
 // ScenarioVariant is the scenario file src with its single pool's run settings replaced by rs:
 // max_num_seqs, max_num_batched_tokens, block_size, enable_prefix_caching, max_model_len,
-// gpu_memory_utilization, parallel.enable_expert_parallel and, when rs states one,
-// max_cudagraph_capture_size. Everything else is carried over as the committed file states it.
+// gpu_memory_utilization, parallel.enable_expert_parallel, when rs states one,
+// max_cudagraph_capture_size and, for a run of a release before the extensible KV cache
+// (RunSettings.EngineVersion), enable_extensible_kv_cache: false. Everything else is carried over as the committed file states it.
 //
 // The file is decoded and re-encoded through the blis-schemas types (the kernel's own loader)
 // rather than edited as text, so the variant is a well-formed Scenario + Deployment pair by
@@ -155,6 +180,12 @@ func writeRunSettings(e *engineconfig.Engine, rs RunSettings) {
 	if rs.MaxCUDAGraphCaptureSize != nil {
 		c := *rs.MaxCUDAGraphCaptureSize
 		e.MaxCUDAGraphCaptureSize = &c
+	}
+	// The recorded release's sizing mode, unless the scenario states one (as a stated block_size
+	// is kept).
+	if e.EnableExtensibleKVCache == nil && PredatesExtensibleKVCache(rs.EngineVersion) {
+		off := false
+		e.EnableExtensibleKVCache = &off
 	}
 }
 

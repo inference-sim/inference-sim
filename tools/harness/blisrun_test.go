@@ -96,6 +96,33 @@ func TestScenarioVariantCarriesTheResolvedSettings(t *testing.T) {
 	}
 }
 
+// A point of a recorded run is restated in the KV sizing mode of the release the run ran, read from
+// the same logged version block_size is restated by (#2678): a release before v0.34.0, where the
+// extensible KV cache became the default, states enable_extensible_kv_cache: false; a point of the
+// pin, or with no log, states nothing and takes the pin's default.
+func TestScenarioVariantStatesTheRecordedReleasesKVSizingMode(t *testing.T) {
+	const name = "gpt-oss-120b-h200-fp4-vllm-tp4.yaml"
+	src := filepath.Join(testScenarios(), name)
+	for _, c := range []struct {
+		version string
+		want    any
+	}{{"0.25.0", false}, {"0.33.0", false}, {"0.34.0", nil}, {"0.35.0+3b3ffc977c2a", nil}, {"", nil}} {
+		pc := PointConfig{MaxNumSeqs: 8, MaxNumBatchedTokens: 4096, BlockSize: 16, MaxModelLen: 2048,
+			GPUMemoryUtilization: 0.9, EngineVersion: c.version}
+		dst := filepath.Join(t.TempDir(), name)
+		if err := writeScenarioVariant(src, dst, pc, nil); err != nil {
+			t.Fatalf("writeScenarioVariant: %v", err)
+		}
+		_, dep, err := blisschemas.LoadBundle(dst)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, _ := build.PoolEngineValue(dep.Pools[0], nil, "enable_extensible_kv_cache"); !reflect.DeepEqual(got, c.want) {
+			t.Errorf("a run of %q: variant states enable_extensible_kv_cache = %v, want %v", c.version, got, c.want)
+		}
+	}
+}
+
 // Every point routes like vLLM's data-parallel balancer: the variant's router block names that
 // configuration, which `blis replay` reads from the scenario (#1950), and a committed scenario
 // that already states a router block is refused rather than overwritten.

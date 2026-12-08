@@ -49,7 +49,8 @@ func RequireBlis(path string) error {
 // writeScenarioVariant writes the scenario file src to dst with its single pool's run settings
 // replaced by pc's, through the engine's build package (engines/vllm/core/build.ScenarioVariant), which owns the engine
 // block: max_num_seqs, max_num_batched_tokens, block_size, enable_prefix_caching,
-// max_model_len, gpu_memory_utilization, parallel.enable_expert_parallel and, when the run
+// max_model_len, gpu_memory_utilization, parallel.enable_expert_parallel, enable_extensible_kv_cache: false
+// for a run of a release before v0.34.0 (build.PredatesExtensibleKVCache) and, when the run
 // passed one, max_cudagraph_capture_size. Everything else is carried over as the committed file
 // states it. A scenario stating more than one pool is refused: the corpus scores aggregated
 // serving, and the resolved settings describe one engine.
