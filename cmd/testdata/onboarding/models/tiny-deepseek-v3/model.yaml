@@ -1,0 +1,5 @@
+name: tiny-deepseek-v3
+source:
+  provider: synthetic
+  repo: inference-sim/inference-sim/cmd/testdata/onboarding
+  revision: fixture

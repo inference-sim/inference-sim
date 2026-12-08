@@ -7,6 +7,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -35,23 +37,34 @@ func registrySplitAdmission(t *testing.T, vllmUS, sglangUS float64) string {
 		t.Fatal(err)
 	}
 	text := string(b)
+	// The part-wide entry of each engine's host code: the host_admission_per_request entry that names
+	// the code and states no hardware list short of the whole catalog (SGLang's B200 entry names its part).
+	ciLine := regexp.MustCompile(`(?m)^      ci95: \[[^\n]*\]\n`)
+	entry := regexp.MustCompile(`host_admission_per_request:\n      value: ([0-9.]+)\n`)
 	for _, e := range []struct {
 		id string
 		us float64
 	}{{vllmHostCodeID, vllmUS}, {sglangHostCodeID, sglangUS}} {
-		i := strings.Index(text, "host_admission_per_request:\n      value: 40000.0\n")
-		for i >= 0 && !strings.Contains(text[i:i+strings.Index(text[i:], "\n  - ")], "code_ids: ["+e.id+"]") {
-			j := strings.Index(text[i+1:], "host_admission_per_request:\n      value: 40000.0\n")
-			if j < 0 {
-				i = -1
-				break
+		done := false
+		for _, m := range entry.FindAllStringSubmatchIndex(text, -1) {
+			end := len(text)
+			if k := strings.Index(text[m[1]:], "\n  - "); k >= 0 {
+				end = m[1] + k
 			}
-			i += 1 + j
+			block := text[m[0]:end]
+			if !strings.Contains(block, "code_ids: ["+e.id+"]") || strings.Contains(block, "scope: {hardware: [b200]") || strings.Contains(block, "model: [") {
+				continue
+			}
+			// A value moved outside the measured interval is a probe, not a measurement: drop the interval.
+			block = strings.Replace(block, fmt.Sprintf("value: %s\n", text[m[2]:m[3]]), fmt.Sprintf("value: %f\n", e.us), 1)
+			block = ciLine.ReplaceAllString(block, "")
+			text = text[:m[0]] + block + text[end:]
+			done = true
+			break
 		}
-		if i < 0 {
-			t.Fatalf("the registry states no host_admission_per_request of 40000 us for code %s", e.id[:8])
+		if !done {
+			t.Fatalf("the registry states no part-wide host_admission_per_request for code %s", e.id[:8])
 		}
-		text = text[:i] + strings.Replace(text[i:], "value: 40000.0", fmt.Sprintf("value: %f", e.us), 1)
 	}
 	if err := os.WriteFile(f, []byte(text), 0o644); err != nil {
 		t.Fatal(err)
@@ -136,5 +149,82 @@ func TestSGLangAdmissionOnB200IsItsOwnMeasuredDelay(t *testing.T) {
 	}
 	if a, c := sglangTTFTMean(t, "h200", committed), sglangTTFTMean(t, "h200", back); a != c {
 		t.Errorf("SGLang's B200 entry moved an H200 pool's TTFT from %.3f to %.3f ms", c, a)
+	}
+}
+
+// vllmTTFTMean runs the vLLM MiniMax-M2.5 h200 scenario one request at a time against registry and
+// returns the mean time to first token in ms.
+func vllmTTFTMean(t *testing.T, registry string) float64 {
+	t.Helper()
+	src, err := os.ReadFile(filepath.Join("..", "testdata", "kernel", "minimax-m25-h200-tp8.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "minimax-m25-h200-tp8.yaml"), src, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	args := []string{"run", "--scenarios", dir, "--scenario", "minimax-m25-h200-tp8.yaml",
+		"--rate", "0.2", "--num-requests", "3", "--seed", "1",
+		"--catalog", testCatalogDir(), "--registry", registry, "--defaults-filepath", "../defaults.yaml"}
+	cmd := exec.Command(os.Args[0], "-test.run=^TestKernelCLILeg$")
+	cmd.Env = append(os.Environ(), kernelCLIArgsEnv+"="+strings.Join(args, "\x1f"))
+	var out, errBuf bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &errBuf
+	if err := cmd.Run(); err != nil {
+		t.Fatalf("the run failed: %v\n%s", err, lastLines(errBuf.String(), 5))
+	}
+	var doc struct {
+		Metrics map[string]struct {
+			Value float64 `json:"value"`
+		} `json:"metrics"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &doc); err != nil {
+		t.Fatalf("the Result is not JSON: %v", err)
+	}
+	return doc.Metrics["ttft_mean_ms"].Value
+}
+
+// registryAdmissionUS is the part-wide host_admission_per_request the shipped registry states for the engine's host code
+// (the entry that names the code and no part, model or CPU narrower than the whole catalog), in microseconds.
+func registryAdmissionUS(t *testing.T, codeID string) float64 {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(testRegistryDir(), "coefficients", "cost-model-host-overheads.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(b)
+	entry := regexp.MustCompile(`host_admission_per_request:\n      value: ([0-9.]+)\n`)
+	for _, m := range entry.FindAllStringSubmatchIndex(text, -1) {
+		end := len(text)
+		if k := strings.Index(text[m[1]:], "\n  - "); k >= 0 {
+			end = m[1] + k
+		}
+		block := text[m[0]:end]
+		if strings.Contains(block, "code_ids: ["+codeID+"]") && !strings.Contains(block, "scope: {hardware: [b200]") && !strings.Contains(block, "model: [") {
+			v, err := strconv.ParseFloat(text[m[2]:m[3]], 64)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return v
+		}
+	}
+	t.Fatalf("the registry states no part-wide host_admission_per_request for code %s", codeID[:8])
+	return 0
+}
+
+// An unqueued vLLM request waits for the host path before the engine sees it, and the wait is the registry's
+// host_admission_per_request: the delay a pool adds is its shipped TTFT less its TTFT with the entry near zero. The
+// shortest time to first token among the fit-role InferenceX points at concurrency 1 is 33 ms (a 1,024-token
+// prompt, mean of the run), so no admission wait that is part of one can exceed it; the old assumed 40 ms did.
+func TestVLLMAdmissionWaitIsTheRegistryEntryAndWithinTheShortestMeasuredTTFT(t *testing.T) {
+	want := registryAdmissionUS(t, vllmHostCodeID) / 1e3
+	shipped := vllmTTFTMean(t, testRegistryDir())
+	zero := vllmTTFTMean(t, registrySplitAdmission(t, 0.001, 40000))
+	if d := shipped - zero; d < want-0.5 || d > want+0.5 {
+		t.Errorf("an unqueued vLLM request waits %.2f ms for admission; the registry entry states %.2f ms", d, want)
+	}
+	if want >= 33 {
+		t.Errorf("the registry's vLLM admission wait is %.1f ms, not below the shortest measured time to first token of a fit-role point at concurrency 1 (33 ms)", want)
 	}
 }

@@ -45,6 +45,8 @@ var FormUnits = []FormUnit{
 	{`^host_launch_eager_per_layer$`, vocab.UnitMicrosecondsPerLayer, "microseconds per layer"},
 	{`^host_link_bandwidth$`, vocab.UnitBytesPerMicrosecond, "a byte rate"},
 	{`^host_output_token$`, vocab.UnitMicrosecondsPerToken, "microseconds per emitted token"},
+	{`^engine_step_device_overhead$`, vocab.UnitMicrosecondsPerStep, "microseconds of device time per step"},
+	{`^engine_step_factor$`, vocab.UnitDimensionless, "a multiplier on the time of every step, device and host"},
 	{`^host_replay_graph_per_step$`, vocab.UnitMicrosecondsPerStep, "microseconds per replayed step"},
 	{`^host_step_per_request$`, vocab.UnitMicrosecondsPerRequest, "microseconds per scheduled request"},
 	{`^mhc_floor_`, vocab.UnitMicrosecondsPerXfer, "the floor of one kernel call, in microseconds"},
