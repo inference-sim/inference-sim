@@ -148,7 +148,8 @@ jobs:
             python -I "oracle/$runner" vllm-source "$src" "$out"
             ran=$((ran + 1))
           done
-          if [ "$ran" -eq 0 ]; then echo "no scenario directory overlay-$OVERLAY"; exit 1; fi
+          # An overlay with its own oracle (oracle/ergomoe/oracle_pr<PR>.py) may have no scheduler scenario.
+          if [ "$ran" -eq 0 ] && [ ! -f "oracle/ergomoe/oracle_pr$OVERLAY.py" ]; then echo "no scenario directory overlay-$OVERLAY"; exit 1; fi
       # Build pr-71223's Ergo MegaMoE decisions (oracle/ergomoe/oracle_pr71223.py), run on the pin's
       # checkout with the overlay's verified patch applied (HEAD stays the pin), recorded into
       # oracle/out/ergomoe-pr71223.json for core/lowering's TestErgoMegaMoEIsTheOraclesUnderBuildPR71223.
