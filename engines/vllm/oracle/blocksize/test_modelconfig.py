@@ -242,6 +242,33 @@ class ModelConfig(unittest.TestCase):
             else:
                 os.environ["HF_TOKEN"] = old
 
+    def test_http_fetcher_retry_after_capped(self):
+        url = "https://huggingface.co/Owner/Model-1/resolve/abc/config.json"
+        sleeps: list[float] = []
+
+        class FakeResp:
+            def read(self, n=-1):
+                return b"ok"
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+        class FakeOpener:
+            def open(self, req, timeout=None):
+                raise urllib.error.HTTPError(req.full_url, 429, "Too Many Requests", {"Retry-After": "3600"}, None)  # type: ignore[arg-type]
+
+        import urllib.error
+
+        try:
+            mc.http_fetcher(url, opener=FakeOpener(), sleep=lambda s: sleeps.append(s))
+        except urllib.error.HTTPError:
+            pass
+        # First retry should be capped at RETRY_AFTER_CAP_S=60, not BACKOFF_CAP_S=10
+        self.assertEqual(sleeps[0], 60.0)
+
     def test_http_fetcher_honours_retry_after(self):
         url = "https://huggingface.co/Owner/Model-1/resolve/abc/config.json"
         sleeps: list[float] = []

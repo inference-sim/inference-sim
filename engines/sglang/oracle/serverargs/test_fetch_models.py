@@ -187,5 +187,32 @@ class FetchModels(unittest.TestCase):
         self.assertEqual(sleeps, [2.0])
 
 
+
+    def test_range_retry_after_capped(self):
+        # Retry-After above cap should be capped at RETRY_AFTER_CAP_S (60s), not BACKOFF_CAP_S (10s).
+        sleeps: list[float] = []
+        calls = {"n": 0}
+
+        class FakeResp:
+            def read(self):
+                return b"ok"
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+        def fake_opener(req):
+            calls["n"] += 1
+            if calls["n"] == 1:
+                raise urllib.error.HTTPError(req.full_url, 429, "Too Many Requests", {"Retry-After": "3600"}, None)  # type: ignore[arg-type]
+            return FakeResp()
+
+        data = fm._range("Owner/Model-1", "a" * 40, "config.json", 0, 5, opener=fake_opener, sleep=lambda s: sleeps.append(s))
+        self.assertEqual(data, b"ok")
+        self.assertEqual(sleeps, [60.0])
+
 if __name__ == "__main__":
+
     unittest.main()
