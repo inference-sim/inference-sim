@@ -1118,13 +1118,17 @@ func (s *Scheduler) updateReqStates(step sched.StepOutput, full map[string]bool)
 			continue
 		}
 		// A full table (a new or resumed request) replaces the one held and skips its local prefix,
-		// which the core may have shortened after the lookup (:1453-1472@3b3ffc97).
+		// which the core may have shortened after the lookup; a bounded replay (replay_start) moves
+		// the execution start without dropping the full-attention prefix (:1453-1472@3b3ffc97).
 		local := 0
 		if full[rq.ID] {
 			for _, gs := range st.groups {
 				gs.blockIDs = gs.blockIDs[:0]
 			}
-			local = min(st.localHit, st.req.NumComputed)
+			local = st.localHit
+			if st.req.ReplayStart == 0 {
+				local = min(local, st.req.NumComputed)
+			}
 		}
 		s.recordAllocations(rq.NewBlocks, local)
 		newBlocks := selected(s.cfg, rq.NewBlocks)
