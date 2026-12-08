@@ -2547,7 +2547,6 @@
           "enum-values-known",
           "eplb-needs-expert-parallelism",
           "eviction-policy-known",
-          "expert-divisibility-under-eplb",
           "expert-imbalance-without-eplb",
           "flashinfer-mega-deep-gemm-model",
           "long-prefill-threshold-within-max-model-len",
