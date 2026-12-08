@@ -255,3 +255,41 @@ func TestErgoNormScalesFollowTheExperts(t *testing.T) {
 	}
 	t.Errorf("the plan states no layout for expert_output_norm_scale (embedding position %d)", pos)
 }
+
+// Under sequence-parallel MoE (EP with TP4 and DP2) Ergo gathers each MoE layer's routed output over
+// TP (vllm/models/ergo/nvidia/moe.py:305-309@3b3ffc97): the plan adds one hidden-wide BF16 all-gather
+// to each routed layer kind and none to the dense one; without sequence-parallel MoE (DP 1) it adds
+// none.
+func TestErgoGathersTheRoutedOutputUnderSequenceParallelMoE(t *testing.T) {
+	g, err := data.Model("ergo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	gathers := func(l *plan.Lowered) map[string]int {
+		out := map[string]int{}
+		for _, c := range l.Plan.Collectives.Added {
+			if c.Op == "AllGather" {
+				out[c.Section] = c.BytesPerToken
+			}
+		}
+		return out
+	}
+	sp := lowered(t, where{"ergo", "gb200-nvl72", "tp: 4, pp: 1, dp: 2, enable_expert_parallel: true"}, vllmsettings.Settings{})
+	if !sp.Plan.Collectives.SequenceParallelMoE {
+		t.Fatal("TP4 DP2 with expert parallelism is not sequence-parallel MoE")
+	}
+	got := gathers(sp)
+	for _, lk := range g.LayerKinds {
+		want := 0
+		if layerRunsRoutedExperts(lk.Nodes) {
+			want = g.Global.HiddenSize * 2
+		}
+		if got[plan.LayerSection(lk.ID)] != want {
+			t.Errorf("%s: the routed-output all-gather moves %d B a token, want %d", lk.ID, got[plan.LayerSection(lk.ID)], want)
+		}
+	}
+	if n := len(gathers(lowered(t, where{"ergo", "gb200-nvl72", "tp: 4, pp: 1, dp: 1, enable_expert_parallel: true"},
+		vllmsettings.Settings{}))); n != 0 {
+		t.Errorf("without sequence-parallel MoE the plan adds %d routed-output all-gathers", n)
+	}
+}

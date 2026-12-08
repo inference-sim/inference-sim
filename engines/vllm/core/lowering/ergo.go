@@ -266,3 +266,29 @@ func ergoLogitsElementBytes(g *model.Graph) float64 {
 
 // deploymentParallel is the parallel widths ergoTerms reads.
 type deploymentParallel struct{ TP int }
+
+// ergoRoutedOutputGathers is the all-gather Ergo adds to each MoE layer under sequence-parallel MoE.
+// With it ErgoMoE.forward chunks the layer input by TP rank (sequence_parallel_chunk), routes and runs
+// the experts on the rank's chunk, and gathers the routed output back over the tensor-parallel group,
+// tensor_model_parallel_all_gather(routed, 0) (vllm/models/ergo/nvidia/moe.py:117,305-309@3b3ffc97);
+// the graph states no node for it. The gathered tensor is every token's hidden-wide routed output in
+// the activation dtype (BF16), hidden x 2 bytes a token. One per layer kind that runs routed experts,
+// so the cost model prices it once per layer of the kind; none without sequence-parallel MoE (it
+// needs expert parallelism, TP > 1 and DP > 1, ParallelConfig.use_sequence_parallel_moe,
+// config/parallel.py:990-1009) or for a model that is not Ergo.
+func ergoRoutedOutputGathers(g *model.Graph, kinds []model.LayerKind, lay layout) []plan.AddedCollective {
+	if strings.TrimSpace(g.Global.Architecture) != ergoArchitecture || !lay.SequenceParallelMoE || lay.TP <= 1 {
+		return nil
+	}
+	var out []plan.AddedCollective
+	for _, lk := range kinds {
+		if layerRunsRoutedExperts(lk.Nodes) {
+			out = append(out, plan.AddedCollective{Section: plan.LayerSection(lk.ID), Op: string(model.OpAllGather),
+				BytesPerToken: g.Global.HiddenSize * ergoActivationBytes})
+		}
+	}
+	return out
+}
+
+// ergoActivationBytes is the width of Ergo's routed output, BF16 (the model dtype).
+const ergoActivationBytes = 2

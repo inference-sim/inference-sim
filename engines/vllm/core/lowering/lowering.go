@@ -279,6 +279,7 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 				"the plan prices the reduction and the graph's norm node apart, so such a step is priced as the "+
 				"unfused path vLLM takes above 2048 tokens")
 	}
+	p.Collectives.Added = append(p.Collectives.Added, ergoRoutedOutputGathers(g, targetKinds, lay)...)
 	// The method the deployment states; a shard with none stated falls back to its checkpoint's own.
 	c.shard.quantization, c.draftShard.quantization = strings.ToLower(eng.Quantization), strings.ToLower(eng.Quantization)
 	p.Sharding = nodeLayouts(c.shard, c.draftShard, g, sp, draftKinds, targetKinds)
