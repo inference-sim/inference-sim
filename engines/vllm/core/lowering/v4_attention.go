@@ -23,8 +23,8 @@ const (
 // v4AttentionKind is the attention class a DeepSeek-V4-family sparse-MLA layer is built with for the
 // stated backend, and the one it is built with when none is stated: the generic selector does not build
 // these layers, the model's own _select_dsv4_attn_cls does from attention_config.backend
-// (vllm/models/deepseek_v41/nvidia/model.py:226-307@3b3ffc97 for V4.1, vllm/models/deepseek_v4/nvidia/model.py:545-576
-// for V4, both @3b3ffc97), or refuses with its own message. A stated backend that names none of the
+// (vllm/models/deepseek_v41/nvidia/model.py:226-307@3b3ffc97 for V4.1, vllm/models/deepseek_v4/nvidia/model.py:545-576@3b3ffc97
+// for V4), or refuses with its own message. A stated backend that names none of the
 // classes' choices falls through to the default, as vLLM's code does. Mega attention is the SM100 V4.1
 // default with no LoRA where it serves the layout; whether it does is the rules pack's resolution of the
 // cache record (nvfp4_ds_mla is mega attention's, CacheDTypeResolutions), the choice the lowering prices.

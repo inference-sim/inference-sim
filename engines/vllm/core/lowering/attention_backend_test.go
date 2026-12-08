@@ -38,7 +38,7 @@ func TestAStatedAttentionBackendIsParsedAsVLLMParsesIt(t *testing.T) {
 	}
 }
 
-// The draft model's backend, by method (dspark/utils.py:15-32, dflash/utils.py:24-33,
+// The draft model's backend, by method (dspark/utils.py:15-32@3b3ffc97, dflash/utils.py:24-33@3b3ffc97,
 // SpeculativeConfig.apply_draft_overrides speculative.py:1940-1951@3b3ffc97).
 func TestTheDraftModelsBackendIsVLLMsByMethod(t *testing.T) {
 	for _, c := range []struct {

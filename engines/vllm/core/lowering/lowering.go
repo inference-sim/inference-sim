@@ -642,7 +642,7 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 
 	// A stated dispatch backend that cannot take effect: with expert parallelism on and none
 	// of dp > 1, pcp > 1 or a sequence-parallel MoE input, no backend's kernels are built
-	// (vllm/model_executor/layers/fused_moe/config.py:1093-1096, all2all_utils.py:203-245@3b3ffc97).
+	// (vllm/model_executor/layers/fused_moe/config.py:1093-1096@3b3ffc97, all2all_utils.py:203-245@3b3ffc97).
 	if b := eng.All2AllBackend; b != "" && stackRoutedExperts(g) > 0 &&
 		pl.EnableExpertParallel && !lay.moeDispatches() {
 		override("all2all_backend", b, "none",
@@ -657,7 +657,7 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 	// The MoE's dispatch is the engine's to state (X3, SUB-6): the width of the group it spans,
 	// whether it runs, and whether it moves the routed bytes point to point. With expert
 	// parallelism off, a data-parallel MoE always falls back to the all-gather and
-	// reduce-scatter dispatch, whatever backend is named (all2all_utils.py:202-214@3b3ffc97).
+	// reduce-scatter dispatch, whatever backend is named (all2all_utils.py:216-244@3b3ffc97).
 	p.Collectives.MoEGroupWidth = lay.MoEGroupWidth
 	p.Collectives.MoEDispatches = lay.moeDispatches()
 	p.Collectives.MoERoutedAll2All = pl.EnableExpertParallel && p.Collectives.MoEDispatches &&
@@ -807,8 +807,8 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 					"speculator; a %s drafter is not described by this graph, so it cannot be priced",
 					s.Method, sp.Method, s.Method)
 			}
-			// extra_retained_tokens, max(0, num_prefill_lookahead_tokens - 1)
-			// (vllm/v1/core/kv_cache_utils.py:2738-2744): num_speculative_tokens - 1 for
+			// extra_retained_tokens, num_reprefillable_tokens = max(0, num_prefill_lookahead_tokens - 1)
+			// (vllm/v1/core/kv_cache_planning.py:1551-1562@3b3ffc97, config/vllm.py:750-755@3b3ffc97): num_speculative_tokens - 1 for
 			// multi-module MTP, zero for every other drafter.
 			if s.Method == "mtp" && min(len(sp.Stack.Expand()), spec) > 1 {
 				p.Drafts.RetainedTokens = units.Tokens(spec - 1)
@@ -1291,7 +1291,7 @@ func dispatchKernel(backend string) plan.KernelImpl {
 //   - V4.1 on SM80 runs its own kernels and takes no PCP
 //     (vllm/models/deepseek_v41/nvidia/model.py:237-245@3b3ffc97).
 //   - V4.1 under PCP runs the FlashMLA sparse layer, whose backends support PCP
-//     (model.py:249-259@3b3ffc97; sparse_mla.py:271-273, nvidia/flashmla.py:57-60@3b3ffc97), and
+//     (model.py:249-259@3b3ffc97; deepseek_v41/sparse_mla.py:272-274@3b3ffc97, nvidia/flashmla.py:57-60@3b3ffc97), and
 //     refuses any other stated attention backend.
 //   - V4.1 PCP needs dcp 1, no micro-batching, no KV transfer, no MegaMoE backend, and a drafter,
 //     if any, of fixed-length DSpark at pp 1 (model.py:862-885@3b3ffc97). Its last condition, prefix

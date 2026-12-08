@@ -90,8 +90,8 @@ type moeDispatch struct {
 //     trtllm_bf16_moe.py:280-287@3b3ffc97, trtllm_nvfp4_moe.py:519-524@3b3ffc97). Elsewhere the modular
 //     TRT-LLM class runs: separate. Above one data-parallel rank the block-FP8 monolithic kernel
 //     is handed vLLM's own top-k, so the selection is a launch of its own again (vLLM a14b387d73:
-//     moe_runner.py:647-667@3b3ffc97; the naive DP/EP prepare/finalize, which that kernel runs
-//     under here, takes precomputed routing, naive_dp_ep.py:350-351, trtllm_fp8_moe.py:479-480; the
+//     moe_runner.py:648-668@3b3ffc97; the naive DP/EP prepare/finalize, which that kernel runs
+//     under here, takes precomputed routing, naive_dp_ep.py:350-351@3b3ffc97, trtllm_fp8_moe.py:479-480@3b3ffc97; the
 //     padding mask is on by default, VLLM_MOE_SKIP_PADDING, envs.py:1775@3b3ffc97, and the GPU
 //     runner always states it, gpu/model_runner.py:1501@3b3ffc97): separate. Otherwise fused.
 //   - A stated modular backend: separate.

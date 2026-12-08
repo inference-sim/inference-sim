@@ -245,7 +245,7 @@ func cacheDTypeBytes(declared string, fallback model.DType) float64 {
 // whether this kernel prices them. The turboquant, octave, ultraquant, mxfp4_mla and per-token-head
 // formats are real but
 // carry per-token scales or packings whose page size this kernel does not compute
-// (MLACommonBackend.customize_spec, mla_attention.py:1580-1593, for the per-token-head
+// (MLACommonBackend.customize_spec, mla_attention.py:2000-2012@3b3ffc97, for the per-token-head
 // ones), so they are refused rather than priced at a width they do not have. Some of the
 // priced ones are refused for a model as well (checkCacheDTypes).
 var (
@@ -337,12 +337,12 @@ const dsaHeadDim = 576
 // (DeepseekV32IndexerBackend.get_supported_kernel_block_sizes,
 // vllm/v1/attention/backends/mla/indexer.py:240-241@3b3ffc97), and every sparse-MLA backend accepts 64,
 // so with no stated size the platform picks 64 (update_block_size_for_backend,
-// vllm/platforms/interface.py:666-689, through _preferred_block_size_for_backends,
-// :616-656). A stated size must be a multiple of 64: a multiple runs 64-token kernel blocks
-// inside it (select_common_block_size, vllm/v1/worker/utils.py:330-392), and anything else is
+// vllm/platforms/interface.py:797-828@3b3ffc97, through _preferred_block_size_for_backends,
+// interface.py:729-794@3b3ffc97). A stated size must be a multiple of 64: a multiple runs 64-token kernel blocks
+// inside it (select_common_block_size, vllm/v1/worker/utils.py:535-593@3b3ffc97), and anything else is
 // refused -- at backend selection, where the size fails every candidate's
-// supports_block_size (vllm/v1/attention/backend.py:121-137; "No valid attention backend",
-// vllm/platforms/cuda.py:489-493), or, where a sparse backend takes it (32 on FlashInfer,
+// supports_block_size (vllm/v1/attention/backend.py:135-151@3b3ffc97; "No valid attention backend",
+// vllm/platforms/cuda.py:513-517@3b3ffc97), or, where a sparse backend takes it (32 on FlashInfer,
 // SM100), at select_common_block_size, which the indexer fails ("No common block size").
 const dsaBlockSize = 64
 
@@ -480,7 +480,7 @@ func fa4SparseHeads(gathered, dcp int) bool {
 //
 //   - FlashAttention sparse (SM90): auto, float16, bfloat16; no DCP (its implementation keeps
 //     supports_dcp False, and supports_combination refuses DCP); the model states index_topk
-//     (flashattn_mla_sparse.py:43-47, :86-121@3b3ffc97).
+//     (flashattn_mla_sparse.py:43-47@3b3ffc97, flashattn_mla_sparse.py:86-121@3b3ffc97).
 //   - FA4 sparse (SM100): auto, bfloat16; head size 576; index_topk a multiple of 128;
 //     (kv_lora_rank, qk_rope_head_dim) == (512, 64); a gathered head count fa4SparseHeads takes;
 //     and every check of FlashInfer's below (flashattn_mla_sparse.py:281-348@3b3ffc97).

@@ -10,7 +10,7 @@ import (
 
 // vLLM runs 128-block FP8 routed experts on SM90 with Triton's fused experts at
 // expert-parallel width 1 and FlashInfer's CUTLASS experts above it, unless moe_backend says
-// otherwise (fused_moe/oracle/fp8.py:85-136, :288-312, 476-490@3b3ffc97). The plan states the kernel it
+// otherwise (fused_moe/oracle/fp8.py:85-136, 288-312, 476-490@3b3ffc97). The plan states the kernel it
 // runs, with the build kernel_impls.json lists for the part; on another part or weight format it
 // states none.
 func TestThePlanStatesTheExpertsKernelVLLMRuns(t *testing.T) {
@@ -29,8 +29,8 @@ func TestThePlanStatesTheExpertsKernelVLLMRuns(t *testing.T) {
 		{"minimax-m2.5", "b200", tp4, "triton", plan.KernelImpl{}},
 		{"gpt-oss-120b", "h200", tp4, "", plan.KernelImpl{}},
 		// MXFP4 experts of the DeepSeek-V4 family on a compute-capability-10 part: the first backend of
-		// select_deepseek_v4_mxfp4_moe_backend's priority list that part supports (oracle/mxfp4.py:501-526,
-		// 895-972@3b3ffc97). Hopper runs Marlin or Humming there, gpt-oss its own method, and a stated
+		// select_deepseek_v4_mxfp4_moe_backend's priority list that part supports (oracle/mxfp4.py:501-526@3b3ffc97,
+		// mxfp4.py:895-972@3b3ffc97). Hopper runs Marlin or Humming there, gpt-oss its own method, and a stated
 		// moe_backend names another kernel.
 		{"deepseek-v4-pro", "b200", tp4, "", plan.ExpertsFlashInferTRTLLMMXFP4},
 		{"deepseek-v4-pro", "b300", tp4, "flashinfer_trtllm", plan.ExpertsFlashInferTRTLLMMXFP4},
