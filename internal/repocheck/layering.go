@@ -68,6 +68,8 @@ var Table1 = []Component{
 	{"pre-registrations", []string{"substrate/prereg/..."}, []string{"substrate/contracts/...", "substrate/ledger/..."}},
 	// The decision stage reads a Result's contracts and nothing else; the simulator's command reads it.
 	{"decision stage", []string{"substrate/decision/..."}, []string{"substrate/contracts/..."}},
+	// The band is the band theorem's arithmetic: it reads nothing but the values it is handed.
+	{"band", []string{"substrate/band/..."}, nil},
 	{"substrate tools", []string{"substrate/tools/..."}, []string{"substrate/..."}},
 }
 
