@@ -446,7 +446,7 @@ def modelopt_exclusions(quant: dict[str, Any]) -> list[str]:
 
     From config.json vLLM takes `ignore`, else `exclude_modules`, and never
     modules_to_not_convert (ModelOptQuantConfigBase.from_config,
-    model_executor/layers/quantization/modelopt.py:358-359 at vllm-project/vllm 0f6b2619;
+    model_executor/layers/quantization/modelopt.py:397-398@3b3ffc97;
     v0.32.0 reads only `ignore`, :354-355). A pattern ending in `*` not preceded by `.`
     also names the module itself (apply_vllm_mapper, :263-281@v0.32.0). The model's
     WeightsMapper renames are not applied here; a handler that reads these patterns
@@ -466,7 +466,7 @@ def modelopt_exclusions(quant: dict[str, Any]) -> list[str]:
 def modelopt_excluded(prefix: str, patterns: list[str]) -> bool:
     """Whether vLLM's ModelOpt config leaves the module at `prefix` unquantized: a
     pattern equal to it, a SUBSTRING of it, or a wildcard matching it
-    (is_layer_excluded, modelopt.py:187-220@v0.32.0, the same at 0f6b2619). Substring,
+    (is_layer_excluded, modelopt.py:187-220@v0.32.0, the same at :233-268@3b3ffc97). Substring,
     so "layers.1" excludes layers 10-19 as well as layer 1. The exact match through a
     fused module's shard names (is_layer_skipped) is not modelled."""
     return any(p == prefix or p in prefix or fnmatch.fnmatchcase(prefix, p)
@@ -767,7 +767,7 @@ def modelopt_config_exclusions(quant: dict[str, Any], model: str) -> tuple[str, 
     its exclude_modules, and the config.json form from `ignore` alone
     (ModelOptQuantConfigBase.from_config, modelopt.py:320-406@v0.32.0). A config.json block
     that names `exclude_modules` and no `ignore` therefore quantizes every module there,
-    where a vLLM that also reads `exclude_modules` (vllm-project/vllm 0f6b2619) leaves the
+    where a vLLM that also reads `exclude_modules` (modelopt.py:397-398@3b3ffc97) leaves the
     named ones alone: the same file prices two ways, so it is refused."""
     if "quantization" in quant:
         inner = quant["quantization"]
@@ -1458,7 +1458,7 @@ def mxfp8_scale(cfg: dict[str, Any], raw: dict[str, Any], model: str) -> dict[st
 # an FP4-expert checkpoint, float32 for an FP8-expert one, vllm/models/deepseek_v4/quant_config.py:
 # 111-115@v0.33.0), and the V4 handlers state their own layout.
 # Inkling-2's MXFP8 checkpoint (quant_method fp8, weight_block_size [1, 32], scale_fmt ue8m0) is read by
-# its own loader (vllm/models/inkling2/nvidia/mxfp8.py@0fda86a35419), and the handler places each layer's
+# its own loader (vllm/models/inkling2/nvidia/ops/mxfp8.py@3b3ffc97), and the handler places each layer's
 # expert width from the pinned shard headers.
 BLOCK_FP8_OWN_SCALE_ARCHS = frozenset({"DeepseekV4ForCausalLM", "DeepseekV41ForCausalLM",
                                        "Inkling2ForConditionalGeneration"})
@@ -1478,7 +1478,7 @@ def block_fp8_scale(cfg: dict[str, Any], raw: dict[str, Any], model: str) -> dic
     if str(quant.get("quant_method", "")).lower() == "compressed-tensors":
         # CompressedTensorsW8A8Fp8 with the BLOCK strategy allocates the same float32 scale per
         # block (create_fp8_scale_parameter with no scale_dtype, schemes/compressed_tensors_w8a8_fp8.py:
-        # 90-139@4ba787ec9959), so a group of 8-bit float weights in 128 x 128 blocks holds it too.
+        # 100-149@3b3ffc97), so a group of 8-bit float weights in 128 x 128 blocks holds it too.
         groups = [((g or {}).get("weights") or {}) for g in (quant.get("config_groups") or {}).values()]
         if any((w.get("num_bits"), w.get("type"), w.get("strategy")) != (8, "float", "block") for w in groups):
             # A map that mixes block FP8 with another width (glm-5.2-nvfp4-fp8: attention at block
@@ -1540,7 +1540,7 @@ def draft_aux_hidden_state_layers(hf: dict[str, Any], model: str, target_layers:
     dense-DSpark top-level target_layer_ids plus one; then dflash_config or eagle_config
     layer_ids as-is (get_eagle3_aux_layers_from_config,
     vllm/v1/worker/gpu/spec_decode/eagle/eagle3_utils.py:100-137@v0.32.0, unchanged at
-    vllm-project/vllm 0f6b2619). A config naming none of them falls back to a per-model
+    :49-86@3b3ffc97). A config naming none of them falls back to a per-model
     default, which no graph can read from a config, so that is refused.
 
     The engine sorts and deduplicates the ids (_set_aux_hidden_state_layers,
@@ -1834,11 +1834,11 @@ def moe(cfg: dict[str, Any], model: str, hidden: int) -> dict[str, Any]:
 MOE_FAMILIES: dict[str, dict[str, Any]] = {
     # Inkling2MoE: a GateLinear-style router at the model dtype, no shared expert (n_shared_experts 0).
     "Inkling2ForConditionalGeneration": {"router": "base", "shared": "gated"},
-    # MistralLarge4MoE (vllm/models/mistral/nvidia/moe.py@0fda86a35419): the router is a
+    # MistralLarge4MoE (vllm/models/mistral/nvidia/moe.py@3b3ffc97): the router is a
     # GateLinear(out_dtype=float32) built with no quant config, so its weight is at the model
     # dtype; the shared expert is a gated SiLU MLP of the routed expert's width.
     "PixtralForConditionalGeneration": {"router": "base", "shared": "gated"},
-    # HYV3MoE (hy_v3.py@0fda86a35419): a ReplicatedLinear gate in float32, one gated-SiLU shared
+    # HYV3MoE (hy_v3.py@3b3ffc97): a ReplicatedLinear gate in float32, one gated-SiLU shared
     # expert of the routed expert's width (num_shared_experts 1).
     "HYV3ForCausalLM": {"router": "fp32", "shared": "gated"},
     # Glm4MoE (vllm/model_executor/models/glm4_moe.py@v0.33.0:141-147, 165-181): a GateLinear with
@@ -1849,7 +1849,7 @@ MOE_FAMILIES: dict[str, dict[str, Any]] = {
     # quant config and no dtype override, so at the model dtype, and a gated-SiLU shared expert
     # (LagunaMLP) where shared_expert_intermediate_size is positive.
     "LagunaForCausalLM": {"router": "base", "shared": "gated"},
-    # MiMoV2MoE (mimo_v2.py@0fda86a35419): a ReplicatedLinear gate at moe_router_dtype (handler_mimo_v2
+    # MiMoV2MoE (mimo_v2.py@3b3ffc97): a ReplicatedLinear gate at moe_router_dtype (handler_mimo_v2
     # states it), and no shared expert (n_shared_experts is null).
     "MiMoV2ForCausalLM": {"router": "base", "shared": "gated"},
     # DeepseekV2MoE (model_executor/models/deepseek_v2.py:320-326, 359-372). Kimi-K2.5's text
@@ -2040,7 +2040,7 @@ DEEPSEEK_MTP_ARCHS = frozenset({"DeepseekV3ForCausalLM", "GlmMoeDsaForCausalLM",
 
 # The MTP layers that end in a norm of their own before the head: HYV3MultiTokenPredictorLayer's
 # final_layernorm, applied to the decoder block's output (vllm/model_executor/models/hy_v3_mtp.py
-# @0fda86a35419:111-138), and Glm4MoeMultiTokenPredictorLayer's shared_head.norm
+# @3b3ffc97:111-138), and Glm4MoeMultiTokenPredictorLayer's shared_head.norm
 # (vllm/model_executor/models/glm4_moe_mtp.py@v0.33.0:60-80, 117-124).
 MTP_FINAL_NORM_ARCHS = frozenset({"HYV3ForCausalLM", "Glm4MoeForCausalLM"})
 
@@ -2121,7 +2121,7 @@ def apply_node_biases(graph: dict[str, Any], cfg: dict[str, Any], raw: dict[str,
 def ct_matches(name: str, entry: str) -> bool:
     """vLLM's compressed-tensors name match: the entry itself, or the regex after "re:"
     matched from the start of the name (is_equal_or_regex_match,
-    compressed_tensors/utils.py@4ba787ec)."""
+    compressed_tensors/utils.py@3b3ffc97)."""
     if entry.startswith("re:"):
         return re.match(entry[3:], name) is not None
     return name == entry
@@ -2244,10 +2244,10 @@ def ct_place_mixed_precision(kinds: list[dict[str, Any]], stack: dict[str, Any],
 
 
 def head_left_unquantized(cfg: dict[str, Any], raw: dict[str, Any], model: str) -> bool:
-    """Whether vLLM v0.33.0 builds this quantized checkpoint's LM head unquantized.
+    """Whether vLLM builds this quantized checkpoint's LM head unquantized.
 
     Fp8Config.get_quant_method quantizes a LinearBase or a routed-experts layer and returns
-    None for anything else (quantization/fp8.py:177-209@4ba787ec); ParallelLMHead is a
+    None for anything else (quantization/fp8.py:179-228@3b3ffc97); ParallelLMHead is a
     VocabParallelEmbedding, so an fp8 checkpoint's head is built at the model dtype whatever
     its exclusion list says. compressed-tensors quantizes the head only where a scheme
     targets it (compressed_tensors/compressed_tensors.py:186-193): an ignore entry that names
@@ -2436,7 +2436,7 @@ MLA_LAYOUTS = {
     # only for now: with no q_lora_rank the default layout derives the same graph.
     "SarvamMLAForCausalLM": {"fused_a": True, "fused_norm": False, "replicated_a": True},
     # MistralLarge3ForCausalLM subclasses DeepseekV3ForCausalLM and adds only a weight-name
-    # mapper (models/mistral_large_3.py@4ba787ec9959), so it builds DeepseekV2MLAAttention.
+    # mapper (models/mistral_large_3.py@3b3ffc97), so it builds DeepseekV2MLAAttention.
     "MistralLarge3ForCausalLM": {"fused_a": True, "fused_norm": False, "replicated_a": True},
     # LongCat-Flash builds both of each layer's attentions as DeepseekV2MLAAttention
     # (vllm/model_executor/models/longcat_flash.py:237-255@3b3ffc97).
@@ -2639,11 +2639,12 @@ def attention_block(cfg: dict[str, Any], model: str, hidden: int, *,
                 # and KimiK3MergedQKVGateLinear build it.
                 if gate_rows and layout["replicated_a"]:
                     # KimiK3MergedQKVGateLinear keeps the q_a and kv_a shards whole on every
-                    # rank and splits the gate shard over them (layers/linear.py:1562-1600,
-                    # v0.33.0 4ba787ec). One node has one split, so the latents are one node
+                    # rank and splits the gate shard over them (layers/linear.py:1631-1669
+                    # @3b3ffc97). One node has one split, so the latents are one node
                     # and the gate beside it, as the K3.1 handler states its own gate. vLLM
                     # runs them as one launch (the gate slice rides a side stream when the
-                    # weights are unquantized, mla.py:230-236); the graph charges two.
+                    # weights are unquantized, kimi_k3/nvidia/mla.py:235-241@3b3ffc97); the
+                    # graph charges two.
                     stages.append(a_stage(gemm("qkv_a_proj", q_lora + kv_lora + rope, hidden)))
                     stages.append(gemm("mla_g_proj", gate_rows, hidden))
                 else:
@@ -2725,7 +2726,7 @@ def attention_block(cfg: dict[str, Any], model: str, hidden: int, *,
     # A config that states attn_output_gate (Qwen3-Next, Qwen3.5 and 3.6 state it true) has
     # Qwen3NextAttention project a gate beside the query: qkv_proj holds twice the query rows,
     # the two are split per head, and the attention output is multiplied by sigmoid(gate)
-    # before o_proj (model_executor/models/qwen3_next.py:315-320, 436-467@4ba787ec). The
+    # before o_proj (model_executor/models/qwen3_next.py:335-341, 455-500@3b3ffc97). The
     # multiply reads the output and the gate and writes the product.
     gated = cfg.get("attn_output_gate") is True
     if gated:
@@ -2942,15 +2943,16 @@ def lightning_indexer(cfg: dict[str, Any], model: str, hidden: int,
     # The whole indexer runs on every rank: neither implementation splits it across tensor
     # parallelism. wq_b is a ReplicatedLinear, wk_weights_proj a MergedColumnParallelLinear
     # with disable_tp=True, and the head gate, the kpool gate and the norms act on those
-    # whole outputs (vllm/models/deepseek_v32/attention.py:66-85, which serves
-    # GlmMoeDsaForCausalLM, and vllm/models/glm5next/common/attention.py:229-245, at v0.33.0
-    # 4ba787ec; n_head = config.index_n_heads, undivided), so the scorer computes all
+    # whole outputs (vllm/models/deepseek_v32/attention.py:73-87, which serves
+    # GlmMoeDsaForCausalLM, and vllm/models/glm5next/common/attention.py:249-281, both
+    # building wk_weights_proj in layers/sparse_attn_indexer.py:1832-1868, at 3b3ffc97;
+    # n_head = config.index_n_heads, undivided), so the scorer computes all
     # index_n_heads heads a rank. Left at the default split, a TP8 rank was charged an eighth of its scoring,
     # the one term in the layer that grows with context.
     # The fused A-projection is replicated too: DeepSeekV2FusedQkvAProjLinear is a
-    # MergedColumnParallelLinear with disable_tp=True (deepseek_v2.py:953-969; built at
-    # deepseek_v32/attention.py:247, glm5next/common/attention.py:428 and, with disable_tp=True
-    # spelled out, kimi_k3/nvidia/mla.py:241-251, v0.33.0 4ba787ec). Every rank reads and runs
+    # MergedColumnParallelLinear with disable_tp=True (deepseek_v2.py:892-907; built at
+    # deepseek_v32/attention.py:259, glm5next/common/attention.py:465 and, with disable_tp=True
+    # spelled out, kimi_k3/nvidia/mla.py:243-253, at 3b3ffc97). Every rank reads and runs
     # all of it; left at the default it was charged an eighth of its weight and FLOPs at TP8.
     nodes = [dict(n) if n.get("role") == "qkv_a_proj" else n for n in nodes]
     return nodes[:at] + projections + [scorer] + nodes[at:]
@@ -3325,7 +3327,7 @@ def handler_moe(cfg, raw, model):
 def ngram_table_rows(cfg: dict[str, Any], model: str) -> tuple[list[int], int]:
     """Row counts of the n-gram embedding's tables, and the width of one row, as
     NgramEmbedding builds them (modeling_longcat_ngram.py:60-95 at the pinned revision of the
-    checkpoint, vllm/model_executor/models/longcat_flash_ngram.py:58-116@4ba787ec).
+    checkpoint, vllm/model_executor/models/longcat_flash_ngram.py:58-114@3b3ffc97).
 
     There are k x (n - 1) tables, k = emb_split_num and n = emb_neighbor_num. Table i has
     int(m + 2i + 1) rows, m = ngram_vocab_size_ratio x vocab_size, so every table has a different
@@ -3348,10 +3350,10 @@ def ngram_table_rows(cfg: dict[str, Any], model: str) -> tuple[list[int], int]:
 
 
 def handler_longcat_flash_ngram(cfg, raw, model):
-    """LongCat-Flash-Lite (LongcatFlashNgramForCausalLM), as vLLM v0.33.0 builds it
-    (vllm/model_executor/models/longcat_flash_ngram.py and longcat_flash.py, @4ba787ec).
+    """LongCat-Flash-Lite (LongcatFlashNgramForCausalLM), as vLLM builds it
+    (vllm/model_executor/models/longcat_flash_ngram.py and longcat_flash.py, @3b3ffc97).
 
-    A layer is FlashDecoderLayer (longcat_flash.py:240-336): two MLA attentions and two dense
+    A layer is FlashDecoderLayer (longcat_flash.py:246-367): two MLA attentions and two dense
     MLPs, and one routed MoE that runs beside the first MLP on the first attention's output and
     joins the second MLP's output at the end of the layer (the shortcut connection):
 
@@ -3467,8 +3469,8 @@ def handler_longcat_flash_ngram(cfg, raw, model):
 
 
 def handler_opt(cfg, raw, model):
-    """OPT (OPTForCausalLM), as transformers' modeling_opt.py (v4.57.6) and vLLM v0.33.0's
-    opt.py (@4ba787ec) build it: a decoder with learned absolute positions, multi-head attention
+    """OPT (OPTForCausalLM), as transformers' modeling_opt.py (v4.57.6) and vLLM's
+    opt.py (@3b3ffc97) build it: a decoder with learned absolute positions, multi-head attention
     with a bias on every projection, a ReLU MLP of two biased linears, and LayerNorm.
 
     do_layer_norm_before picks where the two norms sit. True (OPT-125m, 1.3b and up) normalizes
@@ -3623,7 +3625,7 @@ def handler_minimax_m2(cfg, raw, model):
 
 
 def handler_mimo_v2(cfg, raw, model):
-    """MiMo-V2 (MiMoV2ForCausalLM, vLLM models/mimo_v2.py@0fda86a35419): 48 layers, each a full or a
+    """MiMo-V2 (MiMoV2ForCausalLM, vLLM models/mimo_v2.py@3b3ffc97): 48 layers, each a full or a
     sliding-window attention over a dense or a routed-expert MLP.
 
     Two per-layer vectors give the layers, read as written and never as a period: hybrid_layer_pattern
@@ -3822,7 +3824,7 @@ def ct_place_dense_mlp(kinds: list[dict[str, Any]], stack: dict[str, Any], quant
     Kimi-K2.5 and K2.6 ignore `re:.*mlp\\.(gate|up|gate_up|down)_proj.*`, which names the dense
     layer's mlp.gate_up_proj (both shards) and mlp.down_proj and no expert, so vLLM builds them
     with UnquantizedLinearMethod (should_ignore_layer, compressed_tensors/utils.py:53-71@
-    4ba787ec) while the routed experts are int4. Each layer a kind covers is asked at the
+    3b3ffc97) while the routed experts are int4. Each layer a kind covers is asked at the
     module name vLLM builds (spec["layer"] and spec["roles"]); a role ignored on some of them
     and not on others is refused, since one node prices one width."""
     base = base_dtype(cfg, raw, model)
@@ -6379,14 +6381,14 @@ def _handler_qwen3_5(cfg, raw, model, dense):
     ]
     sequence = [attn_id if t == "full_attention" else gdn_id for t in types]
     stack = compress(sequence)
-    # The MTP module (Qwen3_5MultiTokenPredictor, model_executor/models/qwen3_5_mtp.py:66-160
-    # @4ba787ec) runs, once a draft token, an input stage before its full-attention MoE layer:
+    # The MTP module (Qwen3_5MultiTokenPredictor, model_executor/models/qwen3_5_mtp.py:64-148
+    # @3b3ffc97) runs, once a draft token, an input stage before its full-attention MoE layer:
     # pre_fc_norm_embedding over the token embedding, pre_fc_norm_hidden over the previous
     # hidden state, and fc, a ColumnParallelLinear(2 x hidden -> hidden, gather_output) over the
     # two concatenated, whose gather is an all-gather of its output. fc is BF16 in every committed
     # checkpoint: the FP8 one names mtp.fc in modules_to_not_convert, the bf16 ones are
     # unquantized, and vLLM forces it unquantized under ModelOpt FP4 whatever the list says
-    # (:89-97). So the draft kind is declared, with that stage, rather than mirrored from attn_moe;
+    # (:87-95). So the draft kind is declared, with that stage, rather than mirrored from attn_moe;
     # under ModelOpt it is also placed at its own module names, since the list can leave it at
     # another width than the decoder's (Qwen3.5-NVFP4 excludes mtp.layers.0* whole).
     mtp = int(pick(cfg, "num_spec_tokens") or 0)
@@ -7658,8 +7660,9 @@ def handler_muse_spark(cfg, raw, model):
                  bytes_per_token=rows),
             # The finalize: read each route's row, norm and weight it, and write the sum.
             # It accumulates in fp32 but stores its output buffer's dtype
-            # (fused_finalize.py:142-143@0f6b2619), and that buffer is allocated like the
-            # GEMM2 rows, at the activation width (_run_post_gemm2_hook,
+            # (fused_post_expert_finalize, layers/fused_moe/post_expert_norm.py:134-136@3b3ffc97;
+            # the NVIDIA runner calls it, muse_spark/nvidia/muse_moe_runner.py:329), and that
+            # buffer is allocated like the GEMM2 rows, at the activation width (_run_post_gemm2_hook,
             # model_executor/layers/fused_moe/modular_kernel.py:638-643@3b3ffc97).
             traffic("post_expert_norm", rows + latent * act),
             dict(collective("AllReduce", "moe_combine"),
@@ -7712,7 +7715,7 @@ def handler_muse_spark(cfg, raw, model):
 
 def handler_muse_spark_dspark(cfg, raw, model):
     """Muse Spark's DSpark drafter, a checkpoint of its own (MuseSparkDSparkModel,
-    vllm/models/muse_spark/common/dspark.py@0f6b2619), which a deployment names as its
+    vllm/models/muse_spark/nvidia/dspark.py@3b3ffc97), which a deployment names as its
     speculative draft_model.
 
     The graph is the drafter, and states itself as the speculator a kernel prices beside
@@ -7767,7 +7770,7 @@ def handler_muse_spark_dspark(cfg, raw, model):
     # twice, in dflash_config and at the top level, and vLLM reads dflash_config first and
     # adds one: target_layer_ids 13, 29, 45, 57, 61 are captured as 14, 30, 46, 58, 62, the
     # last being the final layer's output (eagle3_utils.py:107-111@v0.32.0). The drafter
-    # concatenates one state per top-level id into its fc (dspark.py:106, 125@0f6b2619), so
+    # concatenates one state per top-level id into its fc (nvidia/dspark.py:184, 202@3b3ffc97), so
     # the engine must capture exactly that many.
     aux_layers = draft_aux_hidden_state_layers(cfg, model, target_layers,
                                                states=len(targets))
@@ -7784,8 +7787,8 @@ def handler_muse_spark_dspark(cfg, raw, model):
 
     # A draft layer's attention projects through the fused [Q, K, V, O-gate] linear when its
     # configuration turns the output gate on (use_o_gate = config.use_attn_o_gate on the
-    # drafter, model.py:977@0f6b2619), which cannot replicate a KV head across ranks
-    # (MuseSpark1xQKVOGateParallelLinear, common/layers.py:368-371); the qkv_gate_proj and
+    # drafter, nvidia/model.py:1094@3b3ffc97), which cannot replicate a KV head across ranks
+    # (MuseSparkQKVOGateParallelLinear, common/layers.py:369-372@3b3ffc97); the qkv_gate_proj and
     # o_norm_gate nodes below price that gate, so the handler requires it.
     if not cfg.get("use_attn_o_gate", False):
         raise DeriveError(f"{model}: use_attn_o_gate is off, so the draft layers run the plain "
@@ -7860,10 +7863,10 @@ def handler_muse_spark_dspark(cfg, raw, model):
             "aux_hidden_state_layers": aux_layers,
             # Each captured state is the target's fp32 residual stream, not one bf16
             # activation: the target keeps the stream in fp32 (residual_dtype,
-            # model.py:1531@0f6b2619) and, at a capture point, appends either the stream
-            # itself or norm_then_gated_residual of it (model.py:1713-1722), which returns
-            # the stream's dtype (common/layers.py:276-286, 299-322; the fused kernel
-            # allocates its output like the stream, common/ops/fused_rmsnorm.py:295-296).
+            # nvidia/model.py:1743@3b3ffc97) and, at a capture point, appends either the stream
+            # itself or norm_then_gated_residual of it (model.py:1948-1957), which returns
+            # the stream's dtype (common/layers.py:276-286, 300-323; the fused kernel
+            # allocates its output like the stream, common/ops/fused_rmsnorm.py:322-323).
             "aux_hidden_state_bytes_per_token": target_hidden * fp32,
         },
     }
@@ -8036,14 +8039,15 @@ EAGLE3_TARGETS = {
 
 
 # The dflash_config keys a DFlash2 drafter's configuration may state, each read by the engine's
-# DFlash2 model (vLLM v0.33.0 model_executor/models/qwen3_dflash2.py@4ba787ec and the
+# DFlash2 model (vLLM model_executor/models/qwen3_dflash2.py@3b3ffc97 and the
 # qwen3_dflash.py it extends) and by this handler, or read by the engine and not changing what is
 # priced (final_logit_softcapping and output_multiplier scale the candidate logits;
 # input_embedding_scale scales the embedding output). attention_mode is the exception: vLLM
-# v0.33.0 does not read it and builds GQA attention whatever it says; the handler reads it only to
+# at 3b3ffc97 does not read it and builds GQA attention whatever it says; the handler reads it only to
 # refuse an MLA drafter, whose weights that GQA attention could not load. Any other key changes the draft: causal,
 # use_swa, swa_window_size, attention_sink_bias and attention_value_scale change the attention
-# (_resolve_layer_attention and DFlashQwen3DecoderLayer, qwen3_dflash.py:96-156, 316-345), and
+# (_resolve_layer_attention and DFlashQwen3DecoderLayer, qwen3_dflash.py:88-99, 139-189,
+# 351-380), and
 # a key the engine does not know may be one a later release reads. Each is refused.
 DFLASH2_KEYS = frozenset({
     "attention_mode", "block_size", "conv_group_size", "conv_kernel_size",
@@ -8121,8 +8125,8 @@ def handler_dflash2(cfg, raw, model):
     mode = draft.get("attention_mode", "gqa")
     if mode != "gqa":
         raise DeriveError(f"{model}: dflash_config.attention_mode is {mode!r}, an MLA DFlash "
-                          f"drafter, which neither pinned engine supports: vLLM v0.33.0's DFlash "
-                          f"attention is GQA only (qwen3_dflash.py:159-296@4ba787ec), and SGLang "
+                          f"drafter, which neither pinned engine supports: vLLM's DFlash "
+                          f"attention is GQA only (qwen3_dflash.py:192-331@3b3ffc97), and SGLang "
                           f"v0.5.23's is too (srt/models/dflash.py DFlashAttention@297e54fd); SGLang "
                           f"serves MLA drafts only after that release "
                           f"(inference-sim/inference-sim#2447, inference-sim/inference-sim#2400)")
@@ -8951,7 +8955,7 @@ def inkling2_expert_widths(cfg: dict[str, Any], model: str, layers: int,
 
 def handler_inkling2(cfg, raw, model):
     """Inkling-2-Small (Inkling2ForConditionalGeneration, vllm/models/inkling2/nvidia/
-    model.py, attention.py, dspark.py@0fda86a35419).
+    model.py, attention.py, dspark.py@3b3ffc97).
 
     Every layer is attention then a routed MoE with no shared expert, each followed by a
     4-tap short convolution of the residual stream, and each reading its input as a mix of
@@ -9227,7 +9231,7 @@ def handler_mistral_large4(cfg, raw, model):
 
 
 # The vLLM modules Mistral-Large-3 builds (MistralLarge3ForCausalLM is a DeepseekV3ForCausalLM,
-# models/mistral_large_3.py@4ba787ec9959, whose hf_to_vllm_mapper renames the checkpoint's
+# models/mistral_large_3.py@3b3ffc97, whose hf_to_vllm_mapper renames the checkpoint's
 # layers.{i}.attention.wq_a to model.layers.{i}.self_attn.q_a_proj and so on), by the graph role
 # each prices. The fused A-projection is deepseek_v2's fused_qkv_a_proj over q_a_proj and
 # kv_a_proj_with_mqa (deepseek_v2.py:1052-1058), the dense MLP and shared experts a fused
@@ -9275,7 +9279,7 @@ def mistral_large3_scheme(quant: dict[str, Any], model: str) -> str:
 def handler_mistral_large3(cfg, raw, model):
     """Mistral-Large-3-675B-Instruct-2512 (PixtralForConditionalGeneration over
     MistralLarge3ForCausalLM, a DeepseekV3ForCausalLM: vllm/model_executor/models/mistral_large_3.py
-    and deepseek_v2.py@4ba787ec9959, v0.33.0), block FP8 and NVFP4.
+    and deepseek_v2.py@3b3ffc97), block FP8 and NVFP4.
 
     Sixty-one DeepSeek-V3-style MLA layers: a low-rank query (q_lora_rank 1536), a 512-wide latent
     cache with a 64-wide rope part, three dense MLPs then routed MoE with one shared expert. It is
@@ -9342,7 +9346,7 @@ def handler_mistral_large3(cfg, raw, model):
 
 def _handler_mistral_large4(cfg, raw, model):
     """Mistral-Large-4-1T-A52B (PixtralForConditionalGeneration over MistralLarge4ForCausalLM,
-    vllm/models/mistral/nvidia/{attention,indexer,mlp,moe}.py@0fda86a35419), FP8 and NVFP4.
+    vllm/models/mistral/nvidia/{attention,indexer,mlp,moe}.py@3b3ffc97), FP8 and NVFP4.
 
     Every layer is sparse-MLA attention (top-k 2048 over a 576-wide latent cache) then an MLP:
     layer 0 dense, the rest routed MoE with one shared expert. Forty-four layers run a lightning
@@ -10138,7 +10142,7 @@ HANDLERS = {
     # Gemma 4's text decoder, which vLLM builds as Gemma4ForCausalLM over text_config
     # (model_executor/models/gemma4_mm.py:1144-1150 at v0.33.0); see handler_gemma4.
     "Gemma4ForConditionalGeneration": handler_gemma4,
-    # HYV3DecoderLayer (vllm/model_executor/models/hy_v3.py@0fda86a35419): GQA with a per-head q/k
+    # HYV3DecoderLayer (vllm/model_executor/models/hy_v3.py@3b3ffc97): GQA with a per-head q/k
     # norm, a dense first layer (first_k_dense_replace) and sparse layers with one shared expert;
     # the same layout handler_moe prices, with MOE_FAMILIES stating its fp32 router.
     "HYV3ForCausalLM": handler_moe,
@@ -10152,7 +10156,7 @@ HANDLERS = {
     "LagunaForCausalLM": handler_laguna,
     "MiMoV2ForCausalLM": handler_mimo_v2,
     # LongCat-Flash-Lite: LongCat-Flash's two-attention layer with an n-gram embedding in front
-    # (vllm/model_executor/models/longcat_flash_ngram.py@4ba787ec); see handler_longcat_flash_ngram.
+    # (vllm/model_executor/models/longcat_flash_ngram.py@3b3ffc97); see handler_longcat_flash_ngram.
     "LongcatFlashNgramForCausalLM": handler_longcat_flash_ngram,
     # OPT's decoder with learned positions and biased projections; see handler_opt.
     "OPTForCausalLM": handler_opt,
@@ -10477,9 +10481,9 @@ def tower_muse_spark(vc: dict[str, Any], raw: dict[str, Any], text_hidden: int, 
 
 
 def tower_mimo_v2(vc: dict[str, Any], raw: dict[str, Any], text_hidden: int, dtype: str, model: str) -> dict[str, Any]:
-    """MiMo-V2's vision tower (MiMoVisionTransformer, vllm/model_executor/models/mimo_v2_omni.py@0fda86a35419:
+    """MiMo-V2's vision tower (MiMoVisionTransformer, vllm/model_executor/models/mimo_v2_omni.py@3b3ffc97:
     95-148, 360-500; vLLM serves a MiMoV2ForCausalLM config that has a vision_config as
-    MiMoV2OmniForCausalLM, transformers_utils/model_arch_config_convertor.py:615-625).
+    MiMoV2OmniForCausalLM, transformers_utils/model_arch_config_convertor.py:630-640).
 
     Pre-norm blocks of RMSNorm, a fused qkv with biases over grouped key/value heads (qkv rows
     (heads + 2 x kv_heads) x head width), attention at the head width qk_channels = kv_channels, a
@@ -10528,7 +10532,7 @@ def tower_mimo_v2(vc: dict[str, Any], raw: dict[str, Any], text_hidden: int, dty
 
 
 def tower_inkling2(vc: dict[str, Any], raw: dict[str, Any], text_hidden: int, dtype: str, model: str) -> dict[str, Any]:
-    """Inkling-2's vision tower (vllm/models/inkling2/nvidia/vision.py@0fda86a35419): a 20-pixel
+    """Inkling-2's vision tower (vllm/models/inkling2/nvidia/vision.py@3b3ffc97): a 20-pixel
     patch ViT replicated on every rank (nn.Linear, no TP), a class token per image, layer
     scale, and a 2x2 merge into a two-layer GELU projection. Images are stills, so the
     temporal_patch_size frames of a patch are equal and one frame is read."""
@@ -10552,7 +10556,7 @@ def tower_inkling2(vc: dict[str, Any], raw: dict[str, Any], text_hidden: int, dt
 
 
 def tower_pixtral(vc: dict[str, Any], raw: dict[str, Any], text_hidden: int, dtype: str, model: str) -> dict[str, Any]:
-    """Mistral-Large-4's Pixtral tower (vllm/model_executor/models/pixtral.py@0fda86a35419):
+    """Mistral-Large-4's Pixtral tower (vllm/model_executor/models/pixtral.py@3b3ffc97):
     a 14-pixel-patch RoPE ViT of gated-SiLU blocks with bias-free projections, split over
     the tensor-parallel ranks, then a patch-merge adapter: pre-norm, a 2x2 spatial merge
     into one linear, and a two-layer GELU projection. The image-break and image-end tokens
@@ -10616,7 +10620,7 @@ _TOWER_DTYPES = {"bfloat16": "bf16", "float16": "fp16", "float32": "fp32"}
 
 # Architectures whose engine builds the vision tower with no quantization config, so a
 # quantized checkpoint's tower is stored at the configuration's dtype whatever the block says
-# (Pixtral: VisionTransformer is built without quant_config, pixtral.py@0fda86a35419).
+# (Pixtral: VisionTransformer is built without quant_config, pixtral.py@3b3ffc97).
 TOWERS_UNQUANTIZED_BY_ENGINE = frozenset({"PixtralForConditionalGeneration", "MiMoV2ForCausalLM"})
 
 
@@ -10812,7 +10816,7 @@ def state_unquantized_widths(graph: dict[str, Any]) -> dict[str, Any]:
     deployment stating the checkpoint's own method (quantization: mxfp4, modelopt_fp4) priced
     every BF16 attention projection and the head at 4 bits. vLLM builds those modules
     unquantized: Mxfp4Config gives every LinearBase UnquantizedLinearMethod, and ModelOpt
-    leaves each module its list excludes unquantized (modelopt.py:191-262@4ba787ec). Stating
+    leaves each module its list excludes unquantized (modelopt.py:233-303@3b3ffc97). Stating
     the width on every node says what the checkpoint stores, and no served format reaches a
     module the checkpoint did not quantize.
 
@@ -10834,7 +10838,7 @@ def state_unquantized_widths(graph: dict[str, Any]) -> dict[str, Any]:
 # --- Mistral params.json ------------------------------------------------------------
 # A Mistral-native checkpoint states its architecture in params.json, not config.json, and vLLM
 # converts it to a Hugging Face config at load (transformers_utils/configs/mistral.py,
-# adapt_config_dict, @0fda86a35419). The deriver does the same conversion for the keys the
+# adapt_config_dict, @3b3ffc97). The deriver does the same conversion for the keys the
 # Mistral-Large-4 handler prices and REFUSES every key it has not read: an unread key is a
 # feature the graph would silently leave out.
 PARAMS_JSON_KEYS = frozenset({
@@ -10893,7 +10897,7 @@ PARAMS_YARN_KEYS = frozenset({"original_max_position_embeddings", "factor", "app
 def params_to_hf_large3(params: dict[str, Any], model: str) -> dict[str, Any]:
     """The Hugging Face-shaped config vLLM builds from a Mistral-Large-3 params.json.
 
-    adapt_config_dict (transformers_utils/configs/mistral.py@4ba787ec9959, v0.33.0) sees an MLA
+    adapt_config_dict (transformers_utils/configs/mistral.py@3b3ffc97) sees an MLA
     config (qk_nope_head_dim) with a routed MoE that has shared experts, and builds a deepseek_v3
     text config for MistralLarge3ForCausalLM -- a DeepseekV3ForCausalLM (models/
     mistral_large_3.py) whose weight names are remapped -- under the Pixtral multimodal wrapper

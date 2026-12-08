@@ -5874,7 +5874,7 @@ def test_muse_spark_dspark_drafter_is_its_own_speculator():
 def test_muse_spark_dspark_states_the_target_layers_it_reads():
     """vLLM resolves the drafter's capture points from dflash_config.target_layer_ids,
     adding one (get_eagle3_aux_layers_from_config, eagle3_utils.py:107-111@v0.32.0), and
-    the target captures its fp32 residual stream there (model.py:1713-1722@0f6b2619)."""
+    the target captures its fp32 residual stream there (model.py:1948-1957@3b3ffc97)."""
     raw = config_of(MUSE_DSPARK)
     sp = graph_of(MUSE_DSPARK)["speculator"]
     assert raw["dflash_config"]["target_layer_ids"] == [13, 29, 45, 57, 61]
@@ -5936,7 +5936,7 @@ def test_an_mtp_speculator_reads_no_aux_layers():
 # What each architecture's stage boundary carries where it is not vLLM's standard
 # hidden_states + residual pair (the schema's default, 2 x hidden x 2 bytes).
 BOUNDARY_BYTES = {
-    # One fp32 stream (_make_empty_intermediate_tensors, model.py:1639-1650@0f6b2619).
+    # One fp32 stream (_make_empty_intermediate_tensors, model.py:1875-1886@3b3ffc97).
     "muse-spark-open-816b-a42b": 8192 * 4,
     "muse-spark-open-816b-a42b-nvfp4": 8192 * 4,
     # The (hc_mult, hidden) bundle at the activation dtype (deepseek_v4/nvidia/
@@ -5964,8 +5964,8 @@ def test_pipeline_boundary_bytes_follow_the_intermediate_tensors(d: Path):
 
 def test_muse_spark_post_expert_finalize_writes_the_activation_dtype():
     """The finalize reads each route's bf16 GEMM2 row and accumulates in fp32, but writes
-    its output buffer's dtype (fused_finalize.py:142-143@0f6b2619), which is allocated in
-    the GEMM2 rows' dtype (modular_kernel.py:543-548), the activation width:
+    its output buffer's dtype (post_expert_norm.py:134-136@3b3ffc97), which is allocated in
+    the GEMM2 rows' dtype (modular_kernel.py:638-643), the activation width:
     8 x 4096 x 2 read + 4096 x 2 written."""
     for d in (MUSE, MUSE_NVFP4):
         for k in graph_of(d)["layer_kinds"]:
@@ -9911,7 +9911,7 @@ def test_mla_a_projections_are_whole_on_every_rank(tmp_path, name, roles):
 @pytest.mark.parametrize("name", ["minimax-m2.5", "deepseek-v3", "kimi-k2.5", "qwen3.5-397b-a17b-fp8"])
 def test_a_quantized_checkpoints_head_holds_its_bf16_bytes(tmp_path, name):
     """vLLM builds the head of an fp8 checkpoint unquantized (Fp8Config quantizes LinearBase and
-    routed experts only, fp8.py:177-209@4ba787ec), and of a compressed-tensors one wherever no
+    routed experts only, fp8.py:179-228@3b3ffc97), and of a compressed-tensors one wherever no
     scheme reaches it; MiniMax-M2.5's header stores it BF16. Priced at the global fp8 width it
     held half its bytes, at int4 under a third."""
     g = _derived_edited(tmp_path, name)
@@ -11606,7 +11606,7 @@ def test_a_float32_checkpoint_is_priced_at_the_width_the_engines_serve():
 def test_a_latent_config_need_not_state_kv_heads_but_a_head_config_must():
     """An MLA layer caches one latent, so its config may omit num_key_value_heads
     (Sarvam-105B states none; vLLM's MLAAttention builds num_kv_heads=1,
-    model_executor/layers/attention/mla_attention.py:540-614@0fda86a35419). A GQA layer
+    model_executor/layers/attention/mla_attention.py:545-623@3b3ffc97). A GQA layer
     without the key still has no width to price and is refused."""
     d = deriver()
     cfg = _sarvam_config()
