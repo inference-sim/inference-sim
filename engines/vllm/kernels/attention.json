@@ -84,6 +84,10 @@
       "status": "gap",
       "issue": "inference-sim/inference-sim#2486"
     },
+    "CAKE": {
+      "status": "gap",
+      "issue": "inference-sim/inference-sim#2486"
+    },
     "CPU_ATTN": {
       "status": "not_cuda",
       "reason": "a CPU backend; the CPU platform selects it (vllm/platforms/cpu.py)"
@@ -188,7 +192,8 @@
     "FLASHINFER_MLA_SPARSE_SM90": {
       "status": "listed",
       "not_kernels": {
-        "has_flashinfer_sm90_nope_mla": "a selection predicate"
+        "has_flashinfer_sm90_nope_mla": "a selection predicate",
+        "_validate_fa_plan_workload": "checks the planned FA3 work items on the host (flashinfer_mla_sparse_sm90.py:311@3b3ffc97); runs no kernel"
       },
       "jit": {
         "_pack_topk_indices": {
@@ -239,7 +244,8 @@
         "reshape_and_cache_flash": "writes the KV cache; not an attention primitive",
         "cp_lse_ag_out_rs": "the decode-context-parallel all-gather and reduce-scatter of partial outputs: a collective",
         "dcp_a2a_lse_reduce": "the decode-context-parallel all-to-all of partial outputs: a collective",
-        "BIN_BATCH_SEARCH_THRESH": "a constant: the batch size above which FA4 searches bins"
+        "BIN_BATCH_SEARCH_THRESH": "a constant: the batch size above which FA4 searches bins",
+        "FA4_SM90_FP8_HEAD_SIZES": "a constant, the head sizes FA4's SM90 FP8 path supports (fa_utils.py@3b3ffc97); runs no kernel"
       },
       "jit": {
         "_load_q_range": {
@@ -300,6 +306,10 @@
       "issue": "inference-sim/inference-sim#2290"
     },
     "MINIMAX_M3_SPARSE": {
+      "status": "gap",
+      "issue": "inference-sim/inference-sim#2486"
+    },
+    "NEMOTRON_SHORTCUT_SDSA": {
       "status": "gap",
       "issue": "inference-sim/inference-sim#2486"
     },

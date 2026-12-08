@@ -4,19 +4,19 @@
   "name": "minimax-m2.5-b200-fp4-vllm-tp2-ep4-dp2.r4-s2",
   "engine": {
     "kind": "vllm",
-    "version": "0.34.0+0fda86a35419",
-    "commit": "0fda86a35419c9c70dbfada224c838c10fbb62ad"
+    "version": "0.35.0+3b3ffc977c2a",
+    "commit": "3b3ffc977c2acdaebfd3b02ac61ad88584266408"
   },
   "data": {
     "catalog": {
       "source": "path",
-      "hash": "68781455bb4909bd95ef1a00b3dbbe1605c9d6544ed4cbcd902e5db86245ba15",
-      "combined_hash": "68781455bb4909bd95ef1a00b3dbbe1605c9d6544ed4cbcd902e5db86245ba15"
+      "hash": "260db5df748bf8b9a2b353c1ddd8c727a82445ca132385e25ced2bbd972d9248",
+      "combined_hash": "260db5df748bf8b9a2b353c1ddd8c727a82445ca132385e25ced2bbd972d9248"
     },
     "registry": {
       "source": "path",
-      "hash": "4ace6daadabbb65f00c2c89e6ccf1c7803d9bdf32026dca31a00d5375570fa9c",
-      "combined_hash": "4ace6daadabbb65f00c2c89e6ccf1c7803d9bdf32026dca31a00d5375570fa9c"
+      "hash": "3a82fa5b5e8fd119366500ce48799a5f0ae0e1df328aff0c9fa724a4d7ee1136",
+      "combined_hash": "3a82fa5b5e8fd119366500ce48799a5f0ae0e1df328aff0c9fa724a4d7ee1136"
     },
     "released_data": false,
     "build": "unreleased"
@@ -143,19 +143,6 @@
       },
       {
         "set": "cost-model-collectives",
-        "name": "collective_floor_all_gather_fp16_4rank_b200",
-        "method": "measured",
-        "scope": {
-          "hardware": [
-            "b200"
-          ]
-        },
-        "file": "coefficients/cost-model-collectives.yaml",
-        "primitive": "all_gather",
-        "kernel_match": "unkeyed"
-      },
-      {
-        "set": "cost-model-collectives",
         "name": "collective_floor_all_reduce_fp16_2rank_b200",
         "method": "measured",
         "scope": {
@@ -195,33 +182,7 @@
       },
       {
         "set": "cost-model-collectives",
-        "name": "collective_floor_reduce_scatter_fp16_4rank_b200",
-        "method": "measured",
-        "scope": {
-          "hardware": [
-            "b200"
-          ]
-        },
-        "file": "coefficients/cost-model-collectives.yaml",
-        "primitive": "reduce_scatter",
-        "kernel_match": "unkeyed"
-      },
-      {
-        "set": "cost-model-collectives",
         "name": "collective_peak_rate_all_gather_fp16_2rank_b200",
-        "method": "measured",
-        "scope": {
-          "hardware": [
-            "b200"
-          ]
-        },
-        "file": "coefficients/cost-model-collectives.yaml",
-        "primitive": "all_gather",
-        "kernel_match": "unkeyed"
-      },
-      {
-        "set": "cost-model-collectives",
-        "name": "collective_peak_rate_all_gather_fp16_4rank_b200",
         "method": "measured",
         "scope": {
           "hardware": [
@@ -273,33 +234,7 @@
       },
       {
         "set": "cost-model-collectives",
-        "name": "collective_peak_rate_reduce_scatter_fp16_4rank_b200",
-        "method": "measured",
-        "scope": {
-          "hardware": [
-            "b200"
-          ]
-        },
-        "file": "coefficients/cost-model-collectives.yaml",
-        "primitive": "reduce_scatter",
-        "kernel_match": "unkeyed"
-      },
-      {
-        "set": "cost-model-collectives",
         "name": "collective_transition_rate_all_gather_fp16_2rank_b200",
-        "method": "measured",
-        "scope": {
-          "hardware": [
-            "b200"
-          ]
-        },
-        "file": "coefficients/cost-model-collectives.yaml",
-        "primitive": "all_gather",
-        "kernel_match": "unkeyed"
-      },
-      {
-        "set": "cost-model-collectives",
-        "name": "collective_transition_rate_all_gather_fp16_4rank_b200",
         "method": "measured",
         "scope": {
           "hardware": [
@@ -350,22 +285,9 @@
         "kernel_match": "unkeyed"
       },
       {
-        "set": "cost-model-collectives",
-        "name": "collective_transition_rate_reduce_scatter_fp16_4rank_b200",
-        "method": "measured",
-        "scope": {
-          "hardware": [
-            "b200"
-          ]
-        },
-        "file": "coefficients/cost-model-collectives.yaml",
-        "primitive": "reduce_scatter",
-        "kernel_match": "unkeyed"
-      },
-      {
         "set": "cost-model-host-overheads",
         "name": "host_admission_per_request",
-        "method": "calibrated",
+        "method": "transferred",
         "scope": {
           "hardware": [
             "b200",
@@ -379,7 +301,7 @@
         },
         "file": "coefficients/cost-model-host-overheads.yaml",
         "code_ids": [
-          "1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521"
+          "c8c35a81ddb3f773886ae571ba101e2e66235ae8ef70994edc07aa7a01bd94d7"
         ],
         "kernel_match": "unkeyed",
         "fit_range": [
@@ -421,8 +343,8 @@
         },
         "file": "coefficients/cost-model-host-overheads.yaml",
         "code_ids": [
-          "1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521",
-          "633f073b5ee057417583d09b720db20df2545a8ff841c478d713743fc6bbe40a"
+          "633f073b5ee057417583d09b720db20df2545a8ff841c478d713743fc6bbe40a",
+          "c8c35a81ddb3f773886ae571ba101e2e66235ae8ef70994edc07aa7a01bd94d7"
         ],
         "kernel_match": "unkeyed",
         "ci95": [
@@ -454,8 +376,8 @@
         },
         "file": "coefficients/cost-model-host-overheads.yaml",
         "code_ids": [
-          "1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521",
-          "633f073b5ee057417583d09b720db20df2545a8ff841c478d713743fc6bbe40a"
+          "633f073b5ee057417583d09b720db20df2545a8ff841c478d713743fc6bbe40a",
+          "c8c35a81ddb3f773886ae571ba101e2e66235ae8ef70994edc07aa7a01bd94d7"
         ],
         "kernel_match": "unkeyed"
       },
@@ -483,7 +405,7 @@
         },
         "file": "coefficients/cost-model-host-overheads.yaml",
         "code_ids": [
-          "83cd605daf97a2ed4d96602bb5b26435e0c60586da3922a3a503cad2a0415776",
+          "898e7d15b852a1781d220106436084edb24fba7a18cc0219174d7dc9bc12be1e",
           "ddea61b29bbff8a0106f156182383a143609b269ca1c4db051b6508b019e6dc4"
         ],
         "kernel_match": "unkeyed"
@@ -502,7 +424,7 @@
         },
         "file": "coefficients/cost-model-host-overheads.yaml",
         "code_ids": [
-          "83cd605daf97a2ed4d96602bb5b26435e0c60586da3922a3a503cad2a0415776",
+          "898e7d15b852a1781d220106436084edb24fba7a18cc0219174d7dc9bc12be1e",
           "ddea61b29bbff8a0106f156182383a143609b269ca1c4db051b6508b019e6dc4"
         ],
         "kernel_match": "unkeyed",
@@ -535,8 +457,8 @@
         },
         "file": "coefficients/cost-model-host-overheads.yaml",
         "code_ids": [
-          "1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521",
-          "633f073b5ee057417583d09b720db20df2545a8ff841c478d713743fc6bbe40a"
+          "633f073b5ee057417583d09b720db20df2545a8ff841c478d713743fc6bbe40a",
+          "c8c35a81ddb3f773886ae571ba101e2e66235ae8ef70994edc07aa7a01bd94d7"
         ],
         "kernel_match": "unkeyed"
       },
@@ -564,7 +486,7 @@
         },
         "file": "coefficients/cost-model-host-overheads.yaml",
         "code_ids": [
-          "83cd605daf97a2ed4d96602bb5b26435e0c60586da3922a3a503cad2a0415776",
+          "898e7d15b852a1781d220106436084edb24fba7a18cc0219174d7dc9bc12be1e",
           "ddea61b29bbff8a0106f156182383a143609b269ca1c4db051b6508b019e6dc4"
         ],
         "kernel_match": "unkeyed"
@@ -1262,113 +1184,113 @@
   },
   "window": {
     "start_us": 250000,
-    "end_us": 12932227,
-    "duration_s": 12.682227,
+    "end_us": 12292899,
+    "duration_s": 12.042899,
     "requests": 30
   },
   "metrics": {
     "e2e_mean_ms": {
-      "value": 3576.509466666667,
+      "value": 3329.5292000000004,
       "samples": 30,
       "scope": "cluster"
     },
     "e2e_p50_ms": {
-      "value": 3264.5845,
+      "value": 3025.603,
       "samples": 30,
       "scope": "cluster"
     },
     "e2e_p90_ms": {
-      "value": 6109.914100000001,
+      "value": 5705.015200000001,
       "samples": 30,
       "scope": "cluster"
     },
     "e2e_p95_ms": {
-      "value": 6851.572499999998,
+      "value": 6374.359999999998,
       "samples": 30,
       "scope": "cluster"
     },
     "e2e_p99_ms": {
-      "value": 8761.564300000002,
+      "value": 8172.920760000002,
       "samples": 30,
       "scope": "cluster"
     },
     "icl_mean_ms": {
-      "value": 8.002135024920706,
+      "value": 7.442234858782661,
       "samples": 13242,
       "scope": "cluster"
     },
     "icl_p50_ms": {
-      "value": 7.901,
+      "value": 7.336,
       "samples": 13242,
       "scope": "cluster"
     },
     "icl_p90_ms": {
-      "value": 8.352,
+      "value": 7.769,
       "samples": 13242,
       "scope": "cluster"
     },
     "icl_p95_ms": {
-      "value": 8.375,
+      "value": 7.775,
       "samples": 13242,
       "scope": "cluster"
     },
     "icl_p99_ms": {
-      "value": 16.569,
+      "value": 17.874,
       "samples": 13242,
       "scope": "cluster"
     },
     "interactivity_mean": {
-      "value": 125.5240188477131,
+      "value": 135.11551420567247,
       "samples": 30,
       "scope": "cluster"
     },
     "interactivity_of_mean_tpot": {
-      "value": 125.2639267528565,
+      "value": 134.7938970874231,
       "samples": 30,
       "scope": "cluster"
     },
     "interactivity_p50": {
-      "value": 124.0200813768807,
+      "value": 133.223631902326,
       "samples": 30,
       "scope": "cluster"
     },
     "interactivity_p90": {
-      "value": 120.85322573920415,
+      "value": 129.40111356571435,
       "samples": 30,
       "scope": "cluster"
     },
     "itl_mean_ms": {
-      "value": 8.002135024920706,
+      "value": 7.442234858782661,
       "samples": 13242,
       "scope": "cluster"
     },
     "itl_p50_ms": {
-      "value": 7.901,
+      "value": 7.336,
       "samples": 13242,
       "scope": "cluster"
     },
     "itl_p90_ms": {
-      "value": 8.352,
+      "value": 7.769,
       "samples": 13242,
       "scope": "cluster"
     },
     "itl_p95_ms": {
-      "value": 8.375,
+      "value": 7.775,
       "samples": 13242,
       "scope": "cluster"
     },
     "itl_p99_ms": {
-      "value": 16.569,
+      "value": 17.874,
       "samples": 13242,
       "scope": "cluster"
     },
     "output_tok_s": {
-      "value": 1046.503898723781,
+      "value": 1102.0602265285127,
       "samples": 30,
       "scope": "cluster"
     },
     "output_tok_s_per_gpu": {
-      "value": 261.62597468094526,
+      "value": 275.51505663212816,
       "samples": 30,
       "scope": "cluster"
     },
@@ -1378,82 +1300,82 @@
       "scope": "cluster"
     },
     "request_throughput": {
-      "value": 2.3655151417806985,
+      "value": 2.4910945445942874,
       "samples": 30,
       "scope": "cluster"
     },
     "step_interval_mean_ms": {
-      "value": 8.002135024920706,
+      "value": 7.442234858782661,
       "samples": 13242,
       "scope": "cluster"
     },
     "step_interval_p50_ms": {
-      "value": 7.901,
+      "value": 7.336,
       "samples": 13242,
       "scope": "cluster"
     },
     "step_interval_p90_ms": {
-      "value": 8.352,
+      "value": 7.769,
       "samples": 13242,
       "scope": "cluster"
     },
     "step_interval_p95_ms": {
-      "value": 8.375,
+      "value": 7.775,
       "samples": 13242,
       "scope": "cluster"
     },
     "step_interval_p99_ms": {
-      "value": 16.569,
+      "value": 17.874,
       "samples": 13242,
       "scope": "cluster"
     },
     "total_tokens_per_second_per_gpu": {
-      "value": 588.0079263681371,
+      "value": 619.223826422525,
       "samples": 30,
       "scope": "cluster"
     },
     "tpot_mean_ms": {
-      "value": 7.983144277226613,
+      "value": 7.418733500608202,
       "samples": 30,
       "scope": "cluster"
     },
     "tpot_p50_ms": {
-      "value": 8.063210319634702,
+      "value": 7.506175786688944,
       "samples": 30,
       "scope": "cluster"
     },
     "tpot_p90_ms": {
-      "value": 8.274499864471597,
+      "value": 7.727908767123287,
       "samples": 30,
       "scope": "cluster"
     },
     "tpot_p99_ms": {
-      "value": 8.411899072171037,
+      "value": 7.85443260453579,
       "samples": 30,
       "scope": "cluster"
     },
     "ttft_mean_ms": {
-      "value": 44.367066666666666,
+      "value": 44.52673333333333,
       "samples": 30,
       "scope": "cluster"
     },
     "ttft_p50_ms": {
-      "value": 45.415,
+      "value": 45.236,
       "samples": 30,
       "scope": "cluster"
     },
     "ttft_p90_ms": {
-      "value": 47.6998,
+      "value": 47.5655,
       "samples": 30,
       "scope": "cluster"
     },
     "ttft_p95_ms": {
-      "value": 48.27115,
+      "value": 48.3071,
       "samples": 30,
       "scope": "cluster"
     },
     "ttft_p99_ms": {
-      "value": 48.89479,
+      "value": 49.16266,
       "samples": 30,
       "scope": "cluster"
     }
@@ -1472,11 +1394,11 @@
       "id": "request_0",
       "fate": "completed",
       "arrival_us": 250000,
-      "ttft_us": 31486,
-      "tpot_us": 6663.338461538461,
-      "e2e_us": 464603,
+      "ttft_us": 32298,
+      "tpot_us": 6111.046153846154,
+      "e2e_us": 429516,
       "scheduling_delay_us": 16668,
-      "ended_us": 715380,
+      "ended_us": 680293,
       "completion_index": 1,
       "prompt_tokens": 464,
       "computed_tokens": 464,
@@ -1487,11 +1409,11 @@
       "id": "request_1",
       "fate": "completed",
       "arrival_us": 500000,
-      "ttft_us": 43146,
-      "tpot_us": 7520.966740576497,
-      "e2e_us": 3435102,
-      "scheduling_delay_us": 21213,
-      "ended_us": 3935879,
+      "ttft_us": 40807,
+      "tpot_us": 6925.869179600887,
+      "e2e_us": 3164374,
+      "scheduling_delay_us": 18328,
+      "ended_us": 3665151,
       "completion_index": 5,
       "prompt_tokens": 568,
       "computed_tokens": 568,
@@ -1502,11 +1424,11 @@
       "id": "request_2",
       "fate": "completed",
       "arrival_us": 750000,
-      "ttft_us": 43258,
-      "tpot_us": 7534.0447368421055,
-      "e2e_us": 2906195,
-      "scheduling_delay_us": 19979,
-      "ended_us": 3656972,
+      "ttft_us": 45492,
+      "tpot_us": 6936.75,
+      "e2e_us": 2681457,
+      "scheduling_delay_us": 21010,
+      "ended_us": 3432234,
       "completion_index": 3,
       "prompt_tokens": 786,
       "computed_tokens": 786,
@@ -1517,11 +1439,11 @@
       "id": "request_3",
       "fate": "completed",
       "arrival_us": 1000000,
-      "ttft_us": 42317,
-      "tpot_us": 7459.1821705426355,
-      "e2e_us": 1966786,
-      "scheduling_delay_us": 20235,
-      "ended_us": 2967563,
+      "ttft_us": 42316,
+      "tpot_us": 6902.701550387597,
+      "e2e_us": 1823213,
+      "scheduling_delay_us": 19947,
+      "ended_us": 2823990,
       "completion_index": 2,
       "prompt_tokens": 481,
       "computed_tokens": 481,
@@ -1532,11 +1454,11 @@
       "id": "request_4",
       "fate": "completed",
       "arrival_us": 1250000,
-      "ttft_us": 46947,
-      "tpot_us": 7883.539877300614,
-      "e2e_us": 3901998,
-      "scheduling_delay_us": 22334,
-      "ended_us": 5152775,
+      "ttft_us": 47232,
+      "tpot_us": 7288.472392638037,
+      "e2e_us": 3611295,
+      "scheduling_delay_us": 21228,
+      "ended_us": 4862072,
       "completion_index": 9,
       "prompt_tokens": 847,
       "computed_tokens": 847,
@@ -1547,11 +1469,11 @@
       "id": "request_5",
       "fate": "completed",
       "arrival_us": 1500000,
-      "ttft_us": 42893,
-      "tpot_us": 8121.671679197995,
-      "e2e_us": 6523987,
-      "scheduling_delay_us": 20333,
-      "ended_us": 8024764,
+      "ttft_us": 43050,
+      "tpot_us": 7504.076441102757,
+      "e2e_us": 6031303,
+      "scheduling_delay_us": 20111,
+      "ended_us": 7532080,
       "completion_index": 16,
       "prompt_tokens": 509,
       "computed_tokens": 509,
@@ -1562,11 +1484,11 @@
       "id": "request_6",
       "fate": "completed",
       "arrival_us": 1750000,
-      "ttft_us": 40059,
-      "tpot_us": 7817.759036144578,
-      "e2e_us": 1986681,
-      "scheduling_delay_us": 18626,
-      "ended_us": 3737458,
+      "ttft_us": 41036,
+      "tpot_us": 7282.080321285141,
+      "e2e_us": 1854274,
+      "scheduling_delay_us": 19923,
+      "ended_us": 3605051,
       "completion_index": 4,
       "prompt_tokens": 276,
       "computed_tokens": 276,
@@ -1577,11 +1499,11 @@
       "id": "request_7",
       "fate": "completed",
       "arrival_us": 2000000,
-      "ttft_us": 47725,
-      "tpot_us": 8024.758713136729,
-      "e2e_us": 3040960,
-      "scheduling_delay_us": 22912,
-      "ended_us": 5041737,
+      "ttft_us": 44137,
+      "tpot_us": 7457.8471849865955,
+      "e2e_us": 2825914,
+      "scheduling_delay_us": 17982,
+      "ended_us": 4826691,
       "completion_index": 8,
       "prompt_tokens": 826,
       "computed_tokens": 826,
@@ -1592,11 +1514,11 @@
       "id": "request_8",
       "fate": "completed",
       "arrival_us": 2250000,
-      "ttft_us": 41564,
-      "tpot_us": 8075.4047619047615,
-      "e2e_us": 3094067,
-      "scheduling_delay_us": 17436,
-      "ended_us": 5344844,
+      "ttft_us": 48704,
+      "tpot_us": 7508.275132275132,
+      "e2e_us": 2886832,
+      "scheduling_delay_us": 23702,
+      "ended_us": 5137609,
       "completion_index": 10,
       "prompt_tokens": 671,
       "computed_tokens": 671,
@@ -1607,11 +1529,11 @@
       "id": "request_9",
       "fate": "completed",
       "arrival_us": 2500000,
-      "ttft_us": 43315,
-      "tpot_us": 8240.8890625,
-      "e2e_us": 5317484,
-      "scheduling_delay_us": 18810,
-      "ended_us": 7818261,
+      "ttft_us": 47298,
+      "tpot_us": 7619.5109375,
+      "e2e_us": 4923785,
+      "scheduling_delay_us": 21745,
+      "ended_us": 7424562,
       "completion_index": 15,
       "prompt_tokens": 727,
       "computed_tokens": 727,
@@ -1622,11 +1544,11 @@
       "id": "request_10",
       "fate": "completed",
       "arrival_us": 2750000,
-      "ttft_us": 45584,
-      "tpot_us": 8178.049710982659,
-      "e2e_us": 7119597,
-      "scheduling_delay_us": 21181,
-      "ended_us": 9870374,
+      "ttft_us": 47537,
+      "tpot_us": 7638.735260115607,
+      "e2e_us": 6655043,
+      "scheduling_delay_us": 22261,
+      "ended_us": 9405820,
       "completion_index": 23,
       "prompt_tokens": 668,
       "computed_tokens": 668,
@@ -1637,11 +1559,11 @@
       "id": "request_11",
       "fate": "completed",
       "arrival_us": 3000000,
-      "ttft_us": 47697,
-      "tpot_us": 8230.664516129033,
-      "e2e_us": 3874956,
-      "scheduling_delay_us": 23540,
-      "ended_us": 6875733,
+      "ttft_us": 47512,
+      "tpot_us": 7617.883870967742,
+      "e2e_us": 3589828,
+      "scheduling_delay_us": 22602,
+      "ended_us": 6590605,
       "completion_index": 14,
       "prompt_tokens": 627,
       "computed_tokens": 627,
@@ -1652,12 +1574,12 @@
       "id": "request_12",
       "fate": "completed",
       "arrival_us": 3250000,
-      "ttft_us": 42461,
-      "tpot_us": 8226.017759562841,
-      "e2e_us": 6063906,
-      "scheduling_delay_us": 18139,
-      "ended_us": 9314683,
-      "completion_index": 21,
+      "ttft_us": 47822,
+      "tpot_us": 7678.878415300546,
+      "e2e_us": 5668761,
+      "scheduling_delay_us": 22679,
+      "ended_us": 8919538,
+      "completion_index": 20,
       "prompt_tokens": 649,
       "computed_tokens": 649,
       "output_tokens": 733,
@@ -1667,11 +1589,11 @@
       "id": "request_13",
       "fate": "completed",
       "arrival_us": 3500000,
-      "ttft_us": 44876,
-      "tpot_us": 7745.339108910891,
-      "e2e_us": 9432227,
-      "scheduling_delay_us": 20041,
-      "ended_us": 12933004,
+      "ttft_us": 49350,
+      "tpot_us": 7214.149339933993,
+      "e2e_us": 8792899,
+      "scheduling_delay_us": 23589,
+      "ended_us": 12293676,
       "completion_index": 30,
       "prompt_tokens": 693,
       "computed_tokens": 693,
@@ -1682,11 +1604,11 @@
       "id": "request_14",
       "fate": "completed",
       "arrival_us": 3750000,
-      "ttft_us": 46978,
-      "tpot_us": 8061.273972602739,
-      "e2e_us": 635451,
-      "scheduling_delay_us": 22555,
-      "ended_us": 4386228,
+      "ttft_us": 45663,
+      "tpot_us": 7473.904109589041,
+      "e2e_us": 591258,
+      "scheduling_delay_us": 20729,
+      "ended_us": 4342035,
       "completion_index": 7,
       "prompt_tokens": 629,
       "computed_tokens": 629,
@@ -1697,11 +1619,11 @@
       "id": "request_15",
       "fate": "completed",
       "arrival_us": 4000000,
-      "ttft_us": 45835,
-      "tpot_us": 8213.44642857143,
-      "e2e_us": 1885647,
-      "scheduling_delay_us": 21259,
-      "ended_us": 5886424,
+      "ttft_us": 46454,
+      "tpot_us": 7570.330357142857,
+      "e2e_us": 1742208,
+      "scheduling_delay_us": 20936,
+      "ended_us": 5742985,
       "completion_index": 11,
       "prompt_tokens": 689,
       "computed_tokens": 689,
@@ -1712,11 +1634,11 @@
       "id": "request_16",
       "fate": "completed",
       "arrival_us": 4250000,
-      "ttft_us": 45755,
-      "tpot_us": 7900,
-      "e2e_us": 53655,
-      "scheduling_delay_us": 23529,
-      "ended_us": 4304432,
+      "ttft_us": 44229,
+      "tpot_us": 7335,
+      "e2e_us": 51564,
+      "scheduling_delay_us": 22345,
+      "ended_us": 4302341,
       "completion_index": 6,
       "prompt_tokens": 263,
       "computed_tokens": 263,
@@ -1727,11 +1649,11 @@
       "id": "request_17",
       "fate": "completed",
       "arrival_us": 4500000,
-      "ttft_us": 48718,
-      "tpot_us": 8293.581532416503,
-      "e2e_us": 4270151,
-      "scheduling_delay_us": 23550,
-      "ended_us": 8770928,
+      "ttft_us": 46504,
+      "tpot_us": 7728,
+      "e2e_us": 3980056,
+      "scheduling_delay_us": 20236,
+      "ended_us": 8480833,
       "completion_index": 19,
       "prompt_tokens": 740,
       "computed_tokens": 740,
@@ -1742,11 +1664,11 @@
       "id": "request_18",
       "fate": "completed",
       "arrival_us": 4750000,
-      "ttft_us": 39279,
-      "tpot_us": 8272.379679144386,
-      "e2e_us": 1586214,
-      "scheduling_delay_us": 17262,
-      "ended_us": 6336991,
+      "ttft_us": 44049,
+      "tpot_us": 7615.860962566845,
+      "e2e_us": 1468215,
+      "scheduling_delay_us": 22589,
+      "ended_us": 6218992,
       "completion_index": 12,
       "prompt_tokens": 190,
       "computed_tokens": 190,
@@ -1757,11 +1679,11 @@
       "id": "request_19",
       "fate": "completed",
       "arrival_us": 5000000,
-      "ttft_us": 48967,
-      "tpot_us": 8231.413793103447,
-      "e2e_us": 1481233,
-      "scheduling_delay_us": 24130,
-      "ended_us": 6482010,
+      "ttft_us": 46908,
+      "tpot_us": 7634.505747126437,
+      "e2e_us": 1375312,
+      "scheduling_delay_us": 21473,
+      "ended_us": 6376089,
       "completion_index": 13,
       "prompt_tokens": 657,
       "computed_tokens": 657,
@@ -1772,11 +1694,11 @@
       "id": "request_20",
       "fate": "completed",
       "arrival_us": 5250000,
-      "ttft_us": 37762,
-      "tpot_us": 8159.4352159468435,
-      "e2e_us": 4949742,
-      "scheduling_delay_us": 21381,
-      "ended_us": 10200519,
+      "ttft_us": 32677,
+      "tpot_us": 7634.046511627907,
+      "e2e_us": 4628373,
+      "scheduling_delay_us": 17669,
+      "ended_us": 9879150,
       "completion_index": 24,
       "prompt_tokens": 2,
       "computed_tokens": 2,
@@ -1787,11 +1709,11 @@
       "id": "request_21",
       "fate": "completed",
       "arrival_us": 5500000,
-      "ttft_us": 45180,
-      "tpot_us": 7959.522849462365,
-      "e2e_us": 5967065,
-      "scheduling_delay_us": 22997,
-      "ended_us": 11467842,
+      "ttft_us": 44525,
+      "tpot_us": 7433.010752688172,
+      "e2e_us": 5574685,
+      "scheduling_delay_us": 22695,
+      "ended_us": 11075462,
       "completion_index": 28,
       "prompt_tokens": 258,
       "computed_tokens": 258,
@@ -1802,11 +1724,11 @@
       "id": "request_22",
       "fate": "completed",
       "arrival_us": 5750000,
-      "ttft_us": 44812,
-      "tpot_us": 8049.483974358975,
-      "e2e_us": 5067690,
-      "scheduling_delay_us": 20890,
-      "ended_us": 10818467,
+      "ttft_us": 43863,
+      "tpot_us": 7513.139423076923,
+      "e2e_us": 4732062,
+      "scheduling_delay_us": 19570,
+      "ended_us": 10482839,
       "completion_index": 25,
       "prompt_tokens": 507,
       "computed_tokens": 507,
@@ -1817,11 +1739,11 @@
       "id": "request_23",
       "fate": "completed",
       "arrival_us": 6000000,
-      "ttft_us": 45383,
-      "tpot_us": 7794.932360742706,
-      "e2e_us": 5922762,
-      "scheduling_delay_us": 20587,
-      "ended_us": 11923539,
+      "ttft_us": 44449,
+      "tpot_us": 7253.531830238727,
+      "e2e_us": 5513612,
+      "scheduling_delay_us": 18819,
+      "ended_us": 11514389,
       "completion_index": 29,
       "prompt_tokens": 651,
       "computed_tokens": 651,
@@ -1832,12 +1754,12 @@
       "id": "request_24",
       "fate": "completed",
       "arrival_us": 6250000,
-      "ttft_us": 45447,
-      "tpot_us": 8224.504109589041,
-      "e2e_us": 3047391,
-      "scheduling_delay_us": 21427,
-      "ended_us": 9298168,
-      "completion_index": 20,
+      "ttft_us": 42294,
+      "tpot_us": 7727.898630136986,
+      "e2e_us": 2862977,
+      "scheduling_delay_us": 18083,
+      "ended_us": 9113754,
+      "completion_index": 21,
       "prompt_tokens": 518,
       "computed_tokens": 518,
       "output_tokens": 366,
@@ -1847,11 +1769,11 @@
       "id": "request_25",
       "fate": "completed",
       "arrival_us": 6500000,
-      "ttft_us": 46910,
-      "tpot_us": 8401.504901960785,
-      "e2e_us": 1760817,
-      "scheduling_delay_us": 21903,
-      "ended_us": 8261594,
+      "ttft_us": 46337,
+      "tpot_us": 7827.911764705882,
+      "e2e_us": 1643231,
+      "scheduling_delay_us": 20611,
+      "ended_us": 8144008,
       "completion_index": 18,
       "prompt_tokens": 683,
       "computed_tokens": 683,
@@ -1862,11 +1784,11 @@
       "id": "request_26",
       "fate": "completed",
       "arrival_us": 6750000,
-      "ttft_us": 47360,
-      "tpot_us": 8416.144578313253,
-      "e2e_us": 1444440,
-      "scheduling_delay_us": 23476,
-      "ended_us": 8195217,
+      "ttft_us": 47226,
+      "tpot_us": 7865.265060240964,
+      "e2e_us": 1352860,
+      "scheduling_delay_us": 23185,
+      "ended_us": 8103637,
       "completion_index": 17,
       "prompt_tokens": 495,
       "computed_tokens": 495,
@@ -1877,11 +1799,11 @@
       "id": "request_27",
       "fate": "completed",
       "arrival_us": 7000000,
-      "ttft_us": 46180,
-      "tpot_us": 7871.825278810409,
-      "e2e_us": 4281222,
-      "scheduling_delay_us": 24036,
-      "ended_us": 11281999,
+      "ttft_us": 44980,
+      "tpot_us": 7334.347583643123,
+      "e2e_us": 3990859,
+      "scheduling_delay_us": 23331,
+      "ended_us": 10991636,
       "completion_index": 27,
       "prompt_tokens": 207,
       "computed_tokens": 207,
@@ -1892,11 +1814,11 @@
       "id": "request_28",
       "fate": "completed",
       "arrival_us": 7250000,
-      "ttft_us": 46039,
-      "tpot_us": 7858.106639839034,
-      "e2e_us": 3951518,
-      "scheduling_delay_us": 22966,
-      "ended_us": 11202295,
+      "ttft_us": 44246,
+      "tpot_us": 7316.313883299798,
+      "e2e_us": 3680454,
+      "scheduling_delay_us": 21210,
+      "ended_us": 10931231,
       "completion_index": 26,
       "prompt_tokens": 359,
       "computed_tokens": 359,
@@ -1907,11 +1829,11 @@
       "id": "request_29",
       "fate": "completed",
       "arrival_us": 7500000,
-      "ttft_us": 47079,
-      "tpot_us": 8065.1466666666665,
-      "e2e_us": 1861737,
-      "scheduling_delay_us": 20323,
-      "ended_us": 9362514,
+      "ttft_us": 46807,
+      "tpot_us": 7612.662222222222,
+      "e2e_us": 1759656,
+      "scheduling_delay_us": 18511,
+      "ended_us": 9260433,
       "completion_index": 22,
       "prompt_tokens": 917,
       "computed_tokens": 917,
@@ -1922,90 +1844,90 @@
   "reports": {
     "engine": {
       "cluster": {
-        "busy_share": 0.9943816649867566,
+        "busy_share": 0.9940834013471341,
         "cache_hit_rate": 0,
         "cache_hit_rate_whole_run": 0,
         "class_shares": {
           "decode": {
-            "seconds": 12.135421000000015,
+            "seconds": 11.463447000000052,
             "shares": {
-              "collectives": 0.298705,
-              "dense_gemm": 0.054266,
-              "elementwise": 0.000164,
-              "grouped_moe": 0.201841,
-              "other_attention": 0.097618,
-              "uncovered_host": 0.347406
+              "collectives": 0.217315,
+              "dense_gemm": 0.058723,
+              "elementwise": 0.000178,
+              "grouped_moe": 0.219207,
+              "other_attention": 0.105287,
+              "uncovered_host": 0.39929
             },
-            "steps": 1627
+            "steps": 1663
           },
           "mixed": {
-            "seconds": 0.46078,
+            "seconds": 0.492614,
             "shares": {
-              "collectives": 0.27571,
-              "dense_gemm": 0.04626,
-              "elementwise": 0.009428,
-              "grouped_moe": 0.36798,
-              "other_attention": 0.110219,
-              "uncovered_host": 0.190403
+              "collectives": 0.313113,
+              "dense_gemm": 0.043265,
+              "elementwise": 0.008817,
+              "grouped_moe": 0.344192,
+              "other_attention": 0.103025,
+              "uncovered_host": 0.187587
             },
             "steps": 29
           },
           "prefill": {
-            "seconds": 0.014773,
+            "seconds": 0.015585,
             "shares": {
-              "collectives": 0.271227,
-              "dense_gemm": 0.045958,
-              "elementwise": 0.008416,
-              "grouped_moe": 0.396204,
-              "other_attention": 0.073405,
-              "uncovered_host": 0.20479
+              "collectives": 0.29887,
+              "dense_gemm": 0.043562,
+              "elementwise": 0.007978,
+              "grouped_moe": 0.375552,
+              "other_attention": 0.069579,
+              "uncovered_host": 0.204459
             },
             "steps": 1
           }
         },
         "cpu_tier_hit_rate": 0,
-        "decode_busy_share": 0.9581100237001027,
-        "decode_step_mean_ms": 7.458771358328211,
+        "decode_busy_share": 0.953146043322205,
+        "decode_step_mean_ms": 6.893233313289237,
         "engine_admissions": 30,
         "gateway_queue_delay_mean_ms": 0,
         "gateway_queue_delay_p90_ms": 0,
-        "in_flight_requests_max": 16,
-        "in_flight_requests_mean": 8.41319462267944,
+        "in_flight_requests_max": 15,
+        "in_flight_requests_mean": 8.2445793159936,
         "kv_allocation_failures": 0,
-        "kv_capacity_tokens_per_replica": 1091648,
+        "kv_capacity_tokens_per_replica": 1148416,
         "kv_thrashing_rate": 0,
         "measured_cancelled_requests": 0,
         "measured_context_overflow_requests": 0,
         "measured_failed_requests": 0,
-        "mfu": 0.0013709863910456735,
+        "mfu": 0.001443768699310025,
         "preemption_rate": 0,
         "preemptions": 0,
-        "prefill_busy_share": 0.03627164128665409,
-        "scheduling_delay_p99_ms": 24.10274,
-        "simulated_duration_s": 12.906437,
-        "step_interval_mean_ms": 8.002135024920706,
-        "step_interval_p50_ms": 7.901,
-        "step_interval_p90_ms": 8.352,
-        "step_interval_p95_ms": 8.375,
-        "step_interval_p99_ms": 16.569,
+        "prefill_busy_share": 0.04093735802492912,
+        "scheduling_delay_p99_ms": 23.66923,
+        "simulated_duration_s": 12.243495,
+        "step_interval_mean_ms": 7.442234858782661,
+        "step_interval_p50_ms": 7.336,
+        "step_interval_p90_ms": 7.769,
+        "step_interval_p95_ms": 7.775,
+        "step_interval_p99_ms": 17.874,
         "step_interval_percentile_method": "numpy_linear",
         "total_input_tokens": 16557,
         "total_output_tokens": 13272,
         "whole_run": {
-          "e2e_mean_ms": 3577.286466666667,
-          "e2e_p90_ms": 6110.691100000001,
-          "e2e_p95_ms": 6852.349499999998,
-          "e2e_p99_ms": 8762.341300000002,
-          "responses_per_sec": 2.3244215270256228,
-          "step_interval_mean_ms": 8.002135024920706,
-          "step_interval_p90_ms": 8.352,
-          "step_interval_p95_ms": 8.375,
-          "step_interval_p99_ms": 16.569,
-          "tokens_per_sec": 1028.3240835561355,
-          "ttft_mean_ms": 44.367066666666666,
-          "ttft_p90_ms": 47.6998,
-          "ttft_p95_ms": 48.27115,
-          "ttft_p99_ms": 48.89479
+          "e2e_mean_ms": 3330.3062,
+          "e2e_p90_ms": 5705.7922,
+          "e2e_p95_ms": 6375.136999999998,
+          "e2e_p99_ms": 8173.697760000002,
+          "responses_per_sec": 2.4502807409158907,
+          "step_interval_mean_ms": 7.442234858782661,
+          "step_interval_p90_ms": 7.769,
+          "step_interval_p95_ms": 7.775,
+          "step_interval_p99_ms": 17.874,
+          "tokens_per_sec": 1084.00419978119,
+          "ttft_mean_ms": 44.52673333333333,
+          "ttft_p90_ms": 47.5655,
+          "ttft_p95_ms": 48.3071,
+          "ttft_p99_ms": 49.16266
         }
       },
       "colocated": {
@@ -2058,7 +1980,7 @@
             "Name": "cudagraph_mode",
             "Primitive": "",
             "Running": "",
-            "Scope": "FULL_AND_PIECEWISE: vLLM v0.31.0's default (vllm/config/compilation.py:614); the engine downgrades it where an attention backend does not support full graphs, which the kernel cannot see",
+            "Scope": "FULL_AND_PIECEWISE: vLLM's default (vllm/config/vllm.py:366, 387@3b3ffc97); the engine downgrades it where an attention backend does not support full graphs, which the kernel cannot see",
             "Set": "blis-latency-kernel"
           },
           {
@@ -2067,16 +1989,16 @@
             "Name": "max_cudagraph_capture_size",
             "Primitive": "",
             "Running": "",
-            "Scope": "8192: vLLM main's default (VllmConfig._set_cudagraph_sizes and _split_cudagraph_capture_sizes, vllm/config/vllm.py:2465-2870 at 0fda86a), as the deployment states neither max_cudagraph_capture_size nor cudagraph_capture_sizes: the SM100 split defaults: a prefill token grid up to 8192 and a decode request grid up to max_num_seqs (CudaPlatformBase.get_cudagraph_capture_defaults, vllm/platforms/cuda.py:640-652); a step above it runs with no graph",
+            "Scope": "8192: vLLM main's default (VllmConfig._set_cudagraph_sizes and _split_cudagraph_capture_sizes, vllm/config/vllm.py:2587-3003@3b3ffc97), as the deployment states neither max_cudagraph_capture_size nor cudagraph_capture_sizes: the SM100 split defaults: a prefill token grid up to 8192 and a decode request grid up to max_num_seqs (CudaPlatformBase.get_cudagraph_capture_defaults, vllm/platforms/cuda.py:640-652); a step above it runs with no graph",
             "Set": "blis-latency-kernel"
           },
           {
             "KernelMatch": "",
             "Method": "assumed",
-            "Name": "moe_routing",
+            "Name": "all2all_backend",
             "Primitive": "",
             "Running": "",
-            "Scope": "fused: the TRT-LLM monolithic experts are first in the oracle's order and take router logits; the model's routing method is taken to be one they support (DeepSeekV3, Renormalize, Sigmoid or MiniMax2), as every catalog MoE family's is",
+            "Scope": "flashinfer_nvlink_one_sided: the backend vLLM's all2all_backend \"auto\" runs here: flashinfer_nvlink_one_sided with expert parallelism on GB200, GB300, VR200 or one HGX B200 or B300 node for a model it supports (_resolve_all2all_backend and _maybe_fall_back_from_auto_one_sided_all2all, vllm/config/parallel.py:129-172, :708 and vllm/config/vllm.py:1195-1211, :2033@3b3ffc97)",
             "Set": "blis-latency-kernel"
           },
           {
@@ -2085,7 +2007,7 @@
             "Name": "compute_rate_fp32",
             "Primitive": "",
             "Running": "",
-            "Scope": "bf16: an fp32 router gate above 32 tokens runs bf16x3 on a Blackwell part (gate_linear.py:116-136): three BF16 GEMMs, a third of the BF16 peak, on the BF16 ramp",
+            "Scope": "bf16: an fp32 router gate above 32 tokens runs bf16x3 on a Hopper or Blackwell part (gate_linear.py:361-376@3b3ffc97): three BF16 GEMMs, a third of the BF16 peak, on the BF16 ramp",
             "Set": "blis-latency-kernel"
           },
           {
@@ -2118,10 +2040,19 @@
           {
             "KernelMatch": "",
             "Method": "assumed",
+            "Name": "moe_a2a_flashinfer_nvlink_one_sided",
+            "Primitive": "",
+            "Running": "",
+            "Scope": "generic routed all-to-all: the registry measures no flashinfer_nvlink_one_sided dispatch kernel, so it is priced as NCCL's all-to-all over top_k bytes",
+            "Set": "blis-latency-kernel"
+          },
+          {
+            "KernelMatch": "",
+            "Method": "assumed",
             "Name": "nontorch_in_budget_bytes_2rank",
             "Primitive": "",
             "Running": "",
-            "Scope": "0: no fit-unit group measures the non-torch memory vLLM grows inside the KV budget for this model and part (non_kv_cache_memory, gpu_worker.py:720-756@v0.33.0), so none is charged and the KV budget is overstated by it",
+            "Scope": "0: no fit-unit group measures the non-torch memory vLLM grows inside the KV budget for this model and part (non_kv_cache_memory, gpu_worker.py:784-823@3b3ffc97), so none is charged and the KV budget is overstated by it",
             "Set": "blis-latency-kernel"
           },
           {
@@ -2132,32 +2063,23 @@
             "Running": "",
             "Scope": "balls-in-bins expectation: the scenario pins the estimate: the busiest expert-parallel rank is priced by the balls-in-bins expectation, the expected maximum of uniform independent routing of a step's tokens x top-k over the ranks (inference-sim#2801): assumed, not measured",
             "Set": "blis-latency-kernel"
-          },
-          {
-            "KernelMatch": "",
-            "Method": "assumed",
-            "Name": "engine_version",
-            "Primitive": "",
-            "Running": "",
-            "Scope": "0.31.0: the scenario declares vLLM 0.34.0+0fda86a35419 and its rules pack is that release's, but the engine behaviour this kernel encodes -- backend selection, defaults, refusals -- is v0.31.0's (README, Sources of truth)",
-            "Set": "blis-latency-kernel"
           }
         ],
         "engine_assumptions": [
+          "all2all_backend = flashinfer_nvlink_one_sided: the backend vLLM's all2all_backend \"auto\" runs here: flashinfer_nvlink_one_sided with expert parallelism on GB200, GB300, VR200 or one HGX B200 or B300 node for a model it supports (_resolve_all2all_backend and _maybe_fall_back_from_auto_one_sided_all2all, vllm/config/parallel.py:129-172, :708 and vllm/config/vllm.py:1195-1211, :2033@3b3ffc97)",
           "all_reduce_message_limit = the custom lane for every message size: the engine runs a message above the custom kernel's size limit on NCCL; the pool's tensor-parallel all-reduce is priced from the custom lane at every size (inference-sim/inference-sim#2478)",
-          "compute_rate_fp32 = bf16: an fp32 router gate above 32 tokens runs bf16x3 on a Blackwell part (gate_linear.py:116-136): three BF16 GEMMs, a third of the BF16 peak, on the BF16 ramp",
-          "cudagraph_mode = FULL_AND_PIECEWISE: vLLM v0.31.0's default (vllm/config/compilation.py:614); the engine downgrades it where an attention backend does not support full graphs, which the kernel cannot see",
-          "engine_version = 0.31.0: the scenario declares vLLM 0.34.0+0fda86a35419 and its rules pack is that release's, but the engine behaviour this kernel encodes -- backend selection, defaults, refusals -- is v0.31.0's (README, Sources of truth)",
+          "compute_rate_fp32 = bf16: an fp32 router gate above 32 tokens runs bf16x3 on a Hopper or Blackwell part (gate_linear.py:361-376@3b3ffc97): three BF16 GEMMs, a third of the BF16 peak, on the BF16 ramp",
+          "cudagraph_mode = FULL_AND_PIECEWISE: vLLM's default (vllm/config/vllm.py:366, 387@3b3ffc97); the engine downgrades it where an attention backend does not support full graphs, which the kernel cannot see",
           "gemm_eps_max_nvfp4_grouped = nvfp4: no efficiency ramp for the nvfp4_grouped kernel on b200, so it is priced on the nvfp4 ramp at the peak it computes at",
-          "max_cudagraph_capture_size = 8192: vLLM main's default (VllmConfig._set_cudagraph_sizes and _split_cudagraph_capture_sizes, vllm/config/vllm.py:2465-2870 at 0fda86a), as the deployment states neither max_cudagraph_capture_size nor cudagraph_capture_sizes: the SM100 split defaults: a prefill token grid up to 8192 and a decode request grid up to max_num_seqs (CudaPlatformBase.get_cudagraph_capture_defaults, vllm/platforms/cuda.py:640-652); a step above it runs with no graph",
-          "moe_routing = fused: the TRT-LLM monolithic experts are first in the oracle's order and take router logits; the model's routing method is taken to be one they support (DeepSeekV3, Renormalize, Sigmoid or MiniMax2), as every catalog MoE family's is",
-          "nontorch_in_budget_bytes_2rank = 0: no fit-unit group measures the non-torch memory vLLM grows inside the KV budget for this model and part (non_kv_cache_memory, gpu_worker.py:720-756@v0.33.0), so none is charged and the KV budget is overstated by it",
+          "max_cudagraph_capture_size = 8192: vLLM main's default (VllmConfig._set_cudagraph_sizes and _split_cudagraph_capture_sizes, vllm/config/vllm.py:2587-3003@3b3ffc97), as the deployment states neither max_cudagraph_capture_size nor cudagraph_capture_sizes: the SM100 split defaults: a prefill token grid up to 8192 and a decode request grid up to max_num_seqs (CudaPlatformBase.get_cudagraph_capture_defaults, vllm/platforms/cuda.py:640-652); a step above it runs with no graph",
+          "moe_a2a_flashinfer_nvlink_one_sided = generic routed all-to-all: the registry measures no flashinfer_nvlink_one_sided dispatch kernel, so it is priced as NCCL's all-to-all over top_k bytes",
+          "nontorch_in_budget_bytes_2rank = 0: no fit-unit group measures the non-torch memory vLLM grows inside the KV budget for this model and part (non_kv_cache_memory, gpu_worker.py:784-823@3b3ffc97), so none is charged and the KV budget is overstated by it",
           "qk_norm_allreduce_fusion = fused at most 2048 tokens: at most 2048 tokens a step, vLLM runs the QK norm's variance all-reduce and the norm in one fused kernel; the plan prices the reduction and the graph's norm node apart, so such a step is priced as the unfused path vLLM takes above 2048 tokens",
           "routing_imbalance = balls-in-bins expectation: the scenario pins the estimate: the busiest expert-parallel rank is priced by the balls-in-bins expectation, the expected maximum of uniform independent routing of a step's tokens x top-k over the ranks (inference-sim#2801): assumed, not measured",
           "trtllm_gen_prefill_lane = pooled: the trtllm-gen prefill pair cannot be shown valid for the prefill implementation reported (no implementation reported for attention.prefill): attention_prefill_floor_trtllm_gen_kv_bf16 states no kernel implementation it is valid for (kernel_impls), so it applies to every build of the kernel and nothing shows it was measured on, or moved to, the one the engine runs; attention_prefill_floor_trtllm_gen_kv_fp8 states no kernel implementation it is valid for (kernel_impls), so it applies to every build of the kernel and nothing shows it was measured on, or moved to, the one the engine runs. Needed: the code hash of the trtllm-gen prefill kernel of the engine's FlashInfer pin, which an engine release's kernel_impls.json would publish (inference-sim/inference-sim#2466), stated on the entries and reported by the engine as the implementation of attention.prefill. The part's pooled pair prices the prefill."
         ],
         "evidence_source": "kernel",
-        "evidenced": 125,
+        "evidenced": 124,
         "fallback_or_assumed": [
           {
             "KernelMatch": "unkeyed",
@@ -2511,7 +2433,18 @@
             "Set": "cost-model-primitives"
           },
           {
-            "CodeID": "1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521",
+            "CodeID": "c8c35a81ddb3f773886ae571ba101e2e66235ae8ef70994edc07aa7a01bd94d7",
+            "CodeMatch": "exact",
+            "KernelMatch": "unkeyed",
+            "Method": "transferred",
+            "Name": "host_admission_per_request",
+            "Primitive": "",
+            "Running": "",
+            "Scope": "hardware: b200; transferred from code_id=1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521",
+            "Set": "cost-model-host-overheads"
+          },
+          {
+            "CodeID": "c8c35a81ddb3f773886ae571ba101e2e66235ae8ef70994edc07aa7a01bd94d7",
             "CodeMatch": "exact",
             "KernelMatch": "unkeyed",
             "Method": "assumed",
@@ -2522,7 +2455,7 @@
             "Set": "cost-model-host-overheads"
           },
           {
-            "CodeID": "1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521",
+            "CodeID": "c8c35a81ddb3f773886ae571ba101e2e66235ae8ef70994edc07aa7a01bd94d7",
             "CodeMatch": "exact",
             "KernelMatch": "unkeyed",
             "Method": "assumed",
@@ -2533,7 +2466,7 @@
             "Set": "cost-model-host-overheads"
           },
           {
-            "CodeID": "83cd605daf97a2ed4d96602bb5b26435e0c60586da3922a3a503cad2a0415776",
+            "CodeID": "898e7d15b852a1781d220106436084edb24fba7a18cc0219174d7dc9bc12be1e",
             "CodeMatch": "exact",
             "KernelMatch": "unkeyed",
             "Method": "assumed",
@@ -2544,7 +2477,7 @@
             "Set": "cost-model-host-overheads"
           },
           {
-            "CodeID": "83cd605daf97a2ed4d96602bb5b26435e0c60586da3922a3a503cad2a0415776",
+            "CodeID": "898e7d15b852a1781d220106436084edb24fba7a18cc0219174d7dc9bc12be1e",
             "CodeMatch": "exact",
             "KernelMatch": "unkeyed",
             "Method": "assumed",
@@ -2555,7 +2488,7 @@
             "Set": "cost-model-host-overheads"
           },
           {
-            "CodeID": "1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521",
+            "CodeID": "c8c35a81ddb3f773886ae571ba101e2e66235ae8ef70994edc07aa7a01bd94d7",
             "CodeMatch": "exact",
             "KernelMatch": "unkeyed",
             "Method": "assumed",
@@ -2566,7 +2499,7 @@
             "Set": "cost-model-host-overheads"
           },
           {
-            "CodeID": "83cd605daf97a2ed4d96602bb5b26435e0c60586da3922a3a503cad2a0415776",
+            "CodeID": "898e7d15b852a1781d220106436084edb24fba7a18cc0219174d7dc9bc12be1e",
             "CodeMatch": "exact",
             "KernelMatch": "unkeyed",
             "Method": "assumed",
@@ -2578,24 +2511,24 @@
           }
         ],
         "memory": {
-          "aggregate_blocks": 34112,
+          "aggregate_blocks": 35886,
           "block_size_tokens": 64,
           "cuda_graph_in_budget": true,
           "data_parallel": 2,
           "engine": "vllm",
           "gpus_per_replica": 2,
-          "kv_blocks": 17056,
+          "kv_blocks": 17943,
           "kv_bytes_per_block": 8126464,
-          "num_gpu_blocks": 17057,
+          "num_gpu_blocks": 17944,
           "per_gpu": {
             "activation_peak_bytes": 2617245696,
-            "budget_bytes": 176182767126,
+            "budget_bytes": 183393845249,
             "comm_buffers_bytes": 0,
             "cuda_graph_bytes": 1159725056,
             "device_total_bytes": 191503007745,
             "engine_buffers_bytes": 0,
             "eplb_redundant_bytes": 0,
-            "kv_pool_bytes": 138617925142,
+            "kv_pool_bytes": 145829003265,
             "lora_reserved_bytes": 0,
             "non_torch_in_budget_bytes": 0,
             "slack_bytes": 0,
@@ -2603,13 +2536,13 @@
           },
           "per_replica": {
             "activation_peak_bytes": 5234491392,
-            "budget_bytes": 352365534252,
+            "budget_bytes": 366787690498,
             "comm_buffers_bytes": 0,
             "cuda_graph_bytes": 2319450112,
             "device_total_bytes": 383006015490,
             "engine_buffers_bytes": 0,
             "eplb_redundant_bytes": 0,
-            "kv_pool_bytes": 277235850284,
+            "kv_pool_bytes": 291658006530,
             "lora_reserved_bytes": 0,
             "non_torch_in_budget_bytes": 0,
             "slack_bytes": 0,
@@ -2618,10 +2551,9 @@
         },
         "method_counts": {
           "assumed": 52,
-          "calibrated": 1,
           "measured": 110,
           "not_charged": 1,
-          "transferred": 4,
+          "transferred": 5,
           "vendor_spec": 14
         },
         "routing": {
@@ -2630,12 +2562,12 @@
         },
         "skipped_rule_findings": [
           {
-            "message": "pools[0].engine.quantization: \"nvfp4\" is not an in-tree method of engine 0.34.0+0fda86a35419; if it is an out-of-tree method this is expected, otherwise check the spelling. In-tree methods are [auto_awq auto_gptq awq awq_marlin compressed-tensors deepseek_v4_fp8 experts_int8 fbgemm_fp8 fp8 fp8_per_block fp8_per_channel fp8_per_tensor gpt_oss_mxfp4 gptq gptq_marlin humming inc inkling2 int8_per_channel_weight_only lut_b_moe modelopt modelopt_fp4 modelopt_int8 modelopt_mixed modelopt_mxfp8 moe_wna16 mxfp4 mxfp4_hadamard32 mxfp8 nvfp4_per_token nvfp4_weight_only online quark torchao w4afp8]",
+            "message": "pools[0].engine.quantization: \"nvfp4\" is not an in-tree method of engine 0.35.0+3b3ffc977c2a; if it is an out-of-tree method this is expected, otherwise check the spelling. In-tree methods are [auto_awq auto_gptq awq awq_marlin compressed-tensors deepseek_v4_fp8 experts_int8 fbgemm_fp8 fp8 fp8_per_block fp8_per_channel fp8_per_tensor gpt_oss_mxfp4 gptq gptq_marlin humming inc inkling2 int8_per_channel_weight_only lut_b_moe modelopt modelopt_fp4 modelopt_int8 modelopt_mixed modelopt_mxfp8 moe_wna16 mxfp4 mxfp4_hadamard32 mxfp8 nvfp4_per_token nvfp4_weight_only online quark torchao w4afp8]",
             "rule": "quantization-known",
             "severity": "warning"
           },
           {
-            "message": "pools[0]: engine 0.34.0+0fda86a35419 makes the MoE input sequence-parallel here (backend \"allgather_reducescatter\", tp 2, dp 2), so the model graph must emit a reduce-scatter and all-gather pair rather than an all-reduce",
+            "message": "pools[0]: engine 0.35.0+3b3ffc977c2a makes the MoE input sequence-parallel here (backend \"allgather_reducescatter\", tp 2, dp 2), so the model graph must emit a reduce-scatter and all-gather pair rather than an all-reduce",
             "rule": "sequence-parallel-moe-implied",
             "severity": "warning"
           }
@@ -2654,9 +2586,9 @@
           "dcp-comm-backend-known",
           "dcp-divides-tp",
           "dcp-gqa-heads",
-          "dcp-nvfp4-latent-cache",
           "dcp-speculation",
           "dcp-window-groups",
+          "disable-cascade-attn-removed",
           "engram-config-valid",
           "engram-excludes-dbo",
           "engram-residency-default",

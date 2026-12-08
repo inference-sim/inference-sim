@@ -12,10 +12,12 @@ import (
 // them. blis-schemas states neither yet (inference-sim/inference-sim#2630, #105), so the host that builds the engine
 // gives them with SetFrontend and an unset engine has vLLM's defaults.
 //
-// vLLM v0.32.0 runs the tokenizer and the chat template on the renderer's thread pool,
-// ThreadPoolExecutor(max_workers=renderer_num_workers), default 1 (vllm/renderers/base.py:139-158,
-// vllm/renderers/hf.py:965, vllm/config/model.py:408). Each API-server process has its own pool, and
-// the process count is api_server_count (vllm/entrypoints/cli/serve.py:107-137).
+// vLLM runs the tokenizer and the chat template on the renderer's thread pool,
+// _SwappableExecutor(max_workers=renderer_num_workers) (vllm/renderers/base.py:162-168@3b3ffc97),
+// which unset resolves to DEFAULT_RENDERER_NUM_WORKERS = 4 for a generative runner and 1 for a
+// pooling one (vllm/config/model.py:87, 754-757@3b3ffc97; 93bb688f48 raised it from 1). Each
+// API-server process has its own pool, and the process count is api_server_count
+// (vllm/entrypoints/cli/serve.py:107-137).
 type Frontend struct {
 	// RendererNumWorkers is renderer_num_workers; 0 gives no queue, a request waiting only its
 	// delay.
@@ -25,8 +27,9 @@ type Frontend struct {
 	APIServerCount int
 }
 
-// DefaultFrontend is vLLM's default: one render thread, the per-mode API-server count.
-func DefaultFrontend() Frontend { return Frontend{RendererNumWorkers: 1} }
+// DefaultFrontend is vLLM's default for a generative runner, the only one this engine runs: four
+// render threads, the per-mode API-server count.
+func DefaultFrontend() Frontend { return Frontend{RendererNumWorkers: 4} }
 
 // Validate refuses a negative count.
 func (f Frontend) Validate() error {

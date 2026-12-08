@@ -56,8 +56,9 @@ type KVCacheGroupsInput struct {
 	CacheDType string
 	// BlockStrideAlignment is the least common multiple of the block_stride_alignment the
 	// engine's backends state for these layers, which the graph does not carry: on
-	// DeepSeek-V4.1 the indexer's lcm(512, page alignment) when indexer_sparse_logits is
-	// on (models/deepseek_v41/attention.py). Zero means none.
+	// DeepSeek-V4.1 its window spec's and, with indexer_sparse_logits on, its indexer's
+	// (vllm/models/deepseek_v41/attention.py:666-670, 1395-1408@3b3ffc97), as the engine
+	// states them (plan.CacheFormat.BlockStrideAlignment). Zero means none.
 	BlockStrideAlignment int
 	// NumSpecTokens is the deployment's speculative K, which sizes a state cache's ring
 	// where the release derives it from K (KVCachePacking.StateRingFromSpecTokens). Nil

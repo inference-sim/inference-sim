@@ -2,7 +2,7 @@
   "kind": "FieldList",
   "engine": {
     "kind": "vllm",
-    "version": "0.34.0+0fda86a35419"
+    "version": "0.35.0+3b3ffc977c2a"
   },
   "fields": [
     {
@@ -22,6 +22,61 @@
       "status": "not_modelled",
       "evidence": {
         "issue": "inference-sim/inference-sim#2611"
+      },
+      "estimation": {
+        "rule": "none"
+      }
+    },
+    {
+      "name": "AZURE_STORAGE_ACCOUNT_KEY",
+      "source": "env",
+      "status": "not_modelled",
+      "evidence": {
+        "issue": "inference-sim/inference-sim#2889"
+      },
+      "estimation": {
+        "rule": "none"
+      }
+    },
+    {
+      "name": "AZURE_STORAGE_ACCOUNT_NAME",
+      "source": "env",
+      "status": "not_modelled",
+      "evidence": {
+        "issue": "inference-sim/inference-sim#2889"
+      },
+      "estimation": {
+        "rule": "none"
+      }
+    },
+    {
+      "name": "AZURE_STORAGE_CONNECTION_STRING",
+      "source": "env",
+      "status": "not_modelled",
+      "evidence": {
+        "issue": "inference-sim/inference-sim#2889"
+      },
+      "estimation": {
+        "rule": "none"
+      }
+    },
+    {
+      "name": "AZURE_STORAGE_ENDPOINT_SUFFIX",
+      "source": "env",
+      "status": "not_modelled",
+      "evidence": {
+        "issue": "inference-sim/inference-sim#2889"
+      },
+      "estimation": {
+        "rule": "none"
+      }
+    },
+    {
+      "name": "AZURE_STORAGE_SAS_TOKEN",
+      "source": "env",
+      "status": "not_modelled",
+      "evidence": {
+        "issue": "inference-sim/inference-sim#2889"
       },
       "estimation": {
         "rule": "none"
@@ -244,6 +299,17 @@
       }
     },
     {
+      "name": "FLASHINFER_CACHE_DIR",
+      "source": "env",
+      "status": "not_modelled",
+      "evidence": {
+        "issue": "inference-sim/inference-sim#2889"
+      },
+      "estimation": {
+        "rule": "none"
+      }
+    },
+    {
       "name": "FLASHINFER_CUBINS_REPOSITORY",
       "source": "env",
       "status": "not_modelled",
@@ -448,6 +514,17 @@
       }
     },
     {
+      "name": "HF_HUB_ETAG_TIMEOUT",
+      "source": "env",
+      "status": "not_modelled",
+      "evidence": {
+        "issue": "inference-sim/inference-sim#2889"
+      },
+      "estimation": {
+        "rule": "none"
+      }
+    },
+    {
       "name": "HF_HUB_OFFLINE",
       "source": "env",
       "status": "not_modelled",
@@ -497,6 +574,17 @@
       "status": "not_modelled",
       "evidence": {
         "issue": "inference-sim/inference-sim#2611"
+      },
+      "estimation": {
+        "rule": "none"
+      }
+    },
+    {
+      "name": "HSA_TOOLS_LIB",
+      "source": "env",
+      "status": "not_modelled",
+      "evidence": {
+        "issue": "inference-sim/inference-sim#2889"
       },
       "estimation": {
         "rule": "none"
@@ -972,9 +1060,20 @@
     {
       "name": "NCCL_CUMEM_ENABLE",
       "source": "env",
-      "status": "not_modelled",
+      "status": "modelled",
       "evidence": {
-        "issue": "inference-sim/inference-sim#2809"
+        "traces": [
+          "core/vllm/nccl_env_test.go"
+        ]
+      },
+      "value_classes": {
+        "type": "enumerated",
+        "values": [
+          "1"
+        ],
+        "covered": [
+          "1"
+        ]
       },
       "estimation": {
         "rule": "leave_unset",
@@ -1079,9 +1178,23 @@
     {
       "name": "NCCL_MNNVL_ENABLE",
       "source": "env",
-      "status": "not_modelled",
+      "status": "modelled",
       "evidence": {
-        "issue": "inference-sim/inference-sim#2809"
+        "traces": [
+          "core/lowering/nccl_test.go",
+          "core/vllm/nccl_env_test.go"
+        ]
+      },
+      "value_classes": {
+        "type": "enumerated",
+        "values": [
+          "1",
+          "2"
+        ],
+        "covered": [
+          "1",
+          "2"
+        ]
       },
       "estimation": {
         "rule": "leave_unset",
@@ -1128,9 +1241,24 @@
     {
       "name": "NCCL_NVLS_ENABLE",
       "source": "env",
-      "status": "not_modelled",
+      "status": "modelled",
       "evidence": {
-        "issue": "inference-sim/inference-sim#2809"
+        "traces": [
+          "core/lowering/nccl_test.go",
+          "core/vllm/nccl_env_test.go"
+        ]
+      },
+      "value_classes": {
+        "type": "enumerated",
+        "values": [
+          "0",
+          "1",
+          "2"
+        ],
+        "covered": [
+          "0",
+          "2"
+        ]
       },
       "estimation": {
         "rule": "leave_unset",
@@ -1262,7 +1390,7 @@
       },
       "estimation": {
         "rule": "leave_unset",
-        "preserves": "nothing: no source searched reads NCCL_WATCHDOG_TIMEOUT, so a stated value and an unset one run alike. The variable is not one of NCCL's (no occurrence in NVIDIA/nccl v2.32.6-1 ad2d192c), PyTorch's ProcessGroupNCCL (v2.11.0 names TORCH_NCCL_* variables, not this) or vLLM's (v0.33.0 4ba787ec names it nowhere)",
+        "preserves": "nothing: no source searched reads NCCL_WATCHDOG_TIMEOUT, so a stated value and an unset one run alike. The variable is not one of NCCL's (no occurrence in NVIDIA/nccl v2.32.6-1 ad2d192c), PyTorch's ProcessGroupNCCL (v2.11.0 names TORCH_NCCL_* variables, not this) or vLLM's (the pin 3b3ffc97 names it nowhere)",
         "valid_when": [
           {
             "value_in": [
@@ -2025,7 +2153,7 @@
       },
       "estimation": {
         "rule": "leave_unset",
-        "preserves": "the value vLLM sets itself when the environment does not state one (nixl_utils.py:20-36@5df63a72)",
+        "preserves": "the value vLLM sets itself when the environment does not state one (nixl_utils.py:23-39@3b3ffc97)",
         "valid_when": [
           {
             "value_in": [
@@ -2983,9 +3111,17 @@
     {
       "name": "VLLM_ENABLE_GEMM_RS",
       "source": "env",
-      "status": "not_modelled",
+      "status": "modelled",
       "evidence": {
-        "issue": "inference-sim/inference-sim#2611"
+        "traces": [
+          "core/lowering/gemmrs_test.go"
+        ]
+      },
+      "value_classes": {
+        "type": "boolean",
+        "covered": [
+          "true"
+        ]
       },
       "estimation": {
         "rule": "none"
@@ -3015,17 +3151,6 @@
     },
     {
       "name": "VLLM_ENABLE_INDUCTOR_MAX_AUTOTUNE",
-      "source": "env",
-      "status": "not_modelled",
-      "evidence": {
-        "issue": "inference-sim/inference-sim#2611"
-      },
-      "estimation": {
-        "rule": "none"
-      }
-    },
-    {
-      "name": "VLLM_ENABLE_PREGRAD_PASSES",
       "source": "env",
       "status": "not_modelled",
       "evidence": {
@@ -3082,12 +3207,18 @@
     {
       "name": "VLLM_ENGINE_READY_TIMEOUT_S",
       "source": "env",
-      "status": "inert_unproven",
+      "status": "proven_inert",
       "evidence": {
-        "note": "accuracy-dashboard orchestrator/vllm_arg_policy.yaml marks it inert; no inertness proof yet (VLM-3, due in M2)"
+        "proof": "oracle/inertness/VLLM_ENGINE_READY_TIMEOUT_S.json"
+      },
+      "value_classes": {
+        "type": "numeric",
+        "covered_classes": [
+          0
+        ]
       },
       "estimation": {
-        "rule": "leave_unset"
+        "rule": "none"
       }
     },
     {
@@ -3121,7 +3252,7 @@
       },
       "estimation": {
         "rule": "leave_unset",
-        "preserves": "the backend vLLM's _resolve_fi_ar_backend picks for the tensor-parallel group (flashinfer_all_reduce.py:143-178@5df63a72). One node: auto picks mnnvl with a trtllm fallback when the multicast workspace cannot be created, and a stated mnnvl picks mnnvl with no fallback, so the two differ on a node without NVSwitch multicast, which the stand-in cannot be told. On compute capability 10.0 and up every node the recorded runs used has NVSwitch multicast (HGX B200 and B300, the GB200 and GB300 NVL72 trays), the fallback is never taken, and a stated mnnvl on one node is exact under that assumption, which the point's estimation text states; on a lower capability it is not exact. Several nodes: auto picks mnnvl without fallback on compute capability 10.0 and up, and turns FlashInfer all-reduce off below it.",
+        "preserves": "the backend vLLM's _resolve_fi_ar_backend picks for the tensor-parallel group (flashinfer_all_reduce.py:185-222@3b3ffc97). One node: auto picks mnnvl with a trtllm fallback when the multicast workspace cannot be created, and a stated mnnvl picks mnnvl with no fallback, so the two differ on a node without NVSwitch multicast, which the stand-in cannot be told. On compute capability 10.0 and up every node the recorded runs used has NVSwitch multicast (HGX B200 and B300, the GB200 and GB300 NVL72 trays), the fallback is never taken, and a stated mnnvl on one node is exact under that assumption, which the point's estimation text states; on a lower capability it is not exact. Several nodes: auto picks mnnvl without fallback on compute capability 10.0 and up, and turns FlashInfer all-reduce off below it.",
         "valid_when": [
           {
             "value_in": [
@@ -3506,6 +3637,28 @@
       }
     },
     {
+      "name": "VLLM_KIMI_K3_HYBRID_EP_MOE",
+      "source": "env",
+      "status": "not_modelled",
+      "evidence": {
+        "issue": "inference-sim/inference-sim#2889"
+      },
+      "estimation": {
+        "rule": "none"
+      }
+    },
+    {
+      "name": "VLLM_KIMI_K3_LOW_LATENCY_DECODE",
+      "source": "env",
+      "status": "not_modelled",
+      "evidence": {
+        "issue": "inference-sim/inference-sim#2889"
+      },
+      "estimation": {
+        "rule": "none"
+      }
+    },
+    {
       "name": "VLLM_KIMI_K3_SHARD_SP_SHARED_EXPERT",
       "source": "env",
       "status": "not_modelled",
@@ -3635,7 +3788,7 @@
       },
       "estimation": {
         "rule": "leave_unset",
-        "preserves": "the scheduling and the step time: the variable is the period of the statistics log line (vllm/v1/engine/llm_engine.py:467 and vllm/entrypoints/launchers/utils/server_utils.py:83@4ba787ec); a shorter period logs more often from the front end and changes no scheduling decision",
+        "preserves": "the scheduling and the step time: the variable is the period of the statistics log line (vllm/v1/engine/llm_engine.py:467 and vllm/entrypoints/launchers/utils/server_utils.py:81@3b3ffc97); a shorter period logs more often from the front end and changes no scheduling decision",
         "valid_when": [
           {
             "value_in": [
@@ -3822,6 +3975,17 @@
       }
     },
     {
+      "name": "VLLM_MAX_MEDIA_PREPROCESSING_BYTES",
+      "source": "env",
+      "status": "not_modelled",
+      "evidence": {
+        "issue": "inference-sim/inference-sim#2889"
+      },
+      "estimation": {
+        "rule": "none"
+      }
+    },
+    {
       "name": "VLLM_MAX_MEDIA_REQUEST_DECODE_BYTES",
       "source": "env",
       "status": "not_modelled",
@@ -3871,6 +4035,17 @@
       "status": "not_modelled",
       "evidence": {
         "issue": "inference-sim/inference-sim#2611"
+      },
+      "estimation": {
+        "rule": "none"
+      }
+    },
+    {
+      "name": "VLLM_MAX_STOP_TOKEN_IDS",
+      "source": "env",
+      "status": "not_modelled",
+      "evidence": {
+        "issue": "inference-sim/inference-sim#2889"
       },
       "estimation": {
         "rule": "none"
@@ -4294,7 +4469,7 @@
         "setting": {
           "moe_backend": "marlin"
         },
-        "reason": "env_var_not_in_release: VLLM_MXFP4_USE_MARLIN was read by vLLM v0.22.0 (and earlier) and removed in v0.24.0 (03878d1c2, vllm-project/vllm#44992; deprecated since v0.22.0 by 9b54e50e2, vllm-project/vllm#43148); the v0.33.0 flag that makes the same MoE selection is --moe-backend marlin (and --linear-backend marlin for an MXFP4 linear layer)",
+        "reason": "env_var_not_in_release: VLLM_MXFP4_USE_MARLIN was read by vLLM v0.22.0 (and earlier) and removed in v0.24.0 (03878d1c2, vllm-project/vllm#44992; deprecated since v0.22.0 by 9b54e50e2, vllm-project/vllm#43148); the pin's flag that makes the same MoE selection is --moe-backend marlin (and --linear-backend marlin for an MXFP4 linear layer)",
         "preserves": "the MoE kernel the run used: Marlin (v0.22.0 oracle/mxfp4.py:526-534 returns MARLIN; v0.33.0 oracle/mxfp4.py:378, :675-710 selects MARLIN from --moe-backend marlin; MarlinExperts needs compute capability 7.5 or more). The v0.22.0 variable also forced the MXFP4 linear kernel to Marlin (kernels/linear/__init__.py:736); that half changes nothing for a model whose linear layers are not MXFP4, which is the only case stood in for here (gpt-oss-120b keeps attention in bf16), and the field list cannot test the weight scheme, so the point's estimation text says it",
         "valid_when": [
           {
@@ -4689,6 +4864,17 @@
       "status": "not_modelled",
       "evidence": {
         "issue": "inference-sim/inference-sim#2611"
+      },
+      "estimation": {
+        "rule": "none"
+      }
+    },
+    {
+      "name": "VLLM_RESIDUAL_SP_MIN_TOKENS",
+      "source": "env",
+      "status": "not_modelled",
+      "evidence": {
+        "issue": "inference-sim/inference-sim#2889"
       },
       "estimation": {
         "rule": "none"
@@ -5226,7 +5412,7 @@
       },
       "estimation": {
         "rule": "leave_unset",
-        "preserves": "the scheduling and the step time: the variable adds the development routes to the API server (vllm/entrypoints/launchers/api_server/routers.py:46@4ba787ec) and makes the log_error_stack default true (vllm/entrypoints/common/cli_args.py:209@4ba787ec); neither is read by the engine core, and a request that does not error never reaches the stack logging",
+        "preserves": "the scheduling and the step time: the variable adds the development routes to the API server (vllm/entrypoints/launchers/api_server/routers.py:46@3b3ffc97) and makes the log_error_stack default true (vllm/entrypoints/common/cli_args.py:211@3b3ffc97); neither is read by the engine core, and a request that does not error never reaches the stack logging",
         "valid_when": [
           {
             "value_in": [
@@ -5297,6 +5483,28 @@
       "status": "not_modelled",
       "evidence": {
         "issue": "inference-sim/inference-sim#2611"
+      },
+      "estimation": {
+        "rule": "none"
+      }
+    },
+    {
+      "name": "VLLM_SNAPSHOT_ATTACHMENT_MAX_FILE_BYTES",
+      "source": "env",
+      "status": "not_modelled",
+      "evidence": {
+        "issue": "inference-sim/inference-sim#2889"
+      },
+      "estimation": {
+        "rule": "none"
+      }
+    },
+    {
+      "name": "VLLM_SNAPSHOT_ATTACHMENT_MAX_TOTAL_BYTES",
+      "source": "env",
+      "status": "not_modelled",
+      "evidence": {
+        "issue": "inference-sim/inference-sim#2889"
       },
       "estimation": {
         "rule": "none"
@@ -5396,6 +5604,17 @@
       "status": "not_modelled",
       "evidence": {
         "issue": "inference-sim/inference-sim#2611"
+      },
+      "estimation": {
+        "rule": "none"
+      }
+    },
+    {
+      "name": "VLLM_TEST_HUB_CHILD",
+      "source": "env",
+      "status": "not_modelled",
+      "evidence": {
+        "issue": "inference-sim/inference-sim#2889"
       },
       "estimation": {
         "rule": "none"
@@ -5673,7 +5892,7 @@
           "moe_backend": "flashinfer_trtllm",
           "quantization_config.moe.activation": "mxfp8"
         },
-        "reason": "env_var_not_in_release: VLLM_USE_FLASHINFER_MOE_MXFP4_MXFP8 was read by vLLM v0.22.0 (and earlier) and removed in v0.24.0 (03878d1c2, vllm-project/vllm#44992; deprecated since v0.22.0 by 9b54e50e2, vllm-project/vllm#43148); the v0.33.0 flags that make the same selection are --moe-backend flashinfer_trtllm and quantization_config.moe.activation mxfp8",
+        "reason": "env_var_not_in_release: VLLM_USE_FLASHINFER_MOE_MXFP4_MXFP8 was read by vLLM v0.22.0 (and earlier) and removed in v0.24.0 (03878d1c2, vllm-project/vllm#44992; deprecated since v0.22.0 by 9b54e50e2, vllm-project/vllm#43148); the pin's flags that make the same selection are --moe-backend flashinfer_trtllm and quantization_config.moe.activation mxfp8",
         "preserves": "the MoE kernel the run used: FlashInfer TRT-LLM-gen MXFP4 weights with dynamic MXFP8 activations (v0.22.0 oracle/mxfp4.py:501-509 returns FLASHINFER_TRTLLM_MXFP4_MXFP8 with kMxfp8Dynamic; v0.33.0 oracle/mxfp4.py:361-364, :614-631 selects the same backend from the flags). The variable did nothing else in v0.22.0. A value other than 1, or a part below compute capability 10.0 or at 11.0 and above, has no such kernel in v0.33.0 (TrtLlmMxfp4Experts needs capability family 10), so it is not stood in for and the point is refused by this name",
         "valid_when": [
           {
@@ -5791,7 +6010,7 @@
             "env.VLLM_USE_NCCL_SYMM_MEM": null
           },
           "evidence": "the registry's all-reduce floors and rates, fitted on AISimulate's NCCL sweep at NCCL's defaults (cost-model-collectives)",
-          "differs": "a stated 1 changes how vLLM routes and allocates collectives, none of which the sweep ran: the all-reduce choice between the custom all-reduce and NCCL by message size (vllm/distributed/device_communicators/all_reduce_utils.py:123-156@0fda86a3), the all-gather and reduce-scatter (all_reduce_utils.py:159-168@0fda86a3), and the NCCL allocator pool buffers are registered from (pynccl_allocator.py:49-51, cuda_communicator.py:112@0fda86a3), so the NVLS symmetric kernels can run; every collective is priced at the default NCCL algorithm; a stated 0 is the default",
+          "differs": "a stated 1 changes how vLLM routes and allocates collectives, none of which the sweep ran: the all-reduce choice between the custom all-reduce and NCCL by message size (vllm/distributed/device_communicators/all_reduce_utils.py:123-156@3b3ffc97), the all-gather and reduce-scatter (all_reduce_utils.py:159-168@3b3ffc97), and the NCCL allocator pool buffers are registered from (pynccl_allocator.py:49-51, cuda_communicator.py:112@3b3ffc97), so the NVLS symmetric kernels can run; every collective is priced at the default NCCL algorithm; a stated 0 is the default",
           "when": [
             {
               "value_in": [
@@ -6211,6 +6430,28 @@
       }
     },
     {
+      "name": "ZE_ENABLE_PCI_ID_DEVICE_ORDER",
+      "source": "env",
+      "status": "not_modelled",
+      "evidence": {
+        "issue": "inference-sim/inference-sim#2889"
+      },
+      "estimation": {
+        "rule": "none"
+      }
+    },
+    {
+      "name": "ZE_FLAT_DEVICE_HIERARCHY",
+      "source": "env",
+      "status": "not_modelled",
+      "evidence": {
+        "issue": "inference-sim/inference-sim#2889"
+      },
+      "estimation": {
+        "rule": "none"
+      }
+    },
+    {
       "name": "_VLLM_INTERNAL_NUMACTL_ARGS",
       "source": "env",
       "status": "not_modelled",
@@ -6268,7 +6509,7 @@
             "all2all_backend": "flashinfer_nvlink_one_sided"
           },
           "evidence": "no allowed table measures FlashInfer's NVLink one-sided all-to-all: the AISimulate moe_a2a_perf collections for b200, b300, gb200 and gb300 (vLLM 0.24.0 and TRT-LLM 1.3.0rc11) hold only the DeepEP high-throughput and low-latency backends (checked 2026-11-17); the cost model prices a dispatch with no measured kernel as NCCL's all-to-all over top_k bytes (kernel/deepep.go liftDeepEP, recorded as an assumption)",
-          "differs": "the backend is FlashInfer's NVLinkOneSidedAlltoAll (FlashInferNVLinkOneSidedManager, vllm/distributed/device_communicators/all2all.py:759 at 4ba787ec9959), a one-sided NVLink put kernel that NCCL's all-to-all is not; the dispatch and combine are priced at NCCL's all-to-all floor and rate, not at the kernel's own, which no allowed data measures",
+          "differs": "the backend is FlashInfer's NVLinkOneSidedAlltoAll (FlashInferNVLinkOneSidedManager, vllm/distributed/device_communicators/all2all.py:804 at 3b3ffc977c2a), a one-sided NVLink put kernel that NCCL's all-to-all is not; the dispatch and combine are priced at NCCL's all-to-all floor and rate, not at the kernel's own, which no allowed data measures",
           "when": [
             {
               "value_in": [
@@ -6449,23 +6690,112 @@
     {
       "name": "attention_backend",
       "source": "config",
-      "status": "not_modelled",
+      "status": "modelled",
       "evidence": {
-        "issue": "inference-sim/inference-sim#2627"
+        "traces": [
+          "core/lowering/attention_backend_test.go"
+        ]
+      },
+      "value_classes": {
+        "type": "enumerated",
+        "values": [
+          "FLASHINFER",
+          "FLASH_ATTN",
+          "TRITON_ATTN",
+          "FLASHINFER_TS",
+          "TOKENSPEED_MLA",
+          "FLASH_ATTN_MLA_SPARSE",
+          "FLASH_ATTN_MLA_SPARSE_FA4",
+          "FLASHMLA_SPARSE",
+          "FLASHINFER_MLA_SPARSE",
+          "FLASHINFER_MLA_SPARSE_SM90",
+          "FLASHMLA_SPARSE_DSV4",
+          "FLASHMLA_SPARSE_DSV41",
+          "FLASHINFER_MLA_SPARSE_DSV4",
+          "FLASHINFER_MLA_SPARSE_DSV41",
+          "FLASHMLA_MEGA_ATTN_DSV41"
+        ],
+        "covered": [
+          "FLASHINFER",
+          "FLASHINFER_MLA_SPARSE",
+          "FLASHINFER_MLA_SPARSE_DSV41",
+          "FLASHMLA_MEGA_ATTN_DSV41",
+          "FLASHMLA_SPARSE",
+          "FLASHMLA_SPARSE_DSV41",
+          "FLASH_ATTN",
+          "FLASH_ATTN_MLA_SPARSE",
+          "TRITON_ATTN"
+        ]
       },
       "estimation": {
-        "rule": "leave_unset"
+        "rule": "none",
+        "approximates": {
+          "mode": {
+            "attention_backend": null
+          },
+          "evidence": "the registry prices dense attention from each part's pooled attention pairs, measured on the backend vLLM selects when none is stated (FLASHINFER for a causal layer on SM100, FLASH_ATTN on SM90 and SM8x; _get_backend_priorities, vllm/platforms/cuda.py:154-181@3b3ffc97); no registry entry is keyed to another backend's kernels (kernel_impls.json lists their builds, no coefficient names them)",
+          "differs": "a stated backend that is not vLLM's automatic choice for a layer runs its own kernels (FlashAttention 4 or FlashAttention 2, or the Triton unified attention kernel, instead of FlashInfer's; or FlashInfer instead of FlashAttention 3), and those layers are priced at the automatic choice's speed; the lowering names them (attention_backend_priced_as) and the Result carries the substitution. A stated backend that vLLM refuses for a layer is refused with vLLM's message, so it is never priced",
+          "when": [
+            {
+              "value_in": [
+                "FLASH_ATTN",
+                "TRITON_ATTN"
+              ],
+              "compute_capability": {
+                "gte": "10.0",
+                "lt": "11.0"
+              }
+            },
+            {
+              "value_in": [
+                "FLASHINFER",
+                "TRITON_ATTN"
+              ],
+              "compute_capability": {
+                "gte": "8.0",
+                "lt": "10.0"
+              }
+            }
+          ]
+        }
       }
     },
     {
       "name": "attention_config.backend",
       "source": "config",
-      "status": "not_modelled",
+      "status": "modelled",
       "evidence": {
-        "issue": "inference-sim/inference-sim#2627"
+        "traces": [
+          "core/lowering/attention_backend_test.go"
+        ]
+      },
+      "value_classes": {
+        "type": "enumerated",
+        "values": [
+          "FLASHINFER",
+          "FLASH_ATTN",
+          "TRITON_ATTN",
+          "FLASHINFER_TS",
+          "TOKENSPEED_MLA",
+          "FLASH_ATTN_MLA_SPARSE",
+          "FLASH_ATTN_MLA_SPARSE_FA4",
+          "FLASHMLA_SPARSE",
+          "FLASHINFER_MLA_SPARSE",
+          "FLASHINFER_MLA_SPARSE_SM90",
+          "FLASHMLA_SPARSE_DSV4",
+          "FLASHMLA_SPARSE_DSV41",
+          "FLASHINFER_MLA_SPARSE_DSV4",
+          "FLASHINFER_MLA_SPARSE_DSV41",
+          "FLASHMLA_MEGA_ATTN_DSV41"
+        ],
+        "covered": [
+          "FLASHINFER_MLA_SPARSE_DSV41",
+          "FLASHMLA_MEGA_ATTN_DSV41",
+          "FLASHMLA_SPARSE_DSV41"
+        ]
       },
       "estimation": {
-        "rule": "leave_unset"
+        "rule": "none"
       }
     },
     {
@@ -6482,12 +6812,21 @@
     {
       "name": "attention_config.disable_flashinfer_q_quantization",
       "source": "config",
-      "status": "inert_unproven",
+      "status": "modelled",
       "evidence": {
-        "note": "accuracy-dashboard orchestrator/vllm_arg_policy.yaml marks it inert; no inertness proof yet (VLM-3, due in M2). Policy note: Attention kernel tuning knobs at vLLM's defaults or with no Deployment field BLIS prices them by."
+        "traces": [
+          "core/lowering/trtllm_attention_test.go"
+        ]
+      },
+      "value_classes": {
+        "type": "boolean",
+        "covered": [
+          "false",
+          "true"
+        ]
       },
       "estimation": {
-        "rule": "leave_unset"
+        "rule": "none"
       }
     },
     {
@@ -6510,6 +6849,17 @@
       },
       "estimation": {
         "rule": "leave_unset"
+      }
+    },
+    {
+      "name": "attention_config.flashinfer_paged_backend",
+      "source": "config",
+      "status": "not_modelled",
+      "evidence": {
+        "issue": "inference-sim/inference-sim#2889"
+      },
+      "estimation": {
+        "rule": "none"
       }
     },
     {
@@ -6597,8 +6947,8 @@
         "traces": [
           "core/kernelmodel/engine_settings_test.go",
           "core/kernelmodel/indexer_record_test.go",
-          "core/rulepack/v0_33/indexer_kv_dtype_test.go",
-          "core/rulepack/v0_33/testdata/vllm_indexer_kv_dtype.json"
+          "core/rulepack/v0_35/indexer_kv_dtype_test.go",
+          "core/rulepack/v0_35/testdata/vllm_indexer_kv_dtype.json"
         ]
       },
       "value_classes": {
@@ -6677,7 +7027,7 @@
             "attention_config.mla_prefill_backend": null
           },
           "evidence": "the registry's attention lanes, fitted on AISimulate attention timings of vLLM's MLA kernels on b200 and b300, with the engine's attention implementation unreported so the pooled lanes price",
-          "differs": "a stated TRTLLM_RAGGED runs FlashInfer's trtllm-gen ragged MLA prefill (TrtllmRaggedPrefillBackend, vllm/v1/attention/backends/mla/prefill/trtllm_ragged.py:36 at 4ba787ec9959) where auto picks another prefill kernel; the prefill is priced at the pooled lanes' speed, not at that kernel's",
+          "differs": "a stated TRTLLM_RAGGED runs FlashInfer's trtllm-gen ragged MLA prefill (TrtllmRaggedPrefillBackend, vllm/v1/attention/backends/mla/prefill/trtllm_ragged.py:36 at 3b3ffc977c2a) where auto picks another prefill kernel; the prefill is priced at the pooled lanes' speed, not at that kernel's",
           "when": [
             {
               "value_in": [
@@ -6731,6 +7081,17 @@
       "status": "not_modelled",
       "evidence": {
         "issue": "inference-sim/inference-sim#2290"
+      },
+      "estimation": {
+        "rule": "none"
+      }
+    },
+    {
+      "name": "attention_config.sparse_mla_shard_q_mode",
+      "source": "config",
+      "status": "not_modelled",
+      "evidence": {
+        "issue": "inference-sim/inference-sim#2889"
       },
       "estimation": {
         "rule": "none"
@@ -6794,30 +7155,20 @@
     {
       "name": "attention_config.use_trtllm_attention",
       "source": "config",
-      "status": "not_modelled",
+      "status": "modelled",
       "evidence": {
-        "issue": "inference-sim/inference-sim#2627"
+        "traces": [
+          "core/lowering/trtllm_attention_test.go"
+        ]
+      },
+      "value_classes": {
+        "type": "boolean",
+        "covered": [
+          "true"
+        ]
       },
       "estimation": {
-        "rule": "none",
-        "approximates": {
-          "mode": {
-            "attention_config.use_trtllm_attention": null
-          },
-          "evidence": "the registry's attention lanes, fitted on AISimulate attention timings on b200 and b300 of vLLM's FlashInfer kernels, among them the trtllm-gen prefill rows (vllm_flashinfer_trtllmprefill, 12360 of the 27574 prefill rows the pooled pair is fitted on), with the engine's attention implementation unreported so the pooled pair prices",
-          "differs": "a stated true forces FlashInfer's trtllm-gen kernels for prefill and decode (vllm/utils/flashinfer.py:724-812 at 4ba787ec9959); auto uses trtllm-gen for decode when the query is fp8-quantised (an fp8 KV cache) but for prefill only with an auto KV dtype, so on the fp8-KV recipes the prefill kernel differs; the pooled prefill pair averages the trtllm-gen and the other rows, so the prefill is priced at their mean speed, not trtllm-gen's",
-          "when": [
-            {
-              "value_in": [
-                "true"
-              ],
-              "compute_capability": {
-                "gte": "10.0",
-                "lt": "11.0"
-              }
-            }
-          ]
-        }
+        "rule": "none"
       }
     },
     {
@@ -6840,6 +7191,39 @@
       },
       "estimation": {
         "rule": "leave_unset"
+      }
+    },
+    {
+      "name": "aux_output_config.object_key_prefix",
+      "source": "config",
+      "status": "not_modelled",
+      "evidence": {
+        "issue": "inference-sim/inference-sim#2889"
+      },
+      "estimation": {
+        "rule": "none"
+      }
+    },
+    {
+      "name": "aux_output_config.object_store",
+      "source": "config",
+      "status": "not_modelled",
+      "evidence": {
+        "issue": "inference-sim/inference-sim#2889"
+      },
+      "estimation": {
+        "rule": "none"
+      }
+    },
+    {
+      "name": "aux_output_config.object_store_extra_config",
+      "source": "config",
+      "status": "not_modelled",
+      "evidence": {
+        "issue": "inference-sim/inference-sim#2889"
+      },
+      "estimation": {
+        "rule": "none"
       }
     },
     {
@@ -7825,6 +8209,17 @@
       }
     },
     {
+      "name": "data_parallel_coordinator_startup_timeout_seconds",
+      "source": "config",
+      "status": "not_modelled",
+      "evidence": {
+        "issue": "inference-sim/inference-sim#2889"
+      },
+      "estimation": {
+        "rule": "none"
+      }
+    },
+    {
       "name": "data_parallel_external_lb",
       "source": "config",
       "status": "modelled",
@@ -8204,17 +8599,6 @@
       }
     },
     {
-      "name": "disable_cascade_attn",
-      "source": "config",
-      "status": "not_modelled",
-      "evidence": {
-        "issue": "inference-sim/inference-sim#2626"
-      },
-      "estimation": {
-        "rule": "none"
-      }
-    },
-    {
       "name": "disable_chunked_mm_input",
       "source": "config",
       "status": "not_modelled",
@@ -8232,7 +8616,7 @@
       "evidence": {
         "traces": [
           "core/lowering/disable_custom_all_reduce_test.go",
-          "core/lowering/v031_test.go"
+          "core/lowering/resolve_test.go"
         ]
       },
       "value_classes": {
@@ -8417,6 +8801,94 @@
       }
     },
     {
+      "name": "ec_events_config.buffer_steps",
+      "source": "config",
+      "status": "not_modelled",
+      "evidence": {
+        "issue": "inference-sim/inference-sim#2889"
+      },
+      "estimation": {
+        "rule": "none"
+      }
+    },
+    {
+      "name": "ec_events_config.enable_ec_cache_events",
+      "source": "config",
+      "status": "not_modelled",
+      "evidence": {
+        "issue": "inference-sim/inference-sim#2889"
+      },
+      "estimation": {
+        "rule": "none"
+      }
+    },
+    {
+      "name": "ec_events_config.endpoint",
+      "source": "config",
+      "status": "not_modelled",
+      "evidence": {
+        "issue": "inference-sim/inference-sim#2889"
+      },
+      "estimation": {
+        "rule": "none"
+      }
+    },
+    {
+      "name": "ec_events_config.hwm",
+      "source": "config",
+      "status": "not_modelled",
+      "evidence": {
+        "issue": "inference-sim/inference-sim#2889"
+      },
+      "estimation": {
+        "rule": "none"
+      }
+    },
+    {
+      "name": "ec_events_config.max_queue_size",
+      "source": "config",
+      "status": "not_modelled",
+      "evidence": {
+        "issue": "inference-sim/inference-sim#2889"
+      },
+      "estimation": {
+        "rule": "none"
+      }
+    },
+    {
+      "name": "ec_events_config.publisher",
+      "source": "config",
+      "status": "not_modelled",
+      "evidence": {
+        "issue": "inference-sim/inference-sim#2889"
+      },
+      "estimation": {
+        "rule": "none"
+      }
+    },
+    {
+      "name": "ec_events_config.replay_endpoint",
+      "source": "config",
+      "status": "not_modelled",
+      "evidence": {
+        "issue": "inference-sim/inference-sim#2889"
+      },
+      "estimation": {
+        "rule": "none"
+      }
+    },
+    {
+      "name": "ec_events_config.topic",
+      "source": "config",
+      "status": "not_modelled",
+      "evidence": {
+        "issue": "inference-sim/inference-sim#2889"
+      },
+      "estimation": {
+        "rule": "none"
+      }
+    },
+    {
       "name": "ec_manager_config.encoder_cache_manager_cls",
       "source": "config",
       "status": "not_modelled",
@@ -8551,20 +9023,36 @@
     {
       "name": "enable_auto_tool_choice",
       "source": "config",
-      "status": "inert_unproven",
+      "status": "proven_inert",
       "evidence": {
-        "note": "accuracy-dashboard orchestrator/vllm_arg_policy.yaml marks it inert; no inertness proof yet (VLM-3, due in M2)"
+        "proof": "oracle/inertness/enable_auto_tool_choice.json"
+      },
+      "value_classes": {
+        "type": "boolean",
+        "covered": [
+          "false",
+          "true"
+        ]
       },
       "estimation": {
-        "rule": "leave_unset"
+        "rule": "none"
       }
     },
     {
       "name": "enable_batch_sharded_sampling",
       "source": "config",
-      "status": "not_modelled",
+      "status": "modelled",
       "evidence": {
-        "issue": "inference-sim/inference-sim#2613"
+        "traces": [
+          "core/lowering/ergo_test.go",
+          "core/engineconfig/fieldnames_test.go"
+        ]
+      },
+      "value_classes": {
+        "type": "boolean",
+        "covered": [
+          "true"
+        ]
       },
       "estimation": {
         "rule": "none"
@@ -8671,9 +9159,19 @@
     {
       "name": "enable_extensible_kv_cache",
       "source": "config",
-      "status": "not_modelled",
+      "status": "modelled",
       "evidence": {
-        "issue": "inference-sim/inference-sim#2290"
+        "traces": [
+          "core/kernelmodel/engine_settings_test.go",
+          "core/vllm/memoryutil_test.go"
+        ]
+      },
+      "value_classes": {
+        "type": "boolean",
+        "covered": [
+          "false",
+          "true"
+        ]
       },
       "estimation": {
         "rule": "none"
@@ -8801,6 +9299,17 @@
       }
     },
     {
+      "name": "enable_lora_embedding_modules",
+      "source": "config",
+      "status": "not_modelled",
+      "evidence": {
+        "issue": "inference-sim/inference-sim#2889"
+      },
+      "estimation": {
+        "rule": "none"
+      }
+    },
+    {
       "name": "enable_mamba_cache_stochastic_rounding",
       "source": "config",
       "status": "not_modelled",
@@ -8894,6 +9403,17 @@
       "status": "not_modelled",
       "evidence": {
         "issue": "inference-sim/inference-sim#2614"
+      },
+      "estimation": {
+        "rule": "none"
+      }
+    },
+    {
+      "name": "enable_prefill_hold",
+      "source": "config",
+      "status": "not_modelled",
+      "evidence": {
+        "issue": "inference-sim/inference-sim#2889"
       },
       "estimation": {
         "rule": "none"
@@ -9087,7 +9607,7 @@
           "mode": {
             "enforce_eager": true
           },
-          "evidence": "the engine prices the step with no CUDA graph, as vLLM runs it under enforce_eager (vllm/config/vllm.py:2004-2009 at 4ba787ec9959: cudagraph_mode NONE), from the registry's per-kernel rates, fitted on AISimulate kernel timings of single operators, which compilation does not change",
+          "evidence": "the engine prices the step with no CUDA graph, as vLLM runs it under enforce_eager (vllm/config/vllm.py:2175-2180 at 3b3ffc977c2a: cudagraph_mode NONE), from the registry's per-kernel rates, fitted on AISimulate kernel timings of single operators, which compilation does not change",
           "differs": "enforce_eager also sets compilation_config.mode NONE (vllm/config/vllm.py:1766-1769), so no torch.compile fusion runs and the step launches more, smaller kernels than the lowering counts, whose launch counts and elementwise fusions are those of the default VLLM_COMPILE mode; the step is priced faster than eager runs by the fusion saving that eager mode loses",
           "when": [
             {
@@ -9447,7 +9967,8 @@
       "evidence": {
         "traces": [
           "core/build/memory_utilization_test.go",
-          "core/kernelmodel/capacity_test.go"
+          "core/kernelmodel/capacity_test.go",
+          "core/kernelmodel/engine_settings_test.go"
         ]
       },
       "value_classes": {
@@ -9707,6 +10228,50 @@
       "status": "not_modelled",
       "evidence": {
         "issue": "inference-sim/inference-sim#2617"
+      },
+      "estimation": {
+        "rule": "none"
+      }
+    },
+    {
+      "name": "kernel_config.amd_kernels.disabled_routes",
+      "source": "config",
+      "status": "not_modelled",
+      "evidence": {
+        "issue": "inference-sim/inference-sim#2889"
+      },
+      "estimation": {
+        "rule": "none"
+      }
+    },
+    {
+      "name": "kernel_config.amd_kernels.enabled",
+      "source": "config",
+      "status": "not_modelled",
+      "evidence": {
+        "issue": "inference-sim/inference-sim#2889"
+      },
+      "estimation": {
+        "rule": "none"
+      }
+    },
+    {
+      "name": "kernel_config.amd_kernels.indexer_max_ctx",
+      "source": "config",
+      "status": "not_modelled",
+      "evidence": {
+        "issue": "inference-sim/inference-sim#2889"
+      },
+      "estimation": {
+        "rule": "none"
+      }
+    },
+    {
+      "name": "kernel_config.amd_kernels.prefill_warmup",
+      "source": "config",
+      "status": "not_modelled",
+      "evidence": {
+        "issue": "inference-sim/inference-sim#2889"
       },
       "estimation": {
         "rule": "none"
@@ -9999,9 +10564,18 @@
     {
       "name": "kv_cache_dtype_skip_layers",
       "source": "config",
-      "status": "not_modelled",
+      "status": "modelled",
       "evidence": {
-        "issue": "inference-sim/inference-sim#2617"
+        "traces": [
+          "core/kernelmodel/kvskip_test.go",
+          "core/lowering/ergo_test.go"
+        ]
+      },
+      "value_classes": {
+        "type": "enumerated",
+        "covered": [
+          "sliding_window"
+        ]
       },
       "estimation": {
         "rule": "none"
@@ -10043,6 +10617,17 @@
       "status": "not_modelled",
       "evidence": {
         "issue": "inference-sim/inference-sim#2614"
+      },
+      "estimation": {
+        "rule": "none"
+      }
+    },
+    {
+      "name": "kv_events_config._frontend_endpoint",
+      "source": "config",
+      "status": "not_modelled",
+      "evidence": {
+        "issue": "inference-sim/inference-sim#2889"
       },
       "estimation": {
         "rule": "none"
@@ -10202,12 +10787,12 @@
     {
       "name": "kv_transfer_config.kv_buffer_device",
       "source": "config",
-      "status": "inert_unproven",
+      "status": "not_modelled",
       "evidence": {
-        "note": "accuracy-dashboard orchestrator/vllm_arg_policy.yaml marks it inert; no inertness proof yet (VLM-3, due in M2)"
+        "issue": "inference-sim/inference-sim#2889"
       },
       "estimation": {
-        "rule": "leave_unset"
+        "rule": "none"
       }
     },
     {
@@ -10526,6 +11111,17 @@
       }
     },
     {
+      "name": "lora_split_k_reduction",
+      "source": "config",
+      "status": "not_modelled",
+      "evidence": {
+        "issue": "inference-sim/inference-sim#2889"
+      },
+      "estimation": {
+        "rule": "none"
+      }
+    },
+    {
       "name": "lora_target_modules",
       "source": "config",
       "status": "not_modelled",
@@ -10608,6 +11204,17 @@
       "status": "not_modelled",
       "evidence": {
         "issue": "inference-sim/inference-sim#2617"
+      },
+      "estimation": {
+        "rule": "none"
+      }
+    },
+    {
+      "name": "masked_token_ids",
+      "source": "config",
+      "status": "not_modelled",
+      "evidence": {
+        "issue": "inference-sim/inference-sim#2889"
       },
       "estimation": {
         "rule": "none"
@@ -10706,6 +11313,17 @@
           2,
           3
         ]
+      },
+      "estimation": {
+        "rule": "none"
+      }
+    },
+    {
+      "name": "max_expert_lora_rank",
+      "source": "config",
+      "status": "not_modelled",
+      "evidence": {
+        "issue": "inference-sim/inference-sim#2889"
       },
       "estimation": {
         "rule": "none"
@@ -11182,6 +11800,17 @@
       }
     },
     {
+      "name": "mm_shm_cache_buffer_name",
+      "source": "config",
+      "status": "not_modelled",
+      "evidence": {
+        "issue": "inference-sim/inference-sim#2889"
+      },
+      "estimation": {
+        "rule": "none"
+      }
+    },
+    {
       "name": "mm_shm_cache_max_object_size_mb",
       "source": "config",
       "status": "not_modelled",
@@ -11198,6 +11827,72 @@
       "status": "not_modelled",
       "evidence": {
         "issue": "inference-sim/inference-sim#2615"
+      },
+      "estimation": {
+        "rule": "none"
+      }
+    },
+    {
+      "name": "mm_tensor_refs_config.azure_allowed_uri_prefix",
+      "source": "config",
+      "status": "not_modelled",
+      "evidence": {
+        "issue": "inference-sim/inference-sim#2889"
+      },
+      "estimation": {
+        "rule": "none"
+      }
+    },
+    {
+      "name": "mm_tensor_refs_config.max_concurrent_reads",
+      "source": "config",
+      "status": "not_modelled",
+      "evidence": {
+        "issue": "inference-sim/inference-sim#2889"
+      },
+      "estimation": {
+        "rule": "none"
+      }
+    },
+    {
+      "name": "mm_tensor_refs_config.max_object_bytes",
+      "source": "config",
+      "status": "not_modelled",
+      "evidence": {
+        "issue": "inference-sim/inference-sim#2889"
+      },
+      "estimation": {
+        "rule": "none"
+      }
+    },
+    {
+      "name": "mm_tensor_refs_config.max_request_bytes",
+      "source": "config",
+      "status": "not_modelled",
+      "evidence": {
+        "issue": "inference-sim/inference-sim#2889"
+      },
+      "estimation": {
+        "rule": "none"
+      }
+    },
+    {
+      "name": "mm_tensor_refs_config.max_reserved_bytes",
+      "source": "config",
+      "status": "not_modelled",
+      "evidence": {
+        "issue": "inference-sim/inference-sim#2889"
+      },
+      "estimation": {
+        "rule": "none"
+      }
+    },
+    {
+      "name": "mm_tensor_refs_config.s3_allowed_uri_prefix",
+      "source": "config",
+      "status": "not_modelled",
+      "evidence": {
+        "issue": "inference-sim/inference-sim#2889"
       },
       "estimation": {
         "rule": "none"
@@ -11272,7 +11967,7 @@
             "moe_backend": null
           },
           "evidence": "the registry prices a routed expert group by weight format on the ramp fitted for it (inference-sim/inference-sim#2394, inference-sim/blis-substrate#285), and records that the stated backend is not the one it measured",
-          "differs": "a stated backend (FlashInfer TRT-LLM, CUTLASS or CuteDSL, DeepGEMM mega-MoE, Marlin, or Triton) runs its own kernel with its own ramp; the experts are priced as the engine resolves the field when it is unset, so the step carries that backend's difference. On an SM90 part with block-FP8 experts the engine prices a stated Triton or FlashInfer CUTLASS backend from its own lane (the plan states the kernel, lowering expertsKernel); the point is still carried as this substitution because the unset field resolves Triton at expert-parallel width 1 and FlashInfer CUTLASS above it, so a stated backend that is not that one is priced from the other's lane. A stated marlin on an SM90 part with MXFP4 experts is the kernel the engine already prices: a part with no four-bit peak prices MXFP4 grouped routed experts as vLLM's Marlin W4A16 grouped GEMM on the registry's w4a16_mxfp4_grouped ramp (blis-substrate kernel formatFit; registry fit_marlin_grouped_ramp.py), while the unset field resolves Triton for gpt-oss on SM90 (oracle/mxfp4.py _get_priority_backends_for_gpt_oss, TRITON before MARLIN, vllm@4ba787ec). The SM90 clause is valid for block-FP8 experts (Triton, FlashInfer CUTLASS) and for MXFP4 experts (Marlin) only; the clause grammar cannot test the weight scheme (inference-sim/inference-sim#2525)), and the corpus has no other SM90 recipe that states any of these backends",
+          "differs": "a stated backend (FlashInfer TRT-LLM, CUTLASS or CuteDSL, DeepGEMM mega-MoE, Marlin, or Triton) runs its own kernel with its own ramp; the experts are priced as the engine resolves the field when it is unset, so the step carries that backend's difference. On an SM90 part with block-FP8 experts the engine prices a stated Triton or FlashInfer CUTLASS backend from its own lane (the plan states the kernel, lowering expertsKernel); the point is still carried as this substitution because the unset field resolves Triton at expert-parallel width 1 and FlashInfer CUTLASS above it, so a stated backend that is not that one is priced from the other's lane. A stated marlin on an SM90 part with MXFP4 experts is the kernel the engine already prices: a part with no four-bit peak prices MXFP4 grouped routed experts as vLLM's Marlin W4A16 grouped GEMM on the registry's w4a16_mxfp4_grouped ramp (blis-substrate kernel formatFit; registry fit_marlin_grouped_ramp.py), while the unset field resolves Triton for gpt-oss on SM90 (oracle/mxfp4.py _get_priority_backends_for_gpt_oss, TRITON before MARLIN, vllm/model_executor/layers/fused_moe/oracle/mxfp4.py:471, 478@3b3ffc97). The SM90 clause is valid for block-FP8 experts (Triton, FlashInfer CUTLASS) and for MXFP4 experts (Marlin) only; the clause grammar cannot test the weight scheme (inference-sim/inference-sim#2525)), and the corpus has no other SM90 recipe that states any of these backends",
           "when": [
             {
               "value_in": [
@@ -11460,9 +12155,20 @@
     {
       "name": "override_generation_config",
       "source": "config",
-      "status": "not_modelled",
+      "status": "modelled",
       "evidence": {
-        "issue": "inference-sim/inference-sim#2612"
+        "traces": [
+          "core/vllm/override_generation_test.go"
+        ]
+      },
+      "value_classes": {
+        "type": "enumerated",
+        "values": [
+          "max_new_tokens"
+        ],
+        "covered": [
+          "max_new_tokens"
+        ]
       },
       "estimation": {
         "rule": "none"
@@ -11671,11 +12377,44 @@
       }
     },
     {
+      "name": "pp_microbatch_min_tokens",
+      "source": "config",
+      "status": "not_modelled",
+      "evidence": {
+        "issue": "inference-sim/inference-sim#2889"
+      },
+      "estimation": {
+        "rule": "none"
+      }
+    },
+    {
       "name": "prefill_context_parallel_size",
       "source": "config",
       "status": "not_modelled",
       "evidence": {
         "issue": "inference-sim/inference-sim#2624"
+      },
+      "estimation": {
+        "rule": "none"
+      }
+    },
+    {
+      "name": "prefill_hold_max_wait",
+      "source": "config",
+      "status": "not_modelled",
+      "evidence": {
+        "issue": "inference-sim/inference-sim#2889"
+      },
+      "estimation": {
+        "rule": "none"
+      }
+    },
+    {
+      "name": "prefill_hold_ttft_weight",
+      "source": "config",
+      "status": "not_modelled",
+      "evidence": {
+        "issue": "inference-sim/inference-sim#2889"
       },
       "estimation": {
         "rule": "none"
@@ -12217,12 +12956,21 @@
     {
       "name": "reasoning_parser",
       "source": "config",
-      "status": "inert_unproven",
+      "status": "proven_inert",
       "evidence": {
-        "note": "accuracy-dashboard orchestrator/vllm_arg_policy.yaml marks it inert; no inertness proof yet (VLM-3, due in M2)"
+        "proof": "oracle/inertness/reasoning_parser.json"
+      },
+      "value_classes": {
+        "type": "enumerated",
+        "values": [
+          "ergo"
+        ],
+        "covered": [
+          "ergo"
+        ]
       },
       "estimation": {
-        "rule": "leave_unset"
+        "rule": "none"
       }
     },
     {
@@ -12571,12 +13319,40 @@
     {
       "name": "speculative_config.attention_backend",
       "source": "config",
-      "status": "inert_unproven",
+      "status": "modelled",
       "evidence": {
-        "note": "accuracy-dashboard orchestrator/vllm_arg_policy.yaml marks it inert; no inertness proof yet (VLM-3, due in M2). Policy note: The drafter's attention backend; BLIS prices the drafter from the catalog graph."
+        "traces": [
+          "core/lowering/attention_backend_test.go"
+        ]
+      },
+      "value_classes": {
+        "type": "enumerated",
+        "values": [
+          "FLASHINFER",
+          "FLASH_ATTN",
+          "TRITON_ATTN",
+          "FLASHINFER_TS",
+          "TOKENSPEED_MLA",
+          "FLASH_ATTN_MLA_SPARSE",
+          "FLASH_ATTN_MLA_SPARSE_FA4",
+          "FLASHMLA_SPARSE",
+          "FLASHINFER_MLA_SPARSE",
+          "FLASHINFER_MLA_SPARSE_SM90",
+          "FLASHMLA_SPARSE_DSV4",
+          "FLASHMLA_SPARSE_DSV41",
+          "FLASHINFER_MLA_SPARSE_DSV4",
+          "FLASHINFER_MLA_SPARSE_DSV41",
+          "FLASHMLA_MEGA_ATTN_DSV41"
+        ],
+        "covered": [
+          "FLASHINFER_TS",
+          "FLASH_ATTN",
+          "TOKENSPEED_MLA",
+          "TRITON_ATTN"
+        ]
       },
       "estimation": {
-        "rule": "leave_unset"
+        "rule": "none"
       }
     },
     {
@@ -12770,6 +13546,17 @@
       }
     },
     {
+      "name": "speculative_config.draft_temperature_scale",
+      "source": "config",
+      "status": "not_modelled",
+      "evidence": {
+        "issue": "inference-sim/inference-sim#2889"
+      },
+      "estimation": {
+        "rule": "none"
+      }
+    },
+    {
       "name": "speculative_config.draft_tensor_parallel_size",
       "source": "config",
       "status": "not_modelled",
@@ -12919,6 +13706,7 @@
           "ernie_mtp",
           "nemotron_h_mtp",
           "nemotron3_5_transcribe_mtp",
+          "nemotron_shortcut_mtp",
           "exaone_moe_mtp",
           "exaone4_5_mtp",
           "qwen3_next_mtp",
@@ -13137,6 +13925,17 @@
       "status": "not_modelled",
       "evidence": {
         "issue": "inference-sim/inference-sim#2290"
+      },
+      "estimation": {
+        "rule": "none"
+      }
+    },
+    {
+      "name": "speculative_config.subfolder",
+      "source": "config",
+      "status": "not_modelled",
+      "evidence": {
+        "issue": "inference-sim/inference-sim#2889"
       },
       "estimation": {
         "rule": "none"
@@ -13425,7 +14224,6 @@
       "evidence": {
         "traces": [
           "core/sched/testdata/golden-swa/swa-stated-false-v2.json",
-          "core/sched/testdata/golden-swa/swa-stated-true-v1.json",
           "core/sched/testdata/golden-swa/swa-stated-true-v2.json"
         ]
       },
@@ -13540,12 +14338,21 @@
     {
       "name": "tool_call_parser",
       "source": "config",
-      "status": "inert_unproven",
+      "status": "proven_inert",
       "evidence": {
-        "note": "accuracy-dashboard orchestrator/vllm_arg_policy.yaml marks it inert; no inertness proof yet (VLM-3, due in M2)"
+        "proof": "oracle/inertness/tool_call_parser.json"
+      },
+      "value_classes": {
+        "type": "enumerated",
+        "values": [
+          "ergo"
+        ],
+        "covered": [
+          "ergo"
+        ]
       },
       "estimation": {
-        "rule": "leave_unset"
+        "rule": "none"
       }
     },
     {
@@ -13573,9 +14380,23 @@
     {
       "name": "tool_strict_level",
       "source": "config",
-      "status": "not_modelled",
+      "status": "modelled",
       "evidence": {
-        "issue": "inference-sim/inference-sim#2612"
+        "traces": [
+          "core/rulepack/v0_35/parsers_source_test.go",
+          "core/engineconfig/ergo_test.go"
+        ]
+      },
+      "value_classes": {
+        "type": "enumerated",
+        "values": [
+          "auto",
+          "function",
+          "parameter"
+        ],
+        "covered": [
+          "function"
+        ]
       },
       "estimation": {
         "rule": "none"

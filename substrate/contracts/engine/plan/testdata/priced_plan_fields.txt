@@ -66,6 +66,7 @@ DecodeContextPlan.Combine # kernel: TestEachResolvedPlanSettingMovesAPrice
 DecodeContextPlan.Interleave # kernel: TestEachResolvedPlanSettingMovesAPrice
 DraftPolicy.OwnWorkspace # kernel: TestEachResolvedPlanSettingMovesAPrice
 DraftPolicy.RetainedTokens # kernel: TestEachResolvedPlanSettingMovesAPrice
+DraftPolicy.TargetEmbedOnLastStage # kernel: TestTheLastStageHoldsTheTargetEmbedWhereThePlanSays
 DraftPolicy.Chain # kernel: TestEachResolvedPlanSettingMovesAPrice
 EngramPlacement.Host # kernel: TestEachResolvedPlanSettingMovesAPrice
 EngramPlacement.Shards # kernel: TestEachResolvedPlanSettingMovesAPrice
@@ -122,3 +123,14 @@ PoolPlan.SparsePrefillHeadPad # kernel: TestTheSparsePrefillHeadPadMovesTheStepP
 PoolPlan.PrefillSmallKernelPasses # kernel: TestTheSmallKernelPassesAreTheEnginesWholeCountLessWhatTheGraphPrices
 HeadPad.Below # kernel: TestTheSparsePrefillHeadPadMovesTheStepPrice
 HeadPad.Heads # kernel: TestTheSparsePrefillHeadPadMovesTheStepPrice
+CacheFormat.SlidingWindowElementBytes # kernel: TestErgosServedFormatsMoveAPrice
+MoEPlan.ServedExperts # kernel: TestErgosServedFormatsMoveAPrice
+ServedFormat.DType # kernel: TestErgosServedFormatsMoveAPrice
+ServedFormat.ScaleBytes # kernel: TestErgosServedFormatsMoveAPrice
+ServedFormat.ScaleElements # kernel: TestErgosServedFormatsMoveAPrice
+PoolPlan.Sampling # kernel: TestEachResolvedPlanSettingMovesAPrice
+SamplingPlan.LogitsElementBytes # kernel: TestTheLogitsWidthThePlanStatesPricesTheGatherAndTheSamplerPeak
+SamplingPlan.RowSharded # kernel: TestRowShardedSamplingExchangesATPthOfTheLogits
+SamplingPlan.ProcessorLaunches # kernel: TestTheLogitsProcessorsThePlanStatesArePricedInASamplingStep
+SamplingPlan.ProcessorBytesPerElement # kernel: TestTheLogitsProcessorsThePlanStatesArePricedInASamplingStep
+CacheFormat.BlockStrideAlignment # kernel: TestTheBlockStrideAlignmentTheEngineStatesMovesThePrice

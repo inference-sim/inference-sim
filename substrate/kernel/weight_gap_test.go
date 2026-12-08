@@ -11,7 +11,7 @@ import (
 )
 
 // The resident weights a rank holds, as the kernel plans them from a catalog graph, against the
-// bytes vLLM v0.33.0 allocates for the checkpoint at the same width (inference-sim/blis-substrate
+// bytes vLLM 3b3ffc97 allocates for the checkpoint at the same width (inference-sim/blis-substrate
 // #2473, #2406, #2461). The expected side is computed here from the checkpoint's shapes and stored
 // widths -- its config.json and safetensors headers at the catalog's pinned revision -- and the
 // rule vLLM applies to each module: which modules its quantization method builds unquantized,
@@ -21,7 +21,7 @@ import (
 // the graph here so the comparison does not depend on that change, and its 36 x 128 bias
 // elements); the multimodal tower, which these graphs do not hold (#2461 item 2). The MXFP4 experts are allocated at
 // vLLM's padded shapes (#273): hidden up to a multiple of 256 and each rank's intermediate up to
-// 128 (fused_moe/oracle/mxfp4.py:837-879@v0.33.0), on Hopper and Blackwell alike.
+// 128 (fused_moe/oracle/mxfp4.py:974-1016@3b3ffc97), on Hopper and Blackwell alike.
 
 const gib = 1 << 30
 
@@ -79,7 +79,7 @@ func gptOSS120B(tp int) []ckptModule {
 // kimiK25NVFP4: nvidia/Kimi-K2.5-NVFP4@0fd0a5e6. ModelOpt NVFP4 on the dense MLP, the routed and
 // shared experts; the latent attention and the head are BF16 (excluded). The fused A-projection
 // [q_lora + kv_lora + rope, hidden] is replicated (DeepSeekV2FusedQkvAProjLinear, disable_tp,
-// deepseek_v2.py:953-968@4ba787ec); q_b, kv_b and o split.
+// deepseek_v2.py:892-907@3b3ffc97); q_b, kv_b and o split.
 func kimiK25NVFP4() []ckptModule {
 	const L, H, V = 61, 7168, 163840
 	const qLora, kvLora, rope, nope, vDim, heads = 1536, 512, 64, 128, 128, 64
@@ -108,7 +108,7 @@ func miniMaxM25NVFP4() []ckptModule {
 // miniMaxM25: MiniMaxAI/MiniMax-M2.5@f710177d. FP8 block-quantized attention and experts, each
 // with its float32 block scale;
 // the head is BF16 in the header ([200064, 3072]), and Fp8Config builds ParallelLMHead
-// unquantized (quantization/fp8.py:177-209@4ba787ec).
+// unquantized (quantization/fp8.py:179-229@3b3ffc97).
 func miniMaxM25() []ckptModule {
 	const L, H, E, I, V = 62, 3072, 256, 1536, 200064
 	q, kv := 48*128, 8*128
@@ -173,7 +173,7 @@ func TestPlannedResidentWeightsPerRankAreTheCheckpointsBytes(t *testing.T) {
 }
 
 // vLLM builds ParallelLMHead unquantized for an fp8 checkpoint (Fp8Config.get_quant_method
-// returns None for it, quantization/fp8.py:177-209@4ba787ec), and the GLM DSA checkpoints'
+// returns None for it, quantization/fp8.py:179-229@3b3ffc97), and the GLM DSA checkpoints'
 // headers hold lm_head.weight BF16. A rank must therefore hold the head at two bytes a
 // weight, one byte more than the same head at the global fp8 width would be.
 func TestFP8GlmHeadIsPlannedAtTheCheckpointsBF16Width(t *testing.T) {

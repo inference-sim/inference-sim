@@ -21,7 +21,7 @@ func lens(m *Manager, id string) []int {
 
 // In none mode a Mamba group allocates by the base rules plus num_speculative_blocks
 // (MambaManager.get_num_blocks_to_allocate and allocate_new_blocks, single_type_kv_cache_manager.py:
-// 1692-1716, 1790-1800@5df63a72): block_size x num_speculative_blocks is added to the tokens that
+// 2269-2290, 2345-2355@3b3ffc97): block_size x num_speculative_blocks is added to the tokens that
 // need a slot, so the group holds cdiv(tokens, block_size) + num_speculative_blocks blocks. Mamba's
 // block is max_model_len (64): 20 tokens are one block and one speculative block, beside full
 // attention's cdiv(20, 16) = 2. The full-sequence gate counts the same 4.
@@ -49,8 +49,8 @@ func TestMambaNoneAllocatesSpeculativeBlocks(t *testing.T) {
 }
 
 // Mamba keeps only the last computed token's state: get_num_skipped_tokens is
-// num_computed_tokens - 1 (single_type_kv_cache_manager.py:1971-1977@4ba787ec), and
-// remove_skipped_blocks frees the blocks wholly below it (:682-720). At block size 4, after 10
+// num_computed_tokens - 1 (single_type_kv_cache_manager.py:2592-2598@3b3ffc97), and
+// remove_skipped_blocks frees the blocks wholly below it (:816-854). At block size 4, after 10
 // computed tokens 9 are skipped: blocks 0 and 1 are freed into null slots, block 2 stays.
 func TestMambaNoneFreesBlocksBelowTheLastToken(t *testing.T) {
 	m := NewManagerWith(10, 4, 64, false, 0, Options{Groups: []Group{noneGroup(4, 0)}})
@@ -76,9 +76,9 @@ func TestMambaNoneFreesBlocksBelowTheLastToken(t *testing.T) {
 }
 
 // Hybrid groups run at the LCM of their block sizes when prefix caching is off
-// (resolve_kv_cache_block_sizes, kv_cache_utils.py:804-904@5df63a72): 16 and Mamba's max_model_len
+// (resolve_kv_cache_block_sizes, kv_cache_utils.py:859-986@3b3ffc97): 16 and Mamba's max_model_len
 // 64. A speculative step's blocks leave out Mamba's, which it counts itself
-// (scheduler.py:347-357): cdiv(3, 16) = 1 for the attention group alone.
+// (sched/scheduler.py:405-415@3b3ffc97): cdiv(3, 16) = 1 for the attention group alone.
 func TestMambaNoneBlockSizeAndSpecDecodeBlocks(t *testing.T) {
 	m := NewManagerWith(20, 16, 64, false, 0, Options{Groups: []Group{{Kind: FullAttention}, noneGroup(64, 1)}})
 	if m.BlockSize() != 64 || m.HashBlockSize() != 64 {
@@ -89,8 +89,9 @@ func TestMambaNoneBlockSizeAndSpecDecodeBlocks(t *testing.T) {
 	}
 }
 
-// A Mamba group in mode "none" with prefix caching on is unreachable in vLLM, whose config hook
-// sets the mode to "align" (vllm/model_executor/models/config.py:672-706@5df63a72): refused by
+// A Mamba group in mode "none" with prefix caching on is unreachable in vLLM, which manages a Mamba
+// group with prefix caching whenever it is on (vllm/model_executor/layers/mamba/abstract.py:
+// 103-111@3b3ffc97): refused by
 // name, as an error from CheckGroups and a panic from the manager.
 func TestMambaNoneWithPrefixCachingIsRefused(t *testing.T) {
 	groups := []Group{{Kind: FullAttention}, noneGroup(64, 0)}

@@ -9,7 +9,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -20,7 +19,7 @@ import (
 	"github.com/inference-sim/inference-sim/engines/vllm/internal/upstream"
 )
 
-// eosToken is tests/v1/core/utils.py:49@4ba787ec (EOS_TOKEN_ID), which the oracle's GPU mock
+// eosToken is tests/v1/core/utils.py:54@3b3ffc97 (EOS_TOKEN_ID), which the oracle's GPU mock
 // samples as each request's last assigned token.
 const eosToken = 50256
 
@@ -85,7 +84,7 @@ type scenario struct {
 		// absent. The Mamba mode and block size are the kv_layers mamba runs' own.
 		CacheConfig struct {
 			// PrefixCacheRetentionInterval is prefix_cache_retention_interval (vllm/config/cache.py:
-			// 170-175@4ba787ec): absent is vLLM's default 0 (semantic checkpoints only), a
+			// 289-296@3b3ffc97): absent is vLLM's default 0 (semantic checkpoints only), a
 			// positive value a periodic checkpoint, the JSON null dense retention (the raw text
 			// keeps "absent" and "null" apart).
 			PrefixCacheRetentionInterval json.RawMessage `json:"prefix_cache_retention_interval"`
@@ -201,7 +200,7 @@ type trace struct {
 			Refused bool   `json:"refused"`
 			Message string `json:"message"`
 			// MaxConcurrentBatches is vLLM's max_concurrent_batches the check ran at, which
-			// sets max_in_flight_tokens (vllm/config/vllm.py:588-609@4ba787ec).
+			// sets max_in_flight_tokens (vllm/config/vllm.py:659-677@3b3ffc97).
 			MaxConcurrentBatches int `json:"max_concurrent_batches"`
 		} `json:"startup"`
 	} `json:"kv_pool"`
@@ -213,9 +212,12 @@ func scenarioConfig(t *testing.T, sc scenario) Config {
 	t.Helper()
 	c := sc.Config
 	var spec Spec
+	method := ""
 	if c.Speculative != nil {
+		method = c.Speculative.Method
 		spec = ResolveSpec(SpecOptions{Method: c.Speculative.Method, NumTokens: c.Speculative.NumTokens,
-			ParallelDrafting: c.Speculative.ParallelDrafting, NextnPredictLayers: draftNextnLayers(t, c.Speculative.Draft)})
+			ParallelDrafting: c.Speculative.ParallelDrafting, NextnPredictLayers: draftNextnLayers(t, c.Speculative.Draft),
+			DraftModelType: draftModelType(t, c.Speculative.Draft)})
 	}
 	return Config{
 		PrefixMatchUnit:   c.CacheConfig.PrefixMatchUnit,
@@ -226,9 +228,11 @@ func scenarioConfig(t *testing.T, sc scenario) Config {
 		ReserveFullSequence: true, Watermark: c.Watermark, MaxNumActiveSeqs: c.MaxNumActiveSeqs,
 		MaxNumScheduledTokens: c.MaxNumScheduledTokens, LongPrefillAdaptive: c.LongPrefillAdaptive,
 		Spec: spec, MaxLoRAs: c.MaxLoRAs, KVEvents: c.KVEvents, DCP: c.Parallel.DecodeContextParallelSize,
-		LocalPrefillInterval: c.SchedulerConfig.PrefillScheduleInterval,
+		// No group is tagged as the drafter's: vLLM 3b3ffc97 has no EAGLE block drop (vLLM commit
+		// 7fb48d1567, vLLM PR 66234), as core/vllm's TagsDraftGroups states.
 		KVGroups: kvGroups(t, c.KVGroups, c.KVLayers, kv.GroupOptions{DisableHybrid: c.DisableHybridKVCacheManager,
-			TagDraftGroups: c.Speculative != nil && trailingDrafter(c.Speculative.Method), BlockSize: c.BlockSize}),
+			BlockSize: c.BlockSize,
+			DFlash:    dflashParams(method, spec)}),
 	}
 }
 
@@ -281,7 +285,7 @@ func run(t *testing.T, sc scenario) trace {
 			req := &Request{ID: r.ID, Priority: r.Priority, ArrivalTime: float64(r.ArrivalStep),
 				Prompt: r.Prompt, MaxTokens: mt, EOS: eosToken}
 			if r.LoRA != "" {
-				// vLLM's LoRA block key (kv_cache_utils.py:590-607@4ba787ec), with the oracle's
+				// vLLM's LoRA block key (kv_cache_utils.py:630-647@3b3ffc97), with the oracle's
 				// adapter path.
 				req.LoRA = indexOfString(adapters, r.LoRA) + 1
 				req.LoRAName = r.LoRA
@@ -409,7 +413,7 @@ func run(t *testing.T, sc scenario) trace {
 
 // eventsJSON writes KV events as the oracle does: a block hash is the integer vLLM publishes
 // by default, the low 64 bits of the hash read big-endian (VLLM_KV_EVENTS_USE_INT_BLOCK_HASHES,
-// vllm/envs.py:2024-2026 and kv_cache_utils.py:82-85@4ba787ec), in decimal.
+// vllm/envs.py:2024-2026 and kv_cache_utils.py:80-83@3b3ffc97), in decimal.
 func eventsJSON(evs []kv.Event) []any {
 	out := []any{}
 	h := func(b kv.BlockHash) any {
@@ -483,6 +487,19 @@ func draftNextnLayers(t *testing.T, draft string) int {
 	}
 	readJSON(t, filepath.Join("..", "..", "oracle", "drafts", draft, "config.json"), &c)
 	return c.Layers
+}
+
+// draftModelType is a drafter checkpoint's model_type, "" for none.
+func draftModelType(t *testing.T, draft string) string {
+	t.Helper()
+	if draft == "" {
+		return ""
+	}
+	var c struct {
+		ModelType string `json:"model_type"`
+	}
+	readJSON(t, filepath.Join("..", "..", "oracle", "drafts", draft, "config.json"), &c)
+	return c.ModelType
 }
 
 func sortedStrings(in []string) []string {
@@ -604,11 +621,16 @@ func hasMambaRun(runs []kvLayerRun) bool {
 	return false
 }
 
-// trailingDrafter is use_eagle_block_drop for a scenario's method, as core/vllm's factory
-// decides whether get_kv_cache_groups tags the groups holding draft layers
-// (vllm/v1/core/kv_cache_planning.py:1650-1656@4ba787ec).
-func trailingDrafter(method string) bool {
-	return method == "eagle" || method == "eagle3" || method == "mtp"
+// dflashParams is the DFlashSlidingWindowManager parameters the runner's VllmConfig gives a drafter
+// that projects its context K/V (oracle/run_scheduler.py layer_specs, as Attention picks the manager,
+// vllm/model_executor/layers/attention/attention.py:731-745@3b3ffc97): the runner's scheduler is
+// synchronous, so max_concurrent_batches is 1.
+func dflashParams(method string, spec Spec) kv.DFlashParams {
+	if !kv.ProjectsContextKV(method) || spec.NumTokens == 0 {
+		return kv.DFlashParams{}
+	}
+	return kv.DFlashParams{On: true, NumSpeculativeTokens: spec.NumTokens, MaxInFlightSteps: 1,
+		NumLookaheadTokens: spec.Lookahead}
 }
 
 // kvGroups is the scenario's KV cache groups for the scheduler: its "kv_layers" through
@@ -641,7 +663,7 @@ func kvGroups(t *testing.T, gs []struct {
 }
 
 // TestDifferentialAgainstVLLM runs every scenario under oracle/scenarios through the Go
-// scheduler and compares it, step by step, with the trace vLLM v0.32.0's own Scheduler
+// scheduler and compares it, step by step, with the trace vLLM 3b3ffc97's own Scheduler
 // produced for it (testdata/golden/<name>.json, written by oracle/run_scheduler.py). The
 // target is zero mismatches; a failure names the earliest step and field that differ.
 func TestDifferentialAgainstVLLM(t *testing.T) {
@@ -666,7 +688,7 @@ func TestDifferentialAgainstVLLM(t *testing.T) {
 				return
 			}
 			if d := earliestDivergence(want, run(t, sc)); d != "" {
-				t.Fatalf("earliest divergence from vLLM v0.33.0: %s", d)
+				t.Fatalf("earliest divergence from vLLM 3b3ffc97: %s", d)
 			}
 		})
 	}
@@ -683,19 +705,18 @@ func checkGroupsRefusal(t *testing.T, sc scenario, want trace) {
 		kv.GroupOptions{DisableHybrid: sc.Config.DisableHybridKVCacheManager})
 	if want.GroupsError == nil {
 		if err != nil {
-			t.Fatalf("vLLM v0.32.0 groups these layers, core/kv refuses them: %v", err)
+			t.Fatalf("vLLM 3b3ffc97 groups these layers, core/kv refuses them: %v", err)
 		}
 		return
 	}
 	if err == nil {
-		t.Fatalf("vLLM v0.32.0 raises %s (%s) on these layers, core/kv groups them: %v",
+		t.Fatalf("vLLM 3b3ffc97 raises %s (%s) on these layers, core/kv groups them: %v",
 			want.GroupsError.Type, want.GroupsError.Message, groups)
 	}
-	keyword := regexp.MustCompile(`keyword argument '([^']+)'`).FindStringSubmatch(want.GroupsError.Message)
-	if keyword == nil {
-		t.Fatalf("vLLM's exception %q names no rejected keyword", want.GroupsError.Message)
-	}
-	for _, frag := range []string{"vLLM does not start", want.GroupsError.Type, "'" + keyword[1] + "'", "drop disable_hybrid_kv_cache_manager"} {
+	// vLLM 3b3ffc97 refuses with ValueError("Failed to promote local KV cache specs to one unified
+	// type.") (vllm/v1/core/kv_cache_planning.py:669-670@3b3ffc97); the Go refusal must carry the
+	// exception's type and message, say vLLM does not start the deployment, and say what to do.
+	for _, frag := range []string{"vLLM does not start", want.GroupsError.Type, want.GroupsError.Message, "drop disable_hybrid_kv_cache_manager"} {
 		if !strings.Contains(err.Error(), frag) {
 			t.Errorf("core/kv's refusal lacks %q (vLLM raised %s: %s): %v", frag, want.GroupsError.Type, want.GroupsError.Message, err)
 		}
@@ -713,7 +734,7 @@ func checkProvenance(t *testing.T, scenarioPath string, tr trace) {
 	}
 	sum := sha256.Sum256(raw)
 	p := tr.Provenance
-	vllmVersion, vllmCommit := upstream.OracleVersion, upstream.OracleCommit
+	vllmVersion, vllmCommit := upstream.OracleWheelVersion, upstream.OracleCommit
 	if p.DerivedFromSource != "" {
 		// A derived trace is evidence of the source it was read from, never of an oracle run: it
 		// must say so, and it is held to the pinned commit it was read from, not the release the
@@ -725,8 +746,8 @@ func checkProvenance(t *testing.T, scenarioPath string, tr trace) {
 	}
 	for _, c := range []struct{ field, got, want string }{
 		{"scenario_sha256", p.ScenarioSHA256, hex.EncodeToString(sum[:])},
-		// A build may carry a local version label ("0.32.0+cpu"); the release is what counts.
-		{"vllm_version", strings.SplitN(p.VLLMVersion, "+", 2)[0], vllmVersion},
+		// A recording states the version vLLM's wheel of the pinned commit states, local label included.
+		{"vllm_version", p.VLLMVersion, vllmVersion},
 		{"vllm_commit", p.VLLMCommit, vllmCommit},
 		{"mock_version", p.MockVersion, mockVersion(t)},
 	} {
@@ -759,7 +780,7 @@ func readJSON(t *testing.T, path string, v any) {
 }
 
 // TestFuzzCorpusAgainstVLLM is the seeded fuzz test (#2021 B8). BLIS_VLLM_FUZZ_DIR names a
-// directory of scenarios from oracle/gen_fuzz.py with the trace vLLM v0.32.0's Scheduler
+// directory of scenarios from oracle/gen_fuzz.py with the trace vLLM 3b3ffc97's Scheduler
 // produced for each (<name>.trace.json, oracle/run_scheduler.py in directory mode); CI
 // generates both from fixed seeds. Every scenario must match at zero mismatches; a failure
 // names the seed and the earliest divergence, and the seed is then shrunk and kept under
@@ -783,7 +804,7 @@ func TestFuzzCorpusAgainstVLLM(t *testing.T) {
 		checkProvenance(t, filepath.Join(dir, name+".json"), want)
 		if d := earliestDivergence(want, run(t, sc)); d != "" {
 			mismatches++
-			t.Errorf("%s: earliest divergence from vLLM v0.33.0: %s", name, d)
+			t.Errorf("%s: earliest divergence from vLLM 3b3ffc97: %s", name, d)
 		}
 	}
 	t.Logf("fuzz corpus: %d scenarios, %d mismatches", len(traces), mismatches)
@@ -803,12 +824,12 @@ func TestScenarioFromEnv(t *testing.T) {
 	readJSON(t, tp, &want)
 	checkProvenance(t, sp, want)
 	if d := earliestDivergence(want, run(t, sc)); d != "" {
-		t.Fatalf("earliest divergence from vLLM v0.33.0: %s", d)
+		t.Fatalf("earliest divergence from vLLM 3b3ffc97: %s", d)
 	}
 }
 
 // TestKVPoolAgainstVLLM sizes the KV pool of every scenario stating kv_available_bytes over its
-// KV cache groups (kv.PoolBytesPerBlock) and compares the block count with the one vLLM v0.32.0's
+// KV cache groups (kv.PoolBytesPerBlock) and compares the block count with the one vLLM 3b3ffc97's
 // own get_kv_cache_config_from_groups gave on the same layers and memory (the golden's kv_pool,
 // oracle/run_scheduler.py layer_groups): the widest group's bytes per block, the shared pool's
 // count. gpt-oss-120b's two groups of 18 hold twice the blocks one group of every layer would.
@@ -839,7 +860,7 @@ func TestKVPoolAgainstVLLM(t *testing.T) {
 				t.Fatal(err)
 			}
 			if got := sc.Config.KVAvailableBytes / per; got != want.KVPool.NumBlocks {
-				t.Errorf("KV pool of %d blocks (%d bytes a block), vLLM v0.32.0 sizes %d on %s",
+				t.Errorf("KV pool of %d blocks (%d bytes a block), vLLM 3b3ffc97 sizes %d on %s",
 					got, per, want.KVPool.NumBlocks, want.KVPool.Layout)
 			}
 		})
@@ -850,9 +871,9 @@ func TestKVPoolAgainstVLLM(t *testing.T) {
 	}
 }
 
-// TestKVStartupCheckAgainstVLLM holds core/kv's start-up check to vLLM v0.32.0's own on the
+// TestKVStartupCheckAgainstVLLM holds core/kv's start-up check to vLLM 3b3ffc97's own on the
 // scenarios that ask for it (kv_startup_check): the oracle runs vLLM's get_kv_cache_configs on the
-// scenario's layers and memory (vllm/v1/core/kv_cache_utils.py:2531-2690@5df63a72), whose
+// scenario's layers and memory (vllm/v1/core/kv_cache_planning.py:1355-1499@3b3ffc97), whose
 // _check_enough_kv_cache_memory refuses a pool that cannot hold one max_model_len request across
 // every group, and records the verdict, the message and the max_concurrent_batches it ran at.
 // kv.CheckEnoughKVCacheMemory must give the same verdict, and when it refuses, vLLM's numbers:
@@ -889,8 +910,8 @@ func TestKVStartupCheckAgainstVLLM(t *testing.T) {
 			lookahead := 0
 			if c.Speculative != nil {
 				lookahead = ResolveSpec(SpecOptions{Method: c.Speculative.Method,
-					NumTokens: c.Speculative.NumTokens, NextnPredictLayers: draftNextnLayers(t, c.Speculative.Draft)}).PrefillLookahead
-				o.TagDraftGroups = trailingDrafter(c.Speculative.Method)
+					NumTokens: c.Speculative.NumTokens, NextnPredictLayers: draftNextnLayers(t, c.Speculative.Draft),
+					DraftModelType: draftModelType(t, c.Speculative.Draft)}).PrefillLookahead
 			}
 			limits := kv.RequestLimits{MaxModelLen: c.MaxModelLen,
 				MaxInFlightTokens: max(want.KVPool.Startup.MaxConcurrentBatches, 1) * c.MaxNumBatchedTokens,
@@ -898,7 +919,7 @@ func TestKVStartupCheckAgainstVLLM(t *testing.T) {
 			got := kv.CheckEnoughKVCacheMemory(layers, o, c.BlockSize, limits, c.KVAvailableBytes/per, per,
 				c.KVAvailableBytes)
 			if (got != nil) != want.KVPool.Startup.Refused {
-				t.Fatalf("start-up check: %v, vLLM v0.32.0 refused %v (%s)", got, want.KVPool.Startup.Refused,
+				t.Fatalf("start-up check: %v, vLLM 3b3ffc97 refused %v (%s)", got, want.KVPool.Startup.Refused,
 					want.KVPool.Startup.Message)
 			}
 			if got == nil {
@@ -909,7 +930,7 @@ func TestKVStartupCheckAgainstVLLM(t *testing.T) {
 			// vLLM's message up to its advice, which names its CPU backend: the numbers are the check.
 			head := want.KVPool.Startup.Message[:strings.Index(want.KVPool.Startup.Message, "Try increasing")]
 			if !strings.Contains(got.Error(), head) {
-				t.Errorf("start-up refusal\n  %v\nwant vLLM v0.32.0's\n  %s", got, head)
+				t.Errorf("start-up refusal\n  %v\nwant vLLM 3b3ffc97's\n  %s", got, head)
 			}
 		})
 	}
@@ -972,7 +993,7 @@ func retentionInterval(t *testing.T, layers []kvLayerRun, raw json.RawMessage) *
 
 // newOrRefusePartialHashHits is New, except for a scenario whose prefix_match_unit puts the hash
 // block below the Mamba block: vLLM enables fine-grained partial hash hits there
-// (kv_cache_coordinator.py:694-716@4ba787ec), which blis-vllm refuses by name, so the scenario
+// (kv_cache_coordinator.py:647-669@3b3ffc97), which blis-vllm refuses by name, so the scenario
 // is skipped with the refusal asserted.
 func newOrRefusePartialHashHits(t *testing.T, unit int, cfg Config) (*Scheduler, error) {
 	t.Helper()

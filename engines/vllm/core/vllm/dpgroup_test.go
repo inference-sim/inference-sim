@@ -16,7 +16,7 @@ import (
 	"github.com/inference-sim/inference-sim/engines/vllm/internal/testgz"
 )
 
-// dpGoldenScenario and dpGoldenTrace are oracle/run_dp.py's scenario and vLLM v0.32.0's trace of
+// dpGoldenScenario and dpGoldenTrace are oracle/run_dp.py's scenario and the pinned vLLM's trace of
 // it (core/engine/testdata/golden-dp), as far as the contract path compares them.
 type dpGoldenScenario struct {
 	Config struct {
@@ -62,7 +62,7 @@ type dpGoldenTrace struct {
 
 // TestDPGroupAgainstVLLM drives every DP golden scenario through the DP group by blis-schemas'
 // engine.Engine contract (Add, Schedule, StepTime, Complete), one lockstep iteration a step, and
-// compares the routing and every rank's scheduled tokens and finishes with vLLM v0.32.0's own DP
+// compares the routing and every rank's scheduled tokens and finishes with the pinned vLLM's own DP
 // engine-core loop and internal load balancer (oracle/run_dp.py, the same goldens tier 3 checks
 // core/engine.DP against). The coordinator's publication runs every stats_interval steps, which
 // is a time interval through the contract: one step is one microsecond here.
@@ -90,7 +90,7 @@ func TestDPGroupAgainstVLLM(t *testing.T) {
 		readFile(t, filepath.Join("..", "engine", "testdata", golden, name+".json"), &want)
 		t.Run(name, func(t *testing.T) {
 			if d := dpGroupDivergence(t, sc, want); d != "" {
-				t.Errorf("earliest divergence from vLLM v0.33.0: %s", d)
+				t.Errorf("earliest divergence from vLLM %s: %s", Version, d)
 			}
 		})
 		ran++
@@ -123,7 +123,7 @@ func dpGroupDivergence(t *testing.T, sc dpGoldenScenario, want dpGoldenTrace) st
 		policy = "fcfs"
 	}
 	src := fmt.Sprintf("block_size: %d\nmax_num_seqs: %d\nmax_num_batched_tokens: %d\nmax_model_len: %d\n"+
-		"num_gpu_blocks: %d\nuse_v2_model_runner: false\nasync_scheduling: %t\npipeline_parallel_size: 1\n"+
+		"num_gpu_blocks: %d\nasync_scheduling: %t\npipeline_parallel_size: 1\n"+
 		"scheduling_policy: %s\nenable_prefix_caching: %t\ndata_parallel_size: %d\nprefill_schedule_interval: %d\n"+
 		"dp_sync_interval: %d\ndp_stats_interval_us: %d\n",
 		c.BlockSize, c.MaxNumSeqs, c.MaxNumBatchedTokens, maxLen, c.NumBlocks, c.AsyncScheduling, policy, c.EnablePrefixCaching,
@@ -264,7 +264,7 @@ func dpGroupDivergence(t *testing.T, sc dpGoldenScenario, want dpGoldenTrace) st
 // The DP group keeps every law of the engine contract (blis-schemas enginetest).
 func TestDPGroupConformance(t *testing.T) {
 	src := "block_size: 4\nmax_num_seqs: 4\nmax_num_batched_tokens: 32\nmax_model_len: 256\nnum_gpu_blocks: 80\n" +
-		"use_v2_model_runner: false\nasync_scheduling: false\npipeline_parallel_size: 1\ndata_parallel_size: 2\n"
+		"async_scheduling: false\npipeline_parallel_size: 1\ndata_parallel_size: 2\n"
 	tr := enginetest.TestEngine(t, build(t, src), arrivals(req("a", 12, 4), req("b", 20, 6), req("c", 8, 3), req("d", 30, 2)),
 		enginetest.Options{})
 	for id, f := range tr.Finished {
@@ -284,11 +284,11 @@ type tokenPricer struct{}
 func (tokenPricer) StepTime(b engine.Batch) engine.Duration { return engine.Duration(b.Tokens()) }
 
 // A lockstep iteration lasts as long as its slowest rank's forward pass: the group's all-reduce
-// makes every rank wait for it (run_busy_loop, vllm/v1/engine/core.py:2328-2405@5df63a72). It is
+// makes every rank wait for it (run_busy_loop, vllm/v1/engine/core.py:2885-2969@3b3ffc97). It is
 // the maximum over ranks, never their sum or one rank's alone.
 func TestDPGroupStepIsTheSlowestRank(t *testing.T) {
 	src := "block_size: 4\nmax_num_seqs: 4\nmax_num_batched_tokens: 64\nmax_model_len: 256\nnum_gpu_blocks: 80\n" +
-		"use_v2_model_runner: false\nasync_scheduling: false\npipeline_parallel_size: 1\ndata_parallel_size: 2\n"
+		"async_scheduling: false\npipeline_parallel_size: 1\ndata_parallel_size: 2\n"
 	var node yaml.Node
 	if err := yaml.Unmarshal([]byte(src), &node); err != nil {
 		t.Fatal(err)
@@ -323,7 +323,7 @@ func TestDPGroupStepIsTheSlowestRank(t *testing.T) {
 // contract (blis-schemas enginetest), two lockstep iterations' batches in flight.
 func TestDPGroupBatchQueueConformance(t *testing.T) {
 	src := "block_size: 4\nmax_num_seqs: 4\nmax_num_batched_tokens: 32\nmax_model_len: 256\nnum_gpu_blocks: 80\n" +
-		"use_v2_model_runner: false\nasync_scheduling: true\npipeline_parallel_size: 1\ndata_parallel_size: 2\n"
+		"async_scheduling: true\npipeline_parallel_size: 1\ndata_parallel_size: 2\n"
 	tr := enginetest.TestEngine(t, build(t, src), arrivals(req("a", 12, 4), req("b", 20, 6), req("c", 8, 3), req("d", 30, 2)),
 		enginetest.Options{})
 	if len(tr.Finished) != 4 {

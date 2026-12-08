@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright contributors to the vLLM project
-// Derived from vllm/v1/metrics/loggers.py at vLLM v0.34.0+0fda86a35419 (0fda86a35419c9c70dbfada224c838c10fbb62ad).
+// Derived from vllm/v1/metrics/loggers.py at vLLM v0.35.0+3b3ffc977c2a (3b3ffc977c2acdaebfd3b02ac61ad88584266408).
 // Also vllm/v1/core/sched/scheduler.py (make_stats) and vllm/v1/engine/core.py (step).
 
 package vllm
@@ -14,10 +14,12 @@ import (
 
 // The server time series (a simulator's --server-series-interval-s) is the vllm:* series a
 // benchmark client scrapes from /metrics, binned on the simulation clock. PrometheusStatLogger
-// .record sets or increments each of them once per engine step (loggers.py:1138-1177,
-// 1259-1275@4ba787ec), from the SchedulerStats that make_stats builds at the end of
-// update_from_output (scheduler.py:2660-2672, 3259-3309@4ba787ec) and the IterationStats of
-// that step's outputs. A step's change therefore lands at the instant its output is applied,
+// .record sets or increments each of them once per engine step (loggers.py:1152-1345@3b3ffc97),
+// from the SchedulerStats that make_stats builds at the end of update_from_output
+// (scheduler.py:3753-3809@3b3ffc97) and the IterationStats of that step's outputs.
+// vllm:num_preemptions counts SchedulerStats.num_preempted_reqs, which the scheduler counts when
+// it preempts (scheduler.py:1997, 3783@3b3ffc97; 2be71b1831), not when the request resumes; the
+// preemption counter's own rule is core/metrics'. A step's change therefore lands at the instant its output is applied,
 // its end, and core/metrics' Model records exactly that change per step: the series bins the
 // Model's own values, so its bins sum to the engine's Metrics.
 //
@@ -25,7 +27,7 @@ import (
 // value until the next: each bin carries the time-weighted mean of that step function and, as
 // <name>_last, the value set by the last step that ended in the bin or before it. Counters are
 // each bin's increments. vLLM labels each engine core's series engine="<index>"
-// (loggers.py:499-506@4ba787ec), so a data-parallel group reports one engine per rank.
+// (loggers.py:513-520@3b3ffc97), so a data-parallel group reports one engine per rank.
 
 // seriesGauges and seriesCounters are the Model series the server series bins, in
 // ServerSeriesEngine's order.
