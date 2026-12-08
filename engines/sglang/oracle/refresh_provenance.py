@@ -8,7 +8,7 @@ again and uploads the traces (artifact `oracle-traces`). This copies each fresh 
 into its golden, and only that. It refuses, and leaves the golden unchanged:
 
 - a fresh trace whose decisions differ from the golden's in any key, as oracle/compare_goldens.py
-  compares them (that needs a re-recorded golden and a golden-reviewed trailer, FID-3);
+  compares them up to value types (that needs a re-recorded golden and a golden-reviewed trailer, FID-3);
 - a fresh trace of another scenario file, or of another seed;
 - a fresh trace or golden that is not of the trace format (oracle/traces.py).
 
@@ -58,7 +58,7 @@ def main(golden_dir: str, fresh_dir: str) -> int:
             print(f"{name}: " + "; ".join(malformed))
             bad += 1
             continue
-        # As oracle/compare_goldens.py compares them: the oracle model's directory, not its checkout.
+        # As oracle/compare_goldens.py compares them, up to value types: the oracle model's directory, not its checkout.
         g = compare_goldens.checkout_neutral({k: v for k, v in golden.items() if k != "provenance"})
         n = compare_goldens.checkout_neutral({k: v for k, v in fresh.items() if k != "provenance"})
         if g != n:
