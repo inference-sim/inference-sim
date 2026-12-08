@@ -79,7 +79,8 @@ func TestAResumedRequestIsNotCountedAgain(t *testing.T) {
 }
 
 // With prefix caching off no lookup runs, so nothing is counted as a prefix-cache query
-// or hit (prefix_cache_lookup_enabled, vllm/v1/core/kv_cache_manager.py:251-264@4ba787ec),
+// or hit (prefix_cache_lookup_enabled and record_prefix_cache_stats,
+// vllm/v1/core/kv_cache_manager.py:260-262, 304-313@3b3ffc97),
 // though the prompt still is.
 func TestNoLookupNoPrefixCacheQueries(t *testing.T) {
 	m := New(nil)

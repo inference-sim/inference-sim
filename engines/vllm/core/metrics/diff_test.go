@@ -303,7 +303,7 @@ func drive(t *testing.T, sc scenario, after func(step int, m *Model)) *Model {
 			}
 			if drafts := out.SpecDecode[id]; len(drafts) > 0 {
 				// observe_draft counts the accepted drafts: the tokens sampled beyond the one
-				// the step always samples (scheduler.py:2118-2135@5df63a72).
+				// the step always samples, num_sampled_tokens_per_step (scheduler.py:2659-2686@3b3ffc97).
 				step.Drafts = append(step.Drafts, Draft{Proposed: len(drafts), Accepted: max(got-1, 0)})
 			}
 			if generated[id] == 0 {
@@ -358,7 +358,7 @@ func drive(t *testing.T, sc scenario, after func(step int, m *Model)) *Model {
 }
 
 // TestMetricsAgainstVLLM compares, for every tier-2 scenario, each sample of the exact
-// families with what vLLM v0.32.0's own PrometheusStatLogger recorded for the same steps
+// families with what vLLM 3b3ffc97's own PrometheusStatLogger recorded for the same steps
 // (testdata/golden/<name>.metrics.json, written by oracle/run_metrics.py). The target is
 // zero mismatches.
 func TestMetricsAgainstVLLM(t *testing.T) {
@@ -402,7 +402,7 @@ func TestMetricsAgainstVLLM(t *testing.T) {
 				}
 			}).Series()
 			if first != "" {
-				t.Errorf("earliest divergence from vLLM v0.33.0: %s", first)
+				t.Errorf("earliest divergence from vLLM 3b3ffc97: %s", first)
 			}
 			if steps != want.Steps {
 				t.Errorf("blis-vllm ran %d steps, vLLM %d", steps, want.Steps)
@@ -433,7 +433,7 @@ func TestMetricsAgainstVLLM(t *testing.T) {
 
 // TestMetricsFuzzCorpusAgainstVLLM runs the seeded fuzz corpus (#2021 B8) through the
 // metrics comparison: BLIS_VLLM_METRICS_FUZZ_DIR names a directory of oracle/gen_fuzz.py
-// scenarios with the series vLLM v0.32.0's logger recorded for each (<name>.metrics.json,
+// scenarios with the series vLLM 3b3ffc97's logger recorded for each (<name>.metrics.json,
 // oracle/run_metrics.py in directory mode). CI generates both from the tier-2 seeds.
 func TestMetricsFuzzCorpusAgainstVLLM(t *testing.T) {
 	dir := os.Getenv("BLIS_VLLM_METRICS_FUZZ_DIR")
@@ -484,7 +484,7 @@ func TestMetricsFuzzCorpusAgainstVLLM(t *testing.T) {
 		}
 		if first != "" {
 			mismatches++
-			t.Errorf("%s: earliest divergence from vLLM v0.33.0: %s", name, first)
+			t.Errorf("%s: earliest divergence from vLLM 3b3ffc97: %s", name, first)
 		}
 	}
 	t.Logf("metrics fuzz corpus: %d scenarios, %d samples compared, %d mismatches", len(goldens), compared, mismatches)
