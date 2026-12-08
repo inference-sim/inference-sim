@@ -1,0 +1,1178 @@
+{
+ "batches": [
+  {
+   "batch": 0,
+   "preempted": [],
+   "samples": [
+    "p0"
+   ],
+   "scheduled": {
+    "p0": 20
+   }
+  },
+  {
+   "batch": 1,
+   "preempted": [],
+   "samples": [
+    "p0"
+   ],
+   "scheduled": {
+    "p0": 1
+   }
+  },
+  {
+   "batch": 2,
+   "preempted": [],
+   "samples": [
+    "p0",
+    "p1"
+   ],
+   "scheduled": {
+    "p0": 1,
+    "p1": 12
+   }
+  },
+  {
+   "batch": 3,
+   "preempted": [],
+   "samples": [
+    "p0",
+    "p1"
+   ],
+   "scheduled": {
+    "p0": 1,
+    "p1": 1
+   }
+  },
+  {
+   "batch": 4,
+   "preempted": [],
+   "samples": [
+    "p0",
+    "p1",
+    "p2"
+   ],
+   "scheduled": {
+    "p0": 1,
+    "p1": 1,
+    "p2": 12
+   }
+  },
+  {
+   "batch": 5,
+   "preempted": [],
+   "samples": [
+    "p0",
+    "p1",
+    "p2"
+   ],
+   "scheduled": {
+    "p0": 1,
+    "p1": 1,
+    "p2": 1
+   }
+  },
+  {
+   "batch": 6,
+   "preempted": [],
+   "samples": [
+    "p0",
+    "p1",
+    "p2"
+   ],
+   "scheduled": {
+    "p0": 1,
+    "p1": 1,
+    "p2": 1
+   }
+  },
+  {
+   "batch": 7,
+   "preempted": [],
+   "samples": [
+    "p0",
+    "p1",
+    "p2"
+   ],
+   "scheduled": {
+    "p0": 1,
+    "p1": 1,
+    "p2": 1
+   }
+  },
+  {
+   "batch": 8,
+   "preempted": [],
+   "samples": [
+    "p0",
+    "p1",
+    "p2",
+    "p3"
+   ],
+   "scheduled": {
+    "p0": 1,
+    "p1": 1,
+    "p2": 1,
+    "p3": 8
+   }
+  },
+  {
+   "batch": 9,
+   "preempted": [],
+   "samples": [
+    "p0",
+    "p1",
+    "p2",
+    "p3"
+   ],
+   "scheduled": {
+    "p0": 1,
+    "p1": 1,
+    "p2": 1,
+    "p3": 1
+   }
+  },
+  {
+   "batch": 10,
+   "preempted": [],
+   "samples": [
+    "p0",
+    "p3"
+   ],
+   "scheduled": {
+    "p0": 1,
+    "p3": 1
+   }
+  },
+  {
+   "batch": 11,
+   "preempted": [],
+   "samples": [
+    "p0",
+    "p3"
+   ],
+   "scheduled": {
+    "p0": 1,
+    "p3": 1
+   }
+  },
+  {
+   "batch": 12,
+   "preempted": [],
+   "samples": [
+    "p3"
+   ],
+   "scheduled": {
+    "p3": 1
+   }
+  },
+  {
+   "batch": 13,
+   "preempted": [],
+   "samples": [],
+   "scheduled": {}
+  }
+ ],
+ "finished": {
+  "p0": {
+   "output_tokens": 12,
+   "reason": "stop",
+   "step": 11
+  },
+  "p1": {
+   "output_tokens": 8,
+   "reason": "stop",
+   "step": 9
+  },
+  "p2": {
+   "output_tokens": 6,
+   "reason": "stop",
+   "step": 9
+  },
+  "p3": {
+   "output_tokens": 5,
+   "reason": "stop",
+   "step": 12
+  }
+ },
+ "provenance": {
+  "blis_vllm_commit": "25c73e342bdda6da9cd21572779e57d26ce552db",
+  "engine": {
+   "async_scheduling": false,
+   "max_concurrent_batches": 1,
+   "pipeline_parallel_size": 1,
+   "scheduler_class": "Scheduler",
+   "use_v2_model_runner": false
+  },
+  "lockfile_sha256": "80a8e7ca785964dad798d5ac56e57434258a2baa60aa56fdd80cc8ca3e608f1a",
+  "mock_version": "gpu-mock/16+8ff2d943439c",
+  "mocks": [
+   "vllm.v1.outputs.ModelRunnerOutput",
+   "tests.v1.core.utils.create_scheduler",
+   "sampled token stream",
+   "vllm.v1.core.sched.scheduler.time",
+   "vllm.v1.metrics.stats.time",
+   "vllm.v1.engine.time",
+   "vllm.v1.outputs.DraftTokenIds",
+   "spec-decode acceptance",
+   "tests.v1.core.utils.VllmConfig",
+   "tests.v1.core.utils.SchedulerConfig",
+   "KV event publisher",
+   "tests.v1.core.utils.KVCacheConfig",
+   "tests.v1.core.utils.CacheConfig",
+   "tests.v1.core.utils.ParallelConfig",
+   "vllm.v1.executor.abstract.Executor",
+   "EngineCore construction",
+   "vllm.platforms.cpu async override",
+   "vllm.config.ParallelConfig.sync_dp_state",
+   "DP coordinator stats transport",
+   "DPLBAsyncMPClient construction",
+   "DPEngineCoreProc construction",
+   "DP wave loop (harness copy of DPEngineCoreProc.run_busy_loop)",
+   "NIXL connector scheduler config",
+   "KV-transfer parameters on a request",
+   "OffloadingConnector scheduler config",
+   "OffloadingConnector worker (OffloadingWorkerMetadata transport)",
+   "finished_req_ids iteration order (per-process hash seed)",
+   "nixl._api.nixl_agent (OBJ and UCX backends)",
+   "zmq (pyzmq, as tiering/p2p/control/zmq.py uses it)",
+   "time.monotonic",
+   "vLLM environment variables of a tiering sequence",
+   "vllm.triton_utils.importing.HAS_TRITON"
+  ],
+  "model": "facebook/opt-125m",
+  "model_revision": "27dcfa74d334bc871f3234de431e71c6eeba5dd6",
+  "oracle_inputs": {
+   "oracle/mocks.json": "48ceff83ac21f02e965c51d465a97e53c6aa45ff1427375f9158b8faaeacd962",
+   "oracle/requirements.lock": "94fc11a3d64443100a9e790415b27ce45f86847723a019ffca97f71a57759ef2",
+   "oracle/run_enginecore.py": "7abc350f34bdcaff303be32a89391a9892331d51afe4c79c09d8ff50230d31cf",
+   "oracle/run_scheduler.py": "ce77953374bdc08c7d04764cc3dec883dc71c09e8b1a99668714f011d0ec8aa0",
+   "oracle/scenarios-t3/t3-prefill-interval-2.json": "39de8443ed4acc647d9d2f1dcddb4407fc4317ae0880f34371d9de6c44597bcd"
+  },
+  "platform": "linux-x86_64",
+  "python": "3.12.16",
+  "requirements_lock_sha256": "94fc11a3d64443100a9e790415b27ce45f86847723a019ffca97f71a57759ef2",
+  "scenario_sha256": "39de8443ed4acc647d9d2f1dcddb4407fc4317ae0880f34371d9de6c44597bcd",
+  "seed": null,
+  "tier": 3,
+  "vllm_commit": "3b3ffc977c2acdaebfd3b02ac61ad88584266408",
+  "vllm_distribution": "0.35.0rc1.dev438+g3b3ffc977",
+  "vllm_version": "0.35.0rc1.dev438+g3b3ffc977"
+ },
+ "steps": [
+  {
+   "blocks": {
+    "p0": [
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ]
+    ]
+   },
+   "computed": {
+    "p0": 20
+   },
+   "finished": [],
+   "free_blocks": 114,
+   "num_running": 1,
+   "num_waiting": 0,
+   "placeholders": {
+    "p0": 0
+   },
+   "processed": true,
+   "queue_len": 0,
+   "running": [
+    "p0"
+   ],
+   "scheduled_batch": 0,
+   "step": 0
+  },
+  {
+   "blocks": {
+    "p0": [
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ]
+    ]
+   },
+   "computed": {
+    "p0": 21
+   },
+   "finished": [],
+   "free_blocks": 113,
+   "num_running": 1,
+   "num_waiting": 0,
+   "placeholders": {
+    "p0": 0
+   },
+   "processed": true,
+   "queue_len": 0,
+   "running": [
+    "p0"
+   ],
+   "scheduled_batch": 1,
+   "step": 1
+  },
+  {
+   "blocks": {
+    "p0": [
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ]
+    ],
+    "p1": [
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ]
+    ]
+   },
+   "computed": {
+    "p0": 22,
+    "p1": 12
+   },
+   "finished": [],
+   "free_blocks": 110,
+   "num_running": 2,
+   "num_waiting": 0,
+   "placeholders": {
+    "p0": 0,
+    "p1": 0
+   },
+   "processed": true,
+   "queue_len": 0,
+   "running": [
+    "p0",
+    "p1"
+   ],
+   "scheduled_batch": 2,
+   "step": 2
+  },
+  {
+   "blocks": {
+    "p0": [
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ]
+    ],
+    "p1": [
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ]
+    ]
+   },
+   "computed": {
+    "p0": 23,
+    "p1": 13
+   },
+   "finished": [],
+   "free_blocks": 109,
+   "num_running": 2,
+   "num_waiting": 1,
+   "placeholders": {
+    "p0": 0,
+    "p1": 0
+   },
+   "processed": true,
+   "queue_len": 0,
+   "running": [
+    "p0",
+    "p1"
+   ],
+   "scheduled_batch": 3,
+   "step": 3
+  },
+  {
+   "blocks": {
+    "p0": [
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ]
+    ],
+    "p1": [
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ]
+    ],
+    "p2": [
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ]
+    ]
+   },
+   "computed": {
+    "p0": 24,
+    "p1": 14,
+    "p2": 12
+   },
+   "finished": [],
+   "free_blocks": 106,
+   "num_running": 3,
+   "num_waiting": 0,
+   "placeholders": {
+    "p0": 0,
+    "p1": 0,
+    "p2": 0
+   },
+   "processed": true,
+   "queue_len": 0,
+   "running": [
+    "p0",
+    "p1",
+    "p2"
+   ],
+   "scheduled_batch": 4,
+   "step": 4
+  },
+  {
+   "blocks": {
+    "p0": [
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ]
+    ],
+    "p1": [
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ]
+    ],
+    "p2": [
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ]
+    ]
+   },
+   "computed": {
+    "p0": 25,
+    "p1": 15,
+    "p2": 13
+   },
+   "finished": [],
+   "free_blocks": 104,
+   "num_running": 3,
+   "num_waiting": 0,
+   "placeholders": {
+    "p0": 0,
+    "p1": 0,
+    "p2": 0
+   },
+   "processed": true,
+   "queue_len": 0,
+   "running": [
+    "p0",
+    "p1",
+    "p2"
+   ],
+   "scheduled_batch": 5,
+   "step": 5
+  },
+  {
+   "blocks": {
+    "p0": [
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ]
+    ],
+    "p1": [
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ]
+    ],
+    "p2": [
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ]
+    ]
+   },
+   "computed": {
+    "p0": 26,
+    "p1": 16,
+    "p2": 14
+   },
+   "finished": [],
+   "free_blocks": 104,
+   "num_running": 3,
+   "num_waiting": 0,
+   "placeholders": {
+    "p0": 0,
+    "p1": 0,
+    "p2": 0
+   },
+   "processed": true,
+   "queue_len": 0,
+   "running": [
+    "p0",
+    "p1",
+    "p2"
+   ],
+   "scheduled_batch": 6,
+   "step": 6
+  },
+  {
+   "blocks": {
+    "p0": [
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ]
+    ],
+    "p1": [
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ]
+    ],
+    "p2": [
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ]
+    ]
+   },
+   "computed": {
+    "p0": 27,
+    "p1": 17,
+    "p2": 15
+   },
+   "finished": [],
+   "free_blocks": 103,
+   "num_running": 3,
+   "num_waiting": 1,
+   "placeholders": {
+    "p0": 0,
+    "p1": 0,
+    "p2": 0
+   },
+   "processed": true,
+   "queue_len": 0,
+   "running": [
+    "p0",
+    "p1",
+    "p2"
+   ],
+   "scheduled_batch": 7,
+   "step": 7
+  },
+  {
+   "blocks": {
+    "p0": [
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ]
+    ],
+    "p1": [
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ]
+    ],
+    "p2": [
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ]
+    ],
+    "p3": [
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ]
+    ]
+   },
+   "computed": {
+    "p0": 28,
+    "p1": 18,
+    "p2": 16,
+    "p3": 8
+   },
+   "finished": [],
+   "free_blocks": 101,
+   "num_running": 4,
+   "num_waiting": 0,
+   "placeholders": {
+    "p0": 0,
+    "p1": 0,
+    "p2": 0,
+    "p3": 0
+   },
+   "processed": true,
+   "queue_len": 0,
+   "running": [
+    "p0",
+    "p1",
+    "p2",
+    "p3"
+   ],
+   "scheduled_batch": 8,
+   "step": 8
+  },
+  {
+   "blocks": {
+    "p0": [
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ]
+    ],
+    "p3": [
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ]
+    ]
+   },
+   "computed": {
+    "p0": 29,
+    "p3": 9
+   },
+   "finished": [
+    "p1",
+    "p2"
+   ],
+   "free_blocks": 108,
+   "num_running": 2,
+   "num_waiting": 0,
+   "placeholders": {
+    "p0": 0,
+    "p3": 0
+   },
+   "processed": true,
+   "queue_len": 0,
+   "running": [
+    "p0",
+    "p3"
+   ],
+   "scheduled_batch": 9,
+   "step": 9
+  },
+  {
+   "blocks": {
+    "p0": [
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ]
+    ],
+    "p3": [
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ]
+    ]
+   },
+   "computed": {
+    "p0": 30,
+    "p3": 10
+   },
+   "finished": [],
+   "free_blocks": 108,
+   "num_running": 2,
+   "num_waiting": 0,
+   "placeholders": {
+    "p0": 0,
+    "p3": 0
+   },
+   "processed": true,
+   "queue_len": 0,
+   "running": [
+    "p0",
+    "p3"
+   ],
+   "scheduled_batch": 10,
+   "step": 10
+  },
+  {
+   "blocks": {
+    "p3": [
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ]
+    ]
+   },
+   "computed": {
+    "p3": 11
+   },
+   "finished": [
+    "p0"
+   ],
+   "free_blocks": 116,
+   "num_running": 1,
+   "num_waiting": 0,
+   "placeholders": {
+    "p3": 0
+   },
+   "processed": true,
+   "queue_len": 0,
+   "running": [
+    "p3"
+   ],
+   "scheduled_batch": 11,
+   "step": 11
+  },
+  {
+   "blocks": {},
+   "computed": {},
+   "finished": [
+    "p3"
+   ],
+   "free_blocks": 119,
+   "num_running": 0,
+   "num_waiting": 0,
+   "placeholders": {},
+   "processed": true,
+   "queue_len": 0,
+   "running": [],
+   "scheduled_batch": 12,
+   "step": 12
+  },
+  {
+   "blocks": {},
+   "computed": {},
+   "finished": [],
+   "free_blocks": 119,
+   "num_running": 0,
+   "num_waiting": 0,
+   "placeholders": {},
+   "processed": true,
+   "queue_len": 0,
+   "running": [],
+   "scheduled_batch": 13,
+   "step": 13
+  }
+ ]
+}
