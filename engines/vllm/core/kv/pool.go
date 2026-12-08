@@ -180,10 +180,14 @@ func (p *Pool) New(n int) []*Block {
 }
 
 // Touch takes a reference on prefix-hit blocks, removing a free one from the free queue
-// (touch, block_pool.py:780-798@3b3ffc97).
+// (touch, block_pool.py:780-798@3b3ffc97). The null block is skipped: its count is not
+// maintained (block_pool.py:162-165, 790-791@3b3ffc97).
 func (p *Pool) Touch(bs []*Block) {
 	for _, b := range bs {
-		if b.RefCnt == 0 && !b.Null {
+		if b.Null {
+			continue
+		}
+		if b.RefCnt == 0 {
 			p.free.remove(b)
 		}
 		b.RefCnt++
@@ -211,8 +215,11 @@ func (p *Pool) Free(ordered []*Block) {
 	}
 	var first, last []*Block
 	for _, b := range ordered {
+		if b.Null { // never pooled; its count is not maintained (block_pool.py:823-824@3b3ffc97)
+			continue
+		}
 		b.RefCnt--
-		if b.RefCnt == 0 && !b.Null {
+		if b.RefCnt == 0 {
 			if b.Hash == nil || !p.caching {
 				first = append(first, b)
 			} else {
