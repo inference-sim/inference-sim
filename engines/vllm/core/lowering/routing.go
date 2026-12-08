@@ -59,9 +59,9 @@ type moeDispatch struct {
 	all2all, sp bool
 	eplb        bool
 	// agrs is use_ag_rs_all2all_kernels, the resolved backend allgather_reducescatter; agrsKnown
-	// is false where the backend is vLLM's "auto", which on a Blackwell part can choose
-	// flashinfer_nvlink_one_sided (vllm/config/parallel.py:339-347@3b3ffc97) and is not resolved
-	// here.
+	// is false only where the backend is vLLM's "auto" and the release's rules do not resolve it
+	// (autoResolved): on a Blackwell part "auto" can choose flashinfer_nvlink_one_sided
+	// (vllm/config/parallel.py:105-168@3b3ffc97).
 	agrs, agrsKnown bool
 }
 
@@ -135,7 +135,7 @@ func routingMode(g *model.Graph, c *lowerContext, stated string, d moeDispatch) 
 		if !d.agrsKnown && d.all2all && r != mode(!d.agrs) {
 			return plan.RoutingNotStated, "whether the TRT-LLM monolithic experts run turns on the all-to-all " +
 				"backend vLLM's \"auto\" chooses on this part (flashinfer_nvlink_one_sided or " +
-				"allgather_reducescatter), which is not resolved here, so no selection launch is counted"
+				"allgather_reducescatter), which this release's rules do not resolve, so no selection launch is counted"
 		}
 		if r == plan.RoutingSeparate {
 			return r, ""

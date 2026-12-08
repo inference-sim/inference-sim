@@ -70,7 +70,7 @@ func tryLower(t *testing.T, at where, s vllmsettings.Settings, graph ...*model.G
 func tryLowerOn(t *testing.T, at where, chip *hardware.Chip, s vllmsettings.Settings, graph ...*model.Graph) (*plan.Lowered, error) {
 	t.Helper()
 	nodes, perNode := 1, ""
-	if ch, err := data.Chip(at.chip); err == nil && ch.GPUsPerNode == 0 {
+	if chip != nil && chip.GPUsPerNode == 0 {
 		perNode = "  gpus_per_node: 8\n"
 	}
 	body := fmt.Sprintf("kind: Scenario\nname: l\nmodel: %s\ncoefficients: [cost-model-primitives]\n"+
