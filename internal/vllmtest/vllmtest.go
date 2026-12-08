@@ -101,5 +101,19 @@ func Engine(cfg runconfig.SimConfig, o Options) (engine.Engine, error) {
 		return nil, err
 	}
 	f := vllm.Factory{Pricer: func(engine.Spec) (vllm.Pricer, error) { return pricer{cfg.LatencyModel}, nil }}
-	return f.New(engine.Spec{Kind: vllm.Kind, UpstreamVersion: vllm.Version, Config: blk, Seed: cfg.Seed})
+	eng, err := f.New(engine.Spec{Kind: vllm.Kind, UpstreamVersion: vllm.Version, Config: blk, Seed: cfg.Seed})
+	if err != nil || cfg.Frontend == (runconfig.FrontendConfig{}) {
+		return eng, err
+	}
+	// A stated front end is given as the host gives it (cmd/engine_build.go setEngineFrontend);
+	// unstated, the engine keeps vLLM's default.
+	fe, ok := eng.(vllm.Frontender)
+	if !ok {
+		return nil, fmt.Errorf("vllmtest: engine %T does not take API-server settings", eng)
+	}
+	if err := fe.SetFrontend(vllm.Frontend{RendererNumWorkers: cfg.Frontend.RendererNumWorkers,
+		APIServerCount: cfg.Frontend.APIServerCount}); err != nil {
+		return nil, err
+	}
+	return eng, nil
 }
