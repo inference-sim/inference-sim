@@ -341,19 +341,29 @@ func (t *P2PTier) SubmitLoad(j *TransferJob) {
 
 // FinishedJobs is get_finished_jobs (:636-645): one polling sweep, then what has accumulated.
 func (t *P2PTier) FinishedJobs() []JobResult {
-	t.pollOnce()
+	t.pollOnce(false)
 	out := t.finished
 	t.finished = nil
 	return out
 }
 
-// DrainJobs is drain_jobs (:655-679): poll until no session has a load or WRITE outstanding.
-// Inside it the host ends each WRITE whose state is checked (P2PData.SetDraining).
+// DrainJobs is drain_jobs (p2p/manager.py:755-797@3b3ffc97). Every parked store fails at once
+// (_reap_unbound_stores(force=True), :777), no id stays bound to a session (:778), and each
+// session withdraws its queued stores (:780) and aborts its inbound loads (:781). Then it polls,
+// draining, until nothing is retained and no session has a load or WRITE outstanding (:783-797).
+// vLLM returns first if the tier is not ready (:774-775); every port tier is ready once built.
+// Inside the drain the host ends each WRITE whose state is checked (P2PData.SetDraining).
 func (t *P2PTier) DrainJobs() {
 	t.data.SetDraining(true)
 	defer t.data.SetDraining(false)
+	t.reapUnboundStores(true)
+	t.kvToSession.clear()
+	for _, s := range t.sessions.values() {
+		t.drainSessionStores(s, nil)
+		s.abortLoads()
+	}
 	for i := 0; ; i++ {
-		t.pollOnce()
+		t.pollOnce(true)
 		pending := t.retained.len() > 0
 		for _, s := range t.sessions.values() {
 			pending = pending || s.hasPendingWork()
@@ -364,6 +374,21 @@ func (t *P2PTier) DrainJobs() {
 		if i >= p2pDrainRounds {
 			panic("tiering: p2p drain_jobs waits on work only a peer can end; vLLM would block here")
 		}
+	}
+}
+
+// drainSessionStores is _drain_session_stores (p2p/manager.py:799-809@3b3ffc97): the session's
+// queued stores of the ids (nil is all) fail, and each P/D id that cannot resume is reaped and
+// unbound.
+func (t *P2PTier) drainSessionStores(s *p2pSession, ids []string) {
+	stores, reaped := s.drainStores(ids)
+	for _, x := range stores {
+		t.finished = append(t.finished, JobResult{ID: x.jobID, Success: x.ok})
+	}
+	now := t.now()
+	for _, id := range reaped {
+		t.reapedStores.set(id, now)
+		t.kvToSession.pop(id)
 	}
 }
 
@@ -600,9 +625,10 @@ func (t *P2PTier) reconnectWait(peer string) float64 {
 	return b.retryAt - t.now()
 }
 
-// reapUnboundStores is _reap_unbound_stores (:904-952): parked stores no fetch bound within the
-// timeout fail, and their id is remembered as reaped for the retention.
-func (t *P2PTier) reapUnboundStores() {
+// reapUnboundStores is _reap_unbound_stores (p2p/manager.py:1117-1166@3b3ffc97): parked stores no
+// fetch bound within the timeout fail, and their id is remembered as reaped for the retention;
+// force fails every parked store whatever its age (drain_jobs, :1145).
+func (t *P2PTier) reapUnboundStores(force bool) {
 	now := t.now()
 	if t.reapedStores.len() > 0 {
 		keep := now - p2pReapedIDRetentionS
@@ -618,7 +644,7 @@ func (t *P2PTier) reapUnboundStores() {
 	deadline := now - t.cfg.UnboundStoreTimeoutS
 	var expired []string
 	for _, id := range t.unboundStores.keys() {
-		if b, _ := t.unboundStores.get(id); len(b) > 0 && b[0].submittedAt <= deadline {
+		if b, _ := t.unboundStores.get(id); len(b) > 0 && (force || b[0].submittedAt <= deadline) {
 			expired = append(expired, id)
 		}
 	}
@@ -654,8 +680,10 @@ func (t *P2PTier) reapIdleSessions() {
 }
 
 // pollOnce is _poll_once (:1005-1068): accept new peers, poll every session, bind each fetched id
-// to its session (replaying its parked stores), then the reaps.
-func (t *P2PTier) pollOnce() {
+// to its session (replaying its parked stores), then the reaps. Draining (drain_jobs), a fetched id
+// is not bound: the session's queued stores for it are withdrawn instead
+// (p2p/manager.py:1265-1268@3b3ffc97).
+func (t *P2PTier) pollOnce(draining bool) {
 	t.acceptNewPeers(t.control.Poll())
 	for _, s := range t.sessions.values() {
 		r := s.poll()
@@ -667,6 +695,12 @@ func (t *P2PTier) pollOnce() {
 		}
 		for _, x := range r.stores {
 			t.finished = append(t.finished, JobResult{ID: x.jobID, Success: x.ok})
+		}
+		if draining {
+			if len(r.fetchIDs) > 0 {
+				t.drainSessionStores(s, r.fetchIDs)
+			}
+			continue
 		}
 		for _, id := range r.fetchIDs {
 			if t.reapedStores.has(id) {
@@ -687,7 +721,7 @@ func (t *P2PTier) pollOnce() {
 		}
 	}
 	t.reapDeadSessions()
-	t.reapUnboundStores()
+	t.reapUnboundStores(false)
 	t.reapIdleSessions()
 	t.pollRetained()
 }
