@@ -3,6 +3,7 @@
 import os
 import sys
 import unittest
+import unittest.mock
 import urllib.error
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -84,16 +85,7 @@ class FetchModels(unittest.TestCase):
                 return False
 
         def fake_opener(req):
-            # get_header misses unredirected headers; check both.
-            seen.append(req.get_header("Authorization") or req.get_header("Authorization", None) or req.headers.get("Authorization"))
-            # Also check unredirected header list.
-            try:
-                cand = req.get_header("Authorization")
-                if cand is None and hasattr(req, "unredirected_hdrs"):
-                    cand = req.unredirected_hdrs.get("Authorization")
-                seen[-1] = cand
-            except Exception:
-                pass
+            seen.append(req.get_header("Authorization"))
             return FakeResp()
 
         old = os.environ.get("HF_TOKEN")
@@ -113,17 +105,33 @@ class FetchModels(unittest.TestCase):
                 os.environ["HF_TOKEN"] = old
 
     def test_range_token_not_sent_on_redirect(self):
-        # A redirect to a CDN/presigned URL must not receive Authorization.
-        # _HubRedirect removes it when host != huggingface.co.
-        req = __import__("urllib.request").request.Request("https://huggingface.co/Owner/Model-1/resolve/abc/file")
-        req.add_unredirected_header("Authorization", "Bearer secret123")
-        h = fm._HubRedirect()
-        # Simulate a redirect to a CDN host.
-        new = h.redirect_request(req, None, 302, "Found", {}, "https://cdn.huggingface.co/file")
-        if new is not None:
-            self.assertIsNone(new.get_header("Authorization"))
-            # Unredirected header should also be absent or not forwarded.
-            self.assertIsNone(new.get_header("Authorization"))
+        # The token must reach huggingface.co but never a CDN/presigned redirect target.
+        seen = []
+
+        class FakeResp:
+            def read(self):
+                return b"ok"
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+        def fake_opener(req):
+            seen.append(req)
+            return FakeResp()
+
+        with unittest.mock.patch.dict(os.environ, {"HF_TOKEN": "secret123"}):
+            fm._range("Owner/Model-1", "a" * 40, "config.json", 0, 5, opener=fake_opener, sleep=lambda _: None)
+        req = seen[-1]
+        self.assertNotIn("Authorization", req.headers)  # unredirected, so urllib never copies it
+        new = fm._HubRedirect().redirect_request(req, None, 302, "Found", {}, "https://cdn-lfs.hf.co/file")
+        self.assertIsNone(new.get_header("Authorization"))
+        # _HubRedirect also strips a plain Authorization header off huggingface.co.
+        req.add_header("Authorization", "Bearer secret123")
+        new = fm._HubRedirect().redirect_request(req, None, 302, "Found", {}, "https://cdn-lfs.hf.co/file")
+        self.assertIsNone(new.get_header("Authorization"))
 
     def test_range_retries_on_transport_error(self):
         # ConnectionResetError / socket.timeout should be retried (G7).

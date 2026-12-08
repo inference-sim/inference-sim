@@ -21,6 +21,7 @@ MAX_BYTES = 8 << 20
 MAX_ATTEMPTS = 4
 BACKOFF_S = 1.0
 BACKOFF_CAP_S = 10.0
+RETRY_AFTER_CAP_S = 60.0
 
 
 class ConfigError(Exception):
@@ -140,7 +141,7 @@ def _retry_after(err: Exception):
 def http_fetcher(url, opener=None, sleep=time.sleep):
     """The bytes at url (https on huggingface.co only). HF_TOKEN, if set, is sent as a bearer token.
 
-    Retries on 429 and 5xx with exponential backoff, honouring Retry-After when the server sends it.
+    Retries on 429 and 5xx with exponential backoff, honouring Retry-After (capped at 60s) when the server sends it.
     `opener` and `sleep` are injected for tests; callers in production pass only url.
     """
     u = urllib.parse.urlsplit(url)
@@ -167,7 +168,8 @@ def http_fetcher(url, opener=None, sleep=time.sleep):
                 raise
             wait = _retry_after(e)
             if wait is not None:
-                sleep(min(wait, BACKOFF_CAP_S))
+                # Honour server Retry-After up to practical cap; larger would stall job.
+                sleep(min(wait, RETRY_AFTER_CAP_S))
             else:
                 sleep(min(delay, BACKOFF_CAP_S))
                 delay *= 2

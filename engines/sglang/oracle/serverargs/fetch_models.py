@@ -9,6 +9,11 @@ of the one shard that function opens, the 8-byte length and the JSON header, not
 shard is chosen as that function chooses it, and the file is written as the first 8 + header-length
 bytes of the shard; the function reads no further.
 
+Hugging Face fetches (snapshot_download and _range) retry on 429 and 5xx with exponential
+backoff (1s \u2192 cap 10s, 4 attempts), honouring Retry-After (seconds or HTTP-date, capped at 60s for
+practical CI limits). When HF_TOKEN is set, it is sent as "Authorization: Bearer $HF_TOKEN"
+on huggingface.co only (via unredirected header + _HubRedirect that strips it on CDN redirects).
+
 Usage: python -I oracle/serverargs/fetch_models.py <cases.json> <dir>
 """
 import http.client
@@ -26,6 +31,7 @@ TIMEOUT_S = 60
 MAX_ATTEMPTS = 4
 BACKOFF_S = 1.0
 BACKOFF_CAP_S = 10.0
+RETRY_AFTER_CAP_S = 60.0
 
 
 def _host_allowed(host):
@@ -112,7 +118,8 @@ def _range(repo: str, revision: str, name: str, start: int, end: int, opener=Non
                 raise
             wait = _retry_after(e)
             if wait is not None:
-                sleep(min(wait, BACKOFF_CAP_S))
+                # Honour server Retry-After up to practical cap; larger would stall job.
+                sleep(min(wait, RETRY_AFTER_CAP_S))
             else:
                 sleep(min(delay, BACKOFF_CAP_S))
                 delay *= 2
@@ -151,8 +158,8 @@ def _is_snapshot_retryable(err: Exception) -> bool:
                 return True
             if 400 <= sc <= 499:
                 return False
-    # Transport errors without a 4xx status are retryable.
-    return isinstance(err, (urllib.error.URLError, http.client.HTTPException))
+    # Transport errors (e.g. ConnectionResetError, socket.timeout which are OSError) without a 4xx are retryable.
+    return isinstance(err, (urllib.error.URLError, OSError, http.client.HTTPException)) and not isinstance(err, urllib.error.HTTPError)
 
 
 def _snapshot_retry_after(err: Exception):
@@ -180,7 +187,7 @@ def main(cases_path: str, out: str) -> int:
                     raise
                 wait = _snapshot_retry_after(e)
                 if wait is not None:
-                    time.sleep(min(wait, BACKOFF_CAP_S))
+                    time.sleep(min(wait, RETRY_AFTER_CAP_S))
                 else:
                     time.sleep(min(delay, BACKOFF_CAP_S))
                     delay *= 2
