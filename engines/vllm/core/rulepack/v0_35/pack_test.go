@@ -415,13 +415,14 @@ func TestEvictionPolicyKnown(t *testing.T) {
 	}
 }
 
-// TestPCPWithDataParallelismIsAccepted: v0.31.0 dropped v0.29.0's startup refusal of
-// prefill-context parallelism combined with data parallelism, so no rule may report it.
+// TestPCPWithDataParallelismIsAccepted: vLLM has no startup refusal of prefill-context
+// parallelism combined with data parallelism (vllm/config/parallel.py@3b3ffc97 names none), so no
+// rule may report it.
 func TestPCPWithDataParallelismIsAccepted(t *testing.T) {
 	p := run(t, dep(colocated(deployment.Parallelism{TP: 1, PP: 1, DP: 4, PCP: 8},
 		engineconfig.Engine{})), nil)
 	if !p.OK() || len(p.All()) != 0 {
-		t.Fatalf("DP 4 x PCP 8 should draw no finding under 0.31.0:\n%s", p.Error())
+		t.Fatalf("DP 4 x PCP 8 should draw no finding under %s:\n%s", Version, p.Error())
 	}
 }
 
@@ -443,9 +444,9 @@ func TestDCPCommBackendKnown(t *testing.T) {
 	}
 }
 
-// TestMLAPrefillBackendKnown: vLLM v0.32.0 looks attention_config.mla_prefill_backend up in
+// TestMLAPrefillBackendKnown: vLLM looks attention_config.mla_prefill_backend up in
 // MLAPrefillBackendEnum after upper-casing it, and refuses a name that is not a member
-// (vllm/config/attention.py:195-201, vllm/v1/attention/backends/mla/prefill/registry.py:22-34@3b3ffc97).
+// (vllm/config/attention.py:320-326, vllm/v1/attention/backends/mla/prefill/registry.py:22-34@3b3ffc97).
 // A plugin can make a new name a member before the flag is parsed, so a name outside the in-tree
 // members warns rather than refuses.
 func TestMLAPrefillBackendKnown(t *testing.T) {
@@ -1244,7 +1245,7 @@ func TestDataParallelLoadBalancing(t *testing.T) {
 	}
 }
 
-// The FlashInfer MoE-EP backends dispatch and combine themselves, so v0.32.0 binds
+// The FlashInfer MoE-EP backends dispatch and combine themselves, so vLLM binds
 // all2all_backend passthrough to them: it refuses any other explicit backend beside one,
 // and refuses passthrough beside any other MoE backend (vllm/config/kernel.py:224-257@3b3ffc97).
 // The default backend is rebound, not refused.
@@ -1358,7 +1359,7 @@ func TestFlashinferMegaDeepGemmNeedsDeepSeekV4(t *testing.T) {
 }
 
 // vLLM refuses EPLB without expert parallelism or with tp, pcp and dp all 1
-// (vllm/config/parallel.py:559-581@5df63a72), and num_redundant_experts without EPLB (:583-589).
+// (vllm/config/parallel.py:732-752@3b3ffc97), and num_redundant_experts without EPLB (:754-761).
 func TestEPLBNeedsExpertParallelism(t *testing.T) {
 	on := &engineconfig.EPLB{Enabled: true}
 	for _, c := range []struct {
@@ -1406,8 +1407,8 @@ func TestCUDAGraphModeIsCaseInsensitive(t *testing.T) {
 	}
 }
 
-// Qwen4Exp's QSA backend refuses what vLLM v0.33.0 refuses, by rule name, for that architecture
-// only (vllm/models/qwen4_exp/nvidia/qsa.py:188-377).
+// Qwen4Exp's QSA backend refuses what vLLM refuses, by rule name, for that architecture
+// only (vllm/models/qwen4_exp/nvidia/qsa.py:372-777@3b3ffc97).
 func TestQwen4ExpQSABackendRefusals(t *testing.T) {
 	qwen := moe224Graph()
 	qwen.Global.Architecture = "Qwen4ExpForConditionalGeneration"

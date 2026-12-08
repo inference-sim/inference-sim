@@ -252,7 +252,7 @@ func TestCompressorRingRows(t *testing.T) {
 }
 
 // A state cache is never padded by the engine, so a stated alignment on one is refused,
-// and v0.31.0 sizes its ring from the deployment's K when one is given.
+// and its ring is sized from the deployment's K when one is given.
 func TestKVCacheGroupsStateCache(t *testing.T) {
 	ring := func(align int) enginefacts.KVCacheLayer {
 		return enginefacts.KVCacheLayer{Name: "ring", Cache: model.Cache{Name: "ring", Kind: model.CacheState,
