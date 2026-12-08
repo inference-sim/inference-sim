@@ -12,6 +12,7 @@ import (
 	"slices"
 
 	"github.com/inference-sim/inference-sim/engines/vllm/core/kv"
+	"github.com/inference-sim/inference-sim/engines/vllm/core/sched"
 )
 
 // KVLayerRun is a run of a model's consecutive attention layers that build one KV cache spec,
@@ -306,6 +307,32 @@ func TagsDraftGroups(method string) bool {
 	return false
 }
 
+// ProjectsContextKV is speculative_config.speculator_config.projects_context_kv for a method:
+// true for DFlash and the speculator configs that subclass it, DSpark among them
+// (vllm/v1/worker/gpu/spec_decode/dflash/config.py:23; dspark/config.py:30, dflash2/config.py:6,
+// dspine/config.py:6, lilicorr/config.py:6, xpress/config.py:7@3b3ffc97), false for the rest
+// (speculator_config.py:70@3b3ffc97). DFly is not one (dfly/config.py:14).
+func ProjectsContextKV(method string) bool {
+	switch method {
+	case "dflash", "dflash2", "dspark", "dspine", "lilicorr", "xpress":
+		return true
+	}
+	return false
+}
+
+// DFlashManager is the DFlashSlidingWindowManager parameters a drafter's sliding-window layers take
+// (Attention.get_kv_cache_config, vllm/model_executor/layers/attention/attention.py:731-745@3b3ffc97)
+// when the method projects its context K/V: num_speculative_tokens, max_concurrent_batches as the
+// in-flight steps and num_lookahead_tokens. The zero value, SlidingWindowManager, for any other
+// method or none.
+func DFlashManager(method string, spec sched.Spec, maxConcurrentBatches int) kv.DFlashParams {
+	if !ProjectsContextKV(method) || spec.NumTokens == 0 {
+		return kv.DFlashParams{}
+	}
+	return kv.DFlashParams{On: true, NumSpeculativeTokens: spec.NumTokens, MaxInFlightSteps: max(maxConcurrentBatches, 1),
+		NumLookaheadTokens: spec.Lookahead}
+}
+
 // checkKVLayersFit is vLLM's start-up check over a model's KV cache groups (get_kv_cache_configs,
 // vllm/v1/core/kv_cache_planning.py:1426-1447@3b3ffc97, kv.CheckEnoughKVCacheMemory): a rank's pool
 // must hold one request of max_model_len tokens in every group at once, each sliding window at
@@ -314,7 +341,7 @@ func TagsDraftGroups(method string) bool {
 // vllm/config/vllm.py:589-598) and prefillLookahead num_prefill_lookahead_tokens (:644-664),
 // whose extra_retained_tokens is one less. A block without kv_layers is one full-attention group,
 // which resolve's own check covers.
-func checkKVLayersFit(c Config, blockSize, maxModelLen, inFlight, prefillLookahead int, method string) error {
+func checkKVLayersFit(c Config, blockSize, maxModelLen, inFlight, prefillLookahead int, method string, dflash kv.DFlashParams) error {
 	if len(c.KVLayers) == 0 {
 		return nil
 	}
@@ -323,7 +350,7 @@ func checkKVLayersFit(c Config, blockSize, maxModelLen, inFlight, prefillLookahe
 		return err
 	}
 	o := kv.GroupOptions{DisableHybrid: c.DisableHybridKVCacheManager != nil && *c.DisableHybridKVCacheManager,
-		TagDraftGroups: TagsDraftGroups(method)}
+		TagDraftGroups: TagsDraftGroups(method), DFlash: dflash}
 	var perBlock int64
 	if c.KVAvailableBytes > 0 {
 		if _, err = kv.PoolBytesPerBlock(layers, o, blockSize); err != nil {
@@ -348,7 +375,7 @@ func checkKVLayersFit(c Config, blockSize, maxModelLen, inFlight, prefillLookahe
 // kvCapacityOf is the KV cache size an engine core logs at start-up for this block's pool
 // (kv.KVCapacity): its num_gpu_blocks over the blocks one max_model_len request holds across the
 // KV cache groups, times max_model_len. The zero Capacity when the block states no pool size.
-func kvCapacityOf(c Config, blockSize, maxModelLen, inFlight, prefillLookahead int, method string) (kv.Capacity, error) {
+func kvCapacityOf(c Config, blockSize, maxModelLen, inFlight, prefillLookahead int, method string, dflash kv.DFlashParams) (kv.Capacity, error) {
 	if c.NumGPUBlocks <= 0 {
 		return kv.Capacity{}, nil
 	}
@@ -360,7 +387,7 @@ func kvCapacityOf(c Config, blockSize, maxModelLen, inFlight, prefillLookahead i
 		}
 	}
 	o := kv.GroupOptions{DisableHybrid: c.DisableHybridKVCacheManager != nil && *c.DisableHybridKVCacheManager,
-		TagDraftGroups: TagsDraftGroups(method)}
+		TagDraftGroups: TagsDraftGroups(method), DFlash: dflash}
 	limits := kv.RequestLimits{MaxModelLen: maxModelLen, MaxInFlightTokens: inFlight,
 		ExtraRetained: max(0, prefillLookahead-1), DCP: c.DecodeContextParallelSize}
 	cp, err := kv.KVCapacity(layers, o, blockSize, limits, int64(c.NumGPUBlocks))

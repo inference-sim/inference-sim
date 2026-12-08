@@ -51,6 +51,9 @@ type specType struct {
 	blockSize int
 	// mamba is a mamba layer's uniform-type key (MambaSpec.is_uniform_with_collection).
 	mamba mambaKey
+	// dflash is a DFlashSlidingWindowManager window's parameters: its layer config differs from a
+	// plain window's, so it is a type of its own.
+	dflash DFlashParams
 }
 
 type mambaKey struct {
@@ -79,7 +82,7 @@ func pageAt(l Layer, engine int) int {
 func typeOf(l Layer) specType {
 	switch l.Spec {
 	case LayerSlidingWindow:
-		return specType{kind: SlidingWindow, window: l.Window, blockSize: l.BlockSize}
+		return specType{kind: SlidingWindow, window: l.Window, blockSize: l.BlockSize, dflash: l.DFlash}
 	case LayerSlidingWindowMLA:
 		return specType{kind: SlidingWindowMLA, window: l.Window, replay: l.BoundedReplay, blockSize: l.BlockSize}
 	case LayerCircularBuffer:
@@ -95,7 +98,7 @@ func typeOf(l Layer) specType {
 func (t specType) group() Group {
 	return Group{Kind: t.kind, Window: t.window, BlockSize: t.blockSize, BoundedReplay: t.replay,
 		MambaCacheMode: t.mamba.mode, MambaSpeculativeBlocks: t.mamba.speculative,
-		MambaCheckpointBlocks: t.mamba.ckpt, MambaCheckpointAlignment: t.mamba.align}
+		MambaCheckpointBlocks: t.mamba.ckpt, MambaCheckpointAlignment: t.mamba.align, DFlash: t.dflash}
 }
 
 // approximateGCD is _approximate_gcd (kv_cache_planning.py:741-773@3b3ffc97): the d in

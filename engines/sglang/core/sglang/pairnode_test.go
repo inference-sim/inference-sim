@@ -176,3 +176,15 @@ func TestUnpairedTwinRefusesAnOffloadTier(t *testing.T) {
 		t.Fatal("a decode node with an offload tier has a twin")
 	}
 }
+
+// An engine built with disable_radix_cache keeps no prompt of a finished request, so it states that prefix caching is off; the
+// default engine keeps them and states it on. The estimate reads this statement to decide whether repeated prompts hit a cache,
+// so a disabled cache that stated caching on would be priced cache hits the engine never has.
+func TestAnEngineWithTheRadixCacheDisabledStatesNoPrefixCaching(t *testing.T) {
+	if !colocatedOf(t, "prefill", 16).PrefixCaching() {
+		t.Error("the default engine keeps finished prompts in its radix cache, yet states prefix caching off")
+	}
+	if colocatedOf(t, "decode", 16).PrefixCaching() { // colocatedOf disables the radix cache for "decode"
+		t.Error("an engine built with disable_radix_cache keeps no prompt, yet states prefix caching on")
+	}
+}

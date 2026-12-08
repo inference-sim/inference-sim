@@ -535,15 +535,16 @@ func resolve(c Config) (settings, error) {
 		maxLoRAs = e.MaxLoRAs
 	}
 	// The engine's block size is passed: layers of unequal pages are unified against it (kv.unifyPageSizes).
+	dflash := DFlashManager(method, spec, queue)
 	groups, err := KVGroupsWith(c.KVLayers, kv.GroupOptions{DisableHybrid: e.DisableHybridKVCacheManager != nil && *e.DisableHybridKVCacheManager,
-		TagDraftGroups: TagsDraftGroups(method), BlockSize: blockSize})
+		TagDraftGroups: TagsDraftGroups(method), BlockSize: blockSize, DFlash: dflash})
 	if err != nil {
 		return settings{}, err
 	}
-	if err := checkKVLayersFit(c, blockSize, maxLen, queue*budget, spec.PrefillLookahead, method); err != nil {
+	if err := checkKVLayersFit(c, blockSize, maxLen, queue*budget, spec.PrefillLookahead, method, dflash); err != nil {
 		return settings{}, err
 	}
-	if s.kvCapacity, err = kvCapacityOf(c, blockSize, maxLen, queue*budget, spec.PrefillLookahead, method); err != nil {
+	if s.kvCapacity, err = kvCapacityOf(c, blockSize, maxLen, queue*budget, spec.PrefillLookahead, method, dflash); err != nil {
 		return settings{}, err
 	}
 	if err := checkChunkedPrefill(c, chunked, chunkedInput{prefixCaching: prefixCaching, maxModelLen: maxLen,

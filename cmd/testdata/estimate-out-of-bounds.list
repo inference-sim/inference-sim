@@ -1,4 +1,3 @@
 # Contract cases whose reduced answer is outside contractBounds against run, each with its measured error and cause.
 # The list may only shrink: a case outside the bounds that is not listed fails its test, a listed case back inside the
 # bounds fails until its line is deleted, and internal/ratchetcheck fails a pull request that adds a line.
-readme-closed/8-clients # TTFT +40% (bound 35%): the prefill step price has a cliff near 512 tokens, and the form prices the step at the mean prompt (514 tokens, 131 ms) where the mean of the per-prompt prices is about 107 ms; pricing over the prompt distribution closes it

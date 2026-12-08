@@ -514,3 +514,54 @@ func TestTheStatedDecodeStepIsThePricersPriceAtTheStatedBatch(t *testing.T) {
 		}
 	}
 }
+
+// cliffPricer prices a step by the prompt tokens it carries: a prefill chunk costs low up to a tile and high past it (a kernel's
+// tile boundary), and the decoding requests add a fixed 2 ms.
+type cliffPricer struct{ low, high, tile float64 }
+
+func (p cliffPricer) Seconds(s StepShape) float64 {
+	v := 0.0
+	if s.NDec > 0 {
+		v = 0.002
+	}
+	switch {
+	case s.NPre == 0:
+	case s.PreTokens > p.tile:
+		v += p.high
+	default:
+		v += p.low
+	}
+	return v
+}
+
+// A prompt law straddling a price cliff costs the mean of its prices, not the price of its mean: lengths 300 and 700 average
+// 500, below a tile of 512, so the price at the mean is the cheap one, and half the prompts pay the dear one.
+func TestSolvePricesThePromptLawNotItsMean(t *testing.T) {
+	l := Load{Clients: 1, Requests: 50, PromptMean: 500, PromptSD: 200, OutputMean: 2, TokenBudget: 8192, MaxSeqs: 256,
+		AcceptLen: 1, KVTokens: math.Inf(1)}
+	p := cliffPricer{low: 0.010, high: 0.100, tile: 512}
+	atMean, err := Solve(l, p, Summary{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.PromptLaw = []float64{300, 700}
+	overLaw, err := Solve(l, p, Summary{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := 0.055; math.Abs(overLaw.TTFTMean-want) > 0.15*want {
+		t.Errorf("time to first token over the law is %.1f ms, want about the mean of the prices, %.0f ms", 1e3*overLaw.TTFTMean, 1e3*want)
+	}
+	if atMean.TTFTMean > 0.5*overLaw.TTFTMean {
+		t.Errorf("at the mean prompt the time to first token is %.1f ms, not far below the law's %.1f ms: the test's price has no cliff at the mean", 1e3*atMean.TTFTMean, 1e3*overLaw.TTFTMean)
+	}
+	// Lengths that do not vary are the mean: the law changes nothing.
+	l.PromptLaw = []float64{500, 500}
+	same, err := Solve(l, p, Summary{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if same.TTFTMean != atMean.TTFTMean {
+		t.Errorf("a law of one length answers %v, the mean alone %v", same.TTFTMean, atMean.TTFTMean)
+	}
+}

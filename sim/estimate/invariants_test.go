@@ -274,3 +274,24 @@ func TestCohortFormObeysTheLoopsOwnLaws(t *testing.T) {
 		}
 	})
 }
+
+// The draws a generated E4 failed on: a client more, from 2 to 3, on a loop whose prompts are a few tokens, whose budget holds
+// tens of them in a step and whose KV pool holds one and a half requests. The prefill queue changed from a lone prompt's rate
+// to the packed rate as the clients grew past the pool's reach, and the time to first token fell.
+func TestE4ThePackedPrefillRateIsNotEnteredByAClientMore(t *testing.T) {
+	l := Load{Clients: 2, Requests: 20, PromptMean: 17, PromptSD: 0.3 * 17, OutputMean: 363, OutputSD: 0.3 * 363,
+		TokenBudget: 512, MaxSeqs: 3, AcceptLen: 1, KVTokens: 1.5670928955078125 * (17 + 363)}
+	more := l
+	more.Clients, more.Requests = 3, 30
+	a, err := Solve(l, invPricer, Summary{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := Solve(more, invPricer, Summary{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b.State.Lambda < a.State.Lambda*(1-1e-6) || b.TTFTMean < a.TTFTMean*(1-1e-6) || b.TPOTMean < a.TPOTMean*(1-1e-6) {
+		t.Fatalf("C 2 -> 3: rate %g -> %g, TTFT %g -> %g, TPOT %g -> %g", a.State.Lambda, b.State.Lambda, a.TTFTMean, b.TTFTMean, a.TPOTMean, b.TPOTMean)
+	}
+}

@@ -38,6 +38,15 @@ type Load struct {
 	Clients              float64 // C, the closed loop's concurrency
 	Requests             float64 // requests the frame counts, at least Clients
 	PromptMean, PromptSD float64
+	// PromptLaw is the prompt law's lengths, equally likely (nil or one length: the mean alone), whose mean is PromptMean. The
+	// form prices the step a prompt's chunk rides over the law (the mean of the prices) and not at the mean prompt (the price of
+	// the mean) where the two differ (see lawFactor): a price that is not linear in the prompt, such as a kernel's tile boundary,
+	// makes the mean prompt's price the wrong one for the prompts on its far side.
+	PromptLaw []float64
+	// lawG, from Solve, is the factor on what a prompt's chunk adds to a step (its price less the decode-only step's): the mean
+	// over the law of that increment, over the increment at the mean prompt, at the decode batch the mean-priced form solved.
+	// Zero is no factor.
+	lawG float64
 	// Cached is the prompt tokens an engine holds from an earlier request (a prefix hit) on top of PromptMean, the tokens it
 	// prefills: a chunk is priced at the context of the whole prompt, which starts at the hit, and a decoding request holds
 	// the whole prompt.
@@ -201,6 +210,22 @@ func (l Load) chunk(m float64) (size, passes float64) {
 	return c, l.PromptMean / c
 }
 
+// law is the prompt law's lengths when the form may price over them, nil when it prices at the mean.
+func (l Load) law() []float64 {
+	if len(l.PromptLaw) > 1 {
+		return l.PromptLaw
+	}
+	return nil
+}
+
+// inc applies the law's factor to a step price p that carries a chunk, over base, the price of the step less its chunk.
+func (l Load) inc(price, base float64) float64 {
+	if l.lawG == 0 {
+		return price
+	}
+	return base + float64(l.lawG*(price-base))
+}
+
 // budget is the prompt tokens a step carries when m requests decode, at least one.
 func (l Load) budget(m float64) float64 {
 	if l.Budget != nil {
@@ -222,8 +247,12 @@ func (l Load) times(p Pricer, m float64) (dec, mix, c, passes float64) {
 	if l.NoMix {
 		d = StepShape{}
 	}
+	base := 0.0
+	if d.NDec > 0 {
+		base = dec
+	}
 	d.NPre, d.PreTokens, d.PreCtxSum = 1, c, float64(c*(l.PromptMean/2+l.Cached))
-	mix = p.Seconds(d)
+	mix = l.inc(p.Seconds(d), base)
 	return dec, mix, c, passes
 }
 
@@ -272,9 +301,14 @@ func (l Load) at(p Pricer, s Summary, m, kappa float64) (State, float64) {
 	if l.Ablate.NoStation {
 		bound = math.Max(l.Clients, 1)
 	}
-	var rates [packCap + 1]float64
-	for k := 1; k <= packCap; k++ {
-		rates[k] = l.promptRate(p, m, float64(k))
+	// The rate at k waiting prompts is priced when it is read: this form reads it at one prompt, at the deepest packing and at the
+	// packing the budget holds, so the other packings are not priced (a price is the same whenever it is asked).
+	var rateOf [packCap + 1]float64
+	rate := func(k int) float64 {
+		if rateOf[k] == 0 {
+			rateOf[k] = l.promptRate(p, m, float64(k))
+		}
+		return rateOf[k]
 	}
 	// The engine station holds the requests the engine has, waiting, prefilling and decoding. With
 	// k there it runs min(k, bound) of them; each takes its prefill (packed with the others
@@ -287,7 +321,7 @@ func (l Load) at(p Pricer, s Summary, m, kappa float64) (State, float64) {
 		// The station counts the requests the engine runs, not the prompts among them waiting to be
 		// prefilled; in steady state a closed loop's prompts arrive one at a time, so a prompt is
 		// prefilled at the one-prompt rate (packing waiting prompts is the start-up wave's, wave).
-		p := 1 / rates[1]
+		p := 1 / rate(1)
 		// The alignment is none for one request and half a step from two, and between them it grows
 		// with the second request's share, so the form stays continuous in the running bound.
 		// A first token is seen when the step after the one that computed it ends, as the host
@@ -315,14 +349,14 @@ func (l Load) at(p Pricer, s Summary, m, kappa float64) (State, float64) {
 	atEngine := r.lPrefill / math.Max(r.lambda, 1e-300)
 	st := State{M: mm, U: served, W: r.lDelay + r.lAdmit, Q: math.Max(r.lPrefill-mm-served, 0), Lambda: r.lambda,
 		PrefillTime: math.Max(atEngine-float64(D*ts), 0),
-		PromptSvc:   1 / math.Max(math.Max(rates[1], math.Min(r.lambda, rates[packCap])), 1e-300),
+		PromptSvc:   1 / math.Max(math.Max(rate(1), math.Min(r.lambda, rate(packCap))), 1e-300),
 		StepDec:     dec, StepMix: mix, Step: ts, Chunk: c, Passes: passes, Decodes: D, Cap: bound, Kappa: kappa, Phi: phi}
 	each := l.PromptMean
 	if l.MaxChunk >= 1 {
 		each = math.Min(each, l.MaxChunk)
 	}
 	if fit := int(math.Floor(l.budget(m)/each + 1e-9)); fit > 1 {
-		st.PathRate = rates[min(fit, packCap)]
+		st.PathRate = rate(min(fit, packCap))
 	}
 	if l.AdmissionServers > 0 {
 		st.A = math.Max(r.lAdmit/math.Max(r.lambda, 1e-300)-l.AdmissionService, 0)
@@ -346,8 +380,8 @@ func (l Load) packedStep(p Pricer, m, c, x float64, fit int, dec float64) (ts, c
 		if n == 0 {
 			return dec
 		}
-		return p.Seconds(StepShape{NDec: m, DecTokens: m * (1 + l.DraftTokens), CtxDecSum: m * ctx,
-			NPre: float64(n), PreTokens: float64(n) * c, PreCtxSum: float64(float64(n)*c) * (l.PromptMean/2 + l.Cached)})
+		return l.inc(p.Seconds(StepShape{NDec: m, DecTokens: m * (1 + l.DraftTokens), CtxDecSum: m * ctx,
+			NPre: float64(n), PreTokens: float64(n) * c, PreCtxSum: float64(float64(n)*c) * (l.PromptMean/2 + l.Cached)}), dec)
 	}
 	pmf, cum, last := fpmath.Exp(-x), 0.0, 0.0
 	for n := 0; n <= fit; n++ {
@@ -386,6 +420,54 @@ func (l Load) solve(p Pricer, s Summary, kappa float64) State {
 	return st
 }
 
+// lawGap is the share of what a prompt's chunk adds to a step by which the mean of the prices over the prompt law may differ from
+// the price at the mean prompt before the form prices over the law: below it the time to first token moves by less than that
+// share of the prefill, a thirty-fifth of the smallest bound the contract states for it (35 percent), and a price linear in the
+// prompt has no gap at all.
+const lawGap = 0.01
+
+// lawFactor is the mean over the prompt law of what a prompt's chunk steps add to the decode-only step (each length priced at the
+// chunk it takes, the steps it needs counted), over what the mean prompt's chunk adds, at decode batch m: the factor that turns the
+// price of the mean into the mean of the prices. It is zero (no factor) without a law or where the two are within lawGap. The
+// chunk's price is a function of the prompt and little of the decode batch, so one factor, read at the batch the mean-priced form
+// solves, stands for the form at every batch: pricing every length at every batch the form visits costs a kernel call a length each
+// (the start-up wave alone visits one batch a client).
+func (l Load) lawFactor(p Pricer, m float64) float64 {
+	lens := l.law()
+	if lens == nil {
+		return 0
+	}
+	ctx := l.PromptMean + l.Cached + l.OutputMean/2
+	var d StepShape
+	if !l.NoMix && l.OutputMean > 1 {
+		d = StepShape{NDec: m, DecTokens: m * (1 + l.DraftTokens), CtxDecSum: m * ctx}
+	}
+	base := 0.0
+	if d.NDec > 0 {
+		base = p.Seconds(d)
+	}
+	left := l.budget(m)
+	var over float64
+	for _, n := range lens {
+		c := math.Min(left, n)
+		if l.MaxChunk >= 1 {
+			c = math.Min(c, l.MaxChunk)
+		}
+		s := d
+		s.NPre, s.PreTokens, s.PreCtxSum = 1, c, float64(c*(n/2+l.Cached))
+		over += float64(n / c * (p.Seconds(s) - base)) // the steps the prompt takes, each adding the chunk's price
+	}
+	over /= float64(len(lens))
+	c, passes := l.chunk(m)
+	s := d
+	s.NPre, s.PreTokens, s.PreCtxSum = 1, c, float64(c*(l.PromptMean/2+l.Cached))
+	at := float64(passes * (p.Seconds(s) - base))
+	if !(at > 0) || math.Abs(over-at) <= lawGap*at {
+		return 0
+	}
+	return over / at
+}
+
 // Solve answers the load: the fluid state and, when the engine reports preemption, the
 // recompute inflation; then the start-up wave and the outputs.
 func Solve(l Load, p Pricer, s Summary) (Result, error) {
@@ -396,6 +478,10 @@ func Solve(l Load, p Pricer, s Summary) (Result, error) {
 	// or the request bound grew (a generated property test found it), so it waits for a form that
 	// keeps the order.
 	st := l.solve(p, s, 0)
+	if g := l.lawFactor(p, st.M); g != 0 { // the prompt law's price differs from the mean prompt's: solve again with it
+		l.lawG = g
+		st = l.solve(p, s, 0)
+	}
 	if nu := l.recompute(st, s); nu > 0 { // preemption recompute lengthens the step a request sees
 		st = l.solve(p, s, nu)
 	}
@@ -501,6 +587,13 @@ func (l Load) promptRate(p Pricer, m, k float64) float64 {
 		shape = StepShape{NPre: prompts, PreTokens: tokens, PreCtxSum: float64(tokens * (l.PromptMean/2 + l.Cached))}
 	}
 	step := p.Seconds(shape)
+	if l.lawG != 0 {
+		base := 0.0
+		if !l.NoMix {
+			base = p.Seconds(StepShape{NDec: m, DecTokens: m * (1 + l.DraftTokens), CtxDecSum: m * ctx})
+		}
+		step = l.inc(step, base)
+	}
 	return tokens / l.PromptMean / step
 }
 
@@ -543,15 +636,19 @@ func (l Load) wave(p Pricer, st State) ([]float64, float64) {
 	at := func() float64 { return l.PreEngine + cum + l.TokenHost }
 	whole := min(n, int(math.Floor(admit+1e-9)))
 	capT := 0.0
+	lag := float64(float64(l.hostLag()*st.Step) * math.Min(float64(n-1), 1)) // the token is seen a step later when there is company (prefillOf)
 	for j := 1; j <= whole; j++ {
 		advance(float64(j-1), float64(j))
-		out[j-1] = at() + float64(float64(l.hostLag()*st.Step)*math.Min(float64(n-1), 1)) // the token is seen a step later when there is company (prefillOf)
+		out[j-1] = at() + lag
 		capT = out[j-1]
 	}
 	if whole < n {
 		if f := admit - float64(whole); f > 1e-9 { // the last admitted client, a part of one, exactly at the bound
 			advance(float64(whole), admit)
-			capT = at()
+			// Its token is seen a step later too, as the admitted clients' are: without the step the part of a client past the
+			// bound (a bound a hair under the clients) would see its first token before the client whose slot it took, and a
+			// client more would lower the mean time to first token (E4).
+			capT = at() + lag
 		}
 		// Clients past the bound wait for a slot at the steady completion rate.
 		for j := whole + 1; j <= n; j++ {
