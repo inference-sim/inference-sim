@@ -6,9 +6,9 @@
   "commit": "3b3ffc977c2acdaebfd3b02ac61ad88584266408"
  },
  "counts": {
-  "modelled": 80,
+  "modelled": 81,
   "out_of_scope": 43,
-  "refused": 340
+  "refused": 339
  },
  "items": [
   {
@@ -527,9 +527,14 @@
    "name": "DFlashSlidingWindowManager",
    "site": "vllm/v1/core/single_type_kv_cache_manager.py:1346",
    "extends": "SlidingWindowManager",
-   "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2646",
-   "why": "ported for a dspark drafter's sliding window (core/kv/dflash.go, vLLM's own DFlashSlidingWindowManager test cases in core/kv/dflash_test.go); not marked modelled because no oracle scenario can drive it: oracle/run_scheduler.py layer_specs builds every sliding_window run under SlidingWindowManager, and the selection by projects_context_kv (vllm/model_executor/layers/attention/attention.py:731-745@3b3ffc97) needs a runner change and a CI recording; dflash itself is refused"
+   "status": "modelled",
+   "evidence": [
+    "oracle/scenarios/spec-dspark-draft-swa-chunked.json",
+    "oracle/scenarios/spec-dspark-draft-swa-prefix.json",
+    "oracle/scenarios/spec-dspark-draft-swa-pressure.json",
+    "core/sched/testdata/golden"
+   ],
+   "why": "a DSpark drafter's sliding-window layer (Ergo-dspark, scaled) is built under vLLM's own choice of manager (oracle/run_scheduler.py layer_specs, as attention.py:731-745@3b3ffc97 picks it); core/kv/dflash.go replays the three goldens, which the plain SlidingWindowManager does not; dflash itself is refused"
   },
   {
    "id": "kv_cache_manager:CircularBufferManager",
@@ -1207,7 +1212,6 @@
     "oracle/scenarios-fid5/cpu-pinned-chunks-block-a-store.json",
     "oracle/scenarios-fid5/cpu-reset-in-the-middle-of-a-request.json",
     "oracle/scenarios-fid5/cpu-store-fails-then-retries.json",
-    "oracle/scenarios-fid5/cpu-touch-and-out-of-order-positions.json",
     "core/connector/offloading/fid5_test.go"
    ],
    "recorded": [
@@ -1245,8 +1249,7 @@
     "core/connector/offloading/testdata/golden-fid5/direct-cpu-pending-lookups-and-schedule-ends.fid5.json",
     "core/connector/offloading/testdata/golden-fid5/direct-cpu-pinned-chunks-block-a-store.fid5.json",
     "core/connector/offloading/testdata/golden-fid5/direct-cpu-reset-in-the-middle-of-a-request.fid5.json",
-    "core/connector/offloading/testdata/golden-fid5/direct-cpu-store-fails-then-retries.fid5.json",
-    "core/connector/offloading/testdata/golden-fid5/direct-cpu-touch-and-out-of-order-positions.fid5.json"
+    "core/connector/offloading/testdata/golden-fid5/direct-cpu-store-fails-then-retries.fid5.json"
    ],
    "why": "core/connector/offloading's cpuManager answers every recorded and direct call at the manager interface as vLLM v0.33.0's CPUOffloadingManager does (FID-5)"
   },
@@ -1274,7 +1277,6 @@
     "oracle/scenarios-fid5/cpu-pinned-chunks-block-a-store.json",
     "oracle/scenarios-fid5/cpu-reset-in-the-middle-of-a-request.json",
     "oracle/scenarios-fid5/cpu-store-fails-then-retries.json",
-    "oracle/scenarios-fid5/cpu-touch-and-out-of-order-positions.json",
     "core/connector/offloading/fid5_test.go"
    ],
    "recorded": [
@@ -1315,8 +1317,7 @@
     "core/connector/offloading/testdata/golden-fid5/direct-cpu-pending-lookups-and-schedule-ends.fid5.json",
     "core/connector/offloading/testdata/golden-fid5/direct-cpu-pinned-chunks-block-a-store.fid5.json",
     "core/connector/offloading/testdata/golden-fid5/direct-cpu-reset-in-the-middle-of-a-request.fid5.json",
-    "core/connector/offloading/testdata/golden-fid5/direct-cpu-store-fails-then-retries.fid5.json",
-    "core/connector/offloading/testdata/golden-fid5/direct-cpu-touch-and-out-of-order-positions.fid5.json"
+    "core/connector/offloading/testdata/golden-fid5/direct-cpu-store-fails-then-retries.fid5.json"
    ],
    "why": "the CPU spec's block, chunk and byte sizing and config_info, replayed against the recorded and direct traces (FID-5)"
   },
@@ -1327,13 +1328,11 @@
    "site": "vllm/v1/kv_offload/cpu/policies/base.py:65",
    "status": "modelled",
    "evidence": [
-    "oracle/scenarios-fid5/lru-policy-alone.json",
     "oracle/scenarios-fid5/cpu-evicts-around-the-protected-offer.json",
     "oracle/scenarios-fid5/cpu-pending-lookups-and-schedule-ends.json",
     "oracle/scenarios-fid5/cpu-pinned-chunks-block-a-store.json",
     "oracle/scenarios-fid5/cpu-reset-in-the-middle-of-a-request.json",
     "oracle/scenarios-fid5/cpu-store-fails-then-retries.json",
-    "oracle/scenarios-fid5/cpu-touch-and-out-of-order-positions.json",
     "core/connector/offloading/fid5_test.go"
    ],
    "recorded": [
@@ -1367,13 +1366,11 @@
     "core/connector/offloading/testdata/golden-fid5/recorded-offloading-preempt-flush.fid5.json"
    ],
    "direct": [
-    "core/connector/offloading/testdata/golden-fid5/direct-lru-policy-alone.fid5.json",
     "core/connector/offloading/testdata/golden-fid5/direct-cpu-evicts-around-the-protected-offer.fid5.json",
     "core/connector/offloading/testdata/golden-fid5/direct-cpu-pending-lookups-and-schedule-ends.fid5.json",
     "core/connector/offloading/testdata/golden-fid5/direct-cpu-pinned-chunks-block-a-store.fid5.json",
     "core/connector/offloading/testdata/golden-fid5/direct-cpu-reset-in-the-middle-of-a-request.fid5.json",
-    "core/connector/offloading/testdata/golden-fid5/direct-cpu-store-fails-then-retries.fid5.json",
-    "core/connector/offloading/testdata/golden-fid5/direct-cpu-touch-and-out-of-order-positions.fid5.json"
+    "core/connector/offloading/testdata/golden-fid5/direct-cpu-store-fails-then-retries.fid5.json"
    ],
    "why": "the request-ranked LRUCachePolicy, replayed call by call against the recorded and direct traces (FID-5)"
   },
