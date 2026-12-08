@@ -158,3 +158,57 @@ func TestAPointWithoutAnEstimateEntersAtZeroAndBlocksNothing(t *testing.T) {
 		t.Fatalf("order %v", got)
 	}
 }
+
+// The band is a property of the set of points: permuting them permutes the entry widths and the membership with them.
+func TestBandDoesNotDependOnPointOrder(t *testing.T) {
+	rapid.Check(t, func(t *rapid.T) {
+		_, pts, tau := genCase(t)
+		idx := rapid.SliceOfNDistinct(rapid.IntRange(0, len(pts)-1), len(pts), len(pts), func(i int) int { return i }).Draw(t, "idx")
+		perm := make([]Point, len(pts))
+		for newPos, old := range idx {
+			perm[newPos] = pts[old]
+		}
+		a, b := Entry(pts, tau), Entry(perm, tau)
+		for newPos, old := range idx {
+			if a[old] != b[newPos] {
+				t.Fatalf("point %d has entry %v, moved to %d it has %v", old, a[old], newPos, b[newPos])
+			}
+		}
+	})
+}
+
+// Entry agrees with the definition at every width: x is in the band of width lambda exactly when lambda reaches its entry.
+func TestEntryIsTheLeastWidthOfTheDefinition(t *testing.T) {
+	rapid.Check(t, func(t *rapid.T) {
+		_, pts, tau := genCase(t)
+		entry := Entry(pts, tau)
+		for _, lam := range []float64{0, 0.25, 0.5, 1, 2} {
+			in := InBand(pts, tau, lam)
+			for i := range pts {
+				if in[i] != (entry[i] <= lam) {
+					t.Fatalf("point %d: InBand(%v)=%v but entry=%v", i, lam, in[i], entry[i])
+				}
+			}
+		}
+	})
+}
+
+// Larger error bounds never leave a point out of a band it was in: the band only widens as the bounds grow.
+func TestLargerErrorBoundsOnlyWidenTheBand(t *testing.T) {
+	rapid.Check(t, func(t *rapid.T) {
+		_, pts, tau := genCase(t)
+		big := make([]Point, len(pts))
+		for i, p := range pts {
+			big[i] = p
+			for k := 0; k < 3; k++ {
+				big[i].Eps[k] += rapid.Float64Range(0, 0.3).Draw(t, "d")
+			}
+		}
+		a, b := InBand(pts, tau, 1), InBand(big, tau, 1)
+		for i := range a {
+			if a[i] && !b[i] {
+				t.Fatalf("point %d left the band when the bounds grew", i)
+			}
+		}
+	})
+}

@@ -131,14 +131,15 @@ var inProcessEvaluation bool
 // against them. A refusal of the data is the error, as it is at the command line.
 func OpenSession(ctx context.Context, o SessionOptions) (*Session, error) {
 	s := &Session{opts: o}
-	if o.Defaults != nil {
-		SetBundledDefaults(o.Defaults)
-	}
-	if o.Stack != nil {
-		SetBundledStack(o.Stack)
-	}
 	s.args = dataArgs(o.Data)
 	_, _, err := s.call(ctx, func() error {
+		// The build's pins are package state the evaluations read: they are set in the turn, not beside it.
+		if o.Defaults != nil {
+			SetBundledDefaults(o.Defaults)
+		}
+		if o.Stack != nil {
+			SetBundledStack(o.Stack)
+		}
 		resetEvaluationState()
 		catalogPath, registryPath = o.Data.Catalog, o.Data.Registry
 		catalogOverlays, registryOverlays = o.Data.CatalogOverlays, o.Data.RegistryOverlays
@@ -157,8 +158,13 @@ func OpenSession(ctx context.Context, o SessionOptions) (*Session, error) {
 	return s, nil
 }
 
-// Close releases the Session's data. A Session is not used after it.
-func (s *Session) Close() { s.base = nil }
+// Close releases the Session's data. A Session is not used after it. It takes the evaluation's turn, so it waits for an
+// evaluation that is running and no evaluation reads the data as it is released.
+func (s *Session) Close() {
+	evaluationTurn <- struct{}{}
+	s.base = nil
+	<-evaluationTurn
+}
 
 // dataArgs are the data options as the options that state them.
 func dataArgs(d DataOptions) []string {
@@ -182,9 +188,6 @@ func dataArgs(d DataOptions) []string {
 // refuses returns a *Refusal; a malformed option returns the error the command line prints for it.
 // ctx bounds the wait for the evaluation's turn: an evaluation that has started runs to its end.
 func (s *Session) Evaluate(ctx context.Context, req EvalRequest) (*Evaluation, error) {
-	if s.base == nil {
-		return nil, errors.New("the Session is closed")
-	}
 	switch req.Verb {
 	case VerbEstimate, VerbRun, VerbReplay:
 	default:
@@ -192,6 +195,9 @@ func (s *Session) Evaluate(ctx context.Context, req EvalRequest) (*Evaluation, e
 	}
 	var stdout, stderr bytes.Buffer
 	log, _, err := s.call(ctx, func() error {
+		if s.base == nil { // read in the turn: Close releases the data in it
+			return errors.New("the Session is closed")
+		}
 		resetEvaluationState()
 		openedData, openedFor = s.base.Fork(), s.key
 		if s.opts.HoldGC {
