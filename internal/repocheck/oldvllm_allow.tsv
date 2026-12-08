@@ -10,3 +10,8 @@ engines/vllm/tools/citations/recite.py	2276-2297@5df63a72	doc example of the cit
 engines/vllm/tools/surface/test_gen_surface.py	5df63a72	test fixtures
 engines/vllm/tools/surface/test_gen_surface.py	4ba787ec	test fixtures
 engines/vllm/vllmengine/resolved_test.go	block_size resolves from the oracle's table as recorded at v0.33.0	the test compares with figures recorded under the v0.33.0 block-size table (kernelmodel.ReadBlockSizeTableAsRecorded, #2678); a comparison with recorded runs, not the modelled release
+substrate/tools/release/relaxations.go	Path: "rules/v0_31/"	release plan §3.3's relaxation for blis-vllm's former rules/v0_31 directory, a release-history record, not modelled vLLM
+substrate/tools/release/release_test.go	"rules/v0_29/", "rules/v0_31/"	pins relaxations.go's plan §3.3 list (TestRelaxationsMatchThePlan)
+substrate/contracts/spec/routertable/bound_evidence_test.go	EngineVersion: "0.32.0", Fabric: "ib-400g", Shape: "2P3D"	a point inside the regime catalog/routers measured at engine_version 0.32.0; a comparison with recorded runs
+substrate/load/router_bound_test.go	EngineVersion: "0.32.0", Fabric: "ib-400g", Shape: "2P3D"	a point inside the regime catalog/routers measured at engine_version 0.32.0; a comparison with recorded runs
+substrate/load/router_build_test.go	EngineVersion: "0.32.0", Fabric: "ib-400g", Shape: "2P3D"	a point inside the regime catalog/routers measured at engine_version 0.32.0; a comparison with recorded runs
