@@ -3,6 +3,9 @@
 package lowering
 
 import (
+	"encoding/json"
+	"fmt"
+	"os"
 	"reflect"
 	"strings"
 	"testing"
@@ -159,4 +162,78 @@ func hasNote(l *plan.Lowered, name string) bool {
 		}
 	}
 	return false
+}
+
+// ergoMegaMoETable is the build pr-71223 MegaMoE table oracle/ergomoe/oracle_pr71223.py records on CI
+// (oracle-traces-vllm.yml with overlay 71223).
+const ergoMegaMoETable = "../../oracle/ergomoe/ergomoe-pr71223.json"
+
+// The lowering's answer under build pr-71223 is vLLM's own, case by case: where ErgoMegaMoE.__init__
+// raises, the lowering refuses with its message; where it builds, the lowering accepts with separate
+// routing and states the sequence-parallel residual exactly where use_sequence_parallel is true.
+func TestErgoMegaMoEIsTheOraclesUnderBuildPR71223(t *testing.T) {
+	raw, err := os.ReadFile(ergoMegaMoETable)
+	if os.IsNotExist(err) {
+		t.Skipf("%s is not recorded yet (dispatch oracle-traces-vllm.yml with overlay 71223)", ergoMegaMoETable)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	var o struct {
+		Provenance struct {
+			Build string `json:"build"`
+		} `json:"provenance"`
+		Cases []struct {
+			Checkpoint       string `json:"checkpoint"`
+			Catalog          string `json:"catalog"`
+			TP               int    `json:"tp"`
+			DP               int    `json:"dp"`
+			EP               bool   `json:"enable_expert_parallel"`
+			Capability       string `json:"capability"`
+			SequenceParallel *bool  `json:"sequence_parallel"`
+			Raised           *struct {
+				Message string `json:"message"`
+			} `json:"raised"`
+		} `json:"cases"`
+	}
+	if err := json.Unmarshal(raw, &o); err != nil {
+		t.Fatal(err)
+	}
+	if o.Provenance.Build != engineconfig.BuildMegaMoESP || len(o.Cases) == 0 {
+		t.Fatalf("%s: build %q with %d cases, want %s with some", ergoMegaMoETable, o.Provenance.Build, len(o.Cases), engineconfig.BuildMegaMoESP)
+	}
+	chips := map[string]string{"10.0": "gb200-nvl72", "9.0": "h200"}
+	for _, c := range o.Cases {
+		name := fmt.Sprintf("%s tp%d dp%d ep=%t sm%s", c.Checkpoint, c.TP, c.DP, c.EP, c.Capability)
+		t.Run(name, func(t *testing.T) {
+			chip, ok := chips[c.Capability]
+			if !ok {
+				t.Fatalf("no catalog chip for capability %s", c.Capability)
+			}
+			par := fmt.Sprintf("tp: %d, pp: 1, dp: %d", c.TP, c.DP)
+			if c.EP {
+				par += ", enable_expert_parallel: true"
+			}
+			s := vllmsettings.Settings{}
+			if c.Checkpoint == "ergo-bf16+online-mxfp8" {
+				s.Quantization, s.QuantizationConfigMoE = "online", "mxfp8"
+			}
+			l, err := tryLower(t, where{c.Catalog, chip, par}, megaBuild(s))
+			if c.Raised != nil {
+				if err == nil || !strings.Contains(err.Error(), c.Raised.Message) {
+					t.Fatalf("vLLM raises %q; the lowering: %v", c.Raised.Message, err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("vLLM builds ErgoMegaMoE; the lowering refuses: %v", err)
+			}
+			if l.Plan.MoE.Routing != plan.RoutingSeparate {
+				t.Errorf("routing %q, want separate", l.Plan.MoE.Routing)
+			}
+			if c.SequenceParallel == nil || l.Plan.Collectives.SequenceParallelModel != *c.SequenceParallel {
+				t.Errorf("sequence-parallel residual %t, vLLM's use_sequence_parallel %v", l.Plan.Collectives.SequenceParallelModel, c.SequenceParallel)
+			}
+		})
+	}
 }
