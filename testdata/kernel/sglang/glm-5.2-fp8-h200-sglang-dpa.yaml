@@ -1,0 +1,27 @@
+kind: Scenario
+name: glm-5.2-fp8-h200-sglang-dpa
+engine:
+  kind: sglang
+model: glm-5.2-fp8
+coefficients: [cost-model-primitives, cost-model-collectives, cost-model-host-overheads, cost-model-attention, cost-model-recurrent, cost-model-memory, cost-model-fabric]
+cluster:
+  hardware: h200
+  nodes: 1
+  gpus_per_node: 8
+---
+kind: Deployment
+name: glm-5.2-fp8-h200-sglang-dpa
+pools:
+  - role: colocated
+    nodes: 1
+    parallel:
+      tp: 1
+      pp: 1
+      dp: 8
+      enable_expert_parallel: false
+    engine:
+      chunked_prefill_size: 1024
+      max_prefill_tokens: 16384
+      page_size: 64
+      schedule_policy: "fcfs"
+      context_length: 32768

@@ -281,8 +281,10 @@ def test_a_model_scoped_entry_never_shadows_a_part_wide_one():
     for i, (setname, name, body) in enumerate(ENTRIES):
         scope = body.get("scope") or {}
         for hw in scope.get("hardware", []):
-            if "model" in scope:
-                scoped.append((setname, name, hw, scope["model"], i))
+            # A tokenizer-scoped entry is scoped to the checkpoints that ship that tokenizer, as narrow a claim
+            # as a model scope (coefficient.Scope.Tokenizer).
+            if "model" in scope or "tokenizer" in scope:
+                scoped.append((setname, name, hw, scope.get("model") or scope["tokenizer"], i))
             else:
                 partwide.setdefault((name, hw), []).append((setname, i))
     clashes = [s[:4] for s in scoped
@@ -304,7 +306,7 @@ def test_every_name_resolves_to_one_entry_per_part_model_and_method():
     clashes = []
     for setname, name, body in ENTRIES:
         scope = body.get("scope") or {}
-        models = scope.get("model") or [None]
+        models = scope.get("model") or [("tokenizer", t) for t in scope.get("tokenizer") or []] or [None]
         # An engine's lookup finds the entries that list its CodeID, so an entry for one engine's code
         # does not clash with one for the other's (code_ids; M3.2 Table W row 6).
         for eng in _engines_of(body):
@@ -658,7 +660,7 @@ def test_hardware_independent_sets_cover_every_catalog_part():
         if setname not in ("cost-model-host-overheads.yaml", "cost-model-memory.yaml"):
             continue
         scope = body.get("scope") or {}
-        models = tuple(scope.get("model") or ())
+        models = tuple(scope.get("model") or ()) + tuple("tokenizer:" + t for t in scope.get("tokenizer") or ())
         # `host_*` in cost-model-host-overheads only. `host_link_bandwidth` lives in
         # cost-model-primitives and is a genuinely PER-PART figure -- NVIDIA's descriptor
         # states a different PCIe or NVLink-C2C rate per platform -- so it is scoped to
@@ -1045,7 +1047,8 @@ def test_the_h100_host_link_is_the_cpu_tier_fit_not_a_second_number():
 # states CUDA_LAUNCH_BLOCKING=1, calibrated on one deployment and not held out. It stands in for a general
 # per-launch blocking rate that one deployment cannot identify (it also carries that run's eager dispatch cost);
 # a second deployment that states the variable lowers this back.
-MAX_SINGLE_MODEL_ENTRIES = 75
+# Lowered by one, 76 -> 75: gpt-oss-120b's frontend tokenizer rate is keyed by its tokenizer, not its model.
+MAX_SINGLE_MODEL_ENTRIES = 72
 
 
 def single_model_entries(entries):
@@ -1109,6 +1112,8 @@ FITTED = [(s, n, b) for s, n, b in ENTRIES if b.get("method") in ("measured", "c
 # of measured NCCL sweep statistics, like the ~895 collective entries beside them. A collective has
 # no fit_range to state (the dimensions are tokens, requests and context_tokens; a collective's are
 # message bytes and ranks), and the collective writers do not write measures or ci95 yet.
+# Raised by one (1028 to 1029 fitted entries): vLLM's admission delay, a calibrated entry that states measures, fit_range
+# and ci95 (it replaces an assumed 40 ms), so the three counts below do not move.
 # Raised by one (1027 to 1028 fitted entries): host_launch_blocking_per_kernel for Kimi-K3 on h200, a calibrated entry
 # that states measures, fit_range and ci95, so the three counts below do not move.
 # Raised by one (1026 to 1027 fitted entries): SGLang's admission delay on B200, a calibrated entry that states
@@ -1122,7 +1127,7 @@ def test_fitted_entries_without_an_evidence_record_only_go_down(field):
     assert len(missing) <= MAX_FITTED_WITHOUT[field], (
         f"{len(missing)} measured or calibrated entries state no {field}, above the "
         f"{MAX_FITTED_WITHOUT[field]} committed. A new fitted entry records {field}.")
-    assert len(FITTED) == 1028, f"{len(FITTED)} fitted entries; update the ratchets with it"
+    assert len(FITTED) == 1029, f"{len(FITTED)} fitted entries; update the ratchets with it"
 
 
 def fitted_without(field, entries):
@@ -1138,3 +1143,64 @@ def test_the_evidence_ratchet_counts_a_new_fitted_entry_with_no_record():
         assert len(fitted_without(field, ENTRIES)) == committed, (
             f"the committed count of fitted entries without {field} differs from the ratchet: "
             f"lower MAX_FITTED_WITHOUT[{field!r}] to match")
+
+
+# --------------------------------------------------------------------------------------
+# A fitted entry's scope is the parts its fit data covers (VAL-10)
+# --------------------------------------------------------------------------------------
+
+def parts_its_fit_recorded(body: dict) -> set[str] | None:
+    """The chips of the residual points the fit script named in `measures.harness` records, or None
+    when the entry names no script, or its script records no chip per point."""
+    import importlib.util
+    m = re.search(r"scripts/(fit_\w+)\.py", (body.get("measures") or {}).get("harness", ""))
+    if not m:
+        return None
+    path = REPO / "scripts" / f"{m.group(1)}.py"
+    spec = importlib.util.spec_from_file_location(m.group(1), path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    rows = getattr(mod, "RESIDUALS", None)
+    if not rows:
+        return None
+    known = {p.stem for p in (CATALOG / "hardware").glob("*.yaml")}
+    chips = {f for row in rows.values() for f in row if isinstance(f, str) and f in known}
+    return chips or None
+
+
+def scope_beyond_fit_data(body: dict) -> set[str]:
+    """The parts a measured or calibrated entry claims that its fit data does not cover."""
+    if body.get("method") not in ("measured", "calibrated"):
+        return set()
+    covered = parts_its_fit_recorded(body)
+    if covered is None:
+        return set()
+    return set((body.get("scope") or {}).get("hardware", [])) - covered
+
+
+def test_a_calibrated_entry_is_scoped_to_the_parts_its_fit_data_covers():
+    """A calibrated value never measured on a part must not be reported as calibrated there.
+
+    The vLLM host_admission_per_request was once one calibrated entry over ten parts and both
+    host CPU architectures, from residuals on four x86 parts (B200, B300, H100, H200); the
+    other six parts and Grace read as measured in provenance (X12). Where the fit script records
+    a chip per point, the entry's scope may not list a part it has no point on."""
+    checked = 0
+    for setname, name, body in ENTRIES:
+        if parts_its_fit_recorded(body) is None or body.get("method") not in ("measured", "calibrated"):
+            continue
+        checked += 1
+        assert not scope_beyond_fit_data(body), (
+            f"{setname}: {name} ({body['method']}) is scoped to {sorted(scope_beyond_fit_data(body))}, "
+            f"parts its fit script records no point on; scope the {body['method']} entry to the fitted "
+            f"parts and give the rest a transferred or assumed entry")
+    assert checked >= 1, "no entry names a fit script that records a chip per point; the check is vacuous"
+
+
+def test_the_check_flags_the_broad_vllm_admission_entry_it_was_written_for():
+    old = {"method": "calibrated",
+           "measures": {"harness": "median of the residuals (scripts/fit_host_admission.py)"},
+           "scope": {"hardware": ["a100-80", "a100-sxm", "b200", "b300", "gb200-nvl72", "gb300", "h100",
+                                  "h200", "l40s", "rtx6000pro-server"], "host_cpu": ["x86", "grace"]}}
+    assert scope_beyond_fit_data(old) == {"a100-80", "a100-sxm", "gb200-nvl72", "gb300", "l40s",
+                                          "rtx6000pro-server"}

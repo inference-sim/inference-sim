@@ -95,3 +95,44 @@ func TestACollectiveThePlanDoesNotStateIsRefused(t *testing.T) {
 		}
 	}
 }
+
+// A collective the engine adds to a layer kind (Plan.Collectives.Added) is priced: adding one moves the
+// step price, a larger message moves it further, and it is priced only for the section it names (a
+// section the graph has no layer kind for is refused, not dropped). The op is the one the engine states.
+func TestACollectiveTheEngineAddsToALayerKindIsPriced(t *testing.T) {
+	in := collectiveRunsCase(t)
+	section := ""
+	for _, r := range in.Lowered.Plan.Collectives.Runs {
+		if strings.HasPrefix(r.Section, "layer:") {
+			section = r.Section
+			break
+		}
+	}
+	if section == "" {
+		t.Fatal("the fixture states no layer section")
+	}
+	with := func(c ...plan.AddedCollective) Inputs {
+		l := cloneLowered(*in.Lowered)
+		l.Plan.Collectives.Added = c
+		out := in
+		out.Lowered = &l
+		return out
+	}
+	base := prices(t, in)
+	small := prices(t, with(plan.AddedCollective{Section: section, Op: "AllReduce", BytesPerToken: 8}))
+	large := prices(t, with(plan.AddedCollective{Section: section, Op: "AllReduce", BytesPerToken: 1 << 20}))
+	gather := prices(t, with(plan.AddedCollective{Section: section, Op: "AllGather", BytesPerToken: 1 << 20}))
+	if small == base {
+		t.Error("an added all-reduce moves no price")
+	}
+	if large == small {
+		t.Error("the added collective's bytes a token move no price")
+	}
+	if gather == large {
+		t.Error("the added collective's op moves no price")
+	}
+	if _, err := New(with(plan.AddedCollective{Section: "layer:no_such_kind", Op: "AllReduce", BytesPerToken: 8})); err == nil ||
+		!strings.Contains(err.Error(), "Plan.Collectives.Added") {
+		t.Errorf("a collective added to a section the graph has no layer kind for: %v, want a refusal naming it", err)
+	}
+}

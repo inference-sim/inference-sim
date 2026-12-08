@@ -421,25 +421,28 @@ func TestSGLangResultNamesTheDSAAttentionBackendsAsSubstitutions(t *testing.T) {
 	}
 }
 
-// The memory CUDA and the driver hold before a model loads is each chip's own: it is the total
-// the driver reports less the free figure vLLM's start-up logs on that chip (the substrate
-// catalog/hardware/<chip>.yaml _comment_memory), and the pool the host opens carries exactly that
-// much less than the chip's total. A chip with no such figure is refused by name.
-func TestSGLangPreModelLoadMemoryIsTheChipsOwn(t *testing.T) {
+// The memory a pool starts from is what SGLang itself reads free before it loads the weights: the
+// `Load weight begin. avail mem=` line of SGLang's own start-up, against the nvidia-smi total of the same job
+// (SGLang nightly job logs, the median over the runs on each part). It is SGLang's figure, not the
+// catalog's total less another engine's hold: on the H100 SGLang reads 78.50 GiB free, where vLLM's
+// start-up line reads 76.0 GiB of the driver's 79.19. A part with no SGLang log of its own takes a
+// transferred or assumed hold (engines/sglang/lower preLoadHolds), each named.
+func TestSGLangPreModelLoadMemoryIsWhatSGLangReadsFree(t *testing.T) {
 	const name = "glm-5-h200-fp8-sglang-tp8.yaml"
 	tests := []struct {
-		chip     string
-		logTotal float64
-		logFree  float64
-		perNode  int
-		fabric   string
+		chip    string
+		smiMiB  float64
+		free    float64 // GiB SGLang reads free (measured), or nvidia-smi less the named hold
+		perNode int
+		fabric  string
 	}{
-		{chip: "h100", logTotal: 79.19, logFree: 76.0},
-		{chip: "h200", logTotal: 139.8, logFree: 137.64},
-		{chip: "b200", logTotal: 178.35, logFree: 176.20},
-		{chip: "b300", logTotal: 267.69, logFree: 265.51},
-		{chip: "gb200-nvl72", logTotal: 184.0, logFree: 180.15, perNode: 4, fabric: "400g"},
-		{chip: "gb300", logTotal: 276.62, logFree: 273.04, perNode: 4, fabric: "800g"},
+		{chip: "h100", smiMiB: 81559, free: 78.50},
+		{chip: "h200", smiMiB: 143771, free: 137.96},
+		{chip: "b200", smiMiB: 183359, free: 176.22},
+		{chip: "b300", smiMiB: 275040, free: 265.58},
+		{chip: "gb300", smiMiB: 284208, free: 274.41, perNode: 4, fabric: "800g"},
+		// No SGLang log: GB300's hold, transferred (the same Grace-Blackwell tray).
+		{chip: "gb200-nvl72", smiMiB: 189471, free: 189471.0/1024 - 3.14, perNode: 4, fabric: "400g"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.chip, func(t *testing.T) {
@@ -457,30 +460,50 @@ func TestSGLangPreModelLoadMemoryIsTheChipsOwn(t *testing.T) {
 			if err != nil {
 				t.Fatalf("opening the pool on %s: %v", tc.chip, err)
 			}
-			held := tc.logTotal - tc.logFree
-			chipGiB := pool.Chip.MemoryMiB / 1024.0
-			if math.Abs(chipGiB-tc.logTotal) > 12 {
-				t.Fatalf("%s: nvidia-smi total %.2f GiB is not near the driver total %.2f GiB", tc.chip, chipGiB, tc.logTotal)
+			if pool.Chip.MemoryMiB != tc.smiMiB {
+				t.Fatalf("%s: SGLang reads %v MiB, nvidia-smi reports %v", tc.chip, pool.Chip.MemoryMiB, tc.smiMiB)
 			}
-			total := pool.PreModelLoadGiB + held
-			if math.Abs(total-tc.logTotal) > 0.01 {
-				t.Errorf("%s: PreModelLoadGiB %.4f + the logged %.2f GiB held = %.4f, want the driver total %.2f", tc.chip, pool.PreModelLoadGiB, held, total, tc.logTotal)
+			if math.Abs(pool.PreModelLoadGiB-tc.free) > 0.01 {
+				t.Errorf("%s: the pool starts from %.3f GiB free; SGLang reads %.2f GiB", tc.chip, pool.PreModelLoadGiB, tc.free)
 			}
 		})
 	}
 }
 
-// A chip whose pre-load memory is not measured is refused by name before the run starts.
-func TestSGLangChipWithoutPreModelLoadFigureIsRefused(t *testing.T) {
-	const name = "glm-5-h200-fp8-sglang-tp8.yaml"
-	dir := sglangScenarioCopy(t, name, func(s string) string {
-		return strings.Replace(s, "hardware: h200", "hardware: a100-80", 1)
-	})
-	_, data := sglangTestSpec(t, name)
-	spec := engine.Spec{Kind: engineKindSGLang, UpstreamVersion: "1.0.0+c4af57ff93f3", Roots: contractRoots(filepath.Join(dir, name)), Seed: 1}
-	_, err := sglangHost{data: data}.Open(spec)
-	if err == nil || !strings.Contains(err.Error(), "not lowered") || !strings.Contains(err.Error(), "a100") {
-		t.Fatalf("an unlisted chip must be refused by name; got %v", err)
+// SGLang starts on the A100 (SM80) and the L40S (SM89), and the pool BLIS opens there starts from
+// nvidia-smi's total less an assumed 1.155 GiB hold, the mean of SGLang's own figures on the H100 (1.15)
+// and the RTX 5090 (1.16): no SGLang log covers these parts. The L40S's catalog states 48 GiB where its
+// nvidia-smi total is 46068 MiB; the free figure is the device's, not the catalog's.
+func TestSGLangOpensOnSM80AndSM89WithTheirFreeMemory(t *testing.T) {
+	// The tp-8 scenario with its model swapped for a dense bf16 one, which every part lowers.
+	const name = "gpt-oss-120b-h200-sglang-tp8.yaml"
+	for _, tc := range []struct {
+		chip     string
+		smiMiB   float64
+		capMajor int
+	}{
+		{chip: "a100-80", smiMiB: 81920, capMajor: 8},
+		{chip: "a100-sxm", smiMiB: 81920, capMajor: 8},
+		{chip: "l40s", smiMiB: 46068, capMajor: 8},
+	} {
+		t.Run(tc.chip, func(t *testing.T) {
+			dir := sglangScenarioCopy(t, name, func(s string) string {
+				s = strings.Replace(s, "model: gpt-oss-120b", "model: llama-3.1-70b-instruct", 1)
+				return strings.Replace(s, "hardware: h200", "hardware: "+tc.chip, 1)
+			})
+			_, data := sglangTestSpec(t, name)
+			spec := engine.Spec{Kind: engineKindSGLang, UpstreamVersion: "1.0.0+c4af57ff93f3", Roots: contractRoots(filepath.Join(dir, name)), Seed: 1}
+			pool, err := sglangHost{data: data}.Open(spec)
+			if err != nil {
+				t.Fatalf("SGLang starts Llama-3.1-70B at tp 8 on %s; BLIS refused it: %v", tc.chip, err)
+			}
+			if pool.Chip.Capability[0] != tc.capMajor || pool.Chip.MemoryMiB != tc.smiMiB {
+				t.Errorf("chip as SGLang reads it = %+v, want capability major %d and nvidia-smi %v MiB", pool.Chip, tc.capMajor, tc.smiMiB)
+			}
+			if want := tc.smiMiB/1024 - 1.155; math.Abs(pool.PreModelLoadGiB-want) > 1e-6 {
+				t.Errorf("free before the weights load = %.4f GiB, want %.4f (nvidia-smi total less 1.155 GiB held)", pool.PreModelLoadGiB, want)
+			}
+		})
 	}
 }
 
@@ -511,6 +534,120 @@ func TestSGLangScenarioWithAHostKVTierIsRefusedByName(t *testing.T) {
 	}
 }
 
+// Under attention data parallelism the language-model head is sharded over the whole tensor-parallel
+// group, not one attention group, unless enable_dp_lm_head (glm4_moe.py:996@c4af57ff). The nightly runs
+// of GLM-5.2-FP8 at TP8 with DP attention log 101.79 GiB of target weights per rank
+// ("Load weight end ... mem usage"); a head held whole on every group's rank put the pool at 103.62 GiB,
+// 1.8 GiB over, which left an EAGLE pool at the default memory fraction (0.758, minimum viable 0.7635)
+// with no room for KV and refused it though the real run served.
+func TestSGLangDPAttentionHeadIsShardedOverTheWholeGroup(t *testing.T) {
+	const logged = 101.79 // GiB per rank, the nightly job logs
+	run := func(name string) map[string]any {
+		dir, err := filepath.Abs(filepath.Join("..", "testdata", "kernel", "sglang"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		args := []string{"run", "--scenarios", dir, "--scenario", name, "--rate", "4", "--num-requests", "2", "--seed", "1"}
+		if strings.Contains(name, "eagle") {
+			args = append(args, "--speculative-acceptance-length", "2.5")
+		}
+		out, stderr, err := runKernelCLI(t, args...)
+		if err != nil {
+			t.Fatalf("%s: %v\n%s", name, err, lastLines(stderr, 3))
+		}
+		return sglangResult(t, out)
+	}
+	weights := func(doc map[string]any) float64 {
+		reports, _ := doc["reports"].(map[string]any)
+		kern, _ := reports["kernel"].(map[string]any)
+		col, _ := kern["colocated"].(map[string]any)
+		mem, _ := col["memory"].(map[string]any)
+		gpu, _ := mem["per_gpu"].(map[string]any)
+		w, _ := gpu["weights_bytes"].(float64)
+		return w / (1 << 30)
+	}
+	if w := weights(run("glm-5.2-fp8-h200-sglang-dpa.yaml")); w < logged-1 || w > logged+1 {
+		t.Errorf("target weights per rank %.2f GiB with DP attention, the job logs say %.2f: want within 1 GiB", w, logged)
+	}
+	// The EAGLE scenario with no memory fraction stated is refused by the memory rule without the shard.
+	run("glm-5.2-fp8-h200-sglang-dpa-eagle.yaml")
+}
+
+// An engine block that states speculative_draft_model_path as the target's own checkpoint is the
+// default SGLang gives an MTP/EAGLE head shipped inside the target (_handle_eagle_family sets the path to
+// model_path and the revision to the target's, speculative_hook.py:1332-1342@c4af57ff); it was refused as
+// a field the engine does not model, which turned 67 nightly runs of GLM-5.2 into refusals. A draft path
+// that names another checkpoint is still refused.
+func TestSGLangDraftPathNamingTheTargetCheckpointIsTheDefault(t *testing.T) {
+	const name = "glm-5.2-fp8-b200-sglang-draftpath.yaml"
+	dir, err := filepath.Abs(filepath.Join("..", "testdata", "kernel", "sglang"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, stderr, err := runKernelCLI(t, "run", "--scenarios", dir, "--scenario", name, "--rate", "4", "--num-requests", "2", "--seed", "1",
+		"--speculative-acceptance-length", "2.5"); err != nil {
+		t.Fatalf("the draft path of the target's own checkpoint is refused: %v\n%s", err, lastLines(stderr, 3))
+	}
+	other := sglangScenarioCopyIn(t, dir, name, func(s string) string {
+		return strings.Replace(s, "zai-org/GLM-5.2-FP8", "someone/an-eagle3-draft", 1)
+	})
+	_, stderr, err := runKernelCLI(t, "run", "--scenarios", other, "--scenario", name, "--rate", "4", "--num-requests", "2", "--seed", "1",
+		"--speculative-acceptance-length", "2.5")
+	if err == nil || !strings.Contains(stderr, "speculative_draft_model_path") {
+		t.Fatalf("a draft path naming another checkpoint must still be refused by name; got %v\n%s", err, lastLines(stderr, 3))
+	}
+}
+
+// The draft path is the default only when it is the target's path. A block that states its model_path is
+// compared by the path itself (SGLang's default is model_path, speculative_hook.py:1332-1342@c4af57ff): the
+// same base name in another directory is another checkpoint and stays refused; the same path is the default.
+// A block with no model_path (the catalog names the model) is compared by base name, the limit pinned here.
+func TestSGLangDraftPathIsComparedWithTheStatedModelPath(t *testing.T) {
+	const name = "glm-5.2-fp8-b200-sglang-draftpath.yaml"
+	dir, err := filepath.Abs(filepath.Join("..", "testdata", "kernel", "sglang"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := func(edit func(string) string) error {
+		d := sglangScenarioCopyIn(t, dir, name, edit)
+		_, _, err := runKernelCLI(t, "run", "--scenarios", d, "--scenario", name, "--rate", "4", "--num-requests", "2", "--seed", "1",
+			"--speculative-acceptance-length", "2.5")
+		return err
+	}
+	withModelPath := func(mp, dp string) func(string) string {
+		return func(s string) string {
+			s = strings.Replace(s, "zai-org/GLM-5.2-FP8", dp, 1)
+			return strings.Replace(s, "    engine:\n", "    engine:\n      model_path: \""+mp+"\"\n", 1)
+		}
+	}
+	if err := run(withModelPath("zai-org/GLM-5.2-FP8", "zai-org/GLM-5.2-FP8")); err != nil {
+		t.Errorf("a draft path equal to the stated model_path is the default and must run: %v", err)
+	}
+	if err := run(withModelPath("zai-org/GLM-5.2-FP8", "other-org/GLM-5.2-FP8")); err == nil {
+		t.Error("a draft path with the target's base name in another directory is another checkpoint: it must stay refused when model_path is stated")
+	}
+	if err := run(withModelPath("zai-org/GLM-5.2-FP8", "someone/an-eagle3-draft")); err == nil {
+		t.Error("a draft path with another name must stay refused")
+	}
+	if err := run(func(s string) string { return strings.Replace(s, "zai-org/GLM-5.2-FP8", "other-org/GLM-5.2-FP8", 1) }); err != nil {
+		t.Errorf("with no model_path stated the base name is compared (the limit of the lowering): %v", err)
+	}
+}
+
+// sglangScenarioCopyIn is sglangScenarioCopy for a scenario file in dir.
+func sglangScenarioCopyIn(t *testing.T, dir, name string, edit func(string) string) string {
+	t.Helper()
+	src, err := os.ReadFile(filepath.Join(dir, name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := t.TempDir()
+	if err := os.WriteFile(filepath.Join(out, name), []byte(edit(string(src))), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
 // A SGLang pool that drafts, for a model whose drafter the graph states as DSpark (DeepSeek V4.1 Flash),
 // is not judged by vLLM v0.31.0's rule that V4.1 refuses MTP. The host adopts a vLLM-form twin of the
 // scenario, which named "mtp" for every drafting pool, so the vLLM lowering of the twin refused the
@@ -530,5 +667,133 @@ func TestSGLangDraftingPoolIsNotJudgedByVLLMsMTPRule(t *testing.T) {
 	out += stderr
 	if strings.Contains(out, "refuses MTP") || strings.Contains(out, "its drafter is DSpark") {
 		t.Fatalf("a SGLang scenario is refused by vLLM's rule on MTP for V4.1:\n%s", lastLines(stderr, 3))
+	}
+}
+
+// A GPT-OSS pool runs learned attention sinks on trtllm_mha (B200) or fa3 (H200). The sinks are priced (the graph
+// states them), so the Result names no sink substitution; the backend is not what is priced, so the Result names it
+// as a machine-readable substitution on the point, with the backend the engine resolved as the stated value.
+func TestSGLangResultNamesTheSinkAttentionBackendAsASubstitution(t *testing.T) {
+	dir, err := filepath.Abs(filepath.Join("..", "testdata", "kernel", "sglang"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for scenario, backend := range map[string]string{"gpt-oss-120b-b200-sglang-tp8.yaml": "trtllm_mha", "gpt-oss-120b-h200-sglang-tp8.yaml": "fa3"} {
+		out, stderr, err := runKernelCLI(t, "run", "--scenarios", dir, "--scenario", scenario, "--rate", "4", "--num-requests", "4", "--seed", "1")
+		if err != nil {
+			t.Fatalf("%s: %v\n%s", scenario, err, lastLines(stderr, 5))
+		}
+		doc := sglangResult(t, out)
+		reports, _ := doc["reports"].(map[string]any)
+		kern, _ := reports["kernel"].(map[string]any)
+		pool, _ := kern["colocated"].(map[string]any)
+		list, _ := pool["substitutions"].([]any)
+		by := map[string]map[string]any{}
+		for _, s := range list {
+			m := s.(map[string]any)
+			by[fmt.Sprint(m["setting"])] = m
+		}
+		if b := by["attention_backend"]; b == nil || b["stated"] != backend {
+			t.Errorf("%s: the attention backend %s is not a substitution on the Result: %v", scenario, backend, b)
+		}
+		if s, ok := by["attention_sinks"]; ok {
+			t.Errorf("%s: the Result names the priced sink term as a substitution: %v", scenario, s)
+		}
+	}
+}
+
+// GPT-OSS with EAGLE3 and a separate draft checkpoint (lmsys/EAGLE3-gpt-oss-120b-bf16) drafts with that checkpoint's
+// catalog graph: the drafter's weights are resident beside the target's and its passes are priced, so the Result
+// states no unpriced speculator, holds more weight bytes than the plain pool, and at an acceptance length of one (no
+// token gained) a step costs more than the plain pool's.
+func TestSGLangEagle3SeparateDrafterIsPriced(t *testing.T) {
+	dir, err := filepath.Abs(filepath.Join("..", "testdata", "kernel", "sglang"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	type point struct {
+		weights, tpot float64
+		unpriced      bool
+	}
+	run := func(scenario string, extra ...string) point {
+		args := append([]string{"run", "--scenarios", dir, "--scenario", scenario, "--rate", "4", "--num-requests", "8", "--seed", "1"}, extra...)
+		out, stderr, err := runKernelCLI(t, args...)
+		if err != nil {
+			t.Fatalf("%s: %v\n%s", scenario, err, lastLines(stderr, 5))
+		}
+		doc := sglangResult(t, out)
+		var p point
+		metrics, _ := doc["metrics"].(map[string]any)
+		tpot, _ := metrics["tpot_mean_ms"].(map[string]any)
+		p.tpot, _ = tpot["value"].(float64)
+		reports, _ := doc["reports"].(map[string]any)
+		kern, _ := reports["kernel"].(map[string]any)
+		pool, _ := kern["colocated"].(map[string]any)
+		mem, _ := pool["memory"].(map[string]any)
+		perGPU, _ := mem["per_gpu"].(map[string]any)
+		p.weights, _ = perGPU["weights_bytes"].(float64)
+		list, _ := pool["assumptions"].([]any)
+		for _, a := range list {
+			if m, ok := a.(map[string]any); ok && m["Name"] == "speculator" {
+				p.unpriced = true
+			}
+		}
+		return p
+	}
+	plain := run("gpt-oss-120b-b200-sglang-tp8.yaml")
+	e3 := run("gpt-oss-120b-b200-sglang-eagle3.yaml", "--speculative-acceptance-length", "1.0")
+	if e3.unpriced {
+		t.Error("the EAGLE3 pool states its speculator unpriced: the separate drafter's graph was not grafted")
+	}
+	if !(e3.weights > plain.weights) {
+		t.Errorf("weights per GPU: EAGLE3 %.0f, plain %.0f; the drafter's weights are not resident", e3.weights, plain.weights)
+	}
+	if !(e3.tpot > plain.tpot) {
+		t.Errorf("TPOT at acceptance length 1: EAGLE3 %.3f ms, plain %.3f ms; the draft passes cost nothing", e3.tpot, plain.tpot)
+	}
+}
+
+// An EAGLE3 draft path whose repository names no catalog model is refused by that cause, naming the drafter the
+// path names, before anything is priced: the drafter's graph is what prices its passes.
+func TestSGLangEagle3UnknownDrafterIsRefusedByName(t *testing.T) {
+	src, err := os.ReadFile(filepath.Join("..", "testdata", "kernel", "sglang", "gpt-oss-120b-b200-sglang-eagle3.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	body := strings.Replace(string(src), "lmsys/EAGLE3-gpt-oss-120b-bf16", "org/EAGLE3-Unknown-Head", 1)
+	if body == string(src) {
+		t.Fatal("the scenario states no draft path to replace")
+	}
+	if err := os.WriteFile(filepath.Join(dir, "unknown.yaml"), []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, stderr, err := runKernelCLI(t, "run", "--scenarios", dir, "--scenario", "unknown.yaml", "--rate", "4", "--num-requests", "4",
+		"--seed", "1", "--speculative-acceptance-length", "1.0")
+	if err == nil {
+		t.Fatal("a draft path naming no catalog model was run")
+	}
+	if msg := string(stderr); !strings.Contains(msg, "draft model") || !strings.Contains(msg, "eagle3-unknown-head") || !strings.Contains(msg, "is not in the data") {
+		t.Errorf("the refusal does not name the missing drafter: %s", lastLines(stderr, 3))
+	}
+}
+
+// A model whose vocabulary is smaller than the synthetic id range (Mixtral: 32000 ids) runs under SGLang:
+// the workload's prompt ids are folded into the model's vocabulary, so SGLang's scheduler is never handed an
+// id its embedding table has no row for. Before, every request was refused with "a prompt token outside the
+// vocabulary". The replay of the run's trace draws the same ids, so the two Results agree (INV-13).
+func TestSGLangRunsAModelWithASmallVocabulary(t *testing.T) {
+	const name = "mixtral-8x7b-h200-sglang-tp2.yaml"
+	dir, err := filepath.Abs(filepath.Join("..", "testdata", "kernel", "sglang"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdout, stderr, err := runKernelCLI(t, "run", "--scenarios", dir, "--scenario", name,
+		"--rate", "4", "--num-requests", "4", "--seed", "1")
+	if err != nil {
+		t.Fatalf("a Mixtral SGLang scenario must run: %v\n%s", err, lastLines(stderr, 5))
+	}
+	if !completedIs(stdout, 4) {
+		t.Errorf("want 4 completed requests; stdout:\n%s", stdout)
 	}
 }

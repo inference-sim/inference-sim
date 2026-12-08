@@ -106,6 +106,10 @@ type PlannedGEMM struct {
 	// A-projection, compressor, indexer projections, router and mHC are such, and dividing
 	// them by tp priced a tp-th of the work.
 	Replicated bool
+	// WorldSharded is a column-parallel GEMM whose output width splits over every rank of the pool
+	// (plan.TPColumnWorld), not over one tensor-parallel group: a rank holds 1/(tp x dp) of the weight and
+	// computes its columns for the tokens of all dp groups.
+	WorldSharded bool
 	// Router is a routed MoE layer's gate: the GEMM from the hidden state to one score per routed expert,
 	// found by that shape and not by its label (SUB-20). vLLM runs an fp32 gate on its own kernels
 	// (GateLinear), which is not the rate an fp32 mHC projection runs at.
@@ -151,6 +155,9 @@ type PlanOptions struct {
 	// WeightBytesPerParam is the resident bytes of one parameter of a GEMM or GroupedGEMM
 	// node, scales included; an alias's is its target's.
 	WeightBytesPerParam func(model.Node) float64
+	// sinkBytesPerParam is the width of one learned attention-sink logit: the checkpoint's base
+	// dtype, which no quantization of the linears changes. BuildPlanWith sets it from the graph.
+	sinkBytesPerParam float64
 	// Format is the format a GEMM or GroupedGEMM node computes from.
 	Format func(model.Node) Format
 	// EntryBytes is a cache's record size under the cache dtype that runs. Nil means the
@@ -249,6 +256,10 @@ type PlannedLayer struct {
 	// of the query and key width. Zero where the graph states none, and the layer's prefill is
 	// priced at AttnHeadDim, the cache width, as before.
 	AttnPrefillQKDim, AttnPrefillVDim, AttnQKRope int
+
+	// AttnSinkBytes is the primary attention's learned sink logits (graph sinks), all of its query
+	// heads' at their parameter width; zero for an attention without sinks.
+	AttnSinkBytes float64
 
 	// Attentions is every attention kernel this layer launches, in graph order.
 	//
@@ -498,6 +509,12 @@ type Emitter interface {
 	Layout(section string, n model.Node, position int) plan.TPLayout
 }
 
+// Adder is an Emitter that also states the collectives the engine adds to a layer kind's layers
+// (plan.CollectivePlan.Added). An Emitter that is not one adds none.
+type Adder interface {
+	Added(section string) []plan.AddedCollective
+}
+
 // ActivationBytes is the width an activation crosses a collective or a normalization at:
 // the model's compute dtype, bf16, whatever format the weights are served in. vLLM's
 // quantized linears quantize their input transiently and return out_dtype=x.dtype
@@ -585,6 +602,7 @@ func BuildPlanWith(g *model.Graph, em Emitter, o PlanOptions) (*Plan, error) {
 	if o.EntryBytes == nil {
 		o.EntryBytes = func(c model.Cache) int { return c.BytesPerEntry }
 	}
+	o.sinkBytesPerParam = g.Global.WeightDType.Bytes()
 	byID := make(map[string]model.LayerKind, len(g.LayerKinds))
 	for _, lk := range g.LayerKinds {
 		byID[lk.ID] = lk
@@ -829,7 +847,7 @@ func planNodes(section string, nodes []model.Node, em Emitter, o PlanOptions,
 			// pre-existing behaviour.
 			shardN := hidden > 0 && n.K == hidden && n.N != hidden
 			switch layout {
-			case plan.TPColumn:
+			case plan.TPColumn, plan.TPColumnWorld:
 				shardN = true
 			case plan.TPRow, plan.TPReplicated:
 				shardN = false
@@ -846,7 +864,7 @@ func planNodes(section string, nodes []model.Node, em Emitter, o PlanOptions,
 			}
 			g := PlannedGEMM{
 				N: n.N, K: n.K, FLOPsPerToken: f, ShardN: shardN,
-				Replicated: layout == plan.TPReplicated, TokenSharded: tokenSharded,
+				Replicated: layout == plan.TPReplicated, WorldSharded: layout == plan.TPColumnWorld, TokenSharded: tokenSharded,
 				WeightBytes: resident, WeightReadBytes: read, Format: o.Format(n),
 				MHCFn:  mhcFn.MatchString(n.Role),
 				Router: routedExperts > 0 && n.N == routedExperts && n.K == hidden,
@@ -986,6 +1004,9 @@ func planNodes(section string, nodes []model.Node, em Emitter, o PlanOptions,
 				pl.AttnKVLoRARank = n.KVLoRARank
 				pl.AttnPrefillQKDim, pl.AttnPrefillVDim = n.PrefillQKHeadDim, n.PrefillVHeadDim
 				pl.AttnQKRope = n.QKRopeHeadDim
+				if n.Sinks {
+					pl.AttnSinkBytes = float64(n.NumQHeads) * o.sinkBytesPerParam
+				}
 				pl.AttnReplicated = layout == plan.TPReplicated
 				pl.AttnCaches = caches
 			}
@@ -1074,6 +1095,16 @@ func planNodes(section string, nodes []model.Node, em Emitter, o PlanOptions,
 				// Whether top_k multiplies this is a backend property, set by the caller
 				// that knows the resolved backend.
 				RoutedByTopK: true,
+			})
+		}
+	}
+	// The collectives the engine adds to this section's layers: each launches once a layer and
+	// moves what the engine states, over the tensor-parallel group.
+	if a, ok := em.(Adder); ok {
+		for _, c := range a.Added(section) {
+			pl.Kernels++
+			pl.Collectives = append(pl.Collectives, PlannedCollective{
+				Op: model.Op(c.Op), Group: GroupTP, BytesPerToken: float64(c.BytesPerToken),
 			})
 		}
 	}

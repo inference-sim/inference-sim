@@ -74,6 +74,7 @@ type AgentXReplay struct {
 	horizonUs int64 // the horizon last asked for; 0 = none yet
 	out       []*sim.Request
 	nowUs     int64
+	zeros     []sim.TokenID // a lengths-only driver's placeholder prompts' backing array
 
 	// SetHorizon, when set, is told the simulation horizon the replay needs: the end of the
 	// grace period once profiling starts, earlier if the phase completes first.
@@ -84,6 +85,11 @@ type AgentXReplay struct {
 
 // AgentXReplayConfig is the scenario's run choices.
 type AgentXReplayConfig struct {
+	// LengthsOnly renders no prompt content: each request's InputTokens is a placeholder of the
+	// rendered prompt's length, and its shape (Shape) answers the prefix two prompts share. For a
+	// caller that prices requests by their lengths and shared prefixes (blis estimate); a replay
+	// leaves it false and renders every prompt.
+	LengthsOnly bool
 	Concurrency int   // session-tree lanes
 	Seed        int64 // --random-seed (lane snapshot seeds; prompt content salt)
 	DurationUs  int64 // benchmark duration (sending window)
@@ -194,7 +200,8 @@ type agxDispatch struct {
 	shiftable bool // a LoopScheduler timer (the idle cap moves it); child spawn sleeps are not
 	dueUs     int64
 	state     agxDispatchState
-	ph        *sim.Request // the request pushed for the current due time
+	ph        *sim.Request      // the request pushed for the current due time
+	shape     AgentXPromptShape // the sent prompt's shape, a lengths-only driver's
 }
 
 // agxInstance is one session tree: a lane's trace minted once (its prompts share a
@@ -1665,7 +1672,13 @@ func (x *AgentXReplay) fillRequest(d *agxDispatch, req *sim.Request, now int64) 
 	}
 	req.ID = fmt.Sprintf("agentx_%d", x.nextReqID)
 	req.ArrivalTime = now
-	req.InputTokens = x.promptTokens(in, s, d.turn)
+	if x.cfg.LengthsOnly {
+		segs := x.promptSegs(in, s, d.turn)
+		d.shape = newAgxShape(in.trace, in.salt, s.conv, segs)
+		req.InputTokens = x.placeholder(d.shape.Len())
+	} else {
+		req.InputTokens = x.promptTokens(in, s, d.turn)
+	}
 	req.OutputTokens = agxOutputTokens(out)
 	req.MaxOutputLen = capTokens
 	req.State = sim.StateQueued
@@ -1702,6 +1715,12 @@ func (x *AgentXReplay) fillRequest(d *agxDispatch, req *sim.Request, now int64) 
 // and template tokens at each message boundary end cross-conversation sharing where the
 // real wire does: at the first message boundary the two conversations place differently.
 func (x *AgentXReplay) promptTokens(in *agxInstance, s *agxStream, turn int32) []sim.TokenID {
+	segs := x.promptSegs(in, s, turn)
+	return agxRender(in.trace, in.salt, s.conv, segs, in.trace.convs[s.conv].turns[turn].in, true)
+}
+
+// promptSegs is the stream's message list after turn `turn` (agxRecon).
+func (x *AgentXReplay) promptSegs(in *agxInstance, s *agxStream, turn int32) []agxSeg {
 	conv := &in.trace.convs[s.conv]
 	if s.recon == nil || s.recon.turn >= turn {
 		s.recon = newAgxRecon()
@@ -1709,7 +1728,7 @@ func (x *AgentXReplay) promptTokens(in *agxInstance, s *agxStream, turn int32) [
 	for k := s.recon.turn + 1; k <= turn; k++ {
 		s.recon.advance(conv, k)
 	}
-	return agxRender(in.trace, in.salt, s.conv, s.recon.segs, conv.turns[turn].in, true)
+	return s.recon.segs
 }
 
 // agxRender renders a message list: with the template, as promptTokens describes; without

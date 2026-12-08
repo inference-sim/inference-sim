@@ -16,13 +16,16 @@ const issueRest = "inference-sim/inference-sim#2344"
 // acceptedFields are the ServerArgs fields a user may set away from their defaults. A field
 // with a value list accepts only those values; nil accepts any value of the field's type.
 var acceptedFields = map[string][]any{
-	"model_path":                      nil,
-	"random_seed":                     nil,
-	"tp_size":                         nil,
-	"dp_size":                         nil,
-	"attn_dp_size":                    nil,
-	"ep_size":                         nil,
-	"moe_a2a_backend":                 {"none", "deepep"},
+	"model_path":      nil,
+	"random_seed":     nil,
+	"tp_size":         nil,
+	"dp_size":         nil,
+	"attn_dp_size":    nil,
+	"ep_size":         nil,
+	"moe_a2a_backend": {"none", "deepep"},
+	// The DP controller's balancing methods an attention-DP group runs (data_parallel_controller.py:106-157,
+	// 877-917@c4af57ff); follow_bootstrap_room is a prefill node's.
+	"load_balance_method":             {"auto", "round_robin", "total_requests", "total_tokens", "follow_bootstrap_room"},
 	"chunked_prefill_size":            nil,
 	"max_running_requests":            nil,
 	"page_size":                       nil,
@@ -33,7 +36,7 @@ var acceptedFields = map[string][]any{
 	"hicache_storage_backend":         {nil, "file"},
 	"hicache_ratio":                   nil,
 	"disaggregation_mode":             {"null", "prefill", "decode"},
-	"disaggregation_transfer_backend": {"nixl"},
+	"disaggregation_transfer_backend": {"nixl", "mooncake"},
 	// The settings of the prefill and decode nodes' normal loops, which the scheduler reads
 	// (core/sched/disagg*.go, replayed against oracle/scenarios-pd): the reservation, the poll
 	// cadence, the decode rows beyond the running set, the early allocation policy (the only
@@ -48,29 +51,52 @@ var acceptedFields = map[string][]any{
 	"num_reserved_decode_tokens":              nil,
 	"optimistic_prefill_attempts":             {0},
 	"mem_fraction_static":                     nil,
+	// The user's cap on the KV token pool. Resolution reads it once, to cap the prefill CUDA graph's
+	// max_bs (arg_groups/memory_hook.py:265-268@c4af57ff; memory.go). The pool takes the smaller of the
+	// profiled capacity and the cap, page-aligned (KVCacheConfigurator._apply_token_constraints and
+	// config_from_budget, mem_cache/kv_cache_configurator.py:3410-3432, 3525-3560; the default and
+	// hybrid configurators' calculate_pool_sizes_from_max_tokens, pool_configurator.py:776-780@c4af57ff),
+	// which core/cache TokenCapacity and core/sglang PoolPlan already do. mem_fraction_static still
+	// sets the budget the profiled capacity comes from; the cap only lowers it.
+	"max_total_tokens": nil,
 	// EAGLE3 resolves as EAGLE does: both are is_eagle() and run _handle_eagle_family
 	// (speculative_spec_info.py:104-118, :255-266@297e54fd); NEXTN is renamed EAGLE first. The flag
 	// enable_multi_layer_eagle is read by no resolution step modelled here (it selects the worker,
 	// speculative_spec_info.py:354, and a DP-coordination check).
-	"speculative_algorithm":        {nil, "EAGLE", "NEXTN", "EAGLE3"},
-	"speculative_num_steps":        nil,
-	"speculative_eagle_topk":       nil,
-	"speculative_num_draft_tokens": nil,
-	"enable_multi_layer_eagle":     nil,
+	"speculative_algorithm": {nil, "EAGLE", "NEXTN", "EAGLE3"},
+	// A separate EAGLE3 draft checkpoint, for the architectures eagleSeparateDraft names (checkAccepted): the
+	// path to it and the revision SGLang resolves it at ("main" when unstated).
+	"speculative_draft_model_path":     nil,
+	"speculative_draft_model_revision": nil,
+	"speculative_num_steps":            nil,
+	"speculative_eagle_topk":           nil,
+	"speculative_num_draft_tokens":     nil,
+	"enable_multi_layer_eagle":         nil,
 	// The InferenceX h200 recipes of DeepSeek-R1 and GLM-5 (oracle cases dsr1-h200-tp8-recipe-*,
 	// glm5-h200-tp8-recipe, dsv3-h200-tp8-fa3-explicit, dsv3-h200-tp1-fusion-flag). Each is either
 	// read by the scheduler or the lowering (fields/status.json cites the traces and tests) or proven
 	// inert to every decision there.
-	"max_prefill_tokens":                  nil,
-	"tokenizer_worker_num":                nil,
-	"kv_cache_dtype":                      {"auto", "bf16", "bfloat16", "fp8_e4m3", "fp8_e5m2"},
-	"quantization":                        {nil, "fp8", "modelopt_fp4"},
-	"tokenizer_path":                      nil,
-	"model_loader_extra_config":           nil,
-	"dsa_prefill_backend":                 {nil, "flashmla_sparse", "flashmla_kv", "trtllm", "fa3"},
-	"dsa_decode_backend":                  {nil, "flashmla_sparse", "flashmla_kv", "trtllm", "fa3"},
-	"cuda_graph_max_bs_decode":            nil,
-	"attention_backend":                   {nil, "flashinfer", "fa3", "dsa"},
+	"max_prefill_tokens":        nil,
+	"tokenizer_worker_num":      nil,
+	"kv_cache_dtype":            {"auto", "bf16", "bfloat16", "fp8_e4m3", "fp8_e5m2"},
+	"quantization":              {nil, "fp8", "modelopt_fp4", "modelopt_mixed"},
+	"tokenizer_path":            nil,
+	"model_loader_extra_config": nil,
+	"dsa_prefill_backend":       {nil, "flashmla_sparse", "flashmla_kv", "trtllm", "fa3"},
+	"dsa_decode_backend":        {nil, "flashmla_sparse", "flashmla_kv", "trtllm", "fa3"},
+	"cuda_graph_max_bs_decode":  nil,
+	// dsv4 is the backend SGLang's resolution sets for DeepSeek-V4 whatever the user states
+	// (model_overrides/deepseek_v4.py _deepseek_v4_overrides: overrides["attention_backend"] = "dsv4"),
+	// so stating it changes no resolved value; the InferenceX recipes state it.
+	// A stated trtllm_mla, trtllm_mha or triton backend runs the same resolution steps as a resolved one
+	// (attention_hook.py:110-278, speculative_hook.py:1371-1375@c4af57ff), which config ports; the oracle's
+	// nightly cases state each on the chips the nightly runs (B200, GB300). The plan prices attention by the
+	// graph's attention kind, so the backend is a substitution each Result names (lower: attention_backend).
+	"attention_backend": {nil, "flashinfer", "fa3", "dsa", "dsv4", "trtllm_mla", "trtllm_mha", "triton"},
+	// The MoE runners the lowering prices: auto, and the runners SGLang's resolution selects itself on the
+	// accepted models (flashinfer_trtllm, flashinfer_mxfp4, triton). A stated runner takes the place of auto in
+	// handle_moe_kernel_config (moe_hook.py:68-178@c4af57ff), which config ports; any other runner is refused here.
+	"moe_runner_backend":                  {"auto", "flashinfer_trtllm", "flashinfer_mxfp4", "triton"},
 	"stream_interval":                     nil,
 	"decode_log_interval":                 nil,
 	"flashinfer_allreduce_fusion_backend": {nil, "auto"},
@@ -81,7 +107,11 @@ var acceptedFields = map[string][]any{
 	"tool_call_parser":                    nil,
 	"reasoning_parser":                    nil,
 	"context_length":                      nil,
-	"pp_size":                             {1},
+	// Pipeline parallelism (core/sched pp.go, lower Plan.Stages); a depth above 0 buffers the last stage's
+	// outputs, which the port does not model.
+	"pp_size":                 nil,
+	"pp_max_micro_batch_size": nil,
+	"pp_async_batch_depth":    {0},
 	// The hybrid (Mamba) pool settings of the Qwen3.5 family (qwen35.go): the strategy of the Mamba
 	// radix cache, the dtype of its SSM states, and the vision tower's attention backend.
 	"mamba_radix_cache_strategy": {"auto", "no_buffer", "extra_buffer", "extra_buffer_lazy"},
@@ -193,14 +223,21 @@ func refusalIssue(name string, v any) string {
 // first expert tensor (_deepseek_moe_quant_resolution, overrides.py:763-843@297e54fd); that is the
 // model fact HasFP8WeightsInCheckpoint.
 var acceptedModels = map[string][]int{
-	"Qwen2ForCausalLM":                   {9, 10},
-	"Qwen3ForCausalLM":                   {9, 10},
-	"LlamaForCausalLM":                   {9, 10},
-	"MistralForCausalLM":                 {9, 10},
-	"GlmMoeDsaForCausalLM":               {9, 10},
-	"DeepseekV3ForCausalLM":              {9, 10},
-	"DeepseekV4ForCausalLM":              {9, 10},
-	"Qwen3_5MoeForConditionalGeneration": {9, 10},
+	"Qwen2ForCausalLM":                   {8, 9, 10, 12},
+	"Qwen3ForCausalLM":                   {8, 9, 10, 12},
+	"LlamaForCausalLM":                   {8, 9, 10, 12},
+	"MistralForCausalLM":                 {8, 9, 10, 12},
+	"GlmMoeDsaForCausalLM":               {8, 9, 10, 12},
+	"DeepseekV3ForCausalLM":              {8, 9, 10, 12},
+	"DeepseekV4ForCausalLM":              {8, 9, 10, 12},
+	"Qwen3_5MoeForConditionalGeneration": {8, 9, 10, 12},
+	"KimiK25ForConditionalGeneration":    {8, 9, 10, 12},
+	"MiniMaxM2ForCausalLM":               {8, 9, 10, 12},
+	"GptOssForCausalLM":                  {8, 9, 10, 12},
+	"Qwen3_5ForConditionalGeneration":    {8, 9, 10, 12},
+	"MixtralForCausalLM":                 {8, 9, 10, 12},
+	"Qwen3MoeForCausalLM":                {8, 9, 10, 12},
+	"NemotronHForCausalLM":               {8, 9, 10, 12},
 }
 
 // checkAccepted refuses an input outside the space Resolve models.
@@ -240,11 +277,24 @@ func checkAccepted(args *ServerArgs, in Input) error {
 			Reason: "Resolve models speculative decoding with speculative_num_steps, speculative_eagle_topk and speculative_num_draft_tokens all stated",
 			Issue:  issueRest}
 	}
-	if args.DisaggregationMode != "null" && args.DisaggregationTransferBackend != "nixl" {
+	// A prefill or decode node with pp_size above 1 runs event_loop_pp_disagg_prefill or _decode
+	// (_dispatch_event_loop_once, scheduler.py:7111-7135@c4af57ff), which the port does not run yet.
+	if args.PpSize > 1 && (args.DisaggregationMode == "prefill" || args.DisaggregationMode == "decode") {
+		return &NotModelled{Name: "pp_size", Value: args.PpSize,
+			Reason: "Resolve models pipeline parallelism on a colocated pool (event_loop_pp) only", Issue: refusalIssue("pp_size", args.PpSize)}
+	}
+	if args.DisaggregationMode != "null" && args.DisaggregationTransferBackend != "nixl" && args.DisaggregationTransferBackend != "mooncake" {
 		return &NotModelled{Name: "disaggregation_transfer_backend", Value: args.DisaggregationTransferBackend,
 			Reason: "Resolve models P/D disaggregation over nixl", Issue: refusalIssue("disaggregation_transfer_backend", args.DisaggregationTransferBackend)}
 	}
-	if args.SpeculativeAlgorithm != nil && !eagleDraftInTarget[in.Model.Architecture] && !eagleDraftPathless[in.Model.Architecture] {
+	separate := args.SpeculativeAlgorithm != nil && upper(*args.SpeculativeAlgorithm) == "EAGLE3" &&
+		args.SpeculativeDraftModelPath != nil && eagleSeparateDraft[in.Model.Architecture]
+	if args.SpeculativeDraftModelPath != nil && !separate {
+		return &NotModelled{Name: "speculative_draft_model_path", Value: *args.SpeculativeDraftModelPath,
+			Reason: "Resolve models a separate draft checkpoint only for EAGLE3 on the architectures the oracle's cases state one for (speculative.go eagleSeparateDraft)",
+			Issue:  refusalIssue("speculative_algorithm", "EAGLE3")}
+	}
+	if args.SpeculativeAlgorithm != nil && !separate && !eagleDraftInTarget[in.Model.Architecture] && !eagleDraftPathless[in.Model.Architecture] {
 		return &NotModelled{Name: "speculative_algorithm", Value: *args.SpeculativeAlgorithm,
 			Reason: "Resolve models speculative decoding only for a model whose MTP draft ships in its own checkpoint (a separate draft checkpoint, which EAGLE3 normally names, resolves speculative_draft_model_revision and is not modelled)",
 			Issue:  refusalIssue("speculative_algorithm", *args.SpeculativeAlgorithm)}
@@ -256,7 +306,7 @@ func checkAccepted(args *ServerArgs, in Input) error {
 	}
 	cc := in.Chip.Capability
 	// SM90 (H100, H200), SM100 (B200) and SM103 (B300): SGLang's resolution reads the major only.
-	if (cc != [2]int{9, 0} && cc != [2]int{10, 0} && cc != [2]int{10, 3}) || !containsInt(chips, cc[0]) {
+	if (cc != [2]int{9, 0} && cc != [2]int{10, 0} && cc != [2]int{10, 3} && cc != [2]int{8, 0} && cc != [2]int{8, 9} && cc != [2]int{12, 0}) || !containsInt(chips, cc[0]) {
 		return &NotModelled{Name: "chip", Value: fmt.Sprintf("sm%d%d", cc[0], cc[1]),
 			Reason: "Resolve does not model " + in.Model.Architecture + " on this chip", Issue: issueRest}
 	}

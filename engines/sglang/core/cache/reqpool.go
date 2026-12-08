@@ -118,8 +118,10 @@ func (p *RequestPool) Write(row, start int, values []int64) {
 	p.rows[row] = r
 }
 
-// Row is the slots written to row, from position 0 to the last position written.
-func (p *RequestPool) Row(row int) []int64 { return slices.Clone(p.rows[row]) }
+// Row is the slots written to row, from position 0 to the last position written. It is the pool's
+// own row, not a copy: a caller reads it and copies what it keeps (every caller does), so a call
+// costs nothing whatever the row's length.
+func (p *RequestPool) Row(row int) []int64 { return p.rows[row] }
 
 // SchedulableTokenCapacity is memory_pool.py:485-488@297e54fd: with no aux cache, the physical
 // capacity.

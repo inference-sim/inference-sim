@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"bytes"
+	blisvllm "github.com/inference-sim/inference-sim/engines/vllm"
 	"os"
 	"reflect"
 	"regexp"
@@ -11,7 +12,6 @@ import (
 	"github.com/inference-sim/inference-sim/engines/sglang/sglangengine"
 	coreengine "github.com/inference-sim/inference-sim/engines/vllm/vllmengine"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/version"
-	latencykernel "github.com/inference-sim/inference-sim/substrate/kernel"
 )
 
 func withBundledStack(t *testing.T) {
@@ -102,11 +102,11 @@ func TestVersionJSONReportsEachEnginesPinsAndRoles(t *testing.T) {
 		t.Errorf("vLLM version/commit = %s (%s), want the build's upstream %s (%s)",
 			vllm.Version, vllm.Commit, b.Version, b.Commit)
 	}
-	if vllm.KernelBehaviourVersion != latencykernel.EngineBehaviourVersion ||
-		vllm.KernelBehaviourCommit != latencykernel.EngineBehaviourCommit {
+	if vllm.KernelBehaviourVersion != blisvllm.BehaviourVersion ||
+		vllm.KernelBehaviourCommit != blisvllm.BehaviourCommit {
 		t.Errorf("vLLM kernel behaviour = %s (%s), want %s (%s)",
 			vllm.KernelBehaviourVersion, vllm.KernelBehaviourCommit,
-			latencykernel.EngineBehaviourVersion, latencykernel.EngineBehaviourCommit)
+			blisvllm.BehaviourVersion, blisvllm.BehaviourCommit)
 	}
 	if vllm.Version == "" || vllm.Commit == "" ||
 		vllm.KernelBehaviourVersion == "" || vllm.KernelBehaviourCommit == "" {
@@ -170,7 +170,7 @@ func TestVersionTextLeadsWithTheBuildPin(t *testing.T) {
 	built := builtEngines()[engineKindVLLM]
 	for _, want := range []string{
 		"engine vllm " + built.Version + " " + built.Commit +
-			" (kernel behaviour " + latencykernel.EngineBehaviourVersion + " ",
+			" (kernel behaviour " + blisvllm.BehaviourVersion + " ",
 		"roles colocated,prefill,decode",
 		"engine sglang " + builtEngines()[engineKindSGLang].Version + " ",
 	} {
@@ -180,9 +180,9 @@ func TestVersionTextLeadsWithTheBuildPin(t *testing.T) {
 	}
 	// A caller reading the positional columns must not see the kernel's older behaviour pin
 	// where a Result's engine pin belongs.
-	if strings.Contains(out, "engine vllm "+latencykernel.EngineBehaviourVersion+" ") {
+	if strings.Contains(out, "engine vllm "+blisvllm.BehaviourVersion+" ") {
 		t.Errorf("the text reports the kernel behaviour pin %q as the engine's own:\n%s",
-			latencykernel.EngineBehaviourVersion, out)
+			blisvllm.BehaviourVersion, out)
 	}
 }
 
