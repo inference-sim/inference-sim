@@ -1262,6 +1262,7 @@ func (d deployFacts) emitReduced(a *reducedAnswer, ctx emitContext) {
 			// The KV the running requests hold: each at its mean context, half its output done.
 			"kv_tokens_in_use": kvInUse, "kv_pool_tokens": a.load.KVTokens, "kv_occupancy": kvInUse / math.Max(a.load.KVTokens, 1)}),
 		PerRequest: result.NoPerRequestStatement}
+	schedulingStatements(res.Evaluator.Summary, a, n, intervals, stepIntervals)
 	res.Estimate.NoInterval = estimateNoInterval
 	if len(res.Metrics) == 0 {
 		logrus.Fatalf("the estimate states no figure: the load has no completed request")
@@ -1269,6 +1270,33 @@ func (d deployFacts) emitReduced(a *reducedAnswer, ctx emitContext) {
 	p.conclude(res, data, windowRules{result.StartFirstArrivalAfterWarmup, result.StopLastCompletion}, cs)
 	emitResult(res, &summaryView{})
 	logrus.Infof("estimate: reduced form, %d kernel calls for %d prices", a.priced(), a.calls())
+}
+
+// schedulingStatements adds to the evaluator's summary the counts from which a run or replay of the same point can be
+// predicted in wall time and memory: the requests, the prompt and output tokens they carry, the engine steps, the most
+// requests the engine runs in one step, and the KV tokens that peak holds. They are the quantities run's engine report states
+// as total_input_tokens, total_output_tokens, class_shares steps, in_flight_requests_max and its KV pool; they come from
+// figures the form already has, so they cost no price. Steps and the peak are the recurrence's own where the form stepped
+// one (cohort and trajectory), and otherwise follow from the schedule summary: each step advances every running request
+// one decode step, so the decode step intervals divided by the mean batch.
+func schedulingStatements(m map[string]float64, a *reducedAnswer, n, intervals, stepIntervals int) {
+	w, r := a.w, a.res
+	m["sched_requests"] = float64(w.generated)
+	m["sched_prompt_tokens"] = math.Round(float64(w.generated) * w.promptMean)
+	m["sched_output_tokens"] = math.Round(float64(w.generated) * w.outMean)
+	steps, peak := float64(r.Steps), r.RunningPeak
+	if steps == 0 {
+		steps = math.Round(float64(stepIntervals) / math.Max(a.summary.Running, 1))
+	}
+	if peak == 0 {
+		if w.open == nil {
+			peak = float64(min(w.clients, n))
+		} else {
+			peak = math.Min(math.Ceil(a.summary.Running), float64(n))
+		}
+	}
+	m["sched_steps"], m["sched_running_peak"] = steps, peak
+	m["sched_kv_peak_tokens"] = math.Min(peak*(w.promptMean+w.outMean), a.load.KVTokens)
 }
 
 // summaryKind says how the engine's summary was made, for the Result's path.

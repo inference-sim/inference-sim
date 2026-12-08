@@ -1569,6 +1569,12 @@
       "request_rate": 3.90882178510145,
       "running": 16,
       "running_little": 15.747385555218695,
+      "sched_kv_peak_tokens": 16455.025126908044,
+      "sched_output_tokens": 32910,
+      "sched_prompt_tokens": 32910,
+      "sched_requests": 64,
+      "sched_running_peak": 16,
+      "sched_steps": 504,
       "step_alignment_s": 0.0105748399378103,
       "waiting": 0,
       "waiting_little": 0.2526144447813049

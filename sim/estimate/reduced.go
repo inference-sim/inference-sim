@@ -161,6 +161,13 @@ type Result struct {
 	TTFTP95  float64
 	// Steps is the engine steps the cohort recurrence stepped through (its cost grows with it; it stops at CohortStepCap).
 	Steps int
+	// RunningPeak and RequestSteps are what the same step-by-step run counts at no extra price: the most requests the engine
+	// ran in one step, and the requests scheduled summed over its steps (a request in a step is one scheduled). They are set
+	// by the cohort and trajectory forms and zero otherwise.
+	RunningPeak float64
+	// HeldPeak is the most requests the engine held at once, waiting or running (the trajectory form only).
+	HeldPeak     float64
+	RequestSteps float64
 	// Served is the requests that completed, where the cohort form ended some at their client's deadline; 0 means all of them.
 	Served int
 	// Cohort says the closed loop of identical requests was run step by step (the cohort form).

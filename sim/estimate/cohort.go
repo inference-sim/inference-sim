@@ -83,6 +83,7 @@ func (l Load) cohort(p Pricer, st State) (Result, bool) {
 	doneAt := 0.0
 	var sumDec, sumStep, decOnly, decOnlySteps float64
 	var stepsRun int
+	var peakRun, sumRun float64
 	for finished < n {
 		if stepsRun > CohortStepCap {
 			return Result{}, false
@@ -191,6 +192,8 @@ func (l Load) cohort(p Pricer, st State) (Result, bool) {
 		end := t + dt
 		lastStart, lastEnd = t, end
 		stepsRun++
+		peakRun = math.Max(peakRun, float64(len(running)))
+		sumRun += float64(len(running))
 		if shape.NDec > 0 {
 			sumDec += m
 		}
@@ -275,7 +278,7 @@ func (l Load) cohort(p Pricer, st State) (Result, bool) {
 		tpot = append(tpot, sample{per, w})
 		tpotSum += float64(per * w)
 	}
-	res := Result{State: st, Cohort: true, Steps: stepsRun}
+	res := Result{State: st, Cohort: true, Steps: stepsRun, RunningPeak: peakRun, RequestSteps: sumRun}
 	if served < n {
 		res.Served = served
 	}

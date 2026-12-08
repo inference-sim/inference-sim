@@ -122,6 +122,10 @@ func SolveOpenTrajectory(l Load, o Open, tl TrajectoryLengths, p Pricer, st Stat
 	}
 	waiting := append([]*trajRequest(nil), reqs...)
 	sort.SliceStable(waiting, func(i, j int) bool { return waiting[i].arrive < waiting[j].arrive })
+	arrived := make([]float64, len(waiting)) // the arrivals in order, to count the requests the engine holds at a step
+	for i, r := range waiting {
+		arrived[i] = r.arrive
+	}
 	// A first token is seen at the end of the step that samples it, after the host's work on it: unlike the cohort form's
 	// closed loop, the step after a prompt's last chunk here is often another prompt's long chunk, and run's requests do not
 	// wait for it (vLLM gpt-oss-120b H100, multidoc at 4 requests/s: a late request's 0.44 s holds its two chunks, about
@@ -131,6 +135,7 @@ func SolveOpenTrajectory(l Load, o Open, tl TrajectoryLengths, p Pricer, st Stat
 	t, finished, doneAt := 0.0, 0, 0.0
 	var sumDec, sumRun, sumStep, decOnly, decOnlySteps float64
 	steps := 0
+	peakRun, peakHeld, seen := 0.0, 0.0, 0
 	for finished < n {
 		if steps > CohortStepCap {
 			return Result{}, nil, false
@@ -142,6 +147,10 @@ func SolveOpenTrajectory(l Load, o Open, tl TrajectoryLengths, p Pricer, st Stat
 			t = waiting[0].arrive
 		}
 		admitBy := t
+		for seen < len(arrived) && arrived[seen] <= admitBy {
+			seen++
+		}
+		peakHeld = math.Max(peakHeld, float64(seen-finished))
 		var decoding, prefilling []*trajRequest
 		for _, r := range running {
 			if r.prior >= r.prompt {
@@ -215,6 +224,7 @@ func SolveOpenTrajectory(l Load, o Open, tl TrajectoryLengths, p Pricer, st Stat
 		end := t + dt
 		steps++
 		sumRun += float64(len(running))
+		peakRun = math.Max(peakRun, float64(len(running)))
 		if shape.NDec > 0 {
 			sumDec += m
 		}
@@ -272,7 +282,7 @@ func SolveOpenTrajectory(l Load, o Open, tl TrajectoryLengths, p Pricer, st Stat
 			byLen[k] /= cnt[k]
 		}
 	}
-	res := Result{State: st, Steps: steps, Trajectory: true}
+	res := Result{State: st, Steps: steps, Trajectory: true, RunningPeak: peakRun, HeldPeak: peakHeld, RequestSteps: sumRun}
 	if decOnlySteps > 0 {
 		res.DecodeStep = decOnly / decOnlySteps
 	}
