@@ -421,4 +421,10 @@ def main(argv) -> int:
 
 
 if __name__ == "__main__":
+    # A job's keys are a set of OffloadKey that vLLM walks (fixed_hash_seed.py): without a fixed seed the
+    # policy's eviction order, and with it the recorded keys and ids, change from one run to the next.
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    from fixed_hash_seed import fix_hash_seed  # noqa: E402
+
+    fix_hash_seed(os.path.abspath(__file__), sys.argv[1:])
     sys.exit(main(sys.argv[1:]))
