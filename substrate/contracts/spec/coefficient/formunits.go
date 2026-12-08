@@ -36,6 +36,7 @@ var FormUnits = []FormUnit{
 	{`^gemm_eps_max_`, vocab.UnitDimensionless, "an efficiency asymptote, a fraction of the peak"},
 	{`^gemm_(m|n|k)_half_`, vocab.UnitTokens, "the size at which half the asymptote is reached, in the dimension's elements"},
 	{`^gemm_floor_`, vocab.UnitMicrosecondsPerXfer, "the per-layer floor of a grouped-experts kernel, in microseconds"},
+	{`^gemm_hbm_eff_`, vocab.UnitDimensionless, "a grouped kernel's effective weight-stream rate, a fraction of the derated HBM bandwidth"},
 	{`^hbm_derate$`, vocab.UnitDimensionless, "a fraction of the datasheet bandwidth"},
 	{`^host_admission_per_request$`, vocab.UnitMicrosecondsPerRequest, "microseconds per request"},
 	{`^host_admission_per_token(_|$)`, vocab.UnitMicrosecondsPerToken, "microseconds per prompt token"},

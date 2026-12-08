@@ -15,8 +15,8 @@
     },
     "registry": {
       "source": "path",
-      "hash": "794ace3c85d3767b5c3c3967f6faf6d6ab5c405159ede45e8a024d762fd42e24",
-      "combined_hash": "794ace3c85d3767b5c3c3967f6faf6d6ab5c405159ede45e8a024d762fd42e24"
+      "hash": "fe1ef65db93a778a542ece7eee8365b818ea03da77a1c9f0416db750e71e41f4",
+      "combined_hash": "fe1ef65db93a778a542ece7eee8365b818ea03da77a1c9f0416db750e71e41f4"
     },
     "released_data": false,
     "build": "unreleased"
@@ -2333,6 +2333,15 @@
           {
             "KernelMatch": "unkeyed",
             "Method": "assumed",
+            "Name": "gemm_eps_max_mxint4_grouped_trtllm",
+            "Primitive": "moe.grouped_gemm",
+            "Running": "",
+            "Scope": "hardware: b200",
+            "Set": "cost-model-primitives"
+          },
+          {
+            "KernelMatch": "unkeyed",
+            "Method": "assumed",
             "Name": "gemm_floor_fp8_grouped_trtllm",
             "Primitive": "moe.grouped_gemm",
             "Running": "",
@@ -2351,6 +2360,24 @@
           {
             "KernelMatch": "unkeyed",
             "Method": "assumed",
+            "Name": "gemm_floor_mxint4_grouped_trtllm",
+            "Primitive": "moe.grouped_gemm",
+            "Running": "",
+            "Scope": "hardware: b200",
+            "Set": "cost-model-primitives"
+          },
+          {
+            "KernelMatch": "unkeyed",
+            "Method": "assumed",
+            "Name": "gemm_hbm_eff_mxint4_grouped_trtllm",
+            "Primitive": "",
+            "Running": "",
+            "Scope": "hardware: b200",
+            "Set": "cost-model-primitives"
+          },
+          {
+            "KernelMatch": "unkeyed",
+            "Method": "assumed",
             "Name": "gemm_m_half_fp8_grouped_trtllm",
             "Primitive": "moe.grouped_gemm",
             "Running": "",
@@ -2361,6 +2388,15 @@
             "KernelMatch": "unkeyed",
             "Method": "assumed",
             "Name": "gemm_m_half_mxfp4_grouped_trtllm",
+            "Primitive": "moe.grouped_gemm",
+            "Running": "",
+            "Scope": "hardware: b200",
+            "Set": "cost-model-primitives"
+          },
+          {
+            "KernelMatch": "unkeyed",
+            "Method": "assumed",
+            "Name": "gemm_m_half_mxint4_grouped_trtllm",
             "Primitive": "moe.grouped_gemm",
             "Running": "",
             "Scope": "hardware: b200",
@@ -2495,7 +2531,7 @@
           }
         },
         "method_counts": {
-          "assumed": 56,
+          "assumed": 60,
           "literature": 1,
           "measured": 113,
           "not_charged": 2,
@@ -2504,7 +2540,7 @@
         },
         "skipped_rule_findings": [],
         "skipped_rules": [],
-        "total": 191
+        "total": 195
       }
     }
   },

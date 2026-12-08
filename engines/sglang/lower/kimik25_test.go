@@ -22,9 +22,10 @@ func TestKimiK25LowersWithInt4Experts(t *testing.T) {
 	for _, tc := range []struct {
 		chip, runner string
 		routing      plan.MoERouting
+		experts      plan.KernelImpl
 	}{
-		{"b200", "flashinfer_trtllm", plan.RoutingFused},
-		{"h200", "auto", plan.RoutingSeparate},
+		{"b200", "flashinfer_trtllm", plan.RoutingFused, plan.ExpertsFlashInferTRTLLMMxInt4},
+		{"h200", "auto", plan.RoutingSeparate, plan.KernelImpl{}},
 	} {
 		d := pool(t, 8, "context_length: 32768\nmem_fraction_static: 0.85\n")
 		in := PoolInput{Deployment: d, Model: catalogGraph(t, "kimi-k2.5"), Chip: chipFile(t, tc.chip)}
@@ -41,14 +42,17 @@ func TestKimiK25LowersWithInt4Experts(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", tc.chip, err)
 		}
+		if low.Plan.MoE.Experts != tc.experts {
+			t.Errorf("%s: the plan states experts kernel %+v, want %+v (SGLang runs CompressedTensorsMxInt4MoE under the TRT-LLM runner)", tc.chip, low.Plan.MoE.Experts, tc.experts)
+		}
 		if low.Plan.MoE.Routing != tc.routing || low.Plan.WeightFormat != "" {
 			t.Errorf("%s: routing %q weight format %q, want %q and the checkpoint's own", tc.chip, low.Plan.MoE.Routing, low.Plan.WeightFormat, tc.routing)
 		}
 	}
 }
 
-// On a Blackwell part the int4 experts run SGLang's TRT-LLM MXINT4 kernel, which the registry does not measure: the
-// plan states the substitution (the Marlin W4A16 grouped ramp prices them) as a note, so a Result names it. On a
+// On a Blackwell part the int4 experts run SGLang's TRT-LLM MXINT4 kernel, whose ramp the registry holds as
+// assumed (gemm_*_mxint4_grouped_trtllm), the plan stating the build gap as a note, so a Result names it. On a
 // Hopper part the experts are Marlin's own and no substitution is stated.
 func TestKimiK25NamesTheMxint4PriceSubstitutionOnBlackwellOnly(t *testing.T) {
 	has := func(chip string) bool {

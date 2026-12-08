@@ -996,7 +996,11 @@ func (k *Kernel) priceLayers(layers []price.PlannedLayer, fits [][]gemmFit, kv [
 			// at 0.62x of their measured time on h200 at expert-parallel width 2 to 16).
 			routedSM += fit.floor
 		}
-		routedHBM := routedWeightBytes / k.hbmBytesPerSecond
+		routedRate := k.hbmBytesPerSecond
+		if e := k.fit(l.RoutedFormat, true).hbmEff; e > 0 {
+			routedRate *= e
+		}
+		routedHBM := routedWeightBytes / routedRate
 		routed := routedSM + routedHBM
 
 		// Each half of the routed cost is charged to the resource that actually does it, so

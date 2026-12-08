@@ -181,6 +181,11 @@ var (
 	// TrtLlmMxfp4ExpertsModular both call on a compute-capability-10 part. The registry measures its
 	// ramp and floor on those parts (gemm_*_mxfp4_grouped_trtllm).
 	ExpertsFlashInferTRTLLMMXFP4 = KernelImpl{Library: "flashinfer", Variant: "trtllm_fp4_block_scale_routed_moe"}
+	// ExpertsFlashInferTRTLLMMxInt4 is FlashInfer's TRT-LLM MoE on MxInt4 weights (symmetric int4, groups of
+	// 32) with bfloat16 activations (trtllm_mxint4_block_scale_moe), which SGLang's CompressedTensorsMxInt4MoE
+	// calls under the flashinfer_trtllm runner. The registry measures its ramp, floor and weight-stream rate
+	// on data-center Blackwell parts (gemm_*_mxint4_grouped_trtllm).
+	ExpertsFlashInferTRTLLMMxInt4 = KernelImpl{Library: "flashinfer", Variant: "trtllm_mxint4_block_scale_moe"}
 )
 
 // CollectivePlan says which collectives a layer runs, where the engine decides it.

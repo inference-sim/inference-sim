@@ -1944,6 +1944,9 @@ type gemmFit struct {
 	// every expert), as a weight-only one is: the routed term divides the expert work by the
 	// slice for it (step.go, dpSlice). The grouped ramps per MoE backend are fitted that way.
 	rankOwn bool
+	// hbmEff is the fraction of the derated HBM rate at which the kernel streams the routed experts'
+	// weights (gemm_hbm_eff_<suffix>); 0 means the whole of it.
+	hbmEff float64
 	// floor is the grouped kernel's own per-layer device time below which no step goes, in
 	// seconds (gemm_floor_<suffix>), 0 where the registry carries none.
 	floor float64
@@ -2077,7 +2080,8 @@ func (k *Kernel) addFit(c *resolve.Coefficients, f price.Format, grouped, router
 	}
 	experts := k.groupedExperts(grouped)
 	trtllmFP4 := trtllmMXFP4Experts(f, grouped, k.family, k.low.MoE.Experts)
-	if e := k.low.MoE.Experts; grouped && experts == "" && !trtllmFP4 && e != (plan.KernelImpl{}) {
+	trtllmInt4 := trtllmMxInt4Experts(f, grouped, k.family, k.low.MoE.Experts) && c.Has("gemm_eps_max_"+trtllmMxInt4Suffix)
+	if e := k.low.MoE.Experts; grouped && experts == "" && !trtllmFP4 && !trtllmInt4 && e != (plan.KernelImpl{}) {
 		k.assume("moe_experts_kernel", e.Library+" "+e.Variant,
 			"the registry has no grouped ramp for this experts kernel, so the routed term is "+
 				"priced by its weight format")
@@ -2100,6 +2104,10 @@ func (k *Kernel) addFit(c *resolve.Coefficients, f price.Format, grouped, router
 				"priced on the "+spec.suffix+" ramp: the TRT-LLM MXFP4 routed MoE kernel is not fitted on "+
 					k.chip.Name)
 		}
+	}
+	if trtllmInt4 {
+		// Weights dequantized in the kernel against bf16 activations: the ramp is a fraction of the BF16 peak.
+		spec = fitSpec{suffix: trtllmMxInt4Suffix, peak: k.chip.BF16Peak * 1e12}
 	}
 	if spec.fallback != "" && !c.Has("gemm_eps_max_"+spec.suffix) {
 		k.assume("gemm_eps_max_"+spec.suffix, spec.fallback,
@@ -2124,7 +2132,7 @@ func (k *Kernel) addFit(c *resolve.Coefficients, f price.Format, grouped, router
 	}
 	fit.weightOnly = strings.HasPrefix(spec.suffix, "w8a16_") ||
 		strings.HasPrefix(spec.suffix, "w4a16_")
-	if strings.HasPrefix(spec.suffix, "fp8_grouped_") || spec.suffix == trtllmMXFP4Suffix {
+	if strings.HasPrefix(spec.suffix, "fp8_grouped_") || spec.suffix == trtllmMXFP4Suffix || spec.suffix == trtllmMxInt4Suffix {
 		fit.rankOwn = true
 		if c.Has("gemm_floor_" + spec.suffix) {
 			us, err := c.Value("gemm_floor_" + spec.suffix)
@@ -2135,6 +2143,16 @@ func (k *Kernel) addFit(c *resolve.Coefficients, f price.Format, grouped, router
 				return fmt.Errorf("gemm_floor_%s is %g us; a floor is not negative", spec.suffix, us)
 			}
 			fit.floor = us * 1e-6
+		}
+		if c.Has("gemm_hbm_eff_" + spec.suffix) {
+			eff, err := c.Value("gemm_hbm_eff_" + spec.suffix)
+			if err != nil {
+				return fmt.Errorf("weights in %s: %w", f.DType, err)
+			}
+			if eff <= 0 || eff > 1 {
+				return fmt.Errorf("gemm_hbm_eff_%s is %g; a fraction of the HBM rate is in (0, 1]", spec.suffix, eff)
+			}
+			fit.hbmEff = eff
 		}
 	}
 	fit.smallRows, fit.smallPeak = spec.smallRows, spec.smallPeak
@@ -2167,6 +2185,20 @@ func trtllmMXFP4Experts(f price.Format, grouped bool, family int, stated plan.Ke
 	return grouped && family == 10 && f.DType == model.DTypeMXFP4 &&
 		stated.Library == plan.ExpertsFlashInferTRTLLMMXFP4.Library &&
 		stated.Variant == plan.ExpertsFlashInferTRTLLMMXFP4.Variant
+}
+
+// trtllmMxInt4Suffix is the coefficient suffix of FlashInfer's TRT-LLM MxInt4 routed MoE ramp, floor and
+// weight-stream rate included (gemm_*_mxint4_grouped_trtllm, scripts/fit_trtllm_mxint4_grouped_ramp.py).
+const trtllmMxInt4Suffix = "mxint4_grouped_trtllm"
+
+// trtllmMxInt4Experts reports whether the routed experts are int4 grouped GEMMs on a data-center Blackwell
+// part (compute capability 10) that the plan states run FlashInfer's TRT-LLM MxInt4 MoE
+// (plan.ExpertsFlashInferTRTLLMMxInt4). The ramp is measured for that kernel only; a part whose registry lacks
+// it is priced by the weight format, as before.
+func trtllmMxInt4Experts(f price.Format, grouped bool, family int, stated plan.KernelImpl) bool {
+	return grouped && family == 10 && f.DType == model.DTypeINT4 &&
+		stated.Library == plan.ExpertsFlashInferTRTLLMMxInt4.Library &&
+		stated.Variant == plan.ExpertsFlashInferTRTLLMMxInt4.Variant
 }
 
 // groupedExperts is the registry's word for the grouped-expert kernel the plan states the engine

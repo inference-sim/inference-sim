@@ -506,9 +506,10 @@ func LowerWithDraft(a *config.ServerArgs, g, draft *model.Graph, chip *hardware.
 		if a.MoeRunnerBackend == "flashinfer_trtllm" {
 			if routedExpertsDType(g) == model.DTypeINT4 {
 				note("int4_experts_ramp", "flashinfer_trtllm",
-					"the routed experts run FlashInfer's TRT-LLM MXINT4 MoE (CompressedTensorsMxInt4MoE, compressed_tensors.py:1043-1048@c4af57ff); "+
-						"the registry holds no MXINT4 grouped-expert ramp, so the substrate prices them on the Marlin W4A16 grouped ramp "+
-						"(measured on the int4 MoE of vLLM's Marlin kernel): a transfer to another kernel, not a measurement of this one")
+					"the routed experts run FlashInfer's TRT-LLM MXINT4 MoE (CompressedTensorsMxInt4MoE, compressed_tensors.py:1043-1047@c4af57ff); "+
+						"the registry holds its ramp, floor and weight-stream rate for the B200 and B300 (gemm_*_mxint4_grouped_trtllm, graded assumed: "+
+						"measured by AISimulate's SGLang 0.5.21 collection, a build earlier than the engine pin, and the engine release lists no "+
+						"sm_100a build to name a code hash); a part without them is priced on the Marlin W4A16 grouped ramp, a transfer to another kernel")
 			} else if routedExpertsDType(g) == model.DTypeNVFP4 {
 				note("nvfp4_experts_ramp", "flashinfer_trtllm",
 					"the routed experts run FlashInfer's TRT-LLM NVFP4 fused MoE (trtllm_fp4_block_scale_moe, layers/quantization/modelopt_quant.py); "+
@@ -725,11 +726,17 @@ func expertsKernel(a *config.ServerArgs, g *model.Graph, chip *hardware.Chip, no
 		case model.DTypeFP8, model.DTypeNVFP4:
 		case model.DTypeINT4:
 			// CompressedTensorsMxInt4MoE, the TRT-LLM MXINT4 kernel, for symmetric int4 groups of 32 under
-			// this backend (_is_mxint4a16, compressed_tensors.py:757-768, 1043-1048@c4af57ff); the substrate
-			// prices int4 routed experts by its Marlin W4A16 ramp, which is a transfer, not this kernel's
-			// measurement (the int4_experts_ramp note). Another int4 layout runs another kernel.
+			// this backend (_is_mxint4a16, compressed_tensors.py:757-768, 1043-1047@c4af57ff), which calls
+			// flashinfer's trtllm_mxint4_block_scale_moe on bf16 activations. The plan names it; the registry
+			// measures its ramp, floor and weight-stream rate on the data-center Blackwell parts
+			// (gemm_*_mxint4_grouped_trtllm), and a part without them is priced by the int4 weight format
+			// (Marlin W4A16 ramp), which the Result records. DeepSeek-V3's router bypasses SGLang's own top-k
+			// (the switch below), so the selection is fused. Another int4 layout runs another kernel.
 			if !int4Group32(g) {
 				return plan.KernelImpl{}, "", &NotLowered{Name: "moe_runner_backend=flashinfer_trtllm on int4 experts", Issue: issueLower}
+			}
+			if textArchitecture(g) == "DeepseekV3ForCausalLM" {
+				return plan.ExpertsFlashInferTRTLLMMxInt4, plan.RoutingFused, nil
 			}
 		case model.DTypeBF16:
 			// FlashInfer's bf16 TRT-LLM MoE (trtllm_bf16_moe) takes router logits like the other two
