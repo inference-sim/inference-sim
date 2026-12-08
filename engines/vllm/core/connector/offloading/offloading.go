@@ -471,7 +471,7 @@ func New(cfg Config) (*Scheduler, error) {
 	// which the hit window is rounded down to.
 	if len(mambaChunks) > 1 {
 		return nil, fmt.Errorf("offloading: Mamba groups of several chunk sizes (%v) are not modelled: vLLM asserts they agree "+
-			"(resolve_mamba_align_size, scheduler.py:154)", mambaChunks)
+			"(resolve_mamba_align_size, offloading/state.py:93@3b3ffc97)", mambaChunks)
 	}
 	for t := range mambaChunks {
 		s.mambaAlign = t

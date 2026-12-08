@@ -568,7 +568,7 @@ func KVOffloadBlockFromDeployment(o *deployment.Offload) (*KVOffloadBlock, error
 	}
 	if len(block.SecondaryTiers) > 0 && (len(o.Tiers) == 0 || o.Tiers[0].Device != OffloadCPUTier) {
 		return nil, fmt.Errorf("offload.tiers[0] must be the %s tier: every secondary tier sits behind "+
-			"the CPU primary tier (tiering/manager.py:1-20)", OffloadCPUTier)
+			"the CPU primary tier (vllm/v1/kv_offload/tiering/manager.py:12-13@3b3ffc97)", OffloadCPUTier)
 	}
 	if block.CPUBytesToUse == nil {
 		return nil, fmt.Errorf("offload states no %s tier: the OffloadingConnector's primary tier is "+
