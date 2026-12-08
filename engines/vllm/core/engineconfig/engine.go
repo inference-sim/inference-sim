@@ -75,6 +75,14 @@ type Engine struct {
 	// TRT-LLM attention backend (vllm/config/attention.py:77@3b3ffc97). Tri-state: nil
 	// auto-detects.
 	UseTRTLLMAttention *bool `yaml:"use_trtllm_attention,omitempty"`
+	// DisableFlashInferQQuantization is attention_config.disable_flashinfer_q_quantization: with an
+	// fp8 KV cache, keep FlashInfer's query at the model dtype instead of quantizing it to fp8
+	// (vllm/config/attention.py:81@3b3ffc97). Nil is vLLM's default, false.
+	DisableFlashInferQQuantization *bool `yaml:"disable_flashinfer_q_quantization,omitempty"`
+	// AttentionBackend is attention_backend, the attention backend vLLM is told to use
+	// (vllm/engine/arg_utils.py:812, AttentionConfig.backend vllm/config/attention.py:40@3b3ffc97). Empty selects automatically
+	// (_get_backend_priorities, vllm/platforms/cuda.py:82-179@3b3ffc97).
+	AttentionBackend string `yaml:"attention_backend,omitempty"`
 	// MLAPrefillBackend is attention_config.mla_prefill_backend: FLASH_ATTN, FLASHINFER or
 	// TRTLLM_RAGGED (vllm/config/attention.py:84@3b3ffc97). Empty selects
 	// automatically. Which names a release accepts is its rules pack's to say.
@@ -421,6 +429,9 @@ type Speculative struct {
 	// RejectionSampleMethod is "standard", "synthetic" or "block"; vLLM also accepts "fly"
 	// (vllm/config/speculative.py:122,606@3b3ffc97), which is refused as not modelled (validate.go).
 	RejectionSampleMethod string `yaml:"rejection_sample_method,omitempty"`
+	// AttentionBackend is speculative_config.attention_backend, the draft model's attention
+	// backend (vllm/config/speculative.py:509@3b3ffc97). Empty selects automatically.
+	AttentionBackend string `yaml:"attention_backend,omitempty"`
 	// EnableAdaptiveVerification sizes the verification budget from per-request confidence;
 	// DSpark only (vllm/config/speculative.py:629@3b3ffc97). Tri-state: nil is false.
 	EnableAdaptiveVerification *bool `yaml:"enable_adaptive_verification,omitempty"`

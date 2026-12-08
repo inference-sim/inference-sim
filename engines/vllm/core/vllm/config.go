@@ -787,11 +787,14 @@ const issueBase = "https://github.com/inference-sim/blis-vllm/issues/"
 const issueSim = "https://github.com/inference-sim/inference-sim/issues/"
 
 var unreadSettings = []unreadSetting{
-	// AttentionConfig.use_trtllm_attention: None, auto-detect (vllm/config/attention.py:77@3b3ffc97);
-	// a stated true or false is a choice. Which prefill kernel runs is the engine's to resolve and
-	// to report as the implementation of attention.prefill, which this engine does not do yet; the
-	// kernel reads no such setting and would price a stated value as the default (VAL-8).
-	{"use_trtllm_attention", "attention_config.use_trtllm_attention", issueSim + "2627", func(e engineconfig.Engine) bool { return e.UseTRTLLMAttention != nil }},
+	// AttentionConfig.use_trtllm_attention: None, auto-detect (vllm/config/attention.py:77@3b3ffc97).
+	// A stated true is modelled: the lowering reports the trtllm-gen prefill kernel for each layer
+	// FlashInfer runs it for (core/lowering trtllmPrefillKernels), which the cost model prices from
+	// the registry's trtllm-gen lane. A stated false runs FlashInfer's native prefill, which no
+	// registry entry is keyed to, and the pooled pair would price it as the default (VAL-8).
+	{"use_trtllm_attention", "attention_config.use_trtllm_attention", issueSim + "2627", func(e engineconfig.Engine) bool {
+		return e.UseTRTLLMAttention != nil && !*e.UseTRTLLMAttention
+	}},
 	// AttentionConfig.mla_prefill_backend: None, selected automatically (vllm/config/attention.py:84@3b3ffc97).
 	{"mla_prefill_backend", "attention_config.mla_prefill_backend", issueSim + "2627", func(e engineconfig.Engine) bool { return e.MLAPrefillBackend != "" }},
 	// KernelConfig.linear_backend: "auto" (vllm/config/kernel.py:512@3b3ffc97). A value is lower-cased

@@ -108,11 +108,12 @@ func TestOfFillsEverySetting(t *testing.T) {
 
 // The kernel reads no attention backend, linear backend, custom-op list, decoder-replay setting or
 // drafter cache dtype: which kernel runs is the engine's to resolve and report (VAL-8), and this engine
-// refuses a block that states one of them (core/vllm's unreadSettings). The block has no key at all
-// for the attention backend, the decoder-replay switch, the MSA decode backend or the per-kind and
+// refuses a block that states one of them (core/vllm's unreadSettings), or, for attention_backend,
+// one the lowering does not resolve to vLLM's own selection (core/lowering checkAttentionBackend). The
+// block has no key at all for the decoder-replay switch, the MSA decode backend or the per-kind and
 // per-quantization backends: a block that states one is refused by the strict decode, naming the key.
 func TestTheBlockHasNoKeyForTheBackendsTheKernelNoLongerReads(t *testing.T) {
-	for _, key := range []string{"attention_backend", "backend", "cudagraph_decoder_replay", "minimax_m3_msa_decode_backend", "backend_per_kind", "linear_backend_per_quant"} {
+	for _, key := range []string{"backend", "cudagraph_decoder_replay", "minimax_m3_msa_decode_backend", "backend_per_kind", "linear_backend_per_quant"} {
 		pool := deployment.Pool{Engine: mustBlock(t, key+": true\n")}
 		if _, err := Decode(pool); err == nil || !strings.Contains(err.Error(), key) {
 			t.Errorf("a block stating %s: Decode returned %v, want a refusal naming the key", key, err)

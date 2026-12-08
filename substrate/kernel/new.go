@@ -1048,7 +1048,7 @@ func (k *Kernel) lift(c *resolve.Coefficients, g *model.Graph, cacheBytes float6
 	k.attentionPrefillScale = k.optional(c, "attention_prefill_work_scale",
 		len(usedAttn) > 0, "no measured attention prefill scale, so prefill attention "+
 			"is charged on the unmodified GEMM efficiency ramp with no floor")
-	if err := k.applyAttentionLane(c, usedAttn); err != nil {
+	if err := k.applyAttentionLane(c, usedAttn, g); err != nil {
 		return err
 	}
 
