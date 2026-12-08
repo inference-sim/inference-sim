@@ -104,7 +104,8 @@ func (m *Model) KVBudgetReserving(reservedBytes int64) (KVBudget, error) {
 // KV cache groups (SettingsCheckedByGroups): there a model whose every layer is bounded -- whose
 // growing-context page is zero -- still has pool blocks, each one block of every KV layer
 // (KVLayerPageBytes, window rings included), which is the page vLLM's pool of one such group is
-// cut from (get_kv_cache_config_from_groups, vllm/v1/core/kv_cache_planning.py:669-675@0fda86a3).
+// cut from (get_kv_cache_config_from_groups, vllm/v1/core/kv_cache_planning.py:554-557@3b3ffc97;
+// get_kv_cache_configs divides the worker's memory by it, :1456-1461).
 // The engine sizes the pool itself, over every group (vllmengine poolBlocks); this is the
 // simulator's figure for it.
 func (m *Model) kvBudget(reservedBytes int64, grouped bool) (KVBudget, error) {
@@ -217,7 +218,7 @@ func (m *Model) kvMemory(reservedBytes int64) (KVMemory, error) {
 	}
 
 	deviceBytes := int64(m.id.memoryGiB * float64(gibToBytes))
-	// vLLM requests ceil(total memory x utilization) bytes (request_memory, vllm/v1/worker/utils.py:724-726@5df63a72).
+	// vLLM requests ceil(total memory x utilization) bytes (request_memory, vllm/v1/worker/utils.py:800-801@3b3ffc97).
 	budget := int64(math.Ceil(float64(deviceBytes) * util))
 	fixedBytes := m.k.FixedBytes()
 	fixed := fixedBytes.Total()
@@ -254,7 +255,7 @@ func (m *Model) kvMemory(reservedBytes int64) (KVMemory, error) {
 	if stated := e.KVCacheMemoryBytes; stated != nil {
 		// A stated kv_cache_memory_bytes is the KV cache's bytes on each GPU, taken whole: the worker
 		// reserves exactly that many and skips memory profiling, so neither gpu_memory_utilization nor the
-		// weights decide it (vllm/v1/worker/gpu_worker.py:656-681@4ba787ec; vllm/config/cache.py:374-382).
+		// weights decide it (vllm/v1/worker/gpu_worker.py:729-755@3b3ffc97; vllm/config/cache.py:383-390@3b3ffc97).
 		// The static LoRA adapter reservation is not taken from it: the profiling that nets it out
 		// is skipped (the multimodal IPC reservation, reserve_mm_ipc_gpu_memory, applies to a
 		// multimodal model only). The rank's fixed occupancy and the stated cache must fit the
@@ -270,7 +271,7 @@ func (m *Model) kvMemory(reservedBytes int64) (KVMemory, error) {
 			AllocatableBytes: *stated}, nil
 	}
 	// Read only on the path vLLM reads it: a stated kv_cache_memory_bytes returned above, as the worker
-	// returns before it profiles (gpu_worker.py:655-686@4ba787ec), so its value is never looked at.
+	// returns before it profiles (gpu_worker.py:729-755@3b3ffc97), so its value is never looked at.
 	graphsEstimated, err := profilerEstimatesGraphs(e.Env)
 	if err != nil {
 		return KVMemory{}, err
@@ -282,7 +283,7 @@ func (m *Model) kvMemory(reservedBytes int64) (KVMemory, error) {
 	allocatable := budget - profiled - reservedBytes/int64(m.k.Resolved().TensorParallel())
 	if allocatable <= 0 {
 		// vLLM's start-up refusal when nothing is left for the cache
-		// (_check_enough_kv_cache_memory, vllm/v1/core/kv_cache_utils.py:904-913 at v0.31.0).
+		// (_check_enough_kv_cache_memory, vllm/v1/core/kv_cache_planning.py:99-112@3b3ffc97).
 		return KVMemory{}, fmt.Errorf(
 			"kernelmodel: No available memory for the cache blocks. Try increasing "+
 				"`gpu_memory_utilization` when initializing the engine (no room for KV: a %.1f GiB "+
@@ -317,8 +318,8 @@ const gibToBytes = 1 << 30
 
 // StageBudget is one pipeline rank's KV budget: the memory its KV pool may take and one block
 // of every KV layer it holds. vLLM sizes each worker's pool from its own free memory over its
-// own layers and keeps the smallest (get_kv_cache_configs, vllm/v1/core/kv_cache_utils.py:
-// 2531-2680@5df63a72), and the stages' weights and layers differ, so a pipeline pool is sized
+// own layers and keeps the smallest (get_kv_cache_configs, vllm/v1/core/kv_cache_planning.py:
+// 1448-1483@3b3ffc97), and the stages' weights and layers differ, so a pipeline pool is sized
 // stage by stage from these.
 type StageBudget struct {
 	// AllocatableBytes is the stage rank's budget less its own fixed occupancy.
@@ -382,11 +383,11 @@ func (m *Model) StageBudgets() ([]StageBudget, error) {
 // CUDA graphs it will capture against the KV budget.
 const envProfilerEstimatesGraphs = "VLLM_MEMORY_PROFILER_ESTIMATE_CUDAGRAPHS"
 
-// profilerEstimatesGraphs reads VLLM_MEMORY_PROFILER_ESTIMATE_CUDAGRAPHS as vLLM v0.33.0 does,
+// profilerEstimatesGraphs reads VLLM_MEMORY_PROFILER_ESTIMATE_CUDAGRAPHS as the pinned vLLM does,
 // bool(int(value)) with a default of 1 (vllm/envs.py:2430-2432@3b3ffc97). When it is 1 the profiler
 // estimates the graph memory and the worker takes it out of the KV budget with the weights and the
-// peak activation; when it is 0 the estimate is dropped (cudagraph_memory_estimate_applied = 0, and
-// available_kv_cache_memory_bytes subtracts it, vllm/v1/worker/gpu_worker.py:720-724 and :753-757@4ba787ec)
+// peak activation; when it is 0 the estimate pass is skipped and the estimate stays 0 (vllm/v1/worker/gpu_worker.py:785-790@3b3ffc97),
+// so available_kv_cache_memory_bytes subtracts nothing for it (:819-823)
 // and the graphs, captured after the cache is sized, come out of the memory the utilization leaves free, so the KV pool is larger by the capture cost.
 // A value Python's int() rejects stops vLLM at its first read of the variable, so it is refused. The
 // forms int() accepts that a run can state are an optional sign and ASCII digits with single underscores
