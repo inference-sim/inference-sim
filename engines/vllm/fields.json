@@ -9010,9 +9010,19 @@
     {
       "name": "enable_extensible_kv_cache",
       "source": "config",
-      "status": "not_modelled",
+      "status": "modelled",
       "evidence": {
-        "issue": "inference-sim/inference-sim#2290"
+        "traces": [
+          "core/kernelmodel/engine_settings_test.go",
+          "core/vllm/memoryutil_test.go"
+        ]
+      },
+      "value_classes": {
+        "type": "boolean",
+        "covered": [
+          "false",
+          "true"
+        ]
       },
       "estimation": {
         "rule": "none"
@@ -9808,7 +9818,8 @@
       "evidence": {
         "traces": [
           "core/build/memory_utilization_test.go",
-          "core/kernelmodel/capacity_test.go"
+          "core/kernelmodel/capacity_test.go",
+          "core/kernelmodel/engine_settings_test.go"
         ]
       },
       "value_classes": {

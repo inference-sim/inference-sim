@@ -24,6 +24,10 @@ type resolvedEngine struct {
 	// gpu_memory_utilization, max_num_seqs, max_num_batched_tokens and block_size for a pool of the
 	// pin (vllm.Version), and nothing for another release.
 	sources map[string]string
+	// extensible is the resolved enable_extensible_kv_cache: the KV cache is sized from measured
+	// memory (KVMemory). It is kept beside the engine block, which stays as stated, and reported
+	// in sources.
+	extensible bool
 	// extensibleErr is vLLM's refusal of a stated enable_extensible_kv_cache, nil when it resolves.
 	extensibleErr error
 	// blockSizeErr is why an unstated block_size is not resolved, naming inference-sim/inference-sim#2425; nil when
@@ -61,7 +65,7 @@ func resolveEngine(in latencykernel.Inputs, e engineconfig.Engine) resolvedEngin
 		})
 		r.extensibleErr = err
 		on := ext.On
-		r.engine.EnableExtensibleKVCache = &on
+		r.extensible = on
 		r.sources = map[string]string{"gpu_memory_utilization": vllm.SourceStated, "enable_extensible_kv_cache": ext.Source}
 		d, _ := vllm.DefaultMemoryUtilization(release, on)
 		if e.GPUMemoryUtilization == 0 {

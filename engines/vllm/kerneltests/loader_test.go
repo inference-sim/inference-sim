@@ -332,10 +332,12 @@ func editInputsEngine(in *Inputs, edit func(*engineconfig.Engine)) {
 
 // resolveMemoryUtilization gives a pool that states no gpu_memory_utilization vLLM's default for the
 // release, as blis-vllm's resolver does before it builds the kernel; the cost model resolves none
-// (SUB-6), and a fixture states only what its run stated (X19).
+// (SUB-6), and a fixture states only what its run stated (X19). The default is the one with the
+// extensible KV cache off, 0.92: the kernel's own budget (pipeline stages) is vLLM's estimate rule,
+// and the measured sizing at 1.0 is the engine's (core/kernelmodel KVMemory).
 func resolveMemoryUtilization(eng *vllmsettings.Settings, release string) {
 	if eng.GPUMemoryUtilization == 0 {
-		if d, ok := vllm.DefaultMemoryUtilization(release); ok {
+		if d, ok := vllm.DefaultMemoryUtilization(release, false); ok {
 			eng.GPUMemoryUtilization = d.Value
 		}
 	}

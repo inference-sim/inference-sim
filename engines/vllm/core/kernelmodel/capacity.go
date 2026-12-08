@@ -43,8 +43,6 @@ import (
 
 	"github.com/inference-sim/inference-sim/substrate/contracts/kernel"
 	latencykernel "github.com/inference-sim/inference-sim/substrate/kernel"
-
-	"github.com/inference-sim/inference-sim/engines/vllm/core/engineconfig"
 )
 
 // KVBudget is the KV-block budget derived from a kernel, with the terms that produced it.
@@ -278,7 +276,7 @@ func (m *Model) kvMemory(reservedBytes int64) (KVMemory, error) {
 	if err != nil {
 		return KVMemory{}, err
 	}
-	if extensibleKVCache(e) {
+	if m.resolved.extensible {
 		pre, err := m.preSnapshotBytes()
 		if err != nil {
 			return KVMemory{}, err
@@ -318,12 +316,10 @@ func (m *Model) kvMemory(reservedBytes int64) (KVMemory, error) {
 	return KVMemory{DeviceBytes: deviceBytes, BudgetBytes: budget, FixedBytes: fixed, AllocatableBytes: allocatable}, nil
 }
 
-// extensibleKVCache reports whether the resolved engine sizes the KV cache from measured memory
-// (enable_extensible_kv_cache, resolved by resolveEngine; nil, for a release that has no such
-// mode, is off).
-func extensibleKVCache(e engineconfig.Engine) bool {
-	return e.EnableExtensibleKVCache != nil && *e.EnableExtensibleKVCache
-}
+// ExtensibleKVCache reports whether the pool sizes its KV cache from the memory measured after
+// warmup (enable_extensible_kv_cache as resolveEngine resolves it; false for a release without
+// the mode).
+func (m *Model) ExtensibleKVCache() bool { return m.resolved.extensible }
 
 // The extensible KV cache's sizing margin (vllm/v1/worker/extensible_kv_cache.py:72-73@3b3ffc97,
 // CUDA): max(1 GiB, 0.75 x the transient peak) is kept free beside the peak itself.
@@ -458,7 +454,7 @@ func (m *Model) StageBudgets() ([]StageBudget, error) {
 	// stage's pool is measuredKVBytes over its own fixed occupancy.
 	var pre int64
 	graphsEstimated := false
-	ext := extensibleKVCache(m.engine)
+	ext := m.resolved.extensible
 	if ext {
 		if pre, err = m.preSnapshotBytes(); err != nil {
 			return nil, err

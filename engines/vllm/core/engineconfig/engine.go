@@ -235,7 +235,7 @@ type Engine struct {
 	// from the memory measured after warmup and CUDA graph capture, and an unstated
 	// gpu_memory_utilization is 1.0 rather than 0.92. Nil is unstated: on unless something rules
 	// it out (core/vllm ResolveExtensibleKVCache); false turns it off. The engine resolves it
-	// (core/kernelmodel resolveEngine), so Model.Engine reports the value it priced.
+	// (core/kernelmodel resolveEngine, reported by Model.ExtensibleKVCache and EngineSources).
 	EnableExtensibleKVCache *bool `yaml:"enable_extensible_kv_cache,omitempty"`
 	// PrefixMatchUnit is the finest token boundary a prefix-cache hit can land on, which may
 	// be finer than the KV block size where every group's block size divides by it

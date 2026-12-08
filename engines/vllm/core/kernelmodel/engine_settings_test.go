@@ -325,9 +325,9 @@ func TestEngineResolvesAnUnstatedMemoryUtilizationByTheSizingMode(t *testing.T) 
 		t.Fatal(err)
 	}
 	e, err := on.Engine()
-	if err != nil || e.GPUMemoryUtilization != 1.0 || e.EnableExtensibleKVCache == nil || !*e.EnableExtensibleKVCache {
+	if err != nil || e.GPUMemoryUtilization != 1.0 || !on.ExtensibleKVCache() {
 		t.Fatalf("Engine: gpu_memory_utilization %v, extensible %v (%v); want 1.0 with the extensible KV cache on",
-			e.GPUMemoryUtilization, e.EnableExtensibleKVCache, err)
+			e.GPUMemoryUtilization, on.ExtensibleKVCache(), err)
 	}
 	if src := on.EngineSources()["gpu_memory_utilization"]; !strings.Contains(src, "vllm/config/cache.py:494-500@3b3ffc97") {
 		t.Errorf("source %q, want it to cite resolved_gpu_memory_utilization", src)
@@ -351,9 +351,9 @@ func TestEngineResolvesAnUnstatedMemoryUtilizationByTheSizingMode(t *testing.T) 
 		t.Fatal(err)
 	}
 	e, err = off.Engine()
-	if err != nil || e.GPUMemoryUtilization != 0.92 || e.EnableExtensibleKVCache == nil || *e.EnableExtensibleKVCache {
+	if err != nil || e.GPUMemoryUtilization != 0.92 || off.ExtensibleKVCache() {
 		t.Fatalf("Engine with the extensible KV cache off: gpu_memory_utilization %v, extensible %v (%v); want 0.92, off",
-			e.GPUMemoryUtilization, e.EnableExtensibleKVCache, err)
+			e.GPUMemoryUtilization, off.ExtensibleKVCache(), err)
 	}
 	if src := off.EngineSources()["gpu_memory_utilization"]; !strings.Contains(src, "vllm/config/cache.py:186, 494-500@3b3ffc97") {
 		t.Errorf("source %q, want it to cite DEFAULT_GPU_MEMORY_UTILIZATION", src)
@@ -420,8 +420,8 @@ func TestExtensibleKVCacheBesideAStatedKVCacheSize(t *testing.T) {
 		t.Fatal(err)
 	}
 	e, err := m.Engine()
-	if err != nil || e.EnableExtensibleKVCache == nil || *e.EnableExtensibleKVCache || e.GPUMemoryUtilization != 0.92 {
-		t.Fatalf("Engine beside kv_cache_memory_bytes: %v, %v (%v); want off and 0.92", e.EnableExtensibleKVCache, e.GPUMemoryUtilization, err)
+	if err != nil || m.ExtensibleKVCache() || e.GPUMemoryUtilization != 0.92 {
+		t.Fatalf("Engine beside kv_cache_memory_bytes: %v, %v (%v); want off and 0.92", m.ExtensibleKVCache(), e.GPUMemoryUtilization, err)
 	}
 	if b, err := m.KVMemory(); err != nil || b.AllocatableBytes != 21474836480 {
 		t.Errorf("pool %d (%v), want the stated 20 GiB", b.AllocatableBytes, err)
