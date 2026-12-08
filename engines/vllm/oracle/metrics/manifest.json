@@ -25,7 +25,7 @@
       "defined": "vllm/v1/kv_offload/tiering/kvcr/manager.py:128",
       "module": "kv_offload",
       "class": "unavailable",
-      "reason": "a metric of the KVCR secondary tier (vllm/v1/kv_offload/tiering/kvcr/manager.py:119-140@5df63a72), whose name is defined in the external kvcr package, not in vLLM; the tier requires that package, which no source installs",
+      "reason": "a metric of the KVCR secondary tier (vllm/v1/kv_offload/tiering/kvcr/manager.py:126-149@3b3ffc97), whose name is defined in the external kvcr package, not in vLLM; the tier requires that package, which no source installs",
       "enabled_by": "TieringOffloadingSpec with a KVCR secondary tier"
     },
     {
@@ -37,7 +37,7 @@
       "defined": "vllm/v1/kv_offload/tiering/kvcr/manager.py:145",
       "module": "kv_offload",
       "class": "unavailable",
-      "reason": "a metric of the KVCR secondary tier (vllm/v1/kv_offload/tiering/kvcr/manager.py:119-140@5df63a72), whose name is defined in the external kvcr package, not in vLLM; the tier requires that package, which no source installs",
+      "reason": "a metric of the KVCR secondary tier (vllm/v1/kv_offload/tiering/kvcr/manager.py:126-149@3b3ffc97), whose name is defined in the external kvcr package, not in vLLM; the tier requires that package, which no source installs",
       "enabled_by": "TieringOffloadingSpec with a KVCR secondary tier"
     },
     {
@@ -49,7 +49,7 @@
       "defined": "vllm/v1/kv_offload/tiering/kvcr/manager.py:136",
       "module": "kv_offload",
       "class": "unavailable",
-      "reason": "a metric of the KVCR secondary tier (vllm/v1/kv_offload/tiering/kvcr/manager.py:119-140@5df63a72), whose name is defined in the external kvcr package, not in vLLM; the tier requires that package, which no source installs",
+      "reason": "a metric of the KVCR secondary tier (vllm/v1/kv_offload/tiering/kvcr/manager.py:126-149@3b3ffc97), whose name is defined in the external kvcr package, not in vLLM; the tier requires that package, which no source installs",
       "enabled_by": "TieringOffloadingSpec with a KVCR secondary tier"
     },
     {
@@ -61,7 +61,7 @@
       "defined": "vllm/v1/kv_offload/tiering/kvcr/manager.py:132",
       "module": "kv_offload",
       "class": "unavailable",
-      "reason": "a metric of the KVCR secondary tier (vllm/v1/kv_offload/tiering/kvcr/manager.py:119-140@5df63a72), whose name is defined in the external kvcr package, not in vLLM; the tier requires that package, which no source installs",
+      "reason": "a metric of the KVCR secondary tier (vllm/v1/kv_offload/tiering/kvcr/manager.py:126-149@3b3ffc97), whose name is defined in the external kvcr package, not in vLLM; the tier requires that package, which no source installs",
       "enabled_by": "TieringOffloadingSpec with a KVCR secondary tier"
     },
     {
@@ -74,7 +74,7 @@
       "defined": "vllm/v1/metrics/loggers.py:862",
       "module": "engine",
       "class": "unavailable",
-      "reason": "the API server's queue-limit rejections (max_num_queued_reqs, max_num_queued_tokens; vllm/v1/metrics/loggers.py:47@5df63a72): front-end admission, which the embedded llm-d router and inference-sim's admission model own, not the engine"
+      "reason": "the API server's queue-limit rejections (max_num_queued_reqs, max_num_queued_tokens; vllm/v1/metrics/loggers.py:48@3b3ffc97): front-end admission, which the embedded llm-d router and inference-sim's admission model own, not the engine"
     },
     {
       "name": "vllm:cache_config_info",
@@ -85,7 +85,7 @@
       "defined": "vllm/v1/metrics/loggers.py:1134",
       "module": "engine",
       "class": "exact",
-      "reason": "an info gauge labelled by CacheConfig.metrics_info() (vllm/v1/metrics/loggers.py:1116-1135@5df63a72), a function of the configuration alone"
+      "reason": "an info gauge labelled by CacheConfig.metrics_info() (vllm/v1/metrics/loggers.py:1130-1149@3b3ffc97), a function of the configuration alone"
     },
     {
       "name": "vllm:corrupted_requests",
@@ -167,8 +167,8 @@
       "defined": "vllm/v1/metrics/perf.py:1765",
       "module": "engine",
       "class": "derived",
-      "reason": "per-GPU FLOP and byte estimates from the model shape and each step's batch (vllm/v1/metrics/perf.py@5df63a72): a cost estimate, which belongs with the latency kernel's pricing, given blis-vllm's batches",
-      "enabled_by": "observability_config.enable_mfu_metrics (vllm/v1/core/sched/scheduler.py:420@5df63a72)"
+      "reason": "per-GPU FLOP and byte estimates from the model shape and each step's batch (vllm/v1/metrics/perf.py@3b3ffc97): a cost estimate, which belongs with the latency kernel's pricing, given blis-vllm's batches",
+      "enabled_by": "observability_config.enable_mfu_metrics (vllm/v1/core/sched/scheduler.py:513@3b3ffc97)"
     },
     {
       "name": "vllm:estimated_read_bytes_per_gpu_total",
@@ -179,8 +179,8 @@
       "defined": "vllm/v1/metrics/perf.py:1777",
       "module": "engine",
       "class": "derived",
-      "reason": "per-GPU FLOP and byte estimates from the model shape and each step's batch (vllm/v1/metrics/perf.py@5df63a72): a cost estimate, which belongs with the latency kernel's pricing, given blis-vllm's batches",
-      "enabled_by": "observability_config.enable_mfu_metrics (vllm/v1/core/sched/scheduler.py:420@5df63a72)"
+      "reason": "per-GPU FLOP and byte estimates from the model shape and each step's batch (vllm/v1/metrics/perf.py@3b3ffc97): a cost estimate, which belongs with the latency kernel's pricing, given blis-vllm's batches",
+      "enabled_by": "observability_config.enable_mfu_metrics (vllm/v1/core/sched/scheduler.py:513@3b3ffc97)"
     },
     {
       "name": "vllm:estimated_write_bytes_per_gpu_total",
@@ -191,8 +191,8 @@
       "defined": "vllm/v1/metrics/perf.py:1789",
       "module": "engine",
       "class": "derived",
-      "reason": "per-GPU FLOP and byte estimates from the model shape and each step's batch (vllm/v1/metrics/perf.py@5df63a72): a cost estimate, which belongs with the latency kernel's pricing, given blis-vllm's batches",
-      "enabled_by": "observability_config.enable_mfu_metrics (vllm/v1/core/sched/scheduler.py:420@5df63a72)"
+      "reason": "per-GPU FLOP and byte estimates from the model shape and each step's batch (vllm/v1/metrics/perf.py@3b3ffc97): a cost estimate, which belongs with the latency kernel's pricing, given blis-vllm's batches",
+      "enabled_by": "observability_config.enable_mfu_metrics (vllm/v1/core/sched/scheduler.py:513@3b3ffc97)"
     },
     {
       "name": "vllm:external_prefix_cache_hits",
@@ -203,7 +203,7 @@
       "defined": "vllm/v1/metrics/loggers.py:712",
       "module": "engine",
       "class": "exact",
-      "reason": "a KV connector's prefix-cache queries and hits at admission (vllm/v1/core/sched/scheduler.py:1284-1311@5df63a72), from blis-vllm's connector model; zero without a connector",
+      "reason": "a KV connector's prefix-cache queries and hits at admission (vllm/v1/core/sched/scheduler.py:1616-1635@3b3ffc97; HiSparse's deferred load records them when the load starts, :3606-3615@3b3ffc97, and blis-vllm does not run it), from blis-vllm's connector model; zero without a connector",
       "enabled_by": "a KV connector (kv_transfer_config)"
     },
     {
@@ -215,7 +215,7 @@
       "defined": "vllm/v1/metrics/loggers.py:700",
       "module": "engine",
       "class": "exact",
-      "reason": "a KV connector's prefix-cache queries and hits at admission (vllm/v1/core/sched/scheduler.py:1284-1311@5df63a72), from blis-vllm's connector model; zero without a connector",
+      "reason": "a KV connector's prefix-cache queries and hits at admission (vllm/v1/core/sched/scheduler.py:1616-1635@3b3ffc97; HiSparse's deferred load records them when the load starts, :3606-3615@3b3ffc97, and blis-vllm does not run it), from blis-vllm's connector model; zero without a connector",
       "enabled_by": "a KV connector (kv_transfer_config)"
     },
     {
@@ -227,7 +227,7 @@
       "defined": "vllm/v1/metrics/loggers.py:813",
       "module": "engine",
       "class": "exact",
-      "reason": "counted from IterationStats the output processor builds from the engine's outputs (vllm/v1/metrics/stats.py:474-605@5df63a72): token and request counts follow the scheduler's decisions alone"
+      "reason": "counted from IterationStats the output processor builds from the engine's outputs (vllm/v1/metrics/stats.py:500-637@3b3ffc97): token and request counts follow the scheduler's decisions alone"
     },
     {
       "name": "vllm:hf3fs_load_duration_seconds",
@@ -393,7 +393,7 @@
       "defined": "vllm/v1/metrics/loggers.py:902",
       "module": "engine",
       "class": "exact",
-      "reason": "counted from IterationStats the output processor builds from the engine's outputs (vllm/v1/metrics/stats.py:474-605@5df63a72): token and request counts follow the scheduler's decisions alone"
+      "reason": "counted from IterationStats the output processor builds from the engine's outputs (vllm/v1/metrics/stats.py:500-637@3b3ffc97): token and request counts follow the scheduler's decisions alone"
     },
     {
       "name": "vllm:kv_block_idle_before_evict_seconds",
@@ -404,8 +404,8 @@
       "defined": "vllm/v1/metrics/loggers.py:1069",
       "module": "engine",
       "class": "derived",
-      "reason": "a KV-block residency interval sampled at kv_cache_metrics_sample (default 1%, vllm/config/observability.py:67@5df63a72) with Python's random (vllm/v1/core/kv_cache_metrics.py:60@5df63a72); blis-vllm reports it on virtual time with its own seeded sampler, so it is a distribution given time and sampling, not a value to match per step",
-      "enabled_by": "observability_config.kv_cache_metrics (vllm/v1/metrics/loggers.py:1036@5df63a72)"
+      "reason": "a KV-block residency interval sampled at kv_cache_metrics_sample (default 1%, vllm/config/observability.py:69@3b3ffc97) with Python's random (vllm/v1/core/kv_cache_metrics.py:60@3b3ffc97); blis-vllm reports it on virtual time with its own seeded sampler, so it is a distribution given time and sampling, not a value to match per step",
+      "enabled_by": "observability_config.kv_cache_metrics (vllm/v1/metrics/loggers.py:1050@3b3ffc97)"
     },
     {
       "name": "vllm:kv_block_lifetime_seconds",
@@ -416,8 +416,8 @@
       "defined": "vllm/v1/metrics/loggers.py:1056",
       "module": "engine",
       "class": "derived",
-      "reason": "a KV-block residency interval sampled at kv_cache_metrics_sample (default 1%, vllm/config/observability.py:67@5df63a72) with Python's random (vllm/v1/core/kv_cache_metrics.py:60@5df63a72); blis-vllm reports it on virtual time with its own seeded sampler, so it is a distribution given time and sampling, not a value to match per step",
-      "enabled_by": "observability_config.kv_cache_metrics (vllm/v1/metrics/loggers.py:1036@5df63a72)"
+      "reason": "a KV-block residency interval sampled at kv_cache_metrics_sample (default 1%, vllm/config/observability.py:69@3b3ffc97) with Python's random (vllm/v1/core/kv_cache_metrics.py:60@3b3ffc97); blis-vllm reports it on virtual time with its own seeded sampler, so it is a distribution given time and sampling, not a value to match per step",
+      "enabled_by": "observability_config.kv_cache_metrics (vllm/v1/metrics/loggers.py:1050@3b3ffc97)"
     },
     {
       "name": "vllm:kv_block_reuse_gap_seconds",
@@ -428,8 +428,8 @@
       "defined": "vllm/v1/metrics/loggers.py:1082",
       "module": "engine",
       "class": "derived",
-      "reason": "a KV-block residency interval sampled at kv_cache_metrics_sample (default 1%, vllm/config/observability.py:67@5df63a72) with Python's random (vllm/v1/core/kv_cache_metrics.py:60@5df63a72); blis-vllm reports it on virtual time with its own seeded sampler, so it is a distribution given time and sampling, not a value to match per step",
-      "enabled_by": "observability_config.kv_cache_metrics (vllm/v1/metrics/loggers.py:1036@5df63a72)"
+      "reason": "a KV-block residency interval sampled at kv_cache_metrics_sample (default 1%, vllm/config/observability.py:69@3b3ffc97) with Python's random (vllm/v1/core/kv_cache_metrics.py:60@3b3ffc97); blis-vllm reports it on virtual time with its own seeded sampler, so it is a distribution given time and sampling, not a value to match per step",
+      "enabled_by": "observability_config.kv_cache_metrics (vllm/v1/metrics/loggers.py:1050@3b3ffc97)"
     },
     {
       "name": "vllm:kv_cache_usage_perc",
@@ -440,7 +440,7 @@
       "defined": "vllm/v1/metrics/loggers.py:634",
       "module": "engine",
       "class": "exact",
-      "reason": "set from SchedulerStats the scheduler fills at each step (vllm/v1/metrics/loggers.py:1146-1172@5df63a72), which blis-vllm's scheduler produces from the same decisions"
+      "reason": "set from SchedulerStats the scheduler fills at each step (vllm/v1/metrics/loggers.py:1160-1189@3b3ffc97), which blis-vllm's scheduler produces from the same decisions"
     },
     {
       "name": "vllm:kv_offload_allocation_failure",
@@ -461,7 +461,7 @@
       "defined": "vllm/distributed/kv_transfer/kv_connector/v1/offloading/metrics.py:401",
       "module": "kv_connector",
       "class": "exact",
-      "reason": "the offload tier's static facts (chunks, blocks a chunk, bytes, and tokens at max_model_len), set once from the spec's own sizing (vllm/v1/kv_offload/cpu/common.py:34-72@4ba787ec9959e566d3b587a796dff07673324da5), which blis-vllm computes the same way",
+      "reason": "the offload tier's static facts (chunks, blocks a chunk, bytes, and tokens at max_model_len), set once from the spec's own sizing (vllm/v1/kv_offload/cpu/common.py:42-80@3b3ffc97), which blis-vllm computes the same way",
       "enabled_by": "OffloadingConnector"
     },
     {
@@ -471,7 +471,7 @@
       "defined": "vllm/v1/kv_offload/cpu/spec.py:104",
       "module": "kv_offload",
       "class": "exact",
-      "reason": "the CPU tier's occupancy and allocation sizes, set from the offload manager's own block accounting (vllm/v1/kv_offload/cpu/manager.py:459-478@5df63a72)",
+      "reason": "the CPU tier's occupancy and allocation sizes, set from the offload manager's own block accounting (vllm/v1/kv_offload/cpu/manager.py:664-689@3b3ffc97)",
       "enabled_by": "OffloadingConnector, CPUOffloadingSpec"
     },
     {
@@ -481,7 +481,7 @@
       "defined": "vllm/v1/kv_offload/cpu/spec.py:76",
       "module": "kv_offload",
       "class": "exact",
-      "reason": "the CPU tier's occupancy and allocation sizes, set from the offload manager's own block accounting (vllm/v1/kv_offload/cpu/manager.py:459-478@5df63a72)",
+      "reason": "the CPU tier's occupancy and allocation sizes, set from the offload manager's own block accounting (vllm/v1/kv_offload/cpu/manager.py:664-689@3b3ffc97)",
       "enabled_by": "OffloadingConnector, CPUOffloadingSpec"
     },
     {
@@ -511,7 +511,7 @@
       "defined": "vllm/v1/kv_offload/cpu/spec.py:61",
       "module": "kv_offload",
       "class": "exact",
-      "reason": "the CPU tier's occupancy and allocation sizes, set from the offload manager's own block accounting (vllm/v1/kv_offload/cpu/manager.py:459-478@5df63a72)",
+      "reason": "the CPU tier's occupancy and allocation sizes, set from the offload manager's own block accounting (vllm/v1/kv_offload/cpu/manager.py:664-689@3b3ffc97)",
       "enabled_by": "OffloadingConnector, CPUOffloadingSpec"
     },
     {
@@ -521,7 +521,7 @@
       "defined": "vllm/v1/kv_offload/cpu/spec.py:69",
       "module": "kv_offload",
       "class": "exact",
-      "reason": "the CPU tier's occupancy and allocation sizes, set from the offload manager's own block accounting (vllm/v1/kv_offload/cpu/manager.py:459-478@5df63a72)",
+      "reason": "the CPU tier's occupancy and allocation sizes, set from the offload manager's own block accounting (vllm/v1/kv_offload/cpu/manager.py:664-689@3b3ffc97)",
       "enabled_by": "OffloadingConnector, CPUOffloadingSpec"
     },
     {
@@ -664,7 +664,7 @@
       "module": "kv_offload",
       "class": "exact",
       "reason": "stores the CPU offload manager skipped below its reuse threshold, a decision of the manager",
-      "enabled_by": "OffloadingConnector with store_threshold \u003e= 2 (vllm/v1/kv_offload/cpu/spec.py:81-89@5df63a72)"
+      "enabled_by": "OffloadingConnector with store_threshold \u003e= 2 (vllm/v1/kv_offload/cpu/spec.py:140-148@3b3ffc97)"
     },
     {
       "name": "vllm:kv_offload_tiering_active_cascade_jobs",
@@ -675,7 +675,7 @@
       "defined": "vllm/v1/kv_offload/tiering/spec.py:274",
       "module": "kv_offload",
       "class": "exact",
-      "reason": "the tiering manager's own lookups, promotions, cascades and backpressure drops (vllm/v1/kv_offload/tiering/metrics.py@5df63a72), decisions blis-vllm makes on virtual time (#2021 B3: decision clocks run on the simulator's now)",
+      "reason": "the tiering manager's own lookups, promotions, cascades and backpressure drops (vllm/v1/kv_offload/tiering/metrics.py@3b3ffc97), decisions blis-vllm makes on virtual time (#2021 B3: decision clocks run on the simulator's now)",
       "enabled_by": "OffloadingConnector, TieringOffloadingSpec"
     },
     {
@@ -687,7 +687,7 @@
       "defined": "vllm/v1/kv_offload/tiering/spec.py:267",
       "module": "kv_offload",
       "class": "exact",
-      "reason": "the tiering manager's own lookups, promotions, cascades and backpressure drops (vllm/v1/kv_offload/tiering/metrics.py@5df63a72), decisions blis-vllm makes on virtual time (#2021 B3: decision clocks run on the simulator's now)",
+      "reason": "the tiering manager's own lookups, promotions, cascades and backpressure drops (vllm/v1/kv_offload/tiering/metrics.py@3b3ffc97), decisions blis-vllm makes on virtual time (#2021 B3: decision clocks run on the simulator's now)",
       "enabled_by": "OffloadingConnector, TieringOffloadingSpec"
     },
     {
@@ -699,7 +699,7 @@
       "defined": "vllm/v1/kv_offload/tiering/spec.py:351",
       "module": "kv_offload",
       "class": "exact",
-      "reason": "the tiering manager's own lookups, promotions, cascades and backpressure drops (vllm/v1/kv_offload/tiering/metrics.py@5df63a72), decisions blis-vllm makes on virtual time (#2021 B3: decision clocks run on the simulator's now)",
+      "reason": "the tiering manager's own lookups, promotions, cascades and backpressure drops (vllm/v1/kv_offload/tiering/metrics.py@3b3ffc97), decisions blis-vllm makes on virtual time (#2021 B3: decision clocks run on the simulator's now)",
       "enabled_by": "OffloadingConnector, TieringOffloadingSpec"
     },
     {
@@ -723,7 +723,7 @@
       "defined": "vllm/v1/kv_offload/tiering/spec.py:342",
       "module": "kv_offload",
       "class": "exact",
-      "reason": "the tiering manager's own lookups, promotions, cascades and backpressure drops (vllm/v1/kv_offload/tiering/metrics.py@5df63a72), decisions blis-vllm makes on virtual time (#2021 B3: decision clocks run on the simulator's now)",
+      "reason": "the tiering manager's own lookups, promotions, cascades and backpressure drops (vllm/v1/kv_offload/tiering/metrics.py@3b3ffc97), decisions blis-vllm makes on virtual time (#2021 B3: decision clocks run on the simulator's now)",
       "enabled_by": "OffloadingConnector, TieringOffloadingSpec"
     },
     {
@@ -747,7 +747,7 @@
       "defined": "vllm/v1/kv_offload/tiering/spec.py:236",
       "module": "kv_offload",
       "class": "exact",
-      "reason": "the tiering manager's own lookups, promotions, cascades and backpressure drops (vllm/v1/kv_offload/tiering/metrics.py@5df63a72), decisions blis-vllm makes on virtual time (#2021 B3: decision clocks run on the simulator's now)",
+      "reason": "the tiering manager's own lookups, promotions, cascades and backpressure drops (vllm/v1/kv_offload/tiering/metrics.py@3b3ffc97), decisions blis-vllm makes on virtual time (#2021 B3: decision clocks run on the simulator's now)",
       "enabled_by": "OffloadingConnector, TieringOffloadingSpec"
     },
     {
@@ -759,7 +759,7 @@
       "defined": "vllm/v1/kv_offload/tiering/spec.py:230",
       "module": "kv_offload",
       "class": "exact",
-      "reason": "the tiering manager's own lookups, promotions, cascades and backpressure drops (vllm/v1/kv_offload/tiering/metrics.py@5df63a72), decisions blis-vllm makes on virtual time (#2021 B3: decision clocks run on the simulator's now)",
+      "reason": "the tiering manager's own lookups, promotions, cascades and backpressure drops (vllm/v1/kv_offload/tiering/metrics.py@3b3ffc97), decisions blis-vllm makes on virtual time (#2021 B3: decision clocks run on the simulator's now)",
       "enabled_by": "OffloadingConnector, TieringOffloadingSpec"
     },
     {
@@ -770,8 +770,8 @@
       ],
       "defined": "vllm/v1/kv_offload/tiering/spec.py:281",
       "module": "kv_offload",
-      "class": "unavailable",
-      "reason": "the deferred release of a failed promotion's primary-tier chunks, added after v0.33.0 (vllm/v1/kv_offload/tiering/spec.py:255@0fda86a3); engines/vllm does not yet model it (inference-sim/inference-sim#2290)",
+      "class": "exact",
+      "reason": "the primary-tier chunks failed promotions hold until their tier releases them (on_release_deferred, on_deferred_release_done, vllm/v1/kv_offload/tiering/metrics.py:173-181@3b3ffc97), release decisions blis-vllm's tiering manager makes on virtual time (#2021 B3: decision clocks run on the simulator's now)",
       "enabled_by": "OffloadingConnector, TieringOffloadingSpec"
     },
     {
@@ -782,8 +782,8 @@
       ],
       "defined": "vllm/v1/kv_offload/tiering/spec.py:291",
       "module": "kv_offload",
-      "class": "unavailable",
-      "reason": "the deferred release of a failed promotion's primary-tier chunks, added after v0.33.0 (vllm/v1/kv_offload/tiering/spec.py:265@0fda86a3); engines/vllm does not yet model it (inference-sim/inference-sim#2290)",
+      "class": "derived",
+      "reason": "how long a failed promotion's primary-tier chunks were held before release (on_deferred_release_done, vllm/v1/kv_offload/tiering/metrics.py:176-186@3b3ffc97): it follows the releases blis-vllm makes, given the durations the simulator supplies",
       "enabled_by": "OffloadingConnector, TieringOffloadingSpec"
     },
     {
@@ -843,7 +843,7 @@
       "defined": "vllm/v1/kv_offload/tiering/spec.py:258",
       "module": "kv_offload",
       "class": "exact",
-      "reason": "the tiering manager's own lookups, promotions, cascades and backpressure drops (vllm/v1/kv_offload/tiering/metrics.py@5df63a72), decisions blis-vllm makes on virtual time (#2021 B3: decision clocks run on the simulator's now)",
+      "reason": "the tiering manager's own lookups, promotions, cascades and backpressure drops (vllm/v1/kv_offload/tiering/metrics.py@3b3ffc97), decisions blis-vllm makes on virtual time (#2021 B3: decision clocks run on the simulator's now)",
       "enabled_by": "OffloadingConnector, TieringOffloadingSpec"
     },
     {
@@ -855,7 +855,7 @@
       "defined": "vllm/v1/kv_offload/tiering/spec.py:249",
       "module": "kv_offload",
       "class": "exact",
-      "reason": "the tiering manager's own lookups, promotions, cascades and backpressure drops (vllm/v1/kv_offload/tiering/metrics.py@5df63a72), decisions blis-vllm makes on virtual time (#2021 B3: decision clocks run on the simulator's now)",
+      "reason": "the tiering manager's own lookups, promotions, cascades and backpressure drops (vllm/v1/kv_offload/tiering/metrics.py@3b3ffc97), decisions blis-vllm makes on virtual time (#2021 B3: decision clocks run on the simulator's now)",
       "enabled_by": "OffloadingConnector, TieringOffloadingSpec"
     },
     {
@@ -865,7 +865,7 @@
       "defined": "vllm/v1/kv_offload/tiering/spec.py:241",
       "module": "kv_offload",
       "class": "exact",
-      "reason": "the tiering manager's own lookups, promotions, cascades and backpressure drops (vllm/v1/kv_offload/tiering/metrics.py@5df63a72), decisions blis-vllm makes on virtual time (#2021 B3: decision clocks run on the simulator's now)",
+      "reason": "the tiering manager's own lookups, promotions, cascades and backpressure drops (vllm/v1/kv_offload/tiering/metrics.py@3b3ffc97), decisions blis-vllm makes on virtual time (#2021 B3: decision clocks run on the simulator's now)",
       "enabled_by": "OffloadingConnector, TieringOffloadingSpec"
     },
     {
@@ -969,7 +969,7 @@
       "defined": "vllm/v1/metrics/loggers.py:1118",
       "module": "engine",
       "class": "derived",
-      "reason": "running and waiting LoRA adapters, refreshed with the wall-clock time of the update (set_to_current_time, vllm/v1/metrics/loggers.py:1236@5df63a72): the adapter sets follow the scheduler; the sample value is a timestamp the simulator supplies",
+      "reason": "running and waiting LoRA adapters, refreshed with the wall-clock time of the update (set_to_current_time, vllm/v1/metrics/loggers.py:1253@3b3ffc97): the adapter sets follow the scheduler; the sample value is a timestamp the simulator supplies",
       "enabled_by": "lora_config"
     },
     {
@@ -1145,7 +1145,7 @@
       "defined": "vllm/distributed/kv_transfer/kv_connector/v1/nixl/stats.py:296",
       "module": "kv_connector",
       "class": "unavailable",
-      "reason": "the reading instance's count of remote KV reads declined after the lease expired, added after v0.33.0 (vllm/distributed/kv_transfer/kv_connector/v1/nixl/stats.py:296@0fda86a3); engines/vllm does not yet model it (inference-sim/inference-sim#2290)",
+      "reason": "the reading instance's count of remote KV reads declined after the lease expired (vllm/distributed/kv_transfer/kv_connector/v1/nixl/stats.py:296@3b3ffc97); engines/vllm does not yet model it (inference-sim/inference-sim#2290)",
       "enabled_by": "NixlConnector"
     },
     {
@@ -1241,7 +1241,7 @@
       "defined": "vllm/v1/metrics/loggers.py:753",
       "module": "engine",
       "class": "exact",
-      "reason": "set from SchedulerStats the scheduler fills at each step (vllm/v1/metrics/loggers.py:1146-1172@5df63a72), which blis-vllm's scheduler produces from the same decisions"
+      "reason": "set from SchedulerStats the scheduler fills at each step (vllm/v1/metrics/loggers.py:1160-1189@3b3ffc97), which blis-vllm's scheduler produces from the same decisions"
     },
     {
       "name": "vllm:num_requests_kv_fetch_by_stage",
@@ -1254,7 +1254,7 @@
       "module": "engine",
       "class": "exact",
       "reason": "waiting requests by async KV-load stage, a count of the scheduler's own request states",
-      "enabled_by": "a KV consumer (kv_transfer_config.is_kv_consumer, vllm/v1/metrics/loggers.py:570@5df63a72)"
+      "enabled_by": "a KV consumer (kv_transfer_config.is_kv_consumer, vllm/v1/metrics/loggers.py:584@3b3ffc97)"
     },
     {
       "name": "vllm:num_requests_running",
@@ -1265,7 +1265,7 @@
       "defined": "vllm/v1/metrics/loggers.py:542",
       "module": "engine",
       "class": "exact",
-      "reason": "set from SchedulerStats the scheduler fills at each step (vllm/v1/metrics/loggers.py:1146-1172@5df63a72), which blis-vllm's scheduler produces from the same decisions"
+      "reason": "set from SchedulerStats the scheduler fills at each step (vllm/v1/metrics/loggers.py:1160-1189@3b3ffc97), which blis-vllm's scheduler produces from the same decisions"
     },
     {
       "name": "vllm:num_requests_waiting",
@@ -1276,7 +1276,7 @@
       "defined": "vllm/v1/metrics/loggers.py:552",
       "module": "engine",
       "class": "exact",
-      "reason": "set from SchedulerStats the scheduler fills at each step (vllm/v1/metrics/loggers.py:1146-1172@5df63a72), which blis-vllm's scheduler produces from the same decisions"
+      "reason": "set from SchedulerStats the scheduler fills at each step (vllm/v1/metrics/loggers.py:1160-1189@3b3ffc97), which blis-vllm's scheduler produces from the same decisions"
     },
     {
       "name": "vllm:num_requests_waiting_by_reason",
@@ -1288,7 +1288,7 @@
       "defined": "vllm/v1/metrics/loggers.py:562",
       "module": "engine",
       "class": "exact",
-      "reason": "set from SchedulerStats the scheduler fills at each step (vllm/v1/metrics/loggers.py:1146-1172@5df63a72), which blis-vllm's scheduler produces from the same decisions"
+      "reason": "set from SchedulerStats the scheduler fills at each step (vllm/v1/metrics/loggers.py:1160-1189@3b3ffc97), which blis-vllm's scheduler produces from the same decisions"
     },
     {
       "name": "vllm:prefix_cache_hits",
@@ -1299,7 +1299,7 @@
       "defined": "vllm/v1/metrics/loggers.py:687",
       "module": "engine",
       "class": "exact",
-      "reason": "the local prefix cache's queries and hits, counted where the scheduler admits a request (record_prefix_cache_stats, vllm/v1/core/kv_cache_manager.py:244-262@5df63a72), from blis-vllm's own prefix lookup"
+      "reason": "the local prefix cache's queries and hits, counted where the scheduler admits a request (record_prefix_cache_stats, vllm/v1/core/kv_cache_manager.py:304-313@3b3ffc97), from blis-vllm's own prefix lookup"
     },
     {
       "name": "vllm:prefix_cache_queries",
@@ -1310,7 +1310,7 @@
       "defined": "vllm/v1/metrics/loggers.py:676",
       "module": "engine",
       "class": "exact",
-      "reason": "the local prefix cache's queries and hits, counted where the scheduler admits a request (record_prefix_cache_stats, vllm/v1/core/kv_cache_manager.py:244-262@5df63a72), from blis-vllm's own prefix lookup"
+      "reason": "the local prefix cache's queries and hits, counted where the scheduler admits a request (record_prefix_cache_stats, vllm/v1/core/kv_cache_manager.py:304-313@3b3ffc97), from blis-vllm's own prefix lookup"
     },
     {
       "name": "vllm:prompt_tokens",
@@ -1321,7 +1321,7 @@
       "defined": "vllm/v1/metrics/loggers.py:762",
       "module": "engine",
       "class": "exact",
-      "reason": "counted from IterationStats the output processor builds from the engine's outputs (vllm/v1/metrics/stats.py:474-605@5df63a72): token and request counts follow the scheduler's decisions alone"
+      "reason": "counted from IterationStats the output processor builds from the engine's outputs (vllm/v1/metrics/stats.py:500-637@3b3ffc97): token and request counts follow the scheduler's decisions alone"
     },
     {
       "name": "vllm:prompt_tokens_by_source",
@@ -1333,7 +1333,7 @@
       "defined": "vllm/v1/metrics/loggers.py:772",
       "module": "engine",
       "class": "exact",
-      "reason": "counted from IterationStats the output processor builds from the engine's outputs (vllm/v1/metrics/stats.py:474-605@5df63a72): token and request counts follow the scheduler's decisions alone"
+      "reason": "counted from IterationStats the output processor builds from the engine's outputs (vllm/v1/metrics/stats.py:500-637@3b3ffc97): token and request counts follow the scheduler's decisions alone"
     },
     {
       "name": "vllm:prompt_tokens_cached",
@@ -1344,7 +1344,7 @@
       "defined": "vllm/v1/metrics/loggers.py:787",
       "module": "engine",
       "class": "exact",
-      "reason": "counted from IterationStats the output processor builds from the engine's outputs (vllm/v1/metrics/stats.py:474-605@5df63a72): token and request counts follow the scheduler's decisions alone"
+      "reason": "counted from IterationStats the output processor builds from the engine's outputs (vllm/v1/metrics/stats.py:500-637@3b3ffc97): token and request counts follow the scheduler's decisions alone"
     },
     {
       "name": "vllm:prompt_tokens_cached_by_source",
@@ -1356,7 +1356,7 @@
       "defined": "vllm/v1/metrics/loggers.py:796",
       "module": "engine",
       "class": "exact",
-      "reason": "counted from IterationStats the output processor builds from the engine's outputs (vllm/v1/metrics/stats.py:474-605@5df63a72): token and request counts follow the scheduler's decisions alone"
+      "reason": "counted from IterationStats the output processor builds from the engine's outputs (vllm/v1/metrics/stats.py:500-637@3b3ffc97): token and request counts follow the scheduler's decisions alone"
     },
     {
       "name": "vllm:request_decode_time_seconds",
@@ -1378,7 +1378,7 @@
       "defined": "vllm/v1/metrics/loggers.py:889",
       "module": "engine",
       "class": "exact",
-      "reason": "counted from IterationStats the output processor builds from the engine's outputs (vllm/v1/metrics/stats.py:474-605@5df63a72): token and request counts follow the scheduler's decisions alone"
+      "reason": "counted from IterationStats the output processor builds from the engine's outputs (vllm/v1/metrics/stats.py:500-637@3b3ffc97): token and request counts follow the scheduler's decisions alone"
     },
     {
       "name": "vllm:request_inference_time_seconds",
@@ -1400,7 +1400,7 @@
       "defined": "vllm/v1/metrics/loggers.py:912",
       "module": "engine",
       "class": "exact",
-      "reason": "counted from IterationStats the output processor builds from the engine's outputs (vllm/v1/metrics/stats.py:474-605@5df63a72): token and request counts follow the scheduler's decisions alone"
+      "reason": "counted from IterationStats the output processor builds from the engine's outputs (vllm/v1/metrics/stats.py:500-637@3b3ffc97): token and request counts follow the scheduler's decisions alone"
     },
     {
       "name": "vllm:request_num_preemptions",
@@ -1411,7 +1411,7 @@
       "defined": "vllm/v1/metrics/loggers.py:1025",
       "module": "engine",
       "class": "exact",
-      "reason": "counted from IterationStats the output processor builds from the engine's outputs (vllm/v1/metrics/stats.py:474-605@5df63a72): token and request counts follow the scheduler's decisions alone"
+      "reason": "counted from IterationStats the output processor builds from the engine's outputs (vllm/v1/metrics/stats.py:500-637@3b3ffc97): token and request counts follow the scheduler's decisions alone"
     },
     {
       "name": "vllm:request_params_max_tokens",
@@ -1422,7 +1422,7 @@
       "defined": "vllm/v1/metrics/loggers.py:932",
       "module": "engine",
       "class": "exact",
-      "reason": "counted from IterationStats the output processor builds from the engine's outputs (vllm/v1/metrics/stats.py:474-605@5df63a72): token and request counts follow the scheduler's decisions alone"
+      "reason": "counted from IterationStats the output processor builds from the engine's outputs (vllm/v1/metrics/stats.py:500-637@3b3ffc97): token and request counts follow the scheduler's decisions alone"
     },
     {
       "name": "vllm:request_params_n",
@@ -1433,7 +1433,7 @@
       "defined": "vllm/v1/metrics/loggers.py:922",
       "module": "engine",
       "class": "exact",
-      "reason": "counted from IterationStats the output processor builds from the engine's outputs (vllm/v1/metrics/stats.py:474-605@5df63a72): token and request counts follow the scheduler's decisions alone"
+      "reason": "counted from IterationStats the output processor builds from the engine's outputs (vllm/v1/metrics/stats.py:500-637@3b3ffc97): token and request counts follow the scheduler's decisions alone"
     },
     {
       "name": "vllm:request_prefill_kv_computed_tokens",
@@ -1444,7 +1444,7 @@
       "defined": "vllm/v1/metrics/loggers.py:1035",
       "module": "engine",
       "class": "exact",
-      "reason": "counted from IterationStats the output processor builds from the engine's outputs (vllm/v1/metrics/stats.py:474-605@5df63a72): token and request counts follow the scheduler's decisions alone"
+      "reason": "counted from IterationStats the output processor builds from the engine's outputs (vllm/v1/metrics/stats.py:500-637@3b3ffc97): token and request counts follow the scheduler's decisions alone"
     },
     {
       "name": "vllm:request_prefill_time_seconds",
@@ -1466,7 +1466,7 @@
       "defined": "vllm/v1/metrics/loggers.py:879",
       "module": "engine",
       "class": "exact",
-      "reason": "counted from IterationStats the output processor builds from the engine's outputs (vllm/v1/metrics/stats.py:474-605@5df63a72): token and request counts follow the scheduler's decisions alone"
+      "reason": "counted from IterationStats the output processor builds from the engine's outputs (vllm/v1/metrics/stats.py:500-637@3b3ffc97): token and request counts follow the scheduler's decisions alone"
     },
     {
       "name": "vllm:request_queue_time_seconds",
@@ -1489,7 +1489,7 @@
       "defined": "vllm/renderers/metrics.py:16",
       "module": "other",
       "class": "unavailable",
-      "reason": "the wall time the online API server spends rendering a request (chat template, tokenization, multimodal preprocessing): front-end host time, which the embedded router and a token-level simulation do not run (vllm/renderers/metrics.py:16@0fda86a3)"
+      "reason": "the wall time the online API server spends rendering a request (chat template, tokenization, multimodal preprocessing): front-end host time, which the embedded router and a token-level simulation do not run (vllm/renderers/metrics.py:16@3b3ffc97)"
     },
     {
       "name": "vllm:request_success",
@@ -1501,7 +1501,7 @@
       "defined": "vllm/v1/metrics/loggers.py:823",
       "module": "engine",
       "class": "exact",
-      "reason": "finished requests by finish reason, from the scheduler's check_stop and finish_requests (vllm/v1/core/sched/utils.py:98-140@5df63a72)"
+      "reason": "finished requests by finish reason, from the scheduler's check_stop and finish_requests (vllm/v1/core/sched/utils.py:98-140@3b3ffc97)"
     },
     {
       "name": "vllm:request_time_per_output_token_seconds",
@@ -1553,7 +1553,7 @@
       "defined": "vllm/v1/simple_kv_offload/metrics.py:195",
       "module": "kv_offload",
       "class": "exact",
-      "reason": "SimpleCPUOffloadConnector's block-level outcomes and occupancy (vllm/v1/simple_kv_offload/metrics.py@5df63a72), decisions of the connector given the CPU tier's fixed capacity",
+      "reason": "SimpleCPUOffloadConnector's block-level outcomes and occupancy (vllm/v1/simple_kv_offload/metrics.py@3b3ffc97), decisions of the connector given the CPU tier's fixed capacity",
       "enabled_by": "SimpleCPUOffloadConnector"
     },
     {
@@ -1565,7 +1565,7 @@
       "defined": "vllm/v1/simple_kv_offload/metrics.py:215",
       "module": "kv_offload",
       "class": "exact",
-      "reason": "SimpleCPUOffloadConnector's block-level outcomes and occupancy (vllm/v1/simple_kv_offload/metrics.py@5df63a72), decisions of the connector given the CPU tier's fixed capacity",
+      "reason": "SimpleCPUOffloadConnector's block-level outcomes and occupancy (vllm/v1/simple_kv_offload/metrics.py@3b3ffc97), decisions of the connector given the CPU tier's fixed capacity",
       "enabled_by": "SimpleCPUOffloadConnector"
     },
     {
@@ -1577,7 +1577,7 @@
       "defined": "vllm/v1/simple_kv_offload/metrics.py:186",
       "module": "kv_offload",
       "class": "exact",
-      "reason": "SimpleCPUOffloadConnector's block-level outcomes and occupancy (vllm/v1/simple_kv_offload/metrics.py@5df63a72), decisions of the connector given the CPU tier's fixed capacity",
+      "reason": "SimpleCPUOffloadConnector's block-level outcomes and occupancy (vllm/v1/simple_kv_offload/metrics.py@3b3ffc97), decisions of the connector given the CPU tier's fixed capacity",
       "enabled_by": "SimpleCPUOffloadConnector"
     },
     {
@@ -1589,7 +1589,7 @@
       "defined": "vllm/v1/simple_kv_offload/metrics.py:204",
       "module": "kv_offload",
       "class": "exact",
-      "reason": "SimpleCPUOffloadConnector's block-level outcomes and occupancy (vllm/v1/simple_kv_offload/metrics.py@5df63a72), decisions of the connector given the CPU tier's fixed capacity",
+      "reason": "SimpleCPUOffloadConnector's block-level outcomes and occupancy (vllm/v1/simple_kv_offload/metrics.py@3b3ffc97), decisions of the connector given the CPU tier's fixed capacity",
       "enabled_by": "SimpleCPUOffloadConnector"
     },
     {
@@ -1619,7 +1619,7 @@
       "defined": "vllm/v1/spec_decode/metrics.py:253",
       "module": "spec_decode",
       "class": "exact",
-      "reason": "the scheduler decides how many drafts each verify step schedules, and the accepted count is the acceptance the simulator supplies (#2021 B3), so given that input each counter is an exact function of the scheduler's decisions (SpecDecodingStats.observe_draft, vllm/v1/spec_decode/metrics.py:41-49@5df63a72); checked against vLLM's own logger by the speculative tier-5 scenarios",
+      "reason": "the scheduler decides how many drafts each verify step schedules, and the accepted count is the acceptance the simulator supplies (#2021 B3), so given that input each counter is an exact function of the scheduler's decisions (SpecDecodingStats.observe_draft_stats_per_req, vllm/v1/spec_decode/metrics.py:45-61@3b3ffc97); checked against vLLM's own logger by the speculative tier-5 scenarios",
       "enabled_by": "speculative_config"
     },
     {
@@ -1632,7 +1632,7 @@
       "defined": "vllm/v1/spec_decode/metrics.py:287",
       "module": "spec_decode",
       "class": "exact",
-      "reason": "the scheduler decides how many drafts each verify step schedules, and the accepted count is the acceptance the simulator supplies (#2021 B3), so given that input each counter is an exact function of the scheduler's decisions (SpecDecodingStats.observe_draft, vllm/v1/spec_decode/metrics.py:41-49@5df63a72); checked against vLLM's own logger by the speculative tier-5 scenarios",
+      "reason": "the scheduler decides how many drafts each verify step schedules, and the accepted count is the acceptance the simulator supplies (#2021 B3), so given that input each counter is an exact function of the scheduler's decisions (SpecDecodingStats.observe_draft_stats_per_req, vllm/v1/spec_decode/metrics.py:45-61@3b3ffc97); checked against vLLM's own logger by the speculative tier-5 scenarios",
       "enabled_by": "speculative_config"
     },
     {
@@ -1644,7 +1644,7 @@
       "defined": "vllm/v1/spec_decode/metrics.py:252",
       "module": "spec_decode",
       "class": "exact",
-      "reason": "the scheduler decides how many drafts each verify step schedules, and the accepted count is the acceptance the simulator supplies (#2021 B3), so given that input each counter is an exact function of the scheduler's decisions (SpecDecodingStats.observe_draft, vllm/v1/spec_decode/metrics.py:41-49@5df63a72); checked against vLLM's own logger by the speculative tier-5 scenarios",
+      "reason": "the scheduler decides how many drafts each verify step schedules, and the accepted count is the acceptance the simulator supplies (#2021 B3), so given that input each counter is an exact function of the scheduler's decisions (SpecDecodingStats.observe_draft_stats_per_req, vllm/v1/spec_decode/metrics.py:45-61@3b3ffc97); checked against vLLM's own logger by the speculative tier-5 scenarios",
       "enabled_by": "speculative_config"
     },
     {
@@ -1656,7 +1656,7 @@
       "defined": "vllm/v1/spec_decode/metrics.py:251",
       "module": "spec_decode",
       "class": "exact",
-      "reason": "the scheduler decides how many drafts each verify step schedules, and the accepted count is the acceptance the simulator supplies (#2021 B3), so given that input each counter is an exact function of the scheduler's decisions (SpecDecodingStats.observe_draft, vllm/v1/spec_decode/metrics.py:41-49@5df63a72); checked against vLLM's own logger by the speculative tier-5 scenarios",
+      "reason": "the scheduler decides how many drafts each verify step schedules, and the accepted count is the acceptance the simulator supplies (#2021 B3), so given that input each counter is an exact function of the scheduler's decisions (SpecDecodingStats.observe_draft_stats_per_req, vllm/v1/spec_decode/metrics.py:45-61@3b3ffc97); checked against vLLM's own logger by the speculative tier-5 scenarios",
       "enabled_by": "speculative_config"
     },
     {
@@ -1668,7 +1668,7 @@
       "defined": "vllm/v1/spec_decode/metrics.py:255",
       "module": "spec_decode",
       "class": "unavailable",
-      "reason": "the draft tokens the target verified, added after v0.33.0 (vllm/v1/spec_decode/metrics.py:255@0fda86a3); engines/vllm does not yet model it (inference-sim/inference-sim#2290)",
+      "reason": "the draft tokens the target verified (vllm/v1/spec_decode/metrics.py:255@3b3ffc97); engines/vllm does not yet model it (inference-sim/inference-sim#2290)",
       "enabled_by": "speculative_config"
     },
     {
@@ -1680,7 +1680,7 @@
       "defined": "vllm/v1/spec_decode/metrics.py:292",
       "module": "spec_decode",
       "class": "unavailable",
-      "reason": "the draft tokens the target verified, added after v0.33.0 (vllm/v1/spec_decode/metrics.py:255@0fda86a3); engines/vllm does not yet model it (inference-sim/inference-sim#2290)",
+      "reason": "the draft tokens the target verified (vllm/v1/spec_decode/metrics.py:255@3b3ffc97); engines/vllm does not yet model it (inference-sim/inference-sim#2290)",
       "enabled_by": "speculative_config"
     },
     {
@@ -1800,8 +1800,8 @@
   ],
   "counts": {
     "total": 157,
-    "exact": 50,
-    "derived": 55,
-    "unavailable": 52
+    "exact": 51,
+    "derived": 56,
+    "unavailable": 50
   }
 }
