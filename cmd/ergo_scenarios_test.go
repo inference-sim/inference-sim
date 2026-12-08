@@ -72,9 +72,13 @@ func pinErgoScenarios() ([]string, error) {
 // its Result records the build in the resolved deployment.
 func TestErgoOptInScenariosRunOnTheirBuild(t *testing.T) {
 	want := map[string]string{
-		"ergo-gb200-dep2-tp4-dspark-pr72024.yaml": "pr-72024",
-		"ergo-gb200-dep2-tp4-pr71223.yaml":        "pr-71223",
-		"ergo-gb200-dep2-tp4-dspark-pr71223.yaml": "pr-71223",
+		"ergo-gb200-dep2-tp4-dspark-pr72024.yaml":       "pr-72024",
+		"ergo-gb200-dep2-tp4-pr71223.yaml":              "pr-71223",
+		"ergo-gb200-dep2-tp4-dspark-pr71223.yaml":       "pr-71223",
+		"ergo-mxfp8-gb200-dep4-tp4-pr71223.yaml":        "pr-71223",
+		"ergo-mxfp8-gb200-dep4-tp4-dspark-pr71223.yaml": "pr-71223",
+		"ergo-bf16-gb200-dep4-tp4-pr71223.yaml":         "pr-71223",
+		"ergo-bf16-gb200-dep4-tp4-dspark-pr71223.yaml":  "pr-71223",
 	}
 	files, err := filepath.Glob(filepath.Join(ergoScenarios, "*-pr*.yaml"))
 	if err != nil || len(files) != len(want) {
@@ -113,6 +117,8 @@ func TestErgoOptInSettingsAreRefusedAtThePin(t *testing.T) {
 	cases := map[string]string{
 		"ergo-gb200-dep2-tp4-dspark-pr72024.yaml": "--draft-kv-pool is not a vLLM 3b3ffc97 flag",
 		"ergo-gb200-dep2-tp4-pr71223.yaml":        "moe_backend='deep_gemm_mega_moe' is not supported for MXFP4 MoE.",
+		"ergo-mxfp8-gb200-dep4-tp4-pr71223.yaml":  "moe_backend='deep_gemm_mega_moe' is not supported for MXFP8 MoE.",
+		"ergo-bf16-gb200-dep4-tp4-pr71223.yaml":   "moe_backend='deep_gemm_mega_moe' is not supported for MXFP8 MoE.",
 	}
 	for name, msg := range cases {
 		t.Run(name, func(t *testing.T) {
