@@ -252,8 +252,10 @@ func (p *pd) transferParams(r engine.Request, blockSize int) (*sched.TransferPar
 		}
 		p.remote[r.ID] = true
 		p.peer[r.ID] = *r.Peer
+		// remote_num_tokens is the prefiller's count, which the proxy passes on with its other
+		// kv_transfer_params (request_finished, nixl/pull_scheduler.py:279-292@3b3ffc97).
 		return &sched.TransferParams{DoRemotePrefill: true, HasRemote: true,
-			RemoteBlocks: (len(r.Prompt) + blockSize - 1) / blockSize}, nil
+			RemoteBlocks: (len(r.Prompt) + blockSize - 1) / blockSize, RemoteNumTokens: r.RemoteTokens}, nil
 	}
 	return nil, nil
 }
@@ -351,7 +353,9 @@ func (p *pd) handoffs(s *sched.Scheduler, fins []sched.Finished) []engine.Handof
 				}
 			}
 		}
-		out = append(out, engine.Handoff{ID: f.ID, Transfer: tid, Blocks: blocks})
+		// Tokens is the remote_num_tokens the prefiller advertises with the blocks.
+		tokens, _ := p.nixl.SentTokens(f.ID)
+		out = append(out, engine.Handoff{ID: f.ID, Transfer: tid, Blocks: blocks, Tokens: tokens})
 	}
 	return out
 }

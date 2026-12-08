@@ -50,7 +50,7 @@ func TestEngineDriver_AHandoffTheHostEndsMidPullHoldsNothing(t *testing.T) {
 			started := 0
 			d.OnPullPriced = func(*Request, int64, int64, kernel.TransferDemand, int64) { started++ }
 			req := &Request{ID: "a", InputTokens: tokens(80), OutputTokens: tokens(6), State: StateWaitingForRemoteKVs}
-			d.AddRemote(req, plan.Endpoint{Node: 1}, 0)
+			d.AddRemote(req, plan.Endpoint{Node: 1}, 0, 0)
 			if started != 1 {
 				t.Fatalf("%s/%s: %d pulls started, want 1", policy, how, started)
 			}

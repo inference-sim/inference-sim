@@ -243,6 +243,11 @@ type Request struct {
 	// the decode engine cannot learn it any other way, and the pull's links depend on it. Nil
 	// for every other request.
 	Peer *plan.Endpoint
+	// RemoteTokens is, on a RemotePrefill, the prompt tokens the peer's prefill computed: its
+	// Handoff.Tokens, which a P/D proxy hands the decode engine with the peer's address. An engine
+	// whose cut of the prompt differs from the peer's loads what the peer computed. Zero states
+	// nothing, and the engine loads by its own cut; it is zero on every other request.
+	RemoteTokens int
 }
 
 // Validate reports a request that cannot exist: an adapter path with no adapter to belong
@@ -261,6 +266,9 @@ func (r Request) Validate() error {
 	}
 	if r.Peer != nil && (r.Peer.Node < 0 || r.Peer.Rack < 0) {
 		return fmt.Errorf("engine: request %s: peer %+v", r.ID, *r.Peer)
+	}
+	if r.RemoteTokens < 0 || (r.RemoteTokens != 0 && !r.RemotePrefill) {
+		return fmt.Errorf("engine: request %s states %d remote tokens, which only a remote prefill's positive count may", r.ID, r.RemoteTokens)
 	}
 	return nil
 }
@@ -455,12 +463,18 @@ type Handoff struct {
 	// the peer's Request.Peer from At. Nil means the pool's first node, the only place a pool on
 	// one node holds anything, and what a handoff meant before the field.
 	At *plan.Endpoint
+	// Tokens are the prompt tokens the request computed here, which the peer's pull loads: a host
+	// hands them to the peer as Request.RemoteTokens. Zero states nothing.
+	Tokens int
 }
 
 // Validate reports a handoff whose held KV has an endpoint that cannot exist.
 func (h Handoff) Validate() error {
 	if h.At != nil && (h.At.Node < 0 || h.At.Rack < 0) {
 		return fmt.Errorf("engine: handoff %s: held at %+v", h.ID, *h.At)
+	}
+	if h.Tokens < 0 {
+		return fmt.Errorf("engine: handoff %s: %d tokens computed", h.ID, h.Tokens)
 	}
 	return nil
 }

@@ -205,21 +205,48 @@ type Scheduler struct {
 	// sent is each finished prefill's blocks it advertises to the decoder, per KV cache group,
 	// clipped (request_finished, pull_scheduler.py:273-277@3b3ffc97).
 	sent map[string][]int
+	// sentTokens is each such prefill's remote_num_tokens, the tokens it computed
+	// (request.num_computed_tokens, pull_scheduler.py:279@3b3ffc97).
+	sentTokens map[string]int
 }
 
 // New builds the connector's scheduler side.
 func New(cfg Config) *Scheduler {
 	return &Scheduler{cfg: cfg, recv: map[string]bool{}, send: map[string]bool{}, inBatch: map[string]bool{},
-		notProcessed: map[string]bool{}, pull: map[string][]int{}, sent: map[string][]int{}}
+		notProcessed: map[string]bool{}, pull: map[string][]int{}, sent: map[string][]int{},
+		sentTokens: map[string]int{}}
+}
+
+// hasMamba is _has_mamba: a KV cache group holds a Mamba state.
+func (c Config) hasMamba() bool {
+	for _, g := range c.Groups {
+		if g.SSM {
+			return true
+		}
+	}
+	return false
 }
 
 // remoteTokenCount is _get_remote_prefill_token_count (base_scheduler.py:502-552@3b3ffc97) with
-// mamba_checkpoint_backoff off: the prompt less the backoff, which P's remote_num_tokens equals.
-func (s *Scheduler) remoteTokenCount(promptTokens int) int {
+// mamba_checkpoint_backoff off, so the cut this decoder expects is the prompt less the backoff
+// (_num_prefill_backoff_tokens, :479-492@3b3ffc97). remote is remote_num_tokens, the tokens the
+// prefiller computed (request_finished, pull_scheduler.py:279@3b3ffc97), 0 when not stated: it
+// wins when the sides disagree (a prefiller with another drafter, so another backoff), capped at
+// this decoder's own cut; a recurrent state past that cut cannot be rewound, so a Mamba decoder
+// then loads nothing and recomputes the prompt. No request here skips reading external KV.
+func (s *Scheduler) remoteTokenCount(promptTokens, remote int) int {
+	maxTokens := promptTokens
 	if b := s.cfg.PrefillBackoff; b > 0 && promptTokens > b {
-		return promptTokens - b
+		maxTokens = promptTokens - b
 	}
-	return promptTokens
+	expected := maxTokens
+	if remote == 0 || remote == expected {
+		return expected
+	}
+	if remote <= maxTokens || !s.cfg.hasMamba() {
+		return min(remote, maxTokens)
+	}
+	return 0
 }
 
 // OnNewRequest is on_new_request (base_scheduler.py:261-306@3b3ffc97): a remote-decode request has its
@@ -286,6 +313,10 @@ func (s *Scheduler) Clip(ids [][]int) [][]int { return s.cfg.ClipBlocks(ids) }
 // did not.
 func (s *Scheduler) Sent(id string) ([]int, bool) { counts, ok := s.sent[id]; return counts, ok }
 
+// SentTokens is the remote_num_tokens a finished prefill advertised to its decoder for request id
+// (the tokens it computed), with Sent's blocks; false when it advertised none.
+func (s *Scheduler) SentTokens(id string) (int, bool) { n, ok := s.sentTokens[id]; return n, ok }
+
 // Forget drops what Pulled holds for request id, once its pull has ended.
 func (s *Scheduler) Forget(id string) { delete(s.pull, id) }
 
@@ -297,7 +328,7 @@ func (s *Scheduler) MatchedTokens(r *sched.Request, localComputed int) (int, boo
 	}
 	if p.DoRemotePrefill {
 		// Remote prefill: pull every prompt block not computed locally.
-		if n := s.remoteTokenCount(len(r.Prompt)) - localComputed; n > 0 {
+		if n := s.remoteTokenCount(len(r.Prompt), p.RemoteNumTokens) - localComputed; n > 0 {
 			return n, true
 		}
 	}
@@ -385,6 +416,7 @@ func (s *Scheduler) FinishedAllGroups(r *sched.Request, blockIDs [][]int) bool {
 			counts = append(counts, len(b))
 		}
 		s.sent[r.ID] = counts
+		s.sentTokens[r.ID] = r.NumComputed
 	}
 	return delay
 }
@@ -396,6 +428,7 @@ func (s *Scheduler) AfterOutput(o sched.TransferOutcome) {
 		delete(s.send, id)
 		// The read is done: the advertised block counts are no longer needed.
 		delete(s.sent, id)
+		delete(s.sentTokens, id)
 	}
 }
 
