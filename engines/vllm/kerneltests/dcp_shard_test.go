@@ -115,8 +115,8 @@ func TestNewRefusesTheContextParallelLayoutsTheEngineRefuses(t *testing.T) {
 		{"dcp is neither", dcpSparseFixture, 8, 2, 4, 2, false},
 		{"pcp fits the GPUs", dcpSparseFixture, 4, 2, 1, 1, true},
 		{"pcp needs more GPUs than the pool has", dcpSparseFixture, 8, 2, 1, 1, false},
-		// MLAAttention.supports_pcp_dcp is False (mla_attention.py:440-442, raised at
-		// :684-687); only DeepseekV32Attention opts in.
+		// MLAAttention.supports_pcp_dcp is False (mla_attention.py:463, raised at
+		// :769-772@3b3ffc97); DeepseekV32Attention opts in.
 		{"plain mla runs pcp alone", dcpMLAFixture, 4, 2, 1, 1, true},
 		{"plain mla refuses pcp with dcp", dcpMLAFixture, 4, 2, 8, 1, false},
 	} {
@@ -397,8 +397,8 @@ func TestDecodeContextParallelWidthComesFromTheResolvedLayout(t *testing.T) {
 // a2a with a replicated query projection (models/config.py:43-50), which is a different
 // set of collectives; stating ag_rs is what the measured deployment did.
 //
-// Asserted as a matrix of non-interference rather than as figures: PCP must move prefill
-// and only prefill, and adding DCP to it must move decode and capacity and not prefill.
+// Asserted as a matrix of non-interference rather than as figures: PCP must move prefill and
+// decode and not capacity, and adding DCP to it must move decode and capacity and not prefill.
 func TestTheContextParallelArmsOfTheCanaryDeploymentPriceIndependently(t *testing.T) {
 	build := func(pcp, dcp int) *Kernel {
 		t.Helper()
@@ -423,14 +423,18 @@ func TestTheContextParallelArmsOfTheCanaryDeploymentPriceIndependently(t *testin
 	pcpOnly := build(8, 1)
 	both := build(8, 8)
 
-	// PCP moves prefill and nothing else.
+	// PCP alone moves prefill and decode: without DCP it shards the decode requests over its
+	// ranks (pcp_shard_decode_requests, vllm/config/parallel.py:837-849@3b3ffc97; vLLM
+	// 8486f1ebfe), so a rank runs ceil(4/8) = 1 of the four decodes. It leaves the cache a
+	// rank holds alone.
 	if pcpOnly.StepTime(prefill).NoOverlap >= base.StepTime(prefill).NoOverlap {
 		t.Error("pcp=8 did not lower the prefill step at tp=1, where no tensor-parallel " +
 			"width can be doing the work instead")
 	}
-	if got, want := pcpOnly.StepTime(decode).NoOverlap,
-		base.StepTime(decode).NoOverlap; got != want {
-		t.Errorf("pcp=8 moved the decode step to %v from %v", got, want)
+	if got, was := pcpOnly.StepTime(decode).NoOverlap,
+		base.StepTime(decode).NoOverlap; got >= was {
+		t.Errorf("pcp=8 priced the decode step at %v against %v at pcp=1; each rank runs "+
+			"only the decodes it owns", got, was)
 	}
 	if got, want := pcpOnly.SequenceVariableBytes(32768),
 		base.SequenceVariableBytes(32768); got != want {
