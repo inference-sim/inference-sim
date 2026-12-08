@@ -404,8 +404,12 @@ func stateDTypes(n model.Node, e engineconfig.Engine, modelBytes int) (conv, ssm
 }
 
 // stateElems is the elements of the conv state and of the temporal state one rank holds for one
-// layer, from the shape calculators (mamba_utils.py:195-327@5df63a72), in the "SD" layout whose
-// element count the layout does not change. numSpec widens the conv state's window.
+// layer, from the shape calculators (mamba_utils.py:183-337@3b3ffc97), in the "SD" layout whose
+// element count the layout does not change. numSpec widens the conv state's window. The ReplaySSM
+// rings and trackers (append_replayssm_ring, mamba_utils.py:82-98,213-254@3b3ffc97, and the rings
+// gated_delta_net_state_shape adds at :302-311) are appended only under use_replayssm, false by
+// default (vllm/config/cache.py:330@3b3ffc97) and refused where the engine block is read, so a
+// page holds the conv and temporal states alone.
 func stateElems(n model.Node, tp, numSpec int) (conv, ssm int64, err error) {
 	tp = max(tp, 1)
 	if n.RecurrentKind == model.RecurrentShortConv {
@@ -475,7 +479,7 @@ func stateElems(n model.Node, tp, numSpec int) (conv, ssm int64, err error) {
 		// The conv state spans q, k and v: intermediate_size is its whole width, 2 x
 		// num_k_heads x head_k_dim + num_v_heads x head_v_dim, and the temporal state is
 		// (num_v_heads, head_v_dim, head_k_dim) with n_heads the value heads and state_size both
-		// head dimensions (gated_delta_net_state_shape, mamba_utils.py:280-302@5df63a72).
+		// head dimensions (gated_delta_net_state_shape, mamba_utils.py:280-303@3b3ffc97).
 		if err := need("intermediate_size", n.IntermediateSize); err != nil {
 			return 0, 0, err
 		}
