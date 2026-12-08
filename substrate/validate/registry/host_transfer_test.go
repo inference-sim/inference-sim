@@ -14,7 +14,7 @@ import (
 )
 
 // The vLLM host_admission_per_request entry for b200, b300, h100 and h200 was fitted on points of the host
-// path at CodeID 1226cbf6d263 (vLLM 0fda86a35419). At vLLM 3b3ffc977c2a the path is c8c35a81ddb3, which
+// path at CodeID 1226cbf6d263 (the previous pin). At vLLM 3b3ffc977c2a the path is c8c35a81ddb3, which
 // changed in 7 of 14 functions and has no measured point, so the entry keyed there is a transfer: it must
 // not say it was calibrated on that code (inference-sim#2890 review).
 func TestHostAdmissionAtThePinIsATransferFromTheFittedCode(t *testing.T) {

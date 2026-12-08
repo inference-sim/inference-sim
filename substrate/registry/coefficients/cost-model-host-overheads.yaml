@@ -87,7 +87,7 @@ coefficients:
       scope: {hardware: [b200, b300, h100, h200], host_cpu: [x86]}
       code_ids: [c8c35a81ddb3f773886ae571ba101e2e66235ae8ef70994edc07aa7a01bd94d7]
       transferred_from: "code_id=1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521"
-      transfer_rule: "the value fitted on the vLLM host path at CodeID 1226cbf6d263 (vLLM 0fda86a35419) is used unchanged at c8c35a81ddb3 (vLLM 3b3ffc977c2a), which has no measured point; the path changed in 7 of 14 functions (Scheduler.schedule and update_from_output add work every step; _free_request, EngineCore.preprocess_add_request and InputProcessor.process_inputs add feature-gated checks; OutputProcessor.process_outputs and RequestState.make_request_output carry cached-token counts), so the admission cost at the pin is not checked and may be higher"
+      transfer_rule: "the value fitted on the vLLM host path at CodeID 1226cbf6d263 (the previous pin) is used unchanged at c8c35a81ddb3 (vLLM 3b3ffc977c2a), which has no measured point; the path changed in 7 of 14 functions (Scheduler.schedule and update_from_output add work every step; _free_request, EngineCore.preprocess_add_request and InputProcessor.process_inputs add feature-gated checks; OutputProcessor.process_outputs and RequestState.make_request_output carry cached-token counts), so the admission cost at the pin is not checked and may be higher"
       fit_range:
         - {dim: context_tokens, low: 0.0, high: 8192.0}
       validated:
