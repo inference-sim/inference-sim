@@ -13,7 +13,7 @@ import (
 // num_nextn_predict_layers (mtp_nextn_predict_layers), which sets the prefill lookahead vLLM
 // reserves: num_speculative_tokens for multi-module MTP (more than one layer and K above
 // one), else one (VllmConfig.num_prefill_lookahead_tokens, vllm/config/vllm.py:733-748;
-// multi_module_mtp/config.py:15-20; use_multi_module_mtp, vllm/config/speculative.py:2132-2146
+// multi_module_mtp/config.py:15-20@3b3ffc97; use_multi_module_mtp, vllm/config/speculative.py:2132-2146
 // @3b3ffc97). Without it the
 // lookahead is not knowable, and the block is refused naming the field.
 func TestFactoryBuildsMTPWithItsStatedLookahead(t *testing.T) {
@@ -78,7 +78,7 @@ func mustConfig(t *testing.T, extra string) Config {
 	return c
 }
 
-// Under async scheduling EngineCore.post_step proposes no drafts (vllm/v1/engine/core.py:765-772
+// Under async scheduling EngineCore.post_step proposes no drafts (vllm/v1/engine/core.py:765-772@3b3ffc97
 // @3b3ffc97): when a batch completes, a decoding request's next drafts stay the AsyncScheduler's
 // -1 placeholders, set when the next batch was scheduled, which the worker fills itself.
 func TestAsyncCompleteKeepsThePlaceholderDrafts(t *testing.T) {

@@ -8,7 +8,7 @@ import (
 )
 
 // deepseekV4ProLayers are deepseek-v4-pro's KV layers as vLLM's modules register them
-// (vllm/models/deepseek_v4/attention.py:206-474, compressor.py:187-246,
+// (vllm/models/deepseek_v4/attention.py:206-474@3b3ffc97, compressor.py:187-246@3b3ffc97,
 // vllm/v1/attention/backends/mla/sparse_swa.py:76-148@3b3ffc97; the SWA spec was read at the pin,
 // the rest is inferred unchanged from the dashboard-deepseek oracle scenarios), at fp8_ds_mla: per layer, a
 // ratio-4 layer's indexer key cache and its compressor state, the sliding window, then a
@@ -59,8 +59,8 @@ func deepseekV4ProRatios() []int {
 }
 
 // deepseekV41FlashLayers are deepseek-v4.1-flash's KV layers as vLLM's modules register them
-// (vllm/models/deepseek_v41/attention.py:383-779, 1295-1325, 1370-1410, compressor.py:237-268
-// @3b3ffc97; inferred unchanged from the dashboard-deepseek oracle scenarios): per layer, a kv-source layer's indexer key cache (only kv sources own one; other
+// (vllm/models/deepseek_v41/attention.py:383-779, 1295-1325, 1370-1410@3b3ffc97,
+// compressor.py:237-268@3b3ffc97; inferred unchanged from the dashboard-deepseek oracle scenarios): per layer, a kv-source layer's indexer key cache (only kv sources own one; other
 // index sources share it, :544-547), the sliding window (block 32), then a kv-source layer's MLA
 // cache and, at ratio 2, its compressor ring of max(8, next power of two of K + 2) rows; then a
 // DSpark drafter's three sliding-window layers.
@@ -142,7 +142,7 @@ func TestPackedGroupsAreVLLMs(t *testing.T) {
 			repeat(4, Group{Kind: SlidingWindowMLA, Window: 128, BlockSize: 32, BoundedReplay: true}),
 			[]Group{{Kind: FullAttention, BlockSize: 128}, {Kind: CircularBuffer, BlockSize: 8}})},
 		// A ring bucket wider than the block the others need is split until a group fits it:
-		// 9 rings of 512 bytes beside a 3072-byte block are 3 groups (kv_cache_utils.py:1960-1968).
+		// 9 rings of 512 bytes beside a 3072-byte block are 3 groups (kv_cache_planning.py:870-880@3b3ffc97).
 		{"rings split", append(repeatLayers(2, Layer{Spec: LayerMLA, KVHeads: 1, HeadSize: 64, BlockSize: 16},
 			Layer{Spec: LayerSlidingWindowMLA, Window: 8, KVHeads: 1, HeadSize: 32, BlockSize: 16}),
 			repeatLayers(9, Layer{Spec: LayerCircularBuffer, KVHeads: 1, HeadSize: 64, BlockSize: 8})...),

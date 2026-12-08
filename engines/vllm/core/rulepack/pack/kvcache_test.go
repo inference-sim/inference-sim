@@ -242,7 +242,7 @@ func TestExampleLayersAreTheGraphs(t *testing.T) {
 }
 
 // The ring holds the drafts, the bonus token and the previous row, rounded up to a power
-// of two of at least 8 (compressor.py:147-149).
+// of two of at least 8 (deepseek_v41/compressor.py:252-254@3b3ffc97).
 func TestCompressorRingRows(t *testing.T) {
 	for k, want := range map[int]int{0: 8, 1: 8, 5: 8, 6: 8, 7: 16, 14: 16, 15: 32} {
 		if got := pack.CompressorRingRows(k); got != want {

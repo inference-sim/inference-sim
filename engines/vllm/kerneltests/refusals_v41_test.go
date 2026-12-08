@@ -182,8 +182,8 @@ func TestUncapturableDispatchRunsEager(t *testing.T) {
 	}
 }
 
-// Expert parallelism at dp 1 with no sequence-parallel MoE input runs no dispatch
-// (use_all2all_kernels, vllm/model_executor/layers/fused_moe/config.py:1024-1027), so every
+// Expert parallelism at dp 1 and pcp 1 with no sequence-parallel MoE input runs no dispatch
+// (use_all2all_kernels, vllm/model_executor/layers/fused_moe/config.py:1093-1096@3b3ffc97), so every
 // all2all backend prices the same step, and a stated one is reported as not taking effect.
 // At tp 4 dp 2 the dispatch runs and the backend still decides its volume.
 func TestAnAll2AllBackendTakesEffectOnlyWhereTheEngineDispatches(t *testing.T) {

@@ -586,7 +586,7 @@ func TestTheLoweringRefusesWhatTheEngineRefuses(t *testing.T) {
 }
 
 // A multi-module MTP drafter reads num_speculative_tokens - 1 tokens ahead, which a request's KV
-// keeps (extra_retained_tokens, vllm/v1/core/kv_cache_utils.py:2738-2744). No catalog graph states
+// keeps (extra_retained_tokens, vllm/v1/core/kv_cache_planning.py:1551-1562@3b3ffc97). No catalog graph states
 // one, so the case gives MiniMax-M3's speculator three modules.
 func TestAMultiModuleMTPDrafterRetainsTheDraftedTokensLessOne(t *testing.T) {
 	g, err := data.Model(minimax.model)

@@ -387,7 +387,7 @@ func run(t *testing.T, sc scenario) trace {
 		}
 		sort.Strings(aborts)
 		if len(aborts) > 0 {
-			// EngineCore applies aborts before update_from_output (vllm/v1/engine/core.py:678-683).
+			// EngineCore applies aborts before update_from_output (vllm/v1/engine/core.py:733-738@3b3ffc97).
 			s.Abort(aborts)
 		}
 		st.Aborted = aborts
@@ -659,7 +659,7 @@ func runQueued(t *testing.T, sc scenario, s *sched.Scheduler, conn *Scheduler, q
 				res = core.StepEnd(res)
 			}
 			if spec.NumTokens > 0 && !c.AsyncScheduling && res.Executed && res.Scheduled != nil {
-				// EngineCore.post_step (core.py:689-696): the drafter's proposals for every
+				// EngineCore.post_step (core.py:765-772@3b3ffc97): the drafter's proposals for every
 				// request the step's batch ran.
 				drafts := map[string][]int64{}
 				for id := range res.Scheduled.Out.Scheduled {

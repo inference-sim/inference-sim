@@ -22,13 +22,13 @@ func makeKey(hash []byte, group int) Key {
 	return Key(b)
 }
 
-// group is get_offload_group_idx (base.py:39-41).
+// group is get_offload_group_idx (vllm/v1/kv_offload/base.py:49-51@3b3ffc97).
 func (k Key) group() int {
 	n := len(k)
 	return int(k[n-4])<<24 | int(k[n-3])<<16 | int(k[n-2])<<8 | int(k[n-1])
 }
 
-// lookup is LookupResult (base.py:120-126) for a CPU tier, which never defers: MISS, HIT or
+// lookup is LookupResult (vllm/v1/kv_offload/base.py:168-174@3b3ffc97) for a CPU tier, which never defers: MISS, HIT or
 // HIT_PENDING (a chunk whose store is still in flight).
 type lookup int
 
@@ -61,7 +61,7 @@ type chunk struct {
 
 func (c *chunk) ready() bool { return c.refCnt >= 0 }
 
-// retained is ChunkStatus.retained (base.py:54-57): the chunk has an active retention lease.
+// retained is ChunkStatus.retained (policies/base.py:54-57@3b3ffc97): the chunk has an active retention lease.
 func (c *chunk) retained() bool { return c.leaseCnt > 0 }
 
 // NumChunks is CPUOffloadingSpec's num_chunks for one copy layout with no per-rank region
@@ -143,7 +143,7 @@ type OffloadGroup struct {
 	WindowChunks   *int `json:"window_chunks"`
 }
 
-// ConfigInfo is CPUOffloadingManager.config_info's one series (vllm/v1/kv_offload/cpu/common.py:41-80
+// ConfigInfo is CPUOffloadingManager.config_info's one series (vllm/v1/kv_offload/cpu/common.py:41-80@3b3ffc97
 // and cpu/manager.py:660-662@3b3ffc97): the vllm:kv_offload_config_info labels, the tier's chunks,
 // blocks a chunk, bytes, and the tokens it holds for requests of maxModelLen tokens ("None" when
 // maxModelLen is not known). A tiering manager adds its tier label, which core/connector/tiering
@@ -167,7 +167,7 @@ func ConfigInfo(numChunks, blocksPerChunk int, bytesPerChunk int64, maxModelLen 
 }
 
 // cpuManager is CPUOffloadingManager (vllm/v1/kv_offload/cpu/manager.py:63-712@3b3ffc97) with the
-// LRU cache policy (cpu/policies/lru.py:137-319), store_threshold below 2 (no admission filter)
+// LRU cache policy (cpu/policies/lru.py:137-319@3b3ffc97), store_threshold below 2 (no admission filter)
 // and no events. Each method named after an OffloadingManager method (vllm/v1/kv_offload/base.py)
 // is that method, and fid5_test.go replays vLLM's recorded and directly driven calls at the
 // interface against them.
@@ -176,7 +176,7 @@ func ConfigInfo(numChunks, blocksPerChunk int, bytesPerChunk int64, maxModelLen 
 // request's cpu.retain KV hints (ReqContext.kv_hints), which no BLIS request carries: no chunk ever
 // holds a lease, so the lease hooks (on_new_request, on_key_inserted, on_chunk_evicted,
 // on_request_finished, sweep_expired) change nothing and the retained gauge is 0. The policy keeps
-// both retention classes (lru.py:156-319) for the lease count a chunk would carry.
+// both retention classes (policies/lru.py:156-319@3b3ffc97) for the lease count a chunk would carry.
 type cpuManager struct {
 	numChunks, numAllocated int
 	freeList                []int
@@ -188,7 +188,7 @@ type cpuManager struct {
 	writePending int
 	allocations  []int
 	// accesses are the unfinished requests' cache accesses by req_id (_request_accesses,
-	// manager.py:108-112), dropped when the request finishes or the cache is reset.
+	// cpu/manager.py:108-112@3b3ffc97), dropped when the request finishes or the cache is reset.
 	accesses map[string]*cacheAccess
 	// chunkStats are the chunk metrics since the last get_stats (_chunk_stats).
 	chunkStats chunkStats
@@ -197,7 +197,7 @@ type cpuManager struct {
 	deferred map[int]bool
 }
 
-// chunkStats are the CPU chunk eviction and demand metrics (cpu/manager.py:219-226, 446-470,
+// chunkStats are the CPU chunk eviction and demand metrics (cpu/manager.py:219-226, 446-470@3b3ffc97,
 // e69335c6a7 #68178): capacity evictions by ever_used, and the observation counts of the chunk
 // lifetime, idle-before-evict and time-to-first-demand histograms (their values are monotonic-clock
 // seconds, which the port does not keep).
@@ -231,7 +231,7 @@ func newReqAccess(id string) *reqAccess {
 	return &reqAccess{id: id, positions: map[Key]int{}}
 }
 
-// cacheAccess is _RequestCacheAccess (manager.py:48-60): the keys a request observed, grouped by
+// cacheAccess is _RequestCacheAccess (cpu/manager.py:48-60@3b3ffc97): the keys a request observed, grouped by
 // KV cache group in observation order, the keys it inserted and the ready ones it reused, and the
 // keys it already reported to on_store_miss.
 type cacheAccess struct {
@@ -247,7 +247,7 @@ func newCacheAccess() *cacheAccess {
 		reused: map[Key]bool{}, storeMisses: map[Key]bool{}}
 }
 
-// access is _get_request_cache_access (manager.py:180-192): a request with none, including one
+// access is _get_request_cache_access (cpu/manager.py:180-192@3b3ffc97): a request with none, including one
 // that finished (vLLM logs it), starts afresh.
 func (m *cpuManager) access(a *reqAccess) *cacheAccess {
 	st := m.accesses[a.id]
@@ -258,14 +258,14 @@ func (m *cpuManager) access(a *reqAccess) *cacheAccess {
 	return st
 }
 
-// onNewRequest is on_new_request (manager.py:252-257): the request's access state, offloaded at
+// onNewRequest is on_new_request (cpu/manager.py:252-257@3b3ffc97): the request's access state, offloaded at
 // chunk level (RequestOffloadingContext's default).
 func (m *cpuManager) onNewRequest(a *reqAccess) string {
 	m.access(a)
 	return "CHUNK_LEVEL"
 }
 
-// commitHits is commit_hits (manager.py:268-278, cc5f57ab40 #70759): every key is committable while
+// commitHits is commit_hits (cpu/manager.py:268-278@3b3ffc97, cc5f57ab40 #70759): every key is committable while
 // present, even pending; the hits are the host's. ok is false (None) when keys is empty or a key
 // misses.
 func (m *cpuManager) commitHits(keys []Key) (source string, ok bool) {
@@ -280,7 +280,7 @@ func (m *cpuManager) commitHits(keys []Key) (source string, ok bool) {
 	return "HOST", true
 }
 
-// resetCache is reset_cache (manager.py:613-629).
+// resetCache is reset_cache (cpu/manager.py:613-629@3b3ffc97).
 func (m *cpuManager) resetCache() {
 	m.lru.clear()
 	clear(m.accesses)
@@ -289,7 +289,7 @@ func (m *cpuManager) resetCache() {
 	m.numAllocated = 0
 }
 
-// cpuStats are get_stats's CPU gauges, allocation sizes and chunk metrics (manager.py:664-712),
+// cpuStats are get_stats's CPU gauges, allocation sizes and chunk metrics (cpu/manager.py:664-712@3b3ffc97),
 // after which the allocation sizes and chunk metrics start again.
 type cpuStats struct {
 	usage, write, read, retained, resident float64
@@ -315,10 +315,10 @@ func (m *cpuManager) stats() cpuStats {
 
 func (m *cpuManager) numFree() int { return len(m.freeList) + m.numChunks - m.numAllocated }
 
-// numAvailable is get_num_available_chunks (manager.py:240-242): free plus idle cached chunks.
+// numAvailable is get_num_available_chunks (cpu/manager.py:240-242@3b3ffc97): free plus idle cached chunks.
 func (m *cpuManager) numAvailable() int { return m.numFree() + m.numEvictable }
 
-// allocate is _allocate_chunks (manager.py:125-139): fresh chunks first, then reused ones off the
+// allocate is _allocate_chunks (cpu/manager.py:125-139@3b3ffc97): fresh chunks first, then reused ones off the
 // free list's tail.
 func (m *cpuManager) allocate(n int) []*chunk {
 	fresh := min(n, m.numChunks-m.numAllocated)
@@ -335,7 +335,7 @@ func (m *cpuManager) allocate(n int) []*chunk {
 	return out
 }
 
-// record is _record_request_cache_access (manager.py:194-217): the keys the request observes for
+// record is _record_request_cache_access (cpu/manager.py:194-217@3b3ffc97): the keys the request observes for
 // the first time are reported to the policy (on_request_access) in the keys' order; reused keys are
 // recorded unless this request inserted them.
 func (m *cpuManager) record(keys []Key, a *reqAccess, reused []Key) {
@@ -359,7 +359,7 @@ func (m *cpuManager) record(keys []Key, a *reqAccess, reused []Key) {
 	}
 }
 
-// markDemand is _mark_demand (manager.py:219-226): a chunk's first demand is observed.
+// markDemand is _mark_demand (cpu/manager.py:219-226@3b3ffc97): a chunk's first demand is observed.
 func (m *cpuManager) markDemand(c *chunk) {
 	if !c.everUsed {
 		c.everUsed = true
@@ -367,7 +367,7 @@ func (m *cpuManager) markDemand(c *chunk) {
 	}
 }
 
-// onDemand is on_demand (manager.py:228-237): a consumer demanded the keys; keys no longer cached
+// onDemand is on_demand (cpu/manager.py:228-237@3b3ffc97): a consumer demanded the keys; keys no longer cached
 // or not ready are skipped. The demand time is taken as no earlier than the chunk's readiness.
 func (m *cpuManager) onDemand(keys []Key) {
 	for _, k := range keys {
@@ -377,7 +377,7 @@ func (m *cpuManager) onDemand(keys []Key) {
 	}
 }
 
-// lookup is lookup (manager.py:259-266).
+// lookup is lookup (cpu/manager.py:260-266@3b3ffc97).
 func (m *cpuManager) lookup(k Key) lookup {
 	c := m.lru.chunks.get(k)
 	switch {
@@ -389,7 +389,7 @@ func (m *cpuManager) lookup(k Key) lookup {
 	return hit
 }
 
-// prepareLoad is prepare_load (manager.py:280-309): it pins each chunk and returns their ids.
+// prepareLoad is prepare_load (cpu/manager.py:280-309@3b3ffc97): it pins each chunk and returns their ids.
 // recordAccess false is prepare_read's _prepare_load (tiering's primary tier), which marks no demand
 // and records no access.
 func (m *cpuManager) prepareLoad(keys []Key, a *reqAccess, recordAccess bool) []int {
@@ -415,7 +415,7 @@ func (m *cpuManager) prepareLoad(keys []Key, a *reqAccess, recordAccess bool) []
 	return ids
 }
 
-// completeLoad is complete_load (manager.py:311-321).
+// completeLoad is complete_load (cpu/manager.py:311-321@3b3ffc97).
 func (m *cpuManager) completeLoad(keys []Key) {
 	for _, k := range keys {
 		c := m.lru.chunks.get(k)
@@ -439,7 +439,7 @@ type storeOutput struct {
 // unpositioned orders a key with no token position after every positioned one (math.inf).
 const unpositioned = int(^uint(0) >> 1)
 
-// prepareStore is prepare_store (manager.py:323-508) without a store threshold: the keys not yet in
+// prepareStore is prepare_store (cpu/manager.py:323-508@3b3ffc97) without a store threshold: the keys not yet in
 // the cache are stored, evicting LRU chunks for room. With allowPartial (prepare_store's own
 // call, e72fc9ae50 #66719) an offer larger than the room stores its lowest positions and returns,
 // for each group cut short, the group's keys from the first that does not fit as keys_to_retry. ok
@@ -569,7 +569,7 @@ func (m *cpuManager) prepareStore(keys []Key, a *reqAccess, allowPartial bool) (
 	return out, true
 }
 
-// completeStore is complete_store (manager.py:510-569): a stored chunk becomes readable, and a
+// completeStore is complete_store (cpu/manager.py:510-569@3b3ffc97): a stored chunk becomes readable, and a
 // failed store's chunk is dropped and its slot freed.
 func (m *cpuManager) completeStore(keys []Key, success bool) {
 	for _, k := range keys {
@@ -597,7 +597,7 @@ type transfer struct {
 	success bool
 }
 
-// onStepEnd is on_step_end (manager.py:631-642, 2bb7eba339 #70192): each completed transfer is
+// onStepEnd is on_step_end (cpu/manager.py:631-642@3b3ffc97, 2bb7eba339 #70192): each completed transfer is
 // complete_load or complete_store in order, then the step's stats. A CPU tier publishes no events
 // here and has no pending work.
 func (m *cpuManager) onStepEnd(ts []transfer) cpuStats {
@@ -611,7 +611,7 @@ func (m *cpuManager) onStepEnd(ts []transfer) cpuStats {
 	return m.stats()
 }
 
-// requestFinished is on_request_finished (manager.py:571-607): the request's access state is
+// requestFinished is on_request_finished (cpu/manager.py:571-607@3b3ffc97): the request's access state is
 // dropped and its keys, each group's in position order when every key has one, go to the policy.
 func (m *cpuManager) requestFinished(a *reqAccess) {
 	st := m.accesses[a.id]
@@ -660,7 +660,7 @@ func sortByPosition(keys []Key, positions map[Key]int) {
 	}
 }
 
-// rank is an LRU recency rank (lru.py:18-19, _Rank and _IndexEntry@3b3ffc97): a request's keys share its
+// rank is an LRU recency rank (policies/lru.py:18-19@3b3ffc97, _Rank and _IndexEntry@3b3ffc97): a request's keys share its
 // provisional rank, ordered by minus their token position so its tails precede its heads; every
 // other rank is (n, 0). Ranks order lexicographically.
 type rank struct{ major, minor int }
@@ -669,7 +669,7 @@ func (r rank) less(o rank) bool {
 	return r.major < o.major || (r.major == o.major && r.minor < o.minor)
 }
 
-// Retention classes of the eviction index (LRUCachePolicy._indexes, lru.py:162).
+// Retention classes of the eviction index (LRUCachePolicy._indexes, policies/lru.py:162@3b3ffc97).
 const (
 	unretained = 0
 	retainedCl = 1
@@ -734,10 +734,10 @@ func newLRU() *lruPolicy {
 	return &lruPolicy{chunks: chunkSet{m: map[Key]*chunk{}}, requestRanks: map[string]int{}}
 }
 
-// get is get (lru.py:203-205).
+// get is get (policies/lru.py:204-205@3b3ffc97).
 func (p *lruPolicy) get(k Key) *chunk { return p.chunks.get(k) }
 
-// unindex is _unindex (lru.py:174-177): the chunk leaves its class's index.
+// unindex is _unindex (policies/lru.py:174-177@3b3ffc97): the chunk leaves its class's index.
 func (p *lruPolicy) unindex(c *chunk) {
 	if c.hidx != 0 {
 		p.heaps[c.cls].remove(c)
@@ -747,7 +747,7 @@ func (p *lruPolicy) unindex(c *chunk) {
 // heapLen is the evictable chunks indexed in both classes.
 func (p *lruPolicy) heapLen() int { return p.heaps[0].Len() + p.heaps[1].Len() }
 
-// remove is remove (lru.py:221-225), after a failed store.
+// remove is remove (policies/lru.py:222-225@3b3ffc97), after a failed store.
 func (p *lruPolicy) remove(k Key) {
 	if c := p.chunks.get(k); c != nil {
 		if c.evictable {
@@ -759,7 +759,7 @@ func (p *lruPolicy) remove(k Key) {
 	p.chunks.del(k)
 }
 
-// clear is clear (lru.py:262-270).
+// clear is clear (policies/lru.py:263-270@3b3ffc97).
 func (p *lruPolicy) clear() {
 	p.chunks.reset()
 	p.numEvictable, p.next = 0, 0
@@ -768,7 +768,7 @@ func (p *lruPolicy) clear() {
 	clear(p.requestRanks)
 }
 
-// requestRank is _get_request_rank (lru.py:167-172): the request's provisional rank, taken on its
+// requestRank is _get_request_rank (policies/lru.py:167-172@3b3ffc97): the request's provisional rank, taken on its
 // first access and kept until it finishes. A nil request (a test's insert with no context) takes
 // the next rank.
 func (p *lruPolicy) requestRank(a *reqAccess) int {
@@ -785,7 +785,7 @@ func (p *lruPolicy) requestRank(a *reqAccess) int {
 	return r
 }
 
-// onRequestAccess is on_request_access (lru.py:227-249): each key with a token position that is
+// onRequestAccess is on_request_access (policies/lru.py:227-249@3b3ffc97): each key with a token position that is
 // cached takes the request's shared rank at minus that position, unless it already ranks at or
 // above it.
 func (p *lruPolicy) onRequestAccess(keys []Key, a *reqAccess) {
@@ -813,9 +813,9 @@ func (p *lruPolicy) onRequestAccess(keys []Key, a *reqAccess) {
 	}
 }
 
-// onRequestFinished is on_request_finished (lru.py:250-260): the request's provisional rank is
+// onRequestFinished is on_request_finished (policies/lru.py:250-260@3b3ffc97): the request's provisional rank is
 // dropped and its keys in head-to-tail order across groups (order_request_keys,
-// cpu/policies/base.py:10-22) become most recent, the head last.
+// cpu/policies/base.py:10-22@3b3ffc97) become most recent, the head last.
 func (p *lruPolicy) onRequestFinished(groups [][]Key, a *reqAccess) {
 	if a != nil {
 		delete(p.requestRanks, a.id)
@@ -834,7 +834,7 @@ func (p *lruPolicy) onRequestFinished(groups [][]Key, a *reqAccess) {
 	p.updateRecency(rev)
 }
 
-// insert is insert (lru.py:207-219): a key the request positions takes the request's shared
+// insert is insert (policies/lru.py:208-220@3b3ffc97): a key the request positions takes the request's shared
 // rank at minus its position; any other the next rank.
 func (p *lruPolicy) insert(k Key, c *chunk, a *reqAccess) {
 	// A key already cached keeps its evictable flag, as the policy's flag was the key's, not the chunk's.
@@ -871,7 +871,7 @@ func (p *lruPolicy) setEvictable(c *chunk) {
 	}
 }
 
-// updateRecency is _update_recency (lru.py:186-198): each present key, in order, gets the next
+// updateRecency is _update_recency (policies/lru.py:186-198@3b3ffc97): each present key, in order, gets the next
 // rank. A chunk in the index is moved to its new place at once; when most of the index is touched
 // it is rebuilt in one pass instead, which orders the same chunks the same way.
 func (p *lruPolicy) updateRecency(keys []Key) {
@@ -891,7 +891,7 @@ func (p *lruPolicy) updateRecency(keys []Key) {
 	}
 }
 
-// push is _push_evictable (lru.py:179-184): the chunk is indexed at its current rank under its
+// push is _push_evictable (policies/lru.py:179-184@3b3ffc97): the chunk is indexed at its current rank under its
 // current retention class.
 func (p *lruPolicy) push(c *chunk) {
 	cls := unretained
@@ -915,7 +915,7 @@ type eviction struct {
 	chunk *chunk
 }
 
-// evict is evict (lru.py:272-298): the n evictable, unprotected chunks, unretained before retained
+// evict is evict (policies/lru.py:273-298@3b3ffc97): the n evictable, unprotected chunks, unretained before retained
 // and within a class of lowest (rank, key), least recent first, or nil (and nothing changed) if
 // there are fewer. Protected chunks met on the way are put back.
 func (p *lruPolicy) evict(n int, protected map[Key]bool) []eviction {
@@ -953,7 +953,7 @@ func (p *lruPolicy) evict(n int, protected map[Key]bool) []eviction {
 	return out
 }
 
-// onRetentionChanged is on_retention_changed (lru.py:300-307): an evictable chunk moves to the
+// onRetentionChanged is on_retention_changed (policies/lru.py:300-307@3b3ffc97): an evictable chunk moves to the
 // index of its new retention class.
 func (p *lruPolicy) onRetentionChanged(k Key, retained bool) {
 	c := p.chunks.get(k)
@@ -972,7 +972,7 @@ func (p *lruPolicy) onRetentionChanged(k Key, retained bool) {
 	p.heaps[cls].push(c)
 }
 
-// markEvictable is mark_evictable (lru.py:309-314): a chunk whose store or last load completed.
+// markEvictable is mark_evictable (policies/lru.py:309-314@3b3ffc97): a chunk whose store or last load completed.
 func (p *lruPolicy) markEvictable(k Key) {
 	c := p.chunks.get(k)
 	if c == nil {
@@ -982,7 +982,7 @@ func (p *lruPolicy) markEvictable(k Key) {
 	p.push(c)
 }
 
-// markNonEvictable is mark_non_evictable (lru.py:316-319): a load pins the chunk, which leaves the
+// markNonEvictable is mark_non_evictable (policies/lru.py:316-319@3b3ffc97): a load pins the chunk, which leaves the
 // index.
 func (p *lruPolicy) markNonEvictable(k Key) {
 	if c := p.chunks.get(k); c != nil && c.evictable {

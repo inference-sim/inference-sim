@@ -92,9 +92,9 @@ func gcdOf(a, b int64) int64 {
 // a block-outermost layout (_get_packed_kv_cache_groups returns None on any other,
 // kv_cache_planning.py:791-794@3b3ffc97), so DeepSeek V4's layers are sized block-outer; every
 // other model's on vLLM's default for backends that state none, LBNHC, which is layer-outer
-// (_DEFAULT_LAYOUT_PREFERENCE, vllm/v1/attention/backends/utils.py:229-236). A layer's stride
+// (_DEFAULT_LAYOUT_PREFERENCE, vllm/v1/attention/backends/utils.py:297-304@3b3ffc97). A layer's stride
 // alignment is its StrideAlignment, 1 when unstated: a backend's whole-kernel-block alignment
-// (customize_attention_spec, vllm/v1/worker/utils.py:478-486) is 1 whenever its kernel block
+// (customize_attention_spec, vllm/v1/worker/utils.py:478-486@3b3ffc97) is 1 whenever its kernel block
 // divides the block size, and otherwise a fraction of the page that divides it, so it changes no
 // page of these specs.
 func PoolBytesPerBlock(layers []Layer, o GroupOptions, blockSize int) (int64, error) {
@@ -164,10 +164,10 @@ func StagePoolBytesPerBlock(layers []Layer, on []bool, o GroupOptions, blockSize
 // StageGroupCopyBytes is, for each of the model's KV cache groups in GroupLayers' order, the bytes
 // the stage's worker copies for one block of that group when it offloads it: vLLM's CPU offload
 // worker copies a group's blocks one (block, layer) page at a time over the group's layers on that
-// worker, each at its unpadded page (_fill_direct_ops, vllm/v1/kv_offload/cpu/gpu_worker.py:424-445;
+// worker, each at its unpadded page (_fill_direct_ops, vllm/v1/kv_offload/cpu/worker.py:341-379@3b3ffc97;
 // group_data_refs, offloading/worker.py:223-228@3b3ffc97), so a group of fewer layers than the
 // widest moves fewer bytes a block than the pool's stride. A packed layout (DeepSeek V4's) copies
-// the whole packed block for every group (offloading/worker.py:144-161), the stage's pool bytes
+// the whole packed block for every group (offloading/worker.py:154-183@3b3ffc97), the stage's pool bytes
 // per block (StagePoolBytesPerBlock).
 func StageGroupCopyBytes(layers []Layer, on []bool, o GroupOptions, blockSize int) ([]int64, error) {
 	if len(on) != len(layers) {

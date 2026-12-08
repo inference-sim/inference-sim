@@ -10,7 +10,7 @@ import (
 
 // Direction distinguishes the two transfer classes a tier serves.
 //
-// The vocabulary is vLLM's own (tiering/manager.py:109-115): read/write name
+// The vocabulary is vLLM's own (kv_offload/tiering/manager.py:251-259, 278-281@3b3ffc97): read/write name
 // CPU↔secondary transfers. A Read moves a block from the secondary tier up into
 // CPU (the "load queue" of the FS thread pool); a Write moves a block from CPU
 // down to the secondary tier (the "store queue").

@@ -13,10 +13,10 @@ import (
 // an MoE's input. Whether the MoE input is sequence-parallel is decided by
 // ParallelConfig.use_sequence_parallel_moe (vllm/config/parallel.py:990-1009@3b3ffc97; the pin
 // adds mooncake_ep), and only MoE code reads it: FusedMoE's is_sequence_parallel
-// (vllm/model_executor/models/qwen3_moe.py:158 and the other MoE models). A dense MLP is
+// (vllm/model_executor/models/qwen3_moe.py:156@3b3ffc97 and the other MoE models). A dense MLP is
 // LlamaMLP's (and Qwen's, Mistral's) RowParallelLinear down_proj with reduce_results=True
-// (vllm/model_executor/models/llama.py:91-110), which all-reduces whenever tp > 1
-// (vllm/model_executor/layers/linear.py:1887). So under expert parallelism with tp > 1 and
+// (vllm/model_executor/models/llama.py:91-110@3b3ffc97), which all-reduces whenever tp > 1
+// (vllm/model_executor/layers/linear.py:1887@3b3ffc97). So under expert parallelism with tp > 1 and
 // dp > 1, where the engine does make an MoE's input sequence-parallel, every dense layer of every
 // dense catalog model still runs its tensor-parallel all-reduce.
 func TestADenseLayersMLPOutputIsReducedWhateverTheEngineDoesToAnMoE(t *testing.T) {

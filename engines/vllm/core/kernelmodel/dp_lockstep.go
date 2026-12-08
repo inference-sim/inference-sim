@@ -124,8 +124,8 @@ func (m *Model) lockstepBatches(ranks [][]ReqShape, skipDrafts bool) []kernel.Ba
 	allDecode := true
 	for i, reqs := range ranks {
 		// Each rank trims its own decoder replay tail, exactly as the single-rank path does
-		// (StepTimeOfStep): under DP every rank replays if any does (model_state.py:539-542,
-		// :614-631@3b3ffc97), and m.replay.tail is nil-safe, so a pool with no replay is unchanged.
+		// (StepTimeOfStep): under DP every rank replays if any does (deepseek_v41/nvidia/model_state.py:539-542,
+		// 614-631@3b3ffc97), and m.replay.tail is nil-safe, so a pool with no replay is unchanged.
 		kbs[i] = m.replay.tail(kernel.Batch{Reqs: reqs, DecodeThreshold: m.decodeThreshold, SMBudget: m.smBudget,
 			SkipDrafts: skipDrafts})
 		dummy := len(reqs) == 0
@@ -159,10 +159,10 @@ func (m *Model) lockstepBatches(ranks [][]ReqShape, skipDrafts bool) []kernel.Ba
 // gives every rank num_reqs_across_dp.max() (gpu/dp_utils.py, num_reqs) times the
 // drafter's query rows per request, and states it uniform and not eager. It is independent of
 // the target's pad: it holds when the target steps run eagerly or past the capture ceiling, and
-// the idle rank's dummy propose (model_runner.py:1014-1051) launches it too. A parallel-block
+// the idle rank's dummy propose (gpu/model_runner.py:1016-1055@3b3ffc97) launches it too. A parallel-block
 // drafter (DSpark, DFlash) runs one pass of num_speculative_tokens rows per request
 // (dspark/speculator.py, num_query_per_req); an autoregressive one (MTP, EAGLE) runs its
-// multi-step decode at one row per request (autoregressive/speculator.py:167-195).
+// multi-step decode at one row per request (autoregressive/speculator.py:167-195@3b3ffc97).
 //
 // vLLM stops at one rank: dp_sync_state is None without data parallelism, so a single rank, a
 // non-speculating pool and a step whose drafters are skipped state nothing. The graph bucket the

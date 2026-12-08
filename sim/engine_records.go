@@ -232,8 +232,8 @@ type KVPrefixHit struct {
 	Window      int64 `json:"window,omitempty"`
 	WindowBlock int64 `json:"window_block,omitempty"`
 	// ReplayTokens is DeepSeek-V4.1's SWA bounded replay window (prefix_replay_tokens,
-	// kv_cache_interface.py:953-955): a hit no longer than it is dropped, and the last
-	// min(ReplayTokens, hit) tokens of a hit are computed again (sched/scheduler.py:1016-1026,
-	// 1059-1079, 3038-3050). 0: off.
+	// single_type_kv_cache_manager.py:1089-1093@3b3ffc97): a hit no longer than it is dropped
+	// unless a KV load restores the window, and the last min(ReplayTokens, hit) tokens of a hit
+	// are computed again (sched/scheduler.py:1302-1321, 1368-1406, 3971-3989@3b3ffc97). 0: off.
 	ReplayTokens int64 `json:"replay_tokens,omitempty"`
 }

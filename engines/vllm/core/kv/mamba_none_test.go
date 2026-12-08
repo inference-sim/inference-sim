@@ -78,7 +78,7 @@ func TestMambaNoneFreesBlocksBelowTheLastToken(t *testing.T) {
 // Hybrid groups run at the LCM of their block sizes when prefix caching is off
 // (resolve_kv_cache_block_sizes, kv_cache_utils.py:859-986@3b3ffc97): 16 and Mamba's max_model_len
 // 64. A speculative step's blocks leave out Mamba's, which it counts itself
-// (scheduler.py:347-357): cdiv(3, 16) = 1 for the attention group alone.
+// (sched/scheduler.py:405-415@3b3ffc97): cdiv(3, 16) = 1 for the attention group alone.
 func TestMambaNoneBlockSizeAndSpecDecodeBlocks(t *testing.T) {
 	m := NewManagerWith(20, 16, 64, false, 0, Options{Groups: []Group{{Kind: FullAttention}, noneGroup(64, 1)}})
 	if m.BlockSize() != 64 || m.HashBlockSize() != 64 {

@@ -233,7 +233,7 @@ func run(t *testing.T, sc scenario) trace {
 		}
 		res := core.Step()
 		if spec.NumTokens > 0 && !c.AsyncScheduling && res.Executed && res.Scheduled != nil {
-			// EngineCore.post_step (core.py:689-696): without async scheduling, the drafter's
+			// EngineCore.post_step (engine/core.py:765-772@3b3ffc97): without async scheduling, the drafter's
 			// proposals reach the scheduler after a step that ran, num_speculative_tokens for
 			// every request it ran, as the oracle's drafter mock proposes them.
 			drafts := map[string][]int64{}

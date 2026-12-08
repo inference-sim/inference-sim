@@ -38,14 +38,16 @@ const chunkedOffKnown = "oracle/scenarios/chunked-prefill-off*.json and oracle/s
 // vllm/engine/arg_utils.py:3125-3132, vllm/config/model.py:2479-2525@3b3ffc97).
 //
 // The other places that change it do not apply to a causal decoder with a KV cache, which is
-// all this engine runs: an encoder-decoder model turns it off (scheduler.py:290-296), a model
-// with no KV cache groups turns it off (vllm/v1/engine/core.py:164-168), a model with non-causal
-// attention layers turns it off (core.py:276-285), the CPU platform on RISC-V turns it off
+// all this engine runs: an encoder-decoder model turns it off (config/scheduler.py:405-409@3b3ffc97), a
+// model with no KV cache groups turns it off (vllm/v1/engine/core.py:196-201@3b3ffc97), a model
+// whose prefill is not causal turns it off in its config hook (HRM-Text,
+// models/config.py:1093-1100@3b3ffc97; a prefix-LM model, _verify_prefix_lm_serving,
+// models/config.py:1786-1842@3b3ffc97), the CPU platform on RISC-V turns it off
 // (arg_utils.py:3040-3049; vllm/platforms/cpu.py:525), and a multimodal budget shrinks when it is
 // off (vllm/multimodal/encoder_budget.py:169). MiniMax-M3 and DeepSeek-V4 are none of these.
 // vLLM only warns when a generative model's chunked prefill is disabled by hand
 // (arg_utils.py:3000-3009), and when a Turing GPU runs float32 with it on (vllm/config/vllm.py:1681);
-// TurboQuant reserves a workspace for it (vllm/v1/attention/backends/turboquant_attn.py:250), which
+// TurboQuant reserves a workspace for it (vllm/v1/attention/backends/turboquant_attn.py:250@3b3ffc97), which
 // is memory, the cost model's.
 func ResolveChunkedPrefill(stated *bool) bool {
 	return stated == nil || *stated

@@ -11,7 +11,7 @@ import (
 
 // skippedSlidingWindowBytes is the KV element width of a sliding-window layer under
 // kv_cache_dtype_skip_layers [sliding_window] (vllm/config/cache.py:297@3b3ffc97): Attention.__init__
-// sets such a layer's kv_cache_dtype to "auto" (model_executor/layers/attention/attention.py:333-347),
+// sets such a layer's kv_cache_dtype to "auto" (model_executor/layers/attention/attention.py:333-347@3b3ffc97),
 // so it stores the model dtype while the other layers store the quantized one. 0 when nothing is
 // skipped, or the cache is not quantized (then every layer is the model dtype already).
 func skippedSlidingWindowBytes(eng vllmsettings.Settings, served model.DType) float64 {

@@ -23,10 +23,10 @@ import (
 // per decode layer; see dcpDecodeCollectives.
 const (
 	// DCPAllGatherReduceScatter is the engine default: a log-sum-exp all-gather, then an
-	// output reduce-scatter (vllm/v1/attention/ops/dcp.py:438-500).
+	// output reduce-scatter (_cp_lse_common, cp_lse_ag_out_rs, vllm/v1/attention/ops/dcp.py:443-507@3b3ffc97).
 	DCPAllGatherReduceScatter = "ag_rs"
 	// DCPAllToAll packs the partial output and its log-sum-exp into one buffer and
-	// exchanges it with a single all-to-all (dcp.py:939-1010).
+	// exchanges it with a single all-to-all (dcp_a2a_lse_reduce, dcp.py:1027-1133@3b3ffc97).
 	DCPAllToAll = "a2a"
 )
 
@@ -71,10 +71,10 @@ type decodeContextInput struct {
 // hooks and what they pass are listed by oracle/dcp/oracle.py, whose answers
 // (core/lowering/testdata/vllm_dcp.json) this table is held to.
 //
-//   - GlmMoeDsaForCausalLM: a2a, with the query projection replicated (config.py:188-206);
-//   - MistralLarge4ForCausalLM: a2a when prefill context parallelism is off (config.py:147-178),
+//   - GlmMoeDsaForCausalLM: a2a, with the query projection replicated (models/config.py:190-208@3b3ffc97);
+//   - MistralLarge4ForCausalLM: a2a when prefill context parallelism is off (models/config.py:149-179@3b3ffc97),
 //     and through PixtralForConditionalGeneration when its text model is mistral_large_4
-//     (config.py:180-186). The graph carries no text model_type; a Pixtral graph whose attention
+//     (models/config.py:182-188@3b3ffc97). The graph carries no text model_type; a Pixtral graph whose attention
 //     is latent is that model, as no other Pixtral checkpoint has latent attention.
 //
 // A stated value is never replaced (set_dcp_defaults fills only what is None).

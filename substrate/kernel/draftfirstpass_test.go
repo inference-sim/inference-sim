@@ -27,7 +27,7 @@ func passesOf(in Inputs, rows plan.FirstPassRows, reqs plan.PassRequests) Inputs
 // eagle3Kernel is the kernel for a MiniMax-M3 target speculating with a named EAGLE3 head at
 // the given draft length, the engine model stating that its first pass processes every
 // scheduled token and that the head and later passes run for every request (vLLM at 3b3ffc97,
-// target_dependent_ar/speculator.py:103-271).
+// target_dependent_ar/speculator.py:103-270@3b3ffc97).
 func eagle3Kernel(t *testing.T, d *load.Data, target, drafter, chip string, n int) *Kernel {
 	t.Helper()
 	k := mustKernel(t, withNamedDrafter(t, d, target, drafter, chip, n))

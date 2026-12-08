@@ -305,8 +305,8 @@ type Speculator struct {
 	// NumSpec is the draft length the checkpoint defaults to: the value vLLM gives
 	// num_speculative_tokens when a deployment states none (n_predict for an MTP draft,
 	// num_mtp_modules for MiniMax-M3; block_size or dspark_block_size for DSpark;
-	// resolve_num_speculative_tokens, vllm/v1/worker/gpu/spec_decode/speculator_config.py:343-359,
-	// dspark/config.py:130-137 and vllm/config/speculative.py:1322,1333@3b3ffc97). It is not a limit and not the draft layer
+	// resolve_num_speculative_tokens, vllm/v1/worker/gpu/spec_decode/speculator_config.py:343-359@3b3ffc97,
+	// dspark/config.py:130-137@3b3ffc97 and vllm/config/speculative.py:1322,1333@3b3ffc97). It is not a limit and not the draft layer
 	// count: DeepSeek-V4.1's DSpark drafts dspark_block_size = 5 tokens through
 	// num_nextn_predict_layers = 3 layers. A method with no default (eagle, eagle3, dflash,
 	// draft_model: the engine refuses a deployment that states none, speculative.py:1990-1995@3b3ffc97)

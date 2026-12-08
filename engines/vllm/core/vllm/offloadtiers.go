@@ -34,7 +34,7 @@ var modelledTiers = map[string]bool{"fs": true, "obj": true, "p2p": true}
 // Its Tier is vLLM's tier label ("<index>:<type>", tiering/metrics.py:69-71@3b3ffc97), its Move.Tier
 // the device_class the tier block names, and its bytes the job's chunks at the CPU tier's chunk
 // size over every worker's copy (the fs tier reads and writes the primary view's chunks whole,
-// fs/manager.py:169-173). When the simulator reports the transfer done, the job runs (FSTier.Run),
+// fs/manager.py:157, 217-228@3b3ffc97). When the simulator reports the transfer done, the job runs (FSTier.Run),
 // and the manager collects it at its next call, as vLLM's get_finished_jobs does.
 //
 // Two of the tier's threads are timed by named substitution (inference-sim/inference-sim#2437): a lookup batch
@@ -140,7 +140,7 @@ type tierFiles struct{ kvtier.FileStore }
 
 // fsKeys are the fs tier's keys in secondary_tiers (FileSystemTierManager.__init__,
 // fs/manager.py:86-98@3b3ffc97), and device_class, the simulator's: the catalog device the tier's
-// moves are priced on. type and module_path are the factory's (tiering/factory.py:59-63).
+// moves are priced on. type and module_path are the factory's (tiering/factory.py:68-71@3b3ffc97).
 // access_mode is read by checkTierAccessMode.
 var fsKeys = map[string]bool{"type": true, "root_dir": true, "n_read_threads": true, "n_write_threads": true,
 	"enable_kv_events": true, "locality": true, "device_class": true, "access_mode": true}
@@ -222,7 +222,7 @@ func buildFS(i int, raw map[string]any, topBackpressure map[string]any, chunkByt
 		}
 		if !fsKeys[k] {
 			// vLLM passes every other key to FileSystemTierManager, which takes no such argument
-			// (create_secondary_tier, tiering/factory.py:59-96).
+			// (create_secondary_tier, tiering/factory.py:61-97@3b3ffc97).
 			return nil, at("%q is not a key of the fs tier (fs/manager.py:86-98@3b3ffc97)", k)
 		}
 	}
@@ -331,7 +331,7 @@ func (ts *tierSet) manager() func(cpu *offloading.CPUPrimary) (offloading.Manage
 }
 
 // secondaryPlanTiers are the pool plan's devices for the secondary tiers: each tier's catalog
-// device (device_class), with no capacity of its own (an fs tier has none, fs/manager.py:86-104),
+// device (device_class), with no capacity of its own (an fs tier has none, fs/manager.py:86-98@3b3ffc97),
 // shared by the node. A tier that names none has no device; buildOffload refuses it.
 func secondaryPlanTiers(c *offloadConfig) []plan.KVTier {
 	if c.Spec != "TieringOffloadingSpec" {

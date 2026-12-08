@@ -56,9 +56,10 @@ type KVPrefixHit struct {
 	Window      int64 `json:"window,omitempty"`
 	WindowBlock int64 `json:"window_block,omitempty"`
 	// ReplayTokens is DeepSeek-V4.1's SWA bounded replay window (prefix_replay_tokens,
-	// kv_cache_interface.py:953-955): a hit no longer than it is dropped, and the last
-	// min(ReplayTokens, hit) tokens of a hit are computed again (sched/scheduler.py:1016-1026,
-	// 1059-1079, 3038-3050). 0: off.
+	// single_type_kv_cache_manager.py:1089-1093@3b3ffc97): a hit no longer than it is dropped, and
+	// the last min(ReplayTokens, hit) tokens of a hit are computed again
+	// (sched/scheduler.py:1304-1322, 1401-1406, 3971-3989@3b3ffc97), unless a KV connector load
+	// restores the window (_load_restores_replay_window, sched/scheduler.py:3962-3969@3b3ffc97). 0: off.
 	ReplayTokens int64 `json:"replay_tokens,omitempty"`
 }
 
@@ -297,9 +298,9 @@ func (c SpeculativeConfig) Validate() error {
 // LookaheadTokens is the KV slots a speculating engine reserves past the tokens it schedules
 // for a request, vLLM's VllmConfig.num_lookahead_tokens, which reads the method's speculator
 // config (vllm/config/vllm.py:717-731@3b3ffc97): K + 1 for DFlash and DFly (one bonus query plus
-// K mask queries; dflash/config.py:104-111, dfly/config.py:63-65@3b3ffc97), K for the methods
+// K mask queries; dflash/config.py:104-111@3b3ffc97, dfly/config.py:63-65@3b3ffc97), K for the methods
 // that draft from the target's hidden states or a draft model (eagle, eagle3, mtp and the
-// model-specific *_mtp names vLLM folds into it, draft_model; eagle/config.py:64-66,
+// model-specific *_mtp names vLLM folds into it, draft_model; eagle/config.py:64-66@3b3ffc97,
 // standalone_ar/config.py:20-22@3b3ffc97) and for DSpark, whose anchor query samples a draft
 // token (sample_from_anchor defaults to true, dspark/config.py:201-205@3b3ffc97), and 0 for the
 // rest (SpeculatorConfig.num_lookahead_tokens, speculator_config.py:140-143@3b3ffc97). The

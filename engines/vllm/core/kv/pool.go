@@ -10,14 +10,14 @@ import (
 	"fmt"
 )
 
-// Block is one KV block: vLLM's KVCacheBlock (kv_cache_utils.py:164-221). A block's ID
+// Block is one KV block: vLLM's KVCacheBlock (kv_cache_utils.py:159-214@3b3ffc97). A block's ID
 // is an allocator detail; what a block holds is its hash and reference count.
 type Block struct {
 	ID     int
 	RefCnt int
 	// Hash is set while the block is a full, cached prefix block, nil otherwise. It is the
 	// block hash with its KV cache group ID appended as 4 big-endian bytes, as vLLM keys
-	// its cache (make_block_hash_with_group_id, kv_cache_utils.py:60-70).
+	// its cache (make_block_hash_with_group_id, kv_cache_utils.py:58-68@3b3ffc97).
 	Hash []byte
 	// HashTokens is the prefix length Hash covers: a full block's end, or inside the block for a
 	// partial entry (block_hash_num_tokens, kv_cache_utils.py:176-200@3b3ffc97). Valid while
@@ -35,7 +35,7 @@ type Block struct {
 	in *freeQueue
 }
 
-// Pool is vLLM's BlockPool (block_pool.py:136-901) for one KV cache group with prefix
+// Pool is vLLM's BlockPool (block_pool.py:107-953@3b3ffc97) for one KV cache group with prefix
 // caching: a fixed set of blocks, a free queue ordered for eviction, and the map from a
 // cached block's hash to the blocks that hold it.
 type Pool struct {
@@ -45,7 +45,7 @@ type Pool struct {
 	caching   bool
 	null      *Block
 	// events, when non-nil, collects the KV cache events vLLM's BlockPool queues
-	// (kv_event_queue, block_pool.py:179-185) until TakeEvents.
+	// (kv_event_queue, block_pool.py:168@3b3ffc97) until TakeEvents.
 	events *[]Event
 	// hashLookahead is the pool's num_hash_lookahead_tokens (SetHashLookahead).
 	hashLookahead int
@@ -71,9 +71,9 @@ type Event struct {
 	// Lookahead is BlockStored's lookahead_token_ids (vLLM 3b3ffc97,
 	// vllm/distributed/kv_events.py:59-101@3b3ffc97): for each stored block, the tokens after it
 	// that its hash covers, all_token_ids[block_end : block_end + num_hash_lookahead_tokens]
-	// (_lookahead_token_ids, vllm/v1/core/block_pool.py:368-371), fewer where the request has not
+	// (get_lookahead_token_ids, vllm/v1/core/block_pool.py:341-344@3b3ffc97), fewer where the request has not
 	// reached them. It is nil when the pool hashes no lookahead. BlockStored's extra_keys, which
-	// cover the block and its lookahead (_generate_event_extra_keys, :358-366), are not reported:
+	// cover the block and its lookahead (generate_event_extra_keys, block_pool.py:331-339@3b3ffc97), are not reported:
 	// the LoRA and cache-salt keys this port models do not depend on the window.
 	Lookahead [][]int64
 	// LoRAID is BlockStored's lora_id, the adapter's lora_int_id; 0 for the base model.
@@ -92,7 +92,7 @@ func (p *Pool) EnableEvents() {
 	}
 }
 
-// TakeEvents returns the events since the last call (take_events, block_pool.py:890-901).
+// TakeEvents returns the events since the last call (take_events, block_pool.py:942-953@3b3ffc97).
 func (p *Pool) TakeEvents() []Event {
 	if p.events == nil {
 		return nil
@@ -103,7 +103,7 @@ func (p *Pool) TakeEvents() []Event {
 }
 
 // NewPool builds a pool of numBlocks blocks. Block 0 becomes the null block, as vLLM pops
-// the first free block for it (block_pool.py:187-188), so numBlocks-1 can hold KV.
+// the first free block for it (block_pool.py:164-165@3b3ffc97), so numBlocks-1 can hold KV.
 func NewPool(numBlocks int, enableCaching bool) *Pool {
 	if numBlocks < 1 {
 		panic(fmt.Sprintf("kv: a pool needs at least one block, got %d", numBlocks))
@@ -118,7 +118,7 @@ func NewPool(numBlocks int, enableCaching bool) *Pool {
 // NumBlocks is the pool's total block count, including the null block.
 func (p *Pool) NumBlocks() int { return p.numBlocks }
 
-// NumFree is get_num_free_blocks (block_pool.py:868-875).
+// NumFree is get_num_free_blocks (block_pool.py:910-917@3b3ffc97).
 func (p *Pool) NumFree() int { return p.free.n }
 
 // NumCached is how many blocks hold a cached prefix hash: what the published stores less the
@@ -131,7 +131,7 @@ func (p *Pool) NumCached() int {
 	return n
 }
 
-// Usage is get_usage (block_pool.py:877-888): one minus the free share of the blocks that
+// Usage is get_usage (block_pool.py:929-940@3b3ffc97): one minus the free share of the blocks that
 // can hold KV, the null block excluded.
 func (p *Pool) Usage() float64 {
 	total := p.numBlocks - 1
@@ -142,7 +142,7 @@ func (p *Pool) Usage() float64 {
 }
 
 // Cached returns the first block caching hash in group 0, or nil (get_cached_block,
-// block_pool.py:198-224, for one group).
+// block_pool.py:175-201@3b3ffc97, for one group).
 func (p *Pool) Cached(h BlockHash) *Block { return p.CachedIn(h, 0) }
 
 // CachedIn returns the first block caching hash in KV cache group g, or nil.
@@ -158,7 +158,7 @@ func (p *Pool) CachedIn(h BlockHash, g uint32) *Block {
 }
 
 // New takes n blocks from the free queue's head, evicting any cached hash they still hold
-// (get_new_blocks, block_pool.py:666-700). It panics if fewer than n are free: a caller
+// (get_new_blocks, block_pool.py:673-714@3b3ffc97). It panics if fewer than n are free: a caller
 // checks first, as vLLM's does.
 func (p *Pool) New(n int) []*Block {
 	if n > p.free.n {
@@ -180,7 +180,7 @@ func (p *Pool) New(n int) []*Block {
 }
 
 // Touch takes a reference on prefix-hit blocks, removing a free one from the free queue
-// (touch, block_pool.py:752-768).
+// (touch, block_pool.py:780-798@3b3ffc97).
 func (p *Pool) Touch(bs []*Block) {
 	for _, b := range bs {
 		if b.RefCnt == 0 && !b.Null {
@@ -192,7 +192,7 @@ func (p *Pool) Touch(bs []*Block) {
 
 // Free drops one reference from each block, in the order given, which is eviction
 // priority: a block that becomes free without a cached hash goes to the free queue's head
-// (evicted first), one with a hash to its tail (free_blocks, block_pool.py:774-805). Each
+// (evicted first), one with a hash to its tail (free_blocks, block_pool.py:804-845@3b3ffc97). Each
 // block must hold a reference: vLLM's free_blocks assumes it and checks nothing, and freeing
 // a free block (a double free in a caller) would leave a negative count and a block both free
 // and queued, so it panics here, before any block changes, instead of corrupting the pool.
@@ -295,19 +295,19 @@ func (r StoredRun) copyRange(from, to int, dst []int64) []int64 {
 }
 
 // CacheFull records blocks[numCached:numFull] as cached under their hashes in KV cache
-// group 0 (cache_full_blocks, block_pool.py:226-345), and with events on, queues one
-// BlockStored event for the run (:301-343).
+// group 0 (cache_full_blocks, block_pool.py:203-329@3b3ffc97), and with events on, queues one
+// BlockStored event for the run (block_pool.py:280-329@3b3ffc97).
 func (p *Pool) CacheFull(blocks []*Block, hashes []BlockHash, numCached, numFull int, run StoredRun, blockSize int) {
 	p.CacheFullIn(0, blocks, hashes, numCached, numFull, run, blockSize)
 }
 
 // CacheFullIn is CacheFull in KV cache group g. A null block (a sliding window's freed slot)
-// is skipped, its hash neither cached nor reported (:275-278, :319-322).
+// is skipped, its hash neither cached nor reported (block_pool.py:252-257, 301-303@3b3ffc97).
 func (p *Pool) CacheFullIn(g uint32, blocks []*Block, hashes []BlockHash, numCached, numFull int, run StoredRun, blockSize int) {
 	p.CacheFullMaskedIn(g, blocks, hashes, numCached, numFull, run, blockSize, nil)
 }
 
-// CacheFullMaskedIn is CacheFullIn with cache_full_blocks' block_mask (block_pool.py:264-278):
+// CacheFullMaskedIn is CacheFullIn with cache_full_blocks' block_mask (block_pool.py:241-257@3b3ffc97):
 // a block whose mask entry is false is skipped like a null one. A nil mask caches every block.
 func (p *Pool) CacheFullMaskedIn(g uint32, blocks []*Block, hashes []BlockHash, numCached, numFull int, run StoredRun,
 	blockSize int, mask []bool) {
@@ -348,7 +348,7 @@ func (p *Pool) CacheFullMaskedIn(g uint32, blocks []*Block, hashes []BlockHash, 
 	}
 }
 
-// WithGroup is make_block_hash_with_group_id (kv_cache_utils.py:74-84): the hash followed by
+// WithGroup is make_block_hash_with_group_id (kv_cache_utils.py:58-68@3b3ffc97): the hash followed by
 // the group ID in 4 big-endian bytes.
 func WithGroup(h BlockHash, group uint32) []byte {
 	return append(append(make([]byte, 0, len(h)+4), h...), byte(group>>24), byte(group>>16), byte(group>>8), byte(group))
@@ -388,7 +388,7 @@ func (p *Pool) holds(h []byte, b *Block) bool {
 }
 
 // evict removes every hash that reaches b from the cache map and resets b's hash
-// (_maybe_evict_cached_block, block_pool.py:729-750; _remove_cached_block_hashes, :549-573),
+// (_maybe_evict_cached_block, core/block_pool.py:757-778@3b3ffc97; _remove_cached_block_hashes, :549-573),
 // queuing one BlockRemoved event per hash with events on (_emit_block_removed_events,
 // :611-624). It reports whether b held a hash.
 func (p *Pool) evict(b *Block) bool {
@@ -475,7 +475,7 @@ func (p *Pool) CachePartialBlock(g uint32, b *Block, hashes []BlockHash, numToke
 	return key
 }
 
-// freeQueue is FreeKVCacheBlockQueue (kv_cache_utils.py:246-420): a doubly linked list of
+// freeQueue is FreeKVCacheBlockQueue (kv_cache_utils.py:248-559@3b3ffc97): a doubly linked list of
 // free blocks, LRU at the head, with O(1) removal from the middle. It starts ordered by
 // block ID.
 //

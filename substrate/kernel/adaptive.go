@@ -128,7 +128,7 @@ func (k *Kernel) profileAdaptive() error {
 	}
 	perReq := 1
 	if d := k.plan.Draft; d != nil && d.Drafting == model.DraftingParallelBlock {
-		perReq = k.numSpecTokens() // DSpark's anchor-as-first num_query_per_req (dspark/speculator.py:51-55)
+		perReq = k.numSpecTokens() // DSpark's anchor-as-first num_query_per_req (num_query_tokens, dflash/config.py:105-107@3b3ffc97, with the checkpoint's sample_from_anchor set)
 	}
 	var draftCurve, verifyCurve [][2]float64
 	for _, tokens := range sizes {
@@ -190,8 +190,8 @@ func medianCurve(points [][2]float64) [][2]float64 {
 	return out
 }
 
-// costTable is build_cost_tables_from_curves' build_table (adaptive_verification.py:183-211@
-// 3b3ffc97): a running maximum over the curve, a step function up to the capture limit, linear
+// costTable is build_cost_tables_from_curves' build_table (adaptive_verification.py:183-211@3b3ffc97):
+// a running maximum over the curve, a step function up to the capture limit, linear
 // interpolation between the points above it, linear extrapolation past the last, floored.
 func costTable(curve [][2]float64, size, captureLimit int, floor float64) []float64 {
 	xs := make([]float64, len(curve))
@@ -256,8 +256,8 @@ func lookup(t []float64, i int) float64 {
 	return t[n-1] + (t[n-1]-t[n-2])*float64(i-n+1)
 }
 
-// budget is get_num_tokens' draft budget B for a batch (adaptive_verification.py:407-477@
-// 3b3ffc97): every scheduled (request, step) slot is scored by its survival, and B maximises
+// budget is get_num_tokens' draft budget B for a batch (adaptive_verification.py:407-477@3b3ffc97):
+// every scheduled (request, step) slot is scored by its survival, and B maximises
 // (sampling requests + the top-B scores' sum) / (draft cost at the request count + verify cost
 // at the non-draft tokens + B). It also returns each request's scheduled drafts.
 func (a *adaptiveVerify) budget(k *Kernel, b kernel.Batch) (int, []int) {

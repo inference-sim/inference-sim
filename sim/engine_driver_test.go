@@ -529,7 +529,7 @@ func TestEngineDriver_OneStageBatchDoesNotOvertakeThePipeline(t *testing.T) {
 // vLLM's non-last pipeline rank, before step T's forward, waits on step T-pp's sampled-token
 // broadcast whenever that step sampled for a request still live, whatever step T runs
 // (PPHandler.get_prev_sampled_outputs: the slot pp steps back, minus freed requests and those
-// that sampled nothing, vllm/v1/worker/gpu/pp_utils.py:323-347, 42-58; model_runner.py:1883
+// that sampled nothing, vllm/v1/worker/gpu/pp_utils.py:323-347, 42-58@3b3ffc97; model_runner.py:1883
 // @3b3ffc97). A non-final prefill chunk samples nothing, so it holds no later step back, and a
 // request preempted after step T-pp is freed before step T (finish_requests, model_runner.py:
 // 1283-1297@3b3ffc97). Splits [8,20], [1,8], [20,8] at pp 2:
@@ -538,9 +538,9 @@ func TestEngineDriver_OneStageBatchDoesNotOvertakeThePipeline(t *testing.T) {
 //   - a decode of a at batch 0, preempted at batch 1, does not hold batch 2: 28, 36, 44.
 //
 // Whether step T-pp sampled for a request is computed + scheduled >= prefill_len, less a final
-// prefill chunk whose one token reaches the length cap (compute_need_sampled_mask, pp_utils.py:
-// 42-56@3b3ffc97). prefill_len is the prompt plus the outputs before the request's admission
-// (states.py:104-110@3b3ffc97), and the cap is prompt + max_tokens (states.py:104):
+// prefill chunk whose one token reaches the length cap (compute_need_sampled_mask,
+// gpu/pp_utils.py:43-57@3b3ffc97). prefill_len is the prompt plus the outputs before the request's admission
+// (gpu/states.py:104-110@3b3ffc97), and the cap is prompt + max_tokens (gpu/states.py:104@3b3ffc97):
 //   - a final chunk that reaches prefill_len exactly samples, so it holds batch 2: 56;
 //   - a final chunk of a max_tokens-1 request (every P/D prefill leg) samples nothing: 44;
 //   - a resumed request's recompute of its prompt alone, short of prompt + outputs, samples

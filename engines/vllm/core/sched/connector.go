@@ -17,27 +17,27 @@ import (
 // the points vLLM's Scheduler calls them. The worker side, which moves the bytes, is not
 // modelled: its outcomes arrive in Update's TransferOutcome, as a KVConnectorOutput.
 type Connector interface {
-	// OnNewRequest is on_new_request, from add_request (scheduler.py:2638-2639).
+	// OnNewRequest is on_new_request, from add_request (sched/scheduler.py:3384-3386@3b3ffc97).
 	OnNewRequest(r *Request)
-	// MatchedTokens is get_num_new_matched_tokens (scheduler.py:976-980): the tokens the
+	// MatchedTokens is get_num_new_matched_tokens (sched/scheduler.py:1217-1225@3b3ffc97): the tokens the
 	// connector can supply beyond the block-aligned local hit, and whether they load
 	// asynchronously, between steps.
 	MatchedTokens(r *Request, localComputed int) (tokens int, async bool)
-	// AfterAlloc is update_state_after_alloc (scheduler.py:1288-1293): the request's blocks
+	// AfterAlloc is update_state_after_alloc (sched/scheduler.py:1611-1615@3b3ffc97): the request's blocks
 	// after admission, and how many external tokens they hold.
 	AfterAlloc(r *Request, blocks AllocatedBlocks, external int)
-	// Finished is request_finished (scheduler.py:3043-3058, through _connector_finished):
+	// Finished is request_finished (sched/scheduler.py:3890-3904@3b3ffc97, through _connector_finished):
 	// whether the request's blocks must outlive it until a transfer releases them.
 	Finished(r *Request, computedBlockIDs []int) (delayFree bool)
-	// AfterOutput is update_connector_output (scheduler.py:3219-3220).
+	// AfterOutput is update_connector_output (sched/scheduler.py:4105-4106@3b3ffc97).
 	AfterOutput(o TransferOutcome)
 }
 
 // SupportsHMA is a connector that supports the hybrid memory allocator (SupportsHMA,
 // vllm/distributed/kv_transfer/kv_connector/v1/base.py:102-127@3b3ffc97): the scheduler hands it
 // the finished request's block ids of every KV cache group (request_finished_all_groups,
-// scheduler.py:3389-3402), so it may run beside several KV cache groups. A connector without
-// it is called with group 0's ids through Finished, and only with one group (:3390-3397).
+// sched/scheduler.py:3895-3906@3b3ffc97), so it may run beside several KV cache groups. A connector without
+// it is called with group 0's ids through Finished, and only with one group (sched/scheduler.py:3895-3903@3b3ffc97).
 type SupportsHMA interface {
 	// FinishedAllGroups is request_finished_all_groups: blockIDs are the request's block ids
 	// covering its computed tokens, one list per KV cache group in group order
@@ -71,7 +71,7 @@ type TransferParams struct {
 }
 
 // GroupLoader is a connector that states which KV cache groups its load for a request restores
-// (get_loaded_kv_cache_group_ids, vllm/distributed/kv_transfer/kv_connector/v1/base.py:597-607
+// (get_loaded_kv_cache_group_ids, vllm/distributed/kv_transfer/kv_connector/v1/base.py:597-607@3b3ffc97
 // @3b3ffc97), called after MatchedTokens returned a positive count. all is every group's index. A
 // connector that does not state it restores the prefix-cacheable groups, which no bounded-replay
 // group is.
@@ -155,7 +155,7 @@ const (
 // ConnectorConfig is the scheduler's slice of KVTransferConfig.
 type ConnectorConfig struct {
 	// RecomputeLoadFailures is kv_load_failure_policy == "recompute"
-	// (vllm/config/kv_transfer.py:117@3b3ffc97; scheduler.py:184-185).
+	// (vllm/config/kv_transfer.py:117@3b3ffc97; sched/scheduler.py:206-207@3b3ffc97).
 	RecomputeLoadFailures bool
 	// Consumer and Producer are is_kv_consumer and is_kv_producer
 	// (vllm/config/kv_transfer.py:151-157@3b3ffc97): kv_consumer, kv_producer, or both for kv_both;
@@ -179,20 +179,20 @@ type KVDelivery interface {
 	RequiresKVDelivery() bool
 }
 
-// deferredFree is one deferred_frees entry (scheduler.py:415-417): blocks a step still in flight
+// deferredFree is one deferred_frees entry (sched/scheduler.py:505-507@3b3ffc97): blocks a step still in flight
 // may write, returned to the pool once processedSeq reaches fence.
 type deferredFree struct {
 	fence  int
 	blocks []*kv.Block
 }
 
-// canFreeBlocks is _request_blocks_can_be_freed (scheduler.py:2759-2764): with defer_block_free,
+// canFreeBlocks is _request_blocks_can_be_freed (sched/scheduler.py:3546-3551@3b3ffc97): with defer_block_free,
 // a request's blocks are freed at once only when no step that scheduled it is still in flight.
 func (s *Scheduler) canFreeBlocks(r *Request) bool {
 	return !s.deferBlockFree || r.lastSchedSeq <= s.processedSeq
 }
 
-// freeRequestBlocks is _free_request_blocks (scheduler.py:2766-2775): the request's blocks go
+// freeRequestBlocks is _free_request_blocks (sched/scheduler.py:3553-3562@3b3ffc97): the request's blocks go
 // back to the pool, or, while a step in flight may still write them, wait in deferred_frees.
 func (s *Scheduler) freeRequestBlocks(r *Request) {
 	if s.canFreeBlocks(r) {
@@ -226,7 +226,7 @@ func (s *Scheduler) freeRetained(blocks []*kv.Block, fence int) {
 	s.deferredFrees = append(s.deferredFrees, deferredFree{fence: fence, blocks: rev})
 }
 
-// drainDeferredFrees is _drain_deferred_frees (scheduler.py:2788-2800): the deferred blocks whose
+// drainDeferredFrees is _drain_deferred_frees (sched/scheduler.py:3576-3588@3b3ffc97): the deferred blocks whose
 // fence step has completed, oldest first, stopping at the first that has not, each entry freed in
 // reverse so its tail blocks are evicted first.
 func (s *Scheduler) drainDeferredFrees() {
@@ -241,7 +241,7 @@ func (s *Scheduler) drainDeferredFrees() {
 	}
 }
 
-// setFetchStage is _set_kv_fetch_stage (scheduler.py:3078-3086).
+// setFetchStage is _set_kv_fetch_stage (sched/scheduler.py:3931-3939@3b3ffc97).
 func (s *Scheduler) setFetchStage(r *Request, st FetchStage) {
 	if prev := r.fetchStage; prev != fetchNone {
 		s.fetchCounts[prev]--
@@ -297,12 +297,12 @@ func (s *Scheduler) DelayFreed() []string {
 // NumRequests is len(self.requests): live requests plus finished ones a connector holds.
 func (s *Scheduler) NumRequests() int { return len(s.requests) }
 
-// holdsKVBlocks is _holds_kv_blocks (scheduler.py:2444-2455).
+// holdsKVBlocks is _holds_kv_blocks (sched/scheduler.py:3061-3072@3b3ffc97).
 func holdsKVBlocks(r *Request) bool {
 	return r.NumComputed > 0 || r.Status == WaitingForRemoteKVs
 }
 
-// updateWaitingForRemoteKV is _update_waiting_for_remote_kv (scheduler.py:3123-3173): the load has
+// updateWaitingForRemoteKV is _update_waiting_for_remote_kv (sched/scheduler.py:3991-4041@3b3ffc97): the load has
 // landed (or failed), so the loaded blocks are cached, and a bounded-replay window that the load
 // did not carry, or a failed load may have lost, is recomputed over the hit's last
 // prefix_replay_tokens. Otherwise a hit of the whole prompt recomputes its last token, so the next
@@ -327,7 +327,7 @@ func (s *Scheduler) updateWaitingForRemoteKV(r *Request) {
 	delete(s.recvDone, r.ID)
 }
 
-// handleBlockedWaiting is _handle_blocked_waiting_request (scheduler.py:3175-3207) for
+// handleBlockedWaiting is _handle_blocked_waiting_request (sched/scheduler.py:4056-4093@3b3ffc97) for
 // WAITING_FOR_REMOTE_KVS: whether the request can be scheduled this step.
 func (s *Scheduler) handleBlockedWaiting(r *Request) bool {
 	if r.Status != WaitingForRemoteKVs {
@@ -345,7 +345,7 @@ func (s *Scheduler) handleBlockedWaiting(r *Request) bool {
 	return true
 }
 
-// freeRequest is _free_request (scheduler.py:2714-2743) for a request that finished: the
+// freeRequest is _free_request (sched/scheduler.py:3496-3529@3b3ffc97) for a request that finished: the
 // connector decides whether its blocks outlive it.
 func (s *Scheduler) freeRequest(r *Request, delayFree bool) {
 	delete(s.inflight, r)
@@ -388,7 +388,7 @@ func (s *Scheduler) connectorFinished(r *Request) bool {
 	return s.connector.Finished(r, ids[0])
 }
 
-// freeBlocks is _free_blocks (scheduler.py:2745-2748).
+// freeBlocks is _free_blocks (sched/scheduler.py:3531-3534@3b3ffc97).
 func (s *Scheduler) freeBlocks(r *Request) {
 	s.freeRequestBlocks(r)
 	r.gone = true
@@ -396,8 +396,8 @@ func (s *Scheduler) freeBlocks(r *Request) {
 }
 
 // failedLoads is update_from_output's handling of failed KV loads, before the requests are
-// visited (scheduler.py:2058-2071): it returns the requests the main loop must skip, and,
-// under kv_load_failure_policy "fail", those finished as errors after it (:2306-2324).
+// visited (sched/scheduler.py:2588-2601@3b3ffc97): it returns the requests the main loop must skip, and,
+// under kv_load_failure_policy "fail", those finished as errors after it (sched/scheduler.py:2894-2915@3b3ffc97).
 func (s *Scheduler) failedLoads(o TransferOutcome, scheduled map[string]int) (skip map[string]bool, fail []string) {
 	skip = map[string]bool{}
 	if len(o.FailedRecving) > 0 {
@@ -419,7 +419,7 @@ func (s *Scheduler) failedLoads(o TransferOutcome, scheduled map[string]int) (sk
 	return skip, fail
 }
 
-// handleFailedRecving is _handle_failed_recving (scheduler.py:3341-3354).
+// handleFailedRecving is _handle_failed_recving (sched/scheduler.py:4230-4244@3b3ffc97).
 func (s *Scheduler) handleFailedRecving(ids []string) []string {
 	var affected []string
 	for _, id := range sortedUnique(ids) {
@@ -438,7 +438,7 @@ func (s *Scheduler) handleFailedRecving(ids []string) []string {
 	return affected
 }
 
-// handleInvalidBlocks is _handle_invalid_blocks (scheduler.py:3356-3435) for one KV cache
+// handleInvalidBlocks is _handle_invalid_blocks (sched/scheduler.py:4246-4325@3b3ffc97) for one KV cache
 // group: async loads first (not yet cached), then the running requests (sync loads).
 func (s *Scheduler) handleInvalidBlocks(invalid []int, scheduled map[string]int) []string {
 	bad := map[int]bool{}
@@ -465,7 +465,7 @@ func (s *Scheduler) handleInvalidBlocks(invalid []int, scheduled map[string]int)
 	return syncFailed
 }
 
-// markInvalid is _update_requests_with_invalid_blocks (scheduler.py:3237-3339): each
+// markInvalid is _update_requests_with_invalid_blocks (sched/scheduler.py:4125-4228@3b3ffc97): each
 // request's computed tokens are cut at its first invalid block, which only the first request
 // holding it recomputes.
 func (s *Scheduler) markInvalid(rs []*Request, bad map[int]bool, scheduled map[string]int) ([]string, int) {
@@ -476,7 +476,7 @@ func (s *Scheduler) markInvalid(rs []*Request, bad map[int]bool, scheduled map[s
 		computed := r.NumComputed - scheduled[r.ID]
 		blocks := s.KV.Blocks(r.ID)
 		// The scheduler's block size, which a DCP-sharded group scales by dcp (self.block_size,
-		// scheduler.py:4177-4203@3b3ffc97; kv_cache_utils.py:815-833): the blocks indexed are the
+		// scheduler.py:4177-4203@3b3ffc97; kv_cache_utils.py:882-903@3b3ffc97): the blocks indexed are the
 		// manager's, so the span a block covers is its.
 		bs := s.KV.BlockSize()
 		for idx := 0; idx < cdiv(computed, bs) && idx < len(blocks); idx++ {
@@ -505,7 +505,7 @@ func (s *Scheduler) markInvalid(rs []*Request, bad map[int]bool, scheduled map[s
 	return affected, len(affected)
 }
 
-// transfersFinished is _update_from_kv_xfer_finished (scheduler.py:3209-3235).
+// transfersFinished is _update_from_kv_xfer_finished (sched/scheduler.py:4095-4123@3b3ffc97).
 func (s *Scheduler) transfersFinished(o TransferOutcome) {
 	if s.connector != nil {
 		s.connector.AfterOutput(o)
@@ -529,8 +529,8 @@ func (s *Scheduler) transfersFinished(o TransferOutcome) {
 	}
 }
 
-// finishRequests is finish_requests (scheduler.py:2649-2712) for the error path of a load
-// failure under kv_load_failure_policy "fail". The ids are a set (:2667-2668): a repeated id
+// finishRequests is finish_requests (sched/scheduler.py:3426-3494@3b3ffc97) for the error path of a load
+// failure under kv_load_failure_policy "fail". The ids are a set (sched/scheduler.py:3444-3445@3b3ffc97): a repeated id
 // finishes its request once. Counted twice, the second copy would see the first's finished
 // status and free blocks an in-flight load still writes.
 func (s *Scheduler) finishRequests(ids []string, status Status) []*Request {
@@ -567,7 +567,7 @@ func (s *Scheduler) finishRequests(ids []string, status Status) []*Request {
 	return done
 }
 
-// Abort is finish_requests(ids, FINISHED_ABORTED) (scheduler.py:2649-2712), as EngineCore
+// Abort is finish_requests(ids, FINISHED_ABORTED) (sched/scheduler.py:3426-3494@3b3ffc97), as EngineCore
 // applies a client's aborts (vllm/v1/engine/core.py:609-614@3b3ffc97).
 func (s *Scheduler) Abort(ids []string) {
 	s.finishRequests(ids, FinishedAborted)

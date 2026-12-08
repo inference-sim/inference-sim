@@ -5,7 +5,7 @@ import "testing"
 // vLLM a3309b3138 builds the input embedding only on the first pipeline stage and the final norm
 // and LM head only on the last (PPMissingLayer elsewhere) for the model classes that still built
 // them on every stage, gpt_oss.py and qwen3_moe.py among them
-// (vllm/model_executor/models/gpt_oss.py:473-479, 489; qwen3_moe.py:461-466, 479@3b3ffc97). The kernel places them
+// (vllm/model_executor/models/gpt_oss.py:473-479, 489@3b3ffc97; qwen3_moe.py:461-466, 479@3b3ffc97). The kernel places them
 // so for every model (liftPipelineMemory). LAW: the stages' weights sum to the single-stage
 // model's at the same TP, so neither is held twice; and the first and last stages differ by the
 // embedding and the head.

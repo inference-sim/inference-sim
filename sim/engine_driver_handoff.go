@@ -230,9 +230,9 @@ func (d *EngineDriver) noteHandoffs(hs []engine.Handoff) {
 // (stream.wait_for_compute), so it starts after the forward pass of the step that carried it
 // (SingleDirectionOffloadingHandler.transfer_async, vllm/v1/kv_offload/cpu/
 // worker.py:608-621, 845-846@3b3ffc97; a load a running request waits on within its step takes a
-// third, expedited stream, :847-848, 911-915, not modelled here): a step's loads are submitted in its post_forward and
+// third, expedited stream, :847-848, 911-915, not modelled here): a step's asynchronous loads are submitted in its post_forward and
 // its stores in the next step's pre_forward, before that step's forward is queued
-// (vllm/v1/worker/gpu/kv_connector.py:81, 131-138; offloading/worker.py:218-236). Loads therefore never overlap each other, nor stores each other, but a load and a
+// (vllm/v1/worker/gpu/kv_connector.py:191, 243-251@3b3ffc97, a synchronous load in pre_forward, kv_connector.py:196-201@3b3ffc97; offloading/worker.py:240-266@3b3ffc97). Loads therefore never overlap each other, nor stores each other, but a load and a
 // store do.
 func (d *EngineDriver) startTierTransfer(t engine.Transfer, demand kernel.TransferDemand, after int64) {
 	if d.OnTierPriced != nil {

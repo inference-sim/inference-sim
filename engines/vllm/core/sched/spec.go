@@ -87,7 +87,7 @@ func ResolveSpec(o SpecOptions) Spec {
 	}
 
 	// num_lookahead_tokens (vllm/config/vllm.py:717-731@3b3ffc97): K for the EAGLE family and
-	// the draft model (eagle/config.py:64-66, standalone_ar/config.py:20-22@3b3ffc97); for
+	// the draft model (eagle/config.py:64-66@3b3ffc97, standalone_ar/config.py:20-22@3b3ffc97); for
 	// DFlash and DSpark num_query_tokens, K plus one bonus query unless the drafter samples
 	// from the anchor (dflash/config.py:104-111@3b3ffc97; anchor-first DFlash is vLLM commit
 	// e2052f5c7a, vLLM PR 68827).

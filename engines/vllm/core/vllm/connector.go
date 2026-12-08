@@ -269,7 +269,7 @@ func (p *pd) newID() engine.TransferID {
 //
 // Beside an offload (MultiConnector), the child that loads a request is the first that reported
 // tokens. When that is the offload, the request waits for the offload's load, and NIXL, given no
-// external tokens, only tells the prefiller to release its blocks (pull_scheduler.py:157-168,
+// external tokens, only tells the prefiller to release its blocks (pull_scheduler.py:147-158@3b3ffc97,
 // base_worker's notification for a pull of nothing): a pull of no tokens, reported so the
 // simulator can end the prefiller's handoff, which lands no KV and reports no finished_recving.
 func (p *pd) started(s *sched.Scheduler) []engine.Transfer {
@@ -329,7 +329,7 @@ func (p *pd) handoffs(s *sched.Scheduler, fins []sched.Finished) []engine.Handof
 		tid := p.newID()
 		p.holds[tid] = f.ID
 		// The blocks held for the read are every transfer group's, clipped as the connector clips the
-		// remote_block_ids it advertises (get_exchange_clipped_blocks, nixl/base_scheduler.py:320-361
+		// remote_block_ids it advertises (get_exchange_clipped_blocks, nixl/base_scheduler.py:320-361@3b3ffc97
 		// @3b3ffc97): all of a full-attention or MLA group's, a sliding window's last blocks, a
 		// ring's one. A sliding window's freed slots (the null block) hold nothing. Block ids are
 		// the pool's, so a block a prefix cache shares appears in every handoff that holds it.
@@ -430,7 +430,7 @@ func (p *pd) aborted(id string) {
 // being applied, which carries every transfer that ended since the last. That is vLLM's order
 // since 9fe4317d5d: the worker polls the connector every 0.4 ms between RPCs and while the step's
 // GPU work runs, and the step's output takes what it holds once that work is done
-// (vllm/v1/worker/gpu/kv_connector.py:39, 147-151, 308-361; async_utils.py:200-207;
+// (vllm/v1/worker/gpu/kv_connector.py:39, 147-151, 308-361@3b3ffc97; async_utils.py:200-207;
 // multiproc_executor.py:1251-1258@3b3ffc97). The 0.4 ms poll interval is not modelled. Under
 // pipeline parallelism vLLM does not poll (:147-151) and collects at post_forward, after the
 // launch; that one-step lag is not modelled either. A step that ran no

@@ -11,7 +11,7 @@ import (
 // prompt_tokens_by_source{external_kv_transfer}, and computed + local hit + external == total
 // (PromptTokenStats, vllm/v1/metrics/stats.py:452-497@3b3ffc97). The scheduler sets the request's
 // PrefillStats at its first lookup, before the asynchronous load parks it
-// (vllm/v1/core/sched/scheduler.py:1250-1257), so the load that lands later is no exception.
+// (vllm/v1/core/sched/scheduler.py:1336-1343@3b3ffc97), so the load that lands later is no exception.
 func TestOffloadLoadedPromptIsCountedBySource(t *testing.T) {
 	e := mustEngine(t, cpuTier+tightGPU)
 	a := req("a", 96, 2)
@@ -79,7 +79,7 @@ func TestOffloadLoadedPromptIsCountedBySource(t *testing.T) {
 		t.Errorf("prompt_tokens_cached_total = %v, want local + external = %v", got, want)
 	}
 	// The connector's own lookup: it was asked about the prompt past the local hit, and hit
-	// what it loaded (scheduler.py:1211-1214, 1486-1506).
+	// what it loaded (sched/scheduler.py:1294-1297, 1616-1635@3b3ffc97).
 	if got := s["vllm:external_prefix_cache_hits_total"]; got != float64(loaded) {
 		t.Errorf("external_prefix_cache_hits = %v, want %d", got, loaded)
 	}

@@ -35,7 +35,7 @@ func pushSched(t *testing.T) (*Scheduler, *pushConn) {
 	return s, c
 }
 
-// has_requests counts a connector's pending push work (scheduler.py:2823-2838): with every
+// has_requests counts a connector's pending push work (sched/scheduler.py:3660-3676@3b3ffc97): with every
 // request gone, the engine keeps stepping while the connector reports work.
 func TestHasRequestsCountsPendingPushWork(t *testing.T) {
 	s, c := pushSched(t)

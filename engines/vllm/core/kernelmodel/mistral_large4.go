@@ -37,7 +37,7 @@ func isMistralLarge4(g *model.Graph) bool {
 // vllm/models/mistral/mistral_large4/nvidia/dspark.py@3b3ffc97): each is a dense MLA layer of the
 // draft block, a SlidingWindowMLASpec of window sliding_window + num_speculative_tokens whose
 // latent record is the draft's own cache dtype, "auto" (bf16) unless speculative_config states
-// kv_cache_dtype (adapt_draft_model_config, v1/worker/gpu/spec_decode/dspark/config.py:79-86, because the
+// kv_cache_dtype (adapt_draft_model_config, v1/worker/gpu/spec_decode/dspark/config.py:120-127@3b3ffc97, because the
 // target's fp8_ds_mla layout does not apply to dense draft layers). vLLM refuses fp8_ds_mla and
 // nvfp4_ds_mla on a sliding-window MLA layer (mla_attention.py:881-893@3b3ffc97), and so does this mapping.
 func mistralKVLayers(g *model.Graph, _ deployment.Pool, engine engineconfig.Engine, ds deepseekServing) ([]KVLayerRun, error) {

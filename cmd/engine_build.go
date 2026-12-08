@@ -400,7 +400,7 @@ func setEngineFrontend(eng engine.Engine, version string) error {
 		}
 		return fmt.Errorf("engine %s does not take API-server settings", version)
 	}
-	// An unstated count is vLLM's default for the balancing mode (serve.py:113-129): the ranks
+	// An unstated count is vLLM's default for the balancing mode (entrypoints/cli/serve.py:114-130@3b3ffc97): the ranks
 	// behind one endpoint, which is every rank of an internal balancer, a node's under hybrid, and
 	// one under external. The engine takes an unstated count as one client, so the host states it
 	// (the vLLM engine api_server_count: "a caller states the count it ran").

@@ -19,10 +19,10 @@ import (
 
 // FileStore is the file system a tier's root_dir names: the set of block files present. Two
 // instances whose fs tiers name the same root_dir on a shared file system share one FileStore,
-// which is how vLLM shares KV between them (FileSystemTierManager, fs/manager.py:72-80@3b3ffc97).
+// which is how vLLM shares KV between them (FileSystemTierManager, tiering/fs/manager.py:72-80@3b3ffc97).
 type FileStore interface {
 	Exists(path string) bool
-	// Publish puts a block file in place (os.replace of the written temp file, io.py:124-132).
+	// Publish puts a block file in place (os.replace of the written temp file, fs/io.py:134-143@3b3ffc97).
 	Publish(path string)
 }
 
@@ -35,32 +35,32 @@ func (f MemFiles) Publish(p string)     { f[p] = true }
 // Remove deletes a file, as another process on the shared file system may.
 func (f MemFiles) Remove(p string) { delete(f, p) }
 
-// KVGroupName is one KV cache group in FileMapper's fields (file_mapper.py:86-92).
+// KVGroupName is one KV cache group in FileMapper's fields (file_mapper.py:86-92@3b3ffc97).
 type KVGroupName struct {
 	TokensPerBlock int
 	LayerNames     []string
 }
 
 // Namespace is what FileMapper.from_offloading_spec reads from the offloading config
-// (file_mapper.py:76-116), already resolved: whether the layout is parallelism-agnostic or
+// (file_mapper.py:76-116@3b3ffc97), already resolved: whether the layout is parallelism-agnostic or
 // replicated is decided from the engine's KV layout and canonical_layout (offloading/config.py:
 // 187-272@3b3ffc97).
 type Namespace struct {
 	ModelName     string
 	TokensPerHash int
-	// BlocksPerFile is blocks_per_chunk (fs/manager.py:178).
+	// BlocksPerFile is blocks_per_chunk (tiering/fs/manager.py:163@3b3ffc97).
 	BlocksPerFile                    int
 	TPSize, PPSize, PCPSize, DCPSize int
 	Rank                             int
-	// DType is the cache dtype without its "torch." prefix (offloading/config.py:289-294).
+	// DType is the cache dtype without its "torch." prefix (offloading/config.py:275-279, 291@3b3ffc97).
 	DType  string
 	Groups []KVGroupName
 	// ParallelAgnostic is is_parallelism_agnostic; Replicated is replicated_layout.
 	ParallelAgnostic, Replicated bool
 }
 
-// fileMapper is FileMapper (file_mapper.py:21-144) as the fs tier builds it (parallel_agnostic
-// True, fs/manager.py:175-180), without a canonical format.
+// fileMapper is FileMapper (file_mapper.py:21-144@3b3ffc97) as the fs tier builds it (parallel_agnostic
+// True, tiering/fs/manager.py:160-165@3b3ffc97), without a canonical format.
 type fileMapper struct {
 	base string
 	rank int
@@ -199,18 +199,19 @@ func pyStr(s string) string {
 	return b.String()
 }
 
-// FSConfig is a secondary tier of type "fs": its keys in secondary_tiers (fs/manager.py:109-120)
+// FSConfig is a secondary tier of type "fs": its keys in secondary_tiers (tiering/fs/manager.py:86-97@3b3ffc97)
 // and what the spec hands it.
 type FSConfig struct {
 	RootDir string
 	// Locality is the tier's "locality" key; "" is none.
 	Locality Locality
-	// Events is enable_kv_events and the global enable_kv_cache_events together (:142-152).
+	// Events is enable_kv_events and the global enable_kv_cache_events together (tiering/fs/manager.py:127-137@3b3ffc97).
 	Events bool
-	// BlockBytes is the primary tier's bytes per chunk (primary_kv_view.strides[0], :168-172).
+	// BlockBytes is the primary tier's bytes per chunk (block_size_bytes, tiering/fs/manager.py:157@3b3ffc97, which is
+	// primary_kv_view.strides[0], tiering/base.py:335@3b3ffc97).
 	BlockBytes int64
 	Namespace  Namespace
-	// Backpressure is the tier's backpressure_detector (fs/manager.py:119); nil is none.
+	// Backpressure is the tier's backpressure_detector (tiering/fs/manager.py:96@3b3ffc97); nil is none.
 	Backpressure Detector
 }
 
@@ -230,7 +231,7 @@ type fsJob struct {
 	blocks int
 }
 
-// FSTier is FileSystemTierManager (fs/manager.py:86-353). Its block files are in Files. Its
+// FSTier is FileSystemTierManager (tiering/fs/manager.py:62-396@3b3ffc97). Its block files are in Files. Its
 // DualQueueThreadPool is the host's: a submitted job runs when the host calls Run, and DrainJobs
 // runs the rest (Drain, if set, chooses their order; otherwise loads, then stores, each in
 // submission order, as one load-priority thread runs them).
@@ -256,7 +257,7 @@ var _ Tier = (*FSTier)(nil)
 // NewFSTier builds an fs tier over files.
 func NewFSTier(cfg FSConfig, files FileStore) *FSTier {
 	t := &FSTier{cfg: cfg, files: files, mapper: newFileMapper(cfg.RootDir, cfg.Namespace)}
-	// FsAsyncLookupManager.batch_lookup (:76-83): whether each block file exists.
+	// FsAsyncLookupManager.batch_lookup (fs/lookup.py:27-34@3b3ffc97): whether each block file exists.
 	t.lookup = newAsyncLookup(func(keys []Key, _ *ReqContext) []bool {
 		out := make([]bool, len(keys))
 		for i, k := range keys {
@@ -286,7 +287,7 @@ func (t *FSTier) OnNewRequest(*ReqContext) TierRequest {
 // FileName is the block file a key is stored in.
 func (t *FSTier) FileName(k Key) string { return t.mapper.name(k) }
 
-// Lookup is lookup (:215-220): RETRY until the key's batch has resolved.
+// Lookup is lookup (tiering/fs/manager.py:204-209@3b3ffc97): RETRY until the key's batch has resolved.
 func (t *FSTier) Lookup(k Key, c *ReqContext) Lookup {
 	r := t.lookup.lookup(k, c)
 	switch {
@@ -298,13 +299,13 @@ func (t *FSTier) Lookup(k Key, c *ReqContext) Lookup {
 	return Miss
 }
 
-// SubmitStore is submit_store (fs/manager.py:211-227@3b3ffc97).
+// SubmitStore is submit_store (tiering/fs/manager.py:211-228@3b3ffc97).
 func (t *FSTier) SubmitStore(j *TransferJob) {
 	t.queued = append(t.queued, &fsJob{id: j.ID, paths: t.paths(j.Keys), keys: append([]Key(nil), j.Keys...), store: true,
 		req: reqOf(j)})
 }
 
-// SubmitLoad is submit_load (fs/manager.py:229-283@3b3ffc97): the load materializes its promotion
+// SubmitLoad is submit_load (tiering/fs/manager.py:230-284@3b3ffc97): the load materializes its promotion
 // when it runs, on the pool thread.
 func (t *FSTier) SubmitLoad(j *TransferJob) {
 	t.queued = append(t.queued, &fsJob{id: j.ID, req: reqOf(j), job: j})
@@ -359,8 +360,8 @@ func (t *FSTier) Queued() (ids []int, stores []bool) {
 }
 
 // Run runs one queued job, as a pool thread does: a store publishes each block file not already
-// present (_store_block skips an existing file, io.py:98-100); a load reads each file in order and
-// stops at the first that is missing (batch_load_block, io.py:198-226). What the job's result
+// present (_store_block skips an existing file, fs/io.py:103-105@3b3ffc97); a load reads each file in order and
+// stops at the first that is missing (batch_load_block, fs/io.py:216-244@3b3ffc97). What the job's result
 // means for the tier (events, misses) is decided when the manager collects it, in FinishedJobs.
 func (t *FSTier) Run(id int) {
 	idx := -1
@@ -420,7 +421,7 @@ func (t *FSTier) ResolveLookups() { t.lookup.resolve() }
 // PendingLookupBatches is how many flushed lookup batches have not resolved.
 func (t *FSTier) PendingLookupBatches() int { return t.lookup.submitted() }
 
-// FinishedJobs is get_finished_jobs (fs/manager.py:285-337@3b3ffc97): the jobs that ran since the last call, in the
+// FinishedJobs is get_finished_jobs (tiering/fs/manager.py:286-341@3b3ffc97): the jobs that ran since the last call, in the
 // order they ran. A stored job is reported as a BlockStored event when events are on; a load that
 // stopped part-way keeps its first blocks and marks the rest a miss.
 func (t *FSTier) FinishedJobs() []JobResult {
@@ -446,14 +447,14 @@ func (t *FSTier) FinishedJobs() []JobResult {
 	return out
 }
 
-// TakeEvents is take_events (:327-331).
+// TakeEvents is take_events (tiering/fs/manager.py:343-347@3b3ffc97).
 func (t *FSTier) TakeEvents() []Event {
 	out := t.events
 	t.events = nil
 	return out
 }
 
-// DrainJobs is drain_jobs (fs/manager.py:368-372@3b3ffc97).
+// DrainJobs is drain_jobs (tiering/fs/manager.py:374-378@3b3ffc97).
 func (t *FSTier) DrainJobs() {
 	t.draining = true
 	defer func() { t.draining = false }()
@@ -467,8 +468,8 @@ func (t *FSTier) DrainJobs() {
 	}
 }
 
-// OnRequestFinished is on_request_finished (:338-339).
+// OnRequestFinished is on_request_finished (tiering/fs/manager.py:380-381@3b3ffc97).
 func (t *FSTier) OnRequestFinished(c *ReqContext) { t.lookup.cleanup(c.ReqID) }
 
-// OnScheduleEnd is on_schedule_end (:341-343): the step's lookups go to the worker.
+// OnScheduleEnd is on_schedule_end (tiering/fs/manager.py:383-385@3b3ffc97): the step's lookups go to the worker.
 func (t *FSTier) OnScheduleEnd(ScheduleEnd) { t.lookup.flush() }

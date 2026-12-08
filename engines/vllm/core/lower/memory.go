@@ -2,9 +2,11 @@
 // SPDX-FileCopyrightText: Copyright contributors to the vLLM project
 // Derived from vllm/config/engram.py at vLLM v0.35.0+3b3ffc977c2a (3b3ffc977c2acdaebfd3b02ac61ad88584266408):
 // EngramConfig._validate_shared_memory, resolve_dp_shared_memory, verify_parallel_config and
-// get_parallel_size (:56-117).
-// Also vllm/models/deepseek_v41/common/engram.py (ParallelEngramEmbedding, :942-1060, whose cpu_offload decides where the table lives, :1045-1052) and
-// vllm/v1/worker/gpu/spec_decode/speculator.py (the draft-logits buffer, :178-190, 403-409).
+// get_parallel_size (vllm/config/engram.py:116-253@3b3ffc97).
+// Also vllm/models/deepseek_v41/common/engram.py (ParallelEngramEmbedding,
+// deepseek_v41/common/engram.py:1014-1377@3b3ffc97, whose cpu_offload decides where the table lives,
+// deepseek_v41/common/engram.py:1159-1170@3b3ffc97) and vllm/v1/worker/gpu/spec_decode/speculator.py
+// (the draft-logits buffer, gpu/spec_decode/speculator.py:262-264, 356-380, 574-579@3b3ffc97).
 
 package lower
 
@@ -65,7 +67,8 @@ func EngramShard(tp, tpRank, engramDP, dpRank int, shared bool) (shards, rank in
 
 // EngramTable is the tensor one rank's share of an Engram table makes in a PoolPlan: the rows of
 // the hash heads this shard holds, each row `dim` fp8 values and one e8m0 scale per `block` of
-// them. With cpuOffload it lives in pinned host memory; without, on the GPU (engram.py:1045-1052),
+// them. With cpuOffload it lives in pinned host memory; without, on the GPU
+// (deepseek_v41/common/engram.py:1159-1170@3b3ffc97),
 // and a table can be shared between replicas only in host memory. A shared table counts once for
 // the node, an unshared one once for each rank (plan.MemoryOf). headSizes are the table's hash
 // heads' row counts.
@@ -97,10 +100,12 @@ func EngramTable(name string, headSizes []int, dim, block, shards, rank int, sha
 		Where:  where, Shared: shared}, nil
 }
 
-// DraftLogits is the buffer a probabilistic draft sampler allocates when its speculator is built,
-// before memory profiling, so inside the KV budget: (max_num_reqs, num_speculative_steps, vocab)
-// in the head dtype (speculator.py:178-190). Greedy sampling allocates none. A speculator that
-// writes only the candidate columns keeps the cache in float32 (dflash2, speculator.py:200-206),
+// DraftLogits is the buffer a probabilistic draft sampler allocates when its speculator loads its
+// draft model, before memory profiling, so inside the KV budget: (max_num_reqs, num_speculative_steps,
+// vocab) in the head dtype (gpu/spec_decode/speculator.py:310-311, 356-380@3b3ffc97; under
+// batch-sharded sampling a TP rank keeps only its own requests' rows, which this does not model).
+// Greedy sampling allocates none. A speculator that writes only the candidate columns keeps the
+// cache in float32 (dflash2/speculator.py:208-212@3b3ffc97),
 // which the caller states with elemBytes.
 func DraftLogits(probabilistic bool, maxNumSeqs, steps, vocab int, elemBytes units.Bytes) (plan.Buffer, bool, error) {
 	if !probabilistic {

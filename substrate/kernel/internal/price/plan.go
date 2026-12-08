@@ -362,7 +362,7 @@ var mhcFn = regexp.MustCompile(`^hc_.*fn`)
 // consecutive column-parallel GEMMs over one hidden state are still separate launches. Gated
 // DeltaNet's in_proj_qkvz and in_proj_ba are two ColumnParallelLinear/MergedColumnParallelLinear
 // modules called one after the other (QwenGatedDeltaNetAttention,
-// vllm/model_executor/layers/mamba/gdn/qwen_gdn_linear_attn.py:909-930, forward_cuda :1581-1615
+// vllm/model_executor/layers/mamba/gdn/qwen_gdn_linear_attn.py:909-930@3b3ffc97, forward_cuda :1581-1615
 // @3b3ffc97; under graph capture at a small batch the ba GEMM overlaps on an aux stream, still
 // its own launch), not one matmul with the widths summed.
 var ownModule = regexp.MustCompile(`^recurrent_in_proj`)
@@ -535,9 +535,9 @@ type Adder interface {
 // engine's width. The default allgather_reducescatter backend (vllm/config/parallel.py:202)
 // quantizes the hidden state before gathering it -- moe_kernel_quantize_input in
 // _quantize_and_setup_dispatch, vllm/model_executor/layers/fused_moe/prepare_finalize/
-// naive_dp_ep.py:16-51 -- and gathers per-token or per-block scales beside it (a static
-// scalar scale is not gathered, :46-50), unless the experts kernel
-// quantizes its own input (expects_unquantized_inputs, modular_kernel.py:505-512). Which
+// naive_dp_ep.py:28-63@3b3ffc97 -- and gathers per-token or per-block scales beside it (a static
+// scalar scale is not gathered, naive_dp_ep.py:58-62@3b3ffc97), unless the experts kernel
+// quantizes its own input (expects_unquantized_inputs, modular_kernel.py:651-658@3b3ffc97). Which
 // experts kernel serves a layer is chosen per quantization method and platform, and this
 // kernel does not model that choice, so it cannot tell a 1-byte (fp8) or half-byte (fp4)
 // dispatch from a 2-byte one. COVERAGE LIMIT: an fp8 w8a8 deployment whose experts kernel
@@ -777,7 +777,7 @@ func planNodes(section string, nodes []model.Node, em Emitter, o PlanOptions,
 	// it, so its all-to-all carries latent rows: Nemotron-H passes the projection as
 	// routed_input_transform and builds FusedMoE at moe_latent_size
 	// (vllm/model_executor/models/nemotron_h.py:155-158, 232-252@3b3ffc97; applied before
-	// dispatch, fused_moe/runner/moe_runner.py:714-722), and Muse Spark pools to
+	// dispatch, fused_moe/runner/moe_runner.py:766-775@3b3ffc97), and Muse Spark pools to
 	// moe_hidden_size before its experts (MuseSpark1xMoE, vllm/models/muse_spark/nvidia/
 	// model.py:498-505, 672-676, 1039-1045@3b3ffc97). Read off every node first, so the order
 	// the graph states the All2All and the GroupedGEMM in does not matter.
@@ -950,7 +950,7 @@ func planNodes(section string, nodes []model.Node, em Emitter, o PlanOptions,
 			// A gated expert holds three matrices, an ungated one two (an up projection and a
 			// down projection, Node.Ungated: Ergo's relu2_no_mul experts,
 			// vllm/models/ergo/nvidia/moe.py:155@3b3ffc97, whose fused_moe activation
-			// applies to the whole up output, fused_moe/activation.py:45); the node's N is
+			// applies to the whole up output, fused_moe/activation.py:45@3b3ffc97); the node's N is
 			// the inner width. The reduction is latent_size where the graph states one: a
 			// projection to that narrower space runs before the routed experts, so K for
 			// their matmuls is the latent width, not the hidden size (blis-schemas

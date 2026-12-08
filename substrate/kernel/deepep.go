@@ -132,7 +132,7 @@ const deepEPBufferMB = 1024
 // MoE kernels are made at weight loading (process_weights_after_loading ->
 // maybe_make_prepare_finalize -> all2all_manager.get_handle), after the memory snapshot,
 // so determine_available_memory counts them in non_kv_cache_memory (vllm/utils/
-// mem_utils.py:300-321; vllm/v1/worker/gpu_worker.py:673-676): they come out of the KV
+// mem_utils.py:300-321; vllm/v1/worker/gpu_worker.py:819-823@3b3ffc97): they come out of the KV
 // cache. Per backend, at 3b3ffc97 (vllm/distributed/device_communicators/all2all.py):
 //
 //	high_throughput  num_nvl_bytes = buffer MB (:264), plus the same again as RDMA bytes
@@ -173,7 +173,7 @@ func (k *Kernel) deepEPBufferBytes(g *model.Graph) int64 {
 }
 
 // deepEPLLHidden rounds up to a hidden size DeepEP's low-latency kernels are compiled for
-// (DeepEPLLPrepareAndFinalize.SUPPORTED_HIDDEN_SIZES, prepare_finalize/deepep_ll.py:57-79).
+// (DeepEPLLPrepareAndFinalize.SUPPORTED_HIDDEN_SIZES, prepare_finalize/deepep_ll.py:58-80@3b3ffc97).
 func deepEPLLHidden(hidden int) int {
 	for _, h := range []int{2048, 2560, 3072, 4096, 5120, 6144, 7168, 8192} {
 		if h >= hidden {
@@ -184,7 +184,7 @@ func deepEPLLHidden(hidden int) int {
 }
 
 // deepEPXferHidden rounds a BF16 row up to DeepEP's 512-byte copy atom
-// (maybe_roundup_layer_hidden_size, prepare_finalize/deepep_v2.py:98-105).
+// (maybe_roundup_layer_hidden_size, prepare_finalize/deepep_v2.py:87-94@3b3ffc97).
 func deepEPXferHidden(hidden int) int {
 	return alignUp(hidden*2, 512) / 2
 }

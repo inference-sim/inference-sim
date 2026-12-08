@@ -11,7 +11,7 @@ import (
 
 // gemmRSIgnoredBy are architectures whose model code at the pin does not read VLLM_ENABLE_GEMM_RS, so
 // the variable changes nothing for them: only vllm/models/minimax_m3/nvidia/model.py:243,
-// vllm/models/kimi_k3/nvidia/model.py:209 (and its specialized decode runtime, __init__.py:158) and
+// vllm/models/kimi_k3/nvidia/model.py:209@3b3ffc97 (and its specialized decode runtime, __init__.py:158) and
 // vllm/models/deepseek_v41/nvidia/model.py:349@3b3ffc97 read it, each to fuse a GEMM with its
 // reduce-scatter under sequence parallelism. The Ergo recipe states it
 // (recipes/models/Amazon-FMR/Ergo.yaml@3b3ffc97); vllm/models/ergo does not read it.

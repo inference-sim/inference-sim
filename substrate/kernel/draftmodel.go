@@ -33,7 +33,7 @@ const draftKindPrefix = "draft."
 // is unset: with no model, an mtp method sets the model to the target's own checkpoint
 // (vllm/config/speculative.py:1547-1551@3b3ffc97, MTPSpeculatorConfig.default_model,
 // vllm/v1/worker/gpu/spec_decode/mtp/config.py:44-56@3b3ffc97; a dspark method does the same,
-// dspark/config.py:91-105, apart from MiniMax-M3's subfolder draft), and with a model named
+// dspark/config.py:91-105@3b3ffc97, apart from MiniMax-M3's subfolder draft), and with a model named
 // that default is skipped, so the draft model config is built from the named checkpoint
 // (DraftModelSpeculatorConfig.configure, speculator_config.py:230-241@3b3ffc97) and the target's
 // MTP layers are not loaded or run. The

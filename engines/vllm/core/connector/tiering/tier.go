@@ -7,7 +7,7 @@
 // Package tiering is vLLM's offload tiering layer: TieringOffloadingManager
 // (vllm/v1/kv_offload/tiering/manager.py:419@3b3ffc97), which puts a CPU primary tier in front of
 // zero or more secondary tiers, and the secondary tiers it composes (SecondaryTierManager,
-// tiering/base.py:145). A chunk stored to the primary tier is cascaded to every secondary tier; a
+// tiering/base.py:254@3b3ffc97). A chunk stored to the primary tier is cascaded to every secondary tier; a
 // chunk a secondary tier holds is promoted into the primary tier before the GPU can load it.
 //
 // The package decides; it does not move bytes or read a clock. Every transfer between the primary
@@ -32,16 +32,16 @@ func MakeKey(hash []byte, group int) Key {
 	return Key(b)
 }
 
-// Hash is get_offload_block_hash (base.py:35-37).
+// Hash is get_offload_block_hash (kv_offload/base.py:44-46@3b3ffc97).
 func (k Key) Hash() []byte { return []byte(k[:len(k)-4]) }
 
-// Group is get_offload_group_idx (base.py:40-42).
+// Group is get_offload_group_idx (kv_offload/base.py:49-51@3b3ffc97).
 func (k Key) Group() int {
 	n := len(k)
 	return int(k[n-4])<<24 | int(k[n-3])<<16 | int(k[n-2])<<8 | int(k[n-1])
 }
 
-// Lookup is LookupResult (base.py:121-127).
+// Lookup is LookupResult (kv_offload/base.py:168-174@3b3ffc97).
 type Lookup int
 
 const (
@@ -55,7 +55,7 @@ func (l Lookup) String() string {
 	return [...]string{"MISS", "HIT", "HIT_PENDING", "RETRY"}[l]
 }
 
-// Policy is OffloadPolicy (base.py:130-137): how a tier wants a request's chunks offloaded.
+// Policy is OffloadPolicy (kv_offload/base.py:187-193@3b3ffc97): how a tier wants a request's chunks offloaded.
 type Policy int
 
 const (
@@ -65,7 +65,7 @@ const (
 
 func (p Policy) String() string { return [...]string{"CHUNK_LEVEL", "REQUEST_LEVEL"}[p] }
 
-// Medium is Medium (base.py:48-52); None is a tier that states no medium.
+// Medium is Medium (kv_offload/base.py:57-61@3b3ffc97); None is a tier that states no medium.
 type Medium string
 
 const (
@@ -74,7 +74,7 @@ const (
 	MediumStorage Medium = "STORAGE"
 )
 
-// Locality is Locality (base.py:55-59); None is a tier that states none.
+// Locality is Locality (kv_offload/base.py:64-68@3b3ffc97); None is a tier that states none.
 type Locality string
 
 const (
@@ -84,7 +84,7 @@ const (
 )
 
 // ParseLocality is Locality(value) for a tier's "locality" key (fs/manager.py:125@3b3ffc97). An
-// Enum is looked up by its exact value, so only "LOCAL" and "REMOTE" are accepted (base.py:55-59).
+// Enum is looked up by its exact value, so only "LOCAL" and "REMOTE" are accepted (kv_offload/base.py:64-68@3b3ffc97).
 func ParseLocality(s string) (Locality, error) {
 	switch Locality(s) {
 	case LocalityNone, LocalityLocal, LocalityRemote:
@@ -93,7 +93,7 @@ func ParseLocality(s string) (Locality, error) {
 	return "", fmt.Errorf("tiering: %q is not a valid Locality (LOCAL, REMOTE)", s)
 }
 
-// Matcher is TierMatcher (base.py:62-72). A field left empty matches anything, and so does a
+// Matcher is TierMatcher (kv_offload/base.py:71-80@3b3ffc97). A field left empty matches anything, and so does a
 // tier that states no medium or no locality.
 type Matcher struct {
 	Medium   Medium
@@ -104,7 +104,7 @@ func (m Matcher) matches(med Medium, loc Locality) bool {
 	return (m.Medium == "" || med == "" || m.Medium == med) && (m.Locality == "" || loc == "" || m.Locality == loc)
 }
 
-// Filter is TierFilter (base.py:75-89): which tiers a request may load from. All is TierFilter.ALL,
+// Filter is TierFilter (kv_offload/base.py:83-94@3b3ffc97): which tiers a request may load from. All is TierFilter.ALL,
 // which allows every tier; otherwise a tier is allowed when any matcher matches it, so an empty
 // list allows none.
 type Filter struct {
@@ -180,12 +180,12 @@ func ParseTierFilter(raw any) Filter {
 	return Filter{Matchers: ms}
 }
 
-// ReqContext is ReqContext (base.py:92-118) as the tiers see it: one per request, the same value
+// ReqContext is ReqContext (kv_offload/base.py:100-165@3b3ffc97) as the tiers see it: one per request, the same value
 // for every call about that request.
 type ReqContext struct {
 	ReqID  string
 	Filter Filter
-	// Params is kv_transfer_params (base.py:94): the request's KV-transfer parameters as the
+	// Params is kv_transfer_params (kv_offload/base.py:109@3b3ffc97): the request's KV-transfer parameters as the
 	// proxy set them; nil is none. A tier parses what it needs from it in OnNewRequest.
 	Params map[string]any
 	// Primary is the primary tier's own per-request state.
@@ -202,7 +202,7 @@ type ScheduleEnd struct {
 	NewReqIDs, PreemptedReqIDs, LivePlanReqIDs []string
 }
 
-// Event is OffloadingEvent (base.py:167-178): keys stored to (or removed from) a medium.
+// Event is OffloadingEvent (kv_offload/base.py:232-245@3b3ffc97): keys stored to (or removed from) a medium.
 type Event struct {
 	Keys     []Key
 	Medium   Medium
@@ -210,7 +210,7 @@ type Event struct {
 	Locality Locality
 }
 
-// TransferJob is TieringTransferJob (vllm/v1/kv_offload/tiering/manager.py:146-241@3b3ffc97), the
+// TransferJob is TieringTransferJob (vllm/v1/kv_offload/tiering/manager.py:147-229@3b3ffc97), the
 // manager's TransferJob (tiering/base.py:85-117@3b3ffc97): a transfer between the primary tier's
 // chunks and a secondary tier. A promotion moves secondary → primary; otherwise primary → secondary
 // (a cascade). A cascade's keys and chunks are fixed when it is made; a promotion's are claimed in
@@ -281,7 +281,7 @@ func (r *Release) Set() { r.set = true }
 // IsSet is Event.is_set.
 func (r *Release) IsSet() bool { return r.set }
 
-// JobResult is JobResult (tiering/base.py:150-167@3b3ffc97).
+// JobResult is JobResult (tiering/base.py:152-171@3b3ffc97).
 type JobResult struct {
 	ID      int
 	Success bool
@@ -310,14 +310,14 @@ type Detector interface {
 	Reset()
 }
 
-// ClaimResult is ClaimResult (tiering/base.py:120-147@3b3ffc97): the job pinning the claimed keys (nil
+// ClaimResult is ClaimResult (tiering/base.py:127-149@3b3ffc97): the job pinning the claimed keys (nil
 // if none was pinned), and the keys reported pending, missing and rejected.
 type ClaimResult struct {
 	Job                        *TransferJob
 	Pending, Missing, Rejected []Key
 }
 
-// Parent is ParentManager (tiering/base.py:181-251@3b3ffc97): what a tier serving a remote request
+// Parent is ParentManager (tiering/base.py:185-251@3b3ffc97): what a tier serving a remote request
 // may call on the manager. The tier calling it is excluded from the fan-out.
 type Parent interface {
 	OnNewRequest(c *ReqContext) Policy
@@ -336,7 +336,7 @@ type TierRequest struct {
 	ReceivesStores bool
 }
 
-// Tier is SecondaryTierManager (tiering/base.py:254-570@3b3ffc97): one non-primary tier.
+// Tier is SecondaryTierManager (tiering/base.py:254-571@3b3ffc97): one non-primary tier.
 type Tier interface {
 	// Type is tier_type, the name the tier was registered under.
 	Type() string
@@ -370,7 +370,7 @@ type Tier interface {
 	DrainJobs()
 }
 
-// hitSourceOf is cache_hit_source's derivation from medium (base.py:159-165).
+// hitSourceOf is cache_hit_source's derivation from medium (tiering/base.py:288-294@3b3ffc97).
 func hitSourceOf(m Medium) string {
 	switch m {
 	case MediumCPU:

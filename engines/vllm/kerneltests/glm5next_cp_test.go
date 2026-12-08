@@ -8,9 +8,9 @@ import (
 )
 
 // GLM-5.3-Flash builds its latent attention as a plain MLAAttention (Glm5NextMLAAttention
-// through MultiHeadLatentAttentionWrapper, vllm/models/glm5next/common/attention.py:599;
+// through MultiHeadLatentAttentionWrapper, vllm/models/glm5next/common/attention.py:599@3b3ffc97;
 // vllm/model_executor/layers/mla.py:123@3b3ffc97), which refuses PCP with DCP when it is built
-// (supports_pcp_dcp = False, vllm/model_executor/layers/attention/mla_attention.py:463, raised
+// (supports_pcp_dcp = False, vllm/model_executor/layers/attention/mla_attention.py:463@3b3ffc97, raised
 // at :769-772@3b3ffc97). LAW: New refuses the pair with vLLM's own message, and PCP alone is
 // refused for another reason (its KDA layers), never this one.
 func TestGLM53FlashRefusesPCPWithDCPInVLLMsWords(t *testing.T) {

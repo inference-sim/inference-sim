@@ -301,7 +301,7 @@ type Batch struct {
 
 	// PadTokens are the tokens this data-parallel rank pads its step with under the engine's DP
 	// lockstep. Every rank of a data-parallel group runs each step at the group's largest
-	// token count (v1/worker/dp_utils.py:99-111 _post_process_dp_padding),
+	// token count (v1/worker/dp_utils.py:99-111@3b3ffc97 _post_process_dp_padding),
 	// passed to the forward context as num_tokens (v1/worker/gpu_model_runner.py:
 	// 4407-4413); a rank with nothing scheduled runs a dummy batch of
 	// num_tokens_unpadded = 0 (:6090, _dummy_run from :5784). Pad tokens run the GEMMs, the
@@ -326,7 +326,7 @@ type Batch struct {
 
 	// DraftPaddedTokens is the token count this rank's drafter launches, after its own graph
 	// bucket and the width its data-parallel group agreed (the drafter coordinates its padding
-	// apart from the target's: vllm/v1/worker/gpu/spec_decode/dflash/speculator.py:455-471). The
+	// apart from the target's: vllm/v1/worker/gpu/spec_decode/dflash/speculator.py:642-666@3b3ffc97). The
 	// drafter's passes run the GEMMs and the MoE paths over that many rows, of which only the
 	// rank's own draft rows are real. Zero means the drafter launches only its own rows; a figure
 	// below them is read the same way. It must not be negative (Validate).

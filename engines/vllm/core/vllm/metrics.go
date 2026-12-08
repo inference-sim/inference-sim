@@ -75,7 +75,7 @@ func (e *Engine) noteLookups(b core.Batch) {
 // externalSources splits a request's external tokens by the tier that supplied them
 // (get_external_cache_hit_sources, scheduler.py:1623-1632@3b3ffc97): the offloading connector
 // names its tiers when it was the one chosen to load the request, and any other connector's
-// tokens are EXTERNAL_UNSPECIFIED (base.py:185-186, 550-566).
+// tokens are EXTERNAL_UNSPECIFIED (kv_connector/v1/base.py:185-187, 642-658@3b3ffc97).
 func (e *Engine) externalSources(r *sched.Request, external int) map[string]int {
 	if e.off != nil {
 		chosen := e.off.multi == nil

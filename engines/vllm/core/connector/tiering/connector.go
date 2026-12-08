@@ -8,7 +8,7 @@ package tiering
 import "github.com/inference-sim/inference-sim/engines/vllm/core/connector/offloading"
 
 // CPU is the connector's CPU tier as the tiering manager's primary tier
-// (CPUPrimaryTierOffloadingManager, manager.py:114-173): each method is the CPUPrimary method it
+// (CPUPrimaryTierOffloadingManager, tiering/manager.py:251-376@3b3ffc97): each method is the CPUPrimary method it
 // names. A request's CPU access state is the ReqContext's Primary, the connector's own Access
 // when the connector made the context.
 func CPU(p *offloading.CPUPrimary) Primary { return cpuPrimary{p} }
@@ -94,7 +94,7 @@ func (c cpuPrimary) TakeEvents() []Event { return nil }
 // Each request's ReqContext is made at on_new_request and kept in the request's Access.
 type Connector struct{ M *Manager }
 
-// ctx is the request's ReqContext (_create_req_context, offloading/scheduler.py:540-552): its
+// ctx is the request's ReqContext (_create_req_context, offloading/scheduler.py:218-238@3b3ffc97): its
 // kv_transfer_params, its load-tier filter from their kv_load_tiers (every tier allowed without one),
 // and the CPU tier's state the connector's Access.
 func ctx(a *offloading.Access) *ReqContext {

@@ -9,7 +9,7 @@ import (
 // vLLM 9fe4317d5d polls the connector for finished transfers while a step's GPU work runs and
 // hands what it holds to that step's output once the work is done (ActiveKVConnector.poll and
 // _take_transfer_results, vllm/v1/worker/gpu/kv_connector.py:243-263, 308-361@3b3ffc97; AsyncOutput.
-// get_output, vllm/v1/worker/gpu/async_utils.py:200-207). A pull that lands while step N runs is
+// get_output, vllm/v1/worker/gpu/async_utils.py:200-207@3b3ffc97). A pull that lands while step N runs is
 // therefore in step N's finished_recving, and the scheduler runs the request at step N+1. Before
 // it, get_transfer_results ran in post_forward, after the launch and before the GPU finished, so
 // such a pull waited for step N+1's output and ran at step N+2. The engine reports every

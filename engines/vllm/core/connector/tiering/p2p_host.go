@@ -142,7 +142,7 @@ type memDealer struct {
 	events int
 }
 
-// memConn is ZmqConnection (zmq.py:85-153).
+// memConn is ZmqConnection (p2p/control/zmq.py:85-157@3b3ffc97).
 type memConn struct {
 	net          *P2PNetwork
 	local, peer  string
@@ -177,7 +177,7 @@ func (c *memConn) Close() {
 	c.dealer.closed = true
 }
 
-// memControl is ZmqTransport (zmq.py:156-399).
+// memControl is ZmqTransport (p2p/control/zmq.py:160-407@3b3ffc97).
 type memControl struct {
 	net         *P2PNetwork
 	local       string
@@ -187,7 +187,7 @@ type memControl struct {
 	closedState bool
 }
 
-// Connect is connect (zmq.py:184-207): a dead connection to the peer is retired first.
+// Connect is connect (p2p/control/zmq.py:192-215@3b3ffc97): a dead connection to the peer is retired first.
 func (c *memControl) Connect(peer string) (P2PConn, error) {
 	if old, ok := c.conns.get(peer); ok {
 		if old.Alive() {
@@ -207,10 +207,10 @@ func (c *memControl) open(peer string) *memConn {
 	return conn
 }
 
-// Poll is poll (zmq.py:209-249).
+// Poll is poll (p2p/control/zmq.py:217-257@3b3ffc97).
 func (c *memControl) Poll() []P2PConn {
 	c.sweep()
-	// _recv_router (:322-367).
+	// _recv_router (p2p/control/zmq.py:330-375@3b3ffc97).
 	for _, w := range c.inbox {
 		if conn, ok := c.conns.get(w.ident); ok {
 			conn.inbox = append(conn.inbox, w.msg)
@@ -219,7 +219,7 @@ func (c *memControl) Poll() []P2PConn {
 		}
 	}
 	c.inbox = nil
-	// _check_monitors (:369-399).
+	// _check_monitors (p2p/control/zmq.py:377-407@3b3ffc97).
 	for _, conn := range c.conns.values() {
 		if conn.Alive() && conn.dealer.events > 0 {
 			conn.dealer.events--
@@ -240,7 +240,7 @@ func (c *memControl) Poll() []P2PConn {
 	return out
 }
 
-// sweep is _sweep_dead_connections (zmq.py:317-320).
+// sweep is _sweep_dead_connections (p2p/control/zmq.py:325-328@3b3ffc97).
 func (c *memControl) sweep() {
 	for _, p := range c.conns.keys() {
 		if conn, _ := c.conns.get(p); !conn.Alive() {
@@ -265,7 +265,7 @@ func (c *memControl) Close() {
 }
 
 // agentName is the NIXL agent name of the instance at local. vLLM names it with a uuid4 that only
-// travels inside the agent metadata (p2p/manager.py:349); any unique name serves.
+// travels inside the agent metadata (p2p/manager.py:367-373@3b3ffc97); any unique name serves.
 func agentName(local string) string { return "nixl:" + local }
 
 // memXfer is one WRITE on the agent: its local and remote block indexes, and its state (PROC until
@@ -276,7 +276,7 @@ type memXfer struct {
 	state         string
 }
 
-// memReg is a registration future (data/nixl.py:235-255): it publishes the peer's handles unless
+// memReg is a registration future (p2p/data/nixl.py:249-269@3b3ffc97): it publishes the peer's handles unless
 // the peer was removed or re-registered meanwhile.
 type memReg struct {
 	d          *memData
@@ -302,7 +302,7 @@ func (r *memReg) run() {
 	r.d.remote[r.peer] = r.name
 }
 
-// memInflight is _Inflight (data/nixl.py:101-115@3b3ffc97). Its struck flag marks a transfer
+// memInflight is _Inflight (p2p/data/nixl.py:101-115@3b3ffc97). Its struck flag marks a transfer
 // whose state check raised; the in-memory agent never raises, so no transfer is struck. retired is
 // set once its peer is removed while it still runs; only PollRetired sees it from then on.
 type memInflight struct {
@@ -311,7 +311,7 @@ type memInflight struct {
 	retired bool
 }
 
-// memData is NixlTransport (data/nixl.py:115-665) over the network's in-memory agent: the
+// memData is NixlTransport (p2p/data/nixl.py:122-733@3b3ffc97) over the network's in-memory agent: the
 // transport's own bookkeeping (transfer ids, peer generations, the three-strike peer fault) is
 // vLLM's, and the agent's state checks are the oracle's (fake_nixl). The agent never raises, so
 // the state-check faults of :619-633 do not arise.
@@ -329,7 +329,7 @@ type memData struct {
 	peerGen     map[string]int
 }
 
-// p2pMaxTransferFailures is _MAX_CONSECUTIVE_TRANSFER_FAILURES (data/nixl.py:64).
+// p2pMaxTransferFailures is _MAX_CONSECUTIVE_TRANSFER_FAILURES (p2p/data/nixl.py:64@3b3ffc97).
 const p2pMaxTransferFailures = 3
 
 // Data is the data transport of the instance at local, over a primary region of numBlocks blocks
@@ -354,7 +354,7 @@ func (d *memData) SetDraining(on bool) {
 	}
 }
 
-// AddRemotePeerAsync is add_remote_peer_async (data/nixl.py:235-255); it resolves when the host
+// AddRemotePeerAsync is add_remote_peer_async (p2p/data/nixl.py:249-269@3b3ffc97); it resolves when the host
 // resolves registrations.
 func (d *memData) AddRemotePeerAsync(peer string, metadata []byte, _ int64, _ int, _ int64) P2PRegistration {
 	d.peerGen[peer]++
@@ -365,7 +365,7 @@ func (d *memData) AddRemotePeerAsync(peer string, metadata []byte, _ int64, _ in
 	return r
 }
 
-// RemoveRemotePeer is remove_remote_peer (data/nixl.py:271-292@3b3ffc97): transfers still in
+// RemoveRemotePeer is remove_remote_peer (p2p/data/nixl.py:271-292@3b3ffc97): transfers still in
 // flight to the peer are retired, so a reconnected session under the same id never sees them. vLLM
 // also keeps the peer's remote handles until they end (_deferred_remote); the in-memory agent has
 // no handle to release, so that list is not kept.
@@ -381,7 +381,7 @@ func (d *memData) RemoveRemotePeer(peer string) {
 	}
 }
 
-// PollRetired is poll_retired (data/nixl.py:543-568@3b3ffc97): a retired transfer stopped once the
+// PollRetired is poll_retired (p2p/data/nixl.py:543-568@3b3ffc97): a retired transfer stopped once the
 // agent reports it terminal, as for Cancel's wait mode, and its peer is not charged.
 func (d *memData) PollRetired() []int {
 	var stopped []int
@@ -401,10 +401,10 @@ func (d *memData) PollRetired() []int {
 	return stopped
 }
 
-// ForceReleaseRetired is force_release_retired (data/nixl.py:570-573@3b3ffc97).
+// ForceReleaseRetired is force_release_retired (p2p/data/nixl.py:570-573@3b3ffc97).
 func (d *memData) ForceReleaseRetired(ids []int) { d.Cancel(ids, false) }
 
-// WriteBlocks is write_blocks (data/nixl.py:372-423).
+// WriteBlocks is write_blocks (p2p/data/nixl.py:397-448@3b3ffc97).
 func (d *memData) WriteBlocks(peer string, local, remote []int) (int, bool) {
 	name, ok := d.remote[peer]
 	if !ok {
@@ -437,7 +437,7 @@ func (d *memData) release(x *memXfer) {
 	}
 }
 
-// Poll is poll (data/nixl.py:450-526@3b3ffc97), scoped to one peer; it skips retired transfers.
+// Poll is poll (p2p/data/nixl.py:450-526@3b3ffc97), scoped to one peer; it skips retired transfers.
 func (d *memData) Poll(peer string) P2PPollResult {
 	if d.inflight.len() == 0 {
 		return P2PPollResult{PeerFault: d.faults[peer]}
@@ -483,7 +483,7 @@ func (d *memData) setFault(peer, cause string) {
 	}
 }
 
-// Cancel is cancel (data/nixl.py:518-583).
+// Cancel is cancel (p2p/data/nixl.py:585-650@3b3ffc97).
 func (d *memData) Cancel(ids []int, wait bool) []int {
 	if !wait {
 		for _, tid := range ids {

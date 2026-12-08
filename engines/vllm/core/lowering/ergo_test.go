@@ -218,7 +218,7 @@ func TestErgoTermsAreStated(t *testing.T) {
 }
 
 // Ergo's head returns FP32 logits (head_dtype float32, vllm/models/ergo/configs.py:63-64@3b3ffc97;
-// torch.mm out_dtype, model_executor/layers/logits_processor.py:145-185): the plan states a 4-byte
+// torch.mm out_dtype, model_executor/layers/logits_processor.py:140-183@3b3ffc97): the plan states a 4-byte
 // logits element for Ergo, and none for a model whose head runs at the model dtype.
 func TestErgoLogitsAreFP32(t *testing.T) {
 	at := where{"ergo", "gb200-nvl72", "tp: 4, pp: 1, dp: 2, enable_expert_parallel: true"}

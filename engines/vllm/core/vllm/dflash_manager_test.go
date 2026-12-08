@@ -11,7 +11,7 @@ import (
 // drafter's sliding-window layers under DFlashSlidingWindowManager with num_speculative_tokens,
 // max_concurrent_batches and num_lookahead_tokens (Attention.get_kv_cache_config,
 // vllm/model_executor/layers/attention/attention.py:731-745@3b3ffc97; projects_context_kv,
-// spec_decode/dflash/config.py:23, inherited by dspark/config.py:30). The target's window, and the
+// spec_decode/dflash/config.py:23@3b3ffc97, inherited by dspark/config.py:30@3b3ffc97). The target's window, and the
 // window of a drafter that does not project (MTP), keep SlidingWindowManager.
 func TestADSparkDraftersSlidingWindowTakesDFlashsManager(t *testing.T) {
 	const layers = "kv_layers:\n" +

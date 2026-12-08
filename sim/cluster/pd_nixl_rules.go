@@ -94,7 +94,7 @@ func NIXLOnPullComplete() NIXLPullComplete {
 	return NIXLPullComplete{FreePrefillHold: true, CacheReceivedBlock: true}
 }
 
-// NIXLDefaultLeaseUs is vLLM's default kv_lease_duration, 30 s (nixl/base_scheduler.py:81-85).
+// NIXLDefaultLeaseUs is vLLM's default kv_lease_duration, 30 s (nixl/base_scheduler.py:87-91@3b3ffc97).
 const NIXLDefaultLeaseUs int64 = 30_000_000
 
 // NIXLLease is the kv_lease_duration a deployment states, in microseconds; 0 or less takes vLLM's
@@ -113,7 +113,7 @@ func NIXLFirstExpiry(prefillCompleteUs, leaseUs int64) int64 { return prefillCom
 // NIXLExpiryAfterVanish is when the lease of a request whose decode engine vanished at now runs
 // out: the later of its first deadline and the extension its last heartbeat granted.
 // Heartbeats go out every lease/6 and extend to 2/3 of a lease from then
-// (nixl/base_scheduler.py:87, base_worker.py:563-567, 3084-3096), so the last one came at most
+// (nixl/base_scheduler.py:93@3b3ffc97, base_worker.py:599-603, 2664-2676@3b3ffc97), so the last one came at most
 // lease/6 before now and the true expiry lies in [now + lease/2, now + 2/3 lease] -- 15 s to
 // 20 s after the vanish at the default 30 s lease. BLIS takes the upper end, a heartbeat at the
 // vanish itself.

@@ -47,9 +47,9 @@ func TestARecurrentLayersDecodeUpdateIsSplitOverTheTensorParallelGroup(t *testin
 
 // The engines shard a recurrent layer's heads and assert that tp divides them, so a tp above or
 // not dividing the head count is refused by name rather than priced. vLLM asserts divisibility:
-// divide(num_v_heads, tp_size) (qwen_gdn_linear_attn.py:948-952 and 1155@3b3ffc97),
-// kimi_gdn_linear_attn.py:197-198 and MambaMixer2's "Tensor parallel world size must divide num heads"
-// (mamba_mixer2.py:320-322). SGLang floors the per-rank count for GDN, num_v_heads // attn_tp_size
+// divide(num_v_heads, tp_size) (qwen_gdn_linear_attn.py:948-952@3b3ffc97 and 1155@3b3ffc97),
+// kimi_gdn_linear_attn.py:197-198@3b3ffc97 and MambaMixer2's "Tensor parallel world size must divide num heads"
+// (mamba_mixer2.py:324-326@3b3ffc97). SGLang floors the per-rank count for GDN, num_v_heads // attn_tp_size
 // (qwen3_5.py:458-478), which leaves the remainder heads on no rank; its KDA (_get_kda_local_num_heads,
 // kimi_linear.py:80-85) and Mamba-2 (mamba.py:236@c4af57ff93f3) paths assert as vLLM does.
 func TestATensorParallelWidthThatDoesNotDivideTheRecurrentHeadsIsRefused(t *testing.T) {

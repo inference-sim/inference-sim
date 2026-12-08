@@ -78,7 +78,7 @@ var engramRefusesDBO = set(enginefacts.ArchDeepseekV41, "HYV4FlashForCausalLM", 
 // (vllm/v1/attention/backends/mla/prefill/registry.py:37-69@3b3ffc97). attention_config parses
 // mla_prefill_backend by looking the upper-cased name up in it and refuses one it lacks
 // (vllm/config/attention.py:320-326@3b3ffc97). A plugin can add a member under a new name
-// (registry.py:190), and vllm serve loads plugins while it builds its parser, before it parses
+// (mla/prefill/registry.py:193-194@3b3ffc97), and vllm serve loads plugins while it builds its parser, before it parses
 // the flag (vllm/engine/arg_utils.py:3340-3342@3b3ffc97), so a name outside this set may be a
 // plugin's. CUSTOM is the member an out-of-tree backend can take instead.
 var mlaPrefillBackends = []string{"FLASH_ATTN", "FLASHINFER", "TRTLLM_RAGGED", "TOKENSPEED_MLA",
@@ -177,14 +177,15 @@ func Pack() *pack.Pack {
 		// pipeline_parallel_size == 1)).
 		// The pages the attention backends of DeepSeek-V4 and V4.1 give the caches they own. V4.1's
 		// sparse MLA, mega-attention and indexer backends accept only 64-token pages on SM90 and 128 on
-		// SM100 (deepseek_v41/sparse_mla.py:117 and :312, v1/attention/backends/mla/indexer.py:281-325
-		// at 3b3ffc97), and the engine gives every group the one page all of them accept, so the
-		// compressed and indexer caches take 64 tokens on SM90 and 128 on SM100; the window ring takes
-		// 32-token blocks on both (attention.py:554). Every packed record pads its page to the decode
-		// kernel's 576 B TMA stride on SM90 (attention.py:512, 1174-1176) and to 512 B on SM100
-		// (attention.py:125-126). V4's compressed and indexer caches take 256-token pages, FlashMLA's and
-		// the V4 indexer's, and its window ring 64-token ones (attention.py:345-352; sparse_swa.py:82-84),
-		// padded to 576 B on both.
+		// SM100 (deepseek_v41/sparse_mla.py:117, 312-313@3b3ffc97, v1/attention/backends/mla/indexer.py:281-325@3b3ffc97),
+		// and the engine gives every group the one page all of them accept, so the compressed and
+		// indexer caches take 64 tokens on SM90 and 128 on SM100; the window ring takes 32-token blocks
+		// on both (deepseek_v41/attention.py:661@3b3ffc97). Every packed record pads its page to the
+		// decode kernel's 576 B TMA stride on SM90 (deepseek_v41/attention.py:625, 1380-1382@3b3ffc97)
+		// and to 512 B on SM100 (deepseek_v41/attention.py:203-204@3b3ffc97). V4's compressed and indexer
+		// caches take 256-token pages, FlashMLA's and the V4 indexer's, and its window ring 64-token ones
+		// (deepseek_v4/attention.py:348-356@3b3ffc97; mla/sparse_swa.py:85-87@3b3ffc97), padded to 576 B
+		// on both.
 		CachePagingRules: map[string]pack.ArchPaging{
 			enginefacts.ArchDeepseekV41: {Blocks: map[string]int{"compressed": 64, "index": 64, "swa": 32},
 				BlocksByFamily: map[int]map[string]int{10: {"compressed": 128, "index": 128}},
@@ -231,7 +232,7 @@ func Pack() *pack.Pack {
 			ArchGlmMoeDsa: {
 				{CapabilityFamily: 10, Requested: []string{"auto"}, ResolvesTo: "fp8_e4m3"},
 			},
-			// Glm5NextModelConfig.verify_and_update_config (vllm/model_executor/models/config.py:211-226
+			// Glm5NextModelConfig.verify_and_update_config (vllm/model_executor/models/config.py:211-226@3b3ffc97
 			// @3b3ffc97): an "auto" cache dtype becomes plain "fp8" on CUDA capability family 100 for a
 			// checkpoint that states index_topk, which every GLM-5.3-Flash checkpoint does.
 			ArchGlm5NextCausal: {
@@ -254,8 +255,9 @@ func Pack() *pack.Pack {
 		},
 
 		// attention_config.indexer_kv_dtype for the DeepSeek sparse indexer (V4 and V4.1): the literal
-		// is vllm/config/attention.py:13, the accepted members and the default are
-		// vllm/v1/attention/backends/mla/indexer.py:17,23-27,61, and mxfp4 needs SM10x (:80-84). The
+		// is vllm/config/attention.py:13@3b3ffc97, the accepted members and the default are
+		// vllm/v1/attention/backends/mla/indexer.py:63, 66-69@3b3ffc97, and mxfp4 needs SM10x
+		// (mla/indexer.py:103-108@3b3ffc97). The
 		// table is compared with vLLM's own functions (oracle/indexer/oracle.py,
 		// testdata/vllm_indexer_kv_dtype.json).
 		DSAIndexer: &pack.DSAIndexerKVDTypes{
@@ -357,13 +359,15 @@ func Pack() *pack.Pack {
 			"HYV4FlashVLForConditionalGeneration"),
 		EngramCPUOffloadDefault: true,
 
-		// get_kv_cache_groups (vllm/v1/core/kv_cache_utils.py:2300-2398): one uniform-type
-		// group, else _get_packed_kv_cache_groups (:2001-2120), whose is_state_bucket takes
-		// MambaSpec and CircularBufferSpec buckets, and a sliding-window bucket when no
-		// repeat pattern is fixed; _get_kv_cache_bytes_per_block (:1606-1632) rounds the
-		// widest group to the lcm of every block_stride_alignment.
+		// get_kv_cache_groups (vllm/v1/core/kv_cache_planning.py:943-1032@3b3ffc97): one group
+		// when every layer can share a block table, else _get_packed_kv_cache_groups
+		// (kv_cache_planning.py:776-897@3b3ffc97), whose is_state_bucket takes MambaManager and
+		// CircularBufferManager buckets, and a sliding-window bucket when no repeat pattern is
+		// fixed (kv_cache_planning.py:850-855@3b3ffc97); _get_kv_cache_bytes_per_block
+		// (kv_cache_planning.py:436-453@3b3ffc97) rounds the widest group to the lcm of every
+		// block_stride_alignment in a block-outermost layout.
 		// The scheduler waives the cap when the request is the only running or waiting
-		// one (vllm/v1/core/sched/scheduler.py:611-620).
+		// one (vllm/v1/core/sched/scheduler.py:809-815, 3405-3408@3b3ffc97).
 		LongPrefillExemptsLoneRequest: true,
 
 		KVCachePacking: pack.KVCachePacking{Modeled: true, StateCacheBuckets: true,

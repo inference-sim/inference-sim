@@ -168,7 +168,7 @@ func TestExpertLayoutIsVLLMs(t *testing.T) {
 	// per-expert part, so over three widths at tp8 the differences of the weights are in the
 	// ratio of the differences of the experts per rank: MiniMax-M2.5's 256 experts hold 32, 16
 	// and, at the 72 ranks of dp9, 4 on the heaviest rank and 3 on the lightest
-	// (determine_expert_map, vllm/model_executor/layers/fused_moe/expert_map_manager.py:22-98).
+	// (determine_expert_map, vllm/model_executor/layers/fused_moe/expert_map_manager.py:22-98@3b3ffc97).
 	// Pricing the lightest rank would give 16/13 for the second ratio, not 16/12.
 	t.Run("experts on the heaviest rank", func(t *testing.T) {
 		r := repos()

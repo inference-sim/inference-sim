@@ -22,7 +22,7 @@ const objIssue = issueSim + "2436"
 
 // objKeys are the obj tier's keys in secondary_tiers (ObjectStoreSecondaryTierManager.__init__,
 // tiering/obj/manager.py:134-146@3b3ffc97), and device_class, the simulator's. type is the
-// factory's (tiering/factory.py:59-63). access_mode is read by checkTierAccessMode.
+// factory's (tiering/factory.py:68-71@3b3ffc97). access_mode is read by checkTierAccessMode.
 var objKeys = map[string]bool{"type": true, "store_config": true, "prefix": true, "io_threads": true,
 	"enable_kv_events": true, "locality": true, "device_class": true, "access_mode": true}
 
@@ -60,7 +60,7 @@ func buildObj(i int, raw map[string]any, topBackpressure map[string]any, chunkBy
 		}
 		if !objKeys[k] {
 			// vLLM passes every other key to ObjectStoreSecondaryTierManager, which takes no such
-			// argument (create_secondary_tier, tiering/factory.py:59-96).
+			// argument (create_secondary_tier, tiering/factory.py:61-97@3b3ffc97).
 			return nil, at("%q is not a key of the obj tier (obj/manager.py:134-146@3b3ffc97)", k)
 		}
 	}
@@ -76,7 +76,7 @@ func buildObj(i int, raw map[string]any, topBackpressure map[string]any, chunkBy
 	}
 	for _, k := range sortedAnyKeys(store) {
 		if !objStoreKeys[k] {
-			// ObjStoreConfig(**store_config) takes no such field (obj/manager.py:187).
+			// ObjStoreConfig(**store_config) takes no such field (obj/manager.py:193@3b3ffc97).
 			return nil, at("store_config %q is not a field of ObjStoreConfig (obj/config.py:42-49@3b3ffc97)", k)
 		}
 	}

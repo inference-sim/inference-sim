@@ -89,7 +89,7 @@ func shape(bs []*Block) string {
 }
 
 // hit is get_computed_blocks for a Mamba-only model (UnitaryKVCacheCoordinator,
-// kv_cache_coordinator.py:574-591: alignment is the block size; kv_cache_manager.py:290-319:
+// kv_cache_coordinator.py:559-577@3b3ffc97: alignment is the block size; kv_cache_manager.py:290-319@3b3ffc97:
 // at most num_tokens-1 tokens).
 func (r *alignRig) hit(q *simReq) ([]*Block, int) {
 	blocks, n := mambaFindLongestHit(r.pool, q.hashes(), q.numTokens-1, []uint32{0}, alignBS, alignBS)

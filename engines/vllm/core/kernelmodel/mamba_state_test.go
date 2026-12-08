@@ -536,7 +536,7 @@ func TestRecurrentDrafterBesideAnAttentionOnlyTargetIsRefused(t *testing.T) {
 // The hybrid alignment sizes the attention page only for cache dtypes whose page no CUDA
 // backend's customize_spec changes (vLLM 43c7ceb404 applies it to the MLA page,
 // vllm/platforms/interface.py:1020-1045@3b3ffc97). MLACommonBackend changes the page only for
-// the per-token-head modes (mla_attention.py:1999-2012), so those, and every packed format,
+// the per-token-head modes (mla_attention.py:1999-2012@3b3ffc97), so those, and every packed format,
 // stay refused beside recurrent layers; the dtypes that are sized keep their width.
 func TestHybridPageDTypesAreTheOnesCustomizeSpecLeaves(t *testing.T) {
 	g := &model.Graph{Global: model.GlobalShape{WeightDType: model.DTypeBF16}}

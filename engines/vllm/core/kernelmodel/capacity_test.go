@@ -256,7 +256,7 @@ func TestRaisingMemoryUtilizationNeverLowersTheSequenceCeiling(t *testing.T) {
 // context, 8,192 batched tokens, gpu_memory_utilization 0.80 -- reported 61.18 GiB of KV cache
 // and "GPU KV cache size: 28,706,997 tokens": the pool's blocks over one request's blocks at
 // max_model_len, times max_model_len (get_kv_cache_capacity,
-// vllm/v1/core/kv_cache_utils.py:2444-2471), a request sized at its admission cap plus its
+// vllm/v1/core/kv_cache_utils.py:1191-1225@3b3ffc97), a request sized at its admission cap plus its
 // tokens' pages. This is the STARTUP figure the engine reports, not a runtime hold: vLLM gates
 // admission on that cap but holds a sequence's window rings on demand (INV-K3). In vLLM's 61.18 GiB, BLIS's per-
 // request sizing gives vLLM's count, to the 0.005 GiB rounding of the logged figure (about

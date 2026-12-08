@@ -14,7 +14,7 @@ import (
 // skipSlidingWindowKV applies kv_cache_dtype_skip_layers [sliding_window] (vllm/config/cache.py:297
 // @3b3ffc97) to the pool's KV layer runs. Every layer vLLM builds with a sliding window, the
 // drafter's included, stores the model dtype (Attention.__init__ sets its kv_cache_dtype to "auto",
-// model_executor/layers/attention/attention.py:333-347); every other attention layer stores the
+// model_executor/layers/attention/attention.py:333-347@3b3ffc97); every other attention layer stores the
 // quantized cache dtype. The element widths are then stated on the runs.
 //
 // The block sizes follow vLLM's heterogeneous-dtype alignment. Platform.
@@ -23,7 +23,7 @@ import (
 // whenever the skipped page is at most B/kmin times the primary's, as BF16 over FP8 is at B >= 2 x
 // kmin), and records the shared page B x primary page. A target sliding-window layer then takes the
 // largest kernel block whose model-dtype page fits that shared page (get_kv_cache_config and
-// _largest_kernel_block_within, attention.py:106-155, 676-721): B x primary / skipped tokens, B/2 for
+// _largest_kernel_block_within, attention/attention.py:106-155, 676-721@3b3ffc97): B x primary / skipped tokens, B/2 for
 // BF16 over FP8. A drafter's window layer does not read the shared page (is_draft_layer) and keeps the
 // engine's block, its page reconciled by unify as any other.
 //

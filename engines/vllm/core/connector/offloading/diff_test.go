@@ -247,7 +247,7 @@ func configure(t *testing.T, sc scenario) setup {
 	heads, head := max(c.KVPage.NumKVHeads, 1), max(c.KVPage.HeadSize, 1)
 	// A layer's page: K and V, float32, block_size tokens (AttentionSpec.page_size_bytes); one
 	// layer per group, so the worker's bytes per block are the groups' pages
-	// (_group_kv_bytes_per_block, offloading/config.py:46-58; config.py:221-224).
+	// (worker_kv_bytes_per_block, offloading/config.py:160-181@3b3ffc97).
 	perBlock := int64(2*c.BlockSize*heads*head*4) * int64(len(groups))
 	// The world size, the connector's num_workers: tp x pp (ParallelConfig.world_size).
 	workers := max(c.TensorParallelSize, 1) * pp

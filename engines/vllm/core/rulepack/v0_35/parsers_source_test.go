@@ -12,10 +12,10 @@ import (
 //   - a structural tag (an xgrammar grammar) is attached only to a request that carries tools
 //     (vllm/parser/abstract_parser.py:505-510); a simulated request carries none;
 //   - the reasoning parser reaches the engine core only through a request's structured-output
-//     request (v1/structured_output/__init__.py:116-129) or its thinking-token budget, neither of
+//     request (vllm/v1/structured_output/__init__.py:116-129@3b3ffc97) or its thinking-token budget, neither of
 //     which a simulated request states;
 //   - Ergo's strict-thinking logits processor is added by the tokenizer mode, not by the reasoning
-//     parser (vllm/model_executor/models/config.py:1002-1009), so stating the parser leaves it as it is
+//     parser (vllm/model_executor/models/config.py:1002-1010@3b3ffc97), so stating the parser leaves it as it is
 //     (its cost is the lowering's ergo_strict_thinking note).
 func TestToolAndReasoningParsersMatchSource(t *testing.T) {
 	root := vllmSource(t)

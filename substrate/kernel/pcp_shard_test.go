@@ -6,7 +6,7 @@ import (
 )
 
 // vllmPCPRankTokens is _iter_rank_chunks' prefill branch transcribed for one rank
-// (vllm/v1/worker/gpu/pcp_manager.py:263-311, the branch :289-291@3b3ffc97): each prefill is cut into 2*pcp
+// (vllm/v1/worker/gpu/pcp_manager.py:263-311@3b3ffc97, the branch :289-291@3b3ffc97): each prefill is cut into 2*pcp
 // chunks of ceil(sched/(2*pcp)), and rank r takes chunks r and 2*pcp-1-r. It is the ORACLE
 // the closed form must match.
 func vllmPCPRankTokens(sched, pcp, rank int) int {

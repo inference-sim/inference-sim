@@ -2,8 +2,8 @@
 // SPDX-FileCopyrightText: Copyright contributors to the vLLM project
 // Derived from vllm/v1/core/sched/scheduler.py at vLLM v0.35.0+3b3ffc977c2a (3b3ffc977c2acdaebfd3b02ac61ad88584266408).
 // Also vllm/v1/core/sched/request_queue.py, vllm/v1/core/sched/utils.py (check_stop) and
-// vllm/v1/core/sched/async_scheduler.py (AsyncScheduler). SWA bounded replay: scheduler.py:290-305,
-// 1047-1066, 1103-1124, 1253-1256 and 3103-3121.
+// vllm/v1/core/sched/async_scheduler.py (AsyncScheduler). SWA bounded replay:
+// sched/scheduler.py:350-365, 1302-1321, 1368-1406, 1560-1563, 3971-3989@3b3ffc97.
 
 // Package sched is vLLM's v1 Scheduler: schedule() and update_from_output() for a
 // full-attention model, with chunked prefill, the long-prefill cap, FCFS and priority
@@ -20,7 +20,7 @@ import (
 	"github.com/inference-sim/inference-sim/engines/vllm/core/kv"
 )
 
-// Policy is SchedulerConfig.policy (vllm/config/scheduler.py:21,159).
+// Policy is SchedulerConfig.policy (vllm/config/scheduler.py:20,200@3b3ffc97).
 type Policy string
 
 const (
@@ -54,7 +54,7 @@ type Config struct {
 	// why it is known at construction: the hashes are fixed before the first request.
 	KVTransfer bool
 	Watermark  float64
-	// ReserveFullSequence is scheduler_reserve_full_isl (vllm/config/scheduler.py:190,
+	// ReserveFullSequence is scheduler_reserve_full_isl (vllm/config/scheduler.py:231@3b3ffc97,
 	// default true): admit a new request only if its whole sequence fits.
 	ReserveFullSequence bool
 	// Spec is speculative decoding; its zero value is off. ResolveSpec derives it.
@@ -76,13 +76,13 @@ type Config struct {
 	// MaxConcurrentBatches is max_concurrent_batches (vllm/config/vllm.py:659-666@3b3ffc97);
 	// 0 means 1, this scheduler's synchronous case.
 	MaxConcurrentBatches int
-	// Async selects vLLM's AsyncScheduler (vllm/v1/core/sched/async_scheduler.py:14), which
-	// scheduler_config.async_scheduling picks (vllm/config/scheduler.py:228-236): a request
+	// Async selects vLLM's AsyncScheduler (vllm/v1/core/sched/async_scheduler.py:10@3b3ffc97), which
+	// scheduler_config.async_scheduling picks (vllm/config/scheduler.py:328-336@3b3ffc97): a request
 	// scheduled to the end of its known tokens counts the token it will sample as an output
 	// placeholder, so the next step can schedule it again before that token returns.
 	Async bool
 	// DecodeStagger is the AsyncScheduler's decode_stagger, pipeline_parallel_size
-	// (async_scheduler.py:19-23): a request's next decode waits that many steps
+	// (async_scheduler.py:13-16@3b3ffc97): a request's next decode waits that many steps
 	// (next_decode_eligible_step, async_scheduler.py:53-55@3b3ffc97). The pin has only the V2
 	// model runner (vLLM commit aac1b2a4f3), whose rules this scheduler runs.
 	DecodeStagger int
@@ -98,7 +98,7 @@ type Config struct {
 	PPMicrobatchMinTokens int
 }
 
-// Status is RequestStatus (vllm/v1/request.py:370).
+// Status is RequestStatus (vllm/v1/request.py:429@3b3ffc97).
 type Status int
 
 const (
@@ -116,7 +116,7 @@ const (
 	FinishedError
 )
 
-// Request is vLLM's Request (vllm/v1/request.py:61) for a token-only prompt.
+// Request is vLLM's Request (vllm/v1/request.py:63@3b3ffc97) for a token-only prompt.
 type Request struct {
 	ID          string
 	Priority    int
@@ -162,15 +162,15 @@ type Request struct {
 	// gone is set when the scheduler drops the request from its table (freeBlocks).
 	gone bool
 	// numStale is num_stale_output_tokens: the in-flight tokens a preemption made stale,
-	// whose outputs still return but must not move the reset counters (scheduler.py:1596-1607).
+	// whose outputs still return but must not move the reset counters (sched/scheduler.py:1982-1993@3b3ffc97).
 	numStale int
 	// nextDecodeStep is next_decode_eligible_step.
 	nextDecodeStep int
 	// lastSchedSeq is last_sched_seq: the step sequence that last scheduled the request, kept
-	// with defer_block_free (scheduler.py:1631-1633).
+	// with defer_block_free (sched/scheduler.py:2019-2021@3b3ffc97).
 	lastSchedSeq int
 	// dropStale is drop_stale_output: the in-flight output a preemption made stale is dropped
-	// rather than delivered (scheduler.py:1603-1605), as a connector requiring KV delivery asks.
+	// rather than delivered (sched/scheduler.py:1989-1991@3b3ffc97), as a connector requiring KV delivery asks.
 	dropStale bool
 	// ReplayStart is replay_start (vllm/v1/request.py:226@3b3ffc97): where a bounded-replay
 	// prefix hit's recomputed window begins, 0 when nothing is replayed (markPrefixReplay).
@@ -184,7 +184,7 @@ func (r *Request) Live() bool { return !r.gone }
 // NumTokens is len(all_token_ids): prompt plus output.
 func (r *Request) NumTokens() int { return len(r.Prompt) + len(r.Output) }
 
-// numTokensWithSpec is num_tokens_with_spec (vllm/v1/request.py:298-300).
+// numTokensWithSpec is num_tokens_with_spec (vllm/v1/request.py:343-345@3b3ffc97).
 func (r *Request) numTokensWithSpec() int { return r.NumTokens() + len(r.SpecTokens) }
 
 // updateHashes appends the hashes of newly full blocks (update_block_hashes), with each
@@ -254,12 +254,12 @@ type Output struct {
 	// (-1 for first-decode padding).
 	SpecDecode map[string][]int64
 	// KVConnectorMetadata is kv_connector_metadata: what a MetaBuilder connector's
-	// build_connector_meta returned for the step (scheduler.py:1527-1530), nil otherwise.
+	// build_connector_meta returned for the step (sched/scheduler.py:1898-1901@3b3ffc97), nil otherwise.
 	KVConnectorMetadata any
 	// SkipDrafts is skip_drafts (vllm/v1/core/sched/output.py:357@3b3ffc97): no request this
 	// step schedules can use the drafts proposed after it, so the V2 model runner proposes none
 	// (K=0, vllm/v1/worker/gpu/model_runner.py:2250-2268@3b3ffc97), on every DP rank only when
-	// all ranks allow it (vllm/v1/worker/gpu/dp_utils.py:75-88). It is set only for a drafter
+	// all ranks allow it (vllm/v1/worker/gpu/dp_utils.py:76,106-107@3b3ffc97). It is set only for a drafter
 	// with its own forward pass (num_lookahead_tokens > 0) on the V2 runner. The engine states it
 	// on its batch (engine.Batch.SkipDrafts), a DPGroup ANDed across its ranks, and the cost model
 	// prices the step without the passes that propose.
@@ -291,10 +291,10 @@ type Scheduler struct {
 	running  []*Request
 	waiting  queue
 	// holding is kv_holding_waiting: waiting requests that hold KV blocks, always drained
-	// before waiting (scheduler.py:223-227, 913-917).
+	// before waiting (sched/scheduler.py:261-265, 1139-1143@3b3ffc97).
 	holding queue
 	seq     int
-	// The KV connector and its state (scheduler.py:163-192, 247-248, 430-441); connector is
+	// The KV connector and its state (sched/scheduler.py:184-224, 292-294, 526-541@3b3ffc97); connector is
 	// nil without one.
 	connector   Connector
 	conf        ConnectorConfig
@@ -304,7 +304,7 @@ type Scheduler struct {
 	// inflight is _inflight_prefills: requests still prefilling, chunks and asynchronous
 	// loads, whose remaining blocks an asynchronous load must leave free.
 	inflight map[*Request]bool
-	// currentStep is schedule()'s current_step (scheduler.py:366, :592).
+	// currentStep is schedule()'s current_step (sched/scheduler.py:430, 745@3b3ffc97).
 	currentStep int
 	// ppCap is pp_microbatch_cap (scheduler.py:466-468@3b3ffc97), nil when off.
 	ppCap *ppMicrobatchCap
@@ -313,23 +313,24 @@ type Scheduler struct {
 	idleStep int
 	// finishedPending is finished_req_ids: requests finished since the last schedule(),
 	// which keep has_requests() true until schedule() hands them to the runner
-	// (interface.py:199-202; scheduler.py:1649-1652, 2813-2815).
+	// (sched/interface.py:205-208@3b3ffc97; sched/scheduler.py:2037-2040, 3627-3629@3b3ffc97).
 	finishedPending int
-	// deferred is deferred_waiting: requests skipped in a waiting pass (scheduler.py:230,
-	// 906, 1344).
+	// deferred is deferred_waiting: requests skipped in a waiting pass (sched/scheduler.py:271@3b3ffc97,
+	// sched/scheduler.py:1114@3b3ffc97, sched/scheduler.py:1673@3b3ffc97).
 	deferred map[string]bool
-	// capacityBound is prefill_capacity_bound (scheduler.py:370, :1397-1401).
+	// capacityBound is prefill_capacity_bound (sched/scheduler.py:434, 1750-1754@3b3ffc97).
 	capacityBound bool
-	// deferBlockFree is defer_block_free: a KV consumer with more than one batch in flight
-	// defers freeing a request's blocks while a step that may write them is in flight, since a
-	// load may refill them unordered against that write (scheduler.py:184-192). schedSeq and
-	// processedSeq are sched_step_seq and processed_step_seq, the non-empty steps scheduled and
-	// processed (:411-417), and deferredFrees the blocks waiting for their fence.
+	// deferBlockFree is defer_block_free: a KV consumer, or a connector that states
+	// has_unordered_loads, with more than one batch in flight defers freeing a request's blocks
+	// while a step that may write them is in flight, since a load may refill them unordered
+	// against that write (sched/scheduler.py:208-216@3b3ffc97). schedSeq and processedSeq are
+	// sched_step_seq and processed_step_seq, the non-empty steps scheduled and processed
+	// (sched/scheduler.py:501-507@3b3ffc97), and deferredFrees the blocks waiting for their fence.
 	deferBlockFree         bool
 	schedSeq, processedSeq int
 	deferredFrees          []deferredFree
-	// requiresKVDelivery is requires_kv_delivery (:168-170, 194): a preempted request's
-	// in-flight output is dropped, not delivered (_preempt_request's drop_stale_output, :839).
+	// requiresKVDelivery is requires_kv_delivery (sched/scheduler.py:190-192, 224@3b3ffc97): a preempted request's
+	// in-flight output is dropped, not delivered (_preempt_request's drop_stale_output, sched/scheduler.py:1013@3b3ffc97).
 	requiresKVDelivery bool
 	// tableLens and finishedIDs are what a MetaBuilder connector's step output is built from
 	// (connector_offload.go): each running request's block table lengths before the step's
@@ -429,14 +430,14 @@ func (s *Scheduler) Add(r *Request) error {
 	r.seq = s.seq
 	s.reuse.seed(r, s.KV.HashBlockSize(), s.hashLookahead)
 	r.updateHashes(s.KV.HashBlockSize(), s.hashLookahead)
-	// A new request holds no blocks, so _enqueue_waiting_request queues it in waiting
-	// (scheduler.py:2457-2462, 2633).
+	// A new request holds no blocks, so _enqueue_waiting_request queues it in waiting (async_kv_waiting,
+	// with max_num_inflight_kv_loads or max_async_kv_loads_per_step, is not modelled) (sched/scheduler.py:3080-3095, 3387@3b3ffc97).
 	s.waiting.add(r)
 	s.requests[r.ID] = r
 	if s.connector != nil {
 		s.connector.OnNewRequest(r)
 		// A P/D request counts from arrival: connector matching is skipped while all run
-		// slots are taken (scheduler.py:2640-2645).
+		// slots are taken (sched/scheduler.py:3393-3398@3b3ffc97).
 		if r.Transfer != nil && r.Transfer.DoRemotePrefill {
 			s.setFetchStage(r, FetchWaitingToStart)
 		}
@@ -445,7 +446,7 @@ func (s *Scheduler) Add(r *Request) error {
 }
 
 // SetConnector installs a KV connector (KVConnectorFactory.create_connector,
-// scheduler.py:170-182). Call before any request is added. A connector is modelled beside
+// sched/scheduler.py:185-202@3b3ffc97). Call before any request is added. A connector is modelled beside
 // what its Capabilities (ConnectorCapabilities) state it is diff-tested beside; one that states
 // none is modelled for one full-attention KV cache group, synchronous scheduling and no
 // drafter. The rest is refused, citing connectorCapabilityIssue or connectorGroupIssue
@@ -463,7 +464,7 @@ func (s *Scheduler) SetConnector(c Connector, conf ConnectorConfig) error {
 	if n := s.KV.NumGroups(); n > 1 {
 		if _, hma := c.(SupportsHMA); !hma || !caps.HybridGroups {
 			// vLLM turns the hybrid manager off for a connector that is not SupportsHMA
-			// (vllm/config/vllm.py:2452-2474@3b3ffc97) and asserts one group (scheduler.py:3045-3050).
+			// (vllm/config/vllm.py:2452-2474@3b3ffc97) and asserts one group (sched/scheduler.py:3892-3897@3b3ffc97).
 			return fmt.Errorf("sched: a KV connector with %d KV cache groups is not modelled for this connector (%s)",
 				n, connectorCapabilityIssue)
 		}
@@ -476,7 +477,7 @@ func (s *Scheduler) SetConnector(c Connector, conf ConnectorConfig) error {
 			(packed && !caps.PackedGroups) || (mamba && !caps.MambaGroups) {
 			// A connector not diff-tested beside a bounded-replay window, a ring or a group of its own
 			// block size reaches code its oracle has not run: the replay window a load restores
-			// (_load_restores_replay_window, scheduler.py:3094-3101) and the per-group transfer
+			// (_load_restores_replay_window, sched/scheduler.py:3962-3969@3b3ffc97) and the per-group transfer
 			// clipping; a Mamba group reaches the state-block clip and the external allocation.
 			return fmt.Errorf("sched: a KV connector beside KV cache group %d (%+v) is not modelled for this connector: "+
 				"only full attention and sliding windows at the engine's block size are (%s)", g, spec, connectorGroupIssue)
@@ -490,7 +491,7 @@ func (s *Scheduler) SetConnector(c Connector, conf ConnectorConfig) error {
 	}
 	switch {
 	case (s.cfg.Async || s.cfg.MaxConcurrentBatches > 1) && !caps.ConcurrentBatches:
-		// defer_block_free and requires_kv_delivery (scheduler.py:184-194) apply there.
+		// defer_block_free and requires_kv_delivery (sched/scheduler.py:208-224@3b3ffc97) apply there.
 		return fmt.Errorf("sched: a KV connector with async scheduling or concurrent batches is not modelled "+
 			"for this connector (%s)", connectorCapabilityIssue)
 	case s.cfg.Spec.NumTokens > 0 && !caps.Drafters:
@@ -527,15 +528,15 @@ const (
 	connectorCapabilityIssue = "https://github.com/inference-sim/inference-sim/issues/2596"
 )
 
-// Counts is get_request_counts: (running, waiting) (scheduler.py:2608-2610).
+// Counts is get_request_counts: (running, waiting) (sched/scheduler.py:3351-3357@3b3ffc97).
 func (s *Scheduler) Counts() (int, int) { return len(s.running), s.waiting.len() + s.holding.len() }
 
 // HasUnfinished is has_unfinished_requests.
 func (s *Scheduler) HasUnfinished() bool { return len(s.running)+s.waiting.len()+s.holding.len() > 0 }
 
-// HasRequests is has_requests (scheduler.py:2823-2838): unfinished requests, finished ones
+// HasRequests is has_requests (sched/scheduler.py:3660-3676@3b3ffc97): unfinished requests, finished ones
 // the next schedule() still has to report, or, with a connector, finished ones whose blocks
-// it still holds (has_finished_requests, :2813-2821).
+// it still holds (has_finished_requests, sched/scheduler.py:3627-3635@3b3ffc97).
 func (s *Scheduler) HasRequests() bool {
 	if s.HasUnfinished() || s.finishedPending > 0 {
 		return true
@@ -587,7 +588,7 @@ func (s *Scheduler) maxActive() int {
 	return s.cfg.MaxNumSeqs
 }
 
-// reservePrefillLookahead is _reserve_prefill_lookahead (scheduler.py:570-589): never end a
+// reservePrefillLookahead is _reserve_prefill_lookahead (sched/scheduler.py:723-742@3b3ffc97): never end a
 // prefill chunk within the drafter's prefill lookahead of the prefill end.
 func (s *Scheduler) reservePrefillLookahead(r *Request, computed, numNew int) int {
 	remaining := r.NumTokens() - computed - numNew
@@ -597,7 +598,7 @@ func (s *Scheduler) reservePrefillLookahead(r *Request, computed, numNew int) in
 	return max(numNew, 0)
 }
 
-// markPrefixReplay is _mark_prefix_replay (scheduler.py:3103-3121): it records where a prefix
+// markPrefixReplay is _mark_prefix_replay (sched/scheduler.py:3971-3989@3b3ffc97): it records where a prefix
 // hit's replay starts and returns the hit tokens to recompute, the hit's last
 // prefix_replay_tokens, whose sliding-window KV the worker rebuilds while their cached KV stays.
 // A hit whose KV load carries the window (windowLoaded) replays nothing.
@@ -615,11 +616,11 @@ func (s *Scheduler) markPrefixReplay(r *Request, hitTokens int, windowLoaded boo
 	return n
 }
 
-// loadRestoresReplayWindow is _load_restores_replay_window (scheduler.py:3094-3101): whether the
+// loadRestoresReplayWindow is _load_restores_replay_window (sched/scheduler.py:3962-3969@3b3ffc97): whether the
 // connector's load for r restores every bounded-replay group, as a P/D transfer of the request's
 // own blocks does and a prefix-cache store (which holds no window) does not. A connector that
 // does not state the groups it loads (GroupLoader) loads the prefix-cacheable ones, which no
-// bounded-replay group is (get_loaded_kv_cache_group_ids, kv_connector/v1/base.py:490-500).
+// bounded-replay group is (get_loaded_kv_cache_group_ids, kv_connector/v1/base.py:597-605@3b3ffc97).
 func (s *Scheduler) loadRestoresReplayWindow(r *Request) bool {
 	var replay []int
 	all := make([]int, s.KV.NumGroups())
@@ -645,7 +646,7 @@ func (s *Scheduler) loadRestoresReplayWindow(r *Request) bool {
 	return true
 }
 
-// Schedule is schedule() (scheduler.py:591-1558) for this configuration.
+// Schedule is schedule() (sched/scheduler.py:744-1941@3b3ffc97) for this configuration.
 func (s *Scheduler) Schedule() Output { return s.ScheduleThrottled(false) }
 
 // ScheduleThrottled is schedule(throttle_prefills): on a step the engine core throttles (between
@@ -657,7 +658,7 @@ func (s *Scheduler) ScheduleThrottled(throttle bool) Output {
 	// kv_cache_manager.new_step_starts (scheduler.py:798@3b3ffc97): a Mamba state cached in this
 	// step is not yet filled, so no other request hits it until the next one.
 	s.KV.NewStepStarts()
-	// finished_req_ids are handed to the runner with this output (scheduler.py:1649-1652).
+	// finished_req_ids are handed to the runner with this output (sched/scheduler.py:1878, 2037-2040@3b3ffc97).
 	s.finishedPending = 0
 	deferPrefills := false
 	if throttle && !s.capacityBound {
@@ -697,7 +698,7 @@ func (s *Scheduler) ScheduleThrottled(throttle bool) Output {
 		threshold = max(threshold, inputBudget/eligible)
 	}
 
-	// Running requests (:657-886).
+	// Running requests (sched/scheduler.py:817-1087@3b3ffc97).
 	scheduledRunning := make([]*Request, 0, len(s.running))
 	var preempted []*Request
 	reqIndex := 0
@@ -707,17 +708,17 @@ func (s *Scheduler) ScheduleThrottled(throttle bool) Output {
 			break
 		}
 		if r.needsNoMoreSteps() {
-			// Async: the step in flight already reaches max_tokens (:664-677).
+			// Async: the steps in flight already reach max_tokens (sched/scheduler.py:824-829, 3637-3647@3b3ffc97).
 			reqIndex++
 			continue
 		}
 		if s.currentStep < r.nextDecodeStep {
-			// V2 + PP + async: pp_size steps between a request's decodes (:680-684).
+			// PP + async: pp_size steps between a request's decodes (sched/scheduler.py:831-835@3b3ffc97).
 			reqIndex++
 			continue
 		}
 		if deferPrefills && r.IsPrefillChunk {
-			// DP prefill balancing defers a running prefill chunk (:686-690).
+			// DP prefill balancing defers a running prefill chunk (sched/scheduler.py:837-841@3b3ffc97).
 			reqIndex++
 			continue
 		}
@@ -726,16 +727,16 @@ func (s *Scheduler) ScheduleThrottled(throttle bool) Output {
 			numNew = threshold
 		}
 		numNew = min(numNew, tokenBudget, inputBudget-draftSlots)
-		// The input position must stay within max_model_len (:713-720): one slot is the
+		// The input position must stay within max_model_len (sched/scheduler.py:859-866@3b3ffc97): one slot is the
 		// token this step samples.
 		numNew = min(numNew, s.cfg.MaxModelLen-r.NumComputed-1)
 		if s.mamba.Needed() {
-			// Apply Mamba alignment before encoder caps (:723-725).
+			// Apply Mamba alignment before encoder caps (sched/scheduler.py:869-871@3b3ffc97).
 			numNew = s.mamba.Split(r.mambaSplitRequest(), numNew, 0, 0)
 		}
 		numNew = s.reservePrefillLookahead(r, r.NumComputed, numNew)
 		if numNew <= 0 {
-			// Skipped, not a stop: a later request may still fit (:755-773).
+			// Skipped, not a stop: a later request may still fit (sched/scheduler.py:907-925@3b3ffc97).
 			reqIndex++
 			continue
 		}
@@ -756,7 +757,7 @@ func (s *Scheduler) ScheduleThrottled(throttle bool) Output {
 				victim = s.running[len(s.running)-1]
 			}
 			if !s.canFreeBlocks(victim) {
-				// A deferred free will not help with immediate allocation (:803-806).
+				// A deferred free will not help with immediate allocation (sched/scheduler.py:955-958@3b3ffc97).
 				break
 			}
 			if s.cfg.Policy == Priority {
@@ -798,8 +799,8 @@ func (s *Scheduler) ScheduleThrottled(throttle bool) Output {
 		tokenBudget -= numNew
 		inputBudget -= numNew + draftSlots
 		reqIndex++
-		draftsNeeded = draftsNeeded || !draftsUnused(r, r.NumComputed, numNew) // :1005-1007
-		// Speculative decode (:860-876): the drafts this step verifies are those beyond the
+		draftsNeeded = draftsNeeded || !draftsUnused(r, r.NumComputed, numNew) // sched/scheduler.py:1248-1250@3b3ffc97
+		// Speculative decode (sched/scheduler.py:1047-1063@3b3ffc97): the drafts this step verifies are those beyond the
 		// request's known tokens; the rest wait for update_draft_token_ids.
 		if len(r.SpecTokens) > 0 {
 			if n := numNew + r.NumComputed - r.NumTokens() - r.Placeholders; n > 0 {
@@ -824,9 +825,9 @@ func (s *Scheduler) ScheduleThrottled(throttle bool) Output {
 		}
 	}
 
-	// Waiting requests, only when nothing was preempted (:899-1395). Requests holding KV blocks
-	// (kv_holding_waiting) are drained before the rest (:913-917). A request skipped this step
-	// is set aside and put back at the front of its queue afterwards, in its order (:1391-1395).
+	// Waiting requests, only when nothing was preempted (sched/scheduler.py:1100-1748@3b3ffc97). Requests holding KV blocks
+	// (kv_holding_waiting) are drained before the rest (sched/scheduler.py:1139-1143@3b3ffc97). A request skipped this step
+	// is set aside and put back at the front of its queue afterwards, in its order (sched/scheduler.py:1740-1748@3b3ffc97).
 	var admitted []*Request
 	if len(preempted) == 0 {
 		var skipped, skippedHolding []*Request
@@ -857,11 +858,11 @@ func (s *Scheduler) ScheduleThrottled(throttle bool) Output {
 			}
 			if r.numStale > 0 && !r.dropStale {
 				// Deliverable stale output still in flight: resuming now could resample a
-				// position it later delivers (:934-938).
+				// position it later delivers (sched/scheduler.py:1167-1171@3b3ffc97).
 				skip(q)
 				continue
 			}
-			// max_loras (:939-951): a request whose adapter would make one too many in this
+			// max_loras (sched/scheduler.py:1172-1184@3b3ffc97): a request whose adapter would make one too many in this
 			// batch is skipped this step, and those behind it still run.
 			if s.cfg.MaxLoRAs > 0 && r.LoRA > 0 && len(scheduledLoRAs) == s.cfg.MaxLoRAs && !scheduledLoRAs[r.LoRA] {
 				skip(q)
@@ -877,17 +878,17 @@ func (s *Scheduler) ScheduleThrottled(throttle bool) Output {
 				lookedUp = true
 				hit, newLocal, r.sharedPrefixBoundary = s.KV.ComputedBlocksWithBoundary(r.hashes, r.NumTokens())
 				if s.connector != nil {
-					// The connector sees the block-aligned local hit (:968-980). A hit here is
-					// always whole blocks, so the partial-tail cases (:1000-1027) never arise.
+					// The connector sees the block-aligned local hit (sched/scheduler.py:1211-1223@3b3ffc97). A hit here is
+					// always whole blocks, so the partial-tail cases (sched/scheduler.py:1243-1270@3b3ffc97) never arise.
 					var deferred bool
 					external, async, deferred = s.matchedTokens(r, newLocal-newLocal%s.KV.BlockSize())
 					if deferred {
-						// The connector cannot size the hit yet (None, :983-988).
+						// The connector cannot size the hit yet (None, sched/scheduler.py:1229-1233@3b3ffc97).
 						skip(q)
 						continue
 					}
 				}
-				// SWA bounded replay (:993-1010): a hit that carries no window is recomputed from
+				// SWA bounded replay (sched/scheduler.py:1236-1253@3b3ffc97): a hit that carries no window is recomputed from
 				// the block holding its last window's first token, and the sliding windows retire
 				// whole blocks below the window of the hit's next token, so a hit must end on a
 				// block boundary or it would retire the block the replay starts in. A load that
@@ -899,7 +900,7 @@ func (s *Scheduler) ScheduleThrottled(throttle bool) Output {
 				}
 				numComputed = newLocal + external
 				// A hit no longer than the replayed window, and no load of it, would be recomputed in
-				// full and save nothing, so it is dropped (:1047-1066).
+				// full and save nothing, so it is dropped (sched/scheduler.py:1302-1321@3b3ffc97).
 				if replay := s.KV.PrefixReplayTokens(); !windowLoaded && 0 < numComputed && numComputed <= replay {
 					hit, newLocal, external, async, numComputed = nil, 0, 0, false, 0
 				}
@@ -913,18 +914,18 @@ func (s *Scheduler) ScheduleThrottled(throttle bool) Output {
 			numNew, pad, replayed := 0, false, 0
 			if !async {
 				if deferPrefills && numComputed < r.NumTokens()-1 {
-					// DP prefill balancing defers this step's prefill (:1113-1116): the pass
+					// DP prefill balancing defers this step's prefill (sched/scheduler.py:1392-1398@3b3ffc97): the pass
 					// stops.
 					break
 				}
 				room := min(tokenBudget, inputBudget-draftSlots)
 				if lookedUp {
-					// A fresh admission recomputes its hit's last window (:1117-1124).
+					// A fresh admission recomputes its hit's last window (sched/scheduler.py:1399-1406@3b3ffc97).
 					replayed = s.markPrefixReplay(r, numComputed, loadedWindow)
 					numComputed -= replayed
 				}
 				numNew = r.NumTokens() - numComputed
-				// First-decode padding (:1130-1152): a request whose first step is a single
+				// First-decode padding (sched/scheduler.py:1412-1434@3b3ffc97): a request whose first step is a single
 				// decode token runs as 1 + K, so the batch keeps the speculative decodes' shape.
 				if k > 0 && numNew == 1 && !prefillScheduled && (len(scheduledRunning) > 0 || numComputed > 0) &&
 					numComputed+1+k+1 <= s.cfg.MaxModelLen {
@@ -941,7 +942,7 @@ func (s *Scheduler) ScheduleThrottled(throttle bool) Output {
 				}
 				numNew = min(numNew, room)
 				if s.mamba.Needed() {
-					// Apply Mamba alignment before encoder caps (:1172-1190). The split aligns
+					// Apply Mamba alignment before encoder caps (sched/scheduler.py:1454-1472@3b3ffc97). The split aligns
 					// prefill chunks: a padded request whose rows it clipped drops the padding
 					// rather than keep a shorter one.
 					if numNew = s.mamba.Split(r.mambaSplitRequest(), numNew, newLocal, external); numNew == 0 {
@@ -961,13 +962,13 @@ func (s *Scheduler) ScheduleThrottled(throttle bool) Output {
 				}
 			}
 			// An asynchronous load computes nothing this step, allocates no lookahead slots
-			// yet, and must leave the blocks the in-flight prefills still need (:1219-1251).
+			// yet, and must leave the blocks the in-flight prefills still need (sched/scheduler.py:1528-1558@3b3ffc97).
 			lookahead, reserved := s.cfg.Spec.Lookahead, 0
 			if async {
 				lookahead, reserved = 0, s.inflightReserved()
 			}
 			// The replayed tokens are already counted in the adopted hit; a chunk that ends inside
-			// them needs no new slots (:1253-1256).
+			// them needs no new slots (sched/scheduler.py:1560-1563@3b3ffc97).
 			if !s.KV.Allocate(r.ID, kv.Alloc{Computed: r.NumComputed, New: max(numNew-replayed, 0), Lookahead: lookahead, NewComputed: hit,
 				NumNewComputed: newLocal, External: external, Reserved: reserved, DelayCache: async,
 				Hashes: r.hashes, NumTokens: r.NumTokens(), InFlight: r.numInFlight, Waiting: true,
@@ -979,7 +980,7 @@ func (s *Scheduler) ScheduleThrottled(throttle bool) Output {
 			}
 			if lookedUp {
 				// The admission's prefix lookup is recorded here, once the blocks are allocated and
-				// whether the request runs now or waits for its load (:1251-1257, 1496-1511).
+				// whether the request runs now or waits for its load (sched/scheduler.py:1560-1564, 1637-1641@3b3ffc97).
 				out.PrefixHit[r.ID] = newLocal
 				if s.connector != nil {
 					if out.PrefixExternal == nil {
@@ -989,7 +990,7 @@ func (s *Scheduler) ScheduleThrottled(throttle bool) Output {
 				}
 			}
 			if async {
-				// WAITING_FOR_REMOTE_KVS (:1320-1341): the blocks are allocated, the load runs
+				// WAITING_FOR_REMOTE_KVS (sched/scheduler.py:1643-1670@3b3ffc97): the blocks are allocated, the load runs
 				// between steps, and the request waits in kv_holding_waiting.
 				r.Status = WaitingForRemoteKVs
 				r.NumComputed = numComputed
@@ -1010,7 +1011,7 @@ func (s *Scheduler) ScheduleThrottled(throttle bool) Output {
 			inputBudget -= numNew + draftSlots
 			r.Status = Running
 			r.NumComputed = numComputed
-			draftsNeeded = draftsNeeded || !draftsUnused(r, numComputed, numNew) // :1575-1577
+			draftsNeeded = draftsNeeded || !draftsUnused(r, numComputed, numNew) // sched/scheduler.py:1960-1962@3b3ffc97
 			s.setFetchStage(r, fetchNone)
 			if pad {
 				drafts := make([]int64, k)
@@ -1019,12 +1020,13 @@ func (s *Scheduler) ScheduleThrottled(throttle bool) Output {
 				}
 				out.SpecDecode[r.ID] = drafts
 			}
-			// Only requests still prefilling after this chunk stay in flight (:1376-1378).
+			// Only requests still prefilling after this chunk stay in flight (sched/scheduler.py:1710-1716@3b3ffc97;
+			// a promoted asynchronous load, already in flight, stays there until _update_after_schedule).
 			if numComputed+numNew < r.NumTokens() {
 				s.inflight[r] = true
 			}
 		}
-		// prepend_requests (:1391-1395): extendleft on a deque reverses, which restores the
+		// prepend_requests (sched/scheduler.py:1740-1748@3b3ffc97): extendleft on a deque reverses, which restores the
 		// skipped requests' order at the front; a priority queue re-sorts.
 		for i := len(skippedHolding) - 1; i >= 0; i-- {
 			s.holding.prepend(skippedHolding[i])
@@ -1033,7 +1035,7 @@ func (s *Scheduler) ScheduleThrottled(throttle bool) Output {
 			s.waiting.prepend(skipped[i])
 		}
 		if !deferPrefills {
-			// On a step that released prefills, whether it was capacity-bound (:1397-1401).
+			// On a step that released prefills, whether it was capacity-bound (sched/scheduler.py:1750-1754@3b3ffc97).
 			_, nw := s.Counts()
 			s.capacityBound = nw > len(s.deferred)
 		}
@@ -1056,18 +1058,18 @@ func (s *Scheduler) ScheduleThrottled(throttle bool) Output {
 	if s.connector != nil {
 		s.buildConnectorMeta(&out, scheduledRunning, admitted)
 	}
-	out.SkipDrafts = !draftsNeeded // skip_drafts=not drafts_needed (:1748)
+	out.SkipDrafts = !draftsNeeded // skip_drafts=not drafts_needed (sched/scheduler.py:2163@3b3ffc97)
 	// The detached Mamba prefill checkpoints run with this step: the first non-empty step at or
 	// after it gets seq schedSeq + 1, and its completion implies they have run
 	// (scheduler.py:1843-1854@3b3ffc97).
 	if ckpts := s.KV.TakeMambaPrefillCheckpoints(); len(ckpts) > 0 {
 		s.freeRetained(ckpts, s.schedSeq+1)
 	}
-	// The fence advances only for steps that write KV (:1549-1552).
+	// The fence advances only for steps that write KV (sched/scheduler.py:1926-1929@3b3ffc97).
 	if s.deferBlockFree && len(out.Scheduled) > 0 {
 		s.schedSeq++
 	}
-	// _update_after_schedule (:1616-1648): advance computed tokens now, so a prefill can
+	// _update_after_schedule (sched/scheduler.py:2004-2041@3b3ffc97): advance computed tokens now, so a prefill can
 	// be scheduled again next step.
 	for id, n := range out.Scheduled {
 		r := s.requests[id]
@@ -1078,16 +1080,16 @@ func (s *Scheduler) ScheduleThrottled(throttle bool) Output {
 		}
 		r.IsPrefillChunk = r.NumComputed < r.NumTokens()+r.Placeholders
 		if s.cfg.Async && !r.IsPrefillChunk {
-			// AsyncScheduler._update_after_schedule (async_scheduler.py:25-58): the token this
+			// AsyncScheduler._update_after_schedule (async_scheduler.py:18-62@3b3ffc97): the token this
 			// step samples, and the drafts it verifies, are placeholders until the output
 			// returns.
 			r.Placeholders += 1 + len(out.SpecDecode[id])
 			r.placeholderSteps++ // async_scheduler.py:48@3b3ffc97
-			// The next step's drafts are num_spec_tokens_to_schedule placeholders (:28-31,
-			// :48-50): the worker proposes the real ones itself, and EngineCore.post_step
+			// The next step's drafts are num_spec_tokens_to_schedule placeholders (async_scheduler.py:21-22@3b3ffc97,
+			// async_scheduler.py:49-51@3b3ffc97): the worker proposes the real ones itself, and EngineCore.post_step
 			// never calls update_draft_token_ids under async scheduling
 			// (vllm/v1/engine/core.py:765-772@3b3ffc97). num_spec_tokens_to_schedule is
-			// num_spec_tokens without dynamic speculative decoding (scheduler.py:1486-1490),
+			// num_spec_tokens without dynamic speculative decoding (sched/scheduler.py:1859-1863@3b3ffc97),
 			// which no deployment this engine builds turns on.
 			if k := s.cfg.Spec.NumTokens; k > 0 {
 				r.SpecTokens = placeholderDrafts(k)
@@ -1153,7 +1155,7 @@ func draftsUnused(r *Request, computed, numNew int) bool {
 }
 
 // inflightReserved is _inflight_prefill_reserved_blocks plus _spec_decode_step_blocks
-// (scheduler.py:3088-3092, 346-357, _request_remaining_blocks :3060-3076): the blocks the
+// (sched/scheduler.py:3941-3945, 405-415@3b3ffc97, _request_remaining_blocks sched/scheduler.py:3912-3929@3b3ffc97): the blocks the
 // in-flight prefills still need to hold their whole sequences, which an asynchronous load
 // must leave free.
 func (s *Scheduler) inflightReserved() int {
@@ -1211,15 +1213,15 @@ func (r *Request) mambaSplitRequest() MambaSplitRequest {
 		SharedPrefixBoundary: r.sharedPrefixBoundary}
 }
 
-// preempt is _preempt_request (:1571-1614) for recompute preemption. Under async
+// preempt is _preempt_request (sched/scheduler.py:1956-2002@3b3ffc97) for recompute preemption. Under async
 // scheduling the request's in-flight output becomes stale: it still returns, but must not
-// move the counters the preemption reset (:1596-1607).
+// move the counters the preemption reset (sched/scheduler.py:1982-1993@3b3ffc97).
 func (s *Scheduler) preempt(r *Request) {
 	s.freeRequestBlocks(r)
 	r.Status = Preempted
 	r.NumComputed = 0
 	r.SpecTokens = nil
-	// An undrained drop-mode share stays dropped: its positions have been resampled (:1596-1605).
+	// An undrained drop-mode share stays dropped: its positions have been resampled (sched/scheduler.py:1982-1991@3b3ffc97).
 	r.dropStale = s.requiresKVDelivery || (r.dropStale && r.numStale > 0)
 	r.numStale = r.numInFlight
 	r.Placeholders = 0
@@ -1229,14 +1231,14 @@ func (s *Scheduler) preempt(r *Request) {
 	s.waiting.prepend(r)
 }
 
-// Update is update_from_output (:2026-2425): each scheduled request that completed its
-// known tokens samples the tokens in sampled (none means it sampled nothing): one, plus
-// the drafts the target accepted. Rejected drafts roll num_computed_tokens back (:2110-2130).
-// A request stops on EOS, at max_tokens, or at max_model_len (check_stop,
-// sched/utils.py:98-140), checked after each token, the rest discarded
-// (_update_request_with_output, :2493-2510).
+// Update is update_from_output (sched/scheduler.py:2535-3033@3b3ffc97): each scheduled request
+// that completed its known tokens samples the tokens in sampled (none means it sampled nothing):
+// one, plus the drafts the target accepted. Rejected drafts roll num_computed_tokens back
+// (sched/scheduler.py:2651-2680@3b3ffc97). A request stops on EOS, at max_tokens, or at
+// max_model_len (check_stop, sched/utils.py:98-140@3b3ffc97), checked after each token, the rest
+// discarded (_update_request_with_output, sched/scheduler.py:3187-3213@3b3ffc97).
 //
-// Requests are visited in num_scheduled_tokens' insertion order (:2075), which is out.Order:
+// Requests are visited in num_scheduled_tokens' insertion order (sched/scheduler.py:2618@3b3ffc97), which is out.Order:
 // the scheduled running requests in running order, then the admitted ones. The order is not
 // cosmetic: a request that stops frees its blocks there and then (_free_request), so it
 // decides which freed prefix blocks sit nearer the free queue's head and are evicted first.
@@ -1246,8 +1248,8 @@ func (s *Scheduler) Update(out Output, sampled map[string][]int64) []Finished {
 
 // UpdateWith is Update with the worker side's report of the step's KV transfers
 // (ModelRunnerOutput.kv_connector_output). Failed loads are handled before the requests are
-// visited (scheduler.py:2058-2071), the requests a "fail" policy fails are finished as errors
-// after them (:2306-2324), and finished transfers are applied last (:2342-2343).
+// visited (sched/scheduler.py:2588-2601@3b3ffc97), the requests a "fail" policy fails are finished as errors
+// after them (sched/scheduler.py:2894-2915@3b3ffc97), and finished transfers are applied last (sched/scheduler.py:2933-2934@3b3ffc97).
 func (s *Scheduler) UpdateWith(out Output, sampled map[string][]int64, o TransferOutcome) []Finished {
 	return s.update(out, func(_ int, id string) []int64 { return sampled[id] }, o)
 }
@@ -1269,7 +1271,7 @@ func (s *Scheduler) update(out Output, tokensOf func(i int, id string) []int64, 
 		s.idleStep = 0
 	}
 	// Every GPU write this and earlier steps enqueued has completed: deferred blocks whose fence
-	// has passed go back to the pool (:2044-2048).
+	// has passed go back to the pool (sched/scheduler.py:2568-2572@3b3ffc97).
 	if s.deferBlockFree && len(out.Scheduled) > 0 {
 		s.processedSeq++
 		s.drainDeferredFrees()
@@ -1291,14 +1293,14 @@ func (s *Scheduler) update(out Output, tokensOf func(i int, id string) []int64, 
 			}
 		}
 		if skip[id] {
-			// A failed or rescheduled KV load (:2087-2089).
+			// A failed or rescheduled KV load (sched/scheduler.py:2628-2630@3b3ffc97).
 			continue
 		}
 		if r == nil || r.Status >= FinishedStopped {
 			continue
 		}
 		if stale && r.dropStale {
-			// Drop-mode stale output is discarded entirely (:2101-2103).
+			// Drop-mode stale output is discarded entirely (sched/scheduler.py:2642-2644@3b3ffc97).
 			continue
 		}
 		toks := tokensOf(i, id)
@@ -1308,7 +1310,7 @@ func (s *Scheduler) update(out Output, tokensOf func(i int, id string) []int64, 
 			r.placeholderSteps--
 		}
 		if drafts := out.SpecDecode[id]; len(drafts) > 0 && len(toks) > 0 && !stale {
-			// A stale rejection count predates the preemption's rollback (:2118-2128).
+			// A stale rejection count predates the preemption's rollback (sched/scheduler.py:2669-2680@3b3ffc97).
 			rejected := len(drafts) - max(len(toks)-1, 0)
 			if r.NumComputed > 0 {
 				r.NumComputed -= rejected
@@ -1380,7 +1382,7 @@ func (s *Scheduler) update(out Output, tokensOf func(i int, id string) []int64, 
 		s.running = keep
 		for _, r := range stopped {
 			// A request stopped by stale output while preempted leaves the waiting queue
-			// (:2296-2300).
+			// (sched/scheduler.py:2881-2885@3b3ffc97).
 			s.waiting.remove(r)
 			s.holding.remove(r)
 			delete(s.deferred, r.ID)
@@ -1406,7 +1408,7 @@ func placeholderDrafts(k int) []int64 {
 	return d
 }
 
-// UpdateDrafts is update_draft_token_ids (:2550-2569): the drafter's proposals after a step,
+// UpdateDrafts is update_draft_token_ids (sched/scheduler.py:3303-3322@3b3ffc97): the drafter's proposals after a step,
 // for each request it ran. A request still prefilling takes none.
 func (s *Scheduler) UpdateDrafts(drafts map[string][]int64) {
 	for id, d := range drafts {
@@ -1441,7 +1443,7 @@ func indexOf(rs []*Request, r *Request) int {
 	return -1
 }
 
-// queue is FCFSRequestQueue or PriorityRequestQueue (request_queue.py:75-207).
+// queue is FCFSRequestQueue or PriorityRequestQueue (request_queue.py:76-264@3b3ffc97).
 type queue struct {
 	priority bool
 	items    []*Request
@@ -1483,7 +1485,7 @@ func (q *queue) pop() *Request {
 	return r
 }
 
-// sort orders by Request.__lt__ (vllm/v1/request.py:357-367): priority, arrival time,
+// sort orders by Request.__lt__ (vllm/v1/request.py:416-426@3b3ffc97): priority, arrival time,
 // request ID.
 func (q *queue) sort() {
 	sort.SliceStable(q.items, func(i, j int) bool {

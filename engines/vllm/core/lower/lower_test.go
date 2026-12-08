@@ -715,7 +715,8 @@ func TestASharedTableCountsOncePerNode(t *testing.T) {
 	if !tab.Shared || tab.Where != plan.ResidentHost {
 		t.Errorf("a shared table is a host figure that counts once: %+v", tab)
 	}
-	// Without cpu_offload vLLM allocates the table on the GPU (engram.py:1045-1052), and a table
+	// Without cpu_offload vLLM allocates the table on the GPU
+	// (deepseek_v41/common/engram.py:1159-1170@3b3ffc97), and a table
 	// there cannot be shared between replicas.
 	gpu, err := EngramTable("engram", heads, dim, block, 4, 0, false, false)
 	if err != nil {

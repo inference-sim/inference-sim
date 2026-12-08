@@ -70,7 +70,7 @@ func TestUnifyPageSizesAreVLLMs(t *testing.T) {
 		t.Errorf("a page that does not divide: %v", err)
 	}
 	// An MLA-kind layer whose page divides the largest is unified by the ratio, as vLLM does for any non-Mamba layer
-	// (unify_kv_cache_spec_page_size scales a dividing page whatever its kind: kv_cache_planning.py:258-277,
+	// (unify_kv_cache_spec_page_size scales a dividing page whatever its kind: kv_cache_planning.py:258-277@3b3ffc97,
 	// 281-284@3b3ffc97). Before this was refused.
 	for _, spec := range []LayerSpec{LayerMLA, LayerIndexer, LayerSlidingWindowMLA, LayerCircularBuffer} {
 		l := Layer{Spec: spec, KVHeads: 1, HeadSize: 256, ElemBytes: 2, StateBytes: 512}

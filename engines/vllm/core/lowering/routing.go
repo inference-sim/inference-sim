@@ -52,7 +52,7 @@ var modularMoEBackends = map[string]bool{
 // moeDispatch is the MoE layers' parallel configuration as the experts classes read it
 // (FusedMoEParallelConfig, vllm/model_executor/layers/fused_moe/config.py:1072-1330@3b3ffc97).
 type moeDispatch struct {
-	// dp is the data-parallel size; all2all is use_all2all_kernels (config.py:1093-1096): expert
+	// dp is the data-parallel size; all2all is use_all2all_kernels (fused_moe/config.py:1093-1096@3b3ffc97): expert
 	// parallelism with dp, pcp or a sequence-parallel MoE input; sp is the sequence-parallel MoE
 	// input; eplb is enable_eplb.
 	dp          int
@@ -72,8 +72,8 @@ type moeDispatch struct {
 // answer rests on an assumption or is not resolved; it is "" when the resolution is certain.
 //
 //   - Hopper (SM90): the TRT-LLM and mxint4 experts require a Blackwell-family part
-//     (_supports_current_device, trtllm_fp8_moe.py:200-208, trtllm_bf16_moe.py:116-124,
-//     trtllm_nvfp4_moe.py:226-234, trtllm_mxint4_moe.py:44-55@3b3ffc97), so block-FP8 (Triton at
+//     (_supports_current_device, trtllm_fp8_moe.py:200-208@3b3ffc97, trtllm_bf16_moe.py:116-124@3b3ffc97,
+//     trtllm_nvfp4_moe.py:226-234@3b3ffc97, trtllm_mxint4_moe.py:44-55@3b3ffc97), so block-FP8 (Triton at
 //     expert-parallel width 1, FlashInfer's CUTLASS above it, oracle/fp8.py:128-138@3b3ffc97), BF16
 //     and NVFP4 experts, and an INT4 checkpoint's Marlin experts, are all modular: separate.
 //   - Blackwell (SM100) with block-FP8, BF16 or NVFP4 experts and the engine's own choice or
@@ -82,16 +82,16 @@ type moeDispatch struct {
 //     parallel configuration (backend_to_kernel_cls returns [Monolithic, Modular];
 //     is_supported_config, modular_kernel.py:679-725@3b3ffc97). The monolithic kernels support
 //     DeepSeekV3, Renormalize, Sigmoid and MiniMax2 routing (_supports_routing_method,
-//     trtllm_fp8_moe.py:443-476, trtllm_bf16_moe.py:290-300, trtllm_nvfp4_moe.py:527-540@3b3ffc97),
+//     trtllm_fp8_moe.py:443-476@3b3ffc97, trtllm_bf16_moe.py:290-300@3b3ffc97, trtllm_nvfp4_moe.py:527-540@3b3ffc97),
 //     the routing every catalog MoE family uses; that is stated as an assumption. They run only
 //     without EPLB and, for block-FP8 and BF16, without all-to-all kernels or with the all-gather
 //     and reduce-scatter ones, block-FP8 also without a sequence-parallel input; NVFP4 only
-//     without all-to-all kernels (_supports_parallel_config, trtllm_fp8_moe.py:225-232,
-//     trtllm_bf16_moe.py:280-287, trtllm_nvfp4_moe.py:519-524@3b3ffc97). Elsewhere the modular
+//     without all-to-all kernels (_supports_parallel_config, trtllm_fp8_moe.py:225-232@3b3ffc97,
+//     trtllm_bf16_moe.py:280-287@3b3ffc97, trtllm_nvfp4_moe.py:519-524@3b3ffc97). Elsewhere the modular
 //     TRT-LLM class runs: separate. Above one data-parallel rank the block-FP8 monolithic kernel
 //     is handed vLLM's own top-k, so the selection is a launch of its own again (vLLM a14b387d73:
-//     moe_runner.py:647-667@3b3ffc97; the naive DP/EP prepare/finalize, which that kernel runs
-//     under here, takes precomputed routing, naive_dp_ep.py:350-351, trtllm_fp8_moe.py:479-480; the
+//     moe_runner.py:648-668@3b3ffc97; the naive DP/EP prepare/finalize, which that kernel runs
+//     under here, takes precomputed routing, naive_dp_ep.py:350-351@3b3ffc97, trtllm_fp8_moe.py:479-480@3b3ffc97; the
 //     padding mask is on by default, VLLM_MOE_SKIP_PADDING, envs.py:1775@3b3ffc97, and the GPU
 //     runner always states it, gpu/model_runner.py:1501@3b3ffc97): separate. Otherwise fused.
 //   - A stated modular backend: separate.

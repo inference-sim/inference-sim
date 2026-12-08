@@ -1111,7 +1111,7 @@ func TestResolveCacheDType(t *testing.T) {
 		{ArchGlmMoeDsa, 9, 8, "auto", "auto"},
 		{ArchGlmMoeDsa, 12, 8, "auto", "auto"},
 		// Glm5NextModelConfig: an unstated (auto) dtype becomes plain fp8 on SM10x for both
-		// registered architectures (vllm/model_executor/models/config.py:211-226, :2016-2017@3b3ffc97).
+		// registered architectures (vllm/model_executor/models/config.py:211-226, 2016-2017@3b3ffc97).
 		{ArchGlm5NextConditional, 10, 8, "", "fp8"},
 		{ArchGlm5NextConditional, 10, 4, "auto", "fp8"},
 		{ArchGlm5NextCausal, 10, 8, "auto", "fp8"},
@@ -1444,7 +1444,7 @@ func TestQwen4ExpQSABackendRefusals(t *testing.T) {
 }
 
 // DeepSeek-V4.1's compressed and indexer caches take the page their sparse backends accept: 64 tokens
-// on SM90, 128 on SM100 (deepseek_v41/sparse_mla.py:117; mla/indexer.py:325 at 3b3ffc97). The window
+// on SM90, 128 on SM100 (deepseek_v41/sparse_mla.py:117@3b3ffc97; mla/indexer.py:325@3b3ffc97). The window
 // ring is 32 tokens on both, and V4's caches are 256 on both. #2470.
 func TestV41SparseCachesPageByChipFamily(t *testing.T) {
 	p := Pack()

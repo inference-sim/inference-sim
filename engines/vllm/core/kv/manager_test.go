@@ -61,7 +61,7 @@ func TestOneSlidingWindowGroupLooksUpThroughTheWindow(t *testing.T) {
 // Under a multi-module MTP drafter vLLM tags every sliding-window spec with
 // extra_retained_tokens = num_prefill_lookahead_tokens - 1 (get_global_kv_cache_groups,
 // vllm/v1/core/kv_cache_planning.py:1551-1562@3b3ffc97), which keeps that many tokens below the
-// window (get_num_skipped_tokens, single_type_kv_cache_manager.py:1135-1171) and widens the
+// window (get_num_skipped_tokens, single_type_kv_cache_manager.py:1311-1343@3b3ffc97) and widens the
 // admission cap by them (max_admission_blocks_per_request, vllm/v1/kv_cache_interface.py:
 // 859-885). Full attention is unchanged.
 func TestMultiModuleMTPKeepsExtraTokensBelowTheWindow(t *testing.T) {

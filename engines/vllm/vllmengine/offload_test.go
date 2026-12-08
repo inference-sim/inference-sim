@@ -275,7 +275,7 @@ func armDVariant(t *testing.T, parallel string) map[string]string {
 
 // Under pipeline parallelism the CPU tier is sized from the largest stage's bytes a block, not
 // rank 0's: every KV cache config, the scheduler's included, carries each stage's pool bytes a
-// block (get_pipeline_stages, vllm/v1/core/kv_cache_planning.py:1336-1352; vllm/v1/engine/
+// block (get_pipeline_stages, vllm/v1/core/kv_cache_planning.py:1336-1352@3b3ffc97; vllm/v1/engine/
 // core.py:401-408@3b3ffc97), and the OffloadingConnector takes the largest as
 // worker_kv_bytes_per_block (offloading/config.py:172-177@3b3ffc97; vLLM b6fc215006). Arm D at
 // PP8 x TP2 holds 8 KV heads a rank (16 x 8 x 64 x K,V x 1 byte of fp8 = 16384 bytes a page).
@@ -315,8 +315,8 @@ func TestAPipelinedCPUTierIsSizedFromTheLargestStage(t *testing.T) {
 
 // An offload job moves, on each worker, its blocks' pages of each group's layers on that worker:
 // vLLM's CPU offload worker copies one (block, layer) page at a time over the group's layers
-// (_fill_direct_ops, vllm/v1/kv_offload/cpu/gpu_worker.py:424-445; group_data_refs,
-// offloading/worker.py:223-228@3b3ffc97), and the job ends with the slowest worker. Arm D's
+// (_fill_direct_ops, vllm/v1/kv_offload/cpu/worker.py:341-379@3b3ffc97; group_data_refs,
+// offloading/worker.py:226-231@3b3ffc97), and the job ends with the slowest worker. Arm D's
 // groups are four window groups of 13, 13, 13 and 12 layers and one of 16 full layers, 4096 bytes
 // a page: rank 0 holds window layers 0-22 (6, 6, 6, 5 of the groups) and 8 full layers, rank 1
 // window layers 23-50 (7 of each) and 8 full layers. A job of n blocks in every group moves

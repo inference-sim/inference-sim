@@ -16,11 +16,11 @@ import (
 )
 
 // BlockHash is the hash of one full KV block chained over its prefix: vLLM's BlockHash
-// (kv_cache_utils.py:62), 32 bytes of SHA-256.
+// (kv_cache_utils.py:45@3b3ffc97), 32 bytes of SHA-256.
 type BlockHash []byte
 
 // ExtraKey is one extra component of a block's hash key, a tuple of strings: a LoRA adapter
-// is ("lora", name, path) (kv_cache_utils.py:592-595), a cache salt ("cache_salt", salt).
+// is ("lora", name, path) (kv_cache_utils.py:630-647@3b3ffc97), a cache salt ("cache_salt", salt).
 type ExtraKey []string
 
 // BlockKeys are a request's per-block extra keys, and the seed its chain is rooted at.
@@ -32,18 +32,18 @@ type BlockKeys struct {
 	Seed *string
 	// Extra applies to every block (the LoRA key).
 	Extra []ExtraKey
-	// CacheSalt applies to the first block only (kv_cache_utils.py:649-653).
+	// CacheSalt applies to the first block only (kv_cache_utils.py:699-703@3b3ffc97).
 	CacheSalt string
 }
 
 // noneHashSeed is DEFAULT_NONE_HASH_SEED, used for SHA-256 when PYTHONHASHSEED is unset
-// (kv_cache_utils.py:122, 133-146).
+// (kv_cache_utils.py:106, 117-128@3b3ffc97).
 const noneHashSeed = "vllm-none-hash"
 
 var noneHash = sha256Pickle(pickleString(noneHashSeed))
 
 // NoneHash is vLLM's NONE_HASH: the parent of every prefix's first block,
-// sha256(pickle(seed)) (init_none_hash, kv_cache_utils.py:162-175).
+// sha256(pickle(seed)) (init_none_hash, kv_cache_utils.py:144-156@3b3ffc97).
 func NoneHash() BlockHash { return append(BlockHash(nil), noneHash...) }
 
 // NoneHashFor is NONE_HASH under a PYTHONHASHSEED (nil: unset).
@@ -54,7 +54,7 @@ func NoneHashFor(seed *string) BlockHash {
 	return sha256Pickle(pickleString(*seed))
 }
 
-// HashBlock is hash_block_tokens (kv_cache_utils.py:695-725): sha256 of the pickled tuple
+// HashBlock is hash_block_tokens (kv_cache_utils.py:747-777@3b3ffc97): sha256 of the pickled tuple
 // (parent hash, the block's tokens as a tuple, extra keys or None). A nil parent is the
 // NONE_HASH.
 func HashBlock(parent BlockHash, tokens []int64, extra []ExtraKey) BlockHash {
@@ -126,7 +126,7 @@ func hashBlockUnder(root, parent BlockHash, tokens []int64, extra []ExtraKey) Bl
 }
 
 // BlockHashes returns the chained hashes of every full block of tokens, as vLLM's
-// request_block_hasher does (kv_cache_utils.py:941-1000) for a request with no multimodal
+// request_block_hasher does (kv_cache_utils.py:1013-1098@3b3ffc97) for a request with no multimodal
 // input or prompt embeddings.
 func BlockHashes(tokens []int64, blockSize int, keys BlockKeys) []BlockHash {
 	if blockSize < 1 {
@@ -145,7 +145,7 @@ func BlockHashes(tokens []int64, blockSize int, keys BlockKeys) []BlockHash {
 }
 
 // ExtraFor is generate_block_hash_extra_keys for block i: LoRA keys, then the cache salt
-// on the first block (kv_cache_utils.py:646-658).
+// on the first block (kv_cache_utils.py:698-710@3b3ffc97).
 func (k BlockKeys) ExtraFor(i int) []ExtraKey {
 	if k.CacheSalt == "" || i != 0 {
 		return k.Extra

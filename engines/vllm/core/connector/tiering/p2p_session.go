@@ -10,7 +10,7 @@ import "fmt"
 // waits for in-flight WRITEs before it disconnects.
 const p2pPeerFaultDrainS = 10.0
 
-// sessionPoll is SessionPollResult (session.py:71-84).
+// sessionPoll is SessionPollResult (session/session.py:72-86@3b3ffc97).
 type sessionPoll struct {
 	loads    []loadResult
 	stores   []storeResult
@@ -20,7 +20,7 @@ type sessionPoll struct {
 	terminalFetchIDs map[string]bool
 }
 
-// p2pSession is P2PSession (session.py:103-722): one peer's connection, with the client role (this
+// p2pSession is P2PSession (session/session.py:109-819@3b3ffc97): one peer's connection, with the client role (this
 // instance loads from the peer) and the server role (it serves the peer) on it.
 type p2pSession struct {
 	peer, local string
@@ -51,7 +51,7 @@ type p2pSession struct {
 	server *p2pServer
 }
 
-// newP2PSession is P2PSession.__init__ (session.py:121-173) with a connection: attach_connection
+// newP2PSession is P2PSession.__init__ (session/session.py:127-183@3b3ffc97) with a connection: attach_connection
 // sends this side's ConnectMsg at once.
 func newP2PSession(peer, local string, data P2PData, hashSeed string, handshakeS, stallS float64, now func() float64,
 	conn P2PConn) *p2pSession {
@@ -65,15 +65,15 @@ func newP2PSession(peer, local string, data P2PData, hashSeed string, handshakeS
 	return s
 }
 
-// alive is alive (session.py:179-183): a session without a connection counts as alive.
+// alive is alive (session/session.py:189-193@3b3ffc97): a session without a connection counts as alive.
 func (s *p2pSession) alive() bool { return s.conn == nil || s.conn.Alive() }
 
-// hasPendingWork is has_pending_work (session.py:194-201).
+// hasPendingWork is has_pending_work (session/session.py:204-211@3b3ffc97).
 func (s *p2pSession) hasPendingWork() bool {
 	return s.pendingReg != nil || s.client.hasActiveLoads() || s.server.hasInflight()
 }
 
-// attach is attach_connection (session.py:226-238).
+// attach is attach_connection (session/session.py:243-255@3b3ffc97).
 func (s *p2pSession) attach(conn P2PConn) {
 	if s.conn != nil {
 		panic(fmt.Sprintf("tiering: p2p session %s already connected", s.peer))
@@ -81,7 +81,7 @@ func (s *p2pSession) attach(conn P2PConn) {
 	s.conn = conn
 	now := s.now()
 	s.connectedAt, s.connected, s.lastActivityAt = now, true, now
-	// _send_connect (:674-688). A fresh connection is alive, so the send does not fail.
+	// _send_connect (session/session.py:754-768@3b3ffc97). A fresh connection is alive, so the send does not fail.
 	_ = s.conn.Send(P2PMsg{Type: p2pConnect, PeerID: s.local, AgentMetadata: s.data.AgentMetadata(),
 		BaseAddr: s.data.BaseAddr(), NumBlocks: s.data.NumBlocks(), BlockLen: s.data.BlockLen(),
 		Fingerprint: s.data.Fingerprint(), HashSeed: s.hashSeed})
@@ -95,18 +95,18 @@ func (s *p2pSession) addStoredBlocks(id string, keys []Key, blockIDs []int, job 
 	s.server.addStoredBlocks(id, keys, blockIDs, job, 0, false)
 }
 
-// finishRequest is finish_request (session.py:289-299@3b3ffc97).
+// finishRequest is finish_request (session/session.py:289-299@3b3ffc97).
 func (s *p2pSession) finishRequest(id string, notifyPeer bool) {
 	s.client.finish(id, notifyPeer)
 	s.server.finish(id)
 }
 
-// drainStores is drain_stores (session.py:283-287@3b3ffc97).
+// drainStores is drain_stores (session/session.py:283-287@3b3ffc97).
 func (s *p2pSession) drainStores(ids []string) ([]storeResult, []string) {
 	return s.server.drainStores(ids)
 }
 
-// abortLoads is abort_loads (session.py:301-303@3b3ffc97).
+// abortLoads is abort_loads (session/session.py:301-303@3b3ffc97).
 func (s *p2pSession) abortLoads() { s.client.abortLoads() }
 
 // dataPlaneFault is data_plane_fault (session.py@3b3ffc97): the transport's peer fault, or an AbortAck
@@ -132,7 +132,7 @@ func (s *p2pSession) registerLookup(id string, k Key) probe { return s.client.re
 func (s *p2pSession) flushPendingLookups()                  { s.client.flushPendingLookups(s.sendReady) }
 func (s *p2pSession) serveExternal(p Parent)                { s.server.serveExternal(p) }
 
-// poll is poll (session.py:302-372): dispatch what arrived, release the ConnectAck once the peer's
+// poll is poll (session/session.py:333-409@3b3ffc97): dispatch what arrived, release the ConnectAck once the peer's
 // registration lands, then run the handshake, load, store, peer-fault and lookup deadlines.
 func (s *p2pSession) poll() sessionPoll {
 	if s.conn == nil {
@@ -162,7 +162,7 @@ func (s *p2pSession) poll() sessionPoll {
 	return sessionPoll{loads: loads, stores: stores, fetchIDs: ids, terminalFetchIDs: terminal}
 }
 
-// close is close (session.py:411-450@3b3ffc97); retained is the server's (a1cfd2c1b5).
+// close is close (session/session.py:411-450@3b3ffc97); retained is the server's (a1cfd2c1b5).
 func (s *p2pSession) close() (failedJobs []int, failedIDs []string, failedStores []int, failedServes []*ReqContext,
 	retained omap[int, intSet]) {
 	if s.pendingReg != nil {
@@ -180,7 +180,7 @@ func (s *p2pSession) close() (failedJobs []int, failedIDs []string, failedStores
 	return failedJobs, failedIDs, failedStores, failedServes, retained
 }
 
-// onMessage is _on_message (session.py:416-446): a protocol violation disconnects the peer. vLLM
+// onMessage is _on_message (session/session.py:456-486@3b3ffc97): a protocol violation disconnects the peer. vLLM
 // also counts consecutive unexpected exceptions (internal bugs) and disconnects at five; the port
 // panics on such a bug instead.
 func (s *p2pSession) onMessage(m P2PMsg) {
@@ -189,7 +189,7 @@ func (s *p2pSession) onMessage(m P2PMsg) {
 	}
 }
 
-// escalatePeerFault is _escalate_peer_fault (session.py:502-528@3b3ffc97). A stalled transfer
+// escalatePeerFault is _escalate_peer_fault (session/session.py:502-528@3b3ffc97). A stalled transfer
 // would never drain, and teardown retains whatever is still running, so it does not wait (491067f445).
 func (s *p2pSession) escalatePeerFault() {
 	fault := s.server.peerFault
@@ -206,7 +206,7 @@ func (s *p2pSession) escalatePeerFault() {
 	s.disconnect("data plane: " + fault)
 }
 
-// disconnect is _disconnect (session.py:487-492): a best-effort DisconnectMsg, then dead.
+// disconnect is _disconnect (session/session.py:551-556@3b3ffc97): a best-effort DisconnectMsg, then dead.
 func (s *p2pSession) disconnect(reason string) {
 	if s.conn != nil {
 		_ = s.conn.Send(P2PMsg{Type: p2pDisconnect})
@@ -214,7 +214,7 @@ func (s *p2pSession) disconnect(reason string) {
 	s.markDead(reason)
 }
 
-// markDead is _mark_dead (session.py:494-500).
+// markDead is _mark_dead (session/session.py:558-566@3b3ffc97).
 func (s *p2pSession) markDead(reason string) {
 	if s.conn == nil {
 		return
@@ -225,7 +225,7 @@ func (s *p2pSession) markDead(reason string) {
 	s.conn.MarkDead()
 }
 
-// dispatch is _dispatch_message (session.py:502-572). A message buffered behind the connection's
+// dispatch is _dispatch_message (session/session.py:568-647@3b3ffc97). A message buffered behind the connection's
 // death is dropped.
 func (s *p2pSession) dispatch(m P2PMsg) error {
 	if s.conn != nil && !s.conn.Alive() {
@@ -268,7 +268,7 @@ func (s *p2pSession) dispatch(m P2PMsg) error {
 	return nil
 }
 
-// onConnect is _on_connect (session.py:578-626): a compatible peer's registration starts, and its
+// onConnect is _on_connect (session/session.py:653-701@3b3ffc97): a compatible peer's registration starts, and its
 // ConnectAck waits for it.
 func (s *p2pSession) onConnect(m P2PMsg) {
 	if s.sendReady || s.pendingReg != nil {
@@ -289,7 +289,7 @@ func (s *p2pSession) onConnect(m P2PMsg) {
 	s.pendingReg = s.data.AddRemotePeerAsync(s.peer, m.AgentMetadata, m.BaseAddr, m.NumBlocks, m.BlockLen)
 }
 
-// pollRegistration is _poll_registration (session.py:628-656).
+// pollRegistration is _poll_registration (session/session.py:703-736@3b3ffc97).
 func (s *p2pSession) pollRegistration() {
 	reg := s.pendingReg
 	if reg == nil || !reg.Done() {
@@ -305,7 +305,7 @@ func (s *p2pSession) pollRegistration() {
 	}
 }
 
-// onConnectAck is _on_connect_ack (session.py:658-668): the queued messages go out.
+// onConnectAck is _on_connect_ack (session/session.py:738-748@3b3ffc97): the queued messages go out.
 func (s *p2pSession) onConnectAck() {
 	s.sendReady = true
 	for _, m := range s.queued {
@@ -314,7 +314,7 @@ func (s *p2pSession) onConnectAck() {
 	s.queued = nil
 }
 
-// send is _send (session.py:690-701): messages wait for the peer's ConnectAck.
+// send is _send (session/session.py:770-781@3b3ffc97): messages wait for the peer's ConnectAck.
 func (s *p2pSession) send(m P2PMsg) {
 	if s.conn == nil || !s.sendReady {
 		s.queued = append(s.queued, m)
@@ -323,7 +323,7 @@ func (s *p2pSession) send(m P2PMsg) {
 	s.doSend(m)
 }
 
-// doSend is _do_send (session.py:782-815@3b3ffc97): a fetch the client retired or let expire is not
+// doSend is _do_send (session/session.py:783-819@3b3ffc97): a fetch the client retired or let expire is not
 // sent, nor a terminal fetch that would close a newer live round; a failed send kills the connection.
 func (s *p2pSession) doSend(m P2PMsg) {
 	if s.conn == nil {

@@ -686,11 +686,11 @@ func TestTheSideChannelAddressIsTheEnvironmentsOrTheTiers(t *testing.T) {
 // The tier-poll thread starts each round one tier_poll_interval_s after the last: its loop ends a
 // round with `self._tier_poll_stop.wait(self._tier_poll_interval_s)` (vllm/v1/kv_offload/tiering/
 // manager.py:639@3b3ffc97), and Event.wait returns once the timeout has elapsed, so with a round that
-// takes no virtual time the next one is due at exactly last + interval (default 1 ms, manager.py:70).
+// takes no virtual time the next one is due at exactly last + interval (default 1 ms, tiering/manager.py:70-75@3b3ffc97).
 // The engine runs a round at the first schedule at or after that instant, and asks to be woken at it.
 //
 // The gate shows only in that wake. A p2p tier is also polled on every step (get_finished_jobs does one
-// _poll_once per step, p2p/manager.py:636-645), and a Schedule makes that sweep whether or not a thread
+// _poll_once per step, p2p/manager.py:732-741@3b3ffc97), and a Schedule makes that sweep whether or not a thread
 // round is due, so the messages and results a call produces are the same either way. What the round
 // decides is when the next one is due: one interval after this one, or, if it was skipped, at the next
 // instant the engine is asked. The oracle drives rounds explicitly (tier_poll_interval_s 0) and the

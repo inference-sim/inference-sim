@@ -14,9 +14,9 @@ import (
 // (vllm/model_executor/models/utils.py:959-972@3b3ffc97). LAW: the plan states it for exactly
 // those pairs, and never at one stage. The method name alone (the rule BLIS kept before)
 // put it there for DeepSeek-V4.1's DSpark, whose target builds it on the first stage alone
-// (vllm/models/deepseek_v41/nvidia/model.py:961), and left it off for the MTP drafters of
-// DeepSeek-V4, MiniMax-M3 and Nemotron-H, which reuse it (deepseek_v4/nvidia/mtp.py:300,
-// minimax_m3/nvidia/mtp.py:146, nemotron_h_mtp.py:347@3b3ffc97).
+// (vllm/models/deepseek_v41/nvidia/model.py:961@3b3ffc97), and left it off for the MTP drafters of
+// DeepSeek-V4, MiniMax-M3 and Nemotron-H, which reuse it (deepseek_v4/nvidia/mtp.py:300@3b3ffc97,
+// minimax_m3/nvidia/mtp.py:146@3b3ffc97, nemotron_h_mtp.py:347@3b3ffc97).
 func TestTheTargetEmbedIsOnTheLastStageWhereVLLMBuildsItForTheDrafter(t *testing.T) {
 	gptOSS, err := data.Model("gpt-oss-120b")
 	if err != nil {

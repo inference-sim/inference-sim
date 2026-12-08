@@ -518,7 +518,7 @@ func (e *Engine) schedule(now engine.Time) (engine.Batch, error) {
 	if e.core.QueueSize > 1 {
 		// Each call is one loop step, so a step with nothing to schedule still takes the oldest
 		// queued batch: an empty schedule's output is applied, or the loop blocks on a batch in
-		// flight (core.py:760-766).
+		// flight (v1/engine/core.py:835-858@3b3ffc97).
 		return e.scheduleQueued(now)
 	}
 	if !e.s.HasRequests() {
@@ -669,7 +669,7 @@ func (e *Engine) batchOf(cb core.Batch) (engine.Batch, error) {
 		if st := e.reqs[id]; st != nil && st.lookup.set && !st.lookup.reported {
 			// A lookup vLLM's prefix-cache stats count: at the request's admission with no
 			// computed tokens, when prefix caching is on (record_prefix_cache_stats,
-			// vllm/v1/core/sched/scheduler.py:1637-1640 and kv_cache_manager.py:260-262, 304-313@3b3ffc97).
+			// vllm/v1/core/sched/scheduler.py:1637-1640@3b3ffc97 and kv_cache_manager.py:260-262, 304-313@3b3ffc97).
 			// A request that waited for an asynchronous load reports it in the batch that first
 			// runs it, with the tokens the KV offload tier supplied (OffloadCachedTokens).
 			sc.CachedTokens = st.lookup.cached
@@ -787,7 +787,7 @@ type TransferPricer interface {
 // GroupTransferPricer is a TransferPricer that prices an offload job by its GPU blocks in each
 // KV cache group, groupBlocks in scheduler group order (GPULoadStoreSpec.group_sizes,
 // vllm/v1/kv_offload/base.py:615-646@3b3ffc97): vLLM's CPU offload worker copies each group's
-// blocks over that group's layers only (gpu_worker.py:395-416), so a hybrid model's job moves
+// blocks over that group's layers only (kv_offload/cpu/worker.py:358-379@3b3ffc97), so a hybrid model's job moves
 // fewer bytes than its blocks times the pool's stride.
 type GroupTransferPricer interface {
 	GroupTransferTime(t engine.Transfer, groupBlocks []int) engine.Duration
@@ -879,7 +879,7 @@ func (e *Engine) complete(id engine.BatchID, outcome engine.Outcome, end engine.
 	res, fins := e.apply(pb.b, outcome, end, func() []sched.Finished {
 		if e.core.QueueSize > 1 {
 			// The step that blocked on this batch, or a later one, takes it off the queue
-			// (core.py:760-783): it is the oldest queued batch once the empty schedules queued
+			// (v1/engine/core.py:855-873@3b3ffc97): it is the oldest queued batch once the empty schedules queued
 			// ahead of it are applied.
 			e.drainEmpty(end)
 			res := e.core.StepEnd(core.StepResult{})
@@ -1175,7 +1175,7 @@ func (e *Engine) InFlightLimit() int { return max(e.core.QueueSize, 1) }
 // or not it ran tokens (core.py:800-805, 722-725@3b3ffc97). Each call advances a pipeline rank's
 // sampled-token ring before it returns early for a schedule that ran no tokens:
 // update_pp_decode_requests pops the slot pp steps back and reserves one, which stays empty
-// (model_runner.py:1877-1902, pp_utils.py:323-333@3b3ffc97). So a batch Schedule just returned is
+// (gpu/model_runner.py:1877-1902@3b3ffc97, pp_utils.py:323-333@3b3ffc97). So a batch Schedule just returned is
 // runner step RunnerSteps()-1, counting the empty schedules the contract does not put in flight,
 // and a request freed now is freed at runner step RunnerSteps(), the next schedule's
 // finished_req_ids (model_runner.py:1283-1299@3b3ffc97). It is not part of blis-schemas'

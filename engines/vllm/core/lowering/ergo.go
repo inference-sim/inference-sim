@@ -105,10 +105,10 @@ var ergoMoEOnSM100 = map[[2]string]ergoMoEAnswer{
 
 // ergoMoE resolves Ergo's routed MoE as vLLM 3b3ffc97 does on SM100 (ergoMoEOnSM100): every experts
 // class it starts with is modular, so expert selection is a launch of its own (MiniMax2 routing,
-// fused_moe/config.py:178-185, run by the modular kernel's router.select_experts,
-// runner/moe_runner.py:620-643), and a refusal is vLLM's own message. It also refuses what the
+// fused_moe/config.py:178-185@3b3ffc97, run by the modular kernel's router.select_experts,
+// runner/moe_runner.py:678-694@3b3ffc97), and a refusal is vLLM's own message. It also refuses what the
 // lowering does not model for Ergo: online quantization of another checkpoint, DP above one with
-// TP-sharded experts (vLLM's own NotImplementedError, moe.py:172-177), and a part outside the SM100
+// TP-sharded experts (vLLM's own NotImplementedError, ergo/nvidia/moe.py:172-177@3b3ffc97), and a part outside the SM100
 // family. ok is false for a model that is not Ergo.
 func ergoMoE(g *model.Graph, c *lowerContext, eng vllmsettings.Settings) (r plan.MoERouting, why string, ok bool, err error) {
 	if strings.TrimSpace(g.Global.Architecture) != ergoArchitecture {
@@ -174,7 +174,7 @@ func ergoExpertScale(g *model.Graph) int {
 // ergoTerms states the terms of the Ergo recipe the cost model does not price, as notes the Result
 // carries, and refuses enable_batch_sharded_sampling where vLLM does. It reads the deployment only.
 //
-//   - enable_batch_sharded_sampling (vllm/config/parallel.py:310, v1/worker/gpu/sample/batch_shard.py:63
+//   - enable_batch_sharded_sampling (vllm/config/parallel.py:310, v1/worker/gpu/sample/batch_shard.py:63@3b3ffc97
 //     @3b3ffc97): with it each TP rank computes its vocabulary shard of every logits row
 //     (compute_logits_local, models/ergo/nvidia/model.py:221-223) and the ranks exchange rows so each
 //     samples and verifies only the requests it owns, instead of all-gathering every row's full
@@ -182,7 +182,7 @@ func ergoExpertScale(g *model.Graph) int {
 //     architecture it is noted and the all-gather path priced. vLLM refuses it at TP 1 or with
 //     max_num_seqs below TP (config/vllm.py:3602-3620).
 //   - Ergo's strict-thinking logits processor, which vLLM adds for every Ergo model
-//     (model_executor/models/config.py:997-1010) and which runs GPU ops on the logits every step
+//     (model_executor/models/config.py:997-1010@3b3ffc97) and which runs GPU ops on the logits every step
 //     (models/ergo/strict_thinking.py:105-186): stated as its eager launches and the FP32 copy's
 //     traffic (ergoStrictThinkingLaunches).
 //
@@ -203,9 +203,9 @@ func ergoTerms(g *model.Graph, pl deploymentParallel, maxNumSeqs int, eng vllmse
 		}
 		if strings.TrimSpace(g.Global.Architecture) == ergoArchitecture {
 			// ErgoForCausalLM.compute_logits_local (models/ergo/nvidia/model.py:221-223) makes
-			// batch_sharded_sampling_enabled true (batch_shard.py:58-66), so the model runner shards:
+			// batch_sharded_sampling_enabled true (batch_shard.py:58-66@3b3ffc97), so the model runner shards:
 			// owner-sorted rows, compute_logits_local, all_to_all_vocab_shards (batch_shard.py:
-			// 386-419, v1/worker/gpu/model_runner.py:1749-1764), and each rank samples its own rows.
+			// 386-419, v1/worker/gpu/model_runner.py:1749-1764@3b3ffc97), and each rank samples its own rows.
 			sp.RowSharded = true
 		} else {
 			note("batch_sharded_sampling", "priced as the logits all-gather",
@@ -226,9 +226,9 @@ func ergoTerms(g *model.Graph, pl deploymentParallel, maxNumSeqs int, eng vllmse
 // ergoStrictThinkingLaunches is the kernels one sampling step launches for Ergo's strict-thinking
 // logits processor, which ErgoForCausalLMConfig adds to every Ergo model served with the Ergo
 // tokenizer (vllm/model_executor/models/config.py:997-1010@3b3ffc97; tokenizer_mode "auto" resolves
-// to "ergo" for ErgoForCausalLM, config/model.py:839-840). Its add_request returns True, so every
+// to "ergo" for ErgoForCausalLM, config/model.py:839-840@3b3ffc97). Its add_request returns True, so every
 // request needs logits processing and Sampler.apply_sampling_params first copies the logits to a new
-// FP32 tensor (v1/worker/gpu/sample/sampler.py:237-241): 1 launch, reading each element at the logits'
+// FP32 tensor (v1/worker/gpu/sample/sampler.py:237-241@3b3ffc97): 1 launch, reading each element at the logits'
 // width and writing it at 4 bytes, over the whole vocabulary of every row the rank samples
 // (plan.SamplingPlan.ProcessorBytesPerElement). ErgoStrictThinkingLogitsProcessor.apply
 // (models/ergo/strict_thinking.py:164-186) then launches, one CUDA kernel per torch op:
@@ -251,11 +251,11 @@ func ergoTerms(g *model.Graph, pl deploymentParallel, maxNumSeqs int, eng vllmse
 const ergoStrictThinkingLaunches = 1 + 1 + 2 + 5 + 6 + 3 + 4 + 3
 
 // ergoLogitsElementBytes is the width of Ergo's logits: ErgoConfig defaults head_dtype to float32
-// (vllm/models/ergo/configs.py:63-64@3b3ffc97), ModelConfig.head_dtype returns it (config/model.py:
-// 2387-2413, _get_head_dtype :2809-2830), and on CUDA LogitsProcessor._apply_head runs the head as
+// (vllm/models/ergo/configs.py:63-64@3b3ffc97), ModelConfig.head_dtype returns it
+// (config/model.py:2387-2413@3b3ffc97, _get_head_dtype config/model.py:2809-2830@3b3ffc97), and on CUDA LogitsProcessor._apply_head runs the head as
 // torch.mm of the BF16 hidden states and the BF16 weight with out_dtype float32
-// (model_executor/layers/logits_processor.py:145-185), so the weight stays BF16 and the logits the
-// gather moves (:200-205) and the sampler reads are FP32. 0 (the activation width) for any other
+// (model_executor/layers/logits_processor.py:140-183@3b3ffc97), so the weight stays BF16 and the logits the
+// gather moves (logits_processor.py:196-198@3b3ffc97) and the sampler reads are FP32. 0 (the activation width) for any other
 // model: a head_dtype from hf_overrides is not modelled (hf_overrides is not_modelled in fields.json).
 func ergoLogitsElementBytes(g *model.Graph) float64 {
 	if strings.TrimSpace(g.Global.Architecture) != ergoArchitecture {

@@ -29,7 +29,7 @@ const (
 	LayerIndexer
 	// LayerMLA is a compressed MLAAttentionSpec: one latent per TokensPerState tokens, as
 	// DeepSeek V4's attention and indexer key caches build it
-	// (vllm/models/deepseek_v4/attention.py:822-847, 873-886, vllm/models/deepseek_v41/attention.py:
+	// (vllm/models/deepseek_v4/attention.py:822-847, 873-886@3b3ffc97, vllm/models/deepseek_v41/attention.py:
 	// 1295-1325, 1370-1410@3b3ffc97). A FullAttentionManager layer, so it shares full attention's
 	// bucket (can_share_block_table, vllm/v1/core/kv_cache_planning.py:141-150@3b3ffc97).
 	LayerMLA
@@ -102,11 +102,14 @@ type Layer struct {
 	// "align" (on); vLLM has no such field since 9a4930a797 ("all" is refused).
 	MambaCacheMode string
 	// NumSpeculativeBlocks is num_speculative_blocks, the draft tokens of speculative decoding
-	// (vllm/model_executor/layers/mamba/abstract.py:69-85).
+	// (get_mamba_num_speculative_blocks, vllm/model_executor/layers/mamba/abstract.py:119-125@3b3ffc97:
+	// 0 under ReplaySSM).
 	NumSpeculativeBlocks int
 	// NumPrefillCheckpointBlocks and PrefillCheckpointAlignment are the spec's prefill
-	// checkpoint (Mamba-2: 1 and 1, mamba_mixer2.py:1107; KDA with the flashkda backend: 1 and
-	// 16, kda_checkpoint.py:16). Read only in align mode.
+	// checkpoint: 1 and the lcm of every Mamba layer's alignment, with prefix caching on
+	// (mamba/abstract.py:103-112, 128-147@3b3ffc97; Mamba-2's is 1, mamba_mixer2.py:1206-1211@3b3ffc97;
+	// KDA's 16 with flashkda, 32 with flashinfer, 64 with triton, mamba/kda_checkpoint.py:22-33@3b3ffc97).
+	// Read only in align mode.
 	NumPrefillCheckpointBlocks int
 	PrefillCheckpointAlignment int
 	// DFlash is set on a drafter's sliding-window layer when the drafter projects its context
@@ -296,7 +299,7 @@ func groupAndLayers(layers []Layer, o GroupOptions) ([]Group, [][]int, []Layer, 
 // full-attention layers state exactly one block size, that block size; its window and bounded
 // replay are dropped, its page is its own spec's at the new block size. The layers then form one
 // group when they share one manager and one block size (can_share_block_table, :141-150; a
-// FullAttentionManager accepts any layouts side by side, single_type_kv_cache_manager.py:99-102):
+// FullAttentionManager accepts any layouts side by side, single_type_kv_cache_manager.py:99-102@3b3ffc97):
 // DeepSeek V4's do, one full-attention group of every layer. A ring (the V4.1 compressor's
 // circular buffer) is not local attention and keeps its CircularBufferManager, so vLLM raises
 // ValueError("Failed to promote local KV cache specs to one unified type.") (:669-670@3b3ffc97)

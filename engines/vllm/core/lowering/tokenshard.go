@@ -20,7 +20,7 @@ import (
 // is inferred from the sp_shard and sp_all_gather call sites of deepseek_v4/nvidia/model.py,
 // deepseek_v41/nvidia/model.py and deepseek_v41/common/engram.py, which changed on the way to
 // 3b3ffc97 only at the pipeline-stage boundary (V4.1 shards pre_mix it receives and gathers what
-// it sends, deepseek_v41/nvidia/model.py:1324-1329, :1372-1376@3b3ffc97; V4 gathers before the
+// it sends, deepseek_v41/nvidia/model.py:1324-1328@3b3ffc97, deepseek_v41/nvidia/model.py:1372-1376@3b3ffc97; V4 gathers before the
 // stage check, deepseek_v4/nvidia/model.py:1061-1062@3b3ffc97). A table spans the variants of its
 // architecture, so a role one variant does not have is not an error.
 var tokenShardedByArchitecture = map[string][]string{

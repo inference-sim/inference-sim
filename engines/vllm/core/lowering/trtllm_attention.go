@@ -30,7 +30,7 @@ func hasLatentAttention(g *model.Graph) bool {
 
 // trtllmPrefill reports whether FlashInfer's prefill of one layer runs the trtllm-gen kernel:
 // use_trtllm_attention (vllm/utils/flashinfer.py:934-1028@3b3ffc97) as FlashInferMetadataBuilder
-// calls it for the prefill (v1/attention/backends/flashinfer.py:1916-1932). force is
+// calls it for the prefill (v1/attention/backends/flashinfer.py:1916-1932@3b3ffc97). force is
 // attention_config.use_trtllm_attention (nil: auto-detect); a page of 128 tokens or more forces it
 // (:1917-1919). That page is the layer's kernel block, and FlashInfer offers one of 128 or more only
 // when use_trtllm_attention is not false (_kernel_block_sizes and can_use_trtllm_attention,

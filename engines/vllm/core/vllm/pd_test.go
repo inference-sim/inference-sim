@@ -415,7 +415,7 @@ const mambaLayers = "kv_layers:\n" +
 	"- {count: 1, spec: mamba, state_bytes: 600, page_size_padded: 4096, block_size: 16, mamba_cache_mode: align}\n"
 
 // A Mamba model's prefiller stops one prompt token short, so the decoder can derive the last state
-// from the one before it (_prefill_backoff, nixl/base_scheduler.py:379-394), and hands off the
+// from the one before it (_prefill_backoff, nixl/base_scheduler.py:459-474@3b3ffc97), and hands off the
 // full-attention group's blocks for the tokens it computed and the Mamba group's one state block
 // (clip_ssm_state_blocks). The decoder, which pulls that and computes the last token itself, ends
 // the request with every output token (INV-1: nothing is lost across the handoff).

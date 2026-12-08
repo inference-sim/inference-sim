@@ -13,7 +13,7 @@ import "fmt"
 // a WRITE that put it has finished.
 //
 // The tier reaches the bucket only through NIXL's OBJ backend, which reports each transfer as a
-// whole (obj/manager.py:432-437): Write puts every object of one transfer or none, and Read is
+// whole (obj/manager.py:461-466@3b3ffc97): Write puts every object of one transfer or none, and Read is
 // whether every object of one transfer is present.
 type Bucket interface {
 	Exists(key string) bool
@@ -61,7 +61,7 @@ func (b *MemBucket) Put(k string) { b.objects[k] = true }
 func (b *MemBucket) Remove(k string) { delete(b.objects, k) }
 
 // ObjConfig is a secondary tier of type "obj": its keys in secondary_tiers
-// (ObjectStoreSecondaryTierManager.__init__, obj/manager.py:106-117) and what the spec hands it.
+// (ObjectStoreSecondaryTierManager.__init__, obj/manager.py:134-146@3b3ffc97) and what the spec hands it.
 // store_config's connection keys and io_threads reach only NIXL: they change where and how fast
 // the bytes move, which the host prices, not what the tier decides.
 type ObjConfig struct {
@@ -87,7 +87,7 @@ type objXfer struct {
 	done, ok bool
 }
 
-// ObjTier is ObjectStoreSecondaryTierManager (obj/manager.py:97-464). Its objects are in a Bucket.
+// ObjTier is ObjectStoreSecondaryTierManager (obj/manager.py:125-535@3b3ffc97). Its objects are in a Bucket.
 // NIXL's transfers are the host's: a submitted transfer is in flight until the host calls Run,
 // which ends it; DrainJobs ends every one in flight.
 type ObjTier struct {
@@ -110,14 +110,14 @@ type ObjTier struct {
 // NewObjTier builds an obj tier over bucket.
 func NewObjTier(cfg ObjConfig, bucket Bucket) *ObjTier {
 	// root_dir is "<prefix>/" or "" (:170), so a prefixed key holds "<prefix>//" and an unprefixed
-	// one starts "/" (FileMapper._compute_base_path, file_mapper.py:134-144).
+	// one starts "/" (FileMapper._compute_base_path, file_mapper.py:134-144@3b3ffc97).
 	root := ""
 	if cfg.Prefix != "" {
 		root = cfg.Prefix + "/"
 	}
 	t := &ObjTier{cfg: cfg, bucket: bucket, mapper: newFileMapper(root, cfg.Namespace),
 		storeKeys: map[int][]Key{}, loadKeys: map[int][]Key{}}
-	// ObjAsyncLookupManager.batch_lookup (:81-94): one existence probe per key.
+	// ObjAsyncLookupManager.batch_lookup (obj/manager.py:109-122@3b3ffc97): one existence probe per key.
 	t.lookup = newAsyncLookup(func(keys []Key, _ *ReqContext) []bool {
 		out := make([]bool, len(keys))
 		for i, k := range keys {
@@ -150,7 +150,7 @@ var _ Tier = (*ObjTier)(nil)
 // ObjectName is the object key a key is stored under.
 func (t *ObjTier) ObjectName(k Key) string { return t.mapper.name(k) }
 
-// Lookup is lookup (:290-294): RETRY until the key's probe batch has resolved.
+// Lookup is lookup (obj/manager.py:331-337@3b3ffc97): RETRY until the key's probe batch has resolved.
 func (t *ObjTier) Lookup(k Key, c *ReqContext) Lookup {
 	r := t.lookup.lookup(k, c)
 	switch {
@@ -167,7 +167,7 @@ func (t *ObjTier) Lookup(k Key, c *ReqContext) Lookup {
 // transfer's later completion.
 func (t *ObjTier) RefuseNextSubmission() { t.refuse++ }
 
-// SubmitStore is submit_store (obj/manager.py:340-349@3b3ffc97): the job is kept for its lookup
+// SubmitStore is submit_store (obj/manager.py:339-349@3b3ffc97): the job is kept for its lookup
 // invalidation and events.
 func (t *ObjTier) SubmitStore(j *TransferJob) {
 	t.storeKeys[j.ID] = append([]Key(nil), j.Keys...)
@@ -185,7 +185,7 @@ func (t *ObjTier) SubmitLoad(j *TransferJob) {
 	t.submit(j, false)
 }
 
-// submit is _submit_transfer (:230-288).
+// submit is _submit_transfer (obj/manager.py:271-329@3b3ffc97).
 func (t *ObjTier) submit(j *TransferJob, write bool) {
 	if t.refuse > 0 {
 		t.refuse--
@@ -248,7 +248,7 @@ func (t *ObjTier) ResolveLookups() { t.lookup.resolve() }
 // PendingLookupBatches is how many flushed probe batches have not resolved.
 func (t *ObjTier) PendingLookupBatches() int { return t.lookup.submitted() }
 
-// poll is _poll_active_transfers (:320-373): each ended transfer, in submission order, moves to
+// poll is _poll_active_transfers (obj/manager.py:376-439@3b3ffc97): each ended transfer, in submission order, moves to
 // pending; one still in flight (PROC) stays.
 func (t *ObjTier) poll() {
 	var still []*objXfer
@@ -264,7 +264,7 @@ func (t *ObjTier) poll() {
 	t.inflight = still
 }
 
-// FinishedJobs is get_finished_jobs (obj/manager.py:438-472@3b3ffc97): the queued results (submission failures, then the
+// FinishedJobs is get_finished_jobs (obj/manager.py:441-472@3b3ffc97): the queued results (submission failures, then the
 // transfers that ended, in submission order). A successful store is reported as a BlockStored
 // event when events are on; a failed load marks all its keys a miss, since NIXL reports a
 // transfer as a whole.
@@ -306,22 +306,22 @@ func failedKeys(keys, ok []Key) []Key {
 	return out
 }
 
-// TakeEvents is take_events (:406-409).
+// TakeEvents is take_events (obj/manager.py:474-477@3b3ffc97).
 func (t *ObjTier) TakeEvents() []Event {
 	out := t.events
 	t.events = nil
 	return out
 }
 
-// DrainJobs is drain_jobs (:411-433): it blocks until every transfer has ended, so each one in
+// DrainJobs is drain_jobs (obj/manager.py:479-501@3b3ffc97): it blocks until every transfer has ended, so each one in
 // flight runs, and their results wait in pending for the next FinishedJobs.
 func (t *ObjTier) DrainJobs() {
 	t.RunAll()
 	t.poll()
 }
 
-// OnRequestFinished is on_request_finished (:311-312).
+// OnRequestFinished is on_request_finished (obj/manager.py:368-370@3b3ffc97).
 func (t *ObjTier) OnRequestFinished(c *ReqContext) { t.lookup.cleanup(c.ReqID) }
 
-// OnScheduleEnd is on_schedule_end (:314-315): the step's probes go to the worker.
+// OnScheduleEnd is on_schedule_end (obj/manager.py:372-374@3b3ffc97): the step's probes go to the worker.
 func (t *ObjTier) OnScheduleEnd(ScheduleEnd) { t.lookup.flush() }

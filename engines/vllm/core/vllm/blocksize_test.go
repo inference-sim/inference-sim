@@ -267,7 +267,7 @@ func TestKVDTypeNamesResolveAsTheirAliasInBothTables(t *testing.T) {
 
 // minimax-m2.5-nvfp4 is the same class as minimax-m2.5 with the same attention layer (its config.json,
 // at the revision the catalog pins, states the same heads and head size and no window), and its
-// checkpoint declares an fp8 KV scheme (kv_cache_scheme, read by modelopt.py:344-352 as
+// checkpoint declares an fp8 KV scheme (kv_cache_scheme, read by modelopt.py:386-392@3b3ffc97 as
 // kv_cache_quant_algo FP8). The table runs every KV dtype name, so the size is the same under auto
 // and fp8, and the nvfp4 rows must equal minimax-m2.5's on every chip and KV dtype name.
 func TestMiniMaxM25NVFP4ResolvesAsMiniMaxM25Does(t *testing.T) {

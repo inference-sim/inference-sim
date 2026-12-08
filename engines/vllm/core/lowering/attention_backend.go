@@ -5,9 +5,9 @@ package lowering
 import (
 	"bytes"
 	"compress/gzip"
+	_ "embed"
 	"encoding/base64"
 	"encoding/binary"
-	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -28,7 +28,7 @@ import (
 // attention layer it builds: get_attn_backend hands the stated backend to
 // CudaPlatform.get_attn_backend_cls, which runs that backend's validate_configuration for the layer and
 // raises "Selected backend ... is not valid for this configuration. Reason: [...]" when it refuses
-// (vllm/v1/attention/selector.py:110-230, vllm/platforms/cuda.py:462-491@3b3ffc97). The engine answers
+// (vllm/v1/attention/selector.py:110-230@3b3ffc97, vllm/platforms/cuda.py:462-491@3b3ffc97). The engine answers
 // that question from a table of vLLM's own answers (attention_backends.json.gz), recorded by running
 // get_attn_backend_cls on a CPU with the GPU-only wheels replaced (oracle/attnbackend), for every layer
 // shape of the catalog's models: a stated backend vLLM refuses for a layer is refused with vLLM's
@@ -125,7 +125,7 @@ func parseAttentionBackend(stated string) (string, error) {
 // attnQuery is what one attention layer hands CudaPlatform.get_attn_backend_cls, in the terms the
 // table records: the backend stated for it ("" selects automatically), the device's compute
 // capability, the layer's head size and per-rank head counts, its cache dtype, the block size the user
-// stated (0 when none, which the selector passes as None, selector.py:134-138), and the layer's flags.
+// stated (0 when none, which the selector passes as None, selector.py:134-138@3b3ffc97), and the layer's flags.
 // Every other selector input is vLLM's default for these runs: a bfloat16 model, a decoder layer, no
 // multimodal prefix, causal attention, no batch invariance, no KV connector, no context parallelism, no
 // adaptive verification and no per-head quantization scales (AttentionSelectorConfig,
@@ -293,7 +293,7 @@ type attentionSelection struct {
 // knownCausalDrafters are the separate drafter checkpoints of the DSpark and DFlash methods whose
 // causality this build has read. Those methods build the drafter's layers with
 // use_non_causal = dflash_has_any_non_causal(draft config) (vllm/v1/worker/gpu/spec_decode/dspark/
-// utils.py:107-111, dflash/utils.py:24-33@3b3ffc97): a layer is causal by its config's is_causal,
+// utils.py:108-112@3b3ffc97, dflash/utils.py:24-33@3b3ffc97): a layer is causal by its config's is_causal,
 // else dflash_config.causal, else when layer_types names it sliding_attention, and non-causal when
 // the config has no layer_types (vllm/model_executor/models/qwen3_dflash.py:88-107@3b3ffc97).
 var knownCausalDrafters = map[string]string{
@@ -306,10 +306,10 @@ var knownCausalDrafters = map[string]string{
 // draftAttentionBackend is the backend the draft model's layers are built with, by method: DSpark takes
 // speculative_config.attention_backend when stated, else the target's for a DeepSeek-V4-family draft and
 // automatic selection otherwise (_resolve_dspark_attention_backend, dspark/utils.py:15-32@3b3ffc97);
-// DFlash takes speculative_config.attention_backend or automatic selection (dflash/utils.py:24-33); every
+// DFlash takes speculative_config.attention_backend or automatic selection (dflash/utils.py:24-33@3b3ffc97); every
 // other drafter applies speculative_config.attention_backend over the target's attention_config when it is
 // stated, and keeps the target's otherwise (SpeculativeConfig.apply_draft_overrides,
-// vllm/config/speculative.py:430-438, 1940-1951; eagle/utils.py:127, standalone_ar/speculator.py:114).
+// vllm/config/speculative.py:430-438, 1940-1951; eagle/utils.py:127, standalone_ar/speculator.py:114@3b3ffc97).
 func draftAttentionBackend(method, draft, target string, v4Draft bool) string {
 	if draft != "" {
 		return draft
@@ -543,7 +543,7 @@ func resolveAttentionBackends(in Input, eng vllmsettings.Settings, g *model.Grap
 
 // attnQueryFor is the query one attention node makes on a pool of tensor-parallel width tp: each rank
 // builds the layer with its share of the query heads and of the KV heads, a KV head replicated when tp
-// exceeds them (Attention(num_heads // tp, ...), e.g. llama.py:158-219; QKVParallelLinear
+// exceeds them (Attention(num_heads // tp, ...), e.g. llama.py:158-219@3b3ffc97; QKVParallelLinear
 // num_kv_head_replicas, vllm/model_executor/layers/linear.py:1147-1155@3b3ffc97), and a latent layer
 // hands the selector its cache width, kv_lora_rank + qk_rope_head_dim (mla_attention.py:506@3b3ffc97),
 // which the graph states as d_h.

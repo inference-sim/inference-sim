@@ -9,7 +9,7 @@ import (
 )
 
 // The release has no mamba_cache_mode (9a4930a797, #63830): whether a recurrent layer's state is
-// cached follows enable_prefix_caching alone (vllm/model_executor/models/config.py:1361-1368
+// cached follows enable_prefix_caching alone (vllm/model_executor/models/config.py:1361-1368@3b3ffc97
 // @3b3ffc97). So checkMambaCache refuses any stated mode, for a Mamba model and any other, with
 // prefix caching on or off, and an unstated one never.
 func TestAStatedMambaCacheModeIsRefused(t *testing.T) {
@@ -64,7 +64,7 @@ func TestResolveAppliesTheMambaCheckToAMambaModel(t *testing.T) {
 	}
 }
 
-// mamba_ssm_cache_dtype: the initializer is "auto" (cache.py:300). NemotronH and Qwen3.5 replace a
+// mamba_ssm_cache_dtype: the initializer is "auto" (config/cache.py:315@3b3ffc97). NemotronH and Qwen3.5 replace a
 // stated "auto" with the checkpoint's value and keep any other stated value
 // (config.py:1415-1431, 1585-1601@3b3ffc97), so a stated value equal to that checkpoint value is the
 // default; another is away from it. A model with no such hook keeps what is stated.

@@ -215,7 +215,7 @@ func (p *Pack) ResolvedAll2AllBackend(backend, moeBackend string) string {
 }
 
 // All2AllBindingRefusal is what vLLM's bind_passthrough_all2all_backend refuses for a stated
-// all2all_backend beside a stated MoE backend (vllm/config/kernel.py:206-227), or "" when it
+// all2all_backend beside a stated MoE backend (vllm/config/kernel.py:236-257@3b3ffc97), or "" when it
 // accepts the pair or this release has no such binding: an all2all_backend other than the default
 // or passthrough beside a MoE backend that dispatches and combines itself, and passthrough beside
 // any other MoE backend. The rules pack and the lowering both ask here, so the two cannot drift.

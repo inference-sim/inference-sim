@@ -25,7 +25,7 @@ import (
 //   - cache_policy_module_path: the CPU tier's eviction policy, when eviction_policy is not
 //     registered (vllm/v1/kv_offload/cpu/policies/factory.py:38-81@3b3ffc97);
 //   - a dotted backpressure_cls or policy_cls in a tier's backpressure block, and a dotted kvcr
-//     tier policy (tiering/factory.py:20-35, tiering/kvcr/manager.py:103-121@3b3ffc97);
+//     tier policy (tiering/factory.py:20-35@3b3ffc97, tiering/kvcr/manager.py:103-121@3b3ffc97);
 //   - EventPublisherFactory.register_publisher: an out-of-tree publisher, which a plugin
 //     registers under a name KVEventsConfig's literal does not hold (vllm/distributed/kv_events.py:
 //     566-598, vllm/config/kv_events.py:18@3b3ffc97);
@@ -87,7 +87,7 @@ var (
 	// registeredPublishers: EventPublisherFactory._registry (vllm/distributed/kv_events.py:611-614@3b3ffc97).
 	registeredPublishers = []string{"null", "zmq"}
 	// backpressureClasses: the classes a short backpressure_cls or policy_cls resolves to in
-	// vllm/v1/kv_offload/tiering/backpressure.py@3b3ffc97 (tiering/factory.py:20-35).
+	// vllm/v1/kv_offload/tiering/backpressure.py@3b3ffc97 (tiering/factory.py:20-35@3b3ffc97).
 	backpressureClasses = []string{"DropAccountingPolicy", "DropStorePolicy", "EMABackpressureDetector", "ThrottledDropPolicy"}
 )
 
@@ -182,7 +182,7 @@ func offloadNotVisible(at string, k offloadKeys) error {
 		return &CodeNotVisibleError{Setting: at + ".spec_name", Value: spec,
 			Loads: loads + " (vllm/v1/kv_offload/factory.py:30-51@3b3ffc97)"}
 	}
-	// Both registered specs read eviction_policy and cache_policy_module_path (cpu/spec.py:238-241,
+	// Both registered specs read eviction_policy and cache_policy_module_path (cpu/spec.py:238-241@3b3ffc97,
 	// tiering/spec.py:467@3b3ffc97); the path is read only for a name the registry does not hold.
 	if policy := defaultOr(k.policy, "lru"); !slices.Contains(registeredPolicies, policy) {
 		loads := release + " registers no such eviction policy, so only one a plugin registered could run"
@@ -237,7 +237,7 @@ func offloadNotVisible(at string, k offloadKeys) error {
 }
 
 // backpressureNotVisible refuses a backpressure_cls or policy_cls that is a dotted path, which vLLM
-// imports, or a short name its backpressure module does not define (tiering/factory.py:20-35,
+// imports, or a short name its backpressure module does not define (tiering/factory.py:20-35@3b3ffc97,
 // 72-89@3b3ffc97).
 func backpressureNotVisible(at string, bp map[string]any) error {
 	keys := make([]string, 0, len(bp))

@@ -2,15 +2,20 @@
 // SPDX-FileCopyrightText: Copyright contributors to the vLLM project
 // Derived from vllm/model_executor/layers/mamba/mamba_utils.py at vLLM v0.35.0+3b3ffc977c2a (3b3ffc977c2acdaebfd3b02ac61ad88584266408).
 // The recurrent layers' state shapes and dtypes: MambaStateShapeCalculator.mamba2_state_shape
-// (:195-221), gated_delta_net_state_shape (:280-302), kda_state_shape (:304-327) and
-// extra_groups_for_head_shards (:269-278); MambaStateDtypeCalculator._mamba_state_dtype (:98-110)
-// and kda_state_dtype (:133-153). The spec each layer builds: MambaBase.get_kv_cache_spec
-// (vllm/model_executor/layers/mamba/abstract.py:65-85), MambaMixer2.get_kv_cache_spec
-// (mamba_mixer2.py:1098-1108), KimiK3DeltaAttention.get_kv_cache_spec
-// (vllm/models/kimi_k3/nvidia/kda.py:829-837) with resolve_kda_prefill_backend (:463-502) and
-// kda_prefill_checkpoint_alignment (vllm/model_executor/layers/mamba/kda_checkpoint.py:16-17).
+// (mamba/mamba_utils.py:184-210@3b3ffc97), gated_delta_net_state_shape (mamba/mamba_utils.py:279-311@3b3ffc97),
+// kda_state_shape (mamba/mamba_utils.py:313-337@3b3ffc97) and extra_groups_for_head_shards
+// (mamba/mamba_utils.py:268-277@3b3ffc97); MambaStateDtypeCalculator._mamba_state_dtype
+// (mamba/mamba_utils.py:100-113@3b3ffc97) and kda_state_dtype (mamba/mamba_utils.py:146-163@3b3ffc97). The spec
+// and layer config each layer builds: MambaBase.get_kv_cache_spec and get_kv_cache_config
+// (vllm/model_executor/layers/mamba/abstract.py:83-112@3b3ffc97), MambaMixer2.get_kv_cache_spec, a
+// component spec of x | B | C (mamba_mixer2.py:1251-1260@3b3ffc97), and each layer's
+// get_cache_checkpoint_alignment: Mamba2's (mamba_mixer2.py:1206-1211@3b3ffc97) and
+// KimiK3DeltaAttention's (vllm/models/kimi_k3/nvidia/kda.py:940-941@3b3ffc97), with
+// resolve_kda_prefill_backend (kimi_k3/nvidia/kda.py:492-531@3b3ffc97) and
+// kda_prefill_checkpoint_alignment (vllm/model_executor/layers/mamba/kda_checkpoint.py:22-33@3b3ffc97).
 // The engine settings the model hooks set: MambaModelConfig, NemotronHForCausalLMConfig and
-// Qwen3_5ForConditionalGenerationConfig (vllm/model_executor/models/config.py:672-733, 853-878);
+// Qwen3_5ForConditionalGenerationConfig (vllm/model_executor/models/config.py:1341-1368, 1411-1438,
+// 1588-1614@3b3ffc97);
 // the hybrid block alignment is core/vllm.AlignHybridBlockSize.
 
 package kernelmodel
@@ -38,7 +43,7 @@ const kdaGateLowerBoundAssumption = "kda_prefill_backend = flashkda: the graph d
 type mambaEnv struct {
 	// tp is the pool's tensor-parallel width; dcp and pcp its decode and prefill context
 	// parallel widths, which a recurrent layer does not shard under (MambaBase.supports_dcp is
-	// False, abstract.py:30).
+	// False, mamba/abstract.py:26@3b3ffc97).
 	tp, dcp, pcp int
 	// capability is the chip's compute capability major version, 0 when unknown.
 	capability int
@@ -334,12 +339,12 @@ func planMamba(g *model.Graph, e engineconfig.Engine, env mambaEnv) (*mambaPlan,
 // with prefix caching on (get_cache_checkpoint_alignment), or 0 where it exports none, and whether
 // the checkpoint offsets keep to the prefix-cache grid (requires_grid_checkpoint_alignment):
 //
-//   - Mamba2 and a short convolution: 1 (mamba_mixer2.py:1206-1211, short_conv.py:355-358@3b3ffc97).
+//   - Mamba2 and a short convolution: 1 (mamba_mixer2.py:1206-1211@3b3ffc97, mamba/short_conv.py:355-358@3b3ffc97).
 //   - KDA: its prefill backend's, 16 for FlashKDA and FLA_CHUNK_SIZE 64 for Triton
 //     (kda_checkpoint.py:22-33@3b3ffc97).
 //   - Gated DeltaNet: 64 on either CUDA prefill backend, FlashInfer's
 //     FLASHINFER_GDN_CHECKPOINT_ALIGNMENT or Triton/FLA's FLA_CHUNK_SIZE
-//     (qwen_gdn_linear_attn.py:1010-1022@3b3ffc97; gdn_attn.py:46, flash_linear_attention/ops/utils.py:32@3b3ffc97, vLLM
+//     (qwen_gdn_linear_attn.py:1010-1022@3b3ffc97; gdn_attn.py:46@3b3ffc97, flash_linear_attention/ops/utils.py:32@3b3ffc97, vLLM
 //     29c6cfc457 for Triton), FlashInfer's on the grid. FlashInfer runs where head_k_dim and
 //     head_v_dim are 128 on SM90, and on SM10x and SM12x with CUDA runtime 13
 //     (_resolve_gdn_prefill_backend, qwen_gdn_linear_attn.py:455-485@3b3ffc97); the pin's image is
@@ -373,7 +378,7 @@ func runsOf(run KVLayerRun, states map[geometry]int64) map[geometry]KVLayerRun {
 
 // modelDType is the width of the model's activations, which the conv state takes under
 // mamba_cache_dtype auto (MambaStateDtypeCalculator._mamba_state_dtype,
-// mamba_utils.py:101-113@3b3ffc97), and whether they are bfloat16. The graph states the weights'
+// mamba/mamba_utils.py:101-113@3b3ffc97), and whether they are bfloat16. The graph states the weights'
 // dtype, not the model's: a weight format narrower than 16 bits is a storage width and the model
 // computes in bf16, as the kernel reads it; a 16- or 32-bit format is its own compute width.
 func modelDType(g *model.Graph) (bytes int, bf16 bool) {
@@ -403,7 +408,7 @@ func dtypeBytes(d model.DType) (int, bool) {
 //
 // The conv state is mamba_cache_dtype, the model's dtype under auto. The temporal state is
 // mamba_ssm_cache_dtype when stated. Under auto, KDA's is float32 (kda_state_dtype,
-// mamba_utils.py:147-164@3b3ffc97); a Mamba-2 layer's (NemotronH) and a GDN layer's (Qwen3.5) is
+// mamba/mamba_utils.py:147-164@3b3ffc97); a Mamba-2 layer's (NemotronH) and a GDN layer's (Qwen3.5) is
 // what the model's hook sets, the checkpoint's value (config.py:1411-1432, 1588-1601@3b3ffc97),
 // which the graph states as the node's state_dtype, and a graph without it is refused by name.
 func stateDTypes(n model.Node, e engineconfig.Engine, modelBytes int) (conv, ssm int, err error) {
@@ -449,9 +454,9 @@ func stateDTypes(n model.Node, e engineconfig.Engine, modelBytes int) (conv, ssm
 }
 
 // stateElems is the elements of the conv state and of the temporal state one rank holds for one
-// layer, from the shape calculators (mamba_utils.py:183-337@3b3ffc97), in the "SD" layout whose
+// layer, from the shape calculators (mamba/mamba_utils.py:183-337@3b3ffc97), in the "SD" layout whose
 // element count the layout does not change. numSpec widens the conv state's window. The ReplaySSM
-// rings and trackers (append_replayssm_ring, mamba_utils.py:82-98,213-254@3b3ffc97, and the rings
+// rings and trackers (append_replayssm_ring, mamba/mamba_utils.py:82-98,213-254@3b3ffc97, and the rings
 // gated_delta_net_state_shape adds at :302-311) are appended only under use_replayssm, false by
 // default (vllm/config/cache.py:330@3b3ffc97) and refused where the engine block is read, so a
 // page holds the conv and temporal states alone.
@@ -460,7 +465,7 @@ func stateElems(n model.Node, tp, numSpec int) (conv, ssm int64, err error) {
 	if n.RecurrentKind == model.RecurrentShortConv {
 		// short_conv_state_shape at tensor-parallel width 1 (the state is replicated), with the
 		// dilated window (conv_kernel - 1) x dilation plus the speculative rows
-		// (qwen4_exp/nvidia/model.py:913-932@3b3ffc97; mamba_utils.py:256-268).
+		// (qwen4_exp/nvidia/model.py:913-932@3b3ffc97; mamba/mamba_utils.py:256-266@3b3ffc97).
 		if n.IntermediateSize <= 0 || n.ConvKernel <= 0 {
 			return 0, 0, fmt.Errorf("the short_conv node states no intermediate_size or conv_kernel")
 		}
@@ -510,7 +515,7 @@ func stateElems(n model.Node, tp, numSpec int) (conv, ssm int64, err error) {
 		return cdim * width, heads * int64(headDim) * int64(n.StateSize), nil
 	case model.RecurrentKDA:
 		// num_k_heads = num_heads and head_k_dim = head_dim = state_size (kda_state_shape,
-		// mamba_utils.py:314-337@3b3ffc97), so the conv state spans q, k and v.
+		// mamba/mamba_utils.py:314-337@3b3ffc97), so the conv state spans q, k and v.
 		cdim, err := div("the conv state's width", 3*n.NumHeads*n.StateSize)
 		if err != nil {
 			return 0, 0, err
@@ -524,7 +529,7 @@ func stateElems(n model.Node, tp, numSpec int) (conv, ssm int64, err error) {
 		// The conv state spans q, k and v: intermediate_size is its whole width, 2 x
 		// num_k_heads x head_k_dim + num_v_heads x head_v_dim, and the temporal state is
 		// (num_v_heads, head_v_dim, head_k_dim) with n_heads the value heads and state_size both
-		// head dimensions (gated_delta_net_state_shape, mamba_utils.py:280-303@3b3ffc97).
+		// head dimensions (gated_delta_net_state_shape, mamba/mamba_utils.py:280-303@3b3ffc97).
 		if err := need("intermediate_size", n.IntermediateSize); err != nil {
 			return 0, 0, err
 		}
@@ -542,7 +547,7 @@ func stateElems(n model.Node, tp, numSpec int) (conv, ssm int64, err error) {
 }
 
 // extraGroupsForHeadShards is MambaStateShapeCalculator.extra_groups_for_head_shards
-// (mamba_utils.py:269-278@3b3ffc97): the groups added so every head's group is sharded with it.
+// (mamba/mamba_utils.py:269-278@3b3ffc97): the groups added so every head's group is sharded with it.
 func extraGroupsForHeadShards(groups, tp int) int {
 	if groups%tp == 0 {
 		return 0
