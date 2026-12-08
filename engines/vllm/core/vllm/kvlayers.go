@@ -50,11 +50,10 @@ type KVLayerRun struct {
 }
 
 // KVGroups is the scheduler's KV cache groups for a model's layers, as vLLM groups them
-// (kv.GroupLayers); nil for no layers. disableHybrid is disable_hybrid_kv_cache_manager, and
-// tagDraftGroups flags the groups holding a run marked draft as the drafter's
-// (kv.GroupOptions.TagDraftGroups); vLLM flags none at the pin (TagsDraftGroups).
-func KVGroups(runs []KVLayerRun, disableHybrid, tagDraftGroups bool) ([]kv.Group, error) {
-	return KVGroupsWith(runs, kv.GroupOptions{DisableHybrid: disableHybrid, TagDraftGroups: tagDraftGroups})
+// (kv.GroupLayers); nil for no layers. disableHybrid is disable_hybrid_kv_cache_manager. No group is
+// the drafter's: vLLM 7fb48d1567 removed EAGLE block dropping and KVCacheGroupSpec.is_eagle_group.
+func KVGroups(runs []KVLayerRun, disableHybrid bool) ([]kv.Group, error) {
+	return KVGroupsWith(runs, kv.GroupOptions{DisableHybrid: disableHybrid})
 }
 
 // KVGroupsWith is KVGroups with every option get_kv_cache_groups reads (kv.GroupOptions), among
@@ -366,13 +365,6 @@ func KVLayers(runs []KVLayerRun) ([]kv.Layer, error) {
 	return layers, nil
 }
 
-// TagsDraftGroups is whether get_kv_cache_groups tags the drafter's groups for a speculative
-// method. At the pin it tags none for any method: vLLM 7fb48d1567 (#66234) removed EAGLE block
-// dropping, use_eagle_block_drop and KVCacheGroupSpec.is_eagle_group, and defaults to lookahead
-// hashes (get_kv_cache_groups returns the groups untagged, vllm/v1/core/kv_cache_planning.py
-// @3b3ffc97 names no is_eagle_group).
-func TagsDraftGroups(string) bool { return false }
-
 // DFlashManager is the DFlashSlidingWindowManager parameters a drafter's sliding-window layers take
 // (Attention.get_kv_cache_config, vllm/model_executor/layers/attention/attention.py:731-745@3b3ffc97)
 // when the method projects its context K/V: num_speculative_tokens, max_concurrent_batches as the
@@ -403,7 +395,7 @@ func checkKVLayersFit(c Config, blockSize, maxModelLen, inFlight, prefillLookahe
 		return err
 	}
 	o := kv.GroupOptions{DisableHybrid: c.DisableHybridKVCacheManager != nil && *c.DisableHybridKVCacheManager,
-		TagDraftGroups: TagsDraftGroups(method), DFlash: dflash}
+		DFlash: dflash}
 	var perBlock int64
 	if c.KVAvailableBytes > 0 {
 		if _, err = kv.PoolBytesPerBlock(layers, o, blockSize); err != nil {
@@ -440,7 +432,7 @@ func kvCapacityOf(c Config, blockSize, maxModelLen, inFlight, prefillLookahead i
 		}
 	}
 	o := kv.GroupOptions{DisableHybrid: c.DisableHybridKVCacheManager != nil && *c.DisableHybridKVCacheManager,
-		TagDraftGroups: TagsDraftGroups(method), DFlash: dflash}
+		DFlash: dflash}
 	limits := kv.RequestLimits{MaxModelLen: maxModelLen, MaxInFlightTokens: inFlight,
 		ExtraRetained: max(0, prefillLookahead-1), DCP: c.DecodeContextParallelSize}
 	cp, err := kv.KVCapacity(layers, o, blockSize, limits, int64(c.NumGPUBlocks))

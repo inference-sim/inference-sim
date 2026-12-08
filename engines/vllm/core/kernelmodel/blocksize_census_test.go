@@ -13,7 +13,7 @@ import (
 )
 
 // The census of X19/VLM-1 over the committed fixtures (kerneltests/testdata/direct and
-// aisimulate). Each v0.32.0 fixture's block_size is removed and the resolution run. A fixture's
+// aisimulate). Each vLLM fixture's block_size is removed and the resolution run. A fixture's
 // header says whether the recorded run stated the size ("block_size N: stated by the run") or the
 // generator filled it in ("not stated"). The classes, with their exact counts:
 //
@@ -32,7 +32,7 @@ import (
 // the head-size-256 attention layers that once were refused (nine fixtures), so Model.V032Pieces
 // names no hybrid-KV-groups piece for them.
 //
-// A v0.32.0 fixture with no block_size line fails the test: the census would otherwise skip it
+// A vLLM fixture with no block_size line fails the test: the census would otherwise skip it
 // without counting it. A fixture is counted when it states engine: {kind: vllm}.
 
 // statedDiffers are the stated fixtures whose resolved size differs from the stated one, keyed by
@@ -152,7 +152,7 @@ func TestBlockSizeResolutionOverTheCensusFixtures(t *testing.T) {
 	var (
 		mu                           sync.Mutex
 		nStated, nRefused, nResolved int
-		nHybridPieces, nV032         int
+		nHybridPieces, nVLLM         int
 		statedClass                  = map[string]int{}
 		coverage                     = map[censusKey]int{}
 	)
@@ -170,10 +170,10 @@ func TestBlockSizeResolutionOverTheCensusFixtures(t *testing.T) {
 				continue
 			}
 			mu.Lock()
-			nV032++
+			nVLLM++
 			mu.Unlock()
 			if !strip.MatchString(body) {
-				t.Errorf("%s: a v0.32.0 fixture states no block_size line, so the census cannot strip it", f)
+				t.Errorf("%s: a vLLM fixture states no block_size line, so the census cannot strip it", f)
 				continue
 			}
 			statedSize := ""
@@ -255,16 +255,16 @@ func TestBlockSizeResolutionOverTheCensusFixtures(t *testing.T) {
 		t.Logf("operator-flag fixtures, %-20s reproduced %3d, refused %3d, differs %3d", mo,
 			coverage[censusKey{mo, "reproduced"}], coverage[censusKey{mo, "refused"}], coverage[censusKey{mo, "differs"}])
 	}
-	t.Logf("v0.32.0 fixtures %d: stated by the run %d (reproduced %d, refused %d, differs %d); no size stated: refused %d (hybrid pieces %d), resolved %d",
-		nV032, nStated, statedClass["reproduced"], statedClass["refused"], statedClass["differs"], nRefused, nHybridPieces, nResolved)
+	t.Logf("vLLM fixtures %d: stated by the run %d (reproduced %d, refused %d, differs %d); no size stated: refused %d (hybrid pieces %d), resolved %d",
+		nVLLM, nStated, statedClass["reproduced"], statedClass["refused"], statedClass["differs"], nRefused, nHybridPieces, nResolved)
 	if sliceN > 1 {
 		// A slice sees part of the fixtures, so its counts are part of the totals; the unsliced run asserts them.
 		return
 	}
-	if nV032 != 679 || nStated != 354 || nRefused != 13 || nResolved != 312 || nHybridPieces != 0 ||
+	if nVLLM != 679 || nStated != 354 || nRefused != 13 || nResolved != 312 || nHybridPieces != 0 ||
 		statedClass["reproduced"] != 71 || statedClass["refused"] != 247 || statedClass["differs"] != 36 || len(statedDiffers) != 36 {
 		t.Errorf("the census counts changed: %d fixtures; stated %d (reproduced %d, refused %d, differs %d); no size stated: refused %d (hybrid %d), resolved %d; "+
-			"want 679; 354 (71, 247, 36); 13 (0), 312", nV032, nStated, statedClass["reproduced"], statedClass["refused"], statedClass["differs"],
+			"want 679; 354 (71, 247, 36); 13 (0), 312", nVLLM, nStated, statedClass["reproduced"], statedClass["refused"], statedClass["differs"],
 			nRefused, nHybridPieces, nResolved)
 	}
 }

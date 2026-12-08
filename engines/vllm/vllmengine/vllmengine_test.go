@@ -346,7 +346,7 @@ func TestDashboardHybridKVDeploymentsBuildAndRun(t *testing.T) {
 			if err := done.Config.Decode(&block); err != nil {
 				t.Fatal(err)
 			}
-			got, err := vllm.KVGroups(block.Layers, false, false)
+			got, err := vllm.KVGroups(block.Layers, false)
 			if err != nil || !reflect.DeepEqual(got, c.want) {
 				t.Errorf("KV groups %v (%v), want %v", got, err, c.want)
 			}
@@ -481,7 +481,7 @@ func TestMuseSparkDeploymentsBuildAndRun(t *testing.T) {
 			if err := done.Config.Decode(&block); err != nil {
 				t.Fatal(err)
 			}
-			if groups, err := vllm.KVGroups(block.Layers, false, false); err != nil || len(groups) < 2 {
+			if groups, err := vllm.KVGroups(block.Layers, false); err != nil || len(groups) < 2 {
 				t.Errorf("%d KV groups (%v): want the hybrid model's several", len(groups), err)
 			}
 			tr, err := enginetest.Drive(func() (engine.Engine, error) { return engine.New(spec) },

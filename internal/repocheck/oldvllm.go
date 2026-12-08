@@ -97,7 +97,7 @@ func ScanOldVLLM(root string, allow []OldVLLMAllow) (findings []OldVLLMFinding, 
 			sc.Buffer(make([]byte, 1<<20), 1<<24)
 			for n := 1; sc.Scan(); n++ {
 				line := sc.Text()
-				if !OldVLLMCommits.MatchString(line) && !(isGo && OldVLLMNames.MatchString(line)) {
+				if !OldVLLMCommits.MatchString(line) && (!isGo || !OldVLLMNames.MatchString(line)) {
 					continue
 				}
 				covered := false

@@ -10,7 +10,7 @@ import (
 // One request's blocks over its groups are each group's own: full attention every token, a
 // sliding window its admission cap (window - 1 + extra retained + in-flight tokens, plus the block
 // the window may start inside), and a circular buffer its one ring block
-// (_max_memory_usage_bytes_from_groups, vllm/v1/core/kv_cache_utils.py:2337-2366@5df63a72).
+// (_max_memory_usage_bytes_from_groups, vllm/v1/core/kv_cache_planning.py:1085-1110@3b3ffc97).
 func TestMaxRequestBlocksSumsEveryGroupsAdmissionCap(t *testing.T) {
 	limits := RequestLimits{MaxModelLen: 4096, MaxInFlightTokens: 512, ExtraRetained: 2}
 	// gpt-oss-style hybrid: a 128-token window and full attention, one group each.
@@ -34,7 +34,7 @@ func TestMaxRequestBlocksSumsEveryGroupsAdmissionCap(t *testing.T) {
 
 // The check passes a pool that holds one request beside the null block and refuses one block
 // fewer, with vLLM's message and the longest window that fits (_check_enough_kv_cache_memory and
-// _estimate_max_model_len_from_groups, kv_cache_utils.py:1003-1040, 2369-2412@5df63a72).
+// _estimate_max_model_len_from_groups, kv_cache_planning.py:99-138, 1113-1155@3b3ffc97).
 func TestCheckEnoughKVCacheMemoryIsVLLMsStartupCheck(t *testing.T) {
 	limits := RequestLimits{MaxModelLen: 4096, MaxInFlightTokens: 512}
 	layers := []Layer{{Spec: LayerSlidingWindow, Window: 128, KVHeads: 8, HeadSize: 64},

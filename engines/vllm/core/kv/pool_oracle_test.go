@@ -79,7 +79,7 @@ func layersOfCase(t *testing.T, c ocCase) []Layer {
 
 // The KV pool's bytes per block, at a cache stored as fp8, is the figure vLLM's own
 // _get_kv_cache_bytes_per_block gives for the layers each stated architecture builds
-// (vllm/v1/core/kv_cache_utils.py:1515-1552@5df63a72). The expected numbers are not written here:
+// (vllm/v1/core/kv_cache_planning.py:431-453@3b3ffc97). The expected numbers are not written here:
 // oracle/lower/extract.py builds vLLM's spec classes for every layer, applies the kernel block
 // sizes the attention backends declare through vLLM's customize_attention_spec
 // (vllm/v1/worker/utils.py:476-486), groups them with get_kv_cache_groups and prints each spec's

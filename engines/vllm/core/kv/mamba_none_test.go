@@ -76,7 +76,7 @@ func TestMambaNoneFreesBlocksBelowTheLastToken(t *testing.T) {
 }
 
 // Hybrid groups run at the LCM of their block sizes when prefix caching is off
-// (resolve_kv_cache_block_sizes, kv_cache_utils.py:804-904@5df63a72): 16 and Mamba's max_model_len
+// (resolve_kv_cache_block_sizes, kv_cache_utils.py:859-986@3b3ffc97): 16 and Mamba's max_model_len
 // 64. A speculative step's blocks leave out Mamba's, which it counts itself
 // (scheduler.py:347-357): cdiv(3, 16) = 1 for the attention group alone.
 func TestMambaNoneBlockSizeAndSpecDecodeBlocks(t *testing.T) {
@@ -89,8 +89,9 @@ func TestMambaNoneBlockSizeAndSpecDecodeBlocks(t *testing.T) {
 	}
 }
 
-// A Mamba group in mode "none" with prefix caching on is unreachable in vLLM, whose config hook
-// sets the mode to "align" (vllm/model_executor/models/config.py:672-706@5df63a72): refused by
+// A Mamba group in mode "none" with prefix caching on is unreachable in vLLM, which manages a Mamba
+// group with prefix caching whenever it is on (vllm/model_executor/layers/mamba/abstract.py:
+// 103-111@3b3ffc97): refused by
 // name, as an error from CheckGroups and a panic from the manager.
 func TestMambaNoneWithPrefixCachingIsRefused(t *testing.T) {
 	groups := []Group{{Kind: FullAttention}, noneGroup(64, 0)}

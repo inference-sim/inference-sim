@@ -3,6 +3,7 @@ package kernelmodel
 import (
 	"fmt"
 	"github.com/inference-sim/inference-sim/engines/vllm/internal/upstream"
+	"math"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -54,10 +55,10 @@ func openEdited(t *testing.T, drop ...string) *Model {
 	return m
 }
 
-// At vLLM 0.32.0, Engine returns the batch settings as vLLM resolves them: a stated value is
+// At the pinned vLLM, Engine returns the batch settings as vLLM resolves them: a stated value is
 // kept, and an unstated one is vLLM's default for the GPU (h200: 1024 sequences, 8192 tokens;
-// vllm/engine/arg_utils.py:2933-2942@5df63a72), each with its source in EngineSources.
-func TestEngineResolvesUnstatedBatchSettingsAt032(t *testing.T) {
+// vllm/engine/arg_utils.py:3067-3080@3b3ffc97), each with its source in EngineSources.
+func TestEngineResolvesUnstatedBatchSettingsAtThePin(t *testing.T) {
 	for _, c := range []struct {
 		name         string
 		drop         []string
@@ -93,7 +94,7 @@ func TestEngineResolvesUnstatedBatchSettingsAt032(t *testing.T) {
 	}
 }
 
-// At vLLM 0.32.0 an unstated max_num_batched_tokens is raised to max_model_len when the engine
+// At the pinned vLLM an unstated max_num_batched_tokens is raised to max_model_len when the engine
 // block states enable_chunked_prefill false (vllm/engine/arg_utils.py:3274-3279@3b3ffc97), and
 // stays the GPU's default when it states true or nothing.
 func TestEngineResolvesTheTokenBudgetFromEnableChunkedPrefill(t *testing.T) {
@@ -127,16 +128,16 @@ func TestEngineResolvesTheTokenBudgetFromEnableChunkedPrefill(t *testing.T) {
 	}
 }
 
-// An unstated block_size at 0.32.0 is still refused, naming the open issue (#2425); at 0.31.0 the
-// block is returned as stated, and an unstated batch setting is refused, as before.
+// An unstated block_size on this fixture (GLM-5 with an MTP draft, which adds attention layers) is
+// refused at the pin, naming the open issue (#2425).
 func TestEngineRefusesWhatItDoesNotResolve(t *testing.T) {
 	_, err := openEdited(t, "block_size: 64").Engine()
 	if err == nil || !strings.Contains(err.Error(), "inference-sim/issues/2425") {
-		t.Errorf("0.32.0 without block_size: %v, want a refusal citing inference-sim/inference-sim#2425", err)
+		t.Errorf("without block_size: %v, want a refusal citing inference-sim/inference-sim#2425", err)
 	}
 }
 
-// openWithoutBlockSize opens a committed 0.32.0 fixture with its block_size removed, as a
+// openWithoutBlockSize opens a committed fixture with its block_size removed, as a
 // generated deployment states none (X19).
 func openWithoutBlockSize(t *testing.T, fixture string) (*Model, error) {
 	t.Helper()
@@ -164,7 +165,7 @@ func openWithoutBlockSize(t *testing.T, fixture string) (*Model, error) {
 
 // An unstated block_size resolves at the pin as vLLM's own selection does from the pin's default
 // block size of 64 (vllm/config/cache.py:185@3b3ffc97), with the source citing the pin's
-// update_block_size_for_backend lines, not the as-recorded v0.33.0 table (default 16). The sizes are
+// update_block_size_for_backend lines, not the as-recorded table (default 16). The sizes are
 // the pin table's: 64 for the single-backend fixtures, 256 for DeepSeek-V4's layer backends. The
 // as-recorded table stays tested against the logs it came from (blocksize_recorded_test.go).
 func TestEngineResolvesAnUnstatedBlockSizeAtThePin(t *testing.T) {
@@ -188,8 +189,8 @@ func TestEngineResolvesAnUnstatedBlockSizeAtThePin(t *testing.T) {
 				t.Fatalf("Engine: block_size %d, %v; want %d", e.BlockSize, err, c.size)
 			}
 			src := m.EngineSources()["block_size"]
-			if !strings.Contains(src, "vllm/platforms/interface.py:814-828@3b3ffc97") || strings.Contains(src, "4ba787ec") {
-				t.Errorf("source %q, want it to cite the pin's update_block_size_for_backend and not v0.33.0", src)
+			if !strings.Contains(src, "vllm/platforms/interface.py:814-828@3b3ffc97") || !strings.HasPrefix(src, "vLLM "+upstream.Tag+" ") {
+				t.Errorf("source %q, want it to name the pin and cite the pin's update_block_size_for_backend", src)
 			}
 		})
 	}
@@ -253,40 +254,177 @@ func openWithMemoryUtilization(t *testing.T, line string) (*Model, error) {
 	return Open("v.yaml", r)
 }
 
-// An unstated gpu_memory_utilization is vLLM's default, 0.92 (the head's DEFAULT_GPU_MEMORY_UTILIZATION,
-// which applies with the extensible KV cache off; with it on the head defaults to 1.0, which the engine
-// does not model and the source says), with the line it is written on; a stated value is kept;
-// and the KV budget is sized from the resolved value, so the kernel and Engine agree.
-func TestEngineResolvesAnUnstatedMemoryUtilization(t *testing.T) {
-	for _, c := range []struct{ release, source string }{
-		{upstream.Version, "vllm/config/cache.py:186,494-500@3b3ffc97"},
+// openWithMemoryUtilizationAnd is openWithMemoryUtilization with extra engine lines added beside
+// gpu_memory_utilization's place (each "key: value", at the engine block's indent).
+func openWithMemoryUtilizationAnd(t *testing.T, line string, extra ...string) (*Model, error) {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join("..", "..", "testdata", "scenarios", "glm-5-h200-tp8-mtp3.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	re := regexp.MustCompile(`(?m)^(\s*)gpu_memory_utilization:.*\n`)
+	if !re.Match(raw) {
+		t.Fatal("fixture states no gpu_memory_utilization")
+	}
+	repl := ""
+	if line != "" {
+		repl = "${1}gpu_memory_utilization: " + line + "\n"
+	}
+	for _, x := range extra {
+		repl += "${1}" + x + "\n"
+	}
+	body := re.ReplaceAllString(string(raw), repl)
+	r := repos()
+	r.Scenarios = t.TempDir()
+	if err := os.WriteFile(filepath.Join(r.Scenarios, "v.yaml"), []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return Open("v.yaml", r)
+}
+
+// wantMeasuredKV is measure_kv_cache_bytes (vllm/v1/worker/extensible_kv_cache.py:628-654@3b3ffc97)
+// written out over the kernel's terms, independently of measuredKVBytes: everything resident after
+// warmup but the KV cache (the fixed occupancy less the activation peak) is the engine's, and the
+// cache takes the rest of min(the budget, the device less the pre-snapshot memory and a margin of
+// max(1 GiB, 0.75 x transient)), less the transient: the activation peak plus the CUDA graph
+// estimate when the profiler makes one (gpu_worker.py:814-816, 984-986@3b3ffc97).
+func wantMeasuredKV(t *testing.T, m *Model, util float64, graphsEstimated bool) int64 {
+	t.Helper()
+	mem, err := m.KVMemory()
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := m.k.FixedBytes()
+	pre := m.k.(interface{ PreSnapshotBytes() int64 }).PreSnapshotBytes()
+	resident := f.Weights + f.CUDAGraph + f.EPLBRedundant + f.CommBuffers + f.NonTorchInBudget + f.EngineBuffers
+	transient := f.ActivationPeak
+	if graphsEstimated {
+		transient += f.CUDAGraph
+	}
+	margin := int64(transient) * 3 / 4
+	if margin < 1<<30 {
+		margin = 1 << 30
+	}
+	requested := int64(math.Ceil(float64(mem.DeviceBytes) * util))
+	a := requested - resident
+	if b := mem.DeviceBytes - pre - resident - margin; b < a {
+		a = b
+	}
+	return a - transient
+}
+
+// At the pin an unstated gpu_memory_utilization resolves by the sizing mode
+// (resolved_gpu_memory_utilization, vllm/config/cache.py:494-500@3b3ffc97): with the extensible KV
+// cache, on by default on CUDA (vllm/config/vllm.py:3465-3555@3b3ffc97), it is 1.0 and the pool is
+// what measure_kv_cache_bytes leaves after warmup; with enable_extensible_kv_cache: false it is
+// DEFAULT_GPU_MEMORY_UTILIZATION, 0.92, and the pool is ceil(total x 0.92) less the profiled non-KV
+// memory, as before. Engine, EngineSources and the kernel's plan report the resolved values.
+func TestEngineResolvesAnUnstatedMemoryUtilizationByTheSizingMode(t *testing.T) {
+	on, err := openWithMemoryUtilizationAnd(t, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, err := on.Engine()
+	if err != nil || e.GPUMemoryUtilization != 1.0 || !on.ExtensibleKVCache() {
+		t.Fatalf("Engine: gpu_memory_utilization %v, extensible %v (%v); want 1.0 with the extensible KV cache on",
+			e.GPUMemoryUtilization, on.ExtensibleKVCache(), err)
+	}
+	if src := on.EngineSources()["gpu_memory_utilization"]; !strings.Contains(src, "vllm/config/cache.py:494-500@3b3ffc97") {
+		t.Errorf("source %q, want it to cite resolved_gpu_memory_utilization", src)
+	}
+	if on.Lowered().Plan.MemoryFraction != 1.0 {
+		t.Errorf("the kernel prices %v, not the resolved 1.0", on.Lowered().Plan.MemoryFraction)
+	}
+	memOn, err := on.KVMemory()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := wantMeasuredKV(t, on, 1.0, true); memOn.AllocatableBytes != want {
+		t.Errorf("extensible pool %d bytes, want measure_kv_cache_bytes's %d", memOn.AllocatableBytes, want)
+	}
+	if memOn.BudgetBytes-memOn.AllocatableBytes != memOn.FixedBytes {
+		t.Errorf("budget %d less pool %d is not the fixed occupancy %d", memOn.BudgetBytes, memOn.AllocatableBytes, memOn.FixedBytes)
+	}
+
+	off, err := openWithMemoryUtilizationAnd(t, "", "enable_extensible_kv_cache: false")
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, err = off.Engine()
+	if err != nil || e.GPUMemoryUtilization != 0.92 || off.ExtensibleKVCache() {
+		t.Fatalf("Engine with the extensible KV cache off: gpu_memory_utilization %v, extensible %v (%v); want 0.92, off",
+			e.GPUMemoryUtilization, off.ExtensibleKVCache(), err)
+	}
+	if src := off.EngineSources()["gpu_memory_utilization"]; !strings.Contains(src, "vllm/config/cache.py:186, 494-500@3b3ffc97") {
+		t.Errorf("source %q, want it to cite DEFAULT_GPU_MEMORY_UTILIZATION", src)
+	}
+	memOff, err := off.KVMemory()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := int64(math.Ceil(float64(memOff.DeviceBytes)*0.92)) - memOff.FixedBytes; memOff.AllocatableBytes != want {
+		t.Errorf("estimate-sized pool %d bytes, want ceil(total x 0.92) less the fixed occupancy, %d", memOff.AllocatableBytes, want)
+	}
+	// A stated 0.92 with the cache off is the same engine.
+	stated, err := openWithMemoryUtilizationAnd(t, "0.92", "enable_extensible_kv_cache: false")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b, err := stated.KVMemory(); err != nil || b.AllocatableBytes != memOff.AllocatableBytes {
+		t.Errorf("a stated 0.92 with the cache off sizes %d (%v), the unstated default %d", b.AllocatableBytes, err, memOff.AllocatableBytes)
+	}
+	// The law the default change is for: measured sizing at 1.0 leaves the cache more memory.
+	if memOn.AllocatableBytes <= memOff.AllocatableBytes {
+		t.Errorf("extensible pool %d is not larger than the 0.92 pool %d", memOn.AllocatableBytes, memOff.AllocatableBytes)
+	}
+}
+
+// With the extensible KV cache a stated gpu_memory_utilization still caps the budget
+// (min(requested - non_kv_used, headroom - margin)), and with VLLM_MEMORY_PROFILER_ESTIMATE_CUDAGRAPHS=0
+// the headroom kept for the transient is the activation peak alone.
+func TestExtensibleKVCacheHonoursAStatedUtilizationAndTheGraphEstimate(t *testing.T) {
+	for _, c := range []struct {
+		util     string
+		v        float64
+		env      []string
+		estimate bool
+	}{
+		{"0.85", 0.85, nil, true},
+		{"0.99", 0.99, nil, true},
+		{"", 1.0, []string{"env: {VLLM_MEMORY_PROFILER_ESTIMATE_CUDAGRAPHS: \"0\"}"}, false},
 	} {
-		t.Run(c.release, func(t *testing.T) {
-			m, err := openWithMemoryUtilization(t, "")
-			if err != nil {
-				t.Fatal(err)
-			}
-			e, err := m.Engine()
-			if err != nil || e.GPUMemoryUtilization != 0.92 {
-				t.Fatalf("Engine: gpu_memory_utilization %v (%v), want 0.92", e.GPUMemoryUtilization, err)
-			}
-			if src := m.EngineSources()["gpu_memory_utilization"]; !strings.Contains(src, c.source) {
-				t.Errorf("source %q, want it to cite %s", src, c.source)
-			}
-			if m.Lowered().Plan.MemoryFraction != 0.92 {
-				t.Errorf("the kernel does not price the resolved 0.92")
-			}
-			// The KV budget is sized from it: a stated 0.92 gives the same budget.
-			stated, err := openWithMemoryUtilization(t, "0.92")
-			if err != nil {
-				t.Fatal(err)
-			}
-			a, errA := m.KVMemory()
-			b, errB := stated.KVMemory()
-			if errA != nil || errB != nil || a.AllocatableBytes != b.AllocatableBytes {
-				t.Errorf("KV budget %v (%v) differs from a stated 0.92's %v (%v)", a.AllocatableBytes, errA, b.AllocatableBytes, errB)
-			}
-		})
+		m, err := openWithMemoryUtilizationAnd(t, c.util, c.env...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		mem, err := m.KVMemory()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := wantMeasuredKV(t, m, c.v, c.estimate); mem.AllocatableBytes != want {
+			t.Errorf("util %q env %v: pool %d bytes, want %d", c.util, c.env, mem.AllocatableBytes, want)
+		}
+	}
+}
+
+// A stated enable_extensible_kv_cache: true beside kv_cache_memory_bytes is vLLM's ValueError
+// (vllm/config/vllm.py:3487-3491, 3547-3548@3b3ffc97); a stated kv_cache_memory_bytes alone turns
+// the extensible cache off and is taken whole.
+func TestExtensibleKVCacheBesideAStatedKVCacheSize(t *testing.T) {
+	if _, err := openWithMemoryUtilizationAnd(t, "", "kv_cache_memory_bytes: 21474836480", "enable_extensible_kv_cache: true"); err == nil ||
+		!strings.Contains(err.Error(), "kv_cache_memory_bytes overrides") {
+		t.Errorf("stated true beside kv_cache_memory_bytes: %v, want vLLM's refusal", err)
+	}
+	m, err := openWithMemoryUtilizationAnd(t, "", "kv_cache_memory_bytes: 21474836480")
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, err := m.Engine()
+	if err != nil || m.ExtensibleKVCache() || e.GPUMemoryUtilization != 0.92 {
+		t.Fatalf("Engine beside kv_cache_memory_bytes: %v, %v (%v); want off and 0.92", m.ExtensibleKVCache(), e.GPUMemoryUtilization, err)
+	}
+	if b, err := m.KVMemory(); err != nil || b.AllocatableBytes != 21474836480 {
+		t.Errorf("pool %d (%v), want the stated 20 GiB", b.AllocatableBytes, err)
 	}
 }
 
@@ -313,7 +451,7 @@ func TestEngineKeepsOrRefusesAStatedMemoryUtilization(t *testing.T) {
 	for _, c := range []struct {
 		util float64
 		want float64
-	}{{0, 0.92}, {1.5, 1.5}, {-0.1, -0.1}, {0.5, 0.5}, {1, 1}} {
+	}{{0, 1.0}, {1.5, 1.5}, {-0.1, -0.1}, {0.5, 0.5}, {1, 1}} {
 		got := resolveEngine(in, engineconfig.Engine{GPUMemoryUtilization: c.util}).engine.GPUMemoryUtilization
 		if got != c.want {
 			t.Errorf("resolveEngine with gpu_memory_utilization %v gave %v, want %v", c.util, got, c.want)
@@ -395,8 +533,9 @@ func TestEngineRefusesAnUnstatedBlockSizeOnAPoolWiderThanTheOracleRan(t *testing
 
 // The kernel prices the engine Engine reports and the scheduler runs, for all four resolved
 // settings. Under a batched data-parallel MoE (DeepEP low-latency, nixl_ep or alltoall_batched,
-// expert parallel, DP > 1) vLLM caps an unstated max_num_seqs and max_num_batched_tokens at 256; the kernel's own
-// fallback is v0.31.0's, which skips that cap.
+// expert parallel, DP > 1) vLLM caps an unstated max_num_batched_tokens at 256 (vllm/engine/arg_utils.py:3250-3254@3b3ffc97)
+// and an unstated max_num_seqs at that budget (:3316-3318@3b3ffc97); the lowering's own fallback
+// caps the budget but not max_num_seqs.
 func TestKernelPricesTheEngineSettingsEngineReportsInBatchedDP(t *testing.T) {
 	withRecordedBlockSizeTable(t)
 	const fixture = "minimax-m2.5-b200-fp4-vllm-tp2-ep4-dp2.yaml"
@@ -445,7 +584,7 @@ func checkBatchedDPSettings(t *testing.T, fixture, body string) {
 	}
 }
 
-// openGPTOSSWithSpeculation opens the gpt-oss-120b Hopper fixture at 0.32.0 with block_size
+// openGPTOSSWithSpeculation opens the gpt-oss-120b Hopper fixture with block_size
 // removed, the KV dtype auto and the given speculative block ("" for none).
 func openGPTOSSWithSpeculation(t *testing.T, speculative string) (*Model, error) {
 	t.Helper()
@@ -561,7 +700,7 @@ func TestIndexerKVDTypeIsReadForMiniMaxM3Only(t *testing.T) {
 
 // DeepSeek V4 and V4.1 build their indexer cache as an MLA spec, so attention_config.indexer_kv_dtype
 // is neither "read only for MiniMax-M3" nor absent for them: vLLM resolves it
-// (dsa_indexer_uses_fp4, vllm/v1/attention/backends/mla/indexer.py:59-84@5df63a72; the table in
+// (dsa_indexer_uses_fp4, vllm/v1/attention/backends/mla/indexer.py:66-109@3b3ffc97; the table in
 // core/rulepack/v0_35/testdata/vllm_indexer_kv_dtype.json is that function's output). auto and fp8 are the
 // 132-byte record the catalog graph states, so they are accepted and leave the KV layers unchanged;
 // bf16 and nvfp4 are refused with vLLM's reason, fp8_e4m3 is not a member of the dtype's type, and
@@ -853,7 +992,7 @@ func TestEngineResolvesAnUnstatedBlockSizeForGemma4(t *testing.T) {
 }
 
 // withRecordedBlockSizeTable runs the test with the block-size oracle's table read as recorded
-// (v0.33.0), whatever commit the build models: the tests that follow check what kernelmodel does
+// (at an earlier pin, default 16), whatever commit the build models: the tests that follow check what kernelmodel does
 // with a resolved or refused size, not what the pin resolves, which TestEngineRefusesAnUnstatedBlockSize
 // WhileTheTableIsFromAnotherCommit holds.
 func withRecordedBlockSizeTable(t *testing.T) {

@@ -245,6 +245,12 @@ func (s *Scheduler) ConnectorModels() sched.Capabilities {
 		MambaGroups: true}
 }
 
+// HasUnorderedLoads implements sched.UnorderedLoads: a bidirectional producer also pulls KV from
+// the decoder (NixlConnector.has_unordered_loads,
+// vllm/distributed/kv_transfer/kv_connector/v1/nixl/connector.py:206-213@3b3ffc97). The consumer
+// role the base class adds is the scheduler's own check.
+func (s *Scheduler) HasUnorderedLoads() bool { return s.cfg.Bidirectional }
+
 // LoadedGroups implements sched.GroupLoader: NIXL transfers the request's own blocks, so its load
 // restores every transfer group (NixlConnector.get_loaded_kv_cache_group_ids, nixl/connector.py:
 // 170-171), a bounded-replay window among them. Every group is a transfer group here

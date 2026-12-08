@@ -232,6 +232,13 @@ type Engine struct {
 	// from gpu_memory_utilization (vllm/config/cache.py:383@3b3ffc97). A run input, not an
 	// engine outcome. Nil derives it; a stated value is positive.
 	KVCacheMemoryBytes *int64 `yaml:"kv_cache_memory_bytes,omitempty"`
+	// EnableExtensibleKVCache is CacheConfig.enable_extensible_kv_cache
+	// (--[no-]enable-extensible-kv-cache, vllm/config/cache.py:392@3b3ffc97): the KV cache is sized
+	// from the memory measured after warmup and CUDA graph capture, and an unstated
+	// gpu_memory_utilization is 1.0 rather than 0.92. Nil is unstated: on unless something rules
+	// it out (core/vllm ResolveExtensibleKVCache); false turns it off. The engine resolves it
+	// (core/kernelmodel resolveEngine, reported by Model.ExtensibleKVCache and EngineSources).
+	EnableExtensibleKVCache *bool `yaml:"enable_extensible_kv_cache,omitempty"`
 	// PrefixMatchUnit is the finest token boundary a prefix-cache hit can land on, which may
 	// be finer than the KV block size where every group's block size divides by it
 	// (vllm/config/cache.py:204@3b3ffc97). Zero means unset: the block size.

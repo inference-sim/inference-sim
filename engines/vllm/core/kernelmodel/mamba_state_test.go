@@ -51,7 +51,7 @@ func mustPlan(t *testing.T, g *model.Graph, e engineconfig.Engine, tp int) *mamb
 }
 
 // The per-rank state bytes are the sum over the state tensors of their elements times their dtype,
-// from vLLM's shape calculators (mamba_utils.py:195-327@5df63a72). Each case is worked by hand.
+// from vLLM's shape calculators (vllm/model_executor/layers/mamba/mamba_utils.py:166-337@3b3ffc97). Each case is worked by hand.
 //
 //	Kimi-K3, tp 8: conv (3 x 96 x 128 / 8 = 4608) x 3 = 13824 bf16 (27648 B), ssm 12 x 128 x 128 = 196608 fp32 (786432 B).
 //	Nemotron-3-Ultra, tp 8: conv (16384 + 2 x 8 x 128) / 8 = 2304, x 3 = 6912 bf16 (13824 B), ssm 32 x 64 x 128 = 262144 fp32.
@@ -204,7 +204,7 @@ func TestAttentionFreeModelKeepsItsBlockSize(t *testing.T) {
 	}
 }
 
-// What the graph or the engine block cannot state, or vLLM v0.32.0 does not accept, is refused by
+// What the graph or the engine block cannot state, or the pinned vLLM does not accept, is refused by
 // name, and the text is stable.
 func TestRecurrentLayersRefuseWhatTheyDoNotMap(t *testing.T) {
 	noDType := mamba2
@@ -269,7 +269,7 @@ func TestRecurrentLayersRefuseWhatTheyDoNotMap(t *testing.T) {
 // A 256-wide attention head beside recurrent layers is sized like a 128-wide one. At the modelled vLLM
 // no FlashAttention version chooses a kernel block for it: get_supported_kernel_block_sizes is
 // MultipleOf(16) (flash_attn.py:472-479@3b3ffc97), as FlashInfer's and Triton's smallest are
-// (flashinfer.py:596-613@0fda86a3, triton_attn.py:345-346@3b3ffc97), so whichever backend the install selects the
+// (flashinfer.py:678-700@3b3ffc97, triton_attn.py:345-346@3b3ffc97), so whichever backend the install selects the
 // smallest kernel block is 16 and the platform keeps CacheConfig.DEFAULT_BLOCK_SIZE for an unstated
 // block_size, 64 at the pin, so the hybrid alignment starts from 64 (#2678; it took 16 before).
 // Laws, for every head size up to 256 and both stated and unstated block: the kernel block is 16, the
@@ -521,5 +521,25 @@ func TestRecurrentDrafterBesideAnAttentionOnlyTargetIsRefused(t *testing.T) {
 	// A speculator the engine does not enable runs no drafter layers, so nothing is refused.
 	if _, err := kvLayersOf(g, deployment.Pool{}, engineconfig.Engine{}, deepseekServing{}); err != nil {
 		t.Errorf("speculation off: %v", err)
+	}
+}
+
+// The hybrid alignment sizes the attention page only for cache dtypes whose page no CUDA
+// backend's customize_spec changes (vLLM 43c7ceb404 applies it to the MLA page,
+// vllm/platforms/interface.py:1020-1045@3b3ffc97). MLACommonBackend changes the page only for
+// the per-token-head modes (mla_attention.py:1999-2012), so those, and every packed format,
+// stay refused beside recurrent layers; the dtypes that are sized keep their width.
+func TestHybridPageDTypesAreTheOnesCustomizeSpecLeaves(t *testing.T) {
+	g := &model.Graph{Global: model.GlobalShape{WeightDType: model.DTypeBF16}}
+	for d, want := range map[string]int64{"": 2, "auto": 2, "bfloat16": 2, "float16": 2, "fp8": 1, "fp8_e4m3": 1, "fp8_e5m2": 1} {
+		if got, err := attentionElemBytes(d, g); err != nil || got != want {
+			t.Errorf("%q: %d B (%v), want %d", d, got, err, want)
+		}
+	}
+	for _, d := range []string{"fp8_per_token_head", "int8_per_token_head", "int4_per_token_head", "nvfp4", "nvfp4_ds_mla",
+		"fp8_ds_mla", "mxfp4_mla", "turboquant_4bit", "ultraquant_4bit"} {
+		if _, err := attentionElemBytes(d, g); err == nil {
+			t.Errorf("%q beside recurrent layers was sized; its page is the backend's customize_spec's", d)
+		}
 	}
 }
