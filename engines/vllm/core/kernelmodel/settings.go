@@ -4,11 +4,11 @@ package kernelmodel
 
 import (
 	"fmt"
-	"math"
 
 	sim "github.com/inference-sim/inference-sim/engines/vllm/core/runconfig"
 
 	"github.com/inference-sim/inference-sim/engines/vllm/core/engineconfig"
+	"github.com/inference-sim/inference-sim/engines/vllm/core/kv"
 )
 
 // Settings is everything a simulator sizes one engine from, every value answered by the
@@ -122,13 +122,13 @@ func (m *Model) settings(reservedBytes int64, startupCheck bool) (Settings, erro
 	s.MaxModelLen, s.MaxModelLenFrom = m.resolvedMaxModelLen(e.MaxModelLen,
 		estimateMaxModelLen(need, checkBlocks(b), m.id.defaultWindow))
 	if e.MaxModelLen.Auto() && s.MaxModelLen == 0 && m.id.defaultWindow > 0 {
-		return Settings{}, fmt.Errorf("kernelmodel: Cannot auto-fit max_model_len: not enough GPU " +
-			"memory available to serve even a single token. Try increasing `gpu_memory_utilization`")
+		// _auto_fit_max_model_len's refusal (vllm/v1/core/kv_cache_planning.py:1208-1220@3b3ffc97).
+		return Settings{}, fmt.Errorf("kernelmodel: %s", autoFitMessage(m.KVMemoryHint()))
 	}
 	if !startupCheck {
 		return s, nil
 	}
-	if err := checkEnoughKVCacheMemory(b, need, s.MaxModelLen); err != nil {
+	if err := checkEnoughKVCacheMemory(b, need, s.MaxModelLen, m.KVMemoryHint()); err != nil {
 		return Settings{}, err
 	}
 	return s, nil
@@ -173,16 +173,26 @@ func estimateMaxModelLen(need func(int) int64, avail int64, window int) int {
 	return best
 }
 
+// autoFitMessage is _auto_fit_max_model_len's refusal when not one token fits
+// (vllm/v1/core/kv_cache_planning.py:1208-1220@3b3ffc97), word for word.
+func autoFitMessage(h kv.MemoryHint) string {
+	hint := h.String()
+	if h.AfterWarmup {
+		hint = "CUDA graph capture and warmup left no memory for the KV cache. Increase " +
+			"`gpu_memory_utilization`, reduce the memory CUDA graphs take (fewer or smaller capture sizes " +
+			"in the compilation config), or use more GPUs."
+	}
+	return "Cannot auto-fit max_model_len: not enough GPU memory available to serve even a single token. " + hint
+}
+
 // checkEnoughKVCacheMemory refuses an engine whose KV cache cannot hold one request of
-// max_model_len tokens, as vLLM v0.31.0 refuses to start it (check_enough_kv_cache_memory and
-// _check_enough_kv_cache_memory, vllm/v1/core/kv_cache_utils.py:898-935, 999-1034, applied per
-// worker at :2788-2800). The message is vLLM's, GiB rounded to two places as format_gib does
-// (vllm/utils/mem_utils.py:30-31).
-func checkEnoughKVCacheMemory(b KVBudget, need func(int) int64, maxModelLen int) error {
+// max_model_len tokens, as vLLM refuses to start it (_check_enough_kv_cache_memory,
+// vllm/v1/core/kv_cache_planning.py:99-138@3b3ffc97, applied per worker at :1444-1447). The
+// messages are vLLM's word for word (kv.NoMemoryMessage, kv.TooSmallMessage), with the hint h.
+func checkEnoughKVCacheMemory(b KVBudget, need func(int) int64, maxModelLen int, h kv.MemoryHint) error {
 	avail := checkBlocks(b)
 	if avail <= 0 {
-		return fmt.Errorf("kernelmodel: No available memory for the cache blocks. Try increasing " +
-			"`gpu_memory_utilization` when initializing the engine")
+		return fmt.Errorf("kernelmodel: %s", kv.NoMemoryMessage(h))
 	}
 	if maxModelLen <= 0 {
 		return nil // no window: requireWindowFits refuses it, naming the scenario
@@ -191,15 +201,9 @@ func checkEnoughKVCacheMemory(b KVBudget, need func(int) int64, maxModelLen int)
 	if needed <= avail {
 		return nil
 	}
-	estimated := ""
-	if n := estimateMaxModelLen(need, avail, maxModelLen); n > 0 {
-		estimated = fmt.Sprintf("Based on the available memory, the estimated maximum model length is %d. ", n)
-	}
-	gib := func(bytes int64) float64 { return math.Round(float64(bytes)/(1<<30)*100) / 100 }
-	return fmt.Errorf("kernelmodel: To serve at least one request with the model's max seq len (%d), "+
-		"(%v GiB KV cache is needed, which is larger than the available KV cache memory (%v GiB). %s"+
-		"Try increasing `gpu_memory_utilization` or decreasing `max_model_len` when initializing "+
-		"the engine", maxModelLen, gib(needed*b.PerBlockBytes), gib(b.AllocatableBytes-b.PerBlockBytes), estimated)
+	estimated := estimateMaxModelLen(need, avail, maxModelLen)
+	return fmt.Errorf("kernelmodel: %s", kv.TooSmallMessage(maxModelLen, needed*b.PerBlockBytes,
+		b.AllocatableBytes-b.PerBlockBytes, estimated, h))
 }
 
 // sequenceState is the KV store's view of the kernel's bounded per-sequence state (#1941),

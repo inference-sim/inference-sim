@@ -10,6 +10,7 @@
 package kv
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"strconv"
@@ -39,6 +40,71 @@ type RequestLimits struct {
 	// AttnBlockSize is cache_config.block_size, the attention block size; 0 is the engine block
 	// size MaxRequestBlocks is given.
 	AttnBlockSize int
+	// Hint is how the start-up messages tell the user to make room (MemoryHint); the zero value
+	// is the hint without the extensible KV cache.
+	Hint MemoryHint
+}
+
+// MemoryHint is what _more_kv_cache_memory_hint reads (vllm/v1/core/kv_cache_planning.py:
+// 63-96@3b3ffc97).
+type MemoryHint struct {
+	// Extensible is cache_config.enable_extensible_kv_cache as it resolved.
+	Extensible bool
+	// Utilization is cache_config.resolved_gpu_memory_utilization.
+	Utilization float64
+	// AfterWarmup is after_warmup: the KV cache was sized after CUDA graph capture and warmup, as
+	// the extensible KV cache's measured pool is (shrink_kv_cache_configs,
+	// kv_cache_planning.py:1639-1646@3b3ffc97).
+	AfterWarmup bool
+}
+
+// String is _more_kv_cache_memory_hint (vllm/v1/core/kv_cache_planning.py:63-96@3b3ffc97), word
+// for word.
+func (h MemoryHint) String() string {
+	if !h.Extensible {
+		return "Try increasing `gpu_memory_utilization` when initializing the engine " +
+			"(this flag also controls CPU memory reservation on the CPU backend, despite its name)."
+	}
+	usedBy, graphs := "the model and its activations", ""
+	if h.AfterWarmup {
+		usedBy = "the model, its activations, CUDA graphs and warmup"
+		graphs = " CUDA graphs take less with fewer or smaller capture sizes in the compilation config."
+	}
+	if h.Utilization < 1.0 {
+		return fmt.Sprintf("The KV cache gets what is left after %s within `gpu_memory_utilization`=%s; "+
+			"increase it (with the extensible KV cache it defaults to 1.0) or decrease `max_model_len` or "+
+			"`max_num_seqs`.%s", usedBy, pyFloat(h.Utilization), graphs)
+	}
+	return fmt.Sprintf("The extensible KV cache already takes all device memory left after %s; decrease "+
+		"`max_model_len` or `max_num_seqs`, or the model needs a device with more memory.%s", usedBy, graphs)
+}
+
+// conservingMemory is the documentation page vLLM's start-up messages end on
+// (kv_cache_planning.py:110, 136@3b3ffc97).
+const conservingMemory = "See https://docs.vllm.ai/en/latest/configuration/conserving_memory/ for more details."
+
+// NoMemoryMessage is _check_enough_kv_cache_memory's refusal of a cache with no memory
+// (vllm/v1/core/kv_cache_planning.py:106-112@3b3ffc97).
+func NoMemoryMessage(h MemoryHint) string {
+	return "No available memory for the cache blocks. " + h.String() + " " + conservingMemory
+}
+
+// FormatGiB is format_gib (vllm/utils/mem_utils.py:31-32@3b3ffc97): bytes in GiB rounded to two
+// places, as Python prints the float.
+func FormatGiB(b int64) string { return pyFloat(math.Round(float64(b)/(1<<30)*100) / 100) }
+
+// TooSmallMessage is _check_enough_kv_cache_memory's refusal of a cache that cannot hold one
+// request of max_model_len tokens (vllm/v1/core/kv_cache_planning.py:118-138@3b3ffc97); estimated
+// is _estimate_max_model_len_from_groups' answer, 0 for none.
+func TooSmallMessage(maxModelLen int, neededBytes, availableBytes int64, estimated int, h MemoryHint) string {
+	estimatedMsg := ""
+	if estimated > 0 {
+		estimatedMsg = fmt.Sprintf("Based on the available memory, the estimated maximum model length is %d. ", estimated)
+	}
+	return fmt.Sprintf("To serve at least one request with the model's max seq len (%d), (%s GiB KV cache is "+
+		"needed, which is larger than the available KV cache memory (%s GiB). %s%s Decreasing `max_model_len` "+
+		"also reduces what is needed. %s", maxModelLen, FormatGiB(neededBytes), FormatGiB(availableBytes),
+		estimatedMsg, h.String(), conservingMemory)
 }
 
 // MaxRequestBlocks is the pool blocks one request of limits.MaxModelLen tokens takes at most,
@@ -179,8 +245,7 @@ func CheckEnoughKVCacheMemory(layers []Layer, o GroupOptions, blockSize int, lim
 	numBlocks, bytesPerBlock, availableBytes int64) error {
 	usable := numBlocks - 1
 	if usable <= 0 {
-		return fmt.Errorf("kv: No available memory for the cache blocks. Try increasing `gpu_memory_utilization` " +
-			"when initializing the engine (vllm/v1/core/kv_cache_planning.py:92-96, 106-111@3b3ffc97)")
+		return errors.New("kv: " + NoMemoryMessage(limits.Hint))
 	}
 	need, err := MaxRequestBlocks(layers, o, blockSize, limits)
 	if err != nil {
@@ -193,24 +258,21 @@ func CheckEnoughKVCacheMemory(layers []Layer, o GroupOptions, blockSize int, lim
 	if err != nil {
 		return err
 	}
+	if bytesPerBlock > 0 {
+		// The available memory is the pool's less the null block (check_memory,
+		// kv_cache_planning.py:1429-1436@3b3ffc97).
+		return errors.New("kv: " + TooSmallMessage(limits.MaxModelLen, need*bytesPerBlock, availableBytes-bytesPerBlock,
+			estimated, limits.Hint))
+	}
+	// Without the pool's bytes the numbers are blocks; the rest of the message is vLLM's.
 	estimatedMsg := ""
 	if estimated > 0 {
 		estimatedMsg = fmt.Sprintf("Based on the available memory, the estimated maximum model length is %d. ", estimated)
 	}
-	if bytesPerBlock > 0 {
-		// format_gib (vllm/utils/mem_utils.py:31-32@3b3ffc97): GiB rounded to two places; the
-		// available memory is the pool's less the null block.
-		gib := func(b int64) string { return pyFloat(math.Round(float64(b)/(1<<30)*100) / 100) }
-		return fmt.Errorf("kv: To serve at least one request with the model's max seq len (%d), (%v GiB KV cache is "+
-			"needed, which is larger than the available KV cache memory (%v GiB). %sTry increasing "+
-			"`gpu_memory_utilization` or decreasing `max_model_len` when initializing the engine "+
-			"(vllm/v1/core/kv_cache_planning.py:1439-1447@3b3ffc97)",
-			limits.MaxModelLen, gib(need*bytesPerBlock), gib(availableBytes-bytesPerBlock), estimatedMsg)
-	}
 	return fmt.Errorf("kv: To serve at least one request with the model's max seq len (%d), %d KV cache blocks are "+
-		"needed, which is more than the %d blocks the pool holds beside the null block. %sTry increasing "+
-		"`gpu_memory_utilization` or decreasing `max_model_len` when initializing the engine "+
-		"(vllm/v1/core/kv_cache_planning.py:1439-1447@3b3ffc97)", limits.MaxModelLen, need, usable, estimatedMsg)
+		"needed, which is more than the %d blocks the pool holds beside the null block. %s%s Decreasing "+
+		"`max_model_len` also reduces what is needed. %s", limits.MaxModelLen, need, usable, estimatedMsg,
+		limits.Hint, conservingMemory)
 }
 
 // pyFloat is a float as Python's repr prints it for these figures: shortest digits, and ".0" on a
