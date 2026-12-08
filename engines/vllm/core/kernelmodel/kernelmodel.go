@@ -1494,8 +1494,11 @@ func checkSpeculativeMethod(in latencykernel.Inputs, engine engineconfig.Engine)
 // parallelModelRules are the release rules that read the model graph beside a pool's parallel
 // widths and that a run is refused on (ModelConfig.verify_with_parallel_config,
 // vllm/config/model.py:1634-1656@0fda86a35419): a tensor width that does not divide the model's
-// attention heads, and expert parallelism on a model with no routed experts.
-var parallelModelRules = []string{"tp-divides-attention-heads", "expert-parallelism-needs-experts"}
+// attention heads, and expert parallelism on a model with no routed experts. With EPLB on, an
+// expert-parallel width that does not divide the experts plus the redundant ones is refused too
+// (FusedMoEFactory, vllm/model_executor/layers/fused_moe/layer.py:283-291@0fda86a35419).
+var parallelModelRules = []string{"tp-divides-attention-heads", "expert-parallelism-needs-experts",
+	"expert-divisibility-under-eplb"}
 
 // checkParallelAgainstModel refuses the pool's layout where the release's rules in
 // parallelModelRules do, with the engine's own message.
