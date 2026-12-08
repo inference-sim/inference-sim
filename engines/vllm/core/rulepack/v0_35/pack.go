@@ -1100,7 +1100,7 @@ func ruleList(p *pack.Pack) []pack.Rule {
 		},
 		{
 			Name:    "deepseek-v41-refuses-mtp",
-			Because: "this release refuses a multi-token-prediction draft for DeepSeek-V4.1 at startup: it rewrites every MTP-family method name to mtp, rewrites the V4.1 draft config to deepseek_mtp, and the MTP speculator then raises \"DeepSeek V4.1 has no classic-MTP draft\" (vllm/config/speculative.py, vllm/v1/worker/gpu/spec_decode/mtp/config.py adapt_draft_model_config); dspark is the method it serves. A launch escapes only where the draft model's path (containing eagle-, eagle3, dflash or dspark) or its own configuration (a DSpark, DFlash, Medusa or MLP-speculator draft) selects another method first, which a deployment does not record",
+			Because: "this release refuses a multi-token-prediction draft for DeepSeek-V4.1 at startup: it rewrites every MTP-family method name to mtp, rewrites the V4.1 draft config to deepseek_mtp, and the MTP speculator then raises \"DeepSeek V4.1 has no classic-MTP draft\" (vllm/config/speculative.py, vllm/v1/worker/gpu/spec_decode/mtp/config.py:85-93@3b3ffc97 adapt_draft_model_config); dspark is the method it serves. A launch escapes only where the draft model's path (containing eagle-, eagle3, dflash or dspark) or its own configuration (a DSpark, DFlash, Medusa or MLP-speculator draft) selects another method first, which a deployment does not record",
 			Check: func(in pack.Input, out *validate.Problems) {
 				if in.Model == nil || in.Model.Global.Architecture != enginefacts.ArchDeepseekV41 {
 					return
