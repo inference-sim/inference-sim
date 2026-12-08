@@ -6,6 +6,11 @@ import (
 	"github.com/inference-sim/inference-sim/engines/vllm/core/engineconfig"
 	"github.com/inference-sim/inference-sim/engines/vllm/core/kv"
 	vllm "github.com/inference-sim/inference-sim/engines/vllm/core/vllm"
+	"github.com/inference-sim/inference-sim/engines/vllm/internal/upstream"
+	"github.com/inference-sim/inference-sim/substrate/contracts/spec/deployment"
+	"github.com/inference-sim/inference-sim/substrate/contracts/spec/hardware"
+	"github.com/inference-sim/inference-sim/substrate/contracts/spec/scenario"
+	latencykernel "github.com/inference-sim/inference-sim/substrate/kernel"
 )
 
 // --kv-cache-dtype fp8 --kv-cache-dtype-skip-layers sliding_window on Ergo at TP4 (two KV heads a
@@ -134,6 +139,47 @@ func TestSkipSlidingWindowBlockIsTheBackendsKernelBlock(t *testing.T) {
 			t.Errorf("%s: %v", c.name, err)
 		case c.want != 0 && got[0].BlockSize != c.want:
 			t.Errorf("%s: window block %d, want %d", c.name, got[0].BlockSize, c.want)
+		}
+	}
+}
+
+// With kv_cache_dtype_skip_layers the platform raises the primary block until its FP8 page covers a
+// BF16 window page at the smallest kernel block, 16 (Platform._align_heterogeneous_kv_block_size,
+// vllm/platforms/interface.py:951-975@3b3ffc97): block_size 16 becomes 16 x cdiv(2 x 16, 16) = 32, and
+// the window layers run at 16. A block of 32 or more is kept.
+func TestSkipSlidingWindowRaisesABlockOf16To32(t *testing.T) {
+	d, err := DefaultData()
+	if err != nil {
+		t.Fatal(err)
+	}
+	g, err := d.Model("ergo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := latencykernel.Inputs{Scenario: &scenario.Scenario{Engine: &scenario.Engine{Kind: "vllm", Version: upstream.Version}},
+		Deployment: &deployment.Deployment{Pools: []deployment.Pool{{}}},
+		Chip:       &hardware.Chip{MemoryGiB: 186, ComputeCapability: "10.0"}, Model: g}
+	skip := []string{"sliding_window"}
+	for _, c := range []struct {
+		e    engineconfig.Engine
+		want int
+	}{
+		{engineconfig.Engine{CacheDType: "fp8", KVCacheDTypeSkipLayers: skip, BlockSize: 16}, 32},
+		{engineconfig.Engine{CacheDType: "fp8", KVCacheDTypeSkipLayers: skip, BlockSize: 32}, 32},
+		{engineconfig.Engine{CacheDType: "fp8", KVCacheDTypeSkipLayers: skip, BlockSize: 64}, 64},
+		{engineconfig.Engine{CacheDType: "fp8", BlockSize: 16}, 16},
+	} {
+		r := resolveEngine(in, c.e)
+		if r.engine.BlockSize != c.want {
+			t.Errorf("block_size %d, skip %v: resolved %d, want %d", c.e.BlockSize, c.e.KVCacheDTypeSkipLayers, r.engine.BlockSize, c.want)
+		}
+		if r.engine.BlockSize != c.e.BlockSize && r.sources["block_size"] == vllm.SourceStated {
+			t.Errorf("block_size %d: a raised block_size is reported as stated", c.e.BlockSize)
+		}
+		runs := []KVLayerRun{{Count: 3, Spec: "sliding_window", SlidingWindow: 512, NumKVHeads: 2, HeadSize: 128},
+			{Count: 1, Spec: "full", NumKVHeads: 2, HeadSize: 128}}
+		if _, err := skipSlidingWindowKV(g, r.engine, runs, 10, 4); err != nil {
+			t.Errorf("block_size %d: %v", c.e.BlockSize, err)
 		}
 	}
 }
