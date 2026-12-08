@@ -18,17 +18,25 @@ import (
 // BLIS that models vLLM models the pin (internal/upstream Commit), so a line that names one of these
 // is either stale or a comparison the allow-list states with its reason (#2808).
 var (
-	// OldVLLMCommits are the earlier pins' and oracle recordings' commits: v0.32.0 5df63a72, v0.33.0
-	// 4ba787ec, the previous pin 0fda86a3 and 0f6b2619. Each is matched by its 7-character prefix,
-	// the shortest form git prints and a citation uses.
-	OldVLLMCommits = regexp.MustCompile(`5df63a7|4ba787e|0fda86a|0f6b261`)
+	// OldVLLMCommits are the earlier pins' and oracle recordings' commits: v0.30.0 ced6857a, v0.31.0
+	// db9527a4, v0.32.0 5df63a72, v0.33.0 4ba787ec, the previous pin 0fda86a3 and 0f6b2619. Each is
+	// matched by its 7-character prefix, the shortest form git prints and a citation uses.
+	OldVLLMCommits = regexp.MustCompile(`ced6857|db9527a|5df63a7|4ba787e|0fda86a|0f6b261`)
 	// OldVLLMNames are an old release's number or package name in Go code, and the shared
 	// behaviour-version constant that moved into the vLLM engine.
 	OldVLLMNames = regexp.MustCompile(`(?i)v0_3[0-4]|0\.3[0-4]\.[0-9]|EngineBehaviourVersion`)
 )
 
 // OldVLLMDirs are the directories the scan reads, relative to the repository root.
-var OldVLLMDirs = []string{"engines", "substrate", "sim", "cmd"}
+var OldVLLMDirs = []string{"engines", "substrate", "sim", "cmd", "internal", "tools", ".github/agent-prompts"}
+
+// oldVLLMGateFiles are the gate's own files, which name the old commits by design: the patterns,
+// the allow-list and the scan's fixtures. The scan skips them.
+var oldVLLMGateFiles = map[string]bool{
+	"internal/repocheck/oldvllm.go":        true,
+	"internal/repocheck/oldvllm_test.go":   true,
+	"internal/repocheck/oldvllm_allow.tsv": true,
+}
 
 // OldVLLMAllow is one allow-list line: a line of path that contains Substring may name an old
 // release, for Reason.
@@ -106,6 +114,9 @@ func ScanOldVLLM(root string, allow []OldVLLMAllow) (findings []OldVLLMFinding, 
 			}
 			rel, _ := filepath.Rel(root, path)
 			rel = filepath.ToSlash(rel)
+			if oldVLLMGateFiles[rel] {
+				return nil
+			}
 			isGo := strings.HasSuffix(rel, ".go")
 			sc := bufio.NewScanner(bytes.NewReader(body))
 			sc.Buffer(make([]byte, 1<<20), 1<<24)

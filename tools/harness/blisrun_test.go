@@ -246,3 +246,73 @@ func TestAPhasedReplayIsNotPooled(t *testing.T) {
 		t.Errorf("a phased replay is %q", line)
 	}
 }
+
+// A point of a recorded run is restated with the all-to-all backend the run's release resolved
+// for an unstated all2all_backend. Through v0.34.0 the default was allgather_reducescatter
+// (vllm/config/parallel.py:229@v0.34.0, :220@v0.33.0). From v0.34.1rc0 (vLLM cf0a516f95) it is
+// "auto", which runs flashinfer_nvlink_one_sided on a single HGX B200/B300 node with expert
+// parallelism (vllm/config/parallel.py:129-172, :708@3b3ffc97). So an older run's variant states
+// allgather_reducescatter, and the pin, a later release and an unknown one state nothing.
+func TestScenarioVariantStatesTheRecordedReleasesAll2AllBackend(t *testing.T) {
+	const name = "minimax-m2.5-b300-fp4-vllm-tp2-ep4-dp2.yaml"
+	src := filepath.Join(testScenarios(), name)
+	const ag, oneSided = "allgather_reducescatter", "flashinfer_nvlink_one_sided"
+	for _, c := range []struct {
+		version  string
+		stated   any    // what the variant states for all2all_backend
+		dispatch string // the dispatch kernel the plan prices
+	}{
+		{"0.25.0", ag, ""}, {"0.26.1rc1.dev245+ge2fa28594", ag, ""}, {"0.33.0", ag, ""}, {"0.34.0", ag, ""},
+		{"0.34.1rc0", nil, oneSided}, {"0.35.0", nil, oneSided}, {"0.35.0+3b3ffc977c2a", nil, oneSided},
+		{"", nil, oneSided}, {"main", nil, oneSided},
+	} {
+		pc := PointConfig{MaxNumSeqs: 256, MaxNumBatchedTokens: 8192, BlockSize: 16, MaxModelLen: 32768,
+			GPUMemoryUtilization: 0.9, EnableExpertParallel: true, EngineVersion: c.version}
+		dst := filepath.Join(t.TempDir(), name)
+		if err := writeScenarioVariant(src, dst, pc, nil); err != nil {
+			t.Fatalf("writeScenarioVariant: %v", err)
+		}
+		_, dep, err := blisschemas.LoadBundle(dst)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, _ := build.PoolEngineValue(dep.Pools[0], nil, "all2all_backend"); !reflect.DeepEqual(got, c.stated) {
+			t.Errorf("a run of %q: variant states all2all_backend = %v, want %v", c.version, got, c.stated)
+		}
+		r := testRepos()
+		r.Scenarios = filepath.Dir(dst)
+		m, err := kernelmodel.Open(name, r)
+		if err != nil {
+			t.Fatalf("a run of %q: kernel refuses the variant: %v", c.version, err)
+		}
+		if got := m.Lowered().Plan.MoE.Dispatch.Library; got != c.dispatch {
+			t.Errorf("a run of %q: the plan prices dispatch %q, want %q", c.version, got, c.dispatch)
+		}
+	}
+	// A backend the scenario states is kept, as a stated block size is.
+	raw, err := os.ReadFile(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := strings.Replace(string(raw), "    engine:\n", "    engine:\n      all2all_backend: deepep_high_throughput\n", 1)
+	if body == string(raw) {
+		t.Fatal("scenario has no engine block at the expected indent")
+	}
+	stated := filepath.Join(t.TempDir(), name)
+	if err := os.WriteFile(stated, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	dst := filepath.Join(t.TempDir(), name)
+	pc := PointConfig{MaxNumSeqs: 256, MaxNumBatchedTokens: 8192, BlockSize: 16, MaxModelLen: 32768,
+		GPUMemoryUtilization: 0.9, EnableExpertParallel: true, EngineVersion: "0.25.0"}
+	if err := writeScenarioVariant(stated, dst, pc, nil); err != nil {
+		t.Fatalf("writeScenarioVariant: %v", err)
+	}
+	_, dep, err := blisschemas.LoadBundle(dst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := build.PoolEngineValue(dep.Pools[0], nil, "all2all_backend"); got != "deepep_high_throughput" {
+		t.Errorf("a stated all2all_backend was replaced: %v", got)
+	}
+}

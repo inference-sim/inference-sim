@@ -33,7 +33,10 @@ import (
 // the harness restates block_size by, #2678), or empty for a point of the pin. A release before the
 // extensible KV cache became the default (PredatesExtensibleKVCache) sized its KV cache from the
 // profiling estimate, so its variant states enable_extensible_kv_cache: false; a release at or
-// after it, or an unknown one, states nothing and takes the pin's default.
+// after it, or an unknown one, states nothing and takes the pin's default. A release before the
+// "auto" all-to-all default (PredatesAutoAll2All) ran allgather_reducescatter for an unstated
+// backend, so its variant states that where the pool leaves all2all_backend to "auto" and runs
+// expert parallelism.
 type RunSettings struct {
 	MaxNumSeqs              int
 	MaxNumBatchedTokens     int
@@ -61,6 +64,48 @@ func PredatesExtensibleKVCache(version string) bool {
 	minor, err2 := strconv.Atoi(parts[1])
 	return err1 == nil && err2 == nil && major == 0 && minor < 34
 }
+
+// PredatesAutoAll2All is whether the vLLM release named by version (a log's version string, as
+// PredatesExtensibleKVCache reads it) is before v0.34.1rc0, the first tag where an unstated
+// all2all_backend is "auto" (vLLM cf0a516f95). "auto" runs flashinfer_nvlink_one_sided for expert
+// parallelism on GB200, GB300, VR200 or one HGX B200 or B300 node (_resolve_all2all_backend,
+// vllm/config/parallel.py:129-172, called at :708@3b3ffc97; the fallback at vllm/config/vllm.py:1195-1211,
+// called at :2033@3b3ffc97). Every release before it defaulted to allgather_reducescatter
+// (vllm/config/parallel.py:229@v0.34.0, :220@v0.33.0). A dev build of the v0.34.0 rc line from the
+// main branch reads as v0.34.0 and is taken to predate it. A version that does not parse is not
+// known to predate it: false.
+func PredatesAutoAll2All(version string) bool {
+	parts := strings.SplitN(version, ".", 4)
+	if len(parts) < 2 {
+		return false
+	}
+	major, err1 := strconv.Atoi(parts[0])
+	minor, err2 := strconv.Atoi(parts[1])
+	if err1 != nil || err2 != nil || major != 0 {
+		return false
+	}
+	if minor != 34 {
+		return minor < 34
+	}
+	patch := 0
+	if len(parts) > 2 {
+		// "1rc0" and "0+3b3ffc977c2a" are patch 1 and 0.
+		digits := parts[2]
+		if i := strings.IndexFunc(digits, func(r rune) bool { return r < '0' || r > '9' }); i >= 0 {
+			digits = digits[:i]
+		}
+		p, err := strconv.Atoi(digits)
+		if err != nil {
+			return false
+		}
+		patch = p
+	}
+	return patch < 1
+}
+
+// predatesAll2AllDefault is the backend an unstated all2all_backend ran on a release before
+// PredatesAutoAll2All's change.
+const predatesAll2AllDefault = "allgather_reducescatter"
 
 // StatedRunSettings are the run settings m's pool states, which a harness restates a point with
 // where the run recorded nothing better: the engine block's caps, block size, context bound and
@@ -113,7 +158,8 @@ func StatedBlockSize(m *kernelmodel.Model) BlockSizeStatement {
 // max_num_seqs, max_num_batched_tokens, block_size, enable_prefix_caching, max_model_len,
 // gpu_memory_utilization, parallel.enable_expert_parallel, when rs states one,
 // max_cudagraph_capture_size and, for a run of a release before the extensible KV cache
-// (RunSettings.EngineVersion), enable_extensible_kv_cache: false. Everything else is carried over as the committed file states it.
+// (RunSettings.EngineVersion), enable_extensible_kv_cache: false and, with expert parallelism and
+// all2all_backend left to "auto", the release's all2all_backend (PredatesAutoAll2All). Everything else is carried over as the committed file states it.
 //
 // The file is decoded and re-encoded through the blis-schemas types (the kernel's own loader)
 // rather than edited as text, so the variant is a well-formed Scenario + Deployment pair by
@@ -186,6 +232,12 @@ func writeRunSettings(e *engineconfig.Engine, rs RunSettings) {
 	if e.EnableExtensibleKVCache == nil && PredatesExtensibleKVCache(rs.EngineVersion) {
 		off := false
 		e.EnableExtensibleKVCache = &off
+	}
+	// The recorded release's all-to-all backend, where the scenario leaves it to "auto" and the
+	// run had expert parallelism: "auto" can only pick the one-sided backend with it.
+	if (e.All2AllBackend == "" || e.All2AllBackend == "auto") && rs.EnableExpertParallel &&
+		PredatesAutoAll2All(rs.EngineVersion) {
+		e.All2AllBackend = predatesAll2AllDefault
 	}
 }
 
