@@ -300,3 +300,18 @@ func TestScenarioVariantStatesTheRecordedReleasesKVSizingMode(t *testing.T) {
 		}
 	}
 }
+
+// PredatesAutoAll2All splits the releases at v0.34.1rc0, the first tag whose unstated
+// all2all_backend is "auto" (vLLM cf0a516f95); v0.34.0 still defaulted to allgather_reducescatter
+// (vllm/config/parallel.py:229@v0.34.0).
+func TestPredatesAutoAll2All(t *testing.T) {
+	for v, want := range map[string]bool{
+		"0.25.0": true, "0.26.1rc1.dev245+ge2fa28594": true, "0.33.0": true, "0.34": true, "0.34.0": true,
+		"0.34.1rc0": false, "0.34.1": false, "0.35.0": false, "0.35.0+3b3ffc977c2a": false,
+		"1.0.0": false, "": false, "main": false, "0.34.x": false,
+	} {
+		if got := PredatesAutoAll2All(v); got != want {
+			t.Errorf("PredatesAutoAll2All(%q) = %v, want %v", v, got, want)
+		}
+	}
+}
