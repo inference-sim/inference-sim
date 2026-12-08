@@ -616,10 +616,10 @@ func TestAgentJobsRunOnTheAgentRunners(t *testing.T) {
 	}
 }
 
-// The jobs that read an untrusted pull request and run none of it: they alone use the pr-review
+// The job that reads an untrusted pull request and runs none of it: it alone uses the pr-review
 // pool and the proxy's caller token.
 func untrustedReviewer(workflow, job string) bool {
-	return job == "review" && (workflow == "pr-review.yml" || workflow == "auto-review.yml")
+	return job == "review" && workflow == "pr-review.yml"
 }
 
 // The proxy's caller token goes to the untrusted reviewers alone: any other job holding it
@@ -663,7 +663,7 @@ func TestBlisProxyTokenOnlyInTheReviewJob(t *testing.T) {
 			refs++
 		}
 	}
-	if refs != 2 {
-		t.Errorf("%d untrusted reviewer jobs send %s, want 2 (pr-review.yml, auto-review.yml)", refs, token)
+	if refs != 1 {
+		t.Errorf("%d untrusted reviewer jobs send %s, want 1 (pr-review.yml)", refs, token)
 	}
 }

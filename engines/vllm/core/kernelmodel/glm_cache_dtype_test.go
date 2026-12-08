@@ -39,7 +39,7 @@ func openGLM(t *testing.T, fixture, hardware, line string) (*Model, error) {
 }
 
 // GlmMoeDsaForCausalLM.verify_and_update_config changes an unstated (auto) cache dtype to
-// fp8_e4m3 on CUDA capability family 100 (vllm/model_executor/models/config.py:43-55@5df63a72), so
+// fp8_e4m3 on CUDA capability family 100 (vllm/model_executor/models/config.py:190-202@3b3ffc97), so
 // a GLM-5 deployment that states none runs, and is priced and sized with, a one-byte cache on a
 // B200 and keeps the bf16 cache on a Hopper. A stated dtype is never changed.
 func TestAnUnstatedCacheDTypeOfAGLM5IsFP8OnSM10x(t *testing.T) {
@@ -74,7 +74,7 @@ func TestAnUnstatedCacheDTypeOfAGLM5IsFP8OnSM10x(t *testing.T) {
 			if b.PerBlockBytes != c.perBlock {
 				t.Errorf("%d bytes a block, want %d", b.PerBlockBytes, c.perBlock)
 			}
-			if c.stated == "" && c.want != "" && !strings.Contains(m.EngineSources()["cache_dtype"], "config.py:43-55@5df63a72") {
+			if c.stated == "" && c.want != "" && !strings.Contains(m.EngineSources()["cache_dtype"], "config.py:190-202@3b3ffc97") {
 				t.Errorf("source %q, want the rule with its citation", m.EngineSources()["cache_dtype"])
 			}
 		})

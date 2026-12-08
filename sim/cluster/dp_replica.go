@@ -22,10 +22,10 @@ func IsValidDPLoadBalancing(mode string) bool { return sim.ValidDPLoadBalancing(
 // dpReplica is one data-parallel MoE replica (#1909): dp engine ranks that step in
 // lockstep and sit behind one API endpoint, the pod the router sees.
 //
-// vLLM v0.31.0 runs an MoE model at dp > 1 as DPEngineCoreProc ranks
-// (vllm/v1/engine/core.py:1386-1395), whatever the expert-parallel setting: the MoE layer
+// vLLM runs an MoE model at dp > 1 as DPEngineCoreProc ranks
+// (vllm/v1/engine/core.py:1789-1798@3b3ffc97), whatever the expert-parallel setting: the MoE layer
 // dispatches across the data-parallel ranks either way (use_all2all is true at dp > 1,
-// vllm/config/parallel.py:738-743). A dense model runs independent engines instead, which
+// vllm/config/parallel.py:1012-1017@3b3ffc97). A dense model runs independent engines instead, which
 // BLIS refuses at dp > 1.
 type dpReplica struct {
 	// id is the endpoint the router sees: rank 0's instance ID.
@@ -136,7 +136,7 @@ func (cs *ClusterSimulator) endpointReplica(inst *InstanceSimulator) *dpReplica 
 // EndpointRanks implements GatewayHost: the engines behind the router endpoint id. An instance
 // that is its own endpoint is one engine. A data-parallel replica behind vLLM's internal (or
 // hybrid) balancer is one endpoint, rank 0's pod, serving every rank's engine: vLLM labels each
-// engine's gauges with its index (vllm/v1/metrics/loggers.py:480-486, :509-584 at v0.31.0),
+// engine's gauges with its index (vllm/v1/metrics/loggers.py:513-519, 541-641@3b3ffc97),
 // and llm-d-router reads a pod's waiting and running requests as the sum over those series and
 // its KV cache usage as the max (pkg/epp/framework/plugins/datalayer/extractor/metrics/
 // extractor.go:146-164, spec.go:147). Ranks 1..dp-1 of such a replica are no endpoint: nil.
@@ -168,7 +168,7 @@ func (cs *ClusterSimulator) rankFor(inst *InstanceSimulator) *InstanceSimulator 
 // instance ID, which is the endpoint's: only rank 0 publishes KV events to the router.
 //
 // vLLM publishes each rank's KV events on its own port, base + rank
-// (vllm/distributed/kv_events.py:355-356, :530-563 at v0.31.0). llm-d-router subscribes an
+// (vllm/distributed/kv_events.py:367-368, 574-607@3b3ffc97). llm-d-router subscribes an
 // endpoint at the pool's port + its rank index (pkg/kvevents/pool.go:134;
 // preciseprefixcache/extractor.go:74-80), and a pod behind vLLM's internal balancer is one
 // endpoint of rank index 0, so only rank 0's events reach the index. Ranks 1..dp-1 cache

@@ -67,7 +67,7 @@ func TestEachRuleHasAKnownBadInput(t *testing.T) {
 			in.GoMod = []byte(strings.Split(simGoMod, "replace ")[0])
 		}, "has 0 replace directives"},
 		{"an exclude of the retired engine module", func(in *Input) {
-			in.GoMod = append([]byte(simGoMod), "exclude github.com/inference-sim/blis-vllm v0.32.0\n"...)
+			in.GoMod = append([]byte(simGoMod), "exclude github.com/inference-sim/blis-vllm v0.36.0\n"...)
 		}, "has no module version to exclude"},
 		{"a committed go.work", func(in *Input) { in.GoWork = []string{"go.work"} }, "go.work is committed"},
 		{"another module requires the router", func(in *Input) {
@@ -77,7 +77,7 @@ func TestEachRuleHasAKnownBadInput(t *testing.T) {
 			in.Modules = append(in.Modules, Module{Path: "github.com/inference-sim/blis-substrate", Version: "v0.11.0"})
 		}, "blis-substrate is selected"},
 		{"a retired engine module in the build", func(in *Input) {
-			in.Modules = append(in.Modules, Module{Path: "github.com/inference-sim/blis-vllm", Version: "v0.33.0-blis.1"})
+			in.Modules = append(in.Modules, Module{Path: "github.com/inference-sim/blis-vllm", Version: "v0.37.0-blis.1"})
 		}, "blis-vllm is selected"},
 		{"the router fork at a plain tag", func(in *Input) {
 			in.Modules = append(in.Modules, Module{Path: "github.com/inference-sim/llm-d-router", Version: "v1.0.0"})
@@ -103,21 +103,21 @@ func TestEachRuleHasAKnownBadInput(t *testing.T) {
 }
 
 func TestTagForms(t *testing.T) {
-	for _, v := range []string{"v0.32.0-blis.1", "v0.32.0-blis.10", "v0.5.6-post.1.blis.2", "v0.10.1-rev.1.blis.1"} {
+	for _, v := range []string{"v0.36.0-blis.1", "v0.36.0-blis.10", "v0.5.6-post.1.blis.2", "v0.10.1-rev.1.blis.1"} {
 		if !blisTag.MatchString(v) {
 			t.Errorf("%s is a LIF-5 tag", v)
 		}
 	}
-	for _, v := range []string{"v0.32.0", "v0.32.0-blis.0", "v0.32.0-blis", "v0.32.0-rc.1", "v0.5.6-post.0.blis.1", "v0.32.0-blis.01"} {
+	for _, v := range []string{"v0.36.0", "v0.36.0-blis.0", "v0.36.0-blis", "v0.36.0-rc.1", "v0.5.6-post.0.blis.1", "v0.36.0-blis.01"} {
 		if blisTag.MatchString(v) {
 			t.Errorf("%s is not a LIF-5 tag", v)
 		}
 	}
 	for v, want := range map[string]bool{
 		"v0.0.0-20261101000000-abcdefabcdef":       true,
-		"v0.32.1-0.20261101000000-abcdefabcdef":    true,
+		"v0.36.1-0.20261101000000-abcdefabcdef":    true,
 		"v1.2.4-pre.0.20261101000000-abcdefabcdef": true,
-		"v0.32.0-blis.2":                           false,
+		"v0.36.0-blis.2":                           false,
 		"v0.11.0":                                  false,
 	} {
 		if isPseudo(v) != want {

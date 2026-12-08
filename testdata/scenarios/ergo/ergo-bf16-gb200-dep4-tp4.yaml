@@ -1,0 +1,57 @@
+# Amazon Ergo on GB200, recipes/models/Amazon-FMR/Ergo.yaml@3b3ffc97 preset
+# gb200_dep4_tp4, variant bf16, minus what vLLM 3b3ffc97 refuses: moe_backend deep_gemm instead of
+# deep_gemm_mega_moe (oracle/mxfp4.py:454, oracle/mxfp8.py:138), no --draft-kv-pool, no
+# balanced-decode attention keys, no VLLM_ERGO_SP_FUSED_ALL_GATHER_MIN_ROWS (#2889).
+# Every recipe setting that exists at vLLM 3b3ffc97 is stated (lane e5): attention backend and config,
+# override_generation_config, the tool and reasoning parsers, the NCCL and start-up env, external DP
+# load balancing (data_parallel_size_local 1) and the llm-d router closest to vllm-router
+# sticky_least_loaded (router/sticky-least-loaded-epp.yaml). The recipe states no --all2all-backend
+# for the gb200 presets (only h200_dep2_tp4 does, Ergo.yaml:336-337), so it is left to auto.
+kind: Scenario
+name: ergo-bf16-gb200-dep4-tp4
+engine: {kind: vllm}
+model: ergo-bf16
+coefficients: [cost-model-primitives, cost-model-collectives, cost-model-host-overheads, cost-model-attention, cost-model-recurrent, cost-model-memory, cost-model-fabric]
+cluster:
+  hardware: gb200-nvl72
+  fabric: ib-400g
+  nodes: 4
+---
+kind: Deployment
+name: ergo-bf16-gb200-dep4-tp4
+pools:
+  - role: colocated
+    nodes: 4
+    parallel: {tp: 4, pp: 1, dp: 4, enable_expert_parallel: true, data_parallel_load_balancing: external}
+    engine:
+      moe_backend: deep_gemm
+      quantization: online
+      quantization_config: {moe: mxfp8}
+      kv_cache_dtype: fp8
+      kv_cache_dtype_skip_layers: [sliding_window]
+      enable_batch_sharded_sampling: true
+      block_size: 64
+      max_num_seqs: 64
+      max_num_batched_tokens: 8192
+      max_model_len: 1048576
+      enable_prefix_caching: true
+      async_scheduling: true
+      attention_backend: FLASHINFER
+      attention_config: {use_trtllm_attention: true, disable_flashinfer_q_quantization: true}
+      override_generation_config: {max_new_tokens: 131072}
+      enable_auto_tool_choice: true
+      tool_call_parser: ergo
+      tool_strict_level: function
+      reasoning_parser: ergo
+      env:
+        VLLM_USE_RUST_FRONTEND: "1"
+        PYTORCH_CUDA_ALLOC_CONF: "expandable_segments:True"
+        VLLM_ENGINE_READY_TIMEOUT_S: "1800"
+        VLLM_ENABLE_GEMM_RS: "1"
+        NCCL_CUMEM_ENABLE: "1"
+        NCCL_MNNVL_ENABLE: "1"
+        NCCL_NVLS_ENABLE: "0"
+router:
+  epp_flags: [--pool-name=blis-pool, --pool-namespace=default, --allow-experimental-plugins]
+  endpoint_picker_config: router/sticky-least-loaded-epp.yaml
+  manifests: [router/inferencepool.yaml]

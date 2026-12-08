@@ -155,7 +155,7 @@
    "ctx": "e"
   },
   {
-   "m": "has_pending_work",
+   "m": "on_step_end",
    "inst": 1
   }
  ]

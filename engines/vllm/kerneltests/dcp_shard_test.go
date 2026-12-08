@@ -30,13 +30,14 @@ import (
 // is the only axis that can shard such a cache, because it shards by token rather than by
 // head. Nine catalog models declare an mla or sparse_mla layer.
 //
-// WHAT THE ENGINE DOES, which these tests encode (vllm at v0.31.0):
+// WHAT THE ENGINE DOES, which these tests encode (vllm at 3b3ffc97, single_type_kv_cache_manager.py
+// is under vllm/v1/core/):
 //
-//	tokens divide, bytes per token do not   kv_cache_interface.py:545-550, :578-583
-//	a sliding window is refused outright    kv_cache_interface.py:868-872
-//	recurrent state is never sharded        kv_cache_interface.py:1097-1098
-//	the per-rank length, with striping      attention/backends/utils.py:1143-1156
-//	the ag_rs combine, three collectives    attention/ops/dcp.py:458, :493, :1593
+//	tokens divide, bytes per token do not   single_type_kv_cache_manager.py:122-142, 145-167@3b3ffc97
+//	a sliding window is refused outright    single_type_kv_cache_manager.py:1138-1141, 1168@3b3ffc97
+//	recurrent state is never sharded        single_type_kv_cache_manager.py:1918-1927@3b3ffc97
+//	the per-rank length, with striping      attention/backends/utils.py:1277-1290@3b3ffc97
+//	the ag_rs combine, three collectives    attention/ops/dcp.py:463, 498, 1867@3b3ffc97
 //
 // The fixtures are chosen for their layer kinds, which a probe confirmed: glm5-h200-tp8 is
 // 78 sparse_mla layers, deepseek-v3 is 61 mla, and gpt-oss-120b is the hybrid -- 18 gqa
@@ -65,13 +66,13 @@ func dcpKernel(t testing.TB, fixture string, dcp int) *Kernel {
 // New refuses exactly the context-parallel layouts the engine refuses, and admits their
 // neighbours.
 //
-// vLLM v0.31.0 checks two things at startup (vllm/config/parallel.py:563-578):
+// vLLM checks two things at startup (vllm/config/parallel.py:765-780@3b3ffc97):
 //
 //	pcp == 1:  tp % dcp == 0                  "DCP reuses the TP ranks"
 //	pcp  > 1:  dcp in {1, pcp, tp*pcp}         "disabled, span the PCP axis, or span the
 //	                                            full TP x PCP axis"
 //
-// and its world size is pp * tp * pcp (:899-903), so PCP adds ranks where DCP adds none.
+// and its world size is pp * tp * pcp (:1222-1226@3b3ffc97), so PCP adds ranks where DCP adds none.
 // blis-schemas v0.2.2 enforces all three, and New runs its field validation, so a kernel is
 // never built for a layout that does not start. Asserted here because it is the contract a
 // caller sweeping layouts relies on: a refused layout is an error, never a price.
@@ -86,7 +87,7 @@ func TestNewRefusesTheContextParallelLayoutsTheEngineRefuses(t *testing.T) {
 		pool.Parallel.TP, pool.Parallel.PCP, pool.Parallel.DCP = tp, pcp, dcp
 		pool.Nodes, in.Scenario.Cluster.Nodes = nodes, nodes
 		if pcp > 1 {
-			// The model's a2a default is refused beside PCP (pcp_manager.py:211-216@0fda86a35419): state ag_rs.
+			// The model's a2a default is refused beside PCP (pcp_manager.py:217-222@3b3ffc97): state ag_rs.
 			editPoolEngine(t, pool, func(e *engineconfig.Engine) { e.DCPCommBackend = "ag_rs" })
 		}
 		if nodes > 1 {
@@ -114,8 +115,8 @@ func TestNewRefusesTheContextParallelLayoutsTheEngineRefuses(t *testing.T) {
 		{"dcp is neither", dcpSparseFixture, 8, 2, 4, 2, false},
 		{"pcp fits the GPUs", dcpSparseFixture, 4, 2, 1, 1, true},
 		{"pcp needs more GPUs than the pool has", dcpSparseFixture, 8, 2, 1, 1, false},
-		// MLAAttention.supports_pcp_dcp is False (mla_attention.py:440-442, raised at
-		// :684-687); only DeepseekV32Attention opts in.
+		// MLAAttention.supports_pcp_dcp is False (mla_attention.py:463@3b3ffc97, raised at
+		// :769-772@3b3ffc97); DeepseekV32Attention opts in.
 		{"plain mla runs pcp alone", dcpMLAFixture, 4, 2, 1, 1, true},
 		{"plain mla refuses pcp with dcp", dcpMLAFixture, 4, 2, 8, 1, false},
 	} {
@@ -138,7 +139,7 @@ func TestNewRefusesTheContextParallelLayoutsTheEngineRefuses(t *testing.T) {
 // the read further and adds a combine whose payload and floors grow with the group, so the
 // step need not fall monotonically, and at 32 requests on a 32k context it does not -- on
 // deepseek-v3 the step rises from dcp=4 to dcp=8 once the log-sum-exp all-gather, the
-// third collective vLLM launches per layer (vllm/v1/attention/ops/dcp.py:458 at v0.31.0),
+// third collective vLLM launches per layer (vllm/v1/attention/ops/dcp.py:463@3b3ffc97),
 // is priced. An earlier form of this test required the step to fall at every width, which
 // held only because that collective was left out.
 //
@@ -388,17 +389,16 @@ func TestDecodeContextParallelWidthComesFromTheResolvedLayout(t *testing.T) {
 // predates GLM-5.3-Flash, and both are sparse-MLA stacks.
 //
 // THREE ARMS, NOT FOUR. A DCP-only arm at tp=1 is a layout the engine refuses: with PCP off
-// "DCP reuses the TP ranks", so tp must be divisible by dcp (vllm/config/parallel.py:566-569
-// at v0.31.0), and blis-schemas v0.2.2 now enforces that too. An earlier form of this test
+// "DCP reuses the TP ranks", so tp must be divisible by dcp (vllm/config/parallel.py:768-771@3b3ffc97), and blis-schemas v0.2.2 now enforces that too. An earlier form of this test
 // priced tp=1, dcp=8 anyway, so its DCP-only assertions described a deployment that does
 // not start. DCP alone is exercised at tp=8 by the tests above, where it is admissible.
 //
 // The backend is STATED, as the canary states it. GLM's model hook would otherwise choose
-// a2a with a replicated query projection (models/config.py:43-50), which is a different
+// a2a with a replicated query projection (models/config.py:204-208@3b3ffc97), which is a different
 // set of collectives; stating ag_rs is what the measured deployment did.
 //
-// Asserted as a matrix of non-interference rather than as figures: PCP must move prefill
-// and only prefill, and adding DCP to it must move decode and capacity and not prefill.
+// Asserted as a matrix of non-interference rather than as figures: PCP must move prefill and
+// decode and not capacity, and adding DCP to it must move decode and capacity and not prefill.
 func TestTheContextParallelArmsOfTheCanaryDeploymentPriceIndependently(t *testing.T) {
 	build := func(pcp, dcp int) *Kernel {
 		t.Helper()
@@ -423,14 +423,18 @@ func TestTheContextParallelArmsOfTheCanaryDeploymentPriceIndependently(t *testin
 	pcpOnly := build(8, 1)
 	both := build(8, 8)
 
-	// PCP moves prefill and nothing else.
+	// PCP alone moves prefill and decode: without DCP it shards the decode requests over its
+	// ranks (pcp_shard_decode_requests, vllm/config/parallel.py:837-849@3b3ffc97; vLLM
+	// 8486f1ebfe), so a rank runs ceil(4/8) = 1 of the four decodes. It leaves the cache a
+	// rank holds alone.
 	if pcpOnly.StepTime(prefill).NoOverlap >= base.StepTime(prefill).NoOverlap {
 		t.Error("pcp=8 did not lower the prefill step at tp=1, where no tensor-parallel " +
 			"width can be doing the work instead")
 	}
-	if got, want := pcpOnly.StepTime(decode).NoOverlap,
-		base.StepTime(decode).NoOverlap; got != want {
-		t.Errorf("pcp=8 moved the decode step to %v from %v", got, want)
+	if got, was := pcpOnly.StepTime(decode).NoOverlap,
+		base.StepTime(decode).NoOverlap; got >= was {
+		t.Errorf("pcp=8 priced the decode step at %v against %v at pcp=1; each rank runs "+
+			"only the decodes it owns", got, was)
 	}
 	if got, want := pcpOnly.SequenceVariableBytes(32768),
 		base.SequenceVariableBytes(32768); got != want {

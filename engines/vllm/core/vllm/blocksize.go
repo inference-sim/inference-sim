@@ -47,11 +47,13 @@ const MaxBlockSizeTP = 16
 //go:embed blocksize_table.json
 var blockSizeTable []byte
 
-// blockSizeRecordedTable is the same oracle's output at v0.33.0 (upstream.OracleCommit), the release
+// blockSizeRecordedTable is the same oracle's output at v0.33.0 (recordedRunsCommit), the release
 // the committed server logs of recorded runs come from. The two commits differ in
 // CacheConfig.DEFAULT_BLOCK_SIZE, 16 there and 64 at the pin (vllm/config/cache.py:185, commit
 // 732e49d44), which update_block_size_for_backend starts the selection from; the selection code is
-// the same. It is read only by ResolveBlockSizeAsRecorded, to test the oracle against those logs.
+// the same. It is read only by ResolveBlockSizeAsRecorded: a comparison value for restating measured
+// runs of the releases whose default was 16 (#2678). The modelled engine sizes its blocks from the
+// pin's table (blockSizeTable).
 // Regenerate it with the command in oracle/README.md; CI does not, since that needs a second checkout.
 //
 //go:embed blocksize_table_recorded.json
@@ -79,7 +81,7 @@ type blockSizeCombination struct {
 type blockSizeModelFlags struct {
 	// IsMMPrefixLM: the model's attention carries a bidirectional multimodal prefix, which narrows the
 	// backends that may be selected. It holds for a Gemma-4 model unless multimodal inputs are
-	// configuration-disabled (ModelConfig._supports_multimodal_for_mm_prefix, vllm/config/model.py:1047-1072@0fda86a3), which the rows do not cover.
+	// configuration-disabled (ModelConfig._supports_multimodal_for_mm_prefix, vllm/config/model.py:1082-1107@3b3ffc97), which the rows do not cover.
 	IsMMPrefixLM bool `json:"is_mm_prefix_lm"`
 }
 
@@ -127,9 +129,9 @@ func mustLoadBlockSizes(raw []byte, name string) blockSizeFile {
 	return f
 }
 
-// blockSizeCite is where, in one vLLM commit, the resolution a table row records is defined. The
-// lines differ between the commits (the pin added the heterogeneous-dtype phase, and moved the
-// code), so a row's source cites the lines of the commit its table was recorded at.
+// blockSizeCite is where, in one vLLM commit, the resolution a table row records is defined. A
+// row's source cites the lines of the commit its table was recorded at, which is the pin: the
+// oracle records at the pin (upstream.OracleCommit == upstream.Commit).
 type blockSizeCite struct {
 	release string // how the commit is named in a source
 	// update is Platform.update_block_size_for_backend's phase 1, which resolves the size when none
@@ -140,20 +142,26 @@ type blockSizeCite struct {
 	mmPrefix string
 }
 
+// recordedRunsCommit is vLLM v0.33.0, the release blocksize_table_recorded.json was taken at: the
+// last whose default block size was 16, as on the releases the committed run logs and the measured
+// points BlockSizeAsRecorded restates come from (#2678). It is a comparison with those releases, not
+// the release the engine models.
+const recordedRunsCommit = "4ba787ec9959e566d3b587a796dff07673324da5"
+
 var blockSizeCites = map[string]blockSizeCite{
+	recordedRunsCommit: {
+		release:   "vLLM v0.33.0",
+		update:    "vllm/platforms/interface.py:797-841@3b3ffc97",
+		preferred: ":700-746",
+		defaultAt: "vllm/config/cache.py:72@3b3ffc97",
+		mmPrefix:  "vllm/config/model.py:1082-1104@3b3ffc97",
+	},
 	upstream.Commit: {
 		release:   "vLLM " + upstream.Tag,
-		update:    "vllm/platforms/interface.py:796-810@0fda86a3",
-		preferred: ":710-776",
-		defaultAt: "vllm/config/cache.py:185@0fda86a3",
-		mmPrefix:  "vllm/config/model.py:1047-1072@0fda86a3",
-	},
-	upstream.OracleCommit: {
-		release:   "vLLM v0.33.0",
-		update:    "vllm/platforms/interface.py:750-794@4ba787ec",
-		preferred: ":700-746",
-		defaultAt: "vllm/config/cache.py:71@4ba787ec",
-		mmPrefix:  "vllm/config/model.py:999-1021@4ba787ec",
+		update:    "vllm/platforms/interface.py:814-828@3b3ffc97",
+		preferred: ":728-794",
+		defaultAt: "vllm/config/cache.py:185@3b3ffc97",
+		mmPrefix:  "vllm/config/model.py:1082-1107@3b3ffc97",
 	},
 }
 
@@ -168,7 +176,7 @@ type BlockSizeInput struct {
 	// SpeculationAddsAttentionLayers.
 	Speculative bool
 	// ContextParallel is whether the pool shards a sequence (dcp or pcp above 1), which the
-	// selector's validity filter reads (v1/attention/selector.py:149-155, use_pcp and use_dcp).
+	// selector's validity filter reads (v1/attention/selector.py:175-177@3b3ffc97, use_pcp and use_dcp).
 	ContextParallel bool
 	// TP is the pool's tensor-parallel width; zero reads as one.
 	TP int
@@ -185,14 +193,15 @@ type BlockSizeInput struct {
 
 // SpeculationAddsAttentionLayers reports whether a pool's speculative_config adds attention
 // layers to the model, so that their backends join the block-size selection. vLLM selects the
-// size after the model and the drafter are loaded (uniproc_executor.py:74-75,
-// multiproc_executor.py:700-701@5df63a72), from every attention layer in the static forward
-// context (Platform._find_non_ssm_backends, vllm/platforms/interface.py:674-697@5df63a72). A
-// drafter with a model loads layers into it (the EAGLE family, MTP, DFlash and DSpark by
-// SpeculativeConfig.use_eagle, vllm/config/speculative.py:1944-1948@5df63a72; draft_model). The
-// n-gram proposers and suffix decoding have no model to load (NgramProposer.load_model,
-// vllm/v1/spec_decode/ngram_proposer.py:175-177; NgramProposerGPU.load_model, :468-469;
-// SuffixDecodingProposer.load_model, suffix_decoding.py:100-102@5df63a72), so the selection sees
+// size after the model and the drafter are loaded (uniproc_executor.py:71-72,
+// multiproc_executor.py:889-890@3b3ffc97), from every attention layer in the static forward
+// context (Platform._find_non_ssm_backends, vllm/platforms/interface.py:703-726@3b3ffc97). A
+// drafter with a model loads layers into it: the EAGLE family, MTP, DFlash, DSpark and
+// draft_model, whose SpeculatorConfig.speculator_class names a DraftModelSpeculator (e.g.
+// vllm/v1/worker/gpu/spec_decode/eagle/config.py:36@3b3ffc97, mtp/config.py:21@3b3ffc97). The
+// n-gram proposers and suffix decoding have no model to load (the model runner loads only a
+// DraftModelSpeculator, vllm/v1/worker/gpu/model_runner.py:445-447@3b3ffc97; NgramGPUSpeculator and
+// SuffixSpeculator are BaseSpeculators, vllm/v1/worker/gpu/spec_decode/speculator.py:74@3b3ffc97), so the selection sees
 // only the target's layers. No speculation, or zero tokens, adds none. Any other method is taken
 // to add layers, which refuses rather than guesses.
 func SpeculationAddsAttentionLayers(method string, numSpecTokens int) bool {
@@ -213,15 +222,15 @@ type BlockSize struct {
 }
 
 // selectorEnv reports an environment variable the attention selector or a backend's validity
-// check reads: VLLM_BATCH_INVARIANT (selector.py:140), VLLM_MLA_DISABLE (envs.py:1499),
+// check reads: VLLM_BATCH_INVARIANT (v1/attention/selector.py:173@3b3ffc97), VLLM_MLA_DISABLE (envs.py:1499),
 // VLLM_KV_CACHE_LAYOUT (envs.py:1888), and the FlashAttention, FlashInfer, MLA and TRTLLM
 // switches. The oracle ran with none set.
 //
 // The list is by name pattern and is not exhaustive. Four variables it does not match are read
-// near attention, and none decides a block size: VLLM_USE_NCCL_SYMM_MEM (picks the all-reduce
-// method, mla/indexer.py:259), VLLM_SPARSE_INDEXER_MAX_LOGITS_MB (a logits budget,
-// mla/indexer.py:1505), VLLM_TRITON_USE_TD (tensor-descriptor loads inside the Triton kernel,
-// triton_attn.py:543) and VLLM_USE_OINK_OPS (the rms_norm op, platforms/cuda.py:724). None of them
+// near attention, and none decides a block size: VLLM_USE_NCCL_SYMM_MEM (gates splitting
+// prefill rows over TP, ampere/row_shard.py:104@3b3ffc97), VLLM_SPARSE_INDEXER_MAX_LOGITS_MB (a logits budget,
+// mla/indexer.py:1653@3b3ffc97), VLLM_TRITON_USE_TD (tensor-descriptor loads inside the Triton kernel,
+// triton_attn.py:590@3b3ffc97) and VLLM_USE_OINK_OPS (the rms_norm op, platforms/cuda.py:724). None of them
 // enters a backend's validity check or its supported sizes.
 func selectorEnv(name string) bool {
 	if !strings.HasPrefix(name, "VLLM_") {
@@ -241,8 +250,8 @@ func selectorEnv(name string) bool {
 // returns an error naming why, and https://github.com/inference-sim/inference-sim/issues/2425.
 //
 // vLLM picks the size in Platform.update_block_size_for_backend
-// (vllm/platforms/interface.py:796-810@0fda86a3). When the user did not state block_size, it calls
-// _preferred_block_size_for_backends (:710-776) with CacheConfig.DEFAULT_BLOCK_SIZE, 64 at the pin
+// (vllm/platforms/interface.py:814-828@3b3ffc97). When the user did not state block_size, it calls
+// _preferred_block_size_for_backends (:728-794) with CacheConfig.DEFAULT_BLOCK_SIZE, 64 at the pin
 // (vllm/config/cache.py:185). One backend gives its get_preferred_block_size; several give a
 // preference only if all agree on it and accept it, else the default stands; otherwise the
 // smallest size they all accept is searched for.
@@ -271,10 +280,12 @@ func resolveAtCommit(t blockSizeFile, commit string, in BlockSizeInput) (BlockSi
 	return resolveBlockSizeFrom(t, in)
 }
 
-// ResolveBlockSizeAsRecorded is the table recorded at v0.33.0 (upstream.OracleCommit) looked up,
-// whatever commit the build models. A run never calls it: it is for tests that compare the oracle
-// with figures recorded from the engines it was recorded against, whose default block size was 16
-// where the pin's is 64.
+// ResolveBlockSizeAsRecorded is the table recorded at v0.33.0 (recordedRunsCommit) looked up,
+// whatever commit the build models: the block size a measured run of a release whose default was 16
+// ran with, where the pin's is 64 (#2678). The engine never sizes its blocks from it. The kernel
+// model resolves it beside the pin's answer for an unstated block_size
+// (kernelmodel/engine_settings.go:159), and the scoring harness restates a measured run's scenario
+// with it (build/runsettings.go:84, StatedBlockSize); tests compare the oracle with the logged runs.
 func ResolveBlockSizeAsRecorded(in BlockSizeInput) (BlockSize, error) {
 	return resolveBlockSizeFrom(recordedBlockSizes(), in)
 }
@@ -293,7 +304,7 @@ func resolveBlockSizeFrom(blockSizes blockSizeFile, in BlockSizeInput) (BlockSiz
 	case in.Speculative:
 		return refuse("a speculative drafter adds attention layers whose backends join the selection, which the oracle does not run")
 	case in.ContextParallel:
-		return refuse("decode or prefill context parallelism changes which backends are valid (v1/attention/selector.py:149-155), which the oracle does not run")
+		return refuse("decode or prefill context parallelism changes which backends are valid (use_pcp and use_dcp, v1/attention/selector.py:175-177@3b3ffc97, refused by a backend without PCP or DCP support, v1/attention/backend.py:364-367@3b3ffc97), which the oracle does not run")
 	case in.UsesTRTLLMAttention:
 		return refuse("attention_config.use_trtllm_attention is stated, which the oracle does not run")
 	case in.MLAPrefillBackend != "":

@@ -11,7 +11,7 @@ import (
 	"github.com/inference-sim/inference-sim/engines/vllm/internal/testgz"
 )
 
-// The cache replay, given the cache calls vLLM v0.33.0's own scheduler made (the oracle's golden
+// The cache replay, given the cache calls vLLM 3b3ffc97's own scheduler made (the oracle's golden
 // traces: which request each step admitted and how many tokens it scheduled for every request, and
 // which requests finished), finds for every request the prefix hit vLLM's KV cache manager found.
 // It runs on every oracle scenario with prefix caching on whose trace has no preemption, speculative

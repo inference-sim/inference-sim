@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright contributors to the vLLM project
-// Derived from vllm/v1/engine/core.py at vLLM v0.34.0+0fda86a35419 (0fda86a35419c9c70dbfada224c838c10fbb62ad).
+// Derived from vllm/v1/engine/core.py at vLLM v0.35.0+3b3ffc977c2a (3b3ffc977c2acdaebfd3b02ac61ad88584266408).
 // Also vllm/config/vllm.py (max_concurrent_batches) and the DP engine core's wave loop.
 
 // Package engine is vLLM's EngineCore over core/sched: the batch queue that keeps up to
@@ -19,31 +19,23 @@ import (
 	"github.com/inference-sim/inference-sim/engines/vllm/core/sched"
 )
 
-// MaxConcurrentBatches is VllmConfig.max_concurrent_batches (vllm/config/vllm.py:577-588):
-// PP needs pipeline_parallel_size batches in flight to fill the pipeline; async scheduling
-// needs two to overlap, and with the V2 model runner pp_size + 1; the V1 runner does not
-// support async scheduling with PP, so it keeps pp_size there.
-func MaxConcurrentBatches(pp int, async, v2Runner bool) int {
+// MaxConcurrentBatches is VllmConfig.max_concurrent_batches: PP needs pipeline_parallel_size
+// batches in flight to fill the pipeline, and async scheduling adds async_scheduling_depth - 1,
+// pp_size + 1 at the default depth 2 (vllm/config/vllm.py:659-666@3b3ffc97,
+// vllm/config/scheduler.py:304@3b3ffc97). The pin has only the V2 model runner (vLLM commit
+// aac1b2a4f3).
+func MaxConcurrentBatches(pp int, async bool) int {
 	pp = max(pp, 1)
 	if async {
-		if v2Runner {
-			return pp + 1
-		}
-		if pp <= 1 {
-			return 2
-		}
+		return pp + 1
 	}
 	return pp
 }
 
-// CheckConfig refuses an EngineCore configuration vLLM refuses to start: the V1 model runner
-// does not support pipeline parallelism with async scheduling
-// (_get_v1_model_runner_unsupported_features, vllm/config/vllm.py:2970-2974).
-func CheckConfig(pp int, async, v2Runner bool) error {
-	if pp > 1 && async && !v2Runner {
-		return fmt.Errorf("engine: the V1 model runner does not support pipeline parallelism (%d) "+
-			"with async scheduling; vLLM refuses to start (use the V2 model runner)", pp)
-	}
+// CheckConfig refuses an EngineCore configuration vLLM refuses to start. The V1 model runner's
+// refusal of pipeline parallelism with async scheduling went with that runner (vLLM commit
+// aac1b2a4f3).
+func CheckConfig(pp int) error {
 	if pp < 1 {
 		return fmt.Errorf("engine: pipeline_parallel_size %d is not positive", pp)
 	}
@@ -68,7 +60,7 @@ type GPU interface {
 	Output(b Batch) map[string][]int64
 }
 
-// Core is EngineCore with a batch queue of QueueSize (core.py:216-226).
+// Core is EngineCore with a batch queue of QueueSize (engine/core.py:231-241@3b3ffc97).
 type Core struct {
 	Sched     *sched.Scheduler
 	QueueSize int
@@ -76,8 +68,15 @@ type Core struct {
 	// queue holds the in-flight batches, oldest first.
 	queue  []Batch
 	nextID int
-	// Throttle reports whether this step defers prefills (_should_throttle_prefills,
-	// core.py:652-655 and 2318-2325); nil never throttles.
+	// PrefillScheduleInterval is scheduler_config.prefill_schedule_interval (core.py:281@3b3ffc97):
+	// without Throttle, prefills run only on every Nth executed step; 0 or 1 never throttles.
+	PrefillScheduleInterval int
+	// numExecutedSteps is num_executed_steps (core.py:282-283@3b3ffc97): the steps that scheduled
+	// tokens; an empty schedule does not count.
+	numExecutedSteps int
+	// Throttle overrides _should_throttle_prefills, as DPEngineCoreProc does to align the ranks on
+	// their shared step counter (core.py:2875-2882@3b3ffc97); nil is EngineCore's own
+	// (core.py:706-710@3b3ffc97).
 	Throttle func() bool
 	// aborts are the client aborts queued for the next applied output (Abort).
 	aborts []string
@@ -96,20 +95,33 @@ type StepResult struct {
 }
 
 // Schedules is how many batches the scheduler has made, each one execute_model call
-// (core.py:724-729, 667-668), including those that ran no tokens.
+// (engine/core.py:722-727@3b3ffc97, engine/core.py:801-805@3b3ffc97), including those that ran no tokens.
 func (c *Core) Schedules() int { return c.nextID }
 
 // InFlight is how many batches are queued.
 func (c *Core) InFlight() int { return len(c.queue) }
 
-// HasWork is has_work without the DP wave (core.py:1534-1540).
+// HasWork is has_work without the DP wave (engine/core.py:1866-1872@3b3ffc97).
 func (c *Core) HasWork() bool { return c.Sched.HasRequests() || len(c.queue) > 0 }
 
+// shouldThrottle is _should_throttle_prefills (core.py:706-710@3b3ffc97): defer prefills unless
+// the executed steps so far are a multiple of the interval; Throttle, when set, overrides it.
+func (c *Core) shouldThrottle() bool {
+	if c.Throttle != nil {
+		return c.Throttle()
+	}
+	interval := c.PrefillScheduleInterval
+	return interval > 1 && c.numExecutedSteps%interval != 0
+}
+
 func (c *Core) schedule() Batch {
-	throttle := c.Throttle != nil && c.Throttle()
-	out := c.Sched.ScheduleThrottled(throttle)
+	out := c.Sched.ScheduleThrottled(c.shouldThrottle())
 	b := Batch{ID: c.nextID, Out: out}
 	c.nextID++
+	// A step that scheduled tokens counts (core.py:722-724, 806-809@3b3ffc97).
+	if total(b) > 0 {
+		c.numExecutedSteps++
+	}
 	for i, id := range out.Order {
 		if r := out.Reqs[i]; r != nil && !r.IsPrefillChunk {
 			b.Samples = append(b.Samples, id)
@@ -119,16 +131,16 @@ func (c *Core) schedule() Batch {
 }
 
 // TransferGPU is a GPU whose worker also reports the KV transfers it finished with a batch's
-// output: ModelRunnerOutput.kv_connector_output (vllm/v1/outputs.py:215-233@4ba787ec), which
-// update_from_output applies (vllm/v1/core/sched/scheduler.py:2292-2305, 2594-2595).
+// output: ModelRunnerOutput.kv_connector_output (vllm/v1/outputs.py:246-268@3b3ffc97), which
+// update_from_output applies (vllm/v1/core/sched/scheduler.py:2588-2601@3b3ffc97, sched/scheduler.py:2920-2921@3b3ffc97).
 type TransferGPU interface {
 	GPU
 	Transfers(b Batch) sched.TransferOutcome
 }
 
 // Abort queues client aborts for the next applied output: EngineCore drains its aborts queue
-// after it has a batch's output and before update_from_output (vllm/v1/engine/core.py:737,
-// 847-850, 886-894@0fda86a3).
+// after it has a batch's output and before update_from_output (vllm/v1/engine/core.py:735,
+// 866-869, 905-913@3b3ffc97).
 func (c *Core) Abort(ids []string) { c.aborts = append(c.aborts, ids...) }
 
 // OrderedGPU is a GPU that reports a batch's sampled tokens as a slice aligned with the batch's
@@ -163,8 +175,8 @@ func (c *Core) process(b Batch) []sched.Finished {
 	return c.Sched.UpdateWith(b.Out, toks, o)
 }
 
-// Step is one engine step: step_with_batch_queue (core.py:698-810) when QueueSize > 1,
-// step() (core.py:657-687) otherwise. It is StepBegin, then StepEnd when the step blocks.
+// Step is one engine step: step_with_batch_queue (engine/core.py:774-903@3b3ffc97) when QueueSize > 1,
+// step() (engine/core.py:712-742@3b3ffc97) otherwise. It is StepBegin, then StepEnd when the step blocks.
 func (c *Core) Step() StepResult {
 	res, block := c.StepBegin()
 	if !block {
@@ -179,10 +191,12 @@ func (c *Core) Step() StepResult {
 // on its own clock, as a simulator does through blis-schemas' engine.Engine, calls StepEnd once
 // that batch's output exists; Step calls it at once.
 //
-// With QueueSize 1, step() (core.py:657-687) schedules and then always blocks on the batch it
-// scheduled. With a batch queue, step_with_batch_queue (core.py:698-810) blocks unless the queue
-// has room and the batch ran tokens or the scheduler has more to schedule (core.py:754-759);
-// with no requests it blocks on the oldest queued batch, if any (core.py:760-766).
+// With QueueSize 1, step() (core.py:712-742@3b3ffc97) schedules and then always blocks on the
+// batch it scheduled. With a batch queue, step_with_batch_queue (core.py:774-900@3b3ffc97) blocks
+// unless the queue has room and the batch ran tokens or the scheduler should schedule more
+// (engine/core.py:835-843@3b3ffc97); when it should not schedule it blocks on the oldest queued batch, if any
+// (engine/core.py:855-858@3b3ffc97). _wait_for_new_request (engine/core.py:744-751@3b3ffc97) is EngineCore's, false: a request
+// added while a step runs waits for the next step.
 func (c *Core) StepBegin() (res StepResult, block bool) {
 	if c.QueueSize <= 1 {
 		if !c.Sched.HasRequests() {
@@ -192,14 +206,19 @@ func (c *Core) StepBegin() (res StepResult, block bool) {
 		c.queue = append(c.queue, b)
 		return StepResult{Scheduled: &b, Executed: total(b) > 0}, true
 	}
-	if c.Sched.HasRequests() {
+	// should_schedule, not has_requests (core.py:800, 835-842@3b3ffc97; 249e652909): with PP an
+	// in-flight empty step no request needs holds the next schedule until it or a step with
+	// tokens returns, or a request arrives (sched.Config.SkipIdleSteps). No step is deferred
+	// (deferred_step, core.py:826-833@3b3ffc97): that needs structured-output tokens pending,
+	// which no request here has.
+	if c.Sched.ShouldSchedule() {
 		b := c.schedule()
 		res.Scheduled = &b
 		res.Executed = total(b) > 0
 		c.queue = append(c.queue, b)
-		if len(c.queue) < c.QueueSize && (res.Executed || c.Sched.HasRequests()) {
+		if len(c.queue) < c.QueueSize && (res.Executed || c.Sched.ShouldSchedule()) {
 			// Don't block on the next output unless the queue is full or there is nothing
-			// more to schedule (core.py:754-759).
+			// more to schedule (core.py:835-842@3b3ffc97).
 			return res, false
 		}
 	} else if len(c.queue) == 0 {
@@ -209,7 +228,7 @@ func (c *Core) StepBegin() (res StepResult, block bool) {
 }
 
 // StepEnd is the rest of a step StepBegin left blocked: it dequeues the oldest batch and
-// applies its output (update_from_output, core.py:768-783).
+// applies its output (update_from_output, engine/core.py:855-871@3b3ffc97).
 func (c *Core) StepEnd(res StepResult) StepResult {
 	b := c.queue[0]
 	c.queue = c.queue[1:]
@@ -227,14 +246,14 @@ func (c *Core) Oldest() (b Batch, ok bool) {
 	return c.queue[0], true
 }
 
-// Executed reports whether a batch ran tokens (model_executed, core.py:733).
+// Executed reports whether a batch ran tokens (model_executed, engine/core.py:807@3b3ffc97).
 func Executed(b Batch) bool { return total(b) > 0 }
 
 // Schedule is the first half of a step for a caller that runs the batch queue itself, as a
 // simulator does through blis-schemas' engine.Engine: it schedules one batch and queues it, and
 // the caller completes the batches in order with Complete. Step is both halves under EngineCore's
 // own loop; both keep the queue in the order vLLM's batch_queue does
-// (vllm/v1/engine/core.py:748-770@4ba787ec).
+// (vllm/v1/engine/core.py:835-843@3b3ffc97).
 func (c *Core) Schedule() Batch {
 	b := c.schedule()
 	c.queue = append(c.queue, b)

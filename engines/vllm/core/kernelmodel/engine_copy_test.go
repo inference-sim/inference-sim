@@ -59,7 +59,7 @@ func TestTheEngineCopyIsTheKernelsDeploymentEngine(t *testing.T) {
 					t.Fatalf("%s pool %d: %v", path, pool, err)
 				}
 				// A hybrid model's block_size is the one the platform aligns to the Mamba page, stated
-				// or not (Platform.update_block_size_for_backend, interface.py:812-816@0fda86a3): the
+				// or not (Platform.update_block_size_for_backend, interface.py:830-834@3b3ffc97): the
 				// copy carries the aligned size and nothing else of the block differs.
 				copied := m.engine
 				if p := m.resolved.mamba; p != nil && m.resolved.mambaErr == nil && copied.BlockSize == p.blockSize {

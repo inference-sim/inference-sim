@@ -21,12 +21,12 @@ type Factory struct {
 	// Pricer prices every engine's steps. Nil refuses to build: an engine must not run at a
 	// price nobody chose.
 	Pricer func(s engine.Spec) (Pricer, error)
-	// Prepare, when set, completes a v0.33.0 spec before its engine block is decoded: a
+	// Prepare, when set, completes a vLLM 3b3ffc97 spec before its engine block is decoded: a
 	// production caller fills in what the block does not state and the cost model knows (the KV
 	// block count, the pool's pipeline_parallel_size, the model runner), or the whole block from
 	// the scenario. Nil decodes the spec as given.
 	Prepare func(s engine.Spec) (engine.Spec, error)
-	// Open, when set, replaces Prepare and Pricer for a v0.33.0 spec: it completes the spec as
+	// Open, when set, replaces Prepare and Pricer for a vLLM 3b3ffc97 spec: it completes the spec as
 	// Prepare does and returns the function that makes the spec's pricer, which New calls once the
 	// engine block has resolved. A caller whose two steps read the same data (vllmengine opens a
 	// pool, and with it the catalog and registry) opens it once here, so one build has one
@@ -37,7 +37,7 @@ type Factory struct {
 // Kind implements engine.Factory.
 func (Factory) Kind() string { return Kind }
 
-// New implements engine.Factory: it builds the v0.33.0 engine from the Spec's engine block and
+// New implements engine.Factory: it builds the vLLM 3b3ffc97 engine from the Spec's engine block and
 // refuses any other release (one build models one upstream release, and a version is a
 // check, not a selector).
 func (f Factory) New(s engine.Spec) (engine.Engine, error) {

@@ -24,7 +24,7 @@ func kimiK3(t *testing.T, drafter bool) *Model {
 
 // elemsPerBlock is what the pool counts for a block of the runs: vLLM's page of an attention layer
 // is K and V for a full-attention spec and one latent for an MLA spec (MLAAttentionSpec has no V,
-// vllm/v1/kv_cache_interface.py:742-743@4ba787ec); a mamba run is not part of the kernel's page.
+// vllm/v1/kv_cache_interface.py:659-660@3b3ffc97); a mamba run is not part of the kernel's page.
 func elemsPerBlock(t *testing.T, runs []KVLayerRun, block int, draft bool) int64 {
 	t.Helper()
 	var n int64

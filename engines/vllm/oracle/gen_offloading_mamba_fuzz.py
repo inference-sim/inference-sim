@@ -7,7 +7,9 @@ prefill-checkpoint blocks 0-1), usually one full-attention group beside them, a 
 tokens, blocks_per_chunk 1 or 2, a GPU pool small enough that its prefix cache forgets (so a later
 request finds its prefix only on the CPU tier), a CPU tier of a few chunks (so stores evict), a
 request stream that repeats and extends a few prompts, with some aborts, and retention 0 (vLLM's
-default) or a multiple of the block. The same seed always gives the same scenario.
+default) or None (dense): vLLM refuses any other retention beside Mamba groups (a5777563e9
+"[Core][Mamba] Restrict prefix_cache_retention_interval to 0 or None for Mamba models (#72081)",
+vllm/v1/core/kv_cache_coordinator.py:29-46@3b3ffc97). The same seed always gives the same scenario.
 
 The KV page is 16 KiB per block per group (head_size = 2048 / block), as in
 oracle/gen_offloading_fuzz.py.
@@ -75,7 +77,7 @@ def scenario(seed: int) -> dict:
            "connector": {"name": "OffloadingConnector", "kv_role": "kv_both", "extra_config": extra},
            "mamba": mamba, "kv_groups": groups}
     if rng.random() < 0.3:
-        cfg["prefix_cache_retention_interval"] = block * bpc * rng.choice([1, 2, 4])
+        cfg["prefix_cache_retention_interval"] = None
     return {"name": f"omamba-{seed}", "seed": seed, "config": cfg, "requests": reqs, "max_steps": 500}
 
 

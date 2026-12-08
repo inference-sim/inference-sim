@@ -5,12 +5,12 @@ import (
 	"testing"
 )
 
-// vllmPageBytesPerToken transcribes vLLM v0.31.0's per-token, per-layer page cost on one
+// vllmPageBytesPerToken transcribes vLLM's per-token, per-layer page cost on one
 // rank: num_heads * (head_size + head_size_v) * dtype_size
-// (AttentionSpec.state_content_size_bytes and unpadded_page_size_bytes,
-// vllm/v1/kv_cache_interface.py:521-529), where an attention spec stores a value of the
+// (AttentionSpec.state_content_size_bytes and KVCacheSpec.unpadded_page_size_bytes,
+// vllm/v1/kv_cache_interface.py:243-244, 644-649@3b3ffc97), where an attention spec stores a value of the
 // key's width and an MLA spec stores none ("MLA stores a single latent vector per state;
-// there is no separate V", head_size_v = 0, :674-675). The heads are the rank's: KV heads
+// there is no separate V", head_size_v = 0, :659-660). The heads are the rank's: KV heads
 // divided by tensor parallelism, never fewer than one.
 func vllmPageBytesPerToken(nKV, tp, headDim int, dtype float64, latent bool) float64 {
 	heads := max(nKV/max(tp, 1), 1)

@@ -11,7 +11,9 @@ statements unmodified in a namespace that holds only what they read: the `args` 
 started with and the supported tasks of its model. It then reports the status a render call gets.
 
 Two things are read from the source, not written here: the field's default (BaseFrontendArgs.enable_scale_out,
-vllm/entrypoints/common/cli_args.py) and the two assignments that decide
+vllm/entrypoints/common/cli_args.py:218@3b3ffc97, `envs.VLLM_SERVER_DEV_MODE` since vLLM ded03c9db5, evaluated
+against the real vllm.envs, so it is False unless the run's environment sets VLLM_SERVER_DEV_MODE) and the two
+assignments that decide
 `dedicated_mode` and `enabled`. The runner fails if the pinned source no longer has that shape, so
 a change to it cannot go unnoticed. The 403 status and message are read from the same function.
 
@@ -34,13 +36,20 @@ def _parse(vllm_root: str, rel: str) -> ast.Module:
 
 
 def field_default(vllm_root: str) -> bool:
-    """The default of the frontend arguments' enable_scale_out, as the dataclass writes it."""
+    """The default of the frontend arguments' enable_scale_out, as the dataclass writes it: a literal, or
+    an attribute of vllm.envs (`envs.VLLM_SERVER_DEV_MODE`, cli_args.py:218@3b3ffc97), read from the real
+    module."""
     tree = _parse(vllm_root, CLI_ARGS)
     found = [n for c in tree.body if isinstance(c, ast.ClassDef) and c.name == "BaseFrontendArgs"
              for n in c.body if isinstance(n, ast.AnnAssign) and getattr(n.target, "id", "") == "enable_scale_out"]
     if len(found) != 1 or found[0].value is None:
         raise SystemExit(f"{CLI_ARGS}: expected one BaseFrontendArgs.enable_scale_out with a default")
-    return bool(ast.literal_eval(found[0].value))
+    value = found[0].value
+    if isinstance(value, ast.Attribute) and ast.unparse(value.value) == "envs":
+        import vllm.envs as envs  # noqa: E402
+
+        return bool(getattr(envs, value.attr))
+    return bool(ast.literal_eval(value))
 
 
 def decision(vllm_root: str):
@@ -76,6 +85,8 @@ def decision(vllm_root: str):
 def run_one(vllm_root: str, scenario_path: str) -> dict:
     if HERE not in sys.path:
         sys.path.insert(0, HERE)
+    if vllm_root not in sys.path:
+        sys.path.append(vllm_root)
     import run_scheduler  # noqa: E402
 
     with open(scenario_path) as f:

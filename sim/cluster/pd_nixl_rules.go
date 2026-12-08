@@ -19,11 +19,11 @@ type NIXLRelease int
 const (
 	// NIXLFreeNow: the decode engine aborted a request it had received, and its connector notifies
 	// the prefill side with an empty read, which frees the blocks at once
-	// (nixl/pull_scheduler.py:219-232@5df63a72).
+	// (nixl/pull_scheduler.py:224-237@3b3ffc97).
 	NIXLFreeNow NIXLRelease = iota
 	// NIXLHoldUntilFirstExpiry: the decode engine never received the request, so no notice comes and
 	// no heartbeat renews the lease; the blocks are freed when it runs out, one lease after the
-	// prefill completed (NIXLFirstExpiry; _reap_expired_send_leases, nixl/base_worker.py:3014-3040@5df63a72).
+	// prefill completed (NIXLFirstExpiry; _reap_expired_send_leases, nixl/base_worker.py:2622-2658@3b3ffc97).
 	NIXLHoldUntilFirstExpiry
 	// NIXLHoldUntilRenewedExpiry: the decode engine had the request and heartbeated until it
 	// vanished; the blocks are freed when the lease its last heartbeat granted runs out
@@ -73,7 +73,7 @@ func NIXLReleaseAt(r NIXLRelease, prefillCompleteUs, nowUs, leaseUs int64) int64
 // NIXLDecodeAccepts reports whether a decode engine whose whole KV pool is decodeKVBlocks can ever
 // take a handoff of promptKVBlocks. One it cannot is rejected outright -- the request is
 // aborted before any allocation, which notifies the prefill side to free at once
-// (NIXLDecodeRejected; nixl/pull_scheduler.py:225-238@0fda86a3) -- rather than waiting for KV that
+// (NIXLDecodeRejected; nixl/pull_scheduler.py:224-237@3b3ffc97) -- rather than waiting for KV that
 // can never be freed.
 func NIXLDecodeAccepts(promptKVBlocks, decodeKVBlocks int64) bool {
 	return promptKVBlocks <= decodeKVBlocks
@@ -81,9 +81,9 @@ func NIXLDecodeAccepts(promptKVBlocks, decodeKVBlocks int64) bool {
 
 // NIXLPullComplete is what a completed pull does: the decode side's connector reports the request
 // in finished_sending, so the prefill side frees the blocks it held
-// (nixl/base_worker.py:3578-3590@0fda86a3), and the decode scheduler caches the blocks it
+// (nixl/base_worker.py:2472-2473, 2592-2596@3b3ffc97), and the decode scheduler caches the blocks it
 // received, which only now may serve another request's prefix
-// (_update_waiting_for_remote_kv, sched/scheduler.py:3706-3709@0fda86a3).
+// (_update_waiting_for_remote_kv, sched/scheduler.py:4022-4025@3b3ffc97).
 type NIXLPullComplete struct {
 	FreePrefillHold    bool
 	CacheReceivedBlock bool
@@ -94,7 +94,7 @@ func NIXLOnPullComplete() NIXLPullComplete {
 	return NIXLPullComplete{FreePrefillHold: true, CacheReceivedBlock: true}
 }
 
-// NIXLDefaultLeaseUs is vLLM's default kv_lease_duration, 30 s (nixl/base_scheduler.py:81-85).
+// NIXLDefaultLeaseUs is vLLM's default kv_lease_duration, 30 s (nixl/base_scheduler.py:87-91@3b3ffc97).
 const NIXLDefaultLeaseUs int64 = 30_000_000
 
 // NIXLLease is the kv_lease_duration a deployment states, in microseconds; 0 or less takes vLLM's
@@ -113,7 +113,7 @@ func NIXLFirstExpiry(prefillCompleteUs, leaseUs int64) int64 { return prefillCom
 // NIXLExpiryAfterVanish is when the lease of a request whose decode engine vanished at now runs
 // out: the later of its first deadline and the extension its last heartbeat granted.
 // Heartbeats go out every lease/6 and extend to 2/3 of a lease from then
-// (nixl/base_scheduler.py:87, base_worker.py:563-567, 3084-3096), so the last one came at most
+// (nixl/base_scheduler.py:93@3b3ffc97, base_worker.py:599-603, 2664-2676@3b3ffc97), so the last one came at most
 // lease/6 before now and the true expiry lies in [now + lease/2, now + 2/3 lease] -- 15 s to
 // 20 s after the vanish at the default 30 s lease. BLIS takes the upper end, a heartbeat at the
 // vanish itself.
