@@ -175,8 +175,8 @@ def decide(snap: dict[str, Any]) -> dict[str, Any]:
     (the PR's author lacks write access, or the probe failed).
 
     A new head waits for CI on it to finish (pass, fail, or cancelled), so a burst of pushes costs
-    one review: its cancelled runs are on heads that are no longer current. Only comments addressed to the review start the
-    agent (wakes_agent); others just move handled_up_to.
+    one review: its cancelled runs are on heads that are no longer current. Only comments
+    addressed to the review start the agent (wakes_agent); others just move handled_up_to.
     """
     pr = snap["pr"]
     st = snap.get("state")
