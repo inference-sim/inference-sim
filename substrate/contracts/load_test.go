@@ -88,10 +88,10 @@ cluster:
 `
 	head := "kind: Scenario\nname: s\nmodel: granite-5-230b\ncoefficients: [cost-model-primitives-h200]\n"
 	for name, engine := range map[string]string{
-		"inline":     "engine: {kind: vllm, version: \"0.33.0\"}\n",
-		"block":      "engine:\n  kind: vllm\n  version: \"0.33.0\"\n",
-		"top level":  "engine: {kind: vllm}\nengine_version: \"0.33.0\"\n",
-		"top-only-v": "engine_version: \"0.33.0\"\n",
+		"inline":     "engine: {kind: vllm, version: \"0.35.0\"}\n",
+		"block":      "engine:\n  kind: vllm\n  version: \"0.35.0\"\n",
+		"top level":  "engine: {kind: vllm}\nengine_version: \"0.35.0\"\n",
+		"top-only-v": "engine_version: \"0.35.0\"\n",
 	} {
 		_, err := LoadScenario(write(t, "s.yaml", head+engine+tail))
 		if err == nil || !strings.Contains(err.Error(), "not found in type") {
