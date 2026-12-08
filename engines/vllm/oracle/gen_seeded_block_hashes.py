@@ -2,7 +2,7 @@
 """Re-derive core/kv/testdata/seeded_block_hashes.json: block hashes under a stated PYTHONHASHSEED.
 
 vLLM derives NONE_HASH, the parent of every prefix's first block, from PYTHONHASHSEED when it is
-set (resolve_none_hash_seed, vllm/v1/core/kv_cache_utils.py:117-132@4ba787ec); a hash then
+set (resolve_none_hash_seed, vllm/v1/core/kv_cache_utils.py:115-128@3b3ffc97); a hash then
 differs from the default-seed hash of the same tokens. Each case sets the variable, runs vLLM's
 own init_none_hash(sha256) and hash_block_tokens, and records the seed, NONE_HASH and the hashes.
 The variable is set in this process before the call, one case at a time, and restored.
@@ -11,6 +11,7 @@ Usage: python -I oracle/gen_seeded_block_hashes.py <vllm checkout> > core/kv/tes
 """
 import json
 import os
+import subprocess
 import random
 import sys
 
@@ -44,7 +45,9 @@ def main() -> None:
                         **({"extra": extra} if extra else {}),
                         "none_hash_seed": kcu._NONE_HASH_SEED, "none_hash": bytes(kcu.NONE_HASH).hex(),
                         "hashes": hashes})
-    json.dump({"vllm_commit": "4ba787ec9959e566d3b587a796dff07673324da5", "cases": out}, sys.stdout, indent=1)
+    commit = subprocess.run(["git", "-C", sys.argv[1], "rev-parse", "HEAD"], check=True, capture_output=True,
+                            text=True).stdout.strip()  # the checkout the hashes were computed from
+    json.dump({"vllm_commit": commit, "cases": out}, sys.stdout, indent=1)
     sys.stdout.write("\n")
 
 

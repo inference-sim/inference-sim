@@ -13,7 +13,7 @@ import (
 // MiniMax-M2's per-layer QK norm normalizes q and k over their whole projected width (use_qk_norm,
 // qk_norm_type per_layer; the graph's qk_norm_whole_rope). At tp > 1 vLLM reduces the per-token
 // variances, two fp32 values a token, across the tensor-parallel group (MiniMaxText01RMSNormTP.forward_qkv, minimax_qk_norm_fusion:
-// model_executor/layers/minimax_rms_norm/rms_norm_tp.py:209-252, 393-420@0fda86a); at tp 1 it does
+// model_executor/layers/minimax_rms_norm/rms_norm_tp.py:209-252, 393-420@3b3ffc97); at tp 1 it does
 // not. The lowering adds that all-reduce to the layer kind at tp 8 and none at tp 1. At most 2048 tokens vLLM fuses the
 // reduction and the norm into one Lamport kernel, which the plan prices apart, so the lowering names
 // that substitution wherever the reduction runs.

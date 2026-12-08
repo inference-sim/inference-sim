@@ -333,8 +333,8 @@ func TestClaudeWorkflow_VerdictIsBoundToTheJudgedCommit(t *testing.T) {
 	}
 }
 
-// claude.yml leaves `/auto-review` to auto-review.yml, refusal included: its author gate does not
-// run on one, so an override request is not answered by a refusal from the other workflow.
+// claude.yml leaves `/auto-review` to the external reviewing agent, refusal included: its author
+// gate does not run on one, so an override request is not answered by a refusal from claude.yml.
 func TestClaudeWorkflow_AutoReviewSkipsTheAuthorGate(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join("..", ".github", "workflows", "claude.yml"))
 	if err != nil {

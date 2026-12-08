@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright contributors to the vLLM project
-// Derived from vllm/v1/core/sched/scheduler.py at vLLM v0.34.0+0fda86a35419 (0fda86a35419c9c70dbfada224c838c10fbb62ad).
+// Derived from vllm/v1/core/sched/scheduler.py at vLLM v0.35.0+3b3ffc977c2a (3b3ffc977c2acdaebfd3b02ac61ad88584266408).
 // Also vllm/v1/metrics/loggers.py (PrometheusStatLogger.record) and vllm/v1/metrics/stats.py.
 
 package vllm
@@ -17,9 +17,9 @@ import (
 )
 
 // The engine records its metrics in two halves, as vLLM does: a batch's admissions are its
-// schedule's PrefillStats (scheduler.py:1251-1257, 1508-1511@4ba787ec), and its outputs,
+// schedule's PrefillStats (scheduler.py:1336-1342, 1637-1640@3b3ffc97), and its outputs,
 // finishes and the scheduler gauges are what update_from_output reports for it
-// (:2647-2674@4ba787ec). core/metrics takes both in one Step; the admissions wait here until
+// (:3003-3031@3b3ffc97). core/metrics takes both in one Step; the admissions wait here until
 // their batch completes.
 
 // scheduled is what a schedule decided that its batch's metrics step reports.
@@ -30,7 +30,7 @@ type scheduled struct {
 }
 
 // lookupInfo is a request's admission lookup: what the local prefix cache and the KV connector
-// supplied of its prompt (PrefillStats, scheduler.py:1275-1281@0fda86a3).
+// supplied of its prompt (PrefillStats, scheduler.py:1336-1342@3b3ffc97).
 type lookupInfo struct {
 	set, reported bool
 	// local and external are num_new_local_computed_tokens and num_external_computed_tokens.
@@ -48,7 +48,7 @@ type lookupInfo struct {
 
 // noteLookups notes the lookup of every request whose admission took one in a schedule: one
 // admitted to run and one parked on an asynchronous KV load, which runs in a later schedule with
-// no lookup in it (PrefillStats is set at the admission, scheduler.py:1275-1281@0fda86a3, before
+// no lookup in it (PrefillStats is set at the admission, scheduler.py:1336-1342@3b3ffc97, before
 // the load parks the request).
 func (e *Engine) noteLookups(b core.Batch) {
 	for _, id := range sortedKeys(b.Out.PrefixHit) {
@@ -73,9 +73,9 @@ func (e *Engine) noteLookups(b core.Batch) {
 }
 
 // externalSources splits a request's external tokens by the tier that supplied them
-// (get_external_cache_hit_sources, scheduler.py:1494-1503@4ba787ec): the offloading connector
+// (get_external_cache_hit_sources, scheduler.py:1623-1632@3b3ffc97): the offloading connector
 // names its tiers when it was the one chosen to load the request, and any other connector's
-// tokens are EXTERNAL_UNSPECIFIED (base.py:185-186, 550-566).
+// tokens are EXTERNAL_UNSPECIFIED (kv_connector/v1/base.py:185-187, 642-658@3b3ffc97).
 func (e *Engine) externalSources(r *sched.Request, external int) map[string]int {
 	if e.off != nil {
 		chosen := e.off.multi == nil

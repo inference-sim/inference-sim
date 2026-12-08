@@ -23,7 +23,7 @@ func catalogGraphs(t *testing.T) map[string]string {
 }
 
 // vLLM derives max_model_len from the checkpoint's position facts (_get_and_verify_max_len,
-// vllm/config/model.py:2747-2880@0fda86a). Every graph whose deriver wrote a context_window took
+// vllm/config/model.py:2833-2966@3b3ffc97). Every graph whose deriver wrote a context_window took
 // it by that same rule, so the rule over the graph's position facts gives that window, and the
 // window an unstated max_model_len takes, for every one of them: no price moves.
 func TestVLLMsWindowFromPositionFactsIsTheWindowTheGraphStated(t *testing.T) {

@@ -13,7 +13,7 @@ import (
 // or the harness's pin file. Every other file that states one is generated from those.
 //
 // A literal is a Go version (go1.27.2, "go 1.27", Go 1.24, golang:1.27, go-version: 1.27)
-// or a BLIS module with a version (blis-vllm v0.32.0-blis.2, inference-sim@v0.16.0,
+// or a BLIS module with a version (blis-vllm v0.35.0-blis.2, inference-sim@v0.16.0,
 // blis-substrate v0.11.0). A file is exempt when it is a source of versions, a test or
 // test fixture, or generated (it carries "Code generated" or "BEGIN GENERATED"). Every
 // other finding fails. A draft specification under specs/ is a record of what was planned

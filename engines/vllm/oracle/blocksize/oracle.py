@@ -4,7 +4,8 @@
 The checkout is the commit internal/upstream pins (core/vllm/blocksize_table.json) or, for the as-recorded
 table the committed run evidence is compared with, the release it was recorded against
 (core/vllm/blocksize_table_recorded.json, v0.33.0 4ba787ec9959e566d3b587a796dff07673324da5). The table records
-the checkout's commit. Line numbers below are the pin's, 0fda86a35419c9c70dbfada224c838c10fbb62ad.
+the checkout's commit. Line numbers below are the pin's, 3b3ffc977c2acdaebfd3b02ac61ad88584266408, except
+in the strings the table records (NOT_RESOLVED and the DeepSeek-V4 note), which change only with the table.
 
 For each combination of model, GPU compute capability and KV dtype, this builds the inputs each
 attention layer hands vLLM's selector (the values come from the model's code, cited in LAYERS),
@@ -12,8 +13,8 @@ and runs vLLM's own selection and block-size code on a CPU:
 
   CudaPlatform.get_valid_backends       platforms/cuda.py:419-452   (priority list from :82)
   Platform._preferred_block_size_for_backends
-                                        platforms/interface.py:710-776
-  update_block_size_for_backend phase 1 platforms/interface.py:796-810, starting from
+                                        platforms/interface.py:728-794
+  update_block_size_for_backend phase 1 platforms/interface.py:814-828, starting from
                                         CacheConfig.DEFAULT_BLOCK_SIZE (config/cache.py:185: 64 at the pin, 16 at v0.33.0)
 
 Only the GPU, the compiled wheels and the facts a CPU cannot discover are replaced (stubs.py,
@@ -23,7 +24,7 @@ finds no valid backend. Where ASSUMED_FACTS states a fact for a compute capabili
 evidence, the size must be the same only over the settings that agree with it, and the
 combination records the assumption it rests on (assumed_facts).
 
-The model's hybrid and heterogeneous-dtype phases (interface.py:812-816 and :818-822) do not
+The model's hybrid and heterogeneous-dtype phases (interface.py:830-834 and :836-840) do not
 apply to the models here: none is a hybrid model, and none sets kv_cache_dtype_skip_layers.
 
 Usage:
@@ -46,13 +47,13 @@ sys.path.insert(0, HERE)
 
 # A layer of a model: what get_attn_backend receives (v1/attention/selector.py:111-123).
 #   head_size, num_heads, has_sink, has_sliding_window, use_mla, use_sparse
-# cited at the model code that builds the layer, at the pin. Read against 5df63a7203 and 4ba787ec before, the
-# attention-building code of every modelled model is unchanged at the pin (gpt_oss, minimax_m2, llama, gemma4,
-# mla_attention); the only new line on this path is Attention's checkpoint KV dtype (attention.py:308-311), which
-# the base quantization config answers None for (quantization/base_config.py:273-275).
+# cited at the model code that builds the layer, at the pin. The attention-building code of every modelled model
+# (gpt_oss, minimax_m2, llama, gemma4, mla_attention) hands the selector the same inputs at the pin as at the earlier
+# pins; the one quantization-dependent line on this path is Attention's checkpoint KV dtype (attention.py:308-311),
+# which the base quantization config answers None for (quantization/base_config.py:273-275).
 LAYERS = {
     # vllm/model_executor/models/gpt_oss.py: Attention(num_local_attention_heads, head_dim, ...,
-    # per_layer_sliding_window=config.sliding_window on even layers, sinks=self.sinks) :174-189.
+    # per_layer_sliding_window=config.sliding_window on even layers, sinks=self.sinks) :176-191.
     # head_dim 64 and 64 query heads: config.json (catalog/models/gpt-oss-120b).
     "gpt-oss-120b": [
         dict(head_size=64, num_heads=64, num_kv_heads=8, has_sink=True, has_sliding_window=True),
@@ -97,14 +98,14 @@ LAYERS = {
     "llama-3.3-70b-instruct-fp4": [
         dict(head_size=128, num_heads=64, num_kv_heads=8, has_sink=False, has_sliding_window=False),
     ],
-    # vllm/model_executor/layers/attention/mla_attention.py:497, 540-547:
+    # vllm/model_executor/layers/attention/mla_attention.py:506, 545-552:
     # head_size = kv_lora_rank + qk_rope_head_dim; get_attn_backend(..., use_mla=True,
     # use_sparse=False, num_heads=num_heads). DeepseekV3: 128 heads, kimi-k2.5: 64 (config.json).
     "deepseek-v3": [dict(head_size=576, num_heads=128, num_kv_heads=1, use_mla=True)],
     "kimi-k2.5": [dict(head_size=576, num_heads=64, num_kv_heads=1, use_mla=True)],
-    # vllm/model_executor/models/gemma4.py:422-569, 638-647: each layer is built with its own
+    # vllm/model_executor/models/gemma4.py:454-601, 708-717: each layer is built with its own
     # per_layer_config head_dim and num_key_value_heads, and the sliding layers pass the window
-    # (per_layer_sliding_window, :569). config.json (catalog/models/gemma-4-*): the sliding layers
+    # (per_layer_sliding_window, :601). config.json (catalog/models/gemma-4-*): the sliding layers
     # (layer_types sliding_attention) have head_dim 256 and num_key_value_heads, and the full layers
     # global_head_dim 512 and num_global_key_value_heads; num_kv_shared_layers is 0 and no layer
     # has a sink. The two layer kinds can select different backends (a backend may not take a head
@@ -121,7 +122,7 @@ LAYERS = {
     # config.json (catalog/models/gemma-4-26b-a4b-it-fp8-dynamic, read from the catalog) differs from the
     # BF16 model's in two keys only: transformers_version, and a quantization_config (compressed-tensors,
     # FP8 weights, dynamic FP8 per-token activations, targets Linear, kv_cache_scheme null). Every attention
-    # field above is equal. The layer builds its attention from per_layer_config (gemma4.py:422-569) and
+    # field above is equal. The layer builds its attention from per_layer_config (gemma4.py:454-601) and
     # never reads the quantization config, and get_attn_backend takes no weight-quantization argument
     # (v1/attention/selector.py:111-185): the linear layers' quantization changes the weights, not the
     # backend or block size. The KV dtype is not changed by it: Attention takes the quantization config's
@@ -133,21 +134,21 @@ LAYERS = {
     ],
 }
 
-# Model-level facts the selection reads from the model config (config/model.py:1826-1830, from
+# Model-level facts the selection reads from the model config (config/model.py:1918-1922, from
 # transformers_utils/model_arch_config_convertor.py): is_mm_prefix_lm is true for a Gemma-4 model
 # whose text config has use_bidirectional_attention "vision" (Gemma4ModelArchConfigConvertor,
-# :789-796) unless the deployment is configuration-disabled for multimodal inputs
-# (ModelConfig._supports_multimodal_for_mm_prefix, :1047-1072: language_model_only, or every
+# :819-825) unless the deployment is configuration-disabled for multimodal inputs
+# (ModelConfig._supports_multimodal_for_mm_prefix, config/model.py:1082-1107: language_model_only, or every
 # modality's limit 0 without enable_mm_embeds). The table is for the default, multimodal on;
 # core/vllm.ResolveBlockSize refuses a pool that states either. rswa_window is None unless the
-# config states it (:374-378, ModelArchConfigConvertorBase.rswa_window): no catalog model does.
+# config states it (model_arch_config_convertor.py:395-399, ModelArchConfigConvertorBase.rswa_window): no catalog model does.
 MM_PREFIX_LM = {"gemma-4-31b-it": True, "gemma-4-26b-a4b-it": True, "gemma-4-26b-a4b-it-fp8-dynamic": True}
 
 # DeepSeek-V4 (vllm/models/deepseek_v4) does not go through the selector. Its layers hand the platform
-# their own backend classes (DeepseekV4Attention.get_attn_backend, attention.py:815 returns backend_cls;
-# the SWA cache layer's swa_backend_cls, :351; the compressor, compressor.py:197; the indexer cache,
-# :888), and update_block_size_for_backend takes the smallest size they all accept
-# (Platform._preferred_block_size_for_backends, interface.py:710-776). The sizes the classes declare
+# their own backend classes (DeepseekV4Attention.get_attn_backend, attention.py:819 returns backend_cls;
+# the SWA cache layer's swa_backend_cls, :354; the compressor, compressor.py:250; the indexer cache,
+# attention.py:892), and update_block_size_for_backend takes the smallest size they all accept
+# (Platform._preferred_block_size_for_backends, interface.py:728-794). The sizes the classes declare
 # are read from the classes' source (the package cannot be imported on a CPU: it pulls in compiled
 # ops), and the selection itself is vLLM's own code on vLLM's AttentionBackend. The FlashInfer sparse
 # class declares the same sizes as the FlashMLA one beside it (nvidia/flashinfer_sparse.py:119-120
@@ -159,9 +160,9 @@ DSV4_MODELS = ["deepseek-v4-pro", "deepseek-v4-pro-0813", "deepseek-v4-pro-nvfp4
 # Models not resolved, with the reason. A fixture of one of these keeps its block_size refused.
 NOT_RESOLVED = {
     # vllm/models/minimax_m3/nvidia/model.py: the sparse-attention layers (MiniMaxM3SparseAttention,
-    # :843) return their own MiniMaxM3SparseBackend from get_attn_backend (:1043), not the selector's;
+    # :843) return their own MiniMaxM3SparseBackend from get_attn_backend (:1042), not the selector's;
     # the dense layers use Attention. Two backends share one block pool, and the sparse
-    # backend's block size is 128 (common/sparse_attention.py:193-195). The oracle runs the
+    # backend's block size is 128 (common/sparse_attention.py:192-194). The oracle runs the
     # dense layers' selection only, so it cannot say which layers are sparse.
     "minimax-m3": "its sparse-attention layers pick MiniMaxM3SparseBackend directly "
                   "(vllm/models/minimax_m3/nvidia/model.py:1043), outside the selector",
@@ -278,11 +279,11 @@ def resolve_once(v, model, cap, kv_dtype, facts, tp=1):
     v.stubs.FACTS.update(facts)
     v.Sim.cap = cap
     vc = v.VllmConfig()
-    # Each layer is built with the per-rank head counts (gpt_oss.py:176-188 num_local_attention_heads,
-    # mla_attention.py:513-520 num_local_heads); a KV head is replicated when tp exceeds them.
+    # Each layer is built with the per-rank head counts (gpt_oss.py:178-190 num_local_attention_heads,
+    # mla_attention.py:523-530 num_local_heads); a KV head is replicated when tp exceeds them.
     layers = [dict(L, num_heads=max(1, L["num_heads"] // tp), num_kv_heads=max(1, L["num_kv_heads"] // tp))
               for L in LAYERS[model]]
-    # What the layer's backend consults from the config (flashinfer.py:465-473): the head counts.
+    # What the layer's backend consults from the config (flashinfer.py:544-552): the head counts.
     vc.model_config = types.SimpleNamespace(
         get_num_attention_heads=lambda pc: layers[0]["num_heads"],
         get_num_kv_heads=lambda pc: layers[0]["num_kv_heads"],
@@ -292,7 +293,7 @@ def resolve_once(v, model, cap, kv_dtype, facts, tp=1):
     )
     # The KV dtype backends test in their validity checks (fa_utils.py:_fa4_hd256_fallback_reason).
     vc.cache_config.cache_dtype = kv_dtype
-    # Phase 1 runs only when block_size is not user-specified (interface.py:757-781).
+    # Phase 1 runs only when block_size is not user-specified (interface.py:775-799).
     backends = []
     names = []
     with v.set_current_vllm_config(vc):

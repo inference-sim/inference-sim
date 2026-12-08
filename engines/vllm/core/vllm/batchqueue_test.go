@@ -15,7 +15,7 @@ import (
 	"github.com/inference-sim/inference-sim/engines/vllm/internal/testgz"
 )
 
-// The adapter's batch queue against vLLM v0.32.0's own EngineCore.step_with_batch_queue. Each
+// The adapter's batch queue against vLLM 3b3ffc97's own EngineCore.step_with_batch_queue. Each
 // tier-3 scenario with pipeline_parallel_size 1 and async scheduling (max_concurrent_batches 2;
 // oracle/scenarios-t3) is driven through engine.Engine in the oracle's loop order
 // (oracle/run_enginecore.py): at step i the step's arrivals are added, then one loop iteration
@@ -34,7 +34,6 @@ type t3Scenario struct {
 		SchedulingPolicy     string `json:"scheduling_policy"`
 		PipelineParallelSize int    `json:"pipeline_parallel_size"`
 		AsyncScheduling      bool   `json:"async_scheduling"`
-		UseV2ModelRunner     bool   `json:"use_v2_model_runner"`
 		Speculative          *struct {
 			Method    string `json:"method"`
 			NumTokens int    `json:"num_speculative_tokens"`
@@ -95,7 +94,7 @@ func TestBatchQueueAgainstVLLM(t *testing.T) {
 			readT3(t, filepath.Join("..", "engine", "testdata", "golden", name+".json"), &want)
 			got := driveBatchQueue(t, sc)
 			if d := batchQueueDivergence(want, got); d != "" {
-				t.Errorf("earliest divergence from vLLM v0.33.0's step_with_batch_queue: %s", d)
+				t.Errorf("earliest divergence from vLLM %s's step_with_batch_queue: %s", Version, d)
 			}
 		})
 	}
@@ -121,9 +120,9 @@ func driveBatchQueue(t *testing.T, sc t3Scenario) t3Golden {
 		policy = "fcfs"
 	}
 	src := fmt.Sprintf("block_size: %d\nmax_num_seqs: %d\nmax_num_batched_tokens: %d\nmax_model_len: %d\n"+
-		"num_gpu_blocks: %d\nuse_v2_model_runner: %t\nasync_scheduling: %t\npipeline_parallel_size: %d\n"+
+		"num_gpu_blocks: %d\nasync_scheduling: %t\npipeline_parallel_size: %d\n"+
 		"scheduling_policy: %s\nenable_prefix_caching: %t\n",
-		c.BlockSize, c.MaxNumSeqs, c.MaxNumBatchedTokens, c.MaxModelLen, c.NumBlocks, c.UseV2ModelRunner,
+		c.BlockSize, c.MaxNumSeqs, c.MaxNumBatchedTokens, c.MaxModelLen, c.NumBlocks,
 		c.AsyncScheduling, max(c.PipelineParallelSize, 1), policy, c.EnablePrefixCaching)
 	if sp := c.Speculative; sp != nil {
 		src += fmt.Sprintf("speculative_config: {method: %s, num_speculative_tokens: %d}\n", sp.Method, sp.NumTokens)
@@ -184,10 +183,10 @@ func driveBatchQueue(t *testing.T, sc t3Scenario) t3Golden {
 			next++
 		}
 		if len(got.Finished) == len(reqs) && e.(*Engine).core.InFlight() == 0 && next == len(reqs) {
-			// has_work is false (vllm/v1/engine/core.py:1534-1540@5df63a72): the oracle stops.
+			// has_work is false (vllm/v1/engine/core.py:1866-1872@3b3ffc97): the oracle stops.
 			break
 		}
-		// One loop step, as step_with_batch_queue runs it (vllm/v1/engine/core.py:698-810@5df63a72):
+		// One loop step, as step_with_batch_queue runs it (vllm/v1/engine/core.py:774-901@3b3ffc97):
 		// schedule a batch if the scheduler has requests; then, if the step blocks (the queue is
 		// full, or nothing more can be scheduled), complete the oldest batch in the same step.
 		// Whether it blocks is the adapter's loop state, read here because the golden steps the

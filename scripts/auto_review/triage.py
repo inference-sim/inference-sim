@@ -4,7 +4,8 @@
     python3 scripts/auto_review/triage.py --repo <owner/name> --pr <N> --out <dir>
 
 Writes <dir>/plan.json (state.decide), and for the agent modes (start, step) <dir>/context.json,
-<dir>/others.json (what other reviewers said), <dir>/pr-body.md and <dir>/issues/<N>.md. Prints `mode=<mode>` and `head=<sha>` for $GITHUB_OUTPUT.
+<dir>/others.json (what other reviewers said), <dir>/pr-body.md and <dir>/issues/<N>.md (each issue
+the PR closes, and up to MAX_REFS more that its body names). Prints `mode=<mode>` and `head=<sha>`.
 
 The mode is decided from the PR as it is now, never from the event that woke the run, so a run
 that GitHub dropped from the concurrency queue loses nothing: the next run sees the same state.
@@ -17,10 +18,15 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 
 import ghio
 import state
+
+# Issues the PR body names (#N) beyond the ones it closes, read at most this many per round.
+MAX_REFS = 5
+REF_RE = re.compile(r"(?<![\w/])#(\d{1,6})\b")
 
 
 def main() -> int:
@@ -48,6 +54,7 @@ def main() -> int:
         "my_reviews": ghio.my_reviews(a.repo, a.pr),
         "waits_met": ghio.waits_met(a.repo, view.get("baseRefName") or "", st),
     }
+    snap["ci_absent"] = ci_absent(a.repo, view, st)
     plan = state.decide(snap)
     plan.update({"status_comment_id": comment_id, "state": st or state.empty_state(),
                  "head": view["headRefOid"], "author_gate": snap["author_gate"],
@@ -72,7 +79,8 @@ def main() -> int:
             # "base" or "text" (title or body) when either changed since the last posted round.
             "edited": plan.get("edited") or [],
             # The agent runs nothing, so CI's results on this head are its evidence of what runs.
-            "ci": state.ci_context(view.get("statusCheckRollup") or []),
+            "ci": state.ci_context(view.get("statusCheckRollup") or [])
+                  | {"absent": bool(plan.get("ci_absent")), "arrived": bool(plan.get("ci_arrived"))},
             "requests": plan["requests"],
         }
         with open(os.path.join(a.out, "context.json"), "w") as f:
@@ -85,13 +93,54 @@ def main() -> int:
                        for c in plan["others"]], f, indent=1)
         with open(os.path.join(a.out, "pr-body.md"), "w") as f:
             f.write(view.get("body") or "")
-        for ref in view.get("closingIssuesReferences") or []:
-            write_issue(a.repo, int(ref["number"]), os.path.join(a.out, "issues", f"{ref['number']}.md"))
+        write_issues(a.repo, a.pr, view, os.path.join(a.out, "issues"))
 
     print(f"mode={plan['mode']}")
     print(f"head={view['headRefOid']}")
     print(f"triage: #{a.pr} -> {plan['mode']} ({plan['reason']})", file=sys.stderr)
     return 0
+
+
+def write_issues(repo: str, pr: int, view: dict, out: str) -> list[int]:
+    """Write issues/<N>.md for each issue the PR closes, then for each other one its body names
+    (referenced). Returns the numbers written. A closing issue that cannot be read fails the round;
+    a referenced number that is not an issue here (a PR's, say) is skipped with a warning."""
+    closing = {int(ref["number"]) for ref in view.get("closingIssuesReferences") or []}
+    written = []
+    for n in sorted(closing):
+        write_issue(repo, n, os.path.join(out, f"{n}.md"))
+        written.append(n)
+    for n in referenced(view.get("body") or "", pr, closing):
+        try:
+            write_issue(repo, n, os.path.join(out, f"{n}.md"))
+            written.append(n)
+        except ghio.GhError as e:
+            print(f"::warning::could not read #{n}: {str(e)[:200]}", file=sys.stderr)
+    return written
+
+
+def referenced(body: str, pr: int, closing: set[int]) -> list[int]:
+    """The issue numbers the body names as #N, other than the PR and the issues it closes, lowest
+    first, at most MAX_REFS. owner/repo#N and URLs are not this repository's, so are skipped."""
+    return sorted({int(n) for n in REF_RE.findall(body)} - {pr} - closing)[:MAX_REFS]
+
+
+def ci_absent(repo: str, view: dict, st: dict | None) -> bool:
+    """Whether no workflow run exists for the head, asked only when it could start a round: the
+    loop follows the PR, the head is new, no check reports on it, and the base is one CI runs on.
+    An unreadable answer is "not absent", so the head keeps waiting for CI."""
+    head = view["headRefOid"]
+    if (not st or not st.get("active") or st.get("head") == head or view.get("state") != "OPEN"
+            or state.ci_status(view.get("statusCheckRollup") or []) != "none"
+            or not state.ci_covers(view.get("baseRefName") or "main")):
+        return False
+    try:
+        out = ghio.run(["gh", "api", f"repos/{repo}/actions/runs?head_sha={head}&per_page=1",
+                        "-q", ".total_count"]).stdout.strip()
+        return out == "0"
+    except ghio.GhError as e:
+        print(f"::warning::could not list the workflow runs for {head[:7]}: {str(e)[:200]}", file=sys.stderr)
+        return False
 
 
 def write_issue(repo: str, number: int, path: str) -> None:

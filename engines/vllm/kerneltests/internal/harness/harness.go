@@ -46,7 +46,7 @@ func Open(scenario string, r Repos) (*latencykernel.Kernel, error) {
 	if err != nil {
 		return nil, err
 	}
-	// How an autoregressive drafter's passes run is the engine's to state: vLLM v0.32.0's.
+	// How an autoregressive drafter's passes run is the engine's to state: the pinned vLLM's (vllmsettings.DraftPasses).
 	if e, err := vllmsettings.Decode(in.Deployment.Pools[in.PoolIndex]); err == nil {
 		in.DraftFirstPassRows, in.DraftPassRequests = vllmsettings.DraftPasses(e)
 	}
@@ -83,7 +83,7 @@ var VLLMRules = latencykernel.RulesFrom(func(v string) *pack.Pack { return vllmr
 // value read from the engine: vLLM's is per backend -- 1 by default, raised to
 // 1 + num_speculative_tokens under speculative decoding, and 128 or 512 on the FlashMLA
 // and FlashAttention-MLA backends (vllm/v1/attention/backends/utils.py, backend.py, and
-// mla/flashmla.py:113, mla/flashattn_mla.py:110 at v0.31.0). cmd/overlap-probe and docgen
+// mla/flashmla.py:109@3b3ffc97, mla/flashattn_mla.py:126@3b3ffc97). cmd/overlap-probe and docgen
 // price single-token decode batches, which every one of those thresholds classifies as
 // decode; a prefill chunk of at most 128 tokens (FlashMLA) or 512 (FlashAttention-MLA), which
 // cmd/bandprobe and cmd/worked-table can pass, is one those backends would run on their

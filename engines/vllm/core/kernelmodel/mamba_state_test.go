@@ -51,7 +51,7 @@ func mustPlan(t *testing.T, g *model.Graph, e engineconfig.Engine, tp int) *mamb
 }
 
 // The per-rank state bytes are the sum over the state tensors of their elements times their dtype,
-// from vLLM's shape calculators (mamba_utils.py:195-327@5df63a72). Each case is worked by hand.
+// from vLLM's shape calculators (vllm/model_executor/layers/mamba/mamba_utils.py:166-337@3b3ffc97). Each case is worked by hand.
 //
 //	Kimi-K3, tp 8: conv (3 x 96 x 128 / 8 = 4608) x 3 = 13824 bf16 (27648 B), ssm 12 x 128 x 128 = 196608 fp32 (786432 B).
 //	Nemotron-3-Ultra, tp 8: conv (16384 + 2 x 8 x 128) / 8 = 2304, x 3 = 6912 bf16 (13824 B), ssm 32 x 64 x 128 = 262144 fp32.
@@ -90,9 +90,11 @@ func TestRecurrentStateBytesAreTheCalculators(t *testing.T) {
 
 func withGroups(n model.Node, groups int) model.Node { n.NumGroups = groups; return n }
 
-// The rest of the spec: Mamba-2 checkpoints a block at any position, KDA only on the FlashKDA
-// prefill backend (which "auto" takes on compute capability 9, 10 and 12 for a bfloat16 model with
-// a 128-wide head), and GDN not at all; the speculative blocks are the draft length.
+// The rest of the spec: with prefix caching every recurrent layer takes one prefill checkpoint
+// block at the alignment it exports (get_cache_checkpoint_alignment at 3b3ffc97): Mamba-2 1, KDA 16
+// on the FlashKDA prefill backend (which "auto" takes on compute capability 9, 10 and 12 for a
+// bfloat16 model with a 128-wide head) and 64 on Triton, GDN 64 (on FlashInfer, SM90 here, kept to
+// the prefix-cache grid, the 64-token block); the speculative blocks are the draft length.
 func TestMambaSpecFieldsAsLayersBuildThem(t *testing.T) {
 	spec := &engineconfig.Speculative{Method: "mtp", NumSpecTokens: 2}
 	for _, c := range []struct {
@@ -106,9 +108,10 @@ func TestMambaSpecFieldsAsLayersBuildThem(t *testing.T) {
 		{"mamba2", mamba2, 9, model.DTypeBF16, 1, 1, 2},
 		{"kda on hopper", kda, 9, model.DTypeBF16, 1, 16, 2},
 		{"kda on blackwell", kda, 10, model.DTypeBF16, 1, 16, 2},
-		{"kda on ampere", kda, 8, model.DTypeBF16, 0, 0, 2},
-		{"kda in fp16", kda, 9, model.DTypeFP16, 0, 0, 2},
-		{"gdn", gdn, 9, model.DTypeBF16, 0, 0, 2},
+		{"kda on ampere", kda, 8, model.DTypeBF16, 1, 64, 2},
+		{"kda in fp16", kda, 9, model.DTypeFP16, 1, 64, 2},
+		{"gdn on hopper", gdn, 9, model.DTypeBF16, 1, 64, 2},
+		{"gdn on ampere", gdn, 8, model.DTypeBF16, 1, 64, 2},
 	} {
 		g := hybridGraph(c.rec, nil)
 		g.Global.WeightDType = c.weights
@@ -122,7 +125,7 @@ func TestMambaSpecFieldsAsLayersBuildThem(t *testing.T) {
 			t.Errorf("%s: %+v, want a mamba run in align mode with %d speculative blocks and checkpoint %d at %d",
 				c.name, r, c.spec, c.ckpt, c.aln)
 		}
-		if got := len(p.assumptions) > 0; got != (c.ckpt > 0 && c.rec.RecurrentKind == model.RecurrentKDA) {
+		if got := len(p.assumptions) > 0; got != (c.aln == 16) {
 			t.Errorf("%s: assumptions %v", c.name, p.assumptions)
 		}
 	}
@@ -189,12 +192,14 @@ func TestHybridEngineBlockSizeIsAligned(t *testing.T) {
 }
 
 // A model with no attention layer has no attention backend, so the platform aligns nothing
-// (update_block_size_for_backend returns before it chooses a size, interface.py:763-766@5df63a72):
-// the block size is the stated one or 16, the page is not padded, and in align mode the state block is it.
+// (update_block_size_for_backend returns before it chooses a size, interface.py:810-812@3b3ffc97):
+// the block size is the stated one or CacheConfig.DEFAULT_BLOCK_SIZE, 64 at the pin
+// (cache.py:185@3b3ffc97, 732e49d442), the page is not padded, and with prefix caching the state
+// block is it.
 func TestAttentionFreeModelKeepsItsBlockSize(t *testing.T) {
 	p := mustPlan(t, hybridGraph(mamba2, nil), engineconfig.Engine{}, 8)
-	if p.blockSize != 16 || p.run.BlockSize != 16 || p.run.PageSizePadded != 0 {
-		t.Errorf("block %d, mamba block %d, padded %d; want 16, 16, 0", p.blockSize, p.run.BlockSize, p.run.PageSizePadded)
+	if p.blockSize != 64 || p.run.BlockSize != 64 || p.run.PageSizePadded != 0 {
+		t.Errorf("block %d, mamba block %d, padded %d; want 64, 64, 0", p.blockSize, p.run.BlockSize, p.run.PageSizePadded)
 	}
 	p = mustPlan(t, hybridGraph(mamba2, nil), engineconfig.Engine{BlockSize: 64}, 8)
 	if p.blockSize != 64 || p.run.BlockSize != 64 {
@@ -202,7 +207,7 @@ func TestAttentionFreeModelKeepsItsBlockSize(t *testing.T) {
 	}
 }
 
-// What the graph or the engine block cannot state, or vLLM v0.32.0 does not accept, is refused by
+// What the graph or the engine block cannot state, or the pinned vLLM does not accept, is refused by
 // name, and the text is stable.
 func TestRecurrentLayersRefuseWhatTheyDoNotMap(t *testing.T) {
 	noDType := mamba2
@@ -266,8 +271,8 @@ func TestRecurrentLayersRefuseWhatTheyDoNotMap(t *testing.T) {
 
 // A 256-wide attention head beside recurrent layers is sized like a 128-wide one. At the modelled vLLM
 // no FlashAttention version chooses a kernel block for it: get_supported_kernel_block_sizes is
-// MultipleOf(16) (flash_attn.py:454-461@0fda86a3), as FlashInfer's and Triton's smallest are
-// (flashinfer.py:596-613, triton_attn.py:339-340), so whichever backend the install selects the
+// MultipleOf(16) (flash_attn.py:472-479@3b3ffc97), as FlashInfer's and Triton's smallest are
+// (flashinfer.py:678-700@3b3ffc97, triton_attn.py:345-346@3b3ffc97), so whichever backend the install selects the
 // smallest kernel block is 16 and the platform keeps CacheConfig.DEFAULT_BLOCK_SIZE for an unstated
 // block_size, 64 at the pin, so the hybrid alignment starts from 64 (#2678; it took 16 before).
 // Laws, for every head size up to 256 and both stated and unstated block: the kernel block is 16, the
@@ -282,9 +287,11 @@ func TestWideHeadBesideRecurrentLayersIsSizedByTheAlignment(t *testing.T) {
 		tp    int
 		block int // 0 when only the laws are checked
 	}{
-		{"gdn head 256 stated 16", gdn, 256, engineconfig.Engine{BlockSize: 16}, 8, 528},
+		// The block is also a multiple of the 64-token GDN checkpoint alignment under prefix caching
+		// (interface.py:1180-1187@3b3ffc97): 576, not the 528 the page alone needs.
+		{"gdn head 256 stated 16", gdn, 256, engineconfig.Engine{BlockSize: 16}, 8, 576},
 		{"gdn head 256 unstated", gdn, 256, engineconfig.Engine{}, 8, 576},
-		{"gdn head 256 fp8", gdn, 256, engineconfig.Engine{BlockSize: 16, CacheDType: "fp8_e4m3"}, 8, 1056},
+		{"gdn head 256 fp8", gdn, 256, engineconfig.Engine{BlockSize: 16, CacheDType: "fp8_e4m3"}, 8, 1088},
 		{"gdn head 256 stated above", gdn, 256, engineconfig.Engine{BlockSize: 1024}, 8, 1024},
 		{"mamba2 head 256", mamba2, 256, engineconfig.Engine{BlockSize: 16}, 8, 0},
 		{"gdn head 192", gdn, 192, engineconfig.Engine{}, 4, 0},
@@ -308,6 +315,7 @@ func TestWideHeadBesideRecurrentLayersIsSizedByTheAlignment(t *testing.T) {
 		if c.e.BlockSize <= 0 {
 			start = int64(vllm.DefaultBlockSize())
 		}
+		start = lcm64(start, checkpointOf(c.rec)) // prefix caching is on: the block keeps to the checkpoint alignment
 		if bs%start != 0 || bs > start && (bs-start)*facts.page1Token >= state {
 			t.Errorf("%s: block %d is not the smallest multiple of the starting block %d whose page holds the %d B Mamba page", c.name, p.blockSize, start, state)
 		}
@@ -422,7 +430,7 @@ func TestKimiK3KVLayersAreVLLMs(t *testing.T) {
 // ssm fp32), and a block size of 16 stated by the deployment aligns to the 2080 tokens whose GQA page
 // (2 x 1 x 128 x 2 = 512 bytes a token) holds it. An unstated one starts the alignment from
 // CacheConfig.DEFAULT_BLOCK_SIZE, 64 at the pin (Platform.update_block_size_for_backend phase 1 keeps it,
-// and _align_hybrid_block_size takes max(smallest kernel block, block_size), interface.py:1139-1145@0fda86a3),
+// and _align_hybrid_block_size takes max(smallest kernel block, block_size), interface.py:1159-1165@3b3ffc97),
 // so it aligns to the next multiple of 64, 2112 tokens (#2678).
 func TestNemotronUltraKVLayersAreVLLMs(t *testing.T) {
 	for _, stated := range []bool{true, false} {
@@ -490,15 +498,18 @@ func TestUnmatchedRecurrentSettingsStayRefusals(t *testing.T) {
 			t.Errorf("%s stated: %v, want the engine block refused naming it", key, err)
 		}
 	}
+	// The scenario is refused when it is opened: the lowering refuses a stated mode before any
+	// layer is read.
 	for _, mode := range []string{"none", "align", "all"} {
-		m := ownScenario(t, fixture, func(s string) string {
-			return strings.Replace(s, "      block_size: 16\n", "      block_size: 16\n      mamba_cache_mode: "+mode+"\n", 1)
-		})
-		if _, err := m.KVLayers(); err == nil || !strings.HasPrefix(err.Error(), "recurrent layers: mamba_cache_mode \""+mode+"\"") {
-			t.Errorf("mamba_cache_mode %s: %v, want the refusal naming it", mode, err)
+		r := repos()
+		r.Scenarios = t.TempDir()
+		body := strings.Replace(string(src), "      block_size: 16\n", "      block_size: 16\n      mamba_cache_mode: "+mode+"\n", 1)
+		if err := os.WriteFile(filepath.Join(r.Scenarios, "s.yaml"), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
 		}
-		if pieces := m.V032Pieces(); len(pieces) != 1 || !strings.Contains(pieces[0], `mamba_cache_mode "`+mode+`"`) {
-			t.Errorf("mamba_cache_mode %s: V032Pieces %v, want the one hybrid KV groups piece naming it", mode, pieces)
+		if _, err := Open("s.yaml", r); err == nil || !strings.Contains(err.Error(), "mamba_cache_mode \""+mode+"\"") ||
+			!strings.Contains(err.Error(), "has no mamba_cache_mode") {
+			t.Errorf("mamba_cache_mode %s: %v, want the refusal naming it", mode, err)
 		}
 	}
 }
@@ -519,5 +530,80 @@ func TestRecurrentDrafterBesideAnAttentionOnlyTargetIsRefused(t *testing.T) {
 	// A speculator the engine does not enable runs no drafter layers, so nothing is refused.
 	if _, err := kvLayersOf(g, deployment.Pool{}, engineconfig.Engine{}, deepseekServing{}); err != nil {
 		t.Errorf("speculation off: %v", err)
+	}
+}
+
+// The hybrid alignment sizes the attention page only for cache dtypes whose page no CUDA
+// backend's customize_spec changes (vLLM 43c7ceb404 applies it to the MLA page,
+// vllm/platforms/interface.py:1020-1045@3b3ffc97). MLACommonBackend changes the page only for
+// the per-token-head modes (mla_attention.py:1999-2012@3b3ffc97), so those, and every packed format,
+// stay refused beside recurrent layers; the dtypes that are sized keep their width.
+func TestHybridPageDTypesAreTheOnesCustomizeSpecLeaves(t *testing.T) {
+	g := &model.Graph{Global: model.GlobalShape{WeightDType: model.DTypeBF16}}
+	for d, want := range map[string]int64{"": 2, "auto": 2, "bfloat16": 2, "float16": 2, "fp8": 1, "fp8_e4m3": 1, "fp8_e5m2": 1} {
+		if got, err := attentionElemBytes(d, g); err != nil || got != want {
+			t.Errorf("%q: %d B (%v), want %d", d, got, err, want)
+		}
+	}
+	for _, d := range []string{"fp8_per_token_head", "int8_per_token_head", "int4_per_token_head", "nvfp4", "nvfp4_ds_mla",
+		"fp8_ds_mla", "mxfp4_mla", "turboquant_4bit", "ultraquant_4bit"} {
+		if _, err := attentionElemBytes(d, g); err == nil {
+			t.Errorf("%q beside recurrent layers was sized; its page is the backend's customize_spec's", d)
+		}
+	}
+}
+
+// checkpointOf is the checkpoint alignment the hybrid block is a multiple of for a layer of rec's
+// kind on CUDA with prefix caching (prefillCheckpointAlignment).
+func checkpointOf(rec model.Node) int64 {
+	a, _ := prefillCheckpointAlignment(rec, "", 9)
+	return int64(a)
+}
+
+// A GDN layer on FlashInfer (SM90, 128-wide heads) keeps its checkpoint offsets on the prefix-cache
+// grid, the mamba_block_size, and on Triton (SM80) at 64 (get_mamba_prefill_checkpoint_grid,
+// abstract.py:162-192@3b3ffc97); a stated prefix_match_unit makes the grid lcm(unit, 64).
+func TestGDNCheckpointsKeepToTheGridOnFlashInfer(t *testing.T) {
+	attn := gqa
+	attn.HeadDim = 256
+	g := hybridGraph(gdn, &attn)
+	for _, c := range []struct {
+		name  string
+		capab int
+		e     engineconfig.Engine
+		want  int
+	}{
+		{"flashinfer", 9, engineconfig.Engine{BlockSize: 16}, 576},
+		{"triton", 8, engineconfig.Engine{BlockSize: 16}, 64},
+		{"flashinfer with a prefix_match_unit", 9, engineconfig.Engine{BlockSize: 16, PrefixMatchUnit: 96}, 192},
+	} {
+		p, err := planMamba(g, c.e, mambaEnv{tp: 8, dcp: 1, pcp: 1, capability: c.capab, maxModelLen: 131072})
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		if p.blockSize != 576 || p.run.PrefillCheckpointAlignment != c.want {
+			t.Errorf("%s: block %d, checkpoint alignment %d; want 576, %d", c.name, p.blockSize, p.run.PrefillCheckpointAlignment, c.want)
+		}
+	}
+	off := false
+	if p, err := planMamba(g, engineconfig.Engine{BlockSize: 16, EnablePrefixCaching: &off},
+		mambaEnv{tp: 8, dcp: 1, pcp: 1, capability: 9, maxModelLen: 131072}); err != nil || p.run.NumPrefillCheckpointBlocks != 0 || p.blockSize != 528 {
+		t.Errorf("without prefix caching: %+v, %v; want no checkpoint block and the 528-token block the page alone needs", p, err)
+	}
+}
+
+// The FlashKDA assumption names what the other backend does: at the pin Triton KDA exports a
+// prefill checkpoint at FLA_CHUNK_SIZE, 64, and FlashKDA at 16 (_KDA_PREFILL_CHECKPOINT_ALIGNMENT,
+// vllm/model_executor/layers/mamba/kda_checkpoint.py:24-29@3b3ffc97). The text states the values
+// prefillCheckpointAlignment gives, and never that Triton takes no checkpoint block.
+func TestKDAAssumptionStatesTheTritonCheckpointAlignment(t *testing.T) {
+	triton, _ := prefillCheckpointAlignment(kda, "triton", 8)
+	flash, _ := prefillCheckpointAlignment(kda, "flashkda", 9)
+	if triton != 64 || flash != 16 {
+		t.Fatalf("triton %d, flashkda %d; want 64 and 16", triton, flash)
+	}
+	if strings.Contains(kdaGateLowerBoundAssumption, "no prefill checkpoint") ||
+		!strings.Contains(kdaGateLowerBoundAssumption, "64") || !strings.Contains(kdaGateLowerBoundAssumption, "16") {
+		t.Errorf("assumption %q does not state Triton's 64 and FlashKDA's 16", kdaGateLowerBoundAssumption)
 	}
 }

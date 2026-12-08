@@ -8,6 +8,7 @@ import (
 
 	"github.com/inference-sim/inference-sim/engines/vllm/core/vllmsettings"
 	"github.com/inference-sim/inference-sim/engines/vllm/internal/testgz"
+	"github.com/inference-sim/inference-sim/engines/vllm/internal/upstream"
 )
 
 // dcpOracle is vLLM's own start-up resolution of decode context parallelism at the engine's pinned
@@ -50,7 +51,7 @@ func loadDCPOracle(t *testing.T) dcpOracle {
 	if err := json.Unmarshal(raw, &o); err != nil {
 		t.Fatal(err)
 	}
-	if o.Commit != "0fda86a35419c9c70dbfada224c838c10fbb62ad" || len(o.Defaults) == 0 || len(o.Interleave) == 0 {
+	if o.Commit != upstream.OracleCommit || len(o.Defaults) == 0 || len(o.Interleave) == 0 {
 		t.Fatalf("testdata/vllm_dcp.json is not the DCP oracle's table at the engine's commit: %q", o.Commit)
 	}
 	return o

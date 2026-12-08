@@ -202,7 +202,7 @@ func (cs *ClusterSimulator) recordP2PWrite(request string, start, land, alone in
 //
 // The gateway keeps its order, prefill first and the decode at the prefill's end, as it does for every
 // connector. vLLM leaves when to send each sub-request to the orchestrator (docs/features/
-// kv_offloading_usage.md, "Orchestration-Layer Protocol", vllm-project/vllm v0.33.0): the prefill
+// kv_offloading_usage.md, "Orchestration-Layer Protocol", vllm-project/vllm@3b3ffc97): the prefill
 // side keeps its stored blocks for the decoder's fetch, so the decode may start at its end.
 func (cs *ClusterSimulator) p2pHandoff(parent *ParentRequest) (prefill, decode string, ok bool) {
 	p := cs.instanceByID(parent.PrefillInstanceID)

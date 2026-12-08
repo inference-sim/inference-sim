@@ -19,7 +19,7 @@ import (
 
 // base is the engine block every test starts from.
 const base = "block_size: 16\nmax_num_seqs: 4\nmax_num_batched_tokens: 64\nmax_model_len: 512\n" +
-	"num_gpu_blocks: 64\nuse_v2_model_runner: false\nasync_scheduling: false\npipeline_parallel_size: 1\n"
+	"num_gpu_blocks: 64\nasync_scheduling: false\npipeline_parallel_size: 1\n"
 
 // block is the base engine block with extra's top-level keys added or replacing the base's.
 func block(t testing.TB, extra string) yaml.Node {
@@ -84,7 +84,7 @@ func arrivals(rs ...engine.Request) []enginetest.Arrival {
 	return out
 }
 
-// The v0.32.0 engine keeps every law of the engine contract (blis-schemas enginetest): no
+// The vLLM 3b3ffc97 engine keeps every law of the engine contract (blis-schemas enginetest): no
 // request is lost or finished twice, batch IDs increase, batches complete in order, no more
 // are in flight than max_concurrent_batches, a step always takes time, a batch emits only for
 // its own requests and at most one token plus its accepted drafts each, and the same inputs
@@ -166,9 +166,9 @@ func TestProtocolErrors(t *testing.T) {
 }
 
 // An unstated async_scheduling resolves as VllmConfig resolves it
-// (vllm/config/vllm.py:1585-1644@5df63a72): on, so the batch queue holds two batches, unless the
-// draft method is not one async scheduling supports or PP runs on the V1 runner; a stated value
-// stands.
+// (vllm/config/vllm.py:1852-1891@3b3ffc97): on, whatever the drafter and the pipeline width, so
+// the batch queue holds pp + 1 batches; a stated value stands. The V1 runner's drafter and PP
+// fallbacks are gone with it (aac1b2a4f3).
 func TestUnstatedAsyncSchedulingResolvesAsVLLMDoes(t *testing.T) {
 	unstated := func(extra string) engine.Spec {
 		s := spec(t, extra)
@@ -187,7 +187,8 @@ func TestUnstatedAsyncSchedulingResolvesAsVLLMDoes(t *testing.T) {
 	}{
 		{"unstated", unstated(""), 2},
 		{"unstated with an EAGLE drafter", unstated("speculative_config: {method: eagle, num_speculative_tokens: 2}\n"), 2},
-		{"unstated with PP on the V2 runner", unstated("use_v2_model_runner: true\npipeline_parallel_size: 2\n"), 3},
+		{"unstated with an ngram drafter", unstated("speculative_config: {method: ngram, num_speculative_tokens: 2}\n"), 2},
+		{"unstated with PP", unstated("pipeline_parallel_size: 2\n"), 3},
 		{"stated off", spec(t, ""), 1},
 		{"stated on", spec(t, "async_scheduling: true\n"), 2},
 	} {
@@ -198,12 +199,6 @@ func TestUnstatedAsyncSchedulingResolvesAsVLLMDoes(t *testing.T) {
 		if got := e.InFlightLimit(); got != c.limit {
 			t.Errorf("%s: InFlightLimit %d, want %d", c.name, got, c.limit)
 		}
-	}
-	// With PP on the V1 runner it resolves off, so the engine would run synchronous PP, which the
-	// factory refuses by name (not as async scheduling on the V1 runner, which vLLM refuses).
-	_, err := Factory{Pricer: fixed}.New(unstated("pipeline_parallel_size: 2\n"))
-	if err == nil || !strings.Contains(err.Error(), "synchronous pipeline parallelism") {
-		t.Errorf("unstated with PP on the V1 runner: err %v, want the synchronous-PP refusal", err)
 	}
 }
 
@@ -217,9 +212,10 @@ func TestBuildsThroughTheRegistry(t *testing.T) {
 		arrivals(req("a", 40, 6), req("b", 70, 3)), enginetest.Options{})
 }
 
-// InFlightLimit is vLLM's max_concurrent_batches (vllm/config/vllm.py:588-599@4ba787ec): 1 for a
-// synchronous engine on one pipeline stage, 2 with async scheduling on the V1 runner, and pp + 1
-// with it on the V2 runner. Synchronous PP, pp batches, is refused (TestFactoryRefuses).
+// InFlightLimit is vLLM's max_concurrent_batches (vllm/config/vllm.py:659-666@3b3ffc97): 1 for a
+// synchronous engine on one pipeline stage, and pp + async_scheduling_depth - 1 with async
+// scheduling, pp + 1 at the default depth 2. Synchronous PP, pp batches, is refused
+// (TestFactoryRefuses).
 func TestInFlightLimitIsMaxConcurrentBatches(t *testing.T) {
 	for _, c := range []struct {
 		extra string
@@ -227,7 +223,7 @@ func TestInFlightLimitIsMaxConcurrentBatches(t *testing.T) {
 	}{
 		{"", 1},
 		{"async_scheduling: true\n", 2},
-		{"async_scheduling: true\nuse_v2_model_runner: true\npipeline_parallel_size: 2\n", 3},
+		{"async_scheduling: true\npipeline_parallel_size: 2\n", 3},
 	} {
 		e, err := build(t, c.extra)()
 		if err != nil {
@@ -240,7 +236,7 @@ func TestInFlightLimitIsMaxConcurrentBatches(t *testing.T) {
 }
 
 // The factory refuses what it does not model or what vLLM refuses, each with its reason, and
-// never builds a v0.32.0 engine for another release (#2021 B6).
+// never builds a vLLM 3b3ffc97 engine for another release (#2021 B6).
 // n-gram speculation builds, runs to completion and keeps every law of the engine contract
 // (design VLM-1; the tier-2 scenarios spec-ngram and spec-ngram-prefix-hit show its scheduling
 // against vLLM's own Scheduler). Its accepted drafts are the simulator's input, as the EAGLE
@@ -268,29 +264,19 @@ func TestFactoryRefuses(t *testing.T) {
 		{"an unknown key", Version, "max_num_seqz: 3\n", "max_num_seqz"},
 		{"no KV blocks", Version, "num_gpu_blocks: 1\n", "num_gpu_blocks"},
 		{"an unknown policy", Version, "scheduling_policy: sjf\n", "fcfs and priority"},
-		// vLLM refuses a stated async_scheduling beside ngram (vllm/config/vllm.py:1566-1576@5df63a72);
-		// stated off, or unstated (which resolves to synchronous), it builds (TestFactoryAccepts).
-		{"async scheduling stated with ngram", Version, "async_scheduling: true\nspeculative_config: {method: ngram, num_speculative_tokens: 3}\n", "only supported with"},
 		{"an unmodelled draft method", Version, "speculative_config: {method: medusa, num_speculative_tokens: 3}\n", "not built"},
-		{"a drafter whose slots the deployment cannot state", Version, "speculative_config: {method: draft_model, num_speculative_tokens: 3}\n", "not built"},
-		{"dspark on the V1 runner", Version, "speculative_config: {method: dspark, num_speculative_tokens: 3}\n", "V2 model runner"},
-		// The resolved runner decides, not either statement alone (vllm/config/vllm.py:2976-2979@5df63a72):
-		// an env key saying V1 refuses DSpark, and a field saying V1 beside an env key saying V2
-		// is refused as the contradiction it is, before DSpark could be built on either.
-		{"the V1 runner as its env key", Version, "use_v2_model_runner: null\n" +
+		{"a drafter tier 2 does not diff-test", Version, "speculative_config: {method: draft_model, num_speculative_tokens: 3}\n", "not built"},
+		// Platform.validate_environ refuses any value of the env key but 1
+		// (vllm/platforms/interface.py:1690-1706@3b3ffc97), and no key or field chooses a runner.
+		{"the V1 runner as its env key", Version, "" +
 			"env: {VLLM_USE_V2_MODEL_RUNNER: \"0\"}\nspeculative_config: {method: dspark, num_speculative_tokens: 3}\n", "no longer supported"},
-		{"dspark on the V1 runner, the env saying V2", Version, "speculative_config: {method: dspark, num_speculative_tokens: 3}\n" +
-			"env: {VLLM_USE_V2_MODEL_RUNNER: \"1\"}\n", "disagree"},
-		// use_v2_model_runner restates the env key, so the two must agree (the case above); a stated 0 is
-		// refused before they are compared.
-		{"the runner field true and its env key 0", Version, "use_v2_model_runner: true\n" +
-			"env: {VLLM_USE_V2_MODEL_RUNNER: \"0\"}\n", "no longer supported"},
+		{"a runner field", Version, "use_v2_model_runner: true\n", "use_v2_model_runner"},
+		{"the V1 runner as a field", Version, "use_v2_model_runner: false\n", "use_v2_model_runner"},
 		{"an mtp drafter without its layer count", Version, "speculative_config: {method: mtp, num_speculative_tokens: 2}\n", "mtp_nextn_predict_layers"},
-		{"V1 runner with PP and async", Version, "async_scheduling: true\npipeline_parallel_size: 2\n", "V1 model runner"},
 		{"prefix_match_unit", Version, "prefix_match_unit: 8\n", "prefix_match_unit"},
 		{"max_cpu_loras", Version, "max_cpu_loras: 4\n", "max_cpu_loras"},
 		{"active seqs above max_num_seqs", Version, "max_num_active_seqs: 9\n", "max_num_active_seqs"},
-		// What vLLM v0.32.0 refuses at startup (review I1, S10, S11).
+		// What vLLM refuses at startup (review I1, S10, S11).
 		{"a KV pool below one max_model_len sequence", Version, "num_gpu_blocks: 32\n", "cannot hold one max_model_len"},
 		{"a budget below max_num_seqs", Version, "max_num_seqs: 8\nmax_num_batched_tokens: 7\n", "below max_num_seqs"},
 		{"a negative max_num_scheduled_tokens", Version, "max_num_scheduled_tokens: -1\n", "max_num_scheduled_tokens -1 is negative"},
@@ -298,7 +284,7 @@ func TestFactoryRefuses(t *testing.T) {
 		{"a negative max_num_active_seqs", Version, "max_num_active_seqs: -1\n", "max_num_active_seqs -1 is negative"},
 		{"a negative max_loras", Version, "max_loras: -1\n", "max_loras -1 is negative"},
 		{"a NaN watermark", Version, "watermark: .nan\n", "watermark NaN is outside"},
-		{"mamba_cache_mode on a model with no Mamba hook", Version, "mamba_cache_mode: align\n", "mamba_cache_mode \"align\" runs as \"align\", away from the default \"none\""},
+		{"mamba_cache_mode, which the release does not have", Version, "mamba_cache_mode: align\n", "no mamba_cache_mode"},
 		{"swa_bounded_replay false beside a bounded-replay layer", Version, "swa_bounded_replay: false\nkv_layers:\n- {count: 1, spec: sliding_window_mla, sliding_window: 128, num_kv_heads: 1, head_size: 512, block_size: 32, state_bytes: 584, bounded_replay: true}\n- {count: 1, spec: mla, num_kv_heads: 1, head_size: 512, block_size: 128, tokens_per_state: 4, state_bytes: 584}\n", "swa_bounded_replay is false but"},
 		{"a pipeline_parallel_size of 0", Version, "pipeline_parallel_size: 0\n", "pipeline_parallel_size must be stated"},
 		// A DP rank's batch queue is diff-tested on one pipeline stage (oracle/run_dp.py).
@@ -309,18 +295,17 @@ func TestFactoryRefuses(t *testing.T) {
 		{"an env key the engine does not read", Version, "env: {VLLM_MARLIN_USE_ATOMIC_ADD: \"1\"}\n", "VLLM_MARLIN_USE_ATOMIC_ADD"},
 		{"env keys are named in order", Version, "env: {VLLM_B: \"1\", VLLM_A: \"1\"}\n", "VLLM_A, VLLM_B"},
 		// Adaptive verification: vLLM's own refusals the factory can see
-		// (vllm/config/vllm.py:2980-2981, 3001-3032@5df63a72).
-		{"adaptive verification on the V1 runner", Version, "speculative_config: {method: eagle3, num_speculative_tokens: 3, enable_adaptive_verification: true}\nuse_v2_model_runner: false\n", "adaptive draft verification runs only on the V2 model runner"},
-		{"adaptive verification with LoRA", Version, "use_v2_model_runner: true\nmax_loras: 2\nspeculative_config: {method: dspark, num_speculative_tokens: 3, enable_adaptive_verification: true}\n", "not currently compatible with LoRA"},
-		{"adaptive verification without full CUDA graphs", Version, "use_v2_model_runner: true\nspeculative_config: {method: dspark, num_speculative_tokens: 3, enable_adaptive_verification: true}\ncompilation_config: {cudagraph_mode: PIECEWISE}\n", "requires full CUDA graphs"},
-		{"adaptive verification with a lowercase piecewise mode", Version, "use_v2_model_runner: true\nspeculative_config: {method: dspark, num_speculative_tokens: 3, enable_adaptive_verification: true}\ncompilation_config: {cudagraph_mode: piecewise}\n", "requires full CUDA graphs"},
-		{"adaptive verification with PP", Version, "use_v2_model_runner: true\npipeline_parallel_size: 2\nspeculative_config: {method: dspark, num_speculative_tokens: 3, enable_adaptive_verification: true}\n", "pipeline parallelism"},
-		// What core/rulepack/v0_33 refuses in an engine block (inference-sim issue 2021 B11 step 2).
-		{"a cache dtype v0.32.0 does not accept", Version, "kv_cache_dtype: fp9\n", "enum-values-known"},
-		{"an all2all backend v0.32.0 does not accept", Version, "all2all_backend: carrier_pigeon\n", "all2all-backend-known"},
-		{"a moe backend v0.32.0 does not accept", Version, "moe_backend: flashinfer_moe_ep_mega_cutedsl\n", "moe_backend"},
+		// (vllm/config/vllm.py:3557-3600@3b3ffc97).
+		{"adaptive verification with LoRA", Version, "max_loras: 2\nspeculative_config: {method: dspark, num_speculative_tokens: 3, enable_adaptive_verification: true}\n", "not currently compatible with LoRA"},
+		{"adaptive verification without full CUDA graphs", Version, "speculative_config: {method: dspark, num_speculative_tokens: 3, enable_adaptive_verification: true}\ncompilation_config: {cudagraph_mode: PIECEWISE}\n", "requires full CUDA graphs"},
+		{"adaptive verification with a lowercase piecewise mode", Version, "speculative_config: {method: dspark, num_speculative_tokens: 3, enable_adaptive_verification: true}\ncompilation_config: {cudagraph_mode: piecewise}\n", "requires full CUDA graphs"},
+		{"adaptive verification with PP", Version, "pipeline_parallel_size: 2\nspeculative_config: {method: dspark, num_speculative_tokens: 3, enable_adaptive_verification: true}\n", "pipeline parallelism"},
+		// What core/rulepack/v0_35 refuses in an engine block (inference-sim issue 2021 B11 step 2).
+		{"a cache dtype vLLM does not accept", Version, "kv_cache_dtype: fp9\n", "enum-values-known"},
+		{"an all2all backend vLLM does not accept", Version, "all2all_backend: carrier_pigeon\n", "all2all-backend-known"},
+		{"a moe backend vLLM does not accept", Version, "moe_backend: flashinfer_moe_ep_mega_cutedsl\n", "moe_backend"},
 		// No plugin can register an MLA prefill backend that is not a Python identifier
-		// (vllm/v1/attention/backends/mla/prefill/registry.py:85-86@5df63a72), so vLLM refuses it
+		// (vllm/v1/attention/backends/mla/prefill/registry.py:89-90@3b3ffc97), so vLLM refuses it
 		// at startup whatever plugins are loaded, and so does the factory.
 		{"an MLA prefill backend no plugin can register", Version, "attention_config: {mla_prefill_backend: flash-attn}\n", "mla-prefill-backend-known"},
 	} {
@@ -335,7 +320,7 @@ func TestFactoryRefuses(t *testing.T) {
 	// max_num_seqs and max_num_batched_tokens: vllm serve sizes them from the GPU, and
 	// SchedulerConfig's own values are test defaults (review I7). An unstated async_scheduling
 	// resolves as vLLM resolves it (resolveAsync), so it is not among these.
-	for _, missing := range []string{"block_size", "max_model_len", "use_v2_model_runner", "max_num_seqs",
+	for _, missing := range []string{"block_size", "max_model_len", "max_num_seqs",
 		"max_num_batched_tokens", "pipeline_parallel_size"} {
 		var kept []string
 		for _, l := range strings.Split(strings.TrimSpace(base), "\n") {
@@ -358,39 +343,40 @@ func TestFactoryRefuses(t *testing.T) {
 }
 
 // The settings the factory accepts beside its refusals: the one env key it reads, adaptive
-// verification where vLLM v0.32.0 starts with it, and the rules pack's warnings, which are not
+// verification where vLLM 3b3ffc97 starts with it, and the rules pack's warnings, which are not
 // refusals.
 func TestFactoryAccepts(t *testing.T) {
 	for _, c := range []struct{ name, extra string }{
-		{"the V2 runner as its env key", "use_v2_model_runner: null\nenv: {VLLM_USE_V2_MODEL_RUNNER: \"1\"}\n"},
+		{"the V2 runner as its env key", "env: {VLLM_USE_V2_MODEL_RUNNER: \"1\"}\n"},
 		// The AsyncScheduler's placeholder drafts are diff-tested (core/engine t3-async-mtp*, t3-async-dspark).
 		{"async with drafts", "async_scheduling: true\nspeculative_config: {method: eagle3, num_speculative_tokens: 3}\n"},
-		// The closest neighbours of the ngram refusal: async stated off, and async left to resolve
-		// (which falls back to synchronous for ngram, vllm/config/vllm.py:1598-1606@5df63a72).
+		// ngram with async scheduling stated on, off or left to resolve (which resolves on,
+		// vllm/config/vllm.py:1852-1891@3b3ffc97): the V2 runner takes any drafter with it.
+		{"ngram with async stated on", "async_scheduling: true\nspeculative_config: {method: ngram, num_speculative_tokens: 3}\n"},
 		{"ngram with async stated off", "async_scheduling: false\nspeculative_config: {method: ngram, num_speculative_tokens: 3}\n"},
 		{"ngram with async unstated", "speculative_config: {method: ngram, num_speculative_tokens: 3}\n"},
-		{"the runner field and its env key agreeing", "use_v2_model_runner: true\nenv: {VLLM_USE_V2_MODEL_RUNNER: \"1\"}\n" +
+		{"dspark", "speculative_config: {method: dspark, num_speculative_tokens: 3}\n"},
+		{"dspark beside the env key", "env: {VLLM_USE_V2_MODEL_RUNNER: \"1\"}\n" +
 			"speculative_config: {method: dspark, num_speculative_tokens: 3}\n"},
-		{"dspark on V2 by its env key", "use_v2_model_runner: null\nenv: {VLLM_USE_V2_MODEL_RUNNER: \"1\"}\n" +
-			"speculative_config: {method: dspark, num_speculative_tokens: 3}\n"},
-		{"adaptive verification on V2 with full graphs", "use_v2_model_runner: true\ncompilation_config: {cudagraph_mode: FULL_DECODE_ONLY}\n" +
+		{"async scheduling with PP", "async_scheduling: true\npipeline_parallel_size: 2\n"},
+		{"adaptive verification with full graphs", "compilation_config: {cudagraph_mode: FULL_DECODE_ONLY}\n" +
 			"speculative_config: {method: dspark, num_speculative_tokens: 3, enable_adaptive_verification: true}\n"},
-		// vLLM upper-cases the mode before it parses it (vllm/config/compilation.py:873-879@5df63a72).
-		{"adaptive verification with a lowercase full mode", "use_v2_model_runner: true\ncompilation_config: {cudagraph_mode: full_decode_only}\n" +
+		// vLLM upper-cases the mode before it parses it (vllm/config/compilation.py:1072-1078@3b3ffc97).
+		{"adaptive verification with a lowercase full mode", "compilation_config: {cudagraph_mode: full_decode_only}\n" +
 			"speculative_config: {method: dspark, num_speculative_tokens: 3, enable_adaptive_verification: true}\n"},
 		// The factory sees one engine block and not the pool's parallel block, so EPLB beside
 		// expert parallelism is a shape the block can have; eplb-needs-expert-parallelism is the
-		// whole-document validator's (core/rulepack/v0_33 TestEPLBNeedsExpertParallelism).
+		// whole-document validator's (core/rulepack/v0_35 TestEPLBNeedsExpertParallelism).
 		{"EPLB stated in the block alone", "enable_eplb: true\n"},
-		{"adaptive verification at vLLM's default graph mode", "use_v2_model_runner: true\n" +
+		{"adaptive verification at vLLM's default graph mode", "" +
 			"speculative_config: {method: dspark, num_speculative_tokens: 3, enable_adaptive_verification: true}\n"},
-		{"adaptive verification stated off, on the V1 runner", "speculative_config: {method: eagle3, num_speculative_tokens: 3, " +
+		{"adaptive verification stated off", "speculative_config: {method: eagle3, num_speculative_tokens: 3, " +
 			"enable_adaptive_verification: false}\n"},
 		// quantization-known is a warning: vLLM admits out-of-tree methods the pack cannot list.
 		{"an out-of-tree quantization method", "quantization: my_out_of_tree_method\n"},
 		// mla-prefill-backend-known is a warning too (vllm serve loads plugins before it parses the
-		// flag, and a plugin can register a new backend name: vllm/engine/arg_utils.py:3202,
-		// vllm/v1/attention/backends/mla/prefill/registry.py:190@5df63a72), which the rules pack's
+		// flag, and a plugin can register a new backend name: vllm/engine/arg_utils.py:3340,
+		// vllm/v1/attention/backends/mla/prefill/registry.py:194@3b3ffc97), which the rules pack's
 		// own tests cover. The factory then refuses any stated mla_prefill_backend as unmodelled
 		// (TestEveryNotModelledFieldIsRefusedOrExplained).
 	} {
@@ -400,11 +386,11 @@ func TestFactoryAccepts(t *testing.T) {
 	}
 }
 
-// The factory checks core/rulepack/v0_33 over the engine block alone, so it refuses only what the block
+// The factory checks core/rulepack/v0_35 over the engine block alone, so it refuses only what the block
 // decides. The pool's other parallel widths are not in the block: a rule clause that turns on
 // them is the caller's, which validates the whole document set. dp_shared_memory "requires dp
 // above 1" (engram-config-valid), which the block cannot state, and it requires cpu_offload,
-// which the block does state (vllm/config/engram.py@5df63a72).
+// which the block does state (vllm/config/engram.py@3b3ffc97).
 func TestFactoryRulesRefuseOnlyWhatTheBlockStates(t *testing.T) {
 	if _, err := build(t, "engram_config: {dp_shared_memory: true}\n")(); err != nil {
 		t.Errorf("dp_shared_memory with its defaults: refused: %v", err)
@@ -422,7 +408,7 @@ func TestFactoryRulesRefuseOnlyWhatTheBlockStates(t *testing.T) {
 		t.Errorf("use_thp with dp_shared_memory: err %v, want the block's own refusal", err)
 	}
 	if _, err := build(t, "kv_cache_dtype: fp9\n")(); err == nil || !strings.Contains(err.Error(), "enum-values-known") {
-		t.Errorf("a cache dtype v0.32.0 does not accept: err %v, want the value-list refusal", err)
+		t.Errorf("a cache dtype vLLM 3b3ffc97 does not accept: err %v, want the value-list refusal", err)
 	}
 }
 
@@ -450,7 +436,7 @@ func TestFactoryRulesIgnoreClausesOnUnstatedWidths(t *testing.T) {
 		{"refused at pp 1, stated 1", 1, func(pl deployment.Parallelism) bool { return pl.PP == 1 }, true},
 	} {
 		fires := c.fires
-		probe := &pack.Pack{Version: "0.32.0", Rules: []pack.Rule{{Name: "probe", Check: func(in pack.Input, out *validate.Problems) {
+		probe := &pack.Pack{Version: Version, Rules: []pack.Rule{{Name: "probe", Check: func(in pack.Input, out *validate.Problems) {
 			if fires(in.Deployment.Pools[0].Parallel) {
 				out.RuleErrorf("probe", "pools[0].engine: refused")
 			}
@@ -481,8 +467,8 @@ func TestTheSmallestPoolVLLMStartsServesAFullWindow(t *testing.T) {
 // Under decode context parallelism a block spans block_size x dcp tokens, so the smallest pool vLLM
 // starts with holds a window dcp times longer, and the engine-core start-up check and the scheduler's
 // pool agree on it: the check admits exactly the pools whose spans hold one max_model_len request
-// (FullAttentionSpec.max_memory_usage_bytes divides the length by dcp,
-// vllm/v1/kv_cache_interface.py:643-648@4ba787ec), and a request that fills the window on such a pool
+// (max_allocated_blocks_per_request divides the length by dcp,
+// vllm/v1/core/single_type_kv_cache_manager.py:120-141@3b3ffc97), and a request that fills the window on such a pool
 // is served, where a check that ignored dcp refused the pool and one that divided without the pool
 // holding spans would start an engine a long request waits behind for ever (#2599).
 func TestUnderDecodeContextParallelismTheSmallestPoolHoldsADCPTimesLongerWindow(t *testing.T) {
@@ -515,7 +501,7 @@ func TestAnotherReleaseIsRefused(t *testing.T) {
 	}
 }
 
-// Input checks are the input processor's (vllm/v1/engine/input_processor.py:565-602@4ba787ec):
+// Input checks are the input processor's (vllm/v1/engine/input_processor.py:622-659@3b3ffc97):
 // an empty prompt, a prompt that fills the window, an adapter while LoRA is off, and a
 // duplicate ID are refused.
 func TestAddRefuses(t *testing.T) {
@@ -611,7 +597,7 @@ func TestPrefixHitIsReported(t *testing.T) {
 }
 
 // With prefix caching off the engine looks nothing up, so no admission is reported as a lookup
-// (record_prefix_cache_stats counts only a lookup that ran, kv_cache_manager.py:251-264@4ba787ec).
+// (record_prefix_cache_stats counts only a lookup that ran, kv_cache_manager.py:260-262, 304-313@3b3ffc97).
 func TestNoPrefixLookupWithoutPrefixCaching(t *testing.T) {
 	e, err := build(t, "enable_prefix_caching: false\n")()
 	if err != nil {
@@ -676,7 +662,7 @@ func TestMetricsFamilies(t *testing.T) {
 func ExampleFactory() {
 	var n yaml.Node
 	_ = yaml.Unmarshal([]byte("block_size: 16\nmax_num_seqs: 8\nmax_num_batched_tokens: 256\nmax_model_len: 4096\n"+
-		"num_gpu_blocks: 1024\nuse_v2_model_runner: true\nasync_scheduling: false\npipeline_parallel_size: 1\n"), &n)
+		"num_gpu_blocks: 1024\nasync_scheduling: false\npipeline_parallel_size: 1\n"), &n)
 	e, err := Factory{Pricer: func(engine.Spec) (Pricer, error) { return FixedPricer(1000), nil }}.New(
 		engine.Spec{Kind: Kind, UpstreamVersion: Version, Config: *n.Content[0]})
 	if err != nil {
@@ -714,7 +700,7 @@ func TestAcceptanceIsTheOutcomes(t *testing.T) {
 // be in flight, each completes in order, and every request finishes.
 func TestBatchQueueKeepsTheContract(t *testing.T) {
 	for _, extra := range []string{"async_scheduling: true\n",
-		"async_scheduling: true\nuse_v2_model_runner: true\npipeline_parallel_size: 2\n"} {
+		"async_scheduling: true\npipeline_parallel_size: 2\n"} {
 		enginetest.TestEngine(t, build(t, extra),
 			arrivals(req("a", 40, 6), req("b", 70, 3), req("c", 300, 9), req("d", 12, 1)), enginetest.Options{})
 	}
@@ -745,7 +731,7 @@ func (p stagedPricer) StageTimes(b engine.Batch) []engine.Duration {
 // driver overlaps its in-flight batches one per stage. A pricer that does not split gives one
 // stage, the whole step.
 func TestAPipelinedEngineReportsItsStages(t *testing.T) {
-	const extra = "pipeline_parallel_size: 2\nuse_v2_model_runner: true\nasync_scheduling: true\n"
+	const extra = "pipeline_parallel_size: 2\nasync_scheduling: true\n"
 	s := spec(t, extra)
 	newEngine := func() (engine.Engine, error) {
 		return Factory{Pricer: func(engine.Spec) (Pricer, error) { return stagedPricer{2}, nil }}.New(s)
@@ -787,13 +773,13 @@ func TestAPipelinedEngineReportsItsStages(t *testing.T) {
 }
 
 // Every schedule is one execute_model call, which advances a pipeline rank's sampled-token ring
-// even when it ran no tokens (model_runner.py:1729-1747, pp_utils.py:125-137@5df63a72), so the
+// even when it ran no tokens (model_runner.py:1877-1902, pp_utils.py:323-333@3b3ffc97), so the
 // engine counts its runner steps with the empty schedules the contract does not put in flight.
 // One request at pp 2 under async scheduling alternates a decode with an empty schedule (the
 // AsyncScheduler holds a decode back until its previous token is in, async_scheduler.py:
-// 52-57@5df63a72): its batches are runner steps 0, 2, 4.
+// 53-55@3b3ffc97): its batches are runner steps 0, 2, 4.
 func TestRunnerStepsCountEmptySchedules(t *testing.T) {
-	e, err := build(t, "async_scheduling: true\nuse_v2_model_runner: true\npipeline_parallel_size: 2\n")()
+	e, err := build(t, "async_scheduling: true\npipeline_parallel_size: 2\n")()
 	if err != nil {
 		t.Fatal(err)
 	}

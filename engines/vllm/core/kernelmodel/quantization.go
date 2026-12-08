@@ -34,6 +34,6 @@ func lowerQuantization(g *model.Graph, stated string, settings *vllmsettings.Set
 		return nil, nil
 	}
 	return &sim.Substitution{Setting: "quantization", Stated: low.Requested, Priced: low.Method,
-		Reason: "vLLM v0.32.0 serves this checkpoint with the quantization method its own recipe selects " +
-			"whatever --quantization names (ModelConfig._verify_quantization, vllm/config/model.py:1498-1519@0fda86a3)"}, nil
+		Reason: "vLLM 3b3ffc97 serves this checkpoint with the quantization method its own recipe selects " +
+			"whatever --quantization names (ModelConfig._verify_quantization, vllm/config/model.py:1534-1555@3b3ffc97)"}, nil
 }

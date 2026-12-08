@@ -110,3 +110,49 @@ func TestFlushesPendingStoreWhenARunningRequestGrows(t *testing.T) {
 		})
 	}
 }
+
+// A resumed request comes back in scheduled_new_reqs with its whole block table (yield_req_data's
+// is_full_table, kv_connector/utils.py:395-412@3b3ffc97), so its local prefix hit is not a write
+// candidate (offloading/scheduler.py:1453-1481@3b3ffc97): a pending store that reads a prefix block
+// is not flushed. The blocks past the prefix are, and so is a cached request's new block. The
+// fuzz case that found it: ofuzz-177 (seed 177 of oracle/gen_offloading_fuzz.py), step 35.
+func TestResumedRequestPrefixIsNotAWriteCandidate(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		table     []int
+		full      bool
+		wantFlush bool
+	}{
+		{name: "resumed, the store reads a prefix block", table: []int{1, 2, 5}, full: true},
+		{name: "resumed, the store reads a block past the prefix", table: []int{2, 5, 1}, full: true, wantFlush: true},
+		{name: "cached request, the store reads a new block", table: []int{1}, wantFlush: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			conn, err := New(Config{
+				Groups: []Group{{BlockSize: protoBlock}}, KVGroups: []int{0},
+				TokensPerHash: protoBlock, NumChunks: 4, PrefixCaching: true,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			req := &sched.Request{ID: "resumed", Prompt: prompt(3*protoBlock, 1)}
+			conn.OnNewRequest(req)
+			conn.BuildMeta(sched.StepOutput{Reqs: []sched.StepRequest{{
+				ID: req.ID, NewBlocks: [][]int{{3, 4, 6}}, Full: true,
+			}}})
+
+			// The request resumes with two blocks of local prefix hit.
+			conn.reqs[req.ID].localHit = 2 * protoBlock
+			req.NumComputed = 2 * protoBlock
+			// A finished request's pending store still reads block 1.
+			const pendingStore = 7
+			conn.watch(1, pendingStore)
+			meta := conn.BuildMeta(sched.StepOutput{Reqs: []sched.StepRequest{{
+				ID: req.ID, NewBlocks: [][]int{tc.table}, Full: tc.full,
+			}}}).(Meta)
+			if got := slices.Contains(meta.Flush, pendingStore); got != tc.wantFlush {
+				t.Errorf("flush = %v, want pending store flushed: %v", meta.Flush, tc.wantFlush)
+			}
+		})
+	}
+}

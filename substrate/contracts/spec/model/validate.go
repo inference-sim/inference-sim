@@ -397,6 +397,9 @@ func (n Node) validate(p *validate.Problems, at string) {
 	if n.KVHeadsNotReplicated && n.Op != OpAttention {
 		p.Field(at+".kv_heads_not_replicated", "only an Attention node has KV heads")
 	}
+	if n.Ungated && n.Op != OpGroupedGEMM {
+		p.Field(at+".ungated", "only a GroupedGEMM node is a group of experts")
+	}
 	if n.Sinks && n.Op != OpAttention {
 		p.Field(at+".sinks", "only an Attention node has a softmax to sink into")
 	}

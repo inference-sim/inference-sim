@@ -40,12 +40,12 @@ func BenchmarkTierMemoryIndexed(b *testing.B) {
 				for j := range batch {
 					batch[j] = keys[rng.Intn(len(keys))]
 				}
-				p.touch(batch)
+				p.updateRecency(batch)
 			}
 		}
 		b.StopTimer()
 	}()
-	b.ReportMetric(float64(p.heap.Len())/float64(p.numEvictable), "entries/chunk")
+	b.ReportMetric(float64(p.heaps[0].Len())/float64(p.numEvictable), "entries/chunk")
 	b.ReportMetric(float64(liveHeap()-before)/1e6, "MB-live")
 	runtime.KeepAlive(p)
 }
@@ -53,7 +53,7 @@ func BenchmarkTierMemoryIndexed(b *testing.B) {
 func BenchmarkTierMemoryLazy(b *testing.B) {
 	before := liveHeap()
 	p := newLazyLRU()
-	a := newReqAccess()
+	a := newReqAccess(nextTestID())
 	func() {
 		keys := make([]Key, 0, benchTier+b.N)
 		for i := 0; i < benchTier; i++ {

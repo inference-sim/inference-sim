@@ -2,6 +2,7 @@ package latencykernel
 
 import (
 	"math"
+	"time"
 
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/model"
 
@@ -17,9 +18,9 @@ import (
 // decode-context shard leave it (dcpDecodeTokens).
 //
 // A SPARSE layer's read is per query row, not per request. Its kernel takes an explicit set
-// of positions for every query -- the window and the selected top-k -- and vLLM v0.31.0
+// of positions for every query -- the window and the selected top-k -- and vLLM
 // gathers that set for each query token of a request separately: "We treat queries in the
-// same seq as different queries" (vllm/models/deepseek_v41/nvidia/flashmla.py:200-203). A
+// same seq as different queries" (vllm/models/deepseek_v41/nvidia/flashmla.py:233-236@3b3ffc97). A
 // speculative verify of 1 + K tokens therefore reads 1 + K sets, where dense attention
 // over a shared prefix reads it once. The registry's sparse rate was fitted on single-token
 // decode rows, where the two agree.
@@ -91,9 +92,9 @@ func (k *Kernel) prefillAttention(work float64, s *stepShape, kind model.Attenti
 //
 // DeepSeek-V4-family FlashMLA pads them, on SM90 and SM100 alike. Its FP8 kernels take only 64 or 128 query
 // heads, so each rank pads its local heads up -- "return 64 if num_heads <= 64 else 128"
-// (vllm/models/deepseek_v41/nvidia/flashmla.py:66-74 at v0.31.0) -- and computes the
+// (vllm/models/deepseek_v41/nvidia/flashmla.py:92-100@3b3ffc97) -- and computes the
 // padded ones. That happens only where tensor parallelism splits the heads
-// (n_local_heads = n_heads // tp_size, attention.py:276-284): at TP8 a 64-head V4.1 rank
+// (n_local_heads = n_heads // tp_size, vllm/models/deepseek_v41/attention.py:395-404@3b3ffc97): at TP8 a 64-head V4.1 rank
 // holds 8 heads and computes 64, and a 128-head V4-Pro rank holds 16 and computes 64. Under
 // attention data parallelism a rank keeps every head and pads nothing.
 func (k *Kernel) attentionHeads(q int, replicated bool, kind model.AttentionKind) float64 {
@@ -141,7 +142,7 @@ func (k *Kernel) sinkPrefillFLOPs(l *price.PlannedLayer, s *stepShape, heads flo
 // schemas model.ContextWork): work that scales with the attended context rather than with
 // the scheduled tokens, such as DeepSeek-V4.1's prefill dequantize of a request's whole
 // compressed stream into a BF16 workspace (vllm/models/deepseek_v41/nvidia/flashmla.py:
-// 305-313 at v0.31.0) and its indexer's logits and candidate masks, which run one row per
+// 338-346@3b3ffc97) and its indexer's logits and candidate masks, which run one row per
 // query token over the whole logits width.
 func (k *Kernel) contextBytes(l *price.PlannedLayer, s *stepShape) float64 {
 	var total float64
@@ -285,12 +286,12 @@ func (k *Kernel) recurrentSeconds(l *price.PlannedLayer, s *stepShape) float64 {
 // expertPadding is how much a rank's slice of the routed experts grows when the engine
 // allocates it at padded shapes, as weight and as work.
 //
-// MXFP4, on every part: vLLM v0.33.0 rounds the layer's hidden size up to a multiple of 256
+// MXFP4, on every part: vLLM rounds the layer's hidden size up to a multiple of 256
 // and each rank's intermediate size up to a multiple of 128 before it creates the weights,
 // for the Marlin and TRTLLM backends that serve MXFP4 experts on Hopper and Blackwell
 // (mxfp4_round_up_hidden_size_and_intermediate_size, vllm/model_executor/layers/fused_moe/
-// oracle/mxfp4.py:837-879@v0.33.0, called from Mxfp4MoEMethod.maybe_roundup_sizes,
-// quantization/mxfp4.py:184-197). The per-rank intermediate is the expert's width over the
+// oracle/mxfp4.py:974-1016@3b3ffc97, called from Mxfp4MoEMethod.maybe_roundup_sizes,
+// quantization/mxfp4.py:198-211@3b3ffc97). The per-rank intermediate is the expert's width over the
 // ranks that split it, the whole width under expert parallelism. gpt-oss-120b's 2,880 hidden
 // pads to 3,072 and its 1,440 at TP2 to 1,536: 13.8% more expert weight and work a rank holds.
 // COVERAGE LIMIT: the CUTLASS and DeepGEMM MXFP4 backends round the hidden size to 128 rather
@@ -298,7 +299,7 @@ func (k *Kernel) recurrentSeconds(l *price.PlannedLayer, s *stepShape) float64 {
 // which backend the engine picked, and prices the Marlin and TRTLLM rule.
 //
 // NVFP4, on a part without a four-bit peak: Marlin W4A16 pads each tensor-parallel slice's
-// intermediate width up to a multiple of 128 (oracle/mxfp4.py:752-757@v0.31.0): at TP8,
+// intermediate width up to a multiple of 128 (oracle/mxfp4.py:1002-1007@3b3ffc97): at TP8,
 // DeepSeek-V4.1's 2,304 / 8 = 288 pads to 384.
 func (k *Kernel) expertPadding(l *price.PlannedLayer) float64 {
 	if l.ExpertInner <= 0 {
@@ -309,8 +310,8 @@ func (k *Kernel) expertPadding(l *price.PlannedLayer) float64 {
 	switch l.RoutedFormat.DType {
 	case model.DTypeMXFP4:
 		// The experts' reduction width, the hidden size or a latent one, from the work the plan
-		// states for one gated expert: 2 FLOPs x 3 matrices x inner x hidden.
-		hidden := l.ExpertFLOPsPerTokenPerExpert / (6 * float64(l.ExpertInner))
+		// states for one expert: 2 FLOPs x its matrices (3 gated, 2 ungated) x inner x hidden.
+		hidden := l.ExpertFLOPsPerTokenPerExpert / (2 * float64(max(l.ExpertMatrices, 1)) * float64(l.ExpertInner))
 		if hidden <= 0 {
 			return 1
 		}
@@ -369,7 +370,7 @@ func sparseCausalFLOPs(chunks []chunk, window, topk, ratio int) float64 {
 // graph states a width for, and its collectives. It returns the stage time.
 //
 // The LM head runs over the logits rows, not every scheduled token: vLLM computes logits on
-// hidden_states[logits_indices] (vllm/v1/worker/gpu/model_runner.py:1578-1579 at v0.31.0),
+// hidden_states[logits_indices] (vllm/v1/worker/gpu/model_runner.py:1767-1768@3b3ffc97),
 // one row per decode token and one per prefill request. An 8,192-token prefill chunk runs
 // the head over one row. The norms and collectives before it still see every token. The
 // vocabulary-parallel logits are then gathered (logitsGather).
@@ -407,6 +408,8 @@ func (k *Kernel) priceHead(head price.PlannedLayer, s *stepShape,
 			headSM += rows * g.FLOPsPerToken / div / (fit.peak * eff) * s.smDerate
 		}
 	}
+	// The engine's logits processors' passes over the rows this rank samples (processorBytes).
+	elementwise += k.processorBytes(s.logitsRows)
 	headHBM := (weightBytes + elementwise) / k.hbmBytesPerSecond
 	var onNode, crossNode float64
 	for _, c := range head.Collectives {
@@ -417,7 +420,7 @@ func (k *Kernel) priceHead(head price.PlannedLayer, s *stepShape,
 			onNode += k.collectiveSeconds(key, s.tokensF*c.BytesPerToken)
 		}
 	}
-	gOn, gCross := k.logitsGather(head, s.logitsRows)
+	gOn, gCross := k.logitsGather(head, k.exchangedLogitsRows(s.logitsRows), k.logitsElementBytes())
 	onNode += gOn
 	crossNode += gCross
 	perResource[idxSM] += headSM
@@ -432,10 +435,12 @@ func (k *Kernel) priceHead(head price.PlannedLayer, s *stepShape,
 
 // logitsGather prices the all-gather that completes a vocabulary-parallel LM head: under
 // tensor parallelism each rank holds a vocabulary shard of every logits row, and
-// LogitsProcessor gathers them (vllm/model_executor/layers/logits_processor.py:120-130,
-// 186-194 at v0.31.0; an all-gather on CUDA, vllm/platforms/interface.py:1165-1167). The
-// payload is the gathered BF16 logits, rows x vocabulary. A replicated head gathers nothing.
-func (k *Kernel) logitsGather(head price.PlannedLayer, rows float64) (onNode, crossNode float64) {
+// LogitsProcessor gathers them (vllm/model_executor/layers/logits_processor.py:124-134,
+// 190-198@3b3ffc97; an all-gather on CUDA, vllm/platforms/interface.py:1456-1458@3b3ffc97). The
+// payload is the gathered logits, rows x vocabulary x elem bytes an element: the target's at the
+// width the plan states (logitsElementBytes), a drafter's at the activation width. A replicated
+// head gathers nothing.
+func (k *Kernel) logitsGather(head price.PlannedLayer, rows, elem float64) (onNode, crossNode float64) {
 	if k.layout.TP <= 1 || rows <= 0 {
 		return 0, 0
 	}
@@ -444,7 +449,7 @@ func (k *Kernel) logitsGather(head price.PlannedLayer, rows float64) (onNode, cr
 		if g.Replicated {
 			continue
 		}
-		bytes := rows * float64(g.N) * price.ActivationBytes
+		bytes := rows * float64(g.N) * elem
 		if k.crossesNodes(key) {
 			crossNode += k.collectiveSeconds(key, bytes*k.spanFor(key))
 		} else {
@@ -452,6 +457,66 @@ func (k *Kernel) logitsGather(head price.PlannedLayer, rows float64) (onNode, cr
 		}
 	}
 	return onNode, crossNode
+}
+
+// exchangedLogitsRows is the rows whose whole vocabulary the logits exchange delivers to one rank.
+// Gathered, that is every logits row. Row-sharded (plan.SamplingPlan.RowSharded), the ranks
+// exchange their vocabulary shards so each receives its own requests' rows, rows / tp of them:
+// the all-to-all moves into each rank (tp - 1) / tp of rows / tp x vocabulary, which is what the
+// all-gather of that 1/tp payload moves, so it is priced at the registry's all-gather over TP on
+// it (noteRowShardedSampling).
+func (k *Kernel) exchangedLogitsRows(rows float64) float64 {
+	if k.low.Sampling.RowSharded && k.tp > 1 {
+		return rows / k.tp
+	}
+	return rows
+}
+
+// sampledRows is the logits rows one rank samples: every row, or its own requests' rows under
+// row-sharded sampling (exchangedLogitsRows).
+func (k *Kernel) sampledRows(rows float64) float64 { return k.exchangedLogitsRows(rows) }
+
+// processorBytes is the HBM traffic of the engine's logits processors in a step of rows logits rows
+// (plan.SamplingPlan.ProcessorBytesPerElement): that many bytes for each element of the whole
+// vocabulary of each row the rank samples. Priced with the head's elementwise traffic, at the HBM
+// rate.
+func (k *Kernel) processorBytes(rows float64) float64 {
+	if rows <= 0 {
+		return 0
+	}
+	return k.sampledRows(rows) * float64(k.graph.Global.VocabSize) * k.low.Sampling.ProcessorBytesPerElement
+}
+
+// processorHost is the host cost of the engine's logits processors' launches in a step that
+// samples (plan.SamplingPlan.ProcessorLaunches): each is launched eagerly, outside the captured
+// graph, so each pays the eager launch and the per-kernel dispatch, as an eager drafter launch does.
+func (k *Kernel) processorHost(rows float64) time.Duration {
+	n := k.low.Sampling.ProcessorLaunches
+	if n <= 0 || rows <= 0 {
+		return 0
+	}
+	return time.Duration(float64(k.launchEager+k.launchPerKernel) * float64(n))
+}
+
+// noteRowShardedSampling records that the row-sharded logits exchange, an all-to-all over TP, is
+// priced at the registry's all-gather over TP on the 1/tp of the gather's payload each rank
+// receives, as no registry entry measures an all-to-all over the tensor-parallel group.
+func (k *Kernel) noteRowShardedSampling() {
+	if k.low.Sampling.RowSharded && k.tp > 1 {
+		k.assume("row_sharded_logits_exchange", "all_gather over tp at 1/tp of the payload",
+			"each rank receives its own requests' rows of the whole vocabulary from the all-to-all of "+
+				"vocabulary shards; that is priced at the registry's all-gather over the tensor-parallel group on "+
+				"rows/tp x vocabulary, the bytes the exchange moves, since no entry measures an all-to-all over TP")
+	}
+}
+
+// logitsElementBytes is the bytes of one of the target's logits elements as the engine's head
+// writes them (plan.SamplingPlan.LogitsElementBytes), the activation width where it states none.
+func (k *Kernel) logitsElementBytes() float64 {
+	if b := k.low.Sampling.LogitsElementBytes; b > 0 {
+		return b
+	}
+	return price.ActivationBytes
 }
 
 // shardsAtDecode reports whether the engine splits a replicated GEMM's output columns over the
@@ -494,8 +559,8 @@ func (k *Kernel) noteWorldSharded() {
 // them at all. The engine fuses those gathers into the next norm (and, for the pooler, its
 // NVFP4 quantize) with its own multi-node NVLink kernels where it can
 // (_configure_column_gather and _configure_pooler_gather, maybe_create_all_gather_dual_norm and
-// maybe_create_all_gather_norm_quant, vllm/models/muse_spark/nvidia/model.py:1585-1637@
-// 0f6b2619), which no registry entry measures.
+// maybe_create_all_gather_norm_quant, vllm/models/muse_spark/nvidia/model.py:1791-1874@3b3ffc97),
+// which no registry entry measures.
 func (k *Kernel) noteShardedProjections() {
 	for _, l := range k.plan.Layers {
 		for i := range l.DenseGEMMs {
@@ -504,7 +569,7 @@ func (k *Kernel) noteShardedProjections() {
 					"a replicated projection the engine splits over TP at decode (sharded_at_decode) "+
 						"is reassembled by an all-gather priced at the registry's NCCL all_gather over "+
 						"TP; the engine fuses it into the next norm with its own NVLink kernels "+
-						"(vllm/models/muse_spark/nvidia/model.py:1585-1637@0f6b2619), which no "+
+						"(vllm/models/muse_spark/nvidia/model.py:1791-1874@3b3ffc97), which no "+
 						"registry entry measures")
 				return
 			}
@@ -519,7 +584,7 @@ func (k *Kernel) noteShardedProjections() {
 // an mla layer that states none, is charged at AttnHeadDim, as before. For a latent layer that is the
 // cache width (kv_lora_rank + rope, 576 for DeepSeek-V3 and Kimi-K2.5), the width of the absorbed form
 // decode runs in; vLLM prefills a dense latent layer in the multi-head form (MLACommonImpl.forward_mha,
-// vllm/model_executor/layers/attention/mla_attention.py at v0.33.0), q and k 192 wide, v 128, a mean
+// vllm/model_executor/layers/attention/mla_attention.py at 3b3ffc97), q and k 192 wide, v 128, a mean
 // of 160. Sparse MLA keeps the cache width: it runs another kernel and has its own measured forms, and so
 // does a plan whose engine prefills in the absorbed form (plan.MLAPrefillAbsorbed).
 func (k *Kernel) prefillHeadWidth(l *price.PlannedLayer) float64 {
@@ -533,7 +598,7 @@ func (k *Kernel) prefillHeadWidth(l *price.PlannedLayer) float64 {
 // prefill form, a request resuming on a cached prefix (prefix caching, or a long prompt in chunks) does
 // not attend over the cached latents directly: _compute_prefill_context gathers them from the cache in
 // chunks and runs kv_b_proj over them into per-head keys and values, every step, for every cached token
-// (vllm/model_executor/layers/attention/mla_attention.py:_compute_prefill_context at v0.33.0). The new
+// (vllm/model_executor/layers/attention/mla_attention.py:_compute_prefill_context at 3b3ffc97). The new
 // tokens' own kv_b_proj is the graph's node and is priced with the layer's other GEMMs; this is the
 // cached tokens', which the absorbed form avoids. Zero for any layer that does not state prefill
 // widths, and under context parallelism, whose gather path (_context_parallel_compute_prefill_context)

@@ -45,7 +45,7 @@ var (
 )
 
 // upstreamOf returns the upstream release an engine tag models, as stack.lock writes it
-// ("v0.32.0", "v0.5.6-post.1", "v0.10.1-rev.1"), and its N.
+// ("v0.35.0", "v0.5.6-post.1", "v0.10.1-rev.1"), and its N.
 func upstreamOf(tag string) (string, int, bool) {
 	m := engineTag.FindStringSubmatch(tag)
 	if m == nil {
