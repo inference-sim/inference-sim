@@ -15,8 +15,8 @@
     },
     "registry": {
       "source": "path",
-      "hash": "b70a7a3329e552fabd921c4670b197df8064323f0808d55812b6e586058bd5e8",
-      "combined_hash": "b70a7a3329e552fabd921c4670b197df8064323f0808d55812b6e586058bd5e8"
+      "hash": "3a82fa5b5e8fd119366500ce48799a5f0ae0e1df328aff0c9fa724a4d7ee1136",
+      "combined_hash": "3a82fa5b5e8fd119366500ce48799a5f0ae0e1df328aff0c9fa724a4d7ee1136"
     },
     "released_data": false,
     "build": "unreleased"
@@ -287,7 +287,7 @@
       {
         "set": "cost-model-host-overheads",
         "name": "host_admission_per_request",
-        "method": "calibrated",
+        "method": "transferred",
         "scope": {
           "hardware": [
             "b200",
@@ -2213,7 +2213,7 @@
           "nontorch_in_budget_bytes_2rank = 0: no fit-unit group measures the non-torch memory vLLM grows inside the KV budget for this model and part (non_kv_cache_memory, gpu_worker.py:784-823@3b3ffc97), so none is charged and the KV budget is overstated by it"
         ],
         "evidence_source": "kernel",
-        "evidenced": 129,
+        "evidenced": 128,
         "fallback_or_assumed": [
           {
             "KernelMatch": "unkeyed",
@@ -2498,6 +2498,17 @@
             "CodeID": "c8c35a81ddb3f773886ae571ba101e2e66235ae8ef70994edc07aa7a01bd94d7",
             "CodeMatch": "exact",
             "KernelMatch": "unkeyed",
+            "Method": "transferred",
+            "Name": "host_admission_per_request",
+            "Primitive": "",
+            "Running": "",
+            "Scope": "hardware: h100; transferred from code_id=1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521",
+            "Set": "cost-model-host-overheads"
+          },
+          {
+            "CodeID": "c8c35a81ddb3f773886ae571ba101e2e66235ae8ef70994edc07aa7a01bd94d7",
+            "CodeMatch": "exact",
+            "KernelMatch": "unkeyed",
             "Method": "assumed",
             "Name": "host_admission_per_token",
             "Primitive": "",
@@ -2611,9 +2622,9 @@
         },
         "method_counts": {
           "assumed": 42,
-          "calibrated": 1,
           "measured": 114,
           "not_charged": 1,
+          "transferred": 1,
           "vendor_spec": 14
         },
         "routing": {

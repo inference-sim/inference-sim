@@ -51,6 +51,24 @@ func TestOnlineMoEWeight(t *testing.T) {
 	}
 }
 
+// A key a QuantSpec mapping does not have is refused, as vLLM's @config QuantSpec forbids extra
+// fields (vllm/config/utils.py:71-72, config/quantization.py:112-135@3b3ffc97): a misspelt
+// activation must not decode as a weight-only spec.
+func TestQuantSpecRefusesUnknownKeys(t *testing.T) {
+	for _, src := range []string{
+		"quantization: online\nquantization_config: {moe: {weight: mxfp8, activaton: mxfp8}}",
+		"quantization: online\nquantization_config: {linear: {wieght: mxfp8}}",
+	} {
+		if _, err := Decode(yamlBlock(t, src)); err == nil || !strings.Contains(err.Error(), "not found in type engineconfig.QuantSpec") {
+			t.Errorf("%q: Decode err = %v, want the unknown key refused", src, err)
+		}
+	}
+	e, err := Decode(yamlBlock(t, "quantization: online\nquantization_config: {moe: {weight: mxfp8, activation: mxfp8}}"))
+	if err != nil || e.QuantizationConfig.MoE.Activation == nil || *e.QuantizationConfig.MoE.Activation != "mxfp8" {
+		t.Errorf("weight and activation: %+v, %v; want both decoded", e.QuantizationConfig, err)
+	}
+}
+
 // The recipe's tool and reasoning flags decode; auto tool choice without a parser and an unknown
 // strict level are refused as vLLM refuses them (cli_args.py:582-584,
 // tool_parsers/tool_strict_level.py:7@3b3ffc97).

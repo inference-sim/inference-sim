@@ -25,16 +25,27 @@ type QuantSpec struct {
 	Activation *string `yaml:"activation,omitempty"`
 }
 
-// UnmarshalYAML takes the bare-string form as the weight key.
+// UnmarshalYAML takes the bare-string form as the weight key. In the mapping form it refuses a key
+// QuantSpec does not have: a custom unmarshaler is outside the engine block's strict check
+// (substrate/contracts/spec/deployment/engineblock.go), and vLLM's QuantSpec is a @config
+// dataclass, which forbids extra fields (vllm/config/utils.py:71-72,
+// config/quantization.py:112-135@3b3ffc97). hadamard_size, which vLLM accepts, is not modelled and
+// is refused the same way.
 func (q *QuantSpec) UnmarshalYAML(n *yaml.Node) error {
 	if n.Kind == yaml.ScalarNode {
 		q.Weight = n.Value
 		return nil
 	}
+	if n.Kind == yaml.MappingNode {
+		for i := 0; i+1 < len(n.Content); i += 2 {
+			if k := n.Content[i]; k.Value != "weight" && k.Value != "activation" {
+				return fmt.Errorf("line %d: field %s not found in type engineconfig.QuantSpec", k.Line, k.Value)
+			}
+		}
+	}
 	type plain QuantSpec
 	var p plain
-	dec := n.Decode
-	if err := dec(&p); err != nil {
+	if err := n.Decode(&p); err != nil {
 		return err
 	}
 	*q = QuantSpec(p)

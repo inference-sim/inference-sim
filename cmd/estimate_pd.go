@@ -17,7 +17,8 @@ package cmd
 // form prices each node under spread arrivals, so at 3P1D, 16 clients, 2048/256 tokens and 4 render workers its time
 // to first token is 293.4 ms against run's 352.3 ms (332.5 ms at 1 worker, whose single render thread spaces the
 // group out); with an output-length spread (stdev 64) run's is 301-308 ms. A fix needs one step-grain trajectory of
-// both nodes together, with the router's split of each group over the prefill replicas.
+// both nodes together, with the router's split of each group over the prefill replicas. Until then such a closed loop
+// (identical output lengths) is the open gap pd-lockstep-bursts, which the event loop answers (estimatePD).
 
 import (
 	"fmt"
@@ -199,6 +200,13 @@ func (d deployFacts) estimatePD(w *reducedWorkload, ctx emitContext) estimateCau
 	a, why := d.reducePair(w)
 	if why.some() {
 		return why
+	}
+	// A closed loop with identical output lengths releases the decode node's clients in lockstep groups, which the
+	// form does not price (the header's limit): its time to first token is 10 to 20 percent below run's at the README's
+	// 3P1D example (TestEstimatePairFormKnownLimitLockstepBursts), so the event loop answers it.
+	if w.open == nil && w.outputSD == 0 {
+		return causeOf(gapPDLockstep, "a disaggregated pair under a closed loop with identical output lengths, whose decode node "+
+			"releases its clients in lockstep groups that the pair form does not price")
 	}
 	if why := a.timeoutRisk(); why.some() && !w.noRunTimeout {
 		return why

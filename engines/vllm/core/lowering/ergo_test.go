@@ -106,8 +106,8 @@ func TestErgoMoETableIsTheOracles(t *testing.T) {
 
 // Lowered on GB200 at the recipe's layouts: MXFP4 Ergo on the engine's own MoE choice and
 // MXFP8 Ergo on deep_gemm run expert selection as a launch of their own (modular experts);
-// MXFP8 on the engine's own choice, and deep_gemm_mega_moe for every checkpoint, are refused with
-// vLLM's message; Ergo-bf16 under online MXFP8 serves its routed experts as MXFP8 and nothing else.
+// MXFP8 on the engine's own choice, and deep_gemm_mega_moe for every checkpoint (on H200 too), are
+// refused with vLLM's message; Ergo-bf16 under online MXFP8 serves its routed experts as MXFP8 and nothing else.
 func TestErgoMoELowering(t *testing.T) {
 	dep2 := "tp: 4, pp: 1, dp: 2, enable_expert_parallel: true"
 	dep4 := "tp: 4, pp: 1, dp: 4, enable_expert_parallel: true"
@@ -129,6 +129,11 @@ func TestErgoMoELowering(t *testing.T) {
 		{"bf16 online deep_gemm", where{"ergo-bf16", "gb200-nvl72", dep4}, online, "", plan.ServedFormat{DType: "fp8", ScaleElements: 32, ScaleBytes: 1}},
 		{"bf16 online auto", where{"ergo-bf16", "gb200-nvl72", dep4}, vllmsettings.Settings{Quantization: "online", QuantizationConfigMoE: "mxfp8"}, "Mxfp8OnlineMoEMethod", plan.ServedFormat{}},
 		{"bf16 online mega", where{"ergo-bf16", "gb200-nvl72", dep4}, vllmsettings.Settings{Quantization: "online", QuantizationConfigMoE: "mxfp8", MoEBackend: "deep_gemm_mega_moe"}, "oracle/mxfp8.py:138", plan.ServedFormat{}},
+		// vLLM refuses MegaMoE for MXFP4 and MXFP8 experts before any platform check
+		// (oracle/mxfp4.py:452-457, oracle/mxfp8.py:136-142@3b3ffc97), so off SM100 too.
+		{"ergo mega h200", where{"ergo", "h200", dep2}, vllmsettings.Settings{MoEBackend: "deep_gemm_mega_moe"}, "oracle/mxfp4.py:454", plan.ServedFormat{}},
+		{"mxfp8 mega h200", where{"ergo-mxfp8", "h200", dep2}, vllmsettings.Settings{MoEBackend: "deep_gemm_mega_moe"}, "oracle/mxfp8.py:138", plan.ServedFormat{}},
+		{"bf16 online mega h200", where{"ergo-bf16", "h200", dep2}, vllmsettings.Settings{Quantization: "online", QuantizationConfigMoE: "mxfp8", MoEBackend: "deep_gemm_mega_moe"}, "oracle/mxfp8.py:138", plan.ServedFormat{}},
 		{"online on a quantized checkpoint", where{"ergo-mxfp8", "gb200-nvl72", dep4}, online, "model.py:1558", plan.ServedFormat{}},
 		{"dp without ep", where{"ergo", "gb200-nvl72", "tp: 4, pp: 1, dp: 2"}, vllmsettings.Settings{}, "moe.py:172-177", plan.ServedFormat{}},
 	} {
