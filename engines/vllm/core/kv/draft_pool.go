@@ -74,9 +74,9 @@ func (p DraftPool) NumBlocks(groups []DraftPoolGroup) int {
 // PlaceDraftPool is the grouping --draft-kv-pool gives (get_global_kv_cache_groups with
 // _pop_draft_kv_pool_layers, vllm/v1/core/kv_cache_planning.py:1721-1779, 1853-1867@6cec31a2): the
 // drafter's DFlashSlidingWindowManager layers leave the shared groups and become one group of their
-// own in pool DraftPoolID, appended after the shared pool's groups. groups are the groups vLLM
-// builds without the flag; the drafter's window is a group of its own there too, since its manager
-// config differs from every target layer's.
+// own in pool DraftPoolID, appended after the shared pool's groups. groups are the target's
+// groups, grouped without the drafter's layers, followed by the drafter's own groups: vLLM pops the
+// drafter's layers before grouping, so each pool unifies its own pages.
 func PlaceDraftPool(groups []Group) ([]Group, error) {
 	var shared, draft []Group
 	for _, g := range groups {

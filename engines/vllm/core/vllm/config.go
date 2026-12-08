@@ -563,21 +563,22 @@ func resolve(c Config) (settings, error) {
 	}
 	// The engine's block size is passed: layers of unequal pages are unified against it (kv.unifyPageSizes).
 	dflash := DFlashManager(method, spec, queue)
-	groups, err := KVGroupsWith(c.KVLayers, kv.GroupOptions{DisableHybrid: e.DisableHybridKVCacheManager != nil && *e.DisableHybridKVCacheManager,
-		BlockSize: blockSize, DFlash: dflash})
-	if err != nil {
-		return settings{}, err
-	}
+	groupOpts := kv.GroupOptions{DisableHybrid: e.DisableHybridKVCacheManager != nil && *e.DisableHybridKVCacheManager,
+		BlockSize: blockSize, DFlash: dflash}
+	var groups []kv.Group
+	var err error
 	draftBlocks := 0
 	if e.DraftKVPool {
-		// --draft-kv-pool (build pr-72024): the drafter's window in its own pool, and the shared
-		// pool planned in the memory that pool leaves (draftPool).
+		// --draft-kv-pool (build pr-72024): the drafter's window grouped in its own pool, apart from
+		// the target's layers, and the shared pool planned in the memory that pool leaves (draftPool).
 		var dp draftPoolPlan
-		if dp, err = draftPool(c, groups, draftPoolInput{seqs: seqs, budget: budget, queue: queue, maxLen: maxLen,
+		if dp, err = draftPool(c, groupOpts, draftPoolInput{seqs: seqs, budget: budget, queue: queue, maxLen: maxLen,
 			blockSize: blockSize, prefillLookahead: spec.PrefillLookahead, pp: pp, dflash: dflash}); err != nil {
 			return settings{}, err
 		}
 		groups, draftBlocks, c = dp.groups, dp.draftBlocks, dp.shared
+	} else if groups, err = KVGroupsWith(c.KVLayers, groupOpts); err != nil {
+		return settings{}, err
 	}
 	if err := checkKVLayersFit(c, blockSize, maxLen, queue*budget, spec.PrefillLookahead, method, dflash); err != nil {
 		return settings{}, err

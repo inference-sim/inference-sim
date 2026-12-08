@@ -35,20 +35,42 @@ func isDraftPoolRun(r KVLayerRun, dflash kv.DFlashParams) bool {
 	return dflash.On && r.Draft && r.Spec == "sliding_window"
 }
 
-// draftPool plans --draft-kv-pool. The drafter pool is sized from specs alone
+// draftPool plans --draft-kv-pool. The target's layers and the drafter's window are grouped apart,
+// as get_global_kv_cache_groups pops the drafter's layers (_pop_draft_kv_pool_layers) before
+// get_kv_cache_groups_from_builder groups the rest (kv_cache_planning.py:1853-1867@6cec31a2): each
+// pool unifies its own pages, so the drafter's larger page does not widen the target's block sizes.
+// The drafter pool is sized from specs alone
 // (_private_pool_num_blocks, kv.DraftPool.NumBlocks). Its bytes, its group's bytes a block times
 // its blocks (_private_pool_bytes), come off the worker's KV memory first. The shared pool is then
 // that memory over the bytes a block of the target's groups (get_kv_cache_configs, :1584-1590,
 // :169-200@6cec31a2), unless num_gpu_blocks was stated, which sizes the shared pool as vLLM's
 // num_gpu_blocks_override does.
-func draftPool(c Config, groups []kv.Group, in draftPoolInput) (draftPoolPlan, error) {
+func draftPool(c Config, o kv.GroupOptions, in draftPoolInput) (draftPoolPlan, error) {
 	e := c.Engine
 	if in.pp > 1 {
 		return draftPoolPlan{}, fmt.Errorf("vllm: --draft-kv-pool under pipeline parallelism is not modelled: each stage " +
 			"plans its shared pool in the memory its own share of the drafter pool leaves " +
 			"(_private_pool_bytes over the projected groups, vllm/v1/core/kv_cache_planning.py:1584-1590@6cec31a2)")
 	}
-	placed, err := kv.PlaceDraftPool(groups)
+	shared := c
+	shared.KVLayers = nil
+	var draftRuns []KVLayerRun
+	for _, r := range c.KVLayers {
+		if isDraftPoolRun(r, in.dflash) {
+			draftRuns = append(draftRuns, r)
+		} else {
+			shared.KVLayers = append(shared.KVLayers, r)
+		}
+	}
+	sharedGroups, err := KVGroupsWith(shared.KVLayers, o)
+	if err != nil {
+		return draftPoolPlan{}, err
+	}
+	draftGroups, err := KVGroupsWith(draftRuns, o)
+	if err != nil {
+		return draftPoolPlan{}, err
+	}
+	placed, err := kv.PlaceDraftPool(append(sharedGroups, draftGroups...))
 	if err != nil {
 		return draftPoolPlan{}, fmt.Errorf("vllm: %w", err)
 	}
@@ -70,13 +92,6 @@ func draftPool(c Config, groups []kv.Group, in draftPoolInput) (draftPoolPlan, e
 	draftBlocks := kv.DraftPool{MaxNumSeqs: in.seqs, MaxConcurrentBatches: in.queue, MaxNumBatchedTokens: in.budget,
 		MaxInFlightTokens: in.queue * in.budget, MaxModelLen: in.maxLen, CacheFraction: frac}.NumBlocks(pool)
 
-	shared := c
-	shared.KVLayers = nil
-	for _, r := range c.KVLayers {
-		if !isDraftPoolRun(r, in.dflash) {
-			shared.KVLayers = append(shared.KVLayers, r)
-		}
-	}
 	switch {
 	case c.KVAvailableBytes > 0 && c.KVPageBytes > 0:
 	case c.KVPageBytes > 0:

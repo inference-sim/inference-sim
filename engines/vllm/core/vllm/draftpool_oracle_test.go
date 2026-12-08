@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/inference-sim/inference-sim/engines/vllm/core/kv"
 	"github.com/inference-sim/inference-sim/engines/vllm/internal/testgz"
 )
 
@@ -41,9 +42,10 @@ type vllmPlan struct {
 		PrivatePoolNumBlocks map[string]int `json:"private_pool_num_blocks"`
 		MaxConcurrentBatches int            `json:"max_concurrent_batches"`
 		Groups               []struct {
-			BlockSize int `json:"block_size"`
-			PoolID    int `json:"pool_id"`
-			Layers    int `json:"layers"`
+			BlockSize     int   `json:"block_size"`
+			PoolID        int   `json:"pool_id"`
+			Layers        int   `json:"layers"`
+			PageSizeBytes int64 `json:"page_size_bytes"`
 		} `json:"groups"`
 	} `json:"plan"`
 }
@@ -96,9 +98,31 @@ func checkDraftPlan(t *testing.T, sc draftPlanCase, want vllmPlan) (draft, share
 	if len(s.sched.KVGroups) != len(plan.Groups) {
 		t.Fatalf("%d KV cache groups, vLLM %d", len(s.sched.KVGroups), len(plan.Groups))
 	}
+	pages := draftPoolGroupPages(t, cfg.KVLayers, c.BlockSize, s.sched.KVGroups[len(s.sched.KVGroups)-1].DFlash)
+	if len(pages) != len(plan.Groups) {
+		t.Fatalf("%d group pages, vLLM %d groups", len(pages), len(plan.Groups))
+	}
 	for i, g := range plan.Groups {
-		if s.sched.KVGroups[i].PoolID != g.PoolID {
-			t.Errorf("group %d in pool %d, vLLM %d", i, s.sched.KVGroups[i].PoolID, g.PoolID)
+		got := s.sched.KVGroups[i]
+		if got.PoolID != g.PoolID {
+			t.Errorf("group %d in pool %d, vLLM %d", i, got.PoolID, g.PoolID)
+		}
+		// Each pool unifies its own groups' pages (_pop_draft_kv_pool_layers before
+		// get_kv_cache_groups_from_builder, kv_cache_planning.py:1853-1867@6cec31a2): the
+		// drafter's page does not widen the target's block size.
+		bs := got.BlockSize
+		if bs == 0 {
+			bs = c.BlockSize
+		}
+		if g.BlockSize != 0 && bs != g.BlockSize {
+			t.Errorf("group %d (pool %d) block_size %d, vLLM %d", i, g.PoolID, bs, g.BlockSize)
+		}
+		if pages[i].BlockTokens != bs {
+			t.Errorf("group %d page of %d tokens, the scheduler's group %d", i, pages[i].BlockTokens, bs)
+		}
+		if g.PageSizeBytes != 0 && g.Layers > 0 && pages[i].BytesPerBlock != g.PageSizeBytes*int64(g.Layers) {
+			t.Errorf("group %d (pool %d) %d bytes a block over its layers, vLLM %d layers of page %d",
+				i, g.PoolID, pages[i].BytesPerBlock, g.Layers, g.PageSizeBytes)
 		}
 	}
 	return s.sched.DraftPoolBlocks, s.sched.NumBlocks
@@ -194,6 +218,33 @@ func TestDraftKVPoolPlanAgainstVLLM(t *testing.T) {
 	if !found {
 		t.Fatalf("%s holds no %s case", rec, name)
 	}
+}
+
+// draftPoolGroupPages is the pages of the groups draftPool forms: the target's layers grouped
+// apart from the drafter's window, then the drafter's, each pool unified on its own.
+func draftPoolGroupPages(t *testing.T, runs []KVLayerRun, blockSize int, dflash kv.DFlashParams) []kv.GroupPage {
+	t.Helper()
+	var target, draft []KVLayerRun
+	for _, r := range runs {
+		if isDraftPoolRun(r, dflash) {
+			draft = append(draft, r)
+		} else {
+			target = append(target, r)
+		}
+	}
+	var out []kv.GroupPage
+	for _, rs := range [][]KVLayerRun{target, draft} {
+		layers, err := KVLayers(rs)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p, err := kv.GroupPages(layers, kv.GroupOptions{BlockSize: blockSize, DFlash: dflash}, blockSize)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, p...)
+	}
+	return out
 }
 
 func readJSONFile(t *testing.T, path string, v any) {
