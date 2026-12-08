@@ -45,7 +45,7 @@ import (
 
 // recipesCommit is the vLLM commit the recipes are read at, the engine's pin
 // (engines/vllm/fields.json "engine").
-const recipesCommit = "0fda86a35419"
+const recipesCommit = "3b3ffc977c2a"
 
 // expectedRefusals are the commands the engine refuses at the modelled commit, with the part of
 // the message that names why. The command is run in its plain arm and must fail with it, so the day

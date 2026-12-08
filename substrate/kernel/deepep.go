@@ -30,7 +30,7 @@ func (d *deepEPA2A) seconds(bytes float64) float64 {
 
 // secondsFor prices it for a step that replays a captured graph or not.
 //
-// DeepEP low-latency's legacy kernels are capturable, and vLLM v0.31.0 captures them in a
+// DeepEP low-latency's legacy kernels are capturable, and vLLM captures them in a
 // decode step's graph. The eager measurement (vLLM's prepare/finalize timed with CUDA events,
 // host issue included) overstates such a step: the graph-replayed kernels cost 37.5 us +
 // bytes/146 GB/s on H100 against the eager 108.1 us + bytes/109 GB/s (blis-registry
@@ -58,10 +58,11 @@ func (k *Kernel) deepEPBackend() string {
 }
 
 // deepEPVariant names the measured DeepEP family the resolved backend runs, or "" for a
-// backend that is not DeepEP. DeepEP v2 picks its path once, from enforce_eager, not per
-// step: use_cudagraph = not enforce_eager (vllm/model_executor/layers/fused_moe/
-// all2all_utils.py:286-298 at v0.31.0). The deployment states no enforce_eager, so a
-// resolved cudagraph mode of NONE is read as it.
+// backend that is not DeepEP. DeepEP v2 runs one path in every forward, whatever the graph
+// mode: non-expanded dispatch with no CPU sync (DeepEPV2PrepareAndFinalize, built at
+// vllm/model_executor/layers/fused_moe/all2all_utils.py:297-322@3b3ffc97; vLLM 7c1a90d091
+// removed the expanded path enforce_eager chose). That is the CUDA-graphs-on flags the
+// deepep_v2_graph coefficients measure.
 func (k *Kernel) deepEPVariant() string {
 	switch k.deepEPBackend() {
 	case "deepep_high_throughput":
@@ -69,9 +70,6 @@ func (k *Kernel) deepEPVariant() string {
 	case "deepep_low_latency":
 		return "deepep_low_latency"
 	case "deepep_v2":
-		if k.graphOther == graphModeEager && k.graphDecode == graphModeEager {
-			return "deepep_v2_eager"
-		}
 		return "deepep_v2_graph"
 	}
 	return ""
@@ -125,15 +123,9 @@ func (k *Kernel) liftDeepEP(c *resolve.Coefficients) {
 			k.deepEP.graphRate = c.ValueOr(gr, 0) * 1e6
 		}
 	}
-	if variant == "deepep_v2_eager" || variant == "deepep_v2_graph" {
-		k.assume("deepep_v2_mode", variant,
-			"DeepEP v2's path follows enforce_eager (all2all_utils.py:286-298), which the "+
-				"deployment cannot state; a resolved cudagraph_mode of NONE is read as it")
-	}
 }
 
-// deepEPBufferMB is VLLM_DEEPEP_BUFFER_SIZE_MB's default (vllm/envs.py:1990-1992 at
-// v0.31.0). The deployment cannot state the variable, so the default is priced.
+// deepEPBufferMB is VLLM_DEEPEP_BUFFER_SIZE_MB's default (vllm/envs.py:2219-2221@3b3ffc97). The deployment cannot state the variable, so the default is priced.
 const deepEPBufferMB = 1024
 
 // deepEPBufferBytes is the HBM one rank's DeepEP buffers hold. vLLM builds them while the
@@ -141,14 +133,14 @@ const deepEPBufferMB = 1024
 // maybe_make_prepare_finalize -> all2all_manager.get_handle), after the memory snapshot,
 // so determine_available_memory counts them in non_kv_cache_memory (vllm/utils/
 // mem_utils.py:300-321; vllm/v1/worker/gpu_worker.py:673-676): they come out of the KV
-// cache. Per backend, at v0.31.0 (vllm/distributed/device_communicators/all2all.py):
+// cache. Per backend, at 3b3ffc97 (vllm/distributed/device_communicators/all2all.py):
 //
-//	high_throughput  num_nvl_bytes = buffer MB (:224), plus the same again as RDMA bytes
-//	                 when the group spans nodes (:228-233)
-//	low_latency      num_nvl_bytes = buffer MB (:306) plus DeepEP's
+//	high_throughput  num_nvl_bytes = buffer MB (:264), plus the same again as RDMA bytes
+//	                 when the group spans nodes (:268-273)
+//	low_latency      num_nvl_bytes = buffer MB (:351) plus DeepEP's
 //	                 get_low_latency_rdma_size_hint(max_num_batched_tokens, hidden, ep, E)
-//	                 (:308-313; FusedMoEConfig.max_num_tokens is max_num_batched_tokens,
-//	                 fused_moe/layer.py:272,359)
+//	                 (:353-358; FusedMoEConfig.max_num_tokens is max_num_batched_tokens,
+//	                 fused_moe/layer.py:298,395@3b3ffc97)
 //	v2               ElasticBuffer.calculate_buffer_size(max_num_batched_tokens, hidden,
 //	                 top_k), DeepEP d4f41e4e93 csrc/elastic/buffer.hpp:622-655
 func (k *Kernel) deepEPBufferBytes(g *model.Graph) int64 {
@@ -238,12 +230,12 @@ func max64(a, b int64) int64 {
 }
 
 // refuseUnallocatableDeepEP refuses a deployment whose DeepEP buffers cannot be allocated
-// beside its weights. vLLM v0.31.0 allocates them while making the MoE kernels at weight
+// beside its weights. vLLM allocates them while making the MoE kernels at weight
 // loading (process_weights_after_loading -> maybe_make_prepare_finalize ->
 // all2all_manager.get_handle), so a buffer larger than what the weights leave of the part
 // fails there, before any KV budget is computed. The low-latency RDMA buffer is sized by
 // max_num_batched_tokens, the only token bound vLLM passes it (FusedMoEConfig.max_num_tokens,
-// vllm/model_executor/layers/fused_moe/layer.py:272,359; all2all_utils.py:244-246): for
+// vllm/model_executor/layers/fused_moe/layer.py:298,395@3b3ffc97; all2all_utils.py:272-278@3b3ffc97): for
 // DeepSeek-V4.1 about 16 MB per token, so 8,192 tokens ask for 122 GiB per rank.
 func (k *Kernel) refuseUnallocatableDeepEP() error {
 	buf := k.fixed.CommBuffers
@@ -253,8 +245,8 @@ func (k *Kernel) refuseUnallocatableDeepEP() error {
 	part := int64(k.chip.MemoryGiB * (1 << 30))
 	if need := k.fixed.Weights + buf + k.PreSnapshotBytes(); need > part {
 		return fmt.Errorf("%s at max_num_batched_tokens %d needs %.1f GiB of DeepEP buffers per "+
-			"rank beside %.1f GiB of weights, more than the part's %.0f GiB, so vLLM v0.31.0 "+
-			"fails allocating them at weight loading (all2all.py:288-327; DeepEP "+
+			"rank beside %.1f GiB of weights, more than the part's %.0f GiB, so vLLM "+
+			"fails allocating them at weight loading (all2all.py:329-374@3b3ffc97; DeepEP "+
 			"get_low_latency_rdma_size_hint); lower max_num_batched_tokens",
 			k.deepEPBackend(), k.batchedTokens,
 			float64(buf)/(1<<30), float64(k.fixed.Weights)/(1<<30), k.chip.MemoryGiB)

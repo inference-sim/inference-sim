@@ -170,7 +170,7 @@ func TestCapabilityExample_EngineIsSelectedByKind(t *testing.T) {
 	for _, tc := range []struct{ name, edit, want string }{
 		{"a stated version", `engine: {kind: vllm, version: "0.35.0+3b3ffc977c2a"}`, "field engine.version"},
 		{"unregistered kind", `engine: {kind: tensorrt-llm}`, "this build runs the kinds sglang, vllm"},
-		{"retired field", engine + "\nengine_version: \"0.33.0\"", "engine_version"},
+		{"retired field", engine + "\nengine_version: \"0.35.0\"", "engine_version"},
 	} {
 		stderr := capExampleFails(t, exampleVariant(t, "session-load-only.yaml", engine, tc.edit), args...)
 		if !strings.Contains(stderr, tc.want) {

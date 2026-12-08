@@ -253,8 +253,8 @@ func lookup(t []float64, i int) float64 {
 	return t[n-1] + (t[n-1]-t[n-2])*float64(i-n+1)
 }
 
-// budget is get_num_tokens' draft budget B for a batch (adaptive_verification.py:282-350@
-// 5df63a72): every scheduled (request, step) slot is scored by its survival, and B maximises
+// budget is get_num_tokens' draft budget B for a batch (adaptive_verification.py:407-477@
+// 3b3ffc97): every scheduled (request, step) slot is scored by its survival, and B maximises
 // (sampling requests + the top-B scores' sum) / (draft cost at the request count + verify cost
 // at the non-draft tokens + B). It also returns each request's scheduled drafts.
 func (a *adaptiveVerify) budget(k *Kernel, b kernel.Batch) (int, []int) {
@@ -292,7 +292,8 @@ func (a *adaptiveVerify) budget(k *Kernel, b kernel.Batch) (int, []int) {
 // admit spreads a budget over the requests as reallocate_drafts does: the globally best slots
 // win, and since every request here shares one survival curve, which never rises along the
 // steps, that is every drafting request's first step, then every one's second, in batch order
-// (_assign_draft_token_budget, adaptive_verification.py:46-72@5df63a72).
+// (assign_draft_token_budget, adaptive_verification.py:60-160@3b3ffc97, which hands out tied
+// slots in request order).
 func admit(budget int, drafts []int) []int {
 	out := make([]int, len(drafts))
 	for step := 0; budget > 0; step++ {
@@ -318,7 +319,7 @@ func (a *adaptiveVerify) verified(k *Kernel, b kernel.Batch) []int {
 }
 
 // trim is the batch the verifier runs: each request's non-draft tokens and its admitted drafts
-// (reallocate_drafts, adaptive_verification.py:392-447@5df63a72).
+// (reallocate_drafts, adaptive_verification.py:519-594@3b3ffc97).
 func (a *adaptiveVerify) trim(k *Kernel, b kernel.Batch) kernel.Batch {
 	v := a.verified(k, b)
 	out := b
@@ -331,7 +332,7 @@ func (a *adaptiveVerify) trim(k *Kernel, b kernel.Batch) kernel.Batch {
 
 // decodeGraphed is whether a step replays the decode graph. Under adaptive verification the
 // engine captures varlen decode graphs, which take any mix of 1 to decode_query_len tokens a
-// request (vllm/v1/worker/gpu/cudagraph_utils.py:297-313@5df63a72), so a trimmed decode batch
+// request (vllm/v1/worker/gpu/cudagraph_utils.py:312-329@3b3ffc97), so a trimmed decode batch
 // still replays one; otherwise only a uniform decode does.
 func (k *Kernel) decodeGraphed(b kernel.Batch) bool {
 	if len(b.Reqs) == 0 || b.UniformDecode(k.uniformDecodeWidth) {
