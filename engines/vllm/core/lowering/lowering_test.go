@@ -617,3 +617,40 @@ func tryLowerWithDraft(t *testing.T, at where, target, draft *model.Graph, s vll
 	t.Helper()
 	return tryLower(t, at, s, target, draft)
 }
+
+// DeepSeek V4.1 serves prefill context parallelism at the pin on its FlashMLA sparse layer (vLLM
+// fa75d3456d; vllm/models/deepseek_v41/nvidia/model.py:249-259,862-885@3b3ffc97); V4's backends do
+// not support it. (V4.1 on SM80 takes none, model.py:237-245@3b3ffc97, but the catalog graph has no
+// SM80 entry, so no deployment reaches that rule.)
+func TestDeepSeekV41PrefillContextParallelismIsThePins(t *testing.T) {
+	adaptive := true
+	for _, c := range []struct {
+		name string
+		at   where
+		set  vllmsettings.Settings
+		want string // empty: accepted
+	}{
+		{"V4.1 on B200", where{"deepseek-v4.1-flash", "b200", "tp: 4, pp: 1, dp: 1, pcp: 2"}, vllmsettings.Settings{}, ""},
+		{"V4.1 on H200", where{"deepseek-v4.1-flash", "h200", "tp: 4, pp: 1, dp: 1, pcp: 2"}, vllmsettings.Settings{}, ""},
+		{"V4.1 with DSpark", where{"deepseek-v4.1-flash", "b200", "tp: 4, pp: 1, dp: 1, pcp: 2"},
+			vllmsettings.Settings{Speculative: &vllmsettings.Speculative{Method: "dspark", NumSpecTokens: 5}}, ""},
+		{"V4.1 with mega attention", where{"deepseek-v4.1-flash", "b200", "tp: 4, pp: 1, dp: 1, pcp: 2"},
+			vllmsettings.Settings{AttentionBackend: "FLASHMLA_MEGA_ATTN_DSV41"}, "requires FlashMLA sparse attention"},
+		{"V4.1 with adaptive DSpark", where{"deepseek-v4.1-flash", "b200", "tp: 4, pp: 1, dp: 1, pcp: 2"},
+			vllmsettings.Settings{Speculative: &vllmsettings.Speculative{Method: "dspark", NumSpecTokens: 5, EnableAdaptiveVerification: adaptive}},
+			"fixed-length DSpark"},
+		{"V4.1 with micro-batching", where{"deepseek-v4.1-flash", "b200", "tp: 4, pp: 1, dp: 1, pcp: 2"},
+			vllmsettings.Settings{DBO: &vllmsettings.DBO{Enabled: true}}, "micro"},
+		{"V4", where{"deepseek-v4-pro", "b200", "tp: 4, pp: 1, dp: 1, pcp: 2"}, vllmsettings.Settings{}, "do not support PCP"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			_, err := tryLower(t, c.at, c.set)
+			switch {
+			case c.want == "" && err != nil:
+				t.Errorf("refused: %v", err)
+			case c.want != "" && (err == nil || !strings.Contains(err.Error(), c.want)):
+				t.Errorf("err %v, want a refusal naming %q", err, c.want)
+			}
+		})
+	}
+}
