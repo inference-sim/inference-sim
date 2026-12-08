@@ -96,8 +96,7 @@ func TestErgoOptInScenariosRunOnTheirBuild(t *testing.T) {
 			if err != nil {
 				t.Fatalf("%v\n%s", err, lastLines(stderr, 5))
 			}
-			if !strings.Contains(stdout, "vllm_build: "+build) && !strings.Contains(stdout, `"vllm_build": "`+build+`"`) &&
-				!strings.Contains(stdout, `vllm_build: `+build) {
+			if !strings.Contains(stdout, "vllm_build: "+build) && !strings.Contains(stdout, `"vllm_build": "`+build+`"`) {
 				t.Errorf("the Result does not record vllm_build %s", build)
 			}
 			if o := parseCapOut(t, stdout); o.num("completed_requests") <= 0 {
