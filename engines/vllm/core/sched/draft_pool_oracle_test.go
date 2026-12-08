@@ -42,6 +42,8 @@ func TestDraftKVPoolDifferentialAgainstVLLM(t *testing.T) {
 			var extra struct {
 				RequireOverlay string `json:"require_overlay"`
 				Config         struct {
+					// KVPlan is a planning-only case, which core/vllm TestDraftKVPoolPlanAgainstVLLM checks.
+					KVPlan      bool `json:"kv_plan"`
 					CacheConfig struct {
 						DraftKVPool              bool     `json:"draft_kv_pool"`
 						DraftKVPoolCacheFraction *float64 `json:"draft_kv_pool_cache_fraction"`
@@ -49,6 +51,9 @@ func TestDraftKVPoolDifferentialAgainstVLLM(t *testing.T) {
 				} `json:"config"`
 			}
 			readJSON(t, path, &extra)
+			if extra.Config.KVPlan {
+				t.Skip("a planning-only case: core/vllm TestDraftKVPoolPlanAgainstVLLM")
+			}
 			if extra.RequireOverlay != "72024" || !extra.Config.CacheConfig.DraftKVPool {
 				t.Fatalf("a scenario under overlay-72024 states require_overlay 72024 and cache_config.draft_kv_pool")
 			}
