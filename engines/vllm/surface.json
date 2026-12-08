@@ -4290,20 +4290,18 @@
    "category": "metric_family",
    "name": "vllm:kv_offload_tiering_deferred_release_chunks",
    "site": "vllm/v1/kv_offload/tiering/spec.py:281",
-   "manifest_class": "unavailable",
+   "manifest_class": "exact",
    "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2290",
-   "why": "a family added after v0.33.0; engines/vllm does not emit it"
+   "issue": "https://github.com/inference-sim/inference-sim/issues/2621"
   },
   {
    "id": "metric_family:vllm:kv_offload_tiering_deferred_release_hold_seconds",
    "category": "metric_family",
    "name": "vllm:kv_offload_tiering_deferred_release_hold_seconds",
    "site": "vllm/v1/kv_offload/tiering/spec.py:291",
-   "manifest_class": "unavailable",
+   "manifest_class": "derived",
    "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2290",
-   "why": "a family added after v0.33.0; engines/vllm does not emit it"
+   "issue": "https://github.com/inference-sim/inference-sim/issues/2621"
   },
   {
    "id": "metric_family:vllm:kv_offload_tiering_lookup_async_delay_seconds",
