@@ -200,7 +200,7 @@ by core/lowering's `TestAttentionBackendTableCoversTheCatalog`), crossed with ea
 the tensor-parallel widths, cache dtypes and stated block sizes the domain lists, and FLASHINFER, FLASH_ATTN,
 TRITON_ATTN or none. Each query runs under every setting of `fa3_available`, `fa4_available` and
 `trtllm_usable`; an answer that differs by one rests on the assumptions `ASSUMED` states per compute
-capability, with their evidence, and the row names them. The table is `core/lowering/attention_backends.json.gz`:
+capability, with their evidence, and the row names them. The table is `core/lowering/attention_backends.json.gz`: the domain, each distinct answer once, and one uint16 answer index per query in key order:
 
 ```sh
 go test ./engines/vllm/core/lowering -run TestAttentionBackendTableCoversTheCatalog -update-attention-domain
