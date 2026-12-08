@@ -10,7 +10,7 @@ import (
 	"strconv"
 )
 
-// The tier's own deadlines (p2p/manager.py:49-85@4ba787ec), in seconds.
+// The tier's own deadlines (p2p/manager.py:58, 64, 86, 93-94@3b3ffc97), in seconds.
 const (
 	p2pUnboundStoreTimeoutS = 60.0
 	p2pReapedIDRetentionS   = 60.0

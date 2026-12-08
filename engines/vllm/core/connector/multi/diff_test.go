@@ -1042,7 +1042,7 @@ func checkProvenance(t *testing.T, scenarioPath string, tr trace) {
 
 // TestMultiConnectorAgainstVLLM runs every MultiConnector scenario under
 // oracle/scenarios/multiconnector through core/sched with this package's wrapper over the NIXL
-// and offloading schedulers, and compares each step with the trace vLLM v0.32.0's own
+// and offloading schedulers, and compares each step with the trace vLLM 3b3ffc97's own
 // MultiConnector, NixlConnectorScheduler and OffloadingConnectorScheduler produced on its real
 // Scheduler (testdata/golden). The target is zero mismatches.
 func TestMultiConnectorAgainstVLLM(t *testing.T) {
@@ -1059,7 +1059,7 @@ func TestMultiConnectorAgainstVLLM(t *testing.T) {
 			readJSON(t, filepath.Join("testdata", "golden", name+".json"), &want)
 			checkProvenance(t, path, want)
 			if d := earliestDivergence(want, run(t, sc)); d != "" {
-				t.Fatalf("earliest divergence from vLLM v0.33.0: %s", d)
+				t.Fatalf("earliest divergence from vLLM 3b3ffc97: %s", d)
 			}
 		})
 	}
@@ -1088,7 +1088,7 @@ func TestMultiConnectorFuzzCorpusAgainstVLLM(t *testing.T) {
 		if d := earliestDivergence(want, run(t, sc)); d != "" {
 			mismatches++
 			if mismatches <= 20 {
-				t.Errorf("%s: earliest divergence from vLLM v0.33.0: %s", name, d)
+				t.Errorf("%s: earliest divergence from vLLM 3b3ffc97: %s", name, d)
 			}
 		}
 	}

@@ -43,7 +43,8 @@ type KVGroupName struct {
 
 // Namespace is what FileMapper.from_offloading_spec reads from the offloading config
 // (file_mapper.py:76-116), already resolved: whether the layout is parallelism-agnostic or
-// replicated is decided from the engine's KV layout (offloading/config.py:196-279@4ba787ec).
+// replicated is decided from the engine's KV layout and canonical_layout (offloading/config.py:
+// 187-272@3b3ffc97).
 type Namespace struct {
 	ModelName     string
 	TokensPerHash int
