@@ -40,7 +40,7 @@ func main() {
 		}
 		return b, err == nil, err
 	}
-	bad, err := ratchetcheck.Check(base, head)
+	bad, notes, err := ratchetcheck.Check(base, head)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "ratchetcheck:", err)
 		os.Exit(2)
@@ -49,6 +49,9 @@ func main() {
 		if _, ok, _ := base(f); !ok {
 			fmt.Printf("ratchetcheck: %s is not at the base: new file, it becomes the baseline\n", f)
 		}
+	}
+	for _, n := range notes {
+		fmt.Println("ratchetcheck: " + n)
 	}
 	if len(bad) > 0 {
 		for _, m := range bad {

@@ -24,8 +24,8 @@ SET = REPO / "coefficients" / "cost-model-attention.yaml"
 DATA = Path(os.environ.get(
     "AISIMULATE_DATA", "/tmp/aisim/python/aisimulate/src/aisimulate_core/systems/data"))
 
-# Chips with a trtllm-gen prefill kernel (SM100/SM103, vllm/utils/flashinfer.py:669-671 at
-# vLLM 5df63a72) and a vLLM 0.25.0 context-attention sweep.
+# Chips with a trtllm-gen prefill kernel (SM100/SM103, vllm/utils/flashinfer.py:906-907 at
+# vLLM 3b3ffc97) and a vLLM 0.25.0 context-attention sweep.
 LANE_CHIPS = {"b200", "b300", "gb200-nvl72", "gb300"}
 KV = ("bf16", "fp8")
 NAMES = tuple(f"attention_prefill_{k}_trtllm_gen_kv_{kv}" for k in ("floor", "work_scale") for kv in KV)

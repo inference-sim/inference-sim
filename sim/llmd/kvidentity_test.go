@@ -124,7 +124,7 @@ func TestKVEventBatch_RemovalNamesTheGroupOfTheStore(t *testing.T) {
 }
 
 // identityEngine is an engine whose stored blocks carry the adapter of the request that stored
-// them, as the vLLM engine's v0.33.0 engine publishes (requests run one at a time in the test, so the
+// them, as the vLLM engine publishes (requests run one at a time in the test, so the
 // request a step serves is the last one added).
 type identityEngine struct {
 	engine.Engine

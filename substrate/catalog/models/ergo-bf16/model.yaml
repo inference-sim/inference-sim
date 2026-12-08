@@ -1,0 +1,14 @@
+name: ergo-bf16
+# The Amazon Ergo Open Weight License is not on the allow-list (contracts/vocab/licence.go), so
+# only the config.json hash and the derived graph are committed (X12).
+source:
+  provider: huggingface
+  repo: Amazon-FMR/Ergo-bf16
+  revision: 173c7520f36aca27fd694aeb5835c42b1a182827
+  retrieved: 2026-12-07
+licence:
+  id: LicenseRef-amazon-ergo-open-weight-license
+  evidence: https://huggingface.co/Amazon-FMR/Ergo-bf16/raw/173c7520f36aca27fd694aeb5835c42b1a182827/LICENSE.md
+config:
+  sha256: f57d7aae41634f1348aa973799d6309adbf6a3073ea2999b1618c805c86c243b
+drafters: [ergo-dspark]

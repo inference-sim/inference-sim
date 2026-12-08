@@ -16,7 +16,7 @@ import (
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/model"
 
 	"github.com/inference-sim/inference-sim/engines/vllm/core/rulepack/pack"
-	"github.com/inference-sim/inference-sim/engines/vllm/core/rulepack/v0_33"
+	"github.com/inference-sim/inference-sim/engines/vllm/core/rulepack/v0_35"
 )
 
 const kvDir = "testdata/kvgroups"
@@ -62,15 +62,15 @@ func TestKVCacheGroupsMatchEngineGoldens(t *testing.T) {
 		align  int
 		k      int // speculative K for the ring; 0: the graph's stated ring
 	}{
-		{"synth-nostate", v0_33.Pack(), 64, 0, 0},
-		{"synth-state", v0_33.Pack(), 64, 0, 0},
-		{"synth-state", v0_33.Pack(), 64, 1024, 0},
-		{"deepseek-v4.1-example", v0_33.Pack(), 64, 0, 0},
-		{"deepseek-v4.1-example", v0_33.Pack(), 256, 0, 0},
-		{"deepseek-v4.1-example", v0_33.Pack(), 64, 0, 7},
+		{"synth-nostate", v0_35.Pack(), 64, 0, 0},
+		{"synth-state", v0_35.Pack(), 64, 0, 0},
+		{"synth-state", v0_35.Pack(), 64, 1024, 0},
+		{"deepseek-v4.1-example", v0_35.Pack(), 64, 0, 0},
+		{"deepseek-v4.1-example", v0_35.Pack(), 256, 0, 0},
+		{"deepseek-v4.1-example", v0_35.Pack(), 64, 0, 7},
 	} {
-		// The golden files are named for the pack's directory (v0_33), not for the release it
-		// describes, so moving the pin does not rename them.
+		// The golden files are named for the pack's directory when they were recorded (v0_33), not
+		// for the release it describes, so moving the pin or renaming the package does not rename them.
 		name := c.layers + ".v0_33.block" + strconv.Itoa(c.block) + ".align" + strconv.Itoa(c.align)
 		var k *int
 		if c.k > 0 {
@@ -141,7 +141,7 @@ func kv(name string, block, bytes int) enginefacts.KVCacheLayer {
 
 // One uniform type is one group, and the block is every layer's page.
 func TestKVCacheGroupsUniformType(t *testing.T) {
-	p := v0_33.Pack()
+	p := v0_35.Pack()
 	got, err := p.KVCacheGroups(enginefacts.KVCacheGroupsInput{
 		Layers:          []enginefacts.KVCacheLayer{kv("a", 0, 100), kv("b", 0, 300)},
 		EngineBlockSize: 16, BlockStrideAlignment: 1000})
@@ -168,17 +168,17 @@ func TestKVCacheGroupsRefuses(t *testing.T) {
 		in       enginefacts.KVCacheGroupsInput
 		errorHas string
 	}{
-		{"no layers", v0_33.Pack(), enginefacts.KVCacheGroupsInput{EngineBlockSize: 16}, "no owned caches"},
+		{"no layers", v0_35.Pack(), enginefacts.KVCacheGroupsInput{EngineBlockSize: 16}, "no owned caches"},
 		{"unmodeled release", &pack.Pack{Version: "9.9.9"},
 			enginefacts.KVCacheGroupsInput{Layers: []enginefacts.KVCacheLayer{kv("a", 0, 1)}, EngineBlockSize: 16}, "not transcribed"},
-		{"no block size", v0_33.Pack(),
+		{"no block size", v0_35.Pack(),
 			enginefacts.KVCacheGroupsInput{Layers: []enginefacts.KVCacheLayer{kv("a", 0, 1)}}, "no block size"},
-		{"duplicate layer", v0_33.Pack(),
+		{"duplicate layer", v0_35.Pack(),
 			enginefacts.KVCacheGroupsInput{Layers: []enginefacts.KVCacheLayer{kv("a", 0, 1), kv("a", 0, 1)}, EngineBlockSize: 16}, "stated twice"},
-		{"several types, one page", v0_33.Pack(),
+		{"several types, one page", v0_35.Pack(),
 			enginefacts.KVCacheGroupsInput{Layers: []enginefacts.KVCacheLayer{kv("a", 0, 100), window("w", 128)}, EngineBlockSize: 16},
 			"_get_kv_cache_groups_uniform_page_size"},
-		{"page of zero bytes", v0_33.Pack(),
+		{"page of zero bytes", v0_35.Pack(),
 			enginefacts.KVCacheGroupsInput{Layers: []enginefacts.KVCacheLayer{{Name: "z", Cache: model.Cache{Kind: model.CacheKV,
 				Owned: true, BytesPerEntry: 100, TokensPerEntry: 32}}}, EngineBlockSize: 16}, "page of 0 bytes"},
 	} {
@@ -194,7 +194,7 @@ func TestKVCacheGroupsRefuses(t *testing.T) {
 // Packing mixed pages costs bytes that per-layer pages miss: the shared block is the
 // widest group, so a group narrower than it pays padding in every block.
 func TestKVCacheGroupsPaddingIsCharged(t *testing.T) {
-	got, err := v0_33.Pack().KVCacheGroups(enginefacts.KVCacheGroupsInput{
+	got, err := v0_35.Pack().KVCacheGroups(enginefacts.KVCacheGroupsInput{
 		Layers: loadLayers(t, "deepseek-v4.1-example"), EngineBlockSize: 64, CacheDType: "fp8_ds_mla"})
 	if err != nil {
 		t.Fatal(err)
@@ -227,7 +227,7 @@ func TestExampleLayersAreTheGraphs(t *testing.T) {
 		gc, wc := got[i].Cache, want[i].Cache
 		// The page of an owned cache is the release's (CachePagingRules), which the graph does not state.
 		// The example states a block size for its window ring alone, and the alignment of every record.
-		if b, a, ok := v0_33.Pack().Paging(enginefacts.ArchDeepseekV41, 9, gc.Name); ok {
+		if b, a, ok := v0_35.Pack().Paging(enginefacts.ArchDeepseekV41, 9, gc.Name); ok {
 			if wc.BlockSize != 0 {
 				gc.BlockSize = b
 			}
@@ -242,7 +242,7 @@ func TestExampleLayersAreTheGraphs(t *testing.T) {
 }
 
 // The ring holds the drafts, the bonus token and the previous row, rounded up to a power
-// of two of at least 8 (compressor.py:147-149).
+// of two of at least 8 (deepseek_v41/compressor.py:252-254@3b3ffc97).
 func TestCompressorRingRows(t *testing.T) {
 	for k, want := range map[int]int{0: 8, 1: 8, 5: 8, 6: 8, 7: 16, 14: 16, 15: 32} {
 		if got := pack.CompressorRingRows(k); got != want {
@@ -252,19 +252,19 @@ func TestCompressorRingRows(t *testing.T) {
 }
 
 // A state cache is never padded by the engine, so a stated alignment on one is refused,
-// and v0.31.0 sizes its ring from the deployment's K when one is given.
+// and its ring is sized from the deployment's K when one is given.
 func TestKVCacheGroupsStateCache(t *testing.T) {
 	ring := func(align int) enginefacts.KVCacheLayer {
 		return enginefacts.KVCacheLayer{Name: "ring", Cache: model.Cache{Name: "ring", Kind: model.CacheState,
 			Owned: true, BytesPerEntry: 4096, Entries: 8, PageAlignment: align}}
 	}
 	in := enginefacts.KVCacheGroupsInput{Layers: []enginefacts.KVCacheLayer{kv("a", 0, 100), ring(576)}, EngineBlockSize: 16}
-	if _, err := v0_33.Pack().KVCacheGroups(in); err == nil || !strings.Contains(err.Error(), "never pads") {
+	if _, err := v0_35.Pack().KVCacheGroups(in); err == nil || !strings.Contains(err.Error(), "never pads") {
 		t.Errorf("an aligned state cache was accepted: %v", err)
 	}
 	k := 7
 	in = enginefacts.KVCacheGroupsInput{Layers: []enginefacts.KVCacheLayer{kv("a", 0, 100), ring(0)}, EngineBlockSize: 16, NumSpecTokens: &k}
-	got, err := v0_33.Pack().KVCacheGroups(in)
+	got, err := v0_35.Pack().KVCacheGroups(in)
 	if err != nil {
 		t.Fatal(err)
 	}

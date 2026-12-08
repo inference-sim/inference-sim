@@ -23,13 +23,13 @@
 //
 // Read-priority servers drain the read queue first, then fall back to the write
 // queue; write-priority servers do the reverse. A server idles only when BOTH
-// queues are empty. This mirrors DualQueueThreadPool._worker (thread_pool.py:165)
+// queues are empty. This mirrors DualQueueThreadPool._worker (thread_pool.py:165@3b3ffc97)
 // where each thread pops from its primary queue if non-empty, else the secondary.
 //
 // # Jobs, not blocks (BC-S5)
 //
 // One TransferJob is one unit of service covering many blocks, matching vLLM's
-// enqueue_store(job_id, 1, [task]) (fs/manager.py:229): a single batched pool
+// enqueue_store(job_id, 1, [task]) (tiering/fs/manager.py:229@3b3ffc97): a single batched pool
 // task carries the whole block set. Bytes is the total payload; the station
 // never splits a job. Modeling one event per block would be both slower and less
 // faithful.

@@ -19,47 +19,13 @@ import (
 // and fails if it differs (ci.yml, oracle-tier2), so these tests compare the port with the release
 // and not with a copy of it.
 type oracleFile struct {
-	Commit    string   `json:"commit"`
-	Breakable []string `json:"breakable"`
-	Capture   []struct {
-		Case struct {
-			Name           string `json:"name"`
-			Mode           string `json:"mode"`
-			GraphMode      string `json:"graph_mode"`
-			MaxNumSeqs     int    `json:"max_num_seqs"`
-			MaxBatched     int    `json:"max_num_batched_tokens"`
-			SpecTokens     int    `json:"spec_tokens"`
-			Blackwell      bool   `json:"blackwell"`
-			EnforceEager   bool   `json:"enforce_eager"`
-			MaxCapture     *int   `json:"max_capture"`
-			Sizes          []int  `json:"sizes"`
-			PerformanceMod string `json:"performance_mode"`
-			Varlen         bool   `json:"varlen"`
-			KDA            bool   `json:"kda"`
-		} `json:"case"`
-		Resolved struct {
-			Max   int     `json:"max"`
-			Sizes []int   `json:"sizes"`
-			Error *string `json:"error"`
-		} `json:"resolved"`
-		Dispatch []struct {
-			Reqs    int  `json:"reqs"`
-			Tokens  int  `json:"tokens"`
-			Uniform *int `json:"uniform"`
-			Got     struct {
-				Mode        string `json:"mode"`
-				Tokens      int    `json:"tokens"`
-				Reqs        *int   `json:"reqs"`
-				Uniform     *int   `json:"uniform"`
-				MaxQueryLen *int   `json:"max_query_len"`
-			} `json:"got"`
-		} `json:"dispatch"`
-	} `json:"capture"`
+	Commit    string        `json:"commit"`
+	Breakable []string      `json:"breakable"`
+	Capture   []captureCase `json:"capture"`
 	DecodeLen []struct {
-		Spec *int `json:"spec"`
-		Par  bool `json:"parallel_drafting"`
-		V2   bool `json:"v2"`
-		Got  int  `json:"got"`
+		Spec       *int   `json:"spec"`
+		Speculator string `json:"speculator"`
+		Got        int    `json:"got"`
 	} `json:"max_decode_query_len"`
 	DPSync []struct {
 		Case struct {
@@ -187,6 +153,58 @@ func loadOracle(t *testing.T) oracleFile {
 	return o
 }
 
+// captureInput is the CaptureInput of an oracle case.
+func captureInput(t *testing.T, c captureCase) CaptureInput {
+	t.Helper()
+	mode, err := ParseGraphMode(c.Case.Mode)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return CaptureInput{Mode: mode, EnforceEager: c.Case.EnforceEager,
+		MaxCaptureSize: c.Case.MaxCapture, Sizes: c.Case.Sizes, MaxNumSeqs: c.Case.MaxNumSeqs,
+		MaxNumBatchedTokens: c.Case.MaxBatched, SpecTokens: c.Case.SpecTokens, Blackwell: c.Case.Blackwell,
+		AdaptiveVerification: c.Case.Varlen, Interactivity: c.Case.PerformanceMod == "interactivity"}
+}
+
+type captureCase = struct {
+	Case struct {
+		Name           string `json:"name"`
+		Mode           string `json:"mode"`
+		GraphMode      string `json:"graph_mode"`
+		MaxNumSeqs     int    `json:"max_num_seqs"`
+		MaxBatched     int    `json:"max_num_batched_tokens"`
+		SpecTokens     int    `json:"spec_tokens"`
+		Blackwell      bool   `json:"blackwell"`
+		EnforceEager   bool   `json:"enforce_eager"`
+		MaxCapture     *int   `json:"max_capture"`
+		Sizes          []int  `json:"sizes"`
+		PerformanceMod string `json:"performance_mode"`
+		Varlen         bool   `json:"varlen"`
+		KDA            bool   `json:"kda"`
+	} `json:"case"`
+	Resolved struct {
+		Max                int     `json:"max"`
+		Sizes              []int   `json:"sizes"`
+		PrefillSizes       []int   `json:"prefill_sizes"`
+		DecodeRequestSizes []int   `json:"decode_request_sizes"`
+		MaxDecodeTokens    *int    `json:"max_decode_tokens"`
+		Mode               string  `json:"mode"`
+		Error              *string `json:"error"`
+	} `json:"resolved"`
+	Dispatch []struct {
+		Reqs    int  `json:"reqs"`
+		Tokens  int  `json:"tokens"`
+		Uniform *int `json:"uniform"`
+		Got     struct {
+			Mode        string `json:"mode"`
+			Tokens      int    `json:"tokens"`
+			Reqs        *int   `json:"reqs"`
+			Uniform     *int   `json:"uniform"`
+			MaxQueryLen *int   `json:"max_query_len"`
+		} `json:"got"`
+	} `json:"dispatch"`
+}
+
 func TestCaptureSizesAreVLLMs(t *testing.T) {
 	o := loadOracle(t)
 	if len(o.Capture) == 0 {
@@ -194,14 +212,7 @@ func TestCaptureSizesAreVLLMs(t *testing.T) {
 	}
 	for _, c := range o.Capture {
 		t.Run(c.Case.Name, func(t *testing.T) {
-			mode, err := ParseGraphMode(c.Case.Mode)
-			if err != nil {
-				t.Fatal(err)
-			}
-			got, err := CaptureSizes(CaptureInput{Mode: mode, EnforceEager: c.Case.EnforceEager,
-				MaxCaptureSize: c.Case.MaxCapture, Sizes: c.Case.Sizes, MaxNumSeqs: c.Case.MaxNumSeqs,
-				MaxNumBatchedTokens: c.Case.MaxBatched, SpecTokens: c.Case.SpecTokens, Blackwell: c.Case.Blackwell,
-				Interactivity: c.Case.PerformanceMod == "interactivity"})
+			got, err := CaptureSizes(captureInput(t, c))
 			if (err != nil) != (c.Resolved.Error != nil) {
 				t.Fatalf("error %v; vLLM's %v", err, show2(c.Resolved.Error))
 			}
@@ -210,6 +221,26 @@ func TestCaptureSizesAreVLLMs(t *testing.T) {
 			}
 			if got.Max != c.Resolved.Max || !slices.Equal(got.Sizes, c.Resolved.Sizes) {
 				t.Errorf("max %d sizes %v; vLLM resolves max %d sizes %v", got.Max, got.Sizes, c.Resolved.Max, c.Resolved.Sizes)
+			}
+			if c.Resolved.Mode == "" {
+				// Captures nothing (enforce_eager or mode NONE): vLLM records no split.
+				return
+			}
+			if got.Mode.String() != c.Resolved.Mode {
+				t.Errorf("mode %v; vLLM's %s", got.Mode, c.Resolved.Mode)
+			}
+			if !slices.Equal(got.PrefillSizes, c.Resolved.PrefillSizes) {
+				t.Errorf("prefill sizes %v; vLLM's %v", got.PrefillSizes, c.Resolved.PrefillSizes)
+			}
+			if !slices.Equal(got.DecodeRequestSizes, c.Resolved.DecodeRequestSizes) {
+				t.Errorf("decode request sizes %v; vLLM's %v", got.DecodeRequestSizes, c.Resolved.DecodeRequestSizes)
+			}
+			want := 0
+			if c.Resolved.MaxDecodeTokens != nil {
+				want = *c.Resolved.MaxDecodeTokens
+			}
+			if got.MaxDecodeTokens != want {
+				t.Errorf("max decode tokens %d; vLLM's %v", got.MaxDecodeTokens, show(c.Resolved.MaxDecodeTokens))
 			}
 		})
 	}
@@ -226,8 +257,14 @@ func TestDispatchIsVLLMs(t *testing.T) {
 		t.Run(c.Case.Name, func(t *testing.T) {
 			gm, _ := ParseGraphMode(c.Case.GraphMode)
 			dql := 1 + c.Case.SpecTokens
-			m, err := NewGraphManager(ManagerInput{Mode: gm, Capture: Capture{Max: c.Resolved.Max, Sizes: c.Resolved.Sizes},
-				MaxNumReqs: c.Case.MaxNumSeqs, DecodeQueryLen: dql, VarlenDecode: c.Case.Varlen, UseKDARecoverSSM: c.Case.KDA})
+			// The manager is built on the port's own capture, which TestCaptureSizesAreVLLMs holds
+			// to vLLM's; the oracle runs the manager with max_model_len 1 << 20.
+			capture, err := CaptureSizes(captureInput(t, c))
+			if err != nil {
+				t.Fatal(err)
+			}
+			m, err := NewGraphManager(ManagerInput{Mode: gm, Capture: capture,
+				MaxNumReqs: c.Case.MaxNumSeqs, DecodeQueryLen: dql, MaxModelLen: 1 << 20, VarlenDecode: c.Case.Varlen})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -272,12 +309,19 @@ func show(p *int) any {
 
 func TestMaxDecodeQueryLenIsVLLMs(t *testing.T) {
 	o := loadOracle(t)
-	if len(o.DecodeLen) < 20 {
+	if len(o.DecodeLen) < 10 {
 		t.Fatalf("only %d decode-length cases in the oracle file", len(o.DecodeLen))
 	}
+	// The oracle runs each speculator config's own max_num_new_slots_for_drafting: the base
+	// SpeculatorConfig's ("default") and the standalone autoregressive draft model's.
+	method := map[string]string{"default": "eagle", "standalone_ar": "draft_model"}
 	for _, c := range o.DecodeLen {
-		if got := MaxDecodeQueryLen(c.Spec, c.Par, c.V2); got != c.Got {
-			t.Errorf("spec %v parallel_drafting %v v2 %v: %d; vLLM %d", show(c.Spec), c.Par, c.V2, got, c.Got)
+		m, ok := method[c.Speculator]
+		if !ok {
+			t.Fatalf("speculator %q is not one the port knows", c.Speculator)
+		}
+		if got := MaxDecodeQueryLen(c.Spec, DraftingSlots(m)); got != c.Got {
+			t.Errorf("spec %v speculator %s: %d; vLLM %d", show(c.Spec), c.Speculator, got, c.Got)
 		}
 	}
 }
@@ -345,7 +389,7 @@ func TestSyncDPIsVLLMs(t *testing.T) {
 			gm, _ := ParseGraphMode(c.Case.Mode)
 			dql := 1 + c.Case.SpecTokens
 			cap, err := CaptureSizes(CaptureInput{Mode: gm, MaxNumSeqs: c.Case.Seqs, MaxNumBatchedTokens: c.Case.MNBT,
-				SpecTokens: c.Case.SpecTokens})
+				SpecTokens: c.Case.SpecTokens, AdaptiveVerification: c.Case.Varlen})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -356,8 +400,9 @@ func TestSyncDPIsVLLMs(t *testing.T) {
 			}
 			var ranks []RankBatch
 			for _, k := range c.Case.Ranks {
+				// vLLM stated a query bound exactly when the batch was decode_graph_eligible.
 				r := RankBatch{Reqs: k.Reqs, Tokens: k.Tokens, HasPrefill: k.MQL == nil && k.Tokens > 0,
-					DecodeEligible: k.Unif != nil}
+					DecodeEligible: k.MQL != nil || k.Tokens == 0}
 				if k.MQL != nil {
 					r.MaxQueryLen = *k.MQL
 				} else {
@@ -577,14 +622,14 @@ func TestTheDrafterIsAsWideAsTheAgreement(t *testing.T) {
 // 1+K tokens is a decode and a chunk of K+2 launches the prefill kernels.
 func TestADecodeIsAsWideAsAVerify(t *testing.T) {
 	k := 5
-	if got := MaxDecodeQueryLen(&k, false, true); got != 6 {
+	if got := MaxDecodeQueryLen(&k, DraftingSlots("eagle")); got != 6 {
 		t.Errorf("K=5: %d", got)
 	}
-	if got := MaxDecodeQueryLen(nil, false, true); got != 1 {
+	if got := MaxDecodeQueryLen(nil, 0); got != 1 {
 		t.Errorf("no speculation: %d; the cost model's constant 8 is not vLLM's threshold", got)
 	}
-	if got := MaxDecodeQueryLen(&k, true, false); got != 11 {
-		t.Errorf("V1 runner with a parallel drafter: %d, want 1+K+K", got)
+	if got := MaxDecodeQueryLen(&k, DraftingSlots("draft_model")); got != 7 {
+		t.Errorf("the standalone draft model: %d, want 1+K+1", got)
 	}
 }
 
@@ -671,7 +716,8 @@ func TestASharedTableCountsOncePerNode(t *testing.T) {
 	if !tab.Shared || tab.Where != plan.ResidentHost {
 		t.Errorf("a shared table is a host figure that counts once: %+v", tab)
 	}
-	// Without cpu_offload vLLM allocates the table on the GPU (engram.py:1045-1052), and a table
+	// Without cpu_offload vLLM allocates the table on the GPU
+	// (deepseek_v41/common/engram.py:1159-1170@3b3ffc97), and a table
 	// there cannot be shared between replicas.
 	gpu, err := EngramTable("engram", heads, dim, block, 4, 0, false, false)
 	if err != nil {
@@ -776,9 +822,10 @@ func TestDCPDefaultsAreVLLMs(t *testing.T) {
 	if len(o2.DCPPreferences) == 0 {
 		t.Fatal("the oracle lists no model that states a DCP preference")
 	}
-	stock := DCPModelPreference("an architecture that states none")
+	// The oracle reads the literal arguments of each hook, at pcp 1 (it does not run the hook's guard).
+	stock := DCPModelPreference("an architecture that states none", 1)
 	for arch, want := range o2.DCPPreferences {
-		got := DCPModelPreference(arch)
+		got := DCPModelPreference(arch, 1)
 		if got.Backend != want.Backend || got.QReplicate != want.QReplicate {
 			t.Errorf("%s: preference %+v; vLLM's hook passes %s, %v", arch, got, want.Backend, want.QReplicate)
 		}
@@ -787,11 +834,54 @@ func TestDCPDefaultsAreVLLMs(t *testing.T) {
 		}
 	}
 	for _, arch := range []string{"LlamaForCausalLM", "DeepseekV32ForCausalLM", ""} {
-		if _, stated := o2.DCPPreferences[arch]; !stated && DCPModelPreference(arch) != stock {
-			t.Errorf("%s states no preference in vLLM but resolves to %+v, not the stock %+v", arch, DCPModelPreference(arch), stock)
+		if _, stated := o2.DCPPreferences[arch]; !stated && DCPModelPreference(arch, 1) != stock {
+			t.Errorf("%s states no preference in vLLM but resolves to %+v, not the stock %+v", arch, DCPModelPreference(arch, 1), stock)
 		}
+	}
+	// Mistral Large 4 keeps the stock preference beside prefill context parallelism.
+	if got := DCPModelPreference("MistralLarge4ForCausalLM", 2); got != stock {
+		t.Errorf("MistralLarge4ForCausalLM at pcp 2: %+v; its hook passes nothing then", got)
 	}
 	if _, err := DCPResolve("nccl", nil, DCP{Backend: "ag_rs"}); err == nil {
 		t.Error("a backend vLLM does not name was accepted")
+	}
+}
+
+// A batch whose prefilling requests each run as a one-token extension over existing context is
+// decode_graph_eligible and keeps its query-length bound, so a varlen decode graph serves it; a
+// batch with a real prefill drops the bound (max_query_len = None unless decode_graph_eligible,
+// vllm/v1/worker/gpu/model_runner.py:1914-1916@3b3ffc97; eligibility :1460-1471@3b3ffc97).
+func TestAPrefillRunAsDecodeKeepsTheQueryBound(t *testing.T) {
+	const spec = 3
+	cap, err := CaptureSizes(CaptureInput{Mode: GraphFullAndPiecewise, MaxNumSeqs: 64, MaxNumBatchedTokens: 8192,
+		SpecTokens: spec, AdaptiveVerification: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := NewGraphManager(ManagerInput{Mode: GraphFullAndPiecewise, Capture: cap, MaxNumReqs: 64,
+		DecodeQueryLen: 1 + spec, VarlenDecode: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Three requests, one of them a prefill's last prompt token with placeholder drafts: 4+4+2 tokens.
+	asDecode := RankBatch{Reqs: 3, Tokens: 10, MaxQueryLen: 1 + spec, HasPrefill: true, DecodeEligible: true}
+	prefill := asDecode
+	prefill.DecodeEligible = false
+	if b := asDecode.queryBound(); b == nil || *b != 1+spec {
+		t.Errorf("a prefill run as decode dispatches with bound %v, want %d", b, 1+spec)
+	}
+	if b := prefill.queryBound(); b != nil {
+		t.Errorf("a real prefill dispatches with bound %d, want none", *b)
+	}
+	got, _, err := SyncDP(m, []RankBatch{asDecode})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := m.Dispatch(3, 10, nil, ptr(1+spec))
+	if want.MaxQueryLen == nil {
+		t.Fatalf("no varlen graph serves the batch (%+v); the case does not reach the bound", want)
+	}
+	if got[0].Mode != want.Mode || got[0].Tokens != want.Tokens {
+		t.Errorf("launch %+v, want the varlen graph %+v", got[0], want)
 	}
 }

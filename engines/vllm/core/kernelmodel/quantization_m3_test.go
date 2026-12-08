@@ -20,7 +20,7 @@ import (
 )
 
 // m3Oracle is a MiniMax-M3 entry of core/quantization/resolved.json: what vLLM's own ModelConfig
-// (vllm/config/model.py:1370-1449@5df63a72) resolves `quantization` to on the catalog checkpoint, for
+// (ModelConfig._verify_quantization, vllm/config/model.py:1475-1633@3b3ffc97) resolves `quantization` to on the catalog checkpoint, for
 // every method name vLLM lists, or the text it refuses with.
 type m3Oracle struct {
 	ConfigSHA256 string `json:"config_sha256"`

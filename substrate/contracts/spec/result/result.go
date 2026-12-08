@@ -237,7 +237,7 @@ type FigureInterval struct {
 type Engine struct {
 	// Kind names the engine, for example "vllm".
 	Kind string `yaml:"kind"`
-	// Version is the upstream release the commit belongs to, for example "0.33.0".
+	// Version is the upstream release the commit belongs to, for example "0.35.0".
 	Version string `yaml:"version"`
 	// Commit is the full upstream commit the engine models.
 	Commit string `yaml:"commit"`

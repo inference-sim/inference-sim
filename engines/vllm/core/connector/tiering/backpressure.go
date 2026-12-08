@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright contributors to the vLLM project
-// Derived from vllm/v1/kv_offload/tiering/backpressure.py at vLLM v0.34.0+0fda86a35419 (0fda86a35419c9c70dbfada224c838c10fbb62ad).
+// Derived from vllm/v1/kv_offload/tiering/backpressure.py at vLLM v0.35.0+3b3ffc977c2a (3b3ffc977c2acdaebfd3b02ac61ad88584266408).
 // Also derived from vllm/v1/kv_offload/tiering/factory.py at the same commit.
 
 package tiering
@@ -10,12 +10,14 @@ import (
 	"math"
 	"sort"
 	"strings"
+
+	"github.com/inference-sim/inference-sim/engines/vllm/internal/upstream"
 )
 
 // BackpressureIssue tracks the tiered-offload decision clocks on virtual time.
 const BackpressureIssue = "https://github.com/inference-sim/inference-sim/issues/2484"
 
-// Policy of a detector: BackpressurePolicy (backpressure.py:9-24).
+// Policy of a detector: BackpressurePolicy (backpressure.py:9-24@3b3ffc97).
 type bpPolicy interface {
 	shouldStore(d *EMADetector) bool
 	onStoreSkipped(numBlocks int)
@@ -72,7 +74,7 @@ func (p *throttledDrop) shouldStore(d *EMADetector) bool {
 
 func (p *throttledDrop) reset() { p.dropAccounting.reset(); p.acc = 0 }
 
-// EMADetector is EMABackpressureDetector (backpressure.py:189-451): an EMA of store latency
+// EMADetector is EMABackpressureDetector (backpressure.py:189-451@3b3ffc97): an EMA of store latency
 // in seconds per MiB, with warmup, idle decay, a cooldown after pressure clears, and a
 // failure streak that puts a storage tier under pressure. Its clock is the virtual time
 // (time.monotonic() on the simulator's clock), the same clock that stamps a job's submit time.
@@ -233,10 +235,10 @@ func (d *EMADetector) ConsecutiveFailures() int { return d.consecFailures }
 // last call.
 func (d *EMADetector) PopStoresDropped() (stores, blocks int) { return d.policy.popStoresDropped() }
 
-// NewBackpressure is the factory's detector for one tier (factory.py:73-90, with the merge of
-// tiering/spec.py:329-351 already applied to cfg): backpressure_cls and policy_cls by short
+// NewBackpressure is the factory's detector for one tier (tiering/factory.py:73-90@3b3ffc97, with the merge of
+// tiering/spec.py:391-413@3b3ffc97 already applied to cfg): backpressure_cls and policy_cls by short
 // name, EMABackpressureDetector.default_config's water marks for the tier type and locality
-// (backpressure.py:259-273) under the stated keys, and the constructor's checks (:275-323).
+// (backpressure.py:259-273@3b3ffc97) under the stated keys, and the constructor's checks (:275-323).
 // clock is the virtual time. A dotted class name loads code vLLM does not ship and is refused
 // before this, as code_not_visible.
 func NewBackpressure(cfg map[string]any, tierType, locality string, clock func() float64) (*EMADetector, error) {
@@ -251,7 +253,8 @@ func NewBackpressure(cfg map[string]any, tierType, locality string, clock func()
 	}
 	if cls != "EMABackpressureDetector" {
 		// BackpressureDetector is abstract; any other short name is not a detector class.
-		return nil, fmt.Errorf("tiering: backpressure_cls %q is not a detector vLLM v0.33.0 ships; EMABackpressureDetector is (%s)", cls, BackpressureIssue)
+		// The detectors and policies vLLM ships: vllm/v1/kv_offload/tiering/backpressure.py:55-62, 189@3b3ffc97.
+		return nil, fmt.Errorf("tiering: backpressure_cls %q is not a detector vLLM %s ships; EMABackpressureDetector is (%s)", cls, upstream.Version, BackpressureIssue)
 	}
 	var policy bpPolicy = &throttledDrop{ramp: 2}
 	if p, ok := c["policy_cls"]; ok {
@@ -263,7 +266,7 @@ func NewBackpressure(cfg map[string]any, tierType, locality string, clock func()
 			policy = &dropStore{}
 		default:
 			// BackpressurePolicy and DropAccountingPolicy are abstract and cannot be built.
-			return nil, fmt.Errorf("tiering: policy_cls %v is not a policy vLLM v0.33.0 can build; DropStorePolicy and ThrottledDropPolicy are (%s)", p, BackpressureIssue)
+			return nil, fmt.Errorf("tiering: policy_cls %v is not a policy vLLM %s can build; DropStorePolicy and ThrottledDropPolicy are (%s)", p, upstream.Version, BackpressureIssue)
 		}
 	}
 	remote := strings.EqualFold(locality, "REMOTE")

@@ -18,10 +18,14 @@ import (
 // the resolved all-reduce choice, which the engine derives and EngineArgs has no field for; the
 // rules packs read it, and it is the one setting of the block with no vLLM name.
 var notVLLMNames = map[string]string{
-	"env":               "a container of environment variables, named as vLLM reads them",
-	"allreduce_backend": "the resolved choice; EngineArgs has no such field",
-	"mamba_cache_mode":  "removed from vllm/config/cache.py by vllm-project/vllm#63830 (absent at 0fda86a3); the key stays so a stated value is refused naming the release (rule mamba-cache-mode-matches-model)",
-	"enable_scale_out":  "a front-end argument of vllm serve (BaseFrontendArgs, entrypoints/common/cli_args.py:216@4ba787ec), not an EngineArgs field",
+	"env":                     "a container of environment variables, named as vLLM reads them",
+	"allreduce_backend":       "the resolved choice; EngineArgs has no such field",
+	"mamba_cache_mode":        "removed from vllm/config/cache.py by vllm-project/vllm#63830 (absent at 3b3ffc97); the key stays so a stated value is refused naming the release (rule mamba-cache-mode-matches-model)",
+	"disable_cascade_attn":    "removed from EngineArgs and ModelConfig by vllm-project/vllm#68789 (6875771693, absent at 3b3ffc97); the key stays so a stated value is refused naming the release (rule disable-cascade-attn-removed)",
+	"enable_scale_out":        "a front-end argument of vllm serve (BaseFrontendArgs, entrypoints/common/cli_args.py:218@3b3ffc97), not an EngineArgs field",
+	"enable_auto_tool_choice": "an API-server flag of FrontendArgs (vllm/entrypoints/common/cli_args.py:124@3b3ffc97), not EngineArgs",
+	"tool_call_parser":        "an API-server flag of FrontendArgs (vllm/entrypoints/common/cli_args.py:131@3b3ffc97), not EngineArgs",
+	"tool_strict_level":       "an API-server flag of FrontendArgs (vllm/entrypoints/common/cli_args.py:139@3b3ffc97), not EngineArgs",
 }
 
 // testdata/vllm_names.json is oracle/run_engineargs.py --key-names run at the pinned vLLM over
@@ -234,7 +238,7 @@ func TestEveryBlockKeyIsAFieldsJSONName(t *testing.T) {
 	}
 	for g, leaves := range nested {
 		for _, l := range leaves {
-			if !listed[g+"."+l] {
+			if !listed[g+"."+l] && !listsLeafOf(listed, g+"."+l) {
 				t.Errorf("%s.%s: a block key that fields.json does not list", g, l)
 			}
 		}
@@ -242,4 +246,15 @@ func TestEveryBlockKeyIsAFieldsJSONName(t *testing.T) {
 	if !contains(nested["engram_config"], "use_thp") {
 		t.Error("engram_config's leaves are not among the keys asked of vLLM")
 	}
+}
+
+// listsLeafOf reports whether fields.json lists a leaf of the config object at path, as it lists
+// quantization_config.moe.weight for the QuantSpec quantization_config.moe.
+func listsLeafOf(listed map[string]bool, path string) bool {
+	for k := range listed {
+		if strings.HasPrefix(k, path+".") {
+			return true
+		}
+	}
+	return false
 }

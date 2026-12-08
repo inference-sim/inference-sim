@@ -32,7 +32,7 @@
    "key": "s1"
   },
   {
-   "m": "has_pending_work"
+   "m": "on_step_end"
   },
   {
    "m": "on_schedule_end",
@@ -42,18 +42,16 @@
    ]
   },
   {
-   "m": "complete_store",
-   "ctx": "a",
-   "keys": [
-    "s1"
-   ],
-   "success": true
-  },
-  {
-   "m": "prepare_load",
-   "ctx": "a",
-   "keys": [
-    "s1"
+   "m": "on_step_end",
+   "transfers": [
+    {
+     "ctx": "a",
+     "keys": [
+      "s1"
+     ],
+     "trigger": "ON_COMPUTE",
+     "success": true
+    }
    ]
   },
   {
@@ -64,24 +62,41 @@
    ]
   },
   {
-   "m": "complete_load",
+   "m": "prepare_load",
    "ctx": "a",
    "keys": [
     "s1"
    ]
   },
   {
-   "m": "complete_load",
-   "ctx": "a",
-   "keys": [
-    "s1"
+   "m": "on_step_end",
+   "transfers": [
+    {
+     "ctx": "a",
+     "keys": [
+      "s1"
+     ],
+     "trigger": null
+    }
    ]
   },
   {
-   "m": "take_events"
+   "m": "on_step_end",
+   "transfers": [
+    {
+     "ctx": "a",
+     "keys": [
+      "s1"
+     ],
+     "trigger": null
+    }
+   ]
   },
   {
-   "m": "get_stats"
+   "m": "on_step_end"
+  },
+  {
+   "m": "on_step_end"
   }
  ]
 }

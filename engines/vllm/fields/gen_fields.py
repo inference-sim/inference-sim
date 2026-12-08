@@ -27,7 +27,7 @@ Name spaces. A configuration field is named as `vllm serve` accepts it, in snake
     declared init=False, or typed SkipValidation[...] (set by vLLM's own code, not by a user),
     is not a setting and gets no entry.
 An environment variable is named as it is read. The list holds every key of vllm/envs.py's
-environment_variables and every variable vLLM v0.32.0 reads by a literal name (READ RULE below).
+environment_variables and every variable the vLLM source reads by a literal name (READ RULE below).
 status.json's "extra_env" adds a variable a reviewer decides belongs in the list although no
 literal read names it.
 
@@ -616,7 +616,7 @@ def rs_call_args(text, open_paren):
 
 def rs_parameter_reads(text, rel, consts, m):
     """A read through a &str parameter of the enclosing function, fn env_limit(name: &str, ...) {
-    std::env::var(name) } (rust/src/text/src/lower/token_ids.rs:63-65@4ba787ec): each call of the
+    std::env::var(name) } (rust/src/text/src/lower/token_ids.rs:87-89@3b3ffc97): each call of the
     function in the same file passes the name, a literal or a const &str, and is a read sited at
     that call. None when the identifier is not such a parameter; a call passing anything else, or
     a function no call in the file reaches, stops the generator."""

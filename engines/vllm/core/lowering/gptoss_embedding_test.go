@@ -11,7 +11,7 @@ import (
 )
 
 // vLLM builds gpt-oss's token embedding as a VocabParallelEmbedding over the tensor-parallel group
-// (vllm/model_executor/models/gpt_oss.py:471-474 at 0fda86a): each rank holds a row shard of the table and the
+// (vllm/model_executor/models/gpt_oss.py:473-477@3b3ffc97, on the first pipeline stage): each rank holds a row shard of the table and the
 // partial rows are all-reduced, so the reduction runs exactly when the group is wider than one rank. The
 // catalog graph states the lookup and its reduction; this holds vLLM's plan to that rule at every width
 // gpt-oss runs at, and to the table's row sharding.

@@ -35,6 +35,10 @@ pools:
     parallel: {tp: 1}
 `
 
+// testRelease is the release a test's Repos names: the vLLM pin's version (stack.json), which
+// the stub rules these tests pass accept whatever it is.
+const testRelease = "0.35.0+3b3ffc977c2a"
+
 func openRepos(t *testing.T, d *load.Data, body string) (Repos, string) {
 	t.Helper()
 	dir := t.TempDir()
@@ -42,7 +46,7 @@ func openRepos(t *testing.T, d *load.Data, body string) (Repos, string) {
 		t.Fatal(err)
 	}
 	return Repos{
-		Scenarios: dir, Data: d, Release: "0.33.0",
+		Scenarios: dir, Data: d, Release: testRelease,
 		Rules:      func(string) enginefacts.EngineRules { return openRules{} },
 		DraftModel: noDrafter, Lower: lowerTo(0, 16, 0),
 	}, "s.yaml"

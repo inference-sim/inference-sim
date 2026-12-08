@@ -349,11 +349,11 @@ func (m *Metrics) buildMeasured() (MeasuredMetrics, measuredLatencies) {
 		out.MeasuredCompletedRequests++
 		ttft := m.RequestTTFTs[id]
 		// aiperf's request latency ends at the last content chunk
-		// (metrics/types/request_latency_metric.py:38-49). vLLM v0.31.0 queues the final
-		// token's RequestOutput (v1/engine/output_processor.py:745) before it frees the request
-		// and records its finished stats (:759, :766), and the chat stream yields that token's
-		// chunk with finish_reason (entrypoints/openai/chat_completion/serving.py:737, :828)
-		// before the usage chunk and [DONE] (:891, :931). The completion overhead E2E carries
+		// (metrics/types/request_latency_metric.py:38-49). vLLM queues the final
+		// token's RequestOutput (vllm/v1/engine/output_processor.py:901@3b3ffc97) before it frees
+		// the request and records its finished stats (:915, :923), and the chat stream yields that
+		// token's chunk with finish_reason (vllm/entrypoints/openai/chat_completion/serving.py:818,
+		// 869@3b3ffc97) before the usage chunk and [DONE] (:932, :509). The completion overhead E2E carries
 		// (the kernel's host_completion: finish bookkeeping, serialization, teardown) follows
 		// the last chunk, so it is left out.
 		latency := rm.ClientLatencyTicks(e2e)

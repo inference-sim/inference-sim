@@ -61,7 +61,7 @@ func testScenariosDir(t *testing.T) string {
 }
 
 // testScenarios is the cost model's generated fixtures, relative to this package's directory,
-// for a subprocess leg that has no *testing.T. The fixtures name vLLM 0.32.0 and state only
+// for a subprocess leg that has no *testing.T. The fixtures name no engine version and state only
 // what their corpus states (X19).
 const testScenarios = "../testdata/kernel/aisimulate"
 

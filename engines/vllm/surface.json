@@ -2,13 +2,13 @@
  "generator": "tools/surface/gen_surface.py",
  "upstream": {
   "name": "vllm",
-  "tag": "v0.34.0+0fda86a35419",
-  "commit": "0fda86a35419c9c70dbfada224c838c10fbb62ad"
+  "tag": "v0.35.0+3b3ffc977c2a",
+  "commit": "3b3ffc977c2acdaebfd3b02ac61ad88584266408"
  },
  "counts": {
-  "modelled": 80,
-  "out_of_scope": 42,
-  "refused": 311
+  "modelled": 81,
+  "out_of_scope": 43,
+  "refused": 339
  },
  "items": [
   {
@@ -60,7 +60,7 @@
     "oracle/scenarios/connector",
     "core/connector/nixl/testdata/golden"
    ],
-   "why": "vLLM binds the name to NixlPullConnector's class (vllm/distributed/kv_transfer/kv_connector/v1/nixl/connector.py:432@4ba787ec)"
+   "why": "vLLM binds the name to NixlPullConnector's class (vllm/distributed/kv_transfer/kv_connector/v1/nixl/connector.py:494@3b3ffc97)"
   },
   {
    "id": "connector:NixlPullConnector",
@@ -137,10 +137,19 @@
    "issue": "https://github.com/inference-sim/inference-sim/issues/2640"
   },
   {
+   "id": "connector:PrefillBenchConnector",
+   "category": "connector",
+   "name": "PrefillBenchConnector",
+   "site": "vllm/distributed/kv_transfer/kv_connector/factory.py:257",
+   "class": "vllm.distributed.kv_transfer.kv_connector.v1.prefill_bench_connector.PrefillBenchConnector",
+   "status": "refused",
+   "issue": "https://github.com/inference-sim/inference-sim/issues/2640"
+  },
+  {
    "id": "connector:MooncakeConnector",
    "category": "connector",
    "name": "MooncakeConnector",
-   "site": "vllm/distributed/kv_transfer/kv_connector/factory.py:257",
+   "site": "vllm/distributed/kv_transfer/kv_connector/factory.py:263",
    "class": "vllm.distributed.kv_transfer.kv_connector.v1.mooncake.mooncake_connector.MooncakeConnector",
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2639"
@@ -149,7 +158,7 @@
    "id": "connector:MooncakeStoreConnector",
    "category": "connector",
    "name": "MooncakeStoreConnector",
-   "site": "vllm/distributed/kv_transfer/kv_connector/factory.py:262",
+   "site": "vllm/distributed/kv_transfer/kv_connector/factory.py:268",
    "class": "vllm.distributed.kv_transfer.kv_connector.v1.mooncake_store.connector.MooncakeStoreConnector",
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2603"
@@ -158,7 +167,7 @@
    "id": "connector:UMBPStoreConnector",
    "category": "connector",
    "name": "UMBPStoreConnector",
-   "site": "vllm/distributed/kv_transfer/kv_connector/factory.py:267",
+   "site": "vllm/distributed/kv_transfer/kv_connector/factory.py:273",
    "class": "vllm.distributed.kv_transfer.kv_connector.v1.umbp.UMBPStoreConnector",
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2623"
@@ -167,7 +176,7 @@
    "id": "connector:FlexKVConnectorV1",
    "category": "connector",
    "name": "FlexKVConnectorV1",
-   "site": "vllm/distributed/kv_transfer/kv_connector/factory.py:272",
+   "site": "vllm/distributed/kv_transfer/kv_connector/factory.py:278",
    "class": "vllm.distributed.kv_transfer.kv_connector.v1.flexkv_connector.FlexKVConnectorV1",
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2640"
@@ -176,7 +185,7 @@
    "id": "connector:SimpleCPUOffloadConnector",
    "category": "connector",
    "name": "SimpleCPUOffloadConnector",
-   "site": "vllm/distributed/kv_transfer/kv_connector/factory.py:277",
+   "site": "vllm/distributed/kv_transfer/kv_connector/factory.py:283",
    "class": "vllm.distributed.kv_transfer.kv_connector.v1.simple_cpu_offload_connector.SimpleCPUOffloadConnector",
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2604"
@@ -185,7 +194,7 @@
    "id": "connector:HF3FSKVConnector",
    "category": "connector",
    "name": "HF3FSKVConnector",
-   "site": "vllm/distributed/kv_transfer/kv_connector/factory.py:282",
+   "site": "vllm/distributed/kv_transfer/kv_connector/factory.py:288",
    "class": "vllm.distributed.kv_transfer.kv_connector.v1.hf3fs.hf3fs_connector.HF3FSKVConnector",
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2640"
@@ -219,6 +228,16 @@
     "core/connector/offloading/fid5_test.go"
    ],
    "why": "with no secondary tiers it runs as its CPU primary tier: its spec sizing and policy calls are replayed here, and its manager calls by core/connector/tiering (inference-sim/blis-vllm#181)"
+  },
+  {
+   "id": "offload_spec:FSOffloadingSpec",
+   "category": "offload_spec",
+   "name": "FSOffloadingSpec",
+   "site": "vllm/v1/kv_offload/factory.py:70",
+   "class": "vllm.v1.kv_offload.fs.spec.FSOffloadingSpec",
+   "status": "refused",
+   "issue": "https://github.com/inference-sim/inference-sim/issues/2889",
+   "why": "an offload spec new at the pin (vllm/v1/kv_offload/factory.py:70@3b3ffc97; the previous pin registers only CPU and tiering specs); engines/vllm does not model it"
   },
   {
    "id": "secondary_tier:example",
@@ -376,7 +395,7 @@
    "id": "offload_backend:SimpleCPUOffloadConnector kv_offload_backend=cpu",
    "category": "offload_backend",
    "name": "SimpleCPUOffloadConnector kv_offload_backend=cpu",
-   "site": "vllm/distributed/kv_transfer/kv_connector/v1/simple_cpu_offload_connector.py:57",
+   "site": "vllm/distributed/kv_transfer/kv_connector/v1/simple_cpu_offload_connector.py:58",
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2604"
   },
@@ -384,7 +403,7 @@
    "id": "offload_backend:SimpleCPUOffloadConnector kv_offload_backend=disk",
    "category": "offload_backend",
    "name": "SimpleCPUOffloadConnector kv_offload_backend=disk",
-   "site": "vllm/distributed/kv_transfer/kv_connector/v1/simple_cpu_offload_connector.py:57",
+   "site": "vllm/distributed/kv_transfer/kv_connector/v1/simple_cpu_offload_connector.py:58",
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2604"
   },
@@ -392,7 +411,7 @@
    "id": "kv_event_publisher:null",
    "category": "kv_event_publisher",
    "name": "null",
-   "site": "vllm/distributed/kv_events.py:573",
+   "site": "vllm/distributed/kv_events.py:612",
    "status": "modelled",
    "evidence": [
     "oracle/scenarios/kv-events.json",
@@ -404,7 +423,7 @@
    "id": "kv_event_publisher:zmq",
    "category": "kv_event_publisher",
    "name": "zmq",
-   "site": "vllm/distributed/kv_events.py:574",
+   "site": "vllm/distributed/kv_events.py:613",
    "status": "modelled",
    "evidence": [
     "oracle/scenarios/kv-events.json",
@@ -416,7 +435,7 @@
    "id": "kv_event_type:BlockStored",
    "category": "kv_event_type",
    "name": "BlockStored",
-   "site": "vllm/distributed/kv_events.py:56",
+   "site": "vllm/distributed/kv_events.py:59",
    "status": "modelled",
    "evidence": [
     "oracle/scenarios/kv-events.json",
@@ -427,7 +446,7 @@
    "id": "kv_event_type:BlockRemoved",
    "category": "kv_event_type",
    "name": "BlockRemoved",
-   "site": "vllm/distributed/kv_events.py:123",
+   "site": "vllm/distributed/kv_events.py:126",
    "status": "modelled",
    "evidence": [
     "oracle/scenarios/kv-events.json",
@@ -438,7 +457,7 @@
    "id": "kv_event_type:AllBlocksCleared",
    "category": "kv_event_type",
    "name": "AllBlocksCleared",
-   "site": "vllm/distributed/kv_events.py:144",
+   "site": "vllm/distributed/kv_events.py:147",
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2618",
    "why": "emitted by reset_prefix_cache, which no simulated run calls"
@@ -455,7 +474,7 @@
    "id": "kv_event_source:MooncakeStoreKVEvents",
    "category": "kv_event_source",
    "name": "MooncakeStoreKVEvents",
-   "site": "vllm/distributed/kv_transfer/kv_connector/v1/mooncake_store/connector.py:62",
+   "site": "vllm/distributed/kv_transfer/kv_connector/v1/mooncake_store/connector.py:59",
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2603"
   },
@@ -471,20 +490,20 @@
    "id": "kv_cache_manager:FullAttentionManager",
    "category": "kv_cache_manager",
    "name": "FullAttentionManager",
-   "site": "vllm/v1/core/single_type_kv_cache_manager.py:874",
+   "site": "vllm/v1/core/single_type_kv_cache_manager.py:873",
    "extends": "SingleTypeKVCacheManager",
    "status": "modelled",
    "evidence": [
     "oracle/scenarios/hybrid-swa.json",
     "core/sched/testdata/golden/hybrid-swa.json"
    ],
-   "why": "re-keyed from kv_cache_spec:FullAttentionSpec of v0.33.0; its evidence was recorded at v0.33.0 and is not re-run at 0fda86a3 (inference-sim/inference-sim#2290)"
+   "why": "re-keyed from kv_cache_spec:FullAttentionSpec of v0.33.0; its evidence is recorded at the pin 3b3ffc97 (oracle/list_recordings.py)"
   },
   {
    "id": "kv_cache_manager:RSWAManager",
    "category": "kv_cache_manager",
    "name": "RSWAManager",
-   "site": "vllm/v1/core/single_type_kv_cache_manager.py:1017",
+   "site": "vllm/v1/core/single_type_kv_cache_manager.py:1015",
    "extends": "FullAttentionManager",
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2645"
@@ -493,24 +512,29 @@
    "id": "kv_cache_manager:SlidingWindowManager",
    "category": "kv_cache_manager",
    "name": "SlidingWindowManager",
-   "site": "vllm/v1/core/single_type_kv_cache_manager.py:1068",
+   "site": "vllm/v1/core/single_type_kv_cache_manager.py:1066",
    "extends": "SingleTypeKVCacheManager",
    "status": "modelled",
    "evidence": [
     "oracle/scenarios/hybrid-swa.json",
     "core/sched/testdata/golden/hybrid-swa.json"
    ],
-   "why": "re-keyed from kv_cache_spec:SlidingWindowSpec of v0.33.0; its evidence was recorded at v0.33.0 and is not re-run at 0fda86a3 (inference-sim/inference-sim#2290)"
+   "why": "re-keyed from kv_cache_spec:SlidingWindowSpec of v0.33.0; its evidence is recorded at the pin 3b3ffc97 (oracle/list_recordings.py)"
   },
   {
    "id": "kv_cache_manager:DFlashSlidingWindowManager",
    "category": "kv_cache_manager",
    "name": "DFlashSlidingWindowManager",
-   "site": "vllm/v1/core/single_type_kv_cache_manager.py:1345",
+   "site": "vllm/v1/core/single_type_kv_cache_manager.py:1346",
    "extends": "SlidingWindowManager",
-   "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2646",
-   "why": "the sliding-window manager of a dflash or dspark drafter; dflash is refused"
+   "status": "modelled",
+   "evidence": [
+    "oracle/scenarios/spec-dspark-draft-swa-chunked.json",
+    "oracle/scenarios/spec-dspark-draft-swa-prefix.json",
+    "oracle/scenarios/spec-dspark-draft-swa-pressure.json",
+    "core/sched/testdata/golden"
+   ],
+   "why": "a DSpark drafter's sliding-window layer (Ergo-dspark, scaled) is built under vLLM's own choice of manager (oracle/run_scheduler.py layer_specs, as attention.py:731-745@3b3ffc97 picks it); core/kv/dflash.go replays the three goldens, which the plain SlidingWindowManager does not; dflash itself is refused"
   },
   {
    "id": "kv_cache_manager:CircularBufferManager",
@@ -523,13 +547,13 @@
     "oracle/scenarios/dashboard-deepseek-v4.1-flash-layers.json",
     "core/sched/testdata/golden/dashboard-deepseek-v4.1-flash-layers.json"
    ],
-   "why": "re-keyed from kv_cache_spec:CircularBufferSpec of v0.33.0; its evidence was recorded at v0.33.0 and is not re-run at 0fda86a3 (inference-sim/inference-sim#2290)"
+   "why": "re-keyed from kv_cache_spec:CircularBufferSpec of v0.33.0; its evidence is recorded at the pin 3b3ffc97 (oracle/list_recordings.py)"
   },
   {
    "id": "kv_cache_manager:ChunkedLocalAttentionManager",
    "category": "kv_cache_manager",
    "name": "ChunkedLocalAttentionManager",
-   "site": "vllm/v1/core/single_type_kv_cache_manager.py:1679",
+   "site": "vllm/v1/core/single_type_kv_cache_manager.py:1678",
    "extends": "SingleTypeKVCacheManager",
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2645"
@@ -538,7 +562,7 @@
    "id": "kv_cache_manager:MambaManager",
    "category": "kv_cache_manager",
    "name": "MambaManager",
-   "site": "vllm/v1/core/single_type_kv_cache_manager.py:1850",
+   "site": "vllm/v1/core/single_type_kv_cache_manager.py:1846",
    "extends": "SingleTypeKVCacheManager",
    "status": "modelled",
    "evidence": [
@@ -546,13 +570,13 @@
     "core/sched/testdata/golden/mamba-align-prefix-hit.json",
     "oracle/scenarios/mamba-none-preempt.json"
    ],
-   "why": "re-keyed from kv_cache_spec:MambaSpec of v0.33.0; its evidence was recorded at v0.33.0 and is not re-run at 0fda86a3 (inference-sim/inference-sim#2290)"
+   "why": "re-keyed from kv_cache_spec:MambaSpec of v0.33.0; its evidence is recorded at the pin 3b3ffc97 (oracle/list_recordings.py)"
   },
   {
    "id": "kv_cache_manager:CrossAttentionManager",
    "category": "kv_cache_manager",
    "name": "CrossAttentionManager",
-   "site": "vllm/v1/core/single_type_kv_cache_manager.py:2737",
+   "site": "vllm/v1/core/single_type_kv_cache_manager.py:2827",
    "extends": "SingleTypeKVCacheManager",
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2645"
@@ -561,7 +585,7 @@
    "id": "kv_cache_manager:SinkFullAttentionManager",
    "category": "kv_cache_manager",
    "name": "SinkFullAttentionManager",
-   "site": "vllm/v1/core/single_type_kv_cache_manager.py:2809",
+   "site": "vllm/v1/core/single_type_kv_cache_manager.py:2898",
    "extends": "FullAttentionManager",
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2645"
@@ -570,7 +594,7 @@
    "id": "kv_cache_manager:HiSparseSourceManager",
    "category": "kv_cache_manager",
    "name": "HiSparseSourceManager",
-   "site": "vllm/v1/core/single_type_kv_cache_manager.py:2821",
+   "site": "vllm/v1/core/single_type_kv_cache_manager.py:2910",
    "extends": "FullAttentionManager",
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2610"
@@ -579,7 +603,7 @@
    "id": "kv_cache_manager:HiSparseHotManager",
    "category": "kv_cache_manager",
    "name": "HiSparseHotManager",
-   "site": "vllm/v1/core/single_type_kv_cache_manager.py:3018",
+   "site": "vllm/v1/core/single_type_kv_cache_manager.py:3106",
    "extends": "_HiSparseAuxiliaryManager",
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2610"
@@ -588,7 +612,7 @@
    "id": "kv_cache_manager:HiSparseResidentManager",
    "category": "kv_cache_manager",
    "name": "HiSparseResidentManager",
-   "site": "vllm/v1/core/single_type_kv_cache_manager.py:3135",
+   "site": "vllm/v1/core/single_type_kv_cache_manager.py:3232",
    "extends": "_HiSparseAuxiliaryManager",
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2610"
@@ -597,7 +621,7 @@
    "id": "speculative_method:ngram",
    "category": "speculative_method",
    "name": "ngram",
-   "site": "vllm/config/speculative.py:112",
+   "site": "vllm/config/speculative.py:113",
    "status": "modelled",
    "evidence": [
     "oracle/scenarios/spec-ngram.json",
@@ -608,7 +632,7 @@
    "id": "speculative_method:draft_model",
    "category": "speculative_method",
    "name": "draft_model",
-   "site": "vllm/config/speculative.py:112",
+   "site": "vllm/config/speculative.py:113",
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2487"
   },
@@ -616,7 +640,7 @@
    "id": "speculative_method:dfly",
    "category": "speculative_method",
    "name": "dfly",
-   "site": "vllm/config/speculative.py:112",
+   "site": "vllm/config/speculative.py:113",
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2290",
    "why": "a drafter method added after v0.33.0"
@@ -625,7 +649,7 @@
    "id": "speculative_method:suffix",
    "category": "speculative_method",
    "name": "suffix",
-   "site": "vllm/config/speculative.py:112",
+   "site": "vllm/config/speculative.py:113",
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2646"
   },
@@ -633,7 +657,7 @@
    "id": "speculative_method:eagle",
    "category": "speculative_method",
    "name": "eagle",
-   "site": "vllm/config/speculative.py:109",
+   "site": "vllm/config/speculative.py:110",
    "status": "modelled",
    "evidence": [
     "oracle/scenarios/hybrid-swa-eagle.json",
@@ -644,7 +668,7 @@
    "id": "speculative_method:eagle3",
    "category": "speculative_method",
    "name": "eagle3",
-   "site": "vllm/config/speculative.py:109",
+   "site": "vllm/config/speculative.py:110",
    "status": "modelled",
    "evidence": [
     "oracle/scenarios/spec-eagle3.json",
@@ -655,7 +679,7 @@
    "id": "speculative_method:extract_hidden_states",
    "category": "speculative_method",
    "name": "extract_hidden_states",
-   "site": "vllm/config/speculative.py:109",
+   "site": "vllm/config/speculative.py:110",
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2646"
   },
@@ -667,7 +691,7 @@
    "alias_of": "mtp",
    "status": "out_of_scope",
    "reason": "deprecated",
-   "citation": "vllm/config/speculative.py:1486-1490@0fda86a3",
+   "citation": "vllm/config/speculative.py:1536-1540@3b3ffc97",
    "why": "vLLM rewrites the name to mtp with a deprecation warning"
   },
   {
@@ -678,7 +702,7 @@
    "alias_of": "mtp",
    "status": "out_of_scope",
    "reason": "deprecated",
-   "citation": "vllm/config/speculative.py:1486-1490@0fda86a3",
+   "citation": "vllm/config/speculative.py:1536-1540@3b3ffc97",
    "why": "vLLM rewrites the name to mtp with a deprecation warning"
   },
   {
@@ -689,7 +713,7 @@
    "alias_of": "mtp",
    "status": "out_of_scope",
    "reason": "deprecated",
-   "citation": "vllm/config/speculative.py:1486-1490@0fda86a3",
+   "citation": "vllm/config/speculative.py:1536-1540@3b3ffc97",
    "why": "vLLM rewrites the name to mtp with a deprecation warning"
   },
   {
@@ -700,7 +724,7 @@
    "alias_of": "mtp",
    "status": "out_of_scope",
    "reason": "deprecated",
-   "citation": "vllm/config/speculative.py:1486-1490@0fda86a3",
+   "citation": "vllm/config/speculative.py:1536-1540@3b3ffc97",
    "why": "vLLM rewrites the name to mtp with a deprecation warning"
   },
   {
@@ -711,7 +735,7 @@
    "alias_of": "mtp",
    "status": "out_of_scope",
    "reason": "deprecated",
-   "citation": "vllm/config/speculative.py:1486-1490@0fda86a3",
+   "citation": "vllm/config/speculative.py:1536-1540@3b3ffc97",
    "why": "vLLM rewrites the name to mtp with a deprecation warning"
   },
   {
@@ -722,7 +746,7 @@
    "alias_of": "mtp",
    "status": "out_of_scope",
    "reason": "deprecated",
-   "citation": "vllm/config/speculative.py:1486-1490@0fda86a3",
+   "citation": "vllm/config/speculative.py:1536-1540@3b3ffc97",
    "why": "vLLM rewrites the name to mtp with a deprecation warning"
   },
   {
@@ -733,7 +757,7 @@
    "alias_of": "mtp",
    "status": "out_of_scope",
    "reason": "deprecated",
-   "citation": "vllm/config/speculative.py:1486-1490@0fda86a3",
+   "citation": "vllm/config/speculative.py:1536-1540@3b3ffc97",
    "why": "vLLM rewrites the name to mtp with a deprecation warning"
   },
   {
@@ -744,7 +768,7 @@
    "alias_of": "mtp",
    "status": "out_of_scope",
    "reason": "deprecated",
-   "citation": "vllm/config/speculative.py:1486-1490@0fda86a3",
+   "citation": "vllm/config/speculative.py:1536-1540@3b3ffc97",
    "why": "vLLM rewrites the name to mtp with a deprecation warning"
   },
   {
@@ -755,7 +779,7 @@
    "alias_of": "mtp",
    "status": "out_of_scope",
    "reason": "deprecated",
-   "citation": "vllm/config/speculative.py:1486-1490@0fda86a3",
+   "citation": "vllm/config/speculative.py:1536-1540@3b3ffc97",
    "why": "vLLM rewrites the name to mtp with a deprecation warning"
   },
   {
@@ -766,7 +790,18 @@
    "alias_of": "mtp",
    "status": "out_of_scope",
    "reason": "deprecated",
-   "citation": "vllm/config/speculative.py:1486-1490@0fda86a3",
+   "citation": "vllm/config/speculative.py:1536-1540@3b3ffc97",
+   "why": "vLLM rewrites the name to mtp with a deprecation warning"
+  },
+  {
+   "id": "speculative_method:nemotron_shortcut_mtp",
+   "category": "speculative_method",
+   "name": "nemotron_shortcut_mtp",
+   "site": "vllm/config/speculative.py:75",
+   "alias_of": "mtp",
+   "status": "out_of_scope",
+   "reason": "deprecated",
+   "citation": "vllm/config/speculative.py:1536-1540@3b3ffc97",
    "why": "vLLM rewrites the name to mtp with a deprecation warning"
   },
   {
@@ -777,7 +812,7 @@
    "alias_of": "mtp",
    "status": "out_of_scope",
    "reason": "deprecated",
-   "citation": "vllm/config/speculative.py:1486-1490@0fda86a3",
+   "citation": "vllm/config/speculative.py:1536-1540@3b3ffc97",
    "why": "vLLM rewrites the name to mtp with a deprecation warning"
   },
   {
@@ -788,7 +823,7 @@
    "alias_of": "mtp",
    "status": "out_of_scope",
    "reason": "deprecated",
-   "citation": "vllm/config/speculative.py:1486-1490@0fda86a3",
+   "citation": "vllm/config/speculative.py:1536-1540@3b3ffc97",
    "why": "vLLM rewrites the name to mtp with a deprecation warning"
   },
   {
@@ -799,7 +834,7 @@
    "alias_of": "mtp",
    "status": "out_of_scope",
    "reason": "deprecated",
-   "citation": "vllm/config/speculative.py:1486-1490@0fda86a3",
+   "citation": "vllm/config/speculative.py:1536-1540@3b3ffc97",
    "why": "vLLM rewrites the name to mtp with a deprecation warning"
   },
   {
@@ -810,7 +845,7 @@
    "alias_of": "mtp",
    "status": "out_of_scope",
    "reason": "deprecated",
-   "citation": "vllm/config/speculative.py:1486-1490@0fda86a3",
+   "citation": "vllm/config/speculative.py:1536-1540@3b3ffc97",
    "why": "vLLM rewrites the name to mtp with a deprecation warning"
   },
   {
@@ -821,7 +856,7 @@
    "alias_of": "mtp",
    "status": "out_of_scope",
    "reason": "deprecated",
-   "citation": "vllm/config/speculative.py:1486-1490@0fda86a3",
+   "citation": "vllm/config/speculative.py:1536-1540@3b3ffc97",
    "why": "vLLM rewrites the name to mtp with a deprecation warning"
   },
   {
@@ -832,7 +867,7 @@
    "alias_of": "mtp",
    "status": "out_of_scope",
    "reason": "deprecated",
-   "citation": "vllm/config/speculative.py:1486-1490@0fda86a3",
+   "citation": "vllm/config/speculative.py:1536-1540@3b3ffc97",
    "why": "vLLM rewrites the name to mtp with a deprecation warning"
   },
   {
@@ -843,7 +878,7 @@
    "alias_of": "mtp",
    "status": "out_of_scope",
    "reason": "deprecated",
-   "citation": "vllm/config/speculative.py:1486-1490@0fda86a3",
+   "citation": "vllm/config/speculative.py:1536-1540@3b3ffc97",
    "why": "vLLM rewrites the name to mtp with a deprecation warning"
   },
   {
@@ -854,7 +889,7 @@
    "alias_of": "mtp",
    "status": "out_of_scope",
    "reason": "deprecated",
-   "citation": "vllm/config/speculative.py:1486-1490@0fda86a3",
+   "citation": "vllm/config/speculative.py:1536-1540@3b3ffc97",
    "why": "vLLM rewrites the name to mtp with a deprecation warning"
   },
   {
@@ -865,7 +900,7 @@
    "alias_of": "mtp",
    "status": "out_of_scope",
    "reason": "deprecated",
-   "citation": "vllm/config/speculative.py:1486-1490@0fda86a3",
+   "citation": "vllm/config/speculative.py:1536-1540@3b3ffc97",
    "why": "vLLM rewrites the name to mtp with a deprecation warning"
   },
   {
@@ -888,7 +923,7 @@
    "alias_of": "mtp",
    "status": "out_of_scope",
    "reason": "deprecated",
-   "citation": "vllm/config/speculative.py:1486-1490@0fda86a3",
+   "citation": "vllm/config/speculative.py:1536-1540@3b3ffc97",
    "why": "vLLM rewrites the name to mtp with a deprecation warning"
   },
   {
@@ -899,7 +934,7 @@
    "alias_of": "mtp",
    "status": "out_of_scope",
    "reason": "deprecated",
-   "citation": "vllm/config/speculative.py:1486-1490@0fda86a3",
+   "citation": "vllm/config/speculative.py:1536-1540@3b3ffc97",
    "why": "vLLM rewrites the name to mtp with a deprecation warning"
   },
   {
@@ -910,7 +945,7 @@
    "alias_of": "mtp",
    "status": "out_of_scope",
    "reason": "deprecated",
-   "citation": "vllm/config/speculative.py:1486-1490@0fda86a3",
+   "citation": "vllm/config/speculative.py:1536-1540@3b3ffc97",
    "why": "vLLM rewrites the name to mtp with a deprecation warning"
   },
   {
@@ -921,7 +956,7 @@
    "alias_of": "mtp",
    "status": "out_of_scope",
    "reason": "deprecated",
-   "citation": "vllm/config/speculative.py:1486-1490@0fda86a3",
+   "citation": "vllm/config/speculative.py:1536-1540@3b3ffc97",
    "why": "vLLM rewrites the name to mtp with a deprecation warning"
   },
   {
@@ -932,7 +967,7 @@
    "alias_of": "mtp",
    "status": "out_of_scope",
    "reason": "deprecated",
-   "citation": "vllm/config/speculative.py:1486-1490@0fda86a3",
+   "citation": "vllm/config/speculative.py:1536-1540@3b3ffc97",
    "why": "vLLM rewrites the name to mtp with a deprecation warning"
   },
   {
@@ -943,7 +978,7 @@
    "alias_of": "mtp",
    "status": "out_of_scope",
    "reason": "deprecated",
-   "citation": "vllm/config/speculative.py:1486-1490@0fda86a3",
+   "citation": "vllm/config/speculative.py:1536-1540@3b3ffc97",
    "why": "vLLM rewrites the name to mtp with a deprecation warning"
   },
   {
@@ -954,7 +989,7 @@
    "alias_of": "mtp",
    "status": "out_of_scope",
    "reason": "deprecated",
-   "citation": "vllm/config/speculative.py:1486-1490@0fda86a3",
+   "citation": "vllm/config/speculative.py:1536-1540@3b3ffc97",
    "why": "vLLM rewrites the name to mtp with a deprecation warning"
   },
   {
@@ -965,7 +1000,7 @@
    "alias_of": "mtp",
    "status": "out_of_scope",
    "reason": "deprecated",
-   "citation": "vllm/config/speculative.py:1486-1490@0fda86a3",
+   "citation": "vllm/config/speculative.py:1536-1540@3b3ffc97",
    "why": "vLLM rewrites the name to mtp with a deprecation warning"
   },
   {
@@ -976,14 +1011,14 @@
    "alias_of": "mtp",
    "status": "out_of_scope",
    "reason": "deprecated",
-   "citation": "vllm/config/speculative.py:1486-1490@0fda86a3",
+   "citation": "vllm/config/speculative.py:1536-1540@3b3ffc97",
    "why": "vLLM rewrites the name to mtp with a deprecation warning"
   },
   {
    "id": "speculative_method:dflash",
    "category": "speculative_method",
    "name": "dflash",
-   "site": "vllm/config/speculative.py:107",
+   "site": "vllm/config/speculative.py:108",
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2646"
   },
@@ -991,7 +1026,7 @@
    "id": "speculative_method:ngram_gpu",
    "category": "speculative_method",
    "name": "ngram_gpu",
-   "site": "vllm/config/speculative.py:106",
+   "site": "vllm/config/speculative.py:107",
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2646"
   },
@@ -999,7 +1034,7 @@
    "id": "speculative_method:dspark",
    "category": "speculative_method",
    "name": "dspark",
-   "site": "vllm/config/speculative.py:108",
+   "site": "vllm/config/speculative.py:109",
    "status": "modelled",
    "evidence": [
     "oracle/scenarios/spec-dspark.json",
@@ -1083,7 +1118,7 @@
    "id": "path_loader:kv_events_config.publisher (EventPublisherFactory.register_publisher)",
    "category": "path_loader",
    "name": "kv_events_config.publisher (EventPublisherFactory.register_publisher)",
-   "site": "vllm/distributed/kv_events.py:581",
+   "site": "vllm/distributed/kv_events.py:630",
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2623",
    "refusal": "code_not_visible",
@@ -1093,7 +1128,7 @@
    "id": "path_loader:kv_connector_extra_config.secondary_tiers[] kvcr policy (dotted name)",
    "category": "path_loader",
    "name": "kv_connector_extra_config.secondary_tiers[] kvcr policy (dotted name)",
-   "site": "vllm/v1/kv_offload/tiering/kvcr/manager.py:113",
+   "site": "vllm/v1/kv_offload/tiering/kvcr/manager.py:114",
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2623",
    "refusal": "code_not_visible",
@@ -1103,7 +1138,17 @@
    "id": "path_loader:scheduler_config.scheduler_cls",
    "category": "path_loader",
    "name": "scheduler_config.scheduler_cls",
-   "site": "vllm/config/scheduler.py:324",
+   "site": "vllm/config/scheduler.py:353",
+   "status": "refused",
+   "issue": "https://github.com/inference-sim/inference-sim/issues/2623",
+   "refusal": "code_not_visible",
+   "why": "vLLM loads code from outside the release here; the engine refuses it at start-up by the setting that names it"
+  },
+  {
+   "id": "path_loader:kv_connector_extra_config.fs_backend_module_path (fs_backend names the class)",
+   "category": "path_loader",
+   "name": "kv_connector_extra_config.fs_backend_module_path (fs_backend names the class)",
+   "site": "vllm/v1/kv_offload/fs/factory.py:84",
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2623",
    "refusal": "code_not_visible",
@@ -1141,7 +1186,7 @@
    "id": "framework:KVConnectorBase_V1 worker side",
    "category": "framework",
    "name": "KVConnectorBase_V1 worker side",
-   "site": "vllm/distributed/kv_transfer/kv_connector/v1/base.py:268",
+   "site": "vllm/distributed/kv_transfer/kv_connector/v1/base.py:316",
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2643",
    "why": "no recorded or direct trace at its interface (FID-5)"
@@ -1150,7 +1195,7 @@
    "id": "framework:KVConnectorBase_V1 scheduler side",
    "category": "framework",
    "name": "KVConnectorBase_V1 scheduler side",
-   "site": "vllm/distributed/kv_transfer/kv_connector/v1/base.py:528",
+   "site": "vllm/distributed/kv_transfer/kv_connector/v1/base.py:579",
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2643",
    "why": "no recorded or direct trace at its interface (FID-5)"
@@ -1159,7 +1204,7 @@
    "id": "framework:OffloadingManager",
    "category": "framework",
    "name": "OffloadingManager",
-   "site": "vllm/v1/kv_offload/base.py:324",
+   "site": "vllm/v1/kv_offload/base.py:376",
    "status": "modelled",
    "evidence": [
     "oracle/scenarios-fid5/cpu-evicts-around-the-protected-offer.json",
@@ -1167,7 +1212,6 @@
     "oracle/scenarios-fid5/cpu-pinned-chunks-block-a-store.json",
     "oracle/scenarios-fid5/cpu-reset-in-the-middle-of-a-request.json",
     "oracle/scenarios-fid5/cpu-store-fails-then-retries.json",
-    "oracle/scenarios-fid5/cpu-touch-and-out-of-order-positions.json",
     "core/connector/offloading/fid5_test.go"
    ],
    "recorded": [
@@ -1205,8 +1249,7 @@
     "core/connector/offloading/testdata/golden-fid5/direct-cpu-pending-lookups-and-schedule-ends.fid5.json",
     "core/connector/offloading/testdata/golden-fid5/direct-cpu-pinned-chunks-block-a-store.fid5.json",
     "core/connector/offloading/testdata/golden-fid5/direct-cpu-reset-in-the-middle-of-a-request.fid5.json",
-    "core/connector/offloading/testdata/golden-fid5/direct-cpu-store-fails-then-retries.fid5.json",
-    "core/connector/offloading/testdata/golden-fid5/direct-cpu-touch-and-out-of-order-positions.fid5.json"
+    "core/connector/offloading/testdata/golden-fid5/direct-cpu-store-fails-then-retries.fid5.json"
    ],
    "why": "core/connector/offloading's cpuManager answers every recorded and direct call at the manager interface as vLLM v0.33.0's CPUOffloadingManager does (FID-5)"
   },
@@ -1214,7 +1257,7 @@
    "id": "framework:OffloadingWorker",
    "category": "framework",
    "name": "OffloadingWorker",
-   "site": "vllm/v1/kv_offload/base.py:734",
+   "site": "vllm/v1/kv_offload/base.py:786",
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2643",
    "why": "no recorded or direct trace at its interface (FID-5)"
@@ -1223,7 +1266,7 @@
    "id": "framework:OffloadingSpec",
    "category": "framework",
    "name": "OffloadingSpec",
-   "site": "vllm/v1/kv_offload/base.py:780",
+   "site": "vllm/v1/kv_offload/base.py:832",
    "status": "modelled",
    "evidence": [
     "oracle/scenarios-fid5/spec-sizes-smaller-than-a-chunk.json",
@@ -1234,7 +1277,6 @@
     "oracle/scenarios-fid5/cpu-pinned-chunks-block-a-store.json",
     "oracle/scenarios-fid5/cpu-reset-in-the-middle-of-a-request.json",
     "oracle/scenarios-fid5/cpu-store-fails-then-retries.json",
-    "oracle/scenarios-fid5/cpu-touch-and-out-of-order-positions.json",
     "core/connector/offloading/fid5_test.go"
    ],
    "recorded": [
@@ -1275,8 +1317,7 @@
     "core/connector/offloading/testdata/golden-fid5/direct-cpu-pending-lookups-and-schedule-ends.fid5.json",
     "core/connector/offloading/testdata/golden-fid5/direct-cpu-pinned-chunks-block-a-store.fid5.json",
     "core/connector/offloading/testdata/golden-fid5/direct-cpu-reset-in-the-middle-of-a-request.fid5.json",
-    "core/connector/offloading/testdata/golden-fid5/direct-cpu-store-fails-then-retries.fid5.json",
-    "core/connector/offloading/testdata/golden-fid5/direct-cpu-touch-and-out-of-order-positions.fid5.json"
+    "core/connector/offloading/testdata/golden-fid5/direct-cpu-store-fails-then-retries.fid5.json"
    ],
    "why": "the CPU spec's block, chunk and byte sizing and config_info, replayed against the recorded and direct traces (FID-5)"
   },
@@ -1284,16 +1325,14 @@
    "id": "framework:CachePolicy",
    "category": "framework",
    "name": "CachePolicy",
-   "site": "vllm/v1/kv_offload/cpu/policies/base.py:48",
+   "site": "vllm/v1/kv_offload/cpu/policies/base.py:65",
    "status": "modelled",
    "evidence": [
-    "oracle/scenarios-fid5/lru-policy-alone.json",
     "oracle/scenarios-fid5/cpu-evicts-around-the-protected-offer.json",
     "oracle/scenarios-fid5/cpu-pending-lookups-and-schedule-ends.json",
     "oracle/scenarios-fid5/cpu-pinned-chunks-block-a-store.json",
     "oracle/scenarios-fid5/cpu-reset-in-the-middle-of-a-request.json",
     "oracle/scenarios-fid5/cpu-store-fails-then-retries.json",
-    "oracle/scenarios-fid5/cpu-touch-and-out-of-order-positions.json",
     "core/connector/offloading/fid5_test.go"
    ],
    "recorded": [
@@ -1327,21 +1366,28 @@
     "core/connector/offloading/testdata/golden-fid5/recorded-offloading-preempt-flush.fid5.json"
    ],
    "direct": [
-    "core/connector/offloading/testdata/golden-fid5/direct-lru-policy-alone.fid5.json",
     "core/connector/offloading/testdata/golden-fid5/direct-cpu-evicts-around-the-protected-offer.fid5.json",
     "core/connector/offloading/testdata/golden-fid5/direct-cpu-pending-lookups-and-schedule-ends.fid5.json",
     "core/connector/offloading/testdata/golden-fid5/direct-cpu-pinned-chunks-block-a-store.fid5.json",
     "core/connector/offloading/testdata/golden-fid5/direct-cpu-reset-in-the-middle-of-a-request.fid5.json",
-    "core/connector/offloading/testdata/golden-fid5/direct-cpu-store-fails-then-retries.fid5.json",
-    "core/connector/offloading/testdata/golden-fid5/direct-cpu-touch-and-out-of-order-positions.fid5.json"
+    "core/connector/offloading/testdata/golden-fid5/direct-cpu-store-fails-then-retries.fid5.json"
    ],
    "why": "the request-ranked LRUCachePolicy, replayed call by call against the recorded and direct traces (FID-5)"
+  },
+  {
+   "id": "framework:TransferJob",
+   "category": "framework",
+   "name": "TransferJob",
+   "site": "vllm/v1/kv_offload/tiering/base.py:85",
+   "status": "refused",
+   "issue": "https://github.com/inference-sim/inference-sim/issues/2290",
+   "why": "the tiering transfer-job interface, an abstract class at the pin where the previous pin had a plain record (vllm/v1/kv_offload/tiering/base.py:85@3b3ffc97); decided by the offload port stage"
   },
   {
    "id": "framework:ParentManager",
    "category": "framework",
    "name": "ParentManager",
-   "site": "vllm/v1/kv_offload/tiering/base.py:108",
+   "site": "vllm/v1/kv_offload/tiering/base.py:185",
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2621",
    "why": "no recorded or direct trace at its interface (FID-5)"
@@ -1350,7 +1396,7 @@
    "id": "framework:SecondaryTierManager",
    "category": "framework",
    "name": "SecondaryTierManager",
-   "site": "vllm/v1/kv_offload/tiering/base.py:145",
+   "site": "vllm/v1/kv_offload/tiering/base.py:254",
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2621",
    "why": "no recorded or direct trace at its interface (FID-5)"
@@ -1374,10 +1420,20 @@
    "why": "no recorded or direct trace at its interface (FID-5)"
   },
   {
+   "id": "transformers_fallback:AXK1ForCausalLM",
+   "category": "transformers_fallback",
+   "name": "AXK1ForCausalLM",
+   "site": "vllm/model_executor/models/registry.py:803",
+   "route": "architecture",
+   "backend": "TransformersMoEForCausalLM",
+   "status": "refused",
+   "issue": "https://github.com/inference-sim/inference-sim/issues/2286"
+  },
+  {
    "id": "transformers_fallback:ArceeForCausalLM",
    "category": "transformers_fallback",
    "name": "ArceeForCausalLM",
-   "site": "vllm/model_executor/models/registry.py:795",
+   "site": "vllm/model_executor/models/registry.py:804",
    "route": "architecture",
    "backend": "TransformersForCausalLM",
    "status": "refused",
@@ -1387,7 +1443,27 @@
    "id": "transformers_fallback:CwmForCausalLM",
    "category": "transformers_fallback",
    "name": "CwmForCausalLM",
-   "site": "vllm/model_executor/models/registry.py:796",
+   "site": "vllm/model_executor/models/registry.py:805",
+   "route": "architecture",
+   "backend": "TransformersForCausalLM",
+   "status": "refused",
+   "issue": "https://github.com/inference-sim/inference-sim/issues/2286"
+  },
+  {
+   "id": "transformers_fallback:Ernie4_5ForCausalLM",
+   "category": "transformers_fallback",
+   "name": "Ernie4_5ForCausalLM",
+   "site": "vllm/model_executor/models/registry.py:806",
+   "route": "architecture",
+   "backend": "TransformersForCausalLM",
+   "status": "refused",
+   "issue": "https://github.com/inference-sim/inference-sim/issues/2286"
+  },
+  {
+   "id": "transformers_fallback:ExaoneForCausalLM",
+   "category": "transformers_fallback",
+   "name": "ExaoneForCausalLM",
+   "site": "vllm/model_executor/models/registry.py:807",
    "route": "architecture",
    "backend": "TransformersForCausalLM",
    "status": "refused",
@@ -1397,7 +1473,7 @@
    "id": "transformers_fallback:FlexOlmoForCausalLM",
    "category": "transformers_fallback",
    "name": "FlexOlmoForCausalLM",
-   "site": "vllm/model_executor/models/registry.py:797",
+   "site": "vllm/model_executor/models/registry.py:808",
    "route": "architecture",
    "backend": "TransformersMoEForCausalLM",
    "status": "refused",
@@ -1407,7 +1483,7 @@
    "id": "transformers_fallback:GemmaForCausalLM",
    "category": "transformers_fallback",
    "name": "GemmaForCausalLM",
-   "site": "vllm/model_executor/models/registry.py:798",
+   "site": "vllm/model_executor/models/registry.py:809",
    "route": "architecture",
    "backend": "TransformersForCausalLM",
    "status": "refused",
@@ -1417,7 +1493,7 @@
    "id": "transformers_fallback:GlmForCausalLM",
    "category": "transformers_fallback",
    "name": "GlmForCausalLM",
-   "site": "vllm/model_executor/models/registry.py:799",
+   "site": "vllm/model_executor/models/registry.py:810",
    "route": "architecture",
    "backend": "TransformersForCausalLM",
    "status": "refused",
@@ -1427,7 +1503,17 @@
    "id": "transformers_fallback:GPTBigCodeForCausalLM",
    "category": "transformers_fallback",
    "name": "GPTBigCodeForCausalLM",
-   "site": "vllm/model_executor/models/registry.py:800",
+   "site": "vllm/model_executor/models/registry.py:811",
+   "route": "architecture",
+   "backend": "TransformersForCausalLM",
+   "status": "refused",
+   "issue": "https://github.com/inference-sim/inference-sim/issues/2286"
+  },
+  {
+   "id": "transformers_fallback:GPTJForCausalLM",
+   "category": "transformers_fallback",
+   "name": "GPTJForCausalLM",
+   "site": "vllm/model_executor/models/registry.py:812",
    "route": "architecture",
    "backend": "TransformersForCausalLM",
    "status": "refused",
@@ -1437,7 +1523,7 @@
    "id": "transformers_fallback:GPTNeoXForCausalLM",
    "category": "transformers_fallback",
    "name": "GPTNeoXForCausalLM",
-   "site": "vllm/model_executor/models/registry.py:801",
+   "site": "vllm/model_executor/models/registry.py:813",
    "route": "architecture",
    "backend": "TransformersForCausalLM",
    "status": "refused",
@@ -1447,7 +1533,7 @@
    "id": "transformers_fallback:HunYuanDenseV1ForCausalLM",
    "category": "transformers_fallback",
    "name": "HunYuanDenseV1ForCausalLM",
-   "site": "vllm/model_executor/models/registry.py:802",
+   "site": "vllm/model_executor/models/registry.py:814",
    "route": "architecture",
    "backend": "TransformersForCausalLM",
    "status": "refused",
@@ -1457,9 +1543,29 @@
    "id": "transformers_fallback:HunYuanMoEV1ForCausalLM",
    "category": "transformers_fallback",
    "name": "HunYuanMoEV1ForCausalLM",
-   "site": "vllm/model_executor/models/registry.py:803",
+   "site": "vllm/model_executor/models/registry.py:815",
    "route": "architecture",
    "backend": "TransformersMoEForCausalLM",
+   "status": "refused",
+   "issue": "https://github.com/inference-sim/inference-sim/issues/2286"
+  },
+  {
+   "id": "transformers_fallback:InternLM3ForCausalLM",
+   "category": "transformers_fallback",
+   "name": "InternLM3ForCausalLM",
+   "site": "vllm/model_executor/models/registry.py:816",
+   "route": "architecture",
+   "backend": "TransformersForCausalLM",
+   "status": "refused",
+   "issue": "https://github.com/inference-sim/inference-sim/issues/2286"
+  },
+  {
+   "id": "transformers_fallback:IQuestCoderForCausalLM",
+   "category": "transformers_fallback",
+   "name": "IQuestCoderForCausalLM",
+   "site": "vllm/model_executor/models/registry.py:817",
+   "route": "architecture",
+   "backend": "TransformersForCausalLM",
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2286"
   },
@@ -1467,7 +1573,7 @@
    "id": "transformers_fallback:Jais2ForCausalLM",
    "category": "transformers_fallback",
    "name": "Jais2ForCausalLM",
-   "site": "vllm/model_executor/models/registry.py:804",
+   "site": "vllm/model_executor/models/registry.py:818",
    "route": "architecture",
    "backend": "TransformersForCausalLM",
    "status": "refused",
@@ -1477,7 +1583,7 @@
    "id": "transformers_fallback:Kolibri1ForCausalLM",
    "category": "transformers_fallback",
    "name": "Kolibri1ForCausalLM",
-   "site": "vllm/model_executor/models/registry.py:805",
+   "site": "vllm/model_executor/models/registry.py:819",
    "route": "architecture",
    "backend": "TransformersMoEForCausalLM",
    "status": "refused",
@@ -1487,7 +1593,7 @@
    "id": "transformers_fallback:LlamaForCausalLM",
    "category": "transformers_fallback",
    "name": "LlamaForCausalLM",
-   "site": "vllm/model_executor/models/registry.py:806",
+   "site": "vllm/model_executor/models/registry.py:820",
    "route": "architecture",
    "backend": "TransformersForCausalLM",
    "status": "refused",
@@ -1497,9 +1603,19 @@
    "id": "transformers_fallback:MellumForCausalLM",
    "category": "transformers_fallback",
    "name": "MellumForCausalLM",
-   "site": "vllm/model_executor/models/registry.py:807",
+   "site": "vllm/model_executor/models/registry.py:821",
    "route": "architecture",
    "backend": "TransformersMoEForCausalLM",
+   "status": "refused",
+   "issue": "https://github.com/inference-sim/inference-sim/issues/2286"
+  },
+  {
+   "id": "transformers_fallback:ModernBertDecoderForCausalLM",
+   "category": "transformers_fallback",
+   "name": "ModernBertDecoderForCausalLM",
+   "site": "vllm/model_executor/models/registry.py:822",
+   "route": "architecture",
+   "backend": "TransformersForCausalLM",
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2286"
   },
@@ -1507,7 +1623,7 @@
    "id": "transformers_fallback:NanbeigeForCausalLM",
    "category": "transformers_fallback",
    "name": "NanbeigeForCausalLM",
-   "site": "vllm/model_executor/models/registry.py:808",
+   "site": "vllm/model_executor/models/registry.py:823",
    "route": "architecture",
    "backend": "TransformersForCausalLM",
    "status": "refused",
@@ -1517,7 +1633,7 @@
    "id": "transformers_fallback:OlmoForCausalLM",
    "category": "transformers_fallback",
    "name": "OlmoForCausalLM",
-   "site": "vllm/model_executor/models/registry.py:809",
+   "site": "vllm/model_executor/models/registry.py:824",
    "route": "architecture",
    "backend": "TransformersForCausalLM",
    "status": "refused",
@@ -1527,7 +1643,7 @@
    "id": "transformers_fallback:Olmo2ForCausalLM",
    "category": "transformers_fallback",
    "name": "Olmo2ForCausalLM",
-   "site": "vllm/model_executor/models/registry.py:810",
+   "site": "vllm/model_executor/models/registry.py:825",
    "route": "architecture",
    "backend": "TransformersForCausalLM",
    "status": "refused",
@@ -1537,7 +1653,7 @@
    "id": "transformers_fallback:Olmo3ForCausalLM",
    "category": "transformers_fallback",
    "name": "Olmo3ForCausalLM",
-   "site": "vllm/model_executor/models/registry.py:811",
+   "site": "vllm/model_executor/models/registry.py:826",
    "route": "architecture",
    "backend": "TransformersForCausalLM",
    "status": "refused",
@@ -1547,7 +1663,17 @@
    "id": "transformers_fallback:OlmoeForCausalLM",
    "category": "transformers_fallback",
    "name": "OlmoeForCausalLM",
-   "site": "vllm/model_executor/models/registry.py:812",
+   "site": "vllm/model_executor/models/registry.py:827",
+   "route": "architecture",
+   "backend": "TransformersMoEForCausalLM",
+   "status": "refused",
+   "issue": "https://github.com/inference-sim/inference-sim/issues/2286"
+  },
+  {
+   "id": "transformers_fallback:Param2MoEForCausalLM",
+   "category": "transformers_fallback",
+   "name": "Param2MoEForCausalLM",
+   "site": "vllm/model_executor/models/registry.py:828",
    "route": "architecture",
    "backend": "TransformersMoEForCausalLM",
    "status": "refused",
@@ -1557,7 +1683,7 @@
    "id": "transformers_fallback:PhiForCausalLM",
    "category": "transformers_fallback",
    "name": "PhiForCausalLM",
-   "site": "vllm/model_executor/models/registry.py:813",
+   "site": "vllm/model_executor/models/registry.py:829",
    "route": "architecture",
    "backend": "TransformersForCausalLM",
    "status": "refused",
@@ -1567,7 +1693,7 @@
    "id": "transformers_fallback:Phi3ForCausalLM",
    "category": "transformers_fallback",
    "name": "Phi3ForCausalLM",
-   "site": "vllm/model_executor/models/registry.py:814",
+   "site": "vllm/model_executor/models/registry.py:830",
    "route": "architecture",
    "backend": "TransformersForCausalLM",
    "status": "refused",
@@ -1577,7 +1703,7 @@
    "id": "transformers_fallback:Qwen2ForCausalLM",
    "category": "transformers_fallback",
    "name": "Qwen2ForCausalLM",
-   "site": "vllm/model_executor/models/registry.py:815",
+   "site": "vllm/model_executor/models/registry.py:831",
    "route": "architecture",
    "backend": "TransformersForCausalLM",
    "status": "refused",
@@ -1587,7 +1713,27 @@
    "id": "transformers_fallback:Qwen2MoeForCausalLM",
    "category": "transformers_fallback",
    "name": "Qwen2MoeForCausalLM",
-   "site": "vllm/model_executor/models/registry.py:816",
+   "site": "vllm/model_executor/models/registry.py:832",
+   "route": "architecture",
+   "backend": "TransformersMoEForCausalLM",
+   "status": "refused",
+   "issue": "https://github.com/inference-sim/inference-sim/issues/2286"
+  },
+  {
+   "id": "transformers_fallback:SarvamMLAForCausalLM",
+   "category": "transformers_fallback",
+   "name": "SarvamMLAForCausalLM",
+   "site": "vllm/model_executor/models/registry.py:833",
+   "route": "architecture",
+   "backend": "TransformersMoEForCausalLM",
+   "status": "refused",
+   "issue": "https://github.com/inference-sim/inference-sim/issues/2286"
+  },
+  {
+   "id": "transformers_fallback:SarvamMoEForCausalLM",
+   "category": "transformers_fallback",
+   "name": "SarvamMoEForCausalLM",
+   "site": "vllm/model_executor/models/registry.py:834",
    "route": "architecture",
    "backend": "TransformersMoEForCausalLM",
    "status": "refused",
@@ -1597,7 +1743,7 @@
    "id": "transformers_fallback:SeedOssForCausalLM",
    "category": "transformers_fallback",
    "name": "SeedOssForCausalLM",
-   "site": "vllm/model_executor/models/registry.py:817",
+   "site": "vllm/model_executor/models/registry.py:835",
    "route": "architecture",
    "backend": "TransformersForCausalLM",
    "status": "refused",
@@ -1607,7 +1753,7 @@
    "id": "transformers_fallback:SmolLM3ForCausalLM",
    "category": "transformers_fallback",
    "name": "SmolLM3ForCausalLM",
-   "site": "vllm/model_executor/models/registry.py:818",
+   "site": "vllm/model_executor/models/registry.py:836",
    "route": "architecture",
    "backend": "TransformersForCausalLM",
    "status": "refused",
@@ -1617,7 +1763,7 @@
    "id": "transformers_fallback:StableLmForCausalLM",
    "category": "transformers_fallback",
    "name": "StableLmForCausalLM",
-   "site": "vllm/model_executor/models/registry.py:819",
+   "site": "vllm/model_executor/models/registry.py:837",
    "route": "architecture",
    "backend": "TransformersForCausalLM",
    "status": "refused",
@@ -1627,7 +1773,7 @@
    "id": "transformers_fallback:Starcoder2ForCausalLM",
    "category": "transformers_fallback",
    "name": "Starcoder2ForCausalLM",
-   "site": "vllm/model_executor/models/registry.py:820",
+   "site": "vllm/model_executor/models/registry.py:838",
    "route": "architecture",
    "backend": "TransformersForCausalLM",
    "status": "refused",
@@ -1637,7 +1783,17 @@
    "id": "transformers_fallback:VaultGemmaForCausalLM",
    "category": "transformers_fallback",
    "name": "VaultGemmaForCausalLM",
-   "site": "vllm/model_executor/models/registry.py:821",
+   "site": "vllm/model_executor/models/registry.py:839",
+   "route": "architecture",
+   "backend": "TransformersForCausalLM",
+   "status": "refused",
+   "issue": "https://github.com/inference-sim/inference-sim/issues/2286"
+  },
+  {
+   "id": "transformers_fallback:YoutuForCausalLM",
+   "category": "transformers_fallback",
+   "name": "YoutuForCausalLM",
+   "site": "vllm/model_executor/models/registry.py:840",
    "route": "architecture",
    "backend": "TransformersForCausalLM",
    "status": "refused",
@@ -1647,7 +1803,7 @@
    "id": "transformers_fallback:LlamaModel",
    "category": "transformers_fallback",
    "name": "LlamaModel",
-   "site": "vllm/model_executor/models/registry.py:823",
+   "site": "vllm/model_executor/models/registry.py:842",
    "route": "architecture",
    "backend": "TransformersEmbeddingModel",
    "status": "refused",
@@ -1657,7 +1813,7 @@
    "id": "transformers_fallback:MistralModel",
    "category": "transformers_fallback",
    "name": "MistralModel",
-   "site": "vllm/model_executor/models/registry.py:824",
+   "site": "vllm/model_executor/models/registry.py:843",
    "route": "architecture",
    "backend": "TransformersEmbeddingModel",
    "status": "refused",
@@ -1667,7 +1823,7 @@
    "id": "transformers_fallback:Qwen2Model",
    "category": "transformers_fallback",
    "name": "Qwen2Model",
-   "site": "vllm/model_executor/models/registry.py:825",
+   "site": "vllm/model_executor/models/registry.py:844",
    "route": "architecture",
    "backend": "TransformersEmbeddingModel",
    "status": "refused",
@@ -1677,7 +1833,7 @@
    "id": "transformers_fallback:AriaForConditionalGeneration",
    "category": "transformers_fallback",
    "name": "AriaForConditionalGeneration",
-   "site": "vllm/model_executor/models/registry.py:827",
+   "site": "vllm/model_executor/models/registry.py:846",
    "route": "architecture",
    "backend": "TransformersMultiModalMoEForCausalLM",
    "status": "refused",
@@ -1687,7 +1843,17 @@
    "id": "transformers_fallback:Emu3ForConditionalGeneration",
    "category": "transformers_fallback",
    "name": "Emu3ForConditionalGeneration",
-   "site": "vllm/model_executor/models/registry.py:831",
+   "site": "vllm/model_executor/models/registry.py:850",
+   "route": "architecture",
+   "backend": "TransformersMultiModalForCausalLM",
+   "status": "refused",
+   "issue": "https://github.com/inference-sim/inference-sim/issues/2286"
+  },
+  {
+   "id": "transformers_fallback:GraniteDoclingForConditionalGeneration",
+   "category": "transformers_fallback",
+   "name": "GraniteDoclingForConditionalGeneration",
+   "site": "vllm/model_executor/models/registry.py:854",
    "route": "architecture",
    "backend": "TransformersMultiModalForCausalLM",
    "status": "refused",
@@ -1697,9 +1863,19 @@
    "id": "transformers_fallback:HunYuanVLForConditionalGeneration",
    "category": "transformers_fallback",
    "name": "HunYuanVLForConditionalGeneration",
-   "site": "vllm/model_executor/models/registry.py:835",
+   "site": "vllm/model_executor/models/registry.py:858",
    "route": "architecture",
    "backend": "TransformersMultiModalForCausalLM",
+   "status": "refused",
+   "issue": "https://github.com/inference-sim/inference-sim/issues/2286"
+  },
+  {
+   "id": "transformers_fallback:OmniASRForConditionalGeneration",
+   "category": "transformers_fallback",
+   "name": "OmniASRForConditionalGeneration",
+   "site": "vllm/model_executor/models/registry.py:862",
+   "route": "architecture",
+   "backend": "TransformersMultiModalForTranscription",
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2286"
   },
@@ -1707,7 +1883,7 @@
    "id": "transformers_fallback:VibeVoiceAsrForConditionalGeneration",
    "category": "transformers_fallback",
    "name": "VibeVoiceAsrForConditionalGeneration",
-   "site": "vllm/model_executor/models/registry.py:839",
+   "site": "vllm/model_executor/models/registry.py:866",
    "route": "architecture",
    "backend": "TransformersMultiModalForTranscription",
    "status": "refused",
@@ -1717,7 +1893,7 @@
    "id": "transformers_fallback:TransformersForCausalLM",
    "category": "transformers_fallback",
    "name": "TransformersForCausalLM",
-   "site": "vllm/model_executor/models/registry.py:847",
+   "site": "vllm/model_executor/models/registry.py:874",
    "route": "backend_class",
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2286"
@@ -1726,7 +1902,7 @@
    "id": "transformers_fallback:TransformersMoEForCausalLM",
    "category": "transformers_fallback",
    "name": "TransformersMoEForCausalLM",
-   "site": "vllm/model_executor/models/registry.py:848",
+   "site": "vllm/model_executor/models/registry.py:875",
    "route": "backend_class",
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2286"
@@ -1735,7 +1911,7 @@
    "id": "transformers_fallback:TransformersForMTP",
    "category": "transformers_fallback",
    "name": "TransformersForMTP",
-   "site": "vllm/model_executor/models/registry.py:850",
+   "site": "vllm/model_executor/models/registry.py:877",
    "route": "backend_class",
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2286"
@@ -1744,7 +1920,7 @@
    "id": "transformers_fallback:TransformersMoEForMTP",
    "category": "transformers_fallback",
    "name": "TransformersMoEForMTP",
-   "site": "vllm/model_executor/models/registry.py:851",
+   "site": "vllm/model_executor/models/registry.py:878",
    "route": "backend_class",
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2286"
@@ -1753,7 +1929,7 @@
    "id": "transformers_fallback:TransformersMultiModalForCausalLM",
    "category": "transformers_fallback",
    "name": "TransformersMultiModalForCausalLM",
-   "site": "vllm/model_executor/models/registry.py:853",
+   "site": "vllm/model_executor/models/registry.py:880",
    "route": "backend_class",
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2286"
@@ -1762,7 +1938,7 @@
    "id": "transformers_fallback:TransformersMultiModalForTranscription",
    "category": "transformers_fallback",
    "name": "TransformersMultiModalForTranscription",
-   "site": "vllm/model_executor/models/registry.py:857",
+   "site": "vllm/model_executor/models/registry.py:884",
    "route": "backend_class",
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2286"
@@ -1771,7 +1947,7 @@
    "id": "transformers_fallback:TransformersMultiModalMoEForCausalLM",
    "category": "transformers_fallback",
    "name": "TransformersMultiModalMoEForCausalLM",
-   "site": "vllm/model_executor/models/registry.py:861",
+   "site": "vllm/model_executor/models/registry.py:888",
    "route": "backend_class",
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2286"
@@ -1780,7 +1956,7 @@
    "id": "transformers_fallback:TransformersEmbeddingModel",
    "category": "transformers_fallback",
    "name": "TransformersEmbeddingModel",
-   "site": "vllm/model_executor/models/registry.py:866",
+   "site": "vllm/model_executor/models/registry.py:893",
    "route": "backend_class",
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2286"
@@ -1789,7 +1965,7 @@
    "id": "transformers_fallback:TransformersMoEEmbeddingModel",
    "category": "transformers_fallback",
    "name": "TransformersMoEEmbeddingModel",
-   "site": "vllm/model_executor/models/registry.py:867",
+   "site": "vllm/model_executor/models/registry.py:894",
    "route": "backend_class",
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2286"
@@ -1798,7 +1974,7 @@
    "id": "transformers_fallback:TransformersMultiModalEmbeddingModel",
    "category": "transformers_fallback",
    "name": "TransformersMultiModalEmbeddingModel",
-   "site": "vllm/model_executor/models/registry.py:868",
+   "site": "vllm/model_executor/models/registry.py:895",
    "route": "backend_class",
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2286"
@@ -1807,7 +1983,7 @@
    "id": "transformers_fallback:TransformersForSequenceClassification",
    "category": "transformers_fallback",
    "name": "TransformersForSequenceClassification",
-   "site": "vllm/model_executor/models/registry.py:873",
+   "site": "vllm/model_executor/models/registry.py:900",
    "route": "backend_class",
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2286"
@@ -1816,7 +1992,7 @@
    "id": "transformers_fallback:TransformersMoEForSequenceClassification",
    "category": "transformers_fallback",
    "name": "TransformersMoEForSequenceClassification",
-   "site": "vllm/model_executor/models/registry.py:877",
+   "site": "vllm/model_executor/models/registry.py:904",
    "route": "backend_class",
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2286"
@@ -1825,7 +2001,7 @@
    "id": "transformers_fallback:TransformersMultiModalForSequenceClassification",
    "category": "transformers_fallback",
    "name": "TransformersMultiModalForSequenceClassification",
-   "site": "vllm/model_executor/models/registry.py:881",
+   "site": "vllm/model_executor/models/registry.py:908",
    "route": "backend_class",
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2286"
@@ -1834,7 +2010,7 @@
    "id": "transformers_fallback:auto",
    "category": "transformers_fallback",
    "name": "auto",
-   "site": "vllm/model_executor/models/registry.py:1370",
+   "site": "vllm/model_executor/models/registry.py:1407",
    "route": "unregistered_architecture",
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2286"
@@ -1948,7 +2124,7 @@
    "id": "moe_tuned_rule:device_name_source",
    "category": "moe_tuned_rule",
    "name": "device_name_source",
-   "site": "vllm/utils/platform_utils.py:73",
+   "site": "vllm/utils/platform_utils.py:84",
    "value": [
     "name = current_platform.get_device_name(device_id)",
     "name = re.sub('[\\\\s/]+', '_', name)"
@@ -1963,7 +2139,7 @@
    "name": "AMD_Instinct_MI300X",
    "site": "vllm/model_executor/layers/fused_moe/configs/E=128,N=1024,device_name=AMD_Instinct_MI300X,dtype=fp8_w8a8.json:1",
    "value": {
-    "files": 35,
+    "files": 36,
     "down_files": 0
    },
    "status": "refused",
@@ -1989,7 +2165,7 @@
    "name": "AMD_Instinct_MI325X",
    "site": "vllm/model_executor/layers/fused_moe/configs/E=128,N=1024,device_name=AMD_Instinct_MI325X,dtype=fp8_w8a8.json:1",
    "value": {
-    "files": 20,
+    "files": 22,
     "down_files": 0
    },
    "status": "refused",
@@ -2003,6 +2179,19 @@
    "site": "vllm/model_executor/layers/fused_moe/configs/E=256,N=1024,device_name=AMD_Instinct_MI325_OAM,dtype=fp8_w8a8,block_shape=[128,128].json:1",
    "value": {
     "files": 3,
+    "down_files": 0
+   },
+   "status": "refused",
+   "issue": "https://github.com/inference-sim/inference-sim/issues/2103",
+   "why": "the per-device tuned fused-MoE configuration is not selected or hashed into the kernel's CodeHash (design 9.2, G1); the Result carries no G1 data yet"
+  },
+  {
+   "id": "moe_tuned_device:AMD_Instinct_MI350P",
+   "category": "moe_tuned_device",
+   "name": "AMD_Instinct_MI350P",
+   "site": "vllm/model_executor/layers/fused_moe/configs/E=64,N=4096,device_name=AMD_Instinct_MI350P.json:1",
+   "value": {
+    "files": 1,
     "down_files": 0
    },
    "status": "refused",
@@ -2055,6 +2244,19 @@
    "site": "vllm/model_executor/layers/fused_moe/configs/E=160,N=384,device_name=AMD_Instinct_MI355_OAM,dtype=fp8_w8a8.json:1",
    "value": {
     "files": 4,
+    "down_files": 0
+   },
+   "status": "refused",
+   "issue": "https://github.com/inference-sim/inference-sim/issues/2103",
+   "why": "the per-device tuned fused-MoE configuration is not selected or hashed into the kernel's CodeHash (design 9.2, G1); the Result carries no G1 data yet"
+  },
+  {
+   "id": "moe_tuned_device:AMD_Radeon_8060S",
+   "category": "moe_tuned_device",
+   "name": "AMD_Radeon_8060S",
+   "site": "vllm/model_executor/layers/fused_moe/configs/E=256,N=512,device_name=AMD_Radeon_8060S,dtype=fp8_w8a8,block_shape=[128,128].json:1",
+   "value": {
+    "files": 1,
     "down_files": 0
    },
    "status": "refused",
@@ -2184,7 +2386,7 @@
    "name": "NVIDIA_GB10",
    "site": "vllm/model_executor/layers/fused_moe/configs/E=256,N=512,device_name=NVIDIA_GB10,dtype=fp8_w8a8,block_shape=[128,128].json:1",
    "value": {
-    "files": 2,
+    "files": 3,
     "down_files": 0
    },
    "status": "refused",
@@ -2211,6 +2413,19 @@
    "site": "vllm/model_executor/layers/fused_moe/configs/E=64,N=640,device_name=NVIDIA_GeForce_RTX_4090,dtype=fp8_w8a8.json:1",
    "value": {
     "files": 2,
+    "down_files": 0
+   },
+   "status": "refused",
+   "issue": "https://github.com/inference-sim/inference-sim/issues/2103",
+   "why": "the per-device tuned fused-MoE configuration is not selected or hashed into the kernel's CodeHash (design 9.2, G1); the Result carries no G1 data yet"
+  },
+  {
+   "id": "moe_tuned_device:NVIDIA_GeForce_RTX_5090",
+   "category": "moe_tuned_device",
+   "name": "NVIDIA_GeForce_RTX_5090",
+   "site": "vllm/model_executor/layers/fused_moe/configs/E=64,N=1408,device_name=NVIDIA_GeForce_RTX_5090,dtype=fp8_w8a8.json:1",
+   "value": {
+    "files": 1,
     "down_files": 0
    },
    "status": "refused",
@@ -2413,7 +2628,7 @@
    "id": "engine_default:CacheConfig.gpu_memory_utilization",
    "category": "engine_default",
    "name": "CacheConfig.gpu_memory_utilization",
-   "site": "vllm/config/cache.py:216",
+   "site": "vllm/config/cache.py:220",
    "value": null,
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2290",
@@ -2423,7 +2638,7 @@
    "id": "engine_default:CacheConfig.cache_dtype",
    "category": "engine_default",
    "name": "CacheConfig.cache_dtype",
-   "site": "vllm/config/cache.py:245",
+   "site": "vllm/config/cache.py:249",
    "value": "auto",
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2613",
@@ -2433,7 +2648,7 @@
    "id": "engine_default:CacheConfig.enable_prefix_caching",
    "category": "engine_default",
    "name": "CacheConfig.enable_prefix_caching",
-   "site": "vllm/config/cache.py:267",
+   "site": "vllm/config/cache.py:271",
    "value": true,
    "status": "modelled",
    "evidence": [
@@ -2445,7 +2660,7 @@
    "id": "engine_default:CacheConfig.prefix_caching_hash_algo",
    "category": "engine_default",
    "name": "CacheConfig.prefix_caching_hash_algo",
-   "site": "vllm/config/cache.py:269",
+   "site": "vllm/config/cache.py:273",
    "value": "sha256",
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2613",
@@ -2455,7 +2670,7 @@
    "id": "engine_default:CacheConfig.num_gpu_blocks_override",
    "category": "engine_default",
    "name": "CacheConfig.num_gpu_blocks_override",
-   "site": "vllm/config/cache.py:261",
+   "site": "vllm/config/cache.py:265",
    "value": null,
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2613",
@@ -2465,7 +2680,7 @@
    "id": "engine_default:CacheConfig.kv_cache_memory_bytes",
    "category": "engine_default",
    "name": "CacheConfig.kv_cache_memory_bytes",
-   "site": "vllm/config/cache.py:378",
+   "site": "vllm/config/cache.py:383",
    "value": null,
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2613",
@@ -2475,7 +2690,7 @@
    "id": "engine_default:CacheConfig.mamba_block_size",
    "category": "engine_default",
    "name": "CacheConfig.mamba_block_size",
-   "site": "vllm/config/cache.py:303",
+   "site": "vllm/config/cache.py:308",
    "value": null,
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2617",
@@ -2505,7 +2720,7 @@
    "id": "engine_default:CacheConfig.resolved_gpu_memory_utilization",
    "category": "engine_default",
    "name": "CacheConfig.resolved_gpu_memory_utilization",
-   "site": "vllm/config/cache.py:490",
+   "site": "vllm/config/cache.py:494",
    "value": [
     {
      "when": [
@@ -2560,7 +2775,7 @@
    "id": "engine_default:SchedulerConfig.enable_chunked_prefill",
    "category": "engine_default",
    "name": "SchedulerConfig.enable_chunked_prefill",
-   "site": "vllm/config/scheduler.py:160",
+   "site": "vllm/config/scheduler.py:165",
    "value": true,
    "status": "modelled",
    "evidence": [
@@ -2575,7 +2790,7 @@
    "id": "engine_default:SchedulerConfig.policy",
    "category": "engine_default",
    "name": "SchedulerConfig.policy",
-   "site": "vllm/config/scheduler.py:195",
+   "site": "vllm/config/scheduler.py:200",
    "value": "fcfs",
    "status": "modelled",
    "evidence": [
@@ -2598,7 +2813,7 @@
    "id": "engine_default:SchedulerConfig.prefill_schedule_interval",
    "category": "engine_default",
    "name": "SchedulerConfig.prefill_schedule_interval",
-   "site": "vllm/config/scheduler.py:239",
+   "site": "vllm/config/scheduler.py:244",
    "value": 1,
    "status": "modelled",
    "evidence": [
@@ -2610,7 +2825,7 @@
    "id": "engine_default:SchedulerConfig.async_scheduling",
    "category": "engine_default",
    "name": "SchedulerConfig.async_scheduling",
-   "site": "vllm/config/scheduler.py:270",
+   "site": "vllm/config/scheduler.py:299",
    "value": null,
    "status": "modelled",
    "evidence": [
@@ -2622,7 +2837,7 @@
    "id": "engine_default:SchedulerConfig.async_scheduling_depth",
    "category": "engine_default",
    "name": "SchedulerConfig.async_scheduling_depth",
-   "site": "vllm/config/scheduler.py:275",
+   "site": "vllm/config/scheduler.py:304",
    "value": 2,
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2290",
@@ -2632,7 +2847,7 @@
    "id": "engine_default:SchedulerConfig.stream_interval",
    "category": "engine_default",
    "name": "SchedulerConfig.stream_interval",
-   "site": "vllm/config/scheduler.py:284",
+   "site": "vllm/config/scheduler.py:313",
    "value": 1,
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2613",
@@ -2676,7 +2891,7 @@
    "id": "engine_default:KVEventsConfig.enable_kv_cache_events",
    "category": "engine_default",
    "name": "KVEventsConfig.enable_kv_cache_events",
-   "site": "vllm/config/kv_events.py:14",
+   "site": "vllm/config/kv_events.py:65",
    "value": false,
    "status": "modelled",
    "evidence": [
@@ -2687,7 +2902,7 @@
    "id": "engine_default:KVEventsConfig.publisher",
    "category": "engine_default",
    "name": "KVEventsConfig.publisher",
-   "site": "vllm/config/kv_events.py:19",
+   "site": "vllm/config/kv_events.py:18",
    "value": null,
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2618",
@@ -2697,7 +2912,7 @@
    "id": "engine_default:KVEventsConfig.endpoint",
    "category": "engine_default",
    "name": "KVEventsConfig.endpoint",
-   "site": "vllm/config/kv_events.py:23",
+   "site": "vllm/config/kv_events.py:22",
    "value": "tcp://*:5557",
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2618",
@@ -2707,7 +2922,7 @@
    "id": "engine_default:KVEventsConfig.replay_endpoint",
    "category": "engine_default",
    "name": "KVEventsConfig.replay_endpoint",
-   "site": "vllm/config/kv_events.py:27",
+   "site": "vllm/config/kv_events.py:26",
    "value": null,
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2618",
@@ -2717,7 +2932,7 @@
    "id": "engine_default:KVEventsConfig.buffer_steps",
    "category": "engine_default",
    "name": "KVEventsConfig.buffer_steps",
-   "site": "vllm/config/kv_events.py:31",
+   "site": "vllm/config/kv_events.py:30",
    "value": 10000,
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2618",
@@ -2727,7 +2942,7 @@
    "id": "engine_default:KVEventsConfig.hwm",
    "category": "engine_default",
    "name": "KVEventsConfig.hwm",
-   "site": "vllm/config/kv_events.py:38",
+   "site": "vllm/config/kv_events.py:37",
    "value": 100000,
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2618",
@@ -2737,7 +2952,7 @@
    "id": "engine_default:KVEventsConfig.max_queue_size",
    "category": "engine_default",
    "name": "KVEventsConfig.max_queue_size",
-   "site": "vllm/config/kv_events.py:43",
+   "site": "vllm/config/kv_events.py:42",
    "value": 100000,
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2618",
@@ -2747,7 +2962,7 @@
    "id": "engine_default:KVEventsConfig.topic",
    "category": "engine_default",
    "name": "KVEventsConfig.topic",
-   "site": "vllm/config/kv_events.py:47",
+   "site": "vllm/config/kv_events.py:46",
    "value": "",
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2618",
@@ -2797,7 +3012,7 @@
    "id": "kv_event_emitter:cache_partial_block",
    "category": "kv_event_emitter",
    "name": "cache_partial_block",
-   "site": "vllm/v1/core/block_pool.py:555",
+   "site": "vllm/v1/core/block_pool.py:547",
    "value": {
     "event": "BlockStored",
     "when": [
@@ -2806,7 +3021,8 @@
     ],
     "called_from": [
      "vllm/v1/core/single_type_kv_cache_manager.py::FullAttentionManager._cache_partial_tail_block",
-     "vllm/v1/core/single_type_kv_cache_manager.py::MambaManager._cache_partial_tail_block"
+     "vllm/v1/core/single_type_kv_cache_manager.py::MambaManager._cache_partial_tail_block",
+     "vllm/v1/core/single_type_kv_cache_manager.py::MambaManager.prepare_prefill_checkpoint"
     ]
    },
    "status": "refused",
@@ -2817,7 +3033,7 @@
    "id": "kv_event_emitter:_emit_block_removed_events",
    "category": "kv_event_emitter",
    "name": "_emit_block_removed_events",
-   "site": "vllm/v1/core/block_pool.py:633",
+   "site": "vllm/v1/core/block_pool.py:625",
    "value": {
     "event": "BlockRemoved",
     "when": [
@@ -2836,7 +3052,7 @@
    "id": "kv_event_emitter:reset_prefix_cache",
    "category": "kv_event_emitter",
    "name": "reset_prefix_cache",
-   "site": "vllm/v1/core/block_pool.py:899",
+   "site": "vllm/v1/core/block_pool.py:906",
    "value": {
     "event": "AllBlocksCleared",
     "when": [
@@ -2856,7 +3072,7 @@
    "id": "kv_report_mode:full",
    "category": "kv_report_mode",
    "name": "full",
-   "site": "vllm/v1/core/kv_cache_manager.py:324",
+   "site": "vllm/v1/core/kv_cache_manager.py:361",
    "value": {
     "default": false,
     "when": "num_new_computed_tokens > 0 and self.enable_kv_cache_events and (getattr(request, 'kv_cache_report_mode', 'incremental') == 'full')",
@@ -2872,7 +3088,7 @@
    "id": "kv_report_mode:incremental",
    "category": "kv_report_mode",
    "name": "incremental",
-   "site": "vllm/v1/request.py:137",
+   "site": "vllm/v1/request.py:139",
    "value": {
     "default": true,
     "on_cache_hit": []
@@ -2885,93 +3101,93 @@
    "id": "step_input_kind:ADD",
    "category": "step_input_kind",
    "name": "ADD",
-   "site": "vllm/v1/engine/__init__.py:382",
+   "site": "vllm/v1/engine/__init__.py:402",
    "value": "during_step",
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2595",
-   "why": "the declared step boundary (DEV-3) and its oracle check do not cover step N+2 under async scheduling; the goldens were recorded at v0.33.0 (#2290)"
+   "why": "the declared step boundary (DEV-3) and its oracle check do not cover step N+2 under async scheduling"
   },
   {
    "id": "step_input_kind:ABORT",
    "category": "step_input_kind",
    "name": "ABORT",
-   "site": "vllm/v1/engine/__init__.py:383",
+   "site": "vllm/v1/engine/__init__.py:403",
    "value": "during_step",
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2595",
-   "why": "the declared step boundary (DEV-3) and its oracle check do not cover step N+2 under async scheduling; the goldens were recorded at v0.33.0 (#2290)"
+   "why": "the declared step boundary (DEV-3) and its oracle check do not cover step N+2 under async scheduling"
   },
   {
    "id": "step_input_kind:START_DP_WAVE",
    "category": "step_input_kind",
    "name": "START_DP_WAVE",
-   "site": "vllm/v1/engine/__init__.py:384",
+   "site": "vllm/v1/engine/__init__.py:404",
    "value": "after_step",
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2595",
-   "why": "the declared step boundary (DEV-3) and its oracle check do not cover step N+2 under async scheduling; the goldens were recorded at v0.33.0 (#2290)"
+   "why": "the declared step boundary (DEV-3) and its oracle check do not cover step N+2 under async scheduling"
   },
   {
    "id": "step_input_kind:UTILITY",
    "category": "step_input_kind",
    "name": "UTILITY",
-   "site": "vllm/v1/engine/__init__.py:385",
+   "site": "vllm/v1/engine/__init__.py:405",
    "value": "after_step",
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2595",
-   "why": "the declared step boundary (DEV-3) and its oracle check do not cover step N+2 under async scheduling; the goldens were recorded at v0.33.0 (#2290)"
+   "why": "the declared step boundary (DEV-3) and its oracle check do not cover step N+2 under async scheduling"
   },
   {
    "id": "step_input_kind:EXECUTOR_FAILED",
    "category": "step_input_kind",
    "name": "EXECUTOR_FAILED",
-   "site": "vllm/v1/engine/__init__.py:387",
+   "site": "vllm/v1/engine/__init__.py:407",
    "value": "during_step",
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2595",
-   "why": "the declared step boundary (DEV-3) and its oracle check do not cover step N+2 under async scheduling; the goldens were recorded at v0.33.0 (#2290)"
+   "why": "the declared step boundary (DEV-3) and its oracle check do not cover step N+2 under async scheduling"
   },
   {
    "id": "step_input_kind:WAKEUP",
    "category": "step_input_kind",
    "name": "WAKEUP",
-   "site": "vllm/v1/engine/__init__.py:389",
+   "site": "vllm/v1/engine/__init__.py:409",
    "value": "during_step",
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2595",
-   "why": "the declared step boundary (DEV-3) and its oracle check do not cover step N+2 under async scheduling; the goldens were recorded at v0.33.0 (#2290)"
+   "why": "the declared step boundary (DEV-3) and its oracle check do not cover step N+2 under async scheduling"
   },
   {
    "id": "step_input_read:EngineCoreProc._process_input_queue:get#1",
    "category": "step_input_read",
    "name": "EngineCoreProc._process_input_queue:get#1",
-   "site": "vllm/v1/engine/core.py:1860",
+   "site": "vllm/v1/engine/core.py:1925",
    "value": {
     "filtered_by_step_kind": false,
     "when": []
    },
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2595",
-   "why": "the declared step boundary (DEV-3) and its oracle check do not cover step N+2 under async scheduling; the goldens were recorded at v0.33.0 (#2290)"
+   "why": "the declared step boundary (DEV-3) and its oracle check do not cover step N+2 under async scheduling"
   },
   {
    "id": "step_input_read:EngineCoreProc._process_input_queue:get_nowait#1",
    "category": "step_input_read",
    "name": "EngineCoreProc._process_input_queue:get_nowait#1",
-   "site": "vllm/v1/engine/core.py:1872",
+   "site": "vllm/v1/engine/core.py:1937",
    "value": {
     "filtered_by_step_kind": false,
     "when": []
    },
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2595",
-   "why": "the declared step boundary (DEV-3) and its oracle check do not cover step N+2 under async scheduling; the goldens were recorded at v0.33.0 (#2290)"
+   "why": "the declared step boundary (DEV-3) and its oracle check do not cover step N+2 under async scheduling"
   },
   {
-   "id": "step_input_read:EngineCoreProc._wait_for_output:queue#1",
+   "id": "step_input_read:EngineCoreProc._handle_inputs_while_waiting:queue#1",
    "category": "step_input_read",
-   "name": "EngineCoreProc._wait_for_output:queue#1",
-   "site": "vllm/v1/engine/core.py:1963",
+   "name": "EngineCoreProc._handle_inputs_while_waiting:queue#1",
+   "site": "vllm/v1/engine/core.py:2029",
    "value": {
     "filtered_by_step_kind": true,
     "when": [
@@ -2980,13 +3196,13 @@
    },
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2595",
-   "why": "the declared step boundary (DEV-3) and its oracle check do not cover step N+2 under async scheduling; the goldens were recorded at v0.33.0 (#2290)"
+   "why": "the declared step boundary (DEV-3) and its oracle check do not cover step N+2 under async scheduling"
   },
   {
-   "id": "step_input_read:EngineCoreProc._wait_for_output:get_nowait#1",
+   "id": "step_input_read:EngineCoreProc._handle_inputs_while_waiting:get_nowait#1",
    "category": "step_input_read",
-   "name": "EngineCoreProc._wait_for_output:get_nowait#1",
-   "site": "vllm/v1/engine/core.py:1967",
+   "name": "EngineCoreProc._handle_inputs_while_waiting:get_nowait#1",
+   "site": "vllm/v1/engine/core.py:2033",
    "value": {
     "filtered_by_step_kind": true,
     "when": [
@@ -2996,13 +3212,13 @@
    },
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2595",
-   "why": "the declared step boundary (DEV-3) and its oracle check do not cover step N+2 under async scheduling; the goldens were recorded at v0.33.0 (#2290)"
+   "why": "the declared step boundary (DEV-3) and its oracle check do not cover step N+2 under async scheduling"
   },
   {
    "id": "async_depth:max_concurrent_batches",
    "category": "async_depth",
    "name": "max_concurrent_batches",
-   "site": "vllm/config/vllm.py:648",
+   "site": "vllm/config/vllm.py:660",
    "value": [
     {
      "when": [
@@ -3019,35 +3235,35 @@
    ],
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2595",
-   "why": "the declared step boundary (DEV-3) and its oracle check do not cover step N+2 under async scheduling; the goldens were recorded at v0.33.0 (#2290)"
+   "why": "the declared step boundary (DEV-3) and its oracle check do not cover step N+2 under async scheduling"
   },
   {
    "id": "async_depth:batch_queue_enabled",
    "category": "async_depth",
    "name": "batch_queue_enabled",
-   "site": "vllm/v1/engine/core.py:235",
+   "site": "vllm/v1/engine/core.py:239",
    "value": {
     "when": "self.batch_queue_size > 1"
    },
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2595",
-   "why": "the declared step boundary (DEV-3) and its oracle check do not cover step N+2 under async scheduling; the goldens were recorded at v0.33.0 (#2290)"
+   "why": "the declared step boundary (DEV-3) and its oracle check do not cover step N+2 under async scheduling"
   },
   {
    "id": "async_depth:step_function",
    "category": "async_depth",
    "name": "step_function",
-   "site": "vllm/v1/engine/core.py:265",
+   "site": "vllm/v1/engine/core.py:276",
    "value": "self.step if self.batch_queue is None else self.step_with_batch_queue",
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2595",
-   "why": "the declared step boundary (DEV-3) and its oracle check do not cover step N+2 under async scheduling; the goldens were recorded at v0.33.0 (#2290)"
+   "why": "the declared step boundary (DEV-3) and its oracle check do not cover step N+2 under async scheduling"
   },
   {
    "id": "async_default:async_scheduling=False if self.model_config is not None and self.model_config.runner_type == 'pooling'",
    "category": "async_default",
    "name": "async_scheduling=False if self.model_config is not None and self.model_config.runner_type == 'pooling'",
-   "site": "vllm/config/vllm.py:1754",
+   "site": "vllm/config/vllm.py:1875",
    "value": {
     "when": [
      "self.model_config is not None and self.model_config.runner_type == 'pooling'"
@@ -3055,13 +3271,13 @@
    },
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2595",
-   "why": "the declared step boundary (DEV-3) and its oracle check do not cover step N+2 under async scheduling; the goldens were recorded at v0.33.0 (#2290)"
+   "why": "the declared step boundary (DEV-3) and its oracle check do not cover step N+2 under async scheduling"
   },
   {
    "id": "async_default:async_scheduling=False if not executor_supports_async_sched",
    "category": "async_default",
    "name": "async_scheduling=False if not executor_supports_async_sched",
-   "site": "vllm/config/vllm.py:1761",
+   "site": "vllm/config/vllm.py:1882",
    "value": {
     "when": [
      "not (self.model_config is not None and self.model_config.runner_type == 'pooling')",
@@ -3070,13 +3286,13 @@
    },
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2595",
-   "why": "the declared step boundary (DEV-3) and its oracle check do not cover step N+2 under async scheduling; the goldens were recorded at v0.33.0 (#2290)"
+   "why": "the declared step boundary (DEV-3) and its oracle check do not cover step N+2 under async scheduling"
   },
   {
    "id": "async_default:async_scheduling=False if uses_rocm_deepep_ht_dbo",
    "category": "async_default",
    "name": "async_scheduling=False if uses_rocm_deepep_ht_dbo",
-   "site": "vllm/config/vllm.py:1768",
+   "site": "vllm/config/vllm.py:1889",
    "value": {
     "when": [
      "not (self.model_config is not None and self.model_config.runner_type == 'pooling')",
@@ -3086,13 +3302,13 @@
    },
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2595",
-   "why": "the declared step boundary (DEV-3) and its oracle check do not cover step N+2 under async scheduling; the goldens were recorded at v0.33.0 (#2290)"
+   "why": "the declared step boundary (DEV-3) and its oracle check do not cover step N+2 under async scheduling"
   },
   {
    "id": "async_default:async_scheduling=True otherwise",
    "category": "async_default",
    "name": "async_scheduling=True otherwise",
-   "site": "vllm/config/vllm.py:1770",
+   "site": "vllm/config/vllm.py:1891",
    "value": {
     "when": [
      "not (self.model_config is not None and self.model_config.runner_type == 'pooling')",
@@ -3102,7 +3318,7 @@
    },
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2595",
-   "why": "the declared step boundary (DEV-3) and its oracle check do not cover step N+2 under async scheduling; the goldens were recorded at v0.33.0 (#2290)"
+   "why": "the declared step boundary (DEV-3) and its oracle check do not cover step N+2 under async scheduling"
   },
   {
    "id": "async_placeholder:scheduler_output.pending_structured_output_tokens",
@@ -3115,7 +3331,7 @@
    },
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2595",
-   "why": "the declared step boundary (DEV-3) and its oracle check do not cover step N+2 under async scheduling; the goldens were recorded at v0.33.0 (#2290)"
+   "why": "the declared step boundary (DEV-3) and its oracle check do not cover step N+2 under async scheduling"
   },
   {
    "id": "async_placeholder:scheduler_output.has_structured_output_spec_decode",
@@ -3128,7 +3344,7 @@
    },
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2595",
-   "why": "the declared step boundary (DEV-3) and its oracle check do not cover step N+2 under async scheduling; the goldens were recorded at v0.33.0 (#2290)"
+   "why": "the declared step boundary (DEV-3) and its oracle check do not cover step N+2 under async scheduling"
   },
   {
    "id": "async_placeholder:request.num_output_placeholders",
@@ -3141,7 +3357,7 @@
    },
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2595",
-   "why": "the declared step boundary (DEV-3) and its oracle check do not cover step N+2 under async scheduling; the goldens were recorded at v0.33.0 (#2290)"
+   "why": "the declared step boundary (DEV-3) and its oracle check do not cover step N+2 under async scheduling"
   },
   {
    "id": "async_placeholder:request.num_output_placeholder_steps",
@@ -3154,7 +3370,7 @@
    },
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2595",
-   "why": "the declared step boundary (DEV-3) and its oracle check do not cover step N+2 under async scheduling; the goldens were recorded at v0.33.0 (#2290)"
+   "why": "the declared step boundary (DEV-3) and its oracle check do not cover step N+2 under async scheduling"
   },
   {
    "id": "async_placeholder:request.spec_token_ids",
@@ -3167,7 +3383,7 @@
    },
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2595",
-   "why": "the declared step boundary (DEV-3) and its oracle check do not cover step N+2 under async scheduling; the goldens were recorded at v0.33.0 (#2290)"
+   "why": "the declared step boundary (DEV-3) and its oracle check do not cover step N+2 under async scheduling"
   },
   {
    "id": "async_placeholder:request.next_decode_eligible_step",
@@ -3180,128 +3396,128 @@
    },
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2595",
-   "why": "the declared step boundary (DEV-3) and its oracle check do not cover step N+2 under async scheduling; the goldens were recorded at v0.33.0 (#2290)"
+   "why": "the declared step boundary (DEV-3) and its oracle check do not cover step N+2 under async scheduling"
   },
   {
    "id": "step_order:self.scheduler.schedule#1",
    "category": "step_order",
    "name": "self.scheduler.schedule#1",
-   "site": "vllm/v1/engine/core.py:786",
+   "site": "vllm/v1/engine/core.py:801",
    "value": {
     "position": 1,
     "when": [
-     "self.deferred_step is None and self.scheduler.has_requests()"
+     "self.deferred_step is None and self.scheduler.should_schedule()"
     ]
    },
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2595",
-   "why": "the declared step boundary (DEV-3) and its oracle check do not cover step N+2 under async scheduling; the goldens were recorded at v0.33.0 (#2290)"
+   "why": "the declared step boundary (DEV-3) and its oracle check do not cover step N+2 under async scheduling"
   },
   {
    "id": "step_order:self.model_executor.execute_model#1",
    "category": "step_order",
    "name": "self.model_executor.execute_model#1",
-   "site": "vllm/v1/engine/core.py:788",
+   "site": "vllm/v1/engine/core.py:803",
    "value": {
     "position": 2,
     "when": [
-     "self.deferred_step is None and self.scheduler.has_requests()"
+     "self.deferred_step is None and self.scheduler.should_schedule()"
     ]
    },
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2595",
-   "why": "the declared step boundary (DEV-3) and its oracle check do not cover step N+2 under async scheduling; the goldens were recorded at v0.33.0 (#2290)"
+   "why": "the declared step boundary (DEV-3) and its oracle check do not cover step N+2 under async scheduling"
   },
   {
    "id": "step_order:self.model_executor.sample_tokens#1",
    "category": "step_order",
    "name": "self.model_executor.sample_tokens#1",
-   "site": "vllm/v1/engine/core.py:812",
+   "site": "vllm/v1/engine/core.py:827",
    "value": {
     "position": 3,
     "when": [
-     "self.deferred_step is None and self.scheduler.has_requests()",
+     "self.deferred_step is None and self.scheduler.should_schedule()",
      "not (self.is_pooling_model or not model_executed)",
      "not scheduler_output.pending_structured_output_tokens"
     ]
    },
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2595",
-   "why": "the declared step boundary (DEV-3) and its oracle check do not cover step N+2 under async scheduling; the goldens were recorded at v0.33.0 (#2290)"
+   "why": "the declared step boundary (DEV-3) and its oracle check do not cover step N+2 under async scheduling"
   },
   {
    "id": "step_order:batch_queue.appendleft#1",
    "category": "step_order",
    "name": "batch_queue.appendleft#1",
-   "site": "vllm/v1/engine/core.py:822",
+   "site": "vllm/v1/engine/core.py:837",
    "value": {
     "position": 4,
     "when": [
-     "self.deferred_step is None and self.scheduler.has_requests()",
+     "self.deferred_step is None and self.scheduler.should_schedule()",
      "self.deferred_step is None"
     ]
    },
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2595",
-   "why": "the declared step boundary (DEV-3) and its oracle check do not cover step N+2 under async scheduling; the goldens were recorded at v0.33.0 (#2290)"
+   "why": "the declared step boundary (DEV-3) and its oracle check do not cover step N+2 under async scheduling"
   },
   {
    "id": "step_order:batch_queue.pop#1",
    "category": "step_order",
    "name": "batch_queue.pop#1",
-   "site": "vllm/v1/engine/core.py:837",
+   "site": "vllm/v1/engine/core.py:856",
    "value": {
     "position": 5,
     "when": []
    },
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2595",
-   "why": "the declared step boundary (DEV-3) and its oracle check do not cover step N+2 under async scheduling; the goldens were recorded at v0.33.0 (#2290)"
+   "why": "the declared step boundary (DEV-3) and its oracle check do not cover step N+2 under async scheduling"
   },
   {
    "id": "step_order:self._wait_for_output#1",
    "category": "step_order",
    "name": "self._wait_for_output#1",
-   "site": "vllm/v1/engine/core.py:839",
+   "site": "vllm/v1/engine/core.py:858",
    "value": {
     "position": 6,
     "when": []
    },
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2595",
-   "why": "the declared step boundary (DEV-3) and its oracle check do not cover step N+2 under async scheduling; the goldens were recorded at v0.33.0 (#2290)"
+   "why": "the declared step boundary (DEV-3) and its oracle check do not cover step N+2 under async scheduling"
   },
   {
    "id": "step_order:self._process_aborts_queue#1",
    "category": "step_order",
    "name": "self._process_aborts_queue#1",
-   "site": "vllm/v1/engine/core.py:849",
+   "site": "vllm/v1/engine/core.py:868",
    "value": {
     "position": 7,
     "when": []
    },
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2595",
-   "why": "the declared step boundary (DEV-3) and its oracle check do not cover step N+2 under async scheduling; the goldens were recorded at v0.33.0 (#2290)"
+   "why": "the declared step boundary (DEV-3) and its oracle check do not cover step N+2 under async scheduling"
   },
   {
    "id": "step_order:self.scheduler.update_from_output#1",
    "category": "step_order",
    "name": "self.scheduler.update_from_output#1",
-   "site": "vllm/v1/engine/core.py:850",
+   "site": "vllm/v1/engine/core.py:869",
    "value": {
     "position": 8,
     "when": []
    },
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2595",
-   "why": "the declared step boundary (DEV-3) and its oracle check do not cover step N+2 under async scheduling; the goldens were recorded at v0.33.0 (#2290)"
+   "why": "the declared step boundary (DEV-3) and its oracle check do not cover step N+2 under async scheduling"
   },
   {
    "id": "step_order:self.model_executor.sample_tokens#2",
    "category": "step_order",
    "name": "self.model_executor.sample_tokens#2",
-   "site": "vllm/v1/engine/core.py:881",
+   "site": "vllm/v1/engine/core.py:900",
    "value": {
     "position": 9,
     "when": [
@@ -3310,13 +3526,13 @@
    },
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2595",
-   "why": "the declared step boundary (DEV-3) and its oracle check do not cover step N+2 under async scheduling; the goldens were recorded at v0.33.0 (#2290)"
+   "why": "the declared step boundary (DEV-3) and its oracle check do not cover step N+2 under async scheduling"
   },
   {
    "id": "step_order:batch_queue.appendleft#2",
    "category": "step_order",
    "name": "batch_queue.appendleft#2",
-   "site": "vllm/v1/engine/core.py:882",
+   "site": "vllm/v1/engine/core.py:901",
    "value": {
     "position": 10,
     "when": [
@@ -3325,7 +3541,7 @@
    },
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2595",
-   "why": "the declared step boundary (DEV-3) and its oracle check do not cover step N+2 under async scheduling; the goldens were recorded at v0.33.0 (#2290)"
+   "why": "the declared step boundary (DEV-3) and its oracle check do not cover step N+2 under async scheduling"
   },
   {
    "id": "platform_preference:_get_backend_priorities",
@@ -3394,7 +3610,7 @@
    "id": "platform_preference:Platform._preferred_block_size_for_backends",
    "category": "platform_preference",
    "name": "Platform._preferred_block_size_for_backends",
-   "site": "vllm/platforms/interface.py:711",
+   "site": "vllm/platforms/interface.py:729",
    "value": [
     {
      "when": [
@@ -3427,10 +3643,19 @@
    "why": "the oracle's faked-device CUDA platform record is at v0.33.0 and not re-run at the pin (#2290)"
   },
   {
+   "id": "metric_family:vllm:<kvcr \"kvcr_unserved_blocks\">",
+   "category": "metric_family",
+   "name": "vllm:<kvcr \"kvcr_unserved_blocks\">",
+   "site": "vllm/v1/kv_offload/tiering/kvcr/manager.py:141",
+   "manifest_class": "unavailable",
+   "status": "refused",
+   "issue": "https://github.com/inference-sim/inference-sim/issues/2621"
+  },
+  {
    "id": "metric_family:vllm:<kvcr DURATION_METRIC>",
    "category": "metric_family",
    "name": "vllm:<kvcr DURATION_METRIC>",
-   "site": "vllm/v1/kv_offload/tiering/kvcr/manager.py:127",
+   "site": "vllm/v1/kv_offload/tiering/kvcr/manager.py:128",
    "manifest_class": "unavailable",
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2621"
@@ -3439,7 +3664,7 @@
    "id": "metric_family:vllm:<kvcr STATE_METRIC>",
    "category": "metric_family",
    "name": "vllm:<kvcr STATE_METRIC>",
-   "site": "vllm/v1/kv_offload/tiering/kvcr/manager.py:139",
+   "site": "vllm/v1/kv_offload/tiering/kvcr/manager.py:145",
    "manifest_class": "unavailable",
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2621"
@@ -3448,7 +3673,7 @@
    "id": "metric_family:vllm:<kvcr TRANSFER_BLOCKS_METRIC>",
    "category": "metric_family",
    "name": "vllm:<kvcr TRANSFER_BLOCKS_METRIC>",
-   "site": "vllm/v1/kv_offload/tiering/kvcr/manager.py:135",
+   "site": "vllm/v1/kv_offload/tiering/kvcr/manager.py:136",
    "manifest_class": "unavailable",
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2621"
@@ -3457,7 +3682,7 @@
    "id": "metric_family:vllm:<kvcr TRANSFER_BYTES_METRIC>",
    "category": "metric_family",
    "name": "vllm:<kvcr TRANSFER_BYTES_METRIC>",
-   "site": "vllm/v1/kv_offload/tiering/kvcr/manager.py:131",
+   "site": "vllm/v1/kv_offload/tiering/kvcr/manager.py:132",
    "manifest_class": "unavailable",
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2621"
@@ -3488,7 +3713,7 @@
    "manifest_class": "unavailable",
    "status": "out_of_scope",
    "reason": "no_priced_work",
-   "citation": "vllm/v1/metrics/loggers.py:644-654@0fda86a3",
+   "citation": "vllm/v1/metrics/loggers.py:644-654@3b3ffc97",
    "why": "a count of NaN logits, a property of the numerics, not of the work"
   },
   {
@@ -3538,7 +3763,7 @@
    "manifest_class": "unavailable",
    "status": "out_of_scope",
    "reason": "no_priced_work",
-   "citation": "vllm/v1/metrics/loggers.py:608-614@0fda86a3",
+   "citation": "vllm/v1/metrics/loggers.py:608-614@3b3ffc97",
    "why": "an operator's sleep-mode RPC, which no served request makes"
   },
   {
@@ -3617,7 +3842,7 @@
    "id": "metric_family:vllm:hf3fs_load_duration_seconds",
    "category": "metric_family",
    "name": "vllm:hf3fs_load_duration_seconds",
-   "site": "vllm/distributed/kv_transfer/kv_connector/v1/hf3fs/hf3fs_connector.py:1152",
+   "site": "vllm/distributed/kv_transfer/kv_connector/v1/hf3fs/hf3fs_connector.py:1174",
    "manifest_class": "unavailable",
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2640"
@@ -3626,7 +3851,7 @@
    "id": "metric_family:vllm:hf3fs_num_failed_load",
    "category": "metric_family",
    "name": "vllm:hf3fs_num_failed_load",
-   "site": "vllm/distributed/kv_transfer/kv_connector/v1/hf3fs/hf3fs_connector.py:1171",
+   "site": "vllm/distributed/kv_transfer/kv_connector/v1/hf3fs/hf3fs_connector.py:1193",
    "manifest_class": "unavailable",
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2640"
@@ -3635,7 +3860,7 @@
    "id": "metric_family:vllm:hf3fs_num_failed_save",
    "category": "metric_family",
    "name": "vllm:hf3fs_num_failed_save",
-   "site": "vllm/distributed/kv_transfer/kv_connector/v1/hf3fs/hf3fs_connector.py:1162",
+   "site": "vllm/distributed/kv_transfer/kv_connector/v1/hf3fs/hf3fs_connector.py:1184",
    "manifest_class": "unavailable",
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2640"
@@ -3644,7 +3869,7 @@
    "id": "metric_family:vllm:hf3fs_save_duration_seconds",
    "category": "metric_family",
    "name": "vllm:hf3fs_save_duration_seconds",
-   "site": "vllm/distributed/kv_transfer/kv_connector/v1/hf3fs/hf3fs_connector.py:1142",
+   "site": "vllm/distributed/kv_transfer/kv_connector/v1/hf3fs/hf3fs_connector.py:1164",
    "manifest_class": "unavailable",
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2640"
@@ -3797,7 +4022,7 @@
    "id": "metric_family:vllm:kv_offload_config_info",
    "category": "metric_family",
    "name": "vllm:kv_offload_config_info",
-   "site": "vllm/distributed/kv_transfer/kv_connector/v1/offloading/metrics.py:396",
+   "site": "vllm/distributed/kv_transfer/kv_connector/v1/offloading/metrics.py:401",
    "manifest_class": "exact",
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2596"
@@ -3806,7 +4031,7 @@
    "id": "metric_family:vllm:kv_offload_cpu_allocation_size",
    "category": "metric_family",
    "name": "vllm:kv_offload_cpu_allocation_size",
-   "site": "vllm/v1/kv_offload/cpu/spec.py:81",
+   "site": "vllm/v1/kv_offload/cpu/spec.py:104",
    "manifest_class": "exact",
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2596"
@@ -3815,16 +4040,36 @@
    "id": "metric_family:vllm:kv_offload_cpu_cache_read_usage_perc",
    "category": "metric_family",
    "name": "vllm:kv_offload_cpu_cache_read_usage_perc",
-   "site": "vllm/v1/kv_offload/cpu/spec.py:74",
+   "site": "vllm/v1/kv_offload/cpu/spec.py:76",
    "manifest_class": "exact",
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2596"
   },
   {
+   "id": "metric_family:vllm:kv_offload_cpu_cache_resident_perc",
+   "category": "metric_family",
+   "name": "vllm:kv_offload_cpu_cache_resident_perc",
+   "site": "vllm/v1/kv_offload/cpu/spec.py:94",
+   "manifest_class": "unavailable",
+   "status": "refused",
+   "issue": "https://github.com/inference-sim/inference-sim/issues/2889",
+   "why": "a family new at the pin 3b3ffc97 (the previous pin names it nowhere); engines/vllm does not emit it"
+  },
+  {
+   "id": "metric_family:vllm:kv_offload_cpu_cache_retained_perc",
+   "category": "metric_family",
+   "name": "vllm:kv_offload_cpu_cache_retained_perc",
+   "site": "vllm/v1/kv_offload/cpu/spec.py:83",
+   "manifest_class": "unavailable",
+   "status": "refused",
+   "issue": "https://github.com/inference-sim/inference-sim/issues/2889",
+   "why": "a family new at the pin 3b3ffc97 (the previous pin names it nowhere); engines/vllm does not emit it"
+  },
+  {
    "id": "metric_family:vllm:kv_offload_cpu_cache_usage_perc",
    "category": "metric_family",
    "name": "vllm:kv_offload_cpu_cache_usage_perc",
-   "site": "vllm/v1/kv_offload/cpu/spec.py:59",
+   "site": "vllm/v1/kv_offload/cpu/spec.py:61",
    "manifest_class": "exact",
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2596"
@@ -3833,10 +4078,50 @@
    "id": "metric_family:vllm:kv_offload_cpu_cache_write_usage_perc",
    "category": "metric_family",
    "name": "vllm:kv_offload_cpu_cache_write_usage_perc",
-   "site": "vllm/v1/kv_offload/cpu/spec.py:67",
+   "site": "vllm/v1/kv_offload/cpu/spec.py:69",
    "manifest_class": "exact",
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2596"
+  },
+  {
+   "id": "metric_family:vllm:kv_offload_cpu_chunk_evictions",
+   "category": "metric_family",
+   "name": "vllm:kv_offload_cpu_chunk_evictions",
+   "site": "vllm/v1/kv_offload/cpu/spec.py:124",
+   "manifest_class": "unavailable",
+   "status": "refused",
+   "issue": "https://github.com/inference-sim/inference-sim/issues/2889",
+   "why": "a family new at the pin 3b3ffc97 (the previous pin names it nowhere); engines/vllm does not emit it"
+  },
+  {
+   "id": "metric_family:vllm:kv_offload_cpu_chunk_idle_before_evict_seconds",
+   "category": "metric_family",
+   "name": "vllm:kv_offload_cpu_chunk_idle_before_evict_seconds",
+   "site": "vllm/v1/kv_offload/cpu/spec.py:112",
+   "manifest_class": "unavailable",
+   "status": "refused",
+   "issue": "https://github.com/inference-sim/inference-sim/issues/2889",
+   "why": "a family new at the pin 3b3ffc97 (the previous pin names it nowhere); engines/vllm does not emit it"
+  },
+  {
+   "id": "metric_family:vllm:kv_offload_cpu_chunk_lifetime_seconds",
+   "category": "metric_family",
+   "name": "vllm:kv_offload_cpu_chunk_lifetime_seconds",
+   "site": "vllm/v1/kv_offload/cpu/spec.py:120",
+   "manifest_class": "unavailable",
+   "status": "refused",
+   "issue": "https://github.com/inference-sim/inference-sim/issues/2889",
+   "why": "a family new at the pin 3b3ffc97 (the previous pin names it nowhere); engines/vllm does not emit it"
+  },
+  {
+   "id": "metric_family:vllm:kv_offload_cpu_chunk_time_to_first_demand_seconds",
+   "category": "metric_family",
+   "name": "vllm:kv_offload_cpu_chunk_time_to_first_demand_seconds",
+   "site": "vllm/v1/kv_offload/cpu/spec.py:132",
+   "manifest_class": "unavailable",
+   "status": "refused",
+   "issue": "https://github.com/inference-sim/inference-sim/issues/2889",
+   "why": "a family new at the pin 3b3ffc97 (the previous pin names it nowhere); engines/vllm does not emit it"
   },
   {
    "id": "metric_family:vllm:kv_offload_load_bytes",
@@ -3923,7 +4208,7 @@
    "id": "metric_family:vllm:kv_offload_stores_skipped",
    "category": "metric_family",
    "name": "vllm:kv_offload_stores_skipped",
-   "site": "vllm/v1/kv_offload/cpu/spec.py:92",
+   "site": "vllm/v1/kv_offload/cpu/spec.py:143",
    "manifest_class": "exact",
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2596"
@@ -3932,7 +4217,7 @@
    "id": "metric_family:vllm:kv_offload_tiering_active_cascade_jobs",
    "category": "metric_family",
    "name": "vllm:kv_offload_tiering_active_cascade_jobs",
-   "site": "vllm/v1/kv_offload/tiering/spec.py:248",
+   "site": "vllm/v1/kv_offload/tiering/spec.py:274",
    "manifest_class": "exact",
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2621"
@@ -3941,7 +4226,7 @@
    "id": "metric_family:vllm:kv_offload_tiering_active_promotion_jobs",
    "category": "metric_family",
    "name": "vllm:kv_offload_tiering_active_promotion_jobs",
-   "site": "vllm/v1/kv_offload/tiering/spec.py:241",
+   "site": "vllm/v1/kv_offload/tiering/spec.py:267",
    "manifest_class": "exact",
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2621"
@@ -3950,7 +4235,7 @@
    "id": "metric_family:vllm:kv_offload_tiering_backpressure_blocks_dropped",
    "category": "metric_family",
    "name": "vllm:kv_offload_tiering_backpressure_blocks_dropped",
-   "site": "vllm/v1/kv_offload/tiering/spec.py:325",
+   "site": "vllm/v1/kv_offload/tiering/spec.py:351",
    "manifest_class": "exact",
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2621"
@@ -3959,7 +4244,7 @@
    "id": "metric_family:vllm:kv_offload_tiering_backpressure_store_latency_ema",
    "category": "metric_family",
    "name": "vllm:kv_offload_tiering_backpressure_store_latency_ema",
-   "site": "vllm/v1/kv_offload/tiering/spec.py:307",
+   "site": "vllm/v1/kv_offload/tiering/spec.py:333",
    "manifest_class": "derived",
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2621"
@@ -3968,7 +4253,7 @@
    "id": "metric_family:vllm:kv_offload_tiering_backpressure_stores_dropped",
    "category": "metric_family",
    "name": "vllm:kv_offload_tiering_backpressure_stores_dropped",
-   "site": "vllm/v1/kv_offload/tiering/spec.py:316",
+   "site": "vllm/v1/kv_offload/tiering/spec.py:342",
    "manifest_class": "exact",
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2621"
@@ -3977,7 +4262,7 @@
    "id": "metric_family:vllm:kv_offload_tiering_cascade_job_failures",
    "category": "metric_family",
    "name": "vllm:kv_offload_tiering_cascade_job_failures",
-   "site": "vllm/v1/kv_offload/tiering/spec.py:197",
+   "site": "vllm/v1/kv_offload/tiering/spec.py:223",
    "manifest_class": "derived",
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2621"
@@ -3986,7 +4271,7 @@
    "id": "metric_family:vllm:kv_offload_tiering_chunk_hits",
    "category": "metric_family",
    "name": "vllm:kv_offload_tiering_chunk_hits",
-   "site": "vllm/v1/kv_offload/tiering/spec.py:210",
+   "site": "vllm/v1/kv_offload/tiering/spec.py:236",
    "manifest_class": "exact",
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2621"
@@ -3995,7 +4280,7 @@
    "id": "metric_family:vllm:kv_offload_tiering_chunk_queries",
    "category": "metric_family",
    "name": "vllm:kv_offload_tiering_chunk_queries",
-   "site": "vllm/v1/kv_offload/tiering/spec.py:204",
+   "site": "vllm/v1/kv_offload/tiering/spec.py:230",
    "manifest_class": "exact",
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2621"
@@ -4004,45 +4289,63 @@
    "id": "metric_family:vllm:kv_offload_tiering_deferred_release_chunks",
    "category": "metric_family",
    "name": "vllm:kv_offload_tiering_deferred_release_chunks",
-   "site": "vllm/v1/kv_offload/tiering/spec.py:255",
-   "manifest_class": "unavailable",
+   "site": "vllm/v1/kv_offload/tiering/spec.py:281",
+   "manifest_class": "exact",
    "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2290",
-   "why": "a family added after v0.33.0; engines/vllm does not emit it"
+   "issue": "https://github.com/inference-sim/inference-sim/issues/2621"
   },
   {
    "id": "metric_family:vllm:kv_offload_tiering_deferred_release_hold_seconds",
    "category": "metric_family",
    "name": "vllm:kv_offload_tiering_deferred_release_hold_seconds",
-   "site": "vllm/v1/kv_offload/tiering/spec.py:265",
-   "manifest_class": "unavailable",
+   "site": "vllm/v1/kv_offload/tiering/spec.py:291",
+   "manifest_class": "derived",
    "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2290",
-   "why": "a family added after v0.33.0; engines/vllm does not emit it"
+   "issue": "https://github.com/inference-sim/inference-sim/issues/2621"
   },
   {
    "id": "metric_family:vllm:kv_offload_tiering_lookup_async_delay_seconds",
    "category": "metric_family",
    "name": "vllm:kv_offload_tiering_lookup_async_delay_seconds",
-   "site": "vllm/v1/kv_offload/tiering/spec.py:134",
+   "site": "vllm/v1/kv_offload/tiering/spec.py:160",
    "manifest_class": "derived",
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2621"
+  },
+  {
+   "id": "metric_family:vllm:kv_offload_tiering_lookup_keys_queried",
+   "category": "metric_family",
+   "name": "vllm:kv_offload_tiering_lookup_keys_queried",
+   "site": "vllm/v1/kv_offload/tiering/spec.py:150",
+   "manifest_class": "unavailable",
+   "status": "refused",
+   "issue": "https://github.com/inference-sim/inference-sim/issues/2889",
+   "why": "a family new at the pin 3b3ffc97 (the previous pin names it nowhere); engines/vllm does not emit it"
   },
   {
    "id": "metric_family:vllm:kv_offload_tiering_lookup_sync_delay_seconds",
    "category": "metric_family",
    "name": "vllm:kv_offload_tiering_lookup_sync_delay_seconds",
-   "site": "vllm/v1/kv_offload/tiering/spec.py:112",
+   "site": "vllm/v1/kv_offload/tiering/spec.py:118",
    "manifest_class": "derived",
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2621"
   },
   {
+   "id": "metric_family:vllm:kv_offload_tiering_lookup_sync_time_seconds",
+   "category": "metric_family",
+   "name": "vllm:kv_offload_tiering_lookup_sync_time_seconds",
+   "site": "vllm/v1/kv_offload/tiering/spec.py:142",
+   "manifest_class": "unavailable",
+   "status": "refused",
+   "issue": "https://github.com/inference-sim/inference-sim/issues/2889",
+   "why": "a family new at the pin 3b3ffc97 (the previous pin names it nowhere); engines/vllm does not emit it"
+  },
+  {
    "id": "metric_family:vllm:kv_offload_tiering_primary_read_usage_perc",
    "category": "metric_family",
    "name": "vllm:kv_offload_tiering_primary_read_usage_perc",
-   "site": "vllm/v1/kv_offload/tiering/spec.py:232",
+   "site": "vllm/v1/kv_offload/tiering/spec.py:258",
    "manifest_class": "exact",
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2621"
@@ -4051,7 +4354,7 @@
    "id": "metric_family:vllm:kv_offload_tiering_primary_write_usage_perc",
    "category": "metric_family",
    "name": "vllm:kv_offload_tiering_primary_write_usage_perc",
-   "site": "vllm/v1/kv_offload/tiering/spec.py:223",
+   "site": "vllm/v1/kv_offload/tiering/spec.py:249",
    "manifest_class": "exact",
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2621"
@@ -4060,7 +4363,7 @@
    "id": "metric_family:vllm:kv_offload_tiering_promotion_allocation_failures",
    "category": "metric_family",
    "name": "vllm:kv_offload_tiering_promotion_allocation_failures",
-   "site": "vllm/v1/kv_offload/tiering/spec.py:215",
+   "site": "vllm/v1/kv_offload/tiering/spec.py:241",
    "manifest_class": "exact",
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2621"
@@ -4069,7 +4372,7 @@
    "id": "metric_family:vllm:kv_offload_tiering_promotion_job_failures",
    "category": "metric_family",
    "name": "vllm:kv_offload_tiering_promotion_job_failures",
-   "site": "vllm/v1/kv_offload/tiering/spec.py:189",
+   "site": "vllm/v1/kv_offload/tiering/spec.py:215",
    "manifest_class": "derived",
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2621"
@@ -4078,7 +4381,7 @@
    "id": "metric_family:vllm:kv_offload_tiering_promotion_latency_seconds",
    "category": "metric_family",
    "name": "vllm:kv_offload_tiering_promotion_latency_seconds",
-   "site": "vllm/v1/kv_offload/tiering/spec.py:276",
+   "site": "vllm/v1/kv_offload/tiering/spec.py:302",
    "manifest_class": "derived",
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2621"
@@ -4087,7 +4390,7 @@
    "id": "metric_family:vllm:kv_offload_tiering_read_bytes",
    "category": "metric_family",
    "name": "vllm:kv_offload_tiering_read_bytes",
-   "site": "vllm/v1/kv_offload/tiering/spec.py:156",
+   "site": "vllm/v1/kv_offload/tiering/spec.py:182",
    "manifest_class": "derived",
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2621"
@@ -4096,7 +4399,7 @@
    "id": "metric_family:vllm:kv_offload_tiering_read_time",
    "category": "metric_family",
    "name": "vllm:kv_offload_tiering_read_time",
-   "site": "vllm/v1/kv_offload/tiering/spec.py:163",
+   "site": "vllm/v1/kv_offload/tiering/spec.py:189",
    "manifest_class": "derived",
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2621"
@@ -4105,7 +4408,7 @@
    "id": "metric_family:vllm:kv_offload_tiering_write_bytes",
    "category": "metric_family",
    "name": "vllm:kv_offload_tiering_write_bytes",
-   "site": "vllm/v1/kv_offload/tiering/spec.py:173",
+   "site": "vllm/v1/kv_offload/tiering/spec.py:199",
    "manifest_class": "derived",
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2621"
@@ -4114,7 +4417,7 @@
    "id": "metric_family:vllm:kv_offload_tiering_write_time",
    "category": "metric_family",
    "name": "vllm:kv_offload_tiering_write_time",
-   "site": "vllm/v1/kv_offload/tiering/spec.py:180",
+   "site": "vllm/v1/kv_offload/tiering/spec.py:206",
    "manifest_class": "derived",
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2621"
@@ -4157,7 +4460,7 @@
    "manifest_class": "unavailable",
    "status": "out_of_scope",
    "reason": "no_priced_work",
-   "citation": "vllm/v1/metrics/loggers.py:727-749@0fda86a3",
+   "citation": "vllm/v1/metrics/loggers.py:727-749@3b3ffc97",
    "why": "the multimodal processor cache; BLIS simulates text serving"
   },
   {
@@ -4168,7 +4471,7 @@
    "manifest_class": "unavailable",
    "status": "out_of_scope",
    "reason": "no_priced_work",
-   "citation": "vllm/v1/metrics/loggers.py:727-749@0fda86a3",
+   "citation": "vllm/v1/metrics/loggers.py:727-749@3b3ffc97",
    "why": "the multimodal processor cache; BLIS simulates text serving"
   },
   {
@@ -4621,7 +4924,7 @@
    "manifest_class": "unavailable",
    "status": "out_of_scope",
    "reason": "no_priced_work",
-   "citation": "vllm/renderers/metrics.py:14-40@0fda86a3",
+   "citation": "vllm/renderers/metrics.py:14-40@3b3ffc97",
    "why": "the online API server's rendering wall time, ahead of the engine"
   },
   {
@@ -4656,7 +4959,7 @@
    "manifest_class": "unavailable",
    "status": "out_of_scope",
    "reason": "no_priced_work",
-   "citation": "vllm/entrypoints/rl/online/metrics.py:19-31@0fda86a3",
+   "citation": "vllm/entrypoints/rl/online/metrics.py:19-31@3b3ffc97",
    "why": "an RL trainer's weight-update endpoint, which no served request calls"
   },
   {
@@ -4667,7 +4970,7 @@
    "manifest_class": "unavailable",
    "status": "out_of_scope",
    "reason": "no_priced_work",
-   "citation": "vllm/entrypoints/rl/online/metrics.py:19-31@0fda86a3",
+   "citation": "vllm/entrypoints/rl/online/metrics.py:19-31@3b3ffc97",
    "why": "an RL trainer's weight-update endpoint, which no served request calls"
   },
   {
@@ -4723,7 +5026,7 @@
    "manifest_class": "unavailable",
    "status": "out_of_scope",
    "reason": "no_priced_work",
-   "citation": "vllm/entrypoints/serve/dev/sleep/metrics.py:21-33@0fda86a3",
+   "citation": "vllm/entrypoints/serve/dev/sleep/metrics.py:21-33@3b3ffc97",
    "why": "an operator's sleep-mode endpoint, which no served request calls"
   },
   {
@@ -4734,7 +5037,7 @@
    "manifest_class": "unavailable",
    "status": "out_of_scope",
    "reason": "no_priced_work",
-   "citation": "vllm/entrypoints/serve/dev/sleep/metrics.py:21-33@0fda86a3",
+   "citation": "vllm/entrypoints/serve/dev/sleep/metrics.py:21-33@3b3ffc97",
    "why": "an operator's sleep-mode endpoint, which no served request calls"
   },
   {
@@ -4825,7 +5128,7 @@
    "manifest_class": "unavailable",
    "status": "out_of_scope",
    "reason": "no_priced_work",
-   "citation": "vllm/parser/metrics.py:38@0fda86a3",
+   "citation": "vllm/parser/metrics.py:38@3b3ffc97",
    "why": "response parsing in the API server, after the engine"
   },
   {
@@ -4872,7 +5175,7 @@
    "manifest_class": "unavailable",
    "status": "out_of_scope",
    "reason": "no_priced_work",
-   "citation": "vllm/v1/metrics/loggers.py:657-664@0fda86a3",
+   "citation": "vllm/v1/metrics/loggers.py:657-664@3b3ffc97",
    "why": "the watermark status of finished outputs, a property of the sampled text"
   },
   {
@@ -4883,7 +5186,7 @@
    "manifest_class": "unavailable",
    "status": "out_of_scope",
    "reason": "no_priced_work",
-   "citation": "vllm/entrypoints/speech_to_text/realtime/metrics.py:23-39@0fda86a3",
+   "citation": "vllm/entrypoints/speech_to_text/realtime/metrics.py:23-39@3b3ffc97",
    "why": "the realtime speech-to-text endpoint; BLIS simulates text serving"
   },
   {
@@ -4894,7 +5197,7 @@
    "manifest_class": "unavailable",
    "status": "out_of_scope",
    "reason": "no_priced_work",
-   "citation": "vllm/entrypoints/speech_to_text/realtime/metrics.py:23-39@0fda86a3",
+   "citation": "vllm/entrypoints/speech_to_text/realtime/metrics.py:23-39@3b3ffc97",
    "why": "the realtime speech-to-text endpoint; BLIS simulates text serving"
   },
   {
@@ -4905,7 +5208,7 @@
    "manifest_class": "unavailable",
    "status": "out_of_scope",
    "reason": "no_priced_work",
-   "citation": "vllm/entrypoints/speech_to_text/realtime/metrics.py:23-39@0fda86a3",
+   "citation": "vllm/entrypoints/speech_to_text/realtime/metrics.py:23-39@3b3ffc97",
    "why": "the realtime speech-to-text endpoint; BLIS simulates text serving"
   }
  ]

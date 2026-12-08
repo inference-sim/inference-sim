@@ -172,7 +172,7 @@ func TestFP32GEMMsAreSlowerThanBF16(t *testing.T) {
 
 // vLLM rounds an MXFP4 expert's intermediate width up to 128 (and the hidden width to 128 or 256) on
 // every backend it runs on one rank (mxfp4_round_up_hidden_size_and_intermediate_size,
-// fused_moe/oracle/mxfp4.py:837-879@4ba787ec), so at TP8 without expert parallelism a rank holds
+// fused_moe/oracle/mxfp4.py:974-1016@3b3ffc97), so at TP8 without expert parallelism a rank holds
 // more expert bytes than its eighth of an expert-parallel layout's, on a part with a four-bit peak
 // as on one without (blis-substrate m3/mxfp4-moe-padding, 450fa171). Expert parallelism keeps each expert
 // whole and its width already a multiple of 128, so it pads nothing.

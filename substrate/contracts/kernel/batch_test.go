@@ -88,7 +88,7 @@ func TestBatchRoundTrips(t *testing.T) {
 }
 
 // TestPadTokensMatchSource pins the engine lines PadTokens' documentation rests on, in a
-// v0.31.0 checkout at VLLM_SOURCE. Without one it skips and says so.
+// checkout of the pinned vLLM (3b3ffc97) at VLLM_SOURCE. Without one it skips and says so.
 func TestPadTokensMatchSource(t *testing.T) {
 	root := os.Getenv("VLLM_SOURCE")
 	skip := t.Skipf
@@ -96,7 +96,7 @@ func TestPadTokensMatchSource(t *testing.T) {
 		skip = t.Fatalf
 	}
 	if root == "" {
-		skip("VLLM_SOURCE is unset: PadTokens' engine basis was NOT checked against vLLM v0.31.0")
+		skip("VLLM_SOURCE is unset: PadTokens' engine basis was NOT checked against the pinned vLLM")
 	}
 	if _, err := os.Stat(filepath.Join(root, "vllm", "v1", "worker")); err != nil {
 		skip("VLLM_SOURCE=%s has no vllm/v1/worker: PadTokens' engine basis was NOT checked", root)

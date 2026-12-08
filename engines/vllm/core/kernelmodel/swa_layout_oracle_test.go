@@ -14,13 +14,19 @@ import (
 	"github.com/inference-sim/inference-sim/engines/vllm/internal/testgz"
 )
 
-// The scenarios under oracle/scenarios/swa state swa_bounded_replay (and the model runner) and
-// leave vLLM to resolve the DeepSeek-V4.1 sliding-window caches' layout; core/sched/testdata/
-// golden-swa/<name>.json records what vLLM's own statements resolved it to. The pool of the same
-// statement must lay its sliding-window runs out the same way, so ignoring or reversing the
-// engine's field before KVLayers is emitted fails here. The V1 runner is stated to vLLM as
-// use_v2_model_runner false and to the pool as dual batch overlap, a feature vLLM's V2 runner does
-// not support (config/vllm.py:3094-3095@5df63a72), which ModelRunner resolves to "v1".
+// pendingSWAGoldens names the scenarios whose goldens are not yet recorded at the pin; any other
+// scenario without a golden fails.
+var pendingSWAGoldens = map[string]bool{
+	"swa-pcp2-prefix-caching-on":  true,
+	"swa-pcp2-prefix-caching-off": true,
+}
+
+// The scenarios under oracle/scenarios/swa state swa_bounded_replay and leave vLLM to resolve the
+// DeepSeek-V4.1 sliding-window caches' layout; core/sched/testdata/golden-swa/<name>.json records
+// what vLLM's own statements resolved it to. The pool of the same statement must lay its
+// sliding-window runs out the same way, so ignoring or reversing the engine's field before KVLayers
+// is emitted fails here. vLLM 3b3ffc97 has one model runner (aac1b2a4f3), so a scenario that
+// states the V1 runner cannot be expressed and is refused.
 func TestSWALayoutFollowsTheStatedFieldAsVLLMResolvesIt(t *testing.T) {
 	scenarios, err := filepath.Glob("../../oracle/scenarios/swa/*.json")
 	if err != nil || len(scenarios) == 0 {
@@ -43,7 +49,11 @@ func TestSWALayoutFollowsTheStatedFieldAsVLLMResolvesIt(t *testing.T) {
 				} `json:"swa_layout"`
 			}
 			readOracleJSON(t, path, &sc)
-			readOracleJSON(t, filepath.Join("../../core/sched/testdata/golden-swa", name+".json"), &golden)
+			goldenPath := filepath.Join("../../core/sched/testdata/golden-swa", name+".json")
+			if pendingSWAGoldens[name] && !testgz.Exists(goldenPath) {
+				t.Skipf("%s is not recorded yet (oracle-vllm / oracle-scenarios records it)", goldenPath)
+			}
+			readOracleJSON(t, goldenPath, &golden)
 
 			r := repos()
 			r.Scenarios = "../../testdata/scenarios"
@@ -63,9 +73,7 @@ func TestSWALayoutFollowsTheStatedFieldAsVLLMResolvesIt(t *testing.T) {
 				t.Fatal(err)
 			}
 			if sc.Config.V2 != nil && !*sc.Config.V2 {
-				// The pool cannot open with a V1-only feature on this model (the kernel refuses
-				// it first), so the opened model is told it is on: ModelRunner then answers "v1".
-				m.engine.DBO = &engineconfig.DBO{Enabled: true}
+				t.Fatal("the scenario states the V1 model runner, which vLLM 3b3ffc97 removed (aac1b2a4f3)")
 			}
 			if sc.Config.PCP > 1 {
 				atPCP(m, sc.Config.PCP)
@@ -93,8 +101,8 @@ func TestSWALayoutFollowsTheStatedFieldAsVLLMResolvesIt(t *testing.T) {
 }
 
 // Under prefill context parallelism vLLM turns the bounded replay off only when prefix caching is
-// also off (attention.py:546-551@4ba787ec, the same guard in DeepseekV4Attention.__init__ at
-// 0fda86a3): PCP 2 with prefix caching on (unstated, or stated true) keeps the bounded layout.
+// also off (attention.py:632-639@3b3ffc97, DeepseekV4Attention.__init__): PCP 2 with prefix
+// caching on (unstated, or stated true) keeps the bounded layout.
 func TestSWALayoutUnderPCPFollowsPrefixCaching(t *testing.T) {
 	for _, tt := range []struct {
 		name          string
@@ -143,8 +151,8 @@ func TestSWALayoutUnderPCPFollowsPrefixCaching(t *testing.T) {
 }
 
 // atPCP tells the opened model its pool states prefill context parallelism pcp. The pool cannot
-// open at a PCP above 1 on DeepSeek V4.1 (lowering refuses it first, as vLLM v0.31.0's sparse
-// attention backends did), so, as the V1 runner above, it is stated after the open.
+// open at a PCP above 1 on DeepSeek V4.1 (lowering refuses it first), so it is stated after the
+// open.
 func atPCP(m *Model, pcp int) {
 	pool := m.k.Deployment()
 	pool.Parallel.PCP = pcp

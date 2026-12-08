@@ -114,7 +114,7 @@ func TestEngineconfigImportsOnlyContractsAndYAML(t *testing.T) {
 // dropped (VLM-3, design §11.2). The rule applies only to a run that did not state the field.
 func TestStatedLeaveUnsetFieldsWithNoEngineKeyAreRefused(t *testing.T) {
 	for _, key := range []string{
-		"attention_backend", "attention_config",
+		"attention_config",
 		"kv_offloading_backend", "indexer_sparse_logits", "data_parallel_external_lb",
 		"data_parallel_hybrid_lb",
 	} {
