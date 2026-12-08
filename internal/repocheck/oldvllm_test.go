@@ -1,6 +1,8 @@
 package repocheck
 
 import (
+	"bytes"
+	"compress/gzip"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -23,6 +25,15 @@ func writeTree(t *testing.T, files map[string]string) string {
 	return root
 }
 
+// gz is s gzip-compressed, as a committed .json.gz recording is.
+func gz(s string) string {
+	var b bytes.Buffer
+	w := gzip.NewWriter(&b)
+	_, _ = w.Write([]byte(s))
+	_ = w.Close()
+	return b.String()
+}
+
 func TestScanOldVLLMFindsOldCommitsAnywhereAndOldNamesInGo(t *testing.T) {
 	root := writeTree(t, map[string]string{
 		"engines/vllm/a.go":             "// x.py:1@5df63a72\n// x.py:1@3b3ffc97\n",
@@ -32,6 +43,7 @@ func TestScanOldVLLMFindsOldCommitsAnywhereAndOldNamesInGo(t *testing.T) {
 		"cmd/e.yaml":                    "commit: 0f6b2619\n",
 		"engines/vllm/f.json":           "\"0fda86a3\"\n",
 		"engines/vllm/testdata/g.go":    "// 0fda86a3\n",
+		"engines/vllm/k.json.gz":        gz("{\"commit\": \"4ba787ec\"}\n"),
 		"docs/h.go":                     "// 0fda86a3 outside the scanned directories\n",
 		"substrate/load/snapshot/i.gob": "0fda86a3\x00binary",
 		"engines/vllm/j.go":             "// EngineBehaviourVersion moved\n",
@@ -44,7 +56,7 @@ func TestScanOldVLLMFindsOldCommitsAnywhereAndOldNamesInGo(t *testing.T) {
 	for _, f := range got {
 		where = append(where, f.Path+":"+strconv.Itoa(f.Line))
 	}
-	want := "cmd/e.yaml:1 engines/vllm/a.go:1 engines/vllm/b.py:1 engines/vllm/c.go:1 engines/vllm/c.go:2 engines/vllm/j.go:1 sim/d.md:1"
+	want := "cmd/e.yaml:1 engines/vllm/a.go:1 engines/vllm/b.py:1 engines/vllm/c.go:1 engines/vllm/c.go:2 engines/vllm/f.json:1 engines/vllm/j.go:1 engines/vllm/k.json.gz:1 engines/vllm/testdata/g.go:1 sim/d.md:1"
 	if strings.Join(where, " ") != want {
 		t.Fatalf("findings %q, want %q", strings.Join(where, " "), want)
 	}
