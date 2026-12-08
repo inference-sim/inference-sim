@@ -969,12 +969,6 @@ func TestCapabilitiesAndTheDrafterGroupRefusal(t *testing.T) {
 			t.Errorf("SetConnector refused the OffloadingConnector beside %+v: %v", cfg, err)
 		}
 	}
-	// A drafter's own group (EAGLE-3, MTP) is built: the volatile trailing chunk is diff-tested against vLLM
-	// v0.33.0 on the offloading-eagle3-* scenarios (TestOffloadingAgainstVLLM).
-	if _, err := New(Config{Groups: []Group{{BlockSize: 4}, {BlockSize: 4, Window: 8}}, TokensPerHash: 4, NumChunks: 4,
-		EagleGroups: []bool{false, true}}); err != nil {
-		t.Errorf("a drafter's own group: %v, want built", err)
-	}
 	if _, err := New(Config{Groups: []Group{{BlockSize: 4}, {BlockSize: 8}}, TokensPerHash: 4, NumChunks: 4}); err != nil {
 		t.Errorf("groups of several block sizes: %v, want built", err)
 	}
