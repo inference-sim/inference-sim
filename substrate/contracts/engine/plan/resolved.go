@@ -74,6 +74,10 @@ type CacheFormat struct {
 	// that they fix the page of, by the cache's name: its tokens and the alignment its page's bytes
 	// round up to (SUB-15). A cache with no entry takes the engine's block size and no padding.
 	Paging []CachePaging
+	// BlockStrideAlignment is the least common multiple of the block-stride alignments the
+	// engine's KV cache specs state, which the graph does not carry: a block-outermost pool's
+	// block rounds up to a multiple of it. 0 or 1 is none.
+	BlockStrideAlignment int
 }
 
 // CachePaging is the page of one owned cache of the pool's model graph.

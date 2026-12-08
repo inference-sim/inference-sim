@@ -24,10 +24,10 @@ import (
 // setting that cannot hold is refused as vLLM refuses it (the oracle runs all three).
 func EngramShared(stated *bool, cpuOffload, useTHP bool, dp int, elasticEP bool) (bool, error) {
 	if stated != nil && *stated && !cpuOffload {
-		return *stated, fmt.Errorf("lower: dp_shared_memory requires cpu_offload=True (vllm/config/engram.py:58-59)")
+		return *stated, fmt.Errorf("lower: dp_shared_memory requires cpu_offload=True (vllm/config/engram.py:116-117@3b3ffc97)")
 	}
 	if useTHP && (!cpuOffload || (stated != nil && *stated)) {
-		return stated != nil && *stated, fmt.Errorf("lower: use_thp requires cpu_offload=True and dp_shared_memory=False (vllm/config/engram.py:60-63)")
+		return stated != nil && *stated, fmt.Errorf("lower: use_thp requires cpu_offload=True and dp_shared_memory=False (vllm/config/engram.py:118-122@3b3ffc97)")
 	}
 	shared := false
 	if stated != nil {
@@ -37,10 +37,10 @@ func EngramShared(stated *bool, cpuOffload, useTHP bool, dp int, elasticEP bool)
 	}
 	if shared {
 		if dp <= 1 {
-			return shared, fmt.Errorf("lower: dp_shared_memory requires data_parallel_size > 1 (vllm/config/engram.py:93)")
+			return shared, fmt.Errorf("lower: dp_shared_memory requires data_parallel_size > 1 (vllm/config/engram.py:212-213@3b3ffc97)")
 		}
 		if elasticEP {
-			return shared, fmt.Errorf("lower: dp_shared_memory is not supported with elastic EP (vllm/config/engram.py:95)")
+			return shared, fmt.Errorf("lower: dp_shared_memory is not supported with elastic EP (vllm/config/engram.py:214-215@3b3ffc97)")
 		}
 	}
 	return shared, nil
@@ -83,7 +83,7 @@ func EngramTable(name string, headSizes []int, dim, block, shards, rank int, sha
 	per := (len(headSizes) + shards - 1) / shards
 	if (shards-1)*per >= len(headSizes) {
 		return plan.ResidentTensor{}, fmt.Errorf("lower: Engram sharding leaves ranks without hash heads: %d heads over %d shards "+
-			"(vllm/models/deepseek_v41/common/engram.py:993-996)", len(headSizes), shards)
+			"(vllm/models/deepseek_v41/common/engram.py:1097-1102@3b3ffc97)", len(headSizes), shards)
 	}
 	start := rank * per
 	end := min(start+per, len(headSizes))

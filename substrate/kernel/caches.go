@@ -254,19 +254,18 @@ func packLayer(i, j int, t cacheTerm) enginefacts.KVCacheLayer {
 
 // packCaches groups the layers through the rules pack.
 func (k *Kernel) packCaches(layers []enginefacts.KVCacheLayer) (enginefacts.KVCacheGrouping, error) {
-	// No block-stride alignment: the one a V4.1 backend states is the indexer's under
-	// indexer_sparse_logits (vllm/models/deepseek_v41/attention.py:1355@3b3ffc97), and the deployment
-	// cannot state it. KNOWN gap: at the pin the default None turns it on for SM90 and supported
-	// SM100 configurations (vllm/config/attention.py:128-136@3b3ffc97, resolved at
-	// vllm/model_executor/models/config.py:967-968@3b3ffc97), so this leaves out an alignment the
-	// engine applies by default there.
+	// The block-stride alignment is the engine's (plan.CacheFormat.BlockStrideAlignment): the lcm
+	// of the alignments its KV cache specs state, which the graph does not carry. DeepSeek-V4.1's
+	// window and indexer specs state them (vllm/models/deepseek_v41/attention.py:666-670,
+	// 1395-1408@3b3ffc97); the rules pack rounds the block of a block-outermost pool to it
+	// (_get_kv_cache_bytes_per_block, vllm/v1/core/kv_cache_planning.py:436-453@3b3ffc97).
 	// The deployment's K sizes a compressor ring as the engine does, max(8, the power of
 	// two above K + 1) rows (vllm/models/deepseek_v41/compressor.py:252-254@3b3ffc97), which the
 	// graph's fixed entry count states only for K below 7.
 	spec := k.numSpecTokens()
 	return k.groupingAnswer(enginefacts.KVCacheGroupsInput{
 		Layers: layers, EngineBlockSize: k.blockSize, CacheDType: k.cacheDType,
-		NumSpecTokens: &spec,
+		BlockStrideAlignment: k.low.Cache.BlockStrideAlignment, NumSpecTokens: &spec,
 	})
 }
 

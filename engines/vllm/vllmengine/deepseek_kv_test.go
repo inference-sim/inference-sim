@@ -185,7 +185,10 @@ func deepseekV41FlashFixture(blockSize, numSpec int, replay bool) []kv.Layer {
 // 613-626@3b3ffc97), and the compressed and indexer caches take the engine's block, 128
 // (:1312-1313, :1377-1378): the widest group is the MLA group, three ratio-2 kv sources of an
 // indexer page (64 x 132 B, to 8704) and a compressed page (64 x 288 B, 18432) and the ratio-1 one
-// (128 x 132 B, 16896, and 128 x 288 B, 36864), 135168 B.
+// (128 x 132 B, 16896, and 128 x 288 B, 36864), 135168 B, rounded up to the lcm of the specs'
+// block-stride alignments: the window spec's lcm(528, 288) = 3168 (attention.py:666-670@3b3ffc97)
+// and, with indexer_sparse_logits on as it resolves on SM100, the indexer's 256
+// (attention.py:1395-1408@3b3ffc97), lcm 25344: 6 x 25344 = 152064 B.
 func TestDashboardDeepSeekDeploymentsBuildAndRun(t *testing.T) {
 	Register()
 	fixture := func(layers []kv.Layer) int64 {
@@ -201,7 +204,7 @@ func TestDashboardDeepSeekDeploymentsBuildAndRun(t *testing.T) {
 	}{
 		{"d000-032.yaml", fixture(deepseekV4ProFixture(256, false))},
 		{"d001-032.yaml", fixture(deepseekV4ProFixture(256, true))},
-		{"d027-032.yaml", 3*(8704+18432) + 16896 + 36864},
+		{"d027-032.yaml", roundUpTo(3*(8704+18432)+16896+36864, 25344)},
 	} {
 		t.Run(c.scenario, func(t *testing.T) {
 			t.Parallel()
@@ -234,3 +237,6 @@ func TestDashboardDeepSeekDeploymentsBuildAndRun(t *testing.T) {
 		})
 	}
 }
+
+// roundUpTo is x rounded up to a multiple of m.
+func roundUpTo(x, m int64) int64 { return (x + m - 1) / m * m }

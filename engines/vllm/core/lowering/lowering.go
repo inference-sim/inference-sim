@@ -335,6 +335,9 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 			" serves this cache as "+record+" (rules pack CacheDTypeResolutions)")
 	}
 	p.Cache.Record = record
+	if arch == enginefacts.ArchDeepseekV41 {
+		p.Cache.BlockStrideAlignment = lowerV41BlockStride(g, c.family, record, pl, note)
+	}
 	p.SparsePrefillHeadPad, p.SparsePrefillGather = sparsePrefillForm(g, c.chip, record, pl.DCP)
 	p.Cache.StateElementBytes = cacheDTypeBytes(eng.MambaCacheDType, model.DTypeFP32)
 	// The small kernels a decoder layer makes a prefill token, in passes over the hidden state (smallKernelPasses).
@@ -465,7 +468,7 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 	if dc.QReplicate && pl.DCP > 1 && pl.PCP <= 1 && latent && (eng.DCPQReplicate == nil || !*eng.DCPQReplicate) {
 		note("dcp_q_replicate", "true",
 			"the model's configuration hook turns the query replication on when none is stated "+
-				"(GlmMoeDsaForCausalLM, vllm/model_executor/models/config.py:188-206); the replicated "+
+				"(GlmMoeDsaForCausalLM, vllm/model_executor/models/config.py:188-207@3b3ffc97); the replicated "+
 				"projection and the query gather it skips are not priced, so the step is priced "+
 				"with the query gathered")
 	}
@@ -667,8 +670,9 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 		// alias or the binding to passthrough beside a self-communicating MoE backend.
 		why := "the backend vLLM runs for the stated all2all_backend " +
 			strconv.Quote(eng.All2AllBackend) + " beside moe_backend " + strconv.Quote(eng.MoEBackend) +
-			" (vllm/config/parallel.py:537, vllm/config/kernel.py:194-227, " +
-			"vllm/distributed/device_communicators/cuda_communicator.py:280-299@3b3ffc97)"
+			" (_resolve_all2all_backend, vllm/config/parallel.py:129-168@3b3ffc97; " +
+			"bind_passthrough_all2all_backend, vllm/config/kernel.py:223-257@3b3ffc97; " +
+			"vllm/distributed/device_communicators/cuda_communicator.py:213-306@3b3ffc97)"
 		if backend == "passthrough" {
 			why += "; the MoE kernel dispatches and combines the tokens itself, so that communication is inside the " +
 				"kernel's price and is not priced as a separate collective"
@@ -755,7 +759,7 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 			note("sparse_mla_backend", be,
 				"chosen as vLLM would choose it (head size "+strconv.Itoa(headSize)+"), which assumes "+
 					"FlashInfer 0.6.18 or later is installed, the backend's own gate "+
-					"(has_flashinfer_sm90_nope_mla; flashinfer_mla_sparse_sm90.py:194-199); "+
+					"(has_flashinfer_sm90_nope_mla, vllm/utils/flashinfer.py:463-469@3b3ffc97; flashinfer_mla_sparse_sm90.py:217-222@3b3ffc97); "+
 					"without it vLLM runs "+backendFlashAttnMLASparse+" (_get_backend_priorities, cuda.py:138-146@3b3ffc97)")
 			if p.Layers, err = sparseMLAKernels(g, &c, pl.PP, be, note); err != nil {
 				return nil, err
@@ -768,7 +772,7 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 			if st := eng.CacheDType; dsaLayout != st && st != "" {
 				override("cache_dtype", st, dsaLayout, be+" serves this cache as "+dsaLayout+
 					" (_canonicalize_sparse_mla_kv_cache_dtype, "+
-					"vllm/model_executor/layers/attention/mla_attention.py:358-375)")
+					"vllm/model_executor/layers/attention/mla_attention.py:380-398@3b3ffc97)")
 			}
 			layout = dsaLayout
 		}
@@ -848,8 +852,8 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 		if (ec == nil || ec.DPSharedMemory == nil) && lay.DP > 1 {
 			note("engram_dp_shared_memory", strconv.Itoa(shards)+" shards",
 				"unstated, so it resolves as the engine resolves it: on when cpu_offload is on, "+
-					"use_thp off, dp above one and elastic EP off (resolve_dp_shared_memory, "+
-					"vllm/config/engram.py:92-97); the kernel cannot see "+
+					"use_thp off, no Engram peer group, dp above one, elastic EP off and the model not a "+
+					"Flash Engram one (resolve_dp_shared_memory, vllm/config/engram.py:190-206@3b3ffc97); the kernel cannot see "+
 					"whether /dev/shm holds the tables, where the engine falls back to splitting them")
 		}
 	}
@@ -1378,9 +1382,24 @@ func refuseV4Layouts(in Input, grafted []model.LayerKind, eng vllmsettings.Setti
 			return fmt.Errorf("moe_backend %q on %s needs expert parallelism: vLLM "+
 				"refuses mega-MoE without it", eng.MoEBackend, arch)
 		}
-		if family != 10 {
-			return fmt.Errorf("moe_backend %q on %s needs an SM100 part: \"DeepGEMM MegaMoE "+
-				"requires SM100 GPUs\" (vllm/models/deepseek_v4/nvidia/model.py:366-369)",
+		switch family {
+		case 10:
+		case 9:
+			// At the pin the mega-MoE kernels also run on SM90 (capability 9.0) for MXFP4 and
+			// block-FP8 experts: DeepGEMM's (check_deep_gemm_mega_moe_supported,
+			// vllm/model_executor/layers/fused_moe/deep_gemm_mega_moe.py:213-241@3b3ffc97) and
+			// FlashInfer's CuTeDSL one (_FORMAT_CAPABILITIES,
+			// vllm/model_executor/layers/fused_moe/flashinfer_moe_ep.py:51-61@3b3ffc97). No
+			// coefficient prices an SM90 mega-MoE kernel, so BLIS refuses it rather than price
+			// it as another kernel.
+			return fmt.Errorf("moe_backend %q on %s (SM90): vLLM runs a mega-MoE kernel here for MXFP4 and "+
+				"block-FP8 experts (vllm/model_executor/layers/fused_moe/deep_gemm_mega_moe.py:226-236@3b3ffc97, "+
+				"flashinfer_moe_ep.py:51-61@3b3ffc97), and no coefficient prices an SM90 mega-MoE kernel, so "+
+				"BLIS does not model it (https://github.com/inference-sim/inference-sim/issues/2889)",
+				eng.MoEBackend, in.Chip.Name)
+		default:
+			return fmt.Errorf("moe_backend %q on %s needs an SM90 or SM100 part: \"DeepGEMM MegaMoE "+
+				"requires SM90 or SM100 GPUs\" (vllm/model_executor/layers/fused_moe/deep_gemm_mega_moe.py:234@3b3ffc97)",
 				eng.MoEBackend, in.Chip.Name)
 		}
 	}

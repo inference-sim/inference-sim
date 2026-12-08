@@ -227,7 +227,7 @@ func Drafter(m *GraphManager, in DrafterInput) (DrafterPass, error) {
 	if in.Sync != nil {
 		if in.Reqs > in.Sync.Reqs {
 			return DrafterPass{}, fmt.Errorf("lower: a drafter batch of %d requests beside an agreement that covers %d "+
-				"(spec_decode/speculator.py:553-555)", in.Reqs, in.Sync.Reqs)
+				"(_build_uniform_batch_dp_sync, vllm/v1/worker/gpu/spec_decode/speculator.py:753-756@3b3ffc97)", in.Reqs, in.Sync.Reqs)
 		}
 		tokens = in.Sync.Reqs * nq
 	}
