@@ -144,6 +144,18 @@ func (c *Connector) RequiresKVDelivery() bool {
 	return false
 }
 
+// HasUnorderedLoads is has_unordered_loads
+// (vllm/distributed/kv_transfer/kv_connector/v1/multi_connector.py:268-270@3b3ffc97): any child's
+// beyond its consumer role, which the scheduler checks itself.
+func (c *Connector) HasUnorderedLoads() bool {
+	for _, ch := range c.children {
+		if u, ok := ch.Conn.(sched.UnorderedLoads); ok && u.HasUnorderedLoads() {
+			return true
+		}
+	}
+	return false
+}
+
 // OnNewRequest is on_new_request (:479-481): every child.
 func (c *Connector) OnNewRequest(r *sched.Request) {
 	for _, ch := range c.children {

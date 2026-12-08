@@ -84,7 +84,7 @@ type scenario struct {
 		// absent. The Mamba mode and block size are the kv_layers mamba runs' own.
 		CacheConfig struct {
 			// PrefixCacheRetentionInterval is prefix_cache_retention_interval (vllm/config/cache.py:
-			// 170-175@4ba787ec): absent is vLLM's default 0 (semantic checkpoints only), a
+			// 289-296@3b3ffc97): absent is vLLM's default 0 (semantic checkpoints only), a
 			// positive value a periodic checkpoint, the JSON null dense retention (the raw text
 			// keeps "absent" and "null" apart).
 			PrefixCacheRetentionInterval json.RawMessage `json:"prefix_cache_retention_interval"`
@@ -200,7 +200,7 @@ type trace struct {
 			Refused bool   `json:"refused"`
 			Message string `json:"message"`
 			// MaxConcurrentBatches is vLLM's max_concurrent_batches the check ran at, which
-			// sets max_in_flight_tokens (vllm/config/vllm.py:588-609@4ba787ec).
+			// sets max_in_flight_tokens (vllm/config/vllm.py:659-677@3b3ffc97).
 			MaxConcurrentBatches int `json:"max_concurrent_batches"`
 		} `json:"startup"`
 	} `json:"kv_pool"`
@@ -228,6 +228,8 @@ func scenarioConfig(t *testing.T, sc scenario) Config {
 		ReserveFullSequence: true, Watermark: c.Watermark, MaxNumActiveSeqs: c.MaxNumActiveSeqs,
 		MaxNumScheduledTokens: c.MaxNumScheduledTokens, LongPrefillAdaptive: c.LongPrefillAdaptive,
 		Spec: spec, MaxLoRAs: c.MaxLoRAs, KVEvents: c.KVEvents, DCP: c.Parallel.DecodeContextParallelSize,
+		// No group is tagged as the drafter's: vLLM 3b3ffc97 has no EAGLE block drop (vLLM commit
+		// 7fb48d1567, vLLM PR 66234), as core/vllm's TagsDraftGroups states.
 		KVGroups: kvGroups(t, c.KVGroups, c.KVLayers, kv.GroupOptions{DisableHybrid: c.DisableHybridKVCacheManager,
 			BlockSize: c.BlockSize,
 			DFlash:    dflashParams(method, spec)}),
@@ -871,7 +873,7 @@ func TestKVPoolAgainstVLLM(t *testing.T) {
 
 // TestKVStartupCheckAgainstVLLM holds core/kv's start-up check to vLLM 3b3ffc97's own on the
 // scenarios that ask for it (kv_startup_check): the oracle runs vLLM's get_kv_cache_configs on the
-// scenario's layers and memory (vllm/v1/core/kv_cache_utils.py:2531-2690@5df63a72), whose
+// scenario's layers and memory (vllm/v1/core/kv_cache_planning.py:1355-1499@3b3ffc97), whose
 // _check_enough_kv_cache_memory refuses a pool that cannot hold one max_model_len request across
 // every group, and records the verdict, the message and the max_concurrent_batches it ran at.
 // kv.CheckEnoughKVCacheMemory must give the same verdict, and when it refuses, vLLM's numbers:

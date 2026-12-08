@@ -4,7 +4,7 @@ import "testing"
 
 // Under async scheduling with a drafter, the AsyncScheduler gives a decoding request
 // num_speculative_tokens placeholder drafts after every step it runs
-// (AsyncScheduler._update_after_schedule, vllm/v1/core/sched/async_scheduler.py:25-58@5df63a72):
+// (AsyncScheduler._update_after_schedule, vllm/v1/core/sched/async_scheduler.py:18-61@3b3ffc97):
 // the worker proposes the real ones itself, so the scheduler never waits for
 // update_draft_token_ids, which EngineCore.post_step does not call under async scheduling
 // (vllm/v1/engine/core.py:765-772@3b3ffc97). The next step then verifies them: a decode
