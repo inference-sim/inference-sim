@@ -10,7 +10,7 @@ import (
 // The inertness proofs of MC_ENABLE_DEST_DEVICE_AFFINITY, MC_SLICE_SIZE and MC_WORKERS_PER_CTX
 // (oracle/inertness/MC_*.json) rest on one fact besides the scan: vLLM loads the Mooncake
 // transfer-engine library only through a Mooncake connector, and a deployment this engine accepts
-// cannot select one. There are two ways to select it in v0.32.0, and each is refused here.
+// cannot select one. There are two ways to select it as a KV connector at the pin, and each is refused here.
 //
 //   - By connector name: MooncakeConnector and MooncakeStoreConnector are registered in
 //     vllm/distributed/kv_transfer/kv_connector/factory.py:263-272@3b3ffc97. The engine models

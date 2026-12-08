@@ -88,12 +88,6 @@ var notVisibleCases = []struct {
 		"kv_events_config: {enable_kv_cache_events: true, publisher: kafka}\n", "kv_events_config.publisher", "kafka"},
 	{"scheduler class from a qualified name", "scheduler_config.scheduler_cls",
 		"scheduler_cls: my_pkg.MyScheduler\n", "scheduler_cls", "my_pkg.MyScheduler"},
-	{"custom_class proposer", "speculative_config.method custom_class (speculative_config.model as a module path)",
-		"speculative_config: {method: custom_class, num_speculative_tokens: 2, model: my_pkg.Proposer}\n",
-		"speculative_config.model", "my_pkg.Proposer"},
-	{"custom_class inferred from a dotted model", "",
-		"speculative_config: {num_speculative_tokens: 2, model: my_pkg.Proposer}\n",
-		"speculative_config.model", "my_pkg.Proposer"},
 }
 
 // refusedByStrictParsing are the path-loaded components whose setting the engine block has no key
@@ -103,6 +97,22 @@ var refusedByStrictParsing = map[string]string{
 	// SpeculatorConfig.speculator_class, a qualified name a speculator registered through
 	// register_speculative_method supplies (vllm/v1/worker/gpu/spec_decode/__init__.py:36@3b3ffc97).
 	"speculative_config.speculator_config.speculator_class (qualified name)": "speculator_config",
+}
+
+// custom_class is not a speculative method at the pin: vLLM aac1b2a4f3 removed the module-path
+// proposer and SpeculativeConfig._is_custom_proposer_path, and a custom method is one a plugin
+// registers with register_speculative_method (vllm/config/speculative.py:1519-1527,
+// vllm/v1/worker/gpu/spec_decode/speculator_config.py:397-430@3b3ffc97). The block is refused as a
+// method the release does not accept, not as code loaded from a module path.
+func TestCustomClassIsNotASpeculativeMethod(t *testing.T) {
+	_, err := build(t, "speculative_config: {method: custom_class, num_speculative_tokens: 2, model: my_pkg.Proposer}\n")()
+	if err == nil || !strings.Contains(err.Error(), "custom_class") {
+		t.Fatalf("err %v, want a refusal naming custom_class", err)
+	}
+	var nv *CodeNotVisibleError
+	if errors.As(err, &nv) {
+		t.Errorf("refused as code_not_visible (%v); custom_class loads no module path at the pin", err)
+	}
 }
 
 func TestAPathLoaderTheBlockHasNoKeyForIsRefusedByStrictParsing(t *testing.T) {

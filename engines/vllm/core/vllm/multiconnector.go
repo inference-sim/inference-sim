@@ -18,7 +18,7 @@ import (
 // carries "connectors": a list of child KVTransferConfig objects in the order vLLM tries them, each
 // with its own kv_connector, kv_role and kv_connector_extra_config; vLLM builds each child with
 // KVTransferConfig(**ktc) (multi_connector.py:317-321@3b3ffc97), and the wrapper's own kv_role and
-// kv_load_failure_policy are the top-level object's (vllm/v1/core/sched/scheduler.py:176-194@5df63a72).
+// kv_load_failure_policy are the top-level object's (vllm/v1/core/sched/scheduler.py:193-206@3b3ffc97).
 // So a MultiConnector config handed to vLLM is the one handed here:
 //
 //	kv_transfer:
