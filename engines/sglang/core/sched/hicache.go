@@ -27,9 +27,6 @@ type HostCache interface {
 	InitLoadBackFor(bestMatch cache.NodeID, hostHit int, req *cache.Req) (loaded int, anchor cache.NodeID)
 }
 
-// hostCache is the scheduler's host tier, or nil for a device-only tree.
-func (s *Scheduler) hostCache() HostCache { return s.host }
-
 // checkHicacheEvents polls the host tier's transfers: one per get_next_batch_to_run.
 func (s *Scheduler) checkHicacheEvents() {
 	if s.host != nil {
