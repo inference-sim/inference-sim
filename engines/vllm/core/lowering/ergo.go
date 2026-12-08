@@ -108,8 +108,10 @@ var ergoMoEOnSM100 = map[[2]string]ergoMoEAnswer{
 // fused_moe/config.py:178-185@3b3ffc97, run by the modular kernel's router.select_experts,
 // runner/moe_runner.py:678-694@3b3ffc97), and a refusal is vLLM's own message. It also refuses what the
 // lowering does not model for Ergo: online quantization of another checkpoint, DP above one with
-// TP-sharded experts (vLLM's own NotImplementedError, ergo/nvidia/moe.py:172-177@3b3ffc97), and a part outside the SM100
-// family. ok is false for a model that is not Ergo.
+// TP-sharded experts (vLLM's own NotImplementedError, ergo/nvidia/moe.py:172-177@3b3ffc97), and
+// deep_gemm_mega_moe on every part, which vLLM refuses for MXFP4 and MXFP8 experts whatever the
+// platform. On a part outside the SM100 family any other backend is not resolved: the routing is
+// not stated and a reason is returned. ok is false for a model that is not Ergo.
 func ergoMoE(g *model.Graph, c *lowerContext, eng vllmsettings.Settings) (r plan.MoERouting, why string, ok bool, err error) {
 	if strings.TrimSpace(g.Global.Architecture) != ergoArchitecture {
 		if eng.OnlineMoE() != "" {
@@ -128,13 +130,20 @@ func ergoMoE(g *model.Graph, c *lowerContext, eng vllmsettings.Settings) (r plan
 		return "", "", true, fmt.Errorf("Ergo's TP-sharded experts need DP=1 without sequence parallelism; " + //nolint:staticcheck // vLLM's message, verbatim
 			"enable expert parallelism instead. (vllm/models/ergo/nvidia/moe.py:172-177@3b3ffc97)")
 	}
-	if c.family != 10 {
-		return plan.RoutingNotStated, "the Ergo MoE-backend oracle (oracle/ergomoe) ran SM100 only; the experts " +
-			"class vLLM resolves on this part is not resolved here, so no selection launch is counted", true, nil
-	}
 	backend := strings.ReplaceAll(strings.ToLower(eng.MoEBackend), "-", "_")
 	if backend == "" {
 		backend = "auto"
+	}
+	// vLLM refuses deep_gemm_mega_moe for MXFP4 and MXFP8 experts by name, before any platform check
+	// (map_mxfp4_backend, oracle/mxfp4.py:452-457; select_mxfp8_moe_backend, oracle/mxfp8.py:136-142@3b3ffc97),
+	// so the refusal holds on every part, not only SM100.
+	if a := ergoMoEOnSM100[[2]string{ckpt, backend}]; backend == "deep_gemm_mega_moe" && a.refused != "" {
+		return "", "", true, fmt.Errorf("vLLM 3b3ffc97 refuses %s with moe_backend %q: %s (%s; "+
+			"engines/vllm/oracle/ergomoe/ergomoe.json)", ckpt, backend, a.refused, a.at)
+	}
+	if c.family != 10 {
+		return plan.RoutingNotStated, "the Ergo MoE-backend oracle (oracle/ergomoe) ran SM100 only; the experts " +
+			"class vLLM resolves on this part is not resolved here, so no selection launch is counted", true, nil
 	}
 	a, found := ergoMoEOnSM100[[2]string{ckpt, backend}]
 	switch {
