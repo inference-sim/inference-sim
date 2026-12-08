@@ -453,7 +453,12 @@ func construct(in Inputs) (*Kernel, error) {
 		},
 		Format: func(n model.Node) price.Format {
 			if d, s, ok := servedExperts(k.low.MoE.ServedExperts, n); ok {
-				return price.Format{DType: d, ScaleElements: s.Elements}
+				// A served format with no block scale has none (servedExperts returns s nil).
+				f := price.Format{DType: d}
+				if s != nil {
+					f.ScaleElements = s.Elements
+				}
+				return f
 			}
 			return weightFormat(in.Model, n, served)
 		},
