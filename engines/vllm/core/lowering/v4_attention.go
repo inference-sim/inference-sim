@@ -4,6 +4,7 @@ package lowering
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 
 	"github.com/inference-sim/inference-sim/substrate/contracts/enginefacts"
@@ -39,6 +40,11 @@ func v4AttentionKind(arch, backend string, c lowerContext, lora bool, in Input) 
 	runs, err := pick(backend, family, pcp, lora, mega)
 	if err != nil {
 		return attnLayerKind{}, err
+	}
+	if runs == v4MegaAttn && backend != "" {
+		if err := megaAttnServes(family, tp); err != nil {
+			return attnLayerKind{}, err
+		}
 	}
 	auto, _ := pick("", family, pcp, lora, mega)
 	return attnLayerKind{Stated: backend, Runs: runs, Auto: auto}, nil
@@ -107,4 +113,38 @@ func v4AttentionClass(backend string, family, _ int, _, _ bool) (string, error) 
 		return v4FlashInferSM120, nil
 	}
 	return v4FlashMLA, nil
+}
+
+// v41OGroups and v41Heads are DeepSeek-V4.1-Flash's o_groups and num_attention_heads (its config.json,
+// substrate/catalog/models/deepseek-v4.1-flash), and wvGroupSize mega attention's heads per wo_a group
+// (WV_GROUP_SIZE, vllm/models/deepseek_v41/common/ops/fused_layout.py:20@3b3ffc97).
+const (
+	v41OGroups  = 8
+	v41Heads    = 64
+	wvGroupSize = 8
+)
+
+// megaAttnServes is what a stated FLASHMLA_MEGA_ATTN_DSV41 needs. vLLM builds the class without asking
+// is_available_for when the backend is stated (_select_dsv4_attn_cls), and its __init__ raises where the
+// local head count is not a multiple of WV_GROUP_SIZE or the heads per wo_a group are not WV_GROUP_SIZE
+// (DeepseekV4MegaAttnAttention.__init__, vllm/models/deepseek_v41/nvidia/flash_mla_mega_attn.py:214-226@3b3ffc97;
+// the message begins with the layer's prefix). The kernel is SM100's (is_flashmla_mega_attn_supported,
+// :191-212): off SM100 vLLM has no message of its own before the kernel fails, so it is refused by name.
+// Mega attention is an attention class, not a MoE backend: it does not need MegaMoE.
+func megaAttnServes(family, tp int) error {
+	heads, groups := v41Heads/max(tp, 1), v41OGroups/max(tp, 1)
+	if heads%wvGroupSize != 0 {
+		return fmt.Errorf("model.layers.0.attn: mega attention needs the local head count (%d) to be a multiple of %d.", //nolint:staticcheck // vLLM's message, verbatim but for the layer prefix
+			heads, wvGroupSize)
+	}
+	if groups == 0 || heads/groups != wvGroupSize {
+		return fmt.Errorf("model.layers.0.attn: mega attention needs %d heads per wo_a group.", wvGroupSize) //nolint:staticcheck // vLLM's message, verbatim but for the layer prefix
+	}
+	if family != 10 {
+		return fmt.Errorf("attention_backend FLASHMLA_MEGA_ATTN_DSV41 off SM100: the FlashMLA mega-attention kernel " +
+			"runs on SM100 only (is_flashmla_mega_attn_supported, vllm/models/deepseek_v41/nvidia/flash_mla_mega_attn.py:191-212@3b3ffc97), " +
+			"and vLLM raises no message of its own before the kernel fails, so this is not modelled " +
+			"(https://github.com/inference-sim/inference-sim/issues/2627)")
+	}
+	return nil
 }

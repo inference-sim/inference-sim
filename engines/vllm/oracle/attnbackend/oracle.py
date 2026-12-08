@@ -84,7 +84,7 @@ def queries(domain):
     for s in domain["shapes"]:
         for cap, tp, kv, bs, b in itertools.product(domain["capabilities"], domain["tp"], domain["kv_cache_dtypes"],
                                                     domain["block_sizes"], domain["backends"]):
-            if b == "" and s["use_mla"]:
+            if (b == "" or b == "TOKENSPEED_MLA") and s["use_mla"]:
                 continue
             q = dict(backend=b, capability=cap, head_size=s["head_size"], num_heads=max(1, s["num_q_heads"] // tp),
                      num_kv_heads=max(1, s["num_kv_heads"] // tp), kv_cache_dtype=kv, block_size=bs,
@@ -105,6 +105,18 @@ def queries(domain):
             if k not in seen:
                 seen.add(k)
                 out.append(q)
+    for s in domain.get("mla_shapes") or []:
+        for cap, tp, kv, bs, b in itertools.product(domain["capabilities"], domain["tp"],
+                                                    domain["sparse_kv_cache_dtypes"], domain["block_sizes"],
+                                                    domain["mla_backends"]):
+            q = dict(backend=b, capability=cap, head_size=s["head_size"], num_heads=max(1, s["num_q_heads"] // tp),
+                     num_kv_heads=max(1, s["num_kv_heads"] // tp), kv_cache_dtype=kv, block_size=bs,
+                     has_sink=s["has_sink"], has_sliding_window=s["has_sliding_window"], use_mla=True,
+                     use_sparse=False, model=s["model"])
+            k = key(q)
+            if k not in seen:
+                seen.add(k)
+                out.append(q)
     out.sort(key=key)
     return out
 
@@ -113,7 +125,8 @@ def key(q):
     b = lambda v: "1" if v else "0"
     return "|".join([q["backend"], q["capability"], str(q["head_size"]), str(q["num_heads"]), str(q["num_kv_heads"]),
                      q["kv_cache_dtype"], str(q["block_size"]), b(q["has_sink"]), b(q["has_sliding_window"]),
-                     b(q["use_mla"])]) + ("|S|" + q["model"] if q.get("use_sparse") else "")
+                     b(q["use_mla"])]) + ("|S|" + q["model"] if q.get("use_sparse")
+                                             else "|M|" + q["model"] if q.get("model") else "")
 
 
 _V = None
@@ -165,6 +178,14 @@ def _assume_flashinfer():
         return None
 
     fams._fa4_cute_mla_available = fa4_cute
+    # tokenspeed-mla is installed on Linux (requirements/cuda.txt:30@3b3ffc97); TokenSpeed MLA's
+    # supports_combination imports it only to probe that.
+    if "tokenspeed_mla" not in sys.modules:
+        _V.stubs.stub_module("tokenspeed_mla", "the tokenspeed-mla wheel requirements/cuda.txt:30 installs on Linux; "
+                             "TokenSpeed MLA's validity imports it only to probe that it is installed")
+    # flashinfer-python 0.7.6.post1's version, which FLASHINFER_TS checks (flashinfer_ts.py:67-88).
+    import flashinfer
+    flashinfer.__version__ = "0.7.6.post1"
     _V.stubs.REPLACEMENTS.append(("vllm.v1.attention.backends.mla.flashattn_mla_sparse._fa4_cute_mla_available",
                                   "keeps its fa4_available check and takes the cute-DSL entry point to import where "
                                   "FA4 ships (the fact fa4_available)"))
@@ -221,6 +242,11 @@ def answer(q, facts):
 
 
 def resolve(q):
+    if q.get("model"):
+        try:
+            hf_config(q["model"])
+        except Exception:  # the config.json cannot be had and verified (modelconfig.ConfigError, a fetch)
+            return ("?", "config_unavailable", "")
     by = {}
     for vals in itertools.product([False, True], repeat=len(FACT_NAMES)):
         facts = dict(zip(FACT_NAMES, vals))

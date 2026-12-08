@@ -1,6 +1,7 @@
 {
  "nested": {
   "attention_config": {
+   "backend": true,
    "disable_flashinfer_q_quantization": true,
    "indexer_kv_dtype": true,
    "mla_prefill_backend": true,

@@ -47,6 +47,10 @@ type attnDomain struct {
 	SparseShapes        []attnShape `json:"sparse_shapes"`
 	SparseKVCacheDTypes []string    `json:"sparse_kv_cache_dtypes"`
 	SparseBackends      []string    `json:"sparse_backends"`
+	// MLAShapes are the latent (non-sparse) layers, each with its model, for the backends whose
+	// answer reads the model's config.json (modelKeyed); the dense shapes answer the others.
+	MLAShapes   []attnShape `json:"mla_shapes"`
+	MLABackends []string    `json:"mla_backends"`
 }
 
 // The domain the oracle records: every attention layer kind of every catalog model (its target and
@@ -77,6 +81,7 @@ func attentionQueryDomain(t *testing.T) (attnDomain, []attnQuery) {
 	}
 	nodes := map[string]model.Node{}
 	sparse := map[string]model.Node{}
+	mla := map[string]model.Node{}
 	for _, name := range data.Models() {
 		g, err := data.Model(name)
 		if err != nil {
@@ -99,6 +104,12 @@ func attentionQueryDomain(t *testing.T) (attnDomain, []attnQuery) {
 					}
 					if !n.ReadsEngineKV() || n.AttentionKind.Sparse() {
 						continue
+					}
+					if n.AttentionKind.LatentKV() {
+						s := attnShape{HeadSize: n.HeadDim, NumQHeads: n.NumQHeads, NumKVHeads: n.NumKVHeads,
+							UseMLA: true, Model: name}
+						k, _ := json.Marshal(s)
+						mla[string(k)] = n
 					}
 					s := attnShape{HeadSize: n.HeadDim, NumQHeads: n.NumQHeads, NumKVHeads: n.NumKVHeads,
 						HasSink: n.Sinks, SlidingWindow: n.AttentionKind == model.AttentionSWA,
@@ -133,7 +144,7 @@ func attentionQueryDomain(t *testing.T) (attnDomain, []attnQuery) {
 					for _, bs := range d.BlockSizes {
 						for _, b := range d.Backends {
 							q := attnQueryFor(n, c, tp, kv, bs, b)
-							if b == "" && q.UseMLA {
+							if b == "" && q.UseMLA || modelKeyed(q) {
 								continue
 							}
 							if k := q.key(); !seen[k] {
@@ -163,6 +174,34 @@ func attentionQueryDomain(t *testing.T) (attnDomain, []attnQuery) {
 				for _, kv := range d.SparseKVCacheDTypes {
 					for _, bs := range d.BlockSizes {
 						for _, b := range d.SparseBackends {
+							q := attnQueryFor(n, c, tp, kv, bs, b)
+							q.Model = s.Model
+							if k := q.key(); !seen[k] {
+								seen[k] = true
+								out = append(out, q)
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+	d.MLABackends = []string{backendTokenSpeedMLA}
+	mkeys := make([]string, 0, len(mla))
+	for k := range mla {
+		mkeys = append(mkeys, k)
+	}
+	sort.Strings(mkeys)
+	for _, k := range mkeys {
+		n := mla[k]
+		var s attnShape
+		_ = json.Unmarshal([]byte(k), &s)
+		d.MLAShapes = append(d.MLAShapes, s)
+		for _, c := range d.Capabilities {
+			for _, tp := range d.TP {
+				for _, kv := range d.SparseKVCacheDTypes {
+					for _, bs := range d.BlockSizes {
+						for _, b := range d.MLABackends {
 							q := attnQueryFor(n, c, tp, kv, bs, b)
 							q.Model = s.Model
 							if k := q.key(); !seen[k] {

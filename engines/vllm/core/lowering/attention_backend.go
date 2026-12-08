@@ -46,7 +46,22 @@ const attentionBackendIssue = "https://github.com/inference-sim/inference-sim/is
 
 // modelledAttentionBackends are the backends whose validity the table records and whose layers the
 // cost model prices.
-var modelledAttentionBackends = []string{backendFlashInfer, backendFlashAttn, backendTritonAttn}
+var modelledAttentionBackends = []string{backendFlashInfer, backendFlashAttn, backendTritonAttn, backendFlashInferTS,
+	backendTokenSpeedMLA}
+
+// backendFlashInferTS and backendTokenSpeedMLA are the dense FlashInfer TS backend and the TokenSpeed MLA
+// backend, which measured runs state for the draft model (speculative_config.attention_backend).
+const (
+	backendFlashInferTS  = "FLASHINFER_TS"
+	backendTokenSpeedMLA = "TOKENSPEED_MLA"
+)
+
+// modelKeyed reports whether a query's answer reads its model's config.json: a sparse-MLA layer's (its
+// backends' supports_combination read the latent and indexer dimensions) and TokenSpeed MLA's on a latent
+// layer (it takes DeepSeek-R1's dimensions only, tokenspeed_mla.py:155-170@3b3ffc97).
+func modelKeyed(q attnQuery) bool {
+	return q.Sparse || (q.UseMLA && q.Backend == backendTokenSpeedMLA)
+}
 
 const backendTritonAttn = "TRITON_ATTN"
 
@@ -94,7 +109,8 @@ func parseAttentionBackend(stated string) (string, error) {
 	}
 	name := strings.ToUpper(stated)
 	if !slices.Contains(attentionBackendNames, name) {
-		return "", fmt.Errorf("Unknown attention backend: '%s'. Valid options are: %s", name, //nolint:staticcheck // vLLM's message, verbatim (registry.py:28-31@3b3ffc97)
+		return "", fmt.Errorf("Unknown attention backend: '%s'. Valid options are: %s (it is not a member of "+ //nolint:staticcheck // vLLM's message, verbatim (registry.py:28-31@3b3ffc97), then the citation
+			"AttentionBackendEnum at vLLM 3b3ffc97, vllm/v1/attention/backends/registry.py:34-181)", name,
 			strings.Join(attentionBackendNames, ", "))
 	}
 	if name == "TORCH_SDPA" {
@@ -139,8 +155,11 @@ func (q attnQuery) key() string {
 	k := strings.Join([]string{q.Backend, q.Capability, strconv.Itoa(q.HeadSize), strconv.Itoa(q.NumHeads),
 		strconv.Itoa(q.NumKVHeads), q.KVCacheDType, strconv.Itoa(q.BlockSize), b(q.HasSink), b(q.SlidingWindow),
 		b(q.UseMLA)}, "|")
-	if q.Sparse {
+	switch {
+	case q.Sparse:
 		k += "|S|" + q.Model
+	case q.Model != "":
+		k += "|M|" + q.Model
 	}
 	return k
 }
@@ -291,6 +310,14 @@ func resolveAttentionBackends(in Input, eng vllmsettings.Settings, g *model.Grap
 	if err != nil {
 		return nil, err
 	}
+	if both, err := parseAttentionBackend(eng.AttentionConfigBackend); err != nil {
+		return nil, err
+	} else if both != "" {
+		if target != "" {
+			return nil, errors.New("attention_backend and attention_config.backend are mutually exclusive")
+		}
+		target = both // attention_backend "auto" is None, so attention_config.backend stands
+	}
 	draft := ""
 	if s := eng.Speculative; s != nil {
 		if draft, err = parseAttentionBackend(s.AttentionBackend); err != nil {
@@ -428,7 +455,7 @@ func resolveAttentionBackends(in Input, eng vllmsettings.Settings, g *model.Grap
 					layerKV = "auto"
 				}
 				q := attnQueryFor(n, cap, tp, layerKV, stated, gr.backend)
-				if q.Sparse {
+				if modelKeyed(q) {
 					q.Model = gr.holder.Name
 				}
 				a, err := lookupAttention(q)
@@ -440,6 +467,7 @@ func resolveAttentionBackends(in Input, eng vllmsettings.Settings, g *model.Grap
 					return nil, errors.New(a.Refusal)
 				}
 				k := attnLayerKind{Drafter: gr.drafter, Kind: lk.ID, Stated: gr.backend, Runs: a.Selected}
+				q.Model = ""
 				switch {
 				case q.Sparse:
 					// The automatic choice for a sparse-MLA layer is the one the lowering resolved and
@@ -515,6 +543,10 @@ func lookupAttention(q attnQuery) (attnAnswer, error) {
 			"cache %s, block size %d, compute capability %s) is not in the table the attention-backend oracle recorded "+
 			"(core/lowering/attention_backends.json.gz, oracle/attnbackend), so the backend's validity is not modelled (%s)",
 			q.HeadSize, q.NumHeads, q.NumKVHeads, q.KVCacheDType, q.BlockSize, q.Capability, attentionBackendIssue)
+	}
+	if len(a.Depends) == 1 && a.Depends[0] == "config_unavailable" {
+		return attnAnswer{}, fmt.Errorf("vLLM's answer for this layer reads %s's config.json, which the oracle could not "+
+			"read and verify (oracle/attnbackend), so it is not modelled (%s)", q.Model, attentionBackendIssue)
 	}
 	if len(a.Depends) > 0 {
 		return attnAnswer{}, fmt.Errorf("vLLM's answer for this layer differs by %s, which a CPU cannot discover and "+

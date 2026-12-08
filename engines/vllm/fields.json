@@ -6701,11 +6701,29 @@
         "values": [
           "FLASHINFER",
           "FLASH_ATTN",
-          "TRITON_ATTN"
+          "TRITON_ATTN",
+          "FLASHINFER_TS",
+          "TOKENSPEED_MLA",
+          "FLASH_ATTN_MLA_SPARSE",
+          "FLASH_ATTN_MLA_SPARSE_FA4",
+          "FLASHMLA_SPARSE",
+          "FLASHINFER_MLA_SPARSE",
+          "FLASHINFER_MLA_SPARSE_SM90",
+          "FLASHMLA_SPARSE_DSV4",
+          "FLASHMLA_SPARSE_DSV41",
+          "FLASHINFER_MLA_SPARSE_DSV4",
+          "FLASHINFER_MLA_SPARSE_DSV41",
+          "FLASHMLA_MEGA_ATTN_DSV41"
         ],
         "covered": [
           "FLASHINFER",
+          "FLASHINFER_MLA_SPARSE",
+          "FLASHINFER_MLA_SPARSE_DSV41",
+          "FLASHMLA_MEGA_ATTN_DSV41",
+          "FLASHMLA_SPARSE",
+          "FLASHMLA_SPARSE_DSV41",
           "FLASH_ATTN",
+          "FLASH_ATTN_MLA_SPARSE",
           "TRITON_ATTN"
         ]
       },
@@ -6745,12 +6763,39 @@
     {
       "name": "attention_config.backend",
       "source": "config",
-      "status": "not_modelled",
+      "status": "modelled",
       "evidence": {
-        "issue": "inference-sim/inference-sim#2627"
+        "traces": [
+          "core/lowering/attention_backend_test.go"
+        ]
+      },
+      "value_classes": {
+        "type": "enumerated",
+        "values": [
+          "FLASHINFER",
+          "FLASH_ATTN",
+          "TRITON_ATTN",
+          "FLASHINFER_TS",
+          "TOKENSPEED_MLA",
+          "FLASH_ATTN_MLA_SPARSE",
+          "FLASH_ATTN_MLA_SPARSE_FA4",
+          "FLASHMLA_SPARSE",
+          "FLASHINFER_MLA_SPARSE",
+          "FLASHINFER_MLA_SPARSE_SM90",
+          "FLASHMLA_SPARSE_DSV4",
+          "FLASHMLA_SPARSE_DSV41",
+          "FLASHINFER_MLA_SPARSE_DSV4",
+          "FLASHINFER_MLA_SPARSE_DSV41",
+          "FLASHMLA_MEGA_ATTN_DSV41"
+        ],
+        "covered": [
+          "FLASHINFER_MLA_SPARSE_DSV41",
+          "FLASHMLA_MEGA_ATTN_DSV41",
+          "FLASHMLA_SPARSE_DSV41"
+        ]
       },
       "estimation": {
-        "rule": "leave_unset"
+        "rule": "none"
       }
     },
     {
@@ -13284,10 +13329,25 @@
         "values": [
           "FLASHINFER",
           "FLASH_ATTN",
-          "TRITON_ATTN"
+          "TRITON_ATTN",
+          "FLASHINFER_TS",
+          "TOKENSPEED_MLA",
+          "FLASH_ATTN_MLA_SPARSE",
+          "FLASH_ATTN_MLA_SPARSE_FA4",
+          "FLASHMLA_SPARSE",
+          "FLASHINFER_MLA_SPARSE",
+          "FLASHINFER_MLA_SPARSE_SM90",
+          "FLASHMLA_SPARSE_DSV4",
+          "FLASHMLA_SPARSE_DSV41",
+          "FLASHINFER_MLA_SPARSE_DSV4",
+          "FLASHINFER_MLA_SPARSE_DSV41",
+          "FLASHMLA_MEGA_ATTN_DSV41"
         ],
         "covered": [
-          "FLASH_ATTN"
+          "FLASHINFER_TS",
+          "FLASH_ATTN",
+          "TOKENSPEED_MLA",
+          "TRITON_ATTN"
         ]
       },
       "estimation": {

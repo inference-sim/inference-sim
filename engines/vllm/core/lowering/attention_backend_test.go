@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/inference-sim/inference-sim/engines/vllm/core/vllmsettings"
 	vllmrules "github.com/inference-sim/inference-sim/engines/vllm/core/rulepack"
+	"github.com/inference-sim/inference-sim/engines/vllm/core/vllmsettings"
 	blisschemas "github.com/inference-sim/inference-sim/substrate/contracts"
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine/plan"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/model"
@@ -326,6 +326,67 @@ func TestAStatedSparseBackendIsVLLMsSelection(t *testing.T) {
 		}
 		if _, ok := noted(l, "attention_backend_priced_as"); ok != c.pricedAs {
 			t.Errorf("%s: attention_backend_priced_as noted %t, want %t", c.name, ok, c.pricedAs)
+		}
+	}
+}
+
+// attention_config.backend is the same choice as attention_backend, and vLLM refuses a run stating both
+// (vllm/engine/arg_utils.py:2805-2814@3b3ffc97); a stated mega attention needs WV_GROUP_SIZE heads per
+// group and SM100 (flash_mla_mega_attn.py:191-226@3b3ffc97); a name outside AttentionBackendEnum is
+// vLLM's unknown-backend refusal; the draft model's measured backends run on its layers.
+func TestMeasuredAttentionBackendsAreVLLMs(t *testing.T) {
+	v41 := where{"deepseek-v4.1-flash", "b200", "tp: 4, pp: 1, dp: 1"}
+	v41tp16 := where{"deepseek-v4.1-flash", "b200", "tp: 16, pp: 1, dp: 1"}
+	v41h200 := where{"deepseek-v4.1-flash", "h200", "tp: 4, pp: 1, dp: 1"}
+	gb200 := where{"ergo", "gb200-nvl72", "tp: 4, pp: 1, dp: 1, enable_expert_parallel: true"}
+	target, _ := data.Model("ergo")
+	draft, _ := data.Model("ergo-dspark")
+	for _, c := range []struct {
+		name    string
+		at      where
+		block   int
+		s       vllmsettings.Settings
+		graphs  []*model.Graph
+		runs    string
+		refusal string
+	}{
+		{"mega attention stated is SM100's automatic class", v41, 128, vllmsettings.Settings{AttentionBackend: "FLASHMLA_MEGA_ATTN_DSV41"}, nil, v4MegaAttn, ""},
+		{"both stated", v41, 128, vllmsettings.Settings{AttentionBackend: "FLASHINFER", AttentionConfigBackend: "FLASHMLA_SPARSE_DSV41"}, nil,
+			"", "attention_backend and attention_config.backend are mutually exclusive"},
+		{"attention_backend auto beside attention_config.backend", v41, 128,
+			vllmsettings.Settings{AttentionBackend: "auto", AttentionConfigBackend: "FLASHINFER_MLA_SPARSE_DSV41"}, nil, v4FlashInferMLA, ""},
+		{"mega attention at tp 16", v41tp16, 128, vllmsettings.Settings{AttentionBackend: "FLASHMLA_MEGA_ATTN_DSV41"}, nil,
+			"", "mega attention needs the local head count (4) to be a multiple of 8."},
+		{"mega attention on SM90", v41h200, 64, vllmsettings.Settings{AttentionBackend: "FLASHMLA_MEGA_ATTN_DSV41"}, nil,
+			"", "runs on SM100 only"},
+		{"a name not in vLLM", gb200, 64, vllmsettings.Settings{Speculative: &vllmsettings.Speculative{Method: "dspark",
+			NumSpecTokens: 8, DraftModel: "ergo-dspark", AttentionBackend: "KIMI_K3_FLYDSL_SWA_GQA"}}, []*model.Graph{target, draft},
+			"", "Unknown attention backend: 'KIMI_K3_FLYDSL_SWA_GQA'"},
+		{"draft FLASHINFER_TS", gb200, 64, vllmsettings.Settings{Speculative: &vllmsettings.Speculative{Method: "dspark",
+			NumSpecTokens: 8, DraftModel: "ergo-dspark", AttentionBackend: "FLASHINFER_TS"}}, []*model.Graph{target, draft},
+			"drafter dspark_layer: FLASHINFER_TS", ""},
+		{"draft TRITON_ATTN", gb200, 64, vllmsettings.Settings{Speculative: &vllmsettings.Speculative{Method: "dspark",
+			NumSpecTokens: 8, DraftModel: "ergo-dspark", AttentionBackend: "TRITON_ATTN"}}, []*model.Graph{target, draft},
+			"drafter dspark_layer: TRITON_ATTN", ""},
+		{"draft TOKENSPEED_MLA on a GQA drafter", gb200, 64, vllmsettings.Settings{Speculative: &vllmsettings.Speculative{Method: "dspark",
+			NumSpecTokens: 8, DraftModel: "ergo-dspark", AttentionBackend: "TOKENSPEED_MLA"}}, []*model.Graph{target, draft},
+			"", "Selected backend AttentionBackendEnum.TOKENSPEED_MLA is not valid for this configuration"},
+	} {
+		s := c.s
+		s.BlockSize = c.block
+		l, err := tryLowerEngine(t, c.at, fmt.Sprintf("block_size: %d", c.block), s, c.graphs...)
+		if c.refusal != "" {
+			if err == nil || !strings.Contains(err.Error(), c.refusal) {
+				t.Errorf("%s: %v, want a refusal containing %q", c.name, err, c.refusal)
+			}
+			continue
+		}
+		if err != nil {
+			t.Errorf("%s: %v", c.name, err)
+			continue
+		}
+		if v, _ := noted(l, "attention_backend"); !strings.Contains(v, c.runs) {
+			t.Errorf("%s: attention_backend noted %q, want %s", c.name, v, c.runs)
 		}
 	}
 }

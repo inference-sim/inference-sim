@@ -428,12 +428,14 @@
   },
   "config:attention_config.backend": {
    "estimation": {
-    "rule": "leave_unset"
+    "rule": "none"
    },
    "evidence": {
-    "issue": "inference-sim/inference-sim#2627"
+    "traces": [
+     "core/lowering/attention_backend_test.go"
+    ]
    },
-   "status": "not_modelled"
+   "status": "modelled"
   },
   "config:attention_config.backend_per_kind": {
    "estimation": {

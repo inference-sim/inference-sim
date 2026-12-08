@@ -91,6 +91,10 @@ type Settings struct {
 	UseTRTLLMAttention             *bool
 	DisableFlashInferQQuantization bool
 	AttentionBackend               string
+	// AttentionConfigBackend is attention_config.backend when attention_backend is stated too (Of
+	// puts attention_config.backend in AttentionBackend when it is stated alone): vLLM refuses a run
+	// that states both (core/lowering).
+	AttentionConfigBackend string
 	// NCCLNVLSEnable and NCCLMNNVLEnable are env NCCL_NVLS_ENABLE and NCCL_MNNVL_ENABLE as stated
 	// ("" when unstated).
 	NCCLNVLSEnable, NCCLMNNVLEnable string
@@ -241,6 +245,12 @@ func Of(e engineconfig.Engine) Settings {
 		NCCLNVLSEnable:           e.Env["NCCL_NVLS_ENABLE"],
 		NCCLMNNVLEnable:          e.Env["NCCL_MNNVL_ENABLE"],
 		GEMMRS:                   e.Env["VLLM_ENABLE_GEMM_RS"],
+	}
+	// attention_config.backend is the same choice as attention_backend (vllm/engine/arg_utils.py:2805-2814@3b3ffc97).
+	if s.AttentionBackend == "" {
+		s.AttentionBackend = e.AttentionConfigBackend
+	} else {
+		s.AttentionConfigBackend = e.AttentionConfigBackend
 	}
 	if d := e.DisableFlashInferQQuantization; d != nil {
 		s.DisableFlashInferQQuantization = *d

@@ -341,7 +341,9 @@
   "",
   "FLASHINFER",
   "FLASH_ATTN",
-  "TRITON_ATTN"
+  "TRITON_ATTN",
+  "FLASHINFER_TS",
+  "TOKENSPEED_MLA"
  ],
  "sparse_shapes": [
   {
@@ -477,10 +479,179 @@
   "FLASHINFER",
   "FLASH_ATTN",
   "TRITON_ATTN",
+  "FLASHINFER_TS",
+  "TOKENSPEED_MLA",
   "FLASH_ATTN_MLA_SPARSE",
   "FLASH_ATTN_MLA_SPARSE_FA4",
   "FLASHMLA_SPARSE",
   "FLASHINFER_MLA_SPARSE",
   "FLASHINFER_MLA_SPARSE_SM90"
+ ],
+ "mla_shapes": [
+  {
+   "head_size": 576,
+   "num_q_heads": 128,
+   "num_kv_heads": 1,
+   "has_sink": false,
+   "has_sliding_window": false,
+   "use_mla": true,
+   "model": "deepseek-r1-0528"
+  },
+  {
+   "head_size": 576,
+   "num_q_heads": 128,
+   "num_kv_heads": 1,
+   "has_sink": false,
+   "has_sliding_window": false,
+   "use_mla": true,
+   "model": "deepseek-r1-0528-fp4-v2"
+  },
+  {
+   "head_size": 576,
+   "num_q_heads": 128,
+   "num_kv_heads": 1,
+   "has_sink": false,
+   "has_sliding_window": false,
+   "use_mla": true,
+   "model": "deepseek-r1-0528-nvfp4-v2"
+  },
+  {
+   "head_size": 576,
+   "num_q_heads": 128,
+   "num_kv_heads": 1,
+   "has_sink": false,
+   "has_sliding_window": false,
+   "use_mla": true,
+   "model": "deepseek-v3"
+  },
+  {
+   "head_size": 576,
+   "num_q_heads": 128,
+   "num_kv_heads": 1,
+   "has_sink": false,
+   "has_sliding_window": false,
+   "use_mla": true,
+   "model": "mistral-large-3-675b-instruct-2512"
+  },
+  {
+   "head_size": 576,
+   "num_q_heads": 128,
+   "num_kv_heads": 1,
+   "has_sink": false,
+   "has_sliding_window": false,
+   "use_mla": true,
+   "model": "mistral-large-3-675b-instruct-2512-nvfp4"
+  },
+  {
+   "head_size": 576,
+   "num_q_heads": 16,
+   "num_kv_heads": 1,
+   "has_sink": false,
+   "has_sliding_window": false,
+   "use_mla": true,
+   "model": "deepseek-v2-lite"
+  },
+  {
+   "head_size": 576,
+   "num_q_heads": 32,
+   "num_kv_heads": 1,
+   "has_sink": false,
+   "has_sliding_window": false,
+   "use_mla": true,
+   "model": "longcat-flash-lite-fp8"
+  },
+  {
+   "head_size": 576,
+   "num_q_heads": 64,
+   "num_kv_heads": 1,
+   "has_sink": false,
+   "has_sliding_window": false,
+   "use_mla": true,
+   "model": "kimi-k2.5"
+  },
+  {
+   "head_size": 576,
+   "num_q_heads": 64,
+   "num_kv_heads": 1,
+   "has_sink": false,
+   "has_sliding_window": false,
+   "use_mla": true,
+   "model": "kimi-k2.5-nvfp4"
+  },
+  {
+   "head_size": 576,
+   "num_q_heads": 64,
+   "num_kv_heads": 1,
+   "has_sink": false,
+   "has_sliding_window": false,
+   "use_mla": true,
+   "model": "kimi-k2.6"
+  },
+  {
+   "head_size": 576,
+   "num_q_heads": 64,
+   "num_kv_heads": 1,
+   "has_sink": false,
+   "has_sliding_window": false,
+   "use_mla": true,
+   "model": "kimi-k2.6-nvfp4"
+  },
+  {
+   "head_size": 576,
+   "num_q_heads": 64,
+   "num_kv_heads": 1,
+   "has_sink": false,
+   "has_sliding_window": false,
+   "use_mla": true,
+   "model": "kimi-k3-dspark"
+  },
+  {
+   "head_size": 576,
+   "num_q_heads": 64,
+   "num_kv_heads": 1,
+   "has_sink": false,
+   "has_sliding_window": false,
+   "use_mla": true,
+   "model": "mistral-large-4-1t-a52b"
+  },
+  {
+   "head_size": 576,
+   "num_q_heads": 64,
+   "num_kv_heads": 1,
+   "has_sink": false,
+   "has_sliding_window": false,
+   "use_mla": true,
+   "model": "mistral-large-4-1t-a52b-nvfp4"
+  },
+  {
+   "head_size": 576,
+   "num_q_heads": 64,
+   "num_kv_heads": 1,
+   "has_sink": false,
+   "has_sliding_window": false,
+   "use_mla": true,
+   "model": "sarvam-105b"
+  },
+  {
+   "head_size": 576,
+   "num_q_heads": 96,
+   "num_kv_heads": 1,
+   "has_sink": false,
+   "has_sliding_window": false,
+   "use_mla": true,
+   "model": "kimi-k3"
+  },
+  {
+   "head_size": 576,
+   "num_q_heads": 96,
+   "num_kv_heads": 1,
+   "has_sink": false,
+   "has_sliding_window": false,
+   "use_mla": true,
+   "model": "kimi-k3.1-dspark"
+  }
+ ],
+ "mla_backends": [
+  "TOKENSPEED_MLA"
  ]
 }
