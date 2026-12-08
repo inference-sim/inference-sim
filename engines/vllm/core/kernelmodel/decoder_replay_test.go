@@ -239,7 +239,7 @@ func TestAPoolThatCannotReplayDisclosesWhy(t *testing.T) {
 func TestADataParallelPoolPricesTheReplay(t *testing.T) {
 	trimmed, err := openReplayAt(t, 1, 8, "")
 	if err != nil {
-		t.Skipf("a data-parallel V4.1 pool does not open here: %v", err)
+		t.Fatalf("a data-parallel V4.1 pool does not open: %v", err)
 	}
 	if got := strings.Join(trimmed.EngineAssumptions(), "\n"); !strings.Contains(got, "decoder_replay = on") {
 		t.Fatalf("a data-parallel pool does not price the replay: %s", got)
@@ -391,7 +391,7 @@ func TestTheFarChunkTailIsVLLMs(t *testing.T) {
 func TestAPoolWithLoRADoesNotReplay(t *testing.T) {
 	m, err := openReplay(t, "      max_loras: 1\n")
 	if err != nil {
-		t.Skipf("a V4.1 pool with LoRA does not open: %v", err)
+		t.Fatalf("a V4.1 pool with LoRA does not open: %v", err)
 	}
 	if got := strings.Join(m.EngineAssumptions(), "\n"); !strings.Contains(got, "decoder_replay = off: LoRA is enabled") || m.replay != nil {
 		t.Errorf("a pool with max_loras 1 does not switch the replay off: %s", got)
