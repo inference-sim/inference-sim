@@ -26,3 +26,5 @@ engines/vllm/docs/feature-matrix.md	A citation still tagged `@4ba787ec` (v0.33.0
 engines/vllm/docs/feature-matrix.md	(the pin; `@4ba787ec` is v0.33.0 and `@5df63a72` is v0.32.0	the column note defines the old-release tags the port rows still use
 engines/vllm/docs/feature-matrix.md	Port row: models v0.33.0's default (the `@4ba787ec` citations of this row)	port row written as a comparison: v0.33.0's gpu_memory_utilization default against the pin's (cache.py:220-238@3b3ffc97)
 engines/vllm/docs/feature-matrix.md	Port row (the default backend): models v0.33.0's default	port row written as a comparison: v0.33.0's all2all backend default against the pin's auto (parallel.py:339-346@3b3ffc97)
+substrate/kernel/muse_rope_tables_test.go	256 MiB, replicated, where vLLM v0.33.0 built one a layer	comparison: the v0.33.0 per-layer tables against the pin's one shared table (model.py:1202-1211@3b3ffc97)
+substrate/kernel/muse_rope_tables_test.go	TP8 with expert parallelism v0.33.0 logged 81.00 GiB	comparison: the weights measured at v0.33.0, less the 45 tables the pin no longer builds, are the test's expectation

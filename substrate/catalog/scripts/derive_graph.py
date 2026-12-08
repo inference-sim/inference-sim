@@ -7430,7 +7430,7 @@ def handler_glm5_next(cfg, raw, model):
 # (3b3ffc977c2acdaebfd3b02ac61ad88584266408): bare model.py is
 # vllm/models/muse_spark/nvidia/model.py, common/ and muse_moe_runner.py are under
 # vllm/models/muse_spark/, and every line cited without a commit is at 3b3ffc97. The code
-# was first read at its merge, vLLM commit 0f6b2619, and each citation was re-read at the
+# was first read when it was merged, and each citation was re-read at the
 # pin: the classes lost their "1x" (MuseSpark1xAttention is MuseSparkAttention), the target
 # layers share their RoPE tables, and the rest is unchanged or lowering.
 MUSE_SPARK_SOURCE = "vllm/models/muse_spark/nvidia/model.py@3b3ffc97"
