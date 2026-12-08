@@ -465,7 +465,7 @@ func RefuseExplicitTierPhysics(block *KVOffloadBlock) error {
 //	          eviction_policy, prefetch_depth}
 //
 // and BLIS simulates vLLM's OffloadingConnector, whose CPU tier is TieringOffloadingSpec's
-// cpu_bytes_to_use (vllm/v1/kv_offload/cpu/spec.py:97-120 and tiering/spec.py at v0.31.0).
+// cpu_bytes_to_use (vllm/v1/kv_offload/cpu/spec.py:173-190@3b3ffc97 and tiering/spec.py:9@3b3ffc97).
 // KVOffloadBlockFromDeployment maps the block onto that model's kv_offload terms and the
 // shared resolver applies vLLM's defaults to everything the schema does not state; a field the
 // model does not implement is refused by name rather than dropped (R1).
@@ -481,15 +481,14 @@ const OffloadCPUTier = "cpu_dram"
 
 // fsTierRoot is the root_dir a scenario's secondary tier is given. blis-schemas states a tier as
 // a catalog device and its bytes, not a directory; the directory is only the tier's identity in
-// vLLM (vllm/v1/kv_offload/file_mapper.py:135-144 at v0.31.0), and BLIS shares a node's tier
+// vLLM (vllm/v1/kv_offload/file_mapper.py:135-144@3b3ffc97), and BLIS shares a node's tier
 // among that node's engines by position (sim.OffloadTierSharing), so one fixed name stands for
 // the device's mount.
 const fsTierRoot = "/mnt/kv-offload"
 
 // objectStoreDevices are catalog devices that are not a filesystem: vLLM reaches them through
-// its obj tier (tiering/obj). The v0.33.0 engine builds it (vllmengine); the offload this resolves
-// prices it as any secondary tier on its device, and Adopt refuses it for a compatibility-engine
-// release, which has none.
+// its obj tier (tiering/obj). The vLLM engine builds it (vllmengine); the offload this resolves
+// prices it as any secondary tier on its device.
 var objectStoreDevices = map[string]bool{"s3": true}
 
 // StatesObjectStoreTier reports whether an offload block states a tier on an object store.
@@ -510,14 +509,14 @@ func StatesObjectStoreTier(o *deployment.Offload) bool {
 // SimpleCPUOffloadConnector and LMCache place and evict KV on other terms.
 var offloadConnectors = map[string]bool{"": true, "OffloadingConnector": true, SimpleConnector: true}
 
-// SimpleConnector is vLLM's SimpleCPUOffloadConnector (vllm/v1/simple_kv_offload at v0.31.0):
+// SimpleConnector is vLLM's SimpleCPUOffloadConnector (vllm/v1/simple_kv_offload@3b3ffc97):
 // one block-granular CPU tier whose stores are asynchronous copies. Its cpu_bytes_to_use is
-// per engine and divided among the engine's workers (simple_cpu_offload_connector.py:85-137),
+// per engine and divided among the engine's workers (simple_cpu_offload_connector.py:107-117@3b3ffc97),
 // as the OffloadingConnector's is; the scenario tier's bytes are the engine's.
 const SimpleConnector = "SimpleCPUOffloadConnector"
 
 // offloadSpecs are the OffloadingConnector specs the model is. With only a CPU tier the two
-// registered specs (rules v0_31 OffloadSpecs) keep the same CPU tier.
+// registered specs (rules v0_35 OffloadSpecs) keep the same CPU tier.
 var offloadSpecs = map[string]bool{"": true, "CPUOffloadingSpec": true, "TieringOffloadingSpec": true}
 
 // KVOffloadBlockFromDeployment maps a scenario's offload block onto the kv_offload model, or
@@ -531,16 +530,15 @@ func KVOffloadBlockFromDeployment(o *deployment.Offload) (*KVOffloadBlock, error
 		return nil, fmt.Errorf("offload.connector_options: %w", err)
 	} else if c != nil && (len(c.SecondaryTiers) == 0 || len(statedConnectorOptions(c)) > 0) {
 		// A block stating only secondary_tiers names vLLM's p2p tier (engineconfig.ConnectorOptions
-		// accepts no other), which the v0.33.0 engine builds itself (core/vllm offloadtiers_p2p.go);
-		// the offload this resolves is the CPU tier, and Adopt refuses the p2p tier for a
-		// compatibility-engine release, which has none.
+		// accepts no other), which the vLLM engine builds itself (core/vllm offloadtiers_p2p.go);
+		// the offload this resolves is the CPU tier.
 		names := statedConnectorOptions(c)
 		if len(names) == 0 {
 			names = []string{"an empty block"}
 		}
 		return nil, fmt.Errorf("offload.connector_options (%s) is not simulated: blis-schemas added the "+
-			"connector options with the v0.32.0 engine, and blis-vllm's compatibility engine models the "+
-			"0.29/0.31 offload block (connector, spec, tiers, eviction_policy), so drop them",
+			"connector options, and this offload resolver models the offload block's connector, spec, "+
+			"tiers and eviction_policy, so drop them",
 			strings.Join(names, ", "))
 	}
 	if o.Connector == SimpleConnector {
@@ -618,9 +616,9 @@ func OffloadConfigDiff(a, b runconfig.KVOffloadConfig) string {
 }
 
 // fsTierBlock is the fs secondary tier a scenario tier states: vLLM's fs tier on the device
-// (secondary_tiers [{type: fs, root_dir}], tiering/fs/manager.py:109-120 at v0.31.0) with its
+// (secondary_tiers [{type: fs, root_dir}], tiering/fs/manager.py:86-97@3b3ffc97) with its
 // default 16 read and 16 write threads, holding up to the stated bytes. It runs O_DIRECT, which
-// vLLM probes and uses where the filesystem accepts it (fs/manager.py:191-201) -- a local NVMe
+// vLLM probes and uses where the filesystem accepts it (fs/manager.py:180-193@3b3ffc97) -- a local NVMe
 // ext4 or xfs mount does -- and which is the regime the kernel prices.
 func fsTierBlock(t deployment.Tier) KVOffloadTierBlock {
 	fs, root, direct, class := "fs", fsTierRoot, true, t.Device
@@ -630,8 +628,7 @@ func fsTierBlock(t deployment.Tier) KVOffloadTierBlock {
 }
 
 // simpleOffloadBlock maps a SimpleCPUOffloadConnector block: one cpu_dram tier, block-granular,
-// every block offloaded (its eager store has no prompt-only clamp, manager.py:641-951 at
-// v0.31.0). The connector takes no spec; its lazy_offload mode is OffloadSpec "lazy" here,
+// every block offloaded (its eager store has no prompt-only clamp, manager.py:685-876@3b3ffc97). The connector takes no spec; its lazy_offload mode is OffloadSpec "lazy" here,
 // since blis-schemas has no field for it (eager, vLLM's default, when unstated).
 func simpleOffloadBlock(o *deployment.Offload) (*KVOffloadBlock, error) {
 	if o.Spec != "" && o.Spec != "lazy" && o.Spec != "eager" {
