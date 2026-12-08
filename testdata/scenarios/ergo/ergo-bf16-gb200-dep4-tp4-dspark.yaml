@@ -7,6 +7,10 @@
 # load balancing (data_parallel_size_local 1) and the llm-d router closest to vllm-router
 # sticky_least_loaded (router/sticky-least-loaded-epp.yaml). The recipe states no --all2all-backend
 # for the gb200 presets (only h200_dep2_tp4 does, Ergo.yaml:336-337), so it is left to auto.
+# One recipe setting is not applied: the recipe puts FP8 KV on the 5 DSpark draft layers
+# (Ergo.yaml:164, which the gb200 presets take, :276), but vLLM 3b3ffc97 keeps sliding-window
+# layers, the draft's among them, bf16 under kv_cache_dtype_skip_layers [sliding_window]
+# (vllm/model_executor/layers/attention/attention.py:333-347). BLIS follows vLLM.
 kind: Scenario
 name: ergo-bf16-gb200-dep4-tp4-dspark
 engine: {kind: vllm}
