@@ -400,8 +400,9 @@ func TestSyncDPIsVLLMs(t *testing.T) {
 			}
 			var ranks []RankBatch
 			for _, k := range c.Case.Ranks {
+				// vLLM stated a query bound exactly when the batch was decode_graph_eligible.
 				r := RankBatch{Reqs: k.Reqs, Tokens: k.Tokens, HasPrefill: k.MQL == nil && k.Tokens > 0,
-					DecodeEligible: k.Unif != nil}
+					DecodeEligible: k.MQL != nil || k.Tokens == 0}
 				if k.MQL != nil {
 					r.MaxQueryLen = *k.MQL
 				} else {
@@ -843,5 +844,44 @@ func TestDCPDefaultsAreVLLMs(t *testing.T) {
 	}
 	if _, err := DCPResolve("nccl", nil, DCP{Backend: "ag_rs"}); err == nil {
 		t.Error("a backend vLLM does not name was accepted")
+	}
+}
+
+// A batch whose prefilling requests each run as a one-token extension over existing context is
+// decode_graph_eligible and keeps its query-length bound, so a varlen decode graph serves it; a
+// batch with a real prefill drops the bound (max_query_len = None unless decode_graph_eligible,
+// vllm/v1/worker/gpu/model_runner.py:1914-1916@3b3ffc97; eligibility :1460-1471@3b3ffc97).
+func TestAPrefillRunAsDecodeKeepsTheQueryBound(t *testing.T) {
+	const spec = 3
+	cap, err := CaptureSizes(CaptureInput{Mode: GraphFullAndPiecewise, MaxNumSeqs: 64, MaxNumBatchedTokens: 8192,
+		SpecTokens: spec, AdaptiveVerification: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := NewGraphManager(ManagerInput{Mode: GraphFullAndPiecewise, Capture: cap, MaxNumReqs: 64,
+		DecodeQueryLen: 1 + spec, VarlenDecode: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Three requests, one of them a prefill's last prompt token with placeholder drafts: 4+4+2 tokens.
+	asDecode := RankBatch{Reqs: 3, Tokens: 10, MaxQueryLen: 1 + spec, HasPrefill: true, DecodeEligible: true}
+	prefill := asDecode
+	prefill.DecodeEligible = false
+	if b := asDecode.queryBound(); b == nil || *b != 1+spec {
+		t.Errorf("a prefill run as decode dispatches with bound %v, want %d", b, 1+spec)
+	}
+	if b := prefill.queryBound(); b != nil {
+		t.Errorf("a real prefill dispatches with bound %d, want none", *b)
+	}
+	got, _, err := SyncDP(m, []RankBatch{asDecode})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := m.Dispatch(3, 10, nil, ptr(1+spec))
+	if want.MaxQueryLen == nil {
+		t.Fatalf("no varlen graph serves the batch (%+v); the case does not reach the bound", want)
+	}
+	if got[0].Mode != want.Mode || got[0].Tokens != want.Tokens {
+		t.Errorf("launch %+v, want the varlen graph %+v", got[0], want)
 	}
 }
