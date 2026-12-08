@@ -3,6 +3,7 @@
 package lower
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine/plan"
@@ -30,7 +31,15 @@ func TestMiniMaxM3LowersUnderTheBackendsSGLangResolves(t *testing.T) {
 		}
 		a := res.Args
 		if a.AttentionBackend == nil || *a.AttentionBackend != tc.attention || a.PageSize == nil || *a.PageSize != 128 || a.MoeRunnerBackend != tc.runner {
-			t.Errorf("%s on %s: attention %v page %v runner %q, SGLang resolves %s, 128, %s", tc.model, tc.chip, a.AttentionBackend, a.PageSize, a.MoeRunnerBackend, tc.attention, tc.runner)
+			// Pointers print as addresses; state the values.
+			attention, page := "<unset>", "<unset>"
+			if a.AttentionBackend != nil {
+				attention = *a.AttentionBackend
+			}
+			if a.PageSize != nil {
+				page = fmt.Sprint(*a.PageSize)
+			}
+			t.Errorf("%s on %s: attention %s page %s runner %q, SGLang resolves %s, 128, %s", tc.model, tc.chip, attention, page, a.MoeRunnerBackend, tc.attention, tc.runner)
 		}
 		low, err := Pool(in)
 		if err != nil {

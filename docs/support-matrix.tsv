@@ -2831,30 +2831,30 @@ minimax-m3-eagle3	vllm	h200	ib-400g	agg	1	16	runs			measured=110;calibrated=1;tr
 minimax-m3-eagle3	vllm	h200	ib-400g	pd	1	16	runs			measured=220;calibrated=2;transferred=4;literature=2;vendor_spec=28;assumed=78;not_charged=2	
 minimax-m3-eagle3	vllm	h200	roce-400g	agg	1	16	runs			measured=110;calibrated=1;transferred=2;vendor_spec=14;assumed=40;not_charged=1	
 minimax-m3-eagle3	vllm	h200	roce-400g	pd	1	16	runs			measured=220;calibrated=2;transferred=4;vendor_spec=28;assumed=80;not_charged=2	
-minimax-m3-mxfp8	sglang	b200	ib-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture MiniMaxM3SparseForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)
-minimax-m3-mxfp8	sglang	b200	ib-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture MiniMaxM3SparseForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)
-minimax-m3-mxfp8	sglang	b200	roce-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture MiniMaxM3SparseForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)
-minimax-m3-mxfp8	sglang	b200	roce-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture MiniMaxM3SparseForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)
-minimax-m3-mxfp8	sglang	b300	ib-800g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture MiniMaxM3SparseForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)
-minimax-m3-mxfp8	sglang	b300	ib-800g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture MiniMaxM3SparseForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)
-minimax-m3-mxfp8	sglang	b300	roce-800g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture MiniMaxM3SparseForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)
-minimax-m3-mxfp8	sglang	b300	roce-800g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture MiniMaxM3SparseForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)
-minimax-m3-mxfp8	sglang	gb200-nvl72	ib-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture MiniMaxM3SparseForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)
-minimax-m3-mxfp8	sglang	gb200-nvl72	ib-400g	pd	4	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture MiniMaxM3SparseForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)
-minimax-m3-mxfp8	sglang	gb200-nvl72	roce-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture MiniMaxM3SparseForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)
-minimax-m3-mxfp8	sglang	gb200-nvl72	roce-400g	pd	4	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture MiniMaxM3SparseForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)
-minimax-m3-mxfp8	sglang	gb300	ib-800g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture MiniMaxM3SparseForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)
-minimax-m3-mxfp8	sglang	gb300	ib-800g	pd	4	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture MiniMaxM3SparseForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)
-minimax-m3-mxfp8	sglang	gb300	roce-800g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture MiniMaxM3SparseForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)
-minimax-m3-mxfp8	sglang	gb300	roce-800g	pd	4	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture MiniMaxM3SparseForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)
-minimax-m3-mxfp8	sglang	h100	ib-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture MiniMaxM3SparseForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)
-minimax-m3-mxfp8	sglang	h100	ib-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture MiniMaxM3SparseForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)
-minimax-m3-mxfp8	sglang	h100	roce-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture MiniMaxM3SparseForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)
-minimax-m3-mxfp8	sglang	h100	roce-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture MiniMaxM3SparseForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)
-minimax-m3-mxfp8	sglang	h200	ib-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture MiniMaxM3SparseForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)
-minimax-m3-mxfp8	sglang	h200	ib-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture MiniMaxM3SparseForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)
-minimax-m3-mxfp8	sglang	h200	roce-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture MiniMaxM3SparseForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)
-minimax-m3-mxfp8	sglang	h200	roce-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture MiniMaxM3SparseForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)
+minimax-m3-mxfp8	sglang	b200	ib-400g	agg	4	0	runs			measured=110;calibrated=1;transferred=4;literature=1;vendor_spec=14;assumed=52;not_charged=1	
+minimax-m3-mxfp8	sglang	b200	ib-400g	pd	4	0	runs			measured=220;calibrated=2;transferred=8;literature=2;vendor_spec=28;assumed=105;not_charged=2	
+minimax-m3-mxfp8	sglang	b200	roce-400g	agg	4	0	runs			measured=110;calibrated=1;transferred=4;vendor_spec=14;assumed=53;not_charged=1	
+minimax-m3-mxfp8	sglang	b200	roce-400g	pd	4	0	runs			measured=220;calibrated=2;transferred=8;vendor_spec=28;assumed=107;not_charged=2	
+minimax-m3-mxfp8	sglang	b300	ib-800g	agg	2	0	runs			measured=110;vendor_spec=14;assumed=54;not_charged=1	
+minimax-m3-mxfp8	sglang	b300	ib-800g	pd	2	0	runs			measured=220;vendor_spec=28;assumed=109;not_charged=2	
+minimax-m3-mxfp8	sglang	b300	roce-800g	agg	2	0	runs			measured=110;vendor_spec=14;assumed=54;not_charged=1	
+minimax-m3-mxfp8	sglang	b300	roce-800g	pd	2	0	runs			measured=220;vendor_spec=28;assumed=109;not_charged=2	
+minimax-m3-mxfp8	sglang	gb200-nvl72	ib-400g	agg	4	0	runs			measured=127;transferred=33;literature=1;vendor_spec=14;assumed=29;not_charged=1	
+minimax-m3-mxfp8	sglang	gb200-nvl72	ib-400g	pd	4	0	runs			measured=254;transferred=66;literature=2;vendor_spec=28;assumed=59;not_charged=2	
+minimax-m3-mxfp8	sglang	gb200-nvl72	roce-400g	agg	4	0	runs			measured=127;transferred=33;vendor_spec=14;assumed=30;not_charged=1	
+minimax-m3-mxfp8	sglang	gb200-nvl72	roce-400g	pd	4	0	runs			measured=254;transferred=66;vendor_spec=28;assumed=61;not_charged=2	
+minimax-m3-mxfp8	sglang	gb300	ib-800g	agg	2	0	runs			measured=93;vendor_spec=14;assumed=66;not_charged=1	
+minimax-m3-mxfp8	sglang	gb300	ib-800g	pd	4	0	runs			measured=186;vendor_spec=28;assumed=133;not_charged=2	
+minimax-m3-mxfp8	sglang	gb300	roce-800g	agg	2	0	runs			measured=93;vendor_spec=14;assumed=66;not_charged=1	
+minimax-m3-mxfp8	sglang	gb300	roce-800g	pd	4	0	runs			measured=186;vendor_spec=28;assumed=133;not_charged=2	
+minimax-m3-mxfp8	sglang	h100	ib-400g	agg	8	0	runs			measured=118;literature=1;vendor_spec=13;assumed=48;not_charged=2	
+minimax-m3-mxfp8	sglang	h100	ib-400g	pd	8	0	runs			measured=236;literature=2;vendor_spec=26;assumed=97;not_charged=4	
+minimax-m3-mxfp8	sglang	h100	roce-400g	agg	8	0	runs			measured=118;vendor_spec=13;assumed=49;not_charged=2	
+minimax-m3-mxfp8	sglang	h100	roce-400g	pd	8	0	runs			measured=236;vendor_spec=26;assumed=99;not_charged=4	
+minimax-m3-mxfp8	sglang	h200	ib-400g	agg	4	0	runs			measured=110;transferred=2;literature=1;vendor_spec=14;assumed=47;not_charged=1	
+minimax-m3-mxfp8	sglang	h200	ib-400g	pd	4	0	runs			measured=220;transferred=4;literature=2;vendor_spec=28;assumed=95;not_charged=2	
+minimax-m3-mxfp8	sglang	h200	roce-400g	agg	4	0	runs			measured=110;transferred=2;vendor_spec=14;assumed=48;not_charged=1	
+minimax-m3-mxfp8	sglang	h200	roce-400g	pd	4	0	runs			measured=220;transferred=4;vendor_spec=28;assumed=97;not_charged=2	
 minimax-m3-mxfp8	vllm	b200	ib-400g	agg	4	16	runs			measured=110;calibrated=1;transferred=4;literature=1;vendor_spec=14;assumed=51;not_charged=1	
 minimax-m3-mxfp8	vllm	b200	ib-400g	pd	4	16	runs			measured=220;calibrated=2;transferred=8;literature=2;vendor_spec=28;assumed=102;not_charged=2	
 minimax-m3-mxfp8	vllm	b200	roce-400g	agg	4	16	runs			measured=110;calibrated=1;transferred=4;vendor_spec=14;assumed=52;not_charged=1	
@@ -2879,30 +2879,30 @@ minimax-m3-mxfp8	vllm	h200	ib-400g	agg	4	16	runs			measured=110;calibrated=1;tra
 minimax-m3-mxfp8	vllm	h200	ib-400g	pd	4	16	runs			measured=220;calibrated=2;transferred=4;literature=2;vendor_spec=28;assumed=90;not_charged=2	
 minimax-m3-mxfp8	vllm	h200	roce-400g	agg	4	16	runs			measured=110;calibrated=1;transferred=2;vendor_spec=14;assumed=46;not_charged=1	
 minimax-m3-mxfp8	vllm	h200	roce-400g	pd	4	16	runs			measured=220;calibrated=2;transferred=4;vendor_spec=28;assumed=92;not_charged=2	
-minimax-m3-nvfp4	sglang	b200	ib-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture MiniMaxM3SparseForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)
-minimax-m3-nvfp4	sglang	b200	ib-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture MiniMaxM3SparseForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)
-minimax-m3-nvfp4	sglang	b200	roce-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture MiniMaxM3SparseForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)
-minimax-m3-nvfp4	sglang	b200	roce-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture MiniMaxM3SparseForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)
-minimax-m3-nvfp4	sglang	b300	ib-800g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture MiniMaxM3SparseForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)
-minimax-m3-nvfp4	sglang	b300	ib-800g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture MiniMaxM3SparseForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)
-minimax-m3-nvfp4	sglang	b300	roce-800g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture MiniMaxM3SparseForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)
-minimax-m3-nvfp4	sglang	b300	roce-800g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture MiniMaxM3SparseForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)
-minimax-m3-nvfp4	sglang	gb200-nvl72	ib-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture MiniMaxM3SparseForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)
-minimax-m3-nvfp4	sglang	gb200-nvl72	ib-400g	pd	4	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture MiniMaxM3SparseForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)
-minimax-m3-nvfp4	sglang	gb200-nvl72	roce-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture MiniMaxM3SparseForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)
-minimax-m3-nvfp4	sglang	gb200-nvl72	roce-400g	pd	4	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture MiniMaxM3SparseForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)
-minimax-m3-nvfp4	sglang	gb300	ib-800g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture MiniMaxM3SparseForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)
-minimax-m3-nvfp4	sglang	gb300	ib-800g	pd	4	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture MiniMaxM3SparseForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)
-minimax-m3-nvfp4	sglang	gb300	roce-800g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture MiniMaxM3SparseForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)
-minimax-m3-nvfp4	sglang	gb300	roce-800g	pd	4	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture MiniMaxM3SparseForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)
-minimax-m3-nvfp4	sglang	h100	ib-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture MiniMaxM3SparseForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)
-minimax-m3-nvfp4	sglang	h100	ib-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture MiniMaxM3SparseForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)
-minimax-m3-nvfp4	sglang	h100	roce-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture MiniMaxM3SparseForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)
-minimax-m3-nvfp4	sglang	h100	roce-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture MiniMaxM3SparseForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)
-minimax-m3-nvfp4	sglang	h200	ib-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture MiniMaxM3SparseForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)
-minimax-m3-nvfp4	sglang	h200	ib-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture MiniMaxM3SparseForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)
-minimax-m3-nvfp4	sglang	h200	roce-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture MiniMaxM3SparseForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)
-minimax-m3-nvfp4	sglang	h200	roce-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture MiniMaxM3SparseForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)
+minimax-m3-nvfp4	sglang	b200	ib-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: moe_runner_backend=auto on fp8 experts is not lowered (inference-sim/inference-sim#2344)
+minimax-m3-nvfp4	sglang	b200	ib-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: moe_runner_backend=auto on fp8 experts is not lowered (inference-sim/inference-sim#2344)
+minimax-m3-nvfp4	sglang	b200	roce-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: moe_runner_backend=auto on fp8 experts is not lowered (inference-sim/inference-sim#2344)
+minimax-m3-nvfp4	sglang	b200	roce-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: moe_runner_backend=auto on fp8 experts is not lowered (inference-sim/inference-sim#2344)
+minimax-m3-nvfp4	sglang	b300	ib-800g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: moe_runner_backend=auto on fp8 experts is not lowered (inference-sim/inference-sim#2344)
+minimax-m3-nvfp4	sglang	b300	ib-800g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: moe_runner_backend=auto on fp8 experts is not lowered (inference-sim/inference-sim#2344)
+minimax-m3-nvfp4	sglang	b300	roce-800g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: moe_runner_backend=auto on fp8 experts is not lowered (inference-sim/inference-sim#2344)
+minimax-m3-nvfp4	sglang	b300	roce-800g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: moe_runner_backend=auto on fp8 experts is not lowered (inference-sim/inference-sim#2344)
+minimax-m3-nvfp4	sglang	gb200-nvl72	ib-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: moe_runner_backend=auto on fp8 experts is not lowered (inference-sim/inference-sim#2344)
+minimax-m3-nvfp4	sglang	gb200-nvl72	ib-400g	pd	4	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: moe_runner_backend=auto on fp8 experts is not lowered (inference-sim/inference-sim#2344)
+minimax-m3-nvfp4	sglang	gb200-nvl72	roce-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: moe_runner_backend=auto on fp8 experts is not lowered (inference-sim/inference-sim#2344)
+minimax-m3-nvfp4	sglang	gb200-nvl72	roce-400g	pd	4	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: moe_runner_backend=auto on fp8 experts is not lowered (inference-sim/inference-sim#2344)
+minimax-m3-nvfp4	sglang	gb300	ib-800g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: moe_runner_backend=auto on fp8 experts is not lowered (inference-sim/inference-sim#2344)
+minimax-m3-nvfp4	sglang	gb300	ib-800g	pd	4	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: moe_runner_backend=auto on fp8 experts is not lowered (inference-sim/inference-sim#2344)
+minimax-m3-nvfp4	sglang	gb300	roce-800g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: moe_runner_backend=auto on fp8 experts is not lowered (inference-sim/inference-sim#2344)
+minimax-m3-nvfp4	sglang	gb300	roce-800g	pd	4	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: moe_runner_backend=auto on fp8 experts is not lowered (inference-sim/inference-sim#2344)
+minimax-m3-nvfp4	sglang	h100	ib-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: moe_runner_backend=auto on fp8 experts is not lowered (inference-sim/inference-sim#2344)
+minimax-m3-nvfp4	sglang	h100	ib-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: moe_runner_backend=auto on fp8 experts is not lowered (inference-sim/inference-sim#2344)
+minimax-m3-nvfp4	sglang	h100	roce-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: moe_runner_backend=auto on fp8 experts is not lowered (inference-sim/inference-sim#2344)
+minimax-m3-nvfp4	sglang	h100	roce-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: moe_runner_backend=auto on fp8 experts is not lowered (inference-sim/inference-sim#2344)
+minimax-m3-nvfp4	sglang	h200	ib-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: moe_runner_backend=auto on fp8 experts is not lowered (inference-sim/inference-sim#2344)
+minimax-m3-nvfp4	sglang	h200	ib-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: moe_runner_backend=auto on fp8 experts is not lowered (inference-sim/inference-sim#2344)
+minimax-m3-nvfp4	sglang	h200	roce-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: moe_runner_backend=auto on fp8 experts is not lowered (inference-sim/inference-sim#2344)
+minimax-m3-nvfp4	sglang	h200	roce-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: moe_runner_backend=auto on fp8 experts is not lowered (inference-sim/inference-sim#2344)
 minimax-m3-nvfp4	vllm	b200	ib-400g	agg	2	16	runs			measured=110;calibrated=1;transferred=4;literature=1;vendor_spec=14;assumed=52;not_charged=1	
 minimax-m3-nvfp4	vllm	b200	ib-400g	pd	2	16	runs			measured=220;calibrated=2;transferred=8;literature=2;vendor_spec=28;assumed=104;not_charged=2	
 minimax-m3-nvfp4	vllm	b200	roce-400g	agg	2	16	runs			measured=110;calibrated=1;transferred=4;vendor_spec=14;assumed=53;not_charged=1	
@@ -2975,30 +2975,30 @@ minimax-m3.1-flash-dspark	vllm	h200	ib-400g	agg	1	16	runs			measured=110;calibra
 minimax-m3.1-flash-dspark	vllm	h200	ib-400g	pd	1	16	runs			measured=220;calibrated=2;transferred=4;literature=2;vendor_spec=28;assumed=80;not_charged=2	
 minimax-m3.1-flash-dspark	vllm	h200	roce-400g	agg	1	16	runs			measured=110;calibrated=1;transferred=2;vendor_spec=14;assumed=41;not_charged=1	
 minimax-m3.1-flash-dspark	vllm	h200	roce-400g	pd	1	16	runs			measured=220;calibrated=2;transferred=4;vendor_spec=28;assumed=82;not_charged=2	
-minimax-m3.1-flash	sglang	b200	ib-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture MiniMaxM3SparseForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)
-minimax-m3.1-flash	sglang	b200	ib-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture MiniMaxM3SparseForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)
-minimax-m3.1-flash	sglang	b200	roce-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture MiniMaxM3SparseForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)
-minimax-m3.1-flash	sglang	b200	roce-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture MiniMaxM3SparseForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)
-minimax-m3.1-flash	sglang	b300	ib-800g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture MiniMaxM3SparseForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)
-minimax-m3.1-flash	sglang	b300	ib-800g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture MiniMaxM3SparseForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)
-minimax-m3.1-flash	sglang	b300	roce-800g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture MiniMaxM3SparseForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)
-minimax-m3.1-flash	sglang	b300	roce-800g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture MiniMaxM3SparseForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)
-minimax-m3.1-flash	sglang	gb200-nvl72	ib-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture MiniMaxM3SparseForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)
-minimax-m3.1-flash	sglang	gb200-nvl72	ib-400g	pd	4	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture MiniMaxM3SparseForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)
-minimax-m3.1-flash	sglang	gb200-nvl72	roce-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture MiniMaxM3SparseForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)
-minimax-m3.1-flash	sglang	gb200-nvl72	roce-400g	pd	4	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture MiniMaxM3SparseForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)
-minimax-m3.1-flash	sglang	gb300	ib-800g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture MiniMaxM3SparseForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)
-minimax-m3.1-flash	sglang	gb300	ib-800g	pd	4	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture MiniMaxM3SparseForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)
-minimax-m3.1-flash	sglang	gb300	roce-800g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture MiniMaxM3SparseForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)
-minimax-m3.1-flash	sglang	gb300	roce-800g	pd	4	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture MiniMaxM3SparseForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)
-minimax-m3.1-flash	sglang	h100	ib-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture MiniMaxM3SparseForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)
-minimax-m3.1-flash	sglang	h100	ib-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture MiniMaxM3SparseForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)
-minimax-m3.1-flash	sglang	h100	roce-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture MiniMaxM3SparseForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)
-minimax-m3.1-flash	sglang	h100	roce-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture MiniMaxM3SparseForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)
-minimax-m3.1-flash	sglang	h200	ib-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture MiniMaxM3SparseForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)
-minimax-m3.1-flash	sglang	h200	ib-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture MiniMaxM3SparseForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)
-minimax-m3.1-flash	sglang	h200	roce-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture MiniMaxM3SparseForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)
-minimax-m3.1-flash	sglang	h200	roce-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture MiniMaxM3SparseForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)
+minimax-m3.1-flash	sglang	b200	ib-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: moe_runner_backend=deep_gemm on nvfp4 experts is not lowered (inference-sim/inference-sim#2344)
+minimax-m3.1-flash	sglang	b200	ib-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: moe_runner_backend=deep_gemm on nvfp4 experts is not lowered (inference-sim/inference-sim#2344)
+minimax-m3.1-flash	sglang	b200	roce-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: moe_runner_backend=deep_gemm on nvfp4 experts is not lowered (inference-sim/inference-sim#2344)
+minimax-m3.1-flash	sglang	b200	roce-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: moe_runner_backend=deep_gemm on nvfp4 experts is not lowered (inference-sim/inference-sim#2344)
+minimax-m3.1-flash	sglang	b300	ib-800g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: moe_runner_backend=deep_gemm on nvfp4 experts is not lowered (inference-sim/inference-sim#2344)
+minimax-m3.1-flash	sglang	b300	ib-800g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: moe_runner_backend=deep_gemm on nvfp4 experts is not lowered (inference-sim/inference-sim#2344)
+minimax-m3.1-flash	sglang	b300	roce-800g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: moe_runner_backend=deep_gemm on nvfp4 experts is not lowered (inference-sim/inference-sim#2344)
+minimax-m3.1-flash	sglang	b300	roce-800g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: moe_runner_backend=deep_gemm on nvfp4 experts is not lowered (inference-sim/inference-sim#2344)
+minimax-m3.1-flash	sglang	gb200-nvl72	ib-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: moe_runner_backend=deep_gemm on nvfp4 experts is not lowered (inference-sim/inference-sim#2344)
+minimax-m3.1-flash	sglang	gb200-nvl72	ib-400g	pd	4	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: moe_runner_backend=deep_gemm on nvfp4 experts is not lowered (inference-sim/inference-sim#2344)
+minimax-m3.1-flash	sglang	gb200-nvl72	roce-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: moe_runner_backend=deep_gemm on nvfp4 experts is not lowered (inference-sim/inference-sim#2344)
+minimax-m3.1-flash	sglang	gb200-nvl72	roce-400g	pd	4	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: moe_runner_backend=deep_gemm on nvfp4 experts is not lowered (inference-sim/inference-sim#2344)
+minimax-m3.1-flash	sglang	gb300	ib-800g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: moe_runner_backend=deep_gemm on nvfp4 experts is not lowered (inference-sim/inference-sim#2344)
+minimax-m3.1-flash	sglang	gb300	ib-800g	pd	4	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: moe_runner_backend=deep_gemm on nvfp4 experts is not lowered (inference-sim/inference-sim#2344)
+minimax-m3.1-flash	sglang	gb300	roce-800g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: moe_runner_backend=deep_gemm on nvfp4 experts is not lowered (inference-sim/inference-sim#2344)
+minimax-m3.1-flash	sglang	gb300	roce-800g	pd	4	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: moe_runner_backend=deep_gemm on nvfp4 experts is not lowered (inference-sim/inference-sim#2344)
+minimax-m3.1-flash	sglang	h100	ib-400g	agg	4	0	runs			measured=114;literature=1;vendor_spec=14;assumed=49;not_charged=1	
+minimax-m3.1-flash	sglang	h100	ib-400g	pd	4	0	runs			measured=228;literature=2;vendor_spec=28;assumed=99;not_charged=2	
+minimax-m3.1-flash	sglang	h100	roce-400g	agg	4	0	runs			measured=114;vendor_spec=14;assumed=50;not_charged=1	
+minimax-m3.1-flash	sglang	h100	roce-400g	pd	4	0	runs			measured=228;vendor_spec=28;assumed=101;not_charged=2	
+minimax-m3.1-flash	sglang	h200	ib-400g	agg	2	0	runs			measured=110;transferred=2;literature=1;vendor_spec=14;assumed=47;not_charged=1	
+minimax-m3.1-flash	sglang	h200	ib-400g	pd	2	0	runs			measured=220;transferred=4;literature=2;vendor_spec=28;assumed=95;not_charged=2	
+minimax-m3.1-flash	sglang	h200	roce-400g	agg	2	0	runs			measured=110;transferred=2;vendor_spec=14;assumed=48;not_charged=1	
+minimax-m3.1-flash	sglang	h200	roce-400g	pd	2	0	runs			measured=220;transferred=4;vendor_spec=28;assumed=97;not_charged=2	
 minimax-m3.1-flash	vllm	b200	ib-400g	agg	2	16	runs			measured=110;calibrated=1;transferred=4;literature=1;vendor_spec=14;assumed=52;not_charged=1	
 minimax-m3.1-flash	vllm	b200	ib-400g	pd	2	16	runs			measured=220;calibrated=2;transferred=8;literature=2;vendor_spec=28;assumed=104;not_charged=2	
 minimax-m3.1-flash	vllm	b200	roce-400g	agg	2	16	runs			measured=110;calibrated=1;transferred=4;vendor_spec=14;assumed=53;not_charged=1	
@@ -3023,30 +3023,30 @@ minimax-m3.1-flash	vllm	h200	ib-400g	agg	2	16	runs			measured=110;calibrated=1;t
 minimax-m3.1-flash	vllm	h200	ib-400g	pd	2	16	runs			measured=220;calibrated=2;transferred=4;literature=2;vendor_spec=28;assumed=88;not_charged=2	
 minimax-m3.1-flash	vllm	h200	roce-400g	agg	2	16	runs			measured=110;calibrated=1;transferred=2;vendor_spec=14;assumed=45;not_charged=1	
 minimax-m3.1-flash	vllm	h200	roce-400g	pd	2	16	runs			measured=220;calibrated=2;transferred=4;vendor_spec=28;assumed=90;not_charged=2	
-minimax-m3	sglang	b200	ib-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture MiniMaxM3SparseForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)
-minimax-m3	sglang	b200	ib-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture MiniMaxM3SparseForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)
-minimax-m3	sglang	b200	roce-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture MiniMaxM3SparseForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)
-minimax-m3	sglang	b200	roce-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture MiniMaxM3SparseForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)
-minimax-m3	sglang	b300	ib-800g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture MiniMaxM3SparseForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)
-minimax-m3	sglang	b300	ib-800g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture MiniMaxM3SparseForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)
-minimax-m3	sglang	b300	roce-800g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture MiniMaxM3SparseForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)
-minimax-m3	sglang	b300	roce-800g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture MiniMaxM3SparseForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)
-minimax-m3	sglang	gb200-nvl72	ib-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture MiniMaxM3SparseForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)
-minimax-m3	sglang	gb200-nvl72	ib-400g	pd	4	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture MiniMaxM3SparseForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)
-minimax-m3	sglang	gb200-nvl72	roce-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture MiniMaxM3SparseForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)
-minimax-m3	sglang	gb200-nvl72	roce-400g	pd	4	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture MiniMaxM3SparseForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)
-minimax-m3	sglang	gb300	ib-800g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture MiniMaxM3SparseForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)
-minimax-m3	sglang	gb300	ib-800g	pd	4	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture MiniMaxM3SparseForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)
-minimax-m3	sglang	gb300	roce-800g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture MiniMaxM3SparseForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)
-minimax-m3	sglang	gb300	roce-800g	pd	4	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture MiniMaxM3SparseForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)
-minimax-m3	sglang	h100	ib-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture MiniMaxM3SparseForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)
-minimax-m3	sglang	h100	ib-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture MiniMaxM3SparseForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)
-minimax-m3	sglang	h100	roce-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture MiniMaxM3SparseForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)
-minimax-m3	sglang	h100	roce-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture MiniMaxM3SparseForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)
-minimax-m3	sglang	h200	ib-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture MiniMaxM3SparseForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)
-minimax-m3	sglang	h200	ib-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture MiniMaxM3SparseForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)
-minimax-m3	sglang	h200	roce-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture MiniMaxM3SparseForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)
-minimax-m3	sglang	h200	roce-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture MiniMaxM3SparseForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)
+minimax-m3	sglang	b200	ib-400g	agg	8	0	runs			measured=110;calibrated=1;transferred=4;literature=1;vendor_spec=14;assumed=52;not_charged=1	
+minimax-m3	sglang	b200	ib-400g	pd	8	0	runs			measured=220;calibrated=2;transferred=8;literature=2;vendor_spec=28;assumed=105;not_charged=2	
+minimax-m3	sglang	b200	roce-400g	agg	8	0	runs			measured=110;calibrated=1;transferred=4;vendor_spec=14;assumed=53;not_charged=1	
+minimax-m3	sglang	b200	roce-400g	pd	8	0	runs			measured=220;calibrated=2;transferred=8;vendor_spec=28;assumed=107;not_charged=2	
+minimax-m3	sglang	b300	ib-800g	agg	4	0	runs			measured=110;vendor_spec=14;assumed=54;not_charged=1	
+minimax-m3	sglang	b300	ib-800g	pd	4	0	runs			measured=220;vendor_spec=28;assumed=109;not_charged=2	
+minimax-m3	sglang	b300	roce-800g	agg	4	0	runs			measured=110;vendor_spec=14;assumed=54;not_charged=1	
+minimax-m3	sglang	b300	roce-800g	pd	4	0	runs			measured=220;vendor_spec=28;assumed=109;not_charged=2	
+minimax-m3	sglang	gb200-nvl72	ib-400g	agg	8	0	runs			measured=127;transferred=33;literature=1;vendor_spec=14;assumed=29;not_charged=1	
+minimax-m3	sglang	gb200-nvl72	ib-400g	pd	8	0	runs			measured=254;transferred=66;literature=2;vendor_spec=28;assumed=59;not_charged=2	
+minimax-m3	sglang	gb200-nvl72	roce-400g	agg	8	0	runs			measured=127;transferred=33;vendor_spec=14;assumed=30;not_charged=1	
+minimax-m3	sglang	gb200-nvl72	roce-400g	pd	8	0	runs			measured=254;transferred=66;vendor_spec=28;assumed=61;not_charged=2	
+minimax-m3	sglang	gb300	ib-800g	agg	4	0	runs			measured=93;vendor_spec=14;assumed=66;not_charged=1	
+minimax-m3	sglang	gb300	ib-800g	pd	4	0	runs			measured=186;vendor_spec=28;assumed=133;not_charged=2	
+minimax-m3	sglang	gb300	roce-800g	agg	4	0	runs			measured=93;vendor_spec=14;assumed=66;not_charged=1	
+minimax-m3	sglang	gb300	roce-800g	pd	4	0	runs			measured=186;vendor_spec=28;assumed=133;not_charged=2	
+minimax-m3	sglang	h100	ib-400g	agg	16	0	runs			measured=114;literature=1;vendor_spec=14;assumed=49;not_charged=1	
+minimax-m3	sglang	h100	ib-400g	pd	16	0	runs			measured=228;literature=2;vendor_spec=28;assumed=99;not_charged=2	
+minimax-m3	sglang	h100	roce-400g	agg	16	0	runs			measured=114;vendor_spec=14;assumed=50;not_charged=1	
+minimax-m3	sglang	h100	roce-400g	pd	16	0	runs			measured=228;vendor_spec=28;assumed=101;not_charged=2	
+minimax-m3	sglang	h200	ib-400g	agg	8	0	runs			measured=110;transferred=2;literature=1;vendor_spec=14;assumed=47;not_charged=1	
+minimax-m3	sglang	h200	ib-400g	pd	8	0	runs			measured=220;transferred=4;literature=2;vendor_spec=28;assumed=95;not_charged=2	
+minimax-m3	sglang	h200	roce-400g	agg	8	0	runs			measured=110;transferred=2;vendor_spec=14;assumed=48;not_charged=1	
+minimax-m3	sglang	h200	roce-400g	pd	8	0	runs			measured=220;transferred=4;vendor_spec=28;assumed=97;not_charged=2	
 minimax-m3	vllm	b200	ib-400g	agg	8	16	runs			measured=110;calibrated=1;transferred=4;literature=1;vendor_spec=14;assumed=51;not_charged=1	
 minimax-m3	vllm	b200	ib-400g	pd	8	16	runs			measured=220;calibrated=2;transferred=8;literature=2;vendor_spec=28;assumed=102;not_charged=2	
 minimax-m3	vllm	b200	roce-400g	agg	8	16	runs			measured=110;calibrated=1;transferred=4;vendor_spec=14;assumed=52;not_charged=1	
