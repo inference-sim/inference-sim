@@ -10787,12 +10787,12 @@
     {
       "name": "kv_transfer_config.kv_buffer_device",
       "source": "config",
-      "status": "inert_unproven",
+      "status": "not_modelled",
       "evidence": {
-        "note": "accuracy-dashboard orchestrator/vllm_arg_policy.yaml marks it inert; no inertness proof yet (VLM-3, due in M2)"
+        "issue": "inference-sim/inference-sim#2889"
       },
       "estimation": {
-        "rule": "leave_unset"
+        "rule": "none"
       }
     },
     {
