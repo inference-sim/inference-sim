@@ -48,10 +48,10 @@ type Engine struct {
 	// largest step, in tokens, a CUDA graph is captured for. A larger step runs eager,
 	// so with DSpark at K=5, where a decode step verifies 6 tokens per request, a size of
 	// 64 sends every step of more than 10 decoding requests eager. Nil takes the release
-	// default: at vLLM main head 0fda86a one shared ladder up to min(max_num_seqs x decode
-	// query length x 2, 512) off SM100, and on SM100 a prefill token grid up to 8192 beside a
-	// decode request grid up to max_num_seqs (vllm/config/vllm.py _set_cudagraph_sizes and
-	// _split_cudagraph_capture_sizes; pack.DefaultCUDAGraphCapture). The engine caps it at
+	// default: one shared ladder up to min(max_num_seqs x decode query length x 2, 512) off
+	// SM100, and on SM100 a prefill token grid up to 8192 beside a decode request grid up to
+	// max_num_seqs (_set_cudagraph_sizes and _split_cudagraph_capture_sizes,
+	// vllm/config/vllm.py:2587-3003@3b3ffc97; pack.DefaultCUDAGraphCapture). The engine caps it at
 	// max_num_batched_tokens; Pack.CUDAGraphCaptureSizes resolves the sizes that run when it
 	// is stated.
 	//
@@ -551,7 +551,8 @@ func (f Frontend) Effective() Frontend {
 // request's max_tokens is min(its own or the default, max_new_tokens, max_model_len - prompt)
 // (vllm/entrypoints/serve/utils/api_utils.py:231-264, chat_completion/serving.py:173-179,352-360@3b3ffc97).
 // The other generation parameters change what is sampled, which a simulated request's assigned output
-// already fixes, and are not keys: the strict decoder refuses them.
+// already fixes, and are not keys: the strict decoder refuses them. Nil is unstated; a stated 0 is a
+// value (vLLM keeps any value that is not None, vllm/config/model.py:2151, 2167@3b3ffc97).
 type GenerationOverride struct {
-	MaxNewTokens int `yaml:"max_new_tokens,omitempty"`
+	MaxNewTokens *int `yaml:"max_new_tokens,omitempty"`
 }

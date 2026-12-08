@@ -7,10 +7,10 @@
 WHY THIS FAMILY EXISTS. DeepSeek-V4 and every other MXFP4-expert model on a data-center Blackwell part
 (compute capability 10.0 and 10.3) runs FlashInfer's `trtllm_fp4_block_scale_routed_moe` on MXFP4 weights
 with MXFP8 activations: SGLang c4af57ff selects it for moe_runner_backend flashinfer_mxfp4
-(srt/layers/quantization/fp8.py:461-481, mxfp4_flashinfer_trtllm_moe.py:418) and vLLM 0fda86a24 selects it
-for a non-gpt-oss MXFP4 checkpoint (select_deepseek_v4_mxfp4_moe_backend, oracle/mxfp4.py:795-865, whose
-priority list on SM100 starts with FLASHINFER_TRTLLM_MXFP4_MXFP8 = TrtLlmMxfp4ExpertsModular,
-experts/trtllm_mxfp4_moe.py:287-488). The registry had no ramp for it, so the kernel priced the routed
+(srt/layers/quantization/fp8.py:461-481, mxfp4_flashinfer_trtllm_moe.py:418) and vLLM 3b3ffc97 selects it
+for a non-gpt-oss MXFP4 checkpoint (select_deepseek_v4_mxfp4_moe_backend, oracle/mxfp4.py:895-972, whose
+priority list on SM100 starts with FLASHINFER_TRTLLM_MXFP4_MXFP8 (:501-526) = TrtLlmMxfp4ExpertsModular,
+experts/trtllm_mxfp4_moe.py:288-511). The registry had no ramp for it, so the kernel priced the routed
 experts on the dense NVFP4 linear ramp (gemm_*_nvfp4, fitted on FlashInferCuteDslNvFp4LinearKernel) at the
 NVFP4 peak and with no floor, which prices its kernel rows 1.3 to 1.8x fast and SGLang's DeepSeek-V4 on B300
 1.4x optimistic in interactivity (inference-sim#2344). This family is the
@@ -49,7 +49,7 @@ below the dense NVFP4 ramp's under the same composition (the price today), (2) t
 one does: the rows identify no knee above one token and the floor carries the low-token time). tp above 8 is outside the
 fit (the engines do not run it on one node): not fitted, reported.
 
-GRADED ASSUMED, STATED. kernel_impls.json of the engine release (vLLM 0fda86a24) lists no sm_100a or sm_103a
+GRADED ASSUMED, STATED. kernel_impls.json of the engine release (vLLM 3b3ffc97, inputs/kernel_impls.vllm.json) lists no sm_100a or sm_103a
 build for the MoE grouped GEMM, and no SGLang table exists, so these entries cannot name a code hash
 (VAL-8) and a fit to a table that is not keyed to the kernel is not `measured`: they are `assumed`, with
 the fit's interval recorded, and are regraded `measured` and keyed when a release lists the build. The

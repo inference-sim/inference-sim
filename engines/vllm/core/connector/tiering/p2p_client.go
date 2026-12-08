@@ -63,7 +63,7 @@ type loadResult struct {
 	requestFinished bool
 }
 
-// p2pClient is ClientRole (client.py:140-720@3b3ffc97): the loads this instance fetches from one peer,
+// p2pClient is ClientRole (client.py:138-710@3b3ffc97): the loads this instance fetches from one peer,
 // and its symmetric probes.
 type p2pClient struct {
 	peer string
@@ -438,7 +438,7 @@ func (c *p2pClient) collectResults() []loadResult {
 	return out
 }
 
-// close is close (client.py:690-720@3b3ffc97): the loads in flight not yet reported, the results never
+// close is close (client.py:681-710@3b3ffc97): the loads in flight not yet reported, the results never
 // collected, and the requests a dead peer leaves waiting; every deferred release is set.
 func (c *p2pClient) close() (failedJobs []int, failedIDs []string) {
 	for _, r := range c.completedLoads {

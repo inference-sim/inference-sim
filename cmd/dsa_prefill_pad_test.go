@@ -114,9 +114,10 @@ func TestBlackwellSparsePrefillIsAGatherNotFLOPs(t *testing.T) {
 	}
 }
 
-// vLLM at 0fda86a reaches FlashMLA's sparse kernels only with an fp8 cache on Hopper (a bf16 or auto cache takes
-// FLASH_ATTN_MLA_SPARSE, platforms/cuda.py:138-155, flashattn_mla_sparse.py:41-48), and then with fewer than 32 heads a
-// rank (flashmla_sparse.py:66-79, 451-455) runs the FP8 decode kernel for prefill, heads padded to 64. A GLM-5 prefill
+// vLLM reaches FlashMLA's sparse kernels only with an fp8 cache on Hopper (a bf16 or auto cache takes
+// FLASH_ATTN_MLA_SPARSE, platforms/cuda.py:138-155, flashattn_mla_sparse.py:41-48@3b3ffc97), and then with fewer than 32
+// heads a rank (flashmla_sparse.py:66-76, 97-105, 484-488@3b3ffc97) runs the FP8 decode kernel for prefill, heads padded
+// to 64 (:807-810). A GLM-5 prefill
 // on an H200 at tp 8 (8 heads a rank) with an fp8 cache therefore does the 8-fold attention work of SGLang's native
 // 64-head pad; with a bf16 cache the model states no pad.
 func TestVLLMDSAPrefillPadFollowsItsOwnRule(t *testing.T) {

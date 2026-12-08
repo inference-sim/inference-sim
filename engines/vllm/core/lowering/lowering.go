@@ -613,7 +613,7 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 					fmt.Sprint(capture.Sizes), "vLLM drops the sizes above max_num_batched_tokens")
 			}
 		} else {
-			// The default capture of vLLM main head 0fda86a: the shared ladder, then a
+			// vLLM's default capture at the pin: the shared ladder, then a
 			// prefill token grid and a decode request grid per platform, recorded as the
 			// union of every graph's token count (pack.DefaultCUDAGraphCapture).
 			sm100 := c.chip.NVFP4Peak > 0
@@ -632,7 +632,7 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 			}
 			note("max_cudagraph_capture_size", strconv.Itoa(dc.Max),
 				"vLLM main's default (VllmConfig._set_cudagraph_sizes and "+
-					"_split_cudagraph_capture_sizes, vllm/config/vllm.py:2465-2870 at 0fda86a), "+
+					"_split_cudagraph_capture_sizes, vllm/config/vllm.py:2587-3003@3b3ffc97), "+
 					"as the deployment states neither max_cudagraph_capture_size nor "+
 					"cudagraph_capture_sizes: "+platform+" (CudaPlatformBase."+
 					"get_cudagraph_capture_defaults, vllm/platforms/cuda.py:640-652); a step "+

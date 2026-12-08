@@ -559,6 +559,19 @@ def hybrid_groups(cfg: dict, vllm_config) -> list:
     return specs
 
 
+def refuse_v1_runner(stated: dict, where: str) -> None:
+    """Refuses a scenario that states use_v2_model_runner other than true. That names the V1 model
+    runner, which vLLM removed (aac1b2a4f3, "[Core] Remove Model Runner V1 (#63373)"): the pin has
+    no use_v2_model_runner setting, and its one switch, VLLM_USE_V2_MODEL_RUNNER, is refused at any
+    value but 1 ("Model Runner V1 has been removed", vllm/platforms/interface.py:1697-1702@3b3ffc97).
+    A run of V2 under a false label would record a golden that says false, so the oracle refuses
+    too, as run_swa_layout.py does. True and unstated select the one runner there is."""
+    if stated.get("use_v2_model_runner", True) is not True:
+        raise SystemExit(f"{where}: use_v2_model_runner {stated['use_v2_model_runner']!r} names the V1 model "
+                         "runner, which vLLM removed: \"Model Runner V1 has been removed\" "
+                         "(vllm/platforms/interface.py:1697-1702@3b3ffc97); drop the field")
+
+
 def build_scheduler(helpers, create_scheduler, model: str, cfg: dict, extra: dict | None = None):
     """vLLM's real Scheduler for the scenario's configuration.
 
@@ -573,9 +586,12 @@ def build_scheduler(helpers, create_scheduler, model: str, cfg: dict, extra: dic
 
     extra are create_scheduler's arguments a caller adds, such as the tier-3 oracle's
     async_scheduling, pipeline_parallel_size and scheduler_cls (oracle/run_enginecore.py); they
-    override what this function would pass. A use_v2_model_runner among them is dropped: the pin
-    has one model runner and no setting for it.
+    override what this function would pass. A use_v2_model_runner of true in cfg or among them is
+    dropped: the pin has one model runner and no setting for it; any other value is refused
+    (refuse_v1_runner).
     """
+    refuse_v1_runner(cfg, "config")
+    refuse_v1_runner(extra or {}, "create_scheduler arguments")
     from vllm.config import KVEventsConfig, LoRAConfig, SpeculativeConfig  # noqa: E402
 
     spec = cfg.get("speculative")
@@ -725,7 +741,7 @@ def build_scheduler(helpers, create_scheduler, model: str, cfg: dict, extra: dic
             # the Scheduler reads none (it takes token ids).
             **({"skip_tokenizer_init": True} if cfg.get("model_checkpoint") else {}),
             # The pin has one model runner and no use_v2_model_runner setting; a caller's
-            # use_v2_model_runner is dropped.
+            # use_v2_model_runner, true (refuse_v1_runner refused any other value), is dropped.
             **{k: v for k, v in (extra or {}).items() if k != "use_v2_model_runner"},
         )
     finally:

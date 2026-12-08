@@ -201,6 +201,25 @@ func TestDFlashWindowHitNeedsOnlyTheWindowBeforeRequestEnd(t *testing.T) {
 	}
 }
 
+// get_computed_blocks passes the request's length to the lookup (kv_cache_manager.py:353-355,
+// kv_cache_coordinator.py:574@3b3ffc97), so a lone DFlash group's hit for a 39-token request
+// (reach 7) needs blocks from (39 - 7) / 4 = 8 on, not from (38 - 7) / 4 = 7.
+func TestDFlashLoneGroupHitReadsTheRequestLength(t *testing.T) {
+	m := dflashManager(32, true, DFlashParams{NumSpeculativeTokens: 2, MaxInFlightSteps: 1})
+	hs := testHashes(10)
+	blocks := m.Pool.New(10)
+	m.Pool.CacheFull(blocks, hs, 0, 10, StoredRun{Tokens: make([]int64, 40)}, 4)
+	m.Pool.Free(blocks)
+	for i, b := range blocks {
+		if i < 8 {
+			m.Pool.evict(b)
+		}
+	}
+	if _, n, _ := m.ComputedBlocksWithBoundary(hs, 39); n != 36 {
+		t.Fatalf("blocks 8-9 cached, 39 tokens: hit %d tokens, want 36", n)
+	}
+}
+
 // Dense retention caches every tail a chunk backs, and a replay of the prompt hits up to its last
 // block (test_dflash_window_sparse_retention_caches_only_what_a_replay_reads, retention None):
 // chunks of 20 and 20 tokens cache blocks 2-4 and 7-9, and a 40-token request hits 36 tokens.

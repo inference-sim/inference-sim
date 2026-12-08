@@ -32,8 +32,9 @@ What is replaced, all listed in oracle/mocks.json:
   (vllm/config/scheduler.py:328-336@3b3ffc97).
 
 The pin has one model runner (the V2 runner; aac1b2a4f3 "[Core] Remove Model Runner V1
-(#63373)") and no use_v2_model_runner setting: a scenario's use_v2_model_runner selects
-nothing and is recorded in the provenance as stated.
+(#63373)") and no use_v2_model_runner setting: a scenario that states it false is refused, as vLLM
+refuses the V1 runner (vllm/platforms/interface.py:1697-1702@3b3ffc97); true selects nothing and
+is not recorded.
 
 No decision code is patched: schedule(), update_from_output(), _update_after_schedule and
 step_with_batch_queue itself run as released.
@@ -103,8 +104,13 @@ def run_one(vllm_root: str, scenario_path: str) -> dict:
     block_size = cfg["block_size"]
     async_sched = bool(cfg.get("async_scheduling", False))
     pp = int(cfg.get("pipeline_parallel_size", 1))
-    # Recorded only: the pin has one model runner and no setting that selects it.
-    v2 = bool(cfg.get("use_v2_model_runner", False))
+    # The pin has one model runner and no setting that selects it: a stated false is refused, as
+    # vLLM refuses V1, and nothing is recorded.
+    here = os.path.dirname(os.path.abspath(__file__))
+    if here not in sys.path:
+        sys.path.insert(0, here)
+    from run_scheduler import refuse_v1_runner  # noqa: E402
+    refuse_v1_runner(cfg, scenario_path)
 
     spec = cfg.get("speculative")
     sched_kwargs = dict(
@@ -218,7 +224,7 @@ def run_one(vllm_root: str, scenario_path: str) -> dict:
     return {
         "provenance": provenance(vllm_root, scenario_path, here, {
             "async_scheduling": async_sched, "pipeline_parallel_size": pp,
-            "use_v2_model_runner": v2, "max_concurrent_batches": batch_queue_size,
+            "max_concurrent_batches": batch_queue_size,
             "scheduler_class": type(scheduler).__name__}),
         "batches": batches,
         "steps": steps,

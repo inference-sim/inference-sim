@@ -11,8 +11,10 @@ manifest, the mutants) are blis-vllm's own.
 
 Usage: python3 -I oracle/test_checks.py   (stdlib only; exits non-zero on a failure)
 """
+import contextlib
 import fnmatch
 import importlib.util
+import io
 import json
 import os
 import shutil
@@ -455,6 +457,97 @@ class GoldensHoldNoHarnessCrash(unittest.TestCase):
                     if c:
                         found.append(f"{f}: {c}")
         self.assertEqual(found, [])
+
+
+
+class NoScenarioNamesTheV1Runner(unittest.TestCase):
+    """vLLM removed the V1 model runner and refuses it (vllm/platforms/interface.py:1697-1702@3b3ffc97).
+    The runners refuse a scenario that states use_v2_model_runner false (run_scheduler.refuse_v1_runner),
+    and no committed scenario states it, so no golden records V2's run under a V1 label."""
+
+    def test_false_is_refused_and_true_or_unstated_runs(self):
+        import run_scheduler
+        with self.assertRaises(SystemExit) as e:
+            run_scheduler.refuse_v1_runner({"use_v2_model_runner": False}, "s.json")
+        self.assertIn("Model Runner V1 has been removed", str(e.exception))
+        run_scheduler.refuse_v1_runner({"use_v2_model_runner": True}, "s.json")
+        run_scheduler.refuse_v1_runner({}, "s.json")
+
+    def test_every_runner_that_reads_a_scenario_config_refuses_it(self):
+        for name in ("run_enginecore.py", "run_connector.py", "run_multiconnector.py", "run_offloading.py"):
+            with open(os.path.join(HERE, name)) as f:
+                self.assertIn("refuse_v1_runner(cfg, scenario_path)", f.read(), name)
+        with open(os.path.join(HERE, "run_scheduler.py")) as f:
+            self.assertIn('refuse_v1_runner(cfg, "config")', f.read())
+
+    def test_no_committed_scenario_states_false(self):
+        found = []
+        for root, _, files in os.walk(HERE):
+            for f in files:
+                if not f.endswith(".json") or f.endswith(".trace.json"):
+                    continue
+                with open(os.path.join(root, f)) as fh:
+                    doc = json.load(fh)
+                cfg = doc.get("config") if isinstance(doc, dict) else None
+                if isinstance(cfg, dict) and cfg.get("use_v2_model_runner", True) is not True:
+                    found.append(os.path.relpath(os.path.join(root, f), HERE))
+        self.assertEqual(sorted(found), [])
+
+
+
+class ListRecordingsFailsOnWhatItCannotRead(unittest.TestCase):
+    """oracle/list_recordings.py over a scratch engine tree: a recording at the pin passes, a golden
+    that does not parse fails (BAD, its commit is unread), a .gz that is not gzip fails, and a tree
+    with no recording fails rather than reading as a pass."""
+
+    PIN = "3b3ffc977c2acdaebfd3b02ac61ad88584266408"
+
+    def tree(self, files):
+        root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, root)
+        files = dict(files)
+        files["internal/upstream/upstream.go"] = f'package upstream\n\nconst (\n\tCommit = "{self.PIN}"\n)\n'
+        for rel, body in files.items():
+            p = os.path.join(root, rel)
+            os.makedirs(os.path.dirname(p), exist_ok=True)
+            with open(p, "wb") as f:
+                f.write(body if isinstance(body, bytes) else body.encode())
+        return root
+
+    def run_on(self, root):
+        spec = importlib.util.spec_from_file_location("list_recordings", os.path.join(HERE, "list_recordings.py"))
+        lr = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(lr)
+        lr.ENGINE = root
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            rc = lr.main([])
+        return rc, out.getvalue()
+
+    def test_a_tree_at_the_pin_passes(self):
+        rc, out = self.run_on(self.tree({"core/x/testdata/golden/a.json": json.dumps({"vllm_commit": self.PIN})}))
+        self.assertEqual(rc, 0, out)
+
+    def test_a_golden_that_does_not_parse_fails(self):
+        rc, out = self.run_on(self.tree({
+            "core/x/testdata/golden/a.json": json.dumps({"vllm_commit": self.PIN}),
+            "core/x/testdata/golden/trunc.json": '{"vllm_commit": "' + "0" * 40 + '", ',
+        }))
+        self.assertEqual(rc, 1, out)
+        self.assertIn("BAD does not parse core/x/testdata/golden/trunc.json", out)
+
+    def test_a_gz_that_is_not_gzip_fails(self):
+        rc, out = self.run_on(self.tree({
+            "core/x/testdata/golden/a.json": json.dumps({"vllm_commit": self.PIN}),
+            "core/x/testdata/golden/b.json.gz": b"not gzip",
+        }))
+        self.assertEqual(rc, 1, out)
+        self.assertIn("BAD does not parse core/x/testdata/golden/b.json.gz", out)
+
+    def test_no_recording_fails(self):
+        rc, out = self.run_on(self.tree({"core/x/notes.txt": "nothing"}))
+        self.assertEqual(rc, 1, out)
+        self.assertIn("no recording", out)
 
 
 if __name__ == "__main__":

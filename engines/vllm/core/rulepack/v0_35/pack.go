@@ -292,7 +292,7 @@ func Pack() *pack.Pack {
 			"extract_hidden_states", "dflash", "dfly", "ngram_gpu", "dspark"},
 			mtpMethods...)...),
 
-		// OffloadingSpecFactory's registrations (vllm/v1/kv_offload/factory.py:62-74@3b3ffc97);
+		// OffloadingSpecFactory's registrations (vllm/v1/kv_offload/factory.py:62-72@3b3ffc97);
 		// FSOffloadingSpec, the GDS file-system spec, came at the pin (5446e33049).
 		OffloadSpecs: set("CPUOffloadingSpec", "FSOffloadingSpec", "TieringOffloadingSpec"),
 

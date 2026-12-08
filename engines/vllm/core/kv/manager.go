@@ -509,9 +509,9 @@ func (m *Manager) ComputedBlocksWithBoundary(hashes []BlockHash, numTokens int) 
 	}
 	if len(m.groups) == 1 {
 		if g := m.groups[0]; g.spec.DFlash.On {
-			// UnitaryKVCacheCoordinator passes no num_request_tokens (kv_cache_coordinator.py:
-			// 574-591@3b3ffc97): the manager takes max_length.
-			hit, n := m.dflashHit(hashes, maxLen, maxLen, specGroup{spec: g.spec, ids: []int{0}})
+			// UnitaryKVCacheCoordinator forwards num_request_tokens, the request's length
+			// (kv_cache_coordinator.py:574@3b3ffc97, from kv_cache_manager.py:353-355).
+			hit, n := m.dflashHit(hashes, maxLen, numTokens, specGroup{spec: g.spec, ids: []int{0}})
 			return hit, n, 0
 		}
 		if g := m.groups[0]; g.spec.window() {

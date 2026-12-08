@@ -11,7 +11,9 @@ its reason, and does not fail.
 
 Usage (from engines/vllm): python3 -I oracle/list_recordings.py [--all]
     prints "<commit> <path>" for each recording that is not at the pin (all of them with --all),
-    then a count line; exit status 1 if any recording is not at the pin and not kept.
+    then a count line; exit status 1 if any recording is not at the pin and not kept, if a .json
+    or .json.gz file does not parse (its commit cannot be read, so it is listed BAD), or if no
+    recording is found at all (a wrong root, or an empty tree, must not read as a pass).
 """
 import gzip
 import json
@@ -37,14 +39,18 @@ def pin():
     return re.search(r'^\tCommit\s*=\s*"([0-9a-f]{40})"', text, re.M).group(1)
 
 
+class Unparsed(Exception):
+    """A .json or .json.gz file that does not parse: no commit can be read from it."""
+
+
 def load(path):
     raw = open(path, "rb").read()
-    if path.endswith(".gz"):
-        raw = gzip.decompress(raw)
     try:
+        if path.endswith(".gz"):
+            raw = gzip.decompress(raw)
         return json.loads(raw)
-    except (ValueError, UnicodeDecodeError):
-        return None
+    except (OSError, EOFError, ValueError, UnicodeDecodeError) as e:
+        raise Unparsed(f"{type(e).__name__}: {e}") from e
 
 
 def commits(doc):
@@ -77,19 +83,26 @@ def recordings():
                 if not (f.endswith(".json") or f.endswith(".json.gz")):
                     continue
                 path = os.path.join(root, f)
-                doc = load(path)
-                if doc is None:
+                rel = os.path.relpath(path, ENGINE).replace(os.sep, "/")
+                try:
+                    doc = load(path)
+                except Unparsed as e:
+                    yield rel, None, str(e)
                     continue
                 cs = commits(doc)
                 if cs or in_golden:
-                    yield os.path.relpath(path, ENGINE).replace(os.sep, "/"), cs
+                    yield rel, cs, None
 
 
 def main(argv):
     show_all = "--all" in argv
     target = pin()
-    bad = kept = ok = 0
-    for rel, cs in recordings():
+    bad = kept = ok = unparsed = 0
+    for rel, cs, err in recordings():
+        if err is not None:
+            unparsed += 1
+            print(f"BAD does not parse {rel}: {err}")
+            continue
         plain = rel[:-3] if rel.endswith(".gz") else rel
         state = "ok" if cs == {target} else ("KEEP" if plain in KEEP else "OLD")
         if state == "ok":
@@ -101,8 +114,12 @@ def main(argv):
         if show_all or state != "ok":
             named = ",".join(sorted(c[:12] for c in cs)) or "none"
             print(f"{state} {named} {rel}" + (f"  ({KEEP[plain]})" if state == "KEEP" else ""))
-    print(f"list_recordings: {ok} at the pin {target[:12]}, {kept} kept, {bad} not at the pin")
-    return 1 if bad else 0
+    print(f"list_recordings: {ok} at the pin {target[:12]}, {kept} kept, {bad} not at the pin, "
+          f"{unparsed} that do not parse")
+    if ok + kept + bad == 0:
+        print(f"list_recordings: no recording under {ENGINE}/core or /oracle")
+        return 1
+    return 1 if bad or unparsed else 0
 
 
 if __name__ == "__main__":

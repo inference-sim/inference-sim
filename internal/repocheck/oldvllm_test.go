@@ -47,6 +47,7 @@ func TestScanOldVLLMFindsOldCommitsAnywhereAndOldNamesInGo(t *testing.T) {
 		"docs/h.go":                     "// 0fda86a3 outside the scanned directories\n",
 		"substrate/load/snapshot/i.gob": "0fda86a3\x00binary",
 		"engines/vllm/j.go":             "// EngineBehaviourVersion moved\n",
+		"engines/vllm/l.go":             "// x.py:1@0fda86a\n// 5df63a7\n// 4ba787e\n// 0f6b261\n",
 	})
 	got, stale, err := ScanOldVLLM(root, nil)
 	if err != nil {
@@ -56,12 +57,21 @@ func TestScanOldVLLMFindsOldCommitsAnywhereAndOldNamesInGo(t *testing.T) {
 	for _, f := range got {
 		where = append(where, f.Path+":"+strconv.Itoa(f.Line))
 	}
-	want := "cmd/e.yaml:1 engines/vllm/a.go:1 engines/vllm/b.py:1 engines/vllm/c.go:1 engines/vllm/c.go:2 engines/vllm/f.json:1 engines/vllm/j.go:1 engines/vllm/k.json.gz:1 engines/vllm/testdata/g.go:1 sim/d.md:1"
+	want := "cmd/e.yaml:1 engines/vllm/a.go:1 engines/vllm/b.py:1 engines/vllm/c.go:1 engines/vllm/c.go:2 engines/vllm/f.json:1 engines/vllm/j.go:1 engines/vllm/k.json.gz:1 engines/vllm/l.go:1 engines/vllm/l.go:2 engines/vllm/l.go:3 engines/vllm/l.go:4 engines/vllm/testdata/g.go:1 sim/d.md:1"
 	if strings.Join(where, " ") != want {
 		t.Fatalf("findings %q, want %q", strings.Join(where, " "), want)
 	}
 	if len(stale) != 0 {
 		t.Fatalf("stale %v with no allow-list", stale)
+	}
+}
+
+// A .gz file that is not a gzip stream cannot be read, so the scan fails naming it rather than pass
+// it unread.
+func TestScanOldVLLMRefusesAGzThatIsNotGzip(t *testing.T) {
+	root := writeTree(t, map[string]string{"engines/vllm/testdata/golden/a.json.gz": "{\"commit\": \"0fda86a3\"}\n"})
+	if _, _, err := ScanOldVLLM(root, nil); err == nil || !strings.Contains(err.Error(), "a.json.gz: not a gzip stream") {
+		t.Fatalf("err %v, want one naming a.json.gz as not gzip", err)
 	}
 }
 
