@@ -544,14 +544,14 @@ def test_a_bound_is_the_quantile_of_the_objectives_own_separating_error():
     errors = np.column_stack([rng.uniform(-0.02, 0.02, 40), rng.uniform(-0.02, 0.02, 40), rng.uniform(-2, 2, 40)])
     P = cert_points(errors)
     c = F.certification_bounds(P, np.ones(P.n, bool), 0.1, 30, EPS)
-    r = c["fronts"]["XT"]["regimes"]["fixed_length"]
+    r = c["fronts"]["XT"]["strata"]["fixed_length/one_setting"]
     assert r["pairs"] == 40 * 39 // 2
     assert r["bounds"]["X"] <= 0.04 and r["bounds"]["T"] > 1.0, r
     sep = all_pairs_sep(errors, [0, 2])
     b = np.array([r["bounds"]["X"], r["bounds"]["T"]])
     assert (sep > b).any(axis=1).mean() <= 0.1                      # at most alpha of the training pairs fail Theorem 1's condition on some objective
     assert (sep[:, 0] <= b[0]).all() or (sep[:, 0] > b[0]).mean() <= 0.1
-    xi = c["fronts"]["XI"]["regimes"]["fixed_length"]["bounds"]
+    xi = c["fronts"]["XI"]["strata"]["fixed_length/one_setting"]["bounds"]
     assert xi["X"] <= 0.04 and xi["I"] <= 0.04, xi                    # a front that does not judge T does not pay for T's error
 
 
@@ -559,7 +559,7 @@ def test_the_bound_is_a_sample_value_and_the_pairs_it_leaves_above_it_are_few():
     errors = np.column_stack([np.linspace(0, 1, 30), np.linspace(1, 0, 30), np.zeros(30)])
     P = cert_points(errors)
     c = F.certification_bounds(P, np.ones(P.n, bool), 0.2, 30, EPS)
-    b = c["fronts"]["XI"]["regimes"]["fixed_length"]["bounds"]
+    b = c["fronts"]["XI"]["strata"]["fixed_length/one_setting"]["bounds"]
     sep = all_pairs_sep(errors, [0, 1])
     assert b["X"] in set(sep[:, 0].tolist()) and b["I"] in set(sep[:, 1].tolist())
     assert (sep > np.array([b["X"], b["I"]])).any(axis=1).mean() <= 0.2
@@ -575,7 +575,7 @@ def test_every_pair_of_different_configurations_at_one_load_counts_not_only_pair
     P.V[:, 2] = 0.0
     P.S[:] = P.V + errors
     c = F.certification_bounds(P, np.ones(P.n, bool), 0.1, 30, EPS)
-    assert c["fronts"]["XI"]["regimes"]["fixed_length"]["pairs"] == 66
+    assert c["fronts"]["XI"]["strata"]["fixed_length/one_setting"]["pairs"] == 66
 
 
 def test_pairs_of_other_concurrencies_or_the_same_configuration_or_without_an_answer_are_not_training_pairs():
@@ -585,7 +585,7 @@ def test_pairs_of_other_concurrencies_or_the_same_configuration_or_without_an_an
     P.ok[5] = False
     c = F.certification_bounds(P, np.ones(P.n, bool), 0.1, 1, EPS)
     # at load 4: (0,1) (0,2) differ, (1,2) is one configuration; at load 8: (3,4) differs, (3,5) and (4,5) have no answer from point 5
-    assert c["fronts"]["XI"]["regimes"]["fixed_length"]["pairs"] == 3
+    assert c["fronts"]["XI"]["strata"]["fixed_length/one_setting"]["pairs"] == 3
 
 
 def test_a_trace_workload_has_a_bound_of_its_own_and_too_few_pairs_certify_nothing():
@@ -594,22 +594,68 @@ def test_a_trace_workload_has_a_bound_of_its_own_and_too_few_pairs_certify_nothi
     errors[10:] *= 20                                               # the trace points are twenty times worse
     lengths = [True] * 10 + [False] * 10
     P = cert_points(errors, lengths=lengths)
-    c = F.certification_bounds(P, np.ones(P.n, bool), 0.1, 30, EPS)["fronts"]["XI"]["regimes"]
-    assert c["fixed_length"]["pairs"] == 45 and c["fixed_length"]["bounds"] is not None
-    assert c["other"]["pairs"] == 145 and c["other"]["bounds"]["X"] > 10 * c["fixed_length"]["bounds"]["X"]
-    few = F.certification_bounds(P, np.ones(P.n, bool), 0.1, 100, EPS)["fronts"]["XI"]["regimes"]
-    assert few["fixed_length"]["bounds"] is None and few["fixed_length"]["pairs"] == 45 and few["other"]["bounds"] is not None
+    c = F.certification_bounds(P, np.ones(P.n, bool), 0.1, 30, EPS)["fronts"]["XI"]["strata"]
+    fixed, other = c["fixed_length/one_setting"], c["other/one_setting"]
+    assert fixed["pairs"] == 45 and fixed["bounds"] is not None
+    assert other["pairs"] == 145 and other["bounds"]["X"] > 10 * fixed["bounds"]["X"]
+    few = F.certification_bounds(P, np.ones(P.n, bool), 0.1, 100, EPS)["fronts"]["XI"]["strata"]
+    assert few["fixed_length/one_setting"]["bounds"] is None and few["fixed_length/one_setting"]["pairs"] == 45 and few["other/one_setting"]["bounds"] is not None
+
+
+def test_pairs_that_differ_in_one_setting_and_pairs_that_differ_in_several_have_bounds_of_their_own():
+    rng = np.random.default_rng(13)
+    n = 30
+    errors = rng.normal(0, 0.05, (n, 3))
+    P = cert_points(errors)
+    P.spec[:] = 0.0
+    P.tp[:] = np.arange(n) % 5 + 1
+    P.spec[:] = np.arange(n) // 5 % 2                         # tp varies in 5 steps, spec in 2: points differ in one setting or two
+    P.ep[:] = np.arange(n) // 10
+    errors_big = errors.copy()
+    P.S[:] = P.V + errors
+    # a pair differing in two or more settings is predicted far worse than one differing in a single setting
+    multi = np.array([(P.ep[i] != P.ep[0]) or (P.spec[i] != P.spec[0]) for i in range(n)])
+    P.S[multi] += rng.normal(0, 1.0, (int(multi.sum()), 3))
+    c = F.certification_bounds(P, np.ones(P.n, bool), 0.1, 30, EPS)["fronts"]["XI"]["strata"]
+    one, several = c["fixed_length/one_setting"], c["fixed_length/several"]
+    assert one["pairs"] > 0 and several["pairs"] > 0 and one["pairs"] + several["pairs"] == len(F.CasePairs(P, np.arange(n), "XI", same_role=True))
+    if one["bounds"] and several["bounds"]:
+        assert several["bounds"]["X"] > one["bounds"]["X"]
+
+
+def test_a_pair_is_of_one_setting_only_when_the_engine_is_the_same_and_one_setting_differs():
+    def kind(tp=(1.0, 2.0), seqs=(128.0, 128.0), engine=(0.0, 0.0)):
+        P = cert_points(np.zeros((2, 3)))
+        P.tp[:], P.seqs[:], P.engine[:] = tp, seqs, engine
+        return list(F.CasePairs(P, np.arange(2), "XI").stratum)
+    assert kind() == ["fixed_length/one_setting"]
+    assert kind(seqs=(128.0, 256.0)) == ["fixed_length/several"]                       # tp and seqs differ
+    assert kind(engine=(0.0, 1.0)) == ["fixed_length/several"]                         # one setting, but two engines
+    assert kind(tp=(2.0, 2.0), seqs=(128.0, 256.0)) == ["fixed_length/one_setting"]    # seqs alone differs
+
+
+def test_split_conformal_bounds_split_cases_between_the_scale_and_the_calibration_and_keep_the_rank():
+    rng = np.random.default_rng(31)
+    by_case = [(f"case{k}", np.abs(rng.normal(0, 0.1, (40, 2)))) for k in range(30)]
+    b = F.conformal_bound(by_case, 0.1, 30)
+    cal = np.concatenate([e for c, e in by_case if F.calibration_case(c)])
+    fit = np.concatenate([e for c, e in by_case if not F.calibration_case(c)])
+    scale = np.median(fit, axis=0)
+    score = np.sort((cal / scale).max(axis=1))
+    assert np.allclose(b, score[math.ceil((len(cal) + 1) * 0.9) - 1] * scale)
+    assert F.conformal_bound(by_case[:2], 0.1, 30) is None or len(by_case[:2]) > 1     # too few calibration pairs: nothing
+    assert F.conformal_bound([(c, e[:3]) for c, e in by_case], 0.001, 1) is None      # the rank (n + 1)(1 - alpha) exceeds n: no bound
 
 
 def test_the_bound_reads_only_the_points_marked_for_training():
     rng = np.random.default_rng(2)
     P = cert_points(rng.normal(0, 0.3, (30, 3)))
     half = np.arange(P.n) % 2 == 0
-    full = F.certification_bounds(P, np.ones(P.n, bool), 0.1, 5, EPS)["fronts"]["XI"]["regimes"]["fixed_length"]
-    part = F.certification_bounds(P, half, 0.1, 5, EPS)["fronts"]["XI"]["regimes"]["fixed_length"]
+    full = F.certification_bounds(P, np.ones(P.n, bool), 0.1, 5, EPS)["fronts"]["XI"]["strata"]["fixed_length/one_setting"]
+    part = F.certification_bounds(P, half, 0.1, 5, EPS)["fronts"]["XI"]["strata"]["fixed_length/one_setting"]
     assert part["pairs"] < full["pairs"] and part["bounds"] != full["bounds"]
     P.V[~half] += 100.0                         # the measurements of the points left out change nothing
-    assert F.certification_bounds(P, half, 0.1, 5, EPS)["fronts"]["XI"]["regimes"]["fixed_length"] == part
+    assert F.certification_bounds(P, half, 0.1, 5, EPS)["fronts"]["XI"]["strata"]["fixed_length/one_setting"] == part
 
 
 def test_dominance_needs_every_objective_to_clear_its_bound_and_non_dominance_needs_one():
@@ -653,7 +699,7 @@ def test_when_every_pairs_separating_error_is_within_its_bound_every_certified_p
     assert (~np.isnan(one)).sum() < cert.sum()
 
 
-def test_certified_pairs_are_counted_by_regime_and_the_wrong_ones_by_the_measured_relation():
+def test_certified_pairs_are_counted_by_stratum_and_the_wrong_ones_by_the_measured_relation():
     e = EPS
     meas = np.array([[0.0, 0, 0], [1.0, 1.0, 1.0], [0.0, 0.0, 0.0]])
     pred = meas.copy()
@@ -661,10 +707,10 @@ def test_certified_pairs_are_counted_by_regime_and_the_wrong_ones_by_the_measure
     P = F.Points([F.row_of_table(dict(id=f"p{k}", case="c", group="c", unit=f"u{k}", role="fit", ok=True, measured=list(meas[k]), simulated=list(pred[k]),
                                       kind=0, tp=float(k + 1), lconc=1.0, lisl=7.0, losl=6.0)) for k in range(3)])
     cps = F.pair_cases(P, np.ones(3, bool), "XI")
-    o = F.certify_outcomes(cps, {"fixed_length": [0.1, 0.1], "other": None}, e)
-    assert o["pairs"] == 3 and o["certified_fixed_length"] == 3 and o["wrong_fixed_length"] == 2     # (0,2) and (1,2) are certified dominance of 2, measured not
+    o = F.certify_outcomes(cps, {"fixed_length/one_setting": [0.1, 0.1]}, e)
+    assert o["pairs"] == 3 and o["certified_fixed_length/one_setting"] == 3 and o["wrong_fixed_length/one_setting"] == 2     # (0,2) and (1,2) are certified dominance of 2, measured not
     assert o["wrong"] == 2 and o["certified_dominance"] == 3 and o["wrong_dominance"] == 2
-    assert F.certify_outcomes(cps, {"fixed_length": None, "other": [0.1] * 2}, e).get("certified", 0) == 0
+    assert F.certify_outcomes(cps, {"other/several": [0.1] * 2}, e).get("certified", 0) == 0
 
 
 def test_a_wilson_interval_brackets_the_rate_and_is_wide_for_few_pairs():
@@ -681,9 +727,9 @@ def test_the_artifact_records_alpha_the_bounds_and_the_pairs_behind_them(fitted)
     assert art["schema_version"] == 4
     assert c["alpha"] == 0.10 and c["min_pairs"] == 30 and set(c["fronts"]) == set(F.FRONTS)
     for f, v in c["fronts"].items():
-        r = v["regimes"]["fixed_length"]
+        r = v["strata"]["fixed_length/one_setting"]
         assert set(r["bounds"]) == set(F.OBJ_NAMES[o] for o in F.FRONTS[f]) and all(x >= 0 for x in r["bounds"].values()) and r["pairs"] >= 30
-        assert v["regimes"]["other"] == dict(bounds=None, pairs=0)       # the operator's runs all state their lengths
+        assert v["strata"]["other/one_setting"] == dict(bounds=None, pairs=0)       # the operator's runs all state their lengths
     assert json.load(open(out / "artifact.json"))["certification"] == c
     g = art["chosen"]["grades"]["certification"]
     assert g["alpha"] == 0.10 and all(g["fronts"][f]["pairs"] > 0 and g["fronts"][f]["error_rate_wilson95"] is not None or g["fronts"][f]["certified"] == 0 for f in F.FRONTS)
@@ -693,12 +739,12 @@ def test_a_front_with_too_few_pairs_certifies_nothing_and_the_option_sets_alpha(
     make_operator(tmp_path)
     art = F.run(F.parser().parse_args(argv(tmp_path, tmp_path / "a", "--min-pairs", "1000000", "--alpha", "0.2")))
     assert art["certification"]["alpha"] == 0.2
-    assert all(r["bounds"] is None for v in art["certification"]["fronts"].values() for r in v["regimes"].values())
+    assert all(r["bounds"] is None for v in art["certification"]["fronts"].values() for r in v["strata"].values())
     loose = F.run(F.parser().parse_args(argv(tmp_path, tmp_path / "b", "--alpha", "0.5")))
     strict = F.run(F.parser().parse_args(argv(tmp_path, tmp_path / "c", "--alpha", "0.05")))
     for f in F.FRONTS:
-        for o in loose["certification"]["fronts"][f]["regimes"]["fixed_length"]["bounds"]:
-            assert loose["certification"]["fronts"][f]["regimes"]["fixed_length"]["bounds"][o] <= strict["certification"]["fronts"][f]["regimes"]["fixed_length"]["bounds"][o]
+        for o in loose["certification"]["fronts"][f]["strata"]["fixed_length/one_setting"]["bounds"]:
+            assert loose["certification"]["fronts"][f]["strata"]["fixed_length/one_setting"]["bounds"][o] <= strict["certification"]["fronts"][f]["strata"]["fixed_length/one_setting"]["bounds"][o]
 
 
 def test_each_folds_bound_is_estimated_without_the_group_it_is_certified_on(tmp_path, monkeypatch):
@@ -979,7 +1025,7 @@ def test_a_training_pair_has_two_points_of_one_role():
     P = cert_points(rng.normal(0, 0.2, (12, 3)))
     P.role[:6] = "fit"
     P.role[6:] = "select"
-    got = F.certification_bounds(P, np.ones(P.n, bool), 0.1, 1, EPS)["fronts"]["XI"]["regimes"]["fixed_length"]["pairs"]
+    got = F.certification_bounds(P, np.ones(P.n, bool), 0.1, 1, EPS)["fronts"]["XI"]["strata"]["fixed_length/one_setting"]["pairs"]
     assert got == 2 * (6 * 5 // 2)                      # pairs inside each role; none across
     P.role[:] = "fit"
-    assert F.certification_bounds(P, np.ones(P.n, bool), 0.1, 1, EPS)["fronts"]["XI"]["regimes"]["fixed_length"]["pairs"] == 66
+    assert F.certification_bounds(P, np.ones(P.n, bool), 0.1, 1, EPS)["fronts"]["XI"]["strata"]["fixed_length/one_setting"]["pairs"] == 66

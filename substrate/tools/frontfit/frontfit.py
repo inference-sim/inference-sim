@@ -788,7 +788,10 @@ def role_check(P, used):
 # ------------------------------------------------------------------ certification (design 15.7)
 ALPHA = 0.10
 MIN_PAIRS = 30
-REGIMES = ("fixed_length", "other")     # the workload regimes a bound is estimated in: both points state their lengths, or not (a trace or agentic workload)
+REGIMES = ("fixed_length", "other")     # the workload regimes: both points state their lengths, or not (a trace or agentic workload)
+KINDS = ("one_setting", "several")      # the pair kinds: same engine and differing in at most one setting, or differing in several
+STRATA = tuple(f"{r}/{k}" for r in REGIMES for k in KINDS)     # a bound is estimated in each stratum
+SETTING_COLS = ("kind", "tp", "ep", "dp", "pd", "spec", "seqs", "btok", "pdfrac")   # the settings a pair may differ in (the GPU count follows from them)
 OBJ_NAMES = "XIT"
 
 
@@ -823,6 +826,11 @@ class CasePairs:
         self.sep = np.abs(err[ii] - err[jj])
         st = lengths_stated(P)
         self.fixed = st[self.i] & st[self.j]
+        self.case = P.case[idx[0]] if len(idx) else None
+        r = lambda col, a: np.where(np.isnan(getattr(P, col)[a]), -1e18, np.round(getattr(P, col)[a], 9))
+        ndiff = sum((r(c, self.i) != r(c, self.j)).astype(int) for c in SETTING_COLS)
+        one = (ndiff <= 1) & (r('engine', self.i) == r('engine', self.j))
+        self.stratum = np.array([f"{'fixed_length' if f else 'other'}/{'one_setting' if o else 'several'}" for f, o in zip(self.fixed, one)], dtype=object)
 
     def __len__(self):
         return len(self.i)
@@ -843,12 +851,38 @@ def measured_relation(M, e):
     return np.where((M > e).all(axis=1), 1.0, np.where((-M > e).all(axis=1), -1.0, 0.0))
 
 
-def bound_of(sep, alpha, min_pairs):
-    """Per-objective bounds from the separating errors `sep` (pairs x objectives), or None below min_pairs pairs. Each bound is the order statistic at or above
-    the 1 - g quantile of its objective's errors, the same level g for every objective; g is the largest of 41 levels from alpha down to alpha over the number
-    of objectives for which at most a share alpha of the pairs has an error above its bound on SOME objective. So the theorem's condition, which needs every
-    objective's error below its margin, fails for at most alpha of the training pairs, and no objective is held to the error of the worst one."""
-    sep = np.asarray(sep, float)
+def calibration_case(case):
+    """True when the case is on the calibration side of the split: a fixed half of the cases by a hash of the name, so no case is on both sides."""
+    return hashlib.sha256(("conformal|" + str(case)).encode()).digest()[0] & 1 == 1
+
+
+def conformal_bound(by_case, alpha, min_pairs):
+    """Per-objective bounds by split conformal prediction, from the separating errors of the pairs of one stratum, `by_case` a list of (case, sep) with sep
+    pairs x objectives. The cases are split in two by calibration_case. The scale of each objective is the median of its separating error on the pairs of
+    the other half; a pair's score is the largest of its errors over their scales; the bound is the scale times the ceil((n + 1)(1 - alpha))-th smallest score
+    of the n calibration pairs. A new pair exchangeable with the calibration pairs then has, on every objective at once, a separating error within its bound
+    with probability at least 1 - alpha. None when fewer than min_pairs calibration pairs, or when n is too small for the rank to exist."""
+    cal = [e for c, e in by_case if calibration_case(c) and len(e)]
+    fit = [e for c, e in by_case if not calibration_case(c) and len(e)]
+    if not cal or not fit:
+        return None
+    cal, fit = np.concatenate(cal), np.concatenate(fit)
+    n = len(cal)
+    rank = math.ceil((n + 1) * (1 - alpha))
+    if n < min_pairs or rank > n:
+        return None
+    scale = np.maximum(np.median(fit, axis=0), 1e-6)
+    scores = np.sort((cal / scale).max(axis=1))
+    return [float(v) for v in scores[rank - 1] * scale]
+
+
+def quantile_bound(by_case, alpha, min_pairs):
+    """Per-objective bounds from the separating errors of the pairs of one stratum, `by_case` a list of (case, sep) with sep pairs x objectives; None below
+    min_pairs pairs. Each bound is the order statistic at or above the 1 - g quantile of its objective's errors, the same level g for every objective; g is the
+    largest of 41 levels from alpha down to alpha over the number of objectives for which at most a share alpha of the pairs has an error above its bound on
+    SOME objective. So the theorem's condition, which needs every objective's error below its margin, fails for at most alpha of the training pairs, and no
+    objective is held to the error of the worst one."""
+    sep = np.concatenate([e for _, e in by_case if len(e)]) if by_case else np.zeros((0, 1))
     if len(sep) < min_pairs:
         return None
     k = sep.shape[1]
@@ -858,6 +892,14 @@ def bound_of(sep, alpha, min_pairs):
         if (sep > b).any(axis=1).mean() <= alpha:
             return [float(v) for v in b]
     return [float(v) for v in q(alpha / k)]
+
+
+BOUND_METHODS = {"quantile": quantile_bound, "conformal": conformal_bound}
+BOUND_METHOD = "quantile"       # set by --bound-method
+
+
+def bound_of(by_case, alpha, min_pairs):
+    return BOUND_METHODS[BOUND_METHOD](by_case, alpha, min_pairs)
 
 
 def cases_of(P, mask):
@@ -877,27 +919,29 @@ def pair_cases(P, include, front):
     return out
 
 
-def regime_pairs(cps, fixed, width):
-    return np.concatenate([c.sep[c.fixed == fixed] for c in cps]) if cps else np.zeros((0, width))
+def stratum_pairs(cps, name):
+    """[(case, sep)] of the pairs of the stratum, one entry for each case that has some."""
+    return [(c.case, c.sep[c.stratum == name]) for c in cps if (c.stratum == name).any()]
 
 
 def certify_outcomes(cps, bounds, eps):
-    """The pairs of the CasePairs `cps` that the bounds (regime -> per-objective bounds, or None) certify, and how many of those have a relation other than
-    the measured one. Counted by regime and in all."""
+    """The pairs of the CasePairs `cps` that the bounds (stratum -> per-objective bounds, or None) certify, and how many of those have a relation other than
+    the measured one. Counted by stratum and in all, with the pairs one point of which is measured to dominate the other (the measured winners)."""
     t = collections.Counter()
     for c in cps:
-        for fixed, name in ((True, "fixed_length"), (False, "other")):
-            sel = c.fixed == fixed
-            t["pairs_" + name] += int(sel.sum())
-            t["pairs"] += int(sel.sum())
-            b = bounds.get(name)
-            if b is None or not sel.any():
+        for name in STRATA:
+            sel = c.stratum == name
+            if not sel.any():
                 continue
-            rel = certified_relation(c.D[sel], eps, b)
             truth = measured_relation(c.M[sel], eps)
+            b = bounds.get(name)
+            rel = np.full(int(sel.sum()), np.nan) if b is None else certified_relation(c.D[sel], eps, b)
             cert = ~np.isnan(rel)
             wrong = cert & (rel != truth)
-            for key, v in (("certified", cert), ("wrong", wrong), ("certified_dominance", cert & (rel != 0)), ("wrong_dominance", wrong & (rel != 0))):
+            win = truth != 0
+            for key, v in (("pairs", np.ones(len(rel), bool)), ("certified", cert), ("wrong", wrong), ("certified_dominance", cert & (rel != 0)),
+                           ("wrong_dominance", wrong & (rel != 0)), ("winners", win), ("winners_certified", win & cert),
+                           ("winners_certified_right", win & cert & (rel == truth))):
                 t[f"{key}_{name}"] += int(v.sum())
                 t[key] += int(v.sum())
     return dict(t)
@@ -915,24 +959,25 @@ def wilson(k, n, z=1.959964):
 
 
 def certification_bounds(P, include, alpha, min_pairs, eps):
-    """The certification of an artifact (DEC-2: the points `include` marks as training rows, and nothing else): per front and workload regime, the
-    per-objective bounds and the pairs behind them. `eps` is unused by the bounds (separating errors do not depend on the tolerance) and kept for the callers."""
+    """The certification of an artifact (DEC-2: the points `include` marks as training rows, and nothing else): per front and stratum (workload regime and
+    pair kind), the per-objective bounds and the pairs behind them. `eps` is unused by the bounds (separating errors do not depend on the tolerance) and kept for the callers."""
     out = {}
     for f in FRONTS:
         cps = pair_cases(P, include, f)
-        regimes = {}
-        for fixed, name in ((True, "fixed_length"), (False, "other")):
-            sep = regime_pairs(cps, fixed, len(FRONTS[f]))
-            b = bound_of(sep, alpha, min_pairs)
-            regimes[name] = dict(bounds=None if b is None else {OBJ_NAMES[o]: v for o, v in zip(FRONTS[f], b)}, pairs=int(len(sep)))
-        out[f] = dict(regimes=regimes)
+        strata = {}
+        for name in STRATA:
+            by_case = stratum_pairs(cps, name)
+            b = bound_of(by_case, alpha, min_pairs)
+            strata[name] = dict(bounds=None if b is None else {OBJ_NAMES[o]: v for o, v in zip(FRONTS[f], b)},
+                                pairs=int(sum(len(e) for _, e in by_case)))
+        out[f] = dict(strata=strata)
     return dict(alpha=alpha, min_pairs=min_pairs, fronts=out)
 
 
-def bounds_by_regime(cert, front):
-    """The per-objective bound vectors of one front of a certification, by regime (None where the regime has none), in the order of the front's objectives."""
+def bounds_by_stratum(cert, front):
+    """The per-objective bound vectors of one front of a certification, by stratum (None where the stratum has none), in the order of the front's objectives."""
     out = {}
-    for name, r in cert["fronts"][front]["regimes"].items():
+    for name, r in cert["fronts"][front]["strata"].items():
         out[name] = None if r["bounds"] is None else [r["bounds"][OBJ_NAMES[o]] for o in FRONTS[front]]
     return out
 
@@ -949,19 +994,21 @@ class CertTally:
         """Count what a fold's bounds certify among the pairs of the held-out cases, which no bound of the fold was estimated on."""
         for f in FRONTS:
             cps = [cp for cp in (CasePairs(P, idx, f) for idx in cases.values()) if len(cp)]
-            self.add(f, certify_outcomes(cps, bounds_by_regime(bounds, f), eps))
+            self.add(f, certify_outcomes(cps, bounds_by_stratum(bounds, f), eps))
 
     def report(self):
         out = {}
         for f, c in self.t.items():
             by = {}
-            for name in REGIMES:
+            for name in STRATA:
                 n, k, w = c["pairs_" + name], c["certified_" + name], c["wrong_" + name]
                 by[name] = dict(pairs=n, certified=k, certified_wrong=w, share_certified=(k / n) if n else None,
                                 error_rate=(w / k) if k else None, error_rate_wilson95=wilson(w, k))
             n, k, w = c["pairs"], c["certified"], c["wrong"]
             out[f] = dict(pairs=n, certified=k, certified_wrong=w, share_certified=(k / n) if n else None, error_rate=(w / k) if k else None,
-                          error_rate_wilson95=wilson(w, k), certified_dominance=c["certified_dominance"], wrong_dominance=c["wrong_dominance"], regimes=by)
+                          error_rate_wilson95=wilson(w, k), certified_dominance=c["certified_dominance"], wrong_dominance=c["wrong_dominance"],
+                          measured_winners=c["winners"], winners_certified=c["winners_certified"], winners_certified_right=c["winners_certified_right"],
+                          share_of_winners_certified_right=(c["winners_certified_right"] / c["winners"]) if c["winners"] else None, strata=by)
         return out
 
 
@@ -1191,6 +1238,8 @@ def parser():
     ap.add_argument("--folds", type=int, default=0, help="number of hold-out parts; 0 holds out one unit at a time")
     ap.add_argument("--select-hyper-parameters", action="store_true", help="choose each front's hyper-parameters on inner folds; default: the shipped artifact's")
     ap.add_argument("--alpha", type=float, default=ALPHA, help="certification level: the bounds are the 1 - alpha quantiles of the separating errors of the training pairs, calibrated so that at most a share alpha of them has an error above its bound on some objective")
+    ap.add_argument("--bound-method", choices=sorted(BOUND_METHODS), default="quantile",
+                    help="how a stratum's bounds come from its separating errors: quantile (default), or split conformal with the cases split in two (held-out groups did not keep its level)")
     ap.add_argument("--min-pairs", type=int, default=MIN_PAIRS, help="fewest training pairs a front's bound may rest on; below it the front certifies nothing")
     ap.add_argument("--epsilon", type=float, default=EPSILON, help="dominance tolerance of the labels; blis front must use the same")
     ap.add_argument("--writer-commit", help="the commit to record (40 hex digits); default: the git commit of this tool")
@@ -1260,7 +1309,9 @@ def add_training_support(a):
 
 
 def main(argv=None):
+    global BOUND_METHOD
     a = parser().parse_args(argv)
+    BOUND_METHOD = a.bound_method
     if a.add_training_support:
         art = add_training_support(a)
         print(f"wrote {a.add_training_support}/artifact.json: training support {json.dumps(art['training_support'])}")
