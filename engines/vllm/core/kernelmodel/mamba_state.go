@@ -165,7 +165,7 @@ func planMamba(g *model.Graph, e engineconfig.Engine, env mambaEnv) (*mambaPlan,
 	}
 
 	// The cache mode that runs: a recurrent layer's state is cached when prefix caching is on and
-	// not when it is off. The release has no mamba_cache_mode to state (#63830).
+	// not when it is off. The release has no mamba_cache_mode to state (vLLM PR 63830).
 	if e.MambaCacheMode != "" {
 		return refuse("mamba_cache_mode %q: this release has no mamba_cache_mode; the state is cached when enable_prefix_caching is on", e.MambaCacheMode)
 	}
