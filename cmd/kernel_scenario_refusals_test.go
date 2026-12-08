@@ -402,7 +402,7 @@ func TestRunCmd_A032ScenarioWritesItsServerSeries(t *testing.T) {
 }
 
 // A vLLM run keeps the host's API-server front end (INV-R1): requests that arrive together
-// queue for the one render thread (vLLM's default, --renderer-num-workers 1) before they reach
+// queue for the render threads (vLLM's default, --renderer-num-workers 4) before they reach
 // the engine, and --renderer-num-workers 0 turns the queue off.
 func TestRunCmd_A032ScenarioRendersOnTheHostFrontEnd(t *testing.T) {
 	dir := writeColocatedVariant(t)

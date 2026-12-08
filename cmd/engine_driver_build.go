@@ -221,8 +221,8 @@ func engineDriverFactory(ref engineRef, horizon, seed int64, latency latencyMode
 	}
 }
 
-// reportAssumptions writes an engine's disclosed assumptions (for the vLLM engine's engine, that the
-// latency kernel's 0.31.0 tuning prices 0.32.0) to stderr once.
+// reportAssumptions writes the assumptions an engine discloses (its Assumptions method, such as
+// a setting the cost model prices under an assumption) to stderr once.
 func reportAssumptions(eng engine.Engine) {
 	if assumptionsReported {
 		return
