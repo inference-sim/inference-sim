@@ -31,3 +31,8 @@ engines/vllm/core/rulepack/pack/kvcache_test.go	name := c.layers + ".v0_33.block
 engines/vllm/kerneltests/_inpackage/caches_test.go	8x H200 under vLLM v0.31.0 (our calibration runs	measurement provenance: the golden is the engine log of a calibration run on v0.31.0; a comparison with recorded runs, not the modelled release
 engines/vllm/kerneltests/_inpackage/caches_test.go	sizing table under vLLM v0.31.0	measurement provenance: the calibration runs' sizing table was logged on v0.31.0
 engines/vllm/kerneltests/_inpackage/caches_test.go	whose pool sizing this checks against v0.31.0's	a comparison: the InferenceX nightly's logged pool is checked against the v0.31.0 sizing it was recorded beside
+substrate/kernel/new.go	fp8_block, v0.30.0/0.31.0), at the FP8 peak	measurement provenance: the AISimulate fp8_block GEMM sweep was taken under those vLLM releases
+substrate/kernel/new.go	// COVERAGE LIMIT: on DeepSeek-V4.1-Flash with expert parallelism, vLLM v0.31.0's	a comparison: the calibration runs' Model loading took figure was logged under v0.31.0
+substrate/kernel/new.go	The parameter and buffer paths read at v0.31.0 --	a comparison: the paths read to explain the v0.31.0 calibration figure; the gap stays a recorded coverage limit
+substrate/kernel/gemm_compose_test.go	AISimulate systems/data/h100_sxm/gemm/vllm/0.31.0	measurement provenance: the AISimulate data directory names the release the sweep ran under
+substrate/kernel/glm53_attention_rest_test.go	blis-vllm (e7855679, vLLM v0.32.0's rules)	fixture provenance: the plan the table measurement was taken with, lowered at v0.32.0
