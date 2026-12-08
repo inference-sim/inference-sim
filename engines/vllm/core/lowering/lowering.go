@@ -766,6 +766,7 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 		return nil, err
 	}
 	p.Layers = append(p.Layers, tl...)
+	ncclNotes(eng, lay, note)
 
 	// Speculative decoding.
 	if spec > 0 {

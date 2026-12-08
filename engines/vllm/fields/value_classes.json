@@ -220,6 +220,144 @@
     "name": "MC_WORKERS_PER_CTX"
    }
   },
+  "NCCL_CUMEM_ENABLE": {
+   "value_classes": {
+    "type": "enumerated",
+    "values": [
+     "1"
+    ],
+    "covered": [
+     "1"
+    ]
+   },
+   "basis": {
+    "kind": "enumerated",
+    "classes": [
+     {
+      "values": [
+       "1"
+      ],
+      "uncompared": true,
+      "compared_at": [],
+      "covered_by": [
+       "core/vllm/nccl_env_test.go"
+      ]
+     }
+    ],
+    "enumeration": [
+     "1"
+    ],
+    "relations": [],
+    "sites": [],
+    "stated": [
+     {
+      "value": "1",
+      "trace": "core/vllm/nccl_env_test.go",
+      "reviewed": true
+     }
+    ],
+    "name": "NCCL_CUMEM_ENABLE"
+   }
+  },
+  "NCCL_MNNVL_ENABLE": {
+   "value_classes": {
+    "type": "enumerated",
+    "values": [
+     "1",
+     "2"
+    ],
+    "covered": [
+     "1",
+     "2"
+    ]
+   },
+   "basis": {
+    "kind": "enumerated",
+    "classes": [
+     {
+      "values": [
+       "1",
+       "2"
+      ],
+      "uncompared": true,
+      "compared_at": [],
+      "covered_by": [
+       "core/lowering/nccl_test.go"
+      ]
+     }
+    ],
+    "enumeration": [
+     "1",
+     "2"
+    ],
+    "relations": [],
+    "sites": [],
+    "stated": [
+     {
+      "value": "1",
+      "trace": "core/lowering/nccl_test.go",
+      "reviewed": true
+     },
+     {
+      "value": "2",
+      "trace": "core/lowering/nccl_test.go",
+      "reviewed": true
+     }
+    ],
+    "name": "NCCL_MNNVL_ENABLE"
+   }
+  },
+  "NCCL_NVLS_ENABLE": {
+   "value_classes": {
+    "type": "enumerated",
+    "values": [
+     "0",
+     "1",
+     "2"
+    ],
+    "covered": [
+     "0",
+     "2"
+    ]
+   },
+   "basis": {
+    "kind": "enumerated",
+    "classes": [
+     {
+      "values": [
+       "0",
+       "1",
+       "2"
+      ],
+      "uncompared": true,
+      "compared_at": [],
+      "covered_by": [
+       "core/lowering/nccl_test.go"
+      ]
+     }
+    ],
+    "enumeration": [
+     "0",
+     "1",
+     "2"
+    ],
+    "relations": [],
+    "sites": [],
+    "stated": [
+     {
+      "value": "0",
+      "trace": "core/lowering/nccl_test.go",
+      "reviewed": true
+     },
+     {
+      "value": "2",
+      "trace": "core/lowering/nccl_test.go",
+      "reviewed": true
+     }
+    ],
+    "name": "NCCL_NVLS_ENABLE"
+   }
+  },
   "PYTHONHASHSEED": {
    "value_classes": {
     "type": "enumerated",

@@ -619,5 +619,58 @@
     "why": "the lowering tests accept FLASH_ATTN for the DSpark drafter on GB200, the recipe's value, and refuse a backend vLLM's priority list does not put first"
    }
   ]
+ },
+ "NCCL_NVLS_ENABLE": {
+  "kind": "enumerated",
+  "values": [
+   "0",
+   "1",
+   "2"
+  ],
+  "why": "vLLM sets the variable for NCCL and compares no stated value, so the classes are NCCL's three documented values",
+  "stated": [
+   {
+    "trace": "core/lowering/nccl_test.go",
+    "values": [
+     "0",
+     "2"
+    ],
+    "why": "the lowering test states 0, the GB200 recipe's, and finds the transfer from NCCL's default-settings sweep stated for the collectives on NCCL, and 2, the default, which states nothing; core/vllm/nccl_env_test.go takes 0, 1 and 2 and refuses another value"
+   }
+  ]
+ },
+ "NCCL_MNNVL_ENABLE": {
+  "kind": "enumerated",
+  "values": [
+   "1",
+   "2"
+  ],
+  "why": "vLLM does not read the variable; the classes are the two values the engine takes (0 is refused: it takes a cross-tray communicator off NVLink)",
+  "stated": [
+   {
+    "trace": "core/lowering/nccl_test.go",
+    "values": [
+     "1",
+     "2"
+    ],
+    "why": "the lowering test states 1, the GB200 recipe's, and finds the single-tray tensor-parallel group's transfer stated, and 2, the default, which states nothing"
+   }
+  ]
+ },
+ "NCCL_CUMEM_ENABLE": {
+  "kind": "enumerated",
+  "values": [
+   "1"
+  ],
+  "why": "1 restates NCCL's own choice since 2.19 (cuMem wherever supported); 0 is refused, as multi-node NVLink needs cuMem",
+  "stated": [
+   {
+    "trace": "core/vllm/nccl_env_test.go",
+    "values": [
+     "1"
+    ],
+    "why": "the engine test takes 1, the GB200 recipe's, which prices as unset, and refuses 0"
+   }
+  ]
  }
 }

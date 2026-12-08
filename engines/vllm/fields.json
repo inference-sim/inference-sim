@@ -1060,9 +1060,20 @@
     {
       "name": "NCCL_CUMEM_ENABLE",
       "source": "env",
-      "status": "not_modelled",
+      "status": "modelled",
       "evidence": {
-        "issue": "inference-sim/inference-sim#2809"
+        "traces": [
+          "core/vllm/nccl_env_test.go"
+        ]
+      },
+      "value_classes": {
+        "type": "enumerated",
+        "values": [
+          "1"
+        ],
+        "covered": [
+          "1"
+        ]
       },
       "estimation": {
         "rule": "leave_unset",
@@ -1167,9 +1178,23 @@
     {
       "name": "NCCL_MNNVL_ENABLE",
       "source": "env",
-      "status": "not_modelled",
+      "status": "modelled",
       "evidence": {
-        "issue": "inference-sim/inference-sim#2809"
+        "traces": [
+          "core/lowering/nccl_test.go",
+          "core/vllm/nccl_env_test.go"
+        ]
+      },
+      "value_classes": {
+        "type": "enumerated",
+        "values": [
+          "1",
+          "2"
+        ],
+        "covered": [
+          "1",
+          "2"
+        ]
       },
       "estimation": {
         "rule": "leave_unset",
@@ -1216,9 +1241,24 @@
     {
       "name": "NCCL_NVLS_ENABLE",
       "source": "env",
-      "status": "not_modelled",
+      "status": "modelled",
       "evidence": {
-        "issue": "inference-sim/inference-sim#2809"
+        "traces": [
+          "core/lowering/nccl_test.go",
+          "core/vllm/nccl_env_test.go"
+        ]
+      },
+      "value_classes": {
+        "type": "enumerated",
+        "values": [
+          "0",
+          "1",
+          "2"
+        ],
+        "covered": [
+          "0",
+          "2"
+        ]
       },
       "estimation": {
         "rule": "leave_unset",

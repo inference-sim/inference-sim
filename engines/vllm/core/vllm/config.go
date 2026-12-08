@@ -9,6 +9,7 @@ package vllm
 import (
 	"bytes"
 	"fmt"
+	"maps"
 	"slices"
 	"sort"
 	"strings"
@@ -738,6 +739,9 @@ func refuseUnmodelled(e engineconfig.Engine) error {
 			"change step time are the latency kernel's to price (https://github.com/inference-sim/inference-sim/issues/2627)",
 			strings.Join(keys, ", "), strings.Join(readEnv, ", "))
 	}
+	if err := checkNCCLEnv(e.Env); err != nil {
+		return err
+	}
 	if v, ok := e.Env["CUDA_LAUNCH_BLOCKING"]; ok && v != "0" && v != "1" {
 		// The CUDA runtime reads the variable as 0 (asynchronous launches) or 1 (each launch
 		// waits for its work); another value is not a mode this engine prices.
@@ -927,11 +931,38 @@ func checkAllocatorWithConnector(c Config) error {
 var inertEnv = []string{"PYTHONUNBUFFERED", "HF_HUB_CACHE", "HUGGINGFACE_HUB_CACHE", "TRANSFORMERS_CACHE",
 	"VLLM_ROUTED_DOWN_PROJ_STREAM_TOKEN_THRESHOLD", "VLLM_USE_FLASHINFER_MOE_FP4"}
 
+// ncclEnv are the NCCL variables a GB200 recipe states (recipes/models/Amazon-FMR/Ergo.yaml@3b3ffc97),
+// with the values the engine takes. vLLM does not read them; NCCL does, so each is a choice of the
+// collectives the cost model prices. NCCL_CUMEM_ENABLE=1 restates NCCL's own choice since 2.19 (cuMem
+// allocations wherever the system supports them), so it prices as unset. NCCL_MNNVL_ENABLE 2 is the
+// default and 1 forces the multi-node NVLink check on single-node communicators too (src/init.cc:1074,
+// 1377 at NVIDIA/nccl v2.32.6-1 ad2d192c); NCCL_NVLS_ENABLE 1 and 2 keep NVLink SHARP and 0 turns it off.
+// The lowering states what the cost model does with 1 and 0 (core/lowering ncclNotes). 0 for cuMem or
+// multi-node NVLink takes a cross-tray communicator off NVLink, which no coefficient measures, so it is
+// refused.
+var ncclEnv = map[string][]string{
+	"NCCL_CUMEM_ENABLE": {"1"},
+	"NCCL_MNNVL_ENABLE": {"1", "2"},
+	"NCCL_NVLS_ENABLE":  {"0", "1", "2"},
+}
+
+// checkNCCLEnv refuses an NCCL variable of ncclEnv at a value the engine does not take.
+func checkNCCLEnv(env map[string]string) error {
+	for _, k := range slices.Sorted(maps.Keys(ncclEnv)) {
+		if v, ok := env[k]; ok && !slices.Contains(ncclEnv[k], v) {
+			return fmt.Errorf("vllm: env %s=%q is not modelled: the engine takes %s=%s, NCCL's own values that keep "+
+				"its collectives on the paths the registry's NCCL sweeps measure (https://github.com/inference-sim/inference-sim/issues/2809)",
+				k, v, k, strings.Join(ncclEnv[k], " or "))
+		}
+	}
+	return nil
+}
+
 // unreadEnv are env's keys this engine neither reads nor knows to be inert, sorted.
 func unreadEnv(env map[string]string) []string {
 	var out []string
 	for k := range env {
-		if !slices.Contains(readEnv, k) && !slices.Contains(inertEnv, k) {
+		if _, nccl := ncclEnv[k]; !nccl && !slices.Contains(readEnv, k) && !slices.Contains(inertEnv, k) {
 			out = append(out, k)
 		}
 	}

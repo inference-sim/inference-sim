@@ -7067,9 +7067,11 @@
     ]
    },
    "evidence": {
-    "issue": "inference-sim/inference-sim#2809"
+    "traces": [
+     "core/vllm/nccl_env_test.go"
+    ]
    },
-   "status": "not_modelled"
+   "status": "modelled"
   },
   "env:NCCL_CUMEM_HOST_ENABLE": {
    "estimation": {
@@ -7164,9 +7166,12 @@
     ]
    },
    "evidence": {
-    "issue": "inference-sim/inference-sim#2809"
+    "traces": [
+     "core/lowering/nccl_test.go",
+     "core/vllm/nccl_env_test.go"
+    ]
    },
-   "status": "not_modelled"
+   "status": "modelled"
   },
   "env:NCCL_NO_CACHE": {
    "estimation": {
@@ -7200,9 +7205,12 @@
     ]
    },
    "evidence": {
-    "issue": "inference-sim/inference-sim#2809"
+    "traces": [
+     "core/lowering/nccl_test.go",
+     "core/vllm/nccl_env_test.go"
+    ]
    },
-   "status": "not_modelled"
+   "status": "modelled"
   },
   "env:NCCL_P2P_DISABLE": {
    "estimation": {
