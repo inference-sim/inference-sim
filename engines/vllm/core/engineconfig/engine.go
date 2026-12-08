@@ -41,7 +41,7 @@ type Engine struct {
 	// CUDAGraphMode selects capture strategy, which sets the host launch term.
 	CUDAGraphMode string `yaml:"cudagraph_mode,omitempty"`
 	// EnforceEager is model_config.enforce_eager: vLLM sets compilation mode NONE and cudagraph
-	// mode NONE whatever was stated (vllm/config/vllm.py:1766-1769, :2004-2009 at 4ba787ec9959),
+	// mode NONE whatever was stated (vllm/config/vllm.py:1951-1953, 2175-2180@3b3ffc97),
 	// so no step replays a graph and none is fused by torch.compile. False is the default.
 	EnforceEager bool `yaml:"enforce_eager,omitempty"`
 	// MaxCUDAGraphCaptureSize is compilation_config.max_cudagraph_capture_size: the
@@ -64,8 +64,8 @@ type Engine struct {
 	CUDAGraphCaptureSizes []int `yaml:"cudagraph_capture_sizes,omitempty"`
 	// DecoderReplayCUDAGraphCaptureSizes is
 	// compilation_config.decoder_replay_cudagraph_capture_sizes, the decoder-replay graph sizes
-	// of a YOCO model such as DeepSeek-V4.1 (vllm/config/compilation.py:704@3b3ffc97; new in
-	// v0.32.0). Nil generates them from the sliding window.
+	// of a YOCO model such as DeepSeek-V4.1 (vllm/config/compilation.py:704@3b3ffc97). Nil
+	// generates them from the sliding window.
 	DecoderReplayCUDAGraphCaptureSizes []int `yaml:"decoder_replay_cudagraph_capture_sizes,omitempty"`
 	// CustomOps is compilation_config.custom_ops: which ops run as custom kernels rather than
 	// compiled ones, "all", "none", or +name / -name entries
@@ -81,7 +81,8 @@ type Engine struct {
 	MLAPrefillBackend string `yaml:"mla_prefill_backend,omitempty"`
 	// IndexerKVDType is attention_config.indexer_kv_dtype, the sparse-attention indexer's key
 	// cache dtype: "auto" (or empty) picks the model's default, bf16 for MiniMax M3 and fp8 for
-	// DeepSeek's sparse indexer (vllm/config/attention.py:88-92, :163-167@5df63a72). It is
+	// DeepSeek's sparse indexer (vllm/config/attention.py:108-114, 281-287@3b3ffc97; its mxfp4
+	// default for DeepSeek-V4 on ROCm CDNA4 is not modelled). It is
 	// independent of cache_dtype.
 	IndexerKVDType string `yaml:"indexer_kv_dtype,omitempty"`
 	// LinearBackend is kernel_config.linear_backend, the GEMM backend of linear layers
@@ -132,14 +133,15 @@ type Engine struct {
 	// sliding-window cache out of prefix caching and recomputes a hit's last sliding window;
 	// false lets the window cache take part in prefix caching (retained window tails).
 	//
-	// Tri-state: nil is the engine's resolution. vLLM v0.31.0 defaults it to true
-	// (vllm/config/cache.py:242) and keeps it only under the V2 model runner, without
-	// prefill context parallelism and not on ROCm (models/deepseek_v41/attention.py:519-546).
+	// Tri-state: nil is the engine's resolution. vLLM defaults it to true
+	// (vllm/config/cache.py:376@3b3ffc97) and turns it off under prefill context parallelism
+	// without prefix caching, and on ROCm outside CDNA 3 and 4
+	// (models/deepseek_v41/attention.py:632-653@3b3ffc97).
 	// Only DeepSeek-V4.1 reads it.
 	SWABoundedReplay *bool `yaml:"swa_bounded_replay,omitempty"`
 
 	// EnableScaleOut is the frontend's --enable-scale-out (FrontendArgs.enable_scale_out,
-	// vllm/entrypoints/common/cli_args.py:216). It does not change a step. It decides whether the
+	// vllm/entrypoints/common/cli_args.py:218@3b3ffc97). It does not change a step. It decides whether the
 	// model server answers the router's render, derender and token-in/token-out endpoints:
 	// without it (the default, false) every one returns HTTP 403 PermissionDeniedError
 	// (vllm/entrypoints/scale_out/factories.py register_scale_out_api_routers), so a router that
@@ -199,9 +201,9 @@ type Engine struct {
 	// PrefillScheduleInterval admits new prefills only once every N engine steps: aligned
 	// across the ranks of a data-parallel group (vllm/config/scheduler.py:244@3b3ffc97; applied by
 	// _should_throttle_prefills, vllm/v1/engine/core.py:2875-2882@3b3ffc97), and on an engine
-	// without data parallelism held by the Scheduler until N executed steps have passed since the
-	// last step that carried prefill, unless the last release step could not drain the waiting
-	// queue (vllm/v1/core/sched/scheduler.py:395-425, 770-790, 1612-1629@4ba787ec). Zero means
+	// without data parallelism deferred on every step whose executed-step count is not a multiple
+	// of N (EngineCore._should_throttle_prefills, vllm/v1/engine/core.py:705-709@3b3ffc97), unless
+	// the Scheduler is saturated (vllm/v1/core/sched/scheduler.py:806@3b3ffc97). Zero means
 	// unset, which is the engine default of 1: no throttling. Not negative.
 	PrefillScheduleInterval int `yaml:"prefill_schedule_interval,omitempty"`
 	// StreamInterval is how many tokens the API server buffers before streaming them to the
@@ -244,7 +246,7 @@ type Engine struct {
 	KVEvents *KVEvents `yaml:"kv_events,omitempty"`
 	// MaxLoRAs is the most distinct LoRA adapters one batch may hold; a request whose adapter
 	// does not fit is skipped that step (vllm/config/lora.py:42@3b3ffc97;
-	// vllm/v1/core/sched/scheduler.py:890-897, 941-952@5df63a72). Zero means unset, the engine default
+	// vllm/v1/core/sched/scheduler.py:1090-1098, 1174-1185@3b3ffc97). Zero means unset, the engine default
 	// of 1.
 	MaxLoRAs int `yaml:"max_loras,omitempty"`
 	// MaxCPULoRAs is how many LoRA adapters are kept loaded in CPU memory, an LRU set
@@ -337,9 +339,10 @@ type Engine struct {
 	// token by token, block_size block by block.
 	//
 	// Zero means unstated, which is not the same request as 1 even though 1 is the
-	// default. With a KV connector configured the engine pins the size to the block
-	// size, and when it does depends on the release: v0.29.0 pins it under any KV
-	// connector, stated or not; v0.31.0 only under NIXL, and only when unstated. So the
+	// default. At the pin the engine core sets it to the local block size only on a NIXL or
+	// MoRIIO KV-transfer instance with decode context parallelism above 1, and only when it
+	// is unstated (adjust_dcp_kv_cache_interleave_size, vllm/config/vllm.py:3777-3840, and
+	// _allow_auto_resolve_cp_interleave_size, vllm/engine/arg_utils.py:2678-2680@3b3ffc97). So the
 	// size that runs is the resolver's to report, and stating 1 is a different request
 	// from stating nothing. The deprecated dcp_kv_cache_interleave_size it replaced is
 	// deliberately not carried.
@@ -381,7 +384,7 @@ type EPLB struct {
 }
 
 // KVEvents is vLLM's --kv-events-config: whether the engine publishes the changes to the
-// set of KV blocks its prefix cache can serve, and where (vllm/config/kv_events.py:11-47@5df63a72).
+// set of KV blocks its prefix cache can serve, and where (vllm/config/kv_events.py:11-80@3b3ffc97).
 // The router's precise prefix-cache scorer consumes the stream.
 type KVEvents struct {
 	EnableKVCacheEvents bool `yaml:"enable_kv_cache_events"`
@@ -439,8 +442,8 @@ var (
 	rejectionSampleMethods = map[string]bool{"standard": true, "synthetic": true, "block": true}
 )
 
-// EngramConfig mirrors the cost-bearing keys of vLLM's --engram-config (v0.31.0
-// vllm/config/engram.py). Each is a tri-state request: nil takes the engine default.
+// EngramConfig mirrors the cost-bearing keys of vLLM's --engram-config
+// (vllm/config/engram.py:44-110@3b3ffc97). Each is a tri-state request: nil takes the engine default.
 //
 // Together they decide where each table lives and how many ranks split it. A table is
 // always split by hash head across the tensor-parallel ranks. When the node's
@@ -449,8 +452,12 @@ var (
 // all-gathered over them (vllm/models/deepseek_v41/nvidia/engram.py _get_shard_info).
 // When they share one, each replica keeps the TP split and the node holds one copy.
 //
-// embedding_across_dp is not carried: in v0.31.0 it sizes a process group that
-// DeepSeek-V4.1's Engram path does not use.
+// embedding_across_dp is not carried, so its default, false, is what runs
+// (vllm/config/engram.py:56@3b3ffc97). At the pin it does reach DeepSeek-V4.1: with the tables
+// on the GPU at TP 1 it widens the Engram DP group to every DP rank
+// (vllm/distributed/parallel_state.py:2278-2285 and
+// vllm/models/deepseek_v41/common/engram.py:1065-1073@3b3ffc97), a placement a deployment
+// cannot state here.
 type EngramConfig struct {
 	// CPUOffload keeps the tables in pinned host memory, read over the host link through
 	// UVA. Nil is the default, true. False allocates them in HBM, split the same way.
@@ -471,9 +478,9 @@ type EngramConfig struct {
 // Frontend is the API server process a pool serves through, which renders the chat
 // template and tokenizes every prompt before the request reaches the engine core. vLLM
 // selects it with an environment variable, not a flag: VLLM_USE_RUST_FRONTEND defaults to
-// 0 (v0.31.0 vllm/envs.py:169, 1441-1443; the same at v0.29.0), and only when it is set
+// 0 (vllm/envs.py:187, 1591-1592@3b3ffc97), and only when it is set
 // does `vllm serve` launch the vllm-rs binary instead of the Python API server
-// (vllm/entrypoints/cli/serve.py:64-66). The two tokenize the same prompt at very
+// (vllm/entrypoints/cli/serve.py:67@3b3ffc97). The two tokenize the same prompt at very
 // different rates -- the Rust frontend loads its tokenizer through fastokens -- so the
 // per-prompt-token admission time a request waits before it is scheduled depends on it.
 //

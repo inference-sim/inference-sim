@@ -67,8 +67,8 @@ func validateEngine(p *validate.Problems, at string, e Engine) {
 			"must lie in [0, 1] (0 means unset), got %v", e.GPUMemoryUtilization)
 	}
 	// The engine asserts the capture maximum is at least 1 once it is capped at
-	// max_num_batched_tokens, and that a stated size list is non-empty (v0.31.0
-	// vllm/config/vllm.py _set_cudagraph_sizes). A size below 1 captures no step.
+	// max_num_batched_tokens, and that a stated size list is non-empty (_set_cudagraph_sizes,
+	// vllm/config/vllm.py:2715-2725@3b3ffc97). A size below 1 captures no step.
 	if m := e.MaxCUDAGraphCaptureSize; m != nil && *m < 1 {
 		p.Field(at+".engine.max_cudagraph_capture_size", "must be at least 1, got %d; omit it for the release default", *m)
 	}
@@ -134,12 +134,13 @@ func validateEngine(p *validate.Problems, at string, e Engine) {
 }
 
 // validateSchedulerKnobs checks the scheduler, cache, LoRA and pass-through knobs against the
-// bounds vLLM v0.32.0's own config types declare, so a value the engine would refuse at
+// bounds vLLM's own config types declare at the pin, so a value the engine would refuse at
 // launch is refused here. A zero integer means unset and takes the engine's default.
 func validateSchedulerKnobs(p *validate.Problems, at string, e Engine) {
 	for field, v := range map[string]int{
-		// Field(ge=1) in vllm/config/scheduler.py:55, 69, 203, 216 and vllm/config/lora.py:36;
-		// gt=0 in vllm/config/cache.py:203. Zero is unset here.
+		// Field(ge=1) in vllm/config/scheduler.py:54, 68, 244, 313@3b3ffc97, vllm/config/parallel.py:281@3b3ffc97
+		// and vllm/config/lora.py:42@3b3ffc97; gt=0 in vllm/config/cache.py:204@3b3ffc97; max_cpu_loras below
+		// max_loras is refused below. Zero is unset here.
 		"max_num_scheduled_tokens":  e.MaxNumScheduledTokens,
 		"max_num_active_seqs":       e.MaxNumActiveSeqs,
 		"prefill_schedule_interval": e.PrefillScheduleInterval,
