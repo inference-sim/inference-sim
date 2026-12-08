@@ -129,6 +129,8 @@ const (
 	// FormulaMFU is the model FLOPs the engine ran over the most it could have run in the window
 	// at the GPUs' datasheet dense peak.
 	FormulaMFU Formula = "mfu"
+	// FormulaDecodeStep is the length of an engine step that ran decode tokens only.
+	FormulaDecodeStep Formula = "decode_step"
 )
 
 // Statistic summarises a population.
@@ -529,6 +531,9 @@ func build() map[string]Definition {
 		"The part of busy_share charged to decode: each step's time is split by the step's scheduled tokens (see prefill_busy_share). prefill_busy_share and decode_busy_share add up to busy_share.")
 	busy("mfu", FormulaMFU,
 		"Estimated model-FLOPs utilization: the model FLOPs of the steps run in the measured window (each step clipped to it, FLOPs in proportion), counted from the model graph as the kernel prices it (dense and expert GEMMs per token, the head over the sampling rows, attention over the keys each query reads; the elementwise work, recurrent mixers, sparse index scoring and drafter passes are not counted), over the window's length times the scope's GPUs times one GPU's datasheet dense peak at the format the linear layers run in. A model that is mostly recurrent therefore reads low.")
+	add(Definition{ID: "decode_step_mean_ms", Formula: FormulaDecodeStep, Statistic: StatMean, Population: PopulationRanSteps,
+		Window: WindowMeasured, Unit: UnitMs, Unfinished: UnfinishedNotApplicable,
+		Description: "Mean length of the engine steps that start inside the measured window and ran decode tokens only (no request still computing its prompt; speculative drafts count as decode), at a pool or the cluster over every instance's such steps. Unlike step_interval_mean_ms, the gap between a request's tokens, it leaves out the steps prefill chunks ride in, so a fit that targets TPOT can read the decode step alone. Absent when no such step ran."})
 	add(Definition{ID: "interactivity_mean", Formula: FormulaUserTPS, Statistic: StatMean,
 		Population: PopulationRequestsTwoTokens, Window: WindowMeasured, Unit: UnitTokensPerSUser,
 		Unfinished: UnfinishedExcluded, Follows: aiperfTPS,

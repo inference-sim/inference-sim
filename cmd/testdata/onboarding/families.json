@@ -1,0 +1,9 @@
+{
+ "description": "Each fixture is a synthetic member of a family the catalog holds: the family member's config.json, shrunk (hidden size, layers, heads, experts, vocabulary), with model.yaml and the deriver's graph.yaml beside it. It is all a catalog-only onboarding pull request adds (design §12.1, T-M1). family names the catalog member it was written from.",
+ "fixtures": {
+  "tiny-llama": {"family": "llama-3.1-8b-instruct", "kind": "dense, grouped-query attention"},
+  "tiny-qwen3-moe": {"family": "qwen3-30b-a3b", "kind": "routed mixture of experts"},
+  "tiny-deepseek-v3": {"family": "deepseek-v3", "kind": "multi-head latent attention, block-FP8 mixture of experts"},
+  "tiny-qwen3.5-hybrid": {"family": "qwen3.5-397b-a17b", "kind": "gated-delta-rule layers beside full attention, mixture of experts"}
+ }
+}

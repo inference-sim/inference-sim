@@ -1,1 +1,0 @@
-scenario "sglang-dsv41-flash-b200.yaml": sglang-dsv41-flash-b200.yaml: pool 0: architecture DeepseekV41ForCausalLM is not lowered (inference-sim/inference-sim#2344)

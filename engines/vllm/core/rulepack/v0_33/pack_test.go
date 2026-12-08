@@ -109,6 +109,7 @@ func TestPackRuleSet(t *testing.T) {
 		"eviction-policy-known",
 		"expert-divisibility-under-eplb",
 		"expert-imbalance-without-eplb",
+		"expert-parallelism-needs-experts",
 		"flashinfer-mega-deep-gemm-model",
 		"long-prefill-threshold-within-max-model-len",
 		"mamba-cache-mode-matches-model",
@@ -121,6 +122,7 @@ func TestPackRuleSet(t *testing.T) {
 		"qwen4-exp-qsa-backend",
 		"sequence-parallel-moe-implied",
 		"speculative-method-known",
+		"tp-divides-attention-heads",
 	}
 	got := Pack().Names()
 	if len(got) != len(want) {

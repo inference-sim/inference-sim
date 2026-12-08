@@ -111,6 +111,16 @@ func TestVersionsFromBuildInfo(t *testing.T) {
 		t.Errorf("a stamped revision must win over an injected one, got %q", s.BLIS)
 	}
 	buildRevision = ""
+	// A package build (go build .) since Go 1.24 stamps a pseudo-version that already names the
+	// revision and the dirty tree; the revision is not appended a second time.
+	pseudo := &debug.BuildInfo{
+		Main: debug.Module{Version: "v0.22.1-0.20261205165447-2b7d315c717b+dirty"},
+		Settings: []debug.BuildSetting{{Key: "vcs.revision", Value: "2b7d315c717bbbedf73f2bab0679231773878539"},
+			{Key: "vcs.modified", Value: "true"}},
+	}
+	if p := versionsFrom(pseudo); p.BLIS != "v0.22.1-0.20261205165447-2b7d315c717b+dirty" {
+		t.Errorf("a pseudo-version naming its revision: got %q, want it unchanged", p.BLIS)
+	}
 	if none := versionsFrom(nil); none.BLIS != "unknown" || none.Kernel != "unknown" || none.Schemas != "unknown" {
 		t.Errorf("versionsFrom(nil) = %+v, want every pin unknown", *none)
 	}

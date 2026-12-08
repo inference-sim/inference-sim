@@ -1,0 +1,29 @@
+name: contracts-nightly
+
+# The behavioural contract tests that enumerate the catalog (cmd/contract_*_test.go and the cluster
+# matrix) run a stratified subset on every pull request, to keep CI time reasonable. Every night this
+# runs them over every recorded cell (BLIS_MATRIX_FULL=1), so a drift outside the subset is seen within
+# a day. It never rewrites a recorded file.
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  contracts-full:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Setup Go
+        uses: ./.github/actions/go-toolchain
+      - name: Every contract over every recorded cell
+        env:
+          BLIS_MATRIX_FULL: "1"
+          GOFLAGS: -modcacherw -p=2
+        run: go test ./cmd -run 'TestContract_|TestClusterMatrix_EveryCellSimulatesOrIsRefusedWithItsReason' -count=1 -timeout 280m

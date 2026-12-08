@@ -110,8 +110,8 @@ func (c *Core) schedule() Batch {
 	out := c.Sched.ScheduleThrottled(throttle)
 	b := Batch{ID: c.nextID, Out: out}
 	c.nextID++
-	for _, id := range out.Order {
-		if r := c.Sched.Request(id); r != nil && !r.IsPrefillChunk {
+	for i, id := range out.Order {
+		if r := out.Reqs[i]; r != nil && !r.IsPrefillChunk {
 			b.Samples = append(b.Samples, id)
 		}
 	}
@@ -131,8 +131,24 @@ type TransferGPU interface {
 // 847-850, 886-894@0fda86a3).
 func (c *Core) Abort(ids []string) { c.aborts = append(c.aborts, ids...) }
 
+// OrderedGPU is a GPU that reports a batch's sampled tokens as a slice aligned with the batch's
+// Out.Order (nil for a request that sampled none), which saves the map Output builds for every
+// step. ok is false when the worker has only Output's map.
+type OrderedGPU interface {
+	GPU
+	OutputOrdered(b Batch) (toks [][]int64, ok bool)
+}
+
 func (c *Core) process(b Batch) []sched.Finished {
-	toks := c.GPU.Output(b)
+	var toks map[string][]int64
+	var ordered [][]int64
+	useOrdered := false
+	if og, ok := c.GPU.(OrderedGPU); ok {
+		ordered, useOrdered = og.OutputOrdered(b)
+	}
+	if !useOrdered {
+		toks = c.GPU.Output(b)
+	}
 	var o sched.TransferOutcome
 	if tg, ok := c.GPU.(TransferGPU); ok {
 		o = tg.Transfers(b)
@@ -140,6 +156,9 @@ func (c *Core) process(b Batch) []sched.Finished {
 	if len(c.aborts) > 0 {
 		c.Sched.Abort(c.aborts)
 		c.aborts = nil
+	}
+	if useOrdered {
+		return c.Sched.UpdateOrdered(b.Out, ordered, o)
 	}
 	return c.Sched.UpdateWith(b.Out, toks, o)
 }

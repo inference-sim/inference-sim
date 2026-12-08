@@ -207,9 +207,9 @@ type trace struct {
 	} `json:"kv_pool"`
 }
 
-// run drives the scenario through the Go scheduler exactly as oracle/run_scheduler.py drives
-// vLLM's: arrivals by step, schedule(), the same GPU mock, update_from_output().
-func run(t *testing.T, sc scenario) trace {
+// scenarioConfig is the scheduler configuration a scenario states, as oracle/run_scheduler.py
+// builds vLLM's.
+func scenarioConfig(t *testing.T, sc scenario) Config {
 	t.Helper()
 	c := sc.Config
 	var spec Spec
@@ -217,7 +217,7 @@ func run(t *testing.T, sc scenario) trace {
 		spec = ResolveSpec(SpecOptions{Method: c.Speculative.Method, NumTokens: c.Speculative.NumTokens,
 			ParallelDrafting: c.Speculative.ParallelDrafting, NextnPredictLayers: draftNextnLayers(t, c.Speculative.Draft)})
 	}
-	s, err := newOrRefusePartialHashHits(t, c.CacheConfig.PrefixMatchUnit, Config{
+	return Config{
 		PrefixMatchUnit:   c.CacheConfig.PrefixMatchUnit,
 		RetentionInterval: retentionInterval(t, c.KVLayers, c.CacheConfig.PrefixCacheRetentionInterval),
 		MaxNumSeqs:        c.MaxNumSeqs, MaxNumBatchedTokens: c.MaxNumBatchedTokens, BlockSize: c.BlockSize,
@@ -229,7 +229,15 @@ func run(t *testing.T, sc scenario) trace {
 		LocalPrefillInterval: c.SchedulerConfig.PrefillScheduleInterval,
 		KVGroups: kvGroups(t, c.KVGroups, c.KVLayers, kv.GroupOptions{DisableHybrid: c.DisableHybridKVCacheManager,
 			TagDraftGroups: c.Speculative != nil && trailingDrafter(c.Speculative.Method), BlockSize: c.BlockSize}),
-	})
+	}
+}
+
+// run drives the scenario through the Go scheduler exactly as oracle/run_scheduler.py drives
+// vLLM's: arrivals by step, schedule(), the same GPU mock, update_from_output().
+func run(t *testing.T, sc scenario) trace {
+	t.Helper()
+	c := sc.Config
+	s, err := newOrRefusePartialHashHits(t, c.CacheConfig.PrefixMatchUnit, scenarioConfig(t, sc))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -319,6 +319,7 @@ func (s *Scheduler) freeRequest(r *Request, delayFree bool) {
 	s.setFetchStage(r, fetchNone)
 	s.finishedPending++
 	s.noteFinished(r)
+	s.reuse.remember(r)
 	if s.connector != nil && s.connectorFinished(r) {
 		delayFree = true
 	}
@@ -353,6 +354,7 @@ func (s *Scheduler) connectorFinished(r *Request) bool {
 // freeBlocks is _free_blocks (scheduler.py:2745-2748).
 func (s *Scheduler) freeBlocks(r *Request) {
 	s.freeRequestBlocks(r)
+	r.gone = true
 	delete(s.requests, r.ID)
 }
 
