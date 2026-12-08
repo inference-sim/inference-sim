@@ -19,6 +19,9 @@ on:
       runner:
         type: string
         default: ""
+    secrets:
+      HF_TOKEN:
+        required: false
   workflow_dispatch:
 
 permissions:
@@ -38,6 +41,8 @@ jobs:
   oracle-scenarios:
     runs-on: ${{ inputs.runner || 'ubuntu-latest' }}
     timeout-minutes: 45
+    env:
+      HF_TOKEN: ${{ secrets.HF_TOKEN }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:

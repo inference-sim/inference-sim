@@ -186,7 +186,7 @@ jobs:
         run: go build -v ./...
 
   test:
-    needs: changes
+    needs: [changes, gate]
     # Spelled out as GitHub derives a matrix job's name, because the names are main's required
     # checks: an entry whose packages moved keeps its old name (name_packages), byte for byte.
     name: test (${{ matrix.name }}, ${{ matrix.name_packages || matrix.packages }}, ${{ matrix.timeout }})
@@ -233,10 +233,13 @@ jobs:
             flag: root
           # The CI shell scripts are driven by a test-only package. The matrix lists
           # packages explicitly rather than ./..., so this entry is what makes them run.
+          # timeout in the job name stays 5m to keep the required check name stable;
+          # test_timeout is the real go test timeout, sized for 1.8x slower runs under load (#2905).
           - name: "scripts"
             packages: "./scripts ./scripts/kernel/equalityprobe"
             name_packages: "./scripts"
             timeout: "5m"
+            test_timeout: "10m"
             flag: scripts
           # The byte gate (design SIM-4, X13): a fixed set of runs whose standard output must not
           # change in a refactor, compared byte for byte (outside the Result's runtime member)
@@ -310,9 +313,11 @@ jobs:
         id: gate
         env:
           CHANGES: ${{ needs.changes.result }}
+          GATE: ${{ needs.gate.result }}
           ON: ${{ needs.changes.outputs[matrix.flag] }}
         run: |
           test "$CHANGES" = success || { echo "the change filter: $CHANGES"; exit 1; }
+          if [ "$GATE" != "success" ] && [ "$GATE" != "skipped" ]; then echo "gate $GATE, skipping heavy work"; echo "run=false" >> "$GITHUB_OUTPUT"; exit 0; fi
           echo "run=$ON" >> "$GITHUB_OUTPUT"
 
       - name: Checkout code
@@ -404,7 +409,7 @@ jobs:
           if [ -z "$EXCLUDE" ]; then pkgs="$(go list $PACKAGES)"; else pkgs="$(go list $PACKAGES | grep -vxF -f <(go list $EXCLUDE))"; fi
           test -n "$pkgs"
           # shellcheck disable=SC2086
-          go test -v -timeout ${{ matrix.timeout }} $pkgs
+          go test -v -timeout ${{ matrix.test_timeout || matrix.timeout }} $pkgs
 
   # The packages that dominate the wall clock are split by test name into parallel shards
   # (scripts/ci-shard.sh): a test belongs to the shard cksum(name) mod N picks, so the shards
@@ -420,7 +425,7 @@ jobs:
   # alone, its five slowest tests fell in shard 3/4, which ran 7.8 to 10.3 min while the others
   # ran 4 to 7 (#2793). A large entry runs on the self-hosted scale set, as in the test job.
   test-shards:
-    needs: changes
+    needs: [changes, gate]
     name: test (${{ matrix.name }}, ${{ matrix.packages }}, ${{ matrix.timeout }})
     if: ${{ !cancelled() }}
     runs-on: ${{ (matrix.large && needs.changes.outputs.runner-large) || needs.changes.outputs.runner-small || 'ubuntu-latest' }}
@@ -446,9 +451,11 @@ jobs:
         id: gate
         env:
           CHANGES: ${{ needs.changes.result }}
+          GATE: ${{ needs.gate.result }}
           ON: ${{ needs.changes.outputs[matrix.flag] }}
         run: |
           test "$CHANGES" = success || { echo "the change filter: $CHANGES"; exit 1; }
+          if [ "$GATE" != "success" ] && [ "$GATE" != "skipped" ]; then echo "gate $GATE, skipping heavy work"; echo "run=false" >> "$GITHUB_OUTPUT"; exit 0; fi
           echo "run=$ON" >> "$GITHUB_OUTPUT"
 
       - name: Checkout code
@@ -526,7 +533,7 @@ jobs:
           if-no-files-found: ignore
 
   test-llmd-shards:
-    needs: changes
+    needs: [changes, gate]
     name: test (${{ matrix.name }}, ${{ matrix.packages }}, ${{ matrix.timeout }})
     if: ${{ !cancelled() }}
     runs-on: ${{ needs.changes.outputs.runner-small || 'ubuntu-latest' }}
@@ -544,9 +551,11 @@ jobs:
         id: gate
         env:
           CHANGES: ${{ needs.changes.result }}
+          GATE: ${{ needs.gate.result }}
           ON: ${{ needs.changes.outputs[matrix.flag] }}
         run: |
           test "$CHANGES" = success || { echo "the change filter: $CHANGES"; exit 1; }
+          if [ "$GATE" != "success" ] && [ "$GATE" != "skipped" ]; then echo "gate $GATE, skipping heavy work"; echo "run=false" >> "$GITHUB_OUTPUT"; exit 0; fi
           echo "run=$ON" >> "$GITHUB_OUTPUT"
 
       - name: Checkout code
@@ -598,113 +607,125 @@ jobs:
   # was cancelled, or ran a test set that is not the whole package, and when the change filter
   # itself failed. A skipped shard (group off) is a success.
   test-workload-cmd:
-    needs: [changes, test-shards]
+    needs: [changes, gate, test-shards]
     name: "test (workload & cmd, ./sim/workload ./cmd, 10m)"
     if: ${{ !cancelled() }}
     runs-on: ${{ needs.changes.outputs.runner-small || 'ubuntu-latest' }}
     timeout-minutes: 10
     steps:
       - name: Shards passed
+        id: shards-check
         env:
           CHANGES: ${{ needs.changes.result }}
+          GATE: ${{ needs.gate.result }}
           SHARDS: ${{ needs.test-shards.result }}
         run: |
           test "$CHANGES" = success || { echo "the change filter: $CHANGES"; exit 1; }
+          if [ "$GATE" != "success" ] && [ "$GATE" != "skipped" ]; then echo "gate $GATE, skipping verify"; echo "run=false" >> "$GITHUB_OUTPUT"; exit 0; fi
           case "$SHARDS" in success|skipped) ;; *) echo "test shards: $SHARDS"; exit 1 ;; esac
+          echo "run=true" >> "$GITHUB_OUTPUT"
 
       - name: Checkout code
-        if: needs.changes.outputs.workload == 'true' || needs.changes.outputs.cmd == 'true'
+        if: steps.shards-check.outputs.run == 'true' && (needs.changes.outputs.workload == 'true' || needs.changes.outputs.cmd == 'true')
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
 
       - name: Fetch the workload evidence
-        if: needs.changes.outputs.workload == 'true'
+        if: steps.shards-check.outputs.run == 'true' && needs.changes.outputs.workload == 'true'
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           pattern: evidence-workload-*
           path: gathered/workload
 
       - name: Fetch the cmd evidence
-        if: needs.changes.outputs.cmd == 'true'
+        if: steps.shards-check.outputs.run == 'true' && needs.changes.outputs.cmd == 'true'
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           pattern: evidence-cmd-*
           path: gathered/cmd
 
       - name: Every workload test ran in exactly one shard
-        if: needs.changes.outputs.workload == 'true'
+        if: steps.shards-check.outputs.run == 'true' && needs.changes.outputs.workload == 'true'
         run: scripts/ci-shard-verify.sh 2 gathered/workload
 
       - name: Every cmd test ran in exactly one shard
-        if: needs.changes.outputs.cmd == 'true'
+        if: steps.shards-check.outputs.run == 'true' && needs.changes.outputs.cmd == 'true'
         run: scripts/ci-shard-verify.sh 5 gathered/cmd
 
   # The kernel model's shards, proved to have run every test of the package once.
   test-kernelmodel:
-    needs: [changes, test-shards]
+    needs: [changes, gate, test-shards]
     name: "test (engine vllm kernelmodel, ./engines/vllm/core/kernelmodel, 15m)"
     if: ${{ !cancelled() }}
     runs-on: ${{ needs.changes.outputs.runner-small || 'ubuntu-latest' }}
     timeout-minutes: 10
     steps:
       - name: Shards passed
+        id: shards-check
         env:
           CHANGES: ${{ needs.changes.result }}
+          GATE: ${{ needs.gate.result }}
           SHARDS: ${{ needs.test-shards.result }}
         run: |
           test "$CHANGES" = success || { echo "the change filter: $CHANGES"; exit 1; }
+          if [ "$GATE" != "success" ] && [ "$GATE" != "skipped" ]; then echo "gate $GATE, skipping verify"; echo "run=false" >> "$GITHUB_OUTPUT"; exit 0; fi
           case "$SHARDS" in success|skipped) ;; *) echo "test shards: $SHARDS"; exit 1 ;; esac
+          echo "run=true" >> "$GITHUB_OUTPUT"
 
       - name: Checkout code
-        if: needs.changes.outputs.vllm == 'true'
+        if: steps.shards-check.outputs.run == 'true' && needs.changes.outputs.vllm == 'true'
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
 
       - name: Fetch the evidence
-        if: needs.changes.outputs.vllm == 'true'
+        if: steps.shards-check.outputs.run == 'true' && needs.changes.outputs.vllm == 'true'
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           pattern: evidence-kernelmodel-*
           path: gathered/kernelmodel
 
       - name: Every test of the package ran in exactly one shard
-        if: needs.changes.outputs.vllm == 'true'
+        if: steps.shards-check.outputs.run == 'true' && needs.changes.outputs.vllm == 'true'
         run: scripts/ci-shard-verify.sh 3 gathered/kernelmodel
 
   # The llm-d router's name is kept for the same reason (it is not a required check today, but
   # the delivery loop and people read the name).
   test-llmd:
-    needs: [changes, test-llmd-shards]
+    needs: [changes, gate, test-llmd-shards]
     name: "test (llm-d router, ./sim/llmd, 10m)"
     if: ${{ !cancelled() }}
     runs-on: ${{ needs.changes.outputs.runner-small || 'ubuntu-latest' }}
     timeout-minutes: 10
     steps:
       - name: Shards passed
+        id: shards-check
         env:
           CHANGES: ${{ needs.changes.result }}
+          GATE: ${{ needs.gate.result }}
           SHARDS: ${{ needs.test-llmd-shards.result }}
         run: |
           test "$CHANGES" = success || { echo "the change filter: $CHANGES"; exit 1; }
+          if [ "$GATE" != "success" ] && [ "$GATE" != "skipped" ]; then echo "gate $GATE, skipping verify"; echo "run=false" >> "$GITHUB_OUTPUT"; exit 0; fi
           case "$SHARDS" in success|skipped) ;; *) echo "test shards: $SHARDS"; exit 1 ;; esac
+          echo "run=true" >> "$GITHUB_OUTPUT"
 
       - name: Checkout code
-        if: needs.changes.outputs.llmd == 'true'
+        if: steps.shards-check.outputs.run == 'true' && needs.changes.outputs.llmd == 'true'
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
 
       - name: Fetch the evidence
-        if: needs.changes.outputs.llmd == 'true'
+        if: steps.shards-check.outputs.run == 'true' && needs.changes.outputs.llmd == 'true'
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           pattern: evidence-llmd-*
           path: gathered/llmd
 
       - name: Every test of the package ran in exactly one shard
-        if: needs.changes.outputs.llmd == 'true'
+        if: steps.shards-check.outputs.run == 'true' && needs.changes.outputs.llmd == 'true'
         run: scripts/ci-shard-verify.sh 2 gathered/llmd
 
   lint:
@@ -713,7 +734,8 @@ jobs:
     # Required check: it always reports; the linter runs when a Go file or a module file changed.
     if: ${{ !cancelled() }}
     runs-on: ${{ needs.changes.outputs.runner-small || 'ubuntu-latest' }}
-    timeout-minutes: 20
+    # 20m -> 40m: under load jobs run ~1.8x slower (see #2905, p90 queue 16.3m, lint hit 20m); give headroom while keeping cache-restore time.
+    timeout-minutes: 40
     steps:
       - name: The change filter ran
         run: test "${{ needs.changes.result }}" = success
@@ -796,7 +818,8 @@ jobs:
     needs: changes
     if: ${{ needs.changes.outputs.stack == 'true' }}
     runs-on: ${{ needs.changes.outputs.runner-small || 'ubuntu-latest' }}
-    timeout-minutes: 15
+    # 15m -> 30m: under load 1.5 GB cache restored at 2.9 MB/s, ~1.8x slowdown (#2905).
+    timeout-minutes: 30
     env:
       GOTOOLCHAIN: local
     steps:
@@ -833,6 +856,32 @@ jobs:
       - name: Rendered version strings
         run: go run ./internal/stack/cmd/versions-doc -check
 
+  # Gate stage (Option A, approved by mtoslalibu on #2905): cheap checks that fail fast on a
+  # stale file, so heavy jobs never start. The heavy jobs get `needs: [changes, gate]` and skip
+  # their steps when gate fails, but keep reporting via `if: !cancelled()` + step-level skip
+  # (ci.yml:61-64 pattern), so required checks stay satisfied. No ruleset change.
+  gate:
+    name: "gate"
+    # Gate on checks that finish in 1-2 min (actionlint, claude-md-size), not build/lint/stack
+    # which are ~7-11 min and would make every green run ~40% longer (see jgchn review on 67861610).
+    needs: [changes, actionlint, claude-md-size]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Gate checks passed
+        env:
+          ACTIONLINT: ${{ needs.actionlint.result }}
+          CLAUDEMD: ${{ needs.claude-md-size.result }}
+          CHANGES: ${{ needs.changes.result }}
+        run: |
+          test "$CHANGES" = success || { echo "gate: changes $CHANGES"; exit 1; }
+          for job in ACTIONLINT CLAUDEMD; do
+            eval val=\$$job
+            case "$val" in success|skipped) ;; *) echo "gate: $job $val"; exit 1 ;; esac
+          done
+          echo "gate: all cheap checks passed"
+
   # The checks of the substrate/ directory that no Go test of the simulator runs (the substrate's own
   # Go tests run in the jobs above, which a substrate/ change always turns on). Ported from the
   # former blis-substrate repository's ci.yml (jobs contracts-checks, catalog, registry, ledger, mutants); each runs from
@@ -840,8 +889,8 @@ jobs:
   # hold a token or the ledger seed (ledger.yml, nightly-fetch-configs.yml, acceptance-refresh.yml)
   # and the sharded and gate workflows are not ported yet.
   substrate-checks:
-    needs: changes
-    if: ${{ needs.changes.outputs.substrate == 'true' }}
+    needs: [changes, gate]
+    if: ${{ !cancelled() && needs.changes.outputs.substrate == 'true' && needs.gate.result == 'success' }}
     runs-on: ${{ needs.changes.outputs.runner-small || 'ubuntu-latest' }}
     timeout-minutes: 20
     env:
@@ -893,8 +942,8 @@ jobs:
           python3 -I substrate/kernel/scripts/test_extract_aisimulate_e2e.py
 
   substrate-mutants:
-    needs: changes
-    if: ${{ needs.changes.outputs.substrate == 'true' }}
+    needs: [changes, gate]
+    if: ${{ !cancelled() && needs.changes.outputs.substrate == 'true' && needs.gate.result == 'success' }}
     runs-on: ${{ needs.changes.outputs.runner-small || 'ubuntu-latest' }}
     timeout-minutes: 40
     env:
@@ -913,8 +962,8 @@ jobs:
         run: go test -count=1 -v -run '^TestGuardedPropertiesKillTheirMutants$' ./substrate/kernel/
 
   substrate-catalog:
-    needs: changes
-    if: ${{ needs.changes.outputs.substrate == 'true' }}
+    needs: [changes, gate]
+    if: ${{ !cancelled() && needs.changes.outputs.substrate == 'true' && needs.gate.result == 'success' }}
     runs-on: ${{ needs.changes.outputs.runner-small || 'ubuntu-latest' }}
     timeout-minutes: 30
     env:
@@ -961,8 +1010,8 @@ jobs:
   # The refit tool of the decision artifact (design 15.4): its tests hold it to the shipped writer's
   # models, to blis front's reading of a Result and to the analysis that defined certification.
   substrate-frontfit:
-    needs: changes
-    if: ${{ needs.changes.outputs.substrate == 'true' }}
+    needs: [changes, gate]
+    if: ${{ !cancelled() && needs.changes.outputs.substrate == 'true' && needs.gate.result == 'success' }}
     runs-on: ${{ needs.changes.outputs.runner-small || 'ubuntu-latest' }}
     timeout-minutes: 20
     steps:
@@ -985,8 +1034,8 @@ jobs:
         run: python -m pytest -q
 
   substrate-registry:
-    needs: changes
-    if: ${{ needs.changes.outputs.substrate == 'true' }}
+    needs: [changes, gate]
+    if: ${{ !cancelled() && needs.changes.outputs.substrate == 'true' && needs.gate.result == 'success' }}
     # Hosted: its tests run setup-python's Python with an empty environment, and only a hosted image
     # finds that Python's shared library without LD_LIBRARY_PATH (a scale-set pod fails them, 127).
     runs-on: ubuntu-latest
@@ -1056,9 +1105,9 @@ jobs:
   # packages are split by import path into parallel shards; the job named selected-deps, after the
   # shards, fails unless they ran every package once.
   selected-deps-shards:
-    needs: changes
+    needs: [changes, gate]
     name: selected-deps (${{ matrix.kind }} ${{ matrix.shard }}/${{ matrix.shards }})
-    if: ${{ needs.changes.outputs.selected == 'true' }}
+    if: ${{ !cancelled() && needs.changes.outputs.selected == 'true' && needs.gate.result == 'success' }}
     runs-on: ${{ needs.changes.outputs.runner-small || 'ubuntu-latest' }}
     timeout-minutes: 25
     env:
@@ -1104,34 +1153,38 @@ jobs:
           if-no-files-found: ignore
 
   selected-deps:
-    needs: [changes, selected-deps-shards]
+    needs: [changes, gate, selected-deps-shards]
     if: ${{ !cancelled() }}
     runs-on: ${{ needs.changes.outputs.runner-small || 'ubuntu-latest' }}
     timeout-minutes: 10
     steps:
       - name: Shards passed
+        id: shards-check
         env:
           CHANGES: ${{ needs.changes.result }}
+          GATE: ${{ needs.gate.result }}
           SHARDS: ${{ needs.selected-deps-shards.result }}
         run: |
           test "$CHANGES" = success || { echo "the change filter: $CHANGES"; exit 1; }
+          if [ "$GATE" != "success" ] && [ "$GATE" != "skipped" ]; then echo "gate $GATE, skipping verify"; echo "run=false" >> "$GITHUB_OUTPUT"; exit 0; fi
           case "$SHARDS" in success|skipped) ;; *) echo "selected-deps shards: $SHARDS"; exit 1 ;; esac
+          echo "run=true" >> "$GITHUB_OUTPUT"
 
       - name: Checkout code
-        if: needs.changes.outputs.selected == 'true'
+        if: steps.shards-check.outputs.run == 'true' && needs.changes.outputs.selected == 'true'
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
 
       - name: Fetch the other packages' evidence
-        if: needs.changes.outputs.selected == 'true'
+        if: steps.shards-check.outputs.run == 'true' && needs.changes.outputs.selected == 'true'
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           pattern: evidence-selected-rest-*
           path: gathered/rest
 
       - name: Every other package ran in exactly one shard
-        if: needs.changes.outputs.selected == 'true'
+        if: steps.shards-check.outputs.run == 'true' && needs.changes.outputs.selected == 'true'
         run: scripts/ci-shard-verify.sh 2 gathered/rest
 
   # A NEW job, not a step added to an existing shard: renaming a required check blocks PRs, so the
@@ -1264,6 +1317,8 @@ jobs:
     if: ${{ needs.changes.outputs.runner-oracle != '' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.save_cache)) }}
     runs-on: ${{ needs.changes.outputs.runner-oracle }}
     timeout-minutes: 45
+    env:
+      HF_TOKEN: ${{ secrets.HF_TOKEN }}
     strategy:
       fail-fast: false
       matrix:
@@ -1287,8 +1342,8 @@ jobs:
   # repository; the old job names are in the pull request that ported them). One job, run when the
   # vllm group is on. Step paths are the ones the engine had as a repository root.
   vllm-checks:
-    needs: changes
-    if: ${{ needs.changes.outputs.vllm == 'true' }}
+    needs: [changes, gate]
+    if: ${{ !cancelled() && needs.changes.outputs.vllm == 'true' && needs.gate.result == 'success' }}
     runs-on: ${{ needs.changes.outputs.runner-small || 'ubuntu-latest' }}
     timeout-minutes: 40
     env:
@@ -1400,8 +1455,8 @@ jobs:
   # package added later cannot escape the race run. The legs run side by side.
   vllm-race:
     name: vllm-race (${{ matrix.name }})
-    needs: changes
-    if: ${{ needs.changes.outputs.vllm == 'true' }}
+    needs: [changes, gate]
+    if: ${{ !cancelled() && needs.changes.outputs.vllm == 'true' && needs.gate.result == 'success' }}
     runs-on: ${{ (matrix.large && needs.changes.outputs.runner-large) || needs.changes.outputs.runner-small || 'ubuntu-latest' }}
     timeout-minutes: 60
     strategy:
@@ -1496,44 +1551,55 @@ jobs:
 
   # The vllmengine race shards, proved to have run every test of the package once.
   vllm-race-vllmengine:
-    needs: [changes, vllm-race]
+    needs: [changes, gate, vllm-race]
     if: ${{ !cancelled() && needs.changes.outputs.vllm == 'true' }}
     runs-on: ${{ needs.changes.outputs.runner-small || 'ubuntu-latest' }}
     timeout-minutes: 10
     steps:
       - name: The race shards passed
+        id: shards-check
         env:
+          CHANGES: ${{ needs.changes.result }}
+          GATE: ${{ needs.gate.result }}
           SHARDS: ${{ needs.vllm-race.result }}
         run: |
-          test "$SHARDS" = success || { echo "vllm-race: $SHARDS"; exit 1; }
+          test "$CHANGES" = success || { echo "changes $CHANGES"; exit 1; }
+          if [ "$GATE" != "success" ] && [ "$GATE" != "skipped" ]; then echo "gate $GATE, skipping verify"; echo "run=false" >> "$GITHUB_OUTPUT"; exit 0; fi
+          case "$SHARDS" in success|skipped) ;; *) echo "vllm-race: $SHARDS"; exit 1 ;; esac
+          echo "run=true" >> "$GITHUB_OUTPUT"
 
       - name: Checkout code
+        if: steps.shards-check.outputs.run == 'true'
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
 
       - name: Fetch the evidence
+        if: steps.shards-check.outputs.run == 'true'
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           pattern: evidence-vllmengine-race-*
           path: gathered/vllmengine-race
 
       - name: Every test of the package ran in exactly one shard
+        if: steps.shards-check.outputs.run == 'true'
         run: scripts/ci-shard-verify.sh 5 gathered/vllmengine-race
 
   # The oracle tiers run the engine's real source on CPU in a hash-locked Python environment and
   # compare. They need network access to the engine's repository and Hugging Face (config files
   # only), so they are reusable workflows run when the engine's group is on.
   oracle-vllm:
-    needs: changes
-    if: ${{ needs.changes.outputs.vllm == 'true' }}
+    needs: [changes, gate]
+    if: ${{ !cancelled() && needs.changes.outputs.vllm == 'true' && needs.gate.result == 'success' }}
     uses: ./.github/workflows/oracle-vllm.yml
     with:
       runner: ${{ needs.changes.outputs.runner-oracle }}
+    secrets:
+      HF_TOKEN: ${{ secrets.HF_TOKEN }}
 
   oracle-sglang:
-    needs: changes
-    if: ${{ needs.changes.outputs.sglang == 'true' }}
+    needs: [changes, gate]
+    if: ${{ !cancelled() && needs.changes.outputs.sglang == 'true' && needs.gate.result == 'success' }}
     # Its oracle-run jobs go where the vLLM oracle's go (runner-oracle, 4 CPU / 16 GiB pods, the
     # size of a hosted runner), in the hosted layout, one case at a time; its other jobs stay
     # hosted. The lock's resolution check, which asks PyPI and took about 2 min of every job's setup
@@ -1541,12 +1607,14 @@ jobs:
     uses: ./.github/workflows/oracle-sglang.yml
     with:
       runner: ${{ needs.changes.outputs.runner-oracle }}
+    secrets:
+      HF_TOKEN: ${{ secrets.HF_TOKEN }}
 
   # The one status to require. Every job above reports success, failure or skipped; this one
   # succeeds when none failed or was cancelled and the change filter itself ran, so a skipped job
   # (its group off) is a success and a job skipped because the filter broke is not.
   required:
-    needs: [changes, build, test, test-shards, test-workload-cmd, test-kernelmodel, test-llmd-shards, test-llmd, lint, stack, substrate-checks, substrate-mutants, substrate-catalog, substrate-frontfit, substrate-registry, selected-deps-shards, selected-deps, actionlint, claude-md-size, ratchets, vllm-checks, vllm-race, vllm-race-vllmengine, oracle-vllm, oracle-sglang]
+    needs: [changes, build, test, test-shards, test-workload-cmd, test-kernelmodel, test-llmd-shards, test-llmd, lint, stack, gate, substrate-checks, substrate-mutants, substrate-catalog, substrate-frontfit, substrate-registry, selected-deps-shards, selected-deps, actionlint, claude-md-size, ratchets, vllm-checks, vllm-race, vllm-race-vllmengine, oracle-vllm, oracle-sglang]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5

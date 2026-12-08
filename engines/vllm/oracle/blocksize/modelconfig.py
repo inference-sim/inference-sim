@@ -6,9 +6,11 @@ catalog's model.yaml pins and checked against the SHA-256 it records.
 Standard library only. The fetch is injected (`fetcher`), so tests need no network.
 """
 import hashlib
+import http.client
 import os
 import re
 import tempfile
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -16,6 +18,10 @@ import urllib.request
 HOSTS_OK = ("huggingface.co", ".huggingface.co", ".hf.co")
 TIMEOUT_S = 60
 MAX_BYTES = 8 << 20
+MAX_ATTEMPTS = 4
+BACKOFF_S = 1.0
+BACKOFF_CAP_S = 10.0
+RETRY_AFTER_CAP_S = 60.0
 
 
 class ConfigError(Exception):
@@ -87,19 +93,90 @@ class _HubRedirect(urllib.request.HTTPRedirectHandler):
         return new
 
 
-def http_fetcher(url):
-    """The bytes at url (https on huggingface.co only). HF_TOKEN, if set, is sent as a bearer token."""
+def _is_retryable(err: Exception) -> bool:
+    if isinstance(err, urllib.error.HTTPError):
+        return err.code == 429 or 500 <= err.code <= 599
+    # Any transport-level failure is retryable (dropped connection, timeout, etc.).
+    return isinstance(err, (urllib.error.URLError, OSError, http.client.HTTPException))
+
+
+def _retry_after(err: Exception):
+    """Seconds from Retry-After header, if present and parseable, else None."""
+    headers = None
+    if isinstance(err, urllib.error.HTTPError):
+        headers = err.headers
+    else:
+        resp = getattr(err, "response", None)
+        if resp is not None:
+            headers = getattr(resp, "headers", None)
+    if headers is None:
+        return None
+    try:
+        val = headers.get("Retry-After")  # type: ignore[union-attr]
+    except Exception:
+        return None
+    if not val:
+        return None
+    val = str(val).strip()
+    try:
+        return float(val)
+    except ValueError:
+        pass
+    try:
+        from email.utils import parsedate_to_datetime
+        import datetime
+
+        dt = parsedate_to_datetime(val)
+        if dt is not None:
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=datetime.timezone.utc)
+            now = datetime.datetime.now(datetime.timezone.utc)
+            delta = (dt - now).total_seconds()
+            return max(0.0, delta)
+    except Exception:
+        pass
+    return None
+
+
+def http_fetcher(url, opener=None, sleep=time.sleep):
+    """The bytes at url (https on huggingface.co only). HF_TOKEN, if set, is sent as a bearer token.
+
+    Retries on 429 and 5xx with exponential backoff, honouring Retry-After (capped at 60s) when the server sends it.
+    `opener` and `sleep` are injected for tests; callers in production pass only url.
+    """
     u = urllib.parse.urlsplit(url)
     if u.scheme != "https" or not _host_allowed(u.hostname):
         raise ConfigError(f"refusing to fetch {url!r}: only https on huggingface.co is allowed")
-    req = urllib.request.Request(url, headers={"User-Agent": "blis-vllm-oracle"})
-    if os.environ.get("HF_TOKEN"):
-        req.add_header("Authorization", "Bearer " + os.environ["HF_TOKEN"])
-    with urllib.request.build_opener(_HubRedirect).open(req, timeout=TIMEOUT_S) as r:
-        data = r.read(MAX_BYTES + 1)
-    if len(data) > MAX_BYTES:
-        raise ConfigError(f"{url} is larger than {MAX_BYTES} bytes")
-    return data
+    delay = BACKOFF_S
+    last: Exception | None = None
+    for attempt in range(1, MAX_ATTEMPTS + 1):
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "blis-vllm-oracle"})
+            if os.environ.get("HF_TOKEN"):
+                req.add_header("Authorization", "Bearer " + os.environ["HF_TOKEN"])
+            op = opener if opener is not None else urllib.request.build_opener(_HubRedirect)
+            with op.open(req, timeout=TIMEOUT_S) as r:
+                data = r.read(MAX_BYTES + 1)
+            if len(data) > MAX_BYTES:
+                raise ConfigError(f"{url} is larger than {MAX_BYTES} bytes")
+            return data
+        except (OSError, urllib.error.URLError, http.client.HTTPException) as e:
+            if not _is_retryable(e):
+                raise
+            last = e
+            if attempt == MAX_ATTEMPTS:
+                raise
+            wait = _retry_after(e)
+            if wait is not None:
+                # Honour server Retry-After up to practical cap; larger would stall job.
+                sleep(min(wait, RETRY_AFTER_CAP_S))
+            else:
+                sleep(min(delay, BACKOFF_CAP_S))
+                delay *= 2
+    # Unreachable, but keep for type checker.
+    if last is not None:
+        raise last  # type: ignore[misc]
+    raise RuntimeError("unreachable")
 
 
 def _cache_dir():
