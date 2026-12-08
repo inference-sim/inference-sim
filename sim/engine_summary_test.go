@@ -15,8 +15,14 @@ import (
 // vllmEngine is a vLLM engine of the given block pool and request bound at a fixed step price.
 func vllmEngine(t *testing.T, maxSeqs, blocks int, priceUs int64) *vllm.Engine {
 	t.Helper()
+	return vllmEngineWith(t, maxSeqs, blocks, priceUs, "")
+}
+
+// vllmEngineWith is vllmEngine with extra engine settings (YAML lines) appended.
+func vllmEngineWith(t *testing.T, maxSeqs, blocks int, priceUs int64, extra string) *vllm.Engine {
+	t.Helper()
 	src := "block_size: 16\nmax_num_seqs: " + itoa(maxSeqs) + "\nmax_num_batched_tokens: 512\nmax_model_len: 512\nnum_gpu_blocks: " +
-		itoa(blocks) + "\nasync_scheduling: true\npipeline_parallel_size: 1\n"
+		itoa(blocks) + "\nasync_scheduling: true\npipeline_parallel_size: 1\n" + extra
 	var n yaml.Node
 	if err := yaml.Unmarshal([]byte(src), &n); err != nil {
 		t.Fatal(err)
@@ -149,6 +155,31 @@ func TestClosedFormGuardAgreesWithTheTwinOnBothSidesOfItsBoundary(t *testing.T) 
 	}
 	if accepted == 0 || declinedPreempting == 0 {
 		t.Errorf("the sweep did not reach both sides of the boundary: %d accepted, %d declined and preempting", accepted, declinedPreempting)
+	}
+	// The engine core's prefill cadence is a rule the scheduler's own test does not see: a pool the sweep
+	// accepts is declined once prefill_schedule_interval holds prefills back, and accepted at interval 1.
+	for _, interval := range []int{1, 4} {
+		e := vllmEngineWith(t, 8, 4000, 100, "prefill_schedule_interval: "+itoa(interval)+"\n")
+		if _, ok := e.ClosedFormSummary(l); ok != (interval == 1) {
+			t.Errorf("prefill_schedule_interval %d: closed form accepted %v, want %v", interval, ok, interval == 1)
+		}
+	}
+}
+
+// The reduced form does not model the engine core's prefill cadence: a pool with prefill_schedule_interval
+// above 1 states it as a limit (engine.ReducedFormLimit), so estimate names a gap; interval 1 states none.
+func TestReducedFormRefusesAPrefillScheduleInterval(t *testing.T) {
+	l := engine.ClosedLoad{Clients: 12, Requests: 96, PromptTokens: []int{100}, OutputTokens: []int{150}}
+	for _, interval := range []int{1, 4} {
+		var e engine.Engine = vllmEngineWith(t, 8, 4000, 100, "prefill_schedule_interval: "+itoa(interval)+"\n")
+		lim, ok := e.(engine.ReducedFormLimit)
+		if !ok {
+			t.Fatal("the vLLM engine states no reduced-form limit")
+		}
+		why := lim.ReducedFormRefusal(l)
+		if (why != "") != (interval > 1) || (interval > 1 && !strings.Contains(why, "prefill_schedule_interval")) {
+			t.Errorf("prefill_schedule_interval %d: refusal %q", interval, why)
+		}
 	}
 }
 
