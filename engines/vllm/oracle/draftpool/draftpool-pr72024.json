@@ -179,7 +179,7 @@
     }
    },
    "provenance": {
-    "blis_vllm_commit": "3b0657765fdf990df15fcecf0b6b6e559effb879",
+    "blis_vllm_commit": "3fb994a92814d071e4aaf0f59afb5ce93b83a5a8",
     "lockfile_sha256": "80a8e7ca785964dad798d5ac56e57434258a2baa60aa56fdd80cc8ca3e608f1a",
     "mock_version": "gpu-mock/16+8ff2d943439c",
     "mocks": [
@@ -219,7 +219,7 @@
     "model": "oracle/models/long-context-1m",
     "model_revision": "unpinned",
     "oracle_inputs": {
-     "oracle/draftpool/oracle_plan.py": "b14f969d2b13e7a8feba1e87c10bb23e8073a1563a700980225513e126ec6a6e",
+     "oracle/draftpool/oracle_plan.py": "40248c923482110793237b7afb5250da8c31e59ca76f10027dc0b161e24de85b",
      "oracle/mocks.json": "48ceff83ac21f02e965c51d465a97e53c6aa45ff1427375f9158b8faaeacd962",
      "oracle/requirements.lock": "94fc11a3d64443100a9e790415b27ce45f86847723a019ffca97f71a57759ef2",
      "oracle/scenarios/overlay-72024/ergo-dspark-draft-kv-pool-plan.json": "2875ee9708d5cb92964b2273d7aa67b68e1585df9fa2007b6438d933e25268c0"
@@ -239,6 +239,132 @@
  ],
  "head": "6cec31a283237fa7de954aa80f7b370e25aa4c15",
  "pr": 72024,
+ "provenance": {
+  "blis_vllm_commit": "3fb994a92814d071e4aaf0f59afb5ce93b83a5a8",
+  "lockfile_sha256": "80a8e7ca785964dad798d5ac56e57434258a2baa60aa56fdd80cc8ca3e608f1a",
+  "mock_version": "gpu-mock/16+8ff2d943439c",
+  "mocks": [
+   "vllm.v1.outputs.ModelRunnerOutput",
+   "tests.v1.core.utils.create_scheduler",
+   "sampled token stream",
+   "vllm.v1.core.sched.scheduler.time",
+   "vllm.v1.metrics.stats.time",
+   "vllm.v1.engine.time",
+   "vllm.v1.outputs.DraftTokenIds",
+   "spec-decode acceptance",
+   "tests.v1.core.utils.VllmConfig",
+   "tests.v1.core.utils.SchedulerConfig",
+   "KV event publisher",
+   "tests.v1.core.utils.KVCacheConfig",
+   "tests.v1.core.utils.CacheConfig",
+   "tests.v1.core.utils.ParallelConfig",
+   "vllm.v1.executor.abstract.Executor",
+   "EngineCore construction",
+   "vllm.platforms.cpu async override",
+   "vllm.config.ParallelConfig.sync_dp_state",
+   "DP coordinator stats transport",
+   "DPLBAsyncMPClient construction",
+   "DPEngineCoreProc construction",
+   "DP wave loop (harness copy of DPEngineCoreProc.run_busy_loop)",
+   "NIXL connector scheduler config",
+   "KV-transfer parameters on a request",
+   "OffloadingConnector scheduler config",
+   "OffloadingConnector worker (OffloadingWorkerMetadata transport)",
+   "finished_req_ids iteration order (per-process hash seed)",
+   "nixl._api.nixl_agent (OBJ and UCX backends)",
+   "zmq (pyzmq, as tiering/p2p/control/zmq.py uses it)",
+   "time.monotonic",
+   "vLLM environment variables of a tiering sequence",
+   "vllm.triton_utils.importing.HAS_TRITON"
+  ],
+  "model": "oracle/models/long-context-1m",
+  "model_revision": "unpinned",
+  "overlay": {
+   "files": [
+    {
+     "path": "vllm/config/cache.py",
+     "sha256": "8be0855cc5a61a2a46e422490a8132c5e30fe0c30505dd30b2d6933333ac62ec"
+    },
+    {
+     "path": "vllm/config/vllm.py",
+     "sha256": "6ed80017c6a3a355dd07c04bae6664458a2a90e2bd641cbcd0b6e298340c9da1"
+    },
+    {
+     "path": "vllm/distributed/kv_transfer/kv_connector/v1/nixl/base_worker.py",
+     "sha256": "edf5f1d7c2875c631975f769f54e907e0dc5984c35d89a27b05ca9d6db5cf6fc"
+    },
+    {
+     "path": "vllm/engine/arg_utils.py",
+     "sha256": "946abc778f0f53ee44fd0a86aba1d54ae258e1efd466889e3b14f82598688dbe"
+    },
+    {
+     "path": "vllm/v1/core/kv_cache_coordinator.py",
+     "sha256": "70aa9f761fcb97640cb308cf64cb0edc347f0e8e3150c29a0b7d5bc2f4506b56"
+    },
+    {
+     "path": "vllm/v1/core/kv_cache_manager.py",
+     "sha256": "d3d768dfef05d7fc0a6a54b8395469b30e330fb4374e3c22e55a2daec90ee637"
+    },
+    {
+     "path": "vllm/v1/core/kv_cache_planning.py",
+     "sha256": "0b5dede86a3100c47c37327dc6b34763f2953f7bfa001c7b2916c048f2dc6a51"
+    },
+    {
+     "path": "vllm/v1/core/kv_cache_utils.py",
+     "sha256": "3d8e8ae8f550629324fd32c726979e925123a33c95f2d8f28a501e612c46b842"
+    },
+    {
+     "path": "vllm/v1/core/sched/dp_prefill_hold.py",
+     "sha256": "44c6e3d54fe51184c89af2ba2bbc0fec42b601dcd672f5c523410389a6038d33"
+    },
+    {
+     "path": "vllm/v1/core/sched/scheduler.py",
+     "sha256": "978c72cfea07cd0de084221fccdac751d538d22703e380e74bc6e00c41eba9cf"
+    },
+    {
+     "path": "vllm/v1/core/single_type_kv_cache_manager.py",
+     "sha256": "7f29ab6fb873aba532e915deb127da216e73fde74a4b6529e88d359d18fe787f"
+    },
+    {
+     "path": "vllm/v1/fault_tolerance/engine_core_sentinel.py",
+     "sha256": "1543574f4117ea37450baab004263f37cfd092569afa83e5d8dc7238498c663a"
+    },
+    {
+     "path": "vllm/v1/kv_cache_interface.py",
+     "sha256": "bc46e0510d46b3df98b58907fce304da59533f3918dc63a84e09ff2647bad79a"
+    },
+    {
+     "path": "vllm/v1/worker/extensible_kv_cache.py",
+     "sha256": "e4ae16f285ad8f530ef718d0d87a2744bd02f5e607d30be47f0188ee92eefb2e"
+    },
+    {
+     "path": "vllm/v1/worker/gpu/cudagraph_utils.py",
+     "sha256": "354dc57a4ca1e9821e19cecadf3712b9bce04aa270f4cab6f96064f4c4ab51b3"
+    },
+    {
+     "path": "vllm/v1/worker/gpu/model_runner.py",
+     "sha256": "9773fc2b98a0b52bfeb3a94e206949a3b76cb05e043767e63bbfaffe4f0acf58"
+    },
+    {
+     "path": "vllm/v1/worker/utils.py",
+     "sha256": "ad7593636d9d983d037fc39b8d61bba9b10ef2495713a15781eeb5e7c14ca856"
+    }
+   ],
+   "head": "6cec31a283237fa7de954aa80f7b370e25aa4c15",
+   "merge_base": "2e609948d8067cefeacab6217863c9a608d8719c",
+   "patch_sha256": "f4cd572ee262b3771f6ac89fb3a757cc325043bf4f98fd2cb379525d8a780678",
+   "pin": "3b3ffc977c2acdaebfd3b02ac61ad88584266408",
+   "pr": 72024
+  },
+  "platform": "linux-x86_64",
+  "python": "3.12.16",
+  "requirements_lock_sha256": "94fc11a3d64443100a9e790415b27ce45f86847723a019ffca97f71a57759ef2",
+  "seed": null,
+  "tier": 2,
+  "vllm_commit": "3b3ffc977c2acdaebfd3b02ac61ad88584266408",
+  "vllm_distribution": "0.35.0rc1.dev438+g3b3ffc977",
+  "vllm_version": "0.35.0rc1.dev438+g3b3ffc977"
+ },
  "replacements": [
   {
    "how": "async_restored only: CpuPlatform.check_and_update_config sets it False (vllm/platforms/cpu.py:358-360@6cec31a2); it is set back to the case's value after VllmConfig is built, as a GPU platform leaves it, and the layer configs are rebuilt from that config",
