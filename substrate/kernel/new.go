@@ -2651,8 +2651,9 @@ func (k *Kernel) geom(l *price.PlannedLayer) expertGeom {
 //   - Shared experts divide like a projection, or are whole under the model's sequence
 //     parallelism where they run on a token shard.
 //   - A table lookup holds its table where it is device-resident: split by row over tp, by
-//     hash head over its shards, or replicated. A host-resident table holds no HBM, and an
-//     aliased one holds its target's.
+//     hash head over its shards, or replicated; a per-expert table (plan.TPExpertRows) holds only
+//     the rank's experts' rows. A host-resident table holds no HBM, and an aliased one holds its
+//     target's.
 func (k *Kernel) residentBytes(l price.PlannedLayer) float64 {
 	sp := k.layout.ModelSequenceParallel
 	var b float64
@@ -2686,9 +2687,24 @@ func (k *Kernel) residentBytes(l price.PlannedLayer) float64 {
 		case model.ShardHeads:
 			table /= float64(k.gatherShards(gt))
 		}
+		if gt.ExpertRows {
+			table *= k.expertRowShare()
+		}
 		b += table
 	}
 	return b
+}
+
+// expertRowShare is the share of a per-expert table (plan.TPExpertRows) one rank holds: the slots
+// of the heaviest rank, redundant copies included, over the model's own experts. Without expert
+// parallelism a rank holds every expert, so the whole table; a model with no routed experts holds
+// it whole.
+func (k *Kernel) expertRowShare() float64 {
+	logical := k.totalExperts - k.low.MoE.RedundantExperts
+	if logical <= 0 || k.expertsPerRank <= 0 {
+		return 1
+	}
+	return k.expertsPerRank / float64(logical)
 }
 
 // worldTP is the ranks a world-sharded GEMM (plan.TPColumnWorld) splits over: the tensor-parallel width

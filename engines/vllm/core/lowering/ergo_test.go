@@ -229,3 +229,29 @@ func TestErgoLogitsAreFP32(t *testing.T) {
 		t.Errorf("a bf16-head model states a %v-byte logits element, want 0 (the activation width)", b)
 	}
 }
+
+// Ergo's per-expert output-norm scales are loaded for the rank's own experts only
+// (vllm/models/ergo/nvidia/moe.py:180-211@3b3ffc97): the plan lays the resident table out as
+// expert_rows, so it divides by the expert-parallel width.
+func TestErgoNormScalesFollowTheExperts(t *testing.T) {
+	at := where{"ergo", "gb200-nvl72", "tp: 4, pp: 1, dp: 2, enable_expert_parallel: true"}
+	g, err := data.Model("ergo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pos := -1
+	for i, n := range g.Embedding {
+		if n.Role == "expert_output_norm_scale" {
+			pos = i
+		}
+	}
+	for _, nl := range lowered(t, at, vllmsettings.Settings{}).Plan.Sharding {
+		if nl.Section == plan.SectionEmbedding && nl.Position == pos && nl.Op == "Gather" {
+			if nl.TP != plan.TPExpertRows {
+				t.Errorf("expert_output_norm_scale is laid out %q, want %q", nl.TP, plan.TPExpertRows)
+			}
+			return
+		}
+	}
+	t.Errorf("the plan states no layout for expert_output_norm_scale (embedding position %d)", pos)
+}

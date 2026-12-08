@@ -975,16 +975,23 @@ const (
 	// token it holds. Under a layout that shards tokens across the tensor-parallel ranks (sequence
 	// parallelism), each rank holds fewer tokens; the weight is still whole.
 	TPReplicated TPLayout = "replicated"
+	// TPExpertRows, on a resident Gather whose table holds one block of rows per routed expert (a
+	// per-expert parameter laid out as layers x experts rows): each rank holds the blocks of the
+	// experts it holds, so under expert parallelism its share of the experts, and every block
+	// without it.
+	TPExpertRows TPLayout = "expert_rows"
 )
 
 // tpLayoutsByOp lists the layouts each op accepts. A GEMM splits along one of its two dimensions or
-// not at all; an Elementwise or Attention node is sharded with its heads or replicated. Other ops
+// not at all; an Elementwise or Attention node is sharded with its heads or replicated; a Gather's
+// table follows the experts or is divided as the graph's shard says. Other ops
 // have no per-node choice: a GroupedGEMM's split is decided by the expert- and tensor-parallel
 // layout together, and a collective is defined by its group.
 var tpLayoutsByOp = map[string]map[TPLayout]bool{
 	"GEMM":        {TPColumn: true, TPColumnWorld: true, TPRow: true, TPReplicated: true},
 	"Elementwise": {TPSharded: true, TPReplicated: true},
 	"Attention":   {TPSharded: true, TPReplicated: true},
+	"Gather":      {TPExpertRows: true},
 }
 
 // ValidFor reports whether l is a layout the op (a primitive's name) accepts. The default is valid

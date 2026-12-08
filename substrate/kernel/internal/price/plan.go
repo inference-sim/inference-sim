@@ -396,6 +396,9 @@ type PlannedGather struct {
 	Residency        model.Residency
 	Control          model.ResidencyControl
 	Shard            model.GatherShard
+	// ExpertRows is a table of one row block per routed expert that each rank holds only for the
+	// experts it holds (plan.TPExpertRows).
+	ExpertRows bool
 	// Aliased reads another node's table, so it adds traffic but no residency.
 	Aliased      bool
 	TokenSharded bool
@@ -1082,7 +1085,7 @@ func planNodes(section string, nodes []model.Node, em Emitter, o PlanOptions,
 			pl.Gathers = append(pl.Gathers, PlannedGather{
 				Rows: n.Rows, RowBytes: n.RowBytes, RowsPerToken: n.RowsPerToken,
 				OutBytesPerToken: n.OutBytesPerToken, Residency: n.Residency.Effective(),
-				Control: n.ResidencyControl, Shard: n.Shard.Effective(),
+				Control: n.ResidencyControl, Shard: n.Shard.Effective(), ExpertRows: layout == plan.TPExpertRows,
 				Aliased: n.Aliases != "", TokenSharded: tokenSharded, Role: n.Role,
 			})
 		case model.OpAllReduce, model.OpAllGather, model.OpReduceScatter:
