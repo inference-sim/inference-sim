@@ -7,8 +7,10 @@ import (
 	"github.com/inference-sim/inference-sim/engines/vllm/core/sched"
 )
 
-// max_concurrent_batches for every configuration vLLM v0.32.0 starts with
-// (vllm/config/vllm.py:588-599@4ba787ec).
+// max_concurrent_batches. At the pin it is pp + async_scheduling_depth - 1 with async
+// scheduling, else pp (vllm/config/vllm.py:659-666@3b3ffc97), and the depth defaults to 2
+// (vllm/config/scheduler.py:304@3b3ffc97): the V2 rows. The pin has no V1 model runner; its rows
+// are kept for the callers that still pass v2Runner false (core/engine dp tests).
 func TestMaxConcurrentBatches(t *testing.T) {
 	for _, c := range []struct {
 		pp        int
@@ -80,7 +82,7 @@ func (recvConnector) Finished(*sched.Request, []int) bool { return false }
 func (recvConnector) AfterOutput(sched.TransferOutcome)   {}
 
 // A GPU that is a TransferGPU hands the worker's finished transfers to update_from_output with
-// the batch's output (ModelRunnerOutput.kv_connector_output, vllm/v1/outputs.py:215-233@4ba787ec),
+// the batch's output (ModelRunnerOutput.kv_connector_output, vllm/v1/outputs.py:246-268@3b3ffc97),
 // and Core.Abort's ids are finished before that output is applied, as EngineCore drains its
 // aborts queue after the output and before update_from_output (vllm/v1/engine/core.py:866-869,
 // 905-913@3b3ffc97).

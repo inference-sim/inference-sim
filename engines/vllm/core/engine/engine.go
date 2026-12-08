@@ -19,10 +19,12 @@ import (
 	"github.com/inference-sim/inference-sim/engines/vllm/core/sched"
 )
 
-// MaxConcurrentBatches is VllmConfig.max_concurrent_batches (vllm/config/vllm.py:577-588):
-// PP needs pipeline_parallel_size batches in flight to fill the pipeline; async scheduling
-// needs two to overlap, and with the V2 model runner pp_size + 1; the V1 runner does not
-// support async scheduling with PP, so it keeps pp_size there.
+// MaxConcurrentBatches is VllmConfig.max_concurrent_batches: PP needs pipeline_parallel_size
+// batches in flight to fill the pipeline, and async scheduling adds async_scheduling_depth - 1,
+// pp_size + 1 at the default depth 2 (vllm/config/vllm.py:659-666@3b3ffc97,
+// vllm/config/scheduler.py:304@3b3ffc97). That is the v2Runner result. The pin has only the V2
+// model runner; v2Runner false keeps the removed V1 runner's rule (2 without PP, pp_size with
+// it) for callers that still pass it.
 func MaxConcurrentBatches(pp int, async, v2Runner bool) int {
 	pp = max(pp, 1)
 	if async {
@@ -139,7 +141,7 @@ func (c *Core) schedule() Batch {
 }
 
 // TransferGPU is a GPU whose worker also reports the KV transfers it finished with a batch's
-// output: ModelRunnerOutput.kv_connector_output (vllm/v1/outputs.py:215-233@4ba787ec), which
+// output: ModelRunnerOutput.kv_connector_output (vllm/v1/outputs.py:246-268@3b3ffc97), which
 // update_from_output applies (vllm/v1/core/sched/scheduler.py:2292-2305, 2594-2595).
 type TransferGPU interface {
 	GPU
@@ -261,7 +263,7 @@ func Executed(b Batch) bool { return total(b) > 0 }
 // simulator does through blis-schemas' engine.Engine: it schedules one batch and queues it, and
 // the caller completes the batches in order with Complete. Step is both halves under EngineCore's
 // own loop; both keep the queue in the order vLLM's batch_queue does
-// (vllm/v1/engine/core.py:748-770@4ba787ec).
+// (vllm/v1/engine/core.py:835-843@3b3ffc97).
 func (c *Core) Schedule() Batch {
 	b := c.schedule()
 	c.queue = append(c.queue, b)

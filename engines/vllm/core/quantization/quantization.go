@@ -4,15 +4,15 @@
 // engine serves, for the catalog checkpoints that state their own quantization recipe.
 //
 // vLLM does not serve what `--quantization` names. ModelConfig._verify_quantization
-// (vllm/config/model.py:1370-1449@5df63a72) reads the checkpoint's quantization_config, asks every
+// (vllm/config/model.py:1475-1567@3b3ffc97) reads the checkpoint's quantization_config, asks every
 // quantization class whether it claims the checkpoint (override_quantization_method,
 // vllm/model_executor/layers/quantization/modelopt.py:492-498, 835-841, 1336-1342,
 // 2192-2198@3b3ffc97), and then either takes the claimed method whatever was stated
-// (vllm/config/model.py:1416-1437@5df63a72), accepts a stated value equal to the checkpoint's
-// method, or raises (vllm/config/model.py:1440-1448@5df63a72). The method it
+// (vllm/config/model.py:1534-1555@3b3ffc97), accepts a stated value equal to the checkpoint's
+// method, or raises (vllm/config/model.py:1558-1566@3b3ffc97). The method it
 // settles on builds each layer's weights per the checkpoint's recipe: for a ModelOpt mixed-precision
 // checkpoint, per layer, from the `quantized_layers` mapping
-// (ModelOptMixedPrecisionConfig._resolve_quant_algo, modelopt.py:1692-1790@5df63a72).
+// (ModelOptMixedPrecisionConfig._resolve_quant_algo, modelopt.py:2282-2366@3b3ffc97).
 //
 // The kernel prices a layer by the dtype its weights are stored in, and its catalog graph records
 // that dtype for each class of layers. The engine model therefore states the layout vLLM serves
@@ -151,13 +151,13 @@ func lower(by map[string]checkpoint, configSHA256, stated string) (*Lowered, err
 			msg = strings.ReplaceAll(msg, unlisted, stated)
 		}
 		return nil, &Refusal{Stated: stated, Message: fmt.Sprintf(
-			"quantization %q is refused: vLLM v0.32.0 raises, ModelConfig._verify_quantization "+
+			"quantization %q is refused: vLLM raises, ModelConfig._verify_quantization "+
 				"(vllm/config/model.py:1558-1566@3b3ffc97): %s", stated, msg)}
 	}
 	method := *r.Resolved
 	if method != cp.OwnMethod {
 		return nil, &Refusal{Stated: stated, Message: fmt.Sprintf(
-			"quantization %q resolves to %q in vLLM v0.32.0, not the checkpoint's own %q; this engine "+
+			"quantization %q resolves to %q in vLLM, not the checkpoint's own %q; this engine "+
 				"model states no served layout for it, so the kernel cannot price it",
 			stated, method, cp.OwnMethod)}
 	}
@@ -199,9 +199,10 @@ func (c checkpoint) rowFor(stated string) (row, error) {
 //
 // The router and the token embedding are not read from the recipe, because it does not govern them:
 // MiniMax-M3's router is a GateLinear built with no quantization config and float32 weights
-// (vllm/models/minimax_m3/nvidia/model.py:523-530@3b3ffc97), and no ModelOpt config quantizes the token
-// embedding (get_quant_method returns None for it, modelopt.py:244-257, 1810-1860@5df63a72), so it stays
-// in the model dtype.
+// (vllm/models/minimax_m3/nvidia/model.py:523-530@3b3ffc97), and no ModelOpt config quantizes a catalog
+// checkpoint's token embedding, so it stays in the model dtype: get_quant_method returns None for an
+// embedding (modelopt.py:270-303@3b3ffc97), and the mixed-precision config quantizes one only for a
+// W4A16_NVFP4 entry (modelopt.py:2447-2460@3b3ffc97), which no catalog recipe states.
 func (l layout) served() (plan.WeightLayout, error) {
 	model, err := dtypeWord(l.UnquantizedDType)
 	if err != nil {

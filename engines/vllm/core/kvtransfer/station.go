@@ -60,8 +60,8 @@ type TransferJob struct {
 
 	// Files is how many files the job reads or writes, one after another on its one server:
 	// vLLM's fs tier runs a whole job as one thread task that opens, moves and closes each
-	// chunk's own file in turn (vllm/v1/kv_offload/tiering/fs/manager.py:222-276,
-	// fs/io.py:166-218 at v0.31.0). Its Bytes are split evenly among them, each priced as its
+	// chunk's own file in turn (vllm/v1/kv_offload/tiering/fs/manager.py:212-285@3b3ffc97,
+	// fs/io.py:185-244@3b3ffc97). Its Bytes are split evenly among them, each priced as its
 	// own transfer. 0 or 1 is one transfer of Bytes.
 	Files int
 }
