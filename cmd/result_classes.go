@@ -6,7 +6,6 @@ import (
 
 	"github.com/inference-sim/inference-sim/sim"
 	"github.com/inference-sim/inference-sim/sim/cluster"
-	"github.com/inference-sim/inference-sim/substrate/contracts/spec/deployment"
 )
 
 // classFigures states where the executed steps' time went by kernel class over the measured window, per phase (design section 9.5, VAL-16): for decode, prefill and mixed steps apart, how many
@@ -54,21 +53,42 @@ func classFigures(ledgers []*sim.ClassLedger, startUs, endUs int64) map[string]a
 	return out
 }
 
+// clusterLedgers is one ledger per engine the cluster actually ran: each data-parallel lockstep
+// replica's leader's (rank 0's) — the group's, which the leader's driver records at the step's
+// slowest rank (kickGroup, from the group's own StepTimeClasses: a per-step reduction, because
+// the slowest rank is a property of one lockstep step, not of the report's window; design
+// section 9.5, VAL-16) — and each independent instance's own (an independent engine's time is
+// its own). A member rank's ledger states nothing, so it adds none.
+func clusterLedgers(cs *cluster.ClusterSimulator) []*sim.ClassLedger {
+	var out []*sim.ClassLedger
+	grouped := make(map[string]bool)
+	for _, ranks := range cs.DPReplicas() {
+		leader := ranks[0]
+		grouped[string(leader.ID())] = true
+		out = append(out, &leader.Metrics().Classes)
+	}
+	for _, inst := range cs.Instances() {
+		if !grouped[string(inst.ID())] {
+			out = append(out, &inst.Metrics().Classes)
+		}
+	}
+	return out
+}
+
 // addClassShares adds the cluster's class shares to the engine section's cluster block, and each instance's to its measured_window block, beside the busy figures. A run with no measured window,
-// or an engine that states no class times, adds none.
-func addClassShares(eng map[string]any, cs *cluster.ClusterSimulator, _ *deployment.Deployment, sum sim.MeasuredSummary) {
+// or an engine that states no class times, adds none. A data-parallel lockstep replica counts
+// at its slowest rank, per step, as the leader's ledger records it (clusterLedgers), not once
+// per rank.
+func addClassShares(eng map[string]any, cs *cluster.ClusterSimulator, sum sim.MeasuredSummary) {
 	if sum.MeasuredWindowS <= 0 {
 		return
 	}
-	var all []*sim.ClassLedger
-	each := map[string]*sim.ClassLedger{}
+	var each = map[string]*sim.ClassLedger{}
 	for _, inst := range cs.Instances() {
-		l := &inst.Metrics().Classes
-		all = append(all, l)
-		each[string(inst.ID())] = l
+		each[string(inst.ID())] = &inst.Metrics().Classes
 	}
 	if c, ok := eng["cluster"].(map[string]any); ok {
-		if f := classFigures(all, sum.WindowStartUs, sum.WindowEndUs); f != nil {
+		if f := classFigures(clusterLedgers(cs), sum.WindowStartUs, sum.WindowEndUs); f != nil {
 			c["class_shares"] = f
 		}
 	}
