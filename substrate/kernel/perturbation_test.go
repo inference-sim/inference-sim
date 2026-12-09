@@ -114,10 +114,13 @@ func perturbationPairs(d *load.Data, only []string) []perturbationPair {
 	return pairs
 }
 
-// perturbationWorkers is how many workers the memory-bound perturbation tests use: at most two
-// by default, since each holds about 3 GB and the runners that execute them may have 16 GB, or
-// BLIS_PERTURBATION_WORKERS when it is set (ci.yml sets it only on a runner with the memory for
-// more). Never more than GOMAXPROCS. A value that is not a positive integer fails the test.
+// perturbationWorkers is how many workers the perturbation tests use: at most two by default, or
+// BLIS_PERTURBATION_WORKERS when it is set (ci.yml sets it higher only on a runner sized for it).
+// Never more than GOMAXPROCS. A value that is not a positive integer fails the test. Measured
+// peak RSS of the whole test process (not per worker): 229 MB at 6 workers, 730 MB at 16 — well
+// under the large pod's 48 GiB memory limit (k8s/ci/values-large.yaml). The "about 3 GB per
+// worker" this comment used to say was stale by the time this measurement was taken; if it climbs
+// back toward that, re-measure before raising BLIS_PERTURBATION_WORKERS further.
 func perturbationWorkers(t *testing.T) int {
 	t.Helper()
 	n := 2

@@ -203,7 +203,6 @@ func TestEstimateAnswersWhatRunAnswersByTheReducedForm(t *testing.T) {
 		t.Skip("the estimate contract matrix runs every catalog preset on each engine")
 	}
 	for _, c := range append(contractCases(t), contractShortLoops()...) {
-		c := c
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			// Each leg already re-execs into its own OS subprocess (blisLegEnv) with its own

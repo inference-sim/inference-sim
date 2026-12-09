@@ -699,7 +699,6 @@ func TestDeliverGateAlwaysDecides(t *testing.T) {
 					for _, dis := range allDismissals {
 						for _, merge := range allMergeState {
 							for _, round := range []string{"0", "3"} {
-								ci, plan, verdict, qa, dis, merge, round := ci, plan, verdict, qa, dis, merge, round
 								where := ci + "/" + plan + "/" + verdict + "/qa=" + qa + "/dis=" + dis + "/merge=" + merge + " round " + round
 								// Every combination runs as its own subtest so the 2,430-case sweep
 								// fans out across cores instead of spawning deliver-gate.sh one at a
@@ -809,7 +808,6 @@ func TestDeliverGateConflictIsAlwaysNamed(t *testing.T) {
 				for _, qa := range allQAVerdict {
 					for _, dis := range allDismissals {
 						for _, round := range []string{"0", "3"} {
-							ci, plan, verdict, qa, dis, round := ci, plan, verdict, qa, dis, round
 							where := ci + "/" + plan + "/" + verdict + "/qa=" + qa + "/dis=" + dis + " round " + round
 							t.Run(where, func(t *testing.T) {
 								t.Parallel()
