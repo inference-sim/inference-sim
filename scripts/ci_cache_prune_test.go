@@ -13,11 +13,33 @@ import (
 
 // cache-warm saves the Go build cache under a key that ends in the commit, and a restore by prefix
 // reads only the newest entry, so every merge left an entry of about 1 GB that no job reads again
-// and the repository's 10 GB quota filled (#2934). Its last step deletes all but the newest two of
-// its ref and runner type. It is the one job of ci.yml with a write permission (actions: write),
-// and a failed clean-up must not fail it.
+// and the repository's 10 GB quota filled (#2934). cache-prune, which runs after it, deletes all
+// but the newest two of the ref and each runner type. It is the one job of ci.yml with a write
+// permission (actions: write), so it runs on a hosted runner, never a scale-set pod, and a failed
+// clean-up must not fail it.
 
 const pruneStepName = "Delete the superseded Go build caches"
+
+// prunePrefixes are the key prefixes of cache-warm's legs: the all leg on an X64 runner or pod, the
+// bytegate leg on ubuntu-24.04-arm.
+var prunePrefixes = []string{"go-build-Linux-X64-", "go-build-Linux-ARM64-"}
+
+type pruneJobDef struct {
+	Needs  yaml.Node      `yaml:"needs"`
+	RunsOn string         `yaml:"runs-on"`
+	Steps  []pruneStepDef `yaml:"steps"`
+}
+
+func pruneJobs(t *testing.T, text string) map[string]pruneJobDef {
+	t.Helper()
+	var w struct {
+		Jobs map[string]pruneJobDef `yaml:"jobs"`
+	}
+	if err := yaml.Unmarshal([]byte(text), &w); err != nil {
+		t.Fatal(err)
+	}
+	return w.Jobs
+}
 
 type pruneStepDef struct {
 	Name string            `yaml:"name"`
@@ -80,9 +102,9 @@ func cachePruneFindings(t *testing.T, text string) []string {
 	}
 	for id, j := range wf.Jobs {
 		w := writes(t, j.Permissions)
-		if id == "cache-warm" {
+		if id == "cache-prune" {
 			if !slices.Equal(w, []string{"actions: write"}) {
-				bad = append(bad, "cache-warm's write permissions are ["+strings.Join(w, ", ")+"], want [actions: write]")
+				bad = append(bad, "cache-prune's write permissions are ["+strings.Join(w, ", ")+"], want [actions: write]")
 			}
 			continue
 		}
@@ -91,44 +113,62 @@ func cachePruneFindings(t *testing.T, text string) []string {
 		}
 	}
 
-	var cw struct {
-		Jobs map[string]struct {
-			Steps []pruneStepDef `yaml:"steps"`
-		} `yaml:"jobs"`
-	}
-	if err := yaml.Unmarshal([]byte(text), &cw); err != nil {
-		t.Fatal(err)
-	}
-	steps := cw.Jobs["cache-warm"].Steps
-	save, prune := -1, -1
-	for i, s := range steps {
-		switch {
-		case strings.HasPrefix(s.Uses, "actions/cache/save@"):
-			save = i
-		case s.Name == pruneStepName:
-			prune = i
-		default:
-			for k, v := range s.Env {
-				if strings.Contains(v, "github.token") || strings.Contains(v, "secrets.") {
-					bad = append(bad, "cache-warm step "+s.Name+" gets the token ("+k+"); only the clean-up needs it")
-				}
+	jobs := pruneJobs(t, text)
+	saved := false
+	for _, s := range jobs["cache-warm"].Steps {
+		if strings.HasPrefix(s.Uses, "actions/cache/save@") {
+			saved = true
+			if !strings.HasPrefix(s.With["key"], "go-build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(") {
+				bad = append(bad, "cache-warm's saved key "+s.With["key"]+" does not start with the runner-type prefix the clean-up lists")
+			}
+		}
+		for k, v := range s.Env {
+			if strings.Contains(v, "github.token") || strings.Contains(v, "secrets.") {
+				bad = append(bad, "cache-warm step "+s.Name+" gets the token ("+k+"); only the clean-up needs it")
 			}
 		}
 	}
-	switch {
-	case save < 0:
+	if !saved {
 		bad = append(bad, "cache-warm saves no Go build cache")
-	case prune < 0:
-		bad = append(bad, "cache-warm has no step "+pruneStepName)
-	case prune < save:
-		bad = append(bad, "cache-warm deletes the superseded caches before it saves the new one")
-	case !strings.HasPrefix(steps[save].With["key"], steps[prune].Env["PREFIX"]+"${{ hashFiles("):
-		bad = append(bad, "the clean-up's PREFIX "+steps[prune].Env["PREFIX"]+" is not the saved key's runner-type prefix")
+	}
+
+	prune, ok := jobs["cache-prune"]
+	if !ok {
+		return append(bad, "ci.yml has no job cache-prune")
+	}
+	var needs []string
+	if prune.Needs.Kind == yaml.ScalarNode {
+		needs = []string{prune.Needs.Value}
+	} else if prune.Needs.Kind != 0 {
+		if err := prune.Needs.Decode(&needs); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !slices.Contains(needs, "cache-warm") {
+		bad = append(bad, "cache-prune does not wait for cache-warm, so it may delete before the new entry is saved")
+	}
+	if prune.RunsOn != "ubuntu-latest" {
+		bad = append(bad, "cache-prune runs on "+prune.RunsOn+", want ubuntu-latest: a scale-set pod's token must stay read-only")
+	}
+	var step *pruneStepDef
+	for i, s := range prune.Steps {
+		if s.Uses != "" {
+			bad = append(bad, "cache-prune step "+s.Name+" uses "+s.Uses+"; it holds a write token, so it runs only its own script")
+		}
+		if s.Name == pruneStepName {
+			step = &prune.Steps[i]
+		}
+	}
+	switch {
+	case step == nil:
+		bad = append(bad, "cache-prune has no step "+pruneStepName)
+	case !slices.Equal(strings.Fields(step.Env["PREFIXES"]), prunePrefixes):
+		bad = append(bad, "the clean-up's PREFIXES "+step.Env["PREFIXES"]+" are not cache-warm's runner types "+strings.Join(prunePrefixes, " "))
 	}
 	return bad
 }
 
-func TestCacheWarmIsTheOnlyJobThatWritesAndItPrunesAfterSaving(t *testing.T) {
+func TestCachePruneIsTheOnlyJobThatWritesAndRunsHostedAfterCacheWarm(t *testing.T) {
 	text := ciWorkflowText(t)
 	if bad := cachePruneFindings(t, text); len(bad) > 0 {
 		t.Fatalf("findings:\n%s", strings.Join(bad, "\n"))
@@ -151,42 +191,51 @@ func TestCacheWarmIsTheOnlyJobThatWritesAndItPrunesAfterSaving(t *testing.T) {
 	t.Run("the workflow default writes", func(t *testing.T) {
 		has(t, mutate("permissions:\n  contents: read\n", "permissions:\n  contents: write\n"), "default permissions are not read-only")
 	})
-	t.Run("cache-warm loses actions: write", func(t *testing.T) {
-		has(t, mutate("      contents: read\n      actions: write\n", "      contents: read\n"), "want [actions: write]")
+	t.Run("cache-prune loses actions: write", func(t *testing.T) {
+		has(t, mutate("    permissions:\n      actions: write\n", "    permissions:\n      contents: read\n"), "want [actions: write]")
+	})
+	t.Run("cache-warm gains a write permission", func(t *testing.T) {
+		has(t, mutate("  cache-warm:\n    needs: changes\n", "  cache-warm:\n    needs: changes\n    permissions:\n      actions: write\n"), "job cache-warm has a write permission: actions: write")
+	})
+	t.Run("cache-prune does not wait for cache-warm", func(t *testing.T) {
+		has(t, mutate("  cache-prune:\n    needs: cache-warm\n", "  cache-prune:\n    needs: changes\n"), "does not wait for cache-warm")
+	})
+	t.Run("cache-prune runs on a scale-set pod", func(t *testing.T) {
+		has(t, mutate("    needs: cache-warm\n    runs-on: ubuntu-latest\n", "    needs: cache-warm\n    runs-on: ${{ needs.changes.outputs.runner-small || 'ubuntu-latest' }}\n"), "want ubuntu-latest")
+	})
+	t.Run("cache-prune checks out the code", func(t *testing.T) {
+		has(t, mutate("      - name: "+pruneStepName+"\n", "      - name: Checkout code\n        uses: actions/checkout@v4\n      - name: "+pruneStepName+"\n"), "it runs only its own script")
 	})
 	t.Run("the clean-up step is gone", func(t *testing.T) {
 		has(t, mutate("- name: "+pruneStepName, "- name: Something else"), "has no step "+pruneStepName)
 	})
-	t.Run("the clean-up deletes another runner type's entries", func(t *testing.T) {
-		has(t, mutate("PREFIX: go-build-${{ runner.os }}-${{ runner.arch }}-", "PREFIX: go-build-${{ runner.os }}-"), "is not the saved key's runner-type prefix")
+	t.Run("the clean-up misses a runner type", func(t *testing.T) {
+		has(t, mutate("PREFIXES: go-build-Linux-X64- go-build-Linux-ARM64-", "PREFIXES: go-build-Linux-X64-"), "are not cache-warm's runner types")
+	})
+	t.Run("the saved key loses its runner type", func(t *testing.T) {
+		has(t, strings.ReplaceAll(text, "key: go-build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(", "key: go-build-${{ runner.os }}-${{ hashFiles("), "does not start with the runner-type prefix")
 	})
 	t.Run("another step gets the token", func(t *testing.T) {
 		has(t, mutate("      - name: Compile everything the jobs compile\n", "      - name: Compile everything the jobs compile\n        env:\n          GH_TOKEN: ${{ github.token }}\n"), "only the clean-up needs it")
 	})
 }
 
-// runPrune runs the clean-up step with a fake curl that answers the cache list with list (or
-// fails it, listFail) and fails the deletes of the ids in deleteFail. It returns the ids it was
-// asked to delete, the step's output, and its exit error.
-func runPrune(t *testing.T, list string, listFail bool, deleteFail ...string) ([]string, string, error) {
+// runPrune runs the clean-up step with a fake curl that answers each prefix's cache list with list
+// (the API filters by prefix, and the step's jq does too) or fails the list for the prefix
+// listFail, and fails the deletes of the ids in deleteFail. It returns the ids it was asked to
+// delete, the step's output, and its exit error.
+func runPrune(t *testing.T, list, listFail string, deleteFail ...string) ([]string, string, error) {
 	t.Helper()
 	needJQ(t)
-	var w struct {
-		Jobs map[string]struct {
-			Steps []pruneStepDef `yaml:"steps"`
-		} `yaml:"jobs"`
-	}
-	if err := yaml.Unmarshal([]byte(ciWorkflowText(t)), &w); err != nil {
-		t.Fatal(err)
-	}
 	var step *pruneStepDef
-	for i, s := range w.Jobs["cache-warm"].Steps {
+	steps := pruneJobs(t, ciWorkflowText(t))["cache-prune"].Steps
+	for i, s := range steps {
 		if s.Name == pruneStepName {
-			step = &w.Jobs["cache-warm"].Steps[i]
+			step = &steps[i]
 		}
 	}
 	if step == nil || step.Run == "" {
-		t.Fatalf("cache-warm has no run step %q", pruneStepName)
+		t.Fatalf("cache-prune has no run step %q", pruneStepName)
 	}
 	dir := t.TempDir()
 	fake := `#!/bin/bash
@@ -197,30 +246,27 @@ if [[ " $* " == *" -X DELETE "* ]]; then
   echo "$id" >> "$FAKE_DIR/deleted"; exit 0
 fi
 case "$*" in
-  *"--get https://api.example/repos/inference-sim/inference-sim/actions/caches "*"key=go-build-Linux-X64-"*"ref=refs/heads/main"*) ;;
+  *"--get https://api.example/repos/inference-sim/inference-sim/actions/caches "*"key=go-build-Linux-X64- "*"ref=refs/heads/main"*) ;;
+  *"--get https://api.example/repos/inference-sim/inference-sim/actions/caches "*"key=go-build-Linux-ARM64- "*"ref=refs/heads/main"*) ;;
   *) echo "unexpected curl call: $*" >&2; exit 2;;
 esac
-if [[ -n "$FAKE_LIST_FAIL" ]]; then echo "curl: (22) 502" >&2; exit 22; fi
+if [[ -n "$FAKE_LIST_FAIL" && " $* " == *" key=$FAKE_LIST_FAIL "* ]]; then echo "curl: (22) 502" >&2; exit 22; fi
 printf '%s\n' "$FAKE_LIST"
 `
 	if err := os.WriteFile(filepath.Join(dir, "curl"), []byte(fake), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	listFailEnv := ""
-	if listFail {
-		listFailEnv = "1"
-	}
 	cmd := exec.Command("bash", "-c", step.Run)
 	cmd.Env = append(os.Environ(), "PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"),
-		"FAKE_DIR="+dir, "FAKE_LIST="+list, "FAKE_LIST_FAIL="+listFailEnv, "FAKE_DELETE_FAIL="+strings.Join(deleteFail, " "),
+		"FAKE_DIR="+dir, "FAKE_LIST="+list, "FAKE_LIST_FAIL="+listFail, "FAKE_DELETE_FAIL="+strings.Join(deleteFail, " "),
 		"GH_TOKEN=x", "GITHUB_API_URL=https://api.example", "GITHUB_REPOSITORY=inference-sim/inference-sim",
-		"PREFIX=go-build-Linux-X64-", "REF=refs/heads/main", "KEEP="+step.Env["KEEP"])
+		"PREFIXES="+step.Env["PREFIXES"], "REF=refs/heads/main", "KEEP="+step.Env["KEEP"])
 	out, err := cmd.CombinedOutput()
 	deleted, _ := os.ReadFile(filepath.Join(dir, "deleted"))
 	return strings.Fields(string(deleted)), string(out), err
 }
 
-func TestCacheWarmKeepsTheNewestTwoGoBuildCaches(t *testing.T) {
+func TestCachePruneKeepsTheNewestTwoGoBuildCaches(t *testing.T) {
 	entry := func(id, key, created string) string {
 		return `{"id": ` + id + `, "key": "` + key + `", "ref": "refs/heads/main", "created_at": "` + created + `"}`
 	}
@@ -228,26 +274,36 @@ func TestCacheWarmKeepsTheNewestTwoGoBuildCaches(t *testing.T) {
 		return `{"actions_caches": [` + strings.Join(entries, ",") + `]}`
 	}
 	x64 := func(id, created string) string { return entry(id, "go-build-Linux-X64-h-"+id, created) }
+	arm := func(id, created string) string { return entry(id, "go-build-Linux-ARM64-h-"+id, created) }
 	five := list(
 		x64("13", "2026-12-09T15:22:00Z"),
 		x64("15", "2026-12-09T18:16:00Z"),
 		x64("11", "2026-12-09T14:32:00Z"),
-		entry("20", "go-build-Linux-ARM64-h-20", "2026-12-09T10:00:00Z"),
+		arm("20", "2026-12-09T10:00:00Z"),
 		x64("14", "2026-12-09T15:31:00Z"),
 		x64("12", "2026-12-09T14:57:00Z"),
+	)
+	both := list(
+		x64("11", "2026-12-09T14:32:00Z"),
+		x64("12", "2026-12-09T14:57:00Z"),
+		x64("13", "2026-12-09T15:22:00Z"),
+		arm("22", "2026-12-09T12:00:00Z"),
+		arm("21", "2026-12-09T11:00:00Z"),
+		arm("23", "2026-12-09T13:00:00Z"),
 	)
 	for _, c := range []struct {
 		name       string
 		list       string
-		listFail   bool
+		listFail   string
 		deleteFail []string
 		want       []string
 		warn       bool
 	}{
-		{name: "five entries: the three oldest go, another runner type's stays", list: five, want: []string{"11", "12", "13"}},
+		{name: "five entries: the three oldest go, one of another runner type stays", list: five, want: []string{"11", "12", "13"}},
+		{name: "three of each runner type: the oldest of each goes", list: both, want: []string{"11", "21"}},
 		{name: "two entries: none go", list: list(x64("14", "2026-12-09T15:31:00Z"), x64("15", "2026-12-09T18:16:00Z"))},
 		{name: "no entries", list: list()},
-		{name: "the list fails: nothing goes, the step passes", list: five, listFail: true, warn: true},
+		{name: "one runner type's list fails: the other's still go, the step passes", list: both, listFail: "go-build-Linux-X64-", want: []string{"21"}, warn: true},
 		{name: "the list is not JSON: nothing goes, the step passes", list: "<html>", warn: true},
 		{name: "one delete fails: the others still go, the step passes", list: five, deleteFail: []string{"12"}, want: []string{"11", "13"}, warn: true},
 	} {

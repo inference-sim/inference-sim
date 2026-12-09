@@ -21,7 +21,7 @@ A job goes to a scale set whenever its variable is set. GitHub passes the variab
 pull request run, so a fork's pull request runs hosted, unless its author is on the list in
 `scripts/ci-runners.sh`, which names the scale sets for it (#2793). That list is a default, not a
 security boundary (approval is, below). With the variables unset, this repository's own runs go
-hosted as before; empty the list to do the same for the forks. The gate jobs (`changes`, `required`), `cache-warm`'s arm64 entry, `byte gate arm64`,
+hosted as before; empty the list to do the same for the forks. The gate jobs (`changes`, `required`), `cache-warm`'s arm64 entry, `cache-prune` (the one job with a write token, `actions: write`, to delete superseded caches), `byte gate arm64`,
 `release.yml`, `substrate-registry` (its tests start setup-python's Python with an empty environment, which
 finds its shared library only on a hosted image), the SGLang oracle's `oracle-checks`, `fields`, `treecore-diff` (it needs `rustup`) and
 `oracle` jobs, and the other workflows (`gofmt`, `private-names`, `blis`, `golden-change`) stay
