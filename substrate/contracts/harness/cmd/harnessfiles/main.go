@@ -1,6 +1,6 @@
 // Command harnessfiles writes, or checks, the files an engine repository keeps as copies of
-// blis-substrate's contracts/harness (X7): the golangci-lint settings and the oracle's guard
-// scripts. Run it from the engine repository's root, so the copies come from the substrate
+// blis-substrate's contracts/harness (X7): the golangci-lint settings, the oracle's guard
+// scripts and its Hugging Face fetch policy (hf_fetch.py). Run it from the engine repository's root, so the copies come from the substrate
 // version its go.mod selects:
 //
 //	go run github.com/inference-sim/inference-sim/substrate/contracts/harness/cmd/harnessfiles          # write
