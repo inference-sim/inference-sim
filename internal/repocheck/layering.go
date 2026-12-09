@@ -5,10 +5,12 @@
 package repocheck
 
 import (
-	"bytes"
-	"encoding/json"
+	"bufio"
 	"fmt"
-	"os/exec"
+	"go/build"
+	"io/fs"
+	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 )
@@ -91,35 +93,81 @@ func governed(dir string) bool {
 	return matches("substrate/...", dir) || matches("engines/...", dir)
 }
 
-// ListPackages runs `go list -e -json ./...` in dir and returns the module path and its packages.
+// ListPackages reads the module path from dir's go.mod and walks the tree below it for every
+// package, the way `go list -e -json ./...` reported ImportPath, Imports, TestImports and
+// XTestImports — without a subprocess, and so without needing the network or a populated
+// module cache to resolve anything. It skips the directories go list itself never visits: a
+// name starting with "." or "_", and any directory named testdata.
+//
+// Unlike go list, build.ImportDir only parses each directory's own source for the import
+// strings it names; it never resolves where an imported package lives. So a package that
+// imports something unresolvable no longer fails here — go build and go vet already catch
+// that elsewhere in CI. Package.Error, populated by the old go-list-backed implementation, is
+// left unset: nothing outside this function ever read it.
 func ListPackages(dir string) (string, []Package, error) {
-	mod := exec.Command("go", "list", "-m")
-	mod.Dir = dir
-	modOut, err := mod.Output()
+	module, err := moduleOf(dir)
 	if err != nil {
-		return "", nil, fmt.Errorf("go list -m: %w", err)
-	}
-	cmd := exec.Command("go", "list", "-e", "-json=ImportPath,Imports,TestImports,XTestImports,Error", "./...")
-	cmd.Dir = dir
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	out, err := cmd.Output()
-	if err != nil {
-		return "", nil, fmt.Errorf("go list ./...: %w\n%s", err, stderr.String())
+		return "", nil, err
 	}
 	var pkgs []Package
-	dec := json.NewDecoder(bytes.NewReader(out))
-	for dec.More() {
-		var p Package
-		if err := dec.Decode(&p); err != nil {
-			return "", nil, err
+	walkErr := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
 		}
-		if p.Error != nil {
-			return "", nil, fmt.Errorf("go list: %s: %s", p.ImportPath, p.Error.Err)
+		if !d.IsDir() {
+			return nil
 		}
-		pkgs = append(pkgs, p)
+		if name := d.Name(); path != dir && (strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") || name == "testdata") {
+			return filepath.SkipDir
+		}
+		bp, err := build.ImportDir(path, 0)
+		if err != nil {
+			if _, ok := err.(*build.NoGoError); ok {
+				return nil
+			}
+			return fmt.Errorf("%s: %w", path, err)
+		}
+		rel, err := filepath.Rel(dir, path)
+		if err != nil {
+			return err
+		}
+		importPath := module
+		if rel != "." {
+			importPath = module + "/" + filepath.ToSlash(rel)
+		}
+		pkgs = append(pkgs, Package{
+			ImportPath:   importPath,
+			Imports:      bp.Imports,
+			TestImports:  bp.TestImports,
+			XTestImports: bp.XTestImports,
+		})
+		return nil
+	})
+	if walkErr != nil {
+		return "", nil, walkErr
 	}
-	return strings.TrimSpace(string(modOut)), pkgs, nil
+	return module, pkgs, nil
+}
+
+// moduleOf reads the module path from dir/go.mod's "module" line, the way `go list -m`
+// reports it, without a subprocess.
+func moduleOf(dir string) (string, error) {
+	f, err := os.Open(filepath.Join(dir, "go.mod"))
+	if err != nil {
+		return "", fmt.Errorf("open go.mod: %w", err)
+	}
+	defer f.Close()
+	scanner := bufio.NewScanner(f)
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+		if rest, ok := strings.CutPrefix(line, "module "); ok {
+			return strings.Trim(strings.TrimSpace(rest), `"`), nil
+		}
+	}
+	if err := scanner.Err(); err != nil {
+		return "", fmt.Errorf("read go.mod: %w", err)
+	}
+	return "", fmt.Errorf("%s: no module line", filepath.Join(dir, "go.mod"))
 }
 
 // CheckImports returns the packages of the module whose imports break table, sorted.
