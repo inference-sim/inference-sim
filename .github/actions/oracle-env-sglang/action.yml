@@ -152,13 +152,23 @@ runs:
       working-directory: engines/sglang
       env:
         REVISION: 7ae557604adf67be50417f59c2c2f167def9a775
+        HF_TOKEN: ${{ secrets.HF_TOKEN }}
       run: |
-        python -I - <<'PY'
+        set -euo pipefail
+        for attempt in 1 2 3 4; do
+          if python -I - <<'PY'
         import os
         from huggingface_hub import snapshot_download
         snapshot_download("Qwen/Qwen2.5-0.5B-Instruct", revision=os.environ["REVISION"],
                           local_dir="oracle-model", allow_patterns=["*.json", "*.txt"])
         PY
+          then
+            break
+          fi
+          echo "snapshot_download failed (attempt $attempt/4), retrying..." >&2
+          sleep $((attempt * 15))
+          if [ "$attempt" -eq 4 ]; then echo "snapshot_download failed after 4 attempts" >&2; exit 1; fi
+        done
         echo "revision=$REVISION" >> "$GITHUB_OUTPUT"
     # torch sizes its CPU threads from the CPUs it can see, which in a scale-set pod are the node's
     # (224 on blis-ci-oracle), not the pod's quota (4): every pod was throttled in about a quarter of
