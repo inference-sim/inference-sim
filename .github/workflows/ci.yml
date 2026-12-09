@@ -127,36 +127,43 @@ jobs:
               # Impact-only reruns per #2908 §2: diff against last green head on this PR
               # branch, not the whole PR vs base. Fall back to HEAD^1..HEAD if no green run.
               last_green=""
+              last_green_run=""
               if [ -n "$HEAD_REF" ]; then
-                if ! last_green=$(GH_TOKEN="$GH_TOKEN" gh run list --workflow ci.yml --branch "$HEAD_REF" --json conclusion,headSha,event --jq 'map(select(.conclusion=="success" and .event=="pull_request")) | .[0].headSha' 2>/dev/null); then
+                if ! last_green=$(GH_TOKEN="$GH_TOKEN" gh run list --workflow ci.yml --branch "$HEAD_REF" --json conclusion,headSha,databaseId,event --jq 'map(select(.conclusion=="success" and .event=="pull_request")) | .[0].headSha // empty' 2>/dev/null); then
                   last_green=""
+                fi
+                if [ -n "$last_green" ]; then
+                  if ! last_green_run=$(GH_TOKEN="$GH_TOKEN" gh run list --workflow ci.yml --branch "$HEAD_REF" --json conclusion,headSha,databaseId,event --jq 'map(select(.conclusion=="success" and .event=="pull_request")) | .[0].databaseId // empty' 2>/dev/null); then
+                    last_green_run=""
+                  fi
+                fi
+                if [ -n "$last_green" ] && [ -n "$last_green_run" ]; then
+                  if ! last_green_base=$(GH_TOKEN="$GH_TOKEN" gh api "repos/${{ github.repository }}/actions/runs/$last_green_run" --jq '.pull_requests[0].base.sha // empty' 2>/dev/null); then
+                    last_green_base=""
+                  fi
+                  if [ -n "$last_green_base" ] && [ "$last_green_base" != "$(git rev-parse HEAD^1 2>/dev/null)" ]; then
+                    echo "last green $last_green base $last_green_base differs from HEAD^1 $(git rev-parse HEAD^1 2>/dev/null), falling back to HEAD^1..HEAD" >&2
+                    last_green=""
+                  fi
                 fi
               fi
               if [ -n "$last_green" ] && ! git cat-file -e "$last_green" 2>/dev/null; then
-                git fetch --no-tags --depth=1 origin "$last_green" 2>/dev/null
-                _fetch_rc=$?
-                if [ $_fetch_rc -ne 0 ]; then
-                  git fetch --depth=50 origin "$HEAD_REF" 2>/dev/null
-                  _fetch_rc=$?
-                  if [ $_fetch_rc -ne 0 ]; then
+                if ! git fetch --no-tags --depth=1 origin "$last_green" 2>/dev/null; then
+                  if ! git fetch --depth=50 origin "$HEAD_REF" 2>/dev/null; then
                     echo "::warning::fetch for last_green $last_green failed" >&2
                   fi
                 fi
               fi
               if [ -n "$last_green" ] && git cat-file -e "$last_green" 2>/dev/null; then
                 if ! git merge-base --is-ancestor "$last_green" HEAD^2 2>/dev/null; then
-                  git fetch --deepen=50 2>/dev/null
-                  _deep_rc=$?
-                  if [ $_deep_rc -ne 0 ]; then
+                  if ! git fetch --deepen=50 2>/dev/null; then
                     echo "::warning::deepen for ancestry check failed" >&2
                   fi
                 fi
               fi
               if [ -n "$last_green" ] && git cat-file -e "$last_green" 2>/dev/null && git merge-base --is-ancestor "$last_green" HEAD^2 2>/dev/null; then
                 echo "last green $last_green, diffing $last_green..HEAD^2" >&2
-                git diff --name-only --no-renames --diff-filter=ADMR "$last_green" HEAD^2 > changed.txt
-                _diff_rc=$?
-                if [ $_diff_rc -ne 0 ]; then
+                if ! git diff --name-only --no-renames "$last_green" HEAD^2 > changed.txt; then
                   git diff --name-only --no-renames 'HEAD^1' HEAD > changed.txt
                 fi
               else

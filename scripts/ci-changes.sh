@@ -27,12 +27,14 @@
 #
 # substrate/, engines/vllm and engines/sglang (the DC3 merge, design v4.2.0 section 3.4) are
 # classed by directory. Their non-test, non-testdata files are imported by the simulator, so a
-# change there runs the jobs that link them: substrate/ runs every group, engines/vllm every group
-# but `substrate` and `sglang`, engines/sglang every group but `substrate` and `vllm`. A test file
-# or a testdata/ file there turns on only its own group (plus lint and cmd for a Go file, which
-# scan every Go source). Any other path under engines/, even a .go file, is unclassified and runs
-# everything. `structure` is the cross-directory checks (import graph, path references, module
-# size): every change runs it, because it reads the whole tree.
+# change there runs the jobs that link them: substrate Go files run every group, substrate data
+# files run base+structure+substrate (tiered: nightly covers oracles), substrate/prereg, ledger
+# and tools mark only substrate; engines/vllm runs vllm plus base groups, engines/sglang runs
+# sglang plus base groups. A test file or a testdata/ file there turns on only its own group
+# (plus lint and cmd for a Go file, which scan every Go source). Any other path under engines/,
+# even a .go file, is unclassified and runs everything. `structure` is the cross-directory
+# checks (import graph, path references, module size): every change runs it, because it reads
+# the whole tree.
 #
 # Groups: build lint core cluster kernel workload cmd root scripts llmd bytegate other stack
 #         selected actionlint claudemd structure substrate vllm sglang
