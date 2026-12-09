@@ -270,3 +270,22 @@ func TestAttentionConfigBackendIsTheAttentionBackend(t *testing.T) {
 		t.Errorf("both: %q, %q", s.AttentionBackend, s.AttentionConfigBackend)
 	}
 }
+
+// A parallel-block drafter's query rows a request are its num_query_per_req: K + 1 for DFlash's
+// fill-in block (a bonus query, then K mask queries; dflash/config.py:104-107@3b3ffc97, its
+// sample_from_anchor false by default) and K for DSpark's anchor-first one
+// (dspark/config.py:200-205@3b3ffc97). Every other method, and none, states none.
+func TestBlockQueriesAreTheSpeculatorsQueryRows(t *testing.T) {
+	for _, c := range []struct {
+		method string
+		k      int
+		want   int
+	}{
+		{"dflash", 7, 8}, {"dflash", 1, 2}, {"dspark", 7, 7}, {"dspark", 3, 3},
+		{"eagle3", 3, 0}, {"mtp", 3, 0}, {"ngram", 3, 0}, {"draft_model", 3, 0}, {"dflash", 0, 0}, {"", 0, 0},
+	} {
+		if got := BlockQueries(c.method, c.k); got != c.want {
+			t.Errorf("%q at K = %d: %d query rows a request, want %d", c.method, c.k, got, c.want)
+		}
+	}
+}

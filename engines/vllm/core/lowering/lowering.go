@@ -819,6 +819,7 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 		p.Drafts.Chain = spec
 		p.Drafts.Adaptive = s.EnableAdaptiveVerification
 		p.Drafts.OwnWorkspace = s.Method == "dspark"
+		p.Drafts.BlockQueries = vllmsettings.BlockQueries(s.Method, spec)
 		method := specMethod(s.Method)
 		if method == "" && sp != nil {
 			method = specMethod(sp.Method)

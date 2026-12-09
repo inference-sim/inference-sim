@@ -14,6 +14,7 @@ import (
 	"slices"
 
 	"github.com/inference-sim/inference-sim/engines/vllm/core/engineconfig"
+	"github.com/inference-sim/inference-sim/engines/vllm/core/sched"
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine/plan"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/deployment"
 )
@@ -334,6 +335,20 @@ func DraftPasses(e engineconfig.Engine) (plan.FirstPassRows, plan.PassRequests) 
 		return "", plan.PassRequestsAll
 	}
 	return "", ""
+}
+
+// BlockQueries is a parallel-block drafter's query rows a request (plan.DraftPolicy.BlockQueries):
+// DFlashSpeculator's num_query_per_req, the speculator config's num_query_tokens
+// (vllm/v1/worker/gpu/spec_decode/dflash/speculator.py:93-96@3b3ffc97, dflash/config.py:104-107@3b3ffc97),
+// which is also num_lookahead_tokens (sched.ResolveSpec): K + 1 for DFlash's fill-in layout, its
+// default (sample_from_anchor false, dflash/config.py:72-102@3b3ffc97), and K for DSpark's
+// anchor-first one (dspark/config.py:200-205@3b3ffc97), for a method drafting k tokens. 0 for
+// every other method and for none.
+func BlockQueries(method string, k int) int {
+	if s := sched.ResolveSpec(sched.SpecOptions{Method: method, NumTokens: k}); s.DraftQueryPass {
+		return s.Lookahead
+	}
+	return 0
 }
 
 // OnlineMoE is the format quantization "online" quantizes the routed experts to when the engine

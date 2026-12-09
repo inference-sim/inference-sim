@@ -198,6 +198,9 @@ type Model struct {
 	// specTokens is the pool's draft length (engine.speculative_config.num_speculative_tokens), 0 when it
 	// does not speculate. See batchOf.
 	specTokens int
+	// blockQueries is a parallel-block drafter's query rows a request (vllmsettings.BlockQueries),
+	// 0 for any other drafter and for none.
+	blockQueries int
 	// pad is how a lockstep data-parallel step pads this pool's ranks (#1909).
 	pad dpPadding
 
@@ -613,6 +616,7 @@ func newModel(k kernel.Kernel, id identity) (*Model, error) {
 		decodeThreshold:  decodeThresholdOf(k),
 		smBudget:         id.smCount,
 		specTokens:       spec,
+		blockQueries:     blockQueriesOf(k),
 		pad:              pad,
 		outputTokenTicks: ticks(k.OutputTokenOverhead()),
 		completionTicks:  ticks(k.CompletionOverhead()),
@@ -1289,6 +1293,15 @@ func decodeThresholdOf(k kernel.Kernel) int {
 func draftingSlotsOf(k kernel.Kernel) int {
 	if e, err := decodeEngine(k.Deployment()); err == nil && e.Speculative != nil && e.Speculative.NumSpecTokens > 0 {
 		return lower.DraftingSlots(e.Speculative.Method)
+	}
+	return 0
+}
+
+// blockQueriesOf is the pool's parallel-block query rows a request (vllmsettings.BlockQueries),
+// 0 when it drafts none or drafts otherwise.
+func blockQueriesOf(k kernel.Kernel) int {
+	if e, err := decodeEngine(k.Deployment()); err == nil && e.Speculative != nil && e.Speculative.NumSpecTokens > 0 {
+		return vllmsettings.BlockQueries(e.Speculative.Method, e.Speculative.NumSpecTokens)
 	}
 	return 0
 }

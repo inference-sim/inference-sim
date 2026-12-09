@@ -76,6 +76,8 @@ func TestAPlanThatNoPoolCanHaveIsRefused(t *testing.T) {
 		{"a chain and a tree", func(p *PoolPlan) { p.Drafts = DraftPolicy{Chain: 3, TreeTopK: 2, TreeSteps: 2} }, "is both a chain"},
 		{"an unknown first-pass word", func(p *PoolPlan) { p.Drafts = DraftPolicy{Chain: 3, FirstPassRows: "everything"} }, "Drafts.FirstPassRows"},
 		{"an unknown pass-requests word", func(p *PoolPlan) { p.Drafts = DraftPolicy{Chain: 3, PassRequests: "none"} }, "Drafts.PassRequests"},
+		{"block queries below the chain", func(p *PoolPlan) { p.Drafts = DraftPolicy{Chain: 3, BlockQueries: 2} }, "Drafts.BlockQueries"},
+		{"negative block queries", func(p *PoolPlan) { p.Drafts = DraftPolicy{BlockQueries: -1} }, "Drafts.BlockQueries"},
 		{"a malformed format", func(p *PoolPlan) { p.Weights[0].Format = units.QuantFormat{} }, "Weights[0]"},
 		{"a GPU weight shared", func(p *PoolPlan) { p.Weights[0].Shared = true }, "only a host figure is shared"},
 		{"a buffer with no basis", func(p *PoolPlan) { p.Buffers[0].Basis = "" }, "per rank, per node or for the group"},
