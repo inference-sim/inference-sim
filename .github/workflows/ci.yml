@@ -129,7 +129,9 @@ jobs:
               # branch, not the whole PR vs base. Fall back to HEAD^1..HEAD if no green run.
               last_green=""
               if [ -n "$HEAD_REF" ]; then
-                last_green=$(GH_TOKEN="$GH_TOKEN" gh run list --workflow ci.yml --branch "$HEAD_REF" --json conclusion,headSha,event --jq 'map(select(.conclusion=="success" and .event=="pull_request")) | .[0].headSha' 2>/dev/null || true)
+                if ! last_green=$(GH_TOKEN="$GH_TOKEN" gh run list --workflow ci.yml --branch "$HEAD_REF" --json conclusion,headSha,event --jq 'map(select(.conclusion=="success" and .event=="pull_request")) | .[0].headSha' 2>/dev/null); then
+                  last_green=""
+                fi
               fi
               if [ -n "$last_green" ] && git cat-file -e "$last_green" 2>/dev/null; then
                 echo "last green $last_green, diffing $last_green...HEAD^2" >&2
