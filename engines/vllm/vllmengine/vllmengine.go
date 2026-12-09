@@ -684,6 +684,13 @@ func (p pool) complete(given yaml.Node) yaml.Node {
 		// resolved.BlockSize holds as the larger of that and the stated size.
 		deleteKey(&block, "block_size")
 	}
+	if p.model.SkipLayersRaiseBlockSize() {
+		// kv_cache_dtype_skip_layers raises CacheConfig.block_size itself, for every layer and the KV
+		// manager (Platform._align_heterogeneous_kv_block_size, vllm/platforms/interface.py:951-975@3b3ffc97),
+		// which resolved.BlockSize holds. A stated size kept here would count stated-size blocks
+		// against the raised page.
+		deleteKey(&block, "block_size")
+	}
 	setIfAbsent(&block, "block_size", fmt.Sprint(p.resolved.BlockSize))
 	setIfAbsent(&block, "max_num_seqs", fmt.Sprint(p.resolved.MaxNumSeqs))
 	setIfAbsent(&block, "max_num_batched_tokens", fmt.Sprint(p.resolved.MaxNumBatchedTokens))

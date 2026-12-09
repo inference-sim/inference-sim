@@ -58,6 +58,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -546,6 +547,11 @@ func fromDecoded(in latencykernel.Inputs, engine engineconfig.Engine, data *load
 	if m.resolved.mamba != nil {
 		m.assumed = append(m.assumed, m.resolved.mamba.assumptions...)
 	}
+	if m.resolved.skipRaised {
+		// The deployment's block_size is not the one the engine runs: say so, as the other raises do.
+		m.assumed = append(m.assumed, "block_size = "+strconv.Itoa(m.engine.BlockSize)+" (the deployment states "+
+			strconv.Itoa(engine.BlockSize)+"): "+m.resolved.sources["block_size"])
+	}
 	m.assumed = append(m.assumed, rackHandoffAssumptions(m.id)...)
 	if s := languageModelOnlySubstitution(in.Model, engine, pool.Parallel.PP); s != nil {
 		m.substitutions = append(m.substitutions, *s)
@@ -580,6 +586,7 @@ func fromDecoded(in latencykernel.Inputs, engine engineconfig.Engine, data *load
 	// speculative.draft_model grafted on, so the KV groups sized from it are the priced layers.
 	g := k.Graph()
 	m.graph = &g
+	m.pad.unrouted = lowering.MoESkipsPadding(m.graph, engine)
 	if in.Rules != nil {
 		m.cacheDType = in.Rules.ResolveCacheDType(architectureOf(in.Model), m.id.capabilityMajor,
 			max(pool.Parallel.TP, 1), engine.CacheDType)

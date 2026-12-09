@@ -237,3 +237,35 @@ func TestErgoMegaMoEIsTheOraclesUnderBuildPR71223(t *testing.T) {
 		})
 	}
 }
+
+// ErgoMegaMoE moves its dispatch and combine inside its one DeepGEMM launch, over a symmetric buffer
+// every EP rank maps, with no collective call (fused_moe/deep_gemm_mega_moe.py:1255-1284@42df5c5d), so
+// the plan states the dispatch in-kernel for build pr-71223 with deep_gemm_mega_moe, on the dense
+// dispatch auto resolves (allgather_reducescatter). The pin's Ergo MoE runs that dispatch as NCCL
+// collectives, and its plan does not state it.
+func TestErgoMegaMoEDispatchIsInKernelUnderBuildPR71223(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		at   where
+		s    vllmsettings.Settings
+		want bool
+	}{
+		{"megamoe dep2", where{"ergo", "gb200-nvl72", megaDEP2}, megaBuild(vllmsettings.Settings{}), true},
+		{"megamoe tp4", where{"ergo", "gb200-nvl72", megaTP4}, megaBuild(vllmsettings.Settings{}), true},
+		{"pin dep2", where{"ergo", "gb200-nvl72", megaDEP2}, vllmsettings.Settings{}, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			l, err := tryLower(t, c.at, c.s)
+			if err != nil {
+				t.Fatal(err)
+			}
+			col := l.Plan.Collectives
+			if !col.MoEDispatches || col.MoERoutedAll2All {
+				t.Fatalf("dispatches %v, routed %v: want the dense dispatch", col.MoEDispatches, col.MoERoutedAll2All)
+			}
+			if col.MoEDispatchInKernel != c.want {
+				t.Errorf("MoEDispatchInKernel = %v, want %v", col.MoEDispatchInKernel, c.want)
+			}
+		})
+	}
+}

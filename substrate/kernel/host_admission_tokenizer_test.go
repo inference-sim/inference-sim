@@ -1,11 +1,14 @@
 package latencykernel
 
 import (
+	"encoding/json"
 	"math"
+	"os"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/inference-sim/inference-sim/substrate/contracts/engine/plan"
 	"github.com/inference-sim/inference-sim/substrate/load"
 )
 
@@ -131,4 +134,67 @@ func TestTheProvenanceOfATokenizerRateNamesTheTokenizer(t *testing.T) {
 		}
 	}
 	t.Fatal("no host_admission_per_token in the provenance")
+}
+
+// Ergo's admission on GB200 is its tokenizer's measured render rate, 0.79 us per prompt token
+// (the serving engine's render timer on the Grace hosts), not the generic 0.35: the catalog pins
+// Ergo's tokenizer.json, and the registry's measured entry is keyed by its SHA-256 on GB200 and
+// Grace, for the code of the engine it was measured on. A part the measurement does not cover
+// keeps the generic rate.
+func TestErgoAdmissionOnGB200IsItsMeasuredRenderRate(t *testing.T) {
+	d, err := load.Embedded()
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile("../registry/inputs/engine_code_ids.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids struct {
+		Engines map[string]struct{ Host string } `json:"engines"`
+	}
+	if err := json.Unmarshal(raw, &ids); err != nil {
+		t.Fatal(err)
+	}
+	measuredOn := ids.Engines["vllm"].Host
+	if measuredOn == "" {
+		t.Fatal("no host CodeID for the measured engine in engine_code_ids.json")
+	}
+	cases := []struct {
+		chip, par  string
+		usPerToken float64
+		method     string
+	}{
+		{"gb200-nvl72", "tp: 4, pp: 1, dp: 2, enable_expert_parallel: true", 0.79, "measured"},
+		{"b200", "tp: 8, pp: 1, dp: 1", 0.35, "assumed"},
+	}
+	for _, c := range cases {
+		t.Run(c.chip, func(t *testing.T) {
+			nodes := 1
+			if c.chip == "gb200-nvl72" {
+				nodes = 2
+			}
+			k := mustKernel(t, planCase(t, d, "ergo", c.chip, nodes, c.par,
+				func(l *plan.Lowered) { l.Plan.Host.CodeID = measuredOn }))
+			grown := k.AdmissionOverhead(100_000) - k.AdmissionOverhead(10_000)
+			want := time.Duration(c.usPerToken * 90_000 * float64(time.Microsecond))
+			if math.Abs(float64(grown-want)) > 0.02*float64(want) {
+				t.Errorf("Ergo on %s: admission of 100k tokens costs %v more than of 10k, want %.2f us/token = %v",
+					c.chip, grown, c.usPerToken, want)
+			}
+			found := false
+			for _, o := range k.Provenance() {
+				if o.Name == "host_admission_per_token" {
+					found = true
+					if o.Method != c.method {
+						t.Errorf("Ergo on %s: host_admission_per_token method %q, want %q (scope %q)",
+							c.chip, o.Method, c.method, o.Scope)
+					}
+				}
+			}
+			if !found {
+				t.Errorf("Ergo on %s: no host_admission_per_token in the provenance", c.chip)
+			}
+		})
+	}
 }
