@@ -133,11 +133,32 @@ jobs:
                 fi
               fi
               if [ -n "$last_green" ] && ! git cat-file -e "$last_green" 2>/dev/null; then
-                git fetch --no-tags --depth=1 origin "$last_green" 2>/dev/null || git fetch --depth=50 origin "$HEAD_REF" 2>/dev/null || true
+                git fetch --no-tags --depth=1 origin "$last_green" 2>/dev/null
+                _fetch_rc=$?
+                if [ $_fetch_rc -ne 0 ]; then
+                  git fetch --depth=50 origin "$HEAD_REF" 2>/dev/null
+                  _fetch_rc=$?
+                  if [ $_fetch_rc -ne 0 ]; then
+                    echo "::warning::fetch for last_green $last_green failed" >&2
+                  fi
+                fi
+              fi
+              if [ -n "$last_green" ] && git cat-file -e "$last_green" 2>/dev/null; then
+                if ! git merge-base --is-ancestor "$last_green" HEAD^2 2>/dev/null; then
+                  git fetch --deepen=50 2>/dev/null
+                  _deep_rc=$?
+                  if [ $_deep_rc -ne 0 ]; then
+                    echo "::warning::deepen for ancestry check failed" >&2
+                  fi
+                fi
               fi
               if [ -n "$last_green" ] && git cat-file -e "$last_green" 2>/dev/null && git merge-base --is-ancestor "$last_green" HEAD^2 2>/dev/null; then
                 echo "last green $last_green, diffing $last_green..HEAD^2" >&2
-                git diff --name-only --no-renames --diff-filter=ADMR "$last_green" HEAD^2 > changed.txt || git diff --name-only --no-renames 'HEAD^1' HEAD > changed.txt
+                git diff --name-only --no-renames --diff-filter=ADMR "$last_green" HEAD^2 > changed.txt
+                _diff_rc=$?
+                if [ $_diff_rc -ne 0 ]; then
+                  git diff --name-only --no-renames 'HEAD^1' HEAD > changed.txt
+                fi
               else
                 git diff --name-only --no-renames 'HEAD^1' HEAD > changed.txt
               fi
