@@ -4,9 +4,11 @@ or retry fix reaches every fetcher at once.
 
 Only https on huggingface.co or its CDN is fetched, and a redirect is followed only there. HF_TOKEN,
 if set, is sent as "Authorization: Bearer $HF_TOKEN" as an unredirected header, so urllib never
-copies it onto a redirect; HubRedirect also strips any Authorization header off huggingface.co
-itself. A 429, a 5xx or a transport failure is retried with exponential backoff (1s, capped at 10s,
-4 attempts), honouring Retry-After (seconds or an HTTP-date, capped at 60s so a job does not stall).
+copies it onto a redirect; HubRedirect puts it back on a redirect to huggingface.co itself (the
+Hub's /resolve/ answers with a 307 to /api/resolve-cache/, which checks gated access) and strips
+any Authorization header off every other host. A 429, a 5xx or a transport failure is retried with
+exponential backoff (1s, capped at 10s, 4 attempts), honouring Retry-After (seconds or an HTTP-date,
+capped at 60s so a job does not stall).
 
 Standard library only. A script under oracle/<dir>/ imports it after adding oracle/ to sys.path
 (-I leaves the script directory off sys.path).
@@ -55,7 +57,15 @@ class HubRedirect(urllib.request.HTTPRedirectHandler):
         if u.scheme != "https" or not host_allowed(u.hostname):
             raise Refused(f"redirect to {newurl!r} refused: only https on huggingface.co or its CDN is allowed")
         new = super().redirect_request(req, fp, code, msg, headers, newurl)
-        if new is not None and u.hostname.lower() != "huggingface.co":
+        if new is None:
+            return new
+        if u.hostname.lower() == "huggingface.co":
+            # The Hub answers /resolve/ with a 307 to /api/resolve-cache/ on huggingface.co, which
+            # checks gated access too, so the unredirected token goes on that hop and no other.
+            token = req.get_header("Authorization")
+            if token:
+                new.add_unredirected_header("Authorization", token)
+        else:
             new.remove_header("Authorization")
         return new
 
@@ -94,12 +104,15 @@ def retry_after(err):
         return None
     val = str(val).strip()
     try:
-        return float(val)
+        secs = float(val)
     except ValueError:
         pass
+    else:
+        # A negative or nan value would make time.sleep raise; inf is capped by the caller.
+        return secs if secs >= 0 else None
     try:
         dt = email.utils.parsedate_to_datetime(val)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
     if dt is None:
         return None

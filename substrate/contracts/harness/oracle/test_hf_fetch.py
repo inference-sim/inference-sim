@@ -108,6 +108,16 @@ class HFFetch(unittest.TestCase):
                 with self.assertRaises(hf_fetch.Refused):
                     hf_fetch.HubRedirect().redirect_request(req, None, 302, "Found", {}, target)
 
+    def test_unredirected_token_follows_a_redirect_on_huggingface_co_only(self):
+        with unittest.mock.patch.dict(os.environ, {"HF_TOKEN": "secret123"}):
+            req = hf_fetch.request(URL)
+        cache = "https://huggingface.co/api/resolve-cache/models/Owner/Model-1/" + "a" * 40 + "/config.json"
+        new = hf_fetch.HubRedirect().redirect_request(req, None, 307, "Temporary Redirect", {}, cache)
+        self.assertEqual(new.get_header("Authorization"), "Bearer secret123")
+        self.assertNotIn("Authorization", new.headers)   # still unredirected on the next hop
+        cdn = hf_fetch.HubRedirect().redirect_request(new, None, 302, "Found", {}, "https://cas-bridge.xethub.hf.co/f")
+        self.assertIsNone(cdn.get_header("Authorization"))
+
     def test_429_5xx_and_transport_errors_retried_with_backoff(self):
         op = Opener(http_error(429), http_error(503), ConnectionResetError("reset"), data=b"done")
         data, sleeps = self.get(op)
@@ -150,6 +160,9 @@ class HFFetch(unittest.TestCase):
         past = email.utils.formatdate(time.time() - 30, usegmt=True)
         self.assertEqual(hf_fetch.retry_after(http_error(429, {"Retry-After": past})), 0.0)
         self.assertIsNone(hf_fetch.retry_after(http_error(429, {"Retry-After": "soon"})))
+        for bad in ("-5", "nan", "Wed, 21 Oct 2015 07:28:00 +99999999999999999999"):
+            with self.subTest(header=bad):
+                self.assertIsNone(hf_fetch.retry_after(http_error(429, {"Retry-After": bad})))
         self.assertIsNone(hf_fetch.retry_after(http_error(429)))
         self.assertIsNone(hf_fetch.retry_after(OSError("down")))
 
