@@ -14,13 +14,6 @@ import (
 	"github.com/inference-sim/inference-sim/engines/vllm/internal/testgz"
 )
 
-// pendingSWAGoldens names the scenarios whose goldens are not yet recorded at the pin; any other
-// scenario without a golden fails.
-var pendingSWAGoldens = map[string]bool{
-	"swa-pcp2-prefix-caching-on":  true,
-	"swa-pcp2-prefix-caching-off": true,
-}
-
 // The scenarios under oracle/scenarios/swa state swa_bounded_replay and leave vLLM to resolve the
 // DeepSeek-V4.1 sliding-window caches' layout; core/sched/testdata/golden-swa/<name>.json records
 // what vLLM's own statements resolved it to. The pool of the same statement must lay its
@@ -49,11 +42,7 @@ func TestSWALayoutFollowsTheStatedFieldAsVLLMResolvesIt(t *testing.T) {
 				} `json:"swa_layout"`
 			}
 			readOracleJSON(t, path, &sc)
-			goldenPath := filepath.Join("../../core/sched/testdata/golden-swa", name+".json")
-			if pendingSWAGoldens[name] && !testgz.Exists(goldenPath) {
-				t.Skipf("%s is not recorded yet (oracle-vllm / oracle-scenarios records it)", goldenPath)
-			}
-			readOracleJSON(t, goldenPath, &golden)
+			readOracleJSON(t, filepath.Join("../../core/sched/testdata/golden-swa", name+".json"), &golden)
 
 			r := repos()
 			r.Scenarios = "../../testdata/scenarios"
