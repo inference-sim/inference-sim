@@ -75,6 +75,7 @@ func gateJobSteps(t *testing.T, wf string) []wiringStep {
 // catches `deliver-correct`, where the delivery-branch checkout must come AFTER the gate, never
 // before it.
 func TestGateRunsFromTrustedDefaultBranchCheckout(t *testing.T) {
+	t.Parallel()
 	for _, wf := range []string{
 		"deliver-implement.yml",
 		"deliver-verify.yml",
@@ -82,6 +83,7 @@ func TestGateRunsFromTrustedDefaultBranchCheckout(t *testing.T) {
 		"claude.yml",
 	} {
 		t.Run(wf, func(t *testing.T) {
+			t.Parallel()
 			steps := gateJobSteps(t, wf)
 			var lastCheckoutRef string
 			var sawCheckout, checked bool
@@ -116,6 +118,7 @@ func TestGateRunsFromTrustedDefaultBranchCheckout(t *testing.T) {
 // checkout that is NOT pinned to the default branch (the delivery branch). Without it, moving the
 // delivery checkout back before the gate would silently reopen the bypass.
 func TestCorrectChecksOutDeliveryBranchOnlyAfterGate(t *testing.T) {
+	t.Parallel()
 	steps := gateJobSteps(t, "deliver-correct.yml")
 	gateIdx := -1
 	for i, s := range steps {
@@ -153,8 +156,10 @@ func TestCorrectChecksOutDeliveryBranchOnlyAfterGate(t *testing.T) {
 // label POST does not trip the repo-wide PR-creation guard) and consumed by the gate as `PR_AUTHOR`;
 // the sub-issue author is resolved in the gate. Assert the JOB resolves both and the gate checks both.
 func TestVerifyAndCorrectGateBothAuthors(t *testing.T) {
+	t.Parallel()
 	for _, wf := range []string{"deliver-verify.yml", "deliver-correct.yml"} {
 		t.Run(wf, func(t *testing.T) {
+			t.Parallel()
 			steps := gateJobSteps(t, wf)
 			var gateRun, jobRun string
 			for _, s := range steps {
@@ -192,6 +197,7 @@ func TestVerifyAndCorrectGateBothAuthors(t *testing.T) {
 // is the ONLY signal. If that comment cannot be posted the job must fail LOUDLY (red run), not exit 0
 // green-with-no-explanation — the silent-refusal class R1 exists for.
 func TestClaudeGateFailsLoudWhenRefusalCommentCannotPost(t *testing.T) {
+	t.Parallel()
 	body := readWorkflow(t, "claude.yml")
 	if !strings.Contains(body, "if gh issue comment") {
 		t.Error("claude.yml author gate does not condition on whether the refusal comment posted; a " +
@@ -207,8 +213,10 @@ func TestClaudeGateFailsLoudWhenRefusalCommentCannotPost(t *testing.T) {
 // generic failure reporter must EXCLUDE the handled author-block — otherwise a refusal draws two
 // comments and a misleading "the automation failed, re-issue once fixed" verdict.
 func TestVerifyAndCorrectReporterExcludeAuthorBlock(t *testing.T) {
+	t.Parallel()
 	for _, wf := range []string{"deliver-verify.yml", "deliver-correct.yml"} {
 		t.Run(wf, func(t *testing.T) {
+			t.Parallel()
 			body := readWorkflow(t, wf)
 			if !strings.Contains(body, "steps.author_gate.outputs.blocked != 'true'") {
 				t.Errorf("%s failure reporter does not exclude the author-block "+
@@ -223,6 +231,7 @@ func TestVerifyAndCorrectReporterExcludeAuthorBlock(t *testing.T) {
 // only because `permissions:` cannot be varied per trigger — see the file's own comment). Both must
 // gate on author_allowed, or the untrusted-container hole stays open on one path.
 func TestClaudeGatesBothAgentJobsOnAuthor(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join("..", ".github", "workflows", "claude.yml")
 	raw, err := os.ReadFile(path)
 	if err != nil {

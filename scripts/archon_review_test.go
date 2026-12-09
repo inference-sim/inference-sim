@@ -169,6 +169,7 @@ func planRepo(t *testing.T, planAt string) (dir, base, head string) {
 }
 
 func TestReview_NoDeclaration_DeltaOnly(t *testing.T) {
+	t.Parallel()
 	repo, base, head := planRepo(t, "base")
 
 	got := runReview(t, repo, map[string]string{
@@ -199,6 +200,7 @@ func TestReview_NoDeclaration_DeltaOnly(t *testing.T) {
 }
 
 func TestReview_PlanOnBase_PassesPlanOnce(t *testing.T) {
+	t.Parallel()
 	repo, base, head := planRepo(t, "base")
 
 	got := runReview(t, repo, map[string]string{
@@ -230,6 +232,7 @@ func TestReview_PlanOnBase_PassesPlanOnce(t *testing.T) {
 // A fork PR controls its own head, so a head-sourced plan is not an independent gate and
 // the comment has to say so.
 func TestReview_PlanFromHead_LabelsUnverified(t *testing.T) {
+	t.Parallel()
 	repo, base, head := planRepo(t, "head")
 
 	got := runReview(t, repo, map[string]string{
@@ -252,6 +255,7 @@ func TestReview_PlanFromHead_LabelsUnverified(t *testing.T) {
 // A PR that asks to be checked against a plan and silently is not would be
 // indistinguishable from a PR with no plan, which removes the gate without telling anyone.
 func TestReview_UnusablePlan_WarnsAndReviewsWithoutPlan(t *testing.T) {
+	t.Parallel()
 	repo, base, head := planRepo(t, "nowhere")
 
 	got := runReview(t, repo, map[string]string{
@@ -282,6 +286,7 @@ func TestReview_UnusablePlan_WarnsAndReviewsWithoutPlan(t *testing.T) {
 
 // The three views must survive a plan file archon rejects.
 func TestReview_PlanAwareRunFails_RetriesWithoutPlan(t *testing.T) {
+	t.Parallel()
 	repo, base, head := planRepo(t, "base")
 
 	got := runReview(t, repo, map[string]string{
@@ -319,6 +324,7 @@ func TestReview_PlanAwareRunFails_RetriesWithoutPlan(t *testing.T) {
 // not cleared before the retry, that bundle gets posted as though it were the delta review —
 // a plan-aware verdict presented under a "plan check failed" warning.
 func TestReview_RetryProducesNoBundle_DoesNotPostTheFailedRun(t *testing.T) {
+	t.Parallel()
 	repo, base, head := planRepo(t, "base")
 
 	got := runReview(t, repo, map[string]string{
@@ -349,6 +355,7 @@ func TestReview_RetryProducesNoBundle_DoesNotPostTheFailedRun(t *testing.T) {
 // The workflow shell is `bash -eo pipefail`, so an unguarded resolver failure would abort
 // the step and post nothing at all.
 func TestReview_ResolverNotExecutable_WarnsAndReviews(t *testing.T) {
+	t.Parallel()
 	repo, base, head := planRepo(t, "base")
 
 	got := runReview(t, repo, map[string]string{
@@ -376,6 +383,7 @@ func TestReview_ResolverNotExecutable_WarnsAndReviews(t *testing.T) {
 }
 
 func TestReview_UnreachableMergeBase_ReportsError(t *testing.T) {
+	t.Parallel()
 	repo := newRepo(t)
 	base := gitCmd(t, repo, "rev-parse", "HEAD")
 	// An orphan root shares no history, so git merge-base genuinely fails.
@@ -401,6 +409,7 @@ func TestReview_UnreachableMergeBase_ReportsError(t *testing.T) {
 }
 
 func TestReview_ArchonFails_ReportsError(t *testing.T) {
+	t.Parallel()
 	repo, base, head := planRepo(t, "nowhere")
 
 	got := runReview(t, repo, map[string]string{
@@ -419,6 +428,7 @@ func TestReview_ArchonFails_ReportsError(t *testing.T) {
 
 // A plan warning must survive a failing review, or the reason the gate did not run is lost.
 func TestReview_ArchonFailsWithPlanWarning_KeepsWarning(t *testing.T) {
+	t.Parallel()
 	repo, base, head := planRepo(t, "nowhere")
 
 	got := runReview(t, repo, map[string]string{
@@ -442,6 +452,7 @@ func TestReview_ArchonFailsWithPlanWarning_KeepsWarning(t *testing.T) {
 // The runner is self-hosted and the output path is fixed, so a body left by an earlier run
 // must not survive into a run that aborts before composing its own.
 func TestReview_AbortedRun_LeavesNoStaleBody(t *testing.T) {
+	t.Parallel()
 	repo := newRepo(t)
 	base := gitCmd(t, repo, "rev-parse", "HEAD")
 	scratch := t.TempDir()
@@ -471,6 +482,7 @@ func TestReview_AbortedRun_LeavesNoStaleBody(t *testing.T) {
 }
 
 func TestReview_MissingRequiredEnv_ExitsTwo(t *testing.T) {
+	t.Parallel()
 	repo, _, head := planRepo(t, "base")
 
 	got := runReview(t, repo, map[string]string{"BASE_SHA": "", "HEAD_SHA": head}, nil)
@@ -486,6 +498,7 @@ func TestReview_MissingRequiredEnv_ExitsTwo(t *testing.T) {
 // GitHub caps a comment at 65536 characters, so an oversize review is truncated for the
 // comment while the job summary keeps the whole thing.
 func TestReview_OversizeReview_TruncatesWithRunLink(t *testing.T) {
+	t.Parallel()
 	repo, base, head := planRepo(t, "nowhere")
 	const runURL = "https://example.invalid/run/42"
 

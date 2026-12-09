@@ -33,6 +33,7 @@ func dockerfileTakesGoVersionArg(dockerfile string) bool {
 }
 
 func TestDockerfileTakesTheGoVersionAsABuildArgument(t *testing.T) {
+	t.Parallel()
 	if !dockerfileTakesGoVersionArg(readRepoFile(t, "Dockerfile")) {
 		t.Error("Dockerfile must declare `ARG GO_VERSION` (no default) and build `FROM golang:${GO_VERSION}-alpine`")
 	}
@@ -41,6 +42,7 @@ func TestDockerfileTakesTheGoVersionAsABuildArgument(t *testing.T) {
 // The release workflow is the one place CI builds the image. It must read the version from go.mod
 // and pass it as the GO_VERSION build argument.
 func TestReleaseWorkflowPassesTheGoModVersion(t *testing.T) {
+	t.Parallel()
 	wf := readRepoFile(t, ".github", "workflows", "release.yml")
 	if !strings.Contains(wf, "s/^go //p' go.mod") {
 		t.Error("release.yml must read the Go version from the go directive of go.mod")
@@ -51,6 +53,7 @@ func TestReleaseWorkflowPassesTheGoModVersion(t *testing.T) {
 }
 
 func TestDockerfileGoVersionArgParser(t *testing.T) {
+	t.Parallel()
 	cases := map[string]bool{
 		"# syntax=docker/dockerfile:1\nARG GO_VERSION\nFROM golang:${GO_VERSION}-alpine AS builder\nFROM alpine:3.19\n": true,
 		"ARG GO_VERSION=1.20\nFROM golang:${GO_VERSION}-alpine AS builder\n":                                            false, // default hides a missing argument

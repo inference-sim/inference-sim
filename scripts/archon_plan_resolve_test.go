@@ -197,6 +197,7 @@ func runResolve(t *testing.T, repoDir, baseRef, headRef, declPath string, extraA
 }
 
 func TestResolve_NoDeclaration_ReportsNone(t *testing.T) {
+	t.Parallel()
 	repo := newRepo(t)
 	base := commitFileAt(t, repo, declaredPlan, `{"holes":2}`)
 
@@ -213,6 +214,7 @@ func TestResolve_NoDeclaration_ReportsNone(t *testing.T) {
 // A declaration file that was never written must not look like "no declaration": that
 // would drop the plan gate exactly when the collecting step misbehaved.
 func TestResolve_MissingDeclarationFile_ReportsError(t *testing.T) {
+	t.Parallel()
 	repo := newRepo(t)
 	base := gitCmd(t, repo, "rev-parse", "HEAD")
 
@@ -229,6 +231,7 @@ func TestResolve_MissingDeclarationFile_ReportsError(t *testing.T) {
 // Existence is not readability: an unreadable declaration file must not read as "no
 // declaration", which would drop the plan gate silently.
 func TestResolve_UnreadableDeclarationFile_ReportsError(t *testing.T) {
+	t.Parallel()
 	// chmod 000 denies a read to everyone but root, which the permission bits do not bind.
 	if os.Geteuid() == 0 {
 		t.Skip("chmod 000 does not deny reads to root, so the declaration stays readable (#1741)")
@@ -249,6 +252,7 @@ func TestResolve_UnreadableDeclarationFile_ReportsError(t *testing.T) {
 }
 
 func TestResolve_WrongArgCount_ExitsTwo(t *testing.T) {
+	t.Parallel()
 	repo := newRepo(t)
 
 	got := runResolve(t, repo, "", "", "", "only-one-argument")
@@ -262,6 +266,7 @@ func TestResolve_WrongArgCount_ExitsTwo(t *testing.T) {
 }
 
 func TestResolve_UnsafePath_Rejected(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name string
 		path string
@@ -279,6 +284,7 @@ func TestResolve_UnsafePath_Rejected(t *testing.T) {
 		{"over length", "specs/" + strings.Repeat("a", 300) + ".json"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			repo := newRepo(t)
 			base := gitCmd(t, repo, "rev-parse", "HEAD")
 
@@ -303,6 +309,7 @@ func TestResolve_UnsafePath_Rejected(t *testing.T) {
 }
 
 func TestResolve_DeclarationWithNoPath_ReportsError(t *testing.T) {
+	t.Parallel()
 	repo := newRepo(t)
 	base := gitCmd(t, repo, "rev-parse", "HEAD")
 
@@ -317,6 +324,7 @@ func TestResolve_DeclarationWithNoPath_ReportsError(t *testing.T) {
 }
 
 func TestResolve_PlanOnBase_ResolvesFromBase(t *testing.T) {
+	t.Parallel()
 	repo := newRepo(t)
 	const content = `{"holes":["h1","h2"]}`
 	base := commitFileAt(t, repo, declaredPlan, content)
@@ -339,6 +347,7 @@ func TestResolve_PlanOnBase_ResolvesFromBase(t *testing.T) {
 }
 
 func TestResolve_PlanOnlyOnHead_ResolvesFromHead(t *testing.T) {
+	t.Parallel()
 	repo := newRepo(t)
 	base := gitCmd(t, repo, "rev-parse", "HEAD")
 	const content = `{"holes":[]}`
@@ -362,6 +371,7 @@ func TestResolve_PlanOnlyOnHead_ResolvesFromHead(t *testing.T) {
 
 // A hole PR must not be able to grade itself against a plan it rewrote.
 func TestResolve_PlanOnBoth_PrefersBase(t *testing.T) {
+	t.Parallel()
 	repo := newRepo(t)
 	const onBase = `{"holes":["still-open"]}`
 	const onHead = `{"holes":[]}`
@@ -382,6 +392,7 @@ func TestResolve_PlanOnBoth_PrefersBase(t *testing.T) {
 }
 
 func TestResolve_DeclarationInSecondSection_Resolves(t *testing.T) {
+	t.Parallel()
 	repo := newRepo(t)
 	base := commitFileAt(t, repo, declaredPlan, `{"holes":1}`)
 
@@ -399,6 +410,7 @@ func TestResolve_DeclarationInSecondSection_Resolves(t *testing.T) {
 
 // The PR body is collected first, so its declaration outranks one in a third-party issue.
 func TestResolve_MultipleDeclarations_FirstWins(t *testing.T) {
+	t.Parallel()
 	repo := newRepo(t)
 	const other = "specs/999-other/other.plan.json"
 	commitFileAt(t, repo, other, `{"holes":"other"}`)
@@ -418,6 +430,7 @@ func TestResolve_MultipleDeclarations_FirstWins(t *testing.T) {
 
 // GitHub API bodies use CRLF; an unstripped \r fails validation on every real PR.
 func TestResolve_CRLFDeclaration_Resolves(t *testing.T) {
+	t.Parallel()
 	repo := newRepo(t)
 	base := commitFileAt(t, repo, declaredPlan, `{"holes":1}`)
 
@@ -430,6 +443,7 @@ func TestResolve_CRLFDeclaration_Resolves(t *testing.T) {
 
 // The templates wrap the declaration in backticks and bold markers.
 func TestResolve_MarkdownWrappedDeclaration_Resolves(t *testing.T) {
+	t.Parallel()
 	for _, decl := range []string{
 		"`archon-plan: " + declaredPlan + "`",
 		"- archon-plan: " + declaredPlan,
@@ -437,6 +451,7 @@ func TestResolve_MarkdownWrappedDeclaration_Resolves(t *testing.T) {
 		"**archon-plan:** " + declaredPlan,
 	} {
 		t.Run(decl, func(t *testing.T) {
+			t.Parallel()
 			repo := newRepo(t)
 			base := commitFileAt(t, repo, declaredPlan, `{"holes":1}`)
 
@@ -454,6 +469,7 @@ func TestResolve_MarkdownWrappedDeclaration_Resolves(t *testing.T) {
 
 // Prose mentioning the convention must not be read as a declaration.
 func TestResolve_ProseMention_ReportsNone(t *testing.T) {
+	t.Parallel()
 	repo := newRepo(t)
 	base := commitFileAt(t, repo, declaredPlan, `{"holes":1}`)
 
@@ -469,6 +485,7 @@ func TestResolve_ProseMention_ReportsNone(t *testing.T) {
 // is the safe direction: reporting `none` here would let a genuinely broken declaration pass
 // as a PR that never asked for a plan check.
 func TestResolve_LineInitialProse_ReportsErrorNotNone(t *testing.T) {
+	t.Parallel()
 	repo := newRepo(t)
 	base := commitFileAt(t, repo, declaredPlan, `{"holes":1}`)
 
@@ -477,6 +494,7 @@ func TestResolve_LineInitialProse_ReportsErrorNotNone(t *testing.T) {
 		"archon-plan: see the sub-issue for the path",
 	} {
 		t.Run(decl, func(t *testing.T) {
+			t.Parallel()
 			got := runResolve(t, repo, base, base, writeDecl(t, decl+"\n"))
 
 			if got.status() != "error" {
@@ -490,6 +508,7 @@ func TestResolve_LineInitialProse_ReportsErrorNotNone(t *testing.T) {
 }
 
 func TestResolve_PlanInNeitherCommit_ReportsError(t *testing.T) {
+	t.Parallel()
 	repo := newRepo(t)
 	base := gitCmd(t, repo, "rev-parse", "HEAD")
 
@@ -509,6 +528,7 @@ func TestResolve_PlanInNeitherCommit_ReportsError(t *testing.T) {
 // The declared path exists in the working tree and is committed nowhere. Any
 // implementation that reads the filesystem instead of git resolves it and fails here.
 func TestResolve_PlanOnlyInWorkingTree_ReportsError(t *testing.T) {
+	t.Parallel()
 	repo := newRepo(t)
 	base := gitCmd(t, repo, "rev-parse", "HEAD")
 	writeInRepo(t, repo, declaredPlan, []byte(`{"holes":"uncommitted"}`))
@@ -525,6 +545,7 @@ func TestResolve_PlanOnlyInWorkingTree_ReportsError(t *testing.T) {
 
 // A broken base copy must not hand grading back to the PR's own head copy.
 func TestResolve_EmptyBlobOnBase_ReportsError(t *testing.T) {
+	t.Parallel()
 	repo := newRepo(t)
 	base := commitFileAt(t, repo, declaredPlan, "")
 	head := commitFileAt(t, repo, declaredPlan, `{"holes":[]}`)
@@ -540,6 +561,7 @@ func TestResolve_EmptyBlobOnBase_ReportsError(t *testing.T) {
 }
 
 func TestResolve_PathIsDirectory_ReportsError(t *testing.T) {
+	t.Parallel()
 	repo := newRepo(t)
 	base := commitTreeAt(t, repo, declaredPlan)
 
@@ -554,6 +576,7 @@ func TestResolve_PathIsDirectory_ReportsError(t *testing.T) {
 }
 
 func TestResolve_PathIsSymlink_ReportsError(t *testing.T) {
+	t.Parallel()
 	repo := newRepo(t)
 	base := commitSymlinkAt(t, repo, declaredPlan, "/etc/passwd")
 
@@ -568,6 +591,7 @@ func TestResolve_PathIsSymlink_ReportsError(t *testing.T) {
 }
 
 func TestResolve_OversizePlan_ReportsError(t *testing.T) {
+	t.Parallel()
 	repo := newRepo(t)
 	base := commitFileAt(t, repo, declaredPlan, strings.Repeat("x", 1024*1024+1))
 
@@ -584,6 +608,7 @@ func TestResolve_OversizePlan_ReportsError(t *testing.T) {
 // git ls-tree prints nothing both for an absent path and for an unknown commit. Without a
 // reachability check an unfetched base tip would silently degrade to the head copy.
 func TestResolve_UnknownBaseCommit_ReportsError(t *testing.T) {
+	t.Parallel()
 	repo := newRepo(t)
 	const unknown = "0123456789abcdef0123456789abcdef01234567"
 	head := commitFileAt(t, repo, declaredPlan, `{"holes":[]}`)
@@ -600,6 +625,7 @@ func TestResolve_UnknownBaseCommit_ReportsError(t *testing.T) {
 
 // A plan removed on the head is still resolved from the base.
 func TestResolve_PlanRemovedOnHead_ResolvesFromBase(t *testing.T) {
+	t.Parallel()
 	repo := newRepo(t)
 	const content = `{"holes":["h1"]}`
 	base := commitFileAt(t, repo, declaredPlan, content)

@@ -76,6 +76,7 @@ func groupsOf(s string) []string {
 func sameSet(a, b []string) bool { return strings.Join(a, " ") == strings.Join(b, " ") }
 
 func TestCIChangesSampleChangeLists(t *testing.T) {
+	t.Parallel()
 	everything := groupsOf(strings.Join(ciGroups, " "))
 	for _, c := range []struct {
 		name  string
@@ -157,6 +158,7 @@ func TestCIChangesSampleChangeLists(t *testing.T) {
 // --all and an empty change list run everything: a dispatch is read as the whole suite, and an
 // empty diff is not evidence that nothing changed.
 func TestCIChangesAllAndEmpty(t *testing.T) {
+	t.Parallel()
 	everything := groupsOf(strings.Join(ciGroups, " "))
 	if got := changesFor(t, []string{"--all"}); !sameSet(got, everything) {
 		t.Errorf("--all turned on %v", got)
@@ -249,6 +251,7 @@ func contains(list []string, s string) bool {
 // The table in ci-changes.sh was written from `go list -deps -test`; this keeps it honest when
 // an import is added.
 func TestCIChangesCoverTheGoImportGraph(t *testing.T) {
+	t.Parallel()
 	if testing.Short() {
 		t.Skip("lists the module's packages with go list")
 	}
@@ -296,6 +299,7 @@ func TestCIChangesCoverTheGoImportGraph(t *testing.T) {
 // of any package the binary links, and every file it embeds, must turn both on. A _test.go file
 // of those packages must not turn the byte gate on.
 func TestCIChangesCoverTheBinary(t *testing.T) {
+	t.Parallel()
 	if testing.Short() {
 		t.Skip("lists the module's packages with go list")
 	}
@@ -341,6 +345,7 @@ func TestCIChangesCoverTheBinary(t *testing.T) {
 // Every group the filter prints is one ci.yml reads, and every group ci.yml reads is printed: a
 // misspelled flag would otherwise leave a job permanently off.
 func TestCIChangesGroupsMatchTheWorkflow(t *testing.T) {
+	t.Parallel()
 	raw, err := os.ReadFile("../.github/workflows/ci.yml")
 	if err != nil {
 		t.Fatal(err)

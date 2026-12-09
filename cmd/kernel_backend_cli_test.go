@@ -477,6 +477,7 @@ func scenarioWithOffloadSet(t *testing.T, dir, scenario string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = os.RemoveAll(out) })
 	return out
 }
 
