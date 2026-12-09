@@ -256,7 +256,9 @@ printf '%s\n' "$FAKE_LIST"
 	if err := os.WriteFile(filepath.Join(dir, "curl"), []byte(fake), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command("bash", "-c", step.Run)
+	// The runner runs a run step as bash --noprofile --norc -eo pipefail, so an unguarded failure
+	// fails the job; run it the same way.
+	cmd := exec.Command("bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", step.Run)
 	cmd.Env = append(os.Environ(), "PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"),
 		"FAKE_DIR="+dir, "FAKE_LIST="+list, "FAKE_LIST_FAIL="+listFail, "FAKE_DELETE_FAIL="+strings.Join(deleteFail, " "),
 		"GH_TOKEN=x", "GITHUB_API_URL=https://api.example", "GITHUB_REPOSITORY=inference-sim/inference-sim",
