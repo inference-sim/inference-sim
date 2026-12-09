@@ -35,7 +35,7 @@ func (d *EngineDriver) AddRemote(req *Request, peer plan.Endpoint, remoteTokens 
 	// queues the handoff as a waiting request (the vLLM engine) would otherwise count
 	// it as that work, and an idle engine would never be stepped to start the pull.
 	before := d.eng.Snapshot()
-	if err := d.eng.Add(er, now); err != nil {
+	if err := d.addToEngine(er, now); err != nil {
 		panic(fmt.Sprintf("engine driver: AddRemote(%s): %v", req.ID, err))
 	}
 	if d.remote == nil {
@@ -115,7 +115,7 @@ func (d *EngineDriver) LandRemote(req *Request, now int64) {
 	}
 	delete(d.pulls, req.ID)
 	delete(d.remote, req.ID)
-	if err := d.eng.TransferDone(id, true, now); err != nil {
+	if err := d.transferLanded(id, now); err != nil {
 		panic(fmt.Sprintf("engine driver: TransferDone(%d) for %s: %v", id, req.ID, err))
 	}
 	req.State = StateQueued
@@ -209,7 +209,7 @@ func (d *EngineDriver) ReleaseHandoff(req *Request, now int64) {
 		panic(fmt.Sprintf("engine driver: ReleaseHandoff(%s): the engine holds no KV for it", req.ID))
 	}
 	delete(d.holds, req.ID)
-	if err := d.eng.TransferDone(h.Transfer, true, now); err != nil {
+	if err := d.transferLanded(h.Transfer, now); err != nil {
 		panic(fmt.Sprintf("engine driver: TransferDone(%d) for %s: %v", h.Transfer, req.ID, err))
 	}
 	// The freed blocks may admit a request waiting for KV, so the engine is stepped now, as for
@@ -312,7 +312,7 @@ func (d *EngineDriver) TierLanded(id engine.TransferID, now int64) {
 	}
 	delete(d.tierOf, id)
 	d.tierRunning[kind] = false
-	if err := d.eng.TransferDone(id, true, now); err != nil {
+	if err := d.transferLanded(id, now); err != nil {
 		panic(fmt.Sprintf("engine driver: TransferDone(%d) of a tier transfer: %v", id, err))
 	}
 	d.pumpTier(kind, now)
@@ -329,7 +329,7 @@ type driverTierTransferDone struct {
 func (e *driverTierTransferDone) Timestamp() int64 { return e.at }
 func (e *driverTierTransferDone) Priority() int    { return PriorityQueued }
 func (e *driverTierTransferDone) run(d *EngineDriver) {
-	if err := d.eng.TransferDone(e.id, true, e.at); err != nil {
+	if err := d.transferLanded(e.id, e.at); err != nil {
 		panic(fmt.Sprintf("engine driver: TransferDone(%d) of a tier transfer: %v", e.id, err))
 	}
 	d.kick(e.at)

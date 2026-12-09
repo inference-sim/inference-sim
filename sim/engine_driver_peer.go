@@ -137,7 +137,7 @@ func (d *EngineDriver) PeerWriteLanded(id engine.TransferID, now int64) {
 		// Its request was aborted (AbortLeg) and the engine told the WRITE is over.
 		return
 	}
-	if err := d.eng.TransferDone(id, true, now); err != nil {
+	if err := d.transferLanded(id, now); err != nil {
 		panic(fmt.Sprintf("engine driver: TransferDone(%d) of a peer WRITE: %v", id, err))
 	}
 	d.kick(now)
