@@ -198,3 +198,100 @@ func TestResult_PullsLeaveFromEachPrefillPodsOwnNode(t *testing.T) {
 		t.Errorf("pulls left from the egress links of nodes %v, want the two prefill pods' nodes 0 and 1", egress)
 	}
 }
+
+// The external DP counterpart: under external DP load balancing every rank is its own instance
+// (inference-sim#2699), so the host places an instance at its rank's node, as the router's endpoint
+// topology does, and not as the pool's group of the instance's number (inference-sim#2921). The
+// fixture is the poolkv 1P1D deployment with both pools external, one DP8 group on one 8-GPU node per
+// pool; made 2P2D, each pool has two such groups on two nodes. Each run states --horizon: an external
+// DP group's tier copies keep it from ending on its own (inference-sim#2922).
+
+// extDPScenario is the poolkv 1P1D deployment with both pools under external DP load balancing.
+const extDPScenario = "deepseek-v4.1-flash-h200-1p1d-dp8-prefill-cpu1t-extlb.yaml"
+
+// twoGroupsPerPool makes extDPScenario 2P2D: four nodes, two for each pool.
+func twoGroupsPerPool(t *testing.T) func(string) string {
+	return func(s string) string {
+		out := strings.Replace(s, "\n  nodes: 2\n", "\n  nodes: 4\n", 1)
+		out = strings.ReplaceAll(out, "\n    nodes: 1\n", "\n    nodes: 2\n")
+		if strings.Count(out, "\n    nodes: 2\n") != 2 || !strings.Contains(out, "\n  nodes: 4\n") {
+			t.Fatal("the scenario no longer has the shape this test edits")
+		}
+		return out
+	}
+}
+
+// pullLinks are the links the Result names a peak for (--pd-transfer-contention), sorted, other than
+// the offload tiers': the links the run's pulls used.
+func pullLinks(t *testing.T, stdout string) []string {
+	t.Helper()
+	pd, _ := resultDoc(t, stdout)["breakdowns"].(map[string]any)["pd"].(map[string]any)
+	var links []string
+	for k := range pd {
+		if n, ok := strings.CutPrefix(k, "link_peak_concurrent_transfers_"); ok && !strings.HasPrefix(n, "tier-") {
+			links = append(links, n)
+		}
+	}
+	slices.Sort(links)
+	return links
+}
+
+// In the 1P1D deployment every prefill rank sits on node 0 and every decode rank on node 1, so every
+// pull leaves node 0's NIC for node 1's. Placed as groups, prefill rank r was put on node r: a pull
+// from rank 1 was priced over node 1's NVLink, the decode pool's own node, and one from ranks 2 to 7
+// over the NIC of a node the cluster does not have. In the 2P2D deployment instance 8, the second
+// prefill group's first rank, was placed on node 8 of a 2-node pool and the run was refused at build
+// time; it runs, its pulls leaving both prefill nodes for both decode nodes.
+func TestResult_ExternalDPPullsRunBetweenTheirRanksOwnNodes(t *testing.T) {
+	for _, c := range []struct {
+		name, dir string
+		links     []string
+	}{
+		{"1P1D", filepath.Join("..", "testdata", "scenarios", "poolkv"),
+			[]string{"nic-egress-node-0", "nic-ingress-node-1"}},
+		{"2P2D", variantDirOf(t, extDPScenario, twoGroupsPerPool(t)),
+			[]string{"nic-egress-node-0", "nic-egress-node-1", "nic-ingress-node-2", "nic-ingress-node-3"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			stdout, stderr, err := runKernelCLI(t, "run", "--scenarios", c.dir, "--scenario", extDPScenario,
+				"--rate", "4", "--num-requests", "40", "--seed", "1", "--horizon", "60000000", "--pd-transfer-contention")
+			if err != nil {
+				t.Fatalf("%v\n%s", err, lastLines(stderr, 5))
+			}
+			if !completedIs(stdout, 40) {
+				t.Fatalf("the run did not complete its 40 requests:\n%s", lastLines(stdout, 20))
+			}
+			if got := pullLinks(t, stdout); !slices.Equal(got, c.links) {
+				t.Errorf("pulls used links %v, want %v", got, c.links)
+			}
+		})
+	}
+}
+
+// A replay places the instances as the run does (INV-13): the 2P2D external deployment's exported
+// trace, replayed on the same scenario, seed and horizon, reproduces the run's Result. Replay was
+// refused at build time as the run was. A trace header holds one offload block, so the pools state
+// the tier at the deployment level (poolKVDeploymentOffload) and both run it.
+func TestReplayCmd_ExternalDPTwoGroupsPerPoolReproducesTheRun(t *testing.T) {
+	two := twoGroupsPerPool(t)
+	dir := variantDirOf(t, extDPScenario, func(s string) string { return poolKVDeploymentOffload(two(s)) })
+	prefix := filepath.Join(t.TempDir(), "trace")
+	common := []string{"--scenarios", dir, "--scenario", extDPScenario, "--seed", "1", "--horizon", "60000000",
+		"--pd-transfer-contention"}
+	runOut, runErr, err := runKernelCLI(t, append([]string{"run", "--rate", "4", "--num-requests", "40",
+		"--trace-output", prefix}, common...)...)
+	if err != nil {
+		t.Fatalf("run: %v\n%s", err, lastLines(runErr, 5))
+	}
+	repOut, repErr, err := runKernelCLI(t, append([]string{"replay", "--trace-header", prefix + ".yaml",
+		"--trace-data", prefix + ".csv"}, common...)...)
+	if err != nil {
+		t.Fatalf("replay: %v\n%s", err, lastLines(repErr, 5))
+	}
+	if !completedIs(runOut, 40) {
+		t.Fatalf("the run did not complete its 40 requests; the comparison would be vacuous:\n%s", lastLines(runOut, 20))
+	}
+	if inv13View(t, repOut) != inv13View(t, runOut) {
+		t.Errorf("the replay's Result differs from the run it replays\n--- run\n%s\n--- replay\n%s", runOut, repOut)
+	}
+}

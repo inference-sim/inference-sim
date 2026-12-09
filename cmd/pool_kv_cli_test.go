@@ -55,8 +55,14 @@ func runPoolKV(t *testing.T, dir, file string) (string, string, error) {
 // variantDir copies the scenario and the router file it names into a temp dir with edit applied.
 func variantDir(t *testing.T, edit func(string) string) string {
 	t.Helper()
+	return variantDirOf(t, poolKVScenario, edit)
+}
+
+// variantDirOf is variantDir for file, one of the poolkv scenarios.
+func variantDirOf(t *testing.T, file string, edit func(string) string) string {
+	t.Helper()
 	root := filepath.Join("..", "testdata", "scenarios")
-	body, err := os.ReadFile(filepath.Join(root, "poolkv", poolKVScenario))
+	body, err := os.ReadFile(filepath.Join(root, "poolkv", file))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,7 +77,7 @@ func variantDir(t *testing.T, edit func(string) string) string {
 	if err := os.MkdirAll(filepath.Join(dir, "router"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	for p, b := range map[string]string{filepath.Join("poolkv", poolKVScenario): edit(string(body)),
+	for p, b := range map[string]string{filepath.Join("poolkv", file): edit(string(body)),
 		filepath.Join("router", "pd-always.yaml"): string(router)} {
 		if err := os.WriteFile(filepath.Join(dir, p), []byte(b), 0o644); err != nil {
 			t.Fatal(err)
