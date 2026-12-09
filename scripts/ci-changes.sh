@@ -120,6 +120,9 @@ classify() {
 
   # -- The merged modules: one directory each (design v4.2.0 section 3.4). ----------------------
   case "$p" in
+    substrate/prereg/*|substrate/ledger/*|substrate/tools/*)
+      mark substrate
+      ;;
     substrate/*)
       mark substrate
       case "$p" in
