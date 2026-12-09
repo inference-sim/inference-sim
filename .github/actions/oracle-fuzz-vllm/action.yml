@@ -296,7 +296,7 @@ runs:
         ORACLE_MODEL: ${{ github.workspace }}/engines/vllm/oracle-model
         HF_HUB_OFFLINE: "1"
         LORA_PARTS: "4"
-      # One process runs a scenario in about 1.1 s, so the 1000 took 18 min in one. The seeds are split into
+      # At 4ba787ec one process took 18 min for the 1000 (34 s at 3b3ffc97); the seeds are split into
       # LORA_PARTS parts (one per CPU of the oracle runner), each generated into oracle/out/fuzz-lora/<part> and
       # run side by side; run_lora_cache.py reads only the *.json of the directory it is given.
       run: |
