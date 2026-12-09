@@ -267,9 +267,8 @@ func TestResult_ExternalDPPullsRunBetweenTheirRanksOwnNodes(t *testing.T) {
 // A replay places the instances as the run does (INV-13): the 2P2D external deployment's exported
 // trace, replayed on the same scenario, seed and horizon, reproduces the run's Result. Replay was
 // refused at build time as the run was. A trace header holds one offload block, so the pools state
-// the tier at the deployment level (poolKVDeploymentOffload) and both run it. Both state --horizon,
-// since INV-13 is stated for identical flags and a replay otherwise derives its horizon from the
-// trace (TestReplayCmd_KernelBackend_ReproducesTheRun).
+// the tier at the deployment level (poolKVDeploymentOffload) and both run it. Both state the same
+// --horizon, since INV-13 is stated for identical flags.
 func TestReplayCmd_ExternalDPTwoGroupsPerPoolReproducesTheRun(t *testing.T) {
 	two := twoGroupsPerPool(t)
 	dir := variantDirOf(t, poolKVExternalScenario, func(s string) string { return poolKVDeploymentOffload(two(s)) })
@@ -291,5 +290,43 @@ func TestReplayCmd_ExternalDPTwoGroupsPerPoolReproducesTheRun(t *testing.T) {
 	}
 	if inv13View(t, repOut) != inv13View(t, runOut) {
 		t.Errorf("the replay's Result differs from the run it replays\n--- run\n%s\n--- replay\n%s", runOut, repOut)
+	}
+}
+
+// A group that would start inside a node is refused under external DP load balancing
+// (Model.RankTilingError): each rank is placed at its own GPUs, packed across the pool, and the engine
+// places a group from a node's first GPU, so such a group would sit where its instances do not. Here
+// each pool is two 6-GPU nodes at DP4: with two groups a pool, group 1 would start at GPU 4 of node 0.
+// The closest deployment that is not refused runs one group a pool, which starts at a node (SIM-9).
+func TestRunCmd_ExternalDPGroupThatStartsInsideANodeIsRefused(t *testing.T) {
+	sixGPUNodes := func(s string) string {
+		out := twoGroupsPerPool(t)(s)
+		out = strings.Replace(out, "\n  gpus_per_node: 8\n", "\n  gpus_per_node: 6\n", 1)
+		out = strings.ReplaceAll(out, "dp: 8,", "dp: 4,")
+		if !strings.Contains(out, "gpus_per_node: 6") || strings.Count(out, "dp: 4,") != 2 {
+			t.Fatal("the scenario no longer has the shape this test edits")
+		}
+		return out
+	}
+	dir := variantDirOf(t, poolKVExternalScenario, sixGPUNodes)
+	run := func(groups string) (string, string, error) {
+		n := map[string]string{"1": "2", "2": "4"}[groups]
+		return runKernelCLI(t, "run", "--scenarios", dir, "--scenario", poolKVExternalScenario,
+			"--num-instances", n, "--prefill-instances", groups, "--decode-instances", groups,
+			"--rate", "4", "--num-requests", "8", "--seed", "1")
+	}
+	_, stderr, err := run("2")
+	if err == nil {
+		t.Fatal("an external DP4 group starting at GPU 4 of a 6-GPU node ran")
+	}
+	if !strings.Contains(stderr, "group 1 of 4 GPUs would start at GPU 4 of 6-GPU node 0") {
+		t.Errorf("the refusal does not name the group and where it would start:\n%s", lastLines(stderr, 3))
+	}
+	stdout, stderr, err := run("1")
+	if err != nil {
+		t.Fatalf("one DP4 group a pool starts at a node and was refused: %v\n%s", err, lastLines(stderr, 2))
+	}
+	if !completedIs(stdout, 8) {
+		t.Errorf("the one-group run did not complete its 8 requests:\n%s", lastLines(stdout, 20))
 	}
 }

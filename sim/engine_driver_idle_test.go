@@ -272,3 +272,69 @@ func TestEngineDriver_WatchdogLetsAGroupDummyStepBetweenRealSteps(t *testing.T) 
 		t.Fatalf("the group ran %d dummy-only steps; the test needs well over the limit of 16 to mean anything", dummy)
 	}
 }
+
+// A member rank's news is the group's: an arrival on rank 1 resets the idle count its leader keeps
+// for the group, as one on rank 0 would. Rank 1 takes a request every 4 ms, 40 of the leader's
+// 100 µs dummy steps, ten times, far past the limit of 50 dummy steps in all: the watchdog fires
+// only 50 dummy steps after the last, naming the ten requests rank 1's driver holds. Before, rank 1's
+// arrivals reset only its own driver's count, which counts nothing, and the leader fired at its 51st
+// dummy step.
+func TestEngineDriver_WatchdogCountsAGroupsMembersNewsForTheGroup(t *testing.T) {
+	const dp = 2
+	g := externalDPGroupEngine(t, dp)
+	views := dprankview.NewEndpointViews(g)
+	leader := &dummyForeverGroup{Engine: views[0], ranks: dp}
+	drivers := []*EngineDriver{
+		NewEngineDriver(leader, EngineDriverConfig{Horizon: 1 << 60, StallSteps: 50}),
+		NewEngineDriver(views[1], EngineDriverConfig{Horizon: 1 << 60, StallSteps: 50}),
+	}
+	for k := range drivers {
+		drivers[k].JoinGroup(drivers[0], k)
+	}
+	const last = 9 * 4000
+	for i := range 10 {
+		drivers[1].InjectArrivalAt(&Request{ID: fmt.Sprintf("r%d", i), InputTokens: tokens(10), OutputTokens: tokens(2)}, int64(i)*4000)
+	}
+	pumpGroup(drivers, 100_000)
+	err := drivers[0].StallErr()
+	if !errors.Is(err, ErrNoProgress) {
+		t.Fatalf("the leader's StallErr = %v, want ErrNoProgress once rank 1's arrivals stop", err)
+	}
+	// One dummy step every 100 µs: the last arrival is at the 360th.
+	if leader.steps < last/100+50 {
+		t.Errorf("the watchdog fired at dummy step %d, before 50 had passed since rank 1's last arrival at step %d", leader.steps, last/100)
+	}
+	if !strings.Contains(err.Error(), "10 request(s) held by the group's drivers") {
+		t.Errorf("the error does not count the requests rank 1 holds: %v", err)
+	}
+}
+
+// refusingPoller is an idlePoller whose engine refuses every request named x...
+type refusingPoller struct{ *idlePoller }
+
+func (e *refusingPoller) Add(r engine.Request, now engine.Time) error {
+	if strings.HasPrefix(r.ID, "x") {
+		return errors.New("refused")
+	}
+	return e.idlePoller.Add(r, now)
+}
+
+// A request the engine refuses is no news: a refused Add leaves no trace in the engine
+// (engine.Engine.Add), so it does not reset the idle count. The engine polls idle with one request;
+// requests it refuses arrive every 200 µs, 20 polls apart, until 20 ms. The watchdog still fires 50
+// polls after the first schedule, long before the refusals stop.
+func TestEngineDriver_WatchdogIgnoresARefusedRequest(t *testing.T) {
+	eng := &refusingPoller{idlePoller: newIdlePoller(t, 0, 0)}
+	d := NewEngineDriver(eng, EngineDriverConfig{Horizon: 1 << 40, StallSteps: 50})
+	d.InjectArrival(&Request{ID: "a", InputTokens: tokens(10), OutputTokens: tokens(4)})
+	for i := 1; i <= 100; i++ {
+		d.InjectArrivalAt(&Request{ID: fmt.Sprintf("x%d", i), InputTokens: tokens(10), OutputTokens: tokens(4)}, int64(i)*200)
+	}
+	runIdle(d, 100_000)
+	if !errors.Is(d.StallErr(), ErrNoProgress) {
+		t.Fatalf("StallErr = %v, want ErrNoProgress", d.StallErr())
+	}
+	if d.Clock >= 20_000 {
+		t.Errorf("the watchdog fired at %d µs, after the refused requests stopped: a refusal reset its count", d.Clock)
+	}
+}

@@ -1,4 +1,4 @@
-// Original to blis-vllm: inference-sim#2926.
+// Original to blis-vllm.
 
 package vllm
 

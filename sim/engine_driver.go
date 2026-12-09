@@ -71,9 +71,11 @@ type EngineDriverConfig struct {
 	// a simulator that applies results at a step's start. Only the compatibility engine's
 	// contract build sets it.
 	ApplyAtStepStart bool
-	// StallSteps is the progress watchdog's limit (SIM-7): the run fails when this many engine
-	// steps in a row emit no token and finish no request while the engine holds work. Zero
-	// means DefaultStallSteps.
+	// StallSteps is the progress watchdog's limit (SIM-7), for each of its two counts: the run fails
+	// when this many engine steps in a row emit no token and finish no request while the engine
+	// holds work, or when this many schedules in a row run no forward pass while the engine still
+	// asks to be stepped, with no token, finish, landed transfer or new request between them
+	// (noteIdle). Zero means DefaultStallSteps.
 	StallSteps int
 	// StreamInterval is the API server's stream_interval (vllm/config/scheduler.py:313@3b3ffc97):
 	// the client is sent a request's tokens in groups, not at every step. Zero and one deliver
@@ -90,7 +92,9 @@ type EngineDriverConfig struct {
 // DefaultStallSteps is the progress watchdog's limit when EngineDriverConfig.StallSteps is
 // zero. A step that only computes prefill emits nothing, so the limit is far above the
 // chunked-prefill steps of the longest prompt a model serves (a 10M-token prompt in 512-token
-// chunks is about 20,000 steps).
+// chunks is about 20,000 steps). For schedules that run nothing it is about 1,000 s of an
+// engine's 1 ms idle poll with nothing landing and nothing arriving, far above a wait on a
+// transfer, which ends with its landing, or a wave's end of dummy steps.
 const DefaultStallSteps = 1_000_000
 
 // EngineDriver drives one engine.Engine from the host's event loop. It is the engine.Engine
@@ -1323,8 +1327,25 @@ func (d *EngineDriver) noteStep(now int64) {
 func (d *EngineDriver) noteIdle(now int64) {
 	d.idleSteps++
 	if d.idleSteps > d.stallLimit() && d.stallErr == nil {
-		d.stallErr = fmt.Errorf("%w: %d schedules in a row, to %d µs, ran no forward pass while the engine still asked to be stepped; %d request(s) held by the driver",
-			ErrNoProgress, d.idleSteps-1, now, len(d.reqs))
+		// A group's leader counts for the group, so it names what every rank's driver holds.
+		held, by := len(d.reqs), "the driver"
+		if len(d.members) > 0 {
+			by = "the group's drivers"
+			for _, m := range d.members {
+				held += len(m.reqs)
+			}
+		}
+		d.stallErr = fmt.Errorf("%w: %d schedules in a row, to %d µs, ran no forward pass while the engine still asked to be stepped; %d request(s) held by %s",
+			ErrNoProgress, d.idleSteps-1, now, held, by)
+	}
+}
+
+// resetIdle ends a run of idle schedules (noteIdle): the engine has something new to act on. A
+// group member's news is the group's, whose leader counts its idle steps (kickGroup).
+func (d *EngineDriver) resetIdle() {
+	d.idleSteps = 0
+	if d.leader != nil {
+		d.leader.idleSteps = 0
 	}
 }
 
@@ -1332,17 +1353,21 @@ func (d *EngineDriver) noteIdle(now int64) {
 func (d *EngineDriver) noteProgress() { d.stalledSteps, d.idleSteps = 0, 0 }
 
 // addToEngine adds er to the engine at now. A new request is something new for an engine to act on,
-// so it ends a run of idle schedules (noteIdle).
+// so it ends a run of idle schedules (noteIdle), when the engine takes it.
 func (d *EngineDriver) addToEngine(er engine.Request, now int64) error {
-	d.idleSteps = 0
-	return d.eng.Add(er, now)
+	if err := d.eng.Add(er, now); err != nil {
+		// A refused Add leaves no trace in the engine (engine.Engine.Add), so it is no news either.
+		return err
+	}
+	d.resetIdle()
+	return nil
 }
 
 // transferLanded tells the engine that transfer id landed at now: a tier copy, a pull, a peer
 // WRITE or a released handoff hold. A landing is something new for an engine to act on, so it ends
 // a run of idle schedules (noteIdle).
 func (d *EngineDriver) transferLanded(id engine.TransferID, now int64) error {
-	d.idleSteps = 0
+	d.resetIdle()
 	return d.eng.TransferDone(id, true, now)
 }
 
