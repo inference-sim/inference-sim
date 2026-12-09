@@ -245,7 +245,10 @@ func (d *EngineDriver) kickGroup(now int64) {
 		// waiting for it, and the group steps dummy batches forever). The group's copies thus share
 		// the leader's one stream per direction, as the collapsed group's share its driver's
 		// (inference-sim#2924). A pull that no rank holds goes to the leader too, which refuses it as
-		// the collapsed driver does, rather than drop it (R1).
+		// the collapsed driver does, rather than drop it (R1). A peer WRITE cannot come from a group
+		// today: the leader's engine, vLLM's rank view, states no PeerWriteBytes, so priceWrite
+		// refuses it before peerWrites records it, and the abandon path on the rank's driver, which
+		// does not look at the leader's peerWrites, has nothing to miss.
 		var copies []engine.Transfer
 		for _, t := range b.TransfersStarted {
 			if o := pullHolder(drivers, t); o != nil {

@@ -8,6 +8,8 @@ package sim
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"testing"
 
 	"gopkg.in/yaml.v3"
@@ -72,12 +74,24 @@ func TestExternalDP_GroupTierCopiesLandAndTheGroupGoesIdle(t *testing.T) {
 			}
 			var pending []landing
 			started, landed := map[engine.TransferID]bool{}, map[engine.TransferID]bool{}
+			// startAt is when each copy started moving; stepEnd is when the forward pass of the real
+			// step that started it ends, read off the leader's in-flight steps after each event.
+			startAt, stepEnd := map[engine.TransferID]int64{}, map[engine.TransferID]int64{}
+			noteSteps := func() {
+				for _, gb := range drivers[0].groupInFlight {
+					for _, tr := range gb.b.TransfersStarted {
+						if _, seen := stepEnd[tr.ID]; tr.Tier != "" && !seen {
+							stepEnd[tr.ID] = gb.end
+						}
+					}
+				}
+			}
 			for _, d := range drivers {
 				d.OnTierPriced = func(id engine.TransferID, _ kernel.TransferDemand, at int64) {
 					if started[id] {
 						t.Fatalf("tier copy %d started twice", id)
 					}
-					started[id] = true
+					started[id], startAt[id] = true, at
 					pending = append(pending, landing{d: d, id: id, at: at + 100})
 				}
 			}
@@ -129,6 +143,7 @@ func TestExternalDP_GroupTierCopiesLandAndTheGroupGoesIdle(t *testing.T) {
 					pending = append(pending[:li], pending[li+1:]...)
 					landed[l.id] = true
 					l.d.TierLanded(l.id, l.at)
+					noteSteps()
 					continue
 				}
 				if best == -1 {
@@ -136,6 +151,7 @@ func TestExternalDP_GroupTierCopiesLandAndTheGroupGoesIdle(t *testing.T) {
 					break
 				}
 				drivers[best].ProcessNextEvent()
+				noteSteps()
 			}
 			if !drained {
 				t.Fatalf("the group never went idle: %d tier copies started, %d landed; the run would not end",
@@ -146,6 +162,16 @@ func TestExternalDP_GroupTierCopiesLandAndTheGroupGoesIdle(t *testing.T) {
 			}
 			if len(landed) != len(started) {
 				t.Errorf("%d tier copies started, %d landed", len(started), len(landed))
+			}
+			// The worker submits a step's copies after its forward pass, so a copy a real step started
+			// moves no earlier than that step's end, as on the collapsed driver (startTierTransfer).
+			if len(stepEnd) == 0 {
+				t.Fatal("no real step started a tier copy: the copies' start was not exercised")
+			}
+			for _, id := range slices.Sorted(maps.Keys(stepEnd)) {
+				if at, ok := startAt[id]; !ok || at < stepEnd[id] {
+					t.Errorf("tier copy %d started at %d (started %t), before its step's forward pass ended at %d", id, at, ok, stepEnd[id])
+				}
 			}
 			for i, r := range reqs {
 				if r.State != StateCompleted || r.GeneratedTokens != len(r.OutputTokens) {
