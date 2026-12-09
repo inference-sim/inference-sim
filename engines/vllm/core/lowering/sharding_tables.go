@@ -325,6 +325,23 @@ var decoderTPByArch = map[string]map[string]plan.TPLayout{
 	"LagunaForCausalLM": {
 		"GEMM/g_proj": "column",
 	},
+	// Beam's output-gate projection is a ColumnParallelLinear, or the gate shard of the merged
+	// qkv_gate_proj (vllm/models/beam/nvidia/attention.py:72-102@3b3ffc97), and its residual
+	// boundaries and layer 0's input norm run over the whole hidden width on every rank
+	// (beam_norm_residual_norm and beam_rms_norm, layernorm.py:411-554; model.py:158-187).
+	"BeamForCausalLM": {
+		"Elementwise/input_norm":     "replicated",
+		"Elementwise/post_attn_norm": "replicated",
+		"Elementwise/post_ffn_norm":  "replicated",
+		"GEMM/g_proj":                "column",
+	},
+	// Beam's DFlash2 drafter: layer 0's input norm runs once over the block, whole on every rank
+	// (vllm/models/beam/nvidia/dflash2.py:520-523@3b3ffc97), and the head is the target's
+	// vocabulary-parallel lm_head, as DFlash2DraftModel's.
+	"DFlash2BeamDraftModel": {
+		"Elementwise/input_norm": "replicated",
+		"GEMM/lm_head":           "column",
+	},
 	"LongcatFlashNgramForCausalLM": {
 		"GEMM/ngram_post_projs": "replicated",
 		"GEMM/qkv_a_proj_0":     "replicated",
