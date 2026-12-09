@@ -674,6 +674,10 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 	p.Collectives.MoEDispatches = lay.moeDispatches()
 	p.Collectives.MoERoutedAll2All = pl.EnableExpertParallel && p.Collectives.MoEDispatches &&
 		p.MoE.Dispatch != (plan.KernelImpl{})
+	// Build pr-71223's ErgoMegaMoE moves its dispatch and combine inside its one DeepGEMM launch
+	// (ergoMegaMoEDispatchInKernel).
+	p.Collectives.MoEDispatchInKernel = ergoMegaMoEDispatchInKernel(g, eng) && p.Collectives.MoEDispatches &&
+		!p.Collectives.MoERoutedAll2All
 	if stackRoutedExperts(g) > 0 && backend != eng.All2AllBackend && (eng.All2AllBackend != "" || backend != in.Rules.EffectiveAll2AllBackend("")) {
 		// The plan states the backend the engine runs, which is not the one stated: a deprecated
 		// alias or the binding to passthrough beside a self-communicating MoE backend.

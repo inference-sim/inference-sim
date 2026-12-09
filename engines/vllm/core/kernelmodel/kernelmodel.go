@@ -580,6 +580,7 @@ func fromDecoded(in latencykernel.Inputs, engine engineconfig.Engine, data *load
 	// speculative.draft_model grafted on, so the KV groups sized from it are the priced layers.
 	g := k.Graph()
 	m.graph = &g
+	m.pad.unrouted = lowering.MoESkipsPadding(m.graph, engine)
 	if in.Rules != nil {
 		m.cacheDType = in.Rules.ResolveCacheDType(architectureOf(in.Model), m.id.capabilityMajor,
 			max(pool.Parallel.TP, 1), engine.CacheDType)
