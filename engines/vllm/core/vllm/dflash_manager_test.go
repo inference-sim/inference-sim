@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// A DSpark drafter projects its context K/V from the target's hidden states, so vLLM puts the
+// A DSpark or DFlash drafter projects its context K/V from the target's hidden states, so vLLM puts the
 // drafter's sliding-window layers under DFlashSlidingWindowManager with num_speculative_tokens,
 // max_concurrent_batches and num_lookahead_tokens (Attention.get_kv_cache_config,
 // vllm/model_executor/layers/attention/attention.py:731-745@3b3ffc97; projects_context_kv,
@@ -24,6 +24,8 @@ func TestADSparkDraftersSlidingWindowTakesDFlashsManager(t *testing.T) {
 		steps       int
 	}{
 		{"dspark, async", "async_scheduling: true\nspeculative_config: {method: dspark, num_speculative_tokens: 4}\n", true, 2},
+		{"dflash, async", "async_scheduling: true\nspeculative_config: {method: dflash, num_speculative_tokens: 4}\n", true, 2},
+		{"dflash, sync", "async_scheduling: false\nspeculative_config: {method: dflash, num_speculative_tokens: 4}\n", true, 1},
 		{"dspark, sync", "async_scheduling: false\nspeculative_config: {method: dspark, num_speculative_tokens: 4}\n", true, 1},
 		{"mtp", "speculative_config: {method: mtp, num_speculative_tokens: 1}\nmtp_nextn_predict_layers: 1\n", false, 0},
 	} {

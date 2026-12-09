@@ -483,7 +483,7 @@ func resolve(c Config) (settings, error) {
 			// lookahead K, one draft slot; vllm/v1/worker/gpu/spec_decode/standalone_ar/config.py:20-27
 			// @3b3ffc97), but tier 2 does not diff-test it, nor the other methods.
 			return s, fmt.Errorf("vllm: speculative method %q is not built by this factory; it builds eagle, "+
-				"eagle3, mtp, dspark and ngram, whose scheduler numbers the engine block fully states (docs/feature-matrix.md)", method)
+				"eagle3, mtp, dflash, dspark and ngram, whose scheduler numbers the engine block fully states (docs/feature-matrix.md)", method)
 		}
 		if method == "mtp" && c.MTPNextnPredictLayers < 1 {
 			// The prefill lookahead depends on the drafter checkpoint's layer count
@@ -530,9 +530,9 @@ func resolve(c Config) (settings, error) {
 	// so it is its default 2 (vllm/config/scheduler.py:304@3b3ffc97): pp + 1.
 	queue := engine.MaxConcurrentBatches(pp, async)
 	// Async scheduling with a drafter runs the AsyncScheduler's placeholder drafts
-	// (async_scheduler.py:18-62@3b3ffc97), diff-tested with MTP and DSpark against vLLM's own
+	// (async_scheduler.py:18-62@3b3ffc97), diff-tested with MTP, DFlash and DSpark against vLLM's own
 	// EngineCore through the batch queue (core/engine/testdata/golden/t3-async-mtp*.json,
-	// t3-async-dspark.json, t3-async-ngram.json). The runner takes any drafter with it, ngram
+	// t3-async-dflash.json, t3-async-dspark.json, t3-async-ngram.json). The runner takes any drafter with it, ngram
 	// included, stated or resolved on.
 	// max_concurrent_batches > 1 runs vLLM's batch queue: the adapter keeps step_with_batch_queue's
 	// loop state (an empty schedule occupies a slot, a full queue blocks on the oldest batch, and a
@@ -736,9 +736,12 @@ func defaultOr(v, def string) string {
 
 // specMethodModelled reports whether this factory builds a draft method: one tier 2 diff-tests
 // (docs/feature-matrix.md, "Speculative decoding") whose scheduler numbers depend only on the
-// method and num_speculative_tokens.
+// method and num_speculative_tokens. DFlash's depend on its drafter's sample_from_anchor too
+// (num_query_tokens, vllm/v1/worker/gpu/spec_decode/dflash/config.py:72-111@3b3ffc97); the factory takes its
+// default, false, which the DFlash drafter configs this build has read keep: neither
+// RadixArk/Muse-Spark-Open-DFlash2@46c90f41 nor reflection/Beam-1.0-501B-A23B-DFlash2@163b276b states it.
 func specMethodModelled(method string) bool {
-	return slices.Contains([]string{"eagle", "eagle3", "mtp", "dspark", "ngram"}, method)
+	return slices.Contains([]string{"eagle", "eagle3", "mtp", "dflash", "dspark", "ngram"}, method)
 }
 
 // checkV2RunnerEnv reads the env key VLLM_USE_V2_MODEL_RUNNER as the pinned release reads it:
