@@ -32,7 +32,7 @@ on:
         required: false
         default: ""
   schedule:
-    - cron: "43 4 * * *" # distinct from contracts-nightly.yml / engine-agreement.yml (both 3:17am)
+    - cron: "17 0 * * *" # nightly full run ~midnight UTC, distinct from contracts-nightly / engine-agreement (3:17am)
 
 # A new push to a pull request supersedes the run on the old head: nothing about the old head can
 # be required any more. Pushes to main and dispatches have unique groups and are never cancelled.
