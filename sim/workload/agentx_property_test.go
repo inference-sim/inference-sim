@@ -377,7 +377,7 @@ func runRapid(t *rapid.T, lines []string, cfg AgentXReplayConfig, svc func(*sim.
 // TestAgentXInvariantsHoldOverRandomCorpora: INV-AX1 ... INV-AX4 and INV-6 over random
 // corpora, concurrencies, windows, grace periods and service times.
 func TestAgentXInvariantsHoldOverRandomCorpora(t *testing.T) {
-	rapid.Check(t, func(t *rapid.T) {
+	prop := func(t *rapid.T) {
 		lines := genCorpus(t)
 		cfg, svc := boundedForMemory(genConfig(t), genService(t))
 		rj := genReject(t)
@@ -386,15 +386,43 @@ func TestAgentXInvariantsHoldOverRandomCorpora(t *testing.T) {
 		if again := runRapid(t, lines, cfg, svc, rj); !reflect.DeepEqual(issueLog(h), issueLog(again)) {
 			t.Fatalf("INV-6: two runs of the same corpus and config sent different requests")
 		}
-	})
+	}
 	// Not vacuous: the runs sent children, checked barriers and joins, and ended requests
-	// every way a request can end.
-	for _, k := range []string{"child sent", "barrier predecessor checked", "join checked", "continued after error",
-		"outcome:" + sim.AgenticCompleted, "outcome:" + sim.AgenticError, "outcome:" + sim.AgenticContextOverflow, "outcome:" + sim.AgenticCancelled} {
-		if agxCoverage[k] == 0 {
-			t.Errorf("the random runs never exercised %q", k)
+	// every way a request can end. One round (20 runs under -short) can miss a rare way by
+	// chance, so a round that misses one is followed by up to agxCoverageRounds-1 more, each
+	// on a fresh seed and held to the same invariants, before the check fails.
+	want := []string{"child sent", "barrier predecessor checked", "join checked", "continued after error",
+		"outcome:" + sim.AgenticCompleted, "outcome:" + sim.AgenticError, "outcome:" + sim.AgenticContextOverflow, "outcome:" + sim.AgenticCancelled}
+	for round := 1; ; round++ {
+		rapid.Check(t, prop)
+		missing := missingCoverage(want)
+		if len(missing) == 0 || t.Failed() {
+			return
+		}
+		if round == agxCoverageRounds {
+			for _, k := range missing {
+				t.Errorf("the random runs never exercised %q in %d rounds", k, agxCoverageRounds)
+			}
+			return
 		}
 	}
+}
+
+// agxCoverageRounds bounds the rounds of random runs TestAgentXInvariantsHoldOverRandomCorpora
+// draws to exercise every case it checks for. Under -short, 22 of 120 single rounds never
+// cancelled a request (every other case was hit in each), so ten rounds all miss about once
+// in 3e7 runs. A further round is drawn only after a miss: about 0.2 extra rounds a run.
+const agxCoverageRounds = 10
+
+// missingCoverage returns the keys of want that agxCoverage has not counted.
+func missingCoverage(want []string) []string {
+	var out []string
+	for _, k := range want {
+		if agxCoverage[k] == 0 {
+			out = append(out, k)
+		}
+	}
+	return out
 }
 
 // boundedForMemory limits a run to what the property tests need. Each run keeps every request
