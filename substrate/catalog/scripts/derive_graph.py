@@ -10054,8 +10054,8 @@ def handler_beam(cfg, raw, model):
         a row. It runs on the rows compute_logits receives, and a node of the head is charged
         for every scheduled token (priceHead, substrate/kernel/step_terms.go:384-389), which
         would charge each prefill token a vocabulary's width; it is the engine's sampling pass
-        to state (plan.SamplingPlan.ProcessorBytesPerElement, as engines/vllm/core/lowering/
-        ergo.go:235 states Ergo's logits processor);
+        to state (plan.SamplingPlan.ProcessorBytesPerElement, as the vLLM engine's lowering
+        states Ergo's strict-thinking logits processor);
       * the SSMax query scale, inside beam_qk_norm_rope with no launch of its own (as
         Mistral-Large-4's);
       * the per-head gate_bias, the router's correction bias, the norm weights and the residual
