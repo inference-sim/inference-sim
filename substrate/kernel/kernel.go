@@ -1467,6 +1467,21 @@ func (k *Kernel) dcpDecodeCollectives(l *price.PlannedLayer,
 // of its head width.
 func (k *Kernel) pcpPrefillGathers(l *price.PlannedLayer,
 	localTokens int) (onNode, crossNode float64) {
+	for _, e := range k.low.PrefillExchanges {
+		if e.LayerKind == l.ID {
+			for _, bytes := range e.TokenBytes {
+				on, cross := k.prefillExchangeSeconds(localTokens, bytes)
+				onNode += on
+				crossNode += cross
+			}
+			for _, bytes := range e.TailBytes {
+				on, cross := k.prefillExchangeSeconds(min(localTokens, e.SegmentLimit), bytes)
+				onNode += on
+				crossNode += cross
+			}
+			return onNode, crossNode
+		}
+	}
 	const activationBytes = price.ActivationBytes
 	rows := float64(k.layout.PCP) * float64(localTokens)
 	key := collKey{Op: model.OpAllGather, Group: price.GroupPCP}
@@ -1757,16 +1772,37 @@ func (k *Kernel) launchSeconds(b kernel.Batch, draftKernels int) float64 {
 	return k.launchPerKernel.Seconds() * float64(k.stepKernels(b)+draftKernels)
 }
 
+// prefillExchangeSeconds prices one gather of rows from every context rank.
+func (k *Kernel) prefillExchangeSeconds(localRows, rowBytes int) (onNode, crossNode float64) {
+	key := collKey{Op: model.OpAllGather, Group: price.GroupPCP}
+	payload := float64(k.layout.PCP) * float64(localRows) * float64(rowBytes)
+	if k.crossesNodes(key) {
+		return 0, k.collectiveSeconds(key, payload*k.spanFor(key))
+	}
+	return k.collectiveSeconds(key, payload), 0
+}
+
 // stepKernels is how many of the target's kernels a step launches: every planned kernel
 // when a request in it prefills, and all but the graph's prefill-only ones otherwise
 // (price.PlannedLayer.PrefillOnlyKernels). A request prefills on the rule shapeOf uses:
 // more scheduled tokens than the batch's decode threshold.
 func (k *Kernel) stepKernels(b kernel.Batch) int {
 	fused := k.fusedLaunches(b) * k.plan.TotalLayers
-	if stepPrefills(b) {
-		return k.plan.TotalKernels + fused
+	extra := 0
+	if k.layout.PCP > 1 && (stepPrefills(b) || k.layout.DCP <= 1) {
+		extra = len(k.low.PrefillMetadataBytes) + len(k.low.PrefillTailMetadataBytes)
+		for _, l := range k.plan.Layers {
+			for _, e := range k.low.PrefillExchanges {
+				if e.LayerKind == l.ID {
+					extra += l.Count * (len(e.TokenBytes) + len(e.TailBytes))
+				}
+			}
+		}
 	}
-	return k.plan.TotalKernels - k.plan.PrefillOnlyKernels + fused
+	if stepPrefills(b) {
+		return k.plan.TotalKernels + fused + extra
+	}
+	return k.plan.TotalKernels - k.plan.PrefillOnlyKernels + fused + extra
 }
 
 // fusedLaunches is the change the engine states its fused kernels make to each layer's launches

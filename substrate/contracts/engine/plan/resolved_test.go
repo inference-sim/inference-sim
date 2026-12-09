@@ -38,6 +38,7 @@ func TestValidateResolvedRefusesEachMeaninglessSettingByName(t *testing.T) {
 		{"Host.CodeID", func(p *PoolPlan) { p.Host.CodeID = "abc" }},
 		{"Graphs.CodeID", func(p *PoolPlan) { p.Graphs.CodeID = "0123456789ABCDEF" }},
 		{"Batch.Requests", func(p *PoolPlan) { p.Batch.Requests = -1 }},
+		{"PrefillExpertGroups", func(p *PoolPlan) { p.PrefillExpertGroups = -1 }},
 		{"Batch.Tokens", func(p *PoolPlan) { p.Batch.Tokens = -1 }},
 		{"MaxContext", func(p *PoolPlan) { p.MaxContext = -1 }},
 		{"PageTokens", func(p *PoolPlan) { p.PageTokens = -1 }},
@@ -86,6 +87,20 @@ func TestValidateResolvedRefusesEachMeaninglessSettingByName(t *testing.T) {
 			p.Collectives.Added = []AddedCollective{{Section: LayerSection("dense"), Op: "AllReduce"}}
 		}},
 		{"TokenShardedRoles[0] names no role", func(p *PoolPlan) { p.TokenShardedRoles[0] = "" }},
+		{"GatheredTokenRoles", func(p *PoolPlan) { p.GatheredTokenRoles = []string{"k", "k"} }},
+		{"GatheredTokenRoles", func(p *PoolPlan) { p.GatheredTokenRoles = []string{""} }},
+		{"PrefillTailMetadataBytes", func(p *PoolPlan) { p.PrefillTailMetadataBytes = []int{0} }},
+		{"PrefillMetadataSegmentLimit", func(p *PoolPlan) { p.PrefillTailMetadataBytes = []int{8} }},
+		{"PrefillMetadataSegmentLimit", func(p *PoolPlan) { p.PrefillMetadataSegmentLimit = -1 }},
+		{"PrefillExpertGroups", func(p *PoolPlan) { p.PrefillExpertGroups = -1 }},
+		{"PrefillMetadataBytes", func(p *PoolPlan) { p.PrefillMetadataBytes = []int{0} }},
+		{"PrefillExchanges[0] names no layer kind", func(p *PoolPlan) { p.PrefillExchanges = []PrefillExchange{{TokenBytes: []int{8}}} }},
+		{"repeats a layer kind", func(p *PoolPlan) { p.PrefillExchanges = []PrefillExchange{{LayerKind: "x"}, {LayerKind: "x"}} }},
+		{"positive segment limit", func(p *PoolPlan) { p.PrefillExchanges = []PrefillExchange{{LayerKind: "x", TailBytes: []int{8}}} }},
+		{"TokenBytes", func(p *PoolPlan) { p.PrefillExchanges = []PrefillExchange{{LayerKind: "x", TokenBytes: []int{-1}}} }},
+		{"TailBytes", func(p *PoolPlan) {
+			p.PrefillExchanges = []PrefillExchange{{LayerKind: "x", TailBytes: []int{0}, SegmentLimit: 1}}
+		}},
 		{"TokenShardedRoles[1] names role \"router\", which TokenShardedRoles[0] already does", func(p *PoolPlan) { p.TokenShardedRoles[1] = "router" }},
 	} {
 		p := ok

@@ -358,6 +358,19 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 	if err := refuseV4Layouts(in, c.grafted, eng, record); err != nil {
 		return nil, err
 	}
+	if arch == enginefacts.ArchDeepseekV41 && v41PCPPriceSupported(pl, eng, in.Rules.EffectiveAll2AllBackend(eng.All2AllBackend)) {
+		resolved := eng
+		if resolved.MaxNumSeqs <= 0 {
+			resolved.MaxNumSeqs = defaultMaxNumSeqs(c.chip)
+		}
+		p.PrefillExchanges = v41PrefillExchanges(g, resolved)
+		p.GatheredTokenRoles = []string{"index_wk", "compressor_rope_quant_insert", "index_k_norm_rope_store"}
+		p.GatheredCacheWrites = true
+		p.PrefillExpertGroups = pl.PCP
+		p.PrefillMetadataBytes = v41PrefillMetadata(g)
+		p.PrefillTailMetadataBytes = []int{8}
+		p.PrefillMetadataSegmentLimit = 2 * resolved.MaxNumSeqs
+	}
 
 	// The recurrent cache as it runs. vLLM 3b3ffc97 has no mamba_cache_mode (9a4930a797): a
 	// recurrent layer's state is kept at each block boundary when prefix caching is on, and only
@@ -1432,6 +1445,7 @@ func refuseV4Layouts(in Input, grafted []model.LayerKind, eng vllmsettings.Setti
 	if arch != enginefacts.ArchDeepseekV41 {
 		return nil
 	}
+
 	if family == 9 && cacheDType == "nvfp4_ds_mla" {
 		return fmt.Errorf("cache_dtype nvfp4_ds_mla on %s on SM90: \"nvfp4_ds_mla needs the "+
 			"V4.1 KV records, which FlashMLA decodes only on SM100\" "+

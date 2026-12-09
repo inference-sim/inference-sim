@@ -49,6 +49,23 @@ the cost model, a hardware fact, a coefficient or a router; those are the substr
 
 ## Connections
 
+DeepSeek-V4.1-Flash PCP has a specialized resource plan for SM90/SM100,
+PP1/DP1/DCP1, expert parallelism with `allgather_reducescatter` or
+`deepep_high_throughput`, and eager synchronous execution with prefix caching
+and speculation disabled. Other accepted configurations retain the existing generic
+plan. The startup restrictions of the pinned vLLM remain unchanged.
+
+The specialized plan separates per-layer SWA KV and BF16 compressor latent gathers,
+FP32 compressor boundary rows, shared metadata, gathered indexer K production and
+cache writes, and the expert input from every context rank
+(`core/lowering/pcp_v41.go`, `kerneltests/pcp_v41_test.go`). Fixed eight-GPU
+checks include TP4/PCP2, TP2/PCP4 and TP1/PCP8 with DeepEP HT.
+HT dispatch/combine uses local input rows; expert compute includes remote inputs.
+Existing communication coefficients and buffer sizes apply; no calibration is added
+(`kerneltests/pcp_v41_ht_test.go`). These are resource predictions without GPU
+latency validation. Speculation, prefix-cache replay and PCP with KV transfer remain
+outside this specialized plan. The pinned vLLM refuses the latter combination.
+
 - **Imports** only `substrate/` (the `contracts/` packages and the cost model). The substrate
   imports nothing from this module, and no engine imports another (`internal/repocheck`).
 - **Is built by** the simulator at one site, `cmd/engine_build.go`, which holds only `engine.Engine`.

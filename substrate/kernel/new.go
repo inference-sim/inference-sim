@@ -437,6 +437,10 @@ func construct(in Inputs) (*Kernel, error) {
 	for _, r := range k.low.TokenShardedRoles {
 		tokenShardedRoles[r] = true
 	}
+	gatheredRoles := map[string]bool{}
+	for _, r := range k.low.GatheredTokenRoles {
+		gatheredRoles[r] = true
+	}
 	// A collective the engine adds to a layer kind the graph does not have would go unpriced.
 	for _, c := range k.low.Collectives.Added {
 		if !slices.ContainsFunc(in.Model.LayerKinds, func(lk model.LayerKind) bool { return plan.LayerSection(lk.ID) == c.Section }) {
@@ -479,6 +483,8 @@ func construct(in Inputs) (*Kernel, error) {
 		TokenSharded: func(n model.Node) bool {
 			return tokenShardedRoles[n.Role]
 		},
+		GatheredTokens:      func(n model.Node) bool { return gatheredRoles[n.Role] },
+		GatheredCacheWrites: k.low.GatheredCacheWrites,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("planning the model graph: %w", err)

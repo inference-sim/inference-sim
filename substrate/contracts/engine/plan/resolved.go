@@ -2,6 +2,7 @@ package plan
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/inference-sim/inference-sim/substrate/contracts/units"
@@ -388,6 +389,7 @@ func (p PoolPlan) ValidateResolved() error {
 		}
 	}
 	negative("Batch.Requests", int64(p.Batch.Requests))
+	negative("PrefillExpertGroups", int64(p.PrefillExpertGroups))
 	negative("Batch.Tokens", int64(p.Batch.Tokens))
 	negative("MaxContext", int64(p.MaxContext))
 	negative("PageTokens", int64(p.PageTokens))
@@ -460,6 +462,42 @@ func (p PoolPlan) ValidateResolved() error {
 				bad = append(bad, fmt.Sprintf("TokenShardedRoles[%d] names role %q, which TokenShardedRoles[%d] already does", i, r, j))
 			}
 		}
+	}
+	for i, r := range p.GatheredTokenRoles {
+		if r == "" || slices.Contains(p.GatheredTokenRoles[:i], r) {
+			bad = append(bad, fmt.Sprintf("GatheredTokenRoles[%d] is empty or repeated", i))
+		}
+	}
+	checkBytes := func(field string, values []int) {
+		for i, b := range values {
+			if b <= 0 {
+				bad = append(bad, fmt.Sprintf("%s[%d] must be positive", field, i))
+			}
+		}
+	}
+	checkBytes("PrefillMetadataBytes", p.PrefillMetadataBytes)
+	checkBytes("PrefillTailMetadataBytes", p.PrefillTailMetadataBytes)
+	if p.PrefillMetadataSegmentLimit < 0 || (len(p.PrefillTailMetadataBytes) > 0 && p.PrefillMetadataSegmentLimit == 0) {
+		bad = append(bad, "PrefillMetadataSegmentLimit must be positive for tail metadata")
+	}
+	if p.PrefillExpertGroups < 0 {
+		bad = append(bad, "PrefillExpertGroups must not be negative")
+	}
+	for i, e := range p.PrefillExchanges {
+		at := fmt.Sprintf("PrefillExchanges[%d]", i)
+		if e.LayerKind == "" {
+			bad = append(bad, at+" names no layer kind")
+		}
+		for j := range i {
+			if p.PrefillExchanges[j].LayerKind == e.LayerKind {
+				bad = append(bad, at+" repeats a layer kind")
+			}
+		}
+		if e.SegmentLimit < 0 || (len(e.TailBytes) > 0 && e.SegmentLimit == 0) {
+			bad = append(bad, at+" requires a positive segment limit for tail exchanges")
+		}
+		checkBytes(at+".TokenBytes", e.TokenBytes)
+		checkBytes(at+".TailBytes", e.TailBytes)
 	}
 	for i, c := range p.Cache.Paging {
 		switch {
