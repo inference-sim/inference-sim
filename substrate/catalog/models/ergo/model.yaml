@@ -1,6 +1,6 @@
 name: ergo
 # The Amazon Ergo Open Weight License is not on the allow-list (contracts/vocab/licence.go), so
-# only the config.json hash and the derived graph are committed (X12).
+# only the config.json and tokenizer.json hashes and the derived graph are committed (X12).
 source:
   provider: huggingface
   repo: Amazon-FMR/Ergo
@@ -11,4 +11,7 @@ licence:
   evidence: https://huggingface.co/Amazon-FMR/Ergo/raw/6c3135eb42c8ef2ae46eb693e1a503f57432ff26/LICENSE.md
 config:
   sha256: 898f80bc1fd903ea427308eba3c1f0a67bc30f6e58cf31455ccbdf76ec9538f5
+tokenizer:
+  path: tokenizer.json
+  sha256: c93b11a3d64e1cd925d2264178fce1741f31bf44d20ee1f2259ea2bdd01f8282
 drafters: [ergo-dspark]
