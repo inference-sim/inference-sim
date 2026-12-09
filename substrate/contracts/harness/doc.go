@@ -12,9 +12,11 @@
 //   - The files an engine repository keeps as copies (Copies): the golangci-lint settings (for now
 //     golangci-lint's default set; the X6 map-iteration and fused multiply-add lints are added by
 //     inference-sim/inference-sim#2078's cross-platform determinism item), and the
-//     oracle's lock check (FID-2), manifest check (FID-1, FID-8) and golden-trace check (FID-3).
-//     WriteCopies writes them and StaleCopies reports a copy that differs from this version's
-//     (X7); cmd/harnessfiles runs either from the command line.
+//     oracle's lock check (FID-2), manifest check (FID-1, FID-8) and golden-trace check (FID-3),
+//     and the oracle's Hugging Face fetch policy (hf_fetch.py: allowed hosts, redirects, token
+//     placement and retries), which each engine's fetchers import. WriteCopies writes them and
+//     StaleCopies reports a copy that differs from this version's (X7); cmd/harnessfiles runs
+//     either from the command line.
 //
 // The oracle scripts read the engine's settings, such as its decision modules and golden
 // directories, from oracle/harness.json in the engine repository. They name no engine, so the

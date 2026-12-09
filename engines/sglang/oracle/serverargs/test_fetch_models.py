@@ -30,7 +30,7 @@ class FetchModels(unittest.TestCase):
             def __exit__(self, *a):
                 return False
 
-        def fake_opener(req):
+        def fake_opener(req, timeout=None):
             calls["n"] += 1
             if calls["n"] == 1:
                 raise urllib.error.HTTPError(
@@ -60,7 +60,7 @@ class FetchModels(unittest.TestCase):
             def __exit__(self, *a):
                 return False
 
-        def fake_opener(req):
+        def fake_opener(req, timeout=None):
             calls["n"] += 1
             if calls["n"] == 1:
                 raise urllib.error.HTTPError(req.full_url, 503, "Service Unavailable", {}, None)  # type: ignore[arg-type]
@@ -84,7 +84,7 @@ class FetchModels(unittest.TestCase):
             def __exit__(self, *a):
                 return False
 
-        def fake_opener(req):
+        def fake_opener(req, timeout=None):
             seen.append(req.get_header("Authorization"))
             return FakeResp()
 
@@ -118,7 +118,7 @@ class FetchModels(unittest.TestCase):
             def __exit__(self, *a):
                 return False
 
-        def fake_opener(req):
+        def fake_opener(req, timeout=None):
             seen.append(req)
             return FakeResp()
 
@@ -126,11 +126,11 @@ class FetchModels(unittest.TestCase):
             fm._range("Owner/Model-1", "a" * 40, "config.json", 0, 5, opener=fake_opener, sleep=lambda _: None)
         req = seen[-1]
         self.assertNotIn("Authorization", req.headers)  # unredirected, so urllib never copies it
-        new = fm._HubRedirect().redirect_request(req, None, 302, "Found", {}, "https://cdn-lfs.hf.co/file")
+        new = fm.hf_fetch.HubRedirect().redirect_request(req, None, 302, "Found", {}, "https://cdn-lfs.hf.co/file")
         self.assertIsNone(new.get_header("Authorization"))
-        # _HubRedirect also strips a plain Authorization header off huggingface.co.
+        # HubRedirect also strips a plain Authorization header off huggingface.co.
         req.add_header("Authorization", "Bearer secret123")
-        new = fm._HubRedirect().redirect_request(req, None, 302, "Found", {}, "https://cdn-lfs.hf.co/file")
+        new = fm.hf_fetch.HubRedirect().redirect_request(req, None, 302, "Found", {}, "https://cdn-lfs.hf.co/file")
         self.assertIsNone(new.get_header("Authorization"))
 
     def test_range_retries_on_transport_error(self):
@@ -150,7 +150,7 @@ class FetchModels(unittest.TestCase):
             def __exit__(self, *a):
                 return False
 
-        def fake_opener(req):
+        def fake_opener(req, timeout=None):
             calls["n"] += 1
             if calls["n"] == 1:
                 raise ConnectionResetError("connection reset")
@@ -177,7 +177,7 @@ class FetchModels(unittest.TestCase):
             def __exit__(self, *a):
                 return False
 
-        def fake_opener(req):
+        def fake_opener(req, timeout=None):
             calls["n"] += 1
             if calls["n"] == 1:
                 raise urllib.error.HTTPError(req.full_url, 429, "Too Many Requests", {"Retry-After": "2"}, None)  # type: ignore[arg-type]
@@ -203,7 +203,7 @@ class FetchModels(unittest.TestCase):
             def __exit__(self, *a):
                 return False
 
-        def fake_opener(req):
+        def fake_opener(req, timeout=None):
             calls["n"] += 1
             if calls["n"] == 1:
                 raise urllib.error.HTTPError(req.full_url, 429, "Too Many Requests", {"Retry-After": "3600"}, None)  # type: ignore[arg-type]
