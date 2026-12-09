@@ -31,6 +31,8 @@ on:
         description: "Optional: the scale set the default jobs run on for this run only, to try one before setting CI_RUNS_ON_SMALL (k8s/ci). Empty uses the variable."
         required: false
         default: ""
+  schedule:
+    - cron: "43 4 * * *" # distinct from contracts-nightly.yml / engine-agreement.yml (both 3:17am)
 
 # A new push to a pull request supersedes the run on the old head: nothing about the old head can
 # be required any more. Pushes to main and dispatches have unique groups and are never cancelled.
@@ -1627,3 +1629,29 @@ jobs:
           bad="$(printf '%s\n' "$RESULTS" | jq -r 'to_entries[] | select(.value.result != "success" and .value.result != "skipped") | .key')"
           if [ -n "$bad" ]; then echo "not successful: $bad"; exit 1; fi
           printf '%s\n' "$RESULTS" | jq -e '.changes.result == "success"' > /dev/null
+
+  nightly-report:
+    needs: [required]
+    if: github.event_name == 'schedule' && needs.required.result == 'failure'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Open or update the nightly-failure tracking issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          TITLE="CI: nightly run failed (tracking)"
+          num="$(gh issue list --state open --search "in:title \"$TITLE\"" --json number,title \
+                 --jq ".[] | select(.title == \"$TITLE\") | .number" | head -1)"
+          if [ -n "$num" ]; then
+            gh issue comment "$num" --body "Failed again: $RUN_URL (commit ${{ github.sha }})."
+          else
+            gh issue create --title "$TITLE" \
+              --body "The nightly full-matrix run failed: $RUN_URL (commit ${{ github.sha }}). See the run for which job(s) failed." \
+              --label bug --label ci-cd
+          fi
