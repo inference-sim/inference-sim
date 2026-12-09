@@ -180,20 +180,9 @@ runs:
     - name: fetch the helper model's configuration at its pinned revision
       shell: bash
       working-directory: engines/vllm
-      env:
-        HF_TOKEN: ${{ secrets.HF_TOKEN }}
       run: |
-        set -euo pipefail
-        for attempt in 1 2 3 4; do
-          if python - <<'PY'
+        python - <<'PY'
         from huggingface_hub import snapshot_download
         snapshot_download("facebook/opt-125m", revision="27dcfa74d334bc871f3234de431e71c6eeba5dd6",
                           local_dir="oracle-model", allow_patterns=["*.json", "*.txt"])
         PY
-          then
-            break
-          fi
-          echo "snapshot_download failed (attempt $attempt/4), retrying..." >&2
-          sleep $((attempt * 15))
-          if [ "$attempt" -eq 4 ]; then echo "snapshot_download failed after 4 attempts" >&2; exit 1; fi
-        done
