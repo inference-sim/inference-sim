@@ -50,9 +50,10 @@ type peerRouterFunc func(m engine.PeerMessage, now int64)
 
 func (f peerRouterFunc) SendPeer(m engine.PeerMessage, now int64) { f(m, now) }
 
-// registerPeer makes inst's engine reachable by its peer address, tells it where every earlier
-// peer sits and every earlier peer where it sits (engine.PeerPlaced), and installs the router.
-// An instance whose engine is not Peered is ignored.
+// registerPeer makes inst's engine reachable at every peer address it answers at (PeerAddr, or each
+// of an engine.PeerAddressed engine's PeerAddrs, such as a data-parallel group's ranks), tells it
+// where every earlier peer sits and every earlier peer where it sits (engine.PeerPlaced), and
+// installs the router. An instance whose engine is not Peered is ignored.
 func (cs *ClusterSimulator) registerPeer(inst *InstanceSimulator) {
 	if inst.drv == nil || inst.drv.PeerAddr() == "" {
 		return
@@ -62,9 +63,11 @@ func (cs *ClusterSimulator) registerPeer(inst *InstanceSimulator) {
 			due: map[int64][]engine.PeerMessage{}, wake: map[int64]bool{}, onNode: map[string]int{}}
 	}
 	cs.assignPeerAddr(inst)
-	addr := inst.drv.PeerAddr()
-	if prev, dup := cs.peers.byAddr[addr]; dup {
-		panic(fmt.Sprintf("ClusterSimulator: instances %s and %s both have the peer address %q", prev.id, inst.id, addr))
+	addrs := inst.drv.PeerAddrs()
+	for _, a := range addrs {
+		if prev, dup := cs.peers.byAddr[a.Addr]; dup {
+			panic(fmt.Sprintf("ClusterSimulator: instances %s and %s both have the peer address %q", prev.id, inst.id, a.Addr))
+		}
 	}
 	inst.drv.SetPeerRouter(peerRouterFunc(func(m engine.PeerMessage, now int64) { cs.sendPeer(m, now) }))
 	if cs.config.PeerEndpoint != nil {
@@ -73,7 +76,9 @@ func (cs *ClusterSimulator) registerPeer(inst *InstanceSimulator) {
 			cs.placePeer(inst, other)
 		}
 	}
-	cs.peers.byAddr[addr] = inst
+	for _, a := range addrs {
+		cs.peers.byAddr[a.Addr] = inst
+	}
 }
 
 // assignPeerAddr gives inst's engine the address "<host>:<port>": the hostname the router is told
@@ -106,19 +111,28 @@ func (cs *ClusterSimulator) assignPeerAddr(inst *InstanceSimulator) {
 		panic(fmt.Sprintf("ClusterSimulator: instance %s refused the peer address %q: %v", inst.id, addr, err))
 	}
 	if taken {
-		cs.peers.onNode[key]++
+		// An engine that answers at several addresses (a data-parallel group's ranks, each at the
+		// base port plus its index) takes that many ports.
+		cs.peers.onNode[key] += len(inst.drv.PeerAddrs())
 	}
 }
 
-// placePeer tells at's engine where peer sits, in the numbering of at's own pool.
+// placePeer tells at's engine where each of peer's addresses sits: the address's own endpoint when its
+// engine states one (engine.PeerAddress.At, a rank's), else peer's, in the numbering of peer's pool.
 func (cs *ClusterSimulator) placePeer(at, peer *InstanceSimulator) {
 	ep := cs.config.PeerEndpoint(peer.id)
-	if err := at.drv.PlacePeer(peer.drv.PeerAddr(), ep); err != nil {
-		panic(fmt.Sprintf("ClusterSimulator: placing peer %s for %s: %v", peer.id, at.id, err))
+	for _, a := range peer.drv.PeerAddrs() {
+		where := ep
+		if a.At != nil {
+			where = *a.At
+		}
+		if err := at.drv.PlacePeer(a.Addr, where); err != nil {
+			panic(fmt.Sprintf("ClusterSimulator: placing peer %s (%s) for %s: %v", peer.id, a.Addr, at.id, err))
+		}
 	}
 }
 
-// peerInstances are the registered peers, in address order.
+// peerInstances are the registered peers, each once, in the order of their first address.
 func (cs *ClusterSimulator) peerInstances() []*InstanceSimulator {
 	addrs := make([]string, 0, len(cs.peers.byAddr))
 	for a := range cs.peers.byAddr {
@@ -126,8 +140,12 @@ func (cs *ClusterSimulator) peerInstances() []*InstanceSimulator {
 	}
 	sort.Strings(addrs)
 	out := make([]*InstanceSimulator, 0, len(addrs))
+	seen := map[*InstanceSimulator]bool{}
 	for _, a := range addrs {
-		out = append(out, cs.peers.byAddr[a])
+		if inst := cs.peers.byAddr[a]; !seen[inst] {
+			seen[inst] = true
+			out = append(out, inst)
+		}
 	}
 	return out
 }
@@ -234,6 +252,13 @@ func (cs *ClusterSimulator) p2pDecodeParams(parent *ParentRequest) (string, bool
 	prefill, _, ok := cs.p2pHandoff(parent)
 	if !ok {
 		return "", false
+	}
+	// An instance that answers at several addresses names the one whose rank computed the prefill,
+	// whose tier keeps its KV for the fetch (engine.PeerAddressed.PeerAddrOf).
+	if p := cs.instanceByID(parent.PrefillInstanceID); p != nil && p.drv != nil && parent.PrefillSubReq != nil {
+		if at := p.drv.PeerAddrOf(parent.PrefillSubReq.ID); at != "" {
+			prefill = at
+		}
 	}
 	host, portText, found := strings.Cut(prefill, ":")
 	port, err := strconv.Atoi(portText)

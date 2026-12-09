@@ -2057,8 +2057,10 @@ func requireWeightSource(tier string, def *engineModel, variants map[string]*poo
 // disaggregated run's instances are where instanceEndpoint puts them. A colocated run's instance n
 // is the pool's n-th group, as the run's endpoint topology places it (build.EndpointGroupPlacements):
 // the node holding the group's first GPU, counted from the pool's lowest node and rack
-// (poolOrigin). Two instances on one node get one endpoint, and a WRITE between them is a move
-// within the node. Nil when no kernel is open.
+// (poolOrigin). Under external DP load balancing every rank is its own instance, and instance n is
+// the pool's n-th rank (Model.PlacementOf), as the endpoint topology places it then
+// (build.EndpointPlacements, inference-sim#2926). Two instances on one node get one endpoint, and a
+// WRITE between them is a move within the node. Nil when no kernel is open.
 func peerEndpoint(pd *kernelPools, colocated *kernelmodel.Model) func(cluster.InstanceID) plan.Endpoint {
 	if pd != nil {
 		return pd.instanceEndpoint()
@@ -2066,12 +2068,16 @@ func peerEndpoint(pd *kernelPools, colocated *kernelmodel.Model) func(cluster.In
 	if colocated == nil {
 		return nil
 	}
+	capacity, place, unit := colocated.GroupCapacity(), colocated.GroupPlacementOf, "groups"
+	if externalDPActive() {
+		capacity, place, unit = colocated.RankCapacity(), colocated.PlacementOf, "ranks"
+	}
 	return func(id cluster.InstanceID) plan.Endpoint {
 		n, err := strconv.Atoi(strings.TrimPrefix(string(id), "instance_"))
-		if err != nil || n < 0 || n >= colocated.GroupCapacity() {
-			panic(fmt.Sprintf("peer endpoint: instance %q is not one of the pool's %d groups", id, colocated.GroupCapacity()))
+		if err != nil || n < 0 || n >= capacity {
+			panic(fmt.Sprintf("peer endpoint: instance %q is not one of the pool's %d %s", id, capacity, unit))
 		}
-		at := colocated.GroupPlacementOf(n)
+		at := place(n)
 		local, err := poolEndpoint(colocated, at)
 		if err != nil {
 			panic(fmt.Sprintf("peer endpoint: instance %q: %v", id, err))

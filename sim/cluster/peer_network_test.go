@@ -3,6 +3,7 @@ package cluster
 import (
 	"fmt"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/inference-sim/inference-sim/substrate/contracts/conformance/enginetest"
@@ -223,5 +224,139 @@ func TestPeerAddressesWithNoHostnameDisambiguateOnTheStatedHost(t *testing.T) {
 	}
 	if engines[0].addr == engines[1].addr {
 		t.Fatalf("both hostless instances have the same address %q", engines[0].addr)
+	}
+}
+
+// grouped is an engine that answers at one address for each of its two ranks (engine.PeerAddressed),
+// as a data-parallel group whose ranks each bind a side channel does (inference-sim#2926): a host's
+// SetPeerAddr gives rank i the port plus i, and rank 1 states its own endpoint. Its first batch that
+// runs a request sends one message from rank 1's address to the next engine.
+type grouped struct {
+	*addressed
+	ranks    []string
+	rank1At  plan.Endpoint
+	servedBy map[string]int
+}
+
+func (e *grouped) SetPeerAddr(a string) error {
+	host, port, _ := strings.Cut(a, ":")
+	n, _ := strconv.Atoi(port)
+	e.ranks = []string{a, fmt.Sprintf("%s:%d", host, n+1)}
+	return e.addressed.SetPeerAddr(a)
+}
+
+func (e *grouped) PeerAddrs() []engine.PeerAddress {
+	at := e.rank1At
+	return []engine.PeerAddress{{Addr: e.ranks[0]}, {Addr: e.ranks[1], At: &at}}
+}
+
+func (e *grouped) PeerAddrOf(id string) string {
+	if r, ok := e.servedBy[id]; ok {
+		return e.ranks[r]
+	}
+	return ""
+}
+
+func (e *grouped) Schedule(now engine.Time) (engine.Batch, error) {
+	b, err := e.addressed.Schedule(now)
+	if err != nil || b.Empty() || e.started {
+		return b, err
+	}
+	e.started = true
+	e.seq++
+	e.outbox = append(e.outbox, engine.PeerMessage{From: e.ranks[1], To: e.next, Seq: e.seq, Bytes: 8,
+		Payload: []byte(strconv.FormatInt(int64(now), 10))})
+	return b, nil
+}
+
+func (e *grouped) Deliver(m engine.PeerMessage, now engine.Time) error {
+	if m.To != e.ranks[0] && m.To != e.ranks[1] {
+		return fmt.Errorf("grouped: %q is none of my addresses", m.To)
+	}
+	*e.arrivals = append(*e.arrivals, arrival{to: m.To, from: m.From, at: now})
+	return nil
+}
+
+// chatty is an addressed engine that talks: its first batch that runs a request sends one message
+// to the next engine and one to an address nobody has, as a talker's does.
+type chatty struct{ *addressed }
+
+func (e *chatty) Schedule(now engine.Time) (engine.Batch, error) { return e.talker.Schedule(now) }
+
+// An instance that answers at several addresses, one per rank, takes a port for each on its node; it
+// is reachable at each, every other instance places each at the endpoint its rank states (or the
+// instance's own), and a P/D p2p decode names the address of the rank that computed the prefill
+// (inference-sim#2926). The next instance on the node takes the port after the group's last.
+func TestAnInstanceWithAnAddressPerRankTakesAPortForEachAndIsReachedAtEach(t *testing.T) {
+	var arrivals []arrival
+	var group *grouped
+	var plain *addressed
+	cfg := newTestDeploymentConfig(2)
+	cfg.PeerEndpoint = func(id InstanceID) plan.Endpoint { return plan.Endpoint{Node: 2} }
+	cfg.ScenarioEndpointTopology = StaticEndpointTopology(map[InstanceID]EndpointTopology{
+		"instance_0": {Hostname: "blis-node-3", NodeCount: 1}, "instance_1": {Hostname: "blis-node-3", NodeCount: 1}})
+	cfg.NewEngine = func(index int, _ sim.InstanceConfig) (*sim.EngineDriver, error) {
+		fifo, err := enginetest.NewFIFO(enginetest.FIFOConfig{MaxRunning: 1, TokenBudget: 64, InFlight: 1, StepBaseUs: 10})
+		if err != nil {
+			return nil, err
+		}
+		a := &addressed{talker: &talker{FIFO: fifo, addr: "stated:5710", arrivals: &arrivals, placed: map[string]plan.Endpoint{}},
+			setAfter: new(bool)}
+		if index == 0 {
+			group = &grouped{addressed: a, ranks: []string{"stated:5710", "stated:5711"}, rank1At: plan.Endpoint{Node: 4},
+				servedBy: map[string]int{"p1": 1}}
+			group.next = "blis-node-3:5712"
+			return sim.NewEngineDriver(group, sim.EngineDriverConfig{Horizon: 1 << 40}), nil
+		}
+		plain = a
+		a.next = "blis-node-3:5711"
+		return sim.NewEngineDriver(&chatty{addressed: a}, sim.EngineDriverConfig{Horizon: 1 << 40}), nil
+	}
+	var reqs []*sim.Request
+	for i := range 4 {
+		reqs = append(reqs, &sim.Request{ID: string(rune('a' + i)), ArrivalTime: int64(i), InputTokens: make([]sim.TokenID, 16),
+			OutputTokens: make([]sim.TokenID, 1), State: sim.StateQueued})
+	}
+	cs := newTestCluster(cfg, NewSliceRequestSource(reqs), nil)
+	mustRun(t, cs)
+
+	if got := strings.Join(group.ranks, " "); got != "blis-node-3:5710 blis-node-3:5711" {
+		t.Errorf("the group's ranks answer at %q, want blis-node-3:5710 and blis-node-3:5711", got)
+	}
+	if plain.addr != "blis-node-3:5712" {
+		t.Errorf("the next instance on the node has the address %q, want blis-node-3:5712, after the group's two ports", plain.addr)
+	}
+	if at, ok := plain.placed["blis-node-3:5710"]; !ok || at != (plan.Endpoint{Node: 2}) {
+		t.Errorf("rank 0 of the group is placed at %+v (%v), want the instance's own endpoint", at, ok)
+	}
+	if at, ok := plain.placed["blis-node-3:5711"]; !ok || at != (plan.Endpoint{Node: 4}) {
+		t.Errorf("rank 1 of the group is placed at %+v (%v), want the endpoint it states, node 4", at, ok)
+	}
+	if _, ok := group.placed["blis-node-3:5712"]; !ok {
+		t.Errorf("the group was not told where the other instance sits (placed %v)", group.placed)
+	}
+	if !group.started {
+		t.Fatal("the group ran no request, so it sent no message")
+	}
+	reached := map[string]string{}
+	for _, a := range arrivals {
+		reached[a.from] = a.to
+	}
+	if reached["blis-node-3:5711"] != "blis-node-3:5712" {
+		t.Errorf("rank 1's message was delivered as %v, want from blis-node-3:5711 to the other instance", reached)
+	}
+	if reached["blis-node-3:5712"] != "blis-node-3:5711" {
+		t.Errorf("the other instance's message to rank 1 was delivered as %v, want it to reach the group at blis-node-3:5711", reached)
+	}
+	// A P/D p2p decode of the prefill rank 1 ran fetches from rank 1's address.
+	parent := &ParentRequest{ID: "parent", PrefillInstanceID: "instance_0", DecodeInstanceID: "instance_1",
+		PrefillSubReq: &sim.Request{ID: "p1"}}
+	params, ok := cs.p2pDecodeParams(parent)
+	if !ok || !strings.Contains(params, `"remote_port":5711`) || !strings.Contains(params, `"remote_host":"blis-node-3"`) {
+		t.Errorf("the decode's kv_transfer_params %s (%v), want remote_prefiller at blis-node-3:5711, rank 1's", params, ok)
+	}
+	parent.PrefillSubReq = &sim.Request{ID: "unknown"}
+	if params, _ := cs.p2pDecodeParams(parent); !strings.Contains(params, `"remote_port":5710`) {
+		t.Errorf("for a prefill the group does not place, the params %s name the instance's PeerAddr", params)
 	}
 }
