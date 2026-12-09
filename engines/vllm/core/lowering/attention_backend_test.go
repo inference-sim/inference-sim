@@ -390,3 +390,62 @@ func TestMeasuredAttentionBackendsAreVLLMs(t *testing.T) {
 		}
 	}
 }
+
+// The Beam-1.0 DFlash2 recipe states speculative_config.attention_backend FLASH_ATTN for a
+// non-causal DFlash2 drafter (is_causal false), with adaptive verification on or off. vLLM builds
+// the drafter's layers with use_non_causal (dflash/utils.py:24-33@3b3ffc97), and, under adaptive
+// verification, with use_adaptive_verification, which only the dspark_head tag clears
+// (selector.py:148-157@3b3ffc97); on SM100 its automatic choice for a non-causal layer is FLASH_ATTN
+// (cuda.py:154-166@3b3ffc97), so a stated FLASH_ATTN is priced as it runs and nothing is priced as
+// another backend. Stated FLASHINFER, vLLM accepts the layer but captures no full graph of a
+// non-causal FlashInfer draft on SM100 and drafts eagerly (flashinfer.py:1459-1492@3b3ffc97), which
+// the cost model does not price, so it is refused; FLASH_ATTN on the same drafter is the closest
+// deployment that runs.
+func TestADFlashDrafterIsLookedUpNonCausal(t *testing.T) {
+	gb200 := where{"muse-spark-open-816b-a42b-nvfp4", "gb200-nvl72", "tp: 4, pp: 1, dp: 1, enable_expert_parallel: true"}
+	target, err := data.Model("muse-spark-open-816b-a42b-nvfp4")
+	if err != nil {
+		t.Fatal(err)
+	}
+	draft, err := data.Model("muse-spark-open-dflash2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c, ok := knownDrafterCausality[draft.Name]; !ok || c.Causal {
+		t.Fatalf("%s: causality %+v, %t; its config states is_causal false", draft.Name, c, ok)
+	}
+	for _, c := range []struct {
+		name     string
+		backend  string
+		adaptive bool
+		refusal  string
+	}{
+		{"FLASH_ATTN, fixed width", "FLASH_ATTN", false, ""},
+		{"FLASH_ATTN, adaptive verification", "FLASH_ATTN", true, ""},
+		{"FLASHINFER", "FLASHINFER", false, "captures in no full CUDA graph"},
+		{"FLASHINFER, adaptive verification", "FLASHINFER", true, "captures in no full CUDA graph"},
+	} {
+		s := vllmsettings.Settings{BlockSize: 64, Speculative: &vllmsettings.Speculative{Method: "dflash", NumSpecTokens: 7,
+			DraftModel: draft.Name, AttentionBackend: c.backend, EnableAdaptiveVerification: c.adaptive}}
+		l, err := tryLowerEngine(t, gb200, "block_size: 64", s, target, draft)
+		if c.refusal != "" {
+			if err == nil || !strings.Contains(err.Error(), c.refusal) {
+				t.Errorf("%s: %v, want a refusal containing %q", c.name, err, c.refusal)
+			}
+			continue
+		}
+		if err != nil {
+			t.Errorf("%s: %v", c.name, err)
+			continue
+		}
+		if v, _ := noted(l, "attention_backend"); !strings.Contains(v, "drafter dflash_layer: FLASH_ATTN") {
+			t.Errorf("%s: attention_backend noted %q, want the drafter's layers on FLASH_ATTN", c.name, v)
+		}
+		if p, ok := noted(l, "attention_backend_priced_as"); ok {
+			t.Errorf("%s: attention_backend_priced_as %q: FLASH_ATTN is vLLM's own choice for a non-causal layer on SM100", c.name, p)
+		}
+		if got := l.Plan.Drafts.BlockQueries; got != 8 {
+			t.Errorf("%s: the plan states %d block queries, want K + 1 = 8 (DFlash's fill-in block)", c.name, got)
+		}
+	}
+}
