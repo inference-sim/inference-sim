@@ -27,12 +27,34 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/inference-sim/inference-sim/internal/substratedata"
 )
 
 var update = flag.Bool("update", false, "rewrite the golden files from this checkout's output")
+
+// sharedBinDir holds the one blis binary every test in this package builds from, via buildBlis.
+// TestMain creates it before any test runs and removes it after the last one, since no single
+// test's t.TempDir() lives long enough to outlast its siblings: TestByteGate's own temp
+// directory is gone by the time TestByteGateTrace would otherwise need the binary it built.
+var sharedBinDir string
+
+// TestMain gives every test in this package one shared temp directory for the blis binary
+// buildBlis builds (see sharedBinDir), instead of each test's own t.TempDir(), and removes it
+// once every test has run.
+func TestMain(m *testing.M) {
+	dir, err := os.MkdirTemp("", "bytegate-bin")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	sharedBinDir = dir
+	code := m.Run()
+	os.RemoveAll(dir)
+	os.Exit(code)
+}
 
 // excluded are the top-level Result members the gate leaves out (X6).
 var excluded = map[string]bool{"runtime": true}
@@ -186,12 +208,7 @@ func TestByteGate(t *testing.T) {
 	}
 	catalog, registry := substratedata.MustCatalog(), substratedata.MustRegistry()
 
-	bin := filepath.Join(t.TempDir(), "blis")
-	build := exec.Command("go", "build", "-buildvcs=false", "-trimpath", "-o", bin, ".")
-	build.Dir = root
-	if out, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("go build: %v\n%s", err, out)
-	}
+	bin := buildBlis(t, root)
 
 	golden := filepath.Join(gate, "golden")
 	want := map[string]bool{}
@@ -202,6 +219,7 @@ func TestByteGate(t *testing.T) {
 			want[c.name+".json"] = true
 		}
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			if c.refused {
 				checkRefusal(t, bin, gate, golden, c, catalog, registry)
 				return
@@ -402,16 +420,33 @@ func TestByteGateTrace(t *testing.T) {
 	}
 }
 
-// buildBlis builds the blis binary from the checkout at root.
+// sharedBin and sharedBinErr cache buildBlis's one build for the whole test binary run;
+// sharedBinOnce makes every caller (TestByteGate, TestByteGateTrace,
+// TestByteGateRoutingCaseSurvivesAStepTimeShift) share it instead of each building its own.
+var (
+	sharedBin     string
+	sharedBinErr  error
+	sharedBinOnce sync.Once
+)
+
+// buildBlis returns the blis binary built from the checkout at root, building it at most once
+// per test binary run (every caller in this package builds from the same root).
 func buildBlis(t *testing.T, root string) string {
 	t.Helper()
-	bin := filepath.Join(t.TempDir(), "blis")
-	build := exec.Command("go", "build", "-buildvcs=false", "-trimpath", "-o", bin, ".")
-	build.Dir = root
-	if out, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("go build: %v\n%s", err, out)
+	sharedBinOnce.Do(func() {
+		bin := filepath.Join(sharedBinDir, "blis")
+		build := exec.Command("go", "build", "-buildvcs=false", "-trimpath", "-o", bin, ".")
+		build.Dir = root
+		if out, err := build.CombinedOutput(); err != nil {
+			sharedBinErr = fmt.Errorf("go build: %w\n%s", err, out)
+			return
+		}
+		sharedBin = bin
+	})
+	if sharedBinErr != nil {
+		t.Fatal(sharedBinErr)
 	}
-	return bin
+	return sharedBin
 }
 
 // runBlis runs bin with args outside the checkout, with only the environment a run needs
