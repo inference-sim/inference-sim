@@ -110,12 +110,32 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
           PATHS_INPUT: ${{ inputs.changed_paths }}
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_REF: ${{ github.head_ref }}
         run: |
           set -euo pipefail
           if [ "$EVENT" = pull_request ] && git rev-parse -q --verify 'HEAD^2' >/dev/null; then
-            # --no-renames lists both the old and the new path of a move.
-            git diff --name-only --no-renames 'HEAD^1' HEAD > changed.txt
-            scripts/ci-changes.sh < changed.txt > groups.txt
+            # Label escape per #2908 §1: ci:full forces full matrix on PR.
+            if [ -n "$PR_NUMBER" ] && GH_TOKEN="$GH_TOKEN" gh pr view "$PR_NUMBER" --repo "${{ github.repository }}" --json labels --jq '.labels[].name' 2>/dev/null | grep -qx "ci:full"; then
+              echo "ci:full label present, running --all" >&2
+              : > changed.txt
+              scripts/ci-changes.sh --all < /dev/null > groups.txt
+            else
+              # Impact-only reruns per #2908 §2: diff against last green head on this PR
+              # branch, not the whole PR vs base. Fall back to HEAD^1..HEAD if no green run.
+              last_green=""
+              if [ -n "$HEAD_REF" ]; then
+                last_green=$(GH_TOKEN="$GH_TOKEN" gh run list --workflow ci.yml --branch "$HEAD_REF" --json conclusion,headSha,event --jq 'map(select(.conclusion=="success" and .event=="pull_request")) | .[0].headSha' 2>/dev/null || true)
+              fi
+              if [ -n "$last_green" ] && git cat-file -e "$last_green" 2>/dev/null; then
+                echo "last green $last_green, diffing $last_green...HEAD^2" >&2
+                git diff --name-only --no-renames --diff-filter=ADMR "$last_green" HEAD^2 > changed.txt || git diff --name-only --no-renames 'HEAD^1' HEAD > changed.txt
+              else
+                git diff --name-only --no-renames 'HEAD^1' HEAD > changed.txt
+              fi
+              scripts/ci-changes.sh < changed.txt > groups.txt
+            fi
           elif [ "$EVENT" = workflow_dispatch ] && [ -n "$PATHS_INPUT" ]; then
             printf '%s\n' "$PATHS_INPUT" > changed.txt
             scripts/ci-changes.sh < changed.txt > groups.txt
