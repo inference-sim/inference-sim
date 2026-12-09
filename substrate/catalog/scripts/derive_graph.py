@@ -408,6 +408,9 @@ def quantized_classes(cfg: dict[str, Any], model: str) -> dict[str, str]:
 MODELOPT_PER_NODE_ARCHS = frozenset({
     "Inkling2ForConditionalGeneration",
     "MuseSparkForConditionalGeneration",
+    # Beam's NVFP4 checkpoint quantizes its routed experts and lists every other module in
+    # `ignore` (handler_beam, MODELOPT_MODULES).
+    "BeamForCausalLM",
     "KimiK25ForConditionalGeneration",
     "MiniMaxM2ForCausalLM",
     "Qwen3_5MoeForConditionalGeneration",
@@ -530,6 +533,35 @@ MODELOPT_MODULES: dict[str, dict[str, Any]] = {
         "prefix": {},
         "stacked": {".q_proj": ".qkv_proj", ".k_proj": ".qkv_proj",
                     ".v_proj": ".qkv_proj"},
+    },
+    # BeamForCausalLM (vllm/models/beam/nvidia@3b3ffc97): the decoder layers are model.layers.{i}
+    # (make_layers, model.py:267-275); the attention builds self_attn.qkv_proj and
+    # self_attn.output_gate_proj, or one self_attn.qkv_gate_proj of the same four shards when
+    # num_key_value_heads >= tp (attention.py:72-102), and self_attn.o_proj (:103-110); a dense
+    # layer's MLP is mlp.gate_up_proj and mlp.down_proj (moe.py:267-281), a sparse layer's
+    # experts a FusedMoE at mlp.experts, and its router mlp.gate a GateLinear built with no quant
+    # config (moe.py:306-341), so it is not a node; the head is lm_head (model.py:391-396). The
+    # loader renames the checkpoint's self_attn.gate_proj to self_attn.output_gate_proj before
+    # it stacks the other shards (orig_to_new_substr then orig_to_new_stacked, model.py:191-208;
+    # WeightsMapper._map_name_with_shard, models/utils.py:118-139), which the order of `stacked`
+    # keeps. Both qkv forms sit under self_attn, so an exclusion that names the attention reaches
+    # whichever the engine builds.
+    "BeamForCausalLM": {
+        "layer": "model.layers.{i}.",
+        "head": "lm_head",
+        "roles": {
+            "qkv_proj": "self_attn.qkv_proj",
+            "g_proj": "self_attn.output_gate_proj",
+            "o_proj": "self_attn.o_proj",
+            "mlp_gate_up": "mlp.gate_up_proj",
+            "mlp_down": "mlp.down_proj",
+            "experts": "mlp.experts",
+        },
+        "shared": (),
+        "prefix": {},
+        "stacked": {".self_attn.gate_proj": ".self_attn.output_gate_proj",
+                    ".q_proj": ".qkv_proj", ".k_proj": ".qkv_proj", ".v_proj": ".qkv_proj",
+                    ".gate_proj": ".gate_up_proj", ".up_proj": ".gate_up_proj"},
     },
     # LlamaForCausalLM (vLLM v0.33.0 model_executor/models/llama.py): the decoder layers are
     # model.layers.{i} (:392, :498), the attention self_attn.qkv_proj and o_proj (:165-183), the
@@ -1390,6 +1422,16 @@ UNQUANTIZED_BASE = {
     # MiniMax-M2.5 states no dtype; its safetensors headers (revision f710177d) store the
     # tensors its fp8 block leaves alone -- lm_head, embed_tokens and the norms -- BF16.
     "minimax-m2.5": "bf16",
+    # Beam-1.0-501B-A23B and its FP8 checkpoint state no dtype. vLLM then takes the widest dtype
+    # the safetensors headers hold (get_torch_dtype, transformers_utils/
+    # model_arch_config_convertor.py:213-243@3b3ffc97: common_broadcastable_dtype of the
+    # parameters' dtypes), F32 here, and serves an F32 model at the platform's preferred dtype,
+    # bf16 on CUDA (_resolve_auto_dtype, config/model.py:2729-2730@3b3ffc97). The provider's API
+    # record of each pinned revision counts the stored parameters: BF16 501,203,374,528 and F32
+    # 64,237,824 (the routers and their score biases) at 26ffcbfd; BF16 1,556,910,528, F8_E4M3
+    # 499,646,464,000 and F32 64,237,824 at a94a8140.
+    "beam-1.0-501b-a23b": "bf16",
+    "beam-1.0-501b-a23b-fp8": "bf16",
 }
 
 # The widths that are not a quantized format: a node stored at one of them is unquantized.
@@ -1852,6 +1894,10 @@ MOE_FAMILIES: dict[str, dict[str, Any]] = {
     # quant config and no dtype override, so at the model dtype, and a gated-SiLU shared expert
     # (LagunaMLP) where shared_expert_intermediate_size is positive.
     "LagunaForCausalLM": {"router": "base", "shared": "gated"},
+    # BeamSparseMoeBlock (vllm/models/beam/nvidia/moe.py:295-341@3b3ffc97): a GateLinear with
+    # params_dtype and out_dtype float32 and no quant config, and no shared expert
+    # (num_shared_experts 0, model.py:430).
+    "BeamForCausalLM": {"router": "fp32", "shared": "gated"},
     # MiMoV2MoE (mimo_v2.py@3b3ffc97): a ReplicatedLinear gate at moe_router_dtype (handler_mimo_v2
     # states it), and no shared expert (n_shared_experts is null).
     "MiMoV2ForCausalLM": {"router": "base", "shared": "gated"},
@@ -9875,6 +9921,400 @@ def handler_ergo(cfg, raw, model):
     return kinds, compress(sequence), extras
 
 
+# --- Reflection Beam ----------------------------------------------------------------------
+# Every citation in this section is vllm-project/vllm at 3b3ffc977c2acdaebfd3b02ac61ad88584266408,
+# where BeamForCausalLM is native (model_executor/models/registry.py:84 -> vllm/models/beam) and
+# its DFlash2 drafter DFlash2BeamDraftModel is a speculative model (registry.py:701 ->
+# DFlash2BeamForCausalLM, vllm/models/beam/nvidia/dflash2.py:540).
+BEAM_ARCH = "BeamForCausalLM"
+BEAM_SOURCE = "vllm/models/beam/nvidia@3b3ffc97"
+
+# The BeamForCausalLM config keys this deriver reads, and the ones it reads only to refuse a value
+# the model code does not build. Any other key is refused: BeamConfig keeps unknown keys
+# (transformers_utils/configs/beam.py:19-108, **kwargs), and one the model code reads later would
+# change the graph unseen.
+BEAM_KEYS = frozenset({
+    "architectures", "model_type", "bos_token_id", "eos_token_id", "pad_token_id",
+    "torch_dtype", "dtype", "transformers_version", "vocab_size", "hidden_size",
+    "intermediate_size", "num_hidden_layers", "num_attention_heads", "num_key_value_heads",
+    "head_dim", "hidden_act", "max_position_embeddings", "rms_norm_eps", "tie_word_embeddings",
+    "rope_parameters", "attention_bias", "sliding_window", "layer_types", "mlp_layer_types",
+    "moe_intermediate_size", "num_experts_per_tok", "num_experts", "norm_topk_prob", "n_group",
+    "topk_group", "routed_scaling_factor", "final_logit_softcapping", "quantization_config",
+    # Read by nothing under vllm/models/beam: training-side or Transformers-side settings.
+    "initializer_range", "use_cache", "attention_dropout", "output_router_logits",
+})
+
+
+def beam_ct_fp8(raw: dict[str, Any], model: str) -> dict[str, Any] | None:
+    """The compressed-tensors block of a Beam FP8 checkpoint where it is the one this handler
+    places, or None where the checkpoint states none or another method.
+
+    Only FP8 with one E4M3 weight scale per output channel and dynamic per-token activation
+    scales is accepted: every group targets Linear, so vLLM quantizes every linear and the routed
+    experts (CompressedTensorsConfig.get_scheme_dict and the MoE method, which asks expert 0's
+    projections) except what `ignore` names; RedHatAI's FP8-dynamic checkpoints are the
+    precedent. A block or channel group of another shape stores other bytes and is refused."""
+    quant = raw_quant(raw, model)
+    if str(quant.get("quant_method", "")).lower() != "compressed-tensors":
+        return None
+    groups = list((quant.get("config_groups") or {}).values())
+    if not groups:
+        raise DeriveError(f"{model}: a compressed-tensors block with no config_groups")
+    for g in groups:
+        w = (g or {}).get("weights") or {}
+        a = (g or {}).get("input_activations") or {}
+        if ((g or {}).get("targets") != ["Linear"] or w.get("num_bits") != 8
+                or w.get("type") != "float" or w.get("strategy") != "channel"
+                or w.get("block_structure") or w.get("group_size") or w.get("dynamic")
+                or a.get("num_bits") != 8 or a.get("type") != "float"
+                or a.get("strategy") != "token" or a.get("dynamic") is not True
+                or (g or {}).get("output_activations")):
+            raise DeriveError(f"{model}: a compressed-tensors group other than FP8 per-channel "
+                              f"weights with dynamic per-token activations on Linear: {g!r}")
+    if quant.get("kv_cache_scheme"):
+        raise DeriveError(f"{model}: the block states a kv_cache_scheme, which sets the engine's "
+                          f"cache format; this handler prices a checkpoint that states none")
+    return quant
+
+
+def beam_quantization(raw: dict[str, Any], model: str) -> str | None:
+    """Which of the placed quantization layouts a Beam checkpoint states: "compressed-tensors"
+    (FP8, beam_ct_fp8), "modelopt" (a uniform quant_algo read per module from its exclusion list,
+    modelopt_placed) or None for an unquantized checkpoint. Any other is refused."""
+    quant = raw_quant(raw, model)
+    if not quant:
+        return None
+    method = str(quant.get("quant_method", "")).lower()
+    if method == "compressed-tensors":
+        beam_ct_fp8(raw, model)
+        return method
+    if method == "modelopt" and str(quant.get("quant_algo", "")).upper() == "NVFP4":
+        return method
+    raise DeriveError(f"{model}: quant_method {quant.get('quant_method')!r} "
+                      f"(quant_algo {quant.get('quant_algo')!r}); the Beam handler places "
+                      f"compressed-tensors FP8 and ModelOpt NVFP4 checkpoints")
+
+
+def handler_beam(cfg, raw, model):
+    """Reflection Beam (BeamForCausalLM, vllm/models/beam/nvidia/model.py@3b3ffc97): a GQA MoE
+    decoder with a sliding-window/RoPE and full/NoPE hybrid, per-head Q/K RMSNorm, a sigmoid
+    attention output gate, sandwich norms, dense first layers and grouped-sigmoid routed experts.
+
+    The layer (BeamDecoderLayer, model.py:77-187):
+
+      * attention (BeamAttention, attention.py:39-231): the Q, K and V projections and the output
+        gate's projection (q_proj, k_proj, v_proj and self_attn.gate_proj in the checkpoint), and
+        the graph states them as the checkpoint holds them, a fused QKV of (nq + 2 nkv) d_h rows
+        and the gate's nq d_h rows (g_proj). The engine builds the two as one merged
+        qkv_gate_proj when num_key_value_heads >= tp and as qkv_proj and output_gate_proj
+        otherwise (use_merged_qkv_gate, :35-36, 72-102), which is lowering. Then one fused kernel
+        normalises Q and K per head and applies RoPE on a sliding layer or the SSMax query scale
+        on a full NoPE layer (beam_qk_norm_rope, attention_ops.py:70-250; :160-165), read and
+        written once; GQA attention over sliding_window tokens counted as vLLM counts them,
+        current token included (per_layer_sliding_window, attention.py:132-144), or the whole
+        context on a full layer; the output gate, attn_out * sigmoid(gate + gate_bias), one
+        kernel that reads the output and the gate and writes the product (beam_output_gate,
+        attention_ops.py:35-67); the row-parallel o_proj and its all-reduce.
+      * two residual boundaries a layer, each one fused kernel (beam_norm_residual_norm,
+        layernorm.py:466-554): it reads the branch output and the bf16 residual, applies the
+        post norm and the depth-scaled residual add, and writes the new residual and the next
+        sublayer's normed input. After attention that is post_attention_layernorm then
+        pre_feedforward_layernorm; after the FFN, post_feedforward_layernorm then the NEXT
+        layer's input_layernorm (model.py:158-187, 309-320), and after the last layer the final
+        norm (next_norm = self.norm), so the head has no norm of its own. Layer 0's input norm
+        runs once on the embedding (beam_rms_norm, model.py:158-162), stated with the embedding.
+        Where the engine fuses the all-reduce into the boundary (BeamAllReduceWorkspace,
+        allreduce.py:326-358, 419-553) is lowering; the graph states the collective and the
+        boundary as two nodes.
+      * the FFN: on the layers mlp_layer_types calls dense, a SwiGLU MLP of intermediate_size
+        whose fp32 SiLU-and-multiply is a kernel of its own (BeamMLP, moe.py:254-292;
+        beam_silu_mul, activation.py:12-30); on the sparse ones the MoE (BeamSparseMoeBlock,
+        moe.py:295-363): an fp32 GateLinear router of num_experts rows (MOE_FAMILIES), and the
+        routed experts, num_experts at top num_experts_per_tok of moe_intermediate_size, scored
+        by grouped sigmoid with an fp32 correction bias and scaled by routed_scaling_factor at
+        the output (routing selection, no node, MOE_FAMILIES). No shared expert.
+
+    Embedding and head: the token table and its vocabulary-parallel all-reduce at the model
+    dtype; the RoPE table every sliding layer shares, fp32 cos/sin over max_position_embeddings
+    positions (get_rope(..., dtype=torch.float32), attention.py:124-130; one table by
+    get_rope's cache), resident only, 1,048,576 x 128 x 4 B = 512 MiB a rank, which the fused
+    Q/K-norm kernel indexes; the untied lm_head, built with the quant config and left
+    unquantized by both checkpoints' lists.
+
+    The checkpoints' widths: BF16 throughout (the router fp32); the FP8 checkpoint's
+    compressed-tensors block (beam_ct_fp8) quantizes every linear and the routed experts and
+    ignores lm_head, the embedding and the routers; the NVFP4 checkpoint's ModelOpt list
+    quantizes the routed experts alone, and leaves attention, the router, the three dense
+    layers, the embedding and the head at bf16 (modelopt_placed, MODELOPT_MODULES).
+
+    NOT PRICED, recorded rather than priced:
+      * the final logit soft-cap (final_logit_softcapping, beam_softcap_logits, model.py:464-468,
+        activation.py:31-59), an fp32 tanh over each logits row, in place, 2 x vocab x act bytes
+        a row. It runs on the rows compute_logits receives, and a node of the head is charged
+        for every scheduled token (priceHead, substrate/kernel/step_terms.go:384-389), which
+        would charge each prefill token a vocabulary's width; it is the engine's sampling pass
+        to state (plan.SamplingPlan.ProcessorBytesPerElement, as engines/vllm/core/lowering/
+        ergo.go:235 states Ergo's logits processor);
+      * the SSMax query scale, inside beam_qk_norm_rope with no launch of its own (as
+        Mistral-Large-4's);
+      * the per-head gate_bias, the router's correction bias, the norm weights and the residual
+        coefficients, vectors no node states; the routed scaling, applied by the experts' finalize;
+      * under pipeline parallelism a stage's last boundary writes no next normed input and the
+        next stage's first layer norms its input on its own (model.py:158-162, 309-320), one
+        launch and hidden x act bytes a stage boundary;
+      * the KV-cache write that beam_qk_norm_rope fuses for a bf16 cache on FLASH_ATTN or
+        FLASHINFER (attention.py:146-150, 190-221) is the attention's cache record, as Muse
+        Spark's fused insert is; whether it is a launch of its own is lowering."""
+    def whole(v, key):
+        if isinstance(v, bool) or not isinstance(v, int):
+            raise DeriveError(f"{model}: {key} is {v!r}, not a whole number")
+        return v
+
+    def positive(key):
+        v = whole(require_key(cfg, key, model), key)
+        if v < 1:
+            raise DeriveError(f"{model}: {key} is {v}; this architecture needs at least 1")
+        return v
+
+    unread = sorted(set(cfg) - BEAM_KEYS)
+    if unread:
+        raise DeriveError(f"{model}: the config states {unread}, which this handler does not read")
+    hidden = positive("hidden_size")
+    layers = positive("num_hidden_layers")
+    nq = positive("num_attention_heads")
+    nkv = positive("num_key_value_heads")
+    dh = head_dim(cfg, model)
+    vocab = positive("vocab_size")
+    if cfg.get("hidden_act", "silu") != "silu":
+        raise DeriveError(f"{model}: hidden_act {cfg.get('hidden_act')!r}; BeamMLP refuses any "
+                          f"activation but silu (moe.py:282-285)")
+    if cfg.get("tie_word_embeddings"):
+        raise DeriveError(f"{model}: tie_word_embeddings is set, which BeamForCausalLM refuses "
+                          f"(model.py:383-384)")
+    if cfg.get("attention_bias"):
+        raise DeriveError(f"{model}: attention_bias is set; BeamAttention builds its projections "
+                          f"without a bias (attention.py:74-110), so the checkpoint is another "
+                          f"model")
+    attn_types = require_key(cfg, "layer_types", model)
+    mlp_types = require_key(cfg, "mlp_layer_types", model)
+    for key, vec, allowed in (("layer_types", attn_types, {"sliding_attention", "full_attention"}),
+                              ("mlp_layer_types", mlp_types, {"dense", "sparse"})):
+        if not isinstance(vec, list) or len(vec) != layers:
+            raise DeriveError(f"{model}: {key} must list one entry per layer ({layers})")
+        if set(vec) - allowed:
+            raise DeriveError(f"{model}: {key} names {sorted(set(vec) - allowed)}, which "
+                              f"BeamConfig refuses (configs/beam.py:50-65)")
+    window = positive("sliding_window") if "sliding_attention" in attn_types else None
+    rope = cfg.get("rope_parameters")
+    blocks = ([b for b in rope.values() if b is not None]
+              if isinstance(rope, dict) and set(rope) <= {"sliding_attention", "full_attention"}
+              else [rope])
+    if len(blocks) != 1 or not isinstance(blocks[0], dict):
+        raise DeriveError(f"{model}: rope_parameters {rope!r}; BeamConfig takes RoPE parameters "
+                          f"for exactly one layer type (configs/beam.py:66-78)")
+    if float(blocks[0].get("partial_rotary_factor", 1.0)) != 1.0:
+        raise DeriveError(f"{model}: a partial RoPE, which narrows the table and the rotation "
+                          f"this handler prices at head_dim")
+    sparse = "sparse" in mlp_types
+    ffn = positive("intermediate_size") if "dense" in mlp_types else 0
+    if sparse:
+        experts = positive("num_experts")
+        top_k = positive("num_experts_per_tok")
+        positive("moe_intermediate_size")
+        if top_k > experts:
+            raise DeriveError(f"{model}: top-{top_k} routing over {experts} experts")
+    method = beam_quantization(raw, model)
+    base = base_dtype(cfg, raw, model)
+    act = DTYPE_WIDTHS[base]
+    fp32 = DTYPE_WIDTHS["fp32"]
+
+    def traffic(role, nbytes):
+        return dict(norm(role), bytes_per_token=int(nbytes))
+
+    # One residual boundary: read the branch and the residual, write the residual and the next
+    # normed input, all at the activation width.
+    def boundary(role):
+        return traffic(role, 4 * hidden * act)
+
+    def attention_nodes(local):
+        attn = {"op": "Attention", "holds_engine_kv": True, "kind": "swa" if local else "gqa",
+                "n_q": nq, "n_kv": nkv, "d_h": dh}
+        if local:
+            attn["window"] = window
+        return [
+            gemm("qkv_proj", (nq + 2 * nkv) * dh, hidden),
+            gemm("g_proj", nq * dh, hidden),
+            traffic("qk_norm_rope", 2 * (nq + nkv) * dh * act),
+            attn,
+            # Read the attention output and the gate, write the gated output.
+            traffic("attn_output_gate", 3 * nq * dh * act),
+            gemm("o_proj", hidden, nq * dh),
+            collective("AllReduce", "attn_out"),
+            boundary("post_attn_norm"),
+        ]
+
+    def dense_nodes():
+        return [
+            gemm("mlp_gate_up", 2 * ffn, hidden),
+            # Read the gate and up halves, write the product.
+            traffic("mlp_act", 3 * ffn * act),
+            gemm("mlp_down", hidden, ffn),
+            collective("AllReduce", "mlp_out"),
+            boundary("post_ffn_norm"),
+        ]
+
+    def moe_nodes():
+        return moe_block(cfg, model, hidden, raw, family=BEAM_ARCH) + [
+            collective("All2All", "moe_dispatch_combine"),
+            collective("AllReduce", "mlp_out"),
+            boundary("post_ffn_norm"),
+        ]
+
+    kinds, sequence, seen = [], [], set()
+    for i in range(layers):
+        local = attn_types[i] == "sliding_attention"
+        moe_layer = mlp_types[i] == "sparse"
+        kid = ("swa" if local else "full") + ("_moe" if moe_layer else "_dense")
+        sequence.append(kid)
+        if kid in seen:
+            continue
+        seen.add(kid)
+        nodes = attention_nodes(local) + (moe_nodes() if moe_layer else dense_nodes())
+        kinds.append({"id": kid, "nodes": nodes, "edges": chain(nodes)})
+    stack = compress(sequence)
+
+    if method == "compressed-tensors":
+        quant = beam_ct_fp8(raw, model)
+        # The vLLM module each weight node prices (MODELOPT_MODULES' Beam entry), asked of
+        # `ignore` on every layer of its kind. The merged qkv_gate_proj the engine builds at
+        # num_key_value_heads >= tp holds the q/k/v and output-gate shards, so where the list
+        # treats qkv_proj and output_gate_proj alike its answer is theirs.
+        paths = dict(MODELOPT_MODULES[BEAM_ARCH]["roles"])
+        layers_of: dict[str, list[int]] = {}
+        for i, kid in enumerate(sequence):
+            layers_of.setdefault(kid, []).append(i)
+        placed = []
+        for kind in kinds:
+            nodes = []
+            for node in kind["nodes"]:
+                path = paths.get(node.get("role"))
+                if node["op"] not in ("GEMM", "GroupedGEMM") or path is None:
+                    nodes.append(node)
+                    continue
+                answers = {ct_ignores(quant, f"model.layers.{i}.{path}", model)
+                           for i in layers_of[kind["id"]]}
+                if len(answers) != 1:
+                    raise DeriveError(f"{model}: the ignore list leaves {node['role']} "
+                                      f"unquantized on some {kind['id']} layers and not others")
+                nodes.append(dict(node, weight_dtype=base) if answers.pop() else node)
+            placed.append(dict(kind, nodes=nodes))
+        if len({ct_ignores(quant, f"model.layers.{i}.{p}", model) for i in range(layers)
+                for p in ("self_attn.qkv_proj", "self_attn.output_gate_proj")}) != 1:
+            raise DeriveError(f"{model}: the ignore list treats the q/k/v and output-gate shards "
+                              f"apart, which vLLM refuses for the merged qkv_gate_proj")
+        kinds = placed
+        # Every group targets Linear alone (beam_ct_fp8), which reaches neither the token table
+        # nor the head, a VocabParallelEmbedding and a ParallelLMHead: both stay at the base
+        # width whatever `ignore` says (head_left_unquantized).
+        if not head_left_unquantized(cfg, raw, model):
+            raise DeriveError(f"{model}: the block quantizes lm_head; this handler prices it at "
+                              f"the base width")
+
+    embed = {"op": "Gather", "role": "embed_tokens", "rows": vocab, "row_bytes": hidden * act,
+             "rows_per_token": 1, "out_bytes_per_token": hidden * act, "shard": "rows"}
+    embedding = [
+        embed,
+        collective("AllReduce", "embed_out"),
+        # Layer 0's input_layernorm, the one norm no boundary fuses (model.py:158-162).
+        traffic("input_norm", 2 * hidden * act),
+    ]
+    if window:
+        embedding.append({"op": "Gather", "role": "rope_cos_sin_cache",
+                          "rows": positive("max_position_embeddings"),
+                          "row_bytes": dh * fp32, "resident_only": True})
+    extras = {
+        "global": {"architecture": raw["architectures"][0]},
+        "embedding": embedding,
+        # The final norm is the last layer's post-FFN boundary.
+        "head": [dict(gemm("lm_head", vocab, hidden), weight_dtype=base)],
+    }
+    result = (kinds, stack, extras)
+    if method == "modelopt":
+        result = modelopt_placed(result, raw, model)
+    return result
+
+
+def handler_dflash2_beam(cfg, raw, model):
+    """Beam's DFlash2 drafter (architecture DFlash2BeamDraftModel, served by
+    DFlash2BeamForCausalLM, vllm/models/beam/nvidia/dflash2.py@3b3ffc97, registry.py:701): the
+    DFlash2 drafter handler_dflash2 prices, whose configuration it checks, with the kernels Beam's
+    own model code launches in place of the Qwen3 one's (qwen3_dflash2.py:274-287).
+
+      * Each layer (DFlash2BeamDecoderLayer, dflash2.py:177-250) takes the normed input and
+        returns the next layer's: each grouped convolution's finish is one kernel with the
+        residual add and the next RMSNorm (conv_residual_norm, dflash2_conv_ops.py:9-94), which
+        reads the branch and the residual, writes the residual and the normed output, so the
+        layer has no input_norm or post_attn_norm of its own and attention_conv_finish and
+        mlp_conv_finish each move 4 x hidden x act bytes. The MLP's SiluAndMul is a launch of
+        its own (DFlash2BeamMLP, dflash2.py:154-174). Q/K norm and RoPE are Beam's fused kernel
+        (beam_qk_norm_rope, dflash2.py:115-151), which with a bf16 cache also writes the block's
+        K/V, the attention's cache record, as on the target.
+      * Layer 0's input norm runs once over the block before the stack (dflash2.py:520-523),
+        the speculator's embedding, and the last layer's conv_residual_norm applies the final
+        norm (next_norm = self.norm, :524-532), so the speculator's head has none.
+      * The context stack's K/V insert is one kernel for every layer (store_context_kv,
+        dflash2_context_ops.py:9-127; dflash2.py:394-512): K norm, RoPE and the cache write for
+        all num_hidden_layers layers' K and V, one node of their summed bytes.
+
+    NOT PRICED, beside handler_dflash2's list: the drafter's own RoPE table, bf16 cos/sin over
+    max_position_embeddings positions (get_rope with no dtype, dflash2.py:97-102), resident and
+    read by beam_qk_norm_rope and store_context_kv; and the candidate logits' soft-cap
+    (dflash_config.final_logit_softcapping, LogitsProcessor soft_cap, dflash2.py:564-568)."""
+    kinds, stack, extras = handler_dflash2(cfg, raw, model)
+    hidden = int(require(cfg, "hidden_size", model))
+    layers = int(require(cfg, "num_layers", model))
+    ffn = int(require(cfg, "ffn_size", model))
+    act = DTYPE_WIDTHS[base_dtype(cfg, raw, model)]
+    by_id = {k["id"]: k for k in kinds}
+
+    def roles(nodes):
+        return [n.get("role") for n in nodes]
+
+    def traffic(role, nbytes):
+        return dict(norm(role), bytes_per_token=int(nbytes))
+
+    layer = by_id["dflash_layer"]["nodes"]
+    fused = []
+    for n in layer:
+        role = n.get("role")
+        if role in ("input_norm", "post_attn_norm"):
+            continue
+        if role in ("attention_conv_finish", "mlp_conv_finish"):
+            n = traffic(role, 4 * hidden * act)
+        fused.append(n)
+        if role == "mlp_gate_up":
+            fused.append(traffic("mlp_act", 3 * ffn * act))
+    context = by_id["dflash_context"]["nodes"]
+    inserts = [n for n in context if str(n.get("role", "")).startswith("dflash_context_kv_insert_")]
+    if len(inserts) != layers or len(fused) != len(layer) - 1:
+        raise DeriveError(f"{model}: handler_dflash2's layer or context nodes are not the ones "
+                          f"the Beam variant rewrites ({roles(layer)}, {roles(context)})")
+    context = [n for n in context if n not in inserts] + [
+        traffic("dflash_context_kv_insert", sum(n["bytes_per_token"] for n in inserts))]
+    kinds = [{"id": "dflash_layer", "nodes": fused, "edges": chain(fused)},
+             {"id": "dflash_context", "nodes": context, "edges": chain(context)}]
+    speculator = dict(extras["speculator"])
+    head = [n for n in speculator["head"] if n.get("role") != "dflash_final_norm"]
+    if len(head) != len(speculator["head"]) - 1:
+        raise DeriveError(f"{model}: handler_dflash2's speculator head has no dflash_final_norm")
+    speculator["head"] = head
+    speculator["embedding"] = [traffic("input_norm", 2 * hidden * act)]
+    extras = dict(extras, speculator=speculator,
+                  head=[n for n in extras["head"] if n.get("role") != "final_norm"])
+    return kinds, stack, extras
+
+
 # The dflash_config keys a Qwen3 DSpark drafter's configuration may state. Read by vLLM's
 # Qwen3DSparkModel (model_executor/models/qwen3_dspark.py@3b3ffc97 and the qwen3_dflash.py it
 # extends) or by this handler: target_layer_ids (the capture layers, eagle3_utils.py:49-86),
@@ -10139,6 +10579,10 @@ HANDLERS = {
     # A DFlash2 drafter, a Qwen3-style draft head with grouped convolutions and a candidate
     # selector (vLLM v0.33.0 registry.py:666, model_executor/models/qwen3_dflash2.py).
     "DFlash2DraftModel": handler_dflash2,
+    # Reflection Beam (vllm/models/beam@3b3ffc97) and its DFlash2 drafter; see handler_beam and
+    # handler_dflash2_beam.
+    "BeamForCausalLM": handler_beam,
+    "DFlash2BeamDraftModel": handler_dflash2_beam,
     # Kimi-K2.5 is a vision-language model whose TEXT decoder vLLM instantiates as
     # DeepseekV2ForCausalLM over config.text_config
     # (model_executor/models/kimi_k25.py:371-376, architectures=["DeepseekV2ForCausalLM"]),

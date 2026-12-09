@@ -1,0 +1,16 @@
+name: beam-1.0-501b-a23b-fp8
+# Apache-2.0 is on the allow-list (contracts/vocab/licence.go), so config.json is committed as
+# the file at this revision. The licence is the model card's, as the provider's API record of the
+# revision states it (cardData.license).
+# config.json states the checkpoint's quantization (compressed-tensors FP8, one scale per
+# channel, on every Linear but its ignore list), which gives the deriver every stored width, so no
+# shard header is pinned (docs/workflows.md, Part 2 section 1).
+source:
+  provider: huggingface
+  repo: reflection/Beam-1.0-501B-A23B-FP8
+  revision: a94a81409022ec1bc1e3f5c85adc3eee61ba7867
+  retrieved: 2026-12-09
+licence:
+  id: Apache-2.0
+  evidence: https://huggingface.co/api/models/reflection/Beam-1.0-501B-A23B-FP8/revision/a94a81409022ec1bc1e3f5c85adc3eee61ba7867
+drafters: [beam-1.0-501b-a23b-dflash2]
