@@ -331,14 +331,22 @@ func (p *kernelPools) holdsPrefillKV() bool {
 }
 
 // instanceEndpoint is where each instance's workers sit, in the numbering of its own pool: the
-// node and the rack of its rank's placement, each counted from the pool's lowest (poolOrigin). It is what a decode
-// engine is told about the prefill it pulls from (engine.Request.Peer). Instances are numbered
-// prefill first, then decode (build.RankInPool). Nil for a colocated run (nil receiver).
+// node and the rack of its placement, each counted from the pool's lowest (poolOrigin). An instance
+// is a data-parallel group, placed as the pool's group of its number (Model.GroupPlacementOf),
+// except under external DP load balancing, where every rank is its own instance, placed as the
+// pool's rank of its number (Model.PlacementOf), as the run's endpoint topology places it
+// (scenarioEndpointTopology). It is what a decode engine is told about the prefill it pulls from
+// (engine.Request.Peer). Instances are numbered prefill first, then decode (build.RankInPool). Nil
+// for a colocated run (nil receiver).
 func (p *kernelPools) instanceEndpoint() func(cluster.InstanceID) plan.Endpoint {
 	if p == nil {
 		return nil
 	}
 	firstDecode := runTopology().Prefill
+	place := (*kernelmodel.Model).GroupPlacementOf
+	if externalDPActive() {
+		place = (*kernelmodel.Model).PlacementOf
+	}
 	return func(id cluster.InstanceID) plan.Endpoint {
 		n, err := strconv.Atoi(strings.TrimPrefix(string(id), "instance_"))
 		if err != nil || n < 0 {
@@ -348,7 +356,7 @@ func (p *kernelPools) instanceEndpoint() func(cluster.InstanceID) plan.Endpoint 
 		if n >= firstDecode {
 			m = p.decode
 		}
-		at := m.GroupPlacementOf(build.RankInPool(string(id), firstDecode))
+		at := place(m, build.RankInPool(string(id), firstDecode))
 		local, err := poolEndpoint(m, at)
 		if err != nil {
 			panic(fmt.Sprintf("instance endpoint: instance %q: %v", id, err))
@@ -2049,8 +2057,10 @@ func requireWeightSource(tier string, def *engineModel, variants map[string]*poo
 // disaggregated run's instances are where instanceEndpoint puts them. A colocated run's instance n
 // is the pool's n-th group, as the run's endpoint topology places it (build.EndpointGroupPlacements):
 // the node holding the group's first GPU, counted from the pool's lowest node and rack
-// (poolOrigin). Two instances on one node get one endpoint, and a WRITE between them is a move
-// within the node. Nil when no kernel is open.
+// (poolOrigin). Under external DP load balancing every rank is its own instance, and instance n is
+// the pool's n-th rank (Model.PlacementOf), as the endpoint topology places it then
+// (build.EndpointPlacements, inference-sim#2926). Two instances on one node get one endpoint, and a
+// WRITE between them is a move within the node. Nil when no kernel is open.
 func peerEndpoint(pd *kernelPools, colocated *kernelmodel.Model) func(cluster.InstanceID) plan.Endpoint {
 	if pd != nil {
 		return pd.instanceEndpoint()
@@ -2058,12 +2068,16 @@ func peerEndpoint(pd *kernelPools, colocated *kernelmodel.Model) func(cluster.In
 	if colocated == nil {
 		return nil
 	}
+	capacity, place, unit := colocated.GroupCapacity(), colocated.GroupPlacementOf, "groups"
+	if externalDPActive() {
+		capacity, place, unit = colocated.RankCapacity(), colocated.PlacementOf, "ranks"
+	}
 	return func(id cluster.InstanceID) plan.Endpoint {
 		n, err := strconv.Atoi(strings.TrimPrefix(string(id), "instance_"))
-		if err != nil || n < 0 || n >= colocated.GroupCapacity() {
-			panic(fmt.Sprintf("peer endpoint: instance %q is not one of the pool's %d groups", id, colocated.GroupCapacity()))
+		if err != nil || n < 0 || n >= capacity {
+			panic(fmt.Sprintf("peer endpoint: instance %q is not one of the pool's %d %s", id, capacity, unit))
 		}
-		at := colocated.GroupPlacementOf(n)
+		at := place(n)
 		local, err := poolEndpoint(colocated, at)
 		if err != nil {
 			panic(fmt.Sprintf("peer endpoint: instance %q: %v", id, err))
