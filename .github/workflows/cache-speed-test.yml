@@ -1,0 +1,45 @@
+# Diagnostic: is a slow Go build-cache download caused by the cluster's route out, or by
+# GitHub's cache storage? Each job times three downloads made back to back from the same
+# runner: a file from Google (not GitHub), the Go build cache CI restores, and a GitHub
+# release asset. Runs only on a push to the cache-speed-test branch; saves nothing.
+name: cache-speed-test
+on:
+  push:
+    branches: [cache-speed-test]
+permissions:
+  contents: read
+jobs:
+  measure:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {runner: blis-ci-small, n: 1}
+          - {runner: blis-ci-small, n: 2}
+          - {runner: blis-ci-small, n: 3}
+          - {runner: ubuntu-latest, n: 1}
+    runs-on: ${{ matrix.runner }}
+    name: ${{ matrix.runner }} ${{ matrix.n }}
+    steps:
+      - name: Download from Google (70 MB)
+        run: |
+          curl -sSfL -o /dev/null -w 'google_before %{size_download} bytes %{time_total} s %{speed_download} B/s\n' \
+            https://dl.google.com/go/go1.27.2.linux-amd64.tar.gz | tee -a "$RUNNER_TEMP/times"
+          date +%s > "$RUNNER_TEMP/cache_start"
+      # The same action, version and key prefix as ci.yml's "Restore the Go build cache".
+      - name: Restore the Go build cache
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: ~/.cache/go-build
+          key: cache-speed-test-no-such-key
+          restore-keys: go-build-${{ runner.os }}-${{ runner.arch }}-
+      - name: Download from Google again, then a GitHub release asset (15 MB)
+        run: |
+          start=$(cat "$RUNNER_TEMP/cache_start"); now=$(date +%s)
+          size=$(du -sb ~/.cache/go-build 2>/dev/null | cut -f1 || echo 0)
+          echo "cache ${size} bytes unpacked, $((now - start)) s including unpack" | tee -a "$RUNNER_TEMP/times"
+          curl -sSfL -o /dev/null -w 'google_after %{size_download} bytes %{time_total} s %{speed_download} B/s\n' \
+            https://dl.google.com/go/go1.27.2.linux-amd64.tar.gz | tee -a "$RUNNER_TEMP/times"
+          curl -sSfL -o /dev/null -w 'github_release %{size_download} bytes %{time_total} s %{speed_download} B/s\n' \
+            https://github.com/golangci/golangci-lint/releases/download/v2.14.0/golangci-lint-2.14.0-linux-amd64.tar.gz | tee -a "$RUNNER_TEMP/times"
+          { echo '```'; echo "runner: $RUNNER_NAME"; cat "$RUNNER_TEMP/times"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
