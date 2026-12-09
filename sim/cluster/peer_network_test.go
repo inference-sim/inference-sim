@@ -360,3 +360,36 @@ func TestAnInstanceWithAnAddressPerRankTakesAPortForEachAndIsReachedAtEach(t *te
 		t.Errorf("for a prefill the group does not place, the params %s name the instance's PeerAddr", params)
 	}
 }
+
+// The ranks of an external data-parallel group are instances of their own, each stating the base port
+// plus its rank, as vLLM binds a replica's side channel (inference-sim#2926). Two such groups of two
+// ranks on one node keep their stated ports when free and take the next free ones when not: the first
+// group binds 5710 and 5711, the second 5712 and 5713. Before, the node's count of ports taken was
+// added to each rank's own offset, so the second group's rank 0 took 5712 and its rank 1 collided.
+func TestTheRanksOfTwoExternalGroupsOnANodeTakeDistinctPorts(t *testing.T) {
+	var engines []*addressed
+	cfg := newTestDeploymentConfig(4)
+	cfg.PeerEndpoint = func(id InstanceID) plan.Endpoint { return plan.Endpoint{} }
+	top := map[InstanceID]EndpointTopology{}
+	for i := range 4 {
+		top[InstanceID(fmt.Sprintf("instance_%d", i))] = EndpointTopology{Hostname: "blis-node-0", NodeCount: 1}
+	}
+	cfg.ScenarioEndpointTopology = StaticEndpointTopology(top)
+	cfg.NewEngine = func(index int, _ sim.InstanceConfig) (*sim.EngineDriver, error) {
+		fifo, err := enginetest.NewFIFO(enginetest.FIFOConfig{MaxRunning: 1, TokenBudget: 64, InFlight: 1, StepBaseUs: 10})
+		if err != nil {
+			return nil, err
+		}
+		eng := &addressed{talker: &talker{FIFO: fifo, addr: fmt.Sprintf("localhost:%d", 5710+index%2), arrivals: new([]arrival),
+			placed: map[string]plan.Endpoint{}}, setAfter: new(bool)}
+		engines = append(engines, eng)
+		return sim.NewEngineDriver(eng, sim.EngineDriverConfig{Horizon: 1 << 40}), nil
+	}
+	reqs := []*sim.Request{{ID: "a", InputTokens: make([]sim.TokenID, 16), OutputTokens: make([]sim.TokenID, 1), State: sim.StateQueued}}
+	mustRun(t, newTestCluster(cfg, NewSliceRequestSource(reqs), nil))
+	for i, want := range []string{"blis-node-0:5710", "blis-node-0:5711", "blis-node-0:5712", "blis-node-0:5713"} {
+		if engines[i].addr != want {
+			t.Errorf("instance_%d has the address %q, want %q", i, engines[i].addr, want)
+		}
+	}
+}

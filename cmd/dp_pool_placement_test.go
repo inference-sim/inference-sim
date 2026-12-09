@@ -319,7 +319,7 @@ func TestRunCmd_ExternalDPGroupThatStartsInsideANodeIsRefused(t *testing.T) {
 	if err == nil {
 		t.Fatal("an external DP4 group starting at GPU 4 of a 6-GPU node ran")
 	}
-	if !strings.Contains(stderr, "group 1 of 4 GPUs would start at GPU 4 of 6-GPU node 0") {
+	if !strings.Contains(stderr, "group 1 of 4 GPUs would start at GPU 4 of 6-GPU node 0 and run past its end") {
 		t.Errorf("the refusal does not name the group and where it would start:\n%s", lastLines(stderr, 3))
 	}
 	stdout, stderr, err := run("1")
@@ -328,5 +328,23 @@ func TestRunCmd_ExternalDPGroupThatStartsInsideANodeIsRefused(t *testing.T) {
 	}
 	if !completedIs(stdout, 8) {
 		t.Errorf("the one-group run did not complete its 8 requests:\n%s", lastLines(stdout, 20))
+	}
+	// Two DP4 groups that share an 8-GPU node each sit inside it: the second starts at GPU 4 and ends at
+	// the node's last, where its ranks' instances sit too. It runs, as on main.
+	eightGPUNodes := variantDirOf(t, poolKVExternalScenario, func(s string) string {
+		out := strings.ReplaceAll(s, "dp: 8,", "dp: 4,")
+		if strings.Count(out, "dp: 4,") != 2 {
+			t.Fatal("the scenario no longer has the shape this test edits")
+		}
+		return out
+	})
+	stdout, stderr, err = runKernelCLI(t, "run", "--scenarios", eightGPUNodes, "--scenario", poolKVExternalScenario,
+		"--num-instances", "4", "--prefill-instances", "2", "--decode-instances", "2",
+		"--rate", "4", "--num-requests", "8", "--seed", "1")
+	if err != nil {
+		t.Fatalf("two DP4 groups on an 8-GPU node were refused: %v\n%s", err, lastLines(stderr, 2))
+	}
+	if !completedIs(stdout, 8) {
+		t.Errorf("the two-group run did not complete its 8 requests:\n%s", lastLines(stdout, 20))
 	}
 }

@@ -1,6 +1,7 @@
 package vllm
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -271,5 +272,58 @@ func TestADPGroupsRanksTiersTakeEachSchedulesAndCompletesInstant(t *testing.T) {
 	}
 	if got := clocks(); got[0] != 900 || got[1] != 900 {
 		t.Errorf("after Complete at 900 the ranks' tier clocks are %v, want 900 each", got)
+	}
+}
+
+// The ranks learn where the others sit whenever the group moves or is re-addressed, in either order, as
+// a host does both before the first Schedule: placed on node 1 and given new ports, rank 1 still fetches
+// for rank 0 at rank 0's new address and writes to rank 0's new endpoint. Without the placement after
+// SetPeerAddr, rank 1 did not know rank 0's new address and refused the WRITE; without the one after
+// SetPlacement, it wrote to rank 0's old endpoint.
+func TestTheRanksOfADPGroupLearnWhereTheOthersAreAfterAMoveAndANewAddress(t *testing.T) {
+	for _, moveFirst := range []bool{false, true} {
+		t.Run(fmt.Sprintf("moved first=%t", moveFirst), func(t *testing.T) {
+			eng, err := build(t, "data_parallel_size: 2\ndata_parallel_external_lb: true\n"+p2pTier(5720, ""))()
+			if err != nil {
+				t.Fatal(err)
+			}
+			g := eng.(*DPGroup)
+			move := func() {
+				if err := g.PlaceAt(decoderAt); err != nil {
+					t.Fatal(err)
+				}
+			}
+			readdress := func() {
+				if err := g.SetPeerAddr("localhost:5760"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if moveFirst {
+				move()
+				readdress()
+			} else {
+				readdress()
+				move()
+			}
+			w := newP2PWorld(t, g)
+			fromRank1 := func(id string) string {
+				return `{"remote_kv_source":{"remote_host":"localhost","remote_port":5761,"kv_request_id":"` + id + `"}}`
+			}
+			w.addTo(0, 0, 1, req("a1", 96, 2))
+			w.addTo(400_000, 0, 0, kvParams(req("w01", 48, 1), fromRank1("kvw")))
+			w.addTo(3_000_000, 0, 0, kvParams(req("b1", 100, 2), fromRank1("kvs")))
+			w.run(10_000_000)
+			if got := w.nodes[0].first["b1"]; got != 4 {
+				t.Errorf("rank 0's first step computed %d tokens of b1, want the 4 past the prompt rank 1 holds", got)
+			}
+			if len(w.writes()) == 0 {
+				t.Fatal("rank 1 wrote nothing to rank 0")
+			}
+			for _, s := range w.writes() {
+				if s.tr.Move.To != decoderAt {
+					t.Errorf("WRITE ends at %+v, want rank 0's endpoint after the move, %+v", s.tr.Move.To, decoderAt)
+				}
+			}
+		})
 	}
 }

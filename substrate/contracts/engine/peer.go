@@ -27,7 +27,8 @@ type Peered interface {
 	Outbox() []PeerMessage
 	// Deliver hands the engine a message that reached it at now. Its instant never decreases,
 	// as for TransferDone, and a Schedule may follow at the same instant. A message whose To is
-	// not this engine's PeerAddr is an error, as an unknown transfer is for TransferDone. The
+	// not one of this engine's addresses (PeerAddr, or each of a PeerAddressed engine's PeerAddrs)
+	// is an error, as an unknown transfer is for TransferDone. The
 	// simulator drops a message to an engine that has stopped, or to an address no engine
 	// holds, without calling Deliver, and counts it.
 	Deliver(m PeerMessage, now Time) error
@@ -73,7 +74,9 @@ type PeerAddress struct {
 type PeerMessage struct {
 	// From and To are PeerAddrs.
 	From, To string
-	// Seq is the sender's send sequence: 1 for its first message, one more for each after.
+	// Seq is the sender's send sequence: 1 for its first message, one more for each after. The
+	// sender is the From address, so a PeerAddressed engine numbers each of its addresses'
+	// messages on their own.
 	Seq uint64
 	// Bytes is the message's size on the wire, which a simulator may price; at least 1.
 	Bytes int64

@@ -856,25 +856,26 @@ func groupNodeOf(i, g, n int) int {
 func (m *Model) GroupLayoutError() error { _, _, err := m.groupLayout(); return err }
 
 // RankTilingError is the refusal, for a host that runs each rank as its own instance (external DP load
-// balancing), of ranks whose groups do not start at a node's first GPU. Such a host places rank r at its own
-// GPUs (PlacementOf), packed across the pool, while the engine places a group's ranks from a node's first
-// GPU (core/vllm's DPGroup), so a group that starts inside a node would sit where its instances do not. The
-// pool's first group always starts at a node; a later one starts inside a node when the group's GPUs neither
-// divide nor are a whole number of the node's. Nil for ranks whose groups all start at a node, and for a pool
-// placed GPU by GPU (gpu_placements), whose layout is stated. Modelling the layout is
-// inference-sim/inference-sim#2937.
+// balancing), of ranks whose groups would cross a node boundary they do not start at. Such a host places
+// rank r at its own GPUs (PlacementOf), packed across the pool, while the engine places a group's ranks from
+// the node its first rank sits on (core/vllm's DPGroup), so a group that starts inside a node and runs past
+// its end would put its later ranks where their instances do not sit. A group inside one node, or one that
+// starts at a node, sits alike in both: so do all groups whose GPUs divide, or are a whole number of, the
+// node's. Nil for such ranks, and for a pool placed GPU by GPU (gpu_placements), whose layout is stated.
+// Modelling the layout is inference-sim/inference-sim#2937.
 func (m *Model) RankTilingError(ranks int) error {
 	g, n := m.GroupGPUs(), m.id.gpusPerNode
-	if len(m.id.gpuPlacements) > 0 || n <= 0 {
+	if len(m.id.gpuPlacements) > 0 || n <= 0 || n%g == 0 || g%n == 0 {
 		return nil
 	}
 	dp := max(1, m.k.Resolved().DataParallel())
 	for k := 1; k*dp < ranks; k++ {
-		if gpu := k * g; gpu%n != 0 {
-			return fmt.Errorf("data-parallel group %d of %d GPUs would start at GPU %d of %d-GPU node %d: under external "+
-				"load balancing each rank is placed at its own GPUs and the engine places a group from a node's first GPU, "+
-				"so a group that starts inside a node is not modelled; state a dp, tp or pp whose product divides or is "+
-				"a multiple of the node's GPUs, or run one group (inference-sim/inference-sim#2937)", k, g, gpu%n, n, gpu/n)
+		if start := k * g % n; start != 0 && start+g > n {
+			return fmt.Errorf("data-parallel group %d of %d GPUs would start at GPU %d of %d-GPU node %d and run past "+
+				"its end: under external load balancing each rank is placed at its own GPUs and the engine places a "+
+				"group from its first rank's node, so such a group is not modelled; state a dp, tp or pp whose "+
+				"product divides or is a multiple of the node's GPUs, or run one group (inference-sim/inference-sim#2937)",
+				k, g, start, n, k*g/n)
 		}
 	}
 	return nil

@@ -28,8 +28,8 @@ type peerNetwork struct {
 	due  map[int64][]engine.PeerMessage
 	wake map[int64]bool
 
-	// onNode counts the Peered instances registered on each node's hostname, for the ports.
-	onNode map[string]int
+	// nextPort is the next port free on each node's hostname, for the ports (assignPeerAddr).
+	nextPort map[string]int
 
 	sent, delivered, dropped int
 }
@@ -60,7 +60,7 @@ func (cs *ClusterSimulator) registerPeer(inst *InstanceSimulator) {
 	}
 	if cs.peers == nil {
 		cs.peers = &peerNetwork{latency: cs.config.PeerMessageLatency, byAddr: map[string]*InstanceSimulator{},
-			due: map[int64][]engine.PeerMessage{}, wake: map[int64]bool{}, onNode: map[string]int{}}
+			due: map[int64][]engine.PeerMessage{}, wake: map[int64]bool{}, nextPort: map[string]int{}}
 	}
 	cs.assignPeerAddr(inst)
 	addrs := inst.drv.PeerAddrs()
@@ -83,11 +83,15 @@ func (cs *ClusterSimulator) registerPeer(inst *InstanceSimulator) {
 
 // assignPeerAddr gives inst's engine the address "<host>:<port>": the hostname the router is told
 // for the instance (EndpointTopology.Hostname) when it has one, and the port the engine's own
-// address states plus the instance's index among the Peered instances counted against that key (0
-// for the first). An instance with no single hostname (none stated, or one spanning nodes,
-// endpoint_topology.go) has no router-told host to key the count on, so it keys on its own stated
-// host instead: still disambiguating two such instances that state the identical literal port, as a
-// deployment- or sweep-level offload: block applied to every pool does. It runs before the instance
+// address states, or the next port free against that key when an earlier instance took it. Instances
+// that state one port therefore take it and the ports after it, in the order they register, and an
+// engine that answers at several addresses (a data-parallel group, its ranks at the port plus their
+// index) takes a port for each. A rank of an external data-parallel group, its own instance, states
+// the base port plus its rank already, and keeps it when it is free (inference-sim#2926). An instance
+// with no single hostname (none stated, or one spanning nodes, endpoint_topology.go) has no
+// router-told host to key the ports on, so it keys on its own stated host instead: still
+// disambiguating two such instances that state the identical literal port, as a deployment- or
+// sweep-level offload: block applied to every pool does. It runs before the instance
 // is placed with its peers, and so before any engine places a peer by address, and before the
 // engine's first Schedule. A engine that takes no address (no SetPeerAddr) keeps the one it states.
 //
@@ -105,15 +109,14 @@ func (cs *ClusterSimulator) assignPeerAddr(inst *InstanceSimulator) {
 		host = stated[:i]
 		key = "stated:" + host
 	}
-	addr := fmt.Sprintf("%s:%d", host, port+cs.peers.onNode[key])
+	port = max(port, cs.peers.nextPort[key])
+	addr := fmt.Sprintf("%s:%d", host, port)
 	taken, err := inst.drv.SetPeerAddr(addr)
 	if err != nil {
 		panic(fmt.Sprintf("ClusterSimulator: instance %s refused the peer address %q: %v", inst.id, addr, err))
 	}
 	if taken {
-		// An engine that answers at several addresses (a data-parallel group's ranks, each at the
-		// base port plus its index) takes that many ports.
-		cs.peers.onNode[key] += len(inst.drv.PeerAddrs())
+		cs.peers.nextPort[key] = port + len(inst.drv.PeerAddrs())
 	}
 }
 

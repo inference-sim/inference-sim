@@ -13,21 +13,25 @@ import (
 // port plus its index (vllm/v1/kv_offload/tiering/p2p/manager.py:285-287, 361-362@3b3ffc97).
 
 // dpP2PScenario is the issue's colocated DeepSeek-V4.1-Flash pool, TP1 x DP8 on one H200 node with a
-// 1 TiB CPU tier and a p2p tier, under the given DP load balancing.
-func dpP2PScenario(balancing string) string {
+// 1 TiB CPU tier and a p2p tier, under the given DP load balancing; dp4 makes it two DP4 groups' node.
+func dpP2PScenario(balancing string, dp4 bool) string {
+	dp := 8
+	if dp4 {
+		dp = 4
+	}
 	return fmt.Sprintf(`kind: Scenario
-name: dp-p2p-%[1]s
+name: dp-p2p-%[1]s-%[2]d
 engine: {kind: vllm}
 model: deepseek-v4.1-flash
 coefficients: [cost-model-primitives, cost-model-collectives, cost-model-host-overheads, cost-model-attention, cost-model-recurrent, cost-model-memory, cost-model-fabric, cost-model-offload-tiers]
 cluster: {hardware: h200, fabric: ib-400g, nodes: 1, gpus_per_node: 8}
 ---
 kind: Deployment
-name: dp-p2p-%[1]s
+name: dp-p2p-%[1]s-%[2]d
 pools:
   - role: colocated
     nodes: 1
-    parallel: {tp: 1, pp: 1, dp: 8, enable_expert_parallel: true, data_parallel_load_balancing: %[1]s}
+    parallel: {tp: 1, pp: 1, dp: %[2]d, enable_expert_parallel: true, data_parallel_load_balancing: %[1]s}
     offload:
       connector: OffloadingConnector
       spec: TieringOffloadingSpec
@@ -37,7 +41,7 @@ pools:
       connector_options:
         secondary_tiers: [{type: p2p, port: 5710}]
     engine: {block_size: 64, kv_cache_dtype: fp8, max_num_seqs: 256, max_num_batched_tokens: 8192, max_model_len: 131072, gpu_memory_utilization: 0.8}
-`, balancing)
+`, balancing, dp)
 }
 
 // The issue's group ends when its last request completes, under internal and external balancing.
@@ -46,16 +50,29 @@ pools:
 // under external balancing the run failed at build, a rank view's peer endpoint being looked up as a
 // group's. The run states a horizon so that a regression fails here, its simulated time at the
 // horizon, rather than hanging the suite.
+//
+// Two DP4 groups on one node take distinct ports under external balancing as under internal: each rank
+// states the base port plus its rank, and the second group's ranks take the next ports free on the
+// node. Before, the node's count of ports was added to each rank's own offset, and the second group's
+// rank 0 collided with the first's rank 2.
 func TestRunCmd_ADPGroupWithAP2PTierEndsAtItsLastCompletion(t *testing.T) {
-	for _, balancing := range []string{"internal", "external"} {
-		t.Run(balancing, func(t *testing.T) {
+	for _, c := range []struct {
+		balancing string
+		dp4       bool
+	}{{"internal", false}, {"external", false}, {"internal", true}, {"external", true}} {
+		name := c.balancing
+		args := []string{"--rate", "2", "--num-requests", "20", "--seed", "1", "--horizon", "120000000"}
+		if c.dp4 {
+			name += ", two DP4 groups on one node"
+			args = append(args, "--num-instances", "2")
+		}
+		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
-			file := "dp-p2p-" + balancing + ".yaml"
-			if err := os.WriteFile(filepath.Join(dir, file), []byte(dpP2PScenario(balancing)), 0o644); err != nil {
+			file := "dp-p2p-" + c.balancing + ".yaml"
+			if err := os.WriteFile(filepath.Join(dir, file), []byte(dpP2PScenario(c.balancing, c.dp4)), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			stdout, stderr, err := runKernelCLI(t, "run", "--scenarios", dir, "--scenario", file,
-				"--rate", "2", "--num-requests", "20", "--seed", "1", "--horizon", "120000000")
+			stdout, stderr, err := runKernelCLI(t, append([]string{"run", "--scenarios", dir, "--scenario", file}, args...)...)
 			if err != nil {
 				t.Fatalf("%v\n%s", err, lastLines(stderr, 5))
 			}
