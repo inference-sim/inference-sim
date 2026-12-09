@@ -47,16 +47,15 @@ on:
 # A fork's draft whose run did not pass needs a push, or a close and reopen, after it is made ready.
 concurrency:
   group: ci-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}
-  # Tiered CI per #2908 §4: do not cancel a near-done run when a new push only adds docs
-  # or a single package. Impact-only diffs let the new run reuse the previous green
-  # results, so we keep the old run to finish instead of wasting ~80% of its wall time.
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # Read-only token for every job, whatever the repository default: jobs on the scale sets get no
 # write credential (actions/checkout persists the token). Nothing here needs more: upload-artifact
 # and the cache use the runtime token, and the oracle workflows declare the same.
 permissions:
   contents: read
+  actions: read
+  pull-requests: read
 
 env:
   # One module-cache directory for every job and for cache-warm. Go keys a compiled package by
@@ -114,13 +113,13 @@ jobs:
           EVENT: ${{ github.event_name }}
           PATHS_INPUT: ${{ inputs.changed_paths }}
           GH_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
           HEAD_REF: ${{ github.head_ref }}
+          FULL: ${{ contains(github.event.pull_request.labels.*.name, 'ci:full') }}
         run: |
           set -euo pipefail
           if [ "$EVENT" = pull_request ] && git rev-parse -q --verify 'HEAD^2' >/dev/null; then
-            # Label escape per #2908 §1: ci:full forces full matrix on PR.
-            if [ -n "$PR_NUMBER" ] && GH_TOKEN="$GH_TOKEN" gh pr view "$PR_NUMBER" --repo "${{ github.repository }}" --json labels --jq '.labels[].name' 2>/dev/null | grep -qx "ci:full"; then
+            # Label escape per #2908 §1: ci:full forces full matrix on PR (label must be present at push; adding it later needs another push as types lacks labeled).
+            if [ "$FULL" = "true" ]; then
               echo "ci:full label present, running --all" >&2
               : > changed.txt
               scripts/ci-changes.sh --all < /dev/null > groups.txt
@@ -133,8 +132,11 @@ jobs:
                   last_green=""
                 fi
               fi
-              if [ -n "$last_green" ] && git cat-file -e "$last_green" 2>/dev/null; then
-                echo "last green $last_green, diffing $last_green...HEAD^2" >&2
+              if [ -n "$last_green" ] && ! git cat-file -e "$last_green" 2>/dev/null; then
+                git fetch --no-tags --depth=1 origin "$last_green" 2>/dev/null || git fetch --depth=50 origin "$HEAD_REF" 2>/dev/null || true
+              fi
+              if [ -n "$last_green" ] && git cat-file -e "$last_green" 2>/dev/null && git merge-base --is-ancestor "$last_green" HEAD^2 2>/dev/null; then
+                echo "last green $last_green, diffing $last_green..HEAD^2" >&2
                 git diff --name-only --no-renames --diff-filter=ADMR "$last_green" HEAD^2 > changed.txt || git diff --name-only --no-renames 'HEAD^1' HEAD > changed.txt
               else
                 git diff --name-only --no-renames 'HEAD^1' HEAD > changed.txt
@@ -1657,7 +1659,7 @@ jobs:
 
   nightly-report:
     needs: [required]
-    if: github.event_name == 'schedule' && needs.required.result == 'failure'
+    if: always() && github.event_name == 'schedule' && needs.required.result == 'failure'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -1667,6 +1669,7 @@ jobs:
       - name: Open or update the nightly-failure tracking issue
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail

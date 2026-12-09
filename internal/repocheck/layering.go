@@ -97,7 +97,8 @@ func governed(dir string) bool {
 // package, the way `go list -e -json ./...` reported ImportPath, Imports, TestImports and
 // XTestImports — without a subprocess, and so without needing the network or a populated
 // module cache to resolve anything. It skips the directories go list itself never visits: a
-// name starting with "." or "_", and any directory named testdata.
+// name starting with "." or "_", any directory named testdata, and vendor (go list excludes
+// vendored packages).
 //
 // Unlike go list, build.ImportDir only parses each directory's own source for the import
 // strings it names; it never resolves where an imported package lives. So a package that
@@ -117,7 +118,7 @@ func ListPackages(dir string) (string, []Package, error) {
 		if !d.IsDir() {
 			return nil
 		}
-		if name := d.Name(); path != dir && (strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") || name == "testdata") {
+		if name := d.Name(); path != dir && (strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") || name == "testdata" || name == "vendor") {
 			return filepath.SkipDir
 		}
 		bp, err := build.ImportDir(path, 0)

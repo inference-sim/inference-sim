@@ -211,8 +211,8 @@ func repoRoot(t *testing.T) string {
 // TestListPackagesMatchesGoListShape builds a tiny synthetic module and checks the shape
 // ListPackages reports: the module path, an in-package test's import counted as TestImports,
 // an external test's import of the package under test counted as XTestImports, and the
-// directories go list itself never visits (testdata, a dot-prefixed, and a "_"-prefixed
-// directory) left out entirely.
+// directories go list itself never visits (testdata, a dot-prefixed, a "_"-prefixed
+// directory, and vendor) left out entirely.
 func TestListPackagesMatchesGoListShape(t *testing.T) {
 	root := t.TempDir()
 	write(t, root, "go.mod", "module example.com/synth\n\ngo 1.21\n")
@@ -223,6 +223,7 @@ func TestListPackagesMatchesGoListShape(t *testing.T) {
 	write(t, root, "testdata/ignored.go", "package ignored\n")
 	write(t, root, ".hidden/ignored.go", "package ignored\n")
 	write(t, root, "_private/ignored.go", "package ignored\n")
+	write(t, root, "vendor/example.com/forbidden/x.go", "package forbidden\n")
 
 	module, pkgs, err := ListPackages(root)
 	if err != nil {

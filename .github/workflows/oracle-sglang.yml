@@ -242,14 +242,7 @@ jobs:
         if: contains(matrix.runs, 'serverargs') || contains(matrix.runs, 'lower')
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
-        run: |
-          set -euo pipefail
-          for attempt in 1 2 3 4; do
-            if python -I oracle/serverargs/fetch_models.py oracle/serverargs/cases.json serverargs-models; then break; fi
-            echo "fetch_models.py failed (attempt $attempt/4), retrying..." >&2
-            sleep $((attempt * 15))
-            if [ "$attempt" -eq 4 ]; then echo "fetch_models.py failed after 4 attempts" >&2; exit 1; fi
-          done
+        run: python -I oracle/serverargs/fetch_models.py oracle/serverargs/cases.json serverargs-models
       # The cases run several at once, each in a process of its own, so a case's answer depends neither
       # on its shard nor on the cases beside it. The shard compares its cases with the committed ones at the same positions;
       # the oracle job fails unless every shard of SERVERARGS_PARTS wrote its answers.
