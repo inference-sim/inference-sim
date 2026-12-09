@@ -1,6 +1,7 @@
 package scripts_test
 
 import (
+	"context"
 	"errors"
 	"os"
 	"os/exec"
@@ -97,6 +98,60 @@ func payloadOf(cs ...refinementComment) string {
 func jsonString(s string) string {
 	r := strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\n", `\n`, "\t", `\t`)
 	return `"` + r.Replace(s) + `"`
+}
+
+// The old whitespace check finishes quickly in a byte-oriented locale. Use an environment
+// where Bash counts the multibyte dash in the digest as one character.
+func bashUTF8Env(t *testing.T) []string {
+	t.Helper()
+	for _, lang := range []string{"C.UTF-8", "en_US.UTF-8"} {
+		probe := exec.CommandContext(t.Context(), "bash", "-c", `ch=—; [[ ${#ch} -eq 1 ]]`)
+		probe.Env = []string{"PATH=" + os.Getenv("PATH"), "LANG=" + lang}
+		if err := probe.Run(); err == nil {
+			return probe.Env
+		}
+	}
+	const reason = "large digest test requires Bash to use C.UTF-8 or en_US.UTF-8"
+	if os.Getenv("CI") != "" {
+		t.Fatal(reason)
+	}
+	t.Skip(reason)
+	return nil
+}
+
+// A long UTF-8 comment with whitespace on every line exercises the case that stalled Bash 3.2 (#2029).
+func TestCommentDigests_RenderLargeMarkdown(t *testing.T) {
+	needJQ(t)
+	env := bashUTF8Env(t)
+	body := strings.Repeat("- Keep the default — update the table.\n\tVerify each value.\n", 1024) + "End of review."
+	for _, tc := range []struct {
+		script  string
+		payload string
+	}{
+		{"deliver-issue-refinements.sh", payloadOf(refinementComment{login: "maint", body: body, writeAccess: true})},
+		{"deliver-trusted-comments.sh", trustedPayload(tcComment{login: "maint", body: body, writeAccess: true})},
+	} {
+		t.Run(tc.script, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "payload.json")
+			if err := os.WriteFile(path, []byte(tc.payload), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			cmd := exec.CommandContext(ctx, "bash", scriptPath(t, tc.script), "--render", path)
+			cmd.Env = env
+			out, err := cmd.Output()
+			if ctx.Err() == context.DeadlineExceeded {
+				t.Fatal("rendering the digest exceeded the 5s deadline")
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.HasSuffix(string(out), "\n\n"+body+"\n") {
+				t.Errorf("the %d-byte digest did not include the complete comment body", len(out))
+			}
+		})
+	}
 }
 
 // A design refinement written by someone with write access is surfaced. This is the whole point:
