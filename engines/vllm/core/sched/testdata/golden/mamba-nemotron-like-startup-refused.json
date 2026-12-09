@@ -11,7 +11,7 @@
    {
     "block_size": 112,
     "page_size_bytes": 458752,
-    "type": "FullAttentionSpec"
+    "type": "AttentionSpec"
    },
    {
     "block_size": 112,
@@ -54,14 +54,14 @@
   "num_blocks": 8,
   "startup": {
    "max_concurrent_batches": 1,
-   "message": "To serve at least one request with the model's max seq len (1008), (0.01 GiB KV cache is needed, which is larger than the available KV cache memory (0.0 GiB). Try increasing `gpu_memory_utilization` (which also controls CPU memory on the CPU backend) or decreasing `max_model_len` when initializing the engine. See https://docs.vllm.ai/en/latest/configuration/conserving_memory/ for more details.",
+   "message": "To serve at least one request with the model's max seq len (1008), (0.01 GiB KV cache is needed, which is larger than the available KV cache memory (0.0 GiB). Try increasing `gpu_memory_utilization` when initializing the engine (this flag also controls CPU memory reservation on the CPU backend, despite its name). Decreasing `max_model_len` also reduces what is needed. See https://docs.vllm.ai/en/latest/configuration/conserving_memory/ for more details.",
    "refused": true
   }
  },
  "provenance": {
-  "blis_vllm_commit": "75c60d4b4b3427f0f6955d86a182f7d524155f41",
-  "lockfile_sha256": "b506453042a0cc429fbcc68423217b73f3facb3894490cd7178930b4760a260b",
-  "mock_version": "gpu-mock/10+e852b1959401",
+  "blis_vllm_commit": "27bb6a0b0315374a358037f4c7be3330e55276c3",
+  "lockfile_sha256": "80a8e7ca785964dad798d5ac56e57434258a2baa60aa56fdd80cc8ca3e608f1a",
+  "mock_version": "gpu-mock/16+8ff2d943439c",
   "mocks": [
    "vllm.v1.outputs.ModelRunnerOutput",
    "tests.v1.core.utils.create_scheduler",
@@ -73,7 +73,6 @@
    "spec-decode acceptance",
    "tests.v1.core.utils.VllmConfig",
    "tests.v1.core.utils.SchedulerConfig",
-   "vllm.config.vllm.HAS_TRITON",
    "KV event publisher",
    "tests.v1.core.utils.KVCacheConfig",
    "tests.v1.core.utils.CacheConfig",
@@ -81,7 +80,6 @@
    "vllm.v1.executor.abstract.Executor",
    "EngineCore construction",
    "vllm.platforms.cpu async override",
-   "use_v2_model_runner (CPU wheel without Triton)",
    "vllm.config.ParallelConfig.sync_dp_state",
    "DP coordinator stats transport",
    "DPLBAsyncMPClient construction",
@@ -95,25 +93,26 @@
    "nixl._api.nixl_agent (OBJ and UCX backends)",
    "zmq (pyzmq, as tiering/p2p/control/zmq.py uses it)",
    "time.monotonic",
-   "vLLM environment variables of a tiering sequence"
+   "vLLM environment variables of a tiering sequence",
+   "vllm.triton_utils.importing.HAS_TRITON"
   ],
   "model": "facebook/opt-125m",
   "model_revision": "27dcfa74d334bc871f3234de431e71c6eeba5dd6",
   "oracle_inputs": {
-   "oracle/mocks.json": "4126183cd3b79f9b0e65edf9bc83ea57ed622d27dcfed30c3e0da3fb283afa50",
-   "oracle/requirements.lock": "d0a821f41c1462b95afb42d2aea808534c65456ac2ee2376a7ba309458560f2c",
-   "oracle/run_scheduler.py": "2ff07b88baf6950be94bb78bda03c5915cfe49ca06a58be0d8b1828101557b6a",
+   "oracle/mocks.json": "48ceff83ac21f02e965c51d465a97e53c6aa45ff1427375f9158b8faaeacd962",
+   "oracle/requirements.lock": "94fc11a3d64443100a9e790415b27ce45f86847723a019ffca97f71a57759ef2",
+   "oracle/run_scheduler.py": "eab413161d3f234c1352681de301867ba0a6569965ca0a60f0f913feff29949a",
    "oracle/scenarios/mamba-nemotron-like-startup-refused.json": "cc53466e0b38b14be833f3faa8a50a04146afe9fab3391b402aea007df068796"
   },
   "platform": "linux-x86_64",
   "python": "3.12.16",
-  "requirements_lock_sha256": "d0a821f41c1462b95afb42d2aea808534c65456ac2ee2376a7ba309458560f2c",
+  "requirements_lock_sha256": "94fc11a3d64443100a9e790415b27ce45f86847723a019ffca97f71a57759ef2",
   "scenario_sha256": "cc53466e0b38b14be833f3faa8a50a04146afe9fab3391b402aea007df068796",
   "seed": null,
   "tier": 2,
-  "vllm_commit": "4ba787ec9959e566d3b587a796dff07673324da5",
-  "vllm_distribution": "0.33.0+cpu",
-  "vllm_version": "0.33.0"
+  "vllm_commit": "3b3ffc977c2acdaebfd3b02ac61ad88584266408",
+  "vllm_distribution": "0.35.0rc1.dev438+g3b3ffc977",
+  "vllm_version": "0.35.0rc1.dev438+g3b3ffc977"
  },
  "steps": [
   {
@@ -139,8 +138,8 @@
        0
       ],
       [
-       "8e8eb5a4617775383f45e77e820ee4dec66095d890040063f69cde5b2e4b94fd00000001",
-       1
+       "null",
+       0
       ],
       [
        null,
@@ -153,8 +152,8 @@
        0
       ],
       [
-       "8e8eb5a4617775383f45e77e820ee4dec66095d890040063f69cde5b2e4b94fd00000002",
-       1
+       "null",
+       0
       ],
       [
        null,
@@ -167,8 +166,8 @@
        0
       ],
       [
-       "8e8eb5a4617775383f45e77e820ee4dec66095d890040063f69cde5b2e4b94fd00000003",
-       1
+       "null",
+       0
       ],
       [
        null,
@@ -178,8 +177,8 @@
     ]
    },
    "finished": [],
-   "free_blocks": 290,
-   "kv_usage": 0.030100334448160515,
+   "free_blocks": 293,
+   "kv_usage": 0.02006688963210701,
    "num_computed": {
     "R0": 300
    },

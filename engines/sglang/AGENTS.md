@@ -39,7 +39,7 @@ one of them is one pull request (design: changes across directories). In short:
   `TestEveryFileStatesItsProvenance` (`architecture_test.go`) enforces it (SGL-2).
 - **No clock, no goroutines.** Nothing reads `time.Now`, sleeps or starts a goroutine;
   `TestNoClockNoGoroutines` enforces it (X6).
-- **Shared files are generated.** `.golangci.yml` and `oracle/check_{lock,mocks,goldens}.py` are
+- **Shared files are generated.** `.golangci.yml` and `oracle/{check_lock,check_mocks,check_goldens,hf_fetch}.py` are
   copies of `substrate/contracts/harness`. Never edit them; regenerate, from the repository root,
   with `go run ./substrate/contracts/harness/cmd/harnessfiles`.
   `TestHarnessCopiesAreCurrent` fails when one differs. `oracle/harness.json` is this

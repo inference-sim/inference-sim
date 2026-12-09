@@ -25,8 +25,8 @@ func valid() *Record {
 			Framework: "vllm", BenchmarkType: "single_turn", Recipe: "row:1", Concurrency: 64, MeasuredDate: "2026-10-21"},
 		Grade:         G2,
 		Substitutions: []Substitution{{Kind: SubEstimated, Subject: "max_model_len", Detail: "leave_unset"}},
-		Build:         Build{Release: "0.32.0", Image: "vllm/vllm-openai:v0.32.0", Commit: strings.Repeat("c", 40), Source: "image_label"},
-		Simulator: Simulator{Build: "v0.16.0", Engine: result.Engine{Kind: "vllm", Version: "0.32.0"},
+		Build:         Build{Release: "0.35.0", Image: "vllm/vllm-openai:v0.35.0", Commit: strings.Repeat("c", 40), Source: "image_label"},
+		Simulator: Simulator{Build: "v0.16.0", Engine: result.Engine{Kind: "vllm", Version: "0.35.0"},
 			Data: result.Data{Build: "v0.16.0", ReleasedData: true}},
 		HarnessCommit: strings.Repeat("d", 40),
 		Figures: []Figure{
@@ -95,7 +95,7 @@ func TestEachFailureModeIsRefused(t *testing.T) {
 		{"G3 without the other release", func(r *Record) { r.Grade = G3 }, "substitutions", "other release"},
 		{"G4 without changed functions", func(r *Record) {
 			r.Grade = G4
-			r.Substitutions = []Substitution{{Kind: SubOtherRelease, Subject: "0.31.0"}}
+			r.Substitutions = []Substitution{{Kind: SubOtherRelease, Subject: "0.29.0"}}
 		}, "substitutions", "changed functions"},
 		{"G5 without a reason", func(r *Record) { r.Grade, r.Figures = G5, nil }, "g5_reason", "required"},
 		{"G5 with an unlisted reason", func(r *Record) {
@@ -174,7 +174,7 @@ func routerDiffers() Substitution {
 	return Substitution{Kind: SubRouterDiffers, Subject: "dynamo", Entry: "dynamo-round-robin", Policy: "round-robin",
 		Evidence: "catalog/routers/dynamo-round-robin.yaml", Revision: strings.Repeat("e", 40),
 		Regime: &routertable.Point{Workload: routertable.WorkloadBalanced, Concurrency: 64, Model: "minimax-m2.5", Hardware: "gb200-nvl72",
-			EngineVersion: "0.32.0", Fabric: "ib-400g", Shape: "1P3D",
+			EngineVersion: "0.35.0", Fabric: "ib-400g", Shape: "1P3D",
 			Prefill: routertable.Parallel{TP: 1, PP: 1, DP: 1}, Decode: routertable.Parallel{TP: 4, PP: 1, DP: 1, ExpertParallel: true}},
 		Difference: []routertable.Statement{
 			{Aspect: "counter", Text: "Dynamo keeps one counter per frontend process; llm-d keeps one per runtime."}},
@@ -183,7 +183,7 @@ func routerDiffers() Substitution {
 				Producer: "inference-sim/inference-sim", Commit: strings.Repeat("b", 40), Command: "python3 -I sweep.py"},
 			Ratios: []routertable.Ratio{{Metric: "tpot_p50_ms", Against: []string{"random-picker"},
 				Regime: routertable.Regime{Workload: routertable.WorkloadBalanced, Concurrencies: []int{16, 64, 256, 1024},
-					Model: "minimax-m2.5", Hardware: "gb200-nvl72", EngineVersion: "0.32.0", Fabric: "ib-400g",
+					Model: "minimax-m2.5", Hardware: "gb200-nvl72", EngineVersion: "0.35.0", Fabric: "ib-400g",
 					Prefill: routertable.Parallel{TP: 1, PP: 1, DP: 1}, Decode: routertable.Parallel{TP: 4, PP: 1, DP: 1, ExpertParallel: true},
 					Shapes: []string{"1P3D"}}, MaxRatio: 1.08}},
 			NotMeasured: []string{"No run shared a prefix."}}}

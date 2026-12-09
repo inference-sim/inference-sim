@@ -18,9 +18,10 @@ import subprocess
 import sys
 
 TEST = "TestEngineArgsAgainstVLLM"
-# A mutant of a rule the diff test cannot reach, because it states the V2 model runner for every case
-# (core/vllm/engineargs_test.go engineBlockOf), is caught by the test that names the V1 runner.
-TEST_OF = {"E12": "TestAsyncSchedulingWithNgramFollowsTheModelRunner"}
+# A mutant of a rule the diff test cannot reach is caught by the test named here. (E12, the V1
+# runner's refusal of async scheduling with a non-async drafter, went with Model Runner V1: vLLM
+# aac1b2a4f3; at the pin async scheduling is refused for no drafter.)
+TEST_OF = {}
 
 # (id and the rule or default it moves, file, exact old text, new text)
 MUTANTS = [
@@ -46,8 +47,6 @@ MUTANTS = [
      "\tpolicy := sched.FCFS\n", "\tpolicy := sched.Priority\n"),
     ("E11 the default watermark is 0", "core/vllm/config.go",
      "\twatermark := 0.0\n", "\twatermark := 0.01\n"),
-    ("E12 a stated async_scheduling with a non-async drafter is refused", "core/vllm/config.go",
-     "\tif async && e.AsyncScheduling != nil && !v2 && !asyncSpecMethod(method) {", "\tif false {"),
     ("E13 a speculative method the factory does not build is refused", "core/vllm/config.go",
      "\t\tif !specMethodModelled(method) {", "\t\tif false {"),
 ]

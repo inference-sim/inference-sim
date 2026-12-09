@@ -150,6 +150,8 @@ var matrixClasses = []matrixClass{
 		why: "vLLM refuses this data or prefill-context parallelism for the model on this chip (an upstream rule, quoted in the refusal)"},
 	{id: "upstream_ep_needs_experts", re: regexp.MustCompile(`Number of experts in the model must be greater than 0 when expert parallelism is enabled`),
 		why: "vLLM refuses expert parallelism for a model with no experts (an upstream rule, quoted in the refusal)"},
+	{id: "upstream_experts_backend", re: regexp.MustCompile(`vLLM \w+ refuses \S+ with moe_backend "[^"]*" on SM\d+: .* experts; got \w+`),
+		why: "vLLM refuses the MoE experts kernel its moe_backend resolves for this model on this chip (an upstream rule, quoted in the refusal)"},
 	{id: "upstream_no_kv_connector", re: regexp.MustCompile(`supports_kv_connector False`),
 		why: "vLLM's own attention backend for this model supports no KV connector, so it cannot serve P/D"},
 }

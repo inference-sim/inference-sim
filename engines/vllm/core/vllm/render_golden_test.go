@@ -42,7 +42,7 @@ func TestRenderGoldensAreVLLMsDecision(t *testing.T) {
 			t.Fatalf("%s: serves_render %v with status %d", p, g.ServesRender, g.RenderStatus)
 		}
 		src := "block_size: 16\nmax_num_seqs: 8\nmax_num_batched_tokens: 256\nmax_model_len: 256\nnum_gpu_blocks: 64\n" +
-			"use_v2_model_runner: false\nasync_scheduling: false\npipeline_parallel_size: 1\n"
+			"async_scheduling: false\npipeline_parallel_size: 1\n"
 		if g.Config.EnableScaleOut != nil {
 			src += fmt.Sprintf("enable_scale_out: %t\n", *g.Config.EnableScaleOut)
 		}

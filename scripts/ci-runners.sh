@@ -10,7 +10,7 @@
 #   AUTHOR                the pull request author's login (github.event.pull_request.user.login)
 #
 # Prints large=, oracle=, small= (a scale set's label, or empty for hosted) and large-workers=
-# (6 when the large jobs have a large pod, else empty), then one summary line on stderr.
+# (16 when the large jobs have a large pod, else empty), then one summary line on stderr.
 #
 # GitHub does not pass the repository's variables to a run for a pull request from a fork, as it
 # does not pass the secrets: on such runs all three read as empty (the changes job of runs
@@ -58,5 +58,5 @@ done
 echo "large=$large"
 echo "oracle=$oracle"
 echo "small=$small"
-echo "large-workers=${large:+6}"
+echo "large-workers=${large:+16}"
 echo "large jobs: ${large:-ubuntu-latest}; oracle jobs: ${oracle:-ubuntu-latest}; other jobs: ${small:-ubuntu-latest}" >&2

@@ -85,6 +85,20 @@ func (d *EngineDriver) groupOf(id string) *EngineDriver {
 	return nil
 }
 
+// pullHolder is the driver, among drivers, whose waiting handoff the pull t lands; nil for a
+// transfer that is not a pull (an offload-tier copy or a peer WRITE), and for a pull no driver holds.
+func pullHolder(drivers []*EngineDriver, t engine.Transfer) *EngineDriver {
+	if t.Tier != "" || isPeerWrite(t) {
+		return nil
+	}
+	for _, o := range drivers {
+		if _, ok := o.remote[t.Request]; ok {
+			return o
+		}
+	}
+	return nil
+}
+
 // drainMembers runs, on every member, the events due at now that order before a step (arrival,
 // queueing): the group's step sits in the leader's queue and the cluster breaks a time tie by the
 // lowest instance index, so without this a request queued on rank k > 0 at the step's own tick
@@ -224,14 +238,24 @@ func (d *EngineDriver) kickGroup(now int64) {
 			// runs this instant.
 			break
 		}
-		// The pulls the step's schedules admitted, each started by the driver that holds its request.
+		// The transfers the step's schedules started. A pull starts on the driver that holds its
+		// request, whose handoff it lands. Every other transfer is the group's own (an offload-tier
+		// copy or a peer WRITE), and the leader starts it below as the collapsed driver's kick does
+		// (inference-sim#2922: a tier copy left unstarted never lands, its rank keeps the request
+		// waiting for it, and the group steps dummy batches forever). The group's copies thus share
+		// the leader's one stream per direction, as the collapsed group's share its driver's
+		// (inference-sim#2924). A pull that no rank holds goes to the leader too, which refuses it as
+		// the collapsed driver does, rather than drop it (R1). A peer WRITE cannot come from a group
+		// today: the leader's engine, vLLM's rank view, states no PeerWriteBytes, so priceWrite
+		// refuses it before peerWrites records it, and the abandon path on the rank's driver, which
+		// does not look at the leader's peerWrites, has nothing to miss.
+		var copies []engine.Transfer
 		for _, t := range b.TransfersStarted {
-			for _, o := range drivers {
-				if _, ok := o.remote[t.Request]; ok {
-					o.startTransfers([]engine.Transfer{t}, now)
-					break
-				}
+			if o := pullHolder(drivers, t); o != nil {
+				o.startTransfers([]engine.Transfer{t}, now)
+				continue
 			}
+			copies = append(copies, t)
 		}
 		active := g.LastActive()
 		for k, a := range active {
@@ -258,12 +282,17 @@ func (d *EngineDriver) kickGroup(now int64) {
 		if b.Empty() {
 			// A dummy-only step runs no forward pass and is not in flight: the engine sets busyUntil
 			// and the group wakes when the dummy batches end (NextWake). No more runs this instant.
+			// Its copies start once the compute already queued ends, as for the collapsed driver's
+			// empty step.
+			d.startTransfers(copies, now)
 			break
 		}
 		// A real step runs a forward pass: time it (gpuFreeAt serialises steps exactly as the normal
 		// driver's timeBatch does over this same engine), admit each driver's share at the step's
 		// start, record each rank busy, and keep the batch in flight to complete at its end.
 		start, end := d.timeBatch(b, now)
+		// The worker submits a step's offload copies after its forward pass (startTierTransfer).
+		d.startTransfersAfter(copies, now, end)
 		for _, o := range drivers {
 			if ob, ran := shares[o]; ran {
 				o.admit(ob, now, start)

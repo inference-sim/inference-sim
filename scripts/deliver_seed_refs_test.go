@@ -67,6 +67,7 @@ type seedRefsCase struct {
 // target_branch and seeds archon_plan into the draft PR body, so a wrong answer here either fills
 // the PR diff with unrelated commits or silently disables the dist ratchet.
 func TestDeliverSeedRefs(t *testing.T) {
+	t.Parallel()
 	cases := []seedRefsCase{
 		{
 			name: "hole sub-issue: section holds one ref",
@@ -389,6 +390,7 @@ func TestDeliverSeedRefs(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			branch, plan, heading, planSeen, unclosed := seedRefs(t, tc.body)
 			if branch != tc.wantBranch {
 				t.Errorf("target_branch = %q, want %q", branch, tc.wantBranch)
@@ -417,6 +419,7 @@ func TestDeliverSeedRefs(t *testing.T) {
 // patterns drift apart, a plan seeded into the PR body stops being the plan the dist ratchet
 // reads — a silent skip, which deliver-verify.yml then treats as a declared-but-unverified plan.
 func TestDeliverSeedRefsPlanPatternMatchesResolver(t *testing.T) {
+	t.Parallel()
 	raw, err := os.ReadFile("archon-plan-resolve.sh")
 	if err != nil {
 		t.Fatalf("reading archon-plan-resolve.sh: %v", err)
@@ -440,6 +443,7 @@ func TestDeliverSeedRefsPlanPatternMatchesResolver(t *testing.T) {
 // The caller must actually consume heading_seen. The script computing it is useless if the workflow
 // does not branch on it, and the whole point of the key is turning a silent fallback into a warning.
 func TestDeliverImplementWarnsOnUnreadableTargetBranchHeading(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join("..", ".github", "workflows", "deliver-implement.yml")
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -465,6 +469,7 @@ func TestDeliverImplementWarnsOnUnreadableTargetBranchHeading(t *testing.T) {
 // means an unknown amount of the issue body was discarded, possibly including the target branch or
 // the plan declaration, so seeding anyway risks the wrong base AND a silently absent dist ratchet.
 func TestDeliverImplementRefusesToSeedOnAnUnclosedFence(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join("..", ".github", "workflows", "deliver-implement.yml")
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -519,11 +524,13 @@ func min(a, b int) int {
 // no-match is also a non-zero exit, so the script proves the tools usable up front instead; this
 // pins that for each of them.
 func TestDeliverSeedRefsFailsLoudlyWhenAToolIsBroken(t *testing.T) {
+	t.Parallel()
 	if _, err := exec.LookPath("bash"); err != nil {
 		t.Skip("bash is not on PATH")
 	}
 	for _, tool := range []string{"sed", "grep", "awk", "tr", "head", "tail"} {
 		t.Run(tool, func(t *testing.T) {
+			t.Parallel()
 			dir := t.TempDir()
 			bin := filepath.Join(dir, "bin")
 			if err := os.MkdirAll(bin, 0o700); err != nil {

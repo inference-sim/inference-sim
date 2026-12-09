@@ -33,7 +33,7 @@ func (s DraftSampler) Resolved() bool { return s == "" || draftSamplers[s] }
 // AllDraftSamplers returns every draft sampler, sorted, for error text.
 func AllDraftSamplers() []string { return vocab.Enumerate(draftSamplers) }
 
-// Verifier is how the target verifies drafts, in vLLM v0.33.0's vocabulary: token-by-token
+// Verifier is how the target verifies drafts, in vLLM's vocabulary (RejectionSampleMethod, vllm/config/speculative.py:122@3b3ffc97): token-by-token
 // rejection sampling (standard), block verification (block), or fly verification (fly)
 // (inference-sim/blis-substrate#174, design D8). Synthetic rejection sampling is a realisation
 // (forced acceptance), not a verifier.

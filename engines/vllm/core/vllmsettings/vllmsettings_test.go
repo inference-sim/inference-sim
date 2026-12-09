@@ -87,6 +87,9 @@ func TestOfFillsEverySetting(t *testing.T) {
 		e.Env = map[string]string{}
 	}
 	e.Env["CUDA_LAUNCH_BLOCKING"] = "1"
+	// The NCCL variables the lowering states a transfer for are read from the environment map too.
+	e.Env["NCCL_NVLS_ENABLE"], e.Env["NCCL_MNNVL_ENABLE"] = "0", "1"
+	e.Env["VLLM_ENABLE_GEMM_RS"] = "1"
 	var missing []string
 	zeroes(reflect.ValueOf(Of(e)), "Settings", &missing)
 	noKey := map[string]bool{
@@ -108,11 +111,12 @@ func TestOfFillsEverySetting(t *testing.T) {
 
 // The kernel reads no attention backend, linear backend, custom-op list, decoder-replay setting or
 // drafter cache dtype: which kernel runs is the engine's to resolve and report (VAL-8), and this engine
-// refuses a block that states one of them (core/vllm's unreadSettings). The block has no key at all
-// for the attention backend, the decoder-replay switch, the MSA decode backend or the per-kind and
+// refuses a block that states one of them (core/vllm's unreadSettings), or, for attention_backend,
+// one the lowering does not resolve to vLLM's own selection (core/lowering checkAttentionBackend). The
+// block has no key at all for the decoder-replay switch, the MSA decode backend or the per-kind and
 // per-quantization backends: a block that states one is refused by the strict decode, naming the key.
 func TestTheBlockHasNoKeyForTheBackendsTheKernelNoLongerReads(t *testing.T) {
-	for _, key := range []string{"attention_backend", "backend", "cudagraph_decoder_replay", "minimax_m3_msa_decode_backend", "backend_per_kind", "linear_backend_per_quant"} {
+	for _, key := range []string{"backend", "cudagraph_decoder_replay", "minimax_m3_msa_decode_backend", "backend_per_kind", "linear_backend_per_quant"} {
 		pool := deployment.Pool{Engine: mustBlock(t, key+": true\n")}
 		if _, err := Decode(pool); err == nil || !strings.Contains(err.Error(), key) {
 			t.Errorf("a block stating %s: Decode returned %v, want a refusal naming the key", key, err)
@@ -176,7 +180,8 @@ func TestOfSharesNoMemoryWithTheBlock(t *testing.T) {
 func TestOfPoolDecodesThePoolsBlock(t *testing.T) {
 	var e engineconfig.Engine
 	populate(t, reflect.ValueOf(&e).Elem(), "Engine")
-	e.Frontend = engineconfig.FrontendRust // the block carries it as VLLM_USE_RUST_FRONTEND, 1 or 0
+	e.Frontend = engineconfig.FrontendRust      // the block carries it as VLLM_USE_RUST_FRONTEND, 1 or 0
+	e.VLLMBuild = engineconfig.BuildDraftKVPool // a build name, not free text; it takes draft_kv_pool
 	block, err := engineconfig.Encode(e)
 	if err != nil {
 		t.Fatal(err)
@@ -199,7 +204,7 @@ func TestOfPoolDecodesThePoolsBlock(t *testing.T) {
 }
 
 // speculative.enable_adaptive_verification reaches the kernel as stated, and an unstated flag
-// is vLLM's default, off (vllm/config/speculative.py:551@5df63a72).
+// is vLLM's default, off (vllm/config/speculative.py:629@3b3ffc97).
 func TestOfCarriesAdaptiveVerification(t *testing.T) {
 	on, off := true, false
 	for _, c := range []struct {
@@ -252,5 +257,16 @@ func TestDraftPassesAreStatedForTheSpeculatorVLLMSharesOnly(t *testing.T) {
 	}
 	if rows, reqs := DraftPasses(engineconfig.Engine{}); rows != "" || reqs != "" {
 		t.Errorf("no speculation: %q, %q; want neither", rows, reqs)
+	}
+}
+
+// attention_config.backend is the same choice as attention_backend (vllm/engine/arg_utils.py:2805-2814@3b3ffc97):
+// stated alone it is the backend; stated beside attention_backend it is kept apart, which the lowering refuses.
+func TestAttentionConfigBackendIsTheAttentionBackend(t *testing.T) {
+	if s := Of(engineconfig.Engine{AttentionConfigBackend: "FLASHMLA_SPARSE_DSV41"}); s.AttentionBackend != "FLASHMLA_SPARSE_DSV41" || s.AttentionConfigBackend != "" {
+		t.Errorf("alone: %q, %q", s.AttentionBackend, s.AttentionConfigBackend)
+	}
+	if s := Of(engineconfig.Engine{AttentionBackend: "FLASHINFER", AttentionConfigBackend: "FLASH_ATTN"}); s.AttentionBackend != "FLASHINFER" || s.AttentionConfigBackend != "FLASH_ATTN" {
+		t.Errorf("both: %q, %q", s.AttentionBackend, s.AttentionConfigBackend)
 	}
 }

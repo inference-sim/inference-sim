@@ -2,9 +2,9 @@
   "_comment": "The closure of vLLM code that the engine-path costs depend on, for the release named below. People edit this file; gen_code_paths.py (blis-substrate tools/codepaths) refuses a function that is not in the source and hashes the rest into code_paths.json. host: the work host_admission_*, host_output_token, host_completion and host_step_per_request price. graphs: the launch work host_launch_* and host_replay_graph_per_step price. Add a function here when a cost starts to depend on it; its code then changes the path's CodeID.",
   "engine": {
     "kind": "vllm",
-    "version": "0.34.0+0fda86a35419",
-    "commit": "0fda86a35419c9c70dbfada224c838c10fbb62ad",
-    "tag": "0fda86a35419",
+    "version": "0.35.0+3b3ffc977c2a",
+    "commit": "3b3ffc977c2acdaebfd3b02ac61ad88584266408",
+    "tag": "3b3ffc977c2a",
     "repo": "https://github.com/vllm-project/vllm"
   },
   "paths": {

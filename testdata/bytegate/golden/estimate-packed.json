@@ -4,19 +4,19 @@
   "name": "deepseek-v4.1-flash-h100-tp8-dspark5.c16-s3",
   "engine": {
     "kind": "vllm",
-    "version": "0.34.0+0fda86a35419",
-    "commit": "0fda86a35419c9c70dbfada224c838c10fbb62ad"
+    "version": "0.35.0+3b3ffc977c2a",
+    "commit": "3b3ffc977c2acdaebfd3b02ac61ad88584266408"
   },
   "data": {
     "catalog": {
       "source": "path",
-      "hash": "68781455bb4909bd95ef1a00b3dbbe1605c9d6544ed4cbcd902e5db86245ba15",
-      "combined_hash": "68781455bb4909bd95ef1a00b3dbbe1605c9d6544ed4cbcd902e5db86245ba15"
+      "hash": "a6f27c291caabcc8abaf0dceec509e0c85af13d8b6b48c28d07b454d2c1fa280",
+      "combined_hash": "a6f27c291caabcc8abaf0dceec509e0c85af13d8b6b48c28d07b454d2c1fa280"
     },
     "registry": {
       "source": "path",
-      "hash": "4ace6daadabbb65f00c2c89e6ccf1c7803d9bdf32026dca31a00d5375570fa9c",
-      "combined_hash": "4ace6daadabbb65f00c2c89e6ccf1c7803d9bdf32026dca31a00d5375570fa9c"
+      "hash": "5794f65b4f209c99de6879149cf1191b52fa527dd79afd806e253c6b8658052f",
+      "combined_hash": "5794f65b4f209c99de6879149cf1191b52fa527dd79afd806e253c6b8658052f"
     },
     "released_data": false,
     "build": "unreleased"
@@ -471,8 +471,8 @@
         },
         "file": "coefficients/cost-model-host-overheads.yaml",
         "code_ids": [
-          "1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521",
-          "633f073b5ee057417583d09b720db20df2545a8ff841c478d713743fc6bbe40a"
+          "633f073b5ee057417583d09b720db20df2545a8ff841c478d713743fc6bbe40a",
+          "c8c35a81ddb3f773886ae571ba101e2e66235ae8ef70994edc07aa7a01bd94d7"
         ],
         "kernel_match": "unkeyed"
       },
@@ -503,8 +503,8 @@
         },
         "file": "coefficients/cost-model-host-overheads.yaml",
         "code_ids": [
-          "1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521",
-          "633f073b5ee057417583d09b720db20df2545a8ff841c478d713743fc6bbe40a"
+          "633f073b5ee057417583d09b720db20df2545a8ff841c478d713743fc6bbe40a",
+          "c8c35a81ddb3f773886ae571ba101e2e66235ae8ef70994edc07aa7a01bd94d7"
         ],
         "kernel_match": "unkeyed"
       },
@@ -532,8 +532,8 @@
         },
         "file": "coefficients/cost-model-host-overheads.yaml",
         "code_ids": [
-          "1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521",
-          "633f073b5ee057417583d09b720db20df2545a8ff841c478d713743fc6bbe40a"
+          "633f073b5ee057417583d09b720db20df2545a8ff841c478d713743fc6bbe40a",
+          "c8c35a81ddb3f773886ae571ba101e2e66235ae8ef70994edc07aa7a01bd94d7"
         ],
         "kernel_match": "unkeyed"
       },
@@ -563,7 +563,7 @@
         },
         "file": "coefficients/cost-model-host-overheads.yaml",
         "code_ids": [
-          "83cd605daf97a2ed4d96602bb5b26435e0c60586da3922a3a503cad2a0415776",
+          "898e7d15b852a1781d220106436084edb24fba7a18cc0219174d7dc9bc12be1e",
           "ddea61b29bbff8a0106f156182383a143609b269ca1c4db051b6508b019e6dc4"
         ],
         "kernel_match": "unkeyed"
@@ -592,7 +592,7 @@
         },
         "file": "coefficients/cost-model-host-overheads.yaml",
         "code_ids": [
-          "83cd605daf97a2ed4d96602bb5b26435e0c60586da3922a3a503cad2a0415776",
+          "898e7d15b852a1781d220106436084edb24fba7a18cc0219174d7dc9bc12be1e",
           "ddea61b29bbff8a0106f156182383a143609b269ca1c4db051b6508b019e6dc4"
         ],
         "kernel_match": "unkeyed"
@@ -619,7 +619,7 @@
         },
         "file": "coefficients/cost-model-host-overheads.yaml",
         "code_ids": [
-          "83cd605daf97a2ed4d96602bb5b26435e0c60586da3922a3a503cad2a0415776",
+          "898e7d15b852a1781d220106436084edb24fba7a18cc0219174d7dc9bc12be1e",
           "ddea61b29bbff8a0106f156182383a143609b269ca1c4db051b6508b019e6dc4"
         ],
         "kernel_match": "unkeyed",
@@ -652,8 +652,8 @@
         },
         "file": "coefficients/cost-model-host-overheads.yaml",
         "code_ids": [
-          "1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521",
-          "633f073b5ee057417583d09b720db20df2545a8ff841c478d713743fc6bbe40a"
+          "633f073b5ee057417583d09b720db20df2545a8ff841c478d713743fc6bbe40a",
+          "c8c35a81ddb3f773886ae571ba101e2e66235ae8ef70994edc07aa7a01bd94d7"
         ],
         "kernel_match": "unkeyed"
       },
@@ -681,7 +681,7 @@
         },
         "file": "coefficients/cost-model-host-overheads.yaml",
         "code_ids": [
-          "83cd605daf97a2ed4d96602bb5b26435e0c60586da3922a3a503cad2a0415776",
+          "898e7d15b852a1781d220106436084edb24fba7a18cc0219174d7dc9bc12be1e",
           "ddea61b29bbff8a0106f156182383a143609b269ca1c4db051b6508b019e6dc4"
         ],
         "kernel_match": "unkeyed"
@@ -1168,6 +1168,7 @@
             "max_num_batched_tokens": 8192,
             "max_model_len": 1048576,
             "gpu_memory_utilization": 0.8,
+            "enable_extensible_kv_cache": false,
             "engram_config": {
               "cpu_offload": true
             },
@@ -1558,20 +1559,20 @@
     },
     "summary": {
       "decode_step_intervals": 8070,
-      "host_path_s": 0.0014243143949898443,
+      "host_path_s": 0.0014173800000040868,
       "inter_token_intervals": 32846,
-      "kv_occupancy": 0.001988331089335687,
-      "kv_pool_tokens": 6.206848e+06,
+      "kv_occupancy": 0.0017529095939890517,
+      "kv_pool_tokens": 7.040448e+06,
       "kv_tokens_in_use": 12341.268845181032,
-      "own_prefill_s": 0.09797758671821835,
+      "own_prefill_s": 0.09797759430247592,
       "preemptions_per_request": 0,
       "recurrence_steps": 0,
-      "request_rate": 3.90882178510145,
+      "request_rate": 3.9088248437608764,
       "running": 16,
-      "running_little": 15.747385555218695,
-      "step_alignment_s": 0.0105748399378103,
+      "running_little": 15.747378461898156,
+      "step_alignment_s": 0.010574847427765061,
       "waiting": 0,
-      "waiting_little": 0.2526144447813049
+      "waiting_little": 0.25262153810184335
     },
     "per_request": "absent: the evaluator answers the aggregates and simulates no section for a request"
   },
@@ -1581,73 +1582,73 @@
   },
   "window": {
     "start_us": 0,
-    "end_us": 16752317,
-    "duration_s": 16.752317,
+    "end_us": 16752311,
+    "duration_s": 16.752311,
     "requests": 64
   },
   "metrics": {
     "e2e_mean_ms": {
-      "value": 3983.8832402526773,
+      "value": 3983.881556931068,
       "samples": 64,
       "scope": "cluster"
     },
     "interactivity_of_mean_tpot": {
-      "value": 134.7562464546312,
+      "value": 134.75612360936836,
       "samples": 32846,
       "scope": "cluster"
     },
     "interactivity_p90": {
-      "value": 120.98843659421911,
+      "value": 120.98832786825464,
       "samples": 32846,
       "scope": "cluster"
     },
     "output_tok_s": {
-      "value": 1964.50736928852,
+      "value": 1964.5080620956187,
       "samples": 64,
       "scope": "cluster"
     },
     "output_tok_s_per_gpu": {
-      "value": 245.563421161065,
+      "value": 245.56350776195234,
       "samples": 64,
       "scope": "cluster"
     },
     "request_throughput": {
-      "value": 3.8203670572852695,
+      "value": 3.8203684255861776,
       "samples": 64,
       "scope": "cluster"
     },
     "total_tokens_per_second_per_gpu": {
-      "value": 491.12684232213,
+      "value": 491.1270155239047,
       "samples": 64,
       "scope": "cluster"
     },
     "tpot_mean_ms": {
-      "value": 7.420806280298652,
+      "value": 7.420813045192695,
       "samples": 32846,
       "scope": "cluster"
     },
     "tpot_p90_ms": {
-      "value": 8.265252681575525,
+      "value": 8.265260109131432,
       "samples": 32846,
       "scope": "cluster"
     },
     "ttft_mean_ms": {
-      "value": 174.60349015074718,
+      "value": 174.59833495336085,
       "samples": 64,
       "scope": "cluster"
     },
     "ttft_p90_ms": {
-      "value": 254.9576230352142,
+      "value": 254.9576434247624,
       "samples": 64,
       "scope": "cluster"
     },
     "ttft_p95_ms": {
-      "value": 330.80147725833154,
+      "value": 330.8014954899593,
       "samples": 64,
       "scope": "cluster"
     },
     "ttft_p99_ms": {
-      "value": 517.9851164733495,
+      "value": 517.9851306675635,
       "samples": 64,
       "scope": "cluster"
     }
@@ -1664,7 +1665,7 @@
   "reports": {
     "engine": {
       "cluster": {
-        "decode_step_mean_ms": 22.55965853399531
+        "decode_step_mean_ms": 22.559674512565465
       }
     },
     "kernel": {
@@ -1676,7 +1677,7 @@
             "Name": "cudagraph_mode",
             "Primitive": "",
             "Running": "",
-            "Scope": "FULL_AND_PIECEWISE: vLLM v0.31.0's default (vllm/config/compilation.py:614); the engine downgrades it where an attention backend does not support full graphs, which the kernel cannot see",
+            "Scope": "FULL_AND_PIECEWISE: vLLM's default (vllm/config/vllm.py:366, 387@3b3ffc97); the engine downgrades it where an attention backend does not support full graphs, which the kernel cannot see",
             "Set": "blis-latency-kernel"
           },
           {
@@ -1685,7 +1686,7 @@
             "Name": "max_cudagraph_capture_size",
             "Primitive": "",
             "Running": "",
-            "Scope": "512: vLLM main's default (VllmConfig._set_cudagraph_sizes and _split_cudagraph_capture_sizes, vllm/config/vllm.py:2465-2870 at 0fda86a), as the deployment states neither max_cudagraph_capture_size nor cudagraph_capture_sizes: the interface default: one shared token ladder up to 512 (CudaPlatformBase.get_cudagraph_capture_defaults, vllm/platforms/cuda.py:640-652); a step above it runs with no graph",
+            "Scope": "512: vLLM main's default (VllmConfig._set_cudagraph_sizes and _split_cudagraph_capture_sizes, vllm/config/vllm.py:2587-3003@3b3ffc97), as the deployment states neither max_cudagraph_capture_size nor cudagraph_capture_sizes: the interface default: one shared token ladder up to 512 (CudaPlatformBase.get_cudagraph_capture_defaults, vllm/platforms/cuda.py:640-652); a step above it runs with no graph",
             "Set": "blis-latency-kernel"
           },
           {
@@ -1730,7 +1731,7 @@
             "Name": "sparse_read_per_query",
             "Primitive": "",
             "Running": "",
-            "Scope": "1 + num_spec_tokens: a verify step's sparse attention is charged one window-and-top-k read per query token, as vLLM gathers them (vllm/models/deepseek_v41/nvidia/flashmla.py:200-203); the registry's sparse rate was fitted on single-token decode, and how much of that read a request's tokens share in cache was never measured",
+            "Scope": "1 + num_spec_tokens: a verify step's sparse attention is charged one window-and-top-k read per query token, as vLLM gathers them (vllm/models/deepseek_v41/nvidia/flashmla.py:220-236@3b3ffc97); the registry's sparse rate was fitted on single-token decode, and how much of that read a request's tokens share in cache was never measured",
             "Set": "blis-latency-kernel"
           },
           {
@@ -1739,7 +1740,7 @@
             "Name": "nontorch_in_budget_bytes_8rank",
             "Primitive": "",
             "Running": "",
-            "Scope": "0: no fit-unit group measures the non-torch memory vLLM grows inside the KV budget for this model and part (non_kv_cache_memory, gpu_worker.py:720-756@v0.33.0), so none is charged and the KV budget is overstated by it",
+            "Scope": "0: no fit-unit group measures the non-torch memory vLLM grows inside the KV budget for this model and part (non_kv_cache_memory, gpu_worker.py:784-823@3b3ffc97), so none is charged and the KV budget is overstated by it",
             "Set": "blis-latency-kernel"
           },
           {
@@ -1750,30 +1751,20 @@
             "Running": "",
             "Scope": "balls-in-bins expectation: no default-role routing profile for deepseek-v4.1-flash//decode/linear/ep8: the busiest expert-parallel rank is priced by the balls-in-bins expectation, the expected maximum of uniform independent routing of a step's tokens x top-k over the ranks (inference-sim#2801): assumed, not measured",
             "Set": "blis-latency-kernel"
-          },
-          {
-            "KernelMatch": "",
-            "Method": "assumed",
-            "Name": "engine_version",
-            "Primitive": "",
-            "Running": "",
-            "Scope": "0.31.0: the scenario declares vLLM 0.34.0+0fda86a35419 and its rules pack is that release's, but the engine behaviour this kernel encodes -- backend selection, defaults, refusals -- is v0.31.0's (README, Sources of truth)",
-            "Set": "blis-latency-kernel"
           }
         ],
         "engine_assumptions": [
           "all_reduce_message_limit = the custom lane for every message size: the engine runs a message above the custom kernel's size limit on NCCL; the pool's tensor-parallel all-reduce is priced from the custom lane at every size (inference-sim/inference-sim#2478)",
           "compute_rate_fp32 = bf16: FP32 weights run at the TF32 tensor-core rate, taken as half the dense BF16 peak as NVIDIA's datasheets state it for every catalog part; the catalog states no TF32 peak, and the ramp is BF16's",
-          "cudagraph_mode = FULL_AND_PIECEWISE: vLLM v0.31.0's default (vllm/config/compilation.py:614); the engine downgrades it where an attention backend does not support full graphs, which the kernel cannot see",
-          "decoder_replay = on: layers 20 to 39 run on each request's last 128 tokens in steps with no graph or a piecewise graph of 768 or more tokens; the trimmed batch is padded to the replay graph sizes [128 256 384 512] (vllm/models/deepseek_v41/nvidia/model_state.py:438-540@v0.32.0); layer 20's KV write for the other rows and the replay graph's launch saving are not priced",
-          "engine_version = 0.31.0: the scenario declares vLLM 0.34.0+0fda86a35419 and its rules pack is that release's, but the engine behaviour this kernel encodes -- backend selection, defaults, refusals -- is v0.31.0's (README, Sources of truth)",
+          "cudagraph_mode = FULL_AND_PIECEWISE: vLLM's default (vllm/config/vllm.py:366, 387@3b3ffc97); the engine downgrades it where an attention backend does not support full graphs, which the kernel cannot see",
+          "decoder_replay = on: layers 20 to 39 run on each request's last 128 tokens in steps with no graph or a piecewise graph of 768 or more tokens; a prefill chunk keeps only rows in its prompt's last 768 tokens, at least one; the trimmed batch is padded to the replay graph sizes [1 2 4 8 16 32 64 128 256 384 512] (vllm/models/deepseek_v41/nvidia/model_state.py:528-660@3b3ffc97); layer 20's KV write for the other rows and the replay graph's launch saving are not priced",
           "language_model_only = unset: deepseek-v4.1-flash is a multimodal checkpoint, so vLLM keeps its vision tower and projector resident and profiles the encoder, which the catalog graph does not price (it holds the text decoder only); the weights, KV blocks and step time are those of language_model_only: true. State language_model_only: true for the deployment the cost model prices",
-          "max_cudagraph_capture_size = 512: vLLM main's default (VllmConfig._set_cudagraph_sizes and _split_cudagraph_capture_sizes, vllm/config/vllm.py:2465-2870 at 0fda86a), as the deployment states neither max_cudagraph_capture_size nor cudagraph_capture_sizes: the interface default: one shared token ladder up to 512 (CudaPlatformBase.get_cudagraph_capture_defaults, vllm/platforms/cuda.py:640-652); a step above it runs with no graph",
+          "max_cudagraph_capture_size = 512: vLLM main's default (VllmConfig._set_cudagraph_sizes and _split_cudagraph_capture_sizes, vllm/config/vllm.py:2587-3003@3b3ffc97), as the deployment states neither max_cudagraph_capture_size nor cudagraph_capture_sizes: the interface default: one shared token ladder up to 512 (CudaPlatformBase.get_cudagraph_capture_defaults, vllm/platforms/cuda.py:640-652); a step above it runs with no graph",
           "modality = text_decoder_of_multimodal: the graph prices the text decoder of a multimodal model: its vision or audio tower, and the encoder work a multimodal request adds, are not priced",
           "moe_routing = : the experts class vLLM resolves for mxfp4 routed experts (moe_backend \"\") is not resolved here, so no selection launch is counted",
-          "nontorch_in_budget_bytes_8rank = 0: no fit-unit group measures the non-torch memory vLLM grows inside the KV budget for this model and part (non_kv_cache_memory, gpu_worker.py:720-756@v0.33.0), so none is charged and the KV budget is overstated by it",
+          "nontorch_in_budget_bytes_8rank = 0: no fit-unit group measures the non-torch memory vLLM grows inside the KV budget for this model and part (non_kv_cache_memory, gpu_worker.py:784-823@3b3ffc97), so none is charged and the KV budget is overstated by it",
           "routing_imbalance = balls-in-bins expectation: no default-role routing profile for deepseek-v4.1-flash//decode/linear/ep8: the busiest expert-parallel rank is priced by the balls-in-bins expectation, the expected maximum of uniform independent routing of a step's tokens x top-k over the ranks (inference-sim#2801): assumed, not measured",
-          "sparse_read_per_query = 1 + num_spec_tokens: a verify step's sparse attention is charged one window-and-top-k read per query token, as vLLM gathers them (vllm/models/deepseek_v41/nvidia/flashmla.py:200-203); the registry's sparse rate was fitted on single-token decode, and how much of that read a request's tokens share in cache was never measured"
+          "sparse_read_per_query = 1 + num_spec_tokens: a verify step's sparse attention is charged one window-and-top-k read per query token, as vLLM gathers them (vllm/models/deepseek_v41/nvidia/flashmla.py:220-236@3b3ffc97); the registry's sparse rate was fitted on single-token decode, and how much of that read a request's tokens share in cache was never measured"
         ],
         "evidence_source": "kernel",
         "evidenced": 146,
@@ -2094,7 +2085,7 @@
             "Set": "cost-model-primitives"
           },
           {
-            "CodeID": "1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521",
+            "CodeID": "c8c35a81ddb3f773886ae571ba101e2e66235ae8ef70994edc07aa7a01bd94d7",
             "CodeMatch": "exact",
             "KernelMatch": "unkeyed",
             "Method": "assumed",
@@ -2105,7 +2096,7 @@
             "Set": "cost-model-host-overheads"
           },
           {
-            "CodeID": "1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521",
+            "CodeID": "c8c35a81ddb3f773886ae571ba101e2e66235ae8ef70994edc07aa7a01bd94d7",
             "CodeMatch": "exact",
             "KernelMatch": "unkeyed",
             "Method": "assumed",
@@ -2116,7 +2107,7 @@
             "Set": "cost-model-host-overheads"
           },
           {
-            "CodeID": "1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521",
+            "CodeID": "c8c35a81ddb3f773886ae571ba101e2e66235ae8ef70994edc07aa7a01bd94d7",
             "CodeMatch": "exact",
             "KernelMatch": "unkeyed",
             "Method": "assumed",
@@ -2136,7 +2127,7 @@
             "Set": "cost-model-primitives"
           },
           {
-            "CodeID": "83cd605daf97a2ed4d96602bb5b26435e0c60586da3922a3a503cad2a0415776",
+            "CodeID": "898e7d15b852a1781d220106436084edb24fba7a18cc0219174d7dc9bc12be1e",
             "CodeMatch": "exact",
             "KernelMatch": "unkeyed",
             "Method": "transferred",
@@ -2147,7 +2138,7 @@
             "Set": "cost-model-host-overheads"
           },
           {
-            "CodeID": "83cd605daf97a2ed4d96602bb5b26435e0c60586da3922a3a503cad2a0415776",
+            "CodeID": "898e7d15b852a1781d220106436084edb24fba7a18cc0219174d7dc9bc12be1e",
             "CodeMatch": "exact",
             "KernelMatch": "unkeyed",
             "Method": "assumed",
@@ -2158,7 +2149,7 @@
             "Set": "cost-model-host-overheads"
           },
           {
-            "CodeID": "83cd605daf97a2ed4d96602bb5b26435e0c60586da3922a3a503cad2a0415776",
+            "CodeID": "898e7d15b852a1781d220106436084edb24fba7a18cc0219174d7dc9bc12be1e",
             "CodeMatch": "exact",
             "KernelMatch": "unkeyed",
             "Method": "assumed",
@@ -2169,7 +2160,7 @@
             "Set": "cost-model-host-overheads"
           },
           {
-            "CodeID": "1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521",
+            "CodeID": "c8c35a81ddb3f773886ae571ba101e2e66235ae8ef70994edc07aa7a01bd94d7",
             "CodeMatch": "exact",
             "KernelMatch": "unkeyed",
             "Method": "assumed",
@@ -2180,7 +2171,7 @@
             "Set": "cost-model-host-overheads"
           },
           {
-            "CodeID": "83cd605daf97a2ed4d96602bb5b26435e0c60586da3922a3a503cad2a0415776",
+            "CodeID": "898e7d15b852a1781d220106436084edb24fba7a18cc0219174d7dc9bc12be1e",
             "CodeMatch": "exact",
             "KernelMatch": "unkeyed",
             "Method": "assumed",
@@ -2192,38 +2183,38 @@
           }
         ],
         "memory": {
-          "aggregate_blocks": 96982,
+          "aggregate_blocks": 110007,
           "block_size_tokens": 64,
           "cuda_graph_in_budget": true,
           "data_parallel": 1,
           "engine": "vllm",
           "gpus_per_replica": 8,
-          "kv_blocks": 96982,
+          "kv_blocks": 110007,
           "kv_bytes_per_block": 116928,
-          "num_gpu_blocks": 96983,
+          "num_gpu_blocks": 110008,
           "per_gpu": {
-            "activation_peak_bytes": 7924645888,
+            "activation_peak_bytes": 6401622016,
             "budget_bytes": 68023327134,
             "comm_buffers_bytes": 0,
             "cuda_graph_bytes": 9327732470,
             "device_total_bytes": 85029158917,
             "engine_buffers_bytes": 0,
             "eplb_redundant_bytes": 0,
-            "kv_pool_bytes": 11340029608,
+            "kv_pool_bytes": 12863053480,
             "lora_reserved_bytes": 0,
             "non_torch_in_budget_bytes": 0,
             "slack_bytes": 0,
             "weights_bytes": 39430919168
           },
           "per_replica": {
-            "activation_peak_bytes": 63397167104,
+            "activation_peak_bytes": 51212976128,
             "budget_bytes": 544186617072,
             "comm_buffers_bytes": 0,
             "cuda_graph_bytes": 74621859760,
             "device_total_bytes": 680233271336,
             "engine_buffers_bytes": 0,
             "eplb_redundant_bytes": 0,
-            "kv_pool_bytes": 90720236864,
+            "kv_pool_bytes": 102904427840,
             "lora_reserved_bytes": 0,
             "non_torch_in_budget_bytes": 0,
             "slack_bytes": 0,
@@ -2231,7 +2222,7 @@
           }
         },
         "method_counts": {
-          "assumed": 53,
+          "assumed": 52,
           "measured": 132,
           "not_charged": 2,
           "transferred": 1,
@@ -2256,9 +2247,9 @@
           "dcp-comm-backend-known",
           "dcp-divides-tp",
           "dcp-gqa-heads",
-          "dcp-nvfp4-latent-cache",
           "dcp-speculation",
           "dcp-window-groups",
+          "disable-cascade-attn-removed",
           "engram-config-valid",
           "engram-excludes-dbo",
           "engram-residency-default",
@@ -2287,7 +2278,7 @@
             "stated": "unset"
           }
         ],
-        "total": 202
+        "total": 201
       }
     }
   },

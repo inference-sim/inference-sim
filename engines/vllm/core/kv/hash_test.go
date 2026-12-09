@@ -18,8 +18,8 @@ type hashCase struct {
 	Hashes    []string   `json:"hashes"`
 }
 
-// testdata/block_hashes.json was written by vLLM v0.32.0's own hash_block_tokens with
-// sha256 and init_none_hash (vllm/v1/core/kv_cache_utils.py:707-737@4ba787ec), through
+// testdata/block_hashes.json was written by vLLM 3b3ffc97's own hash_block_tokens with
+// sha256 and init_none_hash (vllm/v1/core/kv_cache_utils.py:747-777@3b3ffc97), through
 // oracle/gen_block_hashes.py, which records its provenance in the file, so these cases check
 // the Go hasher against vLLM's bytes, not against itself. The frame-boundary and large-block
 // cases pickle to more than 64 KiB, which CPython writes in several frames.

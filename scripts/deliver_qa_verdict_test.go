@@ -145,6 +145,7 @@ func sortedKeys(m map[string]string) []string {
 // WHEN THIS FAILS, DO NOT "FIX" IT BY WEAKENING THE GATE. Fail-closed on an unwired signal is the
 // contract (AC-1); the fix is to wire the signal into the Decide step.
 func TestDeliverVerifySuppliesEveryGateRequiredVar(t *testing.T) {
+	t.Parallel()
 	gate := readFileOrFail(t, scriptPath(t, "deliver-gate.sh"))
 
 	m := regexp.MustCompile(`(?m)^for var in ([A-Z_ ]+); do`).FindStringSubmatch(gate)
@@ -225,6 +226,7 @@ func TestDeliverVerifySuppliesEveryGateRequiredVar(t *testing.T) {
 // PR-authored code must never execute there. qa-review needs to READ the PR head, which narrows
 // that invariant; these assertions are what keep the narrowing from becoming a weakening.
 func TestQAWiringPreservesTheNoExecutionInvariant(t *testing.T) {
+	t.Parallel()
 	steps := qaWiring(t)
 
 	run := requireStep(t, steps, qaRunStep)
@@ -278,6 +280,7 @@ func TestQAWiringPreservesTheNoExecutionInvariant(t *testing.T) {
 // The number flags sit in the executable `run` and QA_REPO in the step `env`, both of which
 // liveStepCode collects, so they survive stripCommentLines.
 func TestQAAnswererCanVerifyIssueCompletion(t *testing.T) {
+	t.Parallel()
 	run := requireStep(t, qaWiring(t), qaRunStep)
 	for _, r := range []struct{ needle, why string }{
 		{
@@ -310,6 +313,7 @@ func TestQAAnswererCanVerifyIssueCompletion(t *testing.T) {
 // the pre-existing DELIVER-VERDICT reader satisfy these needles while the QA reader carried none
 // of them — which is the mutation this test had to be rewritten to catch.
 func TestQAVerdictMarkerContract(t *testing.T) {
+	t.Parallel()
 	steps := qaWiring(t)
 
 	read := requireStep(t, steps, qaReadStep)
@@ -361,6 +365,7 @@ func TestQAVerdictMarkerContract(t *testing.T) {
 // drive the scripts #1714 vendored, over the OpenAI-compatible surface, with the documented
 // `vars.* || default` model selection.
 func TestQAWiringUsesTheCommittedToolingAndConfiguredModels(t *testing.T) {
+	t.Parallel()
 	steps := qaWiring(t)
 	run := requireStep(t, steps, qaRunStep)
 

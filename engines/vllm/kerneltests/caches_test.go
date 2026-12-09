@@ -345,7 +345,7 @@ func TestTheDefaultCacheRecordIsNotAnAssumption(t *testing.T) {
 
 // vLLM's block for DeepSeek-V4.1-Flash on SM90 at block 64 under fp8_ds_mla: the full-attention
 // group's pages, 3 x 19,008 + 37,440 + 3 x 4,608 + 8,640 B, which every group's block costs
-// (_get_kv_cache_bytes_per_block, vllm/v1/core/kv_cache_utils.py:1606-1632). It is the figure
+// (_get_kv_cache_bytes_per_block, vllm/v1/core/kv_cache_planning.py:436-453@3b3ffc97). It is the figure
 // vLLM's own functions return for the same layers in blis-schemas' golden vectors
 // (core/rulepack/pack/testdata/kvgroups), where the 43 window layers fall into 8 groups of at most six.
 const v41PoolBlock = 116928
@@ -404,8 +404,8 @@ func TestAdmissionReservationProperties(t *testing.T) {
 // hold never falls as tokens in flight or tokens computed grow; and once a request has
 // computed a window's worth, what it has computed no longer matters, as vLLM frees every
 // block wholly behind the window (SlidingWindowManager.get_num_skipped_tokens and
-// remove_skipped_blocks, vllm/v1/core/single_type_kv_cache_manager.py:687-725, 1153-1175 at
-// v0.31.0). A request that has seen nothing holds only its compressor rings.
+// remove_skipped_blocks, vllm/v1/core/single_type_kv_cache_manager.py:816-855, 1311-1343@3b3ffc97, over
+// sliding_window_reach :1096-1099@3b3ffc97). A request that has seen nothing holds only its compressor rings.
 func TestSequenceBoundedBytesProperties(t *testing.T) {
 	in := fixtureInputs(t, v41)
 	k := boundedOf(build(t, in), in)

@@ -271,6 +271,11 @@ type Kernel struct {
 	// prefill primitive, and lanePair that pair (applyAttentionLane).
 	laneRuns bool
 	lanePair prefillPair
+	// laneByKind is the lane's pair for each non-latent attention kind whose layers read a cache
+	// of one element type when the kinds of the pool read different ones (a sliding-window kind
+	// kept at the model dtype beside a global kind on an fp8 cache): each kind is priced from the
+	// pair of its own cache, and a kind absent from it from the pooled pair (applyAttentionLane).
+	laneByKind map[model.AttentionKind]prefillPair
 
 	// Memory occupancy outside the KV budget, every magnitude from the registry (see
 	// liftMemory): the communicator reservation, the engine workspace, the graph capture,
@@ -476,9 +481,9 @@ func (k *Kernel) SequenceFixedBytes() int64 {
 // It is what vLLM sizes a request at when it reports its KV capacity: the engine's
 // "GPU KV cache size" is the pool's blocks over SequenceAdmissionBytes plus
 // SequenceVariableBytes(max_model_len), in blocks, times max_model_len
-// (get_kv_cache_capacity, vllm/v1/core/kv_cache_utils.py:2444-2471), and its runtime
+// (get_kv_cache_capacity, vllm/v1/core/kv_cache_utils.py:1191-1199@3b3ffc97), and its runtime
 // admission gate clamps a request's window reservation to the same cap
-// (vllm/v1/core/single_type_kv_cache_manager.py:216-229). It grows with
+// (vllm/v1/core/single_type_kv_cache_manager.py:326-338@3b3ffc97). It grows with
 // max_num_batched_tokens: on DeepSeek-V4.1-Flash at 8,192 tokens, 517 pages in each of eight
 // window groups against the six SequenceFixedBytes holds. A caller charging every resident
 // sequence the engine's reservation charges this; one charging the steady decode hold
@@ -525,12 +530,12 @@ func (k *Kernel) sequenceBoundedBytes(caches float64) int64 {
 // states for the whole model. vLLM divides both the convolutional and the temporal state by
 // the tensor-parallel width -- the conv channels and the heads -- for every recurrent family
 // (MambaStateShapeCalculator.mamba2_state_shape, gated_delta_net_state_shape and
-// kda_state_shape, vllm/model_executor/layers/mamba/mamba_utils.py:195-326 at v0.31.0), as
+// kda_state_shape, vllm/model_executor/layers/mamba/mamba_utils.py:185-337@3b3ffc97), as
 // the step's recurrent scan already does with the heads. A head is never split, so the
 // divisor is at most the head count.
 //
 // COVERAGE LIMIT: where tp exceeds a Mamba-2 layer's group count, vLLM widens the groups
-// to cover every head's shard (extra_groups_for_head_shards, mamba_utils.py:206-210), which
+// to cover every head's shard (extra_groups_for_head_shards, mamba_utils.py:268-277@3b3ffc97), which
 // this division leaves out.
 func (k *Kernel) recurrentRankBytes(l price.PlannedLayer) float64 {
 	shards := k.tp
@@ -548,9 +553,10 @@ func (k *Kernel) SequenceVariableBytes(tokens int) int64 {
 	}
 	// Decode-context parallelism shards the TOKEN COUNT, and the paging happens after the
 	// division rather than before it. That ordering is the engine's:
-	// FullAttentionSpec.max_memory_usage_bytes divides max_model_len by dcp_world_size and
-	// THEN rounds to blocks (vllm/v1/kv_cache_interface.py:578-583 at v0.31.0), and
-	// max_num_blocks_per_req is cdiv(max_len, block_size * kv_shard_count) (:545-550).
+	// max_allocated_blocks_per_request divides max_model_len by dcp_world_size for a
+	// dcp-sharded group and THEN rounds to blocks
+	// (vllm/v1/core/single_type_kv_cache_manager.py:122-142@3b3ffc97), and
+	// max_num_blocks_per_req is cdiv(max_len, block_size * kv_shard_count) (:145-167).
 	// page_size_bytes never sees dcp.
 	//
 	// Dividing kvBytesPerToken instead would be the smaller edit and it would be wrong in
@@ -599,7 +605,8 @@ func (k *Kernel) SequenceVariableBytes(tokens int) int64 {
 	//
 	// Sized from the UNSHARDED token count, which is deliberate: "Mamba state is
 	// replicated across DCP/PCP ranks, never sharded"
-	// (vllm/v1/kv_cache_interface.py:1097-1098 at v0.31.0). A context-parallel rank holds
+	// (MambaManager.max_num_blocks_per_req,
+	// vllm/v1/core/single_type_kv_cache_manager.py:1926-1927@3b3ffc97). A context-parallel rank holds
 	// every position's recurrent state even while holding only its shard of the KV cache.
 	mode := k.recurrentCacheMode
 	if mode.ProportionalToContext() {
@@ -708,18 +715,18 @@ func (k *Kernel) crossesNodes(key collKey) bool {
 // whether the group crosses a node boundary and how much of its traffic does.
 //
 // THE ENGINE'S RANK LAYOUT DECIDES IT. vLLM numbers ranks ExternalDP x DP x PP x PCP x TP
-// with the tensor-parallel axis innermost (vllm/distributed/parallel_state.py:2045,
-// :2054-2060 at v0.31.0), and a node holds consecutive ranks. So a group's members sit
+// with the tensor-parallel axis innermost (vllm/distributed/parallel_state.py:2197,
+// :2206-2212@3b3ffc97), and a node holds consecutive ranks. So a group's members sit
 // `stride` ranks apart, where the stride is the product of the axes inside the one the
-// group runs along. Within one pipeline stage (pp_rank x tp + tp_rank, :2045-2060, so a
+// group runs along. Within one pipeline stage (pp_rank x tp + tp_rank, :2197-2212, so a
 // stage is a contiguous block of tp ranks and its groups are the ones below):
 //
 //	tensor-parallel     contiguous                                     stride 1
-//	expert-parallel     one contiguous DP x PCP x TP block (:2212-2220)   stride 1
-//	prefill-context     the PCP axis, at a fixed TP rank (:2155-2160)     stride tp
+//	expert-parallel     one contiguous DP x PCP x TP block (:2404-2412)   stride 1
+//	prefill-context     the PCP axis, at a fixed TP rank (:2333-2338)     stride tp
 //	decode-context      within TP when pcp is 1; along the PCP axis when  stride 1, tp
 //	                    dcp == pcp; the whole TP x PCP block when          or 1
-//	                    dcp == tp*pcp (:2139-2144)
+//	                    dcp == tp*pcp (:2313-2318)
 //
 // and a node of g GPUs holds g/stride of them. At tp=8 on 8-GPU nodes a prefill-context
 // group therefore has ONE member per node: every hop of its ring crosses the fabric. A
@@ -796,7 +803,7 @@ func (k *Kernel) spanFor(key collKey) float64 {
 	perNode := k.groupPerNode(key.Group)
 	// An all-to-all is point to point unless it is the MoE dispatch over a backend that
 	// moves ring-shaped volume. The decode-context a2a is all_to_all_single over its group
-	// (dcp.py:1000-1005), every rank sending a slice to every other.
+	// (ops/dcp.py:1096-1101@3b3ffc97), every rank sending a slice to every other.
 	if key.Op == model.OpAll2All && (key.Group != price.GroupExpert || k.routedAll2All()) {
 		return price.All2AllSpan(group, perNode, ratio)
 	}
@@ -813,10 +820,14 @@ func (k *Kernel) denseDispatch(key collKey) bool {
 // agrsDispatchSeconds prices allgather_reducescatter's dispatch and combine for a rank
 // holding `bytes` of hidden state. AgRsAll2AllManager gathers EVERY DP rank's tokens to
 // every rank with all_gatherv and returns them with reduce_scatterv over the same group
-// (vllm/distributed/device_communicators/all2all.py:84-157 at v0.31.0), so each phase's
+// (vllm/distributed/device_communicators/all2all.py:89-162@3b3ffc97), so each phase's
 // tensor is the whole group's tokens -- the DP funnel the expert GEMM already charges
 // (stepShape.funnel) -- not one rank's. Each phase is priced as the NCCL collective it is, on
 // the tensor's full size as the TP all-gather is.
+//
+// Where the MoE kernel moves the dispatch and combine itself (Plan.Collectives.MoEDispatchInKernel),
+// no collective is launched, so neither phase pays a collective's launch floor: the same bytes are
+// priced at the group's measured rates alone, in series with the expert GEMMs.
 func (k *Kernel) agrsDispatchSeconds(bytes, funnel float64) float64 {
 	ag := collKey{Op: model.OpAllGather, Group: price.GroupExpert}
 	rs := collKey{Op: model.OpReduceScatter, Group: price.GroupExpert}
@@ -824,7 +835,20 @@ func (k *Kernel) agrsDispatchSeconds(bytes, funnel float64) float64 {
 	if k.crossesNodes(ag) {
 		full *= k.spanFor(ag)
 	}
+	if k.layout.MoEDispatchInKernel {
+		return k.inKernelSeconds(ag, full) + k.inKernelSeconds(rs, full)
+	}
 	return k.collectiveSeconds(ag, full) + k.collectiveSeconds(rs, full)
+}
+
+// inKernelSeconds prices bytes a kernel moves itself over a collective's group: the collective's
+// measured rates with no launch floor, as no collective is launched.
+func (k *Kernel) inKernelSeconds(key collKey, bytes float64) float64 {
+	peak, ok := k.collectiveRates[key]
+	if !ok || peak <= 0 {
+		return math.Inf(1) // unreachable for a kernel New returned, as in collectiveSeconds
+	}
+	return price.CollectiveTime(bytes, k.collectiveTransitions[key], peak, 0)
 }
 
 // routedAll2All reports whether the resolved MoE backend moves top-k-selected bytes point
@@ -901,8 +925,8 @@ func windowedCausalFLOPs(chunks []chunk, window int) float64 {
 // selects nothing reads the whole compressed stream, ctx / ratio, beside its window.
 // DeepSeek-V4's ratio-128 layers are that case; its ratio-4 layers and every compressed
 // DeepSeek-V4.1 layer read their window plus at most index_topk positions
-// (vllm/models/deepseek_v4/nvidia/flashmla.py:187-262, deepseek_v41/nvidia/flashmla.py:
-// 181-246 at v0.31.0), and nothing of theirs grows with context.
+// (vllm/models/deepseek_v4/nvidia/flashmla.py:183-258@3b3ffc97, deepseek_v41/nvidia/flashmla.py:
+// 214-279@3b3ffc97), and nothing of theirs grows with context.
 //
 // An earlier form read min(ctx, topk) + (ctx - topk) / ratio, which charged a top-k layer
 // the compressed REMAINDER beyond its selection, and dropped the window wherever a top-k
@@ -941,7 +965,7 @@ func selectedKVTokens(l *price.PlannedLayer, contexts []int) float64 {
 // out so a per-request shard can be applied to each request's own selected count rather
 // than to the batch total: the two differ once a sharded count is rounded per request,
 // and the engine itself keeps a per-request vector (dcp_local_seq_lens,
-// vllm/v1/attention/backend.py:427-428, built per request in flash_attn.py:884-893).
+// vllm/v1/attention/backend.py:448-449@3b3ffc97, built per request in backends/flash_attn.py:1017-1026@3b3ffc97).
 func selectedKVTokensFor(l *price.PlannedLayer, ctx int) float64 {
 	c := float64(ctx)
 	var sel float64
@@ -972,13 +996,13 @@ func readBounded(l *price.PlannedLayer) bool {
 // parallelism is off, so a caller keeps the whole chunk.
 //
 // PCP SPLITS THE PREFILL ITSELF, which is its defining purpose: vLLM calls it the "Number
-// of ranks that split prefill sequence computation" (vllm/config/parallel.py:131-133 at
-// v0.31.0). A rank builds a LOCAL batch of its own share and runs the forward on that
-// (num_local_tokens, vllm/v1/worker/gpu/pcp_manager.py:485), so every term proportional to
+// of ranks that split prefill sequence computation" (vllm/config/parallel.py:256-258@3b3ffc97).
+// A rank builds a LOCAL batch of its own share and runs the forward on that
+// (num_local_tokens, vllm/v1/worker/gpu/pcp_manager.py:538@3b3ffc97), so every term proportional to
 // scheduled tokens falls with the split -- not only attention.
 //
 // THE SPLIT IS A ZIGZAG, NOT A SLICE, and that is the whole reason a single divisor is
-// defensible here. _iter_rank_chunks (pcp_manager.py:235-273) cuts each prefill into
+// defensible here. _iter_rank_chunks (pcp_manager.py:263-311@3b3ffc97) cuts each prefill into
 // 2*pcp chunks and gives rank r chunks r and 2*pcp-1-r, which its own docstring draws:
 //
 //	full:  | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 |     (pcp = 4)
@@ -1005,7 +1029,7 @@ func readBounded(l *price.PlannedLayer) bool {
 //
 // A SHORT PREFILL IS REPLICATED RATHER THAN SPLIT, BUT ONLY ALONGSIDE DCP. That gate is
 // easy to miss and changes the answer, so it is taken from the engine verbatim:
-// replicated_requests (pcp_manager.py:222-233) computes `drops_a_chunk` only inside
+// replicated_requests (pcp_manager.py:250-261@3b3ffc97) computes `drops_a_chunk` only inside
 // `if self.dcp_world_size > 1`, so with PCP alone every prefill is partitioned however
 // short it is, and a rank holding no chunk simply contributes nothing.
 //
@@ -1173,17 +1197,18 @@ func pcpCausalPairs(sched, prefix, pcp, dcp int) float64 {
 // cache.
 //
 // Per kind rather than per deployment, and vLLM states each case separately
-// (vllm/v1/kv_cache_interface.py at v0.31.0):
+// (vllm/v1/kv_cache_interface.py and vllm/v1/core/single_type_kv_cache_manager.py@3b3ffc97):
 //
 //   - full attention, MLA and sparse MLA shard. AttentionSpec carries
-//     `dcp_sharded: bool = True` (:488) and FullAttentionSpec.max_memory_usage_bytes
-//     divides max_model_len by dcp_world_size (:578-583).
+//     `dcp_sharded: bool = True` (kv_cache_interface.py:591@3b3ffc97) and
+//     max_allocated_blocks_per_request divides max_model_len by dcp_world_size
+//     (single_type_kv_cache_manager.py:139-142@3b3ffc97).
 //   - a sliding window does NOT, and the engine refuses the combination outright:
-//     SlidingWindowSpec.max_memory_usage_bytes asserts dcp == 1 with the message
-//     "DCP not support sliding window" (:868-872). ChunkedLocalAttentionSpec likewise
-//     divides by nothing.
+//     SlidingWindowManager.max_allocated_blocks_per_request asserts dcp == 1 with the message
+//     "DCP not support sliding window" (single_type_kv_cache_manager.py:1131-1144@3b3ffc97).
+//     ChunkedLocalAttentionManager likewise divides by nothing (:1683-1697).
 //   - recurrent state does not, for a reason the engine also states: "Mamba state is
-//     replicated across DCP/PCP ranks, never sharded" (:1097-1098). Nothing here has to
+//     replicated across DCP/PCP ranks, never sharded" (:1926-1927). Nothing here has to
 //     act on that, because a recurrent layer is priced through RecurrentStateBytes and
 //     never reaches the KV term this function gates.
 //
@@ -1210,14 +1235,14 @@ func dcpShardsKV(kind model.AttentionKind) bool {
 //
 // IT DIVIDES TOKENS, NOT BYTES PER TOKEN. vLLM shards the cache by token position and
 // leaves a page's size alone: max_num_blocks_per_req is
-// `cdiv(max_len, block_size * kv_shard_count)` (kv_cache_interface.py:545-550) and
+// `cdiv(max_len, block_size * kv_shard_count)` (single_type_kv_cache_manager.py:145-167@3b3ffc97) and
 // page_size_bytes never sees dcp. Dividing a per-token byte figure instead would also
 // divide PDTransferTime, which DCP does not shard, and would understate a paged capacity
 // by up to dcp below block_size*dcp tokens -- 8x at 16 tokens and dcp 8, 2x at 64, exact
 // from 128 up.
 //
 // THE SLOWEST RANK BINDS, NOT THE MEAN. The decode combine is a collective
-// (cp_lse_ag_out_rs at vllm/v1/attention/ops/dcp.py:471), so every rank waits for the
+// (cp_lse_ag_out_rs at vllm/v1/attention/ops/dcp.py:476@3b3ffc97), so every rank waits for the
 // one holding the most tokens. Charging the mean would make a step cheaper than any rank
 // can actually deliver.
 //
@@ -1234,7 +1259,7 @@ func dcpShardsKV(kind model.AttentionKind) bool {
 //	base = (L / interleave / dcp) * interleave        // integer division
 //	local(rank) = base + clip(L - base*dcp - rank*interleave, 0, interleave)
 //
-// (vllm/v1/attention/backends/utils.py:1143-1156). Rank 0 takes the largest clip, so the
+// (vllm/v1/attention/backends/utils.py:1277-1290@3b3ffc97). Rank 0 takes the largest clip, so the
 // slowest rank holds base + min(L - base*dcp, interleave). Verified against the engine's
 // own per-rank form over 18,000 (dcp, interleave, L) combinations: this equals the maximum
 // across ranks exactly, and the shards sum to L exactly. So the interleave contributes a
@@ -1295,8 +1320,8 @@ func dcpLocalTokens(contexts []int, dcp, interleave int) float64 {
 //
 // PER REQUEST RATHER THAN ON THE BATCH TOTAL, because the shard rounds. The engine keeps a
 // per-request vector of local lengths for exactly this reason (dcp_local_seq_lens,
-// vllm/v1/attention/backend.py:427-428, built per request at flash_attn.py:884-893 of
-// v0.31.0), and sums it in the kernel. Scaling a batch total by one ratio instead agrees
+// vllm/v1/attention/backend.py:448-449@3b3ffc97, built per request at
+// flash_attn.py:1017-1026@3b3ffc97), and sums it in the kernel. Scaling a batch total by one ratio instead agrees
 // in the common case and does not in general: searched over 200,000 random (width, top-k,
 // compression, context) draws, the largest disagreement is 4.3% -- at a heavily compressed
 // sparse layer whose selected count is short enough that each request's rounding matters.
@@ -1336,9 +1361,10 @@ func (k *Kernel) dcpDecodeTokens(l *price.PlannedLayer, kind model.AttentionKind
 // per token: a latent layer's decode tokens (the MQA rows, num_mqa_tokens), or a
 // full-attention layer's whole step when any request reads context (see the call site).
 //
-// WHAT vLLM v0.31.0 LAUNCHES PER DECODE LAYER, by backend and by whether prefill-context
+// WHAT vLLM LAUNCHES PER DECODE LAYER at 3b3ffc97, by backend and by whether prefill-context
 // parallelism is on. Three collectives at most, which is the "3 NCCL calls" its own
-// documentation counts for ag_rs (vllm/config/parallel.py:371-380):
+// documentation counts for ag_rs (vllm/config/parallel.py:571-580@3b3ffc97; the files below
+// are cited at 3b3ffc97 too):
 //
 //	                    query gather            log-sum-exp gather   output combine
 //	ag_rs, pcp off      all-gather over DCP     all-gather over DCP  reduce-scatter over DCP
@@ -1346,16 +1372,17 @@ func (k *Kernel) dcpDecodeTokens(l *price.PlannedLayer, kind model.AttentionKind
 //	ag_rs, pcp on       all-gather over TP,     all-gather over DCP  all-reduce over DCP
 //	(latent only)       only when dcp = tp*pcp
 //
-//	query gather, pcp off  MLADCPManager._gather_query, dcp.py:1592-1596; flash_attn.py:1591
-//	query gather, pcp on   deepseek_v32/attention.py:560-563 (none when dcp == pcp)
-//	LSE gather             _cp_lse_common, dcp.py:458
-//	ag_rs combine          cp_lse_ag_out_rs :493, or cp_lse_ag_out_ar :526 under PCP,
-//	                       chosen by MLADCPManager._init_combine, dcp.py:1525-1531
-//	a2a combine            dcp_a2a_lse_reduce, dcp.py:939-1010
+//	query gather, pcp off  MLADCPManager._gather_query, ops/dcp.py:1866-1870@3b3ffc97; flash_attn.py:1657@3b3ffc97
+//	query gather, pcp on   deepseek_v32/attention.py:668-671@3b3ffc97 (none when dcp == pcp)
+//	LSE gather             _cp_lse_common, ops/dcp.py:463@3b3ffc97
+//	ag_rs combine          cp_lse_ag_out_rs :498, or cp_lse_ag_out_ar :530 under PCP,
+//	                       chosen by MLADCPManager._init_combine, ops/dcp.py:1799-1805@3b3ffc97
+//	a2a combine            dcp_a2a_lse_reduce, ops/dcp.py:1027-1133@3b3ffc97 (the fused W_UV form,
+//	                       dcp_a2a_v_up_proj_lse_reduce :1134-1195, runs the same all-to-all)
 //
-// a2a with pcp on is refused at construction (pcp_manager.py:188-194), and so is pcp on a
-// non-latent model ("MRV2 PCP currently supports MLA models only", pcp_manager.py:132-133)
-// and pcp with dcp on anything but a DSA sparse-MLA layer (mla_attention.py:684-687), so
+// a2a with pcp on is refused at construction (pcp_manager.py:216-222@3b3ffc97), and so is pcp on a
+// non-latent model ("MRV2 PCP currently supports MLA models only", pcp_manager.py:168-169@3b3ffc97)
+// and pcp with dcp on anything but a DSA sparse-MLA layer (mla_attention.py:769-772@3b3ffc97), so
 // none of those reaches here.
 //
 // THE PAYLOAD IS THE TENSOR THE COLLECTIVE MOVES, which is the convention every collective
@@ -1366,14 +1393,14 @@ func (k *Kernel) dcpDecodeTokens(l *price.PlannedLayer, kind model.AttentionKind
 // tensor-parallel gather). The query crosses at the full head width -- for a latent layer
 // kv_lora_rank + qk_rope_head_dim, which the catalog's d_h is -- and the output at the value
 // width: kv_lora_rank for a latent layer (MLADCPManager's output_head_dim,
-// mla_attention.py:697-708) and the head dimension otherwise. The a2a packs the fp32 LSE
-// into two 16-bit lanes beside each output row (_dcp_a2a_lse_pack_dim, dcp.py:604-610).
+// mla_attention.py:794-805@3b3ffc97) and the head dimension otherwise. The a2a packs the fp32 LSE
+// into two 16-bit lanes beside each output row (_dcp_a2a_lse_pack_dim, ops/dcp.py:609-615@3b3ffc97).
 //
 // ACTIVATIONS CROSS AT 16 BITS. The query and the partial output are activations in the
 // model's compute dtype, which stays bf16 under an fp8 or fp4 weight format: vLLM's
 // quantized linears return out_dtype=x.dtype (vllm/model_executor/kernels/linear/scaled_mm/
 // cutlass.py). The one exception is a backend that takes a quantized query alongside a
-// quantized cache (query_dtype, mla_attention.py:690-696), which would move the query at
+// quantized cache (query_dtype, mla_attention.py:787-793@3b3ffc97), which would move the query at
 // one byte; this prices it at two, an overstatement of one of the three collectives.
 //
 // A latent prefill's context is read by its own gather, dcpPrefillContextGathers.
@@ -1434,16 +1461,16 @@ func (k *Kernel) dcpDecodeCollectives(l *price.PlannedLayer,
 // and cross-node seconds. localTokens is the prefill tokens THIS rank computed.
 //
 // ONE ALL-GATHER PER TENSOR, and a latent layer gathers two. _gather_prefill_cache_inputs
-// launches one all_gather per tensor it is given (pcp.py:31-35), and the MLA cache write
+// launches one all_gather per tensor it is given (pcp.py:38-50@3b3ffc97), and the MLA cache write
 // gives it kv_c_normed and k_pe separately (maybe_gather_mla_latent_cache_inputs,
-// pcp.py:56-74; called before the cache update, mla_attention.py:781-800, and on a DSA layer
-// deepseek_v32/attention.py:511-529). A layer with a sparse indexer gathers the indexer's
+// pcp.py:68-88@3b3ffc97; called before the cache update, mla_attention.py:934-955@3b3ffc97, and on a
+// DSA layer deepseek_v32/attention.py:605-626@3b3ffc97). A layer with a sparse indexer gathers the indexer's
 // key as well, in its own launch
-// (maybe_gather_indexer_k, pcp.py:77-87, from sparse_attn_indexer.py:440). Each launch pays
+// (maybe_gather_indexer_k, pcp.py:91-103@3b3ffc97, from sparse_attn_indexer.py:811@3b3ffc97). Each launch pays
 // its own floor, which at a prefill chunk's payload is most of the cost.
 //
 // AT THE MODEL DTYPE, NOT THE CACHE'S. The gather runs before do_kv_cache_update quantizes
-// into the cache (mla_attention.py:781-800; deepseek_v32/attention.py:511-529), so an fp8
+// into the cache (mla_attention.py:934-955@3b3ffc97; deepseek_v32/attention.py:605-626@3b3ffc97), so an fp8
 // cache does not halve it: these are bf16 activations.
 //
 // SIZED AT THE GATHERED OUTPUT, pcp times what this rank contributes, which is the
@@ -1488,31 +1515,29 @@ func (k *Kernel) pcpPrefillGathers(l *price.PlannedLayer,
 // The context is sharded across the DCP group like any cached sequence, but an MLA prefill
 // attends it with the MHA kernel over the WHOLE context, so each rank gathers its shard and
 // the group all-gathers the rest (MLACommonImpl chunked context:
-// vllm/model_executor/layers/attention/mla_attention.py:3090-3104 at v0.31.0). It runs in
+// vllm/model_executor/layers/attention/mla_attention.py:3465-3479@3b3ffc97). It runs in
 // workspace-sized chunks, one all-gather per chunk: the workspace holds
 // min(max(8 x max_model_len, 4 x max_num_seqs x block_size), 65536) rows
-// (determine_chunked_prefill_workspace_size, :2297-2320), and a chunk covers up to that many
-// context tokens (:2060-2080). The gathered rows are the latent width at the model dtype --
-// the cache is dequantized or upconverted into the workspace first (:3060-3089).
+// (determine_chunked_prefill_workspace_size, :2615-2638), and a chunk covers up to that many
+// context tokens (:2368-2388). The gathered rows are the latent width at the model dtype --
+// the cache is dequantized or upconverted into the workspace first (:3425-3464).
 //
-// Chunks are packed across requests: plan_mla_context_chunks (:1922-1990) fills each chunk
+// Chunks are packed across requests: plan_mla_context_chunks (:2228-2296) fills each chunk
 // with consecutive context-reading prefills until the workspace is full, splitting the
 // request that overflows it, and starts a new run at a prefill with no context. So a run
 // of prefills whose contexts sum to S pays ceil(S / chunk) gathers, not one or more per
 // request.
 //
 // The runs are formed in the order the engine lays the batch out, which is not the order a
-// caller lists it. Model Runner V2 -- v0.31.0's runner unless a configuration needs V1
-// (VllmConfig.use_v2_model_runner, vllm/config/vllm.py:701-761), and the only one that runs
-// PCP -- sorts requests by (no drafts, not a decode-sized query, scheduled tokens), a stable
-// sort (sort_batch_req_ids, vllm/v1/worker/gpu/model_runner.py:2398-2410). So prefills run in
+// caller lists it. Model Runner V2 -- the only GPU model runner at 3b3ffc97
+// (Worker._make_model_runner, vllm/v1/worker/gpu_worker.py:606-614@3b3ffc97) -- sorts
+// requests by (no drafts, not a decode-sized query, scheduled tokens), a stable
+// sort (sort_batch_req_ids, vllm/v1/worker/gpu/model_runner.py:2683-2695@3b3ffc97). So prefills run in
 // ascending scheduled-token order, ties in arrival order, and that is the order sorted here.
-// The V1 runner orders differently (every context-reading prefill ahead of every fresh one,
-// vllm/v1/attention/backends/utils.py:936-945), which would join runs this order splits.
 //
 // Two simplifications, both toward more launches than counted here: a split is rounded
 // down to the cache's block alignment, and under DCP each rank's share is padded to the
-// interleave block (:2051-2064), so a chunk can hold slightly less context than the
+// interleave block (mla_attention.py:2359-2372@3b3ffc97), so a chunk can hold slightly less context than the
 // workspace and a run can take one launch more than this counts.
 func (k *Kernel) dcpPrefillContextGathers(l *price.PlannedLayer,
 	prefills []prefillShape) (onNode, crossNode float64) {
@@ -1559,12 +1584,12 @@ type prefillShape struct{ scheduled, computed int }
 // pool: each rank routes its own tokens and then every rank's tokens are gathered before
 // the grouped GEMM, so the experts see dp times one rank's token count.
 //
-// Expert parallelism need not be on: vLLM v0.31.0 shares the MoE across data-parallel
+// Expert parallelism need not be on: vLLM shares the MoE across data-parallel
 // ranks either way -- with it off it shards every expert tensor-parallel over the dp x pcp
 // x tp ranks (flatten_tp_across_dp_and_pcp, vllm/model_executor/layers/fused_moe/
-// config.py:1090-1098, 1186-1200; "MoE layers will be sharded according to the product of
-// the tensor, prefill-context, and data parallel sizes", vllm/config/parallel.py:134-136)
-// and gathers every rank's tokens to it (all2all_utils.py:202-214). So the funnel is dp
+// config.py:1182-1190, 1278-1292@3b3ffc97; "MoE layers will be sharded according to the product of
+// the tensor, prefill-context, and data parallel sizes", vllm/config/parallel.py:259-261@3b3ffc97)
+// and gathers every rank's tokens to it (all2all_utils.py:230-242@3b3ffc97). So the funnel is dp
 // whenever there is an MoE group to gather into.
 //
 // COVERAGE LIMIT: prefill-context ranks are not counted here. A PCP rank's prefill tokens
@@ -1583,11 +1608,11 @@ func (k *Kernel) moeDPFunnel() float64 {
 // hostPerStep returns the host cost of one step.
 //
 // The graph mode that runs decides how many launches a step makes, and it is chosen per
-// batch: under FULL_AND_PIECEWISE -- vLLM v0.31.0's default -- and FULL_DECODE_ONLY a uniform
+// batch: under FULL_AND_PIECEWISE -- vLLM's default -- and FULL_DECODE_ONLY a uniform
 // decode batch replays one full graph, and every other batch runs piecewise or with no graph
 // respectively. Those are each mode's decode and mixed halves (CUDAGraphMode.decode_mode
-// and mixed_mode, vllm/config/compilation.py:62-69), which the default Model Runner V2
-// builds its graph candidates from (vllm/v1/worker/gpu/cudagraph_utils.py:250-330).
+// and mixed_mode, vllm/config/compilation.py:172-179@3b3ffc97), which Model Runner V2
+// builds its graph candidates from (_init_candidates, vllm/v1/worker/gpu/cudagraph_utils.py:281-423@3b3ffc97).
 //
 //	NONE       every kernel launched eagerly, each at the eager launch cost.
 //	PIECEWISE  the graph is split at every attention op, because attention takes a
@@ -1602,7 +1627,7 @@ func (k *Kernel) moeDPFunnel() float64 {
 // millisecond against seven microseconds — which matters at decode, where the whole step
 // is a few milliseconds.
 //
-// The split points are vLLM's `_attention_ops` (vllm/config/compilation.py:764-782): one
+// The split points are vLLM's `_attention_ops` (vllm/config/compilation.py:971-995@3b3ffc97): one
 // per attention or recurrent mixer, and a second on a sparse-MLA layer, whose indexer is
 // its own split op (vllm::sparse_attn_indexer). The segment count is the split points plus
 // one; see price.Plan.PiecewiseSegments.
@@ -1696,10 +1721,10 @@ func (k *Kernel) modeHost(mode graphMode, kernels int) time.Duration {
 	case graphModePiecewise:
 		// A model on vLLM's breakable CUDA graphs is captured whole with eager regions cut
 		// out of it, rather than split at every attention op: piecewise dispatch replays
-		// one piece per region between breaks (BreakableCUDAGraphWrapper, "Scoped to
-		// PIECEWISE dispatch; FULL cudagraphs (below) are unaffected",
-		// vllm/v1/worker/gpu_model_runner.py:5396-5407 at v0.31.0; the default
-		// architectures, vllm/config/vllm.py:79-106). The break regions' own launches are
+		// one piece per region between breaks (BreakableCUDAGraphWrapper built with
+		// runtime_mode=PIECEWISE, so FULL graphs are unaffected,
+		// vllm/v1/worker/gpu/cudagraph_utils.py:615-631@3b3ffc97; the default
+		// architectures, vllm/config/vllm.py:99-182@3b3ffc97). The break regions' own launches are
 		// dispatch, which launchSeconds charges per kernel in every mode.
 		if k.captureBreaks > 0 {
 			return time.Duration(float64(k.replayPerStep) * float64(1+k.captureBreaks))
@@ -1730,8 +1755,8 @@ func (k *Kernel) modeHost(mode graphMode, kernels int) time.Duration {
 // already cites for a single launch.
 //
 // IT IS CHARGED UNDER A FULL REPLAY TOO, and that is not a second charge of the replay. A
-// FULL replay makes no per-kernel CPU launch: vLLM v0.31.0 calls one graph.replay() for the
-// whole step (CudaGraphManager.run_fullgraph, vllm/v1/worker/gpu/cudagraph_utils.py:531-544),
+// FULL replay makes no per-kernel CPU launch: vLLM calls one graph.replay() for the
+// whole step (CudaGraphManager.run_fullgraph, vllm/v1/worker/gpu/cudagraph_utils.py:600-613@3b3ffc97),
 // which replayPerStep prices. What this term carries is the per-node cost the GPU still pays
 // inside a replayed graph, the gap between one node's end and the next's start: the registry
 // defines and would measure it that way ("the gap between kernel end and next kernel start,
@@ -1845,8 +1870,8 @@ func (k *Kernel) PDTransferTime(tokens int, from, to kernel.Placement) time.Dura
 //
 // Decode-context parallelism deliberately does NOT divide the payload. A prefill pool holds
 // the whole cache for a request -- DCP shards the DECODE cache, and vLLM's own wording is
-// "Number of ranks that shard the decode KV cache" (vllm/config/parallel.py:359-362 at
-// v0.31.0) -- so the bytes that cross between pools are the whole request's, whatever the
+// "Number of ranks that shard the decode KV cache" (vllm/config/parallel.py:557-559@3b3ffc97)
+// -- so the bytes that cross between pools are the whole request's, whatever the
 // decode pool's dcp width is.
 //
 // The links mirror the three placements a handoff can have:
@@ -1928,13 +1953,14 @@ func (k *Kernel) PDTransferDemand(tokens int, from, to kernel.Placement) kernel.
 // per-token width, and the caches a graph states as NIXL moves them (cacheTransferBytes) --
 // owned caches only, window rings clipped. It is one rank's: a decode rank pulls its own
 // shard, and for a latent cache, which tensor parallelism does not divide, each decode rank
-// pulls a whole copy ("since cache is duplicated", vllm/distributed/kv_transfer/
-// kv_connector/v1/nixl/tp_mapping.py:88-97 at v0.31.0), so the fabric carries this payload
+// pulls a whole copy ("MLA is always replicated as the hidden dim can't be split",
+// TpKVTopology.replicates_kv_cache, vllm/distributed/kv_transfer/kv_connector/utils.py:885-889@3b3ffc97),
+// so the fabric carries this payload
 // once per decode rank.
 //
 // COVERAGE LIMIT: each pull is priced as one rank's demand at one rank's link rate. That is
 // exact when the pools' tensor-parallel widths match. Where the decode pool is wider, several
-// decode ranks pull from one prefill rank (tp_mapping.py:97), whose link then carries
+// decode ranks pull from one prefill rank (handshake_target_ranks, kv_connector/utils.py:896-941@3b3ffc97), whose link then carries
 // decode_tp / prefill_tp payloads, which a placement that names a node and not a rank
 // cannot express.
 //
@@ -1947,9 +1973,9 @@ func (k *Kernel) pdTransferBytes(tokens int) float64 {
 
 // recurrentTransferBytes is what a P/D handoff moves of a request's recurrent state: the one
 // state block each Mamba group keeps after the exchange clips the rest (clip_ssm_state_blocks,
-// vllm/distributed/kv_transfer/kv_connector/utils.py:89-96), as its conv sub-projection regions
-// and its temporal region, whatever the prompt's length (NixlBaseConnectorWorker._compute_desc_ids,
-// nixl/base_worker.py:220-230). The scratch and checkpoint blocks stay behind.
+// vllm/distributed/kv_transfer/kv_connector/utils.py:94-101@3b3ffc97), as the block's conv and
+// ssm views, whatever the prompt's length (NixlBaseConnectorWorker._compute_desc_ids over the
+// stage's desc_starts, nixl/base_worker.py:183-194, 419-449@3b3ffc97). The scratch and checkpoint blocks stay behind.
 func (k *Kernel) recurrentTransferBytes() float64 {
 	var total float64
 	for _, l := range k.rankMemory().layers {
@@ -2043,7 +2069,7 @@ func (k *Kernel) DecodeContextParallelWidth() int { return max(k.layout.DCP, 1) 
 // splits prefill computation and expands the process world size while leaving the KV cache
 // replicated, where DCP shards the cache without expanding the world size -- it reuses the
 // tensor-parallel ranks when pcp is 1, and spans the PCP axis or the whole TP x PCP block
-// otherwise (vllm/config/parallel.py:359-362 at v0.31.0). A consumer
+// otherwise (vllm/config/parallel.py:557-561@3b3ffc97). A consumer
 // sizing a deployment needs both, and neither can be derived from the other.
 //
 // Interim for the same reason as DecodeContextParallelWidth.
@@ -2053,11 +2079,11 @@ func (k *Kernel) PrefillContextParallelWidth() int { return max(k.layout.PCP, 1)
 // gpu_memory_utilization budget is drawn from: the collective library's communicator
 // reservation and the engine workspace -- NVIDIA's lumped allowance for the CUDA context,
 // cuBLAS and allocator slack (blis-registry nccl_communicator_bytes_<N>rank,
-// engine_workspace_bytes). vLLM v0.31.0 initializes the device and the distributed
+// engine_workspace_bytes). vLLM initializes the device and the distributed
 // environment, NCCL included, and only then takes the snapshot both its requested memory
 // (total x gpu_memory_utilization) and its non-KV figure are measured against
-// (Worker.init_device, vllm/v1/worker/gpu_worker.py:466-493; request_memory,
-// vllm/v1/worker/utils.py:539-557; memory_profiling, vllm/utils/mem_utils.py:300-330). So
+// (Worker.init_device, vllm/v1/worker/gpu_worker.py:467-577@3b3ffc97; request_memory,
+// vllm/v1/worker/utils.py:792-839@3b3ffc97; memory_profiling, vllm/utils/mem_utils.py:245-336@3b3ffc97). So
 // these take their room from the part's memory beyond the budget, not from the KV cache,
 // and FixedBytes leaves them out of its Total. A consumer checking that the deployment
 // starts at all compares gpu_memory_utilization x memory + PreSnapshotBytes with the part.
@@ -2069,8 +2095,9 @@ func (k *Kernel) PrefillContextParallelWidth() int { return max(k.layout.PCP, 1)
 func (k *Kernel) PreSnapshotBytes() int64 { return k.commBytes + k.workspaceBytes }
 
 // CaptureTokens returns the largest step, in tokens, a captured CUDA graph covers: the
-// deployment's max_cudagraph_capture_size or cudagraph_capture_sizes as vLLM v0.31.0 resolves
-// them, or its default where neither is stated (see Provenance). A step of more tokens runs
+// deployment's max_cudagraph_capture_size or cudagraph_capture_sizes as the engine's plan
+// resolves them (Plan.Graphs.Ceiling; vLLM's VllmConfig._set_cudagraph_sizes,
+// vllm/config/vllm.py:2587@3b3ffc97), or its default where neither is stated (see Provenance). A step of more tokens runs
 // with no graph whatever the mode. Zero when the resolved mode captures nothing.
 func (k *Kernel) CaptureTokens() int { return k.captureTokens }
 

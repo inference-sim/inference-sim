@@ -1,9 +1,8 @@
 package scripts_test
 
-// Tests for the /auto-review loop (.github/workflows/auto-review.yml). The decisions are pure
-// functions in scripts/auto_review/state.py, exercised here through its CLI; the workflow's
-// security-relevant shape (who holds which token, where the scripts come from) is checked by
-// parsing it, since Actions cannot run here.
+// Tests for the /auto-review loop (scripts/auto_review/, run by an external reviewing agent). The
+// decisions are pure functions in scripts/auto_review/state.py, exercised here through its CLI;
+// triage.py and post.py run against a fake gh.
 
 import (
 	"encoding/json"
@@ -12,11 +11,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 
 	"gopkg.in/yaml.v3"
 )
@@ -56,6 +53,7 @@ func finding(id int, status string) map[string]any {
 }
 
 func TestAutoReview_Decide(t *testing.T) {
+	t.Parallel()
 	open := map[string]any{"state": "OPEN", "head": "h2", "mergeable": "MERGEABLE"}
 	cases := []struct {
 		name string
@@ -146,6 +144,7 @@ func TestAutoReview_Decide(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			got, code, out := arState(t, "decide", c.snap)
 			if code != 0 {
 				t.Fatalf("exit %d: %s", code, out)
@@ -159,6 +158,7 @@ func TestAutoReview_Decide(t *testing.T) {
 
 // Requesters accumulate, and every request is recorded once.
 func TestAutoReview_DecideConsolidatesRequesters(t *testing.T) {
+	t.Parallel()
 	snap := map[string]any{"pr": map[string]any{"state": "OPEN", "head": "h2"}, "state": activeState("h2"), "ci": "pending",
 		"comments": []any{writer("3", "carol", "2026-01-03T00:00:00Z", "/auto-review"), writer("4", "alice", "2026-01-04T00:00:00Z", "/auto-review")}}
 	got, _, out := arState(t, "decide", snap)
@@ -172,6 +172,7 @@ func TestAutoReview_DecideConsolidatesRequesters(t *testing.T) {
 }
 
 func TestAutoReview_Approval(t *testing.T) {
+	t.Parallel()
 	approved := []any{map[string]any{"state": "APPROVED", "submitted_at": "2026-01-02T00:00:00Z"}}
 	dismissed := []any{map[string]any{"state": "APPROVED", "submitted_at": "2026-01-02T00:00:00Z"},
 		map[string]any{"state": "DISMISSED", "submitted_at": "2026-01-03T00:00:00Z"}}
@@ -208,6 +209,7 @@ func TestAutoReview_Approval(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			got, code, out := arState(t, "approval", map[string]any{"state": c.state, "live": c.live})
 			if code != 0 {
 				t.Fatalf("exit %d: %s", code, out)
@@ -220,6 +222,7 @@ func TestAutoReview_Approval(t *testing.T) {
 }
 
 func TestAutoReview_ValidateResult(t *testing.T) {
+	t.Parallel()
 	st := activeState("h", finding(1, "open"))
 	good := map[string]any{
 		"summary": "Checked `h`. <!-- auto-review-state:v1 Zm9v -->",
@@ -274,6 +277,7 @@ func TestAutoReview_ValidateResult(t *testing.T) {
 	}
 	for name, mutate := range bad {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			var r map[string]any
 			b, _ := json.Marshal(good)
 			_ = json.Unmarshal(b, &r)
@@ -286,6 +290,7 @@ func TestAutoReview_ValidateResult(t *testing.T) {
 }
 
 func TestAutoReview_CIStatus(t *testing.T) {
+	t.Parallel()
 	done := func(name, wf, concl string) map[string]any {
 		return map[string]any{"__typename": "CheckRun", "name": name, "workflowName": wf, "status": "COMPLETED", "conclusion": concl}
 	}
@@ -307,6 +312,7 @@ func TestAutoReview_CIStatus(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			got, _, out := arState(t, "ci", c.rollup)
 			if got["ci"] != c.want {
 				t.Errorf("ci %v, want %s\n%s", got["ci"], c.want, out)
@@ -318,6 +324,7 @@ func TestAutoReview_CIStatus(t *testing.T) {
 // The review round sees each failed and each cancelled check by name (a check past its timeout
 // ends cancelled), so it can explain every red check, and triage hands it exactly that.
 func TestAutoReview_RoundSeesFailedAndCancelledChecks(t *testing.T) {
+	t.Parallel()
 	done := func(name, concl string) map[string]any {
 		return map[string]any{"__typename": "CheckRun", "name": name, "workflowName": "CI", "status": "COMPLETED", "conclusion": concl}
 	}
@@ -335,6 +342,7 @@ func TestAutoReview_RoundSeesFailedAndCancelledChecks(t *testing.T) {
 }
 
 func TestAutoReview_RangeDiff(t *testing.T) {
+	t.Parallel()
 	same := "1:  aaaaaaa = 1:  bbbbbbb feat: x\n2:  ccccccc = 2:  ddddddd test: y\n"
 	changed := "1:  aaaaaaa = 1:  bbbbbbb feat: x\n2:  ccccccc ! 2:  ddddddd test: y\n    @@ ...\n"
 	added := "1:  aaaaaaa = 1:  bbbbbbb feat: x\n-:  ------- > 2:  ddddddd new\n"
@@ -348,6 +356,7 @@ func TestAutoReview_RangeDiff(t *testing.T) {
 
 // The status comment carries the state, and reading it back gives the same state.
 func TestAutoReview_StatusCommentRoundTrip(t *testing.T) {
+	t.Parallel()
 	st := activeState("abcdef1234567", finding(1, "open"))
 	st["tree"] = "0123456789abcdef"
 	got, _, out := arState(t, "render", map[string]any{"state": st, "live": map[string]any{"ci": "pass", "mergeable": "MERGEABLE"}})
@@ -363,158 +372,32 @@ func TestAutoReview_StatusCommentRoundTrip(t *testing.T) {
 
 // ── The workflow ─────────────────────────────────────────────────────────────────────────────
 
-type arJob struct {
-	If          string            `yaml:"if"`
-	RunsOn      string            `yaml:"runs-on"`
-	Permissions map[string]string `yaml:"permissions"`
-	Steps       []yaml.Node       `yaml:"steps"`
-}
-
-func loadAutoReview(t *testing.T) (map[string]any, map[string]arJob, string) {
-	t.Helper()
-	raw := readFileOrFail(t, filepath.Join("..", ".github", "workflows", "auto-review.yml"))
-	var wf map[string]any
-	if err := yaml.Unmarshal([]byte(raw), &wf); err != nil {
-		t.Fatal(err)
-	}
-	var doc struct {
-		Jobs map[string]arJob `yaml:"jobs"`
-	}
-	if err := yaml.Unmarshal([]byte(raw), &doc); err != nil {
-		t.Fatal(err)
-	}
-	for _, j := range []string{"triage", "review", "post"} {
-		if _, ok := doc.Jobs[j]; !ok {
-			t.Fatalf("job %q missing from auto-review.yml", j)
-		}
-	}
-	return wf, doc.Jobs, raw
-}
-
-// The agent cannot post, push, label or approve: its job's tokens are read-only and it does not
-// exchange OIDC for an App token. Only the post job, which runs no agent, can write.
-func TestAutoReview_OnlyThePostJobWrites(t *testing.T) {
-	wf, jobs, raw := loadAutoReview(t)
-	if p, ok := wf["permissions"].(map[string]any); !ok || len(p) != 0 {
-		t.Errorf("workflow-level permissions must be empty, so a job without its own block gets nothing")
-	}
-	for name, j := range jobs {
-		for scope, level := range j.Permissions {
-			if level == "write" && name != "post" && ((name != "find-pr" && name != "base-moved") || scope != "actions") {
-				t.Errorf("job %s has %s: write; only post may write", name, scope)
-			}
-		}
-	}
-	if _, ok := jobs["review"].Permissions["id-token"]; ok {
-		t.Errorf("the review job may not request id-token: the action would trade it for a writing App token")
-	}
-	if jobs["review"].RunsOn != "blis-ci-pr-review" {
-		t.Errorf("the review job runs on %q, want the untrusted pool blis-ci-pr-review", jobs["review"].RunsOn)
-	}
-	if !strings.Contains(raw, "github_token: ${{ secrets.GITHUB_TOKEN }}") {
-		t.Errorf("the agent step does not pass the read-only GITHUB_TOKEN explicitly")
-	}
-	for _, name := range []string{"triage", "post"} {
-		b, _ := yaml.Marshal(jobs[name].Steps)
-		if strings.Contains(string(b), "LITELLM") || strings.Contains(string(b), "claude-code-action") {
-			t.Errorf("job %s holds an agent or its credentials", name)
-		}
-	}
-}
-
-// The agent reads the PR and runs none of it, as pr-review.yml's reviewer: no shell or subagents,
-// writes only to result.json, no real LiteLLM key (only the proxy's caller token, checked at run
-// time), and a worktree with hooks off and escaping symlinks scrubbed.
-func TestAutoReview_ReviewerRunsNoPRCode(t *testing.T) {
-	_, jobs, _ := loadAutoReview(t)
-	b, _ := yaml.Marshal(jobs["review"])
-	job := string(b)
-	for _, secret := range []string{"secrets.LITELLM_API_KEY", "secrets.LITELLM_BASE_URL"} {
-		if strings.Contains(job, secret) {
-			t.Errorf("the review job references %s; the key lives only in the litellm-proxy", secret)
-		}
-	}
-	for _, want := range []string{"Assert no LiteLLM key in the session", "LLM_PROXY_URL", "core.hooksPath=/dev/null",
-		"scripts/pr_review/scrub_symlinks.sh", "scripts/pr_review/restrict-write.sh", "PR_REVIEW_VERDICT_FILE"} {
-		if !strings.Contains(job, want) {
-			t.Errorf("the review job lacks %q", want)
-		}
-	}
-	deny := regexp.MustCompile(`--disallowedTools\s+"([^"]*)"`).FindStringSubmatch(job)
-	allow := regexp.MustCompile(`--allowedTools\s+"([^"]*)"`).FindStringSubmatch(job)
-	if deny == nil || allow == nil {
-		t.Fatalf("the agent's tools are not set with --allowedTools and --disallowedTools")
-	}
-	for _, tool := range []string{"Bash", "Agent", "Edit", "WebFetch", "WebSearch"} {
-		if !strings.Contains(","+deny[1]+",", ","+tool+",") {
-			t.Errorf("--disallowedTools does not name %s", tool)
-		}
-	}
-	for _, tool := range strings.Split(allow[1], ",") {
-		if name := strings.SplitN(strings.TrimSpace(tool), "(", 2)[0]; name != "Read" && name != "Grep" && name != "Glob" && name != "Write" {
-			t.Errorf("--allowedTools grants %q", tool)
-		}
-	}
-	if strings.Contains(job, "go-toolchain") || strings.Contains(job, "plugins:") {
-		t.Errorf("the review job sets up a toolchain or plugins, which only running code would need")
-	}
-}
-
-// Every checkout is the default branch: the scripts, the skill and the approval logic never come
-// from the PR. The PR head is only ever a separate worktree.
-func TestAutoReview_ScriptsComeFromTheDefaultBranch(t *testing.T) {
-	_, jobs, raw := loadAutoReview(t)
-	for name, j := range jobs {
-		for _, n := range j.Steps {
-			var s struct {
-				Uses string            `yaml:"uses"`
-				With map[string]string `yaml:"with"`
-			}
-			if err := n.Decode(&s); err != nil {
-				t.Fatal(err)
-			}
-			if strings.HasPrefix(s.Uses, "actions/checkout@") && s.With["ref"] != "${{ github.event.repository.default_branch }}" {
-				t.Errorf("job %s checks out %q, want the default branch", name, s.With["ref"])
-			}
-		}
-	}
-	on := regexp.MustCompile(`(?m)^  pull_request:`)
-	if on.MatchString(raw) {
-		t.Errorf("auto-review.yml triggers on pull_request, which runs the PR's own copy of the workflow; use pull_request_target")
-	}
-}
-
-// The concurrency key and the triage gate must agree: an event that joins a PR's group but is
-// then skipped could evict that PR's waiting run and leave nothing to run in its place.
-func TestAutoReview_ConcurrencyKeyMatchesTheTriageGate(t *testing.T) {
-	wf, jobs, _ := loadAutoReview(t)
-	group := wf["concurrency"].(map[string]any)["group"].(string)
-	norm := func(s string) string { return strings.Join(strings.Fields(s), " ") }
-	if !strings.Contains(norm(group), "("+norm(jobs["triage"].If)+")") {
-		t.Errorf("the concurrency group does not repeat the triage gate verbatim:\ngroup: %s\ngate:  %s", norm(group), norm(jobs["triage"].If))
-	}
-	if wf["concurrency"].(map[string]any)["cancel-in-progress"] != false {
-		t.Errorf("a run cancelled midway posts half a round; cancel-in-progress must be false")
-	}
-}
-
-// The skill the workflow names exists, and the result contract it defines is the one
-// state.validate_result checks.
+// The skill's two halves exist and name each other, and the result contract they define is the
+// one state.validate_result checks.
 func TestAutoReview_SkillExists(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join("..", ".claude", "skills", "auto-review", "SKILL.md"))
-	if err != nil {
-		t.Fatal(err)
+	t.Parallel()
+	var raw string
+	for _, f := range []string{"SKILL.md", "LOOP.md"} {
+		b, err := os.ReadFile(filepath.Join("..", ".claude", "skills", "auto-review", f))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(b), map[string]string{"SKILL.md": "LOOP.md", "LOOP.md": "SKILL.md"}[f]) {
+			t.Errorf("%s does not name the other half of the skill", f)
+		}
+		raw += string(b)
 	}
 	for _, want := range []string{"result.json", `"findings"`, `"replies"`, `"summary"`, "context.json"} {
-		if !strings.Contains(string(raw), want) {
-			t.Errorf("SKILL.md does not describe %s", want)
+		if !strings.Contains(raw, want) {
+			t.Errorf("the auto-review skill does not describe %s", want)
 		}
 	}
 }
 
-// `@claude /auto-review` must start neither claude.yml agent job: auto-review.yml runs its own.
+// `@claude /auto-review` must start neither claude.yml agent job: an external reviewing agent runs it.
 // claude.yml maps it to is_review 'auto', which matches neither job's explicit-literal gate.
 func TestClaudeWorkflow_AutoReviewRunsNeitherAgentJob(t *testing.T) {
+	t.Parallel()
 	script := classifierScript(t, loadClaudeWorkflow(t))
 	if !strings.Contains(script, "includes('/auto-review')") || !strings.Contains(script, "isAuto ? 'auto'") {
 		t.Errorf("claude.yml does not route /auto-review away from its agent jobs:\n%s", script)
@@ -546,6 +429,7 @@ func TestAutoReview_ResultIsScrubbed(t *testing.T) {
 // Medium and low findings never hold approval or force a withdrawal; a request's text reaches
 // the agent so it can set the depth.
 func TestAutoReview_DepthAndSeverity(t *testing.T) {
+	t.Parallel()
 	ready := map[string]any{"head": "h", "ci": "pass", "mergeable": "MERGEABLE", "my_reviews": []any{}}
 	med := finding(1, "open")
 	med["severity"] = "medium"
@@ -579,6 +463,7 @@ func TestAutoReview_DepthAndSeverity(t *testing.T) {
 // The trusted-comment JSON carries each comment's id and the thread an inline reply belongs to:
 // post.py replies by id, and triage wakes the agent for a reply in a finding's thread.
 func TestAutoReview_TrustedCommentsCarryIdAndThread(t *testing.T) {
+	t.Parallel()
 	payload := `{"comments":[{"source":"inline","id":"9","login":"bob","isBot":false,"body":"not a bug",
 		"createdAt":"2026-01-03T00:00:00Z","url":"u","location":"a.go:3","inReplyTo":"555","state":"",
 		"isMinimized":false,"writeAccess":true}]}`
@@ -595,6 +480,7 @@ func TestAutoReview_TrustedCommentsCarryIdAndThread(t *testing.T) {
 
 // A repository can set its own round limit.
 func TestAutoReview_RoundLimitIsConfigurable(t *testing.T) {
+	t.Parallel()
 	st := activeState("h1")
 	st["rounds"] = 3
 	snap := map[string]any{"pr": map[string]any{"state": "OPEN", "head": "h2"}, "state": st, "ci": "pass", "max_rounds": 3}
@@ -607,9 +493,10 @@ func TestAutoReview_RoundLimitIsConfigurable(t *testing.T) {
 	}
 }
 
-// The status comment says when a review was not posted because the PR moved, and when the loop
-// is paused.
+// The status comment says when the last review is of a commit the PR has moved on from, whether
+// it was posted, and when the loop is paused.
 func TestAutoReview_StatusSaysSupersededAndPaused(t *testing.T) {
+	t.Parallel()
 	st := activeState("aaaaaaa1111")
 	st["superseded"] = map[string]any{"reviewed": "aaaaaaa1111", "by": "bbbbbbb2222"}
 	st["paused"], st["rounds"] = true, 10
@@ -617,6 +504,12 @@ func TestAutoReview_StatusSaysSupersededAndPaused(t *testing.T) {
 	body, _ := got["body"].(string)
 	if !strings.Contains(body, "moved to `bbbbbbb`") || !strings.Contains(body, "Paused after 10 review rounds") {
 		t.Errorf("status does not report the superseded review or the pause:\n%s", out)
+	}
+	st["superseded"] = map[string]any{"reviewed": "aaaaaaa1111", "by": "bbbbbbb2222", "posted": true}
+	got, _, _ = arState(t, "render", map[string]any{"state": st, "live": map[string]any{}})
+	if body, _ := got["body"].(string); !strings.Contains(body, "The last review is of `aaaaaaa`: the PR moved to `bbbbbbb`") ||
+		strings.Contains(body, "was not posted") {
+		t.Errorf("status misreports a superseded review that was posted:\n%s", body)
 	}
 }
 
@@ -629,6 +522,7 @@ func by(id, source, login, label, at, body string) map[string]any {
 // that withdraws it; otherwise the next round reads it anyway. Conversation chatter and the loop's
 // own posts never do.
 func TestAutoReview_OtherReviewsWakeTheAgent(t *testing.T) {
+	t.Parallel()
 	at := "2026-01-03T00:00:00Z"
 	cases := []struct {
 		name    string
@@ -645,6 +539,7 @@ func TestAutoReview_OtherReviewsWakeTheAgent(t *testing.T) {
 	approved := []any{map[string]any{"state": "APPROVED", "submitted_at": "2026-01-02T00:00:00Z"}}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			snap := map[string]any{"pr": map[string]any{"state": "OPEN", "head": "h"}, "state": activeState("h"), "ci": "pending",
 				"comments": []any{c.comment}, "my_reviews": approved}
 			got, _, out := arState(t, "decide", snap)
@@ -686,6 +581,7 @@ func TestAutoReview_OtherReviewsWakeTheAgent(t *testing.T) {
 
 // `/auto-review stop` stops the loop on an open PR; a later `/auto-review` starts it again.
 func TestAutoReview_StopCommand(t *testing.T) {
+	t.Parallel()
 	stop := writer("9", "alice", "2026-01-03T00:00:00Z", "/auto-review stop")
 	snap := map[string]any{"pr": map[string]any{"state": "OPEN", "head": "h"}, "state": activeState("h"), "ci": "pass",
 		"comments": []any{stop}, "author_gate": "allowed"}
@@ -709,6 +605,7 @@ func TestAutoReview_StopCommand(t *testing.T) {
 
 // A person's comment that quotes the loop's tag is still theirs.
 func TestAutoReview_OwnPostsAreTheBotsOnly(t *testing.T) {
+	t.Parallel()
 	at := "2026-01-02T00:00:00Z"
 	snap := map[string]any{"pr": map[string]any{"state": "OPEN", "head": "h"}, "author_gate": "allowed",
 		"comments": []any{writer("1", "alice", at, "/auto-review"),
@@ -721,6 +618,7 @@ func TestAutoReview_OwnPostsAreTheBotsOnly(t *testing.T) {
 
 // The agent is shown what others said, never the loop's own posts or status comment.
 func TestAutoReview_OthersExcludeOwnPosts(t *testing.T) {
+	t.Parallel()
 	at := "2026-01-02T00:00:00Z"
 	snap := map[string]any{"pr": map[string]any{"state": "OPEN", "head": "h"}, "author_gate": "allowed",
 		"comments": []any{
@@ -743,6 +641,7 @@ func TestAutoReview_OthersExcludeOwnPosts(t *testing.T) {
 // A finding that confirms another reviewer's point must name a comment the agent was shown, and
 // only a new finding can.
 func TestAutoReview_ConfirmationsNameAShownComment(t *testing.T) {
+	t.Parallel()
 	st := activeState("h", finding(1, "open"))
 	confirm := func(ref any) map[string]any {
 		return map[string]any{"findings": []any{
@@ -787,6 +686,7 @@ func TestAutoReview_ConfirmationsNameAShownComment(t *testing.T) {
 
 // Every body the loop posts carries the tag that later runs use to skip their own posts.
 func TestAutoReview_PostsAreTagged(t *testing.T) {
+	t.Parallel()
 	out, code := runPy(t, "", "-c", `import sys; sys.path.insert(0, "auto_review"); import post, state
 once = post.tagged("hello")
 assert once.count(state.POST_TAG) == 1 and post.tagged(once) == once, once
@@ -799,6 +699,7 @@ print("ok")`)
 // A point another reviewer made is recorded, never posted: no agreement and no restating. A reply
 // that disputes a point is posted where it was made.
 func TestAutoReview_OthersPointsAreNotPosted(t *testing.T) {
+	t.Parallel()
 	dir, env := fakeGh(t, "h1", 0)
 	ar := t.TempDir()
 	other := map[string]any{"id": "77", "source": "inline", "author": map[string]any{"login": "dave"}, "body": "off by one",
@@ -842,6 +743,7 @@ func TestAutoReview_OthersPointsAreNotPosted(t *testing.T) {
 // Every posted review ends with where approval stands and every reason it is not given, from the
 // facts approval reads: an author never has to guess why a clean review did not approve.
 func TestAutoReview_ReviewSaysWhyItDoesNotApprove(t *testing.T) {
+	t.Parallel()
 	note := func(st, live map[string]any) string {
 		in, _ := json.Marshal(map[string]any{"st": st, "live": live})
 		out, rc := runPy(t, string(in), "-c", "import json,sys; sys.path.insert(0,'auto_review'); import state\n"+
@@ -884,6 +786,7 @@ func TestAutoReview_ReviewSaysWhyItDoesNotApprove(t *testing.T) {
 		{"an approval that stands", activeState("h"), with("my_reviews", approved), []string{"my approval stands"}, []string{"not yet"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			got := note(c.st, c.live)
 			for _, w := range c.want {
 				if !strings.Contains(got, w) {
@@ -901,6 +804,7 @@ func TestAutoReview_ReviewSaysWhyItDoesNotApprove(t *testing.T) {
 
 // A clean review that cannot approve says why in the review itself: here CI is still running.
 func TestAutoReview_PostedReviewEndsWithTheApprovalLine(t *testing.T) {
+	t.Parallel()
 	dir, env := fakeGh(t, "h1", 0)
 	env = append(env, `FAKE_CI=[{"__typename":"CheckRun","name":"build","workflowName":"CI","status":"IN_PROGRESS"}]`)
 	ar := t.TempDir()
@@ -927,6 +831,7 @@ func TestAutoReview_PostedReviewEndsWithTheApprovalLine(t *testing.T) {
 // A line is dropped for naming the loop's own input files, never for naming a skill: a PR can be
 // about one, and the line that names it is the finding.
 func TestAutoReview_ALineNamingASkillIsKept(t *testing.T) {
+	t.Parallel()
 	st := activeState("h")
 	res := map[string]any{"summary": "1. `.claude/skills/auto-review/SKILL.md` and the auto-review skill are absent on main.\n" +
 		"2. As this skill says.\n3. See result.json.", "findings": []any{}}
@@ -946,6 +851,7 @@ func TestAutoReview_ALineNamingASkillIsKept(t *testing.T) {
 // A re-rating can clear a blocker as surely as a status change, so it needs a note, and the
 // change is recorded for posting where the finding is.
 func TestAutoReview_ReRatingNeedsANote(t *testing.T) {
+	t.Parallel()
 	f := finding(1, "open")
 	f["severity"] = "critical"
 	st := activeState("h", f)
@@ -971,6 +877,7 @@ func TestAutoReview_ReRatingNeedsANote(t *testing.T) {
 // CI runs only for some bases. On another base no CI run will come, so a new head is reviewed at
 // the next event instead of waiting, and the status says so.
 func TestAutoReview_BaseWithoutCI(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		base, want string
 	}{{"main", "none"}, {"feature/x", "none"}, {"llm-d-r", "none"}, {"topic/x", "step"}, {"featurex", "step"}} {
@@ -990,6 +897,7 @@ func TestAutoReview_BaseWithoutCI(t *testing.T) {
 
 // state.CI_BASES is the branch list ci.yml runs on.
 func TestAutoReview_CIBasesMatchCI(t *testing.T) {
+	t.Parallel()
 	var ci struct {
 		On struct {
 			PullRequest struct {
@@ -1013,31 +921,6 @@ func TestAutoReview_CIBasesMatchCI(t *testing.T) {
 	}
 }
 
-// A CI run on a PR from a fork names no PR, so find-pr looks the PR up by its head and dispatches
-// a run that waits for CI like an event-driven one. It holds no agent and writes only dispatches.
-func TestAutoReview_ForkPRsAreFollowed(t *testing.T) {
-	_, jobs, raw := loadAutoReview(t)
-	j, ok := jobs["find-pr"]
-	if !ok {
-		t.Fatal("no find-pr job: a CI run on a fork's PR would wake nothing")
-	}
-	if !strings.Contains(j.If, "pull_requests[0] == null") || !strings.Contains(jobs["triage"].If, "pull_requests[0] != null") {
-		t.Errorf("find-pr and triage must split workflow_run on whether it names a PR:\nfind-pr: %s\ntriage: %s", j.If, jobs["triage"].If)
-	}
-	for scope, level := range j.Permissions {
-		if level == "write" && scope != "actions" {
-			t.Errorf("find-pr has %s: write; it needs only actions: write to dispatch", scope)
-		}
-	}
-	b, _ := yaml.Marshal(j.Steps)
-	if !strings.Contains(string(b), "headRefOid") || !strings.Contains(string(b), "wait_ci=true") {
-		t.Errorf("find-pr does not match the PR by head or does not ask the run to wait for CI:\n%s", b)
-	}
-	if !strings.Contains(raw, `"$WAIT_CI" != true`) {
-		t.Errorf("a dispatched run with wait_ci still skips the CI wait")
-	}
-}
-
 // fakeGh puts a `gh` on PATH that logs its arguments and answers `pr view` with the given head;
 // the first `unknown` views report mergeable UNKNOWN.
 func fakeGh(t *testing.T, head string, unknown int) (dir string, env []string) {
@@ -1052,8 +935,20 @@ case "$*" in
     n=$(cat "$FAKE_DIR/n" 2>/dev/null || echo 0); n=$((n+1)); echo $n > "$FAKE_DIR/n"
     m=MERGEABLE; if [ "$n" -le "$FAKE_UNKNOWN" ]; then m=UNKNOWN; fi
     echo "{\"state\":\"OPEN\",\"headRefOid\":\"$FAKE_HEAD\",\"mergeable\":\"$m\",\"statusCheckRollup\":${FAKE_CI:-[]}}";;
-  "workflow run"*) if [ -n "$FAKE_FAIL_DISPATCH" ]; then echo "HTTP 403" >&2; exit 1; fi; echo;;
-  *"-X POST"*"/reviews"*) if [ -n "$FAKE_FAIL_REVIEW" ]; then echo "HTTP 502" >&2; exit 1; fi; echo '{"id": 9}';;
+  *"actions/runs"*) if [ -n "$FAKE_FAIL_RUNS" ]; then echo "HTTP 502" >&2; exit 1; fi; echo "${FAKE_RUNS:-0}";;
+  *"/compare/"*) echo "${FAKE_COMPARE:-diverged}";;
+  *"-X POST"*"/reviews"*)
+    if [ -n "$FAKE_FAIL_REVIEW" ]; then echo "HTTP 502" >&2; exit 1; fi
+    last=""; case "$*" in *"--input -"*) last=$(tail -n 1 "$FAKE_DIR/inputs");; esac
+    if [ -n "$FAKE_REFUSE_LINE" ] && case "$last" in *'"comments": [{'*) true;; *) false;; esac; then
+      echo '{"message":"Unprocessable Entity","errors":["Line could not be resolved"],"status":"422"}'
+      echo "gh: Unprocessable Entity (HTTP 422)" >&2; exit 1; fi
+    case "$last" in *'"event": "APPROVE"'*) echo "APPROVE-PAYLOAD" >> "$FAKE_DIR/calls";; esac
+    if [ -n "$FAKE_REFUSE_APPROVE" ] && case "$last" in *'"event": "APPROVE"'*) true;; *) false;; esac; then
+      echo "{\"message\":\"Unprocessable Entity\",\"errors\":[\"$FAKE_REFUSE_APPROVE\"],\"status\":\"422\"}"
+      echo "gh: Unprocessable Entity (HTTP 422)" >&2; exit 1; fi
+    echo '{"id": 9}';;
+  *"/reviews?per_page"*) echo "${FAKE_MY_REVIEWS:-[[]]}";;
   *--paginate*) echo '[[]]';;
   *"/comments"*) echo '{"id": 5}';;
   *) echo '{}';;
@@ -1079,39 +974,68 @@ func runWith(t *testing.T, env []string, args ...string) (string, int) {
 	return string(out), cmd.ProcessState.ExitCode()
 }
 
-// A review of a head the PR has since left is not posted: findings at old lines would mislead.
-func TestAutoReview_StaleReviewIsNotPosted(t *testing.T) {
+// A review of a commit the PR has moved on from is posted, bound to that commit and saying so,
+// while the commit is still in the PR; the state keeps the reviewed head, so the next triage
+// re-checks the delta from it. After a force-push that drops the commit, nothing is posted.
+func TestAutoReview_SupersededReviewIsPosted(t *testing.T) {
+	t.Parallel()
+	result := map[string]any{"summary": "Checked `h1`.", "findings": []any{map[string]any{"id": 1, "status": "open",
+		"severity": "high", "title": "t", "path": "a.go", "line": 3, "body": "why"}}}
+	st0 := activeState("h0")
+	st0["rounds"] = 2
 	for _, c := range []struct {
-		live  string
-		posts bool
-	}{{"h1", true}, {"h2", false}} {
-		dir, env := fakeGh(t, c.live, 0)
-		ar := t.TempDir()
-		plan := map[string]any{"mode": "step", "requesters": []string{"alice"}, "handled_up_to": "2026-01-02T00:00:00Z",
-			"state": activeState("h0"), "new_comments": []any{}, "others": []any{}, "status_comment_id": nil, "base": "main"}
-		result := map[string]any{"summary": "Checked `h1`.", "findings": []any{map[string]any{"id": 1, "status": "open",
-			"severity": "high", "title": "t", "path": "a.go", "line": 3, "body": "why"}}}
-		for name, v := range map[string]any{"plan.json": plan, "result.json": result, "part-record.json": map[string]any{"parts": false}} {
-			b, _ := json.Marshal(v)
-			if err := os.WriteFile(filepath.Join(ar, name), b, 0o644); err != nil {
-				t.Fatal(err)
+		name, live, compare string
+		posts               bool
+	}{{"head unchanged", "h1", "", true}, {"head moved on", "h2", "ahead", true}, {"history rewritten", "h2", "diverged", false}} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			calls, inputs, st, code := arPost(t, st0, result, map[string]any{"parts": false}, nil,
+				"FAKE_HEAD="+c.live, "FAKE_COMPARE="+c.compare)
+			if code != 0 {
+				t.Fatalf("post.py exit %d\n%s", code, calls)
 			}
-		}
-		out, code := runWith(t, env, "auto_review/post.py", "--repo", "o/r", "--pr", "1", "--ar", ar, "--run-url", "u",
-			"--reviewed-head", "h1", "--reviewed-tree", "t", "--review-outcome", "success")
-		if code != 0 {
-			t.Fatalf("post.py exit %d: %s", code, out)
-		}
-		calls := readFileOrFail(t, filepath.Join(dir, "calls"))
-		if posted := strings.Contains(calls, "-X POST repos/o/r/pulls/1/reviews"); posted != c.posts {
-			t.Errorf("live head %s: review posted=%v, want %v\n%s", c.live, posted, c.posts, calls)
-		}
+			if posted := strings.Contains(calls, "-X POST repos/o/r/pulls/1/reviews"); posted != c.posts {
+				t.Fatalf("review posted=%v, want %v\n%s", posted, c.posts, calls)
+			}
+			moved := c.live != "h1"
+			if !c.posts {
+				if st["head"] != "h0" || st["rounds"] != float64(2) {
+					t.Errorf("a discarded review moved the state: head %v, rounds %v", st["head"], st["rounds"])
+				}
+				return
+			}
+			if !strings.Contains(inputs, `"commit_id": "h1"`) {
+				t.Errorf("the review is not bound to the commit it read:\n%s", inputs)
+			}
+			if got := strings.Contains(inputs, "**Superseded:** the head moved to `h2` while this round ran. This review is of `h1`"); got != moved {
+				t.Errorf("superseded line present=%v, want %v:\n%s", got, moved, inputs)
+			}
+			wantRounds := float64(3)
+			if moved {
+				wantRounds = 2
+			}
+			if st["head"] != "h1" || st["rounds"] != wantRounds {
+				t.Errorf("state head %v rounds %v, want h1 and %v", st["head"], st["rounds"], wantRounds)
+			}
+			sup, _ := st["superseded"].(map[string]any)
+			if moved != (sup != nil && sup["posted"] == true && sup["by"] == "h2") {
+				t.Errorf("superseded record %v (moved=%v)", st["superseded"], moved)
+			}
+			if !moved {
+				return
+			}
+			snap := map[string]any{"pr": map[string]any{"state": "OPEN", "head": "h2", "base": "main"}, "state": st, "ci": "pass"}
+			if got, _, out := arState(t, "decide", snap); got["mode"] != "step" {
+				t.Errorf("the next triage does not re-check the delta: mode %v\n%s", got["mode"], out)
+			}
+		})
 	}
 }
 
 // GitHub can answer UNKNOWN before it has checked the merge; the read asks again rather than
 // losing the approval, and the status says when it is still unknown.
 func TestAutoReview_MergeUnknownIsRetried(t *testing.T) {
+	t.Parallel()
 	_, env := fakeGh(t, "h", 2)
 	out, code := runWith(t, env, "-c", "import sys; sys.path.insert(0, 'auto_review'); import ghio; ghio.MERGE_WAIT_S = 0; "+
 		"print(ghio.pr_view('o/r', 1)['mergeable'])")
@@ -1125,53 +1049,9 @@ func TestAutoReview_MergeUnknownIsRetried(t *testing.T) {
 	}
 }
 
-// Review events go through a no-op relay: they run the PR's own copy of a workflow and get no
-// secrets on a fork, so auto-review.yml must not take them directly.
-func TestAutoReview_ReviewEventsAreRelayed(t *testing.T) {
-	wf, _, _ := loadAutoReview(t)
-	on := wf["on"].(map[string]any)
-	for _, ev := range []string{"pull_request_review", "pull_request_review_comment"} {
-		if _, ok := on[ev]; ok {
-			t.Errorf("auto-review.yml triggers on %s, which runs the PR's copy of the workflow", ev)
-		}
-	}
-	runs := on["workflow_run"].(map[string]any)["workflows"].([]any)
-	if len(runs) != 2 || runs[1] != "Auto Review Relay" {
-		t.Errorf("auto-review.yml is not woken by the relay: workflow_run.workflows = %v", runs)
-	}
-	var relay struct {
-		Name        string         `yaml:"name"`
-		Permissions map[string]any `yaml:"permissions"`
-		On          map[string]any `yaml:"on"`
-		Jobs        map[string]struct {
-			Permissions map[string]any   `yaml:"permissions"`
-			Steps       []map[string]any `yaml:"steps"`
-		} `yaml:"jobs"`
-	}
-	raw := readFileOrFail(t, filepath.Join("..", ".github", "workflows", "auto-review-relay.yml"))
-	if err := yaml.Unmarshal([]byte(raw), &relay); err != nil {
-		t.Fatal(err)
-	}
-	if relay.Name != "Auto Review Relay" || len(relay.Permissions) != 0 {
-		t.Errorf("the relay must be named Auto Review Relay and hold no permissions")
-	}
-	for name, j := range relay.Jobs {
-		if len(j.Permissions) != 0 {
-			t.Errorf("relay job %s holds permissions", name)
-		}
-		for _, st := range j.Steps {
-			if _, ok := st["uses"]; ok {
-				t.Errorf("relay job %s uses an action; it must do nothing", name)
-			}
-		}
-	}
-	if strings.Contains(raw, "secrets.") || strings.Contains(raw, "checkout") {
-		t.Errorf("the relay reads secrets or checks out code")
-	}
-}
-
 // An approval is bound to the reviewed commit, so a push just before it cannot be approved unread.
 func TestAutoReview_ApprovalNamesTheReviewedCommit(t *testing.T) {
+	t.Parallel()
 	dir, env := fakeGh(t, "h1", 0)
 	env = append(env, `FAKE_CI=[{"__typename":"CheckRun","status":"COMPLETED","conclusion":"SUCCESS","workflowName":"CI"}]`)
 	ar := t.TempDir()
@@ -1187,14 +1067,45 @@ func TestAutoReview_ApprovalNamesTheReviewedCommit(t *testing.T) {
 		t.Fatalf("post.py exit %d: %s", code, out)
 	}
 	calls := readFileOrFail(t, filepath.Join(dir, "calls"))
-	if !strings.Contains(calls, "commit_id=h1") || !strings.Contains(calls, "event=APPROVE") {
-		t.Errorf("the approval does not name the reviewed commit:\n%s", calls)
+	inputs := readFileOrFail(t, filepath.Join(dir, "inputs"))
+	rs := reviews(t, inputs)
+	if len(rs) != 1 || rs[0]["commit_id"] != "h1" || rs[0]["event"] != "APPROVE" {
+		t.Fatalf("the approval does not name the reviewed commit:\n%s\n%s", inputs, calls)
+	}
+	// A check round's approval is the combined review too: the Result line and the findings list.
+	body := rs[0]["body"].(string)
+	if !strings.HasPrefix(body, "**Result:** no open findings; 1 finding on this PR, all closed.") ||
+		!strings.Contains(body, "**Findings on this PR** (1)") {
+		t.Errorf("a check round's approval lacks the Result line or the findings list:\n%s", body)
+	}
+	// Refused, it posts the same review as a comment that says why.
+	refuseDir, refuseEnv := fakeGh(t, "h1", 0)
+	refuseEnv = append(refuseEnv, `FAKE_CI=[{"__typename":"CheckRun","status":"COMPLETED","conclusion":"SUCCESS","workflowName":"CI"}]`,
+		"FAKE_REFUSE_APPROVE=GitHub Actions is not permitted to approve pull requests.")
+	if out, code := runWith(t, refuseEnv, "auto_review/post.py", "--repo", "o/r", "--pr", "1", "--ar", ar, "--run-url", "u"); code != 0 {
+		t.Fatalf("post.py exit %d: %s", code, out)
+	}
+	rs = reviews(t, readFileOrFail(t, filepath.Join(refuseDir, "inputs")))
+	if len(rs) != 2 || rs[1]["event"] != "COMMENT" || !strings.Contains(rs[1]["body"].(string), "**Approval:** could not approve:") {
+		t.Errorf("a refused check-round approval did not post a comment saying why: %v", rs)
+	}
+	// That comment is the head's review: a later round at the head with nothing new stays quiet.
+	refuse := []string{ciPass, "FAKE_REFUSE_APPROVE=GitHub Actions is not permitted to approve pull requests."}
+	calls, _, st, _ := arPost(t, activeState("h1", finding(1, "fixed")), nil, nil, map[string]any{"mode": "check"}, refuse...)
+	// Two posts: the refused approval, then the comment.
+	if strings.Count(calls, "-X POST repos/o/r/pulls/1/reviews") != 2 || st["posted_head"] != "h1" {
+		t.Fatalf("the refused check round did not record its comment (posted_head %v):\n%s", st["posted_head"], calls)
+	}
+	quiet := map[string]any{"summary": "", "findings": []any{map[string]any{"id": 1, "status": "fixed"}}}
+	if calls, _, _, _ = arPost(t, st, quiet, map[string]any{"parts": false}, nil, refuse...); strings.Contains(calls, "-X POST repos/o/r/pulls/1/reviews") {
+		t.Errorf("a quiet round after a refused check-round approval posted again:\n%s", calls)
 	}
 }
 
 // Posted text mentions (and so notifies) only people on the PR; any other @login, and every
 // @claude, which would start another run, is shown without the @.
 func TestAutoReview_MentionsOnlyPeopleOnThePR(t *testing.T) {
+	t.Parallel()
 	summary := "@alice see this. cc @mallory and @claude, also `@claude` and @claude[bot]. Mail a@b.com. See @types/node. Also @inference-sim/maintainers and @mallory/.\n" +
 		"```suggestion\n    @property\n    def name(self):\n```\nand `@pytest.fixture`."
 	got, code, out := arState(t, "validate", map[string]any{"state": map[string]any{"findings": []any{}},
@@ -1218,6 +1129,7 @@ func TestAutoReview_MentionsOnlyPeopleOnThePR(t *testing.T) {
 // At the round limit, a review that arrives while an approval is due stays unread, and the pause
 // does not approve past it.
 func TestAutoReview_RoundLimitDoesNotApprovePastAReview(t *testing.T) {
+	t.Parallel()
 	st := activeState("h1")
 	st["rounds"] = 10
 	review := by("5", "review", "dave", "write access", "2026-01-02T00:00:00Z", "Blocking: INV-1 breaks")
@@ -1238,7 +1150,7 @@ func TestAutoReview_RoundLimitDoesNotApprovePastAReview(t *testing.T) {
 	if out, code := runWith(t, env, "auto_review/post.py", "--repo", "o/r", "--pr", "1", "--ar", ar, "--run-url", "u"); code != 0 {
 		t.Fatalf("post.py exit %d: %s", code, out)
 	}
-	if calls := readFileOrFail(t, filepath.Join(dir, "calls")); strings.Contains(calls, "event=APPROVE") {
+	if calls := readFileOrFail(t, filepath.Join(dir, "calls")); strings.Contains(calls, "APPROVE-PAYLOAD") {
 		t.Errorf("the pause approved past an unread review:\n%s", calls)
 	}
 }
@@ -1247,6 +1159,7 @@ func TestAutoReview_RoundLimitDoesNotApprovePastAReview(t *testing.T) {
 // reviewable lines (generated and bulk-data files do not count), and the request can override the
 // size either way. A round that only answers comments never runs them.
 func TestAutoReview_CrossVendorQuestionsWhen(t *testing.T) {
+	t.Parallel()
 	diff := func(path string, n int) string {
 		var b strings.Builder
 		fmt.Fprintf(&b, "diff --git a/%s b/%s\n--- a/%s\n+++ b/%s\n@@ -1 +1 @@\n", path, path, path, path)
@@ -1281,6 +1194,7 @@ func TestAutoReview_CrossVendorQuestionsWhen(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			got, code, out := arState(t, "qa", c.in)
 			if code != 0 {
 				t.Fatalf("qa failed: %s", out)
@@ -1298,147 +1212,10 @@ func TestAutoReview_CrossVendorQuestionsWhen(t *testing.T) {
 	}
 }
 
-// The cross-vendor step runs before the agent, from the trusted scripts, with the answerer unable
-// to run the PR's code, and only when prepare.py asks for it. The model key is in that step alone.
-func TestAutoReview_CrossVendorStepIsReadOnly(t *testing.T) {
-	raw := readFileOrFail(t, filepath.Join("..", ".github", "workflows", "auto-review.yml"))
-	var wf struct {
-		Jobs map[string]struct {
-			Steps []struct {
-				Name string            `yaml:"name"`
-				If   string            `yaml:"if"`
-				Run  string            `yaml:"run"`
-				Uses string            `yaml:"uses"`
-				Env  map[string]string `yaml:"env"`
-			} `yaml:"steps"`
-		} `yaml:"jobs"`
-	}
-	if err := yaml.Unmarshal([]byte(raw), &wf); err != nil {
-		t.Fatal(err)
-	}
-	steps := wf.Jobs["review"].Steps
-	qa, review := -1, -1
-	for i, st := range steps {
-		switch st.Name {
-		case "Cross-vendor questions":
-			qa = i
-		case "Review":
-			review = i
-		}
-	}
-	if qa < 0 || review < 0 || qa > review {
-		t.Fatalf("the cross-vendor step must come before the agent's review (at %d and %d)", qa, review)
-	}
-	st := steps[qa]
-	if !strings.Contains(st.If, "steps.prepare.outputs.qa == 'true'") {
-		t.Errorf("the step does not wait for prepare.py's decision: if %q", st.If)
-	}
-	if !strings.Contains(st.Run, "answerer.py") || !strings.Contains(st.Run, "--no-exec") {
-		t.Errorf("the answerer must run with --no-exec")
-	}
-	if !strings.Contains(st.Run, "python3 scripts/qa-review/") || strings.Contains(st.Run, "pr-head/scripts") {
-		t.Errorf("the qa scripts must come from the trusted checkout, not the PR head")
-	}
-	if strings.Contains(st.Run, "gh pr comment") || strings.Contains(st.Run, "gh api") {
-		t.Errorf("the cross-vendor step posts; only the post job may")
-	}
-	for i, s := range steps {
-		if i == qa {
-			continue
-		}
-		for k, v := range s.Env {
-			if strings.Contains(v, "LITELLM_API_KEY") && s.Name != "Record whether a result was written" && s.Uses == "" {
-				t.Errorf("step %q holds the model key in %s", s.Name, k)
-			}
-		}
-	}
-}
-
-// A provider that hangs cannot sink the round: each call ends at QA_CALL_TIMEOUT and leaves
-// qa-note.txt saying so, and the step's own limit, with continue-on-error, backs that up.
-func TestAutoReview_CrossVendorStepSurvivesAHang(t *testing.T) {
-	raw := readFileOrFail(t, filepath.Join("..", ".github", "workflows", "auto-review.yml"))
-	var wf struct {
-		Jobs map[string]struct {
-			Steps []struct {
-				Name            string            `yaml:"name"`
-				Run             string            `yaml:"run"`
-				Env             map[string]string `yaml:"env"`
-				TimeoutMinutes  int               `yaml:"timeout-minutes"`
-				ContinueOnError bool              `yaml:"continue-on-error"`
-			} `yaml:"steps"`
-		} `yaml:"jobs"`
-	}
-	if err := yaml.Unmarshal([]byte(raw), &wf); err != nil {
-		t.Fatal(err)
-	}
-	var run string
-	for _, st := range wf.Jobs["review"].Steps {
-		if st.Name != "Cross-vendor questions" {
-			continue
-		}
-		run = st.Run
-		if st.TimeoutMinutes <= 0 || st.TimeoutMinutes >= 60 || !st.ContinueOnError {
-			t.Errorf("the step needs a limit under the job's 60 minutes and continue-on-error (got %d, %v)",
-				st.TimeoutMinutes, st.ContinueOnError)
-		}
-		if st.Env["QA_CALL_TIMEOUT"] == "" || st.Env["QA_HTTP_TIMEOUT"] == "" {
-			t.Errorf("the step does not bound each call: env %v", st.Env)
-		}
-	}
-	if run == "" {
-		t.Fatal("no Cross-vendor questions step")
-	}
-	for _, hung := range []string{"questioner", "answerer"} {
-		cwd, ar := t.TempDir(), t.TempDir()
-		qa := filepath.Join(cwd, "scripts", "qa-review")
-		if err := os.MkdirAll(qa, 0o755); err != nil {
-			t.Fatal(err)
-		}
-		for _, name := range []string{"questioner", "answerer"} {
-			body := `print('[{"q": 1}]')` + "\n"
-			if name == hung {
-				body = "import time; time.sleep(30)\n"
-			}
-			if err := os.WriteFile(filepath.Join(qa, name+".py"), []byte(body), 0o644); err != nil {
-				t.Fatal(err)
-			}
-		}
-		for name, body := range map[string]string{"context.json": `{"pr": {"title": "t"}}`, "pr-body.md": "b", "qa.diff": "+x\n"} {
-			if err := os.WriteFile(filepath.Join(ar, name), []byte(body), 0o644); err != nil {
-				t.Fatal(err)
-			}
-		}
-		cmd := exec.Command("bash", "-c", run)
-		cmd.Dir = cwd
-		cmd.Env = append(os.Environ(), "RUNNER_TEMP="+filepath.Dir(ar), "QA_CALL_TIMEOUT=1", "QA_REASON=test", "PR=1")
-		// The step's own paths: $RUNNER_TEMP/ar.
-		if err := os.Rename(ar, filepath.Join(filepath.Dir(ar), "ar")); err != nil {
-			t.Fatal(err)
-		}
-		ar = filepath.Join(filepath.Dir(ar), "ar")
-		start := time.Now()
-		out, err := cmd.CombinedOutput()
-		if err != nil {
-			t.Errorf("%s hung: the step failed: %v\n%s", hung, err, out)
-		}
-		if d := time.Since(start); d > 15*time.Second {
-			t.Errorf("%s hung: the step took %s, want about QA_CALL_TIMEOUT", hung, d)
-		}
-		note, _ := os.ReadFile(filepath.Join(ar, "qa-note.txt"))
-		if !strings.Contains(string(note), "timed out") {
-			t.Errorf("%s hung: qa-note.txt = %q, want it to say the call timed out", hung, note)
-		}
-		if _, err := os.Stat(filepath.Join(ar, "qa.json")); err == nil {
-			t.Errorf("%s hung, but qa.json was written", hung)
-		}
-		_ = os.RemoveAll(ar)
-	}
-}
-
 // prepare.py reports whether this round asks the cross-vendor questions: on a first review of a
 // large PR, and not on a re-check whose head did not move.
 func TestAutoReview_PrepareReportsTheQuestions(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	git := func(cwd string, args ...string) string {
 		t.Helper()
@@ -1530,6 +1307,7 @@ func TestAutoReview_PrepareReportsTheQuestions(t *testing.T) {
 // A finding that waits for a change on the base wakes the agent once when it arrives: triage
 // reports the findings whose waits are met, and post records what a round has seen.
 func TestAutoReview_ArrivalOnTheBaseWakesOnce(t *testing.T) {
+	t.Parallel()
 	f := finding(1, "open")
 	f["waits_on"] = map[string]any{"prs": []int{5}}
 	st := activeState("h", f)
@@ -1557,6 +1335,7 @@ func TestAutoReview_ArrivalOnTheBaseWakesOnce(t *testing.T) {
 // A new base or a new title or body is re-checked without a new commit; with a new commit, the
 // review after CI covers it. A state that never recorded what it saw is not woken by that alone.
 func TestAutoReview_EditIsRechecked(t *testing.T) {
+	t.Parallel()
 	seen := map[string]any{"base": "main", "text": "t1"}
 	snap := func(head, base, text string, withSeen bool) map[string]any {
 		st := activeState("h")
@@ -1592,6 +1371,7 @@ func TestAutoReview_EditIsRechecked(t *testing.T) {
 // waits_on names PRs in this repository and paths on the base, and nothing else; an earlier
 // finding keeps its own unless the agent changes it.
 func TestAutoReview_WaitsOnIsChecked(t *testing.T) {
+	t.Parallel()
 	prev := finding(1, "open")
 	prev["waits_on"] = map[string]any{"prs": []int{5}, "paths": []string{}}
 	result := func(w any) map[string]any {
@@ -1628,6 +1408,7 @@ func TestAutoReview_WaitsOnIsChecked(t *testing.T) {
 // The arrival check: a merged PR and a present path count; an open or missing PR, or a missing
 // path, does not; any other gh failure raises rather than reading as "not there".
 func TestAutoReview_WaitsMetAsksTheBase(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	script := `#!/bin/bash
 case "$*" in
@@ -1665,80 +1446,11 @@ esac
 	}
 }
 
-// A push to a base CI covers wakes base-moved, which only dispatches; the bases are CI_BASES.
-func TestAutoReview_BaseMovedJob(t *testing.T) {
-	wf, jobs, _ := loadAutoReview(t)
-	push, _ := wf["on"].(map[string]any)["push"].(map[string]any)
-	var got []string
-	for _, b := range push["branches"].([]any) {
-		got = append(got, b.(string))
-	}
-	out, _ := runPy(t, "", "-c", "import sys; sys.path.insert(0,'auto_review'); import state; print(','.join(state.CI_BASES))")
-	if want := strings.TrimSpace(out); strings.Join(got, ",") != want {
-		t.Errorf("push branches %v, want state.CI_BASES %s", got, want)
-	}
-	j, ok := jobs["base-moved"]
-	if !ok || j.If != "github.event_name == 'push'" {
-		t.Fatalf("no base-moved job, or it runs on more than a push: %q", j.If)
-	}
-	for scope, level := range j.Permissions {
-		if level == "write" && scope != "actions" {
-			t.Errorf("base-moved has %s: write; it needs only actions: write to dispatch", scope)
-		}
-	}
-	if strings.Contains(jobs["triage"].If, "'push'") {
-		t.Errorf("a push must not start triage directly: it names no PR")
-	}
-}
-
-// base_moved.py dispatches a run only for a followed PR whose open blocking finding waits on the
-// base, and asks it to wait for CI like an event-driven run.
-func TestAutoReview_BaseMovedDispatchesWaitingPRs(t *testing.T) {
-	dir := t.TempDir()
-	waits := finding(1, "open")
-	waits["waits_on"] = map[string]any{"prs": []int{9}, "paths": []string{}}
-	bodies := map[string]any{"3": activeState("h", waits), "4": activeState("h", finding(1, "open"))}
-	enc := "import json,sys; sys.path.insert(0,'auto_review'); import state\n" +
-		"for n, st in json.loads(sys.argv[1]).items():\n" +
-		"    c = [{'id': int(n), 'user': {'login': state.BOT}, 'body': state.encode_marker(st)}]\n" +
-		"    open(sys.argv[2] + '/c' + n + '.json', 'w').write(json.dumps([c]))\n"
-	b, _ := json.Marshal(bodies)
-	if out, rc := runPy(t, "", "-c", enc, string(b), dir); rc != 0 {
-		t.Fatalf("encode: %s", out)
-	}
-	script := `#!/bin/bash
-echo "$*" >> "$FAKE_DIR/calls"
-case "$*" in
-  "pr list"*) echo '[{"number":3},{"number":4}]';;
-  *"issues/3/comments"*) cat "$FAKE_DIR/c3.json";;
-  *"issues/4/comments"*) cat "$FAKE_DIR/c4.json";;
-  "workflow run"*) ;;
-  *) echo "unexpected: $*" >&2; exit 2;;
-esac
-`
-	if err := os.WriteFile(filepath.Join(dir, "gh"), []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	env := append(os.Environ(), "PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"), "FAKE_DIR="+dir)
-	if out, rc := runWith(t, env, "auto_review/base_moved.py", "--repo", "o/r", "--branch", "main", "--ref", "main"); rc != 0 {
-		t.Fatalf("base_moved.py exit %d: %s", rc, out)
-	}
-	calls := readFileOrFail(t, filepath.Join(dir, "calls"))
-	if !strings.Contains(calls, "workflow run auto-review.yml --repo o/r --ref main -f pr=3 -f wait_ci=true") {
-		t.Errorf("no run dispatched for the waiting PR:\n%s", calls)
-	}
-	if strings.Contains(calls, "pr=4") {
-		t.Errorf("a PR with nothing waiting on the base was dispatched:\n%s", calls)
-	}
-	if !strings.Contains(calls, "--base main") {
-		t.Errorf("PRs into other bases were considered:\n%s", calls)
-	}
-}
-
 // A round that posts counts toward the limit, records the arrivals it saw (so each wakes the agent
 // once) and what it reviewed (`seen`), and keeps each finding's waits_on; a round whose PR moved
 // while the agent worked posts nothing and records none of these.
 func TestAutoReview_PostRecordsWhatArrived(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		head   string
 		rounds float64
@@ -1803,6 +1515,7 @@ func postAfterArrival(t *testing.T, head string) map[string]any {
 // `/auto-review override author restriction`; the loop then starts and records who overrode it. Any other request on such a PR is still refused, and so is a request from someone
 // without write access.
 func TestAutoReview_AuthorRestrictionOverride(t *testing.T) {
+	t.Parallel()
 	open := map[string]any{"state": "OPEN", "head": "h2", "mergeable": "MERGEABLE"}
 	for _, c := range []struct {
 		gate, body, mode, by string
@@ -1835,6 +1548,7 @@ func TestAutoReview_AuthorRestrictionOverride(t *testing.T) {
 		{"allowed", "@claude /auto-review override author restriction", "start", ""},
 	} {
 		t.Run(c.gate+": "+c.body, func(t *testing.T) {
+			t.Parallel()
 			snap := map[string]any{"pr": open, "author_gate": c.gate,
 				"comments": []any{writer("1", "alice", "2026-01-02T00:00:00Z", c.body)}}
 			got, code, out := arState(t, "decide", snap)
@@ -1872,6 +1586,7 @@ func TestAutoReview_AuthorRestrictionOverride(t *testing.T) {
 
 // Starting on an overridden PR records who overrode the restriction in the status comment.
 func TestAutoReview_StartRecordsTheOverride(t *testing.T) {
+	t.Parallel()
 	dir, env := fakeGh(t, "h1", 0)
 	ar := t.TempDir()
 	plan := map[string]any{"mode": "start", "requesters": []string{"alice"}, "handled_up_to": "2026-01-02T00:00:00Z",
@@ -1898,6 +1613,7 @@ func TestAutoReview_StartRecordsTheOverride(t *testing.T) {
 // together where it fits; each part's files are read once, generated and data files never, and a
 // PR within the budget is one round.
 func TestAutoReview_LargePRIsReviewedInParts(t *testing.T) {
+	t.Parallel()
 	file := func(path string, n int) string {
 		return "diff --git a/" + path + " b/" + path + "\n--- a/" + path + "\n+++ b/" + path + "\n@@ -0,0 +1 @@\n" +
 			strings.Repeat("+x\n", n)
@@ -1951,6 +1667,7 @@ func TestAutoReview_LargePRIsReviewedInParts(t *testing.T) {
 // prepare.py gives the round only its part's diff, records which files the parts have read, and
 // reads a file again when a later commit changes it.
 func TestAutoReview_PrepareGivesOnePartAndRereadsChangedFiles(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	git := func(cwd string, args ...string) string {
 		t.Helper()
@@ -2057,6 +1774,7 @@ func TestAutoReview_PrepareGivesOnePartAndRereadsChangedFiles(t *testing.T) {
 // Nothing is approved while a part of a large PR is unread; the next part is a round of its own,
 // due at once on the same head; the status and the approval line say what is unread.
 func TestAutoReview_NoApprovalWhileAPartIsUnread(t *testing.T) {
+	t.Parallel()
 	live := map[string]any{"head": "h", "ci": "pass", "mergeable": "MERGEABLE", "my_reviews": []any{}}
 	st := activeState("h")
 	st["sweep"] = map[string]any{"head": "h", "done": []string{"k1"}, "left": 3,
@@ -2084,126 +1802,638 @@ func TestAutoReview_NoApprovalWhileAPartIsUnread(t *testing.T) {
 	}
 }
 
-// post.py records the part a round read, starts the next part at once, and counts a PR reviewed
-// in parts as one round, when its last part posts. A missing part record fails the round.
-func TestAutoReview_PostStartsTheNextPart(t *testing.T) {
-	run := func(record any, failReview ...bool) (calls string, st map[string]any, code int) {
-		t.Helper()
-		dir, env := fakeGh(t, "h1", 0)
-		if len(failReview) > 0 && failReview[0] {
-			env = append(env, "FAKE_FAIL_REVIEW=1")
-		}
-		ar := t.TempDir()
-		st0 := activeState("h0")
-		st0["rounds"] = 2
-		st0["sweep"] = map[string]any{"head": "h0", "done": []string{"k0"}, "left": 3, "areas": []any{}}
-		st0["waits_seen"] = []string{"old"}
-		plan := map[string]any{"mode": "step", "requesters": []string{"alice"}, "handled_up_to": "2026-01-02T00:00:00Z",
-			"state": st0, "new_comments": []any{}, "others": []any{}, "status_comment_id": nil, "base": "main"}
-		files := map[string]any{"plan.json": plan, "result.json": map[string]any{"summary": "Reviewed part `a`.", "findings": []any{}}}
-		if record != nil {
-			files["part-record.json"] = record
-		}
-		for name, v := range files {
-			b, _ := json.Marshal(v)
-			if err := os.WriteFile(filepath.Join(ar, name), b, 0o644); err != nil {
-				t.Fatal(err)
-			}
-		}
-		out, code := runWith(t, env, "auto_review/post.py", "--repo", "o/r", "--pr", "1", "--ar", ar, "--run-url", "u",
-			"--reviewed-head", "h1", "--reviewed-tree", "t", "--review-outcome", "success", "--dispatch-ref", "main")
-		calls = readFileOrFail(t, filepath.Join(dir, "calls"))
-		bodies := readFileOrFail(t, filepath.Join(dir, "bodies"))
-		dec := "import json,sys; sys.path.insert(0,'auto_review'); import state\n" +
-			"print(json.dumps(state.decode_marker(sys.stdin.read())))"
-		if o, rc := runPy(t, bodies, "-c", dec); rc == 0 {
-			_ = json.Unmarshal([]byte(strings.TrimSpace(o)), &st)
-		}
-		if code != 0 && record != nil && len(failReview) == 0 {
-			t.Fatalf("post.py exit %d: %s", code, out)
-		}
-		return calls, st, code
+// arPost runs post.py on one round (plan state st0, the agent's result, the part record) against
+// fakeGh with the live head h1, and returns the gh calls, the review payloads, the state last
+// saved and the exit code.
+func arPost(t *testing.T, st0, result, record map[string]any, plan map[string]any, env ...string) (calls, inputs string, st map[string]any, code int) {
+	t.Helper()
+	dir, e := fakeGh(t, "h1", 0)
+	e = append(e, env...)
+	ar := t.TempDir()
+	p := map[string]any{"mode": "step", "requesters": []string{"alice"}, "handled_up_to": "2026-01-02T00:00:00Z",
+		"state": st0, "new_comments": []any{}, "others": []any{}, "status_comment_id": nil, "base": "main"}
+	for k, v := range plan {
+		p[k] = v
 	}
-	calls, st, _ := run(map[string]any{"parts": true, "done": []string{"k1"}, "left": 2, "areas": []any{}})
-	if !strings.Contains(calls, "workflow run auto-review.yml --repo o/r --ref main -f pr=1 -f wait_ci=true") {
-		t.Errorf("a part with files left does not start the next part:\n%s", calls)
+	files := map[string]any{"plan.json": p, "result.json": result}
+	if record != nil {
+		files["part-record.json"] = record
 	}
-	if st["rounds"].(float64) != 2 || st["sweep"].(map[string]any)["left"].(float64) != 2 {
-		t.Errorf("after a part with 2 files left: rounds %v, sweep %v; want rounds 2 and 2 left", st["rounds"], st["sweep"])
+	for name, v := range files {
+		b, _ := json.Marshal(v)
+		if err := os.WriteFile(filepath.Join(ar, name), b, 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if strings.Contains(calls, "event=APPROVE") {
-		t.Errorf("approved with files unread:\n%s", calls)
+	out, code := runWith(t, e, "auto_review/post.py", "--repo", "o/r", "--pr", "1", "--ar", ar, "--run-url", "u",
+		"--reviewed-head", "h1", "--reviewed-tree", "t", "--review-outcome", "success")
+	calls = readFileOrFail(t, filepath.Join(dir, "calls"))
+	if b, err := os.ReadFile(filepath.Join(dir, "inputs")); err == nil {
+		inputs = string(b)
 	}
-	calls, st, _ = run(map[string]any{"parts": true, "done": []string{"k1", "k2"}, "left": 0, "areas": []any{}})
+	bodies := readFileOrFail(t, filepath.Join(dir, "bodies"))
+	// The last status saved is the one that counts.
+	parts := strings.Split(bodies, state0Prefix)
+	dec := "import json,sys; sys.path.insert(0,'auto_review'); import state\n" +
+		"print(json.dumps(state.decode_marker(sys.stdin.read())))"
+	if o, rc := runPy(t, state0Prefix+parts[len(parts)-1], "-c", dec); rc == 0 {
+		_ = json.Unmarshal([]byte(strings.TrimSpace(o)), &st)
+	}
+	if st == nil {
+		t.Logf("post.py exit %d: %s", code, out)
+	}
+	return calls, inputs, st, code
+}
+
+// post.py records the part a round read and counts a PR reviewed in parts as one round, when its
+// last part posts. It starts nothing: the next triage finds the part unread (state.decide). A
+// missing part record fails the round, and a failed post records nothing of it.
+func TestAutoReview_PostRecordsEachPart(t *testing.T) {
+	t.Parallel()
+	st0 := func() map[string]any {
+		st := activeState("h0")
+		st["rounds"] = 2
+		st["sweep"] = map[string]any{"head": "h0", "done": []string{"k0"}, "left": 3, "areas": []any{}}
+		st["waits_seen"] = []string{"old"}
+		return st
+	}
+	result := map[string]any{"summary": "Reviewed part `a`.", "findings": []any{}}
+	calls, _, st, code := arPost(t, st0(), result, map[string]any{"parts": true, "done": []string{"k1"}, "left": 2, "areas": []any{}}, nil)
+	if code != 0 || st["rounds"].(float64) != 2 || st["sweep"].(map[string]any)["left"].(float64) != 2 {
+		t.Errorf("after a part with 2 files left: exit %d, rounds %v, sweep %v; want rounds 2 and 2 left", code, st["rounds"], st["sweep"])
+	}
+	if strings.Contains(calls, "workflow run") || strings.Contains(calls, "APPROVE-PAYLOAD") {
+		t.Errorf("a part with files left dispatched a run or approved:\n%s", calls)
+	}
+	calls, _, st, _ = arPost(t, st0(), result, map[string]any{"parts": true, "done": []string{"k1", "k2"}, "left": 0, "areas": []any{}}, nil)
 	if strings.Contains(calls, "workflow run") || st["rounds"].(float64) != 3 {
-		t.Errorf("the last part: dispatched=%v, rounds %v; want no dispatch and rounds 3",
-			strings.Contains(calls, "workflow run"), st["rounds"])
+		t.Errorf("the last part: dispatched=%v, rounds %v; want no dispatch and rounds 3", strings.Contains(calls, "workflow run"), st["rounds"])
 	}
-	if _, _, code := run(nil); code == 0 {
+	if _, _, _, code := arPost(t, st0(), result, nil, nil); code == 0 {
 		t.Error("a round with no part record posted as if it knew what it read")
 	}
 	// A post that fails records nothing of the round: the part stays unread, and the round and
 	// its arrivals are not used up, so the next run reviews that part again.
-	calls, st, code := run(map[string]any{"parts": true, "done": []string{"k0", "k1"}, "left": 0, "areas": []any{}}, true)
+	withHigh := map[string]any{"summary": "Reviewed part `a`.", "findings": []any{map[string]any{"id": 1, "status": "open",
+		"severity": "high", "title": "t", "path": "a.go", "line": 3, "body": "why"}}}
+	calls, _, st, code = arPost(t, st0(), withHigh, map[string]any{"parts": true, "done": []string{"k0", "k1"}, "left": 0, "areas": []any{}},
+		nil, "FAKE_FAIL_REVIEW=1")
 	sw, _ := st["sweep"].(map[string]any)
 	if code == 0 || sw == nil || sw["left"].(float64) != 3 || fmt.Sprint(sw["done"]) != "[k0]" ||
 		st["rounds"].(float64) != 2 || fmt.Sprint(st["waits_seen"]) != "[old]" {
 		t.Errorf("after a failed post: exit %d, sweep %v, rounds %v, waits_seen %v; want a failure and the old state",
 			code, st["sweep"], st["rounds"], st["waits_seen"])
 	}
-	if strings.Contains(calls, "workflow run") || strings.Contains(calls, "event=APPROVE") {
+	if strings.Contains(calls, "workflow run") || strings.Contains(calls, "APPROVE-PAYLOAD") {
 		t.Errorf("a failed post dispatched or approved:\n%s", calls)
 	}
 }
 
-// The next part is started from every round that leaves files unread, a rebase that replays the
-// same commits included; a dispatch that fails is recorded and fails the job.
-func TestAutoReview_NextPartAlwaysStarts(t *testing.T) {
-	run := func(rebaseOnly bool, failDispatch bool) (calls string, st map[string]any, code int) {
-		t.Helper()
-		dir, env := fakeGh(t, "h1", 0)
-		if failDispatch {
-			env = append(env, "FAKE_FAIL_DISPATCH=1")
+// A rebase that replays the same commits keeps the parts left, and starts no run either.
+func TestAutoReview_RebaseOnlyKeepsThePartsLeft(t *testing.T) {
+	t.Parallel()
+	dir, env := fakeGh(t, "h1", 0)
+	ar := t.TempDir()
+	st0 := activeState("h0")
+	st0["sweep"] = map[string]any{"head": "h0", "done": []string{"k0"}, "left": 3, "areas": []any{}}
+	plan := map[string]any{"mode": "step", "requesters": []string{"alice"}, "handled_up_to": "2026-01-02T00:00:00Z",
+		"state": st0, "new_comments": []any{}, "others": []any{}, "status_comment_id": nil, "base": "main"}
+	b, _ := json.Marshal(plan)
+	if err := os.WriteFile(filepath.Join(ar, "plan.json"), b, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, code := runWith(t, env, "auto_review/post.py", "--repo", "o/r", "--pr", "1", "--ar", ar, "--run-url", "u",
+		"--reviewed-head", "h1", "--reviewed-tree", "t", "--rebase-only", "true")
+	calls := readFileOrFail(t, filepath.Join(dir, "calls"))
+	if code != 0 || strings.Contains(calls, "workflow run") {
+		t.Errorf("a rebase-only round: exit %d, dispatched=%v; want 0 and no dispatch\n%s", code, strings.Contains(calls, "workflow run"), out)
+	}
+	if strings.Contains(out, "--dispatch-ref") {
+		t.Errorf("post.py still takes --dispatch-ref:\n%s", out)
+	}
+}
+
+// Until the last part, a part posts only its critical and high findings; the rest are held, and
+// the last part posts the ones still open in its body, never inline. A held one that is fixed is
+// never said, and one re-rated to blocking is said at once.
+func TestAutoReview_PartsHoldNonBlockingFindings(t *testing.T) {
+	t.Parallel()
+	medium := map[string]any{"id": 1, "status": "open", "severity": "medium", "title": "m", "path": "a.go", "line": 3, "body": "**1. m**\n\nheld text"}
+	high := map[string]any{"id": 2, "status": "open", "severity": "high", "title": "h", "path": "b.go", "line": 4, "body": "**2. h**\n\nblocking text"}
+	part := func(left int) map[string]any {
+		return map[string]any{"parts": true, "done": []string{"k1"}, "left": left, "areas": []any{}}
+	}
+	st0 := func() map[string]any {
+		st := activeState("h0")
+		st["sweep"] = map[string]any{"head": "h0", "done": []string{"k0"}, "left": 3, "areas": []any{}}
+		return st
+	}
+	// A part before the last with a medium and a high finding: only the high one is posted.
+	_, inputs, st, code := arPost(t, st0(), map[string]any{"summary": "Reviewed part `a`.", "findings": []any{medium, high}}, part(2), nil)
+	if code != 0 || !strings.Contains(inputs, "blocking text") || strings.Contains(inputs, "held text") {
+		t.Errorf("a part before the last: exit %d; want the high finding posted and the medium one held:\n%s", code, inputs)
+	}
+	if u, _ := st["unsaid"].([]any); len(u) != 1 {
+		t.Errorf("unsaid = %v, want the medium finding", st["unsaid"])
+	}
+	// Only a medium finding: the part posts no review at all.
+	calls, _, st, _ := arPost(t, st0(), map[string]any{"summary": "Reviewed part `a`.", "findings": []any{medium}}, part(2), nil)
+	if strings.Contains(calls, "-X POST repos/o/r/pulls/1/reviews") {
+		t.Errorf("a part with only a medium finding posted a review:\n%s", calls)
+	}
+	held := st
+	// The last part posts the held finding in its body, with where it is now, never inline.
+	again := map[string]any{"id": 1, "status": "open", "severity": "medium", "line": 7}
+	_, inputs, st, _ = arPost(t, held, map[string]any{"summary": "Reviewed at `h1`.", "findings": []any{again}}, part(0), nil)
+	var payload struct {
+		Body     string           `json:"body"`
+		Comments []map[string]any `json:"comments"`
+	}
+	_ = json.Unmarshal([]byte(strings.TrimSpace(inputs)), &payload)
+	if !strings.Contains(payload.Body, "held text") || !strings.Contains(payload.Body, "At `a.go:7`") || len(payload.Comments) != 0 {
+		t.Errorf("the last part: body %q, %d inline comments; want the held finding in the body at a.go:7", payload.Body, len(payload.Comments))
+	}
+	if u, _ := st["unsaid"].([]any); len(u) != 0 {
+		t.Errorf("unsaid after the last part = %v, want empty", st["unsaid"])
+	}
+	// A held finding fixed before the last part is never said, not even as a status change.
+	fixed := map[string]any{"id": 1, "status": "fixed", "severity": "medium", "note": "gone"}
+	calls, inputs, _, code = arPost(t, held, map[string]any{"summary": "Reviewed at `h1`.", "findings": []any{fixed}}, part(0), nil)
+	if code != 0 || strings.Contains(inputs, "held text") || strings.Contains(calls, "pr comment 1") {
+		t.Errorf("a fixed held finding was said:\n%s\n%s", inputs, calls)
+	}
+	// Re-rated to high before the last part: it holds approval, so it is said now.
+	raised := map[string]any{"id": 1, "status": "open", "severity": "high", "note": "it reaches the CLI"}
+	_, inputs, st, _ = arPost(t, held, map[string]any{"summary": "Reviewed part `b`.", "findings": []any{raised}}, part(1), nil)
+	if !strings.Contains(inputs, "held text") {
+		t.Errorf("a held finding re-rated to high was not posted:\n%s", inputs)
+	}
+	if u, _ := st["unsaid"].([]any); len(u) != 0 {
+		t.Errorf("unsaid after the re-rating = %v, want empty", st["unsaid"])
+	}
+}
+
+// Holding findings back never pushes the status comment past GitHub's 65,536 characters: the
+// whole rendered status counts (visible table and base64 marker), not the held text alone. With
+// 38 long findings already tracked, three held 6,000-character bodies would overflow it, so the
+// part posts them instead.
+func TestAutoReview_HoldingNeverOverflowsTheStatus(t *testing.T) {
+	t.Parallel()
+	st0 := activeState("h0")
+	st0["sweep"] = map[string]any{"head": "h0", "done": []string{"k0"}, "left": 3, "areas": []any{}}
+	var tracked, result []any
+	for i := 1; i <= 38; i++ {
+		f := map[string]any{"id": i, "status": "open", "severity": "medium", "title": strings.Repeat("t", 120),
+			"path": "sim/x.go", "line": 10, "source": "review", "note": strings.Repeat("n", 400), "thread": 123456789}
+		tracked = append(tracked, f)
+		result = append(result, map[string]any{"id": i, "status": "open", "severity": "medium", "note": strings.Repeat("n", 400)})
+	}
+	st0["findings"] = tracked
+	for i := 39; i <= 41; i++ {
+		result = append(result, map[string]any{"id": i, "status": "open", "severity": "medium", "title": "m",
+			"path": "a.go", "line": 3, "body": fmt.Sprintf("**%d. m**\n\n%s", i, strings.Repeat("b", 5980))})
+	}
+	part := map[string]any{"parts": true, "done": []string{"k1"}, "left": 2, "areas": []any{}}
+	_, inputs, st, code := arPost(t, st0, map[string]any{"summary": "Reviewed part `a`.", "findings": result}, part, nil)
+	if code != 0 || st == nil {
+		t.Fatalf("post.py exit %d, or no status saved", code)
+	}
+	if u, _ := st["unsaid"].([]any); len(u) != 0 || !strings.Contains(inputs, strings.Repeat("b", 5980)) {
+		t.Errorf("held %d findings that would overflow the status, want them posted now", len(u))
+	}
+	out, rc := runPy(t, "", "-c", "import sys, json; sys.path.insert(0, 'auto_review'); import state\n"+
+		"st = json.loads(sys.argv[1])\nprint(len(state.render_status(st, {})))", func() string { b, _ := json.Marshal(st); return string(b) }())
+	if n, err := strconv.Atoi(strings.TrimSpace(out)); rc != 0 || err != nil || n > 65536 {
+		t.Errorf("the saved status renders to %s characters (exit %d), over GitHub's 65,536", strings.TrimSpace(out), rc)
+	}
+}
+
+// The loop's own posts are the ones by the account it posts as, AUTO_REVIEW_BOT when set.
+func TestAutoReview_PosterIsConfigurable(t *testing.T) {
+	at := "2026-01-02T00:00:00Z"
+	snap := map[string]any{"pr": map[string]any{"state": "OPEN", "head": "h"}, "author_gate": "allowed",
+		"comments": []any{
+			writer("1", "alice", at, "/auto-review"),
+			by("2", "review", "blis-review[bot]", "automation", at, "Reviewed at `h`.\n\n<!-- auto-review:post -->"),
+			by("3", "review", "github-actions[bot]", "automation", at, "Reviewed at `h`.\n\n<!-- auto-review:post -->"),
+		}}
+	ids := func() string {
+		got, _, out := arState(t, "decide", snap)
+		var ids []string
+		for _, o := range got["others"].([]any) {
+			ids = append(ids, o.(map[string]any)["id"].(string))
 		}
-		ar := t.TempDir()
-		st0 := activeState("h0")
-		st0["sweep"] = map[string]any{"head": "h0", "done": []string{"k0"}, "left": 3, "areas": []any{}}
-		plan := map[string]any{"mode": "step", "requesters": []string{"alice"}, "handled_up_to": "2026-01-02T00:00:00Z",
-			"state": st0, "new_comments": []any{}, "others": []any{}, "status_comment_id": nil, "base": "main"}
-		files := map[string]any{"plan.json": plan, "result.json": map[string]any{"summary": "Reviewed part `a`.", "findings": []any{}},
-			"part-record.json": map[string]any{"parts": true, "done": []string{"k0", "k1"}, "left": 2, "areas": []any{}}}
-		for name, v := range files {
-			b, _ := json.Marshal(v)
-			if err := os.WriteFile(filepath.Join(ar, name), b, 0o644); err != nil {
-				t.Fatal(err)
-			}
-		}
-		out, code := runWith(t, env, "auto_review/post.py", "--repo", "o/r", "--pr", "1", "--ar", ar, "--run-url", "u",
-			"--reviewed-head", "h1", "--reviewed-tree", "t", "--review-outcome", "success", "--dispatch-ref", "main",
-			"--rebase-only", strconv.FormatBool(rebaseOnly))
 		_ = out
-		calls = readFileOrFail(t, filepath.Join(dir, "calls"))
-		bodies := readFileOrFail(t, filepath.Join(dir, "bodies"))
-		// The last status saved is the one that counts.
-		parts := strings.Split(bodies, state0Prefix)
-		dec := "import json,sys; sys.path.insert(0,'auto_review'); import state\n" +
-			"print(json.dumps(state.decode_marker(sys.stdin.read())))"
-		if o, rc := runPy(t, state0Prefix+parts[len(parts)-1], "-c", dec); rc == 0 {
-			_ = json.Unmarshal([]byte(strings.TrimSpace(o)), &st)
+		return strings.Join(ids, ",")
+	}
+	if got := ids(); got != "1,2" {
+		t.Errorf("default poster: others = %s, want 1,2 (github-actions[bot]'s post is its own)", got)
+	}
+	t.Setenv("AUTO_REVIEW_BOT", "blis-review[bot]")
+	if got := ids(); got != "1,3" {
+		t.Errorf("AUTO_REVIEW_BOT=blis-review[bot]: others = %s, want 1,3 (its own post excluded)", got)
+	}
+	// Its status comment is the one triage reads.
+	_, env := fakeGh(t, "h", 0)
+	out, code := runWith(t, append(env, "AUTO_REVIEW_BOT=blis-review[bot]"), "-c",
+		"import sys; sys.path.insert(0, 'auto_review'); import ghio, state\n"+
+			"m = state.encode_marker(state.empty_state() | {'active': True, 'head': 'h'})\n"+
+			"ghio.paginate = lambda path: [{'id': 1, 'user': {'login': 'github-actions[bot]'}, 'body': m},\n"+
+			"                              {'id': 2, 'user': {'login': 'blis-review[bot]'}, 'body': m}]\n"+
+			"print(ghio.status_comment('o/r', 1)[0])")
+	if code != 0 || strings.TrimSpace(out) != "2" {
+		t.Errorf("status_comment with AUTO_REVIEW_BOT=blis-review[bot] = %q (exit %d), want comment 2", out, code)
+	}
+}
+
+// A new head with no CI run at all on a base CI covers is reviewed (none is coming), and reviewed
+// once more when CI does report on it; it is never approved without a pass.
+func TestAutoReview_HeadWithNoCIRun(t *testing.T) {
+	t.Parallel()
+	snap := func(ci string, absent bool, st map[string]any, head string) map[string]any {
+		return map[string]any{"pr": map[string]any{"state": "OPEN", "head": head, "base": "main", "mergeable": "MERGEABLE"},
+			"author_gate": "allowed", "ci": ci, "ci_absent": absent, "state": st, "comments": []any{}, "my_reviews": []any{}}
+	}
+	for _, c := range []struct {
+		name, ci string
+		absent   bool
+		want     string
+	}{
+		{"no run exists", "none", true, "step"},
+		{"runs not reported yet", "none", false, "none"},
+		{"CI running", "pending", true, "none"},
+	} {
+		got, _, out := arState(t, "decide", snap(c.ci, c.absent, activeState("h1"), "h2"))
+		if got["mode"] != c.want {
+			t.Errorf("%s: mode %v, want %s\n%s", c.name, got["mode"], c.want, out)
 		}
-		return calls, st, code
 	}
-	if calls, _, code := run(true, false); code != 0 || !strings.Contains(calls, "workflow run auto-review.yml") {
-		t.Errorf("a rebase-only round with files unread did not start the next part (exit %d):\n%s", code, calls)
+	reviewed := activeState("h2")
+	reviewed["ci_absent_head"] = "h2"
+	for _, c := range []struct {
+		name, ci, mark string
+		want           string
+	}{
+		{"CI reported", "fail", "h2", "step"},
+		{"CI still absent", "none", "h2", "none"},
+		{"another head was the absent one", "fail", "h1", "none"},
+	} {
+		st := activeState("h2")
+		st["ci_absent_head"] = c.mark
+		got, _, out := arState(t, "decide", snap(c.ci, false, st, "h2"))
+		if got["mode"] != c.want || (c.want == "step") != (got["ci_arrived"] == true) {
+			t.Errorf("%s: mode %v, ci_arrived %v; want %s\n%s", c.name, got["mode"], got["ci_arrived"], c.want, out)
+		}
 	}
-	if calls, _, code := run(false, false); code != 0 || !strings.Contains(calls, "workflow run auto-review.yml") {
-		t.Errorf("a part with files left did not start the next part (exit %d):\n%s", code, calls)
+	if got, _, _ := arState(t, "approval", map[string]any{"state": reviewed,
+		"live": map[string]any{"head": "h2", "ci": "none", "mergeable": "MERGEABLE", "my_reviews": []any{}}}); got["action"] != "none" {
+		t.Errorf("approval on a head with no CI = %v, want none", got["action"])
 	}
-	_, st, code := run(false, true)
-	if code == 0 || !strings.Contains(fmt.Sprint(st["last_error"]), "next part of the review could not be started") {
-		t.Errorf("a failed dispatch: exit %d, last_error %q; want a failure recorded in the status", code, st["last_error"])
+	// post.py records the head as reviewed without CI; if CI has appeared since, it posts nothing.
+	result := map[string]any{"summary": "Reviewed at `h1`.", "findings": []any{}}
+	_, _, st, _ := arPost(t, activeState("h0"), result, map[string]any{"parts": false}, map[string]any{"ci_absent": true})
+	if st["ci_absent_head"] != "h1" || st["head"] != "h1" {
+		t.Errorf("after a review with no CI run: head %v, ci_absent_head %v; want h1 and h1", st["head"], st["ci_absent_head"])
+	}
+	pending := `FAKE_CI=[{"__typename":"CheckRun","name":"build","status":"IN_PROGRESS"}]`
+	calls, _, st, _ := arPost(t, activeState("h0"), result, map[string]any{"parts": false}, map[string]any{"ci_absent": true}, pending)
+	if strings.Contains(calls, "-X POST repos/o/r/pulls/1/reviews") || st["head"] != "h0" {
+		t.Errorf("CI appeared during the review: posted=%v, head %v; want nothing posted and head h0",
+			strings.Contains(calls, "-X POST repos/o/r/pulls/1/reviews"), st["head"])
+	}
+	passed := `FAKE_CI=[{"__typename":"CheckRun","name":"build","status":"COMPLETED","conclusion":"SUCCESS"}]`
+	again := activeState("h1")
+	again["ci_absent_head"] = "h1"
+	_, _, st, _ = arPost(t, again, result, map[string]any{"parts": false}, map[string]any{"ci_arrived": true}, passed)
+	if st["ci_absent_head"] != nil {
+		t.Errorf("after the round CI arrived for: ci_absent_head %v, want null", st["ci_absent_head"])
+	}
+}
+
+// triage asks whether any workflow run exists only for a followed PR's new head with no check on
+// a base CI covers, and an unreadable answer keeps the head waiting.
+func TestAutoReview_TriageAsksForRunsOnlyWhenNeeded(t *testing.T) {
+	t.Parallel()
+	_, env := fakeGh(t, "h2", 0)
+	check := func(view, st string, extra ...string) string {
+		t.Helper()
+		out, code := runWith(t, append(env, extra...), "-c",
+			"import sys, json; sys.path.insert(0, 'auto_review'); import triage\n"+
+				"print(triage.ci_absent('o/r', json.loads(sys.argv[1]), json.loads(sys.argv[2])))", view, st)
+		if code != 0 {
+			t.Fatalf("ci_absent: %s", out)
+		}
+		lines := strings.Split(strings.TrimSpace(out), "\n") // a warning may come first
+		return lines[len(lines)-1]
+	}
+	view := `{"state":"OPEN","headRefOid":"h2","baseRefName":"main","statusCheckRollup":[]}`
+	active := `{"active":true,"head":"h1"}`
+	for _, c := range []struct {
+		name, view, st string
+		env            []string
+		want           string
+	}{
+		{"no run exists", view, active, []string{"FAKE_RUNS=0"}, "True"},
+		{"a run exists", view, active, []string{"FAKE_RUNS=3"}, "False"},
+		{"the head was reviewed", view, `{"active":true,"head":"h2"}`, []string{"FAKE_RUNS=0"}, "False"},
+		{"not followed", view, `{"active":false,"head":"h1"}`, []string{"FAKE_RUNS=0"}, "False"},
+		{"a base CI skips", strings.Replace(view, `"main"`, `"topic/x"`, 1), active, []string{"FAKE_RUNS=0"}, "False"},
+		{"the list fails", view, active, []string{"FAKE_RUNS=0", "FAKE_FAIL_RUNS=1"}, "False"},
+	} {
+		if got := check(c.view, c.st, c.env...); got != c.want {
+			t.Errorf("%s: ci_absent = %s, want %s", c.name, got, c.want)
+		}
+	}
+}
+
+// The round reads the issues the PR closes and up to five more its body names; a number that is
+// not an issue is skipped.
+func TestAutoReview_ReferencedIssuesAreRead(t *testing.T) {
+	t.Parallel()
+	out, code := runPy(t, "", "-c", "import sys, json; sys.path.insert(0, 'auto_review'); import triage, ghio\n"+
+		"seen = []\n"+
+		"def write_issue(repo, n, path):\n"+
+		"    if n == 12: raise ghio.GhError('not an issue')\n"+
+		"    seen.append(n)\n"+
+		"triage.write_issue = write_issue\n"+
+		"body = 'Tracked in #2887; see #12, #3, owner/repo#9, https://x/y#7, #1 and #5.'\n"+
+		"view = {'body': body, 'closingIssuesReferences': [{'number': 5}]}\n"+
+		"print(json.dumps([triage.write_issues('o/r', 1, view, '/tmp'), seen,\n"+
+		"                  triage.referenced(' '.join(f'#{n}' for n in range(10, 20)), 1, set())]))")
+	if code != 0 {
+		t.Fatalf("write_issues: %s", out)
+	}
+	lines := strings.Split(strings.TrimSpace(out), "\n") // #12's warning comes first
+	if !strings.Contains(out, "could not read #12") || lines[len(lines)-1] != "[[5, 3, 2887], [5, 3, 2887], [10, 11, 12, 13, 14]]" {
+		t.Errorf("written, read, capped = %s; want the closing #5, then #3 and #2887 (#12 is not an issue; "+
+			"the PR, other repositories and URLs skipped), and at most five referenced", out)
 	}
 }
 
 // state.MARKER_PREFIX: where each saved status comment's state starts.
 const state0Prefix = "<!-- auto-review-state:v1 "
+
+// reviews returns the review payloads post.py sent, in order.
+func reviews(t *testing.T, inputs string) []map[string]any {
+	t.Helper()
+	var out []map[string]any
+	for _, line := range strings.Split(inputs, "\n") {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		var r map[string]any
+		if err := json.Unmarshal([]byte(line), &r); err != nil {
+			t.Fatalf("payload %q: %v", line, err)
+		}
+		out = append(out, r)
+	}
+	return out
+}
+
+const ciPass = `FAKE_CI=[{"__typename":"CheckRun","status":"COMPLETED","conclusion":"SUCCESS","workflowName":"CI"}]`
+const ciPending = `FAKE_CI=[{"__typename":"CheckRun","name":"build","workflowName":"CI","status":"IN_PROGRESS"}]`
+const ciFail = `FAKE_CI=[{"__typename":"CheckRun","name":"build","workflowName":"CI","status":"COMPLETED","conclusion":"FAILURE"}]`
+
+// The Result line is written from the findings, never by the agent: the open ones by name, highest
+// severity first, with whose they are; findings held for the closing review are counted, not named.
+func TestAutoReview_ResultLine(t *testing.T) {
+	t.Parallel()
+	f := func(id int, status, severity, title, source string) map[string]any {
+		return map[string]any{"id": id, "status": status, "severity": severity, "title": title, "source": source}
+	}
+	long := strings.Repeat("word ", 20)
+	for _, c := range []struct {
+		name     string
+		findings []map[string]any
+		held     []int
+		want     string
+	}{
+		{"none", nil, nil, "**Result:** no findings."},
+		{"named, highest first, with whose", []map[string]any{f(1, "open", "medium", "m", "review"), f(2, "open", "high", "h", "dave")},
+			nil, `**Result:** 2 open — high: "h" (from @dave); medium: "m".`},
+		{"at most two by name", []map[string]any{f(1, "open", "low", "a", "review"), f(2, "open", "critical", "b", "review"),
+			f(3, "open", "high", "c", "review"), f(4, "fixed", "high", "d", "review")},
+			nil, `**Result:** 3 open — critical: "b"; high: "c"; and 1 more.`},
+		{"a long title is cut", []map[string]any{f(1, "open", "high", long, "review")}, nil,
+			`**Result:** 1 open — high: "` + strings.TrimSpace(long[:67]) + `…".`},
+		{"all closed", []map[string]any{f(1, "fixed", "high", "a", "review"), f(2, "dropped", "low", "b", "review")},
+			nil, "**Result:** no open findings; 2 findings on this PR, all closed."},
+		{"only held ones open", []map[string]any{f(1, "open", "low", "a", "review"), f(2, "fixed", "high", "b", "review")},
+			[]int{1}, "**Result:** nothing open to show yet; 1 held for the closing review."},
+		{"held and shown", []map[string]any{f(1, "open", "low", "a", "review"), f(2, "open", "high", "b", "review")},
+			[]int{1}, `**Result:** 1 open — high: "b". 1 held for the closing review.`},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			in, _ := json.Marshal(map[string]any{"findings": c.findings, "held": c.held})
+			out, rc := runPy(t, string(in), "-c", "import json,sys; sys.path.insert(0,'auto_review'); import post\n"+
+				"d=json.load(sys.stdin); print(post.result_line(d['findings'] or [], set(d['held'] or []), ['dave']))")
+			if rc != 0 {
+				t.Fatalf("result_line: %s", out)
+			}
+			if got := strings.TrimSpace(out); got != c.want {
+				t.Errorf("got  %s\nwant %s", got, c.want)
+			}
+		})
+	}
+	// A posted review opens with it.
+	_, inputs, _, code := arPost(t, activeState("h0"), map[string]any{"summary": "Checked `h1`.", "findings": []any{}},
+		map[string]any{"parts": false}, nil, ciPending)
+	if code != 0 {
+		t.Fatal("post.py failed")
+	}
+	if rs := reviews(t, inputs); len(rs) != 1 || !strings.HasPrefix(rs[0]["body"].(string), "**Result:** no findings.\n\nChecked `h1`.") {
+		t.Errorf("the review does not open with the Result line:\n%s", inputs)
+	}
+}
+
+// The note that a finding is a claim to check is said once: on the first review that posts a
+// finding, never on a review with none, and not again after.
+func TestAutoReview_CheckFirstSaidOnce(t *testing.T) {
+	t.Parallel()
+	const note = "Each finding is a claim with its evidence"
+	withFinding := func(id int) map[string]any {
+		return map[string]any{"summary": "s", "findings": []any{map[string]any{"id": id, "status": "open", "severity": "high",
+			"title": "t", "path": "a.go", "line": 3, "body": "why"}}}
+	}
+	_, inputs, st, _ := arPost(t, activeState("h0"), map[string]any{"summary": "s", "findings": []any{}},
+		map[string]any{"parts": false}, map[string]any{"mode": "start"}, ciPending)
+	if strings.Contains(inputs, note) || st["check_first_said"] == true {
+		t.Errorf("a first review with no finding carries the note:\n%s", inputs)
+	}
+	_, inputs, st, _ = arPost(t, st, withFinding(1), map[string]any{"parts": false}, nil, ciPending)
+	if !strings.Contains(inputs, note) || st["check_first_said"] != true {
+		t.Errorf("the first review that posts a finding lacks the note (said=%v):\n%s", st["check_first_said"], inputs)
+	}
+	result := withFinding(2)
+	result["findings"] = append([]any{map[string]any{"id": 1, "status": "open", "severity": "high"}}, result["findings"].([]any)...)
+	_, inputs, _, _ = arPost(t, st, result, map[string]any{"parts": false}, nil, ciPending)
+	if strings.Contains(inputs, note) || !strings.Contains(inputs, "**2. t**") {
+		t.Errorf("a later finding repeats the note:\n%s", inputs)
+	}
+}
+
+// A review that approves is one APPROVE review with the whole body and the list of findings;
+// finish() does not approve again. A fix-only re-check that does not approve has no list.
+func TestAutoReview_ApprovalIsOneReviewWithTheFindings(t *testing.T) {
+	t.Parallel()
+	st0 := activeState("h0", finding(1, "open"))
+	st0["findings"].([]map[string]any)[0]["severity"] = "high"
+	fixed := map[string]any{"summary": "Checked `h1`: #1 is fixed.", "findings": []any{
+		map[string]any{"id": 1, "status": "fixed", "severity": "high", "note": "the test passes"}}}
+	calls, inputs, st, _ := arPost(t, st0, fixed, map[string]any{"parts": false}, nil, ciPass)
+	rs := reviews(t, inputs)
+	if len(rs) != 1 || rs[0]["event"] != "APPROVE" {
+		t.Fatalf("want one APPROVE review, got %d:\n%s", len(rs), inputs)
+	}
+	body := rs[0]["body"].(string)
+	for _, w := range []string{"**Result:** no open findings; 1 finding on this PR, all closed.", "Checked `h1`: #1 is fixed.",
+		"**Findings on this PR** (1)", "- #1 **high** t (`a.go:3`) — fixed"} {
+		if !strings.Contains(body, w) {
+			t.Errorf("the approval lacks %q:\n%s", w, body)
+		}
+	}
+	if strings.Count(calls, "APPROVE-PAYLOAD") != 1 {
+		t.Errorf("finish() approved a second time:\n%s", calls)
+	}
+	if st["findings_said_head"] != "h1" {
+		t.Errorf("findings_said_head = %v, want h1", st["findings_said_head"])
+	}
+	_, inputs, _, _ = arPost(t, st0, fixed, map[string]any{"parts": false}, nil, ciPending)
+	if strings.Contains(inputs, "Findings on this PR") || strings.Contains(inputs, `"APPROVE"`) {
+		t.Errorf("a fix-only re-check that does not approve lists the findings:\n%s", inputs)
+	}
+	// With an empty summary and no findings, the approval is still one review opening with its
+	// Result line, never finish()'s short approval.
+	calls, inputs, _, _ = arPost(t, activeState("h0"), map[string]any{"summary": "", "findings": []any{}},
+		map[string]any{"parts": false}, nil, ciPass)
+	if rs := reviews(t, inputs); len(rs) != 1 || rs[0]["event"] != "APPROVE" ||
+		!strings.HasPrefix(rs[0]["body"].(string), "**Result:** no findings.") || strings.Count(calls, "APPROVE-PAYLOAD") != 1 {
+		t.Errorf("an empty clean round did not approve with one combined review:\n%s\n%s", inputs, calls)
+	}
+	// A part with files still unread never approves, however clean.
+	part := map[string]any{"parts": true, "done": []string{"k1"}, "left": 3, "areas": []any{}}
+	calls, inputs, _, _ = arPost(t, st0, fixed, part, nil, ciPass)
+	if strings.Contains(inputs, `"APPROVE"`) || strings.Contains(calls, "APPROVE-PAYLOAD") {
+		t.Errorf("a part with 3 files unread approved:\n%s", inputs)
+	}
+}
+
+// When GitHub refuses the approval, the same review posts as a comment that says why, and the
+// refusal is recorded. A refusal of an inline line is retried without inline comments first, with
+// the same event.
+func TestAutoReview_RefusedApprovalPostsAComment(t *testing.T) {
+	t.Parallel()
+	clean := map[string]any{"summary": "Checked `h1`.", "findings": []any{map[string]any{"id": 1, "status": "fixed", "severity": "high"}}}
+	calls, inputs, st, code := arPost(t, activeState("h0", map[string]any{"id": 1, "status": "fixed", "severity": "high",
+		"title": "t", "source": "review"}), clean, map[string]any{"parts": false}, nil, ciPass,
+		"FAKE_REFUSE_APPROVE=GitHub Actions is not permitted to approve pull requests.")
+	if code != 0 {
+		t.Fatalf("post.py failed:\n%s", calls)
+	}
+	rs := reviews(t, inputs)
+	if len(rs) != 2 || rs[0]["event"] != "APPROVE" || rs[1]["event"] != "COMMENT" {
+		t.Fatalf("want APPROVE then COMMENT, got:\n%s", inputs)
+	}
+	body := rs[1]["body"].(string)
+	if !strings.Contains(body, "**Findings on this PR** (1)") ||
+		!strings.Contains(body, "**Approval:** could not approve: the repository does not let GitHub Actions approve pull requests.") {
+		t.Errorf("the comment lacks the findings or the refusal:\n%s", body)
+	}
+	if b, _ := st["approve_blocked"].(map[string]any); b == nil || b["head"] != "h1" {
+		t.Errorf("approve_blocked = %v", st["approve_blocked"])
+	}
+	if strings.Count(calls, "APPROVE-PAYLOAD") != 1 {
+		t.Errorf("finish() tried to approve again after the refusal:\n%s", calls)
+	}
+
+	// Another refusal is named in GitHub's words, which gh prints on stdout.
+	_, inputs, _, _ = arPost(t, activeState("h0", map[string]any{"id": 1, "status": "fixed", "severity": "high",
+		"title": "t", "source": "review"}), clean, map[string]any{"parts": false}, nil, ciPass,
+		"FAKE_REFUSE_APPROVE=Can not approve your own pull request")
+	if rs = reviews(t, inputs); len(rs) != 2 ||
+		!strings.Contains(rs[1]["body"].(string), "**Approval:** could not approve: Can not approve your own pull request.") {
+		t.Errorf("the comment does not give GitHub's reason:\n%s", inputs)
+	}
+
+	low := map[string]any{"summary": "Checked `h1`.", "findings": []any{map[string]any{"id": 1, "status": "open",
+		"severity": "low", "title": "nit", "path": "a.go", "line": 3, "body": "why"}}}
+	// A refused approval with an inline finding: the comment carries the finding on its line again.
+	_, inputs, _, _ = arPost(t, activeState("h0"), low, map[string]any{"parts": false}, nil, ciPass,
+		"FAKE_REFUSE_APPROVE=Can not approve your own pull request")
+	if rs = reviews(t, inputs); len(rs) != 3 || rs[2]["event"] != "COMMENT" || len(rs[2]["comments"].([]any)) != 1 {
+		t.Errorf("want APPROVE, APPROVE, then COMMENT with the inline finding, got:\n%s", inputs)
+	}
+	_, inputs, _, _ = arPost(t, activeState("h0"), low, map[string]any{"parts": false}, nil, ciPass, "FAKE_REFUSE_LINE=1")
+	rs = reviews(t, inputs)
+	if len(rs) != 2 || rs[1]["event"] != "APPROVE" || len(rs[1]["comments"].([]any)) != 0 ||
+		!strings.Contains(rs[1]["body"].(string), "**1. nit**") {
+		t.Errorf("a line refusal did not retry the approval with the finding in the body:\n%s", inputs)
+	}
+}
+
+// A head carries one review: a round with nothing new stays quiet, and a fixed finding, a new head
+// or a changed approval line posts again.
+func TestAutoReview_OneReviewPerHead(t *testing.T) {
+	t.Parallel()
+	posts := func(calls string) int { return strings.Count(calls, "-X POST repos/o/r/pulls/1/reviews --input -") }
+	same := map[string]any{"summary": "Checked `h1`: #1 is still open.", "findings": []any{
+		map[string]any{"id": 1, "status": "open", "severity": "high"}}}
+	st := activeState("h0", finding(1, "open"))
+	st["findings"].([]map[string]any)[0]["severity"] = "high"
+	calls, _, st, _ := arPost(t, st, same, map[string]any{"parts": false}, nil, ciPending)
+	if posts(calls) != 1 || st["posted_head"] != "h1" {
+		t.Fatalf("the first round at h1 did not post (posted_head %v):\n%s", st["posted_head"], calls)
+	}
+	first := st
+	for i := 2; i <= 3; i++ {
+		calls, _, st, _ = arPost(t, st, same, map[string]any{"parts": false}, nil, ciPending)
+		if posts(calls) != 0 {
+			t.Errorf("round %d at an unchanged head posted again:\n%s", i, calls)
+		}
+	}
+	calls, _, failSt, _ := arPost(t, st, same, map[string]any{"parts": false}, nil, ciFail)
+	if posts(calls) != 1 {
+		t.Errorf("the approval line changed (CI fails) and nothing posted:\n%s", calls)
+	}
+	if calls, _, _, _ = arPost(t, failSt, same, map[string]any{"parts": false}, nil, ciFail); posts(calls) != 0 {
+		t.Errorf("an unchanged approval line posted again:\n%s", calls)
+	}
+	// With nothing else to say, a changed approval line still posts.
+	silent := map[string]any{"summary": "", "findings": same["findings"]}
+	calls, inputs, _, _ := arPost(t, st, silent, map[string]any{"parts": false}, nil, ciFail)
+	if posts(calls) != 1 || !strings.Contains(inputs, "CI fails") {
+		t.Errorf("a changed approval line with an empty summary did not post:\n%s", inputs)
+	}
+	fixed := map[string]any{"summary": "Checked `h1`: #1 is fixed.", "findings": []any{
+		map[string]any{"id": 1, "status": "fixed", "severity": "high", "note": "the test passes"}}}
+	if calls, _, _, _ = arPost(t, first, fixed, map[string]any{"parts": false}, nil, ciPending); posts(calls) != 1 {
+		t.Errorf("a fixed finding at the same head did not post:\n%s", calls)
+	}
+	// After an approval, a repeat round at the head stays quiet: its line ("my approval stands")
+	// is the one the approving round recorded.
+	clean := map[string]any{"summary": "Checked `h1`.", "findings": []any{}}
+	_, _, approvedSt, _ := arPost(t, activeState("h0"), clean, map[string]any{"parts": false}, nil, ciPass)
+	stood := `FAKE_MY_REVIEWS=[[{"state":"APPROVED","submitted_at":"2026-01-03T00:00:00Z","commit_id":"h1","user":{"login":"github-actions[bot]"}}]]`
+	if calls, _, _, _ = arPost(t, approvedSt, clean, map[string]any{"parts": false}, nil, ciPass, stood); posts(calls) != 0 {
+		t.Errorf("a repeat round after the approval posted again:\n%s", calls)
+	}
+	// A fixed low finding leaves the approval line as it was: the fix alone is the news.
+	lowSt := activeState("h0", finding(2, "open"))
+	lowSt["findings"].([]map[string]any)[0]["severity"] = "low"
+	lowOpen := map[string]any{"summary": "s", "findings": []any{map[string]any{"id": 2, "status": "open", "severity": "low"}}}
+	_, _, lowSt, _ = arPost(t, lowSt, lowOpen, map[string]any{"parts": false}, nil, ciPending)
+	lowFixed := map[string]any{"summary": "s", "findings": []any{map[string]any{"id": 2, "status": "fixed", "severity": "low",
+		"note": "renamed"}}}
+	if calls, _, _, _ = arPost(t, lowSt, lowFixed, map[string]any{"parts": false}, nil, ciPending); posts(calls) != 1 {
+		t.Errorf("a fixed low finding at the same head did not post:\n%s", calls)
+	}
+	moved := map[string]any{}
+	for k, v := range first {
+		moved[k] = v
+	}
+	moved["posted_head"] = "h0"
+	if calls, _, _, _ = arPost(t, moved, same, map[string]any{"parts": false}, nil, ciPending); posts(calls) != 1 {
+		t.Errorf("a new head did not post:\n%s", calls)
+	}
+}

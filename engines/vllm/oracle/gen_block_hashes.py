@@ -3,10 +3,10 @@
 
 Each case is a token sequence, a block size and the request's extra keys, read from the
 committed file, so a case's inputs never move; its hashes are what
-vLLM v0.32.0's hash_block_tokens returns (vllm/v1/core/kv_cache_utils.py:707-737@4ba787ec) with
+vLLM's hash_block_tokens returns (vllm/v1/core/kv_cache_utils.py:747-777@3b3ffc97) with
 sha256 (vllm/utils/hashing.py) after init_none_hash, chained block by block with each block's
 extra keys as generate_block_hash_extra_keys gives them: the LoRA key on every block, the cache
-salt on the first (kv_cache_utils.py:604-607, 658-670). No hashing is reimplemented here.
+salt on the first (kv_cache_utils.py:644-647, 698-710@3b3ffc97). No hashing is reimplemented here.
 
 The large-block cases pickle to more than 64 KiB, which CPython's pickler splits into several
 frames (FRAME_SIZE_TARGET); they pin the Go pickler's framing to vLLM's bytes.
@@ -83,6 +83,9 @@ def load_committed(path):
 def main() -> None:
     vllm_root = sys.argv[1]
     committed = load_committed(sys.argv[2])["cases"]
+    if vllm_root not in sys.path:
+        sys.path.append(vllm_root)
+    import vllm  # noqa: E402
     from vllm.utils.hashing import sha256  # noqa: E402
     import vllm.v1.core.kv_cache_utils as kcu  # noqa: E402
 
@@ -115,11 +118,17 @@ def main() -> None:
     if lockfile:
         with open(lockfile, "rb") as f:
             lock_digest = hashlib.sha256(f.read()).hexdigest()
+    # A vLLM read from a source tree (no distribution installed) is "unrecorded", as in
+    # oracle/run_scheduler.py provenance.
+    try:
+        distribution = importlib.metadata.version("vllm")
+    except importlib.metadata.PackageNotFoundError:
+        distribution = "unrecorded"
     json.dump({
         "provenance": {
             "generator": "oracle/gen_block_hashes.py",
-            "vllm_version": importlib.metadata.version("vllm").split("+")[0],
-            "vllm_distribution": importlib.metadata.version("vllm"),
+            "vllm_version": vllm.__version__.split("+")[0],
+            "vllm_distribution": distribution,
             "vllm_commit": git("rev-parse", "HEAD"),
             "functions": ["vllm.v1.core.kv_cache_utils.hash_block_tokens", "vllm.v1.core.kv_cache_utils.init_none_hash",
                           "vllm.utils.hashing.sha256"],

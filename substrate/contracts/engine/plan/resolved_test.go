@@ -112,6 +112,7 @@ func TestTPLayoutByOp(t *testing.T) {
 		{TPSharded, "Elementwise", true}, {TPReplicated, "Attention", true},
 		{TPColumn, "Attention", false}, {TPReplicated, "GroupedGEMM", false},
 		{TPReplicated, "AllGather", false},
+		{TPExpertRows, "Gather", true}, {TPExpertRows, "GEMM", false}, {TPReplicated, "Gather", false},
 	} {
 		if got := c.l.ValidFor(c.o); got != c.want {
 			t.Errorf("%q on %s: %v, want %v", c.l, c.o, got, c.want)
