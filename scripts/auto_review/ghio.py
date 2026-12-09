@@ -16,13 +16,14 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 
 
 class GhError(RuntimeError):
-    pass
+    """A failed gh command. The message holds stderr, where gh writes only the HTTP status, and
+    then stdout, where `gh api` writes GitHub's error body (its `message` and `errors`)."""
 
 
 def run(args: list[str], stdin: str | None = None, ok_codes: tuple[int, ...] = (0,)) -> subprocess.CompletedProcess:
     p = subprocess.run(args, input=stdin, capture_output=True, text=True, cwd=ROOT)
     if p.returncode not in ok_codes:
-        raise GhError(f"{' '.join(args[:4])}… exited {p.returncode}: {p.stderr.strip()[:500]}")
+        raise GhError(f"{' '.join(args[:4])}… exited {p.returncode}: {p.stderr.strip()[:500]} {p.stdout.strip()[:500]}".rstrip())
     return p
 
 
