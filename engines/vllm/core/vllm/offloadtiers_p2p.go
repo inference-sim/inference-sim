@@ -223,8 +223,9 @@ func buildP2P(i int, raw map[string]any, topBackpressure map[string]any, chunkBy
 		}
 		port = n
 	}
-	// The bound port is the base plus the data-parallel index (p2p/manager.py:349-357@3b3ffc97);
-	// an engine with an offload is one rank (config.go), index 0.
+	// The bound port is the base plus the data-parallel index (p2p/manager.py:361-362@3b3ffc97): this
+	// engine's tier binds the base, and a data-parallel group binds rank i at the base plus i
+	// (DPGroup.SetPeerAddr).
 	if port < 1 || port > 65535 {
 		return nil, at("port %d must be in 1..65535", port)
 	}
