@@ -49,7 +49,9 @@ concurrency:
 
 # Read-only token for every job, whatever the repository default: jobs on the scale sets get no
 # write credential (actions/checkout persists the token). Nothing here needs more: upload-artifact
-# and the cache use the runtime token, and the oracle workflows declare the same.
+# and the cache use the runtime token, and the oracle workflows declare the same. The one exception
+# is cache-warm, which runs only on a push to main or a dispatch and deletes superseded cache
+# entries (actions: write; scripts/ci_cache_prune_test.go holds every other job to read-only).
 permissions:
   contents: read
 
@@ -1262,6 +1264,12 @@ jobs:
     if: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.save_cache) }}
     runs-on: ${{ matrix.runner || needs.changes.outputs.runner-small || 'ubuntu-latest' }}
     timeout-minutes: 30
+    # actions: write deletes the superseded entries (the last step); the token goes to that step
+    # alone, and the checkout keeps none. A job's block replaces the workflow's, so contents: read
+    # is restated.
+    permissions:
+      contents: read
+      actions: write
     strategy:
       fail-fast: false
       matrix:
@@ -1306,6 +1314,36 @@ jobs:
           path: |
             ~/.cache/go-build
           key: go-build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.mod', 'go.sum') }}-${{ github.sha }}
+
+      # Every save adds an entry of about 1 GB under its commit's key, and a restore by prefix reads
+      # only the newest, so the older ones only fill the 10 GB quota and push out rarely read
+      # entries (#2934). Keep this ref's newest two of this runner type (one a job may have just
+      # restored, and two merges close together) and delete the rest. A failure only warns: the
+      # entries stay, and the next save retries.
+      - name: Delete the superseded Go build caches
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREFIX: go-build-${{ runner.os }}-${{ runner.arch }}-
+          REF: ${{ github.ref }}
+          KEEP: "2"
+        run: |
+          set -uo pipefail
+          api="$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/caches"
+          hdr=(-H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" -H "X-GitHub-Api-Version: 2022-11-28")
+          if ! list="$(curl -sSf "${hdr[@]}" --get "$api" --data-urlencode "key=$PREFIX" --data-urlencode "ref=$REF" -d per_page=100)" ||
+            ! old="$(printf '%s\n' "$list" | jq -r --arg p "$PREFIX" --argjson keep "$KEEP" \
+              '[.actions_caches[] | select(.key | startswith($p))] | sort_by(.created_at) | reverse | .[$keep:][] | "\(.id) \(.key)"')"; then
+            echo "::warning::could not list the caches under $PREFIX on $REF; leaving them for the next save"
+            exit 0
+          fi
+          while read -r id key; do
+            [ -n "$id" ] || continue
+            if curl -sSf -X DELETE "${hdr[@]}" "$api/$id" > /dev/null; then
+              echo "deleted $key ($id)"
+            else
+              echo "::warning::could not delete $key ($id); the next save retries"
+            fi
+          done <<< "$old"
 
   # The oracle environments the oracle scale set restores, kept in main's cache scope, which every
   # pull request reads: a pod restores only an entry a pod saved (no zstd there, so actions/cache
