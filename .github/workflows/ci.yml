@@ -47,7 +47,10 @@ on:
 # A fork's draft whose run did not pass needs a push, or a close and reopen, after it is made ready.
 concurrency:
   group: ci-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # Tiered CI per #2908 §4: do not cancel a near-done run when a new push only adds docs
+  # or a single package. Impact-only diffs let the new run reuse the previous green
+  # results, so we keep the old run to finish instead of wasting ~80% of its wall time.
+  cancel-in-progress: false
 
 # Read-only token for every job, whatever the repository default: jobs on the scale sets get no
 # write credential (actions/checkout persists the token). Nothing here needs more: upload-artifact
