@@ -100,9 +100,29 @@ func jsonString(s string) string {
 	return `"` + r.Replace(s) + `"`
 }
 
+// The old whitespace check finishes quickly in a byte-oriented locale. Use an environment
+// where Bash counts the multibyte dash in the digest as one character.
+func bashUTF8Env(t *testing.T) []string {
+	t.Helper()
+	for _, lang := range []string{"C.UTF-8", "en_US.UTF-8"} {
+		probe := exec.CommandContext(t.Context(), "bash", "-c", `ch=—; [[ ${#ch} -eq 1 ]]`)
+		probe.Env = []string{"PATH=" + os.Getenv("PATH"), "LANG=" + lang}
+		if err := probe.Run(); err == nil {
+			return probe.Env
+		}
+	}
+	const reason = "large digest test requires Bash to use C.UTF-8 or en_US.UTF-8"
+	if os.Getenv("CI") != "" {
+		t.Fatal(reason)
+	}
+	t.Skip(reason)
+	return nil
+}
+
 // A long UTF-8 comment with whitespace on every line exercises the case that stalled Bash 3.2 (#2029).
 func TestCommentDigests_RenderLargeMarkdown(t *testing.T) {
 	needJQ(t)
+	env := bashUTF8Env(t)
 	body := strings.Repeat("- Keep the default — update the table.\n\tVerify each value.\n", 1024) + "End of review."
 	for _, tc := range []struct {
 		script  string
@@ -119,7 +139,7 @@ func TestCommentDigests_RenderLargeMarkdown(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
 			cmd := exec.CommandContext(ctx, "bash", scriptPath(t, tc.script), "--render", path)
-			cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "LANG=en_US.UTF-8"}
+			cmd.Env = env
 			out, err := cmd.Output()
 			if ctx.Err() == context.DeadlineExceeded {
 				t.Fatal("rendering the digest exceeded the 5s deadline")
