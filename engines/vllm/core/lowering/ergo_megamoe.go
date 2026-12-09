@@ -209,9 +209,10 @@ func ergoMegaMoENotes(eng vllmsettings.Settings, sp bool, note func(name, value,
 	note("mega_moe", "priced as its parts",
 		"build "+engineconfig.BuildMegaMoESP+": no coefficient measures DeepGEMM MegaMoE; the routed experts are "+
 			"priced by their weight format's grouped GEMM, the fused shared expert as BF16 GEMMs with the full weight on "+
-			"the shard, and the in-kernel dispatch and combine as the bytes of the all2all backend the plan resolves at the "+
-			"expert group's link rates with no NCCL launch floor, as the kernel moves them itself over a symmetric buffer "+
-			"(vllm/model_executor/layers/fused_moe/deep_gemm_mega_moe.py:1277-1284@42df5c5d), with no overlap credit; padding "+
+			"the shard, and the in-kernel dispatch and combine, when the plan's dispatch is the dense one (allgather_reducescatter), "+
+			"as its bytes at the expert group's link rates with no NCCL launch floor, as the kernel moves them itself over a "+
+			"symmetric buffer (vllm/model_executor/layers/fused_moe/deep_gemm_mega_moe.py:1277-1284@42df5c5d), with no overlap "+
+			"credit; a stated routed all2all backend keeps that backend's NCCL all-to-all price; padding "+
 			"rows are not routed (prepare_megamoe.py:128@42df5c5d) (vllm/models/ergo/nvidia/mega_moe.py@42df5c5d)")
 	if !sp {
 		return

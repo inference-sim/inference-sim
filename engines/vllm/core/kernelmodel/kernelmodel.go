@@ -58,6 +58,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -545,6 +546,11 @@ func fromDecoded(in latencykernel.Inputs, engine engineconfig.Engine, data *load
 	m.assumed = append(languageModelOnlyAssumptions(in.Model, engine, pool.Parallel.PP), cudagraphAssumptions(engine)...)
 	if m.resolved.mamba != nil {
 		m.assumed = append(m.assumed, m.resolved.mamba.assumptions...)
+	}
+	if m.resolved.skipRaised {
+		// The deployment's block_size is not the one the engine runs: say so, as the other raises do.
+		m.assumed = append(m.assumed, "block_size = "+strconv.Itoa(m.engine.BlockSize)+" (the deployment states "+
+			strconv.Itoa(engine.BlockSize)+"): "+m.resolved.sources["block_size"])
 	}
 	m.assumed = append(m.assumed, rackHandoffAssumptions(m.id)...)
 	if s := languageModelOnlySubstitution(in.Model, engine, pool.Parallel.PP); s != nil {

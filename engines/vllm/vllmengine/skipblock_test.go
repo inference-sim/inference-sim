@@ -44,6 +44,12 @@ func TestSkipLayersRaiseTheEnginesBlockSize(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		if stated == "16" {
+			a, ok := e.(interface{ Assumptions() []string })
+			if !ok || !strings.Contains(strings.Join(a.Assumptions(), "\n"), "block_size = 32 (the deployment states 16)") {
+				t.Errorf("stated block_size 16: no engine assumption says the engine runs 32")
+			}
+		}
 		c, ok := e.(interface{ KVCacheCapacity() kv.Capacity })
 		if !ok {
 			t.Fatalf("%T reports no KV capacity", e)
