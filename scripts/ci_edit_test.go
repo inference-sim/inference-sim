@@ -250,6 +250,7 @@ func editCIFiles(t *testing.T) map[string]string {
 }
 
 func TestAnEditOfThePullRequestTextStartsNoCIRun(t *testing.T) {
+	t.Parallel()
 	files := editCIFiles(t)
 	if bad := editCIFindings(t, files); len(bad) > 0 {
 		t.Fatalf("findings:\n%s", strings.Join(bad, "\n"))
@@ -272,21 +273,26 @@ func TestAnEditOfThePullRequestTextStartsNoCIRun(t *testing.T) {
 		}
 	}
 	t.Run("ci.yml runs on an edit", func(t *testing.T) {
+		t.Parallel()
 		has(t, mutate("ci.yml", "types: [opened, synchronize, reopened]", "types: [opened, edited, synchronize, reopened]"), "runs for an edited pull request")
 	})
 	t.Run("a required check changes its name on an edit", func(t *testing.T) {
+		t.Parallel()
 		has(t, mutate("ci.yml", `name: "lint"`, `name: "lint${{ github.event.action == 'edited' && ' (edit)' || '' }}"`), "job lint has a name that depends on the event")
 	})
 	t.Run("a text check runs on an edit", func(t *testing.T) {
+		t.Parallel()
 		has(t, mutate("private-names.yml", "[opened, synchronize, reopened]", "[opened, edited, synchronize, reopened]"), "private-names.yml: runs for an edited pull request")
 		has(t, mutate("golden-change.yml", "[opened, synchronize, reopened]", "[opened, edited, synchronize, reopened]"), "golden-change.yml: runs for an edited pull request")
 		has(t, mutate("blis.yml", "[opened, synchronize, reopened, ready_for_review]", "[opened, edited, synchronize, reopened, ready_for_review]"), "blis.yml: runs for an edited pull request")
 	})
 	t.Run("a check reads the body or the title", func(t *testing.T) {
+		t.Parallel()
 		has(t, mutate("golden-change.yml", "          BASE:", "          BODY: ${{ github.event.pull_request.body }}\n          BASE:"), "golden-change.yml: reads the title or body")
 		has(t, mutate("private-names.yml", "          BASE:", "          TITLE: ${{ github.event.pull_request.title }}\n          BASE:"), "private-names.yml: reads the title or body")
 	})
 	t.Run("blis.yml runs on a schedule", func(t *testing.T) {
+		t.Parallel()
 		has(t, mutate("blis.yml", "  pull_request:\n", "  schedule:\n    - cron: \"17 5 * * *\"\n  pull_request:\n"), "blis.yml: runs on a schedule")
 	})
 }
@@ -351,6 +357,7 @@ func readyFindings(t *testing.T, files map[string]string) []string {
 }
 
 func TestADraftMadeReadyRerunsNoGreenCI(t *testing.T) {
+	t.Parallel()
 	files := readyFiles(t)
 	if bad := readyFindings(t, files); len(bad) > 0 {
 		t.Fatalf("findings:\n%s", strings.Join(bad, "\n"))
@@ -373,12 +380,15 @@ func TestADraftMadeReadyRerunsNoGreenCI(t *testing.T) {
 		}
 	}
 	t.Run("ci.yml runs on ready", func(t *testing.T) {
+		t.Parallel()
 		has(t, mutate("ci.yml", "types: [opened, synchronize, reopened]", "types: [opened, synchronize, reopened, ready_for_review]"), "ci.yml: runs for a draft made ready")
 	})
 	t.Run("ci-retarget.yml ignores ready", func(t *testing.T) {
+		t.Parallel()
 		has(t, mutate("ci-retarget.yml", "types: [edited, ready_for_review]", "types: [edited]"), "ci-retarget.yml: does not run for a draft made ready")
 	})
 	t.Run("the dispatch runs for a fork", func(t *testing.T) {
+		t.Parallel()
 		has(t, mutate("ci-retarget.yml", " && github.event.pull_request.head.repo.full_name == github.repository", ""), "a fork's draft made ready, want false")
 	})
 }
@@ -466,6 +476,7 @@ esac
 }
 
 func TestReadyDispatchesCIOnlyWithoutAGreenRun(t *testing.T) {
+	t.Parallel()
 	run := func(id int, status, conclusion, started string) string {
 		c := "null"
 		if conclusion != "" {
@@ -494,6 +505,7 @@ func TestReadyDispatchesCIOnlyWithoutAGreenRun(t *testing.T) {
 		{"retarget after a push", "edited", "[" + green + "]", "h2", false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			got, out := dispatchScript(t, c.action, c.runs, c.tip)
 			if got != c.want {
 				t.Errorf("dispatched=%v, want %v\n%s", got, c.want, out)
@@ -503,6 +515,7 @@ func TestReadyDispatchesCIOnlyWithoutAGreenRun(t *testing.T) {
 	// More than 100 runs: the API lists runs newest-created first, so a green re-run of an old
 	// failed run can be on a later page. The newest run is that green re-run: no new run.
 	t.Run("newest run on the second page", func(t *testing.T) {
+		t.Parallel()
 		got, out := dispatchScript(t, "ready_for_review",
 			"["+run(5, "completed", "failure", "2026-12-01T02:00:00Z")+"]", "h1",
 			"["+run(4, "completed", "success", "2026-12-01T05:00:00Z")+"]")
@@ -514,10 +527,12 @@ func TestReadyDispatchesCIOnlyWithoutAGreenRun(t *testing.T) {
 
 // The failure paths and the recheck of the ready path (#2903).
 func TestReadyRecheckAndFailurePaths(t *testing.T) {
+	t.Parallel()
 	inProgress := `[{"id": 2, "status": "in_progress", "conclusion": null, "created_at": "2026-12-01T00:00:00Z", "run_started_at": "2026-12-01T02:00:00Z"}]`
 	// A failed query (rate limit, 5xx) must not be read as "no run": the step fails and
 	// dispatches nothing.
 	t.Run("gh exits non-zero", func(t *testing.T) {
+		t.Parallel()
 		got, out, err := runDispatch(t, fakeGH{action: "ready_for_review", runs: "[]", tip: "h1", fail: true})
 		if err == nil || got {
 			t.Errorf("err=%v dispatched=%v, want a failed step and no dispatch\n%s", err, got, out)
@@ -525,6 +540,7 @@ func TestReadyRecheckAndFailurePaths(t *testing.T) {
 	})
 	// No run on the head, on the query and on the recheck, means CI is needed: dispatch.
 	t.Run("empty response twice means no run, so CI is needed", func(t *testing.T) {
+		t.Parallel()
 		got, out, err := runDispatch(t, fakeGH{action: "ready_for_review", runs: "[]", recheck: "[]", tip: "h1"})
 		if err != nil || !got {
 			t.Errorf("err=%v dispatched=%v, want a dispatch\n%s", err, got, out)
@@ -533,6 +549,7 @@ func TestReadyRecheckAndFailurePaths(t *testing.T) {
 	// The push just before "ready" was not listed on the first query, but its run is on the
 	// recheck: that run stands, so no second run on the same head.
 	t.Run("empty first response, a run in progress on the recheck", func(t *testing.T) {
+		t.Parallel()
 		got, out, err := runDispatch(t, fakeGH{action: "ready_for_review", runs: "[]", recheck: inProgress, tip: "h1"})
 		if err != nil || got {
 			t.Errorf("err=%v dispatched=%v, want no dispatch\n%s", err, got, out)
