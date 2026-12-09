@@ -50,6 +50,14 @@
   },
   {
    "head_size": 128,
+   "num_q_heads": 40,
+   "num_kv_heads": 8,
+   "has_sink": false,
+   "has_sliding_window": true,
+   "use_mla": false
+  },
+  {
+   "head_size": 128,
    "num_q_heads": 48,
    "num_kv_heads": 8,
    "has_sink": false,
