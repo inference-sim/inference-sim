@@ -1,4 +1,196 @@
 model	engine	chip	fabric	mode	tp	block_size	outcome	class	issue	methods	detail
+beam-1.0-501b-a23b-dflash2	sglang	b200	ib-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DFlash2BeamDraftModel is not lowered (inference-sim/inference-sim#2344)
+beam-1.0-501b-a23b-dflash2	sglang	b200	ib-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DFlash2BeamDraftModel is not lowered (inference-sim/inference-sim#2344)
+beam-1.0-501b-a23b-dflash2	sglang	b200	roce-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DFlash2BeamDraftModel is not lowered (inference-sim/inference-sim#2344)
+beam-1.0-501b-a23b-dflash2	sglang	b200	roce-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DFlash2BeamDraftModel is not lowered (inference-sim/inference-sim#2344)
+beam-1.0-501b-a23b-dflash2	sglang	b300	ib-800g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DFlash2BeamDraftModel is not lowered (inference-sim/inference-sim#2344)
+beam-1.0-501b-a23b-dflash2	sglang	b300	ib-800g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DFlash2BeamDraftModel is not lowered (inference-sim/inference-sim#2344)
+beam-1.0-501b-a23b-dflash2	sglang	b300	roce-800g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DFlash2BeamDraftModel is not lowered (inference-sim/inference-sim#2344)
+beam-1.0-501b-a23b-dflash2	sglang	b300	roce-800g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DFlash2BeamDraftModel is not lowered (inference-sim/inference-sim#2344)
+beam-1.0-501b-a23b-dflash2	sglang	gb200-nvl72	ib-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DFlash2BeamDraftModel is not lowered (inference-sim/inference-sim#2344)
+beam-1.0-501b-a23b-dflash2	sglang	gb200-nvl72	ib-400g	pd	4	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DFlash2BeamDraftModel is not lowered (inference-sim/inference-sim#2344)
+beam-1.0-501b-a23b-dflash2	sglang	gb200-nvl72	roce-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DFlash2BeamDraftModel is not lowered (inference-sim/inference-sim#2344)
+beam-1.0-501b-a23b-dflash2	sglang	gb200-nvl72	roce-400g	pd	4	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DFlash2BeamDraftModel is not lowered (inference-sim/inference-sim#2344)
+beam-1.0-501b-a23b-dflash2	sglang	gb300	ib-800g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DFlash2BeamDraftModel is not lowered (inference-sim/inference-sim#2344)
+beam-1.0-501b-a23b-dflash2	sglang	gb300	ib-800g	pd	4	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DFlash2BeamDraftModel is not lowered (inference-sim/inference-sim#2344)
+beam-1.0-501b-a23b-dflash2	sglang	gb300	roce-800g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DFlash2BeamDraftModel is not lowered (inference-sim/inference-sim#2344)
+beam-1.0-501b-a23b-dflash2	sglang	gb300	roce-800g	pd	4	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DFlash2BeamDraftModel is not lowered (inference-sim/inference-sim#2344)
+beam-1.0-501b-a23b-dflash2	sglang	h100	ib-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DFlash2BeamDraftModel is not lowered (inference-sim/inference-sim#2344)
+beam-1.0-501b-a23b-dflash2	sglang	h100	ib-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DFlash2BeamDraftModel is not lowered (inference-sim/inference-sim#2344)
+beam-1.0-501b-a23b-dflash2	sglang	h100	roce-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DFlash2BeamDraftModel is not lowered (inference-sim/inference-sim#2344)
+beam-1.0-501b-a23b-dflash2	sglang	h100	roce-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DFlash2BeamDraftModel is not lowered (inference-sim/inference-sim#2344)
+beam-1.0-501b-a23b-dflash2	sglang	h200	ib-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DFlash2BeamDraftModel is not lowered (inference-sim/inference-sim#2344)
+beam-1.0-501b-a23b-dflash2	sglang	h200	ib-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DFlash2BeamDraftModel is not lowered (inference-sim/inference-sim#2344)
+beam-1.0-501b-a23b-dflash2	sglang	h200	roce-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DFlash2BeamDraftModel is not lowered (inference-sim/inference-sim#2344)
+beam-1.0-501b-a23b-dflash2	sglang	h200	roce-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture DFlash2BeamDraftModel is not lowered (inference-sim/inference-sim#2344)
+beam-1.0-501b-a23b-dflash2	vllm	b200	ib-400g	agg	1	16	runs			measured=110;transferred=5;literature=1;vendor_spec=14;assumed=44;not_charged=1	
+beam-1.0-501b-a23b-dflash2	vllm	b200	ib-400g	pd	1	16	runs			measured=220;transferred=10;literature=2;vendor_spec=28;assumed=88;not_charged=2	
+beam-1.0-501b-a23b-dflash2	vllm	b200	roce-400g	agg	1	16	runs			measured=110;transferred=5;vendor_spec=14;assumed=45;not_charged=1	
+beam-1.0-501b-a23b-dflash2	vllm	b200	roce-400g	pd	1	16	runs			measured=220;transferred=10;vendor_spec=28;assumed=90;not_charged=2	
+beam-1.0-501b-a23b-dflash2	vllm	b300	ib-800g	agg	1	16	runs			measured=110;transferred=1;vendor_spec=14;assumed=45;not_charged=1	
+beam-1.0-501b-a23b-dflash2	vllm	b300	ib-800g	pd	1	16	runs			measured=220;transferred=2;vendor_spec=28;assumed=90;not_charged=2	
+beam-1.0-501b-a23b-dflash2	vllm	b300	roce-800g	agg	1	16	runs			measured=110;transferred=1;vendor_spec=14;assumed=45;not_charged=1	
+beam-1.0-501b-a23b-dflash2	vllm	b300	roce-800g	pd	1	16	runs			measured=220;transferred=2;vendor_spec=28;assumed=90;not_charged=2	
+beam-1.0-501b-a23b-dflash2	vllm	gb200-nvl72	ib-400g	agg	1	16	runs			measured=127;transferred=33;literature=1;vendor_spec=14;assumed=21;not_charged=1	
+beam-1.0-501b-a23b-dflash2	vllm	gb200-nvl72	ib-400g	pd	4	16	runs			measured=254;transferred=66;literature=2;vendor_spec=28;assumed=44;not_charged=2	
+beam-1.0-501b-a23b-dflash2	vllm	gb200-nvl72	roce-400g	agg	1	16	runs			measured=127;transferred=33;vendor_spec=14;assumed=22;not_charged=1	
+beam-1.0-501b-a23b-dflash2	vllm	gb200-nvl72	roce-400g	pd	4	16	runs			measured=254;transferred=66;vendor_spec=28;assumed=46;not_charged=2	
+beam-1.0-501b-a23b-dflash2	vllm	gb300	ib-800g	agg	1	16	runs			measured=93;vendor_spec=14;assumed=58;not_charged=1	
+beam-1.0-501b-a23b-dflash2	vllm	gb300	ib-800g	pd	4	16	runs			measured=186;vendor_spec=28;assumed=118;not_charged=2	
+beam-1.0-501b-a23b-dflash2	vllm	gb300	roce-800g	agg	1	16	runs			measured=93;vendor_spec=14;assumed=58;not_charged=1	
+beam-1.0-501b-a23b-dflash2	vllm	gb300	roce-800g	pd	4	16	runs			measured=186;vendor_spec=28;assumed=118;not_charged=2	
+beam-1.0-501b-a23b-dflash2	vllm	h100	ib-400g	agg	1	16	runs			measured=114;transferred=1;literature=1;vendor_spec=14;assumed=40;not_charged=1	
+beam-1.0-501b-a23b-dflash2	vllm	h100	ib-400g	pd	1	16	runs			measured=228;transferred=2;literature=2;vendor_spec=28;assumed=80;not_charged=2	
+beam-1.0-501b-a23b-dflash2	vllm	h100	roce-400g	agg	1	16	runs			measured=114;transferred=1;vendor_spec=14;assumed=41;not_charged=1	
+beam-1.0-501b-a23b-dflash2	vllm	h100	roce-400g	pd	1	16	runs			measured=228;transferred=2;vendor_spec=28;assumed=82;not_charged=2	
+beam-1.0-501b-a23b-dflash2	vllm	h200	ib-400g	agg	1	16	runs			measured=110;transferred=3;literature=1;vendor_spec=14;assumed=38;not_charged=1	
+beam-1.0-501b-a23b-dflash2	vllm	h200	ib-400g	pd	1	16	runs			measured=220;transferred=6;literature=2;vendor_spec=28;assumed=76;not_charged=2	
+beam-1.0-501b-a23b-dflash2	vllm	h200	roce-400g	agg	1	16	runs			measured=110;transferred=3;vendor_spec=14;assumed=39;not_charged=1	
+beam-1.0-501b-a23b-dflash2	vllm	h200	roce-400g	pd	1	16	runs			measured=220;transferred=6;vendor_spec=28;assumed=78;not_charged=2	
+beam-1.0-501b-a23b-fp8	sglang	b200	ib-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture BeamForCausalLM is not lowered (inference-sim/inference-sim#2344)
+beam-1.0-501b-a23b-fp8	sglang	b200	ib-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture BeamForCausalLM is not lowered (inference-sim/inference-sim#2344)
+beam-1.0-501b-a23b-fp8	sglang	b200	roce-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture BeamForCausalLM is not lowered (inference-sim/inference-sim#2344)
+beam-1.0-501b-a23b-fp8	sglang	b200	roce-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture BeamForCausalLM is not lowered (inference-sim/inference-sim#2344)
+beam-1.0-501b-a23b-fp8	sglang	b300	ib-800g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture BeamForCausalLM is not lowered (inference-sim/inference-sim#2344)
+beam-1.0-501b-a23b-fp8	sglang	b300	ib-800g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture BeamForCausalLM is not lowered (inference-sim/inference-sim#2344)
+beam-1.0-501b-a23b-fp8	sglang	b300	roce-800g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture BeamForCausalLM is not lowered (inference-sim/inference-sim#2344)
+beam-1.0-501b-a23b-fp8	sglang	b300	roce-800g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture BeamForCausalLM is not lowered (inference-sim/inference-sim#2344)
+beam-1.0-501b-a23b-fp8	sglang	gb200-nvl72	ib-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture BeamForCausalLM is not lowered (inference-sim/inference-sim#2344)
+beam-1.0-501b-a23b-fp8	sglang	gb200-nvl72	ib-400g	pd	4	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture BeamForCausalLM is not lowered (inference-sim/inference-sim#2344)
+beam-1.0-501b-a23b-fp8	sglang	gb200-nvl72	roce-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture BeamForCausalLM is not lowered (inference-sim/inference-sim#2344)
+beam-1.0-501b-a23b-fp8	sglang	gb200-nvl72	roce-400g	pd	4	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture BeamForCausalLM is not lowered (inference-sim/inference-sim#2344)
+beam-1.0-501b-a23b-fp8	sglang	gb300	ib-800g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture BeamForCausalLM is not lowered (inference-sim/inference-sim#2344)
+beam-1.0-501b-a23b-fp8	sglang	gb300	ib-800g	pd	4	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture BeamForCausalLM is not lowered (inference-sim/inference-sim#2344)
+beam-1.0-501b-a23b-fp8	sglang	gb300	roce-800g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture BeamForCausalLM is not lowered (inference-sim/inference-sim#2344)
+beam-1.0-501b-a23b-fp8	sglang	gb300	roce-800g	pd	4	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture BeamForCausalLM is not lowered (inference-sim/inference-sim#2344)
+beam-1.0-501b-a23b-fp8	sglang	h100	ib-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture BeamForCausalLM is not lowered (inference-sim/inference-sim#2344)
+beam-1.0-501b-a23b-fp8	sglang	h100	ib-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture BeamForCausalLM is not lowered (inference-sim/inference-sim#2344)
+beam-1.0-501b-a23b-fp8	sglang	h100	roce-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture BeamForCausalLM is not lowered (inference-sim/inference-sim#2344)
+beam-1.0-501b-a23b-fp8	sglang	h100	roce-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture BeamForCausalLM is not lowered (inference-sim/inference-sim#2344)
+beam-1.0-501b-a23b-fp8	sglang	h200	ib-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture BeamForCausalLM is not lowered (inference-sim/inference-sim#2344)
+beam-1.0-501b-a23b-fp8	sglang	h200	ib-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture BeamForCausalLM is not lowered (inference-sim/inference-sim#2344)
+beam-1.0-501b-a23b-fp8	sglang	h200	roce-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture BeamForCausalLM is not lowered (inference-sim/inference-sim#2344)
+beam-1.0-501b-a23b-fp8	sglang	h200	roce-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture BeamForCausalLM is not lowered (inference-sim/inference-sim#2344)
+beam-1.0-501b-a23b-fp8	vllm	b200	ib-400g	agg	4	16	runs			measured=110;transferred=5;literature=1;vendor_spec=14;assumed=47;not_charged=1	
+beam-1.0-501b-a23b-fp8	vllm	b200	ib-400g	pd	4	16	runs			measured=220;transferred=10;literature=2;vendor_spec=28;assumed=94;not_charged=2	
+beam-1.0-501b-a23b-fp8	vllm	b200	roce-400g	agg	4	16	runs			measured=110;transferred=5;vendor_spec=14;assumed=48;not_charged=1	
+beam-1.0-501b-a23b-fp8	vllm	b200	roce-400g	pd	4	16	runs			measured=220;transferred=10;vendor_spec=28;assumed=96;not_charged=2	
+beam-1.0-501b-a23b-fp8	vllm	b300	ib-800g	agg	2	16	runs			measured=110;transferred=1;vendor_spec=14;assumed=48;not_charged=1	
+beam-1.0-501b-a23b-fp8	vllm	b300	ib-800g	pd	2	16	runs			measured=220;transferred=2;vendor_spec=28;assumed=96;not_charged=2	
+beam-1.0-501b-a23b-fp8	vllm	b300	roce-800g	agg	2	16	runs			measured=110;transferred=1;vendor_spec=14;assumed=48;not_charged=1	
+beam-1.0-501b-a23b-fp8	vllm	b300	roce-800g	pd	2	16	runs			measured=220;transferred=2;vendor_spec=28;assumed=96;not_charged=2	
+beam-1.0-501b-a23b-fp8	vllm	gb200-nvl72	ib-400g	agg	4	16	runs			measured=127;transferred=33;literature=1;vendor_spec=14;assumed=24;not_charged=1	
+beam-1.0-501b-a23b-fp8	vllm	gb200-nvl72	ib-400g	pd	4	16	runs			measured=254;transferred=66;literature=2;vendor_spec=28;assumed=48;not_charged=2	
+beam-1.0-501b-a23b-fp8	vllm	gb200-nvl72	roce-400g	agg	4	16	runs			measured=127;transferred=33;vendor_spec=14;assumed=25;not_charged=1	
+beam-1.0-501b-a23b-fp8	vllm	gb200-nvl72	roce-400g	pd	4	16	runs			measured=254;transferred=66;vendor_spec=28;assumed=50;not_charged=2	
+beam-1.0-501b-a23b-fp8	vllm	gb300	ib-800g	agg	2	16	runs			measured=93;vendor_spec=14;assumed=61;not_charged=1	
+beam-1.0-501b-a23b-fp8	vllm	gb300	ib-800g	pd	4	16	runs			measured=186;vendor_spec=28;assumed=122;not_charged=2	
+beam-1.0-501b-a23b-fp8	vllm	gb300	roce-800g	agg	2	16	runs			measured=93;vendor_spec=14;assumed=61;not_charged=1	
+beam-1.0-501b-a23b-fp8	vllm	gb300	roce-800g	pd	4	16	runs			measured=186;vendor_spec=28;assumed=122;not_charged=2	
+beam-1.0-501b-a23b-fp8	vllm	h100	ib-400g	agg	8	16	runs			measured=114;transferred=4;literature=1;vendor_spec=14;assumed=42;not_charged=1	
+beam-1.0-501b-a23b-fp8	vllm	h100	ib-400g	pd	8	16	runs			measured=228;transferred=8;literature=2;vendor_spec=28;assumed=84;not_charged=2	
+beam-1.0-501b-a23b-fp8	vllm	h100	roce-400g	agg	8	16	runs			measured=114;transferred=4;vendor_spec=14;assumed=43;not_charged=1	
+beam-1.0-501b-a23b-fp8	vllm	h100	roce-400g	pd	8	16	runs			measured=228;transferred=8;vendor_spec=28;assumed=86;not_charged=2	
+beam-1.0-501b-a23b-fp8	vllm	h200	ib-400g	agg	4	16	runs			measured=110;transferred=6;literature=1;vendor_spec=14;assumed=40;not_charged=1	
+beam-1.0-501b-a23b-fp8	vllm	h200	ib-400g	pd	4	16	runs			measured=220;transferred=12;literature=2;vendor_spec=28;assumed=80;not_charged=2	
+beam-1.0-501b-a23b-fp8	vllm	h200	roce-400g	agg	4	16	runs			measured=110;transferred=6;vendor_spec=14;assumed=41;not_charged=1	
+beam-1.0-501b-a23b-fp8	vllm	h200	roce-400g	pd	4	16	runs			measured=220;transferred=12;vendor_spec=28;assumed=82;not_charged=2	
+beam-1.0-501b-a23b-nvfp4	sglang	b200	ib-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture BeamForCausalLM is not lowered (inference-sim/inference-sim#2344)
+beam-1.0-501b-a23b-nvfp4	sglang	b200	ib-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture BeamForCausalLM is not lowered (inference-sim/inference-sim#2344)
+beam-1.0-501b-a23b-nvfp4	sglang	b200	roce-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture BeamForCausalLM is not lowered (inference-sim/inference-sim#2344)
+beam-1.0-501b-a23b-nvfp4	sglang	b200	roce-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture BeamForCausalLM is not lowered (inference-sim/inference-sim#2344)
+beam-1.0-501b-a23b-nvfp4	sglang	b300	ib-800g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture BeamForCausalLM is not lowered (inference-sim/inference-sim#2344)
+beam-1.0-501b-a23b-nvfp4	sglang	b300	ib-800g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture BeamForCausalLM is not lowered (inference-sim/inference-sim#2344)
+beam-1.0-501b-a23b-nvfp4	sglang	b300	roce-800g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture BeamForCausalLM is not lowered (inference-sim/inference-sim#2344)
+beam-1.0-501b-a23b-nvfp4	sglang	b300	roce-800g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture BeamForCausalLM is not lowered (inference-sim/inference-sim#2344)
+beam-1.0-501b-a23b-nvfp4	sglang	gb200-nvl72	ib-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture BeamForCausalLM is not lowered (inference-sim/inference-sim#2344)
+beam-1.0-501b-a23b-nvfp4	sglang	gb200-nvl72	ib-400g	pd	4	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture BeamForCausalLM is not lowered (inference-sim/inference-sim#2344)
+beam-1.0-501b-a23b-nvfp4	sglang	gb200-nvl72	roce-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture BeamForCausalLM is not lowered (inference-sim/inference-sim#2344)
+beam-1.0-501b-a23b-nvfp4	sglang	gb200-nvl72	roce-400g	pd	4	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture BeamForCausalLM is not lowered (inference-sim/inference-sim#2344)
+beam-1.0-501b-a23b-nvfp4	sglang	gb300	ib-800g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture BeamForCausalLM is not lowered (inference-sim/inference-sim#2344)
+beam-1.0-501b-a23b-nvfp4	sglang	gb300	ib-800g	pd	4	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture BeamForCausalLM is not lowered (inference-sim/inference-sim#2344)
+beam-1.0-501b-a23b-nvfp4	sglang	gb300	roce-800g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture BeamForCausalLM is not lowered (inference-sim/inference-sim#2344)
+beam-1.0-501b-a23b-nvfp4	sglang	gb300	roce-800g	pd	4	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture BeamForCausalLM is not lowered (inference-sim/inference-sim#2344)
+beam-1.0-501b-a23b-nvfp4	sglang	h100	ib-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture BeamForCausalLM is not lowered (inference-sim/inference-sim#2344)
+beam-1.0-501b-a23b-nvfp4	sglang	h100	ib-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture BeamForCausalLM is not lowered (inference-sim/inference-sim#2344)
+beam-1.0-501b-a23b-nvfp4	sglang	h100	roce-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture BeamForCausalLM is not lowered (inference-sim/inference-sim#2344)
+beam-1.0-501b-a23b-nvfp4	sglang	h100	roce-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture BeamForCausalLM is not lowered (inference-sim/inference-sim#2344)
+beam-1.0-501b-a23b-nvfp4	sglang	h200	ib-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture BeamForCausalLM is not lowered (inference-sim/inference-sim#2344)
+beam-1.0-501b-a23b-nvfp4	sglang	h200	ib-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture BeamForCausalLM is not lowered (inference-sim/inference-sim#2344)
+beam-1.0-501b-a23b-nvfp4	sglang	h200	roce-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture BeamForCausalLM is not lowered (inference-sim/inference-sim#2344)
+beam-1.0-501b-a23b-nvfp4	sglang	h200	roce-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture BeamForCausalLM is not lowered (inference-sim/inference-sim#2344)
+beam-1.0-501b-a23b-nvfp4	vllm	b200	ib-400g	agg	2	16	runs			measured=110;transferred=5;literature=1;vendor_spec=14;assumed=48;not_charged=1	
+beam-1.0-501b-a23b-nvfp4	vllm	b200	ib-400g	pd	2	16	runs			measured=220;transferred=10;literature=2;vendor_spec=28;assumed=96;not_charged=2	
+beam-1.0-501b-a23b-nvfp4	vllm	b200	roce-400g	agg	2	16	runs			measured=110;transferred=5;vendor_spec=14;assumed=49;not_charged=1	
+beam-1.0-501b-a23b-nvfp4	vllm	b200	roce-400g	pd	2	16	runs			measured=220;transferred=10;vendor_spec=28;assumed=98;not_charged=2	
+beam-1.0-501b-a23b-nvfp4	vllm	b300	ib-800g	agg	2	16	runs			measured=110;transferred=1;vendor_spec=14;assumed=49;not_charged=1	
+beam-1.0-501b-a23b-nvfp4	vllm	b300	ib-800g	pd	2	16	runs			measured=220;transferred=2;vendor_spec=28;assumed=98;not_charged=2	
+beam-1.0-501b-a23b-nvfp4	vllm	b300	roce-800g	agg	2	16	runs			measured=110;transferred=1;vendor_spec=14;assumed=49;not_charged=1	
+beam-1.0-501b-a23b-nvfp4	vllm	b300	roce-800g	pd	2	16	runs			measured=220;transferred=2;vendor_spec=28;assumed=98;not_charged=2	
+beam-1.0-501b-a23b-nvfp4	vllm	gb200-nvl72	ib-400g	agg	2	16	runs			measured=127;transferred=33;literature=1;vendor_spec=14;assumed=25;not_charged=1	
+beam-1.0-501b-a23b-nvfp4	vllm	gb200-nvl72	ib-400g	pd	4	16	runs			measured=254;transferred=66;literature=2;vendor_spec=28;assumed=50;not_charged=2	
+beam-1.0-501b-a23b-nvfp4	vllm	gb200-nvl72	roce-400g	agg	2	16	runs			measured=127;transferred=33;vendor_spec=14;assumed=26;not_charged=1	
+beam-1.0-501b-a23b-nvfp4	vllm	gb200-nvl72	roce-400g	pd	4	16	runs			measured=254;transferred=66;vendor_spec=28;assumed=52;not_charged=2	
+beam-1.0-501b-a23b-nvfp4	vllm	gb300	ib-800g	agg	2	16	runs			measured=93;vendor_spec=14;assumed=62;not_charged=1	
+beam-1.0-501b-a23b-nvfp4	vllm	gb300	ib-800g	pd	4	16	runs			measured=186;vendor_spec=28;assumed=124;not_charged=2	
+beam-1.0-501b-a23b-nvfp4	vllm	gb300	roce-800g	agg	2	16	runs			measured=93;vendor_spec=14;assumed=62;not_charged=1	
+beam-1.0-501b-a23b-nvfp4	vllm	gb300	roce-800g	pd	4	16	runs			measured=186;vendor_spec=28;assumed=124;not_charged=2	
+beam-1.0-501b-a23b-nvfp4	vllm	h100	ib-400g	agg	8	16	runs			measured=114;transferred=1;literature=1;vendor_spec=14;assumed=42;not_charged=1	
+beam-1.0-501b-a23b-nvfp4	vllm	h100	ib-400g	pd	8	16	runs			measured=228;transferred=2;literature=2;vendor_spec=28;assumed=84;not_charged=2	
+beam-1.0-501b-a23b-nvfp4	vllm	h100	roce-400g	agg	8	16	runs			measured=114;transferred=1;vendor_spec=14;assumed=43;not_charged=1	
+beam-1.0-501b-a23b-nvfp4	vllm	h100	roce-400g	pd	8	16	runs			measured=228;transferred=2;vendor_spec=28;assumed=86;not_charged=2	
+beam-1.0-501b-a23b-nvfp4	vllm	h200	ib-400g	agg	4	16	runs			measured=110;transferred=3;literature=1;vendor_spec=14;assumed=40;not_charged=1	
+beam-1.0-501b-a23b-nvfp4	vllm	h200	ib-400g	pd	4	16	runs			measured=220;transferred=6;literature=2;vendor_spec=28;assumed=80;not_charged=2	
+beam-1.0-501b-a23b-nvfp4	vllm	h200	roce-400g	agg	4	16	runs			measured=110;transferred=3;vendor_spec=14;assumed=41;not_charged=1	
+beam-1.0-501b-a23b-nvfp4	vllm	h200	roce-400g	pd	4	16	runs			measured=220;transferred=6;vendor_spec=28;assumed=82;not_charged=2	
+beam-1.0-501b-a23b	sglang	b200	ib-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture BeamForCausalLM is not lowered (inference-sim/inference-sim#2344)
+beam-1.0-501b-a23b	sglang	b200	ib-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture BeamForCausalLM is not lowered (inference-sim/inference-sim#2344)
+beam-1.0-501b-a23b	sglang	b200	roce-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture BeamForCausalLM is not lowered (inference-sim/inference-sim#2344)
+beam-1.0-501b-a23b	sglang	b200	roce-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture BeamForCausalLM is not lowered (inference-sim/inference-sim#2344)
+beam-1.0-501b-a23b	sglang	b300	ib-800g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture BeamForCausalLM is not lowered (inference-sim/inference-sim#2344)
+beam-1.0-501b-a23b	sglang	b300	ib-800g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture BeamForCausalLM is not lowered (inference-sim/inference-sim#2344)
+beam-1.0-501b-a23b	sglang	b300	roce-800g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture BeamForCausalLM is not lowered (inference-sim/inference-sim#2344)
+beam-1.0-501b-a23b	sglang	b300	roce-800g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture BeamForCausalLM is not lowered (inference-sim/inference-sim#2344)
+beam-1.0-501b-a23b	sglang	gb200-nvl72	ib-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture BeamForCausalLM is not lowered (inference-sim/inference-sim#2344)
+beam-1.0-501b-a23b	sglang	gb200-nvl72	ib-400g	pd	4	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture BeamForCausalLM is not lowered (inference-sim/inference-sim#2344)
+beam-1.0-501b-a23b	sglang	gb200-nvl72	roce-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture BeamForCausalLM is not lowered (inference-sim/inference-sim#2344)
+beam-1.0-501b-a23b	sglang	gb200-nvl72	roce-400g	pd	4	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture BeamForCausalLM is not lowered (inference-sim/inference-sim#2344)
+beam-1.0-501b-a23b	sglang	gb300	ib-800g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture BeamForCausalLM is not lowered (inference-sim/inference-sim#2344)
+beam-1.0-501b-a23b	sglang	gb300	ib-800g	pd	4	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture BeamForCausalLM is not lowered (inference-sim/inference-sim#2344)
+beam-1.0-501b-a23b	sglang	gb300	roce-800g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture BeamForCausalLM is not lowered (inference-sim/inference-sim#2344)
+beam-1.0-501b-a23b	sglang	gb300	roce-800g	pd	4	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture BeamForCausalLM is not lowered (inference-sim/inference-sim#2344)
+beam-1.0-501b-a23b	sglang	h100	ib-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture BeamForCausalLM is not lowered (inference-sim/inference-sim#2344)
+beam-1.0-501b-a23b	sglang	h100	ib-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture BeamForCausalLM is not lowered (inference-sim/inference-sim#2344)
+beam-1.0-501b-a23b	sglang	h100	roce-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture BeamForCausalLM is not lowered (inference-sim/inference-sim#2344)
+beam-1.0-501b-a23b	sglang	h100	roce-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture BeamForCausalLM is not lowered (inference-sim/inference-sim#2344)
+beam-1.0-501b-a23b	sglang	h200	ib-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture BeamForCausalLM is not lowered (inference-sim/inference-sim#2344)
+beam-1.0-501b-a23b	sglang	h200	ib-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture BeamForCausalLM is not lowered (inference-sim/inference-sim#2344)
+beam-1.0-501b-a23b	sglang	h200	roce-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture BeamForCausalLM is not lowered (inference-sim/inference-sim#2344)
+beam-1.0-501b-a23b	sglang	h200	roce-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture BeamForCausalLM is not lowered (inference-sim/inference-sim#2344)
+beam-1.0-501b-a23b	vllm	b200	ib-400g	agg	8	16	runs			measured=110;transferred=5;literature=1;vendor_spec=14;assumed=47;not_charged=1	
+beam-1.0-501b-a23b	vllm	b200	ib-400g	pd	8	16	runs			measured=220;transferred=10;literature=2;vendor_spec=28;assumed=94;not_charged=2	
+beam-1.0-501b-a23b	vllm	b200	roce-400g	agg	8	16	runs			measured=110;transferred=5;vendor_spec=14;assumed=48;not_charged=1	
+beam-1.0-501b-a23b	vllm	b200	roce-400g	pd	8	16	runs			measured=220;transferred=10;vendor_spec=28;assumed=96;not_charged=2	
+beam-1.0-501b-a23b	vllm	b300	ib-800g	agg	4	16	runs			measured=110;transferred=1;vendor_spec=14;assumed=48;not_charged=1	
+beam-1.0-501b-a23b	vllm	b300	ib-800g	pd	4	16	runs			measured=220;transferred=2;vendor_spec=28;assumed=96;not_charged=2	
+beam-1.0-501b-a23b	vllm	b300	roce-800g	agg	4	16	runs			measured=110;transferred=1;vendor_spec=14;assumed=48;not_charged=1	
+beam-1.0-501b-a23b	vllm	b300	roce-800g	pd	4	16	runs			measured=220;transferred=2;vendor_spec=28;assumed=96;not_charged=2	
+beam-1.0-501b-a23b	vllm	gb200-nvl72	ib-400g	agg	8	16	runs			measured=127;transferred=33;literature=1;vendor_spec=14;assumed=24;not_charged=1	
+beam-1.0-501b-a23b	vllm	gb200-nvl72	ib-400g	pd	8	16	runs			measured=254;transferred=66;literature=2;vendor_spec=28;assumed=48;not_charged=2	
+beam-1.0-501b-a23b	vllm	gb200-nvl72	roce-400g	agg	8	16	runs			measured=127;transferred=33;vendor_spec=14;assumed=25;not_charged=1	
+beam-1.0-501b-a23b	vllm	gb200-nvl72	roce-400g	pd	8	16	runs			measured=254;transferred=66;vendor_spec=28;assumed=50;not_charged=2	
+beam-1.0-501b-a23b	vllm	gb300	ib-800g	agg	4	16	runs			measured=93;vendor_spec=14;assumed=61;not_charged=1	
+beam-1.0-501b-a23b	vllm	gb300	ib-800g	pd	4	16	runs			measured=186;vendor_spec=28;assumed=122;not_charged=2	
+beam-1.0-501b-a23b	vllm	gb300	roce-800g	agg	4	16	runs			measured=93;vendor_spec=14;assumed=61;not_charged=1	
+beam-1.0-501b-a23b	vllm	gb300	roce-800g	pd	4	16	runs			measured=186;vendor_spec=28;assumed=122;not_charged=2	
+beam-1.0-501b-a23b	vllm	h100	ib-400g	agg	16	16	runs			measured=114;transferred=1;literature=1;vendor_spec=14;assumed=42;not_charged=1	
+beam-1.0-501b-a23b	vllm	h100	ib-400g	pd	16	16	runs			measured=228;transferred=2;literature=2;vendor_spec=28;assumed=84;not_charged=2	
+beam-1.0-501b-a23b	vllm	h100	roce-400g	agg	16	16	runs			measured=114;transferred=1;vendor_spec=14;assumed=43;not_charged=1	
+beam-1.0-501b-a23b	vllm	h100	roce-400g	pd	16	16	runs			measured=228;transferred=2;vendor_spec=28;assumed=86;not_charged=2	
+beam-1.0-501b-a23b	vllm	h200	ib-400g	agg	8	16	runs			measured=110;transferred=3;literature=1;vendor_spec=14;assumed=40;not_charged=1	
+beam-1.0-501b-a23b	vllm	h200	ib-400g	pd	8	16	runs			measured=220;transferred=6;literature=2;vendor_spec=28;assumed=80;not_charged=2	
+beam-1.0-501b-a23b	vllm	h200	roce-400g	agg	8	16	runs			measured=110;transferred=3;vendor_spec=14;assumed=41;not_charged=1	
+beam-1.0-501b-a23b	vllm	h200	roce-400g	pd	8	16	runs			measured=220;transferred=6;vendor_spec=28;assumed=82;not_charged=2	
 codellama-34b-instruct-hf	sglang	b200	ib-400g	agg	1	0	runs			measured=110;calibrated=1;transferred=4;literature=1;vendor_spec=14;assumed=45;not_charged=1	
 codellama-34b-instruct-hf	sglang	b200	ib-400g	pd	1	0	runs			measured=220;calibrated=2;transferred=8;literature=2;vendor_spec=28;assumed=91;not_charged=2	
 codellama-34b-instruct-hf	sglang	b200	roce-400g	agg	1	0	runs			measured=110;calibrated=1;transferred=4;vendor_spec=14;assumed=46;not_charged=1	
