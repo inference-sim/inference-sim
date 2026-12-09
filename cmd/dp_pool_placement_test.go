@@ -202,14 +202,10 @@ func TestResult_PullsLeaveFromEachPrefillPodsOwnNode(t *testing.T) {
 // The external DP counterpart: under external DP load balancing every rank is its own instance
 // (inference-sim#2699), so the host places an instance at its rank's node, as the router's endpoint
 // topology does, and not as the pool's group of the instance's number (inference-sim#2921). The
-// fixture is the poolkv 1P1D deployment with both pools external, one DP8 group on one 8-GPU node per
-// pool; made 2P2D, each pool has two such groups on two nodes. Each run states --horizon: an external
-// DP group's tier copies keep it from ending on its own (inference-sim#2922).
+// fixture is the poolkv 1P1D deployment with both pools external (poolKVExternalScenario), one DP8
+// group on one 8-GPU node per pool; made 2P2D, each pool has two such groups on two nodes.
 
-// extDPScenario is the poolkv 1P1D deployment with both pools under external DP load balancing.
-const extDPScenario = "deepseek-v4.1-flash-h200-1p1d-dp8-prefill-cpu1t-extlb.yaml"
-
-// twoGroupsPerPool makes extDPScenario 2P2D: four nodes, two for each pool.
+// twoGroupsPerPool makes poolKVExternalScenario 2P2D: four nodes, two for each pool.
 func twoGroupsPerPool(t *testing.T) func(string) string {
 	return func(s string) string {
 		out := strings.Replace(s, "\n  nodes: 2\n", "\n  nodes: 4\n", 1)
@@ -249,12 +245,12 @@ func TestResult_ExternalDPPullsRunBetweenTheirRanksOwnNodes(t *testing.T) {
 	}{
 		{"1P1D", filepath.Join("..", "testdata", "scenarios", "poolkv"),
 			[]string{"nic-egress-node-0", "nic-ingress-node-1"}},
-		{"2P2D", variantDirOf(t, extDPScenario, twoGroupsPerPool(t)),
+		{"2P2D", variantDirOf(t, poolKVExternalScenario, twoGroupsPerPool(t)),
 			[]string{"nic-egress-node-0", "nic-egress-node-1", "nic-ingress-node-2", "nic-ingress-node-3"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			stdout, stderr, err := runKernelCLI(t, "run", "--scenarios", c.dir, "--scenario", extDPScenario,
-				"--rate", "4", "--num-requests", "40", "--seed", "1", "--horizon", "60000000", "--pd-transfer-contention")
+			stdout, stderr, err := runKernelCLI(t, "run", "--scenarios", c.dir, "--scenario", poolKVExternalScenario,
+				"--rate", "4", "--num-requests", "40", "--seed", "1", "--pd-transfer-contention")
 			if err != nil {
 				t.Fatalf("%v\n%s", err, lastLines(stderr, 5))
 			}
@@ -271,12 +267,14 @@ func TestResult_ExternalDPPullsRunBetweenTheirRanksOwnNodes(t *testing.T) {
 // A replay places the instances as the run does (INV-13): the 2P2D external deployment's exported
 // trace, replayed on the same scenario, seed and horizon, reproduces the run's Result. Replay was
 // refused at build time as the run was. A trace header holds one offload block, so the pools state
-// the tier at the deployment level (poolKVDeploymentOffload) and both run it.
+// the tier at the deployment level (poolKVDeploymentOffload) and both run it. Both state --horizon,
+// since INV-13 is stated for identical flags and a replay otherwise derives its horizon from the
+// trace (TestReplayCmd_KernelBackend_ReproducesTheRun).
 func TestReplayCmd_ExternalDPTwoGroupsPerPoolReproducesTheRun(t *testing.T) {
 	two := twoGroupsPerPool(t)
-	dir := variantDirOf(t, extDPScenario, func(s string) string { return poolKVDeploymentOffload(two(s)) })
+	dir := variantDirOf(t, poolKVExternalScenario, func(s string) string { return poolKVDeploymentOffload(two(s)) })
 	prefix := filepath.Join(t.TempDir(), "trace")
-	common := []string{"--scenarios", dir, "--scenario", extDPScenario, "--seed", "1", "--horizon", "60000000",
+	common := []string{"--scenarios", dir, "--scenario", poolKVExternalScenario, "--seed", "1", "--horizon", "60000000",
 		"--pd-transfer-contention"}
 	runOut, runErr, err := runKernelCLI(t, append([]string{"run", "--rate", "4", "--num-requests", "40",
 		"--trace-output", prefix}, common...)...)
