@@ -283,10 +283,16 @@ func (d *EngineDriver) kickGroup(now int64) {
 			// A dummy-only step runs no forward pass and is not in flight: the engine sets busyUntil
 			// and the group wakes when the dummy batches end (NextWake). No more runs this instant.
 			// Its copies start once the compute already queued ends, as for the collapsed driver's
-			// empty step.
+			// empty step. It counts toward the leader's idle watchdog, as the collapsed driver's
+			// empty schedule does (noteIdle, SIM-7, inference-sim#2927): a group that only steps
+			// dummy batches for ever, as in inference-sim#2922, fails the run instead of polling.
+			d.noteIdle(now)
 			d.startTransfers(copies, now)
 			break
 		}
+		// A real step runs a forward pass on some rank, rank 0's or another's: it ends the leader's
+		// run of dummy-only steps, whichever ranks ran.
+		d.idleSteps = 0
 		// A real step runs a forward pass: time it (gpuFreeAt serialises steps exactly as the normal
 		// driver's timeBatch does over this same engine), admit each driver's share at the step's
 		// start, record each rank busy, and keep the batch in flight to complete at its end.

@@ -2,9 +2,11 @@ package sim
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
+	"github.com/inference-sim/inference-sim/engines/vllm/core/vllm/dprankview"
 	"github.com/inference-sim/inference-sim/substrate/contracts/conformance/enginetest"
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine"
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine/plan"
@@ -165,5 +167,108 @@ func TestEngineDriver_WatchdogIdleCountEndsAtEachForwardPass(t *testing.T) {
 	}
 	if d.Metrics.CompletedRequests != 1 {
 		t.Errorf("completed %d requests, want 1", d.Metrics.CompletedRequests)
+	}
+}
+
+// dummyForeverGroup is the leader's engine of an external DP group whose every lockstep step runs
+// only dummy batches and which asks to be stepped again a step later: the #2922 hang's shape at the
+// leader (inference-sim#2927). Everything else is rank 0's view of a real group.
+type dummyForeverGroup struct {
+	engine.Engine
+	ranks, steps int
+}
+
+func (g *dummyForeverGroup) StepDue(engine.Time) bool  { return true }
+func (g *dummyForeverGroup) LockstepSteps() (int, int) { return g.steps, g.steps }
+func (g *dummyForeverGroup) LastActive() []bool        { return make([]bool, g.ranks) }
+func (g *dummyForeverGroup) Schedule(engine.Time) (engine.Batch, error) {
+	g.steps++
+	return engine.Batch{}, nil
+}
+func (g *dummyForeverGroup) NextWake(now engine.Time) (engine.Time, bool) { return now + 100, true }
+
+// pumpGroup runs the group's drivers in event order until their events run out, a watchdog fires
+// or maxEvents have run.
+func pumpGroup(drivers []*EngineDriver, maxEvents int) {
+	for range maxEvents {
+		best := -1
+		var bt int64
+		for i, d := range drivers {
+			if d.StallErr() != nil {
+				return
+			}
+			if !d.HasPendingEvents() {
+				continue
+			}
+			if t := d.PeekNextEventTime(); best == -1 || t < bt {
+				best, bt = i, t
+			}
+		}
+		if best == -1 {
+			return
+		}
+		drivers[best].ProcessNextEvent()
+	}
+}
+
+// The group's leader counts its dummy-only lockstep steps toward the idle watchdog (SIM-7,
+// inference-sim#2927): a group that dummy-steps for ever, as in inference-sim#2922, fails the run at
+// the limit. Before, the leader counted only the ranks that ran tokens, so it never fired.
+func TestEngineDriver_WatchdogFailsAGroupThatOnlyDummySteps(t *testing.T) {
+	const dp = 2
+	g := externalDPGroupEngine(t, dp)
+	views := dprankview.NewEndpointViews(g)
+	leader := &dummyForeverGroup{Engine: views[0], ranks: dp}
+	drivers := []*EngineDriver{
+		NewEngineDriver(leader, EngineDriverConfig{Horizon: 1 << 60, StallSteps: 50}),
+		NewEngineDriver(views[1], EngineDriverConfig{Horizon: 1 << 60, StallSteps: 50}),
+	}
+	for k := range drivers {
+		drivers[k].JoinGroup(drivers[0], k)
+	}
+	drivers[1].InjectArrival(&Request{ID: "a", InputTokens: tokens(10), OutputTokens: tokens(2)})
+	pumpGroup(drivers, 100_000)
+	if err := drivers[0].StallErr(); !errors.Is(err, ErrNoProgress) {
+		t.Fatalf("a group that only dummy-steps: the leader's StallErr = %v after %d steps, want ErrNoProgress", err, leader.steps)
+	}
+}
+
+// A real group's run holds dummy-only steps where each wave winds down; each real step, on any
+// rank, ends the leader's run of them. Rank 0 serves nothing here, so only the other ranks' steps can
+// end it. At most 10 dummy-only steps come in a row and about 60 in all: under a limit of 16 every
+// request completes and no watchdog fires.
+func TestEngineDriver_WatchdogLetsAGroupDummyStepBetweenRealSteps(t *testing.T) {
+	const dp = 4
+	g := externalDPGroupEngine(t, dp)
+	views := dprankview.NewEndpointViews(g)
+	drivers := make([]*EngineDriver, len(views))
+	for k, v := range views {
+		drivers[k] = NewEngineDriver(v, EngineDriverConfig{Horizon: 1 << 60, StallSteps: 16})
+	}
+	for k := range drivers {
+		drivers[k].JoinGroup(drivers[0], k)
+	}
+	// Requests arrive in bursts far enough apart that each wave ends and the group dummy-steps.
+	var reqs []*Request
+	for i := range 24 {
+		r := &Request{ID: fmt.Sprintf("r%d", i), InputTokens: tokens(20 + i), OutputTokens: tokens(3 + i%4),
+			ArrivalTime: int64(i/4) * 50_000}
+		r.MaxOutputLen = len(r.OutputTokens)
+		reqs = append(reqs, r)
+		drivers[1+i%(dp-1)].InjectArrivalAt(r, r.ArrivalTime)
+	}
+	pumpGroup(drivers, 1_000_000)
+	for k, d := range drivers {
+		if err := d.StallErr(); err != nil {
+			t.Fatalf("driver %d: StallErr = %v", k, err)
+		}
+	}
+	for _, r := range reqs {
+		if r.State != StateCompleted {
+			t.Errorf("request %s ended %q, not completed", r.ID, r.State)
+		}
+	}
+	if _, dummy := g.LockstepSteps(); dummy <= 2*16 {
+		t.Fatalf("the group ran %d dummy-only steps; the test needs well over the limit of 16 to mean anything", dummy)
 	}
 }
