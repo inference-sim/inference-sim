@@ -487,10 +487,12 @@ jobs:
           ../../scripts/ci-parallel.sh "$SHARDS" 'shard "$1"'
 
   # The seeded fuzz corpora (tier 2: 4000 scenarios; tier 3: 1000, DP: 1000; the connector: 3300; the
-  # offloading connector: 2600), each from fixed seeds and run through vLLM, then through blis-vllm, which must
-  # match at zero mismatches. A corpus is cached, keyed on the generators, seeds, runners, mock, lock and vLLM
-  # pin, and regenerated when any of them changes; a miss costs minutes, so the corpora are split over two jobs
-  # that run side by side, each restoring or generating its own.
+  # offloading connector: 2600; the LoRA adapter cache: 1000), each from fixed seeds and run through vLLM,
+  # then through blis-vllm, which must match at zero mismatches. A corpus is cached, keyed on the generators,
+  # seeds, runners, mock, lock and vLLM pin, and regenerated when any of them changes; a miss costs minutes, so
+  # the corpora are split over three jobs that run side by side, each restoring or generating its own. The first
+  # two already come close to the time limit when the oracle env and every corpus are cold, so the LoRA corpus
+  # has a job of its own.
   oracle-fuzz:
     name: oracle-fuzz (${{ matrix.corpora }})
     runs-on: ${{ inputs.runner || 'ubuntu-latest' }}
@@ -498,7 +500,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        corpora: ["t2 mamba multi", "t3 connector offloading dcp"]
+        corpora: ["t2 mamba multi", "t3 connector offloading dcp", "lora"]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -588,6 +590,17 @@ jobs:
           set -o pipefail
           mkdir -p oracle/out
           go test -v -count=1 -run 'TestMultiConnectorAgainstVLLM|TestMultiConnectorFuzzCorpusAgainstVLLM' ./core/connector/multi/ | tee oracle/out/multi-results.txt
+      # The worker's LoRA adapter cache (max_cpu_loras) on 1000 fuzz seeds against vLLM's LRUCacheWorkerLoRAManager.
+      # The test skips without its directory, and a skip would read as a pass (X16), so it must report PASS.
+      - name: blis-vllm's LoRA adapter cache against vLLM's (fuzz)
+        if: ${{ !cancelled() && contains(matrix.corpora, 'lora') }}
+        env:
+          BLIS_VLLM_LORA_FUZZ_DIR: ${{ github.workspace }}/engines/vllm/oracle/out/fuzz-lora-traces
+        run: |
+          set -o pipefail
+          mkdir -p oracle/out
+          go test -v -count=1 -run 'TestCacheAgainstFuzzCorpus' ./core/lora/ | tee oracle/out/lora-results.txt
+          grep -q -- '--- PASS: TestCacheAgainstFuzzCorpus (' oracle/out/lora-results.txt
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
