@@ -14,8 +14,8 @@ name: CI on retarget
 # have its run listed yet, so when the query finds no run the step waits READY_RECHECK_SECONDS
 # (default 30) and queries once more; it dispatches only when the recheck also finds none, or finds
 # a completed run that did not succeed (#2903). No run on the head means CI is needed. A failed query
-# (gh or jq exits non-zero) fails the step and dispatches nothing. The /auto-review loop needs none: scripts/auto_review/triage.py
-# reads CI on the head from the PR (statusCheckRollup), not from a run's completion. No all-skipped
+# (gh or jq exits non-zero) fails the step and dispatches nothing. The /auto-review loop (inference-sim/blis-automation) needs
+# none: it reads CI on the head from the PR (statusCheckRollup), not from a run's completion. No all-skipped
 # CI run is ever made, so the green run stays the newest (#2261).
 #
 # Either way, nothing is dispatched once the head branch has moved past the event's commit: that
