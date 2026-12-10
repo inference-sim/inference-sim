@@ -54,8 +54,6 @@ concurrency:
 # and the cache use the runtime token, and the oracle workflows declare the same.
 permissions:
   contents: read
-  actions: read
-  pull-requests: read
 
 env:
   # One module-cache directory for every job and for cache-warm. Go keys a compiled package by
@@ -74,6 +72,10 @@ jobs:
   changes:
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
     outputs:
       build: ${{ steps.groups.outputs.build }}
       lint: ${{ steps.groups.outputs.lint }}
@@ -129,20 +131,18 @@ jobs:
               last_green=""
               last_green_run=""
               if [ -n "$HEAD_REF" ]; then
-                if ! last_green=$(GH_TOKEN="$GH_TOKEN" gh run list --workflow ci.yml --branch "$HEAD_REF" --json conclusion,headSha,databaseId,event --jq 'map(select(.conclusion=="success" and .event=="pull_request")) | .[0].headSha // empty' 2>/dev/null); then
-                  last_green=""
+                if ! last_green_line=$(GH_TOKEN="$GH_TOKEN" gh run list --workflow ci.yml --branch "$HEAD_REF" --json conclusion,headSha,databaseId,event --jq 'map(select(.conclusion=="success" and .event=="pull_request")) | .[0] | "\(.headSha // empty) \(.databaseId // empty)"' 2>/dev/null); then
+                  last_green_line=""
                 fi
+                last_green=$(echo "$last_green_line" | awk '{print $1}')
+                last_green_run=$(echo "$last_green_line" | awk '{print $2}')
                 if [ -n "$last_green" ]; then
-                  if ! last_green_run=$(GH_TOKEN="$GH_TOKEN" gh run list --workflow ci.yml --branch "$HEAD_REF" --json conclusion,headSha,databaseId,event --jq 'map(select(.conclusion=="success" and .event=="pull_request")) | .[0].databaseId // empty' 2>/dev/null); then
-                    last_green_run=""
-                  fi
-                fi
-                if [ -n "$last_green" ] && [ -n "$last_green_run" ]; then
-                  if ! last_green_base=$(GH_TOKEN="$GH_TOKEN" gh api "repos/${{ github.repository }}/actions/runs/$last_green_run" --jq '.pull_requests[0].base.sha // empty' 2>/dev/null); then
+                  last_green_base=""
+                  if [ -n "$last_green_run" ] && ! last_green_base=$(GH_TOKEN="$GH_TOKEN" gh api "repos/${{ github.repository }}/actions/runs/$last_green_run" --jq '.pull_requests[0].base.sha // empty' 2>/dev/null); then
                     last_green_base=""
                   fi
-                  if [ -n "$last_green_base" ] && [ "$last_green_base" != "$(git rev-parse HEAD^1 2>/dev/null)" ]; then
-                    echo "last green $last_green base $last_green_base differs from HEAD^1 $(git rev-parse HEAD^1 2>/dev/null), falling back to HEAD^1..HEAD" >&2
+                  if [ "$last_green_base" != "$(git rev-parse HEAD^1 2>/dev/null)" ]; then
+                    echo "last green $last_green: its base (${last_green_base:-unknown}) is not HEAD^1, falling back to HEAD^1..HEAD" >&2
                     last_green=""
                   fi
                 fi
