@@ -161,10 +161,12 @@ class Poster:
         sweep = ({"head": self.a.reviewed_head, "done": part.get("done") or [],
                   "left": int(part.get("left") or 0), "areas": part.get("areas") or []}
                  if part.get("parts") else None)
-        now = ghio.pr_view(self.repo, self.pr)["headRefOid"]
-        if now != self.a.reviewed_head:
-            return self.defer(clean, now, sweep)
-        self.publish(clean, sweep)
+        # The one read of the PR this round posts from: the head check and the approval both use it,
+        # so a push seen at any point before the post defers the round.
+        lv = ghio.live(self.repo, self.pr)
+        if lv["head"] != self.a.reviewed_head:
+            return self.defer(clean, lv["head"], sweep)
+        self.publish(clean, lv, sweep)
         # Recorded only once the round has posted (or deferred, below): a failed post (fail() saves
         # the state) must not count as a round, mark a part as read, or use up an arrival.
         # A PR reviewed in parts counts once, when its last part posts.
@@ -208,7 +210,7 @@ class Poster:
             deferred["findings"] = [{k: v for k, v in f.items() if k != "body"} for f in deferred["findings"]]
         return self.finish()
 
-    def publish(self, clean: dict[str, Any], sweep: dict[str, Any] | None = None) -> None:
+    def publish(self, clean: dict[str, Any], lv: dict[str, Any], sweep: dict[str, Any] | None = None) -> None:
         old = {f["id"]: f for f in self.st.get("findings", [])}
         # A point another reviewer made is tracked for approval but never posted: no agreement,
         # no restating. Only a reply that disputes it (in replies) is posted.
@@ -245,7 +247,6 @@ class Poster:
         body_only = [f for f in new if f not in inline]
         # Whether this round approves, from its own findings and head (self.st takes them only
         # after this post) and its parts: with a part unread nothing is approved.
-        lv = ghio.live(self.repo, self.pr)
         people = state.pr_people(self.plan)
         now_st = {"findings": clean["findings"], "head": self.a.reviewed_head,
                   "approve_blocked": self.st.get("approve_blocked"), "sweep": sweep}

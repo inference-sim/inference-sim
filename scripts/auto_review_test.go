@@ -938,8 +938,9 @@ func TestAutoReview_NewHeadOnAnyBase(t *testing.T) {
 	}
 }
 
-// fakeGh puts a `gh` on PATH that logs its arguments and answers `pr view` with the given head;
-// the first `unknown` views report mergeable UNKNOWN.
+// fakeGh puts a `gh` on PATH that logs its arguments and answers `pr view` with the given head
+// (FAKE_HEAD_AFTER, when set, from the second view on); the first `unknown` views report
+// mergeable UNKNOWN.
 func fakeGh(t *testing.T, head string, unknown int) (dir string, env []string) {
 	t.Helper()
 	dir = t.TempDir()
@@ -951,7 +952,8 @@ case "$*" in
   "pr view"*)
     n=$(cat "$FAKE_DIR/n" 2>/dev/null || echo 0); n=$((n+1)); echo $n > "$FAKE_DIR/n"
     m=MERGEABLE; if [ "$n" -le "$FAKE_UNKNOWN" ]; then m=UNKNOWN; fi
-    echo "{\"state\":\"OPEN\",\"headRefOid\":\"$FAKE_HEAD\",\"mergeable\":\"$m\",\"statusCheckRollup\":${FAKE_CI:-[]}}";;
+    h=$FAKE_HEAD; if [ -n "$FAKE_HEAD_AFTER" ] && [ "$n" -gt 1 ]; then h=$FAKE_HEAD_AFTER; fi
+    echo "{\"state\":\"OPEN\",\"headRefOid\":\"$h\",\"mergeable\":\"$m\",\"statusCheckRollup\":${FAKE_CI:-[]}}";;
   *"/compare/"*) echo "${FAKE_COMPARE:-diverged}";;
   *"-X POST"*"/reviews"*)
     if [ -n "$FAKE_FAIL_REVIEW" ]; then echo "HTTP 502" >&2; exit 1; fi
@@ -1045,16 +1047,23 @@ func TestAutoReview_MovedHeadDefersTheReview(t *testing.T) {
 		name, live, compare, head string
 		posts                     bool
 	}{{"head unchanged", "h1", "", "h1", true}, {"head moved on", "h2", "ahead", "h1", false},
-		{"history rewritten", "h2", "diverged", "h0", false}} {
+		{"history rewritten", "h2", "diverged", "h0", false},
+		// A push after post.py's one look at the PR, before it posts: the review is of the head it
+		// saw, and no second look lets a newer head slip past the deferral.
+		{"head moves after the look", "h1+h2", "ahead", "h1", true}} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
+			live, after, _ := strings.Cut(c.live, "+")
 			calls, _, st, code := arPost(t, st0, result, map[string]any{"parts": false}, plan,
-				"FAKE_HEAD="+c.live, "FAKE_COMPARE="+c.compare)
+				"FAKE_HEAD="+live, "FAKE_HEAD_AFTER="+after, "FAKE_COMPARE="+c.compare)
 			if code != 0 {
 				t.Fatalf("post.py exit %d\n%s", code, calls)
 			}
 			if posted := strings.Contains(calls, "-X POST repos/o/r/pulls/1/reviews"); posted != c.posts {
 				t.Fatalf("review posted=%v, want %v\n%s", posted, c.posts, calls)
+			}
+			if before, _, ok := strings.Cut(calls, "-X POST repos/o/r/pulls/1/reviews"); ok && strings.Count(before, "pr view") != 1 {
+				t.Errorf("%d reads of the PR before the post, want the one the head check used\n%s", strings.Count(before, "pr view"), before)
 			}
 			if st["head"] != c.head || st["rounds"] != float64(3) {
 				t.Errorf("state head %v rounds %v, want %s and 3", st["head"], st["rounds"], c.head)
