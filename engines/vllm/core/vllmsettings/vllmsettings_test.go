@@ -90,6 +90,7 @@ func TestOfFillsEverySetting(t *testing.T) {
 	// The NCCL variables the lowering states a transfer for are read from the environment map too.
 	e.Env["NCCL_NVLS_ENABLE"], e.Env["NCCL_MNNVL_ENABLE"] = "0", "1"
 	e.Env["VLLM_ENABLE_GEMM_RS"] = "1"
+	e.Env[BeamAlwaysConstrainOutputEnv] = "0"
 	var missing []string
 	zeroes(reflect.ValueOf(Of(e)), "Settings", &missing)
 	noKey := map[string]bool{

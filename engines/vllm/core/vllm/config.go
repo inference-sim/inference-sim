@@ -926,9 +926,10 @@ func refuseUnreadSettings(e engineconfig.Engine) error {
 }
 
 // readEnv are the engine environment variables this engine reads (checkV2RunnerEnv; VLLM_ENABLE_GEMM_RS
-// is the lowering's, core/lowering gemmRS).
+// is the lowering's, core/lowering gemmRS; VLLM_BEAM_ALWAYS_CONSTRAIN_OUTPUT is the lowering's,
+// core/lowering refuseBeamConstrainedOutput).
 var readEnv = append([]string{"PYTHONHASHSEED", "VLLM_USE_V2_MODEL_RUNNER", "UCX_CUDA_IPC_ENABLE_MNNVL", "VLLM_MEMORY_PROFILER_ESTIMATE_CUDAGRAPHS",
-	"PYTORCH_CUDA_ALLOC_CONF", "CUDA_LAUNCH_BLOCKING", "VLLM_ENABLE_GEMM_RS"}, p2pEnvNames...)
+	"PYTORCH_CUDA_ALLOC_CONF", "CUDA_LAUNCH_BLOCKING", "VLLM_ENABLE_GEMM_RS", "VLLM_BEAM_ALWAYS_CONSTRAIN_OUTPUT"}, p2pEnvNames...)
 
 // checkAllocatorWithConnector refuses PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True beside a KV
 // connector, as VllmConfig._verify_kv_transfer_compat does (vllm/config/vllm.py:1373-1425@3b3ffc97):

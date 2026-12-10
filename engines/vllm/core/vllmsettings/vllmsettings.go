@@ -12,6 +12,7 @@ package vllmsettings
 
 import (
 	"slices"
+	"strings"
 
 	"github.com/inference-sim/inference-sim/engines/vllm/core/engineconfig"
 	"github.com/inference-sim/inference-sim/engines/vllm/core/sched"
@@ -109,6 +110,29 @@ type Settings struct {
 	NCCLNVLSEnable, NCCLMNNVLEnable string
 	// GEMMRS is env VLLM_ENABLE_GEMM_RS as stated ("" when unstated).
 	GEMMRS string
+	// ReasoningParser and ToolCallParser are the API server's reasoning_parser and tool_call_parser,
+	// and AutoToolChoice its enable_auto_tool_choice: vLLM builds the tool parser only with it
+	// (ParserManager.get_tool_parser, vllm/parser/parser_manager.py:34-35@3b3ffc97).
+	ReasoningParser, ToolCallParser string
+	AutoToolChoice                  bool
+	// BeamAlwaysConstrainOutput is env VLLM_BEAM_ALWAYS_CONSTRAIN_OUTPUT as stated, nil when unstated;
+	// BeamConstrainsOutput reads it as vLLM does.
+	BeamAlwaysConstrainOutput *string
+}
+
+// BeamAlwaysConstrainOutputEnv is the environment variable the Beam parser reads to decide whether a
+// chat request with no tool or structured-output constraint is still grammar-constrained
+// (vllm/parser/beam.py:194-199@3b3ffc97).
+const BeamAlwaysConstrainOutputEnv = "VLLM_BEAM_ALWAYS_CONSTRAIN_OUTPUT"
+
+// BeamConstrainsOutput is VLLM_BEAM_ALWAYS_CONSTRAIN_OUTPUT as vLLM reads it: true when unset, and a
+// stated value is true only when it is "true" or "1" in any case (vllm/envs.py:276,2036-2038@3b3ffc97).
+func (s Settings) BeamConstrainsOutput() bool {
+	if s.BeamAlwaysConstrainOutput == nil {
+		return true
+	}
+	v := strings.ToLower(*s.BeamAlwaysConstrainOutput)
+	return v == "true" || v == "1"
 }
 
 // FrontendRust is the Rust API-server frontend.
@@ -189,6 +213,10 @@ func (s Settings) Clone() Settings {
 		v := *s.DraftKVPoolCacheFraction
 		s.DraftKVPoolCacheFraction = &v
 	}
+	if s.BeamAlwaysConstrainOutput != nil {
+		v := *s.BeamAlwaysConstrainOutput
+		s.BeamAlwaysConstrainOutput = &v
+	}
 	s.CUDAGraphCaptureSizes = slices.Clone(s.CUDAGraphCaptureSizes)
 	s.KVCacheDTypeSkipLayers = slices.Clone(s.KVCacheDTypeSkipLayers)
 	if s.DBO != nil {
@@ -261,6 +289,12 @@ func Of(e engineconfig.Engine) Settings {
 		NCCLNVLSEnable:           e.Env["NCCL_NVLS_ENABLE"],
 		NCCLMNNVLEnable:          e.Env["NCCL_MNNVL_ENABLE"],
 		GEMMRS:                   e.Env["VLLM_ENABLE_GEMM_RS"],
+		ReasoningParser:          e.ReasoningParser,
+		ToolCallParser:           e.ToolCallParser,
+		AutoToolChoice:           e.EnableAutoToolChoice != nil && *e.EnableAutoToolChoice,
+	}
+	if v, ok := e.Env[BeamAlwaysConstrainOutputEnv]; ok {
+		s.BeamAlwaysConstrainOutput = &v
 	}
 	// attention_config.backend is the same choice as attention_backend (vllm/engine/arg_utils.py:2805-2814@3b3ffc97).
 	if s.AttentionBackend == "" {
