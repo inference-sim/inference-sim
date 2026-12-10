@@ -146,7 +146,9 @@ var matrixClasses = []matrixClass{
 		issue: "inference-sim/inference-sim#2490", why: "a 256-wide attention head beside recurrent layers: the kernel block depends on the FlashAttention version"},
 	{id: "dense_data_parallel_not_modelled", re: regexp.MustCompile(`states dp \d+ for a dense model; DP placement is modelled for MoE models only`), defect: true,
 		why: "data-parallel ranks of a dense model are not placed; vLLM runs them, BLIS asks for independent instances instead"},
-	{id: "upstream_refuses_parallelism", re: regexp.MustCompile(`requires data parallelism 1 and prefill-context parallelism 1 \(got dp \d+, pcp \d+\): .* which vLLM refuses to build with more`),
+	// The second form is Ergo's MoE refusing TP-sharded experts beside data parallelism, vLLM's own
+	// message (vllm/models/ergo/nvidia/moe.py:172-177@3b3ffc97, quoted by the engine's lowering).
+	{id: "upstream_refuses_parallelism", re: regexp.MustCompile(`requires data parallelism 1 and prefill-context parallelism 1 \(got dp \d+, pcp \d+\): .* which vLLM refuses to build with more|TP-sharded experts need DP=1 without sequence parallelism; enable expert parallelism instead`),
 		why: "vLLM refuses this data or prefill-context parallelism for the model on this chip (an upstream rule, quoted in the refusal)"},
 	{id: "upstream_ep_needs_experts", re: regexp.MustCompile(`Number of experts in the model must be greater than 0 when expert parallelism is enabled`),
 		why: "vLLM refuses expert parallelism for a model with no experts (an upstream rule, quoted in the refusal)"},
