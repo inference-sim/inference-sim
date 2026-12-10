@@ -23,9 +23,11 @@ committed value): the table is GPU busy time and the kernel charges every launch
 decode the module's launches are about a third of it (at prefill under 2%, so the prefill rest
 leaves them out). Held out by context and by batch.
 
-THE DATA. $AISIM_GLM53_DATA is the systems/data directory of ai-dynamo/aisim at AISIM_GLM53_SHA
+THE DATA. $AISIM_GLM53_DATA is the systems/data directory of ai-dynamo/aisim at AISIMULATE_SHA
 (.github/workflows/rederive.yml), which holds h200_sxm/glm53_attention/vllm/0.31.0/
-glm53_attention_module_perf.parquet; the writer refuses any other file (TABLE_SHA256). The table
+glm53_attention_module_perf.parquet; the writer refuses any other file (TABLE_SHA256). The
+dataset ai-dynamo/aisim-data, where the other sweeps moved, holds the same rows re-encoded with
+other bytes, so this table stays at the code repository's commit. The table
 times vLLM 0.31.0's whole GLM-5.3 attention module on one rank (Glm5NextMLAAttention: the
 projections, the sparse indexer and its block scorer, FlashInferMLASparseSM90Impl, o_proj), with
 GLM-5.3-Flash's geometry: at TP8, 8 query heads, kv_lora_rank 512, no rope dimension, an index
@@ -635,7 +637,7 @@ def render(text: str, new: list[list[str]]) -> str:
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--data", default=os.environ.get("AISIM_GLM53_DATA", ""),
-                    help="aisim systems/data at AISIM_GLM53_SHA (default $AISIM_GLM53_DATA)")
+                    help="aisim systems/data at AISIMULATE_SHA (default $AISIM_GLM53_DATA)")
     ap.add_argument("--kernel-impls", default=os.environ.get("BLIS_KERNEL_IMPLS", ""),
                     help="the engine release's kernel_impls.json (default $BLIS_KERNEL_IMPLS)")
     ap.add_argument("--check", action="store_true", help="exit 1 if the set would change; write nothing")

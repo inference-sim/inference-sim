@@ -59,6 +59,7 @@ __pycache__/*
 data/
 *.txt
 !testdata/bytegate/cases.txt
+!substrate/registry/inputs/aisim-collections.txt
 !substrate/tools/frontfit/requirements.txt
 
 # binaries

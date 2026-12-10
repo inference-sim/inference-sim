@@ -114,19 +114,35 @@ sources:
         identifiers and hashes only.
 
   - id: aisimulate
-    title: NVIDIA AISimulate operator sweeps (ai-dynamo/aisim, aisim_core/systems/data)
+    title: NVIDIA AISimulate operator sweeps (Hugging Face dataset ai-dynamo/aisim-data, data/op-latency)
     revision:
-      kind: git_commit
-      url: https://github.com/ai-dynamo/aisim/tree/6fdf6fb6b2e1c15b8f5cd1ba35fd2d50cdb2eb18
-      ref: 6fdf6fb6b2e1c15b8f5cd1ba35fd2d50cdb2eb18
+      kind: hf_dataset_revision
+      url: https://huggingface.co/datasets/ai-dynamo/aisim-data/tree/f3a67509673fafa379ccbda4192fc6085ea51d15
+      ref: f3a67509673fafa379ccbda4192fc6085ea51d15
     status: >-
-      No unit list yet. The sweeps are reachable from CI (registry's rederive.yml checks them out
-      at this commit, 2,353 files under python/aisim/src/aisim_core/systems/data/, the path since
-      the rename from ai-dynamo/aisimulate), but the ingest tool for AISimulate is not written; the
-      registry's fitting scripts read the sweeps directly until it is. One table is read at another
-      commit: the DeepSeek-V4.1 FlashMLA sparse decode kernel table dsv4_hca_attn_module_perf at
-      2f0f4cd8606d580567b253d02f3d699fe36db865, the last commit that has it (retired at e8cbe2dc;
-      its successor times the whole attention module).
+      No unit list yet. The sweeps are reachable from CI (registry's rederive.yml fetches
+      data/op-latency/ at this revision with git and Git LFS, the layout
+      data/op-latency/<system>/<op>/<backend>/<version>/, each directory with a manifest.json that
+      states the SHA-256 of each file), but the ingest tool for AISimulate is not written; the
+      registry's fitting scripts read the sweeps directly until it is. The tables moved here from
+      the code repository ai-dynamo/aisim, whose main branch no longer ships systems/data. Every
+      value fitted before the move was fitted at ai-dynamo/aisim 6fdf6fb6b2e1c15b8f5cd1ba35fd2d50cdb2eb18
+      (python/aisim/src/aisim_core/systems/data/), and its cite still names that path and commit:
+      all 2,149 files of the eight systems the registry reads (a100_sxm, b200_sxm, b300_sxm, gb200,
+      gb300, h100_sxm, h200_sxm, l40s) are at this revision under the same relative path: the 827
+      that are not parquet (786 of them collection_meta.yaml) byte for byte, and the 1,322 parquet
+      tables re-encoded with the same rows, columns and dtypes (pandas DataFrame.equals, checked
+      2026-12-10). Three reads stay
+      at the code repository. (1) The AISimulate source that is not a table, at 6fdf6fb6: sdk/
+      (emit_memory.py's activation table), model_configs/ and systems/<sku>.yaml
+      (fit_deepseek_v41_h200.py's geometry and pcie_bw). (2) Tables whose cite pins the bytes of
+      the file, at 6fdf6fb6: the comm/ sweeps relane_allreduce_vllm.py hashes, and the h200
+      glm53_attention/vllm/0.31.0 and sparse_attention/vllm/0.30.0 tables fit_glm53_attention.py
+      and fit_glm53_fp8_prefill_scale.py refuse unless their SHA-256 matches; the re-encoded
+      files here have other bytes. (3) The DeepSeek-V4.1 FlashMLA sparse decode kernel table
+      dsv4_hca_attn_module_perf at 2f0f4cd8606d580567b253d02f3d699fe36db865, the last commit that
+      has it (retired at e8cbe2dc; its successor times the whole attention module); this revision
+      does not hold it.
     # The end-to-end accuracy artifact kernel/scripts/extract_aisimulate_e2e.py reads, pinned to
     # one run (D3). The extractor refuses a summary.json whose SHA-256, run id, attempt, evaluated
     # commit or release tag differs from kernel/scripts/aisimulate_e2e.pin.json, which a test
@@ -154,6 +170,18 @@ sources:
     licence:
       spdx: Apache-2.0
       evidence:
+        # The dataset has no dataset-level licence: no LICENSE, no card and no licence tag at this
+        # revision. Each collection's collection_meta.yaml opens with an SPDX header; the one below
+        # is one of the gb200 vLLM tables the registry reads. Of the 92 collection directories the
+        # registry's coefficients and scripts cite, 91 carry this header at this revision; the one
+        # that does not, h200_sxm/glm53_attention/vllm/0.31.0, is read at the code repository's
+        # commit, under the LICENSE quoted after it.
+        - url: https://huggingface.co/datasets/ai-dynamo/aisim-data/blob/f3a67509673fafa379ccbda4192fc6085ea51d15/data/op-latency/gb200/gemm/vllm/0.31.0/collection_meta.yaml
+          sha256: d8541730a2e583a6972877bce891f751253adfaac6192bc98c57c53fc9009b58
+          lines: "1-2"
+          quote: >-
+            # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All
+            rights reserved. / # SPDX-License-Identifier: Apache-2.0
         - url: https://github.com/ai-dynamo/aisim/blob/6fdf6fb6b2e1c15b8f5cd1ba35fd2d50cdb2eb18/LICENSE
           sha256: f6e57785dee0efcfffbb547e06f5fc8c4257ee1cbd16aa5afeb5df3ae6d1de02
           lines: "10-11"
@@ -176,7 +204,14 @@ sources:
         preamble. The restriction is not AISimulate's own: the end-to-end artifact holds
         measured values from InferenceX, whose terms for results are unstated, through a
         dataset whose terms cannot be read, so the entry is not redistributable and its values
-        are not committed (decided with the maintainer, 2026-11-12).
+        are not committed (decided with the maintainer, 2026-11-12). For the tables, the Apache-2.0
+        identifier rests on the per-collection SPDX header alone. The dataset's
+        THIRD_PARTY_NOTICES.md (sha256
+        c0eee98bb0f2b9e093cfaec9d87cdea74d74946d3fddfae1f4a701dc52942ac2, line 3) scopes itself to
+        one other contribution: "They make no licensing claim about other dataset contributions."
+        Whether a per-file header is enough evidence for the tables is open for the maintainer
+        (issue 2946, decision 2); it changes nothing committed, because the restriction above
+        keeps the entry not redistributable either way.
 
   - id: aisimulate-fpm
     title: NVIDIA forward-pass dataset on Hugging Face (nvidia/aisimulate-fpm-dataset)

@@ -73,11 +73,13 @@ import fit_collectives_vllm as fcv  # noqa: E402
 from fit_collectives import log_error  # noqa: E402
 
 SET_PATH = HERE.parent / "coefficients" / "cost-model-collectives.yaml"
-# Every sweep this writer reads is in the main AISimulate pin (rederive.yml AISIMULATE_SHA):
-# the h100/h200 0.31.0 files there are byte-identical to the ones the earlier all-reduce pin
-# (7980e950) carried.
+# Every sweep this writer reads is in the AISimulate code repository at AISIMULATE_SHA
+# (rederive.yml): the h100/h200 0.31.0 files there are byte-identical to the ones the earlier
+# all-reduce pin (7980e950) carried. Each entry cites the SHA-256 of the file it was fitted
+# from, so the writer reads that commit's files ($AISIMULATE_ALLREDUCE_DATA), not the dataset
+# ai-dynamo/aisim-data, which holds the same rows re-encoded with other bytes.
 AISIMULATE_SHA = "6fdf6fb6b2e1c15b8f5cd1ba35fd2d50cdb2eb18"
-DEFAULT_DATA = (os.environ.get("AISIMULATE_DATA")
+DEFAULT_DATA = (os.environ.get("AISIMULATE_ALLREDUCE_DATA") or os.environ.get("AISIMULATE_DATA")
                 or "/tmp/aisim/python/aisim/src/aisim_core/systems/data")
 NEW = "0.31.0"
 # chip: (sku, device, widths relaned onto NEW, the lane the replaced triple was fitted on)

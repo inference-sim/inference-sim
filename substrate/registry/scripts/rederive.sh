@@ -9,16 +9,23 @@
 # Run from registry/ after `pip install --require-hashes -r scripts/requirements-fit.txt`,
 # with the Go toolchain of contracts/toolchain on PATH (for tools/prcheck):
 #
-#   export AISIMULATE_DATA=<aisimulate>/python/aisimulate/src/aisimulate_core/systems/data
+#   export AISIMULATE_DATA=<aisim-data @AISIM_DATA_REVISION>/data/op-latency   # the sweep tables
+#   export AISIM_CORE=<aisim @AISIMULATE_SHA>/python/aisim/src/aisim_core      # sdk/, model_configs/, systems/<sku>.yaml
 #   export BLIS_CATALOG=<the repository's catalog/ directory>
-#   export AISIMULATE_ALLREDUCE_DATA=<aisimulate @7980e95>/.../systems/data  # relane_allreduce_vllm.py
-#   export AISIM_GLM53_DATA=<aisim @AISIM_GLM53_SHA>/python/aisim/src/aisim_core/systems/data  # fit_glm53_attention.py, fit_glm53_fp8_prefill_scale.py
+#   export AISIMULATE_ALLREDUCE_DATA=$AISIM_CORE/systems/data  # relane_allreduce_vllm.py (cites file hashes)
+#   export AISIM_GLM53_DATA=$AISIM_CORE/systems/data  # fit_glm53_attention.py, fit_glm53_fp8_prefill_scale.py (pin file hashes)
 #   python -I scripts/fetch_cited_inferencex.py <dir>
 #   export COLLECTIVEX_DATA=<dir>                       # test_deepep_ll_graph.py
 #   export OPERATORX_DATA=<dir>                         # test_operatorx.py; the same dir: the fetcher
 #                                                       # writes moe_MiniMax-M3.json there too
 #   export INFERENCEX_GOLDEN=<inferencex>/inferencex-e2e/infx/golden_al_distribution  # optional
 #   scripts/rederive.sh
+#
+# The script points AISIMULATE_DATA at a view it builds of the two (scripts/aisim_view.py). To
+# run one writer by hand, build the same view and point AISIMULATE_DATA at its systems/data:
+#
+#   python -I scripts/aisim_view.py "$AISIMULATE_DATA" "$AISIM_CORE" <view>
+#   AISIMULATE_DATA=<view>/systems/data python scripts/<writer>.py --check
 #
 # REDERIVE_JOBS=N (default 1) runs the tests in N pytest processes at once, on one machine. The
 # tests are independent subprocess runs of the writers (each reads the data and writes only a
@@ -27,15 +34,26 @@
 # deselects the other shares, and the script checks that what it will run is its own share
 # before it runs it. Skips and failures of every process are judged exactly as with one.
 #
-# The pinned commits (AISIMULATE_SHA, INFERENCEX_SHA) live in
+# The pinned revisions (AISIM_DATA_REVISION, AISIMULATE_SHA, INFERENCEX_SHA) live in
 # .github/workflows/rederive.yml, which runs this same script.
 set -euo pipefail
 
-: "${AISIMULATE_DATA:?set AISIMULATE_DATA to the AISimulate systems/data directory}"
+: "${AISIMULATE_DATA:?set AISIMULATE_DATA to the data/op-latency directory of the Hugging Face dataset ai-dynamo/aisim-data at AISIM_DATA_REVISION (rederive.yml)}"
+: "${AISIM_CORE:?set AISIM_CORE to python/aisim/src/aisim_core of ai-dynamo/aisim at AISIMULATE_SHA (rederive.yml): the AISimulate source the sweeps moved away from}"
 : "${BLIS_CATALOG:?set BLIS_CATALOG to the catalog/ directory of this repository}"
-: "${AISIMULATE_ALLREDUCE_DATA:?set AISIMULATE_ALLREDUCE_DATA to the systems/data of aisimulate at AISIMULATE_ALLREDUCE_SHA (rederive.yml), the h100/h200 vLLM 0.31.0 all-reduce sweep}"
+: "${AISIMULATE_ALLREDUCE_DATA:?set AISIMULATE_ALLREDUCE_DATA to the systems/data of aisim at AISIMULATE_SHA (rederive.yml), the vLLM 0.31.0 all-reduce sweeps whose file hashes the entries cite}"
 : "${COLLECTIVEX_DATA:?set COLLECTIVEX_DATA to the directory scripts/fetch_cited_inferencex.py fills}"
-: "${AISIM_GLM53_DATA:?set AISIM_GLM53_DATA to the systems/data of aisim at AISIM_GLM53_SHA (rederive.yml), the GLM-5.3 attention-module table fit_glm53_attention.py reads}"
+: "${AISIM_GLM53_DATA:?set AISIM_GLM53_DATA to the systems/data of aisim at AISIMULATE_SHA (rederive.yml), the GLM-5.3 attention-module table fit_glm53_attention.py reads by its file hash}"
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
+# The writers read one tree in the layout of an aisim_core checkout (scripts/aisim_view.py):
+# the dataset's tables, only the collections in inputs/aisim-collections.txt (the pinned
+# revision also holds collections no committed value was fitted on, and some writers read the
+# newest collection under a directory), beside the code repository's source.
+python -I scripts/aisim_view.py "$AISIMULATE_DATA" "$AISIM_CORE" "$tmp/aisim-view"
+export AISIMULATE_DATA="$tmp/aisim-view/systems/data"
 
 n=$(find "$AISIMULATE_DATA" -name '*.parquet' | wc -l)
 echo "AISimulate parquets present: $n"
@@ -59,8 +77,6 @@ python scripts/emit_internal_acceptance_profiles.py --check
 # what the kernel charges now, or the GLM-5.3 fit below is checked against a stale input.
 (cd .. && go test ./kernel -run '^TestGLM53AttentionRestIsCurrent$' -count=1)
 
-tmp=$(mktemp -d)
-trap 'rm -rf "$tmp"' EXIT
 jobs="${REDERIVE_JOBS:-1}"
 if [ "$jobs" -le 1 ]; then
   python -m pytest validator/ -q -rs --junitxml="$tmp/results.0.xml" -o junit_family=xunit2 | tee "$tmp/pytest.log"

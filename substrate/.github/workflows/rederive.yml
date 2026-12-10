@@ -5,8 +5,8 @@ name: rederive
 # `validate.yml`'s derivation-tests job runs validator/ without the AISimulate sweeps, so
 # test_generated_from_aisimulate.py and test_writers_are_idempotent.py skip there: a pull
 # request that hand-edits a fitted value, or changes a writer, was caught only if its
-# author ran them locally (https://github.com/inference-sim/blis-registry/issues/36). This job checks out AISimulate
-# at the commit every committed value re-derives at and runs the whole suite
+# author ran them locally (https://github.com/inference-sim/blis-registry/issues/36). This job fetches the AISimulate
+# sweeps at the revision every committed value re-derives at and runs the whole suite
 # (scripts/rederive.sh), so a value that its own fitter no longer produces fails.
 #
 # The InferenceX CollectiveX run bodies the GB200 / H200-EP16 DeepEP entries cite, and the
@@ -17,7 +17,7 @@ name: rederive
 # owning issue and an expiry; rederive.sh fails on any other skip (X16, X25).
 #
 # It runs nightly on the full data (SUB-4, SUB-8), on every pull request that changes the
-# registry's coefficients, scripts or tests, and by hand. The checkout is ~135 MB and the
+# registry's coefficients, scripts or tests, and by hand. The fetch is ~250 MB and the
 # gates take ~7 minutes (four pytest processes at once, REDERIVE_JOBS), which a pull request
 # touching those paths pays. It is a gate: its
 # trigger paths are declared below and in .github/gates.yaml, and the nightly status page
@@ -65,9 +65,18 @@ jobs:
     timeout-minutes: 90
     env:
       GOTOOLCHAIN: local
-      # The AISimulate commit the committed values re-derive at. Pinned by SHA because the
-      # repository's history moves; bump it deliberately, together with the diff the
-      # writers produce at the new commit (registry/scripts/rederive.sh lists every writer).
+      # The revision of the Hugging Face dataset ai-dynamo/aisim-data the sweep tables are read
+      # at (catalog/ledger/sources.yaml, source aisimulate): data/op-latency/<system>/<op>/
+      # <backend>/<version>/, the layout of the code repository's systems/data. The tables moved
+      # there from ai-dynamo/aisim, whose main branch no longer ships them. Bump it deliberately,
+      # together with the diff the writers produce at the new revision (registry/scripts/
+      # rederive.sh lists every writer) and a new pre-registration (registry/gates).
+      AISIM_DATA_REVISION: f3a67509673fafa379ccbda4192fc6085ea51d15
+      # The ai-dynamo/aisim commit for what the dataset does not carry: the AISimulate source
+      # (sdk/, model_configs/, systems/<sku>.yaml) and the tables whose entries pin the bytes of
+      # the file (the comm/ sweeps relane_allreduce_vllm.py hashes, and the h200 GLM-5.3 tables
+      # fit_glm53_attention.py and fit_glm53_fp8_prefill_scale.py refuse unless their SHA-256
+      # matches). The dataset holds those tables with the same rows, re-encoded with other bytes.
       # The repository is ai-dynamo/aisim since its rename (f85518b3); the package moved from
       # python/aisimulate/src/aisimulate_core to python/aisim/src/aisim_core with it.
       AISIMULATE_SHA: 6fdf6fb6b2e1c15b8f5cd1ba35fd2d50cdb2eb18
@@ -75,12 +84,8 @@ jobs:
       # decode kernel measured alone, which AISimulate retired at e8cbe2dc. Its successor times
       # the whole attention module, a different boundary (VAL-9), so the DeepSeek-V4.1 writers
       # read the kernel rows here (fit_deepseek_v41_h200.py KERNEL_DATA_SHA) and every other
-      # table at AISIMULATE_SHA.
+      # table at AISIM_DATA_REVISION; the dataset does not hold this table.
       AISIMULATE_DSV4_KERNEL_SHA: 2f0f4cd8606d580567b253d02f3d699fe36db865
-      # A third AISimulate commit (the repository is now ai-dynamo/aisim), for one family: the
-      # GLM-5.3 attention-module table scripts/fit_glm53_attention.py fits, which the main pin
-      # predates. TEMPORARY: it folds into AISIMULATE_SHA at the AISimulate re-pin.
-      AISIM_GLM53_SHA: 6fdf6fb6b2e1c15b8f5cd1ba35fd2d50cdb2eb18
       # The InferenceX commit validator/testdata/inferencex/curves.json pins the golden acceptance
       # curves at (scripts/refresh_inferencex_curves.py moves both together).
       INFERENCEX_SHA: e63beeeee981b5f7bd055685a32cc38ad30c7fdb
@@ -93,11 +98,35 @@ jobs:
       - name: Check out the repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      # The whole aisim_core package (~250 MB): the sweeps under systems/, the model
-      # configs fit_deepseek_v41_h200.py asserts geometry from, and the sdk/ source
-      # emit_memory.py reads NVIDIA's activation table out of. A narrower checkout once
-      # left sdk/ out and failed the memory writer.
-      - name: Check out AISimulate (pinned, the aisim_core package only)
+      # The sweep tables of the eight systems the registry reads (~220 MB), at the pinned
+      # revision. git fetches the commit, and Git LFS fetches each parquet by the SHA-256 its
+      # pointer states, so a file is the pinned one or the step fails. The parquet count is
+      # checked here and again by rederive.sh.
+      - name: Fetch aisim-data (pinned revision, data/op-latency of the systems the registry reads)
+        run: |
+          set -euo pipefail
+          git init -q aisim-data
+          cd aisim-data
+          git remote add origin https://huggingface.co/datasets/ai-dynamo/aisim-data
+          systems="a100_sxm b200_sxm b300_sxm gb200 gb300 h100_sxm h200_sxm l40s"
+          patterns=()
+          for s in $systems; do patterns+=("/data/op-latency/$s/"); done
+          git sparse-checkout set --no-cone "${patterns[@]}"
+          GIT_LFS_SKIP_SMUDGE=1 git fetch -q --depth 1 origin "$AISIM_DATA_REVISION"
+          GIT_LFS_SKIP_SMUDGE=1 git checkout -q FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$AISIM_DATA_REVISION"
+          include=""
+          for s in $systems; do include="${include:+$include,}data/op-latency/$s/**"; done
+          git lfs pull --include "$include"
+          n=$(find data/op-latency -name '*.parquet' -size +200c | wc -l)
+          echo "aisim-data parquets fetched: $n"
+          test "$n" -gt 1300
+
+      # What the dataset does not carry: the model configs fit_deepseek_v41_h200.py asserts
+      # geometry from, the system descriptors it reads pcie_bw from, the sdk/ source emit_memory.py
+      # reads NVIDIA's activation table out of (a checkout that once left sdk/ out failed the
+      # memory writer), and the tables whose file hashes the entries pin (AISIMULATE_SHA above).
+      - name: Check out AISimulate (pinned, the source and the hash-pinned tables only)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ai-dynamo/aisim
@@ -105,7 +134,13 @@ jobs:
           path: aisimulate
           fetch-depth: 1
           sparse-checkout: |
-            python/aisim/src/aisim_core
+            python/aisim/src/aisim_core/sdk/
+            python/aisim/src/aisim_core/model_configs/
+            python/aisim/src/aisim_core/systems/*.yaml
+            python/aisim/src/aisim_core/systems/data/*/comm/
+            python/aisim/src/aisim_core/systems/data/h200_sxm/glm53_attention/
+            python/aisim/src/aisim_core/systems/data/h200_sxm/sparse_attention/vllm/0.30.0/
+          sparse-checkout-cone-mode: false
 
       # Before the rename, so the old package path.
       - name: Check out AISimulate at the DeepSeek-V4 kernel pin (the FlashMLA sparse table only)
@@ -118,17 +153,6 @@ jobs:
           sparse-checkout: |
             python/aisimulate/src/aisimulate_core/systems/data/h100_sxm/sparse_attention/vllm/0.25.0
             python/aisimulate/src/aisimulate_core/systems/data/h200_sxm/sparse_attention/vllm/0.25.0
-
-      - name: Check out aisim at the GLM-5.3 pin (the h200 GLM-5.3 attention module and DSA context table only)
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: ai-dynamo/aisim
-          ref: ${{ env.AISIM_GLM53_SHA }}
-          path: aisim-glm53
-          fetch-depth: 1
-          sparse-checkout: |
-            python/aisim/src/aisim_core/systems/data/h200_sxm/glm53_attention
-            python/aisim/src/aisim_core/systems/data/h200_sxm/sparse_attention/vllm/0.30.0
 
       - name: Check out blis-vllm's kernel_impls.json (pinned)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -170,15 +194,16 @@ jobs:
 
       - name: Run every gate with the data present
         env:
-          AISIMULATE_DATA: ${{ github.workspace }}/aisimulate/python/aisim/src/aisim_core/systems/data
+          AISIMULATE_DATA: ${{ github.workspace }}/aisim-data/data/op-latency
+          AISIM_CORE: ${{ github.workspace }}/aisimulate/python/aisim/src/aisim_core
           AISIMULATE_DSV4_KERNEL_DATA: ${{ github.workspace }}/aisimulate-dsv4-kernel/python/aisimulate/src/aisimulate_core/systems/data
           BLIS_CATALOG: ${{ github.workspace }}/catalog
           BLIS_KERNEL_IMPLS: ${{ github.workspace }}/blis-vllm/kernel_impls.json
-          # The all-reduce sweeps are in the main pin since 6fdf6fb6 (the h100/h200 0.31.0 files
-          # are byte-identical to the earlier all-reduce pin's); rederive.sh still names the
-          # variable, so it points at the same tree.
+          # The all-reduce sweeps and the GLM-5.3 tables at AISIMULATE_SHA, whose file hashes the
+          # entries cite (the h100/h200 0.31.0 all-reduce files there are byte-identical to the
+          # earlier all-reduce pin's).
           AISIMULATE_ALLREDUCE_DATA: ${{ github.workspace }}/aisimulate/python/aisim/src/aisim_core/systems/data
-          AISIM_GLM53_DATA: ${{ github.workspace }}/aisim-glm53/python/aisim/src/aisim_core/systems/data
+          AISIM_GLM53_DATA: ${{ github.workspace }}/aisimulate/python/aisim/src/aisim_core/systems/data
           INFERENCEX_GOLDEN: ${{ github.workspace }}/inferencex/inferencex-e2e/infx/golden_al_distribution
           COLLECTIVEX_DATA: ${{ runner.temp }}/collectivex
           OPERATORX_DATA: ${{ runner.temp }}/collectivex

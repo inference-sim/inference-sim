@@ -193,7 +193,7 @@ def render(text: str, e: list[str]) -> str:
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--data", default=os.environ.get("AISIM_GLM53_DATA", ""),
-                    help="aisim systems/data at AISIM_GLM53_SHA (default $AISIM_GLM53_DATA)")
+                    help="aisim systems/data at AISIMULATE_SHA (default $AISIM_GLM53_DATA)")
     ap.add_argument("--check", action="store_true", help="exit 1 if the set would change; write nothing")
     args = ap.parse_args(argv[1:])
     if not args.data:

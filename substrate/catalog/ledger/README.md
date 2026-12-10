@@ -389,7 +389,8 @@ while its pinned artifacts are still downloadable.
 
 ## Other sources
 
-AISimulate (`ai-dynamo/aisimulate` at `2f0f4cd8`, since renamed `ai-dynamo/aisim`) and the forward-pass dataset
+AISimulate (the Hugging Face dataset `ai-dynamo/aisim-data` at `f3a67509`, where the sweeps moved from
+`ai-dynamo/aisim`) and the forward-pass dataset
 (`nvidia/aisimulate-fpm-dataset` at `dbfcdd9e`) are listed in `sources.yaml` with their
 licences, but they have no unit list yet. Both are reachable from CI, and their ingest tools
 are not yet written. The forward-pass dataset's README states that it has no approved
