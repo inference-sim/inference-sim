@@ -122,10 +122,11 @@ func (s Settings) Speculating() bool { return s.Speculative != nil && s.Speculat
 // DBO is dual-batch overlap.
 type DBO struct{ Enabled bool }
 
-// EPLB is expert-parallel load balancing.
+// EPLB is expert-parallel load balancing. NumRedundantExperts is nil where the block states
+// none, which the engine resolves from the layout (engineconfig.RedundantExperts).
 type EPLB struct {
 	Enabled             bool
-	NumRedundantExperts int
+	NumRedundantExperts *int
 }
 
 // Speculative is the drafter: its method and how many tokens it drafts a step.
@@ -196,6 +197,10 @@ func (s Settings) Clone() Settings {
 	}
 	if s.EPLB != nil {
 		v := *s.EPLB
+		if v.NumRedundantExperts != nil {
+			n := *v.NumRedundantExperts
+			v.NumRedundantExperts = &n
+		}
 		s.EPLB = &v
 	}
 	if s.Speculative != nil {
