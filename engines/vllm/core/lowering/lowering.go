@@ -711,6 +711,7 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 		p.TokenShardedRoles = ergoTokenShardedRoles()
 	}
 	if ergoMegaMoE(g, eng) {
+		p.FusedGEMMRoles = ergoMegaMoEFusedRoles()
 		ergoMegaMoENotes(eng, ergoSP, note)
 	}
 	if p.Sampling, err = ergoTerms(g, deploymentParallel{TP: pl.TP}, eng.MaxNumSeqs, eng, note); err != nil {
