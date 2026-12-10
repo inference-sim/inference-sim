@@ -151,7 +151,7 @@ func TestOfCarriesEachValue(t *testing.T) {
 		"CPKVCacheInterleaveSize":  {s.CPKVCacheInterleaveSize, e.CPKVCacheInterleaveSize},
 		"DCPKVCacheInterleaveSize": {s.DCPKVCacheInterleaveSize, e.DCPKVCacheInterleaveSize},
 		"NumSpecTokens":            {s.Speculative.NumSpecTokens, e.Speculative.NumSpecTokens},
-		"NumRedundantExperts":      {s.EPLB.NumRedundantExperts, e.EPLB.NumRedundantExperts},
+		"NumRedundantExperts":      {*s.EPLB.NumRedundantExperts, *e.EPLB.NumRedundantExperts},
 		"MaxCUDAGraphCaptureSize":  {*s.MaxCUDAGraphCaptureSize, *e.MaxCUDAGraphCaptureSize},
 		"CUDAGraphCaptureSizes":    {s.CUDAGraphCaptureSizes[0], e.CUDAGraphCaptureSizes[0]},
 	} {

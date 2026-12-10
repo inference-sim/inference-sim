@@ -698,7 +698,8 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 				"and the tensor-parallel all-reduce combines them")
 	}
 	if e := eng.EPLB; e != nil && e.Enabled {
-		p.MoE.RedundantExperts = e.NumRedundantExperts
+		p.MoE.RedundantExperts = engineconfig.RedundantExperts(e.NumRedundantExperts,
+			stackRoutedExperts(g), pl.ExpertParallelWidth())
 	}
 	p.MoE.Dispatch = dispatchKernel(backend)
 	if backend == "passthrough" {
