@@ -8186,6 +8186,17 @@ def handler_dflash2(cfg, raw, model):
     if unread:
         raise DeriveError(f"{model}: dflash_config states {unread}, which this handler does not "
                           f"read; each changes the draft the engine builds")
+    # vLLM reads sample_from_anchor from dflash_config (refused above as an unread key) or, absent
+    # there, from the top level of the config (DFlashSpeculatorConfig.sample_from_anchor,
+    # vllm/v1/worker/gpu/spec_decode/dflash/config.py:72-102@3b3ffc97). True is the anchor-first
+    # layout, K query rows a request (num_query_tokens, :104-107); the graph and the engine's plan
+    # state the fill-in layout, the bonus token and K mask tokens, K + 1 rows. So only an absent or
+    # false top-level value is the draft priced here.
+    if "sample_from_anchor" in cfg and cfg["sample_from_anchor"] is not False:
+        raise DeriveError(f"{model}: sample_from_anchor is {cfg['sample_from_anchor']!r}; vLLM then "
+                          f"drafts anchor-first, K query rows a request rather than the fill-in "
+                          f"block's K + 1 (dflash/config.py:72-107@3b3ffc97), which this handler "
+                          f"does not price")
     hidden = whole(require(cfg, "hidden_size", model), "hidden_size")
     layers = positive(require(cfg, "num_layers", model), "num_hidden_layers")
     nq = whole(require(cfg, "num_q_heads", model), "num_attention_heads")

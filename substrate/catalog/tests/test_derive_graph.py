@@ -8287,6 +8287,10 @@ def test_dflash2_drafts_a_block_from_the_targets_captured_states(tmp_path):
     ({"draft_vocab_size": 32000}, "draft_vocab_size differs"),
     ({"layer_types": ["full_attention"] * 5}, "sliding-window"),
     ({"dflash_config": {**DFLASH2_CFG["dflash_config"], "conv_group_size": 24}}, "does not divide"),
+    ({"sample_from_anchor": True}, "sample_from_anchor is True.*anchor-first"),
+    ({"sample_from_anchor": 1}, "sample_from_anchor is 1"),
+    ({"sample_from_anchor": None}, "sample_from_anchor is None"),
+    ({"dflash_config": {**DFLASH2_CFG["dflash_config"], "sample_from_anchor": False}}, "does not read"),
 ])
 def test_dflash2_refuses_what_it_does_not_price(tmp_path, edit, why):
     sys.path.insert(0, str(DERIVER.parent))
@@ -12254,8 +12258,24 @@ def test_beam_dflash2_and_its_targets_name_each_other():
     ({"dflash_config": {**config_of(MODELS / BEAM_DFLASH2)["dflash_config"], "causal": True}},
      "does not read"),
     ({"layer_types": ["full_attention"] * 5}, "layer_types"),
+    ({"sample_from_anchor": True}, "sample_from_anchor is True.*anchor-first"),
+    ({"sample_from_anchor": "false"}, "sample_from_anchor is 'false'"),
 ])
 def test_beam_dflash2_refuses_a_config_it_would_misprice(tmp_path, edit, match):
     raw = {**config_of(MODELS / BEAM_DFLASH2), **edit}
     with pytest.raises(Exception, match=match):
         _derive_raw(raw, tmp_path, BEAM_DFLASH2)
+
+
+@pytest.mark.parametrize("name, raw", [
+    ("muse-spark-open-dflash2", DFLASH2_CFG),
+    (BEAM_DFLASH2, config_of(MODELS / BEAM_DFLASH2)),
+])
+def test_dflash2_a_false_sample_from_anchor_is_the_fill_in_block_priced(tmp_path, name, raw):
+    """vLLM reads an absent and a false top-level sample_from_anchor alike, the fill-in layout of
+    K + 1 query rows (dflash/config.py:72-107@3b3ffc97), so both derive the same graph."""
+    assert "sample_from_anchor" not in raw
+    def graph(cfg):
+        # derived_from carries the config's own sha256, which the added key changes.
+        return {k: v for k, v in _derive_raw(cfg, tmp_path, name).items() if k != "derived_from"}
+    assert graph({**raw, "sample_from_anchor": False}) == graph(raw)
