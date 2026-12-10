@@ -1193,9 +1193,11 @@ jobs:
   # engines and the substrate are directories of this module, so `go test ./...` covers them. The
   # packages are split by import path into parallel shards; the job named selected-deps, after the
   # shards, fails unless they ran every package once.
+  # No name: GitHub then shows "selected-deps-shards (rest, 1, 2)" for a shard that runs and
+  # "selected-deps-shards" when the job is skipped; a name holding ${{ matrix }} would be shown
+  # unexpanded when skipped, as GitHub never builds the matrix of a skipped job.
   selected-deps-shards:
     needs: [changes, gate]
-    name: selected-deps (${{ matrix.kind }} ${{ matrix.shard }}/${{ matrix.shards }})
     if: ${{ !cancelled() && needs.changes.outputs.selected == 'true' && needs.gate.result == 'success' }}
     runs-on: ${{ needs.changes.outputs.runner-small || 'ubuntu-latest' }}
     timeout-minutes: 25
@@ -1543,38 +1545,32 @@ jobs:
   # when a package with a concurrency primitive is in neither the raced list nor EXCLUDED, so a
   # package added later cannot escape the race run. The legs run side by side.
   vllm-race:
-    name: vllm-race (${{ matrix.name }})
     needs: [changes, gate]
     if: ${{ !cancelled() && needs.changes.outputs.vllm == 'true' && needs.gate.result == 'success' }}
-    runs-on: ${{ (matrix.large && needs.changes.outputs.runner-large) || needs.changes.outputs.runner-small || 'ubuntu-latest' }}
+    # The census prices on every CPU and shard 5 holds the 223-subtest figure test, so both run on
+    # the large runner when there is one.
+    runs-on: ${{ (contains(fromJSON('["vllmengine-5","kernelmodel-census"]'), matrix.leg) && needs.changes.outputs.runner-large) || needs.changes.outputs.runner-small || 'ubuntu-latest' }}
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - name: core
-            pkgs: "./engines/vllm ./engines/vllm/internal/substratedata ./engines/vllm/core/vllm ./engines/vllm/core/sched ./engines/vllm/core/engine ./engines/vllm/core/kvtransfer ./engines/vllm/core/connector/... ./engines/vllm/core/kv ./engines/vllm/core/lowering"
-          # The package's tests, split by name (scripts/ci-shard.sh): the tests with a recorded
-          # -race duration (.github/ci-durations/vllmengine-race.tsv) are dealt longest first onto
-          # the least-loaded shard, any other test is hashed, and vllm-race-vllmengine proves the
-          # five together ran every test once. TestEngineKVStartupFigureAgainstTheLoggedOne (223
-          # parallel subtests, about 15 min on a hosted runner) has shard 5 to itself
-          # (CI_SHARD_SOLO), on the large runner when there is one: its subtests use every CPU.
-          - {name: vllmengine-1, pkgs: "./engines/vllm/vllmengine", shard: 1, shards: 5}
-          - {name: vllmengine-2, pkgs: "./engines/vllm/vllmengine", shard: 2, shards: 5}
-          - {name: vllmengine-3, pkgs: "./engines/vllm/vllmengine", shard: 3, shards: 5}
-          - {name: vllmengine-4, pkgs: "./engines/vllm/vllmengine", shard: 4, shards: 5}
-          - {name: vllmengine-5, pkgs: "./engines/vllm/vllmengine", shard: 5, shards: 5, large: true}
-          # The block-size census is the slowest race test; it ran as four slices before the merge.
-          # It prices the census on every CPU, so it runs on the large runner.
-          - name: kernelmodel-census
-            pkgs: "./engines/vllm/core/kernelmodel"
-            only: "^TestBlockSizeResolutionOverTheCensusFixtures$"
-            large: true
+        # Only the leg's name is in the matrix, so GitHub shows a running leg as
+        # "vllm-race (<leg>)" and a skipped job as "vllm-race" (it appends every matrix value, and
+        # shows a name holding ${{ matrix }} unexpanded when skipped). The step "The leg's
+        # packages" derives each leg's packages, test filter and shard from its name.
+        # The vllmengine legs are the package's tests split by name (scripts/ci-shard.sh): the
+        # tests with a recorded -race duration (.github/ci-durations/vllmengine-race.tsv) are dealt
+        # longest first onto the least-loaded shard, any other test is hashed, and
+        # vllm-race-vllmengine proves the five together ran every test once.
+        # TestEngineKVStartupFigureAgainstTheLoggedOne (223 parallel subtests, about 15 min on a
+        # hosted runner) has shard 5 to itself (CI_SHARD_SOLO). The block-size census is the
+        # slowest race test; it ran as four slices before the merge.
+        leg: [core, vllmengine-1, vllmengine-2, vllmengine-3, vllmengine-4, vllmengine-5, kernelmodel-census]
     env:
       GOTOOLCHAIN: local
-      # The union of the legs' packages. Keep the two in step: the guard step fails when a package
-      # with a primitive is in neither this list nor EXCLUDED.
+      # The union of the legs' packages (step "The leg's packages"). Keep the two in step: the guard
+      # step fails when a package with a primitive is in neither this list nor EXCLUDED, and
+      # scripts/ci_vllm_race_test.go fails when the legs' packages are not exactly this list.
       RACE_PKGS: >-
         ./engines/vllm ./engines/vllm/internal/substratedata ./engines/vllm/core/vllm ./engines/vllm/core/sched
         ./engines/vllm/core/engine ./engines/vllm/vllmengine ./engines/vllm/core/kvtransfer
@@ -1592,8 +1588,29 @@ jobs:
       - name: Setup Go
         uses: ./.github/actions/go-toolchain
 
+      - name: The leg's packages
+        id: leg
+        env:
+          LEG: ${{ matrix.leg }}
+        run: |
+          set -euo pipefail
+          only=""
+          shard=""
+          case "$LEG" in
+            core)
+              pkgs="./engines/vllm ./engines/vllm/internal/substratedata ./engines/vllm/core/vllm ./engines/vllm/core/sched ./engines/vllm/core/engine ./engines/vllm/core/kvtransfer ./engines/vllm/core/connector/... ./engines/vllm/core/kv ./engines/vllm/core/lowering" ;;
+            vllmengine-[1-5])
+              pkgs="./engines/vllm/vllmengine"
+              shard="${LEG#vllmengine-}" ;;
+            kernelmodel-census)
+              pkgs="./engines/vllm/core/kernelmodel"
+              only='^TestBlockSizeResolutionOverTheCensusFixtures$' ;;
+            *) echo "no settings for leg $LEG"; exit 1 ;;
+          esac
+          { echo "pkgs=$pkgs"; echo "only=$only"; echo "shard=$shard"; } >> "$GITHUB_OUTPUT"
+
       - name: Every package with concurrency primitives is under -race
-        if: matrix.name == 'core'
+        if: matrix.leg == 'core'
         run: |
           set -euo pipefail
           tmp="$(mktemp -d)"
@@ -1610,10 +1627,10 @@ jobs:
           if [ -n "$missing" ]; then echo "not under -race and not excluded:"; echo "$missing"; exit 1; fi
 
       - name: go test -race
-        if: ${{ !matrix.shard }}
+        if: ${{ !steps.leg.outputs.shard }}
         env:
-          PKGS: ${{ matrix.pkgs }}
-          ONLY: ${{ matrix.only }}
+          PKGS: ${{ steps.leg.outputs.pkgs }}
+          ONLY: ${{ steps.leg.outputs.only }}
         run: |
           set -euo pipefail
           args=()
@@ -1622,18 +1639,24 @@ jobs:
           go test -race -count=1 -timeout 50m "${args[@]}" $PKGS
 
       - name: go test -race, one shard
-        if: ${{ matrix.shard }}
+        if: ${{ steps.leg.outputs.shard }}
         env:
+          SHARD: ${{ steps.leg.outputs.shard }}
+          PKGS: ${{ steps.leg.outputs.pkgs }}
           CI_SHARD_DURATIONS: .github/ci-durations/vllmengine-race.tsv
           CI_SHARD_SOLO: TestEngineKVStartupFigureAgainstTheLoggedOne
           CI_SHARD_LIST_FLAGS: -race
-        run: scripts/ci-shard.sh ${{ matrix.shard }} ${{ matrix.shards }} "$RUNNER_TEMP/evidence" ${{ matrix.pkgs }} -race -count=1 -timeout 50m
+        run: |
+          set -euo pipefail
+          # Five shards: the legs vllmengine-1 to vllmengine-5.
+          # shellcheck disable=SC2086
+          scripts/ci-shard.sh "$SHARD" 5 "$RUNNER_TEMP/evidence" $PKGS -race -count=1 -timeout 50m
 
       - name: Keep the evidence of what this shard ran
-        if: ${{ !cancelled() && matrix.shard }}
+        if: ${{ !cancelled() && steps.leg.outputs.shard }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: evidence-vllmengine-race-${{ matrix.shard }}
+          name: evidence-vllmengine-race-${{ steps.leg.outputs.shard }}
           path: ${{ runner.temp }}/evidence
           retention-days: 1
           if-no-files-found: ignore
