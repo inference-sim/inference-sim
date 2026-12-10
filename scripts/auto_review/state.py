@@ -34,7 +34,6 @@ BOT names: a visible summary plus a hidden marker holding this JSON:
               [{"area", "files"}] of those},
      "unsaid": [{"id", "title", "severity", "body"}] non-blocking findings a part of a large PR
                found and held back until its last part posts,
-     "ci_absent_head": the head reviewed while no CI run existed for it, or null,
      "check_first_said": whether a posted review has carried CHECK_FIRST,
      "posted_head": the commit the last posted review is of, or null,
      "last_note": the approval line that review ended with,
@@ -90,10 +89,6 @@ MAX_ROUNDS = 10
 # deeper review, and never hold the merge.
 SEVERITIES = ("critical", "high", "medium", "low")
 BLOCKING = ("critical", "high")
-# The bases CI runs on (.github/workflows/ci.yml, on.pull_request.branches; pinned by
-# scripts/auto_review_test.go). A new head is reviewed once CI on it finishes; on any other base
-# no CI run will come, so a new head is reviewed at the next event on the PR.
-CI_BASES = ("main", "feature/**", "llm-d-r")
 # Posted text is for the author: lines naming the loop's own input files are dropped (words alone
 # are not: a PR can be about a skill), and paths in the agent's checkout are made relative to the
 # repository.
@@ -118,7 +113,7 @@ def empty_state() -> dict[str, Any]:
     return {"v": 1, "active": False, "head": None, "tree": "", "requesters": [], "findings": [],
             "handled_up_to": "", "approve_blocked": None, "refused": "", "last_error": "", "run": "",
             "rounds": 0, "paused": False, "superseded": None, "base": "", "stopped_by": "", "waits_seen": [],
-            "author_override": "", "sweep": None, "unsaid": [], "ci_absent_head": None,
+            "author_override": "", "sweep": None, "unsaid": [],
             "check_first_said": False, "posted_head": None, "last_note": "", "findings_said_head": None}
 
 
@@ -175,15 +170,14 @@ def decide(snap: dict[str, Any]) -> dict[str, Any]:
            "ci": "pass|fail|pending|cancelled|none" (on the current head), "state": marker state or null,
            "comments": trusted comments (deliver-trusted-comments.sh --json),
            "my_reviews": [{"state", "commit_id", "submitted_at"}],
-           "force": bool (a manual run: skip the wait for CI), "max_rounds": int,
-           "ci_absent": bool (ci is none and no workflow run exists for the head: none is coming)}
+           "max_rounds": int}
 
     Modes: none, start, step (the agent runs), ack (a new requester), check (approval only),
     pause (the round limit is reached), stop (closed, merged, or `/auto-review stop`), refuse
     (the PR's author lacks write access, or the probe failed).
 
-    A new head waits for CI on it to finish (pass, fail, or cancelled), so a burst of pushes costs
-    one review: its cancelled runs are on heads that are no longer current. Only comments
+    A new head is reviewed at once, whatever CI on it says: neither the review nor the approval
+    waits for CI, since the base's required checks already hold the merge (#2933). Only comments
     addressed to the review start the agent (wakes_agent); others just move handled_up_to.
     """
     pr = snap["pr"]
@@ -261,30 +255,18 @@ def decide(snap: dict[str, Any]) -> dict[str, Any]:
     # A state from before `seen` was kept has nothing to compare; its next posted round records it.
     seen = st.get("seen") or seen_now
     plan["edited"] = [k for k in ("base", "text") if seen.get(k) != seen_now[k]]
-    # On a new head the review after CI covers the edit too.
+    # On a new head its review covers the edit too.
     edited = bool(plan["edited"]) and not moved
-    # No CI run will come for a base CI does not cover, so there is nothing to wait for. A cancelled
-    # run settles a new head too: Actions reports a job past its timeout-minutes as cancelled, and a
-    # head whose change hangs a test must still be reviewed. Approval still waits for "pass".
-    # A head with no workflow run at all (ci_absent) has none coming, usually because Actions failed
-    # to start one: it is reviewed now, and reviewed again once when CI does report on it.
-    absent = snap.get("ci") == "none" and bool(snap.get("ci_absent"))
-    settled = (snap.get("ci") in ("pass", "fail", "cancelled") or bool(snap.get("force")) or absent
-               or not ci_covers(pr.get("base") or "main"))
-    ci_arrived = (not moved and bool(st.get("ci_absent_head")) and st.get("ci_absent_head") == pr["head"]
-                  and snap.get("ci") in ("pass", "fail", "cancelled"))
-    plan["ci_absent"] = bool(moved and absent)
-    plan["ci_arrived"] = ci_arrived
     # A large PR is reviewed in parts; the next part runs as soon as the last one posts.
     next_part_due = not moved and unread(st) > 0
-    if (moved and settled) or claims or arrived or edited or next_part_due or ci_arrived:
+    if moved or claims or arrived or edited or next_part_due:
         if int(st.get("rounds") or 0) >= int(snap.get("max_rounds") or MAX_ROUNDS):
             if claims:
                 # Leave them unread: a paused loop must not approve past them.
                 plan["handled_up_to"] = since
             return out("pause", f"{st.get('rounds')} rounds reached")
         why = []
-        if moved and settled:
+        if moved:
             why.append(f"new head {pr['head'][:7]}, CI {snap.get('ci')}")
         if claims:
             why.append(f"{len(claims)} comment(s) for the review")
@@ -295,11 +277,7 @@ def decide(snap: dict[str, Any]) -> dict[str, Any]:
             why.append("what " + ", ".join(f"#{i}" for i in arrived) + " waits for is on the base")
         if next_part_due:
             why.append(f"the next part: {unread(st)} changed files not reviewed yet")
-        if ci_arrived:
-            why.append(f"CI reported on {pr['head'][:7]}, which was reviewed before any CI run existed")
         return out("step", "; ".join(why))
-    if moved:
-        return out("none", f"waiting for CI on {pr['head'][:7]}")
     if commands:
         return out("ack", "request from " + ", ".join(asked_by))
     if action != "none":
@@ -350,11 +328,12 @@ def approved_now(my_reviews: list[dict[str, Any]]) -> bool:
 
 def approval_action(st: dict[str, Any], live: dict[str, Any]) -> str:
     """approve, withdraw or none. Approve only when the reviewed head is the live head, no blocking
-    finding is open, CI passes and the branch merges cleanly; withdraw only for an open blocking
-    finding. Medium and low findings never hold the merge."""
+    finding is open and the branch merges cleanly; withdraw only for an open blocking finding.
+    CI is not a condition: the base's required checks hold the merge until CI passes (#2933).
+    Medium and low findings never hold the merge."""
     open_ = any(blocking_open(f) for f in st.get("findings", []))
     approved = approved_now(live.get("my_reviews", []))
-    ready = (not open_ and live.get("ci") == "pass" and live.get("mergeable") == "MERGEABLE"
+    ready = (not open_ and live.get("mergeable") == "MERGEABLE"
              and st.get("head") == live.get("head") and not unread(st))
     blocked = (st.get("approve_blocked") or {}).get("head") == live.get("head")
     if ready and not approved and not blocked:
@@ -368,11 +347,6 @@ def unread(st: dict[str, Any]) -> int:
     """Files of a large PR that no part of its review has read yet at the reviewed head (sweep).
     A review of part of a PR is not a review of the PR: nothing is approved while any is left."""
     return int((st.get("sweep") or {}).get("left") or 0)
-
-
-def ci_covers(base: str) -> bool:
-    """Whether CI runs for a PR into this base (CI_BASES, `**` as in Actions' branch filters)."""
-    return any(base == b or (b.endswith("/**") and base.startswith(b[:-2])) for b in CI_BASES)
 
 
 def blocking_open(f: dict[str, Any]) -> bool:
@@ -409,7 +383,7 @@ def ci_status(rollup: list[dict[str, Any]]) -> str:
     """pass, fail, pending, cancelled or none, over every check on the head except this workflow's own.
 
     cancelled: no check failed or is running, and one was cancelled or ran past its timeout (Actions
-    reports both as cancelled). It is no pass, so nothing is approved on it, and no failure either."""
+    reports both as cancelled). It is no pass and no failure either."""
     good = {"SUCCESS", "NEUTRAL", "SKIPPED"}
     seen = False
     pending = False
@@ -467,17 +441,6 @@ def approval_note(st: dict[str, Any], live: dict[str, Any], people: list[str] | 
         why.append(f"the PR moved to `{head[:7]}` after this review")
     if unread(st):
         why.append(f"{unread(st)} changed files are not reviewed yet; the next part of the review starts now")
-    ci = live.get("ci")
-    names = lambda key: ": " + ", ".join(f"`{n}`" for n in live[key]) if live.get(key) else ""
-    if ci == "pending":
-        why.append("CI on this commit is still running")
-    elif ci == "fail":
-        why.append("CI fails" + names("failing"))
-    elif ci == "cancelled":
-        why.append("CI was cancelled or timed out before it finished" + names("cancelled")
-                   + ": re-run it, or look for a test that hangs")
-    elif ci != "pass":
-        why.append("no CI has reported on this commit")
     if live.get("mergeable") == "CONFLICTING":
         why.append(f"the branch conflicts with `{live.get('base') or 'its base'}`")
     elif live.get("mergeable") != "MERGEABLE":
@@ -869,9 +832,6 @@ def render_status(st: dict[str, Any], live: dict[str, Any]) -> str:
                 st, live | {"mergeable": "MERGEABLE"}) == "approve":
             lines += ["", "Ready to approve once GitHub reports whether the branch merges cleanly; "
                           "the next run checks again."]
-        if st.get("base") and not ci_covers(st["base"]):
-            lines += ["", f"CI does not run for PRs into `{st['base']}`, so a new commit is reviewed "
-                          "at the next comment on this PR."]
         if unread(st):
             areas = ", ".join(f"`{a['area']}` ({a['files']})" for a in (st.get("sweep") or {}).get("areas") or [])
             lines += ["", f"This PR is reviewed in parts: {unread(st)} changed files are not reviewed yet"
@@ -895,10 +855,10 @@ def render_status(st: dict[str, Any], live: dict[str, Any]) -> str:
     sup = st.get("superseded") or {}
     if sup.get("by") and sup.get("posted"):
         lines += ["", f"The last review is of `{sup['reviewed'][:7]}`: the PR moved to `{sup['by'][:7]}` while it "
-                      "ran. The change since is reviewed once CI on the new head finishes."]
+                      "ran. The next round reviews the change since."]
     elif sup.get("by"):
         lines += ["", f"A review of `{sup['reviewed'][:7]}` was not posted: the PR moved to `{sup['by'][:7]}`, "
-                      "which is reviewed once CI on it finishes."]
+                      "which the next round reviews."]
     if st.get("last_error"):
         lines += ["", f"The last review did not complete: {st['last_error']}. It runs again on the next change."]
     if st.get("run"):

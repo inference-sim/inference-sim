@@ -8,7 +8,7 @@ and decide on approval.
 The agent never posts, labels or approves: this script does, as state.BOT, from
 <dir>/plan.json (triage) and <dir>/result.json (the agent). It checks the result against the
 state the agent was given (state.validate_result) and strips anything that could forge a marker.
-Approval follows from the findings, CI and the merge state alone (state.approval_action), never
+Approval follows from the findings and the merge state alone (state.approval_action), never
 from the agent's prose. A large PR is reviewed in parts (prepare.py's record, <dir>/part-record.json):
 each posted part is recorded in `sweep`, nothing is approved while a file is unread, and a review of
 the whole PR counts as one round toward the limit. Nothing starts the next part from here: the
@@ -125,7 +125,7 @@ class Poster:
         if mode == "start":
             self.st.update({"active": True, "refused": "", "rounds": 0, "paused": False, "superseded": None,
                             "stopped_by": "", "author_override": self.plan.get("author_override") or "",
-                            "sweep": None, "unsaid": [], "ci_absent_head": None})
+                            "sweep": None, "unsaid": []})
         self.label(True)
         if self.plan.get("resume"):
             self.st.update({"paused": False, "rounds": 0})
@@ -151,7 +151,6 @@ class Poster:
             return self.fail(f"the review result was invalid ({str(e)[:200]})")
         view = ghio.pr_view(self.repo, self.pr)
         now = view["headRefOid"]
-        ci_now = state.ci_status(view.get("statusCheckRollup") or [])
         superseded = None
         if now != self.a.reviewed_head:
             if not self.still_in_pr(now):
@@ -169,12 +168,6 @@ class Poster:
             print(f"superseded: reviewed {self.a.reviewed_head[:7]}, head is now {now[:7]}; "
                   "posting the review of the commit it read")
             superseded = {"reviewed": self.a.reviewed_head, "by": now, "posted": True}
-        if not superseded and self.plan.get("ci_absent") and ci_now != "none":
-            # Reviewed because no CI run existed for the head, and one has appeared since: post
-            # nothing and keep the old head, so the next round reviews it with CI's results.
-            print(f"CI appeared on {now[:7]} while it was reviewed without any ({ci_now}); not posting")
-            self.st["handled_up_to"] = self.plan["state"].get("handled_up_to", "")
-            return self.finish()
         try:
             with open(os.path.join(self.a.ar, "part-record.json")) as f:
                 part = json.load(f)
@@ -194,11 +187,6 @@ class Poster:
             self.st["rounds"] = int(self.st.get("rounds") or 0) + 1
         # The arrivals this round has seen: each wakes the agent once.
         self.st["waits_seen"] = list(self.plan.get("waits_keys") or [])
-        # A head reviewed with no CI run is reviewed once more when CI reports on it (state.decide).
-        # CI on a later head says nothing about the reviewed one.
-        no_ci = not superseded and ci_now == "none" and (
-            self.plan.get("ci_absent") or self.st.get("ci_absent_head") == self.a.reviewed_head)
-        self.st["ci_absent_head"] = self.a.reviewed_head if no_ci else None
         # `head` stays the reviewed commit even when superseded, so the next triage sees a moved
         # head and re-checks the delta from it.
         self.st.update({"active": True, "head": self.a.reviewed_head, "tree": self.a.reviewed_tree,
@@ -267,8 +255,8 @@ class Poster:
                    and (old[f["id"]].get("status") != f["status"] or f.get("was"))]
         news = bool([f for f in clean["findings"] if f["new"]] or said or clean["replies"] or changed
                     or self.plan["mode"] == "start")
-        # A changed approval line is said even with nothing else to say (CI went from running to
-        # failed), except by a part before the last, which speaks only for a blocking finding.
+        # A changed approval line is said even with nothing else to say (the branch came to
+        # conflict), except by a part before the last, which speaks only for a blocking finding.
         note_changed = (note or "") != (self.st.get("last_note") or "") and not quiet
         if (self.st.get("posted_head") == self.a.reviewed_head and not news and not closing
                 and not approving and not note_changed):
@@ -406,13 +394,13 @@ class Poster:
         if self.st.get("approve_blocked") and self.st["approve_blocked"].get("head") != lv["head"]:
             self.st["approve_blocked"] = None
         if action == "approve":
-            # A round with no review to post (CI arrived on a reviewed head): the approval is still the
-            # combined review, from the state: the Result line, the findings list once per head, and
-            # a comment saying why if GitHub refuses it.
+            # A round with no review to post (GitHub came to say the reviewed head merges cleanly):
+            # the approval is still the combined review, from the state: the Result line, the
+            # findings list once per head, and a comment saying why if GitHub refuses it.
             people = state.pr_people(self.plan)
             findings = self.st.get("findings") or []
             parts = [result_line(findings, {u["id"] for u in self.st.get("unsaid") or []}, people),
-                     f"Checked `{lv['head'][:7]}`; approving. No blocking finding is open, CI is green and the branch merges cleanly."]
+                     f"Checked `{lv['head'][:7]}`; approving. No blocking finding is open and the branch merges cleanly."]
             listed = bool(findings) and self.st.get("findings_said_head") != self.st["head"]
             if listed:
                 parts.append(findings_list(findings, people))
