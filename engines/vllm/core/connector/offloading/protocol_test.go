@@ -10,7 +10,7 @@ import (
 	"github.com/inference-sim/inference-sim/engines/vllm/core/sched"
 )
 
-// The connector protocol of vLLM v0.33.0 (offloading/scheduler.py@4ba787ec) as a manager other
+// The connector protocol of vLLM at the pin (offloading/scheduler.py@3b3ffc97) as a manager other
 // than the CPU tier answers it: RETRY, on_new_request's policy, on_schedule_end,
 // has_pending_work and get_load_source. scripted is the CPU tier with the answers a test sets.
 
@@ -20,7 +20,7 @@ type scripted struct {
 	asked   []Key        // every key looked up, in order
 	policy  Policy
 	pending bool
-	source  string // get_load_source's answer; "" is the CPU tier's
+	source  string // commit_hits's source; "" is the CPU tier's
 	calls   []string
 	ends    []ScheduleEnd
 	stores  [][]Key // every prepare_store's keys
@@ -40,14 +40,17 @@ func (m *scripted) Lookup(k Key, a *Access) LookupResult {
 	return m.cpuTier.Lookup(k, a)
 }
 
-func (m *scripted) LoadSource(k Key, a *Access) string {
-	if m.source != "" {
-		return m.source
+func (m *scripted) CommitHits(keys []Key, a *Access) (map[Key]string, bool) {
+	out, ok := m.cpuTier.CommitHits(keys, a)
+	if ok && m.source != "" {
+		for k := range out {
+			out[k] = m.source
+		}
 	}
-	return m.cpuTier.LoadSource(k, a)
+	return out, ok
 }
 
-func (m *scripted) PrepareStore(keys []Key, a *Access) ([]Key, []int, []Key, bool) {
+func (m *scripted) PrepareStore(keys []Key, a *Access) (StoreOutput, bool) {
 	m.stores = append(m.stores, append([]Key(nil), keys...))
 	return m.cpuTier.PrepareStore(keys, a)
 }
@@ -57,12 +60,16 @@ func (m *scripted) OnRequestFinished(a *Access) {
 	m.cpuTier.OnRequestFinished(a)
 }
 
-func (m *scripted) OnScheduleEnd(e ScheduleEnd) {
+func (m *scripted) OnScheduleEnd(e ScheduleEnd) bool {
 	m.calls = append(m.calls, "on_schedule_end")
 	m.ends = append(m.ends, e)
+	return m.pending
 }
 
-func (m *scripted) HasPendingWork() bool { return m.pending }
+func (m *scripted) OnStepEnd(ts []Transfer) bool {
+	m.cpuTier.OnStepEnd(ts)
+	return m.pending
+}
 
 const protoBlock = 16
 
@@ -122,7 +129,7 @@ func offloaded(t *testing.T, conn *Scheduler, r *sched.Request, n int) []Key {
 	st := conn.reqs[r.ID]
 	conn.updateKeys(st)
 	keys := st.groups[0].keys[:n]
-	if _, _, _, ok := conn.cpu.prepareStore(keys, st.access.a); !ok {
+	if _, ok := conn.cpu.prepareStore(keys, st.access.a, true); !ok {
 		t.Fatal("the CPU tier has no room")
 	}
 	conn.cpu.completeStore(keys, true)
@@ -149,7 +156,7 @@ func newWorker() *worker {
 		delay: func(string, bool) int { return 0 }}
 }
 
-// A RETRY defers the request (_maximal_prefix_lookup, scheduler.py:797-800@4ba787ec), and the
+// A RETRY defers the request (_maximal_prefix_lookup, scheduler.py:573-576@3b3ffc97), and the
 // scan goes on to the first miss so the manager can start every key's lookup. Once the manager
 // resolves the key, the request loads the whole offloaded prefix.
 func TestARetryDefersTheRequestAndTheScanGoesOnToTheFirstMiss(t *testing.T) {
@@ -186,7 +193,7 @@ func TestARetryOnTheFirstKeyDefersRatherThanMisses(t *testing.T) {
 }
 
 // In a sliding window a RETRY breaks the run as a miss does, and defers the request whichever
-// run is found (_sliding_window_lookup, scheduler.py:830-847@4ba787ec).
+// run is found (_sliding_window_lookup, scheduler.py:606-623@3b3ffc97).
 func TestARetryInASlidingWindowBreaksTheRunAndDefers(t *testing.T) {
 	_, conn, m := protoSetup(t, 0)
 	a := newAccess("w")
@@ -194,7 +201,7 @@ func TestARetryInASlidingWindowBreaksTheRunAndDefers(t *testing.T) {
 	for i := range ks {
 		ks[i] = makeKey([]byte{byte(i), 1, 2, 3, 4, 5, 6, 7}, 0)
 	}
-	conn.cpu.prepareStore(ks, a.a)
+	conn.cpu.prepareStore(ks, a.a, true)
 	conn.cpu.completeStore(ks, true)
 
 	// Window 2 over five hits: the last run ends at 5.
@@ -222,7 +229,7 @@ func TestARetryInASlidingWindowBreaksTheRunAndDefers(t *testing.T) {
 }
 
 // on_new_request's policy decides whether a prefix hit is stored again: CHUNK_LEVEL skips the
-// hit's chunks, REQUEST_LEVEL offloads every chunk of the request (:1468-1472@4ba787ec).
+// hit's chunks, REQUEST_LEVEL offloads every chunk of the request (store_triggers/on_compute.py:53-68@3b3ffc97).
 func TestRequestLevelPolicyStoresThePrefixHitAgain(t *testing.T) {
 	for _, tc := range []struct {
 		policy  Policy
@@ -248,8 +255,36 @@ func TestRequestLevelPolicyStoresThePrefixHitAgain(t *testing.T) {
 	}
 }
 
+// Under CHUNK_LEVEL a load skips storing the chunks it filled whole: the next stored chunk is
+// num_cached_tokens // tokens_per_chunk, rounded down so a chunk the load filled only in part is
+// offered again (OnComputeStoreHandler.on_load_scheduled, store_triggers/on_compute.py:53-68@3b3ffc97,
+// vLLM 18af054a09 #69048). A sliding-window model loads at most num_tokens - 1, so a 64-token prompt's
+// load ends inside chunk 3, which is offered again.
+func TestAChunkLoadedInPartIsOfferedForStoreAgain(t *testing.T) {
+	for _, tc := range []struct {
+		n, window, want int
+	}{{4 * protoBlock, 0, 4}, {4 * protoBlock, 32, 3}, {4*protoBlock + 5, 32, 4}} {
+		s, conn, m := protoSetup(t, tc.window)
+		m.policy = ChunkLevel
+		r := add(t, s, "b", prompt(tc.n, 100))
+		st := conn.reqs[r.ID]
+		conn.updateKeys(st)
+		for g := range st.groups {
+			ks := st.groups[g].keys
+			conn.cpu.prepareStore(ks, st.access.a, true)
+			conn.cpu.completeStore(ks, true)
+		}
+		stepOnce(t, s, newWorker(), 0)
+		for g := range st.groups {
+			if got := st.groups[g].nextStored; got != tc.want {
+				t.Errorf("%d tokens, window %d, group %d: next stored chunk %d, want %d", tc.n, tc.window, g, got, tc.want)
+			}
+		}
+	}
+}
+
 // on_schedule_end is the last manager call of each step, after on_request_finished, with the
-// requests the step scheduled for the first time (build_connector_meta, :2131-2195@4ba787ec).
+// requests the step scheduled for the first time (_build_connector_meta, :1614-1711@3b3ffc97).
 func TestOnScheduleEndIsEachStepsLastCallWithItsNewRequests(t *testing.T) {
 	s, _, m := protoSetup(t, 0)
 	// Each samples three tokens, so later steps schedule both again as running requests.
@@ -292,7 +327,7 @@ func TestOnScheduleEndIsEachStepsLastCallWithItsNewRequests(t *testing.T) {
 }
 
 // A request that finishes before the connector tracked it is started and finished on the
-// manager (request_finished, :2351-2359@4ba787ec).
+// manager (request_finished, :1937-1943@3b3ffc97).
 func TestAnUntrackedRequestIsStartedAndFinishedOnTheManager(t *testing.T) {
 	_, conn, m := protoSetup(t, 0)
 	r := &sched.Request{ID: "x", Prompt: prompt(4, 1), MaxTokens: 1}
@@ -304,38 +339,42 @@ func TestAnUntrackedRequestIsStartedAndFinishedOnTheManager(t *testing.T) {
 	}
 }
 
-// has_pending_work keeps the engine stepping with no request and no job in flight
-// (has_pending_push_work, :2198-2216@4ba787ec).
+// The manager's pending flag keeps the engine stepping with no request and no job in flight: it is
+// true until the manager first answers, then the last answer of on_schedule_end or on_step_end
+// (has_pending_push_work and _ManagerResults, scheduler.py:242-265, 1713-1729@3b3ffc97).
 func TestManagerPendingWorkKeepsTheEngineStepping(t *testing.T) {
 	s, conn, m := protoSetup(t, 0)
+	if !conn.HasPendingPushWork() || !s.HasRequests() {
+		t.Fatal("a new connector is idle, want one step to ask the manager")
+	}
+	conn.BuildMeta(sched.StepOutput{})
 	if conn.HasPendingPushWork() || s.HasRequests() {
 		t.Fatal("idle engine with no pending work steps, want idle")
 	}
 	m.pending = true
+	conn.AfterOutput(sched.TransferOutcome{})
 	if !conn.HasPendingPushWork() || !s.HasRequests() {
 		t.Fatal("manager has pending work: the engine is idle, want it stepping")
 	}
 }
 
-// get_external_cache_hit_sources splits the accepted hit by each loaded key's tier, the
-// outermost where keys overlap, and the uncovered rest as EXTERNAL_UNSPECIFIED
-// (scheduler.py:1304-1349@4ba787ec).
+// get_external_cache_hit_sources splits the accepted hit by the tier commit_hits gave each loaded
+// key, and the uncovered rest as EXTERNAL_UNSPECIFIED (scheduler.py:1221-1282@3b3ffc97).
 func TestExternalHitSourcesSplitTheHitByTier(t *testing.T) {
 	s, conn, m := protoSetup(t, 0)
 	r := add(t, s, "b", prompt(4*protoBlock+5, 100))
 	offloaded(t, conn, r, 3)
 	w := newWorker()
-	stepOnce(t, s, w, 0)
 	m.source = "DISK"
+	stepOnce(t, s, w, 0)
 	got := conn.ExternalHitSources(r, 3*protoBlock)
 	if len(got) != 1 || got["DISK"] != 3*protoBlock {
 		t.Errorf("sources %v, want all %d tokens from DISK", got, 3*protoBlock)
 	}
-	m.source = ""
 	// Two tokens past the loaded keys are covered by none.
 	got = conn.ExternalHitSources(r, 3*protoBlock+2)
-	if got["HOST"] != 3*protoBlock || got[unspecifiedSource] != 2 {
-		t.Errorf("sources %v, want %d HOST and 2 EXTERNAL_UNSPECIFIED", got, 3*protoBlock)
+	if got["DISK"] != 3*protoBlock || got[unspecifiedSource] != 2 {
+		t.Errorf("sources %v, want %d DISK and 2 EXTERNAL_UNSPECIFIED", got, 3*protoBlock)
 	}
 }
 

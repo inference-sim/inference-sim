@@ -1252,7 +1252,15 @@ func inferenceCommand(cmd *cobra.Command, command string, evaluate func(*inferen
 
 // runExact is the evaluator of blis run: the event loop over the cluster the start-up built, and
 // the Result with the sections for each request.
-func (s *inferenceSession) runExact() { s.runLoop(nil) }
+func (s *inferenceSession) runExact() {
+	// Each vLLM pool checks the whole deployment, so one report covers every pool and instance.
+	if kernelOpened != nil {
+		for _, finding := range kernelOpened.Provenance().SkippedRuleFindings {
+			logrus.Warnf("skipped rule %s: %s", finding.Rule, finding.Message)
+		}
+	}
+	s.runLoop(nil)
+}
 
 // runLoop runs the event loop over the session's cluster and emits the Result. With an evaluator
 // named (blis estimate's timed path) the Result states it and has no section for a request.

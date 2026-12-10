@@ -73,6 +73,7 @@ func loadClaudeWorkflow(t *testing.T) claudeWorkflow {
 
 // The security property itself: the review path cannot push, the general path still can.
 func TestClaudeWorkflow_ReviewJobTokenCannotPush(t *testing.T) {
+	t.Parallel()
 	wf := loadClaudeWorkflow(t)
 
 	if got := wf.Jobs[reviewJob].Permissions["contents"]; got != "read" {
@@ -99,6 +100,7 @@ func TestClaudeWorkflow_ReviewJobTokenCannotPush(t *testing.T) {
 // so the single thing it can still do is hand push access to a future job that forgets its
 // block — silently re-arming what #1697 closed.
 func TestClaudeWorkflow_DefaultContentsIsNotWrite(t *testing.T) {
+	t.Parallel()
 	wf := loadClaudeWorkflow(t)
 
 	if got := wf.Permissions["contents"]; got != "read" {
@@ -110,6 +112,7 @@ func TestClaudeWorkflow_DefaultContentsIsNotWrite(t *testing.T) {
 // unset value runs neither job. Written as `!=` on either side, an unset value would instead
 // route a review down the write path — the exact bug this test exists to prevent.
 func TestClaudeWorkflow_RoutingGatesFailClosed(t *testing.T) {
+	t.Parallel()
 	wf := loadClaudeWorkflow(t)
 
 	for job, wantLiteral := range map[string]string{
@@ -144,6 +147,7 @@ func TestClaudeWorkflow_RoutingGatesFailClosed(t *testing.T) {
 // ternary routes every review to the write-capable job and all the other tests stay green,
 // silently restoring what #1697 closed.
 func TestClaudeWorkflow_ClassifierRoutesReviewsToTheReviewJob(t *testing.T) {
+	t.Parallel()
 	wf := loadClaudeWorkflow(t)
 
 	script := classifierScript(t, wf)
@@ -188,6 +192,7 @@ func classifierScript(t *testing.T, wf claudeWorkflow) string {
 // The duplication the split forces. Everything except the permissions block and the routing
 // gate must match, or a fix lands on one trigger and not the other.
 func TestClaudeWorkflow_AgentJobsStayInSync(t *testing.T) {
+	t.Parallel()
 	wf := loadClaudeWorkflow(t)
 
 	// Job-level configuration, not just steps: a different runner or a shorter timeout on
@@ -239,6 +244,7 @@ func TestClaudeWorkflow_AgentJobsStayInSync(t *testing.T) {
 // for that path — and losing it for the review path is how a review silently stops
 // reporting a verdict.
 func TestClaudeWorkflow_ReportStatusNeedsBothAgentJobs(t *testing.T) {
+	t.Parallel()
 	wf := loadClaudeWorkflow(t)
 
 	reportStatus := wf.Jobs["report-status"]
@@ -275,6 +281,7 @@ func TestClaudeWorkflow_ReportStatusNeedsBothAgentJobs(t *testing.T) {
 // outputs and never resolves the PR head itself: a push during the 60-minute run would move
 // a looked-up head onto a commit that was never examined, with a green status on it.
 func TestClaudeWorkflow_VerdictIsBoundToTheJudgedCommit(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join("..", ".github", "workflows", "claude.yml")
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -444,6 +451,7 @@ func TestClaudeWorkflow_CheckoutRefPerEventShape(t *testing.T) {
 // claude.yml leaves `/auto-review` to the external reviewing agent, refusal included: its author
 // gate does not run on one, so an override request is not answered by a refusal from claude.yml.
 func TestClaudeWorkflow_AutoReviewSkipsTheAuthorGate(t *testing.T) {
+	t.Parallel()
 	raw, err := os.ReadFile(filepath.Join("..", ".github", "workflows", "claude.yml"))
 	if err != nil {
 		t.Fatal(err)

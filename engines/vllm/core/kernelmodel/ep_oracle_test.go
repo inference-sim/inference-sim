@@ -14,12 +14,12 @@ import (
 
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/deployment"
 
-	"github.com/inference-sim/inference-sim/engines/vllm/core/rulepack/v0_33"
+	"github.com/inference-sim/inference-sim/engines/vllm/core/rulepack/v0_35"
 	"github.com/inference-sim/inference-sim/engines/vllm/internal/testgz"
 )
 
 // moeCase is one case of core/lower/testdata/vllm_lower.json's moe_parallel section
-// (oracle/lower/extract.py moe_parallel_cases): vLLM v0.32.0's own FusedMoEParallelConfig.make,
+// (oracle/lower/extract.py moe_parallel_cases): the pinned vLLM's own FusedMoEParallelConfig.make,
 // ParallelConfig.use_sequence_parallel_moe and determine_expert_map, run for every rank of a
 // tp x pcp x dp layout with enable_expert_parallel on or off.
 type moeCase struct {
@@ -65,14 +65,17 @@ func moeKey(tp, dp, pcp int, ep bool, backend string) string {
 // An engine setting enable_expert_parallel true is read three ways, and each is vLLM's own.
 //
 // What it states: the expert-parallel group is tp x pcp x dp ranks wide and shards experts whole
-// (FusedMoEParallelConfig.make, vllm/model_executor/layers/fused_moe/config.py:1108-1236@5df63a72);
+// (FusedMoEParallelConfig.make, vllm/model_executor/layers/fused_moe/config.py:1192-1325@3b3ffc97);
 // off, the width is 1 and every expert is sliced across the ranks. The MoE input is then
 // sequence-parallel only when the backend is one of those that supports it and tp and dp both
-// exceed 1 (ParallelConfig.use_sequence_parallel_moe, vllm/config/parallel.py:765-782), which
+// exceed 1 (ParallelConfig.use_sequence_parallel_moe, vllm/config/parallel.py:989-1009@3b3ffc97), which
 // replaces the layer's all-reduce with a reduce-scatter and all-gather; and all2all kernels are
 // built only when expert parallelism has dp, pcp or a sequence-parallel input to dispatch across
-// (use_all2all_kernels, config.py:1025-1029), so a stated backend with none of those takes no
-// effect. An unstated backend is allgather_reducescatter (vllm/config/parallel.py:219).
+// (use_all2all_kernels, config.py:1092-1096@3b3ffc97), so a stated backend with none of those takes no
+// effect. An unstated backend is "auto" (vllm/config/parallel.py:339@3b3ffc97), which the rules pack
+// resolves to allgather_reducescatter; the pin's auto takes flashinfer_nvlink_one_sided instead for
+// expert parallelism on GB200/GB300/VR200 or one B200/B300 node for some weight formats (:342-346),
+// which the pack does not model.
 //
 // Part 1 compares the rules pack and the deployment schema with the oracle for all 384 layouts
 // (tp in {1, 2, 4, 8} x dp in {1, 2, 3, 4, 8, 9} x pcp in {1, 2} x four backends x on and off). Part 2 builds the substrate's kernel
@@ -86,11 +89,11 @@ func moeKey(tp, dp, pcp int, ep bool, backend string) string {
 // through the kernel (Resolved()) and the pack, not through a lowering step of this repository.
 func TestExpertLayoutIsVLLMs(t *testing.T) {
 	oracle := loadMoEOracle(t)
-	pack := v0_33.Pack()
+	pack := v0_35.Pack()
 
 	t.Run("pack and schema", func(t *testing.T) {
 		if got := pack.EffectiveAll2AllBackend(""); got != "allgather_reducescatter" {
-			t.Errorf("an unstated all2all_backend runs as %q, vLLM's default is allgather_reducescatter", got)
+			t.Errorf("an unstated all2all_backend runs as %q, want auto resolved to allgather_reducescatter", got)
 		}
 		for _, c := range oracle {
 			par := deployment.Parallelism{TP: c.TP, DP: c.DP, PCP: c.PCP, EnableExpertParallel: c.EnableExpertParallel}
@@ -165,7 +168,7 @@ func TestExpertLayoutIsVLLMs(t *testing.T) {
 	// per-expert part, so over three widths at tp8 the differences of the weights are in the
 	// ratio of the differences of the experts per rank: MiniMax-M2.5's 256 experts hold 32, 16
 	// and, at the 72 ranks of dp9, 4 on the heaviest rank and 3 on the lightest
-	// (determine_expert_map, vllm/model_executor/layers/fused_moe/expert_map_manager.py:22-98).
+	// (determine_expert_map, vllm/model_executor/layers/fused_moe/expert_map_manager.py:22-98@3b3ffc97).
 	// Pricing the lightest rank would give 16/13 for the second ratio, not 16/12.
 	t.Run("experts on the heaviest rank", func(t *testing.T) {
 		r := repos()

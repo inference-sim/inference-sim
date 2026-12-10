@@ -9,7 +9,8 @@ import (
 
 // A GLM DSA layer's indexer runs whole on every rank: vLLM builds its query projection as a
 // ReplicatedLinear and its key projection with disable_tp, and its scorer computes every one of
-// index_n_heads heads a rank (vllm/models/deepseek_v32/attention.py:66-85 at v0.33.0). Past the
+// index_n_heads heads a rank (vllm/models/deepseek_v32/attention.py:73-87@3b3ffc97;
+// init_indexer_wk_weights_proj, vllm/model_executor/layers/sparse_attn_indexer.py:1832-1868@3b3ffc97). Past the
 // top-k, the scorer is the only part of a prefill step whose work grows with the cached prefix
 // (the sparse attention reads the top-k, a constant), so that growth is the same on a TP4 rank
 // as on a TP8 rank. Before, the graph left the scorer at the default split, a TP8 rank was charged

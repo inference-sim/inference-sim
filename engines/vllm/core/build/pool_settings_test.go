@@ -120,7 +120,7 @@ func TestPoolSettingsOf_ReservationAndFlag(t *testing.T) {
 
 // A model whose every KV layer is a sliding window has no growing-context page, and vLLM still
 // starts it: its pool is cut from the window groups' pages
-// (get_kv_cache_config_from_groups, vllm/v1/core/kv_cache_utils.py:1622-1628@5df63a72). A P/D
+// (get_kv_cache_configs, vllm/v1/core/kv_cache_planning.py:1456-1466@3b3ffc97). A P/D
 // deployment of such a model opens both pools and sizes each one, as the colocated deployment
 // does (inference-sim#2323).
 func TestAnAllWindowModelOpensAndSizesBothPDPools(t *testing.T) {

@@ -315,6 +315,13 @@ var decoderTP = map[string]plan.TPLayout{
 var decoderTPByArch = map[string]map[string]plan.TPLayout{
 	// Architectures catalogued after the engine took the sharding over from the graphs; each entry is held to
 	// the graph's former annotation by testdata/graph-sharding/pre-strip.tsv.
+	// Ergo's per-expert output-norm scales are a parameter of each MoE layer's routed experts with one
+	// row per local expert slot (n_local_physical_experts x hidden, fp32): each rank loads only its
+	// own experts' rows (ErgoMoE.__init__, vllm/models/ergo/nvidia/moe.py:180-211@3b3ffc97), so the
+	// table follows the experts.
+	"ErgoForCausalLM": {
+		"Gather/expert_output_norm_scale": "expert_rows",
+	},
 	"LagunaForCausalLM": {
 		"GEMM/g_proj": "column",
 	},
@@ -503,6 +510,14 @@ var collectiveEmitByArch = map[string]map[string]emitCondition{
 		"layer|true|true|AllReduce|attn_out_1|false":           "tensor_parallel",
 		"layer|true|true|AllReduce|mlp_out_0|false":            "tensor_parallel",
 		"layer|true|true|AllReduce|mlp_out_1|false":            "tensor_parallel",
+	},
+	// Ergo's dense layer 0 is a plain RowParallelLinear that reduces itself under any layout, and
+	// its shared expert's down projection reduces itself only when the routed experts are whole on a
+	// rank (expert parallelism); without it the shared rows are packed into moe_route_rows
+	// (vllm/models/ergo/nvidia/moe.py:76-82,170-178,222-229@3b3ffc97).
+	"ErgoForCausalLM": {
+		"layer|false|true|AllReduce|mlp_out|false":   "tensor_parallel",
+		"layer|true|true|AllReduce|shared_out|false": "tensor_parallel_with_expert_parallel",
 	},
 	"Gemma4ForConditionalGeneration": {
 		"layer|true|true|AllReduce|mlp_out|false": "tensor_parallel",

@@ -10,13 +10,13 @@
   "data": {
     "catalog": {
       "source": "path",
-      "hash": "68781455bb4909bd95ef1a00b3dbbe1605c9d6544ed4cbcd902e5db86245ba15",
-      "combined_hash": "68781455bb4909bd95ef1a00b3dbbe1605c9d6544ed4cbcd902e5db86245ba15"
+      "hash": "a6f27c291caabcc8abaf0dceec509e0c85af13d8b6b48c28d07b454d2c1fa280",
+      "combined_hash": "a6f27c291caabcc8abaf0dceec509e0c85af13d8b6b48c28d07b454d2c1fa280"
     },
     "registry": {
       "source": "path",
-      "hash": "4ace6daadabbb65f00c2c89e6ccf1c7803d9bdf32026dca31a00d5375570fa9c",
-      "combined_hash": "4ace6daadabbb65f00c2c89e6ccf1c7803d9bdf32026dca31a00d5375570fa9c"
+      "hash": "5794f65b4f209c99de6879149cf1191b52fa527dd79afd806e253c6b8658052f",
+      "combined_hash": "5794f65b4f209c99de6879149cf1191b52fa527dd79afd806e253c6b8658052f"
     },
     "released_data": false,
     "build": "unreleased"
@@ -413,8 +413,8 @@
         },
         "file": "coefficients/cost-model-host-overheads.yaml",
         "code_ids": [
-          "1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521",
-          "633f073b5ee057417583d09b720db20df2545a8ff841c478d713743fc6bbe40a"
+          "633f073b5ee057417583d09b720db20df2545a8ff841c478d713743fc6bbe40a",
+          "c8c35a81ddb3f773886ae571ba101e2e66235ae8ef70994edc07aa7a01bd94d7"
         ],
         "kernel_match": "unkeyed"
       },
@@ -442,8 +442,8 @@
         },
         "file": "coefficients/cost-model-host-overheads.yaml",
         "code_ids": [
-          "1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521",
-          "633f073b5ee057417583d09b720db20df2545a8ff841c478d713743fc6bbe40a"
+          "633f073b5ee057417583d09b720db20df2545a8ff841c478d713743fc6bbe40a",
+          "c8c35a81ddb3f773886ae571ba101e2e66235ae8ef70994edc07aa7a01bd94d7"
         ],
         "kernel_match": "unkeyed"
       },
@@ -471,7 +471,7 @@
         },
         "file": "coefficients/cost-model-host-overheads.yaml",
         "code_ids": [
-          "83cd605daf97a2ed4d96602bb5b26435e0c60586da3922a3a503cad2a0415776",
+          "898e7d15b852a1781d220106436084edb24fba7a18cc0219174d7dc9bc12be1e",
           "ddea61b29bbff8a0106f156182383a143609b269ca1c4db051b6508b019e6dc4"
         ],
         "kernel_match": "unkeyed"
@@ -498,7 +498,7 @@
         },
         "file": "coefficients/cost-model-host-overheads.yaml",
         "code_ids": [
-          "83cd605daf97a2ed4d96602bb5b26435e0c60586da3922a3a503cad2a0415776",
+          "898e7d15b852a1781d220106436084edb24fba7a18cc0219174d7dc9bc12be1e",
           "ddea61b29bbff8a0106f156182383a143609b269ca1c4db051b6508b019e6dc4"
         ],
         "kernel_match": "unkeyed",
@@ -531,8 +531,8 @@
         },
         "file": "coefficients/cost-model-host-overheads.yaml",
         "code_ids": [
-          "1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521",
-          "633f073b5ee057417583d09b720db20df2545a8ff841c478d713743fc6bbe40a"
+          "633f073b5ee057417583d09b720db20df2545a8ff841c478d713743fc6bbe40a",
+          "c8c35a81ddb3f773886ae571ba101e2e66235ae8ef70994edc07aa7a01bd94d7"
         ],
         "kernel_match": "unkeyed"
       },
@@ -560,7 +560,7 @@
         },
         "file": "coefficients/cost-model-host-overheads.yaml",
         "code_ids": [
-          "83cd605daf97a2ed4d96602bb5b26435e0c60586da3922a3a503cad2a0415776",
+          "898e7d15b852a1781d220106436084edb24fba7a18cc0219174d7dc9bc12be1e",
           "ddea61b29bbff8a0106f156182383a143609b269ca1c4db051b6508b019e6dc4"
         ],
         "kernel_match": "unkeyed"
@@ -2027,7 +2027,7 @@
             "Name": "nontorch_in_budget_bytes_2rank",
             "Primitive": "",
             "Running": "",
-            "Scope": "0: no fit-unit group measures the non-torch memory vLLM grows inside the KV budget for this model and part (non_kv_cache_memory, gpu_worker.py:720-756@v0.33.0), so none is charged and the KV budget is overstated by it",
+            "Scope": "0: no fit-unit group measures the non-torch memory vLLM grows inside the KV budget for this model and part (non_kv_cache_memory, gpu_worker.py:784-823@3b3ffc97), so none is charged and the KV budget is overstated by it",
             "Set": "blis-latency-kernel"
           },
           {

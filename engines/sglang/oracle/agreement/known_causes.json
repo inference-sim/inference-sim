@@ -933,6 +933,10 @@
  ],
  "unenrolled": [
   "eagle3-gpt-oss-120b-bf16",
+  "ergo",
+  "ergo-bf16",
+  "ergo-dspark",
+  "ergo-mxfp8",
   "kimi-k3-dspark",
   "kimi-k3.1-dspark",
   "muse-spark-open-dspark"
@@ -1036,5 +1040,18 @@
   "layouts-0859",
   "layouts-0860",
   "layouts-0867"
- ]
+ ],
+ "classes": {
+  "agrees": 646,
+  "beyond_oracle_depth": 51,
+  "cause_is_blis_gap": 2443,
+  "coverage_gap": 1005,
+  "no_recorded_verdict": 452
+ },
+ "unenrolled_causes": {
+  "ergo": "SGLang c4af57ff93f301846fa1da4c31f8523c08c7510d has no configuration for model_type ergo: no file under python/ names it and _CONFIG_REGISTRY (python/sglang/srt/hf_transformers/common.py:122) has no entry, so HfModelConfigParser calls AutoConfig.from_pretrained (python/sglang/srt/hf_transformers/config.py:228), and transformers 5.19.0 (python/pyproject.toml:101) raises ValueError, model type `ergo` not recognized (transformers/models/auto/configuration_auto.py:429-432), before any argument is checked; record.py records that message as input missing, so no case has a verdict",
+  "ergo-bf16": "SGLang c4af57ff93f301846fa1da4c31f8523c08c7510d has no configuration for model_type ergo: no file under python/ names it and _CONFIG_REGISTRY (python/sglang/srt/hf_transformers/common.py:122) has no entry, so HfModelConfigParser calls AutoConfig.from_pretrained (python/sglang/srt/hf_transformers/config.py:228), and transformers 5.19.0 (python/pyproject.toml:101) raises ValueError, model type `ergo` not recognized (transformers/models/auto/configuration_auto.py:429-432), before any argument is checked; record.py records that message as input missing, so no case has a verdict",
+  "ergo-dspark": "a separate drafter served only beside its targets (model.yaml targets: ergo, ergo-mxfp8, ergo-bf16), none of which SGLang c4af57ff93f301846fa1da4c31f8523c08c7510d loads: transformers 5.19.0 refuses model_type ergo (transformers/models/auto/configuration_auto.py:429-432; no SGLang config class, python/sglang/srt/hf_transformers/common.py:122)",
+  "ergo-mxfp8": "SGLang c4af57ff93f301846fa1da4c31f8523c08c7510d has no configuration for model_type ergo: no file under python/ names it and _CONFIG_REGISTRY (python/sglang/srt/hf_transformers/common.py:122) has no entry, so HfModelConfigParser calls AutoConfig.from_pretrained (python/sglang/srt/hf_transformers/config.py:228), and transformers 5.19.0 (python/pyproject.toml:101) raises ValueError, model type `ergo` not recognized (transformers/models/auto/configuration_auto.py:429-432), before any argument is checked; record.py records that message as input missing, so no case has a verdict"
+ }
 }

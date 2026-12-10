@@ -1,5 +1,3 @@
 # Layouts that TestContract_EveryLayoutRunsOrIsRefusedByName finds refused for a reason no class of
 # matrixClasses names: "<model>/<engine>/<chip>/<fabric>/<mode> <variant> # <reason>". The list may only
 # shrink: a listed layout that runs or is refused by name fails the test until its line is deleted.
-minimax-m3/vllm/h200/ib-400g/agg pp2 # kv_layers: at two pipeline stages the memory model's bytes a block, less the layers stating their dtype, do not divide over the other layers' elements
-minimax-m3/vllm/gb200-nvl72/ib-400g/agg pp2 # the same, on the NVL72 rack

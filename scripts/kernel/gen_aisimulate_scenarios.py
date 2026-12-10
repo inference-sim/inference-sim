@@ -212,7 +212,7 @@ def emit(dep: dict, workloads: set[str], labels: set[str], catalog: Path = DEFAU
         f"# deployment: {', '.join(sorted(labels))}.",
         "#",
         "# Only stated values are written (design X19); the engine resolves every other",
-        "# setting as vLLM 0.33.0 does. Stated by the run: "
+        "# setting as the pinned vLLM does. Stated by the run: "
         + (", ".join(k for k in STATED_FIELDS if k in stated) or "none beyond the topology") + ".",
         f"# max_model_len {max_len} is derived from the workload: the engine requires it stated",
         "# and the corpus does not state it.",

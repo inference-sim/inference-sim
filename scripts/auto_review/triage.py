@@ -34,7 +34,7 @@ def main() -> int:
     ap.add_argument("--repo", required=True)
     ap.add_argument("--pr", type=int, required=True)
     ap.add_argument("--out", required=True)
-    ap.add_argument("--force", action="store_true", help="a manual run: do not wait for CI on a new head")
+    ap.add_argument("--force", action="store_true", help="accepted and ignored: a new head is reviewed at once")
     a = ap.parse_args()
     os.makedirs(os.path.join(a.out, "issues"), exist_ok=True)
 
@@ -45,7 +45,6 @@ def main() -> int:
         "pr": {"state": view["state"], "head": view["headRefOid"], "mergeable": view.get("mergeable"),
                "author": author, "base": view.get("baseRefName") or "",
                "text": state.text_key(view.get("title"), view.get("body"))},
-        "force": a.force,
         "max_rounds": int(os.environ.get("AUTO_REVIEW_MAX_ROUNDS") or state.MAX_ROUNDS),
         "author_gate": ghio.author_gate(author) if author else "failed",
         "ci": state.ci_status(view.get("statusCheckRollup") or []),
@@ -54,7 +53,6 @@ def main() -> int:
         "my_reviews": ghio.my_reviews(a.repo, a.pr),
         "waits_met": ghio.waits_met(a.repo, view.get("baseRefName") or "", st),
     }
-    snap["ci_absent"] = ci_absent(a.repo, view, st)
     plan = state.decide(snap)
     plan.update({"status_comment_id": comment_id, "state": st or state.empty_state(),
                  "head": view["headRefOid"], "author_gate": snap["author_gate"],
@@ -71,16 +69,19 @@ def main() -> int:
                       # Why the last round's result was refused, so this round does not repeat it.
                       "last_error": (st or {}).get("last_error") or "",
                       # A large PR's review in parts: which files earlier parts read (prepare.py).
-                      "sweep": (st or {}).get("sweep")},
+                      "sweep": (st or {}).get("sweep"),
+                      # What the last round found but did not post, because the PR moved while it
+                      # ran: each is checked against the head before it is posted.
+                      "deferred": (st or {}).get("deferred")},
             "new_comments": [{k: c.get(k) for k in ("id", "source", "author", "body", "createdAt", "location", "inReplyTo", "state")}
                              for c in plan["new_comments"]],
             "requesters": plan["requesters"],
             "waits_met": plan.get("waits_met") or [],
             # "base" or "text" (title or body) when either changed since the last posted round.
             "edited": plan.get("edited") or [],
-            # The agent runs nothing, so CI's results on this head are its evidence of what runs.
-            "ci": state.ci_context(view.get("statusCheckRollup") or [])
-                  | {"absent": bool(plan.get("ci_absent")), "arrived": bool(plan.get("ci_arrived"))},
+            # The agent runs nothing, so CI's results on this head are its evidence of what runs;
+            # the round does not wait for CI, so they may be partial.
+            "ci": state.ci_context(view.get("statusCheckRollup") or []),
             "requests": plan["requests"],
         }
         with open(os.path.join(a.out, "context.json"), "w") as f:
@@ -123,24 +124,6 @@ def referenced(body: str, pr: int, closing: set[int]) -> list[int]:
     """The issue numbers the body names as #N, other than the PR and the issues it closes, lowest
     first, at most MAX_REFS. owner/repo#N and URLs are not this repository's, so are skipped."""
     return sorted({int(n) for n in REF_RE.findall(body)} - {pr} - closing)[:MAX_REFS]
-
-
-def ci_absent(repo: str, view: dict, st: dict | None) -> bool:
-    """Whether no workflow run exists for the head, asked only when it could start a round: the
-    loop follows the PR, the head is new, no check reports on it, and the base is one CI runs on.
-    An unreadable answer is "not absent", so the head keeps waiting for CI."""
-    head = view["headRefOid"]
-    if (not st or not st.get("active") or st.get("head") == head or view.get("state") != "OPEN"
-            or state.ci_status(view.get("statusCheckRollup") or []) != "none"
-            or not state.ci_covers(view.get("baseRefName") or "main")):
-        return False
-    try:
-        out = ghio.run(["gh", "api", f"repos/{repo}/actions/runs?head_sha={head}&per_page=1",
-                        "-q", ".total_count"]).stdout.strip()
-        return out == "0"
-    except ghio.GhError as e:
-        print(f"::warning::could not list the workflow runs for {head[:7]}: {str(e)[:200]}", file=sys.stderr)
-        return False
 
 
 def write_issue(repo: str, number: int, path: str) -> None:

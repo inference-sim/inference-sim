@@ -143,7 +143,7 @@ func TestAParallelBlockDrafterStatesOnlyForWhichRequestsItProposes(t *testing.T)
 }
 
 // A parallel-block drafter whose engine runs its query pass for every request (vLLM's DFlash and
-// DSpark, num_reqs * num_query_per_req tokens, dflash/speculator.py:463-467@4ba787ec9959e566d3b587a796dff07673324da5)
+// DSpark, num_reqs * num_query_per_req tokens, dflash/speculator.py:538-542@3b3ffc97)
 // pays for it over a request still in the middle of its prompt; one that runs it for the
 // sampling requests does not. A step of decodes alone costs the same under both.
 func TestAParallelBlockDrafterProposesForTheRequestsTheEngineStates(t *testing.T) {

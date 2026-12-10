@@ -60,10 +60,16 @@
    ]
   },
   {
-   "m": "complete_store",
-   "ctx": "b",
-   "keys": [
-    "k2"
+   "m": "on_step_end",
+   "transfers": [
+    {
+     "ctx": "b",
+     "keys": [
+      "k2"
+     ],
+     "trigger": "ON_COMPUTE",
+     "success": true
+    }
    ]
   },
   {
@@ -90,10 +96,15 @@
    "key": "k1"
   },
   {
-   "m": "complete_load",
-   "ctx": "b",
-   "keys": [
-    "k2"
+   "m": "on_step_end",
+   "transfers": [
+    {
+     "ctx": "b",
+     "keys": [
+      "k2"
+     ],
+     "trigger": null
+    }
    ]
   },
   {

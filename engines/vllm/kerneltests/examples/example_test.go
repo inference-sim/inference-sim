@@ -147,17 +147,15 @@ func ExampleKernel_Evidence() {
 	// --8<-- [end:evidence]
 
 	// Output:
-	// 125 of 171 values rest on evidence; 40 were assumed
-	//   assumed       40
-	//   calibrated     1
+	// 124 of 170 values rest on evidence; 39 were assumed
+	//   assumed       39
 	//   measured     110
 	//   not_charged    1
-	//   transferred    5
+	//   transferred    6
 	//   vendor_spec   14
 	// the kernel assumed max_cudagraph_capture_size
 	// the kernel assumed all_reduce_message_limit
 	// the kernel assumed nontorch_in_budget_bytes_8rank
-	// the kernel assumed engine_version
 }
 
 // A deployment variant that was never written to disk: load the documents once, change one

@@ -211,6 +211,7 @@ func selects(p k8sPolicy, key, value string) bool {
 // The intranet, where LiteLLM is, opens to the agent pods and the proxy alone: never to a policy
 // that selects every pod in blis, a CI pod or a pr-review pod.
 func TestBlisPoliciesOpenLiteLLMToTheAgentsAndProxyOnly(t *testing.T) {
+	t.Parallel()
 	opened := map[string]bool{}
 	for _, p := range blisPolicies(t) {
 		for _, rule := range p.Spec.Egress {
@@ -237,6 +238,7 @@ func TestBlisPoliciesOpenLiteLLMToTheAgentsAndProxyOnly(t *testing.T) {
 
 // No pod in blis may reach the cloud metadata endpoint, which hands out the node's credentials.
 func TestBlisPoliciesCloseTheMetadataEndpoint(t *testing.T) {
+	t.Parallel()
 	metadata := net.ParseIP("169.254.169.254")
 	for _, p := range blisPolicies(t) {
 		for _, rule := range p.Spec.Egress {
@@ -251,6 +253,7 @@ func TestBlisPoliciesCloseTheMetadataEndpoint(t *testing.T) {
 // policy or peer with an empty pod selector selects the proxy too (the old namespace's
 // allow-same-namespace was one), so selectors are matched against the proxy's labels.
 func TestBlisPoliciesLetOnlyPrReviewReachTheProxy(t *testing.T) {
+	t.Parallel()
 	ingressRules := 0
 	for _, p := range blisPolicies(t) {
 		if p.Spec.PodSelector.matches(proxyPodLabels) {
@@ -345,6 +348,7 @@ func litellmProxyManifest(t *testing.T) (conf string, env []proxyEnvVar) {
 // The proxy relays only the routes the reviewers call, forwards the path it matched, and checks
 // the upstream's certificate before it sends the key.
 func TestBlisLiteLLMProxyRoutesAndTLS(t *testing.T) {
+	t.Parallel()
 	conf, _ := litellmProxyManifest(t)
 	relays, catchAll := 0, false
 	for _, loc := range nginxBlocks(t, conf, "location") {
@@ -396,6 +400,7 @@ func TestBlisLiteLLMProxyRoutesAndTLS(t *testing.T) {
 // Authorization, and takes that token from its own secret: a run without the repository secret
 // (a fork's) gets a 401 and never reaches the upstream.
 func TestBlisLiteLLMProxyRequiresTheCallerToken(t *testing.T) {
+	t.Parallel()
 	conf, env := litellmProxyManifest(t)
 	maps := map[string]string{}
 	for _, m := range nginxBlocks(t, conf, "map") {
@@ -504,6 +509,7 @@ type scaleSetValues struct {
 // and no runner pod gets a service account token (a pod that could read the API could read the
 // LiteLLM secret).
 func TestScaleSetLabelsAndTokens(t *testing.T) {
+	t.Parallel()
 	type pool struct{ name, label string }
 	want := map[string]pool{
 		"agents/values-agents.yaml":    {agentRunsOn, "agents"},
@@ -550,6 +556,7 @@ func TestScaleSetLabelsAndTokens(t *testing.T) {
 // Every job that holds the agent credentials runs on the agent runners, and nothing else does:
 // the untrusted reviewer has its own pool (pr_review_test.go), and no other job names it.
 func TestAgentJobsRunOnTheAgentRunners(t *testing.T) {
+	t.Parallel()
 	agent := map[string]int{
 		"claude.yml": 2, "archon.yml": 1, "deliver-implement.yml": 1, "deliver-verify.yml": 1, "deliver-correct.yml": 1,
 	}
@@ -625,6 +632,7 @@ func untrustedReviewer(workflow, job string) bool {
 // The proxy's caller token goes to the untrusted reviewers alone: any other job holding it
 // could use the proxy from a pr-review pod, and a workflow-level reference reaches every job.
 func TestBlisProxyTokenOnlyInTheReviewJob(t *testing.T) {
+	t.Parallel()
 	files, err := filepath.Glob(filepath.Join("..", ".github", "workflows", "*.yml"))
 	if err != nil {
 		t.Fatal(err)
