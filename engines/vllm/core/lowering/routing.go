@@ -3,6 +3,7 @@
 package lowering
 
 import (
+	"fmt"
 	"strings"
 
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine/plan"
@@ -117,7 +118,9 @@ type moeDispatch struct {
 //     runner always states it, gpu/model_runner.py:1501@3b3ffc97): separate. Otherwise fused.
 //   - Per-channel FP8 (fp8Channel) on SM90 or SM100 with the engine's choice or a stated modular
 //     backend: separate, as no TRT-LLM or FlashInfer CUTLASS class takes it (the Beam MoE-backend
-//     oracle, oracle/beammoe, records vLLM's CUTLASS experts for it).
+//     oracle, oracle/beammoe, records vLLM's CUTLASS experts for it). A stated flashinfer_trtllm for
+//     it is refused before routingMode runs: by vLLM's own message (fp8ChannelTRTLLMRefusal off SM100,
+//     beamMoE on it).
 //   - A stated modular backend: separate.
 //   - Anything else (MXFP4, MXFP8, INT4 on Blackwell, a part of another family, a stated backend
 //     outside both sets, or a Blackwell answer that turns on an "auto" all-to-all backend): not
@@ -140,9 +143,6 @@ func routingMode(g *model.Graph, c *lowerContext, stated string, d moeDispatch) 
 		// the engine's own choice is vLLM's CUTLASS (TritonOrCutlassExperts, oracle/beammoe), a stated
 		// modular backend is itself, and every one is modular: separate.
 		return plan.RoutingSeparate, ""
-	case format == fp8Channel && backend == "flashinfer_trtllm":
-		return plan.RoutingNotStated, "vLLM refuses moe_backend \"flashinfer_trtllm\" for per-channel FP8 routed experts " +
-			"(trtllm_fp8_moe.py:257-266,423-433@3b3ffc97, raised at fused_moe/oracle/base.py:338), so no selection launch is counted"
 	case c.family == 9 && backend != "flashinfer_trtllm" && (backend == "" || modularMoEBackends[backend]) &&
 		(resolvable || format == string(model.DTypeINT4)):
 		return plan.RoutingSeparate, ""
@@ -179,6 +179,28 @@ func routingMode(g *model.Graph, c *lowerContext, stated string, d moeDispatch) 
 	}
 	return plan.RoutingNotStated, "the experts class vLLM resolves for " + format + " routed experts" +
 		" (moe_backend " + strconvQuote(stated) + ") is not resolved here, so no selection launch is counted"
+}
+
+// fp8ChannelTRTLLMRefusal is vLLM's refusal of a stated moe_backend "flashinfer_trtllm" for per-channel
+// FP8 routed experts off the SM100 family. The compressed-tensors per-channel W8A8 method selects its
+// backend with select_fp8_moe_backend (compressed_tensors_moe_w8a8_fp8.py:106-112@3b3ffc97), which
+// takes a stated backend through return_or_raise (fused_moe/oracle/fp8.py:478-502@3b3ffc97): both
+// TRT-LLM FP8 classes (backend_to_kernel_cls, :156-163) refuse a part outside the SM100 family first
+// (_supports_current_device, trtllm_fp8_moe.py:200-208; is_supported_config, modular_kernel.py:
+// 689-691@3b3ffc97), and the last rejection is raised (fused_moe/oracle/base.py:336-342@3b3ffc97), the
+// device named by CudaPlatform.device_name, "cuda" (vllm/platforms/cuda.py:264@3b3ffc97). On SM100
+// the same call raises for the quantization scheme instead, which the Beam MoE-backend oracle records
+// (beamMoEOnSM100), so that family is left to it, as is a chip with no stated capability.
+func fp8ChannelTRTLLMRefusal(g *model.Graph, family int, stated string) error {
+	backend := strings.ReplaceAll(strings.ToLower(stated), "-", "_")
+	if backend != "flashinfer_trtllm" || routedExpertFormat(g) != fp8Channel || family <= 0 || family == 10 {
+		return nil
+	}
+	return fmt.Errorf("vLLM 3b3ffc97 refuses moe_backend %q for per-channel FP8 routed experts on SM%d: \"Fp8 MoE "+
+		"backend 'FLASHINFER_TRTLLM' does not support the deployment configuration since kernel does not support "+
+		"current device cuda.\" (vllm/model_executor/layers/fused_moe/oracle/base.py:338@3b3ffc97; the TRT-LLM FP8 "+
+		"experts run on the SM100 family only, trtllm_fp8_moe.py:200-208@3b3ffc97); leave moe_backend unstated for vLLM's own "+
+		"choice of experts", stated, family*10)
 }
 
 func strconvQuote(s string) string { return `"` + s + `"` }

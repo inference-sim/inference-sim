@@ -763,6 +763,9 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 	if p.Sampling, err = ergoTerms(g, deploymentParallel{TP: pl.TP}, eng.MaxNumSeqs, eng, note); err != nil {
 		return nil, err
 	}
+	if err := fp8ChannelTRTLLMRefusal(g, c.family, eng.MoEBackend); err != nil {
+		return nil, err
+	}
 	r, why := routingMode(g, &c, eng.MoEBackend, moeDispatch{
 		dp:      lay.DP,
 		all2all: pl.EnableExpertParallel && (lay.DP > 1 || lay.PCP > 1 || lay.SequenceParallelMoE),

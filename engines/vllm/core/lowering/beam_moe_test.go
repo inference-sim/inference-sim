@@ -218,3 +218,54 @@ func TestBeamExpertsClassIsTheOracles(t *testing.T) {
 		t.Errorf("deepseek-v3: experts class %q, want none", got)
 	}
 }
+
+// A stated moe_backend flashinfer_trtllm for the per-channel FP8 Beam checkpoint is refused off the
+// SM100 family with vLLM's own message: both TRT-LLM FP8 classes refuse the device first
+// (_supports_current_device, trtllm_fp8_moe.py:200-208@3b3ffc97) and return_or_raise raises the last
+// rejection (fused_moe/oracle/base.py:336-342@3b3ffc97); on SM100 the oracle's quantization-scheme
+// refusal stands. The closest deployment, moe_backend unstated, runs on each part (SIM-9), and on
+// SM90 its routing is separate (vLLM's CUTLASS experts are modular).
+func TestBeamFP8FlashInferTRTLLMIsRefusedOnEveryPart(t *testing.T) {
+	g, err := data.Model("beam-1.0-501b-a23b-fp8")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const device = "Fp8 MoE backend 'FLASHINFER_TRTLLM' does not support the deployment configuration since " +
+		"kernel does not support current device cuda."
+	const scheme = "Fp8 MoE backend 'FLASHINFER_TRTLLM' does not support the deployment configuration since " +
+		"kernel does not support quantization scheme"
+	for _, c := range []struct {
+		chip, refusal string
+		routing       plan.MoERouting
+	}{
+		{"a100-80", device, plan.RoutingNotStated},
+		{"h100", device, plan.RoutingSeparate},
+		{"h200", device, plan.RoutingSeparate},
+		{"rtx6000pro-server", device, plan.RoutingNotStated},
+		{"b200", scheme, plan.RoutingSeparate},
+	} {
+		at := where{g.Name, c.chip, "tp: 8, pp: 1, dp: 1"}
+		if _, err := tryLower(t, at, vllmsettings.Settings{MoEBackend: "flashinfer_trtllm"}, g); err == nil ||
+			!strings.Contains(err.Error(), c.refusal) {
+			t.Errorf("%s moe_backend flashinfer_trtllm: %v, want vLLM's refusal %q", c.chip, err, c.refusal)
+		}
+		l, err := tryLower(t, at, vllmsettings.Settings{}, g)
+		if err != nil {
+			t.Errorf("%s moe_backend unstated: %v", c.chip, err)
+			continue
+		}
+		if l.Plan.MoE.Routing != c.routing {
+			t.Errorf("%s moe_backend unstated: routing %q, want %q", c.chip, l.Plan.MoE.Routing, c.routing)
+		}
+	}
+	// The BF16 and NVFP4 checkpoints' experts are not per-channel FP8: not this refusal.
+	for _, name := range []string{"beam-1.0-501b-a23b", "beam-1.0-501b-a23b-nvfp4"} {
+		m, err := data.Model(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := fp8ChannelTRTLLMRefusal(m, 9, "flashinfer_trtllm"); err != nil {
+			t.Errorf("%s: %v, want no per-channel FP8 refusal", name, err)
+		}
+	}
+}
