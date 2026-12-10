@@ -2,12 +2,6 @@
  "causes": [
   {
    "class": "beyond_oracle_depth",
-   "cause": "kernelmodel: No available memory for the cache blocks. The extensible KV cache already takes all device memory left after the model, its activations, CUDA graphs and warmup; decrease `max_model_len` or `max_num_seqs`, or the model needs a device with more memory. CUDA graphs take less with fewer or ",
-   "cases": 2,
-   "pr_cases": 1
-  },
-  {
-   "class": "beyond_oracle_depth",
    "cause": "Selected backend AttentionBackendEnum.FLASHINFER_MLA_SPARSE_SM90 is not valid for this configuration. Reason: ['kv_cache_dtype not supported', 'compute capability not supported']",
    "cases": 1,
    "pr_cases": 0
@@ -41,6 +35,12 @@
    "cause": "Selected backend AttentionBackendEnum.TOKENSPEED_MLA is not valid for this configuration. Reason: ['head_size not supported', 'non-MLA not supported', 'compute capability not supported', 'tokenspeed_mla requires DeepSeek R1 MLA dimensions (qk_nope_head_dim=128, qk_rope_head_dim=64, v_head_dim=128), ",
    "cases": 1,
    "pr_cases": 0
+  },
+  {
+   "class": "beyond_oracle_depth",
+   "cause": "kernelmodel: No available memory for the cache blocks. The extensible KV cache already takes all device memory left after the model, its activations, CUDA graphs and warmup; decrease `max_model_len` or `max_num_seqs`, or the model needs a device with more memory. CUDA graphs take less with fewer or ",
+   "cases": 1,
+   "pr_cases": 1
   },
   {
    "class": "beyond_oracle_depth",
@@ -122,43 +122,49 @@
   },
   {
    "class": "beyond_oracle_depth",
-   "cause": "kernelmodel: kimi-k3 does not fit <x> GiB devices at tp=16 (expert-parallel width 1): one rank's weights alone are 122.4 GiB, and its fixed occupancy 123.8 GiB; widen tensor or expert parallelism or use a larger part. No KV budget exists",
+   "cause": "kernelmodel: kimi-k3 does not fit <x> GiB devices at tp=16 (expert-parallel width 1): one rank's weights alone are 130.7 GiB, and its fixed occupancy 132.0 GiB; widen tensor or expert parallelism or use a larger part. No KV budget exists",
    "cases": 1,
    "pr_cases": 0
   },
   {
    "class": "beyond_oracle_depth",
-   "cause": "kernelmodel: kimi-k3 does not fit <x> GiB devices at tp=2 (expert-parallel width 1): one rank's weights alone are 364.4 GiB, and its fixed occupancy 365.8 GiB; widen tensor or expert parallelism or use a larger part. No KV budget exists",
+   "cause": "kernelmodel: kimi-k3 does not fit <x> GiB devices at tp=16 (expert-parallel width 16): one rank's weights alone are 50.4 GiB, and its fixed occupancy 51.8 GiB; widen tensor or expert parallelism or use a larger part. No KV budget exists",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "beyond_oracle_depth",
+   "cause": "kernelmodel: kimi-k3 does not fit <x> GiB devices at tp=2 (expert-parallel width 1): one rank's weights alone are 366.6 GiB, and its fixed occupancy 368.0 GiB; widen tensor or expert parallelism or use a larger part. No KV budget exists",
    "cases": 1,
    "pr_cases": 1
   },
   {
    "class": "beyond_oracle_depth",
-   "cause": "kernelmodel: kimi-k3 does not fit <x> GiB devices at tp=2 (expert-parallel width 1): one rank's weights alone are 364.4 GiB, and its fixed occupancy 366.9 GiB; widen tensor or expert parallelism or use a larger part. No KV budget exists",
+   "cause": "kernelmodel: kimi-k3 does not fit <x> GiB devices at tp=2 (expert-parallel width 1): one rank's weights alone are 366.6 GiB, and its fixed occupancy 369.1 GiB; widen tensor or expert parallelism or use a larger part. No KV budget exists",
    "cases": 1,
    "pr_cases": 0
   },
   {
    "class": "beyond_oracle_depth",
-   "cause": "kernelmodel: kimi-k3 does not fit <x> GiB devices at tp=2 (expert-parallel width 1): one rank's weights alone are 727.7 GiB, and its fixed occupancy 731.7 GiB; widen tensor or expert parallelism or use a larger part. No KV budget exists",
+   "cause": "kernelmodel: kimi-k3 does not fit <x> GiB devices at tp=2 (expert-parallel width 1): one rank's weights alone are 732.1 GiB, and its fixed occupancy 736.1 GiB; widen tensor or expert parallelism or use a larger part. No KV budget exists",
    "cases": 1,
    "pr_cases": 0
   },
   {
    "class": "beyond_oracle_depth",
-   "cause": "kernelmodel: kimi-k3 does not fit <x> GiB devices at tp=4 (expert-parallel width 16): one rank's weights alone are 114.0 GiB, and its fixed occupancy 115.3 GiB; widen tensor or expert parallelism or use a larger part. No KV budget exists",
+   "cause": "kernelmodel: kimi-k3 does not fit <x> GiB devices at tp=4 (expert-parallel width 16): one rank's weights alone are 120.6 GiB, and its fixed occupancy 121.9 GiB; widen tensor or expert parallelism or use a larger part. No KV budget exists",
    "cases": 1,
    "pr_cases": 0
   },
   {
    "class": "beyond_oracle_depth",
-   "cause": "kernelmodel: kimi-k3 does not fit <x> GiB devices at tp=8 (expert-parallel width 16): one rank's weights alone are 99.8 GiB, and its fixed occupancy 101.1 GiB; widen tensor or expert parallelism or use a larger part. No KV budget exists",
+   "cause": "kernelmodel: kimi-k3 does not fit <x> GiB devices at tp=8 (expert-parallel width 16): one rank's weights alone are 107.5 GiB, and its fixed occupancy 108.8 GiB; widen tensor or expert parallelism or use a larger part. No KV budget exists",
    "cases": 1,
    "pr_cases": 0
   },
   {
    "class": "beyond_oracle_depth",
-   "cause": "kernelmodel: kimi-k3 does not fit <x> GiB devices at tp=8 (expert-parallel width 16): one rank's weights alone are 99.8 GiB, and its fixed occupancy 102.0 GiB; widen tensor or expert parallelism or use a larger part. No KV budget exists",
+   "cause": "kernelmodel: kimi-k3 does not fit <x> GiB devices at tp=8 (expert-parallel width 16): one rank's weights alone are 107.5 GiB, and its fixed occupancy 109.7 GiB; widen tensor or expert parallelism or use a larger part. No KV budget exists",
    "cases": 1,
    "pr_cases": 0
   },
@@ -182,19 +188,19 @@
   },
   {
    "class": "beyond_oracle_depth",
-   "cause": "kernelmodel: kimi-k3.1 does not fit <x> GiB devices at tp=2 (expert-parallel width 1): one rank's weights alone are 364.5 GiB, and its fixed occupancy 367.0 GiB; widen tensor or expert parallelism or use a larger part. No KV budget exists",
+   "cause": "kernelmodel: kimi-k3.1 does not fit <x> GiB devices at tp=2 (expert-parallel width 1): one rank's weights alone are 366.7 GiB, and its fixed occupancy 369.2 GiB; widen tensor or expert parallelism or use a larger part. No KV budget exists",
    "cases": 1,
    "pr_cases": 0
   },
   {
    "class": "beyond_oracle_depth",
-   "cause": "kernelmodel: kimi-k3.1 does not fit <x> GiB devices at tp=2 (expert-parallel width 1): one rank's weights alone are 364.5 GiB, and its fixed occupancy 368.4 GiB; widen tensor or expert parallelism or use a larger part. No KV budget exists",
+   "cause": "kernelmodel: kimi-k3.1 does not fit <x> GiB devices at tp=2 (expert-parallel width 1): one rank's weights alone are 366.7 GiB, and its fixed occupancy 370.6 GiB; widen tensor or expert parallelism or use a larger part. No KV budget exists",
    "cases": 1,
    "pr_cases": 0
   },
   {
    "class": "beyond_oracle_depth",
-   "cause": "kernelmodel: kimi-k3.1 does not fit <x> GiB devices at tp=4 (expert-parallel width 8): one rank's weights alone are 196.8 GiB, and its fixed occupancy 200.0 GiB; widen tensor or expert parallelism or use a larger part. No KV budget exists",
+   "cause": "kernelmodel: kimi-k3.1 does not fit <x> GiB devices at tp=4 (expert-parallel width 8): one rank's weights alone are 203.4 GiB, and its fixed occupancy 206.6 GiB; widen tensor or expert parallelism or use a larger part. No KV budget exists",
    "cases": 1,
    "pr_cases": 0
   },
@@ -308,7 +314,7 @@
   },
   {
    "class": "beyond_oracle_depth",
-   "cause": "vllm: kv: To serve at least one request with the model's max seq len (1048576), (14.68 GiB KV cache is needed, which is larger than the available KV cache memory (12.46 GiB). Based on the available memory, the estimated maximum model length is 890112. The extensible ",
+   "cause": "vllm: kv: To serve at least one request with the model's max seq len (1048576), (14.68 GiB KV cache is needed, which is larger than the available KV cache memory (8.34 GiB). Based on the available memory, the estimated maximum model length is 594048. The extensible K",
    "cases": 1,
    "pr_cases": 0
   },
