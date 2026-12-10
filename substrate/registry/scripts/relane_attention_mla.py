@@ -44,6 +44,7 @@ narrow. Recorded rather than silently dropped.
 Usage:
     python scripts/relane_attention_mla.py --check
     python scripts/relane_attention_mla.py --insert h200
+    python scripts/relane_attention_mla.py --write-rate   # the rates only (the floor is correct_mla_floor.py's)
 """
 
 from __future__ import annotations
@@ -171,14 +172,14 @@ def _spans(lines: list[str]):
     return out
 
 
-def rewrite(text: str, fits: dict) -> tuple[str, int]:
+def rewrite(text: str, fits: dict, kinds=("floor", "rate")) -> tuple[str, int]:
     lines = text.split("\n")
     out: list[str] = []
     changed, prev = 0, 0
     for start, end, kind, chip, tail in _spans(lines):
         out.extend(lines[prev:start])
         prev = end
-        if chip is None or chip not in fits:
+        if chip is None or chip not in fits or kind not in kinds:
             out.extend(lines[start:end])
             continue
         out += entry_lines(kind, chip, fits[chip])
@@ -244,6 +245,11 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--check-rate", action="store_true",
                     help="check only the fitted RATE entries; the floor is owned by "
                          "scripts/correct_mla_floor.py")
+    # The write that matches --check-rate: rewrite the RATE entries of the fitted parts from
+    # this fitter and leave every floor as correct_mla_floor.py committed it.
+    ap.add_argument("--write-rate", action="store_true",
+                    help="rewrite only the fitted RATE entries; the floor is owned by "
+                         "scripts/correct_mla_floor.py")
     ap.add_argument("--insert", metavar="CHIP")
     args = ap.parse_args(argv[1:])
 
@@ -302,6 +308,12 @@ def main(argv: list[str]) -> int:
             print("no committed MLA rate matched a fitted part", file=sys.stderr)
             return 1
         print(f"\nall {seen} committed MLA rate(s) match the fitter")
+        return 0
+
+    if args.write_rate:
+        after, changed = rewrite(before, fits, kinds=("rate",))
+        SET_PATH.write_text(after, encoding="utf-8")
+        print(f"\n{SET_PATH.name}: {changed} MLA rate entries rewritten")
         return 0
 
     after, changed = rewrite(before, fits)

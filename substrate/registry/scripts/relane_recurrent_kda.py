@@ -64,6 +64,14 @@ KDA_PARTS = {
     "l40s": "l40s",
 }
 COLLECTION = "kda/vllm/0.1.dev19262/kda_perf.parquet"
+# A part whose newest vLLM KDA sweep is another collection: gb200-nvl72 on vLLM 0.32.0
+# (registry/gates/criteria/gb200-vllm-032-refit.md, R8). One collection per part still.
+COLLECTION_BY_SKU = {"gb200": "kda/vllm/0.32.0/kda_perf.parquet"}
+
+
+def collection(sku: str) -> str:
+    """The one collection a part's entries are fitted on and cite."""
+    return COLLECTION_BY_SKU.get(sku, COLLECTION)
 # vllm/models/kimi_k3/nvidia/kda.py:980-993 -- the conv runs, then the recurrent scan.
 CHAIN = ["causal_conv1d_update", "fused_recurrent_kda_packed_decode"]
 # blis-catalog models/kimi-k3/graph.yaml: RecurrentUpdate n_heads: 96.
@@ -113,7 +121,7 @@ def entry_lines(kind: str, chip: str, sku: str, fit: dict) -> list[str]:
     """
     conv = fit["parts"]["causal_conv1d_update"]
     scan = fit["parts"]["fused_recurrent_kda_packed_decode"]
-    cite = (f"NVIDIA AISimulate systems/data/{sku}/{COLLECTION}, kernels "
+    cite = (f"NVIDIA AISimulate systems/data/{sku}/{collection(sku)}, kernels "
             f"causal_conv1d_update + fused_recurrent_kda_packed_decode summed, "
             f"generation phase, num_k_heads={HEADS}, model moonshotai/Kimi-K3, "
             f"{conv['n']} and {scan['n']} points")
@@ -224,9 +232,9 @@ def main(argv: list[str]) -> int:
 
     fits: dict[str, tuple[str, dict]] = {}
     for sku, chip in want:
-        path = Path(args.data) / sku / COLLECTION
+        path = Path(args.data) / sku / collection(sku)
         if not path.is_file():
-            print(f"{chip:14} no KDA sweep at {COLLECTION}", file=sys.stderr)
+            print(f"{chip:14} no KDA sweep at {collection(sku)}", file=sys.stderr)
             continue
         try:
             fit = fit_chain(path)

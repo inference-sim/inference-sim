@@ -10,6 +10,10 @@
 # the pinned revision with the same files (and a manifest.json); its tables hold the same rows.
 # A collection is added here only by a change that refits on it, under a pre-registration
 # (registry/gates/preregistrations/).
+#
+# Added since: the gb200 vLLM 0.32.0 collections of the refit that
+# registry/gates/criteria/gb200-vllm-032-refit.md fixes (R1-R8; R9's comm/vllm/0.32.0 is not
+# listed, because its writer's transfer gate refused it).
 a100_sxm/attention/sglang/0.5.10
 a100_sxm/attention/trtllm/1.0.0
 a100_sxm/attention/vllm/0.14.0
@@ -269,6 +273,7 @@ gb200/attention/trtllm/1.3.0rc29
 gb200/attention/vllm/0.24.0
 gb200/attention/vllm/0.25.0
 gb200/attention/vllm/0.30.0
+gb200/attention/vllm/0.32.0
 gb200/comm/nccl/2.23
 gb200/comm/nccl/2.29.2
 gb200/comm/nccl/2.30.7
@@ -305,12 +310,14 @@ gb200/gemm/vllm/0.25.0
 gb200/gemm/vllm/0.27.1
 gb200/gemm/vllm/0.30.0
 gb200/gemm/vllm/0.31.0
+gb200/gemm/vllm/0.32.0
 gb200/glm53_attention/sglang/0.5.20
 gb200/glm53_attention/vllm/0.31.0
 gb200/kda/sglang/0.5.16
 gb200/kda/sglang/0.5.20
 gb200/kda/vllm/0.1.dev19262
 gb200/kda/vllm/0.31.0
+gb200/kda/vllm/0.32.0
 gb200/linear_attention/sglang/0.5.14
 gb200/linear_attention/sglang/0.5.17
 gb200/linear_attention/sglang/0.5.21
@@ -320,6 +327,7 @@ gb200/linear_attention/vllm/0.24.0
 gb200/linear_attention/vllm/0.25.0
 gb200/linear_attention/vllm/0.27.1
 gb200/linear_attention/vllm/0.30.0
+gb200/linear_attention/vllm/0.32.0
 gb200/mhc/sglang/0.5.14
 gb200/mhc/sglang/0.5.20
 gb200/mhc/sglang/0.5.21
@@ -338,6 +346,7 @@ gb200/mla/trtllm/1.3.0rc29
 gb200/mla/vllm/0.24.0
 gb200/mla/vllm/0.25.0
 gb200/mla/vllm/0.30.0
+gb200/mla/vllm/0.32.0
 gb200/mla_bmm/sglang/0.5.14
 gb200/mla_bmm/sglang/0.5.21
 gb200/mla_bmm/trtllm/1.3.0rc20
@@ -360,6 +369,7 @@ gb200/moe/vllm/0.25.0
 gb200/moe/vllm/0.27.1
 gb200/moe/vllm/0.30.0
 gb200/moe/vllm/0.31.0
+gb200/moe/vllm/0.32.0
 gb200/msa/sglang/0.5.16
 gb200/msa/sglang/0.5.21
 gb200/msa/trtllm/1.3.0rc23

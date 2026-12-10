@@ -98,13 +98,22 @@ KERNEL = {
 }
 
 
+# A (part, dtype) held on an older collection than the part's newest, with the reason. The
+# gb200-nvl72 bf16 ramp is the denominator of that part's prefill work scales, the pooled pair
+# (relane_attention_prefill.py) and the trtllm-gen lane (emit_attention_trtllm_gen.py), each
+# "valid only against the ramp this registry carries, and refitted with it". The lane's writer
+# does not reproduce its committed file, so the ramp stays where the lane was fitted against it
+# until that writer can refit with it (registry/gates/criteria/gb200-vllm-032-refit.md, R5).
+HELD = {("gb200", "bfloat16"): "0.31.0"}
+
+
 def measure(data: Path, catalog: Path, sku: str, chip: str) -> dict:
     base = data / sku / "gemm" / "vllm"
     if not base.is_dir():
         return {}
-    coll = sorted(os.listdir(base))[-1]
-    rows = fge.read_rows(base / coll, "gemm_perf")
-    if not rows:
+    newest = sorted(os.listdir(base))[-1]
+    rows_at = {newest: fge.read_rows(base / newest, "gemm_perf")}
+    if not rows_at[newest]:
         return {}
     peaks = fge.peaks_from_catalog(catalog, chip)
     out = {}
@@ -112,6 +121,10 @@ def measure(data: Path, catalog: Path, sku: str, chip: str) -> dict:
         peak = peaks.get(dtype)
         if not peak:
             continue
+        coll = HELD.get((sku, dtype), newest)
+        if coll not in rows_at:
+            rows_at[coll] = fge.read_rows(base / coll, "gemm_perf")
+        rows = rows_at[coll]
         env = fge.envelope(rows, dtype, peak)
         if len(env) < 8:
             continue

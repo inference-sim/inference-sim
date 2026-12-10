@@ -54,7 +54,8 @@ DEFAULT_PARTS = [
     ("h100_sxm", "h100", DEFAULT_COLLECTION),
     ("b200_sxm", "b200", DEFAULT_COLLECTION),
     ("b300_sxm", "b300", DEFAULT_COLLECTION),
-    ("gb200", "gb200-nvl72", DEFAULT_COLLECTION),
+    # gb200-nvl72 on vLLM 0.32.0, the newest gb200 vLLM attention collection (registry/gates/criteria/gb200-vllm-032-refit.md).
+    ("gb200", "gb200-nvl72", "vllm/0.32.0"),
     ("gb300", "gb300", DEFAULT_COLLECTION),
     ("l40s", "l40s", "vllm/0.24.0"),
 ]

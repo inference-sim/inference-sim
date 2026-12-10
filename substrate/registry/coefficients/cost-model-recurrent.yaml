@@ -158,25 +158,25 @@ coefficients:
       rationale: >
         Tokens per microsecond past the b300 floor. The two kernels run in series, so their times add and the reciprocal rates add: 1/5.0 + 1/0.5 tok/us. The recurrent scan dominates, being sequential in the state dimension -- it cannot spread one sequence's work across the machine the way a matmul spreads a batch's. Fitted on the vLLM lane at num_k_heads=96.
   - recurrent_decode_floor_kda:
-      value: 7.3
+      value: 7.9
       units: us_per_transfer
       method: measured
       fitted: true
       scope: {hardware: [gb200-nvl72]}
       sources:
-        - {kind: model, cite: "NVIDIA AISimulate systems/data/gb200/kda/vllm/0.1.dev19262/kda_perf.parquet, kernels causal_conv1d_update + fused_recurrent_kda_packed_decode summed, generation phase, num_k_heads=96, model moonshotai/Kimi-K3, 11 and 10 points", role: primary}
+        - {kind: model, cite: "NVIDIA AISimulate systems/data/gb200/kda/vllm/0.32.0/kda_perf.parquet, kernels causal_conv1d_update + fused_recurrent_kda_packed_decode summed, generation phase, num_k_heads=96, model moonshotai/Kimi-K3, 11 and 10 points", role: primary}
       rationale: >
-        The minimum cost of one KDA layer's decode-phase state update on gb200-nvl72. vLLM's NVIDIA path runs causal_conv1d_update and then fused_recurrent_kda_packed_decode for the same step (vllm/models/kimi_k3/nvidia/kda.py:980-993), so a layer costs the SUM: 4.5us + 2.8000000000000003us. Fitted at num_k_heads=96, which is what Kimi-K3's graph declares; the kernel's coefficient carries no head term, so the fitted geometry must be the model's. Per-kernel geometric error 1.041x and 1.056x. The fused kernel an earlier revision used is AMD-only (amd/ops/kda_decode.py gates on gfx942/gfx950) and runs on no CUDA deployment.
+        The minimum cost of one KDA layer's decode-phase state update on gb200-nvl72. vLLM's NVIDIA path runs causal_conv1d_update and then fused_recurrent_kda_packed_decode for the same step (vllm/models/kimi_k3/nvidia/kda.py:980-993), so a layer costs the SUM: 5.1000000000000005us + 2.8000000000000003us. Fitted at num_k_heads=96, which is what Kimi-K3's graph declares; the kernel's coefficient carries no head term, so the fitted geometry must be the model's. Per-kernel geometric error 1.052x and 1.054x. The fused kernel an earlier revision used is AMD-only (amd/ops/kda_decode.py gates on gfx942/gfx950) and runs on no CUDA deployment.
   - recurrent_decode_rate_kda:
-      value: 0.455
+      value: 0.457
       units: tokens
       method: measured
       fitted: true
       scope: {hardware: [gb200-nvl72]}
       sources:
-        - {kind: model, cite: "NVIDIA AISimulate systems/data/gb200/kda/vllm/0.1.dev19262/kda_perf.parquet, kernels causal_conv1d_update + fused_recurrent_kda_packed_decode summed, generation phase, num_k_heads=96, model moonshotai/Kimi-K3, 11 and 10 points", role: primary}
+        - {kind: model, cite: "NVIDIA AISimulate systems/data/gb200/kda/vllm/0.32.0/kda_perf.parquet, kernels causal_conv1d_update + fused_recurrent_kda_packed_decode summed, generation phase, num_k_heads=96, model moonshotai/Kimi-K3, 11 and 10 points", role: primary}
       rationale: >
-        Tokens per microsecond past the gb200-nvl72 floor. The two kernels run in series, so their times add and the reciprocal rates add: 1/5.0 + 1/0.5 tok/us. The recurrent scan dominates, being sequential in the state dimension -- it cannot spread one sequence's work across the machine the way a matmul spreads a batch's. Fitted on the vLLM lane at num_k_heads=96.
+        Tokens per microsecond past the gb200-nvl72 floor. The two kernels run in series, so their times add and the reciprocal rates add: 1/5.25 + 1/0.5 tok/us. The recurrent scan dominates, being sequential in the state dimension -- it cannot spread one sequence's work across the machine the way a matmul spreads a batch's. Fitted on the vLLM lane at num_k_heads=96.
   - recurrent_decode_floor_mamba2:
       value: 3.5
       units: us_per_transfer
@@ -378,25 +378,25 @@ coefficients:
       rationale: >
         Tokens per microsecond past the b300 floor, at the num_v_heads=64 geometry Qwen3.5-397B-A17B declares. The two kernels run in series, so their times add and the reciprocal rates add: 1/22.25 + 1/0.75 tok/us. The recurrent scan dominates, being sequential in the state dimension -- it cannot spread one sequence's work across the machine the way a matmul spreads a batch's. A model with a different head count needs its own fit: the rate is inversely proportional to num_v_heads across the sweep, which is why this entry names a geometry rather than a family.
   - recurrent_decode_floor_gdn:
-      value: 5.3
+      value: 4.7
       units: us_per_transfer
       method: measured
       fitted: true
       scope: {hardware: [gb200-nvl72]}
       sources:
-        - {kind: model, cite: "NVIDIA AISimulate systems/data/gb200/linear_attention/vllm/0.25.0/gdn_perf.parquet, kernels causal_conv1d_update + fused_recurrent_gated_delta_rule_packed_decode summed, generation phase, num_k_heads=16, num_v_heads=64, model Qwen/Qwen3.5-397B-A17B, 11 and 10 points", role: primary}
+        - {kind: model, cite: "NVIDIA AISimulate systems/data/gb200/linear_attention/vllm/0.32.0/gdn_perf.parquet, kernels causal_conv1d_update + fused_recurrent_gated_delta_rule_packed_decode summed, generation phase, num_k_heads=16, num_v_heads=64, model Qwen/Qwen3.5-397B-A17B, 11 and 11 points", role: primary}
       rationale: >
-        The minimum cost of one gated-delta-rule layer's decode-phase state update on gb200-nvl72. vLLM runs a depthwise convolution and then the recurrent scan for the same step, so a layer costs the SUM: 2.1us + 3.2us. Per-kernel geometric error 1.02x and 1.08x. Fitted at num_v_heads=64, which is what Qwen3.5-397B-A17B's graph declares; the kernel's coefficient carries no head term, so the fitted geometry must be the model's. That pin is load-bearing: the sweep spans num_v_heads 2 to 128 and the rate scales inversely with it, so pooling the geometries fits none of them (1.27x-1.80x pooled against 1.01x-1.06x per geometry). Without this entry a GDN model resolves no recurrent coefficient and falls through to a cheaper path silently.
+        The minimum cost of one gated-delta-rule layer's decode-phase state update on gb200-nvl72. vLLM runs a depthwise convolution and then the recurrent scan for the same step, so a layer costs the SUM: 1.8us + 2.9000000000000004us. Per-kernel geometric error 1.04x and 1.083x. Fitted at num_v_heads=64, which is what Qwen3.5-397B-A17B's graph declares; the kernel's coefficient carries no head term, so the fitted geometry must be the model's. That pin is load-bearing: the sweep spans num_v_heads 2 to 128 and the rate scales inversely with it, so pooling the geometries fits none of them (1.27x-1.80x pooled against 1.01x-1.06x per geometry). Without this entry a GDN model resolves no recurrent coefficient and falls through to a cheaper path silently.
   - recurrent_decode_rate_gdn:
-      value: 0.726
+      value: 0.724
       units: tokens
       method: measured
       fitted: true
       scope: {hardware: [gb200-nvl72]}
       sources:
-        - {kind: model, cite: "NVIDIA AISimulate systems/data/gb200/linear_attention/vllm/0.25.0/gdn_perf.parquet, kernels causal_conv1d_update + fused_recurrent_gated_delta_rule_packed_decode summed, generation phase, num_k_heads=16, num_v_heads=64, model Qwen/Qwen3.5-397B-A17B, 11 and 10 points", role: primary}
+        - {kind: model, cite: "NVIDIA AISimulate systems/data/gb200/linear_attention/vllm/0.32.0/gdn_perf.parquet, kernels causal_conv1d_update + fused_recurrent_gated_delta_rule_packed_decode summed, generation phase, num_k_heads=16, num_v_heads=64, model Qwen/Qwen3.5-397B-A17B, 11 and 11 points", role: primary}
       rationale: >
-        Tokens per microsecond past the gb200-nvl72 floor, at the num_v_heads=64 geometry Qwen3.5-397B-A17B declares. The two kernels run in series, so their times add and the reciprocal rates add: 1/23.0 + 1/0.75 tok/us. The recurrent scan dominates, being sequential in the state dimension -- it cannot spread one sequence's work across the machine the way a matmul spreads a batch's. A model with a different head count needs its own fit: the rate is inversely proportional to num_v_heads across the sweep, which is why this entry names a geometry rather than a family.
+        Tokens per microsecond past the gb200-nvl72 floor, at the num_v_heads=64 geometry Qwen3.5-397B-A17B declares. The two kernels run in series, so their times add and the reciprocal rates add: 1/20.75 + 1/0.75 tok/us. The recurrent scan dominates, being sequential in the state dimension -- it cannot spread one sequence's work across the machine the way a matmul spreads a batch's. A model with a different head count needs its own fit: the rate is inversely proportional to num_v_heads across the sweep, which is why this entry names a geometry rather than a family.
   - recurrent_decode_floor_gdn:
       value: 5.1
       units: us_per_transfer

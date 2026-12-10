@@ -82,6 +82,9 @@ FAMILIES = {
     "gdn": {
         "path": "linear_attention/{coll}/gdn_perf.parquet",
         "coll": "vllm/0.25.0",
+        # A part whose newest vLLM gdn sweep is another collection: gb200-nvl72 on vLLM 0.32.0
+        # (registry/gates/criteria/gb200-vllm-032-refit.md, R7). One collection per part still.
+        "coll_by_sku": {"gb200": "vllm/0.32.0"},
         "chain": ["causal_conv1d_update",
                   "fused_recurrent_gated_delta_rule_packed_decode"],
         # Qwen3.5-397B-A17B is the GDN checkpoint blis-catalog carries
@@ -149,6 +152,11 @@ def fit_chain(path: Path, spec: dict) -> dict:
     return {"parts": parts, "floor": round(floor, 1), "rate": round(rate, 3)}
 
 
+def coll_of(spec: dict, sku: str) -> str:
+    """The one collection a part's entries are fitted on and cite."""
+    return spec.get("coll_by_sku", {}).get(sku, spec["coll"])
+
+
 def entry_lines(kind: str, chip: str, sku: str, family: str, fit: dict) -> list[str]:
     spec = FAMILIES[family]
     chain = " + ".join(spec["chain"])
@@ -158,7 +166,7 @@ def entry_lines(kind: str, chip: str, sku: str, family: str, fit: dict) -> list[
     geom = spec.get("geometry")
     geomtxt = (", " + ", ".join(f"{k}={v}" for k, v in geom.items())) if geom else ""
     cite = (f"NVIDIA AISimulate systems/data/{sku}/"
-            f"{spec['path'].format(coll=spec['coll'])}, kernel"
+            f"{spec['path'].format(coll=coll_of(spec, sku))}, kernel"
             f"{'s' if len(spec['chain']) > 1 else ''} {chain}"
             f"{' summed' if len(spec['chain']) > 1 else ''}, generation phase"
             f"{geomtxt}, model {model}, {ns} points")
@@ -314,9 +322,9 @@ def main(argv: list[str]) -> int:
 
     fits: dict[str, tuple[str, dict]] = {}
     for sku, chip in want:
-        path = Path(args.data) / sku / spec["path"].format(coll=spec["coll"])
+        path = Path(args.data) / sku / spec["path"].format(coll=coll_of(spec, sku))
         if not path.is_file():
-            print(f"{chip:14} no {args.family} sweep at {spec['coll']}", file=sys.stderr)
+            print(f"{chip:14} no {args.family} sweep at {coll_of(spec, sku)}", file=sys.stderr)
             continue
         try:
             fit = fit_chain(path, spec)

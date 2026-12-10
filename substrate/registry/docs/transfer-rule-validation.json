@@ -140,10 +140,10 @@
    "to": "Blackwell",
    "class": "memory_bandwidth",
    "points": 12,
-   "rule_median_ratio": 1.3650793650793651,
-   "rule_worst_ratio": 2.272727272727273,
-   "roofline_median_ratio": 1.303030303030303,
-   "roofline_worst_ratio": 1.9230769230769231,
+   "rule_median_ratio": 1.3492063492063493,
+   "rule_worst_ratio": 3.727272727272727,
+   "roofline_median_ratio": 1.2878787878787878,
+   "roofline_worst_ratio": 3.1538461538461537,
    "use_rule": false
   }
  ]

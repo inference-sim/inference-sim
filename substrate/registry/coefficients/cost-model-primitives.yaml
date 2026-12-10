@@ -625,45 +625,45 @@ coefficients:
       rationale: >
         The token count at which the ramp reaches half its asymptote, so it sets how fast a widening batch approaches peak. Fitted jointly with gemm_eps_max_bf16 on the same envelope; residual 0.0552.
   - gemm_eps_max_fp8:
-      value: 0.788
+      value: 0.796
       units: dimensionless
       method: measured
       fitted: true
       scope: {hardware: [gb200-nvl72]}
       sources:
-        - {kind: model, cite: "NVIDIA AISimulate systems/data/gb200/gemm/vllm/0.31.0/gemm_perf.parquet (NVIDIA GB200), 36,630 fp8 rows over 74 token counts, kernel CutlassFP8ScaledMMLinearKernel", role: primary}
+        - {kind: model, cite: "NVIDIA AISimulate systems/data/gb200/gemm/vllm/0.32.0/gemm_perf.parquet (NVIDIA GB200), 38,251 fp8 rows over 74 token counts, kernel CutlassFP8ScaledMMLinearKernel", role: primary}
       rationale: >
-        The fraction of this part's fp8 peak a large, well-shaped matmul asymptotically reaches, on vLLM's own linear kernel rather than the generic `torch_flow` path the TRT-LLM sweep measures. Envelope rather than mean: a cost model predicts what a well-shaped GEMM achieves. Least-squares residual 0.0410 over 74 token counts.
+        The fraction of this part's fp8 peak a large, well-shaped matmul asymptotically reaches, on vLLM's own linear kernel rather than the generic `torch_flow` path the TRT-LLM sweep measures. Envelope rather than mean: a cost model predicts what a well-shaped GEMM achieves. Least-squares residual 0.0417 over 74 token counts.
   - gemm_m_half_fp8:
-      value: 211
+      value: 213
       units: tokens
       method: measured
       fitted: true
       scope: {hardware: [gb200-nvl72]}
       sources:
-        - {kind: model, cite: "NVIDIA AISimulate systems/data/gb200/gemm/vllm/0.31.0/gemm_perf.parquet (NVIDIA GB200), 36,630 fp8 rows over 74 token counts, kernel CutlassFP8ScaledMMLinearKernel", role: primary}
+        - {kind: model, cite: "NVIDIA AISimulate systems/data/gb200/gemm/vllm/0.32.0/gemm_perf.parquet (NVIDIA GB200), 38,251 fp8 rows over 74 token counts, kernel CutlassFP8ScaledMMLinearKernel", role: primary}
       rationale: >
-        The token count at which the ramp reaches half its asymptote, so it sets how fast a widening batch approaches peak. Fitted jointly with gemm_eps_max_fp8 on the same envelope; residual 0.0410.
+        The token count at which the ramp reaches half its asymptote, so it sets how fast a widening batch approaches peak. Fitted jointly with gemm_eps_max_fp8 on the same envelope; residual 0.0417.
   - gemm_eps_max_fp8_block:
-      value: 0.65
+      value: 0.668
       units: dimensionless
       method: measured
       fitted: true
       scope: {hardware: [gb200-nvl72]}
       sources:
-        - {kind: model, cite: "NVIDIA AISimulate systems/data/gb200/gemm/vllm/0.31.0/gemm_perf.parquet (NVIDIA GB200), 36,482 fp8_block rows over 74 token counts, kernel FlashInfer (M<32) / DeepGEMM (M>=32) block-scaled dispatch", role: primary}
+        - {kind: model, cite: "NVIDIA AISimulate systems/data/gb200/gemm/vllm/0.32.0/gemm_perf.parquet (NVIDIA GB200), 33,818 fp8_block rows over 74 token counts, kernel FlashInfer (M<32) / DeepGEMM (M>=32) block-scaled dispatch", role: primary}
       rationale: >
-        The fraction of this part's fp8_block peak a large, well-shaped matmul asymptotically reaches, on vLLM's own linear kernel rather than the generic `torch_flow` path the TRT-LLM sweep measures. Envelope rather than mean: a cost model predicts what a well-shaped GEMM achieves. Least-squares residual 0.0254 over 74 token counts.
+        The fraction of this part's fp8_block peak a large, well-shaped matmul asymptotically reaches, on vLLM's own linear kernel rather than the generic `torch_flow` path the TRT-LLM sweep measures. Envelope rather than mean: a cost model predicts what a well-shaped GEMM achieves. Least-squares residual 0.0272 over 74 token counts.
   - gemm_m_half_fp8_block:
-      value: 131
+      value: 130
       units: tokens
       method: measured
       fitted: true
       scope: {hardware: [gb200-nvl72]}
       sources:
-        - {kind: model, cite: "NVIDIA AISimulate systems/data/gb200/gemm/vllm/0.31.0/gemm_perf.parquet (NVIDIA GB200), 36,482 fp8_block rows over 74 token counts, kernel FlashInfer (M<32) / DeepGEMM (M>=32) block-scaled dispatch", role: primary}
+        - {kind: model, cite: "NVIDIA AISimulate systems/data/gb200/gemm/vllm/0.32.0/gemm_perf.parquet (NVIDIA GB200), 33,818 fp8_block rows over 74 token counts, kernel FlashInfer (M<32) / DeepGEMM (M>=32) block-scaled dispatch", role: primary}
       rationale: >
-        The token count at which the ramp reaches half its asymptote, so it sets how fast a widening batch approaches peak. Fitted jointly with gemm_eps_max_fp8_block on the same envelope; residual 0.0254.
+        The token count at which the ramp reaches half its asymptote, so it sets how fast a widening batch approaches peak. Fitted jointly with gemm_eps_max_fp8_block on the same envelope; residual 0.0272.
   - gemm_eps_max_nvfp4:
       value: 0.695
       units: dimensionless
@@ -671,19 +671,19 @@ coefficients:
       fitted: true
       scope: {hardware: [gb200-nvl72]}
       sources:
-        - {kind: model, cite: "NVIDIA AISimulate systems/data/gb200/gemm/vllm/0.31.0/gemm_perf.parquet (NVIDIA GB200), 36,630 nvfp4 rows over 74 token counts, kernel FlashInferCuteDslNvFp4LinearKernel", role: primary}
+        - {kind: model, cite: "NVIDIA AISimulate systems/data/gb200/gemm/vllm/0.32.0/gemm_perf.parquet (NVIDIA GB200), 38,258 nvfp4 rows over 74 token counts, kernel FlashInferCuteDslNvFp4LinearKernel", role: primary}
       rationale: >
-        The fraction of this part's nvfp4 peak a large, well-shaped matmul asymptotically reaches, on vLLM's own linear kernel rather than the generic `torch_flow` path the TRT-LLM sweep measures. Envelope rather than mean: a cost model predicts what a well-shaped GEMM achieves. Least-squares residual 0.0335 over 74 token counts.
+        The fraction of this part's nvfp4 peak a large, well-shaped matmul asymptotically reaches, on vLLM's own linear kernel rather than the generic `torch_flow` path the TRT-LLM sweep measures. Envelope rather than mean: a cost model predicts what a well-shaped GEMM achieves. Least-squares residual 0.0309 over 74 token counts.
   - gemm_m_half_nvfp4:
-      value: 192
+      value: 227
       units: tokens
       method: measured
       fitted: true
       scope: {hardware: [gb200-nvl72]}
       sources:
-        - {kind: model, cite: "NVIDIA AISimulate systems/data/gb200/gemm/vllm/0.31.0/gemm_perf.parquet (NVIDIA GB200), 36,630 nvfp4 rows over 74 token counts, kernel FlashInferCuteDslNvFp4LinearKernel", role: primary}
+        - {kind: model, cite: "NVIDIA AISimulate systems/data/gb200/gemm/vllm/0.32.0/gemm_perf.parquet (NVIDIA GB200), 38,258 nvfp4 rows over 74 token counts, kernel FlashInferCuteDslNvFp4LinearKernel", role: primary}
       rationale: >
-        The token count at which the ramp reaches half its asymptote, so it sets how fast a widening batch approaches peak. Fitted jointly with gemm_eps_max_nvfp4 on the same envelope; residual 0.0335.
+        The token count at which the ramp reaches half its asymptote, so it sets how fast a widening batch approaches peak. Fitted jointly with gemm_eps_max_nvfp4 on the same envelope; residual 0.0309.
   - gemm_eps_max_fp8_grouped_trtllm:
       value: 0.21
       units: dimensionless
@@ -751,15 +751,15 @@ coefficients:
       rationale: >
         The per-layer device time of the grouped experts however few tokens reach them, which the ramp's work term alone cannot carry. FlashInfer's TRT-LLM routed MoE (trtllm_fp4_block_scale_routed_moe) on MXFP4 experts with MXFP8 activations on SM100/SM103, which SGLang's flashinfer_mxfp4 runner and vLLM's TrtLlmMxfp4ExpertsModular both call. Fitted jointly (gemm_eps_max_mxfp4_grouped_trtllm, gemm_m_half_mxfp4_grouped_trtllm, gemm_floor_mxfp4_grouped_trtllm) under the kernel's routed-expert composition: the floor plus the rank's OWN routed FLOPs (tokens x top_k x 6 x hidden x inter / tp) at the dense FP8 peak (5000 TFLOPS; MXFP4 x MXFP8 issues at the FP8 rate) times the ramp, summed with the distinct experts' stored bytes (0.53125 B/weight) at BwPeak x hbm_derate. Fit-quality check on the odd geometries (left out of the fit, but read during development: not held-out validation; 2880/2880/4/128, 4096/2048/6/256): geometric error 1.224x (signed 0.958) against the dense NVFP4 ramp's 1.789x (signed 0.563) under the same composition. sglang 0.5.14 (not fitted, fit-quality check, n=432): 1.167x against 1.468x. sglang 0.5.14 (V4-Pro geometry) (not fitted, fit-quality check, n=216): 1.160x against 1.319x. vllm 0.30.0 (not fitted, fit-quality check, n=216): 1.178x against 1.474x. vllm 0.30.0 (V4-Pro geometry) (not fitted, fit-quality check, n=108): 1.161x against 1.336x. Outside the fit: moe_tp above 8, moe_ep above 1 (priced by the composition's division of the rank's tokens, not fitted; reported in the fit script), and geometries far from hidden 2880-7168, inter 2048-3072. GRADED ASSUMED, NOT MEASURED: the engine release's kernel_impls.json lists no sm_100a or sm_103a build for the MoE grouped GEMM, so the entry cannot name a code hash (VAL-8); it is regraded measured and keyed when the build is listed. It applies to every implementation without having been shown to match; the kernel reads it only where the plan states the TRT-LLM MXFP4 experts kernel. A change to the composition (the floor's place, sum versus max, the ramp's argument, the tensor-parallel division) needs a refit. Reproduce with scripts/fit_trtllm_mxfp4_grouped_ramp.py. The holdout protocol for the next fit, naming rows not yet read, is inference-sim/inference-sim#2816.
   - moe_routing_imbalance_median:
-      value: 0.9
+      value: 0.96
       units: dimensionless
       method: measured
       fitted: true
       scope: {hardware: [gb200-nvl72]}
       sources:
-        - {kind: model, cite: "NVIDIA AISimulate systems/data/gb200/moe/vllm/0.31.0/moe_perf.parquet, power_law_1.01 against balanced at identical shape and kernel_source, 594 paired shapes", role: primary}
+        - {kind: model, cite: "NVIDIA AISimulate systems/data/gb200/moe/vllm/0.32.0/moe_perf.parquet, power_law_1.01 against balanced at identical shape and kernel_source, 30,319 paired shapes", role: primary}
       rationale: >
-        Median ratio of skewed to balanced latency on vLLM's own expert kernels -- Triton, FlashInfer-Cutlass and Marlin, which is what vLLM runs rather than the `moe_torch_flow*` paths the TRT-LLM sweep measures. Paired per shape AND per kernel, so no ratio crosses implementations. This multiplies the routed-expert FLOPs in the kernel's step time. The 90th percentile of the same ratios is 1.130, stated here rather than as a coefficient because no consumer prices a tail from it. It is ONE rank's kernel slowdown under uneven load across its own experts, measured on one GPU; it does not carry which expert-parallel rank is busiest, which is the run's resolved routing profile (routing/), and the two compose.
+        Median ratio of skewed to balanced latency on vLLM's own expert kernels -- Triton, FlashInfer-Cutlass and Marlin, which is what vLLM runs rather than the `moe_torch_flow*` paths the TRT-LLM sweep measures. Paired per shape AND per kernel, so no ratio crosses implementations. This multiplies the routed-expert FLOPs in the kernel's step time. The 90th percentile of the same ratios is 1.249, stated here rather than as a coefficient because no consumer prices a tail from it. It is ONE rank's kernel slowdown under uneven load across its own experts, measured on one GPU; it does not carry which expert-parallel rank is busiest, which is the run's resolved routing profile (routing/), and the two compose.
   - hbm_derate:
       value: 0.8
       units: dimensionless
