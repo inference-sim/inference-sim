@@ -401,13 +401,23 @@ func TestMeasuredAttentionBackendsAreVLLMs(t *testing.T) {
 // non-causal FlashInfer draft on SM100 and drafts eagerly (flashinfer.py:1459-1492@3b3ffc97), which
 // the cost model does not price, so it is refused; FLASH_ATTN on the same drafter is the closest
 // deployment that runs.
+// Beam-1.0's DFlash2 drafter (is_causal false, every layer sliding-window) is looked up the same way.
 func TestADFlashDrafterIsLookedUpNonCausal(t *testing.T) {
-	gb200 := where{"muse-spark-open-816b-a42b-nvfp4", "gb200-nvl72", "tp: 4, pp: 1, dp: 1, enable_expert_parallel: true"}
-	target, err := data.Model("muse-spark-open-816b-a42b-nvfp4")
+	for _, pair := range []struct{ target, draft, parallel string }{
+		{"muse-spark-open-816b-a42b-nvfp4", "muse-spark-open-dflash2", "tp: 4, pp: 1, dp: 1, enable_expert_parallel: true"},
+		{"beam-1.0-501b-a23b-nvfp4", "beam-1.0-501b-a23b-dflash2", "tp: 4, pp: 1, dp: 1"},
+	} {
+		t.Run(pair.draft, func(t *testing.T) { testDFlashDrafterNonCausal(t, pair.target, pair.draft, pair.parallel) })
+	}
+}
+
+func testDFlashDrafterNonCausal(t *testing.T, targetName, draftName, parallel string) {
+	gb200 := where{targetName, "gb200-nvl72", parallel}
+	target, err := data.Model(targetName)
 	if err != nil {
 		t.Fatal(err)
 	}
-	draft, err := data.Model("muse-spark-open-dflash2")
+	draft, err := data.Model(draftName)
 	if err != nil {
 		t.Fatal(err)
 	}

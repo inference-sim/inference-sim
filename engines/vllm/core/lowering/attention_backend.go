@@ -325,6 +325,11 @@ var knownDrafterCausality = map[string]drafterCausality{
 	// config.sha256): is_causal false.
 	"muse-spark-open-dflash2": {Causal: false, Why: "its config.json (sha256 " +
 		"2f88d111418b4018678b8a80ed0bdf83c14b0e395cd6cc163153bce4dd8ba0ae) states is_causal false, so every layer is non-causal"},
+	// reflection/Beam-1.0-501B-A23B-DFlash2 at 163b276b, config.json sha256 baf609fb... (the catalog's
+	// committed config.json): is_causal false, and its model asserts it for each sliding_attention layer
+	// (DFlash2BeamAttention, vllm/models/beam/nvidia/dflash2.py:78-81@3b3ffc97).
+	"beam-1.0-501b-a23b-dflash2": {Causal: false, Why: "its config.json (sha256 " +
+		"baf609fba9dd9c8c42b5dd49deff50ee52d515ff8a25758ba166607b1385648b) states is_causal false, so every layer is non-causal"},
 }
 
 // draftAttentionBackend is the backend the draft model's layers are built with, by method: DSpark takes
