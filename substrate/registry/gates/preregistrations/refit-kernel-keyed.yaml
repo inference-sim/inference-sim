@@ -4,6 +4,11 @@
 # coefficient set of this family states its own lanes and one idea in the dashboard's gate
 # pre-registration (state/gate/preregistrations/); this record fixes what the family may read
 # and the bar it is held to.
+#
+# Registered again on 2026-12-10, before any fit read the new revision, when the aisimulate source
+# moved to the Hugging Face dataset ai-dynamo/aisim-data at f3a67509 (pins.sources.aisimulate).
+# The first refit under it, each GB200 vLLM entry fitted on the newest GB200 vLLM table with its op
+# (0.32.0 where it has it), states its groups, reads and gates in ../criteria/gb200-vllm-032-refit.md.
 kind: CalibrationPreRegistration
 id: refit-kernel-keyed
 partition_version: 1
@@ -30,7 +35,7 @@ pins:
   seed_sha256: "0c741364a9f124cb87d0364c3de4682bd45cb20707ba19dbce704bb1795fb839"
   defaults_sha256: "ce5778052ee645bd17c6f096f1052d980c07700fd64963f5bedf2958f7ec2bfc"
   sources:
-    aisimulate: "af58ec7de2894f3167c7efceb6f1bc214f37e69f23d73e84784a7834ad8c0a63"
+    aisimulate: "4b8fafd3302203e619c6d8e4517f34315504c9fe0a45cd56e99de9ef216da8e2"
     aisimulate-fpm: "b99fceea8d2cff09bfe9e63338a52f8f142eb8a634db94c82d958f1bc8ac90d5"
     inferencex: "606493f08e76aa0aab39e34729d825caed84e0b0bbc57625c8d1b123aae5fbbf"
     sglang-nightly: "90077a6fae004586ec5e9325e2bdbd26be47c706ea2fd30370d94aac5545dee2"
