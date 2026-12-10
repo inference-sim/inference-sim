@@ -1,0 +1,156 @@
+package lowering
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"regexp"
+	"strings"
+	"testing"
+
+	"github.com/inference-sim/inference-sim/engines/vllm/core/vllmsettings"
+	"github.com/inference-sim/inference-sim/substrate/contracts/engine/plan"
+)
+
+// beamMoEOracleCase is one case of oracle/beammoe/beammoe.json.
+type beamMoEOracleCase struct {
+	Checkpoint string `json:"checkpoint"`
+	MoEBackend string `json:"moe_backend"`
+	Layout     string `json:"layout"`
+	TP         int    `json:"tp"`
+	DP         int    `json:"dp"`
+	EP         bool   `json:"enable_expert_parallel"`
+	Experts    string `json:"experts_class"`
+	Monolithic *bool  `json:"monolithic"`
+	Raised     *struct {
+		At, Message, Type string
+	} `json:"raised"`
+}
+
+func readBeamMoEOracle(t *testing.T) []beamMoEOracleCase {
+	t.Helper()
+	raw, err := os.ReadFile("../../oracle/beammoe/beammoe.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var o struct {
+		VLLM       string              `json:"vllm"`
+		Capability string              `json:"capability"`
+		Cases      []beamMoEOracleCase `json:"cases"`
+	}
+	if err := json.Unmarshal(raw, &o); err != nil {
+		t.Fatal(err)
+	}
+	if o.VLLM != "3b3ffc977c2acdaebfd3b02ac61ad88584266408" || o.Capability != "10.0" {
+		t.Fatalf("the oracle ran vLLM %s at %s", o.VLLM, o.Capability)
+	}
+	return o.Cases
+}
+
+var beamOracleCatalog = map[string]string{
+	"beam": "beam-1.0-501b-a23b", "beam-fp8": "beam-1.0-501b-a23b-fp8", "beam-nvfp4": "beam-1.0-501b-a23b-nvfp4",
+}
+
+// The lowering's Beam MoE table is the MoE-backend oracle's (oracle/beammoe/beammoe.json, vLLM
+// 3b3ffc97's own BeamSparseMoeBlock at 10.0): every case it ran is a key, with its experts class
+// and whether it is monolithic where vLLM starts, and vLLM's message and site where it raises.
+func TestBeamMoETableIsTheOracles(t *testing.T) {
+	digits := regexp.MustCompile(`\d+`)
+	seen := map[[3]string]bool{}
+	for _, c := range readBeamMoEOracle(t) {
+		key := [3]string{c.Checkpoint, c.MoEBackend, digits.ReplaceAllString(c.Layout, "")}
+		seen[key] = true
+		a, ok := beamMoEOnSM100[key]
+		switch {
+		case !ok:
+			t.Errorf("%v: the oracle ran it and the table has no entry", key)
+		case c.Raised != nil:
+			if a.refused == "" || !strings.HasPrefix(c.Raised.Message, a.refused) || c.Raised.At != a.at+"@3b3ffc97" {
+				t.Errorf("%v: table %+v, oracle raised %q at %s", key, a, c.Raised.Message, c.Raised.At)
+			}
+		default:
+			if a.refused != "" || a.experts != c.Experts || c.Monolithic == nil || a.monolithic != *c.Monolithic {
+				t.Errorf("%v: table %+v, oracle runs %s (monolithic %v)", key, a, c.Experts, c.Monolithic)
+			}
+		}
+	}
+	for key := range beamMoEOnSM100 {
+		if !seen[key] {
+			t.Errorf("%v: in the table, not run by the oracle", key)
+		}
+	}
+}
+
+// On GB200 the plan's expert selection for every oracle case is vLLM's: a launch of its own beside a
+// modular experts class, none inside a monolithic one, and vLLM's own refusal where it raises.
+func TestBeamMoERoutingIsTheOracles(t *testing.T) {
+	for _, c := range readBeamMoEOracle(t) {
+		name := fmt.Sprintf("%s/%s/%s", c.Checkpoint, c.MoEBackend, c.Layout)
+		t.Run(name, func(t *testing.T) {
+			par := fmt.Sprintf("tp: %d, pp: 1, dp: %d", c.TP, c.DP)
+			if c.EP {
+				par += ", enable_expert_parallel: true"
+			}
+			s := vllmsettings.Settings{}
+			if c.MoEBackend != "auto" {
+				s.MoEBackend = c.MoEBackend
+			}
+			l, err := tryLower(t, where{beamOracleCatalog[c.Checkpoint], "gb200-nvl72", par}, s)
+			if c.Raised != nil {
+				if err == nil || !strings.Contains(err.Error(), "engines/vllm/oracle/beammoe/beammoe.json") ||
+					!strings.Contains(err.Error(), strings.Split(c.Raised.Message, " FusedMoEParallelConfig(")[0]) {
+					t.Fatalf("err = %v, want vLLM's %q", err, c.Raised.Message)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := plan.RoutingSeparate
+			if *c.Monolithic {
+				want = plan.RoutingFused
+			}
+			if l.Plan.MoE.Routing != want {
+				t.Errorf("routing %q, want %q (%s)", l.Plan.MoE.Routing, want, c.Experts)
+			}
+		})
+	}
+}
+
+// Beam's FP8 checkpoint stores its experts with one scale per output channel and quantizes their
+// activations per token (compressed-tensors, the catalog's config.json), so its routed experts are
+// fp8Channel, not block FP8; the per-channel FP8-dynamic checkpoints of other families keep the block
+// label, since their graphs state no granularity (ISSUE-TBD-2). Off SM100, where the oracle did not
+// run, per-channel experts on the engine's choice are modular (vLLM's CUTLASS), so selection is a
+// launch of its own, and the Hopper block-FP8 experts kernel is not stated for them.
+func TestPerChannelFP8ExpertsAreNotBlockFP8(t *testing.T) {
+	for _, c := range []struct{ model, want string }{
+		{"beam-1.0-501b-a23b-fp8", fp8Channel},
+		{"beam-1.0-501b-a23b", "bf16"},
+		{"beam-1.0-501b-a23b-nvfp4", "nvfp4"},
+		{"deepseek-v3", "fp8_block"},
+		{"gemma-4-26b-a4b-it-fp8-dynamic", "fp8_block"},
+		{"llama-4-scout-17b-16e-instruct-fp8-dynamic", "fp8_block"},
+	} {
+		g, err := data.Model(c.model)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := routedExpertFormat(g); got != c.want {
+			t.Errorf("%s: routed experts %q, want %q", c.model, got, c.want)
+		}
+	}
+	for _, chip := range []string{"h200", "gb200-nvl72"} {
+		for _, backend := range []string{"", "cutlass", "triton"} {
+			l := lowered(t, where{"beam-1.0-501b-a23b-fp8", chip, "tp: 8, pp: 1, dp: 1"}, vllmsettings.Settings{MoEBackend: backend})
+			if l.Plan.MoE.Routing != plan.RoutingSeparate {
+				t.Errorf("%s moe_backend %q: routing %q, want separate", chip, backend, l.Plan.MoE.Routing)
+			}
+			if chip == "h200" && l.Plan.MoE.Experts != (plan.KernelImpl{}) && backend == "" {
+				t.Errorf("h200: experts kernel %+v stated for per-channel FP8 experts; vLLM runs its CUTLASS experts, "+
+					"not the block-FP8 Triton or FlashInfer CUTLASS ones", l.Plan.MoE.Experts)
+			}
+		}
+	}
+}
+

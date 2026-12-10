@@ -738,6 +738,11 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 		r, why = er, ewhy
 		p.MoE.ServedExperts = ergoServedExperts(eng.OnlineMoE())
 	}
+	if br, ok, err := beamMoE(g, c.family, pl, eng); err != nil {
+		return nil, err
+	} else if ok {
+		r, why = br, ""
+	}
 	if r != plan.RoutingNotStated || why != "" {
 		p.MoE.Routing = r
 		if why != "" {
@@ -1148,6 +1153,9 @@ func capability(chip hardware.Chip) (int, int) {
 // blockFP8Experts reports whether every routed expert of the stack stores block-scaled FP8 weights:
 // FP8 whose scale is not the 32-element microscaling one (MXFP8 runs another family of kernels).
 func blockFP8Experts(g *model.Graph) bool {
+	if routedExpertFormat(g) == fp8Channel {
+		return false
+	}
 	found := false
 	for _, lk := range stackKinds(g.LayerKinds, g.Stack) {
 		for _, n := range lk.Nodes {
