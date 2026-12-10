@@ -27,7 +27,7 @@ one of them is one pull request (design: changes across directories). In short:
   ```go
   // SPDX-License-Identifier: Apache-2.0
   // SPDX-FileCopyrightText: Copyright contributors to the vLLM project
-  // Derived from vllm/v1/core/sched/scheduler.py at vLLM v0.32.0 (5df63a7203cdb9328d824a27b682e77c7b9928be).
+  // Derived from vllm/v1/core/sched/scheduler.py at vLLM v0.35.0+3b3ffc977c2a (3b3ffc977c2acdaebfd3b02ac61ad88584266408).
   ```
   `TestEveryFileStatesItsProvenance` (`architecture_test.go`) enforces it.
 - **No clock, no goroutines.** Nothing reads `time.Now`, sleeps or starts a goroutine;

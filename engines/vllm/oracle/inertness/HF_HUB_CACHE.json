@@ -1,8 +1,8 @@
 {
  "field": "HF_HUB_CACHE",
  "kind": "named",
- "release": "0.34.0+0fda86a35419 0fda86a35419c9c70dbfada224c838c10fbb62ad",
- "claim": "Reviewed static fact, not a run of vLLM's code: vLLM's serving process (vllm/, csrc/, rust/) names HF_HUB_CACHE at two load-time sites (the second one is also named in a comment) and in test code, and nowhere else; the harness holds the list to the tree. (1) vllm/model_executor/model_loader/weight_utils.py _local_snapshot_dirs uses huggingface_hub.constants.HF_HUB_CACHE as the cache directory when none is passed, to find a cached checkpoint's snapshot directories; its only caller is drop_checkpoint_cache (in the same file), which evicts the checkpoint files from the page cache with posix_fadvise(POSIX_FADV_DONTNEED), and drop_checkpoint_cache is called only from DeepSeek-V4.1's load_weights and process_weights_after_loading when engram_config.use_thp is on (vllm/models/deepseek_v41/nvidia/model.py): the eviction runs once, while the model is loaded. (2) rust/src/text/src/backend/hf/model_files.rs SourceFiles::open reads the variable to find a cached snapshot of the model's tokenizer or config files before a Hub download, when the Rust front end (enabled by VLLM_USE_RUST_FRONTEND) resolves the model's files at start-up. The three test sites follow the file's first #[cfg(test)] line. The variable chooses the directory those files are read from; it is not a size, a rate or a count, and neither site is on the path of a request. A load that finds the files elsewhere takes a different time, which is outside the window a run is scored over.",
+ "release": "0.35.0+3b3ffc977c2a 3b3ffc977c2acdaebfd3b02ac61ad88584266408",
+ "claim": "Reviewed static fact, not a run of vLLM's code: vLLM's serving process (vllm/, csrc/, rust/) names HF_HUB_CACHE at three load-time sites (the Rust one is also named in a comment) and in test code, and nowhere else; the harness holds the list to the tree. (1) vllm/model_executor/model_loader/weight_utils.py _local_snapshot_dirs uses huggingface_hub.constants.HF_HUB_CACHE as the cache directory when none is passed, to find a cached checkpoint's snapshot directories; its only caller is drop_checkpoint_cache (in the same file), which evicts the checkpoint files from the page cache with posix_fadvise(POSIX_FADV_DONTNEED), and drop_checkpoint_cache is called only from DeepSeek-V4.1's load_weights and process_weights_after_loading when engram_config.use_thp is on (vllm/models/deepseek_v41/nvidia/model.py:995, :2047): the eviction runs once, while the model is loaded. (2) vllm/transformers_utils/config.py _is_hub_cache_blob (650054dc65) takes the resolved HF_HUB_CACHE as the root of the Hub cache, to accept a Sentence Transformers module file of a local snapshot that is a symlink into that cache's blobs; its only caller is get_sentence_transformers_module_file (config.py:62-86), which get_pooling_config (config.py:1175), the dense-module config reader (config.py:1478) and the pooling adapter's weight load (vllm/model_executor/models/adapters.py:100) call while the model's config and weights are read. It either accepts the path or raises InvalidSentenceTransformersModulePath, which stops the start-up. (3) rust/src/text/src/backend/hf/model_files.rs SourceFiles::open reads the variable to find a cached snapshot of the model's tokenizer or config files before a Hub download, when the Rust front end (enabled by VLLM_USE_RUST_FRONTEND) resolves the model's files at start-up. The three test sites are in rust/src/text/src/backend/hf/model_files/tests.rs, the module model_files.rs:746-747 declares with #[cfg(test)] mod tests;. The variable chooses the directory those files are read from; it is not a size, a rate or a count, and no site is on the path of a request. A load that finds the files elsewhere takes a different time, which is outside the window a run is scored over.",
  "argument": "reviewed_static_fact",
  "names": [
   "HF_HUB_CACHE"
@@ -11,38 +11,44 @@
   "HF_HUB_CACHE": [
    {
     "file": "rust/src/text/src/backend/hf/model_files.rs",
-    "line": 266,
+    "line": 310,
     "text": "// TODO: Let hf-hub read HF_HUB_CACHE after upgrading to 1.0.",
     "role": "load"
    },
    {
     "file": "rust/src/text/src/backend/hf/model_files.rs",
-    "line": 267,
+    "line": 311,
     "text": "let cache = std::env::var_os(\"HF_HUB_CACHE\")",
     "role": "load"
    },
    {
-    "file": "rust/src/text/src/backend/hf/model_files.rs",
-    "line": 821,
+    "file": "rust/src/text/src/backend/hf/model_files/tests.rs",
+    "line": 269,
     "text": "let cache = PathBuf::from(std::env::var_os(\"HF_HUB_CACHE\").unwrap());",
     "role": "test"
    },
    {
-    "file": "rust/src/text/src/backend/hf/model_files.rs",
-    "line": 878,
-    "text": ".env(\"HF_HUB_CACHE\", &cache)",
+    "file": "rust/src/text/src/backend/hf/model_files/tests.rs",
+    "line": 488,
+    "text": ".env(\"HF_HUB_CACHE\", dir.join(\"hub-cache\"))",
     "role": "test"
    },
    {
-    "file": "rust/src/text/src/backend/hf/model_files.rs",
-    "line": 950,
-    "text": ".env_remove(\"HF_HUB_CACHE\")",
+    "file": "rust/src/text/src/backend/hf/model_files/tests.rs",
+    "line": 532,
+    "text": "let snapshot = PathBuf::from(std::env::var_os(\"HF_HUB_CACHE\").unwrap())",
     "role": "test"
    },
    {
     "file": "vllm/model_executor/model_loader/weight_utils.py",
-    "line": 847,
+    "line": 857,
     "text": "Path(cache_dir or huggingface_hub.constants.HF_HUB_CACHE)",
+    "role": "load"
+   },
+   {
+    "file": "vllm/transformers_utils/config.py",
+    "line": 90,
+    "text": "cache_root = Path(constants.HF_HUB_CACHE).resolve()",
     "role": "load"
    }
   ]
@@ -54,38 +60,43 @@
   }
  ],
  "result": {
-  "vllm_commit": "0.34.0+0fda86a35419 0fda86a35419c9c70dbfada224c838c10fbb62ad",
-  "files_scanned": 5312,
+  "vllm_commit": "0.35.0+3b3ffc977c2a 3b3ffc977c2acdaebfd3b02ac61ad88584266408",
+  "files_scanned": 5649,
   "occurrences": {
    "HF_HUB_CACHE": [
     {
      "file": "rust/src/text/src/backend/hf/model_files.rs",
-     "line": 266,
+     "line": 310,
      "role": "load"
     },
     {
      "file": "rust/src/text/src/backend/hf/model_files.rs",
-     "line": 267,
+     "line": 311,
      "role": "load"
     },
     {
-     "file": "rust/src/text/src/backend/hf/model_files.rs",
-     "line": 821,
+     "file": "rust/src/text/src/backend/hf/model_files/tests.rs",
+     "line": 269,
      "role": "test"
     },
     {
-     "file": "rust/src/text/src/backend/hf/model_files.rs",
-     "line": 878,
+     "file": "rust/src/text/src/backend/hf/model_files/tests.rs",
+     "line": 488,
      "role": "test"
     },
     {
-     "file": "rust/src/text/src/backend/hf/model_files.rs",
-     "line": 950,
+     "file": "rust/src/text/src/backend/hf/model_files/tests.rs",
+     "line": 532,
      "role": "test"
     },
     {
      "file": "vllm/model_executor/model_loader/weight_utils.py",
-     "line": 847,
+     "line": 857,
+     "role": "load"
+    },
+    {
+     "file": "vllm/transformers_utils/config.py",
+     "line": 90,
      "role": "load"
     }
    ]

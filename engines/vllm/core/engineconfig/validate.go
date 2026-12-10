@@ -22,6 +22,8 @@ func Validate(p *validate.Problems, at string, e Engine) {
 }
 
 func validateEngine(p *validate.Problems, at string, e Engine) {
+	validateErgoSettings(p, at, e)
+	validateDraftKVPool(p, at, e)
 	if !e.Frontend.Valid() {
 		p.Field(at+".engine.frontend", "%q is not one of %v", e.Frontend,
 			[]Frontend{FrontendPython, FrontendRust})
@@ -66,8 +68,8 @@ func validateEngine(p *validate.Problems, at string, e Engine) {
 			"must lie in [0, 1] (0 means unset), got %v", e.GPUMemoryUtilization)
 	}
 	// The engine asserts the capture maximum is at least 1 once it is capped at
-	// max_num_batched_tokens, and that a stated size list is non-empty (v0.31.0
-	// vllm/config/vllm.py _set_cudagraph_sizes). A size below 1 captures no step.
+	// max_num_batched_tokens, and that a stated size list is non-empty (_set_cudagraph_sizes,
+	// vllm/config/vllm.py:2715-2725@3b3ffc97). A size below 1 captures no step.
 	if m := e.MaxCUDAGraphCaptureSize; m != nil && *m < 1 {
 		p.Field(at+".engine.max_cudagraph_capture_size", "must be at least 1, got %d; omit it for the release default", *m)
 	}
@@ -90,7 +92,8 @@ func validateEngine(p *validate.Problems, at string, e Engine) {
 			}
 		}
 	}
-	if e.EPLB != nil && e.EPLB.Enabled && e.EPLB.NumRedundantExperts < 0 {
+	if e.EPLB != nil && e.EPLB.Enabled && e.EPLB.NumRedundantExperts != nil &&
+		*e.EPLB.NumRedundantExperts < 0 {
 		p.Field(at+".engine.eplb_config.num_redundant_experts", "must not be negative")
 	}
 	if e.Speculative != nil {
@@ -108,12 +111,17 @@ func validateEngine(p *validate.Problems, at string, e Engine) {
 		if m := sp.DraftSampleMethod; m != "" && !draftSampleMethods[m] {
 			p.Field(at+".engine.speculative_config.draft_sample_method", "%q is not greedy or probabilistic", m)
 		}
-		if m := sp.RejectionSampleMethod; m != "" && !rejectionSampleMethods[m] {
-			p.Field(at+".engine.speculative_config.rejection_sample_method", "%q is not standard, synthetic or block", m)
+		if m := sp.RejectionSampleMethod; m == "fly" {
+			// vLLM accepts fly (c1dc2e9cf9; speculative.py:122, 2037-2050@3b3ffc97), FLy rejection
+			// sampling over a window of draft positions, whose acceptance this engine does not price.
+			p.Field(at+".engine.speculative_config.rejection_sample_method", "%q (FLy rejection sampling) is accepted by vLLM "+
+				"but not modelled here: its acceptance over a draft window is not priced; use standard, synthetic or block (%s)", m, NotInVLLMIssue)
+		} else if m != "" && !rejectionSampleMethods[m] {
+			p.Field(at+".engine.speculative_config.rejection_sample_method", "%q is not standard, synthetic, block or fly", m)
 		}
 		if l := sp.SyntheticAcceptanceLength; l != nil {
 			// SpeculativeConfig._resolve_synthetic_acceptance_rates and the check that follows it
-			// (vllm/config/speculative.py:692-724, 2003-2018@0fda86a3).
+			// (vllm/config/speculative.py:653-685, 2003-2018@3b3ffc97).
 			switch {
 			case sp.RejectionSampleMethod != "synthetic":
 				p.Field(at+".engine.speculative.synthetic_acceptance_length",
@@ -128,12 +136,13 @@ func validateEngine(p *validate.Problems, at string, e Engine) {
 }
 
 // validateSchedulerKnobs checks the scheduler, cache, LoRA and pass-through knobs against the
-// bounds vLLM v0.32.0's own config types declare, so a value the engine would refuse at
+// bounds vLLM's own config types declare at the pin, so a value the engine would refuse at
 // launch is refused here. A zero integer means unset and takes the engine's default.
 func validateSchedulerKnobs(p *validate.Problems, at string, e Engine) {
 	for field, v := range map[string]int{
-		// Field(ge=1) in vllm/config/scheduler.py:55, 69, 203, 216 and vllm/config/lora.py:36;
-		// gt=0 in vllm/config/cache.py:203. Zero is unset here.
+		// Field(ge=1) in vllm/config/scheduler.py:54, 68, 244, 313@3b3ffc97, vllm/config/parallel.py:281@3b3ffc97
+		// and vllm/config/lora.py:42@3b3ffc97; gt=0 in vllm/config/cache.py:204@3b3ffc97; max_cpu_loras below
+		// max_loras is refused below. Zero is unset here.
 		"max_num_scheduled_tokens":  e.MaxNumScheduledTokens,
 		"max_num_active_seqs":       e.MaxNumActiveSeqs,
 		"prefill_schedule_interval": e.PrefillScheduleInterval,
@@ -147,30 +156,36 @@ func validateSchedulerKnobs(p *validate.Problems, at string, e Engine) {
 			p.Field(at+".engine."+field, "must not be negative; omit it, or 0, for the engine default")
 		}
 	}
-	// vllm/config/scheduler.py:339-346@4ba787ec refuses max_num_active_seqs above max_num_seqs.
+	// vllm/config/scheduler.py:456-463@3b3ffc97 refuses max_num_active_seqs above max_num_seqs.
 	if e.MaxNumActiveSeqs > 0 && e.MaxNumSeqs > 0 && e.MaxNumActiveSeqs > e.MaxNumSeqs {
 		p.Field(at+".engine.max_num_active_seqs", "%d exceeds max_num_seqs %d, which the engine refuses",
 			e.MaxNumActiveSeqs, e.MaxNumSeqs)
 	}
-	// vllm/config/lora.py:121-127@4ba787ec refuses max_cpu_loras below max_loras; unset
+	// vllm/config/lora.py:157-163@3b3ffc97 refuses max_cpu_loras below max_loras; unset
 	// max_loras is the default, 1.
 	if e.MaxCPULoRAs > 0 && e.MaxCPULoRAs < max(e.MaxLoRAs, 1) {
 		p.Field(at+".engine.max_cpu_loras", "%d is below max_loras %d, which the engine refuses",
 			e.MaxCPULoRAs, max(e.MaxLoRAs, 1))
 	}
-	// Field(ge=0.0, lt=1.0), vllm/config/scheduler.py:196@4ba787ec. FiniteField first, as for
+	// Field(ge=0.0, lt=1.0), vllm/config/scheduler.py:237@3b3ffc97. FiniteField first, as for
 	// gpu_memory_utilization: a NaN passes both comparisons.
 	if w := e.Watermark; w != nil && p.FiniteField(at+".engine.watermark", *w) && (*w < 0 || *w >= 1) {
 		p.Field(at+".engine.watermark", "must lie in [0, 1), got %v", *w)
 	}
-	// Field(default=0, ge=0), vllm/config/offload.py:23@0fda86a3.
+	// Field(default=0, ge=0), vllm/config/offload.py:23@3b3ffc97.
 	if p.FiniteField(at+".engine.cpu_offload_gb", e.CPUOffloadGB) && e.CPUOffloadGB < 0 {
 		p.Field(at+".engine.cpu_offload_gb", "must not be negative, got %v", e.CPUOffloadGB)
 	}
 	if b := e.KVCacheMemoryBytes; b != nil && *b < 1 {
 		p.Field(at+".engine.kv_cache_memory_bytes", "must be positive, got %d; omit it to size the cache from gpu_memory_utilization", *b)
 	}
-	// Field(ge=0), vllm/config/cache.py:275@4ba787ec.
+	// _resolve_extensible_kv_cache raises on an explicit request it cannot serve
+	// (vllm/config/vllm.py:3487-3491, 3547-3548@3b3ffc97).
+	if x := e.EnableExtensibleKVCache; x != nil && *x && e.KVCacheMemoryBytes != nil {
+		p.Field(at+".engine.enable_extensible_kv_cache", "enable_extensible_kv_cache: it sizes the KV cache from "+
+			"measured memory, which kv_cache_memory_bytes overrides; vLLM refuses the pair")
+	}
+	// Field(ge=0), vllm/config/cache.py:289@3b3ffc97.
 	if r := e.PrefixCacheRetentionInterval; r != nil && *r < 0 {
 		p.Field(at+".engine.prefix_cache_retention_interval", "must not be negative, got %d", *r)
 	}

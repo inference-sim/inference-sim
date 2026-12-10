@@ -8,14 +8,14 @@ What an engine does with a stated decode-context-parallel (DCP) width before its
      choices (GlmMoeDsaForCausalLM: a2a with a replicated query; MistralLarge4ForCausalLM: a2a
      when prefill context parallelism is off, through the Pixtral wrapper too), then
      VllmConfig.__post_init__ calls set_dcp_defaults() with the stock ones (ag_rs, no
-     replication); a stated value is never replaced (vllm/config/vllm.py:1610-1626,
-     vllm/model_executor/models/config.py, vllm/config/parallel.py:807-820);
+     replication); a stated value is never replaced (vllm/config/vllm.py:1721-1728@3b3ffc97,
+     vllm/model_executor/models/config.py, vllm/config/parallel.py:817-830@3b3ffc97);
   2. the interleave: the stated size, else 1, except that with a NIXL pull connector on a
      KV-transfer instance and the size unstated the engine core sets it to the smallest KV cache
      group's block size, and the deprecated dcp_kv_cache_interleave_size above 1 overrides it on
-     that same path (VllmConfig.adjust_dcp_kv_cache_interleave_size, vllm/config/vllm.py:3655-3704);
+     that same path (VllmConfig.adjust_dcp_kv_cache_interleave_size, vllm/config/vllm.py:3777-3840@3b3ffc97);
      then the interleave must be no larger than the block and divide it
-     (VllmConfig.validate_block_size, :3706-3724), with or without a connector;
+     (VllmConfig.validate_block_size, :3842-3871@3b3ffc97), with or without a connector;
 
 The functions are plain Python over small objects, but their modules import torch and CUDA wheels.
 This script parses each module with `ast`, takes the named definitions out as written, and runs
@@ -24,8 +24,12 @@ for something is listed in oracle/dcp/replacements.json (FID-1). It never import
 anywhere Python does.
 
   3. the refusals a DCP width meets before any scheduling: the NVFP4 latent cache
-     (validate_nvfp4_kv_cache_with_mla, vllm/config/vllm.py) and, for a model that is not MLA,
-     the head-count rules of ModelConfig.verify_with_parallel_config (vllm/config/model.py:1669-1698).
+     (validate_nvfp4_kv_cache_with_mla, vllm/config/vllm.py:3874-3890@3b3ffc97, which refuses no DCP
+     width at the pin: b26e084013 "[Attention][DCP] Sparse MLA DCP: CuTe DSL A2A reduce and DCP ShardQ
+     (Kimi K3.1 6/6) (#66027)" removed the nvfp4_ds_mla refusal) and, for a model that is not MLA,
+     the head-count rules of ModelConfig.verify_with_parallel_config (vllm/config/model.py:1680-1790@3b3ffc97),
+     without prefill context parallelism and for a model that does not declare
+     supports_multi_kv_head_dcp (no model at the pin does).
 
 Two completeness checks keep the table honest as the source moves: every class in
 vllm/model_executor/models/config.py that names set_dcp_defaults must be one this script runs, and
@@ -36,7 +40,7 @@ Usage:
     python -I oracle/dcp/oracle.py <vllm source root> print          the cases and vLLM's answers, as JSON
     python -I oracle/dcp/oracle.py <vllm source root> check <file>   fail unless <file> is what print gives
 
-<vllm source root> is a directory holding vllm/ at commit 0fda86a35419c9c70dbfada224c838c10fbb62ad.
+<vllm source root> is a directory holding vllm/ at commit 3b3ffc977c2acdaebfd3b02ac61ad88584266408.
 """
 import __future__
 import ast
@@ -48,7 +52,7 @@ import sys
 import types
 import typing
 
-COMMIT = "0fda86a35419c9c70dbfada224c838c10fbb62ad"
+COMMIT = "3b3ffc977c2acdaebfd3b02ac61ad88584266408"
 PARALLEL = "vllm/config/parallel.py"
 VLLM = "vllm/config/vllm.py"
 MODEL = "vllm/config/model.py"
@@ -293,9 +297,16 @@ def refusal_answer(ns, c):
     mc = with_methods(ns["ModelConfigDcp"], use_mla=False,
                       model_arch_config=Obj(total_num_attention_heads=c["heads"]),
                       get_total_num_kv_heads=lambda: c["kv_heads"], registry=None, architectures=[],
-                      multimodal_config=None, verify_eplb_config=lambda parallel_config: None)
+                      multimodal_config=None, verify_eplb_config=lambda parallel_config: None,
+                      # The registry's answer for every model at the pin: none declares
+                      # supports_multi_kv_head_dcp (vllm/model_executor/models/registry.py:1063-1065@3b3ffc97;
+                      # 4ac1cfd5f7 "[Feature] Let models opt into DCP groups spanning KV heads (#72222)").
+                      _model_info=Obj(supports_multi_kv_head_dcp=False))
+    # No prefill context parallelism: ParallelConfig's default of 1, which the rules divide by
+    # (vllm/config/model.py:1715-1790@3b3ffc97).
     pc = Obj(enable_hc_sp=False, tensor_parallel_size=c["tp"], pipeline_parallel_size=1,
-             enable_expert_parallel=False, decode_context_parallel_size=c["dcp"], world_size_across_dp=c["tp"])
+             enable_expert_parallel=False, decode_context_parallel_size=c["dcp"], prefill_context_parallel_size=1,
+             world_size_across_dp=c["tp"])
     try:
         mc.verify_with_parallel_config(pc)
         return dict(c, refused=None)

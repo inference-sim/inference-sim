@@ -150,7 +150,7 @@ func (e *KVTransferStartedEvent) Execute(cs *ClusterSimulator) {
 	}
 	cs.remotePulls[decodeSubReq.ID] = e.parentReq
 	e.parentReq.DecodeWaiting = decodeSubReq
-	decodeInst.AddRemote(decodeSubReq, cs.pullSource(e.parentReq), e.time)
+	decodeInst.AddRemote(decodeSubReq, cs.pullSource(e.parentReq), cs.pullTokens(e.parentReq), e.time)
 }
 
 // handoffAter is an instance that can say where the KV it holds for a request sits.
@@ -179,6 +179,16 @@ func (cs *ClusterSimulator) pullSource(parent *ParentRequest) plan.Endpoint {
 		return own
 	}
 	return handoffPeer(pre, parent.PrefillSubReq, own)
+}
+
+// pullTokens are the prompt tokens the parent's prefill engine says it computed
+// (engine.Handoff.Tokens), which the decode engine's pull loads when its own cut differs, as a P/D
+// proxy hands the decoder the prefiller's kv_transfer_params; 0 when it states none.
+func (cs *ClusterSimulator) pullTokens(parent *ParentRequest) int {
+	if pre := cs.instanceByID(InstanceID(parent.PrefillInstanceID)); pre != nil && parent.PrefillSubReq != nil {
+		return pre.HandoffTokens(parent.PrefillSubReq)
+	}
+	return 0
 }
 
 // startPull starts the transfer of a handoff whose pull an engine driven through engine.Engine

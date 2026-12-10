@@ -691,7 +691,7 @@ coefficients:
       method: calibrated
       fitted: true
       scope: {model: [gpt-oss-120b], hardware: [h100]}
-      code_ids: [1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521]
+      code_ids: [` + vllmHostCodeID + `]
       measures:
         time: device_and_host
         execution: captured

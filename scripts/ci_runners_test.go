@@ -58,6 +58,7 @@ func runRunners(t *testing.T, env map[string]string) (string, string, error) {
 }
 
 func TestCIRunnersForEachKindOfRun(t *testing.T) {
+	t.Parallel()
 	vars := map[string]string{"LARGE": "blis-ci-large", "ORACLE": "blis-ci-oracle", "SMALL": "blis-ci-small"}
 	with := func(base map[string]string, kv ...string) map[string]string {
 		m := map[string]string{}
@@ -69,7 +70,7 @@ func TestCIRunnersForEachKindOfRun(t *testing.T) {
 		}
 		return m
 	}
-	scaleSets := map[string]string{"large": "blis-ci-large", "oracle": "blis-ci-oracle", "small": "blis-ci-small", "large-workers": "6"}
+	scaleSets := map[string]string{"large": "blis-ci-large", "oracle": "blis-ci-oracle", "small": "blis-ci-small", "large-workers": "16"}
 	hosted := map[string]string{"large": "", "oracle": "", "small": "", "large-workers": ""}
 	for _, c := range []struct {
 		name string
@@ -106,6 +107,7 @@ func TestCIRunnersForEachKindOfRun(t *testing.T) {
 // The labels the script names for a fork are the scale sets k8s/ci defines, one each, so a renamed
 // scale set cannot leave the forks' jobs waiting for a runner that no longer exists.
 func TestCIRunnersDefaultsAreTheCIScaleSets(t *testing.T) {
+	t.Parallel()
 	raw, err := os.ReadFile("ci-runners.sh")
 	if err != nil {
 		t.Fatal(err)
@@ -134,6 +136,7 @@ func TestCIRunnersDefaultsAreTheCIScaleSets(t *testing.T) {
 // variable anywhere else: the oracle workflows take the decision as their runner input, so a
 // second reader would route a fork's jobs differently from the rest of its run.
 func TestCIRunnersAreDecidedOnce(t *testing.T) {
+	t.Parallel()
 	ci, err := os.ReadFile("../.github/workflows/ci.yml")
 	if err != nil {
 		t.Fatal(err)

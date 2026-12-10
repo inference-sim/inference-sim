@@ -15,3 +15,7 @@ const (
 	ArchDeepseekV41 = "DeepseekV41ForCausalLM"
 	ArchDeepseekV4  = "DeepseekV4ForCausalLM"
 )
+
+// ArchGlm5Next is GLM-5.3-Flash's architecture name, its model configuration's
+// architectures[0].
+const ArchGlm5Next = "Glm5NextForConditionalGeneration"

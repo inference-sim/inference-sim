@@ -9,8 +9,8 @@ import (
 	"testing"
 )
 
-// lazyLRU is the policy as it was before the eviction heap held each chunk once: vLLM's
-// lazy-invalidating heap (lru.py:16, 70-102@4ba787ec), a recency change pushing a new entry and a
+// lazyLRU is the policy as it was before the eviction heap held each chunk once: the
+// lazy-invalidating heap vLLM's LRU policy kept until b365572548 (#69540), a recency change pushing a new entry and a
 // popped entry that no longer matches its key's rank or evictability being dropped, with the
 // rebuild and compaction rules. It is the reference the indexed heap must give the same evictions
 // as: the same keys, in the same order, whatever sequence of operations led there.
@@ -20,6 +20,9 @@ type lazyLRU struct {
 	numEvictable int
 	next         int
 	generation   int
+	// ranks are the requests' provisional ranks taken in generation rankGen.
+	ranks   map[*reqAccess]int
+	rankGen int
 	// counters for the benchmarks: heap pops made by evict, those dropped as stale, the most entries held
 	pops, stale, peak int
 }
@@ -129,11 +132,14 @@ func (h *lazyLRU) touch(keys []Key) {
 	h.updateHeap(updated)
 }
 func (h *lazyLRU) requestRank(a *reqAccess) int {
-	if a.lruRank == 0 || a.lruGeneration != h.generation {
-		h.next++
-		a.lruRank, a.lruGeneration = h.next, h.generation
+	if h.ranks == nil || h.rankGen != h.generation {
+		h.ranks, h.rankGen = map[*reqAccess]int{}, h.generation
 	}
-	return a.lruRank
+	if h.ranks[a] == 0 {
+		h.next++
+		h.ranks[a] = h.next
+	}
+	return h.ranks[a]
 }
 func (h *lazyLRU) onRequestAccess(keys []Key, a *reqAccess) {
 	if len(keys) == 0 {
@@ -260,7 +266,7 @@ func TestIndexedHeapEvictsAsTheLazyHeapDoes(t *testing.T) {
 		t.Run(fmt.Sprint("seed", seed), func(t *testing.T) {
 			rng := rand.New(rand.NewSource(seed))
 			p, ref := newLRU(), newLazyLRU()
-			mkAccess := func() [2]*reqAccess { return [2]*reqAccess{newReqAccess(), newReqAccess()} }
+			mkAccess := func() [2]*reqAccess { return [2]*reqAccess{newReqAccess(nextTestID()), newReqAccess(nextTestID())} }
 			reqs := []([2]*reqAccess){mkAccess(), mkAccess(), mkAccess()}
 			pos := make([]int, len(reqs))
 			var keys []Key // every key ever inserted
@@ -340,7 +346,7 @@ func TestIndexedHeapEvictsAsTheLazyHeapDoes(t *testing.T) {
 							}
 						}
 					}
-					p.touch(ks)
+					p.updateRecency(ks)
 					ref.touch(ks)
 				case op == 9: // a request accesses cached keys
 					var ks []Key
@@ -349,8 +355,11 @@ func TestIndexedHeapEvictsAsTheLazyHeapDoes(t *testing.T) {
 							ks = append(ks, k)
 						}
 					}
-					p.onRequestAccess(ks, acc[0])
-					ref.onRequestAccess(ks, acc[1])
+					// The manager reports only a non-empty access (cpu/manager.py:211-212@3b3ffc97).
+					if len(ks) > 0 {
+						p.onRequestAccess(ks, acc[0])
+						ref.onRequestAccess(ks, acc[1])
+					}
 				case op == 10 && rng.Intn(60) == 0: // reset
 					p.clear()
 					ref.clear()
@@ -414,7 +423,7 @@ func TestIndexedHeapEvictsAsTheLazyHeapDoes(t *testing.T) {
 func TestIndexedHeapHoldsExactlyTheEvictableChunks(t *testing.T) {
 	rng := rand.New(rand.NewSource(9))
 	p := newLRU()
-	a := newReqAccess()
+	a := newReqAccess(nextTestID())
 	var keys []Key
 	for i := 0; i < 300; i++ {
 		k := makeKey([]byte{byte(i), byte(i >> 8)}, 0)
@@ -424,11 +433,11 @@ func TestIndexedHeapHoldsExactlyTheEvictableChunks(t *testing.T) {
 	}
 	check := func(when string) {
 		in := 0
-		for i, c := range p.heap.items {
+		for i, c := range p.heaps[0].items {
 			if c.hidx != i+1 || !c.evictable {
 				t.Fatalf("%s: item %d has index %d, evictable %v", when, i, c.hidx, c.evictable)
 			}
-			if l := 2*i + 1; l < len(p.heap.items) && p.heap.less(l, i) {
+			if l := 2*i + 1; l < len(p.heaps[0].items) && p.heaps[0].less(l, i) {
 				t.Fatalf("%s: item %d is below its child", when, i)
 			}
 			in++
@@ -452,10 +461,18 @@ func TestIndexedHeapHoldsExactlyTheEvictableChunks(t *testing.T) {
 		case 1:
 			p.markEvictable(k)
 		case 2:
-			p.touch([]Key{k, keys[rng.Intn(len(keys))]})
+			p.updateRecency([]Key{k, keys[rng.Intn(len(keys))]})
 		default:
 			p.evict(1+rng.Intn(3), nil)
 		}
 		check(fmt.Sprint("step ", step))
 	}
+}
+
+// testIDs numbers the requests of these tests: the policy keeps a request's provisional rank by its id.
+var testIDs int
+
+func nextTestID() string {
+	testIDs++
+	return fmt.Sprint("t", testIDs)
 }

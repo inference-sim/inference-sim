@@ -38,10 +38,16 @@
    ]
   },
   {
-   "m": "complete_store",
-   "ctx": "a",
-   "keys": [
-    "k1"
+   "m": "on_step_end",
+   "transfers": [
+    {
+     "ctx": "a",
+     "keys": [
+      "k1"
+     ],
+     "trigger": "ON_COMPUTE",
+     "success": true
+    }
    ]
   },
   {
@@ -51,7 +57,7 @@
    ]
   },
   {
-   "m": "take_events"
+   "m": "on_step_end"
   },
   {
    "m": "allow",
@@ -65,10 +71,16 @@
    ]
   },
   {
-   "m": "complete_store",
-   "ctx": "a",
-   "keys": [
-    "k2"
+   "m": "on_step_end",
+   "transfers": [
+    {
+     "ctx": "a",
+     "keys": [
+      "k2"
+     ],
+     "trigger": "ON_COMPUTE",
+     "success": true
+    }
    ]
   },
   {
@@ -76,7 +88,7 @@
    "new": []
   },
   {
-   "m": "take_events"
+   "m": "on_step_end"
   },
   {
    "m": "put",
@@ -101,12 +113,18 @@
    ]
   },
   {
-   "m": "complete_store",
-   "ctx": "b",
-   "keys": [
-    "k3",
-    "k4",
-    "k5"
+   "m": "on_step_end",
+   "transfers": [
+    {
+     "ctx": "b",
+     "keys": [
+      "k3",
+      "k4",
+      "k5"
+     ],
+     "trigger": "ON_COMPUTE",
+     "success": true
+    }
    ]
   },
   {
@@ -146,7 +164,7 @@
    "key": "k9"
   },
   {
-   "m": "take_events"
+   "m": "on_step_end"
   },
   {
    "m": "on_request_finished",

@@ -1,7 +1,7 @@
 # Original to blis-vllm.
 """Tier 1, the dynamic half: run engine blocks through vLLM's own
 EngineArgs(...).create_engine_config() and record whether it accepts each and the values it
-resolves (vllm/engine/arg_utils.py@5df63a72).
+resolves (vllm/engine/arg_utils.py@3b3ffc97).
 
 The rules packs are compared with the release's source text by their MatchSource tests; this
 runs the same settings through the release's configuration classes, so a refusal or a default the
@@ -9,7 +9,7 @@ pack gets wrong, or states from a misreading of the source, shows as a differenc
 (core/vllm TestEngineArgsAgainstVLLM) resolves the same cases with the factory.
 
 async_scheduling is not recorded as a resolved value: the CPU platform turns it off after the
-configuration resolves it (vllm/platforms/cpu.py:346-348@4ba787ec, listed in oracle/mocks.json),
+configuration resolves it (vllm/platforms/cpu.py:357-360@3b3ffc97, listed in oracle/mocks.json),
 so the CPU answer is the platform's and not the engine's. Its refusals are recorded.
 
 Usage: python -I oracle/run_engineargs.py <vllm checkout> <cases.json> > trace.json
@@ -53,6 +53,20 @@ def key_names(vllm_root: str, keys_path: str) -> dict:
 
     by_letters = {n.lower(): getattr(vc, n) for n in dir(vc) if n.endswith("Config")}
     classes = {g: by_letters.get(g.replace("_", "")) for g in want["nested"]}
+    # A field whose annotation names a dataclass (quantization_config is "dict[str, Any] |
+    # QuantizationConfigArgs | None", vllm/engine/arg_utils.py:626@3b3ffc97) is read from that class:
+    # the camel-case rule finds no class for it.
+    import re  # noqa: E402
+
+    for g in want["nested"]:
+        f = fields.get(g)
+        ann = f.type if f is not None and isinstance(f.type, str) else (repr(f.type) if f is not None else "")
+        mods = [vc] + [m for n, m in sorted(sys.modules.items()) if n.startswith("vllm.config.") and m is not None]
+        for name in re.findall(r"[A-Za-z_][A-Za-z0-9_]*", ann):
+            c = next((getattr(m, name) for m in mods if hasattr(m, name)), None)
+            if c is not None and (getattr(c, "__dataclass_fields__", None) or getattr(c, "model_fields", None)):
+                classes[g] = c
+                break
     for g, leaves in want["nested"].items():
         cls = classes.get(g)
         known = set()
@@ -86,15 +100,33 @@ def key_names_source(vllm_root: str, keys_path: str) -> dict:
 
     with open(keys_path) as f:
         want = json.load(f)
-    args = fields(classes_of(os.path.join(vllm_root, "vllm/engine/arg_utils.py")), "EngineArgs")
+    arg_classes = classes_of(os.path.join(vllm_root, "vllm/engine/arg_utils.py"))
+    args = fields(arg_classes, "EngineArgs")
     out = {"top": {k: k in args for k in want["top"]}, "nested": {}}
-    config_classes = {}
+    config_classes, by_name = {}, {}
     for path in sorted(glob.glob(os.path.join(vllm_root, "vllm/config/*.py"))):
-        for name, node in classes_of(path).items():
+        cls = classes_of(path)
+        for name in cls:
+            by_name[name] = fields(cls, name)
             if name.endswith("Config"):
-                config_classes[name.lower()] = fields(classes_of(path), name)
+                config_classes[name.lower()] = by_name[name]
+    # The annotation of each EngineArgs field, as source text: a field whose annotation names a
+    # config class with fields (quantization_config is "dict[str, Any] | QuantizationConfigArgs |
+    # None", vllm/engine/arg_utils.py:626@3b3ffc97) is read from that class, as key_names does.
+    annotations = {}
+    node = arg_classes.get("EngineArgs")
+    for t in (node.body if node is not None else []):
+        if isinstance(t, ast.AnnAssign) and isinstance(t.target, ast.Name):
+            a = t.annotation
+            annotations[t.target.id] = a.value if isinstance(a, ast.Constant) and isinstance(a.value, str) else ast.unparse(a)
+    import re
+
     for g, leaves in want["nested"].items():
         known = config_classes.get(g.replace("_", ""), set())
+        for name in re.findall(r"[A-Za-z_][A-Za-z0-9_]*", annotations.get(g, "")):
+            if by_name.get(name):
+                known = by_name[name]
+                break
         out["nested"][g] = {leaf: leaf in known for leaf in leaves}
     return out
 
@@ -110,9 +142,8 @@ def main() -> None:
     if vllm_root not in sys.path:
         sys.path.append(vllm_root)
     os.environ.setdefault("VLLM_LOGGING_LEVEL", "ERROR")
-    # The runner is vLLM's own default, as a real CUDA run gets it: unstated VLLM_USE_V2_MODEL_RUNNER
-    # is V2 wherever Triton is installed (vllm/config/vllm.py:731-767@4ba787ec), as the oracle's
-    # triton-cpu is, and core/vllm TestEngineArgsAgainstVLLM's engine block states V2 to match.
+    # The V2 model runner is the only runner (vLLM aac1b2a4f3, "[Core] Remove Model Runner V1"), so
+    # no runner is chosen here; core/vllm TestEngineArgsAgainstVLLM's engine block states V2 to match.
     here = os.path.dirname(os.path.abspath(__file__))
     sys.path.insert(0, here)
     from vllm.engine.arg_utils import EngineArgs  # noqa: E402

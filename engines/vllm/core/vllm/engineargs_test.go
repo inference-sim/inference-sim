@@ -63,9 +63,8 @@ var unstatedRefused = map[string]string{
 // engineBlockOf maps an EngineArgs keyword to the engine block's own key and value.
 func engineBlockOf(args map[string]any) string {
 	var b strings.Builder
-	// The V2 runner is v0.33.0's default wherever Triton is installed, as on every CUDA image and
-	// on the oracle (vllm/config/vllm.py:731-767@4ba787ec), so the block states it.
-	b.WriteString("pipeline_parallel_size: 1\nnum_gpu_blocks: 400\nuse_v2_model_runner: true\n")
+	// The block states no runner: V2 is the only one (aac1b2a4f3, #63373).
+	b.WriteString("pipeline_parallel_size: 1\nnum_gpu_blocks: 400\n")
 	for k, v := range args {
 		switch k {
 		case "speculative_config":

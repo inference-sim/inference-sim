@@ -12,6 +12,7 @@ import (
 // on a formatted tree, and fails on a tree with no Go file (X18). The script the job runs is run
 // in a throwaway git repository.
 func TestGofmtWorkflowStepFailsOnAnUnformattedFile(t *testing.T) {
+	t.Parallel()
 	script, err := filepath.Abs("gofmt-check.sh")
 	if err != nil {
 		t.Fatal(err)

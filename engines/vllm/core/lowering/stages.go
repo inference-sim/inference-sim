@@ -6,7 +6,7 @@ package lowering
 
 import "github.com/inference-sim/inference-sim/substrate/contracts/engine/plan"
 
-// ppStages is get_pp_indices (vllm/distributed/utils.py:126-169@5df63a72) without
+// ppStages is get_pp_indices (vllm/distributed/utils.py:211-265@3b3ffc97) without
 // VLLM_PP_LAYER_PARTITION, which a deployment cannot state: the layers [start, end) each pipeline
 // stage holds. Every stage gets layers/pp layers, and the remainder goes to the stages from the
 // second last backwards. Pipeline parallelism of one holds no stages.

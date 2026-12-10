@@ -126,7 +126,7 @@ render() {
     printf '%s\n' "$out"
     exit 0
   fi
-  if [[ -z "${out//[[:space:]]/}" ]]; then
+  if [[ "$out" != *[![:space:]]* ]]; then
     echo "No comments on this thread came from an author with write access on this repository,"
     echo "and none were excluded — the thread carries no comment text for you to read."
   else

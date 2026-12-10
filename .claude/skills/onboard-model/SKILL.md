@@ -379,7 +379,23 @@ engine-side change. Both are big enough that the default is to flag them, not do
 unprompted — but neither is permanently off-limits: **if the user explicitly asks for it**, go
 do it, through the formal gated process named above, not a shortcut. Moving the engine pin is
 handled separately (Steps D and F): this skill never does it itself, and hands off to the
-engine's upgrade skill only on the user's explicit go-ahead. **Done when:** either no new
+engine's upgrade skill only on the user's explicit go-ahead.
+
+**If an entry's method changes, say so in the registry and its validator.** A coefficient
+re-keyed to code that changed, with no measured point on the new code, is a transfer, not a
+calibration — `method: transferred`, `fitted: false`, `transferred_from` with the old CodeID, and
+a `transfer_rule` naming the changed functions (9cbe978fc3c15ee8ef42035f1f1aac80c140e8b4). The
+same commit updates the validator's tables (the fitted-count ratchet in
+`substrate/registry/validator/test_coefficient_properties.py`, and
+`test_host_overheads_code_keys.py`, which keys entries by method) and runs `python -m pytest
+substrate/registry/validator` from the repository root; tests that need fetched curves run on CI only
+(6dadf49a440cb7b6a48f2ed670c3b1ee629bcddd). Name the old code by its CodeID, never by an earlier
+vLLM pin's commit — where `internal/repocheck` has the old-vLLM gate, `go test ./internal/repocheck/`
+(run from the repository root) fails on that commit anywhere under `engines`, `substrate`, `sim`
+or `cmd` (c59ffab3d087bcecdd425c13ac76c7c7de9ab2f6). The SHAs cited here are on
+inference-sim#2890; after its squash merge, fetch them with `git fetch origin pull/2890/head`.
+
+**Done when:** either no new
 coefficients were needed (existing coverage confirmed), or a new entry was added for the actual
 missing primitive/chip with a VAL-1-compliant method and rationale; never when a mismatched
 coefficient was borrowed and relabeled an approximation, and never when a genuine refit was
@@ -414,7 +430,22 @@ report it, don't silently drop it or fake support. **These scenario YAMLs are a 
 verification tool, not a deliverable** — neither real onboarding commit on `main` added a new
 scenario/testdata fixture (checked directly); don't commit or push them. What goes in the PR is
 BLIS's own changes: the catalog entry, any deriver/engine-side work, registry, goldens,
-support-matrix. **Done when:** `blis schema`/`blis fields` validate the scenario and a trial
+support-matrix.
+
+**Check that the accuracy dashboard can read every recipe setting BLIS models.** A modelled
+field that a run sets and the dashboard's ingest cannot place is `setting_differs`. That is a run
+fault, not a refusal: the point goes to `failed.jsonl`, and the night publishes nothing
+(accuracy-dashboard orchestrator/ingest/CONTRACT.md "Failed points", COV-8; `refused_faults` and
+`PublishRefused` in orchestrator/build_summary_v2.py). The rule, the same in the
+blis-vllm-upgrade skill: every modelled field that a measured run or the catalog recipe sets gets
+its entries in that repo's orchestrator/ingest/settings.py before the catalog entry lands: a
+`LOCATIONS` entry, a `VLLM_BLOCK_MOVES` move if vLLM nests the field in a config block, and a
+`MODELLED_ONLY` entry so releases that don't model it still score. A new model has no measured run
+yet, so add a `test_locations.py` case for each recipe field. File only fields that nothing sets.
+Prove it by scoring the same logs before and after. accuracy-dashboard#232 lists recipe fields
+that still need placing (the Ergo recipe sets 4 of its 5).
+
+**Done when:** `blis schema`/`blis fields` validate the scenario and a trial
 `blis run` executes cleanly for each target hardware+network combo. A refusal citing an open
 issue is likely another cross-cutting gap, same pattern as Step G — not necessarily a sign
 Phase 1 missed something.
@@ -473,7 +504,10 @@ If any byte-gate golden moved (Phase 2), check the `Golden change:` statement ac
 the CI gate before pushing, not after:
 `git log --format=%B origin/main..HEAD | bash scripts/golden-change-check.sh origin/main HEAD` —
 a prose description that doesn't use that exact line prefix will pass your own read-through and
-still fail CI. Then open **one** PR for the whole onboarding — not one per phase, not a
+still fail CI. Commit messages, comments and the PR body name an upstream pull request as
+"vLLM PR 72024" — never the repository-qualified form, a bare `#N` (it links an inference-sim
+issue) or a vLLM URL, which make links and backlinks on the wrong project
+(bcb51416ed83d565d03367110fb31673b55ea2a1, c912262955741a3f21f413e523e00a5fca2226ee). Then open **one** PR for the whole onboarding — not one per phase, not a
 draft-first pile — per the standing instruction that this lands as a single combined change at
 the end.
 

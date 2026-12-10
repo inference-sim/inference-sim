@@ -26,6 +26,14 @@ type Settings struct {
 	MambaCacheDType string
 	MambaCacheMode  string
 	MoEBackend      string
+	// VLLMBuild is the named vLLM build the pool runs (engineconfig.LookupBuild); empty is the pin.
+	VLLMBuild string
+	// DraftKVPool is draft_kv_pool (vllm/config/cache.py:418@6cec31a2), build pr-72024 only: the
+	// drafter's sliding-window KV in its own block pool.
+	DraftKVPool bool
+	// DraftKVPoolCacheFraction is draft_kv_pool_cache_fraction (cache.py:427@6cec31a2); nil is
+	// vLLM's default, engineconfig.DefaultDraftKVPoolCacheFraction.
+	DraftKVPoolCacheFraction *float64
 	// CPUOffloadGB is cpu_offload_gb: the GiB of weights each GPU keeps in host memory; zero is none.
 	CPUOffloadGB float64
 
@@ -35,8 +43,8 @@ type Settings struct {
 	// GPUMemoryUtilization is the fraction of each GPU's memory the engine may take, as the
 	// block states it; zero when unstated (the engine's default). Under pipeline parallelism
 	// every worker sizes its KV pool from its own share of it and the engine keeps the
-	// smallest pool (vLLM's get_kv_cache_configs, vllm/v1/core/kv_cache_utils.py:2531-2680 at
-	// v0.32.0), so which stage binds depends on it.
+	// smallest pool (vLLM's get_kv_cache_configs, vllm/v1/core/kv_cache_planning.py:1355-1498@3b3ffc97),
+	// so which stage binds depends on it.
 	GPUMemoryUtilization float64
 	// MaxModelLen is the context bound as stated: a count, auto, or unstated (MaxModelLen).
 	MaxModelLen MaxModelLen
@@ -77,6 +85,29 @@ type Settings struct {
 	// ServedWeights is the layout the engine serves the checkpoint in, nil for as stored.
 	ServedWeights *plan.WeightLayout
 	EngramConfig  *EngramConfig
+	// QuantizationConfigMoE is quantization_config.moe's weight key as stated, "" for none; with
+	// Quantization "online" it is the format the routed experts are quantized to at load
+	// (OnlineMoE).
+	QuantizationConfigMoE string
+	// KVCacheDTypeSkipLayers is kv_cache_dtype_skip_layers as stated.
+	KVCacheDTypeSkipLayers []string
+	// BatchShardedSampling is enable_batch_sharded_sampling.
+	BatchShardedSampling bool
+	// UseTRTLLMAttention is attention_config.use_trtllm_attention as stated (nil: auto-detect),
+	// DisableFlashInferQQuantization attention_config.disable_flashinfer_q_quantization, and
+	// AttentionBackend attention_backend ("" selects automatically).
+	UseTRTLLMAttention             *bool
+	DisableFlashInferQQuantization bool
+	AttentionBackend               string
+	// AttentionConfigBackend is attention_config.backend when attention_backend is stated too (Of
+	// puts attention_config.backend in AttentionBackend when it is stated alone): vLLM refuses a run
+	// that states both (core/lowering).
+	AttentionConfigBackend string
+	// NCCLNVLSEnable and NCCLMNNVLEnable are env NCCL_NVLS_ENABLE and NCCL_MNNVL_ENABLE as stated
+	// ("" when unstated).
+	NCCLNVLSEnable, NCCLMNNVLEnable string
+	// GEMMRS is env VLLM_ENABLE_GEMM_RS as stated ("" when unstated).
+	GEMMRS string
 }
 
 // FrontendRust is the Rust API-server frontend.
@@ -91,10 +122,11 @@ func (s Settings) Speculating() bool { return s.Speculative != nil && s.Speculat
 // DBO is dual-batch overlap.
 type DBO struct{ Enabled bool }
 
-// EPLB is expert-parallel load balancing.
+// EPLB is expert-parallel load balancing. NumRedundantExperts is nil where the block states
+// none, which the engine resolves from the layout (engineconfig.RedundantExperts).
 type EPLB struct {
 	Enabled             bool
-	NumRedundantExperts int
+	NumRedundantExperts *int
 }
 
 // Speculative is the drafter: its method and how many tokens it drafts a step.
@@ -107,9 +139,11 @@ type Speculative struct {
 	DraftModel string
 	// EnableAdaptiveVerification is vLLM's speculative_config.enable_adaptive_verification: the
 	// verifier runs a confidence-chosen draft budget rather than every scheduled draft
-	// (vllm/config/speculative.py:668-670@0fda86a3). A plain bool, so a copy of the struct is a
+	// (vllm/config/speculative.py:629-631@3b3ffc97). A plain bool, so a copy of the struct is a
 	// deep copy (Clone).
 	EnableAdaptiveVerification bool
+	// AttentionBackend is speculative_config.attention_backend, "" when unstated.
+	AttentionBackend string
 }
 
 // EngramConfig is where an Engram table lives. Each nil field is the engine's default.
@@ -141,7 +175,7 @@ func (m MaxModelLen) Stated() (int, bool) {
 // already made from them.
 func (s Settings) Clone() Settings {
 	for _, b := range []**bool{&s.EnablePrefixCaching, &s.AsyncScheduling, &s.DisableCascadeAttn,
-		&s.DisableCustomAllReduce, &s.DCPQReplicate, &s.LanguageModelOnly} {
+		&s.DisableCustomAllReduce, &s.DCPQReplicate, &s.LanguageModelOnly, &s.UseTRTLLMAttention} {
 		if *b != nil {
 			v := **b
 			*b = &v
@@ -151,13 +185,22 @@ func (s Settings) Clone() Settings {
 		v := *s.MaxCUDAGraphCaptureSize
 		s.MaxCUDAGraphCaptureSize = &v
 	}
+	if s.DraftKVPoolCacheFraction != nil {
+		v := *s.DraftKVPoolCacheFraction
+		s.DraftKVPoolCacheFraction = &v
+	}
 	s.CUDAGraphCaptureSizes = slices.Clone(s.CUDAGraphCaptureSizes)
+	s.KVCacheDTypeSkipLayers = slices.Clone(s.KVCacheDTypeSkipLayers)
 	if s.DBO != nil {
 		v := *s.DBO
 		s.DBO = &v
 	}
 	if s.EPLB != nil {
 		v := *s.EPLB
+		if v.NumRedundantExperts != nil {
+			n := *v.NumRedundantExperts
+			v.NumRedundantExperts = &n
+		}
 		s.EPLB = &v
 	}
 	if s.Speculative != nil {
@@ -189,6 +232,9 @@ func Of(e engineconfig.Engine) Settings {
 		MambaCacheDType:          e.MambaCacheDType,
 		MambaCacheMode:           e.MambaCacheMode,
 		MoEBackend:               e.MoEBackend,
+		VLLMBuild:                e.VLLMBuild,
+		DraftKVPool:              e.DraftKVPool,
+		DraftKVPoolCacheFraction: e.DraftKVPoolCacheFraction,
 		BlockSize:                e.BlockSize,
 		MaxNumSeqs:               e.MaxNumSeqs,
 		MaxNumBatchedTokens:      e.MaxNumBatchedTokens,
@@ -212,6 +258,25 @@ func Of(e engineconfig.Engine) Settings {
 		DCPKVCacheInterleaveSize: e.DCPKVCacheInterleaveSize,
 		Frontend:                 string(e.Frontend),
 		LaunchBlocking:           e.Env["CUDA_LAUNCH_BLOCKING"] == "1",
+		KVCacheDTypeSkipLayers:   e.KVCacheDTypeSkipLayers,
+		BatchShardedSampling:     e.EnableBatchShardedSampling,
+		UseTRTLLMAttention:       e.UseTRTLLMAttention,
+		AttentionBackend:         e.AttentionBackend,
+		NCCLNVLSEnable:           e.Env["NCCL_NVLS_ENABLE"],
+		NCCLMNNVLEnable:          e.Env["NCCL_MNNVL_ENABLE"],
+		GEMMRS:                   e.Env["VLLM_ENABLE_GEMM_RS"],
+	}
+	// attention_config.backend is the same choice as attention_backend (vllm/engine/arg_utils.py:2805-2814@3b3ffc97).
+	if s.AttentionBackend == "" {
+		s.AttentionBackend = e.AttentionConfigBackend
+	} else {
+		s.AttentionConfigBackend = e.AttentionConfigBackend
+	}
+	if d := e.DisableFlashInferQQuantization; d != nil {
+		s.DisableFlashInferQQuantization = *d
+	}
+	if q := e.QuantizationConfig; q != nil && q.MoE != nil {
+		s.QuantizationConfigMoE = q.MoE.Weight
 	}
 	if e.DBO != nil {
 		s.DBO = &DBO{Enabled: e.DBO.Enabled}
@@ -223,9 +288,10 @@ func Of(e engineconfig.Engine) Settings {
 		s.Speculative = &Speculative{Method: e.Speculative.Method,
 			NumSpecTokens: e.Speculative.NumSpecTokens, DraftModel: e.Speculative.DraftModel,
 			// Tri-state in the engine block, nil being vLLM's default false
-			// (vllm/config/speculative.py:668@0fda86a3).
+			// (vllm/config/speculative.py:629@3b3ffc97).
 			EnableAdaptiveVerification: e.Speculative.EnableAdaptiveVerification != nil &&
-				*e.Speculative.EnableAdaptiveVerification}
+				*e.Speculative.EnableAdaptiveVerification,
+			AttentionBackend: e.Speculative.AttentionBackend}
 	}
 	if e.EngramConfig != nil {
 		s.EngramConfig = &EngramConfig{CPUOffload: e.EngramConfig.CPUOffload,
@@ -254,11 +320,12 @@ func Decode(pool deployment.Pool) (engineconfig.Engine, error) {
 // EAGLE, EAGLE3 and MTP share one speculator class
 // (vllm/v1/worker/gpu/spec_decode/target_dependent_ar/speculator.py): its first pass runs over every
 // token the target scheduled this step, prefill tokens included (`_prefill` over `num_tokens`,
-// :432-478), and the head and later passes run for every request of the step (`propose`, :165-364).
+// target_dependent_ar/speculator.py:339-390@3b3ffc97), and the head and later passes run for every
+// request of the step (`propose`, target_dependent_ar/speculator.py:103-272@3b3ffc97).
 // DFlash, and DSpark which subclasses it, are parallel-block drafters with no first pass to state;
 // their query pass, and DSpark's sequential head, run for every request of the input batch, a
 // request mid-prompt included (num_query_tokens = num_reqs * num_query_per_req,
-// vllm/v1/worker/gpu/spec_decode/dflash/speculator.py:463-467 at v0.33.0; dspark/speculator.py:40).
+// vllm/v1/worker/gpu/spec_decode/dflash/speculator.py:538-542@3b3ffc97; dspark/speculator.py:54@3b3ffc97).
 // A method that does neither, or no speculation, is left unstated, so the kernel refuses a drafter
 // this engine model has not read (draft_passes_unstated).
 func DraftPasses(e engineconfig.Engine) (plan.FirstPassRows, plan.PassRequests) {
@@ -272,4 +339,14 @@ func DraftPasses(e engineconfig.Engine) (plan.FirstPassRows, plan.PassRequests) 
 		return "", plan.PassRequestsAll
 	}
 	return "", ""
+}
+
+// OnlineMoE is the format quantization "online" quantizes the routed experts to when the engine
+// loads them, "" when the block does not (engineconfig.Engine.OnlineMoEWeight refuses every other
+// online form before a run).
+func (s Settings) OnlineMoE() string {
+	if s.Quantization != "online" {
+		return ""
+	}
+	return s.QuantizationConfigMoE
 }

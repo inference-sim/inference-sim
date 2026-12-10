@@ -7,7 +7,7 @@ import (
 // liftWeightOffload turns the plan's weight offload into which layers are in host memory. The
 // engine's UVA offloader takes the parameters of its modules in model order, whole parameters,
 // until the byte budget is reached (UVAOffloader._maybe_offload_to_cpu,
-// vllm/model_executor/offloader/uva.py at 0fda86a35419), so the budget fills the first layers: a
+// vllm/model_executor/offloader/uva.py at 3b3ffc97), so the budget fills the first layers: a
 // layer kind is offloaded whole while the budget lasts and in part where it runs out, taking the
 // plan's layer kinds in model order (the order a stack names them, a prologue first). A kind that
 // a stack interleaves is taken in the order it first appears, which the plan does not refine.

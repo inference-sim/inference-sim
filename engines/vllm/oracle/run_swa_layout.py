@@ -3,21 +3,24 @@
 
 oracle/run_scheduler.py is given DeepSeek-V4.1's KV layers already resolved: each sliding-window
 MLA run states its own bounded_replay. This runner is given the deployment's STATEMENT instead,
-`config.swa_bounded_replay` (absent: the field's default) and `config.use_v2_model_runner` (and
-`config.prefill_context_parallel_size`), and lets vLLM resolve it into the layers. A scenario's
+`config.swa_bounded_replay` (absent: the field's default) and `config.prefill_context_parallel_size`,
+and lets vLLM resolve it into the layers. A scenario's
 sliding_window_mla runs state no bounded_replay; the layout they get is the one vLLM's own code
 decides.
 
 vLLM's decision is the statements in DeepseekV4Attention.__init__ that read
-CacheConfig.swa_bounded_replay and turn it off under the V1 model runner, under prefill context
-parallelism and on ROCm (vllm/models/deepseek_v41/attention.py:529-556@5df63a72). That module
+CacheConfig.swa_bounded_replay and turn it off under prefill context parallelism without prefix
+caching and on ROCm (vllm/models/deepseek_v41/attention.py:632-653@3b3ffc97). The V2 model runner is
+the only runner (vLLM aac1b2a4f3, "[Core] Remove Model Runner V1"), so a scenario stating
+`use_v2_model_runner: false` cannot be expressed and is refused. That module
 imports CUDA wheels, so, as oracle/lower/extract.py does, this parses it with `ast`, takes those
 statements out as written and runs them unmodified in a namespace that holds only what they read:
-the real CacheConfig and platform, and two stand-ins for the VllmConfig fields they read
-(use_v2_model_runner, which the CPU wheel cannot select; parallel_config.prefill_context_parallel_size).
+the real CacheConfig and platform, and a stand-in for the one VllmConfig field they read
+(parallel_config.prefill_context_parallel_size).
 Nothing is rewritten. The resolved value is then written into the scenario's sliding-window runs
-and handed to oracle/run_scheduler.py, which runs vLLM's Scheduler on the layers it builds, and the real SlidingWindowMLASpec reports
-prefix_cacheable and prefix_replay_tokens, which the trace records under "swa_layout".
+and handed to oracle/run_scheduler.py, which runs vLLM's Scheduler on the layers it builds, and the real
+SlidingWindowManager reports prefix_cacheable and prefix_replay_tokens of each run's layer config
+(vllm/v1/core/single_type_kv_cache_manager.py:1083-1093@3b3ffc97), which the trace records under "swa_layout".
 
 Usage: python -I oracle/run_swa_layout.py <vllm checkout> <scenario.json | dir> [out dir]
 """
@@ -35,7 +38,7 @@ ATTENTION = "vllm/models/deepseek_v41/attention.py"
 
 def resolution_statements(vllm_root: str) -> list:
     """The statements of DeepseekV4Attention.__init__ that resolve swa_bounded_replay, as written:
-    the assignment from CacheConfig and the three guards that turn it off. Fails if the pinned
+    the assignment from CacheConfig and the two guards that turn it off. Fails if the pinned
     source no longer has that shape, so a change to it cannot go unnoticed."""
     with open(os.path.join(vllm_root, ATTENTION), encoding="utf-8") as f:
         tree = ast.parse(f.read(), ATTENTION)
@@ -49,13 +52,15 @@ def resolution_statements(vllm_root: str) -> list:
     start = [i for i, n in enumerate(init.body) if assigns_flag(n)]
     if len(start) != 1:
         raise SystemExit(f"{ATTENTION}: expected one `swa_bounded_replay = cache_config.swa_bounded_replay`")
-    stmts = init.body[start[0]:start[0] + 4]
+    stmts = init.body[start[0]:start[0] + 3]
     guards = stmts[1:]
-    ok = len(stmts) == 4 and all(isinstance(g, ast.If) and ast.unparse(g.test).startswith("swa_bounded_replay")
+    ok = len(stmts) == 3 and all(isinstance(g, ast.If) and ast.unparse(g.test).startswith("swa_bounded_replay")
                                  for g in guards)
-    ok = ok and all(ast.unparse(g.body[-1]) == "swa_bounded_replay = False" for g in guards)
+    # The ROCm guard sets it inside a nested `if get_cdna_version() not in (3, 4)` (attention.py:644-653@3b3ffc97).
+    ok = ok and all(any(isinstance(n, ast.Assign) and ast.unparse(n) == "swa_bounded_replay = False"
+                        for n in ast.walk(g)) for g in guards)
     if not ok:
-        raise SystemExit(f"{ATTENTION}: the swa_bounded_replay resolution is no longer an assignment and three guards")
+        raise SystemExit(f"{ATTENTION}: the swa_bounded_replay resolution is no longer an assignment and two guards")
     return stmts
 
 
@@ -69,7 +74,6 @@ def resolve(vllm_root: str, cfg: dict) -> dict:
     ns = {
         "cache_config": cache_config,
         "vllm_config": types.SimpleNamespace(
-            use_v2_model_runner=bool(cfg.get("use_v2_model_runner", True)),
             parallel_config=types.SimpleNamespace(
                 prefill_context_parallel_size=int(cfg.get("prefill_context_parallel_size", 1)))),
         "current_platform": current_platform,
@@ -79,26 +83,30 @@ def resolve(vllm_root: str, cfg: dict) -> dict:
     ast.fix_missing_locations(mod)
     exec(compile(mod, ATTENTION, "exec"), ns)  # noqa: S102 - vLLM's own statements, run as written
     return {"stated": stated, "field_default": CacheConfig().swa_bounded_replay,
-            "use_v2_model_runner": ns["vllm_config"].use_v2_model_runner,
             "prefill_context_parallel_size": ns["vllm_config"].parallel_config.prefill_context_parallel_size,
             "resolved_bounded_replay": ns["swa_bounded_replay"]}
 
 
 def layout_of(resolved: bool, cfg: dict) -> list:
-    """What the real SlidingWindowMLASpec says of each sliding-window run at that resolution."""
+    """What the real SlidingWindowManager says of each sliding-window run's layer config at that
+    resolution: an MLAAttentionSpec under SlidingWindowManager.layer_config, as DeepseekV4SWACache
+    builds it (vllm/v1/attention/backends/mla/sparse_swa.py:120-148@3b3ffc97)."""
     import torch  # noqa: E402
-    from vllm.v1.kv_cache_interface import SlidingWindowMLASpec  # noqa: E402
+    from vllm.v1.core.single_type_kv_cache_manager import SlidingWindowManager  # noqa: E402
+    from vllm.v1.kv_cache_interface import MLAAttentionSpec  # noqa: E402
 
     out = []
     for run in cfg["kv_layers"]:
         if run["spec"] != "sliding_window_mla":
             continue
-        spec = SlidingWindowMLASpec(
-            sliding_window=run["sliding_window"], block_size=run.get("block_size", cfg["block_size"]),
-            num_kv_heads=1, head_size=run.get("head_size", 1), dtype=torch.uint8, bounded_replay=resolved)
+        layer = SlidingWindowManager.layer_config(
+            MLAAttentionSpec(block_size=run.get("block_size", cfg["block_size"]), num_kv_heads=1,
+                             max_tp_shards=1, head_size=run.get("head_size", 1), dtype=torch.uint8),
+            sliding_window=run["sliding_window"], bounded_replay=resolved)
         out.append({"count": run["count"], "sliding_window": run["sliding_window"],
-                    "bounded_replay": spec.bounded_replay, "prefix_cacheable": spec.prefix_cacheable,
-                    "prefix_replay_tokens": spec.prefix_replay_tokens})
+                    "bounded_replay": layer.manager_config.params.bounded_replay,
+                    "prefix_cacheable": SlidingWindowManager.prefix_cacheable(layer.manager_config),
+                    "prefix_replay_tokens": SlidingWindowManager.prefix_replay_tokens(layer.manager_config)})
     return out
 
 
@@ -115,6 +123,9 @@ def run_one(vllm_root: str, scenario_path: str) -> dict:
     if any("bounded_replay" in r for r in cfg["kv_layers"]):
         sys.exit(f"{scenario_path}: a run states bounded_replay; this runner's scenarios state the field "
                  "(config.swa_bounded_replay) and let vLLM resolve the layers")
+    if cfg.get("use_v2_model_runner", True) is not True:
+        raise SystemExit(f"{scenario_path}: cannot express at the pin: use_v2_model_runner false names the V1 "
+                         "model runner, which vLLM removed (aac1b2a4f3, \"[Core] Remove Model Runner V1\")")
     swa = resolve(vllm_root, cfg)
     resolved = swa["resolved_bounded_replay"]
     swa["sliding_window_runs"] = layout_of(resolved, cfg)

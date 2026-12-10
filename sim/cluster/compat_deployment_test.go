@@ -17,7 +17,7 @@ import (
 )
 
 // This package's tests build every instance's engine as `blis run` builds a vLLM one (cmd's
-// compatEngineFactory): the v0.33.0 engine (internal/vllmtest, which builds engines/vllm/core/vllm)
+// compatEngineFactory): the vLLM engine (internal/vllmtest, which builds engines/vllm/core/vllm)
 // behind engine.Engine, driven by a sim.EngineDriver. A test describes the engine with its own
 // configuration (cengine.SimConfig, which test files may name), and compatDeployment turns it
 // into the cluster's deployment.
@@ -170,7 +170,7 @@ func newCompatInstance(id InstanceID, ic sim.InstanceConfig) *InstanceSimulator 
 func isDisaggregated(d DeploymentConfig) bool { return d.PrefillInstances+d.DecodeInstances > 0 }
 
 // skipRetiredEngine marks a test whose premise is behaviour of the retired compatibility engine
-// (its queueing, block accounting or request refusals) that the v0.33.0 engine, now the only
+// (its queueing, block accounting or request refusals) that the vLLM engine, now the only
 // engine, does not share. Each needs restating against the engine before it can run again.
 func skipRetiredEngine(t *testing.T, why string) {
 	t.Helper()
