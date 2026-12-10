@@ -18732,6 +18732,7 @@
      "dspark"
     ],
     "covered": [
+     "dflash",
      "dspark",
      "eagle3",
      "mtp"
@@ -18882,7 +18883,9 @@
       ],
       "uncompared": true,
       "compared_at": [],
-      "covered_by": []
+      "covered_by": [
+       "core/sched/testdata/golden/spec-dflash.json"
+      ]
      },
      {
       "unset": true,
@@ -19250,6 +19253,10 @@
      }
     ],
     "stated": [
+     {
+      "value": "dflash",
+      "trace": "core/sched/testdata/golden/spec-dflash.json"
+     },
      {
       "value": "dspark",
       "trace": "core/sched/testdata/golden/spec-dspark.json"

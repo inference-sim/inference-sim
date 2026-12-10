@@ -587,9 +587,12 @@
     "oracle/scenarios/spec-dspark-draft-swa-chunked.json",
     "oracle/scenarios/spec-dspark-draft-swa-prefix.json",
     "oracle/scenarios/spec-dspark-draft-swa-pressure.json",
+    "oracle/scenarios/spec-dflash-draft-swa-chunked.json",
+    "oracle/scenarios/spec-dflash-draft-swa-prefix.json",
+    "oracle/scenarios/spec-dflash-draft-swa-pressure.json",
     "core/sched/testdata/golden"
    ],
-   "why": "a DSpark drafter's sliding-window layer (Ergo-dspark, scaled) is built under vLLM's own choice of manager (oracle/run_scheduler.py layer_specs, as attention.py:731-745@3b3ffc97 picks it); core/kv/dflash.go replays the three goldens, which the plain SlidingWindowManager does not; dflash itself is refused"
+   "why": "a DSpark drafter's sliding-window layer (Ergo-dspark, scaled) and a non-causal DFlash2 drafter's (oracle/drafts/dflash2-beam, scaled, lookahead K+1) are built under vLLM's own choice of manager (oracle/run_scheduler.py layer_specs, as attention.py:731-745@3b3ffc97 picks it); core/kv/dflash.go replays the six goldens, which the plain SlidingWindowManager does not"
   },
   "kv_cache_manager:FullAttentionManager": {
    "status": "modelled",
@@ -1940,8 +1943,13 @@
    "why": "vLLM rewrites the name to mtp with a deprecation warning"
   },
   "speculative_method:dflash": {
-   "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2646"
+   "status": "modelled",
+   "evidence": [
+    "oracle/scenarios/spec-dflash.json",
+    "core/sched/testdata/golden/spec-dflash.json",
+    "oracle/scenarios/spec-dflash-draft-swa-chunked.json",
+    "oracle/scenarios-t3/t3-async-dflash.json"
+   ]
   },
   "speculative_method:dfly": {
    "status": "refused",

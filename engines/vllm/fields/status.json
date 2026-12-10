@@ -5530,6 +5530,7 @@
    "evidence": {
     "traces": [
      "core/vllm/adaptive_test.go",
+     "vllmengine/testdata/muse-gb200-nvl-tep8-dflash-adaptive.yaml",
      "vllmengine/testdata/muse-gb200-nvl-tep8-dspark-adaptive.yaml"
     ]
    },
@@ -5604,6 +5605,7 @@
    },
    "evidence": {
     "traces": [
+     "core/sched/testdata/golden/spec-dflash.json",
      "core/sched/testdata/golden/spec-dspark.json",
      "core/sched/testdata/golden/spec-eagle3.json",
      "core/sched/testdata/golden/spec-mtp1.json"
