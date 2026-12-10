@@ -83,7 +83,10 @@ runs:
     - name: the checked-out vLLM is the pinned commit
       shell: bash
       working-directory: engines/vllm
-      run: test "$(git -C vllm-source rev-parse HEAD)" = "${{ steps.pin.outputs.commit }}"
+      run: |
+        set -euo pipefail
+        test "$(git -C vllm-source rev-parse HEAD)" = "${{ steps.pin.outputs.commit }}"
+        test -z "$(git -C vllm-source status --porcelain)"
     # Cached by the same pattern, under the engine commit instead of the oracle commit. A
     # distinct key prefix (not "vllm-source-") keeps the two caches apart even on the (rare)
     # run where the oracle and engine commits are the same value: they cache different paths.
@@ -106,7 +109,10 @@ runs:
       if: inputs.engine-source == 'true'
       shell: bash
       working-directory: engines/vllm
-      run: test "$(git -C vllm-engine-source rev-parse HEAD)" = "${{ steps.pin.outputs.engine-commit }}"
+      run: |
+        set -euo pipefail
+        test "$(git -C vllm-engine-source rev-parse HEAD)" = "${{ steps.pin.outputs.engine-commit }}"
+        test -z "$(git -C vllm-engine-source status --porcelain)"
     # The packages are installed into a virtual environment, cached under the runner kind, the
     # exact Python and the hash of every file that defines the lock, as oracle-env-sglang does: a
     # changed lock, hash list or Python installs afresh, and a venv (which links to its Python by
