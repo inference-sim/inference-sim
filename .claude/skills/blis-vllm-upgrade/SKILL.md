@@ -50,7 +50,7 @@ The upgrade is done only when ALL of these are true. Never defer one to a follow
 
 ### 1. Move the pin (mechanical, one commit)
 
-- The vLLM entry in `stack.json`; `engines/vllm/oracle/requirements.lock`, then `engines/vllm/oracle/lock.sh`; the Upstream record in `engines/vllm/internal/upstream/upstream.go`.
+- The vLLM entry in `stack.json`, written with `go run ./internal/stack/cmd/stackgen` (it also writes `cmd/blismain/stack.json`); `engines/vllm/oracle/requirements.lock`, then `engines/vllm/oracle/lock.sh`; the Upstream record in `engines/vllm/internal/upstream/upstream.go`.
 - Copy the new kernel implementations table over `engines/vllm/kernel_impls.json` (CI checks it: "kernel_impls.json is current for the modelled release").
 - Version strings and provenance headers: `python3 -I tools/reversion/reversion.py <old> <new> --header <old commit> <new commit> --write <files>`.
 - Re-record the oracle goldens at the new commit with the runners (`BLIS_VLLM_ALLOW_GOLDEN_UPDATE=1`, see `engines/vllm/oracle/README.md`). Refresh their provenance from CI's environment with `.github/workflows/oracle-traces-vllm.yml` (`workflow_dispatch`). Check the oracle environment on CI:
