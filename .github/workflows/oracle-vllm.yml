@@ -124,6 +124,16 @@ jobs:
           find "$catalog" -name config.json.gz -exec gunzip {} +
           python3 -I oracle/goldengz.py cat core/lower/testdata/muse_fusions.json > "$RUNNER_TEMP/muse_fusions.json"
           BLIS_ORACLE_CATALOG="$catalog" python -I oracle/musefusion/oracle.py vllm-source check "$RUNNER_TEMP/muse_fusions.json"
+      # Beam's fused residual boundaries, deferred MoE finalize, KV insert, gate projection and logit
+      # softcap (core/lowering beam.go), from BeamDecoderLayer, BeamAttention and BeamForCausalLM run
+      # as written on this CPU with the device facts, the process group and the kernels replaced.
+      - name: the Beam fusion decisions are vLLM's own
+        run: |
+          catalog="$RUNNER_TEMP/catalog-models"
+          rm -rf "$catalog"; cp -R "$GITHUB_WORKSPACE/substrate/catalog/models" "$catalog"
+          find "$catalog" -name config.json.gz -exec gunzip {} +
+          python3 -I oracle/goldengz.py cat core/lowering/testdata/beam_fusions.json > "$RUNNER_TEMP/beam_fusions.json"
+          BLIS_ORACLE_CATALOG="$catalog" python -I oracle/beamfusion/oracle.py vllm-source check "$RUNNER_TEMP/beam_fusions.json"
       # Kimi-K3.1's packed block size (core/vllm PackedDSABlockSize): a model that packs every layer's
       # page into one block row sizes the row itself (Platform._align_hybrid_block_size), from vLLM's
       # own packed_dsa_block_size and indexer_cache_entry_bytes, taken out of their module by ast, from the
