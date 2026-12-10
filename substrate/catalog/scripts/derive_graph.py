@@ -538,9 +538,9 @@ MODELOPT_MODULES: dict[str, dict[str, Any]] = {
     # (make_layers, model.py:267-275); the attention builds self_attn.qkv_proj and
     # self_attn.output_gate_proj, or one self_attn.qkv_gate_proj of the same four shards when
     # num_key_value_heads >= tp (attention.py:72-102), and self_attn.o_proj (:103-110); a dense
-    # layer's MLP is mlp.gate_up_proj and mlp.down_proj (moe.py:267-281), a sparse layer's
+    # layer's MLP is mlp.gate_up_proj and mlp.down_proj (BeamMLP, moe.py:23-61), a sparse layer's
     # experts a FusedMoE at mlp.experts, and its router mlp.gate a GateLinear built with no quant
-    # config (moe.py:306-341), so it is not a node; the head is lm_head (model.py:391-396). The
+    # config (moe.py:75-86), so it is not a node; the head is lm_head (model.py:391-396). The
     # loader renames the checkpoint's self_attn.gate_proj to self_attn.output_gate_proj before
     # it stacks the other shards (orig_to_new_substr then orig_to_new_stacked, model.py:191-208;
     # WeightsMapper._map_name_with_shard, models/utils.py:118-139), which the order of `stacked`
@@ -1894,7 +1894,7 @@ MOE_FAMILIES: dict[str, dict[str, Any]] = {
     # quant config and no dtype override, so at the model dtype, and a gated-SiLU shared expert
     # (LagunaMLP) where shared_expert_intermediate_size is positive.
     "LagunaForCausalLM": {"router": "base", "shared": "gated"},
-    # BeamSparseMoeBlock (vllm/models/beam/nvidia/moe.py:295-341@3b3ffc97): a GateLinear with
+    # BeamSparseMoeBlock (vllm/models/beam/nvidia/moe.py:64-110@3b3ffc97): a GateLinear with
     # params_dtype and out_dtype float32 and no quant config, and no shared expert
     # (num_shared_experts 0, model.py:430).
     "BeamForCausalLM": {"router": "fp32", "shared": "gated"},
@@ -10017,7 +10017,7 @@ def handler_beam(cfg, raw, model):
         kernel that reads the output and the gate and writes the product (beam_output_gate,
         attention_ops.py:35-67); the row-parallel o_proj and its all-reduce.
       * two residual boundaries a layer, each one fused kernel (beam_norm_residual_norm,
-        layernorm.py:466-554): it reads the branch output and the bf16 residual, applies the
+        layernorm.py:73-191): it reads the branch output and the bf16 residual, applies the
         post norm and the depth-scaled residual add, and writes the new residual and the next
         sublayer's normed input. After attention that is post_attention_layernorm then
         pre_feedforward_layernorm; after the FFN, post_feedforward_layernorm then the NEXT
@@ -10025,12 +10025,12 @@ def handler_beam(cfg, raw, model):
         norm (next_norm = self.norm), so the head has no norm of its own. Layer 0's input norm
         runs once on the embedding (beam_rms_norm, model.py:158-162), stated with the embedding.
         Where the engine fuses the all-reduce into the boundary (BeamAllReduceWorkspace,
-        allreduce.py:326-358, 419-553) is lowering; the graph states the collective and the
+        allreduce.py:17-107, 110-244) is lowering; the graph states the collective and the
         boundary as two nodes.
       * the FFN: on the layers mlp_layer_types calls dense, a SwiGLU MLP of intermediate_size
-        whose fp32 SiLU-and-multiply is a kernel of its own (BeamMLP, moe.py:254-292;
-        beam_silu_mul, activation.py:12-30); on the sparse ones the MoE (BeamSparseMoeBlock,
-        moe.py:295-363): an fp32 GateLinear router of num_experts rows (MOE_FAMILIES), and the
+        whose fp32 SiLU-and-multiply is a kernel of its own (BeamMLP, moe.py:23-61;
+        beam_silu_mul, activation.py:10-28); on the sparse ones the MoE (BeamSparseMoeBlock,
+        moe.py:64-132): an fp32 GateLinear router of num_experts rows (MOE_FAMILIES), and the
         routed experts, num_experts at top num_experts_per_tok of moe_intermediate_size, scored
         by grouped sigmoid with an fp32 correction bias and scaled by routed_scaling_factor at
         the output (routing selection, no node, MOE_FAMILIES). No shared expert.
@@ -10088,7 +10088,7 @@ def handler_beam(cfg, raw, model):
     vocab = positive("vocab_size")
     if cfg.get("hidden_act", "silu") != "silu":
         raise DeriveError(f"{model}: hidden_act {cfg.get('hidden_act')!r}; BeamMLP refuses any "
-                          f"activation but silu (moe.py:282-285)")
+                          f"activation but silu (moe.py:51-54)")
     if cfg.get("tie_word_embeddings"):
         raise DeriveError(f"{model}: tie_word_embeddings is set, which BeamForCausalLM refuses "
                           f"(model.py:383-384)")

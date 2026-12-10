@@ -12079,7 +12079,7 @@ def test_beam_widths_follow_each_checkpoints_quantization(tmp_path):
     """BF16 throughout; the FP8 release quantizes every linear and the routed experts at the global
     width and leaves the head and the embedding bf16 by its ignore list; the NVFP4 release's ModelOpt
     list leaves everything but the routed experts of layers 3-51 bf16. The router is an fp32
-    GateLinear in all three (moe.py:306-313@3b3ffc97)."""
+    GateLinear in all three (moe.py:75-86@3b3ffc97)."""
     want = {"beam-1.0-501b-a23b": ("bf16", None, None),
             "beam-1.0-501b-a23b-fp8": ("fp8", "compressed-tensors", None),
             "beam-1.0-501b-a23b-nvfp4": ("bf16", "modelopt", "nvfp4")}
