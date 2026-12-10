@@ -4,6 +4,7 @@ package lowering
 
 import (
 	"encoding/json"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -14,6 +15,7 @@ import (
 	"github.com/inference-sim/inference-sim/engines/vllm/internal/testgz"
 	"github.com/inference-sim/inference-sim/engines/vllm/internal/upstream"
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine/plan"
+	"github.com/inference-sim/inference-sim/substrate/contracts/spec/deployment"
 )
 
 // beam_fusions.json is vLLM 3b3ffc97's own decisions for Beam, printed by oracle/beamfusion/oracle.py,
@@ -336,25 +338,31 @@ func TestBeamBoundaryLaunchChanges(t *testing.T) {
 	}
 }
 
-// The lowering of Beam on GB200: the softcap is in the sampling plan; the fused boundaries are not
-// resolved (the catalog states no multicast) and say so; a bfloat16 KV cache on the selected backend
-// drops each layer's cache-write launch, an fp8 one does not; at TP16 the gate projection launches
-// apart.
+// The lowering of Beam on GB200: the softcap is in the sampling plan; the fused boundaries apply, as
+// the oracle decides for a multicast GB200 TP group (TestBeamFusedBoundariesApplyOnGB200), and on a
+// chip whose catalog entry states no multicast fact (B200, sold on baseboards with and without
+// NVSwitches) they are not resolved and say so; a bfloat16 KV cache on the selected backend drops each
+// layer's cache-write launch, an fp8 one does not; at TP16 (no workspace) the gate projection
+// launches apart.
 func TestBeamLoweringOnGB200(t *testing.T) {
 	nvfp4 := where{"beam-1.0-501b-a23b-nvfp4", "gb200-nvl72", "tp: 4, pp: 1, dp: 1"}
 	l := lowered(t, nvfp4, vllmsettings.Settings{CacheDType: "fp8"})
 	if l.Plan.Sampling.ProcessorLaunches != 1 || l.Plan.Sampling.ProcessorBytesPerElement != 4 {
 		t.Errorf("sampling %+v, want the softcap's launch and 4 bytes an element", l.Plan.Sampling)
 	}
-	if v, ok := noted(l, "beam_allreduce_norm_fusion"); !ok || v != "not resolved" {
-		t.Errorf("beam_allreduce_norm_fusion noted %q (%v)", v, ok)
+	if v, ok := noted(l, "beam_allreduce_norm_fusion"); !ok || v != "fused below 4096 tokens" {
+		t.Errorf("beam_allreduce_norm_fusion noted %q (%v), want fused below 4096 tokens", v, ok)
 	}
-	if len(l.Plan.Launches) != 0 {
-		t.Errorf("fp8 KV, merged gate, no workspace: launches %+v, want none", l.Plan.Launches)
+	b200 := lowered(t, where{"beam-1.0-501b-a23b-nvfp4", "b200", "tp: 4, pp: 1, dp: 1"}, vllmsettings.Settings{CacheDType: "fp8"})
+	if v, ok := noted(b200, "beam_allreduce_norm_fusion"); !ok || v != "not resolved" {
+		t.Errorf("b200: beam_allreduce_norm_fusion noted %q (%v), want not resolved", v, ok)
 	}
-	bf16 := lowered(t, nvfp4, vllmsettings.Settings{CacheDType: "auto"})
+	if len(b200.Plan.Launches) != 0 {
+		t.Errorf("b200, fp8 KV, merged gate, no workspace: launches %+v, want none", b200.Plan.Launches)
+	}
+	bf16 := lowered(t, where{"beam-1.0-501b-a23b-nvfp4", "b200", "tp: 4, pp: 1, dp: 1"}, vllmsettings.Settings{CacheDType: "auto"})
 	if got := bf16.Plan.Launches; len(got) != 1 || got[0].PerLayer != -1 || got[0].FromTokens != 1 {
-		t.Errorf("bf16 KV: launches %+v, want -1 a layer at every step", got)
+		t.Errorf("b200, bf16 KV: launches %+v, want -1 a layer at every step", got)
 	}
 	wide := lowered(t, where{"beam-1.0-501b-a23b", "gb200-nvl72", "tp: 16, pp: 1, dp: 1"}, vllmsettings.Settings{CacheDType: "fp8"})
 	if got := wide.Plan.Launches; len(got) != 1 || got[0].PerLayer != 1 {
@@ -366,5 +374,90 @@ func TestBeamLoweringOnGB200(t *testing.T) {
 	plain := lowered(t, where{"qwen3-30b-a3b", "h200", "tp: 4, pp: 1, dp: 1"}, vllmsettings.Settings{})
 	if len(plain.Plan.Launches) != 0 || plain.Plan.Sampling != (plan.SamplingPlan{}) {
 		t.Errorf("a model that is not Beam: %+v %+v", plain.Plan.Launches, plain.Plan.Sampling)
+	}
+}
+
+// On GB200 NVL72, whose catalog entry states NVLink multicast (hardware NVLinkMulticast), the plan's
+// launch changes are the oracle's own decisions for that TP group: for each layout the recipe runs,
+// the oracle case at compute capability 10 with multicast, the layout's widths and the experts class
+// vLLM builds there gives each layer kind's boundary calls at each step size, and the plan states
+// their launch change over the stack (an fp8 KV cache and a merged gate projection add none of their
+// own).
+func TestBeamFusedBoundariesApplyOnGB200(t *testing.T) {
+	o := readBeamOracle(t)
+	chip, err := data.Chip("gb200-nvl72")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mc, known := beamMulticast(*chip); !mc || !known {
+		t.Fatalf("gb200-nvl72: multicast %v, known %v; the catalog states it true", mc, known)
+	}
+	for _, c := range []struct {
+		model    string
+		parallel string
+		pl       deployment.Parallelism
+		eng      vllmsettings.Settings
+	}{
+		{"beam-1.0-501b-a23b-nvfp4", "tp: 4, pp: 1, dp: 1", deployment.Parallelism{TP: 4, PP: 1, DP: 1}, vllmsettings.Settings{CacheDType: "fp8"}},
+		{"beam-1.0-501b-a23b-nvfp4", "tp: 4, pp: 1, dp: 1, enable_expert_parallel: true",
+			deployment.Parallelism{TP: 4, PP: 1, DP: 1, EnableExpertParallel: true}, vllmsettings.Settings{CacheDType: "fp8"}},
+		{"beam-1.0-501b-a23b-fp8", "tp: 8, pp: 1, dp: 1", deployment.Parallelism{TP: 8, PP: 1, DP: 1},
+			vllmsettings.Settings{CacheDType: "fp8", MoEBackend: "triton"}},
+	} {
+		t.Run(c.model+" "+c.parallel, func(t *testing.T) {
+			g, err := data.Model(c.model)
+			if err != nil {
+				t.Fatal(err)
+			}
+			l := lowered(t, where{c.model, "gb200-nvl72", c.parallel}, c.eng)
+			experts := beamExpertsClass(g, 10, c.pl, c.eng)
+			want := experts // the oracle names the two TRT-LLM NVFP4 classes, and every other class "other"
+			if want != beamTRTLLMNVFP4Modular && want != beamTRTLLMNVFP4Monolithic {
+				want = "other"
+			}
+			layers, moe, err := beamLayerKinds(g)
+			if err != nil {
+				t.Fatal(err)
+			}
+			found := false
+			for _, oc := range o.Cases {
+				in := oc.Case
+				if in.Cap != 10 || in.TP != c.pl.TP || in.DP != 1 || in.PCP != 1 || in.EP != c.pl.EnableExpertParallel ||
+					!in.Multicast || in.Experts != want || in.DType != "bfloat16" || in.Hidden != g.Global.HiddenSize ||
+					in.MaxTokens != 8192 {
+					continue
+				}
+				found = true
+				if !oc.Workspace {
+					t.Fatalf("the oracle builds no workspace for %+v", in)
+				}
+				for n, k := range oc.Kinds["dense"].Steps {
+					tokens, _ := strconv.Atoi(n)
+					mk := oc.Kinds["moe"].Steps[n]
+					change := func(attn, mlp []string, fin *string) int {
+						d := beamBoundaryChange(attn) + beamBoundaryChange(mlp)
+						if fin != nil && *fin == "boundary" {
+							d--
+						}
+						return d
+					}
+					total := (layers-moe)*change(k.Attn, k.MLP, k.Finalize) + moe*change(mk.Attn, mk.MLP, mk.Finalize)
+					per := int(math.Round(float64(total) / float64(layers)))
+					got := 0
+					for _, lc := range l.Plan.Launches {
+						if tokens >= int(lc.FromTokens) && tokens <= int(lc.ToTokens) {
+							got = lc.PerLayer
+						}
+					}
+					if got != per {
+						t.Errorf("%d tokens: the plan changes %d launches a layer, the oracle's calls %d (%d over %d layers)",
+							tokens, got, per, total, layers)
+					}
+				}
+			}
+			if !found {
+				t.Fatalf("the oracle has no case for gb200 at %s with experts %q", c.parallel, want)
+			}
+		})
 	}
 }

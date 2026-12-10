@@ -38,6 +38,14 @@ func (c *Chip) Validate() *validate.Problems {
 			p.Field("ComputeCapability", "%q must be major.minor, such as 9.0 or 10.3", c.ComputeCapability)
 		}
 	}
+	// NVLink multicast (NVLink SHARP) needs a third-generation NVSwitch and a Hopper or later GPU, so a
+	// part that states it must state a compute capability of 9.0 or above.
+	if c.NVLinkMulticast != nil && *c.NVLinkMulticast {
+		if major, ok := c.CapabilityMajor(); !ok || major < 9 {
+			p.Field("NVLinkMulticast", "true needs a compute capability of 9.0 or above (NVLink SHARP is Hopper "+
+				"and later), got %q", c.ComputeCapability)
+		}
+	}
 	// Every numeric field must be finite before its magnitude check runs, so a NaN or
 	// Inf is caught rather than slipping past a comparison that is false either way. Each
 	// FiniteField reports whether the field is finite; the magnitude and relational

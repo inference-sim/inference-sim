@@ -23,6 +23,7 @@ import (
 
 	"github.com/inference-sim/inference-sim/engines/vllm/core/vllmsettings"
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine/plan"
+	"github.com/inference-sim/inference-sim/substrate/contracts/spec/hardware"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/model"
 	"github.com/inference-sim/inference-sim/substrate/contracts/units"
 )
@@ -282,10 +283,15 @@ func beamSampling(g *model.Graph, sp plan.SamplingPlan) plan.SamplingPlan {
 	return sp
 }
 
-// beamMulticast is whether the catalog states that the chip's GPUs share NVLink multicast memory, and
-// whether it states it at all. No catalog chip states it: the hardware schema has no such fact
-// (substrate/contracts/spec/hardware Chip), so it is never known.
-func beamMulticast(chipName string) (multicast, known bool) { return false, false }
+// beamMulticast is whether the catalog states that the chip's GPUs share NVLink multicast memory
+// (hardware.Chip.NVLinkMulticast, the CU_DEVICE_ATTRIBUTE_MULTICAST_SUPPORTED that FlashInfer's
+// is_multicast_supported returns, allreduce.py:45-46), and whether it states it at all.
+func beamMulticast(chip hardware.Chip) (multicast, known bool) {
+	if chip.NVLinkMulticast == nil {
+		return false, false
+	}
+	return *chip.NVLinkMulticast, true
+}
 
 // beamLayerKinds counts the target stack's decoder layers and, of them, the MoE ones.
 func beamLayerKinds(g *model.Graph) (layers, moe int, err error) {
@@ -334,7 +340,7 @@ func beamLowering(g *model.Graph, c *lowerContext, eng vllmsettings.Settings, ba
 			}
 		}
 	}
-	multicast, known := beamMulticast(c.chip.Name)
+	multicast, known := beamMulticast(c.chip)
 	l.Multicast = multicast
 	if !known {
 		if l.Multicast = true; beamWorkspaceFor(l).Built {

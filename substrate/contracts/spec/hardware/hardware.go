@@ -145,6 +145,17 @@ type Chip struct {
 	// IntraRackBwGBps applies between nodes inside one rack, where that differs
 	// from the inter-rack fabric. Zero means no such tier exists on this part.
 	IntraRackBwGBps float64 `yaml:"IntraRackBwGBps,omitempty"`
+
+	// NVLinkMulticast is whether the part's GPUs share NVLink multicast memory across their NVLink
+	// domain: the CUDA device attribute CU_DEVICE_ATTRIBUTE_MULTICAST_SUPPORTED, which an engine's
+	// multicast all-reduce kernels probe (FlashInfer's is_multicast_supported) and which NCCL's NVLink
+	// SHARP transport reads. It is a packaging fact rather than a die fact: NVLink SHARP is available in
+	// third-generation NVSwitch systems with Hopper and later GPUs, so the same die has it behind an
+	// NVSwitch and not where its GPUs are wired to each other directly. A part states it, citing the
+	// source, where its catalog entry fixes the packaging (an NVL72 rack's NVLink switch trays, a PCIe
+	// card with no NVLink switch); nil means not stated (a part sold on baseboards with and without
+	// NVSwitches), and a consumer that needs it treats it as unknown.
+	NVLinkMulticast *bool `yaml:"NVLinkMulticast,omitempty"`
 }
 
 // The host CPU architectures a chip may state (Chip.HostCPU).
