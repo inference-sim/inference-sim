@@ -897,6 +897,10 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 		}
 		note("max_num_batched_tokens", strconv.Itoa(defaultBatched), why)
 	}
+	// Beam's own kernels (beam.go), once the batch limits and attention backends are settled.
+	if err := beamLowering(g, &c, eng, backends, p.MoE.Routing, p, note); err != nil {
+		return nil, err
+	}
 	return out, nil
 }
 
