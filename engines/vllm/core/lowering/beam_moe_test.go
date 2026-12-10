@@ -154,3 +154,32 @@ func TestPerChannelFP8ExpertsAreNotBlockFP8(t *testing.T) {
 	}
 }
 
+// D3: Beam's MegaMoE recipe (--moe-backend flashinfer_moe_ep_cutedsl, --data-parallel-size 4
+// --enable-expert-parallel on one GB200 tray) binds all2all_backend to passthrough
+// (vllm/config/kernel.py:223-257@3b3ffc97) and runs FlashInferMoeEpExperts, modular (oracle/beammoe).
+// The plan names the megakernel as the dispatch, so its dispatch and combine are priced as a routed
+// all-to-all over the expert group, selection is a launch of its own, and the Result says the
+// megakernel is priced as its parts. Over the tensor group alone (TEP4) nothing is dispatched, as
+// for any backend there.
+func TestBeamMegaMoEDispatchIsTheMegakernels(t *testing.T) {
+	s := vllmsettings.Settings{MoEBackend: "flashinfer_moe_ep_cutedsl"}
+	dep := lowered(t, where{"beam-1.0-501b-a23b-nvfp4", "gb200-nvl72", "tp: 1, pp: 1, dp: 4, enable_expert_parallel: true"}, s)
+	if dep.Plan.MoE.Dispatch != (plan.KernelImpl{Library: "flashinfer_moe_ep_cutedsl"}) ||
+		!dep.Plan.Collectives.MoEDispatches || !dep.Plan.Collectives.MoERoutedAll2All {
+		t.Errorf("DEP4: dispatch %+v, dispatches %t, routed %t; want the megakernel's routed all-to-all",
+			dep.Plan.MoE.Dispatch, dep.Plan.Collectives.MoEDispatches, dep.Plan.Collectives.MoERoutedAll2All)
+	}
+	if dep.Plan.MoE.Routing != plan.RoutingSeparate {
+		t.Errorf("DEP4: routing %q, want separate (FlashInferMoeEpExperts is modular)", dep.Plan.MoE.Routing)
+	}
+	if v, ok := noted(dep, "mega_moe"); !ok || v != "priced as its parts" {
+		t.Errorf("DEP4: mega_moe note %q (%t)", v, ok)
+	}
+	tep := lowered(t, where{"beam-1.0-501b-a23b-nvfp4", "gb200-nvl72", "tp: 4, pp: 1, dp: 1, enable_expert_parallel: true"}, s)
+	if tep.Plan.Collectives.MoEDispatches || tep.Plan.Collectives.MoERoutedAll2All {
+		t.Errorf("TEP4: dispatches %t, routed %t; want no dispatch", tep.Plan.Collectives.MoEDispatches, tep.Plan.Collectives.MoERoutedAll2All)
+	}
+	if _, ok := noted(tep, "mega_moe"); ok {
+		t.Errorf("TEP4: a mega_moe note where nothing is dispatched")
+	}
+}

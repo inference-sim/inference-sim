@@ -672,6 +672,16 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 		p.MoE.RedundantExperts = e.NumRedundantExperts
 	}
 	p.MoE.Dispatch = dispatchKernel(backend)
+	if backend == "passthrough" {
+		p.MoE.Dispatch = megaMoEDispatch(eng.MoEBackend)
+		if p.MoE.Dispatch != (plan.KernelImpl{}) && pl.EnableExpertParallel && lay.moeDispatches() && stackRoutedExperts(g) > 0 {
+			note("mega_moe", "priced as its parts",
+				"moe_backend "+p.MoE.Dispatch.Library+" runs dispatch, the routed experts and combine as one FlashInfer "+
+					"MoE-EP kernel (vllm/model_executor/layers/fused_moe/flashinfer_moe_ep.py:409-631@3b3ffc97), which no "+
+					"coefficient measures: the routed experts are priced by their weight format's grouped GEMM and the "+
+					"dispatch and combine as a routed all-to-all over the expert group, with no overlap credit")
+		}
+	}
 	// The MoE's dispatch is the engine's to state (X3, SUB-6): the width of the group it spans,
 	// whether it runs, and whether it moves the routed bytes point to point. With expert
 	// parallelism off, a data-parallel MoE always falls back to the all-gather and
@@ -693,8 +703,9 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 			"bind_passthrough_all2all_backend, vllm/config/kernel.py:223-257@3b3ffc97; " +
 			"vllm/distributed/device_communicators/cuda_communicator.py:213-306@3b3ffc97)"
 		if backend == "passthrough" {
-			why += "; the MoE kernel dispatches and combines the tokens itself, so that communication is inside the " +
-				"kernel's price and is not priced as a separate collective"
+			why += "; the MoE kernel dispatches and combines the tokens itself, and where the layout dispatches " +
+				"that communication is priced as the routed all-to-all its megakernel runs (megaMoEDispatch), " +
+				"not as a framework collective"
 		}
 		if (eng.All2AllBackend == "" || eng.All2AllBackend == "auto") && backend != "passthrough" {
 			why = "the backend vLLM's all2all_backend \"auto\" runs here: flashinfer_nvlink_one_sided with expert " +
@@ -1337,6 +1348,27 @@ func dispatchKernel(backend string) plan.KernelImpl {
 		return plan.DispatchDeepEPV2
 	}
 	return plan.KernelImpl{Library: backend}
+}
+
+// megaMoEDispatch is the dispatch a self-communicating MoE backend runs when vLLM binds the all2all
+// backend to passthrough (bind_passthrough_all2all_backend, vllm/config/kernel.py:223-257@3b3ffc97):
+// FlashInfer's MoE-EP megakernels, flashinfer_moe_ep_cutedsl and flashinfer_moe_ep_mega_deep_gemm
+// (FLASHINFER_MOE_EP_BACKENDS), each one kernel that sends every token's hidden state to the ranks
+// holding its top-k experts and returns their outputs over the expert-parallel group
+// (FlashInferMoeEp, vllm/model_executor/layers/fused_moe/flashinfer_moe_ep.py:409-447,
+// 610-631@3b3ffc97: its FleetParams take the experts, the tokens a rank holds and the hidden size,
+// and its call takes the top-k ids and weights). passthrough runs no framework all-to-all, so the plan
+// names the megakernel as the dispatch: where the layout dispatches (moeDispatches) the cost model
+// prices it as a routed all-to-all over top-k bytes, as it prices a dispatch kernel the registry
+// measures nothing for (generic routed all-to-all, recorded), rather than as the gather-and-scatter
+// pair a plan with no dispatch kernel gets. No overlap of the communication with the GEMMs is
+// credited.
+func megaMoEDispatch(moeBackend string) plan.KernelImpl {
+	switch b := strings.ReplaceAll(strings.ToLower(moeBackend), "-", "_"); b {
+	case "flashinfer_moe_ep_cutedsl", "flashinfer_moe_ep_mega_deep_gemm":
+		return plan.KernelImpl{Library: b}
+	}
+	return plan.KernelImpl{}
 }
 
 // refuseV4PCP refuses prefill-context parallelism where vLLM 3b3ffc97 refuses it on DeepSeek V4 and

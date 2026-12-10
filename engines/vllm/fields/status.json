@@ -4270,7 +4270,7 @@
      "mode": {
       "moe_backend": null
      },
-     "evidence": "the registry prices a routed expert group by weight format on the ramp fitted for it (inference-sim/inference-sim#2394, inference-sim/blis-substrate#285), and records that the stated backend is not the one it measured",
+     "evidence": "the registry prices a routed expert group by weight format on the ramp fitted for it (inference-sim/inference-sim#2394, inference-sim/blis-substrate#285), and records that the stated backend is not the one it measured. On a compute-capability-10 part the engine resolves the expert selection of a stated Triton backend as vLLM runs it, modular, a launch of its own (lowering routingMode; for Beam the MoE-backend oracle, oracle/beammoe/beammoe.json, records TritonExperts), and prices the dispatch and combine of flashinfer_moe_ep_cutedsl, which vLLM binds to all2all_backend passthrough (vllm/config/kernel.py:223-257@3b3ffc97), as the routed all-to-all its FlashInfer MoE-EP megakernel runs over the expert group (lowering megaMoEDispatch; kerneltests TestBeamMegaMoEPricesARoutedDispatch), its experts being modular (oracle/beammoe: FlashInferMoeEpExperts). The Triton clause holds for BF16 and FP8 experts: for MXFP4 experts vLLM's Triton backend is OpenAI's monolithic Triton kernel, whose selection the engine does not resolve, and vLLM refuses Triton for NVFP4 experts (oracle/beammoe); the clause grammar cannot test the weight scheme (inference-sim/inference-sim#2525)",
      "differs": "a stated backend (FlashInfer TRT-LLM, CUTLASS or CuteDSL, DeepGEMM mega-MoE, Marlin, or Triton) runs its own kernel with its own ramp; the experts are priced as the engine resolves the field when it is unset, so the step carries that backend's difference. On an SM90 part with block-FP8 experts the engine prices a stated Triton or FlashInfer CUTLASS backend from its own lane (the plan states the kernel, lowering expertsKernel); the point is still carried as this substitution because the unset field resolves Triton at expert-parallel width 1 and FlashInfer CUTLASS above it, so a stated backend that is not that one is priced from the other's lane. A stated marlin on an SM90 part with MXFP4 experts is the kernel the engine already prices: a part with no four-bit peak prices MXFP4 grouped routed experts as vLLM's Marlin W4A16 grouped GEMM on the registry's w4a16_mxfp4_grouped ramp (blis-substrate kernel formatFit; registry fit_marlin_grouped_ramp.py), while the unset field resolves Triton for gpt-oss on SM90 (oracle/mxfp4.py _get_priority_backends_for_gpt_oss, TRITON before MARLIN, vllm/model_executor/layers/fused_moe/oracle/mxfp4.py:471, 478@3b3ffc97). The SM90 clause is valid for block-FP8 experts (Triton, FlashInfer CUTLASS) and for MXFP4 experts (Marlin) only; the clause grammar cannot test the weight scheme (inference-sim/inference-sim#2525)), and the corpus has no other SM90 recipe that states any of these backends",
      "when": [
       {
@@ -4280,7 +4280,9 @@
         "deep_gemm_mega_moe",
         "deep_gemm_amxf4_mega_moe",
         "marlin",
-        "flashinfer_cutedsl"
+        "flashinfer_cutedsl",
+        "flashinfer_moe_ep_cutedsl",
+        "triton"
        ],
        "compute_capability": {
         "gte": "10.0",
