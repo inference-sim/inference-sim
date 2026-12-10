@@ -3,12 +3,12 @@ package lowering
 import (
 	"encoding/json"
 	"fmt"
-	"os"
 	"regexp"
 	"strings"
 	"testing"
 
 	"github.com/inference-sim/inference-sim/engines/vllm/core/vllmsettings"
+	"github.com/inference-sim/inference-sim/engines/vllm/internal/testgz"
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine/plan"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/deployment"
 )
@@ -30,7 +30,7 @@ type beamMoEOracleCase struct {
 
 func readBeamMoEOracle(t *testing.T) []beamMoEOracleCase {
 	t.Helper()
-	raw, err := os.ReadFile("../../oracle/beammoe/beammoe.json")
+	raw, err := testgz.ReadFile("../../oracle/beammoe/beammoe.json")
 	if err != nil {
 		t.Fatal(err)
 	}
