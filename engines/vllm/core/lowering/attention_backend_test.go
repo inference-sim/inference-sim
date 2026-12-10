@@ -398,9 +398,9 @@ func TestMeasuredAttentionBackendsAreVLLMs(t *testing.T) {
 // (selector.py:148-157@3b3ffc97); on SM100 its automatic choice for a non-causal layer is FLASH_ATTN
 // (cuda.py:154-166@3b3ffc97), so a stated FLASH_ATTN is priced as it runs and nothing is priced as
 // another backend. Stated FLASHINFER, vLLM accepts the layer but captures no full graph of a
-// non-causal FlashInfer draft on SM100 and drafts eagerly (flashinfer.py:1459-1492@3b3ffc97), which
-// the cost model does not price, so it is refused; FLASH_ATTN on the same drafter is the closest
-// deployment that runs.
+// non-causal FlashInfer draft off the XQA parts, SM100 among them, and drafts eagerly
+// (flashinfer.py:1459-1492@3b3ffc97), which the cost model does not price, so it is refused;
+// FLASH_ATTN on the same drafter is the closest deployment that runs.
 // Beam-1.0's DFlash2 drafter (is_causal false, every layer sliding-window) is looked up the same way.
 func TestADFlashDrafterIsLookedUpNonCausal(t *testing.T) {
 	for _, pair := range []struct{ target, draft, parallel string }{
@@ -456,6 +456,104 @@ func testDFlashDrafterNonCausal(t *testing.T, targetName, draftName, parallel st
 		}
 		if got := l.Plan.Drafts.BlockQueries; got != 8 {
 			t.Errorf("%s: the plan states %d block queries, want K + 1 = 8 (DFlash's fill-in block)", c.name, got)
+		}
+	}
+}
+
+// A stated FLASHINFER for a non-causal drafter is refused exactly where vLLM's FlashInfer offers the
+// drafter's layers only single-token decode graphs, so the draft runs eagerly
+// (FlashInferMetadataBuilder.get_cudagraph_support, flashinfer.py:1448-1492@3b3ffc97): below SM90
+// (fa2 native decode: a100, l40s), off the XQA parts (b200), and on an XQA part with
+// use_trtllm_attention false. Each refusal's closest deployment runs (SIM-9): FLASH_ATTN on the same
+// part, and FLASHINFER on SM90 and SM12x with use_trtllm_attention unset, where XQA graphs the
+// non-causal block as a uniform batch (:1489-1490).
+func TestANonCausalFlashInferDrafterIsRefusedWhereVLLMDraftsEagerly(t *testing.T) {
+	target, err := data.Model("beam-1.0-501b-a23b-fp8")
+	if err != nil {
+		t.Fatal(err)
+	}
+	draft, err := data.Model("beam-1.0-501b-a23b-dflash2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	off := false
+	for _, c := range []struct {
+		chip, backend string
+		trtllm        *bool
+		refusal       string
+	}{
+		{"a100-80", "FLASHINFER", nil, "below SM90 FlashInfer decodes with fa2"},
+		{"a100-80", "FLASH_ATTN", nil, ""},
+		{"l40s", "FLASHINFER", nil, "below SM90 FlashInfer decodes with fa2"},
+		{"l40s", "FLASH_ATTN", nil, ""},
+		{"b200", "FLASHINFER", nil, "off the XQA parts"},
+		{"b200", "FLASH_ATTN", nil, ""},
+		{"h200", "FLASHINFER", &off, "attention_config.use_trtllm_attention is false"},
+		{"h200", "FLASHINFER", nil, ""},
+		{"h100", "FLASHINFER", &off, "attention_config.use_trtllm_attention is false"},
+		{"h100", "FLASHINFER", nil, ""},
+		{"rtx6000pro-server", "FLASHINFER", &off, "attention_config.use_trtllm_attention is false"},
+		{"rtx6000pro-server", "FLASHINFER", nil, ""},
+	} {
+		name := c.chip + " " + c.backend
+		if c.trtllm != nil {
+			name += fmt.Sprintf(", use_trtllm_attention %t", *c.trtllm)
+		}
+		s := vllmsettings.Settings{BlockSize: 64, UseTRTLLMAttention: c.trtllm, Speculative: &vllmsettings.Speculative{
+			Method: "dflash", NumSpecTokens: 7, DraftModel: draft.Name, AttentionBackend: c.backend}}
+		l, err := tryLowerEngine(t, where{target.Name, c.chip, "tp: 8, pp: 1, dp: 1"}, "block_size: 64", s, target, draft)
+		if c.refusal != "" {
+			if err == nil || !strings.Contains(err.Error(), "captures in no full CUDA graph ("+c.refusal) {
+				t.Errorf("%s: %v, want the eager-draft refusal for %q", name, err, c.refusal)
+			}
+			continue
+		}
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		if v, _ := noted(l, "attention_backend"); !strings.Contains(v, "drafter dflash_layer: "+c.backend) {
+			t.Errorf("%s: attention_backend noted %q, want the drafter's layers on %s", name, v, c.backend)
+		}
+	}
+}
+
+// flashInferNonCausalSingleTokenOnly is get_cudagraph_support's use_non_causal branch
+// (flashinfer.py:1448-1492@3b3ffc97), including the conditions no catalog drafter reaches: decode
+// context parallelism, an NVFP4 cache on SM90 (not on SM12x), and a head dimension XQA lacks.
+func TestFlashInferNonCausalSingleTokenOnlyFollowsGetCudagraphSupport(t *testing.T) {
+	on, off := true, false
+	for _, c := range []struct {
+		major, minor, headDim int
+		cache                 string
+		dcp                   int
+		trtllm                *bool
+		want                  string
+	}{
+		{9, 0, 128, "auto", 1, nil, ""},
+		{9, 0, 128, "fp8", 1, &on, ""},
+		{12, 0, 128, "nvfp4", 1, nil, ""},
+		{12, 1, 256, "auto", 1, nil, ""},
+		{9, 0, 128, "auto", 2, nil, "decode context parallelism 2"},
+		{8, 0, 128, "auto", 1, nil, "below SM90"},
+		{8, 9, 128, "auto", 1, &on, "below SM90"},
+		{10, 0, 128, "auto", 1, nil, "off the XQA parts"},
+		{10, 3, 128, "auto", 1, &on, "off the XQA parts"},
+		{11, 0, 128, "auto", 1, nil, "off the XQA parts"},
+		{9, 0, 128, "auto", 1, &off, "use_trtllm_attention is false"},
+		{9, 0, 128, "nvfp4", 1, nil, "NVFP4 KV cache on SM90"},
+		{9, 0, 8, "auto", 1, nil, "head dimension 8"},
+		{9, 0, 272, "auto", 1, nil, "head dimension 272"},
+		{12, 0, 72, "auto", 1, nil, "head dimension 72"},
+	} {
+		got := flashInferNonCausalSingleTokenOnly(c.major, c.minor, c.headDim, c.cache, c.dcp, c.trtllm)
+		if (c.want == "") != (got == "") || !strings.Contains(got, c.want) {
+			stated := "unset"
+			if c.trtllm != nil {
+				stated = fmt.Sprint(*c.trtllm)
+			}
+			t.Errorf("SM%d.%d head %d cache %s dcp %d use_trtllm_attention %s: %q, want %q",
+				c.major, c.minor, c.headDim, c.cache, c.dcp, stated, got, c.want)
 		}
 	}
 }

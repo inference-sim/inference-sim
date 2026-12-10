@@ -526,17 +526,18 @@ func resolveAttentionBackends(in Input, eng vllmsettings.Settings, g *model.Grap
 					// vLLM's own refusal (platforms/cuda.py:478-488@3b3ffc97).
 					return nil, errors.New(a.Refusal)
 				}
-				if q.NonCausal && a.Selected == backendFlashInfer && major == 10 {
-					// FlashInfer gives a non-causal layer off the XQA parts (SM90, SM12x) only
-					// single-token decode graphs (FlashInferMetadataBuilder.get_cudagraph_support,
-					// vllm/v1/attention/backends/flashinfer.py:1459-1492@3b3ffc97), so the drafter's
-					// manager captures no graph and its draft runs eagerly (DFlashSpeculator.
-					// init_cudagraph_manager, vllm/v1/worker/gpu/spec_decode/dflash/speculator.py:157-193@3b3ffc97),
-					// while the cost model charges a parallel-block drafter graph replays.
-					return nil, fmt.Errorf("%s %s for %s %s layers: the drafter's layers are non-causal, which "+
-						"FlashInfer on compute capability %s captures in no full CUDA graph, so vLLM runs the draft eagerly "+
-						"(flashinfer.py:1459-1492, dflash/speculator.py:157-193@3b3ffc97), which is not modelled (%s)",
-						gr.field, gr.backend, who, lk.ID, cap, attentionBackendIssue)
+				if q.NonCausal && a.Selected == backendFlashInfer {
+					if why := flashInferNonCausalSingleTokenOnly(major, minor, n.HeadDim, layerKV, c.pool.Parallel.DCP,
+						eng.UseTRTLLMAttention); why != "" {
+						// The drafter's manager then captures no graph and its draft runs eagerly
+						// (DFlashSpeculator.init_cudagraph_manager, vllm/v1/worker/gpu/spec_decode/dflash/
+						// speculator.py:157-193@3b3ffc97), while the cost model charges a parallel-block
+						// drafter graph replays.
+						return nil, fmt.Errorf("%s %s for %s %s layers: the drafter's layers are non-causal, which "+
+							"FlashInfer on compute capability %s captures in no full CUDA graph (%s), so vLLM runs the draft eagerly "+
+							"(FlashInferMetadataBuilder.get_cudagraph_support, flashinfer.py:1455-1492; dflash/speculator.py:157-193@3b3ffc97), "+
+							"which is not modelled (%s)", gr.field, gr.backend, who, lk.ID, cap, why, attentionBackendIssue)
+					}
 				}
 				k := attnLayerKind{Drafter: gr.drafter, Kind: lk.ID, Stated: gr.backend, Runs: a.Selected}
 				q.Model = ""
@@ -587,6 +588,38 @@ func resolveAttentionBackends(in Input, eng vllmsettings.Settings, g *model.Grap
 				"these layers carry that backend's speed, not the stated one's ("+attentionBackendIssue+")")
 	}
 	return sel, nil
+}
+
+// flashInferNonCausalSingleTokenOnly is why FlashInfer offers a non-causal layer only single-token decode
+// graphs (AttentionCGSupport.UNIFORM_SINGLE_TOKEN_DECODE), or "" when it offers UNIFORM_BATCH:
+// FlashInferMetadataBuilder.get_cudagraph_support (vllm/v1/attention/backends/flashinfer.py:1448-1492@3b3ffc97)
+// ported for use_non_causal. Decode context parallelism above 1 gives single-token graphs (:1456-1457);
+// below SM90 the native decode is fa2, which graphs no non-causal query (_use_fa2_native_decode,
+// :167-169; :1460-1464); and a non-causal layer is graphed as a uniform batch only on the XQA parts,
+// compute capability 9.0 or the 12.x family (is_xqa_arch, :1466-1468, 1489), and there only when
+// trtllm attention is not forced off (force_use_trtllm_attention, vllm/utils/flashinfer.py:910-920)
+// and is supported for decode (supports_trtllm_attention, :885-907: true on the XQA parts, with
+// NVIDIA's artifactory reachable and no VLLM_BATCH_INVARIANT, which the engine block does not accept),
+// unless the cache is NVFP4 on 9.0 or XQA lacks the head dimension (16 to 256, a multiple of 16,
+// _is_xqa_head_dim_supported, flashinfer.py:946-947; :1474-1487). headDim is the layer's KV head
+// size and cache its cache dtype.
+func flashInferNonCausalSingleTokenOnly(major, minor, headDim int, cache string, dcp int, useTRTLLM *bool) string {
+	sm90 := major == 9 && minor == 0
+	switch {
+	case dcp > 1:
+		return fmt.Sprintf("decode context parallelism %d", dcp)
+	case major < 9:
+		return "below SM90 FlashInfer decodes with fa2"
+	case !sm90 && major != 12:
+		return "off the XQA parts, compute capability 9.0 and 12.x"
+	case useTRTLLM != nil && !*useTRTLLM:
+		return "attention_config.use_trtllm_attention is false"
+	case sm90 && strings.HasPrefix(cache, "nvfp4"):
+		return "an NVFP4 KV cache on SM90"
+	case headDim < 16 || headDim > 256 || headDim%16 != 0:
+		return fmt.Sprintf("XQA lacks head dimension %d", headDim)
+	}
+	return ""
 }
 
 // attnQueryFor is the query one attention node makes on a pool of tensor-parallel width tp: each rank
