@@ -1035,7 +1035,7 @@ func TestAutoReview_MovedHeadDefersTheReview(t *testing.T) {
 	result := map[string]any{"summary": "Checked `h1`.", "findings": []any{map[string]any{"id": 1, "status": "open",
 		"severity": "high", "title": "t", "path": "a.go", "line": 3, "body": "why"},
 		map[string]any{"id": 2, "status": "open", "severity": "high", "title": "u", "path": "a.go", "line": 4,
-			"body": "theirs", "ref": "c9"}}}
+			"body": "theirs", "ref": "c9", "waits_on": map[string]any{"prs": []int{5}, "paths": []string{}}}}}
 	st0 := activeState("h0")
 	st0["rounds"] = 2
 	st0["deferred"] = map[string]any{"reviewed": "hx", "by": "h0", "summary": "old", "findings": []any{}}
@@ -1069,7 +1069,7 @@ func TestAutoReview_MovedHeadDefersTheReview(t *testing.T) {
 			fs, _ := d["findings"].([]any)
 			if d == nil || d["reviewed"] != "h1" || d["by"] != "h2" || d["summary"] != "Checked `h1`." || len(fs) != 2 ||
 				fs[0].(map[string]any)["title"] != "t" || fs[0].(map[string]any)["body"] != "why" ||
-				fs[1].(map[string]any)["ref"] != "c9" {
+				fs[1].(map[string]any)["ref"] != "c9" || fmt.Sprint(fs[1].(map[string]any)["waits_on"]) != "map[paths:[] prs:[5]]" {
 				t.Errorf("deferred %v, want the round's findings (another reviewer's point keeping its ref) and summary, read at h1, moved to h2", d)
 			}
 			if st["handled_up_to"] != "2026-01-01T00:00:00Z" {
