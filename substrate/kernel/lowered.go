@@ -89,6 +89,7 @@ func (k *Kernel) adoptLowered(l plan.Lowered) error {
 	k.layout.SequenceParallelMoE = c.SequenceParallelMoE
 	k.layout.ModelSequenceParallel = c.SequenceParallelModel
 	k.layout.MoEDispatch, k.layout.MoERoutedAll2All = c.MoEDispatches, c.MoERoutedAll2All
+	k.layout.MoEDispatchInKernel = c.MoEDispatchInKernel
 	k.layout.CustomAllReduce = l.Reported.SMAllReduce
 	k.allReduce = c.AllReduce
 	if k.allReduce == plan.AllReduceUnstated {

@@ -23,7 +23,9 @@ BOT names: a visible summary plus a hidden marker holding this JSON:
                    "ref" (the other reviewer's comment it records, or null)}],
      "handled_up_to": iso-time, "approve_blocked": {"head", "reason"}|null,
      "refused": str, "last_error": str, "run": url, "rounds": int, "paused": bool,
-     "superseded": {"reviewed", "by"}|null, "base": the PR's base branch,
+     "superseded": {"reviewed", "by", "posted"}|null: the last review read `reviewed` while the PR
+                   moved to `by`; `posted` when that review was posted anyway,
+     "base": the PR's base branch,
      "stopped_by": login of the `/auto-review stop` that stopped it, or "",
      "waits_seen": [wait_key], "seen": {"base", "text"} the base and text_key the last posted
      round reviewed,
@@ -32,7 +34,11 @@ BOT names: a visible summary plus a hidden marker holding this JSON:
               [{"area", "files"}] of those},
      "unsaid": [{"id", "title", "severity", "body"}] non-blocking findings a part of a large PR
                found and held back until its last part posts,
-     "ci_absent_head": the head reviewed while no CI run existed for it, or null}
+     "ci_absent_head": the head reviewed while no CI run existed for it, or null,
+     "check_first_said": whether a posted review has carried CHECK_FIRST,
+     "posted_head": the commit the last posted review is of, or null,
+     "last_note": the approval line that review ended with,
+     "findings_said_head": the head whose review carried the closing findings list, or null}
 """
 
 from __future__ import annotations
@@ -98,7 +104,8 @@ MAX_TITLE = 120
 MAX_BODY = 6000
 MAX_SUMMARY = 20000
 MAX_NOTE = 400
-# Said once to the author, in the first review and in the status comment.
+# Said to the author once in a review, the first that posts a finding (check_first_said), and in
+# the status comment.
 CHECK_FIRST = ("Each finding is a claim with its evidence, not an instruction. Before you change code for one, "
                "re-run its evidence or write the failing test. If it doesn't hold, reply in its thread with your "
                "evidence, and it is checked again.")
@@ -111,7 +118,8 @@ def empty_state() -> dict[str, Any]:
     return {"v": 1, "active": False, "head": None, "tree": "", "requesters": [], "findings": [],
             "handled_up_to": "", "approve_blocked": None, "refused": "", "last_error": "", "run": "",
             "rounds": 0, "paused": False, "superseded": None, "base": "", "stopped_by": "", "waits_seen": [],
-            "author_override": "", "sweep": None, "unsaid": [], "ci_absent_head": None}
+            "author_override": "", "sweep": None, "unsaid": [], "ci_absent_head": None,
+            "check_first_said": False, "posted_head": None, "last_note": "", "findings_said_head": None}
 
 
 def encode_marker(state: dict[str, Any]) -> str:
@@ -885,7 +893,10 @@ def render_status(st: dict[str, Any], live: dict[str, Any]) -> str:
     if st.get("paused"):
         lines += ["", f"Paused after {st.get('rounds')} review rounds. Comment `/auto-review` to continue."]
     sup = st.get("superseded") or {}
-    if sup.get("by"):
+    if sup.get("by") and sup.get("posted"):
+        lines += ["", f"The last review is of `{sup['reviewed'][:7]}`: the PR moved to `{sup['by'][:7]}` while it "
+                      "ran. The change since is reviewed once CI on the new head finishes."]
+    elif sup.get("by"):
         lines += ["", f"A review of `{sup['reviewed'][:7]}` was not posted: the PR moved to `{sup['by'][:7]}`, "
                       "which is reviewed once CI on it finishes."]
     if st.get("last_error"):

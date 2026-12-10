@@ -85,6 +85,7 @@ func prList(elems ...string) string {
 }
 
 func TestStallCandidatesSelectsOnlyDeliveriesInFlight(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		in   string
@@ -156,6 +157,7 @@ func TestStallCandidatesSelectsOnlyDeliveriesInFlight(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			got := candidates(t, tc.in)
 			if len(got) != len(tc.want) {
 				t.Fatalf("selected %v, want %v", got, tc.want)
@@ -171,6 +173,7 @@ func TestStallCandidatesSelectsOnlyDeliveriesInFlight(t *testing.T) {
 
 // A PR with an empty label list is selected normally.
 func TestStallCandidatesToleratesAnEmptyLabelSet(t *testing.T) {
+	t.Parallel()
 	got := candidates(t, `[{"number":30,"headRefName":"deliver/issue-7","createdAt":"2026-01-01T00:00:00Z","labels":[]}]`)
 	if len(got) != 1 || got[0] != "30" {
 		t.Fatalf("selected %v, want [30]", got)
@@ -183,6 +186,7 @@ func TestStallCandidatesToleratesAnEmptyLabelSet(t *testing.T) {
 // PR. An earlier version of this test asserted the tolerance while only ever passing `"labels":[]`,
 // so it did not actually cover the case its own name claimed.
 func TestStallCandidatesToleratesAMissingLabelsKey(t *testing.T) {
+	t.Parallel()
 	got := candidates(t, `[{"number":31,"headRefName":"deliver/issue-8","createdAt":"2026-01-01T00:00:00Z"}]`)
 	if len(got) != 1 || got[0] != "31" {
 		t.Fatalf("selected %v, want [31]", got)
@@ -192,6 +196,7 @@ func TestStallCandidatesToleratesAMissingLabelsKey(t *testing.T) {
 // A fork PR whose branch happens to be named like a delivery branch is not our delivery. Without
 // this the sweep would post "Delivery stalled" and apply needs-human to a contributor's fork PR.
 func TestStallCandidatesExcludesForkPRs(t *testing.T) {
+	t.Parallel()
 	in := `[{"number":40,"headRefName":"deliver/issue-9","createdAt":"2026-01-01T00:00:00Z","labels":[],"isCrossRepository":true},
 	        {"number":41,"headRefName":"deliver/issue-9","createdAt":"2026-01-01T00:00:00Z","labels":[],"isCrossRepository":false}]`
 	got := candidates(t, in)

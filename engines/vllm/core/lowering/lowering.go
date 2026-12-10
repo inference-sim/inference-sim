@@ -251,6 +251,12 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 	if arch != "" {
 		lay.ModelSequenceParallel = in.Rules.ModelSequenceParallel(arch, pl, eng.MoEBackend)
 	}
+	// Build pr-71223's Ergo on MegaMoE token-shards its residual stream itself, and ErgoMegaMoE routes
+	// the rank's shard without FusedMoE's sequence-parallel MoE (ergoSequenceParallel).
+	ergoSP := ergoSequenceParallel(g, eng, pl)
+	if ergoSP {
+		lay.ModelSequenceParallel, lay.SequenceParallelMoE = true, false
+	}
 	var ar []plan.Override
 	lay.CustomAllReduce, ar = customAllReduce(eng, lay, c.rackIsOneDomain, in.Rules)
 	for _, o := range ar {
@@ -268,6 +274,9 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 	}
 	p.Collectives.Runs = runs
 	p.Collectives.Added = wholeWidthQKNormReductions(targetKinds, lay.TP)
+	if ergoSP {
+		p.Collectives.Added = append(p.Collectives.Added, ergoSequenceParallelCollectives(g, targetKinds, runs)...)
+	}
 	if len(p.Collectives.Added) > 0 {
 		// At most MINIMAX_QK_NORM_MAX_TOKEN_NUM (2048) tokens vLLM runs the reduction and the norm in one
 		// fused kernel, the Lamport all-reduce minimax_allreduce_rms_qk where it is built, else AITER's
@@ -665,6 +674,10 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 	p.Collectives.MoEDispatches = lay.moeDispatches()
 	p.Collectives.MoERoutedAll2All = pl.EnableExpertParallel && p.Collectives.MoEDispatches &&
 		p.MoE.Dispatch != (plan.KernelImpl{})
+	// Build pr-71223's ErgoMegaMoE moves its dispatch and combine inside its one DeepGEMM launch
+	// (ergoMegaMoEDispatchInKernel).
+	p.Collectives.MoEDispatchInKernel = ergoMegaMoEDispatchInKernel(g, eng) && p.Collectives.MoEDispatches &&
+		!p.Collectives.MoERoutedAll2All
 	if stackRoutedExperts(g) > 0 && backend != eng.All2AllBackend && (eng.All2AllBackend != "" || backend != in.Rules.EffectiveAll2AllBackend("")) {
 		// The plan states the backend the engine runs, which is not the one stated: a deprecated
 		// alias or the binding to passthrough beside a self-communicating MoE backend.
@@ -693,6 +706,12 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 	p.DecodeShards = decodeShards(arch, c.family, lay, in.Rules.MegaMoEBackend(eng.MoEBackend))
 	if lay.ModelSequenceParallel {
 		p.TokenShardedRoles = tokenShardedRoles(arch)
+	}
+	if ergoSP {
+		p.TokenShardedRoles = ergoTokenShardedRoles()
+	}
+	if ergoMegaMoE(g, eng) {
+		ergoMegaMoENotes(eng, ergoSP, note)
 	}
 	if p.Sampling, err = ergoTerms(g, deploymentParallel{TP: pl.TP}, eng.MaxNumSeqs, eng, note); err != nil {
 		return nil, err

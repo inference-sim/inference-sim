@@ -368,6 +368,25 @@ coefficients:
         SHA-256 (the catalog's model.yaml pins it), so every checkpoint shipping this tokenizer is covered. ci95 is not a
         confidence interval of a fit: it is the 5th to 95th percentile of 31 repeated 8k encodes on this host, widened to the
         first run's median, so it states the run-to-run spread on one machine and nothing about another host.
+  - host_admission_per_token:
+      value: 0.79
+      units: us_per_token
+      # engine: vllm
+      method: measured
+      fitted: true
+      scope: {hardware: [gb200-nvl72], tokenizer: [c93b11a3d64e1cd925d2264178fce1741f31bf44d20ee1f2259ea2bdd01f8282], host_cpu: [grace]}
+      code_ids: [c8c35a81ddb3f773886ae571ba101e2e66235ae8ef70994edc07aa7a01bd94d7]
+      measures:
+        time: device_and_host
+        execution: eager
+        harness: "the serving engine's own request-render histogram (chat template, tokenization and multimodal preprocessing), per engine over each measured window, against the prompt tokens of the requests it counts; vLLM's request_render_duration on an Ergo GB200 AgentX replay, vLLM main 3016170b, Python frontend, 2026-12-09 (scripts/fit_ergo_admission.py)"
+      fit_range:
+        - {dim: tokens, low: 318.0, high: 689477.0}
+      ci95: [0.73, 0.86]
+      sources:
+        - {kind: discussion, cite: "vLLM's request_render_duration on an Ergo GB200 AgentX replay, vLLM main 3016170b, Python frontend, 2026-12-09; derived inputs in validator/testdata/anchors/ergo_gb200_render_duration.json: per level and engine, the render histogram over the measured window and the prompt tokens of the requests it counts", role: primary}
+      rationale: >
+        MEASURED on the serving node: the Python frontend's render time per prompt token for the Ergo tokenizer (scope: the SHA-256 of Amazon-FMR/Ergo's tokenizer.json, which the catalog's model.yaml pins) on the Grace hosts of GB200 NVL72. Source: vLLM's request_render_duration on an Ergo GB200 AgentX replay, vLLM main 3016170b, Python frontend, 2026-12-09. WHAT IT IS: the engine's request-render histogram, which times the chat render from its start to its end -- chat template, tokenization and multimodal preprocessing -- before the request reaches the engine core. That is what this coefficient prices (CPU time per prompt token before a request can be scheduled, held on a render thread as admission Service). WHAT IT IS NOT: the client's time before the render -- the gateway proxy and endpoint picker, the HTTP and JSON parse -- which is not in the histogram and is not charged here; the proxy and picker hop is the deployment's gateway_latency, not admission. FIT: per level, the measured window's render time over its prompt tokens; pooled over the three levels = 0.79 us/token over 1596 requests. Per level, us/token: c8 0.73 (132 requests, mean prompt 176k tokens); c16 0.78 (338 requests, mean prompt 134k tokens); c32 0.80 (1126 requests, mean prompt 103k tokens, 2 stalled renders removed, bound 0.75-0.86). Residual of each level against the pooled value: -8%, -1%, +2%. The 2 renders above the histogram's top finite bucket (10 s; taken as the requests with the longest client front times, prompts 103,200, 73,316 tokens) are a frontend stall, not a per-token cost, and are removed at the midpoint of their bound (10 s each to their client front time); left in, the per-level rates are 0.73, 0.78, 1.03. The interval is the range of the per-level rates with the stall bound, not a confidence interval of a fit. FIXED PART: a line through the per-level mean render against the mean prompt gives 0.61 us/token plus 20 ms per request. Three points over mean prompts of 103k-176k tokens fix that intercept poorly, so no per-request term is taken from this run and host_admission_per_request keeps its entry; the pooled rate is the through-origin fit, which is within 10 ms of the line at each level's mean prompt and charges a short prompt less than the line would. CAVEATS: render time includes any wait for a render thread and contention with the API server's other work; at these rates the render time per engine is at most 5% of the window even on one thread, so it is the render itself. One run, in-sample; prompts 318-689,477 tokens. Every checkpoint shipping this tokenizer.json is covered where the catalog pins it. KEYED to the pinned engine's host CodeID: tools/codepaths/gen_code_paths.py over the run's build (3016170b) and the pin (3b3ffc97) hashes every admission function of the host path the same; the one function that differs is the scheduler's update_from_output, which admission does not run. Reproduce with scripts/fit_ergo_admission.py.
   - host_admission_per_token_rust_frontend:
       value: 0.267
       units: us_per_token

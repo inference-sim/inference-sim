@@ -8790,6 +8790,53 @@
       }
     },
     {
+      "name": "draft_kv_pool",
+      "source": "config",
+      "status": "modelled",
+      "evidence": {
+        "traces": [
+          "core/sched/draft_pool_oracle_test.go",
+          "core/sched/testdata/golden-overlay-72024/ergo-dspark-draft-kv-pool-plan.json",
+          "core/sched/testdata/golden-overlay-72024/spec-dspark-draft-kv-pool-pressure.json",
+          "core/sched/testdata/golden-overlay-72024/spec-dspark-draft-kv-pool-prefix.json",
+          "core/sched/testdata/golden-overlay-72024/spec-dspark-draft-kv-pool-watermark.json",
+          "core/vllm/draftpool_oracle_test.go",
+          "core/vllm/draftpool_test.go"
+        ]
+      },
+      "value_classes": {
+        "type": "boolean",
+        "covered": [
+          "true"
+        ]
+      },
+      "estimation": {
+        "rule": "none"
+      }
+    },
+    {
+      "name": "draft_kv_pool_cache_fraction",
+      "source": "config",
+      "status": "modelled",
+      "evidence": {
+        "traces": [
+          "core/engineconfig/draftkvpool_test.go",
+          "core/sched/draft_pool_oracle_test.go",
+          "core/sched/testdata/golden-overlay-72024/spec-dspark-draft-kv-pool-pressure.json",
+          "core/sched/testdata/golden-overlay-72024/spec-dspark-draft-kv-pool-watermark.json"
+        ]
+      },
+      "value_classes": {
+        "type": "numeric",
+        "covered_classes": [
+          0
+        ]
+      },
+      "estimation": {
+        "rule": "none"
+      }
+    },
+    {
       "name": "dtype",
       "source": "config",
       "status": "inert_unproven",
@@ -14540,6 +14587,33 @@
       "status": "not_modelled",
       "evidence": {
         "issue": "inference-sim/inference-sim#2615"
+      },
+      "estimation": {
+        "rule": "none"
+      }
+    },
+    {
+      "name": "vllm_build",
+      "source": "config",
+      "status": "modelled",
+      "evidence": {
+        "traces": [
+          "core/engineconfig/builds_test.go",
+          "core/lowering/ergo_megamoe_test.go",
+          "core/vllm/draftpool_oracle_test.go",
+          "core/vllm/draftpool_test.go"
+        ]
+      },
+      "value_classes": {
+        "type": "enumerated",
+        "values": [
+          "pr-71223",
+          "pr-72024"
+        ],
+        "covered": [
+          "pr-71223",
+          "pr-72024"
+        ]
       },
       "estimation": {
         "rule": "none"
