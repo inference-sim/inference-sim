@@ -58,8 +58,8 @@ type beamLayout struct {
 	// Multicast is FlashInfer's is_multicast_supported on the device: the GPUs of the TP group share
 	// NVLink multicast memory (allreduce.py:45-46).
 	Multicast bool
-	// Experts is the routed experts' class, beamTRTLLMNVFP4Modular or beamTRTLLMNVFP4Monolithic, or
-	// "" for another.
+	// Experts is the routed experts' class vLLM builds (beamExpertsClass), "" where the oracle states
+	// none; only beamTRTLLMNVFP4Modular and beamTRTLLMNVFP4Monolithic defer the finalize.
 	Experts string
 	// TopK and NumExperts are the routed experts' top-k and count, which the modular class's chunk
 	// reads.
