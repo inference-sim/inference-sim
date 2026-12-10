@@ -199,6 +199,12 @@ func TestAutoReview_Approval(t *testing.T) {
 		{"no CI does not block", activeState("h"), with("ci", "none"), "approve"},
 		{"a conflict blocks", activeState("h"), with("mergeable", "CONFLICTING"), "none"},
 		{"an unknown merge state blocks", activeState("h"), with("mergeable", "UNKNOWN"), "none"},
+		{"deferred findings block",
+			func() map[string]any {
+				s := activeState("h")
+				s["deferred"] = map[string]any{"reviewed": "h", "by": "h2", "findings": []any{}}
+				return s
+			}(), ready, "none"},
 		{"an unread part blocks",
 			func() map[string]any {
 				s := activeState("h")
@@ -347,6 +353,10 @@ func TestAutoReview_RoundSeesFailedAndCancelledChecks(t *testing.T) {
 	}
 	if !strings.Contains(string(raw), `"ci": state.ci_context(`) {
 		t.Error("triage.py does not hand the round state.ci_context")
+	}
+	// The round that checks a deferred review's findings must be shown them.
+	if !strings.Contains(string(raw), `"deferred": (st or {}).get("deferred")`) {
+		t.Error("triage.py does not hand the round state.deferred")
 	}
 }
 
@@ -800,6 +810,11 @@ func TestAutoReview_ReviewSaysWhyItDoesNotApprove(t *testing.T) {
 			s["sweep"] = map[string]any{"head": "h", "left": 3}
 			return s
 		}(), ready, []string{"3 changed files are not reviewed yet"}, nil},
+		{"deferred findings", func() map[string]any {
+			s := activeState("h")
+			s["deferred"] = map[string]any{"reviewed": "h", "by": "h2", "findings": []any{}}
+			return s
+		}(), ready, []string{"a review cut short by a push are not checked yet"}, nil},
 		{"a refused approval", func() map[string]any {
 			s := activeState("h")
 			s["approve_blocked"] = map[string]any{"head": "h", "reason": "not allowed"}
@@ -975,6 +990,41 @@ func runWith(t *testing.T, env []string, args ...string) (string, int) {
 	return string(out), cmd.ProcessState.ExitCode()
 }
 
+// A deferred round keeps only its new findings (one already posted is tracked in `findings`, and
+// would be posted twice), and when they would make the status comment too long it drops their
+// bodies and the summary rather than fail to save the state.
+func TestAutoReview_DeferredKeepsNewFindingsAndFits(t *testing.T) {
+	t.Parallel()
+	posted := finding(1, "open")
+	posted["title"] = "posted"
+	fs := []any{map[string]any{"id": 1, "status": "open", "title": "posted", "path": "a.go", "line": 3}}
+	for i := 2; i <= 21; i++ {
+		fs = append(fs, map[string]any{"id": i, "status": "open", "severity": "high", "title": fmt.Sprintf("n%d", i),
+			"path": "a.go", "line": i, "body": strings.Repeat("x", 5000)})
+	}
+	result := map[string]any{"summary": strings.Repeat("s", 15000), "findings": fs}
+	calls, _, st, code := arPost(t, activeState("h0", posted), result, map[string]any{"parts": false}, nil,
+		"FAKE_HEAD=h2", "FAKE_COMPARE=ahead")
+	if code != 0 || strings.Contains(calls, "-X POST repos/o/r/pulls/1/reviews") {
+		t.Fatalf("post.py exit %d, or it posted a review\n%s", code, calls)
+	}
+	d, _ := st["deferred"].(map[string]any)
+	kept, _ := d["findings"].([]any)
+	if len(kept) != 20 || d["summary"] != "" {
+		t.Fatalf("deferred kept %d findings and summary of %d chars, want the 20 new ones and no summary", len(kept), len(fmt.Sprint(d["summary"])))
+	}
+	for _, f := range kept {
+		f := f.(map[string]any)
+		if f["title"] == "posted" || f["body"] != nil {
+			t.Errorf("deferred finding %v: want only new findings, without bodies", f)
+		}
+	}
+	got, _, _ := arState(t, "render", map[string]any{"state": st, "live": map[string]any{}})
+	if n := len(got["body"].(string)); n > 60000 {
+		t.Errorf("status comment is %d characters, over the limit", n)
+	}
+}
+
 // A round whose PR moved while it ran posts nothing: its new findings and summary wait in
 // `deferred`, its comments are offered again, and it counts toward the round limit. While the
 // commit it read is still in the PR, that commit becomes the reviewed head, so the next round
@@ -983,11 +1033,14 @@ func runWith(t *testing.T, env []string, args ...string) (string, int) {
 func TestAutoReview_MovedHeadDefersTheReview(t *testing.T) {
 	t.Parallel()
 	result := map[string]any{"summary": "Checked `h1`.", "findings": []any{map[string]any{"id": 1, "status": "open",
-		"severity": "high", "title": "t", "path": "a.go", "line": 3, "body": "why"}}}
+		"severity": "high", "title": "t", "path": "a.go", "line": 3, "body": "why"},
+		map[string]any{"id": 2, "status": "open", "severity": "high", "title": "u", "path": "a.go", "line": 4,
+			"body": "theirs", "ref": "c9"}}}
 	st0 := activeState("h0")
 	st0["rounds"] = 2
 	st0["deferred"] = map[string]any{"reviewed": "hx", "by": "h0", "summary": "old", "findings": []any{}}
-	plan := map[string]any{"handled_up_to": "2026-01-05T00:00:00Z"}
+	plan := map[string]any{"handled_up_to": "2026-01-05T00:00:00Z",
+		"others": []any{map[string]any{"id": "c9", "source": "inline", "author": map[string]any{"login": "bob"}, "body": "a.go:4 is wrong"}}}
 	for _, c := range []struct {
 		name, live, compare, head string
 		posts                     bool
@@ -1014,9 +1067,10 @@ func TestAutoReview_MovedHeadDefersTheReview(t *testing.T) {
 				return
 			}
 			fs, _ := d["findings"].([]any)
-			if d == nil || d["reviewed"] != "h1" || d["by"] != "h2" || d["summary"] != "Checked `h1`." || len(fs) != 1 ||
-				fs[0].(map[string]any)["title"] != "t" || fs[0].(map[string]any)["body"] != "why" {
-				t.Errorf("deferred %v, want the round's finding and summary, read at h1, moved to h2", d)
+			if d == nil || d["reviewed"] != "h1" || d["by"] != "h2" || d["summary"] != "Checked `h1`." || len(fs) != 2 ||
+				fs[0].(map[string]any)["title"] != "t" || fs[0].(map[string]any)["body"] != "why" ||
+				fs[1].(map[string]any)["ref"] != "c9" {
+				t.Errorf("deferred %v, want the round's findings (another reviewer's point keeping its ref) and summary, read at h1, moved to h2", d)
 			}
 			if st["handled_up_to"] != "2026-01-01T00:00:00Z" {
 				t.Errorf("handled_up_to %v: the round's comments are not offered again", st["handled_up_to"])
@@ -1285,10 +1339,11 @@ func TestAutoReview_PrepareReportsTheQuestions(t *testing.T) {
 	git(work, "push", "-q", "origin", "HEAD:main")
 	git(work, "cherry-pick", head)
 	rebased := git(work, "rev-parse", "HEAD")
+	var deferred any
 	rebase := func(comments []any, edited []any) string {
 		ar := t.TempDir()
 		ctx, _ := json.Marshal(map[string]any{"mode": "step", "pr": map[string]any{"head": rebased},
-			"state": map[string]any{"head": head}, "requests": []any{}, "new_comments": comments, "edited": edited})
+			"state": map[string]any{"head": head, "deferred": deferred}, "requests": []any{}, "new_comments": comments, "edited": edited})
 		if err := os.WriteFile(filepath.Join(ar, "context.json"), ctx, 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -1311,6 +1366,10 @@ func TestAutoReview_PrepareReportsTheQuestions(t *testing.T) {
 	}
 	if out := rebase([]any{}, []any{"base"}); !strings.Contains(out, "rebase_only=false") {
 		t.Errorf("the same commits on a new base change the diff, so they must reach the agent:\n%s", out)
+	}
+	deferred = map[string]any{"reviewed": head, "by": rebased, "findings": []any{map[string]any{"title": "t"}}}
+	if out := rebase([]any{}, nil); !strings.Contains(out, "rebase_only=false") {
+		t.Errorf("an unchanged rebase with deferred findings must reach the agent to check them:\n%s", out)
 	}
 }
 

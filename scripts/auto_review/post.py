@@ -19,8 +19,8 @@ review body. Every failure is recorded in the status comment and fails the run (
 Each posted review opens with a Result line written from the findings and, unless it approves,
 ends with the approval line. A review that approves is one APPROVE review carrying the whole body and the list of findings;
 when GitHub refuses the approval, the same body posts as a comment that says so. A head carries one
-review unless a round has something new to say. A review of a commit the PR has since moved on from
-is still posted, while that commit is in the PR, and says so; the next round reviews the delta.
+review unless a round has something new to say. A round whose PR moved while it ran posts nothing:
+it keeps its new findings in `deferred` for the next round to check against the new head.
 """
 
 from __future__ import annotations
@@ -165,8 +165,8 @@ class Poster:
         if now != self.a.reviewed_head:
             return self.defer(clean, now, sweep)
         self.publish(clean, sweep)
-        # Recorded only once the round has posted: a failed post (fail() saves the state) must not
-        # count as a round, mark a part as read, or use up an arrival.
+        # Recorded only once the round has posted (or deferred, below): a failed post (fail() saves
+        # the state) must not count as a round, mark a part as read, or use up an arrival.
         # A PR reviewed in parts counts once, when its last part posts.
         if not state.unread({"sweep": sweep}):
             self.st["rounds"] = int(self.st.get("rounds") or 0) + 1
@@ -185,18 +185,13 @@ class Poster:
         in `deferred`; the next round, which the push starts, checks each against `now` and posts
         only those that hold, with its review of the change since."""
         reviewed = self.a.reviewed_head
-        keep = ("title", "severity", "path", "line", "body")
+        keep = ("title", "severity", "path", "line", "body", "ref", "waits_on")
         deferred = {"reviewed": reviewed, "by": now, "summary": clean.get("summary") or "",
                     "findings": [{k: f.get(k) for k in keep} for f in clean["findings"] if f["new"]]}
-        # The status comment carries the state: drop the bodies (the next round writes its own)
-        # rather than lose the findings.
-        if len(state.render_status(self.st | {"deferred": deferred}, {})) > STATUS_LIMIT:
-            deferred["findings"] = [{k: f[k] for k in keep if k != "body"} for f in deferred["findings"]]
         in_pr = self.still_in_pr(now)
         print(f"deferred: reviewed {reviewed[:7]}, head is now {now[:7]}; "
               f"{len(deferred['findings'])} new finding(s) wait for the next round to check them")
         self.st["deferred"] = deferred
-        # The comments this round answered are offered again: its replies were not posted.
         self.st["handled_up_to"] = self.handled_before
         # A deferred round counts toward the limit, so pushes faster than a review pause the loop.
         if not state.unread({"sweep": sweep}):
@@ -206,6 +201,11 @@ class Poster:
             # After a force-push that dropped it, `head` stays put and the next round compares.
             self.st.update({"head": reviewed, "tree": self.a.reviewed_tree, "last_error": "",
                             "seen": self.plan.get("seen"), "sweep": sweep})
+        # The status comment carries the state: drop the summary and the bodies (the next round
+        # writes its own) rather than lose the findings.
+        if len(state.render_status(self.st, {})) > STATUS_LIMIT:
+            deferred["summary"] = ""
+            deferred["findings"] = [{k: v for k, v in f.items() if k != "body"} for f in deferred["findings"]]
         return self.finish()
 
     def publish(self, clean: dict[str, Any], sweep: dict[str, Any] | None = None) -> None:
@@ -381,7 +381,8 @@ class Poster:
         return threads, refused
 
     def still_in_pr(self, now: str) -> bool:
-        """Whether the reviewed commit is an ancestor of the live head, so a review of it can post."""
+        """Whether the reviewed commit is an ancestor of the live head, so what the round read
+        stays read."""
         try:
             status = ghio.run(["gh", "api", f"repos/{self.repo}/compare/{self.a.reviewed_head}...{now}",
                                "--jq", ".status"]).stdout.strip()

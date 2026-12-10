@@ -24,9 +24,10 @@ BOT names: a visible summary plus a hidden marker holding this JSON:
      "handled_up_to": iso-time, "approve_blocked": {"head", "reason"}|null,
      "refused": str, "last_error": str, "run": url, "rounds": int, "paused": bool,
      "deferred": {"reviewed", "by", "summary", "findings": [{"title", "severity", "path", "line",
-                 "body"}]}|null: the last round read `reviewed` while the PR moved to `by`, so it
-                 posted nothing; the next round checks these new findings against the head before
-                 any is posted,
+                 "body", "ref", "waits_on"}]}|null: the last round read `reviewed` while the PR
+                 moved to `by`, so it posted nothing; the next round checks these new findings
+                 against the head before any is posted, and approval waits for it (the summary and
+                 bodies are dropped when the status comment would be too long),
      "base": the PR's base branch,
      "stopped_by": login of the `/auto-review stop` that stopped it, or "",
      "waits_seen": [wait_key], "seen": {"base", "text"} the base and text_key the last posted
@@ -261,7 +262,7 @@ def decide(snap: dict[str, Any]) -> dict[str, Any]:
     edited = bool(plan["edited"]) and not moved
     # A large PR is reviewed in parts; the next part runs as soon as the last one posts.
     next_part_due = not moved and unread(st) > 0
-    # Findings a round deferred wait for a round, even if the head came back to the commit it read.
+    # Findings a round deferred wait for a round, even when the head has not moved since.
     deferred_due = not moved and bool(st.get("deferred"))
     if moved or claims or arrived or edited or next_part_due or deferred_due:
         if int(st.get("rounds") or 0) >= int(snap.get("max_rounds") or MAX_ROUNDS):
@@ -335,12 +336,13 @@ def approved_now(my_reviews: list[dict[str, Any]]) -> bool:
 def approval_action(st: dict[str, Any], live: dict[str, Any]) -> str:
     """approve, withdraw or none. Approve only when the reviewed head is the live head, no blocking
     finding is open, the branch merges cleanly and every part of a large PR has been read; withdraw
-    only for an open blocking finding. CI is not a condition: merge gating is left to the checks
-    the base's rules require. Medium and low findings never hold the merge."""
+    only for an open blocking finding. Nothing is approved while a deferred round's findings wait
+    to be checked. CI is not a condition: merge gating is left to the checks the base's rules
+    require. Medium and low findings never hold the merge."""
     open_ = any(blocking_open(f) for f in st.get("findings", []))
     approved = approved_now(live.get("my_reviews", []))
     ready = (not open_ and live.get("mergeable") == "MERGEABLE"
-             and st.get("head") == live.get("head") and not unread(st))
+             and st.get("head") == live.get("head") and not unread(st) and not st.get("deferred"))
     blocked = (st.get("approve_blocked") or {}).get("head") == live.get("head")
     if ready and not approved and not blocked:
         return "approve"
@@ -381,7 +383,7 @@ def ci_cancelled(rollup: list[dict[str, Any]]) -> list[str]:
 
 def ci_context(rollup: list[dict[str, Any]]) -> dict[str, Any]:
     """CI on the head as the review round sees it: its status and the names of the failed and the
-    cancelled checks (a check past its timeout is cancelled), so the round can explain each."""
+    cancelled checks (a check past its timeout is cancelled), as evidence where CI has reported."""
     return {"status": ci_status(rollup), "failing": ci_failing(rollup), "cancelled": ci_cancelled(rollup)}
 
 
@@ -447,6 +449,8 @@ def approval_note(st: dict[str, Any], live: dict[str, Any], people: list[str] | 
         why.append(f"the PR moved to `{head[:7]}` after this review")
     if unread(st):
         why.append(f"{unread(st)} changed files are not reviewed yet; the next part of the review starts now")
+    if st.get("deferred"):
+        why.append("the findings of a review cut short by a push are not checked yet")
     if live.get("mergeable") == "CONFLICTING":
         why.append(f"the branch conflicts with `{live.get('base') or 'its base'}`")
     elif live.get("mergeable") != "MERGEABLE":
