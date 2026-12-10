@@ -109,6 +109,29 @@ jobs:
           # A pull request's checkout is a merge commit; its first parent is the base.
           fetch-depth: 2
 
+      # The base and head this run tests, so a later run on this pull request reuses this run's
+      # green results only when it tests the same base (#2908 §2). A run's pull_requests field
+      # in the API names the pull request's current base, not the base the run tested, so it
+      # cannot serve as that record.
+      - name: Record the base this run tests
+        if: github.event_name == 'pull_request'
+        run: |
+          set -euo pipefail
+          mkdir -p ci-base
+          if git rev-parse -q --verify 'HEAD^2' >/dev/null; then
+            printf 'base=%s\nhead=%s\n' "$(git rev-parse 'HEAD^1')" "$(git rev-parse 'HEAD^2')" > ci-base/ci-base.txt
+          fi
+
+      - name: Upload the base this run tests
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ci-base
+          path: ci-base/ci-base.txt
+          if-no-files-found: ignore
+          overwrite: true
+          retention-days: 14
+
       - name: Groups the change needs
         id: groups
         env:
@@ -116,6 +139,7 @@ jobs:
           PATHS_INPUT: ${{ inputs.changed_paths }}
           GH_TOKEN: ${{ github.token }}
           HEAD_REF: ${{ github.head_ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
           FULL: ${{ contains(github.event.pull_request.labels.*.name, 'ci:full') }}
         run: |
           set -euo pipefail
@@ -131,18 +155,26 @@ jobs:
               last_green=""
               last_green_run=""
               if [ -n "$HEAD_REF" ]; then
-                if ! last_green_line=$(GH_TOKEN="$GH_TOKEN" gh run list --workflow ci.yml --branch "$HEAD_REF" --json conclusion,headSha,databaseId,event --jq 'map(select(.conclusion=="success" and .event=="pull_request")) | .[0] | "\(.headSha // empty) \(.databaseId // empty)"' 2>/dev/null); then
+                # The newest green run of this pull request's own head (repository and branch): a
+                # fork's branch of the same name is another pull request.
+                if ! last_green_line=$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs" -f branch="$HEAD_REF" -f event=pull_request -f status=success -f per_page=30 --jq '[.workflow_runs[] | select(.head_repository.full_name == env.HEAD_REPO and .head_branch == env.HEAD_REF)] | .[0] | "\(.head_sha // "") \(.id // "")"' 2>/dev/null); then
                   last_green_line=""
                 fi
                 last_green=$(echo "$last_green_line" | awk '{print $1}')
                 last_green_run=$(echo "$last_green_line" | awk '{print $2}')
                 if [ -n "$last_green" ]; then
-                  last_green_base=""
-                  if [ -n "$last_green_run" ] && ! last_green_base=$(GH_TOKEN="$GH_TOKEN" gh api "repos/${{ github.repository }}/actions/runs/$last_green_run" --jq '.pull_requests[0].base.sha // empty' 2>/dev/null); then
-                    last_green_base=""
+                  # Reuse the green run only when its own ci-base record says it tested this base
+                  # and that head. Without the record (an older or expired run, a fork's run, a
+                  # failed download) the whole pull request is diffed.
+                  green_base=""
+                  green_head=""
+                  record_dir="$RUNNER_TEMP/green-ci-base"
+                  if [ -n "$last_green_run" ] && gh run download "$last_green_run" --repo "$GITHUB_REPOSITORY" -n ci-base -D "$record_dir" 2>/dev/null && [ -f "$record_dir/ci-base.txt" ]; then
+                    green_base=$(sed -n 's/^base=//p' "$record_dir/ci-base.txt")
+                    green_head=$(sed -n 's/^head=//p' "$record_dir/ci-base.txt")
                   fi
-                  if [ "$last_green_base" != "$(git rev-parse HEAD^1 2>/dev/null)" ]; then
-                    echo "last green $last_green: its base (${last_green_base:-unknown}) is not HEAD^1, falling back to HEAD^1..HEAD" >&2
+                  if [ -z "$green_base" ] || [ "$green_base" != "$(git rev-parse 'HEAD^1')" ] || [ "$green_head" != "$last_green" ]; then
+                    echo "last green $last_green: no record that it tested base HEAD^1 (recorded base ${green_base:-none}, head ${green_head:-none}), falling back to HEAD^1..HEAD" >&2
                     last_green=""
                   fi
                 fi
