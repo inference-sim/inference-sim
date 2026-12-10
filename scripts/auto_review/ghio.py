@@ -117,5 +117,5 @@ def live(repo: str, pr: int) -> dict[str, Any]:
     v = pr_view(repo, pr)
     rollup = v.get("statusCheckRollup") or []
     return {"state": v["state"], "head": v["headRefOid"], "mergeable": v.get("mergeable"), "base": v.get("baseRefName") or "",
-            "ci": state.ci_status(rollup), "failing": state.ci_failing(rollup), "cancelled": state.ci_cancelled(rollup),
+            "ci": state.ci_status(rollup),
             "my_reviews": my_reviews(repo, pr)}

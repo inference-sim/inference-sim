@@ -43,6 +43,9 @@ class Poster:
         with open(os.path.join(a.ar, "plan.json")) as f:
             self.plan = json.load(f)
         self.st: dict[str, Any] = self.plan["state"]
+        # The comment mark before this round, which run() advances: a round that posts nothing
+        # (deferred or failed) puts it back, so the comments it answered are offered again.
+        self.handled_before: str = self.st.get("handled_up_to") or ""
         self.cid = self.plan.get("status_comment_id")
         # The head this run's review approved, so finish() does not approve it again.
         self.approved_head: str | None = None
@@ -123,7 +126,7 @@ class Poster:
         if mode not in ("start", "step"):
             return 0
         if mode == "start":
-            self.st.update({"active": True, "refused": "", "rounds": 0, "paused": False, "superseded": None,
+            self.st.update({"active": True, "refused": "", "rounds": 0, "paused": False, "deferred": None,
                             "stopped_by": "", "author_override": self.plan.get("author_override") or "",
                             "sweep": None, "unsaid": []})
         self.label(True)
@@ -149,25 +152,6 @@ class Poster:
             return self.fail("the review wrote no result")
         except (ValueError, json.JSONDecodeError) as e:
             return self.fail(f"the review result was invalid ({str(e)[:200]})")
-        view = ghio.pr_view(self.repo, self.pr)
-        now = view["headRefOid"]
-        superseded = None
-        if now != self.a.reviewed_head:
-            if not self.still_in_pr(now):
-                # A force-push left the reviewed commit out of the PR: GitHub refuses a review of
-                # it. Post nothing, keep the old head and comment mark, and let the next run
-                # review `now`.
-                print(f"superseded: reviewed {self.a.reviewed_head[:7]}, head is now {now[:7]}, "
-                      "which does not contain it; not posting")
-                self.st["superseded"] = {"reviewed": self.a.reviewed_head, "by": now}
-                self.st["handled_up_to"] = self.plan["state"].get("handled_up_to", "")
-                return self.finish()
-            # The PR moved on from the commit the agent read. The review is bound to that commit
-            # (GitHub marks its line comments outdated where the code changed), so post it; the
-            # next round reviews the delta from it.
-            print(f"superseded: reviewed {self.a.reviewed_head[:7]}, head is now {now[:7]}; "
-                  "posting the review of the commit it read")
-            superseded = {"reviewed": self.a.reviewed_head, "by": now, "posted": True}
         try:
             with open(os.path.join(self.a.ar, "part-record.json")) as f:
                 part = json.load(f)
@@ -177,27 +161,54 @@ class Poster:
         sweep = ({"head": self.a.reviewed_head, "done": part.get("done") or [],
                   "left": int(part.get("left") or 0), "areas": part.get("areas") or []}
                  if part.get("parts") else None)
-        self.publish(clean, sweep, superseded)
+        now = ghio.pr_view(self.repo, self.pr)["headRefOid"]
+        if now != self.a.reviewed_head:
+            return self.defer(clean, now, sweep)
+        self.publish(clean, sweep)
         # Recorded only once the round has posted: a failed post (fail() saves the state) must not
         # count as a round, mark a part as read, or use up an arrival.
-        # Only a round that posts counts toward the limit, and a PR reviewed in parts counts once,
-        # when its last part posts. A review of a commit the PR has moved on from is no round: a
-        # burst of pushes would use up the limit.
-        if not state.unread({"sweep": sweep}) and not superseded:
+        # A PR reviewed in parts counts once, when its last part posts.
+        if not state.unread({"sweep": sweep}):
             self.st["rounds"] = int(self.st.get("rounds") or 0) + 1
         # The arrivals this round has seen: each wakes the agent once.
         self.st["waits_seen"] = list(self.plan.get("waits_keys") or [])
-        # `head` stays the reviewed commit even when superseded, so the next triage sees a moved
-        # head and re-checks the delta from it.
         self.st.update({"active": True, "head": self.a.reviewed_head, "tree": self.a.reviewed_tree,
-                        "last_error": "", "superseded": superseded, "seen": self.plan.get("seen"),
+                        "last_error": "", "deferred": None, "seen": self.plan.get("seen"),
                         "sweep": sweep})
         # The next part, if one is unread, is started by the next triage (state.decide); nothing is
         # dispatched here.
         return self.finish()
 
-    def publish(self, clean: dict[str, Any], sweep: dict[str, Any] | None = None,
-                superseded: dict[str, Any] | None = None) -> None:
+    def defer(self, clean: dict[str, Any], now: str, sweep: dict[str, Any] | None) -> int:
+        """The PR moved to `now` while the round read the reviewed commit. Post nothing: a finding
+        read there may be fixed, moved or wrong at `now`. Keep the round's new findings and summary
+        in `deferred`; the next round, which the push starts, checks each against `now` and posts
+        only those that hold, with its review of the change since."""
+        reviewed = self.a.reviewed_head
+        keep = ("title", "severity", "path", "line", "body")
+        deferred = {"reviewed": reviewed, "by": now, "summary": clean.get("summary") or "",
+                    "findings": [{k: f.get(k) for k in keep} for f in clean["findings"] if f["new"]]}
+        # The status comment carries the state: drop the bodies (the next round writes its own)
+        # rather than lose the findings.
+        if len(state.render_status(self.st | {"deferred": deferred}, {})) > STATUS_LIMIT:
+            deferred["findings"] = [{k: f[k] for k in keep if k != "body"} for f in deferred["findings"]]
+        in_pr = self.still_in_pr(now)
+        print(f"deferred: reviewed {reviewed[:7]}, head is now {now[:7]}; "
+              f"{len(deferred['findings'])} new finding(s) wait for the next round to check them")
+        self.st["deferred"] = deferred
+        # The comments this round answered are offered again: its replies were not posted.
+        self.st["handled_up_to"] = self.handled_before
+        # A deferred round counts toward the limit, so pushes faster than a review pause the loop.
+        if not state.unread({"sweep": sweep}):
+            self.st["rounds"] = int(self.st.get("rounds") or 0) + 1
+        if in_pr:
+            # What the round read stays read: the next round reviews the change since `reviewed`.
+            # After a force-push that dropped it, `head` stays put and the next round compares.
+            self.st.update({"head": reviewed, "tree": self.a.reviewed_tree, "last_error": "",
+                            "seen": self.plan.get("seen"), "sweep": sweep})
+        return self.finish()
+
+    def publish(self, clean: dict[str, Any], sweep: dict[str, Any] | None = None) -> None:
         old = {f["id"]: f for f in self.st.get("findings", [])}
         # A point another reviewer made is tracked for approval but never posted: no agreement,
         # no restating. Only a reply that disputes it (in replies) is posted.
@@ -266,10 +277,6 @@ class Poster:
         # An approval is always the combined review, even with nothing else to say.
         if body.strip() or inline or confirmed or closing or note_changed or approving:
             parts = [result_line(clean["findings"], {u["id"] for u in self.st["unsaid"]}, people)]
-            if superseded:
-                parts.append(f"**Superseded:** the head moved to `{superseded['by'][:7]}` while this round ran. "
-                             f"This review is of `{superseded['reviewed'][:7]}`; the next round reviews the delta, "
-                             "and findings here may already be fixed on it.")
             parts.append(body)
             # Said to the author once, with the first finding the loop posts.
             first = bool(new or said) and not self.st.get("check_first_said")
@@ -440,7 +447,7 @@ class Poster:
         print(f"::error::auto-review: {reason}")
         self.st["last_error"] = reason
         # Keep the old head and comment mark, so the next change runs this round again.
-        self.st["handled_up_to"] = self.plan["state"].get("handled_up_to", "")
+        self.st["handled_up_to"] = self.handled_before
         try:
             self.save_status(ghio.live(self.repo, self.pr))
         except ghio.GhError as e:

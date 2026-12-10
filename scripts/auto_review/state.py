@@ -23,8 +23,10 @@ BOT names: a visible summary plus a hidden marker holding this JSON:
                    "ref" (the other reviewer's comment it records, or null)}],
      "handled_up_to": iso-time, "approve_blocked": {"head", "reason"}|null,
      "refused": str, "last_error": str, "run": url, "rounds": int, "paused": bool,
-     "superseded": {"reviewed", "by", "posted"}|null: the last review read `reviewed` while the PR
-                   moved to `by`; `posted` when that review was posted anyway,
+     "deferred": {"reviewed", "by", "summary", "findings": [{"title", "severity", "path", "line",
+                 "body"}]}|null: the last round read `reviewed` while the PR moved to `by`, so it
+                 posted nothing; the next round checks these new findings against the head before
+                 any is posted,
      "base": the PR's base branch,
      "stopped_by": login of the `/auto-review stop` that stopped it, or "",
      "waits_seen": [wait_key], "seen": {"base", "text"} the base and text_key the last posted
@@ -82,7 +84,7 @@ def wants_override(body: str) -> bool:
 
 
 STATUSES = ("open", "fixed", "dropped")
-# Review rounds that post (a superseded or failed run does not count) before the loop pauses and
+# Review rounds that post or are deferred (a failed run does not count) before the loop pauses and
 # waits for a new /auto-review. The repository variable AUTO_REVIEW_MAX_ROUNDS overrides it.
 MAX_ROUNDS = 10
 # critical and high block approval; medium and low are reported only when the request asks for a
@@ -112,7 +114,7 @@ CHECK_FIRST = ("Each finding is a claim with its evidence, not an instruction. B
 def empty_state() -> dict[str, Any]:
     return {"v": 1, "active": False, "head": None, "tree": "", "requesters": [], "findings": [],
             "handled_up_to": "", "approve_blocked": None, "refused": "", "last_error": "", "run": "",
-            "rounds": 0, "paused": False, "superseded": None, "base": "", "stopped_by": "", "waits_seen": [],
+            "rounds": 0, "paused": False, "deferred": None, "base": "", "stopped_by": "", "waits_seen": [],
             "author_override": "", "sweep": None, "unsaid": [],
             "check_first_said": False, "posted_head": None, "last_note": "", "findings_said_head": None}
 
@@ -177,7 +179,7 @@ def decide(snap: dict[str, Any]) -> dict[str, Any]:
     (the PR's author lacks write access, or the probe failed).
 
     A new head is reviewed at once, whatever CI on it says: neither the review nor the approval
-    waits for CI, since the base's required checks already hold the merge (#2933). Only comments
+    waits for CI; merge gating is left to the checks the base's rules require. Only comments
     addressed to the review start the agent (wakes_agent); others just move handled_up_to.
     """
     pr = snap["pr"]
@@ -230,7 +232,7 @@ def decide(snap: dict[str, Any]) -> dict[str, Any]:
 
     if pr["state"] != "OPEN":
         return out("stop", f"PR is {pr['state'].lower()}")
-    action = approval_action(st, {"head": pr["head"], "ci": snap.get("ci"), "mergeable": pr.get("mergeable"),
+    action = approval_action(st, {"head": pr["head"], "mergeable": pr.get("mergeable"),
                                   "my_reviews": snap.get("my_reviews", [])})
     # Another review is read before an approval is given, and while one stands.
     approving = action == "approve" or approved_now(snap.get("my_reviews", []))
@@ -259,7 +261,9 @@ def decide(snap: dict[str, Any]) -> dict[str, Any]:
     edited = bool(plan["edited"]) and not moved
     # A large PR is reviewed in parts; the next part runs as soon as the last one posts.
     next_part_due = not moved and unread(st) > 0
-    if moved or claims or arrived or edited or next_part_due:
+    # Findings a round deferred wait for a round, even if the head came back to the commit it read.
+    deferred_due = not moved and bool(st.get("deferred"))
+    if moved or claims or arrived or edited or next_part_due or deferred_due:
         if int(st.get("rounds") or 0) >= int(snap.get("max_rounds") or MAX_ROUNDS):
             if claims:
                 # Leave them unread: a paused loop must not approve past them.
@@ -277,6 +281,8 @@ def decide(snap: dict[str, Any]) -> dict[str, Any]:
             why.append("what " + ", ".join(f"#{i}" for i in arrived) + " waits for is on the base")
         if next_part_due:
             why.append(f"the next part: {unread(st)} changed files not reviewed yet")
+        if deferred_due:
+            why.append("findings of a deferred review to check against the head")
         return out("step", "; ".join(why))
     if commands:
         return out("ack", "request from " + ", ".join(asked_by))
@@ -328,9 +334,9 @@ def approved_now(my_reviews: list[dict[str, Any]]) -> bool:
 
 def approval_action(st: dict[str, Any], live: dict[str, Any]) -> str:
     """approve, withdraw or none. Approve only when the reviewed head is the live head, no blocking
-    finding is open and the branch merges cleanly; withdraw only for an open blocking finding.
-    CI is not a condition: the base's required checks hold the merge until CI passes (#2933).
-    Medium and low findings never hold the merge."""
+    finding is open, the branch merges cleanly and every part of a large PR has been read; withdraw
+    only for an open blocking finding. CI is not a condition: merge gating is left to the checks
+    the base's rules require. Medium and low findings never hold the merge."""
     open_ = any(blocking_open(f) for f in st.get("findings", []))
     approved = approved_now(live.get("my_reviews", []))
     ready = (not open_ and live.get("mergeable") == "MERGEABLE"
@@ -852,13 +858,13 @@ def render_status(st: dict[str, Any], live: dict[str, Any]) -> str:
             lines.append(f"| {f['id']} | {f['status']} | {f.get('severity') or 'high'} | {where} | {title}{src} |")
     if st.get("paused"):
         lines += ["", f"Paused after {st.get('rounds')} review rounds. Comment `/auto-review` to continue."]
-    sup = st.get("superseded") or {}
-    if sup.get("by") and sup.get("posted"):
-        lines += ["", f"The last review is of `{sup['reviewed'][:7]}`: the PR moved to `{sup['by'][:7]}` while it "
-                      "ran. The next round reviews the change since."]
-    elif sup.get("by"):
-        lines += ["", f"A review of `{sup['reviewed'][:7]}` was not posted: the PR moved to `{sup['by'][:7]}`, "
-                      "which the next round reviews."]
+    dfr = st.get("deferred") or {}
+    if dfr.get("by"):
+        n = len(dfr.get("findings") or [])
+        lines += ["", f"The review of `{dfr['reviewed'][:7]}` was not posted: the PR moved to `{dfr['by'][:7]}` while "
+                      "it ran. The next round reviews the change since"
+                      + (f" and checks its {n} new finding{'s' if n != 1 else ''} against the new head before posting any."
+                         if n else ".")]
     if st.get("last_error"):
         lines += ["", f"The last review did not complete: {st['last_error']}. It runs again on the next change."]
     if st.get("run"):

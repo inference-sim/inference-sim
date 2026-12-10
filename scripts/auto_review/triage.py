@@ -69,14 +69,18 @@ def main() -> int:
                       # Why the last round's result was refused, so this round does not repeat it.
                       "last_error": (st or {}).get("last_error") or "",
                       # A large PR's review in parts: which files earlier parts read (prepare.py).
-                      "sweep": (st or {}).get("sweep")},
+                      "sweep": (st or {}).get("sweep"),
+                      # What the last round found but did not post, because the PR moved while it
+                      # ran: each is checked against the head before it is posted.
+                      "deferred": (st or {}).get("deferred")},
             "new_comments": [{k: c.get(k) for k in ("id", "source", "author", "body", "createdAt", "location", "inReplyTo", "state")}
                              for c in plan["new_comments"]],
             "requesters": plan["requesters"],
             "waits_met": plan.get("waits_met") or [],
             # "base" or "text" (title or body) when either changed since the last posted round.
             "edited": plan.get("edited") or [],
-            # The agent runs nothing, so CI's results on this head are its evidence of what runs.
+            # The agent runs nothing, so CI's results on this head are its evidence of what runs;
+            # the round does not wait for CI, so they may be partial.
             "ci": state.ci_context(view.get("statusCheckRollup") or []),
             "requests": plan["requests"],
         }

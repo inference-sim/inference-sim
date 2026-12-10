@@ -78,7 +78,7 @@ func TestAutoReview_Decide(t *testing.T) {
 		{"a request that asks for something else is still refused for an outside author",
 			map[string]any{"pr": open, "author_gate": "blocked", "comments": []any{writer("1", "alice", "2026-01-02T00:00:00Z", "@claude /auto-review skip qa-review")}},
 			"refuse"},
-		// A new head is re-checked at once, whatever CI on it says (#2933).
+		// A new head is re-checked at once, whatever CI on it says.
 		{"a new head is re-checked with CI passed",
 			map[string]any{"pr": open, "state": activeState("h1"), "ci": "pass"},
 			"step"},
@@ -192,12 +192,19 @@ func TestAutoReview_Approval(t *testing.T) {
 	}{
 		{"ready and not approved", activeState("h", finding(1, "fixed")), ready, "approve"},
 		{"an open finding blocks", activeState("h", finding(1, "open")), ready, "none"},
-		// CI is no condition: the base's required checks hold the merge (#2933).
+		// CI is no condition: merge gating is left to the base's required checks.
 		{"pending CI does not block", activeState("h"), with("ci", "pending"), "approve"},
 		{"failing CI does not block", activeState("h"), with("ci", "fail"), "approve"},
 		{"cancelled CI does not block", activeState("h"), with("ci", "cancelled"), "approve"},
 		{"no CI does not block", activeState("h"), with("ci", "none"), "approve"},
 		{"a conflict blocks", activeState("h"), with("mergeable", "CONFLICTING"), "none"},
+		{"an unknown merge state blocks", activeState("h"), with("mergeable", "UNKNOWN"), "none"},
+		{"an unread part blocks",
+			func() map[string]any {
+				s := activeState("h")
+				s["sweep"] = map[string]any{"head": "h", "left": 3}
+				return s
+			}(), ready, "none"},
 		{"an unreviewed head blocks", activeState("old"), ready, "none"},
 		{"an approval that stands is not repeated", activeState("h"), with("my_reviews", approved), "none"},
 		{"a dismissed approval is given again", activeState("h"), with("my_reviews", dismissed), "approve"},
@@ -495,23 +502,21 @@ func TestAutoReview_RoundLimitIsConfigurable(t *testing.T) {
 	}
 }
 
-// The status comment says when the last review is of a commit the PR has moved on from, whether
-// it was posted, and when the loop is paused.
-func TestAutoReview_StatusSaysSupersededAndPaused(t *testing.T) {
+// The status comment says when the last review was deferred because the PR moved while it ran,
+// how many findings wait to be checked, and when the loop is paused.
+func TestAutoReview_StatusSaysDeferredAndPaused(t *testing.T) {
 	t.Parallel()
 	st := activeState("aaaaaaa1111")
-	st["superseded"] = map[string]any{"reviewed": "aaaaaaa1111", "by": "bbbbbbb2222"}
+	st["deferred"] = map[string]any{"reviewed": "aaaaaaa1111", "by": "bbbbbbb2222", "summary": "",
+		"findings": []any{map[string]any{"title": "t"}, map[string]any{"title": "u"}}}
 	st["paused"], st["rounds"] = true, 10
 	got, _, out := arState(t, "render", map[string]any{"state": st, "live": map[string]any{}})
 	body, _ := got["body"].(string)
-	if !strings.Contains(body, "moved to `bbbbbbb`") || !strings.Contains(body, "Paused after 10 review rounds") {
-		t.Errorf("status does not report the superseded review or the pause:\n%s", out)
-	}
-	st["superseded"] = map[string]any{"reviewed": "aaaaaaa1111", "by": "bbbbbbb2222", "posted": true}
-	got, _, _ = arState(t, "render", map[string]any{"state": st, "live": map[string]any{}})
-	if body, _ := got["body"].(string); !strings.Contains(body, "The last review is of `aaaaaaa`: the PR moved to `bbbbbbb`") ||
-		strings.Contains(body, "was not posted") {
-		t.Errorf("status misreports a superseded review that was posted:\n%s", body)
+	for _, w := range []string{"The review of `aaaaaaa` was not posted: the PR moved to `bbbbbbb`",
+		"checks its 2 new findings against the new head", "Paused after 10 review rounds"} {
+		if !strings.Contains(body, w) {
+			t.Errorf("status lacks %q:\n%s", w, out)
+		}
 	}
 }
 
@@ -552,7 +557,7 @@ func TestAutoReview_OtherReviewsWakeTheAgent(t *testing.T) {
 			if got, _, out := arState(t, "decide", snap); got["mode"] != "none" {
 				t.Errorf("not approved: mode %v (%v), want none: another review waits for the next round\n%s", got["mode"], got["reason"], out)
 			}
-			// About to approve: CI passes and the branch merges, so the review must be read first.
+			// About to approve: the branch merges, so the review must be read first.
 			ready := map[string]any{"pr": map[string]any{"state": "OPEN", "head": "h", "mergeable": "MERGEABLE"}, "state": activeState("h"),
 				"ci": "pass", "comments": []any{c.comment}, "my_reviews": []any{}}
 			want := map[string]string{"step": "step", "none": "check"}[c.want]
@@ -788,6 +793,18 @@ func TestAutoReview_ReviewSaysWhyItDoesNotApprove(t *testing.T) {
 		{"every reason at once", activeState("h", f), with("head", "h2xxxxxx", "mergeable", "CONFLICTING"),
 			[]string{"#1 needs four PRs", "moved to `h2xxxxx`", "conflicts"}, nil},
 		{"an approval that stands", activeState("h"), with("my_reviews", approved), []string{"my approval stands"}, []string{"not yet"}},
+		{"an approval that stands with a blocking finding open", activeState("h", f), with("my_reviews", approved),
+			[]string{"not yet", "#1 needs four PRs"}, []string{"my approval stands"}},
+		{"an unread part", func() map[string]any {
+			s := activeState("h")
+			s["sweep"] = map[string]any{"head": "h", "left": 3}
+			return s
+		}(), ready, []string{"3 changed files are not reviewed yet"}, nil},
+		{"a refused approval", func() map[string]any {
+			s := activeState("h")
+			s["approve_blocked"] = map[string]any{"head": "h", "reason": "not allowed"}
+			return s
+		}(), ready, []string{"the approval was refused (not allowed)"}, nil},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -807,7 +824,7 @@ func TestAutoReview_ReviewSaysWhyItDoesNotApprove(t *testing.T) {
 }
 
 // A clean review that cannot approve says why in the review itself: here GitHub has not said
-// whether the branch merges. CI still running is no reason (#2933).
+// whether the branch merges. CI still running is no reason.
 func TestAutoReview_PostedReviewEndsWithTheApprovalLine(t *testing.T) {
 	t.Parallel()
 	dir, env := fakeGh(t, "h1", 1000)
@@ -835,8 +852,8 @@ func TestAutoReview_PostedReviewEndsWithTheApprovalLine(t *testing.T) {
 	}
 }
 
-// A clean review approves while CI on the head is still running or failing: the base's required
-// checks hold the merge (#2933).
+// A clean review approves while CI on the head is still running or failing: merge gating is
+// left to the base's required checks.
 func TestAutoReview_ApprovesWithoutWaitingForCI(t *testing.T) {
 	t.Parallel()
 	clean := map[string]any{"summary": "Checked `h1`: no issues to fix.", "findings": []any{}}
@@ -894,8 +911,7 @@ func TestAutoReview_ReRatingNeedsANote(t *testing.T) {
 	}
 }
 
-// A new head is reviewed at once on every base, whether or not CI runs there, and the status
-// says nothing about waiting for CI (#2933).
+// A new head is reviewed at once on every base, whether or not CI runs there.
 func TestAutoReview_NewHeadOnAnyBase(t *testing.T) {
 	t.Parallel()
 	for _, base := range []string{"main", "feature/x", "llm-d-r", "topic/x"} {
@@ -904,12 +920,6 @@ func TestAutoReview_NewHeadOnAnyBase(t *testing.T) {
 		if got, _, out := arState(t, "decide", snap); got["mode"] != "step" {
 			t.Errorf("base %s with no CI: mode %v, want step: %s", base, got["mode"], out)
 		}
-	}
-	st := activeState("h1")
-	st["base"] = "topic/x"
-	got, _, _ := arState(t, "render", map[string]any{"state": st, "live": map[string]any{}})
-	if strings.Contains(got["body"].(string), "CI does not run") {
-		t.Errorf("the status still speaks of waiting for CI:\n%s", got["body"])
 	}
 }
 
@@ -927,7 +937,6 @@ case "$*" in
     n=$(cat "$FAKE_DIR/n" 2>/dev/null || echo 0); n=$((n+1)); echo $n > "$FAKE_DIR/n"
     m=MERGEABLE; if [ "$n" -le "$FAKE_UNKNOWN" ]; then m=UNKNOWN; fi
     echo "{\"state\":\"OPEN\",\"headRefOid\":\"$FAKE_HEAD\",\"mergeable\":\"$m\",\"statusCheckRollup\":${FAKE_CI:-[]}}";;
-  *"actions/runs"*) if [ -n "$FAKE_FAIL_RUNS" ]; then echo "HTTP 502" >&2; exit 1; fi; echo "${FAKE_RUNS:-0}";;
   *"/compare/"*) echo "${FAKE_COMPARE:-diverged}";;
   *"-X POST"*"/reviews"*)
     if [ -n "$FAKE_FAIL_REVIEW" ]; then echo "HTTP 502" >&2; exit 1; fi
@@ -966,22 +975,27 @@ func runWith(t *testing.T, env []string, args ...string) (string, int) {
 	return string(out), cmd.ProcessState.ExitCode()
 }
 
-// A review of a commit the PR has moved on from is posted, bound to that commit and saying so,
-// while the commit is still in the PR; the state keeps the reviewed head, so the next triage
-// re-checks the delta from it. After a force-push that drops the commit, nothing is posted.
-func TestAutoReview_SupersededReviewIsPosted(t *testing.T) {
+// A round whose PR moved while it ran posts nothing: its new findings and summary wait in
+// `deferred`, its comments are offered again, and it counts toward the round limit. While the
+// commit it read is still in the PR, that commit becomes the reviewed head, so the next round
+// reviews only the change since; after a force-push that dropped it, the head stays put. A
+// round that posts clears `deferred`.
+func TestAutoReview_MovedHeadDefersTheReview(t *testing.T) {
 	t.Parallel()
 	result := map[string]any{"summary": "Checked `h1`.", "findings": []any{map[string]any{"id": 1, "status": "open",
 		"severity": "high", "title": "t", "path": "a.go", "line": 3, "body": "why"}}}
 	st0 := activeState("h0")
 	st0["rounds"] = 2
+	st0["deferred"] = map[string]any{"reviewed": "hx", "by": "h0", "summary": "old", "findings": []any{}}
+	plan := map[string]any{"handled_up_to": "2026-01-05T00:00:00Z"}
 	for _, c := range []struct {
-		name, live, compare string
-		posts               bool
-	}{{"head unchanged", "h1", "", true}, {"head moved on", "h2", "ahead", true}, {"history rewritten", "h2", "diverged", false}} {
+		name, live, compare, head string
+		posts                     bool
+	}{{"head unchanged", "h1", "", "h1", true}, {"head moved on", "h2", "ahead", "h1", false},
+		{"history rewritten", "h2", "diverged", "h0", false}} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			calls, inputs, st, code := arPost(t, st0, result, map[string]any{"parts": false}, nil,
+			calls, _, st, code := arPost(t, st0, result, map[string]any{"parts": false}, plan,
 				"FAKE_HEAD="+c.live, "FAKE_COMPARE="+c.compare)
 			if code != 0 {
 				t.Fatalf("post.py exit %d\n%s", code, calls)
@@ -989,38 +1003,42 @@ func TestAutoReview_SupersededReviewIsPosted(t *testing.T) {
 			if posted := strings.Contains(calls, "-X POST repos/o/r/pulls/1/reviews"); posted != c.posts {
 				t.Fatalf("review posted=%v, want %v\n%s", posted, c.posts, calls)
 			}
-			moved := c.live != "h1"
-			if !c.posts {
-				if st["head"] != "h0" || st["rounds"] != float64(2) {
-					t.Errorf("a discarded review moved the state: head %v, rounds %v", st["head"], st["rounds"])
+			if st["head"] != c.head || st["rounds"] != float64(3) {
+				t.Errorf("state head %v rounds %v, want %s and 3", st["head"], st["rounds"], c.head)
+			}
+			d, _ := st["deferred"].(map[string]any)
+			if c.posts {
+				if d != nil {
+					t.Errorf("a posted round left deferred %v", d)
 				}
 				return
 			}
-			if !strings.Contains(inputs, `"commit_id": "h1"`) {
-				t.Errorf("the review is not bound to the commit it read:\n%s", inputs)
+			fs, _ := d["findings"].([]any)
+			if d == nil || d["reviewed"] != "h1" || d["by"] != "h2" || d["summary"] != "Checked `h1`." || len(fs) != 1 ||
+				fs[0].(map[string]any)["title"] != "t" || fs[0].(map[string]any)["body"] != "why" {
+				t.Errorf("deferred %v, want the round's finding and summary, read at h1, moved to h2", d)
 			}
-			if got := strings.Contains(inputs, "**Superseded:** the head moved to `h2` while this round ran. This review is of `h1`"); got != moved {
-				t.Errorf("superseded line present=%v, want %v:\n%s", got, moved, inputs)
+			if st["handled_up_to"] != "2026-01-01T00:00:00Z" {
+				t.Errorf("handled_up_to %v: the round's comments are not offered again", st["handled_up_to"])
 			}
-			wantRounds := float64(3)
-			if moved {
-				wantRounds = 2
-			}
-			if st["head"] != "h1" || st["rounds"] != wantRounds {
-				t.Errorf("state head %v rounds %v, want h1 and %v", st["head"], st["rounds"], wantRounds)
-			}
-			sup, _ := st["superseded"].(map[string]any)
-			if moved != (sup != nil && sup["posted"] == true && sup["by"] == "h2") {
-				t.Errorf("superseded record %v (moved=%v)", st["superseded"], moved)
-			}
-			if !moved {
-				return
-			}
-			snap := map[string]any{"pr": map[string]any{"state": "OPEN", "head": "h2", "base": "main"}, "state": st, "ci": "pass"}
+			snap := map[string]any{"pr": map[string]any{"state": "OPEN", "head": "h2", "base": "main"}, "state": st, "ci": "pending"}
 			if got, _, out := arState(t, "decide", snap); got["mode"] != "step" {
-				t.Errorf("the next triage does not re-check the delta: mode %v\n%s", got["mode"], out)
+				t.Errorf("the next triage does not start the round that checks them: mode %v\n%s", got["mode"], out)
 			}
 		})
+	}
+	// A failed round posts nothing either: its comments are offered again.
+	_, _, st, _ := arPost(t, st0, map[string]any{"findings": "not a list"}, map[string]any{"parts": false}, plan)
+	if st["last_error"] == "" || st["handled_up_to"] != "2026-01-01T00:00:00Z" {
+		t.Errorf("failed round: last_error %q, handled_up_to %v; want an error and the old mark", st["last_error"], st["handled_up_to"])
+	}
+	// Deferred findings start a round even when the head is back at the commit they were read on.
+	st = activeState("h1")
+	st["deferred"] = map[string]any{"reviewed": "h1", "by": "h2", "findings": []any{map[string]any{"title": "t"}}}
+	snap := map[string]any{"pr": map[string]any{"state": "OPEN", "head": "h1", "base": "main", "mergeable": "MERGEABLE"},
+		"state": st, "ci": "pass", "comments": []any{}, "my_reviews": []any{}}
+	if got, _, out := arState(t, "decide", snap); got["mode"] != "step" {
+		t.Errorf("deferred findings on an unmoved head: mode %v, want step\n%s", got["mode"], out)
 	}
 }
 
@@ -1325,7 +1343,7 @@ func TestAutoReview_ArrivalOnTheBaseWakesOnce(t *testing.T) {
 }
 
 // A new base or a new title or body is re-checked without a new commit; with a new commit, the
-// review after CI covers it. A state that never recorded what it saw is not woken by that alone.
+// review of the new head covers it. A state that never recorded what it saw is not woken by that alone.
 func TestAutoReview_EditIsRechecked(t *testing.T) {
 	t.Parallel()
 	seen := map[string]any{"base": "main", "text": "t1"}
@@ -1439,8 +1457,9 @@ esac
 }
 
 // A round that posts counts toward the limit, records the arrivals it saw (so each wakes the agent
-// once) and what it reviewed (`seen`), and keeps each finding's waits_on; a round whose PR moved
-// while the agent worked posts nothing and records none of these.
+// once) and what it reviewed (`seen`), and keeps each finding's waits_on. A round whose PR moved
+// while the agent worked posts nothing, so it records no arrival as seen; it still counts, and
+// what it read stays read.
 func TestAutoReview_PostRecordsWhatArrived(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -1449,14 +1468,11 @@ func TestAutoReview_PostRecordsWhatArrived(t *testing.T) {
 		seen   []any
 	}{
 		{"h1", 4, []any{`1:{"paths": [], "prs": [9]}`}},
-		{"h2", 3, nil},
+		{"h2", 4, nil},
 	} {
 		st := postAfterArrival(t, tc.head)
 		if st["rounds"] != tc.rounds {
 			t.Errorf("head %s: rounds = %v, want %v", tc.head, st["rounds"], tc.rounds)
-		}
-		if posted := tc.head == "h1"; (st["seen"] != nil) != posted {
-			t.Errorf("head %s: seen = %v; only a round that posts records what it reviewed", tc.head, st["seen"])
 		}
 		if seen, _ := st["waits_seen"].([]any); fmt.Sprint(seen) != fmt.Sprint(tc.seen) {
 			t.Errorf("head %s: waits_seen = %v, want %v", tc.head, st["waits_seen"], tc.seen)
@@ -2284,7 +2300,7 @@ func TestAutoReview_OneReviewPerHead(t *testing.T) {
 			t.Errorf("round %d at an unchanged head posted again:\n%s", i, calls)
 		}
 	}
-	// CI changing is no change to the approval line (#2933); GitHub not saying whether the branch
+	// CI changing is no change to the approval line; GitHub not saying whether the branch
 	// merges is.
 	if calls, _, _, _ = arPost(t, st, same, map[string]any{"parts": false}, nil, ciFail); posts(calls) != 0 {
 		t.Errorf("CI failing changed nothing and posted again:\n%s", calls)
