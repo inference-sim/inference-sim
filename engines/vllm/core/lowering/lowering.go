@@ -255,6 +255,9 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 	// A model whose code token-shards its residual stream itself under MegaMoE routes the rank's
 	// shard through the MegaMoE launch, without FusedMoE's sequence-parallel MoE (megaMoE).
 	mega := megaMoEOf(g, eng, c.family)
+	if why := megaMoENotModelled(g, eng, c.family); mega == nil && why != "" {
+		note("mega_moe", "not modelled", why)
+	}
 	megaSP := mega != nil && mega.sequenceParallel != nil && mega.sequenceParallel(pl)
 	if megaSP {
 		lay.ModelSequenceParallel, lay.SequenceParallelMoE = true, false
@@ -681,7 +684,22 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 	p.Collectives.MoEDispatches = lay.moeDispatches()
 	p.Collectives.MoERoutedAll2All = pl.EnableExpertParallel && p.Collectives.MoEDispatches &&
 		p.MoE.Dispatch != (plan.KernelImpl{})
-	// A MegaMoE launch moves its dispatch and combine itself, over a symmetric buffer (megaMoE).
+	// A MegaMoE launch moves its dispatch and combine itself, over a symmetric buffer (megaMoE),
+	// whatever routed all2all backend is stated: DeepGemmMegaMoEExperts never reads the all2all
+	// manager (deep_gemm_mega_moe.py:989-1108@3b3ffc97), and a stated backend is bound to passthrough
+	// only beside FLASHINFER_MOE_EP_BACKENDS (bind_passthrough_all2all_backend,
+	// vllm/config/kernel.py:223-256@3b3ffc97), so it is accepted and runs no dispatch.
+	if mega != nil && p.Collectives.MoERoutedAll2All {
+		note("mega_moe_all2all_backend", "not run",
+			"the stated all2all_backend "+strconv.Quote(backend)+" is accepted beside moe_backend "+
+				strconv.Quote(eng.MoEBackend)+", but the MegaMoE launch never uses the all2all manager "+
+				"(DeepGemmMegaMoEExperts.forward, vllm/model_executor/layers/fused_moe/deep_gemm_mega_moe.py:"+
+				"989-1108@3b3ffc97; bind_passthrough_all2all_backend binds only FLASHINFER_MOE_EP_BACKENDS, "+
+				"vllm/config/kernel.py:223-256@3b3ffc97), so the dispatch and combine are priced in-kernel, "+
+				"not as that backend's all-to-all")
+		p.MoE.Dispatch = plan.KernelImpl{}
+		p.Collectives.MoERoutedAll2All = false
+	}
 	p.Collectives.MoEDispatchInKernel = mega != nil && p.Collectives.MoEDispatches &&
 		!p.Collectives.MoERoutedAll2All
 	if stackRoutedExperts(g) > 0 && backend != eng.All2AllBackend && (eng.All2AllBackend != "" || backend != in.Rules.EffectiveAll2AllBackend("")) {

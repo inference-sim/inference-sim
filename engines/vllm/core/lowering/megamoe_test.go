@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/inference-sim/inference-sim/engines/vllm/core/engineconfig"
+	vllmrules "github.com/inference-sim/inference-sim/engines/vllm/core/rulepack"
 	"github.com/inference-sim/inference-sim/engines/vllm/core/vllmsettings"
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine/plan"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/deployment"
@@ -16,6 +17,7 @@ import (
 const (
 	megaTP8EP8 = "tp: 8, pp: 1, dp: 1, enable_expert_parallel: true"
 	megaDEP8   = "tp: 1, pp: 1, dp: 8, enable_expert_parallel: true"
+	megaDEP12  = "tp: 1, pp: 1, dp: 12, enable_expert_parallel: true"
 )
 
 var pinMega = vllmsettings.Settings{MoEBackend: "deep_gemm_mega_moe"}
@@ -101,6 +103,13 @@ func TestMegaMoEUnmodelledKeepsTheEarlierPlan(t *testing.T) {
 			if l.Plan.Collectives.MoEDispatchInKernel || len(l.Plan.FusedGEMMRoles) > 0 {
 				t.Errorf("in-kernel %t, fused %v: an unmodelled MegaMoE pool states neither",
 					l.Plan.Collectives.MoEDispatchInKernel, l.Plan.FusedGEMMRoles)
+			}
+			// vLLM builds a MegaMoE launch here, so the Result says the launch is not priced (SIM-2).
+			if v, ok := noteValue(l, "mega_moe"); !ok || v != "not modelled" {
+				t.Errorf("mega_moe note = %q (%t), want \"not modelled\"", v, ok)
+			}
+			if _, ok := noteValue(lowered(t, at, vllmsettings.Settings{}), "mega_moe"); ok {
+				t.Error("the default MoE backend carries a mega_moe note")
 			}
 		})
 	}
@@ -190,6 +199,11 @@ func TestMegaMoERefusesWhatTheModelCodeRefuses(t *testing.T) {
 		{"qwen4-exp no ep", where{"qwen3.8-flash-next", "b300", "tp: 1, pp: 1, dp: 8"}, "Qwen4Exp MegaMoE requires expert parallel"},
 		{"qwen4-exp nvfp4", where{"qwen3.8-flash-next-nvfp4", "b300", megaDEP8}, "reads BF16, 128x128 block-FP8, MXFP8 or MXFP4 experts"},
 		{"qwen4-exp dep8", where{"qwen3.8-flash-next", "b300", megaDEP8}, ""},
+		// Each model's expert divisibility: 896 % 12, 128 % 12, 512 % 12 and 288 % 5 are not 0.
+		{"kimi-k3 dep12", where{"kimi-k3", "gb200-nvl72", megaDEP12}, "Kimi K3 num_experts=896 must be divisible by EP size 12"},
+		{"minimax-m3.1 dep12", where{"minimax-m3.1-flash", "gb200-nvl72", megaDEP12}, "num_experts=128 divisible by the EP size 12"},
+		{"qwen4-exp dep12", where{"qwen3.8-flash-next", "gb200-nvl72", megaDEP12}, "512 experts do not divide evenly over 12 EP ranks"},
+		{"glm-5.3-flash dep5", where{"glm-5.3-flash", "b300", "tp: 1, pp: 1, dp: 5, enable_expert_parallel: true"}, "n_physical_experts=288 must be divisible by ep_size=5"},
 		// SM90: MXFP4 becomes MEGA_MOE_MXFP4_SM90, swiglu only (deep_gemm_mega_moe.py:333-343@3b3ffc97);
 		// other formats but the SM90 block-FP8 ones are refused (:227-232); where vLLM runs the SM90
 		// kernel no coefficient prices it (#2889).
@@ -274,5 +288,124 @@ func TestMiniMaxMegaMoERefusesEveryMTPAlias(t *testing.T) {
 	s.Speculative = &vllmsettings.Speculative{Method: "dspark", NumSpecTokens: 5}
 	if err := refuseMegaMoE(g, s, pl, 10); err != nil {
 		t.Errorf("dspark refused: %v", err)
+	}
+}
+
+// noteValue is the value of the plan note named name, and whether there is one.
+func noteValue(l *plan.Lowered, name string) (string, bool) {
+	for _, n := range l.Notes {
+		if n.Name == name {
+			return n.Value, true
+		}
+	}
+	return "", false
+}
+
+// A modelled MegaMoE pool carries no "not modelled" note.
+func TestMegaMoEModelledPoolIsNotNotedUnmodelled(t *testing.T) {
+	l := lowered(t, where{"kimi-k3", "b300", megaTP8EP8}, pinMega)
+	if v, _ := noteValue(l, "mega_moe"); v != "priced as its parts" {
+		t.Errorf("mega_moe note = %q, want \"priced as its parts\"", v)
+	}
+}
+
+// EPLB's unstated redundant-expert count resolves before the MegaMoE divisibility checks, to the
+// smallest count that lets the EP width divide the experts (compute_eplb_num_redundant_experts,
+// vllm/config/parallel.py:783-807@3b3ffc97): Qwen4-exp's 512 experts at DEP12 run with 4 redundant
+// experts, 516 / 12 = 43 (n_physical_experts, vllm/models/qwen4_exp/nvidia/mega_moe.py:342-352@3b3ffc97).
+// A stated count that does not divide is refused, as vLLM refuses it.
+func TestMegaMoEResolvesEPLBRedundantExperts(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		count   *int
+		want    int
+		refused string
+	}{
+		{"unstated", nil, 4, ""},
+		{"stated four", new(4), 4, ""},
+		{"stated three", new(3), 0, "515 experts do not divide evenly over 12 EP ranks"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s := pinMega
+			s.EPLB = &vllmsettings.EPLB{Enabled: true, NumRedundantExperts: c.count}
+			l, err := tryLower(t, where{"qwen3.8-flash-next", "gb200-nvl72", megaDEP12}, s)
+			if c.refused != "" {
+				if err == nil || !strings.Contains(err.Error(), c.refused) {
+					t.Fatalf("err = %v, want a refusal with %q", err, c.refused)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := l.Plan.MoE.RedundantExperts; got != c.want {
+				t.Errorf("redundant experts = %d, want %d", got, c.want)
+			}
+		})
+	}
+}
+
+// A stated routed all2all backend does not take the dispatch from a MegaMoE launch: vLLM accepts it
+// beside deep_gemm_mega_moe (bind_passthrough_all2all_backend binds only FLASHINFER_MOE_EP_BACKENDS,
+// vllm/config/kernel.py:223-256@3b3ffc97), and DeepGemmMegaMoEExperts.forward never uses the all2all
+// manager (vllm/model_executor/layers/fused_moe/deep_gemm_mega_moe.py:989-1108@3b3ffc97). The plan
+// prices the dispatch in-kernel, notes the ignored backend, and the default MoE backend keeps it.
+func TestMegaMoEIgnoresAStatedRoutedAll2AllBackend(t *testing.T) {
+	ll := vllmsettings.Settings{All2AllBackend: "deepep_low_latency"}
+	for _, c := range []struct {
+		name string
+		at   where
+		mega vllmsettings.Settings
+	}{
+		{"kimi-k3 tp8 ep8", where{"kimi-k3", "b300", megaTP8EP8}, vllmsettings.Settings{MoEBackend: pinMega.MoEBackend, All2AllBackend: ll.All2AllBackend}},
+		{"kimi-k3 dep8", where{"kimi-k3", "b300", megaDEP8}, vllmsettings.Settings{MoEBackend: pinMega.MoEBackend, All2AllBackend: ll.All2AllBackend}},
+		{"deepseek-v4.1 dep8", where{"deepseek-v4.1-flash", "b300", megaDEP8}, vllmsettings.Settings{MoEBackend: pinMega.MoEBackend, All2AllBackend: ll.All2AllBackend}},
+		{"ergo dep2", where{"ergo", "gb200-nvl72", megaDEP2}, megaBuild(ll)},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			l := lowered(t, c.at, c.mega)
+			col := l.Plan.Collectives
+			if !col.MoEDispatchInKernel || col.MoERoutedAll2All || l.Plan.MoE.Dispatch != (plan.KernelImpl{}) {
+				t.Errorf("in-kernel %t, routed %t, dispatch %+v: want the launch's own dispatch",
+					col.MoEDispatchInKernel, col.MoERoutedAll2All, l.Plan.MoE.Dispatch)
+			}
+			if v, ok := noteValue(l, "mega_moe_all2all_backend"); !ok || v != "not run" {
+				t.Errorf("mega_moe_all2all_backend note = %q (%t), want \"not run\"", v, ok)
+			}
+			def := ll
+			def.VLLMBuild = c.mega.VLLMBuild
+			// At TP8/EP8 with dp 1 the default backend runs no dispatch at all (the override in lower).
+			if dc := lowered(t, c.at, def).Plan.Collectives; dc.MoEDispatches && !dc.MoERoutedAll2All {
+				t.Error("the default MoE backend does not run the stated DeepEP low-latency all-to-all")
+			}
+		})
+	}
+}
+
+// Kimi K3 builds its latent projections replicated (routed_expert_down_proj and
+// routed_expert_up_proj are ReplicatedLinear, vllm/models/kimi_k3/nvidia/model.py:507, 524@3b3ffc97),
+// on every backend; K3.1 is served by the same class (registry.py:496-499@3b3ffc97).
+func TestKimiK3LatentProjectionsAreReplicated(t *testing.T) {
+	for _, m := range []string{"kimi-k3", "kimi-k3.1"} {
+		g, err := data.Model(m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s := shardingOf(vllmrules.Lookup(rulesVersion), g)
+		seen := 0
+		for _, lk := range g.LayerKinds {
+			for _, n := range lk.Nodes {
+				if n.Role != "routed_expert_down_proj" && n.Role != "routed_expert_up_proj" {
+					continue
+				}
+				seen++
+				if got := s.tpLayout(n); got != "replicated" {
+					t.Errorf("%s %s %s: layout %q, want replicated", m, lk.ID, n.Role, got)
+				}
+			}
+		}
+		if seen == 0 {
+			t.Errorf("%s states no latent projection", m)
+		}
 	}
 }

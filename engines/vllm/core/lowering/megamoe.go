@@ -5,6 +5,7 @@ package lowering
 import (
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/inference-sim/inference-sim/engines/vllm/core/engineconfig"
@@ -76,6 +77,31 @@ func megaMoEOf(g *model.Graph, eng vllmsettings.Settings, family int) *megaMoE {
 		return nil
 	}
 	return &r.megaMoE
+}
+
+// megaMoENotModelled is why a pin pool that names megaMoEBackend on an SM100-family part keeps the
+// generic MoE price although vLLM builds a MegaMoE launch for its architecture, so the Result says the
+// launch is not priced; "" where megaMoEOf answers the pool or vLLM builds no MegaMoE for it.
+func megaMoENotModelled(g *model.Graph, eng vllmsettings.Settings, family int) string {
+	if g == nil || eng.VLLMBuild != "" || family != 10 || !runsMegaMoEBackend(eng) || stackRoutedExperts(g) == 0 {
+		return ""
+	}
+	arch := strings.TrimSpace(g.Global.Architecture)
+	const keeps = "; the pool keeps the generic MoE price, its dispatch and combine priced as the framework " +
+		"collective the launch does not run"
+	if r, ok := megaMoERules[arch]; ok && r.applies != nil && !r.applies(g) {
+		return "vLLM builds DeepGEMM MegaMoE for " + arch + " under moe_backend " + strconv.Quote(megaMoEBackend) +
+			" (vllm/model_executor/models/registry.py@3b3ffc97), but how it runs this checkpoint's " +
+			routedExpertFormat(g) + " routed experts is not modelled (the layer runs MEGA_MOE_MXFP4, " +
+			"vllm/models/deepseek_v4/nvidia/model.py:397, kimi_k3/nvidia/model.py:578@3b3ffc97)" + keeps
+	}
+	if museSparkArchitectures[arch] {
+		return "vLLM builds MuseSparkMegaMoEExperts for " + arch + " under moe_backend " +
+			strconv.Quote(megaMoEBackend) + " (vllm/models/muse_spark/nvidia/model.py:636@3b3ffc97), with a " +
+			"per-step sequence parallelism and a TRT-LLM MoE below a token threshold (:395-404, 546; " +
+			"mega_moe.py:63-77@3b3ffc97) a pool plan cannot state, so it is not modelled" + keeps
+	}
+	return ""
 }
 
 // megaMoERule is a pin rule and the checkpoints it is known for.
@@ -266,9 +292,12 @@ func refuseMegaMoE(g *model.Graph, eng vllmsettings.Settings, pl deployment.Para
 		return fmt.Errorf("moe_backend %q on %s: %q (%s@3b3ffc97)", megaMoEBackend, arch, msg, at)
 	}
 	ep := max(pl.TP, 1) * max(pl.DP, 1)
+	// The physical experts EPLB runs: an unstated redundant count resolves to the smallest that makes
+	// the expert-parallel width divide them (compute_eplb_num_redundant_experts,
+	// vllm/config/parallel.py:783-807@3b3ffc97), as the plan's RedundantExperts does.
 	physical := stackRoutedExperts(g)
 	if eng.EPLB != nil && eng.EPLB.Enabled {
-		physical += eng.EPLB.NumRedundantExperts
+		physical += engineconfig.RedundantExperts(eng.EPLB.NumRedundantExperts, stackRoutedExperts(g), ep)
 	}
 	switch arch {
 	case kimiK3Architecture, kimiK31Architecture:
@@ -462,8 +491,8 @@ const megaMoEActivationBytes = 2
 //
 //   - The launch is priced as its parts: the routed grouped GEMM by its weight format's ramp, a fused
 //     shared expert's GEMMs each at the longer of its compute and its weight read, and the dispatch and
-//     combine, where the plan's dispatch is the dense one, as its bytes at the expert group's link
-//     rates with no NCCL launch floor. No overlap of the communication with the GEMMs is credited.
+//     combine as its bytes at the expert group's link rates with no NCCL launch floor, whatever routed
+//     all2all backend is stated (lower). No overlap of the communication with the GEMMs is credited.
 //   - Padding rows are not routed (MoESkipsPadding).
 //   - Under the model's own sequence parallelism, the last hidden state's all-gather before the head,
 //     one a step, is not priced.
@@ -472,10 +501,10 @@ func pinMegaMoENotes(arch, at string) func(vllmsettings.Settings, bool, func(nam
 		note("mega_moe", "priced as its parts",
 			"no coefficient measures DeepGEMM MegaMoE; the routed experts are priced by their weight format's grouped "+
 				"GEMM, a shared expert the launch fuses at the longer of its compute and its weight read, and the in-kernel "+
-				"dispatch and combine, when the plan's dispatch is the dense one (allgather_reducescatter), as its bytes "+
+				"dispatch and combine as its bytes "+
 				"at the expert group's link rates with no NCCL launch floor, as the kernel moves them itself over a "+
 				"symmetric buffer (vllm/model_executor/layers/fused_moe/deep_gemm_mega_moe.py:989-1108@3b3ffc97), with no "+
-				"overlap credit; a stated routed all2all backend keeps that backend's NCCL all-to-all price; padding rows "+
+				"overlap credit; a stated routed all2all backend is not run, as the launch never uses it; padding rows "+
 				"are not routed (prepare_megamoe.py:110-158@3b3ffc97) ("+at+"@3b3ffc97, "+arch+")")
 		if sp {
 			note("sequence_parallel_final_gather", "not priced",

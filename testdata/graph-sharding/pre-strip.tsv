@@ -1707,6 +1707,8 @@ kimi-k3	layer:kda_moe	AllReduce	mixer_out	0		tensor_parallel
 kimi-k3	layer:kda_moe	AllReduce	mlp_out	0		tensor_parallel_unless_sp_moe
 kimi-k3	layer:kda_moe	Elementwise	shared_act	0	sharded	
 kimi-k3	layer:kda_moe	GEMM	router	0	replicated	
+kimi-k3	layer:kda_moe	GEMM	routed_expert_down_proj	0	replicated	
+kimi-k3	layer:kda_moe	GEMM	routed_expert_up_proj	0	replicated	
 kimi-k3	layer:kda_moe	GEMM	shared_down	0	row	
 kimi-k3	layer:kda_moe	GEMM	shared_gate_up	0	column	
 kimi-k3	layer:mla_moe	All2All	moe_dispatch_combine	0		expert_parallel
@@ -1715,6 +1717,8 @@ kimi-k3	layer:mla_moe	AllReduce	mlp_out	0		tensor_parallel_unless_sp_moe
 kimi-k3	layer:mla_moe	Elementwise	shared_act	0	sharded	
 kimi-k3	layer:mla_moe	GEMM	qkv_a_proj	0	replicated	
 kimi-k3	layer:mla_moe	GEMM	router	0	replicated	
+kimi-k3	layer:mla_moe	GEMM	routed_expert_down_proj	0	replicated	
+kimi-k3	layer:mla_moe	GEMM	routed_expert_up_proj	0	replicated	
 kimi-k3	layer:mla_moe	GEMM	shared_down	0	row	
 kimi-k3	layer:mla_moe	GEMM	shared_gate_up	0	column	
 kimi-k3-dspark	head	GEMM	lm_head	0	column	
@@ -1747,6 +1751,8 @@ kimi-k3.1	layer:dsa_moe	Elementwise	shared_act	0	sharded
 kimi-k3.1	layer:dsa_moe	GEMM	index_wq_b	0	replicated	
 kimi-k3.1	layer:dsa_moe	GEMM	qkv_a_wk_weights_proj	0	replicated	
 kimi-k3.1	layer:dsa_moe	GEMM	router	0	replicated	
+kimi-k3.1	layer:dsa_moe	GEMM	routed_expert_down_proj	0	replicated	
+kimi-k3.1	layer:dsa_moe	GEMM	routed_expert_up_proj	0	replicated	
 kimi-k3.1	layer:dsa_moe	GEMM	shared_down	0	row	
 kimi-k3.1	layer:dsa_moe	GEMM	shared_gate_up	0	column	
 kimi-k3.1	layer:kda_dense	AllReduce	mixer_out	0		tensor_parallel
@@ -1756,6 +1762,8 @@ kimi-k3.1	layer:kda_moe	AllReduce	mixer_out	0		tensor_parallel
 kimi-k3.1	layer:kda_moe	AllReduce	mlp_out	0		tensor_parallel_unless_sp_moe
 kimi-k3.1	layer:kda_moe	Elementwise	shared_act	0	sharded	
 kimi-k3.1	layer:kda_moe	GEMM	router	0	replicated	
+kimi-k3.1	layer:kda_moe	GEMM	routed_expert_down_proj	0	replicated	
+kimi-k3.1	layer:kda_moe	GEMM	routed_expert_up_proj	0	replicated	
 kimi-k3.1	layer:kda_moe	GEMM	shared_down	0	row	
 kimi-k3.1	layer:kda_moe	GEMM	shared_gate_up	0	column	
 kimi-k3.1-dspark	head	GEMM	lm_head	0	column	
