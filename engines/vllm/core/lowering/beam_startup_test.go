@@ -108,7 +108,12 @@ func TestBeamParserConstrainsEveryRequestUnlessItsOutputGrammarIsOff(t *testing.
 			noted := false
 			for _, n := range l.Notes {
 				if n.Name == "grammar_constrained_decoding" {
-					noted = strings.Contains(n.Reason, "NOT priced") && strings.Contains(n.Reason, beamGrammarIssue)
+					parser := "reasoning_parser"
+					if c.s.ReasoningParser != "beam" {
+						parser = "tool_call_parser"
+					}
+					noted = n.Value == "priced in part" && strings.HasPrefix(n.Reason, parser+" \"beam\"") &&
+						strings.Contains(n.Reason, "NOT priced") && strings.Contains(n.Reason, beamGrammarIssue)
 				}
 			}
 			if c.constrained {

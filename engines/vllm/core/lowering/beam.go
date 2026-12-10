@@ -286,9 +286,14 @@ func beamSampling(g *model.Graph, sp plan.SamplingPlan) plan.SamplingPlan {
 // The grammar bitmask kernel's share of the sampling plan: vLLM's own Triton kernel
 // _apply_grammar_bitmask_kernel, launched eagerly in sample() after the softcap and before the sampler
 // (vllm/v1/worker/gpu/structured_outputs.py:30-130, vllm/v1/worker/gpu/model_runner.py:1768-1783@3b3ffc97),
-// over one row a sampled position of each constrained request (k + 1 under speculation,
+// with one bitmask row per sampled position of each constrained request (k + 1 under speculation,
 // mask_stride, vllm/v1/structured_output/__init__.py:364-366,476-478@3b3ffc97), reading one int32 of
-// bitmask per 32 vocabulary entries (utils.py:56-57) and writing -inf only to the disallowed entries.
+// bitmask per 32 vocabulary entries (vllm/v1/structured_output/utils.py:56-57@3b3ffc97) and writing -inf
+// only to the disallowed entries. The plan prices it over the rows the rank samples: vLLM loads
+// mask_stride rows for every constrained request that is not mid-prefill, so a prompt's first token
+// under speculation, a step that proposes no drafts and a trimmed verify read more rows than priced,
+// and a mid-prefill chunk fewer (vllm/v1/worker/gpu/structured_outputs.py:99-115,
+// vllm/v1/core/sched/scheduler.py:2519-2524@3b3ffc97); a row is a few tens of kilobytes.
 const (
 	beamBitmaskLaunches        = 1
 	beamBitmaskBytesPerElement = 4.0 / 32
@@ -318,8 +323,10 @@ func beamGrammarNote(parser string) string {
 		"over every sampled row (one eager launch, and 4 bytes of bitmask read per 32 vocabulary entries, at " +
 		"the HBM rate), and the step boundary under async scheduling: a step that decodes is sampled only " +
 		"after the host has processed the previous step's output (vllm/v1/engine/core.py:798-833,875-901" +
-		"@3b3ffc97), so the scheduler host overlaps only the forward pass, not the head, sampler or " +
-		"drafter. NOT priced (" + beamGrammarIssue + "): the host's xgrammar work each step (a " +
+		"@3b3ffc97), priced as the scheduler host overlapping only the forward pass, not the head, sampler or " +
+		"drafter (an approximation: vLLM runs the next schedule beside the deferred sampling, which the " +
+		"registry's one scheduler-host figure cannot separate from the output processing). NOT priced (" +
+		beamGrammarIssue + "): the host's xgrammar work each step (a " +
 		"bitmask fill per sampled row, the draft accepts and rollback, and the accept of the sampled " +
 		"tokens in update_from_output; vllm/v1/structured_output/__init__.py:353-505@3b3ffc97), which no " +
 		"registry entry measures, so the step boundary exposes only the host time the registry already " +
@@ -327,13 +334,15 @@ func beamGrammarNote(parser string) string {
 		"(WAITING_FOR_STRUCTURED_OUTPUT_GRAMMAR, vllm/v1/request.py:125-126@3b3ffc97), so a request is " +
 		"schedulable at once; the bitmask's IPC, staging and host-to-device copies, the row mapping's copy " +
 		"and, with a drafter, the draft-token fetch (vllm/v1/worker/gpu/structured_outputs.py:30-86, " +
-		"vllm/v1/engine/core.py:886-893@3b3ffc97); and the kernel's writes to disallowed entries, " +
-		"whose count is the grammar state's"
+		"vllm/v1/engine/core.py:887-894@3b3ffc97); the bitmask rows vLLM reads beyond the rows sampled (a " +
+		"prompt's first token under speculation, a step without drafts); and the kernel's writes to " +
+		"disallowed entries, whose count is the grammar state's."
 }
 
 // beamMulticast is whether the catalog states that the chip's GPUs share NVLink multicast memory
 // (hardware.Chip.NVLinkMulticast, the CU_DEVICE_ATTRIBUTE_MULTICAST_SUPPORTED that FlashInfer's
-// is_multicast_supported returns, allreduce.py:45-46), and whether it states it at all.
+// is_multicast_supported returns, vllm/models/beam/nvidia/allreduce.py:45-46@3b3ffc97), and whether
+// it states it at all.
 func beamMulticast(chip hardware.Chip) (multicast, known bool) {
 	if chip.NVLinkMulticast == nil {
 		return false, false
@@ -361,8 +370,9 @@ func beamLayerKinds(g *model.Graph) (layers, moe int, err error) {
 }
 
 // beamLowering states what Beam's own kernels change in the plan p: the launches its fused boundaries,
-// KV insert and unmerged gate projection add or remove (p.Launches), and its logit softcap
-// (p.Sampling). It runs after the batch limits and the attention backends are resolved. A model that
+// KV insert and unmerged gate projection add or remove (p.Launches), its logit softcap (p.Sampling),
+// and, where the Beam parser constrains every request, the grammar bitmask and the sampler awaiting
+// the host (beamGrammarSampling), with a note naming what is not priced. It runs after the batch limits and the attention backends are resolved. A model that
 // is not Beam is left as it is.
 func beamLowering(g *model.Graph, c *lowerContext, eng vllmsettings.Settings, backends *attentionSelection,
 	p *plan.PoolPlan, note func(name, value, reason string)) error {

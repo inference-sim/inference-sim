@@ -16,6 +16,8 @@ import (
 	"github.com/inference-sim/inference-sim/engines/vllm/internal/upstream"
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine/plan"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/deployment"
+	"github.com/inference-sim/inference-sim/substrate/contracts/spec/hardware"
+	latencykernel "github.com/inference-sim/inference-sim/substrate/kernel"
 )
 
 // beam_fusions.json is vLLM 3b3ffc97's own decisions for Beam, printed by oracle/beamfusion/oracle.py,
@@ -77,6 +79,7 @@ type beamOracle struct {
 		Requests   int    `json:"requests"`
 		MaskStride int    `json:"mask_stride"`
 		Vocab      int    `json:"vocab"`
+		Copies     int    `json:"bitmask_copies"`
 		Launches   []struct {
 			Grid         []int  `json:"grid"`
 			BitmaskRows  int    `json:"bitmask_rows"`
@@ -277,10 +280,24 @@ func TestBeamSoftcapMatchesTheRelease(t *testing.T) {
 // sampling plan's beamBitmaskLaunches and beamBitmaskBytesPerElement, at each checkpoint's vocabulary.
 func TestBeamGrammarBitmaskMatchesTheRelease(t *testing.T) {
 	o := readBeamOracle(t)
-	if len(o.Grammar) == 0 {
-		t.Fatal("the oracle ran no grammar bitmask case")
+	// Every target checkpoint at mask stride 1 (no drafter) and 8 (the recipe's 7-token DFlash2).
+	want := map[string]bool{}
+	for _, m := range []string{"beam-1.0-501b-a23b", "beam-1.0-501b-a23b-fp8", "beam-1.0-501b-a23b-nvfp4"} {
+		for _, stride := range []int{1, 8} {
+			want[m+"/"+strconv.Itoa(stride)] = true
+		}
 	}
 	for _, r := range o.Grammar {
+		delete(want, r.Model+"/"+strconv.Itoa(r.MaskStride))
+	}
+	if len(want) > 0 {
+		t.Fatalf("the oracle ran no grammar bitmask case for %v", want)
+	}
+	for _, r := range o.Grammar {
+		// One host-to-device copy of the bitmask, which the note says is not priced.
+		if r.Copies != 1 {
+			t.Errorf("%s stride %d: %d bitmask copies, want 1", r.Model, r.MaskStride, r.Copies)
+		}
 		if len(r.Launches) != beamBitmaskLaunches {
 			t.Fatalf("%s stride %d: %d launches, the port states %d", r.Model, r.MaskStride, len(r.Launches), beamBitmaskLaunches)
 		}
@@ -379,8 +396,8 @@ func TestBeamBoundaryLaunchChanges(t *testing.T) {
 
 // The lowering of Beam on GB200: the softcap is in the sampling plan; the fused boundaries apply, as
 // the oracle decides for a multicast GB200 TP group (TestBeamFusedBoundariesApplyOnGB200), and on a
-// chip whose catalog entry states no multicast fact (B200, sold on baseboards with and without
-// NVSwitches) they are not resolved and say so; a bfloat16 KV cache on the selected backend drops each
+// chip whose catalog entry states no multicast fact (B200, whose entry does not yet cite it) they are
+// not resolved and say so; a bfloat16 KV cache on the selected backend drops each
 // layer's cache-write launch, an fp8 one does not; at TP16 (no workspace) the gate projection
 // launches apart.
 func TestBeamLoweringOnGB200(t *testing.T) {
@@ -470,6 +487,9 @@ func TestBeamFusedBoundariesApplyOnGB200(t *testing.T) {
 				if !oc.Workspace {
 					t.Fatalf("the oracle builds no workspace for %+v", in)
 				}
+				if len(oc.Kinds["dense"].Steps) == 0 || len(oc.Kinds["moe"].Steps) == 0 {
+					t.Fatalf("the oracle case %+v records no step sizes", in)
+				}
 				for n, k := range oc.Kinds["dense"].Steps {
 					tokens, _ := strconv.Atoi(n)
 					mk := oc.Kinds["moe"].Steps[n]
@@ -498,5 +518,27 @@ func TestBeamFusedBoundariesApplyOnGB200(t *testing.T) {
 				t.Fatalf("the oracle has no case for gb200 at %s with experts %q", c.parallel, want)
 			}
 		})
+	}
+}
+
+// beamMulticast reads the chip's tri-state fact: unstated is unknown, and a stated false is known, so
+// the lowering prices the unfused path without the "not resolved" note.
+func TestBeamMulticastReadsTheChipFact(t *testing.T) {
+	yes, no := true, false
+	for _, c := range []struct {
+		fact             *bool
+		multicast, known bool
+	}{{nil, false, false}, {&no, false, true}, {&yes, true, true}} {
+		if mc, known := beamMulticast(hardware.Chip{NVLinkMulticast: c.fact}); mc != c.multicast || known != c.known {
+			t.Errorf("fact %v: multicast %v known %v, want %v %v", c.fact, mc, known, c.multicast, c.known)
+		}
+	}
+}
+
+// The issue the lowering's grammar note cites and the one the kernel's refusal cites are the same one.
+func TestBeamGrammarIssueIsTheKernelsAwaitedSamplingIssue(t *testing.T) {
+	if beamGrammarIssue != latencykernel.AwaitedSamplingIssue {
+		t.Errorf("the lowering cites %s and the kernel %s for grammar-constrained decoding", beamGrammarIssue,
+			latencykernel.AwaitedSamplingIssue)
 	}
 }

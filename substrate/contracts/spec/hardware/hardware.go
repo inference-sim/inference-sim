@@ -154,7 +154,8 @@ type Chip struct {
 	// NVSwitch and not where its GPUs are wired to each other directly. A part states it, citing the
 	// source, where its catalog entry fixes the packaging (an NVL72 rack's NVLink switch trays, a PCIe
 	// card with no NVLink switch); nil means not stated (a part sold on baseboards with and without
-	// NVSwitches), and a consumer that needs it treats it as unknown.
+	// NVSwitches, such as H100 and H200 on 4- and 8-GPU HGX boards, or one whose NVSwitch the entry does
+	// not yet cite), and a consumer that needs it treats it as unknown.
 	NVLinkMulticast *bool `yaml:"NVLinkMulticast,omitempty"`
 }
 

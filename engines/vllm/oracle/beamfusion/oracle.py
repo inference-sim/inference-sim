@@ -2,7 +2,7 @@
 """Beam fusion oracle: which of Beam's fused kernels the pinned vLLM runs for a Beam deployment, and
 for which step sizes.
 
-vLLM at 3b3ffc977c2acdaebfd3b02ac61ad88584266408 runs Beam through vllm/models/beam/nvidia/. Four of
+vLLM at 3b3ffc977c2acdaebfd3b02ac61ad88584266408 runs Beam through vllm/models/beam/nvidia/. Five of
 its decisions change the launches and the traffic the catalog graph states (every line below
 @3b3ffc97):
 
@@ -24,6 +24,10 @@ its decisions change the launches and the traffic the catalog graph states (ever
                             q/k/v/gate GEMM, or the qkv and gate projections apart.
   the logit softcap         BeamForCausalLM.compute_logits (model.py:464-468) and beam_softcap_logits
                             (activation.py:44-59): one launch over the gathered logits, in place.
+  the grammar bitmask       StructuredOutputsWorker.apply_grammar_bitmask
+                            (vllm/v1/worker/gpu/structured_outputs.py:30-86), which the Beam parser's
+                            structural tag makes run on every sampling step: its Triton launch, grid and
+                            the bitmask it reads, at each checkpoint's vocabulary and each mask stride.
 
 BeamModel is not torch-compiled, so none of these is an inductor pass: each is Python run at model
 build and at each call, and this oracle runs that Python as vLLM wrote it, on a CPU:
@@ -566,8 +570,10 @@ GRAMMAR_STRIDES = [1, 8]
 def grammar(L):
     """StructuredOutputsWorker.apply_grammar_bitmask (vllm/v1/worker/gpu/structured_outputs.py:30-86),
     run as written over the gathered logits of each target checkpoint's vocabulary, with the CUDA
-    streams and the Triton kernel replaced: the kernel launches it makes, their grids, and the bitmask it
-    reads."""
+    streams, the Triton kernel, async_tensor_h2d and PIN_MEMORY replaced: the kernel launches it makes,
+    their grids, the bitmask it reads, and the bitmask's host-to-device copies (the row mapping's copy,
+    a plain torch copy_, is not recorded). The module's torch is replaced and not restored, so this
+    section runs last."""
     torch = L.torch
     import numpy as np
     import vllm.v1.worker.gpu.structured_outputs as so

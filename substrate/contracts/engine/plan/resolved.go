@@ -178,8 +178,9 @@ type SamplingPlan struct {
 	// AwaitsHost is the engine sampling a step only after the host has processed the previous
 	// step's output (for example, to fill a grammar bitmask from the tokens it accepted). Under
 	// asynchronous scheduling the device then runs the next step's forward pass while the host
-	// works, but not its head, sampling or drafter passes, so the host's per-step work overlaps
-	// only the forward pass. false is a sampler that waits for nothing on the host.
+	// works, but not its head, sampling or drafter passes, so the cost model lets the host's per-step
+	// work overlap only the forward pass (an approximation it states, latencykernel hostAwaited).
+	// false is a sampler that waits for nothing on the host.
 	AwaitsHost bool
 }
 

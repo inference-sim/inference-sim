@@ -52,9 +52,13 @@ func refuseBeamStartup(g *model.Graph, eng vllmsettings.Settings, pl deployment.
 // (always_adjust_request, vllm/parser/response_template.py:645,678-690@3b3ffc97) and attaches an
 // xgrammar structural tag, with or without tools: with the variable on, a request with no tool or
 // output constraint is still constrained to the template (_constrain_request and _template_tag,
-// vllm/parser/beam.py:122-136,192-201@3b3ffc97), from its first output token, reasoning included
-// (resolve_reasoning_ended, vllm/entrypoints/openai/chat_completion/protocol.py:660-667; the
-// structural tag's sequence, vllm/parser/response_template_grammar.py:293-303,992-993@3b3ffc97). With
+// vllm/parser/beam.py:122-136,192-201@3b3ffc97). Where the prompt ends at a message start, the chat
+// case, the grammar holds from the first output token, reasoning included (_grammar_from_parser,
+// beam.py:136; resolve_reasoning_ended, vllm/entrypoints/openai/chat_completion/protocol.py:662-667;
+// the structural tag's sequence, vllm/parser/response_template_grammar.py:293-303,992-993@3b3ffc97);
+// where the prompt leaves reasoning open, the grammar waits for the reasoning's end, and until then
+// its bitmask rows are still sent and applied, all allowed (vllm/v1/structured_output/__init__.py:
+// 222-233@3b3ffc97), so the work priced is the same. With
 // the variable off (any value vLLM reads as false, such as 0) a request with no tools is not
 // constrained, and a simulated request carries none. Elsewhere parsers change no step (engineconfig
 // Engine.ToolCallParser).

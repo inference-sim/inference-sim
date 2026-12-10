@@ -122,7 +122,7 @@ type Settings struct {
 
 // BeamAlwaysConstrainOutputEnv is the environment variable the Beam parser reads to decide whether a
 // chat request with no tool or structured-output constraint is still grammar-constrained
-// (vllm/parser/beam.py:194-199@3b3ffc97).
+// (vllm/parser/beam.py:192-201@3b3ffc97).
 const BeamAlwaysConstrainOutputEnv = "VLLM_BEAM_ALWAYS_CONSTRAIN_OUTPUT"
 
 // BeamConstrainsOutput is VLLM_BEAM_ALWAYS_CONSTRAIN_OUTPUT as vLLM reads it: true when unset, and a

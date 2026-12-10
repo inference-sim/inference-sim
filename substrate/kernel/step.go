@@ -345,7 +345,7 @@ func (k *Kernel) priceStep(b, drafted kernel.Batch,
 			[]layerKV{{}}, &s, &perResource)
 	}
 	// The device work that runs at sampling (the head, then any drafter passes): a sampler that
-	// awaits the host (hostAwaitedSeconds) keeps the scheduler host from overlapping it.
+	// awaits the host (hostAwaited) keeps the scheduler host from overlapping it.
 	beforeSampling := deviceSeconds(&perResource)
 	overlapSeconds += k.priceHead(k.plan.Head, &s, &perResource)
 
