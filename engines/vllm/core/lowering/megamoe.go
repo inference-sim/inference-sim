@@ -83,10 +83,15 @@ func megaMoEOf(g *model.Graph, eng vllmsettings.Settings, family int) *megaMoE {
 // generic MoE price although vLLM builds a MegaMoE launch for its architecture, so the Result says the
 // launch is not priced; "" where megaMoEOf answers the pool or vLLM builds no MegaMoE for it.
 func megaMoENotModelled(g *model.Graph, eng vllmsettings.Settings, family int) string {
-	if g == nil || eng.VLLMBuild != "" || family != 10 || !runsMegaMoEBackend(eng) || stackRoutedExperts(g) == 0 {
+	if g == nil || eng.VLLMBuild != "" || !runsMegaMoEBackend(eng) || stackRoutedExperts(g) == 0 {
 		return ""
 	}
 	arch := strings.TrimSpace(g.Global.Architecture)
+	// Muse Spark is neither modelled nor refused on SM90 or SM100 (refuseMegaMoE has no Muse case),
+	// so it carries the note on both; every other architecture is refused on SM90.
+	if family != 10 && (family != 9 || !museSparkArchitectures[arch]) {
+		return ""
+	}
 	const keeps = "; the pool keeps the generic MoE price, its dispatch and combine priced as the framework " +
 		"collective the launch does not run"
 	if r, ok := megaMoERules[arch]; ok && r.applies != nil && !r.applies(g) {

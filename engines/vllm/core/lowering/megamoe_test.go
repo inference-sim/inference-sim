@@ -97,6 +97,7 @@ func TestMegaMoEUnmodelledKeepsTheEarlierPlan(t *testing.T) {
 	for _, at := range []where{
 		{"deepseek-v4-pro-nvfp4", "b300", megaTP8EP8},
 		{"muse-spark-open-816b-a42b", "b300", megaTP8EP8},
+		{"muse-spark-open-816b-a42b", "h200", megaTP8EP8},
 	} {
 		t.Run(at.model+"/"+at.chip, func(t *testing.T) {
 			l := lowered(t, at, pinMega)
