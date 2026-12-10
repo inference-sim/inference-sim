@@ -283,6 +283,54 @@ func beamSampling(g *model.Graph, sp plan.SamplingPlan) plan.SamplingPlan {
 	return sp
 }
 
+// The grammar bitmask kernel's share of the sampling plan: vLLM's own Triton kernel
+// _apply_grammar_bitmask_kernel, launched eagerly in sample() after the softcap and before the sampler
+// (vllm/v1/worker/gpu/structured_outputs.py:30-130, vllm/v1/worker/gpu/model_runner.py:1768-1783@3b3ffc97),
+// over one row a sampled position of each constrained request (k + 1 under speculation,
+// mask_stride, vllm/v1/structured_output/__init__.py:364-366,476-478@3b3ffc97), reading one int32 of
+// bitmask per 32 vocabulary entries (utils.py:56-57) and writing -inf only to the disallowed entries.
+const (
+	beamBitmaskLaunches        = 1
+	beamBitmaskBytesPerElement = 4.0 / 32
+)
+
+// beamGrammarSampling adds the grammar-constrained decoding of a pool whose every request the Beam
+// parser constrains (beamConstrainedParser) to the sampling plan sp: the bitmask kernel, and the
+// sampler awaiting the host, which under async scheduling defers each step's sampling until the host
+// has processed the previous step's output and filled the bitmask (plan.SamplingPlan.AwaitsHost).
+func beamGrammarSampling(sp plan.SamplingPlan) plan.SamplingPlan {
+	sp.ProcessorLaunches += beamBitmaskLaunches
+	sp.ProcessorBytesPerElement += beamBitmaskBytesPerElement
+	sp.AwaitsHost = true
+	return sp
+}
+
+// beamGrammarIssue is the open issue about pricing vLLM's grammar-constrained decoding in full
+// (ISSUE-TBD-1: to be filed; its title and body are drafted for the maintainer).
+const beamGrammarIssue = "ISSUE-TBD-1"
+
+// beamGrammarNote is the Result note for a pool the Beam parser constrains: what is priced, and
+// exactly what is not.
+func beamGrammarNote(parser string) string {
+	return parser + " \"beam\" with " + vllmsettings.BeamAlwaysConstrainOutputEnv + " on attaches an xgrammar " +
+		"structural tag to every chat request (vllm/parser/beam.py:122-136,192-201@3b3ffc97), so every " +
+		"simulated request is taken to be a chat request and grammar-constrained. Priced: the bitmask kernel " +
+		"over every sampled row (one eager launch, and 4 bytes of bitmask read per 32 vocabulary entries, at " +
+		"the HBM rate), and the step boundary under async scheduling: a step that decodes is sampled only " +
+		"after the host has processed the previous step's output (vllm/v1/engine/core.py:798-833,875-901" +
+		"@3b3ffc97), so the scheduler host overlaps only the forward pass, not the head, sampler or " +
+		"drafter. NOT priced (" + beamGrammarIssue + "): the host's xgrammar work each step (a " +
+		"bitmask fill per sampled row, the draft accepts and rollback, and the accept of the sampled " +
+		"tokens in update_from_output; vllm/v1/structured_output/__init__.py:353-505@3b3ffc97), which no " +
+		"registry entry measures, so the step boundary exposes only the host time the registry already " +
+		"prices; the grammar compile before a request's first schedule " +
+		"(WAITING_FOR_STRUCTURED_OUTPUT_GRAMMAR, vllm/v1/request.py:125-126@3b3ffc97), so a request is " +
+		"schedulable at once; the bitmask's IPC, staging and host-to-device copies, the row mapping's copy " +
+		"and, with a drafter, the draft-token fetch (vllm/v1/worker/gpu/structured_outputs.py:30-86, " +
+		"vllm/v1/engine/core.py:886-893@3b3ffc97); and the kernel's writes to disallowed entries, " +
+		"whose count is the grammar state's"
+}
+
 // beamMulticast is whether the catalog states that the chip's GPUs share NVLink multicast memory
 // (hardware.Chip.NVLinkMulticast, the CU_DEVICE_ATTRIBUTE_MULTICAST_SUPPORTED that FlashInfer's
 // is_multicast_supported returns, allreduce.py:45-46), and whether it states it at all.
@@ -322,6 +370,10 @@ func beamLowering(g *model.Graph, c *lowerContext, eng vllmsettings.Settings, ba
 		return nil
 	}
 	p.Sampling = beamSampling(g, p.Sampling)
+	if parser := beamConstrainedParser(g, eng); parser != "" {
+		p.Sampling = beamGrammarSampling(p.Sampling)
+		note("grammar_constrained_decoding", "priced in part", beamGrammarNote(parser))
+	}
 	layers, moeLayers, err := beamLayerKinds(g)
 	if err != nil || layers == 0 {
 		return err

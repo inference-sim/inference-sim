@@ -557,14 +557,90 @@ def softcap(L):
     return out
 
 
+# The bitmask cases: requests a step constrains and the rows each owns (mask_stride, 1 + the drafts
+# a request is scheduled with: 1 without a drafter, 8 with the recipe's 7-token DFlash2 drafter).
+GRAMMAR_REQUESTS = 3
+GRAMMAR_STRIDES = [1, 8]
+
+
+def grammar(L):
+    """StructuredOutputsWorker.apply_grammar_bitmask (vllm/v1/worker/gpu/structured_outputs.py:30-86),
+    run as written over the gathered logits of each target checkpoint's vocabulary, with the CUDA
+    streams and the Triton kernel replaced: the kernel launches it makes, their grids, and the bitmask it
+    reads."""
+    torch = L.torch
+    import numpy as np
+    import vllm.v1.worker.gpu.structured_outputs as so
+
+    launches, copies = [], []
+
+    class Kernel:
+        def __getitem__(self, grid):
+            def run(logits, logits_stride, indices, cu, bitmask, bitmask_stride, vocab, MASK_STRIDE):
+                g = grid({"BLOCK_SIZE": 8192})  # the kernel's heuristic (structured_outputs.py:89-90)
+                launches.append(dict(grid=list(g), logits_dtype=str(logits.dtype).replace("torch.", ""),
+                                     bitmask_rows=int(bitmask.shape[0]), bitmask_width=int(bitmask.shape[1]),
+                                     bitmask_dtype=str(bitmask.dtype).replace("torch.", ""), vocab=int(vocab),
+                                     mask_stride=int(MASK_STRIDE)))
+            return run
+
+    class Stream:
+        def wait_stream(self, other):
+            pass
+
+    class StreamContext:
+        def __init__(self, stream):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    so._apply_grammar_bitmask_kernel = Kernel()
+    so.torch = types.SimpleNamespace(**{n: getattr(torch, n) for n in ("zeros", "int32", "tensor", "Tensor")})
+    so.torch.cuda = types.SimpleNamespace(Stream=Stream, stream=StreamContext, current_stream=lambda: Stream())
+
+    def h2d(a, out):
+        copies.append("bitmask")
+        return out.copy_(torch.from_numpy(a))
+
+    so.async_tensor_h2d = h2d
+    so.PIN_MEMORY = False
+    REPLACEMENTS.append(("structured_outputs.py _apply_grammar_bitmask_kernel, torch.cuda, async_tensor_h2d, "
+                         "PIN_MEMORY", "the Triton kernel is recorded with its grid at its BLOCK_SIZE heuristic, "
+                         "8192, and the bitmask it is given; the streams order nothing on a CPU; the host-to-device "
+                         "copy is recorded and done in place; nothing is pinned"))
+    out = []
+    for name in SOFTCAP_MODELS:
+        cfg = config(name)
+        vocab = cfg.vocab_size
+        for stride in GRAMMAR_STRIDES:
+            w = so.StructuredOutputsWorker(GRAMMAR_REQUESTS * stride, vocab, "cpu", stride)
+            ids = [f"r{i}" for i in range(GRAMMAR_REQUESTS)]
+            batch = types.SimpleNamespace(req_ids=ids,
+                                          cu_num_logits=torch.arange(0, (GRAMMAR_REQUESTS + 1) * stride, stride))
+            logits = torch.zeros((GRAMMAR_REQUESTS * stride, vocab), dtype=torch.bfloat16)
+            mask = np.zeros((GRAMMAR_REQUESTS * stride, (vocab + 31) // 32), dtype=np.int32)
+            launches.clear()
+            copies.clear()
+            w.apply_grammar_bitmask(logits, batch, ids, mask)
+            out.append(dict(model=name, requests=GRAMMAR_REQUESTS, mask_stride=stride, vocab=vocab,
+                            bitmask_copies=len(copies), launches=[dict(l) for l in launches]))
+    return out
+
+
 def run(vllm_dir):
     L = load(vllm_dir)
     cases = []
     for d in deployments():
         cases.append(dict(case=d, **boundaries(L, d)))
+    # Every section runs before the replacements are listed, so each one's replacements are in the list.
+    kv, cap, gram = kv_insert(L), softcap(L), grammar(L)
     return dict(commit=COMMIT, model=MODEL, tokens=TOKENS, constructors=sorted(set(CONSTRUCTORS)),
-                replacements=[dict(what=w, why=y) for w, y in REPLACEMENTS], cases=cases, kv_insert=kv_insert(L),
-                softcap=softcap(L))
+                replacements=[dict(what=w, why=y) for w, y in REPLACEMENTS], cases=cases, kv_insert=kv,
+                softcap=cap, grammar=gram)
 
 
 def main(argv):

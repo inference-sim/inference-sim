@@ -344,6 +344,9 @@ func (k *Kernel) priceStep(b, drafted kernel.Batch,
 		overlapSeconds += k.priceLayers([]price.PlannedLayer{k.plan.Embedding}, nil,
 			[]layerKV{{}}, &s, &perResource)
 	}
+	// The device work that runs at sampling (the head, then any drafter passes): a sampler that
+	// awaits the host (hostAwaitedSeconds) keeps the scheduler host from overlapping it.
+	beforeSampling := deviceSeconds(&perResource)
 	overlapSeconds += k.priceHead(k.plan.Head, &s, &perResource)
 
 	// The drafter's passes, when the deployment speculates (see priceDraft). In a step that
@@ -364,6 +367,7 @@ func (k *Kernel) priceStep(b, drafted kernel.Batch,
 	// decode-only step (decodeStepFactor), the time of every stage so far is that many times its price,
 	// and so is the host's below. It is fitted on decode steps alone, so a step carrying a prompt
 	// token keeps its price. The device overhead that follows is added unscaled.
+	sampling := deviceSeconds(&perResource) - beforeSampling
 	f := k.decodeStepFactor(b)
 	if f != 1 {
 		for i := range perResource {
@@ -402,7 +406,7 @@ func (k *Kernel) priceStep(b, drafted kernel.Batch,
 		per = make(map[kernel.Resource]time.Duration, live)
 	}
 	noOverlap, _ := summarize(&perResource, nil)
-	if sched := k.schedulerHost(b, noOverlap); sched > 0 {
+	if sched := k.schedulerHost(b, noOverlap-k.hostAwaited(b, sampling*f)); sched > 0 {
 		host += sched
 		perResource[idxHost] = host.Seconds()
 	}

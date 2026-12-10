@@ -4,7 +4,6 @@ package lowering
 
 import (
 	"fmt"
-	"strconv"
 
 	"github.com/inference-sim/inference-sim/engines/vllm/core/vllmsettings"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/deployment"
@@ -43,44 +42,31 @@ func refuseBeamStartup(g *model.Graph, eng vllmsettings.Settings, pl deployment.
 	return nil
 }
 
-// beamGrammarIssue is the open issue about pricing vLLM's grammar-constrained decoding
-// (ISSUE-TBD-1: to be filed; its title and body are drafted for the maintainer).
-const beamGrammarIssue = "ISSUE-TBD-1"
-
-// refuseBeamConstrainedOutput refuses a Beam pool whose API server runs the Beam parser with
-// VLLM_BEAM_ALWAYS_CONSTRAIN_OUTPUT on, its default (vllm/envs.py:276,2036-2038@3b3ffc97). The
-// parser is reasoning_parser "beam" (vllm/reasoning/__init__.py:91-94@3b3ffc97), or tool_call_parser
-// "beam" (vllm/tool_parsers/__init__.py:101-104@3b3ffc97) with enable_auto_tool_choice, without which
-// vLLM builds no tool parser (vllm/parser/parser_manager.py:34-35@3b3ffc97). Both select BeamParser
-// (vllm/parser/beam.py:75-111@3b3ffc97), whose adjust_request (vllm/parser/response_template.py:
-// 678-690@3b3ffc97) attaches an xgrammar structural tag to every chat or responses request, with or
-// without tools: with the variable on, a request with no tool or output constraint is still
-// constrained to the template (_constrain_request and _template_tag, vllm/parser/beam.py:122-136,
-// 194-199@3b3ffc97). Every such request then runs grammar-constrained decoding (a bitmask filled and
-// applied each step, and the step boundary it imposes under async scheduling), which BLIS does not
-// price on vLLM. Elsewhere parsers change no step (engineconfig Engine.ToolCallParser), so stating
-// the variable off (any value vLLM reads as false, such as 0 or false) runs.
-func refuseBeamConstrainedOutput(g *model.Graph, eng vllmsettings.Settings) error {
+// beamConstrainedParser is the API-server setting that makes the Beam parser grammar-constrain
+// every chat request of a Beam pool, "" where none does. With VLLM_BEAM_ALWAYS_CONSTRAIN_OUTPUT on, its
+// default (vllm/envs.py:276,2036-2038@3b3ffc97), the parser is reasoning_parser "beam"
+// (vllm/reasoning/__init__.py:91-94@3b3ffc97), or tool_call_parser "beam"
+// (vllm/tool_parsers/__init__.py:101-104@3b3ffc97) with enable_auto_tool_choice, without which vLLM
+// builds no tool parser (vllm/parser/parser_manager.py:34-35@3b3ffc97). Both select BeamParser
+// (vllm/parser/beam.py:75-111@3b3ffc97), whose adjust_request runs on every chat or responses request
+// (always_adjust_request, vllm/parser/response_template.py:645,678-690@3b3ffc97) and attaches an
+// xgrammar structural tag, with or without tools: with the variable on, a request with no tool or
+// output constraint is still constrained to the template (_constrain_request and _template_tag,
+// vllm/parser/beam.py:122-136,192-201@3b3ffc97), from its first output token, reasoning included
+// (resolve_reasoning_ended, vllm/entrypoints/openai/chat_completion/protocol.py:660-667; the
+// structural tag's sequence, vllm/parser/response_template_grammar.py:293-303,992-993@3b3ffc97). With
+// the variable off (any value vLLM reads as false, such as 0) a request with no tools is not
+// constrained, and a simulated request carries none. Elsewhere parsers change no step (engineconfig
+// Engine.ToolCallParser).
+func beamConstrainedParser(g *model.Graph, eng vllmsettings.Settings) string {
 	if !isBeam(g) || !eng.BeamConstrainsOutput() {
-		return nil
+		return ""
 	}
-	parser := ""
 	switch {
 	case eng.ReasoningParser == "beam":
-		parser = "reasoning_parser"
+		return "reasoning_parser"
 	case eng.ToolCallParser == "beam" && eng.AutoToolChoice:
-		parser = "tool_call_parser"
-	default:
-		return nil
+		return "tool_call_parser"
 	}
-	state := "at its default, true"
-	if v := eng.BeamAlwaysConstrainOutput; v != nil {
-		state = "stated " + strconv.Quote(*v)
-	}
-	return fmt.Errorf("%s \"beam\" on %s with env %s %s: the Beam parser attaches an xgrammar structural tag "+
-		"to every chat request, with or without tools (vllm/parser/beam.py:122-136,194-199, "+
-		"vllm/parser/response_template.py:678-690, vllm/envs.py:276,2036-2038@3b3ffc97), and BLIS does not "+
-		"price grammar-constrained decoding on vLLM (%s); state env %s: \"0\" to serve unconstrained output",
-		parser, beamArchitecture, vllmsettings.BeamAlwaysConstrainOutputEnv, state, beamGrammarIssue,
-		vllmsettings.BeamAlwaysConstrainOutputEnv)
+	return ""
 }

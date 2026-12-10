@@ -289,9 +289,6 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 	if err := refuseBeamStartup(g, eng, pl, lay.SequenceParallelMoE); err != nil {
 		return nil, err
 	}
-	if err := refuseBeamConstrainedOutput(g, eng); err != nil {
-		return nil, err
-	}
 	var ar []plan.Override
 	lay.CustomAllReduce, ar = customAllReduce(eng, lay, c.rackIsOneDomain, in.Rules)
 	for _, o := range ar {

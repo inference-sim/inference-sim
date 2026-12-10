@@ -6,6 +6,7 @@ import (
 
 	"github.com/inference-sim/inference-sim/engines/vllm/core/engineconfig"
 	"github.com/inference-sim/inference-sim/engines/vllm/core/vllmsettings"
+	"github.com/inference-sim/inference-sim/substrate/contracts/engine/plan"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/model"
 )
 
@@ -61,20 +62,29 @@ func TestBeamRefusesWhatItsModelRaisesAtStartup(t *testing.T) {
 	}
 }
 
-// SIM-9: with VLLM_BEAM_ALWAYS_CONSTRAIN_OUTPUT on (vLLM's default, vllm/envs.py:276,2036-2038@3b3ffc97),
-// the Beam parser grammar-constrains every chat request (vllm/parser/beam.py:122-136,194-199@3b3ffc97),
-// which BLIS does not price, so a Beam pool that states the parser is refused unless the variable is
-// stated off. The tool parser is built only with enable_auto_tool_choice
-// (vllm/parser/parser_manager.py:34-35@3b3ffc97).
-func TestBeamParserIsRefusedUnlessItsOutputGrammarIsOff(t *testing.T) {
+// With VLLM_BEAM_ALWAYS_CONSTRAIN_OUTPUT on (vLLM's default, vllm/envs.py:276,2036-2038@3b3ffc97), the
+// Beam parser grammar-constrains every chat request (vllm/parser/beam.py:122-136,192-201@3b3ffc97): the
+// pool runs, its sampling plan adds the bitmask kernel and awaits the host, and a note names what is not
+// priced. Stated off, or with no Beam parser built (the tool parser needs enable_auto_tool_choice,
+// vllm/parser/parser_manager.py:34-35@3b3ffc97), or on another model, the plan is the parser-free one.
+// The refusal that remains, a sampler awaiting the host under pipeline parallelism, is the kernel's
+// (latencykernel TestASamplerThatAwaitsTheHostIsRefusedUnderPipelineParallelism).
+func TestBeamParserConstrainsEveryRequestUnlessItsOutputGrammarIsOff(t *testing.T) {
 	at := where{"beam-1.0-501b-a23b-nvfp4", "gb200-nvl72", "tp: 4, pp: 1, dp: 1"}
 	on := vllmsettings.Settings{ReasoningParser: "beam"}
 	stated := func(v string) *string { return &v }
+	free := func(at where) plan.SamplingPlan {
+		l, err := tryLower(t, at, vllmsettings.Settings{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return l.Plan.Sampling
+	}
 	for _, c := range []struct {
-		name    string
-		at      where
-		s       vllmsettings.Settings
-		refused bool
+		name        string
+		at          where
+		s           vllmsettings.Settings
+		constrained bool
 	}{
 		{"reasoning parser beam at the default", at, on, true},
 		{"reasoning parser beam with the variable stated true", at,
@@ -90,16 +100,24 @@ func TestBeamParserIsRefusedUnlessItsOutputGrammarIsOff(t *testing.T) {
 		{"another model with the beam parser", where{"qwen3.5-397b-a17b-nvfp4", "gb200-nvl72", "tp: 4, pp: 1, dp: 1"}, on, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			_, err := tryLower(t, c.at, c.s)
-			if !c.refused {
-				if err != nil {
-					t.Fatalf("refused: %v", err)
-				}
-				return
+			l, err := tryLower(t, c.at, c.s)
+			if err != nil {
+				t.Fatalf("refused: %v", err)
 			}
-			if err == nil || !strings.Contains(err.Error(), vllmsettings.BeamAlwaysConstrainOutputEnv) ||
-				!strings.Contains(err.Error(), beamGrammarIssue) {
-				t.Fatalf("err = %v, want a refusal naming %s and %s", err, vllmsettings.BeamAlwaysConstrainOutputEnv, beamGrammarIssue)
+			want := free(c.at)
+			noted := false
+			for _, n := range l.Notes {
+				if n.Name == "grammar_constrained_decoding" {
+					noted = strings.Contains(n.Reason, "NOT priced") && strings.Contains(n.Reason, beamGrammarIssue)
+				}
+			}
+			if c.constrained {
+				want.ProcessorLaunches += beamBitmaskLaunches
+				want.ProcessorBytesPerElement += beamBitmaskBytesPerElement
+				want.AwaitsHost = true
+			}
+			if l.Plan.Sampling != want || noted != c.constrained {
+				t.Fatalf("sampling %+v, noted %v; want %+v, noted %v", l.Plan.Sampling, noted, want, c.constrained)
 			}
 		})
 	}

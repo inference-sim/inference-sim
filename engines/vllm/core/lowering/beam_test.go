@@ -72,6 +72,19 @@ type beamOracle struct {
 			DType   string `json:"dtype"`
 		} `json:"launches"`
 	} `json:"softcap"`
+	Grammar []struct {
+		Model      string `json:"model"`
+		Requests   int    `json:"requests"`
+		MaskStride int    `json:"mask_stride"`
+		Vocab      int    `json:"vocab"`
+		Launches   []struct {
+			Grid         []int  `json:"grid"`
+			BitmaskRows  int    `json:"bitmask_rows"`
+			BitmaskWidth int    `json:"bitmask_width"`
+			BitmaskDType string `json:"bitmask_dtype"`
+			Vocab        int    `json:"vocab"`
+		} `json:"launches"`
+	} `json:"grammar"`
 }
 
 func readBeamOracle(t *testing.T) beamOracle {
@@ -255,6 +268,32 @@ func TestBeamSoftcapMatchesTheRelease(t *testing.T) {
 		l := r.Launches[0]
 		if !l.InPlace || l.Grid[0] != r.Rows || l.Width != r.Vocab || l.DType != "bfloat16" || beamSoftcapPasses != 2 {
 			t.Errorf("%s: %+v", r.Model, l)
+		}
+	}
+}
+
+// The grammar bitmask is one launch per sampling step over a row for each sampled position of each
+// constrained request (mask_stride), reading an int32 per 32 vocabulary entries of each row: the
+// sampling plan's beamBitmaskLaunches and beamBitmaskBytesPerElement, at each checkpoint's vocabulary.
+func TestBeamGrammarBitmaskMatchesTheRelease(t *testing.T) {
+	o := readBeamOracle(t)
+	if len(o.Grammar) == 0 {
+		t.Fatal("the oracle ran no grammar bitmask case")
+	}
+	for _, r := range o.Grammar {
+		if len(r.Launches) != beamBitmaskLaunches {
+			t.Fatalf("%s stride %d: %d launches, the port states %d", r.Model, r.MaskStride, len(r.Launches), beamBitmaskLaunches)
+		}
+		l := r.Launches[0]
+		rows := r.Requests * r.MaskStride
+		width := (r.Vocab + 31) / 32
+		if l.Grid[0] != rows || l.BitmaskRows != rows || l.BitmaskWidth != width || l.BitmaskDType != "int32" || l.Vocab != r.Vocab {
+			t.Errorf("%s stride %d: %+v", r.Model, r.MaskStride, l)
+		}
+		perElement := float64(l.BitmaskWidth*4) / float64(r.Vocab)
+		if math.Abs(perElement-beamBitmaskBytesPerElement) > 1e-3 {
+			t.Errorf("%s: the bitmask reads %v bytes per vocabulary entry, the port states %v", r.Model, perElement,
+				beamBitmaskBytesPerElement)
 		}
 	}
 }

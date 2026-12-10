@@ -525,6 +525,9 @@ func construct(in Inputs) (*Kernel, error) {
 	}
 
 	k.asyncScheduling = k.low.InFlight > 1
+	if err := k.refuseAwaitedSamplingPipelined(); err != nil {
+		return nil, err
+	}
 	if err := k.lift(coeffs, in.Model, cacheBytes); err != nil {
 		return nil, err
 	}
