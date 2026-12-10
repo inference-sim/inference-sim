@@ -10,6 +10,7 @@ import (
 	"github.com/inference-sim/inference-sim/engines/vllm/core/engineconfig"
 	"github.com/inference-sim/inference-sim/engines/vllm/core/vllmsettings"
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine/plan"
+	"github.com/inference-sim/inference-sim/substrate/contracts/spec/deployment"
 )
 
 const (
@@ -88,22 +89,18 @@ func megaEqual(a, b megaShape) bool {
 // Where vLLM's MegaMoE behaviour for a checkpoint or part is not modelled, the pool keeps the price it
 // had: DeepSeek-V4's NVFP4 checkpoint (its MegaMoE layer is MEGA_MOE_MXFP4 whatever the checkpoint,
 // vllm/models/deepseek_v4/nvidia/model.py:397@3b3ffc97), Muse Spark (its own class, with a per-step
-// sequence parallelism and TRT-LLM path, vllm/models/muse_spark/nvidia/model.py:395-404, 546@3b3ffc97)
-// and an SM90 part, where no coefficient prices the SM90 kernel.
+// sequence parallelism and TRT-LLM path, vllm/models/muse_spark/nvidia/model.py:395-404, 546@3b3ffc97).
+// An SM90 part is refused instead (TestMegaMoERefusesWhatTheModelCodeRefuses).
 func TestMegaMoEUnmodelledKeepsTheEarlierPlan(t *testing.T) {
 	for _, at := range []where{
 		{"deepseek-v4-pro-nvfp4", "b300", megaTP8EP8},
 		{"muse-spark-open-816b-a42b", "b300", megaTP8EP8},
-		{"kimi-k3", "h200", megaTP8EP8},
 	} {
 		t.Run(at.model+"/"+at.chip, func(t *testing.T) {
 			l := lowered(t, at, pinMega)
 			if l.Plan.Collectives.MoEDispatchInKernel || len(l.Plan.FusedGEMMRoles) > 0 {
 				t.Errorf("in-kernel %t, fused %v: an unmodelled MegaMoE pool states neither",
 					l.Plan.Collectives.MoEDispatchInKernel, l.Plan.FusedGEMMRoles)
-			}
-			if at.model == "kimi-k3" && l.Plan.Collectives.SequenceParallelModel {
-				t.Error("an unmodelled MegaMoE pool states the model's sequence parallelism")
 			}
 		})
 	}
@@ -193,6 +190,14 @@ func TestMegaMoERefusesWhatTheModelCodeRefuses(t *testing.T) {
 		{"qwen4-exp no ep", where{"qwen3.8-flash-next", "b300", "tp: 1, pp: 1, dp: 8"}, "Qwen4Exp MegaMoE requires expert parallel"},
 		{"qwen4-exp nvfp4", where{"qwen3.8-flash-next-nvfp4", "b300", megaDEP8}, "reads BF16, 128x128 block-FP8, MXFP8 or MXFP4 experts"},
 		{"qwen4-exp dep8", where{"qwen3.8-flash-next", "b300", megaDEP8}, ""},
+		// SM90: MXFP4 becomes MEGA_MOE_MXFP4_SM90, swiglu only (deep_gemm_mega_moe.py:333-343@3b3ffc97);
+		// other formats but the SM90 block-FP8 ones are refused (:227-232); where vLLM runs the SM90
+		// kernel no coefficient prices it (#2889).
+		{"kimi-k3 sm90 situ", where{"kimi-k3", "h200", megaTP8EP8}, "mxfp4 experts support ['swiglu'], not 'situ'"},
+		{"minimax-m3.1 sm90 nvfp4", where{"minimax-m3.1-flash", "h200", megaTP8EP8}, "on SM90 supports MXFP4 and block-FP8 experts only, not nvfp4"},
+		{"qwen4-exp sm90 bf16", where{"qwen3.8-flash-next", "h200", megaDEP8}, "on SM90 supports MXFP4 and block-FP8 experts only, not bf16"},
+		{"qwen4-exp sm90 fp8 block", where{"qwen3.8-flash-next-fp8", "h200", megaDEP8}, "on SM90 supports MXFP4 and block-FP8 experts only, not mxfp8"},
+		{"glm-5.3-flash sm90 block-fp8", where{"glm-5.3-flash", "h200", megaDEP8}, "no coefficient prices an SM90 mega-MoE kernel"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			_, err := tryLower(t, c.at, pinMega)
@@ -246,4 +251,28 @@ func TestMegaMoESkipsPaddingWhereModelled(t *testing.T) {
 // engineOf is the engine configuration that states the settings' build and MoE backend.
 func engineOf(s vllmsettings.Settings) engineconfig.Engine {
 	return engineconfig.Engine{VLLMBuild: s.VLLMBuild, MoEBackend: s.MoEBackend}
+}
+
+// MiniMax M3 MegaMoE refuses MTP draft layers (vllm/models/minimax_m3/nvidia/model.py:1300-1303@3b3ffc97),
+// and vLLM rewrites every MTP alias to mtp first (vllm/config/speculative.py:1536-1540@3b3ffc97), so an
+// alias is refused like mtp; DSpark is not MTP.
+func TestMiniMaxMegaMoERefusesEveryMTPAlias(t *testing.T) {
+	at := where{"minimax-m3.1-flash", "b300", megaTP8EP8}
+	g, err := data.Model(at.model)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pl := deployment.Parallelism{TP: 8, PP: 1, DP: 1, EnableExpertParallel: true}
+	for _, m := range []string{"mtp", "minimax_m3_mtp", "deepseek_mtp"} {
+		s := pinMega
+		s.Speculative = &vllmsettings.Speculative{Method: m, NumSpecTokens: 1}
+		if err := refuseMegaMoE(g, s, pl, 10); err == nil || !strings.Contains(err.Error(), "does not support MTP draft layers") {
+			t.Errorf("method %s: err %v, want the MTP refusal", m, err)
+		}
+	}
+	s := pinMega
+	s.Speculative = &vllmsettings.Speculative{Method: "dspark", NumSpecTokens: 5}
+	if err := refuseMegaMoE(g, s, pl, 10); err != nil {
+		t.Errorf("dspark refused: %v", err)
+	}
 }

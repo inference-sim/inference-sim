@@ -58,10 +58,9 @@ var sharedExpertRoles = []string{"shared_down", "shared_gate_up"}
 
 // megaMoEOf is the MegaMoE rule for the pool, nil where the pool does not run MegaMoE or the rule is
 // not modelled, so its lowering is the one it had before. Ergo's rule is build pr-71223's
-// (ergoMegaMoE); every other rule is the pin's, on an SM100-family part only: on SM90 the kernel runs
-// other formats (check_deep_gemm_mega_moe_supported, deep_gemm_mega_moe.py:213-241@3b3ffc97) and no
-// coefficient prices them, so an SM90 pool keeps its earlier price
-// (https://github.com/inference-sim/inference-sim/issues/2889).
+// (ergoMegaMoE); every other rule is the pin's, on an SM100-family part only: refuseMegaMoE refuses
+// every SM90 pool, with vLLM's message where vLLM refuses it and for want of a coefficient where it
+// runs the SM90 kernel (https://github.com/inference-sim/inference-sim/issues/2889).
 func megaMoEOf(g *model.Graph, eng vllmsettings.Settings, family int) *megaMoE {
 	if g == nil {
 		return nil
@@ -297,7 +296,9 @@ func refuseMegaMoE(g *model.Graph, eng vllmsettings.Settings, pl deployment.Para
 			return refuse(fmt.Sprintf("MiniMax M3 MegaMoE needs num_experts=%d divisible by the EP size %d.",
 				stackRoutedExperts(g), ep), "vllm/models/minimax_m3/nvidia/model.py:602-606")
 		}
-		if s := eng.Speculative; s != nil && s.Method == "mtp" {
+		// Every MTP alias is rewritten to "mtp" (vllm/config/speculative.py:1536-1540@3b3ffc97), and MTP
+		// builds the draft layers MegaMoE refuses.
+		if s := eng.Speculative; s != nil && specMethod(s.Method) == "mtp" {
 			return refuse("MiniMax M3 MegaMoE does not support MTP draft layers.",
 				"vllm/models/minimax_m3/nvidia/model.py:1300-1303")
 		}
@@ -347,11 +348,68 @@ func refuseMegaMoE(g *model.Graph, eng vllmsettings.Settings, pl deployment.Para
 	}
 	// check_deep_gemm_mega_moe_supported (deep_gemm_mega_moe.py:213-241@3b3ffc97), from every model's
 	// experts constructor.
-	if family != 9 && family != 10 {
+	switch family {
+	case 10:
+		return nil
+	case 9:
+	default:
 		return refuse("DeepGEMM MegaMoE requires SM90 or SM100 GPUs.",
 			"vllm/model_executor/layers/fused_moe/deep_gemm_mega_moe.py:234")
 	}
-	return nil
+	// On SM90 only MXFP4 and the SM90 block-FP8 formats run (:227-232), and MXFP4 runs as
+	// MEGA_MOE_MXFP4_SM90, whose one activation is swiglu (:193-202, 333-343@3b3ffc97).
+	format, activation := megaMoEFormat(g, eng, arch, family)
+	if format != string(model.DTypeMXFP4) && format != "fp8_block_sm90" {
+		return refuse("DeepGEMM MegaMoE on SM90 supports MXFP4 and block-FP8 experts only, not "+format+".",
+			"vllm/model_executor/layers/fused_moe/deep_gemm_mega_moe.py:227-232")
+	}
+	if format == string(model.DTypeMXFP4) && activation != "swiglu" {
+		return refuse("DeepGEMM MegaMoE mxfp4 experts support ['swiglu'], not '"+activation+"'.",
+			"vllm/model_executor/layers/fused_moe/deep_gemm_mega_moe.py:333-343")
+	}
+	// vLLM runs the SM90 kernel here; no coefficient prices it, so BLIS refuses it rather than price
+	// it as another kernel, as refuseV4Layouts does for DeepSeek-V4.
+	return fmt.Errorf("moe_backend %q on %s (SM90): vLLM runs DeepGEMM's SM90 MegaMoE kernel for %s experts here "+
+		"(vllm/model_executor/layers/fused_moe/deep_gemm_mega_moe.py:193-211, 227-232@3b3ffc97), and no coefficient "+
+		"prices an SM90 mega-MoE kernel, so BLIS does not model it (https://github.com/inference-sim/inference-sim/issues/2889)",
+		megaMoEBackend, arch, format)
+}
+
+// megaMoEFormat is the MegaMoE weight format (MegaMoEWeightFormat.name) and the activation the model's
+// experts constructor hands DeepGemmMegaMoEExperts on a part of this family, for an architecture
+// refuseMegaMoE lets through to the platform check.
+func megaMoEFormat(g *model.Graph, eng vllmsettings.Settings, arch string, family int) (format, activation string) {
+	switch arch {
+	case kimiK3Architecture, kimiK31Architecture:
+		// MEGA_MOE_MXFP4 with MegaMoEActivation("situ") (vllm/models/kimi_k3/nvidia/model.py:564-578@3b3ffc97).
+		return string(model.DTypeMXFP4), "situ"
+	case minimaxM3Architecture:
+		// MEGA_MOE_NVFP4, swiglu (vllm/models/minimax_m3/nvidia/model.py:608-626@3b3ffc97).
+		return string(model.DTypeNVFP4), "swiglu"
+	case glm5NextArchitecture:
+		// BF16 without a block size, else FP8_BLOCK_SM90 on SM90 and MXFP8 on SM100, swiglu
+		// (vllm/models/glm5next/nvidia/mega_moe.py:56-68@3b3ffc97; common/model.py:413@3b3ffc97).
+		// refuseMegaMoE admits only the catalog's 128x128 block-FP8 checkpoint with a block size.
+		if megaMoEQuantMethod(g, eng) == "" {
+			return "bf16", "swiglu"
+		}
+		if family == 9 {
+			return "fp8_block_sm90", "swiglu"
+		}
+		return "mxfp8", "swiglu"
+	case qwen4ExpArchitecture:
+		// mega_moe_expert_formats (vllm/models/qwen4_exp/nvidia/mega_moe.py:141-184@3b3ffc97): BF16 as
+		// MEGA_MOE_BF16, block-FP8 requantized to MEGA_MOE_MXFP8, MXFP8 and MXFP4 as stored; the
+		// default activation, swiglu (deep_gemm_mega_moe.py:59@3b3ffc97).
+		switch routedExpertFormat(g) {
+		case "bf16":
+			return "bf16", "swiglu"
+		case string(model.DTypeMXFP4):
+			return string(model.DTypeMXFP4), "swiglu"
+		}
+		return "mxfp8", "swiglu"
+	}
+	return "", ""
 }
 
 // megaMoEQuantMethod is the quantization method the pool serves the checkpoint with: the stated one,
