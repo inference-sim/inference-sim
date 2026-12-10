@@ -4,7 +4,6 @@ package lowering
 
 import (
 	"fmt"
-	"slices"
 	"strings"
 
 	"github.com/inference-sim/inference-sim/engines/vllm/core/engineconfig"
@@ -28,46 +27,6 @@ func ergoMegaMoE(g *model.Graph, eng vllmsettings.Settings) bool {
 	return eng.VLLMBuild == engineconfig.BuildMegaMoESP &&
 		strings.TrimSpace(g.Global.Architecture) == ergoArchitecture &&
 		strings.ReplaceAll(strings.ToLower(eng.MoEBackend), "-", "_") == ergoMegaMoEBackend
-}
-
-// ergoMegaMoEDispatchInKernel is whether ErgoMegaMoE's dispatch and combine run inside its one
-// DeepGEMM launch rather than as collectives. DeepGemmMegaMoEExperts.forward writes the rank's
-// tokens and their top-k ids into a symmetric buffer every EP rank maps (prepare_megamoe_inputs into
-// symm_buffer, vllm/model_executor/layers/fused_moe/deep_gemm_mega_moe.py:1255-1268@42df5c5d), and
-// one kernel call takes that buffer and returns the combined output
-// (getattr(deep_gemm, fmt.kernel)(y, l1, l2, symm_buffer, ...), :1277-1284@42df5c5d). Nothing in the
-// step calls torch.distributed or the all2all manager (the CPU barrier at :1149 runs before the
-// first launch only), so no NCCL collective, and no NCCL launch floor, is paid per layer.
-// ErgoMegaMoE.forward is the gate, fused_topk_bias and that call (vllm/models/ergo/nvidia/
-// mega_moe.py:264-276@42df5c5d).
-func ergoMegaMoEDispatchInKernel(g *model.Graph, eng vllmsettings.Settings) bool {
-	return ergoMegaMoE(g, eng)
-}
-
-// MoESkipsPadding is whether the pool's MoE routes no padding row, so the data-parallel lockstep
-// pad and an idle rank's dummy batch reach neither the dispatch nor the routed experts (the
-// engine's lockstep then hands the experts only the group's real tokens, core/kernelmodel). It holds
-// for build pr-71223's ErgoMegaMoE under VLLM_MOE_SKIP_PADDING's default 1
-// (vllm/envs.py:1775@42df5c5d; the pin's is the same line, vllm/envs.py:1775@3b3ffc97):
-//   - the GPU runner marks the rows past the scheduled tokens as padding
-//     (vllm/v1/worker/gpu/model_runner.py:1501-1504@3b3ffc97), and a dummy batch that is not the
-//     memory profile is padding whole (is_padding=not is_profile, :2016@3b3ffc97);
-//   - DeepGemmMegaMoEExperts.forward passes that mask to prepare_megamoe_inputs
-//     (deep_gemm_mega_moe.py:1199-1203, 1263@42df5c5d), which gives each padded token expert id -1
-//     and weight 0, "padding is unrouted" (prepare_megamoe.py:110, 128, 158, 558@42df5c5d), so
-//     the kernel neither sends it to an expert rank nor runs an expert on it.
-//
-// The pad rows still run the dense layers and the replicated shared expert, which see every row.
-// Only the pr-71223 ErgoMegaMoE path is answered here. A stated VLLM_MOE_SKIP_PADDING is refused as
-// not modelled (fields.json), so the default is the only value a pool can run.
-func MoESkipsPadding(g *model.Graph, e engineconfig.Engine) bool {
-	return g != nil && stackRoutedExperts(g) > 0 && ergoMegaMoE(g, vllmsettings.Of(e))
-}
-
-// ergoSequenceParallel is use_sequence_parallel (vllm/models/ergo/nvidia/model.py:50-58@42df5c5d):
-// MegaMoE, expert parallelism and TP > 1 token-shard the residual stream between layers.
-func ergoSequenceParallel(g *model.Graph, eng vllmsettings.Settings, pl deployment.Parallelism) bool {
-	return ergoMegaMoE(g, eng) && pl.EnableExpertParallel && pl.TP > 1
 }
 
 // ergoMegaMoERouting is what ErgoMegaMoE.__init__ and DeepGemmMegaMoEExperts.__init__ decide
@@ -163,41 +122,6 @@ var ergoTokenSharded = []string{
 // holds with or without the sequence-parallel residual.
 var ergoMegaMoEFused = []string{"shared_down", "shared_up"}
 
-// ergoMegaMoEFusedRoles is the roles the plan names fused for an Ergo pool that runs ErgoMegaMoE, a copy.
-func ergoMegaMoEFusedRoles() []string { return slices.Clone(ergoMegaMoEFused) }
-
-// ergoSequenceParallelCollectives rewrites Ergo's layer collectives for the sequence-parallel
-// residual (model.py:7-12@42df5c5d). Each TP-sharded projection all-gathers its normed input and
-// reduce-scatters its output (sp_all_gather, sp_reduce_scatter,
-// vllm/models/common/ops/sequence_parallel.py:39-43,82-91@42df5c5d) instead of all-reducing it:
-// attention's wo (attention.py:58,111-112,137) and, on a dense layer, ErgoMLP's down
-// (moe.py:89,97-101). ErgoMegaMoE reduces nothing itself: the routes, the shared expert and the norms
-// are one launch on the rank's shard (mega_moe.py:277-279), so the shared expert's, the routes' and
-// the combine's all-reduces do not run. Both collectives move the BF16 hidden state, hidden x 2 bytes
-// a token; the graph states no node for them.
-func ergoSequenceParallelCollectives(g *model.Graph, kinds []model.LayerKind, runs []plan.CollectiveRun) []plan.AddedCollective {
-	for i, r := range runs {
-		if r.Op == string(model.OpAllReduce) && strings.HasPrefix(r.Section, "layer:") &&
-			!strings.HasPrefix(r.Section, plan.LayerSection(plan.DraftKindPrefix)) {
-			runs[i].Runs = false
-		}
-	}
-	bytes := g.Global.HiddenSize * ergoActivationBytes
-	var out []plan.AddedCollective
-	for _, lk := range kinds {
-		pairs := 1
-		if !layerRunsRoutedExperts(lk.Nodes) {
-			pairs = 2
-		}
-		for range pairs {
-			out = append(out,
-				plan.AddedCollective{Section: plan.LayerSection(lk.ID), Op: string(model.OpAllGather), BytesPerToken: bytes},
-				plan.AddedCollective{Section: plan.LayerSection(lk.ID), Op: string(model.OpReduceScatter), BytesPerToken: bytes})
-		}
-	}
-	return out
-}
-
 // ergoMegaMoENotes states how build pr-71223's Ergo terms are priced where no coefficient measures
 // them. Assumptions, each an upper or unmeasured bound, named so a Result says so:
 //
@@ -208,7 +132,7 @@ func ergoSequenceParallelCollectives(g *model.Graph, kinds []model.LayerKind, ru
 //     combine as the bytes of the dense dispatch the plan resolves (allgather_reducescatter;
 //     deep_gemm_mega_moe is not bound to passthrough, vllm/config/kernel.py:223-256@42df5c5d) on the
 //     shard's rows, at the expert group's measured all-gather and reduce-scatter rates with no NCCL
-//     launch floor, because the kernel moves them itself (ergoMegaMoEDispatchInKernel). No overlap
+//     launch floor, because the kernel moves them itself (megaMoEOf, ergoMegaMoERule). No overlap
 //     of the communication with the GEMMs is credited. RISK: unmeasured; the fused kernel may be
 //     faster than its parts.
 //   - Padding rows are not routed (MoESkipsPadding): the experts and the dispatch see only the data-
@@ -240,7 +164,3 @@ func ergoMegaMoENotes(eng vllmsettings.Settings, sp bool, note func(name, value,
 				"measures the fused kernel, so it is priced as the unfused GEMM and reduce-scatter, an upper bound")
 	}
 }
-
-// ergoTokenShardedRoles is the roles the plan names token-sharded for an Ergo pool under the
-// sequence-parallel residual, a copy.
-func ergoTokenShardedRoles() []string { return slices.Clone(ergoTokenSharded) }

@@ -16,6 +16,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -251,10 +252,11 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 	if arch != "" {
 		lay.ModelSequenceParallel = in.Rules.ModelSequenceParallel(arch, pl, eng.MoEBackend)
 	}
-	// Build pr-71223's Ergo on MegaMoE token-shards its residual stream itself, and ErgoMegaMoE routes
-	// the rank's shard without FusedMoE's sequence-parallel MoE (ergoSequenceParallel).
-	ergoSP := ergoSequenceParallel(g, eng, pl)
-	if ergoSP {
+	// A model whose code token-shards its residual stream itself under MegaMoE routes the rank's
+	// shard through the MegaMoE launch, without FusedMoE's sequence-parallel MoE (megaMoE).
+	mega := megaMoEOf(g, eng, c.family)
+	megaSP := mega != nil && mega.sequenceParallel != nil && mega.sequenceParallel(pl)
+	if megaSP {
 		lay.ModelSequenceParallel, lay.SequenceParallelMoE = true, false
 	}
 	var ar []plan.Override
@@ -274,8 +276,9 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 	}
 	p.Collectives.Runs = runs
 	p.Collectives.Added = wholeWidthQKNormReductions(targetKinds, lay.TP)
-	if ergoSP {
-		p.Collectives.Added = append(p.Collectives.Added, ergoSequenceParallelCollectives(g, targetKinds, runs)...)
+	if megaSP {
+		p.Collectives.Added = append(p.Collectives.Added,
+			megaMoESequenceParallelCollectives(g, targetKinds, runs, mega.denseMLPPairs)...)
 	}
 	if len(p.Collectives.Added) > 0 {
 		// At most MINIMAX_QK_NORM_MAX_TOKEN_NUM (2048) tokens vLLM runs the reduction and the norm in one
@@ -356,6 +359,9 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 		out.Drafter = s.DraftModel
 	}
 	if err := refuseV4Layouts(in, c.grafted, eng, record); err != nil {
+		return nil, err
+	}
+	if err := refuseMegaMoE(g, eng, pl, c.family); err != nil {
 		return nil, err
 	}
 
@@ -675,9 +681,8 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 	p.Collectives.MoEDispatches = lay.moeDispatches()
 	p.Collectives.MoERoutedAll2All = pl.EnableExpertParallel && p.Collectives.MoEDispatches &&
 		p.MoE.Dispatch != (plan.KernelImpl{})
-	// Build pr-71223's ErgoMegaMoE moves its dispatch and combine inside its one DeepGEMM launch
-	// (ergoMegaMoEDispatchInKernel).
-	p.Collectives.MoEDispatchInKernel = ergoMegaMoEDispatchInKernel(g, eng) && p.Collectives.MoEDispatches &&
+	// A MegaMoE launch moves its dispatch and combine itself, over a symmetric buffer (megaMoE).
+	p.Collectives.MoEDispatchInKernel = mega != nil && p.Collectives.MoEDispatches &&
 		!p.Collectives.MoERoutedAll2All
 	if stackRoutedExperts(g) > 0 && backend != eng.All2AllBackend && (eng.All2AllBackend != "" || backend != in.Rules.EffectiveAll2AllBackend("")) {
 		// The plan states the backend the engine runs, which is not the one stated: a deprecated
@@ -708,12 +713,14 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 	if lay.ModelSequenceParallel {
 		p.TokenShardedRoles = tokenShardedRoles(arch)
 	}
-	if ergoSP {
-		p.TokenShardedRoles = ergoTokenShardedRoles()
+	if megaSP {
+		p.TokenShardedRoles = slices.Clone(mega.tokenSharded)
 	}
-	if ergoMegaMoE(g, eng) {
-		p.FusedGEMMRoles = ergoMegaMoEFusedRoles()
-		ergoMegaMoENotes(eng, ergoSP, note)
+	if mega != nil {
+		if mega.fused != nil {
+			p.FusedGEMMRoles = mega.fused(g, lay)
+		}
+		mega.notes(eng, megaSP || (lay.ModelSequenceParallel && mega.sequenceParallel == nil), note)
 	}
 	if p.Sampling, err = ergoTerms(g, deploymentParallel{TP: pl.TP}, eng.MaxNumSeqs, eng, note); err != nil {
 		return nil, err
