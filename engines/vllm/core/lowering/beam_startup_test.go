@@ -126,3 +126,30 @@ func TestBeamAlwaysConstrainOutputReadsAsVLLMReadsIt(t *testing.T) {
 		}
 	}
 }
+
+// Beam's DFlash2 drafter has 40 attention heads and runs at the target's tensor width, so vLLM
+// refuses it on a BF16 TP16 pool (four GB200 trays) with the drafter's own verify_with_parallel_config
+// message (vllm/config/speculative.py:2021-2023, vllm/config/model.py:1692-1698@3b3ffc97), and runs
+// it at TP8, where 40 % 8 == 0. Without the drafter TP16 runs (48 heads).
+func TestBeamDFlash2DrafterRefusedAtTP16(t *testing.T) {
+	target, err := data.Model("beam-1.0-501b-a23b")
+	if err != nil {
+		t.Fatal(err)
+	}
+	draft, err := data.Model("beam-1.0-501b-a23b-dflash2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := vllmsettings.Settings{BlockSize: 64, Speculative: &vllmsettings.Speculative{Method: "dflash", NumSpecTokens: 7,
+		DraftModel: draft.Name, AttentionBackend: "FLASH_ATTN"}}
+	_, err = tryLowerEngine(t, where{target.Name, "gb200-nvl72", "tp: 16, pp: 1, dp: 1"}, "block_size: 64", s, target, draft)
+	if err == nil || !strings.Contains(err.Error(), "Total number of attention heads (40) must be divisible by tensor parallel size (16).") {
+		t.Fatalf("TP16 with the DFlash2 drafter: err = %v, want vLLM's refusal", err)
+	}
+	if _, err := tryLowerEngine(t, where{target.Name, "gb200-nvl72", "tp: 8, pp: 1, dp: 1"}, "block_size: 64", s, target, draft); err != nil {
+		t.Errorf("TP8 with the DFlash2 drafter: %v", err)
+	}
+	if _, err := tryLower(t, where{target.Name, "gb200-nvl72", "tp: 16, pp: 1, dp: 1"}, vllmsettings.Settings{BlockSize: 64}); err != nil {
+		t.Errorf("TP16 without a drafter: %v", err)
+	}
+}

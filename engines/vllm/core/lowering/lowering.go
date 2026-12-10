@@ -138,6 +138,9 @@ func Lower(in Input) (low *plan.Lowered, err error) {
 		if err != nil {
 			return nil, fmt.Errorf("resolving the drafter graph for %s: %w", in.Chip.Name, err)
 		}
+		if err := refuseDraftHeads(d, c.pool.Parallel.TP); err != nil {
+			return nil, err
+		}
 		sp, c.speculatorKinds, draftGraph = d.Speculator, d.LayerKinds, d
 		c.draftShard = shardingOf(in.Rules, d)
 		c.grafted = append(withoutSpeculatorKinds(g), d.LayerKinds...)
@@ -199,6 +202,32 @@ func isNil(v any) bool {
 		return rv.IsNil()
 	}
 	return false
+}
+
+// refuseDraftHeads refuses a drafter checkpoint whose attention heads the pool's tensor width does
+// not divide, as vLLM 3b3ffc97 does at startup: the draft runs at the target's tensor width unless
+// draft_tensor_parallel_size says otherwise (SpeculativeConfig._verify_and_get_draft_tp,
+// vllm/config/speculative.py:1719-1722@3b3ffc97; the engine models no other draft width), and the
+// draft's model config is verified against that width (speculative.py:2020-2023 ->
+// ModelConfig.verify_with_parallel_config, vllm/config/model.py:1692-1698@3b3ffc97). The heads are the
+// most query heads of an attention node that holds engine KV, the count the target's own rule reads
+// (rulepack tp-divides-attention-heads). Beam's DFlash2 drafter has 40, so a TP16 pool is refused.
+func refuseDraftHeads(d *model.Graph, tp int) error {
+	heads := 0
+	for _, lk := range d.LayerKinds {
+		for _, n := range lk.Nodes {
+			if n.ReadsEngineKV() {
+				heads = max(heads, n.NumQHeads)
+			}
+		}
+	}
+	if tp = max(tp, 1); heads > 0 && heads%tp != 0 {
+		return fmt.Errorf("speculative_config: the draft model runs at the target's tensor_parallel_size %d "+
+			"(vllm/config/speculative.py:1719-1722@3b3ffc97), and vLLM raises at startup: \"Total number of attention "+
+			"heads (%d) must be divisible by tensor parallel size (%d).\" (draft model_config.verify_with_parallel_config, "+
+			"vllm/config/speculative.py:2021-2023, vllm/config/model.py:1692-1698@3b3ffc97)", tp, heads, tp)
+	}
+	return nil
 }
 
 // withoutSpeculatorKinds is the target's layer kinds less those that only its own speculator ran,
