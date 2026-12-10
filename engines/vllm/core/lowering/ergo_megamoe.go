@@ -93,11 +93,12 @@ func ergoMegaMoERouting(g *model.Graph, ckpt string, family int, pl deployment.P
 			sharedN = n.N
 		}
 	})
+	ep := max(pl.TP, 1) * max(pl.DP, 1)
 	physical := experts
 	if eng.EPLB != nil && eng.EPLB.Enabled {
-		physical += eng.EPLB.NumRedundantExperts
+		physical += engineconfig.RedundantExperts(eng.EPLB.NumRedundantExperts, experts, ep)
 	}
-	if ep := max(pl.TP, 1) * max(pl.DP, 1); ep > 0 && physical%ep != 0 {
+	if ep > 0 && physical%ep != 0 {
 		return refuse(fmt.Sprintf("%d experts do not divide evenly over %d EP ranks.", physical, ep),
 			"vllm/models/ergo/nvidia/mega_moe.py:202-206")
 	}
