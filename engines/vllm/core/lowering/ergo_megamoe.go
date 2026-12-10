@@ -94,8 +94,8 @@ func ergoMegaMoERouting(g *model.Graph, ckpt string, family int, pl deployment.P
 		}
 	})
 	physical := experts
-	if eng.EPLB != nil && eng.EPLB.Enabled {
-		physical += eng.EPLB.NumRedundantExperts
+	if eng.EPLB != nil && eng.EPLB.Enabled && eng.EPLB.NumRedundantExperts != nil {
+		physical += *eng.EPLB.NumRedundantExperts
 	}
 	if ep := max(pl.TP, 1) * max(pl.DP, 1); ep > 0 && physical%ep != 0 {
 		return refuse(fmt.Sprintf("%d experts do not divide evenly over %d EP ranks.", physical, ep),
