@@ -10,6 +10,7 @@ import (
 
 	"github.com/inference-sim/inference-sim/engines/vllm/core/vllmsettings"
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine/plan"
+	"github.com/inference-sim/inference-sim/substrate/contracts/spec/deployment"
 )
 
 // beamMoEOracleCase is one case of oracle/beammoe/beammoe.json.
@@ -181,5 +182,39 @@ func TestBeamMegaMoEDispatchIsTheMegakernels(t *testing.T) {
 	}
 	if _, ok := noted(tep, "mega_moe"); ok {
 		t.Errorf("TEP4: a mega_moe note where nothing is dispatched")
+	}
+}
+
+// The deferred MoE finalize reads the experts class the MoE-backend oracle records (beamExpertsClass):
+// for every case it ran on the Beam checkpoints, the class it built where vLLM starts, and none where
+// it raises; on another part, or for a model that is not Beam, there is no class.
+func TestBeamExpertsClassIsTheOracles(t *testing.T) {
+	for _, c := range readBeamMoEOracle(t) {
+		g, err := data.Model(beamOracleCatalog[c.Checkpoint])
+		if err != nil {
+			t.Fatal(err)
+		}
+		s := vllmsettings.Settings{}
+		if c.MoEBackend != "auto" {
+			s.MoEBackend = c.MoEBackend
+		}
+		pl := deployment.Parallelism{TP: c.TP, PP: 1, DP: c.DP, EnableExpertParallel: c.EP}
+		want := c.Experts
+		if c.Raised != nil {
+			want = ""
+		}
+		if got := beamExpertsClass(g, 10, pl, s); got != want {
+			t.Errorf("%s/%s/%s: experts class %q, want %q", c.Checkpoint, c.MoEBackend, c.Layout, got, want)
+		}
+		if got := beamExpertsClass(g, 9, pl, s); got != "" {
+			t.Errorf("%s/%s/%s on SM90: experts class %q, want none", c.Checkpoint, c.MoEBackend, c.Layout, got)
+		}
+	}
+	g, err := data.Model("deepseek-v3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := beamExpertsClass(g, 10, deployment.Parallelism{TP: 8, PP: 1, DP: 1}, vllmsettings.Settings{}); got != "" {
+		t.Errorf("deepseek-v3: experts class %q, want none", got)
 	}
 }

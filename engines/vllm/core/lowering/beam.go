@@ -98,7 +98,7 @@ func beamWorkspaceFor(l beamLayout) beamWorkspace {
 	token := l.Hidden * 2
 	rankToken := tp * token
 	return beamWorkspace{Built: true, OneShotMax: beamOneShotMaxBytes / rankToken,
-		SmallBatchMax: beamSmallBatchBytes / rankToken,
+		SmallBatchMax:   beamSmallBatchBytes / rankToken,
 		SeparateNormMin: (beamSeparateNormBytesRank*tp + token - 1) / token}
 }
 
@@ -311,7 +311,7 @@ func beamLayerKinds(g *model.Graph) (layers, moe int, err error) {
 // (p.Sampling). It runs after the batch limits and the attention backends are resolved. A model that
 // is not Beam is left as it is.
 func beamLowering(g *model.Graph, c *lowerContext, eng vllmsettings.Settings, backends *attentionSelection,
-	r plan.MoERouting, p *plan.PoolPlan, note func(name, value, reason string)) error {
+	p *plan.PoolPlan, note func(name, value, reason string)) error {
 	if !isBeam(g) {
 		return nil
 	}
@@ -324,17 +324,9 @@ func beamLowering(g *model.Graph, c *lowerContext, eng vllmsettings.Settings, ba
 	maxTokens := max(int(p.Batch.Tokens), p.Batch.Requests)
 	l := beamLayout{CapabilityMajor: c.family, TP: pl.TP, DP: pl.DP, PCP: pl.PCP, ExpertParallel: pl.EnableExpertParallel,
 		BF16: true, Hidden: g.Global.HiddenSize, MaxTokens: maxTokens}
-	if routedExpertFormat(g) == string(model.DTypeNVFP4) && c.family == 10 {
-		switch b := strings.ReplaceAll(strings.ToLower(eng.MoEBackend), "-", "_"); b {
-		case "", "auto", "flashinfer_trtllm":
-			// The TRT-LLM NVFP4 class routingMode takes vLLM to resolve: monolithic where the
-			// selection runs inside it, modular otherwise.
-			l.Experts = beamTRTLLMNVFP4Modular
-			if r == plan.RoutingFused {
-				l.Experts = beamTRTLLMNVFP4Monolithic
-			}
-		}
-	}
+	// The routed experts class is the Beam MoE-backend oracle's answer (beamExpertsClass,
+	// oracle/beammoe): only the TRT-LLM NVFP4 classes defer their finalize.
+	l.Experts = beamExpertsClass(g, c.family, pl, eng)
 	for _, lk := range g.LayerKinds {
 		for _, n := range lk.Nodes {
 			if runsRoutedExperts(n) {

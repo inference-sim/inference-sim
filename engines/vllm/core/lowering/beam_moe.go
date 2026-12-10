@@ -17,7 +17,7 @@ import (
 // one scale per output channel and dynamic per-token activations, "beam-nvfp4" for ModelOpt NVFP4.
 // It is "" for a model that is not Beam or experts of another format.
 func beamCheckpoint(g *model.Graph) string {
-	if !isBeamGraph(g) {
+	if !isBeam(g) {
 		return ""
 	}
 	switch routedExpertFormat(g) {
@@ -147,15 +147,7 @@ var beamMoEOnSM100 = map[[3]string]beamMoEAnswer{
 // for a model that is not Beam, a part outside the SM100 family, or a case the oracle did not run,
 // which the generic routingMode resolves.
 func beamMoE(g *model.Graph, family int, pl deployment.Parallelism, eng vllmsettings.Settings) (r plan.MoERouting, ok bool, err error) {
-	ckpt := beamCheckpoint(g)
-	if ckpt == "" || family != 10 {
-		return "", false, nil
-	}
-	backend := strings.ReplaceAll(strings.ToLower(eng.MoEBackend), "-", "_")
-	if backend == "" {
-		backend = "auto"
-	}
-	a, found := beamMoEOnSM100[[3]string{ckpt, backend, beamLayoutClass(pl)}]
+	a, ckpt, backend, found := beamMoEAnswerFor(g, family, pl, eng)
 	switch {
 	case !found:
 		return "", false, nil
@@ -167,4 +159,29 @@ func beamMoE(g *model.Graph, family int, pl deployment.Parallelism, eng vllmsett
 		return plan.RoutingFused, true, nil
 	}
 	return plan.RoutingSeparate, true, nil
+}
+
+// beamExpertsClass is the routed experts class vLLM 3b3ffc97 builds for a Beam pool on SM100, as
+// the MoE-backend oracle records it (beamMoEOnSM100), or "" for a model that is not Beam, a part
+// outside the SM100 family, a case the oracle did not run, or one vLLM refuses.
+func beamExpertsClass(g *model.Graph, family int, pl deployment.Parallelism, eng vllmsettings.Settings) string {
+	if a, _, _, found := beamMoEAnswerFor(g, family, pl, eng); found && a.refused == "" {
+		return a.experts
+	}
+	return ""
+}
+
+// beamMoEAnswerFor looks a Beam pool up in beamMoEOnSM100: the answer, the checkpoint and the
+// normalized --moe-backend it was looked up by, and whether the oracle ran the case.
+func beamMoEAnswerFor(g *model.Graph, family int, pl deployment.Parallelism, eng vllmsettings.Settings) (a beamMoEAnswer, ckpt, backend string, found bool) {
+	ckpt = beamCheckpoint(g)
+	if ckpt == "" || family != 10 {
+		return beamMoEAnswer{}, ckpt, "", false
+	}
+	backend = strings.ReplaceAll(strings.ToLower(eng.MoEBackend), "-", "_")
+	if backend == "" {
+		backend = "auto"
+	}
+	a, found = beamMoEOnSM100[[3]string{ckpt, backend, beamLayoutClass(pl)}]
+	return a, ckpt, backend, found
 }

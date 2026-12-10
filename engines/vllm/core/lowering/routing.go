@@ -57,7 +57,7 @@ func routedExpertFormat(g *model.Graph) string {
 // beamChannelFP8 is whether a graph's unscaled FP8 is Beam's per-channel compressed-tensors layout
 // (routedExpertFormat).
 func beamChannelFP8(g *model.Graph) bool {
-	return isBeamGraph(g) && strings.EqualFold(g.Global.QuantMethod, "compressed-tensors")
+	return isBeam(g) && strings.EqualFold(g.Global.QuantMethod, "compressed-tensors")
 }
 
 // modularMoEBackends are the stated moe_backend words whose experts classes are all modular for the

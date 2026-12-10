@@ -134,6 +134,12 @@ jobs:
           find "$catalog" -name config.json.gz -exec gunzip {} +
           python3 -I oracle/goldengz.py cat core/lowering/testdata/beam_fusions.json > "$RUNNER_TEMP/beam_fusions.json"
           BLIS_ORACLE_CATALOG="$catalog" python -I oracle/beamfusion/oracle.py vllm-source check "$RUNNER_TEMP/beam_fusions.json"
+      # The routed experts class vLLM builds for each Beam checkpoint, --moe-backend and GB200 layout, or
+      # its refusal (core/lowering beam_moe.go beamMoEOnSM100), from BeamSparseMoeBlock built under the
+      # CudaPlatform at 10.0 on this CPU, with the device facts replaced. It reads the catalog's own
+      # Beam config.json files, which are committed uncompressed.
+      - name: the Beam MoE-backend decisions are vLLM's own
+        run: python -I oracle/beammoe/oracle.py vllm-source check oracle/beammoe/beammoe.json
       # Kimi-K3.1's packed block size (core/vllm PackedDSABlockSize): a model that packs every layer's
       # page into one block row sizes the row itself (Platform._align_hybrid_block_size), from vLLM's
       # own packed_dsa_block_size and indexer_cache_entry_bytes, taken out of their module by ast, from the
