@@ -463,7 +463,7 @@ coefficients:
       sources:
         - {kind: model, cite: "NVIDIA AISimulate systems/data/gb200/attention/vllm/0.32.0/generation_attention_perf.parquet (NVIDIA GB200), 8,296 sliding-window decode points", role: primary}
       rationale: >
-        6.56 TB/s, 0.82 of this part's 8.000 TB/s datasheet bandwidth. A windowed kernel reads a bounded slice of the context rather than all of it and sustains materially less effective bandwidth than a full-attention kernel on the same silicon, so pricing it with the full-attention rate makes every windowed layer too cheap. Fitted on the vLLM lane (vllm/0.32.0) over 8,296 points.
+        6.56 TB/s, 0.82 of this part's 8.000 TB/s datasheet bandwidth. On this part's lane (vllm_flashinfer_flashinfertrtllmapidecode_trtllm_gen) a windowed kernel reads the KV cache at 0.98 of the full-attention rate the same sweep measures (6.72 TB/s), so the two kinds are priced nearly alike here; the entry stays separate so a lane where they differ is priced by its own rate. Fitted on the vLLM lane (vllm/0.32.0) over 8,296 points.
   - attention_decode_floor_swa:
       value: 8.5
       units: us_per_transfer

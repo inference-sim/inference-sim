@@ -103,7 +103,10 @@ KERNEL = {
 # (relane_attention_prefill.py) and the trtllm-gen lane (emit_attention_trtllm_gen.py), each
 # "valid only against the ramp this registry carries, and refitted with it". The lane's writer
 # does not reproduce its committed file, so the ramp stays where the lane was fitted against it
-# until that writer can refit with it (registry/gates/criteria/gb200-vllm-032-refit.md, R5).
+# until that writer can refit with it. This is a deviation from R5 of
+# registry/gates/criteria/gb200-vllm-032-refit.md, which moves the dtypes whose 0.32.0 table
+# has the op and shapes; it is listed there under "Deviations" and needs a maintainer's
+# acceptance (G4).
 HELD = {("gb200", "bfloat16"): "0.31.0"}
 
 

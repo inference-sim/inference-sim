@@ -172,8 +172,8 @@ sources:
       evidence:
         # The dataset has no dataset-level licence: no LICENSE, no card and no licence tag at this
         # revision. Each collection's collection_meta.yaml opens with an SPDX header; the one below
-        # is one of the gb200 vLLM tables the registry reads. Of the 92 collection directories the
-        # registry's coefficients and scripts cite, 91 carry this header at this revision; the one
+        # is one of the gb200 vLLM tables the registry reads. Of the 94 collection directories the
+        # registry's coefficients and scripts cite, 93 carry this header at this revision; the one
         # that does not, h200_sxm/glm53_attention/vllm/0.31.0, is read at the code repository's
         # commit, under the LICENSE quoted after it.
         - url: https://huggingface.co/datasets/ai-dynamo/aisim-data/blob/f3a67509673fafa379ccbda4192fc6085ea51d15/data/op-latency/gb200/gemm/vllm/0.31.0/collection_meta.yaml

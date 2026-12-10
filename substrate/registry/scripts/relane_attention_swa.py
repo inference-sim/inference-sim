@@ -76,6 +76,13 @@ SWA_LINE = re.compile(
     r"^\s*swa\s+floor\s+([0-9.]+)us\s+rate\s+([0-9,]+) B/us\s+"
     r"\(([0-9.]+) of ([0-9.]+) TB/s\)\s+geo-err ([0-9.]+)x.*?n=([0-9,]+)"
 )
+# The same fit's full-attention row and each row's kernel lane: the rationale compares the
+# windowed rate with the full-attention rate the same sweep measures, rather than asserting it.
+GQA_LINE = re.compile(r"^\s*gqa\s+floor\s+[0-9.]+us\s+rate\s+([0-9,]+) B/us")
+LANE = re.compile(r"lane=(\S+)")
+# A windowed rate at least this fraction of the full-attention rate is stated as measured, not
+# as "materially less": on some lanes the two kernels read the KV cache at the same rate.
+CLOSE = 0.9
 
 
 def fit(sku: str, chip: str, collection: str) -> dict | None:
@@ -87,10 +94,17 @@ def fit(sku: str, chip: str, collection: str) -> dict | None:
     )
     if out.returncode != 0:
         raise SystemExit(f"{sku}:{chip}: fitter failed\n{out.stderr}")
+    gqa = None
     for line in out.stdout.splitlines():
+        g = GQA_LINE.match(line)
+        if g:
+            gqa = float(g.group(1).replace(",", ""))
         m = SWA_LINE.match(line)
         if m:
+            lane = LANE.search(line)
             return {
+                "gqa_rate": gqa,
+                "lane": lane.group(1) if lane else None,
                 "floor": float(m.group(1)),
                 # The fitter prints the rate in B/us, which is the unit the registry
                 # stores (`units: bytes_per_us`). Scaling here once produced a
@@ -112,6 +126,16 @@ def rationale(kind: str, chip: str, collection: str, f: dict) -> str:
             f"prefill entry in this set already uses, so a model with both kinds no longer sums "
             f"two engines in one step. Paired with attention_decode_rate_swa over {f['n']:,} "
             f"windowed points; geometric error {f['err']}x."
+        )
+    gqa = f.get("gqa_rate")
+    if gqa and f["rate"] / gqa >= CLOSE:
+        return (
+            f"{f['rate'] / 1e6:.2f} TB/s, {f['frac']} of this part's {f['peak']} TB/s datasheet "
+            f"bandwidth. On this part's lane ({f['lane']}) a windowed kernel reads the KV cache "
+            f"at {f['rate'] / gqa:.2f} of the full-attention rate the same sweep measures "
+            f"({gqa / 1e6:.2f} TB/s), so the two kinds are priced nearly alike here; the entry "
+            f"stays separate so a lane where they differ is priced by its own rate. Fitted on the "
+            f"vLLM lane ({collection}) over {f['n']:,} points."
         )
     return (
         f"{f['rate'] / 1e6:.2f} TB/s, {f['frac']} of this part's {f['peak']} TB/s datasheet "

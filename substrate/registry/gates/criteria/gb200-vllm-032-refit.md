@@ -70,6 +70,37 @@ A group's refit replaces its values only if every gate of the group holds. Other
 - G4 (one revision). A group that fails may be revised once under a new pre-registration, then reverts
   (defaults.yaml `revision`).
 
+## Deviations
+
+The refit departs from the rule above (0.32.0 wherever it has the op and the shapes the fit
+needs) for two groups. The 0.32.0 tables have the op and the shapes for both; each is held on
+its older table for a writer dependency instead. A maintainer must accept each deviation, or
+direct the revision G4 allows, before the refit merges.
+
+- R1, the prefill pooled pair (`attention_prefill_floor`, `attention_prefill_work_scale`), stays
+  on attention/vllm/0.25.0. The trtllm-gen prefill lane is fitted on the same table, and
+  validator/test_attention_lane.py::test_the_pooled_pair_still_reproduces_from_every_row requires
+  the lane's fitter, given every row, to give the committed pooled pair. The lane's writer,
+  `emit_attention_trtllm_gen.py`, does not reproduce its committed file at the base commit, so
+  the lane cannot move with the pair.
+- R5 bf16 (`gemm_eps_max_bf16`, `gemm_m_half_bf16`) stays on gemm/vllm/0.31.0
+  (`relane_gemm_envelope.py` HELD). It is the denominator of the gb200-nvl72 prefill work scales,
+  the pooled pair and the trtllm-gen lane. Against the 0.32.0 bf16 ramp the lane's writer gives a
+  fp8 work scale of 0.34 where 0.32 is committed, and that writer cannot refit. The fp8,
+  fp8_block and nvfp4 ramps move to 0.32.0.
+
+R9 is not a deviation: its writer's transfer gate refused (G1), so it keeps its values.
+
+## Gate status
+
+G2 has not run, so it has no result, and this file does not claim it holds. It runs in
+accuracy-dashboard's whole-run gate (orchestrator/gate/), not in this repository. It needs:
+the change's gate pre-registration in that repository (state/gate/preregistrations/), a base
+gate-candidate run that fixes `measured_sha256` of refit-kernel-keyed, the role seed (a CI
+secret available only to the gate job on main, D7) and the held-out units it draws, and the
+lanes named in G2 with at least min_points role keys each. The refit's values must not merge
+until G2 holds or a maintainer waives it in writing.
+
 ## Disclosure
 
 Before this file was written, one local run of scripts/rederive.sh during the source move read the dataset's whole
