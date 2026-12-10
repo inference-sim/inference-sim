@@ -56,7 +56,7 @@ Not covered, each with the reason:
 
 ## Success gates
 
-A group's refit replaces its values only if G1, G3 and G4 hold. Otherwise the group keeps its values. G2 is recorded when it runs (see Gate status); it is not a merge requirement in this repository.
+A group's refit replaces its values only if every gate of the group holds. Otherwise the group keeps its values.
 
 - G1 (kernel level). The writer runs to completion with its own checks unchanged; a writer that refuses (an
   identifiability, grid-edge or held-out check) leaves its group as it is. Each writer's printed fit error and
@@ -98,8 +98,8 @@ accuracy-dashboard's whole-run gate (orchestrator/gate/), not in this repository
 the change's gate pre-registration in that repository (state/gate/preregistrations/), a base
 gate-candidate run that fixes `measured_sha256` of refit-kernel-keyed, the role seed (a CI
 secret available only to the gate job on main, D7) and the held-out units it draws, and the
-lanes named in G2 with at least min_points role keys each. No check in this repository requires
-G2 before merge; its result is recorded here when it runs.
+lanes named in G2 with at least min_points role keys each. The refit's values must not merge
+until G2 holds or a maintainer waives it in writing.
 
 ## Disclosure
 
