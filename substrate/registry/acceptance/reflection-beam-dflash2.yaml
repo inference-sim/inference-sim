@@ -1,4 +1,4 @@
-# Speculative acceptance of Beam 1.0 NVFP4 with its DFlash2 drafter, from published sources.
+# Speculative acceptance of Beam 1.0 NVFP4 with its DFlash2 drafter under vLLM, from a published source.
 #
 # Transcribed by hand from two public sources, retrieved 2026-12-11:
 # the vLLM blog post "Reflection Beam" at vllm-project/vllm-project.github.io@4f0cd18743cd57c1c1b915487252d5db6119492f
@@ -8,9 +8,9 @@
 kind: AcceptanceProfileSet
 name: reflection-beam-dflash2
 caveats:
-- 'Two profiles, both for beam-1.0-501b-a23b-nvfp4 with the beam-1.0-501b-a23b-dflash2 drafter,
-  method dflash, K 7, thinking on, category coding. The sources state a block size of 8, which
-  is 7 drafted tokens per verification step.'
+- 'One profile, for beam-1.0-501b-a23b-nvfp4 with the beam-1.0-501b-a23b-dflash2 drafter, method
+  dflash, K 7, thinking on, category coding, measured under vLLM. The sources state a block size
+  of 8, which is 7 drafted tokens per verification step.'
 - 'The first profile is the vLLM blog''s AgentX run: "average AL 3.6 across measured points",
   on 4x GB300 at TP4, temperature 1.0, maximum reasoning effort. AgentX replays multi-turn coding
   conversations, so it takes category coding, as the catalog''s AgentX workloads do. Thinking
@@ -21,11 +21,12 @@ caveats:
 - 'The blog does not state whether the AgentX run used adaptive verification. Its recommended
   command leaves it off, and adaptive verification lowers the acceptance length: on SPEED-Bench
   it gave 3.23 to 3.61 against 3.67 to 3.71 for fixed drafting.'
-- 'The second profile is the model card''s DeepSWE replay: 4.82 over all prompt lengths, 446 recorded
-  Beam turns sampled at temperature 0.7 and top-p 0.99, on B300 at TP4. It is an agentic coding
-  workload, so it takes category coding, as the internal deployment measurements do for an agentic
-  coding replay. The card names no engine, draft sampler, verifier or thinking mode; thinking
-  on is inferred from the recorded agentic turns and is not stated.'
+- 'The model card''s DeepSWE replay (4.82 over all prompt lengths, 446 recorded Beam turns at
+  temperature 0.7 and top-p 0.99, on B300 at TP4) is not carried as a profile. The card names no
+  engine, and its "serving block size 8" is the term of SGLang''s --speculative-dflash-block-size
+  (the Hugging Face launch blog''s SGLang command), so it is not known to be a vLLM measurement.
+  Carried, it was the closest match for the FP8 and BF16 checkpoints (fewer stated settings to
+  differ), so they took 4.82 while NVFP4 took 3.6, and DFlash2 TPOT was not comparable across them.'
 - 'Not carried, because the registry has one profile per key and its only category is coding:
   the card''s per-benchmark values (sampled / greedy: GSM8K 5.60 / 5.88, MATH-500 5.05 / 5.39,
   HumanEval 4.58 / 4.68, MBPP 4.19 / 4.32, MT-Bench 3.93 / 4.11), its greedy values, its DeepSWE
@@ -34,9 +35,8 @@ caveats:
   3.61, 3.57, 3.29, 3.23 at concurrency 1, 8, 32, 128), which state no K.'
 - Neither source states per-position rates. A consumer takes them from the registry's schedule
   for a natural value with no rates.
-- The two values differ by 1.22 tokens per step (inferred, 4.82 less 3.6). The card's run samples
-  at temperature 0.7 and names no engine; the blog's run samples at temperature 1.0 under vLLM.
-  A vLLM run that borrows across settings takes the profile with the fewest differing settings.
+- The FP8 and BF16 checkpoints borrow this profile across the model (same drafter and method),
+  and the Result names the borrowing.
 profiles:
 - model: beam-1.0-501b-a23b-nvfp4
   drafter: beam-1.0-501b-a23b-dflash2
@@ -68,27 +68,3 @@ profiles:
       reasoning_effort: maximum
     sampling:
       temperature: 1.0
-- model: beam-1.0-501b-a23b-nvfp4
-  drafter: beam-1.0-501b-a23b-dflash2
-  architecture: BeamForCausalLM
-  speculative_method: dflash
-  num_spec_tokens: 7
-  thinking: 'on'
-  category: coding
-  acceptance_length: 4.82
-  method: measured
-  provenance:
-    source: https://huggingface.co/reflection/Beam-1.0-501B-A23B-DFlash2/blob/163b276be744c8ce2b8385ea85de54edb3088211/README.md
-    sha256: 30a8b17949dbe90e2939cf4a0bbb55610b1aa609e71727d123c30a2cdceef241
-    benchmark: DeepSWE agentic coding traces
-    prompts: 446
-    hardware: b300
-    date: '2026-10-16'
-    engine_image: 'unrecorded: the model card names no engine or image'
-    tp: 4
-    settings:
-      block_size: '8'
-      quantization: nvfp4
-    sampling:
-      temperature: 0.7
-      top_p: 0.99
