@@ -364,9 +364,6 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 	if err := refuseV4Layouts(in, c.grafted, eng, record); err != nil {
 		return nil, err
 	}
-	if err := refuseMegaMoE(g, eng, pl, c.family); err != nil {
-		return nil, err
-	}
 
 	// The recurrent cache as it runs. vLLM 3b3ffc97 has no mamba_cache_mode (9a4930a797): a
 	// recurrent layer's state is kept at each block boundary when prefix caching is on, and only
@@ -828,6 +825,12 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 	// The attention backend and FlashInfer's prefill kernel of each non-latent layer.
 	backends, err := resolveAttentionBackends(in, eng, g, sp, c, sparseAuto, note)
 	if err != nil {
+		return nil, err
+	}
+	// A MegaMoE refusal follows the attention backends', as vLLM builds each decoder layer's
+	// attention before its MoE (Glm5NextDecoderLayer, vllm/models/glm5next/common/model.py:494-539@3b3ffc97;
+	// MiniMaxM3DecoderLayer, vllm/models/minimax_m3/nvidia/model.py:1267-1304@3b3ffc97).
+	if err := refuseMegaMoE(g, eng, pl, c.family); err != nil {
 		return nil, err
 	}
 	tl, err := trtllmPrefillKernels(g, &c, eng, served, lay.DCP, pl.PP, backends, note)

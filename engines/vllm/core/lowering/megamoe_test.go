@@ -410,3 +410,25 @@ func TestKimiK3LatentProjectionsAreReplicated(t *testing.T) {
 		}
 	}
 }
+
+// A pool vLLM refuses for both its attention backend and its MegaMoE is refused for the attention
+// backend, as vLLM builds each decoder layer's attention before its MoE
+// (vllm/models/glm5next/common/model.py:494-539, vllm/models/minimax_m3/nvidia/model.py:1267-1304@3b3ffc97).
+func TestMegaMoERefusalFollowsTheAttentionBackends(t *testing.T) {
+	s := pinMega
+	s.AttentionBackend = "TORCH_SDPA"
+	for _, at := range []where{
+		{"glm-5.3-flash", "b300", megaTP8EP8}, // MegaMoE alone: requires tensor_parallel_size=1
+		{"minimax-m3", "b300", megaTP8EP8},    // MegaMoE alone: moe_quant_algo: NVFP4
+	} {
+		t.Run(at.model, func(t *testing.T) {
+			if _, err := tryLower(t, at, pinMega); err == nil {
+				t.Fatal("the MegaMoE pool alone lowers; the case needs a MegaMoE refusal")
+			}
+			_, err := tryLower(t, at, s)
+			if err == nil || !strings.Contains(err.Error(), "TORCH_SDPA is only supported") {
+				t.Errorf("err = %v, want the attention-backend refusal", err)
+			}
+		})
+	}
+}
