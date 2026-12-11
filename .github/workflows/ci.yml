@@ -51,9 +51,11 @@ concurrency:
 
 # Read-only token for every job, whatever the repository default: jobs on the scale sets get no
 # write credential (actions/checkout persists the token). Nothing here needs more: upload-artifact
-# and the cache use the runtime token, and the oracle workflows declare the same. The one exception
-# is cache-prune, which runs only after cache-warm, on a hosted runner, and deletes superseded
-# cache entries (actions: write; scripts/ci_cache_prune_test.go holds every other job to read-only).
+# and the cache use the runtime token, and the oracle workflows declare the same. Two hosted jobs
+# are the exceptions, each with one write scope: cache-prune, which runs only after cache-warm and
+# deletes superseded cache entries (actions: write), and nightly-report, which opens or updates the
+# nightly-failure issue (issues: write). scripts/ci_cache_prune_test.go holds every other job to
+# read-only.
 permissions:
   contents: read
 
@@ -1407,8 +1409,8 @@ jobs:
   # prefix reads only the newest, so the older ones only fill the 10 GB quota and push out rarely
   # read entries (#2934). Keep the ref's newest two of each runner type cache-warm saves (one a job
   # may have just restored, and two merges close together) and delete the rest. A failure only
-  # warns: the entries stay, and the next save retries. This is the one job with a write
-  # permission, so it runs on a hosted runner, never a scale-set pod (whose tokens stay read-only,
+  # warns: the entries stay, and the next save retries. It has a write permission, so it runs on
+  # a hosted runner, never a scale-set pod (whose tokens stay read-only,
   # k8s/ci/README.md), and checks out nothing. PREFIXES lists cache-warm's legs: the all leg on
   # an X64 runner or pod, the bytegate leg on ubuntu-24.04-arm.
   cache-prune:

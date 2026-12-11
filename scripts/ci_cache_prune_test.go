@@ -14,9 +14,8 @@ import (
 // cache-warm saves the Go build cache under a key that ends in the commit, and a restore by prefix
 // reads only the newest entry, so every merge left an entry of about 1 GB that no job reads again
 // and the repository's 10 GB quota filled (#2934). cache-prune, which runs after it, deletes all
-// but the newest two of the ref and each runner type. It is the one job of ci.yml with a write
-// permission (actions: write), so it runs on a hosted runner, never a scale-set pod, and a failed
-// clean-up must not fail it.
+// but the newest two of the ref and each runner type. It holds a write permission (actions: write),
+// so it runs on a hosted runner, never a scale-set pod, and a failed clean-up must not fail it.
 
 const pruneStepName = "Delete the superseded Go build caches"
 
@@ -25,9 +24,8 @@ const pruneStepName = "Delete the superseded Go build caches"
 var prunePrefixes = []string{"go-build-Linux-X64-", "go-build-Linux-ARM64-"}
 
 type pruneJobDef struct {
-	Needs  yaml.Node      `yaml:"needs"`
-	RunsOn string         `yaml:"runs-on"`
-	Steps  []pruneStepDef `yaml:"steps"`
+	Needs yaml.Node      `yaml:"needs"`
+	Steps []pruneStepDef `yaml:"steps"`
 }
 
 func pruneJobs(t *testing.T, text string) map[string]pruneJobDef {
@@ -85,12 +83,21 @@ func writes(t *testing.T, n yaml.Node) []string {
 	return w
 }
 
+// hostedWriters are the only jobs of ci.yml allowed a write permission, each with its one write
+// scope. Each runs on a hosted runner, so no scale-set pod's token can write: cache-prune deletes
+// superseded caches, and nightly-report opens or updates the nightly-failure issue.
+var hostedWriters = map[string]string{
+	"cache-prune":    "actions: write",
+	"nightly-report": "issues: write",
+}
+
 func cachePruneFindings(t *testing.T, text string) []string {
 	t.Helper()
 	var wf struct {
 		Permissions yaml.Node `yaml:"permissions"`
 		Jobs        map[string]struct {
 			Permissions yaml.Node `yaml:"permissions"`
+			RunsOn      string    `yaml:"runs-on"`
 		} `yaml:"jobs"`
 	}
 	if err := yaml.Unmarshal([]byte(text), &wf); err != nil {
@@ -102,9 +109,12 @@ func cachePruneFindings(t *testing.T, text string) []string {
 	}
 	for id, j := range wf.Jobs {
 		w := writes(t, j.Permissions)
-		if id == "cache-prune" {
-			if !slices.Equal(w, []string{"actions: write"}) {
-				bad = append(bad, "cache-prune's write permissions are ["+strings.Join(w, ", ")+"], want [actions: write]")
+		if scope, ok := hostedWriters[id]; ok {
+			if !slices.Equal(w, []string{scope}) {
+				bad = append(bad, id+"'s write permissions are ["+strings.Join(w, ", ")+"], want ["+scope+"]")
+			}
+			if j.RunsOn != "ubuntu-latest" {
+				bad = append(bad, id+" runs on "+j.RunsOn+", want ubuntu-latest: a scale-set pod's token must stay read-only")
 			}
 			continue
 		}
@@ -146,9 +156,6 @@ func cachePruneFindings(t *testing.T, text string) []string {
 	}
 	if !slices.Contains(needs, "cache-warm") {
 		bad = append(bad, "cache-prune does not wait for cache-warm, so it may delete before the new entry is saved")
-	}
-	if prune.RunsOn != "ubuntu-latest" {
-		bad = append(bad, "cache-prune runs on "+prune.RunsOn+", want ubuntu-latest: a scale-set pod's token must stay read-only")
 	}
 	var step *pruneStepDef
 	for i, s := range prune.Steps {
@@ -196,6 +203,12 @@ func TestCachePruneIsTheOnlyJobThatWritesAndRunsHostedAfterCacheWarm(t *testing.
 	})
 	t.Run("cache-warm gains a write permission", func(t *testing.T) {
 		has(t, mutate("  cache-warm:\n    needs: changes\n", "  cache-warm:\n    needs: changes\n    permissions:\n      actions: write\n"), "job cache-warm has a write permission: actions: write")
+	})
+	t.Run("nightly-report gains another write", func(t *testing.T) {
+		has(t, mutate("      contents: read\n      issues: write\n", "      contents: write\n      issues: write\n"), "nightly-report's write permissions are [contents: write, issues: write], want [issues: write]")
+	})
+	t.Run("nightly-report runs on a scale-set pod", func(t *testing.T) {
+		has(t, mutate("  nightly-report:\n    needs: [required]\n    if: always() && github.event_name == 'schedule' && needs.required.result == 'failure'\n    runs-on: ubuntu-latest\n", "  nightly-report:\n    needs: [required]\n    if: always() && github.event_name == 'schedule' && needs.required.result == 'failure'\n    runs-on: ${{ needs.changes.outputs.runner-small || 'ubuntu-latest' }}\n"), "nightly-report runs on ${{ needs.changes.outputs.runner-small || 'ubuntu-latest' }}, want ubuntu-latest")
 	})
 	t.Run("cache-prune does not wait for cache-warm", func(t *testing.T) {
 		has(t, mutate("  cache-prune:\n    needs: cache-warm\n", "  cache-prune:\n    needs: changes\n"), "does not wait for cache-warm")
