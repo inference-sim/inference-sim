@@ -148,6 +148,10 @@ type DeploymentConfig struct {
 
 	// Roles are the P/D pools' own instance configurations; empty uses the global one (BC-P2-1).
 	Roles PoolRoleConfigs
+	// PDPoolCapacity is how many pods each P/D pool can hold, its ranks in the scenario's layout: a
+	// pod an autoscaler adds to a pool takes a free rank, and waits Pending while there is none
+	// (pd_ranks.go, #2826 H3b). Zero is the pool's startup count. Read only by a P/D scale-up.
+	PDPoolCapacity PDPoolCapacity
 
 	// Phase 1C: Model autoscaler pipeline (issue #692).
 	// Zero value is safe: ModelAutoscalerIntervalUs=0 disables the autoscaler entirely (INV-6).
