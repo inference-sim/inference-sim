@@ -79,6 +79,7 @@ func runBash(t *testing.T, stdin string, script string, args ...string) (string,
 // --- Workflow structure: the trigger is precise and write-access gated (BC-1) ---
 
 func TestPrReviewTriggerIsPreciseAndWriteGated(t *testing.T) {
+	t.Parallel()
 	wf := prReviewWorkflow(t)
 	// The precise token matcher must be present — a loose contains() alone would
 	// also fire on /pr-review-foo.
@@ -95,6 +96,7 @@ func TestPrReviewTriggerIsPreciseAndWriteGated(t *testing.T) {
 // workflow's regex encodes: /pr-review (optionally with args) triggers; the
 // sibling commands and a longer /pr-review-* do NOT.
 func TestPrReviewPreciseMatchSemantics(t *testing.T) {
+	t.Parallel()
 	re := regexp.MustCompile(`(^|\s)/pr-review(\s|$)`)
 	cases := []struct {
 		body string
@@ -135,6 +137,7 @@ func parsePrReview(t *testing.T) wfParsed {
 }
 
 func TestPrReviewNoPullRequestWriteOnTheUntrustedJob(t *testing.T) {
+	t.Parallel()
 	p := parsePrReview(t)
 	review, ok := p.Jobs["review"]
 	if !ok {
@@ -158,6 +161,7 @@ func TestPrReviewNoPullRequestWriteOnTheUntrustedJob(t *testing.T) {
 }
 
 func TestPrReviewReviewJobRunsOnDedicatedUntrustedPool(t *testing.T) {
+	t.Parallel()
 	p := parsePrReview(t)
 	review := p.Jobs["review"]
 	raw := strings.Join(flattenScalars(review.RunsOn), ",")
@@ -178,6 +182,7 @@ func flattenScalars(n yaml.Node) []string {
 }
 
 func TestPrReviewNeverExecutesPRCode(t *testing.T) {
+	t.Parallel()
 	wf := prReviewWorkflow(t)
 	checks := []struct {
 		needle string
@@ -203,6 +208,7 @@ func TestPrReviewNeverExecutesPRCode(t *testing.T) {
 }
 
 func TestPrReviewBlisHasNoBash(t *testing.T) {
+	t.Parallel()
 	wf := prReviewWorkflow(t)
 	if !strings.Contains(wf, "--disallowedTools") || !regexp.MustCompile(`--disallowedTools\s+"[^"]*Bash`).MatchString(wf) {
 		t.Error("blis must disallow Bash (and friends) in claude_args")
@@ -229,6 +235,7 @@ func TestPrReviewBlisHasNoBash(t *testing.T) {
 // and aborts before the model runs. The review job must therefore ALSO not grant
 // id-token: write (the whole point is to stay least-privilege, not to add it).
 func TestPrReviewBlisSkipsOIDC(t *testing.T) {
+	t.Parallel()
 	// Parse the blis step precisely and assert ITS `with.github_token` is the
 	// read-only job token. A file-global Contains would also be satisfied by a
 	// github_token: on any OTHER step even if the blis step regressed (jgchn).
@@ -297,6 +304,7 @@ func assertNoIDTokenGrant(t *testing.T, perms yaml.Node) {
 // `worktree add`, so a restarted ephemeral runner that kept the _work emptyDir
 // cannot exit-128 on a "missing but already registered" worktree.
 func TestPrReviewWorktreeIsIdempotent(t *testing.T) {
+	t.Parallel()
 	wf := prReviewWorkflow(t)
 	rm := strings.Index(wf, `rm -rf "$WORKTREE"`)
 	prune := strings.Index(wf, "git worktree prune")
@@ -314,6 +322,7 @@ func TestPrReviewWorktreeIsIdempotent(t *testing.T) {
 // action (see scripts/pr_review/restrict-write.sh), so the verdict never gets
 // written — with the restrict-write PreToolUse hook as the actual path boundary.
 func TestPrReviewBlisWriteIsBareWithHook(t *testing.T) {
+	t.Parallel()
 	wf := prReviewWorkflow(t)
 	// blis is the only --allowedTools in the workflow; assert that so this test
 	// can't silently validate some other step's allow-list (code-reviewer note).
@@ -345,6 +354,7 @@ func TestPrReviewBlisWriteIsBareWithHook(t *testing.T) {
 // third-party action — especially the one that creates the tool-restricted blis
 // session — is pinned to a full 40-char commit SHA, not a mutable tag.
 func TestPrReviewActionsArePinnedToSHA(t *testing.T) {
+	t.Parallel()
 	wf := prReviewWorkflow(t)
 	uses := regexp.MustCompile(`uses:\s+(\S+)`)
 	pinned := regexp.MustCompile(`^[^@]+@[0-9a-f]{40}(\s|$)`)
@@ -365,6 +375,7 @@ func TestPrReviewActionsArePinnedToSHA(t *testing.T) {
 }
 
 func TestPrReviewKeyNeverInSession(t *testing.T) {
+	t.Parallel()
 	wf := prReviewWorkflow(t)
 	// The real LiteLLM key is a GitHub Actions secret used by the delivery loop;
 	// the external reviewer must NOT reference it: it uses the litellm-proxy + its caller token.
@@ -383,6 +394,7 @@ func TestPrReviewKeyNeverInSession(t *testing.T) {
 }
 
 func TestPrReviewVerdictIsAdvisoryOnePost(t *testing.T) {
+	t.Parallel()
 	wf := prReviewWorkflow(t)
 	// Must NOT use --edit-last: this workflow posts as github-actions[bot], the
 	// same identity archon.yml and deliver-verify.yml use, so --edit-last would
@@ -400,6 +412,7 @@ func TestPrReviewVerdictIsAdvisoryOnePost(t *testing.T) {
 
 // Pins the fixes from the second namasl review round.
 func TestPrReviewSecondRoundHardening(t *testing.T) {
+	t.Parallel()
 	wf := prReviewWorkflow(t)
 	checks := []struct{ needle, why string }{
 		{"git merge-base", "the qa diff must be against the merge base, not the base tip (diverged-branch correctness)"},
@@ -416,6 +429,7 @@ func TestPrReviewSecondRoundHardening(t *testing.T) {
 }
 
 func TestAssembleCommentCapsOversizeBody(t *testing.T) {
+	t.Parallel()
 	requirePython3(t)
 	dir := t.TempDir()
 	big := filepath.Join(dir, "big.md")
@@ -438,6 +452,7 @@ func TestAssembleCommentCapsOversizeBody(t *testing.T) {
 // When the head moved (stale), the comment must publish ONLY a re-run notice —
 // never the reviewer sections under a SHA they may not reflect (review finding).
 func TestAssembleCommentStaleWithholdsSections(t *testing.T) {
+	t.Parallel()
 	requirePython3(t)
 	dir := t.TempDir()
 	ar := filepath.Join(dir, "ar.md")
@@ -485,6 +500,7 @@ func TestScrubSecretsRedactsButKeepsProse(t *testing.T) {
 }
 
 func TestAssembleCommentReportsMissingReviewer(t *testing.T) {
+	t.Parallel()
 	requirePython3(t)
 	dir := t.TempDir()
 	ar := filepath.Join(dir, "ar.md")
@@ -507,6 +523,7 @@ func TestAssembleCommentReportsMissingReviewer(t *testing.T) {
 }
 
 func TestScrubSymlinksRemovesEscapersKeepsInternal(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	tree := filepath.Join(dir, "tree")
 	_ = os.MkdirAll(filepath.Join(tree, "sub"), 0o755)

@@ -1,5 +1,5 @@
 {
- "description": "TieringOffloadingSpec with no secondary tiers, whose manager forwards to its CPU primary tier: reset_cache while a store is in flight, then the request registered again, as the tiering manager requires (it drops every request's state on reset, vllm/v1/kv_offload/tiering/manager.py:1141-1199@4ba787ec): the cache starts empty at slot 0. The scheduler never completes a pre-reset job (reset_cache's own comment), so this sequence does not either. From v0.33.0 the connector calls on_reset_flushed once its workers report every job in flight at the reset (vllm/v1/kv_offload/base.py:487-490@4ba787ec), and this sequence does so straight after the reset.",
+ "description": "TieringOffloadingSpec with no secondary tiers, whose manager forwards to its CPU primary tier: reset_cache while a store is in flight, then the request registered again (at the pin 3b3ffc97 the tiering manager's reset_cache keeps an unfinished request's state, clearing its pending stores and cascades, and drops only finished requests, vllm/v1/kv_offload/tiering/manager.py:1770-1842@3b3ffc97; on_new_request replaces the state, :1553-1579@3b3ffc97): the cache starts empty at slot 0. The scheduler never completes a pre-reset job (reset_cache's own comment), so this sequence does not either. From v0.33.0, and at the pin, the connector calls on_reset_flushed once its workers report every job in flight at the reset (vllm/v1/kv_offload/base.py:579-582@3b3ffc97), and this sequence does so straight after the reset.",
  "spec": {
   "name": "TieringOffloadingSpec",
   "cpu_bytes_to_use": 32768,
@@ -21,12 +21,17 @@
    ]
   },
   {
-   "m": "complete_store",
-   "ctx": "a",
-   "keys": [
-    "r1"
-   ],
-   "success": true
+   "m": "on_step_end",
+   "transfers": [
+    {
+     "ctx": "a",
+     "keys": [
+      "r1"
+     ],
+     "trigger": "ON_COMPUTE",
+     "success": true
+    }
+   ]
   },
   {
    "m": "reset_cache"
@@ -56,12 +61,17 @@
    ]
   },
   {
-   "m": "complete_store",
-   "ctx": "a",
-   "keys": [
-    "r3"
-   ],
-   "success": true
+   "m": "on_step_end",
+   "transfers": [
+    {
+     "ctx": "a",
+     "keys": [
+      "r3"
+     ],
+     "trigger": "ON_COMPUTE",
+     "success": true
+    }
+   ]
   },
   {
    "m": "lookup",
@@ -73,7 +83,7 @@
    "ctx": "a"
   },
   {
-   "m": "get_stats"
+   "m": "on_step_end"
   }
  ]
 }

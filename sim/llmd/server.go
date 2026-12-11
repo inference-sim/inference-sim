@@ -219,7 +219,7 @@ func publicationKey(ems []sim.EngineMetrics) string {
 // metricsText renders an instance's published engine metrics as vLLM's Prometheus exposition.
 //
 // A data-parallel replica endpoint (#1909) serves every rank's engine, and vLLM labels each
-// engine's series with its index (vllm/v1/metrics/loggers.py:480-486, :509-584 at v0.31.0): the
+// engine's series with its index (vllm/v1/metrics/loggers.py:513-519, 541-641@3b3ffc97): the
 // router's extractor sums the waiting and running series and takes the largest KV usage.
 func (m *modelServers) metricsText(inst *cluster.InstanceSimulator) []byte {
 	now := m.g.host.Now()

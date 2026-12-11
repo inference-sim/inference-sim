@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright contributors to the vLLM project
-// Derived from vllm/v1/engine/core.py at vLLM v0.34.0+0fda86a35419 (0fda86a35419c9c70dbfada224c838c10fbb62ad).
+// Derived from vllm/v1/engine/core.py at vLLM v0.35.0+3b3ffc977c2a (3b3ffc977c2acdaebfd3b02ac61ad88584266408).
 // Also vllm/v1/engine/core_client.py (DPLBAsyncMPClient, the internal load balancer) and
 // vllm/v1/engine/coordinator.py (the stats publication and the wave start).
 
@@ -22,12 +22,12 @@ import (
 	"github.com/inference-sim/inference-sim/engines/vllm/core/sched"
 )
 
-// DPGroup is a data-parallel group of vLLM v0.32.0 engine ranks behind one endpoint, through
+// DPGroup is a data-parallel group of vLLM 3b3ffc97 engine ranks behind one endpoint, through
 // blis-schemas' engine.Engine: what vLLM's internal load balancer exposes (one front end, every
 // rank behind it, data_parallel_load_balancing internal). A request is routed to a rank by the
-// balancer (DPLBAsyncMPClient.get_core_engine_for_request, core_client.py:1642-1697@5df63a72);
+// balancer (DPLBAsyncMPClient.get_core_engine_for_request, core_client.py:1837-1898@3b3ffc97);
 // every rank steps in lockstep, one pass of DPEngineCoreProc.run_busy_loop
-// (core.py:2328-2405@5df63a72) per batch, its waves, dummy batches and prefill throttle being
+// (core.py:2885-2969@3b3ffc97) per batch, its waves, dummy batches and prefill throttle being
 // core/engine.DP's, which tier 3 diff-tests against vLLM (oracle/run_dp.py).
 //
 // One contract batch is one lockstep iteration: every rank's scheduled requests, IDs unique
@@ -37,7 +37,7 @@ import (
 // otherwise.
 //
 // With a batch queue (async scheduling, max_concurrent_batches 2), each rank's step is its own
-// step_with_batch_queue (core.py:698-812@5df63a72), diff-tested inside the DP loop against vLLM
+// step_with_batch_queue (core.py:774-903@3b3ffc97), diff-tested inside the DP loop against vLLM
 // (oracle/run_dp.py, core/engine/testdata/golden-dp-async): a rank's batch stays queued past the
 // iteration that scheduled it, and the iteration's Complete applies the output each rank's step
 // blocked on, which is that rank's oldest queued batch, scheduled this iteration or earlier.
@@ -57,6 +57,10 @@ type DPGroup struct {
 	// servesRender is whether the server answers the router's render calls (ServesRender).
 	servesRender bool
 	rankOf       map[string]int
+	// servedBy is the rank of each routed request whose KV a peer will fetch from the rank's p2p tier
+	// (a kv_transfer_params remote_decoder), kept past its finish until the simulator asks
+	// PeerAddrOf, as its rankOf entry is not.
+	servedBy map[string]int
 	// abortedOn are the requests Finish aborted, or that finished, while an iteration in flight
 	// scheduled them, by rank: their rankOf entries go once no iteration in flight does.
 	abortedOn map[string]int
@@ -121,7 +125,7 @@ func newDPGroup(st settings, pricer Pricer) (*DPGroup, error) {
 		return nil, fmt.Errorf("vllm: a pricer is required: the latency kernel's, or fixed durations")
 	}
 	n := st.dp.ranks
-	g := &DPGroup{settings: st, rankPreempted: make([]int, n), dp: &core.DP{LB: core.NewLoadBalancers(n, st.dp.clients)}, pricer: pricer, servesRender: st.servesRender, rankOf: map[string]int{}, abortedOn: map[string]int{},
+	g := &DPGroup{settings: st, rankPreempted: make([]int, n), dp: &core.DP{LB: core.NewLoadBalancers(n, st.dp.clients)}, pricer: pricer, servesRender: st.servesRender, rankOf: map[string]int{}, servedBy: map[string]int{}, abortedOn: map[string]int{},
 		queueSize: max(st.queueSize, 1), statsIntervalUs: max(st.dp.statsIntervalUs, 1), epoch: -1}
 	if st.dp.balancing != dpInternal {
 		g.dp.Fronts = core.NewFronts(n, st.dp.local, st.dp.clients)
@@ -152,7 +156,7 @@ func newDPGroup(st settings, pricer Pricer) (*DPGroup, error) {
 		e.queued = func(id string) bool { return g.inFlight(rank, id) }
 		if e.pd != nil {
 			// Each rank is its own engine core with its own connector (vLLM gives each its own
-			// engine_id and side-channel port, nixl/base_scheduler.py:77-81@0fda86a3), so each states
+			// engine_id and side-channel port, nixl/base_scheduler.py:79-85@3b3ffc97), so each states
 			// its own transfers. The group tells them apart by ID alone (TransferDone).
 			e.pd.stride, e.pd.lane = n, i
 		}
@@ -166,12 +170,15 @@ func newDPGroup(st settings, pricer Pricer) (*DPGroup, error) {
 		g.dp.Waves = append(g.dp.Waves, &core.Wave{PrefillScheduleInterval: st.dp.prefillInterval,
 			SyncInterval: st.dp.syncInterval})
 	}
+	if err := g.offsetPeerPorts(); err != nil {
+		return nil, err
+	}
 	return g, nil
 }
 
 // publish is the coordinator's stats update at now: the balancer's counts become the ranks'
 // [waiting, running, kv_cache_usage] at the first routing of each publication interval
-// (coordinator.py:152-160, 265-267; core_client.py:1659-1672@0fda86a3).
+// (coordinator.py:165, 269-272@3b3ffc97; core_client.py:1675-1688@3b3ffc97).
 func (g *DPGroup) publish(now engine.Time) {
 	epoch := int64(now) / g.statsIntervalUs
 	if epoch == g.epoch {
@@ -181,7 +188,7 @@ func (g *DPGroup) publish(now engine.Time) {
 	counts := make([][3]float64, len(g.ranks))
 	for i, r := range g.ranks {
 		nr, nw := r.e.s.Counts()
-		counts[i] = [3]float64{float64(nw), float64(nr), r.e.s.KV.Pool.Usage()}
+		counts[i] = [3]float64{float64(nw), float64(nr), r.e.s.KV.Usage()}
 	}
 	if len(g.dp.Fronts) > 0 {
 		g.dp.PublishFronts(counts)
@@ -254,6 +261,11 @@ func (g *DPGroup) add(r engine.Request, now engine.Time, route func() (int, erro
 		return err
 	}
 	g.rankOf[r.ID] = rank
+	if params, _ := g.ranks[rank].e.off.requestParams(r); params["remote_decoder"] != nil && g.PeerAddr() != "" {
+		// A P/D prefill leg over the p2p tier: its rank's tier keeps the KV for the decoder's fetch,
+		// which the simulator sends to the rank's address (PeerAddrOf).
+		g.servedBy[r.ID] = rank
+	}
 	return nil
 }
 
@@ -263,13 +275,41 @@ func (g *DPGroup) add(r engine.Request, now engine.Time, route func() (int, erro
 // tokens applies it at once: it has no forward pass to wait for. A rank whose step blocks on a
 // batch that runs tokens waits for it: with one batch in flight (step()) that is the batch it
 // just scheduled, with a batch queue (step_with_batch_queue) the one it queued the iteration
-// before (vllm/v1/engine/core.py:764-776@4ba787ec). The iteration ends, with its dummy batches
+// before (vllm/v1/engine/core.py:838-850@3b3ffc97). The iteration ends, with its dummy batches
 // and the wave's all-reduce, when no rank waits any longer.
 //
 // No iteration starts while one is under way, while an iteration of dummy batches is still
 // running, or when no rank has work. An iteration that runs no tokens on any rank is not in
 // flight: its dummy batches are priced, and the group steps again when they end.
 func (g *DPGroup) Schedule(now engine.Time) (engine.Batch, error) {
+	// Each rank's offload tiers take the call's instant, and each rank's p2p tier runs a round of
+	// its poll thread when its interval has passed, as Engine.Schedule does for an engine's one tier
+	// (offloadtiers_p2p.go). vLLM gives every DP replica a p2p tier of its own
+	// (vllm/v1/kv_offload/tiering/p2p/manager.py:285-287@3b3ffc97). Without the rounds no rank's tier
+	// ran its sessions: a peer's connect, lookup or fetch was never answered (inference-sim#2926).
+	for _, r := range g.ranks {
+		r.e.off.tick(now)
+		if p := r.e.off.peer(); p != nil {
+			p.advance(now)
+			defer p.arm()
+			p.round()
+		}
+	}
+	b, err := g.schedule(now)
+	if err == nil {
+		// A WRITE a rank's round started is reported by the first schedule after it, whatever that
+		// schedule ran, as Engine.Schedule reports its tier's.
+		for _, r := range g.ranks {
+			if r.e.off.peer() != nil {
+				b.TransfersStarted = append(b.TransfersStarted, r.e.off.peerTransfers()...)
+			}
+		}
+	}
+	return b, err
+}
+
+// schedule is Schedule's lockstep iteration, after the ranks' tier rounds.
+func (g *DPGroup) schedule(now engine.Time) (engine.Batch, error) {
 	if len(g.inflight) >= g.InFlightLimit() {
 		return engine.Batch{}, engine.ErrNoCapacity
 	}
@@ -282,9 +322,9 @@ func (g *DPGroup) Schedule(now engine.Time) (engine.Batch, error) {
 	open := &dpOpen{steps: steps, waits: make([]bool, len(steps))}
 	waiting := false
 	// skip_drafts across the group: the drafters propose nothing only when every rank allows it
-	// (dp_utils.py:75-88@4ba787ec). A rank that runs a dummy batch passes an empty scheduler
+	// (dp_utils.py:76-107@3b3ffc97). A rank that runs a dummy batch passes an empty scheduler
 	// output, whose skip_drafts is false (SchedulerOutput.make_empty,
-	// vllm/v1/worker/gpu/model_runner.py:897-929), so it keeps the group drafting.
+	// vllm/v1/worker/gpu/model_runner.py:964-998@3b3ffc97), so it keeps the group drafting.
 	skipDrafts := true
 	for i, st := range steps {
 		e := g.ranks[i].e
@@ -366,7 +406,7 @@ func (g *DPGroup) dummyTime() engine.Duration {
 }
 
 // stepping reports whether a lockstep iteration would do anything: a rank has requests or
-// unfinished work, or a wave is still running (run_busy_loop's idle check, core.py:2353-2356).
+// unfinished work, or a wave is still running (run_busy_loop's idle check, v1/engine/core.py:2917-2921@3b3ffc97).
 func (g *DPGroup) stepping() bool {
 	for i, r := range g.ranks {
 		if r.e.core.HasWork() || r.e.s.HasUnfinished() || g.dp.Waves[i].Running {
@@ -376,17 +416,28 @@ func (g *DPGroup) stepping() bool {
 	return false
 }
 
-// polls reports whether the group, with no new input, would step again: a rank has unfinished requests, batches
-// queued, or a transfer outcome its next step reports, or a wave is running. A rank whose finished requests
-// the connector still holds has requests to schedule (has_requests) but nothing that changes until the host ends
-// the hold, so it does not keep the group polling (Engine.polls); the host's TransferDone steps it.
+// polls reports whether the group, with no new input, would step again: a rank has unfinished requests, a
+// batch queued that runs tokens, or a transfer outcome its next step reports, or a wave is running. A rank whose
+// finished requests the connector still holds has requests to schedule (has_requests) but nothing that changes
+// until the host ends the hold, so it does not keep the group polling (Engine.polls); the host's TransferDone
+// steps it. Nor does a rank whose queue holds only schedules that ran nothing, as Engine's idle wake does not
+// (Engine.scheduleQueued): a p2p tier reports pending work for as long as it runs (has_pending_work,
+// offloadtiers_p2p.go), so its rank keeps scheduling empty batches under async scheduling, one of which is
+// always queued, and the group would poll for ever (inference-sim#2926).
 func (g *DPGroup) polls() bool {
 	for i, r := range g.ranks {
-		if r.e.core.InFlight() > 0 || r.e.polls() || g.dp.Waves[i].Running {
+		if queuedTokens(r.e) || r.e.polls() || g.dp.Waves[i].Running {
 			return true
 		}
 	}
 	return false
+}
+
+// queuedTokens reports whether the rank's oldest queued batch runs tokens; a queue of schedules that ran
+// nothing holds no forward pass to wait for.
+func queuedTokens(e *Engine) bool {
+	oldest, ok := e.core.Oldest()
+	return ok && core.Executed(oldest)
 }
 
 // StepTime prices the iteration: the slowest rank's forward pass (engine.SlowestRank). A DPPricer prices
@@ -431,6 +482,14 @@ func (g *DPGroup) Complete(id engine.BatchID, outcome engine.Outcome, end engine
 	}
 	it := g.inflight[0]
 	g.inflight = g.inflight[1:]
+	// Each rank's tiers take the step's end as Engine.Complete's do, its p2p tier included.
+	for _, r := range g.ranks {
+		r.e.off.tick(end)
+		if p := r.e.off.peer(); p != nil {
+			p.advance(end)
+			defer p.arm()
+		}
+	}
 	res := engine.Result{Emitted: map[string]int{}}
 	// Capture each rank's events as the rank that produced them, so the leader can route them to
 	// that rank's endpoint under external balancing. Removed and Cleared events name no request,
@@ -544,6 +603,24 @@ func (g *DPGroup) Finish(id string, why engine.FinishReason, now engine.Time) er
 // NextWake implements engine.Engine: with no batch in flight, a group with work steps again when
 // its dummy batches end, as run_busy_loop steps again after them.
 func (g *DPGroup) NextWake(now engine.Time) (engine.Time, bool) {
+	at, ok := g.stepWake(now)
+	// Each rank's p2p tier's next poll round, while it has work and the batch queue has room for the
+	// schedule the wake steps, as Engine.NextWake asks for its tier's.
+	if len(g.inflight) < g.InFlightLimit() {
+		for _, r := range g.ranks {
+			if p := r.e.off.peer(); p != nil {
+				if w, has := p.wake(now); has && (!ok || w < at) {
+					at, ok = w, true
+				}
+			}
+		}
+	}
+	return at, ok
+}
+
+// stepWake is when the group steps again for its own work: when its dummy batches end, or a poll
+// later, while no batch is in flight and a rank has work.
+func (g *DPGroup) stepWake(now engine.Time) (engine.Time, bool) {
 	if len(g.inflight) > 0 || g.open != nil || !g.polls() {
 		return 0, false
 	}
@@ -719,7 +796,8 @@ func (g *DPGroup) SetPlacement(p placement.Placement) error {
 	pl := p
 	pl.NodeRacks = append([]int(nil), p.NodeRacks...)
 	g.pool = &pl
-	return nil
+	// The ranks moved: each rank's p2p tier learns where the others now sit.
+	return g.placeRanks()
 }
 
 var _ placement.Placeable = (*DPGroup)(nil)

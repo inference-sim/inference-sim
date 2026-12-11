@@ -416,6 +416,25 @@ class GenFieldsTest(unittest.TestCase):
         code, _, _ = self.run_main(self.src, self.status_path)
         self.assertIn("config:gone", str(code))
 
+    def test_an_extra_config_name_is_listed_as_a_config_field(self):
+        self.status["extra_config"] = {"vllm_build": "the build a pool runs"}
+        self.status["fields"]["config:vllm_build"] = entry()
+        self.write_status()
+        code, out, _ = self.run_main(self.src, self.status_path)
+        self.assertEqual(code, 0)
+        self.assertIn(("vllm_build", "config"), [(f["name"], f["source"]) for f in json.loads(out)["fields"]])
+        # Without its status entry it is refused, as a name vLLM reads is.
+        del self.status["fields"]["config:vllm_build"]
+        self.write_status()
+        self.assertIn("config:vllm_build", str(self.run_main(self.src, self.status_path)[0]))
+
+    def test_an_extra_config_name_the_pin_has_is_refused(self):
+        self.status["extra_config"] = {"max_num_seqs": "listed twice"}
+        self.write_status()
+        code, _, _ = self.run_main(self.src, self.status_path)
+        self.assertIn("max_num_seqs", str(code))
+        self.assertIn("extra_config", str(code))
+
 
 if __name__ == "__main__":
     unittest.main()

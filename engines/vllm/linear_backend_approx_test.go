@@ -8,8 +8,8 @@ import (
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/fields"
 )
 
-// vLLM v0.33.0's linear_backend=flashinfer_cutlass on SM10x runs FlashInferCutlassNvFp4LinearKernel
-// for the NVFP4 linears, which no allowed table measures; the registry's NVFP4 ramp measures the
+// vLLM's linear_backend=flashinfer_cutlass on SM10x runs FlashInferCutlassNvFp4LinearKernel
+// for the NVFP4 linears (vllm/model_executor/kernels/linear/__init__.py:331-337, 631-649@3b3ffc97), which no allowed table measures; the registry's NVFP4 ramp measures the
 // CuteDSL kernel auto selects (inference-sim/inference-sim#2627). The field list prices that case as linear_backend auto,
 // an execution mode substituted, never as an exact stand-in; every other value and part stays refused.
 func TestFlashInferCutlassLinearsOnSM10xArePricedAsAnExecutionModeSubstituted(t *testing.T) {

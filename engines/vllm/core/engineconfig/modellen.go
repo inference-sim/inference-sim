@@ -20,8 +20,9 @@ import (
 //     configuration and uses it as given.
 //   - MaxModelLenAuto, written `auto` or `-1`: derive the window the same way, then
 //     shrink it to the longest one whose KV cache fits the memory the engine has left
-//     (vLLM v0.31.0 vllm/v1/core/kv_cache_utils.py; `--max-model-len auto` and `-1` both
-//     parse to -1 in vllm/utils/argparse_utils.py human_readable_int_or_auto). The fit
+//     (_auto_fit_max_model_len, vllm/v1/core/kv_cache_planning.py:1162-1295@3b3ffc97;
+//     `--max-model-len auto` and `-1` both parse to -1 in human_readable_int_or_auto,
+//     vllm/utils/argparse_utils.py:77-94@3b3ffc97). The fit
 //     needs the KV budget, so the window that runs is the resolver's to report.
 //   - A positive count: that window, which the engine refuses at startup if it exceeds
 //     what the model supports or the KV cache can hold.

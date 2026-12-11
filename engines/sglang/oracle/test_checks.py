@@ -561,6 +561,29 @@ class RefreshProvenance(unittest.TestCase):
                 self.assertIn(text, r.stdout)
                 self.assertEqual(self.golden(g), self.GOLDEN)
 
+    def test_the_oracle_model_directory_of_another_checkout_is_the_same_decision(self):
+        # As oracle/compare_goldens.py compares it; any other path still differs.
+        def dirs_with_paths(golden_path, fresh_path):
+            fresh = self.fresh(mock_version="gpu-mock/2+y")
+            fresh["steps"][0]["model_name"] = fresh_path
+            g, f = self.dirs(fresh)
+            golden = json.loads(json.dumps(self.GOLDEN))
+            golden["steps"][0]["model_name"] = golden_path
+            with open(os.path.join(g, "a.trace.json"), "w") as h:
+                json.dump(golden, h)
+            return g, f
+        fresh_path = "/home/runner/work/inference-sim/inference-sim/engines/sglang/oracle-model"
+        g, f = dirs_with_paths("/home/runner/work/blis-sglang/blis-sglang/oracle-model", fresh_path)
+        r = self.refresh(g, f)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(self.golden(g)["provenance"]["mock_version"], "gpu-mock/2+y")
+        self.assertEqual(self.golden(g)["steps"][0]["model_name"], "/home/runner/work/blis-sglang/blis-sglang/oracle-model")
+        g, f = dirs_with_paths("/home/runner/work/blis-sglang/blis-sglang/other-model", fresh_path)
+        r = self.refresh(g, f)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("decisions differ (steps)", r.stdout)
+        self.assertEqual(self.golden(g)["provenance"]["mock_version"], PROVENANCE["mock_version"])
+
 
 
 class ValueCoverage(unittest.TestCase):

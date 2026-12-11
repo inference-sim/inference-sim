@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	blisvllm "github.com/inference-sim/inference-sim/engines/vllm"
 	"github.com/inference-sim/inference-sim/internal/substratedata"
 	"github.com/spf13/cobra"
 )
@@ -82,7 +83,7 @@ func TestRunCmd_KernelBackend_ScenarioRefusals(t *testing.T) {
 				"  nodes: 1\n  # gpus_per_node: 8 assumed: the corpus states none; every chip in it is an 8-GPU HGX board.\n  gpus_per_node: 8\n", "  nodes: 2\n  gpus_per_node: 8\n  fabric: ib-400g\n",
 				"      max_model_len: 32768\n", "      max_model_len: 32768\n"+secondPool))},
 		// vLLM refuses to start an engine whose window one request cannot fit in its KV, with
-		// its start-up message (vllm/v1/core/kv_cache_utils.py:917-935 at v0.31.0).
+		// its start-up message (vllm/v1/core/kv_cache_planning.py:118-138@3b3ffc97).
 		{"a window larger than the KV budget", "To serve at least one request with the model's max seq len (4000000)",
 			run(colocatedVariant(t, setField("Deployment", "4000000", colocatedEngine("max_model_len")...)))},
 		{"an unsimulated scheduling policy", `engine.scheduling_policy \"lifo\"`,
@@ -100,7 +101,7 @@ func TestRunCmd_KernelBackend_ScenarioRefusals(t *testing.T) {
 			run(plain, "--policy-config", writeNodePoolBundle(t, "H100", "141"))},
 		{"a node pool stating other GPU memory", "states gpu_memory_gib 80",
 			run(plain, "--policy-config", writeNodePoolBundle(t, "h200", "80"))},
-		// vLLM's own floor on the batch caps (ge=1, vllm/config/scheduler.py:48,62@5df63a72) is the
+		// vLLM's own floor on the batch caps (ge=1, vllm/config/scheduler.py:47,61@3b3ffc97) is the
 		// engine's to apply: the vLLM engine's kernel model refuses a deployment that states none
 		// (engines/vllm/core/kernelmodel Model.Engine), when the build site sizes the pool, and cmd keeps no
 		// copy of the check. The fixture states neither, so each case states the zero.
@@ -278,21 +279,26 @@ func TestRunCmd_RefusesAStatedEngineRelease(t *testing.T) {
 	})
 }
 
-// A 0.33.0 scenario runs the vLLM engine's translated v0.33.0 engine through blis-schemas' engine.Engine
-// contract: every request completes, and the latency kernel's 0.31.0 tuning, which prices the
-// step, is disclosed on stderr.
+// A vLLM scenario runs the vLLM engine, translated at the pinned release, through blis-schemas'
+// engine.Engine contract: every request completes, the engine discloses its assumptions on
+// stderr, and, as the behaviour it encodes is the pin's (blisvllm.BehaviourVersion is
+// upstream.Version), it states no other release's behaviour (lowering.go's engine_version note).
 func TestRunCmd_A032ScenarioRunsThroughTheEngineContract(t *testing.T) {
 	dir := writeColocatedVariant(t)
 	stdout, stderr, err := runKernelCLI(t, "run", "--scenarios", dir, "--scenario", "variant.yaml",
 		"--rate", "4", "--num-requests", "4", "--seed", "1")
 	if err != nil {
-		t.Fatalf("a 0.33.0 scenario must run through the contract: %v\nstderr:\n%s", err, lastLines(stderr, 5))
+		t.Fatalf("a vLLM scenario must run through the contract: %v\nstderr:\n%s", err, lastLines(stderr, 5))
 	}
 	if !completedIs(stdout, 4) {
 		t.Errorf("want 4 completed requests; stdout:\n%s", stdout)
 	}
-	if !strings.Contains(stderr, "engine assumption: engine_version = 0.31.0") {
-		t.Errorf("the kernel's 0.31.0 tuning must be disclosed; stderr:\n%s", lastLines(stderr, 6))
+	if !strings.Contains(stderr, "engine assumption: ") {
+		t.Errorf("the engine built through the contract discloses its assumptions; stderr:\n%s", lastLines(stderr, 6))
+	}
+	if strings.Contains(stderr, "engine assumption: engine_version = ") {
+		t.Errorf("the behaviour encoded is the pin's (%s), so no other release's is disclosed; stderr:\n%s",
+			blisvllm.BehaviourVersion, lastLines(stderr, 6))
 	}
 }
 
@@ -313,7 +319,7 @@ func TestRunCmd_TheResultRecordsTheSelectedEngine(t *testing.T) {
 	}
 }
 
-// INV-13 for a contract-built release: a 0.33.0 run's exported trace, replayed with the same
+// INV-13 for a contract-built release: a vLLM run's exported trace, replayed with the same
 // flags, reproduces the run byte for byte. blis replay must build the same engine through the
 // engine contract.
 func TestReplayCmd_A032ScenarioReproducesTheRun(t *testing.T) {
@@ -330,17 +336,19 @@ func TestReplayCmd_A032ScenarioReproducesTheRun(t *testing.T) {
 	if err != nil {
 		t.Fatalf("replay: %v\nstderr:\n%s", err, lastLines(repErr, 5))
 	}
-	if !strings.Contains(repErr, "engine assumption: engine_version = 0.31.0") {
-		t.Errorf("a 0.33.0 replay must run the engine built through the contract, which discloses the "+
-			"kernel's 0.31.0 tuning; stderr:\n%s", lastLines(repErr, 6))
+	built := builtEngines()["vllm"]
+	if e := parseResult(t, repOut).Engine; e.Kind != "vllm" || e.Version != built.Version || e.Commit != built.Commit ||
+		!strings.Contains(repErr, "engine assumption: ") {
+		t.Errorf("a vLLM replay must run the engine built through the contract (engine %+v, want vllm %s at %s, "+
+			"its assumptions disclosed); stderr:\n%s", e, built.Version, built.Commit, lastLines(repErr, 6))
 	}
 	if inv13View(t, runOut) != inv13View(t, repOut) {
-		t.Errorf("a 0.33.0 replay does not reproduce its run (INV-13):\nrun:\n%s\nreplay:\n%s",
+		t.Errorf("a vLLM replay does not reproduce its run (INV-13):\nrun:\n%s\nreplay:\n%s",
 			lastLines(runOut, 30), lastLines(repOut, 30))
 	}
 }
 
-// A 0.33.0 run reports its prefix cache's hit rate: each request's first admission's lookup,
+// A vLLM run reports its prefix cache's hit rate: each request's first admission's lookup,
 // from the engine (engine.Scheduled.PrefixLookup). On a workload whose requests share prefixes,
 // the engine hits.
 func TestRunCmd_A032ScenarioReportsItsPrefixCacheHitRate(t *testing.T) {
@@ -351,11 +359,11 @@ func TestRunCmd_A032ScenarioReportsItsPrefixCacheHitRate(t *testing.T) {
 		t.Fatalf("%v\nstderr:\n%s", err, lastLines(stderr, 5))
 	}
 	if resultNum(t, stdout, "engine.cluster.cache_hit_rate_whole_run") == 0 {
-		t.Fatal("the 0.33.0 engine's prefix cache reported no hits on a workload of shared prefixes")
+		t.Fatal("the vLLM engine's prefix cache reported no hits on a workload of shared prefixes")
 	}
 }
 
-// --server-series-interval-s adds a 0.33.0 run's server_series block to the engine report: the engine bins its own
+// --server-series-interval-s adds a vLLM run's server_series block to the engine report: the engine bins its own
 // vllm:* series, and it counts prefix-cache hits on a workload of shared prefixes.
 func TestRunCmd_A032ScenarioWritesItsServerSeries(t *testing.T) {
 	dir := writeColocatedVariant(t)
@@ -400,8 +408,8 @@ func TestRunCmd_A032ScenarioWritesItsServerSeries(t *testing.T) {
 	}
 }
 
-// A 0.33.0 run keeps the host's API-server front end (INV-R1): requests that arrive together
-// queue for the one render thread (vLLM's default, --renderer-num-workers 1) before they reach
+// A vLLM run keeps the host's API-server front end (INV-R1): requests that arrive together
+// queue for the render threads (vLLM's default, --renderer-num-workers 4) before they reach
 // the engine, and --renderer-num-workers 0 turns the queue off.
 func TestRunCmd_A032ScenarioRendersOnTheHostFrontEnd(t *testing.T) {
 	dir := writeColocatedVariant(t)
@@ -440,7 +448,7 @@ func TestRunCmd_MultiConnectorWarningSurvivesARefusal(t *testing.T) {
 	}
 }
 
-// A 0.33.0 deployment the v0.33.0 engine cannot build (here a DeepSeek-V4.1 checkpoint stating
+// A vLLM deployment the vLLM engine cannot build (here a DeepSeek-V4.1 checkpoint stating
 // max_model_len auto, a window the engine takes only as stated) is refused at the build site:
 // exit 1 with the engine's message naming the missing piece, not a panic out of the cluster's
 // construction.
@@ -458,7 +466,7 @@ func TestRunCmd_A032ScenarioTheEngineCannotBuildIsRefusedByName(t *testing.T) {
 		"--catalog", substratedata.MustCatalog(), "--speculative-acceptance-rate", "0.7",
 		"--rate", "4", "--num-requests", "4", "--seed", "1")
 	if err == nil {
-		t.Fatal("a 0.33.0 deployment stating max_model_len auto ran")
+		t.Fatal("a vLLM deployment stating max_model_len auto ran")
 	}
 	if strings.Contains(stderr, "goroutine ") || strings.Contains(stderr, "panic:") {
 		t.Errorf("the refusal must be a clean CLI error, not a panic; stderr:\n%s", lastLines(stderr, 8))
@@ -486,7 +494,7 @@ func dp032Variant(t *testing.T, extra string) string {
 	return dir
 }
 
-// A 0.33.0 data-parallel deployment reaches the engine as one instance: the host places no rank
+// A vLLM data-parallel deployment reaches the engine as one instance: the host places no rank
 // replicas (the engine is the whole DP group, its balancer, waves and lockstep its own), and the
 // build site no longer refuses dp > 1. With async scheduling off, which vLLM's DP group then
 // runs with a queue of one batch per rank, the deployment runs to completion.
@@ -495,17 +503,17 @@ func TestRunCmd_A032DataParallelDeploymentIsOneEngineGroup(t *testing.T) {
 	stdout, stderr, err := runKernelCLI(t, "run", "--scenarios", dir, "--scenario", "v032-dp2.yaml",
 		"--rate", "4", "--num-requests", "8", "--seed", "1")
 	if err != nil {
-		t.Fatalf("the 0.33.0 dp 2 deployment did not run: %v; stderr:\n%s", err, lastLines(stderr, 6))
+		t.Fatalf("the vLLM dp 2 deployment did not run: %v; stderr:\n%s", err, lastLines(stderr, 6))
 	}
 	if strings.Contains(stderr, "DP-as-placement") {
-		t.Errorf("a 0.33.0 DP group must not be expanded into rank replicas; stderr:\n%s", lastLines(stderr, 6))
+		t.Errorf("a vLLM DP group must not be expanded into rank replicas; stderr:\n%s", lastLines(stderr, 6))
 	}
 	if !completedIs(stdout, 8) {
 		t.Errorf("want all 8 requests completed; stdout:\n%s", lastLines(stdout, 30))
 	}
 }
 
-// A 0.33.0 data-parallel group is vLLM's internal balancer: one endpoint whose engine routes to
+// A vLLM data-parallel group is vLLM's internal balancer: one endpoint whose engine routes to
 // its ranks (core/vllm.DPGroup). Under external balancing each rank is its own router-visible
 // endpoint and the router picks the rank (inference-sim#2699); a colocated deployment now builds
 // one instance per rank (the deployment's parallel.data_parallel_load_balancing: external reaches
@@ -530,7 +538,7 @@ func TestRunCmd_A032DataParallelGroupRunsAnExternalBalancer(t *testing.T) {
 	extOut, stderr, err := runKernelCLI(t, "run", "--scenarios", balanced("external"), "--scenario", "v032-dp2.yaml",
 		"--rate", "4", "--num-requests", "4", "--seed", "1")
 	if err != nil {
-		t.Fatalf("a 0.33.0 dp 2 colocated deployment did not run under external balancing: %v\nstderr:\n%s", err, lastLines(stderr, 4))
+		t.Fatalf("a vLLM dp 2 colocated deployment did not run under external balancing: %v\nstderr:\n%s", err, lastLines(stderr, 4))
 	}
 	if ids := instanceIDs(t, extOut); len(ids) != 2 {
 		t.Errorf("external dp 2 built %v, want 2 per-rank instances (one router endpoint per rank)", ids)
@@ -541,17 +549,18 @@ func TestRunCmd_A032DataParallelGroupRunsAnExternalBalancer(t *testing.T) {
 	}
 }
 
-// A 0.33.0 data-parallel group's endpoint renders on vLLM's default API servers for the internal
+// A vLLM data-parallel group's endpoint renders on vLLM's default API servers for the internal
 // balancer: one per rank (api_server_count = data_parallel_size, vllm/entrypoints/cli/serve.py:
-// 123-130@5df63a72), as sim.ReplicaAPIServers computes. With one
+// 124-131@3b3ffc97), as sim.ReplicaAPIServers computes. With one
 // server instead, requests that arrive together queue for its render thread twice as long, so
 // the group's mean TTFT would be well above the stated-two-servers run, which it must match.
 func TestRunCmd_A032DataParallelGroupRendersOnOneAPIServerPerRank(t *testing.T) {
 	dir := dp032Variant(t, "")
 	ttft := func(extra ...string) float64 {
+		// One render thread a server, so the server count decides the render contention.
 		args := append([]string{"run", "--scenarios", dir, "--scenario", "v032-dp2.yaml",
 			"--concurrency", "128", "--num-requests", "128", "--prompt-tokens", "1024", "--output-tokens", "8",
-			"--seed", "7"}, extra...)
+			"--seed", "7", "--renderer-num-workers", "1"}, extra...)
 		stdout, stderr, err := runKernelCLI(t, args...)
 		if err != nil {
 			t.Fatalf("%v: %v\nstderr:\n%s", extra, err, lastLines(stderr, 5))
@@ -569,12 +578,48 @@ func TestRunCmd_A032DataParallelGroupRendersOnOneAPIServerPerRank(t *testing.T) 
 	}
 }
 
+// With EPLB on, vLLM refuses an expert-parallel width that does not divide the experts plus the
+// redundant ones ("EPLB currently only supports even distribution of experts across ranks",
+// vllm/model_executor/layers/fused_moe/layer.py:284-291@3b3ffc97). The dp 2 MoE scenario's
+// 256 experts with 1 redundant are 257 over width 4: refused with exit 1 and the rule's message.
+// The closest accepted layout, 4 redundant (260 over 4), runs (SIM-9). The same 4 redundant
+// with EPLB off is refused.
+func TestRunCmd_RefusesAnEPLBLayoutWhoseExpertsDoNotDivide(t *testing.T) {
+	eplb := func(redundant string) string {
+		return dp032Variant(t, "      async_scheduling: false\n      enable_eplb: true\n"+
+			"      eplb_config:\n        num_redundant_experts: "+redundant+"\n")
+	}
+	run := func(dir string) []string {
+		return []string{"run", "--scenarios", dir, "--scenario", "v032-dp2.yaml",
+			"--rate", "4", "--num-requests", "4", "--seed", "1"}
+	}
+	const want = "256 experts plus 1 redundant is 257, which expert-parallel width 4 does not divide; " +
+		"3 more redundant experts would make it divide"
+	_, stderr, err := runKernelCLI(t, run(eplb("1"))...)
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) || exit.ExitCode() != 1 || !strings.Contains(stderr, "level=fatal") ||
+		!strings.Contains(stderr, want) {
+		t.Errorf("want exit 1 with a fatal %q, got err=%v\n%s", want, err, lastLines(stderr, 4))
+	}
+	if out, stderr, err := runKernelCLI(t, run(eplb("4"))...); err != nil || !completedIs(out, 4) {
+		t.Errorf("260 experts over width 4 divide and must run: %v\n%s", err, lastLines(stderr, 4))
+	}
+	// Redundant experts with EPLB off are refused at startup too
+	// (eplb-needs-expert-parallelism, vllm/config/parallel.py@3b3ffc97).
+	off := dp032Variant(t, "      async_scheduling: false\n      eplb_config:\n        num_redundant_experts: 4\n")
+	const wantOff = "num_redundant_experts is 4 but enable_eplb is off"
+	_, stderr, err = runKernelCLI(t, run(off)...)
+	if !errors.As(err, &exit) || exit.ExitCode() != 1 || !strings.Contains(stderr, wantOff) {
+		t.Errorf("want exit 1 with %q, got err=%v\n%s", wantOff, err, lastLines(stderr, 4))
+	}
+}
+
 // SIM-1: a scenario that names its engine with engine_version, a field no scenario has, is
 // refused before anything runs, with a message naming the field and the engine block that
 // replaces it. The fixture states engine: {kind} and runs (the closest accepted scenario,
 // SIM-9); this variant adds the removed field.
 func TestRunCmd_EngineVersionIsRefusedNamingTheEngineBlock(t *testing.T) {
-	dir := writeColocatedVariant(t, "engine:\n  kind: vllm\n", "engine:\n  kind: vllm\nengine_version: \"0.33.0\"\n")
+	dir := writeColocatedVariant(t, "engine:\n  kind: vllm\n", "engine:\n  kind: vllm\nengine_version: \"0.35.0\"\n")
 	stdout, stderr, err := runKernelCLI(t, "run", "--scenarios", dir, "--scenario", "variant.yaml",
 		"--rate", "4", "--num-requests", "4", "--seed", "1")
 	if err == nil {

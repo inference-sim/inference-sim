@@ -40,8 +40,11 @@ type stepShape struct {
 	decodeRows []int
 	// logitsRows is the rows the LM head runs over: every decode row, and one per prefill
 	// request, its last scheduled token (input_batch.logits_indices,
-	// vllm/v1/worker/gpu/model_runner.py:1578-1579 at v0.31.0).
-	logitsRows                      float64
+	// vllm/v1/worker/gpu/model_runner.py:1767-1768@3b3ffc97).
+	logitsRows float64
+	// pcpLocalDecodeTokens is the decode rows this rank computes when the decodes are sharded
+	// over the prefill-context-parallel ranks, zero otherwise; their KV is gathered too.
+	pcpLocalDecodeTokens            int
 	prefills                        []prefillShape
 	prefillRequests, decodeRequests int
 	decodeTokens, prefillTokens     int
@@ -63,9 +66,9 @@ func (k *Kernel) shapeOf(b kernel.Batch) stepShape {
 	// bandwidth-bound in context. A request is in the prefill regime when it schedules more
 	// than the batch's decode threshold -- the cost model's batch-region classifier. vLLM's
 	// MLA and FlashInfer backends make the same split (split_decodes_and_prefills,
-	// vllm/v1/attention/backends/utils.py:799-870 at v0.31.0), each at its own threshold;
+	// vllm/v1/attention/backends/utils.py:996-1067@3b3ffc97), each at its own threshold;
 	// FlashAttention does not split, and runs one varlen kernel over the mixed batch
-	// (flash_attn.py:1450-1476).
+	// (flash_attn.py:1545-1570@3b3ffc97).
 	//
 	// causalFLOPs halves the naive count because attention attends only to earlier
 	// positions. decodeKVTokens is the context those requests read.
@@ -101,6 +104,18 @@ func (k *Kernel) shapeOf(b kernel.Batch) stepShape {
 	// loses -- tracked as a DELTA rather than by re-summing the batch, so a request the
 	// loop below skips keeps contributing exactly what it contributed before.
 	var prefillTokens, withheldByPCP int
+	// Under prefill-context parallelism without decode-context parallelism vLLM shards the
+	// decode requests over the PCP ranks: the n-th decode of the step (counting decodes only)
+	// runs on rank n mod pcp alone (_iter_rank_chunks, vllm/v1/worker/gpu/pcp_manager.py:292-300@3b3ffc97,
+	// on when pcp > 1 and dcp == 1, ParallelConfig.pcp_shard_decode_requests,
+	// vllm/config/parallel.py:837-849@3b3ffc97; vLLM 8486f1ebfe). Rank 0 owns the most,
+	// ceil(n / pcp), so this rank is rank 0: a decode it does not own runs none of its terms
+	// here. The LM head and sampling still run every row, on the hidden states gathered back
+	// (restore_for_sampling, pcp_manager.py:895-904@3b3ffc97), so the logits rows stay the
+	// batch's. pcpLocalDecodeTokens is the decode rows this rank computes, whose new KV it
+	// all-gathers with the prefill's (pcp.py:38-42@3b3ffc97).
+	shardDecodes := k.layout.PCP > 1 && k.layout.DCP <= 1
+	var decodeOrdinal, pcpLocalDecodeTokens, globalDecodeTokens int
 	for i := range b.Reqs {
 		r := &b.Reqs[i]
 		ctx := r.Computed + r.Scheduled
@@ -181,16 +196,25 @@ func (k *Kernel) shapeOf(b kernel.Batch) stepShape {
 			prefills = append(prefills, prefillShape{r.Scheduled, r.Computed})
 			continue
 		}
+		globalDecodeTokens += r.Scheduled
+		if shardDecodes {
+			owner := decodeOrdinal % k.layout.PCP
+			decodeOrdinal++
+			if owner != 0 {
+				withheldByPCP += r.Scheduled
+				continue
+			}
+			pcpLocalDecodeTokens += r.Scheduled
+		}
 		decodeRequests++
 		decodeTokens += r.Scheduled
 		decodeKVTokens += float64(ctx)
 		decodeQueryCtx += float64(r.Scheduled) * float64(ctx)
 		decodeContexts = append(decodeContexts, ctx)
 		decodeRows = append(decodeRows, r.Scheduled)
-		// A decode row is REPLICATED across prefill-context-parallel ranks, not split:
-		// _iter_rank_chunks gives every rank chunk_indices = (0,) for a non-prefilling
-		// request, so each computes the whole one-token query. PCP divides prefill only,
-		// which is why nothing is withheld here.
+		// Alongside decode-context parallelism a decode row is REPLICATED across the PCP
+		// ranks: _iter_rank_chunks gives every rank chunk_indices = (0,) for it
+		// (pcp_manager.py:301-303@3b3ffc97), so nothing is withheld.
 	}
 	// The token count this rank actually runs a forward over: the batch's own count less
 	// whatever the prefill split withheld. Subtracting a delta rather than re-summing the
@@ -203,7 +227,7 @@ func (k *Kernel) shapeOf(b kernel.Batch) stepShape {
 	// THIS IS THE RANK-LOCAL COUNT, AND THE EFFICIENCY RAMP THEREFORE SEES IT. That is a
 	// decision rather than a side effect, and the engine settles it: a prefill-context
 	// rank fills its input_ids and positions buffers with only num_local_tokens_padded
-	// rows (vllm/v1/worker/gpu/pcp_manager.py:519-532 at v0.31.0) and runs the forward on
+	// rows (vllm/v1/worker/gpu/pcp_manager.py:572-585@3b3ffc97) and runs the forward on
 	// that, so every GEMM in the layer genuinely sees a shorter m. A narrower GEMM reaches
 	// a lower fraction of peak, so a PCP rank is LESS efficient per token than an
 	// unsplit one -- measured here at 3.4% above the ideal half at pcp 2 and 10.1% above
@@ -218,7 +242,7 @@ func (k *Kernel) shapeOf(b kernel.Batch) stepShape {
 	tokens -= withheldByPCP
 	attnTokensF := float64(tokens)
 	// The data-parallel lockstep pad. vLLM runs every rank's forward at the group's
-	// largest token count (_post_process_dp_padding, vllm/v1/worker/dp_utils.py:99-111),
+	// largest token count (_post_process_dp_padding, vllm/v1/worker/dp_utils.py:99-111@3b3ffc97),
 	// passed to the forward as num_tokens (vllm/v1/worker/gpu_model_runner.py:4407-4413),
 	// so the pad runs the GEMMs, the MoE dispatch and combine and the experts. Attention
 	// runs only the scheduled requests' tokens, and the LM head, the vocabulary all-gather
@@ -252,8 +276,9 @@ func (k *Kernel) shapeOf(b kernel.Batch) stepShape {
 		prefillRequests: prefillRequests, decodeRequests: decodeRequests,
 		decodeTokens: decodeTokens, prefillTokens: prefillTokens,
 		anyContext: anyContext, smDerate: smDerate,
-		logitsRows: float64(decodeTokens + prefillRequests),
-		graphed:    k.stepGraphed(b),
+		logitsRows:           float64(globalDecodeTokens + prefillRequests),
+		pcpLocalDecodeTokens: pcpLocalDecodeTokens,
+		graphed:              k.stepGraphed(b),
 	}
 }
 
@@ -359,7 +384,8 @@ func (k *Kernel) priceStep(b, drafted kernel.Batch,
 	// with itself, and its work is not hidden behind a stage the way device work is. Per
 	// kernel dispatch joins it, for the same reason — a kernel cannot run before it has
 	// been dispatched.
-	host := k.hostPerStepSplit(b, drafted, draftKernels) + seconds(k.launchSeconds(b, draftKernels))
+	host := k.hostPerStepSplit(b, drafted, draftKernels) + seconds(k.launchSeconds(b, draftKernels)) +
+		k.processorHost(s.logitsRows)
 	perResource[idxHost] = host.Seconds()
 
 	// The breakdown map is the only thing that can allocate here. A caller that supplied
@@ -450,6 +476,10 @@ func (k *Kernel) priceLayers(layers []price.PlannedLayer, fits [][]gemmFit, kv [
 		var denseShapedSeconds float64
 		// notBF16 is whether any dense GEMM of the layer is not an unquantised bf16 one: the kernel tables favour the max composition for bf16 only (see below).
 		notBF16 := false
+		// fusedSM and fusedBytes are the compute seconds (before the SM derate) and the weight bytes
+		// of the GEMMs the engine runs inside one fused launch (PlannedGEMM.Fused), which compose as
+		// a max of the two whatever the layer's other GEMMs do (see the composition below).
+		var fusedSM, fusedBytes float64
 		// The routed-expert term is kept apart from the dense terms because it does NOT
 		// compose with its own compute the way the dense primitives do. See the composition
 		// below.
@@ -501,7 +531,7 @@ func (k *Kernel) priceLayers(layers []price.PlannedLayer, fits [][]gemmFit, kv [
 				// The engine computes this rank's n/tp output columns from its slice of the
 				// whole weight, so it reads a tp-th of it, and all-gathers the columns
 				// (_project_local_columns and gather_columns,
-				// vllm/models/muse_spark/nvidia/model.py:158-168, 646-660@0f6b2619).
+				// vllm/models/muse_spark/nvidia/model.py:182-192, 723-737@3b3ffc97).
 				n /= k.tp
 				on, cross := k.columnGatherSeconds(tokensF * float64(g.N) * price.ActivationBytes)
 				shardGatherOn += on
@@ -516,6 +546,9 @@ func (k *Kernel) priceLayers(layers []price.PlannedLayer, fits [][]gemmFit, kv [
 				kk /= k.tp
 			}
 			weightBytes += g.WeightReadBytes / div
+			if g.Fused {
+				fusedBytes += g.WeightReadBytes / div
+			}
 			if g.Format.DType != model.DTypeBF16 || g.Format.ScaleElements != 0 {
 				notBF16 = true
 			}
@@ -531,7 +564,11 @@ func (k *Kernel) priceLayers(layers []price.PlannedLayer, fits [][]gemmFit, kv [
 			if fit.smallPeak > 0 && rows <= fit.smallRows {
 				peak = fit.smallPeak
 			}
-			denseShapedSeconds += rows * g.FLOPsPerToken / div / (peak * eff)
+			gemmSeconds := rows * g.FLOPsPerToken / div / (peak * eff)
+			denseShapedSeconds += gemmSeconds
+			if g.Fused {
+				fusedSM += gemmSeconds
+			}
 		}
 
 		// A latent layer's prefill expands the cached latents it attends over through kv_b_proj, which the absorbed
@@ -549,7 +586,7 @@ func (k *Kernel) priceLayers(layers []price.PlannedLayer, fits [][]gemmFit, kv [
 			//
 			// Divided by expertTensorShards on every ramp below: vLLM shards the intermediate
 			// dimension, `intermediate_size_per_partition = intermediate_size // tp_size`
-			// (vllm/model_executor/layers/fused_moe/config.py:1321-1323), so a rank's routed work is
+			// (vllm/model_executor/layers/fused_moe/config.py:1435-1437@3b3ffc97), so a rank's routed work is
 			// its slice's. Until M3.1 this was done only on the weight-only and rank-own ramps, which
 			// were fitted on the slice; the native ramps charged the whole expert on every rank, an
 			// over-charge that cancelled terms not yet priced: the
@@ -694,7 +731,7 @@ func (k *Kernel) priceLayers(layers []price.PlannedLayer, fits [][]gemmFit, kv [
 				// its whole prefix: min(ctx, window) + min(ctx / ratio, index_topk) keys, or
 				// the whole compressed stream where it selects nothing. DeepSeek-V4.1 runs
 				// round_up(index_topk + window, 128) keys a query
-				// (vllm/models/deepseek_v41/nvidia/flashmla.py:292 at v0.31.0); the kernel
+				// (vllm/models/deepseek_v41/nvidia/flashmla.py:325@3b3ffc97); the kernel
 				// charges the unpadded count.
 				layerCausalFLOPs = sparseCausalFLOPs(s.prefillChunks, l.AttnWindow,
 					l.AttnIndexTopK, l.AttnCompressRatio)
@@ -704,15 +741,15 @@ func (k *Kernel) priceLayers(layers []price.PlannedLayer, fits [][]gemmFit, kv [
 			heads := k.attentionHeads(l.AttnQHeads, l.AttnReplicated, l.AttnKind)
 			// ONE LAUNCH ON A ONE-KERNEL BACKEND. Where full or windowed attention runs on
 			// FlashAttention, a mixed step is one dense varlen kernel over every row
-			// (vllm/v1/attention/backends/flash_attn.py:1326-1478 at v0.31.0), so it pays one
+			// (vllm/v1/attention/backends/flash_attn.py:1545-1570@3b3ffc97), so it pays one
 			// launch, not one per regime: the smaller of the two floors is taken back out.
-			// FlashAttention is v0.31.0's default for causal non-MLA attention everywhere
+			// FlashAttention is vLLM's default for causal non-MLA attention everywhere
 			// but data-center Blackwell, where FlashInfer, which splits the batch, is
-			// (vllm/platforms/cuda.py:154-179); the catalog marks that family by native NVFP4.
+			// (vllm/platforms/cuda.py:154-179@3b3ffc97); the catalog marks that family by native NVFP4.
 			//
 			// Not under decode-context parallelism: there FlashAttention runs
-			// _forward_with_dcp instead (flash_attn.py:1344-1357), a context pass and a query
-			// pass over the whole step and a merge (:1543-1717), so a mixed step whose
+			// _forward_with_dcp instead (flash_attn.py:1447-1460@3b3ffc97), a context pass and a query
+			// pass over the whole step and a merge (:1608-1787), so a mixed step whose
 			// decodes read context is two launches -- which the two floors already charge.
 			if s.decodeRequests > 0 && s.prefillRequests > 0 && !latentAttention(l.AttnKind) &&
 				k.layout.DCP <= 1 &&
@@ -759,8 +796,12 @@ func (k *Kernel) priceLayers(layers []price.PlannedLayer, fits [][]gemmFit, kv [
 				}
 				// The scorer's prefill: every prefill query scores every compressed
 				// position it can see, over the scorer's own heads (fp8_fp4_mqa_logits,
-				// vllm/model_executor/layers/sparse_attn_indexer.py:583-625 at v0.31.0).
+				// vllm/model_executor/layers/sparse_attn_indexer.py:1025-1033@3b3ffc97).
 				// One matmul, not attention's two, so it is half attention's FLOPs a pair.
+				// COVERAGE LIMIT: the engine skips the scoring in a step of prefills only
+				// whose every prefill fits in the top-k (dense MHA route) and that replays no
+				// FULL graph (should_skip_indexer_scoring, :595-612, called at :829-834;
+				// sparse_mla_attention.py:676-681@3b3ffc97); this still charges it there.
 				// An earlier form skipped every secondary kernel in a step with no decode,
 				// which made the scan free in prefill.
 				if pf, ok := k.attentionPrefillByRole[scorerKernel]; ok && s.prefillRequests > 0 &&
@@ -900,9 +941,9 @@ func (k *Kernel) priceLayers(layers []price.PlannedLayer, fits [][]gemmFit, kv [
 		//
 		// PER PHASE. The registry's pair is fitted on the decode kernels, a sequential
 		// per-token scan, and vLLM runs a different kernel for prefill: KDA dispatches
-		// FlashKDA or the chunked chunk_kda_with_fused_gate when a step has prefills, and
-		// runs fused_recurrent_kda for decode rows only
-		// (vllm/models/glm5next/common/kda.py:644-702 at v0.31.0; Kimi-K3's path is the
+		// FlashInfer, FlashKDA or the chunked chunk_kda_with_fused_gate when a step has
+		// prefills, and runs fused_recurrent_kda for decode rows only
+		// (vllm/models/glm5next/common/kda.py:1309-1432@3b3ffc97; Kimi-K3's path is the
 		// same). The chunked kernel parallelises within a sequence, so charging prefill
 		// tokens at the decode scan's rate priced an 8,192-token GLM-5.3-Flash prefill at
 		// over a second. See recurrentSeconds.
@@ -950,6 +991,7 @@ func (k *Kernel) priceLayers(layers []price.PlannedLayer, fits [][]gemmFit, kv [
 		if f := k.offloadShare(i); f > 0 {
 			hostSeconds += f * (weightBytes + routedWeightBytes) / k.hostBytesPerSecond
 			weightBytes *= 1 - f
+			fusedBytes *= 1 - f
 			routedWeightBytes *= 1 - f
 		}
 		ramp := price.Efficiency(tokensF, k.epsMax, k.mHalf)
@@ -1020,7 +1062,7 @@ func (k *Kernel) priceLayers(layers []price.PlannedLayer, fits [][]gemmFit, kv [
 		for _, c := range l.Collectives {
 			bytes := tokensF * c.BytesPerToken
 			// The MoE dispatch carries the tokens a rank holds: under the model's own
-			// sequence parallelism (vllm/models/deepseek_v41/nvidia/model.py:898-904,
+			// sequence parallelism (vllm/models/deepseek_v41/nvidia/model.py:1295-1301@3b3ffc97,
 			// sp_shard) or sequence-parallel MoE, that is its ceil(tokens / tp) shard, not
 			// the whole step.
 			if c.Group == price.GroupExpert && (sp || k.layout.SequenceParallelMoE) {
@@ -1060,7 +1102,7 @@ func (k *Kernel) priceLayers(layers []price.PlannedLayer, fits [][]gemmFit, kv [
 		// computes a PARTIAL attention output and the group must combine them. That combine
 		// is the cost DCP trades for the capacity it buys, and omitting it would make DCP
 		// look free in both directions. dcpDecodeCollectives prices exactly the set vLLM
-		// v0.31.0 launches for the resolved backend and layout.
+		// launches for the resolved backend and layout at 3b3ffc97.
 		//
 		// NOT planned as a PlannedCollective: the plan is per-layer-kind and
 		// shape-independent, while whether this fires depends on the batch: its decode rows
@@ -1079,8 +1121,8 @@ func (k *Kernel) priceLayers(layers []price.PlannedLayer, fits [][]gemmFit, kv [
 			// and prefill alike -- whenever any request reads cached context: it gathers
 			// the whole step's query and combines the whole step's output
 			// (FlashAttentionImpl._forward_with_dcp, vllm/v1/attention/backends/
-			// flash_attn.py:1591-1686 at v0.31.0), and skips both when no request has
-			// context (max_dcp_context_kv_len == 0, :1565-1589).
+			// flash_attn.py:1608-1787@3b3ffc97), and skips both when no request has
+			// context (max_dcp_context_kv_len == 0, :1630-1655).
 			rows := s.decodeTokens
 			if !latentAttention(l.AttnKind) {
 				rows = 0
@@ -1102,16 +1144,16 @@ func (k *Kernel) priceLayers(layers []price.PlannedLayer, fits [][]gemmFit, kv [
 
 		// Prefill-context parallelism's own collectives, which no model graph emits either.
 		//
-		// A PCP rank computes only its share of a prefill, so it writes only its share of
-		// the new KV. Every rank must still hold the WHOLE cache, because PCP "does not
-		// increase the KV-cache shard count" (vllm/config/parallel.py:131-133 at v0.31.0)
+		// A PCP rank computes only its share of a prefill (and, without DCP, of the decodes),
+		// so it writes only its share of the new KV. Every rank must still hold the WHOLE cache, because PCP "does not
+		// increase the KV-cache shard count" (vllm/config/parallel.py:256-258@3b3ffc97)
 		// -- that is what distinguishes it from DCP. So the ranks all-gather the cache
-		// inputs they just computed, on the token dimension, carrying PREFILL tokens only:
-		// "Keep replicated decode writes local and gather partitioned prefills"
-		// (vllm/v1/attention/ops/pcp.py:11-52), since a replicated decode row is already
-		// on every rank. See pcpPrefillGathers for what crosses.
-		if s.prefillTokens > 0 && k.layout.PCP > 1 && l.AttnQHeads > 0 {
-			on, cross := k.pcpPrefillGathers(l, s.prefillTokens)
+		// inputs they just computed, on the token dimension: the prefill tokens alone where
+		// the decodes are replicated (alongside DCP), every local token where they are
+		// sharded (_gather_prefill_cache_inputs, vllm/v1/attention/ops/pcp.py:11-66@3b3ffc97).
+		// See pcpPrefillGathers for what crosses.
+		if local := s.prefillTokens + s.pcpLocalDecodeTokens; local > 0 && k.layout.PCP > 1 && l.AttnQHeads > 0 {
+			on, cross := k.pcpPrefillGathers(l, local)
 			onNode += on
 			crossNode += cross
 		}
@@ -1143,11 +1185,27 @@ func (k *Kernel) priceLayers(layers []price.PlannedLayer, fits [][]gemmFit, kv [
 		// floor is fitted. Layers of models with routed experts stay summed: their step edge was chosen on whole-forward MoE measurements, and host_launch_per_kernel (3.2 us on Hopper from
 		// two MoE runs; 2.6 on B200, 2.25 on B300 from the committed kernel's TPOT on MoE fit units) and the V4 eager entries were fitted end to end under the sum. Refits: L18b.
 		smNo, hbmNo := sm, hbm
+		allHidden := false
 		if gemmSM, gemmHBM := denseShapedSeconds*smDerate, weightBytes/k.hbmBytesPerSecond; k.hideGEMMCompute && !notBF16 && !k.gemmComputeNotHidden && gemmSM > 0 && gemmHBM > 0 {
+			allHidden = true
 			if gemmSM <= gemmHBM {
 				smNo -= gemmSM
 			} else {
 				hbmNo -= gemmHBM
+			}
+		}
+		// A GEMM the engine runs inside one fused launch with other work (PlannedGEMM.Fused) takes the max of its compute and its
+		// weight stream in every layer, routed or not, because that launch is not one of the separate kernels the fits above were made
+		// under. The case is the BF16 shared expert a MoE kernel fuses into its routed launch. DeepGEMM's fused MoE kernel on B300 at
+		// hidden 8192, a 4096-wide BF16 shared expert, top-8 of 256, EP8, costs 241.56, 253.30 and 271.17 us a launch with the
+		// shared expert and 220.75, 233.63 and 249.00 without, at 16, 64 and 128 tokens a rank (vllm-project/DeepGEMM#84, merged as
+		// 11deefd99297c2a9ec4a85d209c50efcc0425cee). The shared expert adds 20.81, 19.67 and 22.17 us: flat while its FLOPs grow
+		// 8x, and within 11% of its 134 MB weight read at BwPeak x hbm_derate (21.8 us). The sum would add the compute on top.
+		if fSM, fHBM := fusedSM*smDerate, fusedBytes/k.hbmBytesPerSecond; !allHidden && fSM > 0 && fHBM > 0 {
+			if fSM <= fHBM {
+				smNo -= fSM
+			} else {
+				hbmNo -= fHBM
 			}
 		}
 		perResource[idxSM] += count * smNo

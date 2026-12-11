@@ -72,11 +72,13 @@ func indexOf(steps []tcWiringStep, match func(tcWiringStep) bool) int {
 // the filter, BEFORE the agent, and the agent must read that file (CONSUMER). Ordering matters: a
 // producer placed after the agent would satisfy a presence check while handing the agent nothing.
 func TestTrustedComments_VerifyAndCorrectAssembleDigestBeforeTheAgent(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ workflow, job string }{
 		{"deliver-verify.yml", "verify"},
 		{"deliver-correct.yml", "correct"},
 	} {
 		t.Run(tc.workflow, func(t *testing.T) {
+			t.Parallel()
 			steps := wiringJobSteps(t, tc.workflow, tc.job)
 
 			producer := indexOf(steps, func(s tcWiringStep) bool {
@@ -121,6 +123,7 @@ func TestTrustedComments_VerifyAndCorrectAssembleDigestBeforeTheAgent(t *testing
 // this asserts the tighter window explicitly: it fails if the producer is moved across the delivery
 // checkout (raised in review).
 func TestTrustedComments_CorrectAssemblesDigestFromTheTrustedCheckout(t *testing.T) {
+	t.Parallel()
 	steps := wiringJobSteps(t, "deliver-correct.yml", "correct")
 
 	isCheckout := func(s tcWiringStep) bool { return strings.HasPrefix(s.Uses, "actions/checkout") }
@@ -162,12 +165,14 @@ func TestTrustedComments_CorrectAssemblesDigestFromTheTrustedCheckout(t *testing
 // Matched on the raw API/CLI shapes rather than any mention of "comment", so the prompts can discuss
 // comments at length (they must) while being unable to instruct an unfiltered fetch.
 func TestTrustedComments_NoAgentPromptInstructsAnUnfilteredCommentRead(t *testing.T) {
+	t.Parallel()
 	forbidden := []string{"--comments", "/comments?", "/comments\"", "/comments'"}
 	for _, tc := range []struct{ workflow, job string }{
 		{"deliver-verify.yml", "verify"},
 		{"deliver-correct.yml", "correct"},
 	} {
 		t.Run(tc.workflow, func(t *testing.T) {
+			t.Parallel()
 			for _, s := range wiringJobSteps(t, tc.workflow, tc.job) {
 				if strings.TrimSpace(s.With.Prompt) == "" {
 					continue
@@ -188,6 +193,7 @@ func TestTrustedComments_NoAgentPromptInstructsAnUnfilteredCommentRead(t *testin
 // agent-trust.md). Pin that it stays unwired, so a future edit cannot silently reintroduce the
 // out-of-scope tag-mode mitigation the review asked to remove without also updating the docs/decision.
 func TestTrustedComments_ClaudeYmlStaysOutOfScope(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join("..", ".github", "workflows", "claude.yml")
 	raw, err := os.ReadFile(path)
 	if err != nil {

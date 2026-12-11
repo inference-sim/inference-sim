@@ -357,6 +357,27 @@
      0.8
     ],
     "why": "the logged-figure test states 0.8 on DeepSeek-V4.1-Flash at tp 8 and reproduces vLLM's per-request token capacity from vLLM's logged 61.18 GiB; the sweep test raises the value between 0.75 and 0.95 and finds the pool never smaller"
+   },
+   {
+    "trace": "core/kernelmodel/engine_settings_test.go",
+    "values": [
+     0.85,
+     0.92,
+     0.99
+    ],
+    "why": "the tests state 0.92 with the extensible KV cache off and find vLLM's estimate rule, and 0.85 and 0.99 with it on and find measure_kv_cache_bytes's pool"
+   }
+  ]
+ },
+ "enable_extensible_kv_cache": {
+  "stated": [
+   {
+    "trace": "core/kernelmodel/engine_settings_test.go",
+    "values": [
+     false,
+     true
+    ],
+    "why": "the tests state false and find the 0.92 default and vLLM's estimate-sized pool, and true beside kv_cache_memory_bytes and find vLLM's refusal; unstated they find 1.0 and the measured pool"
    }
   ]
  },
@@ -432,7 +453,7 @@
  "scheduling_policy": {
   "sites": [
    {
-    "at": "vllm/v1/core/sched/request_queue.py:202",
+    "at": "vllm/v1/core/sched/request_queue.py:258",
     "expr": "policy == SchedulingPolicy.PRIORITY",
     "op": "Eq",
     "values": [
@@ -441,7 +462,7 @@
     "why": "Scheduler converts the field with SchedulingPolicy(self.scheduler_config.policy) and passes it to create_request_queue as `policy`"
    },
    {
-    "at": "vllm/v1/core/sched/request_queue.py:204",
+    "at": "vllm/v1/core/sched/request_queue.py:260",
     "expr": "policy == SchedulingPolicy.FCFS",
     "op": "Eq",
     "values": [
@@ -476,7 +497,7 @@
  "stream_interval": {
   "sites": [
    {
-    "at": "vllm/v1/engine/output_processor.py:382",
+    "at": "vllm/v1/engine/output_processor.py:406",
     "expr": "self.stream_interval > 1",
     "op": "Gt",
     "values": [
@@ -559,6 +580,251 @@
     "trace": "core/lowering/testdata/vllm_dcp.json",
     "values": [1, 4],
     "why": "the deprecated name's override of cp_kv_cache_interleave_size on a KV-transfer instance, run by vLLM's adjust_dcp_kv_cache_interleave_size over the table's connector cases; core/lowering holds it (TestDecodeContextInterleaveIsVLLMs)"
+   }
+  ]
+ },
+ "enable_batch_sharded_sampling": {
+  "stated": [
+   {
+    "trace": "core/lowering/ergo_test.go",
+    "values": [true],
+    "why": "TestErgoBatchShardedSampling (core/lowering/ergo_test.go:181-200) states it true through vllmsettings.Settings and checks vLLM's refusals (vllm/config/parallel.py:310@3b3ffc97) and the priced note"
+   }
+  ]
+ },
+ "kv_cache_dtype_skip_layers": {
+  "stated": [
+   {
+    "trace": "core/kernelmodel/kvskip_test.go",
+    "values": ["sliding_window"],
+    "why": "the kvskip tests state kv_cache_dtype_skip_layers [sliding_window] with kv_cache_dtype fp8 (core/kernelmodel/kvskip_test.go:35) and check vLLM's per-layer KV dtype (vllm/config/cache.py:297, model_executor/layers/attention/attention.py:333-347@3b3ffc97)"
+   }
+  ]
+ },
+ "attention_config.use_trtllm_attention": {
+  "stated": [
+   {
+    "trace": "core/lowering/trtllm_attention_test.go",
+    "values": [true],
+    "why": "the lowering tests state it on Ergo at GB200 (SM100) and H200 and find the trtllm-gen prefill kernel stated for each layer vLLM's use_trtllm_attention selects it for, and nothing where it does not; a stated false is refused (core/vllm unreadSettings)"
+   }
+  ]
+ },
+ "attention_config.disable_flashinfer_q_quantization": {
+  "stated": [
+   {
+    "trace": "core/lowering/trtllm_attention_test.go",
+    "values": [true, false],
+    "why": "the lowering tests state it with and without use_trtllm_attention on Ergo at GB200: with use_trtllm_attention unset the global fp8 layers run FlashInfer's own prefill and only the bf16 sliding-window layers state trtllm-gen; forced, every layer does"
+   }
+  ]
+ },
+ "attention_backend": {
+  "kind": "enumerated",
+  "values": ["FLASHINFER", "FLASH_ATTN", "TRITON_ATTN", "FLASHINFER_TS", "TOKENSPEED_MLA", "FLASH_ATTN_MLA_SPARSE", "FLASH_ATTN_MLA_SPARSE_FA4", "FLASHMLA_SPARSE", "FLASHINFER_MLA_SPARSE", "FLASHINFER_MLA_SPARSE_SM90", "FLASHMLA_SPARSE_DSV4", "FLASHMLA_SPARSE_DSV41", "FLASHINFER_MLA_SPARSE_DSV4", "FLASHINFER_MLA_SPARSE_DSV41", "FLASHMLA_MEGA_ATTN_DSV41"],
+  "stated": [
+   {
+    "trace": "core/lowering/attention_backend_test.go",
+    "values": ["FLASHINFER", "FLASH_ATTN", "TRITON_ATTN", "FLASH_ATTN_MLA_SPARSE", "FLASHMLA_SPARSE", "FLASHINFER_MLA_SPARSE", "FLASHMLA_SPARSE_DSV41", "FLASHINFER_MLA_SPARSE_DSV41", "FLASHMLA_MEGA_ATTN_DSV41"],
+    "why": "the lowering builds each layer with the stated backend where vLLM's own selection accepts it and refuses it with vLLM's message where it does not (attention_backends.json.gz, recorded by oracle/attnbackend); a backend that is not vLLM's automatic choice for a layer is priced from that choice's pooled pairs and recorded as a substitution; any other backend is refused as not modelled"
+   }
+  ]
+ },
+ "speculative_config.attention_backend": {
+  "kind": "enumerated",
+  "values": ["FLASHINFER", "FLASH_ATTN", "TRITON_ATTN", "FLASHINFER_TS", "TOKENSPEED_MLA", "FLASH_ATTN_MLA_SPARSE", "FLASH_ATTN_MLA_SPARSE_FA4", "FLASHMLA_SPARSE", "FLASHINFER_MLA_SPARSE", "FLASHINFER_MLA_SPARSE_SM90", "FLASHMLA_SPARSE_DSV4", "FLASHMLA_SPARSE_DSV41", "FLASHINFER_MLA_SPARSE_DSV4", "FLASHINFER_MLA_SPARSE_DSV41", "FLASHMLA_MEGA_ATTN_DSV41"],
+  "stated": [
+   {
+    "trace": "core/lowering/attention_backend_test.go",
+    "values": ["FLASH_ATTN", "FLASHINFER_TS", "TRITON_ATTN", "TOKENSPEED_MLA"],
+    "why": "the draft model's layers are built with the stated backend under vLLM's own selection, as the target's are (TestErgoRecipeBackendsPerLayerKind: FLASH_ATTN for the Ergo DSpark drafter on GB200, the recipe's value; TestMeasuredAttentionBackendsAreVLLMs: FLASHINFER_TS and TRITON_ATTN run, TOKENSPEED_MLA is refused with vLLM's message on a GQA drafter)"
+   }
+  ]
+ },
+ "NCCL_NVLS_ENABLE": {
+  "kind": "enumerated",
+  "values": [
+   "0",
+   "1",
+   "2"
+  ],
+  "why": "vLLM sets the variable for NCCL and compares no stated value, so the classes are NCCL's three documented values",
+  "stated": [
+   {
+    "trace": "core/lowering/nccl_test.go",
+    "values": [
+     "0",
+     "2"
+    ],
+    "why": "the lowering test states 0, the GB200 recipe's, and finds the transfer from NCCL's default-settings sweep stated for the collectives on NCCL, and 2, the default, which states nothing; core/vllm/nccl_env_test.go takes 0, 1 and 2 and refuses another value"
+   }
+  ]
+ },
+ "NCCL_MNNVL_ENABLE": {
+  "kind": "enumerated",
+  "values": [
+   "1",
+   "2"
+  ],
+  "why": "vLLM does not read the variable; the classes are the two values the engine takes (0 is refused: it takes a cross-tray communicator off NVLink)",
+  "stated": [
+   {
+    "trace": "core/lowering/nccl_test.go",
+    "values": [
+     "1",
+     "2"
+    ],
+    "why": "the lowering test states 1, the GB200 recipe's, and finds the single-tray tensor-parallel group's transfer stated, and 2, the default, which states nothing"
+   }
+  ]
+ },
+ "NCCL_CUMEM_ENABLE": {
+  "kind": "enumerated",
+  "values": [
+   "1"
+  ],
+  "why": "1 restates NCCL's own choice since 2.19 (cuMem wherever supported); 0 is refused, as multi-node NVLink needs cuMem",
+  "stated": [
+   {
+    "trace": "core/vllm/nccl_env_test.go",
+    "values": [
+     "1"
+    ],
+    "why": "the engine test takes 1, the GB200 recipe's, which prices as unset, and refuses 0"
+   }
+  ]
+ },
+ "VLLM_ENGINE_READY_TIMEOUT_S": {
+  "kind": "numeric",
+  "why": "the serving process reads the variable only to bound start-up waits and compares no stated value with a threshold, so one class holds every value"
+ },
+ "override_generation_config": {
+  "kind": "enumerated",
+  "values": [
+   "max_new_tokens"
+  ],
+  "why": "a dict of generation parameters; the engine takes one key, max_new_tokens, the server's cap on every request's output tokens, and refuses the others, which change only what is sampled",
+  "stated": [
+   {
+    "trace": "core/vllm/override_generation_test.go",
+    "values": [
+     "max_new_tokens"
+    ],
+    "why": "the engine test states max_new_tokens 10 and finds every request's max_tokens capped at it, below its own and the default, and a smaller stated max_tokens kept"
+   }
+  ]
+ },
+ "enable_auto_tool_choice": {
+  "stated": [
+   {
+    "trace": "core/engineconfig/ergo_test.go",
+    "values": [
+     true
+    ],
+    "why": "the engine test decodes the Ergo recipe's flags; the source test pins that the structural tag is attached only to requests that carry tools, which a simulated request does not"
+   }
+  ]
+ },
+ "tool_call_parser": {
+  "kind": "enumerated",
+  "values": ["ergo"],
+  "why": "a free string naming a registered tool parser; the class is the one value the proof's probe and the recipe state, and a recipe that states another parser falls outside it and is estimated by the scorer",
+  "stated": [
+   {
+    "trace": "core/engineconfig/ergo_test.go",
+    "values": [
+     "ergo"
+    ],
+    "why": "the engine test decodes the Ergo recipe's parser; it parses output text and tags only requests that carry tools (source test)"
+   }
+  ]
+ },
+ "tool_strict_level": {
+  "kind": "enumerated",
+  "values": ["auto", "function", "parameter"],
+  "stated": [
+   {
+    "trace": "core/engineconfig/ergo_test.go",
+    "values": [
+     "function"
+    ],
+    "why": "the engine test decodes the Ergo recipe's level and refuses a value outside the Literal; the level shapes the structural tag of a request with tools only (source test)"
+   }
+  ]
+ },
+ "reasoning_parser": {
+  "kind": "enumerated",
+  "values": ["ergo"],
+  "why": "a free string naming a registered reasoning parser; the class is the one value the proof's probe and the recipe state, and a recipe that states another parser falls outside it and is estimated by the scorer",
+  "stated": [
+   {
+    "trace": "core/engineconfig/ergo_test.go",
+    "values": [
+     "ergo"
+    ],
+    "why": "the engine test decodes the Ergo recipe's parser; it reaches the engine core only through a structured-output request or a thinking budget, which a simulated request does not state, and Ergo's strict thinking is gated on the tokenizer mode (source test)"
+   }
+  ]
+ },
+ "VLLM_ENABLE_GEMM_RS": {
+  "stated": [
+   {
+    "trace": "core/lowering/gemmrs_test.go",
+    "values": [
+      true
+     ],
+    "why": "the lowering test states 1, the Ergo recipe's, and finds Ergo's plan unchanged (its code does not read it) and MiniMax-M3, whose code does, refused"
+   }
+  ]
+ },
+ "attention_config.backend": {
+  "kind": "enumerated",
+  "values": ["FLASHINFER", "FLASH_ATTN", "TRITON_ATTN", "FLASHINFER_TS", "TOKENSPEED_MLA", "FLASH_ATTN_MLA_SPARSE", "FLASH_ATTN_MLA_SPARSE_FA4", "FLASHMLA_SPARSE", "FLASHINFER_MLA_SPARSE", "FLASHINFER_MLA_SPARSE_SM90", "FLASHMLA_SPARSE_DSV4", "FLASHMLA_SPARSE_DSV41", "FLASHINFER_MLA_SPARSE_DSV4", "FLASHINFER_MLA_SPARSE_DSV41", "FLASHMLA_MEGA_ATTN_DSV41"],
+  "stated": [
+   {
+    "trace": "core/lowering/attention_backend_test.go",
+    "values": ["FLASHMLA_SPARSE_DSV41", "FLASHINFER_MLA_SPARSE_DSV41", "FLASHMLA_MEGA_ATTN_DSV41"],
+    "why": "the same choice as attention_backend (vllmsettings TestAttentionConfigBackendIsTheAttentionBackend), refused beside it as vLLM refuses it; DeepSeek-V4.1's measured values are its own _select_dsv4_attn_cls classes (TestDeepSeekV41AttentionClassIsVLLMs, TestAStatedSparseBackendIsVLLMsSelection, TestMeasuredAttentionBackendsAreVLLMs)"
+   }
+  ]
+ },
+ "draft_kv_pool": {
+  "not_at_pin": "status.json extra_config: a CacheConfig field of build pr-72024, which vLLM 3b3ffc97 does not have",
+  "declared": "draft_kv_pool: bool = False",
+  "why": "the declaration at build pr-72024's head (vllm/config/cache.py:418@6cec31a2); the pin compares the field nowhere, so the pinned source cuts no class"
+ },
+ "draft_kv_pool_cache_fraction": {
+  "not_at_pin": "status.json extra_config: a CacheConfig field of build pr-72024, which vLLM 3b3ffc97 does not have",
+  "declared": "draft_kv_pool_cache_fraction: float = Field(default=4.0, ge=0)",
+  "why": "the declaration at build pr-72024's head (vllm/config/cache.py:427@6cec31a2); the pin compares the field nowhere, so the pinned source cuts no class",
+  "stated": [
+   {
+    "trace": "core/engineconfig/draftkvpool_test.go",
+    "values": [0.5],
+    "why": "the engine test decodes 0.5 under build pr-72024 into the block's fraction, and refuses a negative or NaN one as vLLM's Field(ge=0) does"
+   }
+  ]
+ },
+ "vllm_build": {
+  "not_at_pin": "status.json extra_config: BLIS's name for the vLLM build a pool runs, not a vLLM setting",
+  "kind": "enumerated",
+  "values": ["pr-71223", "pr-72024"],
+  "why": "the named builds of core/engineconfig/builds.go; an unknown name is refused, and unset runs the pin",
+  "stated": [
+   {
+    "trace": "core/engineconfig/builds_test.go",
+    "values": ["pr-71223", "pr-72024"],
+    "why": "the engine test decodes each named build and refuses an unknown name"
+   },
+   {
+    "trace": "core/lowering/ergo_megamoe_test.go",
+    "values": ["pr-71223"],
+    "why": "the lowering test prices Ergo's MegaMoE with the sequence-parallel residual under build pr-71223"
+   },
+   {
+    "trace": "core/vllm/draftpool_oracle_test.go",
+    "values": ["pr-72024"],
+    "why": "the plan oracle test states build pr-72024 with draft_kv_pool and matches vLLM's KV plan at that build"
    }
   ]
  }

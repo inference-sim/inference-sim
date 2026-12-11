@@ -25,7 +25,7 @@ func TestRecurrentModelsBuildAndRun(t *testing.T) {
 		"recurrent-glm-5-3-flash-h200-tp8.yaml", "recurrent-glm-5-3-flash-b200-tp8-mtp.yaml"} {
 		t.Run(scenario, func(t *testing.T) {
 			t.Parallel()
-			spec := engine.Spec{Kind: "vllm", UpstreamVersion: "0.34.0+0fda86a35419", Config: poolEngine(t, scenario),
+			spec := engine.Spec{Kind: "vllm", UpstreamVersion: "0.35.0+3b3ffc977c2a", Config: poolEngine(t, scenario),
 				Roots: roots(t, scenario), Pool: 0}
 			e, err := engine.New(spec)
 			if err != nil {

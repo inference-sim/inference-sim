@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The decisions of the /auto-review loop (.github/workflows/auto-review.yml), as pure functions.
+"""The decisions of the /auto-review loop, as pure functions.
 
 Nothing here touches the network: triage.py and post.py gather the PR's state with gh and call
 these. Each function is also a CLI subcommand that reads JSON on stdin and writes JSON on stdout,
@@ -15,21 +15,32 @@ which is how scripts/auto_review_test.go exercises them:
     python3 scripts/auto_review/state.py render    < {state, live}   -> {"body": ...}
     python3 scripts/auto_review/state.py marker    < {"body": ...}   -> state or null
 
-The loop keeps all of its state in one status comment on the PR, written by the trusted post job
-as github-actions[bot]: a visible summary plus a hidden marker holding this JSON:
+The loop keeps all of its state in one status comment on the PR, written by post.py as the account
+BOT names: a visible summary plus a hidden marker holding this JSON:
 
     {"v": 1, "active": bool, "head": sha|null, "tree": str, "requesters": [login],
      "findings": [{"id", "status", "severity", "title", "path", "line", "source", "thread", "note",
                    "ref" (the other reviewer's comment it records, or null)}],
      "handled_up_to": iso-time, "approve_blocked": {"head", "reason"}|null,
      "refused": str, "last_error": str, "run": url, "rounds": int, "paused": bool,
-     "superseded": {"reviewed", "by"}|null, "base": the PR's base branch,
+     "deferred": {"reviewed", "by", "summary", "findings": [{"title", "severity", "path", "line",
+                 "body", "ref", "waits_on"}]}|null: the last round read `reviewed` while the PR
+                 moved to `by`, so it posted nothing; the next round checks these new findings
+                 against the head before any is posted, and approval waits for it (the summary and
+                 bodies are dropped when the status comment would be too long),
+     "base": the PR's base branch,
      "stopped_by": login of the `/auto-review stop` that stopped it, or "",
      "waits_seen": [wait_key], "seen": {"base", "text"} the base and text_key the last posted
      round reviewed,
      "sweep": a large PR's review in parts (next_part), or null: {"head" (the last part's),
               "done": [path_key of each file a part has read], "left": files unread, "areas":
-              [{"area", "files"}] of those}}
+              [{"area", "files"}] of those},
+     "unsaid": [{"id", "title", "severity", "body"}] non-blocking findings a part of a large PR
+               found and held back until its last part posts,
+     "check_first_said": whether a posted review has carried CHECK_FIRST,
+     "posted_head": the commit the last posted review is of, or null,
+     "last_note": the approval line that review ended with,
+     "findings_said_head": the head whose review carried the closing findings list, or null}
 """
 
 from __future__ import annotations
@@ -45,7 +56,9 @@ from typing import Any
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "pr_review"))
 from scrub_secrets import scrub  # noqa: E402  (the same scrubber pr-review.yml uses)
 
-BOT = "github-actions[bot]"
+# The account post.py posts as, and so the one whose posts and status comment are the loop's own.
+# A harness that posts under another account names it in AUTO_REVIEW_BOT.
+BOT = os.environ.get("AUTO_REVIEW_BOT") or "github-actions[bot]"
 WORKFLOW_NAME = "Auto Review"
 LABEL = "auto-review"
 MARKER_PREFIX = "<!-- auto-review-state:v1 "
@@ -72,17 +85,13 @@ def wants_override(body: str) -> bool:
 
 
 STATUSES = ("open", "fixed", "dropped")
-# Review rounds that post (a superseded or failed run does not count) before the loop pauses and
+# Review rounds that post or are deferred (a failed run does not count) before the loop pauses and
 # waits for a new /auto-review. The repository variable AUTO_REVIEW_MAX_ROUNDS overrides it.
 MAX_ROUNDS = 10
 # critical and high block approval; medium and low are reported only when the request asks for a
 # deeper review, and never hold the merge.
 SEVERITIES = ("critical", "high", "medium", "low")
 BLOCKING = ("critical", "high")
-# The bases CI runs on (.github/workflows/ci.yml, on.pull_request.branches; pinned by
-# scripts/auto_review_test.go). A new head is reviewed once CI on it finishes; on any other base
-# no CI run will come, so a new head is reviewed at the next event on the PR.
-CI_BASES = ("main", "feature/**", "llm-d-r")
 # Posted text is for the author: lines naming the loop's own input files are dropped (words alone
 # are not: a PR can be about a skill), and paths in the agent's checkout are made relative to the
 # repository.
@@ -93,7 +102,8 @@ MAX_TITLE = 120
 MAX_BODY = 6000
 MAX_SUMMARY = 20000
 MAX_NOTE = 400
-# Said once to the author, in the first review and in the status comment.
+# Said to the author once in a review, the first that posts a finding (check_first_said), and in
+# the status comment.
 CHECK_FIRST = ("Each finding is a claim with its evidence, not an instruction. Before you change code for one, "
                "re-run its evidence or write the failing test. If it doesn't hold, reply in its thread with your "
                "evidence, and it is checked again.")
@@ -105,8 +115,9 @@ CHECK_FIRST = ("Each finding is a claim with its evidence, not an instruction. B
 def empty_state() -> dict[str, Any]:
     return {"v": 1, "active": False, "head": None, "tree": "", "requesters": [], "findings": [],
             "handled_up_to": "", "approve_blocked": None, "refused": "", "last_error": "", "run": "",
-            "rounds": 0, "paused": False, "superseded": None, "base": "", "stopped_by": "", "waits_seen": [],
-            "author_override": "", "sweep": None}
+            "rounds": 0, "paused": False, "deferred": None, "base": "", "stopped_by": "", "waits_seen": [],
+            "author_override": "", "sweep": None, "unsaid": [],
+            "check_first_said": False, "posted_head": None, "last_note": "", "findings_said_head": None}
 
 
 def encode_marker(state: dict[str, Any]) -> str:
@@ -162,15 +173,15 @@ def decide(snap: dict[str, Any]) -> dict[str, Any]:
            "ci": "pass|fail|pending|cancelled|none" (on the current head), "state": marker state or null,
            "comments": trusted comments (deliver-trusted-comments.sh --json),
            "my_reviews": [{"state", "commit_id", "submitted_at"}],
-           "force": bool (a manual run: skip the wait for CI), "max_rounds": int}
+           "max_rounds": int}
 
     Modes: none, start, step (the agent runs), ack (a new requester), check (approval only),
     pause (the round limit is reached), stop (closed, merged, or `/auto-review stop`), refuse
     (the PR's author lacks write access, or the probe failed).
 
-    A new head waits for CI on it to finish (pass, fail, or cancelled), so a burst of pushes costs
-    one review: its cancelled runs are on heads that are no longer current. Only comments addressed to the review start the
-    agent (wakes_agent); others just move handled_up_to.
+    A new head is reviewed at once, whatever CI on it says: neither the review nor the approval
+    waits for CI; merge gating is left to the checks the base's rules require. Only comments
+    addressed to the review start the agent (wakes_agent); others just move handled_up_to.
     """
     pr = snap["pr"]
     st = snap.get("state")
@@ -222,7 +233,7 @@ def decide(snap: dict[str, Any]) -> dict[str, Any]:
 
     if pr["state"] != "OPEN":
         return out("stop", f"PR is {pr['state'].lower()}")
-    action = approval_action(st, {"head": pr["head"], "ci": snap.get("ci"), "mergeable": pr.get("mergeable"),
+    action = approval_action(st, {"head": pr["head"], "mergeable": pr.get("mergeable"),
                                   "my_reviews": snap.get("my_reviews", [])})
     # Another review is read before an approval is given, and while one stands.
     approving = action == "approve" or approved_now(snap.get("my_reviews", []))
@@ -247,23 +258,20 @@ def decide(snap: dict[str, Any]) -> dict[str, Any]:
     # A state from before `seen` was kept has nothing to compare; its next posted round records it.
     seen = st.get("seen") or seen_now
     plan["edited"] = [k for k in ("base", "text") if seen.get(k) != seen_now[k]]
-    # On a new head the review after CI covers the edit too.
+    # On a new head its review covers the edit too.
     edited = bool(plan["edited"]) and not moved
-    # No CI run will come for a base CI does not cover, so there is nothing to wait for. A cancelled
-    # run settles a new head too: Actions reports a job past its timeout-minutes as cancelled, and a
-    # head whose change hangs a test must still be reviewed. Approval still waits for "pass".
-    settled = (snap.get("ci") in ("pass", "fail", "cancelled") or bool(snap.get("force"))
-               or not ci_covers(pr.get("base") or "main"))
     # A large PR is reviewed in parts; the next part runs as soon as the last one posts.
     next_part_due = not moved and unread(st) > 0
-    if (moved and settled) or claims or arrived or edited or next_part_due:
+    # Findings a round deferred wait for a round, even when the head has not moved since.
+    deferred_due = not moved and bool(st.get("deferred"))
+    if moved or claims or arrived or edited or next_part_due or deferred_due:
         if int(st.get("rounds") or 0) >= int(snap.get("max_rounds") or MAX_ROUNDS):
             if claims:
                 # Leave them unread: a paused loop must not approve past them.
                 plan["handled_up_to"] = since
             return out("pause", f"{st.get('rounds')} rounds reached")
         why = []
-        if moved and settled:
+        if moved:
             why.append(f"new head {pr['head'][:7]}, CI {snap.get('ci')}")
         if claims:
             why.append(f"{len(claims)} comment(s) for the review")
@@ -274,9 +282,9 @@ def decide(snap: dict[str, Any]) -> dict[str, Any]:
             why.append("what " + ", ".join(f"#{i}" for i in arrived) + " waits for is on the base")
         if next_part_due:
             why.append(f"the next part: {unread(st)} changed files not reviewed yet")
+        if deferred_due:
+            why.append("findings of a deferred review to check against the head")
         return out("step", "; ".join(why))
-    if moved:
-        return out("none", f"waiting for CI on {pr['head'][:7]}")
     if commands:
         return out("ack", "request from " + ", ".join(asked_by))
     if action != "none":
@@ -327,12 +335,14 @@ def approved_now(my_reviews: list[dict[str, Any]]) -> bool:
 
 def approval_action(st: dict[str, Any], live: dict[str, Any]) -> str:
     """approve, withdraw or none. Approve only when the reviewed head is the live head, no blocking
-    finding is open, CI passes and the branch merges cleanly; withdraw only for an open blocking
-    finding. Medium and low findings never hold the merge."""
+    finding is open, the branch merges cleanly and every part of a large PR has been read; withdraw
+    only for an open blocking finding. Nothing is approved while a deferred round's findings wait
+    to be checked. CI is not a condition: merge gating is left to the checks the base's rules
+    require. Medium and low findings never hold the merge."""
     open_ = any(blocking_open(f) for f in st.get("findings", []))
     approved = approved_now(live.get("my_reviews", []))
-    ready = (not open_ and live.get("ci") == "pass" and live.get("mergeable") == "MERGEABLE"
-             and st.get("head") == live.get("head") and not unread(st))
+    ready = (not open_ and live.get("mergeable") == "MERGEABLE"
+             and st.get("head") == live.get("head") and not unread(st) and not st.get("deferred"))
     blocked = (st.get("approve_blocked") or {}).get("head") == live.get("head")
     if ready and not approved and not blocked:
         return "approve"
@@ -345,11 +355,6 @@ def unread(st: dict[str, Any]) -> int:
     """Files of a large PR that no part of its review has read yet at the reviewed head (sweep).
     A review of part of a PR is not a review of the PR: nothing is approved while any is left."""
     return int((st.get("sweep") or {}).get("left") or 0)
-
-
-def ci_covers(base: str) -> bool:
-    """Whether CI runs for a PR into this base (CI_BASES, `**` as in Actions' branch filters)."""
-    return any(base == b or (b.endswith("/**") and base.startswith(b[:-2])) for b in CI_BASES)
 
 
 def blocking_open(f: dict[str, Any]) -> bool:
@@ -378,7 +383,7 @@ def ci_cancelled(rollup: list[dict[str, Any]]) -> list[str]:
 
 def ci_context(rollup: list[dict[str, Any]]) -> dict[str, Any]:
     """CI on the head as the review round sees it: its status and the names of the failed and the
-    cancelled checks (a check past its timeout is cancelled), so the round can explain each."""
+    cancelled checks (a check past its timeout is cancelled), as evidence where CI has reported."""
     return {"status": ci_status(rollup), "failing": ci_failing(rollup), "cancelled": ci_cancelled(rollup)}
 
 
@@ -386,7 +391,7 @@ def ci_status(rollup: list[dict[str, Any]]) -> str:
     """pass, fail, pending, cancelled or none, over every check on the head except this workflow's own.
 
     cancelled: no check failed or is running, and one was cancelled or ran past its timeout (Actions
-    reports both as cancelled). It is no pass, so nothing is approved on it, and no failure either."""
+    reports both as cancelled). It is no pass and no failure either."""
     good = {"SUCCESS", "NEUTRAL", "SKIPPED"}
     seen = False
     pending = False
@@ -444,17 +449,8 @@ def approval_note(st: dict[str, Any], live: dict[str, Any], people: list[str] | 
         why.append(f"the PR moved to `{head[:7]}` after this review")
     if unread(st):
         why.append(f"{unread(st)} changed files are not reviewed yet; the next part of the review starts now")
-    ci = live.get("ci")
-    names = lambda key: ": " + ", ".join(f"`{n}`" for n in live[key]) if live.get(key) else ""
-    if ci == "pending":
-        why.append("CI on this commit is still running")
-    elif ci == "fail":
-        why.append("CI fails" + names("failing"))
-    elif ci == "cancelled":
-        why.append("CI was cancelled or timed out before it finished" + names("cancelled")
-                   + ": re-run it, or look for a test that hangs")
-    elif ci != "pass":
-        why.append("no CI has reported on this commit")
+    if st.get("deferred"):
+        why.append("the findings of a review cut short by a push are not checked yet")
     if live.get("mergeable") == "CONFLICTING":
         why.append(f"the branch conflicts with `{live.get('base') or 'its base'}`")
     elif live.get("mergeable") != "MERGEABLE":
@@ -846,9 +842,6 @@ def render_status(st: dict[str, Any], live: dict[str, Any]) -> str:
                 st, live | {"mergeable": "MERGEABLE"}) == "approve":
             lines += ["", "Ready to approve once GitHub reports whether the branch merges cleanly; "
                           "the next run checks again."]
-        if st.get("base") and not ci_covers(st["base"]):
-            lines += ["", f"CI does not run for PRs into `{st['base']}`, so a new commit is reviewed "
-                          "at the next comment on this PR."]
         if unread(st):
             areas = ", ".join(f"`{a['area']}` ({a['files']})" for a in (st.get("sweep") or {}).get("areas") or [])
             lines += ["", f"This PR is reviewed in parts: {unread(st)} changed files are not reviewed yet"
@@ -869,10 +862,13 @@ def render_status(st: dict[str, Any], live: dict[str, Any]) -> str:
             lines.append(f"| {f['id']} | {f['status']} | {f.get('severity') or 'high'} | {where} | {title}{src} |")
     if st.get("paused"):
         lines += ["", f"Paused after {st.get('rounds')} review rounds. Comment `/auto-review` to continue."]
-    sup = st.get("superseded") or {}
-    if sup.get("by"):
-        lines += ["", f"A review of `{sup['reviewed'][:7]}` was not posted: the PR moved to `{sup['by'][:7]}`, "
-                      "which is reviewed once CI on it finishes."]
+    dfr = st.get("deferred") or {}
+    if dfr.get("by"):
+        n = len(dfr.get("findings") or [])
+        lines += ["", f"The review of `{dfr['reviewed'][:7]}` was not posted: the PR moved to `{dfr['by'][:7]}` while "
+                      "it ran. The next round reviews the change since"
+                      + (f" and checks its {n} new finding{'s' if n != 1 else ''} against the new head before posting any."
+                         if n else ".")]
     if st.get("last_error"):
         lines += ["", f"The last review did not complete: {st['last_error']}. It runs again on the next change."]
     if st.get("run"):

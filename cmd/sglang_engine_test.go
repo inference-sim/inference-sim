@@ -197,7 +197,7 @@ func TestSGLangRunAndReplayAreOneResult(t *testing.T) {
 			t.Errorf("%s: the Result names a vLLM-form twin the host no longer reads; substitutions: %v", leg, named)
 		}
 		raw, _ := json.Marshal(pool["assumptions"])
-		if strings.Contains(string(raw), "vLLM v0.31.0's default (vllm/config") {
+		if strings.Contains(string(raw), "default (vllm/config") {
 			t.Errorf("%s: the kernel evidence is the vLLM twin's, not SGLang's", leg)
 		}
 	}
@@ -649,7 +649,7 @@ func sglangScenarioCopyIn(t *testing.T, dir, name string, edit func(string) stri
 }
 
 // A SGLang pool that drafts, for a model whose drafter the graph states as DSpark (DeepSeek V4.1 Flash),
-// is not judged by vLLM v0.31.0's rule that V4.1 refuses MTP. The host adopts a vLLM-form twin of the
+// is not judged by the pinned vLLM's rule that V4.1 refuses MTP. The host adopts a vLLM-form twin of the
 // scenario, which named "mtp" for every drafting pool, so the vLLM lowering of the twin refused the
 // scenario with a rule of another engine. The twin now names the method the graph states; what SGLang
 // cannot run of this scenario is refused by SGLang's own lowering, by name.

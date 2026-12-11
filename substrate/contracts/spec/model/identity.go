@@ -51,8 +51,8 @@ type Identity struct {
 	// allow-list: such a model commits only this hash and the source revision, and the
 	// deriver fetches the file in a nightly job that holds the access token (X12).
 	Config *ConfigPin `yaml:"config,omitempty"`
-	// Headers pins the safetensors headers the deriver reads stored widths from, for a
-	// checkpoint whose config.json does not state its quantization (SUB-15: a graph field is
+	// Headers pins the safetensors headers the deriver reads stored widths and tensor shapes from,
+	// for a checkpoint whose config.json alone does not give them (SUB-15: a graph field is
 	// computed from config.json and the safetensors header of every shard, the header only).
 	// Each names a shard and the SHA-256 of its header, the JSON that follows the 8-byte
 	// length at the start of the file. The headers are fetched by range request and never

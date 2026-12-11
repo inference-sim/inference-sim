@@ -23,6 +23,7 @@ func TestValidateResolvedRefusesEachMeaninglessSettingByName(t *testing.T) {
 		Launches:          []LaunchChange{{FromTokens: 1, ToTokens: 128, PerLayer: -3}, {FromTokens: 129, ToTokens: 256, PerLayer: -2}},
 		DecodeShards:      []DecodeShard{{Role: "pooler", FromTokens: 1, ToTokens: 256}, {Role: "unpooler", FromTokens: 32, ToTokens: 256}},
 		TokenShardedRoles: []string{"router", "experts"},
+		FusedGEMMRoles:    []string{"shared_up", "shared_down"},
 		Collectives: CollectivePlan{Runs: []CollectiveRun{
 			{Section: LayerSection("dense"), Op: "AllReduce", Role: "attn_out", Runs: true},
 			{Section: LayerSection("dense"), Op: "AllReduce", Role: "mlp_out"},
@@ -87,11 +88,14 @@ func TestValidateResolvedRefusesEachMeaninglessSettingByName(t *testing.T) {
 		}},
 		{"TokenShardedRoles[0] names no role", func(p *PoolPlan) { p.TokenShardedRoles[0] = "" }},
 		{"TokenShardedRoles[1] names role \"router\", which TokenShardedRoles[0] already does", func(p *PoolPlan) { p.TokenShardedRoles[1] = "router" }},
+		{"FusedGEMMRoles[0] names no role", func(p *PoolPlan) { p.FusedGEMMRoles[0] = "" }},
+		{"FusedGEMMRoles[1] names role \"shared_up\", which FusedGEMMRoles[0] already does", func(p *PoolPlan) { p.FusedGEMMRoles[1] = "shared_up" }},
 	} {
 		p := ok
 		p.Launches = slices.Clone(ok.Launches)
 		p.DecodeShards = slices.Clone(ok.DecodeShards)
 		p.TokenShardedRoles = slices.Clone(ok.TokenShardedRoles)
+		p.FusedGEMMRoles = slices.Clone(ok.FusedGEMMRoles)
 		p.Collectives.Runs = slices.Clone(ok.Collectives.Runs)
 		c.edit(&p)
 		err := p.ValidateResolved()
@@ -112,6 +116,7 @@ func TestTPLayoutByOp(t *testing.T) {
 		{TPSharded, "Elementwise", true}, {TPReplicated, "Attention", true},
 		{TPColumn, "Attention", false}, {TPReplicated, "GroupedGEMM", false},
 		{TPReplicated, "AllGather", false},
+		{TPExpertRows, "Gather", true}, {TPExpertRows, "GEMM", false}, {TPReplicated, "Gather", false},
 	} {
 		if got := c.l.ValidFor(c.o); got != c.want {
 			t.Errorf("%q on %s: %v, want %v", c.l, c.o, got, c.want)

@@ -174,6 +174,7 @@ If you are not using Claude Code, here is the simplified workflow:
 4. **Implement** — follow TDD: write a failing test, implement the minimal code to pass it, run `go test ./...`, run `golangci-lint run ./...`, commit. Repeat for each contract.
 5. **Self-review** — check the [Antipattern Checklist](#antipattern-checklist) below. Run `go build ./... && go test ./... && golangci-lint run ./...` one final time.
 6. **PR** — push your branch and open a PR. Maintainers will run `@claude /blis-pr-review` and `/archon-pr-review`.
+   Comment `/auto-review` on a pull request for the review loop: a reviewing agent picks it up and posts as `blis-review[bot]`.
 
 For large features: write the RFC following [`.github/agent-prompts/rfc.md`](.github/agent-prompts/rfc.md) and submit for team discussion. The `.archon` encoding can be done with Claude Code after agreement.
 
@@ -238,7 +239,7 @@ A model runs **if and only if it is in the catalog** (NS-6). The catalog is `sub
 3. **Validate:** `cd substrate && go run ./validate/cmd/validate-catalog catalog`.
 4. **A scenario** that deploys the model (`examplescenarios/` and `testdata/kernel/` hold examples) names the coefficient sets that price it; the sets live in `substrate/registry/`. `blis schema scenario` prints the document and `blis fields --scenario <file> --scenarios <dir>` the engine settings it may state.
 
-`defaults.yaml` needs no edit and carries only the `lora:` block and `version`: it is decoded into a fixed struct with strict field checking (R10), so an added top-level key such as `defaults:` is a parse error.
+`defaults.yaml` needs no edit and carries only the `lora:` block and `version`: it is decoded into a fixed struct with strict field checking (R10), so an added top-level key such as `defaults:` is a parse error. `cmd/blismain` compiles in a copy of it; after any edit, `go test ./cmd/blismain -run TestBundledCopiesMatchTheRoot -update-bundle` rewrites the copy.
 
 ### Adding an engine setting
 

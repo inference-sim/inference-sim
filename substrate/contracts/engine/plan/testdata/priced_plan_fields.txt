@@ -44,6 +44,7 @@ CacheFormat.WindowHolds # kernel: TestEachWindowHoldTheEngineStatesMovesAHold
 CollectivePlan.MoEGroupWidth # kernel: TestTheMoEDispatchTheEngineStatesMovesThePrice
 CollectivePlan.MoEDispatches # kernel: TestTheMoEDispatchTheEngineStatesMovesThePrice
 CollectivePlan.MoERoutedAll2All # kernel: TestTheMoEDispatchTheEngineStatesMovesThePrice
+CollectivePlan.MoEDispatchInKernel # kernel: TestAnInKernelDispatchPaysNoCollectiveFloor
 CacheFormat.ElementBytes # kernel: TestEachResolvedPlanSettingMovesAPrice
 CacheFormat.LatentCellBytes # kernel: TestEachResolvedPlanSettingMovesAPrice
 CacheFormat.Record # kernel: TestEachResolvedPlanSettingMovesAPrice
@@ -66,6 +67,7 @@ DecodeContextPlan.Combine # kernel: TestEachResolvedPlanSettingMovesAPrice
 DecodeContextPlan.Interleave # kernel: TestEachResolvedPlanSettingMovesAPrice
 DraftPolicy.OwnWorkspace # kernel: TestEachResolvedPlanSettingMovesAPrice
 DraftPolicy.RetainedTokens # kernel: TestEachResolvedPlanSettingMovesAPrice
+DraftPolicy.TargetEmbedOnLastStage # kernel: TestTheLastStageHoldsTheTargetEmbedWhereThePlanSays
 DraftPolicy.Chain # kernel: TestEachResolvedPlanSettingMovesAPrice
 EngramPlacement.Host # kernel: TestEachResolvedPlanSettingMovesAPrice
 EngramPlacement.Shards # kernel: TestEachResolvedPlanSettingMovesAPrice
@@ -106,6 +108,7 @@ DecodeShard.Role # kernel: TestADecodeShardThePlanStatesSplitsTheGEMMItNamesForT
 DecodeShard.FromTokens # kernel: TestADecodeShardThePlanStatesSplitsTheGEMMItNamesForTheStepsItCovers
 DecodeShard.ToTokens # kernel: TestADecodeShardThePlanStatesSplitsTheGEMMItNamesForTheStepsItCovers
 PoolPlan.TokenShardedRoles # kernel: TestATokenShardedRoleThePlanNamesRunsOnItsRanksTokensUnderModelSequenceParallelism
+PoolPlan.FusedGEMMRoles # kernel: TestAFusedGEMMThePlanNamesCostsTheLongerOfItsComputeAndItsWeightRead
 Transfer.Nodes # envtest: TestNodeAndGroupMovesChangeTheReferenceDemand
 Transfer.Groups # envtest: TestNodeAndGroupMovesChangeTheReferenceDemand
 NodeMove.From # envtest: TestNodeAndGroupMovesChangeTheReferenceDemand
@@ -122,3 +125,14 @@ PoolPlan.SparsePrefillHeadPad # kernel: TestTheSparsePrefillHeadPadMovesTheStepP
 PoolPlan.PrefillSmallKernelPasses # kernel: TestTheSmallKernelPassesAreTheEnginesWholeCountLessWhatTheGraphPrices
 HeadPad.Below # kernel: TestTheSparsePrefillHeadPadMovesTheStepPrice
 HeadPad.Heads # kernel: TestTheSparsePrefillHeadPadMovesTheStepPrice
+CacheFormat.SlidingWindowElementBytes # kernel: TestErgosServedFormatsMoveAPrice
+MoEPlan.ServedExperts # kernel: TestErgosServedFormatsMoveAPrice
+ServedFormat.DType # kernel: TestErgosServedFormatsMoveAPrice
+ServedFormat.ScaleBytes # kernel: TestErgosServedFormatsMoveAPrice
+ServedFormat.ScaleElements # kernel: TestErgosServedFormatsMoveAPrice
+PoolPlan.Sampling # kernel: TestEachResolvedPlanSettingMovesAPrice
+SamplingPlan.LogitsElementBytes # kernel: TestTheLogitsWidthThePlanStatesPricesTheGatherAndTheSamplerPeak
+SamplingPlan.RowSharded # kernel: TestRowShardedSamplingExchangesATPthOfTheLogits
+SamplingPlan.ProcessorLaunches # kernel: TestTheLogitsProcessorsThePlanStatesArePricedInASamplingStep
+SamplingPlan.ProcessorBytesPerElement # kernel: TestTheLogitsProcessorsThePlanStatesArePricedInASamplingStep
+CacheFormat.BlockStrideAlignment # kernel: TestTheBlockStrideAlignmentTheEngineStatesMovesThePrice

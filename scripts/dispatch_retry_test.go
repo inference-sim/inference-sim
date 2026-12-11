@@ -16,6 +16,7 @@ import (
 //
 // The stubs are tiny shell scripts placed on PATH ahead of the real binaries.
 func TestDispatchWithRetry(t *testing.T) {
+	t.Parallel()
 	scriptPath, err := filepath.Abs(filepath.Join("dispatch-with-retry.sh"))
 	if err != nil {
 		t.Fatal(err)
@@ -71,6 +72,7 @@ exit 0`,
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			stubDir := t.TempDir()
 			logFile := filepath.Join(stubDir, "stub.log")
 
