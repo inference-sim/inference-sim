@@ -150,7 +150,7 @@ func TestOfCarriesEachValue(t *testing.T) {
 		"CPKVCacheInterleaveSize":  {s.CPKVCacheInterleaveSize, e.CPKVCacheInterleaveSize},
 		"DCPKVCacheInterleaveSize": {s.DCPKVCacheInterleaveSize, e.DCPKVCacheInterleaveSize},
 		"NumSpecTokens":            {s.Speculative.NumSpecTokens, e.Speculative.NumSpecTokens},
-		"NumRedundantExperts":      {s.EPLB.NumRedundantExperts, e.EPLB.NumRedundantExperts},
+		"NumRedundantExperts":      {*s.EPLB.NumRedundantExperts, *e.EPLB.NumRedundantExperts},
 		"MaxCUDAGraphCaptureSize":  {*s.MaxCUDAGraphCaptureSize, *e.MaxCUDAGraphCaptureSize},
 		"CUDAGraphCaptureSizes":    {s.CUDAGraphCaptureSizes[0], e.CUDAGraphCaptureSizes[0]},
 	} {
@@ -180,7 +180,8 @@ func TestOfSharesNoMemoryWithTheBlock(t *testing.T) {
 func TestOfPoolDecodesThePoolsBlock(t *testing.T) {
 	var e engineconfig.Engine
 	populate(t, reflect.ValueOf(&e).Elem(), "Engine")
-	e.Frontend = engineconfig.FrontendRust // the block carries it as VLLM_USE_RUST_FRONTEND, 1 or 0
+	e.Frontend = engineconfig.FrontendRust      // the block carries it as VLLM_USE_RUST_FRONTEND, 1 or 0
+	e.VLLMBuild = engineconfig.BuildDraftKVPool // a build name, not free text; it takes draft_kv_pool
 	block, err := engineconfig.Encode(e)
 	if err != nil {
 		t.Fatal(err)

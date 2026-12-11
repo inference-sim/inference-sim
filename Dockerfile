@@ -5,13 +5,16 @@
 # for example --build-arg GO_VERSION="$(sed -n 's/^go //p' go.mod)". There is no default,
 # so a build that omits it fails instead of using a stale toolchain.
 ARG GO_VERSION
-FROM golang:${GO_VERSION}-alpine AS builder
+# --platform=$BUILDPLATFORM pins the builder to the build host's native platform, so the toolchain
+# runs natively (not the target image under QEMU) and Go cross-compiles via GOOS/GOARCH below.
+FROM --platform=$BUILDPLATFORM golang:${GO_VERSION}-alpine AS builder
 
-# TARGETOS/TARGETARCH are injected by Buildx for each platform in a multi-arch
-# build (e.g. linux/amd64, linux/arm64). Declaring them as ARGs makes them
-# available to the RUN command below so Go cross-compiles for the correct arch.
-ARG TARGETOS=linux
-ARG TARGETARCH=amd64
+# TARGETOS/TARGETARCH are injected by Buildx for each target platform in a multi-arch build
+# (e.g. linux/amd64, linux/arm64). They MUST be declared with no default: a default such as
+# `=amd64` shadows Buildx's injected value, so every target would cross-compile to amd64 and the
+# linux/arm64 image would ship an x86-64 binary (exec format error on arm64 hosts). See #2949.
+ARG TARGETOS
+ARG TARGETARCH
 
 WORKDIR /src
 

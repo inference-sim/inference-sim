@@ -391,6 +391,7 @@ func (w approverWiring) indexOf(name string) int {
 // readable directly in the `deliver` job, but a second independent read is a second thing that can
 // disagree with what was actually authorised.
 func TestDeliverImplementThreadsTheApproverFromTheEventPayload(t *testing.T) {
+	t.Parallel()
 	workflow, live := implementWorkflowWithApproverWiring(t)
 	if !live {
 		t.Logf("asserting against the reconstructed post-image of %s — deliver-implement.yml does "+
@@ -444,6 +445,7 @@ func TestDeliverImplementThreadsTheApproverFromTheEventPayload(t *testing.T) {
 // line is the durable record: it survives someone clearing assignees, and it @-mentions the
 // approver so the subscription does not depend on the assignment having stuck.
 func TestDeliverImplementRecordsTheApproverAsAssigneeAndInTheBody(t *testing.T) {
+	t.Parallel()
 	workflow, _ := implementWorkflowWithApproverWiring(t)
 	record := parseApproverWiring(t, workflow).step(t, recordStep)
 
@@ -484,6 +486,7 @@ func TestDeliverImplementRecordsTheApproverAsAssigneeAndInTheBody(t *testing.T) 
 // knowing who to tell matters most. Never fatal because this is metadata about a run, and #1732
 // settled that a run is not failed over a record of itself.
 func TestDeliverImplementApproverRecordingIsDeterministicAndNonFatal(t *testing.T) {
+	t.Parallel()
 	workflow, _ := implementWorkflowWithApproverWiring(t)
 	w := parseApproverWiring(t, workflow)
 	record := w.step(t, recordStep)
@@ -542,6 +545,7 @@ func TestDeliverImplementApproverRecordingIsDeterministicAndNonFatal(t *testing.
 // because it tells a reader the feature is not wired when it is. #1715 shipped exactly that stale
 // status and needed a follow-up commit to remove it; this test is the reason this one cannot.
 func TestApproverWiringStatusMatchesReality(t *testing.T) {
+	t.Parallel()
 	const docPath = ".github/agent-prompts/automated-delivery.md"
 	doc := readFileOrFail(t, filepath.Join("..", ".github", "agent-prompts", "automated-delivery.md"))
 	// Matched on the patch FILENAME rather than on prose: the paragraph can be reworded freely, but
@@ -592,6 +596,7 @@ func workflowDiff(hunks string) string {
 }
 
 func TestApplyUnifiedDiff(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name  string
 		orig  string
@@ -730,6 +735,7 @@ func TestApplyUnifiedDiff(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			got, err := applyUnifiedDiff(tt.orig, tt.patch, "deliver-implement.yml")
 			if tt.errIs != "" {
 				if err == nil {
@@ -751,6 +757,7 @@ func TestApplyUnifiedDiff(t *testing.T) {
 }
 
 func TestParseHunkHeader(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name      string
 		line      string
@@ -767,6 +774,7 @@ func TestParseHunkHeader(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			start, count, err := parseHunkHeader(tt.line)
 			if tt.errIs != "" {
 				if err == nil {

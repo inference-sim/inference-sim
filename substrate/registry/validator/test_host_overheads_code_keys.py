@@ -60,6 +60,8 @@ ADDED_AFTER_SNAPSHOT = {
         "DeepSeek-V4.1's zero fixed admission cost, re-keyed from the model name to its tokenizer (same value and evidence)",
     ("host_admission_per_token_rust_frontend", ("a100-80", "a100-sxm", "b200", "b300", "gb200-nvl72", "gb300", "h100", "h200", "l40s", "rtx6000pro-server"), ("tokenizer:c90dfa01249db1be4245780a052ede752e1361c612ac6d08e2bdada7d599476b",), "assumed"):
         "the Rust frontend's rate, re-keyed by the DeepSeek-V4.1 tokenizer (design 9); the value is unchanged",
+    ("host_admission_per_token", ("gb200-nvl72",), ("tokenizer:c93b11a3d64e1cd925d2264178fce1741f31bf44d20ee1f2259ea2bdd01f8282",), "measured"):
+        "Ergo's per-token render cost, measured by the serving engine's render timer on GB200 NVL72 (scripts/fit_ergo_admission.py); the generic assumed entry stays for other tokenizers and parts",
 }
 
 
@@ -85,6 +87,7 @@ ENGINE_SCOPED = {
     ("host_admission_per_request", ("gb200-nvl72", "gb300"), "assumed"): ["vllm"],
     ("host_admission_per_request", tuple(p for p in ALL_PARTS if p != "b200"), "assumed"): ["sglang"],
     ("host_admission_per_request", ("b200",), "calibrated"): ["sglang"],
+    ("host_admission_per_token", ("gb200-nvl72",), "measured"): ["vllm"],
 }
 
 

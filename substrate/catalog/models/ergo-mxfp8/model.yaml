@@ -11,4 +11,7 @@ licence:
   evidence: https://huggingface.co/Amazon-FMR/Ergo-mxfp8/raw/b6194d88041d5270a533cafe46c3855cdc378edb/LICENSE.md
 config:
   sha256: 03a2eaf7b45d291d1367f03a0c5c502457ec725935b430bcbce882ddd03ce51a
+tokenizer:
+  path: tokenizer.json
+  sha256: c93b11a3d64e1cd925d2264178fce1741f31bf44d20ee1f2259ea2bdd01f8282
 drafters: [ergo-dspark]

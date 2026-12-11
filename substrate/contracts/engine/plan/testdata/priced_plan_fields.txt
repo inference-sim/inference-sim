@@ -44,6 +44,7 @@ CacheFormat.WindowHolds # kernel: TestEachWindowHoldTheEngineStatesMovesAHold
 CollectivePlan.MoEGroupWidth # kernel: TestTheMoEDispatchTheEngineStatesMovesThePrice
 CollectivePlan.MoEDispatches # kernel: TestTheMoEDispatchTheEngineStatesMovesThePrice
 CollectivePlan.MoERoutedAll2All # kernel: TestTheMoEDispatchTheEngineStatesMovesThePrice
+CollectivePlan.MoEDispatchInKernel # kernel: TestAnInKernelDispatchPaysNoCollectiveFloor
 CacheFormat.ElementBytes # kernel: TestEachResolvedPlanSettingMovesAPrice
 CacheFormat.LatentCellBytes # kernel: TestEachResolvedPlanSettingMovesAPrice
 CacheFormat.Record # kernel: TestEachResolvedPlanSettingMovesAPrice
@@ -107,6 +108,7 @@ DecodeShard.Role # kernel: TestADecodeShardThePlanStatesSplitsTheGEMMItNamesForT
 DecodeShard.FromTokens # kernel: TestADecodeShardThePlanStatesSplitsTheGEMMItNamesForTheStepsItCovers
 DecodeShard.ToTokens # kernel: TestADecodeShardThePlanStatesSplitsTheGEMMItNamesForTheStepsItCovers
 PoolPlan.TokenShardedRoles # kernel: TestATokenShardedRoleThePlanNamesRunsOnItsRanksTokensUnderModelSequenceParallelism
+PoolPlan.FusedGEMMRoles # kernel: TestAFusedGEMMThePlanNamesCostsTheLongerOfItsComputeAndItsWeightRead
 Transfer.Nodes # envtest: TestNodeAndGroupMovesChangeTheReferenceDemand
 Transfer.Groups # envtest: TestNodeAndGroupMovesChangeTheReferenceDemand
 NodeMove.From # envtest: TestNodeAndGroupMovesChangeTheReferenceDemand

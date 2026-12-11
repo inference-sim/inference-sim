@@ -1,9 +1,10 @@
-// Command stackgen writes stack.json from the build it runs in (design SIM-3). Run it from the
-// repository root after changing go.mod or guides.lock:
+// Command stackgen writes stack.json from the build it runs in (design SIM-3), at the repository
+// root and as the copy cmd/blismain compiles in. Run it from the repository root after changing
+// go.mod or guides.lock:
 //
 //	go run ./internal/stack/cmd/stackgen
 //
-// With -check it writes nothing and exits 1 when the committed file differs.
+// With -check it writes nothing and exits 1 when either committed file differs.
 package main
 
 import (
@@ -19,7 +20,7 @@ import (
 
 func main() {
 	root := flag.String("root", ".", "the inference-sim repository root")
-	check := flag.Bool("check", false, "compare with the committed stack.json instead of writing it")
+	check := flag.Bool("check", false, "compare with the committed stack.json and cmd/blismain/stack.json instead of writing them")
 	flag.Parse()
 	if err := run(*root, *check); err != nil {
 		fmt.Fprintln(os.Stderr, "stackgen:", err)
@@ -36,16 +37,20 @@ func run(root string, check bool) error {
 	if err != nil {
 		return err
 	}
-	path := filepath.Join(root, "stack.json")
-	if !check {
-		return os.WriteFile(path, want, 0o644)
-	}
-	got, err := os.ReadFile(path)
-	if err != nil {
-		return err
-	}
-	if !bytes.Equal(got, want) {
-		return fmt.Errorf("%s is stale; run go run ./internal/stack/cmd/stackgen", path)
+	for _, path := range []string{filepath.Join(root, "stack.json"), filepath.Join(root, "cmd", "blismain", "stack.json")} {
+		if !check {
+			if err := os.WriteFile(path, want, 0o644); err != nil {
+				return err
+			}
+			continue
+		}
+		got, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		if !bytes.Equal(got, want) {
+			return fmt.Errorf("%s is stale; run go run ./internal/stack/cmd/stackgen", path)
+		}
 	}
 	return nil
 }

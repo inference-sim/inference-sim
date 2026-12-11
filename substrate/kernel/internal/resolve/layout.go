@@ -26,6 +26,9 @@ type Layout struct {
 	// MoERoutedAll2All is whether the dispatch moves routed bytes point to point, as the plan
 	// states it (plan.CollectivePlan.MoERoutedAll2All).
 	MoERoutedAll2All bool
+	// MoEDispatchInKernel is whether the MoE kernel moves the dense dispatch and combine itself, with
+	// no collective launch, as the plan states it (plan.CollectivePlan.MoEDispatchInKernel).
+	MoEDispatchInKernel bool
 
 	GPUsPerNode int
 	GPUsPerRack int

@@ -9097,6 +9097,105 @@
     "name": "dp_sync_interval"
    }
   },
+  "draft_kv_pool": {
+   "value_classes": {
+    "type": "boolean",
+    "covered": [
+     "true"
+    ]
+   },
+   "basis": {
+    "kind": "boolean",
+    "classes": [
+     {
+      "values": [
+       false,
+       true
+      ],
+      "uncompared": true,
+      "compared_at": [],
+      "covered_by": [
+       "core/sched/testdata/golden-overlay-72024/ergo-dspark-draft-kv-pool-plan.json",
+       "core/sched/testdata/golden-overlay-72024/spec-dspark-draft-kv-pool-prefix.json",
+       "core/sched/testdata/golden-overlay-72024/spec-dspark-draft-kv-pool-pressure.json",
+       "core/sched/testdata/golden-overlay-72024/spec-dspark-draft-kv-pool-watermark.json"
+      ]
+     }
+    ],
+    "relations": [],
+    "sites": [],
+    "stated": [
+     {
+      "value": true,
+      "trace": "core/sched/testdata/golden-overlay-72024/ergo-dspark-draft-kv-pool-plan.json"
+     },
+     {
+      "value": true,
+      "trace": "core/sched/testdata/golden-overlay-72024/spec-dspark-draft-kv-pool-pressure.json"
+     },
+     {
+      "value": true,
+      "trace": "core/sched/testdata/golden-overlay-72024/spec-dspark-draft-kv-pool-prefix.json"
+     },
+     {
+      "value": true,
+      "trace": "core/sched/testdata/golden-overlay-72024/spec-dspark-draft-kv-pool-watermark.json"
+     }
+    ],
+    "name": "draft_kv_pool"
+   }
+  },
+  "draft_kv_pool_cache_fraction": {
+   "value_classes": {
+    "type": "numeric",
+    "covered_classes": [
+     0
+    ]
+   },
+   "basis": {
+    "kind": "numeric",
+    "numeric_type": "float",
+    "domain": {
+     "lo": 0,
+     "lo_closed": true,
+     "hi": null,
+     "hi_closed": false
+    },
+    "classes": [
+     {
+      "lo": 0,
+      "hi": null,
+      "lo_closed": true,
+      "hi_closed": false,
+      "compared_at": [],
+      "uncut": true,
+      "covered_by": [
+       "core/engineconfig/draftkvpool_test.go",
+       "core/sched/testdata/golden-overlay-72024/spec-dspark-draft-kv-pool-pressure.json",
+       "core/sched/testdata/golden-overlay-72024/spec-dspark-draft-kv-pool-watermark.json"
+      ]
+     }
+    ],
+    "relations": [],
+    "sites": [],
+    "stated": [
+     {
+      "value": 0,
+      "trace": "core/sched/testdata/golden-overlay-72024/spec-dspark-draft-kv-pool-pressure.json"
+     },
+     {
+      "value": 0,
+      "trace": "core/sched/testdata/golden-overlay-72024/spec-dspark-draft-kv-pool-watermark.json"
+     },
+     {
+      "value": 0.5,
+      "trace": "core/engineconfig/draftkvpool_test.go",
+      "reviewed": true
+     }
+    ],
+    "name": "draft_kv_pool_cache_fraction"
+   }
+  },
   "enable_auto_tool_choice": {
    "value_classes": {
     "type": "boolean",
@@ -21071,6 +21170,66 @@
      }
     ],
     "name": "tool_strict_level"
+   }
+  },
+  "vllm_build": {
+   "value_classes": {
+    "type": "enumerated",
+    "values": [
+     "pr-71223",
+     "pr-72024"
+    ],
+    "covered": [
+     "pr-71223",
+     "pr-72024"
+    ]
+   },
+   "basis": {
+    "kind": "enumerated",
+    "classes": [
+     {
+      "values": [
+       "pr-71223",
+       "pr-72024"
+      ],
+      "uncompared": true,
+      "compared_at": [],
+      "covered_by": [
+       "core/engineconfig/builds_test.go",
+       "core/lowering/ergo_megamoe_test.go",
+       "core/vllm/draftpool_oracle_test.go"
+      ]
+     }
+    ],
+    "enumeration": [
+     "pr-71223",
+     "pr-72024"
+    ],
+    "relations": [],
+    "sites": [],
+    "stated": [
+     {
+      "value": "pr-71223",
+      "trace": "core/engineconfig/builds_test.go",
+      "reviewed": true
+     },
+     {
+      "value": "pr-72024",
+      "trace": "core/engineconfig/builds_test.go",
+      "reviewed": true
+     },
+     {
+      "value": "pr-71223",
+      "trace": "core/lowering/ergo_megamoe_test.go",
+      "reviewed": true
+     },
+     {
+      "value": "pr-72024",
+      "trace": "core/vllm/draftpool_oracle_test.go",
+      "reviewed": true
+     }
+    ],
+    "name": "vllm_build"
    }
   },
   "watermark": {

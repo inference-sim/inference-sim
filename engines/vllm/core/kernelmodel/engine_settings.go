@@ -44,6 +44,10 @@ type resolvedEngine struct {
 	// are not mapped.
 	mamba    *mambaPlan
 	mambaErr error
+	// skipRaised is whether kv_cache_dtype_skip_layers raised the block size over the one stated or
+	// resolved (skipAlignedBlockSize), as vLLM raises CacheConfig.block_size itself, which every
+	// layer and the KV manager read.
+	skipRaised bool
 }
 
 // resolveEngine resolves the pool's engine settings as the pin does. For a pool of the pin
@@ -170,6 +174,7 @@ func resolveEngine(in latencykernel.Inputs, e engineconfig.Engine) resolvedEngin
 		}
 	}
 	if b, ok := skipAlignedBlockSize(in.Model, r.engine); ok {
+		r.skipRaised = true
 		r.engine.BlockSize, r.sources["block_size"] = b, "vllm/platforms/interface.py:951-975@3b3ffc97 raises block_size "+
 			strconv.Itoa(r.engine.BlockSize)+" to "+strconv.Itoa(b)+" so the fp8 page covers a window page kept at the "+
 			"model dtype by kv_cache_dtype_skip_layers (Platform._align_heterogeneous_kv_block_size)"
@@ -281,6 +286,14 @@ func (m *Model) Engine() (engineconfig.Engine, error) {
 		return e, fmt.Errorf("kernelmodel: deployment states no max_num_batched_tokens")
 	}
 	return e, nil
+}
+
+// SkipLayersRaiseBlockSize reports whether kv_cache_dtype_skip_layers raised the block size over the
+// one the deployment states (skipAlignedBlockSize). vLLM raises CacheConfig.block_size itself
+// (Platform._align_heterogeneous_kv_block_size, vllm/platforms/interface.py:951-975@3b3ffc97), so the
+// engine's KV manager runs the raised size, as Engine returns it, and not the stated one.
+func (m *Model) SkipLayersRaiseBlockSize() bool {
+	return m != nil && m.resolved.skipRaised
 }
 
 // BlockSizeAsRecorded is the block size an unstated block_size resolves to on the vLLM releases

@@ -578,6 +578,42 @@ func TestRunCmd_A032DataParallelGroupRendersOnOneAPIServerPerRank(t *testing.T) 
 	}
 }
 
+// With EPLB on, vLLM refuses an expert-parallel width that does not divide the experts plus the
+// redundant ones ("EPLB currently only supports even distribution of experts across ranks",
+// vllm/model_executor/layers/fused_moe/layer.py:284-291@3b3ffc97). The dp 2 MoE scenario's
+// 256 experts with 1 redundant are 257 over width 4: refused with exit 1 and the rule's message.
+// The closest accepted layout, 4 redundant (260 over 4), runs (SIM-9). The same 4 redundant
+// with EPLB off is refused.
+func TestRunCmd_RefusesAnEPLBLayoutWhoseExpertsDoNotDivide(t *testing.T) {
+	eplb := func(redundant string) string {
+		return dp032Variant(t, "      async_scheduling: false\n      enable_eplb: true\n"+
+			"      eplb_config:\n        num_redundant_experts: "+redundant+"\n")
+	}
+	run := func(dir string) []string {
+		return []string{"run", "--scenarios", dir, "--scenario", "v032-dp2.yaml",
+			"--rate", "4", "--num-requests", "4", "--seed", "1"}
+	}
+	const want = "256 experts plus 1 redundant is 257, which expert-parallel width 4 does not divide; " +
+		"3 more redundant experts would make it divide"
+	_, stderr, err := runKernelCLI(t, run(eplb("1"))...)
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) || exit.ExitCode() != 1 || !strings.Contains(stderr, "level=fatal") ||
+		!strings.Contains(stderr, want) {
+		t.Errorf("want exit 1 with a fatal %q, got err=%v\n%s", want, err, lastLines(stderr, 4))
+	}
+	if out, stderr, err := runKernelCLI(t, run(eplb("4"))...); err != nil || !completedIs(out, 4) {
+		t.Errorf("260 experts over width 4 divide and must run: %v\n%s", err, lastLines(stderr, 4))
+	}
+	// Redundant experts with EPLB off are refused at startup too
+	// (eplb-needs-expert-parallelism, vllm/config/parallel.py@3b3ffc97).
+	off := dp032Variant(t, "      async_scheduling: false\n      eplb_config:\n        num_redundant_experts: 4\n")
+	const wantOff = "num_redundant_experts is 4 but enable_eplb is off"
+	_, stderr, err = runKernelCLI(t, run(off)...)
+	if !errors.As(err, &exit) || exit.ExitCode() != 1 || !strings.Contains(stderr, wantOff) {
+		t.Errorf("want exit 1 with %q, got err=%v\n%s", wantOff, err, lastLines(stderr, 4))
+	}
+}
+
 // SIM-1: a scenario that names its engine with engine_version, a field no scenario has, is
 // refused before anything runs, with a message naming the field and the engine block that
 // replaces it. The fixture states engine: {kind} and runs (the closest accepted scenario,

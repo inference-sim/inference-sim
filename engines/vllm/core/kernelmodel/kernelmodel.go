@@ -58,6 +58,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -546,6 +547,11 @@ func fromDecoded(in latencykernel.Inputs, engine engineconfig.Engine, data *load
 	if m.resolved.mamba != nil {
 		m.assumed = append(m.assumed, m.resolved.mamba.assumptions...)
 	}
+	if m.resolved.skipRaised {
+		// The deployment's block_size is not the one the engine runs: say so, as the other raises do.
+		m.assumed = append(m.assumed, "block_size = "+strconv.Itoa(m.engine.BlockSize)+" (the deployment states "+
+			strconv.Itoa(engine.BlockSize)+"): "+m.resolved.sources["block_size"])
+	}
 	m.assumed = append(m.assumed, rackHandoffAssumptions(m.id)...)
 	if s := languageModelOnlySubstitution(in.Model, engine, pool.Parallel.PP); s != nil {
 		m.substitutions = append(m.substitutions, *s)
@@ -580,6 +586,7 @@ func fromDecoded(in latencykernel.Inputs, engine engineconfig.Engine, data *load
 	// speculative.draft_model grafted on, so the KV groups sized from it are the priced layers.
 	g := k.Graph()
 	m.graph = &g
+	m.pad.unrouted = lowering.MoESkipsPadding(m.graph, engine, m.id.capabilityMajor)
 	if in.Rules != nil {
 		m.cacheDType = in.Rules.ResolveCacheDType(architectureOf(in.Model), m.id.capabilityMajor,
 			max(pool.Parallel.TP, 1), engine.CacheDType)
@@ -847,6 +854,32 @@ func groupNodeOf(i, g, n int) int {
 
 // GroupLayoutError is the refusal for a group size the pool's nodes cannot hold without overlap, nil when they can.
 func (m *Model) GroupLayoutError() error { _, _, err := m.groupLayout(); return err }
+
+// RankTilingError is the refusal, for a host that runs each rank as its own instance (external DP load
+// balancing), of ranks whose groups would cross a node boundary they do not start at. Such a host places
+// rank r at its own GPUs (PlacementOf), packed across the pool, while the engine places a group's ranks from
+// the node its first rank sits on (core/vllm's DPGroup), so a group that starts inside a node and runs past
+// its end would put its later ranks where their instances do not sit. A group inside one node, or one that
+// starts at a node, sits alike in both: so do all groups whose GPUs divide, or are a whole number of, the
+// node's. Nil for such ranks, and for a pool placed GPU by GPU (gpu_placements), whose layout is stated.
+// Modelling the layout is inference-sim/inference-sim#2937.
+func (m *Model) RankTilingError(ranks int) error {
+	g, n := m.GroupGPUs(), m.id.gpusPerNode
+	if len(m.id.gpuPlacements) > 0 || n <= 0 || n%g == 0 || g%n == 0 {
+		return nil
+	}
+	dp := max(1, m.k.Resolved().DataParallel())
+	for k := 1; k*dp < ranks; k++ {
+		if start := k * g % n; start != 0 && start+g > n {
+			return fmt.Errorf("data-parallel group %d of %d GPUs would start at GPU %d of %d-GPU node %d and run past "+
+				"its end: under external load balancing each rank is placed at its own GPUs and the engine places a "+
+				"group from its first rank's node, so such a group is not modelled; state a dp, tp or pp whose "+
+				"product divides or is a multiple of the node's GPUs, or run one group (inference-sim/inference-sim#2937)",
+				k, g, start, n, k*g/n)
+		}
+	}
+	return nil
+}
 
 // GroupCapacity is how many groups the pool's nodes hold (groupLayout): 0 for a layout that is refused. A host that
 // runs a group as one instance may run at most this many in the pool (RankCapacity counts ranks, for a host that
@@ -1573,8 +1606,14 @@ func checkSpeculativeMethod(in latencykernel.Inputs, engine engineconfig.Engine)
 // parallelModelRules are the release rules that read the model graph beside a pool's parallel
 // widths and that a run is refused on (ModelConfig.verify_with_parallel_config,
 // vllm/config/model.py:1680-1702@3b3ffc97): a tensor width that does not divide the model's
-// attention heads, and expert parallelism on a model with no routed experts.
-var parallelModelRules = []string{"tp-divides-attention-heads", "expert-parallelism-needs-experts"}
+// attention heads, and expert parallelism on a model with no routed experts. With EPLB on, an
+// expert-parallel width that does not divide the experts plus the redundant ones is refused too
+// (FusedMoEFactory, vllm/model_executor/layers/fused_moe/layer.py:284-291@3b3ffc97), as is
+// EPLB without expert parallelism ("enable_expert_parallel must be True to use EPLB.",
+// vllm/config/parallel.py:738-739@3b3ffc97) or with a single rank, and redundant experts
+// without EPLB, which the same EPLB checks of vllm/config/parallel.py refuse.
+var parallelModelRules = []string{"tp-divides-attention-heads", "expert-parallelism-needs-experts",
+	"expert-divisibility-under-eplb", "eplb-needs-expert-parallelism"}
 
 // checkParallelAgainstModel refuses the pool's layout where the release's rules in
 // parallelModelRules do, with the engine's own message.

@@ -13,6 +13,7 @@ import (
 // (#1818) — a MISSING CLAUDE.md, which a deleting branch must not be able to slip past. YAML-
 // parsing guard tests cannot see this; only executing the script can, so this runs it for real.
 func TestClaudeMdSizeGuard(t *testing.T) {
+	t.Parallel()
 	const script = "claude-md-size.sh" // the test's cwd is the scripts/ package directory
 	if _, err := os.Stat(script); err != nil {
 		t.Fatalf("size guard script missing (%s): %v", script, err)
@@ -42,12 +43,14 @@ func TestClaudeMdSizeGuard(t *testing.T) {
 	}
 
 	t.Run("under the ceiling passes", func(t *testing.T) {
+		t.Parallel()
 		if code, out := run(t, fileOf(t, 100), "40000"); code != 0 {
 			t.Errorf("expected exit 0 for a small file, got %d\n%s", code, out)
 		}
 	})
 
 	t.Run("over the ceiling fails and points at the charter", func(t *testing.T) {
+		t.Parallel()
 		code, out := run(t, fileOf(t, 41000), "40000")
 		if code == 0 {
 			t.Fatalf("expected non-zero exit for an over-ceiling file, got 0\n%s", out)
@@ -61,6 +64,7 @@ func TestClaudeMdSizeGuard(t *testing.T) {
 	})
 
 	t.Run("a missing file fails closed", func(t *testing.T) {
+		t.Parallel()
 		// The #1818 hole: a deleted CLAUDE.md must FAIL the guard, not pass it exit 0.
 		code, out := run(t, filepath.Join(t.TempDir(), "gone.md"), "40000")
 		if code == 0 {
