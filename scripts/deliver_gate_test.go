@@ -348,7 +348,7 @@ func TestDeliverGateQAVerdictBlocks(t *testing.T) {
 	t.Run("block-alone-corrects", func(t *testing.T) {
 		t.Parallel()
 		out := runGate(t, gateEnv(map[string]string{
-			"CI_STATUS": "success",
+			"CI_STATUS":     "success",
 			"AGENT_VERDICT": "GREEN", "QA_VERDICT": "BLOCK", "ROUND": "0",
 		}))
 		requireDecision(t, out, "correct")
@@ -381,7 +381,7 @@ func TestDeliverGateQAVerdictBlocks(t *testing.T) {
 		for _, qa := range allQAVerdict {
 			for _, round := range []string{"0", "3"} {
 				out := runGate(t, gateEnv(map[string]string{
-					"CI_STATUS": "success",
+					"CI_STATUS":     "success",
 					"AGENT_VERDICT": "GREEN", "DISMISSALS": "none",
 					"QA_VERDICT": qa, "ROUND": round,
 				}))
@@ -425,7 +425,7 @@ func TestDeliverGateUnacceptedDismissalBlocksReady(t *testing.T) {
 		t.Run("dismissals-"+d, func(t *testing.T) {
 			t.Parallel()
 			out := runGate(t, gateEnv(map[string]string{
-				"CI_STATUS": "success",
+				"CI_STATUS":     "success",
 				"AGENT_VERDICT": "GREEN", "DISMISSALS": d,
 			}))
 			requireDecision(t, out, "needs-human")
