@@ -60,7 +60,13 @@ type Group struct {
 	// DFlash is a sliding window managed by DFlashSlidingWindowManager, a DSpark or DFlash
 	// drafter's (dflash.go); the zero value is the plain SlidingWindowManager.
 	DFlash DFlashParams
+	// PoolID is KVCacheGroup.pool_id (vllm/v1/kv_cache_interface.py:818-821@6cec31a2, build pr-72024):
+	// 0 is the shared pool; DraftPoolID is the drafter's private pool under --draft-kv-pool.
+	PoolID int
 }
+
+// DraftPoolID is DRAFT_KV_POOL_ID (vllm/v1/core/kv_cache_planning.py:1718@6cec31a2).
+const DraftPoolID = 1
 
 // ResolveGroups is the grouping of a model's layer specs that the scheduler sees
 // (get_kv_cache_groups, vllm/v1/core/kv_cache_planning.py:943-1033@3b3ffc97), for layers that
@@ -99,6 +105,11 @@ func ResolveGroups(layers []Group, disableHybrid bool) []Group {
 // group is vLLM's UnitaryKVCacheCoordinator; more groups are its HybridKVCacheCoordinator.
 type Manager struct {
 	Pool *Pool
+	// pools are KVCacheCoordinator.block_pools (vllm/v1/core/kv_cache_coordinator.py:136-151@6cec31a2,
+	// build pr-72024): pools[0] is Pool, the shared pool; pools[DraftPoolID] the drafter's private
+	// pool under --draft-kv-pool. watermarks are watermark_blocks_by_pool (kv_cache_manager.py:219-222).
+	pools      []*Pool
+	watermarks []int
 	// blockSize is the scheduler block size: the engine's block size for one group, the LCM of
 	// the groups' block sizes for several (resolve_kv_cache_block_sizes, kv_cache_utils.py:
 	// 859-986@3b3ffc97). Hits and the hybrid coordinator's caching are aligned to it.
@@ -167,6 +178,8 @@ type group struct {
 	// align is the MambaManager of a group with mamba_cache_mode "align", nil for every other
 	// group (mamba_manager_align.go).
 	align *mambaAlign
+	// pool is the group's block pool, block_pools[pool_id] (kv_cache_coordinator.py:159@6cec31a2).
+	pool *Pool
 }
 
 // Options are the parts of the KV manager's configuration a drafter or a hybrid model
@@ -199,6 +212,13 @@ type Options struct {
 	// single_type_kv_cache_manager.py:219-222@3b3ffc97), and the scheduler and hash block sizes follow
 	// (resolve_kv_cache_block_sizes, :859-986@3b3ffc97). Only full-attention groups are sharded (dcpSharded).
 	DCP int
+	// DraftPoolBlocks is private_pool_num_blocks[DraftPoolID] (vllm/v1/kv_cache_interface.py:994-995@6cec31a2,
+	// sized by DraftPool.NumBlocks), null block included; the groups of PoolID DraftPoolID draw from
+	// it. Zero is no private pool (the pin, and build pr-72024 without --draft-kv-pool).
+	DraftPoolBlocks int
+	// DraftWatermark is the private pool's watermark_blocks_by_pool entry,
+	// int(watermark * DraftPoolBlocks) (kv_cache_manager.py:219-222@6cec31a2).
+	DraftWatermark int
 }
 
 // dcpSharded is the group spec's dcp_sharded: whether decode context parallelism shards the
@@ -236,6 +256,14 @@ func NewManagerWith(numBlocks, blockSize, maxModelLen int, enableCaching bool, w
 	}
 	m.reqs = map[string]*reqState{}
 	m.Pool.SetHashLookahead(o.HashLookahead)
+	m.pools, m.watermarks = []*Pool{m.Pool}, []int{watermarkBlocks}
+	if o.DraftPoolBlocks > 0 {
+		// SharedEventQueueBlockPool (kv_cache_coordinator.py:140-151@6cec31a2): a private pool
+		// publishes its KV events into the shared pool's queue (EnableEvents).
+		dp := NewPool(o.DraftPoolBlocks, enableCaching)
+		dp.SetHashLookahead(o.HashLookahead)
+		m.pools, m.watermarks = append(m.pools, dp), append(m.watermarks, o.DraftWatermark)
+	}
 	for i, g := range specs {
 		bs := g.BlockSize
 		if bs == 0 {
@@ -244,7 +272,11 @@ func NewManagerWith(numBlocks, blockSize, maxModelLen int, enableCaching bool, w
 		if dcp > 1 && g.dcpSharded() {
 			bs *= dcp
 		}
-		gr := &group{id: uint32(i), spec: g, blockSize: bs, reqBlocks: map[string][]*Block{}, numCached: map[string]int{}}
+		if g.PoolID >= len(m.pools) || g.PoolID < 0 || (g.PoolID != 0 && !g.DFlash.On) {
+			panic(fmt.Sprintf("kv: group %d names block pool %d; pools: %d, and only a DFlash window sits in a private pool", i, g.PoolID, len(m.pools)))
+		}
+		gr := &group{id: uint32(i), spec: g, blockSize: bs, reqBlocks: map[string][]*Block{}, numCached: map[string]int{},
+			pool: m.pools[g.PoolID]}
 		if g.Kind == SlidingWindow || g.Kind == SlidingWindowMLA {
 			gr.extraRetained = m.reprefillable
 		}
@@ -488,7 +520,7 @@ func (m *Manager) ExtendCachedPrefix(hashes []BlockHash, numTokens, n int) int {
 // cachedInAll is get_cached_block (block_pool.py:175-201@3b3ffc97) is not None: every group caches h.
 func (m *Manager) cachedInAll(h BlockHash, ids []uint32) bool {
 	for _, g := range ids {
-		if m.Pool.CachedIn(h, g) == nil {
+		if m.groups[g].pool.CachedIn(h, g) == nil {
 			return false
 		}
 	}
@@ -668,7 +700,7 @@ func (m *Manager) fullHit(hashes []BlockHash, maxLen int, gis []int) [][]*Block 
 	for i := 0; i < len(hashes) && i < maxLen/bs; i++ {
 		hit := true
 		for j, gi := range gis {
-			b := m.Pool.CachedIn(hashes[i], m.groups[gi].id)
+			b := m.groups[gi].pool.CachedIn(hashes[i], m.groups[gi].id)
 			if b == nil {
 				hit = false
 				break
@@ -706,14 +738,14 @@ func (m *Manager) windowHit(hashes []BlockHash, maxLen int, sg specGroup) ([][]*
 	for j := range computed {
 		computed[j] = make([]*Block, maxBlocks)
 		for i := range computed[j] {
-			computed[j][i] = m.Pool.null
+			computed[j][i] = m.groups[sg.ids[j]].pool.null
 		}
 	}
 	contiguous, found := 0, false
 	for i := maxBlocks - 1; i >= 0; i-- {
 		row := make([]*Block, 0, len(sg.ids))
 		for _, gi := range sg.ids {
-			b := m.Pool.CachedIn(hashes[i], m.groups[gi].id)
+			b := m.groups[gi].pool.CachedIn(hashes[i], m.groups[gi].id)
 			if b == nil {
 				row = nil
 				break
@@ -825,13 +857,13 @@ func (m *Manager) Allocate(id string, a Alloc) bool {
 	localComputed := a.Computed + a.NumNewComputed
 	totalComputed := min(localComputed+a.External, m.maxModelLen)
 
-	watermark := 0
-	if a.HasScheduled && a.Waiting {
-		watermark = m.watermark
-	}
+	// apply_watermark (kv_cache_manager.py:571-576@6cec31a2); each pool keeps its own watermark
+	// and its own free blocks, and any pool short refuses the allocation (_free_block_deficits,
+	// :710-727; :599-605, :642-657@6cec31a2). With one pool this is the pin's check.
+	applyWatermark := a.HasScheduled && a.Waiting
 	if a.FullSequenceMustFit {
 		full := min(a.NumTokens, m.maxModelLen)
-		if m.toAllocateMain(id, full, full, newComputed, totalComputed, localComputed, true, a.PrefillEnd, a.Run.NumPromptTokens)+watermark > m.Pool.NumFree() {
+		if m.anyDeficit(m.toAllocateByPool(id, full, full, newComputed, totalComputed, localComputed, true, a.PrefillEnd, a.Run.NumPromptTokens), applyWatermark, 0) {
 			return false
 		}
 	}
@@ -840,7 +872,7 @@ func (m *Manager) Allocate(id string, a Alloc) bool {
 	// Out-of-window blocks are freed first, even if the allocation then fails, on the
 	// processed-token basis (:545-557).
 	m.removeSkipped(id, max(0, totalComputed-a.InFlight), a.Run.NumPromptTokens)
-	if m.toAllocateMain(id, needSlots, mainModel, newComputed, localComputed+a.External, localComputed, false, a.PrefillEnd, a.Run.NumPromptTokens)+watermark > m.Pool.NumFree()-a.Reserved {
+	if m.anyDeficit(m.toAllocateByPool(id, needSlots, mainModel, newComputed, localComputed+a.External, localComputed, false, a.PrefillEnd, a.Run.NumPromptTokens), applyWatermark, a.Reserved) {
 		return false
 	}
 	// Adopt the prefix hit in every group before allocating any new block, then allocate
@@ -863,11 +895,11 @@ func (m *Manager) Allocate(id string, a Alloc) bool {
 				bs = bs[min(skipped, len(bs)):]
 			}
 			if m.caching {
-				m.Pool.Touch(bs)
+				g.pool.Touch(bs)
 			}
 			blocks := make([]*Block, 0, skipped+len(bs))
 			for j := 0; j < skipped; j++ {
-				blocks = append(blocks, m.Pool.null)
+				blocks = append(blocks, g.pool.null)
 			}
 			sl := &m.ensure(id).slots[g.id]
 			sl.blocks, sl.has = append(blocks, bs...), true
@@ -894,7 +926,7 @@ func (m *Manager) Allocate(id string, a Alloc) bool {
 				m.padUnbacked(id, g, min(g.unbacked(mainModel), cdiv(total, g.blockSize)))
 				if need := cdiv(total, g.blockSize) - len(m.GroupBlocks(int(g.id), id)); need > 0 {
 					sl := &m.ensure(id).slots[g.id]
-					sl.blocks, sl.has = append(sl.blocks, m.Pool.New(need)...), true
+					sl.blocks, sl.has = append(sl.blocks, g.pool.New(need)...), true
 				}
 			}
 		}
@@ -912,7 +944,7 @@ func (m *Manager) Allocate(id string, a Alloc) bool {
 		m.padUnbacked(id, g, g.unbacked(mainModel))
 		if need := g.slotBlocks(needSlots) - len(m.GroupBlocks(int(g.id), id)); need > 0 {
 			sl := &m.ensure(id).slots[g.id]
-			sl.blocks, sl.has = append(sl.blocks, m.Pool.New(need)...), true
+			sl.blocks, sl.has = append(sl.blocks, g.pool.New(need)...), true
 		}
 	}
 	if m.caching && !a.DelayCache {
@@ -951,7 +983,7 @@ func (m *Manager) claimRing(g *group, id string) {
 		return
 	}
 	sl := &m.ensure(id).slots[g.id]
-	sl.blocks, sl.has = append(sl.blocks, m.Pool.New(1)...), true
+	sl.blocks, sl.has = append(sl.blocks, g.pool.New(1)...), true
 	if !sl.hasCached {
 		// The ring never caches, but a request holding it is running: a later step must not
 		// adopt a hit for it (allocate_new_computed_blocks' running check, :280-286).
@@ -1041,19 +1073,19 @@ func (m *Manager) removeSkipped(id string, processed, numPrompt int) {
 		bs := st.slots[g.id].blocks
 		last := min(n/g.blockSize, len(bs))
 		if g.spec.DFlash.On {
-			m.dflashRemove(&st.slots[g.id], last)
+			m.dflashRemove(g, &st.slots[g.id], last)
 			continue
 		}
 		var freed []*Block
 		for i := last - 1; i >= 0; i-- {
-			if bs[i] == m.Pool.null {
+			if bs[i] == g.pool.null {
 				break
 			}
 			freed = append(freed, bs[i])
-			bs[i] = m.Pool.null
+			bs[i] = g.pool.null
 		}
 		if len(freed) > 0 {
-			m.Pool.Free(freed)
+			g.pool.Free(freed)
 		}
 	}
 }
@@ -1075,6 +1107,69 @@ func (m *Manager) toAllocate(id string, numTokens int, newComputed [][]*Block, t
 func (m *Manager) toAllocateMain(id string, numTokens, main int, newComputed [][]*Block, totalComputed, localComputed int,
 	admission bool, prefillEnd, numPrompt int) int {
 	total := 0
+	for _, n := range m.toAllocateByPool(id, numTokens, main, newComputed, totalComputed, localComputed, admission, prefillEnd, numPrompt) {
+		total += n
+	}
+	return total
+}
+
+// anyDeficit is whether _free_block_deficits (kv_cache_manager.py:710-727@6cec31a2) leaves any pool
+// short: its blocks to allocate, plus its watermark when applyWatermark, plus reserved for the
+// shared pool, exceed its free blocks. reserved is the shared pool's reserved_blocks entry: an
+// asynchronous load's, which beside a private pool is refused (Scheduler).
+func (m *Manager) anyDeficit(need []int, applyWatermark bool, reserved int) bool {
+	for p, n := range need {
+		if applyWatermark {
+			n += m.watermarks[p]
+		}
+		if p == 0 {
+			n += reserved
+		}
+		if n-m.pools[p].NumFree() > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// Usage is KVCacheManager.usage (kv_cache_manager.py:240-249@6cec31a2): the fullest block pool's
+// usage, since any pool running out blocks admission; the shared pool's with one pool.
+func (m *Manager) Usage() float64 {
+	u := m.pools[0].Usage()
+	for _, p := range m.pools[1:] {
+		u = max(u, p.Usage())
+	}
+	return u
+}
+
+// FullestPool is the block pool Usage reads: the fullest, the shared pool on a tie or with one pool.
+func (m *Manager) FullestPool() *Pool {
+	f := m.pools[0]
+	for _, p := range m.pools[1:] {
+		if p.Usage() > f.Usage() {
+			f = p
+		}
+	}
+	return f
+}
+
+// EnableEvents turns KV cache events on: the shared pool's queue, which a private pool publishes
+// into (SharedEventQueueBlockPool, vllm/v1/hisparse/block_pool.py:8-27@6cec31a2).
+func (m *Manager) EnableEvents() {
+	m.Pool.EnableEvents()
+	for _, p := range m.pools[1:] {
+		p.events = m.Pool.events
+	}
+}
+
+// NumPools is len(KVCacheCoordinator.block_pools).
+func (m *Manager) NumPools() int { return len(m.pools) }
+
+// toAllocateByPool is the coordinator's get_num_blocks_to_allocate by pool_id
+// (kv_cache_coordinator.py:180-262@6cec31a2): each group's blocks counted in its own pool.
+func (m *Manager) toAllocateByPool(id string, numTokens, main int, newComputed [][]*Block, totalComputed, localComputed int,
+	admission bool, prefillEnd, numPrompt int) []int {
+	byPool := make([]int, len(m.pools))
 	st := m.reqs[id]
 	for i, g := range m.groups {
 		have := len(tableOf(st, g))
@@ -1082,20 +1177,20 @@ func (m *Manager) toAllocateMain(id string, numTokens, main int, newComputed [][
 			// CircularBufferManager.get_num_blocks_to_allocate (:1190-1201): the ring's one
 			// block, until the request holds it.
 			if have == 0 {
-				total++
+				byPool[g.spec.PoolID]++
 			}
 			continue
 		}
 		if g.align != nil {
 			// The coordinator passes prefill_end and num_prompt_tokens to a MambaManager
 			// (kv_cache_coordinator.py:210-223@3b3ffc97).
-			total += g.align.numBlocksToAllocate(id, newComputed[i], totalComputed, localComputed, main, prefillEnd, numPrompt)
+			byPool[g.spec.PoolID] += g.align.numBlocksToAllocate(id, newComputed[i], totalComputed, localComputed, main, prefillEnd, numPrompt)
 			continue
 		}
 		if admission && g.spec.DFlash.On {
 			// The coordinator takes the manager's reservation under the admission cap
 			// (kv_cache_coordinator.py:224-230@3b3ffc97).
-			total += m.dflashReserve(st, g, numTokens)
+			byPool[g.spec.PoolID] += m.dflashReserve(st, g, numTokens)
 			continue
 		}
 		required := g.slotBlocks(numTokens)
@@ -1106,7 +1201,7 @@ func (m *Manager) toAllocateMain(id string, numTokens, main int, newComputed [][
 		}
 		unbacked := g.unbacked(main)
 		if st != nil && st.slots[g.id].hasCached {
-			total += max(required-max(have, unbacked), 0)
+			byPool[g.spec.PoolID] += max(required-max(have, unbacked), 0)
 			continue
 		}
 		hit := newComputed[i]
@@ -1119,9 +1214,9 @@ func (m *Manager) toAllocateMain(id string, numTokens, main int, newComputed [][
 				evictable++
 			}
 		}
-		total += newBlocks + evictable
+		byPool[g.spec.PoolID] += newBlocks + evictable
 	}
-	return total
+	return byPool
 }
 
 // CacheUpTo is cache_blocks (kv_cache_manager.py:854-864@3b3ffc97; kv_cache_coordinator.py:336-359@3b3ffc97):
@@ -1191,7 +1286,7 @@ func (m *Manager) cache(g *group, id string, hashes []BlockHash, numTokens int, 
 		return
 	}
 	mask := m.reachableWindowBlocks(g, numCached, numFull)
-	m.Pool.CacheFullMaskedIn(g.id, tableOf(st, g), hashes, numCached, numFull, run, g.blockSize, mask)
+	g.pool.CacheFullMaskedIn(g.id, tableOf(st, g), hashes, numCached, numFull, run, g.blockSize, mask)
 	sl := &m.ensure(id).slots[g.id]
 	sl.cached, sl.hasCached = numFull, true
 }
@@ -1264,7 +1359,7 @@ func (m *Manager) FreeRequest(id string, r FreeInfo) {
 		for i, b := range bs {
 			rev[len(bs)-1-i] = b
 		}
-		m.Pool.Free(rev)
+		g.pool.Free(rev)
 	}
 	delete(m.reqs, id)
 }

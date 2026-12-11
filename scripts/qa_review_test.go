@@ -99,6 +99,7 @@ func renderFixture(t *testing.T, answers string) string {
 }
 
 func TestRenderVerdictBlocksOnBlockingStatus(t *testing.T) {
+	t.Parallel()
 	requirePython3(t)
 
 	cases := []struct {
@@ -124,6 +125,7 @@ func TestRenderVerdictBlocksOnBlockingStatus(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			out := renderFixture(t, tc.answers)
 			if !strings.Contains(out, tc.wantHead) {
 				t.Errorf("output missing verdict header %q\n%s", tc.wantHead, out)
@@ -137,6 +139,7 @@ func TestRenderVerdictBlocksOnBlockingStatus(t *testing.T) {
 // AND its evidence line, and an Important to consider section listing the
 // non-blocking note with its own evidence line.
 func TestRenderOutputShape(t *testing.T) {
+	t.Parallel()
 	requirePython3(t)
 
 	answers := `[` +
@@ -222,6 +225,7 @@ func TestRenderOutputShape(t *testing.T) {
 // TestRepairJSON drives questioner.repair_json via `python3 -c`, importing the
 // module, so the repair path is exercised with no live model.
 func TestRepairJSON(t *testing.T) {
+	t.Parallel()
 	requirePython3(t)
 
 	// The script prints, in order:
@@ -274,6 +278,7 @@ const priorComment = "## qa-review — PR #1710: ⛔ BLOCK\n" +
 	"- **F1** — should also list H200.\n"
 
 func TestAdjudicatorParseItemsToFix(t *testing.T) {
+	t.Parallel()
 	requirePython3(t)
 
 	comment := writeFixture(t, "comment.md", priorComment)
@@ -319,6 +324,7 @@ json.dump(adjudicator.parse_items_to_fix(body), sys.stdout)
 // is STILL_OPEN OR left un-adjudicated. render() returns (report, verdict);
 // the probe prints the verdict.
 func TestAdjudicatorBlockRule(t *testing.T) {
+	t.Parallel()
 	requirePython3(t)
 
 	// Two prior findings, F2 and G5.
@@ -359,6 +365,7 @@ print(agg)
 `
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			stdout, stderr, code := runPython(t, "", "-c", prog, items, tc.verdicts)
 			if code != 0 {
 				t.Fatalf("render probe exit=%d stderr=%s", code, stderr)
@@ -415,6 +422,7 @@ json.dump({"turns": turns["n"], "got": got}, sys.stdout)
 // question to CANNOT_ANSWER and the adjudicator every prior finding to STILL_OPEN
 // — both blocking, so a run that ran out of turns can never silently PASS.
 func TestToolLoopExhaustionDegrades(t *testing.T) {
+	t.Parallel()
 	requirePython3(t)
 
 	type probe struct {
@@ -439,6 +447,7 @@ func TestToolLoopExhaustionDegrades(t *testing.T) {
 	}
 
 	t.Run("answerer-degrades-to-cannot-answer", func(t *testing.T) {
+		t.Parallel()
 		got := run(t, "answerer", "")
 		if got.Turns != 24 {
 			t.Errorf("answer_loop took %d turns, want the full MAX_TOOL_TURNS budget of 24", got.Turns)
@@ -450,6 +459,7 @@ func TestToolLoopExhaustionDegrades(t *testing.T) {
 	})
 
 	t.Run("answerer-honors-a-final-answer-array", func(t *testing.T) {
+		t.Parallel()
 		// A model that emits its final array alongside a tool call must not have
 		// that answer thrown away for the CANNOT_ANSWER default.
 		final := `[{"id":"F1","status":"CONFIDENT","answer":"yes"},{"id":"G1","status":"FLAW_FOUND","answer":"no"}]`
@@ -461,6 +471,7 @@ func TestToolLoopExhaustionDegrades(t *testing.T) {
 	})
 
 	t.Run("adjudicator-degrades-to-still-open", func(t *testing.T) {
+		t.Parallel()
 		got := run(t, "adjudicator", "")
 		if got.Turns != 24 {
 			t.Errorf("adjudicate_loop took %d turns, want the full MAX_TOOL_TURNS budget of 24", got.Turns)
@@ -485,6 +496,7 @@ func TestToolLoopExhaustionDegrades(t *testing.T) {
 // implementation map and the advertised schema, while tools_for(no_exec=False)
 // includes it — and that no other tool is dropped. Model-free and deterministic.
 func TestNoExecSeam(t *testing.T) {
+	t.Parallel()
 	requirePython3(t)
 
 	// For a module, print four sorted lines: exec-on impl names, exec-on schema
@@ -502,6 +514,7 @@ json.dump({"on_impl": on_impl, "on_schema": on_schema,
 `
 	for _, mod := range []string{"answerer", "adjudicator"} {
 		t.Run(mod, func(t *testing.T) {
+			t.Parallel()
 			stdout, stderr, code := runPython(t, "", "-c", prog, mod)
 			if code != 0 {
 				t.Fatalf("tools_for probe exit=%d stderr=%s", code, stderr)
@@ -610,9 +623,11 @@ else:
 `
 
 func TestAnswererSurfacesIssueAndPRNumbers(t *testing.T) {
+	t.Parallel()
 	requirePython3(t)
 
 	t.Run("helper-preamble-structure", func(t *testing.T) {
+		t.Parallel()
 		stdout, stderr, code := runPython(t, "", "-c", answererNumbersProbe, "helper")
 		if code != 0 {
 			t.Fatalf("answerer_user_message probe exit=%d stderr=%s", code, stderr)
@@ -623,6 +638,7 @@ func TestAnswererSurfacesIssueAndPRNumbers(t *testing.T) {
 	})
 
 	t.Run("main-surfaces-the-numbers-into-the-prompt", func(t *testing.T) {
+		t.Parallel()
 		cap := filepath.Join(t.TempDir(), "user-turn.txt")
 		stdout, stderr, code := runPython(t, "", "-c", answererNumbersProbe, "main", cap)
 		if code != 0 {
@@ -682,9 +698,11 @@ print("OK")
 // non-zero gh exit must be surfaced as an explicit failure marker, so the model treats it as
 // missing evidence instead of mistaking an error string for the acceptance criteria or the diff.
 func TestGhToolsAvoidDeprecatedViewAndSignalFailure(t *testing.T) {
+	t.Parallel()
 	requirePython3(t)
 	for _, mod := range []string{"answerer", "adjudicator"} {
 		t.Run(mod, func(t *testing.T) {
+			t.Parallel()
 			stdout, stderr, code := runPython(t, "", "-c", ghToolsProbe, mod)
 			if code != 0 {
 				t.Fatalf("gh-tools probe exit=%d stdout=%s stderr=%s", code, stdout, stderr)
@@ -705,6 +723,7 @@ func TestGhToolsAvoidDeprecatedViewAndSignalFailure(t *testing.T) {
 // --questions/--answers with a clear argparse error naming the flag, instead of
 // falling through to open("") and raising a confusing FileNotFoundError.
 func TestRenderRequiresInputs(t *testing.T) {
+	t.Parallel()
 	requirePython3(t)
 
 	_, stderr, code := runPython(t, "",
@@ -726,6 +745,7 @@ func TestRenderRequiresInputs(t *testing.T) {
 // _safe_path is the boundary keeping the model's read-only tools inside the
 // worktree, so it must be covered.
 func TestSafePathSandbox(t *testing.T) {
+	t.Parallel()
 	requirePython3(t)
 
 	root := t.TempDir()
@@ -749,6 +769,7 @@ print("OK")
 `
 	for _, mod := range []string{"answerer", "adjudicator"} {
 		t.Run(mod, func(t *testing.T) {
+			t.Parallel()
 			stdout, stderr, code := runPython(t, "", "-c", prog, mod, root)
 			if code != 0 {
 				t.Fatalf("%s _safe_path probe exit=%d stderr=%s stdout=%s", mod, code, stderr, stdout)
@@ -765,6 +786,7 @@ print("OK")
 // and an adjacent valid-then-invalid pair (\\ then \s) must repair and parse —
 // the exact patterns the docstring says cross-vendor models emit.
 func TestRepairJSONEscapes(t *testing.T) {
+	t.Parallel()
 	requirePython3(t)
 
 	prog := `
@@ -1029,6 +1051,7 @@ json.dump({"items": items, "responses": responses}, sys.stdout)
 // from PR #1736 that beat that rule; the empty-finding-set cases are the
 // dangerous ones, because zero findings render as an aggregate PASS.
 func TestAdjudicatorSelectsTheGenuineReportComment(t *testing.T) {
+	t.Parallel()
 	requirePython3(t)
 
 	const poster = "github-actions"
@@ -1202,6 +1225,7 @@ func TestAdjudicatorSelectsTheGenuineReportComment(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			raw, err := json.Marshal(tc.comments)
 			if err != nil {
 				t.Fatalf("marshalling fixture comments: %v", err)
@@ -1326,6 +1350,7 @@ func selectionFindsReport(t *testing.T, poster, label, configured string) bool {
 //
 // Logins are also compared case-insensitively, since GitHub account identity is (#1834 G1).
 func TestAdjudicatorFindsItsOwnReportAcrossLoginForms(t *testing.T) {
+	t.Parallel()
 	requirePython3(t)
 
 	const (
@@ -1423,6 +1448,7 @@ func TestAdjudicatorFindsItsOwnReportAcrossLoginForms(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			got := selectionFindsReport(t, tc.poster, tc.label, tc.configured)
 			if got != tc.wantFound {
 				t.Errorf("report from %q (label %q) found under QA_REPORT_AUTHOR=%q = %v, want %v: %s",
@@ -1460,6 +1486,7 @@ print(adjudicator.main(["--worktree", ".", "--pr", "1736", "--no-exec", "--out",
 // all — the consumer derives its gate marker from that line, and a PASS there
 // would clear the qa dimension without a review having happened.
 func TestAdjudicatorRefusesWhenThereIsNoPriorReport(t *testing.T) {
+	t.Parallel()
 	requirePython3(t)
 
 	raw, err := json.Marshal([]map[string]any{
@@ -1501,6 +1528,7 @@ func TestAdjudicatorRefusesWhenThereIsNoPriorReport(t *testing.T) {
 // unselectable, because a chain of re-verify rounds must keep adjudicating the original report
 // rather than the previous round's adjudication of it.
 func TestSelectionAgreesWithTheRenderers(t *testing.T) {
+	t.Parallel()
 	requirePython3(t)
 
 	selects := func(t *testing.T, body string) bool {
@@ -1540,6 +1568,7 @@ print(json.dumps({
 		{"clean", `[{"id":"F1","status":"CONFIDENT","answer":"a"}]`},
 	} {
 		t.Run("render_report-"+tc.name, func(t *testing.T) {
+			t.Parallel()
 			if !selects(t, renderFixture(t, tc.answers)) {
 				t.Errorf("render_report.py's own %s output is not recognised as a report comment. Every "+
 					"re-verify would refuse to find its prior report and stop for a human", tc.name)
@@ -1548,6 +1577,7 @@ print(json.dumps({
 	}
 
 	t.Run("adjudication-report-is-not-a-report", func(t *testing.T) {
+		t.Parallel()
 		prog := `
 import sys, adjudicator
 items = [{"id": "F1", "was": "FLAW_FOUND", "text": "t"}]
@@ -1710,6 +1740,7 @@ func runHTTPProbe(t *testing.T, spec string) (httpProbeResult, string) {
 // and a fully-green delivery stopped for a human. Re-dispatching cleared it, so
 // the failure self-heals; the client just could not retry itself.
 func TestChatCompletionRetriesTransientFailures(t *testing.T) {
+	t.Parallel()
 	requirePython3(t)
 
 	// Every status/error the policy calls transient. 502/503/504 are the gateway
@@ -1731,6 +1762,7 @@ func TestChatCompletionRetriesTransientFailures(t *testing.T) {
 		{"unparseable-body", `{"kind":"garbage"}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			got, stderr := runHTTPProbe(t, `{"outcomes":[`+tc.outcome+`]}`)
 
 			if got.Error != "" {
@@ -1755,6 +1787,7 @@ func TestChatCompletionRetriesTransientFailures(t *testing.T) {
 	}
 
 	t.Run("retry-resends-the-same-request", func(t *testing.T) {
+		t.Parallel()
 		// The retry must re-send the caller's request verbatim — same URL, auth,
 		// content type and message history. A retry that rebuilt or truncated the
 		// payload would silently change what the model was asked.
@@ -1776,6 +1809,7 @@ func TestChatCompletionRetriesTransientFailures(t *testing.T) {
 	})
 
 	t.Run("tools-omitted-when-the-caller-passes-none", func(t *testing.T) {
+		t.Parallel()
 		// The questioner calls the shared client with no tools. Its payload must
 		// stay exactly what it sent before this client existed: no "tools" key,
 		// not an empty one, which some gateways reject.
@@ -1797,9 +1831,11 @@ func TestChatCompletionRetriesTransientFailures(t *testing.T) {
 // A delay the client is unwilling to wait is therefore refused outright rather
 // than truncated (see the wait-budget case in the exhaustion test).
 func TestChatCompletionHonoursRetryAfter(t *testing.T) {
+	t.Parallel()
 	requirePython3(t)
 
 	t.Run("delay-seconds-is-used-verbatim", func(t *testing.T) {
+		t.Parallel()
 		got, _ := runHTTPProbe(t, `{"outcomes":[{"kind":"http","code":429,"retry_after":7}],"backoff":2}`)
 		if got.Error != "" {
 			t.Fatalf("client failed: %s", got.Error)
@@ -1812,6 +1848,7 @@ func TestChatCompletionHonoursRetryAfter(t *testing.T) {
 	})
 
 	t.Run("a-long-delay-is-waited-in-full", func(t *testing.T) {
+		t.Parallel()
 		// A gateway under load asking for three minutes is ordinary, and it means
 		// three minutes: waiting less would retry inside its rate-limit window.
 		got, _ := runHTTPProbe(t, `{"outcomes":[{"kind":"http","code":429,"retry_after":180}]}`)
@@ -1826,6 +1863,7 @@ func TestChatCompletionHonoursRetryAfter(t *testing.T) {
 	})
 
 	t.Run("the-http-date-form-is-honoured", func(t *testing.T) {
+		t.Parallel()
 		// The absolute form is legal and gateways do send it. It is differenced
 		// against the response's own Date header, so both timestamps come from the
 		// gateway and a skewed runner clock cannot distort the window.
@@ -1842,6 +1880,7 @@ func TestChatCompletionHonoursRetryAfter(t *testing.T) {
 	})
 
 	t.Run("an-http-date-without-a-date-header-uses-our-clock", func(t *testing.T) {
+		t.Parallel()
 		// No Date header to difference against, so the runner's clock is the only
 		// reference left. HTTP-dates have whole-second resolution, so allow one.
 		got, _ := runHTTPProbe(t, `{"outcomes":[{"kind":"http","code":503,"retry_after_in":45}]}`)
@@ -1857,6 +1896,7 @@ func TestChatCompletionHonoursRetryAfter(t *testing.T) {
 	})
 
 	t.Run("an-unusable-header-falls-back-to-backoff", func(t *testing.T) {
+		t.Parallel()
 		// A negative count and an unparseable word are nonsense. A deadline already
 		// in the past is well-formed but says "retry now", and waiting the backoff
 		// instead is still not-before-T — it must not become a zero wait that
@@ -1885,6 +1925,7 @@ func TestChatCompletionHonoursRetryAfter(t *testing.T) {
 // that is already struggling is not hammered at a fixed interval and concurrent
 // qa-review jobs do not resynchronise on it.
 func TestChatCompletionBackoffGrowsExponentially(t *testing.T) {
+	t.Parallel()
 	requirePython3(t)
 
 	got, _ := runHTTPProbe(t, `{"attempts":4,"backoff":2,"outcomes":[`+
@@ -1918,6 +1959,7 @@ func TestChatCompletionBackoffGrowsExponentially(t *testing.T) {
 // limit. Nothing catches these errors, so without this the payload is discarded
 // and an operator debugging a malformed request has nothing to work from.
 func TestChatCompletionDoesNotRetryDeterministicErrors(t *testing.T) {
+	t.Parallel()
 	requirePython3(t)
 
 	for _, tc := range []struct {
@@ -1938,6 +1980,7 @@ func TestChatCompletionDoesNotRetryDeterministicErrors(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			got, stderr := runHTTPProbe(t, `{"outcomes":[`+tc.outcome+`]}`)
 			if got.Error == "" {
 				t.Fatalf("a %s was swallowed (returned %q); it must reach the caller", tc.name, got.OK)
@@ -1973,6 +2016,7 @@ func TestChatCompletionDoesNotRetryDeterministicErrors(t *testing.T) {
 // because an operator reading the log needs to tell "the gateway is down" from
 // "the model could not decide".
 func TestChatCompletionFailsClosedWhenAttemptsAreExhausted(t *testing.T) {
+	t.Parallel()
 	requirePython3(t)
 
 	got, stderr := runHTTPProbe(t, `{"attempts":3,"backoff":2,"outcomes":[`+
@@ -2007,6 +2051,7 @@ func TestChatCompletionFailsClosedWhenAttemptsAreExhausted(t *testing.T) {
 	// must not be retried forever: the budget applies to it exactly as it does to
 	// a 504, and the original decode error is what reaches the caller.
 	t.Run("a-persistently-unparseable-body-still-fails-closed", func(t *testing.T) {
+		t.Parallel()
 		got, stderr := runHTTPProbe(t, `{"attempts":3,"backoff":2,"outcomes":[`+
 			`{"kind":"garbage"},{"kind":"garbage"},{"kind":"garbage"}]}`)
 		if got.Error == "" {
@@ -2028,6 +2073,7 @@ func TestChatCompletionFailsClosedWhenAttemptsAreExhausted(t *testing.T) {
 	// It ends the loop instead — the honest reading of the header, and a firmer
 	// bound on a hostile value than a cap was: no wait happens at all.
 	t.Run("a-retry-after-beyond-the-wait-budget-stops-instead-of-retrying-early", func(t *testing.T) {
+		t.Parallel()
 		got, stderr := runHTTPProbe(t,
 			`{"attempts":5,"max_total_wait":120,"outcomes":[{"kind":"http","code":429,"retry_after":9999}]}`)
 		if got.Error == "" {
@@ -2052,6 +2098,7 @@ func TestChatCompletionFailsClosedWhenAttemptsAreExhausted(t *testing.T) {
 	// The budget is cumulative, not per wait: several individually-affordable
 	// delays cannot add up past it.
 	t.Run("the-wait-budget-is-cumulative-across-attempts", func(t *testing.T) {
+		t.Parallel()
 		got, _ := runHTTPProbe(t, `{"attempts":5,"max_total_wait":25,"outcomes":[`+
 			`{"kind":"http","code":503,"retry_after":10},{"kind":"http","code":503,"retry_after":10},`+
 			`{"kind":"http","code":503,"retry_after":10},{"kind":"http","code":503,"retry_after":10}]}`)
@@ -2073,6 +2120,7 @@ func TestChatCompletionFailsClosedWhenAttemptsAreExhausted(t *testing.T) {
 // three-file bug in the first place, and a copy that drifted back would silently
 // reintroduce the crash for whichever agent owned it (R4 — one canonical site).
 func TestQAReviewScriptsShareOneChatClient(t *testing.T) {
+	t.Parallel()
 	requirePython3(t)
 
 	prog := `
@@ -2173,6 +2221,7 @@ json.dump({"seen": seen, "turns": state["turn"], "got": got}, sys.stdout)
 //     is for model turns, so gateway hiccups must not eat into the loop's
 //     ability to finish and push it into the blocking exhaustion path.
 func TestToolLoopResumesAfterTransientFailure(t *testing.T) {
+	t.Parallel()
 	requirePython3(t)
 
 	for _, tc := range []struct{ mod, wantID, wantVerdict string }{
@@ -2180,6 +2229,7 @@ func TestToolLoopResumesAfterTransientFailure(t *testing.T) {
 		{"adjudicator", "F2", "RESOLVED"},
 	} {
 		t.Run(tc.mod, func(t *testing.T) {
+			t.Parallel()
 			stdout, stderr, code := runPython(t, "", "-c", toolLoopRetryProbe, tc.mod)
 			if code != 0 {
 				t.Fatalf("%s resume probe exit=%d stderr=%s stdout=%s", tc.mod, code, stderr, stdout)
@@ -2233,6 +2283,7 @@ func TestToolLoopResumesAfterTransientFailure(t *testing.T) {
 // NaN and Inf matter specifically because they parse as perfectly good floats and
 // would otherwise flow into urlopen(timeout=...) and time.sleep().
 func TestChatCompletionTuningKnobsRejectUnusableValues(t *testing.T) {
+	t.Parallel()
 	requirePython3(t)
 
 	// Print the three resolved settings after importing with the env in place.
@@ -2279,6 +2330,7 @@ json.dump({"timeout": http.TIMEOUT, "attempts": http.MAX_ATTEMPTS,
 	}
 
 	t.Run("a-valid-override-is-honoured", func(t *testing.T) {
+		t.Parallel()
 		got, stderr := resolve(t, "QA_HTTP_TIMEOUT=30", "QA_HTTP_MAX_ATTEMPTS=2",
 			"QA_HTTP_BACKOFF=0.5", "QA_HTTP_MAX_TOTAL_WAIT=60")
 		if got.Timeout != 30 || got.Attempts != 2 || got.Backoff != 0.5 || got.MaxTotalWait != 60 {
@@ -2292,6 +2344,7 @@ json.dump({"timeout": http.TIMEOUT, "attempts": http.MAX_ATTEMPTS,
 
 	for _, bad := range []string{"0", "-1", "abc", "nan", "inf", "1e999"} {
 		t.Run("unusable-timeout-"+bad, func(t *testing.T) {
+			t.Parallel()
 			got, stderr := resolve(t, "QA_HTTP_TIMEOUT="+bad)
 			if got.Timeout != defaults.Timeout {
 				t.Errorf("QA_HTTP_TIMEOUT=%s resolved to %v, want the %v default", bad, got.Timeout,
@@ -2308,6 +2361,7 @@ json.dump({"timeout": http.TIMEOUT, "attempts": http.MAX_ATTEMPTS,
 	// A budget below 1 must still make one attempt rather than fall through the
 	// loop and raise a None exception, which would bury the real mistake.
 	t.Run("a-sub-one-budget-still-makes-one-attempt", func(t *testing.T) {
+		t.Parallel()
 		got, _ := runHTTPProbe(t, `{"attempts":0,"outcomes":[{"kind":"http","code":504}]}`)
 		if len(got.Calls) != 1 {
 			t.Errorf("made %d attempts with a 0 budget, want exactly 1", len(got.Calls))

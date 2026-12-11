@@ -75,8 +75,9 @@ func (e *KVTransferStartedEvent) Priority() int    { return 5 }
 // Execute reserves KV blocks on the decode instance in a
 // WaitingForRemoteKVs sub-request, then schedules
 // KVTransferCompletedEvent via scheduleTransferCompletion. If the decode
-// pod has become non-routable or lacks capacity for the reservation, the
-// request is dropped immediately and a degenerate completion event is
+// pod has terminated (a draining one takes the handoff, pd_drain.go), the
+// prefill pod that holds the KV has terminated, or the decode pod can never
+// hold the prompt, the request is dropped immediately and a degenerate completion event is
 // scheduled at the same tick so INV-PD-3 (initiated == completed) still
 // holds and in-flight accounting stays correct. This mirrors vLLM v1
 // scheduler behavior where decode-side block allocation happens as the
@@ -104,16 +105,25 @@ func (e *KVTransferStartedEvent) Execute(cs *ClusterSimulator) {
 
 	// Split diagnostics for the two failure modes: a nil instance is a
 	// programming error (the gateway chose an ID not in cs.instances);
-	// a non-routable instance is a legitimate drain/terminate event during
-	// the transfer window.
+	// a terminated instance (an IMMEDIATE drain, or one that vanished) is a
+	// legitimate event during the transfer window.
 	if decodeInst == nil {
 		logrus.Errorf("[cluster] decode instance %q for %s not found in cs.instances — routing invariant violated; dropping request",
 			decodeInstID, e.parentReq.ID)
 		e.dropAtStart(cs, NIXLDecodeNeverReceived)
 		return
 	}
-	if !decodeInst.IsRoutable() {
-		logrus.Warnf("[cluster] decode instance %s for %s is no longer routable at transfer start — request dropped",
+	if cs.prefillGone(e.parentReq) {
+		// The prefill pod that holds the KV terminated (an IMMEDIATE drain): there is nothing to
+		// pull, and nothing of its KV left to hold.
+		logrus.Warnf("[cluster] prefill instance %s holding %s's KV terminated before transfer start — request dropped",
+			e.parentReq.PrefillInstanceID, e.parentReq.ID)
+		cs.releasePrefillHold(e.parentReq)
+		e.dropAtStart(cs, NIXLDecodeNeverReceived)
+		return
+	}
+	if !cs.takesHandoff(decodeInst) {
+		logrus.Warnf("[cluster] decode instance %s for %s has terminated by transfer start — request dropped",
 			decodeInstID, e.parentReq.ID)
 		// The decode engine never received the request (NIXLReleaseOnDrop decides what that
 		// means for the prefill side's held blocks).
@@ -202,12 +212,20 @@ func (cs *ClusterSimulator) startPull(req *sim.Request, _, blocks int64, demand 
 	}
 	delete(cs.remotePulls, req.ID)
 	parent.DecodeWaiting = nil
-	if inst := cs.instanceByID(parent.DecodeInstanceID); inst != nil && !inst.IsRoutable() {
-		// A decode instance that went unroutable (drained) while the handoff waited drops its
+	if inst := cs.instanceByID(parent.DecodeInstanceID); inst != nil && cs.prefillGone(parent) {
+		// The prefill pod that holds the KV terminated while the handoff waited: the pull has
+		// nothing to read. The pull the engine just admitted is failed, freeing what it reserved.
+		inst.ReleaseReservedKV(req, now)
+		cs.releasePrefillHold(parent)
+		(&KVTransferStartedEvent{time: now, parentReq: parent}).dropAtStart(cs, NIXLDecodeNeverReceived)
+		return
+	}
+	if inst := cs.instanceByID(parent.DecodeInstanceID); inst != nil && !cs.takesHandoff(inst) {
+		// A decode instance that went away (terminated) while the handoff waited drops its
 		// waiters rather than starting their pulls: its engine had the request, so the prefill
 		// side frees when the lease, renewed until now, runs out (NIXLDecodeVanished), as the
 		// compatibility host loop's serveDecodeKVWaiters dropped them. The pull the engine just
-		// admitted is failed, freeing what it reserved.
+		// admitted is failed, freeing what it reserved. A draining one starts the pull (pd_drain.go).
 		inst.ReleaseReservedKV(req, now)
 		(&KVTransferStartedEvent{time: now, parentReq: parent}).dropAtStart(cs, NIXLDecodeVanished)
 		return
@@ -221,7 +239,7 @@ func (cs *ClusterSimulator) startPull(req *sim.Request, _, blocks int64, demand 
 }
 
 // dropAtStart records a drop-at-transfer-start outcome: decode pod
-// unroutable or reservation failed. The parent's TransferStartTime and
+// terminated, prefill pod that holds the KV terminated, or reservation failed. The parent's TransferStartTime and
 // CompletionTime are stamped at this tick (no TransferCompleteTime is
 // set, so post-sim detection can distinguish a start-drop from a
 // late-drop). Increments cs.droppedAtDecodeKV for INV-1 accounting
@@ -384,10 +402,10 @@ func (e *KVTransferCompletedEvent) Timestamp() int64 { return e.time }
 func (e *KVTransferCompletedEvent) Priority() int    { return 6 }
 
 // Execute promotes the pre-reserved decode sub-request to StateQueued and
-// injects it into the decode instance. If the decode instance has
-// transitioned to a non-routable state during the transfer window, the
-// reserved KV blocks are released and the request is dropped (counted as
-// droppedAtDecodeKV). KV was reserved at KVTransferStartedEvent.
+// injects it into the decode instance. If the decode instance terminated
+// during the transfer window (a draining one takes the handoff, pd_drain.go),
+// or the prefill instance it was reading from did, the reserved KV blocks
+// are released and the request is dropped (counted as droppedAtDecodeKV). KV was reserved at KVTransferStartedEvent.
 //
 // Degenerate path (issue #1343): when the parent's DecodeSubReq is nil,
 // this event was scheduled by KVTransferStartedEvent.dropAtStart as a
@@ -417,8 +435,8 @@ func (e *KVTransferCompletedEvent) Execute(cs *ClusterSimulator) {
 	decodeInst := cs.instanceByID(InstanceID(decodeInstID))
 
 	// Split diagnostics: nil instance = programming error (routing returned
-	// an ID not in cs.instances); non-routable = legitimate drain/terminate
-	// during the transfer window. Both paths release KV (when the instance
+	// an ID not in cs.instances); terminated = legitimate IMMEDIATE drain or
+	// vanished pod during the transfer window. Both paths release KV (when the instance
 	// exists) and drop.
 	if decodeInst == nil {
 		logrus.Errorf("[cluster] decode instance %q for %s not found in cs.instances at transfer complete — routing invariant violated; KV cannot be released",
@@ -432,11 +450,14 @@ func (e *KVTransferCompletedEvent) Execute(cs *ClusterSimulator) {
 		cs.releasePrefillOnDrop(e.parentReq, NIXLDecodeVanished, e.time)
 		return
 	}
-	if !decodeInst.IsRoutable() {
-		// The decode pod became non-routable mid-transfer (e.g., drained or
-		// terminated). Release reserved blocks and drop.
-		logrus.Warnf("[cluster] decode instance %s for %s is no longer routable at transfer complete — releasing reserved KV and dropping",
-			decodeInstID, e.parentReq.ID)
+	if gone := cs.prefillGone(e.parentReq); gone || !cs.takesHandoff(decodeInst) {
+		// The decode pod went away mid-transfer (terminated; a draining one takes the handoff,
+		// pd_drain.go), or the prefill pod it was reading from did. Release reserved blocks and drop.
+		logrus.Warnf("[cluster] decode instance %s for %s cannot complete its transfer (prefill gone: %v) — releasing reserved KV and dropping",
+			decodeInstID, e.parentReq.ID, gone)
+		if gone {
+			cs.releasePrefillHold(e.parentReq)
+		}
 		decodeInst.ReleaseReservedKV(decodeSubReq, e.time)
 		cs.droppedAtDecodeKV++
 		cs.endRequest(e.parentReq.OriginalRequest, sim.FateDropped, sim.DropDecodeKV, e.time)
@@ -467,7 +488,7 @@ func (e *KVTransferCompletedEvent) Execute(cs *ClusterSimulator) {
 
 	// Record KV transfer after successful promotion (BC-PD-17).
 	// Placement here ensures no KVTransferRecord is written for a request
-	// whose decode pod became non-routable during the transfer window.
+	// whose decode pod (or prefill pod) terminated during the transfer window.
 	if cs.trace != nil {
 		// INV-PD-4: transfer_start ≤ transfer_complete by timestamp sequencing.
 		// Defensive clamp: warn and record 0 if violated.

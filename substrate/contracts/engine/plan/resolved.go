@@ -255,6 +255,12 @@ type CollectivePlan struct {
 	// MoERoutedAll2All is true when the dispatch moves each token's top-k-selected bytes point to
 	// point, rather than gathering every rank's tokens. It is false whenever MoEDispatches is.
 	MoERoutedAll2All bool
+	// MoEDispatchInKernel is true when the MoE kernel moves the dispatch and combine itself, over
+	// memory every rank of the group maps (a symmetric buffer), so no collective is launched for
+	// them. The cost model prices the same bytes at the group's link rates with no collective's
+	// launch floor, and credits no overlap with the expert GEMMs. It is read only where the
+	// dispatch is the dense one (MoEDispatches, not MoERoutedAll2All).
+	MoEDispatchInKernel bool
 	// Runs states, for each collective node of the pool's model graph, whether the engine
 	// runs it under this layout. Which collectives an engine's layers launch -- an all-reduce
 	// where the layout is tensor-parallel, an all-gather and reduce-scatter where its
@@ -458,6 +464,16 @@ func (p PoolPlan) ValidateResolved() error {
 		for j := range i {
 			if p.TokenShardedRoles[j] == r {
 				bad = append(bad, fmt.Sprintf("TokenShardedRoles[%d] names role %q, which TokenShardedRoles[%d] already does", i, r, j))
+			}
+		}
+	}
+	for i, r := range p.FusedGEMMRoles {
+		if r == "" {
+			bad = append(bad, fmt.Sprintf("FusedGEMMRoles[%d] names no role", i))
+		}
+		for j := range i {
+			if p.FusedGEMMRoles[j] == r {
+				bad = append(bad, fmt.Sprintf("FusedGEMMRoles[%d] names role %q, which FusedGEMMRoles[%d] already does", i, r, j))
 			}
 		}
 	}

@@ -442,14 +442,22 @@ func TestTheLoweringResolvesEverySettingTheKernelPrices(t *testing.T) {
 				}
 			}},
 		{"expert load balancing places its redundant experts", moe,
-			vllmsettings.Settings{EPLB: &vllmsettings.EPLB{Enabled: true, NumRedundantExperts: 16}},
+			vllmsettings.Settings{EPLB: &vllmsettings.EPLB{Enabled: true, NumRedundantExperts: new(16)}},
 			func(t *testing.T, l *plan.Lowered) {
 				if l.Plan.MoE.RedundantExperts != 16 {
 					t.Errorf("MoE.RedundantExperts %d, want 16", l.Plan.MoE.RedundantExperts)
 				}
 			}},
+		{"an unstated redundant count is the smallest that divides: 128 experts over 6 take 4",
+			where{"qwen3-30b-a3b", "h200", "tp: 1, pp: 1, dp: 6, enable_expert_parallel: true"},
+			vllmsettings.Settings{EPLB: &vllmsettings.EPLB{Enabled: true}},
+			func(t *testing.T, l *plan.Lowered) {
+				if l.Plan.MoE.RedundantExperts != 4 {
+					t.Errorf("MoE.RedundantExperts %d, want 4", l.Plan.MoE.RedundantExperts)
+				}
+			}},
 		{"disabled load balancing places none", moe,
-			vllmsettings.Settings{EPLB: &vllmsettings.EPLB{Enabled: false, NumRedundantExperts: 16}},
+			vllmsettings.Settings{EPLB: &vllmsettings.EPLB{Enabled: false, NumRedundantExperts: new(16)}},
 			func(t *testing.T, l *plan.Lowered) {
 				if l.Plan.MoE.RedundantExperts != 0 {
 					t.Errorf("MoE.RedundantExperts %d, want 0", l.Plan.MoE.RedundantExperts)

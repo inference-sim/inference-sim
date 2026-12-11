@@ -20,6 +20,9 @@ var notInVLLM = map[string]string{
 	// vLLM's CLI has no such flag; open vLLM PR 72024 adds it.
 	"draft_kv_pool": "--draft-kv-pool is not a vLLM 3b3ffc97 flag (open vLLM PR 72024 gives the DFlash/DSpark " +
 		"drafter's KV its own block pool); on the pin the drafter's layers share the target's KV groups",
+	// Nor this one, which tunes the pool --draft-kv-pool adds (vllm/config/cache.py:427@6cec31a2).
+	"draft_kv_pool_cache_fraction": "--draft-kv-pool-cache-fraction is not a vLLM 3b3ffc97 flag (open vLLM PR 72024 " +
+		"adds it with --draft-kv-pool; name vllm_build: pr-72024 to run that build)",
 	// AttentionConfig is a @config dataclass with extra="forbid" (vllm/config/attention.py:36-37,
 	// vllm/config/utils.py:72@3b3ffc97), built as AttentionConfig(**dict) (engine/arg_utils.py:889-890),
 	// so vLLM refuses these keys at start-up.
@@ -33,14 +36,27 @@ var notInVLLM = map[string]string{
 		"dedicated Ergo image",
 }
 
-// refuseNotInVLLM refuses a block that states a setting of notInVLLM, naming it and the tracking issue.
+// refuseNotInVLLM refuses a block that states a setting of notInVLLM, naming it and the tracking issue,
+// unless the block's vllm_build takes that setting (Build.Keys).
 func refuseNotInVLLM(n *yaml.Node) error {
 	n = resolveAliases(n, 0)
 	if n == nil || n.Kind != yaml.MappingNode {
 		return nil
 	}
+	build := ""
+	for i := 0; i+1 < len(n.Content); i += 2 {
+		if n.Content[i].Value == "vllm_build" {
+			build = n.Content[i+1].Value
+		}
+	}
+	if err := checkBuild(build); err != nil {
+		return err
+	}
 	for i := 0; i+1 < len(n.Content); i += 2 {
 		k, v := n.Content[i], n.Content[i+1]
+		if takesKey(build, k.Value) {
+			continue
+		}
 		if why, ok := notInVLLM[k.Value]; ok {
 			return fmt.Errorf("line %d: %s (%s)", k.Line, why, NotInVLLMIssue)
 		}

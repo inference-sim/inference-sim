@@ -824,6 +824,10 @@ func (k *Kernel) denseDispatch(key collKey) bool {
 // tensor is the whole group's tokens -- the DP funnel the expert GEMM already charges
 // (stepShape.funnel) -- not one rank's. Each phase is priced as the NCCL collective it is, on
 // the tensor's full size as the TP all-gather is.
+//
+// Where the MoE kernel moves the dispatch and combine itself (Plan.Collectives.MoEDispatchInKernel),
+// no collective is launched, so neither phase pays a collective's launch floor: the same bytes are
+// priced at the group's measured rates alone, in series with the expert GEMMs.
 func (k *Kernel) agrsDispatchSeconds(bytes, funnel float64) float64 {
 	ag := collKey{Op: model.OpAllGather, Group: price.GroupExpert}
 	rs := collKey{Op: model.OpReduceScatter, Group: price.GroupExpert}
@@ -831,7 +835,20 @@ func (k *Kernel) agrsDispatchSeconds(bytes, funnel float64) float64 {
 	if k.crossesNodes(ag) {
 		full *= k.spanFor(ag)
 	}
+	if k.layout.MoEDispatchInKernel {
+		return k.inKernelSeconds(ag, full) + k.inKernelSeconds(rs, full)
+	}
 	return k.collectiveSeconds(ag, full) + k.collectiveSeconds(rs, full)
+}
+
+// inKernelSeconds prices bytes a kernel moves itself over a collective's group: the collective's
+// measured rates with no launch floor, as no collective is launched.
+func (k *Kernel) inKernelSeconds(key collKey, bytes float64) float64 {
+	peak, ok := k.collectiveRates[key]
+	if !ok || peak <= 0 {
+		return math.Inf(1) // unreachable for a kernel New returned, as in collectiveSeconds
+	}
+	return price.CollectiveTime(bytes, k.collectiveTransitions[key], peak, 0)
 }
 
 // routedAll2All reports whether the resolved MoE backend moves top-k-selected bytes point

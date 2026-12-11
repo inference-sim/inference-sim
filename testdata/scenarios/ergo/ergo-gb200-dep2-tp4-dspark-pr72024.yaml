@@ -1,0 +1,74 @@
+# Opt-in variant of ergo-gb200-dep2-tp4-dspark.yaml: the recipe's --draft-kv-pool
+# (recipes/models/Amazon-FMR/Ergo.yaml:52-57@3b3ffc97, features.spec_decoding), on the named build
+# pr-72024 = vLLM 3b3ffc97 + `vllm-project/vllm#72024` at 6cec31a283237fa7de954aa80f7b370e25aa4c15.
+# Everything else is the pin scenario's; moe_backend stays unstated (the pin refuses MegaMoE for MXFP4,
+# and this build does not change that).
+kind: Scenario
+name: ergo-gb200-dep2-tp4-dspark-pr72024
+engine: {kind: vllm}
+model: ergo
+# The workload states the acceptance selectors: thinking on (the recipe serves Ergo with
+# --reasoning-parser ergo, reasoning on by default, recipes/models/Amazon-FMR/Ergo.yaml) and the
+# coding category of the InferenceX ergo-mxfp8 DSpark curve (4c3062be). `blis run` reads only
+# category and thinking from this binding, as testdata/scenarios/muse-spark does.
+workload:
+  replay:
+    scenario: inferencex-agentx-mvp
+    harness_version: 0.12.0
+    corpus:
+      loader: semianalysis_cc_traces_weka_062126_256k
+      format: weka-trace-v7
+      encoding: jsonl
+      source:
+        huggingface: semianalysisai/cc-traces-weka-062126-256k
+        revision: 8fecd2fc56694469f758f0afbbb6335ad3043740
+        file: traces.jsonl
+        split: train
+      sha256: e39cd2ff3eba21d4a3664be51da743ac3d2149a1933898cafc7bfeac8147eeef
+    concurrency: 16
+    category: coding
+    thinking: "on"
+coefficients: [cost-model-primitives, cost-model-collectives, cost-model-host-overheads, cost-model-attention, cost-model-recurrent, cost-model-memory, cost-model-fabric]
+cluster:
+  hardware: gb200-nvl72
+  fabric: ib-400g
+  nodes: 2
+---
+kind: Deployment
+name: ergo-gb200-dep2-tp4-dspark-pr72024
+pools:
+  - role: colocated
+    nodes: 2
+    parallel: {tp: 4, pp: 1, dp: 2, enable_expert_parallel: true, data_parallel_load_balancing: external}
+    engine:
+      vllm_build: pr-72024
+      draft_kv_pool: true
+      kv_cache_dtype: fp8
+      kv_cache_dtype_skip_layers: [sliding_window]
+      enable_batch_sharded_sampling: true
+      block_size: 64
+      max_num_seqs: 64
+      max_num_batched_tokens: 8192
+      max_model_len: 1048576
+      enable_prefix_caching: true
+      async_scheduling: true
+      attention_backend: FLASHINFER
+      attention_config: {use_trtllm_attention: true, disable_flashinfer_q_quantization: true}
+      override_generation_config: {max_new_tokens: 131072}
+      enable_auto_tool_choice: true
+      tool_call_parser: ergo
+      tool_strict_level: function
+      reasoning_parser: ergo
+      env:
+        VLLM_USE_RUST_FRONTEND: "1"
+        PYTORCH_CUDA_ALLOC_CONF: "expandable_segments:True"
+        VLLM_ENGINE_READY_TIMEOUT_S: "1800"
+        VLLM_ENABLE_GEMM_RS: "1"
+        NCCL_CUMEM_ENABLE: "1"
+        NCCL_MNNVL_ENABLE: "1"
+        NCCL_NVLS_ENABLE: "0"
+      speculative_config: {method: dspark, model: ergo-dspark, num_speculative_tokens: 8, draft_sample_method: probabilistic, rejection_sample_method: block, attention_backend: FLASH_ATTN}
+router:
+  epp_flags: [--pool-name=blis-pool, --pool-namespace=default, --allow-experimental-plugins]
+  endpoint_picker_config: router/sticky-least-loaded-epp.yaml
+  manifests: [router/inferencepool.yaml]

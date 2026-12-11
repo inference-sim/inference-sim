@@ -57,6 +57,10 @@ type DPGroup struct {
 	// servesRender is whether the server answers the router's render calls (ServesRender).
 	servesRender bool
 	rankOf       map[string]int
+	// servedBy is the rank of each routed request whose KV a peer will fetch from the rank's p2p tier
+	// (a kv_transfer_params remote_decoder), kept past its finish until the simulator asks
+	// PeerAddrOf, as its rankOf entry is not.
+	servedBy map[string]int
 	// abortedOn are the requests Finish aborted, or that finished, while an iteration in flight
 	// scheduled them, by rank: their rankOf entries go once no iteration in flight does.
 	abortedOn map[string]int
@@ -121,7 +125,7 @@ func newDPGroup(st settings, pricer Pricer) (*DPGroup, error) {
 		return nil, fmt.Errorf("vllm: a pricer is required: the latency kernel's, or fixed durations")
 	}
 	n := st.dp.ranks
-	g := &DPGroup{settings: st, rankPreempted: make([]int, n), dp: &core.DP{LB: core.NewLoadBalancers(n, st.dp.clients)}, pricer: pricer, servesRender: st.servesRender, rankOf: map[string]int{}, abortedOn: map[string]int{},
+	g := &DPGroup{settings: st, rankPreempted: make([]int, n), dp: &core.DP{LB: core.NewLoadBalancers(n, st.dp.clients)}, pricer: pricer, servesRender: st.servesRender, rankOf: map[string]int{}, servedBy: map[string]int{}, abortedOn: map[string]int{},
 		queueSize: max(st.queueSize, 1), statsIntervalUs: max(st.dp.statsIntervalUs, 1), epoch: -1}
 	if st.dp.balancing != dpInternal {
 		g.dp.Fronts = core.NewFronts(n, st.dp.local, st.dp.clients)
@@ -166,6 +170,9 @@ func newDPGroup(st settings, pricer Pricer) (*DPGroup, error) {
 		g.dp.Waves = append(g.dp.Waves, &core.Wave{PrefillScheduleInterval: st.dp.prefillInterval,
 			SyncInterval: st.dp.syncInterval})
 	}
+	if err := g.offsetPeerPorts(); err != nil {
+		return nil, err
+	}
 	return g, nil
 }
 
@@ -181,7 +188,7 @@ func (g *DPGroup) publish(now engine.Time) {
 	counts := make([][3]float64, len(g.ranks))
 	for i, r := range g.ranks {
 		nr, nw := r.e.s.Counts()
-		counts[i] = [3]float64{float64(nw), float64(nr), r.e.s.KV.Pool.Usage()}
+		counts[i] = [3]float64{float64(nw), float64(nr), r.e.s.KV.Usage()}
 	}
 	if len(g.dp.Fronts) > 0 {
 		g.dp.PublishFronts(counts)
@@ -254,6 +261,11 @@ func (g *DPGroup) add(r engine.Request, now engine.Time, route func() (int, erro
 		return err
 	}
 	g.rankOf[r.ID] = rank
+	if params, _ := g.ranks[rank].e.off.requestParams(r); params["remote_decoder"] != nil && g.PeerAddr() != "" {
+		// A P/D prefill leg over the p2p tier: its rank's tier keeps the KV for the decoder's fetch,
+		// which the simulator sends to the rank's address (PeerAddrOf).
+		g.servedBy[r.ID] = rank
+	}
 	return nil
 }
 
@@ -270,6 +282,34 @@ func (g *DPGroup) add(r engine.Request, now engine.Time, route func() (int, erro
 // running, or when no rank has work. An iteration that runs no tokens on any rank is not in
 // flight: its dummy batches are priced, and the group steps again when they end.
 func (g *DPGroup) Schedule(now engine.Time) (engine.Batch, error) {
+	// Each rank's offload tiers take the call's instant, and each rank's p2p tier runs a round of
+	// its poll thread when its interval has passed, as Engine.Schedule does for an engine's one tier
+	// (offloadtiers_p2p.go). vLLM gives every DP replica a p2p tier of its own
+	// (vllm/v1/kv_offload/tiering/p2p/manager.py:285-287@3b3ffc97). Without the rounds no rank's tier
+	// ran its sessions: a peer's connect, lookup or fetch was never answered (inference-sim#2926).
+	for _, r := range g.ranks {
+		r.e.off.tick(now)
+		if p := r.e.off.peer(); p != nil {
+			p.advance(now)
+			defer p.arm()
+			p.round()
+		}
+	}
+	b, err := g.schedule(now)
+	if err == nil {
+		// A WRITE a rank's round started is reported by the first schedule after it, whatever that
+		// schedule ran, as Engine.Schedule reports its tier's.
+		for _, r := range g.ranks {
+			if r.e.off.peer() != nil {
+				b.TransfersStarted = append(b.TransfersStarted, r.e.off.peerTransfers()...)
+			}
+		}
+	}
+	return b, err
+}
+
+// schedule is Schedule's lockstep iteration, after the ranks' tier rounds.
+func (g *DPGroup) schedule(now engine.Time) (engine.Batch, error) {
 	if len(g.inflight) >= g.InFlightLimit() {
 		return engine.Batch{}, engine.ErrNoCapacity
 	}
@@ -376,17 +416,28 @@ func (g *DPGroup) stepping() bool {
 	return false
 }
 
-// polls reports whether the group, with no new input, would step again: a rank has unfinished requests, batches
-// queued, or a transfer outcome its next step reports, or a wave is running. A rank whose finished requests
-// the connector still holds has requests to schedule (has_requests) but nothing that changes until the host ends
-// the hold, so it does not keep the group polling (Engine.polls); the host's TransferDone steps it.
+// polls reports whether the group, with no new input, would step again: a rank has unfinished requests, a
+// batch queued that runs tokens, or a transfer outcome its next step reports, or a wave is running. A rank whose
+// finished requests the connector still holds has requests to schedule (has_requests) but nothing that changes
+// until the host ends the hold, so it does not keep the group polling (Engine.polls); the host's TransferDone
+// steps it. Nor does a rank whose queue holds only schedules that ran nothing, as Engine's idle wake does not
+// (Engine.scheduleQueued): a p2p tier reports pending work for as long as it runs (has_pending_work,
+// offloadtiers_p2p.go), so its rank keeps scheduling empty batches under async scheduling, one of which is
+// always queued, and the group would poll for ever (inference-sim#2926).
 func (g *DPGroup) polls() bool {
 	for i, r := range g.ranks {
-		if r.e.core.InFlight() > 0 || r.e.polls() || g.dp.Waves[i].Running {
+		if queuedTokens(r.e) || r.e.polls() || g.dp.Waves[i].Running {
 			return true
 		}
 	}
 	return false
+}
+
+// queuedTokens reports whether the rank's oldest queued batch runs tokens; a queue of schedules that ran
+// nothing holds no forward pass to wait for.
+func queuedTokens(e *Engine) bool {
+	oldest, ok := e.core.Oldest()
+	return ok && core.Executed(oldest)
 }
 
 // StepTime prices the iteration: the slowest rank's forward pass (engine.SlowestRank). A DPPricer prices
@@ -431,6 +482,14 @@ func (g *DPGroup) Complete(id engine.BatchID, outcome engine.Outcome, end engine
 	}
 	it := g.inflight[0]
 	g.inflight = g.inflight[1:]
+	// Each rank's tiers take the step's end as Engine.Complete's do, its p2p tier included.
+	for _, r := range g.ranks {
+		r.e.off.tick(end)
+		if p := r.e.off.peer(); p != nil {
+			p.advance(end)
+			defer p.arm()
+		}
+	}
 	res := engine.Result{Emitted: map[string]int{}}
 	// Capture each rank's events as the rank that produced them, so the leader can route them to
 	// that rank's endpoint under external balancing. Removed and Cleared events name no request,
@@ -544,6 +603,24 @@ func (g *DPGroup) Finish(id string, why engine.FinishReason, now engine.Time) er
 // NextWake implements engine.Engine: with no batch in flight, a group with work steps again when
 // its dummy batches end, as run_busy_loop steps again after them.
 func (g *DPGroup) NextWake(now engine.Time) (engine.Time, bool) {
+	at, ok := g.stepWake(now)
+	// Each rank's p2p tier's next poll round, while it has work and the batch queue has room for the
+	// schedule the wake steps, as Engine.NextWake asks for its tier's.
+	if len(g.inflight) < g.InFlightLimit() {
+		for _, r := range g.ranks {
+			if p := r.e.off.peer(); p != nil {
+				if w, has := p.wake(now); has && (!ok || w < at) {
+					at, ok = w, true
+				}
+			}
+		}
+	}
+	return at, ok
+}
+
+// stepWake is when the group steps again for its own work: when its dummy batches end, or a poll
+// later, while no batch is in flight and a rank has work.
+func (g *DPGroup) stepWake(now engine.Time) (engine.Time, bool) {
 	if len(g.inflight) > 0 || g.open != nil || !g.polls() {
 		return 0, false
 	}
@@ -719,7 +796,8 @@ func (g *DPGroup) SetPlacement(p placement.Placement) error {
 	pl := p
 	pl.NodeRacks = append([]int(nil), p.NodeRacks...)
 	g.pool = &pl
-	return nil
+	// The ranks moved: each rank's p2p tier learns where the others now sit.
+	return g.placeRanks()
 }
 
 var _ placement.Placeable = (*DPGroup)(nil)

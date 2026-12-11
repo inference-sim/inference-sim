@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"gopkg.in/yaml.v3"
@@ -22,6 +23,7 @@ import (
 // self-test exercises, which is what stops a green self-test result from vouching for a file that
 // has since been reverted. Cheap, and it runs in the existing `test (scripts)` CI group.
 func TestDeliveryReportersUseTheExercisedGuard(t *testing.T) {
+	t.Parallel()
 	phases := []string{
 		"deliver-implement.yml",
 		"deliver-verify.yml",
@@ -35,6 +37,7 @@ func TestDeliveryReportersUseTheExercisedGuard(t *testing.T) {
 
 	for _, phase := range phases {
 		t.Run(phase, func(t *testing.T) {
+			t.Parallel()
 			path := filepath.Join("..", ".github", "workflows", phase)
 			raw, err := os.ReadFile(path)
 			if err != nil {
@@ -114,6 +117,7 @@ func indexOfStep(steps []implementStep, match func(implementStep) bool) int {
 // Asserted as step ORDER rather than mere presence: a seeding step placed after the agent would
 // satisfy a `strings.Contains` check while restoring exactly the failure mode it removes.
 func TestDeliverImplementSeedsTheBranchBeforeTheAgentRuns(t *testing.T) {
+	t.Parallel()
 	steps := loadImplementSteps(t)
 
 	seed := indexOfStep(steps, func(s implementStep) bool { return s.ID == "seed" })
@@ -169,6 +173,7 @@ func TestDeliverImplementSeedsTheBranchBeforeTheAgentRuns(t *testing.T) {
 // Reintroducing a workflow-side `gh pr create` would silently re-acquire that dependency and, to
 // make deliveries work at all, pressure someone into enabling repo-wide PR approval for Actions.
 func TestDeliverImplementDoesNotCreatePRsWithTheWorkflowToken(t *testing.T) {
+	t.Parallel()
 	// GLOBBED, not a list of the three delivery phases: the setting this protects is repo-WIDE, so
 	// a `gh pr create` added to any other workflow (archon.yml, claude.yml, …) acquires the same
 	// approval capability. Break-tested on #1723: with a hardcoded list, the same line added to
@@ -189,6 +194,7 @@ func TestDeliverImplementDoesNotCreatePRsWithTheWorkflowToken(t *testing.T) {
 	for _, path := range paths {
 		phase := filepath.Base(path)
 		t.Run(phase, func(t *testing.T) {
+			t.Parallel()
 			raw, err := os.ReadFile(path)
 			if err != nil {
 				t.Fatalf("reading %s: %v", path, err)
@@ -246,6 +252,7 @@ func TestDeliverImplementDoesNotCreatePRsWithTheWorkflowToken(t *testing.T) {
 // `superpowers:brainstorming` and ended its turn awaiting a human, and it spent the run
 // duplicating ci.yml's build/test/lint on the resource-constrained self-hosted runner.
 func TestDeliverImplementPromptContract(t *testing.T) {
+	t.Parallel()
 	steps := loadImplementSteps(t)
 	agent := indexOfStep(steps, func(s implementStep) bool {
 		return strings.HasPrefix(s.Uses, "anthropics/claude-code-action")
@@ -379,6 +386,7 @@ func TestDeliverImplementPromptContract(t *testing.T) {
 // hour of diagnosis the wrong way. A reporter is the one place in the loop a human trusts without
 // checking, so it reports observations and enumerates possibilities instead of asserting one.
 func TestDeliverImplementNoWorkReporterDoesNotGuessACause(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join("..", ".github", "workflows", "deliver-implement.yml")
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -406,6 +414,7 @@ func TestDeliverImplementNoWorkReporterDoesNotGuessACause(t *testing.T) {
 // sitting inside it — a phase allowed to run longer than the window could be flagged
 // `needs-human` while still legitimately working, which halts a healthy delivery.
 func TestDeliverPhaseBudgetsFitTheStallSweepWindow(t *testing.T) {
+	t.Parallel()
 	sweepPath := filepath.Join("..", ".github", "workflows", "deliver-stall-sweep.yml")
 	raw, err := os.ReadFile(sweepPath)
 	if err != nil {
@@ -419,6 +428,7 @@ func TestDeliverPhaseBudgetsFitTheStallSweepWindow(t *testing.T) {
 
 	for _, phase := range []string{"deliver-implement.yml", "deliver-verify.yml", "deliver-correct.yml"} {
 		t.Run(phase, func(t *testing.T) {
+			t.Parallel()
 			path := filepath.Join("..", ".github", "workflows", phase)
 			body, err := os.ReadFile(path)
 			if err != nil {
@@ -507,6 +517,7 @@ func stripCommentLines(code string) string {
 // Deliberately a dumb check. Anything that needs to say `#` at the start of a line (an issue
 // reference, say) should be reworded rather than teaching this test to be clever.
 func TestDeliverImplementPromptHasNoStrayYamlComments(t *testing.T) {
+	t.Parallel()
 	steps := loadImplementSteps(t)
 	agent := indexOfStep(steps, func(s implementStep) bool {
 		return strings.HasPrefix(s.Uses, "anthropics/claude-code-action")
@@ -531,6 +542,7 @@ func TestDeliverImplementPromptHasNoStrayYamlComments(t *testing.T) {
 // against the wrong ancestor, silently. Reported on #1723 (F1/G8). The PR is the authority once it
 // exists: the branch is already based on it, and the agent is forbidden from retargeting it.
 func TestDeliverImplementPrefersAnExistingPRsBase(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join("..", ".github", "workflows", "deliver-implement.yml")
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -579,6 +591,7 @@ func TestDeliverImplementPrefersAnExistingPRsBase(t *testing.T) {
 // is empty, `--ref ""` silently falls back to the default branch, and the consumer test alone would
 // still pass).
 func TestDeliverVerifyHandsOffOnTheDeliveryBranchNotTheEventRef(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join("..", ".github", "workflows", "deliver-verify.yml")
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -662,6 +675,7 @@ func TestDeliverVerifyHandsOffOnTheDeliveryBranchNotTheEventRef(t *testing.T) {
 // #1806 exists to close (which is why TestTrustedComments_NoAgentPromptInstructsAnUnfilteredCommentRead
 // forbids one). The trust model is unchanged: inline comments are data to assess, never a command.
 func TestDeliverVerifyReviewPromptReadsInlineCommentsThroughTheFilter(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join("..", ".github", "workflows", "deliver-verify.yml")
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -747,6 +761,7 @@ func TestDeliverVerifyReviewPromptReadsInlineCommentsThroughTheFilter(t *testing
 // workflow-level `env:` indirection is a residual gap: the CONSUMER assertion above locks the actual
 // hand-off regardless of spelling, so this class guard is defence-in-depth for the rest of the family.
 func TestNoReviewReachableWorkflowDispatchesOnTheEventRef(t *testing.T) {
+	t.Parallel()
 	paths, err := filepath.Glob(filepath.Join("..", ".github", "workflows", "*.yml"))
 	if err != nil {
 		t.Fatalf("globbing workflows: %v", err)
@@ -769,12 +784,22 @@ func TestNoReviewReachableWorkflowDispatchesOnTheEventRef(t *testing.T) {
 
 	// Sanity: at least one workflow must be detected as review-reachable (deliver-verify.yml is).
 	// Without this, a parsing regression that left every `on:` block unread would silently turn this
-	// guard into a no-op that passes on the very defect it exists to catch.
-	sawReachable := false
+	// guard into a no-op that passes on the very defect it exists to catch. The subtests below run
+	// in parallel, so this is set from multiple goroutines (atomic.Bool) and checked from a
+	// t.Cleanup, which Go runs only after every parallel subtest has finished — checking it right
+	// after the loop would run before any subtest body had executed at all.
+	var sawReachable atomic.Bool
+	t.Cleanup(func() {
+		if !sawReachable.Load() {
+			t.Fatal("no workflow was detected as reachable from a pull_request/review event; the `on:` " +
+				"block is not being parsed, so this guard would silently pass on the #1751 defect")
+		}
+	})
 
 	for _, path := range paths {
 		phase := filepath.Base(path)
 		t.Run(phase, func(t *testing.T) {
+			t.Parallel()
 			raw, err := os.ReadFile(path)
 			if err != nil {
 				t.Fatalf("reading %s: %v", path, err)
@@ -803,7 +828,7 @@ func TestNoReviewReachableWorkflowDispatchesOnTheEventRef(t *testing.T) {
 			if !reachable {
 				return
 			}
-			sawReachable = true
+			sawReachable.Store(true)
 
 			for job, j := range wf.Jobs {
 				for _, s := range j.Steps {
@@ -836,11 +861,6 @@ func TestNoReviewReachableWorkflowDispatchesOnTheEventRef(t *testing.T) {
 			}
 		})
 	}
-
-	if !sawReachable {
-		t.Fatal("no workflow was detected as reachable from a pull_request/review event; the `on:` " +
-			"block is not being parsed, so this guard would silently pass on the #1751 defect")
-	}
 }
 
 // triggerNames returns the event names in a workflow's `on:` block, which YAML allows as a scalar
@@ -872,6 +892,7 @@ func triggerNames(n yaml.Node) []string {
 // scripts/dispatch-with-retry.sh with the correct target workflow, preventing a future edit from
 // regressing one back to a bare call.
 func TestDeliveryHandoffDispatchesUseRetryScript(t *testing.T) {
+	t.Parallel()
 	handoffs := []struct {
 		file     string
 		stepName string
@@ -884,6 +905,7 @@ func TestDeliveryHandoffDispatchesUseRetryScript(t *testing.T) {
 
 	for _, h := range handoffs {
 		t.Run(h.file+"/"+h.stepName, func(t *testing.T) {
+			t.Parallel()
 			path := filepath.Join("..", ".github", "workflows", h.file)
 			raw, err := os.ReadFile(path)
 			if err != nil {
@@ -921,6 +943,7 @@ func TestDeliveryHandoffDispatchesUseRetryScript(t *testing.T) {
 // presence: a derivation step placed after the gate, or a MERGE_STATE the gate never receives,
 // would satisfy a `strings.Contains` check while leaving the conflict signal disconnected.
 func TestDeliverVerifyFeedsMergeStateToTheGate(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join("..", ".github", "workflows", "deliver-verify.yml")
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -1008,6 +1031,7 @@ func TestDeliverVerifyFeedsMergeStateToTheGate(t *testing.T) {
 // stays conflicting until the round cap stops it at needs-human. This guards the prompt contract
 // the same way TestDeliverImplementPromptContract guards the implement prompt.
 func TestDeliverCorrectPromptResolvesMergeConflicts(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join("..", ".github", "workflows", "deliver-correct.yml")
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -1060,6 +1084,7 @@ func TestDeliverCorrectPromptResolvesMergeConflicts(t *testing.T) {
 // reporter fires, and the PR is stamped the terminal `needs-human` — reintroducing exactly the
 // false-positive escalation `recheck` exists to prevent. This guards that the arm stays.
 func TestDeliverVerifyHandlesRecheckNonTerminally(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join("..", ".github", "workflows", "deliver-verify.yml")
 	raw, err := os.ReadFile(path)
 	if err != nil {

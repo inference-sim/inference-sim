@@ -25,6 +25,7 @@ const catalogGateScript = "catalog-load-gate.sh"
 // A floating ref (a branch or tag) would make a past green run unreproducible and let an
 // unrelated catalog commit redden an unrelated PR, which is the opposite of what a gate is for.
 func TestCatalogLoadGate_PinsTheCatalogRevision(t *testing.T) {
+	t.Parallel()
 	body, err := os.ReadFile(catalogGateScript)
 	if err != nil {
 		t.Fatalf("read %s: %v", catalogGateScript, err)
@@ -78,9 +79,11 @@ func defaultShellAssignment(t *testing.T, source, name string) string {
 // The catalog is a throwaway local git repository rather than the network, so the test is
 // offline and its revision is a real SHA the script must check out.
 func TestCatalogLoadGate_PassesOnACleanCatalogAndFailsOnABrokenOne(t *testing.T) {
+	t.Parallel()
 	requireGit(t)
 
 	t.Run("clean catalog passes", func(t *testing.T) {
+		t.Parallel()
 		repo, revision := newCatalogFixtureRepo(t, false)
 		out, err := runCatalogGate(t, repo, revision)
 		if err != nil {
@@ -92,6 +95,7 @@ func TestCatalogLoadGate_PassesOnACleanCatalogAndFailsOnABrokenOne(t *testing.T)
 	})
 
 	t.Run("catalog stating a deployment fact fails", func(t *testing.T) {
+		t.Parallel()
 		repo, revision := newCatalogFixtureRepo(t, true)
 		out, err := runCatalogGate(t, repo, revision)
 		if err == nil {
@@ -108,6 +112,7 @@ func TestCatalogLoadGate_PassesOnACleanCatalogAndFailsOnABrokenOne(t *testing.T)
 // use. Proven by pointing CATALOG_REPO at a path that cannot be cloned: if the script tried, it
 // would fail there instead of loading.
 func TestCatalogLoadGate_UsesAnExistingCheckout(t *testing.T) {
+	t.Parallel()
 	requireGit(t)
 	repo, _ := newCatalogFixtureRepo(t, false)
 

@@ -440,6 +440,21 @@ def test_the_v41_host_entries_re_derive_from_their_vendored_measurements():
         f"{r.stdout}\n{r.stderr}")
 
 
+def test_the_ergo_admission_entry_re_derives_from_its_vendored_measurement():
+    """`fit_ergo_admission.py --check`: Ergo's measured per-token admission on GB200 re-derives
+    from validator/testdata/anchors/ergo_gb200_render_duration.json."""
+    import subprocess
+    import sys
+
+    repo = Path(__file__).resolve().parent.parent
+    r = subprocess.run([sys.executable, str(repo / "scripts" / "fit_ergo_admission.py"),
+                        "--check"], capture_output=True, text=True, cwd=str(repo),
+                       timeout=300)
+    assert r.returncode == 0, (
+        "the Ergo admission entry is not what its vendored measurement gives:\n"
+        f"{r.stdout}\n{r.stderr}")
+
+
 @pytest.mark.parametrize("hw", ["h200", "h100"])
 def test_the_v41_sparse_decode_form_is_physical_and_complete(hw):
     """The two-branch decode form ships all five members or none (the reader is all-or-none),
@@ -736,6 +751,14 @@ def test_hardware_independent_sets_cover_every_catalog_part():
         # the term and the Result says "not modelled" (kernel new.go), not zeroed silently.
         if (name == "host_launch_blocking_per_kernel" and tuple(models) == ("kimi-k3",)
                 and covered == {"h200"}):
+            continue
+        # Ergo's tokenizer-scoped host_admission_per_token is measured on GB200 NVL72 only. Where its scope
+        # ends the lookup takes the part-wide host_admission_per_token, which scopes every part, so a part it
+        # does not scope is priced at the generic rate, not zeroed (kernel
+        # TestErgoAdmissionOnGB200IsItsMeasuredRenderRate, its b200 case).
+        if (name == "host_admission_per_token"
+                and tuple(models) == ("tokenizer:c93b11a3d64e1cd925d2264178fce1741f31bf44d20ee1f2259ea2bdd01f8282",)
+                and covered == {"gb200-nvl72"}):
             continue
         missing = sorted(cat - covered)
         assert not missing, (
@@ -1115,6 +1138,8 @@ FITTED = [(s, n, b) for s, n, b in ENTRIES if b.get("method") in ("measured", "c
 # Lowered by one (1029 to 1028 fitted entries) at vLLM 3b3ffc977c2a: vLLM's admission delay for b200, b300, h100 and
 # h200 is a transfer to the changed host path c8c35a81ddb3, not a calibration on it (inference-sim#2890 review). It
 # stated measures, fit_range and ci95, so the three counts below do not move.
+# Raised by one (1028 to 1029 fitted entries): Ergo's per-token admission on GB200, a measured entry
+# (scripts/fit_ergo_admission.py) that states measures, fit_range and ci95, so the three counts below do not move.
 # Raised by one (1028 to 1029 fitted entries): vLLM's admission delay, a calibrated entry that states measures, fit_range
 # and ci95 (it replaces an assumed 40 ms), so the three counts below do not move.
 # Raised by one (1027 to 1028 fitted entries): host_launch_blocking_per_kernel for Kimi-K3 on h200, a calibrated entry
@@ -1130,7 +1155,7 @@ def test_fitted_entries_without_an_evidence_record_only_go_down(field):
     assert len(missing) <= MAX_FITTED_WITHOUT[field], (
         f"{len(missing)} measured or calibrated entries state no {field}, above the "
         f"{MAX_FITTED_WITHOUT[field]} committed. A new fitted entry records {field}.")
-    assert len(FITTED) == 1028, f"{len(FITTED)} fitted entries; update the ratchets with it"
+    assert len(FITTED) == 1029, f"{len(FITTED)} fitted entries; update the ratchets with it"
 
 
 def fitted_without(field, entries):
