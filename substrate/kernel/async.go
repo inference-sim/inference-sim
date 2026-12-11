@@ -88,6 +88,5 @@ func (k *Kernel) refuseAwaitedSamplingPipelined() error {
 }
 
 // AwaitedSamplingIssue is the open issue about pricing grammar-constrained decoding, whose step
-// boundary plan.SamplingPlan.AwaitsHost states (ISSUE-TBD-1: to be filed; its title and body are
-// drafted for the maintainer).
-const AwaitedSamplingIssue = "ISSUE-TBD-1"
+// boundary plan.SamplingPlan.AwaitsHost states.
+const AwaitedSamplingIssue = "https://github.com/inference-sim/inference-sim/issues/2991"

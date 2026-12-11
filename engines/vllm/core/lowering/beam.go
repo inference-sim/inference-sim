@@ -311,8 +311,8 @@ func beamGrammarSampling(sp plan.SamplingPlan) plan.SamplingPlan {
 }
 
 // beamGrammarIssue is the open issue about pricing vLLM's grammar-constrained decoding in full
-// (ISSUE-TBD-1: to be filed; its title and body are drafted for the maintainer).
-const beamGrammarIssue = "ISSUE-TBD-1"
+// (the host side: xgrammar fill, accept, rollback and compile).
+const beamGrammarIssue = "https://github.com/inference-sim/inference-sim/issues/2991"
 
 // beamGrammarNote is the Result note for a pool the Beam parser constrains: what is priced, and
 // exactly what is not.
