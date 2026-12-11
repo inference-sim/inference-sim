@@ -239,19 +239,23 @@ func (d *EngineDriver) kickGroup(now int64) {
 			break
 		}
 		// The transfers the step's schedules started. A pull starts on the driver that holds its
-		// request, whose handoff it lands. Every other transfer is the group's own (an offload-tier
-		// copy or a peer WRITE), and the leader starts it below as the collapsed driver's kick does
+		// request, whose handoff it lands. So does a peer WRITE of a rank's p2p tier whose request a
+		// rank's driver holds (inference-sim#2926): that driver's abandon path then ends it if the
+		// request ends first (abandonWrites), which the leader's would not. Every other transfer is
+		// the group's own (an offload-tier copy, or a WRITE for a request no rank holds, a peer's
+		// fetch), and the leader starts it below as the collapsed driver's kick does
 		// (inference-sim#2922: a tier copy left unstarted never lands, its rank keeps the request
 		// waiting for it, and the group steps dummy batches forever). The group's copies thus share
 		// the leader's one stream per direction, as the collapsed group's share its driver's
 		// (inference-sim#2924). A pull that no rank holds goes to the leader too, which refuses it as
-		// the collapsed driver does, rather than drop it (R1). A peer WRITE cannot come from a group
-		// today: the leader's engine, vLLM's rank view, states no PeerWriteBytes, so priceWrite
-		// refuses it before peerWrites records it, and the abandon path on the rank's driver, which
-		// does not look at the leader's peerWrites, has nothing to miss.
+		// the collapsed driver does, rather than drop it (R1).
 		var copies []engine.Transfer
 		for _, t := range b.TransfersStarted {
 			if o := pullHolder(drivers, t); o != nil {
+				o.startTransfers([]engine.Transfer{t}, now)
+				continue
+			}
+			if o := d.groupOf(t.Request); o != nil && isPeerWrite(t) {
 				o.startTransfers([]engine.Transfer{t}, now)
 				continue
 			}
@@ -283,10 +287,16 @@ func (d *EngineDriver) kickGroup(now int64) {
 			// A dummy-only step runs no forward pass and is not in flight: the engine sets busyUntil
 			// and the group wakes when the dummy batches end (NextWake). No more runs this instant.
 			// Its copies start once the compute already queued ends, as for the collapsed driver's
-			// empty step.
+			// empty step. It counts toward the leader's idle watchdog, as the collapsed driver's
+			// empty schedule does (noteIdle, SIM-7, inference-sim#2927): a group that only steps
+			// dummy batches for ever, as in inference-sim#2922, fails the run instead of polling.
+			d.noteIdle(now)
 			d.startTransfers(copies, now)
 			break
 		}
+		// A real step runs a forward pass on some rank, rank 0's or another's: it ends the leader's
+		// run of dummy-only steps, whichever ranks ran.
+		d.idleSteps = 0
 		// A real step runs a forward pass: time it (gpuFreeAt serialises steps exactly as the normal
 		// driver's timeBatch does over this same engine), admit each driver's share at the step's
 		// start, record each rank busy, and keep the batch in flight to complete at its end.
@@ -310,6 +320,13 @@ func (d *EngineDriver) kickGroup(now int64) {
 	d.rearmWake(now)
 	for _, m := range d.members {
 		m.rearmWake(now)
+	}
+	// The group's calls may have queued peer messages on any rank (a p2p tier's round, a WRITE's
+	// reply): each rank's driver sends its own rank's now, as every driver does after its own calls
+	// (drainPeer), so a member's are not held until its next event.
+	d.drainPeer(now)
+	for _, m := range d.members {
+		m.drainPeer(now)
 	}
 }
 

@@ -71,9 +71,11 @@ type EngineDriverConfig struct {
 	// a simulator that applies results at a step's start. Only the compatibility engine's
 	// contract build sets it.
 	ApplyAtStepStart bool
-	// StallSteps is the progress watchdog's limit (SIM-7): the run fails when this many engine
-	// steps in a row emit no token and finish no request while the engine holds work. Zero
-	// means DefaultStallSteps.
+	// StallSteps is the progress watchdog's limit (SIM-7), for each of its two counts: the run fails
+	// when this many engine steps in a row emit no token and finish no request while the engine
+	// holds work, or when this many schedules in a row run no forward pass while the engine still
+	// asks to be stepped, with no token, finish, landed transfer or new request between them
+	// (noteIdle). Zero means DefaultStallSteps.
 	StallSteps int
 	// StreamInterval is the API server's stream_interval (vllm/config/scheduler.py:313@3b3ffc97):
 	// the client is sent a request's tokens in groups, not at every step. Zero and one deliver
@@ -90,7 +92,9 @@ type EngineDriverConfig struct {
 // DefaultStallSteps is the progress watchdog's limit when EngineDriverConfig.StallSteps is
 // zero. A step that only computes prefill emits nothing, so the limit is far above the
 // chunked-prefill steps of the longest prompt a model serves (a 10M-token prompt in 512-token
-// chunks is about 20,000 steps).
+// chunks is about 20,000 steps). For schedules that run nothing it is about 1,000 s of an
+// engine's 1 ms idle poll with nothing landing and nothing arriving, far above a wait on a
+// transfer, which ends with its landing, or a wave's end of dummy steps.
 const DefaultStallSteps = 1_000_000
 
 // EngineDriver drives one engine.Engine from the host's event loop. It is the engine.Engine
@@ -214,6 +218,11 @@ type EngineDriver struct {
 	// stallErr is the watchdog's error once the count passes the limit (SIM-7).
 	stalledSteps int
 	stallErr     error
+	// idleSteps counts the schedules in a row that ran no forward pass, since the engine last ran
+	// one, emitted a token, finished a request, saw a transfer land or took a new request: an
+	// engine that only polls idle while it asks to be stepped makes no progress that stalledSteps
+	// sees (SIM-7, inference-sim#2927).
+	idleSteps int
 	// refused is the engine's refusal that ended its run (engineRefused): nothing is scheduled after it.
 	refused error
 	// refusal is what engineRefused recorded for the Result: when, the cause and how many it held and how many it dropped.
@@ -573,7 +582,7 @@ func (e *driverQueuedEvent) run(d *EngineDriver) {
 	// A disaggregated prefill keeps its KV for the decode side's pull (Result.Handoffs).
 	er.RemoteDecode = req.RetainKVOnFinish
 	leg.apply(&er)
-	if err := d.eng.Add(er, e.at); err != nil {
+	if err := d.addToEngine(er, e.at); err != nil {
 		logrus.Warnf("dropping request %s: the engine refused it: %v", req.ID, err)
 		d.Metrics.DroppedUnservable++
 		d.Metrics.RecordUnserved(req, false)
@@ -816,6 +825,7 @@ func (d *EngineDriver) kick(now int64) {
 		d.finishUnrun(b.Finished, now)
 		if b.Empty() {
 			d.noteEmptyStep(b)
+			d.noteIdle(now)
 			d.startTransfers(b.TransfersStarted, now)
 			break
 		}
@@ -1290,21 +1300,76 @@ func (d *EngineDriver) flushUndelivered(r *driverReq, f engine.Finished, end int
 	r.sent, r.clientEnd = r.emitted, end
 }
 
-// noteStep counts a step that ran requests toward the progress watchdog (SIM-7).
+// stallLimit is the progress watchdog's limit (EngineDriverConfig.StallSteps), for each of its counts.
+func (d *EngineDriver) stallLimit() int {
+	if d.cfg.StallSteps <= 0 {
+		return DefaultStallSteps
+	}
+	return d.cfg.StallSteps
+}
+
+// noteStep counts a step that ran requests toward the progress watchdog (SIM-7). It ran a forward
+// pass, so it ends a run of idle schedules (noteIdle).
 func (d *EngineDriver) noteStep(now int64) {
 	d.stalledSteps++
-	limit := d.cfg.StallSteps
-	if limit <= 0 {
-		limit = DefaultStallSteps
-	}
-	if d.stalledSteps > limit && d.stallErr == nil {
+	d.idleSteps = 0
+	if d.stalledSteps > d.stallLimit() && d.stallErr == nil {
 		d.stallErr = fmt.Errorf("%w: %d engine steps in a row, to %d µs, emitted no token and finished no request while %d request(s) waited",
 			ErrNoProgress, d.stalledSteps-1, now, len(d.reqs))
 	}
 }
 
+// noteIdle counts a schedule that ran no forward pass (a dummy-only or empty batch) toward the
+// progress watchdog (SIM-7, inference-sim#2927). Such schedules continue only while the engine asks
+// to be stepped again (NextWake), so the count passes the limit only when an engine polls for ever
+// with nothing new to act on: legitimate idle polling ends in a forward pass, a token, a finish, a
+// transfer landing or a new request, each of which resets it.
+func (d *EngineDriver) noteIdle(now int64) {
+	d.idleSteps++
+	if d.idleSteps > d.stallLimit() && d.stallErr == nil {
+		// A group's leader counts for the group, so it names what every rank's driver holds.
+		held, by := len(d.reqs), "the driver"
+		if len(d.members) > 0 {
+			by = "the group's drivers"
+			for _, m := range d.members {
+				held += len(m.reqs)
+			}
+		}
+		d.stallErr = fmt.Errorf("%w: %d schedules in a row, to %d µs, ran no forward pass while the engine still asked to be stepped; %d request(s) held by %s",
+			ErrNoProgress, d.idleSteps-1, now, held, by)
+	}
+}
+
+// resetIdle ends a run of idle schedules (noteIdle): the engine has something new to act on. A
+// group member's news is the group's, whose leader counts its idle steps (kickGroup).
+func (d *EngineDriver) resetIdle() {
+	d.idleSteps = 0
+	if d.leader != nil {
+		d.leader.idleSteps = 0
+	}
+}
+
 // noteProgress resets the progress watchdog: a request emitted a token or finished.
-func (d *EngineDriver) noteProgress() { d.stalledSteps = 0 }
+func (d *EngineDriver) noteProgress() { d.stalledSteps, d.idleSteps = 0, 0 }
+
+// addToEngine adds er to the engine at now. A new request is something new for an engine to act on,
+// so it ends a run of idle schedules (noteIdle), when the engine takes it.
+func (d *EngineDriver) addToEngine(er engine.Request, now int64) error {
+	if err := d.eng.Add(er, now); err != nil {
+		// A refused Add leaves no trace in the engine (engine.Engine.Add), so it is no news either.
+		return err
+	}
+	d.resetIdle()
+	return nil
+}
+
+// transferLanded tells the engine that transfer id landed at now: a tier copy, a pull, a peer
+// WRITE or a released handoff hold. A landing is something new for an engine to act on, so it ends
+// a run of idle schedules (noteIdle).
+func (d *EngineDriver) transferLanded(id engine.TransferID, now int64) error {
+	d.resetIdle()
+	return d.eng.TransferDone(id, true, now)
+}
 
 // StallErr is the progress watchdog's error, nil while the engine makes progress (SIM-7). The
 // host checks it after each event and fails the run on it.

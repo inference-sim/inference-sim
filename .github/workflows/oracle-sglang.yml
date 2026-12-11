@@ -240,6 +240,8 @@ jobs:
       # Go test (config TestResolveAgainstSGLang) compares with config.Resolve field by field.
       - name: fetch the ServerArgs cases' model configurations at their pinned revisions
         if: contains(matrix.runs, 'serverargs') || contains(matrix.runs, 'lower')
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
         run: python -I oracle/serverargs/fetch_models.py oracle/serverargs/cases.json serverargs-models
       # The cases run several at once, each in a process of its own, so a case's answer depends neither
       # on its shard nor on the cases beside it. The shard compares its cases with the committed ones at the same positions;

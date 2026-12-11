@@ -1664,7 +1664,8 @@ func printPDMetrics(w io.Writer, pd *cluster.PDMetrics) {
 	}
 }
 
-// Execute runs the CLI root command
+// Execute runs the CLI root command. A main calls blismain.Main instead, which installs the
+// compiled-in defaults and stack record first; Execute alone runs without them.
 func Execute() {
 	if err := rootCmd.Execute(); err != nil {
 		var code exitCode
