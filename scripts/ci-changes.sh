@@ -1,12 +1,15 @@
 #!/usr/bin/env bash
 # ci-changes.sh — which ci.yml jobs a change needs.
 #
-# Usage: ci-changes.sh [--all] < changed-paths      (one repository-relative path per line)
+# Usage: ci-changes.sh [--all|--none] < changed-paths   (one repository-relative path per line)
 #
 # Prints one `name=true|false` line per job group, in a fixed order, ready for $GITHUB_OUTPUT.
 # --all (a push to main, a workflow_dispatch, a tag) turns every group on: the delivery loop
 # dispatches ci.yml and reads a green run as "the full suite passed" (.github/agent-prompts/
 # automated-delivery.md), so a dispatch never filters.
+# --none turns every group OFF: a draft pull request defers the heavy jobs (ci.yml marks the
+# required check red until the PR is made ready), so no group's steps run. It reads no stdin, and
+# the empty-list fail-closed rule below does not apply to it (that rule is for "nothing to diff").
 #
 # The rules are fail-closed. A path is matched against the classes below; a path that no class
 # names turns EVERYTHING on, so a new directory costs a full run until someone classifies it. A
@@ -44,12 +47,22 @@ base_groups="build lint core cluster kernel workload cmd root scripts llmd byteg
 groups="$base_groups structure substrate vllm sglang"
 
 all=0
-if [ "${1:-}" = "--all" ]; then all=1; shift; fi
-if [ "$#" -ne 0 ]; then echo "usage: ci-changes.sh [--all] < changed-paths" >&2; exit 2; fi
+none=0
+case "${1:-}" in
+  --all) all=1; shift ;;
+  --none) none=1; shift ;;
+esac
+if [ "$#" -ne 0 ]; then echo "usage: ci-changes.sh [--all|--none] < changed-paths" >&2; exit 2; fi
 
 on() { eval "f_$1=1"; }
 for g in $groups; do eval "f_$g=0"; done
 if [ "$all" -eq 1 ]; then for g in $groups; do on "$g"; done; fi
+
+# --none: every group off, no stdin read. Short-circuits before the fail-closed empty-list rule.
+if [ "$none" -eq 1 ]; then
+  for g in $groups; do echo "$g=false"; done
+  exit 0
+fi
 
 p=""
 # direct DIR: a file directly in DIR ("." is the repository root, where only .go files belong to
