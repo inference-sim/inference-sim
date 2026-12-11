@@ -1491,27 +1491,50 @@ func (d *EngineDriver) Evict(req *Request, now int64) bool {
 	return true
 }
 
-// DrainWaiting removes the requests waiting in the engine's queue (not yet scheduled, or preempted
-// back to it), in queue order, for a drained instance whose cluster re-routes them: they leave the
-// engine and the driver's books, holding no KV, and keep their own records (ArrivalTime, any
-// first token already emitted). The engine must be able to drain (a DrainWaiting method);
-// otherwise it is refused, naming it.
-func (d *EngineDriver) DrainWaiting(now int64) []*Request {
-	q, ok := d.eng.(interface{ DrainWaiting() []string })
-	if !ok {
-		panic(fmt.Sprintf("engine driver: the engine %T cannot drain its waiting queue", d.eng))
-	}
-	ids := q.DrainWaiting()
-	out := make([]*Request, 0, len(ids))
-	for _, id := range ids {
-		r := d.reqs[id]
-		if r == nil {
-			panic(fmt.Sprintf("engine driver: the engine drained %s, which the driver does not hold", id))
+// DrainWaiting removes the requests waiting in the engine's queue that it has not started (never
+// scheduled, or preempted before emitting a token), except those keep names (nil keeps none), in
+// queue order (arrival time, then request ID; R2), for a drained instance whose cluster re-routes
+// them: the engine ends each (Finish, abort), which frees what it holds, and it leaves the
+// instance's books without a completion or a drop. Its per-request records here (its request
+// record and its scheduling delay) go with it, so the instance it is routed to records them
+// alone; its own fields (ArrivalTime) are kept. The instance's counters keep what happened on it
+// (its admission, prefix-cache lookups and preemptions). A request that has emitted a token, a
+// decode leg whose prompt a peer computed, and the prefill leg of a push pair stay: they finish
+// where they are.
+func (d *EngineDriver) DrainWaiting(now int64, keep func(*Request) bool) []*Request {
+	defer d.drainPeer(now)
+	drained := make([]*driverReq, 0, len(d.reqs))
+	for _, r := range d.reqs {
+		if r.req.State == StateQueued && r.emitted == 0 && !r.resumed && !r.remote && !r.prefillLeg &&
+			(keep == nil || !keep(r.req)) {
+			drained = append(drained, r)
 		}
-		out = append(out, r.req)
-		d.dropReq(id)
 	}
-	d.rearmWake(now)
+	sort.Slice(drained, func(i, j int) bool { // queue order: arrival, then ID for a tie (R2)
+		a, b := drained[i].req, drained[j].req
+		if a.ArrivalTime != b.ArrivalTime {
+			return a.ArrivalTime < b.ArrivalTime
+		}
+		return a.ID < b.ID
+	})
+	out := make([]*Request, len(drained))
+	for i, r := range drained {
+		out[i] = r.req
+	}
+	for _, req := range out {
+		id := req.ID
+		if err := d.eng.Finish(id, engine.FinishAbort, now); err != nil {
+			panic(fmt.Sprintf("engine driver: Finish(%s, abort) to drain it: %v", id, err))
+		}
+		d.noteFreed(id)
+		d.abandonWrites(id, now)
+		d.dropReq(id)
+		delete(d.Metrics.Requests, id)
+		delete(d.Metrics.RequestSchedulingDelays, id)
+	}
+	if len(out) > 0 {
+		d.kick(now)
+	}
 	return out
 }
 

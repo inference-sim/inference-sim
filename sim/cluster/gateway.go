@@ -405,6 +405,9 @@ func (cs *ClusterSimulator) dispatchDisaggregated(req *sim.Request, p Placement)
 	parent.EncodeInstanceIDs = p.Encode
 	parent.Push = cs.config.PDPush
 	cs.parentRequests[parent.ID] = parent
+	if len(cs.drainWatches) > 0 {
+		cs.watchNewHandoff(parent)
+	}
 
 	// The prefill sub-request computes the prompt and completes without output. InputTokens is
 	// a slice-header alias of req.InputTokens (#1445).
