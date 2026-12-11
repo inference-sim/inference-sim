@@ -62,6 +62,14 @@ type ClusterSimulator struct {
 	instanceSenders map[InstanceID]*eventSender
 	// testSender is the sender of events tests schedule by hand (senderTest).
 	testSender *eventSender
+	// plugins hosts the plugin instances of the run on its clock (plugin_host.go); nil when none
+	// is hosted, and then nothing of it runs.
+	plugins *pluginHost
+	// pluginWakeGuard is the plugin wake guard's bound (SetPluginWakeGuard); zero means
+	// DefaultPluginWakeGuard.
+	pluginWakeGuard int
+	// pluginsHeld is the work hosted plugins held when the run ended (PluginsHeldAtEnd).
+	pluginsHeld []PluginHeldWork
 	// permuteSchedule, set only by the permutation test, gives every queued event a random
 	// salt that orders events of equal key (eventKey). Equal keys never occur, so a run's
 	// Result must not depend on it.
@@ -69,7 +77,7 @@ type ClusterSimulator struct {
 	// observePop, set only by tests, sees the key of every event the loop takes.
 	observePop        func(eventKey)
 	gateway           Gateway
-	daemonQueued      int            // daemon gateway callbacks in clusterEvents (they do not keep the run alive)
+	daemonQueued      int            // daemon events in clusterEvents: gateway callbacks and plugin wakes (they do not keep the run alive)
 	ffStack           []int          // nextRequestWork's scratch stack of heap indices
 	rejectedRequests  int            // INV-1: requests an admission check refused
 	routingRejections int            // INV-1: requests no endpoint could serve
@@ -833,6 +841,12 @@ func (c *ClusterSimulator) Run() error {
 	if c.autoscaler != nil && c.config.ModelAutoscalerIntervalUs > 0 {
 		c.schedule(&ScalingTickEvent{At: c.clock}, &c.autoscalerSender)
 	}
+	// #2888 H4: the hosted plugins take their senders and name their first wakes.
+	if c.plugins != nil {
+		if err := c.plugins.start(); err != nil {
+			return err
+		}
+	}
 
 	// 2. Drain the request source to schedule arrival events. The source is
 	// required to yield in non-decreasing ArrivalTime order (RequestSource
@@ -919,7 +933,7 @@ func (c *ClusterSimulator) Run() error {
 				stoppedAtHorizon = true
 				break
 			}
-			if cb, ok := entry.event.(*CallbackEvent); !ok || !cb.daemon {
+			if !isDaemon(entry.event) {
 				lastProgress = c.clock
 			}
 			entry.event.Execute(c)
@@ -964,11 +978,25 @@ func (c *ClusterSimulator) Run() error {
 		// A draining P/D pod can be left with nothing to finish by a cluster event (a pull
 		// completing) or by another instance's event; no-op unless a P/D pod drains.
 		c.checkDrains()
+		if c.plugins != nil && c.plugins.err != nil {
+			return c.plugins.err
+		}
+
 		c.recordInFlight()
 		c.maybeDeliverProgressSnapshot(false)
 	}
 	if c.abortErr != nil {
 		return fmt.Errorf("gateway: %w", c.abortErr)
+	}
+	// #2888 H4: a run that went quiescent before its horizon while a plugin holds work and names
+	// no wake has no result; work held otherwise is reported.
+	if c.plugins != nil {
+		if !stoppedAtHorizon {
+			if err := c.plugins.quiescent(c.clock); err != nil {
+				return err
+			}
+		}
+		c.pluginsHeld = c.plugins.heldAtEnd()
 	}
 
 	c.maybeDeliverProgressSnapshot(true)
@@ -1115,6 +1143,11 @@ func (c *ClusterSimulator) Run() error {
 		}
 	}
 
+	// #2888 H4: a plugin failure the loop has not yet returned (one after the last event) ends
+	// the run too.
+	if c.plugins != nil && c.plugins.err != nil {
+		return c.plugins.err
+	}
 	return nil
 }
 
@@ -1209,7 +1242,11 @@ func (c *ClusterSimulator) maybeFastForward(bound int64) {
 }
 
 // nextRequestWork is the time of the earliest cluster event that is not a daemon callback, or
-// bound when none comes before it. It walks the heap from the root and stops at the first such
+// bound when none comes before it. A hosted plugin's wake, even a daemon or a cancelled one,
+// counts as request work here and so caps the gateway's idle fast-forward: a wake may read the
+// router's state (a control loop reads its metrics), which must then be the state the router's
+// own idle loops give, as without the fast-forward. This is conservative: it costs speed, never
+// a different result (#2888 H4). It walks the heap from the root and stops at the first such
 // event on each path and at bound: heap order puts every event below a node no earlier than it,
 // so only the daemon events before both are visited, not the whole queue (#2072). Gateway client
 // deadlines are daemon events cancelled lazily, so without bound an unbounded walk would visit
