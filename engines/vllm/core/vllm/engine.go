@@ -1187,13 +1187,23 @@ func (e *Engine) RunnerSteps() int { return e.core.Schedules() }
 // (blisvllm.FieldListJSON). It is parsed once; every call returns that list.
 func (e *Engine) Fields() fields.FieldList { return fieldList() }
 
-// Snapshot implements engine.Engine.
+// Snapshot implements engine.Engine. KVBlocksTotal is the shared pool's blocks. KVBlocksUsed is
+// the shared pool's used blocks, unless a private pool (--draft-kv-pool, build pr-72024) is
+// fuller: then it is that pool's used fraction of the shared pool's blocks, rounded up, so
+// KVBlocksUsed/KVBlocksTotal is the usage vllm:kv_cache_usage_perc reports, the fullest pool's
+// (KVCacheManager.usage, vllm/v1/core/kv_cache_manager.py:240-249@6cec31a2; kv.Manager.Usage).
 func (e *Engine) Snapshot() engine.State {
 	nr, nw := e.s.Counts()
 	pool := e.s.KV.Pool
+	total := int64(pool.NumBlocks() - 1)
+	used := total - int64(pool.NumFree())
+	if f := e.s.KV.FullestPool(); f != pool {
+		fTotal := int64(f.NumBlocks() - 1)
+		used = (fTotal - int64(f.NumFree())) * total
+		used = (used + fTotal - 1) / fTotal
+	}
 	return engine.State{Waiting: nw, Running: nr, InFlight: len(e.pending),
-		KVBlocksTotal: int64(pool.NumBlocks() - 1), KVBlocksUsed: int64(pool.NumBlocks() - 1 - pool.NumFree()),
-		KVBlockSize: e.s.BlockSize()}
+		KVBlocksTotal: total, KVBlocksUsed: used, KVBlockSize: e.s.BlockSize()}
 }
 
 // KVCacheCapacity is the KV cache size this engine core logs at start-up, "GPU KV cache size: N

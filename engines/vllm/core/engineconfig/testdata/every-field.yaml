@@ -2,6 +2,7 @@ gpu_memory_utilization: 0.92
 all2all_backend: deepep_low_latency
 disable_custom_all_reduce: true
 allreduce_backend: nccl
+vllm_build: pr-72024
 max_cudagraph_capture_size: 512
 enforce_eager: true
 cudagraph_capture_sizes: [1, 8, 512]
@@ -30,6 +31,8 @@ cpu_offload_gb: 4
 max_model_len: auto
 kv_cache_memory_bytes: 123456789
 enable_extensible_kv_cache: false
+draft_kv_pool: true
+draft_kv_pool_cache_fraction: 2.5
 prefix_match_unit: 16
 prefix_cache_retention_interval: 3
 kv_events_config: {enable_kv_cache_events: true, publisher: zmq, topic: kv}

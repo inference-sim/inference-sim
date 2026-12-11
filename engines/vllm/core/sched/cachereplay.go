@@ -200,4 +200,4 @@ func (c *CacheReplay) Finish(id string, seqTokens int) error {
 // Running is the requests the replay holds, and KVUsage the share of the KV pool's blocks in use:
 // what a rank publishes to a data-parallel coordinator.
 func (c *CacheReplay) Running() int     { return len(c.reqs) }
-func (c *CacheReplay) KVUsage() float64 { return c.s.KV.Pool.Usage() }
+func (c *CacheReplay) KVUsage() float64 { return c.s.KV.Usage() }

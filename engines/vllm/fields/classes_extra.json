@@ -787,5 +787,45 @@
     "why": "the same choice as attention_backend (vllmsettings TestAttentionConfigBackendIsTheAttentionBackend), refused beside it as vLLM refuses it; DeepSeek-V4.1's measured values are its own _select_dsv4_attn_cls classes (TestDeepSeekV41AttentionClassIsVLLMs, TestAStatedSparseBackendIsVLLMsSelection, TestMeasuredAttentionBackendsAreVLLMs)"
    }
   ]
+ },
+ "draft_kv_pool": {
+  "not_at_pin": "status.json extra_config: a CacheConfig field of build pr-72024, which vLLM 3b3ffc97 does not have",
+  "declared": "draft_kv_pool: bool = False",
+  "why": "the declaration at build pr-72024's head (vllm/config/cache.py:418@6cec31a2); the pin compares the field nowhere, so the pinned source cuts no class"
+ },
+ "draft_kv_pool_cache_fraction": {
+  "not_at_pin": "status.json extra_config: a CacheConfig field of build pr-72024, which vLLM 3b3ffc97 does not have",
+  "declared": "draft_kv_pool_cache_fraction: float = Field(default=4.0, ge=0)",
+  "why": "the declaration at build pr-72024's head (vllm/config/cache.py:427@6cec31a2); the pin compares the field nowhere, so the pinned source cuts no class",
+  "stated": [
+   {
+    "trace": "core/engineconfig/draftkvpool_test.go",
+    "values": [0.5],
+    "why": "the engine test decodes 0.5 under build pr-72024 into the block's fraction, and refuses a negative or NaN one as vLLM's Field(ge=0) does"
+   }
+  ]
+ },
+ "vllm_build": {
+  "not_at_pin": "status.json extra_config: BLIS's name for the vLLM build a pool runs, not a vLLM setting",
+  "kind": "enumerated",
+  "values": ["pr-71223", "pr-72024"],
+  "why": "the named builds of core/engineconfig/builds.go; an unknown name is refused, and unset runs the pin",
+  "stated": [
+   {
+    "trace": "core/engineconfig/builds_test.go",
+    "values": ["pr-71223", "pr-72024"],
+    "why": "the engine test decodes each named build and refuses an unknown name"
+   },
+   {
+    "trace": "core/lowering/ergo_megamoe_test.go",
+    "values": ["pr-71223"],
+    "why": "the lowering test prices Ergo's MegaMoE with the sequence-parallel residual under build pr-71223"
+   },
+   {
+    "trace": "core/vllm/draftpool_oracle_test.go",
+    "values": ["pr-72024"],
+    "why": "the plan oracle test states build pr-72024 with draft_kv_pool and matches vLLM's KV plan at that build"
+   }
+  ]
  }
 }

@@ -126,6 +126,11 @@ func ergoMoE(g *model.Graph, c *lowerContext, eng vllmsettings.Settings) (r plan
 			"(vllm/config/model.py:1558-1566@3b3ffc97)", g.Name, routedExpertFormat(g))
 	}
 	pl := c.pool.Parallel
+	if ergoMegaMoE(g, eng) {
+		// Build pr-71223 builds ErgoMegaMoE, not ErgoMoE (ergo_megamoe.go).
+		r, err := ergoMegaMoERouting(g, ckpt, c.family, pl, eng)
+		return r, "", true, err
+	}
 	if !pl.EnableExpertParallel && (pl.DP > 1 || c.lay.SequenceParallelMoE) && pl.TP*pl.DP > 1 {
 		return "", "", true, fmt.Errorf("Ergo's TP-sharded experts need DP=1 without sequence parallelism; " + //nolint:staticcheck // vLLM's message, verbatim
 			"enable expert parallelism instead. (vllm/models/ergo/nvidia/moe.py:172-177@3b3ffc97)")

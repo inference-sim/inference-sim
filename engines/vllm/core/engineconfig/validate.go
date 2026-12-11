@@ -23,6 +23,7 @@ func Validate(p *validate.Problems, at string, e Engine) {
 
 func validateEngine(p *validate.Problems, at string, e Engine) {
 	validateErgoSettings(p, at, e)
+	validateDraftKVPool(p, at, e)
 	if !e.Frontend.Valid() {
 		p.Field(at+".engine.frontend", "%q is not one of %v", e.Frontend,
 			[]Frontend{FrontendPython, FrontendRust})
@@ -91,7 +92,8 @@ func validateEngine(p *validate.Problems, at string, e Engine) {
 			}
 		}
 	}
-	if e.EPLB != nil && e.EPLB.Enabled && e.EPLB.NumRedundantExperts < 0 {
+	if e.EPLB != nil && e.EPLB.Enabled && e.EPLB.NumRedundantExperts != nil &&
+		*e.EPLB.NumRedundantExperts < 0 {
 		p.Field(at+".engine.eplb_config.num_redundant_experts", "must not be negative")
 	}
 	if e.Speculative != nil {

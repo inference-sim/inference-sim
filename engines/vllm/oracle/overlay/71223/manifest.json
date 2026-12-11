@@ -1,0 +1,41 @@
+{
+ "files": [
+  {
+   "path": "vllm/envs.py",
+   "sha256": "59110c47bc7bb3c0e0de26c9df7f428907126b9a6becb938393f7a6d52160b7b",
+   "status": "modified"
+  },
+  {
+   "path": "vllm/model_executor/layers/fused_moe/deep_gemm_mega_moe.py",
+   "sha256": "bc960bbffe7a77f3b7df4c487efc69cbfcc23cd793e0ec0eb53e2e68770dde15",
+   "status": "modified"
+  },
+  {
+   "path": "vllm/models/ergo/nvidia/attention.py",
+   "sha256": "c1cd73abd5d3aea55a6b63472b511efdd6b196c97b3ab1ad807590fcb1f74d30",
+   "status": "modified"
+  },
+  {
+   "path": "vllm/models/ergo/nvidia/mega_moe.py",
+   "sha256": "21f03583d544e582f51e4546d68f557e1c17f691b9e9f023a427f176aceff89a",
+   "status": "added"
+  },
+  {
+   "path": "vllm/models/ergo/nvidia/model.py",
+   "sha256": "b1a116fe540f4126498f50fda149455f33f5f856bdfddd1b26745191b1a7d441",
+   "status": "modified"
+  },
+  {
+   "path": "vllm/models/ergo/nvidia/moe.py",
+   "sha256": "7854fd1d8d0e90beb23395da8ad034fd0a2748b035bda39f898c95727e7ee474",
+   "status": "modified"
+  }
+ ],
+ "head": "42df5c5d3588efcce8cd643aa311da26443c223f",
+ "merge_base": "19d5513c311412275c2e054e2ed4221a8f93c1a1",
+ "patch_sha256": "c906474fe1bf7fc4565d4dc8db03c5c996e0bd6aeb0d074c52e80da33a10188a",
+ "pin": "3b3ffc977c2acdaebfd3b02ac61ad88584266408",
+ "pr": 71223,
+ "tree": "pin + git diff --full-index 19d5513c311412275c2e054e2ed4221a8f93c1a1 42df5c5d3588efcce8cd643aa311da26443c223f -- 'vllm/*.py', fetched by commit at run time (no vLLM file is committed); patch_sha256 is the sha256 of that diff (the patch), each file's sha256 is of the file in that tree",
+ "url": "https://github.com/vllm-project/vllm/pull/71223"
+}

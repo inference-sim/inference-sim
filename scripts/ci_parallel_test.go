@@ -12,6 +12,7 @@ import (
 // The job must fail when any part fails, even one that is not the last to finish, and every
 // part's output must reach the log.
 func TestCIParallelRunsEveryPartAndFailsIfAnyFails(t *testing.T) {
+	t.Parallel()
 	run := func(count, command string) (int, string) {
 		t.Helper()
 		cmd := exec.Command("bash", "ci-parallel.sh", count, command)

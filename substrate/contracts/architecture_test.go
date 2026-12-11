@@ -170,3 +170,24 @@ func TestHarnessImportsOnlyTheStandardLibrary(t *testing.T) {
 		}
 	}
 }
+
+// TestPluginImportsOnlyTheStandardLibrary: every seam's registry and every out-of-tree plugin
+// imports contracts/plugin, so it may bring with it nothing outside the standard library
+// (inference-sim/inference-sim#2888, H1). In particular it never imports the simulator: the
+// simulator implements plugin.Streams over its own named streams.
+func TestPluginImportsOnlyTheStandardLibrary(t *testing.T) {
+	const self = "github.com/inference-sim/inference-sim/substrate/contracts/plugin"
+	out, err := exec.Command("go", "list", "-deps", "-f", "{{if not .Standard}}{{.ImportPath}}{{end}}", "./plugin").Output()
+	if err != nil {
+		t.Fatalf("go list -deps ./plugin: %v", err)
+	}
+	deps := strings.Fields(string(out))
+	if len(deps) == 0 {
+		t.Fatal("go list -deps ./plugin listed nothing; the check processes at least the package itself (X22)")
+	}
+	for _, dep := range deps {
+		if dep != self {
+			t.Errorf("contracts/plugin depends on %s; it uses the standard library only (#2888 H1)", dep)
+		}
+	}
+}
