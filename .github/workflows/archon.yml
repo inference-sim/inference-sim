@@ -167,22 +167,27 @@ jobs:
       # A fixed /tmp path would not be safe here: when a step BEFORE the review fails, the
       # review script never runs to truncate it, and this step would post whatever the
       # previous job on this self-hosted runner left behind — possibly another PR's review.
-      #
-      # ONE archon comment per PR, updated in place, instead of a ~21 KB report appended on
-      # every trigger: on #1667 archon dumps were 365,295 of the thread's 470,270 bytes (77.7%),
-      # and the Claude review action folded two byte-identical copies into a single prompt. This
-      # bounds archon's share of the thread; it does not by itself make a review fit the model
-      # context window (#1676). History is kept per run: emit() in scripts/archon-review.sh
-      # appends every body to $GITHUB_STEP_SUMMARY.
-      #
-      # The comment is found by a marker, not with `gh pr comment --edit-last`: other workflows
-      # post as github-actions[bot] too (claude.yml's refusals), and --edit-last would overwrite
-      # whichever posted last (#1677). scripts/archon_post_comment_test.go pins this.
       - name: Post PR comment
         if: always()
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GH_REPO: ${{ github.repository }}
           PR_NUMBER: ${{ github.event.issue.number }}
           OUTPUT_FILE: ${{ runner.temp }}/archon-output.md
-        run: bash scripts/archon-post-comment.sh
+        run: |
+          if [[ ! -s "$OUTPUT_FILE" ]]; then
+            echo "::warning::Archon produced no output. Skipping PR comment."
+            exit 0
+          fi
+          # --edit-last keeps ONE archon comment per PR instead of appending a ~21 KB report
+          # on every trigger (this workflow fires on a comment, never directly on a push).
+          # On #1667 archon dumps were 365,295 of the thread's 470,270 bytes (77.7%), and the
+          # Claude review action folded two BYTE-IDENTICAL copies into a single prompt.
+          # Scope: this bounds archon's contribution to the thread. It does NOT by itself
+          # prove a review fits the model context window — see #1676.
+          # History is retained per run, not permanently: emit() in scripts/archon-review.sh
+          # appends every body to $GITHUB_STEP_SUMMARY, which lives as long as the workflow
+          # run is retained.
+          # --edit-last scopes to the authenticated user (github-actions[bot]); the Claude
+          # action comments under a separate App identity, so this cannot edit those.
+          gh pr comment "$PR_NUMBER" --body-file "$OUTPUT_FILE" \
+            --edit-last --create-if-none
