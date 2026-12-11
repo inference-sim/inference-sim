@@ -538,7 +538,7 @@ func replayCommand(cmd *cobra.Command, command string, evaluate func(*replaySess
 	scaleInstanceCountsForExternalDP()
 	requireKernelCapacity(kernelPD)
 	sglangPD.requireCapacity()
-	requirePullPricing(kernelPD, pdTransferContention)
+	requirePullPricing(kernelPD, pdTransferContention, false)
 	scenarioTopology, topologyErr := scenarioEndpointTopology(kernelOpened, kernelPD, numInstances, prefillInstances, decodeInstances)
 	if topologyErr != nil {
 		logrus.Fatalf("scenario endpoint placement: %v", topologyErr)
