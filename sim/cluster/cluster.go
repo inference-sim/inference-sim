@@ -122,6 +122,9 @@ type ClusterSimulator struct {
 	pendingPrefillByInstance map[string]map[string]string
 	pendingDecodeByInstance  map[string]map[string]string
 	pdEvictedAfterPrefill    int // INV-1: parents the gateway evicted in transfer or decode (counted gatewayEvicted)
+	// drainWatches are the P/D pods a WAIT or REDIRECT drain set Draining, in the order their drains
+	// began, with the handoffs open to or from them (pd_drain.go); empty unless a P/D pod drains.
+	drainWatches []*drainWatch
 	// The push-model pairs' own counts (pd_push.go): their prefill completions (included in
 	// pdPrefillCompletedCount, which corrects the completed total), their decode sub-requests in
 	// pendingDecodeCompletions (a push decode sub-request is pending from dispatch, not from the
@@ -955,6 +958,9 @@ func (c *ClusterSimulator) Run() error {
 			}
 		}
 
+		// A draining P/D pod can be left with nothing to finish by a cluster event (a pull
+		// completing) or by another instance's event; no-op unless a P/D pod drains.
+		c.checkDrains()
 		c.recordInFlight()
 		c.maybeDeliverProgressSnapshot(false)
 	}
@@ -1162,17 +1168,11 @@ func (c *ClusterSimulator) afterInstanceEvent(inst *InstanceSimulator, before in
 	}
 
 	// T042: drain completion accounting (Phase 1A).
-	// When a Draining instance has no more queued or running requests,
-	// transition it to Terminated and release its GPU allocations.
-	if inst.State == sim.InstanceStateDraining && inst.QueueDepth() == 0 && inst.BatchSize() == 0 {
-		inst.TransitionTo(sim.InstanceStateTerminated)
-		c.releaseInstanceGPUs(inst)
-		// I1: a non-zero inFlightRequests at termination time indicates a bookkeeping bug —
-		// a missing completion event or an early-termination race.
-		if c.inFlightRequests[instID] != 0 {
-			logrus.Warnf("[cluster] instance %s terminated with inFlightRequests=%d — bookkeeping bug",
-				instID, c.inFlightRequests[instID])
-		}
+	// When a Draining instance has no more queued or running requests (and, for a P/D pod, no
+	// request in flight and no handoff to or from it open, pd_drain.go), transition it to
+	// Terminated and release its GPU allocations.
+	if c.drainDone(inst) {
+		c.finishDrain(inst)
 	}
 
 	// PD disaggregation: detect prefill/decode sub-request completions.
