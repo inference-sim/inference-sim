@@ -367,6 +367,7 @@ func LoadTraceV2SessionBlueprints(trace *TraceV2, seed int64, thinkTimeSampler L
 			Model:                 r0.Model,
 			SLOTargetUs:           r0.SLOTargetUs,
 			Adapter:               r0.Adapter, // #1464: adapter threads through session follow-up rounds
+			Streaming:             r0.Streaming,
 		}
 		blueprints = append(blueprints, bp)
 	}
