@@ -996,6 +996,12 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
+          # The whole history and the tags: the API-compatibility step below compares with the
+          # newest release tag reachable from HEAD and checks that tag out as a worktree.
+          # Treeless (tree:0): the commits and tags come at once, and the trees and files only of
+          # the commits checked out (HEAD and the tag's worktree); a full clone took minutes.
+          fetch-depth: 0
+          filter: tree:0
 
       - name: Setup Go
         uses: ./.github/actions/go-toolchain
@@ -1013,6 +1019,19 @@ jobs:
       - name: Invariant copies match the registry
         working-directory: substrate
         run: go run ./tools/invariants render -check
+
+      # The substrate/contracts packages change only compatibly since the last release tag (SUB-1,
+      # design 12.8). apidiff runs through go run at the version prcheck pins (apidiffRef in
+      # substrate/tools/prcheck/apidiff.go); it is a step here and not a dependency. A
+      # contract-change review set names its issue in substrate/.github/contract-review-set, which
+      # accepts and prints the incompatible changes. It runs from the repository root: the check
+      # lists ./substrate/contracts/... in this tree and in a worktree of the tag.
+      - name: API compatibility of substrate/contracts against the last tag (SUB-1)
+        run: |
+          set -euo pipefail
+          set=""
+          if [ -f substrate/.github/contract-review-set ]; then set=$(tr -d '[:space:]' < substrate/.github/contract-review-set); fi
+          go run ./substrate/tools/prcheck contracts-apidiff ${set:+-accept-break "$set"}
 
       - name: The ledger files load and pass their checks (D3, D4)
         working-directory: substrate
