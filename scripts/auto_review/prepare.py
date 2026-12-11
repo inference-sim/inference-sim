@@ -86,7 +86,9 @@ def main() -> int:
             if not same_code:
                 done, in_parts = [], False
             # A new base changes the diff even when the commits are the same.
-            rebase_only = same_code and not ctx.get("new_comments") and not ctx.get("edited")
+            # Deferred findings need a round to check them, even on an unchanged rebase.
+            rebase_only = (same_code and not ctx.get("new_comments") and not ctx.get("edited")
+                           and not (ctx.get("state") or {}).get("deferred"))
 
     # The cross-vendor questions cover the whole PR; they run only when this round has new code.
     with open(os.path.join(a.ar, "full.diff")) as f:

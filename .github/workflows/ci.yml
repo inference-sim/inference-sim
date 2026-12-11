@@ -316,8 +316,11 @@ jobs:
             name_packages: "./sim/kernelmodel/..."
             timeout: "10m"
             flag: kernel
+          # cmd/blismain (the importable entry point) runs here too; name_packages keeps the
+          # required check's name.
           - name: "root & internals"
-            packages: ". ./sim/internal/..."
+            packages: ". ./sim/internal/... ./cmd/blismain"
+            name_packages: ". ./sim/internal/..."
             timeout: "5m"
             flag: root
           # The CI shell scripts are driven by a test-only package. The matrix lists

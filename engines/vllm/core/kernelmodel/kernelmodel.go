@@ -586,7 +586,7 @@ func fromDecoded(in latencykernel.Inputs, engine engineconfig.Engine, data *load
 	// speculative.draft_model grafted on, so the KV groups sized from it are the priced layers.
 	g := k.Graph()
 	m.graph = &g
-	m.pad.unrouted = lowering.MoESkipsPadding(m.graph, engine)
+	m.pad.unrouted = lowering.MoESkipsPadding(m.graph, engine, m.id.capabilityMajor)
 	if in.Rules != nil {
 		m.cacheDType = in.Rules.ResolveCacheDType(architectureOf(in.Model), m.id.capabilityMajor,
 			max(pool.Parallel.TP, 1), engine.CacheDType)
@@ -1606,8 +1606,14 @@ func checkSpeculativeMethod(in latencykernel.Inputs, engine engineconfig.Engine)
 // parallelModelRules are the release rules that read the model graph beside a pool's parallel
 // widths and that a run is refused on (ModelConfig.verify_with_parallel_config,
 // vllm/config/model.py:1680-1702@3b3ffc97): a tensor width that does not divide the model's
-// attention heads, and expert parallelism on a model with no routed experts.
-var parallelModelRules = []string{"tp-divides-attention-heads", "expert-parallelism-needs-experts"}
+// attention heads, and expert parallelism on a model with no routed experts. With EPLB on, an
+// expert-parallel width that does not divide the experts plus the redundant ones is refused too
+// (FusedMoEFactory, vllm/model_executor/layers/fused_moe/layer.py:284-291@3b3ffc97), as is
+// EPLB without expert parallelism ("enable_expert_parallel must be True to use EPLB.",
+// vllm/config/parallel.py:738-739@3b3ffc97) or with a single rank, and redundant experts
+// without EPLB, which the same EPLB checks of vllm/config/parallel.py refuse.
+var parallelModelRules = []string{"tp-divides-attention-heads", "expert-parallelism-needs-experts",
+	"expert-divisibility-under-eplb", "eplb-needs-expert-parallelism"}
 
 // checkParallelAgainstModel refuses the pool's layout where the release's rules in
 // parallelModelRules do, with the engine's own message.
