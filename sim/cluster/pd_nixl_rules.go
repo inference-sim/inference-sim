@@ -35,8 +35,8 @@ const (
 type NIXLOutcome int
 
 const (
-	// NIXLDecodeNeverReceived: the decode engine never received the request (its instance was
-	// gone or unroutable when the handoff began).
+	// NIXLDecodeNeverReceived: the decode engine never received the request (its instance had
+	// terminated when the handoff began, or the prefill instance holding the KV had).
 	NIXLDecodeNeverReceived NIXLOutcome = iota
 	// NIXLDecodeRejected: the decode engine received the request and rejected it before pulling.
 	NIXLDecodeRejected
