@@ -4,7 +4,8 @@
     python3 scripts/auto_review/triage.py --repo <owner/name> --pr <N> --out <dir>
 
 Writes <dir>/plan.json (state.decide), and for the agent modes (start, step) <dir>/context.json,
-<dir>/others.json (what other reviewers said), <dir>/pr-body.md and <dir>/issues/<N>.md. Prints `mode=<mode>` and `head=<sha>` for $GITHUB_OUTPUT.
+<dir>/others.json (what other reviewers said), <dir>/pr-body.md and <dir>/issues/<N>.md (each issue
+the PR closes, and up to MAX_REFS more that its body names). Prints `mode=<mode>` and `head=<sha>`.
 
 The mode is decided from the PR as it is now, never from the event that woke the run, so a run
 that GitHub dropped from the concurrency queue loses nothing: the next run sees the same state.
@@ -17,10 +18,15 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 
 import ghio
 import state
+
+# Issues the PR body names (#N) beyond the ones it closes, read at most this many per round.
+MAX_REFS = 5
+REF_RE = re.compile(r"(?<![\w/])#(\d{1,6})\b")
 
 
 def main() -> int:
@@ -28,7 +34,7 @@ def main() -> int:
     ap.add_argument("--repo", required=True)
     ap.add_argument("--pr", type=int, required=True)
     ap.add_argument("--out", required=True)
-    ap.add_argument("--force", action="store_true", help="a manual run: do not wait for CI on a new head")
+    ap.add_argument("--force", action="store_true", help="accepted and ignored: a new head is reviewed at once")
     a = ap.parse_args()
     os.makedirs(os.path.join(a.out, "issues"), exist_ok=True)
 
@@ -39,7 +45,6 @@ def main() -> int:
         "pr": {"state": view["state"], "head": view["headRefOid"], "mergeable": view.get("mergeable"),
                "author": author, "base": view.get("baseRefName") or "",
                "text": state.text_key(view.get("title"), view.get("body"))},
-        "force": a.force,
         "max_rounds": int(os.environ.get("AUTO_REVIEW_MAX_ROUNDS") or state.MAX_ROUNDS),
         "author_gate": ghio.author_gate(author) if author else "failed",
         "ci": state.ci_status(view.get("statusCheckRollup") or []),
@@ -64,14 +69,18 @@ def main() -> int:
                       # Why the last round's result was refused, so this round does not repeat it.
                       "last_error": (st or {}).get("last_error") or "",
                       # A large PR's review in parts: which files earlier parts read (prepare.py).
-                      "sweep": (st or {}).get("sweep")},
+                      "sweep": (st or {}).get("sweep"),
+                      # What the last round found but did not post, because the PR moved while it
+                      # ran: each is checked against the head before it is posted.
+                      "deferred": (st or {}).get("deferred")},
             "new_comments": [{k: c.get(k) for k in ("id", "source", "author", "body", "createdAt", "location", "inReplyTo", "state")}
                              for c in plan["new_comments"]],
             "requesters": plan["requesters"],
             "waits_met": plan.get("waits_met") or [],
             # "base" or "text" (title or body) when either changed since the last posted round.
             "edited": plan.get("edited") or [],
-            # The agent runs nothing, so CI's results on this head are its evidence of what runs.
+            # The agent runs nothing, so CI's results on this head are its evidence of what runs;
+            # the round does not wait for CI, so they may be partial.
             "ci": state.ci_context(view.get("statusCheckRollup") or []),
             "requests": plan["requests"],
         }
@@ -85,13 +94,36 @@ def main() -> int:
                        for c in plan["others"]], f, indent=1)
         with open(os.path.join(a.out, "pr-body.md"), "w") as f:
             f.write(view.get("body") or "")
-        for ref in view.get("closingIssuesReferences") or []:
-            write_issue(a.repo, int(ref["number"]), os.path.join(a.out, "issues", f"{ref['number']}.md"))
+        write_issues(a.repo, a.pr, view, os.path.join(a.out, "issues"))
 
     print(f"mode={plan['mode']}")
     print(f"head={view['headRefOid']}")
     print(f"triage: #{a.pr} -> {plan['mode']} ({plan['reason']})", file=sys.stderr)
     return 0
+
+
+def write_issues(repo: str, pr: int, view: dict, out: str) -> list[int]:
+    """Write issues/<N>.md for each issue the PR closes, then for each other one its body names
+    (referenced). Returns the numbers written. A closing issue that cannot be read fails the round;
+    a referenced number that is not an issue here (a PR's, say) is skipped with a warning."""
+    closing = {int(ref["number"]) for ref in view.get("closingIssuesReferences") or []}
+    written = []
+    for n in sorted(closing):
+        write_issue(repo, n, os.path.join(out, f"{n}.md"))
+        written.append(n)
+    for n in referenced(view.get("body") or "", pr, closing):
+        try:
+            write_issue(repo, n, os.path.join(out, f"{n}.md"))
+            written.append(n)
+        except ghio.GhError as e:
+            print(f"::warning::could not read #{n}: {str(e)[:200]}", file=sys.stderr)
+    return written
+
+
+def referenced(body: str, pr: int, closing: set[int]) -> list[int]:
+    """The issue numbers the body names as #N, other than the PR and the issues it closes, lowest
+    first, at most MAX_REFS. owner/repo#N and URLs are not this repository's, so are skipped."""
+    return sorted({int(n) for n in REF_RE.findall(body)} - {pr} - closing)[:MAX_REFS]
 
 
 def write_issue(repo: str, number: int, path: str) -> None:

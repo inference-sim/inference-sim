@@ -5,8 +5,8 @@ import (
 	"testing"
 )
 
-// vllmPCPRankTokens is _iter_rank_chunks transcribed for one rank
-// (vllm/v1/worker/gpu/pcp_manager.py:235-273 at v0.31.0): each prefill is cut into 2*pcp
+// vllmPCPRankTokens is _iter_rank_chunks' prefill branch transcribed for one rank
+// (vllm/v1/worker/gpu/pcp_manager.py:263-311@3b3ffc97, the branch :289-291@3b3ffc97): each prefill is cut into 2*pcp
 // chunks of ceil(sched/(2*pcp)), and rank r takes chunks r and 2*pcp-1-r. It is the ORACLE
 // the closed form must match.
 func vllmPCPRankTokens(sched, pcp, rank int) int {
@@ -58,7 +58,7 @@ func TestPCPLocalTokensMatchesTheBusiestRankAndConservesTheChunk(t *testing.T) {
 // Replication of a short prefill happens ONLY ALONGSIDE DCP, and the condition is not the
 // one the mechanism suggests.
 //
-// replicated_requests (pcp_manager.py:222-233 at v0.31.0) computes `drops_a_chunk` inside
+// replicated_requests (pcp_manager.py:250-261@3b3ffc97) computes `drops_a_chunk` inside
 // `if self.dcp_world_size > 1`, so with PCP alone a prefill is partitioned however short
 // it is, and a rank that owns no chunk simply contributes nothing. An earlier draft of
 // this test asserted the opposite -- that any prefill under 2*pcp tokens is replicated at

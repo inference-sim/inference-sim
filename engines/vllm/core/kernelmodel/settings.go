@@ -4,11 +4,11 @@ package kernelmodel
 
 import (
 	"fmt"
-	"math"
 
 	sim "github.com/inference-sim/inference-sim/engines/vllm/core/runconfig"
 
 	"github.com/inference-sim/inference-sim/engines/vllm/core/engineconfig"
+	"github.com/inference-sim/inference-sim/engines/vllm/core/kv"
 )
 
 // Settings is everything a simulator sizes one engine from, every value answered by the
@@ -62,9 +62,9 @@ type Settings struct {
 func (m *Model) Settings() (Settings, error) { return m.SettingsReserving(0) }
 
 // SettingsCheckedByGroups is Settings for an engine that runs vLLM's own start-up check over
-// the model's KV cache groups itself, as blis-vllm's v0.32.0 engine does (checkKVLayersFit,
-// core/vllm/kvlayers.go; get_kv_cache_configs, vllm/v1/core/kv_cache_utils.py:2627-2646
-// @5df63a72). The check here charges every layer's KV at full context, which is the
+// the model's KV cache groups itself, as blis-vllm's engine does (checkKVLayersFit,
+// core/vllm/kvlayers.go; get_kv_cache_configs,
+// vllm/v1/core/kv_cache_planning.py:1426-1447@3b3ffc97). The check here charges every layer's KV at full context, which is the
 // compatibility engine's single full-attention group; on a hybrid model -- Muse Spark's 46
 // sliding-window layers of 62 -- it refuses a pool vLLM starts, so a group-aware caller skips it.
 // A model with no KV groups to check keeps it.
@@ -122,13 +122,13 @@ func (m *Model) settings(reservedBytes int64, startupCheck bool) (Settings, erro
 	s.MaxModelLen, s.MaxModelLenFrom = m.resolvedMaxModelLen(e.MaxModelLen,
 		estimateMaxModelLen(need, checkBlocks(b), m.id.defaultWindow))
 	if e.MaxModelLen.Auto() && s.MaxModelLen == 0 && m.id.defaultWindow > 0 {
-		return Settings{}, fmt.Errorf("kernelmodel: Cannot auto-fit max_model_len: not enough GPU " +
-			"memory available to serve even a single token. Try increasing `gpu_memory_utilization`")
+		// _auto_fit_max_model_len's refusal (vllm/v1/core/kv_cache_planning.py:1208-1220@3b3ffc97).
+		return Settings{}, fmt.Errorf("kernelmodel: %s", autoFitMessage(m.KVMemoryHint()))
 	}
 	if !startupCheck {
 		return s, nil
 	}
-	if err := checkEnoughKVCacheMemory(b, need, s.MaxModelLen); err != nil {
+	if err := checkEnoughKVCacheMemory(b, need, s.MaxModelLen, m.KVMemoryHint()); err != nil {
 		return Settings{}, err
 	}
 	return s, nil
@@ -136,8 +136,8 @@ func (m *Model) settings(reservedBytes int64, startupCheck bool) (Settings, erro
 
 // requestBlocks is the pool blocks one request of tokens tokens needs at most: its full-attention
 // pages and each bounded group at its admission cap (Gate). It is vLLM's
-// _max_memory_usage_bytes_from_groups over bytes_per_block (vllm/v1/core/kv_cache_utils.py:
-// 2474-2528 at v0.31.0): every group claims its own blocks from the shared pool.
+// _max_memory_usage_bytes_from_groups over bytes_per_block
+// (vllm/v1/core/kv_cache_planning.py:1085-1110@3b3ffc97): every group claims its own blocks from the shared pool.
 func (m *Model) requestBlocks(st sim.KVSequenceState, perBlock int64) func(tokens int) int64 {
 	return func(tokens int) int64 {
 		n := (m.k.SequenceVariableBytes(tokens) + perBlock - 1) / perBlock
@@ -149,14 +149,15 @@ func (m *Model) requestBlocks(st sim.KVSequenceState, perBlock int64) func(token
 }
 
 // checkBlocks is the pool blocks the start-up check plans against: the rank's pool less the
-// null block BlockPool permanently holds back (kv_cache_utils.py:2779-2786, 1012-1023). vLLM
-// compares bytes, needed = bytes_per_block x blocks <= available - bytes_per_block, which in
-// whole blocks is blocks <= floor(available / bytes_per_block) - 1.
+// null block BlockPool permanently holds back
+// (kv_cache_planning.py:114-138, 1426-1436@3b3ffc97). vLLM compares bytes, needed =
+// bytes_per_block x blocks <= available - bytes_per_block, which in whole blocks is
+// blocks <= floor(available / bytes_per_block) - 1.
 func checkBlocks(b KVBudget) int64 { return b.PerRankBlocks - 1 }
 
 // estimateMaxModelLen is the longest window whose one request fits avail blocks, at most
-// window: vLLM's binary search (_estimate_max_model_len_from_groups, kv_cache_utils.py:2531-2572
-// at v0.31.0); 0 when one token does not fit.
+// window: vLLM's binary search (_estimate_max_model_len_from_groups,
+// kv_cache_planning.py:1113-1159@3b3ffc97); 0 when one token does not fit.
 func estimateMaxModelLen(need func(int) int64, avail int64, window int) int {
 	if window <= 0 || need(1) > avail {
 		return 0
@@ -173,16 +174,26 @@ func estimateMaxModelLen(need func(int) int64, avail int64, window int) int {
 	return best
 }
 
+// autoFitMessage is _auto_fit_max_model_len's refusal when not one token fits
+// (vllm/v1/core/kv_cache_planning.py:1208-1220@3b3ffc97), word for word.
+func autoFitMessage(h kv.MemoryHint) string {
+	hint := h.String()
+	if h.AfterWarmup {
+		hint = "CUDA graph capture and warmup left no memory for the KV cache. Increase " +
+			"`gpu_memory_utilization`, reduce the memory CUDA graphs take (fewer or smaller capture sizes " +
+			"in the compilation config), or use more GPUs."
+	}
+	return "Cannot auto-fit max_model_len: not enough GPU memory available to serve even a single token. " + hint
+}
+
 // checkEnoughKVCacheMemory refuses an engine whose KV cache cannot hold one request of
-// max_model_len tokens, as vLLM v0.31.0 refuses to start it (check_enough_kv_cache_memory and
-// _check_enough_kv_cache_memory, vllm/v1/core/kv_cache_utils.py:898-935, 999-1034, applied per
-// worker at :2788-2800). The message is vLLM's, GiB rounded to two places as format_gib does
-// (vllm/utils/mem_utils.py:30-31).
-func checkEnoughKVCacheMemory(b KVBudget, need func(int) int64, maxModelLen int) error {
+// max_model_len tokens, as vLLM refuses to start it (_check_enough_kv_cache_memory,
+// vllm/v1/core/kv_cache_planning.py:99-138@3b3ffc97, applied per worker at :1444-1447). The
+// messages are vLLM's word for word (kv.NoMemoryMessage, kv.TooSmallMessage), with the hint h.
+func checkEnoughKVCacheMemory(b KVBudget, need func(int) int64, maxModelLen int, h kv.MemoryHint) error {
 	avail := checkBlocks(b)
 	if avail <= 0 {
-		return fmt.Errorf("kernelmodel: No available memory for the cache blocks. Try increasing " +
-			"`gpu_memory_utilization` when initializing the engine")
+		return fmt.Errorf("kernelmodel: %s", kv.NoMemoryMessage(h))
 	}
 	if maxModelLen <= 0 {
 		return nil // no window: requireWindowFits refuses it, naming the scenario
@@ -191,15 +202,9 @@ func checkEnoughKVCacheMemory(b KVBudget, need func(int) int64, maxModelLen int)
 	if needed <= avail {
 		return nil
 	}
-	estimated := ""
-	if n := estimateMaxModelLen(need, avail, maxModelLen); n > 0 {
-		estimated = fmt.Sprintf("Based on the available memory, the estimated maximum model length is %d. ", n)
-	}
-	gib := func(bytes int64) float64 { return math.Round(float64(bytes)/(1<<30)*100) / 100 }
-	return fmt.Errorf("kernelmodel: To serve at least one request with the model's max seq len (%d), "+
-		"(%v GiB KV cache is needed, which is larger than the available KV cache memory (%v GiB). %s"+
-		"Try increasing `gpu_memory_utilization` or decreasing `max_model_len` when initializing "+
-		"the engine", maxModelLen, gib(needed*b.PerBlockBytes), gib(b.AllocatableBytes-b.PerBlockBytes), estimated)
+	estimated := estimateMaxModelLen(need, avail, maxModelLen)
+	return fmt.Errorf("kernelmodel: %s", kv.TooSmallMessage(maxModelLen, needed*b.PerBlockBytes,
+		b.AllocatableBytes-b.PerBlockBytes, estimated, h))
 }
 
 // sequenceState is the KV store's view of the kernel's bounded per-sequence state (#1941),
@@ -207,11 +212,11 @@ func checkEnoughKVCacheMemory(b KVBudget, need func(int) int64, maxModelLen int)
 //
 // Hold is SequenceBoundedBytesAt(computed, inFlight) in whole pool blocks: what vLLM's
 // allocate_slots holds for the scheduled tokens after remove_skipped_blocks frees what the
-// window has passed (single_type_kv_cache_manager.py:178-238, 687-725, 1153-1175 at v0.31.0),
+// window has passed (single_type_kv_cache_manager.py:287-345, 816-854, 1311-1343@3b3ffc97),
 // settling at SequenceFixedBytes while decoding. Gate is vLLM's full_sequence_must_fit check
-// with apply_admission_cap (kv_cache_manager.py:517-534, single_type_kv_cache_manager.py:
-// 216-229): each window group at min(cdiv(tokens), max_admission_blocks_per_request), which
-// for the stated rings is min(SequenceBoundedBytesAt(0, tokens), SequenceAdmissionBytes).
+// with apply_admission_cap (kv_cache_manager.py:580-602@3b3ffc97,
+// single_type_kv_cache_manager.py:326-339, 1101-1127@3b3ffc97): each window group at
+// min(cdiv(tokens), max_admission_blocks_per_request), which for the stated rings is min(SequenceBoundedBytesAt(0, tokens), SequenceAdmissionBytes).
 func (m *Model) sequenceState(b KVBudget) sim.KVSequenceState {
 	if b.SequenceAdmissionBytes == 0 {
 		return sim.KVSequenceState{}
@@ -229,14 +234,15 @@ func (m *Model) sequenceState(b KVBudget) sim.KVSequenceState {
 	}
 }
 
-// resolvedMaxModelLen is the window vLLM v0.31.0 starts the engine with:
+// resolvedMaxModelLen is the window the pinned vLLM starts the engine with:
 //
 //   - a stated count is the window;
 //   - unstated, the window derived from the model configuration, which the graph states as
-//     its context window (vllm/config/model.py _get_and_verify_max_len);
+//     its context window (vllm/config/model.py _get_and_verify_max_len, :2833@3b3ffc97);
 //   - auto, that derived window shrunk to the longest one request of which a rank's KV cache
 //     holds, fitTokens (estimateMaxModelLen; _auto_fit_max_model_len,
-//     vllm/v1/core/kv_cache_utils.py:2575-2640 at v0.31.0). The kernel takes auto at the
+//     vllm/v1/core/kv_cache_planning.py:1162-1220@3b3ffc97, fed the pool less the null block at
+//     :1426-1441). The kernel takes auto at the
 //     derived cap because it cannot see the KV budget; the simulator can, so it applies the fit.
 //
 // A window one rank cannot hold is not refused here; checkEnoughKVCacheMemory refuses it.

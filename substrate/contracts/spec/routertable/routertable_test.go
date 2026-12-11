@@ -46,7 +46,7 @@ func validBound() *Bound {
 			Producer: "acme/sim", Commit: strings.Repeat("d", 40), Command: "python3 -I sweep.py"},
 		Ratios: []Ratio{{Metric: "ttft_p50_ms", Against: []string{"least-active-requests", "random-picker"},
 			Regime: Regime{Workload: WorkloadBalanced, Concurrencies: []int{16, 64, 256}, Model: "minimax-m2.5",
-				Hardware: "gb200-nvl72", EngineVersion: "0.32.0", Fabric: "ib-400g",
+				Hardware: "gb200-nvl72", EngineVersion: "0.35.0", Fabric: "ib-400g",
 				Prefill: Parallel{TP: 1, PP: 1, DP: 1}, Decode: Parallel{TP: 4, PP: 1, DP: 1, ExpertParallel: true},
 				Shapes: []string{"1P3D", "2P3D"}}, MaxRatio: 1.74}},
 		NotMeasured: []string{"No run had a shared prefix."},

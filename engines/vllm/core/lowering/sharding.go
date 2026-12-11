@@ -35,7 +35,7 @@ type sharding struct {
 }
 
 // method is the quantization method the engine builds: the one the deployment states, else the
-// checkpoint's own (ModelConfig._verify_quantization, vllm/config/model.py:1383-1462@v0.33.0).
+// checkpoint's own (ModelConfig._verify_quantization, vllm/config/model.py:1475-1567@3b3ffc97).
 func (s sharding) method() string {
 	if s.quantization != "" {
 		return s.quantization
@@ -62,8 +62,7 @@ func runsRoutedExperts(n model.Node) bool { return n.Op == model.OpGroupedGEMM &
 func (s sharding) tpLayout(n model.Node) plan.TPLayout {
 	// A Qwen3.5 DeltaNet layer's packed in_proj_ba is replicated rather than split where vLLM builds an
 	// AutoAWQ, AutoGPTQ or INC quantization config on CUDA, whose quantized linears cannot be split
-	// that way (maybe_disable_tp, vllm/model_executor/layers/mamba/gdn/qwen_gdn_linear_attn.py:853-871
-	// at v0.33.0 4ba787ec9959).
+	// that way (maybe_disable_tp, vllm/model_executor/layers/mamba/gdn/qwen_gdn_linear_attn.py:1278-1294@3b3ffc97).
 	if n.Op == model.OpGEMM && n.Role == "recurrent_in_proj_ba" && gdnBAReplicatedMethods[s.method()] {
 		return plan.TPReplicated
 	}
@@ -152,6 +151,7 @@ const (
 	emitTensorParallelUnlessSequenceParallel    emitCondition = "tensor_parallel_unless_sequence_parallel"
 	emitTensorParallelWithoutExpertParallel     emitCondition = "tensor_parallel_without_expert_parallel"
 	emitExpertParallelWithoutDispatch           emitCondition = "expert_parallel_without_dispatch"
+	emitTensorParallelWithExpertParallel        emitCondition = "tensor_parallel_with_expert_parallel"
 )
 
 // gdnBAReplicatedMethods are the quantization methods for which vLLM builds AutoAWQConfig,

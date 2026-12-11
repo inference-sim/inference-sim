@@ -5,7 +5,7 @@ A sequence (oracle/scenarios/tiering/*.json) drives a TieringOffloadingSpec's ma
 more secondary tiers through calls at the OffloadingManager interface, as
 oracle/drive_kv_interfaces.py drives the CPU tier, and records two interfaces: OffloadingManager,
 as the connector's scheduler side calls it, and SecondaryTierManager (vllm/v1/kv_offload/tiering/
-base.py:135-423@4ba787ec), as the tiering manager calls each tier. core/connector/tiering's
+base.py:254-571@3b3ffc97), as the tiering manager calls each tier. core/connector/tiering's
 replay test makes the same calls on the port and compares both.
 
 The tiers run vLLM's own code over a real directory (the file system is the transport). Nothing
@@ -29,7 +29,7 @@ A sequence:
                {"m": "put", "tier": 0, "key": "k1"}]}  another process stores it
 A tier's "root_dir" that starts "@root" is under a fresh directory for the sequence.
 
-An obj tier ("type": "obj", vllm/v1/kv_offload/tiering/obj/manager.py@4ba787ec) reaches its bucket
+An obj tier ("type": "obj", vllm/v1/kv_offload/tiering/obj/manager.py@3b3ffc97) reaches its bucket
 through NIXL's OBJ backend, which is neither installed nor reachable here: oracle/fake_nixl is an
 in-memory NIXL agent and bucket in its place (the byte transport, listed in oracle/mocks.json). Its
 transport rule matches the fs tier's: after each call every transfer the call submitted finishes,
@@ -83,9 +83,11 @@ CLOCK = VirtualClock()
 NET = {"held": False}
 SUFFIX = ".tiering.json"
 WAIT_S = 30.0
+# The SecondaryTierManager interface (vllm/v1/kv_offload/tiering/base.py:254-570@3b3ffc97); it has no
+# touch since 5d55ef1590 "[KV Offload] Remove unused touch from CachePolicy and OffloadingManager (#63900)".
 TIER_METHODS = ("lookup", "submit_store", "submit_load", "get_finished_jobs", "has_pending_work", "take_events",
-                "touch", "on_new_request", "on_request_finished", "serve_external_requests", "on_schedule_end",
-                "drain_jobs")
+                "on_new_request", "on_request_finished", "report_demand", "serve_external_requests",
+                "on_schedule_end", "drain_jobs")
 
 
 def tier_monitor():
@@ -116,6 +118,12 @@ def tier_monitor():
             return self.tiers.index(t)
 
         def job(self, j) -> dict:
+            # A promotion's keys and CPU chunks are allocated when it materializes, which may follow its
+            # submission (c0e35334b8 "Lazy CPU block allocation for FS tier (#60128)"): an unmaterialized
+            # job is recorded by the keys it requests and no chunks.
+            if not j.is_materialized():
+                return {"id": int(j.job_id), "keys": self.keys(j.requested_keys), "chunk_ids": None,
+                        "promotion": bool(j.is_promotion), **self.context(j.req_context)}
             return {"id": int(j.job_id), "keys": self.keys(j.keys), "chunk_ids": [int(c) for c in j.chunk_ids],
                     "promotion": bool(j.is_promotion), **self.context(j.req_context)}
 
@@ -130,11 +138,10 @@ def tier_monitor():
                 out["key"] = self.key(a["key"])
             elif m in ("submit_store", "submit_load"):
                 out["job"] = self.job(a["job_metadata"])
-            elif m == "touch":
-                out["keys"] = self.keys(a["keys"])
             elif m == "on_schedule_end":
                 ctx = a["context"]
                 out["new"], out["preempted"] = sorted(ctx.new_req_ids), sorted(ctx.preempted_req_ids)
+                out["live"] = sorted(ctx.live_plan_req_ids)
             return out
 
         def ret(self, iface, m, v, f):
@@ -170,7 +177,7 @@ def mapper(tier):
 def wait_transport(tier) -> None:
     """Read-only waits: the tier's I/O is done (fs: the pool is idle; obj: the fake NIXL agent
     finishes the transfers in flight), and its lookup worker posted what was flushed."""
-    from vllm.v1.kv_offload.tiering.async_lookup import LookupPhase
+    from vllm.v1.kv_offload.async_lookup import LookupPhase
     if tier.tier_type == "p2p":
         wait_p2p(tier)
         return
@@ -414,4 +421,10 @@ def main(argv) -> int:
 
 
 if __name__ == "__main__":
+    # A job's keys are a set of OffloadKey that vLLM walks (fixed_hash_seed.py): without a fixed seed the
+    # policy's eviction order, and with it the recorded keys and ids, change from one run to the next.
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    from fixed_hash_seed import fix_hash_seed  # noqa: E402
+
+    fix_hash_seed(os.path.abspath(__file__), sys.argv[1:])
     sys.exit(main(sys.argv[1:]))

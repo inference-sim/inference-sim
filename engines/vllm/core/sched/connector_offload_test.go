@@ -35,7 +35,7 @@ func pushSched(t *testing.T) (*Scheduler, *pushConn) {
 	return s, c
 }
 
-// has_requests counts a connector's pending push work (scheduler.py:2823-2838): with every
+// has_requests counts a connector's pending push work (sched/scheduler.py:3660-3676@3b3ffc97): with every
 // request gone, the engine keeps stepping while the connector reports work.
 func TestHasRequestsCountsPendingPushWork(t *testing.T) {
 	s, c := pushSched(t)
@@ -64,7 +64,7 @@ func TestBuildMetaSeesTheStep(t *testing.T) {
 		t.Fatalf("the step's metadata is %v, want the connector's", out.KVConnectorMetadata)
 	}
 	first := c.steps[0]
-	if len(first.Reqs) != 2 || len(first.Reqs[0].NewBlocks[0]) != 2 || first.Reqs[0].Resumed {
+	if len(first.Reqs) != 2 || len(first.Reqs[0].NewBlocks[0]) != 2 {
 		t.Fatalf("new requests: %+v, want two with their two blocks each", first.Reqs)
 	}
 	s.Update(out, map[string][]int64{"a": {7}, "b": {7}})

@@ -2,11 +2,11 @@
 """Writes the hand-designed hybrid Mamba scenarios under oracle/scenarios (mamba-*.json).
 
 Each scenario is a model with one full-attention (or MLA) layer type and one Mamba (MambaSpec)
-layer type, run through vLLM v0.32.0's real Scheduler by oracle/run_scheduler.py. The numbers are
+layer type, run through the pinned vLLM's real Scheduler by oracle/run_scheduler.py. The numbers are
 the post-alignment ones the engine runs with: the attention block size is the engine's block size,
-the Mamba block size equals it in "align" mode (mamba_cache_mode with prefix caching on) and is
-max_model_len in "none" mode, and the Mamba page is padded to the attention page
-(vllm/platforms/interface.py:759-1126@5df63a72). The prompts and outputs are drawn from a
+the Mamba block size equals it in "align" mode (prefix caching on; the scenario field
+mamba_cache_mode names it) and is max_model_len in "none" mode, and the Mamba page is padded to
+the attention page (vllm/platforms/interface.py:805-1248@3b3ffc97). The prompts and outputs are drawn from a
 generator seeded by the scenario's name, so the files are reproducible:
 
     python3 -I oracle/gen_mamba_scenarios.py oracle/scenarios

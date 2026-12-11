@@ -15,7 +15,7 @@ import (
 )
 
 // fields.json is the field list VLM-3 asks for: every configuration field and environment
-// variable vLLM v0.32.0 reads, each with a status, its evidence and an estimation rule. The
+// variable the pinned vLLM (Upstream.Version) reads, each with a status, its evidence and an estimation rule. The
 // names come from vLLM's source (fields/gen_fields.py, checked against the pinned commit in
 // CI); this test holds the file to the document type blis-substrate defines for it.
 //
@@ -47,7 +47,7 @@ func TestTheFieldListLoadsAndNamesThisRelease(t *testing.T) {
 	// A floor, so a generator that emits almost nothing cannot pass (X22).
 	const floor = 970
 	if len(l.Fields) < floor {
-		t.Errorf("fields.json lists %d fields, want at least %d: vLLM v0.32.0 reads more than that", len(l.Fields), floor)
+		t.Errorf("fields.json lists %d fields, want at least %d: vLLM %s reads more than that", len(l.Fields), floor, Upstream.Version)
 	}
 	for _, f := range l.Fields {
 		for _, tr := range f.Evidence.Traces {
@@ -149,12 +149,21 @@ func TestAStatedMoEBackendIsApproximatedWhereTheEnginePricesIt(t *testing.T) {
 			}
 		}
 	}
+	// A stated deep_gemm_mega_moe on SM100 is priced as the launch for the five architectures the
+	// lowering models (megaMoEOf), not as the unset field, and the approximation says so.
+	a, _ := fields.Approximate(e, fields.Facts{Value: "deep_gemm_mega_moe", ComputeCapability: "10.0"})
+	for _, want := range []string{"deep_gemm_mega_moe on an SM100 part is priced for five architectures", "mega_moe: not modelled"} {
+		if !strings.Contains(a.Differs, want) {
+			t.Errorf("the approximation covering moe_backend deep_gemm_mega_moe on SM100 does not say %q: %q", want, a.Differs)
+		}
+	}
 }
 
-// A run recorded on an earlier release states an environment variable that v0.33.0 no longer reads.
-// One upstream per release: the field list translates the variable to the v0.33.0 flags that make the
-// same selection, as a named substitution (env_var_not_in_release) that cites the vLLM commit that
-// removed it, and does not stand in where v0.33.0 has no such kernel, so the point is refused by that
+// A run recorded on an earlier release states an environment variable the pin no longer reads (neither
+// name occurs under vllm/ at 3b3ffc97). One upstream per release: the field list translates the
+// variable to the pin's flags that make the same selection, as a named substitution
+// (env_var_not_in_release) that cites the vLLM commit that removed it, and does not stand in where the
+// pin has no such kernel, so the point is refused by that
 // name. gpt-oss-120b on v0.22.0 states VLLM_USE_FLASHINFER_MOE_MXFP4_MXFP8 on B200 and
 // VLLM_MXFP4_USE_MARLIN on H200. The translated setting then meets moe_backend's own rule: FlashInfer
 // TRT-LLM on capability 10.0 is approximated, Marlin on 9.0 is not, so the H200 points pass the

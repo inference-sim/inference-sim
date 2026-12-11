@@ -69,6 +69,7 @@ new AsyncFunction('github', 'context', 'core', 'glob', 'io', 'exec', 'require', 
 `
 
 func TestGithubScriptBodies_ParseUnderNode(t *testing.T) {
+	t.Parallel()
 	bodies := githubScriptBodies(t)
 	if len(bodies) < 10 {
 		t.Fatalf("non-vacuity: found %d github-script steps, expected about 16", len(bodies))
@@ -99,6 +100,7 @@ func TestGithubScriptBodies_ParseUnderNode(t *testing.T) {
 // A body that does not parse is caught; one that uses top-level await and optional chaining is
 // accepted. Without this the test could pass against a Node that checks nothing.
 func TestGithubScriptBodies_NodeRejectsASyntaxError(t *testing.T) {
+	t.Parallel()
 	node, err := exec.LookPath("node")
 	if err != nil {
 		if os.Getenv("REQUIRE_NODE") != "" {

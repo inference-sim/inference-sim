@@ -136,3 +136,85 @@ func TestAPlacedPeerEngineThatAcceptsANegativeEndpointIsCaught(t *testing.T) {
 		t.Fatalf("CheckPeered = %v, want an error naming the negative node", err)
 	}
 }
+
+// ranked is a PeerAddressed engine of two ranks, each an echo at its own address: a message reaches
+// the rank it names, and each rank answers from its own address with its own Seq. Its fault, if set,
+// breaks a law of PeerAddressed.
+type ranked struct {
+	*FIFO
+	ranks []*echo
+	fault string
+}
+
+func (r *ranked) PeerAddr() string { return r.ranks[0].addr }
+
+func (r *ranked) PeerAddrs() []engine.PeerAddress {
+	out := []engine.PeerAddress{}
+	for _, e := range r.ranks {
+		out = append(out, engine.PeerAddress{Addr: e.addr})
+	}
+	switch r.fault {
+	case "first-not-peer-addr":
+		out[0], out[1] = out[1], out[0]
+	case "repeats":
+		out[1] = out[0]
+	}
+	return out
+}
+
+func (r *ranked) PeerAddrOf(string) string { return "" }
+
+func (r *ranked) Outbox() []engine.PeerMessage {
+	var out []engine.PeerMessage
+	for _, e := range r.ranks {
+		out = append(out, e.Outbox()...)
+	}
+	return out
+}
+
+func (r *ranked) Deliver(m engine.PeerMessage, now engine.Time) error {
+	for _, e := range r.ranks {
+		if e.addr == m.To {
+			return e.Deliver(m, now)
+		}
+	}
+	return errors.New("ranked: no rank answers at that address")
+}
+
+func newRanked(fault string) func() (engine.Engine, error) {
+	n := 0
+	return func() (engine.Engine, error) {
+		f, err := NewFIFO(fifoCfg())
+		if err != nil {
+			return nil, err
+		}
+		return &ranked{FIFO: f, fault: fault, ranks: []*echo{{FIFO: f, addr: "a:1", random: &n}, {FIFO: f, addr: "a:2", random: &n}}}, nil
+	}
+}
+
+// A script that reaches both ranks of a PeerAddressed engine: each rank's Seq starts at 1.
+var rankedScript = []PeerStep{
+	{At: 10, Msg: engine.PeerMessage{From: "b:2", To: "a:1", Seq: 1, Bytes: 32, Payload: []byte("connect")}},
+	{At: 20, Msg: engine.PeerMessage{From: "b:2", To: "a:2", Seq: 2, Bytes: 48, Payload: []byte("connect")}},
+	{At: 30, Msg: engine.PeerMessage{From: "b:2", To: "a:2", Seq: 3, Bytes: 48, Payload: []byte("fetch")}},
+}
+
+func TestAPeerEngineWithSeveralAddressesThatKeepsTheLawsPasses(t *testing.T) {
+	if err := CheckPeered(newRanked(""), rankedScript); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAPeerEngineWithSeveralAddressesThatBreaksALawIsCaught(t *testing.T) {
+	for fault, want := range map[string]string{
+		"first-not-peer-addr": "does not list PeerAddr",
+		"repeats":             "repeated address",
+	} {
+		t.Run(fault, func(t *testing.T) {
+			err := CheckPeered(newRanked(fault), rankedScript)
+			if err == nil || !strings.Contains(err.Error(), want) {
+				t.Fatalf("CheckPeered = %v, want an error naming %q", err, want)
+			}
+		})
+	}
+}

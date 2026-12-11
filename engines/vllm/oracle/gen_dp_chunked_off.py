@@ -2,7 +2,7 @@
 """Write the data-parallel scenarios that run vLLM's scheduler with enable_chunked_prefill false.
 
 Each is an existing data-parallel scenario with chunked prefill off. vLLM then requires
-max_num_batched_tokens >= max_model_len (vllm/config/scheduler.py), so the model length and the budget are both the longest prompt and output together, and the scheduler admits a prompt only whole (scheduler.py waiting loop: a prompt that does not fit
+max_num_batched_tokens >= max_model_len (SchedulerConfig.verify_max_model_len, vllm/config/scheduler.py:434-446@3b3ffc97), so the model length and the budget are both the longest prompt and output together, and the scheduler admits a prompt only whole (scheduler.py waiting loop: a prompt that does not fit
 the step's budget is not admitted in parts). The NIXL scenarios cover the roles a disaggregated deployment
 runs under data parallelism: a kv_producer pool without prefix caching, a kv_consumer pool, the same with
 async scheduling, and a consumer whose failed pull recomputes.

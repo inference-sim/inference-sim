@@ -64,9 +64,9 @@ func TestAMissingOptionalCoefficientIsDisclosedWhereItMatters(t *testing.T) {
 	}
 }
 
-// THE ENGINE RELEASE PRICED IS DISCLOSED WHEN IT IS NOT THE ONE DECLARED. The fixtures declare
-// 0.32.0, a release the vLLM rules packs cover, and the kernel encodes 0.31.0's behaviour; that
-// must show in Provenance, and must not when the scenario declares 0.31.0 itself.
+// THE ENGINE RELEASE PRICED IS DISCLOSED WHEN IT IS NOT THE ONE DECLARED. The kernel encodes the
+// behaviour of blisvllm.BehaviourVersion; a scenario that declares another release must show it in
+// Provenance, and one that declares BehaviourVersion itself must not.
 func TestTheEngineReleasePricedIsDisclosed(t *testing.T) {
 	in := fixtureInputs(t, dcpMLAFixture)
 	declared := func(v string) bool {
@@ -83,8 +83,9 @@ func TestTheEngineReleasePricedIsDisclosed(t *testing.T) {
 		}
 		return hasAssumption(k, "engine_version")
 	}
-	if !declared("0.32.0") {
-		t.Error("a 0.32.0 scenario priced at 0.31.0's behaviour discloses nothing")
+	const other = "0.0.1" // never BehaviourVersion
+	if !declared(other) {
+		t.Errorf("a %s scenario priced at %s's behaviour discloses nothing", other, blisvllm.BehaviourVersion)
 	}
 	if declared(blisvllm.BehaviourVersion) {
 		t.Errorf("a %s scenario discloses a version mismatch", blisvllm.BehaviourVersion)

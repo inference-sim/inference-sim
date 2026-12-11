@@ -11,14 +11,20 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	blissglang "github.com/inference-sim/inference-sim/engines/sglang"
+	blisvllm "github.com/inference-sim/inference-sim/engines/vllm"
+	"github.com/inference-sim/inference-sim/substrate/contracts/spec/coefficient"
 )
 
 // The host-side coefficient files a run prices an SGLang pool from are keyed by the code identity of
 // the engine's host path. These tests state the registry's host_admission_per_request twice, once
-// for each engine's code, and read the SGLang run's time to first token.
-const (
-	vllmHostCodeID   = "1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521"
-	sglangHostCodeID = "633f073b5ee057417583d09b720db20df2545a8ff841c478d713743fc6bbe40a"
+// for each engine's code, and read the SGLang run's time to first token. Each identity is the one
+// the pinned engine's code_paths.json gives its host path, so a pin that re-keys the registry
+// re-keys these tests with it.
+var (
+	vllmHostCodeID   = blisvllm.CodeIDOf(coefficient.CodePathHost)
+	sglangHostCodeID = blissglang.CodeIDOf(coefficient.CodePathHost)
 )
 
 // registrySplitAdmission copies the test registry with host_admission_per_request stated apart for

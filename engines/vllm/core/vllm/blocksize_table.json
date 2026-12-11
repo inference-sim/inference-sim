@@ -7477,5 +7477,5 @@
    "why": "the fact flashmla_built replaces the probe of the compiled extensions; the capability rules in is_flashmla_dense_supported (:51-58) and is_flashmla_sparse_supported (:61-74) run as written"
   }
  ],
- "vllm": "0fda86a35419c9c70dbfada224c838c10fbb62ad"
+ "vllm": "3b3ffc977c2acdaebfd3b02ac61ad88584266408"
 }
