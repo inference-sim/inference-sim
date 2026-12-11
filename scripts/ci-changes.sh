@@ -187,9 +187,15 @@ classify() {
     AGENTS.md)                            mark core cluster cmd scripts stack workload other ;;
     CLAUDE.md)                            mark core cluster cmd scripts stack workload other claudemd ;;
     examples/*|examplescenarios/*)        mark workload cmd ;;
-    # The filter and the shard tools decide what runs and whether it all ran: a change to one is
-    # a change to every job.
-    scripts/ci-*.sh|.github/workflows/ci.yml) for g in $groups; do mark "$g"; done ;;
+    # The filter and the shard tools decide what runs and whether it all ran: a change to one runs
+    # every Go, test and lint group, to prove routing still works. It does NOT run the engine
+    # oracles (vllm/sglang): those compare engine output against committed goldens and read no CI
+    # or Go code, so a ci.yml/ci-*.sh edit cannot change their result. This is tiered like a
+    # substrate data file (below): a push to main and the nightly run everything, and the oracle
+    # workflows (oracle-*.yml) and engine directories still trigger the oracles through their own
+    # classes, so a change to how an oracle is sharded or invoked is still covered there.
+    scripts/ci-*.sh|.github/workflows/ci.yml)
+      for g in $base_groups structure substrate; do mark "$g"; done ;;
     scripts/test-selected-deps.sh)        mark selected scripts ;;
     scripts/claude-md-size.sh)            mark claudemd scripts ;;
     scripts/*)                            mark scripts ;;
