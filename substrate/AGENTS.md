@@ -20,7 +20,10 @@ whether a second engine would need the same edit. If it would not, the change be
   deployment.
 - Every coefficient is written by its family's writer script, never by hand (SUB-4).
 - Packages under `contracts/` import only the Go standard library, the YAML parser and each
-  other, and change only compatibly (SUB-1).
+  other, and change only compatibly (SUB-1). A new seam contract may start experimental
+  (inference-sim/inference-sim#2888 H6): listed in `experimentalContracts` in
+  `substrate/tools/prcheck/apidiff.go` and saying so in its package documentation, it is
+  outside the compatibility check until a maintainer graduates it.
 - One Go module: no `go.mod` below the root (SUB-13).
 
 ## Before a pull request
@@ -185,6 +188,7 @@ keeps or introduces; CI refuses an identifier that does not exist (X14).
 - **SUB-1** (ci; target reached) Packages under contracts/ import only the Go standard library, the YAML parser and each other.
   - `ci`, pull_request: Import test (`contracts: TestKernelImportsOnlySpec`)
   - `ci`, pull_request: API-compatibility check of the contracts/ packages against the last substrate tag (`ci.yml job contracts: prcheck contracts-apidiff`)
+  - `ci`, pull_request: The API-compatibility check skips only the experimental seam contracts prcheck lists (inference-sim/inference-sim#2888 H6), each saying so in its package documentation, and refuses listing a package that was stable at the last tag (`tools/prcheck: TestExperimentalContractsAreNotCompared; TestExperimentalContractsSayTheyAre`)
 - **SUB-2** (ci; target reached) Every new or changed data field ships with its validator, a failing example for each way it can be wrong, and the JSON Schema the simulator prints for it (schema); no separate reference page is kept (X29).
   - `ci`, pull_request: Documentation-matches-types test (`contracts: TestDocFieldTablesMatchTypes`)
   - `ci`, pull_request: Strict loaders (`contracts: TestLoadRejectsUnknownFields`)
