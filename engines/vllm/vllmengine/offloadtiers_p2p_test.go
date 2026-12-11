@@ -66,7 +66,7 @@ func TestAConnectorOptionTierThatIsNotP2PIsRefused(t *testing.T) {
 	Register()
 	for name, c := range map[string]struct{ options, want string }{
 		"a device tier":              {"    secondary_tiers: [{type: fs, root_dir: /kv}]\n", "only p2p"},
-		"another connector's option": {"    load_async: true\n", "only blocks_per_chunk and secondary_tiers"},
+		"another connector's option": {"    load_async: true\n", "only blocks_per_chunk, secondary_tiers and offload_prompt_only"},
 		"an unknown key":             {"    p2p_port: 5710\n", "p2p_port not found"},
 	} {
 		t.Run(name, func(t *testing.T) {
