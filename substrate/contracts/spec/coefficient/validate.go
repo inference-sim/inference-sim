@@ -77,13 +77,12 @@ func (s *Set) Validate() *validate.Problems {
 }
 
 func (e Entry) validate(p *validate.Problems, at string) {
-	// A coefficient feeds the latency model directly, so a non-finite value poisons it
-	// exactly as a non-finite hardware figure poisons the cost model. The registry
-	// loads these through this schema, so the check belongs here. A NaN would also
-	// escape the interval bounds check below (NaN compares false to both < and >), so
-	// gate the not_charged and containment checks on finiteness to avoid a misleading
-	// second complaint about a value already reported non-finite.
-	valueFinite := p.FiniteField(at+".value", e.Value)
+	// The value and its evidence record (method, fitted, rationale, sources and the fields each
+	// method requires) are checked by the rule every evidenced value shares (ValidateProvenance),
+	// which also reports a non-finite value; the remaining checks below gate on finiteness so a
+	// non-finite value is reported once.
+	ValidateProvenance(p, at, e.Value, e.provenance())
+	valueFinite := !math.IsNaN(e.Value) && !math.IsInf(e.Value, 0)
 	if !e.Units.Valid() {
 		p.Field(at+".units", "%q is not one of %v", e.Units, vocab.AllUnits())
 	}
@@ -92,9 +91,6 @@ func (e Entry) validate(p *validate.Problems, at string) {
 	if f, ok := RequiredUnit(e.Name); ok && e.Units.Valid() && e.Units != f.Unit {
 		p.Field(at+".units", "%q has units %q, but the formula that reads it requires %q (%s)",
 			e.Name, e.Units, f.Unit, f.Why)
-	}
-	if !e.Method.Valid() {
-		p.Field(at+".method", "%q is not one of %v", e.Method, vocab.AllMethods())
 	}
 	// A scope that states nothing is not "holds everywhere": it is "applicability
 	// unknown", and a coefficient whose applicability is unknown cannot be applied.
@@ -119,27 +115,6 @@ func (e Entry) validate(p *validate.Problems, at string) {
 		}
 		seenFabric[strings.ToLower(f)] = true
 	}
-	// value 0 is reserved for a deliberately not-charged term. A zero under any other
-	// method reads as "free" when it almost always means "unfilled", so require the method
-	// to declare the intent; the converse (not_charged must be zero) is just below. Both
-	// gate on finiteness so a non-finite value is reported once, not also here.
-	if valueFinite && e.Value == 0 && e.Method != vocab.MethodNotCharged {
-		p.Field(at+".value",
-			"value 0 requires method %q (a priced-at-zero term), got method %q",
-			vocab.MethodNotCharged, e.Method)
-	}
-	if valueFinite && e.Method == vocab.MethodNotCharged && e.Value != 0 {
-		p.Field(at+".value",
-			"method not_charged declares a deliberate zero, but value is %v", e.Value)
-	}
-	// fitted marks a value obtained by fitting a curve, either to its own measured term or,
-	// for calibrated, through the cost model to end-to-end cases, so it is coherent only
-	// with those two methods.
-	if e.Fitted && e.Method != vocab.MethodMeasured && e.Method != vocab.MethodCalibrated {
-		p.Field(at+".fitted",
-			"fitted: true requires method %q or %q, got method %q",
-			vocab.MethodMeasured, vocab.MethodCalibrated, e.Method)
-	}
 	// rate_basis (SUB-5): a closed word, meaningful only for a rate in bytes per microsecond,
 	// and a work rate must say why it is not a memory rate.
 	if e.RateBasis != "" {
@@ -154,67 +129,10 @@ func (e Entry) validate(p *validate.Problems, at string) {
 		}
 	}
 	e.validateEvidenceRecords(p, at)
-	// Companion fields required by method. Gated on a known method so an unknown one is
-	// reported once (as an unknown method) rather than also as a missing companion.
-	if e.Method.Valid() {
-		// Every method but measured rests on a judgement a reader must be able to weigh,
-		// so it must carry its reasoning. (A measured value cites a source instead.)
-		if e.Method != vocab.MethodMeasured && e.Rationale == "" {
-			p.Field(at+".rationale", "method %q requires a rationale", e.Method)
-		}
-		// A value drawn from the literature or a datasheet must cite where. measured is
-		// evidenced too, but the registry carries pre-existing uncited measured entries,
-		// so a source is not required there — matching blis-registry's own validator.
-		if (e.Method == vocab.MethodLiterature || e.Method == vocab.MethodVendorSpec) &&
-			len(e.Sources) == 0 {
-			p.Field(at+".sources", "method %q requires at least one source", e.Method)
-		}
-		// VAL-1: each method needs the sources that make it checkable. A transferred value
-		// names the coefficient it came from and the rule that moved it; a roofline value
-		// cites the catalog facts it was computed from.
-		if e.Method == vocab.MethodTransferred {
-			if strings.TrimSpace(e.TransferredFrom) == "" {
-				p.Field(at+".transferred_from", "method transferred requires transferred_from")
-			}
-			if strings.TrimSpace(e.TransferRule) == "" {
-				p.Field(at+".transfer_rule", "method transferred requires transfer_rule, the stated rule that moved the value")
-			}
-		}
-		if e.Method == vocab.MethodRoofline && len(e.Sources) == 0 {
-			p.Field(at+".sources", "method roofline requires at least one source naming the catalog facts it was computed from")
-		}
-		if e.Method != vocab.MethodTransferred && (e.TransferredFrom != "" || e.TransferRule != "") {
-			p.Field(at+".transferred_from", "transferred_from and transfer_rule apply only to method transferred, got method %q", e.Method)
-		}
-		// A calibrated value is only as good as the cases it was fitted to and the ones it
-		// was held out against, so both must be on the entry.
-		if e.Method == vocab.MethodCalibrated {
-			if !e.citesKind(vocab.SourceMeasuredCase) {
-				p.Field(at+".sources", "method calibrated requires at least one source of kind %q",
-					vocab.SourceMeasuredCase)
-			}
-			if len(e.Validated) == 0 {
-				p.Field(at+".validated",
-					"method calibrated requires the held-out metrics the value was checked against")
-			}
-		}
-	}
 	// Intentional minor divergence from the Python validator: it also rejects a present-
 	// but-blank optional string (supersedes, or copied_from on a non-copied method). Go
 	// stores these as plain strings, so "" cannot be told from absent without presence
 	// tracking, and no committed set carries a blank one — so this is left unchecked.
-	for j, src := range e.Sources {
-		sat := at + ".sources[" + strconv.Itoa(j) + "]"
-		if !src.Kind.Valid() {
-			p.Field(sat+".kind", "%q is not one of %v", src.Kind, vocab.AllSourceKinds())
-		}
-		if !src.Role.Valid() {
-			p.Field(sat+".role", "%q is not one of %v", src.Role, vocab.AllSourceRoles())
-		}
-		if src.Cite == "" {
-			p.Field(sat+".cite", "required")
-		}
-	}
 	if e.CI95 != nil {
 		// A non-finite interval endpoint would silently defeat the ordering and
 		// containment checks below (every comparison with NaN is false), so reject it
@@ -234,8 +152,132 @@ func (e Entry) validate(p *validate.Problems, at string) {
 	}
 }
 
-func (e Entry) citesKind(k vocab.SourceKind) bool {
-	for _, s := range e.Sources {
+// Provenance is the evidence record of a value: the fields of an Entry that say how the value
+// was obtained and what makes that checkable. A value modeled outside the registry, such as a
+// plugin's modeled parameter (inference-sim/inference-sim#2888 H2), carries the same fields
+// and is held to the same rule (ValidateProvenance), so the two read and validate the same way.
+type Provenance struct {
+	Method          vocab.Method
+	Fitted          bool
+	Sources         []Source
+	Rationale       string
+	TransferredFrom string
+	TransferRule    string
+	Validated       MetricList
+}
+
+// provenance is the entry's evidence record.
+func (e Entry) provenance() Provenance {
+	return Provenance{Method: e.Method, Fitted: e.Fitted, Sources: e.Sources, Rationale: e.Rationale,
+		TransferredFrom: e.TransferredFrom, TransferRule: e.TransferRule, Validated: e.Validated}
+}
+
+// ValidateProvenance checks a value and its evidence record as the registry checks a
+// coefficient's, reporting under at (at+".method", at+".sources" and so on): the value is
+// finite, zero exactly for method not_charged; the method is a vocab.Method; fitted is
+// coherent only with measured and calibrated; every method but measured carries a
+// rationale; literature, vendor_spec and roofline cite a source; transferred names where
+// from and the rule that moved it, and no other method does; calibrated cites a measured case
+// and the held-out metrics it was checked against; and each source has a known kind and role
+// and a citation. Entry validation calls it; no other place states these rules.
+func ValidateProvenance(p *validate.Problems, at string, value float64, pv Provenance) {
+	// A coefficient feeds the latency model directly, so a non-finite value poisons it
+	// exactly as a non-finite hardware figure poisons the cost model. A NaN would also
+	// escape the interval bounds check (NaN compares false to both < and >), so the
+	// not_charged and containment checks gate on finiteness to avoid a misleading
+	// second complaint about a value already reported non-finite.
+	valueFinite := p.FiniteField(at+".value", value)
+	if !pv.Method.Valid() {
+		p.Field(at+".method", "%q is not one of %v", pv.Method, vocab.AllMethods())
+	}
+	// value 0 is reserved for a deliberately not-charged term. A zero under any other
+	// method reads as "free" when it almost always means "unfilled", so require the method
+	// to declare the intent; the converse (not_charged must be zero) is just below. Both
+	// gate on finiteness so a non-finite value is reported once, not also here.
+	if valueFinite && value == 0 && pv.Method != vocab.MethodNotCharged {
+		p.Field(at+".value",
+			"value 0 requires method %q (a priced-at-zero term), got method %q",
+			vocab.MethodNotCharged, pv.Method)
+	}
+	if valueFinite && pv.Method == vocab.MethodNotCharged && value != 0 {
+		p.Field(at+".value",
+			"method not_charged declares a deliberate zero, but value is %v", value)
+	}
+	// fitted marks a value obtained by fitting a curve, either to its own measured term or,
+	// for calibrated, through the cost model to end-to-end cases, so it is coherent only
+	// with those two methods.
+	if pv.Fitted && pv.Method != vocab.MethodMeasured && pv.Method != vocab.MethodCalibrated {
+		p.Field(at+".fitted",
+			"fitted: true requires method %q or %q, got method %q",
+			vocab.MethodMeasured, vocab.MethodCalibrated, pv.Method)
+	}
+	// Companion fields required by method. Gated on a known method so an unknown one is
+	// reported once (as an unknown method) rather than also as a missing companion.
+	if pv.Method.Valid() {
+		// Every method but measured rests on a judgement a reader must be able to weigh,
+		// so it must carry its reasoning. (A measured value cites a source instead.)
+		if pv.Method != vocab.MethodMeasured && pv.Rationale == "" {
+			p.Field(at+".rationale", "method %q requires a rationale", pv.Method)
+		}
+		// A value drawn from the literature or a datasheet must cite where. measured is
+		// evidenced too, but the registry carries pre-existing uncited measured entries,
+		// so a source is not required there — matching blis-registry's own validator.
+		if (pv.Method == vocab.MethodLiterature || pv.Method == vocab.MethodVendorSpec) &&
+			len(pv.Sources) == 0 {
+			p.Field(at+".sources", "method %q requires at least one source", pv.Method)
+		}
+		// VAL-1: each method needs the sources that make it checkable. A transferred value
+		// names the coefficient it came from and the rule that moved it; a roofline value
+		// cites the catalog facts it was computed from.
+		if pv.Method == vocab.MethodTransferred {
+			if strings.TrimSpace(pv.TransferredFrom) == "" {
+				p.Field(at+".transferred_from", "method transferred requires transferred_from")
+			}
+			if strings.TrimSpace(pv.TransferRule) == "" {
+				p.Field(at+".transfer_rule", "method transferred requires transfer_rule, the stated rule that moved the value")
+			}
+		}
+		if pv.Method == vocab.MethodRoofline && len(pv.Sources) == 0 {
+			p.Field(at+".sources", "method roofline requires at least one source naming the catalog facts it was computed from")
+		}
+		if pv.Method != vocab.MethodTransferred && (pv.TransferredFrom != "" || pv.TransferRule != "") {
+			p.Field(at+".transferred_from", "transferred_from and transfer_rule apply only to method transferred, got method %q", pv.Method)
+		}
+		// A calibrated value is only as good as the cases it was fitted to and the ones it
+		// was held out against, so both must be on the entry.
+		if pv.Method == vocab.MethodCalibrated {
+			if !citesKind(pv.Sources, vocab.SourceMeasuredCase) {
+				p.Field(at+".sources", "method calibrated requires at least one source of kind %q",
+					vocab.SourceMeasuredCase)
+			}
+			if len(pv.Validated) == 0 {
+				p.Field(at+".validated",
+					"method calibrated requires the held-out metrics the value was checked against")
+			}
+		}
+	}
+	ValidateSources(p, at+".sources", pv.Sources)
+}
+
+// ValidateSources checks citations as the registry checks a coefficient's sources, reporting
+// each under at+"[i]": a known kind and role, and a citation.
+func ValidateSources(p *validate.Problems, at string, sources []Source) {
+	for j, src := range sources {
+		sat := at + "[" + strconv.Itoa(j) + "]"
+		if !src.Kind.Valid() {
+			p.Field(sat+".kind", "%q is not one of %v", src.Kind, vocab.AllSourceKinds())
+		}
+		if !src.Role.Valid() {
+			p.Field(sat+".role", "%q is not one of %v", src.Role, vocab.AllSourceRoles())
+		}
+		if src.Cite == "" {
+			p.Field(sat+".cite", "required")
+		}
+	}
+}
+
+func citesKind(sources []Source, k vocab.SourceKind) bool {
+	for _, s := range sources {
 		if s.Kind == k {
 			return true
 		}

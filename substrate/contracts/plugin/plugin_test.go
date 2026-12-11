@@ -413,3 +413,27 @@ func TestGuard(t *testing.T) {
 		t.Errorf("a runtime panic: %v", err)
 	}
 }
+
+type factories struct{}
+
+func (factories) build(b plugin.Build[host]) (loop, error) { return stubFactory(b) }
+
+// The package an instance reports is the package that defines its registered factory, read
+// from the binary, whether the factory is a function, a closure or a method value: here this
+// test's own package, and never a value the plugin states.
+func TestInstancePackageIsTheFactorysPackage(t *testing.T) {
+	const here = "github.com/inference-sim/inference-sim/substrate/contracts/plugin_test"
+	s := newSeam()
+	s.Register("func", stubFactory, struct{}{})
+	s.Register("closure", func(b plugin.Build[host]) (loop, error) { return stubFactory(b) }, struct{}{})
+	s.Register("method", factories{}.build, struct{}{})
+	for _, name := range s.Names() {
+		in, err := s.New(name, 0, nil, streams(name), host{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := in.Package(); got != here {
+			t.Errorf("plugin %s: Package() = %q, want %q", name, got, here)
+		}
+	}
+}

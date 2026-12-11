@@ -38,6 +38,9 @@
 //     them back resolved (Configured): in canonical form, defaults included, each with its
 //     source, which the host checks (contracts/plugin/pluginconfig) and the Result records
 //     (#2888 H7, H2).
+//   - An instance knows the package of the factory it was built from (Instance.Package), read
+//     from the binary's symbol table, so the Result takes the plugin's module and version from
+//     the build information, never from the plugin (contracts/plugin/pluginrecord, #2888 H2).
 //   - An instance is finished once (Instance.Finish), after its run's last event, and what it
 //     reports there is returned to the caller.
 //   - A seam whose instances the simulator hosts on its simulated clock includes Hosted in its
