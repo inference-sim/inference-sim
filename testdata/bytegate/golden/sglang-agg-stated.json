@@ -15,8 +15,8 @@
     },
     "registry": {
       "source": "path",
-      "hash": "5794f65b4f209c99de6879149cf1191b52fa527dd79afd806e253c6b8658052f",
-      "combined_hash": "5794f65b4f209c99de6879149cf1191b52fa527dd79afd806e253c6b8658052f"
+      "hash": "80ed9b43f10d6d1e6af64eb5a53dc3b902c0d4382e955753321e205197b6eea4",
+      "combined_hash": "80ed9b43f10d6d1e6af64eb5a53dc3b902c0d4382e955753321e205197b6eea4"
     },
     "released_data": false,
     "build": "unreleased"
@@ -731,6 +731,7 @@
     "unread_files": [
       "acceptance/inferencex-golden-al.yaml",
       "acceptance/internal-deployment-measurements.yaml",
+      "acceptance/reflection-beam-dflash2.yaml",
       "coefficients/cost-model-collectives-inferencex.yaml",
       "coefficients/cost-model-offload-tiers.yaml",
       "routing/servingstudio-dsv41-flash.yaml"
