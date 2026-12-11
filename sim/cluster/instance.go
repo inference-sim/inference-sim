@@ -555,11 +555,11 @@ func (i *InstanceSimulator) InjectDecodeOnline(req *sim.Request, clusterTime int
 	i.drv.LandRemote(req, clusterTime)
 }
 
-// DrainWaitQueue extracts all pending (queued but not yet scheduled) requests
-// from the instance's wait queue and returns them.
+// DrainWaitQueue extracts the pending (queued, never started) requests from the instance's
+// wait queue, except those keep names, and returns them (sim.EngineDriver.DrainWaiting).
 // Used by DrainRedirect to re-inject requests elsewhere.
-func (i *InstanceSimulator) DrainWaitQueue() []*sim.Request {
-	return i.drv.DrainWaiting(i.drv.Clock)
+func (i *InstanceSimulator) DrainWaitQueue(keep func(*sim.Request) bool) []*sim.Request {
+	return i.drv.DrainWaiting(i.drv.Clock, keep)
 }
 
 // Abandon drops every request this instance holds, for an IMMEDIATE drain (sim.EngineDriver.Abandon),
@@ -684,12 +684,6 @@ func (i *InstanceSimulator) SetCallbacks(onFirstToken func(*sim.Request, int64),
 // request or preempts it back to its queue (sim.EngineDriver.OnRunState).
 func (i *InstanceSimulator) SetRunStateHook(h func(req *sim.Request, running bool)) {
 	i.drv.OnRunState = h
-}
-
-// ForgetRequest drops a request's per-request record from the engine's metrics, for a request
-// drained away to another instance (the destination re-registers it).
-func (i *InstanceSimulator) ForgetRequest(id string) {
-	delete(i.drv.Metrics.Requests, id)
 }
 
 // AdapterCapacity returns the resident LoRA adapter slots (vLLM max_loras), 0 when LoRA is inert.

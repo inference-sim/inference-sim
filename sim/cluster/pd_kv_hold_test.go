@@ -128,16 +128,19 @@ func TestPrefillKVHold_DropAtTransferStartFreesAtOnce(t *testing.T) {
 	}
 }
 
-// pdDrainAt is a test event that starts draining an instance.
-type pdDrainAt struct {
+// pdVanishAt is a test event that makes an instance vanish: it terminates at once, outside any
+// drain policy, and leaves the routable set. A Draining decode pod still takes the handoffs routed
+// to it (#2826 H3a), so a decode side that goes away is modelled as Terminated. It serves four
+// tests in two files: the two lease tests below and two in pd_decode_kv_wait_test.go.
+type pdVanishAt struct {
 	time int64
 	inst InstanceID
 }
 
-func (e *pdDrainAt) Timestamp() int64 { return e.time }
-func (e *pdDrainAt) Priority() int    { return 5 }
-func (e *pdDrainAt) Execute(cs *ClusterSimulator) {
-	cs.instanceByID(e.inst).TransitionTo(sim.InstanceStateDraining)
+func (e *pdVanishAt) Timestamp() int64 { return e.time }
+func (e *pdVanishAt) Priority() int    { return 5 }
+func (e *pdVanishAt) Execute(cs *ClusterSimulator) {
+	cs.instanceByID(e.inst).TransitionTo(sim.InstanceStateTerminated)
 }
 
 // A decode side that vanishes mid-pull sends neither a completion notice nor more heartbeats,
@@ -153,7 +156,7 @@ func TestPrefillKVHold_VanishedDecodeFreesAtLeaseExpiry(t *testing.T) {
 			cfg.PDKVLeaseUs = lease
 			cfg.Horizon = horizon
 			cs := newTestCluster(cfg, NewSliceRequestSource([]*sim.Request{holdTestRequest("r", 1, 0, 160, 4)}), nil)
-			cs.scheduleTestEvent(&pdDrainAt{time: 500_000, inst: cs.Instances()[1].ID()})
+			cs.scheduleTestEvent(&pdVanishAt{time: 500_000, inst: cs.Instances()[1].ID()})
 			mustRun(t, cs)
 			return cs
 		}
@@ -190,7 +193,7 @@ func TestPrefillKVHold_UnroutableDecodeAtStartWaitsOutTheFirstLease(t *testing.T
 		cfg.Horizon = horizon
 		cs := newTestCluster(cfg, NewSliceRequestSource([]*sim.Request{holdTestRequest("r", 1, 0, 160, 4)}), nil)
 		// The decode instance drains after routing (at arrival) and before the prefill ends.
-		cs.scheduleTestEvent(&pdDrainAt{time: 1, inst: cs.Instances()[1].ID()})
+		cs.scheduleTestEvent(&pdVanishAt{time: 1, inst: cs.Instances()[1].ID()})
 		mustRun(t, cs)
 		return cs
 	}
