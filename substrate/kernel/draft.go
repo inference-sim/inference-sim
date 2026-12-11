@@ -29,9 +29,11 @@ import (
 //
 //	autoregressive   num_spec_tokens passes of one position per request, each feeding
 //	                 the next, as MTP and EAGLE drafters run
-//	parallel_block   ONE pass of num_spec_tokens positions per request, DSpark's "each
-//	                 request emits exactly N = num_speculative_tokens query tokens"
-//	                 (vllm/v1/worker/gpu/spec_decode/dspark/speculator.py:10-11@3b3ffc97)
+//	parallel_block   ONE pass of the engine's query rows per request (DraftPolicy.BlockQueries):
+//	                 DSpark's "each request emits exactly N = num_speculative_tokens query
+//	                 tokens" (vllm/v1/worker/gpu/spec_decode/dspark/speculator.py:10-11@3b3ffc97),
+//	                 DFlash's fill-in block one bonus query more, its head over the N
+//	                 sampled rows (dflash/speculator.py:93-96, 426-427@3b3ffc97)
 //
 // Around each pass run the draft's own embedding and head, over the same rows; a
 // parallel-block drafter's sequential head runs once per draft position over one row per
@@ -232,9 +234,12 @@ func (k *Kernel) priceDraft(b kernel.Batch, s *stepShape,
 		return overlap, kernels
 	}
 
-	passes, positions := n, 1
+	// A parallel-block drafter's pass runs its query rows a request (blockQueries), and its head
+	// the n of them that sample a draft token: a fill-in block's bonus query reaches the layers
+	// and not the head.
+	passes, positions, sampled := n, 1, 1
 	if d.Drafting == model.DraftingParallelBlock {
-		passes, positions = 1, n
+		passes, positions, sampled = 1, k.blockQueries(), n
 	}
 	for i := range drafting {
 		drafting[i].Scheduled = positions
@@ -253,13 +258,28 @@ func (k *Kernel) priceDraft(b kernel.Batch, s *stepShape,
 	// What one pass costs before its head: the first pass of a drafter that runs one over the
 	// scheduled tokens has been charged above for these, so one pass fewer is charged here.
 	tBody, perBody := t, per
-	if d.Head.Count > 0 {
-		t += k.priceLayers([]price.PlannedLayer{d.Head}, nil, one, &ps, &per)
+	// The head's rows: the pass's own, or, where the pass runs queries that sample nothing, only
+	// the sampled ones, the group's agreed pad scaled to them.
+	hs := &ps
+	if sampled != positions {
+		head := make([]kernel.ReqShape, len(drafting))
+		for i := range drafting {
+			head[i] = drafting[i]
+			head[i].Scheduled = sampled
+		}
+		hb := kernel.Batch{Reqs: head, DecodeThreshold: sampled, SMBudget: b.SMBudget}
+		hb.PadTokens = max(b.DraftPaddedTokens/positions*sampled-len(drafting)*sampled, 0)
+		hshape := k.shapeOf(hb)
+		hs = &hshape
 	}
-	// The draft's logits are gathered like the target's, over every draft row
-	// (compute_draft_logits, vllm/models/deepseek_v41/nvidia/dspark.py:489-495@3b3ffc97).
 	if d.Head.Count > 0 {
-		on, cross := k.logitsGather(d.Head, ps.tokensF, price.ActivationBytes)
+		t += k.priceLayers([]price.PlannedLayer{d.Head}, nil, one, hs, &per)
+	}
+	// The draft's logits are gathered like the target's, over every sampled draft row
+	// (compute_draft_logits, vllm/models/deepseek_v41/nvidia/dspark.py:489-495@3b3ffc97;
+	// sample_indices, vllm/v1/worker/gpu/spec_decode/dflash/speculator.py:426-427@3b3ffc97).
+	if d.Head.Count > 0 {
+		on, cross := k.logitsGather(d.Head, hs.tokensF, price.ActivationBytes)
 		per[idxNVLink] += on
 		per[idxNIC] += cross
 		per[clsCollectives] += on + cross
@@ -318,8 +338,9 @@ func (k *Kernel) draftHasOwnGraphs() bool {
 // FULL and the draft attention supports uniform-batch graphs (and the drafter is neither
 // context-KV-only nor a replicated PCP draft), NONE otherwise -- "PIECEWISE cudagraphs are
 // not supported for dflash" (dflash/speculator.py:165-193@3b3ffc97) -- over the same capture sizes, each rounded to its own
-// uniform query width, num_query_per_req, which is num_speculative_tokens for DSpark's
-// anchor-as-first layout (num_query_tokens with sample_from_anchor set, dflash/config.py:105-107@3b3ffc97) and is the positions priceDraft runs.
+// uniform query width, num_query_per_req (blockQueries): num_speculative_tokens for DSpark's
+// anchor-as-first layout and one more for DFlash's fill-in layout (num_query_tokens,
+// dflash/config.py:104-107@3b3ffc97), the positions priceDraft runs.
 // So its ceiling is its own, the largest capture size rounded up to K that stays within the
 // capture ceiling and max_num_seqs (uniformCaptureTokens; _init_candidates,
 // gpu/cudagraph_utils.py:330-354@3b3ffc97): at K = 5 under a 64-token capture the target's 6-token
@@ -348,11 +369,12 @@ func (k *Kernel) draftHost(b kernel.Batch, kernels int) time.Duration {
 	// agreed (Batch.DraftPaddedTokens, coordinate_batch_across_dp), not on this rank's own
 	// requests: a lighter rank replays the group's graph, and stores context rows up to that
 	// graph's width. A caller that states no pad prices the rank's own requests, as before.
+	q := k.blockQueries()
 	graphReqs := reqs
-	if n > 0 && b.DraftPaddedTokens > 0 {
-		graphReqs = max(reqs, b.DraftPaddedTokens/n)
+	if q > 0 && b.DraftPaddedTokens > 0 {
+		graphReqs = max(reqs, b.DraftPaddedTokens/q)
 	}
-	tokens := graphReqs * n
+	tokens := graphReqs * q
 	if k.graphDecode != graphModeFull || tokens == 0 || tokens > k.draftCaptureTokens {
 		return time.Duration(float64(k.launchEager) * float64(kernels))
 	}

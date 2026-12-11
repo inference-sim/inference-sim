@@ -266,6 +266,9 @@ func TestFactoryRefuses(t *testing.T) {
 		{"an unknown policy", Version, "scheduling_policy: sjf\n", "fcfs and priority"},
 		{"an unmodelled draft method", Version, "speculative_config: {method: medusa, num_speculative_tokens: 3}\n", "not built"},
 		{"a drafter tier 2 does not diff-test", Version, "speculative_config: {method: draft_model, num_speculative_tokens: 3}\n", "not built"},
+		// The methods #2646 still covers: suffix, ngram_gpu and extract_hidden_states.
+		{"suffix", Version, "speculative_config: {method: suffix, num_speculative_tokens: 3}\n", "not built"},
+		{"ngram_gpu", Version, "speculative_config: {method: ngram_gpu, num_speculative_tokens: 3}\n", "not built"},
 		// Platform.validate_environ refuses any value of the env key but 1
 		// (vllm/platforms/interface.py:1690-1706@3b3ffc97), and no key or field chooses a runner.
 		{"the V1 runner as its env key", Version, "" +
@@ -356,6 +359,11 @@ func TestFactoryAccepts(t *testing.T) {
 		{"ngram with async stated off", "async_scheduling: false\nspeculative_config: {method: ngram, num_speculative_tokens: 3}\n"},
 		{"ngram with async unstated", "speculative_config: {method: ngram, num_speculative_tokens: 3}\n"},
 		{"dspark", "speculative_config: {method: dspark, num_speculative_tokens: 3}\n"},
+		// dflash's scheduler numbers are tier 2's (spec-dflash, spec-dflash-draft-swa-*) and its
+		// batch queue tier 3's (t3-async-dflash); suffix, its refused neighbour, is in TestFactoryRefuses.
+		{"dflash", "speculative_config: {method: dflash, num_speculative_tokens: 7}\n"},
+		{"dflash with adaptive verification", "" +
+			"speculative_config: {method: dflash, num_speculative_tokens: 7, enable_adaptive_verification: true}\n"},
 		{"dspark beside the env key", "env: {VLLM_USE_V2_MODEL_RUNNER: \"1\"}\n" +
 			"speculative_config: {method: dspark, num_speculative_tokens: 3}\n"},
 		{"async scheduling with PP", "async_scheduling: true\npipeline_parallel_size: 2\n"},

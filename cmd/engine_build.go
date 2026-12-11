@@ -977,9 +977,22 @@ func setAcceptanceOverrides(fl *pflag.FlagSet, k int) {
 	kernelmodel.SetAcceptanceOverrides(acceptanceOverridesOf(fl, k))
 }
 
+// setCommandLineAcceptanceOverrides hands the kernel the command line's acceptance layers alone,
+// before the first pool opens: an adaptive pool resolves its acceptance when it opens
+// (kernelmodel resolveAcceptance), which is before the workload is read and setAcceptanceOverrides
+// runs. The CLI value is stated at K 0; cliAtK restates it at each pool's own K.
+func setCommandLineAcceptanceOverrides(fl *pflag.FlagSet) {
+	kernelmodel.SetAcceptanceOverrides(acceptanceOverridesWith(fl, 0, nil))
+}
+
 // acceptanceOverridesOf is the run's acceptance layers beyond the scenario file
 // (setAcceptanceOverrides).
 func acceptanceOverridesOf(fl *pflag.FlagSet, k int) kernelmodel.AcceptanceOverrides {
+	return acceptanceOverridesWith(fl, k, workloadAcceptance)
+}
+
+// acceptanceOverridesWith is acceptanceOverridesOf with the workload's terms given.
+func acceptanceOverridesWith(fl *pflag.FlagSet, k int, workload *acceptance.Workload) kernelmodel.AcceptanceOverrides {
 	var cli *acceptance.Value
 	switch {
 	case fl.Changed(build.AcceptanceRateFlag):
@@ -993,10 +1006,10 @@ func acceptanceOverridesOf(fl *pflag.FlagSet, k int) kernelmodel.AcceptanceOverr
 		cli.Realisation = acceptance.Realisation(speculativeRealisation)
 	}
 	var terms *acceptance.Workload
-	if workloadAcceptance != nil || fl.Changed(build.AcceptanceThinkingFlag) || fl.Changed(build.AcceptanceCategoryFlag) {
+	if workload != nil || fl.Changed(build.AcceptanceThinkingFlag) || fl.Changed(build.AcceptanceCategoryFlag) {
 		var w acceptance.Workload
-		if workloadAcceptance != nil {
-			w = *workloadAcceptance
+		if workload != nil {
+			w = *workload
 		}
 		if fl.Changed(build.AcceptanceThinkingFlag) {
 			w.Thinking = acceptance.Thinking(speculativeThinking)

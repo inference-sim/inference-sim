@@ -10,13 +10,13 @@
   "data": {
     "catalog": {
       "source": "path",
-      "hash": "a6f27c291caabcc8abaf0dceec509e0c85af13d8b6b48c28d07b454d2c1fa280",
-      "combined_hash": "a6f27c291caabcc8abaf0dceec509e0c85af13d8b6b48c28d07b454d2c1fa280"
+      "hash": "fd50fb43bd6fb4ce442c811d04bd322710aa695526a35e6409c58a5391b4c618",
+      "combined_hash": "fd50fb43bd6fb4ce442c811d04bd322710aa695526a35e6409c58a5391b4c618"
     },
     "registry": {
       "source": "path",
-      "hash": "5794f65b4f209c99de6879149cf1191b52fa527dd79afd806e253c6b8658052f",
-      "combined_hash": "5794f65b4f209c99de6879149cf1191b52fa527dd79afd806e253c6b8658052f"
+      "hash": "4970a5e46cfc20b24d689b1aa210b8bf2ac513a5853335a2b22621bcc5d9bbd0",
+      "combined_hash": "4970a5e46cfc20b24d689b1aa210b8bf2ac513a5853335a2b22621bcc5d9bbd0"
     },
     "released_data": false,
     "build": "unreleased"
@@ -818,6 +818,7 @@
     "unread_files": [
       "acceptance/inferencex-golden-al.yaml",
       "acceptance/internal-deployment-measurements.yaml",
+      "acceptance/reflection-beam-dflash2.yaml",
       "coefficients/cost-model-collectives-inferencex.yaml",
       "coefficients/cost-model-fabric.yaml",
       "coefficients/cost-model-offload-tiers.yaml",

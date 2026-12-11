@@ -315,6 +315,9 @@ func adoptKernelDeployment(cmd *cobra.Command) {
 	prefixCacheRecords = nil
 	// The router's inputs are the deployment's too: its router block and pool labels.
 	adoptScenarioRouter(shape)
+	// An adaptive pool sizes its verify budget from the run's acceptance when it opens, so the
+	// command line's selectors must reach the kernel first (setCommandLineAcceptanceOverrides).
+	setCommandLineAcceptanceOverrides(cmd.Flags())
 	if err := openFirstPool(in, &a); err != nil {
 		logrus.Fatalf("%v", err)
 	}

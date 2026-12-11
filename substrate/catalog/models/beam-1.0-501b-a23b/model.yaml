@@ -1,0 +1,13 @@
+name: beam-1.0-501b-a23b
+# Apache-2.0 is on the allow-list (contracts/vocab/licence.go), so config.json is committed as
+# the file at this revision. The licence is the model card's, as the provider's API record of the
+# revision states it (cardData.license).
+source:
+  provider: huggingface
+  repo: reflection/Beam-1.0-501B-A23B
+  revision: 26ffcbfd40e0167180348f80658bc36f33fe9b10
+  retrieved: 2026-12-09
+licence:
+  id: Apache-2.0
+  evidence: https://huggingface.co/api/models/reflection/Beam-1.0-501B-A23B/revision/26ffcbfd40e0167180348f80658bc36f33fe9b10
+drafters: [beam-1.0-501b-a23b-dflash2]
