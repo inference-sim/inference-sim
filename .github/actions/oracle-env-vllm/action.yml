@@ -62,7 +62,17 @@ runs:
         engine="$(sed -n 's/^\tCommit *= *"\([0-9a-f]\{40\}\)"$/\1/p' internal/upstream/upstream.go)"
         test -n "$engine"
         echo "engine-commit=$engine" >> "$GITHUB_OUTPUT"
+    # The checkout is cached under the commit it is at, as oracle-env-sglang's srccache does for
+    # sglang-source: a commit names one tree, so the key can never be stale. A restored checkout
+    # is still checked against the pin (the next step either way), and must have no change to
+    # any file.
+    - id: srccache
+      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      with:
+        path: engines/vllm/vllm-source
+        key: vllm-source-${{ steps.pin.outputs.commit }}
     - name: check out vLLM at that commit
+      if: steps.srccache.outputs.cache-hit != 'true'
       uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       with:
         persist-credentials: false
@@ -73,9 +83,21 @@ runs:
     - name: the checked-out vLLM is the pinned commit
       shell: bash
       working-directory: engines/vllm
-      run: test "$(git -C vllm-source rev-parse HEAD)" = "${{ steps.pin.outputs.commit }}"
-    - name: check out vLLM at the commit the engine models
+      run: |
+        set -euo pipefail
+        test "$(git -C vllm-source rev-parse HEAD)" = "${{ steps.pin.outputs.commit }}"
+        test -z "$(git -C vllm-source status --porcelain)"
+    # Cached by the same pattern, under the engine commit instead of the oracle commit. A
+    # distinct key prefix (not "vllm-source-") keeps the two caches apart even on the (rare)
+    # run where the oracle and engine commits are the same value: they cache different paths.
+    - id: enginesrccache
       if: inputs.engine-source == 'true'
+      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      with:
+        path: engines/vllm/vllm-engine-source
+        key: vllm-engine-source-${{ steps.pin.outputs.engine-commit }}
+    - name: check out vLLM at the commit the engine models
+      if: inputs.engine-source == 'true' && steps.enginesrccache.outputs.cache-hit != 'true'
       uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       with:
         persist-credentials: false
@@ -87,7 +109,10 @@ runs:
       if: inputs.engine-source == 'true'
       shell: bash
       working-directory: engines/vllm
-      run: test "$(git -C vllm-engine-source rev-parse HEAD)" = "${{ steps.pin.outputs.engine-commit }}"
+      run: |
+        set -euo pipefail
+        test "$(git -C vllm-engine-source rev-parse HEAD)" = "${{ steps.pin.outputs.engine-commit }}"
+        test -z "$(git -C vllm-engine-source status --porcelain)"
     # The packages are installed into a virtual environment, cached under the runner kind, the
     # exact Python and the hash of every file that defines the lock, as oracle-env-sglang does: a
     # changed lock, hash list or Python installs afresh, and a venv (which links to its Python by

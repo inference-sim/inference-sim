@@ -510,8 +510,9 @@ func RankInPool(id string, firstDecode int) int {
 
 // RequireCapacity refuses a run whose instances do not fit the scenario's pools: each
 // simulated instance is one data-parallel rank of the pool's layout, and a pool holds as many
-// as its nodes have GPUs for. Called once the instance counts are final. colocated is the
-// run's kernel (nil when none is open).
+// as its nodes have GPUs for. A group that would start inside a node is refused too
+// (Model.RankTilingError). Called once the instance counts are final. colocated is the run's
+// kernel (nil when none is open).
 func RequireCapacity(scenario string, colocated *kernelmodel.Model, p *Pools, top Topology) error {
 	return requireCapacity(scenario, colocated, p, top, (*kernelmodel.Model).RankCapacity, "rank(s)")
 }
@@ -529,6 +530,9 @@ func requireCapacity(scenario string, colocated *kernelmodel.Model, p *Pools, to
 	}
 	check := func(role string, n int, m *kernelmodel.Model) error {
 		if err := m.GroupLayoutError(); err != nil && unit != "rank(s)" {
+			return fmt.Errorf("scenario %q's %s pool: %w", scenario, m.Role(), err)
+		}
+		if err := m.RankTilingError(n); err != nil && unit == "rank(s)" {
 			return fmt.Errorf("scenario %q's %s pool: %w", scenario, m.Role(), err)
 		}
 		if c := capacity(m); n > c {
