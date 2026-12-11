@@ -77,7 +77,7 @@ classify() {
          tools/kernelscore tools/metricscore tools/sensitivity tools/signedprobe && mark kernel
   any_of own sim/workload                   && mark workload
   any_of own cmd                            && mark cmd
-  any_of own . sim/internal/testutil        && mark root
+  any_of own . sim/internal/testutil cmd/blismain && mark root
   any_of own scripts                        && mark scripts
   any_of own sim/llmd                       && mark llmd
   any_of own internal/bytegate              && mark bytegate
@@ -104,14 +104,15 @@ classify() {
   any_of dep internal/stack                 && mark cmd root other bytegate
   any_of dep internal/substratedata         && mark cmd scripts bytegate other
   any_of dep cmd                            && mark root other bytegate
-  any_of dep .                              && mark root bytegate cmd
+  any_of dep . cmd/blismain                 && mark root bytegate cmd
   # The blis binary: the byte gate builds it, and selected-deps lists the engine and router
   # packages it links (an added import changes the list). tools/ and scripts/ are not linked.
-  any_of dep . cmd internal/stack sim sim/check sim/cluster sim/estimate sim/fpmath sim/llmd sim/saturation sim/trace \
+  any_of dep . cmd cmd/blismain internal/stack sim sim/check sim/cluster sim/estimate sim/fpmath sim/llmd sim/saturation sim/trace \
          sim/workload                       && mark bytegate selected
-  # main.go and defaults.yaml (embedded) are the binary every blis-run job builds.
+  # main.go, defaults.yaml, and cmd/blismain/blismain.go with the copy of defaults.yaml it embeds
+  # and installs, are the binary every blis-run job builds.
   case "$p" in
-    main.go|defaults.yaml) mark root bytegate cmd cluster workload kernel build selected ;;
+    main.go|defaults.yaml|cmd/blismain/blismain.go|cmd/blismain/defaults.yaml) mark root bytegate cmd cluster workload kernel build selected ;;
   esac
 
   # -- Any Go file: build and lint see it; cmd's repository guards scan every Go source. ----------
@@ -150,7 +151,7 @@ classify() {
   # -- Modules and the stack record. -----------------------------------------------------------
   case "$p" in
     go.mod|go.sum)           for g in $groups; do mark "$g"; done ;;
-    stack.json|guides.lock)  mark cmd other stack selected root bytegate ;;
+    stack.json|cmd/blismain/stack.json|guides.lock)  mark cmd other stack selected root bytegate ;;
   esac
 
   # -- Data trees (grep evidence + deletion run in the header). --------------------------------

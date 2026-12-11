@@ -155,6 +155,14 @@ func TestAStatedMoEBackendIsApproximatedWhereTheEnginePricesIt(t *testing.T) {
 			}
 		}
 	}
+	// A stated deep_gemm_mega_moe on SM100 is priced as the launch for the five architectures the
+	// lowering models (megaMoEOf), not as the unset field, and the approximation says so.
+	a, _ := fields.Approximate(e, fields.Facts{Value: "deep_gemm_mega_moe", ComputeCapability: "10.0"})
+	for _, want := range []string{"deep_gemm_mega_moe on an SM100 part is priced for five architectures", "mega_moe: not modelled"} {
+		if !strings.Contains(a.Differs, want) {
+			t.Errorf("the approximation covering moe_backend deep_gemm_mega_moe on SM100 does not say %q: %q", want, a.Differs)
+		}
+	}
 }
 
 // A run recorded on an earlier release states an environment variable the pin no longer reads (neither

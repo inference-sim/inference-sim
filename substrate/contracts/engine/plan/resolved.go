@@ -474,6 +474,16 @@ func (p PoolPlan) ValidateResolved() error {
 			}
 		}
 	}
+	for i, r := range p.FusedGEMMRoles {
+		if r == "" {
+			bad = append(bad, fmt.Sprintf("FusedGEMMRoles[%d] names no role", i))
+		}
+		for j := range i {
+			if p.FusedGEMMRoles[j] == r {
+				bad = append(bad, fmt.Sprintf("FusedGEMMRoles[%d] names role %q, which FusedGEMMRoles[%d] already does", i, r, j))
+			}
+		}
+	}
 	for i, c := range p.Cache.Paging {
 		switch {
 		case c.Cache == "":

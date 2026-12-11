@@ -118,6 +118,9 @@ type PlannedGEMM struct {
 	// sequence parallelism on, the GEMM runs on ceil(tokens / tp) rows with its whole
 	// weight; with it off, the layout above applies over every token.
 	TokenSharded bool
+	// Fused is whether the engine runs the GEMM inside one fused launch that overlaps its weight
+	// read with its compute (PlanOptions.Fused), so it costs the longer of the two.
+	Fused bool
 	// WeightBytes is the whole GEMM's resident bytes, scales included, before any split:
 	// zero on an alias, whose weights are resident where they live. WeightReadBytes is
 	// what a step reads, which on an alias is its target's.
@@ -176,6 +179,9 @@ type PlanOptions struct {
 	// under the model's own sequence parallelism, which the node is told as PlannedGEMM.TokenSharded
 	// and the like. Nil shards none.
 	TokenSharded func(model.Node) bool
+	// Fused is whether the engine runs a GEMM node inside one fused launch that overlaps its
+	// weight read with its compute, which the node is told as PlannedGEMM.Fused. Nil fuses none.
+	Fused func(model.Node) bool
 }
 
 // PlannedLayer is one layer kind with its multiplicity and its pre-summed work.
@@ -872,6 +878,7 @@ func planNodes(section string, nodes []model.Node, em Emitter, o PlanOptions,
 			g := PlannedGEMM{
 				N: n.N, K: n.K, FLOPsPerToken: f, ShardN: shardN,
 				Replicated: layout == plan.TPReplicated, WorldSharded: layout == plan.TPColumnWorld, TokenSharded: tokenSharded,
+				Fused:       o.Fused != nil && o.Fused(n),
 				WeightBytes: resident, WeightReadBytes: read, Format: o.Format(n),
 				MHCFn:  mhcFn.MatchString(n.Role),
 				Router: routedExperts > 0 && n.N == routedExperts && n.K == hidden,
@@ -905,7 +912,7 @@ func planNodes(section string, nodes []model.Node, em Emitter, o PlanOptions,
 			if wasFusable >= 0 && !separate {
 				prev := &pl.DenseGEMMs[wasFusable]
 				if prev.ShardN && g.ShardN && prev.K == g.K && prev.Format == g.Format &&
-					prev.Replicated == g.Replicated && prev.TokenSharded == g.TokenSharded {
+					prev.Replicated == g.Replicated && prev.TokenSharded == g.TokenSharded && prev.Fused == g.Fused {
 					prev.N += g.N
 					prev.FLOPsPerToken += g.FLOPsPerToken
 					prev.WeightBytes += g.WeightBytes
