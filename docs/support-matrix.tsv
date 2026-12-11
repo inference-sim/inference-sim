@@ -2199,14 +2199,14 @@ kimi-k3.1	vllm	gb300	ib-800g	agg	8	16	runs			measured=93;vendor_spec=14;assumed=
 kimi-k3.1	vllm	gb300	ib-800g	pd	8	16	runs			measured=186;vendor_spec=28;assumed=132;not_charged=2	
 kimi-k3.1	vllm	gb300	roce-800g	agg	8	16	runs			measured=93;vendor_spec=14;assumed=66;not_charged=1	
 kimi-k3.1	vllm	gb300	roce-800g	pd	8	16	runs			measured=186;vendor_spec=28;assumed=132;not_charged=2	
-kimi-k3.1	vllm	h100	ib-400g	agg	64	16	refused	heads_not_divisible			pools[0].parallel: Total number of attention heads (96) must be divisible by tensor parallel size (64). Engine 0.35.0+3b3ffc977c2a refuses it at startup
-kimi-k3.1	vllm	h100	ib-400g	pd	64	16	refused	heads_not_divisible			the scenario's prefill pool: pools[0].parallel: Total number of attention heads (96) must be divisible by tensor parallel size (64). Engine 0.35.0+3b3ffc977c2a refuses it at startup
-kimi-k3.1	vllm	h100	roce-400g	agg	64	16	refused	heads_not_divisible			pools[0].parallel: Total number of attention heads (96) must be divisible by tensor parallel size (64). Engine 0.35.0+3b3ffc977c2a refuses it at startup
-kimi-k3.1	vllm	h100	roce-400g	pd	64	16	refused	heads_not_divisible			the scenario's prefill pool: pools[0].parallel: Total number of attention heads (96) must be divisible by tensor parallel size (64). Engine 0.35.0+3b3ffc977c2a refuses it at startup
-kimi-k3.1	vllm	h200	ib-400g	agg	24	16	runs			measured=110;transferred=3;literature=1;vendor_spec=14;assumed=46;not_charged=1	
-kimi-k3.1	vllm	h200	ib-400g	pd	24	16	runs			measured=220;transferred=6;literature=2;vendor_spec=28;assumed=92;not_charged=2	
-kimi-k3.1	vllm	h200	roce-400g	agg	24	16	runs			measured=110;transferred=3;vendor_spec=14;assumed=47;not_charged=1	
-kimi-k3.1	vllm	h200	roce-400g	pd	24	16	runs			measured=220;transferred=6;vendor_spec=28;assumed=94;not_charged=2	
+kimi-k3.1	vllm	h100	ib-400g	agg	24	16	runs			measured=114;calibrated=1;literature=1;vendor_spec=14;assumed=48;not_charged=1	
+kimi-k3.1	vllm	h100	ib-400g	pd	24	16	runs			measured=228;calibrated=2;literature=2;vendor_spec=28;assumed=96;not_charged=2	
+kimi-k3.1	vllm	h100	roce-400g	agg	24	16	runs			measured=114;calibrated=1;vendor_spec=14;assumed=49;not_charged=1	
+kimi-k3.1	vllm	h100	roce-400g	pd	24	16	runs			measured=228;calibrated=2;vendor_spec=28;assumed=98;not_charged=2	
+kimi-k3.1	vllm	h200	ib-400g	agg	16	16	runs			measured=110;calibrated=1;transferred=2;literature=1;vendor_spec=14;assumed=47;not_charged=1	
+kimi-k3.1	vllm	h200	ib-400g	pd	16	16	runs			measured=220;calibrated=2;transferred=4;literature=2;vendor_spec=28;assumed=94;not_charged=2	
+kimi-k3.1	vllm	h200	roce-400g	agg	16	16	runs			measured=110;calibrated=1;transferred=2;vendor_spec=14;assumed=48;not_charged=1	
+kimi-k3.1	vllm	h200	roce-400g	pd	16	16	runs			measured=220;calibrated=2;transferred=4;vendor_spec=28;assumed=96;not_charged=2	
 kimi-k3	sglang	b200	ib-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture KimiK3ForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)
 kimi-k3	sglang	b200	ib-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture KimiK3ForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)
 kimi-k3	sglang	b200	roce-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture KimiK3ForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)
@@ -2247,14 +2247,14 @@ kimi-k3	vllm	gb300	ib-800g	agg	8	16	runs			measured=93;vendor_spec=14;assumed=62
 kimi-k3	vllm	gb300	ib-800g	pd	8	16	runs			measured=186;vendor_spec=28;assumed=124;not_charged=2	
 kimi-k3	vllm	gb300	roce-800g	agg	8	16	runs			measured=93;vendor_spec=14;assumed=62;not_charged=1	
 kimi-k3	vllm	gb300	roce-800g	pd	8	16	runs			measured=186;vendor_spec=28;assumed=124;not_charged=2	
-kimi-k3	vllm	h100	ib-400g	agg	64	16	refused	heads_not_divisible			pools[0].parallel: Total number of attention heads (96) must be divisible by tensor parallel size (64). Engine 0.35.0+3b3ffc977c2a refuses it at startup
-kimi-k3	vllm	h100	ib-400g	pd	64	16	refused	heads_not_divisible			the scenario's prefill pool: pools[0].parallel: Total number of attention heads (96) must be divisible by tensor parallel size (64). Engine 0.35.0+3b3ffc977c2a refuses it at startup
-kimi-k3	vllm	h100	roce-400g	agg	64	16	refused	heads_not_divisible			pools[0].parallel: Total number of attention heads (96) must be divisible by tensor parallel size (64). Engine 0.35.0+3b3ffc977c2a refuses it at startup
-kimi-k3	vllm	h100	roce-400g	pd	64	16	refused	heads_not_divisible			the scenario's prefill pool: pools[0].parallel: Total number of attention heads (96) must be divisible by tensor parallel size (64). Engine 0.35.0+3b3ffc977c2a refuses it at startup
-kimi-k3	vllm	h200	ib-400g	agg	24	16	runs			measured=110;calibrated=1;transferred=3;literature=1;vendor_spec=14;assumed=42;not_charged=1	
-kimi-k3	vllm	h200	ib-400g	pd	24	16	runs			measured=220;calibrated=2;transferred=6;literature=2;vendor_spec=28;assumed=84;not_charged=2	
-kimi-k3	vllm	h200	roce-400g	agg	24	16	runs			measured=110;calibrated=1;transferred=3;vendor_spec=14;assumed=43;not_charged=1	
-kimi-k3	vllm	h200	roce-400g	pd	24	16	runs			measured=220;calibrated=2;transferred=6;vendor_spec=28;assumed=86;not_charged=2	
+kimi-k3	vllm	h100	ib-400g	agg	24	16	runs			measured=114;calibrated=1;literature=1;vendor_spec=14;assumed=44;not_charged=1	
+kimi-k3	vllm	h100	ib-400g	pd	24	16	runs			measured=228;calibrated=2;literature=2;vendor_spec=28;assumed=88;not_charged=2	
+kimi-k3	vllm	h100	roce-400g	agg	24	16	runs			measured=114;calibrated=1;vendor_spec=14;assumed=45;not_charged=1	
+kimi-k3	vllm	h100	roce-400g	pd	24	16	runs			measured=228;calibrated=2;vendor_spec=28;assumed=90;not_charged=2	
+kimi-k3	vllm	h200	ib-400g	agg	16	16	runs			measured=110;calibrated=2;transferred=2;literature=1;vendor_spec=14;assumed=43;not_charged=1	
+kimi-k3	vllm	h200	ib-400g	pd	16	16	runs			measured=220;calibrated=4;transferred=4;literature=2;vendor_spec=28;assumed=86;not_charged=2	
+kimi-k3	vllm	h200	roce-400g	agg	16	16	runs			measured=110;calibrated=2;transferred=2;vendor_spec=14;assumed=44;not_charged=1	
+kimi-k3	vllm	h200	roce-400g	pd	16	16	runs			measured=220;calibrated=4;transferred=4;vendor_spec=28;assumed=88;not_charged=2	
 laguna-s-2.1-nvfp4	sglang	b200	ib-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture LagunaForCausalLM is not lowered (inference-sim/inference-sim#2344)
 laguna-s-2.1-nvfp4	sglang	b200	ib-400g	pd	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture LagunaForCausalLM is not lowered (inference-sim/inference-sim#2344)
 laguna-s-2.1-nvfp4	sglang	b200	roce-400g	agg	1	0	refused	sglang_not_lowered	inference-sim/inference-sim#2344		pool 0: architecture LagunaForCausalLM is not lowered (inference-sim/inference-sim#2344)

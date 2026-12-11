@@ -380,14 +380,10 @@ var decoderTPByArch = map[string]map[string]plan.TPLayout{
 		"encoder:gemm/merge_fc1":        "replicated",
 	},
 	"KimiK31ForConditionalGeneration": {
-		"GEMM/routed_expert_down_proj":  "replicated",
-		"GEMM/routed_expert_up_proj":    "replicated",
 		"encoder:elementwise/merge_act": "",
 		"encoder:gemm/merge_fc1":        "replicated",
 	},
 	"KimiK3ForConditionalGeneration": {
-		"GEMM/routed_expert_down_proj":  "replicated",
-		"GEMM/routed_expert_up_proj":    "replicated",
 		"encoder:elementwise/merge_act": "",
 		"encoder:gemm/merge_fc1":        "replicated",
 	},

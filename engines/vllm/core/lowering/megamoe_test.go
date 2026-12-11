@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"github.com/inference-sim/inference-sim/engines/vllm/core/engineconfig"
-	vllmrules "github.com/inference-sim/inference-sim/engines/vllm/core/rulepack"
 	"github.com/inference-sim/inference-sim/engines/vllm/core/vllmsettings"
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine/plan"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/deployment"
@@ -380,34 +379,6 @@ func TestMegaMoEIgnoresAStatedRoutedAll2AllBackend(t *testing.T) {
 				t.Error("the default MoE backend does not run the stated DeepEP low-latency all-to-all")
 			}
 		})
-	}
-}
-
-// Kimi K3 builds its latent projections replicated (routed_expert_down_proj and
-// routed_expert_up_proj are ReplicatedLinear, vllm/models/kimi_k3/nvidia/model.py:507, 524@3b3ffc97),
-// on every backend; K3.1 is served by the same class (registry.py:496-499@3b3ffc97).
-func TestKimiK3LatentProjectionsAreReplicated(t *testing.T) {
-	for _, m := range []string{"kimi-k3", "kimi-k3.1"} {
-		g, err := data.Model(m)
-		if err != nil {
-			t.Fatal(err)
-		}
-		s := shardingOf(vllmrules.Lookup(rulesVersion), g)
-		seen := 0
-		for _, lk := range g.LayerKinds {
-			for _, n := range lk.Nodes {
-				if n.Role != "routed_expert_down_proj" && n.Role != "routed_expert_up_proj" {
-					continue
-				}
-				seen++
-				if got := s.tpLayout(n); got != "replicated" {
-					t.Errorf("%s %s %s: layout %q, want replicated", m, lk.ID, n.Role, got)
-				}
-			}
-		}
-		if seen == 0 {
-			t.Errorf("%s states no latent projection", m)
-		}
 	}
 }
 

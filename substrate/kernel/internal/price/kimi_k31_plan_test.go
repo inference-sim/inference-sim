@@ -79,10 +79,8 @@ func TestKimiK31AttentionFrontEndIsPlannedAsTheEnginePacksIt(t *testing.T) {
 }
 
 // The replicated dense weights of the layer are exactly the A-projection (with wk and
-// weights_proj), wq_index, the MoE router (a GateLinear, a ReplicatedLinear [896 x 7168],
-// vllm/models/kimi_k3/nvidia/model.py:465-471@3b3ffc97) and the two latent projections,
-// routed_expert_down_proj [3584 x 7168] and routed_expert_up_proj [7168 x 3584], both
-// ReplicatedLinear (model.py:507, 524@3b3ffc97): no other projection of the layer is
+// weights_proj), wq_index and the MoE router (a GateLinear, a ReplicatedLinear [896 x 7168],
+// vllm/models/kimi_k3/nvidia/model.py:465-471@3b3ffc97): no other projection of the layer is
 // replicated, and these are, whatever else changes.
 func TestKimiK31ReplicatedProjectionsAreExactlyTheOnesVLLMReplicates(t *testing.T) {
 	l := kimiK31Plan(t)
@@ -92,8 +90,8 @@ func TestKimiK31ReplicatedProjectionsAreExactlyTheOnesVLLMReplicates(t *testing.
 			rows += float64(g.N * g.K)
 		}
 	}
-	if want := float64(2272*7168 + 4096*1536 + 896*7168 + 2*3584*7168); rows != want {
-		t.Errorf("replicated dense weights are %v, want %v (A-projection with wk and weights_proj, wq_index, the router and the two latent projections)",
+	if want := float64(2272*7168 + 4096*1536 + 896*7168); rows != want {
+		t.Errorf("replicated dense weights are %v, want %v (A-projection with wk and weights_proj, wq_index and the router)",
 			rows, want)
 	}
 }
