@@ -366,3 +366,23 @@ func TestSpeculationAddsAttentionLayersOnlyWhenTheProposerLoadsAModel(t *testing
 		}
 	}
 }
+
+// Beam's vLLM recipe (recipes/models/reflection/Beam-1.0-501B-A23B.yaml@3b3ffc97) states no block_size.
+// Its layers are vLLM's Attention with head size 128, 48 heads and 8 KV heads, sliding and full
+// (vllm/models/beam/nvidia/attention.py:131-144@3b3ffc97), and the oracle resolves them to 64 on
+// gb200-nvl72 (compute capability 10.0) under the recipe's fp8 KV cache and under auto. A DFlash2
+// drafter adds attention layers the selection sees, so an unstated block_size stays refused (SIM-9).
+func TestBeamBlockSizeResolvesOnBlackwell(t *testing.T) {
+	for _, m := range []string{"beam-1.0-501b-a23b", "beam-1.0-501b-a23b-fp8", "beam-1.0-501b-a23b-nvfp4"} {
+		for _, kv := range []string{"fp8", "auto"} {
+			got, err := ResolveBlockSize(BlockSizeInput{Model: m, Capability: "10.0", KVCacheDType: kv, TP: 4})
+			if err != nil || got.Size != 64 {
+				t.Errorf("%s on 10.0 with KV %s: got %+v, %v; want 64", m, kv, got, err)
+			}
+		}
+	}
+	if _, err := ResolveBlockSize(BlockSizeInput{Model: "beam-1.0-501b-a23b-nvfp4", Capability: "10.0", KVCacheDType: "fp8", TP: 4,
+		Speculative: true}); err == nil {
+		t.Error("beam-1.0-501b-a23b-nvfp4 with a drafter resolved; want refused, since the drafter's layers join the selection")
+	}
+}

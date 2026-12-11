@@ -3,7 +3,7 @@
 
 The checkout is the commit internal/upstream pins (core/vllm/blocksize_table.json) or, for the as-recorded
 table the committed run evidence is compared with, the release it was recorded against
-(core/vllm/blocksize_table_recorded.json, v0.33.0 4ba787ec9959e566d3b587a796dff07673324da5). The table records
+(core/vllm/blocksize_table_recorded.json.gz, v0.33.0 4ba787ec9959e566d3b587a796dff07673324da5). The table records
 the checkout's commit. Line numbers below are the pin's, 3b3ffc977c2acdaebfd3b02ac61ad88584266408, except
 in the strings the table records (NOT_RESOLVED and the DeepSeek-V4 note), which change only with the table.
 
@@ -131,6 +131,26 @@ LAYERS = {
     "gemma-4-26b-a4b-it-fp8-dynamic": [
         dict(head_size=256, num_heads=16, num_kv_heads=8, has_sink=False, has_sliding_window=True),
         dict(head_size=512, num_heads=16, num_kv_heads=2, has_sink=False, has_sliding_window=False),
+    ],
+    # vllm/models/beam/nvidia/attention.py:131-144: BeamAttention builds vLLM's Attention(num_heads, head_dim, ...,
+    # num_kv_heads, per_layer_sliding_window=config.sliding_window on the layer_types "sliding_attention" layers and
+    # None on the "full_attention" ones), with no sinks. config.json (catalog/models/beam-1.0-501b-a23b*): head_dim
+    # 128, 48 heads, 8 KV heads, sliding_window 512; layer_types has both kinds. The FP8 (compressed-tensors) and
+    # NVFP4 (modelopt) checkpoints state no kv_cache_scheme or kv_cache_quant_algo, so the KV dtype is the
+    # deployment's, which the table runs over as for every model. These are the target's layers only: with a DFlash2
+    # drafter vLLM sizes the blocks after it loads the drafter too (uniproc_executor.py:71-72), so core/vllm
+    # ResolveBlockSize refuses an unstated block_size under speculation (SpeculationAddsAttentionLayers).
+    "beam-1.0-501b-a23b": [
+        dict(head_size=128, num_heads=48, num_kv_heads=8, has_sink=False, has_sliding_window=True),
+        dict(head_size=128, num_heads=48, num_kv_heads=8, has_sink=False, has_sliding_window=False),
+    ],
+    "beam-1.0-501b-a23b-fp8": [
+        dict(head_size=128, num_heads=48, num_kv_heads=8, has_sink=False, has_sliding_window=True),
+        dict(head_size=128, num_heads=48, num_kv_heads=8, has_sink=False, has_sliding_window=False),
+    ],
+    "beam-1.0-501b-a23b-nvfp4": [
+        dict(head_size=128, num_heads=48, num_kv_heads=8, has_sink=False, has_sliding_window=True),
+        dict(head_size=128, num_heads=48, num_kv_heads=8, has_sink=False, has_sliding_window=False),
     ],
 }
 

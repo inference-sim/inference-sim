@@ -165,14 +165,14 @@ BLIS_ORACLE_CATALOG=/tmp/models \
 The default block size is part of the answer: `CacheConfig.DEFAULT_BLOCK_SIZE` is 64 at the pin
 (`vllm/config/cache.py:185`) and 16 at v0.33.0 (`cache.py:71`), and the preferred size starts from it.
 The runs this repository holds logs for (vLLM 0.18 to 0.22) predate that change, so they cannot be
-compared with the pin's table. `core/vllm/blocksize_table_recorded.json` is the same oracle run over the
+compared with the pin's table. `core/vllm/blocksize_table_recorded.json.gz` is the same oracle run over the
 v0.33.0 checkout (`recordedRunsCommit` in `core/vllm/blocksize.go`, default 16; not `OracleCommit`, which is the pin), read by
 `vllm.ResolveBlockSizeAsRecorded`; the recorded-run tests of `core/kernelmodel` compare it with the
 logged "Setting kv cache block size" lines (no mismatch is allowed). CI does not rebuild this second
 table (it checks out only the pin); regenerate it with `json` over a checkout of `recordedRunsCommit`:
 
 ```sh
-python -I oracle/blocksize/oracle.py <vllm v0.33.0 checkout> json > core/vllm/blocksize_table_recorded.json
+python -I oracle/blocksize/oracle.py <vllm v0.33.0 checkout> json | gzip -n -9 > core/vllm/blocksize_table_recorded.json.gz
 ```
 
 A derived-only model (its licence does not let the catalog redistribute it, as minimax-m2.7)

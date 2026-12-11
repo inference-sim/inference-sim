@@ -4,9 +4,11 @@ package vllm
 
 import (
 	"bytes"
+	"compress/gzip"
 	_ "embed"
 	"encoding/json"
 	"fmt"
+	"io"
 	"sort"
 	"strings"
 	"sync"
@@ -55,9 +57,10 @@ var blockSizeTable []byte
 // runs of the releases whose default was 16 (#2678). The modelled engine sizes its blocks from the
 // pin's table (blockSizeTable).
 // Regenerate it with the command in oracle/README.md; CI does not, since that needs a second checkout.
+// It is committed gzip-compressed (gzip -n -9), so the module stays under 100 MB (SUB-13).
 //
-//go:embed blocksize_table_recorded.json
-var blockSizeRecordedTable []byte
+//go:embed blocksize_table_recorded.json.gz
+var blockSizeRecordedTableGz []byte
 
 type blockSizeCombination struct {
 	Model        string `json:"model"`
@@ -112,7 +115,15 @@ var (
 	// Each table is parsed once, on its first use, not at start-up.
 	blockSizes         = sync.OnceValue(func() blockSizeFile { return mustLoadBlockSizes(blockSizeTable, "blocksize_table.json") })
 	recordedBlockSizes = sync.OnceValue(func() blockSizeFile {
-		return mustLoadBlockSizes(blockSizeRecordedTable, "blocksize_table_recorded.json")
+		z, err := gzip.NewReader(bytes.NewReader(blockSizeRecordedTableGz))
+		if err != nil {
+			panic(fmt.Sprintf("vllm: blocksize_table_recorded.json.gz: %v", err))
+		}
+		raw, err := io.ReadAll(z)
+		if err != nil {
+			panic(fmt.Sprintf("vllm: blocksize_table_recorded.json.gz: %v", err))
+		}
+		return mustLoadBlockSizes(raw, "blocksize_table_recorded.json.gz")
 	})
 )
 
