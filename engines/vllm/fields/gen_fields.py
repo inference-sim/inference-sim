@@ -26,8 +26,13 @@ Name spaces. A configuration field is named as `vllm serve` accepts it, in snake
     class, named <field>.<subfield>, recursively, and no entry for the object itself. A field
     declared init=False, or typed SkipValidation[...] (set by vLLM's own code, not by a user),
     is not a setting and gets no entry.
+status.json's "extra_config" adds a configuration name the engine block takes that the pinned
+vLLM does not have, keyed by the name, with the reason: a setting that only a named vLLM build
+(the pin plus one open vLLM PR) adds, and vllm_build, which names that build. The block refuses
+each such setting at the pin and takes it under its build, so a tool that checks an engine block
+against this list finds it. A name the pin already derives is refused there: it is vLLM's.
 An environment variable is named as it is read. The list holds every key of vllm/envs.py's
-environment_variables and every variable vLLM v0.32.0 reads by a literal name (READ RULE below).
+environment_variables and every variable the vLLM source reads by a literal name (READ RULE below).
 status.json's "extra_env" adds a variable a reviewer decides belongs in the list although no
 literal read names it.
 
@@ -616,7 +621,7 @@ def rs_call_args(text, open_paren):
 
 def rs_parameter_reads(text, rel, consts, m):
     """A read through a &str parameter of the enclosing function, fn env_limit(name: &str, ...) {
-    std::env::var(name) } (rust/src/text/src/lower/token_ids.rs:63-65@4ba787ec): each call of the
+    std::env::var(name) } (rust/src/text/src/lower/token_ids.rs:87-89@3b3ffc97): each call of the
     function in the same file passes the name, a literal or a const &str, and is a read sited at
     that call. None when the identifier is not such a parameter; a call passing anything else, or
     a function no call in the file reaches, stops the generator."""
@@ -698,8 +703,15 @@ def key(source, name):
 
 
 def field_keys(src, status):
-    """The (source, name) of every field the tree reads; status gives extra_env and dynamic_reads."""
-    return [("config", n) for n in config_names(src)] + [("env", n) for n in env_names(src, status.get("extra_env", []), status.get("dynamic_reads", {}))]
+    """The (source, name) of every field the tree reads; status gives extra_env and dynamic_reads,
+    and extra_config the engine-block names the pin does not have."""
+    config = config_names(src)
+    extra = sorted(status.get("extra_config", {}))
+    clash = sorted(set(extra) & set(config))
+    if clash:
+        raise SystemExit("gen_fields: status.json extra_config names fields the pinned vLLM has; remove them there:\n  "
+                         + "\n  ".join(clash))
+    return [("config", n) for n in config + extra] + [("env", n) for n in env_names(src, status.get("extra_env", []), status.get("dynamic_reads", {}))]
 
 
 def build(src, status, value_classes=None):

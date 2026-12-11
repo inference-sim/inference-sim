@@ -219,7 +219,7 @@ func TestDescriptionChecksReleaseTagPins(t *testing.T) {
 		if repo == "inference-sim/blis-substrate" && tag == "v0.13.0" {
 			return tagged, nil
 		}
-		if repo == "inference-sim/blis-vllm" && tag == "v0.32.0-blis.2" {
+		if repo == "inference-sim/blis-vllm" && tag == "v0.36.0-blis.2" {
 			return strings.Repeat("b", 40), nil
 		}
 		return "", fmt.Errorf("no such tag")
@@ -232,15 +232,15 @@ func TestDescriptionChecksReleaseTagPins(t *testing.T) {
 	none(t, check("Pins inference-sim/blis-substrate v0.13.0 at "+tagged+".\n"))
 	none(t, check("Pins inference-sim/blis-substrate@v0.13.0, commit "+tagged+".\n"))
 	none(t, check("Pins https://github.com/inference-sim/blis-substrate/releases/tag/v0.13.0 at "+tagged+".\n"))
-	none(t, check("Pins inference-sim/blis-vllm v0.32.0-blis.2 at "+strings.Repeat("b", 40)+".\n"))
+	none(t, check("Pins inference-sim/blis-vllm v0.36.0-blis.2 at "+strings.Repeat("b", 40)+".\n"))
 	has(t, check("Pins inference-sim/blis-substrate v0.13.0 at "+strings.Repeat("c", 40)+".\n"), "but the tag points at "+tagged)
 	has(t, check("Pins inference-sim/blis-substrate v9.9.9 at "+tagged+".\n"), "no such tag")
-	has(t, check("Pins inference-sim/blis-substrate v0.13.0 and inference-sim/blis-vllm v0.32.0-blis.2 at "+tagged+".\n"), "2 release tags and 1 hashes")
+	has(t, check("Pins inference-sim/blis-substrate v0.13.0 and inference-sim/blis-vllm v0.36.0-blis.2 at "+tagged+".\n"), "2 release tags and 1 hashes")
 	// A tag in prose with no hash needs no check, and a hash with no tag is the head rule.
 	none(t, check("Pins inference-sim/blis-substrate v0.13.0.\n"))
 	has(t, check("Built on "+strings.Repeat("5", 40)+".\n"), "is neither this pull request's head")
 	// A pull request line keeps its own rule even when it mentions a tag.
-	prLine := "inference-sim/blis-vllm#9 at " + strings.Repeat("7", 40) + ", built for v0.32.0\n"
+	prLine := "inference-sim/blis-vllm#9 at " + strings.Repeat("7", 40) + ", built for v0.36.0\n"
 	other := CheckDescription(DescriptionInput{Body: prLine, Repo: "inference-sim/x", Head: head, Base: base, Tags: tags, Merges: true,
 		Heads: func(string, int) (string, error) { return strings.Repeat("7", 40), nil }})
 	none(t, other)
@@ -276,7 +276,7 @@ func TestCitedIssues(t *testing.T) {
 
 // X23.
 func TestVersionLiterals(t *testing.T) {
-	if f := VersionFindings("docs/install.md", []byte("Install Go 1.27 and blis-vllm v0.32.0-blis.2.\n")); len(f) != 2 {
+	if f := VersionFindings("docs/install.md", []byte("Install Go 1.27 and blis-vllm v0.36.0-blis.2.\n")); len(f) != 2 {
 		t.Fatalf("findings %v", f)
 	}
 	for _, p := range []string{"go.mod", "stack.json", "contracts/toolchain", "a/b_test.go", "x/testdata/go.mod"} {
@@ -962,6 +962,7 @@ func TestThePullRequestCheckHoldsTheChecksOfTheRemovedMergeJob(t *testing.T) {
 type fakeAPI struct {
 	oldPkgs, newPkgs []string
 	incompatible     map[string]string // by package, keyed through the export file name
+	oldDocs          map[string]string // package documentation at the last tag, by package
 	exported         map[string]string // export file -> package
 }
 
@@ -980,6 +981,13 @@ func (f *fakeAPI) Export(dir, pkg, file string) error {
 	return nil
 }
 
+func (f *fakeAPI) Doc(dir, pkg string) (string, error) {
+	if dir != "old" {
+		return "", fmt.Errorf("Doc read %s; only the last tag's documentation decides a demotion", dir)
+	}
+	return f.oldDocs[pkg], nil
+}
+
 func (f *fakeAPI) Incompatible(old, new string) (string, error) {
 	return f.incompatible[f.exported[old]], nil
 }
@@ -987,7 +995,7 @@ func (f *fakeAPI) Incompatible(old, new string) (string, error) {
 func TestContractsAPI(t *testing.T) {
 	scratch := t.TempDir()
 	clean := &fakeAPI{oldPkgs: []string{"c/a", "c/b"}, newPkgs: []string{"c/a", "c/b", "c/new"}}
-	got, err := CheckContractsAPI(clean, "old", "new", scratch)
+	got, err := CheckContractsAPI(clean, "old", "new", scratch, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -995,7 +1003,7 @@ func TestContractsAPI(t *testing.T) {
 
 	broken := &fakeAPI{oldPkgs: []string{"c/a", "c/b"}, newPkgs: []string{"c/a"},
 		incompatible: map[string]string{"c/a": "- T.F: removed\n"}}
-	got, err = CheckContractsAPI(broken, "old", "new", scratch)
+	got, err = CheckContractsAPI(broken, "old", "new", scratch, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1003,7 +1011,7 @@ func TestContractsAPI(t *testing.T) {
 	has(t, got, "c/b: the package was removed")
 
 	// No package at the last tag is a failure, not a pass (X22).
-	if _, err := CheckContractsAPI(&fakeAPI{newPkgs: []string{"c/a"}}, "old", "new", scratch); err == nil {
+	if _, err := CheckContractsAPI(&fakeAPI{newPkgs: []string{"c/a"}}, "old", "new", scratch, nil); err == nil {
 		t.Error("an empty old side passed")
 	}
 
@@ -1184,5 +1192,121 @@ func TestRerunCommandDoesNotRerunARealFailureOrASecondAttempt(t *testing.T) {
 				t.Errorf("the refusal is silent:\n%s", s)
 			}
 		})
+	}
+}
+
+// #2888 H6: an experimental contract is outside the check. An incompatible change to it, or its
+// removal, is no finding, while the same change to a stable package still is.
+func TestExperimentalContractsAreNotCompared(t *testing.T) {
+	const exp = "c/exp"
+	list := map[string]string{exp: "o/r#1"}
+	scratch := t.TempDir()
+	expDoc := map[string]string{exp: "EXPERIMENTAL."}
+	changed := &fakeAPI{oldPkgs: []string{"c/a", exp}, newPkgs: []string{"c/a", exp},
+		incompatible: map[string]string{exp: "- Seam.New: changed\n"}, oldDocs: expDoc}
+	got, err := CheckContractsAPI(changed, "old", "new", scratch, list)
+	if err != nil {
+		t.Fatal(err)
+	}
+	none(t, got)
+	removed := &fakeAPI{oldPkgs: []string{"c/a", exp}, newPkgs: []string{"c/a"}, oldDocs: expDoc}
+	got, err = CheckContractsAPI(removed, "old", "new", scratch, list)
+	if err != nil {
+		t.Fatal(err)
+	}
+	none(t, got)
+	// Listing a package that was stable at the last tag is a demotion, and a finding; one that
+	// was already experimental there is not.
+	demoted := &fakeAPI{oldPkgs: []string{"c/a", exp}, newPkgs: []string{"c/a", exp},
+		oldDocs: map[string]string{exp: "Package plugin is the registration rule.\n"}}
+	got, err = CheckContractsAPI(demoted, "old", "new", scratch, list)
+	if err != nil {
+		t.Fatal(err)
+	}
+	has(t, got, exp+": listed as experimental, but it was stable at the last tag")
+	already := &fakeAPI{oldPkgs: []string{"c/a", exp}, newPkgs: []string{"c/a", exp},
+		oldDocs: map[string]string{exp: "Package plugin is the registration rule.\n\nEXPERIMENTAL. Not stable.\n"}}
+	got, err = CheckContractsAPI(already, "old", "new", scratch, list)
+	if err != nil {
+		t.Fatal(err)
+	}
+	none(t, got)
+	stable := &fakeAPI{oldPkgs: []string{"c/a", exp}, newPkgs: []string{"c/a", exp},
+		incompatible: map[string]string{"c/a": "- T.F: removed\n"}, oldDocs: expDoc}
+	got, err = CheckContractsAPI(stable, "old", "new", scratch, list)
+	if err != nil {
+		t.Fatal(err)
+	}
+	has(t, got, "c/a: - T.F: removed")
+}
+
+// #2888 H6: every package the check skips as experimental exists under contracts/ and says, in
+// its package documentation, that it is experimental, citing the issue that made it so; and
+// every package under contracts/ whose documentation says so is listed. A package cannot be
+// skipped silently, and a graduated one, removed from the list, cannot keep the label.
+func TestExperimentalContractsSayTheyAre(t *testing.T) {
+	const mod = "github.com/inference-sim/inference-sim/substrate/"
+	root := filepath.Join("..", "..", "contracts")
+	labelled := map[string]string{} // import path -> package documentation
+	err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
+		if err != nil || !d.IsDir() {
+			return err
+		}
+		if n := d.Name(); path != root && (n == "testdata" || strings.HasPrefix(n, ".") || strings.HasPrefix(n, "_")) {
+			return filepath.SkipDir
+		}
+		files, err := filepath.Glob(filepath.Join(path, "*.go"))
+		if err != nil {
+			return err
+		}
+		var names []string
+		for _, f := range files {
+			if !strings.HasSuffix(f, "_test.go") {
+				names = append(names, filepath.Base(f))
+			}
+		}
+		if len(names) == 0 {
+			return nil
+		}
+		doc, err := packageDoc(path, names)
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(root, path)
+		if err != nil {
+			return err
+		}
+		pkg := strings.TrimSuffix(mod+"contracts/"+filepath.ToSlash(rel), "/.")
+		if strings.Contains(doc, experimentalMarker) {
+			labelled[pkg] = doc
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for pkg, issue := range experimentalContracts {
+		doc, ok := labelled[pkg]
+		_, num, _ := strings.Cut(issue, "#")
+		if !ok || !strings.Contains(doc, "#"+num) {
+			t.Errorf("%s: no package documentation under contracts/ says %s and cites #%s", pkg, experimentalMarker, num)
+		}
+	}
+	for pkg := range labelled {
+		if _, ok := experimentalContracts[pkg]; !ok {
+			t.Errorf("%s says %s in its documentation but is not in experimentalContracts; a graduated package drops the label", pkg, experimentalMarker)
+		}
+	}
+}
+
+// The real tool reads a package's full documentation, past its first sentence, which is where
+// an experimental package says so; go list's .Doc alone would miss it.
+func TestContractsAPIToolReadsTheWholePackageDoc(t *testing.T) {
+	doc, err := goTool{}.Doc("../../..", "./substrate/contracts/plugin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(doc, "Package plugin ") || !strings.Contains(doc, experimentalMarker) {
+		t.Errorf("Doc of contracts/plugin = %q; want its whole package comment", doc)
 	}
 }

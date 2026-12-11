@@ -2,6 +2,7 @@ gpu_memory_utilization: 0.92
 all2all_backend: deepep_low_latency
 disable_custom_all_reduce: true
 allreduce_backend: nccl
+vllm_build: pr-72024
 max_cudagraph_capture_size: 512
 enforce_eager: true
 cudagraph_capture_sizes: [1, 8, 512]
@@ -29,12 +30,18 @@ language_model_only: true
 cpu_offload_gb: 4
 max_model_len: auto
 kv_cache_memory_bytes: 123456789
+enable_extensible_kv_cache: false
+draft_kv_pool: true
+draft_kv_pool_cache_fraction: 2.5
 prefix_match_unit: 16
 prefix_cache_retention_interval: 3
 kv_events_config: {enable_kv_cache_events: true, publisher: zmq, topic: kv}
 max_loras: 2
 max_cpu_loras: 4
 quantization: fp8
+quantization_config: {moe: {weight: mxfp8, activation: mxfp8}, linear: {weight: mxfp8}}
+kv_cache_dtype_skip_layers: [sliding_window]
+enable_batch_sharded_sampling: true
 kv_cache_dtype: fp8_e4m3
 mamba_cache_dtype: float32
 mamba_ssm_cache_dtype: float32
@@ -46,11 +53,17 @@ dbo_decode_token_threshold: 32
 dbo_prefill_token_threshold: 0
 enable_eplb: true
 eplb_config: {num_redundant_experts: 32, window_size: 1000, step_interval: 3000}
-speculative_config: {method: mtp, num_speculative_tokens: 3, model: dsv4-mtp, kv_cache_dtype: fp8, draft_sample_method: greedy, rejection_sample_method: synthetic, synthetic_acceptance_length: 2.5, enable_adaptive_verification: true}
+speculative_config: {method: mtp, num_speculative_tokens: 3, model: dsv4-mtp, kv_cache_dtype: fp8, draft_sample_method: greedy, rejection_sample_method: synthetic, attention_backend: FLASH_ATTN, synthetic_acceptance_length: 2.5, enable_adaptive_verification: true}
 engram_config: {cpu_offload: false, dp_shared_memory: true, use_thp: false}
 dcp_comm_backend: ag_rs
 dcp_q_replicate: true
 cp_kv_cache_interleave_size: 2
 dcp_kv_cache_interleave_size: 2
 compilation_config: {cudagraph_mode: FULL_AND_PIECEWISE, decoder_replay_cudagraph_capture_sizes: [4], custom_ops: ["+rms_norm"]}
-attention_config: {use_trtllm_attention: false, mla_prefill_backend: FLASHINFER, indexer_kv_dtype: bf16}
+attention_config: {backend: FLASHMLA_SPARSE_DSV41, use_trtllm_attention: false, disable_flashinfer_q_quantization: true, mla_prefill_backend: FLASHINFER, indexer_kv_dtype: bf16}
+attention_backend: FLASHINFER
+override_generation_config: {max_new_tokens: 131072}
+enable_auto_tool_choice: true
+tool_call_parser: ergo
+tool_strict_level: function
+reasoning_parser: ergo

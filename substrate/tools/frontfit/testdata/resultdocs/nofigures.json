@@ -2,21 +2,21 @@
  "data": {
   "build": "unreleased",
   "catalog": {
-   "combined_hash": "15382f4ca045336a9d5a1e87e6b060f8730fa6bdb4bf39898be0a138110081ba",
-   "hash": "15382f4ca045336a9d5a1e87e6b060f8730fa6bdb4bf39898be0a138110081ba",
+   "combined_hash": "260db5df748bf8b9a2b353c1ddd8c727a82445ca132385e25ced2bbd972d9248",
+   "hash": "260db5df748bf8b9a2b353c1ddd8c727a82445ca132385e25ced2bbd972d9248",
    "source": "path"
   },
   "registry": {
-   "combined_hash": "96092afb4c073c6c2364492a0589576db10a1c7b6400d5b2a8953770eda7e271",
-   "hash": "96092afb4c073c6c2364492a0589576db10a1c7b6400d5b2a8953770eda7e271",
+   "combined_hash": "b70a7a3329e552fabd921c4670b197df8064323f0808d55812b6e586058bd5e8",
+   "hash": "b70a7a3329e552fabd921c4670b197df8064323f0808d55812b6e586058bd5e8",
    "source": "path"
   },
   "released_data": false
  },
  "engine": {
-  "commit": "0fda86a35419c9c70dbfada224c838c10fbb62ad",
+  "commit": "3b3ffc977c2acdaebfd3b02ac61ad88584266408",
   "kind": "vllm",
-  "version": "0.34.0+0fda86a35419"
+  "version": "0.35.0+3b3ffc977c2a"
  },
  "estimate": {
   "no_interval": "one replication: the figures are point estimates with no interval, so the randomness of the workload is not covered",
@@ -126,6 +126,24 @@
     "sha256": "55c6978daa14a230b80835f73e784cd2c743414f29d8a4bcc2f2ccce852a884f"
    }
   ],
+  "frame_document": {
+   "kind": "Frame",
+   "observations": {
+    "counterfactual_k": 0,
+    "detectors": "",
+    "server_series_interval_s": 0,
+    "summarize_trace": false,
+    "trace_level": "none"
+   },
+   "replications": {
+    "count": 1
+   },
+   "schema_version": 1,
+   "seed": 7,
+   "stop": {
+    "rule": "workload_end"
+   }
+  },
   "options": [
    {
     "name": "concurrency",
@@ -141,11 +159,272 @@
     "name": "num-requests",
     "source": "command_line",
     "value": "40"
+   }
+  ],
+  "resolved": [
+   {
+    "field": "frame.data.catalog",
+    "source": {
+     "document": "frame",
+     "field": "data.catalog",
+     "kind": "document"
+    },
+    "value": "path"
    },
    {
-    "name": "seed",
-    "source": "command_line",
+    "field": "frame.data.registry",
+    "source": {
+     "document": "frame",
+     "field": "data.registry",
+     "kind": "document"
+    },
+    "value": "path"
+   },
+   {
+    "field": "frame.observations.counterfactual_k",
+    "source": {
+     "document": "frame",
+     "field": "observations.counterfactual_k",
+     "kind": "schema_default"
+    },
+    "value": "0"
+   },
+   {
+    "field": "frame.observations.detectors",
+    "source": {
+     "document": "frame",
+     "field": "observations.detectors",
+     "kind": "schema_default"
+    },
+    "value": ""
+   },
+   {
+    "field": "frame.observations.server_series_interval_s",
+    "source": {
+     "document": "frame",
+     "field": "observations.server_series_interval_s",
+     "kind": "schema_default"
+    },
+    "value": "0"
+   },
+   {
+    "field": "frame.observations.summarize_trace",
+    "source": {
+     "document": "frame",
+     "field": "observations.summarize_trace",
+     "kind": "schema_default"
+    },
+    "value": "false"
+   },
+   {
+    "field": "frame.observations.trace_level",
+    "source": {
+     "document": "frame",
+     "field": "observations.trace_level",
+     "kind": "schema_default"
+    },
+    "value": "none"
+   },
+   {
+    "field": "frame.replications.count",
+    "source": {
+     "document": "frame",
+     "field": "replications.count",
+     "kind": "schema_default"
+    },
+    "value": "1"
+   },
+   {
+    "field": "frame.seed",
+    "source": {
+     "flag": "seed",
+     "kind": "command_line"
+    },
     "value": "7"
+   },
+   {
+    "field": "frame.stop.rule",
+    "source": {
+     "flag": "horizon",
+     "kind": "flag_default"
+    },
+    "value": "workload_end"
+   },
+   {
+    "field": "frame.warmup",
+    "source": {
+     "document": "frame",
+     "field": "warmup",
+     "kind": "schema_default"
+    },
+    "value": "none"
+   },
+   {
+    "field": "scenario.pools.colocated.engine.all_reduce_backend",
+    "source": {
+     "document": "scenario",
+     "field": "engine.all_reduce_backend",
+     "kind": "upstream_default"
+    },
+    "value": "custom"
+   },
+   {
+    "field": "scenario.pools.colocated.engine.async_scheduling",
+    "source": {
+     "document": "scenario",
+     "field": "engine.async_scheduling",
+     "kind": "upstream_default"
+    },
+    "value": "true"
+   },
+   {
+    "field": "scenario.pools.colocated.engine.cascade_attention",
+    "source": {
+     "document": "scenario",
+     "field": "engine.cascade_attention",
+     "kind": "upstream_default"
+    },
+    "value": "false"
+   },
+   {
+    "field": "scenario.pools.colocated.engine.data_parallel_width",
+    "source": {
+     "document": "scenario",
+     "field": "engine.data_parallel_width",
+     "kind": "upstream_default"
+    },
+    "value": "1"
+   },
+   {
+    "field": "scenario.pools.colocated.engine.expert_parallel_width",
+    "source": {
+     "document": "scenario",
+     "field": "engine.expert_parallel_width",
+     "kind": "upstream_default"
+    },
+    "value": "1"
+   },
+   {
+    "field": "scenario.pools.colocated.engine.sequence_parallel_moe",
+    "source": {
+     "document": "scenario",
+     "field": "engine.sequence_parallel_moe",
+     "kind": "upstream_default"
+    },
+    "value": "false"
+   },
+   {
+    "field": "scenario.pools.colocated.engine.tensor_parallel_width",
+    "source": {
+     "document": "scenario",
+     "field": "engine.tensor_parallel_width",
+     "kind": "upstream_default"
+    },
+    "value": "4"
+   },
+   {
+    "field": "workload.concurrency",
+    "source": {
+     "flag": "concurrency",
+     "kind": "command_line"
+    },
+    "value": "4"
+   },
+   {
+    "field": "workload.num_requests",
+    "source": {
+     "flag": "num-requests",
+     "kind": "command_line"
+    },
+    "value": "40"
+   },
+   {
+    "field": "workload.output.tokens",
+    "source": {
+     "flag": "output-tokens",
+     "kind": "flag_default"
+    },
+    "value": "512"
+   },
+   {
+    "field": "workload.output.tokens_max",
+    "source": {
+     "flag": "output-tokens-max",
+     "kind": "flag_default"
+    },
+    "value": "7000"
+   },
+   {
+    "field": "workload.output.tokens_min",
+    "source": {
+     "flag": "output-tokens-min",
+     "kind": "flag_default"
+    },
+    "value": "2"
+   },
+   {
+    "field": "workload.output.tokens_stdev",
+    "source": {
+     "flag": "output-tokens-stdev",
+     "kind": "flag_default"
+    },
+    "value": "256"
+   },
+   {
+    "field": "workload.prefix_tokens",
+    "source": {
+     "flag": "prefix-tokens",
+     "kind": "flag_default"
+    },
+    "value": "0"
+   },
+   {
+    "field": "workload.prompt.tokens",
+    "source": {
+     "flag": "prompt-tokens",
+     "kind": "flag_default"
+    },
+    "value": "512"
+   },
+   {
+    "field": "workload.prompt.tokens_max",
+    "source": {
+     "flag": "prompt-tokens-max",
+     "kind": "flag_default"
+    },
+    "value": "7000"
+   },
+   {
+    "field": "workload.prompt.tokens_min",
+    "source": {
+     "flag": "prompt-tokens-min",
+     "kind": "flag_default"
+    },
+    "value": "2"
+   },
+   {
+    "field": "workload.prompt.tokens_stdev",
+    "source": {
+     "flag": "prompt-tokens-stdev",
+     "kind": "flag_default"
+    },
+    "value": "256"
+   },
+   {
+    "field": "workload.think_time_ms",
+    "source": {
+     "flag": "think-time-ms",
+     "kind": "flag_default"
+    },
+    "value": "0"
+   },
+   {
+    "field": "workload.timeout_s",
+    "source": {
+     "flag": "timeout",
+     "kind": "flag_default"
+    },
+    "value": "300"
    }
   ],
   "scenario": {
@@ -201,8 +480,8 @@
   "closeness_version": 2
  },
  "window": {
-  "duration_s": 66.034513,
-  "end_us": 66034513,
+  "duration_s": 65.79567,
+  "end_us": 65795670,
   "requests": 40,
   "start_us": 0
  }

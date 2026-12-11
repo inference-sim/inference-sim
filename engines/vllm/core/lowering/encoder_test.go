@@ -40,7 +40,7 @@ func TestEncoderRunFollowsLanguageModelOnly(t *testing.T) {
 }
 
 // vLLM runs the tower data-parallel when its head count does not divide the tensor-parallel width
-// (model_executor/models/vision.py:149-155@v0.33.0): 12 heads at tp 8, but 16 at tp 8 split by weights.
+// (model_executor/models/vision.py:150-156@3b3ffc97): 12 heads at tp 8, but 16 at tp 8 split by weights.
 func TestEncoderRunSplitsTheBatchWhereTheHeadsDoNotDivideTP(t *testing.T) {
 	if got := encoderRun(vllmsettings.Settings{}, towerWithHeads(12), 8, 1); got.Mode != plan.EncoderBatchSplit {
 		t.Errorf("12 heads at tp 8: %+v, want batch split", got)

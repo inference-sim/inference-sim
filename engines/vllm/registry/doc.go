@@ -3,7 +3,7 @@
 // Package registry holds the vLLM entries of the KV-connector registry (blis-schemas
 // spec/connector, inference-sim/inference-sim#2021 B10): which connector names a deployment
 // may use, and which engine model in this module reproduces each. An entry earns its
-// behaves_like only by passing this module's differential tests against vLLM v0.32.0;
+// behaves_like only by passing this module's differential tests against the pinned vLLM;
 // TestEveryEntryIsEarnedByADiffTest enforces that, so a connector without a model is not
 // registered, and a model without an entry fails the test.
 package registry
@@ -66,10 +66,10 @@ func decode(data []byte) (*connector.Registry, error) {
 }
 
 // UpstreamKVConnectorBaseV1 is vLLM's connector interface, KVConnectorBase_V1
-// (vllm/distributed/kv_transfer/kv_connector/v1/base.py:182@0fda86a3), which every built-in
+// (vllm/distributed/kv_transfer/kv_connector/v1/base.py:182@3b3ffc97), which every built-in
 // connector and every connector loaded through kv_connector_module_path implements. It moved
 // from blis-schemas' spec/connector at 2c38342, which now checks only that an entry names one.
 const UpstreamKVConnectorBaseV1 connector.Upstream = "KVConnectorBase_V1"
 
-// upstreams are the connector interfaces vLLM v0.32.0 defines.
+// upstreams are the connector interfaces vLLM defines (KVConnectorBase_V1, base.py:182@3b3ffc97).
 var upstreams = map[connector.Upstream]bool{UpstreamKVConnectorBaseV1: true}

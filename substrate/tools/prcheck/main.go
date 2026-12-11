@@ -337,9 +337,17 @@ func run(args []string, w io.Writer) error {
 			_, _ = fmt.Fprintf(w, "contracts-api: no baseline: %s has no substrate/contracts; the first release that does becomes the baseline\n", prev)
 			return nil
 		}
-		findings, err := CheckContractsAPI(goTool{}, old, here, scratch)
+		findings, err := CheckContractsAPI(goTool{}, old, here, scratch, experimentalContracts)
 		if err != nil {
 			return err
+		}
+		exp := make([]string, 0, len(experimentalContracts))
+		for p, issue := range experimentalContracts {
+			exp = append(exp, p+" ("+issue+")")
+		}
+		sort.Strings(exp)
+		if len(exp) > 0 {
+			_, _ = fmt.Fprintf(w, "contracts-api: experimental, not compared: %s\n", strings.Join(exp, ", "))
 		}
 		bad, note, err := JudgeContractsAPI(findings, prev, *acceptBreak)
 		if err != nil {

@@ -11,9 +11,9 @@ import (
 )
 
 // unpaired is the settings of a node with its P/D connector dropped and nothing else changed: the KV
-// pool, the budgets, the batch caps, the placement and the parallel layout stay. newEngine derives the
-// legacy block hashes from the connector (vllm/config/vllm.py:688-690@4ba787ec), so a twin hashes as a
-// colocated engine of the same settings does. A pool with a KV offload tier is refused: its schedule
+// pool, the budgets, the batch caps, the placement and the parallel layout stay. newEngine derives
+// whether the block hashes cover the drafter's lookahead from the connector (kv_transfer_config,
+// vllm/config/vllm.py:757-766@3b3ffc97), so a twin hashes as a colocated engine of the same settings does. A pool with a KV offload tier is refused: its schedule
 // depends on the tier's transfers, which the twin cannot drop without changing the pool.
 func unpaired(st settings) (settings, error) {
 	if st.offload != nil {

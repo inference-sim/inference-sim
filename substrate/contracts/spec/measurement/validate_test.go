@@ -40,7 +40,7 @@ func exactRun() *MeasuredRun {
 			RetrievedUTC: "2026-10-15T13:58:06Z",
 			LicenseRef:   "synthetic-fixture",
 		},
-		Model: "gpt-oss-120b", EngineVersion: "0.31.0",
+		Model: "gpt-oss-120b", EngineVersion: "0.35.0",
 		Cluster: &scenario.Cluster{Hardware: "h100", Nodes: 1, GPUsPerNode: 4},
 		Deployment: &deployment.Deployment{Kind: "Deployment", Name: "tp4", Pools: []deployment.Pool{{
 			Role: deployment.RoleColocated, Nodes: 1,
@@ -49,7 +49,7 @@ func exactRun() *MeasuredRun {
 		Router: &router.Router{Kind: router.KindDirect},
 		Workload: &workload.Binding{Trace: &workload.TraceRef{Data: "trace.csv", SHA256: digest("d"),
 			Header: trace.Header{Version: trace.Version, TimeUnit: "us", Mode: trace.ModeGenerated}}},
-		Client: ClientSpec{Harness: "vllm bench serve", HarnessVersion: "0.31.0",
+		Client: ClientSpec{Harness: "vllm bench serve", HarnessVersion: "0.35.0",
 			ImageDigest: "vllm/vllm-openai@sha256:" + digest("e"),
 			Command:     []string{"vllm", "bench", "serve", "--seed", "0"},
 			Seed:        i64(0), NumPrompts: 200, Burstiness: f64(1), IgnoreEOS: boolp(false),
@@ -79,7 +79,7 @@ func exactRun() *MeasuredRun {
 			{Setting: "tensor_parallel_size", Report: &Observed{Value: "4", Ref: "log:12"},
 				BLIS: &Observed{Value: "4"}, Verdict: RowMatch, Material: MaterialYes},
 			{Setting: "block_size", BLIS: &Observed{Value: "16"}, Verdict: RowUnstated,
-				ResolvedBy: "vllm/config/cache.py: block_size default 16 at v0.31.0", Material: MaterialYes},
+				ResolvedBy: "vllm/config/cache.py: block_size default 16 at the measured release", Material: MaterialYes},
 		},
 	}
 }

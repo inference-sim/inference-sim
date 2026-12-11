@@ -116,7 +116,24 @@ func (v *view) LockstepSteps() (steps, dummy int)      { return v.g.LockstepStep
 func (v *view) LastActive() []bool                     { return v.g.LastActive() }
 func (v *view) LastKVEventsByRank() [][]engine.KVEvent { return v.g.LastKVEventsByRank() }
 
+// PeerAddr, Outbox, Deliver, PlacePeer, SetPeerAddr and PeerWriteBytes are this view's rank's p2p
+// tier (inference-sim#2926): under external balancing each rank is its own instance, and its side
+// channel its own address (DPGroup's Rank* methods). PeerWriteBytes acts by transfer ID, so it reaches
+// the rank that started the WRITE whichever view the host asks.
+func (v *view) PeerAddr() string                               { return v.g.RankPeerAddr(v.rank) }
+func (v *view) Outbox() []engine.PeerMessage                   { return v.g.RankOutbox(v.rank) }
+func (v *view) SetPeerAddr(addr string) error                  { return v.g.RankSetPeerAddr(v.rank, addr) }
+func (v *view) PeerWriteBytes(t engine.Transfer) (int64, bool) { return v.g.PeerWriteBytes(t) }
+func (v *view) Deliver(m engine.PeerMessage, now engine.Time) error {
+	return v.g.RankDeliver(v.rank, m, now)
+}
+func (v *view) PlacePeer(addr string, at plan.Endpoint) error {
+	return v.g.RankPlacePeer(v.rank, addr, at)
+}
+
 var (
-	_ engine.Engine  = (*view)(nil)
-	_ engine.Planned = (*view)(nil)
+	_ engine.Engine     = (*view)(nil)
+	_ engine.Planned    = (*view)(nil)
+	_ engine.Peered     = (*view)(nil)
+	_ engine.PeerPlaced = (*view)(nil)
 )

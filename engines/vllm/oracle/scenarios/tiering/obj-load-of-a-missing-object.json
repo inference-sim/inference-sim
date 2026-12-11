@@ -94,7 +94,7 @@
    "key": "k2"
   },
   {
-   "m": "has_pending_work"
+   "m": "on_step_end"
   },
   {
    "m": "on_new_request",

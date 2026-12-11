@@ -52,7 +52,7 @@ func capExampleFails(t *testing.T, dir string, args ...string) string {
 // num reads a number from the Result by its dotted path.
 // promptHitRate is the share of prompt tokens the engine served from a cache: its own prefix-cache hit
 // rate plus the share an offload tier served (vLLM's prompt_tokens_cached is local plus external,
-// PrefillStats, vllm/v1/core/sched/scheduler.py:1251-1257@4ba787ec). Since blis-vllm#248 the engine
+// PrefillStats, vllm/v1/core/sched/scheduler.py:1336-1342@3b3ffc97). Since blis-vllm#248 the engine
 // counts the prompts a connector loads asynchronously in the prefix-cache queries, so the engine's
 // own hit rate alone no longer includes what a tier keeps.
 func (d capDoc) promptHitRate() float64 {
@@ -168,9 +168,9 @@ func TestCapabilityExample_EngineIsSelectedByKind(t *testing.T) {
 	}
 	const engine = `engine: {kind: vllm}`
 	for _, tc := range []struct{ name, edit, want string }{
-		{"a stated version", `engine: {kind: vllm, version: "0.34.0+0fda86a35419"}`, "field engine.version"},
+		{"a stated version", `engine: {kind: vllm, version: "0.35.0+3b3ffc977c2a"}`, "field engine.version"},
 		{"unregistered kind", `engine: {kind: tensorrt-llm}`, "this build runs the kinds sglang, vllm"},
-		{"retired field", engine + "\nengine_version: \"0.33.0\"", "engine_version"},
+		{"retired field", engine + "\nengine_version: \"0.35.0\"", "engine_version"},
 	} {
 		stderr := capExampleFails(t, exampleVariant(t, "session-load-only.yaml", engine, tc.edit), args...)
 		if !strings.Contains(stderr, tc.want) {

@@ -71,15 +71,17 @@ type EngineDriverConfig struct {
 	// a simulator that applies results at a step's start. Only the compatibility engine's
 	// contract build sets it.
 	ApplyAtStepStart bool
-	// StallSteps is the progress watchdog's limit (SIM-7): the run fails when this many engine
-	// steps in a row emit no token and finish no request while the engine holds work. Zero
-	// means DefaultStallSteps.
+	// StallSteps is the progress watchdog's limit (SIM-7), for each of its two counts: the run fails
+	// when this many engine steps in a row emit no token and finish no request while the engine
+	// holds work, or when this many schedules in a row run no forward pass while the engine still
+	// asks to be stepped, with no token, finish, landed transfer or new request between them
+	// (noteIdle). Zero means DefaultStallSteps.
 	StallSteps int
-	// StreamInterval is the API server's stream_interval (vllm/config/scheduler.py:284@0fda86a3):
+	// StreamInterval is the API server's stream_interval (vllm/config/scheduler.py:313@3b3ffc97):
 	// the client is sent a request's tokens in groups, not at every step. Zero and one deliver
 	// at every step. Above one, the client sees the first output at once, then a group each time
 	// StreamInterval tokens have accumulated since the last, and what is left when the request
-	// finishes (RequestState.make_request_output, vllm/v1/engine/output_processor.py:382-401@0fda86a3,
+	// finishes (RequestState.make_request_output, vllm/v1/engine/output_processor.py:406-425@3b3ffc97,
 	// streaming in delta mode). What the client is sent is Request.ClientFirstTokens,
 	// ClientITL and ClientChunk at every value, and the Result's itl_* series is read from them. The
 	// engine's steps, sampling, TTFT, end-to-end latency and per-step ITL entries (Request.ITL)
@@ -90,10 +92,12 @@ type EngineDriverConfig struct {
 // DefaultStallSteps is the progress watchdog's limit when EngineDriverConfig.StallSteps is
 // zero. A step that only computes prefill emits nothing, so the limit is far above the
 // chunked-prefill steps of the longest prompt a model serves (a 10M-token prompt in 512-token
-// chunks is about 20,000 steps).
+// chunks is about 20,000 steps). For schedules that run nothing it is about 1,000 s of an
+// engine's 1 ms idle poll with nothing landing and nothing arriving, far above a wait on a
+// transfer, which ends with its landing, or a wave's end of dummy steps.
 const DefaultStallSteps = 1_000_000
 
-// EngineDriver drives one engine.Engine from the host's event loop. It is the 0.33.0 engine's
+// EngineDriver drives one engine.Engine from the host's event loop. It is the engine.Engine
 // counterpart of Simulator: the same events reach it (arrivals, steps, timeouts), and it records
 // the same report, but every engine decision is the engine's, through the contract only.
 type EngineDriver struct {
@@ -145,7 +149,7 @@ type EngineDriver struct {
 	// wait_event holds the main stream, so the next forward starts no earlier (noteEmptyStep).
 	emptyWait int64
 	// freedPending are the requests the engine finished since its last schedule, which the next
-	// schedule's finished_req_ids frees on the runner (model_runner.py:1152-1166@5df63a72).
+	// schedule's finished_req_ids frees on the runner (model_runner.py:1283-1297@3b3ffc97).
 	freedPending map[string]bool
 	// pipelineDrainsAt is when the last batch scheduled leaves the last stage, under a
 	// pipelined engine.
@@ -214,6 +218,11 @@ type EngineDriver struct {
 	// stallErr is the watchdog's error once the count passes the limit (SIM-7).
 	stalledSteps int
 	stallErr     error
+	// idleSteps counts the schedules in a row that ran no forward pass, since the engine last ran
+	// one, emitted a token, finished a request, saw a transfer land or took a new request: an
+	// engine that only polls idle while it asks to be stepped makes no progress that stalledSteps
+	// sees (SIM-7, inference-sim#2927).
+	idleSteps int
 	// refused is the engine's refusal that ended its run (engineRefused): nothing is scheduled after it.
 	refused error
 	// refusal is what engineRefused recorded for the Result: when, the cause and how many it held and how many it dropped.
@@ -235,7 +244,7 @@ type driverReq struct {
 	// timeout is the request's pending client-deadline event, nil without one (dropReq).
 	timeout *driverTimeoutEvent
 	// prefillLen is the runner's prefill_len for the request, its prompt plus the outputs before
-	// its last admission (states.py:104-110@0fda86a3); 0 until the driver times a batch for it.
+	// its last admission (states.py:104-110@3b3ffc97); 0 until the driver times a batch for it.
 	prefillLen   int
 	scheduledIdx int
 	lastEnd      int64 // the end of the last step that emitted a token for the request
@@ -573,7 +582,7 @@ func (e *driverQueuedEvent) run(d *EngineDriver) {
 	// A disaggregated prefill keeps its KV for the decode side's pull (Result.Handoffs).
 	er.RemoteDecode = req.RetainKVOnFinish
 	leg.apply(&er)
-	if err := d.eng.Add(er, e.at); err != nil {
+	if err := d.addToEngine(er, e.at); err != nil {
 		logrus.Warnf("dropping request %s: the engine refused it: %v", req.ID, err)
 		d.Metrics.DroppedUnservable++
 		d.Metrics.RecordUnserved(req, false)
@@ -816,6 +825,7 @@ func (d *EngineDriver) kick(now int64) {
 		d.finishUnrun(b.Finished, now)
 		if b.Empty() {
 			d.noteEmptyStep(b)
+			d.noteIdle(now)
 			d.startTransfers(b.TransfersStarted, now)
 			break
 		}
@@ -851,7 +861,8 @@ func (d *EngineDriver) kick(now int64) {
 // (engine.Pipelined, vLLM at pipeline_parallel_size > 1), each stage is its own device: stage s
 // of the batch starts once the batch has left stage s-1 and stage s has finished the batch
 // ahead of it, and the batch ends when its last stage does -- the overlap vLLM's batch queue
-// keeps max_concurrent_batches batches in flight for (vllm/v1/engine/core.py:698-810@5df63a72).
+// keeps max_concurrent_batches batches in flight for (batch_queue_size, step_with_batch_queue,
+// vllm/v1/engine/core.py:235-241, 774-903@3b3ffc97).
 // The contract is blis-schemas engine.Pipelined; its stages sum to StepTime.
 func (d *EngineDriver) timeBatch(b engine.Batch, now int64) (start, end int64) {
 	start, end, _ = d.timeBatchClasses(b, now, false)
@@ -903,15 +914,15 @@ func (d *EngineDriver) timeBatchClasses(b engine.Batch, now int64, withClasses b
 	}
 	start = max(now, d.stageFreeAt[0])
 	// vLLM's V2 runner holds a non-last pipeline rank's step T until step T-pp's sampled tokens
-	// are broadcast (update_pp_decode_requests before the forward, model_runner.py:1171-1179,
-	// 1732; PPHandler.get_prev_sampled_outputs' wait_event on the slot pp steps back,
-	// pp_utils.py:125-152@5df63a72). The wait is on the step, not on a shared request: it is
+	// are broadcast (update_pp_decode_requests before the forward, model_runner.py:1304-1310,
+	// 1883@3b3ffc97; PPHandler.get_prev_sampled_outputs' wait_event on the slot pp steps back,
+	// pp_utils.py:323-347@3b3ffc97). The wait is on the step, not on a shared request: it is
 	// skipped only when that step sampled for no request still live, its requests all non-final
-	// prefill chunks (compute_need_sampled_mask, pp_utils.py:37-53) or freed since (a preempted
-	// request's slot is freed by finish_requests, model_runner.py:1152-1166). So the first stage of
+	// prefill chunks (compute_need_sampled_mask, gpu/pp_utils.py:43-57@3b3ffc97) or freed since (a preempted
+	// request's slot is freed by finish_requests, model_runner.py:1283-1297@3b3ffc97). So the first stage of
 	// this batch waits for the batch pp steps back to leave the last stage when it sampled for a
 	// request not preempted since. The async scheduler's own stagger (a decode is eligible again
-	// only pp steps later, async_scheduler.py:52-57) is the engine's.
+	// only pp steps later, async_scheduler.py:53-55@3b3ffc97) is the engine's.
 	pp := len(stages)
 	start = max(start, d.ppWait(pp), d.emptyWait)
 	d.emptyWait = 0
@@ -948,9 +959,9 @@ func (d *EngineDriver) ppWait(pp int) int64 {
 // stage, keeping the last pp (timeBatch's T-pp dependency): the requests it sampled for and those
 // its schedule freed. A request samples when its step reaches the end of its prefill, computed +
 // scheduled >= prefill_len, and is not a final prefill chunk whose one token reaches its length
-// cap (compute_need_sampled_mask, pp_utils.py:37-51@5df63a72). prefill_len is the prompt plus the
+// cap (compute_need_sampled_mask, pp_utils.py:42-56@3b3ffc97). prefill_len is the prompt plus the
 // outputs before the request's admission, so a resumed request's recompute samples only at its
-// end (states.py:104-110@5df63a72); the cap is max_tokens, 1 for a disaggregated prefill.
+// end (states.py:104-110@3b3ffc97); the cap is max_tokens, 1 for a disaggregated prefill.
 func (d *EngineDriver) noteStaged(b engine.Batch, end int64, pp int) {
 	if rs, ok := d.eng.(runnerStepper); ok {
 		d.runnerSteps = rs.RunnerSteps()
@@ -961,7 +972,7 @@ func (d *EngineDriver) noteStaged(b engine.Batch, end int64, pp int) {
 		if r := d.reqs[s.ID]; r != nil {
 			if r.req.State != StateRunning || r.prefillLen == 0 {
 				// Admitted by this schedule: the runner adds it with every token so far
-				// (model_runner.py:1181-1199@5df63a72).
+				// (add_requests, model_runner.py:1312-1328@3b3ffc97).
 				r.prefillLen = s.PromptLen + r.emitted
 			}
 			prefillLen, maxTokens = r.prefillLen, r.req.MaxOutputLen
@@ -1004,8 +1015,8 @@ type runnerStepper interface{ RunnerSteps() int }
 
 // noteEmptyStep records a schedule that ran nothing as a pipelined runner step when the engine
 // counts one. vLLM's execute_model still pops the slot pp steps back, waits on it and reserves an
-// empty one before it returns early (update_pp_decode_requests, model_runner.py:1729-1747;
-// pp_utils.py:125-152@5df63a72; no sample_tokens follows, core.py:733-735), so the step pp after
+// empty one before it returns early (update_pp_decode_requests, model_runner.py:1880-1903@3b3ffc97;
+// pp_utils.py:323-347@3b3ffc97; no sample_tokens follows, core.py:811-813@3b3ffc97), so the step pp after
 // it waits on nothing, and its wait_event holds the main stream for the next forward.
 func (d *EngineDriver) noteEmptyStep(b engine.Batch) {
 	rs, ok := d.eng.(runnerStepper)
@@ -1024,7 +1035,7 @@ func (d *EngineDriver) noteEmptyStep(b engine.Batch) {
 }
 
 // noteFreed records a request the engine finished: the next schedule's finished_req_ids frees its
-// runner state (model_runner.py:1152-1166@5df63a72), so a later step no longer waits on its token.
+// runner state (model_runner.py:1283-1297@3b3ffc97), so a later step no longer waits on its token.
 func (d *EngineDriver) noteFreed(id string) {
 	if d.stageFreeAt == nil {
 		return
@@ -1070,7 +1081,7 @@ func (d *EngineDriver) admit(b engine.Batch, now, start int64) {
 				// offload tier says how much it supplied: OffloadCachedTokens). The report's
 				// hit rate is vLLM's prefix-cache stat over first admissions: a preempted
 				// request's lookup again is not counted (PrefixCacheStats.record,
-				// vllm/v1/metrics/stats.py:138-155@0fda86a3).
+				// vllm/v1/metrics/stats.py:139-156@3b3ffc97).
 				r.lookedUp = true
 				var offload int
 				if o, ok := d.eng.(interface{ OffloadCachedTokens(id string) int }); ok {
@@ -1243,7 +1254,7 @@ func (d *EngineDriver) apply(b engine.Batch, res engine.Result, end int64) {
 }
 
 // deliver is the client's view of a request's tokens under StreamInterval (vLLM's output
-// processor, output_processor.py:382-401@0fda86a3): the first output is sent at once, then a
+// processor, output_processor.py:406-425@3b3ffc97): the first output is sent at once, then a
 // group each time StreamInterval tokens have accumulated since the last send, and the finish
 // sends what is left (flushUndelivered). Each send after the first is one entry of the request's
 // ClientITL, the gap since the previous send plus the group's output processing, with its
@@ -1278,7 +1289,7 @@ func (d *EngineDriver) deliver(r *driverReq, emittedNow int, end int64, firstSte
 
 // flushUndelivered sends the client the tokens a finishing request still holds under
 // StreamInterval: those emitted and not yet delivered, including the finishing step's own
-// (output_processor.py:389-394@0fda86a3).
+// (output_processor.py:413-418@3b3ffc97).
 func (d *EngineDriver) flushUndelivered(r *driverReq, f engine.Finished, end int64) {
 	if d.cfg.StreamInterval <= 1 || f.Reason == engine.FinishError || r.sent >= r.emitted || !r.req.TTFTSet {
 		return
@@ -1289,21 +1300,76 @@ func (d *EngineDriver) flushUndelivered(r *driverReq, f engine.Finished, end int
 	r.sent, r.clientEnd = r.emitted, end
 }
 
-// noteStep counts a step that ran requests toward the progress watchdog (SIM-7).
+// stallLimit is the progress watchdog's limit (EngineDriverConfig.StallSteps), for each of its counts.
+func (d *EngineDriver) stallLimit() int {
+	if d.cfg.StallSteps <= 0 {
+		return DefaultStallSteps
+	}
+	return d.cfg.StallSteps
+}
+
+// noteStep counts a step that ran requests toward the progress watchdog (SIM-7). It ran a forward
+// pass, so it ends a run of idle schedules (noteIdle).
 func (d *EngineDriver) noteStep(now int64) {
 	d.stalledSteps++
-	limit := d.cfg.StallSteps
-	if limit <= 0 {
-		limit = DefaultStallSteps
-	}
-	if d.stalledSteps > limit && d.stallErr == nil {
+	d.idleSteps = 0
+	if d.stalledSteps > d.stallLimit() && d.stallErr == nil {
 		d.stallErr = fmt.Errorf("%w: %d engine steps in a row, to %d µs, emitted no token and finished no request while %d request(s) waited",
 			ErrNoProgress, d.stalledSteps-1, now, len(d.reqs))
 	}
 }
 
+// noteIdle counts a schedule that ran no forward pass (a dummy-only or empty batch) toward the
+// progress watchdog (SIM-7, inference-sim#2927). Such schedules continue only while the engine asks
+// to be stepped again (NextWake), so the count passes the limit only when an engine polls for ever
+// with nothing new to act on: legitimate idle polling ends in a forward pass, a token, a finish, a
+// transfer landing or a new request, each of which resets it.
+func (d *EngineDriver) noteIdle(now int64) {
+	d.idleSteps++
+	if d.idleSteps > d.stallLimit() && d.stallErr == nil {
+		// A group's leader counts for the group, so it names what every rank's driver holds.
+		held, by := len(d.reqs), "the driver"
+		if len(d.members) > 0 {
+			by = "the group's drivers"
+			for _, m := range d.members {
+				held += len(m.reqs)
+			}
+		}
+		d.stallErr = fmt.Errorf("%w: %d schedules in a row, to %d µs, ran no forward pass while the engine still asked to be stepped; %d request(s) held by %s",
+			ErrNoProgress, d.idleSteps-1, now, held, by)
+	}
+}
+
+// resetIdle ends a run of idle schedules (noteIdle): the engine has something new to act on. A
+// group member's news is the group's, whose leader counts its idle steps (kickGroup).
+func (d *EngineDriver) resetIdle() {
+	d.idleSteps = 0
+	if d.leader != nil {
+		d.leader.idleSteps = 0
+	}
+}
+
 // noteProgress resets the progress watchdog: a request emitted a token or finished.
-func (d *EngineDriver) noteProgress() { d.stalledSteps = 0 }
+func (d *EngineDriver) noteProgress() { d.stalledSteps, d.idleSteps = 0, 0 }
+
+// addToEngine adds er to the engine at now. A new request is something new for an engine to act on,
+// so it ends a run of idle schedules (noteIdle), when the engine takes it.
+func (d *EngineDriver) addToEngine(er engine.Request, now int64) error {
+	if err := d.eng.Add(er, now); err != nil {
+		// A refused Add leaves no trace in the engine (engine.Engine.Add), so it is no news either.
+		return err
+	}
+	d.resetIdle()
+	return nil
+}
+
+// transferLanded tells the engine that transfer id landed at now: a tier copy, a pull, a peer
+// WRITE or a released handoff hold. A landing is something new for an engine to act on, so it ends
+// a run of idle schedules (noteIdle).
+func (d *EngineDriver) transferLanded(id engine.TransferID, now int64) error {
+	d.resetIdle()
+	return d.eng.TransferDone(id, true, now)
+}
 
 // StallErr is the progress watchdog's error, nil while the engine makes progress (SIM-7). The
 // host checks it after each event and fails the run on it.
@@ -1312,7 +1378,7 @@ func (d *EngineDriver) StallErr() error { return d.stallErr }
 // finishUnrun ends the requests a scheduling decision finished without running them
 // (engine.Batch.Finished, blis-schemas 45f1d4e), at now: vLLM's update_from_output of a step that
 // ran nothing finishes a failed KV load under kv_load_failure_policy "fail" as FINISHED_ERROR
-// (vllm/v1/core/sched/scheduler.py:2306-2325@5df63a72). Such a request never appears in a Result,
+// (vllm/v1/core/sched/scheduler.py:2894-2917@3b3ffc97). Such a request never appears in a Result,
 // so without this it would stay on the driver's books, never done. An ID the driver does not hold
 // is skipped, as apply skips one: a decode handoff whose pull the host failed (FailRemote) left
 // the books when the cluster dropped it.
@@ -1326,7 +1392,7 @@ func (d *EngineDriver) finishUnrun(fs []engine.Finished, now int64) {
 
 // finish ends a request the engine finished at end. One the engine failed before it emitted
 // anything (engine.FinishError: vLLM answers it with an error, no token, vllm/v1/engine/
-// __init__.py:56-57@5df63a72) is unservable, as a request the engine refuses at Add is: it is
+// __init__.py:85-86@3b3ffc97) is unservable, as a request the engine refuses at Add is: it is
 // dropped, not completed, so it adds no latency sample. Any other finish is a completion.
 func (d *EngineDriver) finish(r *driverReq, f engine.Finished, end int64) {
 	if f.Reason != engine.FinishError || r.emitted > 0 {
@@ -1425,27 +1491,50 @@ func (d *EngineDriver) Evict(req *Request, now int64) bool {
 	return true
 }
 
-// DrainWaiting removes the requests waiting in the engine's queue (not yet scheduled, or preempted
-// back to it), in queue order, for a drained instance whose cluster re-routes them: they leave the
-// engine and the driver's books, holding no KV, and keep their own records (ArrivalTime, any
-// first token already emitted). The engine must be able to drain (a DrainWaiting method);
-// otherwise it is refused, naming it.
-func (d *EngineDriver) DrainWaiting(now int64) []*Request {
-	q, ok := d.eng.(interface{ DrainWaiting() []string })
-	if !ok {
-		panic(fmt.Sprintf("engine driver: the engine %T cannot drain its waiting queue", d.eng))
-	}
-	ids := q.DrainWaiting()
-	out := make([]*Request, 0, len(ids))
-	for _, id := range ids {
-		r := d.reqs[id]
-		if r == nil {
-			panic(fmt.Sprintf("engine driver: the engine drained %s, which the driver does not hold", id))
+// DrainWaiting removes the requests waiting in the engine's queue that it has not started (never
+// scheduled, or preempted before emitting a token), except those keep names (nil keeps none), in
+// queue order (arrival time, then request ID; R2), for a drained instance whose cluster re-routes
+// them: the engine ends each (Finish, abort), which frees what it holds, and it leaves the
+// instance's books without a completion or a drop. Its per-request records here (its request
+// record and its scheduling delay) go with it, so the instance it is routed to records them
+// alone; its own fields (ArrivalTime) are kept. The instance's counters keep what happened on it
+// (its admission, prefix-cache lookups and preemptions). A request that has emitted a token, a
+// decode leg whose prompt a peer computed, and the prefill leg of a push pair stay: they finish
+// where they are.
+func (d *EngineDriver) DrainWaiting(now int64, keep func(*Request) bool) []*Request {
+	defer d.drainPeer(now)
+	drained := make([]*driverReq, 0, len(d.reqs))
+	for _, r := range d.reqs {
+		if r.req.State == StateQueued && r.emitted == 0 && !r.resumed && !r.remote && !r.prefillLeg &&
+			(keep == nil || !keep(r.req)) {
+			drained = append(drained, r)
 		}
-		out = append(out, r.req)
-		d.dropReq(id)
 	}
-	d.rearmWake(now)
+	sort.Slice(drained, func(i, j int) bool { // queue order: arrival, then ID for a tie (R2)
+		a, b := drained[i].req, drained[j].req
+		if a.ArrivalTime != b.ArrivalTime {
+			return a.ArrivalTime < b.ArrivalTime
+		}
+		return a.ID < b.ID
+	})
+	out := make([]*Request, len(drained))
+	for i, r := range drained {
+		out[i] = r.req
+	}
+	for _, req := range out {
+		id := req.ID
+		if err := d.eng.Finish(id, engine.FinishAbort, now); err != nil {
+			panic(fmt.Sprintf("engine driver: Finish(%s, abort) to drain it: %v", id, err))
+		}
+		d.noteFreed(id)
+		d.abandonWrites(id, now)
+		d.dropReq(id)
+		delete(d.Metrics.Requests, id)
+		delete(d.Metrics.RequestSchedulingDelays, id)
+	}
+	if len(out) > 0 {
+		d.kick(now)
+	}
 	return out
 }
 
@@ -1471,7 +1560,7 @@ func (d *EngineDriver) KVEventsCarryIdentity() bool {
 }
 
 // KVEventsRefusal is why a router cannot index the engine's KV events, for an engine that says
-// (a KVEventsRefusal method, the vLLM engine's v0.33.0 engine for a full-attention group at a block size
+// (a KVEventsRefusal method, the vLLM engine for a full-attention group at a block size
 // other than its hash block size); nil otherwise.
 func (d *EngineDriver) KVEventsRefusal() error {
 	if q, ok := d.eng.(interface{ KVEventsRefusal() error }); ok {

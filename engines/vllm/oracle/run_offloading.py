@@ -6,7 +6,7 @@ cache groups, the OffloadingConnector's kv_connector_extra_config (cpu_bytes_to_
 blocks_per_chunk, spec_name, offload_prompt_only, eviction_policy) and the requests, each with
 its prompt, assigned output and arrival step. The connector's scheduler side runs as released:
 OffloadingConnectorScheduler (vllm/distributed/kv_transfer/kv_connector/v1/offloading/
-scheduler.py:563-2101@5df63a72) over vLLM's own CPUOffloadingManager and LRU policy
+scheduler.py:325-2075@3b3ffc97) over vLLM's own CPUOffloadingManager and LRU policy
 (vllm/v1/kv_offload/cpu/manager.py:47, cpu/policies/lru.py:16), sized from cpu_bytes_to_use by
 CPUOffloadingSpec (vllm/v1/kv_offload/cpu/spec.py:94-127).
 
@@ -15,7 +15,7 @@ TieringOffloadingSpec (vllm/v1/kv_offload/tiering/spec.py:82) needs a /dev/shm m
 scheduler-side manager (spec.py:342-350; cpu/shared_offload_region.py:107-146), which a macOS host
 has not; with no secondary tiers its TieringOffloadingManager forwards every call the connector
 scheduler makes to its CPUPrimaryTierOffloadingManager, a CPUOffloadingManager with the same
-policy (tiering/manager.py:396-417, 569-604, 618-661, 736-781, 843-873, 912-921@5df63a72). A
+policy (tiering/manager.py:901-993, 1269-1381, 1441-1495, 1589-1602, 1738-1757@3b3ffc97). A
 scenario stating TieringOffloadingSpec with no secondary tier is refused here rather than run on the
 other spec; one with secondary tiers runs run_tiered, below.
 
@@ -38,15 +38,15 @@ What is replaced, all listed in oracle/mocks.json:
   which decides CPU evictions and LRU recency; before each schedule() the runner hands the
   scheduler the same set as a set that iterates by request ID.
 
-The engine step is EngineCore.step's (vllm/v1/engine/core.py:657-687@5df63a72): no schedule() while
+The engine step is EngineCore.step's (vllm/v1/engine/core.py:712-742@3b3ffc97): no schedule() while
 has_requests() is false, which counts the connector's pending transfer jobs
 (has_pending_push_work, scheduler.py:1902-1908; vllm/v1/core/sched/scheduler.py:2823-2838).
 Client aborts, as tier 4's NIXL runner applies them, land between the model run and
-update_from_output (core.py:678-683).
+update_from_output (core.py:732-735).
 
 A scenario with async scheduling or pipeline parallelism ("async_scheduling",
 "pipeline_parallel_size", "use_v2_model_runner", as tier 3 states them) runs vLLM's own
-EngineCore.step_with_batch_queue (core.py:698-810) on tier 3's bare EngineCore
+EngineCore.step_with_batch_queue (core.py:774-904) on tier 3's bare EngineCore
 (run_enginecore.py engine_core and set_async, the environment mocks oracle/mocks.json lists for
 it), as oracle/run_connector.py runs NIXL: the AsyncScheduler for async scheduling, the batch
 queue at vLLM's own max_concurrent_batches. The worker mock runs on a batch's metadata when the
@@ -67,7 +67,7 @@ offloading-admission-counters.json).
 
 A scenario that states spec_name TieringOffloadingSpec with secondary tiers (oracle/scenarios/
 offloading-tiering) runs run_tiered: the same Scheduler, connector and worker mock, over the
-TieringOffloadingManager that spec builds (tiering/spec.py:331-380@4ba787ec), and its fs tier, vLLM's
+TieringOffloadingManager that spec builds (tiering/spec.py:393-442@3b3ffc97), and its fs tier, vLLM's
 own code over a real directory (the file system is the transport, nothing in vLLM is replaced).
 Each fs tier is configured with one load-priority I/O thread and no store-priority thread
 (n_read_threads 1, n_write_threads 0), so the thread runs a step's loads, then its stores, each in
@@ -133,8 +133,8 @@ class Worker:
     """The worker side (OffloadingConnectorWorker) as the transport mock (oracle/mocks.json): on a
     step's OffloadingConnectorMetadata, when the batch carrying it executes, it follows the
     worker's protocol (handle_preemptions, start_kv_transfers, prepare_store_kv,
-    offloading/worker.py:198-249@4ba787ec), and reports the jobs complete by then, as get_finished
-    does at the end of that execute (worker.py:286-322), in that batch's output."""
+    offloading/worker.py:240-310@3b3ffc97), and reports the jobs complete by then, as get_finished
+    does at the end of that execute (worker.py:311-356), in that batch's output."""
 
     def __init__(self, by_id, transfer, workers, output_cls, meta_cls):
         self.by_id, self.transfer, self.workers = by_id, transfer, workers
@@ -211,7 +211,7 @@ def build_config(cfg: dict, model: str):
         watermark=cfg.get("watermark", 0.0))
     # Dense retention (prefix_cache_retention_interval None), the policy core/kv models: the
     # Scheduler's KV cache config and the connector (scheduler.py:233) then agree, as at launch,
-    # where both read cache_config (vllm/v1/core/kv_cache_planning.py:738-740@4ba787ec).
+    # where both read cache_config (vllm/v1/core/kv_cache_planning.py:605-607@3b3ffc97).
     cache_config = CacheConfig(block_size=cfg["block_size"], gpu_memory_utilization=0.9, cache_dtype="auto",
                                enable_prefix_caching=cfg.get("enable_prefix_caching", True),
                                prefix_cache_retention_interval=None)
@@ -238,40 +238,55 @@ def build_config(cfg: dict, model: str):
 
 
 def kv_cache_config(cfg: dict, vllm_config):
-    """The scenario's KV cache groups: one layer each of vLLM's own FullAttentionSpec or
-    SlidingWindowSpec, of the scenario's page (kv_page: num_kv_heads, head_size, float32), each
-    window tagged with extra_retained_tokens = num_prefill_lookahead_tokens - 1, as a launch tags it
-    (vllm/v1/core/kv_cache_utils.py:2582-2589@5df63a72). A page that is a multiple of 16 KiB makes
-    the CPU chunk size, page-aligned (cpu/spec.py:118-121), the same on a 4 KiB-page and a
-    16 KiB-page host."""
-    import torch  # noqa: E402
-    from vllm.v1.core.single_type_kv_cache_manager import register_all_kvcache_specs  # noqa: E402
-    from vllm.v1.kv_cache_interface import (  # noqa: E402
-        FullAttentionSpec,
-        KVCacheConfig,
-        KVCacheGroupSpec,
-        SlidingWindowSpec,
-    )
+    """The scenario's KV cache groups, one layer each: vLLM's own AttentionSpec of the scenario's page
+    (kv_page: num_kv_heads, head_size, float32) under the FullAttentionManager or the
+    SlidingWindowManager, each window tagged with extra_retained_tokens = num_reprefillable_tokens of
+    the built VllmConfig, as a launch tags it (get_global_kv_cache_groups,
+    vllm/v1/core/kv_cache_planning.py:1551-1562@3b3ffc97), completed as the engine core completes the
+    scheduler's config (run_connector.py engine_kv_cache_config). Returns the config, the scheduler
+    block size and the hash block size. A page that is a multiple of 16 KiB makes the CPU chunk size,
+    page-aligned (cpu/spec.py:118-121), the same on a 4 KiB-page and a 16 KiB-page host."""
+    import dataclasses  # noqa: E402
 
-    register_all_kvcache_specs(vllm_config)
+    import torch  # noqa: E402
+    from run_connector import engine_kv_cache_config  # noqa: E402
+    from vllm.v1.core.single_type_kv_cache_manager import (  # noqa: E402
+        FullAttentionManager,
+        SlidingWindowManager,
+    )
+    from vllm.v1.kv_cache_interface import AttentionSpec, KVCacheConfig, KVCacheGroup  # noqa: E402
+
     page = cfg.get("kv_page") or {}
-    common = {"block_size": cfg["block_size"], "num_kv_heads": page.get("num_kv_heads", 1),
-              "head_size": page.get("head_size", 1), "dtype": torch.float32}
-    extra_retained = max(0, vllm_config.num_prefill_lookahead_tokens - 1)
-    specs = []
+    spec = AttentionSpec(block_size=cfg["block_size"], num_kv_heads=page.get("num_kv_heads", 1),
+                         head_size=page.get("head_size", 1), dtype=torch.float32)
+    extra_retained = vllm_config.num_reprefillable_tokens
+    groups = []
     for i, g in enumerate(cfg.get("kv_groups") or [{"kind": "full"}]):
-        # A group that holds a draft layer: its layer's spec is_draft, and the group is_eagle_group, as
-        # kv_cache_planning tags it when use_eagle_block_drop() holds (vllm/v1/core/kv_cache_planning.py:
-        # 1652-1655@4ba787ec). The tag is configuration; every decision on it is vLLM's own.
-        draft = {"is_draft": True} if g.get("eagle") else {}
         if g["kind"] == "full":
-            layer = FullAttentionSpec(**common, **draft)
+            layer = FullAttentionManager.layer_config(spec)
         elif g["kind"] == "sliding_window":
-            layer = SlidingWindowSpec(sliding_window=g["sliding_window"], extra_retained_tokens=extra_retained, **common, **draft)
+            layer = SlidingWindowManager.layer_config(spec, sliding_window=g["sliding_window"],
+                                                      extra_retained_tokens=extra_retained)
         else:
             raise ValueError(f"unknown KV cache group kind {g['kind']!r}")
-        specs.append(KVCacheGroupSpec([f"layer{i}"], layer, is_eagle_group=bool(g.get("eagle"))))
-    return KVCacheConfig(num_blocks=cfg["num_blocks"], kv_cache_tensors=[], kv_cache_groups=specs)
+        if g.get("eagle"):
+            # A group that holds a draft layer: the layer is a draft model's, as the worker tags it
+            # (vllm/v1/worker/gpu/attn_utils.py:150-153@3b3ffc97). vLLM no longer drops EAGLE blocks
+            # (7fb48d1567 "[Refactor][KV Cache] Remove EAGLE block dropping and default to lookahead
+            # hashes (#66234)"), so the group carries no EAGLE tag; the tag is configuration.
+            layer = dataclasses.replace(layer, is_draft=True)
+        groups.append(KVCacheGroup.from_layers({f"layer{i}": layer}))
+    return engine_kv_cache_config(KVCacheConfig(num_blocks=cfg["num_blocks"], kv_cache_tensors=[],
+                                                kv_cache_groups=groups), vllm_config)
+
+
+def create_scheduler(helpers, cfg: dict, vllm_config):
+    """The helper's create_scheduler on the scenario's groups, at the block sizes vLLM resolves for
+    them, as the engine core hands them to the Scheduler (vllm/v1/engine/core.py:202-214@3b3ffc97).
+    Also used by oracle/run_multiconnector.py."""
+    kv_config, sched_block_size, hash_block_size = kv_cache_config(cfg, vllm_config)
+    return helpers.create_scheduler(vllm_config, num_blocks=cfg["num_blocks"], kv_cache_config=kv_config,
+                                    hash_block_size=hash_block_size, scheduler_block_size=sched_block_size)
 
 
 def run_one(vllm_root: str, scenario_path: str) -> dict:
@@ -296,7 +311,7 @@ def run_one(vllm_root: str, scenario_path: str) -> dict:
 
     here = os.path.dirname(os.path.abspath(__file__))
     sys.path.insert(0, here)
-    from run_scheduler import kv_state, provenance, v2_runner_env  # noqa: E402
+    from run_scheduler import kv_state, provenance  # noqa: E402
 
     with open(scenario_path) as f:
         sc = json.load(f)
@@ -313,24 +328,19 @@ def run_one(vllm_root: str, scenario_path: str) -> dict:
     spec = cfg.get("speculative")
     async_sched = bool(cfg.get("async_scheduling", False))
     pp = int(cfg.get("pipeline_parallel_size", 1))
-    v2 = bool(cfg.get("use_v2_model_runner", False)) or (bool(spec) and spec["method"] == "dspark")
-    if pp > 1 and async_sched and not v2:
-        sys.exit(f"{scenario_path}: the V1 model runner does not support PP with async scheduling "
-                 "(vllm/config/vllm.py:3104-3108@4ba787ec)")
+    # A scenario's use_v2_model_runner true selects nothing: the pin has one model runner (aac1b2a4f3
+    # "[Core] Remove Model Runner V1 (#63373)"); false is refused, as vLLM refuses V1.
+    from run_scheduler import refuse_v1_runner  # noqa: E402
+    refuse_v1_runner(cfg, scenario_path)
     from run_enginecore import set_async  # noqa: E402
 
-    restore_env = v2_runner_env(v2)
-    try:
-        vllm_config = build_config(cfg, model)
-        # The CPU platform turns async scheduling off (vllm/platforms/cpu.py:329-331); tier 3's
-        # set_async sets the scenario's value back and returns vLLM's own max_concurrent_batches,
-        # before the Scheduler reads both (defer_block_free, scheduler.py:184-192). The helper's
-        # create_scheduler then builds the AsyncScheduler for it (utils.py:207-209).
-        batch_queue_size = set_async(vllm_config, async_sched, v2) if (async_sched or pp > 1) else 1
-        scheduler = helpers.create_scheduler(vllm_config, num_blocks=cfg["num_blocks"],
-                                             kv_cache_config=kv_cache_config(cfg, vllm_config))
-    finally:
-        restore_env()
+    vllm_config = build_config(cfg, model)
+    # The CPU platform turns async scheduling off (vllm/platforms/cpu.py:358-360@3b3ffc97); tier 3's
+    # set_async sets the scenario's value back and returns vLLM's own max_concurrent_batches,
+    # before the Scheduler reads both (defer_block_free, scheduler.py:188-220@3b3ffc97). The helper's
+    # create_scheduler then builds the AsyncScheduler for it (utils.py:304-306@3b3ffc97).
+    batch_queue_size = set_async(vllm_config, async_sched) if (async_sched or pp > 1) else 1
+    scheduler = create_scheduler(helpers, cfg, vllm_config)
     assert scheduler.max_model_len == cfg["max_model_len"]
     cs = scheduler.connector.connector_scheduler
     manager = cs.manager
@@ -341,7 +351,7 @@ def run_one(vllm_root: str, scenario_path: str) -> dict:
 
     init_none_hash(sha256)
     # The engine core builds the hasher with vllm_config.num_hash_lookahead_tokens
-    # (vllm/v1/engine/core.py:220-230@4ba787ec), so an EAGLE-family drafter with prefix caching
+    # (vllm/v1/engine/core.py:258-268@3b3ffc97), so an EAGLE-family drafter with prefix caching
     # and no KV connector hashes the tokens past each block; the harness does the same.
     hasher = get_request_block_hasher(scheduler.hash_block_size, sha256,
                                       scheduler.vllm_config.num_hash_lookahead_tokens)
@@ -460,7 +470,7 @@ def run_one(vllm_root: str, scenario_path: str) -> dict:
             scheduler.finish_requests(aborts, RequestStatus.FINISHED_ABORTED)
         record["aborted"] = aborts
         mro = ModelRunnerOutput(
-            req_ids=req_ids, req_id_to_index={rid: i for i, rid in enumerate(req_ids)},
+            req_ids=req_ids,
             sampled_token_ids=sampled, logprobs=None, prompt_logprobs_dict={}, pooler_output=[],
             kv_connector_output=kv_out)
         engine_outputs = scheduler.update_from_output(out, mro)
@@ -481,7 +491,7 @@ def run_one(vllm_root: str, scenario_path: str) -> dict:
         record["finished"] = sorted(fin)
         record.update(kv_state(scheduler))
         record.update(connector_state())
-        off["jobs"] = sorted(cs._jobs)
+        off["jobs"] = sorted(cs._job_statuses)
         off["pending_push"] = cs.has_pending_push_work()
         off["cpu"] = cpu_state()
         record["offload"] = off
@@ -499,7 +509,7 @@ def prefill_stats(scheduler, out, seen: set) -> dict:
     that sets "record_admission_stats" (read only; no decision is made here): [num_prompt_tokens,
     num_local_cached_tokens, num_external_cached_tokens]. A request is admitted when it is scheduled
     to run, or parked in WAITING_FOR_REMOTE_KVS by an asynchronous load: the stats are set at the
-    admission, before the load parks it (vllm/v1/core/sched/scheduler.py:1251-1257@4ba787ec).
+    admission, before the load parks it (vllm/v1/core/sched/scheduler.py:1336-1342@3b3ffc97).
     """
     from vllm.v1.request import RequestStatus  # noqa: E402
 
@@ -519,7 +529,7 @@ def prefill_stats(scheduler, out, seen: set) -> dict:
 def admission_stats(engine_outputs) -> dict:
     """The step's SchedulerStats that count admissions, which update_from_output hands to the
     frontend: prefix_cache_stats as [queries, hits] and connector_prefix_cache_stats as
-    [queries, hits, hits_by_source keyed by the tier's label] (scheduler.py:1476-1511, 3243-3250@4ba787ec).
+    [queries, hits, hits_by_source keyed by the tier's label] (vllm/v1/core/sched/scheduler.py:1616-1642, 3728-3736@3b3ffc97).
     """
     pre, con = [0, 0], [0, 0, {}]
     for eco in engine_outputs.values():
@@ -544,7 +554,7 @@ TIER_WAIT_S = 30.0
 def wait_transport(tier) -> None:
     """Read-only waits: the tier's I/O pool is idle, and its lookup worker posted what was flushed
     (as oracle/run_tiering.py waits after each call)."""
-    from vllm.v1.kv_offload.tiering.async_lookup import LookupPhase  # noqa: E402
+    from vllm.v1.kv_offload.async_lookup import LookupPhase  # noqa: E402
 
     tier._pool.wait_idle()
     lm = tier._lookup_manager
@@ -560,11 +570,13 @@ def tier_job_rows(mgr) -> list:
     """The tier jobs the manager has registered and not yet collected, as [job id, tier index,
     "promotion" or "cascade", chunks, request]: right after a schedule(), the jobs that schedule
     submitted (the first manager call of a step collects the finished ones, tiering/manager.py:
-    448-458@4ba787ec)."""
+    700-710@3b3ffc97)."""
     rows = []
     for jid, jm in sorted(mgr._jobs.items()):
         j = jm.transfer_job
-        rows.append([int(jid), int(jm.tier_idx), "promotion" if j.is_promotion else "cascade", len(j.keys),
+        # A promotion not yet materialized counts the keys it requests (c0e35334b8).
+        n = len(j.keys) if j.is_materialized() else len(j.requested_keys)
+        rows.append([int(jid), int(jm.tier_idx), "promotion" if j.is_promotion else "cascade", n,
                      j.req_context.req_id])
     return rows
 
@@ -609,10 +621,9 @@ def run_tiered(vllm_root: str, scenario_path: str, sc: dict) -> dict:
     sc = copy.deepcopy(sc)
     cfg = sc["config"]
     extra = cfg["connector"]["extra_config"]
-    if cfg.get("async_scheduling") or int(cfg.get("pipeline_parallel_size", 1)) > 1 or cfg.get("speculative") \
-            or cfg.get("use_v2_model_runner"):
+    if cfg.get("async_scheduling") or int(cfg.get("pipeline_parallel_size", 1)) > 1 or cfg.get("speculative"):
         sys.exit(f"{scenario_path}: a tiering scenario runs the synchronous loop: no async scheduling, pipeline "
-                 "parallelism, drafter or V2 runner")
+                 "parallelism or drafter")
     for t in extra["secondary_tiers"]:
         if t.get("type") != "fs":
             sys.exit(f"{scenario_path}: secondary tier type {t.get('type')!r}: this runner drives fs tiers")
@@ -625,8 +636,7 @@ def run_tiered(vllm_root: str, scenario_path: str, sc: dict) -> dict:
     mgr = None
     try:
         vllm_config = build_config(cfg, model)
-        scheduler = helpers.create_scheduler(vllm_config, num_blocks=cfg["num_blocks"],
-                                             kv_cache_config=kv_cache_config(cfg, vllm_config))
+        scheduler = create_scheduler(helpers, cfg, vllm_config)
         assert scheduler.max_model_len == cfg["max_model_len"]
         cs = scheduler.connector.connector_scheduler
         mgr = cs.manager
@@ -733,7 +743,7 @@ def run_tiered(vllm_root: str, scenario_path: str, sc: dict) -> dict:
                 scheduler.finish_requests(aborts, RequestStatus.FINISHED_ABORTED)
             record["aborted"] = aborts
             mro = ModelRunnerOutput(
-                req_ids=req_ids, req_id_to_index={rid: i for i, rid in enumerate(req_ids)},
+                req_ids=req_ids,
                 sampled_token_ids=sampled, logprobs=None, prompt_logprobs_dict={}, pooler_output=[],
                 kv_connector_output=kv_out)
             engine_outputs = scheduler.update_from_output(out, mro)
@@ -750,7 +760,7 @@ def run_tiered(vllm_root: str, scenario_path: str, sc: dict) -> dict:
             record["finished"] = sorted(fin)
             record.update(kv_state(scheduler))
             record.update(connector_state())
-            off["jobs"] = sorted(cs._jobs)
+            off["jobs"] = sorted(cs._job_statuses)
             off["pending_push"] = cs.has_pending_push_work()
             off["cpu"] = cpu_state()
             # The step's transport finishes before the next step (the module docstring).
@@ -809,8 +819,9 @@ class QueuedGPU:
                        for jid, j in sorted(meta.store_jobs.items())],
             "flush": sorted(meta.jobs_to_flush or []),
         }
-        # The worker runs on the metadata as the step's batch executes (kv_connector_no_forward
-        # for an empty one, kv_connector_model_runner_mixin.py:25-38, 66-110@5df63a72).
+        # The worker runs on the metadata as the step's batch executes (ActiveKVConnector.no_forward
+        # for an empty one; pre_forward and post_forward, vllm/v1/worker/gpu/kv_connector.py:177-204,
+        # 243-297@3b3ffc97).
         kv_out, done = self.worker.execute(meta, self.clock["step"])
         rec["offload"]["completed"] = done
         samples = [rid for rid in so.num_scheduled_tokens if not self.scheduler.requests[rid].is_prefill_chunk]
@@ -866,7 +877,7 @@ class QueuedGPU:
             tokens.append(toks)
         self.record()["processed"] = True
         return ModelRunnerOutput(
-            req_ids=req_ids, req_id_to_index={rid: i for i, rid in enumerate(req_ids)},
+            req_ids=req_ids,
             sampled_token_ids=tokens, logprobs=None, prompt_logprobs_dict={}, pooler_output=[],
             kv_connector_output=kv_out)
 
@@ -921,7 +932,7 @@ def run_queued(scheduler, vllm_config, batch_queue_size, sc, scenario_path, vllm
         current["aborted"] = aborts
         current.update(kv_state(scheduler))
         current.update(connector_state())
-        current["offload"]["jobs"] = sorted(cs._jobs)
+        current["offload"]["jobs"] = sorted(cs._job_statuses)
         current["offload"]["pending_push"] = cs.has_pending_push_work()
         current["offload"]["cpu"] = cpu_state()
         steps.append(current)

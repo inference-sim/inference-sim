@@ -31,7 +31,7 @@ import (
 // that admission as a TransferLoad among the batch's TransfersStarted, and the simulator reports
 // the pull's end with TransferDone, which is the worker's finished_recving (or, failed,
 // failed_recving). The outcome reaches the scheduler with the next applied output, as vLLM's
-// worker reports it in the next step's kv_connector_output (vllm/v1/outputs.py:215-233@5df63a72).
+// worker reports it in the next step's kv_connector_output (vllm/v1/outputs.py:246-268@3b3ffc97).
 
 // kvRole is a pool's kv_transfer_config.kv_role.
 type kvRole string
@@ -43,7 +43,7 @@ const (
 )
 
 // producer and consumer are KVTransferConfig.is_kv_producer and is_kv_consumer
-// (vllm/config/kv_transfer.py:129-135@5df63a72): kv_both is both. A kv_both engine is no fixed side
+// (vllm/config/kv_transfer.py:151-169@3b3ffc97): kv_both is both. A kv_both engine is no fixed side
 // of a transfer: which side a request is comes from its own kv_transfer_params, do_remote_decode
 // for a prefill leg and do_remote_prefill for a decode leg, which the host sets for each request.
 func (r kvRole) producer() bool { return r == roleProducer || r == roleBoth }
@@ -56,21 +56,21 @@ type connectorConfig struct {
 	// Role is kv_role.
 	Role kvRole `yaml:"kv_role"`
 	// LoadFailurePolicy is kv_load_failure_policy, "fail" unstated
-	// (vllm/config/kv_transfer.py:117@0fda86a3).
+	// (vllm/config/kv_transfer.py:117@3b3ffc97).
 	LoadFailurePolicy string `yaml:"kv_load_failure_policy,omitempty"`
 	// ExtraConfig is kv_connector_extra_config. Only MultiConnector reads one here: its "connectors"
 	// list of child KVTransferConfig objects, in the order vLLM tries them
-	// (multi_connector.py:285-308@0fda86a3). multiconnector.go models the pair llm-d's P/D with
+	// (multi_connector.py:308-330@3b3ffc97). multiconnector.go models the pair llm-d's P/D with
 	// offload runs, a NIXL child and the OffloadingConnector.
 	ExtraConfig *multiExtraConfig `yaml:"kv_connector_extra_config,omitempty"`
 	// ModulePath is kv_connector_module_path, the module vLLM imports the connector class from ahead
-	// of its registry (vllm/distributed/kv_transfer/kv_connector/factory.py:112-133@0fda86a3). A
+	// of its registry (vllm/distributed/kv_transfer/kv_connector/factory.py:112-133@3b3ffc97). A
 	// stated one is refused as code BLIS does not have (refuseNotVisible).
 	ModulePath *string `yaml:"kv_connector_module_path,omitempty"`
 }
 
 // nixlNames are the names vLLM's connector factory resolves to the NIXL pull scheduler
-// (vllm/distributed/kv_transfer/kv_connector/factory.py:209-221@0fda86a3), as registry/connectors.yaml
+// (vllm/distributed/kv_transfer/kv_connector/factory.py:209-221@3b3ffc97), as registry/connectors.yaml
 // lists them.
 var nixlNames = map[string]bool{"NixlConnector": true, "NixlPullConnector": true}
 
@@ -114,12 +114,53 @@ type pd struct {
 	peer map[string]plan.Endpoint
 }
 
+// nixlFacts are the model and cache-manager facts the NIXL worker's pipeline-parallel refusals read
+// beside the KV cache groups: model_config.use_mla (nil when the engine block does not state it)
+// and disable_hybrid_kv_cache_manager.
+type nixlFacts struct {
+	mla           *bool
+	disableHybrid bool
+}
+
+// checkNixlWorker is what NixlBaseConnectorWorker.__init__ refuses for the pool's parallel layout
+// (vllm/distributed/kv_transfer/kv_connector/v1/nixl/base_worker.py:633-657, 834-875@3b3ffc97):
+//
+//   - _is_hma_required: the hybrid manager is on and some group's manager is not the
+//     FullAttentionManager (every kind but full attention: sliding window, sliding-window MLA, the
+//     circular buffer and Mamba);
+//   - _has_mamba: some layer is a MambaSpec; _is_csa_linear: some group is under the
+//     CircularBufferManager;
+//   - the engine runs the pull worker only (nixlNames), so _supports_pp_hma is False and no push
+//     stage is built; a stage of Mamba layers alone is refused for push only, so it is not read.
+//
+// Without use_mla the pull rule cannot be applied, and the stricter nixl.CheckWorker refuses.
+func checkNixlWorker(k *kv.Manager, c *connectorConfig, pp int, f nixlFacts) error {
+	l := nixl.WorkerLayout{PP: pp, KVConsumer: c.Role == roleConsumer}
+	for g := 0; g < k.NumGroups(); g++ {
+		switch k.GroupSpec(g).Kind {
+		case kv.FullAttention:
+		case kv.Mamba:
+			l.Mamba, l.HMARequired = true, true
+		case kv.CircularBuffer:
+			l.CSALinear, l.HMARequired = true, true
+		default:
+			l.HMARequired = true
+		}
+	}
+	l.HMARequired = l.HMARequired && !f.disableHybrid
+	if f.mla == nil {
+		return nixl.CheckWorker(pp, l.HMARequired, l.KVConsumer)
+	}
+	l.MLA = *f.mla
+	return nixl.CheckPipelineParallel(l)
+}
+
 // buildConnector installs the engine block's connector on the scheduler, refusing one it does
 // not model and what vLLM's NIXL worker refuses at start-up for the parallel layout.
 //
 // install is how the connector reaches the scheduler: SetConnector for an engine that runs it
 // alone, or the MultiConnector's list (multiconnector.go) beside an offload.
-func buildConnector(s *sched.Scheduler, c *connectorConfig, pp int, spec sched.Spec, hybrid bool, at plan.Endpoint, install installer) (*pd, error) {
+func buildConnector(s *sched.Scheduler, c *connectorConfig, pp int, spec sched.Spec, facts nixlFacts, at plan.Endpoint, install installer) (*pd, error) {
 	if c == nil {
 		return nil, nil
 	}
@@ -140,7 +181,7 @@ func buildConnector(s *sched.Scheduler, c *connectorConfig, pp int, spec sched.S
 	default:
 		return nil, fmt.Errorf("vllm: kv_transfer.kv_load_failure_policy %q: want fail or recompute", c.LoadFailurePolicy)
 	}
-	if err := nixl.CheckWorker(pp, hybrid, c.Role == roleConsumer); err != nil {
+	if err := checkNixlWorker(s.KV, c, pp, facts); err != nil {
 		return nil, fmt.Errorf("vllm: %w", err)
 	}
 	cfg := nixl.Default()
@@ -149,9 +190,10 @@ func buildConnector(s *sched.Scheduler, c *connectorConfig, pp int, spec sched.S
 		hasMamba = hasMamba || s.KV.GroupSpec(g).Kind == kv.Mamba
 	}
 	cfg.PrefillBackoff = nixl.Backoff(spec, hasMamba, s.KV.PrefixReplayTokens() > 0)
+	cfg.HashBlockSize, cfg.HashLookahead = s.KV.HashBlockSize(), s.HashLookahead()
 	for g := 0; g < s.KV.NumGroups(); g++ {
 		// blocks_per_sw reads the window of a SlidingWindowSpec (SlidingWindowMLASpec is one) and the
-		// group's own block size (base_scheduler.py:143-153@5df63a72).
+		// group's own block size (base_scheduler.py:155-165@3b3ffc97).
 		grp := nixl.Group{BlockSize: s.KV.GroupBlockSize(g)}
 		if spec := s.KV.GroupSpec(g); spec.Kind == kv.SlidingWindow || spec.Kind == kv.SlidingWindowMLA {
 			grp.Window = spec.Window
@@ -164,9 +206,9 @@ func buildConnector(s *sched.Scheduler, c *connectorConfig, pp int, spec sched.S
 		matched: map[string]int{}, pulls: map[engine.TransferID]string{},
 		holds: map[engine.TransferID]string{}, pulling: map[string]bool{}, remote: map[string]bool{}, decode: map[string]bool{},
 		at: at, peer: map[string]plan.Endpoint{}, stride: 1}
-	// is_kv_consumer and is_kv_producer (vllm/config/kv_transfer.py:130-136@5df63a72) set
+	// is_kv_consumer and is_kv_producer (vllm/config/kv_transfer.py:151-169@3b3ffc97) set
 	// defer_block_free and requires_kv_delivery beside more than one batch in flight
-	// (vllm/v1/core/sched/scheduler.py:184-194@5df63a72).
+	// (vllm/v1/core/sched/scheduler.py:206-224@3b3ffc97).
 	if err := install(metered{p.nixl, p.matched}, sched.ConnectorConfig{RecomputeLoadFailures: recompute,
 		Consumer: c.Role.consumer(), Producer: c.Role.producer()}); err != nil {
 		return nil, fmt.Errorf("vllm: %w", err)
@@ -210,8 +252,10 @@ func (p *pd) transferParams(r engine.Request, blockSize int) (*sched.TransferPar
 		}
 		p.remote[r.ID] = true
 		p.peer[r.ID] = *r.Peer
+		// remote_num_tokens is the prefiller's count, which the proxy passes on with its other
+		// kv_transfer_params (request_finished, nixl/pull_scheduler.py:279-292@3b3ffc97).
 		return &sched.TransferParams{DoRemotePrefill: true, HasRemote: true,
-			RemoteBlocks: (len(r.Prompt) + blockSize - 1) / blockSize}, nil
+			RemoteBlocks: (len(r.Prompt) + blockSize - 1) / blockSize, RemoteNumTokens: r.RemoteTokens}, nil
 	}
 	return nil, nil
 }
@@ -227,7 +271,7 @@ func (p *pd) newID() engine.TransferID {
 //
 // Beside an offload (MultiConnector), the child that loads a request is the first that reported
 // tokens. When that is the offload, the request waits for the offload's load, and NIXL, given no
-// external tokens, only tells the prefiller to release its blocks (pull_scheduler.py:157-168,
+// external tokens, only tells the prefiller to release its blocks (pull_scheduler.py:147-158@3b3ffc97,
 // base_worker's notification for a pull of nothing): a pull of no tokens, reported so the
 // simulator can end the prefiller's handoff, which lands no KV and reports no finished_recving.
 func (p *pd) started(s *sched.Scheduler) []engine.Transfer {
@@ -287,8 +331,8 @@ func (p *pd) handoffs(s *sched.Scheduler, fins []sched.Finished) []engine.Handof
 		tid := p.newID()
 		p.holds[tid] = f.ID
 		// The blocks held for the read are every transfer group's, clipped as the connector clips the
-		// remote_block_ids it advertises (get_exchange_clipped_blocks, nixl/base_scheduler.py:262-300
-		// @5df63a72): all of a full-attention or MLA group's, a sliding window's last blocks, a
+		// remote_block_ids it advertises (get_exchange_clipped_blocks, nixl/base_scheduler.py:320-361@3b3ffc97
+		// @3b3ffc97): all of a full-attention or MLA group's, a sliding window's last blocks, a
 		// ring's one. A sliding window's freed slots (the null block) hold nothing. Block ids are
 		// the pool's, so a block a prefix cache shares appears in every handoff that holds it.
 		ids := make([][]int, s.KV.NumGroups())
@@ -309,17 +353,19 @@ func (p *pd) handoffs(s *sched.Scheduler, fins []sched.Finished) []engine.Handof
 				}
 			}
 		}
-		out = append(out, engine.Handoff{ID: f.ID, Transfer: tid, Blocks: blocks})
+		// Tokens is the remote_num_tokens the prefiller advertises with the blocks.
+		tokens, _ := p.nixl.SentTokens(f.ID)
+		out = append(out, engine.Handoff{ID: f.ID, Transfer: tid, Blocks: blocks, Tokens: tokens})
 	}
 	return out
 }
 
 // done records a transfer's end for the next applied output: a hold read (finished_sending) or a
 // load landed (finished_recving). A failed load is reported as vLLM's NIXL worker reports one, in
-// finished_recving and failed_recving both (nixl/base_worker.py:3467-3476, 3584@0fda86a3), and the
+// finished_recving and failed_recving both (nixl/base_worker.py:2487-2496, 2595@3b3ffc97), and the
 // scheduler's kv_load_failure_policy decides what follows: "fail" (the default) finishes the
 // request as an error, which the simulator sees in a result; "recompute" recomputes its prompt here
-// (scheduler.py:2370-2374, 3684-3705, 3898-3911@0fda86a3).
+// (scheduler.py:2587-2591, 4000-4021, 4230-4244@3b3ffc97).
 func (p *pd) done(id engine.TransferID, ok bool) error {
 	if p == nil {
 		return engine.ErrUnknownTransfer
@@ -385,9 +431,15 @@ func (p *pd) aborted(id string) {
 }
 
 // Transfers implements core/engine.TransferGPU: the worker's kv_connector_output for the step
-// being applied, which carries every transfer that ended since the last. A step that ran no
+// being applied, which carries every transfer that ended since the last. That is vLLM's order
+// since 9fe4317d5d: the worker polls the connector every 0.4 ms between RPCs and while the step's
+// GPU work runs, and the step's output takes what it holds once that work is done
+// (vllm/v1/worker/gpu/kv_connector.py:39, 147-151, 308-361@3b3ffc97; async_utils.py:200-207;
+// multiproc_executor.py:1251-1258@3b3ffc97). The 0.4 ms poll interval is not modelled. Under
+// pipeline parallelism vLLM does not poll (:147-151) and collects at post_forward, after the
+// launch; that one-step lag is not modelled either. A step that ran no
 // model still reports it: with a connector, vLLM's runner returns the connector's output without
-// a forward pass (kv_connector_no_forward, vllm/v1/worker/gpu_model_runner.py@5df63a72).
+// a forward pass (ActiveKVConnector.no_forward, vllm/v1/worker/gpu/kv_connector.py@3b3ffc97).
 func (g *batchOutput) Transfers(b core.Batch) sched.TransferOutcome {
 	o := g.pd.take()
 	if g.off != nil {

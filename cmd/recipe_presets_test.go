@@ -45,18 +45,20 @@ import (
 
 // recipesCommit is the vLLM commit the recipes are read at, the engine's pin
 // (engines/vllm/fields.json "engine").
-const recipesCommit = "0fda86a35419"
+const recipesCommit = "3b3ffc977c2a"
 
 // expectedRefusals are the commands the engine refuses at the modelled commit, with the part of
 // the message that names why. The command is run in its plain arm and must fail with it, so the day
 // the engine accepts one the expectation fails and the entry goes.
 //
 //   - vLLM's own refusals: the model does not fit or does not divide. Mistral FP8 (about 1 TB of
-//     weights) on one 4-GPU GB300 node leaves no room for the 262144-token window's KV, and as a
-//     prefill or decode pool it leaves none at all; Inkling's 8 KV heads do not divide TP16, which
-//     is two 8-GPU nodes of multi-node TP (the recipe's two-tray TP8 is GB200's).
+//     weights) as a GB300 prefill or decode pool leaves no room for KV at all; Inkling's 8 KV heads
+//     do not divide TP16, which is two 8-GPU nodes of multi-node TP (the recipe's two-tray TP8 is
+//     GB200's). On one 4-GPU GB300 node Mistral FP8 now starts: at the pin an unset
+//     gpu_memory_utilization is 1.0 with the extensible KV cache (vllm/config/cache.py:220-238@3b3ffc97,
+//     d6bdc2b6), where it was 0.92, and the pool then holds the 262144-token window (inferred from
+//     the KV model; no GB300 run at the pin is recorded).
 var expectedRefusals = map[string]string{
-	"mistral/gb300/single_node_tp/fp8":   "To serve at least one request with the model's max seq len",
 	"mistral/gb300/pd_cluster/fp8":       "No available memory for the cache blocks",
 	"inkling/b200/multi_node_tp/default": "does not divide the 8 KV heads",
 	"inkling/b300/multi_node_tp/default": "does not divide the 8 KV heads",
@@ -662,6 +664,10 @@ func translate(t *testing.T, c recipeCase, p casePool, argv []string, blockSize 
 			tr.pcp = atoi()
 		case "--enable-expert-parallel":
 			tr.ep = true
+		case "--enable-batch-sharded-sampling":
+			// The pin's Inkling recipe states it (vllm/config/parallel.py:310@3b3ffc97); the engine
+			// models it as row-sharded sampling.
+			engine = append(engine, "enable_batch_sharded_sampling: true")
 		case "--max-model-len":
 			engine = append(engine, "max_model_len: "+v)
 		case "--max-num-batched-tokens":

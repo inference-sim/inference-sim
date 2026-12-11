@@ -79,6 +79,7 @@ func divergedRepo(t *testing.T, conflicting bool) string {
 // A real content conflict is DETERMINED (exit 0) and the conflicting path is printed. This is the
 // contract the needs-human comment depends on: the conflict must be nameable.
 func TestConflictingFilesNamesARealConflict(t *testing.T) {
+	t.Parallel()
 	dir := divergedRepo(t, true)
 
 	lines, stderr, code := runConflictingFiles(t, dir, "base", "feature")
@@ -93,6 +94,7 @@ func TestConflictingFilesNamesARealConflict(t *testing.T) {
 // A clean merge is DETERMINED with an EMPTY list. Exit 0 with no output must mean "clean", never
 // "could not tell" — the caller distinguishes the two by exit code alone.
 func TestConflictingFilesReportsACleanMergeAsDeterminedAndEmpty(t *testing.T) {
+	t.Parallel()
 	dir := divergedRepo(t, false)
 
 	lines, stderr, code := runConflictingFiles(t, dir, "base", "feature")
@@ -108,6 +110,7 @@ func TestConflictingFilesReportsACleanMergeAsDeterminedAndEmpty(t *testing.T) {
 // in the middle of a job whose later steps run archon against that same checkout, so a script that
 // merged in place would corrupt the run it was meant to diagnose.
 func TestConflictingFilesLeavesTheCallersTreeUntouched(t *testing.T) {
+	t.Parallel()
 	dir := divergedRepo(t, true)
 
 	headBefore := gitCmd(t, dir, "rev-parse", "HEAD")
@@ -142,6 +145,7 @@ func TestConflictingFilesLeavesTheCallersTreeUntouched(t *testing.T) {
 // content conflicts, and a delivery whose branch deleted a file main then edited is exactly the
 // drift this loop encounters.
 func TestConflictingFilesNamesADeleteModifyConflict(t *testing.T) {
+	t.Parallel()
 	dir := newRepo(t)
 	commitFileAt(t, dir, "doomed.md", "original\n")
 	gitCmd(t, dir, "branch", "base")
@@ -166,6 +170,7 @@ func TestConflictingFilesNamesADeleteModifyConflict(t *testing.T) {
 // silent empty list. Exit 3 is what stops a caller reading "no output" as "the branch is clean"
 // — the single most dangerous misreading of this script.
 func TestConflictingFilesUnresolvableRefIsUndetermined(t *testing.T) {
+	t.Parallel()
 	dir := divergedRepo(t, true)
 
 	lines, stderr, code := runConflictingFiles(t, dir, "origin/does-not-exist", "feature")
@@ -183,6 +188,7 @@ func TestConflictingFilesUnresolvableRefIsUndetermined(t *testing.T) {
 // Missing arguments are a usage error, and they take the same undetermined exit rather than
 // looking like a clean merge.
 func TestConflictingFilesRequiresBothArguments(t *testing.T) {
+	t.Parallel()
 	dir := divergedRepo(t, true)
 
 	for _, args := range [][2]string{{"", ""}, {"base", ""}, {"", "feature"}} {
@@ -203,6 +209,7 @@ func TestConflictingFilesRequiresBothArguments(t *testing.T) {
 // that as "determined, clean" would tell the caller the opposite of the truth, so it must be
 // undetermined.
 func TestConflictingFilesUnrelatedHistoriesIsUndetermined(t *testing.T) {
+	t.Parallel()
 	dir := divergedRepo(t, true)
 	// An orphan branch's first commit is a new ROOT, so it shares no commit with feature and git
 	// refuses the merge outright rather than reporting conflicts.
@@ -225,6 +232,7 @@ func TestConflictingFilesUnrelatedHistoriesIsUndetermined(t *testing.T) {
 // delivery workflows fetch full history (`fetch-depth: 0`), so this state should not arise in
 // production — but the script must degrade safely if it ever does, and this pins that it does.
 func TestConflictingFilesShallowMissingMergeBaseIsUndetermined(t *testing.T) {
+	t.Parallel()
 	requireGit(t)
 	root := t.TempDir()
 	remote := filepath.Join(root, "remote.git")
@@ -266,6 +274,7 @@ func TestConflictingFilesShallowMissingMergeBaseIsUndetermined(t *testing.T) {
 // delimiter-aware awk both consume). git forbids only NUL in a path and does not quote spaces or
 // commas, so the raw path must survive `cut`/`sort` unmangled.
 func TestConflictingFilesNamesPunctuationHeavyPaths(t *testing.T) {
+	t.Parallel()
 	dir := newRepo(t)
 	const p = "docs/a file, notes.md" // a space AND a comma
 	commitFileAt(t, dir, p, "base line\n")

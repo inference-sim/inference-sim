@@ -52,7 +52,7 @@ func TestPDDecodeKVWait_FullDecodeKVWaitsRatherThanDrops(t *testing.T) {
 
 // A decode instance that is unroutable when the prefill finishes never received the request,
 // so it sends no abort notice and no heartbeat: the prefill side frees its KV only when the
-// lease that began at prefill completion runs out (nixl/base_worker.py:3056-3082).
+// lease that began at prefill completion runs out (nixl/base_worker.py:2629-2658@3b3ffc97).
 func TestPDDecodeKVWait_DecodeThatNeverHadTheRequestLeavesTheLease(t *testing.T) {
 	const lease = 3_000_000
 	run := func(horizon int64) *ClusterSimulator {
@@ -60,7 +60,7 @@ func TestPDDecodeKVWait_DecodeThatNeverHadTheRequestLeavesTheLease(t *testing.T)
 		cfg.PDKVLeaseUs = lease
 		cfg.Horizon = horizon
 		cs := newTestCluster(cfg, NewSliceRequestSource([]*sim.Request{holdTestRequest("r", 1, 0, 160, 4)}), nil)
-		cs.scheduleTestEvent(&pdDrainAt{time: 1, inst: cs.Instances()[1].ID()})
+		cs.scheduleTestEvent(&pdVanishAt{time: 1, inst: cs.Instances()[1].ID()})
 		mustRun(t, cs)
 		return cs
 	}
@@ -78,10 +78,11 @@ func TestPDDecodeKVWait_DecodeThatNeverHadTheRequestLeavesTheLease(t *testing.T)
 	}
 }
 
-// A waiter whose decode instance drains while it waits is dropped; the decode engine had the
-// request and heartbeated, so its prefill KV is freed at lease expiry, and every request is
-// still accounted for (INV-1, INV-PD-3).
-func TestPDDecodeKVWait_DrainedDecodeDropsItsWaiters(t *testing.T) {
+// A waiter whose decode instance vanishes (terminates) while it waits is dropped; the decode
+// engine had the request and heartbeated, so its prefill KV is freed at lease expiry, and every
+// request is still accounted for (INV-1, INV-PD-3). A decode pod that drains instead keeps its
+// waiters and serves them (#2826 H3a, TestPDDrain_UnderLoad).
+func TestPDDecodeKVWait_VanishedDecodeDropsItsWaiters(t *testing.T) {
 	config := holdConfig(true, 1000)
 	// 40 decode blocks: "long" reserves 10 and grows to 35 over its 400-token decode, so the
 	// waiter's 31-block prompt never fits beside it.
@@ -93,20 +94,20 @@ func TestPDDecodeKVWait_DrainedDecodeDropsItsWaiters(t *testing.T) {
 		cfg := config
 		cfg.Horizon = horizon
 		cs := newTestCluster(cfg, NewSliceRequestSource([]*sim.Request{long, waiter}), nil)
-		cs.scheduleTestEvent(&pdDrainAt{time: 300_000, inst: cs.Instances()[1].ID()})
+		cs.scheduleTestEvent(&pdVanishAt{time: 300_000, inst: cs.Instances()[1].ID()})
 		mustRun(t, cs)
 		return cs
 	}
 	cs := run(math.MaxInt64)
 	ps := parentsByID(cs)
 	if w := ps["waiter"]; w.DecodeSubReq != nil || cs.droppedAtDecodeKV != 1 || w.PrefillCompleteTime >= 300_000 {
-		t.Fatalf("fixture: the waiter must finish prefill before the drain and be dropped while waiting (dropped %d)", cs.droppedAtDecodeKV)
+		t.Fatalf("fixture: the waiter must finish prefill before the decode vanishes and be dropped while waiting (dropped %d)", cs.droppedAtDecodeKV)
 	}
 	// Dropped while it still waited, never admitted: no pull ran, so the drop is at the tick the
-	// drained engine next looked at its waiters, with no transfer between start and end. A
-	// drained engine that admitted it anyway would start a pull and drop it only on landing.
+	// vanished engine next looked at its waiters, with no transfer between start and end. One
+	// that admitted it anyway would start a pull and drop it only on landing.
 	if w := ps["waiter"]; w.TransferStartTime != w.CompletionTime || w.TransferCompleteTime != 0 {
-		t.Errorf("the waiter was dropped at %d after a pull from %d to %d; a drained decode instance must drop its waiters without admitting them",
+		t.Errorf("the waiter was dropped at %d after a pull from %d to %d; a vanished decode instance must drop its waiters without admitting them",
 			w.CompletionTime, w.TransferStartTime, w.TransferCompleteTime)
 	}
 	// The decode engine had the request, so the lease, renewed until the drop, holds the

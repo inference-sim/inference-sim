@@ -18,7 +18,7 @@ func TestBlockSizeTableIsInternallyConsistent(t *testing.T) {
 	// The embedded pin table is the one for the commit this build models; the recorded one is for the
 	// release the committed run logs come from.
 	t.Run("pin", func(t *testing.T) { checkTableConsistency(t, blockSizes(), false, upstream.Commit, 64) })
-	t.Run("recorded", func(t *testing.T) { checkTableConsistency(t, recordedBlockSizes(), true, upstream.OracleCommit, 16) })
+	t.Run("recorded", func(t *testing.T) { checkTableConsistency(t, recordedBlockSizes(), true, recordedRunsCommit, 16) })
 }
 
 func checkTableConsistency(t *testing.T, blockSizes blockSizeFile, wantAssumed bool, commit string, defaultBlock int) {
@@ -181,11 +181,11 @@ func TestResolveBlockSizeBothTables(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			if c.rec.stated {
 				got, err := ResolveBlockSizeAsRecorded(c.in)
-				checkBlockSize(t, "recorded", got, err, c.rec, []string{"vllm/platforms/interface.py:750-794@4ba787ec"})
+				checkBlockSize(t, "recorded", got, err, c.rec, []string{"vllm/platforms/interface.py:797-841@3b3ffc97"})
 			}
 			if c.pin.stated {
 				got, err := ResolveBlockSize(c.in)
-				checkBlockSize(t, "pin", got, err, c.pin, []string{"vllm/platforms/interface.py:796-810@0fda86a3", "vllm/config/cache.py:185@0fda86a3", "_preferred_block_size_for_backends :710-776"})
+				checkBlockSize(t, "pin", got, err, c.pin, []string{"vllm/platforms/interface.py:814-828@3b3ffc97", "vllm/config/cache.py:185@3b3ffc97", "_preferred_block_size_for_backends :728-794"})
 			}
 		})
 	}
@@ -267,7 +267,7 @@ func TestKVDTypeNamesResolveAsTheirAliasInBothTables(t *testing.T) {
 
 // minimax-m2.5-nvfp4 is the same class as minimax-m2.5 with the same attention layer (its config.json,
 // at the revision the catalog pins, states the same heads and head size and no window), and its
-// checkpoint declares an fp8 KV scheme (kv_cache_scheme, read by modelopt.py:344-352 as
+// checkpoint declares an fp8 KV scheme (kv_cache_scheme, read by modelopt.py:386-392@3b3ffc97 as
 // kv_cache_quant_algo FP8). The table runs every KV dtype name, so the size is the same under auto
 // and fp8, and the nvfp4 rows must equal minimax-m2.5's on every chip and KV dtype name.
 func TestMiniMaxM25NVFP4ResolvesAsMiniMaxM25Does(t *testing.T) {

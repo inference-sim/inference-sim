@@ -176,7 +176,7 @@ func newRoutedCluster(ec engineConfig, reqs []*sim.Request) *cluster.ClusterSimu
 	return cs
 }
 
-// compatEngineFactory builds each instance's v0.33.0 engine (internal/vllmtest) from its
+// compatEngineFactory builds each instance's vLLM engine (internal/vllmtest) from its
 // configuration, driven by a sim.EngineDriver, as engine_driver_build.go drives one: the driver
 // config states only the horizon and the host overheads.
 func compatEngineFactory(acceptance float64) func(int, sim.InstanceConfig) (*sim.EngineDriver, error) {

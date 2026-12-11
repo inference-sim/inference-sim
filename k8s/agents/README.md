@@ -7,7 +7,7 @@ replace the runner Deployments that ran these jobs on the old cluster.
 | Scale set | Pod | Max pods | Pod label | Jobs |
 |---|---|---|---|---|
 | `blis-ci-agents` | 2 CPU, 4 GiB (limit 8 GiB) | 6 | `blis-runner: agents` | `claude.yml` (`claude`, `claude-review`), `archon.yml` (`archon-review`), `deliver-implement.yml` (`deliver`), `deliver-verify.yml` (`verify`), `deliver-correct.yml` (`correct`) |
-| `blis-ci-pr-review` | 2 CPU, 4 GiB (limit 8 GiB) | 2 | `blis-runner: pr-review` | `pr-review.yml` (`review`), `auto-review.yml` (`review`) |
+| `blis-ci-pr-review` | 2 CPU, 4 GiB (limit 8 GiB) | 2 | `blis-runner: pr-review` | `pr-review.yml` (`review`) |
 
 Each job names its scale set in `runs-on` (`blis-ci-agents`, `blis-ci-pr-review`). The gate
 jobs (`check-permissions`, `authorize`, `gate`, `post`, `report-status`) stay on hosted runners, so a comment from someone without write access never starts a pod.
@@ -44,7 +44,7 @@ The two sets hold different things, and the pods are kept apart by that label:
 - **The proxy requires a caller token.** It relays a request only when `x-api-key` or a Bearer
   `Authorization` carries the token from the secret `blis-litellm-proxy-token`, and answers 401
   otherwise, without contacting LiteLLM. The repository secret `LITELLM_PROXY_TOKEN` holds the same
-  value, and only the `review` jobs of `pr-review.yml` and `auto-review.yml` reference it. A fork's run gets no repository
+  value, and only the `review` job of `pr-review.yml` references it. A fork's run gets no repository
   secrets, so it cannot use the proxy even from a pr-review pod. The token is worth nothing outside
   a pr-review pod, and the comment scrubber redacts it.
 - **No secret is readable from a runner.** `blis-litellm`, `blis-ci-github` and the controller's

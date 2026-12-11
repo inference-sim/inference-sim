@@ -13,7 +13,7 @@ import (
 	"github.com/inference-sim/inference-sim/engines/vllm/internal/testgz"
 )
 
-// languageModelOnlyFixtures are one committed 0.32.0 deployment of each model class the rule
+// languageModelOnlyFixtures are one committed vLLM deployment of each model class the rule
 // distinguishes: two multimodal checkpoints whose catalog graph holds the text decoder only, and a
 // text-only model. (All fourteen multimodal checkpoints of the catalog are in the same class; the
 // table test below covers every one, and these fixtures are the ones with a committed deployment.)

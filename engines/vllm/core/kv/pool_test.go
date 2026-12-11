@@ -9,7 +9,7 @@ import (
 )
 
 // Freeing a block that holds no reference is a caller's double free: vLLM's free_blocks
-// assumes it never happens (vllm/v1/core/block_pool.py:774-805@5df63a72). The pool refuses it
+// assumes it never happens (vllm/v1/core/block_pool.py:804-845@3b3ffc97). The pool refuses it
 // loudly rather than leaving a negative count and a block queued twice, and a normal free
 // still returns every block to the free queue.
 func TestPoolFree_RefusesADoubleFree(t *testing.T) {
@@ -166,5 +166,23 @@ func TestNewPool_BuildsBlocksWhenHandedOut(t *testing.T) {
 	}
 	if got := p.New(1)[0].ID; got != 1 {
 		t.Fatalf("first block handed out has ID %d, want 1", got)
+	}
+}
+
+// The null block's reference count is not maintained: touch and free_blocks skip it
+// (vllm/v1/core/block_pool.py:162-165, 790-791, 823-824@3b3ffc97), so a request's table that
+// holds it any number of times leaves its count where the pool set it.
+func TestPoolNullBlockCountIsNotMaintained(t *testing.T) {
+	p := NewPool(4, true)
+	null := p.null
+	before := null.RefCnt
+	p.Touch([]*Block{null, null})
+	if null.RefCnt != before {
+		t.Errorf("touch moved the null block's count %d -> %d", before, null.RefCnt)
+	}
+	bs := p.New(1)
+	p.Free([]*Block{null, bs[0], null, null})
+	if null.RefCnt != before || bs[0].RefCnt != 0 {
+		t.Errorf("free moved the null block's count %d -> %d (block %d at %d)", before, null.RefCnt, bs[0].ID, bs[0].RefCnt)
 	}
 }
