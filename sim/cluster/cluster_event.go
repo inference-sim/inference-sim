@@ -32,8 +32,9 @@ type ClusterEvent interface {
 //	    engine after the router chose it.
 //	 5  KV transfer start (KVTransferStartedEvent): a prefill that ended at t starts its
 //	    handoff after every routing decision of t.
-//	 6  KV transfer completion, link wake and prefill lease expiry (KVTransferCompletedEvent,
-//	    PDLinkWakeEvent, PrefillKVLeaseExpiredEvent): a transfer that starts and ends at t
+//	 6  KV transfer completion, link wake, prefill lease expiry and the drop of a p2p handoff
+//	    whose prefill pod terminated (KVTransferCompletedEvent, PDLinkWakeEvent,
+//	    PrefillKVLeaseExpiredEvent, P2POrphanDropEvent): a transfer that starts and ends at t
 //	    completes after it starts.
 //	 8  scaling tick (ScalingTickEvent): the autoscaler observes every request-path change of t.
 //	 9  scale actuation (ScaleActuationEvent): a decision is applied after the tick that made it.
