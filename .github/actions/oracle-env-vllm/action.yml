@@ -13,6 +13,19 @@ inputs:
       at OracleCommit (the block-size table). The checkout is checked against Commit.
     required: false
     default: "false"
+  overlay:
+    description: >-
+      Empty (the default) for the pin's wheel alone. A vLLM PR number with a committed overlay
+      (engines/vllm/oracle/overlay/<PR>: 72024 or 71223) also copies that PR's changed .py files under
+      vllm/ over the installed vllm package, after the wheel is installed and checked against the lock
+      as without one. No vLLM file is committed (X12): oracle/overlay/overlay.py fetches the PR's head
+      and merge base by commit into vllm-source (its HEAD stays the pin), computes the PR's diff of
+      vllm/*.py there, checks it and every built file's sha256 against the overlay's manifest, and
+      fails closed. The record of what was overlaid is written to engines/vllm/oracle-overlay.json,
+      for the caller to stamp into its recordings' provenance, and the checked diff to
+      engines/vllm/oracle-overlay.diff.
+    required: false
+    default: ""
 outputs:
   python-version:
     description: The exact Python setup-python installed.
@@ -49,7 +62,17 @@ runs:
         engine="$(sed -n 's/^\tCommit *= *"\([0-9a-f]\{40\}\)"$/\1/p' internal/upstream/upstream.go)"
         test -n "$engine"
         echo "engine-commit=$engine" >> "$GITHUB_OUTPUT"
+    # The checkout is cached under the commit it is at, as oracle-env-sglang's srccache does for
+    # sglang-source: a commit names one tree, so the key can never be stale. A restored checkout
+    # is still checked against the pin (the next step either way), and must have no change to
+    # any file.
+    - id: srccache
+      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      with:
+        path: engines/vllm/vllm-source
+        key: vllm-source-${{ steps.pin.outputs.commit }}
     - name: check out vLLM at that commit
+      if: steps.srccache.outputs.cache-hit != 'true'
       uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       with:
         persist-credentials: false
@@ -60,9 +83,21 @@ runs:
     - name: the checked-out vLLM is the pinned commit
       shell: bash
       working-directory: engines/vllm
-      run: test "$(git -C vllm-source rev-parse HEAD)" = "${{ steps.pin.outputs.commit }}"
-    - name: check out vLLM at the commit the engine models
+      run: |
+        set -euo pipefail
+        test "$(git -C vllm-source rev-parse HEAD)" = "${{ steps.pin.outputs.commit }}"
+        test -z "$(git -C vllm-source status --porcelain)"
+    # Cached by the same pattern, under the engine commit instead of the oracle commit. A
+    # distinct key prefix (not "vllm-source-") keeps the two caches apart even on the (rare)
+    # run where the oracle and engine commits are the same value: they cache different paths.
+    - id: enginesrccache
       if: inputs.engine-source == 'true'
+      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      with:
+        path: engines/vllm/vllm-engine-source
+        key: vllm-engine-source-${{ steps.pin.outputs.engine-commit }}
+    - name: check out vLLM at the commit the engine models
+      if: inputs.engine-source == 'true' && steps.enginesrccache.outputs.cache-hit != 'true'
       uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       with:
         persist-credentials: false
@@ -74,7 +109,10 @@ runs:
       if: inputs.engine-source == 'true'
       shell: bash
       working-directory: engines/vllm
-      run: test "$(git -C vllm-engine-source rev-parse HEAD)" = "${{ steps.pin.outputs.engine-commit }}"
+      run: |
+        set -euo pipefail
+        test "$(git -C vllm-engine-source rev-parse HEAD)" = "${{ steps.pin.outputs.engine-commit }}"
+        test -z "$(git -C vllm-engine-source status --porcelain)"
     # The packages are installed into a virtual environment, cached under the runner kind, the
     # exact Python and the hash of every file that defines the lock, as oracle-env-sglang does: a
     # changed lock, hash list or Python installs afresh, and a venv (which links to its Python by
@@ -85,7 +123,7 @@ runs:
       uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
       with:
         path: ~/oracle-venv-vllm
-        key: oracle-env-vllm-${{ runner.environment }}-${{ runner.os }}-${{ runner.arch }}-py${{ steps.python.outputs.python-version }}-${{ hashFiles('engines/vllm/oracle/requirements.lock', 'engines/vllm/oracle/requirements-hashed.txt', 'engines/vllm/oracle/requirements-pip.txt') }}
+        key: oracle-env-vllm-${{ runner.environment }}-${{ runner.os }}-${{ runner.arch }}-py${{ steps.python.outputs.python-version }}-${{ hashFiles('engines/vllm/oracle/requirements.lock', 'engines/vllm/oracle/requirements-hashed.txt', 'engines/vllm/oracle/requirements-pip.txt') }}${{ inputs.overlay != '' && format('-overlay-{0}-{1}', inputs.overlay, hashFiles(format('engines/vllm/oracle/overlay/{0}/**', inputs.overlay))) || '' }}
     - name: use the virtual environment
       shell: bash
       run: |
@@ -125,6 +163,24 @@ runs:
         purelib="$(python -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')"
         printf 'import importlib.util as _u; _s = _u.spec_from_file_location("blis_cpu_build", "%s"); _s.loader.exec_module(_u.module_from_spec(_s))\n' \
           "$GITHUB_WORKSPACE/engines/vllm/oracle/cpu_build.py" > "$purelib/blis_oracle_cpu_build.pth"
+    # An overlay changes files of the installed vllm package, so its environment is cached under its
+    # own key (above) and never under the default one. It runs after the lock check: pip freeze reads
+    # the distribution's metadata, which an overlay does not change.
+    - name: overlay the vLLM PR's changed files
+      if: inputs.overlay != ''
+      shell: bash
+      working-directory: engines/vllm
+      env:
+        OVERLAY: ${{ inputs.overlay }}
+        PIN: ${{ steps.pin.outputs.commit }}
+      run: |
+        set -euo pipefail
+        case "$OVERLAY" in
+          72024|71223) ;;
+          *) echo "overlay $OVERLAY: not one of 72024, 71223"; exit 1 ;;
+        esac
+        ORACLE_VLLM_SOURCE="$PWD/vllm-source" python -I oracle/overlay/test_overlay.py
+        python -I oracle/overlay/overlay.py apply "$OVERLAY" --pin "$PIN" --source vllm-source --record oracle-overlay.json --diff-out oracle-overlay.diff
     # The scheduler helper's default model, as configuration only (no weights), at a pinned
     # revision, so a change on the Hub cannot change a run.
     - name: fetch the helper model's configuration at its pinned revision

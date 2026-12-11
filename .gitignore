@@ -44,6 +44,7 @@ __pycache__/*
 *.json
 !testdata/goldendataset.json
 !/stack.json
+!/cmd/blismain/stack.json
 !testdata/bytegate/golden/*.json
 !specs/**/*.json
 !substrate/catalog/models/*/config.json

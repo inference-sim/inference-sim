@@ -196,6 +196,7 @@ func gateFires(t *testing.T, gate, body string, onPullRequest bool) bool {
 
 // The two acceptance criteria of #1675, over bodies drawn from this repository's history.
 func TestArchonWorkflow_TriggersOnDirectivesNotMentions(t *testing.T) {
+	t.Parallel()
 	gate := effectiveArchonGate(t)
 
 	cases := []struct {
@@ -320,6 +321,7 @@ func TestArchonWorkflow_TriggersOnDirectivesNotMentions(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			onPR := tc.name != "a directive on an issue rather than a pull request"
 			if got := gateFires(t, gate, tc.body, onPR); got != tc.want {
 				verb := map[bool]string{true: "fires", false: "does not fire"}
@@ -335,6 +337,7 @@ func TestArchonWorkflow_TriggersOnDirectivesNotMentions(t *testing.T) {
 // `contains()` — as its own conjunct, as an extra `||`, or by dropping the anchor — every
 // one of these bodies starts a run again.
 func TestArchonWorkflow_TriggerIsNotWholeBodyContainment(t *testing.T) {
+	t.Parallel()
 	gate := effectiveArchonGate(t)
 
 	mentions := []string{
@@ -355,6 +358,7 @@ func TestArchonWorkflow_TriggerIsNotWholeBodyContainment(t *testing.T) {
 
 // Non-vacuity: a gate that never fires would pass every assertion above except this one.
 func TestArchonWorkflow_TriggerStillAcceptsARealInvocation(t *testing.T) {
+	t.Parallel()
 	gate := effectiveArchonGate(t)
 
 	if !gateFires(t, gate, "/archon-pr-review", true) {

@@ -29,6 +29,27 @@ func (d *EngineDriver) PeerAddr() string {
 	return ""
 }
 
+// PeerAddrs are every address the engine answers at: an engine.PeerAddressed engine's, else its
+// PeerAddr alone, at the instance's own endpoint. Nil when it is not Peered.
+func (d *EngineDriver) PeerAddrs() []engine.PeerAddress {
+	if p, ok := d.eng.(engine.PeerAddressed); ok {
+		return p.PeerAddrs()
+	}
+	if a := d.PeerAddr(); a != "" {
+		return []engine.PeerAddress{{Addr: a}}
+	}
+	return nil
+}
+
+// PeerAddrOf is the address that serves request id's KV to a peer when the engine answers at several
+// (engine.PeerAddressed); "" otherwise, or when it does not know the request.
+func (d *EngineDriver) PeerAddrOf(id string) string {
+	if p, ok := d.eng.(engine.PeerAddressed); ok {
+		return p.PeerAddrOf(id)
+	}
+	return ""
+}
+
 // SetPeerAddr gives the engine the address its peers reach it at, when the engine takes one
 // (interface{ SetPeerAddr(string) error }, an engine-specific method of the vLLM
 // engine); false when it does not. It is called before the engine's first Schedule.
@@ -137,7 +158,7 @@ func (d *EngineDriver) PeerWriteLanded(id engine.TransferID, now int64) {
 		// Its request was aborted (AbortLeg) and the engine told the WRITE is over.
 		return
 	}
-	if err := d.eng.TransferDone(id, true, now); err != nil {
+	if err := d.transferLanded(id, now); err != nil {
 		panic(fmt.Sprintf("engine driver: TransferDone(%d) of a peer WRITE: %v", id, err))
 	}
 	d.kick(now)

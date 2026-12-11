@@ -3,28 +3,27 @@
 licence does not let the catalog redistribute it, the same file fetched at the revision the
 catalog's model.yaml pins and checked against the SHA-256 it records.
 
-Standard library only. The fetch is injected (`fetcher`), so tests need no network.
+Standard library only. The fetch is injected (`fetcher`), so tests need no network. The HTTP
+policy (hosts, redirects, token, retries) is oracle/hf_fetch.py's.
 """
 import hashlib
 import os
 import re
+import sys
 import tempfile
+import time
 import urllib.error
-import urllib.parse
-import urllib.request
 
-HOSTS_OK = ("huggingface.co", ".huggingface.co", ".hf.co")
-TIMEOUT_S = 60
+ORACLE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if ORACLE not in sys.path:
+    sys.path.append(ORACLE)
+import hf_fetch  # noqa: E402  (oracle/hf_fetch.py, a copy of substrate/contracts/harness)
+
 MAX_BYTES = 8 << 20
 
 
 class ConfigError(Exception):
     """The model's config.json cannot be had and verified; the oracle must not go on."""
-
-
-def _host_allowed(host):
-    host = (host or "").lower()
-    return any(host == h or (h.startswith(".") and host.endswith(h)) for h in HOSTS_OK)
 
 
 def parse_pin(text, model):
@@ -73,30 +72,18 @@ def parse_pin(text, model):
     return repo, rev, sha
 
 
-class _HubRedirect(urllib.request.HTTPRedirectHandler):
-    """Follows a redirect only to https on huggingface.co or its CDN; the token goes to
-    huggingface.co itself and nowhere else."""
+def http_fetcher(url, opener=None, sleep=time.sleep):
+    """The bytes at url, fetched as oracle/hf_fetch.py fetches (https on huggingface.co only,
+    HF_TOKEN as a bearer token there, retries on 429, 5xx and transport failures).
 
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        u = urllib.parse.urlsplit(urllib.parse.urljoin(req.full_url, newurl))
-        if u.scheme != "https" or not _host_allowed(u.hostname):
-            raise ConfigError(f"redirect to {newurl!r} refused: only https on huggingface.co or its CDN is allowed")
-        new = super().redirect_request(req, fp, code, msg, headers, newurl)
-        if new is not None and u.hostname.lower() != "huggingface.co":
-            new.remove_header("Authorization")
-        return new
-
-
-def http_fetcher(url):
-    """The bytes at url (https on huggingface.co only). HF_TOKEN, if set, is sent as a bearer token."""
-    u = urllib.parse.urlsplit(url)
-    if u.scheme != "https" or not _host_allowed(u.hostname):
-        raise ConfigError(f"refusing to fetch {url!r}: only https on huggingface.co is allowed")
-    req = urllib.request.Request(url, headers={"User-Agent": "blis-vllm-oracle"})
-    if os.environ.get("HF_TOKEN"):
-        req.add_header("Authorization", "Bearer " + os.environ["HF_TOKEN"])
-    with urllib.request.build_opener(_HubRedirect).open(req, timeout=TIMEOUT_S) as r:
-        data = r.read(MAX_BYTES + 1)
+    `opener` (an object with urllib's open(req, timeout=...)) and `sleep` are injected for tests;
+    callers in production pass only url.
+    """
+    try:
+        data = hf_fetch.get(url, headers={"User-Agent": "blis-vllm-oracle"},
+                            opener=opener.open if opener is not None else None, sleep=sleep, limit=MAX_BYTES + 1)
+    except hf_fetch.Refused as e:
+        raise ConfigError(str(e)) from None
     if len(data) > MAX_BYTES:
         raise ConfigError(f"{url} is larger than {MAX_BYTES} bytes")
     return data

@@ -98,6 +98,7 @@ func qaStepIndex(t *testing.T, order []string, name string) int {
 // `gh pr view` leaves behind) silently skips the qa dimension altogether — which reads as MISSING
 // and stops the loop, but for a reason no log line explains.
 func TestQARoundGateIsExclusiveAndExhaustive(t *testing.T) {
+	t.Parallel()
 	steps, workflow := adjudicateWiring(t)
 
 	// AC-5: the counter must be read BEFORE the step that branches on it. A step cannot read the
@@ -174,6 +175,7 @@ func TestQARoundGateIsExclusiveAndExhaustive(t *testing.T) {
 // runs on a SELF-HOSTED runner with the LiteLLM secrets in its environment; the adjudicator reads
 // the PR head, so it must read it the same way the answerer does — and nothing more.
 func TestQAAdjudicationPreservesTheNoExecutionInvariant(t *testing.T) {
+	t.Parallel()
 	steps, _ := adjudicateWiring(t)
 	adj := requireStep(t, steps, qaAdjudicateStep)
 
@@ -211,6 +213,7 @@ func TestQAAdjudicationPreservesTheNoExecutionInvariant(t *testing.T) {
 // marker by the same render-to-file → append → post-once route as round 0, so the ONE existing
 // reader serves both branches and the gate needs no knowledge of which ran.
 func TestQAAdjudicationMarkerReachesTheGateLikeRoundZero(t *testing.T) {
+	t.Parallel()
 	steps, workflow := adjudicateWiring(t)
 	adj := requireStep(t, steps, qaAdjudicateStep)
 
@@ -265,6 +268,7 @@ func TestQAAdjudicationMarkerReachesTheGateLikeRoundZero(t *testing.T) {
 // OpenAI-compatible surface as the answerer, and its model must follow the repository's
 // `vars.* || default` convention.
 func TestQAAdjudicationEnvIsWired(t *testing.T) {
+	t.Parallel()
 	steps, _ := adjudicateWiring(t)
 	adj := requireStep(t, steps, qaAdjudicateStep)
 
@@ -293,6 +297,7 @@ func TestQAAdjudicationEnvIsWired(t *testing.T) {
 // than by qa-review — is the pivotal decision of this change. It has to be readable at the gate
 // that implements it, not only in an issue.
 func TestReVerifyTradeoffIsDocumentedAtTheRoundGate(t *testing.T) {
+	t.Parallel()
 	_, workflow := adjudicateWiring(t)
 
 	start := strings.Index(workflow, "# ROUND GATE")
@@ -323,6 +328,7 @@ func TestReVerifyTradeoffIsDocumentedAtTheRoundGate(t *testing.T) {
 // earlier is behaviour-preserving only because nothing between the two positions writes a round
 // label; if a step ever does, the gate and the Decide step would disagree about the round.
 func TestRoundCounterRelocationCannotChangeWhatItReads(t *testing.T) {
+	t.Parallel()
 	_, workflow := adjudicateWiring(t)
 
 	// The counter is the max of the `deliver:round-N` labels, and only the CORRECT phase applies
@@ -441,6 +447,7 @@ func adjudicationStepWith1834Wiring(t *testing.T) (step string, live bool) {
 // adjudicate, or a failure") was never posted. That is why a deterministic, every-round regression
 // read as an intermittent infrastructure failure.
 func TestQAAdjudicationStepSurfacesTheAdjudicatorsExitCode(t *testing.T) {
+	t.Parallel()
 	step, _ := adjudicationStepWith1834Wiring(t)
 
 	// The invocation and the capture must be ONE command. A bare `rc=$?` statement is the bug.
@@ -480,6 +487,7 @@ func TestQAAdjudicationStepSurfacesTheAdjudicatorsExitCode(t *testing.T) {
 // workflow's `github-actions` against REST's `github-actions[bot]`; it fails again if a future
 // edit changes either side alone.
 func TestQAReportAuthorFindsTheReportTheDeliveryLoopPosts(t *testing.T) {
+	t.Parallel()
 	requirePython3(t)
 
 	// The fixture login must be the one the filter really emits, or this test would assert against
@@ -511,6 +519,7 @@ func TestQAReportAuthorFindsTheReportTheDeliveryLoopPosts(t *testing.T) {
 	variants, _ := adjudicationStepVariants(t)
 	for _, name := range sortedKeys(variants) {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			var configured string
 			for _, line := range strings.Split(variants[name], "\n") {
 				if rest, ok := strings.CutPrefix(line, "QA_REPORT_AUTHOR: "); ok {
@@ -546,6 +555,7 @@ func TestQAReportAuthorFindsTheReportTheDeliveryLoopPosts(t *testing.T) {
 // adjudication step still swallows its failure reason when it no longer does. #1715 shipped exactly
 // that stale status and needed a follow-up commit to remove it.
 func TestAdjudicateRCWiringStatusMatchesReality(t *testing.T) {
+	t.Parallel()
 	const docPath = ".github/agent-prompts/automated-delivery.md"
 	doc := readFileOrFail(t, filepath.Join("..", ".github", "agent-prompts", "automated-delivery.md"))
 	// Matched on the patch FILENAME rather than on prose: the paragraph can be reworded freely, but
@@ -620,6 +630,7 @@ func adjudicationRunBody(t *testing.T) (body string, wired bool) {
 // reverting to the bare-`rc=$?` shape makes it fail — the step exits nonzero and prints no warning.
 // python3/git/gh are replaced by PATH stubs so nothing real is invoked.
 func TestQAAdjudicationStepReachesSkipWhenTheAdjudicatorFails(t *testing.T) {
+	t.Parallel()
 	body, wired := adjudicationRunBody(t)
 	if !wired {
 		// The workflow half is still pending in the patch; the text guards and the patch-apply guard

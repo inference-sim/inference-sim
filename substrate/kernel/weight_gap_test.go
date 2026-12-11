@@ -11,8 +11,8 @@ import (
 )
 
 // The resident weights a rank holds, as the kernel plans them from a catalog graph, against the
-// bytes vLLM 3b3ffc97 allocates for the checkpoint at the same width (inference-sim/blis-substrate
-// #2473, #2406, #2461). The expected side is computed here from the checkpoint's shapes and stored
+// bytes vLLM 3b3ffc97 allocates for the checkpoint at the same width (inference-sim/inference-sim
+// #2406, #2461). The expected side is computed here from the checkpoint's shapes and stored
 // widths -- its config.json and safetensors headers at the catalog's pinned revision -- and the
 // rule vLLM applies to each module: which modules its quantization method builds unquantized,
 // which it splits over the tensor-parallel ranks and which it replicates.
@@ -152,6 +152,8 @@ func TestPlannedResidentWeightsPerRankAreTheCheckpointsBytes(t *testing.T) {
 	}{
 		{"gpt-oss-120b", model.DTypeMXFP4, "b200", []int{1, 2, 4, 8}, gptOSS120B},
 		{"gpt-oss-120b", model.DTypeMXFP4, "h200", []int{1, 2, 4, 8}, gptOSS120B},
+		// Not at tp 1 or 2: the NVFP4 experts alone are 60 x 385 x 3 x 2048 x 7168 x 0.5625 B,
+		// about 533 GiB, more than one or two B200s hold (178.35 GiB each, hardware/b200.yaml).
 		{"kimi-k2.5-nvfp4", model.DTypeNVFP4, "b200", []int{4, 8}, fixed(kimiK25NVFP4())},
 		{"minimax-m2.5-nvfp4", model.DTypeNVFP4, "b200", []int{1, 2, 4, 8}, fixed(miniMaxM25NVFP4())},
 		{"minimax-m2.5", model.DTypeFP8, "b200", []int{2, 4, 8}, fixed(miniMaxM25())},

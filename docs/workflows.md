@@ -356,7 +356,7 @@ go test ./internal/bytegate
 6. State the lowering launches (SUB-6): in the pull request, which launches the new release adds,
    removes or changes, from the report's source and kernel-implementation parts. The plan states
    every launch; no default is resolved in the cost model.
-7. Update `stack.json` in the same change; `blis version` prints the pins.
+7. Update `stack.json` in the same change with `go run ./internal/stack/cmd/stackgen`, which also writes the copy `cmd/blismain` compiles in; `blis version` prints the pins.
 8. Refresh the decision artifact (§4), because the simulator's results moved. Then the release is
    scored once, and COV-9 (design v4.2.0, §11.9) holds it to the previous release: "Against the previous
    release on the same anchor units, it does not lower the number of scored points, the share in G1

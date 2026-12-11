@@ -3,6 +3,7 @@ package cmd
 import (
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -16,6 +17,9 @@ import (
 // pool a tier it does not have.
 
 const poolKVScenario = "deepseek-v4.1-flash-h200-1p1d-dp8-prefill-cpu1t.yaml"
+
+// poolKVExternalScenario is the same deployment with both pools under external DP load balancing.
+const poolKVExternalScenario = "deepseek-v4.1-flash-h200-1p1d-dp8-prefill-cpu1t-extlb.yaml"
 
 // tierLinks are the Result's tier-copy links, by node, with their peak concurrent transfers.
 func tierLinks(t *testing.T, stdout string) map[string]float64 {
@@ -51,8 +55,14 @@ func runPoolKV(t *testing.T, dir, file string) (string, string, error) {
 // variantDir copies the scenario and the router file it names into a temp dir with edit applied.
 func variantDir(t *testing.T, edit func(string) string) string {
 	t.Helper()
+	return variantDirOf(t, poolKVScenario, edit)
+}
+
+// variantDirOf is variantDir for file, one of the poolkv scenarios.
+func variantDirOf(t *testing.T, file string, edit func(string) string) string {
+	t.Helper()
 	root := filepath.Join("..", "testdata", "scenarios")
-	body, err := os.ReadFile(filepath.Join(root, "poolkv", poolKVScenario))
+	body, err := os.ReadFile(filepath.Join(root, "poolkv", file))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,7 +77,7 @@ func variantDir(t *testing.T, edit func(string) string) string {
 	if err := os.MkdirAll(filepath.Join(dir, "router"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	for p, b := range map[string]string{filepath.Join("poolkv", poolKVScenario): edit(string(body)),
+	for p, b := range map[string]string{filepath.Join("poolkv", file): edit(string(body)),
 		filepath.Join("router", "pd-always.yaml"): string(router)} {
 		if err := os.WriteFile(filepath.Join(dir, p), []byte(b), 0o644); err != nil {
 			t.Fatal(err)
@@ -241,8 +251,9 @@ func TestRunCmd_ADecodePoolTierBesideItsOwnNixlIsRefusedNamingThePool(t *testing
 // constraint -- not run silently as one collapsed instance while the Result reports external. The
 // refusal returns before the simulation loop, so this guards the cmd per-pool resolution
 // (poolExternalDP) without the cost of the full external run. The both-pools-external P/D run is
-// exercised end-to-end by the attached DP8 proof run, and the decode-completion path it relies on is
-// pinned at the driver level (sim.TestExternalDP_RemotePrefilledDecodeCompletes).
+// exercised end-to-end by TestRunCmd_PDExternalDPWithAPrefillTierEndsAtItsLastCompletion, and the
+// decode-completion path it relies on is pinned at the driver level
+// (sim.TestExternalDP_RemotePrefilledDecodeCompletes).
 func TestRunCmd_PDExternalDPMixedWidthRefused(t *testing.T) {
 	dir := variantDir(t, func(s string) string {
 		// The first of the two identical pool parallel blocks is the prefill pool's; mark it external
@@ -258,5 +269,35 @@ func TestRunCmd_PDExternalDPMixedWidthRefused(t *testing.T) {
 		if !strings.Contains(stderr, frag) {
 			t.Errorf("the refusal must name the P/D-external width constraint (%q); stderr:\n%s", frag, lastLines(stderr, 4))
 		}
+	}
+}
+
+// A P/D deployment with both pools under external DP load balancing and a CPU tier on the prefill
+// pool ends when its last request completes (inference-sim#2922). Every tier copy an external
+// group's step starts is run, so the prefill pool's stores land and no rank keeps a finished request
+// waiting for one. Before the fix no store was started, the prefill group stepped dummy batches for
+// ever, and the run never ended without a horizon. The run states a horizon so that a regression
+// fails here, its simulated time at the horizon, rather than hanging the suite.
+func TestRunCmd_PDExternalDPWithAPrefillTierEndsAtItsLastCompletion(t *testing.T) {
+	const horizonUs = 120_000_000
+	stdout, stderr, err := runKernelCLI(t, "run", "--scenarios", filepath.Join("..", "testdata", "scenarios", "poolkv"),
+		"--scenario", poolKVExternalScenario, "--rate", "4", "--num-requests", "8", "--seed", "1",
+		"--horizon", strconv.Itoa(horizonUs))
+	if err != nil {
+		t.Fatalf("the external P/D run failed: %v\n%s", err, lastLines(stderr, 4))
+	}
+	r := parseResult(t, stdout)
+	if r.Requests.Completed != r.Requests.Generated || r.Requests.Generated != 8 {
+		t.Fatalf("requests %+v: want all 8 completed", r.Requests)
+	}
+	// What follows the last completion is its request leaving and the copies of the last steps:
+	// milliseconds, never the run's horizon.
+	ended := clusterFigures(t, stdout)["simulated_duration_s"]
+	if last := float64(r.Window.EndUs) / 1e6; ended > last+1 {
+		t.Errorf("the simulation ran to %.3f s, its last completion at %.3f s and its horizon at %d s: "+
+			"it did not end when its requests did", ended, last, horizonUs/1_000_000)
+	}
+	if _, ok := tierLinks(t, stdout)["link_peak_concurrent_transfers_tier-cpu_dram-to-node-0"]; !ok {
+		t.Error("the prefill pool (node 0) moved no KV to its CPU tier: the external group's tier copies were not run")
 	}
 }

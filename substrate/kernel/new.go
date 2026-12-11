@@ -437,6 +437,11 @@ func construct(in Inputs) (*Kernel, error) {
 	for _, r := range k.low.TokenShardedRoles {
 		tokenShardedRoles[r] = true
 	}
+	// The GEMMs the engine runs inside one fused launch, named by role as the token-sharded ones are.
+	fusedRoles := map[string]bool{}
+	for _, r := range k.low.FusedGEMMRoles {
+		fusedRoles[r] = true
+	}
 	// A collective the engine adds to a layer kind the graph does not have would go unpriced.
 	for _, c := range k.low.Collectives.Added {
 		if !slices.ContainsFunc(in.Model.LayerKinds, func(lk model.LayerKind) bool { return plan.LayerSection(lk.ID) == c.Section }) {
@@ -478,6 +483,9 @@ func construct(in Inputs) (*Kernel, error) {
 		},
 		TokenSharded: func(n model.Node) bool {
 			return tokenShardedRoles[n.Role]
+		},
+		Fused: func(n model.Node) bool {
+			return fusedRoles[n.Role]
 		},
 	})
 	if err != nil {

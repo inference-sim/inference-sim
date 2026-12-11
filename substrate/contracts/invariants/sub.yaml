@@ -32,6 +32,15 @@
     status: ci
     test: 'ci.yml job contracts: prcheck contracts-apidiff'
     known_bad: 'tools/prcheck: TestContractsAPI'
+  - repo: blis-substrate
+    check: >-
+      The API-compatibility check skips only the experimental seam contracts prcheck lists
+      (inference-sim/inference-sim#2888 H6), each saying so in its package documentation, and
+      refuses listing a package that was stable at the last tag
+    runs: pull_request
+    status: ci
+    test: 'tools/prcheck: TestExperimentalContractsAreNotCompared; TestExperimentalContractsSayTheyAre'
+    known_bad: 'tools/prcheck: TestExperimentalContractsAreNotCompared'
   review: null
   status: ci
   target:

@@ -114,10 +114,13 @@ func perturbationPairs(d *load.Data, only []string) []perturbationPair {
 	return pairs
 }
 
-// perturbationWorkers is how many workers the memory-bound perturbation tests use: at most two
-// by default, since each holds about 3 GB and the runners that execute them may have 16 GB, or
-// BLIS_PERTURBATION_WORKERS when it is set (ci.yml sets it only on a runner with the memory for
-// more). Never more than GOMAXPROCS. A value that is not a positive integer fails the test.
+// perturbationWorkers is how many workers the perturbation tests use: at most two by default, or
+// BLIS_PERTURBATION_WORKERS when it is set (ci.yml sets it higher only on a runner sized for it).
+// Never more than GOMAXPROCS. A value that is not a positive integer fails the test. Measured
+// peak RSS of the whole test process (not per worker): 229 MB at 6 workers, 730 MB at 16 — well
+// under the large pod's 48 GiB memory limit (k8s/ci/values-large.yaml). The "about 3 GB per
+// worker" this comment used to say was stale by the time this measurement was taken; if it climbs
+// back toward that, re-measure before raising BLIS_PERTURBATION_WORKERS further.
 func perturbationWorkers(t *testing.T) int {
 	t.Helper()
 	n := 2
@@ -185,6 +188,9 @@ func perturbationScenariosFor(t *testing.T, d *load.Data, m, c, offload, sets st
 	for _, lay := range perturbationLayouts {
 		tp, dp, ep := lay.tp, lay.dp, lay.ep
 		built := false
+		// One directory for every setting this layout tries: each attempt overwrites the same
+		// s.yaml, so a fresh t.TempDir() per try bought no isolation, only more directories.
+		dir := t.TempDir()
 		for _, st := range perturbationSettings(lay) {
 			perNode := 8
 			if ch != nil && ch.GPUsPerNode > 0 {
@@ -196,7 +202,6 @@ func perturbationScenariosFor(t *testing.T, d *load.Data, m, c, offload, sets st
 				packaging = ""
 			}
 			body := fmt.Sprintf("kind: Scenario\nname: p\nmodel: %s\ncoefficients: %s\nengine: {kind: vllm}\ncluster:\n  hardware: %s\n  fabric: ib-400g\n  nodes: %d\n%s---\nkind: Deployment\nname: d\npools:\n  - role: colocated\n    nodes: %d\n    parallel: {tp: %d, pp: 1, dp: %d, enable_expert_parallel: %t%s}\n%s", m, sets, c, nodes, packaging, nodes, tp, dp, ep, ctxPar(lay), offload)
-			dir := t.TempDir()
 			if err := os.WriteFile(filepath.Join(dir, "s.yaml"), []byte(body), 0o644); err != nil {
 				return nil, err
 			}
@@ -385,9 +390,22 @@ var rankWidth = regexp.MustCompile(`_(\d+rank)`)
 
 // perturbed returns the scenario's coefficient sets with every entry of the given name scaled
 // by 0.8, leaving the others untouched. A smaller value keeps efficiencies and fractions valid.
+// A set with no entry of that name is handed back unchanged (same pointer): nothing here ever
+// mutates a set in place, so sharing it is indistinguishable from copying it.
 func perturbed(sets []*coefficient.Set, name string) []*coefficient.Set {
 	out := make([]*coefficient.Set, len(sets))
 	for i, s := range sets {
+		hasName := false
+		for _, e := range s.Coefficients {
+			if e.Name == name {
+				hasName = true
+				break
+			}
+		}
+		if !hasName {
+			out[i] = s
+			continue
+		}
 		c := *s
 		c.Coefficients = append([]coefficient.Entry(nil), s.Coefficients...)
 		for j := range c.Coefficients {

@@ -176,7 +176,7 @@ func TestExpertDivisibility(t *testing.T) {
 	pl := deployment.Parallelism{TP: 1, PP: 1, DP: 72, EnableExpertParallel: true}
 	// With load balancing on, an indivisible layout is an error.
 	s := dep(colocated(pl, engineconfig.Engine{
-		EPLB: &engineconfig.EPLB{Enabled: true, NumRedundantExperts: 32}}))
+		EPLB: &engineconfig.EPLB{Enabled: true, NumRedundantExperts: new(32)}}))
 	p := run(t, s, moe224Graph())
 	if !fired(p, "expert-divisibility-under-eplb") {
 		t.Fatal("divisibility rule did not fire on 224+32 over 72")
@@ -186,9 +186,20 @@ func TestExpertDivisibility(t *testing.T) {
 	}
 	// 224 + 64 = 288 = 4 x 72.
 	ok := dep(colocated(pl, engineconfig.Engine{
-		EPLB: &engineconfig.EPLB{Enabled: true, NumRedundantExperts: 64}}))
+		EPLB: &engineconfig.EPLB{Enabled: true, NumRedundantExperts: new(64)}}))
 	if p := run(t, ok, moe224Graph()); fired(p, "expert-divisibility-under-eplb") {
 		t.Errorf("divisibility rule fired on a divisible layout:\n%s", p.Error())
+	}
+	// An unstated count is the engine's to fill in with one that divides
+	// (vllm/config/vllm.py:1730-1734@3b3ffc97); a stated 0 is refused.
+	unstated := dep(colocated(pl, engineconfig.Engine{EPLB: &engineconfig.EPLB{Enabled: true}}))
+	if p := run(t, unstated, moe224Graph()); fired(p, "expert-divisibility-under-eplb") {
+		t.Errorf("divisibility rule fired on an unstated count:\n%s", p.Error())
+	}
+	zero := dep(colocated(pl, engineconfig.Engine{
+		EPLB: &engineconfig.EPLB{Enabled: true, NumRedundantExperts: new(0)}}))
+	if p := run(t, zero, moe224Graph()); !fired(p, "expert-divisibility-under-eplb") {
+		t.Error("divisibility rule did not fire on a stated 0 over 72")
 	}
 }
 
@@ -1374,7 +1385,7 @@ func TestEPLBNeedsExpertParallelism(t *testing.T) {
 		{"EPLB at dp 2 with expert parallelism", deployment.Parallelism{TP: 1, PP: 1, DP: 2, EnableExpertParallel: true}, on, false},
 		{"EPLB at pcp 2 with expert parallelism", deployment.Parallelism{TP: 1, PP: 1, DP: 1, PCP: 2, EnableExpertParallel: true}, on, false},
 		{"redundant experts without EPLB", deployment.Parallelism{TP: 8, PP: 1, DP: 1, EnableExpertParallel: true},
-			&engineconfig.EPLB{NumRedundantExperts: 8}, true},
+			&engineconfig.EPLB{NumRedundantExperts: new(8)}, true},
 		{"no EPLB stated", deployment.Parallelism{TP: 8, PP: 1, DP: 1, EnableExpertParallel: true}, nil, false},
 	} {
 		d := dep(colocated(c.pl, engineconfig.Engine{EPLB: c.eplb}))
