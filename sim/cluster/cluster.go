@@ -207,6 +207,9 @@ type ClusterSimulator struct {
 	// liveBuilt counts the instances built while the cluster runs (addLiveInstance), which take
 	// engine-factory indices past the deployment's NumInstances.
 	liveBuilt int
+	// pdRanks is which rank of each P/D pool a pod holds (pd_ranks.go); nil until the run's
+	// first P/D scale-up.
+	pdRanks *pdRanks
 	// Scratch for the event loop's per-event bookkeeping, reused to avoid an allocation
 	// per event.
 	memberScratch  [1]*InstanceSimulator
@@ -1403,7 +1406,13 @@ func (cs *ClusterSimulator) addLiveInstance(
 	// A live instance's engine is built as a startup one's is, at the next index past every
 	// instance the cluster has built.
 	cs.liveBuilt++
-	inst, err := cs.buildInstance(cs.config.NumInstances+cs.liveBuilt-1, id, simCfg)
+	cs.addLiveInstanceAt(cs.config.NumInstances+cs.liveBuilt-1, id, model, simCfg, nodeID, gpuIDs, tpDegree, costPerHour)
+}
+
+// addLiveInstanceAt is addLiveInstance with the engine built at the given engine-factory index.
+func (cs *ClusterSimulator) addLiveInstanceAt(index int, id InstanceID, model string, simCfg sim.InstanceConfig,
+	nodeID string, gpuIDs []string, tpDegree int, costPerHour float64) {
+	inst, err := cs.buildInstance(index, id, simCfg)
 	if err != nil {
 		// A scale-up at run time: the startup build of the same pool succeeded, so a refusal here
 		// is an invariant break and not a scenario the user can fix.
