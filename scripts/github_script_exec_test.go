@@ -143,6 +143,7 @@ func TestCommentGates_AdmitOnlyWriters(t *testing.T) {
 // other error fails the job with the real reason and tells the requester on the trigger, with a
 // bounded reason and without naming the command, so the comment cannot read as a fresh request.
 func TestCommentGates_ReportAProbeFailureAsAFailureNotADenial(t *testing.T) {
+	t.Parallel()
 	probeErr := func(e map[string]any) map[string]any {
 		return map[string]any{"repos.getCollaboratorPermissionLevel": map[string]any{"throw": e}}
 	}
@@ -174,6 +175,7 @@ func TestCommentGates_ReportAProbeFailureAsAFailureNotADenial(t *testing.T) {
 		{"deliver-implement.yml:check-permissions/Check invoker", "/approve-issue-for-pr-delivery"},
 	} {
 		t.Run(gate.step, func(t *testing.T) {
+			t.Parallel()
 			run := scriptRunner(t, gate.step)
 			for _, tc := range cases {
 				r := run(map[string]any{"responses": probeErr(tc.err), "context": payload(tc.private)})
