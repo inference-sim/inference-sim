@@ -40,6 +40,10 @@
 //     addition may change the Factory signature.
 //   - An instance is finished once (Instance.Finish), after its run's last event, and what it
 //     reports there is returned to the caller.
+//   - A seam whose instances the simulator hosts on its simulated clock includes Hosted in its
+//     instance interface: after every call the host reads the instance's next wake, the work it
+//     holds and its progress counter (Status), and holds them to the rules Hosted states
+//     (#2888 H4).
 //   - An error or a panic from a factory, or from any call into an instance through
 //     Instance.Call, Instance.Finish or Guard, is returned as a *CallError naming the plugin
 //     instance and the call. A panic never escapes into the simulator, which never
