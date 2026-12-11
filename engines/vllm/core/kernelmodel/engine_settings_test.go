@@ -1001,3 +1001,29 @@ func withRecordedBlockSizeTable(t *testing.T) {
 	blockSizeResolver = vllm.ResolveBlockSizeAsRecorded
 	t.Cleanup(func() { blockSizeResolver = prev })
 }
+
+// The block-size lookup sees the pool's drafter as vLLM does (resolveBlockSizeWith): the method,
+// the draft model, the draft attention backend ("auto" in any case is unstated, any other is
+// upper-cased, vllm/config/speculative.py:1973-1980@3b3ffc97), the draft KV dtype and adaptive
+// verification. Beam's recipe states DFlash2 with "FLASH_ATTN" and adaptive verification on.
+func TestBlockSizeLookupSeesTheDrafter(t *testing.T) {
+	in := latencykernel.Inputs{Scenario: &scenario.Scenario{Model: "beam-1.0-501b-a23b-nvfp4", Engine: &scenario.Engine{Kind: "vllm", Version: upstream.Version}},
+		Chip: &hardware.Chip{ComputeCapability: "10.0"}, Model: &model.Graph{}}
+	on := true
+	for _, c := range []struct {
+		backend, want string
+	}{{"flash_attn", "FLASH_ATTN"}, {"Auto", ""}, {"", ""}} {
+		var got vllm.BlockSizeInput
+		capture := func(b vllm.BlockSizeInput) (vllm.BlockSize, error) { got = b; return vllm.BlockSize{Size: 64}, nil }
+		e := engineconfig.Engine{CacheDType: "fp8", Speculative: &engineconfig.Speculative{Method: "dflash", NumSpecTokens: 7,
+			DraftModel: "beam-1.0-501b-a23b-dflash2", AttentionBackend: c.backend, KVCacheDType: "fp8", EnableAdaptiveVerification: &on}}
+		if _, err := resolveBlockSizeWith(capture, in, e, deployment.Pool{Parallel: deployment.Parallelism{TP: 4, PP: 1, DP: 1}}); err != nil {
+			t.Fatal(err)
+		}
+		if !got.Speculative || got.SpeculativeMethod != "dflash" || got.DraftModel != "beam-1.0-501b-a23b-dflash2" ||
+			got.DraftAttentionBackend != c.want || got.DraftKVCacheDType != "fp8" || !got.AdaptiveVerification || got.TP != 4 {
+			t.Errorf("attention_backend %q: the lookup saw %+v, want dflash, beam-1.0-501b-a23b-dflash2, backend %q, draft KV fp8, adaptive, TP 4",
+				c.backend, got, c.want)
+		}
+	}
+}

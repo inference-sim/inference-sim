@@ -85,6 +85,16 @@ func attentionQueryDomain(t *testing.T) (attnDomain, []attnQuery) {
 						UseMLA: n.AttentionKind.LatentKV()}
 					k, _ := json.Marshal(s)
 					nodes[string(k)] = n
+					// A non-causal drafter's dense layer is also built non-causal, with and without
+					// adaptive verification (knownDrafterCausality, attnQuery).
+					if c, ok := knownDrafterCausality[name]; ok && !c.Causal && !s.UseMLA {
+						for _, adaptive := range []bool{false, true} {
+							nc := s
+							nc.NonCausal, nc.Adaptive = true, adaptive
+							k, _ := json.Marshal(nc)
+							nodes[string(k)] = n
+						}
+					}
 				}
 			}
 		}

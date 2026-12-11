@@ -129,7 +129,10 @@ func parseAttentionBackend(stated string) (string, error) {
 // Every other selector input is vLLM's default for these runs: a bfloat16 model, a decoder layer, no
 // multimodal prefix, causal attention, no batch invariance, no KV connector, no context parallelism, no
 // adaptive verification and no per-head quantization scales (AttentionSelectorConfig,
-// selector.py:25-44@3b3ffc97). A layer for which any of those differs is not looked up.
+// selector.py:25-44@3b3ffc97). A layer for which any of those differs is not looked up, but for a
+// DFlash-family drafter's: NonCausal is its use_non_causal (dflash/utils.py:24-33@3b3ffc97), and Adaptive
+// the use_adaptive_verification the selector gives a DFlash drafter's layer under adaptive verification
+// (only the dspark_head model tag clears it, selector.py:148-157@3b3ffc97).
 type attnQuery struct {
 	Backend       string `json:"backend"`
 	Capability    string `json:"capability"`
@@ -145,6 +148,9 @@ type attnQuery struct {
 	// the sparse backends' supports_combination reads (its latent and indexer dimensions).
 	Sparse bool   `json:"use_sparse,omitempty"`
 	Model  string `json:"model,omitempty"`
+	// NonCausal and Adaptive are the drafter flags above.
+	NonCausal bool `json:"use_non_causal,omitempty"`
+	Adaptive  bool `json:"use_adaptive_verification,omitempty"`
 }
 
 func (q attnQuery) key() string {
@@ -162,6 +168,12 @@ func (q attnQuery) key() string {
 		k += "|S|" + q.Model
 	case q.Model != "":
 		k += "|M|" + q.Model
+	}
+	if q.NonCausal {
+		k += "|N"
+	}
+	if q.Adaptive {
+		k += "|A"
 	}
 	return k
 }
@@ -290,17 +302,34 @@ type attentionSelection struct {
 	Target map[string]string
 }
 
-// knownCausalDrafters are the separate drafter checkpoints of the DSpark and DFlash methods whose
+// drafterCausality is what this build has read of a drafter checkpoint's causality: whether every
+// layer is causal, and the evidence.
+type drafterCausality struct {
+	Causal bool
+	Why    string
+}
+
+// knownDrafterCausality are the separate drafter checkpoints of the DSpark and DFlash methods whose
 // causality this build has read. Those methods build the drafter's layers with
 // use_non_causal = dflash_has_any_non_causal(draft config) (vllm/v1/worker/gpu/spec_decode/dspark/
 // utils.py:108-112@3b3ffc97, dflash/utils.py:24-33@3b3ffc97): a layer is causal by its config's is_causal,
 // else dflash_config.causal, else when layer_types names it sliding_attention, and non-causal when
-// the config has no layer_types (vllm/model_executor/models/qwen3_dflash.py:88-107@3b3ffc97).
-var knownCausalDrafters = map[string]string{
+// the config has no layer_types (vllm/model_executor/models/qwen3_dflash.py:88-107@3b3ffc97). A drafter
+// with a non-causal layer is looked up non-causal (attnQuery.NonCausal), as the oracle records its shapes.
+var knownDrafterCausality = map[string]drafterCausality{
 	// Amazon-FMR/Ergo-dspark at dd6ea892, config.json sha256 38942926d974e23d...: no is_causal, a
 	// dflash_config with no causal key, and layer_types sliding_attention for all 5 layers.
-	"ergo-dspark": "its config.json (sha256 38942926d974e23d70d97892c3dfe293933fd0e74dbf83cade0ac8252110c5c7) states no " +
-		"is_causal, no dflash_config.causal, and sliding_attention for each of its 5 layer_types, so every layer is causal",
+	"ergo-dspark": {Causal: true, Why: "its config.json (sha256 38942926d974e23d70d97892c3dfe293933fd0e74dbf83cade0ac8252110c5c7) " +
+		"states no is_causal, no dflash_config.causal, and sliding_attention for each of its 5 layer_types, so every layer is causal"},
+	// RadixArk/Muse-Spark-Open-DFlash2 at 46c90f41, config.json sha256 2f88d111... (the catalog's
+	// config.sha256): is_causal false.
+	"muse-spark-open-dflash2": {Causal: false, Why: "its config.json (sha256 " +
+		"2f88d111418b4018678b8a80ed0bdf83c14b0e395cd6cc163153bce4dd8ba0ae) states is_causal false, so every layer is non-causal"},
+	// reflection/Beam-1.0-501B-A23B-DFlash2 at 163b276b, config.json sha256 baf609fb... (the catalog's
+	// committed config.json): is_causal false, and its model asserts it for each sliding_attention layer
+	// (DFlash2BeamAttention, vllm/models/beam/nvidia/dflash2.py:78-81@3b3ffc97).
+	"beam-1.0-501b-a23b-dflash2": {Causal: false, Why: "its config.json (sha256 " +
+		"baf609fba9dd9c8c42b5dd49deff50ee52d515ff8a25758ba166607b1385648b) states is_causal false, so every layer is non-causal"},
 }
 
 // draftAttentionBackend is the backend the draft model's layers are built with, by method: DSpark takes
@@ -376,6 +405,8 @@ func resolveAttentionBackends(in Input, eng vllmsettings.Settings, g *model.Grap
 		field   string
 		causal  string
 		holder  *model.Graph
+		// nonCausal and adaptive are the drafter's use_non_causal and use_adaptive_verification.
+		nonCausal, adaptive bool
 	}
 	groups := []group{{kinds: stackKinds(g.LayerKinds, g.Stack), backend: target, field: "attention_backend", holder: g}}
 	if s := eng.Speculative; s != nil && sp != nil && s.NumSpecTokens > 0 {
@@ -398,11 +429,15 @@ func resolveAttentionBackends(in Input, eng vllmsettings.Settings, g *model.Grap
 		gr := group{drafter: true, kinds: kinds, field: field, holder: holder,
 			backend: draftAttentionBackend(s.Method, draft, target, deepseekV4Family(holder))}
 		if s.Method == "dspark" || s.Method == "dflash" {
-			why, ok := knownCausalDrafters[holder.Name]
-			if !ok {
-				why = "-"
+			c, ok := knownDrafterCausality[holder.Name]
+			gr.causal = "-"
+			if ok {
+				gr.causal, gr.nonCausal = c.Why, !c.Causal
 			}
-			gr.causal = why
+			// The selector clears use_adaptive_verification for the dspark_head model tag only, so a
+			// DFlash drafter's layers are built with it (selector.py:148-157@3b3ffc97; set_model_tag
+			// "dflash_head", dflash/utils.py:44@3b3ffc97).
+			gr.adaptive = s.Method == "dflash" && s.EnableAdaptiveVerification
 		}
 		groups = append(groups, gr)
 	}
@@ -479,6 +514,7 @@ func resolveAttentionBackends(in Input, eng vllmsettings.Settings, g *model.Grap
 					layerKV = "auto"
 				}
 				q := attnQueryFor(n, cap, tp, layerKV, stated, gr.backend)
+				q.NonCausal, q.Adaptive = gr.nonCausal, gr.adaptive
 				if modelKeyed(q) {
 					q.Model = gr.holder.Name
 				}
@@ -489,6 +525,19 @@ func resolveAttentionBackends(in Input, eng vllmsettings.Settings, g *model.Grap
 				if a.Refusal != "" {
 					// vLLM's own refusal (platforms/cuda.py:478-488@3b3ffc97).
 					return nil, errors.New(a.Refusal)
+				}
+				if q.NonCausal && a.Selected == backendFlashInfer {
+					if why := flashInferNonCausalSingleTokenOnly(major, minor, n.HeadDim, layerKV, c.pool.Parallel.DCP,
+						eng.UseTRTLLMAttention); why != "" {
+						// The drafter's manager then captures no graph and its draft runs eagerly
+						// (DFlashSpeculator.init_cudagraph_manager, vllm/v1/worker/gpu/spec_decode/dflash/
+						// speculator.py:157-193@3b3ffc97), while the cost model charges a parallel-block
+						// drafter graph replays.
+						return nil, fmt.Errorf("%s %s for %s %s layers: the drafter's layers are non-causal, which "+
+							"FlashInfer on compute capability %s captures in no full CUDA graph (%s), so vLLM runs the draft eagerly "+
+							"(FlashInferMetadataBuilder.get_cudagraph_support, flashinfer.py:1455-1492; dflash/speculator.py:157-193@3b3ffc97), "+
+							"which is not modelled (%s)", gr.field, gr.backend, who, lk.ID, cap, why, attentionBackendIssue)
+					}
 				}
 				k := attnLayerKind{Drafter: gr.drafter, Kind: lk.ID, Stated: gr.backend, Runs: a.Selected}
 				q.Model = ""
@@ -539,6 +588,38 @@ func resolveAttentionBackends(in Input, eng vllmsettings.Settings, g *model.Grap
 				"these layers carry that backend's speed, not the stated one's ("+attentionBackendIssue+")")
 	}
 	return sel, nil
+}
+
+// flashInferNonCausalSingleTokenOnly is why FlashInfer offers a non-causal layer only single-token decode
+// graphs (AttentionCGSupport.UNIFORM_SINGLE_TOKEN_DECODE), or "" when it offers UNIFORM_BATCH:
+// FlashInferMetadataBuilder.get_cudagraph_support (vllm/v1/attention/backends/flashinfer.py:1448-1492@3b3ffc97)
+// ported for use_non_causal. Decode context parallelism above 1 gives single-token graphs (:1456-1457);
+// below SM90 the native decode is fa2, which graphs no non-causal query (_use_fa2_native_decode,
+// :167-169; :1460-1464); and a non-causal layer is graphed as a uniform batch only on the XQA parts,
+// compute capability 9.0 or the 12.x family (is_xqa_arch, :1466-1468, 1489), and there only when
+// trtllm attention is not forced off (force_use_trtllm_attention, vllm/utils/flashinfer.py:910-920)
+// and is supported for decode (supports_trtllm_attention, :885-907: true on the XQA parts, with
+// NVIDIA's artifactory reachable and no VLLM_BATCH_INVARIANT, which the engine block does not accept),
+// unless the cache is NVFP4 on 9.0 or XQA lacks the head dimension (16 to 256, a multiple of 16,
+// _is_xqa_head_dim_supported, flashinfer.py:946-947; :1474-1487). headDim is the layer's KV head
+// size and cache its cache dtype.
+func flashInferNonCausalSingleTokenOnly(major, minor, headDim int, cache string, dcp int, useTRTLLM *bool) string {
+	sm90 := major == 9 && minor == 0
+	switch {
+	case dcp > 1:
+		return fmt.Sprintf("decode context parallelism %d", dcp)
+	case major < 9:
+		return "below SM90 FlashInfer decodes with fa2"
+	case !sm90 && major != 12:
+		return "off the XQA parts, compute capability 9.0 and 12.x"
+	case useTRTLLM != nil && !*useTRTLLM:
+		return "attention_config.use_trtllm_attention is false"
+	case sm90 && strings.HasPrefix(cache, "nvfp4"):
+		return "an NVFP4 KV cache on SM90"
+	case headDim < 16 || headDim > 256 || headDim%16 != 0:
+		return fmt.Sprintf("XQA lacks head dimension %d", headDim)
+	}
+	return ""
 }
 
 // attnQueryFor is the query one attention node makes on a pool of tensor-parallel width tp: each rank
@@ -600,6 +681,10 @@ type attnShape struct {
 	UseMLA        bool `json:"use_mla"`
 	// Model is the catalog model of a sparse-MLA shape, whose config.json the backends read.
 	Model string `json:"model,omitempty"`
+	// NonCausal and Adaptive are a non-causal drafter's layer, under adaptive verification or not
+	// (attnQuery).
+	NonCausal bool `json:"use_non_causal,omitempty"`
+	Adaptive  bool `json:"use_adaptive_verification,omitempty"`
 }
 
 // attnDomain is domain.json: the shapes and the lists the oracle crosses them with.
@@ -643,6 +728,7 @@ func attentionQueries(d attnDomain) []attnQuery {
 					for _, bs := range d.BlockSizes {
 						for _, b := range backends {
 							q := attnQueryFor(n, c, tp, kv, bs, b)
+							q.NonCausal, q.Adaptive = s.NonCausal, s.Adaptive
 							switch {
 							case keyed:
 								q.Model = s.Model

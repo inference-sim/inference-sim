@@ -102,7 +102,10 @@ type Engine struct {
 	// reasoning out of its output text and, for a request that carries tools, attach a structural tag
 	// to it (vllm/parser/abstract_parser.py:505-510@3b3ffc97). A simulated request carries no tools
 	// and no structured-output or thinking-budget parameters, so none of them changes a step it runs
-	// (core/rulepack/v0_35 TestToolAndReasoningParsersMatchSource).
+	// (core/rulepack/v0_35 TestToolAndReasoningParsersMatchSource), with one exception: on
+	// BeamForCausalLM, reasoning_parser beam, or tool_call_parser beam with enable_auto_tool_choice,
+	// constrains every chat request while VLLM_BEAM_ALWAYS_CONSTRAIN_OUTPUT is on, which the lowering
+	// prices (core/lowering beamConstrainedParser).
 	EnableAutoToolChoice *bool  `yaml:"enable_auto_tool_choice,omitempty"`
 	ToolCallParser       string `yaml:"tool_call_parser,omitempty"`
 	ToolStrictLevel      string `yaml:"tool_strict_level,omitempty"`

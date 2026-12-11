@@ -13,7 +13,12 @@ own selection for the layer with each modelled backend stated, and with none:
 It records the backend vLLM builds the layer with, or the ValueError it raises, verbatim. The selector's other
 inputs are vLLM's defaults for a decoder layer of a bfloat16 model (AttentionSelectorConfig,
 v1/attention/selector.py:25-44): no multimodal prefix, causal, no batch invariance, no KV connector, no
-context parallelism, no adaptive verification, no per-head quantization scales. The layer's own shape is the
+context parallelism, no adaptive verification, no per-head quantization scales. A shape that states
+use_non_causal (a DFlash-family drafter's layer, which its loader builds with
+dflash_has_any_non_causal(config), v1/worker/gpu/spec_decode/dflash/utils.py:24-33) is run non-causal, and one
+that also states use_adaptive_verification is run as the selector builds a DFlash drafter's layer under
+adaptive verification (use_adaptive_verification, which only the dspark_head model tag clears,
+v1/attention/selector.py:148-157). The layer's own shape is the
 model's (model_config, which FlashInfer and FlashAttention read for their block sizes), as the block-size
 oracle states it.
 
@@ -94,6 +99,9 @@ def queries(domain):
             q = dict(backend=b, capability=cap, head_size=s["head_size"], num_heads=max(1, s["num_q_heads"] // tp),
                      num_kv_heads=max(1, s["num_kv_heads"] // tp), kv_cache_dtype=kv, block_size=bs,
                      has_sink=s["has_sink"], has_sliding_window=s["has_sliding_window"], use_mla=s["use_mla"])
+            for flag in ("use_non_causal", "use_adaptive_verification"):
+                if s.get(flag):
+                    q[flag] = True
             k = key(q)
             if k not in seen:
                 seen.add(k)
@@ -131,7 +139,8 @@ def key(q):
     return "|".join([q["backend"], q["capability"], str(q["head_size"]), str(q["num_heads"]), str(q["num_kv_heads"]),
                      q["kv_cache_dtype"], str(q["block_size"]), b(q["has_sink"]), b(q["has_sliding_window"]),
                      b(q["use_mla"])]) + ("|S|" + q["model"] if q.get("use_sparse")
-                                             else "|M|" + q["model"] if q.get("model") else "")
+                                             else "|M|" + q["model"] if q.get("model") else "") + \
+        ("|N" if q.get("use_non_causal") else "") + ("|A" if q.get("use_adaptive_verification") else "")
 
 
 _V = None
@@ -231,7 +240,8 @@ def answer(q, facts):
         head_size=hs, dtype=v.torch.bfloat16, kv_cache_dtype=q["kv_cache_dtype"],
         block_size=q["block_size"] or None, use_mla=q["use_mla"], has_sink=q["has_sink"],
         use_sparse=bool(q.get("use_sparse")),
-        has_sliding_window=q["has_sliding_window"])
+        has_sliding_window=q["has_sliding_window"], use_non_causal=bool(q.get("use_non_causal")),
+        use_adaptive_verification=bool(q.get("use_adaptive_verification")))
     backend = AttentionBackendEnum[q["backend"]] if q["backend"] else None
     with v.set_current_vllm_config(vc):
         try:
