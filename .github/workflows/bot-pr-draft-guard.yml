@@ -1,0 +1,59 @@
+name: bot-pr-draft-guard
+
+# A pull request labelled `bot-generated` must stay a DRAFT until a human marks it ready for
+# review. The label marks a PR opened by an automated agent, not a person; the rule is that only a
+# human may take such a PR out of draft, so machine-opened work always gets a deliberate human
+# "this is ready" before it can be reviewed or merged.
+#
+# The guard reacts to a bot-generated PR that is opened ready, or converted from draft to ready,
+# and converts it straight back to draft UNLESS the actor is a human — github.event.sender.type is
+# 'User' for a person and 'Bot' / 'Organization' for a GitHub App or bot account. A maintainer
+# clicking "Ready for review" is a User and sticks; anything else is reverted, with a comment
+# saying why.
+#
+# Trigger nuance (GitHub's own loop-prevention): an action taken with the default GITHUB_TOKEN
+# starts no further workflow run, so a bot that undrafts via GITHUB_TOKEN would not be seen here.
+# An action taken with a GitHub App installation token (how agent actions run) DOES start a run,
+# which is the case this guard catches. Our own `gh pr ready --undo` below runs with GITHUB_TOKEN,
+# so reverting to draft starts no run and the guard cannot recurse on itself.
+#
+# We do not trigger on `labeled`: the rule is "a PR *created* with the label stays draft", so the
+# creator is expected to open it as a draft and apply the label at creation. Applying the label to
+# an already-ready PR later is a human-labelling action and is left alone.
+#
+# Scope: same-repository PRs. A fork's pull_request run gets a read-only token, so `gh pr ready
+# --undo` could not act there; bot-generated PRs are opened on this repository's own branches, so
+# that case does not arise.
+
+on:
+  pull_request:
+    types: [opened, ready_for_review]
+
+permissions:
+  pull-requests: write
+
+# One run per PR at a time; a newer event supersedes an in-flight one.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  keep-draft:
+    # Only when a bot-generated PR is in the ready (non-draft) state and a non-human put it there.
+    if: >-
+      contains(github.event.pull_request.labels.*.name, 'bot-generated')
+      && github.event.pull_request.draft == false
+      && github.event.sender.type != 'User'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Revert to draft and explain
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          ACTOR: ${{ github.event.sender.login }}
+        run: |
+          set -euo pipefail
+          gh pr ready "$PR" --undo
+          gh pr comment "$PR" --body "This PR is labelled \`bot-generated\`, which must stay a draft until a **human** marks it ready for review. It was set ready by \`@${ACTOR}\` (a non-human actor), so it has been reverted to draft. A maintainer can use the **Ready for review** button to take it out of draft."
