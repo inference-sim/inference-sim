@@ -244,7 +244,13 @@ jobs:
     # Required check: it always reports. Its steps run when a non-test Go file or a module file changed.
     if: ${{ !cancelled() }}
     runs-on: ${{ needs.changes.outputs.runner-small || 'ubuntu-latest' }}
-    timeout-minutes: 20
+    # timeout-minutes is the whole job's budget. In run 48809362467 the "Restore the Go build cache"
+    # step stalled ~10m and failed auth ("Server failed to authenticate", restoring nothing) on top of
+    # a ~6m checkout, so the 3m `go build ./...` tripped the 20m cap. Two guards (#2989): the restore
+    # step below is bounded + non-fatal, so a stall is abandoned and build recompiles cache-less; and
+    # 30m here (up from 20m) is headroom for a slow, variable checkout. This cap governs only `build`
+    # (the sole job `required` needs) and does not by itself rescue a run whose other jobs hit unrelated errors.
+    timeout-minutes: 30
     steps:
       - name: The change filter ran
         run: test "${{ needs.changes.result }}" = success
@@ -260,6 +266,11 @@ jobs:
         uses: ./.github/actions/go-toolchain
 
       - name: Restore the Go build cache
+        # Bounded + non-fatal (#2989): if the cache service stalls (a ~10m auth-failed restore
+        # exhausted the build job budget in run 48809362467), abandon it after 5m and build
+        # cache-less (~3m here) rather than burn the cap.
+        timeout-minutes: 5
+        continue-on-error: true # lint-ok: X22 cache restore is optional; a stall/auth-failure is abandoned and the required Build step below still fails normally
         if: needs.changes.outputs.build == 'true'
         uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
