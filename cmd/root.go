@@ -1096,7 +1096,7 @@ func inferenceCommand(cmd *cobra.Command, command string, evaluate func(*inferen
 	// its pool, and the P/D handoff pricer places instances by these counts.
 	requireKernelCapacity(kernelPD)
 	sglangPD.requireCapacity()
-	requirePullPricing(kernelPD, pdTransferContention)
+	requirePullPricing(kernelPD, pdTransferContention, bundleAutoscalerIntervalUs > 0)
 	scenarioTopology, topologyErr := scenarioEndpointTopology(kernelOpened, kernelPD, numInstances, prefillInstances, decodeInstances)
 	if topologyErr != nil {
 		logrus.Fatalf("scenario endpoint placement: %v", topologyErr)
@@ -1125,6 +1125,7 @@ func inferenceCommand(cmd *cobra.Command, command string, evaluate func(*inferen
 		PDPush:                         pdPushProtocol(),
 		PDPrefillSamplesFirstToken:     true,
 		Roles:                          rolesOf(runEngine, prefillOverrides, decodeOverrides),
+		PDPoolCapacity:                 kernelPD.poolCapacity(),
 		ModelAutoscalerIntervalUs:      bundleAutoscalerIntervalUs,
 		ScaleToZeroIdleUs:              bundleScaleToZeroIdleUs,
 		ScaleFromZeroHoldUs:            bundleScaleFromZeroHoldUs,

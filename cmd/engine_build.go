@@ -348,6 +348,10 @@ func (p *kernelPools) instanceEndpoint() func(cluster.InstanceID) plan.Endpoint 
 		place = (*kernelmodel.Model).PlacementOf
 	}
 	return func(id cluster.InstanceID) plan.Endpoint {
+		// A pod an autoscaler added names its pool and rank (cluster.PDRankID).
+		if role, rank, ok := cluster.ParsePDRankID(id); ok {
+			return p.rankEndpoint(role, rank)
+		}
 		n, err := strconv.Atoi(strings.TrimPrefix(string(id), "instance_"))
 		if err != nil || n < 0 {
 			panic(fmt.Sprintf("instance endpoint: unexpected instance id %q", id))
@@ -365,11 +369,40 @@ func (p *kernelPools) instanceEndpoint() func(cluster.InstanceID) plan.Endpoint 
 	}
 }
 
+// rankEndpoint is where a pod on rank of role's pool sits, in the numbering of its pool: the pool's
+// group of that number (Model.GroupPlacementOf), as a startup instance of the rank is placed.
+func (p *kernelPools) rankEndpoint(role cluster.PoolRole, rank int) plan.Endpoint {
+	m := p.prefill
+	if role == cluster.PoolRoleDecode {
+		m = p.decode
+	}
+	local, err := poolEndpoint(m, m.GroupPlacementOf(rank))
+	if err != nil {
+		panic(fmt.Sprintf("instance endpoint: %v rank %d: %v", role, rank, err))
+	}
+	return local
+}
+
+// poolCapacity is how many pods each P/D pool holds at its layout, the count
+// build.RequireGroupCapacity checks the startup instances against: the room an autoscaler's
+// scale-up has (cluster.DeploymentConfig.PDPoolCapacity). Zero for a colocated run (nil
+// receiver) and under external DP load balancing, whose ranks are instances of their own, which
+// the cluster does not scale up.
+func (p *kernelPools) poolCapacity() cluster.PDPoolCapacity {
+	if p == nil || externalDPActive() {
+		return cluster.PDPoolCapacity{}
+	}
+	return cluster.PDPoolCapacity{Prefill: p.prefill.GroupCapacity(), Decode: p.decode.GroupCapacity()}
+}
+
 // requirePullPricing refuses, before the run starts, a run whose handoffs the cost model could not
 // price: contention in a colocated run, and any prefill-decode pair whose link the fabric states no
 // bandwidth for. Every pair is asked for one block, as the run's first handoff between them would
 // be, so a pair the fabric cannot price is refused here and not by a stopped run.
-func requirePullPricing(p *kernelPools, contention bool) {
+//
+// With the model autoscaler on (autoscaled), a pod may be added on any rank of either pool
+// (cluster.PDPoolCapacity), so every pair of ranks is priced.
+func requirePullPricing(p *kernelPools, contention, autoscaled bool) {
 	if p == nil {
 		if contention {
 			logrus.Fatalf("--pd-transfer-contention needs a disaggregated run: " +
@@ -384,6 +417,17 @@ func requirePullPricing(p *kernelPools, contention bool) {
 	top := runTopology()
 	endpoint := p.instanceEndpoint()
 	pl := plan.PoolPlan{Hardware: "pool", Layout: plan.Layout{Tensor: 1, RanksPerNode: 1, Nodes: 1 << 20}}
+	if capacity := p.poolCapacity(); autoscaled && capacity.Prefill > 0 {
+		for i := 0; i < capacity.Prefill; i++ {
+			for j := 0; j < capacity.Decode; j++ {
+				if _, err := e.TransferDemand(pl, plan.Transfer{Tokens: units.Tokens(e.blockSize),
+					From: p.rankEndpoint(cluster.PoolRolePrefill, i), To: p.rankEndpoint(cluster.PoolRoleDecode, j), Kind: plan.TransferPeer}); err != nil {
+					logrus.Fatalf("scenario %q: a KV handoff from prefill rank %d to decode rank %d: %v", kernelScenario, i, j, err)
+				}
+			}
+		}
+		return
+	}
 	for i := 0; i < top.Prefill; i++ {
 		for j := 0; j < top.Decode; j++ {
 			from, to := cluster.InstanceID(fmt.Sprintf("instance_%d", i)), cluster.InstanceID(fmt.Sprintf("instance_%d", top.Prefill+j))
@@ -434,6 +478,17 @@ func setEngineFrontend(eng engine.Engine, version string) error {
 // wrong link.
 func placeInstance(eng engine.Engine, p *kernelPools, index int) error {
 	if p == nil {
+		return nil
+	}
+	if role, rank, ok := cluster.ParsePDRankIndex(index); ok {
+		// A pod an autoscaler added: its pool and rank are in its index (cluster.PDRankIndex).
+		m := p.prefill
+		if role == cluster.PoolRoleDecode {
+			m = p.decode
+		}
+		if err := engine.Place(eng, p.rankEndpoint(role, rank), m.EnginePlacement().Nodes); err != nil {
+			return fmt.Errorf("%v rank %d: %w", role, rank, err)
+		}
 		return nil
 	}
 	m := p.prefill
