@@ -34,10 +34,10 @@
 //     plugin names (DEV-6). This package does not derive them; it imports nothing outside the
 //     standard library.
 //   - An instance's settings are the bytes of its settings block as the deployment gave it,
-//     unread: the plugin decodes them itself, refusing unknown keys. Returning them in
-//     canonical form, each with its source, arrives with the configuration rule and the
-//     Result's provenance (#2888 H7, H2); because the package is experimental (H6), that
-//     addition may change the Factory signature.
+//     unread: the plugin decodes them itself, refusing unknown keys. Every instance reports
+//     them back resolved (Configured): in canonical form, defaults included, each with its
+//     source, which the host checks (contracts/plugin/pluginconfig) and the Result records
+//     (#2888 H7, H2).
 //   - An instance is finished once (Instance.Finish), after its run's last event, and what it
 //     reports there is returned to the caller.
 //   - A seam whose instances the simulator hosts on its simulated clock includes Hosted in its
