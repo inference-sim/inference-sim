@@ -894,7 +894,7 @@ The held KV is a subset of what the prefill instance has allocated, equal to it 
   - `TestPDDecodeKVWait_FullDecodeKVWaitsRatherThanDrops`;
   - `TestPDDecodeKVWait_HeadOfLineBlocks`;
   - `TestPDDecodeKVWait_DecodeThatNeverHadTheRequestLeavesTheLease` (case c);
-  - `TestPDDecodeKVWait_DrainedDecodeDropsItsWaiters` (case d, from the queue).
+  - `TestPDDecodeKVWait_VanishedDecodeDropsItsWaiters` (case d, from the queue).
 
 **Evidence:** `sim.Request.RetainKVOnFinish` makes `processCompletions` skip the release. `ClusterSimulator.startPrefillHold` and `releasePrefillHold` (`sim/cluster/pd_kv_hold.go`) count each held block once across the holds that share it. `serveDecodeKVWaiters` (`sim/cluster/pd_events.go`) runs the decode KV queue.
 
