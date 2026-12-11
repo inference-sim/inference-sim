@@ -653,6 +653,7 @@ func inferenceCommand(cmd *cobra.Command, command string, evaluate func(*inferen
 	defer applyFromResult(command, cmd)()
 	snapshotResultFlags(command, cmd)
 	defer applyScenarioHomes(cmd)()
+	checkScenarioPlugins(command, false)
 	validateRouterFlags()
 
 	// The deployment comes from the scenario, so that resolution runs BEFORE the
