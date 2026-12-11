@@ -202,40 +202,44 @@ func TestEstimateAnswersWhatRunAnswersByTheReducedForm(t *testing.T) {
 	if testing.Short() {
 		t.Skip("the estimate contract matrix runs every catalog preset on each engine")
 	}
-	var gaps []string
 	for _, c := range append(contractCases(t), contractShortLoops()...) {
-		runOut, runErr, e1 := blisLeg(t, c.verb, c.args...)
-		estOut, estErr, e2 := estimateLegStubbed(t, c.args)
-		wantGap := contractExpectedGaps[c.name]
-		switch {
-		case e1 != nil:
-			if e2 == nil {
-				t.Errorf("%s: %s refused (%s) and estimate answered", c.name, c.verb, fatalCause(runErr))
-			} else if a, b := fatalCause(runErr), fatalCause(estErr); a != b {
-				t.Errorf("%s: the causes differ\n%s: %s\nestimate: %s", c.name, c.verb, a, b)
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			// Each leg already re-execs into its own OS subprocess (blisLegEnv) with its own
+			// captured stdout/stderr; the scenario/catalog/registry directories it reads are
+			// shared but read-only, and contractCases already wrote every case's spec file
+			// before any subtest started. So the run leg and the estimate leg below, and every
+			// case alongside this one, are independent.
+			runOut, runErr, e1 := blisLeg(t, c.verb, c.args...)
+			estOut, estErr, e2 := estimateLegStubbed(t, c.args)
+			wantGap := contractExpectedGaps[c.name]
+			switch {
+			case e1 != nil:
+				if e2 == nil {
+					t.Errorf("%s: %s refused (%s) and estimate answered", c.name, c.verb, fatalCause(runErr))
+				} else if a, b := fatalCause(runErr), fatalCause(estErr); a != b {
+					t.Errorf("%s: the causes differ\n%s: %s\nestimate: %s", c.name, c.verb, a, b)
+				}
+				return
+			case strings.Contains(estErr, estimateLoopStubPanic):
+				if g := openGapNamed(estErr); g != "" && g == wantGap {
+					t.Logf("open gap: %s: %s", c.name, g)
+					return
+				} else if g != "" {
+					t.Errorf("%s: estimate fell into the open gap %s, which is not registered for this case (registered: %q)", c.name, g, wantGap)
+					return
+				}
+				t.Errorf("%s: estimate called run's event loop (a fallback):\n%s", c.name, lastLines(estErr, 4))
+				return
+			case e2 != nil:
+				t.Errorf("%s: %s answers and estimate refused: %s", c.name, c.verb, fatalCause(estErr))
+				return
 			}
-			continue
-		case strings.Contains(estErr, estimateLoopStubPanic):
-			if g := openGapNamed(estErr); g != "" && g == wantGap {
-				gaps = append(gaps, c.name+": "+g)
-				continue
-			} else if g != "" {
-				t.Errorf("%s: estimate fell into the open gap %s, which is not registered for this case (registered: %q)", c.name, g, wantGap)
-				continue
+			if wantGap != "" {
+				t.Errorf("%s: the open gap %s is registered for this case, but estimate answered it by the reduced form: remove it", c.name, wantGap)
 			}
-			t.Errorf("%s: estimate called run's event loop (a fallback):\n%s", c.name, lastLines(estErr, 4))
-			continue
-		case e2 != nil:
-			t.Errorf("%s: %s answers and estimate refused: %s", c.name, c.verb, fatalCause(estErr))
-			continue
-		}
-		if wantGap != "" {
-			t.Errorf("%s: the open gap %s is registered for this case, but estimate answered it by the reduced form: remove it", c.name, wantGap)
-		}
-		checkReducedWithinBounds(t, c, runOut, estOut)
-	}
-	for _, g := range gaps {
-		t.Logf("open gap: %s", g)
+			checkReducedWithinBounds(t, c, runOut, estOut)
+		})
 	}
 }
 

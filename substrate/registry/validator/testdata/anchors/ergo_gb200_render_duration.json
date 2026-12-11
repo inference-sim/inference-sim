@@ -1,0 +1,204 @@
+{
+ "source": "vLLM's request_render_duration on an Ergo GB200 AgentX replay, vLLM main 3016170b, Python frontend, 2026-12-09; an internal run, its exports not redistributed",
+ "metric": "vllm:request_render_duration_seconds (time from the start of the chat render to its end: chat template, tokenization and multimodal preprocessing), per engine, over the measured window",
+ "units": {
+  "sum_s": "s",
+  "front_s": "s, client request start to response headers",
+  "prompt_tokens": "prompt tokens"
+ },
+ "levels": [
+  {
+   "concurrency": 8,
+   "requests": 132,
+   "request_set": "profiling",
+   "window_s": 1260.002,
+   "prompt_tokens": 23226426,
+   "prompt_tokens_min": 513,
+   "prompt_tokens_max": 531085,
+   "engines": [
+    {
+     "engine": "0",
+     "count": 52,
+     "sum_s": 4.142982,
+     "buckets": {
+      "0.0001": 0,
+      "0.00025": 0,
+      "0.0005": 0,
+      "0.001": 0,
+      "0.0025": 0,
+      "0.005": 0,
+      "0.01": 0,
+      "0.025": 3,
+      "0.05": 9,
+      "0.1": 37,
+      "0.25": 52,
+      "0.5": 52,
+      "1.0": 52,
+      "2.5": 52,
+      "5.0": 52,
+      "10.0": 52,
+      "+Inf": 52
+     }
+    },
+    {
+     "engine": "1",
+     "count": 80,
+     "sum_s": 12.713,
+     "buckets": {
+      "0.0001": 0,
+      "0.00025": 0,
+      "0.0005": 0,
+      "0.001": 0,
+      "0.0025": 0,
+      "0.005": 0,
+      "0.01": 0,
+      "0.025": 1,
+      "0.05": 18,
+      "0.1": 36,
+      "0.25": 59,
+      "0.5": 80,
+      "1.0": 80,
+      "2.5": 80,
+      "5.0": 80,
+      "10.0": 80,
+      "+Inf": 80
+     }
+    }
+   ],
+   "stalled_over_top_bucket": []
+  },
+  {
+   "concurrency": 16,
+   "requests": 338,
+   "request_set": "all",
+   "window_s": 1260.001,
+   "prompt_tokens": 45152063,
+   "prompt_tokens_min": 384,
+   "prompt_tokens_max": 689477,
+   "engines": [
+    {
+     "engine": "0",
+     "count": 178,
+     "sum_s": 23.07245,
+     "buckets": {
+      "0.0001": 0,
+      "0.00025": 0,
+      "0.0005": 0,
+      "0.001": 0,
+      "0.0025": 0,
+      "0.005": 0,
+      "0.01": 0,
+      "0.025": 6,
+      "0.05": 21,
+      "0.1": 90,
+      "0.25": 159,
+      "0.5": 178,
+      "1.0": 178,
+      "2.5": 178,
+      "5.0": 178,
+      "10.0": 178,
+      "+Inf": 178
+     }
+    },
+    {
+     "engine": "1",
+     "count": 160,
+     "sum_s": 12.224643,
+     "buckets": {
+      "0.0001": 0,
+      "0.00025": 0,
+      "0.0005": 0,
+      "0.001": 0,
+      "0.0025": 0,
+      "0.005": 0,
+      "0.01": 1,
+      "0.025": 6,
+      "0.05": 49,
+      "0.1": 118,
+      "0.25": 159,
+      "0.5": 160,
+      "1.0": 160,
+      "2.5": 160,
+      "5.0": 160,
+      "10.0": 160,
+      "+Inf": 160
+     }
+    }
+   ],
+   "stalled_over_top_bucket": []
+  },
+  {
+   "concurrency": 32,
+   "requests": 1128,
+   "request_set": "all",
+   "window_s": 1260.003,
+   "prompt_tokens": 115606665,
+   "prompt_tokens_min": 318,
+   "prompt_tokens_max": 689477,
+   "engines": [
+    {
+     "engine": "0",
+     "count": 642,
+     "sum_s": 51.133636,
+     "buckets": {
+      "0.0001": 0,
+      "0.00025": 0,
+      "0.0005": 0,
+      "0.001": 0,
+      "0.0025": 0,
+      "0.005": 0,
+      "0.01": 1,
+      "0.025": 6,
+      "0.05": 172,
+      "0.1": 477,
+      "0.25": 642,
+      "0.5": 642,
+      "1.0": 642,
+      "2.5": 642,
+      "5.0": 642,
+      "10.0": 642,
+      "+Inf": 642
+     }
+    },
+    {
+     "engine": "1",
+     "count": 486,
+     "sum_s": 67.90395,
+     "buckets": {
+      "0.0001": 0,
+      "0.00025": 0,
+      "0.0005": 0,
+      "0.001": 0,
+      "0.0025": 0,
+      "0.005": 0,
+      "0.01": 2,
+      "0.025": 41,
+      "0.05": 175,
+      "0.1": 352,
+      "0.25": 457,
+      "0.5": 483,
+      "1.0": 484,
+      "2.5": 484,
+      "5.0": 484,
+      "10.0": 484,
+      "+Inf": 486
+     }
+    }
+   ],
+   "stalled_over_top_bucket": [
+    {
+     "front_s": 16.762304,
+     "prompt_tokens": 103200
+    },
+    {
+     "front_s": 16.017394,
+     "prompt_tokens": 73316
+    },
+    {
+     "front_s": 13.838441,
+     "prompt_tokens": 233483
+    }
+   ]
+  }
+ ]
+}

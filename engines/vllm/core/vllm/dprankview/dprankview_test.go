@@ -16,7 +16,7 @@ import (
 func externalGroup(t *testing.T) *vllm.DPGroup {
 	t.Helper()
 	cfg := "block_size: 4\nmax_num_seqs: 4\nmax_num_batched_tokens: 32\nmax_model_len: 256\nnum_gpu_blocks: 80\n" +
-		"use_v2_model_runner: false\nasync_scheduling: false\npipeline_parallel_size: 1\ndata_parallel_size: 4\n" +
+		"async_scheduling: false\npipeline_parallel_size: 1\ndata_parallel_size: 4\n" +
 		"enable_prefix_caching: true\ndata_parallel_external_lb: true\n"
 	var n yaml.Node
 	if err := yaml.Unmarshal([]byte(cfg), &n); err != nil {
@@ -86,5 +86,59 @@ func TestEndpointViewsArePerRankAndOnlyTheLeaderSteps(t *testing.T) {
 		if e != held && busy != 0 {
 			t.Errorf("endpoint %d served no request but its snapshot shows running %d waiting %d; a view must report only its own rank", e, st.Running, st.Waiting)
 		}
+	}
+}
+
+// p2pGroup is externalGroup with a CPU tier and a p2p tier on every rank, the base port 5750.
+func p2pGroup(t *testing.T) *vllm.DPGroup {
+	t.Helper()
+	cfg := "block_size: 16\nmax_num_seqs: 4\nmax_num_batched_tokens: 64\nmax_model_len: 256\nnum_gpu_blocks: 80\n" +
+		"async_scheduling: false\npipeline_parallel_size: 1\ndata_parallel_size: 2\n" +
+		"enable_prefix_caching: true\ndata_parallel_external_lb: true\n" +
+		"placement: {hardware: H100, tensor: 1, ranks_per_node: 8, nodes: 1}\n" +
+		"kv_offload: {connector: OffloadingConnector, spec: TieringOffloadingSpec, cpu_bytes: 819200, bytes_per_block: 4096, " +
+		"secondary_tiers: [{type: p2p, port: 5750}]}\n"
+	var n yaml.Node
+	if err := yaml.Unmarshal([]byte(cfg), &n); err != nil {
+		t.Fatal(err)
+	}
+	s := engine.Spec{Kind: vllm.Kind, UpstreamVersion: vllm.Version, Config: *n.Content[0]}
+	e, err := vllm.Factory{Pricer: func(engine.Spec) (vllm.Pricer, error) { return vllm.FixedPricer(100), nil }}.New(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return e.(*vllm.DPGroup)
+}
+
+// Under external balancing each rank is its own instance, so its view is a peer of its own
+// (inference-sim#2926): it answers at its rank's address alone, and a host's SetPeerAddr moves that
+// rank alone.
+func TestEachViewAnswersAtItsRanksPeerAddress(t *testing.T) {
+	views := dprankview.NewEndpointViews(p2pGroup(t))
+	for k, want := range []string{"localhost:5750", "localhost:5751"} {
+		p, ok := views[k].(engine.Peered)
+		if !ok {
+			t.Fatalf("view %d is not an engine.Peered", k)
+		}
+		if got := p.PeerAddr(); got != want {
+			t.Errorf("view %d answers at %q, want rank %d's %q", k, got, k, want)
+		}
+		if _, multi := views[k].(engine.PeerAddressed); multi {
+			t.Errorf("view %d answers at several addresses; it is one rank", k)
+		}
+	}
+	set, ok := views[1].(interface{ SetPeerAddr(string) error })
+	if !ok {
+		t.Fatal("a view takes no address from its host")
+	}
+	if err := set.SetPeerAddr("node-1:7000"); err != nil {
+		t.Fatal(err)
+	}
+	if a, b := views[0].(engine.Peered).PeerAddr(), views[1].(engine.Peered).PeerAddr(); a != "localhost:5750" || b != "node-1:7000" {
+		t.Errorf("after view 1's SetPeerAddr the views answer at %q and %q, want localhost:5750 and node-1:7000", a, b)
+	}
+	m := engine.PeerMessage{From: "x:1", To: "localhost:5750", Seq: 1, Bytes: 2, Payload: []byte("{}")}
+	if err := views[1].(engine.Peered).Deliver(m, 10); err == nil {
+		t.Error("view 1 took a message addressed to rank 0")
 	}
 }

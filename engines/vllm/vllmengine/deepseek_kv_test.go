@@ -15,22 +15,19 @@ import (
 )
 
 // DeepSeek V4's and V4.1's KV cache layers, mapped from the catalog's model graph, group as vLLM
-// v0.33.0 groups them: the groups core/kv's TestPackedGroupsAreVLLMs pins as vLLM's own
-// get_kv_cache_groups output for those layers, from its own spec classes, with the drafter's
-// groups tagged as get_global_kv_cache_groups tags them (vllm/v1/core/kv_cache_planning.py:
-// 1650-1656@4ba787ec): the groups holding a draft layer, under use_eagle_block_drop only.
+// groups them: the groups core/kv's TestPackedGroupsAreVLLMs pins as vLLM's own
+// get_kv_cache_groups output for those layers, from its own spec classes.
 // deepseek-v4-pro has two windows at 64, the compressed caches at 256 and the two compressor
-// states at 8 and 4, with MTP's layer in the second window group, which is tagged;
-// deepseek-v4.1-flash at block 64 with DSpark eight windows at 32 (bounded replay on, as the V2
-// runner DSpark needs leaves it), the compressed caches at 64 and the ring. DSpark drops no EAGLE
-// block (needs_eagle_block_drop, vllm/config/speculative.py:2122-2129@4ba787ec), so none of its
-// groups is tagged; v0.32.0 tagged the third window group, the one holding the last layer.
+// states at 8 and 4, with MTP's layer in the second window group; deepseek-v4.1-flash at block 64
+// with DSpark eight windows at 32 (bounded replay on, as the V2 runner DSpark needs leaves it),
+// the compressed caches at 64 and the ring. No group is the drafter's: vLLM 7fb48d1567 removed
+// EAGLE block dropping and KVCacheGroupSpec.is_eagle_group.
 func TestDeepSeekKVLayersGroupAsVLLMDoes(t *testing.T) {
 	v4 := []kv.Group{{Kind: kv.SlidingWindowMLA, Window: 128, BlockSize: 64}, {Kind: kv.SlidingWindowMLA, Window: 128, BlockSize: 64},
 		{Kind: kv.FullAttention, BlockSize: 256}, {Kind: kv.SlidingWindowMLA, Window: 128, BlockSize: 8},
 		{Kind: kv.SlidingWindowMLA, Window: 8, BlockSize: 4}}
 	v4mtp := append([]kv.Group(nil), v4...)
-	v4mtp[1].Eagle = true
+	// MTP flags no group as the drafter's at the pin (vLLM 7fb48d1567 removed is_eagle_group).
 	var v41 []kv.Group
 	for range 8 {
 		v41 = append(v41, kv.Group{Kind: kv.SlidingWindowMLA, Window: 128, BlockSize: 32, BoundedReplay: true})
@@ -51,15 +48,7 @@ func TestDeepSeekKVLayersGroupAsVLLMDoes(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			e, err := p.model.Engine()
-			if err != nil {
-				t.Fatal(err)
-			}
-			method := ""
-			if e.Speculative != nil && e.Speculative.NumSpecTokens > 0 {
-				method = e.Speculative.Method
-			}
-			got, err := vllm.KVGroups(vllmRuns(runs), false, vllm.TagsDraftGroups(method))
+			got, err := vllm.KVGroups(vllmRuns(runs), false)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -184,19 +173,22 @@ func deepseekV41FlashFixture(blockSize, numSpec int, replay bool) []kv.Layer {
 	return out
 }
 
-// DeepSeek V4 and V4.1 build on 0.32.0 through engine.New, with their packed KV cache groups,
+// DeepSeek V4 and V4.1 build at the pin through engine.New, with their packed KV cache groups,
 // their drafters and a pool sized over the groups as vLLM sizes it, and run requests to
 // completion: d000 (deepseek-v4-pro), d001 (with MTP) and d027 (deepseek-v4.1-flash with DSpark).
 //
 // The pool is the KV memory over vLLM's bytes per block, the widest group's pages on the
-// block-outermost layout DeepSeek V4 runs (get_kv_cache_config_from_groups,
-// vllm/v1/core/kv_cache_utils.py:1521-1553, 1622-1628@5df63a72). For deepseek-v4-pro that is over
+// block-outermost layout DeepSeek V4 runs (_get_kv_cache_bytes_per_block and get_kv_cache_configs,
+// vllm/v1/core/kv_cache_planning.py:436-454, 1455-1460@3b3ffc97). For deepseek-v4-pro that is over
 // core/kv's fixture of vLLM's own modules. For d027, on SM100, V4.1's MXFP8 window record (528 B)
 // and NVFP4 compressed record (288 B) run, at 512 B pages (vllm/models/deepseek_v41/attention.py:
-// 510-523@5df63a72), and the compressed and indexer caches take the engine's block, 128
-// (:1150-1151, :1213-1214): the widest group is the MLA group, three ratio-2 kv sources of an
+// 613-626@3b3ffc97), and the compressed and indexer caches take the engine's block, 128
+// (:1312-1313, :1377-1378): the widest group is the MLA group, three ratio-2 kv sources of an
 // indexer page (64 x 132 B, to 8704) and a compressed page (64 x 288 B, 18432) and the ratio-1 one
-// (128 x 132 B, 16896, and 128 x 288 B, 36864), 135168 B.
+// (128 x 132 B, 16896, and 128 x 288 B, 36864), 135168 B, rounded up to the lcm of the specs'
+// block-stride alignments: the window spec's lcm(528, 288) = 3168 (attention.py:666-670@3b3ffc97)
+// and, with indexer_sparse_logits on as it resolves on SM100, the indexer's 256
+// (attention.py:1395-1408@3b3ffc97), lcm 25344: 6 x 25344 = 152064 B.
 func TestDashboardDeepSeekDeploymentsBuildAndRun(t *testing.T) {
 	Register()
 	fixture := func(layers []kv.Layer) int64 {
@@ -212,11 +204,11 @@ func TestDashboardDeepSeekDeploymentsBuildAndRun(t *testing.T) {
 	}{
 		{"d000-032.yaml", fixture(deepseekV4ProFixture(256, false))},
 		{"d001-032.yaml", fixture(deepseekV4ProFixture(256, true))},
-		{"d027-032.yaml", 3*(8704+18432) + 16896 + 36864},
+		{"d027-032.yaml", roundUpTo(3*(8704+18432)+16896+36864, 25344)},
 	} {
 		t.Run(c.scenario, func(t *testing.T) {
 			t.Parallel()
-			spec := engine.Spec{Kind: "vllm", UpstreamVersion: "0.34.0+0fda86a35419", Roots: roots(t, c.scenario)}
+			spec := engine.Spec{Kind: "vllm", UpstreamVersion: "0.35.0+3b3ffc977c2a", Roots: roots(t, c.scenario)}
 			done, err := prepare(spec, nil)
 			if err != nil {
 				t.Fatal(err)
@@ -245,3 +237,6 @@ func TestDashboardDeepSeekDeploymentsBuildAndRun(t *testing.T) {
 		})
 	}
 }
+
+// roundUpTo is x rounded up to a multiple of m.
+func roundUpTo(x, m int64) int64 { return (x + m - 1) / m * m }

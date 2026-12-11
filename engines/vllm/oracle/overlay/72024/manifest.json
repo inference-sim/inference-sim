@@ -1,0 +1,96 @@
+{
+ "files": [
+  {
+   "path": "vllm/config/cache.py",
+   "sha256": "8be0855cc5a61a2a46e422490a8132c5e30fe0c30505dd30b2d6933333ac62ec",
+   "status": "modified"
+  },
+  {
+   "path": "vllm/config/vllm.py",
+   "sha256": "6ed80017c6a3a355dd07c04bae6664458a2a90e2bd641cbcd0b6e298340c9da1",
+   "status": "modified"
+  },
+  {
+   "path": "vllm/distributed/kv_transfer/kv_connector/v1/nixl/base_worker.py",
+   "sha256": "edf5f1d7c2875c631975f769f54e907e0dc5984c35d89a27b05ca9d6db5cf6fc",
+   "status": "modified"
+  },
+  {
+   "path": "vllm/engine/arg_utils.py",
+   "sha256": "946abc778f0f53ee44fd0a86aba1d54ae258e1efd466889e3b14f82598688dbe",
+   "status": "modified"
+  },
+  {
+   "path": "vllm/v1/core/kv_cache_coordinator.py",
+   "sha256": "70aa9f761fcb97640cb308cf64cb0edc347f0e8e3150c29a0b7d5bc2f4506b56",
+   "status": "modified"
+  },
+  {
+   "path": "vllm/v1/core/kv_cache_manager.py",
+   "sha256": "d3d768dfef05d7fc0a6a54b8395469b30e330fb4374e3c22e55a2daec90ee637",
+   "status": "modified"
+  },
+  {
+   "path": "vllm/v1/core/kv_cache_planning.py",
+   "sha256": "0b5dede86a3100c47c37327dc6b34763f2953f7bfa001c7b2916c048f2dc6a51",
+   "status": "modified"
+  },
+  {
+   "path": "vllm/v1/core/kv_cache_utils.py",
+   "sha256": "3d8e8ae8f550629324fd32c726979e925123a33c95f2d8f28a501e612c46b842",
+   "status": "modified"
+  },
+  {
+   "path": "vllm/v1/core/sched/dp_prefill_hold.py",
+   "sha256": "44c6e3d54fe51184c89af2ba2bbc0fec42b601dcd672f5c523410389a6038d33",
+   "status": "modified"
+  },
+  {
+   "path": "vllm/v1/core/sched/scheduler.py",
+   "sha256": "978c72cfea07cd0de084221fccdac751d538d22703e380e74bc6e00c41eba9cf",
+   "status": "modified"
+  },
+  {
+   "path": "vllm/v1/core/single_type_kv_cache_manager.py",
+   "sha256": "7f29ab6fb873aba532e915deb127da216e73fde74a4b6529e88d359d18fe787f",
+   "status": "modified"
+  },
+  {
+   "path": "vllm/v1/fault_tolerance/engine_core_sentinel.py",
+   "sha256": "1543574f4117ea37450baab004263f37cfd092569afa83e5d8dc7238498c663a",
+   "status": "modified"
+  },
+  {
+   "path": "vllm/v1/kv_cache_interface.py",
+   "sha256": "bc46e0510d46b3df98b58907fce304da59533f3918dc63a84e09ff2647bad79a",
+   "status": "modified"
+  },
+  {
+   "path": "vllm/v1/worker/extensible_kv_cache.py",
+   "sha256": "e4ae16f285ad8f530ef718d0d87a2744bd02f5e607d30be47f0188ee92eefb2e",
+   "status": "modified"
+  },
+  {
+   "path": "vllm/v1/worker/gpu/cudagraph_utils.py",
+   "sha256": "354dc57a4ca1e9821e19cecadf3712b9bce04aa270f4cab6f96064f4c4ab51b3",
+   "status": "modified"
+  },
+  {
+   "path": "vllm/v1/worker/gpu/model_runner.py",
+   "sha256": "9773fc2b98a0b52bfeb3a94e206949a3b76cb05e043767e63bbfaffe4f0acf58",
+   "status": "modified"
+  },
+  {
+   "path": "vllm/v1/worker/utils.py",
+   "sha256": "ad7593636d9d983d037fc39b8d61bba9b10ef2495713a15781eeb5e7c14ca856",
+   "status": "modified"
+  }
+ ],
+ "head": "6cec31a283237fa7de954aa80f7b370e25aa4c15",
+ "merge_base": "2e609948d8067cefeacab6217863c9a608d8719c",
+ "patch_sha256": "f4cd572ee262b3771f6ac89fb3a757cc325043bf4f98fd2cb379525d8a780678",
+ "pin": "3b3ffc977c2acdaebfd3b02ac61ad88584266408",
+ "pr": 72024,
+ "tree": "pin + git diff --full-index 2e609948d8067cefeacab6217863c9a608d8719c 6cec31a283237fa7de954aa80f7b370e25aa4c15 -- 'vllm/*.py', fetched by commit at run time (no vLLM file is committed); patch_sha256 is the sha256 of that diff (the patch), each file's sha256 is of the file in that tree",
+ "url": "https://github.com/vllm-project/vllm/pull/72024"
+}

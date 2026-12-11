@@ -9,7 +9,7 @@ import (
 
 // A drafter that is a checkpoint of its own -- Muse Spark's DSpark drafter, an EAGLE3 head --
 // is named by the deployment's speculative.draft_model, the engine's speculative_config.model
-// (vllm/config/speculative.py:396@5df63a72), and is described by that catalog model's own
+// (vllm/config/speculative.py:451@3b3ffc97), and is described by that catalog model's own
 // graph, which states itself as a speculator. withDrafter grafts it onto the target graph as
 // the target's speculator, so it is planned and priced exactly as a speculator the target
 // graph states: its passes per step, its weights and its KV.
@@ -18,7 +18,7 @@ import (
 // ids can collide, and its aliases are rewritten to match: a drafter node aliasing its own
 // head stays an alias of that node; one aliasing "head.lm_head" names the DRAFTER's head,
 // which is the drafter's own weight (Muse Spark's DSpark carries its own lm_head,
-// has_own_lm_head, vllm/models/muse_spark/common/dspark.py@0f6b2619), not the target's. A
+// has_own_lm_head, vllm/models/muse_spark/nvidia/dspark.py:455@3b3ffc97), not the target's. A
 // drafter that ships no head says shares_target_head, and its alias then stays an alias of the
 // target's head, resident once.
 
@@ -31,9 +31,12 @@ const draftKindPrefix = "draft."
 // A target that already states a speculator -- its own MTP layers, say -- has that speculator
 // REPLACED, not refused. vLLM builds the in-graph MTP draft only when speculative_config.model
 // is unset: with no model, an mtp method sets the model to the target's own checkpoint
-// (vllm/config/speculative.py:1147-1159@v0.32.0; a dspark method does the same, :1160-1166),
-// and with a model named that branch is skipped, so the draft model config is built from the
-// named checkpoint (:1289-1291) and the target's MTP layers are not loaded or run. The
+// (vllm/config/speculative.py:1547-1551@3b3ffc97, MTPSpeculatorConfig.default_model,
+// vllm/v1/worker/gpu/spec_decode/mtp/config.py:44-56@3b3ffc97; a dspark method does the same,
+// dspark/config.py:91-105@3b3ffc97, apart from MiniMax-M3's subfolder draft), and with a model named
+// that default is skipped, so the draft model config is built from the named checkpoint
+// (DraftModelSpeculatorConfig.configure, speculator_config.py:230-241@3b3ffc97) and the target's
+// MTP layers are not loaded or run. The
 // catalog says the same: a target's drafters list names its own "speculator" and each
 // separate drafter as alternatives (design D8). The replaced speculator's stacks, embedding
 // and head leave the graph, and a layer kind only that speculator used leaves with them, so
@@ -63,7 +66,7 @@ func withDrafter(target, draft *model.Graph) (*model.Graph, error) {
 	// The grafted graph keeps the TARGET's global dtype and scale, so a drafter node that
 	// states no weight dtype of its own is stamped with the DRAFTER checkpoint's global ones:
 	// the drafter loads its own checkpoint at its own quantization (get_draft_quant_config,
-	// vllm/model_executor/models/utils.py:985-1007@v0.32.0), whatever the target's is.
+	// vllm/model_executor/models/utils.py:1173-1195@3b3ffc97), whatever the target's is.
 	stamp := func(n *model.Node) {
 		if n.Op != model.OpGEMM && n.Op != model.OpGroupedGEMM || n.Aliases != "" ||
 			n.WeightDType != "" {

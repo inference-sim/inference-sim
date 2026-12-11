@@ -105,6 +105,7 @@ func uncovered(entries []ciEntry, pkgs []string) []string {
 // names never runs in CI, and nothing says so. sim/vendored's lock test was such a package for a
 // time. Every package with tests must be run by some entry.
 func TestEveryPackageWithTestsRunsInCI(t *testing.T) {
+	t.Parallel()
 	if testing.Short() {
 		t.Skip("lists the module's packages with go list")
 	}
@@ -132,6 +133,7 @@ func TestEveryPackageWithTestsRunsInCI(t *testing.T) {
 
 // The coverage check reads a pattern the way go test does: an exact package, or a /... tree.
 func TestCITestPatternCoverage(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		pattern, pkg string
 		want         bool

@@ -1,10 +1,12 @@
 # Original to blis-vllm.
-"""Write the offloading scenarios whose KV config marks a group as the drafter's (is_eagle_group).
+"""Write the offloading scenarios whose KV config marks a group as the drafter's.
 
-Each is an existing offloading scenario with an EAGLE-3 or an MTP drafter added (use_eagle_block_drop()
-is true for eagle, eagle3 and mtp alike, vllm/config/speculative.py:2122-2149@4ba787ec) and one KV cache group
-marked "eagle": true, as kv_cache_planning marks a group that holds a draft layer
-(vllm/v1/core/kv_cache_planning.py:1652-1655@4ba787ec). run_offloading.py tags the group so.
+Each is an existing offloading scenario with an EAGLE-3 or an MTP drafter added and one KV cache group
+marked "eagle": true, the group that holds the drafter's layer. run_offloading.py builds that group's
+layer as a draft model's (is_draft, as the model runner marks it, vllm/v1/worker/gpu/attn_utils.py:
+150-153@3b3ffc97). vLLM no longer drops EAGLE blocks or tags an EAGLE group (7fb48d1567 "[Refactor][KV
+Cache] Remove EAGLE block dropping and default to lookahead hashes (#66234)"), so the mark selects the
+layer's owner only.
 
     python3 -I oracle/gen_offloading_eagle.py
 """
@@ -41,7 +43,7 @@ for src, name, eagle, edits, drafter in CASES:
     c.update(edits)
     c["speculative"] = dict(drafter)
     k = drafter["num_speculative_tokens"]
-    # vLLM refuses a token budget no larger than the draft slots (vllm/config/vllm.py:2285-2290).
+    # vLLM refuses a token budget no larger than the draft slots (vllm/config/vllm.py:2558-2564@3b3ffc97).
     c["max_num_batched_tokens"] = max(c["max_num_batched_tokens"], 4 * (k + 1) * c["max_num_seqs"])
     groups = copy.deepcopy(c.get("kv_groups") or [{"kind": "full"}])
     groups[eagle]["eagle"] = True

@@ -36,8 +36,8 @@ ADDED_AFTER_SNAPSHOT = {
         "SGLang's 40 ms on every part but B200, split from vLLM's entry when SGLang's B200 value was measured",
     ("host_admission_per_request", ("b200",), (), "calibrated"):
         "SGLang's admission delay on B200, fitted on fit-role concurrency-1 units only",
-    ("host_admission_per_request", ("b200", "b300", "h100", "h200"), (), "calibrated"):
-        "vLLM's admission delay, fitted on fit-role concurrency-1 units only, scoped to the four parts with residuals; replaces the assumed 40 ms the snapshot holds",
+    ("host_admission_per_request", ("b200", "b300", "h100", "h200"), (), "transferred"):
+        "vLLM's admission delay, fitted on fit-role concurrency-1 units of host CodeID 1226cbf6d263 only, scoped to the four parts with residuals; replaces the assumed 40 ms the snapshot holds; at vLLM 3b3ffc977c2a a transfer to the changed host path (inference-sim#2890)",
     ("host_admission_per_request", ("a100-80", "a100-sxm", "l40s", "rtx6000pro-server"), (), "transferred"):
         "the same value on the x86 parts with no residual, transferred from the calibrated entry (VAL-10: a calibrated scope is the parts its fit covers)",
     ("host_admission_per_request", ("gb200-nvl72", "gb300"), (), "assumed"):
@@ -60,6 +60,8 @@ ADDED_AFTER_SNAPSHOT = {
         "DeepSeek-V4.1's zero fixed admission cost, re-keyed from the model name to its tokenizer (same value and evidence)",
     ("host_admission_per_token_rust_frontend", ("a100-80", "a100-sxm", "b200", "b300", "gb200-nvl72", "gb300", "h100", "h200", "l40s", "rtx6000pro-server"), ("tokenizer:c90dfa01249db1be4245780a052ede752e1361c612ac6d08e2bdada7d599476b",), "assumed"):
         "the Rust frontend's rate, re-keyed by the DeepSeek-V4.1 tokenizer (design 9); the value is unchanged",
+    ("host_admission_per_token", ("gb200-nvl72",), ("tokenizer:c93b11a3d64e1cd925d2264178fce1741f31bf44d20ee1f2259ea2bdd01f8282",), "measured"):
+        "Ergo's per-token render cost, measured by the serving engine's render timer on GB200 NVL72 (scripts/fit_ergo_admission.py); the generic assumed entry stays for other tokenizers and parts",
 }
 
 
@@ -80,11 +82,12 @@ REPLACED_AFTER_SNAPSHOT = {
 # entry; scripts/emit_host_overheads_scope.py writes the key from it).
 ALL_PARTS = ("a100-80", "a100-sxm", "b200", "b300", "gb200-nvl72", "gb300", "h100", "h200", "l40s", "rtx6000pro-server")
 ENGINE_SCOPED = {
-    ("host_admission_per_request", ("b200", "b300", "h100", "h200"), "calibrated"): ["vllm"],
+    ("host_admission_per_request", ("b200", "b300", "h100", "h200"), "transferred"): ["vllm"],
     ("host_admission_per_request", ("a100-80", "a100-sxm", "l40s", "rtx6000pro-server"), "transferred"): ["vllm"],
     ("host_admission_per_request", ("gb200-nvl72", "gb300"), "assumed"): ["vllm"],
     ("host_admission_per_request", tuple(p for p in ALL_PARTS if p != "b200"), "assumed"): ["sglang"],
     ("host_admission_per_request", ("b200",), "calibrated"): ["sglang"],
+    ("host_admission_per_token", ("gb200-nvl72",), "measured"): ["vllm"],
 }
 
 

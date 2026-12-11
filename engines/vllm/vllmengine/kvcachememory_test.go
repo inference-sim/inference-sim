@@ -37,12 +37,12 @@ func d010With(t *testing.T, engineLines string, replace ...string) engine.Spec {
 	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	return engine.Spec{Kind: "vllm", UpstreamVersion: "0.34.0+0fda86a35419", Roots: map[string]string{RootScenario: path}}
+	return engine.Spec{Kind: "vllm", UpstreamVersion: "0.35.0+3b3ffc977c2a", Roots: map[string]string{RootScenario: path}}
 }
 
 // A stated kv_cache_memory_bytes is the KV cache's bytes on each GPU, taken whole: the worker
 // reserves exactly that many and skips memory profiling, so gpu_memory_utilization does not decide
-// the pool (vllm/v1/worker/gpu_worker.py:656-681@4ba787ec; vllm/config/cache.py:374-382). The pool
+// the pool (vllm/v1/worker/gpu_worker.py:729-754@3b3ffc97; vllm/config/cache.py:383-395@3b3ffc97). The pool
 // is then the stated bytes over the bytes one block costs, the same block a utilization-sized pool
 // divides by. Before this the key was refused (blis-vllm#81).
 func TestAStatedKVCacheMemoryBytesSizesThePoolWhateverTheUtilization(t *testing.T) {

@@ -33,7 +33,7 @@ func (p trimPricer) VerifiedDrafts(b engine.Batch) []int {
 	return out
 }
 
-const adaptiveBlock = "use_v2_model_runner: true\nspeculative_config: {method: dspark, num_speculative_tokens: 3, enable_adaptive_verification: true}\n"
+const adaptiveBlock = "speculative_config: {method: dspark, num_speculative_tokens: 3, enable_adaptive_verification: true}\n"
 
 func buildPriced(t testing.TB, extra string, p Pricer) func() (engine.Engine, error) {
 	t.Helper()
@@ -70,8 +70,8 @@ func TestUntrimmedVerificationIsUnchanged(t *testing.T) {
 // Under adaptive verification no request is credited more accepted drafts than the verifier ran
 // for it: the rejection sampler sees only the compacted logits, each request's cu_num_logits span
 // holding the drafts the budget admitted (reallocate_drafts,
-// vllm/v1/worker/gpu/spec_decode/adaptive_verification.py:456-461; rejection_sampler_utils.py:
-// 366-374@4ba787ec). The simulator offers every scheduled draft as accepted, so each verifying
+// vllm/v1/worker/gpu/spec_decode/adaptive_verification.py:562-567@3b3ffc97; rejection_sampler_utils.py:
+// 388-396@3b3ffc97). The simulator offers every scheduled draft as accepted, so each verifying
 // request emits exactly one sampled token plus its verified width while output remains, and every
 // contract law holds.
 func TestAdaptiveVerificationCapsAcceptedAtTheVerifiedWidth(t *testing.T) {

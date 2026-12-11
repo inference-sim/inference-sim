@@ -1,27 +1,10 @@
-// Idiomatic entrypoint for Cobra CLI that deletes handling to the Cobra root command in cmd/root.go
-
+// Command blis is the BLIS simulator. Its whole main is blismain.Main, which a binary built in
+// another module (one that adds a plugin) calls too, so both run with the same compiled-in
+// defaults and stack record.
 package main
 
-import (
-	_ "embed"
-
-	"github.com/inference-sim/inference-sim/cmd"
-)
-
-// defaultsYAML is the repository's defaults.yaml, compiled in so a run outside a checkout
-// has the shipped defaults (cmd.SetBundledDefaults).
-//
-//go:embed defaults.yaml
-var defaultsYAML []byte
-
-// stackJSON is the repository's stack.json, compiled in: the upstream commits this build runs
-// (LIF-6), which `blis version` prints and every Result records (cmd.SetBundledStack).
-//
-//go:embed stack.json
-var stackJSON []byte
+import "github.com/inference-sim/inference-sim/cmd/blismain"
 
 func main() {
-	cmd.SetBundledDefaults(defaultsYAML)
-	cmd.SetBundledStack(stackJSON)
-	cmd.Execute()
+	blismain.Main()
 }

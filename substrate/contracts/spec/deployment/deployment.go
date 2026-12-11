@@ -153,9 +153,9 @@ type Pool struct {
 
 	// Offload is the pool's own KV tier hierarchy below HBM, and PDTransfer its own KV
 	// connector. Each engine is a server with its own --kv-transfer-config
-	// (EngineArgs.kv_transfer_config, vllm/engine/arg_utils.py:789, 1881 at v0.33.0), and
+	// (EngineArgs.kv_transfer_config, vllm/engine/arg_utils.py:787,1935@3b3ffc97), and
 	// --kv-offloading-size replaces that server's connector with the OffloadingConnector
-	// (vllm/config/vllm.py:1151-1185). A prefill pool can therefore run NIXL beside a CPU tier
+	// (vllm/config/vllm.py:1273-1307@3b3ffc97). A prefill pool can therefore run NIXL beside a CPU tier
 	// while the decode pool runs NIXL alone. A pool that states neither takes the deployment's
 	// (Deployment.PoolOffload, Deployment.PoolPDTransfer), so a deployment-wide block is the
 	// default every pool inherits. A pool states "no offload" with an offload block that has no

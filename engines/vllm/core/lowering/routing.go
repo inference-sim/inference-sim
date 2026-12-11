@@ -42,35 +42,63 @@ func routedExpertFormat(g *model.Graph) string {
 // modularMoEBackends are the stated moe_backend words whose experts classes are all modular for the
 // block-FP8, BF16 and NVFP4 weights routingMode resolves: Triton, DeepGEMM, vLLM's CUTLASS,
 // FlashInfer's CUTLASS, Marlin and Humming
-// (fused_moe/oracle/fp8.py backend_to_kernel_cls, :147-262@4ba787ec). "triton" is not in the set
-// for MXFP4, where it selects the monolithic OpenAI Triton experts (oracle/mxfp4.py:247-253).
+// (fused_moe/oracle/fp8.py backend_to_kernel_cls, :154-282@3b3ffc97). "triton" is not in the set
+// for MXFP4, where it selects the monolithic OpenAI Triton experts (oracle/mxfp4.py).
 var modularMoEBackends = map[string]bool{
 	"triton": true, "deep_gemm": true, "cutlass": true, "flashinfer_cutlass": true,
 	"marlin": true, "humming": true,
 }
 
+// moeDispatch is the MoE layers' parallel configuration as the experts classes read it
+// (FusedMoEParallelConfig, vllm/model_executor/layers/fused_moe/config.py:1072-1330@3b3ffc97).
+type moeDispatch struct {
+	// dp is the data-parallel size; all2all is use_all2all_kernels (fused_moe/config.py:1093-1096@3b3ffc97): expert
+	// parallelism with dp, pcp or a sequence-parallel MoE input; sp is the sequence-parallel MoE
+	// input; eplb is enable_eplb.
+	dp          int
+	all2all, sp bool
+	eplb        bool
+	// agrs is use_ag_rs_all2all_kernels, the resolved backend allgather_reducescatter; agrsKnown
+	// is false only where the backend is vLLM's "auto" and the release's rules do not resolve it
+	// (autoResolved): on a Blackwell part "auto" can choose flashinfer_nvlink_one_sided
+	// (vllm/config/parallel.py:105-168@3b3ffc97).
+	agrs, agrsKnown bool
+}
+
 // routingMode says where the routed MoE layers' expert selection runs, as the experts class vLLM
-// v0.33.0 resolves decides it: MoERunner._apply_quant_method passes router_logits into a monolithic
+// 3b3ffc97 resolves decides it: MoERunner._apply_quant_method passes router_logits into a monolithic
 // experts kernel and runs router.select_experts as its own launch for a modular one
-// (fused_moe/runner/moe_runner.py:620-643@4ba787ec). The reason is the note to record when the
+// (fused_moe/runner/moe_runner.py:647-692@3b3ffc97). The reason is the note to record when the
 // answer rests on an assumption or is not resolved; it is "" when the resolution is certain.
 //
 //   - Hopper (SM90): the TRT-LLM and mxint4 experts require a Blackwell-family part
-//     (trtllm_fp8_moe.py:165-172, trtllm_bf16_moe.py:95-102, trtllm_nvfp4_moe.py:204-211,
-//     trtllm_mxint4_moe.py:45-55), so block-FP8 (Triton at expert-parallel width 1, FlashInfer's
-//     CUTLASS above it, oracle/fp8.py:101-130), BF16 and NVFP4 experts, and an INT4 checkpoint's
-//     Marlin experts, are all modular: separate.
+//     (_supports_current_device, trtllm_fp8_moe.py:200-208@3b3ffc97, trtllm_bf16_moe.py:116-124@3b3ffc97,
+//     trtllm_nvfp4_moe.py:226-234@3b3ffc97, trtllm_mxint4_moe.py:44-55@3b3ffc97), so block-FP8 (Triton at
+//     expert-parallel width 1, FlashInfer's CUTLASS above it, oracle/fp8.py:128-138@3b3ffc97), BF16
+//     and NVFP4 experts, and an INT4 checkpoint's Marlin experts, are all modular: separate.
 //   - Blackwell (SM100) with block-FP8, BF16 or NVFP4 experts and the engine's own choice or
 //     flashinfer_trtllm: the TRT-LLM class is first in each oracle's order, and its monolithic
-//     variant is preferred over the modular one when it supports the model's routing method
-//     (backend_to_kernel_cls returns [Monolithic, Modular]; modular_kernel.py:600-612). The
-//     monolithic kernels support DeepSeekV3, Renormalize, Sigmoid and MiniMax2 routing
-//     (trtllm_fp8_moe.py:408-420, trtllm_bf16_moe.py:263-271, trtllm_nvfp4_moe.py:500-508), the
-//     routing every catalog MoE family uses; that is stated as an assumption: fused.
+//     variant is taken over the modular one when it supports the model's routing method and the
+//     parallel configuration (backend_to_kernel_cls returns [Monolithic, Modular];
+//     is_supported_config, modular_kernel.py:679-725@3b3ffc97). The monolithic kernels support
+//     DeepSeekV3, Renormalize, Sigmoid and MiniMax2 routing (_supports_routing_method,
+//     trtllm_fp8_moe.py:443-476@3b3ffc97, trtllm_bf16_moe.py:290-300@3b3ffc97, trtllm_nvfp4_moe.py:527-540@3b3ffc97),
+//     the routing every catalog MoE family uses; that is stated as an assumption. They run only
+//     without EPLB and, for block-FP8 and BF16, without all-to-all kernels or with the all-gather
+//     and reduce-scatter ones, block-FP8 also without a sequence-parallel input; NVFP4 only
+//     without all-to-all kernels (_supports_parallel_config, trtllm_fp8_moe.py:225-232@3b3ffc97,
+//     trtllm_bf16_moe.py:280-287@3b3ffc97, trtllm_nvfp4_moe.py:519-524@3b3ffc97). Elsewhere the modular
+//     TRT-LLM class runs: separate. Above one data-parallel rank the block-FP8 monolithic kernel
+//     is handed vLLM's own top-k, so the selection is a launch of its own again (vLLM a14b387d73:
+//     moe_runner.py:648-668@3b3ffc97; the naive DP/EP prepare/finalize, which that kernel runs
+//     under here, takes precomputed routing, naive_dp_ep.py:350-351@3b3ffc97, trtllm_fp8_moe.py:479-480@3b3ffc97; the
+//     padding mask is on by default, VLLM_MOE_SKIP_PADDING, envs.py:1775@3b3ffc97, and the GPU
+//     runner always states it, gpu/model_runner.py:1501@3b3ffc97): separate. Otherwise fused.
 //   - A stated modular backend: separate.
 //   - Anything else (MXFP4, MXFP8, INT4 on Blackwell, a part of another family, a stated backend
-//     outside both sets): not stated, with the reason.
-func routingMode(g *model.Graph, c *lowerContext, stated string) (plan.MoERouting, string) {
+//     outside both sets, or a Blackwell answer that turns on an "auto" all-to-all backend): not
+//     stated, with the reason.
+func routingMode(g *model.Graph, c *lowerContext, stated string, d moeDispatch) (plan.MoERouting, string) {
 	format := routedExpertFormat(g)
 	if format == "" {
 		return plan.RoutingNotStated, ""
@@ -88,7 +116,31 @@ func routingMode(g *model.Graph, c *lowerContext, stated string) (plan.MoERoutin
 	case c.family == 10 && resolvable && modularMoEBackends[backend]:
 		return plan.RoutingSeparate, ""
 	case c.family == 10 && resolvable && engineChoice:
-		return plan.RoutingFused, "the TRT-LLM monolithic experts are first in the oracle's order and take " +
+		mode := func(agrs bool) plan.MoERouting {
+			mono := !d.eplb
+			switch format {
+			case "fp8_block":
+				mono = mono && (!d.all2all || agrs) && !d.sp
+			case "bf16":
+				mono = mono && (!d.all2all || agrs)
+			case "nvfp4":
+				mono = mono && !d.all2all
+			}
+			if !mono || format == "fp8_block" && d.dp > 1 {
+				return plan.RoutingSeparate
+			}
+			return plan.RoutingFused
+		}
+		r := mode(d.agrs)
+		if !d.agrsKnown && d.all2all && r != mode(!d.agrs) {
+			return plan.RoutingNotStated, "whether the TRT-LLM monolithic experts run turns on the all-to-all " +
+				"backend vLLM's \"auto\" chooses on this part (flashinfer_nvlink_one_sided or " +
+				"allgather_reducescatter), which this release's rules do not resolve, so no selection launch is counted"
+		}
+		if r == plan.RoutingSeparate {
+			return r, ""
+		}
+		return r, "the TRT-LLM monolithic experts are first in the oracle's order and take " +
 			"router logits; the model's routing method is taken to be one they support " +
 			"(DeepSeekV3, Renormalize, Sigmoid or MiniMax2), as every catalog MoE family's is"
 	}

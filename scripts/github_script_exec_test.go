@@ -115,8 +115,10 @@ var denied = map[string]any{"repos.getCollaboratorPermissionLevel": map[string]a
 // Every workflow that lets a comment start work admits only a commenter with admin, write or
 // maintain permission, and denies a reader and a non-collaborator.
 func TestCommentGates_AdmitOnlyWriters(t *testing.T) {
+	t.Parallel()
 	for _, step := range []string{"archon.yml:check-permissions/Check invoker", "deliver-implement.yml:check-permissions/Check invoker", "pr-review.yml:gate/Precise"} {
 		t.Run(step, func(t *testing.T) {
+			t.Parallel()
 			run := scriptRunner(t, step)
 			ctx := map[string]any{"payload": map[string]any{"comment": map[string]any{"body": "/pr-review please"}}}
 			for _, p := range []string{"admin", "write", "maintain"} {
@@ -230,6 +232,7 @@ func TestCommentGates_ReportAProbeFailureAsAFailureNotADenial(t *testing.T) {
 
 // The delivery loop records who approved: the actor, only when allowed.
 func TestDeliverImplementPermission_NamesTheApproverOnlyWhenAllowed(t *testing.T) {
+	t.Parallel()
 	run := scriptRunner(t, "deliver-implement.yml:check-permissions/Check invoker")
 	ctx := map[string]any{"actor": "maintainer-1"}
 	if r := run(map[string]any{"responses": perm("write"), "context": ctx}); r.Out["approver"] != "maintainer-1" {
@@ -243,6 +246,7 @@ func TestDeliverImplementPermission_NamesTheApproverOnlyWhenAllowed(t *testing.T
 // /pr-review is matched as a whole token: lookalike commands and a missing command do not start a
 // review, whatever the commenter's permission.
 func TestPRReviewGate_MatchesTheCommandAsAWholeToken(t *testing.T) {
+	t.Parallel()
 	run := scriptRunner(t, "pr-review.yml:gate/Precise")
 	for body, want := range map[string]string{
 		"/pr-review":                    "true",
@@ -268,6 +272,7 @@ func TestPRReviewGate_MatchesTheCommandAsAWholeToken(t *testing.T) {
 }
 
 func TestArchonRef_AcceptsOnlyAPlainRef(t *testing.T) {
+	t.Parallel()
 	run := scriptRunner(t, "archon.yml:archon-review/Parse archon ref")
 	cases := []struct {
 		body, ref string
@@ -295,6 +300,7 @@ func TestArchonRef_AcceptsOnlyAPlainRef(t *testing.T) {
 }
 
 func TestResolvePRRefs_OutputsTheBaseAndHeadOfTheCommentedPR(t *testing.T) {
+	t.Parallel()
 	pr := map[string]any{"pulls.get": map[string]any{"data": map[string]any{
 		"base": map[string]any{"sha": "b" + strings.Repeat("0", 39)}, "head": map[string]any{"sha": "h" + strings.Repeat("1", 39)}, "body": nil}}}
 	for _, step := range []string{"archon.yml:archon-review/Resolve PR refs", "pr-review.yml:gate/Resolve PR refs"} {
@@ -314,6 +320,7 @@ func TestResolvePRRefs_OutputsTheBaseAndHeadOfTheCommentedPR(t *testing.T) {
 }
 
 func TestLocateThePR_TakesTheNewestOpenPR(t *testing.T) {
+	t.Parallel()
 	run := scriptRunner(t, "deliver-implement.yml:deliver/Locate the PR")
 	env := map[string]any{"BRANCH": "m3/deliver-9"}
 	list := func(nums ...int) map[string]any {
@@ -338,6 +345,7 @@ func TestLocateThePR_TakesTheNewestOpenPR(t *testing.T) {
 // A failed implement phase tells the issue what is observable about the branch, and never claims
 // a state it did not observe.
 func TestReportFailedImplement_StatesOnlyWhatWasObserved(t *testing.T) {
+	t.Parallel()
 	run := scriptRunner(t, "deliver-implement.yml:deliver/Report a failed implement")
 	env := map[string]any{"BRANCH": "m3/deliver-9", "ISSUE_NUMBER": "9"}
 	say := func(pr, changed string) string {
@@ -362,6 +370,7 @@ func TestReportFailedImplement_StatesOnlyWhatWasObserved(t *testing.T) {
 // The commit status published for a Claude run maps the job's result, and an unknown result is
 // an error status with a warning, not a stale pending or a success.
 func TestReportCommitStatus_MapsTheJobResult(t *testing.T) {
+	t.Parallel()
 	run := scriptRunner(t, "claude.yml:report-status")
 	for result, want := range map[string]string{"success": "success", "failure": "failure", "cancelled": "error", "skipped": "error", "": "error"} {
 		r := run(map[string]any{"env": map[string]any{"CLAUDE_RESULT": result, "REVIEWED_SHA": strings.Repeat("a", 40), "REVIEWED_TREE": strings.Repeat("c", 40)}})

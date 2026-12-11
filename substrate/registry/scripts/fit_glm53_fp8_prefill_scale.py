@@ -8,7 +8,7 @@ against GLM-5.3's 1152 B BF16 latent, so without this entry an fp8 cache pays 65
 the BF16 cost, as if time scaled with the bytes. vLLM does not run it that way: with fewer than 32
 heads a rank (GLM-5.3 at TP8 runs 8), FlashMLA sparse runs an fp8_ds_mla prefill through its FP8
 DECODE kernel in one mixed batch, its heads padded (MIN_HEADS_FOR_BF16_PREFILL, fp8_use_mixed_batch,
-vllm/v1/attention/backends/mla/flashmla_sparse.py:66-75 and :443-447 at v0.32.0). The kernel prices
+vllm/v1/attention/backends/mla/flashmla_sparse.py:67-76 and :100-104 at 3b3ffc97). The kernel prices
 W at the cell as the BF16 record's W times this scale (kernel/prefill_forms.go packedFP8Prefill).
 
 DATA. aisim's h200 dsa_context_module_perf.parquet for vLLM 0.30.0 measures zai-org/GLM-5.2
@@ -149,7 +149,7 @@ def entry(f: dict) -> list[str]:
         f"packedFP8Prefill); without it an fp8 cache was charged 656/1152 = 0.569 of the BF16 cost, an assumption "
         f"this measurement refutes. WHY DEARER: with fewer than 32 heads a rank vLLM runs an fp8_ds_mla prefill "
         f"through FlashMLA's FP8 decode kernel in one mixed batch, heads padded (vllm/v1/attention/backends/mla/"
-        f"flashmla_sparse.py:66-75, :443-447 at v0.32.0). THE FIT: latency = a + b x K by ordinary least squares, K "
+        f"flashmla_sparse.py:67-76, :100-104 at 3b3ffc97). THE FIT: latency = a + b x K by ordinary least squares, K "
         f"= batch x sum over query positions p of 64 x ceil(min(p, 2048) / 64): fp8 a {a8:.1f} us, b {b8 * 1e6:.2f} ps "
         f"a slot ({f['err']['fp8']:.3f}x); BF16 a {a16:.1f} us, b {b16 * 1e6:.2f} ps a slot ({f['err']['bfloat16']:.3f}x). "
         f"The fp8 path's intercept is {a8 - a16:.0f} us above the BF16 one's; this entry does not carry it, and the "
@@ -172,7 +172,7 @@ def entry(f: dict) -> list[str]:
             f"      ci95: [{f['ci'][0]}, {f['ci'][1]}]", "      fit_range:",
             *[f"        - {{dim: {d}, low: {lo}, high: {hi}}}" for d, (lo, hi) in rg.items()],
             "      sources:", f'        - {{kind: model, cite: "{cite}", role: primary}}',
-            ('        - {kind: model, cite: "vLLM v0.32.0 v1/attention/backends/mla/flashmla_sparse.py '
+            ('        - {kind: model, cite: "vLLM 3b3ffc97 v1/attention/backends/mla/flashmla_sparse.py '
              'FlashMLASparseImpl fp8_use_mixed_batch", role: supporting}'),
             "      rationale: >", "        " + rationale]
 

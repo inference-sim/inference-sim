@@ -179,14 +179,13 @@ be read* matches *trusted to trigger* exactly. Bots are trusted by an explicit a
   re-checked against the code. Such a report may only add findings: one with no findings, or one
   edited after posting, is refused.
   `gh_issue owner/repo#N` filters that issue's comments by that repository's write access.
-- `auto-review.yml` (the `/auto-review` loop): its triage job runs `scripts/deliver-trusted-comments.sh
-  --json --pr` and `scripts/deliver-author-gate.sh` from the default-branch checkout and writes the
-  agent's inputs to files; a request counts only from a write-access commenter, and an issue body
-  reaches the agent only when its author has write access. The agent runs as `pr-review.yml`'s
-  reviewer does: on the `blis-ci-pr-review` pool, with the litellm-proxy's caller token and no
-  LiteLLM key, read-only tokens, Read/Grep/Glob and a Write confined to its result file, and no
-  shell, so it reads the PR and runs none of it. A separate job posts its result and decides
-  approval (`scripts/auto_review/`, pinned by `scripts/auto_review_test.go`).
+- The `/auto-review` loop (`scripts/auto_review/`, run by an external reviewing agent): its triage
+  runs `scripts/deliver-trusted-comments.sh --json --pr` and `scripts/deliver-author-gate.sh` and
+  writes the agent's inputs to files; a request counts only from a write-access commenter, and an
+  issue body reaches the agent only when its author has write access. `post.py` posts the result and
+  decides approval (pinned by `scripts/auto_review_test.go`). That the reviewing agent reads the PR
+  and runs none of it is the external agent's to enforce; no test in this repository checks it
+  (`.claude/skills/auto-review/LOOP.md`).
 
 All comment sources are read via REST (`issues/{n}/comments`, `pulls/{n}/reviews`,
 `pulls/{n}/comments`, all `--paginate`d): REST reports the **canonical** App login
