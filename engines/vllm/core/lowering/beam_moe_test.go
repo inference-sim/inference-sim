@@ -121,7 +121,7 @@ func TestBeamMoERoutingIsTheOracles(t *testing.T) {
 // Beam's FP8 checkpoint stores its experts with one scale per output channel and quantizes their
 // activations per token (compressed-tensors, the catalog's config.json), so its routed experts are
 // fp8Channel, not block FP8; the per-channel FP8-dynamic checkpoints of other families keep the block
-// label, since their graphs state no granularity (ISSUE-TBD-2). Off SM100, where the oracle did not
+// label, since their graphs state no granularity (inference-sim/inference-sim#2988). Off SM100, where the oracle did not
 // run, per-channel experts on the engine's choice are modular (vLLM's CUTLASS), so selection is a
 // launch of its own, and the Hopper block-FP8 experts kernel is not stated for them.
 func TestPerChannelFP8ExpertsAreNotBlockFP8(t *testing.T) {

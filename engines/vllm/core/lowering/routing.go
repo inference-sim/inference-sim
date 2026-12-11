@@ -25,7 +25,7 @@ const fp8Channel = "fp8_channel"
 // derive_graph.py:9949-9981). Any other FP8 with no 32-element global scale keeps the "fp8_block"
 // label: a graph states no per-tensor or per-channel granularity (model.WeightScale), so the
 // per-channel compressed-tensors checkpoints of other families (gemma-4-*-fp8-dynamic,
-// llama-4-scout-*-fp8-dynamic) are labelled block (ISSUE-TBD-2).
+// llama-4-scout-*-fp8-dynamic) are labelled block (inference-sim/inference-sim#2988).
 func routedExpertFormat(g *model.Graph) string {
 	found := ""
 	for _, lk := range stackKinds(g.LayerKinds, g.Stack) {
