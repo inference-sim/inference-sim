@@ -47,23 +47,7 @@ func (e *NodeReadyEvent) Execute(cs *ClusterSimulator) {
 	}
 
 	// Retry pending instances that may now fit on the newly-ready node.
-	placed := cs.placement.RetryPendingInstances()
-	for idx := range placed {
-		p := &placed[idx]
-		// Deferred construction: set pool's GPU type (authoritative per SC-003).
-		p.simCfg.GPU = p.gpuType
-
-		// Record the instance's node span (mirrors the startup path).
-		cs.recordNodeSpan(p.gpuIDs)
-
-		// #1529: cost = distinct-nodes-spanned × the cost_per_hour of the pool the GPUs sit in (mirrors startup path).
-		instCost := cs.placement.PlacedInstanceCostPerHour(p.gpuIDs)
-		model := p.model
-		if model == "" {
-			model = cs.config.Model
-		}
-		cs.addLiveInstance(p.id, model, p.simCfg, p.nodeID, p.gpuIDs, p.tpDegree, instCost)
-	}
+	cs.placePending()
 }
 
 // NodeDrainedEvent fires when a draining node has no more allocated instances.
@@ -291,6 +275,8 @@ func (cs *ClusterSimulator) releaseInstanceGPUs(inst *InstanceSimulator) {
 		// Log at debug level so placement bugs surface during investigation.
 		logrus.Debugf("[cluster] releaseInstanceGPUs %s: %v", inst.ID(), err)
 	}
+	// A P/D pod frees its pool's rank too, and the pods waiting for room are placed (#2826 H3b).
+	cs.releasePDRank(inst)
 }
 
 // weightLoadDelay is the time, in ticks, to read inst's resident weights from the configured
