@@ -297,14 +297,11 @@ func TestAnEditOfThePullRequestTextStartsNoCIRun(t *testing.T) {
 	})
 }
 
-// A draft defers its heavy CI: ci.yml's changes job emits no groups and its required job fails, so
-// the `required` check is RED and the pull request cannot be merged on a draft's stale green — a
-// check is an immutable record keyed to the head SHA, and marking a draft ready creates no new
-// commit, so a lingering green would stay the newest for the whole ready-run queue wait (#2261).
-// ci.yml runs on ready_for_review, which is what first runs the full suite on the head once the
-// draft is made ready. ci-retarget.yml must NOT also run on ready_for_review, or the head would get
-// two runs; it still dispatches ci.yml for a retarget (an edited event that changed the base) on a
-// same-repository head.
+// A draft defers its heavy CI and leaves `required` RED so it cannot be merged (full rationale in
+// ci.yml's concurrency comment). These assert the triggers that make that work: ci.yml runs on
+// ready_for_review (so marking a draft ready first runs the full suite on its head), and
+// ci-retarget.yml does NOT (or the head would get two runs); ci-retarget still dispatches ci.yml
+// for a retarget (an edited event that changed the base) on a same-repository head.
 
 func onTypes(t *testing.T, text, event string) []any {
 	t.Helper()

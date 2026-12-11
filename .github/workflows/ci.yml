@@ -6,10 +6,8 @@ on:
   pull_request:
     branches: [main, 'feature/**', llm-d-r]
     # No edited: an edit starts no run here (a retarget runs through ci-retarget.yml). We DO run on
-    # ready_for_review: a DRAFT defers the heavy jobs (see the `changes` and `required` jobs below),
-    # so marking a PR ready is what first runs the full suite on its head. A draft leaves the
-    # `required` check RED, so a draft can never be merged on a stale green (#2261); ready_for_review
-    # triggers this workflow, which turns `required` green only once the suite has actually run.
+    # ready_for_review so marking a draft ready first runs the full suite on its head — the
+    # draft-deferral rationale is in the concurrency comment below.
     types: [opened, synchronize, reopened, ready_for_review]
   # On-demand, so the L1 delivery loop (#1654) can run the REAL required checks against a
   # delivery branch. A bot-opened PR has its pull_request runs held for human approval, so the
@@ -155,9 +153,8 @@ jobs:
               : > changed.txt
               scripts/ci-changes.sh --all < /dev/null > groups.txt
             elif [ "${DRAFT:-}" = "true" ]; then
-              # A draft defers the heavy jobs until it is marked ready: every group off, so the
-              # matrix checks succeed with their steps skipped and `required` fails (see that job).
-              # The ci:full branch above overrides this, running the full matrix on a draft too.
+              # A draft defers the heavy jobs (every group off); `required` then fails so it is red.
+              # Full rationale in the concurrency comment above; ci:full above overrides this.
               echo "draft pull request: deferring the heavy jobs until ready for review (--none)" >&2
               : > changed.txt
               scripts/ci-changes.sh --none < /dev/null > groups.txt
@@ -1776,13 +1773,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      # A draft defers the heavy jobs (the `changes` job emits no groups), so every matrix check
-      # succeeds with its steps skipped and `required` would otherwise go green on a head that ran
-      # nothing. Fail here so `required` is RED on a draft: a check is an immutable record keyed to
-      # the head SHA and marking a PR ready creates no new commit, so a lingering draft green would
-      # keep the PR mergeable through the whole ready-run queue wait (#2261). Marking the draft ready
-      # fires ready_for_review, which re-runs this workflow in full and turns `required` green only
-      # once the suite has run. The ci:full label overrides the deferral, so this does not fire then.
+      # Fail on a draft so `required` is RED and the PR cannot be merged on a head that ran no heavy
+      # jobs (full rationale in the concurrency comment; ci:full overrides, so this does not fire).
       - name: A draft defers the full suite
         if: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft == true && !contains(github.event.pull_request.labels.*.name, 'ci:full') }}
         run: |
