@@ -137,6 +137,9 @@ func applyFromResult(command string, cmd *cobra.Command) func() {
 	}
 	setFlag(cmd, "scenarios", tmp)
 	setFlag(cmd, "scenario", bundle)
+	// A deployment with a control_loops block states the bundle itself (scenarioStatements, a
+	// block holding only its plugins list included); only a run without one took it from
+	// --policy-config.
 	if doc.Input.Policy != nil && len(doc.Input.Deployment.ControlLoops) == 0 {
 		d, err := yaml.Marshal(doc.Input.Policy)
 		if err != nil {
