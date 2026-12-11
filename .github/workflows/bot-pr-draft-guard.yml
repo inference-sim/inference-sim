@@ -5,29 +5,29 @@ name: bot-pr-draft-guard
 # human may take such a PR out of draft, so machine-opened work always gets a deliberate human
 # "this is ready" before it can be reviewed or merged.
 #
-# The guard reacts to a bot-generated PR that is opened ready, or converted from draft to ready,
-# and converts it straight back to draft UNLESS the actor is a human — github.event.sender.type is
-# 'User' for a person and 'Bot' / 'Organization' for a GitHub App or bot account. A maintainer
-# clicking "Ready for review" is a User and sticks; anything else is reverted, with a comment
-# saying why.
+# The guard reacts to a bot-generated PR that is opened ready, labelled while ready, or converted
+# from draft to ready, and converts it straight back to draft UNLESS the actor is a human —
+# github.event.sender.type is 'User' for a person and 'Bot' / 'Organization' for a GitHub App or bot
+# account. A maintainer clicking "Ready for review" is a User and sticks; anything else is reverted,
+# with a comment saying why. (An action taken with the default GITHUB_TOKEN starts no workflow run,
+# so our own `gh pr ready --undo` below cannot recurse; a bot acting via an App or PAT does start
+# one, which is the case this guard catches.)
 #
-# Trigger nuance (GitHub's own loop-prevention): an action taken with the default GITHUB_TOKEN
-# starts no further workflow run, so a bot that undrafts via GITHUB_TOKEN would not be seen here.
-# An action taken with a GitHub App installation token (how agent actions run) DOES start a run,
-# which is the case this guard catches. Our own `gh pr ready --undo` below runs with GITHUB_TOKEN,
-# so reverting to draft starts no run and the guard cannot recurse on itself.
+# `labeled` is included because `gh pr create --label bot-generated` adds the label in a second API
+# call (neither REST nor GraphQL create accepts labels), so the `opened` payload carries no label
+# and its `contains(...)` check would be false. The `labeled` branch is gated to the `bot-generated`
+# label in the job `if`, so a bot adding some other label to a human-readied PR does not revert it.
 #
-# We do not trigger on `labeled`: the rule is "a PR *created* with the label stays draft", so the
-# creator is expected to open it as a draft and apply the label at creation. Applying the label to
-# an already-ready PR later is a human-labelling action and is left alone.
-#
-# Scope: same-repository PRs. A fork's pull_request run gets a read-only token, so `gh pr ready
-# --undo` could not act there; bot-generated PRs are opened on this repository's own branches, so
-# that case does not arise.
+# pull_request_target (not pull_request): a bot's own `pull_request` runs can be held in an
+# approval-required state, so a `pull_request` guard would not fire until a human had already
+# stepped in — defeating its purpose. pull_request_target runs in the base context with a write
+# token (including on a fork), so the guard acts immediately and the earlier fork caveat goes away.
+# It is safe here because the job checks out NO PR code and runs only `gh` against event metadata;
+# nothing from the pull request is fetched or executed (as shared-pr-checks.yml does the same).
 
 on:
-  pull_request:
-    types: [opened, ready_for_review]
+  pull_request_target:
+    types: [opened, labeled, ready_for_review]
 
 permissions:
   pull-requests: write
@@ -40,10 +40,12 @@ concurrency:
 jobs:
   keep-draft:
     # Only when a bot-generated PR is in the ready (non-draft) state and a non-human put it there.
+    # On a `labeled` event, only when the label just added is `bot-generated` itself.
     if: >-
       contains(github.event.pull_request.labels.*.name, 'bot-generated')
       && github.event.pull_request.draft == false
       && github.event.sender.type != 'User'
+      && (github.event.action != 'labeled' || github.event.label.name == 'bot-generated')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
