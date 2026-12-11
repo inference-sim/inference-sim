@@ -86,6 +86,9 @@ type InstanceLifecycleBundleConfig struct {
 	// whole loading time.
 	WeightSource string `yaml:"weight_source"`
 	// DrainPolicy is how a scale-down drains an instance (#910): IMMEDIATE, WAIT or REDIRECT. Empty is WAIT.
+	// In a P/D deployment WAIT and REDIRECT also wait for every KV handoff to or from the pod, and
+	// REDIRECT re-routes nothing on a prefill pod (every request there is a prefill leg) and, on a
+	// decode pod, only the requests the router sent there whole (#2826 H3a).
 	DrainPolicy string `yaml:"drain_policy"`
 }
 
