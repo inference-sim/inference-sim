@@ -66,6 +66,7 @@ CollectiveRun.Section # kernel: TestACollectiveThePlanSaysDoesNotRunIsNotPriced
 DecodeContextPlan.Combine # kernel: TestEachResolvedPlanSettingMovesAPrice
 DecodeContextPlan.Interleave # kernel: TestEachResolvedPlanSettingMovesAPrice
 DraftPolicy.OwnWorkspace # kernel: TestEachResolvedPlanSettingMovesAPrice
+DraftPolicy.BlockQueries # kernel: TestAFillInBlockRunsItsBonusQueryThroughTheLayersAndNotTheHead
 DraftPolicy.RetainedTokens # kernel: TestEachResolvedPlanSettingMovesAPrice
 DraftPolicy.TargetEmbedOnLastStage # kernel: TestTheLastStageHoldsTheTargetEmbedWhereThePlanSays
 DraftPolicy.Chain # kernel: TestEachResolvedPlanSettingMovesAPrice
@@ -135,4 +136,5 @@ SamplingPlan.LogitsElementBytes # kernel: TestTheLogitsWidthThePlanStatesPricesT
 SamplingPlan.RowSharded # kernel: TestRowShardedSamplingExchangesATPthOfTheLogits
 SamplingPlan.ProcessorLaunches # kernel: TestTheLogitsProcessorsThePlanStatesArePricedInASamplingStep
 SamplingPlan.ProcessorBytesPerElement # kernel: TestTheLogitsProcessorsThePlanStatesArePricedInASamplingStep
+SamplingPlan.AwaitsHost # kernel: TestASamplerThatAwaitsTheHostOverlapsTheHostWithTheForwardPassAlone
 CacheFormat.BlockStrideAlignment # kernel: TestTheBlockStrideAlignmentTheEngineStatesMovesThePrice

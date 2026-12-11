@@ -48,3 +48,26 @@ func TestAcceptanceOverridesReachTheKernel(t *testing.T) {
 		t.Fatalf("no flags and no workload terms gave %+v", none)
 	}
 }
+
+// The first pool opens before the workload is read, so the overrides handed to it are the command
+// line's alone: a workload term left from an earlier run does not reach it, and the CLI's category
+// and thinking mode do (setCommandLineAcceptanceOverrides).
+func TestCommandLineAcceptanceOverridesIgnoreTheWorkload(t *testing.T) {
+	defer func(th, c string, w *acceptance.Workload) {
+		speculativeThinking, speculativeCategory, workloadAcceptance = th, c, w
+	}(speculativeThinking, speculativeCategory, workloadAcceptance)
+	fl := pflag.NewFlagSet("t", pflag.ContinueOnError)
+	for _, n := range []string{build.AcceptanceLengthFlag, build.AcceptanceRateFlag, build.AcceptanceThinkingFlag,
+		build.AcceptanceCategoryFlag, build.AcceptanceFallbackFlag} {
+		fl.String(n, "", "")
+	}
+	_ = fl.Set(build.AcceptanceThinkingFlag, "on")
+	_ = fl.Set(build.AcceptanceCategoryFlag, "coding")
+	speculativeThinking, speculativeCategory = "on", "coding"
+	l := 2.0
+	workloadAcceptance = &acceptance.Workload{Category: "chat", Thinking: acceptance.ThinkingOff, Value: &acceptance.Value{AcceptanceLength: &l}}
+	o := acceptanceOverridesWith(fl, 0, nil)
+	if o.Workload == nil || o.Workload.Category != "coding" || o.Workload.Thinking != acceptance.ThinkingOn || o.Workload.Value != nil {
+		t.Fatalf("command-line layer %+v, want the CLI's coding and thinking on, and no workload term", o.Workload)
+	}
+}

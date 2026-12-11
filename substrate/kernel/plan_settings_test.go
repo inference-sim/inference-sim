@@ -248,6 +248,8 @@ func TestEachResolvedPlanSettingMovesAPrice(t *testing.T) {
 			func(l *plan.Lowered) { l.Plan.Drafts.RetainedTokens = 4096 }},
 		{"DraftPolicy.OwnWorkspace", v41, func(l *plan.Lowered) { l.Plan.Drafts.Chain = 5 },
 			func(l *plan.Lowered) { l.Plan.Drafts.OwnWorkspace = true }},
+		{"DraftPolicy.BlockQueries", v41, func(l *plan.Lowered) { l.Plan.Drafts.Chain = 5 },
+			func(l *plan.Lowered) { l.Plan.Drafts.BlockQueries = 6 }},
 		{"PoolPlan.InFlight", ringed, func(l *plan.Lowered) { l.Plan.MaxContext = 131072; l.Plan.InFlight = 1 },
 			func(l *plan.Lowered) { l.Plan.InFlight = 2 }},
 	} {

@@ -79,6 +79,20 @@ func TestDrafterPaddingIsTheGroupsWidth(t *testing.T) {
 			t.Errorf("MTP: rank %d states %d drafter rows, want the group's 6 requests x 1 row", i, b.DraftPaddedTokens)
 		}
 	}
+	// A DFlash drafter's fill-in block runs one bonus query ahead of its K mask queries, so its
+	// rows a request are K + 1 (vllmsettings.BlockQueries).
+	fill := *m
+	fill.blockQueries = k + 1
+	ranks = []kernel.Batch{reqs(5), reqs(2)}
+	fill.padDrafters(ranks)
+	for i, b := range ranks {
+		if b.DraftPaddedTokens != 5*(k+1) {
+			t.Errorf("DFlash: rank %d states %d drafter rows, want the group's 5 requests x %d rows", i, b.DraftPaddedTokens, k+1)
+		}
+	}
+	if m.blockQueries != k {
+		t.Errorf("DSpark states %d block queries, want K = %d", m.blockQueries, k)
+	}
 	plain := openSpeculative(t, "glm-5-h200-fp8-sglang-tp8.yaml", 0)
 	ranks = []kernel.Batch{reqs(6), reqs(2)}
 	plain.padDrafters(ranks)
