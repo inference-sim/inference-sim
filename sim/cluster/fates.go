@@ -261,8 +261,11 @@ func (c *ClusterSimulator) endAtHorizon() {
 // the horizon would (#2685); it is not a stall. An engine that holds work and names no wake past
 // the horizon has nothing that will move it, so the run is a stall (SIM-7) whatever the other
 // engines do. Requests held outside every engine (a gateway queue, say) wait on the engines'
-// capacity, so they wait past the horizon with that work; with no engine holding work, nothing
-// will move them, and the run is a stall.
+// capacity, so they wait past the horizon with that work. A hosted plugin that holds work counts
+// as an engine does (#2888 H4): by the time this is asked its every held work names a wake past
+// the horizon (quiescent has already failed the run otherwise), so it waits past the horizon. With
+// neither an engine nor a plugin holding work, nothing will move the held requests, and the run is
+// a stall.
 func (c *ClusterSimulator) waitsPastHorizon() bool {
 	if len(c.fates.Held()) == 0 {
 		return false
@@ -275,6 +278,10 @@ func (c *ClusterSimulator) waitsPastHorizon() bool {
 		if !inst.WakesPastHorizon() {
 			return false
 		}
+		waits = true
+	}
+	// A hosted plugin's held work counts as an engine's does (#2888 H4).
+	if c.plugins != nil && c.plugins.holdsWork() {
 		waits = true
 	}
 	return waits
