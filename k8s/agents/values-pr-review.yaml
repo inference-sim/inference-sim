@@ -78,7 +78,7 @@ template:
           - {name: HOME, value: /home/runner}
           - {name: PATH, value: "/home/runner/tools:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"}
         resources:
-          # 2 CPU and 4 GiB, as the runners these replace, with room for the archon build (archon-build.sh) above it.
+          # 2 CPU and 4 GiB, as the runners these replace, with room for a Go build above it.
           requests: {cpu: "2", memory: 4Gi, ephemeral-storage: 10Gi}
           limits: {cpu: "2", memory: 8Gi, ephemeral-storage: 30Gi}
         securityContext:

@@ -4,7 +4,6 @@
 #
 # Environment (all required):
 #   CI_STATUS      success | failure | unknown
-#   PLAN_GATE      pass | regression | conflicts | unverified | absent
 #   AGENT_VERDICT  GREEN | NOT-GREEN | MISSING
 #   QA_VERDICT     PASS | BLOCK | MISSING  (the cross-vendor qa-review pass, #1715 — a second
 #                                           reviewer from a different model family than the
@@ -112,7 +111,7 @@ emit() {
   exit 0
 }
 
-for var in CI_STATUS PLAN_GATE AGENT_VERDICT QA_VERDICT DISMISSALS MERGE_STATE REVIEWS_SKIPPED ROUND MAX_ROUNDS; do
+for var in CI_STATUS AGENT_VERDICT QA_VERDICT DISMISSALS MERGE_STATE REVIEWS_SKIPPED ROUND MAX_ROUNDS; do
   [[ -n "${!var:-}" ]] || usage "$var"
 done
 
@@ -128,10 +127,6 @@ done
 case "$CI_STATUS" in
   success | failure | unknown) ;;
   *) emit needs-human "unrecognised CI_STATUS '$CI_STATUS' — the CI derivation step needs to map this to success, failure, or unknown" ;;
-esac
-case "$PLAN_GATE" in
-  pass | regression | conflicts | unverified | absent) ;;
-  *) emit needs-human "unrecognised PLAN_GATE '$PLAN_GATE' — expected pass, regression, conflicts, unverified, or absent" ;;
 esac
 case "$AGENT_VERDICT" in
   GREEN | NOT-GREEN | MISSING) ;;
@@ -204,26 +199,15 @@ if [[ "$conflict_over_missing" != true ]]; then
     || emit needs-human "the verify phase posted no QA-VERDICT marker, so the qa-review verdict could not be read"
 fi
 
-# Collect every objective signal that blocks a merge. Both are reported when both apply —
-# a human reading the PR should not have to re-run the gate to discover the second reason.
+# Collect every objective signal that blocks a merge (today only CI).
 blocking=""
 add_blocking() { blocking="${blocking:+$blocking; }$1"; }
 
 [[ "$CI_STATUS" != failure ]] || add_blocking "CI is failing"
-case "$PLAN_GATE" in
-  regression) add_blocking "archon plan distance increased" ;;
-  conflicts) add_blocking "archon plan verdict is CONFLICTS" ;;
-  # The PR declared an archon-plan but the plan check did not evaluate it. That is MISSING
-  # EVIDENCE, not a pass: archon-review.sh exits 0 and falls back to a plan-less delta review
-  # when plan resolution fails, so without this the dist ratchet would silently not apply and
-  # a GREEN review could carry the PR to ready. Distinct from `absent`, which means the PR
-  # never claimed a plan at all and is legitimately gated on CI plus the review alone.
-  unverified) add_blocking "the PR declares an archon-plan but the plan check did not run, so the dist ratchet is unverified" ;;
-esac
 
 # Collect every REVIEW that is asking for a correction. Two reviewers, one signal each,
-# reported together for the same reason both objective blockers are: a human reading the PR
-# comment should see every reason the delivery did not pass, not just the first.
+# reported together so that a human reading the PR comment sees every reason the delivery did
+# not pass, not just the first.
 #
 # Both markers are non-MISSING on every path that CONSULTS `findings`, so an empty `findings`
 # means both reviews came back clean — which is what makes the ready row and the disagreement row
@@ -260,13 +244,13 @@ elif [[ -n "$blocking" ]]; then
 elif [[ -n "$findings" ]]; then
   reason="$findings"
 else
-  # Row 5 — the only path to ready. Reached only with CI success, a plan signal of pass or
-  # absent, an explicit GREEN from the review, a PASS from qa-review, no dismissal the reviewer
-  # has left unaccepted, AND a branch that is actually mergeable. (AGENT_VERDICT is necessarily
-  # GREEN and QA_VERDICT necessarily PASS here — a NOT-GREEN or BLOCK went into `findings` above,
-  # and MISSING/unknown emitted earlier — so the only axes left are dismissals and mergeability.)
+  # Row 5 — the only path to ready. Reached only with CI success, an explicit GREEN from the
+  # review, a PASS from qa-review, no dismissal the reviewer has left unaccepted, AND a branch
+  # that is actually mergeable. (AGENT_VERDICT is necessarily GREEN and QA_VERDICT necessarily
+  # PASS here: a NOT-GREEN or BLOCK went into `findings` above, and MISSING/unknown emitted
+  # earlier, so the only axes left are dismissals and mergeability.)
   #
-  # Dismissals are checked here rather than alongside CI and the plan signal on purpose: an
+  # Dismissals are checked here rather than alongside CI on purpose: an
   # outstanding dismissal should withhold the TERMINAL verdict, not divert an honest set of
   # review findings away from the correction round that would resolve them. `unknown` is
   # treated as outstanding — an unreadable dismissal state is not evidence that there is
@@ -281,7 +265,7 @@ else
       # needs-human. `unknown` withholds the terminal verdict loudly rather than trusting an
       # unverified mergeability.
       case "$MERGE_STATE" in
-        mergeable)   emit ready "CI passed, plan signal '$PLAN_GATE', the review returned GREEN, and qa-review returned PASS" ;;
+        mergeable)   emit ready "CI passed, the review returned GREEN, and qa-review returned PASS" ;;
         # The conflict itself is phrased once, by `emit`'s prepended clause (#1781) — so this reason
         # states only what the reviews said, and a change to the wording (or to the file list)
         # cannot leave two spellings of the same fact in one comment.

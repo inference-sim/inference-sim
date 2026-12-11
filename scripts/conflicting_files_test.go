@@ -107,7 +107,7 @@ func TestConflictingFilesReportsACleanMergeAsDeterminedAndEmpty(t *testing.T) {
 }
 
 // The caller's working tree, index and HEAD must be untouched. The verify phase asks this question
-// in the middle of a job whose later steps run archon against that same checkout, so a script that
+// in the middle of a job whose later steps read that same checkout, so a script that
 // merged in place would corrupt the run it was meant to diagnose.
 func TestConflictingFilesLeavesTheCallersTreeUntouched(t *testing.T) {
 	t.Parallel()

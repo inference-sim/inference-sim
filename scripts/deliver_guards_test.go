@@ -175,9 +175,9 @@ func TestDeliverImplementSeedsTheBranchBeforeTheAgentRuns(t *testing.T) {
 func TestDeliverImplementDoesNotCreatePRsWithTheWorkflowToken(t *testing.T) {
 	t.Parallel()
 	// GLOBBED, not a list of the three delivery phases: the setting this protects is repo-WIDE, so
-	// a `gh pr create` added to any other workflow (archon.yml, claude.yml, …) acquires the same
+	// a `gh pr create` added to any other workflow (claude.yml, pr-review.yml, …) acquires the same
 	// approval capability. Break-tested on #1723: with a hardcoded list, the same line added to
-	// archon.yml was missed.
+	// another workflow was missed.
 	paths, err := filepath.Glob(filepath.Join("..", ".github", "workflows", "*.yml"))
 	if err != nil {
 		t.Fatalf("globbing workflows: %v", err)
@@ -747,7 +747,7 @@ func TestDeliverVerifyReviewPromptReadsInlineCommentsThroughTheFilter(t *testing
 // pull_request_target, pull_request_review and pull_request_review_comment.
 //
 // GLOBBED, not a fixed list, for the reason TestDeliverImplementDoesNotCreatePRsWithTheWorkflowToken
-// gives: on #1723 a hardcoded list missed the same offending line added to archon.yml. A
+// gives: on #1723 a hardcoded list missed the same offending line added to another workflow. A
 // self-modifying delivery loop can add a review trigger to any deliver-*.yml, so the guard must find
 // the defect wherever it lands — including a NEW dispatch step in deliver-verify.yml, or a review
 // trigger added to deliver-correct.yml / deliver-implement.yml (whose current dispatches on

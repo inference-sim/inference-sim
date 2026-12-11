@@ -1,13 +1,12 @@
 name: PR Review (external)
 
 # Maintainer-triggered review of ANY pull request, including forks, by commenting
-# `/pr-review`. Runs three reviews — archon (architecture), blis-pr-review
-# (correctness/invariants), qa-review (cross-vendor) — and posts one advisory
+# `/pr-review`. Runs two reviews — blis-pr-review (correctness/invariants) and
+# qa-review (cross-vendor) — and posts one advisory
 # comment. See .github/agent-prompts/external-pr-review.md for the threat model.
 #
 # THE INVARIANT: PR code is READ, never EXECUTED, and the LiteLLM key is never in
 # the reviewer's session.
-#   - archon reads the base/head TREES from the git object store (no checkout).
 #   - qa-review + blis read a SAFE READ-ONLY checkout (hooks disabled,
 #     persist-credentials off, submodules off, escaping symlinks scrubbed);
 #     qa runs --no-exec, blis has no Bash tool.
@@ -55,8 +54,8 @@ jobs:
         uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
         with:
           script: |
-            // PRECISE match: `/pr-review` as a whole token, NOT `/blis-pr-review`,
-            // `/archon-pr-review`, or a future `/pr-review-*`. `contains` in the
+            // PRECISE match: `/pr-review` as a whole token, NOT `/blis-pr-review`
+            // or a future `/pr-review-*`. `contains` in the
             // job `if:` is only the cheap pre-filter; this is the real gate.
             const body = context.payload.comment.body || '';
             if (!/(^|\s)\/pr-review(\s|$)/.test(body)) {
@@ -66,7 +65,7 @@ jobs:
             }
             core.setOutput('pr_number', String(context.issue.number));
             // Commenter must hold write access. This is the SAME boundary the
-            // delivery loop and archon use (#1813). A stranger's /pr-review does
+            // delivery loop uses (#1813). A stranger's /pr-review does
             // not trigger a review.
             try {
               const { data } = await github.rest.repos.getCollaboratorPermissionLevel({
@@ -125,8 +124,6 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - uses: ./.github/actions/go-toolchain
-
       # Assert the key really is absent from this job's environment (BC-3). The
       # litellm-proxy holds it; the workflow holds only the caller token. Fails loud if a
       # real LiteLLM credential ever leaks into the env.
@@ -139,34 +136,6 @@ jobs:
           fi
           echo "no real LiteLLM key in the session (good)"
 
-      # ARCHON — reads base/head TREES from the object store; no PR checkout.
-      - name: Build archon-go
-        id: archon_build
-        run: |
-          ARCHON_BIN=$(scripts/archon-build.sh)
-          [[ -n "$ARCHON_BIN" && -x "$ARCHON_BIN" ]] || { echo "::error::archon-build.sh produced no valid binary"; exit 1; }
-          echo "archon_bin=$ARCHON_BIN" >> "$GITHUB_OUTPUT"
-      - name: Fetch PR head into the object store (no checkout)
-        run: git fetch origin "pull/${PR}/head"
-      - name: Collect plan declarations
-        id: decl
-        run: |
-          # PR body as the declaration source; written as file CONTENTS, never a
-          # shell argument.
-          if ! gh pr view "$PR" --repo "$REPO" --json body --jq '.body // ""' > "$RUNNER_TEMP/decl.txt"; then
-            echo "::warning::could not read the PR body; reviewing with no declarations"
-            printf '' > "$RUNNER_TEMP/decl.txt"
-          fi
-          echo "file=$RUNNER_TEMP/decl.txt" >> "$GITHUB_OUTPUT"
-      - name: Run archon
-        continue-on-error: true # lint-ok: X22 an untrusted reviewer step: the post job publishes a failure note when its output is absent
-        env:
-          ARCHON_BIN: ${{ steps.archon_build.outputs.archon_bin }}
-          DECL_FILE: ${{ steps.decl.outputs.file }}
-          OUTPUT_FILE: ${{ runner.temp }}/archon-output.md
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: scripts/archon-review.sh
-
       # SAFE READ-ONLY CHECKOUT for the LLM reviewers. Hooks disabled and
       # credentials never written; escaping symlinks scrubbed before any reviewer
       # reads the tree. Nothing here executes PR code.
@@ -176,10 +145,6 @@ jobs:
           WORKTREE: ${{ runner.temp }}/pr-head
         run: |
           set -euo pipefail
-          # Fetch the head here too, not only in the archon step above: this
-          # decouples the worktree from archon's ordering so a future reorder or
-          # removal of the archon steps cannot silently leave $HEAD_SHA absent.
-          # Idempotent — the object is usually already present.
           git fetch --no-tags origin "pull/${PR}/head"
           # Idempotent against a leaked registration: an ephemeral runner that
           # only restarts its CONTAINER keeps the _work emptyDir, so a prior job's
@@ -381,7 +346,7 @@ jobs:
           # not complete" section in the posted comment. Surface it as a run
           # annotation too, so a silent reviewer failure is not missed in the
           # Actions UI (jgchn review, #1883).
-          for r in "archon=$RUNNER_TEMP/archon-output.md" "qa-review=$RUNNER_TEMP/qa-output.md" "blis-pr-review=$RUNNER_TEMP/blis-verdict.md"; do
+          for r in "qa-review=$RUNNER_TEMP/qa-output.md" "blis-pr-review=$RUNNER_TEMP/blis-verdict.md"; do
             name="${r%%=*}"; f="${r#*=}"
             if [[ ! -s "$f" ]]; then
               echo "::warning::pr-review: the ${name} reviewer produced no output; its section will read 'did not complete' — see the step logs"
@@ -390,7 +355,6 @@ jobs:
           python3 scripts/pr_review/assemble_comment.py \
             --pr "$PR" \
             --head-sha "$HEAD_SHA" $stale \
-            --archon "$RUNNER_TEMP/archon-output.md" \
             --qa "$RUNNER_TEMP/qa-output.md" \
             --blis "$RUNNER_TEMP/blis-verdict.md" \
             --out "$RUNNER_TEMP/combined.md"
@@ -435,8 +399,8 @@ jobs:
           fi
           # Post a NEW comment deliberately, rather than editing the last one by
           # this identity. We post as github-actions[bot] — the SAME identity
-          # archon.yml and deliver-verify.yml use — so editing-the-last would
-          # clobber an existing archon or qa-review comment on the PR. A fresh
+          # deliver-verify.yml uses — so editing-the-last would
+          # clobber an existing qa-review comment on the PR. A fresh
           # comment (headed "## /pr-review") is unambiguous; occasional duplicates
           # on repeat runs are acceptable for a manual command.
           # --repo is REQUIRED: this job has no checkout, so gh cannot infer the

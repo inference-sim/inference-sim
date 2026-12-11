@@ -118,7 +118,7 @@ func TestCIChangesSampleChangeLists(t *testing.T) {
 		{"a spec document", []string{"specs/001-infra-nodes-gpus-instances/spec.md"}, groupsOf("structure")},
 		{"the Dockerfile", []string{"Dockerfile"}, groupsOf("scripts structure")},
 		{"the size guard script", []string{"scripts/claude-md-size.sh"}, groupsOf("claudemd scripts structure")},
-		{"a script no job but the scripts package reads", []string{"scripts/archon-build.sh"}, groupsOf("scripts structure")},
+		{"a script no job but the scripts package reads", []string{"scripts/deliver-gate.sh"}, groupsOf("scripts structure")},
 		{"the filter itself", []string{"scripts/ci-changes.sh"}, everything},
 		{"the workflow itself", []string{".github/workflows/ci.yml"}, everything},
 		{"go.sum", []string{"go.sum"}, everything},

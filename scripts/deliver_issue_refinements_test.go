@@ -527,7 +527,7 @@ func TestPrWorkflowCarriesTheCommentAuthorityRule(t *testing.T) {
 		},
 		{
 			needle: "body-only",
-			why: "the target branch, `archon-plan:` and `Depends on:` must stay body-only. The " +
+			why: "the target branch and `Depends on:` must stay body-only. The " +
 				"workflow acts on them before planning starts, and a base branch taken from comment " +
 				"text is fed to `git ls-remote` and `gh pr create --base`",
 		},
@@ -543,10 +543,10 @@ func TestPrWorkflowCarriesTheCommentAuthorityRule(t *testing.T) {
 	}
 }
 
-// The three STRUCTURED declarations stay body-only, enforced where it matters: the seeding step.
+// The STRUCTURED declarations stay body-only, enforced where it matters: the seeding step.
 //
-// This is the half of #1782 that must NOT change. The seed step resolves the target branch and the
-// `archon-plan:` line before the agent exists, and feeds the branch to `git ls-remote` and
+// This is the half of #1782 that must NOT change. The seed step resolves the target branch before
+// the agent exists, and feeds the branch to `git ls-remote` and
 // `gh pr create --base` — so reading it from comment text would hand an attacker-influenceable ref
 // to both. Asserted on the step's own script rather than on prose, because prose does not stop an
 // edit.
@@ -578,8 +578,8 @@ func TestSeedStepReadsTheIssueBodyAndNotItsComments(t *testing.T) {
 	}
 
 	if !strings.Contains(seed, "--json body") {
-		t.Error("the seed step no longer reads the issue BODY. The target branch and `archon-plan:` " +
-			"line are declarations, and they must come from the body")
+		t.Error("the seed step no longer reads the issue BODY. The target branch is a " +
+			"declaration, and it must come from the body")
 	}
 	for _, forbidden := range []string{"--comments", "--json comments", "json body,comments"} {
 		if strings.Contains(seed, forbidden) {

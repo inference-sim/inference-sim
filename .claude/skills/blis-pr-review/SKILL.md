@@ -10,10 +10,6 @@ Invoke the `/pr-review-toolkit:review-pr` skill with the following BLIS-specific
 ```
 /pr-review-toolkit:review-pr Please perform a thorough review of this PR with respect to both the original issue and its tracking parent issue (if any). Read both to understand the full plan and where this PR fits.
 
---- ARCHON CONTEXT (read-only — never run archon yourself) ---
-
-Check if `/archon-pr-review` output exists in a previous PR comment (triggered manually by a contributor or maintainer). Do NOT run archon yourself — just read the output if it exists. If it does, incorporate its verdict (FAST-TRACK / REALIZES / EXCEEDS / CONFLICTS) and findings per @.github/agent-prompts/archon/pr-review-context.md. If it doesn't exist yet, note this but proceed.
-
 Evaluate whether the PR fully and correctly addresses all requirements and reviewer concerns. In particular, assess:
 
 Correctness and preservation of invariants
@@ -111,9 +107,8 @@ The PR body itself is self-contained — it lists every hole with surface, contr
 1. Every contract from every hole is listed with its evidence type
 2. For each contract, the delivering PR's tests exist in the branch
 3. Any deviations from the original RFC are acknowledged
-4. Archon dist = 0 confirmed
 
-Do NOT read .archon files or run archon commands. The PR body (or sub-issue body) is your source of truth.
+The PR body (or sub-issue body) is your source of truth.
 
 ---
 

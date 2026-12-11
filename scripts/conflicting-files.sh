@@ -18,7 +18,7 @@
 # them. This is the one place that computes them.
 #
 # WHY A THROWAWAY WORKTREE, and not a merge in the caller's tree: the verify phase must be able to
-# ask this question WITHOUT mutating its checkout (later steps in that job run archon against it),
+# ask this question WITHOUT mutating its checkout (later steps in that job read it),
 # and this script must behave identically in both phases (R23) rather than being safe in one and
 # destructive in the other. A `--detach` worktree under a temporary directory is trial-merged and
 # then removed, so the caller's index, working tree and HEAD are untouched either way.
