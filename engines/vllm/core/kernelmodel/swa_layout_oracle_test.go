@@ -30,8 +30,10 @@ func TestSWALayoutFollowsTheStatedFieldAsVLLMResolvesIt(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			var sc struct {
 				Config struct {
-					Stated *bool `json:"swa_bounded_replay"`
-					V2     *bool `json:"use_v2_model_runner"`
+					Stated        *bool `json:"swa_bounded_replay"`
+					V2            *bool `json:"use_v2_model_runner"`
+					PCP           int   `json:"prefill_context_parallel_size"`
+					PrefixCaching *bool `json:"enable_prefix_caching"`
 				} `json:"config"`
 			}
 			var golden struct {
@@ -51,6 +53,9 @@ func TestSWALayoutFollowsTheStatedFieldAsVLLMResolvesIt(t *testing.T) {
 			editPoolEngine(t, &in.Deployment.Pools[0], func(e *engineconfig.Engine) {
 				e.Speculative = nil
 				e.SWABoundedReplay = sc.Config.Stated
+				// run_swa_layout.py builds the CacheConfig with the scenario's enable_prefix_caching
+				// (absent: false, run_scheduler.py's default).
+				e.EnablePrefixCaching = boolPtr(sc.Config.PrefixCaching != nil && *sc.Config.PrefixCaching)
 			})
 			m, err := fromInputs(in)
 			if err != nil {
@@ -58,6 +63,9 @@ func TestSWALayoutFollowsTheStatedFieldAsVLLMResolvesIt(t *testing.T) {
 			}
 			if sc.Config.V2 != nil && !*sc.Config.V2 {
 				t.Fatal("the scenario states the V1 model runner, which vLLM 3b3ffc97 removed (aac1b2a4f3)")
+			}
+			if sc.Config.PCP > 1 {
+				atPCP(m, sc.Config.PCP)
 			}
 			runs, err := m.KVLayers()
 			if err != nil {
@@ -79,6 +87,65 @@ func TestSWALayoutFollowsTheStatedFieldAsVLLMResolvesIt(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Under prefill context parallelism vLLM turns the bounded replay off only when prefix caching is
+// also off (attention.py:632-639@3b3ffc97, DeepseekV4Attention.__init__): PCP 2 with prefix
+// caching on (unstated, or stated true) keeps the bounded layout.
+func TestSWALayoutUnderPCPFollowsPrefixCaching(t *testing.T) {
+	for _, tt := range []struct {
+		name          string
+		prefixCaching *bool
+		bounded       bool
+	}{
+		{"prefix caching unstated", nil, true},
+		{"prefix caching on", boolPtr(true), true},
+		{"prefix caching off", boolPtr(false), false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			r := repos()
+			r.Scenarios = "../../testdata/scenarios"
+			in, err := latencykernel.OpenInputs(dspark, r, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			editPoolEngine(t, &in.Deployment.Pools[0], func(e *engineconfig.Engine) {
+				e.Speculative = nil
+				e.EnablePrefixCaching = tt.prefixCaching
+			})
+			m, err := fromInputs(in)
+			if err != nil {
+				t.Fatal(err)
+			}
+			atPCP(m, 2)
+			runs, err := m.KVLayers()
+			if err != nil {
+				t.Fatal(err)
+			}
+			windows := 0
+			for _, run := range runs {
+				if run.Spec != "sliding_window_mla" {
+					continue
+				}
+				windows++
+				if run.BoundedReplay != tt.bounded {
+					t.Errorf("sliding-window run %+v at PCP 2: bounded replay %v, want %v", run, run.BoundedReplay, tt.bounded)
+				}
+			}
+			if windows == 0 {
+				t.Fatal("the pool has no sliding_window_mla run")
+			}
+		})
+	}
+}
+
+// atPCP tells the opened model its pool states prefill context parallelism pcp. The pool cannot
+// open at a PCP above 1 on DeepSeek V4.1 (lowering refuses it first), so it is stated after the
+// open.
+func atPCP(m *Model, pcp int) {
+	pool := m.k.Deployment()
+	pool.Parallel.PCP = pcp
+	m.k = fixedDeployment{Kernel: m.k, pool: pool}
 }
 
 func readOracleJSON(t *testing.T, path string, v any) {
