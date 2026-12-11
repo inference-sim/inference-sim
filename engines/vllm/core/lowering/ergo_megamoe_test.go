@@ -304,3 +304,23 @@ func TestErgoMegaMoEDispatchIsInKernelUnderBuildPR71223(t *testing.T) {
 		})
 	}
 }
+
+// ErgoMegaMoE runs Ergo's BF16 shared expert inside its one launch (_fusable_shared_experts and
+// forward, vllm/models/ergo/nvidia/mega_moe.py:107-127,164-167,264-276@42df5c5d), with or without the
+// sequence-parallel residual, so the plan names the shared expert's GEMMs fused. The router is a
+// launch of its own, and the pin's ErgoMoE fuses nothing.
+func TestErgoMegaMoEFusesTheSharedExpertUnderBuildPR71223(t *testing.T) {
+	want := []string{"shared_down", "shared_up"}
+	for _, at := range []where{
+		{"ergo", "gb200-nvl72", megaDEP2},
+		{"ergo", "b300", "tp: 8, pp: 1, dp: 1, enable_expert_parallel: true"},
+		{"ergo", "gb200-nvl72", "tp: 1, pp: 1, dp: 8, enable_expert_parallel: true"},
+	} {
+		if got := lowered(t, at, megaBuild(vllmsettings.Settings{})).Plan.FusedGEMMRoles; !reflect.DeepEqual(got, want) {
+			t.Errorf("%s on %s: FusedGEMMRoles = %v, want %v", at.model, at.parallel, got, want)
+		}
+	}
+	if got := lowered(t, where{"ergo", "gb200-nvl72", megaDEP2}, vllmsettings.Settings{}).Plan.FusedGEMMRoles; len(got) != 0 {
+		t.Errorf("the pin's ErgoMoE: FusedGEMMRoles = %v, want none", got)
+	}
+}
