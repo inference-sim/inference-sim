@@ -13,7 +13,7 @@ Related:
 - Design: https://github.com/inference-sim/inference-sim/issues/2792 (with a dry run from the pin to SGLang `main` at `01bf6252265dd37b0e15ab2efef555b0d3461000`).
 - The SGLang support of the upgrade report and of the reversion tool comes from #2796.
 - The onboard-model skill (.claude/skills/onboard-model/SKILL.md, #2778) adds a model at the current pin, for both engines. It reports when a model needs a newer SGLang, and does not move the pin. This skill moves the pin.
-- `.claude/skills/blis-pr-review/SKILL.md` is the self-review. The auto-review skill (.claude/skills/auto-review/SKILL.md) is the team review loop: comment `/auto-review` on a pull request.
+- `.claude/skills/blis-pr-review/SKILL.md` is the self-review. `/auto-review` is the team review loop: comment it on a pull request. Its skill and loop scripts live in the inference-sim/blis-automation repository (`shared/skills/auto-review/`).
 
 Run the commands below from `engines/sglang/`, as CI does (`.github/workflows/oracle-sglang.yml` sets that working directory). From anywhere else, the surface generator's test cannot find `oracle/treecore-divergences.json`. Each exception names its own directory.
 

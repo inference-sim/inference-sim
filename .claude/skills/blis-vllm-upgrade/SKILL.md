@@ -10,7 +10,7 @@ Input: an upstream vLLM tag (`v0.35.0`) or a full commit. Forks are out of scope
 Related:
 - Design discussion: https://github.com/inference-sim/inference-sim/discussions/2775.
 - The onboard-model skill (.claude/skills/onboard-model/SKILL.md, #2778) adds a model at the current pin. It reports when a model needs a newer vLLM, and does not move the pin. This skill moves the pin.
-- `.claude/skills/blis-pr-review/SKILL.md` is the self-review. The auto-review skill (.claude/skills/auto-review/SKILL.md) is the team review loop: comment `/auto-review` on a pull request.
+- `.claude/skills/blis-pr-review/SKILL.md` is the self-review. `/auto-review` is the team review loop: comment it on a pull request. Its skill and loop scripts live in the inference-sim/blis-automation repository (`shared/skills/auto-review/`).
 
 Run the commands below from `engines/vllm/`, as CI does. The exceptions run from the repository root: `engines/upgrade/upgrade_report.py`, `go test ./internal/repocheck/` and `python -m pytest substrate/registry/validator`.
 

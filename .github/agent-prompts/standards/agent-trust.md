@@ -176,13 +176,12 @@ be read* matches *trusted to trigger* exactly. Bots are trusted by an explicit a
   re-checked against the code. Such a report may only add findings: one with no findings, or one
   edited after posting, is refused.
   `gh_issue owner/repo#N` filters that issue's comments by that repository's write access.
-- The `/auto-review` loop (`scripts/auto_review/`, run by an external reviewing agent): its triage
-  runs `scripts/deliver-trusted-comments.sh --json --pr` and `scripts/deliver-author-gate.sh` and
-  writes the agent's inputs to files; a request counts only from a write-access commenter, and an
-  issue body reaches the agent only when its author has write access. `post.py` posts the result and
-  decides approval (pinned by `scripts/auto_review_test.go`). That the reviewing agent reads the PR
-  and runs none of it is the external agent's to enforce; no test in this repository checks it
-  (`.claude/skills/auto-review/LOOP.md`).
+- The `/auto-review` loop is not in this repository: its skill and loop scripts live in
+  inference-sim/blis-automation (`shared/skills/auto-review/`), run by an external reviewing agent.
+  Its rules (a request counts only from a write-access commenter, an issue body reaches the agent
+  only when its author has write access, and its post step alone decides approval) are that
+  repository's to enforce; no test in this repository checks them. This repository's only part is
+  that `claude.yml` starts no agent for `/auto-review`.
 
 All comment sources are read via REST (`issues/{n}/comments`, `pulls/{n}/reviews`,
 `pulls/{n}/comments`, all `--paginate`d): REST reports the **canonical** App login
