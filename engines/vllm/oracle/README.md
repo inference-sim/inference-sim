@@ -147,10 +147,22 @@ settings that agree with it. The table still shows all 16 settings, and a combin
 only by the assumption carries it (`assumed_facts` in the JSON, a `Source` clause in
 `ResolveBlockSize`). The MLA models with KV `auto`, `bfloat16` or `float16` on SM9x (FlashAttention
 MLA, size 16) resolve this way; with an fp8 KV they still depend on `flashmla_built`. An engine run
-from a build without FA3 is resolved wrongly. At the pin no combination resolves by the assumption
-(the table's `assumed_facts` is empty), so it is dormant there. `oracle/blocksize/TABLE.tsv` is the table to read: each combination, its backend,
+from a build without FA3 is resolved wrongly. At the pin no combination of a model alone resolves by it.
+
+A second assumption is the attention-backend oracle's for compute capability 10.0 and 10.3: vLLM's
+wheel ships FlashAttention 4 (`fa4_available`, the same evidence as `oracle/attnbackend/oracle.py`
+`ASSUMED`). Only the drafter rows below with a stated `FLASH_ATTN` and an fp8 KV cache rest on it:
+FLASH_ATTN takes an fp8 cache on SM100 only through FA4, and vLLM refuses the stated backend without it.
+
+A speculative drafter adds its attention layers to the selection, since vLLM sizes the blocks after it
+loads the target and the drafter (`uniproc_executor.py:71-72`, `multiproc_executor.py:889-890`).
+`DRAFTERS` in `oracle/blocksize/oracle.py` names the drafters run with their targets: Beam's DFlash2
+drafter with the three Beam checkpoints, with `speculative_config.attention_backend` unstated and
+`FLASH_ATTN`, and adaptive verification off and on. Such a row carries `speculative` in the JSON, and
+`ResolveBlockSize` resolves a pool only from a row with its drafter; every other drafter is refused.
+`oracle/blocksize/TABLE.tsv` is the table to read: each combination, its backend,
 its size and the size under each setting of the facts. The committed table is
-`core/vllm/blocksize_table.json`, which
+`core/vllm/blocksize_table.json.gz` (gzip -n -9, so the module stays under 100 MB), which
 `core/vllm/blocksize.go` embeds, and CI fails if it differs from what the oracle prints at the pin
 (`Commit` in `engines/vllm/internal/upstream`):
 
@@ -159,7 +171,7 @@ its size and the size under each setting of the facts. The committed table is
 #   cp -R substrate/catalog/models /tmp/models && find /tmp/models -name config.json.gz -exec gunzip {} +
 BLIS_ORACLE_CATALOG=/tmp/models \
   python -I oracle/blocksize/oracle.py <vllm checkout> table > oracle/blocksize/TABLE.tsv   # for reading
-  python -I oracle/blocksize/oracle.py <vllm checkout> json > core/vllm/blocksize_table.json
+  python -I oracle/blocksize/oracle.py <vllm checkout> json | gzip -n -9 > core/vllm/blocksize_table.json.gz
 ```
 
 The default block size is part of the answer: `CacheConfig.DEFAULT_BLOCK_SIZE` is 64 at the pin

@@ -17,7 +17,7 @@ func TestBlockSizeTableIsInternallyConsistent(t *testing.T) {
 	// that commit starts the selection from (CacheConfig.DEFAULT_BLOCK_SIZE, vllm/config/cache.py:185).
 	// The embedded pin table is the one for the commit this build models; the recorded one is for the
 	// release the committed run logs come from.
-	t.Run("pin", func(t *testing.T) { checkTableConsistency(t, blockSizes(), false, upstream.Commit, 64) })
+	t.Run("pin", func(t *testing.T) { checkTableConsistency(t, blockSizes(), true, upstream.Commit, 64) })
 	t.Run("recorded", func(t *testing.T) { checkTableConsistency(t, recordedBlockSizes(), true, recordedRunsCommit, 16) })
 }
 
@@ -114,7 +114,7 @@ func refusedFor(why string) blockSizeWant { return blockSizeWant{refuses: why, s
 // release the committed run logs come from, default block size 16) and the pin's (default 64). A
 // resolved combination returns the oracle's size with a source citing vLLM's selection; everything
 // else is refused naming the issue. The recorded table's sizes that rest on a fact a CPU cannot
-// discover say so; the pin's rows need none.
+// discover say so; the pin's rows of a model alone need none.
 func TestResolveBlockSizeBothTables(t *testing.T) {
 	llama := BlockSizeInput{Model: "llama-3.1-70b-instruct", Capability: "9.0", KVCacheDType: "auto"}
 	with := func(f func(*BlockSizeInput)) BlockSizeInput { in := llama; f(&in); return in }
@@ -246,8 +246,8 @@ func TestKVDTypeNamesResolveAsTheirAliasInBothTables(t *testing.T) {
 					continue
 				}
 				seen++
-				got, gerr := tb.resolve(BlockSizeInput{Model: c.Model, Capability: c.Capability, KVCacheDType: c.KVCacheDType})
-				exp, eerr := tb.resolve(BlockSizeInput{Model: c.Model, Capability: c.Capability, KVCacheDType: base})
+				got, gerr := tb.resolve(inputOf(c, c.KVCacheDType))
+				exp, eerr := tb.resolve(inputOf(c, base))
 				if (gerr == nil) != (eerr == nil) || (gerr == nil && got.Size != exp.Size) {
 					t.Errorf("%s %s: %s gives %+v, %v but %s gives %+v, %v", c.Model, c.Capability, c.KVCacheDType, got, gerr, base, exp, eerr)
 				}
@@ -263,6 +263,19 @@ func TestKVDTypeNamesResolveAsTheirAliasInBothTables(t *testing.T) {
 			}
 		})
 	}
+}
+
+// inputOf is the input a table row answers, with the KV dtype kv: its model, capability and, for a
+// speculative row, its drafter.
+func inputOf(c blockSizeCombination, kv string) BlockSizeInput {
+	in := BlockSizeInput{Model: c.Model, Capability: c.Capability, KVCacheDType: kv}
+	if s := c.Speculative; s != nil {
+		in.Speculative, in.SpeculativeMethod, in.DraftModel, in.AdaptiveVerification = true, s.Method, s.DraftModel, s.AdaptiveVerification
+		if s.AttentionBackend != nil {
+			in.DraftAttentionBackend = *s.AttentionBackend
+		}
+	}
+	return in
 }
 
 // minimax-m2.5-nvfp4 is the same class as minimax-m2.5 with the same attention layer (its config.json,
@@ -297,17 +310,31 @@ func TestMiniMaxM25NVFP4ResolvesAsMiniMaxM25Does(t *testing.T) {
 // accepts 16 or 32 accepts the 64 it is now offered, and 64 is a multiple of both) and no smaller.
 // A combination the recorded table refuses may resolve at the pin, never the reverse.
 func TestPinAndRecordedTablesDifferOnlyByTheDefault(t *testing.T) {
-	type key struct{ model, gpu, cap, kv string }
+	type key struct {
+		model, gpu, cap, kv string
+		spec                blockSizeSpeculative
+	}
+	keyOf := func(c blockSizeCombination) key {
+		k := key{model: c.Model, gpu: c.GPU, cap: c.Capability, kv: c.KVCacheDType}
+		if c.Speculative != nil {
+			k.spec = *c.Speculative
+			k.spec.AttentionBackend = nil
+			if b := c.Speculative.AttentionBackend; b != nil {
+				k.spec.Method += "/" + *b
+			}
+		}
+		return k
+	}
 	rec := map[key]blockSizeCombination{}
 	for _, c := range recordedBlockSizes().Combinations {
-		rec[key{c.Model, c.GPU, c.Capability, c.KVCacheDType}] = c
+		rec[keyOf(c)] = c
 	}
 	if len(rec) != len(recordedBlockSizes().Combinations) || len(blockSizes().Combinations) != len(rec) {
 		t.Fatalf("%d pin and %d recorded combinations (%d distinct recorded): the grids must match", len(blockSizes().Combinations), len(recordedBlockSizes().Combinations), len(rec))
 	}
 	changed, refusedNowResolved := 0, 0
 	for _, p := range blockSizes().Combinations {
-		r, ok := rec[key{p.Model, p.GPU, p.Capability, p.KVCacheDType}]
+		r, ok := rec[keyOf(p)]
 		if !ok {
 			t.Errorf("%s %s %s is at the pin and not in the recorded table", p.Model, p.GPU, p.KVCacheDType)
 			continue
@@ -370,8 +397,7 @@ func TestSpeculationAddsAttentionLayersOnlyWhenTheProposerLoadsAModel(t *testing
 // Beam's vLLM recipe (recipes/models/reflection/Beam-1.0-501B-A23B.yaml@3b3ffc97) states no block_size.
 // Its layers are vLLM's Attention with head size 128, 48 heads and 8 KV heads, sliding and full
 // (vllm/models/beam/nvidia/attention.py:131-144@3b3ffc97), and the oracle resolves them to 64 on
-// gb200-nvl72 (compute capability 10.0) under the recipe's fp8 KV cache and under auto. A DFlash2
-// drafter adds attention layers the selection sees, so an unstated block_size stays refused (SIM-9).
+// gb200-nvl72 (compute capability 10.0) under the recipe's fp8 KV cache and under auto.
 func TestBeamBlockSizeResolvesOnBlackwell(t *testing.T) {
 	for _, m := range []string{"beam-1.0-501b-a23b", "beam-1.0-501b-a23b-fp8", "beam-1.0-501b-a23b-nvfp4"} {
 		for _, kv := range []string{"fp8", "auto"} {
@@ -381,8 +407,62 @@ func TestBeamBlockSizeResolvesOnBlackwell(t *testing.T) {
 			}
 		}
 	}
-	if _, err := ResolveBlockSize(BlockSizeInput{Model: "beam-1.0-501b-a23b-nvfp4", Capability: "10.0", KVCacheDType: "fp8", TP: 4,
-		Speculative: true}); err == nil {
-		t.Error("beam-1.0-501b-a23b-nvfp4 with a drafter resolved; want refused, since the drafter's layers join the selection")
+}
+
+// beamDFlash2 is the recipe's speculative pool (recipes/models/reflection/Beam-1.0-501B-A23B.yaml:80@3b3ffc97):
+// Beam NVFP4 on gb200-nvl72 at TP 4 with an fp8 KV cache, and the DFlash2 drafter with draft attention_backend
+// FLASH_ATTN under adaptive verification.
+func beamDFlash2() BlockSizeInput {
+	return BlockSizeInput{Model: "beam-1.0-501b-a23b-nvfp4", Capability: "10.0", KVCacheDType: "fp8", TP: 4,
+		Speculative: true, SpeculativeMethod: "dflash", DraftModel: "beam-1.0-501b-a23b-dflash2",
+		DraftAttentionBackend: "FLASH_ATTN", AdaptiveVerification: true}
+}
+
+// With its DFlash2 drafter, Beam's unstated block_size resolves from the backends of the target's layers
+// and the drafter's together, as vLLM sizes the blocks after it loads both (uniproc_executor.py:71-72@3b3ffc97).
+// The oracle runs that selection: FlashInfer for the target and FlashAttention for the non-causal drafter,
+// which all accept 64. A stated FLASH_ATTN with an fp8 KV cache is valid on SM100 only with FA4, so that size
+// rests on the assumed fa4_available; an unstated draft backend needs no assumption.
+func TestBeamDFlash2BlockSizeResolvesWithItsDrafter(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		in      func(*BlockSizeInput)
+		assumes string
+	}{
+		{"the recipe's FLASH_ATTN under adaptive verification", func(*BlockSizeInput) {}, "fa4_available"},
+		{"FLASH_ATTN with fixed verification", func(i *BlockSizeInput) { i.AdaptiveVerification = false }, "fa4_available"},
+		{"an unstated draft backend", func(i *BlockSizeInput) { i.DraftAttentionBackend = "" }, ""},
+		{"the BF16 target with auto KV", func(i *BlockSizeInput) { i.Model, i.KVCacheDType = "beam-1.0-501b-a23b", "auto" }, ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			in := beamDFlash2()
+			c.in(&in)
+			got, err := ResolveBlockSize(in)
+			checkBlockSize(t, "pin", got, err, blockSizeWant{size: 64, assumes: c.assumes, via: "beam-1.0-501b-a23b-dflash2", stated: true},
+				[]string{"uniproc_executor.py:71-72", "vllm/platforms/interface.py:814-828@3b3ffc97"})
+		})
+	}
+}
+
+// Every other speculative pool stays refused (SIM-9): a drafter the oracle does not run with the model, a
+// method it does not run the drafter with, and a stated draft KV dtype, which changes the drafter's layers.
+func TestBeamBlockSizeRefusesADrafterTheOracleDoesNotRun(t *testing.T) {
+	for _, c := range []struct {
+		name, refuses string
+		in            func(*BlockSizeInput)
+	}{
+		{"the target's own speculator", "drafter", func(i *BlockSizeInput) { i.SpeculativeMethod, i.DraftModel, i.DraftAttentionBackend = "mtp", "", "" }},
+		{"another drafter", "drafter", func(i *BlockSizeInput) { i.DraftModel = "muse-spark-open-dflash2" }},
+		{"another method with the DFlash2 drafter", "drafter", func(i *BlockSizeInput) { i.SpeculativeMethod = "eagle3" }},
+		{"another draft backend", "drafter", func(i *BlockSizeInput) { i.DraftAttentionBackend = "FLASHINFER" }},
+		{"a target the drafter was not run with", "drafter", func(i *BlockSizeInput) { i.Model = "llama-3.1-70b-instruct" }},
+		{"a stated draft KV dtype", "speculative_config.kv_cache_dtype", func(i *BlockSizeInput) { i.DraftKVCacheDType = "auto" }},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			in := beamDFlash2()
+			c.in(&in)
+			got, err := ResolveBlockSize(in)
+			checkBlockSize(t, "pin", got, err, refusedFor(c.refuses), nil)
+		})
 	}
 }

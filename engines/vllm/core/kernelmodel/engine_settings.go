@@ -5,6 +5,7 @@ package kernelmodel
 import (
 	"fmt"
 	"strconv"
+	"strings"
 
 	"github.com/inference-sim/inference-sim/substrate/contracts/enginefacts"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/deployment"
@@ -233,18 +234,36 @@ func resolveBlockSizeWith(resolve func(vllm.BlockSizeInput) (vllm.BlockSize, err
 		fam, _ := in.Chip.CapabilityMajor()
 		kv = in.Rules.ResolveCacheDType(architectureOf(in.Model), fam, max(pool.Parallel.TP, 1), kv)
 	}
+	spec := e.Speculative
+	var method, draftModel, draftBackend, draftKV string
+	adaptive := false
+	if spec != nil {
+		method, draftModel, draftKV = spec.Method, spec.DraftModel, spec.KVCacheDType
+		adaptive = spec.EnableAdaptiveVerification != nil && *spec.EnableAdaptiveVerification
+		// vLLM's parse of the name: "auto" in any case is unstated, any other is upper-cased
+		// (vllm/config/speculative.py:1973-1980@3b3ffc97).
+		if b := strings.ToUpper(spec.AttentionBackend); b != "AUTO" {
+			draftBackend = b
+		}
+	}
 	return resolve(vllm.BlockSizeInput{
 		Model:        in.Scenario.Model,
 		Capability:   in.Chip.ComputeCapability,
 		TP:           max(pool.Parallel.TP, 1),
 		KVCacheDType: kv,
 		// Only a drafter with a model adds attention layers to the selection.
-		Speculative:         e.Speculative != nil && vllm.SpeculationAddsAttentionLayers(e.Speculative.Method, e.Speculative.NumSpecTokens),
-		ContextParallel:     max(pool.Parallel.DCP, 1) > 1 || max(pool.Parallel.PCP, 1) > 1,
-		Env:                 e.Env,
-		UsesTRTLLMAttention: e.UseTRTLLMAttention != nil,
-		MLAPrefillBackend:   e.MLAPrefillBackend,
-		LanguageModelOnly:   e.LanguageModelOnly != nil && *e.LanguageModelOnly,
+		Speculative: spec != nil && vllm.SpeculationAddsAttentionLayers(spec.Method, spec.NumSpecTokens),
+		// The drafter, and what changes its layers' backends (dflash/utils.py:24-40@3b3ffc97).
+		SpeculativeMethod:     method,
+		DraftModel:            draftModel,
+		DraftAttentionBackend: draftBackend,
+		DraftKVCacheDType:     draftKV,
+		AdaptiveVerification:  adaptive,
+		ContextParallel:       max(pool.Parallel.DCP, 1) > 1 || max(pool.Parallel.PCP, 1) > 1,
+		Env:                   e.Env,
+		UsesTRTLLMAttention:   e.UseTRTLLMAttention != nil,
+		MLAPrefillBackend:     e.MLAPrefillBackend,
+		LanguageModelOnly:     e.LanguageModelOnly != nil && *e.LanguageModelOnly,
 	})
 }
 

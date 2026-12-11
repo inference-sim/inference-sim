@@ -1,7 +1,7 @@
 # Original to blis-vllm.
 """Block-size oracle: what the vLLM checkout it is given resolves block_size to when a deployment states none.
 
-The checkout is the commit internal/upstream pins (core/vllm/blocksize_table.json) or, for the as-recorded
+The checkout is the commit internal/upstream pins (core/vllm/blocksize_table.json.gz) or, for the as-recorded
 table the committed run evidence is compared with, the release it was recorded against
 (core/vllm/blocksize_table_recorded.json.gz, v0.33.0 4ba787ec9959e566d3b587a796dff07673324da5). The table records
 the checkout's commit. Line numbers below are the pin's, 3b3ffc977c2acdaebfd3b02ac61ad88584266408, except
@@ -30,10 +30,12 @@ apply to the models here: none is a hybrid model, and none sets kv_cache_dtype_s
 Usage:
     python3 -I oracle/blocksize/oracle.py <vllm checkout> table     print the table
     python3 -I oracle/blocksize/oracle.py <vllm checkout> json      print it as JSON (the Go test's input)
-    python3 -I oracle/blocksize/oracle.py <vllm checkout> check <resolve.json> [TABLE.tsv]
-                                                                  fail unless the committed table, and the readable
-                                                                  TABLE.tsv beside it when named, equal what it prints
+    python3 -I oracle/blocksize/oracle.py <vllm checkout> check <resolve.json[.gz]> [TABLE.tsv]
+                                                                  fail unless the committed table (gunzipped when it
+                                                                  ends in .gz), and the readable TABLE.tsv beside it
+                                                                  when named, equal what it prints
 """
+import gzip
 import itertools
 import json
 import os
@@ -138,8 +140,7 @@ LAYERS = {
     # 128, 48 heads, 8 KV heads, sliding_window 512; layer_types has both kinds. The FP8 (compressed-tensors) and
     # NVFP4 (modelopt) checkpoints state no kv_cache_scheme or kv_cache_quant_algo, so the KV dtype is the
     # deployment's, which the table runs over as for every model. These are the target's layers only: with a DFlash2
-    # drafter vLLM sizes the blocks after it loads the drafter too (uniproc_executor.py:71-72), so core/vllm
-    # ResolveBlockSize refuses an unstated block_size under speculation (SpeculationAddsAttentionLayers).
+    # drafter vLLM sizes the blocks after it loads the drafter too (uniproc_executor.py:71-72), which DRAFTERS runs.
     "beam-1.0-501b-a23b": [
         dict(head_size=128, num_heads=48, num_kv_heads=8, has_sink=False, has_sliding_window=True),
         dict(head_size=128, num_heads=48, num_kv_heads=8, has_sink=False, has_sliding_window=False),
@@ -153,6 +154,35 @@ LAYERS = {
         dict(head_size=128, num_heads=48, num_kv_heads=8, has_sink=False, has_sliding_window=False),
     ],
 }
+
+# Drafters whose layers join the selection with their targets'. vLLM sizes the blocks after it loads the target
+# and the drafter (uniproc_executor.py:71-72, multiproc_executor.py:889-890), from every attention layer's
+# backend (Platform._find_non_ssm_backends, platforms/interface.py:708-726). A row is run for each target, each
+# stated draft attention backend (None is unstated) and adaptive verification off and on.
+#
+# beam-1.0-501b-a23b-dflash2 (method dflash): vllm/models/beam/nvidia/dflash2.py:103-111 builds vLLM's
+# Attention(num_heads, head_dim, ..., num_kv_heads, per_layer_sliding_window=config.sliding_window) on every layer,
+# with no sinks; :79-81 asserts each layer is sliding_attention and config.is_causal is false. config.json
+# (catalog/models/beam-1.0-501b-a23b-dflash2): head_dim 128, 40 heads, 8 KV heads, sliding_window 4096, 5 layers.
+# The per-rank head counts are total // tp (:73-74), as for the target. load_dflash_model builds the drafter with
+# attention_config.use_non_causal = dflash_has_any_non_causal(draft config) and attention_config.backend =
+# speculative_config.attention_backend (v1/worker/gpu/spec_decode/dflash/utils.py:24-33); the oracle runs
+# dflash_has_any_non_causal (model_executor/models/qwen3_dflash.py:88-107) on the drafter's config.json. The
+# drafter keeps the target's model_config (model_loader/utils.py:84-104 builds the model under the draft
+# VllmConfig), and the target's cache dtype unless speculative_config.kv_cache_dtype is stated (:33-40), which
+# core/vllm refuses. Under adaptive verification the selector sets use_adaptive_verification on every layer but a dspark_head one (v1/attention/selector.py:148-157),
+# so on the target's layers and on the drafter's (set_model_tag "dflash_head", dflash/utils.py:44).
+# A stated backend is checked alone and refused when invalid (CudaPlatform.get_attn_backend_cls,
+# platforms/cuda.py:471-488); the oracle calls that method for it.
+DRAFTERS = {
+    "beam-1.0-501b-a23b-dflash2": dict(
+        method="dflash",
+        targets=["beam-1.0-501b-a23b", "beam-1.0-501b-a23b-fp8", "beam-1.0-501b-a23b-nvfp4"],
+        layers=[dict(head_size=128, num_heads=40, num_kv_heads=8, has_sink=False, has_sliding_window=True)],
+    ),
+}
+# The draft attention backends run: unstated, and the one Beam's recipe states (speculative_config.attention_backend).
+DRAFT_BACKENDS = [None, "FLASH_ATTN"]
 
 # Model-level facts the selection reads from the model config (config/model.py:1918-1922, from
 # transformers_utils/model_arch_config_convertor.py): is_mm_prefix_lm is true for a Gemma-4 model
@@ -217,6 +247,20 @@ KV_DTYPES = ["auto", "fp8", "fp8_e4m3", "bfloat16", "float16"]
 # assumption only where the settings that agree with it all give one size. The assumption is not
 # derived from the pinned tree; whoever runs vLLM from a build that lacks it is resolved wrongly.
 # {(major, minor): {fact: (value, evidence)}}.
+#
+# fa4_available on compute capability 10.0 and 10.3 is the assumption the attention-backend oracle makes there
+# (oracle/attnbackend/oracle.py ASSUMED), which core/lowering builds a stated drafter backend's layers with. Only
+# the DRAFTERS rows with a stated FLASH_ATTN and an fp8 KV cache depend on it: with FA4 they resolve, and without
+# it vLLM refuses the stated backend. No other row changes its size or status; gpt-oss-120b's backends on 10.x
+# no longer list TRITON_ATTN, which only the settings with fa4_available=0 select.
+_FA4_EVIDENCE = (
+    "vLLM's CUDA build ships FlashAttention 4's CuTe-DSL implementation: requirements/cuda.txt:25-26 installs "
+    "nvidia-cutlass-dsl for FA4, cmake/external_projects/vllm_flash_attn.cmake:84-97 installs flash_attn/cute "
+    "as vllm.vllm_flash_attn.cute, and setup.py:1584-1587 builds the _vllm_fa4_cutedsl_C component on every CUDA "
+    "build (all at 3b3ffc97). "
+    "Whether FA4 imports on a given machine is decided in the external flash-attention repository, which is not in "
+    "the pinned tree, so this is an assumption about vLLM's release images; the attention-backend oracle assumes "
+    "it too (oracle/attnbackend/oracle.py ASSUMED)")
 ASSUMED_FACTS = {
     (9, 0): {
         "fa3_available": (True, (
@@ -230,6 +274,8 @@ ASSUMED_FACTS = {
             "block_size 16; core/kernelmodel/testdata/recorded_block_sizes) is consistent with it, and rules out only "
             "fa3_available=0 with flashmla_built=1 (size 64)")),
     },
+    (10, 0): {"fa4_available": (True, _FA4_EVIDENCE)},
+    (10, 3): {"fa4_available": (True, _FA4_EVIDENCE)},
 }
 # The tensor-parallel widths each combination is run at. The per-rank head counts shrink with the
 # width (num_heads // tp), and a backend may accept a head count at one width and not at another,
@@ -291,18 +337,49 @@ def hf_text_config(model):
     return types.SimpleNamespace(**c.get("text_config", c))
 
 
-def resolve_once(v, model, cap, kv_dtype, facts, tp=1):
+def draft_non_causal(vllm_dir, drafter):
+    """use_non_causal of the drafter's layers: vLLM's own dflash_has_any_non_causal on its config.json.
+    The module cannot be imported on a CPU (it pulls in compiled ops), so the function, the helper it
+    calls (_dflash_layer_causal) and the constant that helper reads are taken from its source and run."""
+    import ast
+    import modelconfig
+    path = os.path.join(vllm_dir, "vllm/model_executor/models/qwen3_dflash.py")
+    tree = ast.parse(open(path).read())
+    want = {"_SLIDING_ATTENTION", "_dflash_layer_causal", "dflash_has_any_non_causal"}
+    keep = [n for n in tree.body if (isinstance(n, ast.FunctionDef) and n.name in want) or
+            (isinstance(n, ast.Assign) and any(getattr(t, "id", "") in want for t in n.targets))]
+    if len(keep) != len(want):
+        raise SystemExit("qwen3_dflash.py no longer defines %s at top level" % ", ".join(sorted(want)))
+    for f in keep:
+        if isinstance(f, ast.FunctionDef):
+            for a in f.args.args:
+                a.annotation = None  # the annotations name types the namespace does not hold
+            f.returns = None
+    ns = {}
+    exec(compile(ast.Module(body=keep, type_ignores=[]), path, "exec"), ns)
+    c = json.loads(modelconfig.config_bytes(drafter, os.path.join(CATALOG, drafter)))
+    return ns["dflash_has_any_non_causal"](types.SimpleNamespace(**c))
+
+
+def resolve_once(v, model, cap, kv_dtype, facts, tp=1, spec=None):
     """vLLM's block size for one model on one capability under one setting of the facts, or
-    (None, reason) when vLLM finds no valid backend for a layer."""
+    (None, reason) when vLLM finds no valid backend for a layer. spec is None, or the drafter run with the
+    target: (drafter, stated draft backend or None, adaptive verification, use_non_causal)."""
+    from vllm.v1.attention.backends.registry import AttentionBackendEnum
     from vllm.v1.attention.selector import AttentionSelectorConfig
+    from vllm.utils.import_utils import resolve_obj_by_qualname
 
     v.stubs.FACTS.update(facts)
     v.Sim.cap = cap
     vc = v.VllmConfig()
     # Each layer is built with the per-rank head counts (gpt_oss.py:178-190 num_local_attention_heads,
     # mla_attention.py:523-530 num_local_heads); a KV head is replicated when tp exceeds them.
-    layers = [dict(L, num_heads=max(1, L["num_heads"] // tp), num_kv_heads=max(1, L["num_kv_heads"] // tp))
-              for L in LAYERS[model]]
+    def per_rank(L, **kw):
+        return dict(L, num_heads=max(1, L["num_heads"] // tp), num_kv_heads=max(1, L["num_kv_heads"] // tp), **kw)
+    adaptive = bool(spec and spec[2])
+    layers = [per_rank(L, adaptive=adaptive) for L in LAYERS[model]]
+    if spec:
+        layers += [per_rank(L, adaptive=adaptive, non_causal=spec[3], backend=spec[1]) for L in DRAFTERS[spec[0]]["layers"]]
     # What the layer's backend consults from the config (flashinfer.py:544-552): the head counts.
     vc.model_config = types.SimpleNamespace(
         get_num_attention_heads=lambda pc: layers[0]["num_heads"],
@@ -321,15 +398,26 @@ def resolve_once(v, model, cap, kv_dtype, facts, tp=1):
             cfg = AttentionSelectorConfig(
                 head_size=L["head_size"], dtype=v.torch.bfloat16, kv_cache_dtype=kv_dtype, block_size=None,
                 use_mla=L.get("use_mla", False), has_sink=L.get("has_sink", False),
-                use_sparse=L.get("use_sparse", False), has_sliding_window=L.get("has_sliding_window", False))
-            valid, invalid = v.Sim.get_valid_backends(v.DeviceCapability(*cap), cfg, num_heads=L["num_heads"])
-            if not valid:
-                reasons = {k.name: r[1] for k, r in invalid.items()}
-                return None, f"no valid backend for a layer ({reasons})"
-            sel = min(valid, key=lambda c: c.priority)
-            if sel.backend_class not in backends:
-                backends.append(sel.backend_class)
-                names.append(sel.backend.name)
+                use_sparse=L.get("use_sparse", False), has_sliding_window=L.get("has_sliding_window", False),
+                use_non_causal=L.get("non_causal", False), use_adaptive_verification=L["adaptive"])
+            if L.get("backend"):
+                # A stated backend: vLLM's own check of it alone (platforms/cuda.py:471-488).
+                try:
+                    cls = resolve_obj_by_qualname(v.Sim.get_attn_backend_cls(
+                        AttentionBackendEnum[L["backend"]], cfg, num_heads=L["num_heads"]))
+                except ValueError as e:
+                    return None, f"the stated draft backend is refused ({e})"
+                name = cls.get_name()
+            else:
+                valid, invalid = v.Sim.get_valid_backends(v.DeviceCapability(*cap), cfg, num_heads=L["num_heads"])
+                if not valid:
+                    reasons = {k.name: r[1] for k, r in invalid.items()}
+                    return None, f"no valid backend for a layer ({reasons})"
+                sel = min(valid, key=lambda c: c.priority)
+                cls, name = sel.backend_class, sel.backend.name
+            if cls not in backends:
+                backends.append(cls)
+                names.append(name)
         size = v.Sim._preferred_block_size_for_backends(backends, v.default_block_size, vc)
     return (size, "/".join(names)), None
 
@@ -340,66 +428,81 @@ def run(vllm_dir):
     rows = []
     caps = sorted(set(COMPUTE_CAPABILITY.values()))
     for model, cap, kv in itertools.product(sorted(LAYERS), caps, KV_DTYPES):
-        gpu = "/".join(sorted(g for g, c in COMPUTE_CAPABILITY.items() if c == cap))
-        results = {}
-        for vals in itertools.product([False, True], repeat=len(fact_names)):
-            facts = dict(zip(fact_names, vals))
-            # The size must also be the same at every tensor-parallel width; a width that
-            # changes it makes the combination depend on tp, and it is refused.
-            per_tp = {tp: resolve_once(v, model, cap, kv, facts, tp) for tp in TP_WIDTHS}
-            outs = {tp: r[0] for tp, r in per_tp.items()}
-            if any(o is None for o in outs.values()):
-                results[tuple(vals)] = next((None, r[1]) for r in per_tp.values() if r[1])
-            elif len({o[0] for o in outs.values()}) > 1:
-                results[tuple(vals)] = (None, "the size depends on the tensor-parallel width: " +
-                                        ", ".join(f"tp{t}={o[0]}" for t, o in sorted(outs.items())))
-            else:
-                results[tuple(vals)] = (outs[TP_WIDTHS[0]], None)
-        # The settings that agree with what is assumed for this capability; all 16 when nothing is.
-        assumed = ASSUMED_FACTS.get(cap, {})
-
-        def agrees(vals):
-            return all(dict(zip(fact_names, vals))[f] == want for f, (want, _) in assumed.items())
-
-        kept = {k: r for k, r in results.items() if agrees(k)}
-        sizes = {r[0][0] if r[0] else None for r in kept.values()}
-        backends = sorted({r[0][1] for r in kept.values() if r[0]})
-        # A combination rests on an assumption when the size differs over all 16 settings.
-        every = {r[0][0] if r[0] else None for r in results.values()}
-        assumed_facts = {f: ev for f, (_, ev) in assumed.items()} if len(sizes) == 1 and None not in sizes and len(every) > 1 else {}
-        if None in sizes:
-            first_err = next(r[1] for r in kept.values() if r[1])
-            status, size = "refused", None
-            note = first_err
-        elif len(sizes) == 1:
-            status, size, note = "resolved", sizes.pop(), ("the same under every setting of " + ", ".join(fact_names) +
-                                                     (" that agrees with " + ", ".join(f"{f}={int(w)}" for f, (w, _) in sorted(assumed.items()))
-                                                      if assumed_facts else "") +
-                                                     " and at every tensor-parallel width in " + str(TP_WIDTHS) + " (valid up to tp %d only)" % max(TP_WIDTHS))
-        else:
-            status, size = "refused", None
-            differs = []
-            for i, f in enumerate(fact_names):
-                for vals in itertools.product([False, True], repeat=len(fact_names)):
-                    if vals[i]:
-                        continue
-                    other = list(vals)
-                    other[i] = True
-                    if not (agrees(vals) and agrees(other)):
-                        continue
-                    a, b = results[tuple(vals)][0], results[tuple(other)][0]
-                    if a and b and a[0] != b[0]:
-                        differs.append(f)
-                        break
-            note = "depends on " + ", ".join(sorted(set(differs)) or fact_names)
-        rows.append(dict(model=model, gpu=gpu, capability=f"{cap[0]}.{cap[1]}", kv_cache_dtype=kv, status=status,
-                         path="selector", block_size=size, backends=backends,
-                         assumed_facts=assumed_facts,
-                         by_facts={",".join(f"{n}={int(x)}" for n, x in zip(fact_names, k)): (r[0][0] if r[0] else None)
-                                   for k, r in results.items()},
-                         note=note))
+        rows.append(combination(v, fact_names, model, cap, kv))
+    for drafter in sorted(DRAFTERS):
+        d = DRAFTERS[drafter]
+        non_causal = draft_non_causal(vllm_dir, drafter)
+        for model, cap, kv, backend, adaptive in itertools.product(
+                d["targets"], caps, KV_DTYPES, DRAFT_BACKENDS, [False, True]):
+            rows.append(combination(v, fact_names, model, cap, kv, (drafter, backend, adaptive, non_causal)))
     rows.extend(dsv4_rows(v, fact_names, caps, vllm_dir))
     return v, fact_names, rows
+
+
+def combination(v, fact_names, model, cap, kv, spec=None):
+    """The row for one model (with its drafter when spec is given), capability and KV dtype."""
+    gpu = "/".join(sorted(g for g, c in COMPUTE_CAPABILITY.items() if c == cap))
+    results = {}
+    for vals in itertools.product([False, True], repeat=len(fact_names)):
+        facts = dict(zip(fact_names, vals))
+        # The size must also be the same at every tensor-parallel width; a width that
+        # changes it makes the combination depend on tp, and it is refused.
+        per_tp = {tp: resolve_once(v, model, cap, kv, facts, tp, spec) for tp in TP_WIDTHS}
+        outs = {tp: r[0] for tp, r in per_tp.items()}
+        if any(o is None for o in outs.values()):
+            results[tuple(vals)] = next((None, r[1]) for r in per_tp.values() if r[1])
+        elif len({o[0] for o in outs.values()}) > 1:
+            results[tuple(vals)] = (None, "the size depends on the tensor-parallel width: " +
+                                    ", ".join(f"tp{t}={o[0]}" for t, o in sorted(outs.items())))
+        else:
+            results[tuple(vals)] = (outs[TP_WIDTHS[0]], None)
+    # The settings that agree with what is assumed for this capability; all 16 when nothing is.
+    assumed = ASSUMED_FACTS.get(cap, {})
+
+    def agrees(vals):
+        return all(dict(zip(fact_names, vals))[f] == want for f, (want, _) in assumed.items())
+
+    kept = {k: r for k, r in results.items() if agrees(k)}
+    sizes = {r[0][0] if r[0] else None for r in kept.values()}
+    backends = sorted({r[0][1] for r in kept.values() if r[0]})
+    # A combination rests on an assumption when the size differs over all 16 settings.
+    every = {r[0][0] if r[0] else None for r in results.values()}
+    assumed_facts = {f: ev for f, (_, ev) in assumed.items()} if len(sizes) == 1 and None not in sizes and len(every) > 1 else {}
+    if None in sizes:
+        first_err = next(r[1] for r in kept.values() if r[1])
+        status, size = "refused", None
+        note = first_err
+    elif len(sizes) == 1:
+        status, size, note = "resolved", sizes.pop(), ("the same under every setting of " + ", ".join(fact_names) +
+                                                 (" that agrees with " + ", ".join(f"{f}={int(w)}" for f, (w, _) in sorted(assumed.items()))
+                                                  if assumed_facts else "") +
+                                                 " and at every tensor-parallel width in " + str(TP_WIDTHS) + " (valid up to tp %d only)" % max(TP_WIDTHS))
+    else:
+        status, size = "refused", None
+        differs = []
+        for i, f in enumerate(fact_names):
+            for vals in itertools.product([False, True], repeat=len(fact_names)):
+                if vals[i]:
+                    continue
+                other = list(vals)
+                other[i] = True
+                if not (agrees(vals) and agrees(other)):
+                    continue
+                a, b = results[tuple(vals)][0], results[tuple(other)][0]
+                if a and b and a[0] != b[0]:
+                    differs.append(f)
+                    break
+        note = "depends on " + ", ".join(sorted(set(differs)) or fact_names)
+    row = dict(model=model, gpu=gpu, capability=f"{cap[0]}.{cap[1]}", kv_cache_dtype=kv, status=status,
+               path="selector", block_size=size, backends=backends,
+               assumed_facts=assumed_facts,
+               by_facts={",".join(f"{n}={int(x)}" for n, x in zip(fact_names, k)): (r[0][0] if r[0] else None)
+                         for k, r in results.items()},
+               note=note)
+    if spec:
+        row["speculative"] = dict(method=DRAFTERS[spec[0]]["method"], draft_model=spec[0],
+                                  attention_backend=spec[1], adaptive_verification=spec[2])
+    return row
 
 
 def declared_sizes(path, cls):
@@ -512,12 +615,21 @@ def render_table(v, fact_names, rows):
     out.append("\t".join(hdr))
     for r in rows:
         sizes = [str(r["by_facts"][",".join(f"{n}={int(x)}" for n, x in zip(fact_names, k))]) for k in itertools.product([False, True], repeat=len(fact_names))]
-        out.append("\t".join([r["model"], r["gpu"], r["capability"], r["kv_cache_dtype"], "/".join(r["backends"]) or "-",
+        out.append("\t".join([row_name(r), r["gpu"], r["capability"], r["kv_cache_dtype"], "/".join(r["backends"]) or "-",
                               r["status"], str(r["block_size"]) if r["block_size"] else "-"] + sizes))
     for r in rows:
         if r["status"] == "refused":
-            out.append(f"# refused: {r['model']} {r['gpu']} {r['kv_cache_dtype']}: {r['note']}")
+            out.append(f"# refused: {row_name(r)} {r['gpu']} {r['kv_cache_dtype']}: {r['note']}")
     return "\n".join(out) + "\n"
+
+
+def row_name(r):
+    """The model column: the target, and for a speculative row its drafter, draft backend and verification."""
+    s = r.get("speculative")
+    if not s:
+        return r["model"]
+    return "%s+%s:%s[%s,%s]" % (r["model"], s["method"], s["draft_model"], s["attention_backend"] or "auto",
+                                "adaptive" if s["adaptive_verification"] else "fixed")
 
 
 def as_json(v, fact_names, rows):
@@ -531,7 +643,8 @@ def as_json(v, fact_names, rows):
         "not_resolved": NOT_RESOLVED,
         # Model-level facts the rows were run with (MM_PREFIX_LM): a pool that changes one is refused.
         "model_flags": {m: {"is_mm_prefix_lm": True} for m in sorted(MM_PREFIX_LM) if MM_PREFIX_LM[m]},
-        "combinations": [{k: r[k] for k in ("model", "gpu", "capability", "kv_cache_dtype", "status", "path", "block_size", "backends", "assumed_facts", "by_facts", "note")} for r in rows],
+        # A speculative row also names its drafter (speculative); other rows carry no such key.
+        "combinations": [{k: r[k] for k in ("model", "gpu", "capability", "kv_cache_dtype", "status", "path", "block_size", "backends", "assumed_facts", "by_facts", "note", "speculative") if k in r} for r in rows],
     }, indent=1, sort_keys=True) + "\n"
 
 
@@ -547,7 +660,8 @@ def main(argv):
     else:
         for path, want in [(argv[3], as_json(v, fact_names, rows))] + (
                 [(argv[4], render_table(v, fact_names, rows))] if len(argv) > 4 else []):
-            if want != open(path).read():
+            got = gzip.decompress(open(path, "rb").read()).decode() if path.endswith(".gz") else open(path).read()
+            if want != got:
                 print(f"{path} differs from what the oracle prints; regenerate it")
                 return 1
             print(f"{path}: current")

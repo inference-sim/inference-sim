@@ -45,9 +45,11 @@ const MaxBlockSizeTP = 16
 // combination resolves only if the size is the same at all of them. The table is therefore
 // valid for a tensor-parallel width up to MaxBlockSizeTP, and ResolveBlockSize refuses a wider one.
 // CI regenerates the table from vLLM's own code and fails if the committed file differs.
+// It is committed gzip-compressed (gzip -n -9), as the recorded table is, so the module stays under
+// 100 MB (SUB-13).
 //
-//go:embed blocksize_table.json
-var blockSizeTable []byte
+//go:embed blocksize_table.json.gz
+var blockSizeTableGz []byte
 
 // blockSizeRecordedTable is the same oracle's output at v0.33.0 (recordedRunsCommit), the release
 // the committed server logs of recorded runs come from. The two commits differ in
@@ -78,6 +80,29 @@ type blockSizeCombination struct {
 	AssumedFacts map[string]string `json:"assumed_facts"`
 	ByFacts      map[string]int    `json:"by_facts"`
 	Note         string            `json:"note"`
+	// Speculative is the drafter a row was run with, its layers joining the target's in the
+	// selection; nil for a row of the target alone.
+	Speculative *blockSizeSpeculative `json:"speculative,omitempty"`
+}
+
+// blockSizeSpeculative is the drafter a speculative row was run with (oracle DRAFTERS).
+type blockSizeSpeculative struct {
+	Method     string `json:"method"`
+	DraftModel string `json:"draft_model"`
+	// AttentionBackend is speculative_config.attention_backend, nil when unstated.
+	AttentionBackend *string `json:"attention_backend"`
+	// AdaptiveVerification is speculative_config.enable_adaptive_verification.
+	AdaptiveVerification bool `json:"adaptive_verification"`
+}
+
+// matches reports whether the row was run with the input's drafter.
+func (s *blockSizeSpeculative) matches(in BlockSizeInput) bool {
+	backend := ""
+	if s.AttentionBackend != nil {
+		backend = *s.AttentionBackend
+	}
+	return s.Method == in.SpeculativeMethod && s.DraftModel == in.DraftModel &&
+		backend == in.DraftAttentionBackend && s.AdaptiveVerification == in.AdaptiveVerification
 }
 
 // blockSizeModelFlags are the model-level facts a model's rows were run with.
@@ -113,19 +138,25 @@ type blockSizeFile struct {
 
 var (
 	// Each table is parsed once, on its first use, not at start-up.
-	blockSizes         = sync.OnceValue(func() blockSizeFile { return mustLoadBlockSizes(blockSizeTable, "blocksize_table.json") })
+	blockSizes = sync.OnceValue(func() blockSizeFile {
+		return mustLoadBlockSizes(mustGunzip(blockSizeTableGz, "blocksize_table.json.gz"), "blocksize_table.json.gz")
+	})
 	recordedBlockSizes = sync.OnceValue(func() blockSizeFile {
-		z, err := gzip.NewReader(bytes.NewReader(blockSizeRecordedTableGz))
-		if err != nil {
-			panic(fmt.Sprintf("vllm: blocksize_table_recorded.json.gz: %v", err))
-		}
-		raw, err := io.ReadAll(z)
-		if err != nil {
-			panic(fmt.Sprintf("vllm: blocksize_table_recorded.json.gz: %v", err))
-		}
-		return mustLoadBlockSizes(raw, "blocksize_table_recorded.json.gz")
+		return mustLoadBlockSizes(mustGunzip(blockSizeRecordedTableGz, "blocksize_table_recorded.json.gz"), "blocksize_table_recorded.json.gz")
 	})
 )
+
+func mustGunzip(gz []byte, name string) []byte {
+	z, err := gzip.NewReader(bytes.NewReader(gz))
+	if err != nil {
+		panic(fmt.Sprintf("vllm: %s: %v", name, err))
+	}
+	raw, err := io.ReadAll(z)
+	if err != nil {
+		panic(fmt.Sprintf("vllm: %s: %v", name, err))
+	}
+	return raw
+}
 
 func mustLoadBlockSizes(raw []byte, name string) blockSizeFile {
 	var f blockSizeFile
@@ -183,9 +214,17 @@ type BlockSizeInput struct {
 	// KVCacheDType is the KV dtype that runs, "auto" when unstated.
 	KVCacheDType string
 	// Speculative is whether the pool's speculation adds attention layers whose backends join the
-	// selection (platforms/interface.py:674-697, _find_non_ssm_backends): see
+	// selection (platforms/interface.py:708-726@3b3ffc97, _find_non_ssm_backends): see
 	// SpeculationAddsAttentionLayers.
 	Speculative bool
+	// SpeculativeMethod and DraftModel are speculative_config.method and the catalog drafter
+	// (speculative_config.model, "" for the target's own speculator). DraftAttentionBackend is
+	// speculative_config.attention_backend upper-cased, "" when unstated or "auto". DraftKVCacheDType is
+	// speculative_config.kv_cache_dtype, "" when unstated. AdaptiveVerification is
+	// speculative_config.enable_adaptive_verification. A speculative input resolves only from a row
+	// the oracle ran with the same drafter.
+	SpeculativeMethod, DraftModel, DraftAttentionBackend, DraftKVCacheDType string
+	AdaptiveVerification                                                    bool
 	// ContextParallel is whether the pool shards a sequence (dcp or pcp above 1), which the
 	// selector's validity filter reads (v1/attention/selector.py:175-177@3b3ffc97, use_pcp and use_dcp).
 	ContextParallel bool
@@ -275,9 +314,9 @@ func selectorEnv(name string) bool {
 // Not modelled, so refused: a hybrid model's alignment to the recurrent page (:812-816, :969) and
 // the heterogeneous-KV-dtype alignment (:818-822, :855, when kv_cache_dtype_skip_layers is set),
 // which apply after this size is chosen and can change it; a model that selects backends outside
-// the selector; a speculative drafter; context parallelism; the attention settings the oracle did
-// not run. A table recorded at another commit is not read: a build that moves the pin must re-run
-// oracle/blocksize first.
+// the selector; a speculative drafter the oracle did not run with the model (oracle DRAFTERS);
+// context parallelism; the attention settings the oracle did not run. A table recorded at another
+// commit is not read: a build that moves the pin must re-run oracle/blocksize first.
 func ResolveBlockSize(in BlockSizeInput) (BlockSize, error) {
 	return resolveAtCommit(blockSizes(), upstream.Commit, in)
 }
@@ -295,10 +334,21 @@ func resolveAtCommit(t blockSizeFile, commit string, in BlockSizeInput) (BlockSi
 // whatever commit the build models: the block size a measured run of a release whose default was 16
 // ran with, where the pin's is 64 (#2678). The engine never sizes its blocks from it. The kernel
 // model resolves it beside the pin's answer for an unstated block_size
-// (kernelmodel/engine_settings.go:159), and the scoring harness restates a measured run's scenario
+// (kernelmodel/engine_settings.go:164), and the scoring harness restates a measured run's scenario
 // with it (build/runsettings.go:84, StatedBlockSize); tests compare the oracle with the logged runs.
 func ResolveBlockSizeAsRecorded(in BlockSizeInput) (BlockSize, error) {
 	return resolveBlockSizeFrom(recordedBlockSizes(), in)
+}
+
+// runsDrafter reports whether the table holds a row run with the input's drafter, method and
+// stated draft attention backend.
+func runsDrafter(blockSizes blockSizeFile, in BlockSizeInput) bool {
+	for _, c := range blockSizes.Combinations {
+		if c.Speculative != nil && c.Model == in.Model && c.Speculative.matches(in) {
+			return true
+		}
+	}
+	return false
 }
 
 func resolveBlockSizeFrom(blockSizes blockSizeFile, in BlockSizeInput) (BlockSize, error) {
@@ -312,8 +362,11 @@ func resolveBlockSizeFrom(blockSizes blockSizeFile, in BlockSizeInput) (BlockSiz
 	switch {
 	case in.TP > MaxBlockSizeTP:
 		return refuse(fmt.Sprintf("tensor_parallel_size %d is wider than the %d the oracle ran, and the per-rank head counts it feeds vLLM's selection change with the width", in.TP, MaxBlockSizeTP))
-	case in.Speculative:
+	case in.Speculative && !runsDrafter(blockSizes, in):
 		return refuse("a speculative drafter adds attention layers whose backends join the selection, which the oracle does not run")
+	case in.Speculative && in.DraftKVCacheDType != "":
+		// The drafter's layers then take that cache dtype (v1/worker/gpu/spec_decode/dflash/utils.py:33-40@3b3ffc97).
+		return refuse("speculative_config.kv_cache_dtype is stated, which the oracle does not run")
 	case in.ContextParallel:
 		return refuse("decode or prefill context parallelism changes which backends are valid (use_pcp and use_dcp, v1/attention/selector.py:175-177@3b3ffc97, refused by a backend without PCP or DCP support, v1/attention/backend.py:364-367@3b3ffc97), which the oracle does not run")
 	case in.UsesTRTLLMAttention:
@@ -335,18 +388,30 @@ func resolveBlockSizeFrom(blockSizes blockSizeFile, in BlockSizeInput) (BlockSiz
 		if c.Model != in.Model || c.Capability != in.Capability || c.KVCacheDType != in.KVCacheDType {
 			continue
 		}
+		if (c.Speculative != nil) != in.Speculative || (in.Speculative && !c.Speculative.matches(in)) {
+			continue
+		}
 		if c.Status != "resolved" {
 			return refuse(fmt.Sprintf("%s on compute capability %s with KV dtype %s is not the same under every setting of what a CPU cannot discover: %s",
 				c.Model, c.Capability, c.KVCacheDType, c.Note))
 		}
 		var src string
-		if c.Path == "layer_backends" {
+		switch {
+		case c.Speculative != nil:
+			src = fmt.Sprintf(
+				"%s resolves an unstated block_size from the attention backends it selects (%s) for %s's layers and its %s drafter %s's on compute capability %s with KV dtype %s, "+
+					"since it sizes the blocks after it loads both (uniproc_executor.py:71-72, multiproc_executor.py:889-890@3b3ffc97; Platform._find_non_ssm_backends, "+
+					"vllm/platforms/interface.py:708-726@3b3ffc97), starting from CacheConfig.DEFAULT_BLOCK_SIZE %d (%s): Platform.update_block_size_for_backend, %s, "+
+					"_preferred_block_size_for_backends %s, backend selection platforms/cuda.py; the oracle's table, oracle/blocksize",
+				cite.release, strings.Join(c.Backends, ", "), c.Model, c.Speculative.Method, c.Speculative.DraftModel, c.Capability, c.KVCacheDType,
+				blockSizes.DefaultBlockSize, cite.defaultAt, cite.update, cite.preferred)
+		case c.Path == "layer_backends":
 			src = fmt.Sprintf(
 				"%s resolves an unstated block_size to the smallest size the attention backends of %s's layers all accept (%s) on compute capability %s, starting from "+
 					"CacheConfig.DEFAULT_BLOCK_SIZE %d (%s): Platform.update_block_size_for_backend, %s, _preferred_block_size_for_backends %s; "+
 					"the oracle's table, oracle/blocksize",
 				cite.release, c.Model, strings.Join(c.Backends, ", "), c.Capability, blockSizes.DefaultBlockSize, cite.defaultAt, cite.update, cite.preferred)
-		} else {
+		default:
 			src = fmt.Sprintf(
 				"%s resolves an unstated block_size from the attention backend it selects (%s) for %s on compute capability %s with KV dtype %s, starting from "+
 					"CacheConfig.DEFAULT_BLOCK_SIZE %d (%s): Platform.update_block_size_for_backend, %s, _preferred_block_size_for_backends %s, backend selection platforms/cuda.py; "+

@@ -66,7 +66,7 @@ jobs:
           catalog="$RUNNER_TEMP/catalog-models"
           rm -rf "$catalog"; cp -R "$GITHUB_WORKSPACE/substrate/catalog/models" "$catalog"
           find "$catalog" -name config.json.gz -exec gunzip {} +
-          BLIS_ORACLE_CATALOG="$catalog" python -I oracle/blocksize/oracle.py vllm-engine-source check core/vllm/blocksize_table.json oracle/blocksize/TABLE.tsv
+          BLIS_ORACLE_CATALOG="$catalog" python -I oracle/blocksize/oracle.py vllm-engine-source check core/vllm/blocksize_table.json.gz oracle/blocksize/TABLE.tsv
       # A stated attention backend is checked against each layer by vLLM's own selection
       # (core/lowering attention_backend.go): the oracle runs get_attn_backend_cls on this CPU for every
       # layer shape of the catalog (oracle/attnbackend/domain.json), and the committed table must equal
