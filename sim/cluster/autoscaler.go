@@ -4,6 +4,7 @@
 package cluster
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"math/rand"
@@ -107,6 +108,11 @@ type ScaleDecision struct {
 	ModelID string
 	Variant VariantSpec
 	Delta   int // +N = scale up by N replicas, -N = scale down by N replicas; never 0
+	// Role is the prefill or decode pool a scale-up of a P/D deployment adds pods to (#2826 H3b).
+	// Zero, as the built-in pipeline leaves it, names the one P/D pool whose pods have the
+	// decision's variant. Zero is the only value outside a P/D deployment and on a scale-down
+	// (per-role scale-down is #2969).
+	Role PoolRole
 	// Utilization, RequiredCapacity and SpareCapacity are the analyzer's signals for the model at the
 	// tick that made the decision, filled in by the pipeline for the trace (#743).
 	Utilization, RequiredCapacity, SpareCapacity float64
@@ -405,6 +411,11 @@ func (p *autoscalerPipeline) actuate(_ *ClusterSimulator, decisions []ScaleDecis
 		return
 	}
 	if err := p.actuator.Apply(decisions); err != nil {
+		if errors.Is(err, ErrDecisionRefused) {
+			// Refused before anything was applied; the actuator logged the refusal once.
+			logrus.Debugf("[autoscaler] actuate: %v", err)
+			return
+		}
 		logrus.Errorf("[autoscaler] actuate: Apply returned error: %v", err)
 	}
 }
