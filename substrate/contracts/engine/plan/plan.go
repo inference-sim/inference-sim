@@ -141,6 +141,14 @@ type PoolPlan struct {
 	// states only what each node is and the engine names the ones it shards. Every node of
 	// the pool's model with a listed role is token-sharded. Empty is none.
 	TokenShardedRoles []string
+	// FusedGEMMRoles are the roles of the model graph's GEMM nodes that the engine runs inside
+	// one fused kernel launch with other work, where the GEMM's weight read and its compute
+	// overlap. Such a GEMM costs the longer of its compute and its weight read, not their sum,
+	// whatever composition the layer's other GEMMs take. Which GEMMs an engine's kernel fuses is
+	// the engine's lowering of the model (SUB-15), so the graph states only what each node is and
+	// the engine names the ones it fuses. Every GEMM of the pool's model with a listed role is
+	// fused. Empty is none.
+	FusedGEMMRoles []string
 }
 
 // HeadPad is one step of a kernel's query-head padding: a rank whose own head count is below Below
