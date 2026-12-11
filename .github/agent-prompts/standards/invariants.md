@@ -828,11 +828,11 @@ git grep -o 'INV-L4' -- 'sim/**' 'cmd/**' | wc -l
 
 #### INV-PD-5: Pool Stability
 
-**Statement:** Pool membership is fixed at construction time and never changes during simulation.
+**Statement:** A pod's pool membership is fixed when it joins and never changes during simulation: the startup pods' at construction, and a pod an autoscaler adds to a prefill or decode pool when it is placed (#2826 H3b), with its pool's role. No pod's role is reassigned, and a run that never scales a P/D pool up has the membership it was constructed with.
 
-**Verification:** `sim/cluster/disaggregation_test.go` — `TestDisaggregation_PoolStability` compares `PoolMembership()` before and after `Run()`.
+**Verification:** `sim/cluster/disaggregation_test.go` — `TestDisaggregation_PoolStability` compares `PoolMembership()` before and after `Run()`. `sim/cluster/pd_ranks_test.go` — `TestPDScaleUp_PlacesOnLowestFreeRankWithRole` and `TestPDScaleUp_RandomSequencesKeepCapacityRanksAndOrder` check each added pod's role.
 
-**Evidence:** `BuildPoolMembershipFromIndices` is called once in `NewClusterSimulator` and stored in `cs.poolMembership`. No code path in `Run()` modifies this map.
+**Evidence:** `BuildPoolMembershipFromIndices` is called once in `NewClusterSimulator` and stored in `cs.poolMembership`. The one other writer is `addLivePDInstance` (`sim/cluster/pd_ranks.go`), which adds the entry of a new pod ID before the pod is built; no code path in `Run()` changes an existing entry.
 
 #### INV-PD-6: Metric Map Parent Granularity
 
