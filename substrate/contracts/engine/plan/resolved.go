@@ -389,7 +389,6 @@ func (p PoolPlan) ValidateResolved() error {
 		}
 	}
 	negative("Batch.Requests", int64(p.Batch.Requests))
-	negative("PrefillExpertGroups", int64(p.PrefillExpertGroups))
 	negative("Batch.Tokens", int64(p.Batch.Tokens))
 	negative("MaxContext", int64(p.MaxContext))
 	negative("PageTokens", int64(p.PageTokens))
@@ -479,9 +478,6 @@ func (p PoolPlan) ValidateResolved() error {
 	checkBytes("PrefillTailMetadataBytes", p.PrefillTailMetadataBytes)
 	if p.PrefillMetadataSegmentLimit < 0 || (len(p.PrefillTailMetadataBytes) > 0 && p.PrefillMetadataSegmentLimit == 0) {
 		bad = append(bad, "PrefillMetadataSegmentLimit must be positive for tail metadata")
-	}
-	if p.PrefillExpertGroups < 0 {
-		bad = append(bad, "PrefillExpertGroups must not be negative")
 	}
 	for i, e := range p.PrefillExchanges {
 		at := fmt.Sprintf("PrefillExchanges[%d]", i)

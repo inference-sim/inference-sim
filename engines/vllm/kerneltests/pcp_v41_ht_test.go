@@ -60,7 +60,7 @@ func TestV41PCPHTPricesLocalDispatchAndCompleteExpertInput(t *testing.T) {
 				t.Fatalf("doubling PCP did not halve rate-dependent traffic: %s vs %s", previous, delta)
 			}
 			previous = delta
-			wrong := buildEditingPlan(t, in, func(p *plan.Lowered) { p.Plan.PrefillExpertGroups = 0 }).StepTime(b)
+			wrong := buildEditingPlan(t, in, func(p *plan.Lowered) { p.Plan.PrefillExpertsGathered = false }).StepTime(b)
 			if wrong.NoOverlap >= slow.NoOverlap {
 				t.Fatal("dropping remote expert inputs did not reduce compute cost")
 			}

@@ -358,18 +358,44 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 	if err := refuseV4Layouts(in, c.grafted, eng, record); err != nil {
 		return nil, err
 	}
-	if arch == enginefacts.ArchDeepseekV41 && v41PCPPriceSupported(pl, eng, in.Rules.EffectiveAll2AllBackend(eng.All2AllBackend)) {
-		resolved := eng
-		if resolved.MaxNumSeqs <= 0 {
-			resolved.MaxNumSeqs = defaultMaxNumSeqs(c.chip)
+	if arch == enginefacts.ArchDeepseekV41 && v41PCPExpertsGathered(pl, in.Rules.EffectiveAll2AllBackend(eng.All2AllBackend)) {
+		// Which ranks' rows reach the routed expert pool follows the layout alone.
+		p.PrefillExpertsGathered = true
+		// Whether the compressor's own exchanges can be priced exactly additionally depends on
+		// this execution path having been audited, and the speculative one has not been.
+		// refuseV4PCP has already limited a drafter here to fixed-length DSpark at pp 1
+		// without adaptive verification, so that is the one speculative layout that reaches
+		// this point, and what its verify step moves through the compressor is unaudited.
+		if !eng.Speculating() {
+			resolved := eng
+			if resolved.MaxNumSeqs <= 0 {
+				resolved.MaxNumSeqs = defaultMaxNumSeqs(c.chip)
+			}
+			p.PrefillExchanges = v41PrefillExchanges(g, resolved)
+			p.GatheredTokenRoles = []string{"index_wk", "compressor_rope_quant_insert", "index_k_norm_rope_store"}
+			p.GatheredCacheWrites = true
+			p.PrefillMetadataBytes = v41PrefillMetadata(g)
+			p.PrefillTailMetadataBytes = []int{8}
+			p.PrefillMetadataSegmentLimit = 2 * resolved.MaxNumSeqs
+			// The gathered stream is each context rank's own chunk rows. A rank that hits the
+			// prefix cache skips those rows, so its real gather, and the expert input that
+			// follows it, is smaller than this prices. The exchanges themselves still run.
+			if eng.EnablePrefixCaching == nil || *eng.EnablePrefixCaching {
+				note("enable_prefix_caching", "true",
+					"the prefill-context exchanges and the routed expert input are priced over every "+
+						"chunk row at every context rank; a rank that serves part of its chunk from the "+
+						"prefix cache gathers fewer rows than this, so a cache-hitting prefill step is "+
+						"priced high (the bounded-replay integration is "+
+						"https://github.com/inference-sim/inference-sim/issues/2895)")
+			}
+		} else {
+			note("speculative_config", "dspark",
+				"the routed expert input is priced from every prefill-context rank, but the "+
+					"cache-input exchanges keep the gather inferred from each layer's attention "+
+					"geometry: what a fixed-length DSpark verify step moves through the compressor "+
+					"is not audited. This applies to the deployment, so an ordinary prompt-prefill "+
+					"step in it takes the inferred gather too, not only a verify step")
 		}
-		p.PrefillExchanges = v41PrefillExchanges(g, resolved)
-		p.GatheredTokenRoles = []string{"index_wk", "compressor_rope_quant_insert", "index_k_norm_rope_store"}
-		p.GatheredCacheWrites = true
-		p.PrefillExpertGroups = pl.PCP
-		p.PrefillMetadataBytes = v41PrefillMetadata(g)
-		p.PrefillTailMetadataBytes = []int{8}
-		p.PrefillMetadataSegmentLimit = 2 * resolved.MaxNumSeqs
 	}
 
 	// The recurrent cache as it runs. vLLM 3b3ffc97 has no mamba_cache_mode (9a4930a797): a

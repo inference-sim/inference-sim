@@ -47,24 +47,36 @@ the cost model, a hardware fact, a coefficient or a router; those are the substr
   commit (design 12.4), the surface, field, source, model and coefficient changes; its docstring
   gives the command.
 
+## DeepSeek-V4.1-Flash prefill context parallelism
+
+A specialized resource plan prices PCP on this model, on SM90/SM100 at PP1/DP1/DCP1 with
+expert parallelism and `allgather_reducescatter` or `deepep_high_throughput`
+(`core/lowering/pcp_v41.go`). It separates per-layer SWA KV and BF16 compressor latent
+gathers, FP32 compressor boundary rows, shared metadata, gathered indexer K production and
+cache writes, and the expert input from every context rank (`kerneltests/pcp_v41_test.go`).
+HT dispatch and combine use local input rows; expert compute includes remote inputs. Existing
+communication coefficients and buffer sizes apply and no calibration is added
+(`kerneltests/pcp_v41_ht_test.go`). Fixed eight-GPU checks cover TP4/PCP2, TP2/PCP4 and
+TP1/PCP8.
+
+**It does not read `enforce_eager`, `async_scheduling` or `enable_prefix_caching`**, because
+no vLLM code on either path does: the MoE dispatch gathers over the PCP group whenever the
+experts are sharded over pcp x tp, and the attention and compressor exchanges run on every
+forward under `use_pcp`. What those settings do change the kernel already models elsewhere —
+a captured step's launch count by graph mode, and the host overlap of async scheduling. An
+earlier form of the gate required all three, which left the default deployment on the generic
+plan, where routed expert work is counted at the local rows only; two identical layouts then
+priced up to 1.9x apart (`TestV41PCPPriceDoesNotReadTheExecutionSettings`,
+`TestV41PCPExpertAndExchangeWorkIsTheSameUnderEveryExecutionSetting`).
+
+Under prefix caching the gathered row count is priced without the cache's saving, which the
+lowering discloses as a note on `enable_prefix_caching`; bounded-replay integration is
+inference-sim#2895. Speculation, and PCP with KV transfer, stay outside the specialized plan
+— speculation changes the gathered shapes themselves, and the pinned vLLM refuses the latter
+combination. These are resource predictions without GPU latency validation, and the startup
+restrictions of the pinned vLLM are unchanged.
+
 ## Connections
-
-DeepSeek-V4.1-Flash PCP has a specialized resource plan for SM90/SM100,
-PP1/DP1/DCP1, expert parallelism with `allgather_reducescatter` or
-`deepep_high_throughput`, and eager synchronous execution with prefix caching
-and speculation disabled. Other accepted configurations retain the existing generic
-plan. The startup restrictions of the pinned vLLM remain unchanged.
-
-The specialized plan separates per-layer SWA KV and BF16 compressor latent gathers,
-FP32 compressor boundary rows, shared metadata, gathered indexer K production and
-cache writes, and the expert input from every context rank
-(`core/lowering/pcp_v41.go`, `kerneltests/pcp_v41_test.go`). Fixed eight-GPU
-checks include TP4/PCP2, TP2/PCP4 and TP1/PCP8 with DeepEP HT.
-HT dispatch/combine uses local input rows; expert compute includes remote inputs.
-Existing communication coefficients and buffer sizes apply; no calibration is added
-(`kerneltests/pcp_v41_ht_test.go`). These are resource predictions without GPU
-latency validation. Speculation, prefix-cache replay and PCP with KV transfer remain
-outside this specialized plan. The pinned vLLM refuses the latter combination.
 
 - **Imports** only `substrate/` (the `contracts/` packages and the cost model). The substrate
   imports nothing from this module, and no engine imports another (`internal/repocheck`).

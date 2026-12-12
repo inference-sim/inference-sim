@@ -1591,8 +1591,9 @@ type prefillShape struct{ scheduled, computed int }
 // whenever there is an MoE group to gather into.
 //
 // COVERAGE LIMIT: prefill-context ranks are not counted here. A PCP rank's prefill tokens
-// are its own share while its decode rows are replicated across the group, and how the MoE
-// gathers that mixture is not modelled.
+// are its own share while its decode rows are replicated across the group. A plan that
+// states PrefillExpertsGathered prices that mixture at the gathered count instead
+// (shapeOf); without it, this funnel leaves a PCP group's remote rows out.
 //
 // Returns 1 rather than 0 when DP is unset, so a scenario that omits it prices as it did
 // before this term existed.

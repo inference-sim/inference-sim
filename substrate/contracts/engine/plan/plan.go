@@ -142,10 +142,13 @@ type PoolPlan struct {
 	// the pool's model with a listed role is token-sharded. Empty is none.
 	TokenShardedRoles []string
 	// PrefillExchanges states the cache-input gathers of each layer kind instead of
-	// inferring them from its attention geometry. Empty preserves inference.
+	// inferring them from its attention geometry. Empty is none, and a layer kind no entry
+	// names keeps its inferred gather. A name that is no layer kind of the model is refused
+	// at construction: it would otherwise take the inferred gather in silence.
 	PrefillExchanges []PrefillExchange
 	// GatheredTokenRoles run over the gathered context stream, rather than its local
-	// query shard. Other nodes still run over the local stream.
+	// query shard. Other nodes still run over the local stream. A role no node of the model
+	// carries is refused at construction, since it would price nothing.
 	GatheredTokenRoles []string
 	// GatheredCacheWrites replicates newly written cache entries across the prefill
 	// context group; it does not replicate query-side elementwise work.
@@ -156,9 +159,11 @@ type PoolPlan struct {
 	// bounds segment rows independently of the token-sized metadata gathers.
 	PrefillTailMetadataBytes    []int
 	PrefillMetadataSegmentLimit int
-	// PrefillExpertGroups is how many local prefill streams reach the routed
-	// expert pool. Zero means one. Sharded decode requests contribute once globally.
-	PrefillExpertGroups int
+	// PrefillExpertsGathered states that the routed expert pool receives the prefill rows of
+	// every context rank, not just this rank's query shard. How many rows that is comes from
+	// the batch's global counts, not from this field, so it is a switch and not a width.
+	// Sharded decode requests contribute once globally.
+	PrefillExpertsGathered bool
 }
 
 // PrefillExchange replaces inferred sequence-parallel cache gathers for a layer kind.

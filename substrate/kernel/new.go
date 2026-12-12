@@ -441,11 +441,36 @@ func construct(in Inputs) (*Kernel, error) {
 	for _, r := range k.low.GatheredTokenRoles {
 		gatheredRoles[r] = true
 	}
+	// Every role the model's own nodes carry, as a set rather than a comparison: SUB-20's lint
+	// holds the list of Role comparisons in the cost model to the ones already there.
+	modelRoles := map[string]bool{}
+	for _, lk := range in.Model.LayerKinds {
+		for _, n := range lk.Nodes {
+			modelRoles[n.Role] = true
+		}
+	}
 	// A collective the engine adds to a layer kind the graph does not have would go unpriced.
 	for _, c := range k.low.Collectives.Added {
 		if !slices.ContainsFunc(in.Model.LayerKinds, func(lk model.LayerKind) bool { return plan.LayerSection(lk.ID) == c.Section }) {
 			return nil, fmt.Errorf("the plan adds a %s to %q (Plan.Collectives.Added), which is no layer kind of the "+
 				"model, so pricing would drop it", c.Op, c.Section)
+		}
+	}
+	// The same for the gathered prefill stream, and for the same reason. Unlike
+	// TokenShardedRoles above, these name one model's own nodes rather than the roles of an
+	// architecture's variants, so a name that matches nothing is a renamed graph role rather
+	// than a variant that lacks it: an exchange on an absent layer kind silently falls back to
+	// the inferred gather, and a gathered role no node carries silently prices nothing.
+	for i, e := range k.low.PrefillExchanges {
+		if !slices.ContainsFunc(in.Model.LayerKinds, func(lk model.LayerKind) bool { return lk.ID == e.LayerKind }) {
+			return nil, fmt.Errorf("the plan states Plan.PrefillExchanges[%d] on layer kind %q, which is no layer "+
+				"kind of the model, so pricing would fall back to the inferred gather", i, e.LayerKind)
+		}
+	}
+	for i, r := range k.low.GatheredTokenRoles {
+		if !modelRoles[r] {
+			return nil, fmt.Errorf("the plan names Plan.GatheredTokenRoles[%d] %q, which no node of the model "+
+				"carries, so its work would stay on the local stream unpriced", i, r)
 		}
 	}
 	built, err := price.BuildPlanWith(in.Model, newEmitter(k.low.Collectives.Runs, k.low.Sharding, k.low.Collectives.Added), price.PlanOptions{

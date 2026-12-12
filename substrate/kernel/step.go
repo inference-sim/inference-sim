@@ -26,7 +26,9 @@ type stepShape struct {
 	// the batch states them (Batch.GroupTokens).
 	funnel float64
 	// moeRows is the tokens per rank the grouped GEMM's efficiency ramp is read at: the
-	// group's tokens over the data-parallel width, which is this rank's own when the ranks run alike.
+	// group's tokens over the data-parallel width, which is this rank's own when the ranks run
+	// alike. Under PrefillExpertsGathered it is the whole gathered count instead, since the
+	// pool really does run over every context rank's rows.
 	moeRows float64
 	// spRows is the rows a token-sharded node sees under the model's own sequence
 	// parallelism: ceil(tokens / tp), since sp_shard pads the count to a multiple of tp.
@@ -264,7 +266,7 @@ func (k *Kernel) shapeOf(b kernel.Batch) stepShape {
 	tokensF := float64(tokens)
 	funnel := k.moeDPFunnel()
 	moeRows := tokensF
-	if groups := k.low.PrefillExpertGroups; groups > 1 && tokensF > 0 {
+	if k.low.PrefillExpertsGathered && tokensF > 0 {
 		// The query stream is local, while the routed expert pool receives tokens
 		// from every context rank, including sharded decode rows.
 		gathered := tokensF + float64(globalPrefillTokens-prefillTokens+globalDecodeTokens-decodeTokens)
@@ -1095,7 +1097,7 @@ func (k *Kernel) priceLayers(layers []price.PlannedLayer, fits [][]gemmFit, kv [
 			key := collKey{Op: c.Op, Group: c.Group}
 			elapsed := 0.0
 			if k.denseDispatch(key) {
-				if k.low.PrefillExpertGroups > 1 {
+				if k.low.PrefillExpertsGathered {
 					// Every context group's distinct rows reach these experts, even
 					// when the local residual stream is also split along the tensor axis.
 					elapsed = k.agrsDispatchSeconds(tokensF*c.BytesPerToken, s.funnel)
