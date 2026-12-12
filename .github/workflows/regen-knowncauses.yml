@@ -1,0 +1,67 @@
+name: regen-knowncauses
+
+# TEMPORARY workflow (issue #3002): regenerate the engine-agreement known_causes.json ratchet on a
+# Linux runner, where the full-space job checks it, so it is authoritative. Pure Go (go-toolchain
+# only, no oracle Python env). It reads the committed cases.json.gz / verdicts.json.gz already on
+# this branch, runs the -update-agreement-gaps path (which rewrites the auto-computed parts and
+# carries over unenrolled_causes), drops any unenrolled_causes entry whose model is now enrolled,
+# re-runs the update so Go re-encodes the file, and uploads the two known_causes.json. Removed
+# before the PR.
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - fix/agreement-cases-regen
+
+permissions:
+  contents: read
+
+env:
+  GOTOOLCHAIN: local
+
+jobs:
+  regen-knowncauses:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/go-toolchain
+      - name: rewrite the ratchet, drop stale unenrolled causes, rewrite again
+        env:
+          BLIS_AGREEMENT_FULL: "1"
+          BLIS_CLUSTER_MATRIX_WORKERS: "8"
+        run: |
+          set -euo pipefail
+          # First pass: recomputes the unenrolled list, classes, causes and started cases, and
+          # carries unenrolled_causes over unchanged. It fails if a carried cause names a model that
+          # is now enrolled; that is expected on this run, so do not stop on it.
+          go test -count=1 -timeout 50m -run '^TestEngineAgreement$' ./cmd -update-agreement-gaps || true
+          # Drop every unenrolled_causes entry whose model is no longer in the recomputed unenrolled
+          # list (enrollment is read from the recorded verdicts, so this is deterministic).
+          python3 - <<'PY'
+          import json
+          for e in ("vllm", "sglang"):
+              p = f"engines/{e}/oracle/agreement/known_causes.json"
+              k = json.load(open(p))
+              unen = set(k.get("unenrolled") or [])
+              uc = k.get("unenrolled_causes") or {}
+              stale = [m for m in uc if m not in unen]
+              for m in stale:
+                  del uc[m]
+              k["unenrolled_causes"] = uc
+              json.dump(k, open(p, "w"))
+              print(e, "dropped", stale)
+          PY
+          # Second pass: carries the cleaned unenrolled_causes and re-encodes the file with Go's
+          # encoder (stable formatting). This one must succeed.
+          go test -count=1 -timeout 50m -run '^TestEngineAgreement$' ./cmd -update-agreement-gaps
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: known-causes
+          path: |
+            engines/vllm/oracle/agreement/known_causes.json
+            engines/sglang/oracle/agreement/known_causes.json
+          if-no-files-found: error

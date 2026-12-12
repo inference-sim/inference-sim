@@ -3,80 +3,86 @@
   {
    "class": "beyond_oracle_depth",
    "cause": "loaded weights leave no GPU memory for the KV cache under --mem-fraction-static=<x>. Raise --mem-fraction-static above <x> (minimum viable = 1 - available/pre)",
-   "cases": 51,
-   "pr_cases": 2
+   "cases": 47,
+   "pr_cases": 3
   },
   {
    "class": "cause_is_blis_gap",
    "cause": "architecture MiniMaxM3SparseForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)",
-   "cases": 270,
-   "pr_cases": 5
+   "cases": 263,
+   "pr_cases": 7
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "architecture BeamForCausalLM is not lowered (inference-sim/inference-sim#2344)",
+   "cases": 116,
+   "pr_cases": 2
   },
   {
    "class": "cause_is_blis_gap",
    "cause": "architecture Gemma4ForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)",
-   "cases": 107,
+   "cases": 103,
    "pr_cases": 1
   },
   {
    "class": "cause_is_blis_gap",
    "cause": "architecture Qwen4ExpForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)",
-   "cases": 99,
+   "cases": 90,
    "pr_cases": 1
   },
   {
    "class": "cause_is_blis_gap",
    "cause": "architecture MuseSparkForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)",
-   "cases": 89,
+   "cases": 88,
    "pr_cases": 0
   },
   {
    "class": "cause_is_blis_gap",
    "cause": "a nvfp4 weight_dtype on nodes of a bf16 graph (the checkpoint's quantization method is not read from the graph) is not lowered (inference-sim/inference-sim#2344)",
-   "cases": 75,
-   "pr_cases": 0
-  },
-  {
-   "class": "cause_is_blis_gap",
-   "cause": "kv_cache_dtype=fp4_mx_block16 is not modelled: Resolve models only [auto bf16 bfloat16 fp8_e4m3 fp8_e5m2] for this field (inference-sim/inference-sim#2344)",
-   "cases": 59,
-   "pr_cases": 1
-  },
-  {
-   "class": "cause_is_blis_gap",
-   "cause": "attention_backend=flex_attention is not modelled: Resolve models only [<nil> flashinfer fa3 dsa dsv4 trtllm_mla trtllm_mha triton] for this field (inference-sim/inference-sim#2344)",
-   "cases": 56,
+   "cases": 74,
    "pr_cases": 1
   },
   {
    "class": "cause_is_blis_gap",
    "cause": "architecture Glm5NextForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)",
-   "cases": 52,
-   "pr_cases": 1
+   "cases": 53,
+   "pr_cases": 0
   },
   {
    "class": "cause_is_blis_gap",
    "cause": "architecture LagunaForCausalLM is not lowered (inference-sim/inference-sim#2344)",
-   "cases": 52,
+   "cases": 53,
    "pr_cases": 0
   },
   {
    "class": "cause_is_blis_gap",
-   "cause": "attention_backend=intel_amx is not modelled: Resolve models only [<nil> flashinfer fa3 dsa dsv4 trtllm_mla trtllm_mha triton] for this field (inference-sim/inference-sim#2344)",
+   "cause": "attention_backend=flashmla is not modelled: Resolve models only [<nil> flashinfer fa3 dsa dsv4 trtllm_mla trtllm_mha triton] for this field (inference-sim/inference-sim#2344)",
+   "cases": 53,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "attention_backend=aiter is not modelled: Resolve models only [<nil> flashinfer fa3 dsa dsv4 trtllm_mla trtllm_mha triton] for this field (inference-sim/inference-sim#2344)",
    "cases": 51,
    "pr_cases": 0
   },
   {
    "class": "cause_is_blis_gap",
-   "cause": "kv_cache_dtype=nvfp4 is not modelled: Resolve models only [auto bf16 bfloat16 fp8_e4m3 fp8_e5m2] for this field (inference-sim/inference-sim#2344)",
-   "cases": 51,
+   "cause": "weight format fp16 is not lowered (inference-sim/inference-sim#2344)",
+   "cases": 50,
    "pr_cases": 1
   },
   {
    "class": "cause_is_blis_gap",
-   "cause": "architecture InklingForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)",
+   "cause": "attention_backend=ernie55 is not modelled: Resolve models only [<nil> flashinfer fa3 dsa dsv4 trtllm_mla trtllm_mha triton] for this field (inference-sim/inference-sim#2344)",
    "cases": 49,
-   "pr_cases": 0
+   "pr_cases": 1
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "kv_cache_dtype=mxfp8 is not modelled: Resolve models only [auto bf16 bfloat16 fp8_e4m3 fp8_e5m2] for this field (inference-sim/inference-sim#2344)",
+   "cases": 49,
+   "pr_cases": 2
   },
   {
    "class": "cause_is_blis_gap",
@@ -86,69 +92,63 @@
   },
   {
    "class": "cause_is_blis_gap",
-   "cause": "attention_backend=aiter is not modelled: Resolve models only [<nil> flashinfer fa3 dsa dsv4 trtllm_mla trtllm_mha triton] for this field (inference-sim/inference-sim#2344)",
+   "cause": "attention_backend=ascend is not modelled: Resolve models only [<nil> flashinfer fa3 dsa dsv4 trtllm_mla trtllm_mha triton] for this field (inference-sim/inference-sim#2344)",
    "cases": 48,
-   "pr_cases": 1
+   "pr_cases": 0
   },
   {
    "class": "cause_is_blis_gap",
    "cause": "a fp8 weight_dtype on nodes of a bf16 graph (the checkpoint's quantization method is not read from the graph) is not lowered (inference-sim/inference-sim#2344)",
    "cases": 47,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "attention_backend=flex_attention is not modelled: Resolve models only [<nil> flashinfer fa3 dsa dsv4 trtllm_mla trtllm_mha triton] for this field (inference-sim/inference-sim#2344)",
+   "cases": 46,
    "pr_cases": 1
   },
   {
    "class": "cause_is_blis_gap",
-   "cause": "attention_backend=minicpm_flashattn is not modelled: Resolve models only [<nil> flashinfer fa3 dsa dsv4 trtllm_mla trtllm_mha triton] for this field (inference-sim/inference-sim#2344)",
-   "cases": 47,
-   "pr_cases": 1
-  },
-  {
-   "class": "cause_is_blis_gap",
-   "cause": "attention_backend=ascend is not modelled: Resolve models only [<nil> flashinfer fa3 dsa dsv4 trtllm_mla trtllm_mha triton] for this field (inference-sim/inference-sim#2344)",
+   "cause": "kv_cache_dtype=fp4_mx_block16 is not modelled: Resolve models only [auto bf16 bfloat16 fp8_e4m3 fp8_e5m2] for this field (inference-sim/inference-sim#2344)",
    "cases": 46,
    "pr_cases": 0
   },
   {
    "class": "cause_is_blis_gap",
-   "cause": "attention_backend=ernie55 is not modelled: Resolve models only [<nil> flashinfer fa3 dsa dsv4 trtllm_mla trtllm_mha triton] for this field (inference-sim/inference-sim#2344)",
-   "cases": 46,
-   "pr_cases": 0
-  },
-  {
-   "class": "cause_is_blis_gap",
-   "cause": "weight format fp16 is not lowered (inference-sim/inference-sim#2344)",
-   "cases": 46,
-   "pr_cases": 0
-  },
-  {
-   "class": "cause_is_blis_gap",
-   "cause": "attention_backend=llada2_cfg_flashinfer is not modelled: Resolve models only [<nil> flashinfer fa3 dsa dsv4 trtllm_mla trtllm_mha triton] for this field (inference-sim/inference-sim#2344)",
+   "cause": "architecture InklingForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)",
    "cases": 45,
    "pr_cases": 0
-  },
-  {
-   "class": "cause_is_blis_gap",
-   "cause": "attention_backend=wave is not modelled: Resolve models only [<nil> flashinfer fa3 dsa dsv4 trtllm_mla trtllm_mha triton] for this field (inference-sim/inference-sim#2344)",
-   "cases": 45,
-   "pr_cases": 1
-  },
-  {
-   "class": "cause_is_blis_gap",
-   "cause": "kv_cache_dtype=mxfp8 is not modelled: Resolve models only [auto bf16 bfloat16 fp8_e4m3 fp8_e5m2] for this field (inference-sim/inference-sim#2344)",
-   "cases": 45,
-   "pr_cases": 1
   },
   {
    "class": "cause_is_blis_gap",
    "cause": "attention_backend=cutedsl_mla is not modelled: Resolve models only [<nil> flashinfer fa3 dsa dsv4 trtllm_mla trtllm_mha triton] for this field (inference-sim/inference-sim#2344)",
-   "cases": 44,
+   "cases": 45,
    "pr_cases": 0
   },
   {
    "class": "cause_is_blis_gap",
-   "cause": "attention_backend=flashmla is not modelled: Resolve models only [<nil> flashinfer fa3 dsa dsv4 trtllm_mla trtllm_mha triton] for this field (inference-sim/inference-sim#2344)",
-   "cases": 44,
+   "cause": "attention_backend=hpc_ops is not modelled: Resolve models only [<nil> flashinfer fa3 dsa dsv4 trtllm_mla trtllm_mha triton] for this field (inference-sim/inference-sim#2344)",
+   "cases": 45,
    "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "attention_backend=intel_xpu is not modelled: Resolve models only [<nil> flashinfer fa3 dsa dsv4 trtllm_mla trtllm_mha triton] for this field (inference-sim/inference-sim#2344)",
+   "cases": 45,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "attention_backend=minicpm_flashinfer is not modelled: Resolve models only [<nil> flashinfer fa3 dsa dsv4 trtllm_mla trtllm_mha triton] for this field (inference-sim/inference-sim#2344)",
+   "cases": 45,
+   "pr_cases": 1
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "attention_backend=fa4 is not modelled: Resolve models only [<nil> flashinfer fa3 dsa dsv4 trtllm_mla trtllm_mha triton] for this field (inference-sim/inference-sim#2344)",
+   "cases": 44,
+   "pr_cases": 1
   },
   {
    "class": "cause_is_blis_gap",
@@ -158,33 +158,39 @@
   },
   {
    "class": "cause_is_blis_gap",
-   "cause": "attention_backend=fa4 is not modelled: Resolve models only [<nil> flashinfer fa3 dsa dsv4 trtllm_mla trtllm_mha triton] for this field (inference-sim/inference-sim#2344)",
-   "cases": 42,
+   "cause": "attention_backend=wave is not modelled: Resolve models only [<nil> flashinfer fa3 dsa dsv4 trtllm_mla trtllm_mha triton] for this field (inference-sim/inference-sim#2344)",
+   "cases": 44,
    "pr_cases": 0
   },
   {
    "class": "cause_is_blis_gap",
-   "cause": "attention_backend=hpc_ops is not modelled: Resolve models only [<nil> flashinfer fa3 dsa dsv4 trtllm_mla trtllm_mha triton] for this field (inference-sim/inference-sim#2344)",
-   "cases": 42,
-   "pr_cases": 0
-  },
-  {
-   "class": "cause_is_blis_gap",
-   "cause": "attention_backend=intel_xpu is not modelled: Resolve models only [<nil> flashinfer fa3 dsa dsv4 trtllm_mla trtllm_mha triton] for this field (inference-sim/inference-sim#2344)",
-   "cases": 41,
+   "cause": "kv_cache_dtype=nvfp4 is not modelled: Resolve models only [auto bf16 bfloat16 fp8_e4m3 fp8_e5m2] for this field (inference-sim/inference-sim#2344)",
+   "cases": 44,
    "pr_cases": 1
   },
   {
    "class": "cause_is_blis_gap",
-   "cause": "attention_backend=minicpm_flashinfer is not modelled: Resolve models only [<nil> flashinfer fa3 dsa dsv4 trtllm_mla trtllm_mha triton] for this field (inference-sim/inference-sim#2344)",
-   "cases": 41,
+   "cause": "attention_backend=intel_amx is not modelled: Resolve models only [<nil> flashinfer fa3 dsa dsv4 trtllm_mla trtllm_mha triton] for this field (inference-sim/inference-sim#2344)",
+   "cases": 43,
+   "pr_cases": 1
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "attention_backend=llada2_cfg_flashinfer is not modelled: Resolve models only [<nil> flashinfer fa3 dsa dsv4 trtllm_mla trtllm_mha triton] for this field (inference-sim/inference-sim#2344)",
+   "cases": 42,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "attention_backend=minicpm_flashattn is not modelled: Resolve models only [<nil> flashinfer fa3 dsa dsv4 trtllm_mla trtllm_mha triton] for this field (inference-sim/inference-sim#2344)",
+   "cases": 42,
    "pr_cases": 0
   },
   {
    "class": "cause_is_blis_gap",
    "cause": "attention_backend=qsa is not modelled: Resolve models only [<nil> flashinfer fa3 dsa dsv4 trtllm_mla trtllm_mha triton] for this field (inference-sim/inference-sim#2344)",
-   "cases": 41,
-   "pr_cases": 0
+   "cases": 42,
+   "pr_cases": 1
   },
   {
    "class": "cause_is_blis_gap",
@@ -194,19 +200,13 @@
   },
   {
    "class": "cause_is_blis_gap",
-   "cause": "architecture KimiK3ForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)",
+   "cause": "architecture Llama4ForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)",
    "cases": 29,
    "pr_cases": 0
   },
   {
    "class": "cause_is_blis_gap",
-   "cause": "architecture Llama4ForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)",
-   "cases": 28,
-   "pr_cases": 0
-  },
-  {
-   "class": "cause_is_blis_gap",
-   "cause": "weight format nvfp4 is not lowered (inference-sim/inference-sim#2344)",
+   "cause": "weight format mxfp4 is not lowered (inference-sim/inference-sim#2344)",
    "cases": 28,
    "pr_cases": 0
   },
@@ -220,13 +220,25 @@
    "class": "cause_is_blis_gap",
    "cause": "architecture KimiK31ForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)",
    "cases": 27,
-   "pr_cases": 1
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "architecture KimiK3ForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)",
+   "cases": 27,
+   "pr_cases": 0
   },
   {
    "class": "cause_is_blis_gap",
    "cause": "int4 weights other than compressed-tensors symmetric groups of 32 is not lowered (inference-sim/inference-sim#2344)",
    "cases": 27,
    "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "weight format nvfp4 is not lowered (inference-sim/inference-sim#2344)",
+   "cases": 27,
+   "pr_cases": 1
   },
   {
    "class": "cause_is_blis_gap",
@@ -238,121 +250,157 @@
    "class": "cause_is_blis_gap",
    "cause": "architecture OPTForCausalLM is not lowered (inference-sim/inference-sim#2344)",
    "cases": 26,
-   "pr_cases": 1
-  },
-  {
-   "class": "cause_is_blis_gap",
-   "cause": "moe_a2a_backend=mori is not modelled: Resolve models only [none deepep] for this field (inference-sim/inference-sim#2357)",
-   "cases": 26,
-   "pr_cases": 0
-  },
-  {
-   "class": "cause_is_blis_gap",
-   "cause": "weight format mxfp4 is not lowered (inference-sim/inference-sim#2344)",
-   "cases": 26,
-   "pr_cases": 1
-  },
-  {
-   "class": "cause_is_blis_gap",
-   "cause": "architecture Glm4MoeForCausalLM is not lowered (inference-sim/inference-sim#2344)",
-   "cases": 25,
-   "pr_cases": 0
-  },
-  {
-   "class": "cause_is_blis_gap",
-   "cause": "architecture HYV3ForCausalLM is not lowered (inference-sim/inference-sim#2344)",
-   "cases": 25,
-   "pr_cases": 0
-  },
-  {
-   "class": "cause_is_blis_gap",
-   "cause": "architecture DeepseekV2ForCausalLM is not lowered (inference-sim/inference-sim#2344)",
-   "cases": 23,
-   "pr_cases": 1
-  },
-  {
-   "class": "cause_is_blis_gap",
-   "cause": "a ModelOpt FP4 checkpoint of MiniMaxM2ForCausalLM (its routed TRT-LLM NVFP4 experts) is not lowered (inference-sim/inference-sim#2344)",
-   "cases": 22,
-   "pr_cases": 0
-  },
-  {
-   "class": "cause_is_blis_gap",
-   "cause": "moe_a2a_backend=flashinfer_megamoe is not modelled: Resolve models only [none deepep] for this field (inference-sim/inference-sim#2357)",
-   "cases": 22,
-   "pr_cases": 0
-  },
-  {
-   "class": "cause_is_blis_gap",
-   "cause": "moe_a2a_backend=nixl is not modelled: Resolve models only [none deepep] for this field (inference-sim/inference-sim#2357)",
-   "cases": 22,
-   "pr_cases": 0
-  },
-  {
-   "class": "cause_is_blis_gap",
-   "cause": "moe_a2a_backend=deepep_v2 is not modelled: Resolve models only [none deepep] for this field (inference-sim/inference-sim#2357)",
-   "cases": 21,
    "pr_cases": 0
   },
   {
    "class": "cause_is_blis_gap",
    "cause": "architecture Qwen3VLForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)",
-   "cases": 20,
-   "pr_cases": 1
-  },
-  {
-   "class": "cause_is_blis_gap",
-   "cause": "moe_a2a_backend=ascend_ops is not modelled: Resolve models only [none deepep] for this field (inference-sim/inference-sim#2357)",
-   "cases": 20,
+   "cases": 25,
    "pr_cases": 0
   },
   {
    "class": "cause_is_blis_gap",
-   "cause": "moe_a2a_backend=pplx is not modelled: Resolve models only [none deepep] for this field (inference-sim/inference-sim#2357)",
-   "cases": 17,
+   "cause": "moe_a2a_backend=deepep_v2 is not modelled: Resolve models only [none deepep] for this field (inference-sim/inference-sim#2357)",
+   "cases": 25,
+   "pr_cases": 1
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "architecture DeepseekV2ForCausalLM is not lowered (inference-sim/inference-sim#2344)",
+   "cases": 24,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "architecture Glm4MoeForCausalLM is not lowered (inference-sim/inference-sim#2344)",
+   "cases": 24,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "architecture HYV3ForCausalLM is not lowered (inference-sim/inference-sim#2344)",
+   "cases": 23,
    "pr_cases": 0
   },
   {
    "class": "cause_is_blis_gap",
    "cause": "moe_a2a_backend=flashinfer_nvlink_one_sided is not modelled: Resolve models only [none deepep] for this field (inference-sim/inference-sim#2357)",
-   "cases": 16,
-   "pr_cases": 1
-  },
-  {
-   "class": "cause_is_blis_gap",
-   "cause": "moe_a2a_backend=megamoe is not modelled: Resolve models only [none deepep] for this field (inference-sim/inference-sim#2357)",
-   "cases": 15,
+   "cases": 22,
    "pr_cases": 0
   },
   {
    "class": "cause_is_blis_gap",
-   "cause": "moe_a2a_backend=ascend_fuseep is not modelled: Resolve models only [none deepep] for this field (inference-sim/inference-sim#2357)",
-   "cases": 14,
+   "cause": "a ModelOpt FP4 checkpoint of MiniMaxM2ForCausalLM (its routed TRT-LLM NVFP4 experts) is not lowered (inference-sim/inference-sim#2344)",
+   "cases": 21,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "moe_a2a_backend=pplx is not modelled: Resolve models only [none deepep] for this field (inference-sim/inference-sim#2357)",
+   "cases": 20,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "moe_a2a_backend=flashinfer_megamoe is not modelled: Resolve models only [none deepep] for this field (inference-sim/inference-sim#2357)",
+   "cases": 19,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "moe_a2a_backend=megamoe is not modelled: Resolve models only [none deepep] for this field (inference-sim/inference-sim#2357)",
+   "cases": 19,
    "pr_cases": 0
   },
   {
    "class": "cause_is_blis_gap",
    "cause": "moe_a2a_backend=mooncake is not modelled: Resolve models only [none deepep] for this field (inference-sim/inference-sim#2450)",
-   "cases": 11,
+   "cases": 19,
    "pr_cases": 0
   },
   {
    "class": "cause_is_blis_gap",
-   "cause": "architecture PixtralForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)",
+   "cause": "moe_a2a_backend=ascend_ops is not modelled: Resolve models only [none deepep] for this field (inference-sim/inference-sim#2357)",
+   "cases": 18,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "moe_a2a_backend=ascend_fuseep is not modelled: Resolve models only [none deepep] for this field (inference-sim/inference-sim#2357)",
+   "cases": 17,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "moe_a2a_backend=nixl is not modelled: Resolve models only [none deepep] for this field (inference-sim/inference-sim#2357)",
+   "cases": 17,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "moe_a2a_backend=mori is not modelled: Resolve models only [none deepep] for this field (inference-sim/inference-sim#2357)",
+   "cases": 15,
+   "pr_cases": 1
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "speculative_algorithm=UNO is not modelled: Resolve models only [<nil> EAGLE NEXTN EAGLE3] for this field (inference-sim/inference-sim#2460)",
+   "cases": 10,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "speculative_algorithm=DFLASH is not modelled: Resolve models only [<nil> EAGLE NEXTN EAGLE3] for this field (inference-sim/inference-sim#2460)",
+   "cases": 9,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "speculative_algorithm=DSPARK is not modelled: Resolve models only [<nil> EAGLE NEXTN EAGLE3] for this field (inference-sim/inference-sim#2454)",
+   "cases": 8,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "speculative_algorithm=NGRAM is not modelled: Resolve models only [<nil> EAGLE NEXTN EAGLE3] for this field (inference-sim/inference-sim#2460)",
+   "cases": 8,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "speculative_algorithm=STANDALONE is not modelled: Resolve models only [<nil> EAGLE NEXTN EAGLE3] for this field (inference-sim/inference-sim#2460)",
+   "cases": 6,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "moe_runner_backend=flashinfer_cutlass is not modelled: Resolve models only [auto flashinfer_trtllm flashinfer_mxfp4 triton] for this field (inference-sim/inference-sim#2344)",
+   "cases": 5,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "architecture MistralLarge3ForCausalLM is not lowered (inference-sim/inference-sim#2344)",
    "cases": 4,
    "pr_cases": 0
   },
   {
    "class": "cause_is_blis_gap",
-   "cause": "moe_runner_backend=hpc_ops is not modelled: Resolve models only [auto flashinfer_trtllm flashinfer_mxfp4 triton] for this field (inference-sim/inference-sim#2344)",
+   "cause": "moe_runner_backend=flashinfer_trtllm_routed is not modelled: Resolve models only [auto flashinfer_trtllm flashinfer_mxfp4 triton] for this field (inference-sim/inference-sim#2344)",
    "cases": 4,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "architecture ErgoForCausalLM is not lowered (inference-sim/inference-sim#2344)",
+   "cases": 3,
    "pr_cases": 0
   },
   {
    "class": "cause_is_blis_gap",
    "cause": "architecture SarvamMLAForCausalLM is not lowered (inference-sim/inference-sim#2344)",
    "cases": 3,
-   "pr_cases": 1
+   "pr_cases": 0
   },
   {
    "class": "cause_is_blis_gap",
@@ -368,61 +416,49 @@
   },
   {
    "class": "cause_is_blis_gap",
-   "cause": "moe_runner_backend=flashinfer_trtllm_routed is not modelled: Resolve models only [auto flashinfer_trtllm flashinfer_mxfp4 triton] for this field (inference-sim/inference-sim#2344)",
+   "cause": "moe_runner_backend=humming is not modelled: Resolve models only [auto flashinfer_trtllm flashinfer_mxfp4 triton] for this field (inference-sim/inference-sim#2344)",
    "cases": 3,
    "pr_cases": 0
   },
   {
    "class": "cause_is_blis_gap",
-   "cause": "moe_runner_backend=lora_cutedsl is not modelled: Resolve models only [auto flashinfer_trtllm flashinfer_mxfp4 triton] for this field (inference-sim/inference-sim#2344)",
+   "cause": "moe_runner_backend=lora_marlin is not modelled: Resolve models only [auto flashinfer_trtllm flashinfer_mxfp4 triton] for this field (inference-sim/inference-sim#2344)",
    "cases": 3,
    "pr_cases": 0
   },
   {
    "class": "cause_is_blis_gap",
-   "cause": "architecture MistralLarge3ForCausalLM is not lowered (inference-sim/inference-sim#2344)",
+   "cause": "architecture PixtralForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)",
    "cases": 2,
-   "pr_cases": 0
-  },
-  {
-   "class": "cause_is_blis_gap",
-   "cause": "moe_runner_backend=aiter is not modelled: Resolve models only [auto flashinfer_trtllm flashinfer_mxfp4 triton] for this field (inference-sim/inference-sim#2344)",
-   "cases": 2,
-   "pr_cases": 0
-  },
-  {
-   "class": "cause_is_blis_gap",
-   "cause": "moe_runner_backend=flashinfer_cutedsl is not modelled: Resolve models only [auto flashinfer_trtllm flashinfer_mxfp4 triton] for this field (inference-sim/inference-sim#2344)",
-   "cases": 2,
-   "pr_cases": 0
-  },
-  {
-   "class": "cause_is_blis_gap",
-   "cause": "moe_runner_backend=flashinfer_cutlass is not modelled: Resolve models only [auto flashinfer_trtllm flashinfer_mxfp4 triton] for this field (inference-sim/inference-sim#2344)",
-   "cases": 2,
-   "pr_cases": 0
-  },
-  {
-   "class": "cause_is_blis_gap",
-   "cause": "moe_runner_backend=lora_triton is not modelled: Resolve models only [auto flashinfer_trtllm flashinfer_mxfp4 triton] for this field (inference-sim/inference-sim#2344)",
-   "cases": 2,
-   "pr_cases": 0
-  },
-  {
-   "class": "cause_is_blis_gap",
-   "cause": "moe_runner_backend=megamoe is not modelled: Resolve models only [auto flashinfer_trtllm flashinfer_mxfp4 triton] for this field (inference-sim/inference-sim#2344)",
-   "cases": 2,
-   "pr_cases": 0
-  },
-  {
-   "class": "cause_is_blis_gap",
-   "cause": "moe_runner_backend=deep_gemm is not modelled: Resolve models only [auto flashinfer_trtllm flashinfer_mxfp4 triton] for this field (inference-sim/inference-sim#2344)",
-   "cases": 1,
    "pr_cases": 0
   },
   {
    "class": "cause_is_blis_gap",
    "cause": "moe_runner_backend=experimental_sgl_trtllm is not modelled: Resolve models only [auto flashinfer_trtllm flashinfer_mxfp4 triton] for this field (inference-sim/inference-sim#2344)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "quantization=modelslim is not modelled: Resolve models only [<nil> fp8 modelopt_fp4 modelopt_mixed] for this field (inference-sim/inference-sim#2344)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "architecture MiMoV2ForCausalLM is not lowered (inference-sim/inference-sim#2344)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "moe_runner_backend=aiter is not modelled: Resolve models only [auto flashinfer_trtllm flashinfer_mxfp4 triton] for this field (inference-sim/inference-sim#2344)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "moe_runner_backend=flashinfer_cutedsl is not modelled: Resolve models only [auto flashinfer_trtllm flashinfer_mxfp4 triton] for this field (inference-sim/inference-sim#2344)",
    "cases": 1,
    "pr_cases": 0
   },
@@ -434,7 +470,7 @@
   },
   {
    "class": "cause_is_blis_gap",
-   "cause": "moe_runner_backend=humming is not modelled: Resolve models only [auto flashinfer_trtllm flashinfer_mxfp4 triton] for this field (inference-sim/inference-sim#2344)",
+   "cause": "moe_runner_backend=hpc_ops is not modelled: Resolve models only [auto flashinfer_trtllm flashinfer_mxfp4 triton] for this field (inference-sim/inference-sim#2344)",
    "cases": 1,
    "pr_cases": 0
   },
@@ -446,19 +482,19 @@
   },
   {
    "class": "cause_is_blis_gap",
-   "cause": "moe_runner_backend=marlin is not modelled: Resolve models only [auto flashinfer_trtllm flashinfer_mxfp4 triton] for this field (inference-sim/inference-sim#2344)",
-   "cases": 1,
-   "pr_cases": 0
-  },
-  {
-   "class": "cause_is_blis_gap",
-   "cause": "quantization=auto-round is not modelled: Resolve models only [<nil> fp8 modelopt_fp4 modelopt_mixed] for this field (inference-sim/inference-sim#2344)",
+   "cause": "moe_runner_backend=lora_triton is not modelled: Resolve models only [auto flashinfer_trtllm flashinfer_mxfp4 triton] for this field (inference-sim/inference-sim#2344)",
    "cases": 1,
    "pr_cases": 0
   },
   {
    "class": "cause_is_blis_gap",
    "cause": "quantization=compressed-tensors is not modelled: Resolve models only [<nil> fp8 modelopt_fp4 modelopt_mixed] for this field (inference-sim/inference-sim#2344)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "quantization=gguf is not modelled: Resolve models only [<nil> fp8 modelopt_fp4 modelopt_mixed] for this field (inference-sim/inference-sim#2344)",
    "cases": 1,
    "pr_cases": 0
   },
@@ -476,25 +512,7 @@
   },
   {
    "class": "cause_is_blis_gap",
-   "cause": "quantization=mxfp4 is not modelled: Resolve models only [<nil> fp8 modelopt_fp4 modelopt_mixed] for this field (inference-sim/inference-sim#2344)",
-   "cases": 1,
-   "pr_cases": 0
-  },
-  {
-   "class": "cause_is_blis_gap",
-   "cause": "quantization=mxfp_w4a8 is not modelled: Resolve models only [<nil> fp8 modelopt_fp4 modelopt_mixed] for this field (inference-sim/inference-sim#2344)",
-   "cases": 1,
-   "pr_cases": 0
-  },
-  {
-   "class": "cause_is_blis_gap",
-   "cause": "quantization=w8a8_int8 is not modelled: Resolve models only [<nil> fp8 modelopt_fp4 modelopt_mixed] for this field (inference-sim/inference-sim#2344)",
-   "cases": 1,
-   "pr_cases": 0
-  },
-  {
-   "class": "cause_is_blis_gap",
-   "cause": "speculative_algorithm=NGRAM is not modelled: Resolve models only [<nil> EAGLE NEXTN EAGLE3] for this field (inference-sim/inference-sim#2460)",
+   "cause": "quantization=petit_nvfp4 is not modelled: Resolve models only [<nil> fp8 modelopt_fp4 modelopt_mixed] for this field (inference-sim/inference-sim#2344)",
    "cases": 1,
    "pr_cases": 0
   },
@@ -506,38 +524,44 @@
   },
   {
    "class": "coverage_gap",
-   "cause": "pipeline parallelism (pp 2) with data parallelism (dp 2) is not priced: each data-parallel rank would be a pipeline of its own, which no stage split here describes",
-   "cases": 70,
-   "pr_cases": 6
+   "cause": "architecture BeamForCausalLM is not lowered (inference-sim/inference-sim#2344)",
+   "cases": 74,
+   "pr_cases": 3
   },
   {
    "class": "coverage_gap",
    "cause": "architecture MuseSparkForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)",
-   "cases": 65,
+   "cases": 67,
    "pr_cases": 2
   },
   {
    "class": "coverage_gap",
    "cause": "pipeline parallelism (pp 2) with data parallelism (dp 4) is not priced: each data-parallel rank would be a pipeline of its own, which no stage split here describes",
-   "cases": 53,
+   "cases": 62,
    "pr_cases": 6
   },
   {
    "class": "coverage_gap",
+   "cause": "pipeline parallelism (pp 2) with data parallelism (dp 2) is not priced: each data-parallel rank would be a pipeline of its own, which no stage split here describes",
+   "cases": 55,
+   "pr_cases": 3
+  },
+  {
+   "class": "coverage_gap",
    "cause": "architecture Qwen4ExpForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)",
-   "cases": 52,
+   "cases": 53,
    "pr_cases": 4
   },
   {
    "class": "coverage_gap",
    "cause": "moe_runner_backend=auto on bf16 experts is not lowered (inference-sim/inference-sim#2344)",
-   "cases": 48,
-   "pr_cases": 6
+   "cases": 49,
+   "pr_cases": 8
   },
   {
    "class": "coverage_gap",
    "cause": "architecture Gemma4ForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)",
-   "cases": 42,
+   "cases": 44,
    "pr_cases": 4
   },
   {
@@ -548,103 +572,109 @@
   },
   {
    "class": "coverage_gap",
-   "cause": "sglangengine: pipeline parallelism (pp_size 2, event_loop_pp) runs once the scheduler oracle records its traces (inference-sim/inference-sim#2358)",
-   "cases": 28,
-   "pr_cases": 4
-  },
-  {
-   "class": "coverage_gap",
-   "cause": "a fp8 weight_dtype on nodes of a bf16 graph (the checkpoint's quantization method is not read from the graph) is not lowered (inference-sim/inference-sim#2344)",
-   "cases": 27,
-   "pr_cases": 2
-  },
-  {
-   "class": "coverage_gap",
-   "cause": "weight format fp16 is not lowered (inference-sim/inference-sim#2344)",
-   "cases": 27,
-   "pr_cases": 2
-  },
-  {
-   "class": "coverage_gap",
    "cause": "architecture Inkling2ForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)",
-   "cases": 25,
+   "cases": 30,
    "pr_cases": 2
   },
   {
    "class": "coverage_gap",
    "cause": "architecture InklingForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)",
-   "cases": 24,
+   "cases": 27,
+   "pr_cases": 2
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "sglangengine: pipeline parallelism (pp_size 2, event_loop_pp) runs once the scheduler oracle records its traces (inference-sim/inference-sim#2358)",
+   "cases": 27,
+   "pr_cases": 1
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "weight format fp16 is not lowered (inference-sim/inference-sim#2344)",
+   "cases": 26,
+   "pr_cases": 2
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "a fp8 weight_dtype on nodes of a bf16 graph (the checkpoint's quantization method is not read from the graph) is not lowered (inference-sim/inference-sim#2344)",
+   "cases": 25,
    "pr_cases": 2
   },
   {
    "class": "coverage_gap",
    "cause": "architecture Glm5NextForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)",
-   "cases": 23,
+   "cases": 22,
    "pr_cases": 2
   },
   {
    "class": "coverage_gap",
    "cause": "architecture LagunaForCausalLM is not lowered (inference-sim/inference-sim#2344)",
-   "cases": 22,
+   "cases": 21,
    "pr_cases": 2
   },
   {
    "class": "coverage_gap",
    "cause": "coefficient \"hbm_derate\" is not in the resolved set; available: activation_buffer_count_dense_1rank, activation_buffer_count_dense_2rank, activation_buffer_count_dense_4rank, activation_buffer_count_dense_8rank, activation_buffer_count_moe_1rank, activation_buffer_c",
-   "cases": 22,
+   "cases": 21,
    "pr_cases": 1
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "speculative_num_steps=<nil> is not modelled: Resolve models speculative decoding with speculative_num_steps, speculative_eagle_topk and speculative_num_draft_tokens all stated (inference-sim/inference-sim#2344)",
+   "cases": 20,
+   "pr_cases": 0
   },
   {
    "class": "coverage_gap",
    "cause": "a ModelOpt FP4 checkpoint of MiniMaxM2ForCausalLM (its routed TRT-LLM NVFP4 experts) is not lowered (inference-sim/inference-sim#2344)",
-   "cases": 17,
-   "pr_cases": 1
-  },
-  {
-   "class": "coverage_gap",
-   "cause": "architecture Qwen3VLForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)",
    "cases": 16,
    "pr_cases": 1
   },
   {
    "class": "coverage_gap",
-   "cause": "architecture Glm4MoeForCausalLM is not lowered (inference-sim/inference-sim#2344)",
-   "cases": 14,
+   "cause": "states dp 2 for a dense model; DP placement is modelled for MoE models only. Express N independent dense engines as --num-instances N with dp 1.",
+   "cases": 15,
+   "pr_cases": 1
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "architecture Qwen3VLForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)",
+   "cases": 13,
+   "pr_cases": 1
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "sched: pipeline parallelism on a hybrid model's recurrent-state pools (the stages' state pools are sized apart and agreed on the smallest, kv_cache_configurator.py:3646-3721@c4af57ff) is not modelled (inference-sim/inference-sim#2358)",
+   "cases": 13,
    "pr_cases": 1
   },
   {
    "class": "coverage_gap",
    "cause": "architecture DeepseekV2ForCausalLM is not lowered (inference-sim/inference-sim#2344)",
-   "cases": 13,
-   "pr_cases": 1
-  },
-  {
-   "class": "coverage_gap",
-   "cause": "weights in fp8: compute peak resolved to 0, which cannot price anything",
-   "cases": 13,
-   "pr_cases": 5
-  },
-  {
-   "class": "coverage_gap",
-   "cause": "sched: pipeline parallelism on a hybrid model's recurrent-state pools (the stages' state pools are sized apart and agreed on the smallest, kv_cache_configurator.py:3646-3721@c4af57ff) is not modelled (inference-sim/inference-sim#2358)",
-   "cases": 12,
-   "pr_cases": 0
-  },
-  {
-   "class": "coverage_gap",
-   "cause": "states dp 2 for a dense model; DP placement is modelled for MoE models only. Express N independent dense engines as --num-instances N with dp 1.",
    "cases": 12,
    "pr_cases": 1
   },
   {
    "class": "coverage_gap",
-   "cause": "a bf16 weight_dtype on nodes of a fp8 graph (the checkpoint's quantization method is not read from the graph) is not lowered (inference-sim/inference-sim#2344)",
-   "cases": 11,
+   "cause": "architecture Glm4MoeForCausalLM is not lowered (inference-sim/inference-sim#2344)",
+   "cases": 12,
    "pr_cases": 1
   },
   {
    "class": "coverage_gap",
    "cause": "architecture HYV3ForCausalLM is not lowered (inference-sim/inference-sim#2344)",
+   "cases": 12,
+   "pr_cases": 1
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "states dp 4 for a dense model; DP placement is modelled for MoE models only. Express N independent dense engines as --num-instances N with dp 1.",
+   "cases": 12,
+   "pr_cases": 3
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "architecture KimiK3ForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)",
    "cases": 11,
    "pr_cases": 1
   },
@@ -656,19 +686,43 @@
   },
   {
    "class": "coverage_gap",
+   "cause": "architecture OPTForCausalLM is not lowered (inference-sim/inference-sim#2344)",
+   "cases": 11,
+   "pr_cases": 1
+  },
+  {
+   "class": "coverage_gap",
    "cause": "int4 weights other than compressed-tensors symmetric groups of 32 is not lowered (inference-sim/inference-sim#2344)",
    "cases": 11,
    "pr_cases": 1
   },
   {
    "class": "coverage_gap",
-   "cause": "architecture KimiK31ForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)",
+   "cause": "moe_runner_backend=auto on fp8 experts is not lowered (inference-sim/inference-sim#2344)",
+   "cases": 11,
+   "pr_cases": 4
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "weight format nvfp4 is not lowered (inference-sim/inference-sim#2344)",
+   "cases": 11,
+   "pr_cases": 1
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "weights in fp8: compute peak resolved to 0, which cannot price anything",
+   "cases": 11,
+   "pr_cases": 4
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "a bf16 weight_dtype on nodes of a fp8 graph (the checkpoint's quantization method is not read from the graph) is not lowered (inference-sim/inference-sim#2344)",
    "cases": 10,
    "pr_cases": 1
   },
   {
    "class": "coverage_gap",
-   "cause": "architecture KimiK3ForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)",
+   "cause": "architecture KimiK31ForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)",
    "cases": 10,
    "pr_cases": 1
   },
@@ -680,15 +734,9 @@
   },
   {
    "class": "coverage_gap",
-   "cause": "architecture OPTForCausalLM is not lowered (inference-sim/inference-sim#2344)",
+   "cause": "speculative_algorithm=FROZEN_KV_MTP is not modelled: Resolve models only [<nil> EAGLE NEXTN EAGLE3] for this field (inference-sim/inference-sim#2460)",
    "cases": 10,
    "pr_cases": 1
-  },
-  {
-   "class": "coverage_gap",
-   "cause": "states dp 4 for a dense model; DP placement is modelled for MoE models only. Express N independent dense engines as --num-instances N with dp 1.",
-   "cases": 10,
-   "pr_cases": 0
   },
   {
    "class": "coverage_gap",
@@ -698,43 +746,49 @@
   },
   {
    "class": "coverage_gap",
-   "cause": "weight format nvfp4 is not lowered (inference-sim/inference-sim#2344)",
-   "cases": 10,
-   "pr_cases": 1
-  },
-  {
-   "class": "coverage_gap",
-   "cause": "moe_runner_backend=auto on fp8 experts is not lowered (inference-sim/inference-sim#2344)",
-   "cases": 9,
-   "pr_cases": 2
-  },
-  {
-   "class": "coverage_gap",
-   "cause": "attention_backend=fa4 is not modelled: Resolve models only [<nil> flashinfer fa3 dsa dsv4 trtllm_mla trtllm_mha triton] for this field (inference-sim/inference-sim#2344)",
+   "cause": "attention_backend=torch_native is not modelled: Resolve models only [<nil> flashinfer fa3 dsa dsv4 trtllm_mla trtllm_mha triton] for this field (inference-sim/inference-sim#2344)",
    "cases": 7,
-   "pr_cases": 1
+   "pr_cases": 0
   },
   {
    "class": "coverage_gap",
-   "cause": "attention_backend=unlimited_ocr_v2 is not modelled: Resolve models only [<nil> flashinfer fa3 dsa dsv4 trtllm_mla trtllm_mha triton] for this field (inference-sim/inference-sim#2344)",
+   "cause": "attention_backend=ernie55 is not modelled: Resolve models only [<nil> flashinfer fa3 dsa dsv4 trtllm_mla trtllm_mha triton] for this field (inference-sim/inference-sim#2344)",
    "cases": 6,
    "pr_cases": 0
   },
   {
    "class": "coverage_gap",
-   "cause": "attention_backend=flashmla is not modelled: Resolve models only [<nil> flashinfer fa3 dsa dsv4 trtllm_mla trtllm_mha triton] for this field (inference-sim/inference-sim#2344)",
-   "cases": 5,
-   "pr_cases": 1
+   "cause": "attention_backend=minicpm_flashinfer is not modelled: Resolve models only [<nil> flashinfer fa3 dsa dsv4 trtllm_mla trtllm_mha triton] for this field (inference-sim/inference-sim#2344)",
+   "cases": 6,
+   "pr_cases": 0
   },
   {
    "class": "coverage_gap",
-   "cause": "attention_backend=intel_xpu is not modelled: Resolve models only [<nil> flashinfer fa3 dsa dsv4 trtllm_mla trtllm_mha triton] for this field (inference-sim/inference-sim#2344)",
+   "cause": "moe_a2a_backend=ascend_fuseep is not modelled: Resolve models only [none deepep] for this field (inference-sim/inference-sim#2357)",
+   "cases": 6,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "moe_a2a_backend=mooncake is not modelled: Resolve models only [none deepep] for this field (inference-sim/inference-sim#2450)",
+   "cases": 6,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "attention_backend=hpc_ops is not modelled: Resolve models only [<nil> flashinfer fa3 dsa dsv4 trtllm_mla trtllm_mha triton] for this field (inference-sim/inference-sim#2344)",
    "cases": 5,
    "pr_cases": 0
   },
   {
    "class": "coverage_gap",
-   "cause": "attention_backend=minicpm_flashinfer is not modelled: Resolve models only [<nil> flashinfer fa3 dsa dsv4 trtllm_mla trtllm_mha triton] for this field (inference-sim/inference-sim#2344)",
+   "cause": "attention_backend=llada2_cfg_flashinfer is not modelled: Resolve models only [<nil> flashinfer fa3 dsa dsv4 trtllm_mla trtllm_mha triton] for this field (inference-sim/inference-sim#2344)",
+   "cases": 5,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "attention_backend=minicpm_flashattn is not modelled: Resolve models only [<nil> flashinfer fa3 dsa dsv4 trtllm_mla trtllm_mha triton] for this field (inference-sim/inference-sim#2344)",
    "cases": 5,
    "pr_cases": 0
   },
@@ -746,49 +800,43 @@
   },
   {
    "class": "coverage_gap",
-   "cause": "attention_backend=intel_amx is not modelled: Resolve models only [<nil> flashinfer fa3 dsa dsv4 trtllm_mla trtllm_mha triton] for this field (inference-sim/inference-sim#2344)",
+   "cause": "attention_backend=fa4 is not modelled: Resolve models only [<nil> flashinfer fa3 dsa dsv4 trtllm_mla trtllm_mha triton] for this field (inference-sim/inference-sim#2344)",
    "cases": 4,
    "pr_cases": 0
   },
   {
    "class": "coverage_gap",
-   "cause": "attention_backend=minicpm_flashattn is not modelled: Resolve models only [<nil> flashinfer fa3 dsa dsv4 trtllm_mla trtllm_mha triton] for this field (inference-sim/inference-sim#2344)",
+   "cause": "attention_backend=unlimited_ocr_v2 is not modelled: Resolve models only [<nil> flashinfer fa3 dsa dsv4 trtllm_mla trtllm_mha triton] for this field (inference-sim/inference-sim#2344)",
    "cases": 4,
    "pr_cases": 0
-  },
-  {
-   "class": "coverage_gap",
-   "cause": "attention_backend=torch_native is not modelled: Resolve models only [<nil> flashinfer fa3 dsa dsv4 trtllm_mla trtllm_mha triton] for this field (inference-sim/inference-sim#2344)",
-   "cases": 4,
-   "pr_cases": 0
-  },
-  {
-   "class": "coverage_gap",
-   "cause": "moe_a2a_backend=ascend_fuseep is not modelled: Resolve models only [none deepep] for this field (inference-sim/inference-sim#2357)",
-   "cases": 4,
-   "pr_cases": 0
-  },
-  {
-   "class": "coverage_gap",
-   "cause": "moe_a2a_backend=mori is not modelled: Resolve models only [none deepep] for this field (inference-sim/inference-sim#2357)",
-   "cases": 4,
-   "pr_cases": 0
-  },
-  {
-   "class": "coverage_gap",
-   "cause": "moe_runner_backend=flashinfer_mxfp4 on compute capability 12.0 is not lowered (inference-sim/inference-sim#2344)",
-   "cases": 4,
-   "pr_cases": 1
   },
   {
    "class": "coverage_gap",
    "cause": "moe_runner_backend=flashinfer_trtllm on bf16 experts is not lowered (inference-sim/inference-sim#2344)",
    "cases": 4,
+   "pr_cases": 1
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "speculative_algorithm=STANDALONE is not modelled: Resolve models only [<nil> EAGLE NEXTN EAGLE3] for this field (inference-sim/inference-sim#2460)",
+   "cases": 4,
    "pr_cases": 0
   },
   {
    "class": "coverage_gap",
-   "cause": "attention_backend=hpc_ops is not modelled: Resolve models only [<nil> flashinfer fa3 dsa dsv4 trtllm_mla trtllm_mha triton] for this field (inference-sim/inference-sim#2344)",
+   "cause": "a state of 8192 channels and 32 heads at tensor parallel width 32 is not lowered (inference-sim/inference-sim#2366)",
+   "cases": 3,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "attention_backend=intel_amx is not modelled: Resolve models only [<nil> flashinfer fa3 dsa dsv4 trtllm_mla trtllm_mha triton] for this field (inference-sim/inference-sim#2344)",
+   "cases": 3,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "attention_backend=intel_xpu is not modelled: Resolve models only [<nil> flashinfer fa3 dsa dsv4 trtllm_mla trtllm_mha triton] for this field (inference-sim/inference-sim#2344)",
    "cases": 3,
    "pr_cases": 0
   },
@@ -812,43 +860,67 @@
   },
   {
    "class": "coverage_gap",
-   "cause": "moe_runner_backend=triton on bf16 experts is not lowered (inference-sim/inference-sim#2344)",
+   "cause": "moe_a2a_backend=nixl is not modelled: Resolve models only [none deepep] for this field (inference-sim/inference-sim#2357)",
    "cases": 3,
    "pr_cases": 0
   },
   {
    "class": "coverage_gap",
-   "cause": "attention_backend=llada2_cfg_flashinfer is not modelled: Resolve models only [<nil> flashinfer fa3 dsa dsv4 trtllm_mla trtllm_mha triton] for this field (inference-sim/inference-sim#2344)",
-   "cases": 2,
-   "pr_cases": 0
-  },
-  {
-   "class": "coverage_gap",
-   "cause": "moe_a2a_backend=nixl is not modelled: Resolve models only [none deepep] for this field (inference-sim/inference-sim#2357)",
-   "cases": 2,
-   "pr_cases": 0
-  },
-  {
-   "class": "coverage_gap",
-   "cause": "moe_runner_backend=hpc_ops is not modelled: Resolve models only [auto flashinfer_trtllm flashinfer_mxfp4 triton] for this field (inference-sim/inference-sim#2344)",
-   "cases": 2,
+   "cause": "moe_runner_backend=flashinfer_mxfp4 on compute capability 12.0 is not lowered (inference-sim/inference-sim#2344)",
+   "cases": 3,
    "pr_cases": 0
   },
   {
    "class": "coverage_gap",
    "cause": "a state of 10240 channels and 48 heads at tensor parallel width 32 is not lowered (inference-sim/inference-sim#2366)",
-   "cases": 1,
-   "pr_cases": 0
-  },
-  {
-   "class": "coverage_gap",
-   "cause": "a state of 10240 channels and 48 heads at tensor parallel width 64 is not lowered (inference-sim/inference-sim#2366)",
-   "cases": 1,
+   "cases": 2,
    "pr_cases": 1
   },
   {
    "class": "coverage_gap",
    "cause": "a state of 12288 channels and 64 heads at tensor parallel width 32 is not lowered (inference-sim/inference-sim#2366)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "kv_cache_dtype=fp4_mx_block16 is not modelled: Resolve models only [auto bf16 bfloat16 fp8_e4m3 fp8_e5m2] for this field (inference-sim/inference-sim#2344)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "moe_a2a_backend=flashinfer_megamoe is not modelled: Resolve models only [none deepep] for this field (inference-sim/inference-sim#2357)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "moe_runner_backend=triton on bf16 experts is not lowered (inference-sim/inference-sim#2344)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "speculative_algorithm=DSPARK is not modelled: Resolve models only [<nil> EAGLE NEXTN EAGLE3] for this field (inference-sim/inference-sim#2454)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "speculative_algorithm=NGRAM is not modelled: Resolve models only [<nil> EAGLE NEXTN EAGLE3] for this field (inference-sim/inference-sim#2460)",
+   "cases": 2,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "a state of 8192 channels and 32 heads at tensor parallel width 64 is not lowered (inference-sim/inference-sim#2366)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "attention_backend=ascend is not modelled: Resolve models only [<nil> flashinfer fa3 dsa dsv4 trtllm_mla trtllm_mha triton] for this field (inference-sim/inference-sim#2344)",
    "cases": 1,
    "pr_cases": 0
   },
@@ -860,49 +932,25 @@
   },
   {
    "class": "coverage_gap",
-   "cause": "attention_backend=ernie55 is not modelled: Resolve models only [<nil> flashinfer fa3 dsa dsv4 trtllm_mla trtllm_mha triton] for this field (inference-sim/inference-sim#2344)",
-   "cases": 1,
-   "pr_cases": 0
-  },
-  {
-   "class": "coverage_gap",
-   "cause": "attention_backend=flex_attention is not modelled: Resolve models only [<nil> flashinfer fa3 dsa dsv4 trtllm_mla trtllm_mha triton] for this field (inference-sim/inference-sim#2344)",
-   "cases": 1,
-   "pr_cases": 0
-  },
-  {
-   "class": "coverage_gap",
    "cause": "expert-parallel width 16 exceeds the model's 8 physical experts, so some ranks would hold none",
    "cases": 1,
-   "pr_cases": 1
+   "pr_cases": 0
   },
   {
    "class": "coverage_gap",
    "cause": "expert-parallel width 32 exceeds the model's 8 physical experts, so some ranks would hold none",
    "cases": 1,
-   "pr_cases": 0
-  },
-  {
-   "class": "coverage_gap",
-   "cause": "kv_cache_dtype=fp4_mx_block16 is not modelled: Resolve models only [auto bf16 bfloat16 fp8_e4m3 fp8_e5m2] for this field (inference-sim/inference-sim#2344)",
-   "cases": 1,
-   "pr_cases": 0
-  },
-  {
-   "class": "coverage_gap",
-   "cause": "kv_cache_dtype=nvfp4 is not modelled: Resolve models only [auto bf16 bfloat16 fp8_e4m3 fp8_e5m2] for this field (inference-sim/inference-sim#2344)",
-   "cases": 1,
-   "pr_cases": 0
-  },
-  {
-   "class": "coverage_gap",
-   "cause": "moe_a2a_backend=flashinfer_megamoe is not modelled: Resolve models only [none deepep] for this field (inference-sim/inference-sim#2357)",
-   "cases": 1,
-   "pr_cases": 0
+   "pr_cases": 1
   },
   {
    "class": "coverage_gap",
    "cause": "moe_a2a_backend=megamoe is not modelled: Resolve models only [none deepep] for this field (inference-sim/inference-sim#2357)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "moe_a2a_backend=mori is not modelled: Resolve models only [none deepep] for this field (inference-sim/inference-sim#2357)",
    "cases": 1,
    "pr_cases": 0
   },
@@ -914,152 +962,156 @@
   },
   {
    "class": "coverage_gap",
-   "cause": "moe_runner_backend=lora_marlin is not modelled: Resolve models only [auto flashinfer_trtllm flashinfer_mxfp4 triton] for this field (inference-sim/inference-sim#2344)",
+   "cause": "moe_runner_backend=flashinfer_megamoe is not modelled: Resolve models only [auto flashinfer_trtllm flashinfer_mxfp4 triton] for this field (inference-sim/inference-sim#2344)",
    "cases": 1,
    "pr_cases": 0
   },
   {
    "class": "coverage_gap",
-   "cause": "quantization=bitsandbytes is not modelled: Resolve models only [<nil> fp8 modelopt_fp4 modelopt_mixed] for this field (inference-sim/inference-sim#2344)",
+   "cause": "moe_runner_backend=humming is not modelled: Resolve models only [auto flashinfer_trtllm flashinfer_mxfp4 triton] for this field (inference-sim/inference-sim#2344)",
    "cases": 1,
    "pr_cases": 0
   },
   {
    "class": "coverage_gap",
-   "cause": "quantization=w8a8_fp8 is not modelled: Resolve models only [<nil> fp8 modelopt_fp4 modelopt_mixed] for this field (inference-sim/inference-sim#2344)",
+   "cause": "moe_runner_backend=lora_cutedsl is not modelled: Resolve models only [auto flashinfer_trtllm flashinfer_mxfp4 triton] for this field (inference-sim/inference-sim#2344)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "quantization=humming is not modelled: Resolve models only [<nil> fp8 modelopt_fp4 modelopt_mixed] for this field (inference-sim/inference-sim#2344)",
+   "cases": 1,
+   "pr_cases": 0
+  },
+  {
+   "class": "coverage_gap",
+   "cause": "speculative_algorithm=DFLASH is not modelled: Resolve models only [<nil> EAGLE NEXTN EAGLE3] for this field (inference-sim/inference-sim#2460)",
    "cases": 1,
    "pr_cases": 0
   }
  ],
  "unenrolled": [
-  "beam-1.0-501b-a23b",
-  "beam-1.0-501b-a23b-dflash2",
-  "beam-1.0-501b-a23b-fp8",
-  "beam-1.0-501b-a23b-nvfp4",
-  "eagle3-gpt-oss-120b-bf16",
-  "ergo",
-  "ergo-bf16",
   "ergo-dspark",
-  "ergo-mxfp8",
   "kimi-k3-dspark",
   "kimi-k3.1-dspark",
   "muse-spark-open-dspark"
  ],
  "started": [
-  "layouts-0017",
-  "layouts-0022",
-  "layouts-0030",
-  "layouts-0038",
-  "layouts-0040",
-  "layouts-0051",
-  "layouts-0064",
-  "layouts-0070",
-  "layouts-0072",
-  "layouts-0079",
-  "layouts-0080",
-  "layouts-0082",
+  "layouts-0021",
+  "layouts-0034",
+  "layouts-0037",
+  "layouts-0042",
+  "layouts-0077",
+  "layouts-0083",
+  "layouts-0089",
   "layouts-0099",
-  "layouts-0102",
-  "layouts-0103",
-  "layouts-0120",
-  "layouts-0130",
-  "layouts-0137",
-  "layouts-0195",
-  "layouts-0196",
-  "layouts-0206",
-  "layouts-0213",
-  "layouts-0216",
-  "layouts-0217",
-  "layouts-0218",
-  "layouts-0225",
-  "layouts-0243",
-  "layouts-0252",
-  "layouts-0253",
-  "layouts-0254",
-  "layouts-0272",
-  "layouts-0273",
-  "layouts-0274",
-  "layouts-0277",
-  "layouts-0312",
-  "layouts-0319",
-  "layouts-0320",
-  "layouts-0322",
+  "layouts-0107",
+  "layouts-0109",
+  "layouts-0127",
+  "layouts-0128",
+  "layouts-0129",
+  "layouts-0146",
+  "layouts-0149",
+  "layouts-0158",
+  "layouts-0160",
+  "layouts-0166",
+  "layouts-0168",
+  "layouts-0169",
+  "layouts-0251",
+  "layouts-0260",
+  "layouts-0262",
+  "layouts-0263",
+  "layouts-0270",
+  "layouts-0278",
+  "layouts-0279",
+  "layouts-0280",
+  "layouts-0281",
+  "layouts-0286",
+  "layouts-0299",
+  "layouts-0308",
+  "layouts-0327",
+  "layouts-0366",
+  "layouts-0367",
+  "layouts-0368",
+  "layouts-0369",
+  "layouts-0375",
   "layouts-0376",
   "layouts-0377",
-  "layouts-0392",
-  "layouts-0396",
-  "layouts-0397",
-  "layouts-0469",
-  "layouts-0479",
-  "layouts-0539",
-  "layouts-0542",
-  "layouts-0559",
-  "layouts-0561",
-  "layouts-0644",
-  "layouts-0646",
-  "layouts-0647",
-  "layouts-0648",
-  "layouts-0653",
-  "layouts-0655",
-  "layouts-0659",
-  "layouts-0681",
-  "layouts-0684",
-  "layouts-0685",
+  "layouts-0378",
+  "layouts-0379",
+  "layouts-0434",
+  "layouts-0436",
+  "layouts-0450",
+  "layouts-0454",
+  "layouts-0527",
+  "layouts-0528",
+  "layouts-0532",
+  "layouts-0536",
+  "layouts-0595",
+  "layouts-0599",
+  "layouts-0614",
+  "layouts-0616",
+  "layouts-0617",
+  "layouts-0618",
+  "layouts-0699",
   "layouts-0701",
-  "layouts-0703",
-  "layouts-0704",
-  "layouts-0715",
-  "layouts-0729",
-  "layouts-0732",
-  "layouts-0733",
-  "layouts-0734",
-  "layouts-0736",
-  "layouts-0740",
-  "layouts-0744",
-  "layouts-0745",
-  "layouts-0746",
+  "layouts-0702",
+  "layouts-0706",
+  "layouts-0708",
+  "layouts-0714",
+  "layouts-0719",
+  "layouts-0721",
+  "layouts-0722",
+  "layouts-0724",
+  "layouts-0725",
+  "layouts-0747",
   "layouts-0749",
-  "layouts-0752",
-  "layouts-0753",
-  "layouts-0756",
+  "layouts-0750",
+  "layouts-0751",
+  "layouts-0767",
+  "layouts-0769",
   "layouts-0770",
-  "layouts-0779",
-  "layouts-0781",
-  "layouts-0782",
-  "layouts-0785",
-  "layouts-0789",
-  "layouts-0790",
-  "layouts-0796",
-  "layouts-0797",
+  "layouts-0773",
+  "layouts-0793",
+  "layouts-0795",
   "layouts-0798",
-  "layouts-0799",
-  "layouts-0800",
-  "layouts-0802",
+  "layouts-0803",
   "layouts-0804",
-  "layouts-0819",
-  "layouts-0826",
-  "layouts-0829",
-  "layouts-0837",
+  "layouts-0806",
+  "layouts-0808",
+  "layouts-0812",
+  "layouts-0814",
+  "layouts-0817",
+  "layouts-0830",
+  "layouts-0835",
+  "layouts-0836",
+  "layouts-0842",
+  "layouts-0846",
+  "layouts-0851",
   "layouts-0858",
-  "layouts-0859",
   "layouts-0860",
-  "layouts-0867"
+  "layouts-0861",
+  "layouts-0863",
+  "layouts-0866",
+  "layouts-0880",
+  "layouts-0882",
+  "layouts-0891",
+  "layouts-0898",
+  "layouts-0899",
+  "layouts-0910",
+  "layouts-0918",
+  "layouts-0919",
+  "layouts-0993"
  ],
  "classes": {
-  "agrees": 646,
-  "beyond_oracle_depth": 51,
-  "cause_is_blis_gap": 2443,
-  "coverage_gap": 1005,
-  "no_recorded_verdict": 452
+  "agrees": 695,
+  "beyond_oracle_depth": 47,
+  "cause_is_blis_gap": 2578,
+  "coverage_gap": 1132,
+  "no_recorded_verdict": 634
  },
  "unenrolled_causes": {
-  "beam-1.0-501b-a23b": "onboarded for vLLM only; SGLang does not lower the architecture in BLIS (inference-sim/inference-sim#2344, every SGLang cell of the support matrix), and it is new to the catalog in this change, and the agreement space was not re-recorded with it: enrolment needs gen_cases.py run over the whole catalog, which changes the committed cases' sha256, and record.py then re-records every case's verdict at the pin, including the hash-pinned configs fetched with the access token",
-  "beam-1.0-501b-a23b-dflash2": "onboarded for vLLM only; SGLang does not lower the architecture in BLIS (inference-sim/inference-sim#2344, every SGLang cell of the support matrix), and it is new to the catalog in this change, and the agreement space was not re-recorded with it: enrolment needs gen_cases.py run over the whole catalog, which changes the committed cases' sha256, and record.py then re-records every case's verdict at the pin, including the hash-pinned configs fetched with the access token",
-  "beam-1.0-501b-a23b-fp8": "onboarded for vLLM only; SGLang does not lower the architecture in BLIS (inference-sim/inference-sim#2344, every SGLang cell of the support matrix), and it is new to the catalog in this change, and the agreement space was not re-recorded with it: enrolment needs gen_cases.py run over the whole catalog, which changes the committed cases' sha256, and record.py then re-records every case's verdict at the pin, including the hash-pinned configs fetched with the access token",
-  "beam-1.0-501b-a23b-nvfp4": "onboarded for vLLM only; SGLang does not lower the architecture in BLIS (inference-sim/inference-sim#2344, every SGLang cell of the support matrix), and it is new to the catalog in this change, and the agreement space was not re-recorded with it: enrolment needs gen_cases.py run over the whole catalog, which changes the committed cases' sha256, and record.py then re-records every case's verdict at the pin, including the hash-pinned configs fetched with the access token",
-  "ergo": "SGLang c4af57ff93f301846fa1da4c31f8523c08c7510d has no configuration for model_type ergo: no file under python/ names it and _CONFIG_REGISTRY (python/sglang/srt/hf_transformers/common.py:122) has no entry, so HfModelConfigParser calls AutoConfig.from_pretrained (python/sglang/srt/hf_transformers/config.py:228), and transformers 5.19.0 (python/pyproject.toml:101) raises ValueError, model type `ergo` not recognized (transformers/models/auto/configuration_auto.py:429-432), before any argument is checked; record.py records that message as input missing, so no case has a verdict",
-  "ergo-bf16": "SGLang c4af57ff93f301846fa1da4c31f8523c08c7510d has no configuration for model_type ergo: no file under python/ names it and _CONFIG_REGISTRY (python/sglang/srt/hf_transformers/common.py:122) has no entry, so HfModelConfigParser calls AutoConfig.from_pretrained (python/sglang/srt/hf_transformers/config.py:228), and transformers 5.19.0 (python/pyproject.toml:101) raises ValueError, model type `ergo` not recognized (transformers/models/auto/configuration_auto.py:429-432), before any argument is checked; record.py records that message as input missing, so no case has a verdict",
-  "ergo-dspark": "a separate drafter served only beside its targets (model.yaml targets: ergo, ergo-mxfp8, ergo-bf16), none of which SGLang c4af57ff93f301846fa1da4c31f8523c08c7510d loads: transformers 5.19.0 refuses model_type ergo (transformers/models/auto/configuration_auto.py:429-432; no SGLang config class, python/sglang/srt/hf_transformers/common.py:122)",
-  "ergo-mxfp8": "SGLang c4af57ff93f301846fa1da4c31f8523c08c7510d has no configuration for model_type ergo: no file under python/ names it and _CONFIG_REGISTRY (python/sglang/srt/hf_transformers/common.py:122) has no entry, so HfModelConfigParser calls AutoConfig.from_pretrained (python/sglang/srt/hf_transformers/config.py:228), and transformers 5.19.0 (python/pyproject.toml:101) raises ValueError, model type `ergo` not recognized (transformers/models/auto/configuration_auto.py:429-432), before any argument is checked; record.py records that message as input missing, so no case has a verdict"
+  "ergo-dspark": "a separate drafter served only beside its targets (model.yaml targets: ergo, ergo-mxfp8, ergo-bf16), none of which SGLang c4af57ff93f301846fa1da4c31f8523c08c7510d loads: transformers 5.19.0 refuses model_type ergo (transformers/models/auto/configuration_auto.py:429-432; no SGLang config class, python/sglang/srt/hf_transformers/common.py:122)"
  }
 }
