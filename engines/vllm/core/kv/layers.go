@@ -96,7 +96,9 @@ type Layer struct {
 	// with prefix caching on, max_model_len with it off (MambaModelConfig, vllm/model_executor/
 	// models/config.py:1361-1368@3b3ffc97).
 	//
-	// PageSizePadded is page_size_padded: 0 is the state's own bytes.
+	// PageSizePadded is page_size_padded: 0 is the state's own bytes. An attention layer has it
+	// too (AttentionSpec.page_size_padded), set where unify_kv_cache_spec_page_size pads its page
+	// to the largest (unifyPageSizes); 0 is its own page.
 	PageSizePadded int
 	// MambaCacheMode is BLIS's name for the Mamba group's prefix caching, "none" (off) or
 	// "align" (on); vLLM has no such field since 9a4930a797 ("all" is refused).
@@ -413,10 +415,10 @@ func unifyHybrid(layers []Layer) ([]Layer, error) {
 // grouping reaches when their pages differ (get_kv_cache_groups :943-1033: not one spec, not one uniform type, not
 // block-outermost). As vLLM does, a layer of a smaller page whose page divides the largest takes the block size
 // block_size * (max_page / page), whatever its kind (full attention, sliding windows, the MLA kinds, the circular buffer).
-// Only when the page does not divide does vLLM differ by kind, and the port refuses by name: an MLA-kind layer (the
+// Only when the page does not divide does vLLM differ by kind: any attention layer but an MLA-kind one keeps its block
+// size and is padded to the largest page (page_size_padded, :278-279; Layer.PageSizePadded), and an MLA-kind layer (the
 // compressed latent and the indexer, MLAAttentionSpec) raises NotImplementedError in vLLM, which then tries the
-// full-allocation fallback (:280-290); any other attention layer is padded (page_size_padded, :278-279), which is not
-// modelled (inference-sim/inference-sim#2661). A Mamba layer is neither unified nor counted for the largest page (vLLM pads a smaller Mamba page and takes
+// full-allocation fallback (:280-290), refused by name here. A Mamba layer is neither unified nor counted for the largest page (vLLM pads a smaller Mamba page and takes
 // it into the maximum; the port refuses a Mamba page unequal to the attention page, checkEqualPages, as before). engine is
 // the engine's block size, which a layer that states none has; without it the pages are not comparable and the layers
 // are returned as they are (checkEqualPages then refuses unequal elements per token).
@@ -451,8 +453,10 @@ func unifyPageSizes(layers []Layer, engine int) ([]Layer, error) {
 					"NotImplementedError (unify_kv_cache_spec_page_size, vllm/v1/core/kv_cache_planning.py:280-290@3b3ffc97: padding is only for non-MLA attention layers) "+
 					"and tries the full-allocation fallback, which is not modelled", p, maxPage)
 			}
-			return nil, fmt.Errorf("kv: a layer's page of %d bytes does not divide the largest page, %d: vLLM pads it "+
-				"(page_size_padded, unify_kv_cache_spec_page_size, vllm/v1/core/kv_cache_planning.py:278-279@3b3ffc97), which is not modelled (inference-sim/inference-sim#2661)", p, maxPage)
+			// The layer keeps its block size and its page is padded to the largest.
+			l.PageSizePadded = maxPage
+			out[i] = l
+			continue
 		}
 		if l.BlockSize == 0 {
 			l.BlockSize = engine

@@ -64,10 +64,11 @@ func TestUnifyPageSizesAreVLLMs(t *testing.T) {
 	if got, err = unifyPageSizes([]Layer{big, small}, 0); err != nil || got[1].BlockSize != 0 {
 		t.Errorf("without a block size: %+v, %v", got, err)
 	}
-	// A page the largest is not a multiple of is padded by vLLM: refused by name.
+	// A page the largest is not a multiple of is padded to it (page_size_padded), at its own block size.
 	odd := Layer{Spec: LayerFull, KVHeads: 3, HeadSize: 128, ElemBytes: 2}
-	if _, err = unifyPageSizes([]Layer{big, odd}, 16); err == nil || !strings.Contains(err.Error(), "does not divide") {
-		t.Errorf("a page that does not divide: %v", err)
+	if got, err = unifyPageSizes([]Layer{big, odd}, 16); err != nil || got[1].BlockSize != 0 || got[1].PageSizePadded != 65536 ||
+		pageAt(got[1], 16) != 65536 {
+		t.Errorf("a page of 2*3*128*16*2 = 24,576 bytes beside 65,536: %+v, %v (want padded to 65,536 at block size 16)", got, err)
 	}
 	// An MLA-kind layer whose page divides the largest is unified by the ratio, as vLLM does for any non-Mamba layer
 	// (unify_kv_cache_spec_page_size scales a dividing page whatever its kind: kv_cache_planning.py:258-277@3b3ffc97,
@@ -93,13 +94,48 @@ func TestUnifyPageSizesAreVLLMs(t *testing.T) {
 			t.Errorf("spec %v that does not divide: %v (want vLLM's NotImplementedError)", spec, err)
 		}
 	}
-	// ... and any other attention layer is padded by vLLM, which the port does not model: refused as such, with the issue.
-	for _, spec := range []LayerSpec{LayerSlidingWindow, LayerSlidingWindowMLA, LayerCircularBuffer} {
+	// ... and any other attention layer is padded to the largest page, keeping its block size.
+	for _, spec := range []LayerSpec{LayerFull, LayerSlidingWindow, LayerSlidingWindowMLA, LayerCircularBuffer} {
 		l := Layer{Spec: spec, KVHeads: 1, HeadSize: 192, ElemBytes: 2, StateBytes: 384, Window: 128}
-		_, err := unifyPageSizes([]Layer{big, l}, 16)
-		if err == nil || strings.Contains(err.Error(), "NotImplementedError") || !strings.Contains(err.Error(), "not modelled (inference-sim/inference-sim#2661)") {
-			t.Errorf("spec %v that does not divide: %v (want the padding refusal citing inference-sim/inference-sim#2661)", spec, err)
+		got, err := unifyPageSizes([]Layer{big, l}, 16)
+		if err != nil || got[1].BlockSize != 0 || got[1].PageSizePadded != 65536 || pageAt(got[1], 16) != 65536 {
+			t.Errorf("spec %v that does not divide: %+v, %v (want padded to 65,536 at block size 16)", spec, got, err)
 		}
+		padded := got[1]
+		padded.BlockSize = 16
+		if c := copyPageBytes(padded); c != 6144 {
+			t.Errorf("spec %v: the offload worker copies %d bytes of the padded page, want the unpadded 6,144", spec, c)
+		}
+	}
+}
+
+// TestPaddedPagesGroupAsVLLMDoes: a full-attention layer whose page the sliding windows' does not divide (three KV heads
+// against four) is padded to the sliding page, so every group runs at the engine's block size and pages the same bytes,
+// and the pool's bytes per block are the widest group's padded pages.
+func TestPaddedPagesGroupAsVLLMDoes(t *testing.T) {
+	var layers []Layer
+	for i := 0; i < 2; i++ {
+		for j := 0; j < 5; j++ {
+			layers = append(layers, Layer{Spec: LayerSlidingWindow, Window: 8, KVHeads: 4, HeadSize: 8, ElemBytes: 4})
+		}
+		layers = append(layers, Layer{Spec: LayerFull, KVHeads: 3, HeadSize: 8, ElemBytes: 4})
+	}
+	o := GroupOptions{BlockSize: 4}
+	// 2*4*8*4*4 = 1,024 bytes a sliding page against 2*3*8*4*4 = 768 a full page.
+	pages, err := GroupPages(layers, o, 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pages) != 6 {
+		t.Fatalf("%d groups, want 6 (five of sliding windows, one of full attention): %+v", len(pages), pages)
+	}
+	for i, p := range pages {
+		if p.BlockTokens != 4 || p.BytesPerBlock != 2*1024 {
+			t.Errorf("group %d: %+v, want 4 tokens and 2 layers x 1,024 bytes", i, p)
+		}
+	}
+	if per, err := PoolBytesPerBlock(layers, o, 4); err != nil || per != 2*1024 {
+		t.Errorf("pool bytes per block %d, %v; want 2 x 1,024", per, err)
 	}
 }
 
