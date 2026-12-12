@@ -165,6 +165,39 @@
       },
       "type": "object"
     },
+    "coefficient.Source": {
+      "additionalProperties": false,
+      "properties": {
+        "cite": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "discussion",
+            "publication",
+            "datasheet",
+            "model",
+            "vendor_doc",
+            "measured_case"
+          ],
+          "type": "string"
+        },
+        "role": {
+          "enum": [
+            "primary",
+            "supporting",
+            "upper_bound"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "cite",
+        "kind",
+        "role"
+      ],
+      "type": "object"
+    },
     "deployment.Deployment": {
       "additionalProperties": false,
       "properties": {
@@ -583,6 +616,345 @@
           "type": "number"
         }
       },
+      "type": "object"
+    },
+    "pluginrec.Build": {
+      "additionalProperties": false,
+      "properties": {
+        "blis": {
+          "$ref": "#/$defs/pluginrec.Module"
+        },
+        "main": {
+          "$ref": "#/$defs/pluginrec.Module"
+        },
+        "reproducibility": {
+          "$ref": "#/$defs/pluginrec.Reproducibility"
+        }
+      },
+      "required": [
+        "blis",
+        "main",
+        "reproducibility"
+      ],
+      "type": "object"
+    },
+    "pluginrec.Evidence": {
+      "additionalProperties": false,
+      "properties": {
+        "sources": {
+          "items": {
+            "$ref": "#/$defs/coefficient.Source"
+          },
+          "type": "array"
+        },
+        "status": {
+          "enum": [
+            "validated",
+            "verified",
+            "conformant"
+          ],
+          "type": "string"
+        },
+        "strength": {
+          "$ref": "#/$defs/pluginrec.Strength"
+        }
+      },
+      "required": [
+        "sources",
+        "status",
+        "strength"
+      ],
+      "type": "object"
+    },
+    "pluginrec.Instance": {
+      "additionalProperties": false,
+      "properties": {
+        "acted": {
+          "type": "boolean"
+        },
+        "evidence": {
+          "$ref": "#/$defs/pluginrec.Evidence"
+        },
+        "id": {
+          "type": "string"
+        },
+        "module": {
+          "$ref": "#/$defs/pluginrec.Module"
+        },
+        "package": {
+          "type": "string"
+        },
+        "parameters": {
+          "items": {
+            "$ref": "#/$defs/pluginrec.Parameter"
+          },
+          "type": "array"
+        },
+        "settings": {
+          "$ref": "#/$defs/pluginrec.Settings"
+        }
+      },
+      "required": [
+        "acted",
+        "id",
+        "module",
+        "package",
+        "settings"
+      ],
+      "type": "object"
+    },
+    "pluginrec.Module": {
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "replace": {
+          "$ref": "#/$defs/pluginrec.ModuleReplace"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "version"
+      ],
+      "type": "object"
+    },
+    "pluginrec.ModuleReplace": {
+      "additionalProperties": false,
+      "properties": {
+        "local": {
+          "type": "boolean"
+        },
+        "path": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "pluginrec.Parameter": {
+      "additionalProperties": false,
+      "properties": {
+        "fitted": {
+          "type": "boolean"
+        },
+        "method": {
+          "enum": [
+            "measured",
+            "calibrated",
+            "transferred",
+            "literature",
+            "vendor_spec",
+            "roofline",
+            "assumed",
+            "not_charged"
+          ],
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "rationale": {
+          "type": "string"
+        },
+        "sources": {
+          "items": {
+            "$ref": "#/$defs/coefficient.Source"
+          },
+          "type": "array"
+        },
+        "transfer_rule": {
+          "type": "string"
+        },
+        "transferred_from": {
+          "type": "string"
+        },
+        "units": {
+          "type": "string"
+        },
+        "validated": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "value": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "fitted",
+        "method",
+        "name",
+        "sources",
+        "units",
+        "value"
+      ],
+      "type": "object"
+    },
+    "pluginrec.Record": {
+      "additionalProperties": false,
+      "properties": {
+        "build": {
+          "$ref": "#/$defs/pluginrec.Build"
+        },
+        "instances": {
+          "items": {
+            "$ref": "#/$defs/pluginrec.Instance"
+          },
+          "type": "array"
+        },
+        "sections": {
+          "additionalProperties": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "build",
+        "instances"
+      ],
+      "type": "object"
+    },
+    "pluginrec.Reproducibility": {
+      "additionalProperties": false,
+      "properties": {
+        "executable_sha256": {
+          "type": "string"
+        },
+        "reasons": {
+          "items": {
+            "$ref": "#/$defs/pluginrec.ReproducibilityReason"
+          },
+          "type": "array"
+        },
+        "status": {
+          "enum": [
+            "reproducible",
+            "not_reproducible"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "status"
+      ],
+      "type": "object"
+    },
+    "pluginrec.ReproducibilityReason": {
+      "additionalProperties": false,
+      "properties": {
+        "module": {
+          "type": "string"
+        },
+        "reason": {
+          "enum": [
+            "dirty_tree",
+            "unversioned_module",
+            "local_replacement"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "module",
+        "reason"
+      ],
+      "type": "object"
+    },
+    "pluginrec.Setting": {
+      "additionalProperties": false,
+      "properties": {
+        "field": {
+          "type": "string"
+        },
+        "source": {
+          "$ref": "#/$defs/pluginrec.SettingSource"
+        },
+        "value": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "field",
+        "source",
+        "value"
+      ],
+      "type": "object"
+    },
+    "pluginrec.SettingSource": {
+      "additionalProperties": false,
+      "properties": {
+        "document": {
+          "type": "string"
+        },
+        "field": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "document",
+            "schema_default",
+            "upstream_default"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "type": "object"
+    },
+    "pluginrec.Settings": {
+      "additionalProperties": false,
+      "properties": {
+        "canonical": {
+          "type": "string"
+        },
+        "resolved": {
+          "items": {
+            "$ref": "#/$defs/pluginrec.Setting"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "pluginrec.Strength": {
+      "additionalProperties": false,
+      "properties": {
+        "bound": {
+          "type": "string"
+        },
+        "cases": {
+          "type": "integer"
+        },
+        "coverage": {
+          "type": "string"
+        },
+        "sampling": {
+          "enum": [
+            "exhaustive",
+            "sampled"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "bound",
+        "cases",
+        "coverage",
+        "sampling"
+      ],
       "type": "object"
     },
     "result.AcceptanceCondition": {
@@ -2064,6 +2436,9 @@
             "$ref": "#/$defs/result.Override"
           },
           "type": "array"
+        },
+        "plugins": {
+          "$ref": "#/$defs/pluginrec.Record"
         },
         "reports": {
           "$ref": "#/$defs/result.Reports"
