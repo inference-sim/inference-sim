@@ -51,6 +51,9 @@
 //     Instance.Call, Instance.Finish or Guard, is returned as a *CallError naming the plugin
 //     instance and the call. A panic never escapes into the simulator, which never
 //     terminates the process.
+//   - A seam's contract package declares its Seam (Declare) so the binary can list the seams
+//     and plugins it carries, sorted by name (Declared); `blis plugins` reads that list and runs
+//     each seam's conformance suite (#2888 H5). A plugin never declares a seam.
 //
 // An Instance is not safe for concurrent use: the simulator calls a plugin at a simulated
 // instant, from the one goroutine that runs the event loop. A Seam is safe for concurrent
