@@ -3,14 +3,13 @@
 External contributors cannot use the [L1 automated delivery loop](automated-delivery.md) — it is
 gated to maintainer-authored work (#1813), because an AI agent that reads a PR and holds credentials
 can be prompt-injected by a hostile author. `/pr-review` closes that gap: a maintainer runs the same
-three reviews on **any** PR, including forks, on a footing where a successful injection is harmless.
+two reviews on **any** PR, including forks, on a footing where a successful injection is harmless.
 
 ## How to run it
 
 Comment **`/pr-review`** on the pull request. Only a user with `admin`/`write`/`maintain` on the
 repository triggers it; a stranger's comment does nothing. It posts one **advisory** comment with
-three sections: architecture (archon), correctness (blis-pr-review), and a cross-vendor second
-opinion (qa-review).
+two sections: correctness (blis-pr-review), and a cross-vendor second opinion (qa-review).
 
 The verdict **gates nothing and merges nothing** — it is input for a human, not a status check.
 
@@ -32,7 +31,6 @@ How each reviewer gets the PR without executing it:
 
 | Reviewer | Needs | How, safely |
 |---|---|---|
-| **archon** (no LLM) | base & head Go trees | `git fetch pull/N/head` into the **object store only** (no checkout); the trusted-branch archon binary reads both trees. Static analysis — no `go build` on PR code. |
 | **qa-review** (LLM) | read the PR files | a **safe read-only checkout** + `answerer.py --no-exec` (its code-executing `go` tool is dropped; `read_file`/`grep`/`list_dir` stay sandboxed to the checkout) |
 | **blis-pr-review** (LLM) | read the PR files | the same checkout + a **tool-restricted** session: `Read`/`Grep`/`Glob` only, **no `Bash`/`Edit`/`WebFetch`/`WebSearch`/`Agent`**, writes confined to a verdict file by a `PreToolUse` hook |
 
@@ -52,7 +50,7 @@ escaping symlinks scrubbed (`scripts/pr_review/scrub_symlinks.sh`) before any re
 ## The containment, control by control
 
 - **Maintainer-only trigger** (`.github/workflows/pr-review.yml`, `gate` job): the comment must match
-  `/pr-review` as a precise token (not `/blis-pr-review`, `/archon-pr-review`, or a future
+  `/pr-review` as a precise token (not `/blis-pr-review` or a future
   `/pr-review-*`) **and** the commenter must hold write access. Both are checked from the trusted ref.
 - **Three jobs so the box that reads untrusted code cannot act:** `gate` (ubuntu-latest, touches no PR
   content) → `review` (`blis-ci-pr-review` runner, `contents: read`, **no** `pull-requests: write`,

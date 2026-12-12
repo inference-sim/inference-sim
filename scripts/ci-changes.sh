@@ -239,8 +239,8 @@ classify() {
     .github/actions/*)
       for g in $base_groups structure; do mark "$g"; done ;;
     .github/workflows/*|.github/actionlint.yaml) mark scripts actionlint ;;
-    # Read by the scripts package's tests (archon_workflow, dockerfile_go_version, pr_review).
-    Dockerfile|k8s/*|.github/archon-trigger-anchor.patch|.archon-version)
+    # Read by the scripts package's tests (dockerfile_go_version, pr_review).
+    Dockerfile|k8s/*)
                                           mark scripts ;;
     .claude/*)                            mark scripts cmd ;;
     # The invariant registry is read by the core and cluster tests, not only by the scripts

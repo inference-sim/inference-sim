@@ -107,7 +107,6 @@ func TestPrReviewPreciseMatchSemantics(t *testing.T) {
 		{"/pr-review --post", true},
 		{"line1\n/pr-review\nline2", true},
 		{"/blis-pr-review", false},
-		{"/archon-pr-review", false},
 		{"/pr-review-experimental", false},
 		{"nope", false},
 	}
@@ -188,7 +187,7 @@ func TestPrReviewNeverExecutesPRCode(t *testing.T) {
 		needle string
 		why    string
 	}{
-		{"git fetch origin \"pull/${PR}/head\"", "archon must fetch the head into the object store"},
+		{"git fetch --no-tags origin \"pull/${PR}/head\"", "the PR head must be fetched into the object store, never checked out into the workspace"},
 		{"core.hooksPath=/dev/null", "the PR-head worktree must be created with git hooks disabled"},
 		{"scripts/pr_review/scrub_symlinks.sh", "escaping symlinks must be scrubbed before any reviewer reads the tree"},
 		{"persist-credentials: false", "the trusted checkout must not write a token into .git/config"},
@@ -397,11 +396,11 @@ func TestPrReviewVerdictIsAdvisoryOnePost(t *testing.T) {
 	t.Parallel()
 	wf := prReviewWorkflow(t)
 	// Must NOT use --edit-last: this workflow posts as github-actions[bot], the
-	// same identity archon.yml and deliver-verify.yml use, so --edit-last would
-	// overwrite an existing archon or qa-review comment on the PR. Post a fresh
+	// same identity deliver-verify.yml uses, so --edit-last would
+	// overwrite an existing qa-review comment on the PR. Post a fresh
 	// comment instead.
 	if strings.Contains(wf, "--edit-last") {
-		t.Error("the post job must NOT use --edit-last; it would clobber archon/deliver-verify comments posted under the same bot identity")
+		t.Error("the post job must NOT use --edit-last; it would clobber deliver-verify comments posted under the same bot identity")
 	}
 	if !strings.Contains(wf, "scripts/pr_review/scrub_secrets.py") {
 		t.Error("the combined comment must be secret-scrubbed before posting")
@@ -436,7 +435,7 @@ func TestAssembleCommentCapsOversizeBody(t *testing.T) {
 	out := filepath.Join(dir, "out.md")
 	_ = os.WriteFile(big, []byte(strings.Repeat("x", 80000)), 0o644)
 	_, code := runPy(t, "", "pr_review/assemble_comment.py",
-		"--pr", "1", "--archon", big, "--out", out)
+		"--pr", "1", "--blis", big, "--out", out)
 	if code != 0 {
 		t.Fatalf("assemble_comment exited %d", code)
 	}
@@ -455,19 +454,19 @@ func TestAssembleCommentStaleWithholdsSections(t *testing.T) {
 	t.Parallel()
 	requirePython3(t)
 	dir := t.TempDir()
-	ar := filepath.Join(dir, "ar.md")
+	bl := filepath.Join(dir, "bl.md")
 	out := filepath.Join(dir, "out.md")
-	_ = os.WriteFile(ar, []byte("ARCHON-SECTION-CONTENT"), 0o644)
+	_ = os.WriteFile(bl, []byte("BLIS-SECTION-CONTENT"), 0o644)
 	_, code := runPy(t, "", "pr_review/assemble_comment.py",
-		"--pr", "9", "--head-sha", "deadbeef", "--stale", "--archon", ar, "--out", out)
+		"--pr", "9", "--head-sha", "deadbeef", "--stale", "--blis", bl, "--out", out)
 	if code != 0 {
 		t.Fatalf("assemble_comment exited %d", code)
 	}
 	body := readFileOrFail(t, out)
-	if strings.Contains(body, "ARCHON-SECTION-CONTENT") {
+	if strings.Contains(body, "BLIS-SECTION-CONTENT") {
 		t.Error("stale comment must NOT publish reviewer section content")
 	}
-	for _, h := range []string{"Architecture (archon)", "Correctness (blis", "Cross-vendor (qa"} {
+	for _, h := range []string{"Correctness (blis", "Cross-vendor (qa"} {
 		if strings.Contains(body, h) {
 			t.Errorf("stale comment must omit section header %q", h)
 		}
@@ -503,18 +502,16 @@ func TestAssembleCommentReportsMissingReviewer(t *testing.T) {
 	t.Parallel()
 	requirePython3(t)
 	dir := t.TempDir()
-	ar := filepath.Join(dir, "ar.md")
 	bl := filepath.Join(dir, "bl.md")
 	out := filepath.Join(dir, "out.md")
-	_ = os.WriteFile(ar, []byte("archon ok"), 0o644)
 	_ = os.WriteFile(bl, []byte("READY"), 0o644)
 	_, code := runPy(t, "", "pr_review/assemble_comment.py",
-		"--pr", "7", "--archon", ar, "--qa", filepath.Join(dir, "missing.md"), "--blis", bl, "--out", out)
+		"--pr", "7", "--qa", filepath.Join(dir, "missing.md"), "--blis", bl, "--out", out)
 	if code != 0 {
 		t.Fatalf("assemble_comment exited %d", code)
 	}
 	body := readFileOrFail(t, out)
-	if !strings.Contains(body, "archon ok") || !strings.Contains(body, "READY") {
+	if !strings.Contains(body, "READY") {
 		t.Error("assemble_comment dropped a present reviewer's output")
 	}
 	if !strings.Contains(body, "did not complete") {

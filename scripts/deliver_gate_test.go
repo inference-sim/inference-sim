@@ -13,7 +13,6 @@ import (
 // added without a case covering every combination it could capture.
 var (
 	allCIStatus = []string{"success", "failure", "unknown"}
-	allPlanGate = []string{"pass", "absent", "regression", "conflicts", "unverified"}
 	allVerdicts = []string{"GREEN", "NOT-GREEN", "MISSING"}
 	// The cross-vendor qa-review signal (#1715). A second reviewer from a different model
 	// family than the implementer and the AGENT_VERDICT reviewer, gated in parallel with them.
@@ -23,14 +22,6 @@ var (
 	// The branch's mergeability against main. `conflicting` (REST mergeable_state "dirty")
 	// must never be marked ready; `unknown` means the state could not be read.
 	allMergeState = []string{"mergeable", "conflicting", "unknown"}
-
-	// blockingPlanGate are the plan signals that must stop a delivery.
-	// `unverified` blocks like a regression: the PR claimed a plan and the check did not run,
-	// which is missing evidence rather than a pass.
-	blockingPlanGate = []string{"regression", "conflicts", "unverified"}
-	// cleanPlanGate are the plan signals that must not stop a delivery. `absent` is the
-	// planless case and must behave exactly like `pass` — archon is optional.
-	cleanPlanGate = []string{"pass", "absent"}
 )
 
 type gateOutcome struct {
@@ -47,7 +38,6 @@ type gateOutcome struct {
 func gateEnv(overrides map[string]string) map[string]string {
 	env := map[string]string{
 		"CI_STATUS":       "success",
-		"PLAN_GATE":       "pass",
 		"AGENT_VERDICT":   "GREEN",
 		"QA_VERDICT":      "PASS",
 		"DISMISSALS":      "none",
@@ -129,7 +119,7 @@ func TestDeliverGateWiringErrorsAreLoud(t *testing.T) {
 	// QA_VERDICT and MERGE_STATE are guarded exactly like the other six: fail-closed is the whole
 	// contract of a blocking review signal (and of the mergeability signal), so a workflow that
 	// forgets to wire either must exit 2 rather than silently decide without it.
-	required := []string{"CI_STATUS", "PLAN_GATE", "AGENT_VERDICT", "QA_VERDICT", "DISMISSALS", "MERGE_STATE", "REVIEWS_SKIPPED", "ROUND", "MAX_ROUNDS"}
+	required := []string{"CI_STATUS", "AGENT_VERDICT", "QA_VERDICT", "DISMISSALS", "MERGE_STATE", "REVIEWS_SKIPPED", "ROUND", "MAX_ROUNDS"}
 
 	for _, name := range required {
 		t.Run("unset/"+name, func(t *testing.T) {
@@ -198,8 +188,6 @@ func TestDeliverGateUnrecognisedValuesFailClosed(t *testing.T) {
 		{"ci-action-required", "CI_STATUS", "action_required"},
 		{"ci-stale", "CI_STATUS", "stale"},
 		{"ci-empty-word", "CI_STATUS", "none"},
-		{"plan-gate-bogus", "PLAN_GATE", "bogus"},
-		{"plan-gate-verdict-leak", "PLAN_GATE", "REALIZES"},
 		{"verdict-lowercase", "AGENT_VERDICT", "green"},
 		{"verdict-typo", "AGENT_VERDICT", "NOTGREEN"},
 		{"verdict-prose", "AGENT_VERDICT", "looks good to me"},
@@ -238,15 +226,13 @@ func TestDeliverGateClosedByDefault(t *testing.T) {
 	t.Parallel()
 	t.Run("ci-unknown", func(t *testing.T) {
 		t.Parallel()
-		for _, plan := range allPlanGate {
-			for _, verdict := range allVerdicts {
-				out := runGate(t, gateEnv(map[string]string{
-					"CI_STATUS": "unknown", "PLAN_GATE": plan, "AGENT_VERDICT": verdict,
-				}))
-				if out.decision != "needs-human" {
-					t.Errorf("CI_STATUS=unknown PLAN_GATE=%s AGENT_VERDICT=%s: decision = %q, want needs-human",
-						plan, verdict, out.decision)
-				}
+		for _, verdict := range allVerdicts {
+			out := runGate(t, gateEnv(map[string]string{
+				"CI_STATUS": "unknown", "AGENT_VERDICT": verdict,
+			}))
+			if out.decision != "needs-human" {
+				t.Errorf("CI_STATUS=unknown AGENT_VERDICT=%s: decision = %q, want needs-human",
+					verdict, out.decision)
 			}
 		}
 	})
@@ -254,14 +240,12 @@ func TestDeliverGateClosedByDefault(t *testing.T) {
 	t.Run("verdict-missing", func(t *testing.T) {
 		t.Parallel()
 		for _, ci := range allCIStatus {
-			for _, plan := range allPlanGate {
-				out := runGate(t, gateEnv(map[string]string{
-					"CI_STATUS": ci, "PLAN_GATE": plan, "AGENT_VERDICT": "MISSING",
-				}))
-				if out.decision != "needs-human" {
-					t.Errorf("CI_STATUS=%s PLAN_GATE=%s AGENT_VERDICT=MISSING: decision = %q, want needs-human",
-						ci, plan, out.decision)
-				}
+			out := runGate(t, gateEnv(map[string]string{
+				"CI_STATUS": ci, "AGENT_VERDICT": "MISSING",
+			}))
+			if out.decision != "needs-human" {
+				t.Errorf("CI_STATUS=%s AGENT_VERDICT=MISSING: decision = %q, want needs-human",
+					ci, out.decision)
 			}
 		}
 	})
@@ -272,16 +256,14 @@ func TestDeliverGateClosedByDefault(t *testing.T) {
 	t.Run("qa-verdict-missing", func(t *testing.T) {
 		t.Parallel()
 		for _, ci := range allCIStatus {
-			for _, plan := range allPlanGate {
-				for _, verdict := range allVerdicts {
-					out := runGate(t, gateEnv(map[string]string{
-						"CI_STATUS": ci, "PLAN_GATE": plan, "AGENT_VERDICT": verdict,
-						"QA_VERDICT": "MISSING",
-					}))
-					if out.decision != "needs-human" {
-						t.Errorf("CI_STATUS=%s PLAN_GATE=%s AGENT_VERDICT=%s QA_VERDICT=MISSING: decision = %q, want needs-human",
-							ci, plan, verdict, out.decision)
-					}
+			for _, verdict := range allVerdicts {
+				out := runGate(t, gateEnv(map[string]string{
+					"CI_STATUS": ci, "AGENT_VERDICT": verdict,
+					"QA_VERDICT": "MISSING",
+				}))
+				if out.decision != "needs-human" {
+					t.Errorf("CI_STATUS=%s AGENT_VERDICT=%s QA_VERDICT=MISSING: decision = %q, want needs-human",
+						ci, verdict, out.decision)
 				}
 			}
 		}
@@ -299,16 +281,7 @@ func TestDeliverGateDisagreementGoesToAHuman(t *testing.T) {
 	}
 	var combos []combo
 
-	for _, plan := range cleanPlanGate {
-		combos = append(combos, combo{"ci-failure/plan-" + plan,
-			map[string]string{"CI_STATUS": "failure", "PLAN_GATE": plan}})
-	}
-	for _, plan := range blockingPlanGate {
-		combos = append(combos, combo{"ci-success/plan-" + plan,
-			map[string]string{"CI_STATUS": "success", "PLAN_GATE": plan}})
-		combos = append(combos, combo{"ci-failure/plan-" + plan,
-			map[string]string{"CI_STATUS": "failure", "PLAN_GATE": plan}})
-	}
+	combos = append(combos, combo{"ci-failure", map[string]string{"CI_STATUS": "failure"}})
 
 	// The rule is round-independent: it is not a thing that becomes acceptable early in a
 	// delivery, nor a thing the round cap should relabel.
@@ -356,9 +329,7 @@ func TestDeliverGateDisagreementGoesToAHuman(t *testing.T) {
 					requireDecision(t, out, "correct")
 					// The reason has to carry the objective blocker too, or the correction agent
 					// is told about the findings and not about the failure it must also fix.
-					if !strings.Contains(out.reason, "CI is failing") &&
-						!strings.Contains(out.reason, "archon plan") &&
-						!strings.Contains(out.reason, "dist ratchet") {
+					if !strings.Contains(out.reason, "CI is failing") {
 						t.Errorf("reason does not name the objective blocker: %s", out.reason)
 					}
 				})
@@ -376,15 +347,13 @@ func TestDeliverGateQAVerdictBlocks(t *testing.T) {
 	// delivery. If this passed `ready`, the whole cross-vendor gate would be advisory.
 	t.Run("block-alone-corrects", func(t *testing.T) {
 		t.Parallel()
-		for _, plan := range cleanPlanGate {
-			out := runGate(t, gateEnv(map[string]string{
-				"CI_STATUS": "success", "PLAN_GATE": plan,
-				"AGENT_VERDICT": "GREEN", "QA_VERDICT": "BLOCK", "ROUND": "0",
-			}))
-			requireDecision(t, out, "correct")
-			if !strings.Contains(out.reason, "qa-review") {
-				t.Errorf("plan %s: reason does not name qa-review as the blocker: %s", plan, out.reason)
-			}
+		out := runGate(t, gateEnv(map[string]string{
+			"CI_STATUS":     "success",
+			"AGENT_VERDICT": "GREEN", "QA_VERDICT": "BLOCK", "ROUND": "0",
+		}))
+		requireDecision(t, out, "correct")
+		if !strings.Contains(out.reason, "qa-review") {
+			t.Errorf("reason does not name qa-review as the blocker: %s", out.reason)
 		}
 	})
 
@@ -410,21 +379,19 @@ func TestDeliverGateQAVerdictBlocks(t *testing.T) {
 	t.Run("ready-requires-pass", func(t *testing.T) {
 		t.Parallel()
 		for _, qa := range allQAVerdict {
-			for _, plan := range cleanPlanGate {
-				for _, round := range []string{"0", "3"} {
-					out := runGate(t, gateEnv(map[string]string{
-						"CI_STATUS": "success", "PLAN_GATE": plan,
-						"AGENT_VERDICT": "GREEN", "DISMISSALS": "none",
-						"QA_VERDICT": qa, "ROUND": round,
-					}))
-					if qa == "PASS" {
-						requireDecision(t, out, "ready")
-						continue
-					}
-					if out.decision == "ready" {
-						t.Errorf("QA_VERDICT=%s plan=%s round=%s reached ready; only PASS may",
-							qa, plan, round)
-					}
+			for _, round := range []string{"0", "3"} {
+				out := runGate(t, gateEnv(map[string]string{
+					"CI_STATUS":     "success",
+					"AGENT_VERDICT": "GREEN", "DISMISSALS": "none",
+					"QA_VERDICT": qa, "ROUND": round,
+				}))
+				if qa == "PASS" {
+					requireDecision(t, out, "ready")
+					continue
+				}
+				if out.decision == "ready" {
+					t.Errorf("QA_VERDICT=%s round=%s reached ready; only PASS may",
+						qa, round)
 				}
 			}
 		}
@@ -458,7 +425,7 @@ func TestDeliverGateUnacceptedDismissalBlocksReady(t *testing.T) {
 		t.Run("dismissals-"+d, func(t *testing.T) {
 			t.Parallel()
 			out := runGate(t, gateEnv(map[string]string{
-				"CI_STATUS": "success", "PLAN_GATE": "pass",
+				"CI_STATUS":     "success",
 				"AGENT_VERDICT": "GREEN", "DISMISSALS": d,
 			}))
 			requireDecision(t, out, "needs-human")
@@ -579,49 +546,35 @@ func TestDeliverGateMergeConflictNeverReady(t *testing.T) {
 		requireDecision(t, out, "needs-human")
 	})
 
-	// Precedence: a plan-blocking signal collects into `blocking`, and a GREEN review against a
+	// Precedence: a CI failure collects into `blocking`, and a GREEN review against a
 	// blocking signal is the disagreement guardrail — needs-human — reached before the merge
 	// branch. A conflict does not turn that disagreement into a correction round.
-	t.Run("plan-regression-disagreement-beats-conflict", func(t *testing.T) {
+	t.Run("ci-failure-disagreement-beats-conflict", func(t *testing.T) {
 		t.Parallel()
 		out := runGate(t, gateEnv(map[string]string{
-			"PLAN_GATE": "regression", "AGENT_VERDICT": "GREEN", "MERGE_STATE": "conflicting",
+			"CI_STATUS": "failure", "AGENT_VERDICT": "GREEN", "MERGE_STATE": "conflicting",
 		}))
 		requireDecision(t, out, "needs-human")
 	})
 
-	// But an HONEST NOT-GREEN on a conflicting branch with a plan regression still corrects
+	// But an HONEST NOT-GREEN on a conflicting branch with failing CI still corrects
 	// (rounds permitting): the agent merges main AND addresses the findings in one round.
-	t.Run("plan-regression-not-green-conflict-corrects", func(t *testing.T) {
+	t.Run("ci-failure-not-green-conflict-corrects", func(t *testing.T) {
 		t.Parallel()
 		out := runGate(t, gateEnv(map[string]string{
-			"PLAN_GATE": "regression", "AGENT_VERDICT": "NOT-GREEN", "MERGE_STATE": "conflicting", "ROUND": "0",
+			"CI_STATUS": "failure", "AGENT_VERDICT": "NOT-GREEN", "MERGE_STATE": "conflicting", "ROUND": "0",
 		}))
 		requireDecision(t, out, "correct")
 	})
 }
 
-// TestDeliverGateReady covers BC-6: ready requires all three signals to agree, and the
-// planless case delivers exactly like a satisfied plan.
+// TestDeliverGateReady covers BC-6: ready requires every signal to agree.
 func TestDeliverGateReady(t *testing.T) {
 	t.Parallel()
-	for _, plan := range cleanPlanGate {
-		t.Run("plan-"+plan, func(t *testing.T) {
-			t.Parallel()
-			out := runGate(t, gateEnv(map[string]string{
-				"CI_STATUS": "success", "PLAN_GATE": plan, "AGENT_VERDICT": "GREEN",
-			}))
-			requireDecision(t, out, "ready")
-		})
-	}
-
-	// Archon is optional: a repo or PR with no plan must not be penalised for it.
-	withPlan := runGate(t, gateEnv(map[string]string{"PLAN_GATE": "pass"}))
-	withoutPlan := runGate(t, gateEnv(map[string]string{"PLAN_GATE": "absent"}))
-	if withPlan.decision != withoutPlan.decision {
-		t.Errorf("plan-absent decision %q differs from plan-pass %q; archon must stay optional",
-			withoutPlan.decision, withPlan.decision)
-	}
+	out := runGate(t, gateEnv(map[string]string{
+		"CI_STATUS": "success", "AGENT_VERDICT": "GREEN",
+	}))
+	requireDecision(t, out, "ready")
 }
 
 // TestDeliverGateCorrect covers BC-5: an honest NOT-GREEN routes to correction under every
@@ -629,16 +582,14 @@ func TestDeliverGateReady(t *testing.T) {
 func TestDeliverGateCorrect(t *testing.T) {
 	t.Parallel()
 	for _, ci := range []string{"success", "failure"} {
-		for _, plan := range allPlanGate {
-			t.Run("ci-"+ci+"/plan-"+plan, func(t *testing.T) {
-				t.Parallel()
-				out := runGate(t, gateEnv(map[string]string{
-					"CI_STATUS": ci, "PLAN_GATE": plan, "AGENT_VERDICT": "NOT-GREEN",
-					"ROUND": "0", "MAX_ROUNDS": "3",
-				}))
-				requireDecision(t, out, "correct")
-			})
-		}
+		t.Run("ci-"+ci, func(t *testing.T) {
+			t.Parallel()
+			out := runGate(t, gateEnv(map[string]string{
+				"CI_STATUS": ci, "AGENT_VERDICT": "NOT-GREEN",
+				"ROUND": "0", "MAX_ROUNDS": "3",
+			}))
+			requireDecision(t, out, "correct")
+		})
 	}
 }
 
@@ -693,35 +644,33 @@ func TestDeliverGateAlwaysDecides(t *testing.T) {
 	valid := map[string]bool{"ready": true, "correct": true, "needs-human": true, "recheck": true}
 
 	for _, ci := range allCIStatus {
-		for _, plan := range allPlanGate {
-			for _, verdict := range allVerdicts {
-				for _, qa := range allQAVerdict {
-					for _, dis := range allDismissals {
-						for _, merge := range allMergeState {
-							for _, round := range []string{"0", "3"} {
-								where := ci + "/" + plan + "/" + verdict + "/qa=" + qa + "/dis=" + dis + "/merge=" + merge + " round " + round
-								// Every combination runs as its own subtest so the 2,430-case sweep
-								// fans out across cores instead of spawning deliver-gate.sh one at a
-								// time; each call below is already isolated (its own env, its own
-								// captured stdout/stderr), so this changes nothing about what is
-								// checked, only how many run at once.
-								t.Run(where, func(t *testing.T) {
-									t.Parallel()
-									out := runGate(t, gateEnv(map[string]string{
-										"CI_STATUS": ci, "PLAN_GATE": plan, "AGENT_VERDICT": verdict,
-										"QA_VERDICT": qa, "DISMISSALS": dis, "MERGE_STATE": merge, "ROUND": round,
-									}))
-									if out.exitCode != 0 {
-										t.Errorf("%s: exit %d, want 0", where, out.exitCode)
-									}
-									if !valid[out.decision] {
-										t.Errorf("%s: decision = %q, want ready/correct/needs-human/recheck", where, out.decision)
-									}
-									if strings.TrimSpace(out.reason) == "" {
-										t.Errorf("%s: empty reason; every decision must explain itself", where)
-									}
-								})
-							}
+		for _, verdict := range allVerdicts {
+			for _, qa := range allQAVerdict {
+				for _, dis := range allDismissals {
+					for _, merge := range allMergeState {
+						for _, round := range []string{"0", "3"} {
+							where := ci + "/" + verdict + "/qa=" + qa + "/dis=" + dis + "/merge=" + merge + " round " + round
+							// Every combination runs as its own subtest so the 486-case sweep
+							// fans out across cores instead of spawning deliver-gate.sh one at a
+							// time; each call below is already isolated (its own env, its own
+							// captured stdout/stderr), so this changes nothing about what is
+							// checked, only how many run at once.
+							t.Run(where, func(t *testing.T) {
+								t.Parallel()
+								out := runGate(t, gateEnv(map[string]string{
+									"CI_STATUS": ci, "AGENT_VERDICT": verdict,
+									"QA_VERDICT": qa, "DISMISSALS": dis, "MERGE_STATE": merge, "ROUND": round,
+								}))
+								if out.exitCode != 0 {
+									t.Errorf("%s: exit %d, want 0", where, out.exitCode)
+								}
+								if !valid[out.decision] {
+									t.Errorf("%s: decision = %q, want ready/correct/needs-human/recheck", where, out.decision)
+								}
+								if strings.TrimSpace(out.reason) == "" {
+									t.Errorf("%s: empty reason; every decision must explain itself", where)
+								}
+							})
 						}
 					}
 				}
@@ -803,30 +752,28 @@ const conflictClause = "merge conflicts with main"
 func TestDeliverGateConflictIsAlwaysNamed(t *testing.T) {
 	t.Parallel()
 	for _, ci := range allCIStatus {
-		for _, plan := range allPlanGate {
-			for _, verdict := range allVerdicts {
-				for _, qa := range allQAVerdict {
-					for _, dis := range allDismissals {
-						for _, round := range []string{"0", "3"} {
-							where := ci + "/" + plan + "/" + verdict + "/qa=" + qa + "/dis=" + dis + " round " + round
-							t.Run(where, func(t *testing.T) {
-								t.Parallel()
-								out := runGate(t, gateEnv(map[string]string{
-									"CI_STATUS": ci, "PLAN_GATE": plan, "AGENT_VERDICT": verdict,
-									"QA_VERDICT": qa, "DISMISSALS": dis, "MERGE_STATE": "conflicting",
-									"ROUND": round,
-								}))
-								if !strings.Contains(out.reason, conflictClause) {
-									t.Errorf("%s: decision %q reason does not name the conflict: %q",
-										where, out.decision, out.reason)
-								}
-								// And it can never be ready — the pre-existing #1758 guarantee, re-asserted
-								// here because C1's decoration must not have widened the ready path.
-								if out.decision == "ready" {
-									t.Errorf("%s: reached ready on a conflicting branch", where)
-								}
-							})
-						}
+		for _, verdict := range allVerdicts {
+			for _, qa := range allQAVerdict {
+				for _, dis := range allDismissals {
+					for _, round := range []string{"0", "3"} {
+						where := ci + "/" + verdict + "/qa=" + qa + "/dis=" + dis + " round " + round
+						t.Run(where, func(t *testing.T) {
+							t.Parallel()
+							out := runGate(t, gateEnv(map[string]string{
+								"CI_STATUS": ci, "AGENT_VERDICT": verdict,
+								"QA_VERDICT": qa, "DISMISSALS": dis, "MERGE_STATE": "conflicting",
+								"ROUND": round,
+							}))
+							if !strings.Contains(out.reason, conflictClause) {
+								t.Errorf("%s: decision %q reason does not name the conflict: %q",
+									where, out.decision, out.reason)
+							}
+							// And it can never be ready — the pre-existing #1758 guarantee, re-asserted
+							// here because C1's decoration must not have widened the ready path.
+							if out.decision == "ready" {
+								t.Errorf("%s: reached ready on a conflicting branch", where)
+							}
+						})
 					}
 				}
 			}

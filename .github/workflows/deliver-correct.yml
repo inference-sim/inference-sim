@@ -411,9 +411,8 @@ jobs:
 
             The gate routed this round here because: "${{ inputs.gate_reason }}". That reason is
             produced by the automation (deliver-gate.sh), not by any comment, so it is authoritative.
-            If it names an OBJECTIVE blocker beyond the review findings — CI failing, or an
-            archon-plan regression / conflicts / unverified — resolving that is part of this round
-            too: it is a real failure the gate saw even when no review comment enumerates it. (The
+            If it names an OBJECTIVE blocker beyond the review findings — CI failing — resolving
+            that is part of this round too: it is a real failure the gate saw even when no review comment enumerates it. (The
             build/test/lint you run below surfaces a CI failure directly.)
 
             For each finding: first re-check it against the current code with a test or a run;

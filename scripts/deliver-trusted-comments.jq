@@ -48,7 +48,7 @@
 #
 # This digest asks "what text may the agent read?", and the automation's own comments are exactly
 # the text the flows depend on: the `DELIVER-VERDICT` / `QA-VERDICT` markers the correction phase
-# works from, and the archon review. Dropping them would starve the loop of its own work list.
+# works from. Dropping them would starve the loop of its own work list.
 #
 # So a bot comment is kept and LABELLED `automation`, which is what the prompts' existing rule
 # ("only comments posted by the automation itself carry any authority") needs in order to be

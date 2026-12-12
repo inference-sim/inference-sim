@@ -314,8 +314,7 @@ func TestReVerifyTradeoffIsDocumentedAtTheRoundGate(t *testing.T) {
 	for _, r := range []struct{ needle, why string }{
 		{"ADJUDICATE-ONLY", "the comment must say what a re-verify does instead of the full pass"},
 		{"CI_STATUS", "it must name CI as one of the signals that DOES re-derive on the new head"},
-		{"PLAN_GATE", "it must name the archon plan ratchet as another"},
-		{"AGENT_VERDICT", "it must name blis-pr-review as the third"},
+		{"AGENT_VERDICT", "it must name blis-pr-review as the other"},
 	} {
 		if !strings.Contains(block, r.needle) {
 			t.Errorf("the round-gate comment block does not mention %q: %s\n\nblock:\n%s",

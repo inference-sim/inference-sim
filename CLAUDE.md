@@ -84,7 +84,7 @@ BLIS follows a layered design-document hierarchy (read the design guidelines fir
 
 - **Design guidelines** (`.github/agent-prompts/templates/design-guidelines.md`): target architecture, DES foundations, module contracts, extension framework.
 - **Design docs** (per-feature): behavioral specs — what modules do and why, never how.
-- **RFC + `.archon` plan** (multi-PR features): tracking issue with holes/surfaces/contracts (`.github/agent-prompts/rfc.md`), encoded into a machine-checkable plan.
+- **RFC** (multi-PR features): tracking issue with holes/surfaces/contracts (`.github/agent-prompts/rfc.md`), split into sub-issues.
 - **Implementation plans** (single PR): behavioral contracts + TDD tasks — follow `.github/agent-prompts/pr-workflow.md`.
 
 **Module architecture:** a domain-agnostic simulation kernel (event queue, clock, RNG, statistics) plus domain-specific modules (router, scheduler, KV cache manager, latency model, autoscaler, batch formation). Each module has a six-aspect behavioral contract; see design guidelines §4–§5 for the module map and the four extension recipes.
@@ -182,10 +182,10 @@ Request pipeline: Arrival → Admission → Routing → WaitQueue → Batch Form
 
 ### Process (how to do each activity)
 
-- `.github/agent-prompts/pr-workflow.md` — end-to-end PR workflow. **Step 1.5:** the source document is the issue body **plus** the design refinements in its comment thread; `scripts/deliver-issue-refinements.sh <issue>` prints the comments that carry authority (author holds `admin`/`write`/`maintain`; a refinement overrides the body; later refinements win; target branch / `archon-plan:` / `Depends on:` stay body-only).
+- `.github/agent-prompts/pr-workflow.md` — end-to-end PR workflow. **Step 1.5:** the source document is the issue body **plus** the design refinements in its comment thread; `scripts/deliver-issue-refinements.sh <issue>` prints the comments that carry authority (author holds `admin`/`write`/`maintain`; a refinement overrides the body; later refinements win; target branch / `Depends on:` stay body-only).
 - `.github/agent-prompts/issue-comment-authority.md` — decision record for that rule.
 - `.github/agent-prompts/automated-delivery.md` — the L1 `/approve-issue-for-pr-delivery` loop.
-- `.github/agent-prompts/rfc.md`, `.github/agent-prompts/templates/rfc-to-plan.md` — RFC template and `.archon` encoding.
+- `.github/agent-prompts/rfc.md`, `.github/agent-prompts/templates/rfc-to-plan.md` — RFC template and turning an agreed RFC into sub-issues.
 
 ### Templates & Plans
 
