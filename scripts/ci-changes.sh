@@ -199,17 +199,21 @@ classify() {
     AGENTS.md)                            mark core cluster cmd scripts stack workload other ;;
     CLAUDE.md)                            mark core cluster cmd scripts stack workload other claudemd ;;
     examples/*|examplescenarios/*)        mark workload cmd ;;
-    # The filter, the shard tools, and ci.yml are pure CI orchestration — YAML and bash, no Go. So a
-    # change here runs only `scripts` (the ci_changes/ci_edit/ci_matrix_names/ci_last_green/ci_runners
-    # tests that validate the routing, the matrices and the triggers), `actionlint` (workflow lint),
-    # and `structure` (added for every path below). It does NOT run the Go build/test matrix or the
-    # engine/substrate jobs: those compile the same Go and test the same behaviour a YAML/bash edit
-    # cannot change, and the scripts tests already prove the matrices name the right packages. A
-    # step-command-level breakage is caught by the push to main and the nightly, which run everything.
-    # (Composite actions under .github/actions/ are handled separately below: go-toolchain and the
-    # like change the Go setup, so they DO run the Go groups.)
-    scripts/ci-*.sh|.github/workflows/ci.yml)
+    # The filter and the shard tools are bash with their own unit tests in the scripts package
+    # (ci_changes/ci_shard/ci_parallel/ci_runners/ci_edit), so a change there runs `scripts` (those
+    # tests) and `actionlint`, plus `structure` (added for every path below). No Go matrix: the
+    # scripts tests exercise them directly.
+    scripts/ci-*.sh)
       mark scripts actionlint ;;
+    # ci.yml DEFINES the jobs' step commands (shard timeouts, `go test` flags, a matrix entry's
+    # packages). actionlint only checks YAML syntax and the scripts tests only check matrix names and
+    # routing — nothing runs those commands — so a wrong step edit would be skipped here, go green,
+    # and break only on the push to main. So ci.yml runs the base Go/test/lint groups (like the
+    # composite actions below, which merely feed those jobs), exercising the commands it edits. It
+    # still skips the engine oracles and substrate (a YAML edit can't change engine/substrate
+    # behaviour, and those are heavy); the push to main and the nightly run everything.
+    .github/workflows/ci.yml)
+      for g in $base_groups structure; do mark "$g"; done ;;
     scripts/test-selected-deps.sh)        mark selected scripts ;;
     scripts/claude-md-size.sh)            mark claudemd scripts ;;
     scripts/*)                            mark scripts ;;
