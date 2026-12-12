@@ -1607,10 +1607,7 @@ type prefillShape struct{ scheduled, computed int }
 // and gathers every rank's tokens to it (all2all_utils.py:230-242@3b3ffc97). So the funnel is dp
 // whenever there is an MoE group to gather into.
 //
-// COVERAGE LIMIT: prefill-context ranks are not counted here. A PCP rank's prefill tokens
-// are its own share while its decode rows are replicated across the group. A plan that
-// states PrefillExpertsGathered prices that mixture at the gathered count instead
-// (shapeOf); without it, this funnel leaves a PCP group's remote rows out.
+// This funnel accounts for DP. shapeOf includes remote PCP rows when PrefillExpertsGathered is set.
 //
 // Returns 1 rather than 0 when DP is unset, so a scenario that omits it prices as it did
 // before this term existed.
