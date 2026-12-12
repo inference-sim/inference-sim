@@ -145,15 +145,22 @@ var replicationCommand = func(args []string) (*exec.Cmd, error) {
 	return exec.Command(exe, args...), nil
 }
 
-// runReplication runs one replication and reads its Result.
-func runReplication(args []string) (*result.Result, error) {
+// runReplication runs one replication and reads its Result. The first child's diagnostics
+// are visible as it starts. Later children use the same deployment and report only on failure.
+func runReplication(args []string, first bool) (*result.Result, error) {
 	c, err := replicationCommand(args)
 	if err != nil {
 		return nil, err
 	}
 	var out, errBuf bytes.Buffer
 	c.Stdout, c.Stderr = &out, &errBuf
+	if first {
+		c.Stderr = os.Stderr
+	}
 	if err := c.Run(); err != nil {
+		if errBuf.Len() == 0 {
+			return nil, err
+		}
 		return nil, fmt.Errorf("%w\n%s", err, strings.TrimSpace(errBuf.String()))
 	}
 	var r result.Result
@@ -178,7 +185,7 @@ func runReplications(cmd *cobra.Command) {
 	for {
 		k := len(docs)
 		s := replicationSeed(seed, k)
-		r, err := runReplication(childArgs(cmd.Flags(), s))
+		r, err := runReplication(childArgs(cmd.Flags(), s), k == 0)
 		if err != nil {
 			logrus.Fatalf("replication %d of the interval (seed %d): %v", k+1, s, err)
 		}

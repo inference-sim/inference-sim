@@ -141,6 +141,14 @@ type PoolPlan struct {
 	// states only what each node is and the engine names the ones it shards. Every node of
 	// the pool's model with a listed role is token-sharded. Empty is none.
 	TokenShardedRoles []string
+	// FusedGEMMRoles are the roles of the model graph's GEMM nodes that the engine runs inside
+	// one fused kernel launch with other work, where the GEMM's weight read and its compute
+	// overlap. Such a GEMM costs the longer of its compute and its weight read, not their sum,
+	// whatever composition the layer's other GEMMs take. Which GEMMs an engine's kernel fuses is
+	// the engine's lowering of the model (SUB-15), so the graph states only what each node is and
+	// the engine names the ones it fuses. Every GEMM of the pool's model with a listed role is
+	// fused. Empty is none.
+	FusedGEMMRoles []string
 	// PrefillExchanges states the cache-input gathers of each layer kind instead of
 	// inferring them from its attention geometry. Empty is none, and a layer kind no entry
 	// names keeps its inferred gather. A name that is no layer kind of the model is refused
@@ -576,6 +584,12 @@ type DraftPolicy struct {
 	// Adaptive is true when the verifier runs a draft budget chosen each step from the expected
 	// acceptance, rather than every drafted token.
 	Adaptive bool
+	// BlockQueries is the query rows a parallel-block drafter's pass runs for each request: its
+	// Chain draft positions, plus any query that predicts no draft token of its own, such as a
+	// bonus query ahead of the mask queries. The pass's head runs over the Chain rows that
+	// sample. 0 is Chain, one query a draft position; it is never below Chain, and is stated only
+	// with a Chain.
+	BlockQueries int
 	// RetainedTokens is the KV tokens a request keeps beyond its context for the drafter to read
 	// ahead; 0 is none.
 	RetainedTokens units.Tokens

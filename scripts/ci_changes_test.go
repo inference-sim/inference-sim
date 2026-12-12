@@ -76,6 +76,7 @@ func groupsOf(s string) []string {
 func sameSet(a, b []string) bool { return strings.Join(a, " ") == strings.Join(b, " ") }
 
 func TestCIChangesSampleChangeLists(t *testing.T) {
+	t.Parallel()
 	everything := groupsOf(strings.Join(ciGroups, " "))
 	for _, c := range []struct {
 		name  string
@@ -96,6 +97,9 @@ func TestCIChangesSampleChangeLists(t *testing.T) {
 			groupsOf("cmd core cluster kernel other scripts structure")},
 		{"a workload trace fixture", []string{"testdata/trace-v3/a.csv"}, groupsOf("workload structure")},
 		{"the stack record", []string{"stack.json"}, groupsOf("cmd other stack selected root bytegate structure")},
+		{"the compiled-in copy of the stack record", []string{"cmd/blismain/stack.json"}, groupsOf("cmd other stack selected root bytegate structure")},
+		{"the blis entry point", []string{"cmd/blismain/blismain.go"},
+			groupsOf("build lint cluster kernel workload cmd root bytegate selected structure")},
 		{"the router test directory only", []string{"sim/llmd/router_test.go"}, groupsOf("lint llmd cmd structure")},
 		{"a workflow other than ci.yml", []string{".github/workflows/gofmt.yml"}, groupsOf("scripts actionlint structure")},
 		{"the invariant registry, which the core and cluster tests read", []string{".github/agent-prompts/standards/invariants.md"},
@@ -115,8 +119,8 @@ func TestCIChangesSampleChangeLists(t *testing.T) {
 		{"the Dockerfile", []string{"Dockerfile"}, groupsOf("scripts structure")},
 		{"the size guard script", []string{"scripts/claude-md-size.sh"}, groupsOf("claudemd scripts structure")},
 		{"a script no job but the scripts package reads", []string{"scripts/archon-build.sh"}, groupsOf("scripts structure")},
-		{"the filter itself", []string{"scripts/ci-changes.sh"}, everything},
-		{"the workflow itself", []string{".github/workflows/ci.yml"}, everything},
+		{"the filter has its own unit tests: scripts+actionlint only", []string{"scripts/ci-changes.sh"}, groupsOf("scripts actionlint structure")},
+		{"ci.yml defines the jobs' commands: base Go groups, no oracles/substrate", []string{".github/workflows/ci.yml"}, withoutGroups(everything, "vllm", "sglang", "substrate")},
 		{"go.sum", []string{"go.sum"}, everything},
 		{"a path no class names", []string{"newdir/file.txt"}, everything},
 		{"two changes add up", []string{"testdata/trace-v3/a.csv", "README.md"},
@@ -126,7 +130,15 @@ func TestCIChangesSampleChangeLists(t *testing.T) {
 			groupsOf("lint cmd substrate structure")},
 		{"substrate testdata stays in its own group", []string{"substrate/kernel/testdata/a.json"},
 			groupsOf("substrate structure")},
-		{"a substrate data file runs every job", []string{"substrate/catalog/models/a/graph.yaml"}, everything},
+		{"substrate/prereg production code only turns on substrate", []string{"substrate/prereg/prereg.go"},
+			groupsOf("build lint cmd structure substrate")},
+		{"substrate/ledger production code only turns on substrate", []string{"substrate/ledger/check.go"},
+			groupsOf("build lint cmd structure substrate")},
+		{"substrate/tools production code only turns on substrate", []string{"substrate/tools/release/main.go"},
+			groupsOf("build lint cmd structure substrate")},
+		{"substrate/decision (sim/cmd only, not engines): base groups + substrate, no oracles", []string{"substrate/decision/decide.go"},
+			withoutGroups(everything, "vllm", "sglang")},
+		{"a substrate data file runs every job (tiered: without oracles)", []string{"substrate/catalog/models/a/graph.yaml"}, withoutGroups(everything, "vllm", "sglang")},
 		{"vllm production code runs everything but the other directories",
 			[]string{"engines/vllm/core/batch.go"}, withoutGroups(everything, "substrate", "sglang")},
 		{"a vllm test file stays in its own group", []string{"engines/vllm/core/batch_test.go"},
@@ -141,7 +153,8 @@ func TestCIChangesSampleChangeLists(t *testing.T) {
 			[]string{"engines/sglang/golden-metrics/a.json"}, withoutGroups(everything, "substrate", "vllm")},
 		{"an engine no class names fans out", []string{"engines/foo/x.go"}, everything},
 		{"a file at engines/ itself fans out", []string{"engines/README.md"}, everything},
-		{"a composite action fans out", []string{".github/actions/go-toolchain/action.yml"}, everything},
+		{"a composite action (CI plumbing: no oracles or substrate)", []string{".github/actions/go-toolchain/action.yml"}, withoutGroups(everything, "vllm", "sglang", "substrate")},
+		{"an oracle's composite action still runs that oracle", []string{".github/actions/oracle-env-vllm/action.yml"}, groupsOf("vllm scripts actionlint structure")},
 		{"a move from substrate to vllm counts at both ends",
 			[]string{"substrate/a.go", "engines/vllm/a.go"}, everything},
 		{"a move out of a package counts at both ends", []string{"sim/cluster/a.go", "sim/llmd/a.go"},
@@ -157,12 +170,18 @@ func TestCIChangesSampleChangeLists(t *testing.T) {
 // --all and an empty change list run everything: a dispatch is read as the whole suite, and an
 // empty diff is not evidence that nothing changed.
 func TestCIChangesAllAndEmpty(t *testing.T) {
+	t.Parallel()
 	everything := groupsOf(strings.Join(ciGroups, " "))
 	if got := changesFor(t, []string{"--all"}); !sameSet(got, everything) {
 		t.Errorf("--all turned on %v", got)
 	}
 	if got := changesFor(t, nil, ""); !sameSet(got, everything) {
 		t.Errorf("an empty change list turned on %v, want everything", got)
+	}
+	// --none turns every group off (a draft defers its heavy jobs); it reads no stdin, so the
+	// empty-list fail-closed rule does not apply to it.
+	if got := changesFor(t, []string{"--none"}); len(got) != 0 {
+		t.Errorf("--none turned on %v, want nothing", got)
 	}
 }
 
@@ -249,6 +268,7 @@ func contains(list []string, s string) bool {
 // The table in ci-changes.sh was written from `go list -deps -test`; this keeps it honest when
 // an import is added.
 func TestCIChangesCoverTheGoImportGraph(t *testing.T) {
+	t.Parallel()
 	if testing.Short() {
 		t.Skip("lists the module's packages with go list")
 	}
@@ -296,6 +316,7 @@ func TestCIChangesCoverTheGoImportGraph(t *testing.T) {
 // of any package the binary links, and every file it embeds, must turn both on. A _test.go file
 // of those packages must not turn the byte gate on.
 func TestCIChangesCoverTheBinary(t *testing.T) {
+	t.Parallel()
 	if testing.Short() {
 		t.Skip("lists the module's packages with go list")
 	}
@@ -341,6 +362,7 @@ func TestCIChangesCoverTheBinary(t *testing.T) {
 // Every group the filter prints is one ci.yml reads, and every group ci.yml reads is printed: a
 // misspelled flag would otherwise leave a job permanently off.
 func TestCIChangesGroupsMatchTheWorkflow(t *testing.T) {
+	t.Parallel()
 	raw, err := os.ReadFile("../.github/workflows/ci.yml")
 	if err != nil {
 		t.Fatal(err)

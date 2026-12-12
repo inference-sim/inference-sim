@@ -766,6 +766,18 @@
    }
   ]
  },
+ "VLLM_BEAM_ALWAYS_CONSTRAIN_OUTPUT": {
+  "stated": [
+   {
+    "trace": "core/lowering/beam_startup_test.go",
+    "values": [
+      true,
+      false
+     ],
+    "why": "the lowering test states it on (unset, 1, TRUE) and off (0, false, yes): a Beam pool with the beam reasoning parser, or the beam tool parser with auto tool choice, is lowered with the grammar bitmask kernel and the deferred sampling step (plan.SamplingPlan.AwaitsHost) with it on, and parser-free with it off"
+   }
+  ]
+ },
  "VLLM_ENABLE_GEMM_RS": {
   "stated": [
    {

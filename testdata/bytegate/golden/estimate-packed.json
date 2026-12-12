@@ -10,13 +10,13 @@
   "data": {
     "catalog": {
       "source": "path",
-      "hash": "260db5df748bf8b9a2b353c1ddd8c727a82445ca132385e25ced2bbd972d9248",
-      "combined_hash": "260db5df748bf8b9a2b353c1ddd8c727a82445ca132385e25ced2bbd972d9248"
+      "hash": "fd50fb43bd6fb4ce442c811d04bd322710aa695526a35e6409c58a5391b4c618",
+      "combined_hash": "fd50fb43bd6fb4ce442c811d04bd322710aa695526a35e6409c58a5391b4c618"
     },
     "registry": {
       "source": "path",
-      "hash": "3a82fa5b5e8fd119366500ce48799a5f0ae0e1df328aff0c9fa724a4d7ee1136",
-      "combined_hash": "3a82fa5b5e8fd119366500ce48799a5f0ae0e1df328aff0c9fa724a4d7ee1136"
+      "hash": "4970a5e46cfc20b24d689b1aa210b8bf2ac513a5853335a2b22621bcc5d9bbd0",
+      "combined_hash": "4970a5e46cfc20b24d689b1aa210b8bf2ac513a5853335a2b22621bcc5d9bbd0"
     },
     "released_data": false,
     "build": "unreleased"
@@ -2254,9 +2254,7 @@
           "engram-excludes-dbo",
           "engram-residency-default",
           "enum-values-known",
-          "eplb-needs-expert-parallelism",
           "eviction-policy-known",
-          "expert-divisibility-under-eplb",
           "expert-imbalance-without-eplb",
           "flashinfer-mega-deep-gemm-model",
           "long-prefill-threshold-within-max-model-len",

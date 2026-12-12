@@ -5,6 +5,7 @@ package kernelmodel
 import (
 	"fmt"
 	"strconv"
+	"strings"
 
 	"github.com/inference-sim/inference-sim/substrate/contracts/enginefacts"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/deployment"
@@ -44,6 +45,10 @@ type resolvedEngine struct {
 	// are not mapped.
 	mamba    *mambaPlan
 	mambaErr error
+	// skipRaised is whether kv_cache_dtype_skip_layers raised the block size over the one stated or
+	// resolved (skipAlignedBlockSize), as vLLM raises CacheConfig.block_size itself, which every
+	// layer and the KV manager read.
+	skipRaised bool
 }
 
 // resolveEngine resolves the pool's engine settings as the pin does. For a pool of the pin
@@ -170,6 +175,7 @@ func resolveEngine(in latencykernel.Inputs, e engineconfig.Engine) resolvedEngin
 		}
 	}
 	if b, ok := skipAlignedBlockSize(in.Model, r.engine); ok {
+		r.skipRaised = true
 		r.engine.BlockSize, r.sources["block_size"] = b, "vllm/platforms/interface.py:951-975@3b3ffc97 raises block_size "+
 			strconv.Itoa(r.engine.BlockSize)+" to "+strconv.Itoa(b)+" so the fp8 page covers a window page kept at the "+
 			"model dtype by kv_cache_dtype_skip_layers (Platform._align_heterogeneous_kv_block_size)"
@@ -228,18 +234,36 @@ func resolveBlockSizeWith(resolve func(vllm.BlockSizeInput) (vllm.BlockSize, err
 		fam, _ := in.Chip.CapabilityMajor()
 		kv = in.Rules.ResolveCacheDType(architectureOf(in.Model), fam, max(pool.Parallel.TP, 1), kv)
 	}
+	spec := e.Speculative
+	var method, draftModel, draftBackend, draftKV string
+	adaptive := false
+	if spec != nil {
+		method, draftModel, draftKV = spec.Method, spec.DraftModel, spec.KVCacheDType
+		adaptive = spec.EnableAdaptiveVerification != nil && *spec.EnableAdaptiveVerification
+		// vLLM's parse of the name: "auto" in any case is unstated, any other is upper-cased
+		// (vllm/config/speculative.py:1973-1980@3b3ffc97).
+		if b := strings.ToUpper(spec.AttentionBackend); b != "AUTO" {
+			draftBackend = b
+		}
+	}
 	return resolve(vllm.BlockSizeInput{
 		Model:        in.Scenario.Model,
 		Capability:   in.Chip.ComputeCapability,
 		TP:           max(pool.Parallel.TP, 1),
 		KVCacheDType: kv,
 		// Only a drafter with a model adds attention layers to the selection.
-		Speculative:         e.Speculative != nil && vllm.SpeculationAddsAttentionLayers(e.Speculative.Method, e.Speculative.NumSpecTokens),
-		ContextParallel:     max(pool.Parallel.DCP, 1) > 1 || max(pool.Parallel.PCP, 1) > 1,
-		Env:                 e.Env,
-		UsesTRTLLMAttention: e.UseTRTLLMAttention != nil,
-		MLAPrefillBackend:   e.MLAPrefillBackend,
-		LanguageModelOnly:   e.LanguageModelOnly != nil && *e.LanguageModelOnly,
+		Speculative: spec != nil && vllm.SpeculationAddsAttentionLayers(spec.Method, spec.NumSpecTokens),
+		// The drafter, and what changes its layers' backends (dflash/utils.py:24-40@3b3ffc97).
+		SpeculativeMethod:     method,
+		DraftModel:            draftModel,
+		DraftAttentionBackend: draftBackend,
+		DraftKVCacheDType:     draftKV,
+		AdaptiveVerification:  adaptive,
+		ContextParallel:       max(pool.Parallel.DCP, 1) > 1 || max(pool.Parallel.PCP, 1) > 1,
+		Env:                   e.Env,
+		UsesTRTLLMAttention:   e.UseTRTLLMAttention != nil,
+		MLAPrefillBackend:     e.MLAPrefillBackend,
+		LanguageModelOnly:     e.LanguageModelOnly != nil && *e.LanguageModelOnly,
 	})
 }
 
@@ -281,6 +305,14 @@ func (m *Model) Engine() (engineconfig.Engine, error) {
 		return e, fmt.Errorf("kernelmodel: deployment states no max_num_batched_tokens")
 	}
 	return e, nil
+}
+
+// SkipLayersRaiseBlockSize reports whether kv_cache_dtype_skip_layers raised the block size over the
+// one the deployment states (skipAlignedBlockSize). vLLM raises CacheConfig.block_size itself
+// (Platform._align_heterogeneous_kv_block_size, vllm/platforms/interface.py:951-975@3b3ffc97), so the
+// engine's KV manager runs the raised size, as Engine returns it, and not the stated one.
+func (m *Model) SkipLayersRaiseBlockSize() bool {
+	return m != nil && m.resolved.skipRaised
 }
 
 // BlockSizeAsRecorded is the block size an unstated block_size resolves to on the vLLM releases

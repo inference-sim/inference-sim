@@ -331,15 +331,27 @@ func (p *kernelPools) holdsPrefillKV() bool {
 }
 
 // instanceEndpoint is where each instance's workers sit, in the numbering of its own pool: the
-// node and the rack of its rank's placement, each counted from the pool's lowest (poolOrigin). It is what a decode
-// engine is told about the prefill it pulls from (engine.Request.Peer). Instances are numbered
-// prefill first, then decode (build.RankInPool). Nil for a colocated run (nil receiver).
+// node and the rack of its placement, each counted from the pool's lowest (poolOrigin). An instance
+// is a data-parallel group, placed as the pool's group of its number (Model.GroupPlacementOf),
+// except under external DP load balancing, where every rank is its own instance, placed as the
+// pool's rank of its number (Model.PlacementOf), as the run's endpoint topology places it
+// (scenarioEndpointTopology). It is what a decode engine is told about the prefill it pulls from
+// (engine.Request.Peer). Instances are numbered prefill first, then decode (build.RankInPool). Nil
+// for a colocated run (nil receiver).
 func (p *kernelPools) instanceEndpoint() func(cluster.InstanceID) plan.Endpoint {
 	if p == nil {
 		return nil
 	}
 	firstDecode := runTopology().Prefill
+	place := (*kernelmodel.Model).GroupPlacementOf
+	if externalDPActive() {
+		place = (*kernelmodel.Model).PlacementOf
+	}
 	return func(id cluster.InstanceID) plan.Endpoint {
+		// A pod an autoscaler added names its pool and rank (cluster.PDRankID).
+		if role, rank, ok := cluster.ParsePDRankID(id); ok {
+			return p.rankEndpoint(role, rank)
+		}
 		n, err := strconv.Atoi(strings.TrimPrefix(string(id), "instance_"))
 		if err != nil || n < 0 {
 			panic(fmt.Sprintf("instance endpoint: unexpected instance id %q", id))
@@ -348,7 +360,7 @@ func (p *kernelPools) instanceEndpoint() func(cluster.InstanceID) plan.Endpoint 
 		if n >= firstDecode {
 			m = p.decode
 		}
-		at := m.GroupPlacementOf(build.RankInPool(string(id), firstDecode))
+		at := place(m, build.RankInPool(string(id), firstDecode))
 		local, err := poolEndpoint(m, at)
 		if err != nil {
 			panic(fmt.Sprintf("instance endpoint: instance %q: %v", id, err))
@@ -357,11 +369,40 @@ func (p *kernelPools) instanceEndpoint() func(cluster.InstanceID) plan.Endpoint 
 	}
 }
 
+// rankEndpoint is where a pod on rank of role's pool sits, in the numbering of its pool: the pool's
+// group of that number (Model.GroupPlacementOf), as a startup instance of the rank is placed.
+func (p *kernelPools) rankEndpoint(role cluster.PoolRole, rank int) plan.Endpoint {
+	m := p.prefill
+	if role == cluster.PoolRoleDecode {
+		m = p.decode
+	}
+	local, err := poolEndpoint(m, m.GroupPlacementOf(rank))
+	if err != nil {
+		panic(fmt.Sprintf("instance endpoint: %v rank %d: %v", role, rank, err))
+	}
+	return local
+}
+
+// poolCapacity is how many pods each P/D pool holds at its layout, the count
+// build.RequireGroupCapacity checks the startup instances against: the room an autoscaler's
+// scale-up has (cluster.DeploymentConfig.PDPoolCapacity). Zero for a colocated run (nil
+// receiver) and under external DP load balancing, whose ranks are instances of their own, which
+// the cluster does not scale up.
+func (p *kernelPools) poolCapacity() cluster.PDPoolCapacity {
+	if p == nil || externalDPActive() {
+		return cluster.PDPoolCapacity{}
+	}
+	return cluster.PDPoolCapacity{Prefill: p.prefill.GroupCapacity(), Decode: p.decode.GroupCapacity()}
+}
+
 // requirePullPricing refuses, before the run starts, a run whose handoffs the cost model could not
 // price: contention in a colocated run, and any prefill-decode pair whose link the fabric states no
 // bandwidth for. Every pair is asked for one block, as the run's first handoff between them would
 // be, so a pair the fabric cannot price is refused here and not by a stopped run.
-func requirePullPricing(p *kernelPools, contention bool) {
+//
+// With the model autoscaler on (autoscaled), a pod may be added on any rank of either pool
+// (cluster.PDPoolCapacity), so every pair of ranks is priced.
+func requirePullPricing(p *kernelPools, contention, autoscaled bool) {
 	if p == nil {
 		if contention {
 			logrus.Fatalf("--pd-transfer-contention needs a disaggregated run: " +
@@ -376,6 +417,17 @@ func requirePullPricing(p *kernelPools, contention bool) {
 	top := runTopology()
 	endpoint := p.instanceEndpoint()
 	pl := plan.PoolPlan{Hardware: "pool", Layout: plan.Layout{Tensor: 1, RanksPerNode: 1, Nodes: 1 << 20}}
+	if capacity := p.poolCapacity(); autoscaled && capacity.Prefill > 0 {
+		for i := 0; i < capacity.Prefill; i++ {
+			for j := 0; j < capacity.Decode; j++ {
+				if _, err := e.TransferDemand(pl, plan.Transfer{Tokens: units.Tokens(e.blockSize),
+					From: p.rankEndpoint(cluster.PoolRolePrefill, i), To: p.rankEndpoint(cluster.PoolRoleDecode, j), Kind: plan.TransferPeer}); err != nil {
+					logrus.Fatalf("scenario %q: a KV handoff from prefill rank %d to decode rank %d: %v", kernelScenario, i, j, err)
+				}
+			}
+		}
+		return
+	}
 	for i := 0; i < top.Prefill; i++ {
 		for j := 0; j < top.Decode; j++ {
 			from, to := cluster.InstanceID(fmt.Sprintf("instance_%d", i)), cluster.InstanceID(fmt.Sprintf("instance_%d", top.Prefill+j))
@@ -426,6 +478,17 @@ func setEngineFrontend(eng engine.Engine, version string) error {
 // wrong link.
 func placeInstance(eng engine.Engine, p *kernelPools, index int) error {
 	if p == nil {
+		return nil
+	}
+	if role, rank, ok := cluster.ParsePDRankIndex(index); ok {
+		// A pod an autoscaler added: its pool and rank are in its index (cluster.PDRankIndex).
+		m := p.prefill
+		if role == cluster.PoolRoleDecode {
+			m = p.decode
+		}
+		if err := engine.Place(eng, p.rankEndpoint(role, rank), m.EnginePlacement().Nodes); err != nil {
+			return fmt.Errorf("%v rank %d: %w", role, rank, err)
+		}
 		return nil
 	}
 	m := p.prefill
@@ -914,9 +977,22 @@ func setAcceptanceOverrides(fl *pflag.FlagSet, k int) {
 	kernelmodel.SetAcceptanceOverrides(acceptanceOverridesOf(fl, k))
 }
 
+// setCommandLineAcceptanceOverrides hands the kernel the command line's acceptance layers alone,
+// before the first pool opens: an adaptive pool resolves its acceptance when it opens
+// (kernelmodel resolveAcceptance), which is before the workload is read and setAcceptanceOverrides
+// runs. The CLI value is stated at K 0; cliAtK restates it at each pool's own K.
+func setCommandLineAcceptanceOverrides(fl *pflag.FlagSet) {
+	kernelmodel.SetAcceptanceOverrides(acceptanceOverridesWith(fl, 0, nil))
+}
+
 // acceptanceOverridesOf is the run's acceptance layers beyond the scenario file
 // (setAcceptanceOverrides).
 func acceptanceOverridesOf(fl *pflag.FlagSet, k int) kernelmodel.AcceptanceOverrides {
+	return acceptanceOverridesWith(fl, k, workloadAcceptance)
+}
+
+// acceptanceOverridesWith is acceptanceOverridesOf with the workload's terms given.
+func acceptanceOverridesWith(fl *pflag.FlagSet, k int, workload *acceptance.Workload) kernelmodel.AcceptanceOverrides {
 	var cli *acceptance.Value
 	switch {
 	case fl.Changed(build.AcceptanceRateFlag):
@@ -930,10 +1006,10 @@ func acceptanceOverridesOf(fl *pflag.FlagSet, k int) kernelmodel.AcceptanceOverr
 		cli.Realisation = acceptance.Realisation(speculativeRealisation)
 	}
 	var terms *acceptance.Workload
-	if workloadAcceptance != nil || fl.Changed(build.AcceptanceThinkingFlag) || fl.Changed(build.AcceptanceCategoryFlag) {
+	if workload != nil || fl.Changed(build.AcceptanceThinkingFlag) || fl.Changed(build.AcceptanceCategoryFlag) {
 		var w acceptance.Workload
-		if workloadAcceptance != nil {
-			w = *workloadAcceptance
+		if workload != nil {
+			w = *workload
 		}
 		if fl.Changed(build.AcceptanceThinkingFlag) {
 			w.Thinking = acceptance.Thinking(speculativeThinking)
@@ -2049,8 +2125,10 @@ func requireWeightSource(tier string, def *engineModel, variants map[string]*poo
 // disaggregated run's instances are where instanceEndpoint puts them. A colocated run's instance n
 // is the pool's n-th group, as the run's endpoint topology places it (build.EndpointGroupPlacements):
 // the node holding the group's first GPU, counted from the pool's lowest node and rack
-// (poolOrigin). Two instances on one node get one endpoint, and a WRITE between them is a move
-// within the node. Nil when no kernel is open.
+// (poolOrigin). Under external DP load balancing every rank is its own instance, and instance n is
+// the pool's n-th rank (Model.PlacementOf), as the endpoint topology places it then
+// (build.EndpointPlacements, inference-sim#2926). Two instances on one node get one endpoint, and a
+// WRITE between them is a move within the node. Nil when no kernel is open.
 func peerEndpoint(pd *kernelPools, colocated *kernelmodel.Model) func(cluster.InstanceID) plan.Endpoint {
 	if pd != nil {
 		return pd.instanceEndpoint()
@@ -2058,12 +2136,16 @@ func peerEndpoint(pd *kernelPools, colocated *kernelmodel.Model) func(cluster.In
 	if colocated == nil {
 		return nil
 	}
+	capacity, place, unit := colocated.GroupCapacity(), colocated.GroupPlacementOf, "groups"
+	if externalDPActive() {
+		capacity, place, unit = colocated.RankCapacity(), colocated.PlacementOf, "ranks"
+	}
 	return func(id cluster.InstanceID) plan.Endpoint {
 		n, err := strconv.Atoi(strings.TrimPrefix(string(id), "instance_"))
-		if err != nil || n < 0 || n >= colocated.GroupCapacity() {
-			panic(fmt.Sprintf("peer endpoint: instance %q is not one of the pool's %d groups", id, colocated.GroupCapacity()))
+		if err != nil || n < 0 || n >= capacity {
+			panic(fmt.Sprintf("peer endpoint: instance %q is not one of the pool's %d %s", id, capacity, unit))
 		}
-		at := colocated.GroupPlacementOf(n)
+		at := place(n)
 		local, err := poolEndpoint(colocated, at)
 		if err != nil {
 			panic(fmt.Sprintf("peer endpoint: instance %q: %v", id, err))

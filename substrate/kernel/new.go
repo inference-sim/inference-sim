@@ -447,6 +447,11 @@ func construct(in Inputs) (*Kernel, error) {
 			modelRoles[n.Role] = true
 		}
 	}
+	// The GEMMs the engine runs inside one fused launch, named by role as the token-sharded ones are.
+	fusedRoles := map[string]bool{}
+	for _, r := range k.low.FusedGEMMRoles {
+		fusedRoles[r] = true
+	}
 	// A collective the engine adds to a layer kind the graph does not have would go unpriced.
 	for _, c := range k.low.Collectives.Added {
 		if !slices.ContainsFunc(in.Model.LayerKinds, func(lk model.LayerKind) bool { return plan.LayerSection(lk.ID) == c.Section }) {
@@ -504,6 +509,9 @@ func construct(in Inputs) (*Kernel, error) {
 		},
 		GatheredTokens:      func(n model.Node) bool { return gatheredRoles[n.Role] },
 		GatheredCacheWrites: k.low.GatheredCacheWrites,
+		Fused: func(n model.Node) bool {
+			return fusedRoles[n.Role]
+		},
 	})
 	if err != nil {
 		return nil, fmt.Errorf("planning the model graph: %w", err)
@@ -550,6 +558,9 @@ func construct(in Inputs) (*Kernel, error) {
 	}
 
 	k.asyncScheduling = k.low.InFlight > 1
+	if err := k.refuseAwaitedSamplingPipelined(); err != nil {
+		return nil, err
+	}
 	if err := k.lift(coeffs, in.Model, cacheBytes); err != nil {
 		return nil, err
 	}
@@ -1465,7 +1476,7 @@ func (k *Kernel) liftMemory(c *resolve.Coefficients, g *model.Graph) error {
 		return err
 	}
 	k.captureBytes = k.captureMemory(c, capture)
-	k.draftCaptureTokens = k.uniformCaptureTokens(k.numSpecTokens())
+	k.draftCaptureTokens = k.uniformCaptureTokens(k.blockQueries())
 
 	// The activation multiple is keyed by whether the model routes tokens to experts,
 	// which is the only family distinction the kernel can draw without a model name.
@@ -1602,7 +1613,7 @@ func (k *Kernel) uniformCaptureTokens(q int) int {
 func (k *Kernel) samplerPeakBytes(g *model.Graph) float64 {
 	reqs := min(k.batchedTokens, k.maxNumSeqs)
 	if d := k.plan.Draft; d != nil && k.speculating && d.Drafting == model.DraftingParallelBlock {
-		reqs = min(reqs, k.batchedTokens/max(k.numSpecTokens(), 1))
+		reqs = min(reqs, k.batchedTokens/max(k.blockQueries(), 1))
 	}
 	return float64(reqs) * float64(g.Global.VocabSize) * (k.logitsElementBytes() + 4)
 }

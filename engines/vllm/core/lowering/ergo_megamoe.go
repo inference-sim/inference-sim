@@ -4,7 +4,6 @@ package lowering
 
 import (
 	"fmt"
-	"slices"
 	"strings"
 
 	"github.com/inference-sim/inference-sim/engines/vllm/core/engineconfig"
@@ -30,12 +29,6 @@ func ergoMegaMoE(g *model.Graph, eng vllmsettings.Settings) bool {
 		strings.ReplaceAll(strings.ToLower(eng.MoEBackend), "-", "_") == ergoMegaMoEBackend
 }
 
-// ergoSequenceParallel is use_sequence_parallel (vllm/models/ergo/nvidia/model.py:50-58@42df5c5d):
-// MegaMoE, expert parallelism and TP > 1 token-shard the residual stream between layers.
-func ergoSequenceParallel(g *model.Graph, eng vllmsettings.Settings, pl deployment.Parallelism) bool {
-	return ergoMegaMoE(g, eng) && pl.EnableExpertParallel && pl.TP > 1
-}
-
 // ergoMegaMoERouting is what ErgoMegaMoE.__init__ and DeepGemmMegaMoEExperts.__init__ decide
 // (vllm/models/ergo/nvidia/mega_moe.py:168-247, fused_moe/deep_gemm_mega_moe.py:390-470@42df5c5d),
 // in their order, for the checkpoint ckpt (ergoCheckpoint). The gate and fused_topk_bias run before
@@ -59,11 +52,12 @@ func ergoMegaMoERouting(g *model.Graph, ckpt string, family int, pl deployment.P
 			sharedN = n.N
 		}
 	})
+	ep := max(pl.TP, 1) * max(pl.DP, 1)
 	physical := experts
 	if eng.EPLB != nil && eng.EPLB.Enabled {
-		physical += eng.EPLB.NumRedundantExperts
+		physical += engineconfig.RedundantExperts(eng.EPLB.NumRedundantExperts, experts, ep)
 	}
-	if ep := max(pl.TP, 1) * max(pl.DP, 1); ep > 0 && physical%ep != 0 {
+	if ep > 0 && physical%ep != 0 {
 		return refuse(fmt.Sprintf("%d experts do not divide evenly over %d EP ranks.", physical, ep),
 			"vllm/models/ergo/nvidia/mega_moe.py:202-206")
 	}
@@ -120,48 +114,29 @@ var ergoTokenSharded = []string{
 	"experts", "post_expert_norm", "post_ffn_norm", "router", "shared_act", "shared_down", "shared_up",
 }
 
-// ergoSequenceParallelCollectives rewrites Ergo's layer collectives for the sequence-parallel
-// residual (model.py:7-12@42df5c5d). Each TP-sharded projection all-gathers its normed input and
-// reduce-scatters its output (sp_all_gather, sp_reduce_scatter,
-// vllm/models/common/ops/sequence_parallel.py:39-43,82-91@42df5c5d) instead of all-reducing it:
-// attention's wo (attention.py:58,111-112,137) and, on a dense layer, ErgoMLP's down
-// (moe.py:89,97-101). ErgoMegaMoE reduces nothing itself: the routes, the shared expert and the norms
-// are one launch on the rank's shard (mega_moe.py:277-279), so the shared expert's, the routes' and
-// the combine's all-reduces do not run. Both collectives move the BF16 hidden state, hidden x 2 bytes
-// a token; the graph states no node for them.
-func ergoSequenceParallelCollectives(g *model.Graph, kinds []model.LayerKind, runs []plan.CollectiveRun) []plan.AddedCollective {
-	for i, r := range runs {
-		if r.Op == string(model.OpAllReduce) && strings.HasPrefix(r.Section, "layer:") &&
-			!strings.HasPrefix(r.Section, plan.LayerSection(plan.DraftKindPrefix)) {
-			runs[i].Runs = false
-		}
-	}
-	bytes := g.Global.HiddenSize * ergoActivationBytes
-	var out []plan.AddedCollective
-	for _, lk := range kinds {
-		pairs := 1
-		if !layerRunsRoutedExperts(lk.Nodes) {
-			pairs = 2
-		}
-		for range pairs {
-			out = append(out,
-				plan.AddedCollective{Section: plan.LayerSection(lk.ID), Op: string(model.OpAllGather), BytesPerToken: bytes},
-				plan.AddedCollective{Section: plan.LayerSection(lk.ID), Op: string(model.OpReduceScatter), BytesPerToken: bytes})
-		}
-	}
-	return out
-}
+// ergoMegaMoEFused is the roles of Ergo's GEMMs that run inside the one MegaMoE launch: the BF16
+// shared expert, which ErgoMegaMoE fuses unconditionally (_fusable_shared_experts,
+// vllm/models/ergo/nvidia/mega_moe.py:107-127@42df5c5d) and sums into the launch's output ("one
+// MegaMoE launch, which applies every norm and sums the shared expert in", :164-167; forward,
+// :264-276). The router is a launch of its own before it (self.gate, :266), so it is not listed. It
+// holds with or without the sequence-parallel residual.
+var ergoMegaMoEFused = []string{"shared_down", "shared_up"}
 
 // ergoMegaMoENotes states how build pr-71223's Ergo terms are priced where no coefficient measures
 // them. Assumptions, each an upper or unmeasured bound, named so a Result says so:
 //
 //   - The MegaMoE launch (dispatch, both GEMMs, the norms, the fused shared expert and the combine in
 //     one DeepGEMM kernel) is priced as its parts: the routed grouped GEMM by its weight format's ramp,
-//     the shared expert as two BF16 GEMMs on the shard with the full weight, and the dispatch and
-//     combine as the existing collective of the all2all backend the plan resolves (deep_gemm_mega_moe
-//     is not bound to passthrough, vllm/config/kernel.py:223-256@42df5c5d), on the shard's rows. No
-//     overlap of the communication with the GEMMs is credited. RISK: unmeasured; the fused kernel
-//     may be faster than its parts.
+//     the shared expert as two BF16 GEMMs on the shard with the full weight, each at the longer of its
+//     compute and its weight read because the launch fuses it (ergoMegaMoEFused), and the dispatch and
+//     combine as the bytes of the dense dispatch the plan resolves (allgather_reducescatter;
+//     deep_gemm_mega_moe is not bound to passthrough, vllm/config/kernel.py:223-256@42df5c5d) on the
+//     shard's rows, at the expert group's measured all-gather and reduce-scatter rates with no NCCL
+//     launch floor, because the kernel moves them itself (megaMoEOf, ergoMegaMoERule). No overlap
+//     of the communication with the GEMMs is credited. RISK: unmeasured; the fused kernel may be
+//     faster than its parts.
+//   - Padding rows are not routed (MoESkipsPadding): the experts and the dispatch see only the data-
+//     parallel group's real tokens.
 //   - The final sp_all_gather of the last hidden state before the head (model.py:216-223@42df5c5d),
 //     one per step, is not priced.
 //   - With VLLM_ENABLE_GEMM_RS=1 (model.py:159-171@42df5c5d) attention's wo runs fused with its
@@ -171,8 +146,11 @@ func ergoMegaMoENotes(eng vllmsettings.Settings, sp bool, note func(name, value,
 	note("mega_moe", "priced as its parts",
 		"build "+engineconfig.BuildMegaMoESP+": no coefficient measures DeepGEMM MegaMoE; the routed experts are "+
 			"priced by their weight format's grouped GEMM, the fused shared expert as BF16 GEMMs with the full weight on "+
-			"the shard, and the in-kernel dispatch and combine as the all2all backend the plan resolves, with no overlap "+
-			"credit (vllm/models/ergo/nvidia/mega_moe.py@42df5c5d)")
+			"the shard, each at the longer of its compute and its weight read, and the in-kernel dispatch and combine "+
+			"as its bytes at the expert group's link rates with no NCCL launch floor, as the kernel moves them itself over a "+
+			"symmetric buffer (vllm/model_executor/layers/fused_moe/deep_gemm_mega_moe.py:1277-1284@42df5c5d), with no overlap "+
+			"credit; a stated routed all2all backend is not run, as the launch never uses it; padding "+
+			"rows are not routed (prepare_megamoe.py:128@42df5c5d) (vllm/models/ergo/nvidia/mega_moe.py@42df5c5d)")
 	if !sp {
 		return
 	}
@@ -186,7 +164,3 @@ func ergoMegaMoENotes(eng vllmsettings.Settings, sp bool, note func(name, value,
 				"measures the fused kernel, so it is priced as the unfused GEMM and reduce-scatter, an upper bound")
 	}
 }
-
-// ergoTokenShardedRoles is the roles the plan names token-sharded for an Ergo pool under the
-// sequence-parallel residual, a copy.
-func ergoTokenShardedRoles() []string { return slices.Clone(ergoTokenSharded) }

@@ -2,6 +2,7 @@ package vllm
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -55,10 +56,21 @@ func fromSource(id string) string {
 	return `{"remote_kv_source":{"remote_host":"localhost","remote_port":5710,"kv_request_id":"` + id + `"}}`
 }
 
+// p2pPeerEngine is what a p2pWorld drives: an Engine, or a DPGroup whose ranks each run a p2p tier.
+type p2pPeerEngine interface {
+	engine.Engine
+	engine.Peered
+	engine.PeerPlaced
+	engine.Planned
+	PeerWriteBytes(engine.Transfer) (int64, bool)
+}
+
 // p2pNode is one engine of a p2pWorld and what the world knows of its run.
 type p2pNode struct {
-	addr  string
-	e     *Engine
+	addr string
+	// addrs are every address the engine answers at: PeerAddr, or a PeerAddressed engine's PeerAddrs.
+	addrs []string
+	e     p2pPeerEngine
 	batch *engine.Batch
 	end   engine.Time
 	// xfers are the transfers the engine started, due at the time the world ends them.
@@ -82,6 +94,9 @@ type p2pAdd struct {
 	at   engine.Time
 	node int
 	r    engine.Request
+	// endpoint, when set, is the endpoint of a data-parallel group the request is added to
+	// (DPGroup.AddToEndpoint), as a router picks the rank under external balancing.
+	endpoint *int
 }
 
 // startedTransfer is a transfer an engine reported, and which.
@@ -117,11 +132,18 @@ type p2pWorld struct {
 	sent []engine.PeerMessage
 }
 
-func newP2PWorld(t *testing.T, engines ...*Engine) *p2pWorld {
+func newP2PWorld(t *testing.T, engines ...p2pPeerEngine) *p2pWorld {
 	t.Helper()
 	w := &p2pWorld{t: t, latency: 50, xfer: 200}
 	for _, e := range engines {
-		w.nodes = append(w.nodes, &p2pNode{addr: e.PeerAddr(), e: e, first: map[string]int{}, computed: map[string]int{},
+		addrs := []string{e.PeerAddr()}
+		if pa, ok := e.(engine.PeerAddressed); ok {
+			addrs = nil
+			for _, a := range pa.PeerAddrs() {
+				addrs = append(addrs, a.Addr)
+			}
+		}
+		w.nodes = append(w.nodes, &p2pNode{addr: e.PeerAddr(), addrs: addrs, e: e, first: map[string]int{}, computed: map[string]int{},
 			finished: map[string]engine.Time{}})
 	}
 	return w
@@ -134,8 +156,10 @@ func (w *p2pWorld) placeAll(ats ...plan.Endpoint) {
 	for i, n := range w.nodes {
 		for j, m := range w.nodes {
 			if i != j {
-				if err := n.e.PlacePeer(m.addr, ats[j]); err != nil {
-					w.t.Fatal(err)
+				for _, addr := range m.addrs {
+					if err := n.e.PlacePeer(addr, ats[j]); err != nil {
+						w.t.Fatal(err)
+					}
 				}
 			}
 		}
@@ -143,12 +167,17 @@ func (w *p2pWorld) placeAll(ats ...plan.Endpoint) {
 }
 
 func (w *p2pWorld) add(at engine.Time, node int, r engine.Request) {
-	w.adds = append(w.adds, p2pAdd{at, node, r})
+	w.adds = append(w.adds, p2pAdd{at: at, node: node, r: r})
+}
+
+// addTo adds r at at to endpoint of node's data-parallel group.
+func (w *p2pWorld) addTo(at engine.Time, node, endpoint int, r engine.Request) {
+	w.adds = append(w.adds, p2pAdd{at: at, node: node, r: r, endpoint: &endpoint})
 }
 
 func (w *p2pWorld) node(addr string) *p2pNode {
 	for _, n := range w.nodes {
-		if n.addr == addr {
+		if slices.Contains(n.addrs, addr) {
 			return n
 		}
 	}
@@ -176,7 +205,13 @@ func (w *p2pWorld) run(limit engine.Time) {
 		now := w.now
 		for i := 0; i < len(w.adds); i++ {
 			if a := w.adds[i]; a.at <= now {
-				if err := w.nodes[a.node].e.Add(a.r, now); err != nil {
+				var err error
+				if a.endpoint != nil {
+					err = w.nodes[a.node].e.(*DPGroup).AddToEndpoint(*a.endpoint, a.r, now)
+				} else {
+					err = w.nodes[a.node].e.Add(a.r, now)
+				}
+				if err != nil {
 					w.t.Fatal(err)
 				}
 				w.drain(w.nodes[a.node])

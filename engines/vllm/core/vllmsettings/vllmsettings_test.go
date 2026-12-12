@@ -90,6 +90,7 @@ func TestOfFillsEverySetting(t *testing.T) {
 	// The NCCL variables the lowering states a transfer for are read from the environment map too.
 	e.Env["NCCL_NVLS_ENABLE"], e.Env["NCCL_MNNVL_ENABLE"] = "0", "1"
 	e.Env["VLLM_ENABLE_GEMM_RS"] = "1"
+	e.Env[BeamAlwaysConstrainOutputEnv] = "0"
 	var missing []string
 	zeroes(reflect.ValueOf(Of(e)), "Settings", &missing)
 	noKey := map[string]bool{
@@ -150,7 +151,7 @@ func TestOfCarriesEachValue(t *testing.T) {
 		"CPKVCacheInterleaveSize":  {s.CPKVCacheInterleaveSize, e.CPKVCacheInterleaveSize},
 		"DCPKVCacheInterleaveSize": {s.DCPKVCacheInterleaveSize, e.DCPKVCacheInterleaveSize},
 		"NumSpecTokens":            {s.Speculative.NumSpecTokens, e.Speculative.NumSpecTokens},
-		"NumRedundantExperts":      {s.EPLB.NumRedundantExperts, e.EPLB.NumRedundantExperts},
+		"NumRedundantExperts":      {*s.EPLB.NumRedundantExperts, *e.EPLB.NumRedundantExperts},
 		"MaxCUDAGraphCaptureSize":  {*s.MaxCUDAGraphCaptureSize, *e.MaxCUDAGraphCaptureSize},
 		"CUDAGraphCaptureSizes":    {s.CUDAGraphCaptureSizes[0], e.CUDAGraphCaptureSizes[0]},
 	} {
@@ -268,5 +269,24 @@ func TestAttentionConfigBackendIsTheAttentionBackend(t *testing.T) {
 	}
 	if s := Of(engineconfig.Engine{AttentionBackend: "FLASHINFER", AttentionConfigBackend: "FLASH_ATTN"}); s.AttentionBackend != "FLASHINFER" || s.AttentionConfigBackend != "FLASH_ATTN" {
 		t.Errorf("both: %q, %q", s.AttentionBackend, s.AttentionConfigBackend)
+	}
+}
+
+// A parallel-block drafter's query rows a request are its num_query_per_req: K + 1 for DFlash's
+// fill-in block (a bonus query, then K mask queries; dflash/config.py:104-107@3b3ffc97, its
+// sample_from_anchor false by default) and K for DSpark's anchor-first one
+// (dspark/config.py:200-205@3b3ffc97). Every other method, and none, states none.
+func TestBlockQueriesAreTheSpeculatorsQueryRows(t *testing.T) {
+	for _, c := range []struct {
+		method string
+		k      int
+		want   int
+	}{
+		{"dflash", 7, 8}, {"dflash", 1, 2}, {"dspark", 7, 7}, {"dspark", 3, 3},
+		{"eagle3", 3, 0}, {"mtp", 3, 0}, {"ngram", 3, 0}, {"draft_model", 3, 0}, {"dflash", 0, 0}, {"", 0, 0},
+	} {
+		if got := BlockQueries(c.method, c.k); got != c.want {
+			t.Errorf("%q at K = %d: %d query rows a request, want %d", c.method, c.k, got, c.want)
+		}
 	}
 }

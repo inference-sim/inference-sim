@@ -18,6 +18,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/inference-sim/inference-sim/substrate/contracts"
+	"github.com/inference-sim/inference-sim/substrate/contracts/plugin/pluginconfig"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/deployment"
 )
 
@@ -72,8 +73,11 @@ func scenarioStatements(d *deployment.Deployment, writeFile func(name string, v 
 			}
 		}
 	}
+	// Any control_loops block is the home of the policy bundle, a block holding only its
+	// plugins list included (an empty bundle then), so --policy-config beside it is refused and
+	// the control loops are never split across two documents (SIM-19).
 	if len(d.ControlLoops) > 0 {
-		p, err := writeFile("policy.yaml", d.ControlLoops)
+		p, err := writeFile("policy.yaml", withoutPlugins(d.ControlLoops))
 		if err != nil {
 			return nil, err
 		}
@@ -87,6 +91,22 @@ func scenarioStatements(d *deployment.Deployment, writeFile func(name string, v 
 		add("lora-config", "adapters", p)
 	}
 	return out, nil
+}
+
+// withoutPlugins is a control_loops block without its plugins list (#2888 H7): the policy bundle
+// --policy-config reads, which parses strictly and has no plugins key. A block with no plugins
+// list is returned as it is.
+func withoutPlugins(block map[string]any) map[string]any {
+	if _, ok := block[pluginconfig.Key]; !ok {
+		return block
+	}
+	out := make(map[string]any, len(block)-1)
+	for k, v := range block {
+		if k != pluginconfig.Key {
+			out[k] = v
+		}
+	}
+	return out
 }
 
 // applyScenarioHomes reads the scenario's deployment and sets the options it states, refusing a

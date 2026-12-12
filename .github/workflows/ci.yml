@@ -5,11 +5,10 @@ on:
     branches: [main]
   pull_request:
     branches: [main, 'feature/**', llm-d-r]
-    # No edited: an edit starts no run here (see the concurrency comment below; a retarget runs
-    # through ci-retarget.yml). No ready_for_review: a draft runs CI like any pull request, so
-    # marking it ready changes no code; ci-retarget.yml dispatches this workflow only when the
-    # newest run on the head did not succeed, or does not exist (#2900).
-    types: [opened, synchronize, reopened]
+    # No edited: an edit starts no run here (a retarget runs through ci-retarget.yml). We DO run on
+    # ready_for_review so marking a draft ready first runs the full suite on its head — the
+    # draft-deferral rationale is in the concurrency comment below.
+    types: [opened, synchronize, reopened, ready_for_review]
   # On-demand, so the L1 delivery loop (#1654) can run the REAL required checks against a
   # delivery branch. A bot-opened PR has its pull_request runs held for human approval, so the
   # loop cannot rely on them; a workflow_dispatch run always starts and produces check runs with
@@ -31,18 +30,23 @@ on:
         description: "Optional: the scale set the default jobs run on for this run only, to try one before setting CI_RUNS_ON_SMALL (k8s/ci). Empty uses the variable."
         required: false
         default: ""
+  schedule:
+    - cron: "17 0 * * *" # nightly full run ~midnight UTC, distinct from contracts-nightly / engine-agreement (3:17am)
 
 # A new push to a pull request supersedes the run on the old head: nothing about the old head can
 # be required any more. Pushes to main and dispatches have unique groups and are never cancelled.
 # An edit of a pull request's title or body starts no CI run: it changes no code, and the ruleset reads
-# the newest CI run on the head commit, so a run that skips every job blocks the merge (#2261).
-# A retarget (a change of the base) is also an edit: ci-retarget.yml dispatches this workflow on the
-# head branch for it. A fork's pull request needs a push, or a close and reopen, after its retarget.
-# No other workflow runs on an edit (scripts/ci_edit_test.go). Marking a draft ready starts no run
-# here either: a second run on a head with a green one only repeats it. ci-retarget.yml dispatches
-# this workflow when the newest run on the head did not succeed, or does not exist (not while
-# one runs). A dispatch runs every job, so the newest run is never all-skipped.
-# A fork's draft whose run did not pass needs a push, or a close and reopen, after it is made ready.
+# the newest CI run on the head commit. A retarget (a change of the base) is an edit: ci-retarget.yml
+# dispatches this workflow on the head branch for it. A fork's pull request needs a push, or a close
+# and reopen, after its retarget. No other workflow runs on an edit (scripts/ci_edit_test.go).
+# A DRAFT pull request defers the heavy jobs: the `changes` job emits no groups (ci-changes.sh
+# --none) so every matrix check succeeds with its steps skipped, and the `required` job fails fast.
+# `required` is therefore RED on a draft, so the PR cannot be merged on a draft's stale check: a
+# check is an immutable record keyed to the head SHA, and marking a PR ready creates no new commit,
+# so without this a draft's green would linger on the head for the whole ready-run queue wait
+# (#2261). Marking the draft ready fires ready_for_review, which runs this workflow in full and
+# turns `required` green only once the suite has run. The `ci:full` label overrides the deferral and
+# runs the full matrix on a draft too.
 concurrency:
   group: ci-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -70,6 +74,10 @@ jobs:
   changes:
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
     outputs:
       build: ${{ steps.groups.outputs.build }}
       lint: ${{ steps.groups.outputs.lint }}
@@ -103,17 +111,107 @@ jobs:
           # A pull request's checkout is a merge commit; its first parent is the base.
           fetch-depth: 2
 
+      # The base and head this run tests, so a later run on this pull request reuses this run's
+      # green results only when it tests the same base (#2908 §2). A run's pull_requests field
+      # in the API names the pull request's current base, not the base the run tested, so it
+      # cannot serve as that record.
+      - name: Record the base this run tests
+        if: github.event_name == 'pull_request'
+        run: |
+          set -euo pipefail
+          mkdir -p ci-base
+          if git rev-parse -q --verify 'HEAD^2' >/dev/null; then
+            printf 'base=%s\nhead=%s\n' "$(git rev-parse 'HEAD^1')" "$(git rev-parse 'HEAD^2')" > ci-base/ci-base.txt
+          fi
+
+      - name: Upload the base this run tests
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ci-base
+          path: ci-base/ci-base.txt
+          if-no-files-found: ignore
+          overwrite: true
+          retention-days: 14
+
       - name: Groups the change needs
         id: groups
         env:
           EVENT: ${{ github.event_name }}
           PATHS_INPUT: ${{ inputs.changed_paths }}
+          GH_TOKEN: ${{ github.token }}
+          HEAD_REF: ${{ github.head_ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          FULL: ${{ contains(github.event.pull_request.labels.*.name, 'ci:full') }}
+          DRAFT: ${{ github.event.pull_request.draft }}
         run: |
           set -euo pipefail
           if [ "$EVENT" = pull_request ] && git rev-parse -q --verify 'HEAD^2' >/dev/null; then
-            # --no-renames lists both the old and the new path of a move.
-            git diff --name-only --no-renames 'HEAD^1' HEAD > changed.txt
-            scripts/ci-changes.sh < changed.txt > groups.txt
+            # Label escape per #2908 §1: ci:full forces full matrix on PR (label must be present at push; adding it later needs another push as types lacks labeled).
+            if [ "$FULL" = "true" ]; then
+              echo "ci:full label present, running --all" >&2
+              : > changed.txt
+              scripts/ci-changes.sh --all < /dev/null > groups.txt
+            elif [ "${DRAFT:-}" = "true" ]; then
+              # A draft defers the heavy jobs (every group off); `required` then fails so it is red.
+              # Full rationale in the concurrency comment above; ci:full above overrides this.
+              echo "draft pull request: deferring the heavy jobs until ready for review (--none)" >&2
+              : > changed.txt
+              scripts/ci-changes.sh --none < /dev/null > groups.txt
+            else
+              # Impact-only reruns per #2908 §2: diff against last green head on this PR
+              # branch, not the whole PR vs base. Fall back to HEAD^1..HEAD if no green run.
+              last_green=""
+              last_green_run=""
+              if [ -n "$HEAD_REF" ]; then
+                # The newest green run of this pull request's own head (repository and branch): a
+                # fork's branch of the same name is another pull request.
+                if ! last_green_line=$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs" -f branch="$HEAD_REF" -f event=pull_request -f status=success -f per_page=30 --jq '[.workflow_runs[] | select(.head_repository.full_name == env.HEAD_REPO and .head_branch == env.HEAD_REF)] | .[0] | "\(.head_sha // "") \(.id // "")"' 2>/dev/null); then
+                  last_green_line=""
+                fi
+                last_green=$(echo "$last_green_line" | awk '{print $1}')
+                last_green_run=$(echo "$last_green_line" | awk '{print $2}')
+                if [ -n "$last_green" ]; then
+                  # Reuse the green run only when its own ci-base record says it tested this base
+                  # and that head. Without the record (an older or expired run, a fork's run, a
+                  # failed download) the whole pull request is diffed.
+                  green_base=""
+                  green_head=""
+                  record_dir="$RUNNER_TEMP/green-ci-base"
+                  if [ -n "$last_green_run" ] && gh run download "$last_green_run" --repo "$GITHUB_REPOSITORY" -n ci-base -D "$record_dir" 2>/dev/null && [ -f "$record_dir/ci-base.txt" ]; then
+                    green_base=$(sed -n 's/^base=//p' "$record_dir/ci-base.txt")
+                    green_head=$(sed -n 's/^head=//p' "$record_dir/ci-base.txt")
+                  fi
+                  if [ -z "$green_base" ] || [ "$green_base" != "$(git rev-parse 'HEAD^1')" ] || [ "$green_head" != "$last_green" ]; then
+                    echo "last green $last_green: no record that it tested base HEAD^1 (recorded base ${green_base:-none}, head ${green_head:-none}), falling back to HEAD^1..HEAD" >&2
+                    last_green=""
+                  fi
+                fi
+              fi
+              if [ -n "$last_green" ] && ! git cat-file -e "$last_green" 2>/dev/null; then
+                if ! git fetch --no-tags --depth=1 origin "$last_green" 2>/dev/null; then
+                  if ! git fetch --depth=50 origin "$HEAD_REF" 2>/dev/null; then
+                    echo "::warning::fetch for last_green $last_green failed" >&2
+                  fi
+                fi
+              fi
+              if [ -n "$last_green" ] && git cat-file -e "$last_green" 2>/dev/null; then
+                if ! git merge-base --is-ancestor "$last_green" HEAD^2 2>/dev/null; then
+                  if ! git fetch --deepen=50 2>/dev/null; then
+                    echo "::warning::deepen for ancestry check failed" >&2
+                  fi
+                fi
+              fi
+              if [ -n "$last_green" ] && git cat-file -e "$last_green" 2>/dev/null && git merge-base --is-ancestor "$last_green" HEAD^2 2>/dev/null; then
+                echo "last green $last_green, diffing $last_green..HEAD^2" >&2
+                if ! git diff --name-only --no-renames "$last_green" HEAD^2 > changed.txt; then
+                  git diff --name-only --no-renames 'HEAD^1' HEAD > changed.txt
+                fi
+              else
+                git diff --name-only --no-renames 'HEAD^1' HEAD > changed.txt
+              fi
+              scripts/ci-changes.sh < changed.txt > groups.txt
+            fi
           elif [ "$EVENT" = workflow_dispatch ] && [ -n "$PATHS_INPUT" ]; then
             printf '%s\n' "$PATHS_INPUT" > changed.txt
             scripts/ci-changes.sh < changed.txt > groups.txt
@@ -155,7 +253,13 @@ jobs:
     # Required check: it always reports. Its steps run when a non-test Go file or a module file changed.
     if: ${{ !cancelled() }}
     runs-on: ${{ needs.changes.outputs.runner-small || 'ubuntu-latest' }}
-    timeout-minutes: 20
+    # timeout-minutes is the whole job's budget. In run 48809362467 the "Restore the Go build cache"
+    # step stalled ~10m and failed auth ("Server failed to authenticate", restoring nothing) on top of
+    # a ~6m checkout, so the 3m `go build ./...` tripped the 20m cap. Two guards (#2989): the restore
+    # step below is bounded + non-fatal, so a stall is abandoned and build recompiles cache-less; and
+    # 30m here (up from 20m) is headroom for a slow, variable checkout. This cap governs only `build`
+    # (the sole job `required` needs) and does not by itself rescue a run whose other jobs hit unrelated errors.
+    timeout-minutes: 30
     steps:
       - name: The change filter ran
         run: test "${{ needs.changes.result }}" = success
@@ -171,6 +275,11 @@ jobs:
         uses: ./.github/actions/go-toolchain
 
       - name: Restore the Go build cache
+        # Bounded + non-fatal (#2989): if the cache service stalls (a ~10m auth-failed restore
+        # exhausted the build job budget in run 48809362467), abandon it after 5m and build
+        # cache-less (~3m here) rather than burn the cap.
+        timeout-minutes: 5
+        continue-on-error: true # lint-ok: X22 cache restore is optional; a stall/auth-failure is abandoned and the required Build step below still fails normally
         if: needs.changes.outputs.build == 'true'
         uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
@@ -227,8 +336,11 @@ jobs:
             name_packages: "./sim/kernelmodel/..."
             timeout: "10m"
             flag: kernel
+          # cmd/blismain (the importable entry point) runs here too; name_packages keeps the
+          # required check's name.
           - name: "root & internals"
-            packages: ". ./sim/internal/..."
+            packages: ". ./sim/internal/... ./cmd/blismain"
+            name_packages: ". ./sim/internal/..."
             timeout: "5m"
             flag: root
           # The CI shell scripts are driven by a test-only package. The matrix lists
@@ -900,6 +1012,12 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
+          # The whole history and the tags: the API-compatibility step below compares with the
+          # newest release tag reachable from HEAD and checks that tag out as a worktree.
+          # Treeless (tree:0): the commits and tags come at once, and the trees and files only of
+          # the commits checked out (HEAD and the tag's worktree); a full clone took minutes.
+          fetch-depth: 0
+          filter: tree:0
 
       - name: Setup Go
         uses: ./.github/actions/go-toolchain
@@ -917,6 +1035,19 @@ jobs:
       - name: Invariant copies match the registry
         working-directory: substrate
         run: go run ./tools/invariants render -check
+
+      # The substrate/contracts packages change only compatibly since the last release tag (SUB-1,
+      # design 12.8). apidiff runs through go run at the version prcheck pins (apidiffRef in
+      # substrate/tools/prcheck/apidiff.go); it is a step here and not a dependency. A
+      # contract-change review set names its issue in substrate/.github/contract-review-set, which
+      # accepts and prints the incompatible changes. It runs from the repository root: the check
+      # lists ./substrate/contracts/... in this tree and in a worktree of the tag.
+      - name: API compatibility of substrate/contracts against the last tag (SUB-1)
+        run: |
+          set -euo pipefail
+          set=""
+          if [ -f substrate/.github/contract-review-set ]; then set=$(tr -d '[:space:]' < substrate/.github/contract-review-set); fi
+          go run ./substrate/tools/prcheck contracts-apidiff ${set:+-accept-break "$set"}
 
       - name: The ledger files load and pass their checks (D3, D4)
         working-directory: substrate
@@ -1104,9 +1235,11 @@ jobs:
   # engines and the substrate are directories of this module, so `go test ./...` covers them. The
   # packages are split by import path into parallel shards; the job named selected-deps, after the
   # shards, fails unless they ran every package once.
+  # No name: GitHub then shows "selected-deps-shards (rest, 1, 2)" for a shard that runs and
+  # "selected-deps-shards" when the job is skipped; a name holding ${{ matrix }} would be shown
+  # unexpanded when skipped, as GitHub never builds the matrix of a skipped job.
   selected-deps-shards:
     needs: [changes, gate]
-    name: selected-deps (${{ matrix.kind }} ${{ matrix.shard }}/${{ matrix.shards }})
     if: ${{ !cancelled() && needs.changes.outputs.selected == 'true' && needs.gate.result == 'success' }}
     runs-on: ${{ needs.changes.outputs.runner-small || 'ubuntu-latest' }}
     timeout-minutes: 25
@@ -1454,38 +1587,32 @@ jobs:
   # when a package with a concurrency primitive is in neither the raced list nor EXCLUDED, so a
   # package added later cannot escape the race run. The legs run side by side.
   vllm-race:
-    name: vllm-race (${{ matrix.name }})
     needs: [changes, gate]
     if: ${{ !cancelled() && needs.changes.outputs.vllm == 'true' && needs.gate.result == 'success' }}
-    runs-on: ${{ (matrix.large && needs.changes.outputs.runner-large) || needs.changes.outputs.runner-small || 'ubuntu-latest' }}
+    # The census prices on every CPU and shard 5 holds the 223-subtest figure test, so both run on
+    # the large runner when there is one.
+    runs-on: ${{ (contains(fromJSON('["vllmengine-5","kernelmodel-census"]'), matrix.leg) && needs.changes.outputs.runner-large) || needs.changes.outputs.runner-small || 'ubuntu-latest' }}
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - name: core
-            pkgs: "./engines/vllm ./engines/vllm/internal/substratedata ./engines/vllm/core/vllm ./engines/vllm/core/sched ./engines/vllm/core/engine ./engines/vllm/core/kvtransfer ./engines/vllm/core/connector/... ./engines/vllm/core/kv ./engines/vllm/core/lowering"
-          # The package's tests, split by name (scripts/ci-shard.sh): the tests with a recorded
-          # -race duration (.github/ci-durations/vllmengine-race.tsv) are dealt longest first onto
-          # the least-loaded shard, any other test is hashed, and vllm-race-vllmengine proves the
-          # five together ran every test once. TestEngineKVStartupFigureAgainstTheLoggedOne (223
-          # parallel subtests, about 15 min on a hosted runner) has shard 5 to itself
-          # (CI_SHARD_SOLO), on the large runner when there is one: its subtests use every CPU.
-          - {name: vllmengine-1, pkgs: "./engines/vllm/vllmengine", shard: 1, shards: 5}
-          - {name: vllmengine-2, pkgs: "./engines/vllm/vllmengine", shard: 2, shards: 5}
-          - {name: vllmengine-3, pkgs: "./engines/vllm/vllmengine", shard: 3, shards: 5}
-          - {name: vllmengine-4, pkgs: "./engines/vllm/vllmengine", shard: 4, shards: 5}
-          - {name: vllmengine-5, pkgs: "./engines/vllm/vllmengine", shard: 5, shards: 5, large: true}
-          # The block-size census is the slowest race test; it ran as four slices before the merge.
-          # It prices the census on every CPU, so it runs on the large runner.
-          - name: kernelmodel-census
-            pkgs: "./engines/vllm/core/kernelmodel"
-            only: "^TestBlockSizeResolutionOverTheCensusFixtures$"
-            large: true
+        # Only the leg's name is in the matrix, so GitHub shows a running leg as
+        # "vllm-race (<leg>)" and a skipped job as "vllm-race" (it appends every matrix value, and
+        # shows a name holding ${{ matrix }} unexpanded when skipped). The step "The leg's
+        # packages" derives each leg's packages, test filter and shard from its name.
+        # The vllmengine legs are the package's tests split by name (scripts/ci-shard.sh): the
+        # tests with a recorded -race duration (.github/ci-durations/vllmengine-race.tsv) are dealt
+        # longest first onto the least-loaded shard, any other test is hashed, and
+        # vllm-race-vllmengine proves the five together ran every test once.
+        # TestEngineKVStartupFigureAgainstTheLoggedOne (223 parallel subtests, about 15 min on a
+        # hosted runner) has shard 5 to itself (CI_SHARD_SOLO). The block-size census is the
+        # slowest race test; it ran as four slices before the merge.
+        leg: [core, vllmengine-1, vllmengine-2, vllmengine-3, vllmengine-4, vllmengine-5, kernelmodel-census]
     env:
       GOTOOLCHAIN: local
-      # The union of the legs' packages. Keep the two in step: the guard step fails when a package
-      # with a primitive is in neither this list nor EXCLUDED.
+      # The union of the legs' packages (step "The leg's packages"). Keep the two in step: the guard
+      # step fails when a package with a primitive is in neither this list nor EXCLUDED, and
+      # scripts/ci_vllm_race_test.go fails when the legs' packages are not exactly this list.
       RACE_PKGS: >-
         ./engines/vllm ./engines/vllm/internal/substratedata ./engines/vllm/core/vllm ./engines/vllm/core/sched
         ./engines/vllm/core/engine ./engines/vllm/vllmengine ./engines/vllm/core/kvtransfer
@@ -1503,8 +1630,29 @@ jobs:
       - name: Setup Go
         uses: ./.github/actions/go-toolchain
 
+      - name: The leg's packages
+        id: leg
+        env:
+          LEG: ${{ matrix.leg }}
+        run: |
+          set -euo pipefail
+          only=""
+          shard=""
+          case "$LEG" in
+            core)
+              pkgs="./engines/vllm ./engines/vllm/internal/substratedata ./engines/vllm/core/vllm ./engines/vllm/core/sched ./engines/vllm/core/engine ./engines/vllm/core/kvtransfer ./engines/vllm/core/connector/... ./engines/vllm/core/kv ./engines/vllm/core/lowering" ;;
+            vllmengine-[1-5])
+              pkgs="./engines/vllm/vllmengine"
+              shard="${LEG#vllmengine-}" ;;
+            kernelmodel-census)
+              pkgs="./engines/vllm/core/kernelmodel"
+              only='^TestBlockSizeResolutionOverTheCensusFixtures$' ;;
+            *) echo "no settings for leg $LEG"; exit 1 ;;
+          esac
+          { echo "pkgs=$pkgs"; echo "only=$only"; echo "shard=$shard"; } >> "$GITHUB_OUTPUT"
+
       - name: Every package with concurrency primitives is under -race
-        if: matrix.name == 'core'
+        if: matrix.leg == 'core'
         run: |
           set -euo pipefail
           tmp="$(mktemp -d)"
@@ -1521,10 +1669,10 @@ jobs:
           if [ -n "$missing" ]; then echo "not under -race and not excluded:"; echo "$missing"; exit 1; fi
 
       - name: go test -race
-        if: ${{ !matrix.shard }}
+        if: ${{ !steps.leg.outputs.shard }}
         env:
-          PKGS: ${{ matrix.pkgs }}
-          ONLY: ${{ matrix.only }}
+          PKGS: ${{ steps.leg.outputs.pkgs }}
+          ONLY: ${{ steps.leg.outputs.only }}
         run: |
           set -euo pipefail
           args=()
@@ -1533,18 +1681,24 @@ jobs:
           go test -race -count=1 -timeout 50m "${args[@]}" $PKGS
 
       - name: go test -race, one shard
-        if: ${{ matrix.shard }}
+        if: ${{ steps.leg.outputs.shard }}
         env:
+          SHARD: ${{ steps.leg.outputs.shard }}
+          PKGS: ${{ steps.leg.outputs.pkgs }}
           CI_SHARD_DURATIONS: .github/ci-durations/vllmengine-race.tsv
           CI_SHARD_SOLO: TestEngineKVStartupFigureAgainstTheLoggedOne
           CI_SHARD_LIST_FLAGS: -race
-        run: scripts/ci-shard.sh ${{ matrix.shard }} ${{ matrix.shards }} "$RUNNER_TEMP/evidence" ${{ matrix.pkgs }} -race -count=1 -timeout 50m
+        run: |
+          set -euo pipefail
+          # Five shards: the legs vllmengine-1 to vllmengine-5.
+          # shellcheck disable=SC2086
+          scripts/ci-shard.sh "$SHARD" 5 "$RUNNER_TEMP/evidence" $PKGS -race -count=1 -timeout 50m
 
       - name: Keep the evidence of what this shard ran
-        if: ${{ !cancelled() && matrix.shard }}
+        if: ${{ !cancelled() && steps.leg.outputs.shard }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: evidence-vllmengine-race-${{ matrix.shard }}
+          name: evidence-vllmengine-race-${{ steps.leg.outputs.shard }}
           path: ${{ runner.temp }}/evidence
           retention-days: 1
           if-no-files-found: ignore
@@ -1619,6 +1773,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      # Fail on a draft so `required` is RED and the PR cannot be merged on a head that ran no heavy
+      # jobs (full rationale in the concurrency comment; ci:full overrides, so this does not fire).
+      - name: A draft defers the full suite
+        if: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft == true && !contains(github.event.pull_request.labels.*.name, 'ci:full') }}
+        run: |
+          echo "draft pull request: the full suite runs when the PR is marked ready for review." >&2
+          exit 1
+
       - name: Nothing failed or was cancelled
         env:
           RESULTS: ${{ toJSON(needs) }}
@@ -1627,3 +1789,30 @@ jobs:
           bad="$(printf '%s\n' "$RESULTS" | jq -r 'to_entries[] | select(.value.result != "success" and .value.result != "skipped") | .key')"
           if [ -n "$bad" ]; then echo "not successful: $bad"; exit 1; fi
           printf '%s\n' "$RESULTS" | jq -e '.changes.result == "success"' > /dev/null
+
+  nightly-report:
+    needs: [required]
+    if: always() && github.event_name == 'schedule' && needs.required.result == 'failure'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Open or update the nightly-failure tracking issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          TITLE="CI: nightly run failed (tracking)"
+          num="$(gh issue list --state open --search "in:title \"$TITLE\"" --json number,title \
+                 --jq ".[] | select(.title == \"$TITLE\") | .number" | head -1)"
+          if [ -n "$num" ]; then
+            gh issue comment "$num" --body "Failed again: $RUN_URL (commit ${{ github.sha }})."
+          else
+            gh issue create --title "$TITLE" \
+              --body "The nightly full-matrix run failed: $RUN_URL (commit ${{ github.sha }}). See the run for which job(s) failed." \
+              --label bug --label ci-cd
+          fi

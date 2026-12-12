@@ -315,6 +315,9 @@ func adoptKernelDeployment(cmd *cobra.Command) {
 	prefixCacheRecords = nil
 	// The router's inputs are the deployment's too: its router block and pool labels.
 	adoptScenarioRouter(shape)
+	// An adaptive pool sizes its verify budget from the run's acceptance when it opens, so the
+	// command line's selectors must reach the kernel first (setCommandLineAcceptanceOverrides).
+	setCommandLineAcceptanceOverrides(cmd.Flags())
 	if err := openFirstPool(in, &a); err != nil {
 		logrus.Fatalf("%v", err)
 	}
@@ -650,6 +653,7 @@ func inferenceCommand(cmd *cobra.Command, command string, evaluate func(*inferen
 	defer applyFromResult(command, cmd)()
 	snapshotResultFlags(command, cmd)
 	defer applyScenarioHomes(cmd)()
+	checkScenarioPlugins(command, false)
 	validateRouterFlags()
 
 	// The deployment comes from the scenario, so that resolution runs BEFORE the
@@ -1093,7 +1097,7 @@ func inferenceCommand(cmd *cobra.Command, command string, evaluate func(*inferen
 	// its pool, and the P/D handoff pricer places instances by these counts.
 	requireKernelCapacity(kernelPD)
 	sglangPD.requireCapacity()
-	requirePullPricing(kernelPD, pdTransferContention)
+	requirePullPricing(kernelPD, pdTransferContention, bundleAutoscalerIntervalUs > 0)
 	scenarioTopology, topologyErr := scenarioEndpointTopology(kernelOpened, kernelPD, numInstances, prefillInstances, decodeInstances)
 	if topologyErr != nil {
 		logrus.Fatalf("scenario endpoint placement: %v", topologyErr)
@@ -1122,6 +1126,7 @@ func inferenceCommand(cmd *cobra.Command, command string, evaluate func(*inferen
 		PDPush:                         pdPushProtocol(),
 		PDPrefillSamplesFirstToken:     true,
 		Roles:                          rolesOf(runEngine, prefillOverrides, decodeOverrides),
+		PDPoolCapacity:                 kernelPD.poolCapacity(),
 		ModelAutoscalerIntervalUs:      bundleAutoscalerIntervalUs,
 		ScaleToZeroIdleUs:              bundleScaleToZeroIdleUs,
 		ScaleFromZeroHoldUs:            bundleScaleFromZeroHoldUs,
@@ -1252,7 +1257,15 @@ func inferenceCommand(cmd *cobra.Command, command string, evaluate func(*inferen
 
 // runExact is the evaluator of blis run: the event loop over the cluster the start-up built, and
 // the Result with the sections for each request.
-func (s *inferenceSession) runExact() { s.runLoop(nil) }
+func (s *inferenceSession) runExact() {
+	// Each vLLM pool checks the whole deployment, so one report covers every pool and instance.
+	if kernelOpened != nil {
+		for _, finding := range kernelOpened.Provenance().SkippedRuleFindings {
+			logrus.Warnf("skipped rule %s: %s", finding.Rule, finding.Message)
+		}
+	}
+	s.runLoop(nil)
+}
 
 // runLoop runs the event loop over the session's cluster and emits the Result. With an evaluator
 // named (blis estimate's timed path) the Result states it and has no section for a request.
@@ -1656,7 +1669,8 @@ func printPDMetrics(w io.Writer, pd *cluster.PDMetrics) {
 	}
 }
 
-// Execute runs the CLI root command
+// Execute runs the CLI root command. A main calls blismain.Main instead, which installs the
+// compiled-in defaults and stack record first; Execute alone runs without them.
 func Execute() {
 	if err := rootCmd.Execute(); err != nil {
 		var code exitCode

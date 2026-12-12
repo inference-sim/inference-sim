@@ -176,6 +176,13 @@ type SamplingPlan struct {
 	// ProcessorBytesPerElement is the HBM bytes those processors move for each logits element of the
 	// rows a rank samples (reads and writes together); 0 is none.
 	ProcessorBytesPerElement float64
+	// AwaitsHost is the engine sampling a step only after the host has processed the previous
+	// step's output (for example, to fill a grammar bitmask from the tokens it accepted). Under
+	// asynchronous scheduling the device then runs the next step's forward pass while the host
+	// works, but not its head, sampling or drafter passes, so the cost model lets the host's per-step
+	// work overlap only the forward pass (an approximation it states, latencykernel hostAwaited).
+	// false is a sampler that waits for nothing on the host.
+	AwaitsHost bool
 }
 
 // ServedFormat is a weight format the engine serves: a dtype word of the model schema and, for a
@@ -256,6 +263,12 @@ type CollectivePlan struct {
 	// MoERoutedAll2All is true when the dispatch moves each token's top-k-selected bytes point to
 	// point, rather than gathering every rank's tokens. It is false whenever MoEDispatches is.
 	MoERoutedAll2All bool
+	// MoEDispatchInKernel is true when the MoE kernel moves the dispatch and combine itself, over
+	// memory every rank of the group maps (a symmetric buffer), so no collective is launched for
+	// them. The cost model prices the same bytes at the group's link rates with no collective's
+	// launch floor, and credits no overlap with the expert GEMMs. It is read only where the
+	// dispatch is the dense one (MoEDispatches, not MoERoutedAll2All).
+	MoEDispatchInKernel bool
 	// Runs states, for each collective node of the pool's model graph, whether the engine
 	// runs it under this layout. Which collectives an engine's layers launch -- an all-reduce
 	// where the layout is tensor-parallel, an all-gather and reduce-scatter where its
@@ -494,6 +507,16 @@ func (p PoolPlan) ValidateResolved() error {
 		}
 		checkBytes(at+".TokenBytes", e.TokenBytes)
 		checkBytes(at+".TailBytes", e.TailBytes)
+	}
+	for i, r := range p.FusedGEMMRoles {
+		if r == "" {
+			bad = append(bad, fmt.Sprintf("FusedGEMMRoles[%d] names no role", i))
+		}
+		for j := range i {
+			if p.FusedGEMMRoles[j] == r {
+				bad = append(bad, fmt.Sprintf("FusedGEMMRoles[%d] names role %q, which FusedGEMMRoles[%d] already does", i, r, j))
+			}
+		}
 	}
 	for i, c := range p.Cache.Paging {
 		switch {

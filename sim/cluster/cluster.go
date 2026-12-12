@@ -62,6 +62,14 @@ type ClusterSimulator struct {
 	instanceSenders map[InstanceID]*eventSender
 	// testSender is the sender of events tests schedule by hand (senderTest).
 	testSender *eventSender
+	// plugins hosts the plugin instances of the run on its clock (plugin_host.go); nil when none
+	// is hosted, and then nothing of it runs.
+	plugins *pluginHost
+	// pluginWakeGuard is the plugin wake guard's bound (SetPluginWakeGuard); zero means
+	// DefaultPluginWakeGuard.
+	pluginWakeGuard int
+	// pluginsHeld is the work hosted plugins held when the run ended (PluginsHeldAtEnd).
+	pluginsHeld []PluginHeldWork
 	// permuteSchedule, set only by the permutation test, gives every queued event a random
 	// salt that orders events of equal key (eventKey). Equal keys never occur, so a run's
 	// Result must not depend on it.
@@ -69,7 +77,7 @@ type ClusterSimulator struct {
 	// observePop, set only by tests, sees the key of every event the loop takes.
 	observePop        func(eventKey)
 	gateway           Gateway
-	daemonQueued      int            // daemon gateway callbacks in clusterEvents (they do not keep the run alive)
+	daemonQueued      int            // daemon events in clusterEvents: gateway callbacks and plugin wakes (they do not keep the run alive)
 	ffStack           []int          // nextRequestWork's scratch stack of heap indices
 	rejectedRequests  int            // INV-1: requests an admission check refused
 	routingRejections int            // INV-1: requests no endpoint could serve
@@ -122,6 +130,9 @@ type ClusterSimulator struct {
 	pendingPrefillByInstance map[string]map[string]string
 	pendingDecodeByInstance  map[string]map[string]string
 	pdEvictedAfterPrefill    int // INV-1: parents the gateway evicted in transfer or decode (counted gatewayEvicted)
+	// drainWatches are the P/D pods a WAIT or REDIRECT drain set Draining, in the order their drains
+	// began, with the handoffs open to or from them (pd_drain.go); empty unless a P/D pod drains.
+	drainWatches []*drainWatch
 	// The push-model pairs' own counts (pd_push.go): their prefill completions (included in
 	// pdPrefillCompletedCount, which corrects the completed total), their decode sub-requests in
 	// pendingDecodeCompletions (a push decode sub-request is pending from dispatch, not from the
@@ -204,6 +215,9 @@ type ClusterSimulator struct {
 	// liveBuilt counts the instances built while the cluster runs (addLiveInstance), which take
 	// engine-factory indices past the deployment's NumInstances.
 	liveBuilt int
+	// pdRanks is which rank of each P/D pool a pod holds (pd_ranks.go); nil until the run's
+	// first P/D scale-up.
+	pdRanks *pdRanks
 	// Scratch for the event loop's per-event bookkeeping, reused to avoid an allocation
 	// per event.
 	memberScratch  [1]*InstanceSimulator
@@ -827,6 +841,12 @@ func (c *ClusterSimulator) Run() error {
 	if c.autoscaler != nil && c.config.ModelAutoscalerIntervalUs > 0 {
 		c.schedule(&ScalingTickEvent{At: c.clock}, &c.autoscalerSender)
 	}
+	// #2888 H4: the hosted plugins take their senders and name their first wakes.
+	if c.plugins != nil {
+		if err := c.plugins.start(); err != nil {
+			return err
+		}
+	}
 
 	// 2. Drain the request source to schedule arrival events. The source is
 	// required to yield in non-decreasing ArrivalTime order (RequestSource
@@ -913,7 +933,7 @@ func (c *ClusterSimulator) Run() error {
 				stoppedAtHorizon = true
 				break
 			}
-			if cb, ok := entry.event.(*CallbackEvent); !ok || !cb.daemon {
+			if !isDaemon(entry.event) {
 				lastProgress = c.clock
 			}
 			entry.event.Execute(c)
@@ -955,11 +975,28 @@ func (c *ClusterSimulator) Run() error {
 			}
 		}
 
+		// A draining P/D pod can be left with nothing to finish by a cluster event (a pull
+		// completing) or by another instance's event; no-op unless a P/D pod drains.
+		c.checkDrains()
+		if c.plugins != nil && c.plugins.err != nil {
+			return c.plugins.err
+		}
+
 		c.recordInFlight()
 		c.maybeDeliverProgressSnapshot(false)
 	}
 	if c.abortErr != nil {
 		return fmt.Errorf("gateway: %w", c.abortErr)
+	}
+	// #2888 H4: a run that went quiescent before its horizon while a plugin holds work and names
+	// no wake has no result; work held otherwise is reported.
+	if c.plugins != nil {
+		if !stoppedAtHorizon {
+			if err := c.plugins.quiescent(c.clock); err != nil {
+				return err
+			}
+		}
+		c.pluginsHeld = c.plugins.heldAtEnd()
 	}
 
 	c.maybeDeliverProgressSnapshot(true)
@@ -1106,6 +1143,11 @@ func (c *ClusterSimulator) Run() error {
 		}
 	}
 
+	// #2888 H4: a plugin failure the loop has not yet returned (one after the last event) ends
+	// the run too.
+	if c.plugins != nil && c.plugins.err != nil {
+		return c.plugins.err
+	}
 	return nil
 }
 
@@ -1162,17 +1204,11 @@ func (c *ClusterSimulator) afterInstanceEvent(inst *InstanceSimulator, before in
 	}
 
 	// T042: drain completion accounting (Phase 1A).
-	// When a Draining instance has no more queued or running requests,
-	// transition it to Terminated and release its GPU allocations.
-	if inst.State == sim.InstanceStateDraining && inst.QueueDepth() == 0 && inst.BatchSize() == 0 {
-		inst.TransitionTo(sim.InstanceStateTerminated)
-		c.releaseInstanceGPUs(inst)
-		// I1: a non-zero inFlightRequests at termination time indicates a bookkeeping bug —
-		// a missing completion event or an early-termination race.
-		if c.inFlightRequests[instID] != 0 {
-			logrus.Warnf("[cluster] instance %s terminated with inFlightRequests=%d — bookkeeping bug",
-				instID, c.inFlightRequests[instID])
-		}
+	// When a Draining instance has no more queued or running requests (and, for a P/D pod, no
+	// request in flight and no handoff to or from it open, pd_drain.go), transition it to
+	// Terminated and release its GPU allocations.
+	if c.drainDone(inst) {
+		c.finishDrain(inst)
 	}
 
 	// PD disaggregation: detect prefill/decode sub-request completions.
@@ -1206,7 +1242,11 @@ func (c *ClusterSimulator) maybeFastForward(bound int64) {
 }
 
 // nextRequestWork is the time of the earliest cluster event that is not a daemon callback, or
-// bound when none comes before it. It walks the heap from the root and stops at the first such
+// bound when none comes before it. A hosted plugin's wake, even a daemon or a cancelled one,
+// counts as request work here and so caps the gateway's idle fast-forward: a wake may read the
+// router's state (a control loop reads its metrics), which must then be the state the router's
+// own idle loops give, as without the fast-forward. This is conservative: it costs speed, never
+// a different result (#2888 H4). It walks the heap from the root and stops at the first such
 // event on each path and at bound: heap order puts every event below a node no earlier than it,
 // so only the daemon events before both are visited, not the whole queue (#2072). Gateway client
 // deadlines are daemon events cancelled lazily, so without bound an unbounded walk would visit
@@ -1403,7 +1443,13 @@ func (cs *ClusterSimulator) addLiveInstance(
 	// A live instance's engine is built as a startup one's is, at the next index past every
 	// instance the cluster has built.
 	cs.liveBuilt++
-	inst, err := cs.buildInstance(cs.config.NumInstances+cs.liveBuilt-1, id, simCfg)
+	cs.addLiveInstanceAt(cs.config.NumInstances+cs.liveBuilt-1, id, model, simCfg, nodeID, gpuIDs, tpDegree, costPerHour)
+}
+
+// addLiveInstanceAt is addLiveInstance with the engine built at the given engine-factory index.
+func (cs *ClusterSimulator) addLiveInstanceAt(index int, id InstanceID, model string, simCfg sim.InstanceConfig,
+	nodeID string, gpuIDs []string, tpDegree int, costPerHour float64) {
+	inst, err := cs.buildInstance(index, id, simCfg)
 	if err != nil {
 		// A scale-up at run time: the startup build of the same pool succeeded, so a refusal here
 		// is an invariant break and not a scenario the user can fix.

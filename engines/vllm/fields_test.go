@@ -102,7 +102,10 @@ func TestMemoryUtilizationIsClassedModelledWithItsEvidence(t *testing.T) {
 // named execution-mode substitution, the backends a recorded run states on the parts it states
 // them on (inference-sim/inference-sim#2394). On an SM90 part Triton and FlashInfer CUTLASS are the backends the
 // engine's own expert-kernel selection orders for block-FP8 experts; CuteDSL is a Blackwell
-// backend. A backend or part no clause covers stays unapproximated, so the point is refused by name.
+// backend. On a Blackwell part Triton's expert selection is resolved as vLLM runs it (modular), and
+// FlashInfer MoE-EP's own dispatch is priced as the routed all-to-all it runs (lowering
+// megaMoEDispatch). A backend or part no clause covers stays unapproximated, so the point is refused
+// by name.
 func TestAStatedMoEBackendIsApproximatedWhereTheEnginePricesIt(t *testing.T) {
 	l, err := fields.Load("fields.json")
 	if err != nil {
@@ -124,7 +127,10 @@ func TestAStatedMoEBackendIsApproximatedWhereTheEnginePricesIt(t *testing.T) {
 		{"flashinfer_cutedsl", "10.0", true},
 		{"flashinfer_trtllm", "10.0", true},
 		{"deep_gemm_mega_moe", "10.0", true},
-		{"triton", "10.0", false},
+		{"triton", "10.0", true},
+		{"flashinfer_moe_ep_cutedsl", "10.0", true},
+		{"flashinfer_moe_ep_cutedsl", "9.0", false},
+		{"deep_gemm", "10.0", false},
 		{"flashinfer_cutedsl", "9.0", false},
 		{"marlin", "9.0", true},
 		{"marlin", "8.0", false},
@@ -147,6 +153,14 @@ func TestAStatedMoEBackendIsApproximatedWhereTheEnginePricesIt(t *testing.T) {
 			if !strings.Contains(a.Differs, want) {
 				t.Errorf("the approximation covering moe_backend %q on SM90 does not say %q: %q", backend, want, a.Differs)
 			}
+		}
+	}
+	// A stated deep_gemm_mega_moe on SM100 is priced as the launch for the five architectures the
+	// lowering models (megaMoEOf), not as the unset field, and the approximation says so.
+	a, _ := fields.Approximate(e, fields.Facts{Value: "deep_gemm_mega_moe", ComputeCapability: "10.0"})
+	for _, want := range []string{"deep_gemm_mega_moe on an SM100 part is priced for five architectures", "mega_moe: not modelled"} {
+		if !strings.Contains(a.Differs, want) {
+			t.Errorf("the approximation covering moe_backend deep_gemm_mega_moe on SM100 does not say %q: %q", want, a.Differs)
 		}
 	}
 }

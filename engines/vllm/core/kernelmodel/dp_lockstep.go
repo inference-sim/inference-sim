@@ -28,6 +28,9 @@ type dpPadding struct {
 	decodeOnly bool
 	// dummyWidth is the dummy batch's token count: the uniform decode query length.
 	dummyWidth int
+	// unrouted is whether the pool's MoE routes no padding row (lowering.MoESkipsPadding): the
+	// group's experts and dispatch then run over its real tokens only.
+	unrouted bool
 }
 
 // dpPaddingOf resolves the padding from the kernel. It fails closed: a kernel that does not
@@ -70,7 +73,12 @@ func dpPaddingOf(k kernel.Kernel, specTokens int) (dpPadding, error) {
 // rank's batch states the group's total (Batch.GroupTokens), not dp times its own.
 //
 // Pad tokens are the kernel's Batch.PadTokens: they run every GEMM, collective, MoE dispatch
-// and expert at the padded count, and no attention, logits or sampling.
+// and expert at the padded count, and no attention, logits or sampling. Where the pool's MoE routes
+// no padding row (dpPadding.unrouted, lowering.MoESkipsPadding), the group's total counts only the
+// real tokens, so the pad reaches neither the experts nor the dispatch; it still runs the dense
+// layers. The total stays at least the rank's own padded count, as the batch contract requires
+// (Batch.GroupTokens): that floor binds only where the group's real tokens are fewer than one rank's
+// padded ones.
 //
 // This used to have a []*sim.Request-shaped sibling, StepTimesAcrossDP, which built its
 // kernel.Batch with m.batchOf directly and so never ran the decoder replay that
@@ -137,15 +145,19 @@ func (m *Model) lockstepBatches(ranks [][]ReqShape, skipDrafts bool) []kernel.Ba
 	}
 	m.padDrafters(kbs)
 	padded := m.pad.ceiling > 0 && maxTokens <= m.pad.ceiling && (!m.pad.decodeOnly || allDecode)
-	groupTokens := 0
+	groupTokens, realTokens := 0, 0
 	for i := range kbs {
 		if padded {
 			kbs[i].PadTokens += maxTokens - kbs[i].PaddedTokens()
 		}
 		groupTokens += kbs[i].PaddedTokens()
+		realTokens += kbs[i].Tokens()
 	}
 	for i := range kbs {
 		kbs[i].GroupTokens = groupTokens
+		if m.pad.unrouted {
+			kbs[i].GroupTokens = max(realTokens, kbs[i].PaddedTokens())
+		}
 	}
 	return kbs
 }
@@ -160,8 +172,9 @@ func (m *Model) lockstepBatches(ranks [][]ReqShape, skipDrafts bool) []kernel.Ba
 // drafter's query rows per request, and states it uniform and not eager. It is independent of
 // the target's pad: it holds when the target steps run eagerly or past the capture ceiling, and
 // the idle rank's dummy propose (gpu/model_runner.py:1016-1055@3b3ffc97) launches it too. A parallel-block
-// drafter (DSpark, DFlash) runs one pass of num_speculative_tokens rows per request
-// (dspark/speculator.py, num_query_per_req); an autoregressive one (MTP, EAGLE) runs its
+// drafter (DSpark, DFlash) runs one pass of num_query_per_req rows per request
+// (vllmsettings.BlockQueries: num_speculative_tokens for DSpark, one more for DFlash's bonus
+// query; dflash/speculator.py:93-96@3b3ffc97); an autoregressive one (MTP, EAGLE) runs its
 // multi-step decode at one row per request (autoregressive/speculator.py:167-195@3b3ffc97).
 //
 // vLLM stops at one rank: dp_sync_state is None without data parallelism, so a single rank, a
@@ -173,7 +186,7 @@ func (m *Model) padDrafters(kbs []kernel.Batch) {
 	}
 	rowsPerReq := 1
 	if m.graph.Speculator.Drafting == model.DraftingParallelBlock {
-		rowsPerReq = m.specTokens
+		rowsPerReq = max(m.blockQueries, m.specTokens)
 	}
 	groupReqs := 0
 	for _, b := range kbs {

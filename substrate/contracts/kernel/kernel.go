@@ -305,7 +305,8 @@ type Batch struct {
 	// passed to the forward context as num_tokens (v1/worker/gpu_model_runner.py:
 	// 4407-4413); a rank with nothing scheduled runs a dummy batch of
 	// num_tokens_unpadded = 0 (:6090, _dummy_run from :5784). Pad tokens run the GEMMs, the
-	// MoE dispatch and combine, and the expert paths, but never the logits, the LM head,
+	// MoE dispatch and combine, and the expert paths (unless the engine's MoE routes no padding
+	// row, which it states through GroupTokens), but never the logits, the LM head,
 	// the vocabulary all-gather or sampling, which read only the real requests' rows
 	// (logits_indices, :2231). They are not requests, and pricing them as decode requests
 	// overstates the work after the last layer and the attention.
@@ -318,7 +319,10 @@ type Batch struct {
 	// tokens are gathered before the expert GEMM (allgather_reducescatter), so each rank's
 	// experts and its dispatch and combine run over this count, not over dp times its own. The two
 	// agree when the ranks run alike (a padded decode step) and differ when they do not (one rank
-	// prefills a long chunk while the others decode).
+	// prefills a long chunk while the others decode). Where the engine's MoE routes no padding row,
+	// the engine states the group's real tokens instead, floored at this rank's PaddedTokens, and
+	// the pad then runs no expert and no dispatch: the engine decides it, the cost model prices the
+	// count it is given.
 	//
 	// Zero means the ranks run alike: dp times this rank's PaddedTokens. It must not be negative
 	// or below this rank's own PaddedTokens (Validate).

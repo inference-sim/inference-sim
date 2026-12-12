@@ -370,6 +370,9 @@ func (k *Kernel) priceStep(b, drafted kernel.Batch,
 		overlapSeconds += k.priceLayers([]price.PlannedLayer{k.plan.Embedding}, nil,
 			[]layerKV{{}}, &s, &perResource)
 	}
+	// The device work that runs at sampling (the head, then any drafter passes): a sampler that
+	// awaits the host (hostAwaited) keeps the scheduler host from overlapping it.
+	beforeSampling := deviceSeconds(&perResource)
 	overlapSeconds += k.priceHead(k.plan.Head, &s, &perResource)
 
 	// The drafter's passes, when the deployment speculates (see priceDraft). In a step that
@@ -390,6 +393,7 @@ func (k *Kernel) priceStep(b, drafted kernel.Batch,
 	// decode-only step (decodeStepFactor), the time of every stage so far is that many times its price,
 	// and so is the host's below. It is fitted on decode steps alone, so a step carrying a prompt
 	// token keeps its price. The device overhead that follows is added unscaled.
+	sampling := deviceSeconds(&perResource) - beforeSampling
 	f := k.decodeStepFactor(b)
 	if f != 1 {
 		for i := range perResource {
@@ -428,7 +432,7 @@ func (k *Kernel) priceStep(b, drafted kernel.Batch,
 		per = make(map[kernel.Resource]time.Duration, live)
 	}
 	noOverlap, _ := summarize(&perResource, nil)
-	if sched := k.schedulerHost(b, noOverlap); sched > 0 {
+	if sched := k.schedulerHost(b, noOverlap-k.hostAwaited(b, sampling*f)); sched > 0 {
 		host += sched
 		perResource[idxHost] = host.Seconds()
 	}
@@ -502,6 +506,10 @@ func (k *Kernel) priceLayers(layers []price.PlannedLayer, fits [][]gemmFit, kv [
 		var denseShapedSeconds float64
 		// notBF16 is whether any dense GEMM of the layer is not an unquantised bf16 one: the kernel tables favour the max composition for bf16 only (see below).
 		notBF16 := false
+		// fusedSM and fusedBytes are the compute seconds (before the SM derate) and the weight bytes
+		// of the GEMMs the engine runs inside one fused launch (PlannedGEMM.Fused), which compose as
+		// a max of the two whatever the layer's other GEMMs do (see the composition below).
+		var fusedSM, fusedBytes float64
 		// The routed-expert term is kept apart from the dense terms because it does NOT
 		// compose with its own compute the way the dense primitives do. See the composition
 		// below.
@@ -571,6 +579,9 @@ func (k *Kernel) priceLayers(layers []price.PlannedLayer, fits [][]gemmFit, kv [
 				kk /= k.tp
 			}
 			weightBytes += g.WeightReadBytes / div
+			if g.Fused {
+				fusedBytes += g.WeightReadBytes / div
+			}
 			if g.Format.DType != model.DTypeBF16 || g.Format.ScaleElements != 0 {
 				notBF16 = true
 			}
@@ -586,7 +597,11 @@ func (k *Kernel) priceLayers(layers []price.PlannedLayer, fits [][]gemmFit, kv [
 			if fit.smallPeak > 0 && rows <= fit.smallRows {
 				peak = fit.smallPeak
 			}
-			denseShapedSeconds += rows * g.FLOPsPerToken / div / (peak * eff)
+			gemmSeconds := rows * g.FLOPsPerToken / div / (peak * eff)
+			denseShapedSeconds += gemmSeconds
+			if g.Fused {
+				fusedSM += gemmSeconds
+			}
 		}
 
 		// A latent layer's prefill expands the cached latents it attends over through kv_b_proj, which the absorbed
@@ -1012,6 +1027,7 @@ func (k *Kernel) priceLayers(layers []price.PlannedLayer, fits [][]gemmFit, kv [
 		if f := k.offloadShare(i); f > 0 {
 			hostSeconds += f * (weightBytes + routedWeightBytes) / k.hostBytesPerSecond
 			weightBytes *= 1 - f
+			fusedBytes *= 1 - f
 			routedWeightBytes *= 1 - f
 		}
 		ramp := price.Efficiency(tokensF, k.epsMax, k.mHalf)
@@ -1211,11 +1227,27 @@ func (k *Kernel) priceLayers(layers []price.PlannedLayer, fits [][]gemmFit, kv [
 		// floor is fitted. Layers of models with routed experts stay summed: their step edge was chosen on whole-forward MoE measurements, and host_launch_per_kernel (3.2 us on Hopper from
 		// two MoE runs; 2.6 on B200, 2.25 on B300 from the committed kernel's TPOT on MoE fit units) and the V4 eager entries were fitted end to end under the sum. Refits: L18b.
 		smNo, hbmNo := sm, hbm
+		allHidden := false
 		if gemmSM, gemmHBM := denseShapedSeconds*smDerate, weightBytes/k.hbmBytesPerSecond; k.hideGEMMCompute && !notBF16 && !k.gemmComputeNotHidden && gemmSM > 0 && gemmHBM > 0 {
+			allHidden = true
 			if gemmSM <= gemmHBM {
 				smNo -= gemmSM
 			} else {
 				hbmNo -= gemmHBM
+			}
+		}
+		// A GEMM the engine runs inside one fused launch with other work (PlannedGEMM.Fused) takes the max of its compute and its
+		// weight stream in every layer, routed or not, because that launch is not one of the separate kernels the fits above were made
+		// under. The case is the BF16 shared expert a MoE kernel fuses into its routed launch. DeepGEMM's fused MoE kernel on B300 at
+		// hidden 8192, a 4096-wide BF16 shared expert, top-8 of 256, EP8, costs 241.56, 253.30 and 271.17 us a launch with the
+		// shared expert and 220.75, 233.63 and 249.00 without, at 16, 64 and 128 tokens a rank (vllm-project/DeepGEMM#84, merged as
+		// 11deefd99297c2a9ec4a85d209c50efcc0425cee). The shared expert adds 20.81, 19.67 and 22.17 us: flat while its FLOPs grow
+		// 8x, and within 11% of its 134 MB weight read at BwPeak x hbm_derate (21.8 us). The sum would add the compute on top.
+		if fSM, fHBM := fusedSM*smDerate, fusedBytes/k.hbmBytesPerSecond; !allHidden && fSM > 0 && fHBM > 0 {
+			if fSM <= fHBM {
+				smNo -= fSM
+			} else {
+				hbmNo -= fHBM
 			}
 		}
 		perResource[idxSM] += count * smNo

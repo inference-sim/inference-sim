@@ -1737,6 +1737,12 @@ EXPECTED_IDENTICAL = {
     # signature reads.
     frozenset({"llama-2-70b-hf", "llama-3.1-70b-instruct"}):
         "identical compute shapes; they differ in vocab, context length and rope theta",
+    frozenset({"beam-1.0-501b-a23b", "beam-1.0-501b-a23b-fp8"}):
+        "one architecture and one set of shapes at two stored widths. Reflection's FP8 release "
+        "quantizes every linear and the routed experts (its compressed-tensors ignore list names "
+        "lm_head, the embedding and the routers), which the graph states as the global width, and "
+        "this signature reads node widths only. "
+        "test_beam_widths_follow_each_checkpoints_quantization states the difference",
     frozenset({"gemma-4-31b-it", "gemma-4-31b-it-fp8-dynamic"}):
         "one architecture and one set of shapes at two stored widths. RedHatAI's FP8-dynamic "
         "release quantizes every language-model linear (its compressed-tensors ignore list names "
@@ -8281,6 +8287,10 @@ def test_dflash2_drafts_a_block_from_the_targets_captured_states(tmp_path):
     ({"draft_vocab_size": 32000}, "draft_vocab_size differs"),
     ({"layer_types": ["full_attention"] * 5}, "sliding-window"),
     ({"dflash_config": {**DFLASH2_CFG["dflash_config"], "conv_group_size": 24}}, "does not divide"),
+    ({"sample_from_anchor": True}, "sample_from_anchor is True.*anchor-first"),
+    ({"sample_from_anchor": 1}, "sample_from_anchor is 1"),
+    ({"sample_from_anchor": None}, "sample_from_anchor is None"),
+    ({"dflash_config": {**DFLASH2_CFG["dflash_config"], "sample_from_anchor": False}}, "does not read"),
 ])
 def test_dflash2_refuses_what_it_does_not_price(tmp_path, edit, why):
     sys.path.insert(0, str(DERIVER.parent))
@@ -9860,7 +9870,7 @@ def test_every_catalog_model_with_a_vision_config_states_its_tower_or_why_not():
         for o in enc.get("omitted", []):
             assert re.fullmatch(r"[\w.-]+/[\w.-]+#\d+", o["issue"]), (d.name, o)
 
-# ---- Resident widths and splits vLLM v0.33.0 builds (inference-sim/inference-sim#2473, #2406, #2461)
+# ---- Resident widths and splits vLLM 3b3ffc97 builds (inference-sim/inference-sim#2406, #2461)
 
 def _derived_edited(tmp_path, name: str, edit=None) -> dict:
     """The graph derive() gives for a committed config, edited by `edit` first where given."""
@@ -11984,3 +11994,288 @@ def test_ergo_refuses_a_config_it_would_misprice(tmp_path, edit, match):
 def test_ergo_dspark_refuses_a_config_it_would_misprice(tmp_path, edit, match):
     with pytest.raises(Exception, match=match):
         _derive_raw(_ergo_dspark_cfg(**edit), tmp_path, "ergo-dspark")
+
+
+BEAM_TARGETS = ("beam-1.0-501b-a23b", "beam-1.0-501b-a23b-fp8", "beam-1.0-501b-a23b-nvfp4")
+BEAM_DFLASH2 = "beam-1.0-501b-a23b-dflash2"
+
+
+def _beam_graphs(tmp_path, name: str) -> list[dict]:
+    """The committed graph and a fresh derivation of the committed config.json: each law below
+    holds of both."""
+    return [graph_of(MODELS / name), _derive_raw(config_of(MODELS / name), tmp_path, name)]
+
+
+def _beam_edit(name: str = "beam-1.0-501b-a23b", **edit) -> dict:
+    raw = config_of(MODELS / name)
+    for key, value in edit.items():
+        if value is None:
+            raw.pop(key, None)
+        else:
+            raw[key] = value
+    return raw
+
+
+def test_beam_layers_follow_layer_types_and_mlp_layer_types(tmp_path):
+    """52 layers (vllm/models/beam/nvidia/model.py@3b3ffc97). layer_types makes 9 of them full
+    NoPE attention (5, 11, ..., 47, 51) and the rest sliding-window over 512 tokens with RoPE;
+    mlp_layer_types makes layers 0-2 a dense SwiGLU MLP of 20480 and layers 3-51 the MoE. Each layer
+    projects Q/K/V and the output gate as the checkpoint stores them, norms Q and K in one fused
+    kernel, gates the attention output, and ends each sublayer in one fused residual boundary; the
+    head is the lm_head alone."""
+    raw = config_of(MODELS / BEAM_TARGETS[0])
+    full = [i for i, t in enumerate(raw["layer_types"]) if t == "full_attention"]
+    assert full == [5, 11, 17, 23, 29, 35, 41, 47, 51]
+    for g in (g for name in BEAM_TARGETS for g in _beam_graphs(tmp_path, name)):
+        seq = layer_sequence(g["stack"])
+        assert len(seq) == 52
+        assert seq[:3] == ["swa_dense"] * 3
+        assert [i for i, k in enumerate(seq) if k.startswith("full")] == full
+        assert all(k.endswith("_moe") for k in seq[3:])
+        kinds = _ergo_kinds(g)
+        assert set(kinds) == {"swa_dense", "swa_moe", "full_moe"}
+        for kid, kind in kinds.items():
+            a = [n for n in kind["nodes"] if n["op"] == "Attention"]
+            assert len(a) == 1
+            a = a[0]
+            assert (a["n_q"], a["n_kv"], a["d_h"]) == (48, 8, 128)
+            if kid.startswith("swa"):
+                assert (a["kind"], a["window"]) == ("swa", 512)
+            else:
+                assert a["kind"] == "gqa" and "window" not in a
+            assert _ergo_role(kind, "qkv_proj")["n"] == (48 + 2 * 8) * 128
+            assert (_ergo_role(kind, "g_proj")["n"], _ergo_role(kind, "g_proj")["k"]) == (48 * 128, 5120)
+            assert _ergo_role(kind, "qk_norm_rope")["bytes_per_token"] == 2 * (48 + 8) * 128 * 2
+            assert _ergo_role(kind, "attn_output_gate")["bytes_per_token"] == 3 * 48 * 128 * 2
+            assert (_ergo_role(kind, "o_proj")["n"], _ergo_role(kind, "o_proj")["k"]) == (5120, 6144)
+            # The fused boundaries read the branch and the bf16 residual and write the residual
+            # and the next normed input; no other norm runs in a layer.
+            for role in ("post_attn_norm", "post_ffn_norm"):
+                assert _ergo_role(kind, role)["bytes_per_token"] == 4 * 5120 * 2
+            assert not {"input_norm", "final_norm"} & {n.get("role") for n in kind["nodes"]}
+            assert kind["edges"] == [[i, i + 1] for i in range(len(kind["nodes"]) - 1)]
+        dense = kinds["swa_dense"]
+        assert (_ergo_role(dense, "mlp_gate_up")["n"], _ergo_role(dense, "mlp_down")["k"]) == (40960, 20480)
+        assert _ergo_role(dense, "mlp_act")["bytes_per_token"] == 3 * 20480 * 2
+        assert not [n for n in dense["nodes"] if n["op"] == "GroupedGEMM"]
+        for kid in ("swa_moe", "full_moe"):
+            kind = kinds[kid]
+            ex = _ergo_role(kind, "experts")
+            assert (ex["shared"], ex["n"], ex["k"], ex["experts"], ex["top_k"]) == (False, 2560, 5120, 256, 8)
+            router = _ergo_role(kind, "router")
+            assert (router["n"], router["k"], router["weight_dtype"]) == (256, 5120, "fp32")
+            assert not {"shared_gate_up", "shared_act", "shared_down"} & {n.get("role") for n in kind["nodes"]}
+            assert {n["role"] for n in kind["nodes"] if n["op"] in ("AllReduce", "All2All")} == \
+                {"attn_out", "moe_dispatch_combine", "mlp_out"}
+        emb = {n["role"]: n for n in g["embedding"]}
+        assert emb["embed_tokens"]["row_bytes"] == 5120 * 2
+        assert emb["input_norm"]["bytes_per_token"] == 2 * 5120 * 2
+        assert emb["rope_cos_sin_cache"] == {"op": "Gather", "role": "rope_cos_sin_cache",
+                                             "rows": 1048576, "row_bytes": 128 * 4,
+                                             "resident_only": True}
+        # The last boundary applies the final norm; the soft-cap is the engine's sampling pass.
+        assert g["head"] == [{"op": "GEMM", "role": "lm_head", "n": 151936, "k": 5120,
+                              "weight_dtype": "bf16"}]
+        assert g["global"]["architecture"] == "BeamForCausalLM" and "speculator" not in g
+
+
+def test_beam_widths_follow_each_checkpoints_quantization(tmp_path):
+    """BF16 throughout; the FP8 release quantizes every linear and the routed experts at the global
+    width and leaves the head and the embedding bf16 by its ignore list; the NVFP4 release's ModelOpt
+    list leaves everything but the routed experts of layers 3-51 bf16. The router is an fp32
+    GateLinear in all three (moe.py:75-86@3b3ffc97)."""
+    want = {"beam-1.0-501b-a23b": ("bf16", None, None),
+            "beam-1.0-501b-a23b-fp8": ("fp8", "compressed-tensors", None),
+            "beam-1.0-501b-a23b-nvfp4": ("bf16", "modelopt", "nvfp4")}
+    for name, (glob, method, experts) in want.items():
+        for g in _beam_graphs(tmp_path, name):
+            assert g["global"]["weight_dtype"] == glob
+            assert g["global"].get("quant_method") == method
+            for kind in g["layer_kinds"]:
+                for n in kind["nodes"]:
+                    if n["op"] == "GroupedGEMM":
+                        assert n.get("weight_dtype", glob) == (experts or glob), (name, kind["id"])
+                    elif n["op"] == "GEMM" and n["role"] != "router":
+                        assert n.get("weight_dtype", glob) == ("bf16" if experts else glob), \
+                            (name, kind["id"], n["role"])
+
+
+def _beam_params(g: dict) -> collections.Counter:
+    """Stored parameters of the graph by dtype: three matrices a gated expert."""
+    kinds = _ergo_kinds(g)
+    glob = g["global"]["weight_dtype"]
+    out = collections.Counter()
+    for kid in layer_sequence(g["stack"]):
+        for n in kinds[kid]["nodes"]:
+            if n["op"] == "GEMM":
+                out[n.get("weight_dtype", glob)] += n["n"] * n["k"]
+            elif n["op"] == "GroupedGEMM":
+                out[n.get("weight_dtype", glob)] += n["experts"] * 3 * n["n"] * n["k"]
+    for n in g["head"]:
+        out[n.get("weight_dtype", glob)] += n["n"] * n["k"]
+    emb = {n["role"]: n for n in g["embedding"]}["embed_tokens"]
+    out["bf16"] += emb["rows"] * emb["row_bytes"] // 2
+    return out
+
+
+def test_beam_weights_equal_the_checkpoints_safetensors_counts(tmp_path):
+    """The provider's API record of each pinned revision counts the stored parameters by dtype
+    (https://huggingface.co/api/models/<repo>/revision/<revision>, retrieved 2026-12-09):
+    Beam-1.0-501B-A23B BF16 501,203,374,528 and F32 64,237,824; the FP8 release BF16 1,556,910,528,
+    F8_E4M3 499,646,464,000 and F32 64,237,824; the NVFP4 release BF16 7,953,224,128 and F32
+    64,237,824. F32 is the 49 routers and their score-correction biases; the graph states the
+    routers. BF16 beyond the graph is 1,085,888 vectors: four norms a layer and the final norm, the
+    per-head Q/K norms and the per-head gate bias."""
+    vectors = 52 * 4 * 5120 + 5120 + 52 * 2 * 128 + 52 * 48
+    assert vectors == 1_085_888
+    biases = 49 * 256
+    want = {"beam-1.0-501b-a23b": {"bf16": 501_203_374_528},
+            "beam-1.0-501b-a23b-fp8": {"bf16": 1_556_910_528, "fp8": 499_646_464_000},
+            "beam-1.0-501b-a23b-nvfp4": {"bf16": 7_953_224_128}}
+    for name, counts in want.items():
+        for g in _beam_graphs(tmp_path, name):
+            m = _beam_params(g)
+            assert m["fp32"] + biases == 64_237_824, name
+            assert m["bf16"] + vectors == counts["bf16"], name
+            if "fp8" in counts:
+                assert m["fp8"] == counts["fp8"]
+            if name.endswith("nvfp4"):
+                # Every routed expert, and nothing else, is NVFP4.
+                assert m["nvfp4"] == 49 * 256 * 3 * 2560 * 5120
+
+
+@pytest.mark.parametrize("name, edit, match", [
+    (BEAM_TARGETS[0], {"tie_word_embeddings": True}, "tie_word_embeddings"),
+    (BEAM_TARGETS[0], {"hidden_act": "gelu"}, "silu"),
+    (BEAM_TARGETS[0], {"attention_bias": True}, "attention_bias"),
+    (BEAM_TARGETS[0], {"use_qk_norm": False}, "does not read"),
+    (BEAM_TARGETS[0], {"layer_types": ["chunked_attention"] * 52}, "layer_types"),
+    (BEAM_TARGETS[0], {"mlp_layer_types": ["dense"] * 51}, "mlp_layer_types"),
+    (BEAM_TARGETS[0], {"layer_types": None}, "layer_types"),
+    (BEAM_TARGETS[0], {"num_experts_per_tok": 300}, "top-300"),
+    (BEAM_TARGETS[0], {"rope_parameters": {"sliding_attention": {"rope_type": "default"},
+                                           "full_attention": {"rope_type": "default"}}},
+     "exactly one"),
+    (BEAM_TARGETS[0], {"rope_parameters": {"rope_type": "default", "partial_rotary_factor": 0.5}},
+     "partial RoPE"),
+    (BEAM_TARGETS[0], {"quantization_config": {"quant_method": "fp8", "weight_block_size": [128, 128]}},
+     "quant_method"),
+    (BEAM_TARGETS[2], {"quantization_config": {"quant_method": "modelopt", "quant_algo": "FP8",
+                                               "ignore": ["lm_head"]}}, "quant_algo"),
+])
+def test_beam_refuses_a_config_it_would_misprice(tmp_path, name, edit, match):
+    with pytest.raises(Exception, match=match):
+        _derive_raw(_beam_edit(name, **edit), tmp_path, name)
+
+
+@pytest.mark.parametrize("change, match", [
+    (lambda q: q["config_groups"]["FP8_DYNAMIC"]["weights"].update(strategy="block",
+                                                                   block_structure=[128, 128]),
+     "per-channel"),
+    (lambda q: q["config_groups"]["FP8_DYNAMIC"]["input_activations"].update(dynamic=False,
+                                                                             strategy="tensor"),
+     "per-channel"),
+    (lambda q: q.update(kv_cache_scheme={"num_bits": 8, "type": "float"}), "kv_cache_scheme"),
+    (lambda q: q["config_groups"]["FP8_DYNAMIC"].update(targets=["Linear", "lm_head"]),
+     "per-channel"),
+    (lambda q: q.update(ignore=q["ignore"] + ["re:model\\.layers\\.4\\..*o_proj"]),
+     "some swa_moe layers"),
+])
+def test_beam_fp8_refuses_a_compressed_tensors_block_it_would_misprice(tmp_path, change, match):
+    """Only per-channel FP8 with dynamic per-token activations, on Linear alone (which reaches
+    neither the embedding nor the head), is placed; an ignore list that splits a layer kind is
+    refused."""
+    raw = _beam_edit(BEAM_TARGETS[1])
+    change(raw["quantization_config"])
+    with pytest.raises(Exception, match=match):
+        _derive_raw(raw, tmp_path, BEAM_TARGETS[1])
+
+
+def test_beam_dflash2_prices_the_kernels_beams_drafter_launches(tmp_path):
+    """Beam's DFlash2 drafter (vllm/models/beam/nvidia/dflash2.py@3b3ffc97): five non-causal
+    sliding-window GQA layers (40 query heads over 8, window 4096 plus the 16-token block) drafting
+    in one pass from target layers [4, 16, 28, 40, 46], captured one later. Each convolution's
+    finish is fused with the residual add and the next norm, so a layer has no norm node of its
+    own; layer 0's input norm runs once before the stack and the last layer applies the final
+    norm; the MLP's SiluAndMul is its own launch; the context K/V insert is one kernel for all five
+    layers."""
+    raw = config_of(MODELS / BEAM_DFLASH2)
+    assert raw["dflash_config"]["target_layer_ids"] == [4, 16, 28, 40, 46]
+    for g in _beam_graphs(tmp_path, BEAM_DFLASH2):
+        assert g["global"]["architecture"] == "DFlash2BeamDraftModel"
+        sp = g["speculator"]
+        assert sp["aux_hidden_state_layers"] == [5, 17, 29, 41, 47]
+        assert "aux_hidden_state_bytes_per_token" not in sp
+        assert (sp["method"], sp["drafting"], sp["shares_target_head"]) == ("dflash", "parallel_block", True)
+        assert sp["stack"] == {"pattern": ["dflash_layer"], "repeat": 5}
+        assert sp["embedding"] == [{"op": "Elementwise", "role": "input_norm",
+                                    "bytes_per_token": 2 * 5120 * 2}]
+        assert [n["role"] for n in sp["head"]] == ["dflash_lm_head", "selector_hidden_projection",
+                                                   "selector_codebooks"]
+        kinds = _ergo_kinds(g)
+        layer, context = kinds["dflash_layer"], kinds["dflash_context"]
+        roles = [n.get("role") for n in layer["nodes"]]
+        assert not {"input_norm", "post_attn_norm"} & set(roles)
+        for role in ("attention_conv_finish", "mlp_conv_finish"):
+            assert _ergo_role(layer, role)["bytes_per_token"] == 4 * 5120 * 2
+        assert roles.index("mlp_act") == roles.index("mlp_gate_up") + 1
+        assert _ergo_role(layer, "mlp_act")["bytes_per_token"] == 3 * 17408 * 2
+        a = [n for n in layer["nodes"] if n["op"] == "Attention"][0]
+        assert (a["kind"], a["window"], a["n_q"], a["n_kv"], a["d_h"]) == ("swa", 4096 + 16, 40, 8, 128)
+        inserts = [n for n in context["nodes"] if "kv_insert" in n.get("role", "")]
+        assert inserts == [{"op": "Elementwise", "role": "dflash_context_kv_insert",
+                            "bytes_per_token": 5 * 2 * 2 * 8 * 128 * 2}]
+        assert g["head"] == [{"op": "GEMM", "role": "lm_head", "n": 151936, "k": 5120}]
+        # Its own weights equal the checkpoint's 1,927,484,672 BF16 parameters once its norms and
+        # convolution base kernels are added: the context K/V copy is derived, and the embedding and
+        # lm_head are the target's.
+        own = 5 * sum(n["n"] * n["k"] for n in layer["nodes"] if n["op"] == "GEMM")
+        own += _ergo_role(context, "dflash_fc")["n"] * _ergo_role(context, "dflash_fc")["k"]
+        sel = {n["role"]: n for n in sp["head"]}
+        own += sel["selector_hidden_projection"]["n"] * sel["selector_hidden_projection"]["k"]
+        own += sel["selector_codebooks"]["rows"] * sel["selector_codebooks"]["row_bytes"] // 2
+        vectors = 5 * (2 * 5120 + 2 * 128 + 2 * 2 * 2 * 5120) + 2 * 5120
+        assert own + vectors == 1_927_484_672
+
+
+def test_beam_dflash2_and_its_targets_name_each_other():
+    d = yaml.safe_load((MODELS / BEAM_DFLASH2 / "model.yaml").read_text())
+    assert d["targets"] == list(BEAM_TARGETS)
+    raw = config_of(MODELS / BEAM_DFLASH2)
+    for t in BEAM_TARGETS:
+        card = yaml.safe_load((MODELS / t / "model.yaml").read_text())
+        assert card["drafters"] == [BEAM_DFLASH2]
+        assert card["licence"]["id"] == d["licence"]["id"] == "Apache-2.0"
+        assert card["source"]["revision"] in card["licence"]["evidence"]
+        g = graph_of(MODELS / t)
+        assert g["global"]["hidden_size"] == raw["hidden_size"]
+        assert len(layer_sequence(g["stack"])) == raw["num_target_layers"]
+    assert d["source"]["revision"] in d["licence"]["evidence"]
+
+
+@pytest.mark.parametrize("edit, match", [
+    ({"is_causal": True}, "is_causal"),
+    ({"dflash_config": {**config_of(MODELS / BEAM_DFLASH2)["dflash_config"], "causal": True}},
+     "does not read"),
+    ({"layer_types": ["full_attention"] * 5}, "layer_types"),
+    ({"sample_from_anchor": True}, "sample_from_anchor is True.*anchor-first"),
+    ({"sample_from_anchor": "false"}, "sample_from_anchor is 'false'"),
+])
+def test_beam_dflash2_refuses_a_config_it_would_misprice(tmp_path, edit, match):
+    raw = {**config_of(MODELS / BEAM_DFLASH2), **edit}
+    with pytest.raises(Exception, match=match):
+        _derive_raw(raw, tmp_path, BEAM_DFLASH2)
+
+
+@pytest.mark.parametrize("name, raw", [
+    ("muse-spark-open-dflash2", DFLASH2_CFG),
+    (BEAM_DFLASH2, config_of(MODELS / BEAM_DFLASH2)),
+])
+def test_dflash2_a_false_sample_from_anchor_is_the_fill_in_block_priced(tmp_path, name, raw):
+    """vLLM reads an absent and a false top-level sample_from_anchor alike, the fill-in layout of
+    K + 1 query rows (dflash/config.py:72-107@3b3ffc97), so both derive the same graph."""
+    assert "sample_from_anchor" not in raw
+    def graph(cfg):
+        # derived_from carries the config's own sha256, which the added key changes.
+        return {k: v for k, v in _derive_raw(cfg, tmp_path, name).items() if k != "derived_from"}
+    assert graph({**raw, "sample_from_anchor": False}) == graph(raw)

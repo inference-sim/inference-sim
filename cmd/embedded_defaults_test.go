@@ -16,53 +16,69 @@ var (
 	builtBlisOnce sync.Once
 	builtBlisPath string
 	builtBlisErr  error
+
+	builtOtherMainOnce sync.Once
+	builtOtherMainPath string
+	builtOtherMainErr  error
 )
 
 // builtBlis is the real blis binary built once per test process from this checkout's main.go.
-// The re-exec'd test binary cannot stand in for it here: only main installs the compiled-in
-// defaults.yaml (cmd.SetBundledDefaults). Built into the user cache directory and moved into
-// place atomically, as the harness tests build theirs, so concurrent test processes never see
-// a half-written binary.
+// The re-exec'd test binary cannot stand in for it here: only blismain.Main installs the
+// compiled-in defaults.yaml (cmd.SetBundledDefaults).
 func builtBlis(t *testing.T) string {
 	t.Helper()
-	builtBlisOnce.Do(func() {
-		cache, err := os.UserCacheDir()
-		if err != nil {
-			builtBlisErr = err
-			return
-		}
-		root, err := filepath.Abs("..")
-		if err != nil {
-			builtBlisErr = err
-			return
-		}
-		// Keyed by checkout: two checkouts testing at once (a worktree per commit, a parallel
-		// suite) must not replace each other's binary with one built from other sources.
-		sum := sha256.Sum256([]byte(root))
-		dir := filepath.Join(cache, "inference-sim", "cmd-test", hex.EncodeToString(sum[:6]))
-		if builtBlisErr = os.MkdirAll(dir, 0o755); builtBlisErr != nil {
-			return
-		}
-		tmp, err := os.CreateTemp(dir, "blis-*")
-		if err != nil {
-			builtBlisErr = err
-			return
-		}
-		_ = tmp.Close()
-		build := exec.Command("go", "build", "-o", tmp.Name(), ".")
-		build.Dir = root
-		if out, err := build.CombinedOutput(); err != nil {
-			_ = os.Remove(tmp.Name())
-			builtBlisErr = &buildFailure{err: err, out: string(out)}
-			return
-		}
-		builtBlisPath = filepath.Join(dir, "blis")
-		builtBlisErr = os.Rename(tmp.Name(), builtBlisPath)
-	})
+	builtBlisOnce.Do(func() { builtBlisPath, builtBlisErr = buildBinary(".", "blis") })
 	if builtBlisErr != nil {
 		t.Fatalf("building blis: %v", builtBlisErr)
 	}
 	return builtBlisPath
+}
+
+// builtOtherMain is a binary whose own main package calls blismain.Main, as a binary that adds a
+// plugin does (#2888, H3), built once per test process.
+func builtOtherMain(t *testing.T) string {
+	t.Helper()
+	builtOtherMainOnce.Do(func() {
+		builtOtherMainPath, builtOtherMainErr = buildBinary("./cmd/blismain/testdata/othermain", "othermain")
+	})
+	if builtOtherMainErr != nil {
+		t.Fatalf("building othermain: %v", builtOtherMainErr)
+	}
+	return builtOtherMainPath
+}
+
+// buildBinary builds the package pkg of this checkout as the binary name. It builds into the
+// user cache directory and moves the result into place atomically, as the harness tests build
+// theirs, so concurrent test processes never see a half-written binary.
+func buildBinary(pkg, name string) (string, error) {
+	cache, err := os.UserCacheDir()
+	if err != nil {
+		return "", err
+	}
+	root, err := filepath.Abs("..")
+	if err != nil {
+		return "", err
+	}
+	// Keyed by checkout: two checkouts testing at once (a worktree per commit, a parallel
+	// suite) must not replace each other's binary with one built from other sources.
+	sum := sha256.Sum256([]byte(root))
+	dir := filepath.Join(cache, "inference-sim", "cmd-test", hex.EncodeToString(sum[:6]))
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", err
+	}
+	tmp, err := os.CreateTemp(dir, name+"-*")
+	if err != nil {
+		return "", err
+	}
+	_ = tmp.Close()
+	build := exec.Command("go", "build", "-o", tmp.Name(), pkg)
+	build.Dir = root
+	if out, err := build.CombinedOutput(); err != nil {
+		_ = os.Remove(tmp.Name())
+		return "", &buildFailure{err: err, out: string(out)}
+	}
+	path := filepath.Join(dir, name)
+	return path, os.Rename(tmp.Name(), path)
 }
 
 type buildFailure struct {
@@ -75,9 +91,18 @@ func (e *buildFailure) Error() string { return e.err.Error() + "\n" + e.out }
 // The shipped binary carries its defaults: run from a directory with no defaults.yaml and no
 // --defaults-filepath, a run completes on the compiled-in copy (and says so at info); an
 // explicit --defaults-filepath naming a missing file is refused naming it, never masked by
-// the bundled copy.
+// the bundled copy. A binary whose own main calls blismain.Main, as one that adds a plugin
+// does (#2888, H3), carries the same defaults.
 func TestBlisBinary_UsesItsEmbeddedDefaults(t *testing.T) {
-	blis := builtBlis(t)
+	for _, bin := range []struct {
+		name  string
+		build func(*testing.T) string
+	}{{"stock blis", builtBlis}, {"another main", builtOtherMain}} {
+		t.Run(bin.name, func(t *testing.T) { usesItsEmbeddedDefaults(t, bin.build(t)) })
+	}
+}
+
+func usesItsEmbeddedDefaults(t *testing.T, blis string) {
 	scenarios, catalog, registry := kernelRepos(t)
 	// The binary is the shipped one, with no seam to read the block-size oracle's table as recorded
 	// (this package's TestMain does that for in-process runs), so the scenario states its block_size.

@@ -104,6 +104,9 @@ func replayCommand(cmd *cobra.Command, command string, evaluate func(*replaySess
 	defer applyFromResult(command, cmd)()
 	snapshotResultFlags(command, cmd)
 	defer applyScenarioHomes(cmd)()
+	// A plugin of a seam that does not state run/replay parity is refused here, as the
+	// autoscaler below is (INV-13).
+	checkScenarioPlugins(command, true)
 	validateRouterFlags()
 
 	// Validate required inputs (BC-6, BC-8). An agentic replay (#1937) reads its
@@ -538,7 +541,7 @@ func replayCommand(cmd *cobra.Command, command string, evaluate func(*replaySess
 	scaleInstanceCountsForExternalDP()
 	requireKernelCapacity(kernelPD)
 	sglangPD.requireCapacity()
-	requirePullPricing(kernelPD, pdTransferContention)
+	requirePullPricing(kernelPD, pdTransferContention, false)
 	scenarioTopology, topologyErr := scenarioEndpointTopology(kernelOpened, kernelPD, numInstances, prefillInstances, decodeInstances)
 	if topologyErr != nil {
 		logrus.Fatalf("scenario endpoint placement: %v", topologyErr)

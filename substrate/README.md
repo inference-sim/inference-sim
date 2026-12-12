@@ -15,7 +15,7 @@ Go doc comments, the CLI output and the JSON Schemas under `contracts/schema`.
 
 | Directory | What it holds |
 |---|---|
-| `contracts/` | the interfaces (`engine.Engine`, the kernel interface, the router contract), the document types of `contracts/spec`, their validators, the JSON Schemas, the invariant registry and the conformance suites |
+| `contracts/` | the interfaces (`engine.Engine`, the kernel interface, the router contract), the document types of `contracts/spec`, their validators, the JSON Schemas, the invariant registry, the conformance suites and the plugin registration, configuration and provenance rules every seam shares (`contracts/plugin`, `contracts/plugin/pluginconfig`, `contracts/plugin/pluginrecord` and the Result's plugin record, `contracts/spec/result/pluginrec`, experimental: outside the API-compatibility check until they graduate, inference-sim/inference-sim#2888) |
 | `catalog/` | declared facts: chips, networks, storage devices, workloads, the router table, and models, each with its vendor `config.json` and the graph derived from it |
 | `registry/` | coefficient sets, each coefficient with its method, sources and data units, and the scripts that fit them |
 | `kernel/` | the cost model, in Go |

@@ -2,6 +2,8 @@ package main
 
 import (
 	"fmt"
+	"go/parser"
+	"go/token"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -25,6 +27,36 @@ import (
 // no other toolchain there (LIF-2).
 const apidiffRef = "golang.org/x/exp/cmd/apidiff@v0.0.0-20260908205506-85c1c2202aba"
 
+// experimentalContracts are the packages under contracts/ that are not yet stable API, each
+// with the issue that made it experimental. A new seam contract starts experimental (#2888
+// H6): the check skips it on both sides, so it may change or go away between tags, and its
+// package documentation says so (TestExperimentalContractsSayTheyAre). Only a package that is
+// new since the last tag, or was already experimental there, may be listed: listing a package
+// that was stable at the last tag is a finding, so a stable contract is never demoted. It
+// graduates by an explicit maintainer decision, which removes its line here; the check then
+// compares it at once, against the last tag if the package existed there.
+//
+// experimentalMarker is what an experimental package's documentation says.
+const experimentalMarker = "EXPERIMENTAL"
+
+var experimentalContracts = map[string]string{
+	"github.com/inference-sim/inference-sim/substrate/contracts/plugin":                "inference-sim/inference-sim#2888",
+	"github.com/inference-sim/inference-sim/substrate/contracts/plugin/pluginconfig":   "inference-sim/inference-sim#2888",
+	"github.com/inference-sim/inference-sim/substrate/contracts/plugin/pluginrecord":   "inference-sim/inference-sim#2888",
+	"github.com/inference-sim/inference-sim/substrate/contracts/spec/result/pluginrec": "inference-sim/inference-sim#2888",
+}
+
+// stableContracts returns pkgs without the experimental packages exp.
+func stableContracts(pkgs []string, exp map[string]string) []string {
+	out := make([]string, 0, len(pkgs))
+	for _, p := range pkgs {
+		if _, ok := exp[p]; !ok {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
 var (
 	releaseTag = regexp.MustCompile(`^v(\d+)\.(\d+)\.(\d+)$`)
 	// A review set is named by its issue: owner/repo#n.
@@ -40,6 +72,9 @@ type apidiffTool interface {
 	Export(dir, pkg, file string) error
 	// Incompatible returns the incompatible changes from old to new export data.
 	Incompatible(old, new string) (string, error)
+	// Doc returns the package documentation of package pkg of the module in dir: the doc
+	// comments of its package clauses, test files excluded.
+	Doc(dir, pkg string) (string, error)
 }
 
 // LastReleaseTag returns the newest vX.Y.Z tag (no pre-release suffix) of tags, or "".
@@ -65,8 +100,10 @@ func LastReleaseTag(tags []string) string {
 
 // CheckContractsAPI compares the packages of the module in newDir with those of the module
 // in oldDir, which holds the last tag. It returns one finding per incompatible change and per
-// removed package.
-func CheckContractsAPI(tool apidiffTool, oldDir, newDir, scratch string) ([]string, error) {
+// removed package. A package in exp (experimentalContracts, for the real check) is not
+// compared, on either side; one that existed at the last tag without saying it was
+// experimental there is a finding (a demotion).
+func CheckContractsAPI(tool apidiffTool, oldDir, newDir, scratch string, exp map[string]string) ([]string, error) {
 	oldPkgs, err := tool.Packages(oldDir)
 	if err != nil {
 		return nil, err
@@ -75,6 +112,20 @@ func CheckContractsAPI(tool apidiffTool, oldDir, newDir, scratch string) ([]stri
 	if err != nil {
 		return nil, err
 	}
+	var bad []string
+	for _, p := range oldPkgs {
+		if _, ok := exp[p]; !ok {
+			continue
+		}
+		doc, err := tool.Doc(oldDir, p)
+		if err != nil {
+			return nil, err
+		}
+		if !strings.Contains(doc, experimentalMarker) {
+			bad = append(bad, fmt.Sprintf("%s: listed as experimental, but it was stable at the last tag (its documentation there does not say %s); a stable contract is never demoted (#2888 H6)", p, experimentalMarker))
+		}
+	}
+	oldPkgs, newPkgs = stableContracts(oldPkgs, exp), stableContracts(newPkgs, exp)
 	if len(oldPkgs) == 0 {
 		return nil, fmt.Errorf("the last tag has no package under substrate/contracts/; the check processes at least one (X22)")
 	}
@@ -82,7 +133,6 @@ func CheckContractsAPI(tool apidiffTool, oldDir, newDir, scratch string) ([]stri
 	for _, p := range newPkgs {
 		have[p] = true
 	}
-	var bad []string
 	for i, p := range oldPkgs {
 		if !have[p] {
 			bad = append(bad, fmt.Sprintf("%s: the package was removed", p))
@@ -171,4 +221,31 @@ func (g goTool) Export(dir, pkg, file string) error {
 
 func (g goTool) Incompatible(old, new string) (string, error) {
 	return g.run(".", "run", apidiffRef, "-incompatible", old, new)
+}
+
+func (g goTool) Doc(dir, pkg string) (string, error) {
+	out, err := g.run(dir, "list", "-f", "{{.Dir}}\n{{join .GoFiles \"\\n\"}}", pkg)
+	if err != nil {
+		return "", err
+	}
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	return packageDoc(lines[0], lines[1:])
+}
+
+// packageDoc returns the doc comments of the package clauses of files in dir.
+func packageDoc(dir string, files []string) (string, error) {
+	var doc strings.Builder
+	for _, f := range files {
+		if f == "" {
+			continue
+		}
+		pf, err := parser.ParseFile(token.NewFileSet(), filepath.Join(dir, f), nil, parser.PackageClauseOnly|parser.ParseComments)
+		if err != nil {
+			return "", err
+		}
+		if pf.Doc != nil {
+			doc.WriteString(pf.Doc.Text())
+		}
+	}
+	return doc.String(), nil
 }

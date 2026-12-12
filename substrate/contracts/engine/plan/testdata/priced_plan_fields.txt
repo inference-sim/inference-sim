@@ -44,6 +44,7 @@ CacheFormat.WindowHolds # kernel: TestEachWindowHoldTheEngineStatesMovesAHold
 CollectivePlan.MoEGroupWidth # kernel: TestTheMoEDispatchTheEngineStatesMovesThePrice
 CollectivePlan.MoEDispatches # kernel: TestTheMoEDispatchTheEngineStatesMovesThePrice
 CollectivePlan.MoERoutedAll2All # kernel: TestTheMoEDispatchTheEngineStatesMovesThePrice
+CollectivePlan.MoEDispatchInKernel # kernel: TestAnInKernelDispatchPaysNoCollectiveFloor
 CacheFormat.ElementBytes # kernel: TestEachResolvedPlanSettingMovesAPrice
 CacheFormat.LatentCellBytes # kernel: TestEachResolvedPlanSettingMovesAPrice
 CacheFormat.Record # kernel: TestEachResolvedPlanSettingMovesAPrice
@@ -65,6 +66,7 @@ CollectiveRun.Section # kernel: TestACollectiveThePlanSaysDoesNotRunIsNotPriced
 DecodeContextPlan.Combine # kernel: TestEachResolvedPlanSettingMovesAPrice
 DecodeContextPlan.Interleave # kernel: TestEachResolvedPlanSettingMovesAPrice
 DraftPolicy.OwnWorkspace # kernel: TestEachResolvedPlanSettingMovesAPrice
+DraftPolicy.BlockQueries # kernel: TestAFillInBlockRunsItsBonusQueryThroughTheLayersAndNotTheHead
 DraftPolicy.RetainedTokens # kernel: TestEachResolvedPlanSettingMovesAPrice
 DraftPolicy.TargetEmbedOnLastStage # kernel: TestTheLastStageHoldsTheTargetEmbedWhereThePlanSays
 DraftPolicy.Chain # kernel: TestEachResolvedPlanSettingMovesAPrice
@@ -107,6 +109,7 @@ DecodeShard.Role # kernel: TestADecodeShardThePlanStatesSplitsTheGEMMItNamesForT
 DecodeShard.FromTokens # kernel: TestADecodeShardThePlanStatesSplitsTheGEMMItNamesForTheStepsItCovers
 DecodeShard.ToTokens # kernel: TestADecodeShardThePlanStatesSplitsTheGEMMItNamesForTheStepsItCovers
 PoolPlan.TokenShardedRoles # kernel: TestATokenShardedRoleThePlanNamesRunsOnItsRanksTokensUnderModelSequenceParallelism
+PoolPlan.FusedGEMMRoles # kernel: TestAFusedGEMMThePlanNamesCostsTheLongerOfItsComputeAndItsWeightRead
 Transfer.Nodes # envtest: TestNodeAndGroupMovesChangeTheReferenceDemand
 Transfer.Groups # envtest: TestNodeAndGroupMovesChangeTheReferenceDemand
 NodeMove.From # envtest: TestNodeAndGroupMovesChangeTheReferenceDemand
@@ -133,6 +136,7 @@ SamplingPlan.LogitsElementBytes # kernel: TestTheLogitsWidthThePlanStatesPricesT
 SamplingPlan.RowSharded # kernel: TestRowShardedSamplingExchangesATPthOfTheLogits
 SamplingPlan.ProcessorLaunches # kernel: TestTheLogitsProcessorsThePlanStatesArePricedInASamplingStep
 SamplingPlan.ProcessorBytesPerElement # kernel: TestTheLogitsProcessorsThePlanStatesArePricedInASamplingStep
+SamplingPlan.AwaitsHost # kernel: TestASamplerThatAwaitsTheHostOverlapsTheHostWithTheForwardPassAlone
 CacheFormat.BlockStrideAlignment # kernel: TestTheBlockStrideAlignmentTheEngineStatesMovesThePrice
 PoolPlan.GatheredCacheWrites # kernel: TestGatheredPrefillPlanFieldsChangeTheirPrices
 PoolPlan.GatheredTokenRoles # kernel: TestGatheredPrefillPlanFieldsChangeTheirPrices

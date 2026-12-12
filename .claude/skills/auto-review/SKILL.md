@@ -53,8 +53,8 @@ A PR with more changed lines than one round can read is reviewed in **parts**, o
 - **No part left** (`part` is null): read nothing new. Answer `new_comments` and re-check open findings at the lines they cite.
 - **Findings keep the bar and the proof.** A part is narrower, not shallower: the same severities, evidence and numbering across rounds.
 - **A finding that crosses parts** goes in the part where the fix belongs. If it can't be judged without an unread part, report what this part shows, label the rest "inferred", and name the unread part under **Not checked**.
-- **Coverage comes first in `summary`** of a part that posts: "Reviewed part `sim/cluster` at `abc1234` (14 files, 3,200 lines); 549 of 563 files not reviewed yet." Then the verdict. A part before the last posts only for a critical or high finding; the others stay silent, and the status comment records their coverage. The last part reports the whole PR's coverage once.
-- **Not checked** lists `unread.areas` with their file counts, never file by file.
+- **Coverage comes first in `summary`** of a part that posts: "Reviewed part `sim/cluster` at `abc1234` (14 files, 3,200 lines); 549 of 563 files not reviewed yet." A part before the last posts only for a critical or high finding; the others stay silent, and the status comment records their coverage. The last part reports the whole PR's coverage once.
+- **Not checked** lists `unread.areas` with their file counts, never file by file: in the **closing** review of a review in parts, or in any review that is not part of one. A part that posts for a blocking finding says nothing about the areas it has not read; the approval line `post.py` appends ("N changed files are not reviewed yet") covers that.
 
 ## Proving a finding
 
@@ -81,9 +81,9 @@ Most missed problems sit in files the review did read. Every review, at every de
 
 - **Follow each input to its use.** For every flag, field, setting, seed or parameter the diff adds or changes, Grep its name and read each place it is read. Accepted but never read, read on one path only, or overwritten before use, is a finding. Follow values across functions too: what one returns, or filters out, is what its caller expects.
 - **Check that nothing was dropped.** For each deleted or renamed test, check, case or file, find what replaces it. For a set the PR must cover (the files a workflow compares, the IDs a rule requires, every engine or mode), check each member, not only the ones it cites.
-- **Check every concrete claim in the PR body.** Each test name, path and flag exists at the head as stated; a hash given as the head matches `pr.head`; each status line ("CI green", "gates done") matches `ci` and the head. You can't see the PR's other commits, so any other hash goes under **Not checked**, never into a finding.
+- **Check every concrete claim in the PR body.** Each test name, path and flag exists at the head as stated; a hash given as the head matches `pr.head`; each status line ("CI green", "gates done") matches `ci` and the head; while `ci.status` is `pending` or `none`, such a line goes under **Not checked**. You can't see the PR's other commits, so any other hash goes under **Not checked**, never into a finding.
 - **Look past the changed lines.** In a document, compare each new rule with every other statement about the same thing in that document. In code, Grep the repository for comments, docs, guard tests and other readers of the same value. A contradiction is a finding.
-- **Explain each failing or cancelled check.** For each name in `ci.failing` and `ci.cancelled`, find what the check tests (its code is in `pr-head/`) and which change trips it. It is a finding unless you show the failure is not this PR's (a stale base, a flaky job). Commit messages are checked this way: you can't read them, but the check that reads them can fail.
+- **CI is evidence only where it has reported.** A round starts without waiting for CI, so `ci` may still be running. A check that has not reported proves nothing either way. One that has failed is evidence like any other: if it shows a defect in the PR, that is a finding.
 - **Say what you could not check.** A step that depends on another repository, or on a PR that is not in the inputs, is not proven either way. Name it under **Not checked** in `summary` (one line each), so a person checks it.
 
 ## Other reviewers
@@ -126,9 +126,8 @@ Read `others.json` before writing any finding, including points raised before th
    - With `range-diff.txt` (a rebase whose own changes differ): review the PR again, keeping the existing finding numbers.
    - For each open finding, re-check its evidence. Mark it `fixed` with the evidence, or keep it `open`.
    - **A fix is new code.** Review it with the same bar and "Reading closely". Try the cases next to the one reported: zero, empty, negative, the value a default stands for. A fix that closes the reported case and leaves its neighbour open keeps the finding open. Read rewritten text fresh: a rewritten test can be vacuous, and a rewritten paragraph can contradict another.
+   - **`state.deferred`**: the last round read `deferred.reviewed`, found these new findings, and posted nothing because the PR moved while it ran. None has been posted. Check each against the head as you would a finding of your own: one that still holds is a new finding in your result (its `line` at the head, its `ref` and `waits_on` kept), one that does not is left out. Read `deferred.summary` the same way: keep only what is still true at the head.
    - `waits_met` in `context.json` lists the findings whose `waits_on` is now on the base. Re-check each against `base-files.txt`; the PR head may not have moved.
-   - **`ci.absent`**: no CI run exists for this head, so none is coming (usually Actions failed to start one). Review it as usual, and say "no CI run was created for this commit" under **Not checked**.
-   - **`ci.arrived`**: CI has now reported on a head you reviewed without it, and the head has not moved. Explain each failing or cancelled check (see "Reading closely"), and re-check open findings against the results. Nothing else is new.
    - **`edited`** names what changed with no new commit. `base`: `full.diff` is now against the new base, so review the PR again, keeping the finding numbers. `text`: re-check every claim in `pr-body.md` and the closed issues against the code, as in a first review.
    - If `qa.json` is present, treat its answers as in a first review: they cover the whole PR, not only the new commits.
    - **The depth changed** (a new entry in `requests` asks for a different depth): review the whole PR again at the new depth. Keep the existing findings and their numbers; a narrower depth leaves earlier medium and low findings as they are.
@@ -194,12 +193,17 @@ Could you return on any 4xx?
 
 **The summary** (`summary`), in this order:
 
-1. For a PR reviewed in parts, the part and what is left (see "Large pull requests"). Then the commit and the verdict on your own findings: "Reviewed at `abc1234`: 2 issues to fix." or "Checked `def5678`: #1 is fixed, #2 is still open." Count only findings the review shows, never a confirmed point of another reviewer.
-2. **What I checked**, in one to three bullets: the traces and CI results the verdict rests on.
+1. For a PR reviewed in parts, the part and what is left (see "Large pull requests"). `post.py` opens the review with a **Result** line written from the findings; don't write a verdict of your own.
+2. **Claims checked**: anchored to what the PR *claims*, not to what you happened to read. Each line quotes or names a claim from the PR body, the closed issue, a commit message or a comment, and ends in a verdict with a pointer:
+   - "no figure moves": `cmd/estimate_contract_test.go:309` walks 1…128 clients; the bounds list is empty.
+   - "only paths that exist are named": docrefs reproduced over the head; clean.
+   - "CI is green": 28 checks were still queued on `ef28b665`; not confirmed (see **Not checked**).
+
+   A claim you did not check does not belong here; it goes under **Not checked**. Omit the section when the change makes no claims.
 3. A numbered line for each new or still-open blocking finding (critical, high): title, `file:line`, and "(inline)" when it is anchored. Then, under **Non-blocking**, the same for medium and low findings, if any.
 4. **Not checked**, only if there is something: each step or claim that depends on what you could not read.
 5. Short answers to comments that aren't tied to a line (or put those in `replies`).
 
-**Say that a head is clean, once.** A round that finds nothing blocking still writes a `summary`: one line naming the head. The approval line `post.py` appends already says where the approval stands and why, so do not restate the decision yourself: say what you found, and let that line speak. Never repeat this for a head that already carries it, and never on a part before the last: such a part speaks only for a critical or high finding.
+**Say that a head is clean, once.** A round that finds nothing blocking still writes a `summary`: one line naming the head. `post.py` already says where the approval stands: an approving review is the approval, and any other review ends with an approval line that says why not. So do not restate the decision yourself: say what you found. Never repeat this for a head that already carries it, and never on a part before the last: such a part speaks only for a critical or high finding.
 
-Don't write the approval decision or its reasons. `post.py` decides it from the findings, CI and the merge state (`LOOP.md`), and ends every posted review with an approval line that gives it and every reason it is not given.
+Don't write the approval decision or its reasons. `post.py` decides it from the findings, the merge state, the reviewed head and the parts read (`LOOP.md`), and ends every posted review that does not approve with an approval line that gives every reason it is not given.

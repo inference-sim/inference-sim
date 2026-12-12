@@ -67,6 +67,41 @@ func TestErgoMegaMoEUnderBuildPR71223(t *testing.T) {
 	}
 }
 
+// EPLB's omitted count must resolve before Ergo's physical-expert divisibility check:
+// 256 experts over 12 ranks need 8 redundant experts. Explicit zero stays zero.
+func TestErgoMegaMoEResolvesEPLBRedundantExperts(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		count   *int
+		want    int
+		refused bool
+	}{
+		{"unstated", nil, 8, false},
+		{"stated eight", new(8), 8, false},
+		{"stated zero", new(0), 0, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s := megaBuild(vllmsettings.Settings{EPLB: &vllmsettings.EPLB{
+				Enabled: true, NumRedundantExperts: c.count,
+			}})
+			l, err := tryLower(t, where{"ergo", "gb200-nvl72",
+				"tp: 4, pp: 1, dp: 3, enable_expert_parallel: true"}, s)
+			if c.refused {
+				if err == nil || !strings.Contains(err.Error(), "256 experts do not divide evenly over 12 EP ranks") {
+					t.Fatalf("err = %v, want explicit zero refused", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := l.Plan.MoE.RedundantExperts; got != c.want {
+				t.Fatalf("redundant experts = %d, want %d", got, c.want)
+			}
+		})
+	}
+}
+
 // use_sequence_parallel (vllm/models/ergo/nvidia/model.py:50-58@42df5c5d): MegaMoE with expert
 // parallelism and TP > 1 token-shards the residual stream. Attention and the dense MLP all-gather
 // their input and reduce-scatter their output (attention.py:58,111-112,137; moe.py:89,97-101@42df5c5d)
@@ -235,5 +270,57 @@ func TestErgoMegaMoEIsTheOraclesUnderBuildPR71223(t *testing.T) {
 				t.Errorf("sequence-parallel residual %t, vLLM's use_sequence_parallel %v", l.Plan.Collectives.SequenceParallelModel, c.SequenceParallel)
 			}
 		})
+	}
+}
+
+// ErgoMegaMoE moves its dispatch and combine inside its one DeepGEMM launch, over a symmetric buffer
+// every EP rank maps, with no collective call (fused_moe/deep_gemm_mega_moe.py:1255-1284@42df5c5d), so
+// the plan states the dispatch in-kernel for build pr-71223 with deep_gemm_mega_moe, on the dense
+// dispatch auto resolves (allgather_reducescatter). The pin's Ergo MoE runs that dispatch as NCCL
+// collectives, and its plan does not state it.
+func TestErgoMegaMoEDispatchIsInKernelUnderBuildPR71223(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		at   where
+		s    vllmsettings.Settings
+		want bool
+	}{
+		{"megamoe dep2", where{"ergo", "gb200-nvl72", megaDEP2}, megaBuild(vllmsettings.Settings{}), true},
+		{"megamoe tp4", where{"ergo", "gb200-nvl72", megaTP4}, megaBuild(vllmsettings.Settings{}), true},
+		{"pin dep2", where{"ergo", "gb200-nvl72", megaDEP2}, vllmsettings.Settings{}, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			l, err := tryLower(t, c.at, c.s)
+			if err != nil {
+				t.Fatal(err)
+			}
+			col := l.Plan.Collectives
+			if !col.MoEDispatches || col.MoERoutedAll2All {
+				t.Fatalf("dispatches %v, routed %v: want the dense dispatch", col.MoEDispatches, col.MoERoutedAll2All)
+			}
+			if col.MoEDispatchInKernel != c.want {
+				t.Errorf("MoEDispatchInKernel = %v, want %v", col.MoEDispatchInKernel, c.want)
+			}
+		})
+	}
+}
+
+// ErgoMegaMoE runs Ergo's BF16 shared expert inside its one launch (_fusable_shared_experts and
+// forward, vllm/models/ergo/nvidia/mega_moe.py:107-127,164-167,264-276@42df5c5d), with or without the
+// sequence-parallel residual, so the plan names the shared expert's GEMMs fused. The router is a
+// launch of its own, and the pin's ErgoMoE fuses nothing.
+func TestErgoMegaMoEFusesTheSharedExpertUnderBuildPR71223(t *testing.T) {
+	want := []string{"shared_down", "shared_up"}
+	for _, at := range []where{
+		{"ergo", "gb200-nvl72", megaDEP2},
+		{"ergo", "b300", "tp: 8, pp: 1, dp: 1, enable_expert_parallel: true"},
+		{"ergo", "gb200-nvl72", "tp: 1, pp: 1, dp: 8, enable_expert_parallel: true"},
+	} {
+		if got := lowered(t, at, megaBuild(vllmsettings.Settings{})).Plan.FusedGEMMRoles; !reflect.DeepEqual(got, want) {
+			t.Errorf("%s on %s: FusedGEMMRoles = %v, want %v", at.model, at.parallel, got, want)
+		}
+	}
+	if got := lowered(t, where{"ergo", "gb200-nvl72", megaDEP2}, vllmsettings.Settings{}).Plan.FusedGEMMRoles; len(got) != 0 {
+		t.Errorf("the pin's ErgoMoE: FusedGEMMRoles = %v, want none", got)
 	}
 }

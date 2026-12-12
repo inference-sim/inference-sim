@@ -12,8 +12,10 @@ package vllmsettings
 
 import (
 	"slices"
+	"strings"
 
 	"github.com/inference-sim/inference-sim/engines/vllm/core/engineconfig"
+	"github.com/inference-sim/inference-sim/engines/vllm/core/sched"
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine/plan"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/deployment"
 )
@@ -108,6 +110,29 @@ type Settings struct {
 	NCCLNVLSEnable, NCCLMNNVLEnable string
 	// GEMMRS is env VLLM_ENABLE_GEMM_RS as stated ("" when unstated).
 	GEMMRS string
+	// ReasoningParser and ToolCallParser are the API server's reasoning_parser and tool_call_parser,
+	// and AutoToolChoice its enable_auto_tool_choice: vLLM builds the tool parser only with it
+	// (ParserManager.get_tool_parser, vllm/parser/parser_manager.py:34-35@3b3ffc97).
+	ReasoningParser, ToolCallParser string
+	AutoToolChoice                  bool
+	// BeamAlwaysConstrainOutput is env VLLM_BEAM_ALWAYS_CONSTRAIN_OUTPUT as stated, nil when unstated;
+	// BeamConstrainsOutput reads it as vLLM does.
+	BeamAlwaysConstrainOutput *string
+}
+
+// BeamAlwaysConstrainOutputEnv is the environment variable the Beam parser reads to decide whether a
+// chat request with no tool or structured-output constraint is still grammar-constrained
+// (vllm/parser/beam.py:192-201@3b3ffc97).
+const BeamAlwaysConstrainOutputEnv = "VLLM_BEAM_ALWAYS_CONSTRAIN_OUTPUT"
+
+// BeamConstrainsOutput is VLLM_BEAM_ALWAYS_CONSTRAIN_OUTPUT as vLLM reads it: true when unset, and a
+// stated value is true only when it is "true" or "1" in any case (vllm/envs.py:276,2036-2038@3b3ffc97).
+func (s Settings) BeamConstrainsOutput() bool {
+	if s.BeamAlwaysConstrainOutput == nil {
+		return true
+	}
+	v := strings.ToLower(*s.BeamAlwaysConstrainOutput)
+	return v == "true" || v == "1"
 }
 
 // FrontendRust is the Rust API-server frontend.
@@ -122,10 +147,11 @@ func (s Settings) Speculating() bool { return s.Speculative != nil && s.Speculat
 // DBO is dual-batch overlap.
 type DBO struct{ Enabled bool }
 
-// EPLB is expert-parallel load balancing.
+// EPLB is expert-parallel load balancing. NumRedundantExperts is nil where the block states
+// none, which the engine resolves from the layout (engineconfig.RedundantExperts).
 type EPLB struct {
 	Enabled             bool
-	NumRedundantExperts int
+	NumRedundantExperts *int
 }
 
 // Speculative is the drafter: its method and how many tokens it drafts a step.
@@ -188,6 +214,10 @@ func (s Settings) Clone() Settings {
 		v := *s.DraftKVPoolCacheFraction
 		s.DraftKVPoolCacheFraction = &v
 	}
+	if s.BeamAlwaysConstrainOutput != nil {
+		v := *s.BeamAlwaysConstrainOutput
+		s.BeamAlwaysConstrainOutput = &v
+	}
 	s.CUDAGraphCaptureSizes = slices.Clone(s.CUDAGraphCaptureSizes)
 	s.KVCacheDTypeSkipLayers = slices.Clone(s.KVCacheDTypeSkipLayers)
 	if s.DBO != nil {
@@ -196,6 +226,10 @@ func (s Settings) Clone() Settings {
 	}
 	if s.EPLB != nil {
 		v := *s.EPLB
+		if v.NumRedundantExperts != nil {
+			n := *v.NumRedundantExperts
+			v.NumRedundantExperts = &n
+		}
 		s.EPLB = &v
 	}
 	if s.Speculative != nil {
@@ -260,6 +294,12 @@ func Of(e engineconfig.Engine) Settings {
 		NCCLNVLSEnable:           e.Env["NCCL_NVLS_ENABLE"],
 		NCCLMNNVLEnable:          e.Env["NCCL_MNNVL_ENABLE"],
 		GEMMRS:                   e.Env["VLLM_ENABLE_GEMM_RS"],
+		ReasoningParser:          e.ReasoningParser,
+		ToolCallParser:           e.ToolCallParser,
+		AutoToolChoice:           e.EnableAutoToolChoice != nil && *e.EnableAutoToolChoice,
+	}
+	if v, ok := e.Env[BeamAlwaysConstrainOutputEnv]; ok {
+		s.BeamAlwaysConstrainOutput = &v
 	}
 	// attention_config.backend is the same choice as attention_backend (vllm/engine/arg_utils.py:2805-2814@3b3ffc97).
 	if s.AttentionBackend == "" {
@@ -334,6 +374,20 @@ func DraftPasses(e engineconfig.Engine) (plan.FirstPassRows, plan.PassRequests) 
 		return "", plan.PassRequestsAll
 	}
 	return "", ""
+}
+
+// BlockQueries is a parallel-block drafter's query rows a request (plan.DraftPolicy.BlockQueries):
+// DFlashSpeculator's num_query_per_req, the speculator config's num_query_tokens
+// (vllm/v1/worker/gpu/spec_decode/dflash/speculator.py:93-96@3b3ffc97, dflash/config.py:104-107@3b3ffc97),
+// which is also num_lookahead_tokens (sched.ResolveSpec): K + 1 for DFlash's fill-in layout, its
+// default (sample_from_anchor false, dflash/config.py:72-102@3b3ffc97), and K for DSpark's
+// anchor-first one (dspark/config.py:200-205@3b3ffc97), for a method drafting k tokens. 0 for
+// every other method and for none.
+func BlockQueries(method string, k int) int {
+	if s := sched.ResolveSpec(sched.SpecOptions{Method: method, NumTokens: k}); s.DraftQueryPass {
+		return s.Lookahead
+	}
+	return 0
 }
 
 // OnlineMoE is the format quantization "online" quantizes the routed experts to when the engine
