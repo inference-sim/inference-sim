@@ -118,7 +118,7 @@ func TestCIChangesSampleChangeLists(t *testing.T) {
 		{"a spec document", []string{"specs/001-infra-nodes-gpus-instances/spec.md"}, groupsOf("structure")},
 		{"the Dockerfile", []string{"Dockerfile"}, groupsOf("scripts structure")},
 		{"the size guard script", []string{"scripts/claude-md-size.sh"}, groupsOf("claudemd scripts structure")},
-		{"a script no job but the scripts package reads", []string{"scripts/archon-build.sh"}, groupsOf("scripts structure")},
+		{"a script no job but the scripts package reads", []string{"scripts/deliver-gate.sh"}, groupsOf("scripts structure")},
 		{"the filter has its own unit tests: scripts+actionlint only", []string{"scripts/ci-changes.sh"}, groupsOf("scripts actionlint structure")},
 		{"ci.yml defines the jobs' commands: base Go groups, no oracles/substrate", []string{".github/workflows/ci.yml"}, withoutGroups(everything, "vllm", "sglang", "substrate")},
 		{"go.sum", []string{"go.sum"}, everything},

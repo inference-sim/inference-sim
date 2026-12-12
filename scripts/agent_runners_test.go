@@ -558,7 +558,7 @@ func TestScaleSetLabelsAndTokens(t *testing.T) {
 func TestAgentJobsRunOnTheAgentRunners(t *testing.T) {
 	t.Parallel()
 	agent := map[string]int{
-		"claude.yml": 2, "archon.yml": 1, "deliver-implement.yml": 1, "deliver-verify.yml": 1, "deliver-correct.yml": 1,
+		"claude.yml": 2, "deliver-implement.yml": 1, "deliver-verify.yml": 1, "deliver-correct.yml": 1,
 	}
 	files, err := filepath.Glob(filepath.Join("..", ".github", "workflows", "*.yml"))
 	if err != nil {

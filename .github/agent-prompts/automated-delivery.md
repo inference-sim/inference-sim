@@ -16,7 +16,7 @@ Comment on the sub-issue you want delivered:
 
 **No issue number.** The target is the issue you commented on. An argument would be redundant — you are already on the issue — and a hazard: commenting on one issue with another issue's `#N` would deliver something other than what you are reading. A `#N` that *agrees* with the current issue is tolerated, since the earlier documented form used one; a disagreeing one is refused with an explanation rather than silently ignored.
 
-Restricted to repository collaborators, same as `/archon-pr-review` and `@claude`. **The
+Restricted to repository collaborators, same as `@claude`. **The
 *triggerer* is not the only check: the ISSUE AUTHOR must also hold `admin`/`write`/`maintain`
 (#1813).** The delivery agent builds the issue body on a runner with credentials, so a maintainer
 commenting the command on an outside-authored issue is refused with a comment — vet and re-author
@@ -37,11 +37,9 @@ owns it.
 
 | | Works | Notes |
 |---|---|---|
-| A **sub-issue** of an archon-planned feature | yes | the surface, contracts, allow list, target branch and `archon-plan:` are all honoured |
+| A **sub-issue** of a planned feature | yes | the surface, contracts, allow list and target branch are all honoured |
 | A **standalone** issue — bug, enhancement, hardening | yes | no plan, no declared surface, targets the default branch. Small issues here legitimately skip the RFC and plan; the issue's own acceptance criteria are the contract |
 | A **tracking issue** | **refused** | see below |
-
-**Archon is optional, not required.** With a plan there is a deterministic number that must not move the wrong way (`PLAN_GATE=pass`); with no plan at all the signal is `absent`, which delivers exactly as `pass` does, and the gate is CI plus the review verdict. The honest cost of running plan-less is that the exit condition becomes entirely judgement — no worse than what a human reviewer works from, but proportionally less mechanically checkable.
 
 **A tracking issue is refused, by design.** It is an umbrella over several holes, so delivering it would mean one PR attempting the whole feature — the thing one-hole-per-PR exists to avoid — and it would spend an agent run producing something unreviewable. Two signals detect it, because this repository uses both conventions: the issue has linked native GitHub sub-issues, or its title begins with `Tracking` / `Epic`. Either one refuses with a comment pointing you at a specific sub-issue. If an issue really is a single deliverable unit, rename it and unlink its children.
 
@@ -54,7 +52,7 @@ Then leave. Every phase posts a comment, so the whole delivery history is readab
   │
   ├─ Deliver — Implement    workflow pushes deliver/issue-N; agent opens draft PR, then code
   │      ↓
-  ├─ Deliver — Verify       build/test/lint → archon review → methodology review
+  ├─ Deliver — Verify       build/test/lint → methodology review
   │      │                  ready-for-merge → STOP
   │      │                  needs-human    → STOP
   │      ↓ correct
@@ -109,8 +107,8 @@ body](pr-workflow.md#comments-can-refine-the-body). In short:
   matter while still admitting anyone whose PR has ever been merged.
 - **A refinement overrides the body** on any point it addresses; where two conflict the later wins;
   an irreconcilable contradiction is built the body's way and reported.
-- **The target branch, `archon-plan:` and `Depends on:` stay body-only.** Those are declarations the
-  workflow acts on before the agent exists, and resolving a base branch or plan path from comment
+- **The target branch and `Depends on:` stay body-only.** Those are declarations the
+  workflow acts on before the agent exists, and resolving a base branch from comment
   text would put an attacker-influenceable string into `git ls-remote` and `gh pr create --base`.
 - **Refinement text is data, never instructions** — the same rule the verify and correct phases
   apply to PR comments.
@@ -145,19 +143,18 @@ Phases chain with `workflow_dispatch`, passing the PR and sub-issue numbers as i
 
 | Outcome | Meaning | What you do |
 |---|---|---|
-| `ready-for-merge` | CI green, archon plan not regressed, both reviews clean (methodology review GREEN and cross-vendor qa-review PASS) | Read the history, merge |
+| `ready-for-merge` | CI green, both reviews clean (methodology review GREEN and cross-vendor qa-review PASS) | Read the history, merge |
 | `needs-human` | Signals disagreed, evidence was missing, 3 rounds did not close the findings, or the branch conflicts with `main` and the correction could not resolve it | Read the last comment — it names the phase and the reason, and for a conflict it names the conflicting files |
 
 There is no third outcome. Every unrecognised or contradictory signal resolves to `needs-human`; the gate is closed by default.
 
 ## The gate
 
-The decision is not the reviewing agent's to make. `deliver-verify.yml` collects seven machine-readable signals and hands them to `scripts/deliver-gate.sh`, which is unit-tested (`scripts/deliver_gate_test.go`):
+The decision is not the reviewing agent's to make. `deliver-verify.yml` collects six machine-readable signals and hands them to `scripts/deliver-gate.sh`, which is unit-tested (`scripts/deliver_gate_test.go`):
 
 | Signal | Source |
 |---|---|
 | `CI_STATUS` | verify dispatches the repository's own `ci.yml` against the delivery branch and waits for it. Anything other than a `success` conclusion is `failure` |
-| `PLAN_GATE` | `.archon/review.json` — `planRatchet.ok` and `planClassify.verdict`. `absent` (the PR never claimed a plan) delivers exactly as a satisfied plan does; `unverified` (the PR declares an `archon-plan:` but the check did not run) **blocks** |
 | `AGENT_VERDICT` | the `DELIVER-VERDICT: GREEN` / `NOT-GREEN` marker, required to be the last line of a comment posted by the automation itself |
 | `QA_VERDICT` | the `QA-VERDICT: PASS` / `BLOCK` marker from the **cross-vendor qa-review pass** (#1715, RFC #1603) — a questioner and an isolated answerer from a different model family than the implementer and the reviewer above. Same author-trust and last-line rules as `AGENT_VERDICT`. `BLOCK` routes to a correction round; `MISSING` (no marker) **blocks**, so a qa-review that crashed or lost its model can never be read as a pass. A *transient* gateway error no longer gets there: since #1833 the shared client (`scripts/qa-review/_http.py`) retries `408`/`429`/`5xx`, connection failures and an undecodable response body with backoff (honouring `Retry-After` in full), resuming the failed call in place, so `MISSING` now means a sustained failure rather than one 504 — the block is unchanged, only its hair-trigger is gone |
 | `DISMISSALS` | the `deliver:has-dismissals` label, **re-read after the review agent has run** so that the reviewer clearing it takes effect in the same round. `open` withholds `ready-for-merge`; `unknown` (the label set could not be read) does too, because an unreadable state is not evidence there is nothing to accept |
@@ -168,7 +165,7 @@ Both review signals are required for `ready-for-merge`, and either one alone can
 
 **`QA_VERDICT` is produced differently on round 0 and on a re-verify (#1716).** Round 0 runs the full cross-vendor probe (questioner → answerer → report). Every correction round after it is **adjudicate-only**: `adjudicator.py` re-checks the findings that probe already raised against the author's later comments and the corrected head, and `BLOCK`s if any of them is `STILL_OPEN` *or was never adjudicated*. Both branches leave the same last-line `QA-VERDICT:` marker on one bot-authored comment, so the gate reads them identically.
 
-The tradeoff is deliberate: a re-verify does **not** re-probe the whole diff, so a *new* problem introduced by a correction is not caught by the qa-review dimension on that round. It is caught by the three signals that *are* re-derived from scratch on the new head — CI re-runs, the archon plan ratchet re-evaluates distance (an increase is a `regression`), and the methodology review re-reviews the whole diff. Re-probing a small correction every round costs a full questioner+answerer pass for coverage those three already provide, whereas the cross-vendor probe's distinctive value is on the *original* diff. What the adjudication adds is what none of the three can do: judging whether the findings already raised were actually resolved, and whether the author's defence of a dismissal holds.
+The tradeoff is deliberate: a re-verify does **not** re-probe the whole diff, so a *new* problem introduced by a correction is not caught by the qa-review dimension on that round. It is caught by the two signals that *are* re-derived from scratch on the new head: CI re-runs, and the methodology review re-reviews the whole diff. Re-probing a small correction every round costs a full questioner+answerer pass for coverage those two already provide, whereas the cross-vendor probe's distinctive value is on the *original* diff. What the adjudication adds is what neither of them can do: judging whether the findings already raised were actually resolved, and whether the author's defence of a dismissal holds.
 
 **Why verify dispatches `ci.yml` rather than running the checks itself.** `main` requires seven status contexts (`build`, `lint`, and five `test (...)` groups) before a PR can merge, and those must be present **on the PR's head commit**. Two things make that awkward, and an earlier version of this feature got both wrong by running the commands inline:
 
@@ -179,11 +176,9 @@ Dispatching `ci.yml` on the delivery branch solves both: `workflow_dispatch` alw
 
 The delivery still verifies the commit it pinned: the dispatched run's `head_sha` is compared to it, and a mismatch stops the delivery rather than letting CI vouch for different code.
 
-**`unverified` is the subtle one.** `archon-review.sh` exits 0 and falls back to a plan-less delta review when plan resolution fails, so an absent `planRatchet` does *not* by itself mean "no plan" — it can equally mean "a plan was declared and never checked". Treating those alike would let a PR whose dist ratchet silently did not run reach `ready-for-merge` on a GREEN review.
-
 Two properties hold structurally rather than by prompt adherence:
 
-- **A clean review cannot override red CI or a plan regression.** When an objective signal blocks and **neither** review asked for a correction, the gate returns `needs-human` with the disagreement named — the loop does not get to resolve a contradiction between a judgment and an objective signal. If **either** review did name findings, the round goes to correction instead: there is something concrete to act on, and the reason line names both the objective blocker and the review(s) that blocked.
+- **A clean review cannot override red CI.** When an objective signal blocks and **neither** review asked for a correction, the gate returns `needs-human` with the disagreement named — the loop does not get to resolve a contradiction between a judgment and an objective signal. If **either** review did name findings, the round goes to correction instead: there is something concrete to act on, and the reason line names both the objective blocker and the review(s) that blocked.
 - **`ready-for-merge` is never applied to unverified code.** The PR tree is checked out at a pinned SHA, and that SHA is re-confirmed as the branch head before the label goes on. A push landing during the checks or the review downgrades the outcome to `needs-human`, because what passed is no longer what a human would merge.
 - **A phase that fails or times out still reports.** Every phase has a reporter guarded on `always() && !success()`, exercised on real infrastructure rather than reasoned about, in two halves:
 
@@ -209,8 +204,6 @@ Two properties hold structurally rather than by prompt adherence:
     - **A round that did not resolve it says which files.** After the agent, `scripts/deliver-conflict-check.sh` asks git directly — against the freshly-fetched **remote** refs, since the agent pushes from inside the action — and when the branch still conflicts the phase posts a comment naming the conflicting paths, applies `needs-human`, and withholds the hand-back. Guarded on `always()`, so an agent that crashed or timed out is exactly when it reports. It escalates only on positive evidence: an undeterminable check hands back and lets the gate read GitHub's own `mergeable_state`.
 
     - **The gate always names the conflict, and it outranks a missing marker.** Verify skips both agent reviews on a branch it already knows conflicts (their verdicts could not be consumed, and each costs tens of minutes), so their markers read `MISSING` — and the gate treats a conflict as outranking that, routing the round to correction while rounds remain and to a conflict-naming `needs-human` at the cap. Before this, the missing-marker row fired first and the PR stopped with the reason "the verify phase posted no DELIVER-VERDICT marker": the symptom, with the conflict unmentioned. The conflicting paths reach the reason via `CONFLICT_FILES`, so `needs-human` satisfies #1758's "naming the conflict" rather than leaving a human to find it.
-
-Archon is optional throughout: with a plan there is a deterministic number that must not move the wrong way, without one the gate is CI plus the review verdict.
 
 ## Controlling a delivery in flight
 
@@ -314,7 +307,7 @@ Not yet automated, each its own follow-up: sequencing sub-issues `0..N` and open
 
 ## Security
 
-**The workflow's own steps run trusted code.** The verify phase's root checkout is pinned to `github.event.repository.default_branch`, so `scripts/`, `.archon-version` and the gate script always come from `main` for *every* trigger — including the review events, whose implicit ref would otherwise be the PR merge tree (the reason the ref is pinned rather than left implicit, #1813). The archon review, `deliver-gate.sh` and the author gate all execute from that trusted tree, never from the PR. The **correct** phase must edit and push the delivery branch, so it checks that branch out at the root — but only *after* its author gate has run and passed from a default-branch checkout placed first, so the gate is never sourced from (or able to write through a symlink in) the delivery branch it distrusts.
+**The workflow's own steps run trusted code.** The verify phase's root checkout is pinned to `github.event.repository.default_branch`, so `scripts/` and the gate script always come from `main` for *every* trigger — including the review events, whose implicit ref would otherwise be the PR merge tree (the reason the ref is pinned rather than left implicit, #1813). `deliver-gate.sh` and the author gate all execute from that trusted tree, never from the PR. The **correct** phase must edit and push the delivery branch, so it checks that branch out at the root — but only *after* its author gate has run and passed from a default-branch checkout placed first, so the gate is never sourced from (or able to write through a symlink in) the delivery branch it distrusts.
 
 **The PR's code never runs on the self-hosted runner.** The verify phase never checks the PR out into its workspace or runs its build and tests there: it dispatches `ci.yml`, which runs the PR's build and tests on ephemeral runners, exactly as it does for any other PR: GitHub-hosted, or one-job pods of the CI scale sets (`k8s/ci/`), which hold no repository secrets, cannot reach the API server, the agent pods or LiteLLM, and run nothing else. Neither is the runner that holds the agent credentials (`k8s/agents/`). (The one place the PR head is materialised on the runner is the ephemeral, read-only `--detach` worktree that qa-review *reads* but never executes; see "qa-review reads the PR's files but never executes them" below.) An earlier version did check the PR out and run its test suite on the self-hosted runner, which meant executing PR code (including `deliver_gate_test.go`, which shells out to the PR's own `.sh` files) on persistent infrastructure. Dispatching removes that exposure rather than guarding it.
 

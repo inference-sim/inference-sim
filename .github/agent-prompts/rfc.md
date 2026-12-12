@@ -8,9 +8,9 @@ Use this template when filing a tracking issue for a feature that introduces new
 
 ## Step 0: Baseline Analysis
 
-Before designing, understand the current architecture. Run the [archon baseline analysis](archon/baseline-analysis.md) on the area you'll change. This informs where it's safe to add code, what's risky, and what dependencies exist.
+Before designing, understand the current architecture of the area you'll change: its packages, their imports, and their call sites. This informs where it's safe to add code, what's risky, and what dependencies exist.
 
-Feed the output into your RFC — it informs modeling decisions and trade-offs.
+Feed what you find into your RFC: it informs modeling decisions and trade-offs.
 
 ---
 
@@ -100,10 +100,8 @@ The team will then review the same RFC during discussion — but the author must
 
 See [inference-sim#1585](https://github.com/inference-sim/inference-sim/issues/1585) for a real example of this pattern applied to the multi-tier KV-offload feature (5 holes, 8 arrows, delivered across 6 PRs).
 
-For the exact issue format Claude should produce, see [archon issue examples](templates/archon-issue-examples.md).
-
 ---
 
 ## After Agreement
 
-The next step (encoding into `.archon` plan + creating sub-issues) is driven by the user — see `.github/agent-prompts/templates/rfc-to-plan.md` when ready.
+The next step (creating sub-issues) is driven by the user — see `.github/agent-prompts/templates/rfc-to-plan.md` when ready.
