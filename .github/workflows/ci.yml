@@ -5,11 +5,10 @@ on:
     branches: [main]
   pull_request:
     branches: [main, 'feature/**', llm-d-r]
-    # No edited: an edit starts no run here (see the concurrency comment below; a retarget runs
-    # through ci-retarget.yml). No ready_for_review: a draft runs CI like any pull request, so
-    # marking it ready changes no code; ci-retarget.yml dispatches this workflow only when the
-    # newest run on the head did not succeed, or does not exist (#2900).
-    types: [opened, synchronize, reopened]
+    # No edited: an edit starts no run here (a retarget runs through ci-retarget.yml). We DO run on
+    # ready_for_review so marking a draft ready first runs the full suite on its head — the
+    # draft-deferral rationale is in the concurrency comment below.
+    types: [opened, synchronize, reopened, ready_for_review]
   # On-demand, so the L1 delivery loop (#1654) can run the REAL required checks against a
   # delivery branch. A bot-opened PR has its pull_request runs held for human approval, so the
   # loop cannot rely on them; a workflow_dispatch run always starts and produces check runs with
@@ -37,14 +36,17 @@ on:
 # A new push to a pull request supersedes the run on the old head: nothing about the old head can
 # be required any more. Pushes to main and dispatches have unique groups and are never cancelled.
 # An edit of a pull request's title or body starts no CI run: it changes no code, and the ruleset reads
-# the newest CI run on the head commit, so a run that skips every job blocks the merge (#2261).
-# A retarget (a change of the base) is also an edit: ci-retarget.yml dispatches this workflow on the
-# head branch for it. A fork's pull request needs a push, or a close and reopen, after its retarget.
-# No other workflow runs on an edit (scripts/ci_edit_test.go). Marking a draft ready starts no run
-# here either: a second run on a head with a green one only repeats it. ci-retarget.yml dispatches
-# this workflow when the newest run on the head did not succeed, or does not exist (not while
-# one runs). A dispatch runs every job, so the newest run is never all-skipped.
-# A fork's draft whose run did not pass needs a push, or a close and reopen, after it is made ready.
+# the newest CI run on the head commit. A retarget (a change of the base) is an edit: ci-retarget.yml
+# dispatches this workflow on the head branch for it. A fork's pull request needs a push, or a close
+# and reopen, after its retarget. No other workflow runs on an edit (scripts/ci_edit_test.go).
+# A DRAFT pull request defers the heavy jobs: the `changes` job emits no groups (ci-changes.sh
+# --none) so every matrix check succeeds with its steps skipped, and the `required` job fails fast.
+# `required` is therefore RED on a draft, so the PR cannot be merged on a draft's stale check: a
+# check is an immutable record keyed to the head SHA, and marking a PR ready creates no new commit,
+# so without this a draft's green would linger on the head for the whole ready-run queue wait
+# (#2261). Marking the draft ready fires ready_for_review, which runs this workflow in full and
+# turns `required` green only once the suite has run. The `ci:full` label overrides the deferral and
+# runs the full matrix on a draft too.
 concurrency:
   group: ci-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -141,6 +143,7 @@ jobs:
           HEAD_REF: ${{ github.head_ref }}
           HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
           FULL: ${{ contains(github.event.pull_request.labels.*.name, 'ci:full') }}
+          DRAFT: ${{ github.event.pull_request.draft }}
         run: |
           set -euo pipefail
           if [ "$EVENT" = pull_request ] && git rev-parse -q --verify 'HEAD^2' >/dev/null; then
@@ -149,6 +152,12 @@ jobs:
               echo "ci:full label present, running --all" >&2
               : > changed.txt
               scripts/ci-changes.sh --all < /dev/null > groups.txt
+            elif [ "${DRAFT:-}" = "true" ]; then
+              # A draft defers the heavy jobs (every group off); `required` then fails so it is red.
+              # Full rationale in the concurrency comment above; ci:full above overrides this.
+              echo "draft pull request: deferring the heavy jobs until ready for review (--none)" >&2
+              : > changed.txt
+              scripts/ci-changes.sh --none < /dev/null > groups.txt
             else
               # Impact-only reruns per #2908 §2: diff against last green head on this PR
               # branch, not the whole PR vs base. Fall back to HEAD^1..HEAD if no green run.
@@ -1764,6 +1773,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      # Fail on a draft so `required` is RED and the PR cannot be merged on a head that ran no heavy
+      # jobs (full rationale in the concurrency comment; ci:full overrides, so this does not fire).
+      - name: A draft defers the full suite
+        if: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft == true && !contains(github.event.pull_request.labels.*.name, 'ci:full') }}
+        run: |
+          echo "draft pull request: the full suite runs when the PR is marked ready for review." >&2
+          exit 1
+
       - name: Nothing failed or was cancelled
         env:
           RESULTS: ${{ toJSON(needs) }}
