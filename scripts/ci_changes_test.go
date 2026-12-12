@@ -119,8 +119,8 @@ func TestCIChangesSampleChangeLists(t *testing.T) {
 		{"the Dockerfile", []string{"Dockerfile"}, groupsOf("scripts structure")},
 		{"the size guard script", []string{"scripts/claude-md-size.sh"}, groupsOf("claudemd scripts structure")},
 		{"a script no job but the scripts package reads", []string{"scripts/archon-build.sh"}, groupsOf("scripts structure")},
-		{"the filter itself", []string{"scripts/ci-changes.sh"}, everything},
-		{"the workflow itself", []string{".github/workflows/ci.yml"}, everything},
+		{"the filter has its own unit tests: scripts+actionlint only", []string{"scripts/ci-changes.sh"}, groupsOf("scripts actionlint structure")},
+		{"ci.yml defines the jobs' commands: base Go groups, no oracles/substrate", []string{".github/workflows/ci.yml"}, withoutGroups(everything, "vllm", "sglang", "substrate")},
 		{"go.sum", []string{"go.sum"}, everything},
 		{"a path no class names", []string{"newdir/file.txt"}, everything},
 		{"two changes add up", []string{"testdata/trace-v3/a.csv", "README.md"},
@@ -136,6 +136,8 @@ func TestCIChangesSampleChangeLists(t *testing.T) {
 			groupsOf("build lint cmd structure substrate")},
 		{"substrate/tools production code only turns on substrate", []string{"substrate/tools/release/main.go"},
 			groupsOf("build lint cmd structure substrate")},
+		{"substrate/decision (sim/cmd only, not engines): base groups + substrate, no oracles", []string{"substrate/decision/decide.go"},
+			withoutGroups(everything, "vllm", "sglang")},
 		{"a substrate data file runs every job (tiered: without oracles)", []string{"substrate/catalog/models/a/graph.yaml"}, withoutGroups(everything, "vllm", "sglang")},
 		{"vllm production code runs everything but the other directories",
 			[]string{"engines/vllm/core/batch.go"}, withoutGroups(everything, "substrate", "sglang")},
@@ -151,7 +153,8 @@ func TestCIChangesSampleChangeLists(t *testing.T) {
 			[]string{"engines/sglang/golden-metrics/a.json"}, withoutGroups(everything, "substrate", "vllm")},
 		{"an engine no class names fans out", []string{"engines/foo/x.go"}, everything},
 		{"a file at engines/ itself fans out", []string{"engines/README.md"}, everything},
-		{"a composite action fans out", []string{".github/actions/go-toolchain/action.yml"}, everything},
+		{"a composite action (CI plumbing: no oracles or substrate)", []string{".github/actions/go-toolchain/action.yml"}, withoutGroups(everything, "vllm", "sglang", "substrate")},
+		{"an oracle's composite action still runs that oracle", []string{".github/actions/oracle-env-vllm/action.yml"}, groupsOf("vllm scripts actionlint structure")},
 		{"a move from substrate to vllm counts at both ends",
 			[]string{"substrate/a.go", "engines/vllm/a.go"}, everything},
 		{"a move out of a package counts at both ends", []string{"sim/cluster/a.go", "sim/llmd/a.go"},
@@ -174,6 +177,11 @@ func TestCIChangesAllAndEmpty(t *testing.T) {
 	}
 	if got := changesFor(t, nil, ""); !sameSet(got, everything) {
 		t.Errorf("an empty change list turned on %v, want everything", got)
+	}
+	// --none turns every group off (a draft defers its heavy jobs); it reads no stdin, so the
+	// empty-list fail-closed rule does not apply to it.
+	if got := changesFor(t, []string{"--none"}); len(got) != 0 {
+		t.Errorf("--none turned on %v, want nothing", got)
 	}
 }
 
