@@ -396,6 +396,37 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 	if err := refuseV4Layouts(in, c.grafted, eng, record); err != nil {
 		return nil, err
 	}
+	if arch == enginefacts.ArchDeepseekV41 && v41PCPExpertsGathered(pl, in.Rules.EffectiveAll2AllBackend(eng.All2AllBackend)) {
+		p.PrefillExpertsGathered = true
+		// Fixed-length DSpark uses inferred cache exchanges for both prefill and verification.
+		if !eng.Speculating() {
+			resolved := eng
+			if resolved.MaxNumSeqs <= 0 {
+				resolved.MaxNumSeqs = defaultMaxNumSeqs(c.chip)
+			}
+			p.PrefillExchanges = v41PrefillExchanges(g, resolved)
+			p.GatheredTokenRoles = []string{"index_wk", "compressor_rope_quant_insert", "index_k_norm_rope_store"}
+			p.GatheredCacheWrites = true
+			p.PrefillMetadataBytes = v41PrefillMetadata(g)
+			p.PrefillTailMetadataBytes = []int{8}
+			p.PrefillMetadataSegmentLimit = 2 * resolved.MaxNumSeqs
+			if eng.EnablePrefixCaching == nil || *eng.EnablePrefixCaching {
+				note("enable_prefix_caching", "true",
+					"the prefill-context exchanges and the routed expert input are priced over every "+
+						"chunk row at every context rank; a rank that serves part of its chunk from the "+
+						"prefix cache gathers fewer rows than this, so a cache-hitting prefill step is "+
+						"priced high (the bounded-replay integration is "+
+						"https://github.com/inference-sim/inference-sim/issues/2895)")
+			}
+		} else {
+			note("speculative_config", "dspark",
+				"the routed expert input is priced from every prefill-context rank, but the "+
+					"cache-input exchanges keep the gather inferred from each layer's attention "+
+					"geometry: what a fixed-length DSpark verify step moves through the compressor "+
+					"is not audited. This applies to the deployment, so an ordinary prompt-prefill "+
+					"step in it takes the inferred gather too, not only a verify step")
+		}
+	}
 
 	// The recurrent cache as it runs. vLLM 3b3ffc97 has no mamba_cache_mode (9a4930a797): a
 	// recurrent layer's state is kept at each block boundary when prefix caching is on, and only
@@ -1546,6 +1577,7 @@ func refuseV4Layouts(in Input, grafted []model.LayerKind, eng vllmsettings.Setti
 	if arch != enginefacts.ArchDeepseekV41 {
 		return nil
 	}
+
 	if family == 9 && cacheDType == "nvfp4_ds_mla" {
 		return fmt.Errorf("cache_dtype nvfp4_ds_mla on %s on SM90: \"nvfp4_ds_mla needs the "+
 			"V4.1 KV records, which FlashMLA decodes only on SM100\" "+

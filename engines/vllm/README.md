@@ -47,6 +47,19 @@ the cost model, a hardware fact, a coefficient or a router; those are the substr
   commit (design 12.4), the surface, field, source, model and coefficient changes; its docstring
   gives the command.
 
+## DeepSeek-V4.1-Flash prefill context parallelism
+
+On SM90/SM100, the V4.1 plan supports PCP with PP1/DP1/DCP1 and expert parallelism
+using AG/RS or DeepEP HT. Routed experts receive rows from all PCP ranks. DeepEP HT
+dispatch and combine use local rows. Graph capture and async scheduling can change host time.
+
+Without speculation, the plan models SWA KV, compressor latent and boundary gathers,
+shared metadata, and indexer and cache work on gathered rows. Fixed-length DSpark uses
+the same expert-input count but keeps inferred cache gathers for both prefill and verification.
+Prefix cache hits can reduce gather sizes beyond what the plan models (inference-sim#2895).
+The pinned vLLM does not support PCP with KV transfer. These estimates use existing
+communication coefficients and have not been validated against GPU latency measurements.
+
 ## Connections
 
 - **Imports** only `substrate/` (the `contracts/` packages and the cost model). The substrate

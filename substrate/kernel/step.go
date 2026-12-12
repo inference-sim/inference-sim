@@ -26,7 +26,9 @@ type stepShape struct {
 	// the batch states them (Batch.GroupTokens).
 	funnel float64
 	// moeRows is the tokens per rank the grouped GEMM's efficiency ramp is read at: the
-	// group's tokens over the data-parallel width, which is this rank's own when the ranks run alike.
+	// group's tokens over the data-parallel width, which is this rank's own when the ranks run
+	// alike. Under PrefillExpertsGathered it is the whole gathered count instead, since the
+	// pool really does run over every context rank's rows.
 	moeRows float64
 	// spRows is the rows a token-sharded node sees under the model's own sequence
 	// parallelism: ceil(tokens / tp), since sp_shard pads the count to a multiple of tp.
@@ -103,7 +105,7 @@ func (k *Kernel) shapeOf(b kernel.Batch) stepShape {
 	// tokens the prefill split takes off this rank, which is what the step's token count
 	// loses -- tracked as a DELTA rather than by re-summing the batch, so a request the
 	// loop below skips keeps contributing exactly what it contributed before.
-	var prefillTokens, withheldByPCP int
+	var prefillTokens, globalPrefillTokens, withheldByPCP int
 	// Under prefill-context parallelism without decode-context parallelism vLLM shards the
 	// decode requests over the PCP ranks: the n-th decode of the step (counting decodes only)
 	// runs on rank n mod pcp alone (_iter_rank_chunks, vllm/v1/worker/gpu/pcp_manager.py:292-300@3b3ffc97,
@@ -174,6 +176,7 @@ func (k *Kernel) shapeOf(b kernel.Batch) stepShape {
 			}
 			causalFLOPs += pairs
 			prefillTokens += localSched
+			globalPrefillTokens += r.Scheduled
 			withheldByPCP += r.Scheduled - localSched
 			// The chunks this rank owns, at their TRUE GLOBAL OFFSETS.
 			//
@@ -263,6 +266,13 @@ func (k *Kernel) shapeOf(b kernel.Batch) stepShape {
 	tokensF := float64(tokens)
 	funnel := k.moeDPFunnel()
 	moeRows := tokensF
+	if k.low.PrefillExpertsGathered && tokensF > 0 {
+		// The query stream is local, while the routed expert pool receives tokens
+		// from every context rank, including sharded decode rows.
+		gathered := tokensF + float64(globalPrefillTokens-prefillTokens+globalDecodeTokens-decodeTokens)
+		funnel *= gathered / tokensF
+		moeRows = gathered
+	}
 	if funnel > 1 && b.GroupTokens > 0 && tokens > 0 {
 		moeRows = float64(b.GroupTokens) / funnel
 		funnel = float64(b.GroupTokens) / tokensF
@@ -340,6 +350,22 @@ func (k *Kernel) priceStep(b, drafted kernel.Batch,
 	// work went even though the step time is not their max.
 	var perResource acct
 	overlapSeconds := k.priceTarget(b, &s, &perResource)
+	if local := s.prefillTokens + s.pcpLocalDecodeTokens; local > 0 && k.layout.PCP > 1 {
+		for _, bytes := range k.low.PrefillMetadataBytes {
+			on, cross := k.prefillExchangeSeconds(local, bytes)
+			perResource[idxNVLink] += on
+			perResource[idxNIC] += cross
+			perResource[clsCollectives] += on + cross
+			overlapSeconds += on + cross
+		}
+		for _, bytes := range k.low.PrefillTailMetadataBytes {
+			on, cross := k.prefillExchangeSeconds(min(local, k.low.PrefillMetadataSegmentLimit), bytes)
+			perResource[idxNVLink] += on
+			perResource[idxNIC] += cross
+			perResource[clsCollectives] += on + cross
+			overlapSeconds += on + cross
+		}
+	}
 	if k.plan.Embedding.Count > 0 {
 		overlapSeconds += k.priceLayers([]price.PlannedLayer{k.plan.Embedding}, nil,
 			[]layerKV{{}}, &s, &perResource)
@@ -527,6 +553,9 @@ func (k *Kernel) priceLayers(layers []price.PlannedLayer, fits [][]gemmFit, kv [
 			// reduction as 768-deep at TP=8, which is the widest GEMM in the layer.
 			n, kk := float64(g.N), float64(g.K)
 			rows, div := tokensF, k.tp
+			if g.GatheredTokens && k.layout.PCP > 1 {
+				rows += float64((s.prefillTokens + s.pcpLocalDecodeTokens) * (k.layout.PCP - 1))
+			}
 			sharded := g.Replicated && k.shardsAtDecode(g, s.tokens)
 			switch {
 			case g.TokenSharded && sp:
@@ -911,6 +940,9 @@ func (k *Kernel) priceLayers(layers []price.PlannedLayer, fits [][]gemmFit, kv [
 		// tp again (see price.PlannedLayer).
 		elementwise += tokensF*l.ElementwiseBytesPerToken/k.tp +
 			tokensF*l.ElementwiseReplicatedBytesPerToken
+		if k.layout.PCP > 1 {
+			elementwise += float64((s.prefillTokens+s.pcpLocalDecodeTokens)*(k.layout.PCP-1)) * l.ElementwiseGatheredBytesPerToken
+		}
 		if sp {
 			elementwise += s.spRows * l.ElementwiseTokenShardedBytesPerToken
 		} else {
@@ -1081,7 +1113,13 @@ func (k *Kernel) priceLayers(layers []price.PlannedLayer, fits [][]gemmFit, kv [
 			key := collKey{Op: c.Op, Group: c.Group}
 			elapsed := 0.0
 			if k.denseDispatch(key) {
-				elapsed = k.agrsDispatchSeconds(bytes, s.funnel)
+				if k.low.PrefillExpertsGathered {
+					// Every context group's distinct rows reach these experts, even
+					// when the local residual stream is also split along the tensor axis.
+					elapsed = k.agrsDispatchSeconds(tokensF*c.BytesPerToken, s.funnel)
+				} else {
+					elapsed = k.agrsDispatchSeconds(bytes, s.funnel)
+				}
 				if k.crossesNodes(key) {
 					crossNode += elapsed
 				} else {

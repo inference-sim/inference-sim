@@ -21,6 +21,14 @@ func cloneLowered(l plan.Lowered) plan.Lowered {
 	l.Plan.Sharding = slices.Clone(l.Plan.Sharding)
 	l.Plan.Collectives.Runs = slices.Clone(l.Plan.Collectives.Runs)
 	l.Plan.Collectives.Added = slices.Clone(l.Plan.Collectives.Added)
+	l.Plan.GatheredTokenRoles = slices.Clone(l.Plan.GatheredTokenRoles)
+	l.Plan.PrefillMetadataBytes = slices.Clone(l.Plan.PrefillMetadataBytes)
+	l.Plan.PrefillTailMetadataBytes = slices.Clone(l.Plan.PrefillTailMetadataBytes)
+	l.Plan.PrefillExchanges = slices.Clone(l.Plan.PrefillExchanges)
+	for i := range l.Plan.PrefillExchanges {
+		l.Plan.PrefillExchanges[i].TokenBytes = slices.Clone(l.Plan.PrefillExchanges[i].TokenBytes)
+		l.Plan.PrefillExchanges[i].TailBytes = slices.Clone(l.Plan.PrefillExchanges[i].TailBytes)
+	}
 	if e := l.Encoder; e != nil {
 		c := *e
 		c.Sharding = slices.Clone(c.Sharding)
