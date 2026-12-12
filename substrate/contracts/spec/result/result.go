@@ -28,6 +28,7 @@ import (
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/deployment"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/frame"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/measurement"
+	"github.com/inference-sim/inference-sim/substrate/contracts/spec/result/pluginrec"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/scenario"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/workload"
 	"github.com/inference-sim/inference-sim/substrate/contracts/vocab"
@@ -69,6 +70,11 @@ type Result struct {
 	Frame Frame `yaml:"frame"`
 	// Revisions are the versions of the BLIS modules the run was built from.
 	Revisions Revisions `yaml:"revisions"`
+	// Plugins records the out-of-tree plugins the run used: the build that holds them, each
+	// instance's module, settings, modeled parameters and evidence, and the simulated sections
+	// that depend on them (#2888 H2). Absent when the run used none. Its type is experimental
+	// (contracts/spec/result/pluginrec), so its shape may change until it graduates.
+	Plugins *pluginrec.Record `yaml:"plugins,omitempty"`
 
 	// RerunOf names the Result whose input this run was produced from, when it was.
 	RerunOf *Reference `yaml:"rerun_of,omitempty"`

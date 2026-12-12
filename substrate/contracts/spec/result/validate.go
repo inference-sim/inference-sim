@@ -42,6 +42,9 @@ func (r *Result) Validate() *validate.Problems {
 	r.Input.validate(p)
 	r.Frame.validate(p)
 	r.Revisions.validate(p)
+	if r.Plugins != nil {
+		r.Plugins.Validate(p, r.SimulatedSections())
+	}
 	r.validateRerun(p)
 	if r.Evaluator != nil {
 		e := r.Evaluator
