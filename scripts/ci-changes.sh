@@ -187,15 +187,17 @@ classify() {
     AGENTS.md)                            mark core cluster cmd scripts stack workload other ;;
     CLAUDE.md)                            mark core cluster cmd scripts stack workload other claudemd ;;
     examples/*|examplescenarios/*)        mark workload cmd ;;
-    # CI plumbing — the filter, the shard tools, ci.yml, and the composite actions below. A change
-    # here runs the base Go/test/lint groups to prove routing still works, but NOT the engine
-    # oracles (vllm/sglang) or the substrate checks: those validate engine/substrate behaviour and
-    # read no CI code, so a CI-orchestration edit cannot change their result, and build/lint already
-    # catch any compile break. Tiered: a push to main and the nightly run everything, and the oracle
-    # workflows (oracle-*.yml) and the substrate/engine directories still trigger those jobs through
-    # their own classes, so a change to how one is sharded or invoked is still covered there.
+    # The filter, the shard tools, and ci.yml are pure CI orchestration — YAML and bash, no Go. So a
+    # change here runs only `scripts` (the ci_changes/ci_edit/ci_matrix_names/ci_last_green/ci_runners
+    # tests that validate the routing, the matrices and the triggers), `actionlint` (workflow lint),
+    # and `structure` (added for every path below). It does NOT run the Go build/test matrix or the
+    # engine/substrate jobs: those compile the same Go and test the same behaviour a YAML/bash edit
+    # cannot change, and the scripts tests already prove the matrices name the right packages. A
+    # step-command-level breakage is caught by the push to main and the nightly, which run everything.
+    # (Composite actions under .github/actions/ are handled separately below: go-toolchain and the
+    # like change the Go setup, so they DO run the Go groups.)
     scripts/ci-*.sh|.github/workflows/ci.yml)
-      for g in $base_groups structure; do mark "$g"; done ;;
+      mark scripts actionlint ;;
     scripts/test-selected-deps.sh)        mark selected scripts ;;
     scripts/claude-md-size.sh)            mark claudemd scripts ;;
     scripts/*)                            mark scripts ;;
@@ -213,9 +215,11 @@ classify() {
     .github/workflows/oracle-sglang.yml|.github/workflows/mutation-sglang.yml|\
     .github/actions/oracle-env-sglang/*)
                                           mark sglang scripts actionlint ;;
-    # A composite action that is not an oracle's (go-toolchain, etc.) is CI plumbing: same tiering
-    # as ci.yml above — base Go/test/lint groups, no oracles or substrate. The oracle-env actions
-    # matched their engine's class above, so they are not reached here.
+    # A composite action that is not an oracle's (go-toolchain, etc.) sets up the Go build for every
+    # job, so a change here can alter compilation: it runs the base Go/test/lint groups (unlike
+    # ci.yml above, which is pure YAML). It still skips the engine oracles and the substrate checks,
+    # tiered to the push to main and the nightly. The oracle-env actions matched their engine's
+    # class above, so they are not reached here.
     .github/actions/*)
       for g in $base_groups structure; do mark "$g"; done ;;
     .github/workflows/*|.github/actionlint.yaml) mark scripts actionlint ;;
