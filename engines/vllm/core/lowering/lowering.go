@@ -359,13 +359,8 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 		return nil, err
 	}
 	if arch == enginefacts.ArchDeepseekV41 && v41PCPExpertsGathered(pl, in.Rules.EffectiveAll2AllBackend(eng.All2AllBackend)) {
-		// Which ranks' rows reach the routed expert pool follows the layout alone.
 		p.PrefillExpertsGathered = true
-		// Whether the compressor's own exchanges can be priced exactly additionally depends on
-		// this execution path having been audited, and the speculative one has not been.
-		// refuseV4PCP has already limited a drafter here to fixed-length DSpark at pp 1
-		// without adaptive verification, so that is the one speculative layout that reaches
-		// this point, and what its verify step moves through the compressor is unaudited.
+		// Fixed-length DSpark uses inferred cache exchanges for both prefill and verification.
 		if !eng.Speculating() {
 			resolved := eng
 			if resolved.MaxNumSeqs <= 0 {
@@ -377,9 +372,6 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 			p.PrefillMetadataBytes = v41PrefillMetadata(g)
 			p.PrefillTailMetadataBytes = []int{8}
 			p.PrefillMetadataSegmentLimit = 2 * resolved.MaxNumSeqs
-			// The gathered stream is each context rank's own chunk rows. A rank that hits the
-			// prefix cache skips those rows, so its real gather, and the expert input that
-			// follows it, is smaller than this prices. The exchanges themselves still run.
 			if eng.EnablePrefixCaching == nil || *eng.EnablePrefixCaching {
 				note("enable_prefix_caching", "true",
 					"the prefill-context exchanges and the routed expert input are priced over every "+

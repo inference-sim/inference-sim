@@ -159,10 +159,7 @@ type PoolPlan struct {
 	// bounds segment rows independently of the token-sized metadata gathers.
 	PrefillTailMetadataBytes    []int
 	PrefillMetadataSegmentLimit int
-	// PrefillExpertsGathered states that the routed expert pool receives the prefill rows of
-	// every context rank, not just this rank's query shard. How many rows that is comes from
-	// the batch's global counts, not from this field, so it is a switch and not a width.
-	// Sharded decode requests contribute once globally.
+	// PrefillExpertsGathered uses the batch-wide routed row count. Sharded decode rows count once.
 	PrefillExpertsGathered bool
 }
 

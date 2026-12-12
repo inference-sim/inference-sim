@@ -441,8 +441,6 @@ func construct(in Inputs) (*Kernel, error) {
 	for _, r := range k.low.GatheredTokenRoles {
 		gatheredRoles[r] = true
 	}
-	// Every role the model's own nodes carry, as a set rather than a comparison: SUB-20's lint
-	// holds the list of Role comparisons in the cost model to the ones already there.
 	modelRoles := map[string]bool{}
 	for _, lk := range in.Model.LayerKinds {
 		for _, n := range lk.Nodes {
@@ -456,11 +454,7 @@ func construct(in Inputs) (*Kernel, error) {
 				"model, so pricing would drop it", c.Op, c.Section)
 		}
 	}
-	// The same for the gathered prefill stream, and for the same reason. Unlike
-	// TokenShardedRoles above, these name one model's own nodes rather than the roles of an
-	// architecture's variants, so a name that matches nothing is a renamed graph role rather
-	// than a variant that lacks it: an exchange on an absent layer kind silently falls back to
-	// the inferred gather, and a gathered role no node carries silently prices nothing.
+	// Reject unknown layer kinds and roles before they silently miss their work.
 	for i, e := range k.low.PrefillExchanges {
 		if !slices.ContainsFunc(in.Model.LayerKinds, func(lk model.LayerKind) bool { return lk.ID == e.LayerKind }) {
 			return nil, fmt.Errorf("the plan states Plan.PrefillExchanges[%d] on layer kind %q, which is no layer "+

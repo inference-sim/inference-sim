@@ -49,32 +49,16 @@ the cost model, a hardware fact, a coefficient or a router; those are the substr
 
 ## DeepSeek-V4.1-Flash prefill context parallelism
 
-A specialized resource plan prices PCP on this model, on SM90/SM100 at PP1/DP1/DCP1 with
-expert parallelism and `allgather_reducescatter` or `deepep_high_throughput`
-(`core/lowering/pcp_v41.go`). It separates per-layer SWA KV and BF16 compressor latent
-gathers, FP32 compressor boundary rows, shared metadata, gathered indexer K production and
-cache writes, and the expert input from every context rank (`kerneltests/pcp_v41_test.go`).
-HT dispatch and combine use local input rows; expert compute includes remote inputs. Existing
-communication coefficients and buffer sizes apply and no calibration is added
-(`kerneltests/pcp_v41_ht_test.go`). Fixed eight-GPU checks cover TP4/PCP2, TP2/PCP4 and
-TP1/PCP8.
+On SM90/SM100, the V4.1 plan supports PCP with PP1/DP1/DCP1 and expert parallelism
+using AG/RS or DeepEP HT. Routed experts receive rows from all PCP ranks. DeepEP HT
+dispatch and combine use local rows. Graph capture and async scheduling can change host time.
 
-**It does not read `enforce_eager`, `async_scheduling` or `enable_prefix_caching`**, because
-no vLLM code on either path does: the MoE dispatch gathers over the PCP group whenever the
-experts are sharded over pcp x tp, and the attention and compressor exchanges run on every
-forward under `use_pcp`. What those settings do change the kernel already models elsewhere —
-a captured step's launch count by graph mode, and the host overlap of async scheduling. An
-earlier form of the gate required all three, which left the default deployment on the generic
-plan, where routed expert work is counted at the local rows only; two identical layouts then
-priced up to 1.9x apart (`TestV41PCPPriceDoesNotReadTheExecutionSettings`,
-`TestV41PCPExpertAndExchangeWorkIsTheSameUnderEveryExecutionSetting`).
-
-Under prefix caching the gathered row count is priced without the cache's saving, which the
-lowering discloses as a note on `enable_prefix_caching`; bounded-replay integration is
-inference-sim#2895. Speculation, and PCP with KV transfer, stay outside the specialized plan
-— speculation changes the gathered shapes themselves, and the pinned vLLM refuses the latter
-combination. These are resource predictions without GPU latency validation, and the startup
-restrictions of the pinned vLLM are unchanged.
+Without speculation, the plan models SWA KV, compressor latent and boundary gathers,
+shared metadata, and indexer and cache work on gathered rows. Fixed-length DSpark uses
+the same expert-input count but keeps inferred cache gathers for both prefill and verification.
+Prefix cache hits can reduce gather sizes beyond what the plan models (inference-sim#2895).
+The pinned vLLM does not support PCP with KV transfer. These estimates use existing
+communication coefficients and have not been validated against GPU latency measurements.
 
 ## Connections
 

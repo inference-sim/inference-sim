@@ -50,16 +50,6 @@ func TestV41PCPExchangeShapesMatchTheOwnedCaches(t *testing.T) {
 	}
 }
 
-// Which ranks' rows reach the routed expert pool follows the parallel layout, so the predicate
-// takes no engine settings at all and CANNOT read one: enforce_eager, async_scheduling,
-// enable_prefix_caching and the drafter are absent from its signature, not merely unread. No
-// vLLM code on this path reads them either -- the MoE dispatch gathers over the PCP group
-// whenever the experts are sharded over pcp x tp. An earlier gate required the first three
-// stated and no drafter, which left the default deployment on the generic plan, where routed
-// expert work is counted at the local rows only: identical layouts priced up to 1.9x apart.
-//
-// What the layout must still satisfy, and why, is the table below. Each excluded case changes
-// the dispatch itself rather than how the same work is scheduled or captured.
 func TestV41PCPExpertsGatheredFollowsTheLayoutAlone(t *testing.T) {
 	accepted := deployment.Parallelism{TP: 2, PCP: 4, EnableExpertParallel: true}
 	for _, backend := range []string{"allgather_reducescatter", "deepep_high_throughput"} {

@@ -86,16 +86,7 @@ func TestGatheredPrefillPlanFieldsChangeTheirPrices(t *testing.T) {
 	}
 }
 
-// PrefillExchange.LayerKind names WHICH layers gather the stated exchange; a layer kind no
-// entry names keeps the gather pcpPrefillGathers infers from its geometry. So the same
-// exchange priced on one kind is not the same price as on a kind of another depth, and that
-// is this field's proof rather than a name the model does not have -- New refuses those
-// (TestGatheredPrefillPlanRefusesNamesTheModelDoesNotHave), so an unpriced silent fallback
-// can no longer stand in for one.
-//
-// Two kinds of EQUAL depth and like geometry do coincide, and that is not a defect: the
-// exchange costs what its layers cost. What must not happen is every kind coinciding, which
-// is what ignoring the name would look like.
+// An exchange applies to every layer of its kind; other kinds retain their inferred gather.
 func TestExchangeLayerKindSelectsTheLayersThatGather(t *testing.T) {
 	in := gatheredCase(t)
 	base, err := New(in)
@@ -131,7 +122,6 @@ func TestExchangeLayerKindSelectsTheLayersThatGather(t *testing.T) {
 		t.Fatalf("one exchange prices the same (%v) on all %d layer kinds, so the kind it names "+
 			"is not read", prices, len(prices))
 	}
-	// A deeper kind runs the exchange more times, so it cannot cost what a shallower one does.
 	for a, pa := range prices {
 		for b, pb := range prices {
 			if depth[a] != depth[b] && pa == pb {
@@ -142,10 +132,7 @@ func TestExchangeLayerKindSelectsTheLayersThatGather(t *testing.T) {
 	}
 }
 
-// exchangeLaunches is the launch count the FIXTURE states, computed from the plan and the
-// graph rather than from stepKernels: one per metadata gather, once per step, and one per
-// exchange entry per layer of the kind it names. Deriving the expectation from the code under
-// test would let an implementation that drops a term drop it from the expectation too.
+// Count metadata once per step and exchange entries once per matching layer.
 func exchangeLaunches(t *testing.T, k *Kernel, p *plan.PoolPlan) int {
 	t.Helper()
 	n := len(p.PrefillMetadataBytes) + len(p.PrefillTailMetadataBytes)
@@ -162,15 +149,6 @@ func exchangeLaunches(t *testing.T, k *Kernel, p *plan.PoolPlan) int {
 	return n
 }
 
-// X13: the exchanges add one kernel launch per metadata gather and one per exchange entry per
-// layer (stepKernels), and that count is charged as host time (launchSeconds, modeHost).
-// Nothing pinned it before: every case of TestGatheredPrefillPlanFieldsChangeTheirPrices
-// removes an exchange's BYTES along with its launches, and the bytes alone move the price, so
-// all of them pass with the launch term at zero.
-//
-// All THREE sources vary together here -- token gathers, per-layer tail gathers and the
-// per-step metadata -- because varying only the token gathers leaves a dropped
-// len(e.TailBytes) passing.
 func TestExchangeLaunchesAreCountedPerGatherAndLayer(t *testing.T) {
 	in := gatheredCase(t)
 	at := func(t *testing.T, copies int) (int, time.Duration) {
@@ -205,7 +183,7 @@ func TestExchangeLaunchesAreCountedPerGatherAndLayer(t *testing.T) {
 		}
 	}
 	if perCopy <= 2 {
-		t.Fatal("the fixture states no per-layer exchanges, so this proves nothing")
+		t.Fatal("expected at least one per-layer exchange in the fixture")
 	}
 	n0, h0 := at(t, 0)
 	n1, h1 := at(t, 1)
@@ -214,9 +192,7 @@ func TestExchangeLaunchesAreCountedPerGatherAndLayer(t *testing.T) {
 		t.Errorf("a token gather and a tail gather on every stated layer kind, plus the metadata, "+
 			"add %d then %d launches, want %d each", n1-n0, n2-n1, perCopy)
 	}
-	// Host time is affine in the launch count, so one more copy costs what the one before it
-	// did. Equal to the nanosecond each term is rounded to: the two points truncate their own
-	// float seconds independently (seconds()), so they may differ by one tick either way.
+	// Each host duration is rounded separately to nanoseconds.
 	if skew := (h2 - h1) - (h1 - h0); skew < -2*time.Nanosecond || skew > 2*time.Nanosecond {
 		t.Errorf("the first added copy costs %s of host time and the second %s (%s apart); the "+
 			"host term is affine in the launch count, so they are equal", h1-h0, h2-h1, skew)
@@ -227,15 +203,7 @@ func TestExchangeLaunchesAreCountedPerGatherAndLayer(t *testing.T) {
 	}
 }
 
-// The absolute host cost of the exchange launches, against the fixture's own per-launch
-// coefficients, on a step whose launch mode is stated rather than inferred. Linearity alone
-// would pass with every launch priced at twice its cost.
-//
-// Under a FULL decode graph modeHost returns replayPerStep and ignores the kernel count, so
-// the whole per-launch cost here is launchPerKernel -- which is also why the exchanges' own
-// launches must still be counted on a decode step (stepKernels charges them whenever
-// dcp <= 1). This is the form TestRoutingLaunchSeparatesAModularFromAMonolithicResolution
-// uses, with its tolerance.
+// Full graph replay has a fixed host cost. Only launchPerKernel scales with the count.
 func TestExchangeLaunchesCostTheirLaunchPriceUnderAFullDecodeGraph(t *testing.T) {
 	in := gatheredCase(t)
 	with, err := New(in)
@@ -271,10 +239,7 @@ func TestExchangeLaunchesCostTheirLaunchPriceUnderAFullDecodeGraph(t *testing.T)
 	}
 }
 
-// The same absolute check on an EAGER step, where modeHost charges launchEager a kernel on top
-// of launchPerKernel. The launch mode is stated on the plan rather than reached by exceeding
-// the capture ceiling: past the ceiling targetHost returns max(eager, captured), so a step
-// over it is not guaranteed to settle at the eager price.
+// Eager dispatch adds launchEager to the cost of each kernel.
 func TestExchangeLaunchesCostTheirLaunchPriceUnderAnEagerStep(t *testing.T) {
 	in := gatheredCase(t)
 	eager := func(l *plan.Lowered) {
@@ -313,9 +278,6 @@ func TestExchangeLaunchesCostTheirLaunchPriceUnderAnEagerStep(t *testing.T) {
 	}
 }
 
-// A name that matches nothing in the graph is a renamed role or layer kind, not a variant
-// that lacks it: the plan would otherwise fall back to the inferred gather, or price nothing,
-// with no error. This is the check New already makes for an added collective.
 func TestGatheredPrefillPlanRefusesNamesTheModelDoesNotHave(t *testing.T) {
 	in := gatheredCase(t)
 	for _, c := range []struct {
@@ -339,7 +301,7 @@ func TestGatheredPrefillPlanRefusesNamesTheModelDoesNotHave(t *testing.T) {
 			cs.Lowered = &p
 			_, err := New(cs)
 			if err == nil {
-				t.Fatal("the plan was accepted, so its gathers would go unpriced in silence")
+				t.Fatal("expected an error for an unknown layer kind or role")
 			}
 			if !strings.Contains(err.Error(), c.want) {
 				t.Fatalf("error %q does not say %q", err, c.want)

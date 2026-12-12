@@ -153,9 +153,6 @@ func TestV41PCPPrefillOnEightGPUs(t *testing.T) {
 	}
 }
 
-// executionSettings are the three the gate used to require, each left at the default a real
-// deployment leaves it at. vLLM's MoE dispatch and the attention/compressor exchanges read
-// none of them.
 var executionSettings = []struct {
 	name string
 	edit func(*engineconfig.Engine)
@@ -166,10 +163,6 @@ var executionSettings = []struct {
 	{"cuda graphs on", func(e *engineconfig.Engine) { e.EnforceEager = false }},
 }
 
-// Before this was fixed the gate required all three to be stated, so the default deployment
-// fell back to the generic plan, which routes only the local rows to the experts: TP1/PCP8
-// priced a 32K prefill 1.9x cheaper than the same layout with all three stated, for a reason
-// vLLM does not have.
 func TestV41PCPPricesRemoteExpertInputUnderEveryExecutionSetting(t *testing.T) {
 	b := prefillOf(32768, 98304)
 	for _, tc := range executionSettings {
@@ -188,10 +181,7 @@ func TestV41PCPPricesRemoteExpertInputUnderEveryExecutionSetting(t *testing.T) {
 	}
 }
 
-// The settings change how a step is scheduled and captured, which is host time, not how much
-// expert or collective work the step does. So those two must be identical across them: that
-// equality is the gap this change closed, and a per-class check states it without depending
-// on the host terms the settings legitimately move.
+// Compare device work only: graph capture and scheduling can change host time.
 func TestV41PCPExpertAndExchangeWorkIsTheSameUnderEveryExecutionSetting(t *testing.T) {
 	b := prefillOf(32768, 98304)
 	for _, width := range []int{2, 4, 8} {
@@ -216,9 +206,6 @@ func TestV41PCPExpertAndExchangeWorkIsTheSameUnderEveryExecutionSetting(t *testi
 	}
 }
 
-// v41PCPDSparkInputs is the one speculative layout that reaches the specialized plan:
-// refuseV4PCP refuses every other drafter under PCP, so fixed-length DSpark at pp 1 without
-// adaptive verification is the whole speculative surface here.
 func v41PCPDSparkInputs(t testing.TB, width int) Inputs {
 	t.Helper()
 	in := v41PCPInputs(t, width)
@@ -228,10 +215,6 @@ func v41PCPDSparkInputs(t testing.TB, width int) Inputs {
 	return in
 }
 
-// A prompt-prefill step under fixed DSpark gathers exactly what a non-speculative one does --
-// there are no draft rows in it -- so the routed expert input must be priced from every
-// context rank. The drafter used to gate it, which left this deployment counting expert work
-// at the local rows only, under-priced by the PCP width.
 func TestV41PCPPricesRemoteExpertInputUnderFixedDSparkPrefill(t *testing.T) {
 	b := prefillOf(32768, 98304)
 	for _, width := range []int{2, 4, 8} {
@@ -249,10 +232,7 @@ func TestV41PCPPricesRemoteExpertInputUnderFixedDSparkPrefill(t *testing.T) {
 	}
 }
 
-// PrefillExpertsGathered is a DEPLOYMENT field, so a verify step reads it too. It must count
-// the rows that step actually runs, each once: the local rows plus the rows the other context
-// ranks hold, since PCP distributes decode rows round-robin at dcp 1 (shardDecodes). Double
-// counting them, or dropping the remote ones, both show up here.
+// With DCP1, PCP distributes decode requests across context ranks.
 func TestV41PCPVerifyStepCountsEachExecutedRowOnce(t *testing.T) {
 	const requests, queryLen = 16, 3
 	for _, width := range []int{2, 4, 8} {
@@ -265,7 +245,6 @@ func TestV41PCPVerifyStepCountsEachExecutedRowOnce(t *testing.T) {
 			}
 			b := decodeBatch(requests, queryLen, 8192)
 			got := k.StepTime(b)
-			// Every row of the step, wherever its context rank holds it, counted once.
 			fewer := buildEditingPlan(t, in, func(p *plan.Lowered) {
 				p.Plan.PrefillExpertsGathered = false
 			}).StepTime(b)
@@ -273,8 +252,6 @@ func TestV41PCPVerifyStepCountsEachExecutedRowOnce(t *testing.T) {
 				t.Fatalf("the verify step routes no more expert work with the gather than without: "+
 					"%s against %s", got.PerClass[kernel.ClassGroupedMoE], fewer.PerClass[kernel.ClassGroupedMoE])
 			}
-			// At pcp N the rank runs a 1/N share of the rows but the pool sees them all, so the
-			// expert work must not change with the width.
 			if width == 2 {
 				return
 			}
@@ -288,10 +265,6 @@ func TestV41PCPVerifyStepCountsEachExecutedRowOnce(t *testing.T) {
 	}
 }
 
-// The cost of keeping the exchanges gated: it is a deployment decision, so an ordinary
-// prompt-prefill step in a DSpark deployment takes the inferred gather too, not only a verify
-// step. This pins that trade-off so it cannot drift unnoticed, and fails the day the
-// speculative exchange shapes are audited and the gate goes.
 func TestV41PCPDSparkKeepsTheInferredExchanges(t *testing.T) {
 	var spec, plain plan.Lowered
 	buildEditingPlan(t, v41PCPDSparkInputs(t, 4), func(p *plan.Lowered) { spec = *p })
@@ -302,6 +275,6 @@ func TestV41PCPDSparkKeepsTheInferredExchanges(t *testing.T) {
 			len(spec.Plan.PrefillExchanges), len(spec.Plan.GatheredTokenRoles))
 	}
 	if len(plain.Plan.PrefillExchanges) == 0 {
-		t.Error("the non-speculative deployment states no exchanges, so this proves nothing")
+		t.Error("expected explicit prefill exchanges without speculation")
 	}
 }
