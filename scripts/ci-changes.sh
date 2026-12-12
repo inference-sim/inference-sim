@@ -32,7 +32,8 @@
 # classed by directory. Their non-test, non-testdata files are imported by the simulator, so a
 # change there runs the jobs that link them: substrate Go files run every group, substrate data
 # files run base+structure+substrate (tiered: nightly covers oracles), substrate/prereg, ledger
-# and tools mark only substrate; engines/vllm runs vllm plus base groups, engines/sglang runs
+# and tools mark only substrate, substrate/decision (sim/cmd only, not the engines) runs the base
+# groups and substrate without the oracles; engines/vllm runs vllm plus base groups, engines/sglang runs
 # sglang plus base groups. A test file or a testdata/ file there turns on only its own group
 # (plus lint and cmd for a Go file, which scan every Go source). Any other path under engines/,
 # even a .go file, is unclassified and runs everything. `structure` is the cross-directory
@@ -139,6 +140,17 @@ classify() {
     substrate/prereg/*|substrate/ledger/*|substrate/tools/*)
       mark substrate
       ;;
+    # substrate/decision is imported by sim and cmd but NOT the engines (go list -deps ./engines/...
+    # names no substrate/decision package), so a change there cannot shift an engine adapter: run the
+    # base Go/test/lint groups and substrate, but not the vllm/sglang oracles. Must precede
+    # substrate/* below. Tiered like a substrate data file: a push to main and the nightly cover the
+    # oracles if that ever changes.
+    substrate/decision/*)
+      mark substrate
+      case "$p" in
+        *_test.go|*/testdata/*) ;;
+        *) for g in $base_groups structure substrate; do mark "$g"; done ;;
+      esac ;;
     substrate/*)
       mark substrate
       case "$p" in

@@ -136,6 +136,8 @@ func TestCIChangesSampleChangeLists(t *testing.T) {
 			groupsOf("build lint cmd structure substrate")},
 		{"substrate/tools production code only turns on substrate", []string{"substrate/tools/release/main.go"},
 			groupsOf("build lint cmd structure substrate")},
+		{"substrate/decision (sim/cmd only, not engines): base groups + substrate, no oracles", []string{"substrate/decision/decide.go"},
+			withoutGroups(everything, "vllm", "sglang")},
 		{"a substrate data file runs every job (tiered: without oracles)", []string{"substrate/catalog/models/a/graph.yaml"}, withoutGroups(everything, "vllm", "sglang")},
 		{"vllm production code runs everything but the other directories",
 			[]string{"engines/vllm/core/batch.go"}, withoutGroups(everything, "substrate", "sglang")},
