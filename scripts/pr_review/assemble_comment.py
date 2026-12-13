@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""assemble_comment.py — combine the three reviewers' outputs into ONE PR comment.
+"""assemble_comment.py — combine the two reviewers' outputs into ONE PR comment.
 
 A reviewer that failed or produced nothing is reported as "did not complete",
 never silently dropped (R1): a missing section must read as "we don't know", not
@@ -21,7 +21,6 @@ def _section(title: str, path: str) -> str:
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--pr", required=True)
-    ap.add_argument("--archon", default="")
     ap.add_argument("--qa", default="")
     ap.add_argument("--blis", default="")
     ap.add_argument("--head-sha", default="", help="the commit SHA that was reviewed")
@@ -31,7 +30,7 @@ def main() -> int:
     args = ap.parse_args()
 
     # Name the reviewed commit so a reader knows exactly what was assessed — the
-    # worktree, archon and diff are all pinned to this SHA.
+    # worktree and diff are both pinned to this SHA.
     reviewed = f" · reviewed at `{args.head_sha}`" if args.head_sha else ""
 
     # STALE: the head moved (or couldn't be confirmed) during the review. We do
@@ -55,18 +54,16 @@ def main() -> int:
     parts = [
         f"## /pr-review — PR #{args.pr}{reviewed}",
         "",
-        "_Automated, **advisory** review (archon + blis-pr-review + qa-review). "
+        "_Automated, **advisory** review (blis-pr-review + qa-review). "
         "It gates nothing and merges nothing; a human maintainer decides._",
         "",
-        _section("Architecture (archon)", args.archon),
         _section("Correctness (blis-pr-review)", args.blis),
         _section("Cross-vendor (qa-review)", args.qa),
     ]
     body = "\n".join(parts).rstrip() + "\n"
 
-    # GitHub rejects an issue comment over 65,536 chars. archon alone can approach
-    # 60 KB, so a legitimate combined review can exceed the limit and the post
-    # would fail. Truncate with a notice rather than lose the whole comment.
+    # GitHub rejects an issue comment over 65,536 chars, so a large combined
+    # review would fail to post. Truncate with a notice rather than lose the whole comment.
     LIMIT = 65000
     if len(body) > LIMIT:
         notice = "\n\n_… truncated — the combined review exceeded GitHub's comment limit; see the workflow run logs for the full output._\n"

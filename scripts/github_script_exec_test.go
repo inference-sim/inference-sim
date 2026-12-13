@@ -113,7 +113,7 @@ var denied = map[string]any{"repos.getCollaboratorPermissionLevel": map[string]a
 // maintain permission, and denies a reader and a non-collaborator.
 func TestCommentGates_AdmitOnlyWriters(t *testing.T) {
 	t.Parallel()
-	for _, step := range []string{"archon.yml:check-permissions/Check invoker", "deliver-implement.yml:check-permissions/Check invoker", "pr-review.yml:gate/Precise"} {
+	for _, step := range []string{"deliver-implement.yml:check-permissions/Check invoker", "pr-review.yml:gate/Precise"} {
 		t.Run(step, func(t *testing.T) {
 			t.Parallel()
 			run := scriptRunner(t, step)
@@ -158,7 +158,6 @@ func TestPRReviewGate_MatchesTheCommandAsAWholeToken(t *testing.T) {
 		"please /pr-review now":         "true",
 		"line one\n/pr-review\nline 3":  "true",
 		"/blis-pr-review":               "false",
-		"/archon-pr-review":             "false",
 		"/pr-review-extra":              "false",
 		"no command here":               "false",
 		"":                              "false",
@@ -176,39 +175,11 @@ func TestPRReviewGate_MatchesTheCommandAsAWholeToken(t *testing.T) {
 	}
 }
 
-func TestArchonRef_AcceptsOnlyAPlainRef(t *testing.T) {
-	t.Parallel()
-	run := scriptRunner(t, "archon.yml:archon-review/Parse archon ref")
-	cases := []struct {
-		body, ref string
-		failed    bool
-	}{
-		{"/archon-review --archon-ref feature/x-1.2_y", "feature/x-1.2_y", false},
-		{"/archon-review", "", false},
-		{"/archon-review --archon-ref $(rm -rf)", "", true},
-		{"/archon-review --archon-ref a;b", "", true},
-	}
-	for _, c := range cases {
-		r := run(map[string]any{"context": map[string]any{"payload": map[string]any{"comment": map[string]any{"body": c.body}}}})
-		if (len(r.Failed) > 0) != c.failed {
-			t.Errorf("%q: failed = %v, want %v", c.body, r.Failed, c.failed)
-		}
-		if !c.failed && r.Out["ref"] != c.ref {
-			t.Errorf("%q: ref = %q, want %q", c.body, r.Out["ref"], c.ref)
-		}
-		if c.failed {
-			if _, set := r.Out["ref"]; set {
-				t.Errorf("%q: an invalid ref was still output as %q", c.body, r.Out["ref"])
-			}
-		}
-	}
-}
-
 func TestResolvePRRefs_OutputsTheBaseAndHeadOfTheCommentedPR(t *testing.T) {
 	t.Parallel()
 	pr := map[string]any{"pulls.get": map[string]any{"data": map[string]any{
 		"base": map[string]any{"sha": "b" + strings.Repeat("0", 39)}, "head": map[string]any{"sha": "h" + strings.Repeat("1", 39)}, "body": nil}}}
-	for _, step := range []string{"archon.yml:archon-review/Resolve PR refs", "pr-review.yml:gate/Resolve PR refs"} {
+	for _, step := range []string{"pr-review.yml:gate/Resolve PR refs"} {
 		r := scriptRunner(t, step)(map[string]any{"responses": pr, "context": map[string]any{"issue": map[string]any{"number": 42}}})
 		if r.Out["base_sha"] != "b"+strings.Repeat("0", 39) || r.Out["head_sha"] != "h"+strings.Repeat("1", 39) {
 			t.Errorf("%s: outputs %v", step, r.Out)
@@ -216,11 +187,6 @@ func TestResolvePRRefs_OutputsTheBaseAndHeadOfTheCommentedPR(t *testing.T) {
 		if len(r.Calls) != 1 || r.Calls[0].Args["pull_number"] != float64(42) {
 			t.Errorf("%s: asked for %+v, want pull 42", step, r.Calls)
 		}
-	}
-	// archon also passes the PR body on, empty when the PR has none.
-	r := scriptRunner(t, "archon.yml:archon-review/Resolve PR refs")(map[string]any{"responses": pr})
-	if body, set := r.Out["body"]; !set || body != "" {
-		t.Errorf("a PR with no body: output body = %q (set %v), want the empty string", body, set)
 	}
 }
 
