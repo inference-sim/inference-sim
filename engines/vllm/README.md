@@ -56,7 +56,6 @@ dispatch and combine use local rows. Graph capture and async scheduling can chan
 Without speculation, the plan models SWA KV, compressor latent and boundary gathers,
 shared metadata, and indexer and cache work on gathered rows. Fixed-length DSpark uses
 the same expert-input count but keeps inferred cache gathers for both prefill and verification.
-Prefix cache hits can reduce gather sizes beyond what the plan models (inference-sim#2895).
 The pinned vLLM does not support PCP with KV transfer. These estimates use existing
 communication coefficients and have not been validated against GPU latency measurements.
 

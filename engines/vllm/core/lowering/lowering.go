@@ -410,14 +410,6 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 			p.PrefillMetadataBytes = v41PrefillMetadata(g)
 			p.PrefillTailMetadataBytes = []int{8}
 			p.PrefillMetadataSegmentLimit = 2 * resolved.MaxNumSeqs
-			if eng.EnablePrefixCaching == nil || *eng.EnablePrefixCaching {
-				note("enable_prefix_caching", "true",
-					"the prefill-context exchanges and the routed expert input are priced over every "+
-						"chunk row at every context rank; a rank that serves part of its chunk from the "+
-						"prefix cache gathers fewer rows than this, so a cache-hitting prefill step is "+
-						"priced high (the bounded-replay integration is "+
-						"https://github.com/inference-sim/inference-sim/issues/2895)")
-			}
 		} else {
 			note("speculative_config", "dspark",
 				"the routed expert input is priced from every prefill-context rank, but the "+
