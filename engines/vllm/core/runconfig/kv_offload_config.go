@@ -371,11 +371,19 @@ func (c KVOffloadConfig) CPUChunkCapacity() int64 {
 	if c.PerBlockBytes <= 0 || c.BlocksPerChunk <= 0 {
 		return 0
 	}
-	slot := c.PerBlockBytes * c.BlocksPerChunk
-	if !c.Simple {
-		slot = (slot + CPUOffloadPageBytes - 1) / CPUOffloadPageBytes * CPUOffloadPageBytes
+	// Check the budget per copy before multiplying. A chunk's token count
+	// can fit in int64 even when its byte count would overflow.
+	budget := c.CPUBytesToUse / max(1, c.CPUCopies)
+	if c.BlocksPerChunk > budget/c.PerBlockBytes {
+		return 0
 	}
-	return c.CPUBytesToUse / (slot * max(1, c.CPUCopies))
+	slot := c.PerBlockBytes * c.BlocksPerChunk
+	if c.Simple {
+		return budget / slot
+	}
+	// Count whole pages so rounding up cannot overflow either.
+	pagesPerSlot := (slot-1)/CPUOffloadPageBytes + 1
+	return (budget / CPUOffloadPageBytes) / pagesPerSlot
 }
 
 // CheckFitsOneChunk refuses an enabled config, PerBlockBytes resolved, whose CPU budget holds

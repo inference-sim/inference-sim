@@ -378,10 +378,12 @@ func KnownDeviceClasses(devices map[string]KVOffloadDevice) string {
 func ResolveKVOffloadConfig(scenario string, scenarioOffload *deployment.Offload, configPath string,
 	blockSizeTokens int64, data *load.Data) (runconfig.KVOffloadConfig, error) {
 	var fromScenario, fromFlag runconfig.KVOffloadConfig
+	var scenarioStatesChunkSize bool
 	if scenarioOffload != nil {
 		block, err := KVOffloadBlockFromDeployment(scenarioOffload)
 		var devices map[string]KVOffloadDevice
 		if err == nil {
+			scenarioStatesChunkSize = block.BlocksPerChunk != nil
 			devices, err = ResolveKVOffloadDevices(block, data)
 		}
 		if err == nil {
@@ -400,9 +402,11 @@ func ResolveKVOffloadConfig(scenario string, scenarioOffload *deployment.Offload
 	}
 	switch {
 	case scenarioOffload != nil && configPath != "":
-		// blis-schemas' Offload cannot state the chunk width (proposed field:
-		// offload.blocks_per_chunk), so the scenario leaves it unstated and the flag's applies.
-		fromScenario.BlockSize, fromScenario.BlocksPerChunk = fromFlag.BlockSize, fromFlag.BlocksPerChunk
+		// A file may supply an omitted width. Even an explicit one-block
+		// chunk must agree with the file after conversion to tokens.
+		if !scenarioStatesChunkSize {
+			fromScenario.BlockSize, fromScenario.BlocksPerChunk = fromFlag.BlockSize, fromFlag.BlocksPerChunk
+		}
 		if diff := OffloadConfigDiff(fromScenario, fromFlag); diff != "" {
 			return runconfig.KVOffloadConfig{}, fmt.Errorf("--kv-offload-config %q disagrees with scenario %q's offload block (%s); the "+
 				"scenario is the deployment, so the flag may only restate it -- drop the flag, or "+
@@ -462,7 +466,7 @@ func RefuseExplicitTierPhysics(block *KVOffloadBlock) error {
 // hierarchy as
 //
 //	offload: {tiers: [{tier: <catalog device class>, bytes}], connector, spec,
-//	          eviction_policy, prefetch_depth}
+//	          eviction_policy, prefetch_depth, connector_options}
 //
 // and BLIS simulates vLLM's OffloadingConnector, whose CPU tier is TieringOffloadingSpec's
 // cpu_bytes_to_use (vllm/v1/kv_offload/cpu/spec.py:173-190@3b3ffc97 and tiering/spec.py:9@3b3ffc97).
@@ -526,20 +530,29 @@ func KVOffloadBlockFromDeployment(o *deployment.Offload) (*KVOffloadBlock, error
 		return nil, fmt.Errorf("offload.connector %q is not simulated: BLIS models vLLM's "+
 			"OffloadingConnector, so state it (or leave the field out)", o.Connector)
 	}
-	if c, err := engineconfig.DecodeConnectorOptions(o.ConnectorOptions); err != nil {
+	block := &KVOffloadBlock{}
+	c, err := engineconfig.DecodeConnectorOptions(o.ConnectorOptions)
+	if err != nil {
 		return nil, fmt.Errorf("offload.connector_options: %w", err)
-	} else if c != nil && (len(c.SecondaryTiers) == 0 || len(statedConnectorOptions(c)) > 0) {
-		// A block stating only secondary_tiers names vLLM's p2p tier (engineconfig.ConnectorOptions
-		// accepts no other), which the vLLM engine builds itself (core/vllm offloadtiers_p2p.go);
-		// the offload this resolves is the CPU tier.
-		names := statedConnectorOptions(c)
-		if len(names) == 0 {
-			names = []string{"an empty block"}
+	}
+	if c != nil {
+		if c.BlocksPerChunk != 0 {
+			if o.Connector == SimpleConnector {
+				return nil, fmt.Errorf("offload.connector_options.blocks_per_chunk is an OffloadingConnector option: " +
+					"the SimpleCPUOffloadConnector offloads one GPU block at a time")
+			}
+			blocks := int64(c.BlocksPerChunk)
+			block.BlocksPerChunk = &blocks
 		}
-		return nil, fmt.Errorf("offload.connector_options (%s) is not simulated: blis-schemas added the "+
-			"connector options, and this offload resolver models the offload block's connector, spec, "+
-			"tiers and eviction_policy, so drop them",
-			strings.Join(names, ", "))
+		// The engine builds the p2p tier in secondary_tiers itself. Its CPU
+		// tier uses the same chunk width as a standalone CPU tier.
+		if names := unsupportedConnectorOptions(c); len(names) > 0 {
+			return nil, fmt.Errorf("offload.connector_options (%s) is not simulated: remove the unsupported options",
+				strings.Join(names, ", "))
+		}
+		if len(c.SecondaryTiers) == 0 && block.BlocksPerChunk == nil {
+			return nil, fmt.Errorf("offload.connector_options (an empty block) is not simulated: omit the block")
+		}
 	}
 	if o.Connector == SimpleConnector {
 		return simpleOffloadBlock(o)
@@ -552,7 +565,6 @@ func KVOffloadBlockFromDeployment(o *deployment.Offload) (*KVOffloadBlock, error
 		return nil, fmt.Errorf("offload.prefetch_depth %d is not simulated: a tier fetch is issued "+
 			"when batch formation needs it, so leave prefetch_depth out", o.PrefetchDepth)
 	}
-	block := &KVOffloadBlock{}
 	for i, t := range o.Tiers {
 		if t.Device == OffloadCPUTier {
 			b := t.Bytes
@@ -581,9 +593,8 @@ func KVOffloadBlockFromDeployment(o *deployment.Offload) (*KVOffloadBlock, error
 	return block, nil
 }
 
-// statedConnectorOptions are the connector options c states, by their scenario field names, in
-// declaration order, other than secondary_tiers (KVOffloadBlockFromDeployment).
-func statedConnectorOptions(c *engineconfig.ConnectorOptions) []string {
+// unsupportedConnectorOptions names unsupported settings in declaration order.
+func unsupportedConnectorOptions(c *engineconfig.ConnectorOptions) []string {
 	var out []string
 	add := func(stated bool, name string) {
 		if stated {
@@ -595,7 +606,6 @@ func statedConnectorOptions(c *engineconfig.ConnectorOptions) []string {
 	add(c.EnableOffload != nil, "enable_offload")
 	add(c.EnableCrossLayersBlocks != nil, "enable_cross_layers_blocks")
 	add(c.LazyOffload != nil, "lazy_offload")
-	add(c.BlocksPerChunk != 0, "blocks_per_chunk")
 	add(c.KVLoadFailurePolicy != "", "kv_load_failure_policy")
 	return out
 }
