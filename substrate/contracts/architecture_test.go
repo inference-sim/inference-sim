@@ -223,3 +223,34 @@ func TestPluginChecksImportOnlyWhatSUB1Allows(t *testing.T) {
 		}
 	}
 }
+
+// TestControlLoopImportsOnlyThePluginLayer: a control loop imports the control-loop contract and
+// runs its conformance suite (inference-sim/inference-sim#2826 H1), so they bring with them only
+// the standard library and the shared plugin layer they build on (#2888): the contract imports
+// contracts/plugin, and the suite also the contract and the base laws. Neither imports the
+// simulator.
+func TestControlLoopImportsOnlyThePluginLayer(t *testing.T) {
+	const mod = "github.com/inference-sim/inference-sim/substrate/contracts/"
+	for pkg, allowed := range map[string][]string{
+		"./controlloop":                 {"controlloop", "plugin"},
+		"./conformance/controllooptest": {"conformance/controllooptest", "controlloop", "plugin", "conformance/plugintest"},
+	} {
+		out, err := exec.Command("go", "list", "-deps", "-f", "{{if not .Standard}}{{.ImportPath}}{{end}}", pkg).Output()
+		if err != nil {
+			t.Fatalf("go list -deps %s: %v", pkg, err)
+		}
+		deps := strings.Fields(string(out))
+		if len(deps) == 0 {
+			t.Fatalf("go list -deps %s listed nothing; the check processes at least the package itself (X22)", pkg)
+		}
+		for _, dep := range deps {
+			ok := false
+			for _, a := range allowed {
+				ok = ok || dep == mod+a
+			}
+			if !ok {
+				t.Errorf("%s depends on %s; it uses only the standard library and the plugin layer (#2826 H1)", pkg, dep)
+			}
+		}
+	}
+}
