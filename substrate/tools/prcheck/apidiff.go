@@ -48,6 +48,7 @@ var experimentalContracts = map[string]string{
 	"github.com/inference-sim/inference-sim/substrate/contracts/conformance/plugincheck":                 "inference-sim/inference-sim#2888",
 	"github.com/inference-sim/inference-sim/substrate/contracts/conformance/plugincheck/cmd/plugincheck": "inference-sim/inference-sim#2888",
 	"github.com/inference-sim/inference-sim/substrate/contracts/controlloop":                             "inference-sim/inference-sim#2826",
+	"github.com/inference-sim/inference-sim/substrate/contracts/controlloop/controlloopconfig":           "inference-sim/inference-sim#2826",
 	"github.com/inference-sim/inference-sim/substrate/contracts/conformance/controllooptest":             "inference-sim/inference-sim#2826",
 }
 

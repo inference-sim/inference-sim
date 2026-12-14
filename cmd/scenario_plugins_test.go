@@ -4,12 +4,15 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
 	"gopkg.in/yaml.v3"
 
 	"github.com/inference-sim/inference-sim/sim"
+	"github.com/inference-sim/inference-sim/substrate/contracts/controlloop/controlloopconfig"
+	"github.com/inference-sim/inference-sim/substrate/contracts/plugin"
 	"github.com/inference-sim/inference-sim/substrate/contracts/plugin/pluginconfig"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/deployment"
 )
@@ -129,17 +132,39 @@ func TestPolicyBundleReservesThePluginsKey(t *testing.T) {
 	}
 }
 
-// withPlugins writes the test scenario with a control_loops block naming plugin hpa.
+// testControlLoopsEnv names, for a CLI leg (TestKernelCLILeg), the control loops its binary
+// carries, comma-separated.
+const testControlLoopsEnv = "BLIS_TEST_CONTROL_LOOPS"
+
+// withPlugins writes the test scenario with a control_loops block naming loop hpa, which
+// controls every role of the deployment's pool.
 func withPlugins(t *testing.T) (dir, name string) {
 	t.Helper()
+	return withControlLoop(t, func(d *deployment.Deployment) []any {
+		roles := []any{}
+		for _, p := range controlloopconfig.Pools(d) {
+			for _, r := range p.Roles {
+				roles = append(roles, r)
+			}
+		}
+		return []any{map[string]any{"name": d.Name, "roles": roles}}
+	})
+}
+
+// withControlLoop writes the test scenario with a control_loops block naming loop hpa, with the
+// pools value pools returns for the deployment.
+func withControlLoop(t *testing.T, pools func(d *deployment.Deployment) []any) (dir, name string) {
+	t.Helper()
 	return withDeployment(t, func(d *deployment.Deployment) {
-		d.ControlLoops = map[string]any{"plugins": []any{map[string]any{"name": "hpa", "settings": map[string]any{"target": 0.8}}}}
+		d.ControlLoops = map[string]any{"plugins": []any{map[string]any{"name": "hpa", "pools": pools(d), "settings": map[string]any{"target": 0.8}}}}
 	})
 }
 
 // A run names its plugins in the deployment; until a seam is hosted, a run refuses one at
-// start-up, naming it, rather than run without it.
+// start-up, naming it, rather than run without it. The leg's binary carries the loop hpa, so
+// the list is valid (#2826 H5) and the hosting refusal is what refuses it.
 func TestRunRefusesAPluginNoSeamHosts(t *testing.T) {
+	t.Setenv(testControlLoopsEnv, "hpa")
 	dir, name := withPlugins(t)
 	_, stderr, err := runKernelCLI(t, "run", "--scenarios", dir, "--scenario", name, "--num-requests", "5", "--rate", "5")
 	if err == nil || !saysAll(stderr, "blis run does not host plugins of seam", "control_loops", "hpa", "control_loops.plugins[0]") {
@@ -271,9 +296,99 @@ func TestFromResult_ReproducesABundleBesideAnEmptyPluginsList(t *testing.T) {
 
 // blis estimate takes the run's start-up and refuses a deployment that names a plugin too.
 func TestEstimateRefusesAPluginNoSeamHosts(t *testing.T) {
+	t.Setenv(testControlLoopsEnv, "hpa")
 	dir, name := withPlugins(t)
 	_, stderr, err := runKernelCLI(t, "estimate", "--scenarios", dir, "--scenario", name, "--num-requests", "5", "--rate", "5")
 	if err == nil || !saysAll(stderr, "blis estimate does not host plugins of seam", "control_loops", "hpa") {
 		t.Errorf("want a refusal naming the seam and the plugin, got %v\n%s", err, lastLines(stderr, 3))
+	}
+}
+
+// #2826 H5: blis run refuses, at start-up, a control-loop list the binary or the deployment
+// cannot honour, naming the entry, before the hosting refusal: stock blis carries no control
+// loop; a loop it carries that names a pool or role the deployment does not have; and a list
+// whose loop states no pools. A deployment its own validation refuses is not checked against
+// the list. A replay refuses any control-loop list for replay parity first (INV-13), whatever the
+// list states.
+func TestRunRefusesAControlLoopListItCannotHonour(t *testing.T) {
+	run := func(dir, name string) (string, error) {
+		_, stderr, err := runKernelCLI(t, "run", "--scenarios", dir, "--scenario", name, "--num-requests", "5", "--rate", "5")
+		return stderr, err
+	}
+	dir, name := withPlugins(t)
+	if stderr, err := run(dir, name); err == nil || !saysAll(stderr, "s.yaml", "control_loops.plugins[0]", "carries no control loop", "hpa", "are none") {
+		t.Errorf("stock blis: want the refusal of a loop it does not carry, got %v\n%s", err, lastLines(stderr, 3))
+	}
+	t.Setenv(testControlLoopsEnv, "hpa,keda")
+	for what, c := range map[string]struct {
+		pools func(*deployment.Deployment) []any
+		want  []string
+	}{
+		"unknown pool": {func(*deployment.Deployment) []any {
+			return []any{map[string]any{"name": "nope", "roles": []any{"prefill-decode"}}}
+		},
+			[]string{"control_loops.plugins[0].pools[0].name", "has no pool", "nope"}},
+		"unknown role": {func(d *deployment.Deployment) []any {
+			return []any{map[string]any{"name": d.Name, "roles": []any{"encode"}}}
+		},
+			[]string{"control_loops.plugins[0].pools[0].roles[0]", "encode", "is not a control-loop role"}},
+		"no pools": {nil, []string{"control_loops.plugins[0]", "names the pools it controls"}},
+	} {
+		var dir, name string
+		if c.pools == nil {
+			dir, name = withDeployment(t, func(d *deployment.Deployment) {
+				d.ControlLoops = map[string]any{"plugins": []any{map[string]any{"name": "hpa"}}}
+			})
+		} else {
+			dir, name = withControlLoop(t, c.pools)
+		}
+		stderr, err := run(dir, name)
+		if err == nil || !saysAll(stderr, c.want...) || strings.Contains(stderr, "does not host") {
+			t.Errorf("%s: want the refusal saying %q, got %v\n%s", what, c.want, err, lastLines(stderr, 3))
+		}
+	}
+	// A deployment its own validation refuses (here, no name) is not checked against the list;
+	// the hosting refusal still refuses it.
+	invalid, iname := withDeployment(t, func(d *deployment.Deployment) {
+		d.Name = ""
+		d.ControlLoops = map[string]any{"plugins": []any{map[string]any{"name": "hpa", "pools": []any{map[string]any{"name": "nope", "roles": []any{"decode"}}}}}}
+	})
+	if stderr, err := run(invalid, iname); err == nil || !saysAll(stderr, "blis run does not host plugins of seam") || strings.Contains(stderr, "has no pool") {
+		t.Errorf("an invalid deployment: want the hosting refusal and no check of the list, got %v\n%s", err, lastLines(stderr, 3))
+	}
+	plain, pname := withDeployment(t, func(*deployment.Deployment) {})
+	prefix := filepath.Join(t.TempDir(), "trace")
+	if _, stderr, err := runKernelCLI(t, "run", "--scenarios", plain, "--scenario", pname, "--num-requests", "5", "--rate", "5", "--trace-output", prefix); err != nil {
+		t.Fatalf("run for the trace: %v\n%s", err, lastLines(stderr, 3))
+	}
+	bad, bname := withControlLoop(t, func(*deployment.Deployment) []any {
+		return []any{map[string]any{"name": "nope", "roles": []any{"decode"}}}
+	})
+	_, stderr, err := runKernelCLI(t, "replay", "--scenarios", bad, "--scenario", bname, "--trace-header", prefix+".yaml", "--trace-data", prefix+".csv")
+	if err == nil || !saysAll(stderr, "blis replay does not support plugins of seam", "INV-13") {
+		t.Errorf("replay of an invalid list: want the replay-parity refusal first, got %v\n%s", err, lastLines(stderr, 3))
+	}
+}
+
+type fakeSeam struct {
+	name  string
+	names []string
+}
+
+func (s fakeSeam) Name() string    { return s.name }
+func (s fakeSeam) Names() []string { return s.names }
+
+// The control loops a binary carries are the plugins of its control_loops seam; a binary that
+// declares no such seam, as stock blis does, carries none.
+func TestCarriedLoops(t *testing.T) {
+	seams := []plugin.Carried{fakeSeam{"a_seam", []string{"x"}}, fakeSeam{"control_loops", []string{"hpa", "keda"}}}
+	if got := carriedLoops(seams); !slices.Equal(got, []string{"hpa", "keda"}) {
+		t.Errorf("carriedLoops = %v, want the control_loops seam's [hpa keda]", got)
+	}
+	if got := carriedLoops(seams[:1]); got != nil {
+		t.Errorf("no control_loops seam: carriedLoops = %v, want none", got)
+	}
+	if got := controlLoopNames(); got != nil {
+		t.Errorf("the test binary, like stock blis, carries control loops %v", got)
 	}
 }

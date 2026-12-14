@@ -254,3 +254,24 @@ func TestControlLoopImportsOnlyThePluginLayer(t *testing.T) {
 		}
 	}
 }
+
+// TestControlLoopConfigDoesNotLinkTheContract: stock blis reads a deployment's control-loop list
+// (inference-sim/inference-sim#2826 H5) through controlloopconfig, so the package does not
+// import the control-loop contract, whose initializer declares its seam: a binary that only
+// reads the list declares no seam it does not host. It imports no simulator package either.
+func TestControlLoopConfigDoesNotLinkTheContract(t *testing.T) {
+	const mod = "github.com/inference-sim/inference-sim/"
+	out, err := exec.Command("go", "list", "-deps", "-f", "{{if not .Standard}}{{.ImportPath}}{{end}}", "./controlloop/controlloopconfig").Output()
+	if err != nil {
+		t.Fatalf("go list -deps ./controlloop/controlloopconfig: %v", err)
+	}
+	deps := strings.Fields(string(out))
+	if len(deps) == 0 {
+		t.Fatal("go list -deps listed nothing; the check processes at least the package itself (X22)")
+	}
+	for _, dep := range deps {
+		if dep == mod+"substrate/contracts/controlloop" || strings.HasPrefix(dep, mod+"sim") || strings.HasPrefix(dep, mod+"cmd") {
+			t.Errorf("controlloopconfig depends on %s; it reads the list without linking the contract or the simulator (#2826 H5)", dep)
+		}
+	}
+}
