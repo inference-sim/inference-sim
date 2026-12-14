@@ -190,6 +190,27 @@ class GenFieldsTest(unittest.TestCase):
                 gen_fields.build(self.src, st2)
             self.assertIn(bad, str(e.exception), "a name that is not a removed flag, or is a field, is refused")
 
+    def test_write_as_is_written_after_the_source_for_every_field_and_a_gap_is_refused(self):
+        st = status_for(self.src)
+        names = [(f["source"], f["name"]) for f in gen_fields.build(self.src, st)["fields"]]
+        # Each placement's keys are in reverse, so the order the test sees is the generator's.
+        placed = {s + ":" + n: {"path": n, "in": "engine.env" if s == "env" else "engine"} for s, n in names}
+        doc = json.loads(gen_fields.render(gen_fields.build(self.src, st, write_as=placed)))
+        for f in doc["fields"]:
+            self.assertEqual(list(f)[:3], ["name", "source", "write_as"])
+            self.assertEqual(list(f["write_as"]), ["in", "path"])
+            self.assertEqual(f["write_as"]["path"], f["name"])
+        gone = names[0][0] + ":" + names[0][1]
+        missing = dict(placed)
+        del missing[gone]
+        with self.assertRaises(SystemExit) as e:
+            gen_fields.build(self.src, st, write_as=missing)
+        self.assertIn(gone, str(e.exception))
+        self.assertIn("go run ./cmd/writeas", str(e.exception))
+        with self.assertRaises(SystemExit) as e:
+            gen_fields.build(self.src, st, write_as=dict(placed, **{"config:gone": {"in": "none"}}))
+        self.assertIn("config:gone", str(e.exception))
+
     def test_a_status_entry_for_a_removed_flag_with_no_extra_config_is_stale(self):
         st = status_for(self.src)
         st["fields"]["config:enable_old_fusion"] = {"status": "not_modelled", "evidence": {"issue": "inference-sim/inference-sim#2344"},

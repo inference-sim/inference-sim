@@ -33,6 +33,9 @@ the cost model, a hardware fact, a coefficient or a router; those are the substr
 - **Every configuration field has a status.** `fields.json` lists each field and environment
   variable the release reads, with its status (`modelled` with evidence, `inert`, or
   `not_modelled` citing an open issue), written from `fields/status.json` and vLLM's own source.
+  Each entry's `write_as` says where a scenario states it (the engine block, its `env`, the
+  pool's `parallel` block, a command-line option, derived from another setting, or nowhere);
+  `engines/vllm/cmd/writeas` derives it from the keys the engine block takes.
   `surface.json` lists every connector, tier, speculative method, policy and KV-cache spec type
   with its status, and also the tuned-MoE selection rule and device files, the engine defaults,
   the KV-event emitters and report modes, the async-scheduling and step-input mechanisms, the
@@ -85,7 +88,8 @@ below, which CI fetches), and CI compares each with the committed file (`--check
 of each generator gives its full usage:
 
 ```sh
-python3 -I fields/gen_fields.py vllm-source fields/status.json > fields.json
+go run ./cmd/writeas | python3 -I fields/gen_fields.py vllm-source fields/status.json \
+    --value-classes fields/value_classes.json --write-as /dev/stdin > fields.json
 python3 -I fields/gen_classes.py vllm-source fields.json > fields/value_classes.json
 python3 -I kernels/regen.py            # kernel_impls.json; needs the network
 go run ./cmd/metricsmanifest -vllm vllm-source

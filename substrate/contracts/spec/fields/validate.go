@@ -71,6 +71,11 @@ func (f *Field) validate(p *validate.Problems) {
 	default:
 		p.Field("source", "must be %q or %q, got %q", SourceConfig, SourceEnv, f.Source)
 	}
+	if f.WriteAs != nil {
+		wp := &validate.Problems{}
+		f.WriteAs.validate(wp)
+		p.Merge("write_as", wp)
+	}
 	f.validateEvidence(p)
 	f.ValueClasses.validate(p, f.Status)
 	est := &validate.Problems{}
@@ -269,4 +274,55 @@ func (c Clause) validate(p *validate.Problems) {
 	if set == 0 {
 		p.Errorf("a clause must set at least one key, or it would hold for every value")
 	}
+}
+
+// validate checks a placement and the keys it takes: a path for a key the scenario states, a
+// setting for a derived value, and neither for none.
+func (w WriteAs) validate(p *validate.Problems) {
+	switch w.In {
+	case PlacementEngine, PlacementEngineEnv, PlacementPoolParallel, PlacementFlag:
+		switch {
+		case w.Path == "":
+			p.Field("path", "required with in %q: the key the scenario states", w.In)
+		case w.In == PlacementFlag && !strings.HasPrefix(w.Path, "--"):
+			p.Field("path", "with in %q must be a command-line option starting --, got %q", w.In, w.Path)
+		case w.In == PlacementEngineEnv && strings.Contains(w.Path, "."):
+			p.Field("path", "with in %q is one environment variable, got the dotted %q", w.In, w.Path)
+		case w.In != PlacementFlag && hasEmptySegment(w.Path):
+			p.Field("path", "must be dot-separated keys with none empty, got %q", w.Path)
+		}
+		if w.From != "" {
+			p.Field("from", "only with in %q, got in %q", PlacementDerived, w.In)
+		}
+	case PlacementDerived:
+		if w.Path != "" {
+			p.Field("path", "not allowed with in %q: no key states the value", w.In)
+		}
+		switch {
+		case w.From == "":
+			p.Field("from", "required with in %q: the setting the value is derived from", w.In)
+		case hasEmptySegment(w.From):
+			p.Field("from", "must be dot-separated keys with none empty, got %q", w.From)
+		}
+	case PlacementNone:
+		if w.Path != "" {
+			p.Field("path", "not allowed with in %q: no key takes the field", w.In)
+		}
+		if w.From != "" {
+			p.Field("from", "only with in %q, got in %q", PlacementDerived, w.In)
+		}
+	default:
+		p.Field("in", "must be one of %q, %q, %q, %q, %q, %q, got %q", PlacementEngine, PlacementEngineEnv,
+			PlacementPoolParallel, PlacementFlag, PlacementDerived, PlacementNone, w.In)
+	}
+}
+
+// hasEmptySegment reports whether a dotted path has an empty key: "", ".a", "a." or "a..b".
+func hasEmptySegment(path string) bool {
+	for _, s := range strings.Split(path, ".") {
+		if s == "" {
+			return true
+		}
+	}
+	return false
 }

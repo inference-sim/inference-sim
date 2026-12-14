@@ -1006,12 +1006,21 @@ func checkNCCLEnv(env map[string]string) error {
 func unreadEnv(env map[string]string) []string {
 	var out []string
 	for k := range env {
-		if _, nccl := ncclEnv[k]; !nccl && !slices.Contains(readEnv, k) && !slices.Contains(inertEnv, k) {
+		if !TakesEnv(k) {
 			out = append(out, k)
 		}
 	}
 	sort.Strings(out)
 	return out
+}
+
+// TakesEnv reports whether the engine block's env may state the variable name: the engine reads
+// it (readEnv, ncclEnv) or knows it inert (inertEnv). Every other variable is refused at its name
+// (refuseUnmodelled), whatever its value. The field list's write_as is generated from it
+// (cmd/writeas).
+func TakesEnv(name string) bool {
+	_, nccl := ncclEnv[name]
+	return nccl || slices.Contains(readEnv, name) || slices.Contains(inertEnv, name)
 }
 
 // checkAdaptiveVerification refuses speculative.enable_adaptive_verification where vLLM refuses

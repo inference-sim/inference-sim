@@ -213,8 +213,9 @@ type matrixOutcome struct {
 }
 
 type matrixRunner struct {
-	blis string
-	dir  string
+	blis   string
+	dir    string
+	parity *checkParity // the --check leg, nil unless BLIS_CHECK_PARITY=1
 }
 
 func newMatrixRunner(t *testing.T) *matrixRunner {
@@ -230,7 +231,7 @@ func newMatrixRunner(t *testing.T) *matrixRunner {
 	if err := os.WriteFile(filepath.Join(dir, "router", "pd-always.yaml"), pick, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	return &matrixRunner{blis: builtBlis(t), dir: dir}
+	return &matrixRunner{blis: builtBlis(t), dir: dir, parity: newCheckParity()}
 }
 
 // matrixScenario is the Scenario + Deployment document of one cell. The engine settings are the
@@ -309,12 +310,22 @@ func (r *matrixRunner) run(t *testing.T, c matrixCell) matrixOutcome {
 	if err := os.WriteFile(filepath.Join(r.dir, file), []byte(doc), 0o644); err != nil {
 		return matrixOutcome{reason: "writing the scenario: " + err.Error()}
 	}
-	cmd := exec.Command(r.blis, "run", "--scenarios", r.dir, "--scenario", file,
+	args := []string{"run", "--scenarios", r.dir, "--scenario", file,
 		"--rate", "4", "--num-requests", fmt.Sprint(matrixRequests),
-		"--prompt-tokens", fmt.Sprint(matrixPromptTokens), "--output-tokens", fmt.Sprint(matrixOutputTokens))
+		"--prompt-tokens", fmt.Sprint(matrixPromptTokens), "--output-tokens", fmt.Sprint(matrixOutputTokens)}
+	cmd := exec.Command(r.blis, args...)
 	var out, errBuf bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errBuf
 	err := cmd.Run()
+	if _, isExit := err.(*exec.ExitError); err == nil || isExit {
+		// The parity leg (BLIS_CHECK_PARITY=1): an engine refusing every request is a refusal the
+		// run reports only while it runs.
+		var runtime string
+		if m := matrixEngineRefused.FindStringSubmatch(errBuf.String()); err == nil && m != nil {
+			runtime = m[1]
+		}
+		r.parity.leg(c.key(), r.blis, args, err, errBuf.String(), runtime)
+	}
 	_ = os.Remove(filepath.Join(r.dir, file))
 	if err != nil {
 		if _, isExit := err.(*exec.ExitError); !isExit {
@@ -886,6 +897,7 @@ func TestClusterMatrix_EveryCellSimulatesOrIsRefusedWithItsReason(t *testing.T) 
 	close(next)
 	wg.Wait()
 	close(results)
+	r.parity.report(t, "cluster matrix")
 	byKey := map[string]matrixOutcome{}
 	for res := range results {
 		byKey[res.cell.key()] = res.out

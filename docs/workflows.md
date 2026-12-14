@@ -41,7 +41,8 @@ Write one scenario file per configuration you want to compare: the same model, c
 workload, with different layouts (tensor-, expert- and data-parallel widths, prefill and decode
 pools) or engine settings. `examplescenarios/` shows the format; the two `gpt-oss-120b-h100-*`
 files there are two candidates of one case. A configuration BLIS does not support is refused by
-name when you run it; keep it in the case (step 4).
+name when you run it; keep it in the case (step 4). `blis run --check` with the same flags gives
+that verdict and the refusal's message without simulating (README.md, `blis run --check`).
 
 **Decide** here: which configurations are worth simulating. Each one costs a run per rung of the
 ladder, a few seconds for a fixed-length workload and up to hours for an agentic trace.

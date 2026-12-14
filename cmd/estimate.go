@@ -86,7 +86,7 @@ func init() {
 	resultFlagsExempt["estimate"][ablationFlag] = "evaluator.path (the Result names the removed parts)"
 	for name, home := range resultFlagsExempt["run"] {
 		switch name {
-		case "replications", "max-replications", "interval-width", "trace-output", "saturation-report":
+		case "replications", "max-replications", "interval-width", "trace-output", "saturation-report", "check":
 			continue
 		}
 		resultFlagsExempt["estimate"][name] = home

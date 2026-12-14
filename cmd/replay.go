@@ -56,8 +56,16 @@ Known limitations:
 
 Example:
   blis replay --trace-header t.yaml --trace-data d.csv \
-    --scenario <scenario.yaml> --scenarios <dir>`,
+    --scenario <scenario.yaml> --scenarios <dir>
+
+With --check, replay applies every start-up rule (the trace load among them) and stops before the
+first simulated step: it prints one check document ({"valid", "refusals", "warnings"}) instead of a
+Result, and exits 0 when the replay is valid, 1 when it is refused, 2 when it could not run.`,
 	Run: func(cmd *cobra.Command, args []string) {
+		if checkOnly {
+			runCheck(func() { replayCommand(cmd, "replay", (*replaySession).check) })
+			return
+		}
 		replayCommand(cmd, "replay", (*replaySession).runExact)
 	},
 }
@@ -95,9 +103,10 @@ func replayCommand(cmd *cobra.Command, command string, evaluate func(*replaySess
 	var err error
 	level, err := logrus.ParseLevel(logLevel)
 	if err != nil {
-		logrus.Fatalf("Invalid log level: %s", logLevel)
+		checkInputFatalf("Invalid log level: %s", logLevel)
 	}
 	logrus.SetLevel(level)
+	checkWarnLevel()
 	applyFrameDocument(command, cmd)
 	validateRouterFlags()
 	checkResultFlags()
@@ -114,7 +123,7 @@ func replayCommand(cmd *cobra.Command, command string, evaluate func(*replaySess
 	// One resolver names the workload source for every inference command (SIM-24).
 	kind, srcErr := resolveWorkloadSource(cmd, command)
 	if srcErr != nil {
-		logrus.Fatalf("%v", srcErr)
+		checkInputFatalf("%v", srcErr) // the command line names no source, or names two
 	}
 	if command == "estimate" && kind == sourceAgentic {
 		// estimate's one --workload-spec and --concurrency state the agentic replay's too
@@ -125,16 +134,16 @@ func replayCommand(cmd *cobra.Command, command string, evaluate func(*replaySess
 	}
 	if kind == sourceTrace {
 		if traceHeaderPath == "" {
-			logrus.Fatalf("--trace-header is required")
+			checkInputFatalf("--trace-header is required")
 		}
 		if traceDataPath == "" {
-			logrus.Fatalf("--trace-data is required")
+			checkInputFatalf("--trace-data is required")
 		}
 		if _, statErr := os.Stat(traceHeaderPath); os.IsNotExist(statErr) {
-			logrus.Fatalf("--trace-header file not found: %s", traceHeaderPath)
+			checkInputFatalf("--trace-header file not found: %s", traceHeaderPath)
 		}
 		if _, statErr := os.Stat(traceDataPath); os.IsNotExist(statErr) {
-			logrus.Fatalf("--trace-data file not found: %s", traceDataPath)
+			checkInputFatalf("--trace-data file not found: %s", traceDataPath)
 		}
 	}
 	// Same as runCmd: the deployment and the engine knobs come
@@ -683,7 +692,12 @@ func replayCommand(cmd *cobra.Command, command string, evaluate func(*replaySess
 
 // runExact is the evaluator of blis replay: the event loop over the cluster the start-up built, and
 // the Result with the sections for each request.
-func (s *replaySession) runExact() { s.runLoop(nil) }
+// It logs the kernel's skipped-rule findings as blis run does: both open the deployment's kernel
+// (adoptKernelDeployment), and the Result of each records the same findings.
+func (s *replaySession) runExact() {
+	warnSkippedRules()
+	s.runLoop(nil)
+}
 
 // runLoop runs the event loop and emits the Result; with an evaluator named (blis estimate's timed
 // form) the Result states it and has no section for a request.

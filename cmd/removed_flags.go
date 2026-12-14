@@ -33,14 +33,14 @@ func removedFlagError(name string) error {
 }
 
 // refuseRemovedFlags makes cmd refuse a removed flag with removedFlagError. Any other flag
-// error is cmd's own.
+// error is cmd's own. Under --check a flag error is reported as a check that could not run.
 func refuseRemovedFlags(cmd *cobra.Command) {
-	cmd.SetFlagErrorFunc(func(_ *cobra.Command, err error) error {
+	cmd.SetFlagErrorFunc(func(c *cobra.Command, err error) error {
 		if name, ok := strings.CutPrefix(err.Error(), "unknown flag: --"); ok {
 			if _, removed := removedFlags[name]; removed {
-				return removedFlagError(name)
+				err = removedFlagError(name)
 			}
 		}
-		return err
+		return checkFlagError(c, err)
 	})
 }

@@ -298,6 +298,9 @@ func adoptKernelDeployment(cmd *cobra.Command) {
 	in := adoptInputs(cmd)
 	a, err := adoptScenario(in)
 	if err != nil {
+		if in.Scenario == "" || in.ScenariosDir == "" {
+			checkInputFatalf("%v", err) // a usage error: the command line names no scenario (build.Adopt)
+		}
 		logrus.Fatalf("%v", err)
 	}
 	if taken, err := takePDTopologyFromPools(cmd, a); err != nil {
@@ -596,7 +599,17 @@ func applyTimeoutToSessions(wl *workload.GeneratedWorkload, timeoutSecs int) {
 var runCmd = &cobra.Command{
 	Use:   "run",
 	Short: "Run the inference simulation",
+	Long: `Run the inference simulation of a scenario and print one Result document on standard output.
+
+With --check, run applies every start-up rule and stops before the first simulated step: it prints
+one check document ({"valid", "refusals", "warnings"}) instead of a Result, and exits 0 when the
+scenario is valid, 1 when it is refused (with the message a full run refuses with), 2 when it could
+not run.`,
 	Run: func(cmd *cobra.Command, args []string) {
+		if checkOnly {
+			runCheck(func() { inferenceCommand(cmd, "run", (*inferenceSession).check) })
+			return
+		}
 		inferenceCommand(cmd, "run", (*inferenceSession).runExact)
 	},
 }
@@ -639,12 +652,16 @@ type inferenceSession struct {
 func inferenceCommand(cmd *cobra.Command, command string, evaluate func(*inferenceSession)) {
 	level, err := logrus.ParseLevel(logLevel)
 	if err != nil {
-		logrus.Fatalf("Invalid log level: %s", logLevel)
+		checkInputFatalf("Invalid log level: %s", logLevel)
 	}
 	logrus.SetLevel(level)
+	checkWarnLevel()
 	applyFrameDocument(command, cmd)
 	validateRouterFlags()
 	checkResultFlags()
+	if checkOnly && replications != 1 {
+		checkInputFatalf("%v", errCheckReplications) // before checkReplicationFlags judges the count
+	}
 	checkReplicationFlags(cmd)
 	if replications != 1 {
 		runReplications(cmd)
@@ -719,7 +736,7 @@ func inferenceCommand(cmd *cobra.Command, command string, evaluate func(*inferen
 	var presetUsed *presetWorkload
 	// One resolver names the workload source for every inference command (SIM-24).
 	if _, srcErr := resolveWorkloadSource(cmd, command); srcErr != nil {
-		logrus.Fatalf("%v", srcErr)
+		checkInputFatalf("%v", srcErr) // the command line names no source, or names two
 	}
 	refuseSilentWorkloadFlags(cmd)
 
@@ -907,7 +924,7 @@ func inferenceCommand(cmd *cobra.Command, command string, evaluate func(*inferen
 	} else {
 		var lazy requestStream
 		var gErr error
-		lazy, sessions, followUpBudget, gErr = workload.GenerateWorkloadLazy(spec, simulationHorizon, maxRequests)
+		lazy, sessions, followUpBudget, gErr = workload.GenerateWorkloadLazy(spec, simulationHorizon, checkGeneratorCap(maxRequests))
 		if gErr != nil {
 			logrus.Fatalf("Failed to build the workload: %v", gErr)
 		}
@@ -1258,12 +1275,7 @@ func inferenceCommand(cmd *cobra.Command, command string, evaluate func(*inferen
 // runExact is the evaluator of blis run: the event loop over the cluster the start-up built, and
 // the Result with the sections for each request.
 func (s *inferenceSession) runExact() {
-	// Each vLLM pool checks the whole deployment, so one report covers every pool and instance.
-	if kernelOpened != nil {
-		for _, finding := range kernelOpened.Provenance().SkippedRuleFindings {
-			logrus.Warnf("skipped rule %s: %s", finding.Rule, finding.Message)
-		}
-	}
+	warnSkippedRules()
 	s.runLoop(nil)
 }
 
