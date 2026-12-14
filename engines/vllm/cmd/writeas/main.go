@@ -64,8 +64,8 @@ var parallelNames = map[string]string{
 
 // flagNames are vLLM settings the simulator takes as command-line options of run and replay
 // (cmd/frontend.go:12-27: --api-server-count is vLLM --api-server-count, --renderer-num-workers is
-// vLLM renderer_num_workers). The cmd package's TestEveryFlagFieldIsARunOption holds each against
-// the registered option.
+// vLLM renderer_num_workers). The cmd package's
+// TestFieldsCommand_EveryFieldSaysWhereItIsWritten holds each against the registered option.
 var flagNames = map[string]string{
 	"api_server_count":     "--api-server-count",
 	"renderer_num_workers": "--renderer-num-workers",

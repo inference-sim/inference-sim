@@ -23,9 +23,10 @@ import (
 )
 
 // fields.json says, for every field, where a scenario states it (write_as, inference-sim#3012).
-// These tests hold each placement to the code that reads an SGLang pool: an engine field is a
-// ServerArgs name Resolve takes, an engine.env variable is one EnvFrom takes, a none name is
-// refused at its name, and a block rebuilt from write_as lowers to the same ServerArgs.
+// These tests hold each placement to the code that reads an SGLang pool: an engine.env variable is
+// one EnvFrom takes, a none name that is no ServerArgs field is refused at its name, and a block
+// rebuilt from write_as lowers to the same ServerArgs. The config package holds each ServerArgs
+// field, set away from its default, to its placement.
 
 func sglangFields(t *testing.T) map[string]fields.Field {
 	t.Helper()
@@ -63,8 +64,12 @@ func TestEverySGLangFieldIsTakenOrRefusedAtItsName(t *testing.T) {
 			}
 			continue
 		}
-		// The name alone, as a block states it; nil is Python's None. A value refusal (a type, a
-		// field not modelled away from its default, a missing chip) is not a refusal of the name.
+		if config.IsField(f.Name) {
+			// A ServerArgs field is set away from its default with a model path in the config
+			// package (TestEveryServerArgsFieldAwayFromItsDefaultIsTakenOrRefusedAsPlaced).
+			continue
+		}
+		// A name that is no ServerArgs field is refused at its name whatever its value.
 		args := map[string]any{f.Name: nil}
 		_, err := config.Resolve(config.Input{Args: args})
 		var unknown *config.UnknownField
@@ -85,7 +90,7 @@ func TestEverySGLangFieldIsTakenOrRefusedAtItsName(t *testing.T) {
 			t.Errorf("%s: placed %+v", f.Name, w)
 		}
 	}
-	if n[fields.PlacementEngine] < 500 || n[fields.PlacementEngineEnv] < 5 || n[fields.PlacementNone] < 1000 {
+	if n[fields.PlacementEngine] < 50 || n[fields.PlacementEngineEnv] < 5 || n[fields.PlacementNone] < 1000 {
 		t.Errorf("non-vacuity: placements %v", n)
 	}
 }

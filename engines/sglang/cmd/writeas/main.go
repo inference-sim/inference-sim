@@ -11,13 +11,18 @@
 //
 // The placement comes from the code that reads a scenario, not from a table per field:
 //
-//   - engine: a ServerArgs field (config.IsField), which an SGLang engine block states by its own
-//     name at the top level;
+//   - engine: a ServerArgs field Resolve takes away from its default (config.AcceptedFields), which
+//     an SGLang engine block states by its own name at the top level. A field whose accepted
+//     values are a list (config.AcceptsValue) is placed engine too; whether one value is taken is
+//     the verdict of a check run on the scenario, not of the placement;
 //   - engine.env: a variable the engine block's env takes (core/sglang TakesEnv, from EnvFrom);
 //   - pool.parallel and derived: the short tables below, the ServerArgs fields the lowering sets
 //     from the pool (lower/pool.go Args). TestTheTablesAreTheCodes holds each against the code;
-//   - none: every other name. Resolve refuses a name that is no ServerArgs field (UnknownField,
-//     a removed flag first by CheckRemoved), and EnvFrom an unread variable (UnreadEnvError).
+//   - none: every other name: a value written for it is refused. Resolve refuses a name that is no
+//     ServerArgs field (UnknownField, a removed flag first by CheckRemoved) and a ServerArgs field
+//     outside AcceptedFields set away from its default (checkAccepted, NotModelled), and EnvFrom an
+//     unread variable (UnreadEnvError). Such a field stated at its default is taken, as vLLM's
+//     not-modelled keys are, but a tool gains nothing by writing it.
 //
 // Usage, from engines/sglang:
 //
@@ -32,6 +37,7 @@ import (
 	"fmt"
 	"os"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 
@@ -85,6 +91,10 @@ func Build(status []byte) (*Document, error) {
 	if err := checkTables(); err != nil {
 		return nil, err
 	}
+	accepted := map[string]bool{}
+	for _, n := range config.AcceptedFields() {
+		accepted[n] = true
+	}
 	doc := &Document{Generator: generator, Fields: map[string]fields.WriteAs{}}
 	for k := range st.Fields {
 		src, name, ok := strings.Cut(k, ":")
@@ -99,7 +109,7 @@ func Build(status []byte) (*Document, error) {
 				w = fields.WriteAs{In: fields.PlacementEngineEnv, Path: name}
 			}
 		case fields.SourceConfig:
-			w = placeConfig(name)
+			w = placeConfig(name, accepted)
 		default:
 			return nil, fmt.Errorf("writeas: status.json key %q has source %q, not config or env", k, src)
 		}
@@ -108,14 +118,14 @@ func Build(status []byte) (*Document, error) {
 	return doc, nil
 }
 
-func placeConfig(name string) fields.WriteAs {
+func placeConfig(name string, accepted map[string]bool) fields.WriteAs {
 	if p, ok := parallelNames[name]; ok {
 		return fields.WriteAs{In: fields.PlacementPoolParallel, Path: p}
 	}
 	if from, ok := derivedNames[name]; ok {
 		return fields.WriteAs{In: fields.PlacementDerived, From: from}
 	}
-	if config.IsField(name) {
+	if config.IsField(name) && accepted[name] {
 		return fields.WriteAs{In: fields.PlacementEngine, Path: name}
 	}
 	return fields.WriteAs{In: fields.PlacementNone}
@@ -129,6 +139,8 @@ func checkTables() error {
 		for name, target := range t {
 			if !config.IsField(name) {
 				errs = append(errs, fmt.Sprintf("%s: not a ServerArgs field", name))
+			} else if !slices.Contains(config.AcceptedFields(), name) {
+				errs = append(errs, fmt.Sprintf("%s: Resolve does not take it away from its default", name))
 			}
 			if i == 0 {
 				target = "pool.parallel." + target
