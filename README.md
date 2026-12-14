@@ -136,6 +136,21 @@ run read under `data`.
 - **Open gaps.** A regime `run` answers but that has no reduced form yet (think time, sessions, shared prefixes, KV offload, LoRA, priorities, some agentic replays, and the rest listed in `cmd/estimate_gaps.go`) is answered by `run`'s event loop. `estimate` warns on stderr, and the Result's `evaluator.path` names the gap. The open gaps are tracked in inference-sim#2887.
 - **How to tell which form answered.** The Result's `evaluator` section names the form, the regime and the path.
 
+### `blis run --check`: the start-up's verdict, without simulating
+
+`blis run --check` and `blis replay --check` take the same flags as the full command. They apply every start-up rule (the scenario load, the catalog resolve, the deployment adoption and lowering, the capacity gates, the engine build and the router) and stop before the first simulated step. Standard output is one JSON document instead of a Result:
+
+```bash
+./blis run --check --scenarios examplescenarios \
+  --scenario gpt-oss-120b-h100-fp4-vllm-tp2.yaml --num-requests 1000000000
+# {"valid":true,"refusals":[],"warnings":["...","skipped rule quantization-known: ..."]}
+```
+
+- **refusals** holds the message a full run refuses with, word for word. A start-up stops at its first refusal, so it holds at most one.
+- **warnings** holds each warning the start-up logs, the skipped-rule findings among them, whatever `--log` says.
+- **Exit status** follows `blis schema validate`: 0 valid, 1 refused, 2 could not run (a usage error, `--replications`, or a file that cannot be read).
+- **Not seen**: rules that act only while the run runs, such as an SGLang prefill/decode request the engine drops as unservable, or an instance the autoscaler adds later.
+
 Every Result carries each opened pool's memory under `reports.kernel.<role>.memory`: the device,
 the engine whose sizing it states, the memory the pool may use (`budget_bytes`), the kernel's
 request-independent occupancy decomposed, and the KV pool the remainder was cut into (the block

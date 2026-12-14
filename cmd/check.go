@@ -1,0 +1,283 @@
+package cmd
+
+// blis run --check and blis replay --check (#3012): the command's whole start-up -- the scenario
+// load, the catalog resolve, the deployment adoption and lowering (the MegaMoE refusals among
+// them), the pool, topology and capacity gates, the engine build and the router -- and then a
+// third evaluator, check, in place of runExact. It stops before the first simulated step
+// (clusterEventLoop) and prints one check document on standard output instead of a Result:
+//
+//	{"valid": false, "refusals": ["<the message a full run refuses with>"], "warnings": ["..."]}
+//
+// A start-up refuses by logrus.Fatalf (CLI errors -> logrus.Fatalf, R1). Under --check a hook on
+// the standard logger records the refusal, and its exit function prints the document before the
+// process exits, so every refusal site reports the same message a full run prints without being
+// edited. The exit status follows `blis schema validate` (schema_commands.go): 0 valid, 1 refused,
+// 2 could not run.
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+	"sync"
+
+	"github.com/sirupsen/logrus"
+	"github.com/spf13/cobra"
+)
+
+// checkOnly is --check: run the start-up and stop before the first simulated step.
+var checkOnly bool
+
+// The exit status of a check, as `blis schema validate` exits.
+const (
+	checkExitValid       = 0
+	checkExitRefused     = 1
+	checkExitCouldNotRun = 2
+)
+
+// checkDocument is what --check prints on standard output.
+type checkDocument struct {
+	Valid bool `json:"valid"`
+	// Refusals holds the refusal, the message a full run refuses with. A start-up stops at its
+	// first refusal, so it holds at most one.
+	Refusals []string `json:"refusals"`
+	// Warnings holds each warning the start-up logged, in order: the kernel's skipped-rule
+	// findings ("skipped rule <rule>: <message>", as a full run logs them) among them.
+	Warnings []string `json:"warnings"`
+}
+
+// checkRecorder is the logrus hook of a check: it records the start-up's warnings and its refusal.
+type checkRecorder struct {
+	mu       sync.Mutex
+	stdout   io.Writer
+	warnings []string
+	refusal  string
+	// exit is the status a refusal exits with when it is set: checkInputFatalf sets it to
+	// checkExitCouldNotRun.
+	exit    int
+	written bool
+}
+
+// activeCheck is the recorder of the check this process runs, nil outside --check.
+var activeCheck *checkRecorder
+
+func (r *checkRecorder) Levels() []logrus.Level {
+	return []logrus.Level{logrus.PanicLevel, logrus.FatalLevel, logrus.WarnLevel}
+}
+
+func (r *checkRecorder) Fire(e *logrus.Entry) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if e.Level == logrus.WarnLevel {
+		r.warnings = append(r.warnings, e.Message)
+	} else if r.refusal == "" {
+		r.refusal = e.Message
+	}
+	return nil
+}
+
+// write prints the check document once on the real standard output.
+func (r *checkRecorder) write(valid bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.written {
+		return
+	}
+	r.written = true
+	doc := checkDocument{Valid: valid, Refusals: []string{}, Warnings: r.warnings}
+	if doc.Warnings == nil {
+		doc.Warnings = []string{}
+	}
+	if !valid {
+		doc.Refusals = []string{r.refusal}
+	}
+	// The messages are written as the run's stderr states them: "<" and ">" are not escaped.
+	enc := json.NewEncoder(r.stdout)
+	enc.SetEscapeHTML(false)
+	_ = enc.Encode(doc)
+}
+
+// refusedExit is the status a refusal exits with: could not run when a site said so or when the
+// refusal is a file the command could not read, refused otherwise.
+func (r *checkRecorder) refusedExit() int {
+	if r.exit != 0 {
+		return r.exit
+	}
+	if inputUnreadable(r.refusal) {
+		return checkExitCouldNotRun
+	}
+	return checkExitRefused
+}
+
+// unreadableMarks are the texts the operating system's errors end with when a named file cannot
+// be read (fs.ErrNotExist, fs.ErrPermission and the path errors of a directory).
+var unreadableMarks = []string{"no such file or directory", "permission denied", "is a directory", "not a directory"}
+
+// inputUnreadable says whether a refusal is a file the command could not read: it could not run.
+func inputUnreadable(msg string) bool {
+	for _, m := range unreadableMarks {
+		if strings.HasSuffix(msg, m) {
+			return true
+		}
+	}
+	return false
+}
+
+// checkInputFatalf is logrus.Fatalf for an input the command could not run with (usage, or a file
+// that is not there): under --check it exits checkExitCouldNotRun, not checkExitRefused.
+func checkInputFatalf(format string, args ...any) {
+	if activeCheck != nil {
+		activeCheck.mu.Lock()
+		activeCheck.exit = checkExitCouldNotRun
+		activeCheck.mu.Unlock()
+	}
+	logrus.Fatalf(format, args...)
+}
+
+// runCheck runs a command's start-up under --check. A refusal prints the document and exits from
+// the logger's exit function, before any deferred step of the start-up runs; a start-up that
+// reaches the check evaluator prints {"valid": true} and returns, and the process exits 0.
+func runCheck(startup func()) {
+	r := &checkRecorder{stdout: os.Stdout}
+	std := logrus.StandardLogger()
+	// A check that returns leaves the process as it found it (tests run commands in-process).
+	stdout, exit, hooks := os.Stdout, std.ExitFunc, logrus.LevelHooks{}
+	for l, hs := range std.Hooks {
+		hooks[l] = append([]logrus.Hook(nil), hs...)
+	}
+	defer func() {
+		os.Stdout, std.ExitFunc, activeCheck = stdout, exit, nil
+		std.ReplaceHooks(hooks)
+	}()
+	activeCheck = r
+	std.AddHook(r)
+	std.ExitFunc = func(int) {
+		code := r.refusedExit()
+		r.write(false)
+		os.Exit(code)
+	}
+	// Standard output carries the check document alone: anything else the start-up prints goes to
+	// standard error.
+	os.Stdout = os.Stderr
+	defer func() {
+		if p := recover(); p != nil {
+			r.mu.Lock()
+			if r.refusal == "" {
+				r.refusal = fmt.Sprintf("blis could not complete the check: %v", p)
+			}
+			r.mu.Unlock()
+			r.write(false)
+			os.Exit(checkExitCouldNotRun)
+		}
+	}()
+	startup()
+	r.write(true)
+}
+
+// checkWarnLevel raises the log level to warn under --check, so the document lists every warning
+// whatever --log says.
+func checkWarnLevel() {
+	if checkOnly && !logrus.IsLevelEnabled(logrus.WarnLevel) {
+		logrus.SetLevel(logrus.WarnLevel)
+	}
+}
+
+// checkGeneratorRequests is the request cap a check builds the generated workload with.
+const checkGeneratorRequests = 1000
+
+// checkGeneratorCap is the request cap the generated workload is built with: maxRequests, and
+// under --check at most checkGeneratorRequests. The lazy generator dry-runs its streaming loop over
+// every request up to the cap when it is built (enumerateSurvivingSessionsPerClient,
+// sim/workload/stream.go:1306), which is time linear in the cap and no rule: the loop has no exit
+// but the cap and the empty heap, and returns no error. After the generator is built the start-up
+// reads the cap only for the Result (recordWorkloadInputs and runLoop, cmd/root.go), so a check of
+// 1e9 requests applies the rules a check of 1000 does, in milliseconds.
+func checkGeneratorCap(maxRequests int64) int64 {
+	if checkOnly && (maxRequests == 0 || maxRequests > checkGeneratorRequests) {
+		return checkGeneratorRequests
+	}
+	return maxRequests
+}
+
+// checkStartup is what the check evaluators of run and replay share: the router built, the
+// skipped-rule findings logged as a full run logs them, and the goodput thresholds a full run
+// resolves after its loop. It runs no simulated step.
+func checkStartup(ensureGateway func()) {
+	ensureGateway()
+	warnSkippedRules()
+	if _, _, _, err := resolveGoodputCLIFlags(goodputSLOTTFT, goodputSLOITL, goodputSLOE2E); err != nil {
+		logrus.Fatalf("%v", err)
+	}
+}
+
+// check is the evaluator of blis run --check.
+func (s *inferenceSession) check() { checkStartup(s.ensureGateway) }
+
+// check is the evaluator of blis replay --check.
+func (s *replaySession) check() { checkStartup(s.ensureGateway) }
+
+// codedError is an error that exits with its code (Execute) and prints its own message.
+type codedError struct {
+	err  error
+	code exitCode
+}
+
+func (e codedError) Error() string   { return e.err.Error() }
+func (e codedError) Unwrap() []error { return []error{e.err, e.code} }
+
+// checkRequested says whether the command line asks for --check, for a flag error that stopped
+// the parse before the flag was read.
+func checkRequested(cmd *cobra.Command) bool {
+	f := cmd.Flags().Lookup("check")
+	if f == nil {
+		return false // blis estimate has no --check
+	}
+	if f.Changed {
+		return checkOnly
+	}
+	for _, a := range os.Args[1:] {
+		if a == "--check" || a == "--check=true" {
+			return true
+		}
+	}
+	return false
+}
+
+// checkFlagError is the flag error of run and replay: under --check it prints the document and
+// exits checkExitCouldNotRun; otherwise it is cobra's error.
+func checkFlagError(cmd *cobra.Command, err error) error {
+	if !checkRequested(cmd) {
+		return err
+	}
+	r := &checkRecorder{stdout: os.Stdout, refusal: err.Error()}
+	r.write(false)
+	return codedError{err, exitCode(checkExitCouldNotRun)}
+}
+
+// warnSkippedRules logs each rule the kernel skipped, with its finding. Each vLLM pool checks the
+// whole deployment, so one report covers every pool and instance.
+func warnSkippedRules() {
+	if kernelOpened == nil {
+		return
+	}
+	for _, finding := range kernelOpened.Provenance().SkippedRuleFindings {
+		logrus.Warnf("skipped rule %s: %s", finding.Rule, finding.Message)
+	}
+}
+
+// errCheckReplications is the refusal of --check with --replications.
+var errCheckReplications = errors.New("--check runs the start-up of one run; it does not take replications (--replications or the frame's replications)")
+
+const checkFlagUsage = "Apply every start-up rule (scenario load, catalog resolve, deployment adoption and " +
+	"lowering, the capacity gates, the engine build) and stop before the first simulated step. Standard " +
+	"output is one JSON document instead of a Result: {\"valid\", \"refusals\": [the message a full run " +
+	"refuses with], \"warnings\": [each start-up warning, the skipped-rule findings among them]}. Exit 0 " +
+	"valid, 1 refused, 2 could not run (a usage error or a file that cannot be read)."
+
+func init() {
+	for _, c := range []*cobra.Command{runCmd, replayCmd} {
+		c.Flags().BoolVar(&checkOnly, "check", false, checkFlagUsage) // flag errors: refuseRemovedFlags
+	}
+}

@@ -332,7 +332,8 @@ pools:
 }
 
 // blisVerdict runs blis on a case: accepted, with the Result it printed, or refused with its cause.
-func blisVerdict(blis, dir string, engine string, c agreementCase, gpn int) (bool, string, []byte) {
+// A parity leg (BLIS_CHECK_PARITY=1) runs the case again with --check and compares the verdicts.
+func blisVerdict(blis, dir string, engine string, c agreementCase, gpn int, parity *checkParity) (bool, string, []byte) {
 	doc, err := agreementScenario(engine, c, gpn)
 	if err != nil {
 		return false, "writing the scenario: " + err.Error(), nil
@@ -342,15 +343,22 @@ func blisVerdict(blis, dir string, engine string, c agreementCase, gpn int) (boo
 		return false, "writing the scenario: " + err.Error(), nil
 	}
 	defer func() { _ = os.Remove(filepath.Join(dir, file)) }()
-	cmd := exec.Command(blis, "run", "--scenarios", dir, "--scenario", file, "--rate", "4", "--num-requests", "1",
-		"--prompt-tokens", "64", "--output-tokens", "2")
+	args := []string{"run", "--scenarios", dir, "--scenario", file, "--rate", "4", "--num-requests", "1",
+		"--prompt-tokens", "64", "--output-tokens", "2"}
+	cmd := exec.Command(blis, args...)
 	var out, errBuf bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errBuf
-	if err := cmd.Run(); err != nil {
+	err = cmd.Run()
+	var runtime string
+	if m := matrixEngineRefused.FindStringSubmatch(errBuf.String()); err == nil && m != nil {
+		runtime = m[1]
+	}
+	parity.leg(engine+"/"+c.Name, blis, args, err, errBuf.String(), runtime)
+	if err != nil {
 		return false, refusalReason(errBuf.String()), nil
 	}
-	if m := matrixEngineRefused.FindStringSubmatch(errBuf.String()); m != nil {
-		return false, m[1], nil
+	if runtime != "" {
+		return false, runtime, nil
 	}
 	return true, "", out.Bytes()
 }
@@ -369,6 +377,7 @@ type agreementRun struct {
 	rec      agreementVerdicts
 	selected []agreementCase
 	outcomes []agreementOutcome
+	parity   *checkParity // the --check leg, nil unless BLIS_CHECK_PARITY=1
 }
 
 var (
@@ -392,6 +401,7 @@ func agreementOutcomes(t *testing.T, engine string) *agreementRun {
 		selected = agreementSubset(cases.Cases, verdicts, known.Started)
 	}
 	blis, dir := builtBlis(t), t.TempDir()
+	parity := newCheckParity()
 	results := make([]agreementOutcome, len(selected))
 	next := make(chan int)
 	var wg sync.WaitGroup
@@ -401,7 +411,7 @@ func agreementOutcomes(t *testing.T, engine string) *agreementRun {
 			defer wg.Done()
 			for i := range next {
 				c := selected[i]
-				ok, cause, res := blisVerdict(blis, dir, engine, c, cases.Chips[c.Chip].GPUsPerNode)
+				ok, cause, res := blisVerdict(blis, dir, engine, c, cases.Chips[c.Chip].GPUsPerNode, parity)
 				results[i] = agreementOutcome{c, ok, cause, res}
 			}
 		}()
@@ -411,7 +421,7 @@ func agreementOutcomes(t *testing.T, engine string) *agreementRun {
 	}
 	close(next)
 	wg.Wait()
-	r := &agreementRun{cases: cases, verdicts: verdicts, rec: rec, selected: selected, outcomes: results}
+	r := &agreementRun{cases: cases, verdicts: verdicts, rec: rec, selected: selected, outcomes: results, parity: parity}
 	agreementRuns[engine] = r
 	return r
 }
@@ -522,6 +532,7 @@ func TestEngineAgreement(t *testing.T) {
 
 func runEngineAgreement(t *testing.T, engine string) {
 	run := agreementOutcomes(t, engine)
+	run.parity.report(t, "engine agreement ("+engine+")")
 	cases, verdicts, selected, results := run.cases, run.verdicts, run.selected, run.outcomes
 	full := len(selected) == len(cases.Cases)
 	known := readAgreementCauses(t, engine)
