@@ -57,7 +57,7 @@ func TestCheckMetricSpecs(t *testing.T) {
 	}
 }
 
-func TestPrecisePrefixWithAnotherBlockSizeIsRefused(t *testing.T) {
+func TestPrecisePrefixLargerThanTheEngineBlockIsRefused(t *testing.T) {
 	// llm-d's deploy/config/epp-precise-prefix-cache-config.yaml
 	config := `# Sample EPP config: split precise-prefix-cache pipeline
 #   token-producer -> precise-prefix-cache-producer -> prefix-cache-scorer
@@ -109,8 +109,7 @@ schedulingProfiles:
 `
 	cs := newCluster(testDeployment(2), cluster.NewSliceRequestSource(testRequests(4, 1, 1000, 0)), nil)
 	cs.SetGateway(New(Options{Model: "test-model", EPPFlags: append(DefaultEPPFlags(), "--config-text="+config)}))
-	// It cuts block keys every 64 tokens; the test engines' blocks are 16 tokens, so the KV events
-	// they publish could never match a request's keys.
+	// A single 16-token engine store cannot supply a complete 64-token key.
 	err := cs.Run()
 	if err == nil || !strings.Contains(err.Error(), "KV block size is 16") {
 		t.Fatalf("want precise-prefix-cache-producer refused for its block size, got %v", err)
@@ -231,7 +230,10 @@ func TestCheckEngineSignals(t *testing.T) {
 	}{
 		{"implicit extractor, vllm pods", embed.Requirements{Extractors: []embed.MetricsExtractor{vllm}}, []map[string]string{{"llm-d.ai/engine-type": "vllm"}}, ""},
 		{"implicit extractor, an sglang pod", embed.Requirements{Extractors: []embed.MetricsExtractor{vllm}}, []map[string]string{{"llm-d.ai/engine-type": "sglang"}}, `"sglang" engine`},
-		{"block size", embed.Requirements{PrefixIndexes: []embed.PrefixIndex{{Name: "p", BlockSize: 64, EngineType: "vllm"}}}, nil, "KV block size is 16"},
+		{"smaller divisor", embed.Requirements{PrefixIndexes: []embed.PrefixIndex{{Name: "p", BlockSize: 8}}}, nil, ""},
+		{"smaller non-divisor", embed.Requirements{PrefixIndexes: []embed.PrefixIndex{{Name: "p", BlockSize: 7}}}, nil, "KV block size is 16"},
+		{"larger block", embed.Requirements{PrefixIndexes: []embed.PrefixIndex{{Name: "p", BlockSize: 64}}}, nil, "KV block size is 16"},
+		{"zero block size", embed.Requirements{PrefixIndexes: []embed.PrefixIndex{{Name: "p"}}}, nil, "KV block size is 16"},
 		{"KV-event engine", embed.Requirements{PrefixIndexes: []embed.PrefixIndex{{Name: "p", BlockSize: 16, EngineType: "sglang"}}}, nil, "reads sglang KV events"},
 		{"metrics path", embed.Requirements{MetricsSources: []embed.MetricsSource{{Name: "m", Path: "/stats"}}}, nil, `scrapes "/stats"`},
 		{"optional custom series", embed.Requirements{Extractors: []embed.MetricsExtractor{{Name: "x", Engines: []embed.EngineMapping{{Name: "vllm",

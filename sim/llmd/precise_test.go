@@ -109,6 +109,57 @@ func TestPrecisePrefix_RoutesToTheInstanceHoldingTheBlocks(t *testing.T) {
 	}
 }
 
+// One 64-token store supplies four 16-token keys. A later prompt can share only part
+// of a page, even on the second page. Only delivered events can earn a score.
+func TestPrecisePrefix_ScoresSharedBlocksWithinEnginePages(t *testing.T) {
+	// The scorer has weight 10 and the 128-token prompts have eight producer
+	// blocks. Sharing 15, 16, 48 or 80 tokens matches 0, 1, 3 or 5 of them.
+	probes := []struct {
+		shared int
+		score  string
+	}{{15, "0"}, {16, "1.25"}, {48, "3.75"}, {80, "6.25"}}
+	for _, delay := range []int64{0, 10_000_000} {
+		dep := testDeployment(2)
+		editEngine(&dep, func(c *cengine.SimConfig) {
+			c.KVCacheConfig = cengine.NewKVCacheConfig(10000, 64, 0, 0, 0, 0)
+		})
+		reqs := testRequests(1+len(probes), 37, 500_000, 128)
+		for i, r := range reqs {
+			r.InputTokens = r.InputTokens[:128]
+			if i > 0 {
+				r.InputTokens[probes[i-1].shared] ^= 1
+			}
+		}
+		cs := newCluster(dep, cluster.NewSliceRequestSource(reqs), nil)
+		config := preciseConfig("    speculativeIndexing: false\n")
+		gw := New(Options{Model: "test-model", KVEventDelayUs: delay, EPPFlags: append(DefaultEPPFlags(), "--config-text="+config)})
+		scores := map[string]string{}
+		gw.observe = func(kind, detail string) {
+			if kind == "score" {
+				fields := strings.Fields(detail)
+				scores[fields[0]] = fields[2]
+			}
+		}
+		cs.SetGateway(gw)
+		if err := cs.Run(); err != nil {
+			t.Fatal(err)
+		}
+		for i, probe := range probes {
+			r := reqs[i+1]
+			want := probe.score
+			if delay > 0 {
+				want = "0"
+			}
+			if got := scores[r.ID]; got != want {
+				t.Errorf("delay %d, %d shared tokens: score %q, want %s", delay, probe.shared, got, want)
+			}
+			if want != "0" && r.AssignedInstance != reqs[0].AssignedInstance {
+				t.Errorf("%d shared tokens: routed to %s, want %s", probe.shared, r.AssignedInstance, reqs[0].AssignedInstance)
+			}
+		}
+	}
+}
+
 // TestPrecisePrefix_EventDelay: the router learns of cached blocks only when their events arrive.
 // With no delay a group's later requests follow the first; with a delay longer than the run the
 // router never sees a block and the prefix scorer cannot keep the group together.

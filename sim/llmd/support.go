@@ -224,8 +224,9 @@ func checkTopologyLabels(t embed.Topology) error {
 
 // checkEngineSignals refuses a configuration that reads a signal the simulated engines do not
 // produce:
-//   - a precise-prefix-cache-producer whose block size differs from the engines' (its keys would
-//     never match the KV events), or that reads another engine's KV events;
+//   - a precise-prefix-cache-producer whose keys do not divide an engine block evenly,
+//     or that reads another engine's KV events. The router rehashes a stored block's
+//     tokens at the producer's size and can map one engine hash to several keys.
 //   - a metrics-data-source scraping another path than vLLM's /metrics, which would read nothing;
 //   - a core-metrics-extractor that reads, for some pod, an engine's series the simulated engines
 //     do not publish: the extractor picks each pod's mapping by its engine label or else its
@@ -233,7 +234,7 @@ func checkTopologyLabels(t embed.Topology) error {
 //     extractor is checked too.
 func checkEngineSignals(req embed.Requirements, podLabels []map[string]string, engineBlockSize int) error {
 	for _, p := range req.PrefixIndexes {
-		if engineBlockSize > 0 && p.BlockSize != engineBlockSize {
+		if engineBlockSize > 0 && (p.BlockSize <= 0 || engineBlockSize%p.BlockSize != 0) {
 			return fmt.Errorf("plugin %q cuts block keys every %d tokens, but the simulated engines' KV block size is %d; "+
 				"set tokenProcessorConfig.blockSizeTokens to %d", p.Name, p.BlockSize, engineBlockSize, engineBlockSize)
 		}

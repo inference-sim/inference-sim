@@ -42,9 +42,12 @@ func (g *Gateway) subscribeKVEvents(inst *cluster.InstanceSimulator) {
 		// while the router may still index the block (promptCanon). A removal unpins only when
 		// the router receives it (deliverKVEvents).
 		for _, e := range events {
-			if !e.Removed {
+			if !e.Removed && !e.Cleared {
+				if err := g.canon.pinBlock(e); err != nil {
+					g.host.Abort(fmt.Errorf("llm-d router: KV events of %s: %w", inst.ID(), err))
+					return
+				}
 				held[e.Hash]++
-				g.canon.pin(e.Hash)
 			}
 		}
 		// The router receives an engine's batches in the order the engine published them, as over
@@ -65,9 +68,8 @@ type engineChain struct {
 // chainEvents rewrites events an engine keys in its own form into BLIS's prefix chains. An engine
 // whose prefix cache keys blocks as BLIS does (the compatibility engines: SHA-256 chain hashes in
 // hex) is passed through. The vLLM engine keys a block by its own 64-bit hash, published in decimal;
-// its stored block's chain is BLIS's hash of its parent's chain and its tokens, the same
-// hashBlock the canonicalizer applies to the prompt (promptCanon.canonical), so a block the
-// engine cached from a prompt names the chain the router was shown for it. Removals resolve
+// its stored block's chain is BLIS's hash of its parent's chain and its tokens. It names one
+// engine page even when promptCanon splits the page into smaller keys. Removals resolve
 // through the chains of the stores they undo; the mapping is dropped once no store holds it.
 func chainEvents(chains map[string]*engineChain, events []sim.KVEvent) []sim.KVEvent {
 	if len(events) == 0 || isChainHash(events[0].Hash) {
@@ -156,7 +158,7 @@ func (g *Gateway) deliverKVEvents(inst *cluster.InstanceSimulator, at int64, eve
 			if held[e.Hash]--; held[e.Hash] == 0 {
 				delete(held, e.Hash)
 			}
-			g.canon.unpin(e.Hash)
+			g.canon.unpinBlock(e.Hash)
 		}
 	}
 	if err := g.router.IngestKVEvents(g.ctx, ep.ep.Address(), g.servedModel(inst), batch); err != nil {
@@ -178,7 +180,7 @@ func (g *Gateway) clearKVEvents(ep *endpoint) {
 	sort.Strings(keys)
 	for _, h := range keys {
 		for ; held[h] > 0; held[h]-- {
-			g.canon.unpin(h)
+			g.canon.unpinBlock(h)
 		}
 	}
 	delete(g.kvHeld, ep.inst.ID())
@@ -237,7 +239,7 @@ func (g *Gateway) kvEventBatch(at int64, events []sim.KVEvent) embed.KVBatch {
 			flush()
 		}
 		if stored == nil {
-			stored = &embed.BlockStored{BlockSize: g.canon.blockSize, Tier: e.Tier,
+			stored = &embed.BlockStored{BlockSize: g.canon.pageSize, Tier: e.Tier,
 				LoRAID: e.LoRAID, LoRAName: e.LoRAName, CacheSalt: e.CacheSalt, GroupIdx: e.GroupIdx,
 				SpecKind: embed.KVCacheSpecKind(e.SpecKind), SlidingWindow: e.SlidingWindow}
 			runID = e
