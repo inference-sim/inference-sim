@@ -8,33 +8,33 @@ Each cell is one model on one chip, over one fabric, in one serving mode, on one
 
 | | cells |
 |---|---|
-| cells | 5328 |
-| simulate | 3476 |
+| cells | 5376 |
+| simulate | 3500 |
 | refused, a limit (capacity or upstream) | 28 |
-| refused, a defect | 1824 |
+| refused, a defect | 1848 |
 
 ## By engine and chip
 
 | engine | chip | simulate | limit | defect |
 |---|---|---|---|---|
-| sglang | b200 | 156 | 0 | 288 |
-| sglang | b300 | 156 | 0 | 288 |
-| sglang | gb200-nvl72 | 156 | 0 | 288 |
-| sglang | gb300 | 156 | 0 | 288 |
-| sglang | h100 | 132 | 0 | 312 |
-| sglang | h200 | 132 | 0 | 312 |
-| vllm | b200 | 432 | 4 | 8 |
-| vllm | b300 | 432 | 4 | 8 |
-| vllm | gb200-nvl72 | 430 | 6 | 8 |
-| vllm | gb300 | 430 | 6 | 8 |
-| vllm | h100 | 428 | 8 | 8 |
-| vllm | h200 | 436 | 0 | 8 |
+| sglang | b200 | 156 | 0 | 292 |
+| sglang | b300 | 156 | 0 | 292 |
+| sglang | gb200-nvl72 | 156 | 0 | 292 |
+| sglang | gb300 | 156 | 0 | 292 |
+| sglang | h100 | 132 | 0 | 316 |
+| sglang | h200 | 132 | 0 | 316 |
+| vllm | b200 | 436 | 4 | 8 |
+| vllm | b300 | 436 | 4 | 8 |
+| vllm | gb200-nvl72 | 434 | 6 | 8 |
+| vllm | gb300 | 434 | 6 | 8 |
+| vllm | h100 | 432 | 8 | 8 |
+| vllm | h200 | 440 | 0 | 8 |
 
 ## Defects, by issue
 
 | issue | cause | cells | models |
 |---|---|---|---|
-| inference-sim/inference-sim#2344 | the SGLang engine does not lower this architecture, chip or setting | 1640 | 74 |
+| inference-sim/inference-sim#2344 | the SGLang engine does not lower this architecture, chip or setting | 1664 | 75 |
 | inference-sim/inference-sim#2650 | the SGLang engine does not lower this architecture, chip or setting | 48 | 4 |
 | inference-sim/inference-sim#2805 | the SGLang engine does not lower this architecture, chip or setting | 136 | 12 |
 
