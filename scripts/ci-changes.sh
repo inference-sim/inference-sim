@@ -4,12 +4,14 @@
 # Usage: ci-changes.sh [--all|--none] < changed-paths   (one repository-relative path per line)
 #
 # Prints one `name=true|false` line per job group, in a fixed order, ready for $GITHUB_OUTPUT.
-# --all (a push to main, a workflow_dispatch, a tag) turns every group on: the delivery loop
-# dispatches ci.yml and reads a green run as "the full suite passed" (.github/agent-prompts/
-# automated-delivery.md), so a dispatch never filters.
-# --none turns every group OFF: a draft pull request defers the heavy jobs (ci.yml marks the
-# required check red until the PR is made ready), so no group's steps run. It reads no stdin, and
-# the empty-list fail-closed rule below does not apply to it (that rule is for "nothing to diff").
+# --all (a push to main the merge queue did not test, a workflow_dispatch, the nightly run) turns
+# every group on: the delivery loop dispatches ci.yml and reads a green run as "the full suite
+# passed" (.github/agent-prompts/automated-delivery.md), so a dispatch never filters.
+# --none turns every group OFF, so no group's steps run: a draft pull request defers the heavy
+# jobs (ci.yml marks the required check red until the PR is made ready), and a merge-queue run or
+# a push to main whose tree a passed run already tested runs nothing again (#3030). It reads no
+# stdin, and the empty-list fail-closed rule below does not apply to it (that rule is for
+# "nothing to diff").
 #
 # The rules are fail-closed. A path is matched against the classes below; a path that no class
 # names turns EVERYTHING on, so a new directory costs a full run until someone classifies it. A

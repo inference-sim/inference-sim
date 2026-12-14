@@ -348,8 +348,17 @@ func readyFindings(t *testing.T, files map[string]string) []string {
 	// A draft must leave `required` red: the changes job defers it (no groups) and the required job
 	// fails on a draft. Without either, a draft's required checks would be green with nothing run and
 	// the PR mergeable the moment it is made ready (#2261).
-	if !strings.Contains(files["ci.yml"], "ci-changes.sh --none") {
-		bad = append(bad, "ci.yml: the changes job does not defer a draft (no `ci-changes.sh --none`)")
+	// The draft branch of the changes step is the one that must emit no groups: other branches
+	// (a queue or push run that reuses a green run, #3030) also call ci-changes.sh --none.
+	draft := ""
+	if i := strings.Index(files["ci.yml"], `elif [ "${DRAFT:-}" = "true" ]; then`); i >= 0 {
+		draft = files["ci.yml"][i:]
+		if j := strings.Index(draft, "\n            else\n"); j >= 0 {
+			draft = draft[:j]
+		}
+	}
+	if !strings.Contains(draft, "ci-changes.sh --none") {
+		bad = append(bad, "ci.yml: the changes job does not defer a draft (no `ci-changes.sh --none` in its draft branch)")
 	}
 	if !strings.Contains(files["ci.yml"], "github.event.pull_request.draft == true") {
 		bad = append(bad, "ci.yml: the required job has no draft guard, so a draft's `required` check is not held red")
