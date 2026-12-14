@@ -11,6 +11,9 @@ method is blis-vllm's fields/gen_fields.py, applied to SGLang's sources.
 Usage:
     python3 -I fields/gen_fields.py <sglang-source> fields/status.json > fields.json
     python3 -I fields/gen_fields.py <sglang-source> fields/status.json --value-classes fields/value_classes.json --check fields.json
+    go run ./cmd/writeas | python3 -I fields/gen_fields.py <sglang-source> fields/status.json --write-as /dev/stdin
+                                    (also write each field's write_as: where a scenario states it, as
+                                     `go run ./cmd/writeas` places it, inference-sim/inference-sim#3012)
     python3 -I fields/gen_fields.py <sglang-source> --declarations > fields/declarations.json
     python3 -I fields/gen_fields.py <sglang-source> --declarations --check fields/declarations.json
     python3 -I fields/gen_fields.py <sglang-source> --names           (the derived names, one per line)
@@ -827,7 +830,7 @@ def field_keys(src, status):
         [("env", n) for n in env_names(src, status.get("extra_env", []), status.get("dynamic_reads", {}))]
 
 
-def build(src, status, value_classes=None):
+def build(src, status, value_classes=None, write_as=None):
     derived = field_keys(src, status)
     entries = status["fields"]
     missing = [key(s, n) for s, n in derived if key(s, n) not in entries]
@@ -839,10 +842,23 @@ def build(src, status, value_classes=None):
         if stale:
             msg.append("status for %d names SGLang does not read:\n  %s" % (len(stale), "\n  ".join(stale)))
         raise SystemExit("gen_fields: " + "\n".join(msg))
+    if write_as is not None:
+        placed = set(write_as)
+        unplaced = sorted({key(s, n) for s, n in derived} - placed)
+        extra = sorted(placed - {key(s, n) for s, n in derived})
+        if unplaced or extra:
+            msg = []
+            if unplaced:
+                msg.append("the write_as document places no write_as for %d fields:\n  %s" % (len(unplaced), "\n  ".join(unplaced)))
+            if extra:
+                msg.append("the write_as document places %d names SGLang does not read:\n  %s" % (len(extra), "\n  ".join(extra)))
+            raise SystemExit("gen_fields: " + "\n".join(msg) + "\nwrite it with: go run ./cmd/writeas")
     fields = []
     for source, name in sorted(derived, key=lambda x: (x[1], x[0])):
         e = entries[key(source, name)]
         f = {"name": name, "source": source, "status": e["status"], "evidence": e["evidence"], "estimation": e["estimation"]}
+        if write_as is not None:
+            f["write_as"] = write_as[key(source, name)]
         if value_classes is not None and e["status"] in ("modelled", "proven_inert"):
             if name not in value_classes:
                 raise SystemExit("gen_fields: %s is %s and fields/value_classes.json has no classes for it" % (name, e["status"]))
@@ -878,7 +894,8 @@ def declarations(src):
 ORDER = {
     "list": ("kind", "engine", "fields"),
     "engine": ("kind", "version"),
-    "field": ("name", "source", "status", "evidence", "value_classes", "estimation"),
+    "field": ("name", "source", "write_as", "status", "evidence", "value_classes", "estimation"),
+    "write_as": ("in", "path", "from"),
     "value_classes": ("type", "values", "covered", "thresholds", "covered_classes"),
     "threshold": ("value", "closed"),
     "evidence": ("traces", "proof", "issue", "note"),
@@ -900,6 +917,8 @@ def canonical(doc):
     fields = []
     for f in doc["fields"]:
         g = ordered(f, "field")
+        if "write_as" in f:
+            g["write_as"] = ordered(f["write_as"], "write_as")
         g["evidence"] = ordered(f["evidence"], "evidence")
         if "value_classes" in f:
             vc = ordered(f["value_classes"], "value_classes")
@@ -951,6 +970,8 @@ def main(argv):
     ap.add_argument("--check", metavar="FILE")
     ap.add_argument("--value-classes", metavar="VALUE_CLASSES_JSON",
                     help="write each modelled and proven-inert field's value_classes from fields/gen_classes.py's file")
+    ap.add_argument("--write-as", metavar="WRITE_AS_JSON",
+                    help="write each field's write_as from the document `go run ./cmd/writeas` writes (/dev/stdin to pipe it)")
     ap.add_argument("--declarations", action="store_true", help="write fields/declarations.json instead of fields.json")
     ap.add_argument("--names", action="store_true", help="print the derived names and exit")
     ap.add_argument("--env-reads", action="store_true", help="print every variable read (READ RULE) and where, then exit")
@@ -984,7 +1005,11 @@ def main(argv):
     if a.value_classes:
         with open(a.value_classes, encoding="utf-8") as f:
             classes = {n: r["value_classes"] for n, r in json.load(f)["fields"].items()}
-    out = render(build(a.sglang_source, status, classes))
+    placements = None
+    if a.write_as:
+        with open(a.write_as, encoding="utf-8") as f:
+            placements = json.load(f)["fields"]
+    out = render(build(a.sglang_source, status, classes, placements))
     if a.check:
         return compare(a.check, out, "fields.json")
     sys.stdout.write(out)

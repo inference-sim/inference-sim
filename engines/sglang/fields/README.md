@@ -11,6 +11,7 @@ the one the vLLM engine publishes.
 | `fields/status.json` | people | each name's status, evidence and estimation rule, the dynamic reads and their names |
 | `fields/declarations.json` | `fields/gen_fields.py --declarations` | what SGLang's own declarations state: each ServerArgs field's namespace, site, type, default, flags, choices and resolution metadata, and each environment variable's `Env*` class, default and read sites |
 | `fields/value_classes.json` | `fields/gen_classes.py` | the value classes of each modelled or proven-inert field (VLM-3) |
+| each entry's `write_as` in `fields.json` | `cmd/writeas`, piped into `fields/gen_fields.py --write-as` | where a scenario states the field: a ServerArgs field in the engine block, a variable `EnvFrom` takes in its `env`, the fields the lowering sets from the pool (`parallel`, `role`), or nowhere |
 
 The names come from SGLang's source at the commit `provenance.go` pins, read with Python's `ast`
 module. SGLang is not imported. The rules for what counts as a field and as a read are in the
@@ -40,7 +41,8 @@ the interpreter, is proven inert by a proof of kind `unread` (`oracle/inertness.
 With an SGLang checkout at the pinned commit in `sglang-source`:
 
 ```sh
-python3 -I fields/gen_fields.py sglang-source fields/status.json > fields.json
+go run ./cmd/writeas | python3 -I fields/gen_fields.py sglang-source fields/status.json \
+    --value-classes fields/value_classes.json --write-as /dev/stdin > fields.json
 python3 -I fields/gen_fields.py sglang-source --declarations > fields/declarations.json
 python3 -I fields/gen_classes.py sglang-source fields.json fields/declarations.json > fields/value_classes.json
 ```

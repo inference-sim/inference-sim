@@ -52,6 +52,7 @@ var requiredKeys = map[string][]string{
 	"fields.NodeComparison":           {},
 	"fields.Threshold":                {"closed", "value"},
 	"fields.ValueClasses":             {"type"},
+	"fields.WriteAs":                  {"in"},
 	"frame.Data":                      {},
 	"frame.Document":                  {"kind", "schema_version", "stop"},
 	"frame.Goodput":                   {},

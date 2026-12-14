@@ -1544,7 +1544,7 @@ jobs:
         working-directory: engines/vllm
         run: |
           set -euo pipefail
-          python3 -I fields/gen_fields.py vllm-source fields/status.json --value-classes fields/value_classes.json --check fields.json
+          go run ./cmd/writeas | python3 -I fields/gen_fields.py vllm-source fields/status.json --value-classes fields/value_classes.json --write-as /dev/stdin --check fields.json
           python3 -I fields/test_gen_fields.py
           VLLM_SOURCE=vllm-source python3 -I fields/test_stand_in.py
           python3 -I fields/gen_classes.py vllm-source fields.json --check fields/value_classes.json
