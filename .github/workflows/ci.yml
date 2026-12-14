@@ -320,6 +320,13 @@ jobs:
             packages: "./sim/cluster"
             timeout: "15m"
             flag: cluster
+          # The control-loop seam's host (#2826 H2): its tests run blis as a plugin binary that
+          # carries a stub loop, so it runs when cmd does. A new entry, so no existing required name
+          # moves.
+          - name: "control-loop host"
+            packages: "./sim/cluster/controlloophost"
+            timeout: "10m"
+            flag: cmd
           - name: "core packages"
             packages: "./sim ./sim/trace"
             timeout: "10m"

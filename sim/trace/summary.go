@@ -25,6 +25,9 @@ type TraceSummary struct {
 	// Autoscaler decisions as applied, in order (#743); empty without an autoscaler.
 	ModelScales   []ModelScaleRecord   `json:",omitempty"`
 	ClusterScales []ClusterScaleRecord `json:",omitempty"`
+	// ControlLoopWakes are the wakes of hosted control loops, in order (#2826 H2); empty without
+	// one.
+	ControlLoopWakes []ControlLoopWakeRecord `json:",omitempty"`
 }
 
 // Summarize computes aggregate statistics from a SimulationTrace.
@@ -40,6 +43,7 @@ func Summarize(st *SimulationTrace) *TraceSummary {
 
 	summary.ModelScales = st.ModelScales
 	summary.ClusterScales = st.ClusterScales
+	summary.ControlLoopWakes = st.ControlLoopWakes
 	summary.TotalDecisions = len(st.Admissions)
 	for _, a := range st.Admissions {
 		if a.Admitted {

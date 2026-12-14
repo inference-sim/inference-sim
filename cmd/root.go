@@ -1190,6 +1190,8 @@ func inferenceCommand(cmd *cobra.Command, command string, evaluate func(*inferen
 		// A startup refusal: the scenario names a combination the engine does not build.
 		logrus.Fatalf("%v", csErr)
 	}
+	// #2826 H2: the plugins the deployment names are hosted on the cluster before its run.
+	runPlugins = hostScenarioPlugins(cs, config.Seed)
 	if unservedHook != nil {
 		cs.SetUnservedHook(unservedHook)
 	}
@@ -1279,6 +1281,7 @@ func (s *inferenceSession) runLoop(ev *result.Evaluator) {
 	if err := clusterEventLoop(cs); err != nil {
 		logrus.Fatalf("Simulation failed: %v", err)
 	}
+	runPlugins.finished()
 	applyMeasurementWindow(cs, runProto)
 
 	// Surface any terminal sampler / generator error the source recorded on a per-client

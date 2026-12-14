@@ -50,8 +50,9 @@ func TestPluginRefusal(t *testing.T) {
 			}
 		}
 	}
-	hostedPluginSeams["control_loops"] = true
-	defer delete(hostedPluginSeams, "control_loops")
+	stock := seamHosted
+	seamHosted = func(seam string) bool { return seam == "control_loops" }
+	defer func() { seamHosted = stock }()
 	if why := pluginRefusal("run", false, l); why != "" {
 		t.Errorf("a run hosting the seam refused it: %s", why)
 	}
@@ -390,5 +391,23 @@ func TestCarriedLoops(t *testing.T) {
 	}
 	if got := controlLoopNames(); got != nil {
 		t.Errorf("the test binary, like stock blis, carries control loops %v", got)
+	}
+}
+
+// checkScenarioPlugins keeps nothing of an earlier scenario: a run with no scenario has no plugins
+// list, deployment or hosted plugins left from one.
+func TestCheckScenarioPluginsKeepsNothingStale(t *testing.T) {
+	prevScenario, prevDir := kernelScenario, kernelScenarioDir
+	t.Cleanup(func() {
+		kernelScenario, kernelScenarioDir = prevScenario, prevDir
+		scenarioPlugins, scenarioPluginsDeployment, runPlugins = nil, nil, nil
+	})
+	scenarioPlugins = pluginList(t, "    - name: hpa\n")
+	scenarioPluginsDeployment = &deployment.Deployment{Name: "stale"}
+	runPlugins = &scenarioPluginRun{}
+	kernelScenario, kernelScenarioDir = "", ""
+	checkScenarioPlugins("run", false)
+	if scenarioPlugins != nil || scenarioPluginsDeployment != nil || runPlugins != nil {
+		t.Errorf("left from an earlier scenario: plugins %v, deployment %v, run %v", scenarioPlugins, scenarioPluginsDeployment, runPlugins)
 	}
 }

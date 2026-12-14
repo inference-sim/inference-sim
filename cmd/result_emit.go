@@ -156,6 +156,7 @@ func emitRunResult(p postRun) {
 			Source: "the workload generator's cap; closed-loop follow-up rounds are generated beyond it"})
 	}
 	r := buildResult(in, out)
+	runPlugins.attach(r) // the plugins the run hosted (#2888 H2); none in a replay
 	if p.evaluator != nil {
 		r.Evaluator = p.evaluator
 		r.Estimate.NoInterval = estimateNoInterval

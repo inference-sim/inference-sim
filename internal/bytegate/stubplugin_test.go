@@ -25,21 +25,28 @@ const blisModule = "github.com/inference-sim/inference-sim"
 // check (cmd/blismain's checkPins) requires of a plugin binary.
 const stubBLISVersion = "v0.0.0-20261201000000-000000000000"
 
-// stubSeamName is the seam the stub module declares. This repository has no seam yet, so the
-// stub module carries one, with its suite, as a seam's contract package does.
+// stubSeamName is the seam the stub module declares. It stands for a seam this repository does not
+// have, so the stub module carries one, with its suite, as a seam's contract package does.
 const stubSeamName = "blisstub-loops"
 
 // stubFiles is a plugin binary's module of its own, example.com/blisstub, apart from its go.mod
 // (written from BLIS's, see TestStubPluginBinaryRunsTheCorpusAsStockBlis). Package seam stands in
 // for a seam's contract package: it declares the seam and registers its conformance suite. Package
-// stub is the plugin: it registers one plugin under the seam. The main calls blismain.Main with a
-// blank import of the plugin, as #2888 H3 asks. No scenario names the plugin, so a run never
-// builds it: the binary must run every scenario as stock blis does.
+// stub is the plugin: it registers one plugin under the seam. Package loop is a control loop of
+// the control-loop seam (#2826), which the binary hosts: the main blank-imports the seam's host
+// (sim/cluster/controlloophost) and its suite beside the loop. The main calls blismain.Main with
+// blank imports of the plugins, as #2888 H3 asks. No scenario names a plugin, so a run never
+// builds one: the binary, which carries a loop and its host, must run every scenario as stock
+// blis does (#2826 H2's no-op default).
 var stubFiles = map[string]string{
 	"main.go": `package main
 
 import (
+	_ "example.com/blisstub/loop"
 	_ "example.com/blisstub/stub"
+
+	_ "github.com/inference-sim/inference-sim/sim/cluster/controlloophost"
+	_ "github.com/inference-sim/inference-sim/substrate/contracts/conformance/controllooptest"
 
 	"github.com/inference-sim/inference-sim/cmd/blismain"
 )
@@ -82,6 +89,39 @@ func init() {
 	plugintest.RegisterSuite(Seam.Name(), func(name string) ([]plugintest.Case, error) {
 		return []plugintest.Case{{Name: "ticks", Subject: script(name)}}, nil
 	})
+}
+`,
+	"loop/loop.go": `// Package loop is a control loop: it wakes every 15 s and sets nothing.
+package loop
+
+import (
+	"github.com/inference-sim/inference-sim/substrate/contracts/controlloop"
+	"github.com/inference-sim/inference-sim/substrate/contracts/plugin"
+)
+
+type idle struct {
+	woken bool
+	last  controlloop.Decision
+}
+
+func (l *idle) Wake(now int64, _ controlloop.View) (controlloop.Decision, error) {
+	l.woken = true
+	l.last = controlloop.Decision{NextWake: now + 15_000_000, HasWake: true}
+	return l.last, nil
+}
+
+func (l *idle) Status(int64) plugin.Status {
+	if !l.woken {
+		return plugin.Status{NextWake: 0, HasWake: true}
+	}
+	return controlloop.StatusOf(l.last)
+}
+
+func (l *idle) Settings() (plugin.Settings, error)     { return plugin.Settings{}, nil }
+func (l *idle) Finish() (controlloop.Report, error)     { return controlloop.Report{}, nil }
+
+func init() {
+	controlloop.Seam.Register("idle", func(plugin.Build[controlloop.Host]) (controlloop.Loop, error) { return &idle{}, nil }, controlloop.Registration{})
 }
 `,
 	"stub/stub.go": `// Package stub is the plugin: it wakes every 100 µs and counts its wakes.
@@ -471,9 +511,14 @@ func TestStubPluginBinaryRunsTheCorpusAsStockBlis(t *testing.T) {
 		if err := json.Unmarshal(stdout.Bytes(), &doc); err != nil {
 			t.Fatalf("%v\n%s", err, stdout.String())
 		}
-		if doc.Kind != "PluginCheckReport" || len(doc.Seams) != 1 || doc.Seams[0].Seam != stubSeamName || !doc.Seams[0].Suite ||
+		// The seams, by name: the stub seam, then the control-loop seam with its idle loop.
+		if doc.Kind != "PluginCheckReport" || len(doc.Seams) != 2 || doc.Seams[0].Seam != stubSeamName || !doc.Seams[0].Suite ||
 			len(doc.Seams[0].Plugins) != 1 {
-			t.Fatalf("the report does not hold the one stub seam with its suite and one plugin:\n%s", stdout.String())
+			t.Fatalf("the report does not hold the stub seam with its suite and one plugin, and the control-loop seam:\n%s", stdout.String())
+		}
+		if cl := doc.Seams[1]; cl.Seam != "control_loops" || !cl.Suite || len(cl.Plugins) != 1 || cl.Plugins[0].Plugin != "idle" ||
+			!cl.Plugins[0].Checked || cl.Plugins[0].Error != "" {
+			t.Fatalf("the control-loop seam's idle loop was not checked by the seam's suite:\n%s", stdout.String())
 		}
 		p := doc.Seams[0].Plugins[0]
 		if p.Plugin != "stub" || !p.Checked || p.Error != "" || len(p.Cases) != 1 {
