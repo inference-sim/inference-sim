@@ -11,8 +11,8 @@ on:
     # No edited: an edit of the title or body starts nothing here (ci-retarget.yml runs ci.yml
     # for a retarget).
     types: [opened, synchronize, reopened, ready_for_review]
-  # The merge queue (#3010) needs the required `pr / blis checks` to report. The job runs on pull
-  # requests only, so in a merge group it is skipped, which counts as passing.
+  # The merge queue (#3010): the checks run on the queue commit, the tree that merges, except the
+  # commit policy, which reads a pull request's commits.
   merge_group:
 
 permissions:

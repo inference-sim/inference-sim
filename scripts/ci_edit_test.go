@@ -27,6 +27,8 @@ type ghEvent struct {
 	action      string
 	headRepo    string
 	baseChanged bool
+	// names overrides the value of a name for an event other than a pull request's (a merge group).
+	names map[string]string
 }
 
 var (
@@ -154,6 +156,9 @@ func (p *editExprParser) unary() string {
 	}
 	name := rest[:n]
 	p.i += n
+	if v, ok := p.ev.names[name]; ok {
+		return v
+	}
 	switch name {
 	case "github.event.action":
 		return p.ev.action
