@@ -358,7 +358,9 @@ jobs:
           # with testdata/bytegate/golden, at GOMAXPROCS 1 and 4. A pull request that moves a
           # golden file is not a refactor and says so, with the diff and its price-change report.
           # It builds the blis binary, so it runs when anything the binary links, or the gate's
-          # own inputs, change; a change to a _test.go file or to docs does not.
+          # own inputs, change; a change to a _test.go file or to docs does not. It also builds a
+          # plugin binary from a stub module outside this repository, runs the cases through it
+          # and stock blis, and runs the stub's suite with `blis plugins check` (#2888 H3, H5).
           - name: "byte gate"
             packages: "./internal/bytegate"
             timeout: "10m"
