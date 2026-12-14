@@ -1,6 +1,7 @@
 package scripts_test
 
 import (
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -85,5 +86,245 @@ func TestCIChangesMergeGroupDiffsTheWholeQueueBranch(t *testing.T) {
 	got, g, log := run(unreachable)
 	if len(got) != 0 || g != string(want) || !strings.Contains(log, "running every group") {
 		t.Errorf("an unfetchable base: changed paths %v and groups\n%s\nwant none and every group (ci-changes.sh --all)\n%s", got, g, log)
+	}
+}
+
+// reuseStub writes a stub gh to a new directory and returns that directory. `api .../pulls/<n>`
+// prints STUB_PR_HEAD (STUB_PR_FAIL fails it). The run lookup (api .../workflows/ci.yml/runs)
+// keeps the runs in STUB_RUNS whose head_sha and event match its -f filters, as GitHub does, and
+// applies the step's --jq (STUB_LIST_FAIL fails it). `run download <id>` copies STUB_RECORD_<id>
+// into the -D directory and fails when there is none.
+func reuseStub(t *testing.T) string {
+	t.Helper()
+	bin := t.TempDir()
+	stub := `#!/usr/bin/env bash
+set -eu
+jqexpr=""; sha=""; event=""; args=("$@")
+for i in "${!args[@]}"; do
+  case "${args[$i]}" in
+    --jq) jqexpr=${args[$((i+1))]} ;;
+    head_sha=*) sha=${args[$i]#head_sha=} ;;
+    event=*) event=${args[$i]#event=} ;;
+  esac
+done
+case "$1" in
+  api)
+    case "$*" in
+      */pulls/*) [ -z "${STUB_PR_FAIL:-}" ] || exit 1; echo "$STUB_PR_HEAD" ;;
+      */workflows/ci.yml/runs*)
+        [ -z "${STUB_LIST_FAIL:-}" ] || exit 1
+        jq --arg s "$sha" --arg e "$event" '{workflow_runs: [.workflow_runs[] | select(.head_sha == $s and .event == $e)]}' "$STUB_RUNS" | jq -r "$jqexpr" ;;
+      *) echo "unexpected gh $*" >&2; exit 1 ;;
+    esac ;;
+  run)
+    [ "$2" = download ] || { echo "unexpected gh $*" >&2; exit 1; }
+    var="STUB_RECORD_$3"; rec="${!var:-}"; [ -n "$rec" ] || exit 1
+    dest=""; while [ $# -gt 0 ]; do if [ "$1" = -D ]; then dest=$2; fi; shift; done
+    mkdir -p "$dest"; cp "$rec" "$dest/ci-base.txt" ;;
+  *) echo "unexpected gh $*" >&2; exit 1 ;;
+esac
+`
+	if err := os.WriteFile(filepath.Join(bin, "gh"), []byte(stub), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return bin
+}
+
+// stubRuns writes the runs the stub's lookup answers from and returns its STUB_RUNS setting.
+func stubRuns(t *testing.T, runs ...map[string]any) string {
+	t.Helper()
+	raw, err := json.Marshal(map[string]any{"workflow_runs": append([]map[string]any{}, runs...)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := filepath.Join(t.TempDir(), "runs.json")
+	if err := os.WriteFile(p, raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return "STUB_RUNS=" + p
+}
+
+// filterOutput runs ci-changes.sh with one flag and returns what it prints.
+func filterOutput(t *testing.T, flag string) string {
+	t.Helper()
+	c := exec.Command("bash", "ci-changes.sh", flag)
+	c.Stdin = strings.NewReader("")
+	out, err := c.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(out)
+}
+
+// A queue commit whose tree a green run of the same pull request already tested runs no test
+// group (#3030): main has not moved since that run, so the files are the ones it passed on. Any
+// other queue commit selects groups from its diff with main: a group that holds a pull request
+// queued ahead, a main that moved after the run, no record of the tree, or a failed lookup.
+func TestCIChangesMergeGroupReusesAGreenPullRequestRunOnTheSameTree(t *testing.T) {
+	t.Parallel()
+	needJQ(t)
+	groups := changesStepScript(t, "Groups the change needs")
+	recordStep := changesStepScript(t, "Record the base this run tests")
+	filter, err := os.ReadFile("ci-changes.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := reuseStub(t)
+	dir := t.TempDir()
+	env := append(os.Environ(),
+		"GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.com",
+		"GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.com",
+		"GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1",
+		"PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	r := lastGreenRepo{t, dir, env}
+	if err := os.MkdirAll(filepath.Join(dir, "scripts"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "scripts", "ci-changes.sh"), filter, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	r.git("init", "-q", "-b", "main")
+	base := r.commit("base.go")
+	r.git("checkout", "-q", "-b", "pr")
+	head := r.commit("ours.go")
+	r.git("checkout", "-q", "-b", "ahead", base)
+	ahead := r.commit("ahead.go")
+	r.git("checkout", "-q", "main")
+	moved := r.commit("moved.go")
+
+	// The pull request's green run tested the merge of head into base, and recorded it.
+	r.mergeOf(base, head)
+	r.step(recordStep)
+	tested := filepath.Join(t.TempDir(), "tested")
+	if err := os.Rename(filepath.Join(dir, "ci-base", "ci-base.txt"), tested); err != nil {
+		t.Fatal(err)
+	}
+	other := filepath.Join(t.TempDir(), "other")
+	if err := os.WriteFile(other, []byte("base="+base+"\nhead="+head+"\ntree=0000000000000000000000000000000000000000\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	oldRecord := filepath.Join(t.TempDir(), "old")
+	if err := os.WriteFile(oldRecord, []byte("base="+base+"\nhead="+head+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// queueCommit builds the commit the queue tests for this pull request on top of on: the
+	// squash of head onto it, one commit whose tree is the merge's.
+	queueCommit := func(on string) string {
+		r.mergeOf(on, head)
+		tree := r.git("rev-parse", "HEAD^{tree}")
+		return r.git("commit-tree", tree, "-p", on, "-m", "squash")
+	}
+	green := stubRuns(t, map[string]any{"id": 42, "head_sha": head, "event": "pull_request"})
+	none := filterOutput(t, "--none")
+
+	for _, c := range []struct {
+		name       string
+		on, mqBase string
+		env        []string
+		reuse      bool
+		changed    string
+	}{
+		{"main has not moved since the green run", base, base,
+			[]string{green, "STUB_RECORD_42=" + tested}, true, ""},
+		{"a pull request queued ahead", ahead, base,
+			[]string{green, "STUB_RECORD_42=" + tested}, false, "ahead.go ours.go"},
+		{"main moved after the green run", moved, moved,
+			[]string{green, "STUB_RECORD_42=" + tested}, false, "ours.go"},
+		{"the record names another tree", base, base,
+			[]string{green, "STUB_RECORD_42=" + other}, false, "ours.go"},
+		{"a record from before trees were recorded", base, base,
+			[]string{green, "STUB_RECORD_42=" + oldRecord}, false, "ours.go"},
+		{"the green run has no record", base, base,
+			[]string{green}, false, "ours.go"},
+		{"no green run of this head", base, base,
+			[]string{stubRuns(t, map[string]any{"id": 42, "head_sha": ahead, "event": "pull_request"}), "STUB_RECORD_42=" + tested}, false, "ours.go"},
+		{"the pull request lookup fails", base, base,
+			[]string{green, "STUB_RECORD_42=" + tested, "STUB_PR_FAIL=1"}, false, "ours.go"},
+		{"the run lookup fails", base, base,
+			[]string{green, "STUB_RECORD_42=" + tested, "STUB_LIST_FAIL=1"}, false, "ours.go"},
+		{"a branch that is not a queue branch", base, base,
+			[]string{green, "STUB_RECORD_42=" + tested, "MQ_HEAD_REF=refs/heads/main"}, false, "ours.go"},
+	} {
+		q := queueCommit(c.on)
+		r.git("checkout", "-q", "--detach", q)
+		out := r.step(groups, append([]string{
+			"EVENT=merge_group", "PATHS_INPUT=", "HEAD_REF=", "HEAD_REPO=", "FULL=false", "DRAFT=",
+			"MQ_BASE=" + c.mqBase, "MQ_HEAD=" + q, "MQ_HEAD_REF=refs/heads/gh-readonly-queue/main/pr-7-" + c.mqBase,
+			"STUB_PR_HEAD=" + head, "GITHUB_REPOSITORY=o/r", "RUNNER_TEMP=" + t.TempDir(),
+			"GITHUB_OUTPUT=" + filepath.Join(t.TempDir(), "out"),
+		}, c.env...)...)
+		changed, err := os.ReadFile(filepath.Join(dir, "changed.txt"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		selected, err := os.ReadFile(filepath.Join(dir, "groups.txt"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c.reuse {
+			if string(selected) != none || !strings.Contains(out, "green run 42 tested this tree") {
+				t.Errorf("%s: groups\n%s\nwant none (ci-changes.sh --none)\n%s", c.name, selected, out)
+			}
+			continue
+		}
+		if string(selected) == none || strings.Join(strings.Fields(string(changed)), " ") != c.changed {
+			t.Errorf("%s: changed paths %q with groups\n%s\nwant %q, selected from the diff\n%s", c.name, changed, selected, c.changed, out)
+		}
+	}
+}
+
+// A push to main whose commit the merge queue tested and passed runs no test group, only
+// cache-warm (#3030): the queue moves main to the commit it tested. Any other push runs every
+// group.
+func TestCIChangesPushSkipsTheTestsTheMergeQueuePassed(t *testing.T) {
+	t.Parallel()
+	needJQ(t)
+	groups := changesStepScript(t, "Groups the change needs")
+	filter, err := os.ReadFile("ci-changes.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := reuseStub(t)
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "scripts"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "scripts", "ci-changes.sh"), filter, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	r := lastGreenRepo{t, dir, append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))}
+	const sha = "fae55d85e3365769ef46268fdf110046938e99b4"
+	none, all := filterOutput(t, "--none"), filterOutput(t, "--all")
+
+	for _, c := range []struct {
+		name string
+		env  []string
+		want string
+	}{
+		{"the queue's run passed on this commit",
+			[]string{stubRuns(t, map[string]any{"id": 9, "head_sha": sha, "event": "merge_group"})}, none},
+		{"no queue run on this commit",
+			[]string{stubRuns(t)}, all},
+		{"a queue run on another commit",
+			[]string{stubRuns(t, map[string]any{"id": 9, "head_sha": "1111111111111111111111111111111111111111", "event": "merge_group"})}, all},
+		{"only a pull-request run on this commit",
+			[]string{stubRuns(t, map[string]any{"id": 9, "head_sha": sha, "event": "pull_request"})}, all},
+		{"the run lookup fails",
+			[]string{stubRuns(t, map[string]any{"id": 9, "head_sha": sha, "event": "merge_group"}), "STUB_LIST_FAIL=1"}, all},
+	} {
+		out := r.step(groups, append([]string{
+			"EVENT=push", "PATHS_INPUT=", "HEAD_REF=", "HEAD_REPO=", "FULL=false", "DRAFT=",
+			"MQ_BASE=", "MQ_HEAD=", "MQ_HEAD_REF=", "GITHUB_SHA=" + sha, "GITHUB_REPOSITORY=o/r",
+			"GITHUB_OUTPUT=" + filepath.Join(t.TempDir(), "out"),
+		}, c.env...)...)
+		got, err := os.ReadFile(filepath.Join(dir, "groups.txt"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(got) != c.want {
+			t.Errorf("%s: groups\n%s\nwant\n%s\n%s", c.name, got, c.want, out)
+		}
 	}
 }
