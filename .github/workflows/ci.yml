@@ -242,7 +242,9 @@ jobs:
                   break
                 fi
               done
-              [ -n "$reused" ] || echo "pull request #$pr: no green run recorded this tree ($tree); selecting groups from the diff with main" >&2
+              if [ -z "$reused" ]; then
+                echo "pull request #$pr: no green run recorded this tree ($tree); selecting groups from the diff with main" >&2
+              fi
             fi
             if [ -n "$reused" ]; then
               echo "pull request #$pr: its green run $reused tested this tree ($tree); running no test group" >&2
