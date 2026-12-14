@@ -10,6 +10,7 @@ package cmd
 // state, so the tests run in parallel.
 
 import (
+	"maps"
 	"math"
 	"os"
 	"path/filepath"
@@ -197,6 +198,36 @@ func TestCapabilityExample_CPUTierKeepsEvictedPrefixes(t *testing.T) {
 	}
 	if with.completed() <= without.completed() {
 		t.Errorf("%d requests completed by the horizon with the tier, %d without", with.completed(), without.completed())
+	}
+}
+
+// Two TP4 engines fill the first eight-GPU node. With four GPUs per node the same
+// engines run on separate nodes, so their overlapping stores use separate links (#2996).
+func TestCapabilityExample_ColocatedCPUTierLinksFollowPlacement(t *testing.T) {
+	t.Parallel()
+	const scenario = "cpu-tier.yaml"
+	const link = "link_peak_concurrent_transfers_tier-cpu_dram-to-node-"
+	for _, tc := range []struct {
+		name, dir string
+		want      map[string]float64
+	}{
+		{"same node", capExamplesDir, map[string]float64{link + "0": 2}},
+		{"different nodes", exampleVariant(t, scenario, "gpus_per_node: 8", "gpus_per_node: 4"),
+			map[string]float64{link + "0": 1, link + "1": 1}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			trace := filepath.Join(t.TempDir(), "spill")
+			common := []string{"--scenario", scenario, "--num-instances", "2", "--horizon", "25000000"}
+			for _, args := range [][]string{
+				{"run", "--workload-spec", filepath.Join(capExamplesDir, "spill-workload.yaml"), "--trace-output", trace},
+				{"replay", "--trace-header", trace + ".yaml", "--trace-data", trace + ".csv"},
+			} {
+				d := capExampleRun(t, tc.dir, append(args, common...)...)
+				if got := tierLinks(t, d.stdout); !maps.Equal(got, tc.want) {
+					t.Errorf("%s: CPU tier peaks %v, want %v", args[0], got, tc.want)
+				}
+			}
+		})
 	}
 }
 
