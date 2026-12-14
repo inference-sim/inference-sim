@@ -1490,6 +1490,15 @@ gpt-oss-120b	layer:swa_moe	All2All	moe_dispatch_combine	0		expert_parallel
 gpt-oss-120b	layer:swa_moe	AllReduce	attn_out	0		tensor_parallel
 gpt-oss-120b	layer:swa_moe	AllReduce	mlp_out	0		tensor_parallel_unless_sp_moe
 gpt-oss-120b	layer:swa_moe	GEMM	router	0	replicated	
+gpt-oss-20b	embedding	AllReduce	embed_out	0		tensor_parallel
+gpt-oss-20b	layer:full_moe	All2All	moe_dispatch_combine	0		expert_parallel
+gpt-oss-20b	layer:full_moe	AllReduce	attn_out	0		tensor_parallel
+gpt-oss-20b	layer:full_moe	AllReduce	mlp_out	0		tensor_parallel_unless_sp_moe
+gpt-oss-20b	layer:full_moe	GEMM	router	0	replicated	
+gpt-oss-20b	layer:swa_moe	All2All	moe_dispatch_combine	0		expert_parallel
+gpt-oss-20b	layer:swa_moe	AllReduce	attn_out	0		tensor_parallel
+gpt-oss-20b	layer:swa_moe	AllReduce	mlp_out	0		tensor_parallel_unless_sp_moe
+gpt-oss-20b	layer:swa_moe	GEMM	router	0	replicated	
 hy3-fp8	layer:attn_dense	AllReduce	attn_out	0		tensor_parallel
 hy3-fp8	layer:attn_dense	AllReduce	mlp_out	0		tensor_parallel_unless_sp_moe
 hy3-fp8	layer:attn_moe	All2All	moe_dispatch_combine	0		expert_parallel
