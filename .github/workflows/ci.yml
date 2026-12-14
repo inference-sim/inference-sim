@@ -9,6 +9,9 @@ on:
     # ready_for_review so marking a draft ready first runs the full suite on its head — the
     # draft-deferral rationale is in the concurrency comment below.
     types: [opened, synchronize, reopened, ready_for_review]
+  # The merge queue (#3010): each queued pull request is tested on top of main and the pull requests
+  # ahead of it. The `changes` job selects groups from that whole diff, as it does for a pull request.
+  merge_group:
   # On-demand, so the L1 delivery loop (#1654) can run the REAL required checks against a
   # delivery branch. A bot-opened PR has its pull_request runs held for human approval, so the
   # loop cannot rely on them; a workflow_dispatch run always starts and produces check runs with
@@ -144,6 +147,8 @@ jobs:
           HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
           FULL: ${{ contains(github.event.pull_request.labels.*.name, 'ci:full') }}
           DRAFT: ${{ github.event.pull_request.draft }}
+          MQ_BASE: ${{ github.event.merge_group.base_sha }}
+          MQ_HEAD: ${{ github.event.merge_group.head_sha }}
         run: |
           set -euo pipefail
           if [ "$EVENT" = pull_request ] && git rev-parse -q --verify 'HEAD^2' >/dev/null; then
@@ -211,6 +216,17 @@ jobs:
                 git diff --name-only --no-renames 'HEAD^1' HEAD > changed.txt
               fi
               scripts/ci-changes.sh < changed.txt > groups.txt
+            fi
+          elif [ "$EVENT" = merge_group ]; then
+            # The queue branch is main (base_sha) plus one commit per queued pull request, so the
+            # depth-2 checkout may not hold base_sha. Without it the whole matrix runs.
+            if git cat-file -e "$MQ_BASE^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "$MQ_BASE" 2>/dev/null; then
+              git diff --name-only --no-renames "$MQ_BASE" "$MQ_HEAD" > changed.txt
+              scripts/ci-changes.sh < changed.txt > groups.txt
+            else
+              echo "::warning::could not fetch merge group base $MQ_BASE; running every group" >&2
+              : > changed.txt
+              scripts/ci-changes.sh --all < /dev/null > groups.txt
             fi
           elif [ "$EVENT" = workflow_dispatch ] && [ -n "$PATHS_INPUT" ]; then
             printf '%s\n' "$PATHS_INPUT" > changed.txt
@@ -912,7 +928,7 @@ jobs:
       - name: Lint substrate (new findings only)
         if: needs.changes.outputs.lint == 'true'
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
         run: |
           if [ -n "$BASE_SHA" ] && git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
             ~/go/bin/golangci-lint run --new-from-rev="$BASE_SHA" ./substrate/...

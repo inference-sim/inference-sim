@@ -11,13 +11,16 @@ on:
     # No edited: an edit of the title or body starts nothing here (ci-retarget.yml runs ci.yml
     # for a retarget).
     types: [opened, synchronize, reopened, ready_for_review]
+  # The merge queue (#3010) needs the required `pr / blis checks` to report. The job runs on pull
+  # requests only, so in a merge group it is skipped, which counts as passing.
+  merge_group:
 
 permissions:
   contents: read
 
 # A pull request has one run at a time: a push supersedes the run in progress.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
