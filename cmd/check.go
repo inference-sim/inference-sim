@@ -25,6 +25,8 @@ import (
 
 	"github.com/sirupsen/logrus"
 	"github.com/spf13/cobra"
+
+	"github.com/inference-sim/inference-sim/sim/cluster"
 )
 
 // checkOnly is --check: run the start-up and stop before the first simulated step.
@@ -202,21 +204,26 @@ func checkGeneratorCap(maxRequests int64) int64 {
 }
 
 // checkStartup is what the check evaluators of run and replay share: the router built, the
-// skipped-rule findings logged as a full run logs them, and the goodput thresholds a full run
+// skipped-rule findings logged as a full run logs them, the cluster's own start-up
+// (ClusterSimulator.CheckStartup: what Run refuses before its first event, refused with the text
+// the full command gives, failed names its prefix), and the goodput thresholds a full run
 // resolves after its loop. It runs no simulated step.
-func checkStartup(ensureGateway func()) {
+func checkStartup(ensureGateway func(), cs *cluster.ClusterSimulator, failed string) {
 	ensureGateway()
 	warnSkippedRules()
+	if err := cs.CheckStartup(); err != nil {
+		logrus.Fatalf("%s: %v", failed, err)
+	}
 	if _, _, _, err := resolveGoodputCLIFlags(goodputSLOTTFT, goodputSLOITL, goodputSLOE2E); err != nil {
 		logrus.Fatalf("%v", err)
 	}
 }
 
 // check is the evaluator of blis run --check.
-func (s *inferenceSession) check() { checkStartup(s.ensureGateway) }
+func (s *inferenceSession) check() { checkStartup(s.ensureGateway, s.cs, "Simulation failed") }
 
 // check is the evaluator of blis replay --check.
-func (s *replaySession) check() { checkStartup(s.ensureGateway) }
+func (s *replaySession) check() { checkStartup(s.ensureGateway, s.cs, "Replay simulation failed") }
 
 // codedError is an error that exits with its code (Execute) and prints its own message.
 type codedError struct {

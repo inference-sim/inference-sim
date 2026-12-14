@@ -298,6 +298,9 @@ func adoptKernelDeployment(cmd *cobra.Command) {
 	in := adoptInputs(cmd)
 	a, err := adoptScenario(in)
 	if err != nil {
+		if in.Scenario == "" || in.ScenariosDir == "" {
+			checkInputFatalf("%v", err) // a usage error: the command line names no scenario (build.Adopt)
+		}
 		logrus.Fatalf("%v", err)
 	}
 	if taken, err := takePDTopologyFromPools(cmd, a); err != nil {
@@ -649,18 +652,18 @@ type inferenceSession struct {
 func inferenceCommand(cmd *cobra.Command, command string, evaluate func(*inferenceSession)) {
 	level, err := logrus.ParseLevel(logLevel)
 	if err != nil {
-		logrus.Fatalf("Invalid log level: %s", logLevel)
+		checkInputFatalf("Invalid log level: %s", logLevel)
 	}
 	logrus.SetLevel(level)
 	checkWarnLevel()
 	applyFrameDocument(command, cmd)
 	validateRouterFlags()
 	checkResultFlags()
+	if checkOnly && replications != 1 {
+		checkInputFatalf("%v", errCheckReplications) // before checkReplicationFlags judges the count
+	}
 	checkReplicationFlags(cmd)
 	if replications != 1 {
-		if checkOnly {
-			checkInputFatalf("%v", errCheckReplications)
-		}
 		runReplications(cmd)
 		return
 	}
@@ -733,7 +736,7 @@ func inferenceCommand(cmd *cobra.Command, command string, evaluate func(*inferen
 	var presetUsed *presetWorkload
 	// One resolver names the workload source for every inference command (SIM-24).
 	if _, srcErr := resolveWorkloadSource(cmd, command); srcErr != nil {
-		logrus.Fatalf("%v", srcErr)
+		checkInputFatalf("%v", srcErr) // the command line names no source, or names two
 	}
 	refuseSilentWorkloadFlags(cmd)
 

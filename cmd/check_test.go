@@ -222,6 +222,35 @@ pools:
 	write("unknown-model", "no-such-model", "b300", "{tp: 1, pp: 1, dp: 1}", "")
 	write("does-not-fit", "llama-3.1-70b-instruct", "h100", "{tp: 1, pp: 1, dp: 1}", "")
 	write("megamoe-no-ep", "kimi-k3", "b300", "{tp: 8, pp: 1, dp: 1, enable_expert_parallel: false}", "    engine:\n      moe_backend: deep_gemm_mega_moe\n")
+	// Two refusals of the cluster's own start-up (ClusterSimulator.Run before its first event),
+	// each a variant of the example scenario: construction's recorded refusal (startupErr) and
+	// the gateway's start.
+	base, err := os.ReadFile("../examplescenarios/gpt-oss-120b-h100-fp4-vllm-tp2.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	variant := func(name, doc string) {
+		if err := os.WriteFile(filepath.Join(dir, name+".yaml"), []byte(doc), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	variant("collector-window", strings.Replace(string(base), "kind: Deployment\n",
+		"kind: Deployment\ncontrol_loops:\n  autoscaler:\n    interval_us: 1000000\n    collector_window_size: -1\n", 1))
+	variant("unknown-router-plugin", string(base)+"\nrouter:\n  endpoint_picker_config: router/bad.yaml\n")
+	if err := os.MkdirAll(filepath.Join(dir, "router"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	variant(filepath.Join("router", "bad"), `apiVersion: llm-d.ai/v1
+kind: EndpointPickerConfig
+plugins:
+- type: no-such-plugin-type
+- type: max-score-picker
+schedulingProfiles:
+- name: default
+  plugins:
+  - pluginRef: no-such-plugin-type
+  - pluginRef: max-score-picker
+`)
 	example := []string{"--scenarios", "../examplescenarios", "--scenario", "gpt-oss-120b-h100-fp4-vllm-tp2.yaml"}
 	in := func(name string) []string { return []string{"--scenarios", dir, "--scenario", name + ".yaml"} }
 	with := func(base []string, rest ...string) []string { return append(append([]string{"run"}, base...), rest...) }
@@ -238,8 +267,15 @@ pools:
 		{"lowering: MegaMoE", with(in("megamoe-no-ep")), 1, "Kimi K3 MegaMoE requires expert parallel", true},
 		{"gate: the pool topology", with(example, "--prefill-instances", "1"), 1, "Invalid PD pool topology", true},
 		{"flag value", with(example, "--prefill-instances", "-1"), 1, "--prefill-instances must be >= 0", true},
+		{"cluster start-up: construction's refusal", with(in("collector-window"), "--num-requests", "2"), 1,
+			"Simulation failed: autoscaler collector_window_size must be >= 0, got -1", true},
+		{"cluster start-up: the gateway's start", with(in("unknown-router-plugin"), "--num-requests", "2"), 1,
+			"Simulation failed: gateway: llm-d router", true},
 		{"usage: an unknown flag", with(example, "--no-such-flag"), 2, "unknown flag: --no-such-flag", false},
 		{"usage: replications", with(example, "--replications", "5"), 2, "does not take replications", false},
+		{"usage: replications below the interval's minimum", with(example, "--replications", "3"), 2, "does not take replications", false},
+		{"usage: no --scenario", []string{"run", "--scenarios", "../examplescenarios"}, 2, "blis run requires --scenario", true},
+		{"usage: a log level", with(example, "--log", "bogus"), 2, "Invalid log level: bogus", true},
 		{"could not read the scenario", with([]string{"--scenarios", dir, "--scenario", "absent.yaml"}), 2, "no such file or directory", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -358,11 +394,26 @@ func TestReplayCheck_Fixtures(t *testing.T) {
 	blis := builtBlis(t)
 	trace := []string{"--trace-header", "../testdata/bytegate/trace/moe-prefix.yaml", "--trace-data", "../testdata/bytegate/trace/moe-prefix.csv"}
 	base := append([]string{"replay", "--scenarios", "../testdata/bytegate/scenarios", "--seed", "21"}, trace...)
+	// A trace whose recorded router names a plugin type the router does not register: the cluster's
+	// gateway refuses it when the replay starts, before its first event.
+	header, err := os.ReadFile("../testdata/bytegate/trace/moe-prefix.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const badRouter = `    - "--config-text=apiVersion: llm-d.ai/v1\nkind: EndpointPickerConfig\nplugins:\n- type: no-such-plugin-type\n- type: max-score-picker\nschedulingProfiles:\n- name: default\n  plugins:\n  - pluginRef: no-such-plugin-type\n  - pluginRef: max-score-picker\n"` + "\n"
+	badHeader := filepath.Join(t.TempDir(), "bad-router.yaml")
+	if err := os.WriteFile(badHeader, []byte(strings.Replace(string(header), "    - --endpoint-target-ports=8000\n",
+		"    - --endpoint-target-ports=8000\n"+badRouter, 1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	for _, tc := range []struct {
 		name string
 		args []string
 		exit int
 	}{
+		{"refused: the gateway's start", []string{"replay", "--scenarios", "../testdata/bytegate/scenarios", "--seed", "21",
+			"--trace-header", badHeader, "--trace-data", "../testdata/bytegate/trace/moe-prefix.csv",
+			"--scenario", "gpt-oss-120b-h100-fp4-vllm-tp2.yaml", "--num-instances", "2"}, 1},
 		{"valid", append(append([]string{}, base...), "--scenario", "gpt-oss-120b-h100-fp4-vllm-tp2.yaml", "--num-instances", "2"), 0},
 		{"refused: the pool topology", append(append([]string{}, base...), "--scenario", "gpt-oss-120b-h100-fp4-vllm-tp2.yaml", "--prefill-instances", "1"), 1},
 		{"could not run: the trace", []string{"replay", "--scenarios", "../testdata/bytegate/scenarios", "--scenario", "gpt-oss-120b-h100-fp4-vllm-tp2.yaml",

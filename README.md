@@ -148,7 +148,7 @@ run read under `data`.
 
 - **refusals** holds the message a full run refuses with, word for word. A start-up stops at its first refusal, so it holds at most one.
 - **warnings** holds each warning the start-up logs, the skipped-rule findings among them, whatever `--log` says.
-- **Exit status** follows `blis schema validate`: 0 valid, 1 refused, 2 could not run (a usage error, `--replications`, or a file that cannot be read).
+- **Exit status** follows `blis schema validate`: 0 valid, 1 refused, 2 could not run: a usage error (an unknown flag, `--replications`, an invalid `--log`, no `--scenario`, no workload source or two) or a file that cannot be read.
 - **Not seen**: rules that act only while the run runs, such as an SGLang prefill/decode request the engine drops as unservable, or an instance the autoscaler adds later.
 
 Every Result carries each opened pool's memory under `reports.kernel.<role>.memory`: the device,

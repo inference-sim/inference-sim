@@ -103,7 +103,7 @@ func replayCommand(cmd *cobra.Command, command string, evaluate func(*replaySess
 	var err error
 	level, err := logrus.ParseLevel(logLevel)
 	if err != nil {
-		logrus.Fatalf("Invalid log level: %s", logLevel)
+		checkInputFatalf("Invalid log level: %s", logLevel)
 	}
 	logrus.SetLevel(level)
 	checkWarnLevel()
@@ -123,7 +123,7 @@ func replayCommand(cmd *cobra.Command, command string, evaluate func(*replaySess
 	// One resolver names the workload source for every inference command (SIM-24).
 	kind, srcErr := resolveWorkloadSource(cmd, command)
 	if srcErr != nil {
-		logrus.Fatalf("%v", srcErr)
+		checkInputFatalf("%v", srcErr) // the command line names no source, or names two
 	}
 	if command == "estimate" && kind == sourceAgentic {
 		// estimate's one --workload-spec and --concurrency state the agentic replay's too
