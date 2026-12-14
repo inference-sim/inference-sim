@@ -9,6 +9,13 @@
 // (`blis version` and every Result name no llm-d commit) and, outside a checkout, without the
 // shipped defaults.
 //
+// Such a binary must also be built with what stack.json pins: BLIS's module at a version, with
+// no replacement and not from a Go workspace, the toolchain it names, and its router fork,
+// through a replace in the plugin's own go.mod that repeats BLIS's exactly (a dependent module
+// does not inherit it). Main refuses one that differs at start-up, naming each difference.
+// Replacing any other module, the plugin's own among them, is allowed. Stock blis, whose main
+// module is BLIS's, is not checked, and its compiled-in stack.json is not read for the check.
+//
 // A file can be embedded only from its package's directory, and the repository root is package
 // main, so the two files are copies of the root ones. TestBundledCopiesMatchTheRoot fails when
 // a copy differs from its root file; go test ./cmd/blismain -run TestBundledCopiesMatchTheRoot
@@ -18,6 +25,8 @@ package blismain
 
 import (
 	_ "embed"
+
+	"github.com/sirupsen/logrus"
 
 	"github.com/inference-sim/inference-sim/cmd"
 )
@@ -35,8 +44,13 @@ var defaultsYAML []byte
 var stackJSON []byte
 
 // Main installs the compiled-in defaults and stack record and runs the blis command. It is the
-// whole of main for stock blis and for a binary that adds a plugin.
+// whole of main for stock blis and for a binary that adds a plugin. Before any command runs, it
+// refuses a plugin binary whose BLIS module, toolchain or router fork differs from the pins of
+// the compiled-in stack.json, naming each difference (checkBinary); stock blis is not checked.
 func Main() {
+	if err := checkBinary(readBuildInfo(), stackJSON); err != nil {
+		logrus.Fatalf("%v", err)
+	}
 	cmd.SetBundledDefaults(defaultsYAML)
 	cmd.SetBundledStack(stackJSON)
 	cmd.Execute()
