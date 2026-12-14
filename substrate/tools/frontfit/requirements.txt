@@ -83,11 +83,7 @@ numpy==2.5.5 \
     #   -r requirements.in
     #   scikit-learn
     #   scipy
-    #   xgboost
-nvidia-nccl-cu12==2.32.6 \
-    --hash=sha256:2a6e6d5ddfc08970eca872be3dfa2650b24fa10a2043974465a9cae9c64ed6d8 \
-    --hash=sha256:7a458829e9d3168d7be2247f819991ffc12e65f1a05ba269f4f635b9451076bb
-    # via xgboost
+    #   xgboost-cpu
 packaging==26.4 \
     --hash=sha256:81383611a09c1bc0b08b76e0fd5829d7c6824c65b27a6aee339da133f4233ea2 \
     --hash=sha256:c4b671c41ddb9bf26e543c37723610d28fb6bf7affc4da17cf048d419d2c062a
@@ -201,18 +197,13 @@ scipy==1.18.1 \
     --hash=sha256:fdaf5ea890a6183d0565f51a61799d67081bd5b1cf03c5f4b3fd3732108625c9
     # via
     #   scikit-learn
-    #   xgboost
+    #   xgboost-cpu
 threadpoolctl==3.8.0 \
     --hash=sha256:01080674ad7ac6182429c918a79de92da789bb448acc02fc0b620b1abd6b6137 \
     --hash=sha256:f1b49c82704d50f13ffae019c727b0fa4f6791a58f48f06a09c45face1be66da
     # via scikit-learn
-xgboost==2.1.4 \
-    --hash=sha256:523db01d4e74b05c61a985028bde88a4dd380eadc97209310621996d7d5d14a7 \
-    --hash=sha256:57c7e98111aceef4b689d7d2ce738564a1f7fe44237136837a47847b8b33bade \
-    --hash=sha256:78d88da184562deff25c820d943420342014dd55e0f4c017cc4563c2148df5ee \
-    --hash=sha256:8bbfe4fedc151b83a52edbf0de945fd94358b09a81998f2945ad330fd5f20cd6 \
-    --hash=sha256:8df6da72963969ab2bf49a520c3e147b1e15cbeddd3aa0e3e039b3532c739339 \
-    --hash=sha256:ab84c4bbedd7fae1a26f61e9dd7897421d5b08454b51c6eb072abc1d346d08d7 \
-    --hash=sha256:d366097d0db047315736f46af852feaa907f6d7371716af741cdce488ae36d20 \
-    --hash=sha256:f1343a512e634822eab30d300bfc00bf777dc869d881cc74854b42173cfcdb14
+xgboost-cpu==2.1.4 \
+    --hash=sha256:5bd5017085fcf1756306eadd6548973a8ef05f18ad2eec529f5b54c00843cecf \
+    --hash=sha256:ac3281127b2f77f6c62e8699216b0974a1c4a442ee6162eb94256c01df7cd1f5 \
+    --hash=sha256:f2eb1997a490789a9866abad46179e0a4e1ea01c1673cb5b586b630dc6b18232
     # via -r requirements.in
