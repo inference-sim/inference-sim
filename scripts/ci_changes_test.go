@@ -178,8 +178,9 @@ func TestCIChangesAllAndEmpty(t *testing.T) {
 	if got := changesFor(t, nil, ""); !sameSet(got, everything) {
 		t.Errorf("an empty change list turned on %v, want everything", got)
 	}
-	// --none turns every group off (a draft defers its heavy jobs); it reads no stdin, so the
-	// empty-list fail-closed rule does not apply to it.
+	// --none turns every group off (a draft defers its heavy jobs; a queue or push run whose tree
+	// a passed run already tested runs nothing again); it reads no stdin, so the empty-list
+	// fail-closed rule does not apply to it.
 	if got := changesFor(t, []string{"--none"}); len(got) != 0 {
 		t.Errorf("--none turned on %v, want nothing", got)
 	}

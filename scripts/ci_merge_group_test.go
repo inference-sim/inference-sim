@@ -91,7 +91,8 @@ func TestCIChangesMergeGroupDiffsTheWholeQueueBranch(t *testing.T) {
 
 // reuseStub writes a stub gh to a new directory and returns that directory. `api .../pulls/<n>`
 // prints STUB_PR_HEAD (STUB_PR_FAIL fails it). The run lookup (api .../workflows/ci.yml/runs)
-// keeps the runs in STUB_RUNS whose head_sha and event match its -f filters, as GitHub does, and
+// keeps the runs in STUB_RUNS whose head_sha, event and status (a run's conclusion, success when
+// absent) match its -f filters, as GitHub does, and
 // applies the step's --jq (STUB_LIST_FAIL fails it). `run download <id>` copies STUB_RECORD_<id>
 // into the -D directory and fails when there is none.
 func reuseStub(t *testing.T) string {
@@ -99,12 +100,13 @@ func reuseStub(t *testing.T) string {
 	bin := t.TempDir()
 	stub := `#!/usr/bin/env bash
 set -eu
-jqexpr=""; sha=""; event=""; args=("$@")
+jqexpr=""; sha=""; event=""; status=""; args=("$@")
 for i in "${!args[@]}"; do
   case "${args[$i]}" in
     --jq) jqexpr=${args[$((i+1))]} ;;
     head_sha=*) sha=${args[$i]#head_sha=} ;;
     event=*) event=${args[$i]#event=} ;;
+    status=*) status=${args[$i]#status=} ;;
   esac
 done
 case "$1" in
@@ -113,7 +115,7 @@ case "$1" in
       */pulls/*) [ -z "${STUB_PR_FAIL:-}" ] || exit 1; echo "$STUB_PR_HEAD" ;;
       */workflows/ci.yml/runs*)
         [ -z "${STUB_LIST_FAIL:-}" ] || exit 1
-        jq --arg s "$sha" --arg e "$event" '{workflow_runs: [.workflow_runs[] | select(.head_sha == $s and .event == $e)]}' "$STUB_RUNS" | jq -r "$jqexpr" ;;
+        jq --arg s "$sha" --arg e "$event" --arg c "$status" '{workflow_runs: [.workflow_runs[] | select(.head_sha == $s and .event == $e and ($c == "" or (.conclusion // "success") == $c))]}' "$STUB_RUNS" | jq -r "$jqexpr" ;;
       *) echo "unexpected gh $*" >&2; exit 1 ;;
     esac ;;
   run)
@@ -236,6 +238,8 @@ func TestCIChangesMergeGroupReusesAGreenPullRequestRunOnTheSameTree(t *testing.T
 			[]string{green, "STUB_RECORD_42=" + other}, false, "ours.go"},
 		{"a record from before trees were recorded", base, base,
 			[]string{green, "STUB_RECORD_42=" + oldRecord}, false, "ours.go"},
+		{"the run that recorded this tree failed", base, base,
+			[]string{stubRuns(t, map[string]any{"id": 42, "head_sha": head, "event": "pull_request", "conclusion": "failure"}), "STUB_RECORD_42=" + tested}, false, "ours.go"},
 		{"the green run has no record", base, base,
 			[]string{green}, false, "ours.go"},
 		{"no green run of this head", base, base,
@@ -305,6 +309,8 @@ func TestCIChangesPushSkipsTheTestsTheMergeQueuePassed(t *testing.T) {
 	}{
 		{"the queue's run passed on this commit",
 			[]string{stubRuns(t, map[string]any{"id": 9, "head_sha": sha, "event": "merge_group"})}, none},
+		{"the queue's run failed on this commit",
+			[]string{stubRuns(t, map[string]any{"id": 9, "head_sha": sha, "event": "merge_group", "conclusion": "failure"})}, all},
 		{"no queue run on this commit",
 			[]string{stubRuns(t)}, all},
 		{"a queue run on another commit",
@@ -316,7 +322,7 @@ func TestCIChangesPushSkipsTheTestsTheMergeQueuePassed(t *testing.T) {
 	} {
 		out := r.step(groups, append([]string{
 			"EVENT=push", "PATHS_INPUT=", "HEAD_REF=", "HEAD_REPO=", "FULL=false", "DRAFT=",
-			"MQ_BASE=", "MQ_HEAD=", "MQ_HEAD_REF=", "GITHUB_SHA=" + sha, "GITHUB_REPOSITORY=o/r",
+			"MQ_BASE=", "MQ_HEAD=", "MQ_HEAD_REF=", "GITHUB_SHA=" + sha, "GITHUB_REPOSITORY=o/r", "RUNNER_TEMP=" + t.TempDir(),
 			"GITHUB_OUTPUT=" + filepath.Join(t.TempDir(), "out"),
 		}, c.env...)...)
 		got, err := os.ReadFile(filepath.Join(dir, "groups.txt"))
