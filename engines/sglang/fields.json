@@ -19938,8 +19938,7 @@
       "name": "dp_size",
       "source": "config",
       "write_as": {
-        "in": "engine",
-        "path": "dp_size"
+        "in": "none"
       },
       "status": "modelled",
       "evidence": {

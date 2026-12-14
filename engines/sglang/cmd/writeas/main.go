@@ -18,7 +18,9 @@
 //   - engine.env: a variable the engine block's env takes (core/sglang TakesEnv, from EnvFrom);
 //   - pool.parallel and derived: the short tables below, the ServerArgs fields the lowering sets
 //     from the pool (lower/pool.go Args). TestTheTablesAreTheCodes holds each against the code;
-//   - none: every other name: a value written for it is refused. Resolve refuses a name that is no
+//   - none: every other name: a value written for it is refused. The pool lowering pins the
+//     ServerArgs fields of pinnedNames to their default and refuses another value, so they are
+//     none though Resolve takes them. Resolve refuses a name that is no
 //     ServerArgs field (UnknownField, a removed flag first by CheckRemoved) and a ServerArgs field
 //     outside AcceptedFields set away from its default (checkAccepted, NotModelled), and EnvFrom an
 //     unread variable (UnreadEnvError). Such a field stated at its default is taken, as vLLM's
@@ -66,6 +68,15 @@ var derivedNames = map[string]string{
 	"tp_size":             "pool.parallel.tp",
 	"ep_size":             "pool.parallel.enable_expert_parallel",
 	"disaggregation_mode": "pool.role",
+}
+
+// pinnedNames are ServerArgs fields Resolve takes that the pool lowering pins to their default and
+// refuses away from it: dp_size, the replica count of SGLang's data-parallel controller, is one on
+// every pool, and a block that states another is refused ("they must agree", lower/pool.go:96,
+// :116-119). A pool's data parallelism is its parallel.dp, written as attn_dp_size. They are placed
+// none: a value written for one away from its default is refused.
+var pinnedNames = map[string]bool{
+	"dp_size": true,
 }
 
 // Document is the write_as document.
@@ -125,14 +136,14 @@ func placeConfig(name string, accepted map[string]bool) fields.WriteAs {
 	if from, ok := derivedNames[name]; ok {
 		return fields.WriteAs{In: fields.PlacementDerived, From: from}
 	}
-	if config.IsField(name) && accepted[name] {
+	if config.IsField(name) && accepted[name] && !pinnedNames[name] {
 		return fields.WriteAs{In: fields.PlacementEngine, Path: name}
 	}
 	return fields.WriteAs{In: fields.PlacementNone}
 }
 
 // checkTables refuses a table entry that is not a ServerArgs field, or whose target is not a key
-// of the deployment.
+// of the deployment, and a pinned name the other tables also place.
 func checkTables() error {
 	var errs []string
 	for i, t := range []map[string]string{parallelNames, derivedNames} {
@@ -148,6 +159,17 @@ func checkTables() error {
 			if !DeploymentPath(target) {
 				errs = append(errs, fmt.Sprintf("%s: %s is not a key of the Deployment", name, target))
 			}
+		}
+	}
+	for name := range pinnedNames {
+		if !config.IsField(name) {
+			errs = append(errs, fmt.Sprintf("%s: not a ServerArgs field", name))
+		}
+		if _, ok := parallelNames[name]; ok {
+			errs = append(errs, fmt.Sprintf("%s: pinned and placed pool.parallel", name))
+		}
+		if _, ok := derivedNames[name]; ok {
+			errs = append(errs, fmt.Sprintf("%s: pinned and placed derived", name))
 		}
 	}
 	if len(errs) > 0 {
