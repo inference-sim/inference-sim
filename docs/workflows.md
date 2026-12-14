@@ -144,8 +144,9 @@ GPU, the interactivity and the p90 TTFT of each, at cluster scope, as `blis fron
 
 `blis front fit` refits the decision artifact on your measured runs. It runs the writer of the shipped
 artifact, `substrate/tools/frontfit/frontfit.py`, on your data, so the same rows give the same models. It
-needs python3 with the packages in `substrate/tools/frontfit/requirements.txt` (numpy, scikit-learn,
-xgboost 2.1.4), and it finds the tool in a checkout, or at `$BLIS_FRONTFIT`.
+needs python3 with the packages in `substrate/tools/frontfit/requirements.in` (numpy, scikit-learn,
+xgboost 2.1.4); `requirements.txt` is the pinned Linux lock CI installs and does not resolve on macOS. It
+finds the tool in a checkout, or at `$BLIS_FRONTFIT`.
 
 You give it three things, one file per point named by the point:
 
