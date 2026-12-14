@@ -9,8 +9,8 @@ complete by construction (SGL-3, under the rules of VLM-3) and cannot carry a st
 method is blis-vllm's fields/gen_fields.py, applied to SGLang's sources.
 
 Usage:
-    python3 -I fields/gen_fields.py <sglang-source> fields/status.json > fields.json
-    python3 -I fields/gen_fields.py <sglang-source> fields/status.json --value-classes fields/value_classes.json --check fields.json
+    go run ./cmd/writeas | python3 -I fields/gen_fields.py <sglang-source> fields/status.json --value-classes fields/value_classes.json --write-as /dev/stdin > fields.json
+    go run ./cmd/writeas | python3 -I fields/gen_fields.py <sglang-source> fields/status.json --value-classes fields/value_classes.json --write-as /dev/stdin --check fields.json
     go run ./cmd/writeas | python3 -I fields/gen_fields.py <sglang-source> fields/status.json --write-as /dev/stdin
                                     (also write each field's write_as: where a scenario states it, as
                                      `go run ./cmd/writeas` places it, inference-sim/inference-sim#3012)

@@ -8,8 +8,8 @@ entry, or a status entry names a field vLLM does not have, so the list is comple
 (VLM-3) and cannot carry a stale entry.
 
 Usage:
-    python3 -I fields/gen_fields.py <vllm-source> fields/status.json > fields.json
-    python3 -I fields/gen_fields.py <vllm-source> fields/status.json --value-classes fields/value_classes.json --check fields.json
+    go run ./cmd/writeas | python3 -I fields/gen_fields.py <vllm-source> fields/status.json --value-classes fields/value_classes.json --write-as /dev/stdin > fields.json
+    go run ./cmd/writeas | python3 -I fields/gen_fields.py <vllm-source> fields/status.json --value-classes fields/value_classes.json --write-as /dev/stdin --check fields.json
     python3 -I fields/gen_fields.py <vllm-source> fields/status.json --value-classes fields/value_classes.json
                                     (also write each modelled and proven-inert field's value_classes, VLM-3)
     go run ./cmd/writeas | python3 -I fields/gen_fields.py <vllm-source> fields/status.json --write-as /dev/stdin

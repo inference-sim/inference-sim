@@ -11,7 +11,7 @@ the one the vLLM engine publishes.
 | `fields/status.json` | people | each name's status, evidence and estimation rule, the dynamic reads and their names |
 | `fields/declarations.json` | `fields/gen_fields.py --declarations` | what SGLang's own declarations state: each ServerArgs field's namespace, site, type, default, flags, choices and resolution metadata, and each environment variable's `Env*` class, default and read sites |
 | `fields/value_classes.json` | `fields/gen_classes.py` | the value classes of each modelled or proven-inert field (VLM-3) |
-| each entry's `write_as` in `fields.json` | `cmd/writeas`, piped into `fields/gen_fields.py --write-as` | where a scenario states the field: a ServerArgs field in the engine block, a variable `EnvFrom` takes in its `env`, the fields the lowering sets from the pool (`parallel`, `role`), or nowhere |
+| each entry's `write_as` in `fields.json` | `engines/sglang/cmd/writeas`, piped into `fields/gen_fields.py --write-as` | where a scenario states the field: a ServerArgs field in the engine block, a variable `EnvFrom` takes in its `env`, the fields the lowering sets from the pool (`parallel`, `role`), or nowhere |
 
 The names come from SGLang's source at the commit `provenance.go` pins, read with Python's `ast`
 module. SGLang is not imported. The rules for what counts as a field and as a read are in the

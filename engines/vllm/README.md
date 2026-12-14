@@ -35,7 +35,7 @@ the cost model, a hardware fact, a coefficient or a router; those are the substr
   `not_modelled` citing an open issue), written from `fields/status.json` and vLLM's own source.
   Each entry's `write_as` says where a scenario states it (the engine block, its `env`, the
   pool's `parallel` block, a command-line option, derived from another setting, or nowhere);
-  `cmd/writeas` derives it from the keys the engine block takes.
+  `engines/vllm/cmd/writeas` derives it from the keys the engine block takes.
   `surface.json` lists every connector, tier, speculative method, policy and KV-cache spec type
   with its status, and also the tuned-MoE selection rule and device files, the engine defaults,
   the KV-event emitters and report modes, the async-scheduling and step-input mechanisms, the
