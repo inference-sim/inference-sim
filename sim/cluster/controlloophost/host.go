@@ -12,7 +12,7 @@
 // beside its loop (import _ "github.com/inference-sim/inference-sim/sim/cluster/controlloophost"),
 // as it does the seam's conformance suite. A binary that carries a loop and not this package
 // refuses a deployment that names the loop, saying the binary links no host of the seam. The
-// out-of-tree build (#2826 H6) wires the import.
+// controlloop package doc shows a loop's main (#2826 H6).
 //
 // The rules it adds to the cluster's (sim/cluster/control_loop_host.go):
 //

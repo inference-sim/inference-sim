@@ -35,9 +35,9 @@ const stubSeamName = "blisstub-loops"
 // stub is the plugin: it registers one plugin under the seam. Package loop is a control loop of
 // the control-loop seam (#2826), which the binary hosts: the main blank-imports the seam's host
 // (sim/cluster/controlloophost) and its suite beside the loop. The main calls blismain.Main with
-// blank imports of the plugins, as #2888 H3 asks. No scenario names a plugin, so a run never
-// builds one: the binary, which carries a loop and its host, must run every scenario as stock
-// blis does (#2826 H2's no-op default).
+// blank imports of the plugins, as #2888 H3 asks. No scenario of the corpus names a plugin, so
+// the binary, which carries a loop and its host, must run each as stock blis does (#2826 H2's
+// no-op default); the control-loop subtest's scenario names the loop (#2826 H6).
 var stubFiles = map[string]string{
 	"main.go": `package main
 
@@ -91,10 +91,15 @@ func init() {
 	})
 }
 `,
-	"loop/loop.go": `// Package loop is a control loop: it wakes every 15 s and sets nothing.
+	"loop/loop.go": `// Package loop is a control loop: every 15 s it sets its pool's prefill-decode role to its
+// setting replicas; with none it sets nothing.
 package loop
 
 import (
+	"fmt"
+
+	"gopkg.in/yaml.v3"
+
 	"github.com/inference-sim/inference-sim/substrate/contracts/controlloop"
 	"github.com/inference-sim/inference-sim/substrate/contracts/plugin"
 	"github.com/inference-sim/inference-sim/substrate/contracts/plugin/pluginrecord"
@@ -103,36 +108,52 @@ import (
 	"github.com/inference-sim/inference-sim/substrate/contracts/vocab"
 )
 
-type idle struct {
-	woken bool
-	last  controlloop.Decision
+type fixed struct {
+	replicas *int
+	woken    bool
+	last     controlloop.Decision
 }
 
-func (l *idle) Wake(now int64, _ controlloop.View) (controlloop.Decision, error) {
+func (l *fixed) Wake(now int64, v controlloop.View) (controlloop.Decision, error) {
 	l.woken = true
 	l.last = controlloop.Decision{NextWake: now + 15_000_000, HasWake: true}
+	if l.replicas != nil {
+		l.last.Actions = []controlloop.Action{{Pool: v.Pools[0].Name, Role: controlloop.RolePrefillDecode, Replicas: *l.replicas}}
+	}
 	return l.last, nil
 }
 
-func (l *idle) Status(int64) plugin.Status {
+func (l *fixed) Status(int64) plugin.Status {
 	if !l.woken {
 		return plugin.Status{NextWake: 0, HasWake: true}
 	}
 	return controlloop.StatusOf(l.last)
 }
 
-func (l *idle) Settings() (plugin.Settings, error)     { return plugin.Settings{}, nil }
-func (l *idle) Finish() (controlloop.Report, error)     { return controlloop.Report{}, nil }
-
-func (l *idle) Evidence() (pluginrecord.Evidence, error) {
-	return pluginrecord.Evidence{Status: &pluginrec.Evidence{Status: pluginrec.EvidenceVerified,
-		Strength: pluginrec.Strength{Coverage: "it sets nothing", Cases: 1, Sampling: pluginrec.SamplingExhaustive, Bound: "exact"},
-		Sources:  []coefficient.Source{{Kind: vocab.SourceModel, Cite: "loop/loop.go", Role: vocab.RolePrimary}}}}, nil
+func (l *fixed) Settings() (plugin.Settings, error) {
+	if l.replicas == nil {
+		return plugin.Settings{}, nil
+	}
+	return plugin.Settings{Canonical: []byte(fmt.Sprintf("replicas: %d\n", *l.replicas)),
+		Sources: []plugin.SettingSource{{Setting: "replicas", Kind: plugin.SourceDocument}}}, nil
 }
 
+func (l *fixed) Evidence() (pluginrecord.Evidence, error) {
+	return pluginrecord.Evidence{Status: &pluginrec.Evidence{Status: pluginrec.EvidenceVerified,
+		Strength: pluginrec.Strength{Coverage: "the stub's one scenario", Cases: 1, Sampling: pluginrec.SamplingExhaustive, Bound: "exact"},
+		Sources:  []coefficient.Source{{Kind: vocab.SourceModel, Cite: "internal/bytegate/stubplugin_test.go", Role: vocab.RolePrimary}}}}, nil
+}
+
+func (l *fixed) Finish() (controlloop.Report, error) { return controlloop.Report{}, nil }
+
 func init() {
-	controlloop.Seam.Register("idle", func(plugin.Build[controlloop.Host]) (controlloop.Loop, error) { return &idle{}, nil },
-		controlloop.Registration{Upstream: controlloop.Upstream{Controller: "none: an idle stub", Version: "v0"}})
+	controlloop.Seam.Register("fixed", func(b plugin.Build[controlloop.Host]) (controlloop.Loop, error) {
+		var s struct{ Replicas *int }
+		if err := yaml.Unmarshal(b.Settings, &s); err != nil {
+			return nil, err
+		}
+		return &fixed{replicas: s.Replicas}, nil
+	}, controlloop.Registration{Upstream: controlloop.Upstream{Controller: "a fixed replica count (a stub)", Version: "v0"}})
 }
 `,
 	"stub/stub.go": `// Package stub is the plugin: it wakes every 100 µs and counts its wakes.
@@ -167,6 +188,31 @@ func init() {
 }
 `,
 }
+
+// stubLoopScenario is the scenario the control-loop subtest runs, a fixed copy (as the gate's
+// scenarios are) of testdata/kernel/aisimulate/gpt-oss-120b-h200-fp4-vllm-tp4.yaml with a
+// control_loops block: loop fixed sets the pool to three replicas, on a node pool with room for
+// them.
+const stubLoopScenario = `kind: Scenario
+name: stub-loop
+engine: {kind: vllm}
+model: gpt-oss-120b
+coefficients: [cost-model-primitives, cost-model-collectives, cost-model-host-overheads, cost-model-attention, cost-model-recurrent, cost-model-memory]
+cluster: {hardware: h200, nodes: 1, gpus_per_node: 8}
+---
+kind: Deployment
+name: stub-loop
+pools:
+  - role: colocated
+    nodes: 1
+    parallel: {tp: 4, pp: 1, dp: 1, enable_expert_parallel: false}
+    engine: {quantization: nvfp4, max_model_len: 32768}
+control_loops:
+  node_pools:
+    - {name: pool-h200, gpu_type: h200, gpus_per_node: 8, gpu_memory_gib: 139.80072021, initial_nodes: 2, min_nodes: 1, max_nodes: 2, cost_per_hour: 30.0}
+  plugins:
+    - {name: fixed, pools: [{name: stub-loop, roles: [prefill-decode]}], settings: {replicas: 3}}
+`
 
 // binaryRevisions are the members of a Result's revisions that name the binary that ran: BLIS's
 // version as the build information gives it, which is the main module's in stock blis and BLIS's
@@ -406,10 +452,16 @@ func buildStub(t *testing.T, root, goBin string) string {
 // <scenarios>), with whether the run failed.
 func runCase(t *testing.T, bin, scenarios string, c gateCase, catalog, registry string) (stdout []byte, fatal string, failed bool) {
 	t.Helper()
+	return runCaseAt(t, bin, "1", scenarios, c, catalog, registry)
+}
+
+// runCaseAt is runCase at GOMAXPROCS procs.
+func runCaseAt(t *testing.T, bin, procs, scenarios string, c gateCase, catalog, registry string) (stdout []byte, fatal string, failed bool) {
+	t.Helper()
 	args := append(append([]string{}, c.args...), "--scenarios", scenarios, "--catalog", catalog, "--registry", registry)
 	cmd := exec.Command(bin, args...)
 	cmd.Dir = t.TempDir()
-	cmd.Env = []string{"GOMAXPROCS=1", "HOME=" + cmd.Dir, "PATH=" + os.Getenv("PATH")}
+	cmd.Env = []string{"GOMAXPROCS=" + procs, "HOME=" + cmd.Dir, "PATH=" + os.Getenv("PATH")}
 	var out, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &stderr
 	err := cmd.Run()
@@ -492,6 +544,58 @@ func TestStubPluginBinaryRunsTheCorpusAsStockBlis(t *testing.T) {
 		}
 	})
 
+	// #2826 H6: the loop, from a module outside this repository, runs a scenario that names it
+	// in the stub binary, and stock blis, which registers no loop under the seam, refuses it.
+	t.Run("control loop", func(t *testing.T) {
+		dir := t.TempDir()
+		writeFile(t, filepath.Join(dir, "s.yaml"), stubLoopScenario)
+		run := gateCase{name: "control loop", args: []string{"run", "--scenario", "s.yaml", "--num-requests", "40", "--rate", "20", "--seed", "3"}}
+		out, fatal, failed := runCase(t, stub, dir, run, catalog, registry)
+		if failed {
+			t.Fatalf("the stub binary refused the scenario naming its loop: %s", fatal)
+		}
+		var doc struct {
+			Plugins struct {
+				Instances []struct {
+					ID          string `json:"id"`
+					Package     string `json:"package"`
+					Acted       bool   `json:"acted"`
+					ControlLoop struct {
+						Upstream struct{ Controller, Version string } `json:"upstream"`
+						Status   string                               `json:"status"`
+					} `json:"control_loop"`
+				} `json:"instances"`
+			} `json:"plugins"`
+			Reports struct {
+				Engine struct {
+					Instances map[string]json.RawMessage `json:"instances"`
+				} `json:"engine"`
+			} `json:"reports"`
+		}
+		if err := json.Unmarshal(out, &doc); err != nil {
+			t.Fatal(err)
+		}
+		if n := len(doc.Reports.Engine.Instances); n != 3 {
+			t.Errorf("%d instances in the Result, want the 3 the loop set", n)
+		}
+		if ins := doc.Plugins.Instances; len(ins) != 1 || ins[0].ID != "control_loops/fixed#0" || ins[0].Package != "example.com/blisstub/loop" || !ins[0].Acted ||
+			ins[0].ControlLoop.Upstream.Controller != "a fixed replica count (a stub)" || ins[0].ControlLoop.Upstream.Version != "v0" ||
+			ins[0].ControlLoop.Status != "verified, not validated" {
+			t.Errorf("plugins.instances %+v, want the stub's acted loop with its upstream and status (#2826 H4)", ins)
+		}
+		// The second run at GOMAXPROCS 4, as the gate runs its cases at 1 and 4.
+		again, _, _ := runCaseAt(t, stub, "4", dir, run, catalog, registry)
+		a, errA := withoutMembers(out, excluded)
+		b, errB := withoutMembers(again, excluded)
+		if errA != nil || errB != nil || !bytes.Equal(a, b) {
+			t.Errorf("runs of the loop at GOMAXPROCS 1 and 4 give different Results (INV-6): %v %v", errA, errB)
+		}
+		_, fatal, failed = runCase(t, stock, dir, run, catalog, registry)
+		if !failed || !strings.Contains(fatal, `carries no control loop \"fixed\"; the loops it carries are none`) {
+			t.Errorf("stock blis ran the scenario naming the stub's loop, or refused it otherwise: %s", fatal)
+		}
+	})
+
 	t.Run("plugins check", func(t *testing.T) {
 		cmd := exec.Command(stub, "plugins", "check")
 		cmd.Dir = t.TempDir()
@@ -522,14 +626,14 @@ func TestStubPluginBinaryRunsTheCorpusAsStockBlis(t *testing.T) {
 		if err := json.Unmarshal(stdout.Bytes(), &doc); err != nil {
 			t.Fatalf("%v\n%s", err, stdout.String())
 		}
-		// The seams, by name: the stub seam, then the control-loop seam with its idle loop.
+		// The seams, by name: the stub seam, then the control-loop seam with its loop.
 		if doc.Kind != "PluginCheckReport" || len(doc.Seams) != 2 || doc.Seams[0].Seam != stubSeamName || !doc.Seams[0].Suite ||
 			len(doc.Seams[0].Plugins) != 1 {
 			t.Fatalf("the report does not hold the stub seam with its suite and one plugin, and the control-loop seam:\n%s", stdout.String())
 		}
-		if cl := doc.Seams[1]; cl.Seam != "control_loops" || !cl.Suite || len(cl.Plugins) != 1 || cl.Plugins[0].Plugin != "idle" ||
+		if cl := doc.Seams[1]; cl.Seam != "control_loops" || !cl.Suite || len(cl.Plugins) != 1 || cl.Plugins[0].Plugin != "fixed" ||
 			!cl.Plugins[0].Checked || cl.Plugins[0].Error != "" {
-			t.Fatalf("the control-loop seam's idle loop was not checked by the seam's suite:\n%s", stdout.String())
+			t.Fatalf("the control-loop seam's loop was not checked by the seam's suite:\n%s", stdout.String())
 		}
 		p := doc.Seams[0].Plugins[0]
 		if p.Plugin != "stub" || !p.Checked || p.Error != "" || len(p.Cases) != 1 {

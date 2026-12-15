@@ -42,5 +42,5 @@
 // imports neither. A loop's binary blank-imports this package beside its loop
 // (import _ "github.com/inference-sim/inference-sim/substrate/contracts/conformance/controllooptest");
 // without it, `blis plugins check` reports that seam control_loops ships no suite and checks
-// none of its loops. The out-of-tree build (#2826 H6) wires that import.
+// none of its loops. The controlloop package doc shows a loop's main (#2826 H6).
 package controllooptest
