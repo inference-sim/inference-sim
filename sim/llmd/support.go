@@ -144,7 +144,27 @@ var signalReasons = map[string]string{
 	"multicluster-prefix-cache-scorer":          "multi-cluster routing is not simulated",
 	"multicluster-queue-scorer":                 "multi-cluster routing is not simulated",
 	"multicluster-session-affinity-filter":      "multi-cluster routing is not simulated",
+	"agent-lineage":                             "its request headers are not produced by the simulated workload",
+	"attributes-producer":                       "the simulated pods carry no custom endpoint attributes",
+	"endpoint-header-stamper":                   "the simulated pods carry no custom endpoint attributes",
+	"p2p-syncer":                                "the router runs as one replica, so no state is shared between replicas",
+	"request-header-copy-handler":               "the simulated deployment has no coordinator to read the copied headers",
+	"sglanggrpc-parser":                         "the simulated workload sends only HTTP completions requests",
+	"vllminference-parser":                      "the simulated workload sends only HTTP completions requests",
 }
+
+// Types of the llm-d router v1.1.0 that read signals BLIS produces, so they are candidates to
+// allow after an audit for the hosting runtime. Until then they are refused as not audited:
+//   - kv-events-source: the engines publish KV events, but they reach only the hosted
+//     precise-prefix-cache-producer (kvevents.go); the source opens its own ZMQ subscriptions
+//     on a goroutine. kvEventsSourceRef, on inflight-load-producer and
+//     precise-prefix-cache-producer, names it.
+//   - endpoint-health-filter: poll status, response status codes and response stalls.
+//   - forward-prompt-token-ids: rewrites the request body; the workload sends token IDs already.
+//   - latency-reporter: observability only, with TTFT and TPOT from the clock.
+//   - lora-residency-scorer: vllm:lora_requests_info and the requests' adapters.
+//   - qos-contract: the request's tenant and its token counts.
+//   - weighted-fair-share-fairness-policy: the request's tenant, under flow control.
 
 // unreleased are router features that exist only in an open pull request of llm-d's router: no release
 // carries them, the fork stays on a release plus its BLIS patches, so a configuration naming one is refused by
