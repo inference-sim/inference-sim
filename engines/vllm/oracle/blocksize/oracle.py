@@ -61,6 +61,13 @@ LAYERS = {
         dict(head_size=64, num_heads=64, num_kv_heads=8, has_sink=True, has_sliding_window=True),
         dict(head_size=64, num_heads=64, num_kv_heads=8, has_sink=True, has_sliding_window=False),
     ],
+    # gpt-oss-20b is the same class and attention shape: its config.json (catalog/models/gpt-oss-20b)
+    # states head_dim 64, 64 query heads, 8 KV heads and sliding_window 128 on alternating layers, as
+    # gpt-oss-120b's does; the two differ only in layer and expert counts.
+    "gpt-oss-20b": [
+        dict(head_size=64, num_heads=64, num_kv_heads=8, has_sink=True, has_sliding_window=True),
+        dict(head_size=64, num_heads=64, num_kv_heads=8, has_sink=True, has_sliding_window=False),
+    ],
     # vllm/model_executor/models/minimax_m2.py:204-213 Attention(num_heads, head_dim, ...,
     # per_layer_sliding_window=attn_window_size); the layer is built at :270-282 with no window.
     "minimax-m2.5": [

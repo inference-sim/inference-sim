@@ -8,8 +8,8 @@ Each cell is one model on one chip, over one fabric, in one serving mode, on one
 
 | | cells |
 |---|---|
-| cells | 5280 |
-| simulate | 3428 |
+| cells | 5328 |
+| simulate | 3476 |
 | refused, a limit (capacity or upstream) | 28 |
 | refused, a defect | 1824 |
 
@@ -17,18 +17,18 @@ Each cell is one model on one chip, over one fabric, in one serving mode, on one
 
 | engine | chip | simulate | limit | defect |
 |---|---|---|---|---|
-| sglang | b200 | 152 | 0 | 288 |
-| sglang | b300 | 152 | 0 | 288 |
-| sglang | gb200-nvl72 | 152 | 0 | 288 |
-| sglang | gb300 | 152 | 0 | 288 |
-| sglang | h100 | 128 | 0 | 312 |
-| sglang | h200 | 128 | 0 | 312 |
-| vllm | b200 | 428 | 4 | 8 |
-| vllm | b300 | 428 | 4 | 8 |
-| vllm | gb200-nvl72 | 426 | 6 | 8 |
-| vllm | gb300 | 426 | 6 | 8 |
-| vllm | h100 | 424 | 8 | 8 |
-| vllm | h200 | 432 | 0 | 8 |
+| sglang | b200 | 156 | 0 | 288 |
+| sglang | b300 | 156 | 0 | 288 |
+| sglang | gb200-nvl72 | 156 | 0 | 288 |
+| sglang | gb300 | 156 | 0 | 288 |
+| sglang | h100 | 132 | 0 | 312 |
+| sglang | h200 | 132 | 0 | 312 |
+| vllm | b200 | 432 | 4 | 8 |
+| vllm | b300 | 432 | 4 | 8 |
+| vllm | gb200-nvl72 | 430 | 6 | 8 |
+| vllm | gb300 | 430 | 6 | 8 |
+| vllm | h100 | 428 | 8 | 8 |
+| vllm | h200 | 436 | 0 | 8 |
 
 ## Defects, by issue
 
@@ -51,4 +51,4 @@ The share of the prices a cell's pools hold that each method supplies, summed ov
 | b200 | 61.5% | 0.5% | 2.3% | 0.3% | 7.8% | 0.0% | 27.0% | 0.6% |
 | b300 | 63.0% | 0.4% | 0.0% | 0.0% | 8.0% | 0.0% | 28.0% | 0.6% |
 | gb200-nvl72 | 63.2% | 0.0% | 16.4% | 0.2% | 7.0% | 0.0% | 12.7% | 0.5% |
-| gb300 | 54.7% | 0.0% | 0.0% | 0.0% | 8.2% | 0.0% | 36.5% | 0.6% |
+| gb300 | 54.7% | 0.0% | 0.0% | 0.0% | 8.2% | 0.0% | 36.4% | 0.6% |
