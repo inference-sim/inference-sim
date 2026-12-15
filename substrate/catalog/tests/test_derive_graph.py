@@ -12286,3 +12286,74 @@ def test_dflash2_a_false_sample_from_anchor_is_the_fill_in_block_priced(tmp_path
         # derived_from carries the config's own sha256, which the added key changes.
         return {k: v for k, v in _derive_raw(cfg, tmp_path, name).items() if k != "derived_from"}
     assert graph({**raw, "sample_from_anchor": False}) == graph(raw)
+
+
+# --- Granite (GraniteForCausalLM) ---------------------------------------------------------------
+
+
+def _granite_config() -> dict:
+    return json.loads((MODELS / "granite-guardian-4.1-8b" / "config.json").read_text())
+
+
+@pytest.mark.parametrize("tied", [True, False], ids=["tied", "untied"])
+def test_granite_is_the_llama_dense_graph_with_the_head_tied_as_the_config_says(tmp_path, tied):
+    """vLLM's GraniteForCausalLM is Llama's decoder plus scalar multipliers that carry no weight
+    (granite.py@3b3ffc97), so its layers and stack are the LlamaForCausalLM derivation of the same
+    config, and tie_word_embeddings is read as stated, either way. The untied case is a 64-layer
+    config of the family's larger shape (intermediate 32768, 32 query heads, 8 KV heads at 128)."""
+    raw = dict(_granite_config(), tie_word_embeddings=tied)
+    if not tied:
+        raw.update(num_hidden_layers=64, intermediate_size=32768)
+    g = _derive_raw(raw, tmp_path, "granite-test")
+    ref = _derive_raw(dict(raw, architectures=["LlamaForCausalLM"]), tmp_path, "granite-test")
+    for k in ("layer_kinds", "stack", "head"):
+        assert g[k] == ref[k]
+    assert g["global"]["architecture"] == "GraniteForCausalLM"
+    assert g["global"]["tie_word_embeddings"] is tied
+    assert g["stack"] == {"pattern": ["dense"], "repeat": raw["num_hidden_layers"]}
+    attn = next(n for n in g["layer_kinds"][0]["nodes"] if n["op"] == "Attention")
+    assert (attn["kind"], attn["n_q"], attn["n_kv"], attn["d_h"]) == ("gqa", 32, 8, 128)
+    assert _node(g["layer_kinds"][0], "mlp_gate_up")["n"] == 2 * raw["intermediate_size"]
+
+
+def test_granite_with_no_tie_key_is_untied(tmp_path):
+    """transformers' GraniteConfig defaults tie_word_embeddings to false, and vLLM ties the head
+    only where the config says so (granite.py:444-445@3b3ffc97)."""
+    raw = _granite_config()
+    del raw["tie_word_embeddings"]
+    assert _derive_raw(raw, tmp_path, "granite-test")["global"]["tie_word_embeddings"] is False
+
+
+def test_granite_guardian_weight_bytes_equal_the_checkpoint():
+    """ibm-granite/granite-guardian-4.1-8b's model.safetensors.index.json states total_size
+    16,761,102,336 bytes at the pinned revision, all BF16, with no lm_head tensor (the head is tied).
+    The graph's GEMMs and its one embedding table equal that less the 40 x 2 x 4096 + 4096 norm
+    weights, which carry no GEMM."""
+    g = graph_of(MODELS / "granite-guardian-4.1-8b")
+    assert g["global"]["tie_word_embeddings"] is True
+    emb = g["global"]["vocab_size"] * g["global"]["hidden_size"] * 2
+    norms = (40 * 2 * 4096 + 4096) * 2
+    assert weight_bytes(g) + emb + norms == 16_761_102_336
+
+
+def test_granite_sliding_window_value_alone_is_inert(tmp_path):
+    """vLLM reads sliding_window only on the layers layer_types names (granite.py:96-100@3b3ffc97),
+    so a config stating a window and no layer_types is full attention on every layer."""
+    raw = _granite_config()
+    g = _derive_raw(dict(raw, sliding_window=4096), tmp_path, "granite-test")
+    assert g["layer_kinds"] == _derive_raw(raw, tmp_path, "granite-test")["layer_kinds"]
+
+
+@pytest.mark.parametrize("extra", [
+    {"layer_types": ["sliding_attention", "full_attention"] * 20, "sliding_window": 4096},
+    {"attention_sinks": True},
+    {"layer_rope_theta": [10000000] * 40},
+    {"hidden_act": "gelu"},
+], ids=["layer_types", "attention_sinks", "layer_rope_theta", "hidden_act"])
+def test_granite_refuses_what_it_does_not_price(tmp_path, extra):
+    """Per-layer windows, sinks and RoPE bases (granite.py:80-109@3b3ffc97), and an activation
+    GraniteMLP refuses (granite.py:138-141@3b3ffc97), are refused rather than priced as Llama."""
+    sys.path.insert(0, str(DERIVER.parent))
+    import derive_graph  # noqa: E402
+    with pytest.raises(derive_graph.DeriveError):
+        _derive_raw(dict(_granite_config(), **extra), tmp_path, "granite-test")

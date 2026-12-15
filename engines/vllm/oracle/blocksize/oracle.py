@@ -107,6 +107,12 @@ LAYERS = {
     "llama-3.3-70b-instruct-fp4": [
         dict(head_size=128, num_heads=64, num_kv_heads=8, has_sink=False, has_sliding_window=False),
     ],
+    # vllm/model_executor/models/granite.py:178-236: head_dim = hidden_size // heads (4096 // 32 = 128) when
+    # the config states no head_dim; granite_layer_attn_params (:80-109) gives no window and no sink when the
+    # config has no layer_types or attention_sinks, as granite-guardian-4.1-8b's config.json has neither.
+    "granite-guardian-4.1-8b": [
+        dict(head_size=128, num_heads=32, num_kv_heads=8, has_sink=False, has_sliding_window=False),
+    ],
     # vllm/model_executor/layers/attention/mla_attention.py:506, 545-552:
     # head_size = kv_lora_rank + qk_rope_head_dim; get_attn_backend(..., use_mla=True,
     # use_sparse=False, num_heads=num_heads). DeepseekV3: 128 heads, kimi-k2.5: 64 (config.json).
