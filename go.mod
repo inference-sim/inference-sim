@@ -129,6 +129,6 @@ require (
 
 // The one permitted replace (design X11): the llm-d router fork keeps upstream's module path, so
 // a replace is the only way to substitute it (.github/agent-prompts/llm-d-router-fork.md). A release
-// names a -blis.N tag. TEMPORARY: this one pins the pseudo-version of commit 7f943811 on the fork's
+// names a -blis.N tag. TEMPORARY: this one pins the pseudo-version of commit 7608d663 on the fork's
 // upgrade/v1.1.0 branch; it moves to v1.1.0-blis.1 at the tag.
-replace github.com/llm-d/llm-d-router => github.com/inference-sim/llm-d-router v1.0.0-blis.7.0.20261215174133-7f94381165f5
+replace github.com/llm-d/llm-d-router => github.com/inference-sim/llm-d-router v1.0.0-blis.7.0.20261215175553-7608d6634f75

@@ -4,8 +4,8 @@
   "modules": [
     {
       "path": "github.com/inference-sim/llm-d-router",
-      "version": "v1.0.0-blis.7.0.20261215174133-7f94381165f5",
-      "commit": "7f94381165f5f9b14d8efb575ca0c98cd8dd430a",
+      "version": "v1.0.0-blis.7.0.20261215175553-7608d6634f75",
+      "commit": "7608d6634f752a66feee177e89c3617ee50a519e",
       "replaces": "github.com/llm-d/llm-d-router"
     }
   ],
