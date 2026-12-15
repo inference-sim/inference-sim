@@ -1,0 +1,12 @@
+name: granite-vision-5.0-4b
+source:
+  provider: huggingface
+  repo: ibm-granite/granite-vision-5.0-4b
+  revision: 3f336654d2c97e104c69039dbaa86aad50754069
+  retrieved: 2026-12-15
+licence:
+  id: Apache-2.0
+  evidence: https://huggingface.co/ibm-granite/granite-vision-5.0-4b/raw/3f336654d2c97e104c69039dbaa86aad50754069/README.md
+tokenizer:
+  path: tokenizer.json
+  sha256: edfbad9de41abe50fa7c47e088c53da440695a73cedc99b8c2b178871a3f229a

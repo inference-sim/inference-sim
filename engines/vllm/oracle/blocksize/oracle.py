@@ -119,6 +119,13 @@ LAYERS = {
     "granite-guardian-4.1-8b": [
         dict(head_size=128, num_heads=32, num_kv_heads=8, has_sink=False, has_sliding_window=False),
     ],
+    # vllm/model_executor/models/granite4_vision.py:232-318: the language model is granite.py's GraniteModel
+    # (Granite4VisionLLMModel), so its layers are the ones above, from text_config: head_dim 2560 // 40 = 64, and
+    # no window or sink, as granite-vision-5.0-4b's text_config has no layer_types and no attention_sinks. The
+    # SigLIP tower's attention reads no KV cache (siglip.py:260-497).
+    "granite-vision-5.0-4b": [
+        dict(head_size=64, num_heads=40, num_kv_heads=8, has_sink=False, has_sliding_window=False),
+    ],
     # vllm/model_executor/layers/attention/mla_attention.py:506, 545-552:
     # head_size = kv_lora_rank + qk_rope_head_dim; get_attn_backend(..., use_mla=True,
     # use_sparse=False, num_heads=num_heads). DeepseekV3: 128 heads, kimi-k2.5: 64 (config.json).

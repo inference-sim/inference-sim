@@ -140,7 +140,8 @@ const (
 	// tokens. Everything up to the merge runs on these.
 	RowsPatches EncoderRows = "patches"
 	// RowsOutputTokens is the rows after the merge: the projector's GEMMs after a spatial
-	// merge run on one row per output token.
+	// merge run on one row per output token. An attention node on these rows attends
+	// within each image's output tokens, split over its sequences as its patches are.
 	RowsOutputTokens EncoderRows = "output_tokens"
 )
 
@@ -170,7 +171,8 @@ type EncoderNode struct {
 
 	// attention: full bidirectional attention with n_heads heads of head_dim over each
 	// attention sequence. Window, when positive, limits a sequence to blocks of that many
-	// rows (Muse Spark's window layers). The tower has no KV cache.
+	// rows (Muse Spark's window layers), so each row attends to Window rows. The tower has
+	// no KV cache.
 	NumHeads int `yaml:"n_heads,omitempty"`
 	HeadDim  int `yaml:"d_h,omitempty"`
 	Window   int `yaml:"window,omitempty"`
