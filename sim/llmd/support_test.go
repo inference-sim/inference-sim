@@ -58,7 +58,7 @@ func TestCheckMetricSpecs(t *testing.T) {
 }
 
 func TestPrecisePrefixWithAnotherBlockSizeIsRefused(t *testing.T) {
-	// llm-d's deploy/config/epp-precise-prefix-cache-config.yaml
+	// llm-d's test/e2e/artifacts/config/epp-precise-prefix-cache-config.yaml
 	config := `# Sample EPP config: split precise-prefix-cache pipeline
 #   token-producer -> precise-prefix-cache-producer -> prefix-cache-scorer
 apiVersion: llm-d.ai/v1
@@ -130,7 +130,7 @@ func refusal(t *testing.T, dep cluster.DeploymentConfig, config string, labels f
 }
 
 // TestUnsupportedPluginReachedThroughFlowControlIsRefused: a plugin the configuration reaches only
-// through a flow-control reference (llm-d's deploy/config/sim-program-aware-config.yaml names
+// through a flow-control reference (llm-d's test/e2e/artifacts/config/sim-program-aware-config.yaml names
 // program-aware-fairness as the default band's fairness policy) is refused at startup like any
 // other unsupported plugin, instead of running unconverted.
 func TestUnsupportedPluginReachedThroughFlowControlIsRefused(t *testing.T) {

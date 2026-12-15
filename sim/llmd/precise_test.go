@@ -17,7 +17,7 @@ import (
 	"github.com/inference-sim/inference-sim/sim/cluster"
 )
 
-// preciseConfig is llm-d's deploy/config/sim-epp-kvcache-config.yaml with its two environment
+// preciseConfig is llm-d's test/e2e/artifacts/config/sim-epp-kvcache-config.yaml with its two environment
 // variables substituted (the model, and a render URL the simulated model servers answer), plus
 // any extra producer parameters.
 func preciseConfig(extra string) string {
@@ -230,14 +230,15 @@ func TestPrecisePrefix_SampleConfigs(t *testing.T) {
 	}
 }
 
-// forkConfigDir is deploy/config of the router module BLIS builds against.
+// forkConfigDir is test/e2e/artifacts/config of the router module BLIS builds against (deploy/config
+// before llm-d v1.1.0).
 func forkConfigDir(t *testing.T) string {
 	t.Helper()
 	out, err := goListModuleDir("github.com/llm-d/llm-d-router")
 	if err != nil {
 		t.Fatal(err)
 	}
-	return filepath.Join(out, "deploy", "config")
+	return filepath.Join(out, "test", "e2e", "artifacts", "config")
 }
 
 // TestPrecisePrefix_ClearIsOrderedWithDelayedBatches: when an instance terminates while its KV
@@ -294,7 +295,7 @@ func TestPrecisePrefix_ClearIsOrderedWithDelayedBatches(t *testing.T) {
 // discovered), speculative indexing, and the active-request, KV-utilization, prefix and no-hit-LRU
 // scorers.
 func TestPrecisePrefix_PerfHelmConfig(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join(forkConfigDir(t), "..", "..", "test", "perf", "config", "router-configs", "precise-prefix.yaml"))
+	raw, err := os.ReadFile(filepath.Join(forkConfigDir(t), "..", "..", "..", "..", "test", "perf", "config", "router-configs", "precise-prefix.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}
