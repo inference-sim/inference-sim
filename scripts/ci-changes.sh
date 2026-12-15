@@ -37,12 +37,12 @@
 # and tools mark only substrate, substrate/decision (sim/cmd only, not the engines) runs the base
 # groups and substrate without the oracles; engines/vllm runs vllm plus base groups, engines/sglang runs
 # sglang plus base groups. A test file, a testdata/ file or a Markdown file under an engine turns
-# on only its own group (plus lint and cmd for a Go file, which scan every Go source): no
-# Markdown there is embedded, and only the engine's own tests open one. engines/upgrade (the
-# upgrade report, Python only) turns on `vllm`, whose vllm-checks job runs its test. Any other
-# path under engines/, even a .go file, is unclassified and runs everything. `structure` is the
-# cross-directory checks (import graph, path references, module size): every change runs it,
-# because it reads the whole tree.
+# on only its own group (plus lint and cmd for a Go file, which scan every Go source, and
+# claudemd for a Markdown file, as #2818 asks): no Markdown there is embedded, and only the
+# engine's own tests open one. engines/upgrade (the upgrade report, Python only) turns on
+# `vllm`, whose vllm-checks job runs its test. Any other path under engines/, even a .go file, is
+# unclassified and runs everything. `structure` is the cross-directory checks (import graph,
+# path references, module size): every change runs it, because it reads the whole tree.
 #
 # Groups: build lint core cluster kernel workload cmd root scripts llmd bytegate other stack
 #         selected actionlint claudemd structure substrate vllm sglang
@@ -164,13 +164,15 @@ classify() {
     engines/vllm/*)
       mark vllm
       case "$p" in
-        *_test.go|*/testdata/*|*.md) ;;
+        *_test.go|*/testdata/*) ;;
+        *.md) mark claudemd ;;
         *) for g in $base_groups structure; do mark "$g"; done ;;
       esac ;;
     engines/sglang/*)
       mark sglang
       case "$p" in
-        *_test.go|*/testdata/*|*.md) ;;
+        *_test.go|*/testdata/*) ;;
+        *.md) mark claudemd ;;
         *) for g in $base_groups structure; do mark "$g"; done ;;
       esac ;;
     # The upgrade report is Python only; vllm-checks runs its test.
