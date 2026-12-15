@@ -253,3 +253,97 @@ func TestRefusals(t *testing.T) {
 		})
 	}
 }
+
+// controlLoopRecord is pluginRecord with its instance recorded as a control loop (#2826 H4).
+func controlLoopRecord() *Record {
+	pl := pluginRecord()
+	pl.Instances[0].ControlLoop = &ControlLoop{Upstream: Upstream{Controller: "Kubernetes HorizontalPodAutoscaler", Version: "v1.32.0"}, Status: ControlLoopVerified}
+	return pl
+}
+
+// The Result's rule for a control loop's status, over every evidence a loop can state and every
+// status it can record: a record is valid exactly when the evidence is verified or validated and
+// the status is the list of control loops' term for it (verified, not validated; validated).
+// Otherwise it is refused at the evidence when the evidence gives no status, and at the status
+// when it is not the evidence's.
+func TestControlLoopStatusIsTheEvidences(t *testing.T) {
+	statuses := []ControlLoopStatus{"", ControlLoopVerified, ControlLoopValidated, "verified", "conformant"}
+	evidences := []EvidenceStatus{"", EvidenceVerified, EvidenceValidated, EvidenceConformant}
+	// The list of control loops' own terms, as a Result states them.
+	gives := map[EvidenceStatus]ControlLoopStatus{EvidenceVerified: "verified, not validated", EvidenceValidated: "validated"}
+	for _, ev := range evidences {
+		for _, st := range statuses {
+			pl := controlLoopRecord()
+			if ev == "" {
+				pl.Instances[0].Evidence = nil
+			} else {
+				pl.Instances[0].Evidence.Status = ev
+			}
+			pl.Instances[0].ControlLoop.Status = st
+			errs := strings.Join(pluginErrors(pl), "\n")
+			want, gave := gives[ev]
+			switch {
+			case gave && st == want:
+				if errs != "" {
+					t.Errorf("%q evidence recorded as %q is refused: %s", ev, st, errs)
+				}
+			case !gave:
+				if !strings.Contains(errs, "instances[0].evidence") || !strings.Contains(errs, "control loop control_loops/hpa#0") {
+					t.Errorf("%q evidence recorded as %q: want a refusal at the evidence naming the loop, got %q", ev, st, errs)
+				}
+			default:
+				if !strings.Contains(errs, "instances[0].control_loop.status") {
+					t.Errorf("%q evidence recorded as %q: want a refusal at the status, got %q", ev, st, errs)
+				}
+			}
+		}
+	}
+	for ev, want := range gives {
+		if got, ok := ControlLoopStatusOf(ev); !ok || got != want {
+			t.Errorf("ControlLoopStatusOf(%q) = %q, %v; want %q", ev, got, ok, want)
+		}
+	}
+	if got, ok := ControlLoopStatusOf(EvidenceConformant); ok || got != "" {
+		t.Errorf("conformant evidence gives the status %q", got)
+	}
+}
+
+// A control loop names the controller it models and its version, each with no surrounding white
+// space, and only an instance of the control-loop seam is one.
+func TestControlLoopRefusals(t *testing.T) {
+	for name, c := range map[string]struct {
+		edit func(pl *Record)
+		want string
+	}{
+		"no controller":       {func(pl *Record) { pl.Instances[0].ControlLoop.Upstream.Controller = " " }, "control_loop.upstream.controller: required"},
+		"no version":          {func(pl *Record) { pl.Instances[0].ControlLoop.Upstream.Version = "" }, "control_loop.upstream.version: required"},
+		"a padded version":    {func(pl *Record) { pl.Instances[0].ControlLoop.Upstream.Version = " v1.32.0 " }, `control_loop.upstream.version: " v1.32.0 " starts or ends with white space`},
+		"a padded controller": {func(pl *Record) { pl.Instances[0].ControlLoop.Upstream.Controller += "\n" }, "control_loop.upstream.controller"},
+		"another seam's":      {func(pl *Record) { retag(pl, "kv_stores/certus#0") }, `only an instance of seam control_loops is a control loop, got seam "kv_stores"`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			pl := controlLoopRecord()
+			c.edit(pl)
+			if errs := pluginErrors(pl); !strings.Contains(strings.Join(errs, "\n"), c.want) {
+				t.Errorf("want a problem containing %q, got %v", c.want, errs)
+			}
+		})
+	}
+	pl := controlLoopRecord()
+	retag(pl, "kv_stores/certus#0")
+	pl.Instances[0].ControlLoop = nil
+	if errs := pluginErrors(pl); len(errs) > 0 {
+		t.Errorf("an instance of another seam with no control_loop is refused: %v", errs)
+	}
+}
+
+// retag gives the record's one instance the ID id, under its seam's settings and sections.
+func retag(pl *Record, id string) {
+	in := &pl.Instances[0]
+	seam := strings.SplitN(id, "/", 2)[0]
+	in.ID = id
+	for i := range in.Settings.Resolved {
+		in.Settings.Resolved[i].Field = strings.Replace(in.Settings.Resolved[i].Field, "control_loops", seam, 1)
+	}
+	pl.Sections = sectionsOf(id)
+}

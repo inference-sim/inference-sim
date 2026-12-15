@@ -99,6 +99,8 @@ type subject struct {
 	// (controlloop.Loop), so each is compared with its copy after every wake, and a later edit to
 	// a kept view is caught too.
 	handed []handedView
+	// recorded is LawRecord's outcome, once read (record).
+	recorded *plugintest.Outcome
 }
 
 // Subject returns c as plugintest runs it, for a check that reads only the base laws

@@ -481,3 +481,48 @@ type panicking struct{ silent }
 
 func (panicking) Evidence() (pluginrecord.Evidence, error) { panic("boom") }
 func newPanicking(plugin.Build[struct{}]) (loop, error)    { return panicking{}, nil }
+
+// A control loop's host gives its upstream controller, and the record states it with the status
+// the loop's evidence gives in the list of control loops' terms (#2826 H4): verified evidence
+// gives verified, not validated; validated evidence gives validated. A plugin with no upstream
+// given has no control_loop, as before.
+func TestStart_AControlLoopIsRecordedWithItsUpstreamAndStatus(t *testing.T) {
+	up := pluginrec.Upstream{Controller: "Kubernetes HorizontalPodAutoscaler", Version: "v1.32.0"}
+	for ev, want := range map[pluginrec.EvidenceStatus]pluginrec.ControlLoopStatus{
+		pluginrec.EvidenceVerified: "verified, not validated", pluginrec.EvidenceValidated: "validated",
+	} {
+		h := hosted(hpa0, pluginPath+"/hpa")
+		h.Evidence.Status.Status = ev
+		h.Upstream = &up
+		in := attached(t, start(t, build(pluginBinary(), new(int)), h)).Plugins.Instances[0]
+		if in.ControlLoop == nil || in.ControlLoop.Upstream != up || in.ControlLoop.Status != want {
+			t.Errorf("%s evidence: control_loop %+v, want %+v with status %q", ev, in.ControlLoop, up, want)
+		}
+	}
+	if in := attached(t, start(t, build(pluginBinary(), new(int)), hosted(hpa0, pluginPath+"/hpa"))).Plugins.Instances[0]; in.ControlLoop != nil {
+		t.Errorf("a plugin given no upstream is recorded as a control loop: %+v", in.ControlLoop)
+	}
+}
+
+// A control loop whose evidence gives it no status, none or conformant, or that names no
+// upstream controller or version, is refused at start-up, naming the loop (SIM-14).
+func TestStart_RefusesAControlLoopWithoutItsStatusOrUpstream(t *testing.T) {
+	for name, c := range map[string]struct {
+		edit func(h *pluginrecord.Hosted)
+		want string
+	}{
+		"no evidence":         {func(h *pluginrecord.Hosted) { h.Evidence.Status = nil }, "control loop control_loops/hpa#0 states no evidence"},
+		"conformant evidence": {func(h *pluginrecord.Hosted) { h.Evidence.Status.Status = pluginrec.EvidenceConformant }, `control loop control_loops/hpa#0 states "conformant" evidence`},
+		"no controller":       {func(h *pluginrecord.Hosted) { h.Upstream.Controller = "" }, "control loop control_loops/hpa#0 names the upstream controller"},
+		"no version":          {func(h *pluginrecord.Hosted) { h.Upstream.Version = "" }, "control loop control_loops/hpa#0 names the version"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := hosted(hpa0, pluginPath+"/hpa")
+			h.Upstream = &pluginrec.Upstream{Controller: "Kubernetes HorizontalPodAutoscaler", Version: "v1.32.0"}
+			c.edit(&h)
+			if _, err := pluginrecord.Start(build(pluginBinary(), new(int)), []pluginrecord.Hosted{h}); err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Errorf("err %v, want one containing %q", err, c.want)
+			}
+		})
+	}
+}

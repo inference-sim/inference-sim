@@ -1,7 +1,9 @@
 package controllooptest
 
 import (
+	"errors"
 	"fmt"
+	"reflect"
 
 	"github.com/inference-sim/inference-sim/substrate/contracts/conformance/plugintest"
 	"github.com/inference-sim/inference-sim/substrate/contracts/controlloop"
@@ -16,10 +18,77 @@ const (
 	// LawInput: the loop leaves every view it is handed, and the order of its lists, as handed,
 	// at that wake and at every later one.
 	LawInput plugintest.Law = "control-loop/input"
+	// LawRecord: the loop states verified or validated evidence with a source through
+	// pluginrecord.Evidenced, as a Result of a run with it requires (SIM-14, #2826 H4). Its
+	// registration names the upstream controller it models and its version, or Register refused
+	// it when the binary started.
+	LawRecord plugintest.Law = "control-loop/record"
 )
 
 // Laws lists the control-loop laws in report order, after the base laws.
-var Laws = []plugintest.Law{LawDecision, LawStatus, LawInput}
+var Laws = []plugintest.Law{LawDecision, LawStatus, LawInput, LawRecord}
+
+// evidencedPkg and evidencedType name pluginrecord.Evidence, the type Evidenced's method returns.
+// The suite reads it by reflection: SUB-1 holds a conformance package to the standard library
+// and other contracts, and pluginrecord brings the Result's types and a YAML library with it.
+// The suite's own tests import pluginrecord, so a change to the type fails them.
+const (
+	evidencedPkg  = "github.com/inference-sim/inference-sim/substrate/contracts/plugin/pluginrecord"
+	evidencedType = "Evidence"
+)
+
+// record is the outcome of LawRecord for the case's loop, on a fresh instance.
+func (s *subject) record() plugintest.Outcome {
+	if s.recorded != nil {
+		return *s.recorded
+	}
+	o := plugintest.Outcome{Law: LawRecord, Verdict: plugintest.Fail}
+	defer func() { s.recorded = &o }()
+	// Register already refused a registration whose upstream is blank or padded, so the
+	// binary carrying it never started; the law reports the upstream the record will name.
+	reg, _ := controlloop.Seam.Data(s.c.Plugin)
+	in, err := s.script.New()
+	if err != nil {
+		o.Detail = err.Error()
+		return o
+	}
+	var kind string
+	var sources int
+	if err := in.Call("Evidence", func(p controlloop.Loop) error {
+		var err error
+		kind, sources, err = evidenceOf(p)
+		return err
+	}); err != nil {
+		o.Detail = err.Error()
+		return o
+	}
+	if (kind != "verified" && kind != "validated") || sources == 0 {
+		o.Detail = fmt.Sprintf("the loop states %q evidence with %d sources; a control loop states verified or validated evidence with a source, or its Result could not state its validation status (SIM-14)", kind, sources)
+		return o
+	}
+	o.Verdict, o.Detail = plugintest.Pass, fmt.Sprintf("the loop models %s %s and states %s evidence", reg.Upstream.Controller, reg.Upstream.Version, kind)
+	return o
+}
+
+// evidenceOf calls p's pluginrecord.Evidenced method and returns its evidence's kind and number
+// of sources; an error when p does not implement Evidenced, its call fails, or it states none.
+func evidenceOf(p controlloop.Loop) (kind string, sources int, err error) {
+	m := reflect.ValueOf(p).MethodByName("Evidence")
+	errType := reflect.TypeOf((*error)(nil)).Elem()
+	if !m.IsValid() || m.Type().NumIn() != 0 || m.Type().NumOut() != 2 || m.Type().Out(1) != errType ||
+		m.Type().Out(0).PkgPath() != evidencedPkg || m.Type().Out(0).Name() != evidencedType {
+		return "", 0, errors.New("the loop does not implement pluginrecord.Evidenced, so it states no evidence")
+	}
+	out := m.Call(nil)
+	if e, _ := out[1].Interface().(error); e != nil {
+		return "", 0, e
+	}
+	st := out[0].FieldByName("Status")
+	if st.IsNil() {
+		return "", 0, errors.New("the loop states no evidence (pluginrecord.Evidence.Status is nil)")
+	}
+	return st.Elem().FieldByName("Status").String(), st.Elem().FieldByName("Sources").Len(), nil
+}
 
 // laws returns the outcome of each control-loop law on tr, the transcript of the run whose wakes
 // s recorded, in the order of Laws.
@@ -74,7 +143,7 @@ func (s *subject) laws(tr plugintest.Transcript) []plugintest.Outcome {
 			o.Verdict, o.Detail = plugintest.Pass, fmt.Sprintf("%d wakes left their views as handed", len(s.wakes))
 		}
 	}
-	return []plugintest.Outcome{decision, status, input}
+	return []plugintest.Outcome{decision, status, input, s.record()}
 }
 
 func wakeText(has bool, at int64) string {

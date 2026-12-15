@@ -15,10 +15,13 @@
 // # A loop
 //
 // A loop has a name, the one it registers under; its version comes from the binary's build
-// information (#2888 H2), never from the loop. It implements Loop. The simulator wakes it at the
-// instants it asks for; at each wake it receives the current time and a View and returns a
-// Decision: its actions and the time it next wants to wake, or none. Times are simulated
-// microseconds from the start of the run.
+// information (#2888 H2), never from the loop. It registers the upstream controller it models
+// and the version of that controller (Registration), and states its evidence, verified or
+// validated, through pluginrecord.Evidenced; a Result of a run with the loop records both, with
+// the loop's validation status in the list of control loops' terms (#2826 H4). It implements
+// Loop. The simulator wakes it at the instants it asks for; at each wake it receives the current
+// time and a View and returns a Decision: its actions and the time it next wants to wake, or
+// none. Times are simulated microseconds from the start of the run.
 //
 // # The view
 //

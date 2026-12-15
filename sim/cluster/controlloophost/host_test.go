@@ -20,8 +20,12 @@ import (
 	"github.com/inference-sim/inference-sim/substrate/contracts/controlloop"
 	"github.com/inference-sim/inference-sim/substrate/contracts/plugin"
 	"github.com/inference-sim/inference-sim/substrate/contracts/plugin/pluginconfig"
+	"github.com/inference-sim/inference-sim/substrate/contracts/plugin/pluginrecord"
+	"github.com/inference-sim/inference-sim/substrate/contracts/spec/coefficient"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/deployment"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/result"
+	"github.com/inference-sim/inference-sim/substrate/contracts/spec/result/pluginrec"
+	"github.com/inference-sim/inference-sim/substrate/contracts/vocab"
 )
 
 // steady is the test binary's control loop: it wakes every second from the start and sets its
@@ -109,7 +113,22 @@ func newSteady(b plugin.Build[controlloop.Host]) (controlloop.Loop, error) {
 	return st, nil
 }
 
-func init() { controlloop.Seam.Register("steady", newSteady, controlloop.Registration{}) }
+// steadyUpstream is the controller steady registers as the one it models.
+var steadyUpstream = controlloop.Upstream{Controller: "a fixed replica count (a test loop)", Version: "v1"}
+
+// steadyEvidence is the evidence steady states for its decisions.
+var steadyEvidence = pluginrec.Evidence{Status: pluginrec.EvidenceVerified,
+	Strength: pluginrec.Strength{Coverage: "every decision of this package's tests", Cases: 1, Sampling: pluginrec.SamplingExhaustive, Bound: "exact"},
+	Sources:  []coefficient.Source{{Kind: vocab.SourceModel, Cite: "sim/cluster/controlloophost/host_test.go", Role: vocab.RolePrimary}}}
+
+func (s *steady) Evidence() (pluginrecord.Evidence, error) {
+	ev := steadyEvidence
+	return pluginrecord.Evidence{Status: &ev}, nil
+}
+
+func init() {
+	controlloop.Seam.Register("steady", newSteady, controlloop.Registration{Upstream: steadyUpstream})
+}
 
 // legArgsEnv carries a blis command line, \x1f-separated, to the re-executed test binary, which
 // then runs it as blis does (blismain.Main) with this package and its loop linked: a plugin
@@ -148,6 +167,59 @@ func TestTheClusterSideNamesAreTheContracts(t *testing.T) {
 	}
 	if h, ok := cluster.PluginSeamHostOf(controlloop.SeamName); !ok || h == nil {
 		t.Error("this package does not register itself as the seam's host")
+	}
+	if pluginrec.ControlLoopSeam != controlloop.SeamName {
+		t.Errorf("the Result's control-loop seam is %q, the contract's %q", pluginrec.ControlLoopSeam, controlloop.SeamName)
+	}
+}
+
+// The list of control loops (sim/cluster's ControlLoops), extended to plugin loops (#2826 H4,
+// SIM-14): every loop the binary carries is listed in the Result of a run with it, with the
+// columns the list states for a built-in loop: the upstream controller it models and its
+// version, as it registered them, its validation status in the list's terms, and where its
+// evidence is.
+func TestControlLoops_EveryPluginLoopIsListedInTheRecord(t *testing.T) {
+	names := controlloop.Seam.Names()
+	if len(names) == 0 {
+		t.Fatal("the test binary carries no loop")
+	}
+	var hs []pluginrecord.Hosted
+	for i, n := range names {
+		built, err := pluginconfig.Build(controlloop.Seam, []pluginconfig.Entry{{Seam: controlloop.SeamName, Name: n, Position: i}},
+			func(id plugin.InstanceID) plugin.Streams { return cluster.PluginStreams(1, id) }, controlloop.Host{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		h, err := hostedOf(built[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		hs = append(hs, h)
+	}
+	rec, err := pluginrecord.Start(pluginrecord.RunningBuild(), hs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var r result.Result
+	if err := rec.Attach(&r); err != nil {
+		t.Fatal(err)
+	}
+	if len(r.Plugins.Instances) != len(names) {
+		t.Fatalf("%d loops in the record, the binary carries %d (%v)", len(r.Plugins.Instances), len(names), names)
+	}
+	for i, in := range r.Plugins.Instances {
+		reg, _ := controlloop.Seam.Data(names[i])
+		c := in.ControlLoop
+		switch {
+		case c == nil:
+			t.Errorf("loop %s is not listed: its record has no control_loop", in.ID)
+		case c.Upstream.Controller != reg.Upstream.Controller || c.Upstream.Version != reg.Upstream.Version:
+			t.Errorf("loop %s lists upstream %+v, it registered %+v", in.ID, c.Upstream, reg.Upstream)
+		case c.Status != cluster.ValidationVerified && c.Status != cluster.ValidationValidated:
+			t.Errorf("loop %s has the status %q, not one of the list's", in.ID, c.Status)
+		case in.Evidence == nil || len(in.Evidence.Sources) == 0:
+			t.Errorf("loop %s states no evidence", in.ID)
+		}
 	}
 }
 
@@ -361,6 +433,17 @@ func TestAPluginBinaryRunsTheLoopItCarries(t *testing.T) {
 	var doc map[string]any
 	if err := json.Unmarshal([]byte(out), &doc); err != nil {
 		t.Fatal(err)
+	}
+	// #2826 H4: the loop is named with the controller it models, its status in the list of
+	// control loops' terms, and its evidence.
+	recorded, _ := doc["plugins"].(map[string]any)["instances"].([]any)[0].(map[string]any)
+	cl, _ := recorded["control_loop"].(map[string]any)
+	up, _ := cl["upstream"].(map[string]any)
+	if up["controller"] != steadyUpstream.Controller || up["version"] != steadyUpstream.Version || cl["status"] != "verified, not validated" {
+		t.Errorf("control_loop %v, want upstream %+v and status verified, not validated", cl, steadyUpstream)
+	}
+	if ev, _ := recorded["evidence"].(map[string]any); ev["status"] != "verified" || ev["sources"] == nil {
+		t.Errorf("evidence %v, want the loop's verified evidence and its sources", ev)
 	}
 	insts, _ := doc["reports"].(map[string]any)["engine"].(map[string]any)["instances"].(map[string]any)
 	if len(insts) != 3 {

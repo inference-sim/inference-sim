@@ -30,6 +30,10 @@
 //   - Status. The host takes Status as the loop's next wake (#2888 H4) and holds it to the
 //     decision: after a wake it must be controlloop.StatusOf of the wake's decision, and it never
 //     names held work. A breach ends the run naming the loop.
+//   - The record. Each loop is recorded with the upstream controller and version it registered
+//     (controlloop.Registration) and the status its evidence gives (#2826 H4); the run is
+//     refused at start-up, naming the loop, when it states no evidence or only conformant
+//     evidence (pluginrecord.Start).
 //   - Actions apply in the order returned. A loop that returns any action is recorded as acted in
 //     the run's plugin record (pluginrecord.Recorder), which makes it a dependency of every
 //     simulated section of the Result (#2888 H2).
@@ -48,6 +52,7 @@ import (
 	"github.com/inference-sim/inference-sim/substrate/contracts/plugin"
 	"github.com/inference-sim/inference-sim/substrate/contracts/plugin/pluginconfig"
 	"github.com/inference-sim/inference-sim/substrate/contracts/plugin/pluginrecord"
+	"github.com/inference-sim/inference-sim/substrate/contracts/spec/result/pluginrec"
 )
 
 func init() { cluster.RegisterPluginSeamHost(controlloop.SeamName, Host) }
@@ -117,7 +122,7 @@ func Host(cs *cluster.ClusterSimulator, run cluster.PluginRun) (cluster.HostedSe
 			return cluster.HostedSeam{}, err
 		}
 		hp.CheckStatus(l.checkStatus)
-		rec, err := pluginrecord.HostedOf(in)
+		rec, err := hostedOf(in)
 		if err != nil {
 			return cluster.HostedSeam{}, err
 		}
@@ -127,6 +132,18 @@ func Host(cs *cluster.ClusterSimulator, run cluster.PluginRun) (cluster.HostedSe
 	out.Record = func(r pluginrecord.Recorder) { h.rec = r }
 	out.Finish = h.finish
 	return out, nil
+}
+
+// hostedOf reads a loop for the run's plugin record (pluginrecord.HostedOf) with the upstream
+// controller it registered, which the record states beside the status its evidence gives.
+func hostedOf(in pluginconfig.Instance[controlloop.Loop, controlloop.Report]) (pluginrecord.Hosted, error) {
+	h, err := pluginrecord.HostedOf(in)
+	if err != nil {
+		return pluginrecord.Hosted{}, err
+	}
+	reg, _ := controlloop.Seam.Data(in.ID().Name) // Build built it from this registration
+	h.Upstream = &pluginrec.Upstream{Controller: reg.Upstream.Controller, Version: reg.Upstream.Version}
+	return h, nil
 }
 
 // hosted is the loops of one run.

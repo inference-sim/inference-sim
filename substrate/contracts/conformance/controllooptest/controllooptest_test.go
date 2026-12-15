@@ -10,6 +10,10 @@ import (
 	"github.com/inference-sim/inference-sim/substrate/contracts/conformance/plugintest"
 	"github.com/inference-sim/inference-sim/substrate/contracts/controlloop"
 	"github.com/inference-sim/inference-sim/substrate/contracts/plugin"
+	"github.com/inference-sim/inference-sim/substrate/contracts/plugin/pluginrecord"
+	"github.com/inference-sim/inference-sim/substrate/contracts/spec/coefficient"
+	"github.com/inference-sim/inference-sim/substrate/contracts/spec/result/pluginrec"
+	"github.com/inference-sim/inference-sim/substrate/contracts/vocab"
 )
 
 // stub is the good loop: from its first wake at 0 it wakes every period and sets each role of
@@ -107,7 +111,23 @@ func (s *stub) Settings() (plugin.Settings, error) { return plugin.Settings{}, n
 
 func (s *stub) Finish() (controlloop.Report, error) { return controlloop.Report{}, nil }
 
-var variants = []string{"good", "unknown-pool", "negative", "twice", "rewake", "held", "status-lies", "sorts-input", "edits-input", "keeps-input", "renames-pool", "shared", "silent", "fails"}
+// Evidence states verified evidence; "no-evidence" states none, "conformant" only conformant
+// evidence and "no-source" verified evidence that cites nothing.
+func (s *stub) Evidence() (pluginrecord.Evidence, error) {
+	ev := pluginrec.Evidence{Status: pluginrec.EvidenceVerified, Strength: pluginrec.Strength{Coverage: "this test", Cases: 1, Sampling: pluginrec.SamplingExhaustive, Bound: "exact"},
+		Sources: []coefficient.Source{{Kind: vocab.SourceModel, Cite: "controllooptest_test.go", Role: vocab.RolePrimary}}}
+	switch s.bad {
+	case "no-evidence":
+		return pluginrecord.Evidence{}, nil
+	case "conformant":
+		ev.Status = pluginrec.EvidenceConformant
+	case "no-source":
+		ev.Sources = nil
+	}
+	return pluginrecord.Evidence{Status: &ev}, nil
+}
+
+var variants = []string{"good", "unknown-pool", "negative", "twice", "rewake", "held", "status-lies", "sorts-input", "edits-input", "keeps-input", "renames-pool", "shared", "silent", "fails", "no-evidence", "conformant", "no-source"}
 
 func init() {
 	for _, v := range variants {
@@ -118,7 +138,7 @@ func init() {
 		controlloop.Seam.Register(v, func(b plugin.Build[controlloop.Host]) (controlloop.Loop, error) {
 			// The period's jitter comes from a named stream, so it is the same in every run.
 			return &stub{bad: bad, period: 15_000_000 + b.Streams.Stream("jitter").Int63n(1000)}, nil
-		}, controlloop.Registration{})
+		}, controlloop.Registration{Upstream: controlloop.Upstream{Controller: "none: a test loop", Version: "v0"}})
 	}
 }
 
@@ -143,6 +163,9 @@ func TestTheGoodLoopPassesEveryLaw(t *testing.T) {
 	rep := controllooptest.TestLaws(t, churn("good"), plugintest.Options{WantDigest: goodDigest})
 	if len(rep.Outcomes) == 0 {
 		return // the child half
+	}
+	if got, want := len(rep.Outcomes), len(plugintest.Laws)+len(controllooptest.Laws); got != want {
+		t.Errorf("%d outcomes, want one for each of the %d laws listed", got, want)
 	}
 	for _, l := range append(append([]plugintest.Law(nil), plugintest.Laws...), controllooptest.Laws...) {
 		want := plugintest.Pass
@@ -176,6 +199,9 @@ func TestEachBadLoopIsCaughtByTheLawItBreaks(t *testing.T) {
 		// action for that name does not make the action allowed.
 		{"renames-pool", []plugintest.Law{controllooptest.LawDecision, controllooptest.LawInput}},
 		{"shared", []plugintest.Law{plugintest.LawFreshInstances}},
+		{"no-evidence", []plugintest.Law{controllooptest.LawRecord}},
+		{"conformant", []plugintest.Law{controllooptest.LawRecord}},
+		{"no-source", []plugintest.Law{controllooptest.LawRecord}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -265,6 +291,7 @@ func TestTheRegisteredSuiteFailsACaseOnABrokenControlLoopLaw(t *testing.T) {
 		"unknown-pool": "control-loop law control-loop/decision broken: the wake at 0: controlloop: action 3 names pool \"absent\"",
 		"held":         "control-loop law control-loop/status broken",
 		"sorts-input":  "control-loop law control-loop/input broken",
+		"no-evidence":  "control-loop law control-loop/record broken: plugin control_loops/no-evidence#0: Evidence: the loop states no evidence",
 	} {
 		for _, err := range check(name) {
 			if err == nil || !strings.Contains(err.Error(), want) {

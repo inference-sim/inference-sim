@@ -27,6 +27,10 @@
 //   - LawInput: input lists keep their order. The loop leaves every view it is handed as it was
 //     handed, at that wake and later (a loop may keep a view), so every loop woken at an instant
 //     sees the same lists in the same order.
+//   - LawRecord: the loop states verified or validated evidence with a source
+//     (pluginrecord.Evidenced), which a Result of a run with it records beside the upstream
+//     controller its registration names (#2826 H4); a run of a loop that breaks it is refused at
+//     its start. A registration with no upstream never gets this far: Register refuses it.
 //
 // Check and TestLaws check every law on a case. Suite is what `blis plugins check` runs: the
 // standard cases (Standard) for each carried loop, with no settings, through the base laws. A

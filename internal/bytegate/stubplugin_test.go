@@ -97,6 +97,10 @@ package loop
 import (
 	"github.com/inference-sim/inference-sim/substrate/contracts/controlloop"
 	"github.com/inference-sim/inference-sim/substrate/contracts/plugin"
+	"github.com/inference-sim/inference-sim/substrate/contracts/plugin/pluginrecord"
+	"github.com/inference-sim/inference-sim/substrate/contracts/spec/coefficient"
+	"github.com/inference-sim/inference-sim/substrate/contracts/spec/result/pluginrec"
+	"github.com/inference-sim/inference-sim/substrate/contracts/vocab"
 )
 
 type idle struct {
@@ -120,8 +124,15 @@ func (l *idle) Status(int64) plugin.Status {
 func (l *idle) Settings() (plugin.Settings, error)     { return plugin.Settings{}, nil }
 func (l *idle) Finish() (controlloop.Report, error)     { return controlloop.Report{}, nil }
 
+func (l *idle) Evidence() (pluginrecord.Evidence, error) {
+	return pluginrecord.Evidence{Status: &pluginrec.Evidence{Status: pluginrec.EvidenceVerified,
+		Strength: pluginrec.Strength{Coverage: "it sets nothing", Cases: 1, Sampling: pluginrec.SamplingExhaustive, Bound: "exact"},
+		Sources:  []coefficient.Source{{Kind: vocab.SourceModel, Cite: "loop/loop.go", Role: vocab.RolePrimary}}}}, nil
+}
+
 func init() {
-	controlloop.Seam.Register("idle", func(plugin.Build[controlloop.Host]) (controlloop.Loop, error) { return &idle{}, nil }, controlloop.Registration{})
+	controlloop.Seam.Register("idle", func(plugin.Build[controlloop.Host]) (controlloop.Loop, error) { return &idle{}, nil },
+		controlloop.Registration{Upstream: controlloop.Upstream{Controller: "none: an idle stub", Version: "v0"}})
 }
 `,
 	"stub/stub.go": `// Package stub is the plugin: it wakes every 100 µs and counts its wakes.

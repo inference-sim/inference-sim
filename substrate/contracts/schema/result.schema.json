@@ -638,6 +638,26 @@
       ],
       "type": "object"
     },
+    "pluginrec.ControlLoop": {
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "enum": [
+            "verified, not validated",
+            "validated"
+          ],
+          "type": "string"
+        },
+        "upstream": {
+          "$ref": "#/$defs/pluginrec.Upstream"
+        }
+      },
+      "required": [
+        "status",
+        "upstream"
+      ],
+      "type": "object"
+    },
     "pluginrec.Evidence": {
       "additionalProperties": false,
       "properties": {
@@ -671,6 +691,9 @@
       "properties": {
         "acted": {
           "type": "boolean"
+        },
+        "control_loop": {
+          "$ref": "#/$defs/pluginrec.ControlLoop"
         },
         "evidence": {
           "$ref": "#/$defs/pluginrec.Evidence"
@@ -954,6 +977,22 @@
         "cases",
         "coverage",
         "sampling"
+      ],
+      "type": "object"
+    },
+    "pluginrec.Upstream": {
+      "additionalProperties": false,
+      "properties": {
+        "controller": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "controller",
+        "version"
       ],
       "type": "object"
     },
