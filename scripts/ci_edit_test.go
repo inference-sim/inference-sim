@@ -37,8 +37,9 @@ var (
 )
 
 type wfJob struct {
-	Name string `yaml:"name"`
-	If   string `yaml:"if"`
+	Name    string            `yaml:"name"`
+	If      string            `yaml:"if"`
+	Outputs map[string]string `yaml:"outputs"`
 }
 
 type wfFile struct {
@@ -347,11 +348,14 @@ func readyFindings(t *testing.T, files map[string]string) []string {
 	}
 	// A draft must leave `required` red: the changes job defers it (no groups) and the required job
 	// fails on a draft. Without either, a draft's required checks would be green with nothing run and
-	// the PR mergeable the moment it is made ready (#2261).
+	// the PR mergeable the moment it is made ready (#2261). Both decisions read the PR's LIVE draft
+	// (the changes job queries it; the required job reads needs.changes.outputs.draft), not the frozen
+	// event payload, so a draft-era run that is re-run or reordered after the PR is readied paints the
+	// head green via the real matrix instead of repainting it red with nothing to clear it (#3005).
 	// The draft branch of the changes step is the one that must emit no groups: other branches
 	// (a queue or push run that reuses a green run, #3030) also call ci-changes.sh --none.
 	draft := ""
-	if i := strings.Index(files["ci.yml"], `elif [ "${DRAFT:-}" = "true" ]; then`); i >= 0 {
+	if i := strings.Index(files["ci.yml"], `elif [ "$live_draft" = "true" ]; then`); i >= 0 {
 		draft = files["ci.yml"][i:]
 		if j := strings.Index(draft, "\n            else\n"); j >= 0 {
 			draft = draft[:j]
@@ -360,8 +364,22 @@ func readyFindings(t *testing.T, files map[string]string) []string {
 	if !strings.Contains(draft, "ci-changes.sh --none") {
 		bad = append(bad, "ci.yml: the changes job does not defer a draft (no `ci-changes.sh --none` in its draft branch)")
 	}
-	if !strings.Contains(files["ci.yml"], "github.event.pull_request.draft == true") {
-		bad = append(bad, "ci.yml: the required job has no draft guard, so a draft's `required` check is not held red")
+	if !strings.Contains(files["ci.yml"], `needs.changes.outputs.draft == 'true'`) {
+		bad = append(bad, "ci.yml: the required job's draft guard is not keyed on the live draft (needs.changes.outputs.draft), so a stale draft-era run can repaint a readied head red (#3005)")
+	}
+	if !strings.Contains(files["ci.yml"], `pulls/$PR_NUMBER" --jq '.draft'`) {
+		bad = append(bad, "ci.yml: the changes job does not read the PR's live draft state (no `gh api .../pulls/$PR_NUMBER --jq .draft`), so the defer and red decisions trust the frozen event payload (#3005)")
+	}
+	// The live value must actually flow from the groups step to the required job: the step writes it
+	// to $GITHUB_OUTPUT and the changes job exports it. Break either link and needs.changes.outputs.draft
+	// is empty, so the required guard never fires while the changes job still defers the matrix — a
+	// draft's `required` then goes green with nothing run (#2261). The string checks above do not catch
+	// this, so assert both links (jgchn/claude review of #3053).
+	if got := readWf(t, files["ci.yml"]).Jobs["changes"].Outputs["draft"]; got != "${{ steps.groups.outputs.draft }}" {
+		bad = append(bad, fmt.Sprintf("ci.yml: the changes job does not export the live draft as `draft` (got %q), so needs.changes.outputs.draft is empty and the required guard never fires (#2261)", got))
+	}
+	if !strings.Contains(files["ci.yml"], `echo "draft=$live_draft" >> "$GITHUB_OUTPUT"`) {
+		bad = append(bad, "ci.yml: the changes groups step does not write the live draft to $GITHUB_OUTPUT, so needs.changes.outputs.draft is empty and the required guard never fires (#2261)")
 	}
 	job := readWf(t, files["ci-retarget.yml"]).Jobs["dispatch-ci"]
 	for _, c := range []struct {
@@ -417,7 +435,27 @@ func TestADraftDefersCIUntilReady(t *testing.T) {
 	})
 	t.Run("the required job drops its draft guard", func(t *testing.T) {
 		t.Parallel()
-		has(t, mutate("ci.yml", "github.event.pull_request.draft == true", "false"), "has no draft guard")
+		has(t, mutate("ci.yml", `needs.changes.outputs.draft == 'true'`, "false"), "draft guard is not keyed on the live draft")
+	})
+	t.Run("the required guard reverts to the frozen event payload", func(t *testing.T) {
+		t.Parallel()
+		has(t, mutate("ci.yml", `needs.changes.outputs.draft == 'true'`, "github.event.pull_request.draft == true"), "draft guard is not keyed on the live draft")
+	})
+	t.Run("the changes job stops reading the live draft", func(t *testing.T) {
+		t.Parallel()
+		has(t, mutate("ci.yml", `pulls/$PR_NUMBER" --jq '.draft'`, `pulls/$PR_NUMBER" --jq '.number'`), "does not read the PR's live draft state")
+	})
+	t.Run("the changes defer branch reverts to the frozen payload", func(t *testing.T) {
+		t.Parallel()
+		has(t, mutate("ci.yml", `elif [ "$live_draft" = "true" ]; then`, `elif [ "${DRAFT:-}" = "true" ]; then`), "does not defer a draft")
+	})
+	t.Run("the changes job stops exporting the live draft output", func(t *testing.T) {
+		t.Parallel()
+		has(t, mutate("ci.yml", "draft: ${{ steps.groups.outputs.draft }}", "draft: ${{ steps.groups.outputs.vllm }}"), "does not export the live draft")
+	})
+	t.Run("the groups step stops writing the draft output", func(t *testing.T) {
+		t.Parallel()
+		has(t, mutate("ci.yml", `echo "draft=$live_draft" >> "$GITHUB_OUTPUT"`, `echo "ignored=$live_draft" >> "$GITHUB_OUTPUT"`), "does not write the live draft")
 	})
 	t.Run("the dispatch runs for a fork retarget", func(t *testing.T) {
 		t.Parallel()

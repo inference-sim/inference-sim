@@ -96,6 +96,9 @@ func TestCIChangesSampleChangeLists(t *testing.T) {
 		{"a kernel fixture", []string{"testdata/kernel/glm5-h200-tp8.yaml"},
 			groupsOf("cmd core cluster kernel other scripts structure")},
 		{"a workload trace fixture", []string{"testdata/trace-v3/a.csv"}, groupsOf("workload structure")},
+		{"the recorded sharding layouts, read by both engines' lowering and the cost model",
+			[]string{"testdata/graph-sharding/pre-strip.tsv"}, groupsOf("vllm sglang substrate structure")},
+		{"the result field map, read by the cmd tests", []string{"testdata/result-field-map.md"}, groupsOf("cmd structure")},
 		{"the stack record", []string{"stack.json"}, groupsOf("cmd other stack selected root bytegate structure")},
 		{"the compiled-in copy of the stack record", []string{"cmd/blismain/stack.json"}, groupsOf("cmd other stack selected root bytegate structure")},
 		{"the blis entry point", []string{"cmd/blismain/blismain.go"},
@@ -389,8 +392,13 @@ func TestCIChangesGroupsMatchTheWorkflow(t *testing.T) {
 	}
 	// The job's other outputs are where the heavy jobs run (its runners step), not groups.
 	runnerOutputs := []string{"runner-large", "runner-oracle", "runner-small", "large-workers"}
+	// `draft` is computed by the groups step too, but it is the PR's live draft state (read with
+	// gh api and consumed as needs.changes.outputs.draft, #3005), not a ci-changes.sh group.
+	nonGroupStepOutputs := []string{"draft"}
 	for o, v := range outputs {
 		switch {
+		case contains(nonGroupStepOutputs, o):
+			// a groups-step output that is deliberately not a ci-changes.sh group
 		case strings.Contains(v, "steps.groups.outputs."):
 			if !contains(ciGroups, o) {
 				t.Errorf("the changes job exports %s, which ci-changes.sh does not print", o)
