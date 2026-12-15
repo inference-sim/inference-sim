@@ -614,11 +614,10 @@ not run.`,
 	},
 }
 
-// inferenceSession is what the start-up of an inference command (blis run, blis estimate) hands
+// inferenceSession is what the start-up of blis run hands
 // its evaluator: the workload as the command's one resolver built it, the deployment as the one
-// resolution adopted it, and the cluster assembled from both. The commands differ in their
-// evaluator alone (design SIM-25): nothing before this point reads the command's name except to
-// name it in a refusal.
+// resolution adopted it, and the cluster assembled from both (design SIM-25): nothing before this
+// point reads the command's name except to name it in a refusal.
 type inferenceSession struct {
 	cmd     *cobra.Command
 	command string
@@ -647,8 +646,7 @@ type inferenceSession struct {
 	thinkUsByReqID             map[string]int64
 }
 
-// inferenceCommand is the start-up that blis run and blis estimate share, and then the evaluator
-// the command names.
+// inferenceCommand is the start-up of blis run, and then the evaluator the command names.
 func inferenceCommand(cmd *cobra.Command, command string, evaluate func(*inferenceSession)) {
 	level, err := logrus.ParseLevel(logLevel)
 	if err != nil {
@@ -1217,13 +1215,8 @@ func inferenceCommand(cmd *cobra.Command, command string, evaluate func(*inferen
 		cs.SetGate(phaseGate)
 	}
 	router := resolveRouterInputs()
-	var gw *llmd.Gateway
-	if lazyGateway(command, router) {
-		logrus.Debugf("the router is built when the evaluator needs it")
-	} else {
-		gw = newGateway(router, model, adapterIDsOf(loraCfg)...)
-		cs.SetGateway(gw)
-	}
+	gw := newGateway(router, model, adapterIDsOf(loraCfg)...)
+	cs.SetGateway(gw)
 
 	// Arrival hook: capture trace-emission references at the cluster's
 	// single arrival boundary so the trace exporter no longer relies on
@@ -1276,15 +1269,17 @@ func inferenceCommand(cmd *cobra.Command, command string, evaluate func(*inferen
 // the Result with the sections for each request.
 func (s *inferenceSession) runExact() {
 	warnSkippedRules()
-	s.runLoop(nil)
+	s.runLoop()
 }
 
-// runLoop runs the event loop over the session's cluster and emits the Result. With an evaluator
-// named (blis estimate's timed path) the Result states it and has no section for a request.
-func (s *inferenceSession) runLoop(ev *result.Evaluator) {
+// clusterEventLoop is the event-loop seam blis run and blis replay drive their cluster through;
+// tests replace it to observe the cluster before the loop runs.
+var clusterEventLoop = func(cs *cluster.ClusterSimulator) error { return cs.Run() }
+
+// runLoop runs the event loop over the session's cluster and emits the Result.
+func (s *inferenceSession) runLoop() {
 	cmd, spec, sessionMgr, wl, requestSource, maxRequests := s.cmd, s.spec, s.sessionMgr, s.wl, s.requestSource, s.maxRequests
 	kvOffloadCfg, decodeOffloadCfg, cs, router := s.kvOffloadCfg, s.decodeOffload, s.cs, s.router
-	s.ensureGateway()
 	gw := s.gw
 	satTracer, thinkUsByReqID, startTime := s.satTracer, s.thinkUsByReqID, s.started
 	_, _, _, _ = cmd, decodeOffloadCfg, sessionMgr, wl
@@ -1419,7 +1414,7 @@ func (s *inferenceSession) runLoop(ev *result.Evaluator) {
 		cs: cs, gateway: gw, run: run, goodputTargets: goodputTargets, satTracer: satTracer, extraOverrides: extra,
 		artifacts:      artifacts,
 		fitnessWeights: fitnessWeights, started: startTime,
-		frame: runFrameGenerator(spec), numRequestsCap: int(max(maxRequests, 0)), evaluator: ev,
+		frame: runFrameGenerator(spec), numRequestsCap: int(max(maxRequests, 0)),
 	})
 
 	logrus.Info("Simulation complete.")
@@ -1695,7 +1690,7 @@ func Execute() {
 
 // registerGeneratedWorkloadFlags registers the options that state a generated source: the
 // distribution workload's flags, the closed-loop concurrency, a workload specification and the
-// per-request deadline. blis run and blis estimate take the same (SIM-24).
+// per-request deadline (SIM-24).
 func registerGeneratedWorkloadFlags(cmd *cobra.Command) {
 	cmd.Flags().StringVar(&workloadType, "workload", "distribution", "Workload type (chatbot, summarization, contentgen, multidoc, distribution)")
 	cmd.Flags().Float64Var(&rate, "rate", 1.0, "Requests arrival per second")
@@ -1719,7 +1714,7 @@ func registerGeneratedWorkloadFlags(cmd *cobra.Command) {
 func init() {
 	registerSimConfigFlags(runCmd)
 
-	// Workload generation flags (run and estimate: the generated source)
+	// Workload generation flags (run: the generated source)
 	registerGeneratedWorkloadFlags(runCmd)
 	registerIntervalFlags(runCmd)
 	runCmd.Flags().StringVar(&goodputSLOTTFT, "slo-ttft", "", "Per-class TTFT goodput thresholds (e.g. \"critical=100ms,standard=500ms\"). Precedence: CLI > trace header > workload spec.")
@@ -1799,16 +1794,9 @@ type phasedSource struct{ *cluster.SliceRequestSource }
 // Err is nil: a phased workload is generated whole before the run.
 func (phasedSource) Err() error { return nil }
 
-// lazyGateway says the start-up may leave the embedded router unbuilt for the evaluator to build when
-// it needs it: blis estimate over a pool whose scenario states no router, one instance behind it. The
-// default router is the same for every such input and refuses none of them, so a run of it and an
-// estimate of it refuse the same inputs (SIM-26); every other input builds the router at once, where
-// its refusals are.
-func lazyGateway(command string, router routerInputs) bool {
-	return command == "estimate" && !scenarioStatesRouter && numInstances == 1 && len(router.EPPFlags) == len(llmd.DefaultEPPFlags())
-}
-
 // ensureGateway builds the embedded router and hands it to the cluster, unless the start-up did.
+// The start-up builds it eagerly, so this is a no-op at run; blis run --check calls it to build and
+// validate the router before stopping.
 func (s *inferenceSession) ensureGateway() {
 	if s.gw != nil {
 		return

@@ -186,7 +186,6 @@ var requiredKeys = map[string][]string{
 	"result.StopRule":                 {},
 	"result.WarmupPhase":              {"rule"},
 	"result.Window":                   {"duration_s", "end_us", "requests", "start_us"},
-	"result.Evaluator":                {"command", "form", "path", "per_request", "regime"},
 	"result.WorkloadProperty":         {"name", "source"},
 	"router.ConfigRef":                {"path", "sha256"},
 	"router.EPP":                      {"config", "version"},
