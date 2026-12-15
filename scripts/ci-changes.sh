@@ -206,10 +206,25 @@ classify() {
     # test opens another file under docs/, and `structure` (every change) checks their links.
     docs/support-matrix.tsv|docs/support-matrix.md) mark cmd ;;
     docs/*)                               hit=1 ;;
-    README.md|CONTRIBUTING.md)
-                                          mark core cluster cmd scripts stack ;;
-    AGENTS.md)                            mark core cluster cmd scripts stack workload other ;;
-    CLAUDE.md)                            mark core cluster cmd scripts stack workload other claudemd ;;
+    # README.md has three readers (deletion-run #3072): cmd/example_scenarios_test.go runs every
+    # `blis` command the README documents, cmd/result_memory_test.go checks its memory paragraph's
+    # field names, and it carries a stack.json generated block the stack
+    # job's `versions-doc -check` validates (internal/stack RenderedDocs). No core/cluster/scripts
+    # test reads it.
+    README.md)                            mark cmd stack ;;
+    # CONTRIBUTING.md has no reader: its walkthrough test (cmd TestResult_RowSLOClassIsItsClients-
+    # Class) hardcodes the values it cites rather than opening the file, it carries no generated
+    # block, and no `-check` names it. `structure` (every change) checks its links (#3072).
+    CONTRIBUTING.md)                      hit=1 ;;
+    # AGENTS.md: the root copy has no reader among ci.yml's jobs (deletion-run + CI-step audit,
+    # #3072). versions-doc renders only CLAUDE.md and README.md, and the substrate job's
+    # `invariants render -check` runs with working-directory: substrate, so it validates
+    # substrate/AGENTS.md (the substrate/* rule), not this one. `structure` checks its links.
+    AGENTS.md)                            hit=1 ;;
+    # CLAUDE.md carries a stack.json generated block (stack job's `versions-doc -check`) and is
+    # size-guarded by the claude-md-size job (scripts/claude-md-size.sh). No core/cluster/cmd/
+    # scripts/workload/other test reads it (deletion-run #3072).
+    CLAUDE.md)                            mark stack claudemd ;;
     examples/*|examplescenarios/*)        mark workload cmd ;;
     # The filter and the shard tools are bash with their own unit tests in the scripts package
     # (ci_changes/ci_shard/ci_parallel/ci_runners/ci_edit), so a change there runs `scripts` (those
@@ -254,7 +269,13 @@ classify() {
     # Read by the scripts package's tests (dockerfile_go_version, pr_review).
     Dockerfile|k8s/*)
                                           mark scripts ;;
-    .claude/*)                            mark scripts cmd ;;
+    # Only scripts/auto_review_test.go reads committed .claude/ files, and only under
+    # skills/auto-review/. Other .claude/ files have no reader: the claude_md_guards/claude_workflow
+    # tests match the strings "claude_md_edit"/"needs.claude" in workflow YAML, not .claude/ files,
+    # and cmd/tracked_files_test.go only writes a fake .claude/worktrees/ into a temp dir. (Split
+    # from jgchn's #3076, folded into this PR; #3072.)
+    .claude/skills/auto-review/*)         mark scripts ;;
+    .claude/*)                            hit=1 ;;
     # The invariant registry is read by the core and cluster tests, not only by the scripts
     # package: sim/inv_registry_complete_test.go resolves every cited INV ID against it, and
     # sim/inv1_conservation_test.go and sim/cluster/inv1_conservation_test.go compare INV-1's

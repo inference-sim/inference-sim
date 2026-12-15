@@ -83,8 +83,12 @@ func TestCIChangesSampleChangeLists(t *testing.T) {
 		paths []string
 		want  []string
 	}{
-		{"a documentation page", []string{"README.md"},
-			groupsOf("core cluster cmd scripts stack structure")},
+		{"the README: its blis commands run (cmd) and it carries a stack block (stack)", []string{"README.md"},
+			groupsOf("cmd stack structure")},
+		{"CONTRIBUTING.md has no reader: structure alone", []string{"CONTRIBUTING.md"}, groupsOf("structure")},
+		{"the root AGENTS.md has no reader in ci.yml's jobs: structure alone", []string{"AGENTS.md"}, groupsOf("structure")},
+		{"CLAUDE.md: a stack block (stack) and the size guard (claudemd)", []string{"CLAUDE.md"},
+			groupsOf("stack claudemd structure")},
 		{"a test file of the cluster package", []string{"sim/cluster/instance_test.go"},
 			groupsOf("lint cluster cmd structure")},
 		{"production code of the cluster package", []string{"sim/cluster/instance.go"},
@@ -119,6 +123,8 @@ func TestCIChangesSampleChangeLists(t *testing.T) {
 		{"the recorded cmd durations", []string{".github/ci-durations/cmd.tsv"}, groupsOf("cmd structure")},
 		{"a durations file no class names fans out", []string{".github/ci-durations/new.tsv"}, everything},
 		{"a spec document", []string{"specs/001-infra-nodes-gpus-instances/spec.md"}, groupsOf("structure")},
+		{"the auto-review skill: read by scripts/auto_review_test.go", []string{".claude/skills/auto-review/SKILL.md"}, groupsOf("scripts structure")},
+		{"another .claude skill: read by no test (the #3065 trigger)", []string{".claude/skills/blis-llmd-upgrade/SKILL.md"}, groupsOf("structure")},
 		{"the Dockerfile", []string{"Dockerfile"}, groupsOf("scripts structure")},
 		{"the size guard script", []string{"scripts/claude-md-size.sh"}, groupsOf("claudemd scripts structure")},
 		{"a script no job but the scripts package reads", []string{"scripts/deliver-gate.sh"}, groupsOf("scripts structure")},
@@ -127,7 +133,7 @@ func TestCIChangesSampleChangeLists(t *testing.T) {
 		{"go.sum", []string{"go.sum"}, everything},
 		{"a path no class names", []string{"newdir/file.txt"}, everything},
 		{"two changes add up", []string{"testdata/trace-v3/a.csv", "README.md"},
-			groupsOf("workload core cluster cmd scripts stack structure")},
+			groupsOf("workload cmd stack structure")},
 		{"substrate production code runs every job", []string{"substrate/kernel/step.go"}, everything},
 		{"a substrate test file stays in its own group", []string{"substrate/kernel/step_test.go"},
 			groupsOf("lint cmd substrate structure")},
