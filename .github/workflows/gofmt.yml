@@ -8,6 +8,7 @@ name: gofmt
 on:
   pull_request:
     branches: [main, 'feature/**', llm-d-r]
+  merge_group:
 
 jobs:
   gofmt-all:

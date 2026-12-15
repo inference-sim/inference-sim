@@ -1,0 +1,288 @@
+kind: ModelGraph
+name: beam-1.0-501b-a23b-fp8
+derived_from:
+  format: hf_config_json
+  path: config.json
+  sha256: 1aa51b26225c5edbc8bf8bfdd36ab0e681af07defe8f68b08a952f6dcaf3291a
+  deriver_version: 1
+global:
+  hidden_size: 5120
+  vocab_size: 151936
+  tie_word_embeddings: false
+  weight_dtype: fp8
+  architecture: BeamForCausalLM
+  quant_method: compressed-tensors
+  positions:
+    length_keys:
+      max_position_embeddings: 1048576
+    model_type: beam
+    rope:
+      key: rope_parameters
+      nested: true
+      blocks:
+      - layer_type: sliding_attention
+        rope_type: default
+layer_kinds:
+- id: swa_dense
+  nodes:
+  - op: GEMM
+    role: qkv_proj
+    n: 8192
+    k: 5120
+  - op: GEMM
+    role: g_proj
+    n: 6144
+    k: 5120
+  - op: Elementwise
+    role: qk_norm_rope
+    bytes_per_token: 28672
+  - op: Attention
+    holds_engine_kv: true
+    kind: swa
+    n_q: 48
+    n_kv: 8
+    d_h: 128
+    window: 512
+  - op: Elementwise
+    role: attn_output_gate
+    bytes_per_token: 36864
+  - op: GEMM
+    role: o_proj
+    n: 5120
+    k: 6144
+  - op: AllReduce
+    role: attn_out
+  - op: Elementwise
+    role: post_attn_norm
+    bytes_per_token: 40960
+  - op: GEMM
+    role: mlp_gate_up
+    n: 40960
+    k: 5120
+  - op: Elementwise
+    role: mlp_act
+    bytes_per_token: 122880
+  - op: GEMM
+    role: mlp_down
+    n: 5120
+    k: 20480
+  - op: AllReduce
+    role: mlp_out
+  - op: Elementwise
+    role: post_ffn_norm
+    bytes_per_token: 40960
+  edges:
+  - - 0
+    - 1
+  - - 1
+    - 2
+  - - 2
+    - 3
+  - - 3
+    - 4
+  - - 4
+    - 5
+  - - 5
+    - 6
+  - - 6
+    - 7
+  - - 7
+    - 8
+  - - 8
+    - 9
+  - - 9
+    - 10
+  - - 10
+    - 11
+  - - 11
+    - 12
+- id: swa_moe
+  nodes:
+  - op: GEMM
+    role: qkv_proj
+    n: 8192
+    k: 5120
+  - op: GEMM
+    role: g_proj
+    n: 6144
+    k: 5120
+  - op: Elementwise
+    role: qk_norm_rope
+    bytes_per_token: 28672
+  - op: Attention
+    holds_engine_kv: true
+    kind: swa
+    n_q: 48
+    n_kv: 8
+    d_h: 128
+    window: 512
+  - op: Elementwise
+    role: attn_output_gate
+    bytes_per_token: 36864
+  - op: GEMM
+    role: o_proj
+    n: 5120
+    k: 6144
+  - op: AllReduce
+    role: attn_out
+  - op: Elementwise
+    role: post_attn_norm
+    bytes_per_token: 40960
+  - op: GEMM
+    role: router
+    n: 256
+    k: 5120
+    weight_dtype: fp32
+  - op: GroupedGEMM
+    shared: false
+    role: experts
+    n: 2560
+    k: 5120
+    experts: 256
+    top_k: 8
+  - op: All2All
+    role: moe_dispatch_combine
+  - op: AllReduce
+    role: mlp_out
+  - op: Elementwise
+    role: post_ffn_norm
+    bytes_per_token: 40960
+  edges:
+  - - 0
+    - 1
+  - - 1
+    - 2
+  - - 2
+    - 3
+  - - 3
+    - 4
+  - - 4
+    - 5
+  - - 5
+    - 6
+  - - 6
+    - 7
+  - - 7
+    - 8
+  - - 8
+    - 9
+  - - 9
+    - 10
+  - - 10
+    - 11
+  - - 11
+    - 12
+- id: full_moe
+  nodes:
+  - op: GEMM
+    role: qkv_proj
+    n: 8192
+    k: 5120
+  - op: GEMM
+    role: g_proj
+    n: 6144
+    k: 5120
+  - op: Elementwise
+    role: qk_norm_rope
+    bytes_per_token: 28672
+  - op: Attention
+    holds_engine_kv: true
+    kind: gqa
+    n_q: 48
+    n_kv: 8
+    d_h: 128
+  - op: Elementwise
+    role: attn_output_gate
+    bytes_per_token: 36864
+  - op: GEMM
+    role: o_proj
+    n: 5120
+    k: 6144
+  - op: AllReduce
+    role: attn_out
+  - op: Elementwise
+    role: post_attn_norm
+    bytes_per_token: 40960
+  - op: GEMM
+    role: router
+    n: 256
+    k: 5120
+    weight_dtype: fp32
+  - op: GroupedGEMM
+    shared: false
+    role: experts
+    n: 2560
+    k: 5120
+    experts: 256
+    top_k: 8
+  - op: All2All
+    role: moe_dispatch_combine
+  - op: AllReduce
+    role: mlp_out
+  - op: Elementwise
+    role: post_ffn_norm
+    bytes_per_token: 40960
+  edges:
+  - - 0
+    - 1
+  - - 1
+    - 2
+  - - 2
+    - 3
+  - - 3
+    - 4
+  - - 4
+    - 5
+  - - 5
+    - 6
+  - - 6
+    - 7
+  - - 7
+    - 8
+  - - 8
+    - 9
+  - - 9
+    - 10
+  - - 10
+    - 11
+  - - 11
+    - 12
+stack:
+  prologue:
+  - swa_dense
+  - swa_dense
+  - swa_dense
+  pattern:
+  - swa_moe
+  - swa_moe
+  - full_moe
+  - swa_moe
+  - swa_moe
+  - swa_moe
+  repeat: 8
+  epilogue:
+  - full_moe
+embedding:
+- op: Gather
+  role: embed_tokens
+  rows: 151936
+  row_bytes: 10240
+  rows_per_token: 1
+  out_bytes_per_token: 10240
+  shard: rows
+- op: AllReduce
+  role: embed_out
+- op: Elementwise
+  role: input_norm
+  bytes_per_token: 20480
+- op: Gather
+  role: rope_cos_sin_cache
+  rows: 1048576
+  row_bytes: 512
+  resident_only: true
+head:
+- op: GEMM
+  role: lm_head
+  n: 151936
+  k: 5120
+  weight_dtype: bf16

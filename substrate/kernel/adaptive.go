@@ -128,7 +128,7 @@ func (k *Kernel) profileAdaptive() error {
 	}
 	perReq := 1
 	if d := k.plan.Draft; d != nil && d.Drafting == model.DraftingParallelBlock {
-		perReq = k.numSpecTokens() // DSpark's anchor-as-first num_query_per_req (num_query_tokens, dflash/config.py:105-107@3b3ffc97, with the checkpoint's sample_from_anchor set)
+		perReq = k.blockQueries() // num_query_per_req (num_query_tokens, dflash/config.py:104-107@3b3ffc97)
 	}
 	var draftCurve, verifyCurve [][2]float64
 	for _, tokens := range sizes {

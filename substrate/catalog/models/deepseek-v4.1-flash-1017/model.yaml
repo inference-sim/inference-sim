@@ -1,0 +1,13 @@
+name: deepseek-v4.1-flash-1017
+source:
+  provider: huggingface
+  repo: deepseek-ai/DeepSeek-V4.1-Flash-1017
+  revision: 08c8657f02291e11b6f6b63e0e16014f8e748518
+  retrieved: 2026-12-14
+licence:
+  id: MIT
+  evidence: https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1017/raw/08c8657f02291e11b6f6b63e0e16014f8e748518/README.md
+drafters: [speculator]
+tokenizer:
+  path: tokenizer.json
+  sha256: c90dfa01249db1be4245780a052ede752e1361c612ac6d08e2bdada7d599476b

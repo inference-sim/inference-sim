@@ -236,12 +236,13 @@ esac
 		}
 	}
 
-	// The record names the base and the head the run tested.
+	// The record names the base, the head and the tree the run tested.
 	rec, err := os.ReadFile(sameRecord)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := "base=" + b + "\nhead=" + p1 + "\n"; string(rec) != want {
+	r.mergeOf(b, p1)
+	if want := "base=" + b + "\nhead=" + p1 + "\ntree=" + r.git("rev-parse", "HEAD^{tree}") + "\n"; string(rec) != want {
 		t.Errorf("record %q, want %q", rec, want)
 	}
 }

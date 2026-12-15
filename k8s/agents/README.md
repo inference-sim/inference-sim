@@ -6,7 +6,7 @@ replace the runner Deployments that ran these jobs on the old cluster.
 
 | Scale set | Pod | Max pods | Pod label | Jobs |
 |---|---|---|---|---|
-| `blis-ci-agents` | 2 CPU, 4 GiB (limit 8 GiB) | 6 | `blis-runner: agents` | `claude.yml` (`claude`, `claude-review`), `archon.yml` (`archon-review`), `deliver-implement.yml` (`deliver`), `deliver-verify.yml` (`verify`), `deliver-correct.yml` (`correct`) |
+| `blis-ci-agents` | 2 CPU, 4 GiB (limit 8 GiB) | 6 | `blis-runner: agents` | `claude.yml` (`claude`, `claude-review`), `deliver-implement.yml` (`deliver`), `deliver-verify.yml` (`verify`), `deliver-correct.yml` (`correct`) |
 | `blis-ci-pr-review` | 2 CPU, 4 GiB (limit 8 GiB) | 2 | `blis-runner: pr-review` | `pr-review.yml` (`review`) |
 
 Each job names its scale set in `runs-on` (`blis-ci-agents`, `blis-ci-pr-review`). The gate

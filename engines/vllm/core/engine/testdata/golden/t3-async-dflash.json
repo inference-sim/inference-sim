@@ -1,0 +1,625 @@
+{
+ "batches": [
+  {
+   "batch": 0,
+   "preempted": [],
+   "samples": [
+    "a"
+   ],
+   "scheduled": {
+    "a": 12
+   }
+  },
+  {
+   "batch": 1,
+   "preempted": [],
+   "samples": [
+    "a",
+    "b"
+   ],
+   "scheduled": {
+    "a": 4,
+    "b": 9
+   },
+   "spec_scheduled": {
+    "a": 3
+   }
+  },
+  {
+   "batch": 2,
+   "preempted": [],
+   "samples": [
+    "a",
+    "b"
+   ],
+   "scheduled": {
+    "a": 4,
+    "b": 4
+   },
+   "spec_scheduled": {
+    "a": 3,
+    "b": 3
+   }
+  },
+  {
+   "batch": 3,
+   "preempted": [],
+   "samples": [
+    "a",
+    "b"
+   ],
+   "scheduled": {
+    "a": 4,
+    "b": 4
+   },
+   "spec_scheduled": {
+    "a": 3,
+    "b": 3
+   }
+  },
+  {
+   "batch": 4,
+   "preempted": [],
+   "samples": [
+    "a",
+    "b"
+   ],
+   "scheduled": {
+    "a": 4,
+    "b": 4
+   },
+   "spec_scheduled": {
+    "a": 3,
+    "b": 3
+   }
+  },
+  {
+   "batch": 5,
+   "preempted": [],
+   "samples": [
+    "a",
+    "b"
+   ],
+   "scheduled": {
+    "a": 4,
+    "b": 4
+   },
+   "spec_scheduled": {
+    "a": 3,
+    "b": 3
+   }
+  },
+  {
+   "batch": 6,
+   "preempted": [],
+   "samples": [
+    "a"
+   ],
+   "scheduled": {
+    "a": 4
+   },
+   "spec_scheduled": {
+    "a": 3
+   }
+  },
+  {
+   "batch": 7,
+   "preempted": [],
+   "samples": [],
+   "scheduled": {}
+  }
+ ],
+ "finished": {
+  "a": {
+   "output_tokens": 9,
+   "reason": "stop",
+   "step": 6
+  },
+  "b": {
+   "output_tokens": 7,
+   "reason": "stop",
+   "step": 5
+  }
+ },
+ "provenance": {
+  "blis_vllm_commit": "9691f0d0ba082509c9fa1a31f74ae1d33b703c34",
+  "engine": {
+   "async_scheduling": true,
+   "max_concurrent_batches": 2,
+   "pipeline_parallel_size": 1,
+   "scheduler_class": "AsyncScheduler"
+  },
+  "lockfile_sha256": "80a8e7ca785964dad798d5ac56e57434258a2baa60aa56fdd80cc8ca3e608f1a",
+  "mock_version": "gpu-mock/16+8ff2d943439c",
+  "mocks": [
+   "vllm.v1.outputs.ModelRunnerOutput",
+   "tests.v1.core.utils.create_scheduler",
+   "sampled token stream",
+   "vllm.v1.core.sched.scheduler.time",
+   "vllm.v1.metrics.stats.time",
+   "vllm.v1.engine.time",
+   "vllm.v1.outputs.DraftTokenIds",
+   "spec-decode acceptance",
+   "tests.v1.core.utils.VllmConfig",
+   "tests.v1.core.utils.SchedulerConfig",
+   "KV event publisher",
+   "tests.v1.core.utils.KVCacheConfig",
+   "tests.v1.core.utils.CacheConfig",
+   "tests.v1.core.utils.ParallelConfig",
+   "vllm.v1.executor.abstract.Executor",
+   "EngineCore construction",
+   "vllm.platforms.cpu async override",
+   "vllm.config.ParallelConfig.sync_dp_state",
+   "DP coordinator stats transport",
+   "DPLBAsyncMPClient construction",
+   "DPEngineCoreProc construction",
+   "DP wave loop (harness copy of DPEngineCoreProc.run_busy_loop)",
+   "NIXL connector scheduler config",
+   "KV-transfer parameters on a request",
+   "OffloadingConnector scheduler config",
+   "OffloadingConnector worker (OffloadingWorkerMetadata transport)",
+   "finished_req_ids iteration order (per-process hash seed)",
+   "nixl._api.nixl_agent (OBJ and UCX backends)",
+   "zmq (pyzmq, as tiering/p2p/control/zmq.py uses it)",
+   "time.monotonic",
+   "vLLM environment variables of a tiering sequence",
+   "vllm.triton_utils.importing.HAS_TRITON"
+  ],
+  "model": "facebook/opt-125m",
+  "model_revision": "27dcfa74d334bc871f3234de431e71c6eeba5dd6",
+  "oracle_inputs": {
+   "oracle/mocks.json": "48ceff83ac21f02e965c51d465a97e53c6aa45ff1427375f9158b8faaeacd962",
+   "oracle/requirements.lock": "94fc11a3d64443100a9e790415b27ce45f86847723a019ffca97f71a57759ef2",
+   "oracle/run_enginecore.py": "5b5567ea270c2898a3a99217d756b11c558dc3f423b8013f33775bd044682cae",
+   "oracle/run_scheduler.py": "58553b072c72996f3ef84bd20ef9ec158162a8383964b1ebbc7fbf1085830911",
+   "oracle/scenarios-t3/t3-async-dflash.json": "7ab840483028c11451fee489ff621797e9c6c53172334f6e12c5e8ed5e64c0d7"
+  },
+  "platform": "linux-x86_64",
+  "python": "3.12.16",
+  "requirements_lock_sha256": "94fc11a3d64443100a9e790415b27ce45f86847723a019ffca97f71a57759ef2",
+  "scenario_sha256": "7ab840483028c11451fee489ff621797e9c6c53172334f6e12c5e8ed5e64c0d7",
+  "seed": null,
+  "tier": 3,
+  "vllm_commit": "3b3ffc977c2acdaebfd3b02ac61ad88584266408",
+  "vllm_distribution": "0.35.0rc1.dev438+g3b3ffc977",
+  "vllm_version": "0.35.0rc1.dev438+g3b3ffc977"
+ },
+ "steps": [
+  {
+   "blocks": {
+    "a": [
+     [
+      "94bec7194aabdd11e41cdcf072cd0d2bc786ee8dc5719fde58a276414b0ebcc600000000",
+      1
+     ],
+     [
+      "53f753e95545fac79bb32c8cf29ca454a3cdc89af1c70e27d3a87657489109eb00000000",
+      1
+     ],
+     [
+      "f085277cba6faf65eab82631bfa206048eea45877c1c7380f60fd2348a660e7100000000",
+      1
+     ],
+     [
+      null,
+      1
+     ]
+    ]
+   },
+   "computed": {
+    "a": 12
+   },
+   "finished": [],
+   "free_blocks": 75,
+   "num_running": 1,
+   "num_waiting": 0,
+   "placeholders": {
+    "a": 1
+   },
+   "processed": false,
+   "queue_len": 1,
+   "running": [
+    "a"
+   ],
+   "scheduled_batch": 0,
+   "step": 0
+  },
+  {
+   "blocks": {
+    "a": [
+     [
+      "94bec7194aabdd11e41cdcf072cd0d2bc786ee8dc5719fde58a276414b0ebcc600000000",
+      1
+     ],
+     [
+      "53f753e95545fac79bb32c8cf29ca454a3cdc89af1c70e27d3a87657489109eb00000000",
+      1
+     ],
+     [
+      "f085277cba6faf65eab82631bfa206048eea45877c1c7380f60fd2348a660e7100000000",
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ]
+    ],
+    "b": [
+     [
+      "679c0ef50b9bbf04e2e58f58d7241b6fa26aa4ac32199bfe0957a548931d44e100000000",
+      1
+     ],
+     [
+      "9b0bca2da82a469c36aba8b11623d2d0586588787a05663e464b5f2b65bc0cdc00000000",
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ]
+    ]
+   },
+   "computed": {
+    "a": 16,
+    "b": 9
+   },
+   "finished": [],
+   "free_blocks": 70,
+   "num_running": 2,
+   "num_waiting": 0,
+   "placeholders": {
+    "a": 4,
+    "b": 1
+   },
+   "processed": true,
+   "queue_len": 1,
+   "running": [
+    "a",
+    "b"
+   ],
+   "scheduled_batch": 1,
+   "step": 1
+  },
+  {
+   "blocks": {
+    "a": [
+     [
+      "94bec7194aabdd11e41cdcf072cd0d2bc786ee8dc5719fde58a276414b0ebcc600000000",
+      1
+     ],
+     [
+      "53f753e95545fac79bb32c8cf29ca454a3cdc89af1c70e27d3a87657489109eb00000000",
+      1
+     ],
+     [
+      "f085277cba6faf65eab82631bfa206048eea45877c1c7380f60fd2348a660e7100000000",
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ]
+    ],
+    "b": [
+     [
+      "679c0ef50b9bbf04e2e58f58d7241b6fa26aa4ac32199bfe0957a548931d44e100000000",
+      1
+     ],
+     [
+      "9b0bca2da82a469c36aba8b11623d2d0586588787a05663e464b5f2b65bc0cdc00000000",
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ]
+    ]
+   },
+   "computed": {
+    "a": 17,
+    "b": 13
+   },
+   "finished": [],
+   "free_blocks": 68,
+   "num_running": 2,
+   "num_waiting": 0,
+   "placeholders": {
+    "a": 4,
+    "b": 4
+   },
+   "processed": true,
+   "queue_len": 1,
+   "running": [
+    "a",
+    "b"
+   ],
+   "scheduled_batch": 2,
+   "step": 2
+  },
+  {
+   "blocks": {
+    "a": [
+     [
+      "94bec7194aabdd11e41cdcf072cd0d2bc786ee8dc5719fde58a276414b0ebcc600000000",
+      1
+     ],
+     [
+      "53f753e95545fac79bb32c8cf29ca454a3cdc89af1c70e27d3a87657489109eb00000000",
+      1
+     ],
+     [
+      "f085277cba6faf65eab82631bfa206048eea45877c1c7380f60fd2348a660e7100000000",
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ]
+    ],
+    "b": [
+     [
+      "679c0ef50b9bbf04e2e58f58d7241b6fa26aa4ac32199bfe0957a548931d44e100000000",
+      1
+     ],
+     [
+      "9b0bca2da82a469c36aba8b11623d2d0586588787a05663e464b5f2b65bc0cdc00000000",
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ]
+    ]
+   },
+   "computed": {
+    "a": 18,
+    "b": 15
+   },
+   "finished": [],
+   "free_blocks": 66,
+   "num_running": 2,
+   "num_waiting": 0,
+   "placeholders": {
+    "a": 4,
+    "b": 4
+   },
+   "processed": true,
+   "queue_len": 1,
+   "running": [
+    "a",
+    "b"
+   ],
+   "scheduled_batch": 3,
+   "step": 3
+  },
+  {
+   "blocks": {
+    "a": [
+     [
+      "94bec7194aabdd11e41cdcf072cd0d2bc786ee8dc5719fde58a276414b0ebcc600000000",
+      1
+     ],
+     [
+      "53f753e95545fac79bb32c8cf29ca454a3cdc89af1c70e27d3a87657489109eb00000000",
+      1
+     ],
+     [
+      "f085277cba6faf65eab82631bfa206048eea45877c1c7380f60fd2348a660e7100000000",
+      1
+     ],
+     [
+      "89cf153a2ab3c4cf130b903c85eb28cc0f50fed97bf69c93d4e476030d2d7d4a00000000",
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ]
+    ],
+    "b": [
+     [
+      "679c0ef50b9bbf04e2e58f58d7241b6fa26aa4ac32199bfe0957a548931d44e100000000",
+      1
+     ],
+     [
+      "9b0bca2da82a469c36aba8b11623d2d0586588787a05663e464b5f2b65bc0cdc00000000",
+      1
+     ],
+     [
+      "3d470a86830e2902aaf8c1d6c8c8da6e173662d4fdace9b165b1497d52e5f45100000000",
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ]
+    ]
+   },
+   "computed": {
+    "a": 21,
+    "b": 18
+   },
+   "finished": [],
+   "free_blocks": 66,
+   "num_running": 2,
+   "num_waiting": 0,
+   "placeholders": {
+    "a": 4,
+    "b": 4
+   },
+   "processed": true,
+   "queue_len": 1,
+   "running": [
+    "a",
+    "b"
+   ],
+   "scheduled_batch": 4,
+   "step": 4
+  },
+  {
+   "blocks": {
+    "a": [
+     [
+      "94bec7194aabdd11e41cdcf072cd0d2bc786ee8dc5719fde58a276414b0ebcc600000000",
+      1
+     ],
+     [
+      "53f753e95545fac79bb32c8cf29ca454a3cdc89af1c70e27d3a87657489109eb00000000",
+      1
+     ],
+     [
+      "f085277cba6faf65eab82631bfa206048eea45877c1c7380f60fd2348a660e7100000000",
+      1
+     ],
+     [
+      "89cf153a2ab3c4cf130b903c85eb28cc0f50fed97bf69c93d4e476030d2d7d4a00000000",
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ],
+     [
+      null,
+      1
+     ]
+    ]
+   },
+   "computed": {
+    "a": 23
+   },
+   "finished": [
+    "b"
+   ],
+   "free_blocks": 71,
+   "num_running": 1,
+   "num_waiting": 0,
+   "placeholders": {
+    "a": 4
+   },
+   "processed": true,
+   "queue_len": 1,
+   "running": [
+    "a"
+   ],
+   "scheduled_batch": 5,
+   "step": 5
+  },
+  {
+   "blocks": {},
+   "computed": {},
+   "finished": [
+    "a"
+   ],
+   "free_blocks": 79,
+   "num_running": 0,
+   "num_waiting": 0,
+   "placeholders": {},
+   "processed": true,
+   "queue_len": 1,
+   "running": [],
+   "scheduled_batch": 6,
+   "step": 6
+  },
+  {
+   "blocks": {},
+   "computed": {},
+   "finished": [],
+   "free_blocks": 79,
+   "num_running": 0,
+   "num_waiting": 0,
+   "placeholders": {},
+   "processed": true,
+   "queue_len": 1,
+   "running": [],
+   "scheduled_batch": 7,
+   "step": 7
+  },
+  {
+   "blocks": {},
+   "computed": {},
+   "finished": [],
+   "free_blocks": 79,
+   "num_running": 0,
+   "num_waiting": 0,
+   "placeholders": {},
+   "processed": true,
+   "queue_len": 0,
+   "running": [],
+   "scheduled_batch": null,
+   "step": 8
+  }
+ ]
+}

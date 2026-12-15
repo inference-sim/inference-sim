@@ -533,6 +533,9 @@ func construct(in Inputs) (*Kernel, error) {
 	}
 
 	k.asyncScheduling = k.low.InFlight > 1
+	if err := k.refuseAwaitedSamplingPipelined(); err != nil {
+		return nil, err
+	}
 	if err := k.lift(coeffs, in.Model, cacheBytes); err != nil {
 		return nil, err
 	}
@@ -1448,7 +1451,7 @@ func (k *Kernel) liftMemory(c *resolve.Coefficients, g *model.Graph) error {
 		return err
 	}
 	k.captureBytes = k.captureMemory(c, capture)
-	k.draftCaptureTokens = k.uniformCaptureTokens(k.numSpecTokens())
+	k.draftCaptureTokens = k.uniformCaptureTokens(k.blockQueries())
 
 	// The activation multiple is keyed by whether the model routes tokens to experts,
 	// which is the only family distinction the kernel can draw without a model name.
@@ -1585,7 +1588,7 @@ func (k *Kernel) uniformCaptureTokens(q int) int {
 func (k *Kernel) samplerPeakBytes(g *model.Graph) float64 {
 	reqs := min(k.batchedTokens, k.maxNumSeqs)
 	if d := k.plan.Draft; d != nil && k.speculating && d.Drafting == model.DraftingParallelBlock {
-		reqs = min(reqs, k.batchedTokens/max(k.numSpecTokens(), 1))
+		reqs = min(reqs, k.batchedTokens/max(k.blockQueries(), 1))
 	}
 	return float64(reqs) * float64(g.Global.VocabSize) * (k.logitsElementBytes() + 4)
 }

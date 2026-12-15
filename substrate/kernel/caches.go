@@ -593,3 +593,14 @@ func (k *Kernel) statedReadBytes(caches []price.PlannedCache, topk, window, ctx 
 func (k *Kernel) numSpecTokens() int {
 	return max(k.low.Drafts.Chain, 0)
 }
+
+// blockQueries is the query rows a parallel-block drafter's pass runs for each request, as the
+// engine states them (plan.DraftPolicy.BlockQueries), one a draft position where it states
+// none: an anchor-first block, whose every query samples a draft token, or a fill-in block,
+// whose bonus query ahead of the mask queries samples none and is one row more.
+func (k *Kernel) blockQueries() int {
+	if q := k.low.Drafts.BlockQueries; q > 0 {
+		return q
+	}
+	return k.numSpecTokens()
+}

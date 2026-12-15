@@ -50,6 +50,33 @@
   },
   {
    "head_size": 128,
+   "num_q_heads": 40,
+   "num_kv_heads": 8,
+   "has_sink": false,
+   "has_sliding_window": true,
+   "use_mla": false,
+   "use_non_causal": true,
+   "use_adaptive_verification": true
+  },
+  {
+   "head_size": 128,
+   "num_q_heads": 40,
+   "num_kv_heads": 8,
+   "has_sink": false,
+   "has_sliding_window": true,
+   "use_mla": false,
+   "use_non_causal": true
+  },
+  {
+   "head_size": 128,
+   "num_q_heads": 40,
+   "num_kv_heads": 8,
+   "has_sink": false,
+   "has_sliding_window": true,
+   "use_mla": false
+  },
+  {
+   "head_size": 128,
    "num_q_heads": 48,
    "num_kv_heads": 8,
    "has_sink": false,
@@ -119,6 +146,25 @@
    "has_sink": false,
    "has_sliding_window": false,
    "use_mla": false
+  },
+  {
+   "head_size": 128,
+   "num_q_heads": 64,
+   "num_kv_heads": 8,
+   "has_sink": false,
+   "has_sliding_window": true,
+   "use_mla": false,
+   "use_non_causal": true,
+   "use_adaptive_verification": true
+  },
+  {
+   "head_size": 128,
+   "num_q_heads": 64,
+   "num_kv_heads": 8,
+   "has_sink": false,
+   "has_sliding_window": true,
+   "use_mla": false,
+   "use_non_causal": true
   },
   {
    "head_size": 128,

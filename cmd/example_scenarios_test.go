@@ -180,6 +180,15 @@ func TestReadmeQuickstartCommandsRun(t *testing.T) {
 					}
 					args = append(args, shape...)
 				}
+				if slices.Contains(args, "--check") {
+					// blis run --check prints a check document, not a Result.
+					stdout, stderr, err := runKernelCLI(t, args...)
+					var doc checkDocument
+					if err != nil || strictCheckDocument([]byte(stdout), &doc) != nil || !doc.Valid {
+						t.Fatalf("blis %s: %v %q\n%s", strings.Join(args, " "), err, stdout, lastLines(stderr, 5))
+					}
+					return
+				}
 				capRun(t, args...)
 			})
 			ran++

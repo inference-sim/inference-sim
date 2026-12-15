@@ -546,19 +546,20 @@ def read_context(path):
 
 
 def evaluator_of(doc):
-    """The evaluator that made a simulated Result (design 15.5): "estimate" when it states the evaluator section of blis estimate, else "run"
-    (blis run and blis replay). A refusal document has none."""
+    """The evaluator that made a simulated Result (design 15.5): "run" (blis run and blis replay).
+    A refusal document has none. A Result with an evaluator section came from blis estimate, which is
+    removed, and is refused: a stage is fitted to blis run's values."""
     if doc.get("kind") == "Refusal":
         return None
-    return "estimate" if (doc.get("evaluator") or {}).get("command") == "estimate" else "run"
+    if "evaluator" in doc:
+        raise Refusal("--simulated holds a Result of blis estimate (it states an evaluator section); a stage is fitted to blis run's values (design 15.5)")
+    return "run"
 
 
 def simulated_evaluator(simulated):
-    """The one evaluator of a directory of simulated documents. A stage is fitted to the values of one evaluator (design 15.5), so documents of two are refused."""
-    found = sorted({e for e in map(evaluator_of, simulated.values()) if e})
-    if len(found) > 1:
-        raise Refusal("--simulated holds Results of more than one evaluator (" + ", ".join(found) + "); a stage is fitted to the values of one (design 15.5)")
-    return found[0] if found else "run"
+    """The one evaluator of a directory of simulated documents: blis run's (design 15.5)."""
+    found = {e for e in map(evaluator_of, simulated.values()) if e}
+    return found.pop() if found else "run"
 
 
 def read_operator(a):
@@ -1056,8 +1057,6 @@ def run(a):
     if not rows:
         raise Refusal("there is nothing to fit: give --measured, or --base alone to write the shipped stage")
     evaluator = (op_rec or {}).get("evaluator", "run")
-    if base_rec and evaluator != "run":
-        raise Refusal(f"--base holds the simulated values of blis run and --simulated those of blis {evaluator}; a stage is fitted to the values of one evaluator (design 15.5)")
     P = Points(rows)
     pairs = Pairs(P, eps)
     left_out = excluded_points(P)

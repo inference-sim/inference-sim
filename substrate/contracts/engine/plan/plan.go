@@ -553,6 +553,12 @@ type DraftPolicy struct {
 	// Adaptive is true when the verifier runs a draft budget chosen each step from the expected
 	// acceptance, rather than every drafted token.
 	Adaptive bool
+	// BlockQueries is the query rows a parallel-block drafter's pass runs for each request: its
+	// Chain draft positions, plus any query that predicts no draft token of its own, such as a
+	// bonus query ahead of the mask queries. The pass's head runs over the Chain rows that
+	// sample. 0 is Chain, one query a draft position; it is never below Chain, and is stated only
+	// with a Chain.
+	BlockQueries int
 	// RetainedTokens is the KV tokens a request keeps beyond its context for the drafter to read
 	// ahead; 0 is none.
 	RetainedTokens units.Tokens

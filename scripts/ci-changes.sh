@@ -1,12 +1,17 @@
 #!/usr/bin/env bash
 # ci-changes.sh — which ci.yml jobs a change needs.
 #
-# Usage: ci-changes.sh [--all] < changed-paths      (one repository-relative path per line)
+# Usage: ci-changes.sh [--all|--none] < changed-paths   (one repository-relative path per line)
 #
 # Prints one `name=true|false` line per job group, in a fixed order, ready for $GITHUB_OUTPUT.
-# --all (a push to main, a workflow_dispatch, a tag) turns every group on: the delivery loop
-# dispatches ci.yml and reads a green run as "the full suite passed" (.github/agent-prompts/
-# automated-delivery.md), so a dispatch never filters.
+# --all (a push to main the merge queue did not test, a workflow_dispatch, the nightly run) turns
+# every group on: the delivery loop dispatches ci.yml and reads a green run as "the full suite
+# passed" (.github/agent-prompts/automated-delivery.md), so a dispatch never filters.
+# --none turns every group OFF, so no group's steps run: a draft pull request defers the heavy
+# jobs (ci.yml marks the required check red until the PR is made ready), and a merge-queue run or
+# a push to main whose tree a passed run already tested runs nothing again (#3030). It reads no
+# stdin, and the empty-list fail-closed rule below does not apply to it (that rule is for
+# "nothing to diff").
 #
 # The rules are fail-closed. A path is matched against the classes below; a path that no class
 # names turns EVERYTHING on, so a new directory costs a full run until someone classifies it. A
@@ -29,7 +34,8 @@
 # classed by directory. Their non-test, non-testdata files are imported by the simulator, so a
 # change there runs the jobs that link them: substrate Go files run every group, substrate data
 # files run base+structure+substrate (tiered: nightly covers oracles), substrate/prereg, ledger
-# and tools mark only substrate; engines/vllm runs vllm plus base groups, engines/sglang runs
+# and tools mark only substrate, substrate/decision (sim/cmd only, not the engines) runs the base
+# groups and substrate without the oracles; engines/vllm runs vllm plus base groups, engines/sglang runs
 # sglang plus base groups. A test file, a testdata/ file or a Markdown file under an engine turns
 # on only its own group (plus lint and cmd for a Go file, which scan every Go source): no
 # Markdown there is embedded, and only the engine's own tests open one. engines/upgrade (the
@@ -46,12 +52,22 @@ base_groups="build lint core cluster kernel workload cmd root scripts llmd byteg
 groups="$base_groups structure substrate vllm sglang"
 
 all=0
-if [ "${1:-}" = "--all" ]; then all=1; shift; fi
-if [ "$#" -ne 0 ]; then echo "usage: ci-changes.sh [--all] < changed-paths" >&2; exit 2; fi
+none=0
+case "${1:-}" in
+  --all) all=1; shift ;;
+  --none) none=1; shift ;;
+esac
+if [ "$#" -ne 0 ]; then echo "usage: ci-changes.sh [--all|--none] < changed-paths" >&2; exit 2; fi
 
 on() { eval "f_$1=1"; }
 for g in $groups; do eval "f_$g=0"; done
 if [ "$all" -eq 1 ]; then for g in $groups; do on "$g"; done; fi
+
+# --none: every group off, no stdin read. Short-circuits before the fail-closed empty-list rule.
+if [ "$none" -eq 1 ]; then
+  for g in $groups; do echo "$g=false"; done
+  exit 0
+fi
 
 p=""
 # direct DIR: a file directly in DIR ("." is the repository root, where only .go files belong to
@@ -85,7 +101,7 @@ classify() {
   any_of own internal/bytegate              && mark bytegate
   any_of own internal/invariantscan internal/kernelfixtures internal/stack internal/stack/cmd/stackgen \
          internal/stack/cmd/versions-doc internal/substratedata internal/val8 internal/protocol internal/ratchetcheck internal/ratchetcheck/cmd/ratchetcheck sim/check sim/saturation \
-         sim/estimate sim/fpmath            && mark other
+         sim/fpmath                         && mark other
 
   # The stack job runs internal/stack's tests and its two generators.
   case "$p" in internal/stack/*) mark stack ;; esac
@@ -98,7 +114,6 @@ classify() {
   any_of dep sim/cluster                    && mark cmd root llmd other bytegate
   any_of dep sim/llmd                       && mark cmd root other bytegate
   any_of dep sim/saturation                 && mark cmd root other bytegate
-  any_of dep sim/estimate                   && mark cmd root other bytegate
   any_of dep sim/fpmath                     && mark cluster kernel workload cmd root llmd other bytegate
   any_of dep sim/internal/testutil          && mark core cluster llmd
   any_of dep internal/kernelfixtures        && mark cluster kernel
@@ -109,7 +124,7 @@ classify() {
   any_of dep . cmd/blismain                 && mark root bytegate cmd
   # The blis binary: the byte gate builds it, and selected-deps lists the engine and router
   # packages it links (an added import changes the list). tools/ and scripts/ are not linked.
-  any_of dep . cmd cmd/blismain internal/stack sim sim/check sim/cluster sim/estimate sim/fpmath sim/llmd sim/saturation sim/trace \
+  any_of dep . cmd cmd/blismain internal/stack sim sim/check sim/cluster sim/fpmath sim/llmd sim/saturation sim/trace \
          sim/workload                       && mark bytegate selected
   # main.go, defaults.yaml, and cmd/blismain/blismain.go with the copy of defaults.yaml it embeds
   # and installs, are the binary every blis-run job builds.
@@ -128,6 +143,17 @@ classify() {
     substrate/prereg/*|substrate/ledger/*|substrate/tools/*)
       mark substrate
       ;;
+    # substrate/decision is imported by sim and cmd but NOT the engines (go list -deps ./engines/...
+    # names no substrate/decision package), so a change there cannot shift an engine adapter: run the
+    # base Go/test/lint groups and substrate, but not the vllm/sglang oracles. Must precede
+    # substrate/* below. Tiered like a substrate data file: a push to main and the nightly cover the
+    # oracles if that ever changes.
+    substrate/decision/*)
+      mark substrate
+      case "$p" in
+        *_test.go|*/testdata/*) ;;
+        *) for g in $base_groups structure substrate; do mark "$g"; done ;;
+      esac ;;
     substrate/*)
       mark substrate
       case "$p" in
@@ -178,9 +204,21 @@ classify() {
     AGENTS.md)                            mark core cluster cmd scripts stack workload other ;;
     CLAUDE.md)                            mark core cluster cmd scripts stack workload other claudemd ;;
     examples/*|examplescenarios/*)        mark workload cmd ;;
-    # The filter and the shard tools decide what runs and whether it all ran: a change to one is
-    # a change to every job.
-    scripts/ci-*.sh|.github/workflows/ci.yml) for g in $groups; do mark "$g"; done ;;
+    # The filter and the shard tools are bash with their own unit tests in the scripts package
+    # (ci_changes/ci_shard/ci_parallel/ci_runners/ci_edit), so a change there runs `scripts` (those
+    # tests) and `actionlint`, plus `structure` (added for every path below). No Go matrix: the
+    # scripts tests exercise them directly.
+    scripts/ci-*.sh)
+      mark scripts actionlint ;;
+    # ci.yml DEFINES the jobs' step commands (shard timeouts, `go test` flags, a matrix entry's
+    # packages). actionlint only checks YAML syntax and the scripts tests only check matrix names and
+    # routing — nothing runs those commands — so a wrong step edit would be skipped here, go green,
+    # and break only on the push to main. So ci.yml runs the base Go/test/lint groups (like the
+    # composite actions below, which merely feed those jobs), exercising the commands it edits. It
+    # still skips the engine oracles and substrate (a YAML edit can't change engine/substrate
+    # behaviour, and those are heavy); the push to main and the nightly run everything.
+    .github/workflows/ci.yml)
+      for g in $base_groups structure; do mark "$g"; done ;;
     scripts/test-selected-deps.sh)        mark selected scripts ;;
     scripts/claude-md-size.sh)            mark claudemd scripts ;;
     scripts/*)                            mark scripts ;;
@@ -198,9 +236,16 @@ classify() {
     .github/workflows/oracle-sglang.yml|.github/workflows/mutation-sglang.yml|\
     .github/actions/oracle-env-sglang/*)
                                           mark sglang scripts actionlint ;;
+    # A composite action that is not an oracle's (go-toolchain, etc.) sets up the Go build for every
+    # job, so a change here can alter compilation: it runs the base Go/test/lint groups (unlike
+    # ci.yml above, which is pure YAML). It still skips the engine oracles and the substrate checks,
+    # tiered to the push to main and the nightly. The oracle-env actions matched their engine's
+    # class above, so they are not reached here.
+    .github/actions/*)
+      for g in $base_groups structure; do mark "$g"; done ;;
     .github/workflows/*|.github/actionlint.yaml) mark scripts actionlint ;;
-    # Read by the scripts package's tests (archon_workflow, dockerfile_go_version, pr_review).
-    Dockerfile|k8s/*|.github/archon-trigger-anchor.patch|.archon-version)
+    # Read by the scripts package's tests (dockerfile_go_version, pr_review).
+    Dockerfile|k8s/*)
                                           mark scripts ;;
     .claude/*)                            mark scripts cmd ;;
     # The invariant registry is read by the core and cluster tests, not only by the scripts

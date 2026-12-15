@@ -9,7 +9,7 @@
 // it, and computes the client's own metrics from it:
 //
 //	workload     the 10*CONC target input/output lengths numpy drew at seed 0, in request
-//	             order (workload.go; testdata/inferencex-workloads/seed0.json)
+//	             order (workload.go; testdata/inferencex-workloads/seed0.json.gz)
 //	gating       a semaphore of CONC at --request-rate inf: the first CONC start at once,
 //	             each later one when a slot frees, in order (blis replay pool mode)
 //	output       --ignore-eos: exactly the target output length

@@ -1,0 +1,70 @@
+# Speculative acceptance of Beam 1.0 NVFP4 with its DFlash2 drafter under vLLM, from a published source.
+#
+# Transcribed by hand from two public sources, retrieved 2026-12-11:
+# the vLLM blog post "Reflection Beam" at vllm-project/vllm-project.github.io@4f0cd18743cd57c1c1b915487252d5db6119492f
+# and the DFlash2 model card at reflection/Beam-1.0-501B-A23B-DFlash2@163b276be744c8ce2b8385ea85de54edb3088211.
+# No script generates this file. Each value is quoted from its source; a value or setting that
+# is not quoted is marked inferred in the caveats.
+kind: AcceptanceProfileSet
+name: reflection-beam-dflash2
+caveats:
+- 'One profile, for beam-1.0-501b-a23b-nvfp4 with the beam-1.0-501b-a23b-dflash2 drafter, method
+  dflash, K 7, thinking on, category coding, measured under vLLM. The sources state a block size
+  of 8, which is 7 drafted tokens per verification step.'
+- 'The first profile is the vLLM blog''s AgentX run: "average AL 3.6 across measured points",
+  on 4x GB300 at TP4, temperature 1.0, maximum reasoning effort. AgentX replays multi-turn coding
+  conversations, so it takes category coding, as the catalog''s AgentX workloads do. Thinking
+  on is read from "maximum reasoning effort".'
+- 'The blog states "probabilistic sampling" for the AgentX run; the profile reads it as the draft
+  sampler, probabilistic (inferred). The blog states no rejection_sample_method, and its launch
+  commands set none, so the verifier is the engine''s default (inferred).'
+- 'The blog does not state whether the AgentX run used adaptive verification. Its recommended
+  command leaves it off, and adaptive verification lowers the acceptance length: on SPEED-Bench
+  it gave 3.23 to 3.61 against 3.67 to 3.71 for fixed drafting.'
+- 'The model card''s DeepSWE replay (4.82 over all prompt lengths, 446 recorded Beam turns at
+  temperature 0.7 and top-p 0.99, on B300 at TP4) is not carried as a profile. The card names no
+  engine, and its "serving block size 8" is the term of SGLang''s --speculative-dflash-block-size
+  (the Hugging Face launch blog''s SGLang command), so it is not known to be a vLLM measurement.
+  Carried, it was the closest match for the FP8 and BF16 checkpoints (fewer stated settings to
+  differ), so they took 4.82 while NVFP4 took 3.6, and DFlash2 TPOT was not comparable across them.'
+- 'Not carried, because the registry has one profile per key and its only category is coding:
+  the card''s per-benchmark values (sampled / greedy: GSM8K 5.60 / 5.88, MATH-500 5.05 / 5.39,
+  HumanEval 4.58 / 4.68, MBPP 4.19 / 4.32, MT-Bench 3.93 / 4.11), its greedy values, its DeepSWE
+  values by prompt length (5.72 at 0 to 2k down to 4.23 at 64k to 128k), and the blog''s SPEED-Bench
+  low-entropy values at TP8 with greedy decoding (fixed 3.71, 3.67, 3.68, 3.68 and adaptive
+  3.61, 3.57, 3.29, 3.23 at concurrency 1, 8, 32, 128), which state no K.'
+- Neither source states per-position rates. A consumer takes them from the registry's schedule
+  for a natural value with no rates.
+- The FP8 and BF16 checkpoints borrow this profile across the model (same drafter and method),
+  and the Result names the borrowing.
+profiles:
+- model: beam-1.0-501b-a23b-nvfp4
+  drafter: beam-1.0-501b-a23b-dflash2
+  draft_sampler: probabilistic
+  verifier: default
+  engine: vllm
+  architecture: BeamForCausalLM
+  speculative_method: dflash
+  num_spec_tokens: 7
+  thinking: 'on'
+  category: coding
+  acceptance_length: 3.6
+  method: measured
+  provenance:
+    source: https://github.com/vllm-project/vllm-project.github.io/blob/4f0cd18743cd57c1c1b915487252d5db6119492f/_posts/2026-10-16-reflection-beam.md
+    sha256: 0cd1280575c7a3077814dc78bd28953946b26eb1673de4d1c3ed7dfcdbf620e6
+    benchmark: AgentX
+    hardware: gb300
+    date: '2026-10-16'
+    engine_image: 'vLLM source commit 8e0922, as the post states; its launch commands use vllm/vllm-openai:reflection-beam'
+    tp: 4
+    settings:
+      engine: vllm
+      draft_model: reflection/Beam-1.0-501B-A23B-DFlash2
+      block_size: '8'
+      draft_sample_method: probabilistic
+      kv_cache_dtype: fp8
+      draft_kv_cache_dtype: fp8
+      reasoning_effort: maximum
+    sampling:
+      temperature: 1.0
