@@ -96,7 +96,8 @@ func TestCIChangesMergeGroupDiffsTheWholeQueueBranch(t *testing.T) {
 // unset). The run lookup (api .../workflows/ci.yml/runs)
 // keeps the runs in STUB_RUNS whose head_sha, event and status (a run's conclusion, success when
 // absent) match the -f filters it is given, as GitHub does, and
-// applies the step's --jq (STUB_LIST_FAIL fails it, with an error on stderr). `run download <id>` copies STUB_RECORD_<id>
+// applies the step's --jq (STUB_LIST_FAIL fails it, and STUB_ALL_RUNS_FAIL fails only the listing
+// with no event filter, each with an error on stderr). `run download <id>` copies STUB_RECORD_<id>
 // into the -D directory and fails when there is none.
 func reuseStub(t *testing.T) string {
 	t.Helper()
@@ -119,6 +120,7 @@ case "$1" in
       */commits/*) [ -n "${STUB_PR_TREE:-}" ] || exit 1; jq -n --arg t "$STUB_PR_TREE" '{commit: {tree: {sha: $t}}}' | jq -r "$jqexpr" ;;
       */workflows/ci.yml/runs*)
         [ -z "${STUB_LIST_FAIL:-}" ] || { echo "HTTP 502: run list unavailable" >&2; exit 1; }
+        [ -n "$event" ] || [ -z "${STUB_ALL_RUNS_FAIL:-}" ] || { echo "HTTP 502: all runs unavailable" >&2; exit 1; }
         jq --arg s "$sha" --arg e "$event" --arg c "$status" '{workflow_runs: [.workflow_runs[] | select(.head_sha == $s and ($e == "" or .event == $e) and ($c == "" or (.conclusion // "success") == $c))]}' "$STUB_RUNS" | jq -r "$jqexpr" ;;
       *) echo "unexpected gh $*" >&2; exit 1 ;;
     esac ;;
@@ -238,8 +240,11 @@ func TestCIChangesMergeGroupReusesAGreenPullRequestRunOnTheSameTree(t *testing.T
 	// and a warning points to the lookup errors exactly when there are some.
 	also := map[string][]string{
 		"the record names another tree": {"recorded that tree\n"},
+		"only the every-run listing fails": {"conclusion):\n  unknown (lookup failed)\n",
+			"recorded that tree (lookup errors below)\n", "the lookups reported: HTTP 502: all runs unavailable"},
 		"no green run of this head":     {"green pull_request runs of " + head + ": none\n", "conclusion):\n  none\n"},
 		"the pull request lookup fails": {"pull request #7: head unknown (lookup failed)"},
+		"the commit lookup fails":       {"tree of " + head + ": unknown (lookup failed)"},
 		"the run lookup fails": {"green pull_request runs of " + head + ": unknown (lookup failed)",
 			"conclusion):\n  unknown (lookup failed)\n", "lookup failed (lookup errors below)\n",
 			"the lookups reported: HTTP 502: run list unavailable"},
@@ -276,6 +281,8 @@ func TestCIChangesMergeGroupReusesAGreenPullRequestRunOnTheSameTree(t *testing.T
 			[]string{green, "STUB_RECORD_42=" + tested, "STUB_PR_FAIL=1"}, false, "ours.go", false, "\n::warning::merge-queue reuse not checked for #7: the pull request lookup failed\n"},
 		{"the run lookup fails", base, base,
 			[]string{green, "STUB_RECORD_42=" + tested, "STUB_LIST_FAIL=1"}, false, "ours.go", true, "but the green-run lookup failed"},
+		{"only the every-run listing fails", base, base,
+			[]string{green, "STUB_RECORD_42=" + other, "STUB_ALL_RUNS_FAIL=1"}, false, "ours.go", true, "run 42: recorded tree 0000000000000000000000000000000000000000"},
 		{"the commit lookup fails", base, base,
 			[]string{green, "STUB_RECORD_42=" + other, "STUB_PR_TREE="}, false, "ours.go", false, "\n::warning::merge-queue reuse not checked for #7: the commit lookup of " + head + " failed\n"},
 		{"a branch that is not a queue branch", base, base,

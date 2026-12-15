@@ -316,6 +316,9 @@ jobs:
                   else
                     why="the lookup returned no green pull_request run of it"
                   fi
+                  if [ -s "$lookup_err" ]; then
+                    note=" (lookup errors below)"
+                  fi
                   echo "::warning::merge-queue reuse missed for #$pr: tree $tree is the head's ($pr_head), but $why$note"
                 fi
                 if [ -s "$lookup_err" ]; then
