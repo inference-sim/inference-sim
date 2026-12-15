@@ -42,7 +42,8 @@ manifest-yaml	gateway: manifest document 0: error converting YAML to JSON: yaml:
 metrics-path	gateway: the router configuration cannot be simulated faithfully: plugin "metrics-data-source" scrapes "/stats"; the simulated vLLM servers serve their metrics at /metrics
 objective-with-selector	gateway: InferenceObjective and InferenceModelRewrite manifests have no effect with --endpoint-selector: the router runs their reconcilers only for an InferencePool (--pool-name)
 pd-flat	gateway: the deployment has prefill and decode pools, but the router configuration has no disagg-profile-handler, so the router would serve every request from one flat pool; state a disaggregating configuration in the scenario's router block (endpoint_picker_config; for example examples/llm-d/pd.yaml)
-placed-stamp-header	gateway: the router configuration cannot be simulated faithfully: topology-stamp-handler headerName "x-other" is not supported; use "x-peer-topology"
+# changed: placed-stamp-header	was: gateway: the router configuration cannot be simulated faithfully: topology-stamp-handler headerName "x-other" is not supported; use "x-peer-topology"; now llm-d v1.1.0 names the header x-llm-d-peer-topology (#2365)
+placed-stamp-header	gateway: the router configuration cannot be simulated faithfully: topology-stamp-handler headerName "x-other" is not supported; use "x-llm-d-peer-topology"
 placed-stamp-noextractor	gateway: the router configuration cannot be simulated faithfully: topology-stamp-handler needs topology-extractor "topology-extractor"; without it the plugin has no topology to use
 placed-stamp-profile	gateway: the router configuration cannot be simulated faithfully: topology-stamp-handler profileName "nope" has no scheduling profile
 placed-topology-hostname	gateway: the router configuration cannot be simulated faithfully: topology-extractor hostname label "example.com/node" is not supported; synthetic Pods use "kubernetes.io/hostname"
