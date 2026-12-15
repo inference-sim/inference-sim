@@ -1683,6 +1683,12 @@ def test_expert_shape_matches_config(d: Path):
 # everything would pass every per-model check above.
 EXPECTED_IDENTICAL = {
 
+    frozenset({"deepseek-v4.1-flash", "deepseek-v4.1-flash-1017"}):
+        "one checkpoint format under two weight releases. deepseek-ai/DeepSeek-V4.1-Flash-1017 at "
+        "08c8657f is a weight refresh of deepseek-ai/DeepSeek-V4.1-Flash at 52544481: config.json, "
+        "tokenizer.json, tokenizer_config.json and model.safetensors.index.json are byte-identical "
+        "(the index names the same tensors at the same sizes), so the two graphs differ only in name",
+
     frozenset({"deepseek-r1-0528-fp4-v2", "deepseek-r1-0528-nvfp4-v2"}):
         "one set of files under two repository names. nvidia/DeepSeek-R1-0528-FP4-V2 and "
         "nvidia/DeepSeek-R1-0528-NVFP4-v2 both resolve to revision 25a138f2, with the same "
@@ -5951,6 +5957,7 @@ BOUNDARY_BYTES = {
     # That bundle plus the (hc_mult,) fp32 pre-mix (deepseek_v41/nvidia/
     # model.py:885-910@v0.32.0).
     "deepseek-v4.1-flash": 4 * 5120 * 2 + 4 * 4,
+    "deepseek-v4.1-flash-1017": 4 * 5120 * 2 + 4 * 4,
     # hidden_states alone (inkling/nvidia/model.py:294-296, 354-359@v0.32.0).
     "inkling": 6144 * 2,
     "inkling-nvfp4": 6144 * 2,
@@ -7041,7 +7048,7 @@ def test_the_graphs_that_state_a_scale_are_the_block_scaled_ones():
         "mistral-large-3-675b-instruct-2512", "mistral-large-4-1t-a52b", "qwen3.5-397b-a17b-fp8", "qwen3.8-flash-next-fp8"}
     assert {n for n, sc in scaled.items() if sc != block} == {
         "minimax-m3-mxfp8", "minimax-m3-nvfp4", "minimax-m3.1-flash", "minimax-m3.1-flash-dspark",
-        "deepseek-v4.1-flash"}
+        "deepseek-v4.1-flash", "deepseek-v4.1-flash-1017"}
 
 
 # --- DSpark stages in a DeepSeek-V4 checkpoint (deepseek-ai/DeepSeek-V4-Pro-0813) ---------
