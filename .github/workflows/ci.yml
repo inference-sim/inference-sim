@@ -1546,10 +1546,16 @@ jobs:
     runs-on: ${{ needs.changes.outputs.runner-small || 'ubuntu-latest' }}
     timeout-minutes: 10
     steps:
+      # This job reads only CLAUDE.md and the guard script, so it skips the large binary testdata the
+      # full tree carries (fetch-depth 1 already skips history). A sparse, blob-filtered checkout
+      # (cone mode includes the repository-root files, so CLAUDE.md, plus the scripts/ tree that holds
+      # claude-md-size.sh) kept its git fetch from stalling past the job's cap on a busy self-hosted
+      # pod, which failed the gate and dropped queue entries (#3054).
       - name: Checkout code
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
+          sparse-checkout: scripts
 
       - name: Enforce the CLAUDE.md size ceiling
         run: scripts/claude-md-size.sh CLAUDE.md 40000
