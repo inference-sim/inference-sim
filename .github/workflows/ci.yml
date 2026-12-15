@@ -247,10 +247,16 @@ jobs:
               pr_head=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$pr" --jq '.head.sha' 2>>"$lookup_err") || pr_head=""
               echo "pull request #$pr: head ${pr_head:-unknown (lookup failed)}" >&2
               runs=""
+              runs_failed=""
+              run_list=""
               if [ -n "$pr_head" ]; then
-                runs=$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs" -f head_sha="$pr_head" -f event=pull_request -f status=success -f per_page=10 --jq '.workflow_runs[].id' 2>>"$lookup_err") || runs=""
+                runs=$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs" -f head_sha="$pr_head" -f event=pull_request -f status=success -f per_page=10 --jq '.workflow_runs[].id' 2>>"$lookup_err") || { runs=""; runs_failed=1; }
                 run_list=$(printf '%s\n' "$runs" | tr '\n' ' ' | sed 's/ *$//')
-                echo "pull request #$pr: green pull_request runs of $pr_head: ${run_list:-none}" >&2
+                if [ -n "$runs_failed" ]; then
+                  echo "pull request #$pr: green pull_request runs of $pr_head: unknown (lookup failed)" >&2
+                else
+                  echo "pull request #$pr: green pull_request runs of $pr_head: ${run_list:-none}" >&2
+                fi
               fi
               # Each run's record is logged, so a miss names the step that found nothing (#3056).
               for id in $runs; do
@@ -260,7 +266,7 @@ jobs:
                 elif [ ! -f "$record_dir/ci-base.txt" ]; then
                   echo "run $id: its ci-base record has no ci-base.txt" >&2
                 else
-                  recorded=$(sed -n 's/^tree=//p' "$record_dir/ci-base.txt")
+                  recorded=$(sed -n 's/^tree=//p' "$record_dir/ci-base.txt") || recorded=""
                   echo "run $id: recorded tree ${recorded:-none}" >&2
                   if [ "$recorded" = "$tree" ]; then
                     reused=$id
@@ -274,20 +280,34 @@ jobs:
                 # ahead and main has not moved since the head was pushed: then a green run of the
                 # head should have been reused. Say so on the run's summary, with every ci.yml run
                 # of the head, without failing the job (#3056).
+                # A failed pull request lookup alone stops the reuse, so it warns too.
                 pr_tree=""
-                if [ -n "$pr_head" ]; then
+                if [ -z "$pr_head" ]; then
+                  echo "::warning::merge-queue reuse not checked for #$pr: the pull request lookup failed (errors below)"
+                else
                   pr_tree=$(gh api "repos/$GITHUB_REPOSITORY/commits/$pr_head" --jq '.commit.tree.sha' 2>>"$lookup_err") || pr_tree=""
+                  echo "pull request #$pr: tree of $pr_head: ${pr_tree:-unknown (lookup failed)}" >&2
                 fi
                 if [ -n "$pr_tree" ] && [ "$pr_tree" = "$tree" ]; then
-                  all_runs=$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs" -f head_sha="$pr_head" -f per_page=20 --jq '.workflow_runs[] | "\(.id) \(.event) \(.status) \(.conclusion)"' 2>>"$lookup_err") || all_runs=""
+                  if all_runs=$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs" -f head_sha="$pr_head" -f per_page=20 --jq '.workflow_runs[] | "\(.id) \(.event) \(.status) \(.conclusion)"' 2>>"$lookup_err"); then
+                    all_runs=${all_runs:-none}
+                  else
+                    all_runs="unknown (lookup failed)"
+                  fi
                   echo "pull request #$pr: every ci.yml run of $pr_head (id event status conclusion):" >&2
-                  printf '%s\n' "${all_runs:-none}" | sed 's/^/  /' >&2
-                  if [ -n "$runs" ]; then
+                  printf '%s\n' "$all_runs" | sed 's/^/  /' >&2
+                  if [ -n "$runs_failed" ]; then
+                    why="the green-run lookup failed"
+                  elif [ -n "$runs" ]; then
                     why="none of its green runs ($run_list) recorded that tree"
                   else
                     why="the lookup returned no green pull_request run of it"
                   fi
-                  echo "::warning::merge-queue reuse missed for #$pr: tree $tree is the head's ($pr_head), but $why"
+                  note=""
+                  if [ -s "$lookup_err" ]; then
+                    note=" (lookup errors below)"
+                  fi
+                  echo "::warning::merge-queue reuse missed for #$pr: tree $tree is the head's ($pr_head), but $why$note"
                 fi
                 if [ -s "$lookup_err" ]; then
                   echo "the lookups reported: $(tr '\n' ' ' < "$lookup_err")" >&2
