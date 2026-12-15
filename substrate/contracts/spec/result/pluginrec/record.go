@@ -124,6 +124,58 @@ type Instance struct {
 	// Acted is true when the instance returned an action or priced a value during the run, so
 	// that every simulated section depends on it (Record.Sections).
 	Acted bool `yaml:"acted"`
+	// ControlLoop is what a control loop adds to its instance's record (inference-sim#2826 H4,
+	// SIM-14): the upstream controller it models and its validation status. Where its evidence
+	// is, and its kind and strength, are Evidence, which a control loop states. Required on an
+	// instance of the seam control_loops, and absent for an instance of any other seam.
+	ControlLoop *ControlLoop `yaml:"control_loop,omitempty"`
+}
+
+// ControlLoopSeam is the control-loop seam's name (contracts/controlloop.SeamName): only its
+// instances are control loops.
+const ControlLoopSeam = "control_loops"
+
+// ControlLoop is a control loop's own part of its record: what the list of control loops
+// (sim/cluster ControlLoops) states for a built-in loop.
+type ControlLoop struct {
+	// Upstream is the controller the loop models, as the loop registered it.
+	Upstream Upstream `yaml:"upstream"`
+	// Status is the loop's validation status in the list of control loops' terms. It is never
+	// stated apart from the loop's evidence: it is ControlLoopStatusOf the evidence's kind.
+	Status ControlLoopStatus `yaml:"status"`
+}
+
+// Upstream is the controller a control loop models and the version of it the loop follows, such
+// as a release tag or a commit.
+type Upstream struct {
+	Controller string `yaml:"controller"`
+	Version    string `yaml:"version"`
+}
+
+// ControlLoopStatus is a control loop's validation status (design section 8.9), the list of
+// control loops' vocabulary.
+type ControlLoopStatus string
+
+const (
+	// ControlLoopVerified: checked against the upstream's code or a written rule, and no measured
+	// cluster run was compared with it.
+	ControlLoopVerified ControlLoopStatus = "verified, not validated"
+	// ControlLoopValidated: held-out measured runs agree with it within a stated bound.
+	ControlLoopValidated ControlLoopStatus = "validated"
+)
+
+// ControlLoopStatusOf is the status a control loop's evidence of kind s gives it: validated
+// evidence gives validated, verified evidence gives verified, not validated. Conformant
+// evidence gives none: passing the seam's suite checks a loop against the contract, not
+// against the controller it models.
+func ControlLoopStatusOf(s EvidenceStatus) (ControlLoopStatus, bool) {
+	switch s {
+	case EvidenceValidated:
+		return ControlLoopValidated, true
+	case EvidenceVerified:
+		return ControlLoopVerified, true
+	}
+	return "", false
 }
 
 // Settings are a plugin instance's settings as it resolved them (#2888 H7).

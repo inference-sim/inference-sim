@@ -737,8 +737,14 @@ func (pm *PlacementManager) addPendingPD(name InstanceID, role PoolRole, model, 
 // cancelNewestPendingPD removes the newest Pending pod of model's role pool, reporting whether
 // there was one.
 func (pm *PlacementManager) cancelNewestPendingPD(model string, role PoolRole) bool {
+	return pm.cancelNewestPending(func(p pendingInstance) bool { return p.role == role && p.model == model })
+}
+
+// cancelNewestPending removes the newest Pending pod that match accepts, reporting whether there
+// was one.
+func (pm *PlacementManager) cancelNewestPending(match func(pendingInstance) bool) bool {
 	for i := len(pm.pendingInsts) - 1; i >= 0; i-- {
-		if p := pm.pendingInsts[i]; p.role == role && p.model == model {
+		if match(pm.pendingInsts[i]) {
 			pm.pendingInsts = slices.Delete(pm.pendingInsts, i, i+1)
 			return true
 		}

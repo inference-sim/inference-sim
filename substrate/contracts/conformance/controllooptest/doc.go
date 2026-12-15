@@ -27,6 +27,10 @@
 //   - LawInput: input lists keep their order. The loop leaves every view it is handed as it was
 //     handed, at that wake and later (a loop may keep a view), so every loop woken at an instant
 //     sees the same lists in the same order.
+//   - LawRecord: the loop states verified or validated evidence with a source
+//     (pluginrecord.Evidenced), which a Result of a run with it records beside the upstream
+//     controller its registration names (#2826 H4); a run of a loop that breaks it is refused at
+//     its start. A registration with no upstream never gets this far: Register refuses it.
 //
 // Check and TestLaws check every law on a case. Suite is what `blis plugins check` runs: the
 // standard cases (Standard) for each carried loop, with no settings, through the base laws. A
@@ -38,5 +42,5 @@
 // imports neither. A loop's binary blank-imports this package beside its loop
 // (import _ "github.com/inference-sim/inference-sim/substrate/contracts/conformance/controllooptest");
 // without it, `blis plugins check` reports that seam control_loops ships no suite and checks
-// none of its loops. The out-of-tree build (#2826 H6) wires that import.
+// none of its loops. The controlloop package doc shows a loop's main (#2826 H6).
 package controllooptest

@@ -15,10 +15,13 @@
 // # A loop
 //
 // A loop has a name, the one it registers under; its version comes from the binary's build
-// information (#2888 H2), never from the loop. It implements Loop. The simulator wakes it at the
-// instants it asks for; at each wake it receives the current time and a View and returns a
-// Decision: its actions and the time it next wants to wake, or none. Times are simulated
-// microseconds from the start of the run.
+// information (#2888 H2), never from the loop. It registers the upstream controller it models
+// and the version of that controller (Registration), and states its evidence, verified or
+// validated, through pluginrecord.Evidenced; a Result of a run with the loop records both, with
+// the loop's validation status in the list of control loops' terms (#2826 H4). It implements
+// Loop. The simulator wakes it at the instants it asks for; at each wake it receives the current
+// time and a View and returns a Decision: its actions and the time it next wants to wake, or
+// none. Times are simulated microseconds from the start of the run.
 //
 // # The view
 //
@@ -73,5 +76,27 @@
 // The suite is substrate/contracts/conformance/controllooptest. It registers itself for the seam
 // from its own initializer, and this package does not import it, so `blis plugins check` runs it
 // only in a binary that links it: a loop's binary blank-imports controllooptest beside its loop.
-// The out-of-tree build (#2826 H6) wires that import.
+//
+// # A loop's binary
+//
+// A loop in another repository is built into a blis binary of its own (#2826 H6). Its main
+// blank-imports the loop's package, the seam's host and the seam's suite, and calls
+// blismain.Main, built as cmd/blismain says (#2888 H3):
+//
+//	import (
+//		_ "example.com/yourloop"
+//		_ "github.com/inference-sim/inference-sim/sim/cluster/controlloophost"
+//		_ "github.com/inference-sim/inference-sim/substrate/contracts/conformance/controllooptest"
+//
+//		"github.com/inference-sim/inference-sim/cmd/blismain"
+//	)
+//
+//	func main() { blismain.Main() }
+//
+// Without the host the binary refuses a deployment that names the loop; without the suite
+// `blis plugins check` checks none of its loops. The blis built from this repository registers
+// no loop under this seam (its built-in cluster-autoscaler and model-autoscaler are configured
+// by the policy bundle, not through this seam) and refuses a deployment that names one.
+// internal/bytegate/stubplugin_test.go builds such a binary from a module outside this
+// repository and runs a scenario through its loop.
 package controlloop

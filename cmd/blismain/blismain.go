@@ -1,9 +1,9 @@
 // Package blismain is the blis command's entry point, importable so that a binary built in
 // another module runs with exactly what stock blis compiles in (#2888, H3). The blis built from
-// this repository calls Main, and a binary that adds a plugin is meant to be built from its own
-// main that calls Main too (with a blank import of its plugin, once the plugin registration of
-// #2888 H1 exists), so it carries the same shipped defaults.yaml and stack record (stack.json,
-// LIF-6).
+// this repository calls Main, and a binary that adds a plugin is built from its own main that
+// calls Main too, with a blank import of each plugin's package, so it carries the same shipped
+// defaults.yaml and stack record (stack.json, LIF-6). A control loop's main also blank-imports
+// the seam's host and suite, as substrate/contracts/controlloop's package doc shows (#2826 H6).
 //
 // Such a main must call Main, not cmd.Execute: cmd.Execute alone runs without a stack record
 // (`blis version` and every Result name no llm-d commit) and, outside a checkout, without the

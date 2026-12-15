@@ -153,6 +153,7 @@ func emitRunResult(p postRun) {
 			Source: "the workload generator's cap; closed-loop follow-up rounds are generated beyond it"})
 	}
 	r := buildResult(in, out)
+	runPlugins.attach(r) // the plugins the run hosted (#2888 H2); none in a replay
 	if len(r.Metrics) == 0 {
 		// Nothing arrived and simulated time never advanced (no horizon bounded it): there is no
 		// span to state any rate over, so the run measured nothing a Result can report.
