@@ -238,6 +238,12 @@ func TestCheckEngineSignals(t *testing.T) {
 			Custom: []embed.CustomMetric{{Series: "vllm:not_published", Optional: true}}}}}}}, nil, ""},
 		{"required custom series", embed.Requirements{Extractors: []embed.MetricsExtractor{{Name: "x", Engines: []embed.EngineMapping{{Name: "vllm",
 			Series: map[string]string{"kvUsageSpec": "vllm:kv_cache_usage_perc{a=\"b\"}"}, Custom: []embed.CustomMetric{{Series: "vllm:not_published"}}}}}}}, nil, `custom metric "vllm:not_published"`},
+		{"v1.1.0 series keys", embed.Requirements{Extractors: []embed.MetricsExtractor{{Name: "x", Engines: []embed.EngineMapping{{Name: "vllm",
+			Series: map[string]string{
+				"deferredRequestsSpec":      `vllm:num_requests_kv_fetch_by_stage{stage="in_progress"}`,
+				"cacheTotalTokensSpec":      "vllm:kv_offload_config_info",
+				"cacheOffloadDetectionSpec": "vllm:kv_offload_total_bytes_total",
+			}}}}}}, nil, `deferredRequestsSpec "vllm:num_requests_kv_fetch_by_stage{stage=\"in_progress\"}", cacheTotalTokensSpec "vllm:kv_offload_config_info", cacheOffloadDetectionSpec "vllm:kv_offload_total_bytes_total"`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			err := checkEngineSignals(tc.req, tc.pods, 16)

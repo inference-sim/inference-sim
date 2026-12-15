@@ -280,8 +280,13 @@ func checkEngineSignals(req embed.Requirements, podLabels []map[string]string, e
 	return nil
 }
 
-// specKeys are an engine mapping's series keys, in the order they are reported.
-var specKeys = []string{"queuedRequestsSpec", "runningRequestsSpec", "kvUsageSpec", "loraSpec", "cacheInfoSpec", "cacheBlockSizeSpec", "cacheNumBlocksSpec"}
+// specKeys are an engine mapping's series keys, in the order they are reported. llm-d v1.1.0 adds
+// deferredRequestsSpec, cacheTotalTokensSpec and cacheOffloadDetectionSpec
+// (extractor/metrics/factories.go:44-78 at the fork pin). The router reads each as optional, so a
+// mapping that names a series the simulated engines do not publish would run with the attribute
+// silently missing; it is refused like the other keys.
+var specKeys = []string{"queuedRequestsSpec", "deferredRequestsSpec", "runningRequestsSpec", "kvUsageSpec", "loraSpec",
+	"cacheInfoSpec", "cacheBlockSizeSpec", "cacheNumBlocksSpec", "cacheTotalTokensSpec", "cacheOffloadDetectionSpec"}
 
 func checkExtractor(x embed.MetricsExtractor, podLabels []map[string]string) error {
 	labelKey := cmp.Or(x.EngineLabelKey, "llm-d.ai/engine-type")
