@@ -26,7 +26,11 @@ const (
 
 var cite = []coefficient.Source{{Kind: vocab.SourceModel, Cite: "evidence/latency.md", Role: vocab.RolePrimary}}
 
-var hpa0 = plugin.InstanceID{Seam: "control_loops", Name: "hpa", Position: 0}
+// hpa0 is a plugin of a seam that is not the control-loop seam; loop0 is a control loop.
+var (
+	hpa0  = plugin.InstanceID{Seam: "scalers", Name: "hpa", Position: 0}
+	loop0 = plugin.InstanceID{Seam: "control_loops", Name: "hpa", Position: 0}
+)
 
 // pluginBinary is the build information of a plugin binary: the plugin's own module is the
 // main module at a tag, and BLIS and the router fork are dependencies.
@@ -98,7 +102,7 @@ func TestStart_NoInstanceIsNoRecord(t *testing.T) {
 func TestStart_VersionsComeFromTheBuildInformation(t *testing.T) {
 	calls := 0
 	h := hosted(hpa0, pluginPath+"/hpa")
-	other := hosted(plugin.InstanceID{Seam: "control_loops", Name: "helper", Position: 1}, "example.com/helpers/loop")
+	other := hosted(plugin.InstanceID{Seam: "scalers", Name: "helper", Position: 1}, "example.com/helpers/loop")
 	rec := start(t, build(pluginBinary(), &calls), other, h)
 	pl := attached(t, rec).Plugins
 	want := pluginrec.Build{
@@ -112,7 +116,7 @@ func TestStart_VersionsComeFromTheBuildInformation(t *testing.T) {
 	if calls != 0 {
 		t.Errorf("a reproducible build read its executable's digest %d times", calls)
 	}
-	if len(pl.Instances) != 2 || pl.Instances[0].ID != "control_loops/hpa#0" || pl.Instances[1].ID != "control_loops/helper#1" {
+	if len(pl.Instances) != 2 || pl.Instances[0].ID != "scalers/hpa#0" || pl.Instances[1].ID != "scalers/helper#1" {
 		t.Fatalf("instances are sorted by seam and position: %+v", pl.Instances)
 	}
 	if m := pl.Instances[0].Module; m != (pluginrec.Module{Path: pluginPath, Version: "v1.2.0"}) {
@@ -266,7 +270,7 @@ func TestStart_Refusals(t *testing.T) {
 			h := hosted(hpa0, pluginPath)
 			h.Settings.ID.Position = 3
 			return []pluginrecord.Hosted{h}
-		}, "its settings are those of control_loops/hpa#3"},
+		}, "its settings are those of scalers/hpa#3"},
 		"a setting with no source": {nil, func() []pluginrecord.Hosted {
 			h := hosted(hpa0, pluginPath)
 			h.Settings.Inputs[0].Source = result.InputSource{}
@@ -334,7 +338,7 @@ func TestStart_TheRecordIsItsOwnCopy(t *testing.T) {
 // that did not act of none; the Result's validator accepts the record.
 func TestAttach_TheConservativeDependencyRule(t *testing.T) {
 	calls := 0
-	idle := plugin.InstanceID{Seam: "control_loops", Name: "idle", Position: 1}
+	idle := plugin.InstanceID{Seam: "scalers", Name: "idle", Position: 1}
 	rec := start(t, build(pluginBinary(), &calls), hosted(hpa0, pluginPath), hosted(idle, pluginPath))
 	if err := rec.Acted(hpa0); err != nil {
 		t.Fatal(err)
@@ -345,7 +349,7 @@ func TestAttach_TheConservativeDependencyRule(t *testing.T) {
 	r := attached(t, rec)
 	want := map[string][]string{}
 	for _, s := range []string{"window", "metrics", "requests", "reports.kernel"} {
-		want[s] = []string{"control_loops/hpa#0"}
+		want[s] = []string{"scalers/hpa#0"}
 	}
 	if !reflect.DeepEqual(r.Plugins.Sections, want) {
 		t.Errorf("sections\n got %v\nwant %v", r.Plugins.Sections, want)
@@ -370,7 +374,7 @@ func TestAttach_TheConservativeDependencyRule(t *testing.T) {
 func TestRecorder_Refusals(t *testing.T) {
 	calls := 0
 	rec := start(t, build(pluginBinary(), &calls), hosted(hpa0, pluginPath))
-	if err := rec.Acted(plugin.InstanceID{Seam: "control_loops", Name: "hpa", Position: 1}); err == nil {
+	if err := rec.Acted(plugin.InstanceID{Seam: "scalers", Name: "hpa", Position: 1}); err == nil {
 		t.Error("Acted on an instance the run does not have")
 	}
 	if err := rec.Attach(&result.Result{Plugins: &pluginrec.Record{}}); err == nil {
@@ -436,6 +440,9 @@ func TestHostedOf(t *testing.T) {
 	// The record of a test binary: BLIS is the main module and holds the factory's package.
 	info, _ := debug.ReadBuildInfo()
 	calls := 0
+	// A control loop states its upstream (its host gives it) and verified or validated evidence.
+	h.Upstream = &pluginrec.Upstream{Controller: "a test loop", Version: "v1"}
+	h.Evidence.Status.Status = pluginrec.EvidenceVerified
 	rec, err := pluginrecord.Start(build(info, &calls), []pluginrecord.Hosted{h})
 	if err != nil {
 		t.Fatal(err)
@@ -491,7 +498,7 @@ func TestStart_AControlLoopIsRecordedWithItsUpstreamAndStatus(t *testing.T) {
 	for ev, want := range map[pluginrec.EvidenceStatus]pluginrec.ControlLoopStatus{
 		pluginrec.EvidenceVerified: "verified, not validated", pluginrec.EvidenceValidated: "validated",
 	} {
-		h := hosted(hpa0, pluginPath+"/hpa")
+		h := hosted(loop0, pluginPath+"/hpa")
 		h.Evidence.Status.Status = ev
 		h.Upstream = &up
 		in := attached(t, start(t, build(pluginBinary(), new(int)), h)).Plugins.Instances[0]
@@ -517,7 +524,7 @@ func TestStart_RefusesAControlLoopWithoutItsStatusOrUpstream(t *testing.T) {
 		"no version":          {func(h *pluginrecord.Hosted) { h.Upstream.Version = "" }, "control loop control_loops/hpa#0 names the version"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			h := hosted(hpa0, pluginPath+"/hpa")
+			h := hosted(loop0, pluginPath+"/hpa")
 			h.Upstream = &pluginrec.Upstream{Controller: "Kubernetes HorizontalPodAutoscaler", Version: "v1.32.0"}
 			c.edit(&h)
 			if _, err := pluginrecord.Start(build(pluginBinary(), new(int)), []pluginrecord.Hosted{h}); err == nil || !strings.Contains(err.Error(), c.want) {

@@ -75,6 +75,8 @@ func (pl *Record) Validate(p *validate.Problems, stated []string) {
 		}
 		if in.ControlLoop != nil {
 			in.ControlLoop.validate(p, at, in)
+		} else if m != nil && m[1] == ControlLoopSeam {
+			p.Field(at+".control_loop", "required: control loop %s states the upstream controller it models and its validation status (SIM-14)", in.ID)
 		}
 	}
 	pl.Build.Reproducibility.validate(p, modules)

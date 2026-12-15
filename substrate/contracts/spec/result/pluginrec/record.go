@@ -126,8 +126,8 @@ type Instance struct {
 	Acted bool `yaml:"acted"`
 	// ControlLoop is what a control loop adds to its instance's record (inference-sim#2826 H4,
 	// SIM-14): the upstream controller it models and its validation status. Where its evidence
-	// is, and its kind and strength, are Evidence, which a control loop states. Absent for an
-	// instance of any other seam.
+	// is, and its kind and strength, are Evidence, which a control loop states. Required on an
+	// instance of the seam control_loops, and absent for an instance of any other seam.
 	ControlLoop *ControlLoop `yaml:"control_loop,omitempty"`
 }
 

@@ -33,7 +33,8 @@ func pluginRecord() *Record {
 			Evidence: &Evidence{Status: EvidenceVerified,
 				Strength: Strength{Coverage: "every decision of the upstream controller's replay corpus", Cases: 1457, Sampling: SamplingExhaustive, Bound: "exact"},
 				Sources:  cite},
-			Acted: true,
+			Acted:       true,
+			ControlLoop: &ControlLoop{Upstream: Upstream{Controller: "Kubernetes HorizontalPodAutoscaler", Version: "v1.32.0"}, Status: ControlLoopVerified},
 		}},
 		Sections: sectionsOf("control_loops/hpa#0"),
 	}
@@ -254,12 +255,8 @@ func TestRefusals(t *testing.T) {
 	}
 }
 
-// controlLoopRecord is pluginRecord with its instance recorded as a control loop (#2826 H4).
-func controlLoopRecord() *Record {
-	pl := pluginRecord()
-	pl.Instances[0].ControlLoop = &ControlLoop{Upstream: Upstream{Controller: "Kubernetes HorizontalPodAutoscaler", Version: "v1.32.0"}, Status: ControlLoopVerified}
-	return pl
-}
+// controlLoopRecord is pluginRecord, whose instance is a control loop (#2826 H4).
+func controlLoopRecord() *Record { return pluginRecord() }
 
 // The Result's rule for a control loop's status, over every evidence a loop can state and every
 // status it can record: a record is valid exactly when the evidence is verified or validated and
@@ -319,6 +316,7 @@ func TestControlLoopRefusals(t *testing.T) {
 		"no version":          {func(pl *Record) { pl.Instances[0].ControlLoop.Upstream.Version = "" }, "control_loop.upstream.version: required"},
 		"a padded version":    {func(pl *Record) { pl.Instances[0].ControlLoop.Upstream.Version = " v1.32.0 " }, `control_loop.upstream.version: " v1.32.0 " starts or ends with white space`},
 		"a padded controller": {func(pl *Record) { pl.Instances[0].ControlLoop.Upstream.Controller += "\n" }, "control_loop.upstream.controller"},
+		"no control_loop":     {func(pl *Record) { pl.Instances[0].ControlLoop = nil }, "instances[0].control_loop: required: control loop control_loops/hpa#0 states the upstream controller"},
 		"another seam's":      {func(pl *Record) { retag(pl, "kv_stores/certus#0") }, `only an instance of seam control_loops is a control loop, got seam "kv_stores"`},
 	} {
 		t.Run(name, func(t *testing.T) {
