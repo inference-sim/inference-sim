@@ -69,6 +69,8 @@ env:
   # every job starts with it empty, so a test that needs a module it does not download itself
   # fails here rather than passing on a cache a previous job filled (X25).
   GOMODCACHE: /tmp/gomodcache
+  # The pipe lets Go try the origin on any proxy error, including a dropped connection (#3018).
+  GOPROXY: "https://proxy.golang.org|direct"
   GOFLAGS: -modcacherw
 
 jobs:

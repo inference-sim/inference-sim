@@ -33,6 +33,7 @@ defaults:
 
 env:
   GOTOOLCHAIN: local
+  GOPROXY: "https://proxy.golang.org|direct"
 
 jobs:
   # Tier 2: the pinned vLLM's (internal/upstream OracleCommit) real Scheduler driven through every scenario, on CPU, and the other scenario-driven
