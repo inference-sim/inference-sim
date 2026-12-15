@@ -247,7 +247,7 @@ func rebindsOnceAfterRemoval(t *testing.T, plugin string) {
 // endpoint it went to in the run.
 func TestSessionAffinity_ReplayRoutesAsTheRun(t *testing.T) {
 	plugins := "- type: token-producer\n  parameters:\n    modelName: test-model\n    vllm:\n      url: http://render.blis.local:8000\n" +
-		"- type: precise-prefix-cache-producer\n  parameters:\n    tokenProcessorConfig:\n      blockSizeTokens: 16\n    kvEventsConfig:\n      zmqEndpoint: tcp://0.0.0.0:5557\n" +
+		"- type: precise-prefix-cache-producer\n  parameters:\n    tokenProcessorConfig:\n      blockSizeTokens: 16\n    kvEventsConfig:\n      zmqEndpoint: tcp://0.0.0.0:5557\n      allowUntrustedPublishers: true\n" +
 		"- type: prefix-cache-scorer\n  parameters:\n    prefixMatchInfoProducerName: precise-prefix-cache-producer\n" +
 		"- type: session-affinity-scorer\n  parameters:\n    strategy: session_id\n"
 	config := "apiVersion: llm-d.ai/v1\nkind: EndpointPickerConfig\nplugins:\n" + plugins +

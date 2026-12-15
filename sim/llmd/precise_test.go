@@ -35,6 +35,7 @@ plugins:
       blockSizeTokens: 16
     kvEventsConfig:
       zmqEndpoint: tcp://0.0.0.0:5557
+      allowUntrustedPublishers: true
     indexerConfig:
       kvBlockIndexConfig:
         enableMetrics: false
