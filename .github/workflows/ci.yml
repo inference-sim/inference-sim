@@ -5,11 +5,15 @@ on:
     branches: [main]
   pull_request:
     branches: [main, 'feature/**', llm-d-r]
-    # No edited: an edit starts no run here (see the concurrency comment below; a retarget runs
-    # through ci-retarget.yml). No ready_for_review: a draft runs CI like any pull request, so
-    # marking it ready changes no code; ci-retarget.yml dispatches this workflow only when the
-    # newest run on the head did not succeed, or does not exist (#2900).
-    types: [opened, synchronize, reopened]
+    # No edited: an edit starts no run here (a retarget runs through ci-retarget.yml). We DO run on
+    # ready_for_review so marking a draft ready first runs the full suite on its head — the
+    # draft-deferral rationale is in the concurrency comment below.
+    types: [opened, synchronize, reopened, ready_for_review]
+  # The merge queue (#3010): each queued pull request is tested on top of main and the pull requests
+  # ahead of it. The `changes` job selects groups from that whole diff, as it does for a pull request,
+  # unless a passed run of the same pull request already tested the queue commit's tree (#3030).
+  # A push to main that the queue already tested and passed runs no test group either.
+  merge_group:
   # On-demand, so the L1 delivery loop (#1654) can run the REAL required checks against a
   # delivery branch. A bot-opened PR has its pull_request runs held for human approval, so the
   # loop cannot rely on them; a workflow_dispatch run always starts and produces check runs with
@@ -37,14 +41,17 @@ on:
 # A new push to a pull request supersedes the run on the old head: nothing about the old head can
 # be required any more. Pushes to main and dispatches have unique groups and are never cancelled.
 # An edit of a pull request's title or body starts no CI run: it changes no code, and the ruleset reads
-# the newest CI run on the head commit, so a run that skips every job blocks the merge (#2261).
-# A retarget (a change of the base) is also an edit: ci-retarget.yml dispatches this workflow on the
-# head branch for it. A fork's pull request needs a push, or a close and reopen, after its retarget.
-# No other workflow runs on an edit (scripts/ci_edit_test.go). Marking a draft ready starts no run
-# here either: a second run on a head with a green one only repeats it. ci-retarget.yml dispatches
-# this workflow when the newest run on the head did not succeed, or does not exist (not while
-# one runs). A dispatch runs every job, so the newest run is never all-skipped.
-# A fork's draft whose run did not pass needs a push, or a close and reopen, after it is made ready.
+# the newest CI run on the head commit. A retarget (a change of the base) is an edit: ci-retarget.yml
+# dispatches this workflow on the head branch for it. A fork's pull request needs a push, or a close
+# and reopen, after its retarget. No other workflow runs on an edit (scripts/ci_edit_test.go).
+# A DRAFT pull request defers the heavy jobs: the `changes` job emits no groups (ci-changes.sh
+# --none) so every matrix check succeeds with its steps skipped, and the `required` job fails fast.
+# `required` is therefore RED on a draft, so the PR cannot be merged on a draft's stale check: a
+# check is an immutable record keyed to the head SHA, and marking a PR ready creates no new commit,
+# so without this a draft's green would linger on the head for the whole ready-run queue wait
+# (#2261). Marking the draft ready fires ready_for_review, which runs this workflow in full and
+# turns `required` green only once the suite has run. The `ci:full` label overrides the deferral and
+# runs the full matrix on a draft too.
 concurrency:
   group: ci-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -113,17 +120,18 @@ jobs:
           # A pull request's checkout is a merge commit; its first parent is the base.
           fetch-depth: 2
 
-      # The base and head this run tests, so a later run on this pull request reuses this run's
-      # green results only when it tests the same base (#2908 §2). A run's pull_requests field
-      # in the API names the pull request's current base, not the base the run tested, so it
-      # cannot serve as that record.
+      # The base, head and tree this run tests, so a later run on this pull request reuses this
+      # run's green results only when it tests the same base (#2908 §2), and a merge-queue run
+      # only when it tests the same tree (#3030). A run's pull_requests field in the API names
+      # the pull request's current base, not the base the run tested, so it cannot serve as that
+      # record.
       - name: Record the base this run tests
         if: github.event_name == 'pull_request'
         run: |
           set -euo pipefail
           mkdir -p ci-base
           if git rev-parse -q --verify 'HEAD^2' >/dev/null; then
-            printf 'base=%s\nhead=%s\n' "$(git rev-parse 'HEAD^1')" "$(git rev-parse 'HEAD^2')" > ci-base/ci-base.txt
+            printf 'base=%s\nhead=%s\ntree=%s\n' "$(git rev-parse 'HEAD^1')" "$(git rev-parse 'HEAD^2')" "$(git rev-parse 'HEAD^{tree}')" > ci-base/ci-base.txt
           fi
 
       - name: Upload the base this run tests
@@ -145,14 +153,35 @@ jobs:
           HEAD_REF: ${{ github.head_ref }}
           HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
           FULL: ${{ contains(github.event.pull_request.labels.*.name, 'ci:full') }}
+          DRAFT: ${{ github.event.pull_request.draft }}
+          MQ_BASE: ${{ github.event.merge_group.base_sha }}
+          MQ_HEAD: ${{ github.event.merge_group.head_sha }}
+          MQ_HEAD_REF: ${{ github.event.merge_group.head_ref }}
         run: |
           set -euo pipefail
+          # A push to main the merge queue already tested: its CI run on the same commit (the
+          # queue moves main to the commit it tested) passed (#3030).
+          queue_run=""
+          if [ "$EVENT" = push ]; then
+            if ! queue_run=$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs" -f head_sha="$GITHUB_SHA" -f event=merge_group -f status=success -f per_page=1 --jq '.workflow_runs[0].id // empty' 2>"$RUNNER_TEMP/queue-run.err"); then
+              echo "::warning::could not look up the merge queue's run on $GITHUB_SHA ($(tr '\n' ' ' < "$RUNNER_TEMP/queue-run.err")); running every group" >&2
+              queue_run=""
+            elif [ -z "$queue_run" ]; then
+              echo "no passed merge-queue run on $GITHUB_SHA; running every group" >&2
+            fi
+          fi
           if [ "$EVENT" = pull_request ] && git rev-parse -q --verify 'HEAD^2' >/dev/null; then
             # Label escape per #2908 §1: ci:full forces full matrix on PR (label must be present at push; adding it later needs another push as types lacks labeled).
             if [ "$FULL" = "true" ]; then
               echo "ci:full label present, running --all" >&2
               : > changed.txt
               scripts/ci-changes.sh --all < /dev/null > groups.txt
+            elif [ "${DRAFT:-}" = "true" ]; then
+              # A draft defers the heavy jobs (every group off); `required` then fails so it is red.
+              # Full rationale in the concurrency comment above; ci:full above overrides this.
+              echo "draft pull request: deferring the heavy jobs until ready for review (--none)" >&2
+              : > changed.txt
+              scripts/ci-changes.sh --none < /dev/null > groups.txt
             else
               # Impact-only reruns per #2908 §2: diff against last green head on this PR
               # branch, not the whole PR vs base. Fall back to HEAD^1..HEAD if no green run.
@@ -207,6 +236,58 @@ jobs:
               fi
               scripts/ci-changes.sh < changed.txt > groups.txt
             fi
+          elif [ "$EVENT" = merge_group ]; then
+            # A queue commit whose tree a green pull-request run of the same pull request already
+            # tested (its ci-base record names that tree) runs no test group: identical files get
+            # the verdict they already have (#3030). That happens when main has not moved since
+            # the pull request's last green run. Any failed lookup or missing record selects
+            # groups as below.
+            reused=""
+            pr=$(printf '%s\n' "${MQ_HEAD_REF:-}" | sed -n 's#^refs/heads/gh-readonly-queue/[^/]*/pr-\([0-9][0-9]*\)-[0-9a-f]*$#\1#p')
+            if [ -n "$pr" ]; then
+              lookup_err="$RUNNER_TEMP/queue-lookup.err"
+              : > "$lookup_err"
+              tree=$(git rev-parse 'HEAD^{tree}')
+              pr_head=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$pr" --jq '.head.sha' 2>>"$lookup_err") || pr_head=""
+              runs=""
+              if [ -n "$pr_head" ]; then
+                runs=$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs" -f head_sha="$pr_head" -f event=pull_request -f status=success -f per_page=10 --jq '.workflow_runs[].id' 2>>"$lookup_err") || runs=""
+              fi
+              for id in $runs; do
+                record_dir="$RUNNER_TEMP/queue-ci-base-$id"
+                if gh run download "$id" --repo "$GITHUB_REPOSITORY" -n ci-base -D "$record_dir" 2>>"$lookup_err" && [ -f "$record_dir/ci-base.txt" ] \
+                  && [ "$(sed -n 's/^tree=//p' "$record_dir/ci-base.txt")" = "$tree" ]; then
+                  reused=$id
+                  break
+                fi
+              done
+              if [ -z "$reused" ]; then
+                echo "pull request #$pr: no green run recorded this tree ($tree); selecting groups from the diff with main" >&2
+                if [ -s "$lookup_err" ]; then
+                  echo "the lookups reported: $(tr '\n' ' ' < "$lookup_err")" >&2
+                fi
+              fi
+            fi
+            if [ -n "$reused" ]; then
+              echo "pull request #$pr: its green run $reused tested this tree ($tree); running no test group" >&2
+              : > changed.txt
+              scripts/ci-changes.sh --none < /dev/null > groups.txt
+            # The queue branch is main (base_sha) plus one commit per queued pull request, so the
+            # depth-2 checkout may not hold base_sha. Without it the whole matrix runs.
+            elif git cat-file -e "$MQ_BASE^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "$MQ_BASE" 2>/dev/null; then
+              git diff --name-only --no-renames "$MQ_BASE" "$MQ_HEAD" > changed.txt
+              scripts/ci-changes.sh < changed.txt > groups.txt
+            else
+              echo "::warning::could not fetch merge group base $MQ_BASE; running every group" >&2
+              : > changed.txt
+              scripts/ci-changes.sh --all < /dev/null > groups.txt
+            fi
+          elif [ "$EVENT" = push ] && [ -n "$queue_run" ]; then
+            # The push runs no test group, only cache-warm, which needs none. A push the queue
+            # did not test (no such run, or a failed lookup) runs every group, below.
+            echo "the merge queue's run $queue_run passed on $GITHUB_SHA; running no test group" >&2
+            : > changed.txt
+            scripts/ci-changes.sh --none < /dev/null > groups.txt
           elif [ "$EVENT" = workflow_dispatch ] && [ -n "$PATHS_INPUT" ]; then
             printf '%s\n' "$PATHS_INPUT" > changed.txt
             scripts/ci-changes.sh < changed.txt > groups.txt
@@ -248,7 +329,13 @@ jobs:
     # Required check: it always reports. Its steps run when a non-test Go file or a module file changed.
     if: ${{ !cancelled() }}
     runs-on: ${{ needs.changes.outputs.runner-small || 'ubuntu-latest' }}
-    timeout-minutes: 20
+    # timeout-minutes is the whole job's budget. In run 48809362467 the "Restore the Go build cache"
+    # step stalled ~10m and failed auth ("Server failed to authenticate", restoring nothing) on top of
+    # a ~6m checkout, so the 3m `go build ./...` tripped the 20m cap. Two guards (#2989): the restore
+    # step below is bounded + non-fatal, so a stall is abandoned and build recompiles cache-less; and
+    # 30m here (up from 20m) is headroom for a slow, variable checkout. This cap governs only `build`
+    # (the sole job `required` needs) and does not by itself rescue a run whose other jobs hit unrelated errors.
+    timeout-minutes: 30
     steps:
       - name: The change filter ran
         run: test "${{ needs.changes.result }}" = success
@@ -264,6 +351,11 @@ jobs:
         uses: ./.github/actions/go-toolchain
 
       - name: Restore the Go build cache
+        # Bounded + non-fatal (#2989): if the cache service stalls (a ~10m auth-failed restore
+        # exhausted the build job budget in run 48809362467), abandon it after 5m and build
+        # cache-less (~3m here) rather than burn the cap.
+        timeout-minutes: 5
+        continue-on-error: true # lint-ok: X22 cache restore is optional; a stall/auth-failure is abandoned and the required Build step below still fails normally
         if: needs.changes.outputs.build == 'true'
         uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
@@ -368,7 +460,7 @@ jobs:
           # renamed one, since the entries' names are required checks; this one is not.
           # scripts' TestEveryPackageWithTestsRunsInCI fails if a package with tests is in none.
           - name: "other packages"
-            packages: "./internal/substratedata ./internal/kernelfixtures ./internal/stack/... ./sim/saturation ./sim/check ./sim/estimate ./sim/fpmath ./internal/invariantscan ./internal/val8 ./internal/protocol ./internal/ratchetcheck/..."
+            packages: "./internal/substratedata ./internal/kernelfixtures ./internal/stack/... ./sim/saturation ./sim/check ./sim/fpmath ./internal/invariantscan ./internal/val8 ./internal/protocol ./internal/ratchetcheck/..."
             timeout: "5m"
             flag: other
           # The checks that read the whole tree (design v4.2.0 section 3.4): the import graph
@@ -880,7 +972,7 @@ jobs:
         run: go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0
 
       - name: Keep the linter binary
-        if: needs.changes.outputs.lint == 'true' && steps.linter-cache.outputs.cache-hit != 'true' && github.event_name != 'pull_request'
+        if: needs.changes.outputs.lint == 'true' && steps.linter-cache.outputs.cache-hit != 'true' && github.event_name != 'pull_request' && github.event_name != 'merge_group'
         uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
           path: ~/go/bin/golangci-lint
@@ -896,7 +988,7 @@ jobs:
       - name: Lint substrate (new findings only)
         if: needs.changes.outputs.lint == 'true'
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
         run: |
           if [ -n "$BASE_SHA" ] && git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
             ~/go/bin/golangci-lint run --new-from-rev="$BASE_SHA" ./substrate/...
@@ -1554,7 +1646,7 @@ jobs:
         working-directory: engines/vllm
         run: |
           set -euo pipefail
-          python3 -I fields/gen_fields.py vllm-source fields/status.json --value-classes fields/value_classes.json --check fields.json
+          go run ./cmd/writeas | python3 -I fields/gen_fields.py vllm-source fields/status.json --value-classes fields/value_classes.json --write-as /dev/stdin --check fields.json
           python3 -I fields/test_gen_fields.py
           VLLM_SOURCE=vllm-source python3 -I fields/test_stand_in.py
           python3 -I fields/gen_classes.py vllm-source fields.json --check fields/value_classes.json
@@ -1799,6 +1891,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      # Fail on a draft so `required` is RED and the PR cannot be merged on a head that ran no heavy
+      # jobs (full rationale in the concurrency comment; ci:full overrides, so this does not fire).
+      - name: A draft defers the full suite
+        if: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft == true && !contains(github.event.pull_request.labels.*.name, 'ci:full') }}
+        run: |
+          echo "draft pull request: the full suite runs when the PR is marked ready for review." >&2
+          exit 1
+
       - name: Nothing failed or was cancelled
         env:
           RESULTS: ${{ toJSON(needs) }}

@@ -8,33 +8,33 @@ Each cell is one model on one chip, over one fabric, in one serving mode, on one
 
 | | cells |
 |---|---|
-| cells | 5088 |
-| simulate | 3332 |
+| cells | 5472 |
+| simulate | 3596 |
 | refused, a limit (capacity or upstream) | 28 |
-| refused, a defect | 1728 |
+| refused, a defect | 1848 |
 
 ## By engine and chip
 
 | engine | chip | simulate | limit | defect |
 |---|---|---|---|---|
-| sglang | b200 | 152 | 0 | 272 |
-| sglang | b300 | 152 | 0 | 272 |
-| sglang | gb200-nvl72 | 152 | 0 | 272 |
-| sglang | gb300 | 152 | 0 | 272 |
-| sglang | h100 | 128 | 0 | 296 |
-| sglang | h200 | 128 | 0 | 296 |
-| vllm | b200 | 412 | 4 | 8 |
-| vllm | b300 | 412 | 4 | 8 |
-| vllm | gb200-nvl72 | 410 | 6 | 8 |
-| vllm | gb300 | 410 | 6 | 8 |
-| vllm | h100 | 408 | 8 | 8 |
-| vllm | h200 | 416 | 0 | 8 |
+| sglang | b200 | 164 | 0 | 292 |
+| sglang | b300 | 164 | 0 | 292 |
+| sglang | gb200-nvl72 | 164 | 0 | 292 |
+| sglang | gb300 | 164 | 0 | 292 |
+| sglang | h100 | 140 | 0 | 316 |
+| sglang | h200 | 140 | 0 | 316 |
+| vllm | b200 | 444 | 4 | 8 |
+| vllm | b300 | 444 | 4 | 8 |
+| vllm | gb200-nvl72 | 442 | 6 | 8 |
+| vllm | gb300 | 442 | 6 | 8 |
+| vllm | h100 | 440 | 8 | 8 |
+| vllm | h200 | 448 | 0 | 8 |
 
 ## Defects, by issue
 
 | issue | cause | cells | models |
 |---|---|---|---|
-| inference-sim/inference-sim#2344 | the SGLang engine does not lower this architecture, chip or setting | 1544 | 70 |
+| inference-sim/inference-sim#2344 | the SGLang engine does not lower this architecture, chip or setting | 1664 | 75 |
 | inference-sim/inference-sim#2650 | the SGLang engine does not lower this architecture, chip or setting | 48 | 4 |
 | inference-sim/inference-sim#2805 | the SGLang engine does not lower this architecture, chip or setting | 136 | 12 |
 
@@ -47,8 +47,8 @@ The share of the prices a cell's pools hold that each method supplies, summed ov
 | chip | measured | calibrated | transferred | literature | vendor_spec | roofline | assumed | not_charged |
 |---|---|---|---|---|---|---|---|---|
 | h100 | 65.3% | 0.4% | 0.3% | 0.3% | 8.0% | 0.0% | 25.2% | 0.6% |
-| h200 | 64.4% | 0.5% | 1.5% | 0.3% | 8.2% | 0.0% | 24.6% | 0.6% |
-| b200 | 61.5% | 0.6% | 2.2% | 0.3% | 7.8% | 0.0% | 27.0% | 0.6% |
-| b300 | 63.0% | 0.4% | 0.0% | 0.0% | 8.0% | 0.0% | 28.0% | 0.6% |
+| h200 | 64.4% | 0.4% | 1.5% | 0.3% | 8.2% | 0.0% | 24.6% | 0.6% |
+| b200 | 61.5% | 0.5% | 2.3% | 0.3% | 7.8% | 0.0% | 27.0% | 0.6% |
+| b300 | 62.9% | 0.4% | 0.0% | 0.0% | 8.0% | 0.0% | 28.0% | 0.6% |
 | gb200-nvl72 | 63.1% | 0.0% | 16.4% | 0.2% | 7.0% | 0.0% | 12.7% | 0.5% |
 | gb300 | 54.7% | 0.0% | 0.0% | 0.0% | 8.2% | 0.0% | 36.5% | 0.6% |

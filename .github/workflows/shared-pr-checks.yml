@@ -42,13 +42,15 @@ env:
 jobs:
   checks:
     name: blis checks
-    if: github.event_name == 'pull_request' || github.event_name == 'pull_request_target'
+    # In the merge queue (#3010) the checks run on the queue commit, the tree that merges: two pull
+    # requests that each pass can fail together. Only the commit policy needs a pull request.
+    if: github.event_name == 'pull_request' || github.event_name == 'pull_request_target' || github.event_name == 'merge_group'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
       PR: ${{ github.event.pull_request.number }}
       BASE: ${{ github.event.pull_request.base.sha }}
-      HEAD: ${{ github.event.pull_request.head.sha }}
+      HEAD: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
     steps:
       - name: Check out the pull request
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

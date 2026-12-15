@@ -172,8 +172,9 @@ func (m *Model) lockstepBatches(ranks [][]ReqShape, skipDrafts bool) []kernel.Ba
 // drafter's query rows per request, and states it uniform and not eager. It is independent of
 // the target's pad: it holds when the target steps run eagerly or past the capture ceiling, and
 // the idle rank's dummy propose (gpu/model_runner.py:1016-1055@3b3ffc97) launches it too. A parallel-block
-// drafter (DSpark, DFlash) runs one pass of num_speculative_tokens rows per request
-// (dspark/speculator.py, num_query_per_req); an autoregressive one (MTP, EAGLE) runs its
+// drafter (DSpark, DFlash) runs one pass of num_query_per_req rows per request
+// (vllmsettings.BlockQueries: num_speculative_tokens for DSpark, one more for DFlash's bonus
+// query; dflash/speculator.py:93-96@3b3ffc97); an autoregressive one (MTP, EAGLE) runs its
 // multi-step decode at one row per request (autoregressive/speculator.py:167-195@3b3ffc97).
 //
 // vLLM stops at one rank: dp_sync_state is None without data parallelism, so a single rank, a
@@ -185,7 +186,7 @@ func (m *Model) padDrafters(kbs []kernel.Batch) {
 	}
 	rowsPerReq := 1
 	if m.graph.Speculator.Drafting == model.DraftingParallelBlock {
-		rowsPerReq = m.specTokens
+		rowsPerReq = max(m.blockQueries, m.specTokens)
 	}
 	groupReqs := 0
 	for _, b := range kbs {

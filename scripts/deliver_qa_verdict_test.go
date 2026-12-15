@@ -240,7 +240,7 @@ func TestQAWiringPreservesTheNoExecutionInvariant(t *testing.T) {
 		{
 			needle: "git worktree add --detach",
 			why: "the PR head must be materialised as a DETACHED worktree, not checked out over the " +
-				"trusted workspace tree that supplies scripts/ and .archon-version",
+				"trusted workspace tree that supplies scripts/",
 		},
 	} {
 		if !strings.Contains(run, r.needle) {

@@ -1,0 +1,215 @@
+{
+ "name": "spec-dflash",
+ "description": "DFlash K=7 at fixed verification width, as the Beam-1.0 DFlash2 recipe runs it (enable_adaptive_verification false), on a configuration-only DFlash2 drafter (oracle/drafts/dflash2-beam): a fill-in block of one bonus and 7 mask queries, so the lookahead is 8 (num_query_tokens), and max_num_draft_seqs caps the active requests at max_num_batched_tokens // 8 = 3 though four short prompts arrive together and fit the budget.",
+ "config": {
+  "max_num_seqs": 4,
+  "max_num_batched_tokens": 24,
+  "block_size": 4,
+  "num_blocks": 80,
+  "max_model_len": 128,
+  "long_prefill_token_threshold": 0,
+  "enable_prefix_caching": true,
+  "scheduling_policy": "fcfs",
+  "speculative": {
+   "method": "dflash",
+   "num_speculative_tokens": 7,
+   "draft": "dflash2-beam"
+  }
+ },
+ "requests": [
+  {
+   "id": "d1",
+   "arrival_step": 0,
+   "prompt": [
+    15558,
+    16998,
+    6277,
+    19200
+   ],
+   "output": [
+    11883,
+    14330,
+    16946,
+    13734,
+    34366,
+    26343,
+    5388,
+    2640,
+    13050,
+    35066,
+    6445,
+    2763,
+    37461,
+    24369
+   ],
+   "accepted": [
+    1,
+    6,
+    5,
+    0,
+    1,
+    4,
+    0,
+    3
+   ]
+  },
+  {
+   "id": "d2",
+   "arrival_step": 0,
+   "prompt": [
+    36610,
+    9625,
+    37046,
+    32083,
+    11521
+   ],
+   "output": [
+    2604,
+    8722,
+    23037,
+    39026,
+    23751,
+    4895,
+    15647,
+    21878,
+    16476,
+    27546
+   ],
+   "accepted": [
+    5,
+    5,
+    2,
+    7,
+    0,
+    6,
+    5,
+    1
+   ]
+  },
+  {
+   "id": "d3",
+   "arrival_step": 0,
+   "prompt": [
+    37483,
+    11550,
+    38579,
+    35800,
+    34062,
+    22791
+   ],
+   "output": [
+    36621,
+    5396,
+    10655,
+    9425,
+    28759,
+    13178,
+    20420,
+    27770,
+    36848,
+    28934,
+    22215,
+    34433,
+    11191,
+    10306,
+    6661,
+    27103
+   ],
+   "accepted": [
+    2,
+    2,
+    3,
+    1,
+    1,
+    5,
+    5,
+    5
+   ]
+  },
+  {
+   "id": "d4",
+   "arrival_step": 0,
+   "prompt": [
+    27599,
+    5757,
+    11435,
+    26340,
+    32266,
+    33014,
+    13531
+   ],
+   "output": [
+    5228,
+    18877,
+    17711,
+    27849,
+    4596,
+    4651,
+    35838,
+    5593,
+    7821,
+    28238,
+    10757,
+    38314
+   ],
+   "accepted": [
+    7,
+    1,
+    7,
+    2,
+    7,
+    6,
+    1,
+    5
+   ]
+  },
+  {
+   "id": "d5",
+   "arrival_step": 6,
+   "prompt": [
+    3537,
+    24639,
+    36446,
+    14516,
+    13674,
+    36649,
+    19275,
+    10116,
+    14718,
+    35631,
+    1475,
+    33421,
+    16905,
+    29680,
+    19163,
+    14495,
+    26958,
+    29325,
+    19588,
+    33102
+   ],
+   "output": [
+    10363,
+    26887,
+    16498,
+    31597,
+    7731,
+    17939,
+    19285,
+    38416,
+    6571
+   ],
+   "accepted": [
+    5,
+    2,
+    1,
+    6,
+    3,
+    4,
+    3,
+    5
+   ]
+  }
+ ],
+ "max_steps": 400
+}

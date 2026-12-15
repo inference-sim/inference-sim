@@ -14,22 +14,28 @@ import (
 
 // adaptiveScenario is the Muse Spark recipe's default deployment: GB200, TP8 x EP, DSpark K=7
 // with adaptive verification on, at the scenario's calibrated acceptance (AL 2.84).
-const adaptiveScenario = "muse-gb200-nvl-tep8-dspark-adaptive.yaml"
+// adaptiveDFlashScenario is the same deployment drafting with the DFlash2 drafter, K=7, as the
+// Beam-1.0 DFlash2 recipe states adaptive verification (its acceptance is the DSpark one's,
+// a stand-in: the test reads the budget's laws, not its value).
+const (
+	adaptiveScenario       = "muse-gb200-nvl-tep8-dspark-adaptive.yaml"
+	adaptiveDFlashScenario = "muse-gb200-nvl-tep8-dflash-adaptive.yaml"
+)
 
 // withoutAdaptive is the same scenario with enable_adaptive_verification dropped, written beside
 // the test so the two differ in that line alone.
-func withoutAdaptive(t *testing.T) map[string]string {
+func withoutAdaptive(t *testing.T, scenario string) map[string]string {
 	t.Helper()
-	r := roots(t, adaptiveScenario)
+	r := roots(t, scenario)
 	raw, err := os.ReadFile(r[RootScenario])
 	if err != nil {
 		t.Fatal(err)
 	}
 	const flag = ", enable_adaptive_verification: true"
 	if !strings.Contains(string(raw), flag) {
-		t.Fatalf("%s states no enable_adaptive_verification", adaptiveScenario)
+		t.Fatalf("%s states no enable_adaptive_verification", scenario)
 	}
-	path := filepath.Join(t.TempDir(), adaptiveScenario)
+	path := filepath.Join(t.TempDir(), scenario)
 	if err := os.WriteFile(path, []byte(strings.Replace(string(raw), flag, "", 1)), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -54,14 +60,20 @@ func decodeBatch(n, ctx, k int) engine.Batch {
 // vllm/v1/worker/gpu/spec_decode/adaptive_verification.py:407-478@3b3ffc97). Without the flag
 // nothing is trimmed (VerifiedDrafts nil).
 func TestAdaptiveVerificationPricesTheTrimmedVerify(t *testing.T) {
+	for _, sc := range []string{adaptiveScenario, adaptiveDFlashScenario} {
+		t.Run(sc, func(t *testing.T) { pricesTheTrimmedVerify(t, sc) })
+	}
+}
+
+func pricesTheTrimmedVerify(t *testing.T, scenario string) {
 	spec := func(r map[string]string) engine.Spec {
 		return engine.Spec{Kind: "vllm", UpstreamVersion: "0.35.0+3b3ffc977c2a", Roots: r}
 	}
-	on, err := pricerFor(spec(roots(t, adaptiveScenario)), nil)
+	on, err := pricerFor(spec(roots(t, scenario)), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	off, err := pricerFor(spec(withoutAdaptive(t)), nil)
+	off, err := pricerFor(spec(withoutAdaptive(t, scenario)), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -105,8 +117,14 @@ func TestAdaptiveVerificationPricesTheTrimmedVerify(t *testing.T) {
 // engine contract, and no request is credited more accepted drafts than the kernel verified for
 // it, though the simulator offers every scheduled draft.
 func TestAdaptiveVerificationRecipeRunsEndToEnd(t *testing.T) {
+	for _, sc := range []string{adaptiveScenario, adaptiveDFlashScenario} {
+		t.Run(sc, func(t *testing.T) { recipeRunsEndToEnd(t, sc) })
+	}
+}
+
+func recipeRunsEndToEnd(t *testing.T, scenario string) {
 	Register()
-	spec := engine.Spec{Kind: "vllm", UpstreamVersion: "0.35.0+3b3ffc977c2a", Roots: roots(t, adaptiveScenario)}
+	spec := engine.Spec{Kind: "vllm", UpstreamVersion: "0.35.0+3b3ffc977c2a", Roots: roots(t, scenario)}
 	p, err := pricerFor(spec, nil)
 	if err != nil {
 		t.Fatal(err)

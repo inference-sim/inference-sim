@@ -223,7 +223,7 @@ func (s *Seam[I, R, D, C]) New(name string, position int, settings []byte, strea
 	if err != nil {
 		return nil, err
 	}
-	return &Instance[I, R]{id: id, plugin: p}, nil
+	return &Instance[I, R]{id: id, plugin: p, pkg: factoryPackage(e.factory)}, nil
 }
 
 // Instance is one plugin instance of one run, as a seam's host holds it. The host makes every
@@ -232,6 +232,7 @@ func (s *Seam[I, R, D, C]) New(name string, position int, settings []byte, strea
 type Instance[I Finisher[R], R any] struct {
 	id       InstanceID
 	plugin   I
+	pkg      string
 	finished bool
 }
 

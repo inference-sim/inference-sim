@@ -2,6 +2,7 @@ package repocheck
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -196,6 +197,60 @@ func TestModuleZipSizeSumsUncompressedBytes(t *testing.T) {
 	want := int64(len("module example.com/m\n\ngo 1.21\n") + len("package m\n") + 1<<20)
 	if got != want {
 		t.Fatalf("size %d, want %d", got, want)
+	}
+}
+
+func TestModuleZipSizeCountsOnlyTrackedModuleFiles(t *testing.T) {
+	for _, layout := range []string{"checkout", "separate git directory"} {
+		t.Run(layout, func(t *testing.T) {
+			root := t.TempDir()
+			git := func(args ...string) {
+				t.Helper()
+				cmd := exec.Command("git", args...)
+				cmd.Dir = root
+				cmd.Env = []string{"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=" + os.DevNull}
+				if out, err := cmd.CombinedOutput(); err != nil {
+					t.Fatalf("git %v: %v\n%s", args, err, out)
+				}
+			}
+			if layout == "checkout" {
+				git("init", "-q")
+			} else {
+				git("init", "-q", "--separate-git-dir", filepath.Join(t.TempDir(), "git"))
+			}
+			const (
+				manifest = "module example.com/m\n\ngo 1.21\n"
+				ignore   = "*.pyc\n"
+				edited   = "tracked working tree contents"
+			)
+			write(t, root, "go.mod", manifest)
+			write(t, root, ".gitignore", ignore)
+			write(t, root, "d/with space.pyc", "initial")
+			write(t, root, "vendor/example.com/p/p.go", "package p\n")
+			git("add", "-f", ".")
+
+			// Even a tracked file matching an ignore pattern counts, at its current size.
+			// An untracked go.mod must not hide it as part of a nested module.
+			write(t, root, "d/with space.pyc", edited)
+			write(t, root, "d/go.mod", "module example.com/local\n")
+			write(t, root, "scripts/__pycache__/local.pyc", "ignored")
+			write(t, root, "scratch", "untracked")
+			got, err := ModuleZipSize(root, "example.com/m")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if want := int64(len(manifest + ignore + edited)); got != want {
+				t.Fatalf("size %d, want %d", got, want)
+			}
+		})
+	}
+}
+
+func TestModuleZipSizeReportsBrokenCheckout(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, ".git", "gitdir: missing\n")
+	if _, err := ModuleZipSize(root, "example.com/m"); err == nil {
+		t.Fatal("a broken Git checkout was measured as an exported directory")
 	}
 }
 

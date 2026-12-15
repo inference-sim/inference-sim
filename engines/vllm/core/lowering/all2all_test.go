@@ -11,9 +11,10 @@ import (
 
 // The plan states the all-to-all the engine runs, not the name it was given (inference-sim/inference-sim#2429): a
 // deprecated alias is the backend it runs as, an unstated backend beside a MoE backend that
-// dispatches itself is passthrough, and passthrough runs no framework all-to-all, so the cost
-// model prices no dispatch for it. Any other backend is named by itself, for the cost model to
-// price from its own coefficients or to say it has none.
+// dispatches itself is passthrough, and passthrough runs no framework all-to-all, so the dispatch
+// the plan names is the MoE backend's own megakernel (megaMoEDispatch), which the cost model
+// prices as a routed all-to-all where the layout dispatches. Any other backend is named by itself,
+// for the cost model to price from its own coefficients or to say it has none.
 func TestThePlanStatesTheAll2AllBackendTheEngineRuns(t *testing.T) {
 	for _, c := range []struct {
 		name     string
@@ -26,16 +27,18 @@ func TestThePlanStatesTheAll2AllBackendTheEngineRuns(t *testing.T) {
 		{"DeepEP low-latency is itself", vllmsettings.Settings{All2AllBackend: "deepep_low_latency"}, plan.DispatchDeepEPLowLatency, ""},
 		{"auto runs as the gather-and-scatter dispatch", vllmsettings.Settings{All2AllBackend: "auto"}, plan.KernelImpl{}, "allgather_reducescatter"},
 		{"auto beside a self-communicating MoE backend is the default, so passthrough",
-			vllmsettings.Settings{All2AllBackend: "auto", MoEBackend: "flashinfer_moe_ep_cutedsl"}, plan.KernelImpl{}, "passthrough"},
+			vllmsettings.Settings{All2AllBackend: "auto", MoEBackend: "flashinfer_moe_ep_cutedsl"}, plan.KernelImpl{Library: "flashinfer_moe_ep_cutedsl"}, "passthrough"},
 		{"the deprecated FlashInfer alias runs as the two-sided backend",
 			vllmsettings.Settings{All2AllBackend: "flashinfer_all2allv"},
 			plan.KernelImpl{Library: "flashinfer_nvlink_two_sided"}, "flashinfer_nvlink_two_sided"},
 		{"a backend with no alias is named by itself", vllmsettings.Settings{All2AllBackend: "mori_high_throughput"},
 			plan.KernelImpl{Library: "mori_high_throughput"}, ""},
-		{"a self-communicating MoE backend binds the default backend to passthrough, which runs no all-to-all",
-			vllmsettings.Settings{MoEBackend: "flashinfer_moe_ep_cutedsl"}, plan.KernelImpl{}, "passthrough"},
+		{"a self-communicating MoE backend binds the default backend to passthrough, which runs no framework all-to-all",
+			vllmsettings.Settings{MoEBackend: "flashinfer_moe_ep_cutedsl"}, plan.KernelImpl{Library: "flashinfer_moe_ep_cutedsl"}, "passthrough"},
 		{"passthrough stated beside it is the same", vllmsettings.Settings{All2AllBackend: "passthrough", MoEBackend: "flashinfer_moe_ep_cutedsl"},
-			plan.KernelImpl{}, ""},
+			plan.KernelImpl{Library: "flashinfer_moe_ep_cutedsl"}, ""},
+		{"the other FlashInfer MoE-EP megakernel names itself", vllmsettings.Settings{MoEBackend: "flashinfer_moe_ep_mega_deep_gemm"},
+			plan.KernelImpl{Library: "flashinfer_moe_ep_mega_deep_gemm"}, "passthrough"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			l := lowered(t, moe, c.s)
@@ -92,8 +95,8 @@ func TestTheLoweringRefusesWhatVLLMsPassthroughBindingRefuses(t *testing.T) {
 		t.Fatalf("all2all_backend note %q (%t), want passthrough", v, ok)
 	}
 	for _, n := range l.Notes {
-		if n.Name == "all2all_backend" && !strings.Contains(n.Reason, "not priced as a separate collective") {
-			t.Errorf("the passthrough note does not say the communication is inside the MoE kernel: %s", n.Reason)
+		if n.Name == "all2all_backend" && !strings.Contains(n.Reason, "priced as the routed all-to-all its megakernel runs") {
+			t.Errorf("the passthrough note does not say how the MoE kernel's own communication is priced: %s", n.Reason)
 		}
 	}
 }

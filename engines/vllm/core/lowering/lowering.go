@@ -139,6 +139,9 @@ func Lower(in Input) (low *plan.Lowered, err error) {
 		if err != nil {
 			return nil, fmt.Errorf("resolving the drafter graph for %s: %w", in.Chip.Name, err)
 		}
+		if err := refuseDraftHeads(d, c.pool.Parallel.TP); err != nil {
+			return nil, err
+		}
 		sp, c.speculatorKinds, draftGraph = d.Speculator, d.LayerKinds, d
 		c.draftShard = shardingOf(in.Rules, d)
 		c.grafted = append(withoutSpeculatorKinds(g), d.LayerKinds...)
@@ -202,6 +205,32 @@ func isNil(v any) bool {
 	return false
 }
 
+// refuseDraftHeads refuses a drafter checkpoint whose attention heads the pool's tensor width does
+// not divide, as vLLM 3b3ffc97 does at startup: the draft runs at the target's tensor width unless
+// draft_tensor_parallel_size says otherwise (SpeculativeConfig._verify_and_get_draft_tp,
+// vllm/config/speculative.py:1719-1722@3b3ffc97; the engine models no other draft width), and the
+// draft's model config is verified against that width (speculative.py:2020-2023 ->
+// ModelConfig.verify_with_parallel_config, vllm/config/model.py:1692-1698@3b3ffc97). The heads are the
+// most query heads of an attention node that holds engine KV, the count the target's own rule reads
+// (rulepack tp-divides-attention-heads). Beam's DFlash2 drafter has 40, so a TP16 pool is refused.
+func refuseDraftHeads(d *model.Graph, tp int) error {
+	heads := 0
+	for _, lk := range d.LayerKinds {
+		for _, n := range lk.Nodes {
+			if n.ReadsEngineKV() {
+				heads = max(heads, n.NumQHeads)
+			}
+		}
+	}
+	if tp = max(tp, 1); heads > 0 && heads%tp != 0 {
+		return fmt.Errorf("speculative_config: the draft model runs at the target's tensor_parallel_size %d "+
+			"(vllm/config/speculative.py:1719-1722@3b3ffc97), and vLLM raises at startup: \"Total number of attention "+
+			"heads (%d) must be divisible by tensor parallel size (%d).\" (draft model_config.verify_with_parallel_config, "+
+			"vllm/config/speculative.py:2021-2023, vllm/config/model.py:1692-1698@3b3ffc97)", tp, heads, tp)
+	}
+	return nil
+}
+
 // withoutSpeculatorKinds is the target's layer kinds less those that only its own speculator ran,
 // which a named drafter replaces.
 func withoutSpeculatorKinds(target *model.Graph) []model.LayerKind {
@@ -261,6 +290,9 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 	megaSP := mega != nil && mega.sequenceParallel != nil && mega.sequenceParallel(pl)
 	if megaSP {
 		lay.ModelSequenceParallel, lay.SequenceParallelMoE = true, false
+	}
+	if err := refuseBeamStartup(g, eng, pl, lay.SequenceParallelMoE); err != nil {
+		return nil, err
 	}
 	var ar []plan.Override
 	lay.CustomAllReduce, ar = customAllReduce(eng, lay, c.rackIsOneDomain, in.Rules)
@@ -673,6 +705,16 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 			stackRoutedExperts(g), pl.ExpertParallelWidth())
 	}
 	p.MoE.Dispatch = dispatchKernel(backend)
+	if backend == "passthrough" {
+		p.MoE.Dispatch = megaMoEDispatch(eng.MoEBackend)
+		if p.MoE.Dispatch != (plan.KernelImpl{}) && pl.EnableExpertParallel && lay.moeDispatches() && stackRoutedExperts(g) > 0 {
+			note("mega_moe", "priced as its parts",
+				"moe_backend "+p.MoE.Dispatch.Library+" runs dispatch, the routed experts and combine as one FlashInfer "+
+					"MoE-EP kernel (vllm/model_executor/layers/fused_moe/flashinfer_moe_ep.py:409-631@3b3ffc97), which no "+
+					"coefficient measures: the routed experts are priced by their weight format's grouped GEMM and the "+
+					"dispatch and combine as a routed all-to-all over the expert group, with no overlap credit")
+		}
+	}
 	// The MoE's dispatch is the engine's to state (X3, SUB-6): the width of the group it spans,
 	// whether it runs, and whether it moves the routed bytes point to point. With expert
 	// parallelism off, a data-parallel MoE always falls back to the all-gather and
@@ -708,8 +750,9 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 			"bind_passthrough_all2all_backend, vllm/config/kernel.py:223-257@3b3ffc97; " +
 			"vllm/distributed/device_communicators/cuda_communicator.py:213-306@3b3ffc97)"
 		if backend == "passthrough" {
-			why += "; the MoE kernel dispatches and combines the tokens itself, so that communication is inside the " +
-				"kernel's price and is not priced as a separate collective"
+			why += "; the MoE kernel dispatches and combines the tokens itself, and where the layout dispatches " +
+				"that communication is priced as the routed all-to-all its megakernel runs (megaMoEDispatch), " +
+				"not as a framework collective"
 		}
 		if (eng.All2AllBackend == "" || eng.All2AllBackend == "auto") && backend != "passthrough" {
 			why = "the backend vLLM's all2all_backend \"auto\" runs here: flashinfer_nvlink_one_sided with expert " +
@@ -740,6 +783,9 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 	if p.Sampling, err = ergoTerms(g, deploymentParallel{TP: pl.TP}, eng.MaxNumSeqs, eng, note); err != nil {
 		return nil, err
 	}
+	if err := fp8ChannelTRTLLMRefusal(g, c.family, eng.MoEBackend); err != nil {
+		return nil, err
+	}
 	r, why := routingMode(g, &c, eng.MoEBackend, moeDispatch{
 		dp:      lay.DP,
 		all2all: pl.EnableExpertParallel && (lay.DP > 1 || lay.PCP > 1 || lay.SequenceParallelMoE),
@@ -755,6 +801,11 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 	} else if ok {
 		r, why = er, ewhy
 		p.MoE.ServedExperts = ergoServedExperts(eng.OnlineMoE())
+	}
+	if br, ok, err := beamMoE(g, c.family, pl, eng); err != nil {
+		return nil, err
+	} else if ok {
+		r, why = br, ""
 	}
 	if r != plan.RoutingNotStated || why != "" {
 		p.MoE.Routing = r
@@ -849,6 +900,7 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 		p.Drafts.Chain = spec
 		p.Drafts.Adaptive = s.EnableAdaptiveVerification
 		p.Drafts.OwnWorkspace = s.Method == "dspark"
+		p.Drafts.BlockQueries = vllmsettings.BlockQueries(s.Method, spec)
 		method := specMethod(s.Method)
 		if method == "" && sp != nil {
 			method = specMethod(sp.Method)
@@ -925,6 +977,10 @@ func lower(in Input, eng vllmsettings.Settings, g *model.Graph, sp *model.Specul
 				"low-latency buffer"
 		}
 		note("max_num_batched_tokens", strconv.Itoa(defaultBatched), why)
+	}
+	// Beam's own kernels (beam.go), once the batch limits and attention backends are settled.
+	if err := beamLowering(g, &c, eng, backends, p, note); err != nil {
+		return nil, err
 	}
 	return out, nil
 }
@@ -1167,6 +1223,9 @@ func capability(chip hardware.Chip) (int, int) {
 // blockFP8Experts reports whether every routed expert of the stack stores block-scaled FP8 weights:
 // FP8 whose scale is not the 32-element microscaling one (MXFP8 runs another family of kernels).
 func blockFP8Experts(g *model.Graph) bool {
+	if routedExpertFormat(g) == fp8Channel {
+		return false
+	}
 	found := false
 	for _, lk := range stackKinds(g.LayerKinds, g.Stack) {
 		for _, n := range lk.Nodes {
@@ -1348,6 +1407,27 @@ func dispatchKernel(backend string) plan.KernelImpl {
 		return plan.DispatchDeepEPV2
 	}
 	return plan.KernelImpl{Library: backend}
+}
+
+// megaMoEDispatch is the dispatch a self-communicating MoE backend runs when vLLM binds the all2all
+// backend to passthrough (bind_passthrough_all2all_backend, vllm/config/kernel.py:223-257@3b3ffc97):
+// FlashInfer's MoE-EP megakernels, flashinfer_moe_ep_cutedsl and flashinfer_moe_ep_mega_deep_gemm
+// (FLASHINFER_MOE_EP_BACKENDS), each one kernel that sends every token's hidden state to the ranks
+// holding its top-k experts and returns their outputs over the expert-parallel group
+// (FlashInferMoeEp, vllm/model_executor/layers/fused_moe/flashinfer_moe_ep.py:409-447,
+// 610-631@3b3ffc97: its FleetParams take the experts, the tokens a rank holds and the hidden size,
+// and its call takes the top-k ids and weights). passthrough runs no framework all-to-all, so the plan
+// names the megakernel as the dispatch: where the layout dispatches (moeDispatches) the cost model
+// prices it as a routed all-to-all over top-k bytes, as it prices a dispatch kernel the registry
+// measures nothing for (generic routed all-to-all, recorded), rather than as the gather-and-scatter
+// pair a plan with no dispatch kernel gets. No overlap of the communication with the GEMMs is
+// credited.
+func megaMoEDispatch(moeBackend string) plan.KernelImpl {
+	switch b := strings.ReplaceAll(strings.ToLower(moeBackend), "-", "_"); b {
+	case "flashinfer_moe_ep_cutedsl", "flashinfer_moe_ep_mega_deep_gemm":
+		return plan.KernelImpl{Library: b}
+	}
+	return plan.KernelImpl{}
 }
 
 // refuseV4PCP refuses prefill-context parallelism where vLLM 3b3ffc97 refuses it on DeepSeek V4 and

@@ -1,6 +1,7 @@
 package latencykernel
 
 import (
+	"math"
 	"strconv"
 	"strings"
 	"testing"
@@ -219,4 +220,40 @@ func withoutSpeculator(t *testing.T, g *model.Graph) *model.Graph {
 	}
 	c.LayerKinds = kinds
 	return &c
+}
+
+// A parallel-block drafter whose plan states more query rows a request than it drafts (a
+// fill-in block: vLLM's DFlash runs a bonus query ahead of its K mask queries,
+// num_query_per_req = K + 1, vllm/v1/worker/gpu/spec_decode/dflash/speculator.py:93-96@3b3ffc97)
+// pays for the extra row in its layers and not in its head, which samples the K mask rows alone
+// (sample_indices, dflash/speculator.py:426-427@3b3ffc97): the step costs more than the
+// anchor-first block of the same K, by exactly what it costs more with the head removed.
+func TestAFillInBlockRunsItsBonusQueryThroughTheLayersAndNotTheHead(t *testing.T) {
+	in := parallelBlockCase(t)
+	in.DraftPassRequests = plan.PassRequestsAll
+	anchor := mustKernel(t, in)
+	fill := mustKernel(t, withPlan(in, func(l *plan.Lowered) { l.Plan.Drafts.BlockQueries = 8 }))
+	if anchor.blockQueries() != 7 || fill.blockQueries() != 8 {
+		t.Fatalf("block queries %d and %d, want 7 (the chain) and 8 (stated)", anchor.blockQueries(), fill.blockQueries())
+	}
+	headless := func(k *Kernel) *Kernel {
+		c := *k
+		p := *k.plan
+		d := *k.plan.Draft
+		d.Head.Count = 0
+		p.Draft = &d
+		c.plan = &p
+		return &c
+	}
+	decode := kernel.ReqShape{Scheduled: 8, Computed: 4088, PromptLen: 4096}
+	b := kernel.Batch{DecodeThreshold: 8, Reqs: []kernel.ReqShape{decode, decode, decode, decode}}
+	price := func(k *Kernel) float64 { return k.StepTime(b).Overlap.Seconds() }
+	withHead, withoutHead := price(fill)-price(anchor), price(headless(fill))-price(headless(anchor))
+	if withoutHead <= 0 {
+		t.Fatalf("the bonus query adds %.9g s to the layers; it runs through them", withoutHead)
+	}
+	if math.Abs(withHead-withoutHead) > 1e-12 {
+		t.Errorf("the bonus query adds %.9g s with the head and %.9g s without it; the head samples the K mask rows only",
+			withHead, withoutHead)
+	}
 }
