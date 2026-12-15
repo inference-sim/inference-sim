@@ -62,7 +62,11 @@ concurrency:
 
 # Read-only token for every job, whatever the repository default: jobs on the scale sets get no
 # write credential (actions/checkout persists the token). Nothing here needs more: upload-artifact
-# and the cache use the runtime token, and the oracle workflows declare the same.
+# and the cache use the runtime token, and the oracle workflows declare the same. Two hosted jobs
+# are the exceptions, each with one write scope: cache-prune, which runs only after cache-warm and
+# deletes superseded cache entries (actions: write), and nightly-report, which opens or updates the
+# nightly-failure issue (issues: write). scripts/ci_cache_prune_test.go holds every other job to
+# read-only.
 permissions:
   contents: read
 
@@ -1601,6 +1605,48 @@ jobs:
             ~/.cache/go-build
           key: go-build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.mod', 'go.sum') }}-${{ github.sha }}
 
+  # Every cache-warm save adds an entry of about 1 GB under its commit's key, and a restore by
+  # prefix reads only the newest, so the older ones only fill the 10 GB quota and push out rarely
+  # read entries (#2934). Keep the ref's newest two of each runner type cache-warm saves (one a job
+  # may have just restored, and two merges close together) and delete the rest. A failure only
+  # warns: the entries stay, and the next save retries. It has a write permission, so it runs on
+  # a hosted runner, never a scale-set pod (whose tokens stay read-only,
+  # k8s/ci/README.md), and checks out nothing. PREFIXES lists cache-warm's legs: the all leg on
+  # an X64 runner or pod, the bytegate leg on ubuntu-24.04-arm.
+  cache-prune:
+    needs: cache-warm
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Delete the superseded Go build caches
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREFIXES: go-build-Linux-X64- go-build-Linux-ARM64-
+          REF: ${{ github.ref }}
+          KEEP: "2"
+        run: |
+          set -uo pipefail
+          api="$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/caches"
+          hdr=(-H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" -H "X-GitHub-Api-Version: 2022-11-28")
+          for prefix in $PREFIXES; do
+            if ! list="$(curl -sSf "${hdr[@]}" --get "$api" --data-urlencode "key=$prefix" --data-urlencode "ref=$REF" -d per_page=100)" ||
+              ! old="$(printf '%s\n' "$list" | jq -r --arg p "$prefix" --argjson keep "$KEEP" \
+                '[.actions_caches[] | select(.key | startswith($p))] | sort_by(.created_at) | reverse | .[$keep:][] | "\(.id) \(.key)"')"; then
+              echo "::warning::could not list the caches under $prefix on $REF; leaving them for the next save"
+              continue
+            fi
+            while read -r id key; do
+              [ -n "$id" ] || continue
+              if curl -sSf -X DELETE "${hdr[@]}" "$api/$id" > /dev/null; then
+                echo "deleted $key ($id)"
+              else
+                echo "::warning::could not delete $key ($id); the next save retries"
+              fi
+            done <<< "$old"
+          done
+
   # The oracle environments the oracle scale set restores, kept in main's cache scope, which every
   # pull request reads: a pod restores only an entry a pod saved (no zstd there, so actions/cache
   # uses gzip), and an entry saved under a pull request is that pull request's alone. Without it a
@@ -1736,8 +1782,8 @@ jobs:
         working-directory: engines/vllm
         run: python3 -I oracle/list_recordings.py
 
-      # The upgrade report (design 12.4) over synthetic trees. engines/upgrade is a path no class of
-      # scripts/ci-changes.sh names, so a change there runs every group, this one included.
+      # The upgrade report (design 12.4) over synthetic trees. scripts/ci-changes.sh sends a change
+      # under engines/upgrade to the vllm group, so this job runs it.
       - name: The upgrade report's tests
         run: |
           set -euo pipefail
