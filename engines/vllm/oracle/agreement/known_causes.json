@@ -6058,6 +6058,7 @@
   "inkling-2-small",
   "inkling-2-small-mxfp8",
   "mimo-v2-flash",
+  "mimo-v2.5",
   "mistral-large-3-675b-instruct-2512",
   "mistral-large-3-675b-instruct-2512-nvfp4",
   "mistral-large-4-1t-a52b",
@@ -6200,6 +6201,7 @@
   "beam-1.0-501b-a23b-dflash2": "DFlash2BeamDraftModel is a speculative model at vLLM 3b3ffc977c2acdaebfd3b02ac61ad88584266408 (vllm/model_executor/models/registry.py:701), served only beside its targets (model.yaml targets), and new to the catalog in this change, and the agreement space was not re-recorded with it: enrolment needs gen_cases.py run over the whole catalog, which changes the committed cases' sha256, and record.py then re-records every case's verdict at the pin, including the hash-pinned configs fetched with the access token",
   "beam-1.0-501b-a23b-fp8": "BeamForCausalLM is native at vLLM 3b3ffc977c2acdaebfd3b02ac61ad88584266408 (vllm/model_executor/models/registry.py:84) and new to the catalog in this change, and the agreement space was not re-recorded with it: enrolment needs gen_cases.py run over the whole catalog, which changes the committed cases' sha256, and record.py then re-records every case's verdict at the pin, including the hash-pinned configs fetched with the access token",
   "beam-1.0-501b-a23b-nvfp4": "BeamForCausalLM is native at vLLM 3b3ffc977c2acdaebfd3b02ac61ad88584266408 (vllm/model_executor/models/registry.py:84) and new to the catalog in this change, and the agreement space was not re-recorded with it: enrolment needs gen_cases.py run over the whole catalog, which changes the committed cases' sha256, and record.py then re-records every case's verdict at the pin, including the hash-pinned configs fetched with the access token",
-  "gpt-oss-20b": "GptOssForCausalLM is native at vLLM 3b3ffc977c2acdaebfd3b02ac61ad88584266408 (vllm/model_executor/models/registry.py:125) and new to the catalog in this change, and the agreement space was not re-recorded with it: enrolment needs gen_cases.py run over the whole catalog, which changes the committed cases' sha256, and record.py then re-records every case's verdict at the pin, including the hash-pinned configs fetched with the access token"
+  "gpt-oss-20b": "GptOssForCausalLM is native at vLLM 3b3ffc977c2acdaebfd3b02ac61ad88584266408 (vllm/model_executor/models/registry.py:125) and new to the catalog in this change, and the agreement space was not re-recorded with it: enrolment needs gen_cases.py run over the whole catalog, which changes the committed cases' sha256, and record.py then re-records every case's verdict at the pin, including the hash-pinned configs fetched with the access token",
+  "mimo-v2.5": "MiMoV2ForCausalLM is native at vLLM 3b3ffc977c2acdaebfd3b02ac61ad88584266408 (vllm/model_executor/models/registry.py:183) and it is new to the catalog in this change, and the agreement space was not re-recorded with it: enrolment needs gen_cases.py run over the whole catalog, which changes the committed cases' sha256, and record.py then re-records every case's verdict at the pin, including the hash-pinned configs fetched with the access token"
  }
 }
