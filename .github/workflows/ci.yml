@@ -272,20 +272,82 @@ jobs:
               : > "$lookup_err"
               tree=$(git rev-parse 'HEAD^{tree}')
               pr_head=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$pr" --jq '.head.sha' 2>>"$lookup_err") || pr_head=""
+              echo "pull request #$pr: head ${pr_head:-unknown (lookup failed)}" >&2
               runs=""
+              runs_failed=""
+              run_list=""
               if [ -n "$pr_head" ]; then
-                runs=$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs" -f head_sha="$pr_head" -f event=pull_request -f status=success -f per_page=10 --jq '.workflow_runs[].id' 2>>"$lookup_err") || runs=""
+                runs=$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs" -f head_sha="$pr_head" -f event=pull_request -f status=success -f per_page=10 --jq '.workflow_runs[].id' 2>>"$lookup_err") || { runs=""; runs_failed=1; }
+                run_list=$(printf '%s\n' "$runs" | tr '\n' ' ' | sed 's/ *$//')
+                if [ -n "$runs_failed" ]; then
+                  echo "pull request #$pr: green pull_request runs of $pr_head: unknown (lookup failed)" >&2
+                else
+                  echo "pull request #$pr: green pull_request runs of $pr_head: ${run_list:-none}" >&2
+                fi
               fi
+              # Each run's record is logged, so a miss names the step that found nothing (#3056).
+              unread=0
               for id in $runs; do
                 record_dir="$RUNNER_TEMP/queue-ci-base-$id"
-                if gh run download "$id" --repo "$GITHUB_REPOSITORY" -n ci-base -D "$record_dir" 2>>"$lookup_err" && [ -f "$record_dir/ci-base.txt" ] \
-                  && [ "$(sed -n 's/^tree=//p' "$record_dir/ci-base.txt")" = "$tree" ]; then
-                  reused=$id
-                  break
+                if ! gh run download "$id" --repo "$GITHUB_REPOSITORY" -n ci-base -D "$record_dir" 2>>"$lookup_err"; then
+                  echo "run $id: its ci-base record did not download" >&2
+                  unread=$((unread + 1))
+                elif [ ! -f "$record_dir/ci-base.txt" ]; then
+                  echo "run $id: its ci-base record has no ci-base.txt" >&2
+                  unread=$((unread + 1))
+                else
+                  recorded=$(sed -n 's/^tree=//p' "$record_dir/ci-base.txt") || recorded=""
+                  echo "run $id: recorded tree ${recorded:-none}" >&2
+                  if [ "$recorded" = "$tree" ]; then
+                    reused=$id
+                    break
+                  fi
                 fi
               done
               if [ -z "$reused" ]; then
                 echo "pull request #$pr: no green run recorded this tree ($tree); selecting groups from the diff with main" >&2
+                # The queue commit has the pull request head's own tree only when nothing is queued
+                # ahead and main has not moved since the head was pushed: then a green run of the
+                # head should have been reused. Say so on the run's summary, with every ci.yml run
+                # of the head, without failing the job (#3056).
+                # When the head or its tree cannot be looked up, nothing can say whether a reuse
+                # was missed, so that warns too.
+                pr_tree=""
+                if [ -n "$pr_head" ]; then
+                  pr_tree=$(gh api "repos/$GITHUB_REPOSITORY/commits/$pr_head" --jq '.commit.tree.sha' 2>>"$lookup_err") || pr_tree=""
+                  echo "pull request #$pr: tree of $pr_head: ${pr_tree:-unknown (lookup failed)}" >&2
+                fi
+                note=""
+                if [ -s "$lookup_err" ]; then
+                  note=" (lookup errors below)"
+                fi
+                if [ -z "$pr_head" ]; then
+                  echo "::warning::merge-queue reuse not checked for #$pr: the pull request lookup failed$note"
+                elif [ -z "$pr_tree" ]; then
+                  echo "::warning::merge-queue reuse not checked for #$pr: the commit lookup of $pr_head failed$note"
+                fi
+                if [ -n "$pr_tree" ] && [ "$pr_tree" = "$tree" ]; then
+                  if all_runs=$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs" -f head_sha="$pr_head" -f per_page=20 --jq '.workflow_runs[] | "\(.id) \(.event) \(.status) \(.conclusion)"' 2>>"$lookup_err"); then
+                    all_runs=${all_runs:-none}
+                  else
+                    all_runs="unknown (lookup failed)"
+                  fi
+                  echo "pull request #$pr: every ci.yml run of $pr_head (id event status conclusion):" >&2
+                  printf '%s\n' "$all_runs" | sed 's/^/  /' >&2
+                  if [ -n "$runs_failed" ]; then
+                    why="the green-run lookup failed"
+                  elif [ "$unread" -gt 0 ]; then
+                    why="$unread of its green runs ($run_list) had a ci-base record that could not be read"
+                  elif [ -n "$runs" ]; then
+                    why="none of its green runs ($run_list) recorded that tree"
+                  else
+                    why="the lookup returned no green pull_request run of it"
+                  fi
+                  if [ -s "$lookup_err" ]; then
+                    note=" (lookup errors below)"
+                  fi
+                  echo "::warning::merge-queue reuse missed for #$pr: tree $tree is the head's ($pr_head), but $why$note"
+                fi
                 if [ -s "$lookup_err" ]; then
                   echo "the lookups reported: $(tr '\n' ' ' < "$lookup_err")" >&2
                 fi
@@ -1674,8 +1736,8 @@ jobs:
         working-directory: engines/vllm
         run: python3 -I oracle/list_recordings.py
 
-      # The upgrade report (design 12.4) over synthetic trees. engines/upgrade is a path no class of
-      # scripts/ci-changes.sh names, so a change there runs every group, this one included.
+      # The upgrade report (design 12.4) over synthetic trees. scripts/ci-changes.sh sends a change
+      # under engines/upgrade to the vllm group, so this job runs it.
       - name: The upgrade report's tests
         run: |
           set -euo pipefail

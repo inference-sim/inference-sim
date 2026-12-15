@@ -3045,6 +3045,37 @@ def handler_dense(cfg, raw, model):
     return [kind], {"pattern": ["dense"], "repeat": layers}
 
 
+# The per-layer attention keys of a Granite config that make its layers differ from one
+# another: vLLM's granite_layer_attn_params reads layer_types (a sliding window on the layers
+# it names), attention_sinks (per-head sink logits) and layer_rope_theta (a per-layer RoPE base)
+# (vllm/model_executor/models/granite.py:80-109@3b3ffc97). handler_dense prices one uniform
+# full-attention layer, so a config stating any of them is refused rather than mispriced.
+GRANITE_PER_LAYER_KEYS = ("layer_types", "attention_sinks", "layer_rope_theta")
+
+
+def handler_granite(cfg, raw, model):
+    """Granite (GraniteForCausalLM): Llama's decoder, GQA attention and a SiLU-gated dense MLP,
+    with four scalar multipliers (embedding, attention scale, residual branch, logits), none of
+    which is a weight or a GEMM. vLLM's GraniteModel scales the embedding, each residual branch
+    and the logits by a constant (granite.py:306, 311, 379, 447-452@3b3ffc97), elementwise work
+    torch.compile fuses into the neighboring kernels, so the layer is handler_dense's.
+
+    The head ties to the embedding exactly when the config's tie_word_embeddings says so
+    (granite.py:444-445@3b3ffc97); transformers' GraniteConfig defaults it to false, the
+    deriver's reading of an absent key. A sliding_window value alone is inert: vLLM reads it only
+    on the layers layer_types names, which this handler refuses."""
+    stated = [k for k in GRANITE_PER_LAYER_KEYS if cfg.get(k) is not None]
+    if stated:
+        raise DeriveError(f"{model}: the config states {stated}, per-layer attention this "
+                          f"handler does not price (granite.py:80-109@3b3ffc97)")
+    act = cfg.get("hidden_act", "silu")
+    if act != "silu":
+        # GraniteMLP raises on any other activation (granite.py:138-141@3b3ffc97).
+        raise DeriveError(f"{model}: hidden_act is {act!r}; vLLM's GraniteMLP runs silu only")
+    dense = {k: v for k, v in cfg.items() if k not in ALIASES["sliding_window"]}
+    return handler_dense(dense, raw, model)
+
+
 def handler_dense_placed(cfg, raw, model):
     """Llama, priced by handler_dense, with a ModelOpt checkpoint's widths placed node by
     node: NVIDIA's Llama-3.3-70B-Instruct FP8 and FP4 state their quantization only in
@@ -10519,6 +10550,7 @@ HANDLERS = {
     "LlamaForCausalLM": handler_dense_placed,
     "LlamaForCausalLMEagle3": handler_llama_eagle3,
     "MistralForCausalLM": handler_dense,
+    "GraniteForCausalLM": handler_granite,
     "Qwen2ForCausalLM": handler_dense,
     "Qwen3ForCausalLM": handler_dense,
     # vLLM v0.33.0 builds Qwen3-VL's decoder as Qwen3LLMForCausalLM from text_config with
