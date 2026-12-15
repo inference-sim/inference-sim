@@ -2855,6 +2855,10 @@ qwen3-30b-a3b	layer:attn_moe	All2All	moe_dispatch_combine	0		expert_parallel
 qwen3-30b-a3b	layer:attn_moe	AllReduce	attn_out	0		tensor_parallel
 qwen3-30b-a3b	layer:attn_moe	AllReduce	mlp_out	0		tensor_parallel_unless_sp_moe
 qwen3-30b-a3b	layer:attn_moe	GEMM	router	0	replicated	
+qwen3-coder-480b-a35b-instruct	layer:attn_moe	All2All	moe_dispatch_combine	0		expert_parallel
+qwen3-coder-480b-a35b-instruct	layer:attn_moe	AllReduce	attn_out	0		tensor_parallel
+qwen3-coder-480b-a35b-instruct	layer:attn_moe	AllReduce	mlp_out	0		tensor_parallel_unless_sp_moe
+qwen3-coder-480b-a35b-instruct	layer:attn_moe	GEMM	router	0	replicated	
 qwen3-vl-32b-instruct	layer:dense	AllReduce	attn_out	0		tensor_parallel
 qwen3-vl-32b-instruct	layer:dense	AllReduce	mlp_out	0		tensor_parallel
 qwen3-vl-32b-instruct	encoder.0.image.embedding	gemm	patch_embed	0	replicated	
