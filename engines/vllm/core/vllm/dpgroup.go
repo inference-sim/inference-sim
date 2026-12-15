@@ -721,6 +721,12 @@ func (g *DPGroup) RankSnapshot(rank int) engine.State {
 // the same figure KVCacheCapacity reports for the group.
 func (g *DPGroup) RankKVCacheCapacity(rank int) kv.Capacity { return g.ranks[rank].e.KVCacheCapacity() }
 
+// RankOffloadMetrics is one rank's OffloadMetrics: each rank's engine core runs its own connector
+// and its logger publishes under that engine's index.
+func (g *DPGroup) RankOffloadMetrics(rank int) ([]string, []map[string]string, int64, int64) {
+	return g.ranks[rank].e.OffloadMetrics()
+}
+
 // StepDue reports whether a lockstep iteration would run at now: the group has work on ANY rank
 // (not only rank 0), no iteration is under way or mid-dummy, and a batch slot is free. It is the
 // guard the leader's group step uses to decide whether to step; the conditions are Schedule's own
