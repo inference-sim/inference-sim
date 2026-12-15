@@ -255,6 +255,7 @@ func TestEveryBlockKeyIsAFieldsJSONName(t *testing.T) {
 
 // The pin has none of the extra_config keys. Each is modelled, and its evidence in
 // blis fields must name exactly the builds that take it. The selector names every build.
+// No other field may cite a build-only example.
 func TestNamedBuildKeysAreFieldsJSONNames(t *testing.T) {
 	raw, err := os.ReadFile("../../fields/status.json")
 	if err != nil {
@@ -270,14 +271,25 @@ func TestNamedBuildKeysAreFieldsJSONNames(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	config := map[string]fields.Field{}
+	const dir = "core/engineconfig/testdata/build-only/"
+	config := map[string]fields.Status{}
+	got := map[string][]string{}
 	for _, f := range fl.Fields {
 		if f.Source == fields.SourceConfig {
-			config[f.Name] = f
+			config[f.Name] = f.Status
+		}
+		for _, trace := range f.Evidence.Traces {
+			if !strings.HasPrefix(trace, dir) {
+				continue
+			}
+			if _, extra := status.ExtraConfig[f.Name]; f.Source != fields.SourceConfig || !extra {
+				t.Errorf("%s:%s cites %s, reserved for extra_config settings", f.Source, f.Name, trace)
+				continue
+			}
+			got[f.Name] = append(got[f.Name], trace)
 		}
 	}
 
-	const dir = "core/engineconfig/testdata/build-only/"
 	want := map[string][]string{}
 	for name, b := range builds {
 		for _, key := range append([]string{"vllm_build"}, b.Keys...) {
@@ -292,20 +304,13 @@ func TestNamedBuildKeysAreFieldsJSONNames(t *testing.T) {
 			t.Errorf("extra_config[%s] belongs to no named build", key)
 			continue
 		}
-		f, ok := config[key]
-		if !ok || f.Status != fields.StatusModelled {
+		if config[key] != fields.StatusModelled {
 			t.Errorf("fields.json must list %s as a modelled config field", key)
 		}
-		var got []string
-		for _, trace := range f.Evidence.Traces {
-			if strings.HasPrefix(trace, dir) {
-				got = append(got, trace)
-			}
-		}
-		slices.Sort(got)
+		slices.Sort(got[key])
 		slices.Sort(want[key])
-		if !slices.Equal(got, want[key]) {
-			t.Errorf("%s: build-only evidence %v, want %v from builds.go", key, got, want[key])
+		if !slices.Equal(got[key], want[key]) {
+			t.Errorf("%s: build-only evidence %v, want %v from builds.go", key, got[key], want[key])
 		}
 	}
 }
