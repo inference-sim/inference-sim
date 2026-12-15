@@ -268,11 +268,13 @@ classify() {
     # Read by the scripts package's tests (dockerfile_go_version, pr_review).
     Dockerfile|k8s/*)
                                           mark scripts ;;
-    # Read only by the scripts package's tests (auto_review_test.go, claude_md_guards_test.go,
-    # claude_workflow_test.go). cmd's tracked_files_test.go names .claude only to write a fake
-    # .claude/worktrees/ into its own temp repo; it never reads the repository's .claude/, so cmd
-    # does not belong here (#3072).
-    .claude/*)                            mark scripts ;;
+    # Only scripts/auto_review_test.go reads committed .claude/ files, and only under
+    # skills/auto-review/. Other .claude/ files have no reader: the claude_md_guards/claude_workflow
+    # tests match the strings "claude_md_edit"/"needs.claude" in workflow YAML, not .claude/ files,
+    # and cmd/tracked_files_test.go only writes a fake .claude/worktrees/ into a temp dir. (Split
+    # from jgchn's #3076, folded into this PR; #3072.)
+    .claude/skills/auto-review/*)         mark scripts ;;
+    .claude/*)                            hit=1 ;;
     # The invariant registry is read by the core and cluster tests, not only by the scripts
     # package: sim/inv_registry_complete_test.go resolves every cited INV ID against it, and
     # sim/inv1_conservation_test.go and sim/cluster/inv1_conservation_test.go compare INV-1's
