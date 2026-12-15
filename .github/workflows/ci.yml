@@ -1556,6 +1556,12 @@ jobs:
     if: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.save_cache) }}
     runs-on: ${{ matrix.runner || needs.changes.outputs.runner-small || 'ubuntu-latest' }}
     timeout-minutes: 30
+    # The workflow default is contents: read; this job alone also writes the Actions cache, to
+    # delete the superseded Go build entries it leaves behind (the prune step below, #2934). No
+    # other job gains a write permission.
+    permissions:
+      contents: read
+      actions: write
     strategy:
       fail-fast: false
       matrix:
@@ -1600,6 +1606,53 @@ jobs:
           path: |
             ~/.cache/go-build
           key: go-build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.mod', 'go.sum') }}-${{ github.sha }}
+
+      # Delete the superseded Go build caches this scope leaves behind. The save above writes a new
+      # entry per merge, keyed on the commit, and jobs restore by prefix (newest wins), so every
+      # older entry is dead weight minutes after the next save. Left alone they fill the 10 GB cache
+      # quota with copies no job reads, and GitHub then evicts the rarely-read entries that are dear
+      # to rebuild, such as an oracle environment (#2934). Keep the newest two per runner arch (one
+      # covers a job that restored the previous entry just before this save; two covers two merges
+      # landing close together) and delete the rest by id. The entries are this ref's and this
+      # arch's alone (prefix go-build-<os>-<arch>-): the all scope prunes Linux-X64, the bytegate
+      # scope Linux-ARM64. The Go build cache is content-addressed, so a deleted entry can only cost
+      # compile time, never change a result. curl and jq are on both the pods and the hosted ARM
+      # runner; gh is not on the pods. A prune failure is surfaced through best_effort (a ::warning::
+      # and a job-summary line, so a persistent failure such as a lost actions: write is visible, not
+      # silent) and left for the next merge to retry; continue-on-error backstops anything unhandled
+      # so the prune can never fail the warm.
+      - name: Prune superseded Go build caches
+        continue-on-error: true # lint-ok: X22 pruning is housekeeping; a failure only leaves stale entries for the next merge to delete
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OWNER_REPO: ${{ github.repository }}
+          PREFIX: go-build-${{ runner.os }}-${{ runner.arch }}-
+          REF: ${{ github.ref }}
+        run: |
+          set -uo pipefail
+          source scripts/lib-best-effort.sh
+          api() {
+            curl -sS --fail-with-body \
+              -H "Accept: application/vnd.github+json" \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H "X-GitHub-Api-Version: 2022-11-28" "$@"
+          }
+          list="$(api "https://api.github.com/repos/$OWNER_REPO/actions/caches?per_page=100&ref=$REF&sort=created_at&direction=desc")" || {
+            best_effort "cache list failed; leaving entries for the next merge to prune"; exit 0; }
+          ids="$(printf '%s' "$list" | jq -r --arg p "$PREFIX" \
+            '[.actions_caches[] | select(.key | startswith($p))] | sort_by(.created_at) | reverse | .[2:] | .[].id')" || {
+            best_effort "cache list did not parse; leaving entries for the next merge to prune"; exit 0; }
+          if [ -z "$ids" ]; then
+            echo "no superseded $PREFIX caches on $REF to prune"; exit 0
+          fi
+          for id in $ids; do
+            if api -X DELETE "https://api.github.com/repos/$OWNER_REPO/actions/caches/$id" >/dev/null; then
+              echo "deleted superseded cache $id"
+            else
+              best_effort "delete of cache $id failed; leaving it for the next merge to prune"
+            fi
+          done
+          exit 0
 
   # The oracle environments the oracle scale set restores, kept in main's cache scope, which every
   # pull request reads: a pod restores only an entry a pod saved (no zstd there, so actions/cache
