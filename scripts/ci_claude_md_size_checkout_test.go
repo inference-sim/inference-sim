@@ -20,13 +20,14 @@ func TestClaudeMdSizeChecksOutSparsely(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	type ciStep struct {
+		Name string            `yaml:"name"`
+		Uses string            `yaml:"uses"`
+		With map[string]string `yaml:"with"`
+	}
 	var wf struct {
 		Jobs map[string]struct {
-			Steps []struct {
-				Name string            `yaml:"name"`
-				Uses string            `yaml:"uses"`
-				With map[string]string `yaml:"with"`
-			} `yaml:"steps"`
+			Steps []ciStep `yaml:"steps"`
 		} `yaml:"jobs"`
 	}
 	if err := yaml.Unmarshal(raw, &wf); err != nil {
@@ -36,11 +37,7 @@ func TestClaudeMdSizeChecksOutSparsely(t *testing.T) {
 	if !ok {
 		t.Fatal("job claude-md-size missing from ci.yml")
 	}
-	var checkout *struct {
-		Name string            `yaml:"name"`
-		Uses string            `yaml:"uses"`
-		With map[string]string `yaml:"with"`
-	}
+	var checkout *ciStep
 	for i := range job.Steps {
 		if strings.HasPrefix(job.Steps[i].Uses, "actions/checkout@") {
 			checkout = &job.Steps[i]
