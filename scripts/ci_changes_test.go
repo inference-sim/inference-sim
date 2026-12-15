@@ -83,8 +83,15 @@ func TestCIChangesSampleChangeLists(t *testing.T) {
 		paths []string
 		want  []string
 	}{
-		{"a documentation page", []string{"README.md"},
-			groupsOf("core cluster cmd scripts stack structure")},
+		{"the README, read by the cmd tests and rendered by the stack job", []string{"README.md"},
+			groupsOf("cmd stack structure")},
+		{"CLAUDE.md, rendered by the stack job and measured by the size guard", []string{"CLAUDE.md"},
+			groupsOf("stack claudemd structure")},
+		{"CONTRIBUTING.md, which no test reads", []string{"CONTRIBUTING.md"}, groupsOf("structure")},
+		{"AGENTS.md, which no test reads", []string{"AGENTS.md"}, groupsOf("structure")},
+		{"the auto-review skill, read by the scripts tests", []string{".claude/skills/auto-review/SKILL.md"},
+			groupsOf("scripts structure")},
+		{"another skill, which no test reads", []string{".claude/skills/blis-llmd-upgrade/SKILL.md"}, groupsOf("structure")},
 		{"a test file of the cluster package", []string{"sim/cluster/instance_test.go"},
 			groupsOf("lint cluster cmd structure")},
 		{"production code of the cluster package", []string{"sim/cluster/instance.go"},
@@ -127,7 +134,7 @@ func TestCIChangesSampleChangeLists(t *testing.T) {
 		{"go.sum", []string{"go.sum"}, everything},
 		{"a path no class names", []string{"newdir/file.txt"}, everything},
 		{"two changes add up", []string{"testdata/trace-v3/a.csv", "README.md"},
-			groupsOf("workload core cluster cmd scripts stack structure")},
+			groupsOf("workload cmd stack structure")},
 		{"substrate production code runs every job", []string{"substrate/kernel/step.go"}, everything},
 		{"a substrate test file stays in its own group", []string{"substrate/kernel/step_test.go"},
 			groupsOf("lint cmd substrate structure")},

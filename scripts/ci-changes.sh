@@ -206,10 +206,15 @@ classify() {
     # test opens another file under docs/, and `structure` (every change) checks their links.
     docs/support-matrix.tsv|docs/support-matrix.md) mark cmd ;;
     docs/*)                               hit=1 ;;
-    README.md|CONTRIBUTING.md)
-                                          mark core cluster cmd scripts stack ;;
-    AGENTS.md)                            mark core cluster cmd scripts stack workload other ;;
-    CLAUDE.md)                            mark core cluster cmd scripts stack workload other claudemd ;;
+    # The root Markdown files run only the jobs that open them (#3072).
+    # cmd/example_scenarios_test.go and cmd/result_memory_test.go read README.md; the stack job's
+    # versions-doc -check renders the generated blocks of README.md and CLAUDE.md
+    # (internal/stack.RenderedDocs); the claude-md-size job measures CLAUDE.md. No test opens
+    # CONTRIBUTING.md or AGENTS.md: the AGENTS.md copy of the invariant registry is checked by
+    # blis.yml, which this filter does not gate.
+    README.md)                            mark cmd stack ;;
+    CLAUDE.md)                            mark stack claudemd ;;
+    CONTRIBUTING.md|AGENTS.md)            hit=1 ;;
     examples/*|examplescenarios/*)        mark workload cmd ;;
     # The filter and the shard tools are bash with their own unit tests in the scripts package
     # (ci_changes/ci_shard/ci_parallel/ci_runners/ci_edit), so a change there runs `scripts` (those
@@ -254,7 +259,10 @@ classify() {
     # Read by the scripts package's tests (dockerfile_go_version, pr_review).
     Dockerfile|k8s/*)
                                           mark scripts ;;
-    .claude/*)                            mark scripts cmd ;;
+    # scripts/auto_review_test.go reads the auto-review skill; no test opens another file under
+    # .claude/ (cmd/tracked_files_test.go writes a fake .claude/ in a temporary directory).
+    .claude/skills/auto-review/*)         mark scripts ;;
+    .claude/*)                            hit=1 ;;
     # The invariant registry is read by the core and cluster tests, not only by the scripts
     # package: sim/inv_registry_complete_test.go resolves every cited INV ID against it, and
     # sim/inv1_conservation_test.go and sim/cluster/inv1_conservation_test.go compare INV-1's
