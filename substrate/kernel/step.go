@@ -741,6 +741,10 @@ func (k *Kernel) priceLayers(layers []price.PlannedLayer, fits [][]gemmFit, kv [
 					l.AttnIndexTopK, l.AttnCompressRatio)
 			case l.AttnWindow > 0:
 				layerCausalFLOPs = windowedCausalFLOPs(s.prefillChunks, l.AttnWindow)
+			case l.AttnChunk > 0:
+				// Chunked local attention: a query reads only its own chunk's keys
+				// (ChunkedLocalAttention, vllm/model_executor/models/llama4.py:248-262@3b3ffc97).
+				layerCausalFLOPs = chunkedCausalFLOPs(s.prefillChunks, l.AttnChunk)
 			}
 			heads := k.attentionHeads(l.AttnQHeads, l.AttnReplicated, l.AttnKind)
 			// ONE LAUNCH ON A ONE-KERNEL BACKEND. Where full or windowed attention runs on

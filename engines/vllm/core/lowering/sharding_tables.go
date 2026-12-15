@@ -542,6 +542,13 @@ var collectiveEmitByArch = map[string]map[string]emitCondition{
 	"Inkling2ForConditionalGeneration": {
 		"layer|false|true|AllReduce|mlp_out|false": "tensor_parallel",
 	},
+	// Llama-4's dense layers are a plain LlamaMLP whose down projection reduces itself under any
+	// layout (reduce_results defaults to True, vllm/model_executor/models/llama.py:82-110@3b3ffc97;
+	// built without it at llama4.py:346-353@3b3ffc97); only its Llama4MoE layers follow
+	// use_sequence_parallel_moe.
+	"Llama4ForConditionalGeneration": {
+		"layer|false|true|AllReduce|mlp_out|false": "tensor_parallel",
+	},
 	"PixtralForConditionalGeneration": {
 		"layer|false|true|AllReduce|mlp_out|false": "tensor_parallel",
 	},
