@@ -191,6 +191,11 @@ classify() {
     testdata/recurrent/*)                 mark cmd ;;
     testdata/goldendataset.json)          mark cluster llmd root ;;
     testdata/README.md)                   mark other ;;
+    # The recorded sharding layouts: the engines' lowering tests (engines/vllm/core/lowering,
+    # engines/sglang/lower) and the cost model's tests (substrate/kernel/...) open them.
+    testdata/graph-sharding/*)            mark vllm sglang substrate ;;
+    # cmd/result_fieldmap_test.go reads the field-map table.
+    testdata/result-field-map.md)         mark cmd ;;
     # cmd/cluster_matrix_test.go reads (and with -update-matrix writes) the support matrix; no
     # test opens another file under docs/, and `structure` (every change) checks their links.
     docs/support-matrix.tsv|docs/support-matrix.md) mark cmd ;;
