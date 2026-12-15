@@ -194,7 +194,7 @@ classify() {
     # The recorded sharding layouts: the engines' lowering tests (engines/vllm/core/lowering,
     # engines/sglang/lower) and the cost model's tests (substrate/kernel/...) open them.
     testdata/graph-sharding/*)            mark vllm sglang substrate ;;
-    # cmd/result_fieldmap_test.go and cmd/result_testhelpers_test.go read the field-map table.
+    # cmd/result_fieldmap_test.go reads the field-map table.
     testdata/result-field-map.md)         mark cmd ;;
     # cmd/cluster_matrix_test.go reads (and with -update-matrix writes) the support matrix; no
     # test opens another file under docs/, and `structure` (every change) checks their links.
