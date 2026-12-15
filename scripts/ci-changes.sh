@@ -206,8 +206,9 @@ classify() {
     # test opens another file under docs/, and `structure` (every change) checks their links.
     docs/support-matrix.tsv|docs/support-matrix.md) mark cmd ;;
     docs/*)                               hit=1 ;;
-    # README.md has two readers (deletion-run #3072): cmd/example_scenarios_test.go runs every
-    # `blis` command the README documents, and it carries a stack.json generated block the stack
+    # README.md has three readers (deletion-run #3072): cmd/example_scenarios_test.go runs every
+    # `blis` command the README documents, cmd/result_memory_test.go checks its memory paragraph's
+    # field names, and it carries a stack.json generated block the stack
     # job's `versions-doc -check` validates (internal/stack RenderedDocs). No core/cluster/scripts
     # test reads it.
     README.md)                            mark cmd stack ;;
