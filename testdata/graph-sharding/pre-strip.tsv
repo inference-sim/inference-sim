@@ -1790,6 +1790,8 @@ gpt-oss-20b	layer:swa_moe	All2All	moe_dispatch_combine	0		expert_parallel
 gpt-oss-20b	layer:swa_moe	AllReduce	attn_out	0		tensor_parallel
 gpt-oss-20b	layer:swa_moe	AllReduce	mlp_out	0		tensor_parallel_unless_sp_moe
 gpt-oss-20b	layer:swa_moe	GEMM	router	0	replicated	
+granite-4.2-30b	layer:dense	AllReduce	attn_out	0		tensor_parallel
+granite-4.2-30b	layer:dense	AllReduce	mlp_out	0		tensor_parallel
 granite-guardian-4.1-8b	layer:dense	AllReduce	attn_out	0		tensor_parallel
 granite-guardian-4.1-8b	layer:dense	AllReduce	mlp_out	0		tensor_parallel
 hy3-fp8	layer:attn_dense	AllReduce	attn_out	0		tensor_parallel
