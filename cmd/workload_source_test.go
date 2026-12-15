@@ -113,7 +113,7 @@ func TestEachCommandResolvesTheKindsItAcceptsAndRefusesTheRest(t *testing.T) {
 }
 
 // SIM-24: replay's --concurrency states an agentic corpus's lanes. Beside a trace it states
-// generated clients, a second source, and replay refuses it by name as estimate does, rather than
+// generated clients, a second source, and replay refuses it by name, rather than
 // replaying the trace with the option silently unused.
 func TestReplayRefusesConcurrencyBesideATrace(t *testing.T) {
 	c := sourceCommand(t, "replay")

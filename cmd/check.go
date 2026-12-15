@@ -239,7 +239,7 @@ func (e codedError) Unwrap() []error { return []error{e.err, e.code} }
 func checkRequested(cmd *cobra.Command) bool {
 	f := cmd.Flags().Lookup("check")
 	if f == nil {
-		return false // blis estimate has no --check
+		return false // a command without a --check flag
 	}
 	if f.Changed {
 		return checkOnly
