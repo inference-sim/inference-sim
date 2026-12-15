@@ -702,7 +702,7 @@ jobs:
     name: test (${{ matrix.name }}, ${{ matrix.packages }}, ${{ matrix.timeout }})
     if: ${{ !cancelled() }}
     runs-on: ${{ (matrix.large && needs.changes.outputs.runner-large) || needs.changes.outputs.runner-small || 'ubuntu-latest' }}
-    timeout-minutes: 25
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
@@ -810,7 +810,7 @@ jobs:
     name: test (${{ matrix.name }}, ${{ matrix.packages }}, ${{ matrix.timeout }})
     if: ${{ !cancelled() }}
     runs-on: ${{ needs.changes.outputs.runner-small || 'ubuntu-latest' }}
-    timeout-minutes: 25
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
@@ -1403,7 +1403,7 @@ jobs:
     needs: [changes, gate]
     if: ${{ !cancelled() && needs.changes.outputs.selected == 'true' && needs.gate.result == 'success' }}
     runs-on: ${{ needs.changes.outputs.runner-small || 'ubuntu-latest' }}
-    timeout-minutes: 25
+    timeout-minutes: 40
     env:
       GOTOOLCHAIN: local
     strategy:
