@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -90,10 +91,13 @@ func TestCIChangesMergeGroupDiffsTheWholeQueueBranch(t *testing.T) {
 }
 
 // reuseStub writes a stub gh to a new directory and returns that directory. `api .../pulls/<n>`
-// prints STUB_PR_HEAD (STUB_PR_FAIL fails it). The run lookup (api .../workflows/ci.yml/runs)
+// prints STUB_PR_HEAD (STUB_PR_FAIL fails it), and the commit lookup (api .../commits/<sha>)
+// answers with STUB_PR_TREE as the commit's tree and applies the step's --jq (fails when it is
+// unset). The run lookup (api .../workflows/ci.yml/runs)
 // keeps the runs in STUB_RUNS whose head_sha, event and status (a run's conclusion, success when
-// absent) match its -f filters, as GitHub does, and
-// applies the step's --jq (STUB_LIST_FAIL fails it). `run download <id>` copies STUB_RECORD_<id>
+// absent) match the -f filters it is given, as GitHub does, and
+// applies the step's --jq (STUB_LIST_FAIL fails it, and STUB_ALL_RUNS_FAIL fails only the listing
+// with no event filter, each with an error on stderr). `run download <id>` copies STUB_RECORD_<id>
 // into the -D directory and fails when there is none.
 func reuseStub(t *testing.T) string {
 	t.Helper()
@@ -113,9 +117,11 @@ case "$1" in
   api)
     case "$*" in
       */pulls/*) [ -z "${STUB_PR_FAIL:-}" ] || exit 1; echo "$STUB_PR_HEAD" ;;
+      */commits/*) [ -n "${STUB_PR_TREE:-}" ] || exit 1; jq -n --arg t "$STUB_PR_TREE" '{commit: {tree: {sha: $t}}}' | jq -r "$jqexpr" ;;
       */workflows/ci.yml/runs*)
-        [ -z "${STUB_LIST_FAIL:-}" ] || exit 1
-        jq --arg s "$sha" --arg e "$event" --arg c "$status" '{workflow_runs: [.workflow_runs[] | select(.head_sha == $s and .event == $e and ($c == "" or (.conclusion // "success") == $c))]}' "$STUB_RUNS" | jq -r "$jqexpr" ;;
+        [ -z "${STUB_LIST_FAIL:-}" ] || { echo "HTTP 502: run list unavailable" >&2; exit 1; }
+        [ -n "$event" ] || [ -z "${STUB_ALL_RUNS_FAIL:-}" ] || { echo "HTTP 502: all runs unavailable" >&2; exit 1; }
+        jq --arg s "$sha" --arg e "$event" --arg c "$status" '{workflow_runs: [.workflow_runs[] | select(.head_sha == $s and ($e == "" or .event == $e) and ($c == "" or (.conclusion // "success") == $c))]}' "$STUB_RUNS" | jq -r "$jqexpr" ;;
       *) echo "unexpected gh $*" >&2; exit 1 ;;
     esac ;;
   run)
@@ -220,45 +226,84 @@ func TestCIChangesMergeGroupReusesAGreenPullRequestRunOnTheSameTree(t *testing.T
 	}
 	green := stubRuns(t, map[string]any{"id": 42, "head_sha": head, "event": "pull_request"})
 	none := filterOutput(t, "--none")
+	// The head's own tree: a queue commit on base has it, one on ahead or moved does not.
+	headTree := "STUB_PR_TREE=" + r.git("rev-parse", head+"^{tree}")
+	// GitHub acts on a workflow command only at the start of a line.
+	missed := regexp.MustCompile(`(?m)^::warning::merge-queue reuse missed for #7`)
+	// A green run of the same head from another event is listed first: only a pull_request run's
+	// record may be reused, so the reuse below must still name run 42.
+	greenAndPush := stubRuns(t,
+		map[string]any{"id": 41, "head_sha": head, "event": "push"},
+		map[string]any{"id": 42, "head_sha": head, "event": "pull_request"})
 
+	// More lines a case's log must hold: each failed lookup is named as failed, not as empty,
+	// and a warning points to the lookup errors exactly when there are some.
+	also := map[string][]string{
+		"the record names another tree": {"recorded that tree\n"},
+		"only the every-run listing fails": {"conclusion):\n  unknown (lookup failed)\n",
+			"recorded that tree (lookup errors below)\n", "the lookups reported: HTTP 502: all runs unavailable"},
+		"no green run of this head":     {"green pull_request runs of " + head + ": none\n", "conclusion):\n  none\n"},
+		"the pull request lookup fails": {"pull request #7: head unknown (lookup failed)"},
+		"the commit lookup fails":       {"tree of " + head + ": unknown (lookup failed)"},
+		"the run lookup fails": {"green pull_request runs of " + head + ": unknown (lookup failed)",
+			"conclusion):\n  unknown (lookup failed)\n", "lookup failed (lookup errors below)\n",
+			"the lookups reported: HTTP 502: run list unavailable"},
+	}
+
+	// warn: the queue commit has the head's tree but no run was reused, so the job warns (#3056).
+	// log: a line the job prints about the lookup, naming the step that found nothing.
 	for _, c := range []struct {
 		name       string
 		on, mqBase string
 		env        []string
 		reuse      bool
 		changed    string
+		warn       bool
+		log        string
 	}{
 		{"main has not moved since the green run", base, base,
-			[]string{green, "STUB_RECORD_42=" + tested}, true, ""},
+			[]string{greenAndPush, "STUB_RECORD_41=" + tested, "STUB_RECORD_42=" + tested}, true, "", false, "run 42: recorded tree "},
 		{"a pull request queued ahead", ahead, base,
-			[]string{green, "STUB_RECORD_42=" + tested}, false, "ahead.go ours.go"},
+			[]string{green, "STUB_RECORD_42=" + tested}, false, "ahead.go ours.go", false, "run 42: recorded tree "},
 		{"main moved after the green run", moved, moved,
-			[]string{green, "STUB_RECORD_42=" + tested}, false, "ours.go"},
+			[]string{green, "STUB_RECORD_42=" + tested}, false, "ours.go", false, "run 42: recorded tree "},
 		{"the record names another tree", base, base,
-			[]string{green, "STUB_RECORD_42=" + other}, false, "ours.go"},
+			[]string{green, "STUB_RECORD_42=" + other}, false, "ours.go", true, "none of its green runs (42) recorded that tree"},
 		{"a record from before trees were recorded", base, base,
-			[]string{green, "STUB_RECORD_42=" + oldRecord}, false, "ours.go"},
+			[]string{green, "STUB_RECORD_42=" + oldRecord}, false, "ours.go", true, "run 42: recorded tree none"},
 		{"the run that recorded this tree failed", base, base,
-			[]string{stubRuns(t, map[string]any{"id": 42, "head_sha": head, "event": "pull_request", "conclusion": "failure"}), "STUB_RECORD_42=" + tested}, false, "ours.go"},
+			[]string{stubRuns(t, map[string]any{"id": 42, "head_sha": head, "event": "pull_request", "conclusion": "failure"}), "STUB_RECORD_42=" + tested}, false, "ours.go", true, "  42 pull_request null failure"},
 		{"the green run has no record", base, base,
-			[]string{green}, false, "ours.go"},
+			[]string{green}, false, "ours.go", true, "1 of its green runs (42) had a ci-base record that could not be read"},
 		{"no green run of this head", base, base,
-			[]string{stubRuns(t, map[string]any{"id": 42, "head_sha": ahead, "event": "pull_request"}), "STUB_RECORD_42=" + tested}, false, "ours.go"},
+			[]string{stubRuns(t, map[string]any{"id": 42, "head_sha": ahead, "event": "pull_request"}), "STUB_RECORD_42=" + tested}, false, "ours.go", true, "the lookup returned no green pull_request run of it"},
 		{"the pull request lookup fails", base, base,
-			[]string{green, "STUB_RECORD_42=" + tested, "STUB_PR_FAIL=1"}, false, "ours.go"},
+			[]string{green, "STUB_RECORD_42=" + tested, "STUB_PR_FAIL=1"}, false, "ours.go", false, "\n::warning::merge-queue reuse not checked for #7: the pull request lookup failed\n"},
 		{"the run lookup fails", base, base,
-			[]string{green, "STUB_RECORD_42=" + tested, "STUB_LIST_FAIL=1"}, false, "ours.go"},
+			[]string{green, "STUB_RECORD_42=" + tested, "STUB_LIST_FAIL=1"}, false, "ours.go", true, "but the green-run lookup failed"},
+		{"only the every-run listing fails", base, base,
+			[]string{green, "STUB_RECORD_42=" + other, "STUB_ALL_RUNS_FAIL=1"}, false, "ours.go", true, "run 42: recorded tree 0000000000000000000000000000000000000000"},
+		{"the commit lookup fails", base, base,
+			[]string{green, "STUB_RECORD_42=" + other, "STUB_PR_TREE="}, false, "ours.go", false, "\n::warning::merge-queue reuse not checked for #7: the commit lookup of " + head + " failed\n"},
 		{"a branch that is not a queue branch", base, base,
-			[]string{green, "STUB_RECORD_42=" + tested, "MQ_HEAD_REF=refs/heads/main"}, false, "ours.go"},
+			[]string{green, "STUB_RECORD_42=" + tested, "MQ_HEAD_REF=refs/heads/main"}, false, "ours.go", false, ""},
 	} {
 		q := queueCommit(c.on)
 		r.git("checkout", "-q", "--detach", q)
 		out := r.step(groups, append([]string{
 			"EVENT=merge_group", "PATHS_INPUT=", "HEAD_REF=", "HEAD_REPO=", "FULL=false", "DRAFT=",
 			"MQ_BASE=" + c.mqBase, "MQ_HEAD=" + q, "MQ_HEAD_REF=refs/heads/gh-readonly-queue/main/pr-7-" + c.mqBase,
-			"STUB_PR_HEAD=" + head, "GITHUB_REPOSITORY=o/r", "RUNNER_TEMP=" + t.TempDir(),
+			"STUB_PR_HEAD=" + head, headTree, "GITHUB_REPOSITORY=o/r", "RUNNER_TEMP=" + t.TempDir(),
 			"GITHUB_OUTPUT=" + filepath.Join(t.TempDir(), "out"),
 		}, c.env...)...)
+		if missed.MatchString(out) != c.warn {
+			t.Errorf("%s: warned %v, want %v\n%s", c.name, missed.MatchString(out), c.warn, out)
+		}
+		for _, l := range append([]string{c.log}, also[c.name]...) {
+			if !strings.Contains(out, l) {
+				t.Errorf("%s: no log line %q\n%s", c.name, l, out)
+			}
+		}
 		changed, err := os.ReadFile(filepath.Join(dir, "changed.txt"))
 		if err != nil {
 			t.Fatal(err)
