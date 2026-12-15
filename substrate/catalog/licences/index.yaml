@@ -73,6 +73,12 @@ models:
       - file: MIT.deepseek.txt
         source: https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash/raw/5254448103b6254fc646dacbca1cbbf20e9216c1/LICENSE
         sha256: f2c6c602815669d292889e5be8c802f2ed950653b77999b1584e8e6aed25d040
+  - model: deepseek-v4.1-flash-1017
+    licence: MIT
+    texts:
+      - file: MIT.deepseek.txt
+        source: https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1017/raw/08c8657f02291e11b6f6b63e0e16014f8e748518/LICENSE
+        sha256: f2c6c602815669d292889e5be8c802f2ed950653b77999b1584e8e6aed25d040
   - model: glm-5
     licence: MIT
     texts:
