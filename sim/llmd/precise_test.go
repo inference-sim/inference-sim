@@ -2,10 +2,12 @@ package llmd
 
 import (
 	"fmt"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -17,7 +19,7 @@ import (
 	"github.com/inference-sim/inference-sim/sim/cluster"
 )
 
-// preciseConfig is llm-d's deploy/config/sim-epp-kvcache-config.yaml with its two environment
+// preciseConfig is llm-d's test/e2e/artifacts/config/sim-epp-kvcache-config.yaml with its two environment
 // variables substituted (the model, and a render URL the simulated model servers answer), plus
 // any extra producer parameters.
 func preciseConfig(extra string) string {
@@ -35,6 +37,7 @@ plugins:
       blockSizeTokens: 16
     kvEventsConfig:
       zmqEndpoint: tcp://0.0.0.0:5557
+      allowUntrustedPublishers: true
     indexerConfig:
       kvBlockIndexConfig:
         enableMetrics: false
@@ -126,9 +129,25 @@ func TestPrecisePrefix_EventDelay(t *testing.T) {
 	}
 }
 
-// TestPrecisePrefix_FollowsEvictions: when small caches evict prefixes, the precise index (fed by
-// removed-block events) knows which instance still holds a prefix, where the approximate index
-// keeps believing in blocks long evicted; precise routing then serves more prompts from cache.
+// TestPrecisePrefix_FollowsEvictions: when a small cache evicts blocks of a prefix, the precise
+// index (fed by removed-block events) stops matching them on that pod, so the prefix score drops;
+// the approximate index, which has no eviction signal until its own LRU evicts, still matches the
+// whole prefix there at that moment.
+//
+// The test asserts this at the router: for one request, the score the prefix-cache scorer gives the
+// pod the request goes to. That score is matchBlocks/totalBlocks times the weight (llm-d-router's
+// scorer/prefix/plugin.go:163), so the matched blocks follow from the score and the prompt length:
+// totalBlocks is floor(tokens/16) for the precise producer (preciseprefixcache/producer.go:609) and
+// ceil(tokens/64) for the approximate one, whose block is at least minBlockSizeTokens 64
+// (approximateprefix/plugin.go:63, :407).
+//
+// Mean TTFT is only logged. On llm-d v1.1.0 it no longer separates the two indexes in this scenario:
+// the approximate index sizes itself in router blocks converted from the engine's blocks
+// (approximateprefix/plugin.go:925-928), 160 engine blocks of 16 tokens becoming 40 router blocks of
+// 64, so it no longer outlives the engine's cache by 4x; and the max-score picker breaks ties by a
+// strict per-pool round-robin (picker/maxscore/picker.go:108-121), so 12 groups land 4 per instance
+// under both indexes. A partly evicted prefix still scores highest on the same pod under both, so
+// both route alike (2389 us each, against 2402 and 3941 us on the fork before v1.1.0).
 func TestPrecisePrefix_FollowsEvictions(t *testing.T) {
 	const approx = `apiVersion: llm-d.ai/v1
 kind: EndpointPickerConfig
@@ -144,24 +163,89 @@ schedulingProfiles:
   - pluginRef: prefix-cache-scorer
     weight: 10
 `
-	ttft := func(config string) float64 {
+	const prefixLen, weight = 512, 10.0
+	type routed struct {
+		inst    string
+		matched int // prefix blocks the index matched on inst
+		removed int // blocks inst's engine had reported removed when the request was routed
+	}
+	run := func(config string, blockTokens int, ceil bool) (map[string]routed, float64) {
 		dep := testDeployment(3)
 		// A few prompts' worth per instance. 160, not 120: under #1946's engine admission (#1943,
 		// #1948) a 120-block engine thrashes and records no prefix hit at all, even on main with
 		// one instance, so no prefix index could be compared there.
 		editEngine(&dep, func(c *cengine.SimConfig) { c.KVCacheConfig = cengine.NewKVCacheConfig(160, 16, 0, 0, 0, 0) })
-		run := runPrecise(t, dep, prefixGroups(12, 6, 512, 20000), config, Options{})
-		m := run.cs.AggregatedMetrics()
+		reqs := prefixGroups(12, 6, prefixLen, 20000)
+		tokens := map[string]int{}
+		for _, r := range reqs {
+			tokens[r.ID] = len(r.InputTokens)
+		}
+		cs := newCluster(dep, cluster.NewSliceRequestSource(reqs), nil)
+		gw := New(Options{Model: "test-model", EPPFlags: append(DefaultEPPFlags(), "--config-text="+config)})
+		removed := map[string]int{}
+		out := map[string]routed{}
+		gw.observe = func(kind, detail string) {
+			f := strings.Fields(detail)
+			switch kind {
+			case "kvevent":
+				if f[len(f)-1] == "true" {
+					removed[f[0]]++
+				}
+			case "score":
+				score, err := strconv.ParseFloat(f[2], 64)
+				if err != nil {
+					t.Fatalf("score %q: %v", detail, err)
+				}
+				total := tokens[f[0]] / blockTokens
+				if ceil && tokens[f[0]]%blockTokens != 0 {
+					total++
+				}
+				m := score / weight * float64(total)
+				if math.Abs(m-math.Round(m)) > 1e-6 {
+					t.Fatalf("%s: score %g is not a whole number of %d blocks out of %d", f[0], score, blockTokens, total)
+				}
+				out[f[0]] = routed{inst: f[1], matched: int(math.Round(m)), removed: removed[f[1]]}
+			}
+		}
+		cs.SetGateway(gw)
+		if err := cs.Run(); err != nil {
+			t.Fatalf("Run: %v", err)
+		}
+		m := cs.AggregatedMetrics()
 		var sum float64
 		for _, v := range m.RequestTTFTs {
 			sum += v
 		}
-		return sum / float64(len(m.RequestTTFTs))
+		return out, sum / float64(len(m.RequestTTFTs))
 	}
-	precise, approximate := ttft(preciseConfig("")), ttft(approx)
-	t.Logf("mean TTFT: precise %.0f us, approximate %.0f us", precise, approximate)
-	if precise >= approximate {
-		t.Errorf("precise prefix routing (%.0f us) did not beat the approximate index (%.0f us) under evictions", precise, approximate)
+	precise, preciseTTFT := run(preciseConfig(""), 16, false)
+	approximate, approxTTFT := run(approx, 64, true)
+	t.Logf("mean TTFT (logged, not asserted): precise %.0f us, approximate %.0f us", preciseTTFT, approxTTFT)
+
+	// (a) A request whose group the precise index has seen on the pod it goes to, after that pod's
+	// engine reported removed blocks: the precise index matches fewer than the whole prefix there.
+	// (b) For that request the approximate index, on the same pod, still matches the whole prefix.
+	seen := map[string]bool{} // group@pod, for requests routed before
+	dropped := 0
+	for g := 0; g < 12; g++ {
+		for i := 0; i < 6; i++ {
+			id := fmt.Sprintf("g%d_%d", g, i)
+			p, a := precise[id], approximate[id]
+			key := fmt.Sprintf("g%d@%s", g, p.inst)
+			if seen[key] && p.removed > 0 && p.matched < prefixLen/16 {
+				dropped++
+				t.Logf("%s on %s after %d removed blocks: precise matches %d of %d prefix blocks, approximate %d of %d on %s",
+					id, p.inst, p.removed, p.matched, prefixLen/16, a.matched, prefixLen/64, a.inst)
+				if a.inst != p.inst || a.matched != prefixLen/64 {
+					t.Errorf("%s: the approximate index matches %d of %d prefix blocks on %s, want the whole prefix on %s (it has no eviction signal)",
+						id, a.matched, prefixLen/64, a.inst, p.inst)
+				}
+			}
+			seen[key] = true
+		}
+	}
+	if dropped == 0 {
+		t.Errorf("the precise index never dropped an evicted prefix block: it does not follow the engines' evictions")
 	}
 }
 
@@ -229,14 +313,15 @@ func TestPrecisePrefix_SampleConfigs(t *testing.T) {
 	}
 }
 
-// forkConfigDir is deploy/config of the router module BLIS builds against.
+// forkConfigDir is test/e2e/artifacts/config of the router module BLIS builds against (deploy/config
+// before llm-d v1.1.0).
 func forkConfigDir(t *testing.T) string {
 	t.Helper()
 	out, err := goListModuleDir("github.com/llm-d/llm-d-router")
 	if err != nil {
 		t.Fatal(err)
 	}
-	return filepath.Join(out, "deploy", "config")
+	return filepath.Join(out, "test", "e2e", "artifacts", "config")
 }
 
 // TestPrecisePrefix_ClearIsOrderedWithDelayedBatches: when an instance terminates while its KV
@@ -293,7 +378,7 @@ func TestPrecisePrefix_ClearIsOrderedWithDelayedBatches(t *testing.T) {
 // discovered), speculative indexing, and the active-request, KV-utilization, prefix and no-hit-LRU
 // scorers.
 func TestPrecisePrefix_PerfHelmConfig(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join(forkConfigDir(t), "..", "..", "test", "perf", "config", "router-configs", "precise-prefix.yaml"))
+	raw, err := os.ReadFile(filepath.Join(forkConfigDir(t), "..", "..", "..", "..", "test", "perf", "config", "router-configs", "precise-prefix.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}

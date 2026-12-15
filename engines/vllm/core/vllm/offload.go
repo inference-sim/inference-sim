@@ -174,6 +174,8 @@ type offload struct {
 	lastFlush []int
 	// tiers are TieringOffloadingSpec's secondary tiers (offloadtiers.go); nil with none.
 	tiers *tierSet
+	// stats are what the connector's Prometheus logger publishes from this engine (offloadmetrics.go).
+	stats offloadStats
 }
 
 // buildOffload installs the OffloadingConnector on the scheduler, refusing what it does not
@@ -300,7 +302,7 @@ func buildOffload(s *sched.Scheduler, c *offloadConfig, spec sched.Spec, method 
 		replicated = replicated && shared
 	}
 	perRankShared := shared && (c.Spec != "TieringOffloadingSpec" || replicated)
-	chunks, chunkBytes, _ := offloading.CPUSizing(offloading.CPUSizingInput{CPUBytes: c.CPUBytes,
+	chunks, chunkBytes, infoBytesPerChunk := offloading.CPUSizing(offloading.CPUSizingInput{CPUBytes: c.CPUBytes,
 		WorkerBytesPerBlock: c.BytesPerBlock, WorldSize: world, LocalWorldSize: world / copies, BlocksPerChunk: bpc,
 		Alignment: page, Replicated: replicated, SharedRegion: perRankShared})
 	if chunks < 1 {
@@ -327,7 +329,11 @@ func buildOffload(s *sched.Scheduler, c *offloadConfig, spec sched.Spec, method 
 	if err != nil {
 		return nil, fmt.Errorf("vllm: %w", err)
 	}
-	o := &offload{conn: conn, kvGroups: kvGroups, numGroups: s.KV.NumGroups(), blockSize: bs, at: at, next: new(engine.TransferID), early: map[engine.TransferID]bool{}, jobs: map[engine.TransferID]int{}, ids: map[int]engine.TransferID{},
+	stats, err := newOffloadStats(c, conn, tiers, chunks, bpc, infoBytesPerChunk, s.MaxModelLen(), world, copies)
+	if err != nil {
+		return nil, err
+	}
+	o := &offload{stats: stats, conn: conn, kvGroups: kvGroups, numGroups: s.KV.NumGroups(), blockSize: bs, at: at, next: new(engine.TransferID), early: map[engine.TransferID]bool{}, jobs: map[engine.TransferID]int{}, ids: map[int]engine.TransferID{},
 		groups: map[engine.TransferID][]int{}, flushed: map[int][]int{}, recv: map[string]bool{}, loadReq: map[int]string{}, tiers: tiers}
 	// kv_both: the CPU tier is both stored to and loaded from.
 	if err := install(conn, sched.ConnectorConfig{Consumer: true, Producer: true}); err != nil {
@@ -371,6 +377,7 @@ func (o *offload) started(batch int, cb any) []engine.Transfer {
 		if kind == engine.TransferLoad {
 			move.Kind = plan.TransferFromTier
 		}
+		o.stats.started(j, kind == engine.TransferLoad)
 		out = append(out, engine.Transfer{ID: id, Request: j.Req, Kind: kind, Tier: "cpu",
 			Tokens: widest * o.blockSize, Blocks: len(j.GPU), Move: move})
 	}
@@ -462,6 +469,7 @@ func (o *offload) take(batch int) (jobs []offloading.Completion, recv []string) 
 	o.tierStep()
 	sort.Ints(o.completed)
 	for _, j := range o.completed {
+		o.stats.completed(j)
 		jobs = append(jobs, offloading.Completion{Job: j, Workers: o.conn.Workers()})
 	}
 	for r := range o.recv {

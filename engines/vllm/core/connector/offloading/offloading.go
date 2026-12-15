@@ -1758,3 +1758,19 @@ func (s *Scheduler) buildBoundaryStores(step sched.StepOutput) []Job {
 	}
 	return out
 }
+
+// OffloadGroups are the offloaded KV cache groups as the CPU tier's config_info reads them
+// (OffloadingConfig.groups, vllm/distributed/kv_transfer/kv_connector/v1/offloading/config.py:147-160@3b3ffc97):
+// each group's tokens a block and its sliding_window_size_in_chunks (get_sliding_window_size_in_chunks,
+// :46-70@3b3ffc97), nil for a full-attention group. New computed the window the same way.
+func (s *Scheduler) OffloadGroups() []OffloadGroup {
+	out := make([]OffloadGroup, len(s.groups))
+	for i, g := range s.groups {
+		out[i].TokensPerBlock = g.BlockSize
+		if g.sliding() {
+			w := g.windowChunks
+			out[i].WindowChunks = &w
+		}
+	}
+	return out
+}
