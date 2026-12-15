@@ -480,7 +480,10 @@ func TestCapabilityMatrix_Compositions(t *testing.T) {
 		t.Parallel()
 		dir := t.TempDir()
 		weka := filepath.Join(dir, "weka")
-		if err := runConvertWeka(wekaSessions(t, 8), weka, workload.WekaConvertOptions{ContextGrowth: "accumulate", MinRounds: 1}); err != nil {
+		// Seven sessions on four instances: llm-d v1.1.0's max-score picker breaks load ties by a
+		// strict per-pool rotation (picker/maxscore/picker.go:108-121), so with a multiple of four
+		// sessions the load-only router would keep every session on one instance by rotation alone.
+		if err := runConvertWeka(wekaSessions(t, 7), weka, workload.WekaConvertOptions{ContextGrowth: "accumulate", MinRounds: 1}); err != nil {
 			t.Fatal(err)
 		}
 		replay := func(prefix string, scenarios ...string) (capOut, []capRequest) {
@@ -499,8 +502,8 @@ func TestCapabilityMatrix_Compositions(t *testing.T) {
 		}
 		rr, rrRows := replay(weka, routed("load-only.yaml", capLoadOnlyEPPConfig))
 		pa, paRows := replay(weka, routed("prefix-aware.yaml", capPrefixAwareEPPConfig))
-		rr.conserves(t, 24)
-		pa.conserves(t, 24)
+		rr.conserves(t, 21)
+		pa.conserves(t, 21)
 		spread := func(rows []capRequest) int { // sessions served by more than one instance
 			inst := map[string]map[string]bool{}
 			for _, r := range rows {
