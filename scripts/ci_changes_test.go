@@ -389,8 +389,13 @@ func TestCIChangesGroupsMatchTheWorkflow(t *testing.T) {
 	}
 	// The job's other outputs are where the heavy jobs run (its runners step), not groups.
 	runnerOutputs := []string{"runner-large", "runner-oracle", "runner-small", "large-workers"}
+	// `draft` is computed by the groups step too, but it is the PR's live draft state (read with
+	// gh api and consumed as needs.changes.outputs.draft, #3005), not a ci-changes.sh group.
+	nonGroupStepOutputs := []string{"draft"}
 	for o, v := range outputs {
 		switch {
+		case contains(nonGroupStepOutputs, o):
+			// a groups-step output that is deliberately not a ci-changes.sh group
 		case strings.Contains(v, "steps.groups.outputs."):
 			if !contains(ciGroups, o) {
 				t.Errorf("the changes job exports %s, which ci-changes.sh does not print", o)
