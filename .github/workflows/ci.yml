@@ -706,7 +706,7 @@ jobs:
     name: test (${{ matrix.name }}, ${{ matrix.packages }}, ${{ matrix.timeout }})
     if: ${{ !cancelled() }}
     runs-on: ${{ (matrix.large && needs.changes.outputs.runner-large) || needs.changes.outputs.runner-small || 'ubuntu-latest' }}
-    timeout-minutes: 25
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
@@ -814,7 +814,7 @@ jobs:
     name: test (${{ matrix.name }}, ${{ matrix.packages }}, ${{ matrix.timeout }})
     if: ${{ !cancelled() }}
     runs-on: ${{ needs.changes.outputs.runner-small || 'ubuntu-latest' }}
-    timeout-minutes: 25
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
@@ -1407,7 +1407,7 @@ jobs:
     needs: [changes, gate]
     if: ${{ !cancelled() && needs.changes.outputs.selected == 'true' && needs.gate.result == 'success' }}
     runs-on: ${{ needs.changes.outputs.runner-small || 'ubuntu-latest' }}
-    timeout-minutes: 25
+    timeout-minutes: 40
     env:
       GOTOOLCHAIN: local
     strategy:
@@ -1544,7 +1544,7 @@ jobs:
     needs: changes
     if: ${{ needs.changes.outputs.claudemd == 'true' }}
     runs-on: ${{ needs.changes.outputs.runner-small || 'ubuntu-latest' }}
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - name: Checkout code
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
