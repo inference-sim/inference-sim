@@ -1659,6 +1659,18 @@ func (d *EngineDriver) EngineMetricsAt(t int64) EngineMetrics {
 }
 
 func (d *EngineDriver) engineMetricsAt(t int64) EngineMetrics {
+	em := d.engineGaugesAt(t)
+	// The KV offload series, for an engine that reports them (an OffloadMetrics query). The info
+	// series is static once published, so its count stands for it in sameState.
+	if q, ok := d.eng.(interface {
+		OffloadMetrics() ([]string, []map[string]string, int64, int64)
+	}); ok {
+		em.OffloadInfoKeys, em.OffloadInfo, em.OffloadLoadBytes, em.OffloadStoreBytes = q.OffloadMetrics()
+	}
+	return em
+}
+
+func (d *EngineDriver) engineGaugesAt(t int64) EngineMetrics {
 	if d.cfg.ScrapeEngineMetrics {
 		// The engine's own published view (the compatibility engine's, at its last step end).
 		m := d.eng.Metrics(t)

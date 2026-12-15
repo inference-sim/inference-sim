@@ -101,7 +101,7 @@ engine runs on an SGLang scenario. A prefill/decode pair runs on the default pat
 ## Build, test and run
 
 <!-- BEGIN GENERATED from stack.json: toolchain -->
-Requires Go 1.27.2, the toolchain substrate/contracts/toolchain names.
+Requires Go 1.27.4, the toolchain substrate/contracts/toolchain names.
 <!-- END GENERATED -->
 
 ```bash
