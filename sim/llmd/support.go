@@ -101,6 +101,14 @@ var supported = map[string]bool{
 	"anthropic-parser":   true,
 	"passthrough-parser": true,
 	"vertexai-parser":    true,
+	// The router adds it when a configuration lists no parsers (v1.1.0). It claims only the
+	// /v1/systemone path, which the simulated workload never sends, and is a pure function of the
+	// request and response bytes like the parsers above.
+	"systemone-parser": true,
+	// The router adds it to every configuration (v1.1.0). It only declares, for each polling
+	// data source, the PollStatus key the data-layer collector writes; it reads nothing and runs
+	// no code of its own after construction.
+	"datalayer-poll-status": true,
 }
 
 // signalReasons give, for plugin types BLIS's signal policy refuses, why: a signal the simulated
