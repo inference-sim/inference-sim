@@ -946,7 +946,8 @@
   "kimi-k3-dspark",
   "kimi-k3.1-dspark",
   "mimo-v2.5",
-  "muse-spark-open-dspark"
+  "muse-spark-open-dspark",
+  "qwen3-coder-480b-a35b-instruct"
  ],
  "started": [
   "layouts-0017",
@@ -1066,6 +1067,7 @@
   "ergo-dspark": "a separate drafter served only beside its targets (model.yaml targets: ergo, ergo-mxfp8, ergo-bf16), none of which SGLang c4af57ff93f301846fa1da4c31f8523c08c7510d loads: transformers 5.19.0 refuses model_type ergo (transformers/models/auto/configuration_auto.py:429-432; no SGLang config class, python/sglang/srt/hf_transformers/common.py:122)",
   "ergo-mxfp8": "SGLang c4af57ff93f301846fa1da4c31f8523c08c7510d has no configuration for model_type ergo: no file under python/ names it and _CONFIG_REGISTRY (python/sglang/srt/hf_transformers/common.py:122) has no entry, so HfModelConfigParser calls AutoConfig.from_pretrained (python/sglang/srt/hf_transformers/config.py:228), and transformers 5.19.0 (python/pyproject.toml:101) raises ValueError, model type `ergo` not recognized (transformers/models/auto/configuration_auto.py:429-432), before any argument is checked; record.py records that message as input missing, so no case has a verdict",
   "gpt-oss-20b": "GptOssForCausalLM is native at SGLang c4af57ff93f301846fa1da4c31f8523c08c7510d (python/sglang/srt/models/gpt_oss.py:1451, EntryClass) and new to the catalog in this change, and the agreement space was not re-recorded with it: enrolment needs gen_cases.py run over the whole catalog, which changes the committed cases' sha256, and record.py then re-records every case's verdict at the pin, including the hash-pinned configs fetched with the access token",
-  "mimo-v2.5": "SGLang does not lower the architecture in BLIS (inference-sim/inference-sim#2344, every SGLang cell of the support matrix), and it is new to the catalog in this change, and the agreement space was not re-recorded with it: enrolment needs gen_cases.py run over the whole catalog, which changes the committed cases' sha256, and record.py then re-records every case's verdict at the pin, including the hash-pinned configs fetched with the access token"
+  "mimo-v2.5": "SGLang does not lower the architecture in BLIS (inference-sim/inference-sim#2344, every SGLang cell of the support matrix), and it is new to the catalog in this change, and the agreement space was not re-recorded with it: enrolment needs gen_cases.py run over the whole catalog, which changes the committed cases' sha256, and record.py then re-records every case's verdict at the pin, including the hash-pinned configs fetched with the access token",
+  "qwen3-coder-480b-a35b-instruct": "Qwen3MoeForCausalLM is native at SGLang c4af57ff93f301846fa1da4c31f8523c08c7510d (engines/sglang/config/models.go:24) and new to the catalog in this change, and the agreement space was not re-recorded with it: enrolment needs gen_cases.py run over the whole catalog, which changes the committed cases' sha256, and record.py then re-records every case's verdict at the pin, including the hash-pinned configs fetched with the access token"
  }
 }
