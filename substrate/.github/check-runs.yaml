@@ -106,7 +106,6 @@ inference-sim:
   "sim/llmd: TestDeterminism_AcrossProcesses": ["test (llm-d router,*"]
   "cmd: TestParity_RunStdout_DeterministicAndEagerLazyIdentical": ["test (workload & cmd,*"]
   "cmd: TestCatalogOnboarding_ASyntheticMemberOfAFamilyRunsFromCatalogDataAlone": ["test (workload & cmd,*"]
-  "cmd: TestOneCostOwner_EstimateResolvesRunsPlanAndPricesItsSteps": ["test (workload & cmd,*"]
   "cmd: TestEngineAgreement": ["test (workload & cmd,*"]
   "cmd: TestMethodCoverage_EveryPriceRestsOnACoefficientWithAMethod": ["test (workload & cmd,*"]
   "kernelmodel: TestPricedEqualsLaunched_EachStepPricesTheWorkVLLMBuildsForIt": ["test (kernelmodel shard*"]

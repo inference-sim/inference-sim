@@ -65,7 +65,10 @@ type SessionBlueprint struct {
 	SLOClass         string
 	Model            string
 	Adapter          string // LoRA adapter id (registry key; #1464). "" = base-model-only.
-	SLOTargetUs      int64  // per-request SLO TTFT target in µs; 0 = no target
+	// Streaming is the session's ClientSpec.Streaming, carried onto every follow-up round as
+	// round 0 carries it: a streamed response's first chunk reaches the router at the first token.
+	Streaming   bool
+	SLOTargetUs int64 // per-request SLO TTFT target in µs; 0 = no target
 }
 
 // activeSession tracks mutable per-session lifecycle state.
@@ -380,6 +383,7 @@ func (sm *SessionManager) OnComplete(req *sim.Request, tick int64) []*sim.Reques
 		SLOClass:     bp.SLOClass,
 		Model:        bp.Model,
 		Adapter:      bp.Adapter,
+		Streaming:    bp.Streaming,
 		ClientID:     bp.ClientID,
 		SessionID:    bp.SessionID,
 		RoundIndex:   sess.currentRound,

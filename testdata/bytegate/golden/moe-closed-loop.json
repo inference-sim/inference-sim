@@ -10,8 +10,8 @@
   "data": {
     "catalog": {
       "source": "path",
-      "hash": "fd50fb43bd6fb4ce442c811d04bd322710aa695526a35e6409c58a5391b4c618",
-      "combined_hash": "fd50fb43bd6fb4ce442c811d04bd322710aa695526a35e6409c58a5391b4c618"
+      "hash": "f03089799f9817e9f698779ee7406c846a0f924348702395e02d26f0ae4dbb1a",
+      "combined_hash": "f03089799f9817e9f698779ee7406c846a0f924348702395e02d26f0ae4dbb1a"
     },
     "registry": {
       "source": "path",
@@ -1233,7 +1233,7 @@
   "revisions": {
     "simulator": "(devel)",
     "substrate": "(devel)",
-    "router": "v1.0.0-blis.6",
+    "router": "v1.0.0-blis.7",
     "llm_d": "b9393d1a9f1d5a72ecd86f8d2b643ab54c2a9b92",
     "engine_module": "(devel)"
   },
@@ -2844,6 +2844,16 @@
       "hol_blocking_events": 0,
       "priority_inversions": 0,
       "requirements": {
+        "ApproxPrefixIndexes": [
+          {
+            "BlockTokens": 64,
+            "EntriesPerEndpoint": 31250,
+            "FollowsEndpoint": true,
+            "Implicit": true,
+            "MinBlockTokens": 64,
+            "Name": "approx-prefix-cache-producer"
+          }
+        ],
         "Disaggregates": false,
         "Extractors": [
           {

@@ -6,8 +6,8 @@ import (
 	"testing"
 )
 
-// The law of a distribution has the mean and spread of the draws its sampler makes: for each type
-// the estimate evaluator reads, 400,000 draws agree with the law within sampling error.
+// The law of a distribution has the mean and spread of the draws its sampler makes: for each type,
+// 400,000 draws agree with the law within sampling error.
 func TestLawOfMatchesTheSamplersDraws(t *testing.T) {
 	cases := []DistSpec{
 		{Type: "constant", Params: map[string]float64{"value": 1024}},

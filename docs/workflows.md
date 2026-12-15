@@ -41,7 +41,8 @@ Write one scenario file per configuration you want to compare: the same model, c
 workload, with different layouts (tensor-, expert- and data-parallel widths, prefill and decode
 pools) or engine settings. `examplescenarios/` shows the format; the two `gpt-oss-120b-h100-*`
 files there are two candidates of one case. A configuration BLIS does not support is refused by
-name when you run it; keep it in the case (step 4).
+name when you run it; keep it in the case (step 4). `blis run --check` with the same flags gives
+that verdict and the refusal's message without simulating (README.md, `blis run --check`).
 
 **Decide** here: which configurations are worth simulating. Each one costs a run per rung of the
 ladder, a few seconds for a fixed-length workload and up to hours for an agentic trace.
@@ -144,8 +145,9 @@ GPU, the interactivity and the p90 TTFT of each, at cluster scope, as `blis fron
 
 `blis front fit` refits the decision artifact on your measured runs. It runs the writer of the shipped
 artifact, `substrate/tools/frontfit/frontfit.py`, on your data, so the same rows give the same models. It
-needs python3 with the packages in `substrate/tools/frontfit/requirements.txt` (numpy, scikit-learn,
-xgboost 2.1.4), and it finds the tool in a checkout, or at `$BLIS_FRONTFIT`.
+needs python3 with the packages in `substrate/tools/frontfit/requirements.in` (numpy, scikit-learn,
+xgboost 2.1.4); `requirements.txt` is the pinned Linux lock CI installs and does not resolve on macOS. It
+finds the tool in a checkout, or at `$BLIS_FRONTFIT`.
 
 You give it three things, one file per point named by the point:
 

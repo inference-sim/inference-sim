@@ -1,8 +1,12 @@
 package harness
 
 import (
+	"bytes"
+	"compress/gzip"
 	"math/bits"
 	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -155,6 +159,43 @@ func TestTheFixturesAreTheClientsDraws(t *testing.T) {
 				t.Errorf("seed %d point %d:%d c=%d is not the client's draw", seed, p.ISL, p.OSL, p.Concurrency)
 			}
 		}
+	}
+}
+
+func TestBenchmarkWorkloadsPlainAndGzip(t *testing.T) {
+	const doc = `{"seed":4,"range_ratio":0.8,"requests_per_concurrency":10,"points":[
+		{"isl":10,"osl":10,"concurrency":1,"input_lens":[8,9,10,8,9,10,8,9,10,8],
+		"output_lens":[10,10,10,10,10,10,10,10,10,10]}]}`
+	var buf bytes.Buffer
+	z := gzip.NewWriter(&buf)
+	if _, err := z.Write([]byte(doc)); err != nil {
+		t.Fatal(err)
+	}
+	if err := z.Close(); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	for name, body := range map[string][]byte{"seed.json": []byte(doc), "seed.json.gz": buf.Bytes()} {
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, body, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		w, err := LoadBenchmarkWorkloads(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p, err := w.At(10, 10, 1)
+		if err != nil || w.Seed != 4 || !equalInts(p.InputLens, []int{8, 9, 10, 8, 9, 10, 8, 9, 10, 8}) {
+			t.Errorf("%s: seed %d, point %+v, error %v", name, w.Seed, p, err)
+		}
+	}
+	// A truncated trailer can leave the entire JSON document readable.
+	path := filepath.Join(dir, "seed.json.gz")
+	if err := os.WriteFile(path, buf.Bytes()[:buf.Len()-1], 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadBenchmarkWorkloads(path); err == nil || !strings.Contains(err.Error(), path) {
+		t.Fatalf("want a failure naming the truncated fixture, got %v", err)
 	}
 }
 

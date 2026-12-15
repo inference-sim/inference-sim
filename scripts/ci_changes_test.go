@@ -96,6 +96,9 @@ func TestCIChangesSampleChangeLists(t *testing.T) {
 		{"a kernel fixture", []string{"testdata/kernel/glm5-h200-tp8.yaml"},
 			groupsOf("cmd core cluster kernel other scripts structure")},
 		{"a workload trace fixture", []string{"testdata/trace-v3/a.csv"}, groupsOf("workload structure")},
+		{"the recorded sharding layouts, read by both engines' lowering and the cost model",
+			[]string{"testdata/graph-sharding/pre-strip.tsv"}, groupsOf("vllm sglang substrate structure")},
+		{"the result field map, read by the cmd tests", []string{"testdata/result-field-map.md"}, groupsOf("cmd structure")},
 		{"the stack record", []string{"stack.json"}, groupsOf("cmd other stack selected root bytegate structure")},
 		{"the compiled-in copy of the stack record", []string{"cmd/blismain/stack.json"}, groupsOf("cmd other stack selected root bytegate structure")},
 		{"the blis entry point", []string{"cmd/blismain/blismain.go"},
@@ -118,7 +121,7 @@ func TestCIChangesSampleChangeLists(t *testing.T) {
 		{"a spec document", []string{"specs/001-infra-nodes-gpus-instances/spec.md"}, groupsOf("structure")},
 		{"the Dockerfile", []string{"Dockerfile"}, groupsOf("scripts structure")},
 		{"the size guard script", []string{"scripts/claude-md-size.sh"}, groupsOf("claudemd scripts structure")},
-		{"a script no job but the scripts package reads", []string{"scripts/archon-build.sh"}, groupsOf("scripts structure")},
+		{"a script no job but the scripts package reads", []string{"scripts/deliver-gate.sh"}, groupsOf("scripts structure")},
 		{"the filter has its own unit tests: scripts+actionlint only", []string{"scripts/ci-changes.sh"}, groupsOf("scripts actionlint structure")},
 		{"ci.yml defines the jobs' commands: base Go groups, no oracles/substrate", []string{".github/workflows/ci.yml"}, withoutGroups(everything, "vllm", "sglang", "substrate")},
 		{"go.sum", []string{"go.sum"}, everything},
@@ -151,6 +154,14 @@ func TestCIChangesSampleChangeLists(t *testing.T) {
 			groupsOf("lint cmd sglang structure")},
 		{"sglang data outside a testdata directory is production until 2.7 classes it",
 			[]string{"engines/sglang/golden-metrics/a.json"}, withoutGroups(everything, "substrate", "vllm")},
+		{"a vllm Markdown file stays in its own group", []string{"engines/vllm/docs/feature-matrix.md"},
+			groupsOf("claudemd vllm structure")},
+		{"an sglang Markdown file stays in its own group", []string{"engines/sglang/AGENTS.md"},
+			groupsOf("claudemd sglang structure")},
+		{"the upgrade report runs the job that tests it", []string{"engines/upgrade/upgrade_report.py"},
+			groupsOf("vllm structure")},
+		{"the upgrade report's test runs the job that runs it", []string{"engines/upgrade/test_upgrade_report.py"},
+			groupsOf("vllm structure")},
 		{"an engine no class names fans out", []string{"engines/foo/x.go"}, everything},
 		{"a file at engines/ itself fans out", []string{"engines/README.md"}, everything},
 		{"a composite action (CI plumbing: no oracles or substrate)", []string{".github/actions/go-toolchain/action.yml"}, withoutGroups(everything, "vllm", "sglang", "substrate")},
@@ -178,8 +189,9 @@ func TestCIChangesAllAndEmpty(t *testing.T) {
 	if got := changesFor(t, nil, ""); !sameSet(got, everything) {
 		t.Errorf("an empty change list turned on %v, want everything", got)
 	}
-	// --none turns every group off (a draft defers its heavy jobs); it reads no stdin, so the
-	// empty-list fail-closed rule does not apply to it.
+	// --none turns every group off (a draft defers its heavy jobs; a queue or push run whose tree
+	// a passed run already tested runs nothing again); it reads no stdin, so the empty-list
+	// fail-closed rule does not apply to it.
 	if got := changesFor(t, []string{"--none"}); len(got) != 0 {
 		t.Errorf("--none turned on %v, want nothing", got)
 	}
@@ -388,8 +400,13 @@ func TestCIChangesGroupsMatchTheWorkflow(t *testing.T) {
 	}
 	// The job's other outputs are where the heavy jobs run (its runners step), not groups.
 	runnerOutputs := []string{"runner-large", "runner-oracle", "runner-small", "large-workers"}
+	// `draft` is computed by the groups step too, but it is the PR's live draft state (read with
+	// gh api and consumed as needs.changes.outputs.draft, #3005), not a ci-changes.sh group.
+	nonGroupStepOutputs := []string{"draft"}
 	for o, v := range outputs {
 		switch {
+		case contains(nonGroupStepOutputs, o):
+			// a groups-step output that is deliberately not a ci-changes.sh group
 		case strings.Contains(v, "steps.groups.outputs."):
 			if !contains(ciGroups, o) {
 				t.Errorf("the changes job exports %s, which ci-changes.sh does not print", o)

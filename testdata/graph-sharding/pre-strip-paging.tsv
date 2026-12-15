@@ -22,3 +22,9 @@ deepseek-v4.1-flash	10	swa	32	512
 deepseek-v4.1-flash	9	compressed	64	576
 deepseek-v4.1-flash	9	index	64	576
 deepseek-v4.1-flash	9	swa	32	576
+deepseek-v4.1-flash-1017	10	compressed	64	512
+deepseek-v4.1-flash-1017	10	index	64	512
+deepseek-v4.1-flash-1017	10	swa	32	512
+deepseek-v4.1-flash-1017	9	compressed	64	576
+deepseek-v4.1-flash-1017	9	index	64	576
+deepseek-v4.1-flash-1017	9	swa	32	576

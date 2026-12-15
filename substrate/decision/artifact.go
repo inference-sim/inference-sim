@@ -32,8 +32,8 @@ const DefaultEpsilon = 0.05
 type Artifact struct {
 	Kind          string `json:"kind"`
 	SchemaVersion int    `json:"schema_version"`
-	// Evaluator names the evaluator whose values the stage was fitted to (design 15.5): "run" for blis run and blis replay, "estimate" for
-	// blis estimate. A Result from another evaluator gets no output from the stage. An artifact that names none was fitted to run's values.
+	// Evaluator names the evaluator whose values the stage was fitted to (design 15.5): "run" for blis run and blis replay.
+	// A Result from another evaluator gets no output from the stage. An artifact that names none was fitted to run's values.
 	Evaluator string `json:"evaluator,omitempty"`
 	// Epsilon is the dominance tolerance of the training labels.
 	Epsilon float64 `json:"epsilon"`
@@ -269,11 +269,8 @@ func ModelFile(f Front) string { return "model-" + string(f) + ".json" }
 // FallbackFile is the name of the fallback model of front f (schema version 2).
 func FallbackFile(f Front) string { return "fallback-" + string(f) + ".json" }
 
-// The evaluators a stage may be fitted to.
-const (
-	EvaluatorRun      = "run"
-	EvaluatorEstimate = "estimate"
-)
+// EvaluatorRun is the evaluator a stage may be fitted to.
+const EvaluatorRun = "run"
 
 // EvaluatorName is the evaluator the stage was fitted to; an artifact that names none was fitted to blis run's values.
 func (a *Artifact) EvaluatorName() string {
@@ -286,8 +283,8 @@ func (a *Artifact) EvaluatorName() string {
 // Validate checks the document's fields. It does not read the models.
 func (a *Artifact) Validate() error {
 	var bad []string
-	if a.Evaluator != "" && a.Evaluator != EvaluatorRun && a.Evaluator != EvaluatorEstimate {
-		bad = append(bad, fmt.Sprintf("evaluator is %q, want %q or %q", a.Evaluator, EvaluatorRun, EvaluatorEstimate))
+	if a.Evaluator != "" && a.Evaluator != EvaluatorRun {
+		bad = append(bad, fmt.Sprintf("evaluator is %q, want %q", a.Evaluator, EvaluatorRun))
 	}
 	if a.Kind != ArtifactKind {
 		bad = append(bad, fmt.Sprintf("kind is %q, want %q", a.Kind, ArtifactKind))

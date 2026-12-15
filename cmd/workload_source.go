@@ -28,9 +28,8 @@ const (
 // acceptedSources lists, for each inference command, the kinds of source it accepts (the table of
 // design §5: run takes generated clients, replay a trace or an agentic corpus).
 var acceptedSources = map[string][]workloadSourceKind{
-	"run":      {sourceGenerated},
-	"replay":   {sourceTrace, sourceAgentic},
-	"estimate": {sourceGenerated, sourceTrace, sourceAgentic},
+	"run":    {sourceGenerated},
+	"replay": {sourceTrace, sourceAgentic},
 }
 
 // namedSource is one source an input names, with the options that name it.
@@ -77,7 +76,7 @@ func resolveWorkloadSource(cmd *cobra.Command, command string) (workloadSourceKi
 // commandsAccepting names the commands that accept kind k, in a fixed order.
 func commandsAccepting(k workloadSourceKind) []string {
 	var out []string
-	for _, c := range []string{"run", "replay", "estimate"} {
+	for _, c := range []string{"run", "replay"} {
 		for _, a := range acceptedSources[c] {
 			if a == k {
 				out = append(out, "blis "+c)
@@ -108,25 +107,6 @@ func namedSources(cmd *cobra.Command, command string) []namedSource {
 		}
 	}
 	switch command {
-	case "estimate":
-		// estimate takes run's generated clients, replay's trace and replay's agentic corpus. Its one
-		// --workload-spec is a generated specification, or an agentic descriptor when the document is
-		// one; its --concurrency is the generated clients', or the agentic replay's lanes.
-		add(sourceTrace, changed("trace-header", "trace-data"))
-		var agentic []string
-		if agxScenarioFlag != "" {
-			agentic = append(agentic, "--agentic-scenario")
-		}
-		if workloadSpecPath != "" && specIsReplayDocument(workloadSpecPath) {
-			agentic = append(agentic, "--workload-spec "+workloadSpecPath)
-		}
-		add(sourceAgentic, agentic)
-		switch {
-		case len(out) == 0 || (len(changed("workload-spec")) > 0 && !specIsReplayDocument(workloadSpecPath)) || len(changed("workload", "rate")) > 0 ||
-			(len(changed("concurrency")) > 0 && !hasKind(out, sourceAgentic)):
-			// --concurrency is an agentic replay's lane count when the source is one
-			out = append(out, namedSource{kind: sourceGenerated, given: generatedOptions(cmd)})
-		}
 	case "run":
 		if workloadSpecPath != "" && specIsReplayDocument(workloadSpecPath) {
 			add(sourceAgentic, []string{"--workload-spec " + workloadSpecPath})
@@ -148,7 +128,7 @@ func namedSources(cmd *cobra.Command, command string) []namedSource {
 		}
 		add(sourceAgentic, agentic)
 		// replay's --concurrency is an agentic corpus's lane count; with no agentic source it
-		// states generated clients, which replay names as a source like estimate does, so it is
+		// states generated clients, which replay names as a source, so it is
 		// refused rather than left unused.
 		if len(changed("concurrency")) > 0 && !hasKind(out, sourceAgentic) {
 			add(sourceGenerated, []string{"--concurrency"})
