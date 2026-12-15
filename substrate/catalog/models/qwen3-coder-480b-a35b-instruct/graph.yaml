@@ -1,0 +1,86 @@
+kind: ModelGraph
+name: qwen3-coder-480b-a35b-instruct
+derived_from:
+  format: hf_config_json
+  path: config.json
+  sha256: 653230e2dd1c41bd1125d046f00259ed98d6294c75c63969f8890c6e139af7de
+  deriver_version: 1
+global:
+  hidden_size: 6144
+  vocab_size: 151936
+  tie_word_embeddings: false
+  weight_dtype: bf16
+  architecture: Qwen3MoeForCausalLM
+  positions:
+    length_keys:
+      max_position_embeddings: 262144
+    model_type: qwen3_moe
+layer_kinds:
+- id: attn_moe
+  nodes:
+  - op: Elementwise
+    role: input_norm
+  - op: GEMM
+    role: qkv_proj
+    n: 14336
+    k: 6144
+  - op: Attention
+    holds_engine_kv: true
+    kind: gqa
+    n_q: 96
+    n_kv: 8
+    d_h: 128
+  - op: GEMM
+    role: o_proj
+    n: 6144
+    k: 12288
+  - op: AllReduce
+    role: attn_out
+  - op: Elementwise
+    role: post_attn_norm
+  - op: GEMM
+    role: router
+    n: 160
+    k: 6144
+    weight_dtype: bf16
+  - op: GroupedGEMM
+    shared: false
+    role: experts
+    n: 2560
+    k: 6144
+    experts: 160
+    top_k: 8
+  - op: All2All
+    role: moe_dispatch_combine
+  - op: AllReduce
+    role: mlp_out
+  edges:
+  - - 0
+    - 1
+  - - 1
+    - 2
+  - - 2
+    - 3
+  - - 3
+    - 4
+  - - 4
+    - 5
+  - - 5
+    - 6
+  - - 6
+    - 7
+  - - 7
+    - 8
+  - - 8
+    - 9
+stack:
+  pattern:
+  - attn_moe
+  repeat: 62
+head:
+- op: Elementwise
+  role: final_norm
+- op: GEMM
+  role: lm_head
+  n: 151936
+  k: 6144

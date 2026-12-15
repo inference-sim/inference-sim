@@ -96,6 +96,42 @@ func TestRunCmd_ScenarioOffloadBlock(t *testing.T) {
 	}
 }
 
+// #2977: the OffloadingConnector's offload_prompt_only, stated in the scenario's
+// connector_options, reaches the run: a run with it false records it in the trace header and
+// replays byte-identically, and a replay under a scenario stating true is refused.
+func TestRunCmd_ScenarioOffloadPromptOnly(t *testing.T) {
+	scenarios, _, _ := kernelRepos(t)
+	const scenario = "llama-3.1-70b-instruct-h200-fp8-vllm-tp4.yaml"
+	scenarios = scenarioWithOffloadSet(t, scenarios, scenario)
+	tier := func(promptOnly string) string {
+		return "offload:\n  connector: OffloadingConnector\n  spec: TieringOffloadingSpec\n  eviction_policy: lru\n" +
+			"  connector_options: {offload_prompt_only: " + promptOnly + "}\n  tiers:\n    - tier: cpu_dram\n      bytes: 1099511627776\n"
+	}
+	args := []string{"--num-requests", "20", "--rate", "4", "--prefix-tokens", "512", "--seed", "5", "--horizon", "600000000"}
+	replayArgs := []string{"--seed", "5", "--horizon", "600000000"}
+	tmp := t.TempDir()
+	stated := writeOffloadScenario(t, scenarios, scenario, "", tier("false"))
+	run, stderr, err := runKernelCLI(t, append(append([]string{"run", "--trace-output", filepath.Join(tmp, "f")}, args...),
+		"--scenarios", stated, "--scenario", scenario)...)
+	if err != nil {
+		t.Fatalf("a run stating offload_prompt_only false: %v\n%s", err, lastLines(stderr, 3))
+	}
+	if h := readFile(t, filepath.Join(tmp, "f.yaml")); !strings.Contains(h, "offload_prompt_only: false") {
+		t.Errorf("the trace header does not record offload_prompt_only false:\n%s", h)
+	}
+	replay := func(dir string) (string, string, error) {
+		return runKernelCLI(t, append(append([]string{"replay", "--trace-header", filepath.Join(tmp, "f.yaml"),
+			"--trace-data", filepath.Join(tmp, "f.csv")}, replayArgs...), "--scenarios", dir, "--scenario", scenario)...)
+	}
+	if rep, stderr, err := replay(stated); err != nil || inv13View(t, rep) != inv13View(t, run) {
+		t.Errorf("the run's replay differs: err=%v\n%s", err, lastLines(stderr, 3))
+	}
+	if _, stderr, err := replay(writeOffloadScenario(t, scenarios, scenario, "", tier("true"))); err == nil ||
+		!strings.Contains(stderr, "conflicts with the kv_offload config recorded in the trace header") {
+		t.Errorf("a replay under a scenario stating true must be refused: err=%v\n%s", err, lastLines(stderr, 3))
+	}
+}
+
 // The SimpleCPUOffloadConnector is accepted: one block-granular CPU tier, every block offloaded
 // (no prompt-only clamp), eager by default and lazy when the spec says so; anything else it
 // cannot be is refused.

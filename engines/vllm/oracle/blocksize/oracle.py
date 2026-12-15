@@ -160,6 +160,13 @@ LAYERS = {
         dict(head_size=128, num_heads=48, num_kv_heads=8, has_sink=False, has_sliding_window=True),
         dict(head_size=128, num_heads=48, num_kv_heads=8, has_sink=False, has_sliding_window=False),
     ],
+    # vllm/model_executor/models/qwen3_moe.py:310-318: Qwen3MoeAttention builds vLLM's Attention(num_heads, head_dim,
+    # scaling, num_kv_heads, ...) with no per_layer_sliding_window and no sinks, on every decoder layer (:360-372).
+    # config.json (catalog/models/qwen3-coder-480b-a35b-instruct): 96 heads, 8 KV heads, head_dim 128,
+    # sliding_window null and use_sliding_window false.
+    "qwen3-coder-480b-a35b-instruct": [
+        dict(head_size=128, num_heads=96, num_kv_heads=8, has_sink=False, has_sliding_window=False),
+    ],
 }
 
 # Drafters whose layers join the selection with their targets'. vLLM sizes the blocks after it loads the target
