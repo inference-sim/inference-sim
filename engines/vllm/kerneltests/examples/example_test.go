@@ -98,7 +98,7 @@ func ExampleKernel_FixedBytes() {
 	fmt.Printf("comm buffers %5.1f GiB\n", float64(m.CommBuffers)/gib)
 	fmt.Printf("EPLB         %5.1f GiB\n", float64(m.EPLBRedundant)/gib)
 	fmt.Printf("total        %5.1f GiB per rank\n", float64(m.Total())/gib)
-	// The communicator and engine workspace, held before the budget is measured.
+	// The communicator reservation, held before the budget is measured.
 	fmt.Printf("before the budget %4.1f GiB\n", float64(k.PreSnapshotBytes())/gib)
 
 	// KV cache for one request, rounded up to whole pages.
@@ -113,7 +113,7 @@ func ExampleKernel_FixedBytes() {
 	// comm buffers   0.0 GiB
 	// EPLB           0.0 GiB
 	// total         81.2 GiB per rank
-	// before the budget  3.9 GiB
+	// before the budget  0.4 GiB
 	// a 4,096-token request: 137 MiB of KV cache per rank
 }
 

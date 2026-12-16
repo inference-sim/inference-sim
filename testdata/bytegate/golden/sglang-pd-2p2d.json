@@ -585,18 +585,6 @@
       },
       {
         "set": "cost-model-primitives",
-        "name": "engine_workspace_bytes",
-        "method": "vendor_spec",
-        "scope": {
-          "hardware": [
-            "h100"
-          ]
-        },
-        "file": "coefficients/cost-model-primitives.yaml",
-        "kernel_match": "unkeyed"
-      },
-      {
-        "set": "cost-model-primitives",
         "name": "gemm_eps_max_bf16",
         "method": "measured",
         "scope": {

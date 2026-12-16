@@ -556,18 +556,6 @@
       },
       {
         "set": "cost-model-primitives",
-        "name": "engine_workspace_bytes",
-        "method": "vendor_spec",
-        "scope": {
-          "hardware": [
-            "b200"
-          ]
-        },
-        "file": "coefficients/cost-model-primitives.yaml",
-        "kernel_match": "unkeyed"
-      },
-      {
-        "set": "cost-model-primitives",
         "name": "gemm_eps_max_bf16",
         "method": "measured",
         "scope": {
@@ -1892,7 +1880,7 @@
         "in_flight_requests_max": 15,
         "in_flight_requests_mean": 8.23099574088145,
         "kv_allocation_failures": 0,
-        "kv_capacity_tokens_per_replica": 1148416,
+        "kv_capacity_tokens_per_replica": 1178048,
         "kv_thrashing_rate": 0,
         "measured_cancelled_requests": 0,
         "measured_context_overflow_requests": 0,
@@ -2521,24 +2509,24 @@
           }
         ],
         "memory": {
-          "aggregate_blocks": 35886,
+          "aggregate_blocks": 36812,
           "block_size_tokens": 64,
           "cuda_graph_in_budget": true,
           "data_parallel": 2,
           "engine": "vllm",
           "gpus_per_replica": 2,
-          "kv_blocks": 17943,
+          "kv_blocks": 18406,
           "kv_bytes_per_block": 8126464,
-          "num_gpu_blocks": 17944,
+          "num_gpu_blocks": 18407,
           "per_gpu": {
             "activation_peak_bytes": 2617245696,
-            "budget_bytes": 183393845249,
+            "budget_bytes": 187151941633,
             "comm_buffers_bytes": 0,
             "cuda_graph_bytes": 1159725056,
             "device_total_bytes": 191503007745,
             "engine_buffers_bytes": 0,
             "eplb_redundant_bytes": 0,
-            "kv_pool_bytes": 145829003265,
+            "kv_pool_bytes": 149587099649,
             "lora_reserved_bytes": 0,
             "non_torch_in_budget_bytes": 0,
             "slack_bytes": 0,
@@ -2546,13 +2534,13 @@
           },
           "per_replica": {
             "activation_peak_bytes": 5234491392,
-            "budget_bytes": 366787690498,
+            "budget_bytes": 374303883266,
             "comm_buffers_bytes": 0,
             "cuda_graph_bytes": 2319450112,
             "device_total_bytes": 383006015490,
             "engine_buffers_bytes": 0,
             "eplb_redundant_bytes": 0,
-            "kv_pool_bytes": 291658006530,
+            "kv_pool_bytes": 299174199298,
             "lora_reserved_bytes": 0,
             "non_torch_in_budget_bytes": 0,
             "slack_bytes": 0,
