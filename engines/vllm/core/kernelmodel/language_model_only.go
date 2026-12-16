@@ -22,6 +22,7 @@ import (
 // is accepted and nothing is disclosed.
 var towerlessMultimodalConfigs = map[string]string{
 	"8be45ce0476004a3f529fd896115a4a2e800a129ad2d3ec05b16050f52e21879": "deepseek-v4.1-flash",
+	"7d5bc3f3c80dce47e3b55c10fb39f9f1d9ccf7bd230c21f0527d7daac649753e": "hy4-flash",
 	"58720f145bcecef9a7ab2b419ab346e7c634af8d2f3e7362e900d00f789ea46c": "inkling",
 	"889658f2508e8c61d409b02e70e0d78d8d4452ec65aaafbe129805d213d2e74b": "qwen3.8-flash-next",
 	"c22eb0a053eed62e18f0184d3ca62d3798f208c3e00b9feee939fc3dbacdc8ca": "qwen3.8-flash-next-fp8",
@@ -48,6 +49,7 @@ var pricedTowerConfigs = map[string]string{
 	"c8e3817171b33091d9e557bf1989f3ebf90953204b11e5ae4d0ad4581be568d6": "mistral-large-3-675b-instruct-2512-nvfp4",
 	"9710e121a58d03ac92c8d6da287a19541994319afbbe6d6202af001ffd379213": "kimi-k3",
 	"d95037631e3f23bf527a9f476f25209b231b46853a84877b9c56d5672b8d1202": "kimi-k3.1",
+	"793d9ac715167b775b1426244d8b02e59872dbf8b46ef70bab5cdad0311065c8": "llama-4-maverick-17b-128e-instruct",
 	"d4fbcc4bcefaf437121d74d355fe9bbe1d7bfd4262b15e1ed9ca75febafdd989": "llama-4-scout-17b-16e-instruct-fp8-dynamic",
 	"c9c97ce1e4eece60012d5a10ea87717458bfb1f19c2c7a615a3dbff83d090c6b": "minimax-m3",
 	"a3698fff231a6cd92f632dcbe50f0b1dbda716994f29ccde9f0fa9d2a87698bf": "minimax-m3-mxfp8",
