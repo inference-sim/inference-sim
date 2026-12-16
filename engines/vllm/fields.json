@@ -13549,7 +13549,7 @@
       },
       "status": "not_modelled",
       "evidence": {
-        "issue": "inference-sim/inference-sim#2889"
+        "issue": "inference-sim/inference-sim#2642"
       },
       "estimation": {
         "rule": "none"

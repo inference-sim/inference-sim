@@ -108,14 +108,15 @@ func TestHostPoolAllocateFullUnsyncedRefuses(t *testing.T) {
 	}
 }
 
-// Usage counts only pinned (non-evictable) pages, over capacity less the null block: an allocated
-// but unpinned (evictable) page counts as free.
+// Usage counts the free queue — never-allocated slots plus synced, unpinned (reclaimable) pages —
+// as free; everything else is used, over capacity less the null block. A synced, unpinned page is
+// reclaimable, so it counts as free; a pinned page is used.
 func TestHostPoolUsageCountsPinnedOnly(t *testing.T) {
 	p := NewHostPool(4, GiB) // capacity 4; total for usage is 4-1 = 3
 	a, _ := p.Allocate()
 	p.Sync(a)
 	if p.Usage() != 0 {
-		t.Fatalf("usage %v with an unpinned page, want 0 (evictable counts as free)", p.Usage())
+		t.Fatalf("usage %v with a synced unpinned page, want 0 (reclaimable counts as free)", p.Usage())
 	}
 	p.Pin(a)
 	// 1 - free/total = 1 - 2/3; compare with tolerance to avoid float-literal drift.
@@ -128,6 +129,44 @@ func TestHostPoolUsageCountsPinnedOnly(t *testing.T) {
 	p.Pin(c)
 	if got := p.Usage(); got != 1.0 {
 		t.Fatalf("usage %v with all three non-null pages pinned, want 1.0", got)
+	}
+}
+
+// An allocated, UNSYNCED, unpinned page is a live write-back target (ref_cnt = 1), out of the free
+// queue and non-reclaimable (M5), so it must raise usage — not read as free (mtoslalibu M6). Once
+// its write-back completes it becomes reclaimable and usage drops back. (Fails before the M6 fix:
+// Usage counted only len(pinned), so an unsynced unpinned page read as 0%.)
+func TestHostPoolUsageCountsUnsyncedAsUsed(t *testing.T) {
+	p := NewHostPool(4, GiB) // total for usage is 4-1 = 3
+	a, _ := p.Allocate()     // unsynced, unpinned: a live write-back target
+	// free = never-allocated(3) + evictQ(0) - null(1) = 2; usage = 1 - 2/3 = 1/3.
+	if got := p.Usage(); got < 0.3333 || got > 0.3334 {
+		t.Fatalf("usage %v with one unsynced in-flight write-back, want ~1/3 (not 0)", got)
+	}
+	if p.Usage() == 0 {
+		t.Fatal("an in-flight write-back read as 0%% usage")
+	}
+	// Its write-back completes: the page is now reclaimable and counts as free again.
+	p.Sync(a)
+	if got := p.Usage(); got != 0 {
+		t.Fatalf("usage %v after the page became reclaimable, want 0", got)
+	}
+}
+
+// A full pool of in-flight (unsynced) write-back targets refuses allocation AND reports ~100%
+// usage: the two readers of "free" agree that an unsynced page is used/non-reclaimable (M5/M6).
+func TestHostPoolUsageFullInflightIsSaturated(t *testing.T) {
+	p := NewHostPool(3, GiB) // total for usage is 3-1 = 2
+	for i := 0; i < 3; i++ {
+		if _, ok := p.Allocate(); !ok {
+			t.Fatalf("allocation %d failed", i)
+		}
+	}
+	if _, ok := p.Allocate(); ok {
+		t.Fatal("allocated from a full pool of in-flight write-backs")
+	}
+	if got := p.Usage(); got != 1.0 {
+		t.Fatalf("usage %v with every page an in-flight write-back, want 1.0 (full and refusing)", got)
 	}
 }
 

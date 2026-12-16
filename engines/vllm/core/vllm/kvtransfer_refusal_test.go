@@ -1,0 +1,37 @@
+// Original to blis-vllm.
+
+package vllm
+
+import (
+	"strings"
+	"testing"
+)
+
+// The two non-inert kv_transfer_config fields of inference-sim/inference-sim#2642 are refused by
+// name: a deployment that states one is not silently ignored.
+//
+//   - kv_buffer_device selects the device a connector buffers KV on, cuda / cpu / xpu
+//     (vllm/config/kv_transfer.py:95-96@3b3ffc97) — a real behaviour knob the engine does not model.
+//   - enable_permute_local_kv permutes the NIXL transfer buffer's physical layout HND<->NHD when set
+//     (vllm/distributed/kv_transfer/kv_connector/v1/nixl/base_worker.py:1271-1292@3b3ffc97) — also
+//     not inert, so not ignorable.
+//
+// The engine block's kv_transfer has the keys connectorConfig declares, decoded with
+// KnownFields(true), so either field is refused as an unknown key, with the field in the message
+// (the same mechanism that keeps NIXL's backends from naming MOONCAKE, TestTheConnectorBlockCannotStateWhichBackendNixlLoads).
+// fields.json records both as not_modelled under #2642.
+func TestNonInertKVTransferFieldsAreRefused(t *testing.T) {
+	for _, f := range []struct{ key, val string }{
+		{"kv_buffer_device", "cpu"},
+		{"enable_permute_local_kv", "true"},
+	} {
+		_, err := build(t, "kv_transfer: {connector: NixlConnector, kv_role: kv_producer, "+f.key+": "+f.val+"}\n")()
+		if err == nil {
+			t.Errorf("%s: engine block accepted it, want refused (it is not inert)", f.key)
+			continue
+		}
+		if !strings.Contains(err.Error(), f.key) {
+			t.Errorf("%s: refused for another reason, message does not name the field: %v", f.key, err)
+		}
+	}
+}

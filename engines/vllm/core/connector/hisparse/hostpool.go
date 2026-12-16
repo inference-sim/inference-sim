@@ -71,17 +71,20 @@ func (p *HostPool) Used() int { return len(p.alloc) }
 
 // Usage is vllm:hisparse_host_cache_usage_perc as a fraction in [0,1], the host BlockPool's
 // get_usage (vllm/v1/core/block_pool.py:929-940@3b3ffc97): 1 - free/(capacity-1), one block
-// subtracted for the null block. Crucially, "Evictable cached blocks count as free"
-// (vllm/distributed/kv_transfer/kv_connector/v1/hisparse/stats.py:131-136@3b3ffc97): a page that
-// is allocated but unpinned is reclaimable and so counts as free, not as used. Only pinned
-// (non-evictable) pages raise usage. A pool of one page or fewer reports zero rather than dividing
-// by a non-positive total.
+// subtracted for the null block. "free" is exactly the free queue, as get_num_free_blocks counts
+// it: never-allocated slots plus the reclaimable cached pages (synced and unpinned, len(evictQ)).
+// It does NOT include a live write-back target — an allocated page not yet synced, which
+// get_new_blocks handed out with ref_cnt = 1 and which is non-reclaimable (M5/M6 consistency): such
+// a page is used, so a full pool of in-flight write-backs reports ~100% usage, not 0%. The
+// "evictable counts as free" rule (stats.py:131-136@3b3ffc97) still holds for synced, unpinned
+// pages. A pool of one page or fewer reports zero rather than dividing by a non-positive total.
 func (p *HostPool) Usage() float64 {
 	total := p.capacity - 1 // the null block (block_pool.py:937@3b3ffc97)
 	if total <= 0 {
 		return 0
 	}
-	free := total - len(p.pinned) // evictable + never-allocated pages are free
+	// Free queue = never-allocated slots + reclaimable cached pages, less the null block.
+	free := (p.capacity - len(p.alloc)) + len(p.evictQ) - 1
 	if free < 0 {
 		free = 0
 	}
