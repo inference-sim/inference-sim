@@ -49,6 +49,24 @@ const (
 // Version is the engine release this pack describes.
 const Version = upstream.Version
 
+// _FLASH_ENGRAM_ARCHITECTURES (vllm/config/engram.py:16-19@3b3ffc97).
+var flashEngramArchitectures = set("HYV4FlashForCausalLM", "HYV4FlashVLForConditionalGeneration")
+
+// IsFlashEngram includes the checkpoint name that the VL config rewrites
+// (vllm/models/hy_v4_flash/configs.py:66-71,338-354@3b3ffc97).
+func IsFlashEngram(arch string) bool {
+	return arch == "HYV4FlashForConditionalGeneration" || flashEngramArchitectures[arch]
+}
+
+// CheckEngramSharing applies the model-specific restriction in
+// vllm/config/engram.py:162-165@3b3ffc97 to both the rule check and the running pool.
+func CheckEngramSharing(arch string, shared *bool) error {
+	if shared != nil && *shared && IsFlashEngram(arch) {
+		return errors.New("engram_config: Flash Engram does not support dp_shared_memory")
+	}
+	return nil
+}
+
 func set[T comparable](vs ...T) map[T]bool {
 	m := make(map[T]bool, len(vs))
 	for _, v := range vs {
@@ -1008,7 +1026,7 @@ func ruleList(p *pack.Pack) []pack.Rule {
 		},
 		{
 			Name:    "engram-config-valid",
-			Because: "this release refuses an Engram config at startup on a model without Engram layers or of an architecture outside _NGRAM_LAYER_FIELDS, dp_shared_memory without cpu_offload or with one data-parallel rank, and use_thp without cpu_offload or with dp_shared_memory (vllm/config/engram.py); a graph with Engram lookups that names no architecture draws a warning, since the refusal turns on the architecture",
+			Because: "this release refuses an Engram config at startup on a model without Engram layers or of an architecture outside _NGRAM_LAYER_FIELDS, dp_shared_memory for Flash Engram, without cpu_offload or with one data-parallel rank, and use_thp without cpu_offload or with dp_shared_memory (vllm/config/engram.py); a graph with Engram lookups that names no architecture draws a warning, since the refusal turns on the architecture",
 			Check: func(in pack.Input, out *validate.Problems) {
 				forEachPool(in, func(at string, pool engineconfig.Pool) {
 					ec := pool.Engine.EngramConfig
@@ -1022,7 +1040,7 @@ func ruleList(p *pack.Pack) []pack.Rule {
 							out.RuleErrorf("engram-config-valid",
 								"%s.engine.engram_config: the model has no Engram lookups; engine %s refuses an Engram config for it",
 								at, p.Version)
-						case arch != "" && !p.EngramArchitectures[arch]:
+						case arch != "" && !p.EngramArchitectures[arch] && !IsFlashEngram(arch):
 							out.RuleErrorf("engram-config-valid",
 								"%s.engine.engram_config: engine %s accepts an Engram config only for %v, not %s",
 								at, p.Version, sortedKeys(p.EngramArchitectures), arch)
@@ -1030,6 +1048,9 @@ func ruleList(p *pack.Pack) []pack.Rule {
 							out.RuleWarnf("engram-config-valid",
 								"%s.engine.engram_config: the model names no architecture; engine %s accepts an Engram config only for %v",
 								at, p.Version, sortedKeys(p.EngramArchitectures))
+						}
+						if err := CheckEngramSharing(arch, ec.DPSharedMemory); err != nil {
+							out.RuleErrorf("engram-config-valid", "%s.engine.%v", at, err)
 						}
 					}
 					offloadOff := ec.CPUOffload != nil && !*ec.CPUOffload

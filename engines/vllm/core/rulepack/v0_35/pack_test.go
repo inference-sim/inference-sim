@@ -735,6 +735,10 @@ func TestMoonEPRequirements(t *testing.T) {
 
 func TestEngramConfigValid(t *testing.T) {
 	yes, no := true, false
+	flash := engramGraph()
+	flash.Global.Architecture = "HYV4FlashVLForConditionalGeneration"
+	checkpoint := engramGraph()
+	checkpoint.Global.Architecture = "HYV4FlashForConditionalGeneration"
 	cases := []struct {
 		name string
 		dp   int
@@ -745,6 +749,9 @@ func TestEngramConfigValid(t *testing.T) {
 		{"defaults", 1, &engineconfig.EngramConfig{}, engramGraph(), false},
 		{"hbm", 1, &engineconfig.EngramConfig{CPUOffload: &no}, engramGraph(), false},
 		{"shared with dp", 4, &engineconfig.EngramConfig{DPSharedMemory: &yes}, engramGraph(), false},
+		{"Flash Engram shared", 4, &engineconfig.EngramConfig{DPSharedMemory: &yes}, flash, true},
+		{"Flash Engram private", 4, &engineconfig.EngramConfig{DPSharedMemory: &no}, flash, false},
+		{"Flash Engram checkpoint", 4, &engineconfig.EngramConfig{DPSharedMemory: &no}, checkpoint, false},
 		{"model without engram", 1, &engineconfig.EngramConfig{}, moe224Graph(), true},
 		{"shared without offload", 4, &engineconfig.EngramConfig{CPUOffload: &no, DPSharedMemory: &yes}, engramGraph(), true},
 		{"shared with one rank", 1, &engineconfig.EngramConfig{DPSharedMemory: &yes}, engramGraph(), true},
