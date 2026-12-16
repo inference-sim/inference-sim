@@ -1425,7 +1425,7 @@ jobs:
             exit 1
           fi
 
-      # The tool that hashes an engine's code paths into CodeIDs (design 3.2, Table DC) and the one
+      # The tool that hashes an engine's code paths into CodeIDs (design 9.2) and the one
       # that hands them to the registry's writers. Each engine's own Go test holds its table and
       # the exported file fresh.
       - name: The code-path hash and CodeID export tests

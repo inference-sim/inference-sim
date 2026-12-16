@@ -135,7 +135,7 @@ func (r *Reference) TransferDemand(p plan.PoolPlan, t plan.Transfer) (kernel.Tra
 	}
 	if t.Tokens == 0 {
 		// A pull that finds its KV already here: no payload, no link, and no floor, because the
-		// reference charges no handshake. The design prices none (section 6.2).
+		// reference charges no handshake. The design names the handshake (section 6.4) and gives it no price.
 		return kernel.TransferDemand{}, nil
 	}
 	if r.BytesPerSecond <= 0 {
