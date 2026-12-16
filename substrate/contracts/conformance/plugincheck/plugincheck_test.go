@@ -22,12 +22,16 @@ import (
 // findings are in the packages it imports, two levels down, and are reported at its import.
 // good keeps every rule while it imports packages of this repository and of the router fork
 // that break them, which the boundary does not scan; unregistered breaks them but registers
-// nothing, so nothing reaches it.
+// nothing, so nothing reaches it. reflected converts values whose fields, elements, keys and
+// pointees have a dependency's methods that fmt and encoding/json call through reflection
+// (#3101), and reflectgood values whose such methods reach nothing refused, or that sit in an
+// unexported field.
 func TestEachRuleHasAKnownBadFixture(t *testing.T) {
 	analysistest.Run(t, analysistest.TestData(), plugincheck.Analyzer,
 		"example.com/good", "example.com/clock", "example.com/goroutine", "example.com/random",
 		"example.com/fileio", "example.com/initwork", "example.com/viahelper", "example.com/iface", "example.com/hostenv", "example.com/unchecked",
-		"example.com/inithelper", "example.com/initvia", "example.com/convert")
+		"example.com/inithelper", "example.com/initvia", "example.com/convert", "example.com/reflected",
+		"example.com/reflectgood")
 }
 
 func TestTheBoundaryStopsAtTheStandardLibraryThisRepositoryAndTheRouterFork(t *testing.T) {

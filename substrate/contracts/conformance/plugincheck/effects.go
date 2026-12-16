@@ -12,6 +12,7 @@ import (
 
 	"golang.org/x/tools/go/analysis"
 	"golang.org/x/tools/go/ssa"
+	"golang.org/x/tools/go/types/typeutil"
 )
 
 // effect is an object fact: a function, method or package-level variable that reaches a
@@ -83,6 +84,11 @@ type effects struct {
 	// that registers it.
 	registers *effect
 	globals   []*ssa.Global
+	// gen counts the effects found so far: a type found to reach nothing is known to only while
+	// no function or variable has gained one since (reached).
+	gen      int
+	reachMap [2]typeutil.Map // by foreign: each type's reachEffect
+	methMap  [2]typeutil.Map // by foreign: each reached type's methods' reachEffect
 }
 
 func newEffects(c *checker) *effects {
@@ -258,6 +264,7 @@ func (e *effects) solve() {
 			if e.fn[f] == nil {
 				if eff := e.scan(f); eff != nil {
 					e.fn[f], changed = eff, true
+					e.gen++
 				}
 			}
 		}
@@ -273,6 +280,7 @@ func (e *effects) solve() {
 					}
 					if eff := e.value(pos, st.Val, map[ssa.Value]bool{}); eff != nil {
 						e.global[g], changed = eff, true
+						e.gen++
 						break
 					}
 				}
@@ -319,8 +327,8 @@ func (e *effects) instr(f *ssa.Function, in ssa.Instruction) *effect {
 		return nil
 	}
 	if mi, ok := in.(*ssa.MakeInterface); ok {
-		if eff := e.typ(mi.X.Type(), false); eff != nil {
-			return eff.through("conversion of " + mi.X.Type().String() + " to an interface")
+		if eff, where := e.typ(mi.X.Type(), false); eff != nil {
+			return eff.through("conversion of " + mi.X.Type().String() + " to an interface" + reflectionVia(where))
 		}
 	}
 	for _, op := range in.Operands(nil) {
@@ -357,8 +365,8 @@ func (e *effects) value(pos token.Pos, v ssa.Value, seen map[ssa.Value]bool) *ef
 	case *ssa.MakeClosure:
 		return e.function(pos, v.Fn.(*ssa.Function))
 	case *ssa.MakeInterface:
-		if eff := e.typ(v.X.Type(), false); eff != nil {
-			return eff.through("conversion of " + v.X.Type().String() + " to an interface")
+		if eff, where := e.typ(v.X.Type(), false); eff != nil {
+			return eff.through("conversion of " + v.X.Type().String() + " to an interface" + reflectionVia(where))
 		}
 		return e.value(pos, v.X, seen)
 	case *ssa.ChangeType:
@@ -386,8 +394,8 @@ func (e *effects) value(pos token.Pos, v ssa.Value, seen map[ssa.Value]bool) *ef
 // function is the effect of referring to f (calling it or taking its value) at pos.
 func (e *effects) function(pos token.Pos, f *ssa.Function) *effect {
 	for _, t := range f.TypeArgs() {
-		if eff := e.typ(t, false); eff != nil {
-			return eff.through("instantiation with " + t.String())
+		if eff, where := e.typ(t, false); eff != nil {
+			return eff.through("instantiation with " + t.String() + reflectionVia(where))
 		}
 	}
 	if f.Blocks != nil {
@@ -453,10 +461,20 @@ func (e *effects) object(pos token.Pos, obj types.Object) *effect {
 	return nil
 }
 
-// typ is the first effect a method of t reaches: a value of t converted to an interface (or
-// passed as a type argument) can have any method of its method set called through it. With
-// foreign, only methods declared in other packages (promoted through an embedded field) count.
-func (e *effects) typ(t types.Type, foreign bool) *effect {
+// typ is the first effect a method of t reaches, and where: "" for a method of t's own method
+// set, which a value of t converted to an interface (or passed as a type argument) can have called
+// through it, else the type reflection reaches it on and the path to it (reached). With foreign,
+// only methods declared in other packages (promoted through an embedded field) count.
+func (e *effects) typ(t types.Type, foreign bool) (*effect, string) {
+	if eff := e.methodEffect(t, foreign, nil); eff != nil {
+		return eff, ""
+	}
+	return e.reached(t, foreign)
+}
+
+// methodEffect is the first effect a method of t's method set reaches; with only, just the
+// methods it names count.
+func (e *effects) methodEffect(t types.Type, foreign bool, only map[string]bool) *effect {
 	base := t
 	if p, ok := base.(*types.Pointer); ok {
 		base = p.Elem()
@@ -472,7 +490,7 @@ func (e *effects) typ(t types.Type, foreign bool) *effect {
 	ms := e.prog.MethodSets.MethodSet(t)
 	for i := range ms.Len() {
 		m, ok := ms.At(i).Obj().(*types.Func)
-		if !ok || m.Pkg() == nil {
+		if !ok || m.Pkg() == nil || only != nil && !only[m.Name()] {
 			continue
 		}
 		m = m.Origin()
@@ -486,6 +504,15 @@ func (e *effects) typ(t types.Type, foreign bool) *effect {
 		}
 	}
 	return nil
+}
+
+// reflectionVia is how an effect's chain names where, the type a method reflection calls is
+// reached on (typ), after the conversion or instantiation: "" for t's own method set.
+func reflectionVia(where string) string {
+	if where == "" {
+		return ""
+	}
+	return " (reflection reaches " + where + ")"
 }
 
 // asmCall matches an assembly instruction that reaches the operating system or code outside the

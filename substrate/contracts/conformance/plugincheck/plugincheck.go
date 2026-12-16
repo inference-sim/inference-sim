@@ -31,7 +31,15 @@
 // interface method call is judged where the value is converted to an interface: a value whose
 // type has a method that reaches a refused use is refused when converted, as when it is a type
 // argument, since what holds it can call that method. So no call is followed by name alone.
-// What reflect would call is refused at reflect itself.
+// What reflect would call is refused at reflect itself, but for the methods the standard
+// library's reflection calls on the values within a converted value: a value is refused too when
+// a type its exported fields, elements, keys and pointees lead to, at any depth, has a method
+// that reaches a refused use, on a value of the type or on a pointer to one, among those fmt
+// calls (String, GoString, Format, Error) and the Marshal, Unmarshal and Append methods of
+// encoding, encoding/json, encoding/xml and encoding/gob (inference-sim/inference-sim#3101).
+// An unexported field is not followed: reflection can neither call a method on a value read
+// through one nor convert it to an interface. The methods text/template and html/template call
+// by a template's name for them are not judged.
 //
 // # Rules
 //
@@ -330,9 +338,10 @@ func (c *checker) use(obj types.Object) string {
 
 // conversions are the findings of the package's conversions to an interface and its type
 // arguments: a value of a type whose methods reach a refused use, converted to an interface or
-// handed to generic code, can have those methods called through it, by whatever holds it. Only
-// methods declared in other packages count, as the package's own are checked where written. A
-// contracts/plugin Seam converted to an interface could register outside an init function.
+// handed to generic code, can have those methods called through it, by whatever holds it; and
+// reflection can call the methods of the values within it (typ). Only methods declared in other
+// packages count, as the package's own are checked where written. A contracts/plugin Seam
+// converted to an interface could register outside an init function.
 func (c *checker) conversions(eff *effects) []finding {
 	var out []finding
 	for _, f := range eff.funcs {
@@ -351,8 +360,12 @@ func (c *checker) conversions(eff *effects) []finding {
 					out = append(out, finding{pos, "init: a contracts/plugin Seam is converted to an interface, through which it could register outside an init function; call Register on the Seam itself (#2888 H1)"})
 					continue
 				}
-				if e := eff.typ(t, true); e != nil {
-					out = append(out, finding{pos, "dependency: converting " + t.String() + " to an interface lets its methods be called through it, and " + e.describe()})
+				if e, where := eff.typ(t, true); e != nil {
+					how := "lets its methods be called through it"
+					if where != "" {
+						how = "lets reflection call the methods of " + where
+					}
+					out = append(out, finding{pos, "dependency: converting " + t.String() + " to an interface " + how + ", and " + e.describe()})
 				}
 			}
 		}
@@ -363,8 +376,12 @@ func (c *checker) conversions(eff *effects) []finding {
 		}
 		for i := range inst.TypeArgs.Len() {
 			t := inst.TypeArgs.At(i)
-			if e := eff.typ(t, true); e != nil {
-				out = append(out, finding{id.Pos(), "dependency: the type argument " + t.String() + " lets generic code call its methods, and " + e.describe()})
+			if e, where := eff.typ(t, true); e != nil {
+				how := "lets generic code call its methods"
+				if where != "" {
+					how = "lets generic code call the methods of " + where + ", through reflection"
+				}
+				out = append(out, finding{id.Pos(), "dependency: the type argument " + t.String() + " " + how + ", and " + e.describe()})
 			}
 		}
 	}
