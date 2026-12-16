@@ -36,9 +36,9 @@ one of them is one pull request (design: changes across directories). In short:
   // Derived from python/sglang/srt/managers/scheduler.py at SGLang v0.5.23 (297e54fd105e974cdf401e5b4d20253a22c16f90).
   ```
   Any other Go file starts with `// Original to blis-sglang.`
-  `TestEveryFileStatesItsProvenance` (`architecture_test.go`) enforces it (SGL-2).
+  `TestEveryFileStatesItsProvenance` (`architecture_test.go`) enforces it ([SGL-2](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s5-2)).
 - **No clock, no goroutines.** Nothing reads `time.Now`, sleeps or starts a goroutine;
-  `TestNoClockNoGoroutines` enforces it (X6).
+  `TestNoClockNoGoroutines` enforces it ([X6](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s4)).
 - **Shared files are generated.** `.golangci.yml` and `oracle/{check_lock,check_mocks,check_goldens,hf_fetch}.py` are
   copies of `substrate/contracts/harness`. Never edit them; regenerate, from the repository root,
   with `go run ./substrate/contracts/harness/cmd/harnessfiles`.
@@ -51,14 +51,14 @@ one of them is one pull request (design: changes across directories). In short:
   oracle may replace only the GPU, the clock, transports, the environment, the platform and
   outside services, never a decision; every replacement is listed in `oracle/mocks.json`, and
   `oracle/check_mocks.py` fails on one that is not, on one under a decision module, and on a copy
-  of upstream code that is not declared as a transcription (FID-1, FID-8). Never change a golden
-  trace's decisions without a `golden-reviewed: <trace>: <reason>` trailer (FID-3).
+  of upstream code that is not declared as a transcription ([FID-1](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s7-7), [FID-8](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s7-7)). Never change a golden
+  trace's decisions without a `golden-reviewed: <trace>: <reason>` trailer ([FID-3](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s7-7)).
 - **Surface list.** `surface.json` lists every feature the pinned SGLang can select, read from its
-  registration and selection code by `engines/sglang/tools/surface/gen_surface.py` (X9, SGL-4, SGL-6). Never edit
+  registration and selection code by `engines/sglang/tools/surface/gen_surface.py` ([X9](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s4), [SGL-4](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s5-2), [SGL-6](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s5-2)). Never edit
   it by hand: change a status in `engines/sglang/tools/surface/status.json` and regenerate with
   `python3 -I tools/surface/gen_surface.py <sglang-source> tools/surface/status.json > surface.json`.
-  A refused item cites an open inference-sim issue (X28); a framework is modelled only with recorded
-  and direct traces at its interface (FID-5).
+  A refused item cites an open inference-sim issue ([X28](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s4-proc)); a framework is modelled only with recorded
+  and direct traces at its interface ([FID-5](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s7-7)).
   The list also records the particulars of Table DC at the modelled commit: the settings of
   `gen_surface.py`'s `SETTINGS`, the P/D allocation policy, the tree cores (the Rust core is the
   default; the oracle's divergences are `tree_core_divergence` items), the scheduler loops and
