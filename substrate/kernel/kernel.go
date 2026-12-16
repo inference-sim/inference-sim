@@ -911,6 +911,38 @@ func windowedCausalFLOPs(chunks []chunk, window int) float64 {
 	return 2 * 2 * pairs
 }
 
+// chunkedCausalFLOPs is the prefill attention work of a chunked local attention layer, in
+// causalFLOPs' units: a query at position p attends the (p mod chunk) + 1 keys of its own
+// aligned chunk, so a long prefix costs nothing beyond the chunk it ends in. Summed exactly
+// over each run of positions (chunkedPairs), less the half-token a query the unbounded
+// term's continuum convention (s*c + s^2/2) does not count, so a chunk wider than every
+// position reproduces that term. TestChunkedCausalFLOPsMatchesBruteForce counts it one
+// query at a time.
+func chunkedCausalFLOPs(chunks []chunk, size int) float64 {
+	if size <= 0 {
+		return 0
+	}
+	var pairs float64
+	for _, c := range chunks {
+		if c.sched <= 0 {
+			continue
+		}
+		pairs += chunkedPairs(c.prefix, c.sched, size) - 0.5*float64(c.sched)
+	}
+	return 2 * 2 * pairs
+}
+
+// chunkedPairs is the (query, key) pairs of the n queries at positions c..c+n-1 under
+// chunked local attention of span size: the sum of (p mod size) + 1 over them.
+func chunkedPairs(c, n, size int) float64 {
+	// upTo is the sum over positions 0..m-1: whole chunks of 1..size, then a partial one.
+	upTo := func(m int) float64 {
+		q, r := m/size, m%size
+		return float64(q)*float64(size)*float64(size+1)/2 + float64(r)*float64(r+1)/2
+	}
+	return upTo(c+n) - upTo(c)
+}
+
 // selectedKVTokens is how many KV tokens a BOUNDED layer's decode actually reads, summed
 // over the batch. It returns -1 for a layer that reads its whole context, so a caller can
 // tell "no bound" from "a bound that happens to equal the context".
@@ -967,6 +999,17 @@ func selectedKVTokens(l *price.PlannedLayer, contexts []int) float64 {
 // and the engine itself keeps a per-request vector (dcp_local_seq_lens,
 // vllm/v1/attention/backend.py:448-449@3b3ffc97, built per request in backends/flash_attn.py:1017-1026@3b3ffc97).
 func selectedKVTokensFor(l *price.PlannedLayer, ctx int) float64 {
+	if l.AttnChunk > 0 {
+		// Chunked local attention: the decode query at position ctx-1 reads its own
+		// aligned chunk up to itself (make_local_attention_virtual_batches,
+		// vllm/v1/attention/backends/utils.py:695-838@3b3ffc97, which ChunkedLocalAttention's
+		// builder calls, vllm/model_executor/layers/attention/chunked_local_attention.py:52-65@3b3ffc97).
+		// The validator keeps a chunk off every layer with another bound.
+		if ctx <= 0 {
+			return 0
+		}
+		return float64((ctx-1)%l.AttnChunk + 1)
+	}
 	c := float64(ctx)
 	var sel float64
 	if l.AttnWindow > 0 {
@@ -988,7 +1031,7 @@ func selectedKVTokensFor(l *price.PlannedLayer, ctx int) float64 {
 // The single source of that decision: both selectedKVTokens and dcpDecodeTokens call it,
 // so neither can disagree with the other about which layers are bounded.
 func readBounded(l *price.PlannedLayer) bool {
-	return l.AttnWindow > 0 || l.AttnIndexTopK > 0 || l.AttnCompressRatio > 1
+	return l.AttnWindow > 0 || l.AttnIndexTopK > 0 || l.AttnCompressRatio > 1 || l.AttnChunk > 0
 }
 
 // pcpLocalTokens is how many scheduled tokens the BUSIEST prefill-context-parallel rank
@@ -1484,6 +1527,21 @@ func (k *Kernel) dcpDecodeCollectives(l *price.PlannedLayer,
 // of its head width.
 func (k *Kernel) pcpPrefillGathers(l *price.PlannedLayer,
 	localTokens int) (onNode, crossNode float64) {
+	for _, e := range k.low.PrefillExchanges {
+		if e.LayerKind == l.ID {
+			for _, bytes := range e.TokenBytes {
+				on, cross := k.prefillExchangeSeconds(localTokens, bytes)
+				onNode += on
+				crossNode += cross
+			}
+			for _, bytes := range e.TailBytes {
+				on, cross := k.prefillExchangeSeconds(min(localTokens, e.SegmentLimit), bytes)
+				onNode += on
+				crossNode += cross
+			}
+			return onNode, crossNode
+		}
+	}
 	const activationBytes = price.ActivationBytes
 	rows := float64(k.layout.PCP) * float64(localTokens)
 	key := collKey{Op: model.OpAllGather, Group: price.GroupPCP}
@@ -1592,9 +1650,7 @@ type prefillShape struct{ scheduled, computed int }
 // and gathers every rank's tokens to it (all2all_utils.py:230-242@3b3ffc97). So the funnel is dp
 // whenever there is an MoE group to gather into.
 //
-// COVERAGE LIMIT: prefill-context ranks are not counted here. A PCP rank's prefill tokens
-// are its own share while its decode rows are replicated across the group, and how the MoE
-// gathers that mixture is not modelled.
+// This funnel accounts for DP. shapeOf includes remote PCP rows when PrefillExpertsGathered is set.
 //
 // Returns 1 rather than 0 when DP is unset, so a scenario that omits it prices as it did
 // before this term existed.
@@ -1774,16 +1830,37 @@ func (k *Kernel) launchSeconds(b kernel.Batch, draftKernels int) float64 {
 	return k.launchPerKernel.Seconds() * float64(k.stepKernels(b)+draftKernels)
 }
 
+// prefillExchangeSeconds prices one gather of rows from every context rank.
+func (k *Kernel) prefillExchangeSeconds(localRows, rowBytes int) (onNode, crossNode float64) {
+	key := collKey{Op: model.OpAllGather, Group: price.GroupPCP}
+	payload := float64(k.layout.PCP) * float64(localRows) * float64(rowBytes)
+	if k.crossesNodes(key) {
+		return 0, k.collectiveSeconds(key, payload*k.spanFor(key))
+	}
+	return k.collectiveSeconds(key, payload), 0
+}
+
 // stepKernels is how many of the target's kernels a step launches: every planned kernel
 // when a request in it prefills, and all but the graph's prefill-only ones otherwise
 // (price.PlannedLayer.PrefillOnlyKernels). A request prefills on the rule shapeOf uses:
 // more scheduled tokens than the batch's decode threshold.
 func (k *Kernel) stepKernels(b kernel.Batch) int {
 	fused := k.fusedLaunches(b) * k.plan.TotalLayers
-	if stepPrefills(b) {
-		return k.plan.TotalKernels + fused
+	extra := 0
+	if k.layout.PCP > 1 && (stepPrefills(b) || k.layout.DCP <= 1) {
+		extra = len(k.low.PrefillMetadataBytes) + len(k.low.PrefillTailMetadataBytes)
+		for _, l := range k.plan.Layers {
+			for _, e := range k.low.PrefillExchanges {
+				if e.LayerKind == l.ID {
+					extra += l.Count * (len(e.TokenBytes) + len(e.TailBytes))
+				}
+			}
+		}
 	}
-	return k.plan.TotalKernels - k.plan.PrefillOnlyKernels + fused
+	if stepPrefills(b) {
+		return k.plan.TotalKernels + fused + extra
+	}
+	return k.plan.TotalKernels - k.plan.PrefillOnlyKernels + fused + extra
 }
 
 // fusedLaunches is the change the engine states its fused kernels make to each layer's launches
