@@ -405,7 +405,7 @@
    "name": "SimpleCPUOffloadConnector kv_offload_backend=disk",
    "site": "vllm/distributed/kv_transfer/kv_connector/v1/simple_cpu_offload_connector.py:58",
    "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2604"
+   "issue": "https://github.com/inference-sim/inference-sim/issues/3114"
   },
   {
    "id": "kv_event_publisher:null",

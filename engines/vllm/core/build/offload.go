@@ -48,6 +48,14 @@ type KVOffloadBlock struct {
 	// Simple selects the SimpleCPUOffloadConnector; LazyOffload is its lazy_offload.
 	Simple      *bool `yaml:"simple_cpu_offload"`
 	LazyOffload *bool `yaml:"lazy_offload"`
+	// KVOffloadBackend is the SimpleCPUOffloadConnector's kv_offload_backend: "cpu" (host DRAM,
+	// default) or "disk" (a file-backed pool sized from disk_capacity_bytes), the same scheduler
+	// code path labelling a different medium (simple_cpu_offload_connector.py:58, 136-178@3b3ffc97;
+	// #3114). Nil is "cpu".
+	KVOffloadBackend *string `yaml:"kv_offload_backend"`
+	// DiskCapacityBytes is disk_capacity_bytes: the disk pool's size when the backend is "disk"
+	// (manager.py:160-163@3b3ffc97). Nil with the disk backend defaults to vLLM's 100 GiB.
+	DiskCapacityBytes *int64 `yaml:"disk_capacity_bytes"`
 }
 
 // KVOffloadTierBlock is one user-facing secondary tier. Pointer fields (R9).
@@ -211,6 +219,29 @@ func ResolveKVOffload(block *KVOffloadBlock, devices map[string]KVOffloadDevice,
 	}
 	if block.LazyOffload != nil {
 		cfg.LazyOffload = *block.LazyOffload
+	}
+	// kv_offload_backend: cpu (default) or disk (#3114). The disk backend runs the same
+	// SimpleCPUOffloadScheduler code path; it sizes the pool from disk_capacity_bytes and labels
+	// the medium "storage". The inert empty value means cpu, so a cpu-backend or non-Simple config
+	// leaves it unset and stays byte-identical (INV-6); only the disk backend records a value.
+	if block.KVOffloadBackend != nil {
+		switch *block.KVOffloadBackend {
+		case "cpu":
+			// Empty (the default) already means cpu; leave it unset to stay byte-identical.
+		case "disk":
+			cfg.KVOffloadBackend = "disk"
+		default:
+			return cfg, fmt.Errorf("kv_offload: kv_offload_backend %q: want cpu or disk (simple_cpu_offload_connector.py:58@3b3ffc97)", *block.KVOffloadBackend)
+		}
+	}
+	if cfg.KVOffloadBackend == "disk" && !cfg.Simple {
+		return cfg, fmt.Errorf("kv_offload: kv_offload_backend: disk is a SimpleCPUOffloadConnector backend; the OffloadingConnector has no disk backend")
+	}
+	if block.DiskCapacityBytes != nil {
+		if *block.DiskCapacityBytes <= 0 {
+			return cfg, fmt.Errorf("kv_offload: disk_capacity_bytes must be > 0, got %d", *block.DiskCapacityBytes)
+		}
+		cfg.DiskCapacityBytes = *block.DiskCapacityBytes
 	}
 	if err := cfg.Validate(); err != nil {
 		return cfg, err
@@ -642,27 +673,45 @@ func fsTierBlock(t deployment.Tier) KVOffloadTierBlock {
 		CapacityBytes: &capacity}
 }
 
-// simpleOffloadBlock maps a SimpleCPUOffloadConnector block: one cpu_dram tier, block-granular,
-// every block offloaded (its eager store has no prompt-only clamp, manager.py:685-876@3b3ffc97). The connector takes no spec; its lazy_offload mode is OffloadSpec "lazy" here,
-// since blis-schemas has no field for it (eager, vLLM's default, when unstated).
+// simpleOffloadBlock maps a SimpleCPUOffloadConnector block: one host tier, block-granular, every
+// block offloaded (its eager store has no prompt-only clamp, manager.py:685-876@3b3ffc97). The
+// single tier's device selects the backend (simple_cpu_offload_connector.py:58, 136-178@3b3ffc97;
+// #3114): cpu_dram is the cpu backend, and a local disk device (an nvme/sata class) is the disk
+// backend, a file-backed pool sized from its bytes — the same scheduler code path, a different
+// medium. An object-store tier (s3) is refused: the disk backend is a local file, not an object
+// store. The connector takes no spec; its lazy_offload mode is OffloadSpec "lazy" here, since
+// blis-schemas has no field for it (eager, vLLM's default, when unstated).
 func simpleOffloadBlock(o *deployment.Offload) (*KVOffloadBlock, error) {
 	if o.Spec != "" && o.Spec != "lazy" && o.Spec != "eager" {
 		return nil, fmt.Errorf("offload.spec %q: the SimpleCPUOffloadConnector has no offloading spec; "+
 			"state \"lazy\" for lazy_offload, \"eager\" or nothing for its default", o.Spec)
 	}
-	if len(o.Tiers) != 1 || o.Tiers[0].Device != OffloadCPUTier {
-		return nil, fmt.Errorf("offload: the SimpleCPUOffloadConnector has one %s tier (its disk backend "+
-			"replaces the CPU tier and is not simulated: https://github.com/inference-sim/inference-sim/issues/2604)", OffloadCPUTier)
+	if len(o.Tiers) != 1 {
+		return nil, fmt.Errorf("offload: the SimpleCPUOffloadConnector has exactly one host tier (%s for the cpu "+
+			"backend, or a local disk device for the disk backend), got %d", OffloadCPUTier, len(o.Tiers))
 	}
 	if o.PrefetchDepth != 0 {
 		return nil, fmt.Errorf("offload.prefetch_depth %d is not simulated", o.PrefetchDepth)
 	}
-	b := o.Tiers[0].Bytes
+	tier := o.Tiers[0]
+	disk := tier.Device != OffloadCPUTier
+	if disk && objectStoreDevices[tier.Device] {
+		return nil, fmt.Errorf("offload.tiers[0] (%q): the SimpleCPUOffloadConnector's disk backend is a "+
+			"local file-backed pool, not an object store; state %s (cpu backend) or a local disk device "+
+			"(disk backend)", tier.Device, OffloadCPUTier)
+	}
+	b := tier.Bytes
 	promptOnly, one, simple, lazy := false, int64(1), true, o.Spec == "lazy"
 	block := &KVOffloadBlock{CPUBytesToUse: &b, OffloadPromptOnly: &promptOnly, BlocksPerChunk: &one,
 		Simple: &simple, LazyOffload: &lazy}
+	if disk {
+		// The disk backend records its medium and sizes its pool from disk_capacity_bytes
+		// (manager.py:160-163@3b3ffc97); the cpu backend leaves the backend unset (empty == cpu).
+		be, cap := "disk", tier.Bytes
+		block.KVOffloadBackend, block.DiskCapacityBytes = &be, &cap
+	}
 	if o.EvictionPolicy != "" && o.EvictionPolicy != "lru" {
-		return nil, fmt.Errorf("offload.eviction_policy %q: the SimpleCPUOffloadConnector's CPU pool is LRU", o.EvictionPolicy)
+		return nil, fmt.Errorf("offload.eviction_policy %q: the SimpleCPUOffloadConnector's pool is LRU", o.EvictionPolicy)
 	}
 	return block, nil
 }
