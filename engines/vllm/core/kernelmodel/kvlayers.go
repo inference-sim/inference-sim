@@ -314,11 +314,11 @@ func kvLayersRead(g *model.Graph, pool deployment.Pool, engine engineconfig.Engi
 				if !n.ReadsEngineKV() {
 					continue
 				}
-				elem, err := attentionElemBytes(ds.cacheDType, g)
+				record, err := windowedMLARecord(ds.cacheDType, g, n.HeadDim)
 				if err != nil {
 					return nil, fmt.Errorf("layer kind %s: sliding-window MLA: %w", id, err)
 				}
-				r := KVLayerRun{Count: 1, Spec: "mla", NumKVHeads: 1, HeadSize: n.HeadDim * int(elem), ElemBytes: 1,
+				r := KVLayerRun{Count: 1, Spec: "mla", NumKVHeads: 1, HeadSize: record, ElemBytes: 1,
 					TokensPerState: 1}
 				if slidingMLA(n) {
 					r.Spec, r.SlidingWindow = "sliding_window_mla", n.Window
@@ -515,6 +515,26 @@ func statedHeadBytes(n model.Node, c model.Cache, cacheDType string, g *model.Gr
 func slidingMLA(n model.Node) bool {
 	return n.AttentionKind == model.AttentionSparseMLA && n.Window > 0 && n.IndexTopK == 0 && n.CompressRatio < 2 &&
 		len(n.Caches) == 0
+}
+
+// windowedMLARecord is the latent record, in bytes a token, of a sparse-MLA layer in a stack with
+// sliding-window MLA layers. fp8_ds_mla packs the latent with its scales into 656 bytes
+// (DS_MLA_STATE_CONTENT_BYTES, vllm/v1/kv_cache_interface.py:37@3b3ffc97), which vLLM serves on
+// the window layers of a model that sets supports_fp8_ds_mla_sliding_window, as Hy4-flash does
+// (vllm/models/hy_v4_flash/nvidia/attention.py:31-35@3b3ffc97); nvfp4_ds_mla it refuses on any
+// sliding-window MLA layer (_check_sliding_window_kv_cache_dtype,
+// vllm/model_executor/layers/attention/mla_attention.py:883-893@3b3ffc97). Every other dtype is
+// the latent's head_dim elements at attentionElemBytes.
+func windowedMLARecord(cacheDType string, g *model.Graph, headDim int) (int, error) {
+	switch cacheDType {
+	case "fp8_ds_mla":
+		return 656, nil
+	case "nvfp4_ds_mla":
+		return 0, fmt.Errorf("cache_dtype %q: vLLM refuses it on a sliding-window MLA layer "+
+			"(vllm/model_executor/layers/attention/mla_attention.py:883-893@3b3ffc97)", cacheDType)
+	}
+	elem, err := attentionElemBytes(cacheDType, g)
+	return headDim * int(elem), err
 }
 
 // mlaLatent turns a full-attention run of an MLA node, the target's or the drafter's, into the
