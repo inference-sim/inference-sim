@@ -12,6 +12,7 @@ import (
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine"
 	report "github.com/inference-sim/inference-sim/substrate/contracts/metrics"
 
+	"github.com/inference-sim/inference-sim/engines/vllm/core/connector/multi"
 	core "github.com/inference-sim/inference-sim/engines/vllm/core/engine"
 	"github.com/inference-sim/inference-sim/engines/vllm/core/metrics"
 	"github.com/inference-sim/inference-sim/engines/vllm/core/sched"
@@ -41,9 +42,8 @@ type lookupInfo struct {
 	// sources split external by the CacheHitSource of the tier that supplied it (lower case, as
 	// the label's value), as get_external_cache_hit_sources reports them.
 	sources map[string]int
-	// cached is the tokens the batch reports as supplied by a cache: the local hit and what a
-	// KV offload tier supplied. Tokens a P/D pull supplied are the
-	// connector's, not a cache's.
+	// cached is the local hit plus the tokens served by an offload tier.
+	// A NIXL pull and a peer tier both report p2p, but only the tier adds to cached.
 	cached int
 }
 
@@ -61,37 +61,43 @@ func (e *Engine) noteLookups(b core.Batch) {
 		li.external, li.connector = b.Out.PrefixExternal[id]
 		li.cached = li.local
 		if li.external > 0 {
-			li.sources = e.externalSources(e.s.Request(id), li.external)
-			li.cached += li.external - li.sources["external_unspecified"]
+			var offloaded int
+			li.sources, offloaded = e.externalSources(e.s.Request(id), li.external)
+			li.cached += offloaded
 		}
 		st.lookup = li
 	}
 }
 
-// externalSources splits a request's external tokens by the tier that supplied them
-// (get_external_cache_hit_sources, scheduler.py:1623-1632@3b3ffc97): the offloading connector
-// names its tiers when it was the one chosen to load the request, and any other connector's
-// tokens are EXTERNAL_UNSPECIFIED (kv_connector/v1/base.py:185-187, 642-658@3b3ffc97).
-func (e *Engine) externalSources(r *sched.Request, external int) map[string]int {
-	if e.off != nil {
-		chosen := e.off.multi == nil
-		if !chosen {
-			i, ok := e.off.multi.Chosen(r.ID)
-			chosen = ok && i == e.off.child
+// externalSources returns the connector's source counts and the part supplied by an
+// offload tier. MultiConnector asks the child that matched this request
+// (vllm/distributed/kv_transfer/kv_connector/v1/multi_connector.py:548-558@3b3ffc97).
+func (e *Engine) externalSources(r *sched.Request, external int) (sources map[string]int, offloaded int) {
+	chosen := func(m *multi.Connector, child int) bool {
+		if m == nil {
+			return true
 		}
-		if chosen {
-			out := map[string]int{}
-			for src, n := range e.off.conn.ExternalHitSources(r, external) {
-				out[strings.ToLower(src)] += n
-			}
-			return out
-		}
+		i, ok := m.Chosen(r.ID)
+		return ok && i == child
 	}
-	return map[string]int{"external_unspecified": external}
+	if o := e.off; o != nil && chosen(o.multi, o.child) {
+		sources = map[string]int{}
+		for src, n := range o.conn.ExternalHitSources(r, external) {
+			sources[strings.ToLower(src)] += n
+		}
+		return sources, external - sources["external_unspecified"]
+	}
+	// NIXL declares P2P as its cache hit source (vllm/distributed/kv_transfer/kv_connector/v1/
+	// nixl/connector.py:82@3b3ffc97). The base implementation uses that label for the entire
+	// transfer, defaulting to EXTERNAL_UNSPECIFIED (base.py:185-187,642-658@3b3ffc97).
+	if p := e.pd; p != nil && p.nixl != nil && chosen(p.multi, p.child) {
+		return map[string]int{"p2p": external}, 0
+	}
+	return map[string]int{"external_unspecified": external}, 0
 }
 
-// CachedTokensBySource reports the first lookup, including unnamed connector
-// transfers that are excluded from the batch's cache hits for pricing.
+// CachedTokensBySource reports the first lookup, including connector transfers
+// such as NIXL pulls that do not contribute to Scheduled.CachedTokens.
 func (e *Engine) CachedTokensBySource(id string) report.CacheHits {
 	if st := e.reqs[id]; st != nil {
 		l := st.lookup

@@ -159,11 +159,18 @@ repeat lookups after preemption. With no queries the rates are zero. `cache_hit_
 device rate. `cpu_tier_hit_rate` now counts only host hits. For a CPU plus file-system run,
 add `host_tier_hit_rate` and `disk_tier_hit_rate` to recover the former combined rate.
 
+In a disaggregated run, `breakdowns.pd.cpu_tier_hit_rate_prefill` and
+`breakdowns.pd.cpu_tier_hit_rate_decode` count only host hits, even when a peer transfer
+passes through host memory. Each divides by that pool's prompt tokens queried over the
+whole run, including warm-up. A pool with no queries omits the field. The cluster's
+`p2p_tier_hit_rate` covers measured lookups across both pools.
+
 On a request with hits, `cached_tokens_by_source.device` equals `cached_local_tokens` and
 the other four counts sum to `cached_external_tokens`. A disaggregated request's row uses
 its prefill lookup. In the server series, `prompt_tokens_external_kv_transfer_by_source`
-splits each engine's `prompt_tokens_external_kv_transfer` into those four sources. The
-transfer counts in the bin of the first output token, which can follow the lookup by
+splits each engine's `prompt_tokens_external_kv_transfer` into those four sources.
+NIXL pulls count as `p2p` transfers. A remote prefill adds no second lookup at decode.
+The transfer counts in the bin of the first output token, which can follow the lookup by
 several steps. A request that never emits a token contributes no transfer to the series.
 
 To read a catalog of your own:

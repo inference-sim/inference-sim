@@ -637,19 +637,24 @@ func checkTierHits(t *testing.T, d capDoc, disk bool) {
 	}
 }
 
-func checkTransferBins(t *testing.T, d capDoc, source string) {
-	t.Helper()
+func (d capDoc) serverSeries() sim.ServerSeriesOutput {
+	d.t.Helper()
 	raw, _ := resultValue(d.doc, "engine.cluster.server_series")
 	data, err := json.Marshal(raw)
 	if err != nil {
-		t.Fatal(err)
+		d.t.Fatal(err)
 	}
 	var series sim.ServerSeriesOutput
 	if err := json.Unmarshal(data, &series); err != nil {
-		t.Fatal(err)
+		d.t.Fatal(err)
 	}
+	return series
+}
+
+func checkTransferBins(t *testing.T, d capDoc, source string) {
+	t.Helper()
 	var read int64
-	for _, e := range series.Engines {
+	for _, e := range d.serverSeries().Engines {
 		split := e.PromptTokensExternalKVTransferBySource
 		for i, total := range e.PromptTokensExternalKVTransfer {
 			var sum int64
@@ -703,8 +708,8 @@ func TestCapabilityExample_PDOverTheP2PTier(t *testing.T) {
 	nixl := capExampleRun(t, capExamplesDir, "run", "--scenario", "pd-unequal-tp.yaml", "--num-instances", "5",
 		"--prefill-instances", "4", "--decode-instances", "1", "--rate", "2", "--num-requests", "6", "--seed", "1",
 		"--server-series-interval-s", "0.1")
-	checkTransferBins(t, nixl, "external_unspecified")
-	if n := nixl.num("engine.cluster.prompt_tokens_cached_by_source.external_unspecified"); n != 0 {
+	checkTransferBins(t, nixl, "p2p")
+	if n := nixl.num("engine.cluster.prompt_tokens_cached_by_source.p2p"); n != 0 {
 		t.Errorf("a remote prefill counted %v tokens a second time at decode", n)
 	}
 	if n, _ := nixl.figureOf("peer_messages_sent"); n != 0 {
