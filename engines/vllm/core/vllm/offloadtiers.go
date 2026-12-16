@@ -93,6 +93,24 @@ type tierSet struct {
 // clock is the manager's and the detectors' time.monotonic: the engine's virtual time in seconds.
 func (ts *tierSet) clock() float64 { return float64(ts.now) / 1e6 }
 
+// enableEvents turns on KV events for each secondary tier whose enable_kv_events is set. The engine
+// calls it only when the global enable_kv_cache_events is on, so the pair gates emission, as vLLM's
+// FileSystemTierManager ANDs them (fs/manager.py:120-137@3b3ffc97). A p2p tier publishes none and is
+// skipped.
+func (ts *tierSet) enableEvents() {
+	if ts == nil {
+		return
+	}
+	for _, b := range ts.tiers {
+		if !b.wantEvents {
+			continue
+		}
+		if e, ok := b.tier.(interface{ EnableEvents() }); ok {
+			e.EnableEvents()
+		}
+	}
+}
+
 // tick sets the virtual time to the instant of the engine call that follows.
 func (o *offload) tick(now engine.Time) {
 	if o != nil && o.tiers != nil {
@@ -118,6 +136,10 @@ type builtTier struct {
 	objects *tierBucket
 	// p2p is the engine's end of a p2p tier, nil for any other.
 	p2p *p2pPeer
+	// wantEvents is the tier's enable_kv_events: the engine turns the tier's KV events on at
+	// EnableKVEvents (when the global enable_kv_cache_events is also on). fs and obj read it; p2p,
+	// which publishes no events, leaves it false.
+	wantEvents bool
 }
 
 // hostTier is what the engine drives of a tier's transport: the jobs waiting for a transfer, a
@@ -254,12 +276,16 @@ func buildFS(i int, raw map[string]any, topBackpressure map[string]any, chunkByt
 			return nil, at("%v", err)
 		}
 	}
+	wantEvents := false
 	if v, stated := raw["enable_kv_events"]; stated {
-		if _, ok := v.(bool); !ok {
+		b, ok := v.(bool)
+		if !ok {
 			return nil, at("enable_kv_events %v must be true or false", v)
 		}
-		// The tier's events reach vLLM's KV event publisher, as the CPU tier's do, which the
-		// engine does not model (inference-sim/inference-sim#2618): the tier is built without them.
+		// The tier records BlockStored events (medium STORAGE) only once the global
+		// enable_kv_cache_events is also on, which the engine applies at EnableKVEvents; until then
+		// the tier is built recording none.
+		wantEvents = b
 	}
 	device, _ := raw["device_class"].(string)
 	if device == "" {
@@ -276,7 +302,7 @@ func buildFS(i int, raw map[string]any, topBackpressure map[string]any, chunkByt
 		cfg.Backpressure = detector
 	}
 	fs := kvtier.NewFSTier(cfg, files)
-	return &builtTier{label: fmt.Sprintf("%d:fs", i+1), device: device, rootDir: root, tier: fs, host: fs, fs: fs, files: files}, nil
+	return &builtTier{label: fmt.Sprintf("%d:fs", i+1), device: device, rootDir: root, tier: fs, host: fs, fs: fs, files: files, wantEvents: wantEvents}, nil
 }
 
 // tierBackpressure is the tier's detector: the top-level backpressure block and the tier's own merged

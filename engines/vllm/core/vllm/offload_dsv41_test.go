@@ -1,6 +1,7 @@
 package vllm
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine"
@@ -71,5 +72,47 @@ func TestOffloadBesideDSV41GroupsLoadsOnlyTheCacheableGroup(t *testing.T) {
 	}
 	if loaded%256 != 0 {
 		t.Errorf("loaded %d tokens, want whole 256-token blocks of the cacheable group", loaded)
+	}
+}
+
+// TestOffloadDSV41PublishesCPUEventsOnTheCacheableGroup (#3085, review mtoslalibu): on a model that
+// offloads only some groups, the connector keys an offload event by the index into the offloaded
+// groups, which is not the KV cache group id. DeepSeek V4.1 offloads only its compressed cache (KV
+// group 1, the one prefix-indexable group); the offload index is 0. The engine must map the index
+// through kvGroups so the event is checked against KV group 1 and carries GroupIdx 1 — not index 0,
+// which is a non-indexable group, so the CPU event would be dropped.
+func TestOffloadDSV41PublishesCPUEventsOnTheCacheableGroup(t *testing.T) {
+	e := mustEngine(t, dsv41Offload)
+	e.EnableKVEvents()
+	// Distinct prompts (req derives tokens from the id) fill the small GPU and offload the cacheable
+	// group to the CPU tier; runOne completes every transfer, so each store completes.
+	for _, id := range []string{"aa", "bb", "cc", "dd"} {
+		if err := e.Add(req(id, 512, 2), 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	results, _, _ := runOne(t, e, 5)
+
+	byGroup := map[string]int{}
+	cpu := 0
+	for _, res := range results {
+		for _, ev := range res.KVEvents {
+			g := -1
+			if ev.GroupIdx != nil {
+				g = *ev.GroupIdx
+			}
+			byGroup[fmt.Sprintf("%q/g%d", ev.Tier, g)]++
+			if ev.Tier == "cpu" {
+				cpu++
+			}
+			// Every offload event names the cacheable KV group (1), never the offload index (0) or a
+			// non-indexable group.
+			if ev.Tier != "" && (ev.GroupIdx == nil || *ev.GroupIdx != 1) {
+				t.Errorf("offload event on tier %q has GroupIdx %v, want the cacheable KV group 1", ev.Tier, ev.GroupIdx)
+			}
+		}
+	}
+	if cpu == 0 {
+		t.Fatalf("no CPU-tier events though the cacheable group was offloaded; events by tier/group: %v", byGroup)
 	}
 }
