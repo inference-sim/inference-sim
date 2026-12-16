@@ -10836,6 +10836,10 @@ HANDLERS = {
     "LlamaForCausalLMEagle3": handler_llama_eagle3,
     "MistralForCausalLM": handler_dense,
     "GraniteForCausalLM": handler_granite,
+    # Granite Vision 4: GraniteForCausalLM's decoder under text_config, with the deepstack
+    # injection on image rows unpriced (granite4_vision.py:232-296@3b3ffc97; see
+    # tower_granite4_vision). Its head ties as the text config says (:310-318).
+    "Granite4VisionForConditionalGeneration": handler_granite,
     "Qwen2ForCausalLM": handler_dense,
     "Qwen3ForCausalLM": handler_dense,
     # vLLM v0.33.0 builds Qwen3-VL's decoder as Qwen3LLMForCausalLM from text_config with
@@ -11371,6 +11375,119 @@ def tower_pixtral(vc: dict[str, Any], raw: dict[str, Any], text_hidden: int, dty
                   parallel="tensor", embedding=emb, block=block, layers=int(L), projector=proj)
 
 
+# The QFormer vLLM builds in each Granite Vision projector, whatever the config's
+# qformer_config says (WindowQFormerDownsampler, granite4_vision.py:132-141@3b3ffc97); a config
+# whose block differs is refused, since the checkpoint would not load into that module.
+GRANITE4_VISION_QFORMER = {"hidden_size": None, "encoder_hidden_size": None, "num_attention_heads": None,
+                           "intermediate_size": 3072, "num_hidden_layers": 1, "cross_attention_frequency": 1}
+
+
+def _granite4_qformer(pre: str, H: int, text_hidden: int, q: int, w: int, reads: int) -> list[dict[str, Any]]:
+    """One WindowQFormerDownsampler (granite4_vision.py:112-216@3b3ffc97) over a tile: a
+    LayerNorm on the patches, a window of w x w patches with its learned positions, a
+    downsample to q x q query rows a window (reads input rows each) plus the learned queries, then
+    one Blip2 QFormer layer (blip2.py:79-424@3b3ffc97): self-attention among a window's queries,
+    cross-attention from them to the window's patches, the query MLP, each with a residual
+    LayerNorm, and out_linear into the text width. Every module is nn.Linear or nn.LayerNorm, so
+    the projector is replicated on every rank; its roles have no sharding entry.
+
+    Self-attention attends q*q rows of a window and cross-attention w*w keys a query; on the
+    output rows, with q*q rows a window, the pair counts are rows x q*q and rows x w*w, which
+    window states (the kernel counts each row attending window rows)."""
+    heads, inter = H // 64, GRANITE4_VISION_QFORMER["intermediate_size"]
+    out = "output_tokens"
+    return [
+        _norm(f"{pre}_norm", H, 2 * H),
+        _vnode("elementwise", f"{pre}_window_positions", bytes_per_row=3 * H * 2, params=w * w * H),
+        _vnode("elementwise", f"{pre}_downsample_queries", bytes_per_row=(reads + 2) * H * 2,
+               params=q * q * H, rows=out),
+        _norm(f"{pre}_qformer_ln", H, 2 * H, rows=out),
+        _gemm(f"{pre}_self_qkv", 3 * H, H, bias=True, rows=out),
+        _vnode("attention", f"{pre}_self_attn", n_heads=heads, d_h=64, window=q * q, rows=out),
+        _gemm(f"{pre}_self_out", H, H, bias=True, rows=out),
+        _norm(f"{pre}_self_ln", H, 2 * H, rows=out),
+        _gemm(f"{pre}_cross_q", H, H, bias=True, rows=out),
+        _gemm(f"{pre}_cross_kv", 2 * H, H, bias=True),
+        _vnode("attention", f"{pre}_cross_attn", n_heads=heads, d_h=64, window=w * w, rows=out),
+        _gemm(f"{pre}_cross_out", H, H, bias=True, rows=out),
+        _norm(f"{pre}_cross_ln", H, 2 * H, rows=out),
+        _gemm(f"{pre}_fc1", inter, H, bias=True, rows=out),
+        _vnode("elementwise", f"{pre}_act", bytes_per_row=2 * inter * 2, rows=out),
+        _gemm(f"{pre}_fc2", H, inter, bias=True, rows=out),
+        _norm(f"{pre}_mlp_ln", H, 2 * H, rows=out),
+        _gemm(f"{pre}_out", text_hidden, H, bias=True, rows=out),
+    ]
+
+
+def tower_granite4_vision(vc: dict[str, Any], raw: dict[str, Any], text_hidden: int, dtype: str,
+                          model: str) -> dict[str, Any]:
+    """Granite Vision 4's path (vllm/model_executor/models/granite4_vision.py@3b3ffc97): a SigLIP
+    tower built whole, every block run (return_all_hidden_states, :578-594) and no post norm or
+    pooling head (require_post_norm=False and use_head's False default, :489-494; siglip.py:
+    645-720), over 384-pixel LLaVA-Next tiles; then one WindowQFormerDownsampler for each
+    deepstack_layer_map entry, reading the block it names, and four reading
+    spatial_vision_layer, each sampling one corner of every 2x2 patch block (:502-526, :662-731).
+    SigLIP's linears are tensor-parallel and its patch embedding a replicated convolution
+    (siglip.py:260-497@3b3ffc97). Which block a projector reads does not change its cost.
+
+    Not priced: the eight levels' addition into the decoder's residual stream on image rows,
+    as Qwen3-VL's deepstack is not (inference-sim/inference-sim#2751); the image_newline rows
+    and the unpadding of the anyres grid, which change an image's tokens by its rows of tiles;
+    and the levels packed eight wide in what the encoder hands the decoder."""
+    H, I, nh, L, p, img = _need(vc, ("hidden_size", "intermediate_size", "num_attention_heads",
+                                     "num_hidden_layers", "patch_size", "image_size"), model)
+    H, L, side = int(H), int(L), int(img) // int(p)
+    if vc.get("hidden_act", "gelu_pytorch_tanh") != "gelu_pytorch_tanh":
+        raise DeriveError(f"{model}: vision hidden_act {vc.get('hidden_act')!r}; SigLIP is priced at gelu_pytorch_tanh")
+    if raw.get("vision_feature_select_strategy") != "full":
+        # "default" drops a row SigLIP does not have, and the window then fails vLLM's assertion (:194-197).
+        raise DeriveError(f"{model}: vision_feature_select_strategy {raw.get('vision_feature_select_strategy')!r}; "
+                          f"only 'full' runs on a SigLIP tile")
+    qf = raw.get("qformer_config") or {}
+    want = dict(GRANITE4_VISION_QFORMER, hidden_size=H, encoder_hidden_size=H, num_attention_heads=H // 64)
+    off = {k: (qf.get(k), v) for k, v in want.items() if k in qf and qf[k] != v}
+    if H % 64 or off:
+        raise DeriveError(f"{model}: qformer_config {off} differs from the QFormer vLLM builds "
+                          f"(granite4_vision.py:132-141@3b3ffc97)")
+    rate = str(raw.get("downsample_rate", ""))
+    try:
+        q, w = (int(x) for x in rate.split("/"))
+    except ValueError:
+        raise DeriveError(f"{model}: downsample_rate {rate!r} is not q/w") from None
+    if not 0 < q <= w or side % w:
+        raise DeriveError(f"{model}: downsample_rate {rate!r} needs 0 < q <= w and w dividing the {side}-patch side")
+    spatial = raw.get("spatial_target_layers") or []
+    if spatial and (not raw.get("use_spatial_sampling") or len(spatial) != 4 or 2 * q != w):
+        # SpatialOffsetDownsampler keeps one patch of each 2x2 block, so its query side is half
+        # the window's, and vLLM builds exactly four of them (:90-109, :517-526).
+        raise DeriveError(f"{model}: spatial sampling needs four spatial_target_layers and a q/w of 1/2, "
+                          f"got {spatial!r} at {rate!r}")
+    text_layers = int(require(text_config(raw), "num_layers", model))
+    ds = raw.get("deepstack_layer_map") or []
+    for pair in ds:
+        if (not isinstance(pair, list) or len(pair) != 2 or not -L - 1 <= int(pair[0]) <= L
+                or not 0 <= int(pair[1]) < text_layers):
+            raise DeriveError(f"{model}: deepstack_layer_map entry {pair!r} names no tower block or decoder layer")
+    targets = [int(x[1]) for x in ds] + [int(x) for x in spatial]
+    if any(not 0 <= t < text_layers for t in targets) or len(set(targets)) != len(targets):
+        raise DeriveError(f"{model}: the levels' decoder layers {targets} must be distinct layers of {text_layers}")
+    merge = (w // q) ** 2
+    emb = [_gemm("patch_embed", H, int(vc.get("num_channels", 3)) * int(p) * int(p), bias=True),
+           _vnode("elementwise", "pos_embed", bytes_per_row=2 * H * 2, params=side * side * H)]
+    block = _vit_block(H, int(nh), H // int(nh), int(I), qkv_bias=True, o_bias=True, mlp_bias=True,
+                       gated=False, norm_params=4 * H)
+    proj: list[dict[str, Any]] = []
+    for i in range(len(ds)):
+        proj += _granite4_qformer(f"layerwise{i}", H, text_hidden, q, w, reads=merge)
+    for i in range(len(spatial)):
+        proj += _granite4_qformer(f"spatial{i}", H, text_hidden, q, w, reads=1)
+    proj.append(_vnode("elementwise", "image_newline", bytes_per_row=2 * len(targets) * text_hidden * 2,
+                       params=text_hidden if raw.get("use_image_newline_parameter") else 0, rows="output_tokens"))
+    return _tower(vc, text_hidden, dtype, patch=int(p), temporal=1, channels=int(vc.get("num_channels", 3)),
+                  merge=merge, parallel="tensor", embedding=emb, block=block, layers=L, projector=proj,
+                  tile=int(img))
+
+
 # Architecture -> (builder, the audio tower the source also carries, if any).
 TOWER_BUILDERS = {
     "KimiK25ForConditionalGeneration": lambda *a: tower_moonvit(*a, v2=False),
@@ -11383,6 +11500,7 @@ TOWER_BUILDERS = {
     "DeepseekV41ForCausalLM": tower_deepseek_v41,
     "Gemma4ForConditionalGeneration": tower_gemma4,
     "Llama4ForConditionalGeneration": tower_llama4,
+    "Granite4VisionForConditionalGeneration": tower_granite4_vision,
     "MiniMaxM3SparseForConditionalGeneration": tower_minimax_m3,
     "MuseSparkForConditionalGeneration": tower_muse_spark,
     "Inkling2ForConditionalGeneration": tower_inkling2,
