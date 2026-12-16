@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright contributors to the vLLM project
-// Derived from vllm/v1/core/single_type_kv_cache_manager.py (HiSparseHotManager over
-// _HiSparseAuxiliaryManager) at vLLM v0.35.0+3b3ffc977c2a (3b3ffc977c2acdaebfd3b02ac61ad88584266408).
+// Derived from vllm/v1/core/single_type_kv_cache_manager.py at vLLM v0.35.0+3b3ffc977c2a (3b3ffc977c2acdaebfd3b02ac61ad88584266408).
+// Also vllm/v1/hisparse/coordinator.py (HiSparseHotManager over _HiSparseAuxiliaryManager,
+// update_residency, try_preallocate_hot).
 
 package hisparse
 
@@ -58,13 +59,15 @@ func (h *HotBuffer) MustReadFromHost(residentUse int) bool {
 }
 
 // Lease grants a request blocks hot-buffer blocks from the shared pool, returning the blocks
-// granted: fewer than asked when the pool cannot cover the lease without underflowing (a request
-// gets what is left). A request's leases accumulate across calls.
-func (h *HotBuffer) Lease(reqID string, blocks int) int {
+// granted. It is bounded by the shared pool's free-block count after the resident use the caller
+// reports — Free(residentUse) = pool - residentUse - held — so a lease never overdraws the pool the
+// resident KV already occupies (the real preallocation is capped by gpu_pool.get_num_free_blocks(),
+// coordinator.py:753-757@3b3ffc97). A request gets what is left; its leases accumulate across calls.
+func (h *HotBuffer) Lease(reqID string, blocks, residentUse int) int {
 	if blocks <= 0 {
 		return 0
 	}
-	avail := h.pool - h.held
+	avail := h.Free(residentUse)
 	if avail < 0 {
 		avail = 0
 	}

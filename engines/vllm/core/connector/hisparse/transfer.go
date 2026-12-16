@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright contributors to the vLLM project
-// Derived from vllm/distributed/kv_transfer/kv_connector/v1/hisparse/connector.py and
-// vllm/distributed/kv_transfer/kv_connector/v1/hisparse/stats.py at vLLM v0.35.0+3b3ffc977c2a
-// (3b3ffc977c2acdaebfd3b02ac61ad88584266408).
+// Derived from vllm/distributed/kv_transfer/kv_connector/v1/hisparse/connector.py at vLLM v0.35.0+3b3ffc977c2a (3b3ffc977c2acdaebfd3b02ac61ad88584266408).
+// Also vllm/distributed/kv_transfer/kv_connector/v1/hisparse/stats.py and
+// vllm/v1/hisparse/coordinator.py (pending_spills).
 
 package hisparse
 

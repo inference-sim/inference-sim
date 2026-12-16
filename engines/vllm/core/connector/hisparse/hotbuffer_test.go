@@ -31,7 +31,7 @@ func TestHotBufferWatermarkTrigger(t *testing.T) {
 // allocation.
 func TestHotBufferLeaseIsSharedPool(t *testing.T) {
 	h := NewHotBuffer(100, 10)
-	if h.Lease("r1", 8) != 8 {
+	if h.Lease("r1", 8, 0) != 8 {
 		t.Fatal("full lease not granted from an empty pool")
 	}
 	if h.Held() != 8 || h.Leased("r1") != 8 {
@@ -47,19 +47,40 @@ func TestHotBufferLeaseIsSharedPool(t *testing.T) {
 	}
 }
 
-// A lease never overdraws the shared pool: a request gets what is left.
+// A lease is bounded by the free blocks that remain after resident use, so Free never goes
+// negative — mtoslalibu review issue #3. Before the fix, Lease capped at pool-held only, so with
+// 8 of a 10-block pool resident a 5-block lease was granted and Free(8) went to -3.
+func TestHotBufferLeaseNeverUnderflows(t *testing.T) {
+	h := NewHotBuffer(10, 0)
+	// 8 blocks resident: only 2 are free for a hot buffer.
+	if got := h.Lease("r", 5, 8); got != 2 {
+		t.Fatalf("lease %d with 8 of 10 resident, want 2 (the free blocks)", got)
+	}
+	if got := h.Free(8); got < 0 {
+		t.Fatalf("Free(8)=%d underflowed the shared pool", got)
+	}
+	if got := h.Free(8); got != 0 {
+		t.Fatalf("Free(8)=%d, want 0 (pool fully committed)", got)
+	}
+	// With the pool fully committed, a further lease grants nothing.
+	if got := h.Lease("r2", 3, 8); got != 0 {
+		t.Fatalf("lease from a committed pool %d, want 0", got)
+	}
+}
+
+// A lease never overdraws the shared pool with no resident use: a request gets what is left.
 func TestHotBufferLeaseBounded(t *testing.T) {
 	h := NewHotBuffer(10, 0)
-	if got := h.Lease("r1", 6); got != 6 {
+	if got := h.Lease("r1", 6, 0); got != 6 {
 		t.Fatalf("lease %d, want 6", got)
 	}
-	if got := h.Lease("r2", 8); got != 4 { // only 4 left
+	if got := h.Lease("r2", 8, 0); got != 4 { // only 4 left
 		t.Fatalf("overdraw lease %d, want 4", got)
 	}
 	if h.Held() != 10 {
 		t.Fatalf("held %d, want the whole 10-block pool", h.Held())
 	}
-	if got := h.Lease("r3", 1); got != 0 {
+	if got := h.Lease("r3", 1, 0); got != 0 {
 		t.Fatalf("lease from an exhausted pool %d, want 0", got)
 	}
 }
@@ -67,9 +88,9 @@ func TestHotBufferLeaseBounded(t *testing.T) {
 // A request's leases accumulate, and releasing one request leaves the others.
 func TestHotBufferLeaseAccumulatesPerRequest(t *testing.T) {
 	h := NewHotBuffer(100, 0)
-	h.Lease("r1", 3)
-	h.Lease("r1", 2)
-	h.Lease("r2", 5)
+	h.Lease("r1", 3, 0)
+	h.Lease("r1", 2, 0)
+	h.Lease("r2", 5, 0)
 	if h.Leased("r1") != 5 || h.Leased("r2") != 5 || h.Held() != 10 {
 		t.Fatalf("r1=%d r2=%d held=%d, want 5 5 10", h.Leased("r1"), h.Leased("r2"), h.Held())
 	}

@@ -28,8 +28,8 @@ func TestHostPoolCapacityIsWholePages(t *testing.T) {
 	}
 }
 
-// Allocate hands out pages up to capacity and then refuses; usage tracks the fraction used.
-func TestHostPoolAllocateUpToCapacity(t *testing.T) {
+// Allocate hands out distinct pages up to capacity.
+func TestHostPoolAllocateDistinctUpToCapacity(t *testing.T) {
 	p := NewHostPool(4, GiB) // 4 pages
 	ids := map[int]bool{}
 	for i := 0; i < 4; i++ {
@@ -38,27 +38,55 @@ func TestHostPoolAllocateUpToCapacity(t *testing.T) {
 			t.Fatalf("allocation %d refused with room left", i)
 		}
 		if ids[id] {
-			t.Fatalf("page id %d handed out twice", id)
+			t.Fatalf("page id %d handed out twice while live", id)
 		}
 		ids[id] = true
 	}
-	if _, ok := p.Allocate(); ok {
-		t.Fatal("allocated a fifth page from a four-page pool")
-	}
-	// All four pages are allocated but unpinned, so all are evictable and count as free: usage is
-	// zero even with the pool physically full (stats.py:131-136@3b3ffc97).
-	if p.Used() != 4 || p.Usage() != 0 {
-		t.Errorf("used %d usage %v, want 4 and 0 (evictable pages count as free)", p.Used(), p.Usage())
+	if p.Used() != 4 {
+		t.Fatalf("used %d, want 4", p.Used())
 	}
 }
 
-// Usage counts only pinned (non-evictable) pages, over capacity less the null block.
+// Allocation reclaims an evictable cached page when the pool is full, mirroring
+// BlockPool.get_new_blocks popping a cached block from the free queue. It fails only when every
+// page is pinned. This is mtoslalibu review issue #2 — the old contract wrongly refused while
+// evictable pages existed. (Fails before the reclaim fix: the full pool returned ok=false.)
+func TestHostPoolAllocateReclaimsEvictable(t *testing.T) {
+	p := NewHostPool(2, GiB) // 2 pages
+	a, _ := p.Allocate()
+	b, _ := p.Allocate()
+	p.Sync(a) // give the oldest evictable page durable content
+	// Both allocated and unpinned => both evictable. A third allocation reclaims the oldest slot
+	// (as get_new_blocks pops a cached block), reusing its id with its content reset.
+	c, ok := p.Allocate()
+	if !ok {
+		t.Fatal("full pool with two evictable pages refused a reclaiming allocation")
+	}
+	if p.Used() != 2 {
+		t.Fatalf("used %d after reclaim, want 2 (one slot reused, not grown)", p.Used())
+	}
+	if c != a {
+		t.Fatalf("reclaim handed out a fresh id %d, want the reused slot %d", c, a)
+	}
+	if p.Synced(c) {
+		t.Fatalf("the reclaimed slot %d kept the evicted page's host-synced flag", c)
+	}
+	// The two live pages are b and c. Pin both: no page is evictable, so allocation must fail.
+	p.Pin(b)
+	p.Pin(c)
+	if _, ok := p.Allocate(); ok {
+		t.Fatal("allocated from a pool whose every page is pinned")
+	}
+}
+
+// Usage counts only pinned (non-evictable) pages, over capacity less the null block: an allocated
+// but unpinned (evictable) page counts as free.
 func TestHostPoolUsageCountsPinnedOnly(t *testing.T) {
 	p := NewHostPool(4, GiB) // capacity 4; total for usage is 4-1 = 3
 	a, _ := p.Allocate()
 	p.Sync(a)
 	if p.Usage() != 0 {
-		t.Fatalf("usage %v with an unpinned page, want 0", p.Usage())
+		t.Fatalf("usage %v with an unpinned page, want 0 (evictable counts as free)", p.Usage())
 	}
 	p.Pin(a)
 	// 1 - free/total = 1 - 2/3; compare with tolerance to avoid float-literal drift.
@@ -121,10 +149,55 @@ func TestHostPoolEvictOnlyUnpinned(t *testing.T) {
 	if p.Synced(a) {
 		t.Fatal("an evicted page is still host-synced")
 	}
-	// The freed id is reused, keeping ids bounded.
-	b, ok := p.Allocate()
-	if !ok || b != a {
-		t.Errorf("reused id %d ok=%v, want the freed id %d", b, ok, a)
+}
+
+// Evict guards against a double evict and an unallocated id: both panic, as Sync does, rather than
+// corrupting the counts or double-freeing an id (mtoslalibu review issue #1). Fails before the
+// guard: the old Evict returned true twice for the same id and drove a live page's id to two
+// write-backs.
+func TestHostPoolEvictGuardsBadIDs(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		call func(*HostPool)
+	}{
+		{"double evict", func(p *HostPool) {
+			a, _ := p.Allocate()
+			if !p.Evict(a) {
+				t.Fatal("first evict of an unpinned page failed")
+			}
+			p.Evict(a) // second evict of the now-unallocated id must panic
+		}},
+		{"never allocated", func(p *HostPool) { p.Evict(999) }},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			defer func() {
+				if recover() == nil {
+					t.Fatalf("%s did not panic", c.name)
+				}
+			}()
+			c.call(NewHostPool(4, GiB))
+		})
+	}
+}
+
+// After an evict, the pool's accounting is intact: a live page keeps its id, and fresh allocations
+// never collide with it (the double-free the guard prevents would have handed it out again).
+func TestHostPoolNoDoubleFreeCollision(t *testing.T) {
+	p := NewHostPool(4, GiB)
+	a, _ := p.Allocate()
+	b, _ := p.Allocate()
+	p.Pin(b) // keep b live
+	if !p.Evict(a) {
+		t.Fatal("evict of unpinned a failed")
+	}
+	for i := 0; i < 3; i++ {
+		id, ok := p.Allocate()
+		if !ok {
+			t.Fatalf("allocation %d failed", i)
+		}
+		if id == b {
+			t.Fatalf("allocation handed out live page id %d", b)
+		}
 	}
 }
 

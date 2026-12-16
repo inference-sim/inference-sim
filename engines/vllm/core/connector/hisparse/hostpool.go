@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright contributors to the vLLM project
-// Derived from vllm/v1/hisparse/ (HiSparseCoordinator host allocation, HiSparseSourceManager) at
-// vLLM v0.35.0+3b3ffc977c2a (3b3ffc977c2acdaebfd3b02ac61ad88584266408).
+// Derived from vllm/v1/core/block_pool.py at vLLM v0.35.0+3b3ffc977c2a (3b3ffc977c2acdaebfd3b02ac61ad88584266408).
+// Also vllm/v1/hisparse/coordinator.py (HiSparseCoordinator host allocation) and its
+// HiSparseSourceManager.
 
 package hisparse
 
@@ -12,26 +13,35 @@ const GiB int64 = 1 << 30
 
 // HostPool is the private host cache a HiSparse coordinator offloads cold pages to: host_pool_gib
 // is "the usable host-cache capacity per data-parallel replica, not a node-wide memory budget"
-// (vLLM HiSparse design). It is an accounting model in whole pages, not a byte allocator: a page
-// is one GPU block's worth of KV at the model's HiSparse hot-spec stride (bytesPerPage). The
-// coordinator allocates a host page when a GPU page is written back, publishes it as a host prefix
-// once it is host-synced, and evicts a page only when no device lease pins it.
+// (vLLM HiSparse design). It is an accounting model in whole pages over vLLM's host BlockPool
+// (vllm/v1/core/block_pool.py@3b3ffc97), not a byte allocator: a page is one GPU block's worth of
+// KV at the model's HiSparse hot-spec stride (bytesPerPage).
+//
+// As in BlockPool, an unpinned allocated page is cached-but-reclaimable: it sits in the free queue
+// and a later Allocate reuses (evicts) it. So allocation draws down a free queue that holds both
+// never-used slots and evictable cached pages (get_new_blocks pops from free_block_queue,
+// block_pool.py:673-688@3b3ffc97), and only a page a device lease pins is off-limits. Eviction
+// order is first-in-first-out over the evictable pages, a deterministic stand-in for BlockPool's
+// LRU free queue (determinism, INV-6).
 type HostPool struct {
-	// capacity is the whole number of pages host_pool_gib buys at bytesPerPage. A pool of zero
-	// pages holds nothing: every write-back fails to find room.
+	// capacity is the whole number of pages host_pool_gib buys at bytesPerPage.
 	capacity int
-	// used is the pages currently allocated (host-synced or in write-back).
-	used int
-	// pinned counts, per host page id, the device leases that still read it; a page with a
-	// positive count is not evictable (is_evictable, mirrors the CPU tier's refCnt).
+	// pinned counts, per page id, the device leases that hold it; a page with a positive count is
+	// not evictable (is_evictable; a referenced block is not in the free queue). Keys are dropped
+	// at zero, so len(pinned) is the number of pinned (non-free) pages.
 	pinned map[int]int
-	// synced marks the host pages whose write-back has completed, so they may be published as
-	// host prefixes and their device blocks released.
+	// alloc is every currently-allocated page id (pinned or evictable-cached).
+	alloc map[int]bool
+	// synced marks host pages whose write-back has completed, so they may be published as host
+	// prefixes and their device blocks released.
 	synced map[int]bool
-	// next is the next host page id to hand out.
+	// evictQ is the evictable allocated pages (pinned == 0) in eviction order, front first: the
+	// free queue's cached entries. An id appears at most once.
+	evictQ []int
+	// freeIDs are ids of fully-evicted pages, reused before fresh ids so ids stay bounded.
+	freeIDs []int
+	// next is the next fresh page id to hand out.
 	next int
-	// free holds evicted page ids for reuse, so ids are stable and bounded.
-	free []int
 }
 
 // NewHostPool is a host pool of hostPoolGiB gibibytes, each page bytesPerPage bytes. It panics on a
@@ -44,6 +54,7 @@ func NewHostPool(hostPoolGiB float64, bytesPerPage int64) *HostPool {
 	return &HostPool{
 		capacity: int(capBytes / bytesPerPage),
 		pinned:   map[int]int{},
+		alloc:    map[int]bool{},
 		synced:   map[int]bool{},
 	}
 }
@@ -51,8 +62,8 @@ func NewHostPool(hostPoolGiB float64, bytesPerPage int64) *HostPool {
 // Capacity is the whole number of host pages the pool holds.
 func (p *HostPool) Capacity() int { return p.capacity }
 
-// Used is the pages currently allocated.
-func (p *HostPool) Used() int { return p.used }
+// Used is the pages currently allocated (pinned or evictable-cached).
+func (p *HostPool) Used() int { return len(p.alloc) }
 
 // Usage is vllm:hisparse_host_cache_usage_perc as a fraction in [0,1], the host BlockPool's
 // get_usage (vllm/v1/core/block_pool.py:929-940@3b3ffc97): 1 - free/(capacity-1), one block
@@ -73,28 +84,45 @@ func (p *HostPool) Usage() float64 {
 	return 1.0 - float64(free)/float64(total)
 }
 
-// Allocate reserves one host page for a write-back, returning its id. ok is false when the pool is
-// full and no page is evictable: the coordinator then cannot write back this step. A reused id
-// comes from the free list, so ids stay bounded by the high-water mark.
+// Evictable reports whether a host page can be reclaimed: it is allocated and no device lease pins
+// it.
+func (p *HostPool) Evictable(id int) bool { return p.alloc[id] && p.pinned[id] == 0 }
+
+// Allocate reserves one host page for a write-back, returning its id. Mirroring
+// BlockPool.get_new_blocks (block_pool.py:673-688@3b3ffc97), it reclaims an evictable cached page
+// when every slot is allocated: ok is false only when the pool holds no free slot and no evictable
+// page — that is, every page is pinned by a device lease. A reclaimed or fully-freed id is reused,
+// so ids stay bounded by the high-water mark. A freshly allocated page is unpinned and so itself
+// evictable until a lease pins it.
 func (p *HostPool) Allocate() (id int, ok bool) {
-	if p.used >= p.capacity {
-		return 0, false
+	if len(p.alloc) >= p.capacity {
+		// The pool is full: evict the oldest evictable page, as get_new_blocks pops a cached block
+		// from the free queue. If none is evictable, every page is pinned and allocation fails.
+		if len(p.evictQ) == 0 {
+			return 0, false
+		}
+		victim := p.evictQ[0]
+		p.evictQ = p.evictQ[1:]
+		delete(p.alloc, victim)
+		delete(p.synced, victim)
+		p.freeIDs = append(p.freeIDs, victim)
 	}
-	p.used++
-	if n := len(p.free); n > 0 {
-		id = p.free[n-1]
-		p.free = p.free[:n-1]
-		return id, true
+	if n := len(p.freeIDs); n > 0 {
+		id = p.freeIDs[n-1]
+		p.freeIDs = p.freeIDs[:n-1]
+	} else {
+		id = p.next
+		p.next++
 	}
-	id = p.next
-	p.next++
+	p.alloc[id] = true
+	p.evictQ = append(p.evictQ, id) // unpinned, hence evictable, until a lease pins it
 	return id, true
 }
 
 // Sync marks a host page's write-back complete: it is now host-synced and publishable as a host
-// prefix. It panics on an unknown page, a caller error.
+// prefix. It panics on a page that is not allocated, a caller error.
 func (p *HostPool) Sync(id int) {
-	if id >= p.next || p.freed(id) {
+	if !p.alloc[id] {
 		panic(fmt.Sprintf("hisparse: sync of unallocated host page %d", id))
 	}
 	p.synced[id] = true
@@ -104,10 +132,20 @@ func (p *HostPool) Sync(id int) {
 func (p *HostPool) Synced(id int) bool { return p.synced[id] }
 
 // Pin records a device lease that reads a host page (a restore in flight, or a revivable GPU
-// copy): the page may not be evicted while pinned.
-func (p *HostPool) Pin(id int) { p.pinned[id]++ }
+// copy): the page may not be evicted while pinned, so it leaves the free queue on its first lease.
+// It panics on a page that is not allocated, a caller error.
+func (p *HostPool) Pin(id int) {
+	if !p.alloc[id] {
+		panic(fmt.Sprintf("hisparse: pin of unallocated host page %d", id))
+	}
+	if p.pinned[id] == 0 {
+		p.removeFromEvictQ(id)
+	}
+	p.pinned[id]++
+}
 
-// Unpin drops one device lease on a host page. It panics on an underflow, a caller error.
+// Unpin drops one device lease on a host page; at zero leases the page rejoins the free queue as an
+// evictable cached page. It panics on an underflow, a caller error.
 func (p *HostPool) Unpin(id int) {
 	if p.pinned[id] == 0 {
 		panic(fmt.Sprintf("hisparse: unpin of host page %d with no lease", id))
@@ -115,33 +153,36 @@ func (p *HostPool) Unpin(id int) {
 	p.pinned[id]--
 	if p.pinned[id] == 0 {
 		delete(p.pinned, id)
+		if p.alloc[id] {
+			p.evictQ = append(p.evictQ, id)
+		}
 	}
 }
 
-// Evictable reports whether a host page can be reclaimed: no device lease pins it.
-func (p *HostPool) Evictable(id int) bool { return p.pinned[id] == 0 }
-
-// Evict reclaims an unpinned host page, returning its id to the free list. ok is false when the
-// page is pinned, so the coordinator keeps it.
+// Evict reclaims an unpinned allocated host page, returning its id to the free pool. ok is false
+// when the page is pinned, so the coordinator keeps it. It panics on a page that is not allocated
+// — an unallocated or already-evicted id — the same guard Sync uses, so a double evict cannot
+// corrupt the counts.
 func (p *HostPool) Evict(id int) (ok bool) {
-	if !p.Evictable(id) {
+	if !p.alloc[id] {
+		panic(fmt.Sprintf("hisparse: evict of unallocated host page %d", id))
+	}
+	if p.pinned[id] > 0 {
 		return false
 	}
-	if p.used == 0 {
-		return false
-	}
-	p.used--
+	p.removeFromEvictQ(id)
+	delete(p.alloc, id)
 	delete(p.synced, id)
-	p.free = append(p.free, id)
+	p.freeIDs = append(p.freeIDs, id)
 	return true
 }
 
-// freed reports whether an id is on the free list.
-func (p *HostPool) freed(id int) bool {
-	for _, f := range p.free {
-		if f == id {
-			return true
+// removeFromEvictQ drops id from the eviction queue if present.
+func (p *HostPool) removeFromEvictQ(id int) {
+	for i, e := range p.evictQ {
+		if e == id {
+			p.evictQ = append(p.evictQ[:i], p.evictQ[i+1:]...)
+			return
 		}
 	}
-	return false
 }
