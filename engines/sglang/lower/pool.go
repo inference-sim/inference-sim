@@ -543,6 +543,14 @@ func LowerWithDraft(a *config.ServerArgs, g, draft *model.Graph, chip *hardware.
 					"2048 tokens; the first layer's input norm follows no all-reduce and is counted as fused too")
 		}
 	}
+	if g.Global.Architecture == lagunaArch {
+		if err := lagunaHeads(g, ParallelOf(a).AttnTPSize); err != nil {
+			return nil, err
+		}
+		if moe {
+			note("router_dtype", "float32", lagunaRouterReason)
+		}
+	}
 	runs, err := collectiveRuns(a, g, draft)
 	if err != nil {
 		return nil, err
