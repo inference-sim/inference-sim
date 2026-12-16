@@ -1180,8 +1180,9 @@ jobs:
   # Go tests run in the jobs above, which a substrate/ change always turns on). Ported from the
   # former blis-substrate repository's ci.yml (jobs contracts-checks, catalog, registry, ledger, mutants); each runs from
   # substrate/ as its repository root, so a path in a command is the one it had there. The jobs that
-  # hold a token or the ledger seed (ledger.yml, nightly-fetch-configs.yml, acceptance-refresh.yml)
-  # and the sharded and gate workflows are not ported yet.
+  # hold a token or the ledger seed: ledger.yml's release job is ported to the repo root
+  # (.github/workflows/ledger.yml); its scoring jobs (select/error/gate-nightly),
+  # nightly-fetch-configs.yml, acceptance-refresh.yml and the sharded workflows are not ported yet.
   substrate-checks:
     needs: [changes, gate]
     if: ${{ !cancelled() && needs.changes.outputs.substrate == 'true' && needs.gate.result == 'success' }}
@@ -1533,6 +1534,14 @@ jobs:
 
       - name: Lint the workflows
         run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.7 -shellcheck= -pyflakes=
+
+      # The data ledger's seed-holding workflows keep the shape D7 requires (ported from the
+      # former blis-substrate repository's ci.yml, where this ran as a substrate-root check). It
+      # refuses a seed-holding job that is not release/select/error/gate, is startable by a pull
+      # request, checks out anything but main, or reads a ref a pull request controls; and any
+      # other job that reads the seed. It fails if no seed-holding job is present (X22).
+      - name: Ledger seed-holding workflows keep their D7 shape
+        run: go run ./substrate/ledger/cmd/ledger lint-workflows .github/workflows
 
   # The ratchets (each engine's oracle/agreement/known_causes.json and the two substrate lists
   # named in internal/ratchetcheck) may only fall. The tests that read them compare the code with
