@@ -103,7 +103,7 @@ func TestTierRemovalDoesNotConsumeAGPUStorePin(t *testing.T) {
 	chains := map[string]*engineChain{}
 	h := "222"
 
-	chainEvents(chains, []sim.KVEvent{{Hash: h, Tier: "cpu"}})          // unmapped: placeholder, unpublished
+	chainEvents(chains, []sim.KVEvent{{Hash: h, Tier: "cpu"}})           // unmapped: placeholder, unpublished
 	gpu := chainEvents(chains, []sim.KVEvent{{Hash: h, Tokens: tokens}}) // names the chain, published on ""
 	if len(gpu) != 1 || gpu[0].Hash != chainX || gpu[0].Tier != "" {
 		t.Fatalf("GPU store published %+v, want one store of %s on the GPU tier", gpu, chainX)
