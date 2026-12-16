@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# test-selected-deps.sh — the pre-release test of the router fork's packages (design §3.2, LIF-2).
+# test-selected-deps.sh — the pre-release test of the router fork's packages (design §14.2, LIF-2).
 #
 # Go builds every module in a program at the newest version any of them requires, so the
 # llm-d router packages this binary links run against the versions that inference-sim selects,

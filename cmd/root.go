@@ -616,7 +616,7 @@ not run.`,
 
 // inferenceSession is what the start-up of blis run hands
 // its evaluator: the workload as the command's one resolver built it, the deployment as the one
-// resolution adopted it, and the cluster assembled from both (design SIM-25): nothing before this
+// resolution adopted it, and the cluster assembled from both (design SIM-21): nothing before this
 // point reads the command's name except to name it in a refusal.
 type inferenceSession struct {
 	cmd     *cobra.Command
@@ -732,7 +732,7 @@ func inferenceCommand(cmd *cobra.Command, command string, evaluate func(*inferen
 	var spec *workload.WorkloadSpec
 	var sessionMgr *workload.SessionManager
 	var presetUsed *presetWorkload
-	// One resolver names the workload source for every inference command (SIM-24).
+	// One resolver names the workload source for every inference command (SIM-19).
 	if _, srcErr := resolveWorkloadSource(cmd, command); srcErr != nil {
 		checkInputFatalf("%v", srcErr) // the command line names no source, or names two
 	}
@@ -1693,7 +1693,7 @@ func Execute() {
 
 // registerGeneratedWorkloadFlags registers the options that state a generated source: the
 // distribution workload's flags, the closed-loop concurrency, a workload specification and the
-// per-request deadline (SIM-24).
+// per-request deadline (SIM-19).
 func registerGeneratedWorkloadFlags(cmd *cobra.Command) {
 	cmd.Flags().StringVar(&workloadType, "workload", "distribution", "Workload type (chatbot, summarization, contentgen, multidoc, distribution)")
 	cmd.Flags().Float64Var(&rate, "rate", 1.0, "Requests arrival per second")

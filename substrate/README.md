@@ -45,7 +45,7 @@ go run ./validate/cmd/validate-catalog catalog # every catalog entry
 go run ./validate/cmd/validate-registry registry
 (cd catalog && python3 scripts/derive_graph.py --check)   # graphs match their vendor configs
 go run ./tools/schemagen                       # regenerate the JSON Schemas
-go run ./tools/invariants render               # regenerate the invariant block of AGENTS.md
+(cd .. && go run ./substrate/tools/invariants render -design <blis-design checkout>)  # regenerate the AGENTS.md blocks
 ```
 
 CI runs these as the `substrate-*` jobs of `.github/workflows/ci.yml`, together with the cost
