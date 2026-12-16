@@ -7,3 +7,4 @@ source:
 licence:
   id: LicenseRef-openmdw-1.1
   evidence: https://huggingface.co/poolside/Laguna-S-2.1/raw/0f573140834b11cfac0c2af97a101a7a69a13e22/LICENSE.md
+drafters: [laguna-s-2.1-dflash]

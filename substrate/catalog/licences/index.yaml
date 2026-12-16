@@ -182,6 +182,13 @@ models:
       - file: LicenseRef-kimi-k3.txt
         source: https://huggingface.co/Inferact/Kimi-K3-DSpark/raw/cf6b8244620e7ea4b0651d214f28e89eac75bed6/LICENSE
         sha256: 20c797ce19af0c17de52c6afb144644768a591c521655f5ebf5712c9850f2887
+  - model: laguna-s-2.1
+    licence: LicenseRef-openmdw-1.1
+    texts:
+      - file: LicenseRef-openmdw-1.1.txt
+        source: https://raw.githubusercontent.com/OpenMDW/OpenMDW/9067ba54b2f84bc9e15a05734f570ec88e9f445d/1.1/LICENSE.OpenMDW-1.1
+        sha256: 2ab44b68365473c112f5092211a38f231cb23e50de68b75a13369adbd76a74df
+    note: "The repository's LICENSE.md (https://huggingface.co/poolside/Laguna-S-2.1/raw/0f573140834b11cfac0c2af97a101a7a69a13e22/LICENSE.md, sha256 8a0c5e232551abcb102d1bd39a34866ef4520361b613bd6405d55b36562e4d88) is this text without its final newline."
   - model: llama-2-70b-hf
     licence: LicenseRef-llama2
     texts:
