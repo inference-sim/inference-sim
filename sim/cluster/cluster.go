@@ -2078,8 +2078,7 @@ func (c *ClusterSimulator) aggregateMetrics() *sim.Metrics {
 		merged.PrefixCacheHitTokens += m.PrefixCacheHitTokens
 		merged.CPUTierHitTokens += m.CPUTierHitTokens
 		merged.MeasuredPrefixCacheQueryTokens += m.MeasuredPrefixCacheQueryTokens
-		merged.MeasuredPrefixCacheHitTokens += m.MeasuredPrefixCacheHitTokens
-		merged.MeasuredCPUTierHitTokens += m.MeasuredCPUTierHitTokens
+		merged.MeasuredCacheHits.Add(m.MeasuredCacheHits)
 		merged.KVThrashEvents += m.KVThrashEvents
 		merged.KVThrashOpportunities += m.KVThrashOpportunities
 		merged.StepOwners = append(merged.StepOwners, m.StepOwners...)
@@ -2392,7 +2391,7 @@ func (c *ClusterSimulator) projectPDMetrics() {
 			rm.HandledBy = string(parent.DecodeInstanceID)
 			rm.NumPrefillTokens = int(parent.promptTokens) // its tokens are released (releaseParentTokens)
 			// The prompt's cache hit is the prefill instance's lookup.
-			rm.CachedLocalTokens, rm.CachedExternalTokens = prefillEntry.CachedLocalTokens, prefillEntry.CachedExternalTokens
+			rm.CacheHits = prefillEntry.CacheHits
 			// The parent completes when its decode sub-request does, on the decode instance,
 			// so it takes that completion's place in the completion order.
 			m.Requests[pid] = rm.WithCompletionOf(decodeEntry)

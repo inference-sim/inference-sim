@@ -533,19 +533,21 @@ linear percentiles are not invariant under duplication (`[0,1]` p90 0.9, `[0,0,1
 queries, recorded per admission as vLLM counts them (`v1/core/sched/scheduler.py:1637-1641` at 3b3ffc97,
 `v1/core/kv_cache_manager.py:304-313`): a new request's prompt is queried once, a re-admission
 after preemption is not counted (`v1/metrics/stats.py:140-156`), and decode growth and decode-pool
-admissions query nothing. It is the GPU prefix cache's local rate; `cpu_tier_hit_rate` is the
-offload tier's share of the same queried tokens. So the cluster rate lies within the rates of the
+admissions that skip the lookup query nothing. The device, host, disk, peer and unspecified
+connector rates all use the same queried tokens. `cache_hit_rate` counts device hits and
+`cpu_tier_hit_rate` counts only host hits. So the cluster rate lies within the rates of the
 instances that queried anything, and adding idle or decode-only instances leaves it unchanged.
 `KVThrashingRate` aggregates its own counts the same way.
 
-**Enforced:** `FormBatch` records `ScheduledRequest.Lookup` on a new prefill admission;
-`Metrics.recordPrefixLookup`; `aggregateMetrics` divides the sums.
+**Enforced:** `EngineDriver.admit` records the first lookup through `Metrics.recordPrefixLookup`.
+The cluster sums the counts across instances before `Metrics.buildMeasured` divides them.
 
 **Verification:** `TestAggregateCacheHitRate_IdleInstancesDoNotDiluteIt`,
 `TestAggregateCacheHitRate_AddingIdleInstancesChangesNothing` (rapid),
 `TestAggregateCacheHitRateLiesWithinTheInstanceRates` (rapid),
 `TestAggregateCacheHitRate_IsTokenWeighted`, `TestAggregateCacheHitRate_TheDecodePoolDoesNotDiluteIt`,
-`TestPrefixLookups_APreemptedReadmissionIsNotANewQuery`.
+`TestEngineDriver_CacheSourcesCountOnlyFirstMeasuredLookups`,
+`TestCapabilityExample_FSTierKeepsWhatTheCPUTierEvicts`.
 
 **Evidence:** #1904: four instances with three idle reported 0.2181 where the busy instance's
 rate was 0.8723.
@@ -553,7 +555,7 @@ rate was 0.8723.
 #### INV-M4: Only the Phase Decides What Is Measured
 
 **Statement:** adding warm-up requests (with their decode steps and prefix-cache lookups) to a
-run's records changes no measured aggregate, `cache_hit_rate` and `cpu_tier_hit_rate` included.
+run's records changes no measured aggregate, including the counts and rates for every cache source.
 With no phase set and no explicit window the measured set is every completed request:
 `step_interval_*` equals the legacy `itl_*`, and `e2e_*` equals stdout's when the completion
 overhead is zero. The file's `ttft_*` population is completed measured requests; the whole run's

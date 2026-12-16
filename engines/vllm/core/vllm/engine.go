@@ -671,7 +671,7 @@ func (e *Engine) batchOf(cb core.Batch) (engine.Batch, error) {
 			// computed tokens, when prefix caching is on (record_prefix_cache_stats,
 			// vllm/v1/core/sched/scheduler.py:1637-1640@3b3ffc97 and kv_cache_manager.py:260-262, 304-313@3b3ffc97).
 			// A request that waited for an asynchronous load reports it in the batch that first
-			// runs it, with the tokens the KV offload tier supplied (OffloadCachedTokens).
+			// runs it, with the tokens the KV offload tier supplied (CachedTokensBySource).
 			sc.CachedTokens = st.lookup.cached
 			sc.PrefixLookup = e.prefixCaching()
 			st.lookup.reported = true

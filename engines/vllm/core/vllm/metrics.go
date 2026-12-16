@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine"
+	report "github.com/inference-sim/inference-sim/substrate/contracts/metrics"
 
 	core "github.com/inference-sim/inference-sim/engines/vllm/core/engine"
 	"github.com/inference-sim/inference-sim/engines/vllm/core/metrics"
@@ -41,9 +42,9 @@ type lookupInfo struct {
 	// the label's value), as get_external_cache_hit_sources reports them.
 	sources map[string]int
 	// cached is the tokens the batch reports as supplied by a cache: the local hit and what a
-	// KV offload tier supplied; offload is the latter. Tokens a P/D pull supplied are the
+	// KV offload tier supplied. Tokens a P/D pull supplied are the
 	// connector's, not a cache's.
-	cached, offload int
+	cached int
 }
 
 // noteLookups notes the lookup of every request whose admission took one in a schedule: one
@@ -61,12 +62,7 @@ func (e *Engine) noteLookups(b core.Batch) {
 		li.cached = li.local
 		if li.external > 0 {
 			li.sources = e.externalSources(e.s.Request(id), li.external)
-			for src, n := range li.sources {
-				if src != "external_unspecified" {
-					li.offload += n
-				}
-			}
-			li.cached += li.offload
+			li.cached += li.external - li.sources["external_unspecified"]
 		}
 		st.lookup = li
 	}
@@ -94,13 +90,16 @@ func (e *Engine) externalSources(r *sched.Request, external int) map[string]int 
 	return map[string]int{"external_unspecified": external}
 }
 
-// OffloadCachedTokens is how much of the Scheduled.CachedTokens a batch reported for id the KV
-// offload tier supplied, which the simulator splits from the device cache's hit.
-func (e *Engine) OffloadCachedTokens(id string) int {
+// CachedTokensBySource reports the first lookup, including unnamed connector
+// transfers that are excluded from the batch's cache hits for pricing.
+func (e *Engine) CachedTokensBySource(id string) report.CacheHits {
 	if st := e.reqs[id]; st != nil {
-		return st.lookup.offload
+		l := st.lookup
+		return report.CacheHits{Device: int64(l.local), Host: int64(l.sources["host"]),
+			Disk: int64(l.sources["disk"]), P2P: int64(l.sources["p2p"]),
+			ExternalUnspecified: int64(l.sources["external_unspecified"])}
 	}
-	return 0
+	return report.CacheHits{}
 }
 
 // recordSchedule notes a schedule's admissions, preemptions and tokens for its batch's step.
@@ -154,8 +153,8 @@ func (e *Engine) finishStep(b core.Batch, emitted map[string]int, drafts []metri
 		e.off.stats.stepped = true
 	}
 	before := e.series.counts(e.metrics)
-	e.metrics.Step(st)
-	e.series.record(int64(at), before, e.metrics)
+	transfers := e.metrics.Step(st)
+	e.series.record(int64(at), before, e.metrics, transfers)
 }
 
 // prefixCaching reports whether the scheduler's prefix-cache lookups run.

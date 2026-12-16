@@ -150,6 +150,22 @@ one replica. The block is a component report, not a typed part of the Result sch
 result` does not describe its fields yet, and its shape is unstable until SUB-19 types it in
 `substrate/contracts/spec/result` (inference-sim/inference-sim#2761).
 
+To see how much prompt computation each KV tier saved, read
+`reports.engine.cluster.prompt_tokens_cached_by_source`. It counts tokens from `device` (GPU),
+`host` (CPU), `disk` (including the file-system tier), `p2p` (a peer) and
+`external_unspecified` (a connector that supplied no source). Each `<source>_tier_hit_rate`
+divides that count by all prompt tokens queried on first admission, excluding warm-up and
+repeat lookups after preemption. With no queries the rates are zero. `cache_hit_rate` is the
+device rate. `cpu_tier_hit_rate` now counts only host hits. For a CPU plus file-system run,
+add `host_tier_hit_rate` and `disk_tier_hit_rate` to recover the former combined rate.
+
+On a request with hits, `cached_tokens_by_source.device` equals `cached_local_tokens` and
+the other four counts sum to `cached_external_tokens`. A disaggregated request's row uses
+its prefill lookup. In the server series, `prompt_tokens_external_kv_transfer_by_source`
+splits each engine's `prompt_tokens_external_kv_transfer` into those four sources. The
+transfer counts in the bin of the first output token, which can follow the lookup by
+several steps. A request that never emits a token contributes no transfer to the series.
+
 To read a catalog of your own:
 
 <!-- BEGIN GENERATED from stack.json: data-checkout -->

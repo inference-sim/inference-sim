@@ -618,6 +618,34 @@
       },
       "type": "object"
     },
+    "metrics.CacheHits": {
+      "additionalProperties": false,
+      "properties": {
+        "device": {
+          "type": "integer"
+        },
+        "disk": {
+          "type": "integer"
+        },
+        "external_unspecified": {
+          "type": "integer"
+        },
+        "host": {
+          "type": "integer"
+        },
+        "p2p": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "device",
+        "disk",
+        "external_unspecified",
+        "host",
+        "p2p"
+      ],
+      "type": "object"
+    },
     "pluginrec.Build": {
       "additionalProperties": false,
       "properties": {
@@ -2061,6 +2089,9 @@
         },
         "cached_local_tokens": {
           "type": "integer"
+        },
+        "cached_tokens_by_source": {
+          "$ref": "#/$defs/metrics.CacheHits"
         },
         "completion_index": {
           "type": "integer"

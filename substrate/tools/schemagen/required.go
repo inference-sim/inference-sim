@@ -89,6 +89,7 @@ var requiredKeys = map[string][]string{
 	"measurement.Source":              {"adapter", "extraction", "inputs", "kind", "license_ref"},
 	"measurement.Tokenizer":           {"repo"},
 	"measurement.Value":               {"value"},
+	"metrics.CacheHits":               {"device", "disk", "external_unspecified", "host", "p2p"},
 	"model.ArchOverride":              {"capability_family"},
 	"model.Cache":                     {"bytes_per_entry", "kind", "name", "owned"},
 	"model.CacheOverride":             {"name"},

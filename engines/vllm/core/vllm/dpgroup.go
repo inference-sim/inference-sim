@@ -13,6 +13,7 @@ import (
 
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine"
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine/plan"
+	"github.com/inference-sim/inference-sim/substrate/contracts/metrics"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/fields"
 	"github.com/inference-sim/inference-sim/substrate/load"
 
@@ -862,15 +863,12 @@ func (g *DPGroup) EnableKVEvents() {
 // KVEventsRefusal is the ranks' (Engine.KVEventsRefusal): every rank runs one configuration.
 func (g *DPGroup) KVEventsRefusal() error { return g.ranks[0].e.KVEventsRefusal() }
 
-// OffloadCachedTokens is how much of id's Scheduled.CachedTokens the KV offload tier supplied, as
-// its rank's engine says.
-func (g *DPGroup) OffloadCachedTokens(id string) int {
-	for _, r := range g.ranks {
-		if n := r.e.OffloadCachedTokens(id); n > 0 {
-			return n
-		}
+// CachedTokensBySource reads the lookup on the rank serving id.
+func (g *DPGroup) CachedTokensBySource(id string) metrics.CacheHits {
+	if rank, ok := g.rankOf[id]; ok {
+		return g.ranks[rank].e.CachedTokensBySource(id)
 	}
-	return 0
+	return metrics.CacheHits{}
 }
 
 // Ranks is the group's data-parallel width.
