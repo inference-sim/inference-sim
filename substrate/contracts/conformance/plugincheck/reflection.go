@@ -48,26 +48,27 @@ import (
 // (typeutil.Map), and each type's result is kept for the package's later conversions.
 
 // reflectedSigs are the methods reflectedMethod accepts, by name, as their signature's
-// parameter and result types, each package-qualified by its path.
+// parameter and result types, each package-qualified by its path and with byte and rune spelled
+// uint8 and int32 (canonical), as tupleString writes them.
 var reflectedSigs = map[string]string{
 	"String":            "() (string)",                                                // fmt.Stringer
 	"GoString":          "() (string)",                                                // fmt.GoStringer
-	"Format":            "(fmt.State, rune) ()",                                       // fmt.Formatter
+	"Format":            "(fmt.State, int32) ()",                                      // fmt.Formatter: Format(fmt.State, rune)
 	"Error":             "() (string)",                                                // error
-	"MarshalText":       "() ([]byte, error)",                                         // encoding.TextMarshaler
-	"UnmarshalText":     "([]byte) (error)",                                           // encoding.TextUnmarshaler
-	"AppendText":        "([]byte) ([]byte, error)",                                   // encoding.TextAppender
-	"MarshalBinary":     "() ([]byte, error)",                                         // encoding.BinaryMarshaler
-	"UnmarshalBinary":   "([]byte) (error)",                                           // encoding.BinaryUnmarshaler
-	"MarshalJSON":       "() ([]byte, error)",                                         // encoding/json.Marshaler
-	"UnmarshalJSON":     "([]byte) (error)",                                           // encoding/json.Unmarshaler
+	"MarshalText":       "() ([]uint8, error)",                                        // encoding.TextMarshaler
+	"UnmarshalText":     "([]uint8) (error)",                                          // encoding.TextUnmarshaler
+	"AppendText":        "([]uint8) ([]uint8, error)",                                 // encoding.TextAppender
+	"MarshalBinary":     "() ([]uint8, error)",                                        // encoding.BinaryMarshaler
+	"UnmarshalBinary":   "([]uint8) (error)",                                          // encoding.BinaryUnmarshaler
+	"MarshalJSON":       "() ([]uint8, error)",                                        // encoding/json.Marshaler
+	"UnmarshalJSON":     "([]uint8) (error)",                                          // encoding/json.Unmarshaler
 	"IsZero":            "() (bool)",                                                  // encoding/json, for omitzero
 	"MarshalXML":        "(*encoding/xml.Encoder, encoding/xml.StartElement) (error)", // encoding/xml.Marshaler
 	"UnmarshalXML":      "(*encoding/xml.Decoder, encoding/xml.StartElement) (error)", // encoding/xml.Unmarshaler
 	"MarshalXMLAttr":    "(encoding/xml.Name) (encoding/xml.Attr, error)",             // encoding/xml.MarshalerAttr
 	"UnmarshalXMLAttr":  "(encoding/xml.Attr) (error)",                                // encoding/xml.UnmarshalerAttr
-	"GobEncode":         "() ([]byte, error)",                                         // encoding/gob.GobEncoder
-	"GobDecode":         "([]byte) (error)",                                           // encoding/gob.GobDecoder
+	"GobEncode":         "() ([]uint8, error)",                                        // encoding/gob.GobEncoder
+	"GobDecode":         "([]uint8) (error)",                                          // encoding/gob.GobDecoder
 	"MarshalJSONTo":     "(*encoding/json/jsontext.Encoder) (error)",                  // encoding/json/v2.MarshalerTo (GOEXPERIMENT=jsonv2)
 	"UnmarshalJSONFrom": "(*encoding/json/jsontext.Decoder) (error)",                  // encoding/json/v2.UnmarshalerFrom (GOEXPERIMENT=jsonv2)
 }
@@ -84,13 +85,30 @@ func reflectedMethod(m *types.Func) bool {
 	return !sig.Variadic() && tupleString(sig.Params())+" "+tupleString(sig.Results()) == want
 }
 
-// tupleString is a tuple's types, package-qualified by path: "([]byte, error)".
+// tupleString is a tuple's types, canonical and package-qualified by path: "([]uint8, error)".
 func tupleString(t *types.Tuple) string {
 	var parts []string
 	for v := range t.Variables() {
-		parts = append(parts, types.TypeString(types.Unalias(v.Type()), func(p *types.Package) string { return p.Path() }))
+		parts = append(parts, types.TypeString(canonical(v.Type()), func(p *types.Package) string { return p.Path() }))
 	}
 	return "(" + strings.Join(parts, ", ") + ")"
+}
+
+// canonical is t without aliases, and with byte and rune, which go/types keeps as basic types of
+// their own names although they are identical to uint8 and int32, replaced by those, within the
+// slices and pointers the reflected signatures are built from. So []byte and []uint8, or rune
+// and int32, print alike.
+func canonical(t types.Type) types.Type {
+	switch t := types.Unalias(t).(type) {
+	case *types.Basic:
+		return types.Typ[t.Kind()]
+	case *types.Slice:
+		return types.NewSlice(canonical(t.Elem()))
+	case *types.Pointer:
+		return types.NewPointer(canonical(t.Elem()))
+	default:
+		return t
+	}
 }
 
 // reachEffect is a type's first effect, with the gen it was computed at: one that is nil holds

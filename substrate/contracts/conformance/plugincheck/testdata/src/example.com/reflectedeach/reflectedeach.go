@@ -49,3 +49,11 @@ func GobDecode() string { return fmt.Sprint([]reflectall.TGobDecode{}) } // want
 func MarshalJSONTo() string { return fmt.Sprint([]reflectall.TMarshalJSONTo{}) } // want MarshalJSONTo:"reaches .*time" `lets reflection call the methods of example.com/reflectall.TMarshalJSONTo, element of .*time`
 
 func UnmarshalJSONFrom() string { return fmt.Sprint([]reflectall.TUnmarshalJSONFrom{}) } // want UnmarshalJSONFrom:"reaches .*time" `lets reflection call the methods of example.com/reflectall.TUnmarshalJSONFrom, element of .*time`
+
+func Uint8MarshalJSON() string { return fmt.Sprint([]reflectall.TUint8MarshalJSON{}) } // want Uint8MarshalJSON:"reaches .*time" `lets reflection call the methods of example.com/reflectall.TUint8MarshalJSON, element of .*time`
+
+func Int32Format() string { return fmt.Sprint([]reflectall.TInt32Format{}) } // want Int32Format:"reaches .*time" `lets reflection call the methods of example.com/reflectall.TInt32Format, element of .*time`
+
+func Uint8UnmarshalText() string { return fmt.Sprint([]reflectall.TUint8UnmarshalText{}) } // want Uint8UnmarshalText:"reaches .*time" `lets reflection call the methods of example.com/reflectall.TUint8UnmarshalText, element of .*time`
+
+func Uint8AppendText() string { return fmt.Sprint([]reflectall.TUint8AppendText{}) } // want Uint8AppendText:"reaches .*time" `lets reflection call the methods of example.com/reflectall.TUint8AppendText, element of .*time`

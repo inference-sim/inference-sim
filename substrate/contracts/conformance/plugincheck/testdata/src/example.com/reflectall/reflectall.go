@@ -91,3 +91,22 @@ func (*TMarshalJSONTo) MarshalJSONTo(*jsontext.Encoder) error { return wait() }
 type TUnmarshalJSONFrom struct{}
 
 func (*TUnmarshalJSONFrom) UnmarshalJSONFrom(*jsontext.Decoder) error { return wait() }
+
+// TUint8MarshalJSON and TInt32Format spell byte as uint8 and rune as int32: the same signatures,
+// which encoding/json and fmt call alike.
+type TUint8MarshalJSON struct{}
+
+func (*TUint8MarshalJSON) MarshalJSON() ([]uint8, error) { return nil, wait() }
+
+type TInt32Format struct{}
+
+func (*TInt32Format) Format(fmt.State, int32) { time.Now() }
+
+// TUint8UnmarshalText and TUint8AppendText take []uint8.
+type TUint8UnmarshalText struct{}
+
+func (*TUint8UnmarshalText) UnmarshalText([]uint8) error { return wait() }
+
+type TUint8AppendText struct{}
+
+func (*TUint8AppendText) AppendText([]uint8) ([]uint8, error) { return nil, wait() }
