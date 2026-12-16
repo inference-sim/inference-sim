@@ -36,6 +36,12 @@ attention_decode_rate_sparse_mla a100-80,a100-sxm,b200,b300,h100,h200,l40s
 attention_prefill_rate_block_index_scores a100-80,a100-sxm,b200,b300,h100,h200,l40s
 attention_prefill_rate_sparse_mla a100-80,a100-sxm,b200,b300,h100,h200,l40s
 compute_rate_fp32 a100-80,a100-sxm,b200,b300,h100,h200,l40s
+# cuda_context_presnapshot_bytes (2026-12-16, inference-sim/inference-sim#3032): the CUDA-context and
+# cuBLAS-handle residency a rank holds before vLLM's start-up memory snapshot (device less the startup
+# free memory). No registry coefficient measures it per part -- the startup-fit anchors carry no
+# init_free figure -- so the kernel charges nothing for it and states the gap (PreSnapshotBytes). It
+# is listed to name that gap, not to admit a default; it goes when a per-part figure is measured.
+cuda_context_presnapshot_bytes a100-80,a100-sxm,b200,b300,h100,h200,l40s
 gemm_eps_max_nvfp4_grouped b200,b300
 gemm_eps_max_w4a16_mxfp4_grouped a100-80,a100-sxm,l40s
 gemm_eps_max_w4a16_nvfp4_grouped a100-80,a100-sxm,l40s

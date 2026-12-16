@@ -564,18 +564,6 @@
       },
       {
         "set": "cost-model-primitives",
-        "name": "engine_workspace_bytes",
-        "method": "vendor_spec",
-        "scope": {
-          "hardware": [
-            "h100"
-          ]
-        },
-        "file": "coefficients/cost-model-primitives.yaml",
-        "kernel_match": "unkeyed"
-      },
-      {
-        "set": "cost-model-primitives",
         "name": "gemm_eps_max_bf16",
         "method": "measured",
         "scope": {
@@ -1689,6 +1677,15 @@
           {
             "KernelMatch": "",
             "Method": "assumed",
+            "Name": "cuda_context_presnapshot_bytes",
+            "Primitive": "",
+            "Running": "",
+            "Scope": "0: the CUDA-context and cuBLAS-handle residency a rank holds before vLLM's start-up memory snapshot (device less the startup free memory, gpu_worker.py:467-577@3b3ffc97) is not measured per part, so none is charged and PreSnapshotBytes is understated by it",
+            "Set": "blis-latency-kernel"
+          },
+          {
+            "KernelMatch": "",
+            "Method": "assumed",
             "Name": "nontorch_in_budget_bytes_1rank",
             "Primitive": "",
             "Running": "",
@@ -2091,7 +2088,7 @@
           }
         },
         "method_counts": {
-          "assumed": 42,
+          "assumed": 43,
           "literature": 1,
           "measured": 114,
           "not_charged": 1,
@@ -2099,7 +2096,7 @@
         },
         "skipped_rule_findings": [],
         "skipped_rules": [],
-        "total": 172
+        "total": 173
       }
     }
   },

@@ -33,16 +33,21 @@ const memoryFixture = "aisimulate/deepseek-v3-h200-fp8-sglang-tp8.yaml"
 // supposed to break this, and the commit that does so says why.
 //
 //	at tp=8: activation 1,174,405,120  capture 858,783,744  communicator 411,041,792
-//	         workspace 3,758,096,384 -- 2,033,188,864 of fixed occupancy beside weights
-//	         inside the budget, and 4,169,138,176 held before vLLM's memory snapshot
+//	         -- 2,033,188,864 of fixed occupancy beside weights inside the budget, and the
+//	         communicator alone (411,041,792) held before vLLM's memory snapshot
 //	at tp=2: the communicator is 358,612,992, not the 411,041,792 a constant gave
+//
+// engine_workspace_bytes (NVIDIA's other_mem, 3,758,096,384) is NOT in PreSnapshotBytes:
+// it has no counterpart in vLLM's extensible-KV accounting and over-reserved headroom
+// (#3032). It was never in FixedBytes().Total() either, so the in-budget figure is
+// unchanged.
 func TestFixedOccupancyMatchesTheFiguresTheIssueStates(t *testing.T) {
 	k := fixture(t, memoryFixture)
 	got := k.FixedBytes()
 	if got.ActivationPeak != 1174405120 || got.CUDAGraph != 858783744 ||
-		k.PreSnapshotBytes() != 411041792+3758096384 {
-		t.Errorf("tp=8: activation %d, capture %d, communicator+workspace %d; want "+
-			"1174405120, 858783744 and 4169138176", got.ActivationPeak, got.CUDAGraph,
+		k.PreSnapshotBytes() != 411041792 {
+		t.Errorf("tp=8: activation %d, capture %d, communicator %d; want "+
+			"1174405120, 858783744 and 411041792", got.ActivationPeak, got.CUDAGraph,
 			k.PreSnapshotBytes())
 	}
 	if nonWeight := got.Total() - got.Weights - got.EPLBRedundant; nonWeight != 2033188864 {
@@ -54,7 +59,7 @@ func TestFixedOccupancyMatchesTheFiguresTheIssueStates(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if comm := at2.PreSnapshotBytes() - 3758096384; comm != 358612992 {
+	if comm := at2.PreSnapshotBytes(); comm != 358612992 {
 		t.Errorf("tp=2: communicator %d bytes, want 358612992", comm)
 	}
 }
@@ -233,7 +238,7 @@ func TestProvenanceSeesEveryFigureFixedBytesReports(t *testing.T) {
 		sets[o.Name] = o.Set
 	}
 	for _, name := range []string{
-		"nccl_communicator_bytes_8rank", "engine_workspace_bytes",
+		"nccl_communicator_bytes_8rank",
 		"cudagraph_capture_bytes_piecewise", "activation_buffer_count_moe_8rank",
 		"activation_scratch_floor_bytes",
 	} {
@@ -252,8 +257,12 @@ func TestProvenanceSeesEveryFigureFixedBytesReports(t *testing.T) {
 		// nontorch_in_budget_bytes_<N>rank is a named gap, pinned by
 		// substrate/kernel TestAnUnmeasuredNonTorchTermIsAStatedGap: a (model, part,
 		// tensor-parallel width) with no fit-unit group is charged nothing and says so.
+		// cuda_context_presnapshot_bytes is the named gap of #3032: the CUDA-context
+		// residency vLLM holds before its snapshot is not measured per part, so none is
+		// charged and PreSnapshotBytes is understated by it.
 		if o.Set == KernelAssumptionSet && o.Name != "max_cudagraph_capture_size" &&
-			o.Name != "engine_version" && o.Name != "all_reduce_message_limit" && !strings.HasPrefix(o.Name, "nontorch_in_budget_bytes_") {
+			o.Name != "engine_version" && o.Name != "all_reduce_message_limit" &&
+			o.Name != "cuda_context_presnapshot_bytes" && !strings.HasPrefix(o.Name, "nontorch_in_budget_bytes_") {
 			t.Errorf("a deployment stating every engine setting reported the kernel "+
 				"assumption %s", o.Name)
 		}

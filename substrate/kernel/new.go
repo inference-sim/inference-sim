@@ -1412,12 +1412,10 @@ func (k *Kernel) lift(c *resolve.Coefficients, g *model.Graph, cacheBytes float6
 // THE COMPOSITION IS NVIDIA'S, as blis-registry's cost-model-memory set states it
 // (blis-registry v0.1.1, methodology section 11): per rank,
 //
-//	weights + activation + nccl_communicator_bytes_<N>rank + engine_workspace_bytes
-//	        + cudagraph_capture_bytes_<mode>
+//	weights + activation + nccl_communicator_bytes_<N>rank + cudagraph_capture_bytes_<mode>
 //
 // where every term ADDS -- the communicator figure is the whole collective-buffer
-// reservation, the workspace is a separate allowance beside it, and neither contains the
-// graph capture -- and
+// reservation, and it does not contain the graph capture -- and
 //
 //	activation = max(activation_buffer_count_<dense|moe>_<N>rank
 //	                     * max_num_batched_tokens * h * 2,
@@ -1429,8 +1427,13 @@ func (k *Kernel) lift(c *resolve.Coefficients, g *model.Graph, cacheBytes float6
 // would overstate how many sequences fit by up to several gigabytes per rank.
 //
 // They replace three constants this kernel carried -- 512 MiB of capture, 392 MiB of
-// communicator, four buffers of activation -- which no Provenance entry could see, and the
-// engine workspace, which was loaded and never read.
+// communicator, four buffers of activation -- which no Provenance entry could see.
+//
+// NVIDIA's engine_workspace_bytes (AISimulate's other_mem) is deliberately NOT loaded: it
+// is a lumped safety reserve with no counterpart in vLLM's extensible-KV accounting, and
+// feeding it into PreSnapshotBytes over-reserved headroom and undersized the KV cache
+// (#3032). The small CUDA-context residency vLLM does hold before its snapshot is stated as
+// an assumption below rather than priced.
 func (k *Kernel) liftMemory(c *resolve.Coefficients, g *model.Graph) error {
 	need := func(name string) (float64, error) {
 		v, err := c.Value(name)
@@ -1453,11 +1456,16 @@ func (k *Kernel) liftMemory(c *resolve.Coefficients, g *model.Graph) error {
 		}
 		k.commBytes = int64(comm)
 	}
-	workspace, err := need("engine_workspace_bytes")
-	if err != nil {
-		return err
-	}
-	k.workspaceBytes = int64(workspace)
+	// vLLM holds a small CUDA-context + cuBLAS-handle residency before it snapshots the free
+	// memory its budget is drawn from (device less "Free memory on device ... on startup";
+	// ~0.55 GiB on a single-rank A30, where NCCL is 0). No registry coefficient measures it per
+	// part -- the startup-fit anchors carry no init_free figure -- so it is stated here rather
+	// than priced as a kernel constant or a silent zero. It understates PreSnapshotBytes by that
+	// much, which changes the KV cache only when the headroom limit binds (measuredKVBytes,
+	// capacity.go); wherever the budget limit binds the answer is unchanged (#3032).
+	k.assume("cuda_context_presnapshot_bytes", "0", "the CUDA-context and cuBLAS-handle residency a rank "+
+		"holds before vLLM's start-up memory snapshot (device less the startup free memory, gpu_worker.py:"+
+		"467-577@3b3ffc97) is not measured per part, so none is charged and PreSnapshotBytes is understated by it")
 
 	// The non-torch memory vLLM counts inside the budget, measured per model and part on fit units
 	// (registry scripts/fit_memory_startup.py). Where no group measured it, nothing is charged and
@@ -2399,10 +2407,10 @@ func (k *Kernel) computeFixedBytes(g *model.Graph) kernel.MemoryBreakdown {
 		ActivationPeak: int64(k.activationBytes(g, true)),
 		CUDAGraph:      k.captureBytes,
 		EPLBRedundant:  int64(eplb),
-		// The NCCL communicator reservation and the engine workspace are not here: vLLM
-		// holds them before the memory snapshot its budget is measured from, so they are
-		// outside gpu_memory_utilization (PreSnapshotBytes). DeepEP's buffers are made
-		// after it, so they are (deepEPBufferBytes).
+		// The NCCL communicator reservation is not here: vLLM holds it before the memory
+		// snapshot its budget is measured from, so it is outside gpu_memory_utilization
+		// (PreSnapshotBytes). DeepEP's buffers are made after it, so they are
+		// (deepEPBufferBytes).
 		CommBuffers:      k.deepEPBufferBytes(g),
 		NonTorchInBudget: k.nonTorchInBudget,
 		EngineBuffers:    k.statedBufferBytes(),

@@ -361,7 +361,11 @@ const (
 // APPROXIMATIONS, each a quantity vLLM measures and no allowed data gives: the warmup's own peak
 // and torch's reservation growth over a sizing step (torch_reserve_growth_bytes) are taken to be
 // no larger than the profiled headroom; the device is taken to be free at start-up, so init_free
-// is the device less the pre-snapshot memory; the multimodal IPC reservation is not taken.
+// is the device less the pre-snapshot memory; and the pre-snapshot memory (preSnapshot) is the
+// communicator reservation alone -- the small CUDA-context + cuBLAS-handle residency vLLM also
+// holds before the snapshot is not priced (PreSnapshotBytes, #3032), so headroom is overstated by
+// it and the result changes only when the headroom limit binds; the multimodal IPC reservation is
+// not taken.
 func measuredKVBytes(device, requested, preSnapshot int64, f kernel.MemoryBreakdown, graphsEstimated bool) int64 {
 	transient := f.ActivationPeak
 	if graphsEstimated {
@@ -373,8 +377,9 @@ func measuredKVBytes(device, requested, preSnapshot int64, f kernel.MemoryBreakd
 	return min(requested-nonKV, headroom-margin) - transient
 }
 
-// preSnapshotReporter is the kernel's memory held before vLLM's start-up snapshot (communicators,
-// the CUDA context allowance), exported by the substrate kernel beside the published interface.
+// preSnapshotReporter is the kernel's memory held before vLLM's start-up snapshot (the
+// communicator reservation; the CUDA-context residency is not priced, see PreSnapshotBytes),
+// exported by the substrate kernel beside the published interface.
 type preSnapshotReporter interface {
 	PreSnapshotBytes() int64
 }
