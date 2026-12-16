@@ -7,7 +7,7 @@
 //
 // Without -apply or -tag it is a dry run: it prints, for each repository bottom-up (X10), the
 // tag it would make, the pins it would write, the refusals that stop it, and the release
-// notes (LIF-4), and changes nothing. A repository whose tag is already on its staged tip is
+// notes (LIF-3), and changes nothing. A repository whose tag is already on its staged tip is
 // printed as done and skipped.
 //
 // A set is released one layer at a time, and every run re-plans the whole lock. -layer names

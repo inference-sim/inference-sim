@@ -72,7 +72,7 @@ Result, and exits 0 when the replay is valid, 1 when it is refused, 2 when it co
 
 // replaySession is what the start-up of a replayed source (blis replay) hands its evaluator: the
 // requests as the one source resolver and loaders built them, the deployment as the one resolution
-// adopted it, and the cluster assembled from both (SIM-25).
+// adopted it, and the cluster assembled from both (SIM-21).
 type replaySession struct {
 	cmd            *cobra.Command
 	command        string
@@ -118,7 +118,7 @@ func replayCommand(cmd *cobra.Command, command string, evaluate func(*replaySess
 
 	// Validate required inputs (BC-6, BC-8). An agentic replay (#1937) reads its
 	// corpus instead of a TraceV2 file.
-	// One resolver names the workload source for every inference command (SIM-24).
+	// One resolver names the workload source for every inference command (SIM-19).
 	kind, srcErr := resolveWorkloadSource(cmd, command)
 	if srcErr != nil {
 		checkInputFatalf("%v", srcErr) // the command line names no source, or names two
@@ -814,7 +814,7 @@ func (s *replaySession) runLoop() {
 }
 
 // registerTraceSourceFlags registers the options that state a replayed trace and how its sessions
-// are driven (SIM-24).
+// are driven (SIM-19).
 func registerTraceSourceFlags(cmd *cobra.Command) {
 	cmd.Flags().StringVar(&traceHeaderPath, "trace-header", "", "Path to TraceV2 header YAML file (required)")
 	cmd.Flags().StringVar(&traceDataPath, "trace-data", "", "Path to TraceV2 data CSV file (required)")

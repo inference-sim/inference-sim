@@ -293,7 +293,7 @@ func NewEngineDriver(eng engine.Engine, cfg EngineDriverConfig) *EngineDriver {
 // HostFacts are the host-side facts an instance's driver was built with: the plan its engine
 // states (when it is Planned), the cost model that prices the host's demands, and the host's
 // per-token and per-request work. A reduced evaluator reads them from here and holds no copy of
-// how the driver applies them (SIM-21, SIM-25).
+// how the driver applies them (SIM-21).
 type HostFacts struct {
 	Plan    plan.PoolPlan
 	Planned bool
