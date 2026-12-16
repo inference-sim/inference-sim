@@ -73,6 +73,11 @@ func (pl *Record) Validate(p *validate.Problems, stated []string) {
 		if in.Evidence != nil {
 			in.Evidence.validate(p, at+".evidence")
 		}
+		if in.ControlLoop != nil {
+			in.ControlLoop.validate(p, at, in)
+		} else if m != nil && m[1] == ControlLoopSeam {
+			p.Field(at+".control_loop", "required: control loop %s states the upstream controller it models and its validation status (SIM-14)", in.ID)
+		}
 	}
 	pl.Build.Reproducibility.validate(p, modules)
 	slices.Sort(acted)
@@ -259,4 +264,38 @@ func sortedKeys[V any](m map[string]V) []string {
 	}
 	slices.Sort(out)
 	return out
+}
+
+// validate holds a control loop's part of instance in to SIM-14: it is an instance of the
+// control-loop seam, it names the upstream controller and version it models, and it states
+// evidence whose kind gives it a status in the list of control loops' terms, which is the status
+// it records.
+func (c ControlLoop) validate(p *validate.Problems, at string, in Instance) {
+	if m := pluginInstanceID.FindStringSubmatch(in.ID); m != nil && m[1] != ControlLoopSeam {
+		p.Field(at+".control_loop", "only an instance of seam %s is a control loop, got seam %q", ControlLoopSeam, m[1])
+	}
+	for _, f := range []struct{ key, v, what string }{
+		{"controller", c.Upstream.Controller, "the upstream controller it models (SIM-14)"},
+		{"version", c.Upstream.Version, "the version of the controller it models"},
+	} {
+		switch strings.TrimSpace(f.v) {
+		case "":
+			p.Field(at+".control_loop.upstream."+f.key, "required: control loop %s names %s", in.ID, f.what)
+		case f.v:
+		default:
+			p.Field(at+".control_loop.upstream."+f.key, "%q starts or ends with white space", f.v)
+		}
+	}
+	if in.Evidence == nil {
+		p.Field(at+".evidence", "control loop %s states no evidence; a control loop states where its evidence is and whether it is verified or validated (SIM-14, design 8.9)", in.ID)
+		return
+	}
+	want, ok := ControlLoopStatusOf(in.Evidence.Status)
+	if !ok {
+		p.Field(at+".evidence.status", "control loop %s states %q evidence, which gives it no status in the list of control loops' terms; its evidence is verified or validated", in.ID, in.Evidence.Status)
+		return
+	}
+	if c.Status != want {
+		p.Field(at+".control_loop.status", "is %q, the status its %s evidence gives, got %q", want, in.Evidence.Status, c.Status)
+	}
 }

@@ -648,6 +648,20 @@ func TestEngramExcludesDBO(t *testing.T) {
 	}
 }
 
+// A Hy4-flash checkpoint names HYV4FlashForConditionalGeneration, which vLLM serves as
+// HYV4FlashVLForConditionalGeneration: the Engram rules hold it to that architecture's.
+func TestHy4FlashCheckpointIsServedAsTheVLArchitecture(t *testing.T) {
+	pl := deployment.Parallelism{TP: 8, PP: 1, DP: 1}
+	hy := engramGraph()
+	hy.Global.Architecture = "HYV4FlashForConditionalGeneration"
+	if p := run(t, dep(colocated(pl, engineconfig.Engine{DBO: &engineconfig.DBO{Enabled: true}})), hy); !fired(p, "engram-excludes-dbo") || p.OK() {
+		t.Errorf("DBO beside Hy4-flash's Engram should be refused:\n%s", p.Error())
+	}
+	if p := run(t, dep(colocated(pl, engineconfig.Engine{EngramConfig: &engineconfig.EngramConfig{}})), hy); fired(p, "engram-config-valid") {
+		t.Errorf("an Engram config is accepted for Hy4-flash:\n%s", p.Error())
+	}
+}
+
 func TestModelSequenceParallel(t *testing.T) {
 	p := Pack()
 	v41, v4 := enginefacts.ArchDeepseekV41, enginefacts.ArchDeepseekV4

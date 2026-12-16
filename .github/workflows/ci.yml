@@ -472,7 +472,9 @@ jobs:
     # scale set CI_RUNS_ON_LARGE names (k8s/ci) when it is set, else hosted. The
     # worker counts below read the same decision (large-workers), so a hosted runner never gets the
     # larger setting.
-    runs-on: ${{ matrix.runner || (matrix.large && needs.changes.outputs.runner-large) || needs.changes.outputs.runner-small || 'ubuntu-latest' }}
+    # An off-group entry skips its steps, so route it to a hosted runner rather than wait for a
+    # scarce self-hosted one (#2847); an on-group entry keeps today's selection. Every entry has a flag.
+    runs-on: ${{ needs.changes.outputs[matrix.flag] != 'true' && 'ubuntu-latest' || matrix.runner || (matrix.large && needs.changes.outputs.runner-large) || needs.changes.outputs.runner-small || 'ubuntu-latest' }}
     # The longest entry (substrate) has a 30m go test timeout.
     timeout-minutes: 40
     strategy:
@@ -485,6 +487,13 @@ jobs:
             packages: "./sim/cluster"
             timeout: "15m"
             flag: cluster
+          # The control-loop seam's host (#2826 H2): its tests run blis as a plugin binary that
+          # carries a stub loop, so it runs when cmd does. A new entry, so no existing required name
+          # moves.
+          - name: "control-loop host"
+            packages: "./sim/cluster/controlloophost"
+            timeout: "10m"
+            flag: cmd
           - name: "core packages"
             packages: "./sim ./sim/trace"
             timeout: "10m"
@@ -523,7 +532,9 @@ jobs:
           # with testdata/bytegate/golden, at GOMAXPROCS 1 and 4. A pull request that moves a
           # golden file is not a refactor and says so, with the diff and its price-change report.
           # It builds the blis binary, so it runs when anything the binary links, or the gate's
-          # own inputs, change; a change to a _test.go file or to docs does not.
+          # own inputs, change; a change to a _test.go file or to docs does not. It also builds a
+          # plugin binary from a stub module outside this repository, runs the cases through it
+          # and stock blis, and runs the stub's suite with `blis plugins check` (#2888 H3, H5).
           - name: "byte gate"
             packages: "./internal/bytegate"
             timeout: "10m"
@@ -705,7 +716,8 @@ jobs:
     needs: [changes, gate]
     name: test (${{ matrix.name }}, ${{ matrix.packages }}, ${{ matrix.timeout }})
     if: ${{ !cancelled() }}
-    runs-on: ${{ (matrix.large && needs.changes.outputs.runner-large) || needs.changes.outputs.runner-small || 'ubuntu-latest' }}
+    # An off-group entry skips; route it to a hosted runner, not a self-hosted one (#2847).
+    runs-on: ${{ needs.changes.outputs[matrix.flag] != 'true' && 'ubuntu-latest' || (matrix.large && needs.changes.outputs.runner-large) || needs.changes.outputs.runner-small || 'ubuntu-latest' }}
     timeout-minutes: 40
     strategy:
       fail-fast: false
@@ -813,7 +825,8 @@ jobs:
     needs: [changes, gate]
     name: test (${{ matrix.name }}, ${{ matrix.packages }}, ${{ matrix.timeout }})
     if: ${{ !cancelled() }}
-    runs-on: ${{ needs.changes.outputs.runner-small || 'ubuntu-latest' }}
+    # An off-group entry skips; route it to a hosted runner, not a self-hosted one (#2847). Every entry has a flag.
+    runs-on: ${{ needs.changes.outputs[matrix.flag] != 'true' && 'ubuntu-latest' || needs.changes.outputs.runner-small || 'ubuntu-latest' }}
     timeout-minutes: 40
     strategy:
       fail-fast: false
@@ -887,7 +900,9 @@ jobs:
     needs: [changes, gate, test-shards]
     name: "test (workload & cmd, ./sim/workload ./cmd, 10m)"
     if: ${{ !cancelled() }}
-    runs-on: ${{ needs.changes.outputs.runner-small || 'ubuntu-latest' }}
+    # Verifies two groups; it does real work when either is on, so route to a hosted runner only
+    # when both are off (it then skips), not a scarce self-hosted one (#2847).
+    runs-on: ${{ (needs.changes.outputs.workload != 'true' && needs.changes.outputs.cmd != 'true') && 'ubuntu-latest' || needs.changes.outputs.runner-small || 'ubuntu-latest' }}
     timeout-minutes: 10
     steps:
       - name: Shards passed
@@ -935,7 +950,8 @@ jobs:
     needs: [changes, gate, test-shards]
     name: "test (engine vllm kernelmodel, ./engines/vllm/core/kernelmodel, 15m)"
     if: ${{ !cancelled() }}
-    runs-on: ${{ needs.changes.outputs.runner-small || 'ubuntu-latest' }}
+    # When vllm is off this job skips; route it to a hosted runner, not a self-hosted one (#2847).
+    runs-on: ${{ needs.changes.outputs.vllm != 'true' && 'ubuntu-latest' || needs.changes.outputs.runner-small || 'ubuntu-latest' }}
     timeout-minutes: 10
     steps:
       - name: Shards passed
@@ -973,7 +989,8 @@ jobs:
     needs: [changes, gate, test-llmd-shards]
     name: "test (llm-d router, ./sim/llmd, 10m)"
     if: ${{ !cancelled() }}
-    runs-on: ${{ needs.changes.outputs.runner-small || 'ubuntu-latest' }}
+    # When llmd is off this job skips; route it to a hosted runner, not a self-hosted one (#2847).
+    runs-on: ${{ needs.changes.outputs.llmd != 'true' && 'ubuntu-latest' || needs.changes.outputs.runner-small || 'ubuntu-latest' }}
     timeout-minutes: 10
     steps:
       - name: Shards passed

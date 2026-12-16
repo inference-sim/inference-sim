@@ -70,6 +70,9 @@ type ClusterSimulator struct {
 	pluginWakeGuard int
 	// pluginsHeld is the work hosted plugins held when the run ended (PluginsHeldAtEnd).
 	pluginsHeld []PluginHeldWork
+	// loops is the pool hosted control loops scale (control_loop_host.go); nil when no loop is
+	// hosted, and then nothing of it runs.
+	loops *loopPool
 	// permuteSchedule, set only by the permutation test, gives every queued event a random
 	// salt that orders events of equal key (eventKey). Equal keys never occur, so a run's
 	// Result must not depend on it.

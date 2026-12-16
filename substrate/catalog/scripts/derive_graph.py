@@ -1886,6 +1886,10 @@ MOE_FAMILIES: dict[str, dict[str, Any]] = {
     # HYV3MoE (hy_v3.py@3b3ffc97): a ReplicatedLinear gate in float32, one gated-SiLU shared
     # expert of the routed expert's width (num_shared_experts 1).
     "HYV3ForCausalLM": {"router": "fp32", "shared": "gated"},
+    # HYV4FlashMoE (vllm/models/hy_v4_flash/nvidia/moe.py@3b3ffc97) routes with hy_v4's
+    # GateLinear, fp32 parameters and fp32 out (hy_v4 nvidia/moe.py:114-120), and runs one gated
+    # SiLU shared expert (n_shared_experts 1) on the un-projected hidden states.
+    "HYV4FlashForConditionalGeneration": {"router": "fp32", "shared": "gated"},
     # Glm4MoE (vllm/model_executor/models/glm4_moe.py@v0.33.0:141-147, 165-181): a GateLinear with
     # params_dtype and out_dtype float32, and n_shared_experts Glm4MoeMLPs of width
     # moe_intermediate_size (a gated SiLU MLP, folded into one MLP of n_shared x that width).
@@ -7535,6 +7539,254 @@ def handler_glm5_next(cfg, raw, model):
     return kinds, compress(sequence)
 
 
+# --- Hy4-flash ----------------------------------------------------------------------
+
+# The two architecture names Hy4-flash goes by. The checkpoint states the first; vLLM's own
+# config class rewrites it to the second before the registry is read (configs.py:66-71,
+# 338-354@3b3ffc97), and SGLang registers the first itself (models/hunyuan_v4_flash.py:1528
+# @c4af57ff). The graph records the checkpoint's name (SUB-15).
+HY_V4_FLASH_ARCH = "HYV4FlashForConditionalGeneration"
+
+
+def handler_hy_v4_flash(cfg, raw, model):
+    """Hy4-flash (Tencent Hunyuan 4 Flash): gated MLA with learned sinks on every layer,
+    a compressed indexer on the sparse layers, latent MoE, iHC residual streams and
+    Engram lookups, read off vLLM's hy_v4_flash and hy_v4 packages at 3b3ffc97.
+
+    Layer composition. `layer_types` (equivalently `swa_pattern`) names each layer's
+    attention: `deepseek_sparse_attention` layers read the top-k positions a compressed
+    indexer selects; `sliding_attention` layers read the last sliding_window positions
+    through the same sparse latent kernel (FlashWindowIndexer), with
+    swa_num_attention_heads query heads rather than num_attention_heads
+    (nvidia/attention.py:38-245). `mlp_layer_types` names the MLP: one dense prologue,
+    then the routed layers. The Engram layers are 1-based `engram_layer_ids`
+    (nvidia/model.py:153-164); each has its own hash tables, so each is its own kind.
+
+    Attention (nvidia/attention.py). fused_qkv_a_proj is one replicated GEMM to
+    [q_lora_rank, kv_lora_rank + rope]; q_a_layernorm and kv_a_layernorm norm the two
+    halves; q_b_proj and kv_b_proj are column parallel; the elementwise output gate is a
+    column-parallel linear_gate over the hidden states and a fused sigmoid multiply;
+    o_proj is row parallel and its all-reduce feeds the sandwich norm (post_proj_norm).
+
+    Compressed indexer (nvidia/compressed_indexer.py:33-90). Three replicated
+    projections (query from the q latent, head weights and the token key from hidden),
+    the token-key norm, an FP32 merged value/gate projection over each key and an FP32
+    intra-group position table pooling `compressed_indexer_compress_ratio` keys into one,
+    then a scoring scan over the pooled keys. The scan is unbounded and the main read
+    carries index_topk, as for the other pooled indexers.
+
+    iHC (hy_v4 nvidia/hc.py, model.py:200-237). Two boundaries a layer, each one fused
+    post+pre op over hc_mult residual streams that also applies the norm it stands in
+    for. The projection is [2 * hc_mult, hc_mult * hidden] in FP32: a post gate and a
+    pre gate a stream, with no stream-mixing matrix and no Sinkhorn rounds, which is
+    what separates it from mHC. The head collapses the streams with its own FP32
+    [hc_mult, hc_mult * hidden] projection, fused with the final norm.
+
+    Engram (common/engram.py:340-455). Before the attention boundary of an Engram layer
+    the model gathers (engram_max_ngram_size - 1) * engram_n_head_per_ngram rows, one a
+    hash head, from that layer's tables; each head's rows are
+    engram_n_embed_per_ngram / engram_n_head_per_ngram wide. The tables split across TP
+    by hash head, so the projection to (hc_mult + 1) hidden-wide outputs is split on its
+    input and all-reduced, then a gated update rewrites the stream bundle.
+
+    Not in the graph, each a corner a layer kind does not price: the vision tower (the
+    text path only, as for the other multimodal entries), the dfly drafter the config
+    describes (no speculator is stated), the standalone iHC post that precedes an Engram
+    layer's lookup and layer 0's standalone pre, the compressed indexer's tail cache and
+    two-stage group selection, and the MRoPE section split."""
+    if raw.get("model_type") != "hy_v4_flash":
+        raise DeriveError(f"{model}: {HY_V4_FLASH_ARCH} with model_type "
+                          f"{raw.get('model_type')!r}, not hy_v4_flash")
+    if not raw.get("vision_config"):
+        # Without a vision tower vLLM keeps HYV4FlashForCausalLM (configs.py:66-71), a
+        # checkpoint this handler has not read.
+        raise DeriveError(f"{model}: {HY_V4_FLASH_ARCH} with no vision_config")
+    if not cfg.get("enable_ihc"):
+        raise DeriveError(f"{model}: enable_ihc is off, a layout this handler has not read")
+    if not cfg.get("gated_mla") or cfg.get("gating_type") != "elementwise":
+        raise DeriveError(f"{model}: only the elementwise-gated MLA is read here")
+    if not cfg.get("sandwich_norm"):
+        raise DeriveError(f"{model}: sandwich_norm is off, a layout this handler has not read")
+
+    hidden = int(require(cfg, "hidden_size", model))
+    layers = int(require(cfg, "num_layers", model))
+    act = DTYPE_WIDTHS[base_dtype(cfg, raw, model)]
+    fp32 = DTYPE_WIDTHS["fp32"]
+
+    attn_types = cfg.get("layer_types") or []
+    mlp_types = cfg.get("mlp_layer_types") or []
+    if len(attn_types) != layers or len(mlp_types) != layers:
+        raise DeriveError(f"{model}: layer_types and mlp_layer_types must each have "
+                          f"{layers} entries")
+
+    hc = int(require_key(cfg, "hc_mult", model))
+    if hc < 2:
+        raise DeriveError(f"{model}: iHC needs at least two residual streams, not {hc}")
+    bundle = hc * hidden * act
+
+    def traffic(role, nbytes):
+        return {"op": "Elementwise", "role": role, "bytes_per_token": int(nbytes)}
+
+    def fp32_gemm(role, n, k):
+        return dict(gemm(role, n, k), weight_dtype="fp32")
+
+    # One fused post+pre boundary (ops.hy_v4_ihc_boundary): read the sub-block output,
+    # the bundle and the FP32 post gates; write the bundle, the next post gates and the
+    # normed sub-block input. The projection's own read of the bundle is the GEMM's.
+    boundary_bytes = hidden * act + bundle + hc * fp32 + bundle + hc * fp32 + hidden * act
+
+    def boundary(side):
+        return [fp32_gemm(f"hc_{side}_fn", 2 * hc, hc * hidden),
+                traffic(f"hc_{side}_mix", boundary_bytes)]
+
+    # Attention geometry. Both kinds share the latent ranks and the per-head widths; only
+    # the query head count differs (configs.py: swa_* mirror the dsa widths here).
+    q_lora = int(require_key(cfg, "q_lora_rank", model))
+    kv_lora = int(require(cfg, "kv_lora_rank", model))
+    rope = int(require(cfg, "qk_rope_head_dim", model))
+    nope = int(require(cfg, "qk_nope_head_dim", model))
+    v_dim = int(require(cfg, "v_head_dim", model))
+    for key, want in (("swa_qk_rope_head_dim", rope), ("swa_qk_nope_head_dim", nope),
+                      ("swa_v_head_dim", v_dim)):
+        if int(cfg.get(key, want)) != want:
+            raise DeriveError(f"{model}: {key} differs from the sparse layers', which "
+                              f"this handler does not price")
+    heads = {"dsa": int(require(cfg, "num_q_heads", model)),
+             "swa": int(require_key(cfg, "swa_num_attention_heads", model))}
+    window = int(require(cfg, "sliding_window", model))
+    topk = int(require(cfg, "index_topk", model))
+
+    def indexer():
+        n_idx = int(require_key(cfg, "compressed_indexer_num_attention_heads", model))
+        d_idx = int(require_key(cfg, "compressed_indexer_head_dim", model))
+        ratio = int(require_key(cfg, "compressed_indexer_compress_ratio", model))
+        # Per pooled group of `ratio` keys, amortized a token: the FP32 value and gate
+        # projection written and read back, the FP32 position table read, the bf16 key
+        # read and the pooled key written. Counted from the module's shapes; the pooling
+        # kernel itself has not been read.
+        pool = (d_idx * act + 2 * 2 * d_idx * fp32 + d_idx * fp32
+                + (d_idx * act) // ratio)
+        return [
+            gemm("index_wq_b", n_idx * d_idx, q_lora),
+            gemm("index_weights_proj", n_idx, hidden),
+            gemm("index_wk", d_idx, hidden),
+            traffic("index_k_norm", 2 * d_idx * act),
+            fp32_gemm("index_kpool_compress_gate", 2 * d_idx, d_idx),
+            traffic("index_kpool_compress", pool),
+            {"op": "Attention", "holds_engine_kv": False, "role": "block_index_scores",
+             "kind": "sparse_mla", "n_q": n_idx, "n_kv": 1, "d_h": d_idx,
+             "compress_ratio": ratio},
+        ]
+
+    def attention_side(kind):
+        h = heads[kind]
+        main = {"op": "Attention", "holds_engine_kv": True, "kind": "sparse_mla",
+                "n_q": h, "n_kv": 1, "d_h": kv_lora + rope, "kv_lora_rank": kv_lora,
+                "qk_rope_head_dim": rope, "sinks": True}
+        if kind == "dsa":
+            main["index_topk"] = topk
+        else:
+            main["window"] = window
+        nodes = [
+            *boundary("attn"),
+            gemm("qkv_a_proj", q_lora + kv_lora + rope, hidden),
+            norm("q_a_layernorm"),
+            norm("kv_a_layernorm"),
+            gemm("q_b_proj", h * (nope + rope), q_lora),
+            *(indexer() if kind == "dsa" else []),
+            gemm("kv_b_proj", h * (nope + v_dim), kv_lora),
+            main,
+            gemm("mla_g_proj", h * v_dim, hidden),
+            # sigmoid(gate) * out: read both, write the product.
+            traffic("mla_output_gate", 3 * h * v_dim * act),
+            gemm("o_proj", hidden, h * v_dim),
+            collective("AllReduce", "attn_out"),
+        ]
+        if not (kind == "dsa" and cfg.get("dsa_skip_attn_post_norm")):
+            nodes.append(norm("post_attn_norm"))
+        return nodes
+
+    def mlp_side(kind):
+        nodes = boundary("ffn")
+        if kind == "dense":
+            nodes += [*dense_mlp(cfg, model, hidden), collective("AllReduce", "mlp_out")]
+        else:
+            nodes += [*moe_block(cfg, model, hidden, raw, family=HY_V4_FLASH_ARCH),
+                      collective("All2All", "moe_dispatch_combine"),
+                      collective("AllReduce", "mlp_out")]
+        return nodes + [norm("post_ffn_norm")]
+
+    # Engram. The ids are 1-based: layer i (0-based) carries one where i + 1 is listed.
+    engram_ids = [int(i) for i in cfg.get("engram_layer_ids") or []]
+    tables = cfg.get("engram_layer_head_vocab_sizes") or {}
+    if engram_ids:
+        ngram = int(require_key(cfg, "engram_max_ngram_size", model))
+        per_ngram = int(require_key(cfg, "engram_n_head_per_ngram", model))
+        width = int(require_key(cfg, "engram_n_embed_per_ngram", model))
+        if width % per_ngram:
+            raise DeriveError(f"{model}: engram_n_embed_per_ngram {width} does not split "
+                              f"into {per_ngram} heads")
+        row_dim = width // per_ngram
+        n_heads = (ngram - 1) * per_ngram
+        # The tables are FP8 with UE8M0 scales only under engram_fp8_embedding.
+        if cfg.get("engram_fp8_embedding"):
+            raise DeriveError(f"{model}: FP8 Engram tables are not read here")
+        row_bytes = row_dim * act
+
+    def engram_side(layer_id):
+        sizes = tables.get(str(layer_id))
+        flat = [int(v) for group in (sizes or []) for v in group]
+        if len(flat) != n_heads:
+            raise DeriveError(f"{model}: Engram layer {layer_id} states {len(flat)} hash "
+                              f"tables for {n_heads} heads")
+        out = n_heads * row_bytes
+        return [
+            {"op": "Gather", "role": "engram_lookup", "rows": sum(flat),
+             "row_bytes": row_bytes, "rows_per_token": n_heads,
+             "out_bytes_per_token": out, "residency": "host",
+             "residency_control": "engram_cpu_offload", "shard": "heads"},
+            gemm("engram_wkv", (hc + 1) * hidden, n_heads * row_dim),
+            {**collective("AllReduce", "engram_wkv_out"),
+             "bytes_per_token": (hc + 1) * hidden * act},
+            traffic("engram_gate", bundle + (hc + 1) * hidden * act + bundle),
+        ]
+
+    kinds, sequence, seen = [], [], set()
+    for i, (a, m) in enumerate(zip(attn_types, mlp_types)):
+        attn = {"deepseek_sparse_attention": "dsa", "sliding_attention": "swa"}.get(a)
+        if attn is None:
+            raise DeriveError(f"{model}: unknown layer_types entry {a!r}")
+        if m not in ("dense", "sparse"):
+            raise DeriveError(f"{model}: unknown mlp_layer_types entry {m!r}")
+        mlp = "dense" if m == "dense" else "moe"
+        kid = f"{attn}_{mlp}"
+        engram = (i + 1) in engram_ids
+        if engram:
+            kid += f"_engram{i + 1}"
+        sequence.append(kid)
+        if kid in seen:
+            continue
+        seen.add(kid)
+        nodes = [*(engram_side(i + 1) if engram else []), *attention_side(attn),
+                 *mlp_side(mlp)]
+        kinds.append({"id": kid, "nodes": nodes, "edges": chain(nodes)})
+    missing = sorted(set(engram_ids) - set(range(1, layers + 1)))
+    if missing:
+        raise DeriveError(f"{model}: engram_layer_ids {missing} name no layer")
+
+    vocab = int(require(cfg, "vocab_size", model))
+    # The head collapses the streams and applies the final norm in one boundary op
+    # (hc.py:294-330, model.py:172): read the last output, the bundle and its post gates,
+    # write the normed hidden state. enable_lm_head_fp32 widens the logits, not the head's
+    # weights, which stay at the model dtype (hy_v4 nvidia/model.py:709-717).
+    head = [
+        fp32_gemm("hc_head_fn", hc, hc * hidden),
+        traffic("hc_head_mix", hidden * act + bundle + hc * fp32 + hidden * act),
+        gemm("lm_head", vocab, hidden),
+    ]
+    return kinds, compress(sequence), {"head": head}
+
+
 # --- Muse Spark -------------------------------------------------------------------
 # Every fact below is read from vLLM's Muse Spark model code at the pin, 3b3ffc97
 # (3b3ffc977c2acdaebfd3b02ac61ad88584266408): bare model.py is
@@ -10645,6 +10897,7 @@ HANDLERS = {
     # architecture is routed to vllm.models.kimi_k3 in vLLM v0.34.0rc0 (registry.py:489-492).
     "KimiK31ForConditionalGeneration": handler_kimi_k3,
     "Glm5NextForConditionalGeneration": handler_glm5_next_placed,
+    HY_V4_FLASH_ARCH: handler_hy_v4_flash,
     # Muse Spark's language model is the text decoder of a multimodal checkpoint; the
     # vision and audio towers are not priced (modality text_decoder_of_multimodal).
     "MuseSparkForConditionalGeneration": handler_muse_spark,
@@ -11261,6 +11514,8 @@ UNPRICED_IMAGE_TOWERS = {
                                          "inference-sim/inference-sim#2477"),
     "InklingForConditionalGeneration": ("the hmlp tower's layer widths come from a planner that has been read, "
                                         "not run", ENCODER_ISSUES["inkling"]),
+    HY_V4_FLASH_ARCH: ("the hy_v4 vision encoder has no tower builder yet; the text path is priced",
+                       "inference-sim/inference-sim#3082"),
 }
 AUDIO_TOWERS = {
     "MuseSparkForConditionalGeneration": "a ConvNeXt-style stack with depthwise convolutions, which have no primitive",

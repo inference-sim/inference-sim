@@ -4,19 +4,24 @@ package cluster
 // cluster: here, the model autoscaler. Each is a component (design section 8.1): it acts only
 // on values published to it (DEV-1, DEV-4), and each is listed here with the upstream controller
 // it models and its validation status and evidence (design 8.9), so a reader can tell a policy
-// the model verified from one it validated.
+// the model verified from one it validated. A plugin control loop (#2826) is listed in the
+// Result of each run it shapes instead, in the run's plugin record (pluginrec.ControlLoop), with
+// the same upstream, status and evidence and in the same status terms (#2826 H4).
+
+import "github.com/inference-sim/inference-sim/substrate/contracts/spec/result/pluginrec"
 
 // ValidationStatus says how far a control loop's behaviour has been checked against the system
-// it models (design section 8.9).
-type ValidationStatus string
+// it models (design section 8.9). It is the Result's term for a plugin loop's status, so the list
+// and a Result share one vocabulary.
+type ValidationStatus = pluginrec.ControlLoopStatus
 
 const (
 	// ValidationVerified: the code was checked against the upstream's code or a written rule, and
 	// no measured cluster run was compared with it. Behaviour that appears only at cluster scale
 	// stays here until measured cluster runs exist.
-	ValidationVerified ValidationStatus = "verified, not validated"
+	ValidationVerified = pluginrec.ControlLoopVerified
 	// ValidationValidated: held-out measured runs agree with it within a stated bound.
-	ValidationValidated ValidationStatus = "validated"
+	ValidationValidated = pluginrec.ControlLoopValidated
 )
 
 // ControlLoop is one entry of the list.

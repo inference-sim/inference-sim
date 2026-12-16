@@ -35,6 +35,8 @@ func pluginRecord(r *Result) *pluginrec.Record {
 			Evidence: &pluginrec.Evidence{Status: pluginrec.EvidenceVerified, Sources: cite,
 				Strength: pluginrec.Strength{Coverage: "every decision of the replay corpus", Cases: 1457, Sampling: pluginrec.SamplingExhaustive, Bound: "exact"}},
 			Acted: true,
+			ControlLoop: &pluginrec.ControlLoop{Status: pluginrec.ControlLoopVerified,
+				Upstream: pluginrec.Upstream{Controller: "Kubernetes HorizontalPodAutoscaler", Version: "v1.32.0"}},
 		}},
 		Sections: sections,
 	}
@@ -74,6 +76,33 @@ func TestPlugins_AValidRecordRoundTrips(t *testing.T) {
 		if !reflect.DeepEqual(back.Plugins, r.Plugins) {
 			t.Errorf("%s: the record does not round-trip:\n got %+v\nwant %+v", f, back.Plugins, r.Plugins)
 		}
+	}
+}
+
+// A control loop's part of its record is under the key control_loop in both encodings, and an
+// instance that is no control loop has no such key (#2826 H4).
+func TestPlugins_AControlLoopIsNamedUnderItsKey(t *testing.T) {
+	r := valid()
+	r.Plugins = pluginRecord(r)
+	key := map[Format]string{FormatJSON: `"control_loop":`, FormatYAML: "control_loop:"}
+	for _, f := range []Format{FormatJSON, FormatYAML} {
+		b, err := Marshal(r, f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Contains(b, []byte(key[f])) {
+			t.Errorf("%s: the record has no key %s:\n%s", f, key[f], b)
+		}
+		for _, k := range []string{"Kubernetes HorizontalPodAutoscaler", "v1.32.0", "verified, not validated"} {
+			if !bytes.Contains(b, []byte(k)) {
+				t.Errorf("%s: the record does not carry %q:\n%s", f, k, b)
+			}
+		}
+		r.Plugins.Instances[0].ControlLoop = nil
+		if b, _ = Marshal(r, f); bytes.Contains(b, []byte(key[f])) {
+			t.Errorf("%s: an instance that is no control loop carries %s:\n%s", f, key[f], b)
+		}
+		r.Plugins = pluginRecord(r)
 	}
 }
 
