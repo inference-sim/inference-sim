@@ -89,6 +89,8 @@ func TestCIChangesSampleChangeLists(t *testing.T) {
 		{"the root AGENTS.md has no reader in ci.yml's jobs: structure alone", []string{"AGENTS.md"}, groupsOf("structure")},
 		{"CLAUDE.md: a stack block (stack) and the size guard (claudemd)", []string{"CLAUDE.md"},
 			groupsOf("stack claudemd structure")},
+		{"production code of the control-loop host, which the byte gate's stub binary links", []string{"sim/cluster/controlloophost/host.go"},
+			groupsOf("build lint cmd bytegate structure")},
 		{"a test file of the cluster package", []string{"sim/cluster/instance_test.go"},
 			groupsOf("lint cluster cmd structure")},
 		{"production code of the cluster package", []string{"sim/cluster/instance.go"},

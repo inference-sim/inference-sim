@@ -247,6 +247,9 @@ NOT_RESOLVED = {
     "deepseek-v4.1-flash": "DeepSeek-V4.1 layers use their own sparse MLA and indexer backends "
                            "(vllm/models/deepseek_v41), which the oracle does not run",
     "glm-5": "its sparse MLA layers need the indexer backends' sizes (use_sparse); not modelled here",
+    "hy4-flash": "its layers use Hy4-flash's own sparse MLA and IndexPool caches, whose block size is the lcm of "
+                 "the cache's, the pool page and the window ring "
+                 "(vllm/models/hy_v4_flash/common/indexpool_cache.py:140-141); not modeled here",
     "qwen3.5-397b-a17b": "a hybrid model: its block size is aligned to the recurrent page "
                          "(platforms/interface.py:812-816, _align_hybrid_block_size :969)",
 }

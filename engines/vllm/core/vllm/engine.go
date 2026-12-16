@@ -1044,6 +1044,9 @@ func (e *Engine) apply(b core.Batch, outcome engine.Outcome, end engine.Time, ta
 	// @3b3ffc97). The contract carries KV events only in a Result, so they ride the next one, in
 	// order, published that much later.
 	res.KVEvents = kvEvents(e.indexable(e.s.TakeKVEvents()))
+	// Beside the GPU block pool's events, the offload connector publishes its tiers' (the CPU tier's
+	// stores and removals, each storage tier's stores), as vLLM's OffloadingConnector.take_events does.
+	res.KVEvents = append(res.KVEvents, e.off.kvEvents(e.s)...)
 	res.Handoffs = e.pd.handoffs(e.s, fins)
 	e.finishStep(pb.b, emitted, drafts, fins, end)
 	// A request that finished here has had its final step consumed: its result and its metrics
@@ -1218,8 +1221,12 @@ func (e *Engine) KVCacheCapacity() kv.Capacity { return e.kvCapacity }
 
 // EnableKVEvents turns on the engine's KV cache events (kv_events_config.enable_kv_cache_events),
 // which a simulator calls when a router indexes them: each completed batch then reports its
-// prefix-cache changes in Result.KVEvents.
-func (e *Engine) EnableKVEvents() { e.s.EnableKVEvents() }
+// prefix-cache changes in Result.KVEvents, for the GPU prefix cache and every offload tier that
+// publishes (the CPU tier always, a storage tier when its enable_kv_events is set).
+func (e *Engine) EnableKVEvents() {
+	e.s.EnableKVEvents()
+	e.off.enableKVEvents()
+}
 
 // KVEventsCarryIdentity reports that the engine's stored blocks name the adapter and the extra
 // keys that keyed their hashes (engine.KVEvent LoRAName, LoRAID and ExtraKeys), so a router

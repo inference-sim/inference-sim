@@ -289,6 +289,11 @@ func TestKernelCLILeg(t *testing.T) {
 		t.Skip("re-exec target only; driven by runKernelCLI")
 	}
 	installTransferLog()
+	// A test names the control loops the leg's binary carries (controlLoopNames): the test
+	// binary links no control-loop contract, as stock blis does not.
+	if v := os.Getenv(testControlLoopsEnv); v != "" {
+		controlLoopNames = func() []string { return strings.Split(v, ",") }
+	}
 	// A replication the driver starts is this same leg, handed the replication's command line.
 	replicationCommand = func(args []string) (*exec.Cmd, error) {
 		c := exec.Command(os.Args[0], "-test.run=^TestKernelCLILeg$")

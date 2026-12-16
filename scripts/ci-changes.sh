@@ -112,6 +112,8 @@ classify() {
   any_of dep sim/check                      && mark cluster kernel workload cmd root llmd other bytegate
   any_of dep sim/workload                   && mark cluster kernel cmd root llmd other bytegate
   any_of dep sim/cluster                    && mark cmd root llmd other bytegate
+  # The byte gate's stub plugin binary links the control-loop host (internal/bytegate/stubplugin_test.go).
+  any_of dep sim/cluster/controlloophost    && mark bytegate
   any_of dep sim/llmd                       && mark cmd root other bytegate
   any_of dep sim/saturation                 && mark cmd root other bytegate
   any_of dep sim/fpmath                     && mark cluster kernel workload cmd root llmd other bytegate
