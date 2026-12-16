@@ -157,8 +157,9 @@ func (a *DirectActuator) scaleUp(d ScaleDecision) error {
 		)
 		if err != nil {
 			if errors.Is(err, ErrNoCapacity) {
-				// No Ready node has room: the replica waits in the pending queue for a node (#741),
-				// and is placed, in arrival order, when one becomes Ready. It is not dropped.
+				// No Ready node has room: the replica waits in the pending queue (#741), and is
+				// placed, in arrival order, when a node becomes Ready or a terminated pod's release
+				// frees room (#3100). It is not dropped.
 				// The queued replica keeps this number for when it is placed; a repeat of a decision
 				// the model already has enough placements waiting for queues nothing and uses none.
 				if a.queuePending(id, d, gpus, err) {

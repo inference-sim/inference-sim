@@ -1,7 +1,12 @@
 package cluster
 
 import (
+	"fmt"
+	"strings"
 	"testing"
+
+	"github.com/inference-sim/inference-sim/sim"
+	"github.com/inference-sim/inference-sim/substrate/contracts/plugin"
 )
 
 // pendingFixture is a cluster whose only pool has one node of 2 GPUs, both free, no instances, and
@@ -99,5 +104,112 @@ func TestPendingPlacement_UnsatisfiableIsNotQueued(t *testing.T) {
 	}
 	if n := len(cs.placement.Pending()); n != 0 {
 		t.Errorf("%d placement(s) queued for a request that can never be placed", n)
+	}
+}
+
+// watchTerminations wraps the transition hook of every pod cs holds at time at so that each
+// termination schedules a check of the pending queue at the same instant.
+type watchTerminations struct {
+	at  int64
+	log *[]string
+}
+
+func (e *watchTerminations) Timestamp() int64 { return e.at }
+func (e *watchTerminations) Priority() int    { return 10 }
+func (e *watchTerminations) Execute(cs *ClusterSimulator) {
+	for _, inst := range cs.instances {
+		prev := inst.onTransition
+		inst.onTransition = func(i *InstanceSimulator) {
+			if prev != nil {
+				prev(i)
+			}
+			if i.State != sim.InstanceStateTerminated {
+				return
+			}
+			id, at := i.ID(), cs.clock
+			cs.scheduleTestEvent(&pendingProbe{at: at, do: func(cs *ClusterSimulator) {
+				*e.log = append(*e.log, fmt.Sprintf("%s@%d:pending=%d", id, at, len(cs.placement.pendingInsts)))
+			}})
+		}
+	}
+}
+
+// pendingProbe runs do at time at, in a class after the lifecycle and actuation events.
+type pendingProbe struct {
+	at int64
+	do func(*ClusterSimulator)
+}
+
+func (e *pendingProbe) Timestamp() int64             { return e.at }
+func (e *pendingProbe) Priority() int                { return 10 }
+func (e *pendingProbe) Execute(cs *ClusterSimulator) { e.do(cs) }
+
+// #3100: on a pool without P/D roles, a pod waiting Pending for room is placed at the instant a
+// drained pod releases its GPUs, not when a node next becomes Ready (here none ever does: the
+// pool's one node is its maximum). The cluster holds exactly 4 pods; the pool is scaled to 4,
+// down to 3 (a busy pod drains, keeping its GPUs while it finishes its requests) and, 10 µs
+// later, back to 4: the new pod waits Pending until the drain ends, and is placed then. Both
+// actuation paths are covered: a control loop's counts (newCountActuator) and the built-in
+// autoscaler's decisions (NewDirectActuator), which drain through the same release.
+func TestPendingPlacement_AReleasedPodsGPUsPlaceAWaitingPodAtOnce(t *testing.T) {
+	const up, down, again = 500_000, 1_000_000, 1_000_010
+	for _, loop := range []bool{true, false} {
+		name := map[bool]string{true: "control loop", false: "built-in autoscaler"}[loop]
+		t.Run(name, func(t *testing.T) {
+			const n = 400
+			cs := loopFixture(4, 0, spread(n, 5_000)) // 2 startup pods on a node of 4 GPUs, busy throughout
+			if loop {
+				wakes := []int64{up, down, again}
+				counts := map[int64]int{up: 4, down: 3, again: 4}
+				mustHostLoop(t, cs, 0, colocatedSpec, &scriptLoop{script: atTimes(counts),
+					status: func(l *scriptLoop, _ int64) plugin.Status {
+						if k := len(l.wakes); k < len(wakes) {
+							return plugin.Status{NextWake: wakes[k], HasWake: true}
+						}
+						return plugin.Status{}
+					}})
+			} else {
+				cs.autoscaler = newTestPipeline(&countingCollector{}, &nopAnalyzer{}, &nopEngine{}, NewDirectActuator(cs))
+				v := NewVariantSpec("A100", 1)
+				for _, d := range []struct {
+					at    int64
+					delta int
+				}{{up, +2}, {down, -1}, {again, +1}} {
+					cs.schedule(&ScaleActuationEvent{At: d.at, Decisions: []ScaleDecision{{ModelID: "test-model", Variant: v, Delta: d.delta}}}, &cs.autoscalerSender)
+				}
+			}
+			var terminations []string
+			cs.scheduleTestEvent(&watchTerminations{at: up + 1, log: &terminations})
+			var atAgain string
+			cs.scheduleTestEvent(&pendingProbe{at: again, do: func(cs *ClusterSimulator) { atAgain = podStates(cs) }})
+			mustRun(t, cs)
+
+			// The case exercises a scale-up beyond the room while a drain holds GPUs.
+			if strings.Count(atAgain, ":Pending") != 1 || strings.Count(atAgain, ":Draining") != 1 {
+				t.Fatalf("pods after the second scale-up: %s; want one Draining and one Pending, or the case does not exercise #3100", atAgain)
+			}
+			if len(terminations) != 1 {
+				t.Fatalf("terminations %v, want the one drained pod's", terminations)
+			}
+			if !strings.HasSuffix(terminations[0], ":pending=0") {
+				t.Errorf("at the drained pod's release (%s) a pod still waited Pending beside its freed GPUs", terminations[0])
+			}
+			if q := cs.placement.Pending(); len(q) != 0 {
+				t.Errorf("the run ended with %d pod(s) Pending on a node with room", len(q))
+			}
+			live := 0
+			for _, inst := range cs.instances {
+				if inst.State == sim.InstanceStateActive {
+					live++
+				}
+			}
+			if live != 4 {
+				t.Errorf("%d pods Active at the end, want the pool's 4: %s", live, podStates(cs))
+			}
+			assertClusterINV1Conservation(t, cs, n, noRejections, name)
+			if err := cs.placement.VerifyConservation(); err != nil {
+				t.Errorf("GPU conservation: %v", err)
+			}
+		})
 	}
 }
