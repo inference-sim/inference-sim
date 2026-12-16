@@ -1,5 +1,5 @@
-// Package reflectdep is a dependency of plugins whose types have methods that fmt, encoding/json
-// and text/template call through reflection on a value's fields, elements, keys and pointees.
+// Package reflectdep is a dependency of plugins whose types have methods that fmt and
+// encoding/json call through reflection on a value's fields, elements, keys and pointees.
 package reflectdep
 
 import "time"
@@ -39,3 +39,27 @@ func (*Clean) UnmarshalJSON([]byte) error { return nil }
 type Fill struct{}
 
 func (*Fill) Fill() int64 { return time.Now().Unix() }
+
+// Late's String, with a pointer receiver, reads the wall clock.
+type Late struct{}
+
+func (*Late) String() string { return time.Now().String() }
+
+// Layout's Format is not fmt.Formatter's: no reflection calls it.
+type Layout struct{}
+
+func (Layout) Format(layout string) string { return time.Now().Format(layout) }
+
+// Zero's IsZero, which encoding/json calls for an omitzero field, reads the wall clock.
+type Zero struct{ N int }
+
+func (Zero) IsZero() bool { return time.Now().IsZero() }
+
+// inner is unexported, with an exported field whose String reads the wall clock.
+type inner struct{ S Stamp }
+
+// Outer embeds inner: inner's exported fields are reachable as Outer's.
+type Outer struct{ inner }
+
+// Box is generic: Box[Stamp]'s field X is a Stamp.
+type Box[T any] struct{ X T }

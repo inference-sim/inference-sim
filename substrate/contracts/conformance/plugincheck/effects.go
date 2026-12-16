@@ -84,8 +84,9 @@ type effects struct {
 	// that registers it.
 	registers *effect
 	globals   []*ssa.Global
-	// gen counts the effects found so far: a type found to reach nothing is known to only while
-	// no function or variable has gained one since (reached).
+	// gen counts the effects the package's functions and variables have gained so far. A
+	// cached finding that a type reaches nothing (reached) holds only while gen is unchanged:
+	// the fixpoint can still give one of the type's methods an effect.
 	gen      int
 	reachMap [2]typeutil.Map // by foreign: each type's reachEffect
 	methMap  [2]typeutil.Map // by foreign: each reached type's methods' reachEffect
@@ -394,7 +395,7 @@ func (e *effects) value(pos token.Pos, v ssa.Value, seen map[ssa.Value]bool) *ef
 // function is the effect of referring to f (calling it or taking its value) at pos.
 func (e *effects) function(pos token.Pos, f *ssa.Function) *effect {
 	for _, t := range f.TypeArgs() {
-		if eff, where := e.typ(t, false); eff != nil {
+		if eff, where := e.typeArg(t, false); eff != nil {
 			return eff.through("instantiation with " + t.String() + reflectionVia(where))
 		}
 	}
@@ -473,8 +474,8 @@ func (e *effects) typ(t types.Type, foreign bool) (*effect, string) {
 }
 
 // methodEffect is the first effect a method of t's method set reaches; with only, just the
-// methods it names count.
-func (e *effects) methodEffect(t types.Type, foreign bool, only map[string]bool) *effect {
+// methods it accepts count.
+func (e *effects) methodEffect(t types.Type, foreign bool, only func(*types.Func) bool) *effect {
 	base := t
 	if p, ok := base.(*types.Pointer); ok {
 		base = p.Elem()
@@ -490,7 +491,7 @@ func (e *effects) methodEffect(t types.Type, foreign bool, only map[string]bool)
 	ms := e.prog.MethodSets.MethodSet(t)
 	for i := range ms.Len() {
 		m, ok := ms.At(i).Obj().(*types.Func)
-		if !ok || m.Pkg() == nil || only != nil && !only[m.Name()] {
+		if !ok || m.Pkg() == nil || only != nil && !only(m) {
 			continue
 		}
 		m = m.Origin()

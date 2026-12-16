@@ -32,14 +32,26 @@
 // type has a method that reaches a refused use is refused when converted, as when it is a type
 // argument, since what holds it can call that method. So no call is followed by name alone.
 // What reflect would call is refused at reflect itself, but for the methods the standard
-// library's reflection calls on the values within a converted value: a value is refused too when
-// a type its exported fields, elements, keys and pointees lead to, at any depth, has a method
-// that reaches a refused use, on a value of the type or on a pointer to one, among those fmt
-// calls (String, GoString, Format, Error) and the Marshal, Unmarshal and Append methods of
-// encoding, encoding/json, encoding/xml and encoding/gob (inference-sim/inference-sim#3101).
-// An unexported field is not followed: reflection can neither call a method on a value read
-// through one nor convert it to an interface. The methods text/template and html/template call
-// by a template's name for them are not judged.
+// library's reflection calls on the values within a converted value
+// (inference-sim/inference-sim#3101). A value is refused too when a type its exported fields,
+// array and slice elements, map keys and values and pointees lead to, at any depth, has a method
+// that reaches a refused use among those of the interfaces these reflectors test values for,
+// matched by name and signature: fmt's Stringer, GoStringer, Formatter and error; encoding's
+// text and binary marshalers and unmarshalers and its TextAppender; encoding/json's Marshaler
+// and Unmarshaler, and IsZero, which it calls for an omitzero field; encoding/xml's marshalers
+// and unmarshalers of elements and attributes; encoding/gob's GobEncoder and GobDecoder; and,
+// under GOEXPERIMENT=jsonv2, encoding/json/v2's MarshalerTo and UnmarshalerFrom. Those methods
+// are judged on the pointer method set of each type within the value, as a reflector can call
+// them on a value it addresses or makes (encoding/json's decoder does): for a field of a value
+// that is not addressable, on which fmt and encoding/json's encoder call only value methods, this
+// is an over-approximation. The converted value's own pointer methods are judged when it is a
+// pointer (to any depth, or of a named pointer type) and when it is a type argument, whose
+// address generic code can take. An unexported field is not followed (reflection can neither
+// call a method on a value read through one nor convert it to an interface), but for an embedded
+// unexported struct, whose exported fields reflection reaches as the outer value's. Nor are a
+// channel's elements, which none of these reflectors receives, nor the dynamic values of
+// interfaces and functions, judged where they are made. The methods text/template and
+// html/template call by a template's name for them are not judged.
 //
 // # Rules
 //
@@ -376,7 +388,7 @@ func (c *checker) conversions(eff *effects) []finding {
 		}
 		for i := range inst.TypeArgs.Len() {
 			t := inst.TypeArgs.At(i)
-			if e, where := eff.typ(t, true); e != nil {
+			if e, where := eff.typeArg(t, true); e != nil {
 				how := "lets generic code call its methods"
 				if where != "" {
 					how = "lets generic code call the methods of " + where + ", through reflection"
