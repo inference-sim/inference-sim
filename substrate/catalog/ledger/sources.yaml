@@ -48,9 +48,11 @@ sources:
     units: units/inferencex.jsonl.gz
     # Records InferenceX published after the pinned dump, pinned by record id and by the SHA-256
     # of each record's content (D3). The ingest tool fetches them from the API, refuses any
-    # whose content differs, and adds their units to the one unit list; no value is committed
-    # (X12). Add one with `ledger pin-supplement`; remove it when a pinned revision holds its
-    # records. The licence entry below covers them, as it does the dump.
+    # whose content differs or that the API no longer serves, and adds their units to the one
+    # unit list; no value is committed (X12). Add them with `ledger feed` (a supplement per
+    # upstream run/attempt) or a single run with `ledger pin-supplement`; remove one when a
+    # pinned revision holds its records, or when the API stops serving it (see README,
+    # "Records published after the pinned dump"). The licence entry below covers them, as the dump.
     supplements:
       - id: run-39942082663-attempt-1
         kind: api_records
