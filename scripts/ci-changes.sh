@@ -185,7 +185,9 @@ classify() {
   # -- Modules and the stack record. -----------------------------------------------------------
   case "$p" in
     go.mod|go.sum)           for g in $groups; do mark "$g"; done ;;
-    stack.json|cmd/blismain/stack.json|guides.lock|design.lock)  mark cmd other stack selected root bytegate ;;
+    stack.json|cmd/blismain/stack.json|guides.lock)  mark cmd other stack selected root bytegate ;;
+    # design.lock is read by the design and x31 jobs of ci.yml, which run on every pull request.
+    design.lock)                          hit=1 ;;
   esac
 
   # -- Data trees (grep evidence + deletion run in the header). --------------------------------

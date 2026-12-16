@@ -1,6 +1,6 @@
 // Package stack builds stack.json: the record of every BLIS module (the router fork) and
 // upstream release a build of inference-sim selects, its Go toolchain, and the llm-d guides commit (design SIM-3,
-// LIF-2, LIF-6), and the design version it follows (design.lock, X31). stack.json is one of the few files that states a version (X23); the
+// LIF-2, LIF-6). stack.json is one of the few files that states a version (X23); the
 // documents that mention one are rendered from it.
 //
 // Build computes the record from the module graph (go list -m -json all), the toolchain the
@@ -20,7 +20,6 @@ import (
 	"strings"
 
 	"golang.org/x/mod/module"
-	"golang.org/x/mod/semver"
 )
 
 // The module paths the record names. The substrate and both engines are packages of the
@@ -51,9 +50,6 @@ type Stack struct {
 	// GuidesCommit is the llm-d/llm-d commit whose guides this build is tested with
 	// (guides.lock).
 	GuidesCommit string `json:"guides_commit"`
-	// Design is the version of the BLIS design this repository follows (design.lock, X31),
-	// published at https://inference-sim.github.io/blis-design/.
-	Design string `json:"design"`
 }
 
 // Module is one BLIS module at the version the build selects.
@@ -81,7 +77,7 @@ type Upstream struct {
 // discovered, because each engine module states its own upstream record in Go (for vLLM,
 // the vLLM engine's Upstream), and this package must not import an engine (X3: one build site).
 type Inputs struct {
-	// Root is the inference-sim repository root: where go.mod, guides.lock and design.lock are, and the
+	// Root is the inference-sim repository root: where go.mod and guides.lock are, and the
 	// directory the go command runs in.
 	Root    string
 	Engines []Upstream
@@ -111,12 +107,7 @@ func Build(in Inputs) (*Stack, error) {
 	if err != nil {
 		return nil, err
 	}
-	design, err := ReadDesignLock(filepath.Join(in.Root, "design.lock"))
-	if err != nil {
-		return nil, err
-	}
-	s := &Stack{Kind: Kind, Toolchain: tool, GuidesCommit: guides, Design: design,
-		Engines: append([]Upstream(nil), in.Engines...)}
+	s := &Stack{Kind: Kind, Toolchain: tool, GuidesCommit: guides, Engines: append([]Upstream(nil), in.Engines...)}
 	sort.Slice(s.Engines, func(i, j int) bool { return s.Engines[i].Kind < s.Engines[j].Kind })
 
 	var routerDir string
@@ -234,20 +225,6 @@ func ReadGuidesLock(path string) (string, error) {
 		return "", fmt.Errorf("%s: %q is not a full 40-digit commit", path, commit)
 	}
 	return commit, nil
-}
-
-// ReadDesignLock reads design.lock: the version of the BLIS design this repository follows,
-// such as 9.0.0, and nothing else, so the design's own checks can read it too (X31).
-func ReadDesignLock(path string) (string, error) {
-	b, err := os.ReadFile(path)
-	if err != nil {
-		return "", err
-	}
-	v := strings.TrimSpace(string(b))
-	if !semver.IsValid("v"+v) || semver.Canonical("v"+v) != "v"+v {
-		return "", fmt.Errorf("%s: %q is not one design version such as 9.0.0", path, v)
-	}
-	return v, nil
 }
 
 func isFullSHA(s string) bool {

@@ -1,6 +1,6 @@
 // Command stackgen writes stack.json from the build it runs in (design SIM-3), at the repository
 // root and as the copy cmd/blismain compiles in. Run it from the repository root after changing
-// go.mod, guides.lock or design.lock:
+// go.mod or guides.lock:
 //
 //	go run ./internal/stack/cmd/stackgen
 //
