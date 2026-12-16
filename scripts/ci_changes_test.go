@@ -83,8 +83,12 @@ func TestCIChangesSampleChangeLists(t *testing.T) {
 		paths []string
 		want  []string
 	}{
-		{"a documentation page", []string{"README.md"},
-			groupsOf("core cluster cmd scripts stack structure")},
+		{"the README: its blis commands run (cmd) and it carries a stack block (stack)", []string{"README.md"},
+			groupsOf("cmd stack structure")},
+		{"CONTRIBUTING.md has no reader: structure alone", []string{"CONTRIBUTING.md"}, groupsOf("structure")},
+		{"the root AGENTS.md has no reader in ci.yml's jobs: structure alone", []string{"AGENTS.md"}, groupsOf("structure")},
+		{"CLAUDE.md: a stack block (stack) and the size guard (claudemd)", []string{"CLAUDE.md"},
+			groupsOf("stack claudemd structure")},
 		{"a test file of the cluster package", []string{"sim/cluster/instance_test.go"},
 			groupsOf("lint cluster cmd structure")},
 		{"production code of the cluster package", []string{"sim/cluster/instance.go"},
@@ -96,6 +100,9 @@ func TestCIChangesSampleChangeLists(t *testing.T) {
 		{"a kernel fixture", []string{"testdata/kernel/glm5-h200-tp8.yaml"},
 			groupsOf("cmd core cluster kernel other scripts structure")},
 		{"a workload trace fixture", []string{"testdata/trace-v3/a.csv"}, groupsOf("workload structure")},
+		{"the recorded sharding layouts, read by both engines' lowering and the cost model",
+			[]string{"testdata/graph-sharding/pre-strip.tsv"}, groupsOf("vllm sglang substrate structure")},
+		{"the result field map, read by the cmd tests", []string{"testdata/result-field-map.md"}, groupsOf("cmd structure")},
 		{"the stack record", []string{"stack.json"}, groupsOf("cmd other stack selected root bytegate structure")},
 		{"the compiled-in copy of the stack record", []string{"cmd/blismain/stack.json"}, groupsOf("cmd other stack selected root bytegate structure")},
 		{"the blis entry point", []string{"cmd/blismain/blismain.go"},
@@ -116,6 +123,8 @@ func TestCIChangesSampleChangeLists(t *testing.T) {
 		{"the recorded cmd durations", []string{".github/ci-durations/cmd.tsv"}, groupsOf("cmd structure")},
 		{"a durations file no class names fans out", []string{".github/ci-durations/new.tsv"}, everything},
 		{"a spec document", []string{"specs/001-infra-nodes-gpus-instances/spec.md"}, groupsOf("structure")},
+		{"the auto-review skill: read by scripts/auto_review_test.go", []string{".claude/skills/auto-review/SKILL.md"}, groupsOf("scripts structure")},
+		{"another .claude skill: read by no test (the #3065 trigger)", []string{".claude/skills/blis-llmd-upgrade/SKILL.md"}, groupsOf("structure")},
 		{"the Dockerfile", []string{"Dockerfile"}, groupsOf("scripts structure")},
 		{"the size guard script", []string{"scripts/claude-md-size.sh"}, groupsOf("claudemd scripts structure")},
 		{"a script no job but the scripts package reads", []string{"scripts/deliver-gate.sh"}, groupsOf("scripts structure")},
@@ -124,7 +133,7 @@ func TestCIChangesSampleChangeLists(t *testing.T) {
 		{"go.sum", []string{"go.sum"}, everything},
 		{"a path no class names", []string{"newdir/file.txt"}, everything},
 		{"two changes add up", []string{"testdata/trace-v3/a.csv", "README.md"},
-			groupsOf("workload core cluster cmd scripts stack structure")},
+			groupsOf("workload cmd stack structure")},
 		{"substrate production code runs every job", []string{"substrate/kernel/step.go"}, everything},
 		{"a substrate test file stays in its own group", []string{"substrate/kernel/step_test.go"},
 			groupsOf("lint cmd substrate structure")},
@@ -151,6 +160,14 @@ func TestCIChangesSampleChangeLists(t *testing.T) {
 			groupsOf("lint cmd sglang structure")},
 		{"sglang data outside a testdata directory is production until 2.7 classes it",
 			[]string{"engines/sglang/golden-metrics/a.json"}, withoutGroups(everything, "substrate", "vllm")},
+		{"a vllm Markdown file stays in its own group", []string{"engines/vllm/docs/feature-matrix.md"},
+			groupsOf("claudemd vllm structure")},
+		{"an sglang Markdown file stays in its own group", []string{"engines/sglang/AGENTS.md"},
+			groupsOf("claudemd sglang structure")},
+		{"the upgrade report runs the job that tests it", []string{"engines/upgrade/upgrade_report.py"},
+			groupsOf("vllm structure")},
+		{"the upgrade report's test runs the job that runs it", []string{"engines/upgrade/test_upgrade_report.py"},
+			groupsOf("vllm structure")},
 		{"an engine no class names fans out", []string{"engines/foo/x.go"}, everything},
 		{"a file at engines/ itself fans out", []string{"engines/README.md"}, everything},
 		{"a composite action (CI plumbing: no oracles or substrate)", []string{".github/actions/go-toolchain/action.yml"}, withoutGroups(everything, "vllm", "sglang", "substrate")},
@@ -178,8 +195,9 @@ func TestCIChangesAllAndEmpty(t *testing.T) {
 	if got := changesFor(t, nil, ""); !sameSet(got, everything) {
 		t.Errorf("an empty change list turned on %v, want everything", got)
 	}
-	// --none turns every group off (a draft defers its heavy jobs); it reads no stdin, so the
-	// empty-list fail-closed rule does not apply to it.
+	// --none turns every group off (a draft defers its heavy jobs; a queue or push run whose tree
+	// a passed run already tested runs nothing again); it reads no stdin, so the empty-list
+	// fail-closed rule does not apply to it.
 	if got := changesFor(t, []string{"--none"}); len(got) != 0 {
 		t.Errorf("--none turned on %v, want nothing", got)
 	}
@@ -388,8 +406,13 @@ func TestCIChangesGroupsMatchTheWorkflow(t *testing.T) {
 	}
 	// The job's other outputs are where the heavy jobs run (its runners step), not groups.
 	runnerOutputs := []string{"runner-large", "runner-oracle", "runner-small", "large-workers"}
+	// `draft` is computed by the groups step too, but it is the PR's live draft state (read with
+	// gh api and consumed as needs.changes.outputs.draft, #3005), not a ci-changes.sh group.
+	nonGroupStepOutputs := []string{"draft"}
 	for o, v := range outputs {
 		switch {
+		case contains(nonGroupStepOutputs, o):
+			// a groups-step output that is deliberately not a ci-changes.sh group
 		case strings.Contains(v, "steps.groups.outputs."):
 			if !contains(ciGroups, o) {
 				t.Errorf("the changes job exports %s, which ci-changes.sh does not print", o)

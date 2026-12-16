@@ -536,6 +536,14 @@ func KVOffloadBlockFromDeployment(o *deployment.Offload) (*KVOffloadBlock, error
 		return nil, fmt.Errorf("offload.connector_options: %w", err)
 	}
 	if c != nil {
+		if c.OffloadPromptOnly != nil {
+			if o.Connector == SimpleConnector {
+				return nil, fmt.Errorf("offload.connector_options.offload_prompt_only is an OffloadingConnector " +
+					"option: the SimpleCPUOffloadConnector offloads prompt and generated blocks alike, so drop it")
+			}
+			// The OffloadingConnector's own option (vllm/v1/kv_offload/base.py:880-882@3b3ffc97).
+			block.OffloadPromptOnly = c.OffloadPromptOnly
+		}
 		if c.BlocksPerChunk != 0 {
 			if o.Connector == SimpleConnector {
 				return nil, fmt.Errorf("offload.connector_options.blocks_per_chunk is an OffloadingConnector option: " +
@@ -550,7 +558,7 @@ func KVOffloadBlockFromDeployment(o *deployment.Offload) (*KVOffloadBlock, error
 			return nil, fmt.Errorf("offload.connector_options (%s) is not simulated: remove the unsupported options",
 				strings.Join(names, ", "))
 		}
-		if len(c.SecondaryTiers) == 0 && block.BlocksPerChunk == nil {
+		if len(c.SecondaryTiers) == 0 && block.BlocksPerChunk == nil && block.OffloadPromptOnly == nil {
 			return nil, fmt.Errorf("offload.connector_options (an empty block) is not simulated: omit the block")
 		}
 	}

@@ -43,7 +43,7 @@ var flagHomes = map[string]flagHome{
 	// Process controls and the documents' names.
 	"output": {"", "", flagStays}, "format": {"", "", flagStays}, "view": {"", "", flagStays},
 	"log": {"", "", flagStays}, "saturation-report": {"", "", flagStays}, "trace-output": {"", "", flagStays},
-	"corpus-cache": {"", "", flagStays}, "from-result": {"", "", flagStays},
+	"corpus-cache": {"", "", flagStays}, "from-result": {"", "", flagStays}, "check": {"", "", flagStays},
 	"scenario": {"", "", flagStays}, "scenarios": {"", "", flagStays}, "frame": {"", "", flagStays},
 
 	// The frame document (design 8.6).

@@ -12,7 +12,8 @@ import (
 )
 
 // Each test declares its own seam, so no registration outlives the test that made it: a seam
-// is a value, and the package keeps no registry of its own.
+// is a value, and the package keeps no registry of its own beyond the list of declared seams
+// (Declare), which these tests do not use.
 
 // stub is a test plugin. It counts its calls in its own state, so two instances that shared
 // state would see each other's counts.

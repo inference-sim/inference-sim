@@ -1,0 +1,9 @@
+name: llama-4-maverick-17b-128e-instruct
+source:
+  provider: huggingface
+  repo: meta-llama/Llama-4-Maverick-17B-128E-Instruct
+  revision: 73d14711bcc77c16df3470856949c3764056b617
+  retrieved: 2026-12-15
+licence:
+  id: LicenseRef-llama4
+  evidence: https://huggingface.co/api/models/meta-llama/Llama-4-Maverick-17B-128E-Instruct/revision/73d14711bcc77c16df3470856949c3764056b617

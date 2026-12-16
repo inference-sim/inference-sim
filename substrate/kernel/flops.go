@@ -59,6 +59,9 @@ func (k *Kernel) StepFLOPs(b kernel.Batch) float64 {
 			}
 			for _, r := range b.Reqs {
 				pairs := queryKeyPairs(r.Computed, r.Scheduled, a.Window)
+				if a.Chunk > 0 && r.Scheduled > 0 {
+					pairs = chunkedPairs(r.Computed, r.Scheduled, a.Chunk)
+				}
 				if multiHead && r.Scheduled > b.DecodeThreshold {
 					prefillPairs += pairs
 					cached += float64(r.Computed)

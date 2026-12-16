@@ -37,7 +37,6 @@ func TestPluginRefusal(t *testing.T) {
 		want    []string
 	}{
 		{"replay", true, []string{"blis replay", `seam "control_loops"`, `plugin "base"`, "control_loops.plugins[0] (line 6)", "replay parity (INV-13)", "remove control_loops.plugins"}},
-		{"estimate", true, []string{"blis estimate", "replay parity (INV-13)"}},
 		{"run", false, []string{"blis run does not host plugins", `seam "control_loops"`, `plugin "base"`, "remove control_loops.plugins"}},
 	} {
 		why := pluginRefusal(c.command, c.replay, l)
@@ -266,14 +265,5 @@ func TestFromResult_ReproducesABundleBesideAnEmptyPluginsList(t *testing.T) {
 	got.RerunOf = nil
 	if a, b := withoutRuntime(t, string(mustMarshal(t, orig))), withoutRuntime(t, string(mustMarshal(t, got))); a != b {
 		t.Errorf("the reproduction differs from the original:\n%s", firstDiff(a, b))
-	}
-}
-
-// blis estimate takes the run's start-up and refuses a deployment that names a plugin too.
-func TestEstimateRefusesAPluginNoSeamHosts(t *testing.T) {
-	dir, name := withPlugins(t)
-	_, stderr, err := runKernelCLI(t, "estimate", "--scenarios", dir, "--scenario", name, "--num-requests", "5", "--rate", "5")
-	if err == nil || !saysAll(stderr, "blis estimate does not host plugins of seam", "control_loops", "hpa") {
-		t.Errorf("want a refusal naming the seam and the plugin, got %v\n%s", err, lastLines(stderr, 3))
 	}
 }

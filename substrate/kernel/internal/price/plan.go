@@ -234,6 +234,9 @@ type PlannedLayer struct {
 	AttnQHeads, AttnKVHeads, AttnHeadDim int
 	AttnKind                             model.AttentionKind
 	AttnWindow                           int
+	// AttnChunk is the span of chunked local attention (the graph's attention_chunk), zero
+	// for an unchunked layer. It bounds the read and the prefill work, never the cache.
+	AttnChunk int
 
 	// AttnIndexTopK and AttnCompressRatio bound a sparse-MLA layer's KV read.
 	//
@@ -421,6 +424,8 @@ type PlannedAttention struct {
 	QHeads, KVHeads, HeadDim int
 	Kind                     model.AttentionKind
 	Window                   int
+	// Chunk is the span of chunked local attention, zero where the read is not chunked.
+	Chunk int
 	// CompressRatio is how many tokens share one cached state, zero or one where every
 	// token has its own. A pooled indexer caches one state per index_kpool tokens, so
 	// its scan covers the span's STATES rather than its tokens. Orthogonal to Window:
@@ -1008,7 +1013,7 @@ func planNodes(section string, nodes []model.Node, em Emitter, o PlanOptions,
 			}
 			pl.Attentions = append(pl.Attentions, PlannedAttention{
 				QHeads: n.NumQHeads, KVHeads: n.NumKVHeads, HeadDim: n.HeadDim,
-				Kind: n.AttentionKind, Window: n.Window, Role: n.Role, HoldsKV: n.ReadsEngineKV(),
+				Kind: n.AttentionKind, Window: n.Window, Chunk: n.AttentionChunk, Role: n.Role, HoldsKV: n.ReadsEngineKV(),
 				CompressRatio: n.CompressRatio, Replicated: layout == plan.TPReplicated,
 				Caches: caches,
 			})
@@ -1018,7 +1023,7 @@ func planNodes(section string, nodes []model.Node, em Emitter, o PlanOptions,
 			if pl.AttnQHeads == 0 && n.ReadsEngineKV() {
 				pl.AttnQHeads, pl.AttnKVHeads, pl.AttnHeadDim =
 					n.NumQHeads, n.NumKVHeads, n.HeadDim
-				pl.AttnKind, pl.AttnWindow = n.AttentionKind, n.Window
+				pl.AttnKind, pl.AttnWindow, pl.AttnChunk = n.AttentionKind, n.Window, n.AttentionChunk
 				pl.AttnIndexTopK, pl.AttnCompressRatio = n.IndexTopK, n.CompressRatio
 				pl.AttnKVLoRARank = n.KVLoRARank
 				pl.AttnPrefillQKDim, pl.AttnPrefillVDim = n.PrefillQKHeadDim, n.PrefillVHeadDim

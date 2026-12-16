@@ -1,10 +1,13 @@
 package cmd
 
 import (
+	"bytes"
 	"fmt"
 	"os"
+	"os/exec"
 	"regexp"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/inference-sim/inference-sim/sim/cluster"
@@ -74,13 +77,67 @@ func init() {
 
 var idleWakesLine = regexp.MustCompile(`idle plugin stub wakes=(\d+)`)
 
+// smallDenseScenario is a small dense vLLM scenario the run legs here drive.
+const smallDenseScenario = "gpt-oss-120b-h100-fp4-vllm-tp2.yaml"
+
+// eventLoopStubEnv, set in a leg's environment, replaces run's event loop with a stub that panics,
+// so a test can prove whether a command reached the loop.
+const eventLoopStubEnv = "BLIS_EVENT_LOOP_STUB"
+
+// eventLoopStubPanic is the stub's panic text.
+const eventLoopStubPanic = "event loop reached"
+
+func init() {
+	if os.Getenv(eventLoopStubEnv) != "" {
+		clusterEventLoop = func(*cluster.ClusterSimulator) error { panic(eventLoopStubPanic) }
+	}
+}
+
+// blisLegEnvVar carries the command line of a re-exec leg.
+const blisLegEnvVar = "BLIS_CMD_LEG"
+
+// TestBlisLeg is the re-exec target: it runs the command line the parent put in the environment
+// and exits with the command's status. Each leg re-execs this test binary as a `blis` invocation,
+// as kernel_backend_cli_test.go does, so a logrus.Fatalf is a non-zero exit with its cause on stderr.
+func TestBlisLeg(t *testing.T) {
+	line := os.Getenv(blisLegEnvVar)
+	if line == "" {
+		t.Skip("a re-exec leg")
+	}
+	rootCmd.SetArgs(strings.Split(line, "\x1f"))
+	if err := rootCmd.Execute(); err != nil {
+		os.Exit(1)
+	}
+	os.Exit(0)
+}
+
+// blisLeg runs `blis <command> <args...>` and returns its stdout, stderr and exit error.
+func blisLeg(t *testing.T, command string, args ...string) (string, string, error) {
+	t.Helper()
+	return blisLegEnv(t, nil, command, args...)
+}
+
+// blisLegEnv is blisLeg with env added to the leg's environment.
+func blisLegEnv(t *testing.T, env []string, command string, args ...string) (string, string, error) {
+	t.Helper()
+	scenarios, catalog, registry := kernelRepos(t)
+	all := append([]string{command, "--scenarios", scenarios, "--catalog", catalog, "--registry", registry,
+		"--defaults-filepath", "../defaults.yaml"}, args...)
+	c := exec.Command(os.Args[0], "-test.run=^TestBlisLeg$")
+	c.Env = append(append(os.Environ(), env...), blisLegEnvVar+"="+strings.Join(all, "\x1f"))
+	var out, errb bytes.Buffer
+	c.Stdout, c.Stderr = &out, &errb
+	err := c.Run()
+	return out.String(), errb.String(), err
+}
+
 // BC-2 through blis run: idle stub plugins in two seams, waking every 700 µs and 1000 µs with no
 // held work, leave the Result of a stock run byte-identical outside runtime, with an unbounded
 // and with an explicit horizon.
 func TestPluginHost_IdleStubLeavesTheResultOfARealRunUnchanged(t *testing.T) {
 	cases := map[string][]string{
-		"unbounded": {"--scenario", estDenseScenario, "--rate", "20", "--num-requests", "24", "--seed", "7"},
-		"horizon":   {"--scenario", estDenseScenario, "--rate", "20", "--num-requests", "40", "--seed", "7", "--horizon", "1500000"},
+		"unbounded": {"--scenario", smallDenseScenario, "--rate", "20", "--num-requests", "24", "--seed", "7"},
+		"horizon":   {"--scenario", smallDenseScenario, "--rate", "20", "--num-requests", "40", "--seed", "7", "--horizon", "1500000"},
 	}
 	for name, args := range cases {
 		t.Run(name, func(t *testing.T) {

@@ -4,12 +4,14 @@
 # Usage: ci-changes.sh [--all|--none] < changed-paths   (one repository-relative path per line)
 #
 # Prints one `name=true|false` line per job group, in a fixed order, ready for $GITHUB_OUTPUT.
-# --all (a push to main, a workflow_dispatch, a tag) turns every group on: the delivery loop
-# dispatches ci.yml and reads a green run as "the full suite passed" (.github/agent-prompts/
-# automated-delivery.md), so a dispatch never filters.
-# --none turns every group OFF: a draft pull request defers the heavy jobs (ci.yml marks the
-# required check red until the PR is made ready), so no group's steps run. It reads no stdin, and
-# the empty-list fail-closed rule below does not apply to it (that rule is for "nothing to diff").
+# --all (a push to main the merge queue did not test, a workflow_dispatch, the nightly run) turns
+# every group on: the delivery loop dispatches ci.yml and reads a green run as "the full suite
+# passed" (.github/agent-prompts/automated-delivery.md), so a dispatch never filters.
+# --none turns every group OFF, so no group's steps run: a draft pull request defers the heavy
+# jobs (ci.yml marks the required check red until the PR is made ready), and a merge-queue run or
+# a push to main whose tree a passed run already tested runs nothing again (#3030). It reads no
+# stdin, and the empty-list fail-closed rule below does not apply to it (that rule is for
+# "nothing to diff").
 #
 # The rules are fail-closed. A path is matched against the classes below; a path that no class
 # names turns EVERYTHING on, so a new directory costs a full run until someone classifies it. A
@@ -34,11 +36,13 @@
 # files run base+structure+substrate (tiered: nightly covers oracles), substrate/prereg, ledger
 # and tools mark only substrate, substrate/decision (sim/cmd only, not the engines) runs the base
 # groups and substrate without the oracles; engines/vllm runs vllm plus base groups, engines/sglang runs
-# sglang plus base groups. A test file or a testdata/ file there turns on only its own group
-# (plus lint and cmd for a Go file, which scan every Go source). Any other path under engines/,
-# even a .go file, is unclassified and runs everything. `structure` is the cross-directory
-# checks (import graph, path references, module size): every change runs it, because it reads
-# the whole tree.
+# sglang plus base groups. A test file, a testdata/ file or a Markdown file under an engine turns
+# on only its own group (plus lint and cmd for a Go file, which scan every Go source, and
+# claudemd for a Markdown file, as #2818 asks): no Markdown there is embedded, and only the
+# engine's own tests open one. engines/upgrade (the upgrade report, Python only) turns on
+# `vllm`, whose vllm-checks job runs its test. Any other path under engines/, even a .go file, is
+# unclassified and runs everything. `structure` is the cross-directory checks (import graph,
+# path references, module size): every change runs it, because it reads the whole tree.
 #
 # Groups: build lint core cluster kernel workload cmd root scripts llmd bytegate other stack
 #         selected actionlint claudemd structure substrate vllm sglang
@@ -97,7 +101,7 @@ classify() {
   any_of own internal/bytegate              && mark bytegate
   any_of own internal/invariantscan internal/kernelfixtures internal/stack internal/stack/cmd/stackgen \
          internal/stack/cmd/versions-doc internal/substratedata internal/val8 internal/protocol internal/ratchetcheck internal/ratchetcheck/cmd/ratchetcheck sim/check sim/saturation \
-         sim/estimate sim/fpmath            && mark other
+         sim/fpmath                         && mark other
 
   # The stack job runs internal/stack's tests and its two generators.
   case "$p" in internal/stack/*) mark stack ;; esac
@@ -110,7 +114,6 @@ classify() {
   any_of dep sim/cluster                    && mark cmd root llmd other bytegate
   any_of dep sim/llmd                       && mark cmd root other bytegate
   any_of dep sim/saturation                 && mark cmd root other bytegate
-  any_of dep sim/estimate                   && mark cmd root other bytegate
   any_of dep sim/fpmath                     && mark cluster kernel workload cmd root llmd other bytegate
   any_of dep sim/internal/testutil          && mark core cluster llmd
   any_of dep internal/kernelfixtures        && mark cluster kernel
@@ -121,7 +124,7 @@ classify() {
   any_of dep . cmd/blismain                 && mark root bytegate cmd
   # The blis binary: the byte gate builds it, and selected-deps lists the engine and router
   # packages it links (an added import changes the list). tools/ and scripts/ are not linked.
-  any_of dep . cmd cmd/blismain internal/stack sim sim/check sim/cluster sim/estimate sim/fpmath sim/llmd sim/saturation sim/trace \
+  any_of dep . cmd cmd/blismain internal/stack sim sim/check sim/cluster sim/fpmath sim/llmd sim/saturation sim/trace \
          sim/workload                       && mark bytegate selected
   # main.go, defaults.yaml, and cmd/blismain/blismain.go with the copy of defaults.yaml it embeds
   # and installs, are the binary every blis-run job builds.
@@ -162,14 +165,18 @@ classify() {
       mark vllm
       case "$p" in
         *_test.go|*/testdata/*) ;;
+        *.md) mark claudemd ;;
         *) for g in $base_groups structure; do mark "$g"; done ;;
       esac ;;
     engines/sglang/*)
       mark sglang
       case "$p" in
         *_test.go|*/testdata/*) ;;
+        *.md) mark claudemd ;;
         *) for g in $base_groups structure; do mark "$g"; done ;;
       esac ;;
+    # The upgrade report is Python only; vllm-checks runs its test.
+    engines/upgrade/*) mark vllm ;;
     engines/*) return 1 ;;
   esac
 
@@ -190,14 +197,34 @@ classify() {
     testdata/recurrent/*)                 mark cmd ;;
     testdata/goldendataset.json)          mark cluster llmd root ;;
     testdata/README.md)                   mark other ;;
+    # The recorded sharding layouts: the engines' lowering tests (engines/vllm/core/lowering,
+    # engines/sglang/lower) and the cost model's tests (substrate/kernel/...) open them.
+    testdata/graph-sharding/*)            mark vllm sglang substrate ;;
+    # cmd/result_fieldmap_test.go reads the field-map table.
+    testdata/result-field-map.md)         mark cmd ;;
     # cmd/cluster_matrix_test.go reads (and with -update-matrix writes) the support matrix; no
     # test opens another file under docs/, and `structure` (every change) checks their links.
     docs/support-matrix.tsv|docs/support-matrix.md) mark cmd ;;
     docs/*)                               hit=1 ;;
-    README.md|CONTRIBUTING.md)
-                                          mark core cluster cmd scripts stack ;;
-    AGENTS.md)                            mark core cluster cmd scripts stack workload other ;;
-    CLAUDE.md)                            mark core cluster cmd scripts stack workload other claudemd ;;
+    # README.md has three readers (deletion-run #3072): cmd/example_scenarios_test.go runs every
+    # `blis` command the README documents, cmd/result_memory_test.go checks its memory paragraph's
+    # field names, and it carries a stack.json generated block the stack
+    # job's `versions-doc -check` validates (internal/stack RenderedDocs). No core/cluster/scripts
+    # test reads it.
+    README.md)                            mark cmd stack ;;
+    # CONTRIBUTING.md has no reader: its walkthrough test (cmd TestResult_RowSLOClassIsItsClients-
+    # Class) hardcodes the values it cites rather than opening the file, it carries no generated
+    # block, and no `-check` names it. `structure` (every change) checks its links (#3072).
+    CONTRIBUTING.md)                      hit=1 ;;
+    # AGENTS.md: the root copy has no reader among ci.yml's jobs (deletion-run + CI-step audit,
+    # #3072). versions-doc renders only CLAUDE.md and README.md, and the substrate job's
+    # `invariants render -check` runs with working-directory: substrate, so it validates
+    # substrate/AGENTS.md (the substrate/* rule), not this one. `structure` checks its links.
+    AGENTS.md)                            hit=1 ;;
+    # CLAUDE.md carries a stack.json generated block (stack job's `versions-doc -check`) and is
+    # size-guarded by the claude-md-size job (scripts/claude-md-size.sh). No core/cluster/cmd/
+    # scripts/workload/other test reads it (deletion-run #3072).
+    CLAUDE.md)                            mark stack claudemd ;;
     examples/*|examplescenarios/*)        mark workload cmd ;;
     # The filter and the shard tools are bash with their own unit tests in the scripts package
     # (ci_changes/ci_shard/ci_parallel/ci_runners/ci_edit), so a change there runs `scripts` (those
@@ -242,7 +269,13 @@ classify() {
     # Read by the scripts package's tests (dockerfile_go_version, pr_review).
     Dockerfile|k8s/*)
                                           mark scripts ;;
-    .claude/*)                            mark scripts cmd ;;
+    # Only scripts/auto_review_test.go reads committed .claude/ files, and only under
+    # skills/auto-review/. Other .claude/ files have no reader: the claude_md_guards/claude_workflow
+    # tests match the strings "claude_md_edit"/"needs.claude" in workflow YAML, not .claude/ files,
+    # and cmd/tracked_files_test.go only writes a fake .claude/worktrees/ into a temp dir. (Split
+    # from jgchn's #3076, folded into this PR; #3072.)
+    .claude/skills/auto-review/*)         mark scripts ;;
+    .claude/*)                            hit=1 ;;
     # The invariant registry is read by the core and cluster tests, not only by the scripts
     # package: sim/inv_registry_complete_test.go resolves every cited INV ID against it, and
     # sim/inv1_conservation_test.go and sim/cluster/inv1_conservation_test.go compare INV-1's

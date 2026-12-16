@@ -72,7 +72,9 @@ type TierStorage = func(rootDir string) TierFiles
 
 // tierSet is an offload's secondary tiers as the engine runs them.
 type tierSet struct {
-	mgr   *kvtier.Manager
+	mgr *kvtier.Manager
+	// cpu is the CPU primary tier the manager runs over, which states its config_info series.
+	cpu   *offloading.CPUPrimary
 	tiers []*builtTier
 	// chunkBytes is the CPU tier's bytes a chunk over every worker's copy; blocksPerChunk and
 	// blockSize size a job in GPU blocks and tokens.
@@ -325,6 +327,7 @@ func (ts *tierSet) manager() func(cpu *offloading.CPUPrimary) (offloading.Manage
 		for i, b := range ts.tiers {
 			tiers[i] = b.tier
 		}
+		ts.cpu = cpu
 		ts.mgr = kvtier.New(kvtier.CPU(cpu), tiers, ts.clock)
 		return kvtier.Connector{M: ts.mgr}, nil
 	}

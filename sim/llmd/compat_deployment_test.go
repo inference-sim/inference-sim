@@ -105,7 +105,10 @@ func compatEngineFactoryWith(pd bool, ticks func(tokens int64) int64) func(int, 
 // the engines without it passes none.
 func compatEngineFactoryStating(pd bool, ticks func(tokens int64) int64, extra string) func(int, sim.InstanceConfig) (*sim.EngineDriver, error) {
 	driver := func(eng engine.Engine, cfg cengine.SimConfig) (*sim.EngineDriver, error) {
-		var pull env.Environment = testutil.FixedPull(cfg.BlockSizeTokens, func(tokens int64, _, _ plan.Endpoint) int64 { return ticks(tokens) })
+		fixed := testutil.FixedPull(cfg.BlockSizeTokens, func(tokens int64, _, _ plan.Endpoint) int64 { return ticks(tokens) })
+		// A KV offload tier's copy (an engine block with kv_offload) takes 100 us.
+		fixed.Tier = func(plan.Transfer) kernel.TransferDemand { return kernel.TransferDemand{Floor: 100 * time.Microsecond} }
+		var pull env.Environment = fixed
 		dcfg := sim.EngineDriverConfig{Horizon: cfg.Horizon,
 			Environment: pull}
 		if m := cfg.LatencyModel; m != nil {

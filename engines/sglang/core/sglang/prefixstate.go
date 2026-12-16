@@ -3,7 +3,7 @@
 package sglang
 
 // PrefixStateGrid states how the engine's prefix cache holds a hybrid model's recurrent state, for a
-// caller that prices prefix-cache hits without running the cache (blis estimate): 0 when every
+// caller that prices prefix-cache hits without running the cache: 0 when every
 // cached prefix is reusable (no recurrent layers, or the radix cache disabled); else the grid a
 // published state's depth lands on (mamba_checkpoint_grid, runtime_context.py:1998@c4af57ff, the lcm of
 // mamba_cache_chunk_size and the page). A hit then ends at the deepest state on the matched path

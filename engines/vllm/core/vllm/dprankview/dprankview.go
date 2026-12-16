@@ -91,11 +91,16 @@ func (v *view) InFlightLimit() int                           { return v.g.InFlig
 func (v *view) Fields() fields.FieldList                     { return v.g.Fields() }
 func (v *view) Plan() plan.PoolPlan                          { return v.g.Plan() }
 
-// Metrics, Snapshot and KVCacheCapacity are this view's rank alone — what the router scrapes per
+// Metrics, Snapshot, KVCacheCapacity and OffloadMetrics are this view's rank alone — what the router scrapes per
 // endpoint.
 func (v *view) Metrics(now engine.Time) engine.Metrics { return v.g.RankMetrics(v.rank, now) }
 func (v *view) Snapshot() engine.State                 { return v.g.RankSnapshot(v.rank) }
 func (v *view) KVCacheCapacity() kv.Capacity           { return v.g.RankKVCacheCapacity(v.rank) }
+
+// OffloadMetrics is this view's rank's KV offload series, which its endpoint serves.
+func (v *view) OffloadMetrics() ([]string, []map[string]string, int64, int64) {
+	return v.g.RankOffloadMetrics(v.rank)
+}
 
 // Assumptions, EnableKVEvents, KVEventsRefusal and OffloadCachedTokens forward to the group. Each
 // view enabling events enables every rank's (idempotent); the leader then routes each rank's events

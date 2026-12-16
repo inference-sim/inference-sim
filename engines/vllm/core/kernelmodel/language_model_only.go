@@ -48,6 +48,7 @@ var pricedTowerConfigs = map[string]string{
 	"c8e3817171b33091d9e557bf1989f3ebf90953204b11e5ae4d0ad4581be568d6": "mistral-large-3-675b-instruct-2512-nvfp4",
 	"9710e121a58d03ac92c8d6da287a19541994319afbbe6d6202af001ffd379213": "kimi-k3",
 	"d95037631e3f23bf527a9f476f25209b231b46853a84877b9c56d5672b8d1202": "kimi-k3.1",
+	"793d9ac715167b775b1426244d8b02e59872dbf8b46ef70bab5cdad0311065c8": "llama-4-maverick-17b-128e-instruct",
 	"d4fbcc4bcefaf437121d74d355fe9bbe1d7bfd4262b15e1ed9ca75febafdd989": "llama-4-scout-17b-16e-instruct-fp8-dynamic",
 	"c9c97ce1e4eece60012d5a10ea87717458bfb1f19c2c7a615a3dbff83d090c6b": "minimax-m3",
 	"a3698fff231a6cd92f632dcbe50f0b1dbda716994f29ccde9f0fa9d2a87698bf": "minimax-m3-mxfp8",
@@ -68,6 +69,7 @@ var pricedTowerConfigs = map[string]string{
 	"dc6617d800bacc9d3caa41570f885467f733a7cee25f8eef3a60e01c1ff98343": "mistral-large-4-1t-a52b",
 	"c09dc9ea714c8de78f42f8a86dc6c1ecec039f8a8c465eb39cc33994f2f89cfd": "mistral-large-4-1t-a52b-nvfp4",
 	"61bea4a0f7a0dd8969f8cae528761e26b697dd12ff63e98804c3f0945492e621": "mimo-v2-flash",
+	"292a60e74ae9a6d53422b31b21468ce2111c0ab3f7f7a4f4e9c7cd5133b96587": "mimo-v2.5",
 }
 
 // languageModelOnlyAssumptions is the rule for engine.language_model_only, which depends on the model.

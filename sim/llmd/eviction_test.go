@@ -54,6 +54,7 @@ var pdPreciseEvictionConfig = strings.Replace(pdEvictionConfig, `- type: approx-
       blockSizeTokens: 16
     kvEventsConfig:
       zmqEndpoint: tcp://0.0.0.0:5557
+      allowUntrustedPublishers: true
 - type: prefix-cache-scorer
   parameters:
     prefixMatchInfoProducerName: precise-prefix-cache-producer

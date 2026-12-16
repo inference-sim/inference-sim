@@ -70,13 +70,22 @@ type EngineMetrics struct {
 	// waiting request (vllm:lora_requests_info), sorted.
 	RunningAdapters []string
 	WaitingAdapters []string
+	// OffloadInfoKeys are the vllm:kv_offload_config_info label names the engine's KV offload spec
+	// declares, nil without KV offload; OffloadInfo are its series (nil before the engine's first
+	// step). OffloadLoadBytes and OffloadStoreBytes are vllm:kv_offload_total_bytes's CPU_to_GPU and
+	// GPU_to_CPU values, the bytes the completed offload transfers moved.
+	OffloadInfoKeys                     []string
+	OffloadInfo                         []map[string]string
+	OffloadLoadBytes, OffloadStoreBytes int64
 }
 
 // sameState reports whether o carries the same published values as m, whatever their Seq.
 func (m EngineMetrics) sameState(o EngineMetrics) bool {
 	return m.PublishedAt == o.PublishedAt && m.Waiting == o.Waiting && m.Running == o.Running &&
 		m.KVUsage == o.KVUsage && m.Preemptions == o.Preemptions &&
-		slices.Equal(m.RunningAdapters, o.RunningAdapters) && slices.Equal(m.WaitingAdapters, o.WaitingAdapters)
+		slices.Equal(m.RunningAdapters, o.RunningAdapters) && slices.Equal(m.WaitingAdapters, o.WaitingAdapters) &&
+		slices.Equal(m.OffloadInfoKeys, o.OffloadInfoKeys) && len(m.OffloadInfo) == len(o.OffloadInfo) &&
+		m.OffloadLoadBytes == o.OffloadLoadBytes && m.OffloadStoreBytes == o.OffloadStoreBytes
 }
 
 // KVEvent is a change to the set of block hashes an engine's prefix cache can serve, as vLLM

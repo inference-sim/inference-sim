@@ -195,7 +195,7 @@ Could you return on any 4xx?
 
 1. For a PR reviewed in parts, the part and what is left (see "Large pull requests"). `post.py` opens the review with a **Result** line written from the findings; don't write a verdict of your own.
 2. **Claims checked**: anchored to what the PR *claims*, not to what you happened to read. Each line quotes or names a claim from the PR body, the closed issue, a commit message or a comment, and ends in a verdict with a pointer:
-   - "no figure moves": `cmd/estimate_contract_test.go:309` walks 1…128 clients; the bounds list is empty.
+   - "a check runs no simulated step": `cmd/check_test.go:360` re-execs with the event loop stubbed and asserts it is never reached; confirmed.
    - "only paths that exist are named": docrefs reproduced over the head; clean.
    - "CI is green": 28 checks were still queued on `ef28b665`; not confirmed (see **Not checked**).
 

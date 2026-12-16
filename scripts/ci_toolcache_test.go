@@ -11,8 +11,8 @@ import (
 // The golang image the toolchain init containers copy Go from: the values files pin it by digest
 // alone, so the version it holds is stated here (test files are outside X23's scope).
 const (
-	toolCacheGoVersion = "1.27.2"
-	toolCacheGoDigest  = "sha256:5cf287a799e6b94384bad13d16b14904c531f51ba65792237e122ce42b392f61"
+	toolCacheGoVersion = "1.27.4"
+	toolCacheGoDigest  = "sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5"
 )
 
 // A scale set that seeds the tool cache with Go seeds the toolchain substrate/contracts/toolchain
