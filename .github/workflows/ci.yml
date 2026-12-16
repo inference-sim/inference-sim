@@ -1195,12 +1195,6 @@ jobs:
           go run ./tools/prcheck vocab > "$RUNNER_TEMP/vocab.json"
           python3 -I tools/pyrules/pyrules.py "$RUNNER_TEMP/vocab.json"
 
-      # The AGENTS.md block, the pull-request template and the rendered index match the invariant
-      # registry (design section 13.1).
-      - name: Invariant copies match the registry
-        working-directory: substrate
-        run: go run ./tools/invariants render -check
-
       # The substrate/contracts packages change only compatibly since the last release tag (SUB-1,
       # design 12.8). apidiff runs through go run at the version prcheck pins (apidiffRef in
       # substrate/tools/prcheck/apidiff.go); it is a step here and not a dependency. A

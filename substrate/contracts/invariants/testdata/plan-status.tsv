@@ -1,5 +1,5 @@
 # The release plan's §3.2 status table: identifier, status, In CI by.
-# Written by go run ./tools/invariants snapshot from the published plan; do not edit.
+# Copied from the published plan; do not edit.
 X1	partial	M3
 X2	new	M4
 X3	partial	M4

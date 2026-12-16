@@ -88,10 +88,10 @@ type Invariant struct {
 	Scope     []string `yaml:"scope"`
 	Checks    []Check  `yaml:"checks"`
 	Review    []Review `yaml:"review"`
-	// Guidance is the part of the rule an agent follows on every change it writes or reviews
-	// (design §4.2), in the design's words, or "" when the rule has none. The generator renders
-	// it into the AGENTS.md of every repository the invariant's checks or practices concern.
-	Guidance string `yaml:"guidance,omitempty"`
+	// Guidance is true when the rule has a part an agent follows on every change it writes or
+	// reviews and no program decides (design §4.2). The generator lists the rule, linked to its
+	// section, in the AGENTS.md of every repository in its scope.
+	Guidance bool `yaml:"guidance,omitempty"`
 	Status   string `yaml:"status"`
 	Target   Target `yaml:"target"`
 	Note     string `yaml:"note,omitempty"`
@@ -312,9 +312,6 @@ func (inv Invariant) validate() []error {
 	}
 	if strings.TrimSpace(inv.Statement) == "" {
 		bad("statement is empty")
-	}
-	if inv.Guidance != "" && strings.TrimSpace(inv.Guidance) == "" {
-		bad("guidance is blank; leave it out for a rule an agent has no part in")
 	}
 	if len(inv.Checks) == 0 {
 		bad("has no check; a rule with no check is not enforced (design §13.1)")

@@ -2,31 +2,11 @@ package invariants
 
 import (
 	"bufio"
-	"encoding/json"
 	"os"
 	"strings"
 	"testing"
 	"testing/fstest"
 )
-
-// designItem is one entry of testdata/design.json, which go run ./tools/invariants
-// snapshot writes from the published design: every standing invariant, in design order.
-type designItem struct {
-	ID, Title, Statement string
-}
-
-func loadDesign(t *testing.T) []designItem {
-	t.Helper()
-	raw, err := os.ReadFile("testdata/design.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var items []designItem
-	if err := json.Unmarshal(raw, &items); err != nil {
-		t.Fatal(err)
-	}
-	return items
-}
 
 func mustEmbedded(t *testing.T) *Registry {
 	t.Helper()
@@ -35,43 +15,6 @@ func mustEmbedded(t *testing.T) *Registry {
 		t.Fatalf("the committed registry does not load:\n%v", err)
 	}
 	return reg
-}
-
-// Every identifier the design defines appears in the registry exactly once, in the
-// design's order, with the design's statement and title; and the registry holds nothing
-// the design does not define (design §13.1).
-func TestEveryDesignInvariantAppearsExactlyOnce(t *testing.T) {
-	reg := mustEmbedded(t)
-	design := loadDesign(t)
-	if len(design) == 0 {
-		t.Fatal("the design snapshot is empty")
-	}
-	inDesign := map[string]bool{}
-	for i, d := range design {
-		if inDesign[d.ID] {
-			t.Errorf("the design defines %s twice", d.ID)
-		}
-		inDesign[d.ID] = true
-		inv, ok := reg.Get(d.ID)
-		if !ok {
-			t.Errorf("%s is defined in the design but has no registry record", d.ID)
-			continue
-		}
-		if i < len(reg.Invariants) && reg.Invariants[i].ID != d.ID {
-			t.Errorf("record %d is %s; the design's order has %s there", i, reg.Invariants[i].ID, d.ID)
-		}
-		if inv.Statement != d.Statement {
-			t.Errorf("%s: the statement differs from the design's.\nregistry: %s\ndesign:   %s", d.ID, inv.Statement, d.Statement)
-		}
-		if inv.Title != d.Title {
-			t.Errorf("%s: title %q; the design's is %q", d.ID, inv.Title, d.Title)
-		}
-	}
-	for _, inv := range reg.Invariants {
-		if !inDesign[inv.ID] {
-			t.Errorf("%s has a registry record but the design does not define it", inv.ID)
-		}
-	}
 }
 
 // The release plan's §3.2 table is generated from the registry, so their statuses and
@@ -162,9 +105,6 @@ func stackDifferences(t *testing.T) map[string]stackDiff {
 // must pass it, and each known-bad record below must fail it (X18).
 func TestCommittedRegistryIsValid(t *testing.T) {
 	reg := mustEmbedded(t)
-	if n, want := len(reg.Invariants), len(loadDesign(t)); n != want {
-		t.Errorf("the registry holds %d records; the design defines %d", n, want)
-	}
 	reviews := 0
 	for _, inv := range reg.Invariants {
 		reviews += len(inv.Review)

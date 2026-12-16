@@ -1,0 +1,39 @@
+name: design
+
+# The generated block of each AGENTS.md and the pull-request templates match the invariant
+# registry and the design version design.lock names (design §13.2, X31). The design is read
+# from a checkout of blis-design, whose published version folders never change.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+  merge_group:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  generated:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GOTOOLCHAIN: local
+      GOPROXY: "https://proxy.golang.org|direct"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: inference-sim/blis-design
+          path: .blis-design
+          persist-credentials: false
+      - uses: ./.github/actions/go-toolchain
+      - name: Generated design links match the registry and the design
+        run: go run ./substrate/tools/invariants render -check -design .blis-design

@@ -1,37 +1,30 @@
-// Command invariants renders and checks the copies of the invariant registry
-// (contracts/invariants, design §13.1), and answers the questions the shared pull-request
-// workflows ask of it.
+// Command invariants renders the files generated from the invariant registry
+// (contracts/invariants, design §13.1) and the design version design.lock names, and answers
+// the questions the shared pull-request workflows ask of the registry. Run it from the
+// repository root.
 //
-//	go run ./tools/invariants render [-check]
-//	    Writes this repository's generated files from the registry: the generated block
-//	    of AGENTS.md and .github/pull_request_template.md. With -check it
-//	    writes nothing and fails if any file differs from what it would write.
-//	go run ./tools/invariants agents -repo <name>
-//	go run ./tools/invariants template -repo <name>
-//	    Print another repository's AGENTS.md block or pull-request template.
-//	go run ./tools/invariants check-copy -repo <name> -agents <file> -template <file>
-//	    Fail if the given files' generated blocks differ from the registry's rendering.
-//	go run ./tools/invariants cited -body <file>
+//	go run ./substrate/tools/invariants render -design <blis-design checkout> [-check]
+//	    Writes the generated block of each AGENTS.md and the pull-request templates: a link
+//	    to the design version followed and the rules no check decides, each linked to its
+//	    section (design §13.2, X31). With -check it writes nothing and fails if any file
+//	    differs from what it would write.
+//	go run ./substrate/tools/invariants cited -body <file>
 //	    Print the invariant identifiers the pull-request body cites under its Invariants
 //	    heading, and fail if any does not exist (X14).
-//	go run ./tools/invariants questions -repo <name> -changed <file>
+//	go run ./substrate/tools/invariants questions -repo <name> -changed <file>
 //	    Print, as a Markdown checklist, the review questions whose triggers match the
 //	    changed paths listed one per line in <file> (design §13.2).
-//	go run ./tools/invariants snapshot -design <design.html> -plan <plan.html> [-check]
-//	    Write (or, with -check, compare) contracts/invariants/testdata/design.json and
-//	    plan-status.tsv, the snapshots the registry's tests compare it with.
 //
 // Every subcommand exits 0 on success, 1 when a check fails, and 2 on a usage error.
 package main
 
 import (
 	"bufio"
-	"bytes"
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -40,9 +33,6 @@ import (
 
 	"github.com/inference-sim/inference-sim/substrate/contracts/invariants"
 )
-
-// This repository's own name, for the files render writes.
-const self = "blis-substrate"
 
 var errCheck = errors.New("check failed")
 
@@ -60,7 +50,7 @@ func main() {
 
 func run(args []string, stdout, stderr io.Writer) error {
 	if len(args) == 0 {
-		return errors.New("usage: invariants render|agents|template|check-copy|cited|questions|snapshot [flags]")
+		return errors.New("usage: invariants render|cited|questions [flags]")
 	}
 	reg, err := invariants.Embedded()
 	if err != nil {
@@ -71,12 +61,9 @@ func run(args []string, stdout, stderr io.Writer) error {
 	repo := fs.String("repo", "", "repository name")
 	check := fs.Bool("check", false, "compare instead of writing")
 	root := fs.String("root", ".", "repository root")
-	agents := fs.String("agents", "", "AGENTS.md path")
-	template := fs.String("template", "", "pull-request template path")
 	body := fs.String("body", "", "pull-request body file")
 	changed := fs.String("changed", "", "file listing changed paths, one per line")
-	design := fs.String("design", "", "design HTML")
-	plan := fs.String("plan", "", "release plan HTML")
+	designDir := fs.String("design", "", "a checkout of blis-design")
 	if err := fs.Parse(args[1:]); err != nil {
 		return err
 	}
@@ -90,24 +77,14 @@ func run(args []string, stdout, stderr io.Writer) error {
 	}
 	switch args[0] {
 	case "render":
-		return render(reg, *root, *check, stderr)
-	case "agents":
-		if err := needRepo(); err != nil {
+		if *designDir == "" {
+			return errors.New("render needs -design, a checkout of blis-design")
+		}
+		d, err := readDesign(*root, *designDir)
+		if err != nil {
 			return err
 		}
-		_, err := io.WriteString(stdout, renderAgents(reg, *repo))
-		return err
-	case "template":
-		if err := needRepo(); err != nil {
-			return err
-		}
-		_, err := io.WriteString(stdout, renderTemplate(reg, *repo))
-		return err
-	case "check-copy":
-		if err := needRepo(); err != nil {
-			return err
-		}
-		return checkCopy(reg, *repo, *agents, *template, stderr)
+		return render(reg, d, *root, *check, stderr)
 	case "cited":
 		return cited(reg, *body, stdout, stderr)
 	case "questions":
@@ -115,31 +92,80 @@ func run(args []string, stdout, stderr io.Writer) error {
 			return err
 		}
 		return questions(reg, *repo, *changed, stdout)
-	case "snapshot":
-		return snapshot(*root, *design, *plan, *check, stderr)
 	}
 	return fmt.Errorf("unknown subcommand %q", args[0])
 }
 
-// outputs returns every file render writes in this repository, by path.
-func outputs(reg *invariants.Registry, root string) (map[string]string, error) {
-	agentsPath := filepath.Join(root, "AGENTS.md")
-	existing, err := os.ReadFile(agentsPath)
+// outputs returns every file render writes, by path from the repository root: each AGENTS.md
+// and pull-request template under root, each of which must have a generated block. It skips directories whose
+// name starts with a dot, except .github, so a checkout of blis-design inside root is not read.
+func outputs(reg *invariants.Registry, d design, root string) (map[string]string, error) {
+	out := map[string]string{}
+	err := filepath.WalkDir(root, func(p string, e fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if e.IsDir() {
+			if p != root && strings.HasPrefix(e.Name(), ".") && e.Name() != ".github" {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		var renderer func(*invariants.Registry, design, string) (string, error)
+		switch e.Name() {
+		case agentsName:
+			renderer = renderAgents
+		case templateName:
+			renderer = renderTemplate
+		default:
+			return nil
+		}
+		raw, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(root, p)
+		if err != nil {
+			return err
+		}
+		repo, ok := blockRepo(string(raw))
+		if !ok {
+			// Every AGENTS.md and template holds the block (design §13.2), so a deleted block or
+			// a changed marker fails rather than drops out of the check.
+			return fmt.Errorf("%s: no generated block; add the markers %q and %q", rel, beginMarker("<repository>"), endMarker)
+		}
+		if !knownRepo(repo) {
+			return fmt.Errorf("%s: the generated block names %q, not a BLIS repository; the repositories are %s", rel, repo, strings.Join(invariants.Repositories, ", "))
+		}
+		block, err := renderer(reg, d, repo)
+		if err != nil {
+			return fmt.Errorf("%s: %w", rel, err)
+		}
+		if out[filepath.ToSlash(rel)], err = splice(string(raw), block); err != nil {
+			return fmt.Errorf("%s: %w", rel, err)
+		}
+		return nil
+	})
 	if err != nil {
 		return nil, err
 	}
-	agents, err := splice(string(existing), renderAgents(reg, self))
-	if err != nil {
-		return nil, fmt.Errorf("AGENTS.md: %w", err)
+	if len(out) == 0 {
+		return nil, fmt.Errorf("no %s or %s under %s has a generated block", agentsName, templateName, root)
 	}
-	return map[string]string{
-		"AGENTS.md":                        agents,
-		".github/pull_request_template.md": renderTemplate(reg, self),
-	}, nil
+	return out, nil
 }
 
-func render(reg *invariants.Registry, root string, check bool, stderr io.Writer) error {
-	out, err := outputs(reg, root)
+func knownRepo(repo string) bool {
+	for _, r := range invariants.Repositories {
+		if r == repo {
+			return true
+		}
+	}
+	return false
+}
+
+func render(reg *invariants.Registry, d design, root string, check bool, stderr io.Writer) error {
+	out, err := outputs(reg, d, root)
 	if err != nil {
 		return err
 	}
@@ -154,7 +180,7 @@ func render(reg *invariants.Registry, root string, check bool, stderr io.Writer)
 		if check {
 			got, err := os.ReadFile(full)
 			if err != nil || string(got) != out[p] {
-				_, _ = fmt.Fprintf(stderr, "%s does not match the registry; run go run ./tools/invariants render\n", p)
+				_, _ = fmt.Fprintf(stderr, "%s does not match the registry and the design; run go run ./substrate/tools/invariants render -design <blis-design checkout>\n", p)
 				stale = true
 			}
 			continue
@@ -167,33 +193,6 @@ func render(reg *invariants.Registry, root string, check bool, stderr io.Writer)
 		}
 	}
 	if stale {
-		return errCheck
-	}
-	return nil
-}
-
-func checkCopy(reg *invariants.Registry, repo, agentsPath, templatePath string, stderr io.Writer) error {
-	if agentsPath == "" || templatePath == "" {
-		return fmt.Errorf("check-copy needs -agents and -template")
-	}
-	bad := false
-	for _, c := range []struct{ path, want string }{
-		{agentsPath, renderAgents(reg, repo)},
-		{templatePath, renderTemplate(reg, repo)},
-	} {
-		raw, err := os.ReadFile(c.path)
-		if err != nil {
-			_, _ = fmt.Fprintf(stderr, "%s: %v\n", c.path, err)
-			bad = true
-			continue
-		}
-		got, ok := extract(string(raw))
-		if !ok || got != c.want {
-			_, _ = fmt.Fprintf(stderr, "%s: the generated block does not match the registry; regenerate it with go run ./substrate/tools/invariants\n", c.path)
-			bad = true
-		}
-	}
-	if bad {
 		return errCheck
 	}
 	return nil
@@ -300,83 +299,6 @@ func questions(reg *invariants.Registry, repo, changedPath string, stdout io.Wri
 			hit = hit[:3]
 		}
 		_, _ = fmt.Fprintf(stdout, "- [ ] **%s** %s Expertise: %s. (changed: `%s`%s) Answer: \n", q.ID, q.Question, q.Expertise, strings.Join(hit, "`, `"), more)
-	}
-	return nil
-}
-
-// The snapshots of the design and the plan that the registry's tests read.
-const (
-	designSnapshot = "contracts/invariants/testdata/design.json"
-	planSnapshot   = "contracts/invariants/testdata/plan-status.tsv"
-	// g5Snapshot is the reasons of design section 11.4, which contracts/spec/pointrecord's test
-	// holds the record's closed list equal to (COV-5).
-	g5Snapshot = "contracts/spec/pointrecord/testdata/design-g5.json"
-)
-
-func snapshot(root, designPath, planPath string, check bool, stderr io.Writer) error {
-	if designPath == "" || planPath == "" {
-		return fmt.Errorf("snapshot needs -design and -plan")
-	}
-	d, err := os.ReadFile(designPath)
-	if err != nil {
-		return err
-	}
-	p, err := os.ReadFile(planPath)
-	if err != nil {
-		return err
-	}
-	items, err := parseDesign(string(d))
-	if err != nil {
-		return err
-	}
-	rows, err := parsePlan(string(p))
-	if err != nil {
-		return err
-	}
-	var dj bytes.Buffer
-	enc := json.NewEncoder(&dj)
-	enc.SetEscapeHTML(false)
-	enc.SetIndent("", " ")
-	if err := enc.Encode(items); err != nil {
-		return err
-	}
-	g5, err := parseG5Reasons(string(d))
-	if err != nil {
-		return err
-	}
-	var gj bytes.Buffer
-	genc := json.NewEncoder(&gj)
-	genc.SetIndent("", " ")
-	if err := genc.Encode(g5); err != nil {
-		return err
-	}
-	var pt strings.Builder
-	pt.WriteString("# The release plan's §3.2 status table: identifier, status, In CI by.\n")
-	pt.WriteString("# Written by go run ./tools/invariants snapshot from the published plan; do not edit.\n")
-	for _, r := range rows {
-		fmt.Fprintf(&pt, "%s\t%s\t%s\n", r.ID, r.Status, r.By)
-	}
-	out := map[string]string{designSnapshot: dj.String(), planSnapshot: pt.String(), g5Snapshot: gj.String()}
-	stale := false
-	for _, rel := range []string{designSnapshot, planSnapshot, g5Snapshot} {
-		full := filepath.Join(root, rel)
-		if check {
-			got, err := os.ReadFile(full)
-			if err != nil || string(got) != out[rel] {
-				_, _ = fmt.Fprintf(stderr, "%s differs from the design or plan given\n", rel)
-				stale = true
-			}
-			continue
-		}
-		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
-			return err
-		}
-		if err := os.WriteFile(full, []byte(out[rel]), 0o644); err != nil {
-			return err
-		}
-	}
-	if stale {
-		return errCheck
 	}
 	return nil
 }

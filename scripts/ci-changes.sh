@@ -217,9 +217,8 @@ classify() {
     # block, and no `-check` names it. `structure` (every change) checks its links (#3072).
     CONTRIBUTING.md)                      hit=1 ;;
     # AGENTS.md: the root copy has no reader among ci.yml's jobs (deletion-run + CI-step audit,
-    # #3072). versions-doc renders only CLAUDE.md and README.md, and the substrate job's
-    # `invariants render -check` runs with working-directory: substrate, so it validates
-    # substrate/AGENTS.md (the substrate/* rule), not this one. `structure` checks its links.
+    # #3072). versions-doc renders only CLAUDE.md and README.md; its generated block is checked
+    # by design.yml, which runs on every pull request. `structure` checks its links.
     AGENTS.md)                            hit=1 ;;
     # CLAUDE.md carries a stack.json generated block (stack job's `versions-doc -check`) and is
     # size-guarded by the claude-md-size job (scripts/claude-md-size.sh). No core/cluster/cmd/

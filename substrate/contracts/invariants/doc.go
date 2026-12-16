@@ -36,9 +36,9 @@
 //	           applies_when names the repositories and the path globs whose change lists the
 //	           question in a pull request's description, with optional exclude globs; or it is
 //	           {manual: true}, which a reviewer adds by label.
-//	guidance   optional: the part of the rule an agent follows on every change it writes or
-//	           reviews (design §4.2), in the design's words, such as how a commit message
-//	           names agent help. The generator renders it into AGENTS.md. A rule is automated
+//	guidance   optional: true when the rule has a part an agent follows on every change it
+//	           writes or reviews (design §4.2), such as how a commit message names agent help.
+//	           The generator lists the rule, linked to its section, in AGENTS.md. A rule is automated
 //	           when a program decides it, a maintainer practice when a person with write access
 //	           keeps it for a repository as a whole, and agent guidance when it shapes how a
 //	           change is written or judged and a program cannot decide it; one rule can be
@@ -53,7 +53,6 @@
 // Dependency direction holds for all three kinds (design §4.2, X7). An automated check reads
 // only its own repository and the repositories it depends on, never another repository's
 // settings, branches, issues or workflows. A practice is kept in the repository it concerns.
-// Guidance names only what the repository it is rendered into may know.
 //
 // Path globs use forward slashes. A "*" matches any run of characters other than "/", a
 // "**" path segment matches zero or more whole segments, and "?" matches one character

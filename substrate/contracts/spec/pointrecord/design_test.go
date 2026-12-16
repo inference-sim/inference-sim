@@ -14,9 +14,9 @@ import (
 const designRevision = "bc25a5c86584fa73daedacda098fa4b38a98d3c0"
 
 // designG5 is the list of section 11.4, "Reasons a point is not scored (G5)", in the order the
-// section gives it, as testdata/design-g5.json holds it: go run ./tools/invariants snapshot writes
-// that file from the published design, so the list cannot drift from the section by hand.
-// COV-5 makes it closed: any other reason fails CI.
+// section gives it, as testdata/design-g5.json holds it. The file is updated by hand from the
+// section when the design version design.lock names moves. COV-5 makes it closed: any other
+// reason fails CI.
 var designG5 = loadDesignG5()
 
 func loadDesignG5() []G5Code {
