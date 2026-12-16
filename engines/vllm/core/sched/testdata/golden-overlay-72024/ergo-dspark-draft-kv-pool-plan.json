@@ -1,9 +1,9 @@
 {
  "finished": {},
  "kv_pool": {
-  "available_bytes": 100205592576,
+  "available_bytes": 103963688960,
   "kv_cache_layout": "LBNHC",
-  "num_blocks": 191127,
+  "num_blocks": 198295,
   "plan": {
    "groups": [
     {
@@ -43,7 +43,7 @@
     }
    ],
    "max_concurrent_batches": 1,
-   "num_blocks": 88086,
+   "num_blocks": 95254,
    "private_pool_num_blocks": {
     "1": 164865
    },
@@ -53,31 +53,31 @@
      "block_stride": 32768,
      "layers": 16,
      "pool_id": 0,
-     "size": 100205395968
+     "size": 103963492352
     },
     {
      "block_stride": 32768,
      "layers": 16,
      "pool_id": 0,
-     "size": 100205395968
+     "size": 103963492352
     },
     {
      "block_stride": 32768,
      "layers": 16,
      "pool_id": 0,
-     "size": 100205395968
+     "size": 103963492352
     },
     {
      "block_stride": 32768,
      "layers": 16,
      "pool_id": 0,
-     "size": 100205395968
+     "size": 103963492352
     },
     {
      "block_stride": 65536,
      "layers": 5,
      "pool_id": 1,
-     "size": 100205395968
+     "size": 103963492352
     }
    ]
   },
@@ -87,7 +87,7 @@
   }
  },
  "provenance": {
-  "blis_vllm_commit": "b11c244567869b226b766936c9273a172cdfbeb9",
+  "blis_vllm_commit": "76e98cf46dcd4430c45262ebcdcaae31bd0232c4",
   "lockfile_sha256": "80a8e7ca785964dad798d5ac56e57434258a2baa60aa56fdd80cc8ca3e608f1a",
   "mock_version": "gpu-mock/16+8ff2d943439c",
   "mocks": [
@@ -130,7 +130,7 @@
    "oracle/mocks.json": "48ceff83ac21f02e965c51d465a97e53c6aa45ff1427375f9158b8faaeacd962",
    "oracle/requirements.lock": "94fc11a3d64443100a9e790415b27ce45f86847723a019ffca97f71a57759ef2",
    "oracle/run_scheduler.py": "58553b072c72996f3ef84bd20ef9ec158162a8383964b1ebbc7fbf1085830911",
-   "oracle/scenarios/overlay-72024/ergo-dspark-draft-kv-pool-plan.json": "2875ee9708d5cb92964b2273d7aa67b68e1585df9fa2007b6438d933e25268c0"
+   "oracle/scenarios/overlay-72024/ergo-dspark-draft-kv-pool-plan.json": "0eec68e3571ebae0b0dba2213dbce95bf736f1b7509c827f00dc2cb1a09cdcc6"
   },
   "overlay": {
    "files": [
@@ -212,7 +212,7 @@
   "platform": "linux-x86_64",
   "python": "3.12.16",
   "requirements_lock_sha256": "94fc11a3d64443100a9e790415b27ce45f86847723a019ffca97f71a57759ef2",
-  "scenario_sha256": "2875ee9708d5cb92964b2273d7aa67b68e1585df9fa2007b6438d933e25268c0",
+  "scenario_sha256": "0eec68e3571ebae0b0dba2213dbce95bf736f1b7509c827f00dc2cb1a09cdcc6",
   "seed": null,
   "tier": 2,
   "vllm_commit": "3b3ffc977c2acdaebfd3b02ac61ad88584266408",
