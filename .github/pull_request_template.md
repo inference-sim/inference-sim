@@ -12,8 +12,8 @@
 
 ## Invariants
 
-<!-- The identifiers this change keeps or introduces, one per line, such as "- SUB-6". CI fails
-if an identifier does not exist (X14). -->
+<!-- The identifiers this change keeps or introduces, one per line, such as "- SUB-6". Each
+is a rule of the design version design.lock names (X14). -->
 
 ## Closes
 
