@@ -531,7 +531,15 @@ func (o *offload) kvEvents(s *sched.Scheduler) []engine.KVEvent {
 	for _, ev := range o.conn.TakeEvents() {
 		tier := offloadTierName(ev.Medium)
 		for _, k := range ev.Keys {
-			g := k.Group()
+			// The key's group is the index into the offloaded groups, not the KV cache group id; they
+			// differ on a model that offloads only some groups (a hybrid model, e.g. DeepSeek V4.1).
+			// kvGroups maps it to the KV group the router keys by and PrefixIndexable is asked about,
+			// as the GPU path's events carry the KV group id directly.
+			oi := k.Group()
+			if oi < 0 || oi >= len(o.kvGroups) {
+				continue
+			}
+			g := o.kvGroups[oi]
 			if !s.KV.PrefixIndexable(uint32(g)) {
 				continue
 			}

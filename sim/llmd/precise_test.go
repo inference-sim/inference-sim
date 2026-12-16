@@ -411,26 +411,32 @@ func TestPrecisePrefix_PerfHelmConfig(t *testing.T) {
 	}
 }
 
-// observedTierStores installs an observer that records, per pod and per tier, the engine keys the
-// router was told to STORE there (removals are not tracked: the gateway refcounts an engine hash's
-// stores, so a net reconstruction would not match the router; a store-only set still bounds the
-// router's index soundly — it may never index on a tier a block never stored there). byTier counts
-// the store events seen per tier ("" is the GPU cache, "cpu"/"storage" the offload tiers). Both maps
-// fill as the run delivers events; a clear event (empty hash) is skipped.
-func observedTierStores(gw *Gateway) (stored map[string]map[uint64]bool, byTier map[string]int) {
+// observedTierStores installs an observer over the KV events the router receives. `stored` is, per
+// pod and per tier, the engine keys it was told to STORE there — a store-only set, because the
+// gateway refcounts an engine hash's stores, so a full net reconstruction would not match the
+// router; the set still bounds the router's index soundly (it may never index on a tier a block
+// never stored there). `byTier` counts store events per tier and `removedByTier` removal events per
+// tier ("" is normalized to "gpu", the router's device-cache tier). All fill as the run delivers
+// events; a clear event (empty hash, a dropped field) is skipped.
+func observedTierStores(gw *Gateway) (stored map[string]map[uint64]bool, byTier, removedByTier map[string]int) {
 	stored = map[string]map[uint64]bool{}
 	byTier = map[string]int{}
+	removedByTier = map[string]int{}
 	gw.observe = func(kind, detail string) {
 		if kind != "kvevent" {
 			return
 		}
 		f := strings.Fields(detail) // inst "tier" hash removed
-		if len(f) != 4 || f[3] == "true" {
-			return // a clear event drops a field (empty hash); removals are not tracked
+		if len(f) != 4 {
+			return // a clear event prints an empty hash and drops a field
 		}
 		tier := strings.Trim(f[1], `"`)
 		if tier == "" {
 			tier = "gpu" // the router keys the device cache under "gpu" (empty medium normalized)
+		}
+		if f[3] == "true" {
+			removedByTier[tier]++
+			return
 		}
 		byTier[tier]++
 		key := f[0] + " " + tier
@@ -439,13 +445,9 @@ func observedTierStores(gw *Gateway) (stored map[string]map[uint64]bool, byTier 
 		}
 		stored[key][engineKey(f[2])] = true
 	}
-	return stored, byTier
+	return stored, byTier, removedByTier
 }
 
-// TestPrecisePrefix_IndexFollowsEveryTier (#3085): with a CPU offload tier, the engine publishes
-// the tier's stores and removals (medium CPU), so the router indexes the CPU tier, not the GPU
-// cache alone. The index holds, per pod and per tier, only blocks the engine's events stored there
-// (and not since removed), and the CPU tier is not empty.
 // TestPrecisePrefix_OffloadTiersReachTheRouter (#3085 regression): with a CPU tier and a storage
 // (fs) tier that enables KV events, the router receives events for BOTH offload tiers, not the GPU
 // cache alone. Before the fix every event carried an empty tier (the device cache) and the router
@@ -460,7 +462,7 @@ func TestPrecisePrefix_OffloadTiersReachTheRouter(t *testing.T) {
 	dep.NewEngine = compatEngineFactoryStating(false, pdTicks, extra)
 	cs := newCluster(dep, cluster.NewSliceRequestSource(prefixGroups(16, 4, 48, 2000)), nil)
 	gw := New(Options{Model: "test-model", EPPFlags: append(DefaultEPPFlags(), "--config-text="+preciseConfig(""))})
-	_, byTier := observedTierStores(gw)
+	_, byTier, _ := observedTierStores(gw)
 	cs.SetGateway(gw)
 	if err := cs.Run(); err != nil {
 		t.Fatalf("Run: %v", err)
@@ -472,6 +474,10 @@ func TestPrecisePrefix_OffloadTiersReachTheRouter(t *testing.T) {
 	}
 }
 
+// TestPrecisePrefix_IndexFollowsEveryTier (#3085): with a CPU offload tier, the engine publishes the
+// tier's stores and removals (medium CPU), so the router indexes the CPU tier, not the GPU cache
+// alone. The router never indexes on a tier a block its events never stored there, the CPU tier is
+// not empty, and CPU removals reach the router (the tier evicts under this config).
 func TestPrecisePrefix_IndexFollowsEveryTier(t *testing.T) {
 	dep := testDeployment(2)
 	editEngine(&dep, func(c *cengine.SimConfig) { c.KVCacheConfig = cengine.NewKVCacheConfig(64, 16, 0, 0, 0, 0) }) // small GPU forces eviction to CPU
@@ -482,13 +488,16 @@ func TestPrecisePrefix_IndexFollowsEveryTier(t *testing.T) {
 	reqs := prefixGroups(16, 4, 48, 2000)
 	cs := newCluster(dep, cluster.NewSliceRequestSource(reqs), nil)
 	gw := New(Options{Model: "test-model", EPPFlags: append(DefaultEPPFlags(), "--config-text="+preciseConfig(""))})
-	stored, byTier := observedTierStores(gw)
+	stored, byTier, removedByTier := observedTierStores(gw)
 	cs.SetGateway(gw)
 	if err := cs.Run(); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	if byTier["cpu"] == 0 {
 		t.Fatal("the router received no CPU-tier events: the CPU offload tier is invisible to it")
+	}
+	if removedByTier["cpu"] == 0 {
+		t.Error("the router received no CPU-tier removals though the tier evicts under this config")
 	}
 	cpuIndexed := 0
 	for _, inst := range cs.Instances() {
@@ -638,7 +647,7 @@ func TestPrecisePrefix_IndexFollowsAFilesystemTier(t *testing.T) {
 			reqs := prefixGroups(16, 4, 48, 2000) // 16 three-block prefixes, cycled 4 times
 			cs := newCluster(dep, cluster.NewSliceRequestSource(reqs), nil)
 			gw := New(Options{Model: "test-model", EPPFlags: append(DefaultEPPFlags(), "--config-text="+preciseConfig(""))})
-			stored, byTier := observedTierStores(gw)
+			stored, byTier, _ := observedTierStores(gw)
 			scores := map[string]string{}
 			base := gw.observe
 			gw.observe = func(kind, detail string) {

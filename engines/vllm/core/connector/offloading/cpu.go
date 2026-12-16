@@ -633,9 +633,10 @@ func (m *cpuManager) completeStore(keys []Key, success bool) {
 		}
 	}
 	// vLLM queues one BlockStored for the keys a successful store made ready (cpu/manager.py:559-568@3b3ffc97).
-	// A failed store's metadata-only removed event is not reached: the engine does not model a failed
-	// offload transfer (offload.go), so complete_store is always called with success, and a key that
-	// never stored was never announced to the router either.
+	// A failed store records nothing: success is false only for a tiering promotion write the manager
+	// could not place (tiering/manager.go), never for the engine's own CPU offload, which does not
+	// model a failed transfer (offload.go). vLLM's metadata-only removed event on failure would undo a
+	// key that never became ready, so it was never announced to the router either.
 	m.recordStored(stored)
 }
 
