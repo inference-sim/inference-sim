@@ -47,35 +47,64 @@ func TestHostPoolAllocateDistinctUpToCapacity(t *testing.T) {
 	}
 }
 
-// Allocation reclaims an evictable cached page when the pool is full, mirroring
-// BlockPool.get_new_blocks popping a cached block from the free queue. It fails only when every
-// page is pinned. This is mtoslalibu review issue #2 — the old contract wrongly refused while
-// evictable pages existed. (Fails before the reclaim fix: the full pool returned ok=false.)
+// Allocation reclaims a cached (synced, unpinned) page when the pool is full, mirroring
+// BlockPool.get_new_blocks popping a cached block from the free queue. It fails only when no page
+// is reclaimable. This is mtoslalibu review issue #2 — the old contract wrongly refused while
+// reclaimable pages existed. (Fails before the reclaim fix: the full pool returned ok=false.)
 func TestHostPoolAllocateReclaimsEvictable(t *testing.T) {
 	p := NewHostPool(2, GiB) // 2 pages
 	a, _ := p.Allocate()
 	b, _ := p.Allocate()
-	p.Sync(a) // give the oldest evictable page durable content
-	// Both allocated and unpinned => both evictable. A third allocation reclaims the oldest slot
-	// (as get_new_blocks pops a cached block), reusing its id with its content reset.
+	// Both write-backs complete and neither is pinned => both are reclaimable cached pages. A third
+	// allocation reclaims the oldest slot (as get_new_blocks pops a cached block), reusing its id
+	// with its content reset.
+	p.Sync(a)
+	p.Sync(b)
 	c, ok := p.Allocate()
 	if !ok {
-		t.Fatal("full pool with two evictable pages refused a reclaiming allocation")
+		t.Fatal("full pool with two reclaimable pages refused a reclaiming allocation")
 	}
 	if p.Used() != 2 {
 		t.Fatalf("used %d after reclaim, want 2 (one slot reused, not grown)", p.Used())
 	}
 	if c != a {
-		t.Fatalf("reclaim handed out a fresh id %d, want the reused slot %d", c, a)
+		t.Fatalf("reclaim handed out a fresh id %d, want the reused slot %d (FIFO)", c, a)
 	}
 	if p.Synced(c) {
 		t.Fatalf("the reclaimed slot %d kept the evicted page's host-synced flag", c)
 	}
-	// The two live pages are b and c. Pin both: no page is evictable, so allocation must fail.
+	// The two live pages are b and c. Pin both: no page is reclaimable, so allocation must fail.
 	p.Pin(b)
 	p.Pin(c)
 	if _, ok := p.Allocate(); ok {
 		t.Fatal("allocated from a pool whose every page is pinned")
+	}
+}
+
+// A full pool whose pages are all live, not-yet-synced write-back targets refuses a new allocation:
+// reclaiming one would hand its page to two write-backs (the M3-regression mtoslalibu caught). This
+// is the probe from the recheck: a=Allocate(); b=Allocate(); c,ok=Allocate() must give ok=false
+// while a is unsynced. (Fails before the fix: fresh pages joined the free queue, so the third
+// Allocate reclaimed the unsynced page a and returned ok=true.)
+func TestHostPoolAllocateFullUnsyncedRefuses(t *testing.T) {
+	p := NewHostPool(2, GiB)
+	a, _ := p.Allocate()
+	b, _ := p.Allocate()
+	_ = b
+	c, ok := p.Allocate()
+	if ok {
+		t.Fatalf("reclaimed a page (got id %d) from a full pool of unsynced write-back targets", c)
+	}
+	if p.Used() != 2 {
+		t.Fatalf("used %d after the refused allocation, want 2", p.Used())
+	}
+	if p.Synced(a) {
+		t.Fatal("page a was spuriously marked synced")
+	}
+	// Once a's write-back completes, the page becomes reclaimable and a third allocation succeeds.
+	p.Sync(a)
+	if _, ok := p.Allocate(); !ok {
+		t.Fatal("allocation refused after a synced page became reclaimable")
 	}
 }
 
@@ -126,8 +155,25 @@ func TestHostPoolPublishOnlyWhenSynced(t *testing.T) {
 	}
 }
 
-// A pinned page is not evictable; an unpinned one is, and eviction frees capacity and the id for
-// reuse.
+// A page is not reclaimable until its write-back completes: unpinned but unsynced is not evictable
+// (write-back-before-release). (Fails before the regression fix: Evictable ignored synced.)
+func TestHostPoolUnsyncedNotEvictable(t *testing.T) {
+	p := NewHostPool(2, GiB)
+	a, _ := p.Allocate() // fresh, unpinned, unsynced
+	if p.Evictable(a) {
+		t.Fatal("a not-yet-synced write-back target is evictable")
+	}
+	if p.Evict(a) {
+		t.Fatal("evicted a not-yet-synced write-back target")
+	}
+	p.Sync(a)
+	if !p.Evictable(a) {
+		t.Fatal("a synced, unpinned page is not evictable")
+	}
+}
+
+// A pinned page is not evictable; a synced, unpinned one is, and eviction frees capacity and the id
+// for reuse.
 func TestHostPoolEvictOnlyUnpinned(t *testing.T) {
 	p := NewHostPool(2, GiB)
 	a, _ := p.Allocate()
@@ -141,7 +187,7 @@ func TestHostPoolEvictOnlyUnpinned(t *testing.T) {
 	}
 	p.Unpin(a)
 	if !p.Evictable(a) {
-		t.Fatal("an unpinned page is not evictable")
+		t.Fatal("a synced unpinned page is not evictable")
 	}
 	if ok := p.Evict(a); !ok || p.Used() != 0 {
 		t.Fatalf("evict ok=%v used=%d, want true and 0", ok, p.Used())
@@ -162,8 +208,9 @@ func TestHostPoolEvictGuardsBadIDs(t *testing.T) {
 	}{
 		{"double evict", func(p *HostPool) {
 			a, _ := p.Allocate()
+			p.Sync(a) // a synced, unpinned page is reclaimable
 			if !p.Evict(a) {
-				t.Fatal("first evict of an unpinned page failed")
+				t.Fatal("first evict of a synced unpinned page failed")
 			}
 			p.Evict(a) // second evict of the now-unallocated id must panic
 		}},
@@ -186,9 +233,10 @@ func TestHostPoolNoDoubleFreeCollision(t *testing.T) {
 	p := NewHostPool(4, GiB)
 	a, _ := p.Allocate()
 	b, _ := p.Allocate()
-	p.Pin(b) // keep b live
+	p.Pin(b)  // keep b live
+	p.Sync(a) // a synced, unpinned page is reclaimable
 	if !p.Evict(a) {
-		t.Fatal("evict of unpinned a failed")
+		t.Fatal("evict of synced unpinned a failed")
 	}
 	for i := 0; i < 3; i++ {
 		id, ok := p.Allocate()
@@ -201,10 +249,12 @@ func TestHostPoolNoDoubleFreeCollision(t *testing.T) {
 	}
 }
 
-// A page under several device leases stays pinned until the last lease drops.
+// A page under several device leases stays pinned until the last lease drops; once synced and
+// unpinned it is evictable.
 func TestHostPoolPinRefCount(t *testing.T) {
 	p := NewHostPool(1, GiB)
 	a, _ := p.Allocate()
+	p.Sync(a) // write-back done, so only the leases gate evictability
 	p.Pin(a)
 	p.Pin(a)
 	p.Unpin(a)
@@ -213,7 +263,7 @@ func TestHostPoolPinRefCount(t *testing.T) {
 	}
 	p.Unpin(a)
 	if !p.Evictable(a) {
-		t.Fatal("a page with no leases is not evictable")
+		t.Fatal("a synced page with no leases is not evictable")
 	}
 }
 
