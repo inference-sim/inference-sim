@@ -529,7 +529,14 @@ func deepseek(layers []Layer) bool {
 				return true
 			}
 			continue
-		case LayerSlidingWindowMLA, LayerCircularBuffer:
+		case LayerSlidingWindowMLA:
+			// A target's plain sliding-window MLA layer (Hy4-flash's: one latent a token, no stated
+			// block, state or alignment) is a window to the uniform-page grouping; DeepSeek V4's states more.
+			if l.TokensPerState <= 1 && l.StateBytes == 0 && l.Alignment == 0 && l.BlockSize == 0 && !l.Draft {
+				continue
+			}
+			return true
+		case LayerCircularBuffer:
 			return true
 		case LayerMamba:
 			continue
@@ -567,7 +574,7 @@ func groupOf(l Layer) Group { return typeOf(l).group() }
 // page is a layer's page in elements per token: keys and values for attention, keys only for
 // an indexer (MLAAttentionSpec's single latent, vllm/v1/kv_cache_interface.py:653-668@3b3ffc97).
 func page(l Layer) int {
-	if l.Spec == LayerIndexer || l.Spec == LayerMLA {
+	if l.Spec == LayerIndexer || l.Spec == LayerMLA || l.Spec == LayerSlidingWindowMLA {
 		return l.KVHeads * l.HeadSize
 	}
 	return 2 * l.KVHeads * l.HeadSize
