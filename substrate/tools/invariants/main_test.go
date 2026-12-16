@@ -407,4 +407,10 @@ func TestRenderForAnotherRepositoryNamesInferenceSimsTool(t *testing.T) {
 			t.Errorf("blis-config-search's AGENTS.md lacks %q:\n%s", want, s)
 		}
 	}
+	// A stale block's message tells that repository how to regenerate it.
+	writeFile(t, root, "AGENTS.md", strings.Replace(s, "## The design", "## Edited", 1))
+	_, stderr, err := runIn(t, "render", "-check", "-root", root, "-design", des)
+	if err == nil || !strings.Contains(stderr, "does not match") || strings.Contains(stderr, "go run ./substrate/") {
+		t.Errorf("render -check on a stale block of another repository gave %v:\n%s", err, stderr)
+	}
 }

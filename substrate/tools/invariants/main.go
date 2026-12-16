@@ -107,8 +107,7 @@ func run(args []string, stdout, stderr io.Writer) error {
 func outputs(reg *invariants.Registry, d design, root string) (map[string]string, error) {
 	out := map[string]string{}
 	blocks := 0
-	st, serr := os.Stat(filepath.Join(root, registryDir))
-	home := serr == nil && st.IsDir()
+	home := isHome(root)
 	err := filepath.WalkDir(root, func(p string, e fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -201,6 +200,12 @@ func knownRepo(repo string) bool {
 	return false
 }
 
+// isHome reports whether root is inference-sim's own tree: the one that holds the registry.
+func isHome(root string) bool {
+	st, err := os.Stat(filepath.Join(root, registryDir))
+	return err == nil && st.IsDir()
+}
+
 func render(reg *invariants.Registry, d design, root string, check bool, stderr io.Writer) error {
 	if err := sameRules(reg, d); err != nil {
 		return err
@@ -223,7 +228,7 @@ func render(reg *invariants.Registry, d design, root string, check bool, stderr 
 				return err
 			}
 			if string(got) != out[p] {
-				_, _ = fmt.Fprintf(stderr, "%s does not match the registry and the design; run go run ./substrate/tools/invariants render -design <blis-design checkout>\n", p)
+				_, _ = fmt.Fprintf(stderr, "%s does not match the registry and the design; run %s render -design <blis-design checkout>\n", p, tool(isHome(root)))
 				stale = true
 			}
 			continue
