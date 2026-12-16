@@ -346,7 +346,7 @@ func width(w int) int {
 }
 
 // Ranks is the number of ranks in the pool: tensor x pipeline x data. Expert and context
-// parallelism reuse these ranks and add none (design §6.2).
+// parallelism reuse these ranks and add none (design §9.2).
 func (l Layout) Ranks() int { return width(l.Tensor) * width(l.Pipeline) * width(l.Data) }
 
 // StageRanks is the ranks in one pipeline stage.

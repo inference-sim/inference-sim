@@ -640,7 +640,7 @@ jobs:
           name: oracle-traces-metrics
           path: engines/sglang/traces/oracle-traces-metrics/
 
-  # S45 (design §7.7, SGL-1, SGL-5): SGLang's Rust tree core, its production default on Linux,
+  # S45 (design §6.4, SGL-1, SGL-5): SGLang's Rust tree core, its production default on Linux,
   # against the Python one the oracle pins, on every cache sequence. The Rust core is built from
   # the pinned checkout (rust/sglang-radix-tree, cargo build --locked) with the toolchain its
   # rust-toolchain.toml pins: SGLang's default build mode builds from a source checkout

@@ -171,7 +171,7 @@ attempt the upgrade by hand as a substitute.
   override in `decoderTPByArch` instead if it diverges from the default only for this
   architecture. Both tables are held to `testdata/graph-sharding/pre-strip.tsv` (named in each
   file's own header) — update it too. This is genuinely engine-side
-  (design [SUB-15](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s5-1): "how an engine shards a model is the engine's," not the model's) even though
+  (what a model graph holds: [SUB-15](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s5-1)) even though
   it's triggered by a new architecture; sibling precedent (Step C) usually covers it for free
   when the new model reuses an existing architecture's node/role vocabulary — it only becomes
   real work when the deriver introduces a role nothing has emitted before (e.g. a new tower or
@@ -356,8 +356,7 @@ calibration transitively — check this first, same "precedent first" instinct a
 the default path this skill takes without being asked.
 
 If the model introduces a primitive nothing covers — really a Phase 1 engine-gap finding
-(Step E), surfacing here: **this is a completeness gap ([VAL-2](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s9-4): every primitive family and
-catalog chip needs some entry), not a refusal, and not something a borrowed value can satisfy.**
+(Step E), surfacing here: **this is a completeness gap ([VAL-2](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s9-4)), not a refusal, and not something a borrowed value can satisfy.**
 Add a new entry for that exact primitive/coefficient key, scoped to the new chip or
 architecture, using one of the ranked methods [VAL-1](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s9-4) requires sources for: `roofline` (computed
 from catalog facts already known — FLOPs, bandwidth, the formula that justifies the number) or
@@ -373,8 +372,7 @@ weight as a large engine-side change: tell the user what's needed before doing i
 
 A genuine **refit** — recalibrating from new *measured* data, not just filling a missing entry —
 is the heavier, formal, gated process (`substrate/registry/gates/defaults.yaml` — the [VAL-6](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s9-4)
-acceptance gate: baseline = previous-release registry, paired-bootstrap significance test,
-held-out evaluation after selection), and the same stop-first posture applies to a large
+landing gate), and the same stop-first posture applies to a large
 engine-side change. Both are big enough that the default is to flag them, not do them
 unprompted — but neither is permanently off-limits: **if the user explicitly asks for it**, go
 do it, through the formal gated process named above, not a shortcut. Moving the engine pin is

@@ -113,7 +113,7 @@ Read `others.json` before writing any finding, including points raised before th
    | types or interfaces | **type design**: the type makes invalid states hard to build, and its constructor checks what its users rely on |
    | a design or specification document | **contract completeness**: everything the prose says is declared, read or refused exists in the interfaces shown; and **cross-section consistency**: each new rule, check or ban against every existing section it touches |
    | a procedure an agent or person follows: a skill, runbook, checklist or agent prompt | **walk-through**: follow each step as whoever runs it, where it runs (CI is Linux). Every command, flag and path exists on the base or in this PR; every gate is decidable (a written threshold, the statistic, repeats against noise); no two rules contradict; the evidence a review judges exists before that review; the procedure always ends at "done" or a stated refusal |
-   | accuracy, coefficients, refits, measurements, held-out data or the dashboard | **evaluation integrity**, against the substrate's invariant registry (see "BLIS checks") |
+   | accuracy, coefficients, refits, measurements, held-out data or the dashboard | **evaluation integrity**, against the design's rules (see "BLIS checks") |
 3. Do everything in "Reading closely".
 4. Apply the BLIS checks below that the diff touches. In another repository, read its own `CLAUDE.md`/`AGENTS.md` and apply those rules instead; the BLIS checks then apply only to claims about BLIS.
 5. Prove each candidate (above). Keep the proven findings at the requested depth.
@@ -161,7 +161,7 @@ Apply the ones the diff touches. The linked documents are the source; read them,
   - dependencies are pinned by release tag or pushed head;
   - no internal names appear in public files.
 - **Docs and comments** are current after the change. CLAUDE.md holds operating context only.
-- **The substrate's invariant registry** (`substrate/contracts/invariants/*.yaml`): every ID a changed file, the PR or its issue names, and the families whose scope the change touches (DEV, D, X, VAL, VLM, FID and the rest).
+- **The design's rules**, at the version linked at the top of `AGENTS.md`: every ID a changed file, the PR or its issue names, and the rules of the families whose scope the change touches (DEV, D, X, VAL, VLM, FID and the rest). The invariant registry (`substrate/contracts/invariants/*.yaml`) records each rule's scope, checks and status, not its text.
 - **Accuracy claims and evaluation:**
   - the same quantity is compared on the same points;
   - the gates were declared before the data ([X13](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s4-proc)), and no data point both fits and judges ([X8](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s4));

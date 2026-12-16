@@ -13,8 +13,8 @@ import (
 	"testing"
 )
 
-// The SUB-20 lint. A graph node's Role is a name kept for people to read; a consumer that
-// branches on it has made the label part of the model. This syntax-tree lint finds every comparison of a `.Role`
+// The SUB-20 lint. A consumer that branches on a graph node's Role has made the label part of the
+// model. This syntax-tree lint finds every comparison of a `.Role`
 // selector, and every switch on one, in the cost model and in the model-graph package.
 //
 // It cannot tell a Role of a graph node from the typed Role of a pool or a routing section, so

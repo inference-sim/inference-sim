@@ -1,6 +1,6 @@
 package cmd
 
-// The workload source of an inference command (design SIM-19, SIM-21). A workload source is what
+// The workload source of an inference command (design SIM-19). A workload source is what
 // the workload says arrives, of one of three kinds: generated clients, the records of a trace, or
 // an agentic corpus. One resolver finds the source a command was given and refuses, by one cause
 // for every command, an input that names no source, names two, or names a kind the command does

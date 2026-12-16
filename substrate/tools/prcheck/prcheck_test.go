@@ -287,7 +287,7 @@ func TestVersionLiterals(t *testing.T) {
 	if f := VersionFindings("docs/x.md", []byte("<!-- BEGIN GENERATED -->go1.27.2")); len(f) != 0 {
 		t.Errorf("a generated file is exempt: %v", f)
 	}
-	// A record under specs/ is exempt (design 13.1); the same text outside it is a finding.
+	// A record under specs/ is exempt (X23); the same text outside it is a finding.
 	if f := VersionFindings("specs/old/plan.md", []byte("Go 1.27")); len(f) != 0 {
 		t.Errorf("a specs/ record is exempt: %v", f)
 	}

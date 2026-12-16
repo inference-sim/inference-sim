@@ -6,8 +6,8 @@ for a maintainer of BLIS or of the decision stage: what to do, and which checks 
 model, an engine release, a coefficient or the data changes. Each part states commands that exist in
 this tree. A command that does not exist yet is marked **pending**, with no flags guessed.
 
-Rules are cited by their identifier in the design (<https://inference-sim.github.io/blis-design/>,
-v4.2.0; the DEC rules are those of v5.0.0). This page does not restate them.
+Rules are cited by their identifier in the design, at the version `design.lock` names (linked at
+the top of `AGENTS.md`). This page does not restate them.
 
 ## Part 1. The operator's workflow
 

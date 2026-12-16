@@ -16,9 +16,9 @@ import (
 	"testing"
 )
 
-// The SUB-20 lint. A string field kept for people to read (the reason a rule gives, a note, a
-// description) changes no output; code that compares one, or tests it with a string function,
-// has made the words part of the model, and rewording a sentence would change a decision.
+// The SUB-20 lint. Code that compares a string field kept for people to read (the reason a rule
+// gives, a note, a description), or tests it with a string function, has made the words part of
+// the model, and rewording a sentence would change a decision.
 //
 // This is the syntax-tree lint SUB-20 asks of each engine repository: it finds, in every
 // non-test Go file, a comparison (==, !=), a switch, or a call of a strings function on a
