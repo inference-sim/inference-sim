@@ -1456,16 +1456,12 @@ func (k *Kernel) liftMemory(c *resolve.Coefficients, g *model.Graph) error {
 		}
 		k.commBytes = int64(comm)
 	}
-	// vLLM holds a small CUDA-context + cuBLAS-handle residency before it snapshots the free
-	// memory its budget is drawn from (device less "Free memory on device ... on startup";
-	// ~0.55 GiB on a single-rank A30, where NCCL is 0). No registry coefficient measures it per
-	// part -- the startup-fit anchors carry no init_free figure -- so it is stated here rather
-	// than priced as a kernel constant or a silent zero. It understates PreSnapshotBytes by that
-	// much, which changes the KV cache only when the headroom limit binds (measuredKVBytes,
-	// capacity.go); wherever the budget limit binds the answer is unchanged (#3032).
-	k.assume("cuda_context_presnapshot_bytes", "0", "the CUDA-context and cuBLAS-handle residency a rank "+
-		"holds before vLLM's start-up memory snapshot (device less the startup free memory, gpu_worker.py:"+
-		"467-577@3b3ffc97) is not measured per part, so none is charged and PreSnapshotBytes is understated by it")
+	// The small CUDA-context + cuBLAS-handle residency vLLM holds before its start-up snapshot
+	// (device less "Free memory on device ... on startup"; ~0.55 GiB on a single-rank A30) is not
+	// priced: no registry coefficient measures it per part (the startup-fit anchors carry no
+	// init_free figure). It is documented as an approximation in measuredKVBytes and
+	// PreSnapshotBytes rather than charged (#3032), and only affects the KV cache where the
+	// headroom limit binds; wherever the budget limit binds the answer is unchanged.
 
 	// The non-torch memory vLLM counts inside the budget, measured per model and part on fit units
 	// (registry scripts/fit_memory_startup.py). Where no group measured it, nothing is charged and

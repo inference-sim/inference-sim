@@ -2307,15 +2307,6 @@
           {
             "KernelMatch": "",
             "Method": "assumed",
-            "Name": "cuda_context_presnapshot_bytes",
-            "Primitive": "",
-            "Running": "",
-            "Scope": "0: the CUDA-context and cuBLAS-handle residency a rank holds before vLLM's start-up memory snapshot (device less the startup free memory, gpu_worker.py:467-577@3b3ffc97) is not measured per part, so none is charged and PreSnapshotBytes is understated by it",
-            "Set": "blis-latency-kernel"
-          },
-          {
-            "KernelMatch": "",
-            "Method": "assumed",
             "Name": "nontorch_in_budget_bytes_1rank",
             "Primitive": "",
             "Running": "",
@@ -2718,7 +2709,7 @@
           }
         },
         "method_counts": {
-          "assumed": 43,
+          "assumed": 42,
           "literature": 1,
           "measured": 114,
           "not_charged": 1,
@@ -2726,7 +2717,7 @@
         },
         "skipped_rule_findings": [],
         "skipped_rules": [],
-        "total": 173
+        "total": 172
       },
       "prefill": {
         "assumptions": [
@@ -2755,15 +2746,6 @@
             "Primitive": "",
             "Running": "",
             "Scope": "piecewise: a prefill server with its decode graphs disabled captures piecewise prefill graphs only; no figure is measured for that set, so the piecewise set's assumed capture memory stands in for it",
-            "Set": "blis-latency-kernel"
-          },
-          {
-            "KernelMatch": "",
-            "Method": "assumed",
-            "Name": "cuda_context_presnapshot_bytes",
-            "Primitive": "",
-            "Running": "",
-            "Scope": "0: the CUDA-context and cuBLAS-handle residency a rank holds before vLLM's start-up memory snapshot (device less the startup free memory, gpu_worker.py:467-577@3b3ffc97) is not measured per part, so none is charged and PreSnapshotBytes is understated by it",
             "Set": "blis-latency-kernel"
           },
           {
@@ -3171,7 +3153,7 @@
           }
         },
         "method_counts": {
-          "assumed": 44,
+          "assumed": 43,
           "literature": 1,
           "measured": 114,
           "not_charged": 1,
@@ -3179,7 +3161,7 @@
         },
         "skipped_rule_findings": [],
         "skipped_rules": [],
-        "total": 174
+        "total": 173
       }
     }
   },

@@ -257,12 +257,8 @@ func TestProvenanceSeesEveryFigureFixedBytesReports(t *testing.T) {
 		// nontorch_in_budget_bytes_<N>rank is a named gap, pinned by
 		// substrate/kernel TestAnUnmeasuredNonTorchTermIsAStatedGap: a (model, part,
 		// tensor-parallel width) with no fit-unit group is charged nothing and says so.
-		// cuda_context_presnapshot_bytes is the named gap of #3032: the CUDA-context
-		// residency vLLM holds before its snapshot is not measured per part, so none is
-		// charged and PreSnapshotBytes is understated by it.
 		if o.Set == KernelAssumptionSet && o.Name != "max_cudagraph_capture_size" &&
-			o.Name != "engine_version" && o.Name != "all_reduce_message_limit" &&
-			o.Name != "cuda_context_presnapshot_bytes" && !strings.HasPrefix(o.Name, "nontorch_in_budget_bytes_") {
+			o.Name != "engine_version" && o.Name != "all_reduce_message_limit" && !strings.HasPrefix(o.Name, "nontorch_in_budget_bytes_") {
 			t.Errorf("a deployment stating every engine setting reported the kernel "+
 				"assumption %s", o.Name)
 		}

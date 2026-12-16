@@ -1,10 +1,8 @@
 # Values the cost model supplies itself because the registry carries no entry for them
 # (design SUB-7, VAL-2). One line each: the coefficient, then the chips it happens on.
-# The list shrinks by default. TestEveryValueTheKernelSuppliesItselfIsListed fails on a gap not
-# listed here and on a listed gap that no longer exists. Delete a line when its entry lands in
-# the registry. A line is ADDED only with explicit owner sign-off recorded on the line itself --
-# as nontorch_in_budget_bytes_<N>rank was (#2375) and cuda_context_presnapshot_bytes is (#3032) --
-# so a fallback still cannot arrive unnoticed: an unsigned addition is the reviewer's to refuse.
+# The list may only shrink. TestEveryValueTheKernelSuppliesItselfIsListed fails on a gap not
+# listed here and on a listed gap that no longer exists. Delete a line when its entry lands
+# in the registry; never add one to admit a new fallback.
 #
 # Why each is not yet an entry:
 #   attention_decode_rate_mla (a100-80, a100-sxm, l40s): the MLA rate is 0.61 to 0.80 of HBM
@@ -38,14 +36,6 @@ attention_decode_rate_sparse_mla a100-80,a100-sxm,b200,b300,h100,h200,l40s
 attention_prefill_rate_block_index_scores a100-80,a100-sxm,b200,b300,h100,h200,l40s
 attention_prefill_rate_sparse_mla a100-80,a100-sxm,b200,b300,h100,h200,l40s
 compute_rate_fp32 a100-80,a100-sxm,b200,b300,h100,h200,l40s
-# cuda_context_presnapshot_bytes (2026-12-16, inference-sim/inference-sim#3032, owner sign-off: a stated
-# gap, not a silent zero): the CUDA-context and cuBLAS-handle residency a rank holds before vLLM's
-# start-up memory snapshot (device less the startup free memory, ~0.55 GiB on a single-rank A30). No
-# registry coefficient measures it per part -- the startup-fit anchors carry no init_free figure -- so
-# the kernel charges nothing for it and states the gap (PreSnapshotBytes). It understates pre-snapshot
-# by that much, which moves the KV cache only where the headroom limit binds; it is listed to name the
-# gap, not to admit a default, and it goes when a per-part figure is measured.
-cuda_context_presnapshot_bytes a100-80,a100-sxm,b200,b300,h100,h200,l40s
 gemm_eps_max_nvfp4_grouped b200,b300
 gemm_eps_max_w4a16_mxfp4_grouped a100-80,a100-sxm,l40s
 gemm_eps_max_w4a16_nvfp4_grouped a100-80,a100-sxm,l40s

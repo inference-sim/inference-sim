@@ -2173,9 +2173,10 @@ func (k *Kernel) PrefillContextParallelWidth() int { return max(k.layout.PCP, 1)
 //
 // KNOWN UNDER-RESERVATION: the small CUDA-context + cuBLAS-handle residency vLLM does hold
 // before the snapshot (device less "Free memory on device ... on startup"; ~0.55 GiB on a
-// single-rank A30) is not priced -- it is stated as an assumption rather than a kernel
-// constant (liftMemory's cuda_context_presnapshot_bytes). It only affects the result when
-// the headroom limit binds; wherever the budget limit binds the answer is unchanged.
+// single-rank A30) is not priced -- no registry coefficient measures it per part (the
+// startup-fit anchors carry no init_free figure), and it is left as a documented
+// approximation here and in measuredKVBytes (#3032) rather than charged. It only affects the
+// result when the headroom limit binds; wherever the budget limit binds the answer is unchanged.
 func (k *Kernel) PreSnapshotBytes() int64 { return k.commBytes }
 
 // CaptureTokens returns the largest step, in tokens, a captured CUDA graph covers: the
