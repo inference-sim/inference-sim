@@ -56,15 +56,33 @@ func (g *Gateway) subscribeKVEvents(inst *cluster.InstanceSimulator) {
 }
 
 // engineChain is the prefix chain an engine-keyed block hash names, and how many of the engine's
-// stores hold it. stores counts every holder (GPU and offload-tier), for the mapping's lifetime;
-// pinned counts those actually published to the router (and pinned in the canonicalizer), which is
-// fewer when a location-only tier store rode a hash whose chain was not yet known. A removal
-// publishes (and unpins) only while pinned holders remain, so publishes and unpins balance by count
+// stores hold it. stores counts every holder (GPU and offload-tier), for the mapping's lifetime.
+// pinned counts, per tier (the router indexes a tier's blocks apart, "" the GPU cache), the stores
+// published to the router on that tier — fewer than stores when a location-only tier store rode a
+// hash whose chain was not yet known. A removal publishes on its own tier only while that tier has a
+// published store to undo, so the router's per-tier index and the canonicalizer's pins both balance
 // even though a removal does not name the individual store it undoes.
 type engineChain struct {
 	chain  string
 	stores int
-	pinned int
+	pinned map[string]int
+}
+
+// pin and unpin track, per tier, the published stores of an engineChain. unpin reports whether a
+// removal on that tier has a published store to undo.
+func (c *engineChain) pin(tier string) {
+	if c.pinned == nil {
+		c.pinned = map[string]int{}
+	}
+	c.pinned[tier]++
+}
+
+func (c *engineChain) unpin(tier string) bool {
+	if c.pinned[tier] == 0 {
+		return false
+	}
+	c.pinned[tier]--
+	return true
 }
 
 // chainEvents rewrites events an engine keys in its own form into BLIS's prefix chains. An engine
@@ -104,10 +122,10 @@ func chainEvents(chains map[string]*engineChain, events []sim.KVEvent) []sim.KVE
 				panic(fmt.Sprintf("llmd: the engine removed block %s, which it has not published", e.Hash))
 			}
 			c.stores--
-			pub := c.pinned > 0 // undo a published store, in count; placeholder stores published none
-			if pub {
-				c.pinned--
-			}
+			// Undo a published store on this removal's own tier; a tier with no published store of the
+			// chain (an unmapped placeholder, or the GPU side of a block only ever offloaded) has
+			// nothing to unindex and must not consume another tier's pin.
+			pub := c.unpin(e.Tier)
 			if c.stores == 0 {
 				delete(chains, e.Hash)
 			}
@@ -134,7 +152,7 @@ func chainEvents(chains map[string]*engineChain, events []sim.KVEvent) []sim.KVE
 			if c.chain == "" {
 				continue
 			}
-			c.pinned++
+			c.pin(e.Tier)
 			kept := e
 			kept.Hash = c.chain
 			out = append(out, kept)
@@ -154,7 +172,7 @@ func chainEvents(chains map[string]*engineChain, events []sim.KVEvent) []sim.KVE
 		}
 		c.chain = chain
 		c.stores++
-		c.pinned++
+		c.pin("") // the GPU cache tier
 		kept := e
 		kept.Hash, kept.Parent = chain, parent
 		out = append(out, kept)

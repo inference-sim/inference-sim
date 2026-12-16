@@ -92,3 +92,30 @@ func TestLocationOnlyStoreForAnUnmappedHashDoesNotPoisonTheChain(t *testing.T) {
 		t.Errorf("an unmapped tier removal was published as %+v, want it skipped", rm)
 	}
 }
+
+// A removal publishes on its own tier only, so a cpu removal cannot use up a GPU store's pin
+// (#3085, review kalantar). A hash whose cpu store arrived unmapped (never indexed) then got a GPU
+// store: the cpu removal publishes nothing, and the GPU removal still publishes exactly one gpu
+// removal — the router keeps no stale gpu entry.
+func TestTierRemovalDoesNotConsumeAGPUStorePin(t *testing.T) {
+	tokens := []sim.TokenID{1, 2, 3, 4}
+	chainX := hashBlock("", tokens)
+	chains := map[string]*engineChain{}
+	h := "222"
+
+	chainEvents(chains, []sim.KVEvent{{Hash: h, Tier: "cpu"}})          // unmapped: placeholder, unpublished
+	gpu := chainEvents(chains, []sim.KVEvent{{Hash: h, Tokens: tokens}}) // names the chain, published on ""
+	if len(gpu) != 1 || gpu[0].Hash != chainX || gpu[0].Tier != "" {
+		t.Fatalf("GPU store published %+v, want one store of %s on the GPU tier", gpu, chainX)
+	}
+	if rm := chainEvents(chains, []sim.KVEvent{{Removed: true, Hash: h, Tier: "cpu"}}); len(rm) != 0 {
+		t.Errorf("the cpu removal published %+v, want nothing: no cpu store was indexed", rm)
+	}
+	gpuRm := chainEvents(chains, []sim.KVEvent{{Removed: true, Hash: h}})
+	if len(gpuRm) != 1 || gpuRm[0].Tier != "" || !gpuRm[0].Removed || gpuRm[0].Hash != chainX {
+		t.Fatalf("GPU removal published %+v, want exactly one removal of %s on the GPU tier", gpuRm, chainX)
+	}
+	if chains[h] != nil {
+		t.Errorf("the mapping is still present after every holder was removed: %+v", chains[h])
+	}
+}
