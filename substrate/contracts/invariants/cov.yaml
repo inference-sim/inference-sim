@@ -1,4 +1,4 @@
-# The COV invariants: Accuracy coverage (BLIS target design §11.8).
+# The COV invariants: Accuracy coverage (BLIS target design §11.9).
 #
 # One record per invariant, in the format of design §13.1: its scope, checks and status. The
 # rule's text is in the design (X31). The AGENTS.md blocks and the pull-request templates are

@@ -1390,7 +1390,7 @@ jobs:
         run: python -m pytest tools/kernelimpls -q
 
   # Before a release: every llm-d router package the binary links, tested at the versions
-  # inference-sim selects (design §3.2, LIF-2). Also on pull requests that change go.mod. The
+  # inference-sim selects (design §14.2, LIF-2). Also on pull requests that change go.mod. The
   # engines and the substrate are directories of this module, so `go test ./...` covers them. The
   # packages are split by import path into parallel shards; the job named selected-deps, after the
   # shards, fails unless they ran every package once.

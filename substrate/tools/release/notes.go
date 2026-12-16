@@ -9,7 +9,7 @@ import (
 	"github.com/inference-sim/inference-sim/substrate/contracts/invariants"
 )
 
-// Notes writes a release's notes from its changes (LIF-3, design §13.3). They are generated,
+// Notes writes a release's notes from its changes (LIF-3, design §14.2). They are generated,
 // never typed. This version lists what git and the registry hold:
 //
 //   - the tag, the previous tag and the commit range;

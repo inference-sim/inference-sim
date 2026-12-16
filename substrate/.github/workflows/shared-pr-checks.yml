@@ -1,6 +1,6 @@
 name: shared pull-request checks
 
-# The checks every BLIS repository runs on every pull request (design §13.2). A repository
+# The checks every BLIS repository runs on every pull request (design §13.3). A repository
 # calls this workflow by commit, which X21 requires:
 #
 #   jobs:

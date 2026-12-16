@@ -1,4 +1,4 @@
-// Package plan holds the boundary between an engine and the cost model (design §3.3, §6.3):
+// Package plan holds the boundary between an engine and the cost model (design §6.2, §6.3):
 // the PoolPlan an engine hands over once per pool, the StepShape it forms each step, and the
 // Transfer it states for each KV move (as the Move of the engine.Transfer it reports). The
 // engine resolves its configuration, lowers the model and sizes its KV budget; the cost model
@@ -346,7 +346,7 @@ func width(w int) int {
 }
 
 // Ranks is the number of ranks in the pool: tensor x pipeline x data. Expert and context
-// parallelism reuse these ranks and add none (design §9.2).
+// parallelism reuse these ranks and add none (design §6.2).
 func (l Layout) Ranks() int { return width(l.Tensor) * width(l.Pipeline) * width(l.Data) }
 
 // StageRanks is the ranks in one pipeline stage.
@@ -414,7 +414,7 @@ type LoweredLayer struct {
 }
 
 // KernelImpl names the exact kernel that runs a primitive. The coefficient registry's lookup
-// key is its CodeHash, not a package version (design §6.4): a version bump that leaves a kernel
+// key is its CodeHash, not a package version (design §6.2): a version bump that leaves a kernel
 // unchanged needs no substrate change.
 type KernelImpl struct {
 	// Library names the library, such as a named attention library. A plan requires only that it

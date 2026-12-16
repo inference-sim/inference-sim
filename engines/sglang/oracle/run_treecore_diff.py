@@ -1,5 +1,5 @@
 # Original to blis-sglang.
-"""SGLang's two tree cores compared on the cache sequences (S45; design §6.4, SGL-1, SGL-5).
+"""SGLang's two tree cores compared on the cache sequences (S45; design §7.7, SGL-1, SGL-5).
 
 Production SGLang on Linux builds the unified radix cache over the Rust tree core
 (SGLANG_UNIFIED_RADIX_TREE_CORE_BACKEND defaults to "rust", python/sglang/srt/environ.py:741

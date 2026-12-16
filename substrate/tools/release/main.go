@@ -34,7 +34,7 @@
 //
 // It refuses a tag when:
 //   - a ci check of an invariant the repository owns has no passing result at the head
-//     (LIF-3), or a reached target milestone has not been met (design §13.3). A result is
+//     (LIF-3), or a reached target milestone has not been met (design §14.2). A result is
 //     read from the commit's check runs through .github/check-runs.yaml, never from a file;
 //   - an engine or router tag breaks LIF-5: not v<upstream>-blis.N, N not one above the
 //     previous on the same upstream release, or a plain tag;

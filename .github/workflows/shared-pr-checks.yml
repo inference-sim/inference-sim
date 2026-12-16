@@ -1,6 +1,6 @@
 name: shared pull-request checks
 
-# The checks every pull request runs (design §13.2). Called by blis.yml of this repository as a
+# The checks every pull request runs (design §13.3). Called by blis.yml of this repository as a
 # local reusable workflow (`uses: ./.github/workflows/shared-pr-checks.yml`), so it runs at the
 # commit of the calling workflow, which on a pull request is the pull request's own merge commit:
 # a pull request is judged by its own changed checks and by the invariant registry it carries.

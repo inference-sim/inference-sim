@@ -183,7 +183,7 @@ func CheckDeprecations(repo string, found []Deprecation, relax []Relaxation, mil
 }
 
 // CheckInvariants refuses a tag unless every invariant check the repository owns with
-// status ci passed at the commit (LIF-3, design §13.3), and, for each invariant whose target
+// status ci passed at the commit (LIF-3, design §14.2), and, for each invariant whose target
 // milestone has been reached, unless the invariant has its target status. A milestone is
 // reached when its milestone release is cut (plan §3.1): the milestones before the current
 // one have been, and the current one is reached by its own milestone release. Releases
