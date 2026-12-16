@@ -1180,8 +1180,9 @@ jobs:
   # Go tests run in the jobs above, which a substrate/ change always turns on). Ported from the
   # former blis-substrate repository's ci.yml (jobs contracts-checks, catalog, registry, ledger, mutants); each runs from
   # substrate/ as its repository root, so a path in a command is the one it had there. The jobs that
-  # hold a token or the ledger seed (ledger.yml, nightly-fetch-configs.yml, acceptance-refresh.yml)
-  # and the sharded and gate workflows are not ported yet.
+  # hold a token or the ledger seed: ledger.yml's release job is ported to the repo root
+  # (.github/workflows/ledger.yml); its scoring jobs (select/error/gate-nightly),
+  # nightly-fetch-configs.yml, acceptance-refresh.yml and the sharded workflows are not ported yet.
   substrate-checks:
     needs: [changes, gate]
     if: ${{ !cancelled() && needs.changes.outputs.substrate == 'true' && needs.gate.result == 'success' }}
