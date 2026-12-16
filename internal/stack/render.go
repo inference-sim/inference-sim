@@ -53,6 +53,7 @@ func (s *Stack) Block(kind string) (string, error) {
 		}
 		fmt.Fprintf(&b, "| %s (router) | `%s` | %s |\n", s.Router.Kind, s.Router.Version, short(s.Router.Commit))
 		fmt.Fprintf(&b, "| llm-d guides | | %s |\n", short(s.GuidesCommit))
+		fmt.Fprintf(&b, "| BLIS design | `%s` | |\n", s.Design)
 		fmt.Fprintf(&b, "| Go toolchain | `%s` | |\n", s.Toolchain)
 		return b.String(), nil
 	}

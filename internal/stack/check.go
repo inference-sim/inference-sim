@@ -114,6 +114,9 @@ func Diff(committed, built *Stack) []string {
 	if committed.GuidesCommit != built.GuidesCommit {
 		out = append(out, fmt.Sprintf("guides_commit: stack.json %s, guides.lock %s", committed.GuidesCommit, built.GuidesCommit))
 	}
+	if committed.Design != built.Design {
+		out = append(out, fmt.Sprintf("design: stack.json %s, design.lock %s", committed.Design, built.Design))
+	}
 	if committed.Router != built.Router {
 		out = append(out, fmt.Sprintf("router: stack.json %+v, build %+v", committed.Router, built.Router))
 	}

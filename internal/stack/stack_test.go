@@ -131,7 +131,7 @@ func TestStackJSONMatchesTheBuild(t *testing.T) {
 
 // Diff sees each kind of drift.
 func TestDiffSeesEachDrift(t *testing.T) {
-	base := Stack{Kind: Kind, Toolchain: "go1.27.2", GuidesCommit: strings.Repeat("a", 40),
+	base := Stack{Kind: Kind, Toolchain: "go1.27.2", GuidesCommit: strings.Repeat("a", 40), Design: "9.0.0",
 		Modules: []Module{{Path: RouterModule, Version: "v1.0.0-blis.3"}},
 		Engines: []Upstream{{Kind: "vllm", Version: "0.32.0", Commit: "c"}},
 		Router:  Upstream{Kind: "llm-d", Version: "1.0.0", Commit: "r"}}
@@ -148,6 +148,7 @@ func TestDiffSeesEachDrift(t *testing.T) {
 	for name, f := range map[string]func(*Stack){
 		"toolchain":      func(s *Stack) { s.Toolchain = "go1.27.3" },
 		"guides":         func(s *Stack) { s.GuidesCommit = strings.Repeat("b", 40) },
+		"design":         func(s *Stack) { s.Design = "9.1.0" },
 		"module version": func(s *Stack) { s.Modules[0].Version = "v1.0.0-blis.4" },
 		"extra module":   func(s *Stack) { s.Modules = append(s.Modules, Module{Path: "github.com/x/y", Version: "v0.32.0"}) },
 		"engine":         func(s *Stack) { s.Engines[0].Version = "0.31.0" },
@@ -174,6 +175,28 @@ func TestGuidesLockIsOneFullCommit(t *testing.T) {
 			t.Fatal(err)
 		}
 		if _, err := ReadGuidesLock(p); (err == nil) != ok {
+			t.Errorf("%q: err = %v, want ok %v", body, err, ok)
+		}
+	}
+}
+
+// design.lock holds one design version and nothing else, so blis-design's checks read it too.
+func TestDesignLockIsOneVersion(t *testing.T) {
+	dir := t.TempDir()
+	for body, ok := range map[string]bool{
+		"9.0.0\n":        true,
+		"10.2.1":         true,
+		"v9.0.0\n":       false,
+		"9.0\n":          false,
+		"# c\n9.0.0\n":   false,
+		"9.0.0\n9.1.0\n": false,
+		"":               false,
+	} {
+		p := filepath.Join(dir, "design.lock")
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ReadDesignLock(p); (err == nil) != ok {
 			t.Errorf("%q: err = %v, want ok %v", body, err, ok)
 		}
 	}

@@ -25,5 +25,6 @@
     "version": "1.1.0",
     "commit": "16d145f3078621f2ed4a7b795259be4692c58505"
   },
-  "guides_commit": "733f17d8e3c8ebaa25ef7cc4fbda199afe420000"
+  "guides_commit": "733f17d8e3c8ebaa25ef7cc4fbda199afe420000",
+  "design": "9.0.0"
 }
