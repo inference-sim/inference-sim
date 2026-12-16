@@ -59,3 +59,36 @@ func TestEngineKeyedEventsNameThePromptsChains(t *testing.T) {
 		t.Fatalf("a chain-keyed event was rewritten to %s", out[0].Hash)
 	}
 }
+
+// A location-only offload store (Tier set, no tokens) for a hash the router has no chain for must be
+// dropped, not mapped to a chain invented from no tokens: that bogus chain, shared by every such
+// block, would be reused by a later GPU store of the hash (#3085, review kalantar). A GPU store must
+// always name hashBlock(parent chain, its tokens).
+func TestLocationOnlyStoreForAnUnmappedHashDoesNotPoisonTheChain(t *testing.T) {
+	tokens := []sim.TokenID{1, 2, 3, 4}
+	want := hashBlock("", tokens) // the chain the block's own tokens name
+	chains := map[string]*engineChain{}
+	h := "111"
+	gpuStore := sim.KVEvent{Hash: h, Tokens: tokens}
+
+	chainEvents(chains, []sim.KVEvent{gpuStore})                      // block enters the GPU cache
+	chainEvents(chains, []sim.KVEvent{{Removed: true, Hash: h}})      // GPU evicts it; the mapping is dropped
+	cpu := chainEvents(chains, []sim.KVEvent{{Hash: h, Tier: "cpu"}}) // its CPU store arrives after, unmapped
+	if len(cpu) != 0 {
+		t.Errorf("an unmapped location-only store was published as %+v, want it unpublished", cpu)
+	}
+	if chains[h] == nil || chains[h].chain != "" {
+		t.Fatalf("the location-only store should hold a chainless placeholder, got %+v", chains[h])
+	}
+
+	out := chainEvents(chains, []sim.KVEvent{gpuStore}) // the block is cached again
+	if out[0].Hash != want {
+		t.Fatalf("the GPU store names chain %s, want its tokens' chain %s (a bogus chain was reused)", out[0].Hash, want)
+	}
+
+	// A removal of a location-only store that was dropped (its hash never mapped) is skipped, not a
+	// panic.
+	if rm := chainEvents(map[string]*engineChain{}, []sim.KVEvent{{Removed: true, Hash: "999", Tier: "cpu"}}); len(rm) != 0 {
+		t.Errorf("an unmapped tier removal was published as %+v, want it skipped", rm)
+	}
+}
