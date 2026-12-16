@@ -241,81 +241,112 @@ func (d *EngineDriver) noteHandoffs(hs []engine.Handoff) {
 // third, expedited stream, :847-848, 911-915, not modelled here): a step's asynchronous loads are submitted in its post_forward and
 // its stores in the next step's pre_forward, before that step's forward is queued
 // (vllm/v1/worker/gpu/kv_connector.py:191, 243-251@3b3ffc97, a synchronous load in pre_forward, kv_connector.py:196-201@3b3ffc97; offloading/worker.py:240-266@3b3ffc97). Loads therefore never overlap each other, nor stores each other, but a load and a
-// store do.
+// store do. A data-parallel group runs one such worker per rank (its own OffloadingConnector,
+// dpgroup.go), so the handlers are per rank: two ranks' loads, or two ranks' stores, do overlap —
+// the stream is keyed by direction and owning rank (tierStreamOf, inference-sim#2924).
 func (d *EngineDriver) startTierTransfer(t engine.Transfer, demand kernel.TransferDemand, after int64) {
 	if d.OnTierPriced != nil {
 		d.queueTierTransfer(t, demand, after)
 		return
 	}
 	if d.tierFreeAt == nil {
-		d.tierFreeAt = map[engine.TransferKind]int64{}
+		d.tierFreeAt = map[tierStream]int64{}
 	}
-	start := max(after, d.tierFreeAt[t.Kind])
-	d.tierFreeAt[t.Kind] = start + TierTicks(demand)
-	d.schedule(&driverTierTransferDone{at: d.tierFreeAt[t.Kind], id: t.ID})
+	s := d.tierStreamOf(t)
+	start := max(after, d.tierFreeAt[s])
+	d.tierFreeAt[s] = start + TierTicks(demand)
+	d.schedule(&driverTierTransferDone{at: d.tierFreeAt[s], id: t.ID})
 }
 
-// queuedTier is a tier copy waiting for its kind's stream: it may move no earlier than after.
+// tierStream is an offload-tier stream: its direction, and the data-parallel rank whose connector
+// owns it. vLLM's CPU offload worker runs one handler per direction, and each DP rank runs its own
+// OffloadingConnector (dpgroup.go), so a rank's store stream and load stream are its own and never
+// serialise behind another rank's. For an engine that is not a DP group the rank is always 0, one
+// stream per direction as before (tierStreamOf).
+type tierStream struct {
+	kind engine.TransferKind
+	rank int
+}
+
+// tierStreamOf is the stream a tier copy moves on: its direction, and the rank whose connector
+// started it. The owning rank is the engine's to say — it numbered the transfer's ID so the ID
+// names the rank (a group's TierStreamOf, dpgroup.go) — so the host does not read the request (a
+// store can name an already-finished request, offloading.buildStores). An engine that is not a
+// data-parallel group states no rank, and every copy keys to rank 0: one stream per direction,
+// byte-identical to before this change (inference-sim#2924, INV-6/INV-13).
+func (d *EngineDriver) tierStreamOf(t engine.Transfer) tierStream {
+	rank := 0
+	if e, ok := d.eng.(interface {
+		TierStreamOf(engine.TransferID) int
+	}); ok {
+		rank = e.TierStreamOf(t.ID)
+	}
+	return tierStream{kind: t.Kind, rank: rank}
+}
+
+// queuedTier is a tier copy waiting for its stream: it may move no earlier than after.
 type queuedTier struct {
 	id     engine.TransferID
 	demand kernel.TransferDemand
 	after  int64
 }
 
-// queueTierTransfer lines a copy up behind the earlier copies of its kind (a load never overlaps a
-// load, nor a store a store), and starts it when its stream frees and the compute it waits on ends.
+// queueTierTransfer lines a copy up behind the earlier copies on its stream (a load never overlaps a
+// load on the same rank, nor a store a store), and starts it when its stream frees and the compute
+// it waits on ends. Copies on different ranks' streams overlap.
 func (d *EngineDriver) queueTierTransfer(t engine.Transfer, demand kernel.TransferDemand, after int64) {
 	if d.tierQueue == nil {
-		d.tierQueue = map[engine.TransferKind][]queuedTier{}
-		d.tierRunning = map[engine.TransferKind]bool{}
-		d.tierOf = map[engine.TransferID]engine.TransferKind{}
+		d.tierQueue = map[tierStream][]queuedTier{}
+		d.tierRunning = map[tierStream]bool{}
+		d.tierOf = map[engine.TransferID]tierStream{}
 	}
-	d.tierOf[t.ID] = t.Kind
-	d.tierQueue[t.Kind] = append(d.tierQueue[t.Kind], queuedTier{id: t.ID, demand: demand, after: after})
-	d.pumpTier(t.Kind, d.Clock)
+	s := d.tierStreamOf(t)
+	d.tierOf[t.ID] = s
+	d.tierQueue[s] = append(d.tierQueue[s], queuedTier{id: t.ID, demand: demand, after: after})
+	d.pumpTier(s, d.Clock)
 }
 
-// pumpTier starts the head of kind's queue if its stream is free: now when the compute it waits on
-// has ended, else at that instant.
-func (d *EngineDriver) pumpTier(kind engine.TransferKind, now int64) {
-	q := d.tierQueue[kind]
-	if d.tierRunning[kind] || len(q) == 0 {
+// pumpTier starts the head of stream s's queue if that stream is free: now when the compute it
+// waits on has ended, else at that instant.
+func (d *EngineDriver) pumpTier(s tierStream, now int64) {
+	q := d.tierQueue[s]
+	if d.tierRunning[s] || len(q) == 0 {
 		return
 	}
 	head := q[0]
 	if head.after > now {
-		d.schedule(&driverTierStart{at: head.after, kind: kind})
+		d.schedule(&driverTierStart{at: head.after, stream: s})
 		return
 	}
-	d.tierQueue[kind] = q[1:]
-	d.tierRunning[kind] = true
+	d.tierQueue[s] = q[1:]
+	d.tierRunning[s] = true
 	d.OnTierPriced(head.id, head.demand, now)
 }
 
 // driverTierStart wakes a stream whose next copy waits on the compute stream.
 type driverTierStart struct {
-	at   int64
-	kind engine.TransferKind
+	at     int64
+	stream tierStream
 }
 
 func (e *driverTierStart) Timestamp() int64    { return e.at }
 func (e *driverTierStart) Priority() int       { return PriorityQueued }
-func (e *driverTierStart) run(d *EngineDriver) { d.pumpTier(e.kind, e.at) }
+func (e *driverTierStart) run(d *EngineDriver) { d.pumpTier(e.stream, e.at) }
 
 // TierLanded reports at now that the tier copy id (OnTierPriced) has landed: the engine is told, and
-// the next copy of its kind may start.
+// the next copy on its stream may start.
 func (d *EngineDriver) TierLanded(id engine.TransferID, now int64) {
 	defer d.drainPeer(now)
-	kind, ok := d.tierOf[id]
+	s, ok := d.tierOf[id]
 	if !ok {
 		panic(fmt.Sprintf("engine driver: TierLanded(%d): no tier copy by that id is in flight", id))
 	}
 	delete(d.tierOf, id)
-	d.tierRunning[kind] = false
+	d.tierRunning[s] = false
 	if err := d.transferLanded(id, now); err != nil {
 		panic(fmt.Sprintf("engine driver: TransferDone(%d) of a tier transfer: %v", id, err))
 	}
-	d.pumpTier(kind, now)
+	d.pumpTier(s, now)
 	d.kick(now)
 }
 

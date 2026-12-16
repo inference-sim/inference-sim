@@ -582,6 +582,17 @@ func (g *DPGroup) TransferDone(id engine.TransferID, ok bool, now engine.Time) e
 	return g.ranks[int((id-1)%engine.TransferID(len(g.ranks)))].e.TransferDone(id, ok, now)
 }
 
+// TierStreamOf is the rank whose OffloadingConnector started the tier copy id. Each rank numbers
+// its transfer IDs so the ID names it ((id-1) mod ranks == lane == rank, offload.newID), the same
+// decoding TransferDone uses to route the outcome back. The host keys its per-direction tier stream
+// by this rank, so copies from different ranks overlap rather than serialising behind one group
+// stream, as vLLM runs one connector per DP rank (newDPGroup, inference-sim#2924). It reads the ID,
+// not the request, because a store can name an already-finished request (buildStores). An engine
+// alone does not implement this, and the host keeps one stream per direction (byte-identical).
+func (g *DPGroup) TierStreamOf(id engine.TransferID) int {
+	return int((id - 1) % engine.TransferID(len(g.ranks)))
+}
+
 // Finish ends a request on its rank.
 func (g *DPGroup) Finish(id string, why engine.FinishReason, now engine.Time) error {
 	r, ok := g.rankOf[id]

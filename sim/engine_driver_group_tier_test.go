@@ -46,6 +46,152 @@ func externalOffloadDPGroup(t *testing.T, dp int, async bool) *vllm.DPGroup {
 	return g
 }
 
+// runMirroredOffloadDP drives an external dp-rank offload group whose every rank does the same work
+// at the same instants (identical prompts injected to every rank at the same arrival), through the
+// host's shared-link tier path (OnTierPriced, landing 100 us later). It returns the most tier copies
+// of ONE direction (store or load) ever in flight together, and the total copies started. Because a
+// rank's own copies of one direction never overlap (one handler per direction), two same-direction
+// copies in flight together must come from two different ranks' connectors — the overlap
+// inference-sim#2924 is about.
+func runMirroredOffloadDP(t *testing.T, dp int, async bool) (maxSameKind, total int) {
+	t.Helper()
+	g := externalOffloadDPGroup(t, dp, async)
+	views := dprankview.NewEndpointViews(g)
+	drivers := make([]*EngineDriver, len(views))
+	for k, v := range views {
+		drivers[k] = NewEngineDriver(v, EngineDriverConfig{Horizon: 1 << 40, Environment: tierEnv(100)})
+	}
+	for k := range drivers {
+		drivers[k].JoinGroup(drivers[0], k)
+	}
+
+	// kindOf is the direction of each tier copy, read off the leader's in-flight steps: a real step
+	// that starts a copy sits in groupInFlight from the kick that scheduled it until its step end,
+	// and a real-step copy starts at that end (PriorityQueued, before the step-end's PriorityStep),
+	// so the direction is known by the time OnTierPriced fires.
+	kindOf := map[engine.TransferID]engine.TransferKind{}
+	noteKinds := func() {
+		for _, gb := range drivers[0].groupInFlight {
+			for _, tr := range gb.b.TransfersStarted {
+				if tr.Tier != "" {
+					kindOf[tr.ID] = tr.Kind
+				}
+			}
+		}
+	}
+
+	type landing struct {
+		d  *EngineDriver
+		id engine.TransferID
+		at int64
+	}
+	var pending []landing
+	inFlight := map[engine.TransferID]bool{}
+	bump := func() {
+		byKind := map[engine.TransferKind]int{}
+		for id := range inFlight {
+			byKind[kindOf[id]]++
+		}
+		for _, n := range byKind {
+			maxSameKind = max(maxSameKind, n)
+		}
+	}
+	for _, d := range drivers {
+		d.OnTierPriced = func(id engine.TransferID, _ kernel.TransferDemand, at int64) {
+			total++
+			inFlight[id] = true
+			bump()
+			pending = append(pending, landing{d: d, id: id, at: at + 100})
+		}
+	}
+
+	// Every rank runs the same prompts at the same times. The a- and b-family prompts repeat after
+	// others pass through the small GPU cache, so each rank writes its CPU tier and later reads it;
+	// a repeat finds its earlier store landed. IDs are unique across ranks (the contract's rule).
+	at := int64(0)
+	for i, name := range []string{"a", "b", "c", "d", "a2", "b2", "e", "f", "a3", "b3"} {
+		base, n := 100000*(i+1), 96
+		switch name[0] {
+		case 'a':
+			base = 1000
+		case 'b':
+			base = 2000
+		}
+		in := make([]TokenID, 0, n+1)
+		for k := 0; k < n; k++ {
+			in = append(in, TokenID(base+k))
+		}
+		in = append(in, TokenID(i))
+		for k := 0; k < dp; k++ {
+			r := &Request{ID: fmt.Sprintf("%s-r%d", name, k), InputTokens: in, OutputTokens: tokens(3), ArrivalTime: at}
+			r.MaxOutputLen = len(r.OutputTokens)
+			drivers[k].InjectArrivalAt(r, at)
+		}
+		at += 3000
+	}
+
+	for range 400_000 {
+		best, bt := -1, int64(0)
+		for j, d := range drivers {
+			if d.HasPendingEvents() {
+				if tt := d.PeekNextEventTime(); best == -1 || tt < bt {
+					best, bt = j, tt
+				}
+			}
+		}
+		li := -1
+		for j, l := range pending {
+			if li == -1 || l.at < pending[li].at {
+				li = j
+			}
+		}
+		if li >= 0 && (best == -1 || pending[li].at <= bt) {
+			l := pending[li]
+			pending = append(pending[:li], pending[li+1:]...)
+			delete(inFlight, l.id)
+			l.d.TierLanded(l.id, l.at)
+			noteKinds()
+			continue
+		}
+		if best == -1 {
+			return maxSameKind, total
+		}
+		drivers[best].ProcessNextEvent()
+		noteKinds()
+	}
+	t.Fatal("the group never went idle")
+	return maxSameKind, total
+}
+
+// TestExternalDP_PerRankTierStreamsOverlap pins inference-sim#2924: each DP rank's OffloadingConnector
+// moves on its own stream per direction, so two ranks storing (or loading) at one lockstep step
+// overlap rather than serialising behind one group stream. Two same-direction copies in flight
+// together must be two ranks' (a rank's own handler is still one per direction), which the former
+// one-stream cap — tierRunning keyed by direction alone — forbade. The link arbiter still shares the
+// physical links among the overlapping copies, so the cluster's link_peak_concurrent_transfers_tier-*
+// then reads >1.
+//
+// A single-rank deployment is a plain engine, not a group (data_parallel_size 1 builds *vllm.Engine),
+// which does not implement TierStreamOf, so every copy keys to rank 0 — one stream per direction,
+// byte-identical to before this change (INV-6/INV-13). That non-DP path is guarded by
+// TestEngineDriver_TierTransfersRunOneStreamPerDirectionAfterTheirStep and
+// TestEngineDriver_TierCopiesTheHostSharesStartInOrderAndLandWhenTheHostSays, where a lone engine's
+// same-direction copies serialise (two loads run 50-150 then 150-250, never together).
+func TestExternalDP_PerRankTierStreamsOverlap(t *testing.T) {
+	for _, async := range []bool{false, true} {
+		t.Run(fmt.Sprintf("async=%t", async), func(t *testing.T) {
+			maxSameKind, total := runMirroredOffloadDP(t, 2, async)
+			if total == 0 {
+				t.Fatal("no tier copy started: the CPU tier was not exercised")
+			}
+			if maxSameKind < 2 {
+				t.Fatalf("dp=2: at most %d copies of one direction in flight together (of %d copies), want >=2 — ranks' streams must overlap",
+					maxSameKind, total)
+			}
+		})
+	}
+}
+
 // TestExternalDP_GroupTierCopiesLandAndTheGroupGoesIdle pins inference-sim#2922: every CPU-tier copy
 // an external group's steps start is started and lands, every request each rank serves completes,
 // and once they have the group asks for no further step, so the run ends. Copies land through the
