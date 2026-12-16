@@ -1,8 +1,11 @@
 name: design
 
-# The generated block of each AGENTS.md and the pull-request templates match the invariant
-# registry and the design version design.lock names (design §13.2, X31). The design is read
-# from a checkout of blis-design, whose published version folders never change.
+# The design checks (X31, design §13.2). On every pull request: the generated block of each
+# AGENTS.md and pull-request template matches the invariant registry and the design version
+# design.lock names, and the shared X31 checks find no wrong rule link and no copied rule
+# statement. Nightly: the shared check opens or updates one issue when a newer design version is
+# published, and never fails (X25). The design is read from blis-design's main branch, whose
+# published version folders never change; the shared workflow is pinned by commit (X21).
 
 on:
   pull_request:
@@ -10,6 +13,8 @@ on:
   merge_group:
   push:
     branches: [main]
+  schedule:
+    - cron: "17 5 * * *"
 
 permissions:
   contents: read
@@ -20,6 +25,7 @@ concurrency:
 
 jobs:
   generated:
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
@@ -37,3 +43,19 @@ jobs:
       - uses: ./.github/actions/go-toolchain
       - name: Generated design links match the registry and the design
         run: go run ./substrate/tools/invariants render -check -design .blis-design
+
+  x31:
+    if: github.event_name != 'schedule'
+    uses: inference-sim/blis-design/.github/workflows/x31.yml@a978859558c77b77d80e18871feda8b640b743b9
+    with:
+      version-file: design.lock
+
+  x31-nightly:
+    if: github.event_name == 'schedule'
+    permissions:
+      contents: read
+      issues: write
+    uses: inference-sim/blis-design/.github/workflows/x31.yml@a978859558c77b77d80e18871feda8b640b743b9
+    with:
+      version-file: design.lock
+      mode: nightly
