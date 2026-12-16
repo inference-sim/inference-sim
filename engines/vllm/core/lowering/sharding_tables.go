@@ -377,6 +377,12 @@ var decoderTPByArch = map[string]map[string]plan.TPLayout{
 		"GEMM/hc_ffn_fn":   "",
 		"GEMM/mtp_eh_proj": "",
 	},
+	// Hy4-flash's Engram projection is split on its input: each rank holds its own hash heads'
+	// rows of proj_weight, (hc_mult+1, hidden, local width), and all-reduces the partial sums
+	// (vllm/models/hy_v4_flash/common/engram.py:340-366, 431-446@3b3ffc97).
+	"HYV4FlashForConditionalGeneration": {
+		"GEMM/engram_wkv": "row",
+	},
 	"Inkling2ForConditionalGeneration": {
 		"Elementwise/dspark_context_kv_insert": "sharded",
 		"Elementwise/final_norm":               "replicated",
@@ -538,6 +544,15 @@ var collectiveEmitByArch = map[string]map[string]emitCondition{
 	},
 	"Gemma4ForConditionalGeneration": {
 		"layer|true|true|AllReduce|mlp_out|false": "tensor_parallel",
+	},
+	// Hy4-flash's Engram partial projection is all-reduced across TP whenever TP splits the hash
+	// heads (vllm/models/hy_v4_flash/common/engram.py:443-445@3b3ffc97). Its dense layer 0 reduces
+	// under any TP layout: the feed-forward defers its reduction to the sandwich norm's fused
+	// all-reduce, or reduces itself when sequence-parallel MoE turns that off
+	// (vllm/models/hy_v4_flash/nvidia/moe.py:13-21, 47-62@3b3ffc97).
+	"HYV4FlashForConditionalGeneration": {
+		"layer|false|true|AllReduce|mlp_out|false":       "tensor_parallel",
+		"layer|true|true|AllReduce|engram_wkv_out|false": "tensor_parallel",
 	},
 	"Inkling2ForConditionalGeneration": {
 		"layer|false|true|AllReduce|mlp_out|false": "tensor_parallel",

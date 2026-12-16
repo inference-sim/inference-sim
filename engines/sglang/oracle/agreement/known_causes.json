@@ -945,6 +945,7 @@
   "gpt-oss-20b",
   "granite-4.2-30b",
   "granite-guardian-4.1-8b",
+  "hy4-flash",
   "kimi-k3-dspark",
   "kimi-k3.1-dspark",
   "mimo-v2.5",
@@ -1071,6 +1072,7 @@
   "gpt-oss-20b": "GptOssForCausalLM is native at SGLang c4af57ff93f301846fa1da4c31f8523c08c7510d (python/sglang/srt/models/gpt_oss.py:1451, EntryClass) and new to the catalog in this change, and the agreement space was not re-recorded with it: enrolment needs gen_cases.py run over the whole catalog, which changes the committed cases' sha256, and record.py then re-records every case's verdict at the pin, including the hash-pinned configs fetched with the access token",
   "granite-4.2-30b": "GraniteForCausalLM is native at SGLang c4af57ff93f301846fa1da4c31f8523c08c7510d (python/sglang/srt/models/granite.py:541, EntryClass) and new to the catalog in this change, and the agreement space was not re-recorded with it: enrolment needs gen_cases.py run over the whole catalog, which changes the committed cases' sha256, and record.py then re-records every case's verdict at the pin, including the hash-pinned configs fetched with the access token",
   "granite-guardian-4.1-8b": "GraniteForCausalLM is native at SGLang c4af57ff93f301846fa1da4c31f8523c08c7510d (python/sglang/srt/models/granite.py:541, EntryClass) and new to the catalog in this change, and the agreement space was not re-recorded with it: enrolment needs gen_cases.py run over the whole catalog, which changes the committed cases' sha256, and record.py then re-records every case's verdict at the pin, including the hash-pinned configs fetched with the access token",
+  "hy4-flash": "SGLang does not lower the architecture in BLIS (inference-sim/inference-sim#3083, every SGLang cell of the support matrix), and it is new to the catalog in this change, and the agreement space was not re-recorded with it: enrolment needs gen_cases.py run over the whole catalog, which changes the committed cases' sha256, and record.py then re-records every case's verdict at the pin, including the hash-pinned configs fetched with the access token",
   "mimo-v2.5": "SGLang does not lower the architecture in BLIS (inference-sim/inference-sim#2344, every SGLang cell of the support matrix), and it is new to the catalog in this change, and the agreement space was not re-recorded with it: enrolment needs gen_cases.py run over the whole catalog, which changes the committed cases' sha256, and record.py then re-records every case's verdict at the pin, including the hash-pinned configs fetched with the access token",
   "qwen3-coder-480b-a35b-instruct": "Qwen3MoeForCausalLM is native at SGLang c4af57ff93f301846fa1da4c31f8523c08c7510d (engines/sglang/config/models.go:24) and new to the catalog in this change, and the agreement space was not re-recorded with it: enrolment needs gen_cases.py run over the whole catalog, which changes the committed cases' sha256, and record.py then re-records every case's verdict at the pin, including the hash-pinned configs fetched with the access token"
  }
