@@ -178,15 +178,23 @@ func runMirroredOffloadDP(t *testing.T, dp int, async bool) (maxSameKind, total 
 // TestEngineDriver_TierCopiesTheHostSharesStartInOrderAndLandWhenTheHostSays, where a lone engine's
 // same-direction copies serialise (two loads run 50-150 then 150-250, never together).
 func TestExternalDP_PerRankTierStreamsOverlap(t *testing.T) {
+	const dp = 2
 	for _, async := range []bool{false, true} {
 		t.Run(fmt.Sprintf("async=%t", async), func(t *testing.T) {
-			maxSameKind, total := runMirroredOffloadDP(t, 2, async)
+			maxSameKind, total := runMirroredOffloadDP(t, dp, async)
 			if total == 0 {
 				t.Fatal("no tier copy started: the CPU tier was not exercised")
 			}
 			if maxSameKind < 2 {
-				t.Fatalf("dp=2: at most %d copies of one direction in flight together (of %d copies), want >=2 — ranks' streams must overlap",
-					maxSameKind, total)
+				t.Fatalf("dp=%d: at most %d copies of one direction in flight together (of %d copies), want >=2 — ranks' streams must overlap",
+					dp, maxSameKind, total)
+			}
+			// A rank's own handler is one per direction, so a rank never has two same-direction copies
+			// in flight at once: at most one per rank, so at most dp across the group. Keying the stream
+			// by transfer ID rather than rank (every copy its own stream) would break this upper bound.
+			if maxSameKind > dp {
+				t.Fatalf("dp=%d: %d copies of one direction in flight together (of %d copies), want <=%d — a rank's same-direction copies must still serialise",
+					dp, maxSameKind, total, dp)
 			}
 		})
 	}
