@@ -67,8 +67,9 @@ jobs:
         run: |
           set -uo pipefail
           z="$RUNNER_TEMP/zstd/zstd"; src="$HOME/.cache/go-build"
-          unpacked=$(du -sb "$src" 2>/dev/null | cut -f1); unpacked=${unpacked:-0}
-          if [ "${unpacked:-0}" -lt 1000000 ]; then
+          unpacked=0
+          if [ -d "$src" ]; then unpacked=$(du -sb "$src" | cut -f1); fi
+          if [ "$unpacked" -lt 1000000 ]; then
             echo "zstd-measure runner=$RUNNER_NAME SKIPPED (cache empty/tiny: ${unpacked} bytes — restore missed)" | tee -a "$RUNNER_TEMP/times"
           else
             tar -C "$src" -cf "$RUNNER_TEMP/cache.tar" . 2>/dev/null
