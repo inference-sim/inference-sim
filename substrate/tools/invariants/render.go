@@ -17,11 +17,25 @@ import (
 // alone.
 const (
 	beginPrefix = "<!-- BEGIN GENERATED: design, "
-	beginSuffix = " (go run ./substrate/tools/invariants render -design <blis-design checkout>; do not edit) -->"
 	endMarker   = "<!-- END GENERATED: design -->"
 )
 
-func beginMarker(repo string) string { return beginPrefix + repo + beginSuffix }
+// registryDir is where the invariant registry is in inference-sim's tree. A root that has it is
+// inference-sim's own tree; any other root is another repository, which runs this tool from
+// inference-sim at the version it pins.
+const registryDir = "substrate/contracts/invariants"
+
+// tool is the command that runs this tool, as a reader of the rendered files runs it.
+func tool(home bool) string {
+	if home {
+		return "go run ./substrate/tools/invariants"
+	}
+	return "inference-sim's substrate/tools/invariants, at the inference-sim version this repository pins,"
+}
+
+func beginMarker(repo string, home bool) string {
+	return beginPrefix + repo + " (" + tool(home) + " render -design <blis-design checkout>; do not edit) -->"
+}
 
 // The files render looks in for a generated block: every AGENTS.md, and every pull-request
 // template.
@@ -206,7 +220,7 @@ func practices(inv invariants.Invariant, repo string) []invariants.Check {
 // design version followed, and the rules no check decides there, by identifier with a link to
 // each rule's section. Those are the rules an agent follows on every change (guidance), the
 // maintainer practices, and the review questions.
-func renderAgents(reg *invariants.Registry, d design, repo string) (string, error) {
+func renderAgents(reg *invariants.Registry, d design, repo string, home bool) (string, error) {
 	var b strings.Builder
 	var errs []string
 	link := func(id string) string {
@@ -216,12 +230,17 @@ func renderAgents(reg *invariants.Registry, d design, repo string) (string, erro
 		}
 		return l
 	}
-	b.WriteString(beginMarker(repo) + "\n")
+	b.WriteString(beginMarker(repo, home) + "\n")
 	b.WriteString("## The design\n\n")
 	fmt.Fprintf(&b, "This repository follows [BLIS design v%s](%s), the version `%s` names (%s).\n", d.version, d.pageURL(), designLock, link("X31"))
 	b.WriteString("Each rule below applies to a change here and asks something of a person or an agent; each\n")
 	b.WriteString("links to its section of that version. The checks this repository runs for every rule are in\n")
-	b.WriteString("the invariant registry, `substrate/contracts/invariants/`.\n")
+	if home {
+		b.WriteString("the invariant registry, `substrate/contracts/invariants/`.\n")
+	} else {
+		b.WriteString("inference-sim's invariant registry, substrate/contracts/invariants/ at the inference-sim\n")
+		b.WriteString("version this repository pins.\n")
+	}
 
 	var guidance, items []string
 	for _, inv := range reg.Invariants {
@@ -246,8 +265,13 @@ func renderAgents(reg *invariants.Registry, d design, repo string) (string, erro
 	if qs := reg.Questions(repo); len(qs) > 0 {
 		b.WriteString("\n### Review questions\n\n")
 		b.WriteString("The design asks each question below in the rule's section, numbered in the order it gives\n")
-		b.WriteString("them. When a pull request changes one of the paths listed (`go run ./substrate/tools/invariants\n")
-		b.WriteString("questions -repo <repository> -changed <file>`), the review agent answers it yes or no in a\n")
+		if home {
+			b.WriteString("them. When a pull request changes one of the paths listed (`go run ./substrate/tools/invariants\n")
+			b.WriteString("questions -repo <repository> -changed <file>`), the review agent answers it yes or no in a\n")
+		} else {
+			b.WriteString("them. When a pull request changes one of the paths listed (the questions command of\n")
+			b.WriteString("inference-sim's substrate/tools/invariants), the review agent answers it yes or no in a\n")
+		}
 		b.WriteString("review comment, with the files and lines that support the answer. No check waits on a\n")
 		b.WriteString("question.\n\n")
 		for _, q := range qs {
@@ -286,7 +310,7 @@ func triggerText(id string, t invariants.Trigger) string {
 
 // renderTemplate writes the pull-request template for one repository. The checklist names
 // the process rules a contributor keeps by hand, by identifier with a link to each.
-func renderTemplate(reg *invariants.Registry, d design, repo string) (string, error) {
+func renderTemplate(reg *invariants.Registry, d design, repo string, home bool) (string, error) {
 	var errs []string
 	link := func(id string) string {
 		l, err := d.link(id)
@@ -296,7 +320,7 @@ func renderTemplate(reg *invariants.Registry, d design, repo string) (string, er
 		return l
 	}
 	var b strings.Builder
-	b.WriteString(beginMarker(repo) + "\n")
+	b.WriteString(beginMarker(repo, home) + "\n")
 	fmt.Fprintf(&b, `## Summary
 
 <!-- One to three sentences: what this pull request does and why. -->
@@ -365,11 +389,17 @@ func blockRepo(s string) (string, bool) {
 		return "", false
 	}
 	rest := s[i+len(beginPrefix):]
-	j := strings.Index(rest, beginSuffix)
-	if j < 0 {
+	j := strings.Index(rest, " (")
+	if j < 0 || strings.Contains(rest[:j], "\n") {
 		return "", true
 	}
-	return rest[:j], true
+	repo := rest[:j]
+	for _, home := range []bool{true, false} {
+		if strings.HasPrefix(s[i:], beginMarker(repo, home)) {
+			return repo, true
+		}
+	}
+	return "", true
 }
 
 // splice replaces the generated block in an existing file. It refuses a file with no block or

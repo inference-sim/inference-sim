@@ -55,9 +55,12 @@ func designCheckout(t *testing.T) string {
 func repoRoot(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, registryDir), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	writeFile(t, root, designLock, "9.0.0\n")
-	writeFile(t, root, "AGENTS.md", "# Rules\n\n"+beginMarker("inference-sim")+"\n"+endMarker+"\n")
-	writeFile(t, root, ".github/pull_request_template.md", beginMarker("inference-sim")+"\n"+endMarker+"\n")
+	writeFile(t, root, "AGENTS.md", "# Rules\n\n"+beginMarker("inference-sim", true)+"\n"+endMarker+"\n")
+	writeFile(t, root, ".github/pull_request_template.md", beginMarker("inference-sim", true)+"\n"+endMarker+"\n")
 	return root
 }
 
@@ -158,7 +161,7 @@ func TestReviewQuestionsListTheirTriggers(t *testing.T) {
 		}},
 	}}
 	d := design{version: "9.0.0", sections: map[string]string{"X1": "s4", "X2": "s4", "X31": "s4-1"}}
-	s, err := renderAgents(reg, d, "inference-sim")
+	s, err := renderAgents(reg, d, "inference-sim", true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -256,19 +259,19 @@ func TestParseDesignFindsEachRulesSection(t *testing.T) {
 // render keeps the hand-written part of AGENTS.md and replaces only the generated block.
 func TestRenderKeepsHandWrittenText(t *testing.T) {
 	root, des := repoRoot(t), designCheckout(t)
-	writeFile(t, root, "AGENTS.md", "# Rules\n\nKeep this.\n\n"+beginMarker("inference-sim")+"\nold\n"+endMarker+"\n\nAnd this.\n")
+	writeFile(t, root, "AGENTS.md", "# Rules\n\nKeep this.\n\n"+beginMarker("inference-sim", true)+"\nold\n"+endMarker+"\n\nAnd this.\n")
 	if _, stderr, err := runIn(t, "render", "-root", root, "-design", des); err != nil {
 		t.Fatalf("%v\n%s", err, stderr)
 	}
 	raw, _ := os.ReadFile(filepath.Join(root, "AGENTS.md"))
 	s := string(raw)
-	if !strings.HasPrefix(s, "# Rules\n\nKeep this.\n\n"+beginMarker("inference-sim")) || !strings.HasSuffix(s, endMarker+"\n\nAnd this.\n") || strings.Contains(s, "\nold\n") {
+	if !strings.HasPrefix(s, "# Rules\n\nKeep this.\n\n"+beginMarker("inference-sim", true)) || !strings.HasSuffix(s, endMarker+"\n\nAnd this.\n") || strings.Contains(s, "\nold\n") {
 		t.Fatalf("render did not replace only the block:\n%s", s)
 	}
 	for name, body := range map[string]string{
-		"repeated markers": beginMarker("inference-sim") + "\n" + beginMarker("inference-sim") + "\n" + endMarker + "\n",
-		"no end marker":    beginMarker("inference-sim") + "\n",
-		"unknown repo":     beginMarker("no-such-repo") + "\n" + endMarker + "\n",
+		"repeated markers": beginMarker("inference-sim", true) + "\n" + beginMarker("inference-sim", true) + "\n" + endMarker + "\n",
+		"no end marker":    beginMarker("inference-sim", true) + "\n",
+		"unknown repo":     beginMarker("no-such-repo", true) + "\n" + endMarker + "\n",
 		"garbled marker":   beginPrefix + "inference-sim (stale) -->\n" + endMarker + "\n",
 		"no block":         "# Rules, block deleted\n",
 		"old marker":       "<!-- BEGIN GENERATED: invariants (go run ./tools/invariants render; do not edit) -->\nX1 text\n<!-- END GENERATED: invariants -->\n",
@@ -291,7 +294,7 @@ func TestRenderKeepsHandWrittenText(t *testing.T) {
 // checkout of blis-design inside the root is not rendered.
 func TestRenderSkipsDotDirectories(t *testing.T) {
 	root, des := repoRoot(t), designCheckout(t)
-	hidden := writeFile(t, root, ".blis-design/AGENTS.md", beginMarker("inference-sim")+"\nold\n"+endMarker+"\n")
+	hidden := writeFile(t, root, ".blis-design/AGENTS.md", beginMarker("inference-sim", true)+"\nold\n"+endMarker+"\n")
 	if _, stderr, err := runIn(t, "render", "-root", root, "-design", des); err != nil {
 		t.Fatalf("%v\n%s", err, stderr)
 	}
@@ -365,7 +368,7 @@ func TestAPracticeIsListedInTheMaintainerChecklist(t *testing.T) {
 		Checks: []invariants.Check{{Repo: "blis-substrate", Check: "Tags are protected", Runs: invariants.RunsPractice, Status: "ci"}},
 	}}}
 	d := design{version: "9.0.0", sections: map[string]string{"T-1": "s4-2", "X31": "s4-1"}}
-	s, err := renderAgents(reg, d, "blis-substrate")
+	s, err := renderAgents(reg, d, "blis-substrate", true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -373,7 +376,35 @@ func TestAPracticeIsListedInTheMaintainerChecklist(t *testing.T) {
 		t.Errorf("practice not in the checklist:\n%s", s)
 	}
 	reg.Invariants[0].Checks = nil
-	if s, _ := renderAgents(reg, d, "blis-substrate"); strings.Contains(s, "Maintainer practices") {
+	if s, _ := renderAgents(reg, d, "blis-substrate", true); strings.Contains(s, "Maintainer practices") {
 		t.Errorf("empty checklist rendered:\n%s", s)
+	}
+}
+
+// Another repository runs this tool from inference-sim at the version it pins, so its block
+// names no path of inference-sim's tree as its own and says where the tool and the registry are.
+// Known-bad input (X18): a block naming inference-sim's own paths for another repository.
+func TestRenderForAnotherRepositoryNamesInferenceSimsTool(t *testing.T) {
+	root, des := t.TempDir(), designCheckout(t)
+	writeFile(t, root, designLock, "9.0.0\n")
+	writeFile(t, root, "AGENTS.md", "# Rules\n\n"+beginMarker("blis-config-search", false)+"\n"+endMarker+"\n")
+	writeFile(t, root, ".github/pull_request_template.md", beginMarker("blis-config-search", false)+"\n"+endMarker+"\n")
+	if _, stderr, err := runIn(t, "render", "-root", root, "-design", des); err != nil {
+		t.Fatalf("%v\n%s", err, stderr)
+	}
+	if _, stderr, err := runIn(t, "render", "-check", "-root", root, "-design", des); err != nil {
+		t.Fatalf("a fresh render does not pass its own check: %v\n%s", err, stderr)
+	}
+	agents, _ := os.ReadFile(filepath.Join(root, "AGENTS.md"))
+	s := string(agents)
+	for _, bad := range []string{"go run ./substrate/", "`substrate/"} {
+		if strings.Contains(s, bad) {
+			t.Errorf("blis-config-search's AGENTS.md names inference-sim's own path %q:\n%s", bad, s)
+		}
+	}
+	for _, want := range []string{"BEGIN GENERATED: design, blis-config-search (", "inference-sim's invariant registry"} {
+		if !strings.Contains(s, want) {
+			t.Errorf("blis-config-search's AGENTS.md lacks %q:\n%s", want, s)
+		}
 	}
 }

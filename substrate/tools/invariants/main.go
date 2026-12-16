@@ -107,6 +107,8 @@ func run(args []string, stdout, stderr io.Writer) error {
 func outputs(reg *invariants.Registry, d design, root string) (map[string]string, error) {
 	out := map[string]string{}
 	blocks := 0
+	st, serr := os.Stat(filepath.Join(root, registryDir))
+	home := serr == nil && st.IsDir()
 	err := filepath.WalkDir(root, func(p string, e fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -125,7 +127,7 @@ func outputs(reg *invariants.Registry, d design, root string) (map[string]string
 			}
 			return nil
 		}
-		var renderer func(*invariants.Registry, design, string) (string, error)
+		var renderer func(*invariants.Registry, design, string, bool) (string, error)
 		switch e.Name() {
 		case agentsName:
 			renderer = renderAgents
@@ -146,12 +148,12 @@ func outputs(reg *invariants.Registry, d design, root string) (map[string]string
 			if !ok {
 				// Every AGENTS.md and template holds the block (design §13.2), so a deleted block or
 				// a changed marker fails rather than drops out of the check.
-				return fmt.Errorf("%s: no generated block; add the markers %q and %q", rel, beginMarker("<repository>"), endMarker)
+				return fmt.Errorf("%s: no generated block; add the markers %q and %q", rel, beginMarker("<repository>", home), endMarker)
 			}
 			if !knownRepo(repo) {
 				return fmt.Errorf("%s: the generated block names %q, not a BLIS repository; the repositories are %s", rel, repo, strings.Join(invariants.Repositories, ", "))
 			}
-			block, err := renderer(reg, d, repo)
+			block, err := renderer(reg, d, repo, home)
 			if err != nil {
 				return fmt.Errorf("%s: %w", rel, err)
 			}
