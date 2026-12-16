@@ -437,6 +437,16 @@ func construct(in Inputs) (*Kernel, error) {
 	for _, r := range k.low.TokenShardedRoles {
 		tokenShardedRoles[r] = true
 	}
+	gatheredRoles := map[string]bool{}
+	for _, r := range k.low.GatheredTokenRoles {
+		gatheredRoles[r] = true
+	}
+	modelRoles := map[string]bool{}
+	for _, lk := range in.Model.LayerKinds {
+		for _, n := range lk.Nodes {
+			modelRoles[n.Role] = true
+		}
+	}
 	// The GEMMs the engine runs inside one fused launch, named by role as the token-sharded ones are.
 	fusedRoles := map[string]bool{}
 	for _, r := range k.low.FusedGEMMRoles {
@@ -447,6 +457,19 @@ func construct(in Inputs) (*Kernel, error) {
 		if !slices.ContainsFunc(in.Model.LayerKinds, func(lk model.LayerKind) bool { return plan.LayerSection(lk.ID) == c.Section }) {
 			return nil, fmt.Errorf("the plan adds a %s to %q (Plan.Collectives.Added), which is no layer kind of the "+
 				"model, so pricing would drop it", c.Op, c.Section)
+		}
+	}
+	// Reject unknown layer kinds and roles before they silently miss their work.
+	for i, e := range k.low.PrefillExchanges {
+		if !slices.ContainsFunc(in.Model.LayerKinds, func(lk model.LayerKind) bool { return lk.ID == e.LayerKind }) {
+			return nil, fmt.Errorf("the plan states Plan.PrefillExchanges[%d] on layer kind %q, which is no layer "+
+				"kind of the model, so pricing would fall back to the inferred gather", i, e.LayerKind)
+		}
+	}
+	for i, r := range k.low.GatheredTokenRoles {
+		if !modelRoles[r] {
+			return nil, fmt.Errorf("the plan names Plan.GatheredTokenRoles[%d] %q, which no node of the model "+
+				"carries, so its work would stay on the local stream unpriced", i, r)
 		}
 	}
 	built, err := price.BuildPlanWith(in.Model, newEmitter(k.low.Collectives.Runs, k.low.Sharding, k.low.Collectives.Added), price.PlanOptions{
@@ -484,6 +507,8 @@ func construct(in Inputs) (*Kernel, error) {
 		TokenSharded: func(n model.Node) bool {
 			return tokenShardedRoles[n.Role]
 		},
+		GatheredTokens:      func(n model.Node) bool { return gatheredRoles[n.Role] },
+		GatheredCacheWrites: k.low.GatheredCacheWrites,
 		Fused: func(n model.Node) bool {
 			return fusedRoles[n.Role]
 		},
