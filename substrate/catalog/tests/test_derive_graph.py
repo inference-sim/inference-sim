@@ -364,7 +364,11 @@ def test_attention_shape_matches_config(d: Path):
             assert n["n_q"] == heads
             assert n["d_h"] == dim
             continue
-        if not (n["kind"] == "swa" and config_of(d).get("architectures") == ["InklingForConditionalGeneration"]):
+        if t.get("num_attention_heads_per_layer") is not None:
+            # Laguna states a query-head count per layer (48 on its full layers, 72 on its window
+            # ones), which the deriver reads layer by layer.
+            assert n["n_q"] in t["num_attention_heads_per_layer"]
+        elif not (n["kind"] == "swa" and config_of(d).get("architectures") == ["InklingForConditionalGeneration"]):
             assert n["n_q"] == t["num_attention_heads"]
         if n["kind"] in ("mla", "sparse_mla"):
             # A latent cache holds one vector per token whatever the config's KV head
