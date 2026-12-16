@@ -1,7 +1,10 @@
 # Diagnostic: is a slow Go build-cache download caused by the cluster's route out, or by
-# GitHub's cache storage? Each job times three downloads made back to back from the same
-# runner: a file from Google (not GitHub), the Go build cache CI restores, and a GitHub
-# release asset. Runs only on a push to the cache-speed-test branch; saves nothing.
+# GitHub's cache storage? And what would zstd (vs the pods' gzip) save? (#2935 step 1.) Each job
+# times three downloads back to back from the same runner (a file from Google, the Go build cache
+# CI restores, a GitHub release asset), then compresses the restored cache both ways on local disk
+# and compares size + compress/decompress time. Runs only on a push to the cache-speed-test
+# branch; saves nothing to the shared Actions cache (the zstd/gzip comparison is local-only, so
+# the 10 GB quota is untouched).
 name: cache-speed-test
 on:
   push:
@@ -42,4 +45,48 @@ jobs:
             https://dl.google.com/go/go1.27.2.linux-amd64.tar.gz | tee -a "$RUNNER_TEMP/times"
           curl -sSfL -o /dev/null -w 'github_release %{size_download} bytes %{time_total} s %{speed_download} B/s\n' \
             https://github.com/golangci/golangci-lint/releases/download/v2.14.0/golangci-lint-2.14.0-linux-amd64.tar.gz | tee -a "$RUNNER_TEMP/times"
-          { echo '```'; echo "runner: $RUNNER_NAME"; cat "$RUNNER_TEMP/times"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      # --- #2935 step 1: what would zstd save vs the pods' gzip? ---
+      # facebook/zstd ships no static Linux binary (their #915), so pin the Ubuntu noble zstd .deb
+      # by sha256 and extract it without root. The pods (buildpack-deps:noble) have no zstd;
+      # ubuntu-latest does, but use the pinned one everywhere for a like-for-like number.
+      - name: Fetch pinned zstd (noble .deb, sha256-checked)
+        run: |
+          set -euo pipefail
+          deb="$RUNNER_TEMP/zstd.deb"
+          curl -sSfL -o "$deb" http://archive.ubuntu.com/ubuntu/pool/main/libz/libzstd/zstd_1.5.5+dfsg2-2build1_amd64.deb
+          echo "bb14385ff3d6df723a686778dc5f87849f720a0add261b5de9bcd4915a490b2a  $deb" | sha256sum -c -
+          dpkg-deb -x "$deb" "$RUNNER_TEMP/zstd-root"
+          install -D "$RUNNER_TEMP/zstd-root/usr/bin/zstd" "$RUNNER_TEMP/zstd/zstd"
+          "$RUNNER_TEMP/zstd/zstd" --version | tee -a "$RUNNER_TEMP/times"
+      # Compress the restored cache both ways on local disk only. No actions/cache save of this
+      # payload, so the shared quota is never touched. gzip is what the pods use today; zstd -19 is
+      # heavier than actions/cache's default but the ratio/one-core-decompress trend is what matters;
+      # -T0 mirrors the action's multi-threaded unpack. Skips cleanly if the restore missed (e.g. a
+      # hosted runner cannot read a pod's gzip entry — itself a data point).
+      - name: Measure gzip vs zstd on the restored cache
+        run: |
+          set -uo pipefail
+          z="$RUNNER_TEMP/zstd/zstd"; src="$HOME/.cache/go-build"
+          unpacked=$(du -sb "$src" 2>/dev/null | cut -f1); unpacked=${unpacked:-0}
+          if [ "${unpacked:-0}" -lt 1000000 ]; then
+            echo "zstd-measure runner=$RUNNER_NAME SKIPPED (cache empty/tiny: ${unpacked} bytes — restore missed)" | tee -a "$RUNNER_TEMP/times"
+          else
+            tar -C "$src" -cf "$RUNNER_TEMP/cache.tar" . 2>/dev/null
+            tarsz=$(wc -c < "$RUNNER_TEMP/cache.tar")
+            d(){ awk -v a="$1" -v b="$2" 'BEGIN{printf "%.1f", b-a}'; }
+            t=$(date +%s.%N); gzip -c "$RUNNER_TEMP/cache.tar" > "$RUNNER_TEMP/c.gz"; gzc=$(d "$t" "$(date +%s.%N)")
+            gzsz=$(wc -c < "$RUNNER_TEMP/c.gz")
+            t=$(date +%s.%N); gzip -dc "$RUNNER_TEMP/c.gz" > /dev/null; gzd=$(d "$t" "$(date +%s.%N)")
+            t=$(date +%s.%N); "$z" -q -T0 -c "$RUNNER_TEMP/cache.tar" > "$RUNNER_TEMP/c.zst"; zsc=$(d "$t" "$(date +%s.%N)")
+            zssz=$(wc -c < "$RUNNER_TEMP/c.zst")
+            t=$(date +%s.%N); "$z" -q -d -c "$RUNNER_TEMP/c.zst" > /dev/null; zsd=$(d "$t" "$(date +%s.%N)")
+            awk -v r="$RUNNER_NAME" -v u="$unpacked" -v tt="$tarsz" -v gs="$gzsz" -v zs="$zssz" \
+                -v gc="$gzc" -v gd="$gzd" -v zc="$zsc" -v zd="$zsd" 'BEGIN{
+                  mb=1048576.0;
+                  printf "zstd-measure runner=%s unpacked=%.0fMB tar=%.0fMB | gzip %.0fMB c=%ss d=%ss | zstd %.0fMB c=%ss d=%ss | size %.2fx decompress %.2fx\n",
+                    r, u/mb, tt/mb, gs/mb, gc, gd, zs/mb, zc, zd, gs/zs, gd/zd }' | tee -a "$RUNNER_TEMP/times"
+          fi
+      - name: Report
+        if: always()
+        run: |
+          { echo '```'; echo "runner: $RUNNER_NAME"; cat "$RUNNER_TEMP/times" 2>/dev/null; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
