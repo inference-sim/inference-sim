@@ -1,0 +1,387 @@
+# The T invariants: the outcomes of one trigger (BLIS target design §12).
+#
+# One record per invariant, in the format of design §13.1: its scope, checks and status. The
+# rule's text is in the design (X31). The AGENTS.md blocks and the pull-request templates are
+# generated from these records and the design (go run ./substrate/tools/invariants render -design
+# <blis-design checkout>). contracts/invariants/doc.go describes every field.
+
+- id: T-M1
+  scope: []
+  checks: []
+  review: null
+  status: new
+  target:
+    status: ci
+    milestone: 5
+  note: >-
+    Added with design v9.0.0; its scope and checks are not yet recorded (inference-sim/inference-sim#3092).
+- id: T-M2
+  scope: []
+  checks: []
+  review: null
+  status: new
+  target:
+    status: ci
+    milestone: 5
+  note: >-
+    Added with design v9.0.0; its scope and checks are not yet recorded (inference-sim/inference-sim#3092).
+- id: T-M3
+  scope: []
+  checks: []
+  review: null
+  status: new
+  target:
+    status: ci
+    milestone: 5
+  note: >-
+    Added with design v9.0.0; its scope and checks are not yet recorded (inference-sim/inference-sim#3092).
+- id: T-D1
+  scope: []
+  checks: []
+  review: null
+  status: new
+  target:
+    status: ci
+    milestone: 5
+  note: >-
+    Added with design v9.0.0; its scope and checks are not yet recorded (inference-sim/inference-sim#3092).
+- id: T-D2
+  scope: []
+  checks: []
+  review: null
+  status: new
+  target:
+    status: ci
+    milestone: 5
+  note: >-
+    Added with design v9.0.0; its scope and checks are not yet recorded (inference-sim/inference-sim#3092).
+- id: T-D3
+  scope: []
+  checks: []
+  review: null
+  status: new
+  target:
+    status: ci
+    milestone: 5
+  note: >-
+    Added with design v9.0.0; its scope and checks are not yet recorded (inference-sim/inference-sim#3092).
+- id: T-D4
+  scope: []
+  checks: []
+  review: null
+  status: new
+  target:
+    status: ci
+    milestone: 5
+  note: >-
+    Added with design v9.0.0; its scope and checks are not yet recorded (inference-sim/inference-sim#3092).
+- id: T-D5
+  scope: []
+  checks: []
+  review: null
+  status: new
+  target:
+    status: ci
+    milestone: 5
+  note: >-
+    Added with design v9.0.0; its scope and checks are not yet recorded (inference-sim/inference-sim#3092).
+- id: T-S1
+  scope: []
+  checks: []
+  review: null
+  status: new
+  target:
+    status: ci
+    milestone: 5
+  note: >-
+    Added with design v9.0.0; its scope and checks are not yet recorded (inference-sim/inference-sim#3092).
+- id: T-A1
+  scope: []
+  checks: []
+  review: null
+  status: new
+  target:
+    status: ci
+    milestone: 5
+  note: >-
+    Added with design v9.0.0; its scope and checks are not yet recorded (inference-sim/inference-sim#3092).
+- id: T-A2
+  scope: []
+  checks: []
+  review: null
+  status: new
+  target:
+    status: ci
+    milestone: 5
+  note: >-
+    Added with design v9.0.0; its scope and checks are not yet recorded (inference-sim/inference-sim#3092).
+- id: T-A3
+  scope: []
+  checks: []
+  review: null
+  status: new
+  target:
+    status: ci
+    milestone: 5
+  note: >-
+    Added with design v9.0.0; its scope and checks are not yet recorded (inference-sim/inference-sim#3092).
+- id: T-A4
+  scope: []
+  checks: []
+  review: null
+  status: new
+  target:
+    status: ci
+    milestone: 5
+  note: >-
+    Added with design v9.0.0; its scope and checks are not yet recorded (inference-sim/inference-sim#3092).
+- id: T-E1
+  scope: []
+  checks: []
+  review: null
+  status: new
+  target:
+    status: ci
+    milestone: 5
+  note: >-
+    Added with design v9.0.0; its scope and checks are not yet recorded (inference-sim/inference-sim#3092).
+- id: T-E2
+  scope: []
+  checks: []
+  review: null
+  status: new
+  target:
+    status: ci
+    milestone: 5
+  note: >-
+    Added with design v9.0.0; its scope and checks are not yet recorded (inference-sim/inference-sim#3092).
+- id: T-E3
+  scope: []
+  checks: []
+  review: null
+  status: new
+  target:
+    status: ci
+    milestone: 5
+  note: >-
+    Added with design v9.0.0; its scope and checks are not yet recorded (inference-sim/inference-sim#3092).
+- id: T-E4
+  scope: []
+  checks: []
+  review: null
+  status: new
+  target:
+    status: ci
+    milestone: 5
+  note: >-
+    Added with design v9.0.0; its scope and checks are not yet recorded (inference-sim/inference-sim#3092).
+- id: T-E5
+  scope: []
+  checks: []
+  review: null
+  status: new
+  target:
+    status: ci
+    milestone: 5
+  note: >-
+    Added with design v9.0.0; its scope and checks are not yet recorded (inference-sim/inference-sim#3092).
+- id: T-E6
+  scope: []
+  checks: []
+  review: null
+  status: new
+  target:
+    status: ci
+    milestone: 5
+  note: >-
+    Added with design v9.0.0; its scope and checks are not yet recorded (inference-sim/inference-sim#3092).
+- id: T-M4
+  scope: []
+  checks: []
+  review: null
+  status: new
+  target:
+    status: ci
+    milestone: 5
+  note: >-
+    Added with design v9.0.0; its scope and checks are not yet recorded (inference-sim/inference-sim#3092).
+- id: T-M5
+  scope: []
+  checks: []
+  review: null
+  status: new
+  target:
+    status: ci
+    milestone: 5
+  note: >-
+    Added with design v9.0.0; its scope and checks are not yet recorded (inference-sim/inference-sim#3092).
+- id: T-N1
+  scope: []
+  checks: []
+  review: null
+  status: new
+  target:
+    status: ci
+    milestone: 5
+  note: >-
+    Added with design v9.0.0; its scope and checks are not yet recorded (inference-sim/inference-sim#3092).
+- id: T-N2
+  scope: []
+  checks: []
+  review: null
+  status: new
+  target:
+    status: ci
+    milestone: 5
+  note: >-
+    Added with design v9.0.0; its scope and checks are not yet recorded (inference-sim/inference-sim#3092).
+- id: T-N3
+  scope: []
+  checks: []
+  review: null
+  status: new
+  target:
+    status: ci
+    milestone: 5
+  note: >-
+    Added with design v9.0.0; its scope and checks are not yet recorded (inference-sim/inference-sim#3092).
+- id: T-B1
+  scope: []
+  checks: []
+  review: null
+  status: new
+  target:
+    status: ci
+    milestone: 5
+  note: >-
+    Added with design v9.0.0; its scope and checks are not yet recorded (inference-sim/inference-sim#3092).
+- id: T-B2
+  scope: []
+  checks: []
+  review: null
+  status: new
+  target:
+    status: ci
+    milestone: 5
+  note: >-
+    Added with design v9.0.0; its scope and checks are not yet recorded (inference-sim/inference-sim#3092).
+- id: T-B3
+  scope: []
+  checks: []
+  review: null
+  status: new
+  target:
+    status: ci
+    milestone: 5
+  note: >-
+    Added with design v9.0.0; its scope and checks are not yet recorded (inference-sim/inference-sim#3092).
+- id: T-C1
+  scope: []
+  checks: []
+  review: null
+  status: new
+  target:
+    status: ci
+    milestone: 5
+  note: >-
+    Added with design v9.0.0; its scope and checks are not yet recorded (inference-sim/inference-sim#3092).
+- id: T-G1
+  scope: []
+  checks: []
+  review: null
+  status: new
+  target:
+    status: ci
+    milestone: 5
+  note: >-
+    Added with design v9.0.0; its scope and checks are not yet recorded (inference-sim/inference-sim#3092).
+- id: T-K1
+  scope: []
+  checks: []
+  review: null
+  status: new
+  target:
+    status: ci
+    milestone: 5
+  note: >-
+    Added with design v9.0.0; its scope and checks are not yet recorded (inference-sim/inference-sim#3092).
+- id: T-G2
+  scope: []
+  checks: []
+  review: null
+  status: new
+  target:
+    status: ci
+    milestone: 5
+  note: >-
+    Added with design v9.0.0; its scope and checks are not yet recorded (inference-sim/inference-sim#3092).
+- id: T-L1
+  scope: []
+  checks: []
+  review: null
+  status: new
+  target:
+    status: ci
+    milestone: 5
+  note: >-
+    Added with design v9.0.0; its scope and checks are not yet recorded (inference-sim/inference-sim#3092).
+- id: T-F1
+  scope: []
+  checks: []
+  review: null
+  status: new
+  target:
+    status: ci
+    milestone: 5
+  note: >-
+    Added with design v9.0.0; its scope and checks are not yet recorded (inference-sim/inference-sim#3092).
+- id: T-R1
+  scope: []
+  checks: []
+  review: null
+  status: new
+  target:
+    status: ci
+    milestone: 5
+  note: >-
+    Added with design v9.0.0; its scope and checks are not yet recorded (inference-sim/inference-sim#3092).
+- id: T-R2
+  scope: []
+  checks: []
+  review: null
+  status: new
+  target:
+    status: ci
+    milestone: 5
+  note: >-
+    Added with design v9.0.0; its scope and checks are not yet recorded (inference-sim/inference-sim#3092).
+- id: T-R3
+  scope: []
+  checks: []
+  review: null
+  status: new
+  target:
+    status: ci
+    milestone: 5
+  note: >-
+    Added with design v9.0.0; its scope and checks are not yet recorded (inference-sim/inference-sim#3092).
+- id: T-R4
+  scope: []
+  checks: []
+  review: null
+  status: new
+  target:
+    status: ci
+    milestone: 5
+  note: >-
+    Added with design v9.0.0; its scope and checks are not yet recorded (inference-sim/inference-sim#3092).
+- id: T-R5
+  scope: []
+  checks: []
+  review: null
+  status: new
+  target:
+    status: ci
+    milestone: 5
+  note: >-
+    Added with design v9.0.0; its scope and checks are not yet recorded (inference-sim/inference-sim#3092).

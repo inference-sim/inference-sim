@@ -35,8 +35,10 @@ questions`). When a pull request changes one of the paths listed, the review age
 yes or no in a review comment, with the files and lines that support the answer. No check
 waits on a question.
 
+- [X2](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s4) The review agent decides whether it applies, and may mark it with the label `review:X2`.
+- [X3](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s4) The review agent decides whether it applies, and may mark it with the label `review:X3`.
 - [X3](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s4) Paths: `sim/engine_driver*.go`, `sim/instance_state.go`, `sim/request.go`, `sim/event_queue.go`, `sim/engine_records.go`, `sim/dp_modes.go`, `sim/cluster/**`, except `**/*_test.go`.
 - [X6](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s4) The review agent decides whether it applies, and may mark it with the label `review:X6`.
 - [X7](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s4) The review agent decides whether it applies, and may mark it with the label `review:X7`.
-- [DEV-12](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s8-10) The review agent decides whether it applies, and may mark it with the label `review:DEV-12`.
+- [X26](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s4-proc) The review agent decides whether it applies, and may mark it with the label `review:X26`.
 <!-- END GENERATED: design -->

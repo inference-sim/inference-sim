@@ -21,7 +21,9 @@ func mustEmbedded(t *testing.T) *Registry {
 // milestones agree. testdata/plan-status.tsv is the table as published. While the M2 substrate
 // stack is open, a layer holds only part of the registry's end state, so
 // testdata/stack-differences.tsv lists the rows allowed to differ; the test fails on a
-// difference not listed and on a listed row that no longer differs.
+// difference not listed and on a listed row that no longer differs. The table predates design
+// v9.0.0, so only the rules both hold are compared: a row for a rule v9.0.0 retired
+// (retiredInV9) is skipped, and a rule v9.0.0 added has no row (TestCommittedRegistryIsValid counts the records).
 func TestRegistryAgreesWithThePlan(t *testing.T) {
 	reg := mustEmbedded(t)
 	allowed := stackDifferences(t)
@@ -46,7 +48,9 @@ func TestRegistryAgreesWithThePlan(t *testing.T) {
 		id, status, by := cols[0], cols[1], cols[2]
 		inv, ok := reg.Get(id)
 		if !ok {
-			t.Errorf("the plan lists %s; the registry has no such record", id)
+			if !retiredInV9[id] {
+				t.Errorf("the plan lists %s; the registry has no such record", id)
+			}
 			continue
 		}
 		got := MilestoneLabel(inv.Target.Milestone)
@@ -70,9 +74,16 @@ func TestRegistryAgreesWithThePlan(t *testing.T) {
 			t.Errorf("%s is listed in testdata/stack-differences.tsv but no longer differs from the plan; delete the row", id)
 		}
 	}
-	if rows != len(reg.Invariants) {
-		t.Errorf("the plan lists %d invariants, the registry %d", rows, len(reg.Invariants))
+	if rows == 0 {
+		t.Error("plan-status.tsv has no rows")
 	}
+}
+
+// retiredInV9 are the rules the plan table lists that design v9.0.0 retired (KVS-1 to KVS-7,
+// X10) or merged into another (LIF-4, into LIF-3), per its Appendix C.
+var retiredInV9 = map[string]bool{
+	"KVS-1": true, "KVS-2": true, "KVS-3": true, "KVS-4": true, "KVS-5": true, "KVS-6": true, "KVS-7": true,
+	"X10": true, "LIF-4": true,
 }
 
 type stackDiff struct{ status, by string }
@@ -109,24 +120,23 @@ func TestCommittedRegistryIsValid(t *testing.T) {
 	for _, inv := range reg.Invariants {
 		reviews += len(inv.Review)
 	}
-	// X1 has two questions; X2 to X9, RTR-2, RTR-6, DEV-12, VAL-11, D1 and D7 one each.
-	if reviews != 17 {
-		t.Errorf("the registry holds %d review questions; the design asks 17", reviews)
+	// Design v9.0.0 asks two for each of X1, X2 and X3, and one for each of X4 to X9, X26, X30,
+	// RTR-2 and RTR-6.
+	if reviews != 16 {
+		t.Errorf("the registry holds %d review questions; the design asks 16", reviews)
+	}
+	if len(reg.Invariants) != 220 {
+		t.Errorf("the registry holds %d records; design v9.0.0 defines 220 rules", len(reg.Invariants))
 	}
 }
 
 const goodRecord = `- id: X1
-  section: §4
-  statement: Users configure BLIS with the upstream's own configuration.
   scope: [blis-vllm, inference-sim]
   checks:
     - {repo: blis-vllm, check: fields are classified, runs: pull_request, status: ci, test: TestA}
     - {repo: inference-sim, check: router flags reach the router, runs: pull_request, status: new}
   review:
-    - question: Does this new field describe something the real system observes?
-      expertise: contracts owners
-      when: a key is added to the environment list
-      applies_when: {repos: [blis-substrate], paths: [contracts/spec/scenario/**]}
+    - applies_when: {repos: [blis-substrate], paths: [contracts/spec/scenario/**]}
   status: partial
   target: {status: ci, milestone: 4}
 `
@@ -140,6 +150,19 @@ func fsWith(x string) fstest.MapFS {
 	}
 	m["x.yaml"] = &fstest.MapFile{Data: []byte(x)}
 	return m
+}
+
+// A record with no check loads when its note says why, and a trigger outcome belongs in t.yaml.
+func TestLoadAcceptsARecordWithNoCheckAndATriggerOutcome(t *testing.T) {
+	m := fsWith("[]\n")
+	m["t.yaml"] = &fstest.MapFile{Data: []byte("- id: T-A1\n  scope: []\n  checks: []\n  status: new\n  target: {status: ci, milestone: 5}\n  note: not yet recorded\n")}
+	reg, err := LoadFS(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := reg.Get("T-A1"); !ok {
+		t.Fatal("T-A1 did not load")
+	}
 }
 
 func TestLoadAcceptsAWellFormedRecord(t *testing.T) {
@@ -171,13 +194,14 @@ func TestLoadRefusesMalformedRecords(t *testing.T) {
 		{"a practice with a known-bad input", "runs: pull_request, status: new}", "runs: practice, status: new, known_bad: 'x: TestB'}", "no program runs: it has no test"},
 		{"status disagrees with checks", "  status: partial\n", "  status: ci\n", `status "ci" disagrees with its checks`},
 		{"status review", "  status: partial\n", "  status: review\n", "no invariant in the design is enforced by review alone"},
-		{"no checks", "  checks:\n    - {repo: blis-vllm, check: fields are classified, runs: pull_request, status: ci, test: TestA}\n    - {repo: inference-sim, check: router flags reach the router, runs: pull_request, status: new}\n", "  checks: []\n", "has no check"},
+		{"no checks and no note", "  scope: [blis-vllm, inference-sim]\n  checks:\n    - {repo: blis-vllm, check: fields are classified, runs: pull_request, status: ci, test: TestA}\n    - {repo: inference-sim, check: router flags reach the router, runs: pull_request, status: new}\n", "  scope: []\n  checks: []\n", "has no check and no note"},
 		{"target already reached", "milestone: 4}", "milestone: null}", "target.milestone is null"},
-		{"bad section", "section: §4", "section: 4", "is not a design section"},
+		{"a field the design holds", "  status: partial\n", "  status: partial\n  statement: the rule's text\n", "field statement not found"},
+		{"a trigger outcome in another family", "- id: X1", "- id: T-A1", "does not belong in this file"},
 		{"applies_when without paths", "paths: [contracts/spec/scenario/**]", "paths: []", "applies_when needs repos and paths"},
 		{"glob with a partial **", "contracts/spec/scenario/**", "contracts/spec/scen**", "** must be a whole path segment"},
 		{"absolute glob", "paths: [contracts/spec/scenario/**]", "paths: [/contracts]", "must be a relative path"},
-		{"review without expertise", "      expertise: contracts owners\n", "", "needs question, expertise and when"},
+		{"a review question's text", "    - applies_when:", "    - question: Is it?\n      applies_when:", "field question not found"},
 		{"duplicate record", "", "", "is defined again"},
 		{"carriage return", "  status: partial\n", "  status: partial\r\n", "carriage return"},
 	}
@@ -262,8 +286,6 @@ func TestTriggerMatchesHonoursRepoAndExclude(t *testing.T) {
 // automated check at ci and one practice at new is partial.
 func TestAPracticeIsValidWithoutATest(t *testing.T) {
 	doc := `- id: X1
-  section: §4
-  statement: A practice and a program keep this rule.
   scope: [blis-vllm]
   checks:
     - {repo: blis-vllm, check: the protected branch requires the named checks, runs: practice, status: ci}

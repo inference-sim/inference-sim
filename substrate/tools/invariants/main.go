@@ -13,7 +13,8 @@
 //	    heading, and fail if any does not exist (X14).
 //	go run ./substrate/tools/invariants questions -repo <name> -changed <file>
 //	    Print, as a Markdown checklist, the review questions whose triggers match the
-//	    changed paths listed one per line in <file> (design §13.2).
+//	    changed paths listed one per line in <file> (design §13.2), each by its rule and its
+//	    place among the questions that rule's section asks.
 //
 // Every subcommand exits 0 on success, 1 when a check fails, and 2 on a usage error.
 package main
@@ -198,8 +199,7 @@ func render(reg *invariants.Registry, d design, root string, check bool, stderr 
 	return nil
 }
 
-// citedID matches an identifier-shaped token. Trigger outcomes (T-…) are accepted as
-// names of design text but are not registry records, so they are reported separately.
+// citedID matches an identifier-shaped token, a trigger outcome (T-A1) included.
 var citedID = regexp.MustCompile(`\b(?:T-[A-Z]\d+|X\d+|D\d+|[A-Z]{3}-\d+)\b`)
 
 // invariantsSection returns the text under the body's "## Invariants" heading.
@@ -247,10 +247,6 @@ func cited(reg *invariants.Registry, bodyPath string, stdout, stderr io.Writer) 
 			continue
 		}
 		seen[id] = true
-		if strings.HasPrefix(id, "T-") {
-			_, _ = fmt.Fprintf(stdout, "%s\ttrigger outcome\n", id)
-			continue
-		}
 		inv, ok := reg.Get(id)
 		if !ok {
 			_, _ = fmt.Fprintf(stderr, "%s is cited but is not in the invariant registry (X14)\n", id)
@@ -298,7 +294,7 @@ func questions(reg *invariants.Registry, repo, changedPath string, stdout io.Wri
 			more = fmt.Sprintf(" and %d more", len(hit)-3)
 			hit = hit[:3]
 		}
-		_, _ = fmt.Fprintf(stdout, "- [ ] **%s** %s Expertise: %s. (changed: `%s`%s) Answer: \n", q.ID, q.Question, q.Expertise, strings.Join(hit, "`, `"), more)
+		_, _ = fmt.Fprintf(stdout, "- [ ] **%s** %s's review question %d in the design (changed: `%s`%s) Answer: \n", q.ID, q.ID, q.N, strings.Join(hit, "`, `"), more)
 	}
 	return nil
 }

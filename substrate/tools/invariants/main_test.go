@@ -197,7 +197,7 @@ func TestCitedRefusesUnknownIdentifiers(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v\n%s", err, stderr)
 	}
-	for _, want := range []string{"X14\tnew", "SUB-6\tnew", "LIF-2\tpartial", "T-A1\ttrigger outcome"} {
+	for _, want := range []string{"X14\tnew", "SUB-6\tnew", "LIF-2\tpartial", "T-A1\tnew"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output lacks %q:\n%s", want, out)
 		}
@@ -236,6 +236,11 @@ func TestQuestionsMatchChangedPaths(t *testing.T) {
 	vllm := writeFile(t, dir, "vllm.txt", "oracle/mocks.json\n")
 	if out, _, _ := runIn(t, "questions", "-repo", "blis-vllm", "-changed", vllm); !strings.Contains(out, "**X5**") {
 		t.Errorf("a manifest change in blis-vllm did not add X5's question:\n%s", out)
+	}
+	// X3's section asks two questions; the second is the one with paths in inference-sim.
+	sim := writeFile(t, dir, "sim.txt", "sim/request.go\n")
+	if out, _, _ := runIn(t, "questions", "-repo", "inference-sim", "-changed", sim); !strings.Contains(out, "**X3** X3's review question 2 in the design") {
+		t.Errorf("a simulator change did not add X3's second question:\n%s", out)
 	}
 }
 
