@@ -84,7 +84,7 @@ func LintWorkflow(name string, src []byte) ([]string, error) {
 			}
 		case "continue-on-error":
 			if val.Value != "false" {
-				add(val.Line, "continue-on-error lets a failing step pass; no step in a required job ignores an exit code (X22)")
+				add(val.Line, "continue-on-error lets a failing step pass (X22)")
 			}
 		case "run":
 			for i, l := range strings.Split(val.Value, "\n") {

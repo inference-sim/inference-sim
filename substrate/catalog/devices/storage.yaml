@@ -5,7 +5,7 @@
 # declared fact of a device, so it is not in this file (SUB-18, SUB-3). Every figure this file
 # held was one of two things: a fit to one host's measurements (cpu_dram), or a value the
 # simulator's authors chose for a class (the rest), with no datasheet, benchmark or other
-# source cited for it. A fitted or assumed value is a coefficient, and the coefficient registry
+# source cited for it. Such values are coefficients (SUB-18), and the coefficient registry
 # holds each one scoped to the hardware it describes, with its method and its evidence:
 #
 #   offload_tier_<tier>_read_rate     bytes per microsecond (equal to MB/s), tier to GPU

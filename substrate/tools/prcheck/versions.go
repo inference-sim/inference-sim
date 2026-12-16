@@ -16,9 +16,8 @@ import (
 // or a BLIS module with a version (blis-vllm v0.35.0-blis.2, inference-sim@v0.16.0,
 // blis-substrate v0.11.0). A file is exempt when it is a source of versions, a test or
 // test fixture, or generated (it carries "Code generated" or "BEGIN GENERATED"). Every
-// other finding fails. A draft specification under specs/ is a record of what was planned
-// and is exempt, and a workflow reads the Go version from go.mod (go-version-file), so a
-// literal Go version in a workflow is a finding.
+// other finding fails. Files under specs/ are exempt (X23). A workflow takes the Go version
+// through go-version-file, so a literal Go version in a workflow is a finding.
 
 var (
 	goVersionLit = regexp.MustCompile(`\bgo1\.\d+(?:\.\d+)?\b|\bgo 1\.\d+(?:\.\d+)?\b|\bGo 1\.\d+(?:\.\d+)?\b|\bgolang:1\.\d+|go-version:\s*['"]?1\.\d+`)

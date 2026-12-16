@@ -13,8 +13,8 @@ whether a second engine would need the same edit. If it would not, the change be
 - Outside tests, no engine name, engine version or engine policy (X2).
 - The cost model resolves nothing: every default, backend choice, padding and capture decision
   arrives in the plan or the step shape (SUB-6).
-- The catalog holds declared facts, each with a citation. A fitted or assumed value is a
-  coefficient, and belongs in the coefficient registry (SUB-3, SUB-18). A chip field is a cited
+- The catalog holds declared facts, each with a citation; fitted and assumed values go in the
+  coefficient registry (SUB-3, SUB-18). A chip field is a cited
   datasheet fact about the part — a peak, a capacity or a vendor maximum — never a rate or a
   deployment assumption; those belong in the registry or with the client that models the
   deployment.
@@ -42,7 +42,7 @@ go run ./tools/prcheck versions
 go run ./tools/prcheck docrefs
 ```
 
-- Every behaviour change has a test that fails without it (X13).
+- Each behaviour change follows X13.
 - A new or changed data field ships with its validator, a failing example for each way it can
   be wrong, and regenerated JSON Schemas: `go run ./tools/schemagen` (SUB-2).
 - Never commit third-party data; a derived value cites its source by URL and commit or hash

@@ -284,8 +284,8 @@ func (a *Assigner) Release(cfg *Config, units map[string][]Unit) (map[Role]*Publ
 	return out, nil
 }
 
-// CheckCitesOnlyFit is D1's release check: a fitted coefficient cites only units whose role
-// is fit. cites maps each coefficient to the unit_ids it cites; fit is the release's fit list.
+// CheckCitesOnlyFit is D1's release check: every unit a coefficient cites must be on the
+// release's fit list, fit. cites maps each coefficient to the unit_ids it cites.
 // A unit not on the fit list is select, validate, held or anchor, and none may have
 // fitted a coefficient; a legacy coefficient citing a unit now in select is refitted from the
 // fit list before the release (design §10.2). The registry has no field that cites unit_ids

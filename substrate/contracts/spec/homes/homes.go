@@ -1,8 +1,7 @@
 // Package homes states which document owns each input of a run (design SIM-19). A run has three
 // documents: the scenario (with its deployment), which states what serves; the workload, which
-// states what arrives; and the frame document, which states how the run is measured. Every input
-// that changes what is simulated is a field of exactly one of them. A field placed in another
-// document is refused, naming the document it belongs in: this package builds that answer from
+// states what arrives; and the frame document, which states how the run is measured. The
+// refusal of a misplaced field names its home: this package builds that answer from
 // the documents' own types, so a field added to a schema has its home the moment it exists.
 package homes
 
