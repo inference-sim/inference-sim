@@ -355,20 +355,20 @@ func warningMessages(stderr string) []string {
 }
 
 // --check runs no simulated step: with run's event loop replaced by a stub that panics
-// (estimateLoopStubEnv), a check of a valid scenario of 1e9 requests is valid, prints no Result and
+// (eventLoopStubEnv), a check of a valid scenario of 1e9 requests is valid, prints no Result and
 // ends in under 10 s; the same leg without --check reaches the stub, so the stub is live.
 func TestRunCheck_RunsNoSimulatedStep(t *testing.T) {
 	if testing.Short() {
 		t.Skip("re-execs the test binary")
 	}
-	args := []string{"--scenario", estDenseScenario, "--rate", "10"}
+	args := []string{"--scenario", smallDenseScenario, "--rate", "10"}
 	start := time.Now()
-	out, errs, err := blisLegEnv(t, []string{estimateLoopStubEnv + "=1"}, "run", append([]string{"--check", "--num-requests", "1000000000"}, args...)...)
+	out, errs, err := blisLegEnv(t, []string{eventLoopStubEnv + "=1"}, "run", append([]string{"--check", "--num-requests", "1000000000"}, args...)...)
 	elapsed := time.Since(start)
 	if err != nil {
 		t.Fatalf("--check: %v\n%s\n%s", err, out, lastLines(errs, 5))
 	}
-	if strings.Contains(errs, estimateLoopStubPanic) {
+	if strings.Contains(errs, eventLoopStubPanic) {
 		t.Fatal("--check called the event loop")
 	}
 	var doc checkDocument
@@ -379,8 +379,8 @@ func TestRunCheck_RunsNoSimulatedStep(t *testing.T) {
 		t.Fatalf("a check of 1e9 requests took %v, want under 10 s", elapsed)
 	}
 	t.Logf("a check of 1e9 requests: %v", elapsed)
-	_, errs, err = blisLegEnv(t, []string{estimateLoopStubEnv + "=1"}, "run", append([]string{"--num-requests", "2"}, args...)...)
-	if err == nil || !strings.Contains(errs, estimateLoopStubPanic) {
+	_, errs, err = blisLegEnv(t, []string{eventLoopStubEnv + "=1"}, "run", append([]string{"--num-requests", "2"}, args...)...)
+	if err == nil || !strings.Contains(errs, eventLoopStubPanic) {
 		t.Fatalf("control: the full run did not reach the stubbed event loop (%v)", err)
 	}
 }
@@ -455,10 +455,10 @@ func TestReplayCheck_Fixtures(t *testing.T) {
 		})
 	}
 	// No step: the replay leg with the event loop stubbed out is valid.
-	out, errs, err := blisLegEnv(t, []string{estimateLoopStubEnv + "=1"}, "replay", append([]string{"--check", "--scenario", estDenseScenario,
+	out, errs, err := blisLegEnv(t, []string{eventLoopStubEnv + "=1"}, "replay", append([]string{"--check", "--scenario", smallDenseScenario,
 		"--num-instances", "2", "--seed", "21"}, trace...)...)
 	var doc checkDocument
-	if err != nil || strings.Contains(errs, estimateLoopStubPanic) || strictCheckDocument([]byte(out), &doc) != nil || !doc.Valid {
+	if err != nil || strings.Contains(errs, eventLoopStubPanic) || strictCheckDocument([]byte(out), &doc) != nil || !doc.Valid {
 		t.Fatalf("replay --check with the event loop stubbed: %v %q\n%s", err, out, lastLines(errs, 5))
 	}
 }

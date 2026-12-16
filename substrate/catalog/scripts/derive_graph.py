@@ -3045,6 +3045,37 @@ def handler_dense(cfg, raw, model):
     return [kind], {"pattern": ["dense"], "repeat": layers}
 
 
+# The per-layer attention keys of a Granite config that make its layers differ from one
+# another: vLLM's granite_layer_attn_params reads layer_types (a sliding window on the layers
+# it names), attention_sinks (per-head sink logits) and layer_rope_theta (a per-layer RoPE base)
+# (vllm/model_executor/models/granite.py:80-109@3b3ffc97). handler_dense prices one uniform
+# full-attention layer, so a config stating any of them is refused rather than mispriced.
+GRANITE_PER_LAYER_KEYS = ("layer_types", "attention_sinks", "layer_rope_theta")
+
+
+def handler_granite(cfg, raw, model):
+    """Granite (GraniteForCausalLM): Llama's decoder, GQA attention and a SiLU-gated dense MLP,
+    with four scalar multipliers (embedding, attention scale, residual branch, logits), none of
+    which is a weight or a GEMM. vLLM's GraniteModel scales the embedding, each residual branch
+    and the logits by a constant (granite.py:306, 311, 379, 447-452@3b3ffc97), elementwise work
+    torch.compile fuses into the neighboring kernels, so the layer is handler_dense's.
+
+    The head ties to the embedding exactly when the config's tie_word_embeddings says so
+    (granite.py:444-445@3b3ffc97); transformers' GraniteConfig defaults it to false, the
+    deriver's reading of an absent key. A sliding_window value alone is inert: vLLM reads it only
+    on the layers layer_types names, which this handler refuses."""
+    stated = [k for k in GRANITE_PER_LAYER_KEYS if cfg.get(k) is not None]
+    if stated:
+        raise DeriveError(f"{model}: the config states {stated}, per-layer attention this "
+                          f"handler does not price (granite.py:80-109@3b3ffc97)")
+    act = cfg.get("hidden_act", "silu")
+    if act != "silu":
+        # GraniteMLP raises on any other activation (granite.py:138-141@3b3ffc97).
+        raise DeriveError(f"{model}: hidden_act is {act!r}; vLLM's GraniteMLP runs silu only")
+    dense = {k: v for k, v in cfg.items() if k not in ALIASES["sliding_window"]}
+    return handler_dense(dense, raw, model)
+
+
 def handler_dense_placed(cfg, raw, model):
     """Llama, priced by handler_dense, with a ModelOpt checkpoint's widths placed node by
     node: NVIDIA's Llama-3.3-70B-Instruct FP8 and FP4 state their quantization only in
@@ -3143,6 +3174,56 @@ def inkling_layers(cfg, raw, model, layers, local, window, sparse_nodes, dense_n
     return kinds, sequence
 
 
+def llama4_layers(cfg, model, layers, sparse_nodes, dense_nodes):
+    """Llama-4's decoder layers, each the pair (MLP kind, attention kind).
+
+    MLP: vLLM builds layer i as Llama4MoE where interleave_moe_layer_step > 0 and
+    (i + 1) % interleave_moe_layer_step == 0, and as a dense LlamaMLP of
+    intermediate_size_mlp otherwise (Llama4DecoderLayer,
+    vllm/model_executor/models/llama4.py:336-355@3b3ffc97). A stated moe_layers is not what
+    vLLM reads, so one that disagrees with the step is refused rather than either priced.
+
+    Attention: layer i is NoPE where no_rope_layers[i] == 0, and every other layer runs
+    ChunkedLocalAttention over attention_chunk_size (llama4.py:182-184, 248-262@3b3ffc97).
+    An empty or absent no_rope_layers takes transformers' default, NoPE on every
+    no_rope_layer_interval-th layer (default 4), as an unset attention_chunk_size takes
+    8192 (Llama4TextConfig, configuration_llama4.py:168-183 in transformers v5.19.0,
+    b39d97c8, the release the oracle lock pins). The chunk bounds the read, not the
+    cache: vLLM keeps every token's KV for these layers (see Node.AttentionChunk).
+    """
+    step = int(cfg.get("interleave_moe_layer_step", 1))
+    moe = [step > 0 and (i + 1) % step == 0 for i in range(layers)]
+    stated = cfg.get("moe_layers")
+    if stated is not None and sorted(int(i) for i in stated) != [i for i in range(layers) if moe[i]]:
+        raise DeriveError(
+            f"{model}: moe_layers {stated} disagrees with interleave_moe_layer_step {step}, "
+            f"which is what vLLM builds from (llama4.py:336-339@3b3ffc97)")
+    interval = int(cfg.get("no_rope_layer_interval", 4))
+    rope = cfg.get("no_rope_layers") or [int((i + 1) % interval != 0) for i in range(layers)]
+    if len(rope) != layers:
+        raise DeriveError(f"{model}: no_rope_layers has {len(rope)} entries for {layers} layers")
+    chunk = cfg.get("attention_chunk_size", 8192)
+    if chunk is not None and int(chunk) < 1:
+        raise DeriveError(f"{model}: attention_chunk_size {chunk} is not a positive span")
+    dense_ffn = int(require_key(cfg, "intermediate_size_mlp", model)) if not all(moe) else None
+
+    def chunked(nodes):
+        return [dict(n, attention_chunk=int(chunk)) if n.get("op") == "Attention" else n
+                for n in nodes]
+
+    kinds, sequence = [], []
+    for i in range(layers):
+        local = bool(rope[i]) and bool(chunk)
+        kid = ("chunked" if local else "full") + ("_moe" if moe[i] else "_dense")
+        sequence.append(kid)
+        if kid in {k["id"] for k in kinds}:
+            continue
+        nodes = sparse_nodes() if moe[i] else dense_nodes(ffn=dense_ffn)
+        nodes = chunked(nodes) if local else nodes
+        kinds.append({"id": kid, "nodes": nodes, "edges": chain(nodes)})
+    return kinds, compress(sequence)
+
+
 def handler_moe(cfg, raw, model):
     """Mixtral, Qwen3-MoE, Llama-4, Granite-MoE, Inkling, DeepSeek-V2, GLM: attention
     plus a routed expert layer.
@@ -3150,27 +3231,7 @@ def handler_moe(cfg, raw, model):
     Where a config alternates dense and sparse MLP layers, the dense ones become a
     prologue: the sequence has no repeating unit that includes them.
 
-    KNOWN GAP (Llama-4): this family uses chunked local attention bounded by
-    attention_chunk_size on most layers, with periodic full-attention NoPE layers, and
-    this handler prices every layer as unbounded GQA. The split is NOT derivable from the
-    committed Scout checkpoint: transformers reads it from config.layer_types
-    (modeling_llama4.py dispatches create_chunked_causal_mask per layer from that list),
-    and this config declares no layer_types, no moe_layers, and an EMPTY no_rope_layers.
-    Deriving a pattern would mean inventing one, which is what this deriver's handler
-    registry exists to prevent.
-
-    The cost of the gap is not uniform across the catalog's workloads, and is larger than
-    "chunk size exceeds every context" would suggest. At attention_chunk_size 8192,
-    chatbot (512) and contentgen (2048) sit well inside one chunk, where a bounded and an
-    unbounded read coincide exactly. summarization reaches 8704 only at its maximum. But
-    multidoc's TYPICAL context is 11776 and its maximum 22016, so on that workload this
-    handler overstates the per-token read on the chunked layers by roughly the ratio of
-    context to chunk -- about 1.4x typical, 2.7x at the tail.
-
-    Recorded rather than silently accepted: a reader comparing a Llama-4 multidoc
-    prediction against a measurement should suspect this first. Closing it needs the
-    per-layer split, which needs either a checkpoint that declares layer_types or the
-    vendor pattern confirmed against an implementation.
+    Llama-4 interleaves on two axes of its own and is derived by llama4_layers.
     """
     hidden = int(require(cfg, "hidden_size", model))
     layers = int(require(cfg, "num_layers", model))
@@ -3258,6 +3319,9 @@ def handler_moe(cfg, raw, model):
                 nodes.append(norm("mtp_final_norm"))
         kinds.append({"id": DRAFT_KIND_ID, "nodes": nodes, "edges": chain(nodes)})
 
+
+    if architecture_of(raw, model) == "Llama4ForConditionalGeneration":
+        return llama4_layers(cfg, model, layers, sparse_nodes, dense_nodes)
 
     # A per-layer ATTENTION-kind vector, which is a different thing from the per-layer
     # MLP-type vector handled below: this one says which layers see a bounded window
@@ -10519,6 +10583,7 @@ HANDLERS = {
     "LlamaForCausalLM": handler_dense_placed,
     "LlamaForCausalLMEagle3": handler_llama_eagle3,
     "MistralForCausalLM": handler_dense,
+    "GraniteForCausalLM": handler_granite,
     "Qwen2ForCausalLM": handler_dense,
     "Qwen3ForCausalLM": handler_dense,
     # vLLM v0.33.0 builds Qwen3-VL's decoder as Qwen3LLMForCausalLM from text_config with

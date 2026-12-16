@@ -1683,6 +1683,12 @@ def test_expert_shape_matches_config(d: Path):
 # everything would pass every per-model check above.
 EXPECTED_IDENTICAL = {
 
+    frozenset({"deepseek-v4.1-flash", "deepseek-v4.1-flash-1017"}):
+        "one checkpoint format under two weight releases. deepseek-ai/DeepSeek-V4.1-Flash-1017 at "
+        "08c8657f is a weight refresh of deepseek-ai/DeepSeek-V4.1-Flash at 52544481: config.json, "
+        "tokenizer.json, tokenizer_config.json and model.safetensors.index.json are byte-identical "
+        "(the index names the same tensors at the same sizes), so the two graphs differ only in name",
+
     frozenset({"deepseek-r1-0528-fp4-v2", "deepseek-r1-0528-nvfp4-v2"}):
         "one set of files under two repository names. nvidia/DeepSeek-R1-0528-FP4-V2 and "
         "nvidia/DeepSeek-R1-0528-NVFP4-v2 both resolve to revision 25a138f2, with the same "
@@ -2425,37 +2431,54 @@ def test_gpt_oss_quantizes_only_its_experts():
             f"lm_head is excluded from the MXFP4 scope")
 
 
-def test_llama4_chunked_attention_is_a_recorded_gap_not_a_silent_one():
-    """The decision to price Llama-4 as unbounded must stay deliberate.
+LLAMA4 = {"llama-4-scout-17b-16e-instruct-fp8-dynamic": 1,
+          "llama-4-maverick-17b-128e-instruct": 2}
 
-    attention_chunk_size 8192 bounds most layers in the implementation, and this
-    checkpoint declares no layer_types, no moe_layers and an empty no_rope_layers, so
-    the per-layer split is not derivable -- deriving one would mean inventing it. The
-    handler says so. This test pins the two halves of that claim: the graph really is
-    unbounded, and the config really does lack the fields that would let it not be. If a
-    future checkpoint declares layer_types, this fails and the gap gets closed."""
-    d = ROOT / "models" / "llama-4-scout-17b-16e-instruct-fp8-dynamic"
-    if not d.is_dir():
-        pytest.skip("llama-4-scout is not in the catalog")
+
+@pytest.mark.parametrize("name", sorted(LLAMA4))
+def test_llama4_layers_follow_vllms_moe_step_and_transformers_nope_default(name):
+    """Layer i is MoE where (i + 1) % interleave_moe_layer_step == 0 and a dense MLP of
+    intermediate_size_mlp otherwise (llama4.py:336-355@3b3ffc97); it is a NoPE full-attention
+    layer on every fourth layer, transformers' default for an empty no_rope_layers, and
+    chunked over attention_chunk_size everywhere else (llama4.py:248-262@3b3ffc97)."""
+    d = ROOT / "models" / name
     g, t = graph_of(d), text_config(config_of(d))
-    assert t.get("attention_chunk_size"), "this test is about a chunked-attention config"
-    assert not t.get("layer_types"), (
-        "the config now declares layer_types, so the chunked/full split IS derivable "
-        "and handler_moe's recorded gap should be closed rather than documented")
-    assert not t.get("no_rope_layers"), (
-        "no_rope_layers is now populated, so the full-attention layers are enumerated "
-        "and the split should be derived")
-    main = [n for k in g["layer_kinds"] for n in k["nodes"]
-            if n["op"] == "Attention" and n.get("role") != "block_index_scores"]
-    assert main
-    for n in main:
-        assert n["kind"] == "gqa" and "window" not in n, (
-            "a bound appeared here without the config gaining the fields to derive it")
-    # The gap must stay documented in the handler a reader would check.
-    src = (ROOT / "scripts" / "derive_graph.py").read_text()
-    assert "KNOWN GAP (Llama-4)" in src, (
-        "the handler no longer records the chunked-attention gap; either close it or "
-        "keep the note that explains why it is open")
+    assert t["interleave_moe_layer_step"] == LLAMA4[name] and not t.get("no_rope_layers")
+    layers = expanded_layers(g)
+    assert len(layers) == t["num_hidden_layers"]
+    for i, nodes in enumerate(layers):
+        attn = [n for n in nodes if n["op"] == "Attention"]
+        assert len(attn) == 1 and attn[0]["kind"] == "gqa" and "window" not in attn[0]
+        nope = (i + 1) % 4 == 0
+        assert attn[0].get("attention_chunk") == (None if nope else t["attention_chunk_size"]), i
+        moe = (i + 1) % LLAMA4[name] == 0
+        experts = [n for n in nodes if n["op"] == "GroupedGEMM"]
+        assert bool(experts) == moe, i
+        if not moe:
+            down = [n for n in nodes if n.get("role") == "mlp_down"]
+            assert len(down) == 1 and down[0]["k"] == t["intermediate_size_mlp"], i
+
+
+def test_llama4_refuses_a_moe_layers_list_vllm_would_not_build(tmp_path):
+    """vLLM builds from interleave_moe_layer_step, so a stated moe_layers that disagrees
+    is refused rather than priced either way."""
+    raw = config_of(ROOT / "models" / "llama-4-maverick-17b-128e-instruct")
+    text_config(raw)["moe_layers"] = [0, 2]
+    sys.path.insert(0, str(DERIVER.parent))
+    import derive_graph  # noqa: E402
+    with pytest.raises(derive_graph.DeriveError, match="moe_layers"):
+        _derive_raw(raw, tmp_path, "llama-4-maverick-17b-128e-instruct")
+
+
+def test_llama4_states_no_rope_layers_when_the_config_does(tmp_path):
+    """A populated no_rope_layers is read as stated, not replaced by the default."""
+    raw = config_of(ROOT / "models" / "llama-4-maverick-17b-128e-instruct")
+    t = text_config(raw)
+    t["no_rope_layers"] = [0] + [1] * (t["num_hidden_layers"] - 1)
+    g = _derive_raw(raw, tmp_path, "llama-4-maverick-17b-128e-instruct")
+    chunks = [[n.get("attention_chunk") for n in nodes if n["op"] == "Attention"][0]
+              for nodes in expanded_layers(g)]
+    assert chunks[0] is None and all(c == t["attention_chunk_size"] for c in chunks[1:])
 
 
 BYTES_PER_PARAM = {"bf16": 2.0, "fp16": 2.0, "fp8": 1.0, "int8": 1.0,
@@ -5951,6 +5974,7 @@ BOUNDARY_BYTES = {
     # That bundle plus the (hc_mult,) fp32 pre-mix (deepseek_v41/nvidia/
     # model.py:885-910@v0.32.0).
     "deepseek-v4.1-flash": 4 * 5120 * 2 + 4 * 4,
+    "deepseek-v4.1-flash-1017": 4 * 5120 * 2 + 4 * 4,
     # hidden_states alone (inkling/nvidia/model.py:294-296, 354-359@v0.32.0).
     "inkling": 6144 * 2,
     "inkling-nvfp4": 6144 * 2,
@@ -7037,11 +7061,11 @@ def test_the_graphs_that_state_a_scale_are_the_block_scaled_ones():
     block = {"elements": 16384, "bytes": 4}
     assert {n for n, sc in scaled.items() if sc == block} == {
         "deepseek-r1-0528", "deepseek-v3", "glm-5", "glm-5.1-fp8", "glm-5.2-fp8", "glm-5.3", "glm-5.3-flash",
-        "longcat-flash-lite-fp8", "mimo-v2-flash", "minimax-m2.5", "minimax-m2.7",
+        "longcat-flash-lite-fp8", "mimo-v2-flash", "mimo-v2.5", "minimax-m2.5", "minimax-m2.7",
         "mistral-large-3-675b-instruct-2512", "mistral-large-4-1t-a52b", "qwen3.5-397b-a17b-fp8", "qwen3.8-flash-next-fp8"}
     assert {n for n, sc in scaled.items() if sc != block} == {
         "minimax-m3-mxfp8", "minimax-m3-nvfp4", "minimax-m3.1-flash", "minimax-m3.1-flash-dspark",
-        "deepseek-v4.1-flash"}
+        "deepseek-v4.1-flash", "deepseek-v4.1-flash-1017"}
 
 
 # --- DSpark stages in a DeepSeek-V4 checkpoint (deepseek-ai/DeepSeek-V4-Pro-0813) ---------
@@ -12279,3 +12303,74 @@ def test_dflash2_a_false_sample_from_anchor_is_the_fill_in_block_priced(tmp_path
         # derived_from carries the config's own sha256, which the added key changes.
         return {k: v for k, v in _derive_raw(cfg, tmp_path, name).items() if k != "derived_from"}
     assert graph({**raw, "sample_from_anchor": False}) == graph(raw)
+
+
+# --- Granite (GraniteForCausalLM) ---------------------------------------------------------------
+
+
+def _granite_config() -> dict:
+    return json.loads((MODELS / "granite-guardian-4.1-8b" / "config.json").read_text())
+
+
+@pytest.mark.parametrize("tied", [True, False], ids=["tied", "untied"])
+def test_granite_is_the_llama_dense_graph_with_the_head_tied_as_the_config_says(tmp_path, tied):
+    """vLLM's GraniteForCausalLM is Llama's decoder plus scalar multipliers that carry no weight
+    (granite.py@3b3ffc97), so its layers and stack are the LlamaForCausalLM derivation of the same
+    config, and tie_word_embeddings is read as stated, either way. The untied case is a 64-layer
+    config of the family's larger shape (intermediate 32768, 32 query heads, 8 KV heads at 128)."""
+    raw = dict(_granite_config(), tie_word_embeddings=tied)
+    if not tied:
+        raw.update(num_hidden_layers=64, intermediate_size=32768)
+    g = _derive_raw(raw, tmp_path, "granite-test")
+    ref = _derive_raw(dict(raw, architectures=["LlamaForCausalLM"]), tmp_path, "granite-test")
+    for k in ("layer_kinds", "stack", "head"):
+        assert g[k] == ref[k]
+    assert g["global"]["architecture"] == "GraniteForCausalLM"
+    assert g["global"]["tie_word_embeddings"] is tied
+    assert g["stack"] == {"pattern": ["dense"], "repeat": raw["num_hidden_layers"]}
+    attn = next(n for n in g["layer_kinds"][0]["nodes"] if n["op"] == "Attention")
+    assert (attn["kind"], attn["n_q"], attn["n_kv"], attn["d_h"]) == ("gqa", 32, 8, 128)
+    assert _node(g["layer_kinds"][0], "mlp_gate_up")["n"] == 2 * raw["intermediate_size"]
+
+
+def test_granite_with_no_tie_key_is_untied(tmp_path):
+    """transformers' GraniteConfig defaults tie_word_embeddings to false, and vLLM ties the head
+    only where the config says so (granite.py:444-445@3b3ffc97)."""
+    raw = _granite_config()
+    del raw["tie_word_embeddings"]
+    assert _derive_raw(raw, tmp_path, "granite-test")["global"]["tie_word_embeddings"] is False
+
+
+def test_granite_guardian_weight_bytes_equal_the_checkpoint():
+    """ibm-granite/granite-guardian-4.1-8b's model.safetensors.index.json states total_size
+    16,761,102,336 bytes at the pinned revision, all BF16, with no lm_head tensor (the head is tied).
+    The graph's GEMMs and its one embedding table equal that less the 40 x 2 x 4096 + 4096 norm
+    weights, which carry no GEMM."""
+    g = graph_of(MODELS / "granite-guardian-4.1-8b")
+    assert g["global"]["tie_word_embeddings"] is True
+    emb = g["global"]["vocab_size"] * g["global"]["hidden_size"] * 2
+    norms = (40 * 2 * 4096 + 4096) * 2
+    assert weight_bytes(g) + emb + norms == 16_761_102_336
+
+
+def test_granite_sliding_window_value_alone_is_inert(tmp_path):
+    """vLLM reads sliding_window only on the layers layer_types names (granite.py:96-100@3b3ffc97),
+    so a config stating a window and no layer_types is full attention on every layer."""
+    raw = _granite_config()
+    g = _derive_raw(dict(raw, sliding_window=4096), tmp_path, "granite-test")
+    assert g["layer_kinds"] == _derive_raw(raw, tmp_path, "granite-test")["layer_kinds"]
+
+
+@pytest.mark.parametrize("extra", [
+    {"layer_types": ["sliding_attention", "full_attention"] * 20, "sliding_window": 4096},
+    {"attention_sinks": True},
+    {"layer_rope_theta": [10000000] * 40},
+    {"hidden_act": "gelu"},
+], ids=["layer_types", "attention_sinks", "layer_rope_theta", "hidden_act"])
+def test_granite_refuses_what_it_does_not_price(tmp_path, extra):
+    """Per-layer windows, sinks and RoPE bases (granite.py:80-109@3b3ffc97), and an activation
+    GraniteMLP refuses (granite.py:138-141@3b3ffc97), are refused rather than priced as Llama."""
+    sys.path.insert(0, str(DERIVER.parent))
+    import derive_graph  # noqa: E402
+    with pytest.raises(derive_graph.DeriveError):
+        _derive_raw(dict(_granite_config(), **extra), tmp_path, "granite-test")

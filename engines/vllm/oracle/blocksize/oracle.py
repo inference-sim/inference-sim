@@ -61,6 +61,13 @@ LAYERS = {
         dict(head_size=64, num_heads=64, num_kv_heads=8, has_sink=True, has_sliding_window=True),
         dict(head_size=64, num_heads=64, num_kv_heads=8, has_sink=True, has_sliding_window=False),
     ],
+    # gpt-oss-20b is the same class and attention shape: its config.json (catalog/models/gpt-oss-20b)
+    # states head_dim 64, 64 query heads, 8 KV heads and sliding_window 128 on alternating layers, as
+    # gpt-oss-120b's does; the two differ only in layer and expert counts.
+    "gpt-oss-20b": [
+        dict(head_size=64, num_heads=64, num_kv_heads=8, has_sink=True, has_sliding_window=True),
+        dict(head_size=64, num_heads=64, num_kv_heads=8, has_sink=True, has_sliding_window=False),
+    ],
     # vllm/model_executor/models/minimax_m2.py:204-213 Attention(num_heads, head_dim, ...,
     # per_layer_sliding_window=attn_window_size); the layer is built at :270-282 with no window.
     "minimax-m2.5": [
@@ -99,6 +106,18 @@ LAYERS = {
     ],
     "llama-3.3-70b-instruct-fp4": [
         dict(head_size=128, num_heads=64, num_kv_heads=8, has_sink=False, has_sliding_window=False),
+    ],
+    # vllm/model_executor/models/granite.py:178-236: head_dim = hidden_size // heads (4096 // 32 = 128) when
+    # the config states no head_dim; granite_layer_attn_params (:80-109) gives no window and no sink when the
+    # config has no layer_types or attention_sinks, as granite-4.2-30b's config.json has neither.
+    "granite-4.2-30b": [
+        dict(head_size=128, num_heads=32, num_kv_heads=8, has_sink=False, has_sliding_window=False),
+    ],
+    # vllm/model_executor/models/granite.py:178-236: head_dim = hidden_size // heads (4096 // 32 = 128) when
+    # the config states no head_dim; granite_layer_attn_params (:80-109) gives no window and no sink when the
+    # config has no layer_types or attention_sinks, as granite-guardian-4.1-8b's config.json has neither.
+    "granite-guardian-4.1-8b": [
+        dict(head_size=128, num_heads=32, num_kv_heads=8, has_sink=False, has_sliding_window=False),
     ],
     # vllm/model_executor/layers/attention/mla_attention.py:506, 545-552:
     # head_size = kv_lora_rank + qk_rope_head_dim; get_attn_backend(..., use_mla=True,
@@ -152,6 +171,13 @@ LAYERS = {
     "beam-1.0-501b-a23b-nvfp4": [
         dict(head_size=128, num_heads=48, num_kv_heads=8, has_sink=False, has_sliding_window=True),
         dict(head_size=128, num_heads=48, num_kv_heads=8, has_sink=False, has_sliding_window=False),
+    ],
+    # vllm/model_executor/models/qwen3_moe.py:310-318: Qwen3MoeAttention builds vLLM's Attention(num_heads, head_dim,
+    # scaling, num_kv_heads, ...) with no per_layer_sliding_window and no sinks, on every decoder layer (:360-372).
+    # config.json (catalog/models/qwen3-coder-480b-a35b-instruct): 96 heads, 8 KV heads, head_dim 128,
+    # sliding_window null and use_sliding_window false.
+    "qwen3-coder-480b-a35b-instruct": [
+        dict(head_size=128, num_heads=96, num_kv_heads=8, has_sink=False, has_sliding_window=False),
     ],
 }
 

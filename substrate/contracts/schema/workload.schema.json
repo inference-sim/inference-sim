@@ -352,6 +352,9 @@
         "context_growth": {
           "type": "string"
         },
+        "follow_up_input_distribution": {
+          "$ref": "#/$defs/workload.DistSpec"
+        },
         "max_rounds": {
           "type": "integer"
         },

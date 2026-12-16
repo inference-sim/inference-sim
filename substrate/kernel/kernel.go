@@ -911,6 +911,38 @@ func windowedCausalFLOPs(chunks []chunk, window int) float64 {
 	return 2 * 2 * pairs
 }
 
+// chunkedCausalFLOPs is the prefill attention work of a chunked local attention layer, in
+// causalFLOPs' units: a query at position p attends the (p mod chunk) + 1 keys of its own
+// aligned chunk, so a long prefix costs nothing beyond the chunk it ends in. Summed exactly
+// over each run of positions (chunkedPairs), less the half-token a query the unbounded
+// term's continuum convention (s*c + s^2/2) does not count, so a chunk wider than every
+// position reproduces that term. TestChunkedCausalFLOPsMatchesBruteForce counts it one
+// query at a time.
+func chunkedCausalFLOPs(chunks []chunk, size int) float64 {
+	if size <= 0 {
+		return 0
+	}
+	var pairs float64
+	for _, c := range chunks {
+		if c.sched <= 0 {
+			continue
+		}
+		pairs += chunkedPairs(c.prefix, c.sched, size) - 0.5*float64(c.sched)
+	}
+	return 2 * 2 * pairs
+}
+
+// chunkedPairs is the (query, key) pairs of the n queries at positions c..c+n-1 under
+// chunked local attention of span size: the sum of (p mod size) + 1 over them.
+func chunkedPairs(c, n, size int) float64 {
+	// upTo is the sum over positions 0..m-1: whole chunks of 1..size, then a partial one.
+	upTo := func(m int) float64 {
+		q, r := m/size, m%size
+		return float64(q)*float64(size)*float64(size+1)/2 + float64(r)*float64(r+1)/2
+	}
+	return upTo(c+n) - upTo(c)
+}
+
 // selectedKVTokens is how many KV tokens a BOUNDED layer's decode actually reads, summed
 // over the batch. It returns -1 for a layer that reads its whole context, so a caller can
 // tell "no bound" from "a bound that happens to equal the context".
@@ -967,6 +999,17 @@ func selectedKVTokens(l *price.PlannedLayer, contexts []int) float64 {
 // and the engine itself keeps a per-request vector (dcp_local_seq_lens,
 // vllm/v1/attention/backend.py:448-449@3b3ffc97, built per request in backends/flash_attn.py:1017-1026@3b3ffc97).
 func selectedKVTokensFor(l *price.PlannedLayer, ctx int) float64 {
+	if l.AttnChunk > 0 {
+		// Chunked local attention: the decode query at position ctx-1 reads its own
+		// aligned chunk up to itself (make_local_attention_virtual_batches,
+		// vllm/v1/attention/backends/utils.py:695-838@3b3ffc97, which ChunkedLocalAttention's
+		// builder calls, vllm/model_executor/layers/attention/chunked_local_attention.py:52-65@3b3ffc97).
+		// The validator keeps a chunk off every layer with another bound.
+		if ctx <= 0 {
+			return 0
+		}
+		return float64((ctx-1)%l.AttnChunk + 1)
+	}
 	c := float64(ctx)
 	var sel float64
 	if l.AttnWindow > 0 {
@@ -988,7 +1031,7 @@ func selectedKVTokensFor(l *price.PlannedLayer, ctx int) float64 {
 // The single source of that decision: both selectedKVTokens and dcpDecodeTokens call it,
 // so neither can disagree with the other about which layers are bounded.
 func readBounded(l *price.PlannedLayer) bool {
-	return l.AttnWindow > 0 || l.AttnIndexTopK > 0 || l.AttnCompressRatio > 1
+	return l.AttnWindow > 0 || l.AttnIndexTopK > 0 || l.AttnCompressRatio > 1 || l.AttnChunk > 0
 }
 
 // pcpLocalTokens is how many scheduled tokens the BUSIEST prefill-context-parallel rank

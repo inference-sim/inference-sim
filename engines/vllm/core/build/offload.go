@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 
@@ -526,20 +527,33 @@ func KVOffloadBlockFromDeployment(o *deployment.Offload) (*KVOffloadBlock, error
 		return nil, fmt.Errorf("offload.connector %q is not simulated: BLIS models vLLM's "+
 			"OffloadingConnector, so state it (or leave the field out)", o.Connector)
 	}
+	var promptOnly *bool
 	if c, err := engineconfig.DecodeConnectorOptions(o.ConnectorOptions); err != nil {
 		return nil, fmt.Errorf("offload.connector_options: %w", err)
-	} else if c != nil && (len(c.SecondaryTiers) == 0 || len(statedConnectorOptions(c)) > 0) {
+	} else if c != nil {
+		names := statedConnectorOptions(c)
+		if c.OffloadPromptOnly != nil {
+			if o.Connector == SimpleConnector {
+				return nil, fmt.Errorf("offload.connector_options.offload_prompt_only is an OffloadingConnector " +
+					"option: the SimpleCPUOffloadConnector offloads prompt and generated blocks alike, so drop it")
+			}
+			// The OffloadingConnector's own option (vllm/v1/kv_offload/base.py:880-882@3b3ffc97),
+			// which the resolver models (KVOffloadBlock.OffloadPromptOnly).
+			promptOnly = c.OffloadPromptOnly
+			names = slices.DeleteFunc(names, func(n string) bool { return n == "offload_prompt_only" })
+		}
 		// A block stating only secondary_tiers names vLLM's p2p tier (engineconfig.ConnectorOptions
 		// accepts no other), which the vLLM engine builds itself (core/vllm offloadtiers_p2p.go);
 		// the offload this resolves is the CPU tier.
-		names := statedConnectorOptions(c)
-		if len(names) == 0 {
-			names = []string{"an empty block"}
+		if len(names) > 0 || (len(c.SecondaryTiers) == 0 && promptOnly == nil) {
+			if len(names) == 0 {
+				names = []string{"an empty block"}
+			}
+			return nil, fmt.Errorf("offload.connector_options (%s) is not simulated: blis-schemas added the "+
+				"connector options, and this offload resolver models the offload block's connector, spec, "+
+				"tiers, eviction_policy and offload_prompt_only, so drop them",
+				strings.Join(names, ", "))
 		}
-		return nil, fmt.Errorf("offload.connector_options (%s) is not simulated: blis-schemas added the "+
-			"connector options, and this offload resolver models the offload block's connector, spec, "+
-			"tiers and eviction_policy, so drop them",
-			strings.Join(names, ", "))
 	}
 	if o.Connector == SimpleConnector {
 		return simpleOffloadBlock(o)
@@ -552,7 +566,7 @@ func KVOffloadBlockFromDeployment(o *deployment.Offload) (*KVOffloadBlock, error
 		return nil, fmt.Errorf("offload.prefetch_depth %d is not simulated: a tier fetch is issued "+
 			"when batch formation needs it, so leave prefetch_depth out", o.PrefetchDepth)
 	}
-	block := &KVOffloadBlock{}
+	block := &KVOffloadBlock{OffloadPromptOnly: promptOnly}
 	for i, t := range o.Tiers {
 		if t.Device == OffloadCPUTier {
 			b := t.Bytes
@@ -597,6 +611,7 @@ func statedConnectorOptions(c *engineconfig.ConnectorOptions) []string {
 	add(c.LazyOffload != nil, "lazy_offload")
 	add(c.BlocksPerChunk != 0, "blocks_per_chunk")
 	add(c.KVLoadFailurePolicy != "", "kv_load_failure_policy")
+	add(c.OffloadPromptOnly != nil, "offload_prompt_only")
 	return out
 }
 

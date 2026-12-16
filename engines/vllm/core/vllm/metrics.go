@@ -149,6 +149,10 @@ func (e *Engine) finishStep(b core.Batch, emitted map[string]int, drafts []metri
 	nr, nw := e.s.Counts()
 	st.Running, st.Waiting, st.Deferred = nr, nw, e.s.Deferred()
 	st.KVUsage = e.s.KV.Usage()
+	if e.off != nil {
+		// The connector sends its config_info with the stats of the engine's first step.
+		e.off.stats.stepped = true
+	}
 	before := e.series.counts(e.metrics)
 	e.metrics.Step(st)
 	e.series.record(int64(at), before, e.metrics)

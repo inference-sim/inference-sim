@@ -1440,46 +1440,6 @@
       ],
       "type": "object"
     },
-    "result.Evaluator": {
-      "additionalProperties": false,
-      "properties": {
-        "command": {
-          "type": "string"
-        },
-        "form": {
-          "type": "string"
-        },
-        "path": {
-          "type": "string"
-        },
-        "per_request": {
-          "type": "string"
-        },
-        "regime": {
-          "type": "string"
-        },
-        "statistics": {
-          "additionalProperties": {
-            "type": "number"
-          },
-          "type": "object"
-        },
-        "summary": {
-          "additionalProperties": {
-            "type": "number"
-          },
-          "type": "object"
-        }
-      },
-      "required": [
-        "command",
-        "form",
-        "path",
-        "per_request",
-        "regime"
-      ],
-      "type": "object"
-    },
     "result.Figure": {
       "additionalProperties": false,
       "properties": {
@@ -2343,9 +2303,6 @@
         },
         "estimate": {
           "$ref": "#/$defs/result.Estimate"
-        },
-        "evaluator": {
-          "$ref": "#/$defs/result.Evaluator"
         },
         "frame": {
           "$ref": "#/$defs/result.Frame"

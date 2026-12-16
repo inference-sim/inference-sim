@@ -50,15 +50,23 @@ on:
 # check is an immutable record keyed to the head SHA, and marking a PR ready creates no new commit,
 # so without this a draft's green would linger on the head for the whole ready-run queue wait
 # (#2261). Marking the draft ready fires ready_for_review, which runs this workflow in full and
-# turns `required` green only once the suite has run. The `ci:full` label overrides the deferral and
-# runs the full matrix on a draft too.
+# turns `required` green only once the suite has run. Both the defer decision and the `required`
+# red read the PR's LIVE draft state (the `changes` job queries it and exports needs.changes.outputs.draft),
+# not the frozen event payload, so a draft-era run that is re-run (ALL jobs) or reordered after ready
+# paints the head green via the real matrix instead of repainting it red with nothing to clear it —
+# which strands a fork's head, whose run cannot be re-dispatched (#3005, #3050). The `ci:full` label
+# overrides the deferral and runs the full matrix on a draft too.
 concurrency:
   group: ci-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # Read-only token for every job, whatever the repository default: jobs on the scale sets get no
 # write credential (actions/checkout persists the token). Nothing here needs more: upload-artifact
-# and the cache use the runtime token, and the oracle workflows declare the same.
+# and the cache use the runtime token, and the oracle workflows declare the same. Two hosted jobs
+# are the exceptions, each with one write scope: cache-prune, which runs only after cache-warm and
+# deletes superseded cache entries (actions: write), and nightly-report, which opens or updates the
+# nightly-failure issue (issues: write). scripts/ci_cache_prune_test.go holds every other job to
+# read-only.
 permissions:
   contents: read
 
@@ -69,6 +77,8 @@ env:
   # every job starts with it empty, so a test that needs a module it does not download itself
   # fails here rather than passing on a cache a previous job filled (X25).
   GOMODCACHE: /tmp/gomodcache
+  # The pipe lets Go try the origin on any proxy error, including a dropped connection (#3018).
+  GOPROXY: "https://proxy.golang.org|direct"
   GOFLAGS: -modcacherw
 
 jobs:
@@ -104,6 +114,9 @@ jobs:
       substrate: ${{ steps.groups.outputs.substrate }}
       vllm: ${{ steps.groups.outputs.vllm }}
       sglang: ${{ steps.groups.outputs.sglang }}
+      # The PR's LIVE draft state, read once here so the required job (needs.changes.outputs.draft)
+      # and the defer decision below share one source of truth (#3005, #3050).
+      draft: ${{ steps.groups.outputs.draft }}
       runner-large: ${{ steps.runners.outputs.large }}
       runner-oracle: ${{ steps.runners.outputs.oracle }}
       runner-small: ${{ steps.runners.outputs.small }}
@@ -150,6 +163,7 @@ jobs:
           HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
           FULL: ${{ contains(github.event.pull_request.labels.*.name, 'ci:full') }}
           DRAFT: ${{ github.event.pull_request.draft }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
           MQ_BASE: ${{ github.event.merge_group.base_sha }}
           MQ_HEAD: ${{ github.event.merge_group.head_sha }}
           MQ_HEAD_REF: ${{ github.event.merge_group.head_ref }}
@@ -166,13 +180,30 @@ jobs:
               echo "no passed merge-queue run on $GITHUB_SHA; running every group" >&2
             fi
           fi
+          # Draft state decides BOTH whether this run defers the heavy jobs (below) and whether the
+          # `required` job paints the head RED (it reads needs.changes.outputs.draft). Read the PR's
+          # CURRENT draft, not the frozen event payload: a draft-era run that is re-run or reordered
+          # after the PR is marked ready carries a stale draft:true and would otherwise keep the head
+          # red with no later run to clear it, especially on a fork whose head cannot be re-dispatched
+          # (#3005, #3050). One source of truth for both jobs, so a readied draft can never go green
+          # with the matrix skipped (#2261). Fall back to the event payload if the read fails.
+          live_draft=false
+          if [ "$EVENT" = pull_request ]; then
+            live_draft="${DRAFT:-false}"
+            if d=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" --jq '.draft' 2>"$RUNNER_TEMP/draft.err"); then
+              live_draft="$d"
+            else
+              echo "::warning::could not read the PR's live draft state ($(tr '\n' ' ' < "$RUNNER_TEMP/draft.err")); using the event payload draft=${DRAFT:-}" >&2
+            fi
+          fi
+          echo "draft=$live_draft" >> "$GITHUB_OUTPUT"
           if [ "$EVENT" = pull_request ] && git rev-parse -q --verify 'HEAD^2' >/dev/null; then
             # Label escape per #2908 §1: ci:full forces full matrix on PR (label must be present at push; adding it later needs another push as types lacks labeled).
             if [ "$FULL" = "true" ]; then
               echo "ci:full label present, running --all" >&2
               : > changed.txt
               scripts/ci-changes.sh --all < /dev/null > groups.txt
-            elif [ "${DRAFT:-}" = "true" ]; then
+            elif [ "$live_draft" = "true" ]; then
               # A draft defers the heavy jobs (every group off); `required` then fails so it is red.
               # Full rationale in the concurrency comment above; ci:full above overrides this.
               echo "draft pull request: deferring the heavy jobs until ready for review (--none)" >&2
@@ -245,20 +276,82 @@ jobs:
               : > "$lookup_err"
               tree=$(git rev-parse 'HEAD^{tree}')
               pr_head=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$pr" --jq '.head.sha' 2>>"$lookup_err") || pr_head=""
+              echo "pull request #$pr: head ${pr_head:-unknown (lookup failed)}" >&2
               runs=""
+              runs_failed=""
+              run_list=""
               if [ -n "$pr_head" ]; then
-                runs=$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs" -f head_sha="$pr_head" -f event=pull_request -f status=success -f per_page=10 --jq '.workflow_runs[].id' 2>>"$lookup_err") || runs=""
+                runs=$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs" -f head_sha="$pr_head" -f event=pull_request -f status=success -f per_page=10 --jq '.workflow_runs[].id' 2>>"$lookup_err") || { runs=""; runs_failed=1; }
+                run_list=$(printf '%s\n' "$runs" | tr '\n' ' ' | sed 's/ *$//')
+                if [ -n "$runs_failed" ]; then
+                  echo "pull request #$pr: green pull_request runs of $pr_head: unknown (lookup failed)" >&2
+                else
+                  echo "pull request #$pr: green pull_request runs of $pr_head: ${run_list:-none}" >&2
+                fi
               fi
+              # Each run's record is logged, so a miss names the step that found nothing (#3056).
+              unread=0
               for id in $runs; do
                 record_dir="$RUNNER_TEMP/queue-ci-base-$id"
-                if gh run download "$id" --repo "$GITHUB_REPOSITORY" -n ci-base -D "$record_dir" 2>>"$lookup_err" && [ -f "$record_dir/ci-base.txt" ] \
-                  && [ "$(sed -n 's/^tree=//p' "$record_dir/ci-base.txt")" = "$tree" ]; then
-                  reused=$id
-                  break
+                if ! gh run download "$id" --repo "$GITHUB_REPOSITORY" -n ci-base -D "$record_dir" 2>>"$lookup_err"; then
+                  echo "run $id: its ci-base record did not download" >&2
+                  unread=$((unread + 1))
+                elif [ ! -f "$record_dir/ci-base.txt" ]; then
+                  echo "run $id: its ci-base record has no ci-base.txt" >&2
+                  unread=$((unread + 1))
+                else
+                  recorded=$(sed -n 's/^tree=//p' "$record_dir/ci-base.txt") || recorded=""
+                  echo "run $id: recorded tree ${recorded:-none}" >&2
+                  if [ "$recorded" = "$tree" ]; then
+                    reused=$id
+                    break
+                  fi
                 fi
               done
               if [ -z "$reused" ]; then
                 echo "pull request #$pr: no green run recorded this tree ($tree); selecting groups from the diff with main" >&2
+                # The queue commit has the pull request head's own tree only when nothing is queued
+                # ahead and main has not moved since the head was pushed: then a green run of the
+                # head should have been reused. Say so on the run's summary, with every ci.yml run
+                # of the head, without failing the job (#3056).
+                # When the head or its tree cannot be looked up, nothing can say whether a reuse
+                # was missed, so that warns too.
+                pr_tree=""
+                if [ -n "$pr_head" ]; then
+                  pr_tree=$(gh api "repos/$GITHUB_REPOSITORY/commits/$pr_head" --jq '.commit.tree.sha' 2>>"$lookup_err") || pr_tree=""
+                  echo "pull request #$pr: tree of $pr_head: ${pr_tree:-unknown (lookup failed)}" >&2
+                fi
+                note=""
+                if [ -s "$lookup_err" ]; then
+                  note=" (lookup errors below)"
+                fi
+                if [ -z "$pr_head" ]; then
+                  echo "::warning::merge-queue reuse not checked for #$pr: the pull request lookup failed$note"
+                elif [ -z "$pr_tree" ]; then
+                  echo "::warning::merge-queue reuse not checked for #$pr: the commit lookup of $pr_head failed$note"
+                fi
+                if [ -n "$pr_tree" ] && [ "$pr_tree" = "$tree" ]; then
+                  if all_runs=$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs" -f head_sha="$pr_head" -f per_page=20 --jq '.workflow_runs[] | "\(.id) \(.event) \(.status) \(.conclusion)"' 2>>"$lookup_err"); then
+                    all_runs=${all_runs:-none}
+                  else
+                    all_runs="unknown (lookup failed)"
+                  fi
+                  echo "pull request #$pr: every ci.yml run of $pr_head (id event status conclusion):" >&2
+                  printf '%s\n' "$all_runs" | sed 's/^/  /' >&2
+                  if [ -n "$runs_failed" ]; then
+                    why="the green-run lookup failed"
+                  elif [ "$unread" -gt 0 ]; then
+                    why="$unread of its green runs ($run_list) had a ci-base record that could not be read"
+                  elif [ -n "$runs" ]; then
+                    why="none of its green runs ($run_list) recorded that tree"
+                  else
+                    why="the lookup returned no green pull_request run of it"
+                  fi
+                  if [ -s "$lookup_err" ]; then
+                    note=" (lookup errors below)"
+                  fi
+                  echo "::warning::merge-queue reuse missed for #$pr: tree $tree is the head's ($pr_head), but $why$note"
+                fi
                 if [ -s "$lookup_err" ]; then
                   echo "the lookups reported: $(tr '\n' ' ' < "$lookup_err")" >&2
                 fi
@@ -456,7 +549,7 @@ jobs:
           # renamed one, since the entries' names are required checks; this one is not.
           # scripts' TestEveryPackageWithTestsRunsInCI fails if a package with tests is in none.
           - name: "other packages"
-            packages: "./internal/substratedata ./internal/kernelfixtures ./internal/stack/... ./sim/saturation ./sim/check ./sim/estimate ./sim/fpmath ./internal/invariantscan ./internal/val8 ./internal/protocol ./internal/ratchetcheck/..."
+            packages: "./internal/substratedata ./internal/kernelfixtures ./internal/stack/... ./sim/saturation ./sim/check ./sim/fpmath ./internal/invariantscan ./internal/val8 ./internal/protocol ./internal/ratchetcheck/..."
             timeout: "5m"
             flag: other
           # The checks that read the whole tree (design v4.2.0 section 3.4): the import graph
@@ -613,7 +706,7 @@ jobs:
     name: test (${{ matrix.name }}, ${{ matrix.packages }}, ${{ matrix.timeout }})
     if: ${{ !cancelled() }}
     runs-on: ${{ (matrix.large && needs.changes.outputs.runner-large) || needs.changes.outputs.runner-small || 'ubuntu-latest' }}
-    timeout-minutes: 25
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
@@ -721,7 +814,7 @@ jobs:
     name: test (${{ matrix.name }}, ${{ matrix.packages }}, ${{ matrix.timeout }})
     if: ${{ !cancelled() }}
     runs-on: ${{ needs.changes.outputs.runner-small || 'ubuntu-latest' }}
-    timeout-minutes: 25
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
@@ -1314,7 +1407,7 @@ jobs:
     needs: [changes, gate]
     if: ${{ !cancelled() && needs.changes.outputs.selected == 'true' && needs.gate.result == 'success' }}
     runs-on: ${{ needs.changes.outputs.runner-small || 'ubuntu-latest' }}
-    timeout-minutes: 25
+    timeout-minutes: 40
     env:
       GOTOOLCHAIN: local
     strategy:
@@ -1342,11 +1435,16 @@ jobs:
             go-build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.mod', 'go.sum') }}-
             go-build-${{ runner.os }}-${{ runner.arch }}-
 
+      # The skip: TestSetBatchRetriedWriteKeepsCaches fails on the pinned llm-d router release (go.mod)
+      # itself (https://github.com/llm-d/llm-d-router/actions/runs/47367720559), from the go-redis bump
+      # v9.22.0 -> v9.24.1. It covers the Redis cross-replica syncer, which pkg/embed refuses. The
+      # fork's hosting-lint job skips it the same way. Remove the skip when upstream fixes it:
+      # https://github.com/llm-d/llm-d-router/issues/5366
       - name: Test router packages at the selected versions
         env:
           SELECTED_DEPS_SHARD: ${{ matrix.kind }}:${{ matrix.shard }}/${{ matrix.shards }}
           CI_SHARD_OUT: ${{ runner.temp }}/evidence
-        run: scripts/test-selected-deps.sh -count=1 -timeout 20m
+        run: scripts/test-selected-deps.sh -count=1 -timeout 20m -skip 'TestSetBatchRetriedWriteKeepsCaches$'
 
       - name: Keep the evidence of what this shard ran
         if: ${{ !cancelled() }}
@@ -1446,12 +1544,18 @@ jobs:
     needs: changes
     if: ${{ needs.changes.outputs.claudemd == 'true' }}
     runs-on: ${{ needs.changes.outputs.runner-small || 'ubuntu-latest' }}
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
+      # This job reads only CLAUDE.md and the guard script, so it skips the large binary testdata the
+      # full tree carries (fetch-depth 1 already skips history). A sparse, blob-filtered checkout
+      # (cone mode includes the repository-root files, so CLAUDE.md, plus the scripts/ tree that holds
+      # claude-md-size.sh) kept its git fetch from stalling past the job's cap on a busy self-hosted
+      # pod, which failed the gate and dropped queue entries (#3054).
       - name: Checkout code
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
+          sparse-checkout: scripts
 
       - name: Enforce the CLAUDE.md size ceiling
         run: scripts/claude-md-size.sh CLAUDE.md 40000
@@ -1511,6 +1615,48 @@ jobs:
           path: |
             ~/.cache/go-build
           key: go-build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.mod', 'go.sum') }}-${{ github.sha }}
+
+  # Every cache-warm save adds an entry of about 1 GB under its commit's key, and a restore by
+  # prefix reads only the newest, so the older ones only fill the 10 GB quota and push out rarely
+  # read entries (#2934). Keep the ref's newest two of each runner type cache-warm saves (one a job
+  # may have just restored, and two merges close together) and delete the rest. A failure only
+  # warns: the entries stay, and the next save retries. It has a write permission, so it runs on
+  # a hosted runner, never a scale-set pod (whose tokens stay read-only,
+  # k8s/ci/README.md), and checks out nothing. PREFIXES lists cache-warm's legs: the all leg on
+  # an X64 runner or pod, the bytegate leg on ubuntu-24.04-arm.
+  cache-prune:
+    needs: cache-warm
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Delete the superseded Go build caches
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREFIXES: go-build-Linux-X64- go-build-Linux-ARM64-
+          REF: ${{ github.ref }}
+          KEEP: "2"
+        run: |
+          set -uo pipefail
+          api="$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/caches"
+          hdr=(-H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" -H "X-GitHub-Api-Version: 2022-11-28")
+          for prefix in $PREFIXES; do
+            if ! list="$(curl -sSf "${hdr[@]}" --get "$api" --data-urlencode "key=$prefix" --data-urlencode "ref=$REF" -d per_page=100)" ||
+              ! old="$(printf '%s\n' "$list" | jq -r --arg p "$prefix" --argjson keep "$KEEP" \
+                '[.actions_caches[] | select(.key | startswith($p))] | sort_by(.created_at) | reverse | .[$keep:][] | "\(.id) \(.key)"')"; then
+              echo "::warning::could not list the caches under $prefix on $REF; leaving them for the next save"
+              continue
+            fi
+            while read -r id key; do
+              [ -n "$id" ] || continue
+              if curl -sSf -X DELETE "${hdr[@]}" "$api/$id" > /dev/null; then
+                echo "deleted $key ($id)"
+              else
+                echo "::warning::could not delete $key ($id); the next save retries"
+              fi
+            done <<< "$old"
+          done
 
   # The oracle environments the oracle scale set restores, kept in main's cache scope, which every
   # pull request reads: a pod restores only an entry a pod saved (no zstd there, so actions/cache
@@ -1647,8 +1793,8 @@ jobs:
         working-directory: engines/vllm
         run: python3 -I oracle/list_recordings.py
 
-      # The upgrade report (design 12.4) over synthetic trees. engines/upgrade is a path no class of
-      # scripts/ci-changes.sh names, so a change there runs every group, this one included.
+      # The upgrade report (design 12.4) over synthetic trees. scripts/ci-changes.sh sends a change
+      # under engines/upgrade to the vllm group, so this job runs it.
       - name: The upgrade report's tests
         run: |
           set -euo pipefail
@@ -1847,8 +1993,13 @@ jobs:
     steps:
       # Fail on a draft so `required` is RED and the PR cannot be merged on a head that ran no heavy
       # jobs (full rationale in the concurrency comment; ci:full overrides, so this does not fire).
+      # Keyed on the changes job's LIVE draft read (needs.changes.outputs.draft), NOT the frozen
+      # event payload: a stale draft-era run (a re-run of ALL jobs, or one reordered after the PR was
+      # readied) then paints the head green via the real matrix instead of repainting it red. A re-run
+      # of FAILED jobs alone re-runs only `required` on the cached draft=true changes output and stays
+      # red — the safe outcome, since the heavy jobs were skipped (#3005, #3050).
       - name: A draft defers the full suite
-        if: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft == true && !contains(github.event.pull_request.labels.*.name, 'ci:full') }}
+        if: ${{ github.event_name == 'pull_request' && needs.changes.outputs.draft == 'true' && !contains(github.event.pull_request.labels.*.name, 'ci:full') }}
         run: |
           echo "draft pull request: the full suite runs when the PR is marked ready for review." >&2
           exit 1

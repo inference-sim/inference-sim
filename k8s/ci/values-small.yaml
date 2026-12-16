@@ -76,7 +76,7 @@ template:
       # bump the golang digest with the toolchain file; scripts/ci_toolcache_test.go pairs the digest
       # with its Go version. Public images pinned by digest.
       - name: go-toolchain
-        image: docker.io/library/golang@sha256:5cf287a799e6b94384bad13d16b14904c531f51ba65792237e122ce42b392f61
+        image: docker.io/library/golang@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5
         command: ["bash", "-c", "set -euo pipefail; v=$(head -n1 /usr/local/go/VERSION); d=/runner-work/_tool/go/${v#go}; mkdir -p $d/x64; tar -C /usr/local/go -cf - . | tar -C $d/x64 -xf -; touch $d/x64.complete"]
         resources:
           requests: {cpu: "1", memory: 1Gi}

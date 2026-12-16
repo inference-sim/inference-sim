@@ -101,6 +101,14 @@ var supported = map[string]bool{
 	"anthropic-parser":   true,
 	"passthrough-parser": true,
 	"vertexai-parser":    true,
+	// The router adds it when a configuration lists no parsers (v1.1.0). It claims only the
+	// /v1/systemone path, which the simulated workload never sends, and is a pure function of the
+	// request and response bytes like the parsers above.
+	"systemone-parser": true,
+	// The router adds it to every configuration (v1.1.0). It only declares, for each polling
+	// data source, the PollStatus key the data-layer collector writes; it reads nothing and runs
+	// no code of its own after construction.
+	"datalayer-poll-status": true,
 }
 
 // signalReasons give, for plugin types BLIS's signal policy refuses, why: a signal the simulated
@@ -136,16 +144,34 @@ var signalReasons = map[string]string{
 	"multicluster-prefix-cache-scorer":          "multi-cluster routing is not simulated",
 	"multicluster-queue-scorer":                 "multi-cluster routing is not simulated",
 	"multicluster-session-affinity-filter":      "multi-cluster routing is not simulated",
+	"agent-lineage":                             "its request headers are not produced by the simulated workload",
+	"attributes-producer":                       "the simulated pods carry no custom endpoint attributes",
+	"endpoint-header-stamper":                   "the simulated pods carry no custom endpoint attributes",
+	"p2p-syncer":                                "the router runs as one replica, so no state is shared between replicas",
+	"request-header-copy-handler":               "the simulated deployment has no coordinator to read the copied headers",
+	"sglanggrpc-parser":                         "the simulated workload sends only HTTP completions requests",
+	"vllminference-parser":                      "the simulated workload sends only HTTP completions requests",
 }
+
+// Types of the llm-d router v1.1.0 that read signals BLIS produces, so they are candidates to
+// allow after an audit for the hosting runtime. Until then they are refused as not audited:
+//   - kv-events-source: the engines publish KV events, but they reach only the hosted
+//     precise-prefix-cache-producer (kvevents.go); the source opens its own ZMQ subscriptions
+//     on a goroutine. kvEventsSourceRef, on inflight-load-producer and
+//     precise-prefix-cache-producer, names it.
+//   - endpoint-health-filter: poll status, response status codes and response stalls.
+//   - forward-prompt-token-ids: rewrites the request body; the workload sends token IDs already.
+//   - latency-reporter: observability only, with TTFT and TPOT from the clock.
+//   - lora-residency-scorer: vllm:lora_requests_info and the requests' adapters.
+//   - qos-contract: the request's tenant and its token counts.
+//   - weighted-fair-share-fairness-policy: the request's tenant, under flow control.
 
 // unreleased are router features that exist only in an open pull request of llm-d's router: no release
 // carries them, the fork stays on a release plus its BLIS patches, so a configuration naming one is refused by
-// name (inference-sim#2206, after M4). Any other feature that exists only in an unmerged upstream pull
-// request is added here the same way.
-var unreleased = []struct{ name, pr, what string }{
-	{"kv-events-source", "llm-d/llm-d-router#3911", "the kv-events-source plugin, which shares decoded KV events through a data-layer source"},
-	{"prefillCompletionFromKVEvents", "llm-d/llm-d-router#3975", "the inflight-load-producer parameter prefillCompletionFromKVEvents, which releases a prefill's in-flight entry from the decode's KV events"},
-}
+// name (inference-sim#2206, after M4). Any feature that exists only in an unmerged upstream pull request is
+// added here. The last two, kv-events-source (llm-d/llm-d-router#3911) and prefillCompletionFromKVEvents
+// (#3975, released as inflight-load-producer's kvEventsSourceRef), are in llm-d router v1.1.0.
+var unreleased = []struct{ name, pr, what string }{}
 
 // checkUnreleased refuses, before the router is built, a router configuration that names an unreleased feature.
 func checkUnreleased(flags []string) error {
@@ -255,8 +281,13 @@ func checkEngineSignals(req embed.Requirements, podLabels []map[string]string, e
 	return nil
 }
 
-// specKeys are an engine mapping's series keys, in the order they are reported.
-var specKeys = []string{"queuedRequestsSpec", "runningRequestsSpec", "kvUsageSpec", "loraSpec", "cacheInfoSpec", "cacheBlockSizeSpec", "cacheNumBlocksSpec"}
+// specKeys are an engine mapping's series keys, in the order they are reported. llm-d v1.1.0 adds
+// deferredRequestsSpec, cacheTotalTokensSpec and cacheOffloadDetectionSpec
+// (extractor/metrics/factories.go:44-78 at the fork pin). The router reads each as optional, so a
+// mapping that names a series the simulated engines do not publish would run with the attribute
+// silently missing; it is refused like the other keys.
+var specKeys = []string{"queuedRequestsSpec", "deferredRequestsSpec", "runningRequestsSpec", "kvUsageSpec", "loraSpec",
+	"cacheInfoSpec", "cacheBlockSizeSpec", "cacheNumBlocksSpec", "cacheTotalTokensSpec", "cacheOffloadDetectionSpec"}
 
 func checkExtractor(x embed.MetricsExtractor, podLabels []map[string]string) error {
 	labelKey := cmp.Or(x.EngineLabelKey, "llm-d.ai/engine-type")

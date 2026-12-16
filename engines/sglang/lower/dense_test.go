@@ -14,6 +14,7 @@ import (
 
 var denseGraphs = []string{
 	"llama-3.1-8b-instruct", "llama-3.1-70b-instruct", "qwen2.5-7b-instruct", "qwen3-14b", "mistral-nemo-instruct-2407",
+	"granite-guardian-4.1-8b", "granite-4.2-30b",
 }
 
 // The facts the lowering hands config.Resolve for a dense decoder-only catalog model are the facts
@@ -26,6 +27,10 @@ func TestDenseModelFactsMatchTheOracle(t *testing.T) {
 		{"qwen2.5-7b-instruct", "qwen25-7b-h100-defaults"},
 		{"qwen3-14b", "qwen3-14b-h100-defaults"},
 		{"mistral-nemo-instruct-2407", "nemo-h100-defaults"},
+		// Granite with tied (guardian 4.1) and untied (4.2) embeddings; testdata/granite-4.2-30b.graph.yaml
+		// is derive_graph.py's graph of ibm-granite/granite-4.2-30b@9e668ce1c538387ef24d3644e9b0606647762636.
+		{"granite-guardian-4.1-8b", "granite41-8b-h100-defaults"},
+		{"granite-4.2-30b", "granite42-30b-h100-defaults"},
 	} {
 		want, ok := a[tc.oracleCase]
 		if !ok {

@@ -67,9 +67,8 @@ func applyFromResult(command string, cmd *cobra.Command) func() {
 			fromResultPath, doc.Estimate.Replications, doc.Estimate.Interval.MinReplications, doc.Estimate.Interval.MaxReplications)
 	}
 	isTrace := replaysATrace(&doc)
-	// estimate takes the Result of either: its generated source or its trace are both its own.
-	if command != "estimate" && (command == "replay") != isTrace {
-		other := map[string]string{"run": "replay", "replay": "run", "estimate": "replay"}[command]
+	if (command == "replay") != isTrace {
+		other := map[string]string{"run": "replay", "replay": "run"}[command]
 		logrus.Fatalf("--from-result %s: this Result came from `blis %s` (its frame's generator), not `blis %s`; use `blis %s --from-result`",
 			fromResultPath, other, command, other)
 	}

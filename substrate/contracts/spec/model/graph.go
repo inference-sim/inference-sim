@@ -534,6 +534,15 @@ type Node struct {
 	PrefillVHeadDim  int `yaml:"prefill_v_head_dim,omitempty"`
 	// SWA window, in tokens; zero for other kinds.
 	Window int `yaml:"window,omitempty"`
+	// AttentionChunk is the span, in tokens, of chunked local attention: a query at
+	// position p attends only to the keys of its own aligned chunk, positions
+	// floor(p / chunk) * chunk through p, so it reads (p mod chunk) + 1 of them. Llama-4's
+	// RoPE layers run it (ChunkedLocalAttention with attention_chunk_size,
+	// vllm/model_executor/models/llama4.py:248-262@3b3ffc97). Unlike a window it bounds
+	// only the read and the work, not the cache: vLLM keeps every token's KV, since a
+	// chunked model turns the hybrid KV cache manager off by default
+	// (vllm/config/vllm.py:2439-2450@3b3ffc97). Zero means unchunked; a gqa node only.
+	AttentionChunk int `yaml:"attention_chunk,omitempty"`
 	// Sparse top-k index count (sparse_mla, sparse_gqa); zero for other kinds.
 	IndexTopK int `yaml:"index_topk,omitempty"`
 	// CompressRatio is the integer factor by which a compressed sparse-MLA layer shrinks

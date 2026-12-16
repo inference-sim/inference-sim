@@ -1,0 +1,12 @@
+name: granite-4.2-30b
+source:
+  provider: huggingface
+  repo: ibm-granite/granite-4.2-30b
+  revision: 9e668ce1c538387ef24d3644e9b0606647762636
+  retrieved: 2026-12-15
+licence:
+  id: Apache-2.0
+  evidence: https://huggingface.co/ibm-granite/granite-4.2-30b/raw/9e668ce1c538387ef24d3644e9b0606647762636/README.md
+tokenizer:
+  path: tokenizer.json
+  sha256: 883975314d58743726347caaf2c32ac89afd5ad57222cffbc4f052f2ab27b2d7

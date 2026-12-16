@@ -164,6 +164,7 @@ var archTable = map[string]archFacts{
 	"Qwen2ForCausalLM":      {modelType: "qwen2"},
 	"Qwen3ForCausalLM":      {modelType: "qwen3"},
 	"MistralForCausalLM":    {modelType: "mistral"},
+	"GraniteForCausalLM":    {modelType: "granite"},
 	"DeepseekV3ForCausalLM": {modelType: "deepseek_v3", asymmetricKV: true, fp8Block: []int{128, 128}},
 	"GlmMoeDsaForCausalLM":  {modelType: "glm_moe_dsa", dsa: true, dsaIndexKpool: ptr(1), fp8Block: []int{128, 128}},
 	// DeepSeek-V4 and V4.1 (the oracle's model_facts for both are in config/testdata/serverargs.json):

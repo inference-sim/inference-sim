@@ -2,8 +2,8 @@ package workload
 
 // The prompt shape: a wire prompt as the driver renders it (agxRender), held as its message
 // segments rather than its tokens, so that a caller that needs only the prompt's length and the
-// prefix two prompts share (blis estimate's prefix-cache model) pays for the segments and the
-// hash blocks they differ in, not for every token. Both answers equal those of the rendered tokens.
+// prefix two prompts share pays for the segments and the hash blocks they differ in, not for every
+// token. Both answers equal those of the rendered tokens.
 
 import "github.com/inference-sim/inference-sim/sim"
 
