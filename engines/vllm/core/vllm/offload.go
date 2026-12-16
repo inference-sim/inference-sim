@@ -3,8 +3,10 @@
 package vllm
 
 import (
+	"encoding/binary"
 	"fmt"
 	"sort"
+	"strconv"
 
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine"
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine/plan"
@@ -501,4 +503,59 @@ func (o *offload) workerMeta(jobs []offloading.Completion) any {
 	wm := make(multi.WorkerMeta, o.multi.Len())
 	wm[o.child] = jobs
 	return wm
+}
+
+// enableKVEvents turns on the offload connector's KV events — the CPU tier's, and each secondary
+// tier's whose enable_kv_events is set — so each step's Result carries them beside the GPU block
+// pool's. The engine calls it when the global enable_kv_cache_events is on (EnableKVEvents).
+func (o *offload) enableKVEvents() {
+	if o == nil {
+		return
+	}
+	o.conn.EnableEvents()
+	o.tiers.enableEvents()
+}
+
+// kvEvents is the offload connector's KV events of the last step in the contract's form, published
+// beside the GPU block pool's (OffloadingConnector.take_events, offloading_connector.py:250-252@3b3ffc97).
+// Each block names the tier it cached on — "cpu" for the CPU tier, "storage" for a storage tier (fs
+// or obj, medium STORAGE) — and its hash is the decimal 64-bit the GPU event used
+// (maybe_convert_block_hash), so the router keys the tier's copy onto the same prefix chain. Only
+// prefix-indexable groups' blocks are kept, as the GPU path's indexable is, and the events are
+// location-only (no tokens or parent), which the router takes for a non-device tier.
+func (o *offload) kvEvents(s *sched.Scheduler) []engine.KVEvent {
+	if o == nil {
+		return nil
+	}
+	var out []engine.KVEvent
+	for _, ev := range o.conn.TakeEvents() {
+		tier := offloadTierName(ev.Medium)
+		for _, k := range ev.Keys {
+			g := k.Group()
+			if !s.KV.PrefixIndexable(uint32(g)) {
+				continue
+			}
+			hb := k.HashBytes()
+			if len(hb) < 8 {
+				continue
+			}
+			gi := g
+			out = append(out, engine.KVEvent{Removed: ev.Removed, Tier: tier, GroupIdx: &gi,
+				Hash: strconv.FormatUint(binary.BigEndian.Uint64(hb[len(hb)-8:]), 10)})
+		}
+	}
+	return out
+}
+
+// offloadTierName is the router tier a medium names: the llm-d router keys a block's tier by the
+// medium string, lowercased (DeviceTier). vLLM 3b3ffc97 publishes only CPU and STORAGE from the
+// connector.
+func offloadTierName(m offloading.Medium) string {
+	switch m {
+	case offloading.MediumCPU:
+		return "cpu"
+	case offloading.MediumStorage:
+		return "storage"
+	}
+	return ""
 }

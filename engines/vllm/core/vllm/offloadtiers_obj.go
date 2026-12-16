@@ -108,12 +108,15 @@ func buildObj(i int, raw map[string]any, topBackpressure map[string]any, chunkBy
 			return nil, at("%v", err)
 		}
 	}
+	wantEvents := false
 	if v, stated := raw["enable_kv_events"]; stated {
-		if _, ok := v.(bool); !ok {
+		b, ok := v.(bool)
+		if !ok {
 			return nil, at("enable_kv_events %v must be true or false", v)
 		}
-		// As for the fs tier: the tier's events reach vLLM's KV event publisher, which the engine
-		// does not model (inference-sim/inference-sim#2618), so the tier is built without them.
+		// As for the fs tier: the obj tier records BlockStored events (medium STORAGE) once the
+		// global enable_kv_cache_events is also on, applied at EnableKVEvents.
+		wantEvents = b
 	}
 	device, _ := raw["device_class"].(string)
 	if device == "" {
@@ -123,7 +126,7 @@ func buildObj(i int, raw map[string]any, topBackpressure map[string]any, chunkBy
 	}
 	objects := &tierBucket{Bucket: kvtier.NewMemBucket()}
 	t := kvtier.NewObjTier(kvtier.ObjConfig{Prefix: prefix, Locality: loc, BlockBytes: chunkBytes, Namespace: ns}, objects)
-	return &builtTier{label: fmt.Sprintf("%d:obj", i+1), device: device, tier: t, host: t, bucket: bucket, objects: objects}, nil
+	return &builtTier{label: fmt.Sprintf("%d:obj", i+1), device: device, tier: t, host: t, bucket: bucket, objects: objects, wantEvents: wantEvents}, nil
 }
 
 func sortedAnyKeys(m map[string]any) []string {

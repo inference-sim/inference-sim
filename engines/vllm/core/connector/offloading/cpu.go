@@ -195,6 +195,47 @@ type cpuManager struct {
 	// deferred are the chunks of failed promotion writes whose release a tier defers
 	// (CPUPrimaryTierOffloadingManager._deferred_release_chunk_ids, tiering/manager.py:310-312@3b3ffc97).
 	deferred map[int]bool
+	// events, when non-nil, collects the CPU tier's KV cache events (OffloadingEvent,
+	// cpu/manager.py:480-488, 559-568@3b3ffc97) until takeEvents: a BlockRemoved (medium CPU) on each
+	// eviction and a BlockStored (medium CPU) on each store that completes. nil until enableEvents,
+	// which the engine calls when the global enable_kv_cache_events is on, so a run that publishes
+	// none records none and stays byte-identical (INV-6). Gated by one manager-level flag, as vLLM's
+	// is (self.events): the CPU tier has no per-tier switch.
+	events *[]Event
+}
+
+// enableEvents starts recording the CPU tier's KV cache events (the manager's enable_events, set
+// from the global enable_kv_cache_events). Idempotent, and keeps any events not yet taken.
+func (m *cpuManager) enableEvents() {
+	if m.events == nil {
+		m.events = &[]Event{}
+	}
+}
+
+// recordStored queues a BlockStored for the keys a store just made ready; a no-op when events are
+// off or no key became ready.
+func (m *cpuManager) recordStored(keys []Key) {
+	if m.events != nil && len(keys) > 0 {
+		*m.events = append(*m.events, Event{Keys: append([]Key(nil), keys...), Medium: MediumCPU})
+	}
+}
+
+// recordRemoved queues a BlockRemoved for the keys an eviction just freed; a no-op when events are
+// off or nothing was evicted.
+func (m *cpuManager) recordRemoved(keys []Key) {
+	if m.events != nil && len(keys) > 0 {
+		*m.events = append(*m.events, Event{Keys: append([]Key(nil), keys...), Medium: MediumCPU, Removed: true})
+	}
+}
+
+// takeEvents drains the CPU tier's events since the last call (take_events); nil when events are off.
+func (m *cpuManager) takeEvents() []Event {
+	if m.events == nil {
+		return nil
+	}
+	out := *m.events
+	*m.events = nil
+	return out
 }
 
 // chunkStats are the CPU chunk eviction and demand metrics (cpu/manager.py:219-226, 446-470@3b3ffc97,
@@ -556,6 +597,8 @@ func (m *cpuManager) prepareStore(keys []Key, a *reqAccess, allowPartial bool) (
 			m.freeList = append(m.freeList, e.chunk.id)
 			out.evicted = append(out.evicted, e.key)
 		}
+		// vLLM queues one BlockRemoved for the keys evicted to make room (cpu/manager.py:480-488@3b3ffc97).
+		m.recordRemoved(out.evicted)
 	}
 	chunks := m.allocate(len(toStore))
 	out.chunkIDs = make([]int, len(chunks))
@@ -572,6 +615,7 @@ func (m *cpuManager) prepareStore(keys []Key, a *reqAccess, allowPartial bool) (
 // completeStore is complete_store (cpu/manager.py:510-569@3b3ffc97): a stored chunk becomes readable, and a
 // failed store's chunk is dropped and its slot freed.
 func (m *cpuManager) completeStore(keys []Key, success bool) {
+	var stored []Key
 	for _, k := range keys {
 		c := m.lru.get(k)
 		if c == nil || c.ready() {
@@ -582,11 +626,17 @@ func (m *cpuManager) completeStore(keys []Key, success bool) {
 			m.lru.chunks.stored(c)
 			m.numEvictable++
 			m.lru.markEvictable(k)
+			stored = append(stored, k)
 		} else {
 			m.lru.remove(k)
 			m.freeList = append(m.freeList, c.id)
 		}
 	}
+	// vLLM queues one BlockStored for the keys a successful store made ready (cpu/manager.py:559-568@3b3ffc97).
+	// A failed store's metadata-only removed event is not reached: the engine does not model a failed
+	// offload transfer (offload.go), so complete_store is always called with success, and a key that
+	// never stored was never announced to the router either.
+	m.recordStored(stored)
 }
 
 // transfer is one TransferResult of a StepEndContext (vllm/v1/kv_offload/base.py@3b3ffc97): a
