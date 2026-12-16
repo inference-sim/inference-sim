@@ -472,7 +472,9 @@ jobs:
     # scale set CI_RUNS_ON_LARGE names (k8s/ci) when it is set, else hosted. The
     # worker counts below read the same decision (large-workers), so a hosted runner never gets the
     # larger setting.
-    runs-on: ${{ matrix.runner || (matrix.large && needs.changes.outputs.runner-large) || needs.changes.outputs.runner-small || 'ubuntu-latest' }}
+    # An off-group entry skips its steps, so route it to a hosted runner rather than wait for a
+    # scarce self-hosted one (#2847); an on-group entry keeps today's selection. Every entry has a flag.
+    runs-on: ${{ needs.changes.outputs[matrix.flag] != 'true' && 'ubuntu-latest' || matrix.runner || (matrix.large && needs.changes.outputs.runner-large) || needs.changes.outputs.runner-small || 'ubuntu-latest' }}
     # The longest entry (substrate) has a 30m go test timeout.
     timeout-minutes: 40
     strategy:
@@ -705,7 +707,8 @@ jobs:
     needs: [changes, gate]
     name: test (${{ matrix.name }}, ${{ matrix.packages }}, ${{ matrix.timeout }})
     if: ${{ !cancelled() }}
-    runs-on: ${{ (matrix.large && needs.changes.outputs.runner-large) || needs.changes.outputs.runner-small || 'ubuntu-latest' }}
+    # An off-group entry skips; route it to a hosted runner, not a self-hosted one (#2847).
+    runs-on: ${{ needs.changes.outputs[matrix.flag] != 'true' && 'ubuntu-latest' || (matrix.large && needs.changes.outputs.runner-large) || needs.changes.outputs.runner-small || 'ubuntu-latest' }}
     timeout-minutes: 40
     strategy:
       fail-fast: false
@@ -813,7 +816,8 @@ jobs:
     needs: [changes, gate]
     name: test (${{ matrix.name }}, ${{ matrix.packages }}, ${{ matrix.timeout }})
     if: ${{ !cancelled() }}
-    runs-on: ${{ needs.changes.outputs.runner-small || 'ubuntu-latest' }}
+    # An off-group entry skips; route it to a hosted runner, not a self-hosted one (#2847). Every entry has a flag.
+    runs-on: ${{ needs.changes.outputs[matrix.flag] != 'true' && 'ubuntu-latest' || needs.changes.outputs.runner-small || 'ubuntu-latest' }}
     timeout-minutes: 40
     strategy:
       fail-fast: false
@@ -887,7 +891,9 @@ jobs:
     needs: [changes, gate, test-shards]
     name: "test (workload & cmd, ./sim/workload ./cmd, 10m)"
     if: ${{ !cancelled() }}
-    runs-on: ${{ needs.changes.outputs.runner-small || 'ubuntu-latest' }}
+    # Verifies two groups; it does real work when either is on, so route to a hosted runner only
+    # when both are off (it then skips), not a scarce self-hosted one (#2847).
+    runs-on: ${{ (needs.changes.outputs.workload != 'true' && needs.changes.outputs.cmd != 'true') && 'ubuntu-latest' || needs.changes.outputs.runner-small || 'ubuntu-latest' }}
     timeout-minutes: 10
     steps:
       - name: Shards passed
@@ -935,7 +941,8 @@ jobs:
     needs: [changes, gate, test-shards]
     name: "test (engine vllm kernelmodel, ./engines/vllm/core/kernelmodel, 15m)"
     if: ${{ !cancelled() }}
-    runs-on: ${{ needs.changes.outputs.runner-small || 'ubuntu-latest' }}
+    # When vllm is off this job skips; route it to a hosted runner, not a self-hosted one (#2847).
+    runs-on: ${{ needs.changes.outputs.vllm != 'true' && 'ubuntu-latest' || needs.changes.outputs.runner-small || 'ubuntu-latest' }}
     timeout-minutes: 10
     steps:
       - name: Shards passed
@@ -973,7 +980,8 @@ jobs:
     needs: [changes, gate, test-llmd-shards]
     name: "test (llm-d router, ./sim/llmd, 10m)"
     if: ${{ !cancelled() }}
-    runs-on: ${{ needs.changes.outputs.runner-small || 'ubuntu-latest' }}
+    # When llmd is off this job skips; route it to a hosted runner, not a self-hosted one (#2847).
+    runs-on: ${{ needs.changes.outputs.llmd != 'true' && 'ubuntu-latest' || needs.changes.outputs.runner-small || 'ubuntu-latest' }}
     timeout-minutes: 10
     steps:
       - name: Shards passed
