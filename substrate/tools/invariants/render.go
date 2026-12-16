@@ -45,13 +45,15 @@ var minRules = 100
 // design is one published version of the design: its version and the section that defines
 // each rule.
 type design struct {
-	version  string
-	sections map[string]string // rule id -> section anchor
+	version   string
+	sections  map[string]string // rule id -> section anchor
+	questions map[string]int    // rule id -> review questions the design gives it
 }
 
 var (
 	versionRE    = regexp.MustCompile(`^\d+\.\d+\.\d+$`)
 	headingRE    = regexp.MustCompile(`<h[234]\b[^>]*\bid="([^"]+)"`)
+	questionRE   = regexp.MustCompile(`<b>Review question\.</b>`)
 	definitionRE = regexp.MustCompile(`<span class="inv">([A-Z]+(?:-[A-Z]+)?-?\d+)</span>\s*(?:<b>|<span class="stmt">| [A-Z])`)
 )
 
@@ -76,8 +78,17 @@ func readDesign(root, checkout string) (design, error) {
 
 func parseDesign(version, page string) (design, error) {
 	heads := headingRE.FindAllStringSubmatchIndex(page, -1)
-	d := design{version: version, sections: map[string]string{}}
-	for _, m := range definitionRE.FindAllStringSubmatchIndex(page, -1) {
+	d := design{version: version, sections: map[string]string{}, questions: map[string]int{}}
+	defs := definitionRE.FindAllStringSubmatchIndex(page, -1)
+	// A review question belongs to the rule defined last before it.
+	for _, q := range questionRE.FindAllStringIndex(page, -1) {
+		i := sort.Search(len(defs), func(k int) bool { return defs[k][0] > q[0] }) - 1
+		if i < 0 {
+			return design{}, fmt.Errorf("design version %s: a review question precedes every rule", version)
+		}
+		d.questions[page[defs[i][2]:defs[i][3]]]++
+	}
+	for _, m := range defs {
 		id := page[m[2]:m[3]]
 		if _, seen := d.sections[id]; seen {
 			continue
@@ -105,6 +116,69 @@ func (d design) link(id string) (string, error) {
 		return "", fmt.Errorf("%s is not defined in design version %s", id, d.version)
 	}
 	return fmt.Sprintf("[%s](%s#%s)", id, d.pageURL(), s), nil
+}
+
+// sameRules refuses a registry that is not one record for each rule the design version defines
+// (§13.1), with one review entry for each review question the design gives the rule: it names
+// the rules the registry has no record of, the records of rules the version does not define,
+// and the records whose review entries differ in number from the rule's questions.
+func sameRules(reg *invariants.Registry, d design) error {
+	have := map[string]bool{}
+	var extra, missing, questions []string
+	for _, inv := range reg.Invariants {
+		have[inv.ID] = true
+		if _, ok := d.sections[inv.ID]; !ok {
+			extra = append(extra, inv.ID)
+		} else if len(inv.Review) != d.questions[inv.ID] {
+			questions = append(questions, fmt.Sprintf("%s (%d in the registry, %d in the design)", inv.ID, len(inv.Review), d.questions[inv.ID]))
+		}
+	}
+	for id := range d.sections {
+		if !have[id] {
+			missing = append(missing, id)
+		}
+	}
+	if len(extra)+len(missing)+len(questions) == 0 {
+		return nil
+	}
+	sort.Strings(extra)
+	sort.Strings(missing)
+	sort.Strings(questions)
+	var b strings.Builder
+	if len(missing) > 0 {
+		fmt.Fprintf(&b, "\n  defined in design version %s, with no registry record: %s", d.version, strings.Join(missing, ", "))
+	}
+	if len(extra) > 0 {
+		fmt.Fprintf(&b, "\n  in the registry, not defined in design version %s: %s", d.version, strings.Join(extra, ", "))
+	}
+	if len(questions) > 0 {
+		fmt.Fprintf(&b, "\n  review entries that differ from the design's review questions: %s", strings.Join(questions, ", "))
+	}
+	return fmt.Errorf("the registry does not hold the rules of design version %s:%s", d.version, b.String())
+}
+
+// ruleLinkRE matches a Markdown link from a rule's identifier to its section at any published
+// version of the design.
+var ruleLinkRE = regexp.MustCompile(`\[([A-Z]+(?:-[A-Z]+)?-?\d+)\]\(` + regexp.QuoteMeta(designSite) + `v\d+\.\d+\.\d+/` + regexp.QuoteMeta(designPage) + `#[^)\s]*\)`)
+
+// relink rewrites every rule link in a page to the rule's section at this version, so moving
+// design.lock and rendering moves every link (X31). A link to a rule the version does not define
+// is an error.
+func (d design) relink(page string) (string, error) {
+	var errs []string
+	out := ruleLinkRE.ReplaceAllStringFunc(page, func(m string) string {
+		id := ruleLinkRE.FindStringSubmatch(m)[1]
+		l, err := d.link(id)
+		if err != nil {
+			errs = append(errs, err.Error())
+			return m
+		}
+		return l
+	})
+	if len(errs) > 0 {
+		return "", fmt.Errorf("%s", strings.Join(dedupe(errs), "; "))
+	}
+	return out, nil
 }
 
 // applies reports whether an invariant concerns the repository.
@@ -144,10 +218,10 @@ func renderAgents(reg *invariants.Registry, d design, repo string) (string, erro
 	}
 	b.WriteString(beginMarker(repo) + "\n")
 	b.WriteString("## The design\n\n")
-	fmt.Fprintf(&b, "This repository follows [BLIS design v%s](%s), the version `%s` names (X31).\n", d.version, d.pageURL(), designLock)
-	b.WriteString("Each rule below applies to a change here and is not decided by a check; each links to its\n")
-	b.WriteString("section of that version. The checks this repository runs for every rule are in the invariant\n")
-	b.WriteString("registry, `substrate/contracts/invariants/`.\n")
+	fmt.Fprintf(&b, "This repository follows [BLIS design v%s](%s), the version `%s` names (%s).\n", d.version, d.pageURL(), designLock, link("X31"))
+	b.WriteString("Each rule below applies to a change here and asks something of a person or an agent; each\n")
+	b.WriteString("links to its section of that version. The checks this repository runs for every rule are in\n")
+	b.WriteString("the invariant registry, `substrate/contracts/invariants/`.\n")
 
 	var guidance, items []string
 	for _, inv := range reg.Invariants {
@@ -171,12 +245,13 @@ func renderAgents(reg *invariants.Registry, d design, repo string) (string, erro
 	}
 	if qs := reg.Questions(repo); len(qs) > 0 {
 		b.WriteString("\n### Review questions\n\n")
-		b.WriteString("The registry gives each rule below a review question (`go run ./substrate/tools/invariants\n")
-		b.WriteString("questions`). When a pull request changes one of the paths listed, the review agent answers it\n")
-		b.WriteString("yes or no in a review comment, with the files and lines that support the answer. No check\n")
-		b.WriteString("waits on a question.\n\n")
+		b.WriteString("The design asks each question below in the rule's section, numbered in the order it gives\n")
+		b.WriteString("them. When a pull request changes one of the paths listed (`go run ./substrate/tools/invariants\n")
+		b.WriteString("questions -repo <repository> -changed <file>`), the review agent answers it yes or no in a\n")
+		b.WriteString("review comment, with the files and lines that support the answer. No check waits on a\n")
+		b.WriteString("question.\n\n")
 		for _, q := range qs {
-			fmt.Fprintf(&b, "- %s %s\n", link(q.ID), triggerText(q.ID, q.AppliesWhen))
+			fmt.Fprintf(&b, "- %s question %d. %s\n", link(q.ID), q.N, triggerText(q.ID, q.AppliesWhen))
 		}
 	}
 	b.WriteString(endMarker + "\n")
@@ -263,7 +338,12 @@ it (%s). -->
 
 `, link("DEV-12"), link("X13"), link("X13"), link("VAL-6"))
 	for _, id := range checklist {
-		if inv, ok := reg.Get(id); ok && applies(inv, repo) {
+		inv, ok := reg.Get(id)
+		if !ok {
+			errs = append(errs, "the checklist names "+id+", which the registry does not hold")
+			continue
+		}
+		if applies(inv, repo) {
 			b.WriteString("- [ ] " + link(id) + "\n")
 		}
 	}

@@ -309,7 +309,7 @@ func (inv Invariant) validate() []error {
 	var errs []error
 	bad := func(format string, args ...any) { errs = append(errs, fmt.Errorf(format, args...)) }
 	if len(inv.Checks) == 0 && strings.TrimSpace(inv.Note) == "" {
-		bad("has no check and no note; a rule with no check records why in its note (design §13.1)")
+		bad("has no check and no note; a rule with no check records why in its note")
 	}
 	nci := 0
 	scope := map[string]bool{}

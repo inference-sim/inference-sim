@@ -27,6 +27,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -98,16 +99,28 @@ func run(args []string, stdout, stderr io.Writer) error {
 }
 
 // outputs returns every file render writes, by path from the repository root: each AGENTS.md
-// and pull-request template under root, each of which must have a generated block. It skips directories whose
-// name starts with a dot, except .github, so a checkout of blis-design inside root is not read.
+// and pull-request template under root, each of which must have a generated block, and each page
+// for agents (X26: CLAUDE.md, every AGENTS.md, .claude/skills and .github/agent-prompts), whose
+// rule links are generated from the design version followed (X31). It skips directories whose
+// name starts with a dot, except .github and .claude/skills, so a checkout of blis-design or a
+// worktree inside root is not read.
 func outputs(reg *invariants.Registry, d design, root string) (map[string]string, error) {
 	out := map[string]string{}
+	blocks := 0
 	err := filepath.WalkDir(root, func(p string, e fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
+		rel, err := filepath.Rel(root, p)
+		if err != nil {
+			return err
+		}
+		rel = filepath.ToSlash(rel)
 		if e.IsDir() {
-			if p != root && strings.HasPrefix(e.Name(), ".") && e.Name() != ".github" {
+			if p != root && strings.HasPrefix(e.Name(), ".") && e.Name() != ".github" && rel != ".claude" {
+				return filepath.SkipDir
+			}
+			if strings.HasPrefix(rel, ".claude/") && rel != ".claude/skills" && !strings.HasPrefix(rel, ".claude/skills/") {
 				return filepath.SkipDir
 			}
 			return nil
@@ -118,42 +131,63 @@ func outputs(reg *invariants.Registry, d design, root string) (map[string]string
 			renderer = renderAgents
 		case templateName:
 			renderer = renderTemplate
-		default:
+		}
+		page := agentPage(rel)
+		if renderer == nil && !page {
 			return nil
 		}
 		raw, err := os.ReadFile(p)
 		if err != nil {
 			return err
 		}
-		rel, err := filepath.Rel(root, p)
-		if err != nil {
-			return err
+		text := string(raw)
+		if renderer != nil {
+			repo, ok := blockRepo(text)
+			if !ok {
+				// Every AGENTS.md and template holds the block (design §13.2), so a deleted block or
+				// a changed marker fails rather than drops out of the check.
+				return fmt.Errorf("%s: no generated block; add the markers %q and %q", rel, beginMarker("<repository>"), endMarker)
+			}
+			if !knownRepo(repo) {
+				return fmt.Errorf("%s: the generated block names %q, not a BLIS repository; the repositories are %s", rel, repo, strings.Join(invariants.Repositories, ", "))
+			}
+			block, err := renderer(reg, d, repo)
+			if err != nil {
+				return fmt.Errorf("%s: %w", rel, err)
+			}
+			if text, err = splice(text, block); err != nil {
+				return fmt.Errorf("%s: %w", rel, err)
+			}
+			blocks++
 		}
-		repo, ok := blockRepo(string(raw))
-		if !ok {
-			// Every AGENTS.md and template holds the block (design §13.2), so a deleted block or
-			// a changed marker fails rather than drops out of the check.
-			return fmt.Errorf("%s: no generated block; add the markers %q and %q", rel, beginMarker("<repository>"), endMarker)
+		if page {
+			if text, err = d.relink(text); err != nil {
+				return fmt.Errorf("%s: %w", rel, err)
+			}
 		}
-		if !knownRepo(repo) {
-			return fmt.Errorf("%s: the generated block names %q, not a BLIS repository; the repositories are %s", rel, repo, strings.Join(invariants.Repositories, ", "))
-		}
-		block, err := renderer(reg, d, repo)
-		if err != nil {
-			return fmt.Errorf("%s: %w", rel, err)
-		}
-		if out[filepath.ToSlash(rel)], err = splice(string(raw), block); err != nil {
-			return fmt.Errorf("%s: %w", rel, err)
-		}
+		out[rel] = text
 		return nil
 	})
 	if err != nil {
 		return nil, err
 	}
-	if len(out) == 0 {
+	if blocks == 0 {
 		return nil, fmt.Errorf("no %s or %s under %s has a generated block", agentsName, templateName, root)
 	}
 	return out, nil
+}
+
+// agentPage reports whether a file, by path from the repository root, is a page for agents
+// (X26) whose rule links render generates.
+func agentPage(rel string) bool {
+	name := path.Base(rel)
+	switch {
+	case name == agentsName || rel == "CLAUDE.md":
+		return true
+	case strings.HasSuffix(rel, ".md") && (strings.HasPrefix(rel, ".claude/skills/") || strings.HasPrefix(rel, ".github/agent-prompts/")):
+		return true
+	}
+	return false
 }
 
 func knownRepo(repo string) bool {
@@ -166,6 +200,9 @@ func knownRepo(repo string) bool {
 }
 
 func render(reg *invariants.Registry, d design, root string, check bool, stderr io.Writer) error {
+	if err := sameRules(reg, d); err != nil {
+		return err
+	}
 	out, err := outputs(reg, d, root)
 	if err != nil {
 		return err
@@ -180,10 +217,16 @@ func render(reg *invariants.Registry, d design, root string, check bool, stderr 
 		full := filepath.Join(root, p)
 		if check {
 			got, err := os.ReadFile(full)
-			if err != nil || string(got) != out[p] {
+			if err != nil {
+				return err
+			}
+			if string(got) != out[p] {
 				_, _ = fmt.Fprintf(stderr, "%s does not match the registry and the design; run go run ./substrate/tools/invariants render -design <blis-design checkout>\n", p)
 				stale = true
 			}
+			continue
+		}
+		if got, err := os.ReadFile(full); err == nil && string(got) == out[p] {
 			continue
 		}
 		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {

@@ -10,21 +10,18 @@ The substrate holds what is true whatever engine runs (design §2.2). Before add
 whether a second engine would need the same edit. If it would not, the change belongs under
 `engines/`.
 
-- Outside tests, no engine name, engine version or engine policy ([X2](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s4)).
-- The cost model resolves nothing: every default, backend choice, padding and capture decision
-  arrives in the plan or the step shape ([SUB-6](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s5-1)).
-- The catalog holds declared facts, each with a citation; fitted and assumed values go in the
-  coefficient registry ([SUB-3](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s5-1), [SUB-18](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s5-1)). A chip field is a cited
+- What may name an engine: [X2](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s4).
+- What the cost model may decide: [SUB-6](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s5-1).
+- What the catalog holds, and what goes in the coefficient registry instead: [SUB-3](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s5-1), [SUB-18](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s5-1). A chip field is a cited
   datasheet fact about the part — a peak, a capacity or a vendor maximum — never a rate or a
   deployment assumption; those belong in the registry or with the client that models the
   deployment.
-- Every coefficient is written by its family's writer script, never by hand ([SUB-4](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s5-1)).
-- Packages under `contracts/` import only the Go standard library, the YAML parser and each
-  other, and change only compatibly ([SUB-1](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s5-1)). A new seam contract may start experimental
+- How a coefficient is written: [SUB-4](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s5-1).
+- What packages under `contracts/` may import, and how they may change: [SUB-1](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s5-1). A new seam contract may start experimental
   (inference-sim/inference-sim#2888 H6): listed in `experimentalContracts` in
   `substrate/tools/prcheck/apidiff.go` and saying so in its package documentation, it is
   outside the compatibility check until a maintainer graduates it.
-- One Go module: no `go.mod` below the root ([SUB-13](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s5-1)).
+- The module layout: [SUB-13](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s5-1).
 
 ## Before a pull request
 
@@ -43,10 +40,9 @@ go run ./tools/prcheck docrefs
 ```
 
 - Each behaviour change follows [X13](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s4-proc).
-- A new or changed data field ships with its validator, a failing example for each way it can
-  be wrong, and regenerated JSON Schemas: `go run ./tools/schemagen` ([SUB-2](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s5-1)).
-- Never commit third-party data; a derived value cites its source by URL and commit or hash
-  ([X12](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s4-proc)). Never write a private name in a file, commit or pull request ([X12](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s4-proc)).
+- What a new or changed data field ships with: [SUB-2](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s5-1). Regenerate the JSON Schemas with
+  `go run ./tools/schemagen`.
+- What data may be committed, and how a derived value cites its source: [X12](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s4-proc). Never write a private name in a file, commit or pull request ([X12](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s4-proc)).
 
 ## A change here must also update
 
@@ -93,15 +89,16 @@ scope, checks and status.
 <!-- BEGIN GENERATED: design, blis-substrate (go run ./substrate/tools/invariants render -design <blis-design checkout>; do not edit) -->
 ## The design
 
-This repository follows [BLIS design v9.0.0](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html), the version `design.lock` names (X31).
-Each rule below applies to a change here and is not decided by a check; each links to its
-section of that version. The checks this repository runs for every rule are in the invariant
-registry, `substrate/contracts/invariants/`.
+This repository follows [BLIS design v9.0.0](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html), the version `design.lock` names ([X31](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s4-proc)).
+Each rule below applies to a change here and asks something of a person or an agent; each
+links to its section of that version. The checks this repository runs for every rule are in
+the invariant registry, `substrate/contracts/invariants/`.
 
 ### Agent guidance
 
 Follow these on every change you write or review.
 
+- [X20](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s4-proc)
 - [X24](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s4-proc)
 
 ### Maintainer practices
@@ -118,17 +115,18 @@ it when the repository's settings change.
 
 ### Review questions
 
-The registry gives each rule below a review question (`go run ./substrate/tools/invariants
-questions`). When a pull request changes one of the paths listed, the review agent answers it
-yes or no in a review comment, with the files and lines that support the answer. No check
-waits on a question.
+The design asks each question below in the rule's section, numbered in the order it gives
+them. When a pull request changes one of the paths listed (`go run ./substrate/tools/invariants
+questions -repo <repository> -changed <file>`), the review agent answers it yes or no in a
+review comment, with the files and lines that support the answer. No check waits on a
+question.
 
-- [X1](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s4) Paths: `contracts/spec/scenario/**`.
-- [X2](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s4) Paths: `catalog/**`, `registry/**`, `kernel/**`, except `**/*_test.go`, `**/testdata/**`, `**/tests/**`.
-- [X2](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s4) The review agent decides whether it applies, and may mark it with the label `review:X2`.
-- [X3](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s4) The review agent decides whether it applies, and may mark it with the label `review:X3`.
-- [X6](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s4) The review agent decides whether it applies, and may mark it with the label `review:X6`.
-- [X7](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s4) The review agent decides whether it applies, and may mark it with the label `review:X7`.
-- [X8](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s4) Paths: `registry/scripts/**`, `registry/validator/**`.
-- [X26](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s4-proc) The review agent decides whether it applies, and may mark it with the label `review:X26`.
+- [X1](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s4) question 1. Paths: `contracts/spec/scenario/**`.
+- [X2](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s4) question 1. Paths: `catalog/**`, `registry/**`, `kernel/**`, except `**/*_test.go`, `**/testdata/**`, `**/tests/**`.
+- [X2](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s4) question 2. The review agent decides whether it applies, and may mark it with the label `review:X2`.
+- [X3](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s4) question 1. The review agent decides whether it applies, and may mark it with the label `review:X3`.
+- [X6](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s4) question 1. The review agent decides whether it applies, and may mark it with the label `review:X6`.
+- [X7](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s4) question 1. The review agent decides whether it applies, and may mark it with the label `review:X7`.
+- [X8](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s4) question 1. Paths: `registry/scripts/**`, `registry/validator/**`.
+- [X26](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s4-proc) question 1. The review agent decides whether it applies, and may mark it with the label `review:X26`.
 <!-- END GENERATED: design -->

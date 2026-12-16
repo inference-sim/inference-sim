@@ -552,7 +552,7 @@ jobs:
             packages: "./internal/substratedata ./internal/kernelfixtures ./internal/stack/... ./sim/saturation ./sim/check ./sim/fpmath ./internal/invariantscan ./internal/val8 ./internal/protocol ./internal/ratchetcheck/..."
             timeout: "5m"
             flag: other
-          # The checks that read the whole tree (design v4.2.0 section 3.4): the import graph
+          # The checks that read the whole tree (design §3.4): the import graph
           # against Table 1, the X7 path references, no nested go.mod, and the module zip size
           # (SUB-13). Any change runs it. A new entry, so no existing required name moves.
           - name: "repository structure"
@@ -1158,6 +1158,55 @@ jobs:
             case "$val" in success|skipped) ;; *) echo "gate: $job $val"; exit 1 ;; esac
           done
           echo "gate: all cheap checks passed"
+
+  # The design checks (X31, design §13.2), on every change: the invariant registry holds one
+  # record for each rule of the design version design.lock names, with its review questions; each
+  # AGENTS.md block, pull-request template and rule link matches the registry and that version;
+  # and the tests that read that version pass. The design page is read from blis-design's main
+  # branch, whose published version folders never change; no code runs from it.
+  design:
+    needs: [changes, gate]
+    if: ${{ !cancelled() && needs.gate.result == 'success' }}
+    runs-on: ${{ needs.changes.outputs.runner-small || 'ubuntu-latest' }}
+    timeout-minutes: 10
+    env:
+      GOTOOLCHAIN: local
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Checkout the design
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: inference-sim/blis-design
+          path: .blis-design
+          persist-credentials: false
+      - name: Setup Go
+        uses: ./.github/actions/go-toolchain
+      - name: Generated design links match the registry and the design
+        run: go run ./substrate/tools/invariants render -check -design .blis-design
+      - name: Tests that read the design
+        env:
+          BLIS_DESIGN: ${{ github.workspace }}/.blis-design
+        # The tests skip without BLIS_DESIGN; here a skip is a failure.
+        run: |
+          set -o pipefail
+          go test -v ./substrate/contracts/spec/pointrecord/ | tee "$RUNNER_TEMP/design-tests.log"
+          if grep -q -- '--- SKIP' "$RUNNER_TEMP/design-tests.log"; then
+            echo "::error::a test that reads the design skipped"
+            exit 1
+          fi
+
+  # The shared X31 checks blis-design publishes (§4.1): every rule link goes to the section that
+  # holds the rule, and no sentence that cites a rule repeats its statement. The workflow and its
+  # checker run at one blis-design commit (X21).
+  x31:
+    needs: [changes]
+    uses: inference-sim/blis-design/.github/workflows/x31.yml@a978859558c77b77d80e18871feda8b640b743b9
+    with:
+      version-file: design.lock
+      design-ref: a978859558c77b77d80e18871feda8b640b743b9
 
   # The checks of the substrate/ directory that no Go test of the simulator runs (the substrate's own
   # Go tests run in the jobs above, which a substrate/ change always turns on). Ported from the
@@ -1980,7 +2029,7 @@ jobs:
   # succeeds when none failed or was cancelled and the change filter itself ran, so a skipped job
   # (its group off) is a success and a job skipped because the filter broke is not.
   required:
-    needs: [changes, build, test, test-shards, test-workload-cmd, test-kernelmodel, test-llmd-shards, test-llmd, lint, stack, gate, substrate-checks, substrate-mutants, substrate-catalog, substrate-frontfit, substrate-registry, selected-deps-shards, selected-deps, actionlint, claude-md-size, ratchets, vllm-checks, vllm-race, vllm-race-vllmengine, oracle-vllm, oracle-sglang]
+    needs: [changes, build, test, test-shards, test-workload-cmd, test-kernelmodel, test-llmd-shards, test-llmd, lint, stack, gate, design, x31, substrate-checks, substrate-mutants, substrate-catalog, substrate-frontfit, substrate-registry, selected-deps-shards, selected-deps, actionlint, claude-md-size, ratchets, vllm-checks, vllm-race, vllm-race-vllmengine, oracle-vllm, oracle-sglang]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5

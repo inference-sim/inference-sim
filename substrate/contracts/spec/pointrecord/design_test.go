@@ -1,47 +1,87 @@
 package pointrecord
 
 import (
-	"encoding/json"
+	"html"
 	"os"
+	"path/filepath"
+	"regexp"
 	"sort"
+	"strings"
 	"testing"
 )
 
-// designRevision is the revision of the published design (inference-sim/blis-design, the file
-// blis-target-design.html) that designG2 below was read from. That list restates the design by
-// hand because the design is another repository; a change to either must change the other, and a
-// reader checks the list against the section at this revision.
-const designRevision = "bc25a5c86584fa73daedacda098fa4b38a98d3c0"
+// The tests below read design §11.3 and §11.4 from a blis-design checkout, at the version
+// design.lock names (X31), and hold the record's lists to them. BLIS_DESIGN names the checkout;
+// the design job of .github/workflows/ci.yml sets it. Without it they skip.
 
-// designG5 is the list of section 11.4, "Reasons a point is not scored (G5)", in the order the
-// section gives it, as testdata/design-g5.json holds it. The file is updated by hand from the
-// section when the design version design.lock names moves. COV-5 makes it closed: any other
-// reason fails CI.
-var designG5 = loadDesignG5()
-
-func loadDesignG5() []G5Code {
-	raw, err := os.ReadFile("testdata/design-g5.json")
+// designPage returns the design page at the version design.lock names.
+func designPage(t *testing.T) string {
+	t.Helper()
+	checkout := os.Getenv("BLIS_DESIGN")
+	if checkout == "" {
+		t.Skip("BLIS_DESIGN is not set to a blis-design checkout; the design job of ci.yml runs this test")
+	}
+	lock, err := os.ReadFile("../../../../design.lock")
 	if err != nil {
-		panic(err)
+		t.Fatal(err)
+	}
+	v := strings.TrimSpace(string(lock))
+	page, err := os.ReadFile(filepath.Join(checkout, "v"+v, "blis-target-design.html"))
+	if err != nil {
+		t.Fatalf("design version %s: %v", v, err)
+	}
+	return string(page)
+}
+
+// designSection returns the text of the section whose heading has the id, up to the next h2 or h3.
+func designSection(t *testing.T, page, id string) string {
+	t.Helper()
+	start := strings.Index(page, `<h3 id="`+id+`">`)
+	if start < 0 {
+		t.Fatalf("the design has no section %s", id)
+	}
+	rest := page[start+1:]
+	end := regexp.MustCompile(`<h[23][ >]`).FindStringIndex(rest)
+	if end == nil {
+		return rest
+	}
+	return rest[:end[0]]
+}
+
+// designG5 is the list of §11.4, the reasons a point is not scored: the code that opens each row
+// of its table.
+func designG5(t *testing.T) []G5Code {
+	t.Helper()
+	sec := designSection(t, designPage(t), "s11-4")
+	if i := strings.Index(sec, "</table>"); i >= 0 {
+		sec = sec[:i]
 	}
 	var codes []G5Code
-	if err := json.Unmarshal(raw, &codes); err != nil {
-		panic(err)
+	for _, m := range regexp.MustCompile(`<tr><td><code>([a-z_]+)</code>`).FindAllStringSubmatch(sec, -1) {
+		codes = append(codes, G5Code(m[1]))
+	}
+	if len(codes) == 0 {
+		t.Fatal("design §11.4 lists no reason (non-vacuity)")
 	}
 	return codes
 }
 
-// TestTheG5ReasonsAreTheDesignsClosedList holds g5Codes equal to section 11.4's list, in both
+// g5NotYet are reasons the design lists that the record does not accept yet, each with the issue
+// that tracks the change.
+var g5NotYet = map[G5Code]string{"blis_refused": "inference-sim/inference-sim#3092"}
+
+// TestTheG5ReasonsAreTheDesignsClosedList holds g5Codes equal to §11.4's list, in both
 // directions, so neither a missing reason nor an extra one passes (COV-5).
 func TestTheG5ReasonsAreTheDesignsClosedList(t *testing.T) {
-	if len(designG5) == 0 {
-		t.Fatal("testdata/design-g5.json lists no reason (non-vacuity)")
-	}
 	want := map[G5Code]bool{}
-	for _, c := range designG5 {
+	for _, c := range designG5(t) {
 		want[c] = true
-		if !c.Valid() {
-			t.Errorf("%s is a reason of design section 11.4 and the record refuses it", c)
+		_, notYet := g5NotYet[c]
+		switch {
+		case notYet && c.Valid():
+			t.Errorf("%s is accepted; delete it from g5NotYet", c)
+		case !notYet && !c.Valid():
+			t.Errorf("%s is a reason of design §11.4 and the record refuses it", c)
 		}
 	}
 	var extra []string
@@ -50,16 +90,23 @@ func TestTheG5ReasonsAreTheDesignsClosedList(t *testing.T) {
 			extra = append(extra, string(c))
 		}
 	}
+	for c := range g5NotYet {
+		if !want[c] {
+			extra = append(extra, string(c)+" (in g5NotYet)")
+		}
+	}
 	sort.Strings(extra)
-	if len(extra) > 0 || len(g5Codes) != len(designG5) {
-		t.Errorf("the record accepts reasons that design section 11.4 does not list: %v (%d accepted, %d listed)", extra, len(g5Codes), len(designG5))
+	if len(extra) > 0 {
+		t.Errorf("reasons that design §11.4 does not list: %v", extra)
 	}
 }
 
-// Each reason is written by a G5 record that validates; the two the code lacked before are the
-// ones the scoring harness writes for a split deployment and for sources that disagree.
+// Each reason is written by a G5 record that validates.
 func TestAG5RecordCarriesEachReasonOfTheDesign(t *testing.T) {
-	for _, c := range designG5 {
+	for _, c := range designG5(t) {
+		if _, notYet := g5NotYet[c]; notYet {
+			continue
+		}
 		r := valid()
 		r.Grade, r.Figures, r.Substitutions = G5, nil, nil
 		r.G5Reason = &G5Reason{Code: c, Subject: "x"}
@@ -69,55 +116,71 @@ func TestAG5RecordCarriesEachReasonOfTheDesign(t *testing.T) {
 	}
 }
 
-// designG2 is the list of section 11.3 under "G2 estimated", "As G1, except that one or more
-// of these holds, each named on the point", in the order the section gives it: thirteen
-// conditions, each with the kind that records it. The text is the section's own, shortened.
-var designG2 = []struct {
-	condition string
-	kind      SubstitutionKind
+// g2Kinds are the kinds that record the conditions of §11.3's G2 row, one per condition, in the
+// order the design lists them, each with a phrase its condition contains.
+var g2Kinds = []struct {
+	kind   SubstitutionKind
+	phrase string
 }{
-	{"some coefficients are transferred, literature, vendor_spec, roofline or assumed", SubCoefficientMethod},
-	{"a coefficient is extrapolated or unidentified", SubCoefficientRange},
-	{"an execution mode is substituted", SubExecutionMode},
-	{"a recorded library's kernel hash differs from the one priced", SubKernelHash},
-	{"a modelled field is set to a value outside every value class its evidence covers", SubValueClass},
-	{"a recorded value was missing and replaced by the engine's estimation rule", SubEstimated},
-	{"a fact of the cluster the run's own record lacks was taken from the benchmark's later record of the same runner", SubLaterRecord},
-	{"a workload-dependent value the run did not record was taken from a substrate profile (D8)", SubProfileValue},
-	{"a resolved value differs from the engine's resolution", SubResolvedDiffers},
-	{"a field the run sets has a status allowed only during a release plan", SubInterimStatus},
-	{"the simulated requests differ from the ones the run's client sent", SubClientDifference},
-	{"the run was measured behind a router BLIS does not host, and the router table maps it", SubRouterDiffers},
-	{"a condition of G1 could not be evaluated, because the data it needs is not recorded for the point", SubUnevaluated},
+	{SubCoefficientMethod, "priced by a coefficient"},
+	{SubCoefficientRange, "extrapolated or unidentified"},
+	{SubExecutionMode, "execution mode"},
+	{SubKernelHash, "kernel hash"},
+	{SubValueClass, "value class"},
+	{SubEstimated, "estimation rule"},
+	{SubLaterRecord, "later record"},
+	{SubProfileValue, "substrate profile"},
+	{SubResolvedDiffers, "engine’s resolution"},
+	{SubInterimStatus, "release plan"},
+	{SubClientDifference, "client"},
+	{SubRouterDiffers, "router table"},
+	{SubUnevaluated, "could not be evaluated"},
 }
 
-// TestTheG2KindsAreTheDesignsConditions holds the record's G2 kinds to section 11.3's list:
-// thirteen conditions, one kind each, and no G2 kind without a condition. A condition the
-// record cannot name cannot be scored, and a G1 is then published for a point that fails it.
-func TestTheG2KindsAreTheDesignsConditions(t *testing.T) {
-	if len(designG2) != 13 {
-		t.Fatalf("design %s section 11.3 lists thirteen G2 conditions; the test restates %d", designRevision, len(designG2))
+// designG2 is the list of conditions in §11.3's G2 row, as plain text.
+func designG2(t *testing.T) []string {
+	t.Helper()
+	row := regexp.MustCompile(`(?s)<tr><td><b>G2</b>.*?</tr>`).FindString(designSection(t, designPage(t), "s11-3"))
+	ul := regexp.MustCompile(`(?s)<ul>(.*?)</ul>`).FindStringSubmatch(row)
+	if ul == nil {
+		t.Fatal("design §11.3 has no list of G2 conditions")
 	}
-	seen := map[SubstitutionKind]string{}
-	for _, c := range designG2 {
-		if prev, dup := seen[c.kind]; dup {
-			t.Errorf("kind %s records two conditions: %q and %q", c.kind, prev, c.condition)
+	var out []string
+	for _, m := range regexp.MustCompile(`(?s)<li>(.*?)</li>`).FindAllStringSubmatch(ul[1], -1) {
+		out = append(out, html.UnescapeString(regexp.MustCompile(`<[^>]+>`).ReplaceAllString(m[1], "")))
+	}
+	return out
+}
+
+// TestTheG2KindsAreTheDesignsConditions holds the record's G2 kinds to §11.3's list: one kind
+// for each condition, and no G2 kind without a condition. A condition the record cannot name
+// cannot be scored, and a G1 is then published for a point that fails it.
+func TestTheG2KindsAreTheDesignsConditions(t *testing.T) {
+	conditions := designG2(t)
+	if len(conditions) != len(g2Kinds) {
+		t.Fatalf("design §11.3 lists %d G2 conditions; g2Kinds has %d kinds:\n%s", len(conditions), len(g2Kinds), strings.Join(conditions, "\n"))
+	}
+	seen := map[SubstitutionKind]bool{}
+	for i, k := range g2Kinds {
+		if !strings.Contains(conditions[i], k.phrase) {
+			t.Errorf("condition %d of design §11.3 does not contain %q, the phrase of kind %s:\n%s", i+1, k.phrase, k.kind, conditions[i])
 		}
-		seen[c.kind] = c.condition
-		if g, ok := substitutionGrade[c.kind]; !ok {
-			t.Errorf("no kind records the condition %q", c.condition)
-		} else if g != G2 {
-			t.Errorf("kind %s records %q and sets grade %s, not G2", c.kind, c.condition, g)
+		if seen[k.kind] {
+			t.Errorf("kind %s records two conditions", k.kind)
+		}
+		seen[k.kind] = true
+		if g, ok := substitutionGrade[k.kind]; !ok || g != G2 {
+			t.Errorf("kind %s records %q and is not a G2 kind", k.kind, conditions[i])
 		}
 	}
 	var extra []string
 	for k, g := range substitutionGrade {
-		if _, ok := seen[k]; !ok && g == G2 {
+		if !seen[k] && g == G2 {
 			extra = append(extra, string(k))
 		}
 	}
 	sort.Strings(extra)
 	if len(extra) > 0 {
-		t.Errorf("G2 kinds that record no condition of design section 11.3: %v", extra)
+		t.Errorf("G2 kinds that record no condition of design §11.3: %v", extra)
 	}
 }

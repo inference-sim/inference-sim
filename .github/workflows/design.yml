@@ -1,57 +1,20 @@
 name: design
 
-# The design checks (X31, design §13.2). On every pull request: the generated block of each
-# AGENTS.md and pull-request template matches the invariant registry and the design version
-# design.lock names, and the shared X31 checks find no wrong rule link and no copied rule
-# statement. Nightly: the shared check opens or updates one issue when a newer design version is
-# published, and never fails (X25). The design is read from blis-design's main branch, whose
-# published version folders never change; the shared workflow is pinned by commit (X21).
+# Nightly: blis-design's shared X31 check opens or updates one issue when a newer design version
+# than the one design.lock names is published, and never fails (X31, X25). It reads blis-design's
+# main branch, the only place a newer version appears. The checks that run on every pull request
+# are the design and x31 jobs of ci.yml.
 
 on:
-  pull_request:
-    types: [opened, synchronize, reopened]
-  merge_group:
-  push:
-    branches: [main]
   schedule:
     - cron: "17 5 * * *"
+  workflow_dispatch:
 
 permissions:
   contents: read
 
-concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
 jobs:
-  generated:
-    if: github.event_name != 'schedule'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    env:
-      GOTOOLCHAIN: local
-      GOPROXY: "https://proxy.golang.org|direct"
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          persist-credentials: false
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          repository: inference-sim/blis-design
-          path: .blis-design
-          persist-credentials: false
-      - uses: ./.github/actions/go-toolchain
-      - name: Generated design links match the registry and the design
-        run: go run ./substrate/tools/invariants render -check -design .blis-design
-
-  x31:
-    if: github.event_name != 'schedule'
-    uses: inference-sim/blis-design/.github/workflows/x31.yml@a978859558c77b77d80e18871feda8b640b743b9
-    with:
-      version-file: design.lock
-
   x31-nightly:
-    if: github.event_name == 'schedule'
     permissions:
       contents: read
       issues: write

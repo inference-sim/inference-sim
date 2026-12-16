@@ -32,7 +32,8 @@ func writeFile(t *testing.T, dir, name, content string) string {
 }
 
 // designCheckout writes a stand-in blis-design checkout holding version 9.0.0, whose page
-// defines every rule the registry holds, each under a section named after it.
+// defines every rule the registry holds, each under a section named after it and with as many
+// review questions as its record has.
 func designCheckout(t *testing.T) string {
 	t.Helper()
 	reg, err := invariants.Embedded()
@@ -41,7 +42,8 @@ func designCheckout(t *testing.T) string {
 	}
 	var page strings.Builder
 	for _, inv := range reg.Invariants {
-		fmt.Fprintf(&page, "<h3 id=\"s-%s\">x</h3>\n<li><span class=\"inv\">%s</span> <b>Rule.</b></li>\n", inv.ID, inv.ID)
+		fmt.Fprintf(&page, "<h3 id=\"s-%s\">x</h3>\n<li><span class=\"inv\">%s</span> <b>Rule.</b>%s</li>\n", inv.ID, inv.ID,
+			strings.Repeat(" <b>Review question.</b> Yes?", len(inv.Review)))
 	}
 	dir := t.TempDir()
 	writeFile(t, dir, "v9.0.0/"+designPage, page.String())
@@ -101,8 +103,8 @@ func TestRenderRefusesABadDesign(t *testing.T) {
 			t.Errorf("%s: render accepted design.lock %q: %v", name, lock, err)
 		}
 	}
-	if _, _, err := runIn(t, "render", "-root", repoRoot(t)); err == nil {
-		t.Error("render ran without -design")
+	if _, _, err := runIn(t, "render", "-root", repoRoot(t)); err == nil || !strings.Contains(err.Error(), "needs -design") {
+		t.Errorf("render without -design gave %v, want a refusal naming -design", err)
 	}
 	defer func(n int) { minRules = n }(minRules)
 	minRules = 1
@@ -115,6 +117,117 @@ func TestRenderRefusesABadDesign(t *testing.T) {
 	}
 	if _, err := parseDesign("9.0.0", "<p>nothing</p>"); err == nil {
 		t.Error("a page with no rule was accepted")
+	}
+}
+
+// render refuses a registry that is not one record per rule of the design version: a rule the
+// version defines with no record, and a record of a rule the version does not define, are each
+// named (§13.1).
+func TestRenderRefusesARegistryThatDiffersFromTheDesign(t *testing.T) {
+	des := designCheckout(t)
+	page := filepath.Join(des, "v9.0.0", designPage)
+	full, err := os.ReadFile(page)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, stderr, err := runIn(t, "render", "-check", "-root", repoRoot(t), "-design", des); !errors.Is(err, errCheck) {
+		t.Fatalf("the stand-in design does not match the registry: %v\n%s", err, stderr)
+	}
+	for name, c := range map[string]struct{ page, want string }{
+		"a rule with no record": {string(full) + "<h3 id=\"s-new\">x</h3>\n<li><span class=\"inv\">X999</span> <b>New.</b></li>\n", "with no registry record: X999"},
+		"a record of no rule":   {strings.Replace(string(full), `<span class="inv">X24</span>`, `<span>X24</span>`, 1), "not defined in design version 9.0.0: X24"},
+	} {
+		writeFile(t, des, "v9.0.0/"+designPage, c.page)
+		_, _, err := runIn(t, "render", "-root", repoRoot(t), "-design", des)
+		if err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: render gave %v, want an error naming %q", name, err, c.want)
+		}
+	}
+}
+
+// The review-questions section lists each question of a rule in the repository, with its paths
+// and exclusions, or the manual label; a question for another repository is not listed.
+func TestReviewQuestionsListTheirTriggers(t *testing.T) {
+	reg := &invariants.Registry{Invariants: []invariants.Invariant{
+		{ID: "X1", Scope: []string{"inference-sim"}, Review: []invariants.Review{
+			{AppliesWhen: invariants.Trigger{Repos: []string{"inference-sim"}, Paths: []string{"sim/**"}, Exclude: []string{"sim/**/*_test.go"}}},
+			{AppliesWhen: invariants.Trigger{Manual: true}},
+		}},
+		{ID: "X2", Scope: []string{"blis-vllm"}, Review: []invariants.Review{
+			{AppliesWhen: invariants.Trigger{Repos: []string{"blis-vllm"}, Paths: []string{"engines/**"}}},
+		}},
+	}}
+	d := design{version: "9.0.0", sections: map[string]string{"X1": "s4", "X2": "s4", "X31": "s4-1"}}
+	s, err := renderAgents(reg, d, "inference-sim")
+	if err != nil {
+		t.Fatal(err)
+	}
+	x1 := "[X1](" + d.pageURL() + "#s4)"
+	for _, want := range []string{
+		"### Review questions",
+		"- " + x1 + " question 1. Paths: `sim/**`, except `sim/**/*_test.go`.\n",
+		"- " + x1 + " question 2. The review agent decides whether it applies, and may mark it with the label `review:X1`.\n",
+	} {
+		if !strings.Contains(s, want) {
+			t.Errorf("block lacks %q:\n%s", want, s)
+		}
+	}
+	if strings.Contains(s, "[X2]") {
+		t.Errorf("another repository's question is listed:\n%s", s)
+	}
+}
+
+// Each review question on the design page belongs to the rule defined last before it, and render
+// refuses a registry whose review entries for a rule differ in number from the design's questions.
+func TestReviewQuestionsAreCountedPerRule(t *testing.T) {
+	defer func(n int) { minRules = n }(minRules)
+	minRules = 2
+	q := "<b>Review question.</b> Does it?"
+	d, err := parseDesign("9.0.0", `<h3 id="s4">4</h3><li><span class="inv">X1</span> <b>A.</b> `+q+` <span class="inv">X2</span> mentioned `+q+`</li>
+<li><span class="inv">X2</span> <b>B.</b></li>`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.questions["X1"] != 2 || d.questions["X2"] != 0 {
+		t.Fatalf("questions %v, want X1:2 (a mention is not a definition)", d.questions)
+	}
+	if _, err := parseDesign("9.0.0", q+`<h3 id="s4">4</h3><span class="inv">X1</span> <b>A.</b><span class="inv">X2</span> <b>B.</b>`); err == nil {
+		t.Error("a question before every rule was accepted")
+	}
+	reg := &invariants.Registry{Invariants: []invariants.Invariant{{ID: "X1", Review: make([]invariants.Review, 1)}, {ID: "X2"}}}
+	if err := sameRules(reg, d); err == nil || !strings.Contains(err.Error(), "X1 (1 in the registry, 2 in the design)") {
+		t.Errorf("sameRules gave %v, want the question count of X1 named", err)
+	}
+	reg.Invariants[0].Review = make([]invariants.Review, 2)
+	if err := sameRules(reg, d); err != nil {
+		t.Errorf("matching counts refused: %v", err)
+	}
+}
+
+// render generates the rule links of every page for agents from design.lock (X31): a link at
+// another version is rewritten, -check fails until it is, a link to a rule the version does not
+// define is refused, and only .claude/skills is read under .claude.
+func TestRenderGeneratesTheRuleLinksOfAgentPages(t *testing.T) {
+	root, des := repoRoot(t), designCheckout(t)
+	stale := "See [X13](" + designSite + "v8.0.0/" + designPage + "#s4-old).\n"
+	fresh := "See [X13](" + designSite + "v9.0.0/" + designPage + "#s-X13).\n"
+	for _, f := range []string{"CLAUDE.md", ".claude/skills/a/SKILL.md", ".github/agent-prompts/b.md", ".claude/worktrees/w/AGENTS.md", "docs/c.md"} {
+		writeFile(t, root, f, stale)
+	}
+	if _, stderr, err := runIn(t, "render", "-check", "-root", root, "-design", des); !errors.Is(err, errCheck) || !strings.Contains(stderr, "CLAUDE.md does not match") {
+		t.Fatalf("a stale link passed -check: %v\n%s", err, stderr)
+	}
+	if _, stderr, err := runIn(t, "render", "-root", root, "-design", des); err != nil {
+		t.Fatalf("%v\n%s", err, stderr)
+	}
+	for f, want := range map[string]string{"CLAUDE.md": fresh, ".claude/skills/a/SKILL.md": fresh, ".github/agent-prompts/b.md": fresh, ".claude/worktrees/w/AGENTS.md": stale, "docs/c.md": stale} {
+		if got, _ := os.ReadFile(filepath.Join(root, f)); string(got) != want {
+			t.Errorf("%s = %q, want %q", f, got, want)
+		}
+	}
+	writeFile(t, root, "CLAUDE.md", "See [X999]("+designSite+"v9.0.0/"+designPage+"#s4).\n")
+	if _, _, err := runIn(t, "render", "-root", root, "-design", des); err == nil || !strings.Contains(err.Error(), "X999 is not defined") {
+		t.Errorf("a link to an undefined rule gave %v", err)
 	}
 }
 
@@ -165,12 +278,12 @@ func TestRenderKeepsHandWrittenText(t *testing.T) {
 			t.Errorf("render accepted %s", name)
 		}
 	}
-	// A root with no generated block at all is refused: there is nothing to check (X16).
+	// A root with no AGENTS.md or template at all, such as a wrong -root, is refused: there is
+	// nothing to check (X16).
 	empty := t.TempDir()
 	writeFile(t, empty, designLock, "9.0.0\n")
-	writeFile(t, empty, "AGENTS.md", "# No block\n")
-	if _, _, err := runIn(t, "render", "-check", "-root", empty, "-design", des); err == nil {
-		t.Error("render -check passed with no generated block to check")
+	if _, _, err := runIn(t, "render", "-check", "-root", empty, "-design", des); err == nil || !strings.Contains(err.Error(), "has a generated block") {
+		t.Errorf("render -check on a root with nothing to check gave %v", err)
 	}
 }
 
@@ -251,7 +364,7 @@ func TestAPracticeIsListedInTheMaintainerChecklist(t *testing.T) {
 		ID: "T-1", Scope: []string{"blis-substrate"}, Status: "new",
 		Checks: []invariants.Check{{Repo: "blis-substrate", Check: "Tags are protected", Runs: invariants.RunsPractice, Status: "ci"}},
 	}}}
-	d := design{version: "9.0.0", sections: map[string]string{"T-1": "s4-2"}}
+	d := design{version: "9.0.0", sections: map[string]string{"T-1": "s4-2", "X31": "s4-1"}}
 	s, err := renderAgents(reg, d, "blis-substrate")
 	if err != nil {
 		t.Fatal(err)

@@ -30,7 +30,7 @@
 # files are read by the scripts tests and actionlint, the agent prompts by the scripts tests, and
 # the invariant registry by the core and cluster tests too.
 #
-# substrate/, engines/vllm and engines/sglang (the DC3 merge, design v4.2.0 section 3.4) are
+# substrate/, engines/vllm and engines/sglang (design §3.4) are
 # classed by directory. Their non-test, non-testdata files are imported by the simulator, so a
 # change there runs the jobs that link them: substrate Go files run every group, substrate data
 # files run base+structure+substrate (tiered: nightly covers oracles), substrate/prereg, ledger
@@ -138,7 +138,7 @@ classify() {
     *.go)      mark lint cmd build ;;
   esac
 
-  # -- The merged modules: one directory each (design v4.2.0 section 3.4). ----------------------
+  # -- The merged modules: one directory each (design §3.4). --------------------------------------
   case "$p" in
     substrate/prereg/*|substrate/ledger/*|substrate/tools/*)
       mark substrate
@@ -218,7 +218,7 @@ classify() {
     CONTRIBUTING.md)                      hit=1 ;;
     # AGENTS.md: the root copy has no reader among ci.yml's jobs (deletion-run + CI-step audit,
     # #3072). versions-doc renders only CLAUDE.md and README.md; its generated block is checked
-    # by design.yml, which runs on every pull request. `structure` checks its links.
+    # by the design job of ci.yml, which runs on every pull request. `structure` checks its links.
     AGENTS.md)                            hit=1 ;;
     # CLAUDE.md carries a stack.json generated block (stack job's `versions-doc -check`) and is
     # size-guarded by the claude-md-size job (scripts/claude-md-size.sh). No core/cluster/cmd/

@@ -7,16 +7,15 @@ repository are in the root `CLAUDE.md`.
 ## Rules for the whole repository
 
 The substrate, both engines and the simulator are one Go module, so a change that touches more than
-one of them is one pull request (design: changes across directories). In short:
+one of them is one pull request (design §3.1). In short:
 
 1. **Public artifacts.** Never write internal project, customer or colleague names in a commit,
    code, comment, document, issue or pull request. Refer to private measurements by what they
    are ("internal deployment reports"). Run the name scan before every push.
-2. **Data.** Never commit third-party data. Commit derived values only, each with its source URL
-   plus commit or sha256.
+2. **Data.** What may be committed, and how a derived value cites its source: [X12](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s4-proc).
 3. **Versions.** Pin dependencies by release tag. The one `replace` in `go.mod` is the llm-d router
    fork (`.github/agent-prompts/llm-d-router-fork.md`).
-4. **Tests.** Every behaviour change has a test that fails without it. Mutation-check it:
+4. **Tests.** Each behaviour change follows [X13](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s4-proc). Mutation-check its test:
    revert the fix, see the test fail, restore, and say so in the commit message.
 
 ## This directory
@@ -47,20 +46,21 @@ one of them is one pull request (design: changes across directories). In short:
 - **Process checks.** the repository-root `.github/workflows/blis.yml` runs the shared checks;
   `.github/workflows/private-names.yml` is the name scan. The section below and
   `.github/pull_request_template.md` are generated from the invariant registry and the design
-  version `design.lock` names (`go run ./substrate/tools/invariants render -design <blis-design checkout>`); the `design` workflow checks them.
+  version `design.lock` names (`go run ./substrate/tools/invariants render -design <blis-design checkout>`); the `design` job of `ci.yml` checks them.
 
 <!-- BEGIN GENERATED: design, blis-vllm (go run ./substrate/tools/invariants render -design <blis-design checkout>; do not edit) -->
 ## The design
 
-This repository follows [BLIS design v9.0.0](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html), the version `design.lock` names (X31).
-Each rule below applies to a change here and is not decided by a check; each links to its
-section of that version. The checks this repository runs for every rule are in the invariant
-registry, `substrate/contracts/invariants/`.
+This repository follows [BLIS design v9.0.0](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html), the version `design.lock` names ([X31](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s4-proc)).
+Each rule below applies to a change here and asks something of a person or an agent; each
+links to its section of that version. The checks this repository runs for every rule are in
+the invariant registry, `substrate/contracts/invariants/`.
 
 ### Agent guidance
 
 Follow these on every change you write or review.
 
+- [X20](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s4-proc)
 - [X24](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s4-proc)
 
 ### Maintainer practices
@@ -76,15 +76,16 @@ it when the repository's settings change.
 
 ### Review questions
 
-The registry gives each rule below a review question (`go run ./substrate/tools/invariants
-questions`). When a pull request changes one of the paths listed, the review agent answers it
-yes or no in a review comment, with the files and lines that support the answer. No check
-waits on a question.
+The design asks each question below in the rule's section, numbered in the order it gives
+them. When a pull request changes one of the paths listed (`go run ./substrate/tools/invariants
+questions -repo <repository> -changed <file>`), the review agent answers it yes or no in a
+review comment, with the files and lines that support the answer. No check waits on a
+question.
 
-- [X3](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s4) The review agent decides whether it applies, and may mark it with the label `review:X3`.
-- [X5](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s4) Paths: `oracle/mocks.json`.
-- [X6](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s4) The review agent decides whether it applies, and may mark it with the label `review:X6`.
-- [X7](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s4) The review agent decides whether it applies, and may mark it with the label `review:X7`.
-- [X9](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s4) Paths: `surface.json`.
-- [X26](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s4-proc) The review agent decides whether it applies, and may mark it with the label `review:X26`.
+- [X3](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s4) question 1. The review agent decides whether it applies, and may mark it with the label `review:X3`.
+- [X5](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s4) question 1. Paths: `oracle/mocks.json`.
+- [X6](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s4) question 1. The review agent decides whether it applies, and may mark it with the label `review:X6`.
+- [X7](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s4) question 1. The review agent decides whether it applies, and may mark it with the label `review:X7`.
+- [X9](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s4) question 1. Paths: `surface.json`.
+- [X26](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s4-proc) question 1. The review agent decides whether it applies, and may mark it with the label `review:X26`.
 <!-- END GENERATED: design -->
