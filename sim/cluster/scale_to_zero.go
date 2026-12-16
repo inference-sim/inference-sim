@@ -71,6 +71,8 @@ func (cs *ClusterSimulator) idleForScaleToZero(model string) bool {
 }
 
 // checkScaleToZero drains every replica of each idle model, and flags the nodes that are left empty.
+// The model's Pending pods are cancelled first: the first drained replica's release would otherwise
+// place one (#3100), only for a later check to drain it again.
 func (cs *ClusterSimulator) checkScaleToZero() {
 	if cs.config.ScaleToZeroIdleUs <= 0 || math.IsNaN(cs.config.ScaleToZeroIdleUs) {
 		return
@@ -79,6 +81,13 @@ func (cs *ClusterSimulator) checkScaleToZero() {
 	for _, model := range cs.servedModels() {
 		if !cs.idleForScaleToZero(model) {
 			continue
+		}
+		cancelled := 0
+		for cs.placement != nil && cs.placement.cancelNewestPending(func(p pendingInstance) bool { return p.model == model }) {
+			cancelled++
+		}
+		if cancelled > 0 {
+			logrus.Infof("[scale-to-zero] model %q idle for more than %gμs: cancelled %d Pending pod(s)", model, cs.config.ScaleToZeroIdleUs, cancelled)
 		}
 		n := 0
 		for _, inst := range cs.instances {

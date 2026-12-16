@@ -425,9 +425,9 @@ func BuildClusterSimulator(config DeploymentConfig, requestSource RequestSource,
 	// Each instance is placed, billed and sized at its own role's TP (#1543): a P/D pool's
 	// tensor-parallel degree may differ from the global one.
 	// Deferral accounting (#1529): count instances that fail startup placement so we
-	// warn once after the loop instead of once per instance. NodeReadyEvent (the only
-	// path that retries pending instances) has no production caller in blis run, so a
-	// startup deferral means the instance is effectively dropped — surface it (R1).
+	// warn once after the loop instead of once per instance. A deferred instance waits in
+	// the pending queue until a node becomes Ready or a pod's release frees room (#3100),
+	// which may never happen — surface it (R1).
 	var unplacedCount int
 	var unplacedFirstErr error
 	for idx := 0; idx < config.NumInstances; idx++ {
@@ -446,7 +446,8 @@ func BuildClusterSimulator(config DeploymentConfig, requestSource RequestSource,
 			// (the pool's gpu_type is the authoritative source, not the CLI --gpu flag).
 			nodeID, gpuIDs, matchedGPUType, err := cs.placement.PlaceInstance(id, config.Model, "", gpus)
 			if err != nil {
-				// No capacity — defer construction until NodeReadyEvent.
+				// No capacity — defer construction until the pending queue is retried
+				// (placePending: a node becomes Ready, or a pod's release frees room).
 				// Pass "" as gpuType (any pool) to match AddPending's placement semantics.
 				// Collect deferrals here and warn ONCE after the loop (a cluster with
 				// InitialNodes=0 defers every instance — one summary, not N copies).
@@ -520,11 +521,11 @@ func BuildClusterSimulator(config DeploymentConfig, requestSource RequestSource,
 	// One summary warning for all startup placement deferrals (#1529). The first
 	// error text distinguishes a structurally-unsatisfiable request ("unsatisfiable
 	// regardless of capacity" — a config error worth fixing) from a transient
-	// shortfall; either way, NodeReady is not wired in blis run, so these instances
-	// will not be placed later.
+	// shortfall; a shortfall is placed later only if a node becomes Ready or a pod's
+	// release frees room (#3100).
 	if unplacedCount > 0 {
 		logrus.Warnf("[cluster] %d of %d instance(s) not placed at startup (first error: %v) — deferred to "+
-			"pending, but NodeReady is not wired in blis run, so they will not be placed later",
+			"pending; they are placed when a node becomes ready or a pod's release frees room",
 			unplacedCount, config.NumInstances, unplacedFirstErr)
 	}
 
@@ -1450,8 +1451,9 @@ func (c *ClusterSimulator) preemptionsTotal() int64 {
 
 // addLiveInstance constructs, registers, and activates an InstanceSimulator for a
 // placement that succeeded while the cluster is already running.
-// Called from NodeReadyEvent.Execute (deferred placement) and DirectActuator.scaleUp
-// (autoscaler direct placement). NOT used by the NewClusterSimulator startup path,
+// Called from placePending (deferred placement, when a NodeReadyEvent or a pod's release in
+// releaseInstanceGPUs retries the pending queue) and DirectActuator.scaleUp (autoscaler direct
+// placement). NOT used by the NewClusterSimulator startup path,
 // which builds its instances in one pass.
 //
 // simCfg must already have GPU set (pool-authoritative, SC-004). It cannot fail: a build

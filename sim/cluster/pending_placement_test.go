@@ -213,3 +213,82 @@ func TestPendingPlacement_AReleasedPodsGPUsPlaceAWaitingPodAtOnce(t *testing.T) 
 		})
 	}
 }
+
+// fullPoolWithAWaitingPod is loopFixture's pool of one 4-GPU node with its 2 startup pods Active,
+// filled by a built-in scale-up of +3: two pods placed and the third, autoscale-test-model-000003,
+// Pending. loadS is the added pods' load time.
+func fullPoolWithAWaitingPod(t *testing.T, loadS float64) (*ClusterSimulator, *DirectActuator) {
+	t.Helper()
+	cs := loopFixture(4, loadS, nil)
+	cs.gateway = newDefaultGateway()
+	a := NewDirectActuator(cs)
+	if err := a.Apply([]ScaleDecision{{ModelID: "test-model", Variant: NewVariantSpec("A100", 1), Delta: 3}}); err != nil {
+		t.Fatal(err)
+	}
+	if q := cs.placement.pendingInsts; len(q) != 1 || q[0].id != "autoscale-test-model-000003" {
+		t.Fatalf("pending %+v, want autoscale-test-model-000003 alone", q)
+	}
+	return cs, a
+}
+
+// A built-in scale-down cancels a Pending pod of the model, newest first, before it drains a placed
+// one, as a ReplicaSet deletes an unscheduled pod first: draining a ready pod would release room
+// that places the waiting pod at once (#3100), trading a warm replica for a cold one without
+// shrinking. A startup pod deferred for room (queued with no GPU type) is cancelled the same way.
+func TestPendingPlacement_BuiltInScaleDownCancelsAWaitingPodFirst(t *testing.T) {
+	cs, a := fullPoolWithAWaitingPod(t, 0)
+	before := podStates(cs)
+	if err := a.Apply([]ScaleDecision{{ModelID: "test-model", Variant: NewVariantSpec("A100", 1), Delta: -1}}); err != nil {
+		t.Fatal(err)
+	}
+	want := strings.TrimSuffix(before, " autoscale-test-model-000003:Pending")
+	if got := podStates(cs); got != want {
+		t.Errorf("after a scale-down of 1 with a pod Pending:\n got  %s\n want %s (the Pending pod cancelled, no ready pod drained)", got, want)
+	}
+
+	// A startup pod deferred for room: 5 startup pods on a node of 4 GPUs leave instance_4 Pending.
+	d := loopFixture(4, 0, nil).config
+	d.NumInstances = 5
+	st := newTestCluster(d, NewSliceRequestSource(nil), nil)
+	st.gateway = newDefaultGateway()
+	if q := st.placement.pendingInsts; len(q) != 1 || q[0].id != "instance_4" || q[0].gpuType != "" {
+		t.Fatalf("pending %+v, want the startup pod instance_4 queued with no GPU type", q)
+	}
+	if err := NewDirectActuator(st).Apply([]ScaleDecision{{ModelID: "test-model", Variant: NewVariantSpec("A100", 1), Delta: -1}}); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := podStates(st), "instance_0:Active instance_1:Active instance_2:Active instance_3:Active"; got != want {
+		t.Errorf("after a scale-down of 1 with a startup pod Pending: %s, want %s", got, want)
+	}
+}
+
+// Each release site retries the pending queue (#3100): an IMMEDIATE drain, which terminates a
+// ready pod at once, and a control loop's removal of a pod still loading. The counted removal
+// cancels a Pending pod of its own model first, so the pod it places here is another model's.
+func TestPendingPlacement_EveryReleaseSiteRetriesTheQueue(t *testing.T) {
+	cs, _ := fullPoolWithAWaitingPod(t, 0)
+	NewDrainPolicy(DrainPolicyImmediate).Drain(cs.instances[0], cs)
+	if got := podStates(cs); strings.Contains(got, "Pending") || !strings.Contains(got, "autoscale-test-model-000003:Active") {
+		t.Errorf("after an IMMEDIATE drain: %s, want autoscale-test-model-000003 placed in the room it freed", got)
+	}
+
+	lo := loopFixture(4, 5, nil) // added pods load for 5 s
+	lo.gateway = newDefaultGateway()
+	act := newCountActuator(lo)
+	v := NewVariantSpec("A100", 1)
+	if err := act.Apply([]ScaleDecision{{ModelID: "test-model", Variant: v, Delta: 2}}); err != nil {
+		t.Fatal(err)
+	}
+	lo.placement.AddPendingAt("other-model-pod", "other-model", "A100", 1, 1, lo.config.resolveConfigForRole(0), lo.clock)
+	if err := act.Apply([]ScaleDecision{{ModelID: "test-model", Variant: v, Delta: -1}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := podStates(lo); strings.Contains(got, "Pending") || !strings.Contains(got, "other-model-pod:Loading") {
+		t.Errorf("after a counted removal of a loading pod: %s, want other-model-pod placed in the room it freed", got)
+	}
+	for _, c := range []*ClusterSimulator{cs, lo} {
+		if err := c.placement.VerifyConservation(); err != nil {
+			t.Errorf("GPU conservation: %v", err)
+		}
+	}
+}
