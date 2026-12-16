@@ -1794,6 +1794,16 @@ granite-4.2-30b	layer:dense	AllReduce	attn_out	0		tensor_parallel
 granite-4.2-30b	layer:dense	AllReduce	mlp_out	0		tensor_parallel
 granite-guardian-4.1-8b	layer:dense	AllReduce	attn_out	0		tensor_parallel
 granite-guardian-4.1-8b	layer:dense	AllReduce	mlp_out	0		tensor_parallel
+granite-vision-5.0-4b	encoder.0.image.embedding	gemm	patch_embed	0	replicated	
+granite-vision-5.0-4b	encoder.0.image.layer:vit_block	attention	attention	0	sharded	
+granite-vision-5.0-4b	encoder.0.image.layer:vit_block	elementwise	act	0	sharded	
+granite-vision-5.0-4b	encoder.0.image.layer:vit_block	elementwise	norms	0	replicated	
+granite-vision-5.0-4b	encoder.0.image.layer:vit_block	gemm	fc1	0	column	
+granite-vision-5.0-4b	encoder.0.image.layer:vit_block	gemm	fc2	0	row	
+granite-vision-5.0-4b	encoder.0.image.layer:vit_block	gemm	o_proj	0	row	
+granite-vision-5.0-4b	encoder.0.image.layer:vit_block	gemm	qkv	0	column	
+granite-vision-5.0-4b	layer:dense	AllReduce	attn_out	0		tensor_parallel
+granite-vision-5.0-4b	layer:dense	AllReduce	mlp_out	0		tensor_parallel
 hy3-fp8	layer:attn_dense	AllReduce	attn_out	0		tensor_parallel
 hy3-fp8	layer:attn_dense	AllReduce	mlp_out	0		tensor_parallel_unless_sp_moe
 hy3-fp8	layer:attn_moe	All2All	moe_dispatch_combine	0		expert_parallel
