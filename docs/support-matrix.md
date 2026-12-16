@@ -8,33 +8,33 @@ Each cell is one model on one chip, over one fabric, in one serving mode, on one
 
 | | cells |
 |---|---|
-| cells | 5664 |
-| simulate | 3736 |
+| cells | 5760 |
+| simulate | 3808 |
 | refused, a limit (capacity or upstream) | 32 |
-| refused, a defect | 1896 |
+| refused, a defect | 1920 |
 
 ## By engine and chip
 
 | engine | chip | simulate | limit | defect |
 |---|---|---|---|---|
-| sglang | b200 | 172 | 0 | 300 |
-| sglang | b300 | 172 | 0 | 300 |
-| sglang | gb200-nvl72 | 172 | 0 | 300 |
-| sglang | gb300 | 172 | 0 | 300 |
-| sglang | h100 | 148 | 0 | 324 |
-| sglang | h200 | 148 | 0 | 324 |
-| vllm | b200 | 460 | 4 | 8 |
-| vllm | b300 | 460 | 4 | 8 |
-| vllm | gb200-nvl72 | 458 | 6 | 8 |
-| vllm | gb300 | 458 | 6 | 8 |
-| vllm | h100 | 452 | 12 | 8 |
-| vllm | h200 | 464 | 0 | 8 |
+| sglang | b200 | 176 | 0 | 304 |
+| sglang | b300 | 176 | 0 | 304 |
+| sglang | gb200-nvl72 | 176 | 0 | 304 |
+| sglang | gb300 | 176 | 0 | 304 |
+| sglang | h100 | 152 | 0 | 328 |
+| sglang | h200 | 152 | 0 | 328 |
+| vllm | b200 | 468 | 4 | 8 |
+| vllm | b300 | 468 | 4 | 8 |
+| vllm | gb200-nvl72 | 466 | 6 | 8 |
+| vllm | gb300 | 466 | 6 | 8 |
+| vllm | h100 | 460 | 12 | 8 |
+| vllm | h200 | 472 | 0 | 8 |
 
 ## Defects, by issue
 
 | issue | cause | cells | models |
 |---|---|---|---|
-| inference-sim/inference-sim#2344 | the SGLang engine does not lower this architecture, chip or setting | 1712 | 77 |
+| inference-sim/inference-sim#2344 | the SGLang engine does not lower this architecture, chip or setting | 1736 | 78 |
 | inference-sim/inference-sim#2650 | the SGLang engine does not lower this architecture, chip or setting | 48 | 4 |
 | inference-sim/inference-sim#2805 | the SGLang engine does not lower this architecture, chip or setting | 136 | 12 |
 
@@ -50,5 +50,5 @@ The share of the prices a cell's pools hold that each method supplies, summed ov
 | h200 | 64.4% | 0.4% | 1.5% | 0.3% | 8.2% | 0.0% | 24.6% | 0.6% |
 | b200 | 61.5% | 0.5% | 2.3% | 0.3% | 7.8% | 0.0% | 27.0% | 0.6% |
 | b300 | 63.0% | 0.4% | 0.1% | 0.0% | 8.0% | 0.0% | 28.0% | 0.6% |
-| gb200-nvl72 | 63.1% | 0.0% | 16.4% | 0.2% | 7.0% | 0.0% | 12.7% | 0.5% |
-| gb300 | 54.7% | 0.0% | 0.0% | 0.0% | 8.2% | 0.0% | 36.5% | 0.6% |
+| gb200-nvl72 | 63.2% | 0.0% | 16.4% | 0.2% | 7.0% | 0.0% | 12.7% | 0.5% |
+| gb300 | 54.7% | 0.0% | 0.0% | 0.0% | 8.2% | 0.0% | 36.4% | 0.6% |
