@@ -58,7 +58,7 @@ func TestParse_RefusesUnknownEntryKeys(t *testing.T) {
 	if err == nil {
 		t.Fatal("want a refusal")
 	}
-	for _, want := range []string{`["position" "setings"]`, "control_loops.plugins[0]", "line 6", "has the keys name, settings only"} {
+	for _, want := range []string{`["position" "setings"]`, "control_loops.plugins[0]", "line 6", "has the keys name, settings, pools only"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("refusal %q does not say %q", err, want)
 		}

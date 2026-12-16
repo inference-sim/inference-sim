@@ -25,6 +25,13 @@ type DirectActuator struct {
 	// refusalsLogged is the refusals (model and reason) already logged: an autoscaler repeats a
 	// refused decision every tick, and the actuator logs it once (Apply still returns it).
 	refusalsLogged map[string]bool
+	// counted is set for a control loop's actuator (#2826 H2, newCountActuator): a decision's
+	// delta is against a replica count that already holds the role's Pending pods, so every pod
+	// a scale-up adds is queued when it cannot be placed (no repeat of a decision to discount)
+	// and reserves the pod's whole layout (GPUFootprint); a scale-down may name its P/D role and
+	// removes pods in a ReplicaSet's order (scaleDownCounted), with no minimum but the count. The
+	// loop pool records what a counted actuator applied, so it records nothing itself.
+	counted bool
 }
 
 // NewDirectActuator constructs a DirectActuator. Panics if cluster is nil.
@@ -39,6 +46,15 @@ func NewDirectActuator(cluster *ClusterSimulator) *DirectActuator {
 	return &DirectActuator{cluster: cluster, drainPolicy: NewDrainPolicy(name)}
 }
 
+// newCountActuator is the actuator of a pool the control loops scale (#2826 H2): the same
+// placement, pending queue and drain as the built-in autoscaler's, driven by deltas against a
+// replica count (DirectActuator.counted).
+func newCountActuator(cluster *ClusterSimulator) *DirectActuator {
+	a := NewDirectActuator(cluster)
+	a.counted = true
+	return a
+}
+
 // Apply processes scale decisions. For Delta > 0, places new instances.
 // For Delta < 0, drains existing instances. Returns an error if any sub-operation
 // fails; partial success is possible (some decisions applied, others failed).
@@ -47,9 +63,13 @@ func (a *DirectActuator) Apply(decisions []ScaleDecision) error {
 	var errs, refused []error
 	for _, d := range decisions {
 		before := a.modelReplicas(d.ModelID)
-		if d.Role != 0 && (d.Delta < 0 || !a.pdDeployment()) {
-			refused = append(refused, a.refuse(d, fmt.Errorf("names pool role %v: a role is read only by a scale-up "+
-				"of a prefill/decode deployment (per-role scale-down is inference-sim#2969)", d.Role)))
+		if d.Role != 0 && (!a.pdDeployment() || (d.Delta < 0 && !a.counted)) {
+			why := fmt.Errorf("names pool role %v: a role is read only by a scale-up "+
+				"of a prefill/decode deployment (per-role scale-down is inference-sim#2969)", d.Role)
+			if a.counted {
+				why = fmt.Errorf("names pool role %v, and the deployment has no prefill/decode pools", d.Role)
+			}
+			refused = append(refused, a.refuse(d, why))
 			continue
 		}
 		if d.Delta > 0 && a.pdDeployment() {
@@ -98,7 +118,7 @@ func (a *DirectActuator) modelReplicas(model string) int {
 
 // recordScale writes the decision, as applied, to the decision trace (level decisions) (#743).
 func (a *DirectActuator) recordScale(d ScaleDecision, before int) {
-	if a.cluster.trace == nil || d.Delta == 0 {
+	if a.cluster.trace == nil || d.Delta == 0 || a.counted {
 		return
 	}
 	trigger := "required_capacity"
@@ -119,6 +139,12 @@ func (a *DirectActuator) scaleUp(d ScaleDecision) error {
 		return err
 	}
 
+	// A counted pod reserves its whole parallel layout, as a startup pod does; the built-in
+	// autoscaler's reserves its tensor-parallel degree.
+	gpus := d.Variant.TPDegree
+	if a.counted {
+		gpus = a.cluster.config.resolveConfigForRole(PoolRole(0)).GPUFootprint()
+	}
 	var lastErr error
 	for i := 0; i < d.Delta; i++ {
 		// The sequence number is committed only once the placement succeeds, so a refused
@@ -127,7 +153,7 @@ func (a *DirectActuator) scaleUp(d ScaleDecision) error {
 
 		// Reserve GPU slots. GPUType comes from the scale decision (variant-authoritative).
 		nodeID, gpuIDs, matchedGPU, err := a.cluster.placement.PlaceInstance(
-			id, d.ModelID, d.Variant.GPUType, d.Variant.TPDegree,
+			id, d.ModelID, d.Variant.GPUType, gpus,
 		)
 		if err != nil {
 			if errors.Is(err, ErrNoCapacity) {
@@ -135,7 +161,7 @@ func (a *DirectActuator) scaleUp(d ScaleDecision) error {
 				// and is placed, in arrival order, when one becomes Ready. It is not dropped.
 				// The queued replica keeps this number for when it is placed; a repeat of a decision
 				// the model already has enough placements waiting for queues nothing and uses none.
-				if a.queuePending(id, d, err) {
+				if a.queuePending(id, d, gpus, err) {
 					a.nextInstSeq++
 				}
 				continue
@@ -173,19 +199,19 @@ func (a *DirectActuator) scaleUp(d ScaleDecision) error {
 // queuePending queues one replica of d in the placement manager's pending queue, unless the queue
 // already holds as many placements for the same model and variant as d's remaining demand asks
 // for. It reports whether it queued one.
-func (a *DirectActuator) queuePending(id InstanceID, d ScaleDecision, cause error) bool {
+func (a *DirectActuator) queuePending(id InstanceID, d ScaleDecision, gpus int, cause error) bool {
 	waiting := 0
 	for _, p := range a.cluster.placement.Pending() {
 		if p.ModelID == d.ModelID && p.Variant == d.Variant {
 			waiting++
 		}
 	}
-	if waiting >= d.Delta {
+	if waiting >= d.Delta && !a.counted {
 		logrus.Debugf("[actuator] scale-up for model %q variant %v: %d placement(s) already pending", d.ModelID, d.Variant, waiting)
 		return false
 	}
 	simCfg := a.cluster.config.resolveConfigForRole(PoolRole(0))
-	a.cluster.placement.AddPendingAt(id, d.ModelID, d.Variant.GPUType, d.Variant.TPDegree, d.Variant.TPDegree, simCfg, a.cluster.clock)
+	a.cluster.placement.AddPendingAt(id, d.ModelID, d.Variant.GPUType, d.Variant.TPDegree, gpus, simCfg, a.cluster.clock)
 	logrus.Infof("[actuator] scale-up for model %q variant %v: %v; queued as pending placement %s", d.ModelID, d.Variant, cause, id)
 	// The cluster autoscaler hears of the new placement at once (#740).
 	a.cluster.runClusterAutoscaler()
@@ -209,6 +235,9 @@ func (a *DirectActuator) scaleDown(d ScaleDecision) error {
 	pdRole := PoolRole(0)
 	if a.pdDeployment() && a.cluster.placement != nil {
 		pdRole, _ = a.decisionRole(d)
+	}
+	if a.counted {
+		return a.scaleDownCounted(d, pdRole)
 	}
 	var lastErr error
 	for i := 0; i < -d.Delta; i++ {
@@ -276,6 +305,55 @@ func (a *DirectActuator) findOldestActive(model string, variant VariantSpec) *In
 		return string(candidates[i].ID()) < string(candidates[j].ID())
 	})
 	return candidates[0]
+}
+
+// scaleDownCounted removes -d.Delta pods of role's pool (role 0: every pod of the model) in a
+// ReplicaSet's order (#2826 H3): Pending pods first, then pods not yet ready (Scheduling,
+// Loading), then ready ones (WarmingUp, which already serves, and Active), each newest first in
+// creation order (creationLess). A Pending pod is cancelled and one that has not loaded is
+// terminated at once, since neither holds a request; a ready pod is drained through the drain
+// policy. A Pending startup pod
+// of a P/D pool is queued with no role, so a pod's role is its queued role or, for none, its
+// pool membership.
+func (a *DirectActuator) scaleDownCounted(d ScaleDecision, role PoolRole) error {
+	cs := a.cluster
+	for i := 0; i < -d.Delta; i++ {
+		if cs.placement != nil && cs.placement.cancelNewestPending(func(p pendingInstance) bool {
+			return p.model == d.ModelID && cs.pendingRole(p) == role
+		}) {
+			logrus.Infof("[actuator] scale-down for model %q: cancelled a Pending %s pod", d.ModelID, LoopRoleName(role))
+			continue
+		}
+		var next *InstanceSimulator
+		rank := func(inst *InstanceSimulator) int {
+			if inst.State == sim.InstanceStateScheduling || inst.State == sim.InstanceStateLoading {
+				return 0
+			}
+			return 1
+		}
+		for _, inst := range cs.instances {
+			if inst.Model != d.ModelID || inst.State == sim.InstanceStateDraining || inst.State == sim.InstanceStateTerminated ||
+				cs.poolMembership[string(inst.ID())] != role {
+				continue
+			}
+			if next == nil || rank(inst) < rank(next) || rank(inst) == rank(next) && creationLess(podName(next.ID()), podName(inst.ID())) {
+				next = inst
+			}
+		}
+		if next == nil {
+			return fmt.Errorf("scale-down for model %q %s: %d of %d pods could not be removed; the role has none left", d.ModelID, LoopRoleName(role), -d.Delta-i, -d.Delta)
+		}
+		switch next.State {
+		case sim.InstanceStateScheduling, sim.InstanceStateLoading:
+			next.TransitionTo(sim.InstanceStateTerminated)
+			cs.releaseInstanceGPUs(next)
+			logrus.Infof("[actuator] scale-down: removed %s pod %s for model %q before it loaded", LoopRoleName(role), next.ID(), d.ModelID)
+		default:
+			a.drainPolicy.Drain(next, cs)
+			logrus.Infof("[actuator] scale-down: draining instance %s for model %q (%T)", next.ID(), d.ModelID, a.drainPolicy)
+		}
+	}
+	return nil
 }
 
 // pdDeployment reports whether the deployment has prefill or decode pools, whose scale-ups place
@@ -395,7 +473,7 @@ func (a *DirectActuator) queuePendingPD(name InstanceID, role PoolRole, d ScaleD
 			waiting++
 		}
 	}
-	if waiting >= d.Delta {
+	if waiting >= d.Delta && !a.counted {
 		logrus.Debugf("[actuator] scale-up for model %q %s pool: %d pod(s) already pending", d.ModelID, pdRoleName(role), waiting)
 		return false
 	}
