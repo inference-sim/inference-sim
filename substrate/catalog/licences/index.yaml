@@ -226,6 +226,17 @@ models:
         sha256: f456a3f5b15ab588c84d06cf095a245bfee0bbc1620b48ed00af2cca4a711735
     notice: "Llama 3.1 is licensed under the Llama 3.1 Community License, Copyright © Meta Platforms, Inc. All Rights Reserved."
     note: "The Hugging Face repository is gated, so the text is Meta's own copy at a pinned commit."
+  - model: llama-4-maverick-17b-128e-instruct
+    licence: LicenseRef-llama4
+    texts:
+      - file: LicenseRef-llama4.txt
+        source: https://raw.githubusercontent.com/meta-llama/llama-models/5fdf83110cc9daa7435dfba6eb304892cc0041b8/models/llama4/LICENSE
+        sha256: 6b346865267ef58a4592287a99e9417178223c9300e9da361ce7801be6dea61f
+      - file: LicenseRef-llama4.use-policy.txt
+        source: https://raw.githubusercontent.com/meta-llama/llama-models/5fdf83110cc9daa7435dfba6eb304892cc0041b8/models/llama4/USE_POLICY.md
+        sha256: bbf009b29f1dc413c2b3c9abb12637b0cdffa350cd0a3bd6eba89b270fc9e83f
+    notice: "Llama 4 is licensed under the Llama 4 Community License, Copyright © Meta Platforms, Inc. All Rights Reserved."
+    note: "The Hugging Face repository is gated, so the text is Meta's own copy at a pinned commit."
   - model: llama-4-scout-17b-16e-instruct-fp8-dynamic
     licence: LicenseRef-llama4
     texts:

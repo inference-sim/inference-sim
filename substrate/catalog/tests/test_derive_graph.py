@@ -2431,37 +2431,54 @@ def test_gpt_oss_quantizes_only_its_experts():
             f"lm_head is excluded from the MXFP4 scope")
 
 
-def test_llama4_chunked_attention_is_a_recorded_gap_not_a_silent_one():
-    """The decision to price Llama-4 as unbounded must stay deliberate.
+LLAMA4 = {"llama-4-scout-17b-16e-instruct-fp8-dynamic": 1,
+          "llama-4-maverick-17b-128e-instruct": 2}
 
-    attention_chunk_size 8192 bounds most layers in the implementation, and this
-    checkpoint declares no layer_types, no moe_layers and an empty no_rope_layers, so
-    the per-layer split is not derivable -- deriving one would mean inventing it. The
-    handler says so. This test pins the two halves of that claim: the graph really is
-    unbounded, and the config really does lack the fields that would let it not be. If a
-    future checkpoint declares layer_types, this fails and the gap gets closed."""
-    d = ROOT / "models" / "llama-4-scout-17b-16e-instruct-fp8-dynamic"
-    if not d.is_dir():
-        pytest.skip("llama-4-scout is not in the catalog")
+
+@pytest.mark.parametrize("name", sorted(LLAMA4))
+def test_llama4_layers_follow_vllms_moe_step_and_transformers_nope_default(name):
+    """Layer i is MoE where (i + 1) % interleave_moe_layer_step == 0 and a dense MLP of
+    intermediate_size_mlp otherwise (llama4.py:336-355@3b3ffc97); it is a NoPE full-attention
+    layer on every fourth layer, transformers' default for an empty no_rope_layers, and
+    chunked over attention_chunk_size everywhere else (llama4.py:248-262@3b3ffc97)."""
+    d = ROOT / "models" / name
     g, t = graph_of(d), text_config(config_of(d))
-    assert t.get("attention_chunk_size"), "this test is about a chunked-attention config"
-    assert not t.get("layer_types"), (
-        "the config now declares layer_types, so the chunked/full split IS derivable "
-        "and handler_moe's recorded gap should be closed rather than documented")
-    assert not t.get("no_rope_layers"), (
-        "no_rope_layers is now populated, so the full-attention layers are enumerated "
-        "and the split should be derived")
-    main = [n for k in g["layer_kinds"] for n in k["nodes"]
-            if n["op"] == "Attention" and n.get("role") != "block_index_scores"]
-    assert main
-    for n in main:
-        assert n["kind"] == "gqa" and "window" not in n, (
-            "a bound appeared here without the config gaining the fields to derive it")
-    # The gap must stay documented in the handler a reader would check.
-    src = (ROOT / "scripts" / "derive_graph.py").read_text()
-    assert "KNOWN GAP (Llama-4)" in src, (
-        "the handler no longer records the chunked-attention gap; either close it or "
-        "keep the note that explains why it is open")
+    assert t["interleave_moe_layer_step"] == LLAMA4[name] and not t.get("no_rope_layers")
+    layers = expanded_layers(g)
+    assert len(layers) == t["num_hidden_layers"]
+    for i, nodes in enumerate(layers):
+        attn = [n for n in nodes if n["op"] == "Attention"]
+        assert len(attn) == 1 and attn[0]["kind"] == "gqa" and "window" not in attn[0]
+        nope = (i + 1) % 4 == 0
+        assert attn[0].get("attention_chunk") == (None if nope else t["attention_chunk_size"]), i
+        moe = (i + 1) % LLAMA4[name] == 0
+        experts = [n for n in nodes if n["op"] == "GroupedGEMM"]
+        assert bool(experts) == moe, i
+        if not moe:
+            down = [n for n in nodes if n.get("role") == "mlp_down"]
+            assert len(down) == 1 and down[0]["k"] == t["intermediate_size_mlp"], i
+
+
+def test_llama4_refuses_a_moe_layers_list_vllm_would_not_build(tmp_path):
+    """vLLM builds from interleave_moe_layer_step, so a stated moe_layers that disagrees
+    is refused rather than priced either way."""
+    raw = config_of(ROOT / "models" / "llama-4-maverick-17b-128e-instruct")
+    text_config(raw)["moe_layers"] = [0, 2]
+    sys.path.insert(0, str(DERIVER.parent))
+    import derive_graph  # noqa: E402
+    with pytest.raises(derive_graph.DeriveError, match="moe_layers"):
+        _derive_raw(raw, tmp_path, "llama-4-maverick-17b-128e-instruct")
+
+
+def test_llama4_states_no_rope_layers_when_the_config_does(tmp_path):
+    """A populated no_rope_layers is read as stated, not replaced by the default."""
+    raw = config_of(ROOT / "models" / "llama-4-maverick-17b-128e-instruct")
+    t = text_config(raw)
+    t["no_rope_layers"] = [0] + [1] * (t["num_hidden_layers"] - 1)
+    g = _derive_raw(raw, tmp_path, "llama-4-maverick-17b-128e-instruct")
+    chunks = [[n.get("attention_chunk") for n in nodes if n["op"] == "Attention"][0]
+              for nodes in expanded_layers(g)]
+    assert chunks[0] is None and all(c == t["attention_chunk_size"] for c in chunks[1:])
 
 
 BYTES_PER_PARAM = {"bf16": 2.0, "fp16": 2.0, "fp8": 1.0, "int8": 1.0,

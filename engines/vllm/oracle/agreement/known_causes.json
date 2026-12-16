@@ -6061,6 +6061,7 @@
   "hy4-flash",
   "inkling-2-small",
   "inkling-2-small-mxfp8",
+  "llama-4-maverick-17b-128e-instruct",
   "mimo-v2-flash",
   "mimo-v2.5",
   "mistral-large-3-675b-instruct-2512",
@@ -6211,6 +6212,7 @@
   "granite-4.2-30b": "GraniteForCausalLM is native at vLLM 3b3ffc977c2acdaebfd3b02ac61ad88584266408 (vllm/model_executor/models/registry.py:127) and new to the catalog in this change, and the agreement space was not re-recorded with it: enrolment needs gen_cases.py run over the whole catalog, which changes the committed cases' sha256, and record.py then re-records every case's verdict at the pin, including the hash-pinned configs fetched with the access token",
   "granite-guardian-4.1-8b": "GraniteForCausalLM is native at vLLM 3b3ffc977c2acdaebfd3b02ac61ad88584266408 (vllm/model_executor/models/registry.py:127) and new to the catalog in this change, and the agreement space was not re-recorded with it: enrolment needs gen_cases.py run over the whole catalog, which changes the committed cases' sha256, and record.py then re-records every case's verdict at the pin, including the hash-pinned configs fetched with the access token",
   "hy4-flash": "HYV4FlashForConditionalGeneration is served at vLLM 3b3ffc977c2acdaebfd3b02ac61ad88584266408 as HYV4FlashVLForConditionalGeneration (vllm/model_executor/models/registry.py:451; vllm/models/hy_v4_flash/configs.py:66-71, 338-354) and is new to the catalog in this change, and the agreement space was not re-recorded with it: enrolment needs gen_cases.py run over the whole catalog, which changes the committed cases' sha256, and record.py then re-records every case's verdict at the pin, including the hash-pinned configs fetched with the access token",
+  "llama-4-maverick-17b-128e-instruct": "Llama4ForConditionalGeneration is native at vLLM 3b3ffc977c2acdaebfd3b02ac61ad88584266408 (vllm/model_executor/models/registry.py:519), and it is new to the catalog in this change, and the agreement space was not re-recorded with it: enrolment needs gen_cases.py run over the whole catalog, which changes the committed cases' sha256, and record.py then re-records every case's verdict at the pin, including the hash-pinned configs fetched with the access token",
   "mimo-v2.5": "MiMoV2ForCausalLM is native at vLLM 3b3ffc977c2acdaebfd3b02ac61ad88584266408 (vllm/model_executor/models/registry.py:183) and it is new to the catalog in this change, and the agreement space was not re-recorded with it: enrolment needs gen_cases.py run over the whole catalog, which changes the committed cases' sha256, and record.py then re-records every case's verdict at the pin, including the hash-pinned configs fetched with the access token",
   "qwen3-coder-480b-a35b-instruct": "Qwen3MoeForCausalLM is native at vLLM 3b3ffc977c2acdaebfd3b02ac61ad88584266408 (vllm/model_executor/models/registry.py:205) and new to the catalog in this change, and the agreement space was not re-recorded with it: enrolment needs gen_cases.py run over the whole catalog, which changes the committed cases' sha256, and record.py then re-records every case's verdict at the pin, including the hash-pinned configs fetched with the access token"
  }
