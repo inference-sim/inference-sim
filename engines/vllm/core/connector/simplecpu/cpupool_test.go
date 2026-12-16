@@ -49,10 +49,12 @@ func TestGetNewBlocksPopsHeadLRU(t *testing.T) {
 	}
 }
 
-// TestFreeTailFirst: free_blocks appends freed blocks to the queue tail in the iterable's order, so
-// freeing a prefix tail-first (reversed) makes the END of the prefix the eviction target before its
-// START (manager.py:1461-1478 _requeue_cpu_prefix: free_blocks(reversed(blocks)) "tail first").
-func TestFreeTailFirst(t *testing.T) {
+// TestFreeBlocksAppendOrder exercises the POOL primitive only: free_blocks appends freed blocks to
+// the queue tail in the iterable's order (BlockPool.free_blocks@3b3ffc97). The SCHEDULER's
+// tail-first requeue (freeing a prefix reversed so its end is evicted first) is tested against the
+// scheduler path in TestRequeueCPUPrefixTailFirst / TestLoadCleanupFreesTailFirst (simplecpu_test.go)
+// — this test does not stand in for that, since it reverses the slice itself.
+func TestFreeBlocksAppendOrder(t *testing.T) {
 	p := NewBlockPool(5) // ids 1..4 free
 	// Allocate three as a prefix [1,2,3].
 	blocks := p.GetNewBlocks(3)

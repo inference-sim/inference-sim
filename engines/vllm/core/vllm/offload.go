@@ -56,7 +56,10 @@ type offloadConfig struct {
 	// Spec is spec_name: CPUOffloadingSpec (vLLM's default) or TieringOffloadingSpec with no
 	// secondary tiers.
 	Spec string `yaml:"spec,omitempty"`
-	// CPUBytes is cpu_bytes_to_use, required (cpu/spec.py:173-177@3b3ffc97).
+	// CPUBytes is cpu_bytes_to_use: required for the OffloadingConnector (cpu/spec.py:173-177@3b3ffc97),
+	// but OPTIONAL for the SimpleCPUOffloadConnector, which defaults it to 8 GiB
+	// (DEFAULT_CPU_CAPACITY_BYTES, simple_cpu_offload_connector.py:55-56, 106-108@3b3ffc97;
+	// buildSimpleCPUOffload applies the default).
 	CPUBytes int64 `yaml:"cpu_bytes"`
 	// BlockSize is block_size, the CPU chunk's tokens, a multiple of the GPU block size; 0 is one
 	// GPU block a chunk (offloading/config.py:107-144@3b3ffc97).

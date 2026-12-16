@@ -84,7 +84,13 @@ func TestGetNumNewMatchedTokens(t *testing.T) {
 			t.Fatalf("got (%d,%v), want (0,false)", got, async)
 		}
 	})
-	t.Run("stale pin dropped on re-lookup (no leak)", func(t *testing.T) {
+	t.Run("stale pin dropped on re-lookup (ref count does not grow)", func(t *testing.T) {
+		// The leak a missing stale-pin-drop would cause is in the pinned blocks' REF COUNT, not in
+		// the free-block count or the pending-hit map (a map keyed by req id always has one entry).
+		// Each lookup touches the hit blocks (ref++); without dropping the earlier pin first, a
+		// repeated lookup on the same request grows their ref count without bound. Assert the ref
+		// count is unchanged across a second lookup, so removing the drop (simplecpu.go
+		// GetNumNewMatchedTokens' stale branch) fails this test.
 		s, cpu, _ := newSched(false, 1, 8)
 		h := hashes(2)
 		cb := cpu.GetNewBlocks(2)
@@ -93,13 +99,19 @@ func TestGetNumNewMatchedTokens(t *testing.T) {
 		cpu.FreeBlocks([]*Block{cb[0], cb[1]}, false)
 		r := &Request{ID: "a", BlockHashes: h, NumTokens: 48, NumComputed: 0}
 		s.GetNumNewMatchedTokens(r, 0)
-		free1 := cpu.GetNumFreeBlocks()
-		s.GetNumNewMatchedTokens(r, 0) // must free the earlier pin first
-		if cpu.GetNumFreeBlocks() != free1 {
-			t.Fatalf("stale pin leaked: free %d -> %d", free1, cpu.GetNumFreeBlocks())
+		pins := s.pendingCPUHits["a"].blocks
+		if len(pins) != 2 {
+			t.Fatalf("expected 2 pinned hit blocks, got %d", len(pins))
 		}
-		if len(s.pendingCPUHits) != 1 {
-			t.Fatalf("expected exactly one pending hit, got %d", len(s.pendingCPUHits))
+		ref0, ref1 := pins[0].ref, pins[1].ref
+		if ref0 != 1 || ref1 != 1 {
+			t.Fatalf("after one lookup, pinned refs = (%d,%d), want (1,1)", ref0, ref1)
+		}
+		s.GetNumNewMatchedTokens(r, 0) // must drop the earlier pin before re-pinning
+		np := s.pendingCPUHits["a"].blocks
+		if np[0].ref != ref0 || np[1].ref != ref1 {
+			t.Fatalf("stale pin leaked: refs grew to (%d,%d) on the 2nd lookup, want (%d,%d)",
+				np[0].ref, np[1].ref, ref0, ref1)
 		}
 	})
 }
@@ -382,4 +394,50 @@ func TestRequestFinished(t *testing.T) {
 			t.Fatalf("has_pending_stores should report the queued finished store")
 		}
 	})
+}
+
+// --- Tail-first requeue/cleanup (scheduler path, not the pool's own append order) ---
+//
+// The scheduler frees a request's host prefix "tail first" (reversed) so eviction takes the END of
+// a prefix before its START, as the GPU KV cache manager frees blocks (manager.py:1461-1478,
+// 1419-1459@3b3ffc97). These tests drive the SCHEDULER (requeueCPUPrefix via RequestFinished, and
+// cleanupLoadRequest) and assert the resulting host free-queue order is the reversed prefix, so the
+// mutation reversedBlocks->identity (and cleanupLoadRequest freeing forward) FAILS them.
+
+func TestRequeueCPUPrefixTailFirst(t *testing.T) {
+	s, cpu, _ := newSched(false, 1, 3) // host pool: null + free [1,2,3]
+	h := hashes(3)
+	cb := cpu.GetNewBlocks(3) // [1,2,3]
+	for i, b := range cb {
+		cpu.InsertBlockHash(h[i], b, bs)
+	}
+	cpu.FreeBlocks(cb, false) // cached, free queue [1,2,3]
+	r := &Request{ID: "a", BlockHashes: h, NumTokens: 48, NumComputed: 48}
+	registerStore(s, r, nil) // eager store state, no in-flight events
+	// RequestFinished with nothing in flight -> requeueCPUPrefix: touch [1,2,3], free reversed.
+	s.RequestFinished(r)
+	if got := cpu.freeQueueIDs(); !reflect.DeepEqual(got, []int{3, 2, 1}) {
+		t.Fatalf("requeue free-queue order = %v, want [3 2 1] (prefix end evicted first)", got)
+	}
+}
+
+func TestLoadCleanupFreesTailFirst(t *testing.T) {
+	// Lazy mode registers no eager store state, so RequestFinished runs ONLY the load cleanup path.
+	s, cpu, gpu := newSched(true, 1, 3) // host pool: null + free [1,2,3]
+	h := hashes(3)
+	cb := cpu.GetNewBlocks(3) // [1,2,3]
+	for i, b := range cb {
+		cpu.InsertBlockHash(h[i], b, bs)
+	}
+	cpu.FreeBlocks(cb, false) // cached, free queue [1,2,3]
+	r := &Request{ID: "a", BlockHashes: h, NumTokens: 48, NumComputed: 0}
+	s.GetNumNewMatchedTokens(r, 0)             // hit+pin [1,2,3]
+	table := gpu.GetNewBlocks(3)               // destination GPU blocks
+	s.UpdateStateAfterAlloc(r, ids(table), 48) // builds the load holding cpu=[1,2,3], free queue empty
+	// Load never issued to the worker (no BuildConnectorMeta) -> RequestFinished runs cleanupLoadRequest,
+	// which frees the host blocks tail first.
+	s.RequestFinished(r)
+	if got := cpu.freeQueueIDs(); !reflect.DeepEqual(got, []int{3, 2, 1}) {
+		t.Fatalf("load-cleanup free-queue order = %v, want [3 2 1] (tail first)", got)
+	}
 }

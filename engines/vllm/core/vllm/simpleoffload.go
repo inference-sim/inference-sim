@@ -19,6 +19,14 @@ const simpleCPUConnector = "SimpleCPUOffloadConnector"
 // (simple_cpu_offload_connector.py:58@3b3ffc97).
 var validKVOffloadBackends = map[string]bool{"cpu": true, "disk": true}
 
+// defaultCPUCapacityBytes is DEFAULT_CPU_CAPACITY_BYTES (8 GiB), the SimpleCPUOffloadConnector's
+// cpu_bytes_to_use when it is unstated (simple_cpu_offload_connector.py:55-56, 106-108@3b3ffc97).
+const defaultCPUCapacityBytes int64 = 8 * (1 << 30)
+
+// defaultDiskCapacityBytes is the disk backend's disk_capacity_bytes when it is unstated: vLLM's
+// 100 GiB default (simple_cpu_offload_connector.py:148-149@3b3ffc97).
+const defaultDiskCapacityBytes int64 = 100 * (1 << 30)
+
 // buildSimpleCPUOffload validates a SimpleCPUOffloadConnector engine block and constructs its
 // scheduler-side model (core/connector/simplecpu): it sizes the host pool from the per-rank byte
 // budget (cpu) or disk_capacity_bytes (disk) via the sizing helpers that mirror
@@ -36,9 +44,13 @@ func buildSimpleCPUOffload(s *sched.Scheduler, c *offloadConfig) (*simplecpu.Sch
 	if c.Connector != simpleCPUConnector {
 		return nil, fmt.Errorf("vllm: buildSimpleCPUOffload called for connector %q", c.Connector)
 	}
-	if c.CPUBytes <= 0 {
-		return nil, fmt.Errorf("vllm: kv_offload.cpu_bytes must be stated: vLLM requires cpu_bytes_to_use " +
-			"(simple_cpu_offload_connector.py:106-108@3b3ffc97)")
+	// cpu_bytes_to_use is OPTIONAL for the SimpleCPUOffloadConnector: vLLM defaults it to
+	// DEFAULT_CPU_CAPACITY_BYTES (8 GiB) when unstated (simple_cpu_offload_connector.py:106-108,
+	// 55-56@3b3ffc97), unlike the OffloadingConnector (which requires it). Apply the default rather
+	// than refuse a config vLLM accepts.
+	cpuBytes := c.CPUBytes
+	if cpuBytes <= 0 {
+		cpuBytes = defaultCPUCapacityBytes
 	}
 	if c.BytesPerBlock <= 0 {
 		return nil, fmt.Errorf("vllm: kv_offload.bytes_per_block must be stated: one worker's KV bytes a GPU block, " +
@@ -59,18 +71,19 @@ func buildSimpleCPUOffload(s *sched.Scheduler, c *offloadConfig) (*simplecpu.Sch
 	}
 	// cpu_bytes_to_use is server-wide and divided among the ranks; cpu_bytes_to_use_per_rank
 	// overrides (simple_cpu_offload_connector.py:109-122@3b3ffc97).
-	perRank := c.CPUBytes / int64(world)
+	perRank := cpuBytes / int64(world)
 	if c.CPUBytesPerRank > 0 {
 		perRank = c.CPUBytesPerRank
 	}
-	// The disk backend sizes the pool from disk_capacity_bytes (manager.py:160-163@3b3ffc97).
+	// The disk backend sizes the pool from disk_capacity_bytes, which is also OPTIONAL: vLLM
+	// defaults it to 100 GiB when unstated (simple_cpu_offload_connector.py:148-149@3b3ffc97).
 	capacity := perRank
 	if backend == "disk" {
-		if c.DiskCapacityBytes <= 0 {
-			return nil, fmt.Errorf("vllm: kv_offload.kv_offload_backend disk needs disk_capacity_bytes > 0 " +
-				"(manager.py:160-163@3b3ffc97)")
+		disk := c.DiskCapacityBytes
+		if disk <= 0 {
+			disk = defaultDiskCapacityBytes
 		}
-		capacity = c.DiskCapacityBytes
+		capacity = disk
 	}
 	var override *int
 	if c.NumCPUBlocks > 0 {
