@@ -35,6 +35,18 @@ cat "$in_base" > "$base" 2>/dev/null || fail_closed
 cat "$in_head" > "$head" 2>/dev/null || fail_closed
 grep -q '^jobs:' "$base" && grep -q '^jobs:' "$head" || fail_closed
 
+# The block diff below is only sound when every direct child of `jobs:` is a strict block-style
+# header (`  <id>:` alone) and the jobs section uses no YAML anchors/aliases. Any other 2-space
+# child (a flow job `  foo: {…}`, an anchored `  foo: &a`, a quoted `  "foo":`) would merge into
+# the job above it, and a cross-job anchor/alias would change a job whose text did not. Fail closed
+# on any of those — the contract is "narrow only what is plainly parseable, else run as today".
+valid() {
+  awk 'p && /^  [^ ]/ && $0 !~ /^  #/ && $0 !~ /^  [A-Za-z0-9_-]+:[[:space:]]*(#.*)?$/ { exit 1 }
+       p && /(:[[:space:]]|^[[:space:]]*-[[:space:]])[&*][A-Za-z_]/ { exit 1 }
+       /^jobs:[[:space:]]*$/ { p = 1 }' "$1"
+}
+valid "$base" && valid "$head" || fail_closed
+
 # Everything before the top-level `jobs:` line (name/on/env/permissions/concurrency/defaults).
 preamble() { awk '/^jobs:[[:space:]]*$/ { exit } { print }' "$1"; }
 # The job ids: a 2-space-indented `<id>:` under `jobs:` (optional trailing comment).

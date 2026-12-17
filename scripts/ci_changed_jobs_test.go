@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -70,6 +71,11 @@ func TestCIChangedJobsNarrowsAndFailsClosed(t *testing.T) {
 		{"infra job (changes) change fails closed", strings.Replace(toyCIYML, "  changes:\n    runs-on: ubuntu-latest", "  changes:\n    runs-on: ubuntu-latest\n    env: {Y: '2'}", 1), bare},
 		{"a job added fails closed", strings.Replace(toyCIYML, "  changes:", "  lint:\n    runs-on: ubuntu-latest\n  changes:", 1), bare},
 		{"a job removed fails closed", strings.Replace(toyCIYML, "  stack:\n    runs-on: ubuntu-latest\n", "", 1), bare},
+		// Non-strict job forms must fail closed (they would otherwise merge into the job above, #2993).
+		{"a flow-style job fails closed", strings.Replace(toyCIYML, "  stack:", "  flowjob: {runs-on: ubuntu-latest}\n  stack:", 1), bare},
+		{"an anchored job header fails closed", strings.Replace(toyCIYML, "  stack:\n", "  stack: &s\n", 1), bare},
+		{"a quoted job key fails closed", strings.Replace(toyCIYML, "  build:", "  \"build\":", 1), bare},
+		{"a YAML anchor in a job body fails closed", strings.Replace(toyCIYML, "    runs-on: ubuntu-latest\n    timeout-minutes: 20", "    runs-on: &r ubuntu-latest\n    timeout-minutes: 20", 1), bare},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -115,3 +121,48 @@ func TestCIChangesJobMapCoversEveryJob(t *testing.T) {
 }
 
 func sameSetKey(g []string) string { return strings.Join(g, " ") }
+
+// The helper narrows only jobs written as strict block headers (`  <id>:` alone); it fails closed
+// for any other form. So narrowing is active for the real ci.yml exactly while every job there is
+// a strict header. This canary asserts the strict-header set (the regex ci-changed-jobs.sh uses)
+// equals the yaml-parsed job set: if it fails, someone wrote a job in a flow/anchored/quoted form
+// that silently disables narrowing for it (the helper fails closed) — convert it to block style or
+// accept the fail-closed and update this test.
+func TestCIChangedJobsParserSeesEveryRealJob(t *testing.T) {
+	t.Parallel()
+	raw, err := os.ReadFile(filepath.Join("..", ".github", "workflows", "ci.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wf struct {
+		Jobs map[string]yaml.Node `yaml:"jobs"`
+	}
+	if err := yaml.Unmarshal(raw, &wf); err != nil {
+		t.Fatal(err)
+	}
+	// Mirror of ci-changed-jobs.sh's strict header regex `^  <id>:[space]*(#…)?$` under `jobs:`.
+	header := regexp.MustCompile(`^  ([A-Za-z0-9_-]+):[ \t]*(#.*)?$`)
+	strict := map[string]bool{}
+	inJobs := false
+	for _, line := range strings.Split(string(raw), "\n") {
+		if line == "jobs:" {
+			inJobs = true
+			continue
+		}
+		if inJobs {
+			if m := header.FindStringSubmatch(line); m != nil {
+				strict[m[1]] = true
+			}
+		}
+	}
+	for id := range wf.Jobs {
+		if !strict[id] {
+			t.Errorf("job %q is not a strict block-style header, so ci-changed-jobs.sh fails closed for it (no narrowing); write it as `  %s:` or update this canary", id, id)
+		}
+	}
+	for id := range strict {
+		if _, ok := wf.Jobs[id]; !ok {
+			t.Errorf("strict-header parser found %q, which yaml does not see as a job; the header regex drifted from ci.yml", id)
+		}
+	}
+}
