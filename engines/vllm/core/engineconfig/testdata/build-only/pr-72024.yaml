@@ -1,0 +1,4 @@
+vllm_build: pr-72024
+speculative_config: {method: dspark, num_speculative_tokens: 3}
+draft_kv_pool: true
+draft_kv_pool_cache_fraction: 0.5

@@ -85,8 +85,10 @@ type DraftPlan struct {
 // PlannedGEMM is one dense GEMM's shape and the per-token work it contributes, so a
 // shape-aware efficiency can be weighted by the work each shape carries.
 type PlannedGEMM struct {
-	N, K          int
-	FLOPsPerToken float64
+	// GatheredTokens runs the prefill rows after a context-group gather.
+	GatheredTokens bool
+	N, K           int
+	FLOPsPerToken  float64
 	// ShardN is true when tensor parallelism splits the OUTPUT width rather than the
 	// reduction, which is what decides the shape a rank actually runs.
 	//
@@ -179,6 +181,10 @@ type PlanOptions struct {
 	// under the model's own sequence parallelism, which the node is told as PlannedGEMM.TokenSharded
 	// and the like. Nil shards none.
 	TokenSharded func(model.Node) bool
+	// GatheredTokens identifies nodes operating on gathered prefill rows.
+	GatheredTokens func(model.Node) bool
+	// GatheredCacheWrites replicates cache inserts without replicating queries.
+	GatheredCacheWrites bool
 	// Fused is whether the engine runs a GEMM node inside one fused launch that overlaps its
 	// weight read with its compute, which the node is told as PlannedGEMM.Fused. Nil fuses none.
 	Fused func(model.Node) bool
@@ -234,6 +240,9 @@ type PlannedLayer struct {
 	AttnQHeads, AttnKVHeads, AttnHeadDim int
 	AttnKind                             model.AttentionKind
 	AttnWindow                           int
+	// AttnChunk is the span of chunked local attention (the graph's attention_chunk), zero
+	// for an unchunked layer. It bounds the read and the prefill work, never the cache.
+	AttnChunk int
 
 	// AttnIndexTopK and AttnCompressRatio bound a sparse-MLA layer's KV read.
 	//
@@ -333,6 +342,8 @@ type PlannedLayer struct {
 	// ElementwiseBytesPerToken, divides by tp as it always did.
 	ElementwiseReplicatedBytesPerToken   float64
 	ElementwiseTokenShardedBytesPerToken float64
+	// Extra traffic for remote prefill rows after a context-group gather.
+	ElementwiseGatheredBytesPerToken float64
 
 	// Context is the context-proportional traffic of this layer's Elementwise nodes.
 	Context []PlannedContext
@@ -421,6 +432,8 @@ type PlannedAttention struct {
 	QHeads, KVHeads, HeadDim int
 	Kind                     model.AttentionKind
 	Window                   int
+	// Chunk is the span of chunked local attention, zero where the read is not chunked.
+	Chunk int
 	// CompressRatio is how many tokens share one cached state, zero or one where every
 	// token has its own. A pooled indexer caches one state per index_kpool tokens, so
 	// its scan covers the span's STATES rather than its tokens. Orthogonal to Window:
@@ -883,6 +896,7 @@ func planNodes(section string, nodes []model.Node, em Emitter, o PlanOptions,
 				MHCFn:  mhcFn.MatchString(n.Role),
 				Router: routedExperts > 0 && n.N == routedExperts && n.K == hidden,
 			}
+			g.GatheredTokens = o.GatheredTokens != nil && o.GatheredTokens(n)
 			if o.DecodeShard != nil && g.Replicated {
 				if r, ok := o.DecodeShard(n); ok {
 					g.ShardedAtDecode = &r
@@ -912,7 +926,7 @@ func planNodes(section string, nodes []model.Node, em Emitter, o PlanOptions,
 			if wasFusable >= 0 && !separate {
 				prev := &pl.DenseGEMMs[wasFusable]
 				if prev.ShardN && g.ShardN && prev.K == g.K && prev.Format == g.Format &&
-					prev.Replicated == g.Replicated && prev.TokenSharded == g.TokenSharded && prev.Fused == g.Fused {
+					prev.Replicated == g.Replicated && prev.TokenSharded == g.TokenSharded && prev.GatheredTokens == g.GatheredTokens && prev.Fused == g.Fused {
 					prev.N += g.N
 					prev.FLOPsPerToken += g.FLOPsPerToken
 					prev.WeightBytes += g.WeightBytes
@@ -1008,7 +1022,7 @@ func planNodes(section string, nodes []model.Node, em Emitter, o PlanOptions,
 			}
 			pl.Attentions = append(pl.Attentions, PlannedAttention{
 				QHeads: n.NumQHeads, KVHeads: n.NumKVHeads, HeadDim: n.HeadDim,
-				Kind: n.AttentionKind, Window: n.Window, Role: n.Role, HoldsKV: n.ReadsEngineKV(),
+				Kind: n.AttentionKind, Window: n.Window, Chunk: n.AttentionChunk, Role: n.Role, HoldsKV: n.ReadsEngineKV(),
 				CompressRatio: n.CompressRatio, Replicated: layout == plan.TPReplicated,
 				Caches: caches,
 			})
@@ -1018,7 +1032,7 @@ func planNodes(section string, nodes []model.Node, em Emitter, o PlanOptions,
 			if pl.AttnQHeads == 0 && n.ReadsEngineKV() {
 				pl.AttnQHeads, pl.AttnKVHeads, pl.AttnHeadDim =
 					n.NumQHeads, n.NumKVHeads, n.HeadDim
-				pl.AttnKind, pl.AttnWindow = n.AttentionKind, n.Window
+				pl.AttnKind, pl.AttnWindow, pl.AttnChunk = n.AttentionKind, n.Window, n.AttentionChunk
 				pl.AttnIndexTopK, pl.AttnCompressRatio = n.IndexTopK, n.CompressRatio
 				pl.AttnKVLoRARank = n.KVLoRARank
 				pl.AttnPrefillQKDim, pl.AttnPrefillVDim = n.PrefillQKHeadDim, n.PrefillVHeadDim
@@ -1058,6 +1072,11 @@ func planNodes(section string, nodes []model.Node, em Emitter, o PlanOptions,
 			// A node that runs once per compressed entry runs once every PerTokens tokens.
 			if n.PerTokens > 1 {
 				b /= float64(n.PerTokens)
+			}
+			if o.GatheredTokens != nil && o.GatheredTokens(n) {
+				pl.ElementwiseGatheredBytesPerToken += b
+			} else if o.GatheredCacheWrites && n.WritesCache != "" {
+				pl.ElementwiseGatheredBytesPerToken += float64(cacheRecord(nodes, n.WritesCache, o)) / float64(max(n.PerTokens, 1))
 			}
 			if strings.HasPrefix(n.Role, "mhc_") {
 				pl.MHC = append(pl.MHC, PlannedMHC{

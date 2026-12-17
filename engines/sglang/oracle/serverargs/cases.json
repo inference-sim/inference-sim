@@ -304,6 +304,16 @@
    "repo": "nvidia/NVIDIA-Nemotron-3-Super-120B-A12B-NVFP4",
    "revision": "ff433f5493e25d631c9f12b5d55c674229923d02",
    "licence": "LicenseRef-nvidia-nemotron-open-model-license"
+  },
+  "granite-guardian-4.1-8b": {
+   "repo": "ibm-granite/granite-guardian-4.1-8b",
+   "revision": "ab01ccca5dcfb80246369a086a4a87a29198f5af",
+   "licence": "apache-2.0"
+  },
+  "granite-4.2-30b": {
+   "repo": "ibm-granite/granite-4.2-30b",
+   "revision": "9e668ce1c538387ef24d3644e9b0606647762636",
+   "licence": "apache-2.0"
   }
  },
  "cases": [
@@ -3845,6 +3855,98 @@
    "args": {
     "tp_size": 8
    }
+  },
+  {
+   "name": "granite41-8b-h100-defaults",
+   "model": "granite-guardian-4.1-8b",
+   "chip": "H100",
+   "args": {}
+  },
+  {
+   "name": "granite41-8b-h200-tp2-explicit",
+   "model": "granite-guardian-4.1-8b",
+   "chip": "H200",
+   "args": {
+    "tp_size": 2,
+    "max_running_requests": 64,
+    "chunked_prefill_size": 4096
+   }
+  },
+  {
+   "name": "granite41-8b-b200-defaults",
+   "model": "granite-guardian-4.1-8b",
+   "chip": "B200",
+   "args": {}
+  },
+  {
+   "name": "granite41-8b-h100-defaults-on-a100",
+   "model": "granite-guardian-4.1-8b",
+   "chip": "A100-80",
+   "args": {}
+  },
+  {
+   "name": "granite41-8b-h200-tp2-explicit-on-a100",
+   "model": "granite-guardian-4.1-8b",
+   "chip": "A100-80",
+   "args": {
+    "tp_size": 2,
+    "max_running_requests": 64,
+    "chunked_prefill_size": 4096
+   }
+  },
+  {
+   "name": "granite41-8b-h100-defaults-on-l40s",
+   "model": "granite-guardian-4.1-8b",
+   "chip": "L40S",
+   "args": {}
+  },
+  {
+   "name": "granite41-8b-h200-tp2-explicit-on-l40s",
+   "model": "granite-guardian-4.1-8b",
+   "chip": "L40S",
+   "args": {
+    "tp_size": 2,
+    "max_running_requests": 64,
+    "chunked_prefill_size": 4096
+   }
+  },
+  {
+   "name": "granite41-8b-h100-defaults-on-rtx6000pro",
+   "model": "granite-guardian-4.1-8b",
+   "chip": "RTX6000PRO-SERVER",
+   "args": {}
+  },
+  {
+   "name": "granite41-8b-h200-tp2-explicit-on-rtx6000pro",
+   "model": "granite-guardian-4.1-8b",
+   "chip": "RTX6000PRO-SERVER",
+   "args": {
+    "tp_size": 2,
+    "max_running_requests": 64,
+    "chunked_prefill_size": 4096
+   }
+  },
+  {
+   "name": "granite42-30b-h100-defaults",
+   "model": "granite-4.2-30b",
+   "chip": "H100",
+   "args": {}
+  },
+  {
+   "name": "granite42-30b-h200-tp2-explicit",
+   "model": "granite-4.2-30b",
+   "chip": "H200",
+   "args": {
+    "tp_size": 2,
+    "max_running_requests": 64,
+    "chunked_prefill_size": 4096
+   }
+  },
+  {
+   "name": "granite42-30b-b200-defaults",
+   "model": "granite-4.2-30b",
+   "chip": "B200",
+   "args": {}
   }
  ]
 }

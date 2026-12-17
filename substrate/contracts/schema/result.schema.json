@@ -638,6 +638,26 @@
       ],
       "type": "object"
     },
+    "pluginrec.ControlLoop": {
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "enum": [
+            "verified, not validated",
+            "validated"
+          ],
+          "type": "string"
+        },
+        "upstream": {
+          "$ref": "#/$defs/pluginrec.Upstream"
+        }
+      },
+      "required": [
+        "status",
+        "upstream"
+      ],
+      "type": "object"
+    },
     "pluginrec.Evidence": {
       "additionalProperties": false,
       "properties": {
@@ -671,6 +691,9 @@
       "properties": {
         "acted": {
           "type": "boolean"
+        },
+        "control_loop": {
+          "$ref": "#/$defs/pluginrec.ControlLoop"
         },
         "evidence": {
           "$ref": "#/$defs/pluginrec.Evidence"
@@ -954,6 +977,22 @@
         "cases",
         "coverage",
         "sampling"
+      ],
+      "type": "object"
+    },
+    "pluginrec.Upstream": {
+      "additionalProperties": false,
+      "properties": {
+        "controller": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "controller",
+        "version"
       ],
       "type": "object"
     },
@@ -1437,46 +1476,6 @@
       },
       "required": [
         "replications"
-      ],
-      "type": "object"
-    },
-    "result.Evaluator": {
-      "additionalProperties": false,
-      "properties": {
-        "command": {
-          "type": "string"
-        },
-        "form": {
-          "type": "string"
-        },
-        "path": {
-          "type": "string"
-        },
-        "per_request": {
-          "type": "string"
-        },
-        "regime": {
-          "type": "string"
-        },
-        "statistics": {
-          "additionalProperties": {
-            "type": "number"
-          },
-          "type": "object"
-        },
-        "summary": {
-          "additionalProperties": {
-            "type": "number"
-          },
-          "type": "object"
-        }
-      },
-      "required": [
-        "command",
-        "form",
-        "path",
-        "per_request",
-        "regime"
       ],
       "type": "object"
     },
@@ -2344,9 +2343,6 @@
         "estimate": {
           "$ref": "#/$defs/result.Estimate"
         },
-        "evaluator": {
-          "$ref": "#/$defs/result.Evaluator"
-        },
         "frame": {
           "$ref": "#/$defs/result.Frame"
         },
@@ -3102,7 +3098,16 @@
         "cpu_bytes_to_use": {
           "type": "integer"
         },
+        "disk_capacity_bytes": {
+          "type": "integer"
+        },
+        "disk_device_class": {
+          "type": "string"
+        },
         "eviction_policy": {
+          "type": "string"
+        },
+        "kv_offload_backend": {
           "type": "string"
         },
         "lazy_offload": {

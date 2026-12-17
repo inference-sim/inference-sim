@@ -41,6 +41,9 @@
 //	control_loops:
 //	  plugins:
 //	    - name: hpa        # the plugin's registered name in the seam
+//	      pools:           # a key the seam declares: the pools and roles the loop controls
+//	        - name: llama-70b-pd
+//	          roles: [decode]
 //	      settings:        # the plugin's own settings; optional
 //	        target: 0.8
 package pluginconfig

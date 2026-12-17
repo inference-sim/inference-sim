@@ -28,6 +28,9 @@ package cluster
 //     at which an instance holds work, returns no action and does not advance its progress
 //     counter, the run fails with sim.ErrNoProgress, naming the instance and its last wake.
 //   - Progress counter. A counter that goes backwards is refused.
+//   - Seam rules. A seam may add a rule of its own on every Status (HostedPlugin.CheckStatus),
+//     and may stop an instance for the rest of the run (HostedPlugin.Retire), after which it is
+//     never woken and its Status is not read.
 //   - Failures. Every call goes through plugin.Instance.Call, so an error or a panic in the
 //     plugin ends the run with an error naming the instance and the call, never the process.
 //
@@ -178,6 +181,12 @@ type pluginSlot struct {
 	woken       bool             // the instance has been woken, at wokenAt
 	wokenAt     int64
 	inWake      bool // a wake is running: Call does not read Status
+	// retired says the seam stopped the instance (HostedPlugin.Retire): it is never woken again
+	// and its Status is read no more.
+	retired bool
+	// check is the seam's own rule on every Status the host reads (HostedPlugin.CheckStatus); nil
+	// for none.
+	check func(call string, now int64, st plugin.Status) error
 	// frozen counts consecutive wakes with held work, no action and no progress since the
 	// wake before (progressAtWake).
 	frozen         int
@@ -306,6 +315,36 @@ func (hp *HostedPlugin[I, R]) Send(ev ClusterEvent) {
 	h.cs.schedule(ev, &hp.slot.sender)
 }
 
+// Retire stops the instance for the rest of the run, as its seam's rule asks (a control loop
+// once its run has no request work left, #2826 H2): its queued wake is cancelled, it is never
+// woken again, and the host reads its Status no more. A wake that retires its instance ends
+// without the Status read that follows a wake. Retiring is final.
+func (hp *HostedPlugin[I, R]) Retire() {
+	s := hp.slot
+	if s.retired {
+		return
+	}
+	s.retired = true
+	if s.pending != nil {
+		s.pending.cancel(s.h.cs)
+		s.pending = nil
+	}
+	s.pastHorizon = false
+	s.st.HasWake = false
+}
+
+// CheckStatus adds the seam's own rule to the host's rules on every Status the instance gives:
+// f is called with the call the Status follows ("the run's start", the wake call, or another
+// call's name), the instant and the Status, after the host's own checks; an error is a breach,
+// which ends the run with an error naming the instance, as the host's own are. It must be set
+// before Run, so the Status at the run's start is checked too.
+func (hp *HostedPlugin[I, R]) CheckStatus(f func(call string, now int64, st plugin.Status) error) {
+	if hp.slot.h.started {
+		panic(fmt.Sprintf("HostedPlugin.CheckStatus: plugin %s: a seam's rule is set before Run", hp.slot.id))
+	}
+	hp.slot.check = f
+}
+
 // start assigns the senders and asks every instance, in sender order, for its first Status at
 // the run's start.
 func (h *pluginHost) start() error {
@@ -357,6 +396,9 @@ func (h *pluginHost) fail(err error) error {
 // after reads s's Status after the call named call at now, holds it to the rules and schedules
 // the next wake.
 func (h *pluginHost) after(s *pluginSlot, call string, now int64) error {
+	if s.retired {
+		return nil
+	}
 	st, err := s.status(now)
 	if err != nil {
 		return h.fail(err)
@@ -375,6 +417,11 @@ func (h *pluginHost) after(s *pluginSlot, call string, now int64) error {
 		if st.NextWake == now && s.woken && s.wokenAt == now {
 			return breach("asked to be woken again at %d µs, the instant of its own wake; an instance is woken at most once per instant, "+
 				"so work its parts hand each other at zero delay runs inside the call or wake that made it (#2888 H4)", now)
+		}
+	}
+	if s.check != nil {
+		if err := s.check(call, now, st); err != nil {
+			return breach("%v", err)
 		}
 	}
 	s.st = st

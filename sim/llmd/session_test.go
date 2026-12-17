@@ -65,11 +65,17 @@ func runSessions(t *testing.T, reqs []*sim.Request, plugin string, seed int64) {
 	}
 }
 
+// sessionsOnFour is the session count of the tests that need the untagged workload to move sessions. It
+// is coprime to the four endpoints: llm-d v1.1.0's max-score picker breaks the load tie by a strict
+// per-pool rotation (picker/maxscore/picker.go:108-121), so with a multiple of four interleaved sessions
+// request i goes to endpoint i%4 and session i%sessions never moves, identifiers or not.
+const sessionsOnFour = 7
+
 // TestSessionAffinity_TurnsStayOnTheirEndpoint: with the session_id strategy, every turn of a session is
 // served by the endpoint its first turn was routed to, though the load scorer alone would move it; the same
 // workload without session identifiers is spread (so the check is not vacuous).
 func TestSessionAffinity_TurnsStayOnTheirEndpoint(t *testing.T) {
-	const sessions, turns = 8, 6
+	const sessions, turns = sessionsOnFour, 6
 	for seed := int64(1); seed <= 3; seed++ {
 		tagged := sessionRequests(sessions, turns, 20_000, true)
 		runSessions(t, tagged, sessionIDScorer, seed)
@@ -95,7 +101,7 @@ func TestSessionAffinity_TurnsStayOnTheirEndpoint(t *testing.T) {
 // TestSessionAffinity_BindingsExpire: a binding unused for longer than evictionTtlSeconds is dropped, so
 // a session that returns after that is routed afresh; with a TTL longer than the gaps it is not.
 func TestSessionAffinity_BindingsExpire(t *testing.T) {
-	const sessions, turns = 8, 6
+	const sessions, turns = sessionsOnFour, 6
 	plugin := func(ttl string) string {
 		return sessionIDScorer + "    sessionIdConfig:\n      evictionTtlSeconds: " + ttl + "\n      evictionSweepSeconds: 0.1\n"
 	}
@@ -140,14 +146,14 @@ func TestSessionAffinity_IsDeterministic(t *testing.T) {
 func TestSessionAffinity_EncodedEndpointHeaderSticks(t *testing.T) {
 	const encoded = "- type: session-affinity-scorer\n"
 	for seed := int64(1); seed <= 3; seed++ {
-		tagged := sessionRequests(8, 6, 20_000, true)
+		tagged := sessionRequests(sessionsOnFour, 6, 20_000, true)
 		runSessions(t, tagged, encoded, seed)
 		for s, set := range endpointsBySession(tagged) {
 			if len(set) != 1 {
 				t.Errorf("seed %d: session %s was served by %d endpoints, want 1", seed, s, len(set))
 			}
 		}
-		plain := sessionRequests(8, 6, 20_000, false)
+		plain := sessionRequests(sessionsOnFour, 6, 20_000, false)
 		runSessions(t, plain, encoded, seed)
 		moved := 0
 		for _, set := range endpointsBySession(plain) {
@@ -247,7 +253,7 @@ func rebindsOnceAfterRemoval(t *testing.T, plugin string) {
 // endpoint it went to in the run.
 func TestSessionAffinity_ReplayRoutesAsTheRun(t *testing.T) {
 	plugins := "- type: token-producer\n  parameters:\n    modelName: test-model\n    vllm:\n      url: http://render.blis.local:8000\n" +
-		"- type: precise-prefix-cache-producer\n  parameters:\n    tokenProcessorConfig:\n      blockSizeTokens: 16\n    kvEventsConfig:\n      zmqEndpoint: tcp://0.0.0.0:5557\n" +
+		"- type: precise-prefix-cache-producer\n  parameters:\n    tokenProcessorConfig:\n      blockSizeTokens: 16\n    kvEventsConfig:\n      zmqEndpoint: tcp://0.0.0.0:5557\n      allowUntrustedPublishers: true\n" +
 		"- type: prefix-cache-scorer\n  parameters:\n    prefixMatchInfoProducerName: precise-prefix-cache-producer\n" +
 		"- type: session-affinity-scorer\n  parameters:\n    strategy: session_id\n"
 	config := "apiVersion: llm-d.ai/v1\nkind: EndpointPickerConfig\nplugins:\n" + plugins +

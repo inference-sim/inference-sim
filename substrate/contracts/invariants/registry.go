@@ -39,7 +39,6 @@ var Families = []Family{
 	{File: "sub.yaml", Prefix: "SUB-"},
 	{File: "vlm.yaml", Prefix: "VLM-"},
 	{File: "sgl.yaml", Prefix: "SGL-"},
-	{File: "kvs.yaml", Prefix: "KVS-"},
 	{File: "rtr.yaml", Prefix: "RTR-"},
 	{File: "sim.yaml", Prefix: "SIM-"},
 	{File: "cfg.yaml", Prefix: "CFG-"},
@@ -47,8 +46,10 @@ var Families = []Family{
 	{File: "dev.yaml", Prefix: "DEV-"},
 	{File: "val.yaml", Prefix: "VAL-"},
 	{File: "d.yaml", Prefix: "D"},
+	{File: "dec.yaml", Prefix: "DEC-"},
 	{File: "cov.yaml", Prefix: "COV-"},
 	{File: "lif.yaml", Prefix: "LIF-"},
+	{File: "t.yaml", Prefix: "T-"},
 }
 
 // A Family is one invariant registry file and the identifier prefix its records carry.
@@ -81,17 +82,14 @@ const (
 
 // Invariant is one record of the registry.
 type Invariant struct {
-	ID        string   `yaml:"id"`
-	Section   string   `yaml:"section"`
-	Title     string   `yaml:"title,omitempty"`
-	Statement string   `yaml:"statement"`
-	Scope     []string `yaml:"scope"`
-	Checks    []Check  `yaml:"checks"`
-	Review    []Review `yaml:"review"`
-	// Guidance is the part of the rule an agent follows on every change it writes or reviews
-	// (design §4.2), in the design's words, or "" when the rule has none. The generator renders
-	// it into the AGENTS.md of every repository the invariant's checks or practices concern.
-	Guidance string `yaml:"guidance,omitempty"`
+	ID     string   `yaml:"id"`
+	Scope  []string `yaml:"scope"`
+	Checks []Check  `yaml:"checks"`
+	Review []Review `yaml:"review"`
+	// Guidance is true when the rule has a part an agent follows on every change it writes or
+	// reviews and no program decides (design §4.2). The generator lists the rule, linked to its
+	// section, in the AGENTS.md of every repository in its scope.
+	Guidance bool   `yaml:"guidance,omitempty"`
 	Status   string `yaml:"status"`
 	Target   Target `yaml:"target"`
 	Note     string `yaml:"note,omitempty"`
@@ -109,13 +107,10 @@ type Check struct {
 	KnownBad string `yaml:"known_bad,omitempty"`
 }
 
-// Review is a yes/no question that guides the review agent on a pull request (design §13.2).
-// No check waits on it. Expertise names who knows the answer, and When says in words when it
-// applies; AppliesWhen is the same condition as paths, which CI uses to list the question.
+// Review is one of the yes/no review questions the design gives a rule (design §13.2), in the
+// order its section asks them; the question is the design's. No check waits on it. AppliesWhen
+// is its trigger as paths, which lists the question in a pull request's description.
 type Review struct {
-	Question    string  `yaml:"question"`
-	Expertise   string  `yaml:"expertise"`
-	When        string  `yaml:"when"`
 	AppliesWhen Trigger `yaml:"applies_when"`
 }
 
@@ -295,29 +290,26 @@ func refuseDuplicateKeys(n *yaml.Node, file string) error {
 	return nil
 }
 
-var idPattern = regexp.MustCompile(`^(X|D|[A-Z]{3}-)([1-9][0-9]*)$`)
+// idPattern matches an identifier: a family prefix and a number, where a trigger outcome's
+// prefix is T- and its trigger's letter (T-A1).
+var idPattern = regexp.MustCompile(`^(X|D|[A-Z]{3}-|T-[A-Z])([1-9][0-9]*)$`)
 
 func hasFamilyPrefix(id, prefix string) bool {
 	m := idPattern.FindStringSubmatch(id)
-	return m != nil && m[1] == prefix
+	if m == nil {
+		return false
+	}
+	if prefix == "T-" {
+		return strings.HasPrefix(m[1], "T-")
+	}
+	return m[1] == prefix
 }
-
-var sectionPattern = regexp.MustCompile(`^§[0-9]+(\.[0-9]+)?$`)
 
 func (inv Invariant) validate() []error {
 	var errs []error
 	bad := func(format string, args ...any) { errs = append(errs, fmt.Errorf(format, args...)) }
-	if !sectionPattern.MatchString(inv.Section) {
-		bad("section %q is not a design section such as §5 or §4.1", inv.Section)
-	}
-	if strings.TrimSpace(inv.Statement) == "" {
-		bad("statement is empty")
-	}
-	if inv.Guidance != "" && strings.TrimSpace(inv.Guidance) == "" {
-		bad("guidance is blank; leave it out for a rule an agent has no part in")
-	}
-	if len(inv.Checks) == 0 {
-		bad("has no check; a rule with no check is not enforced (design §13.1)")
+	if len(inv.Checks) == 0 && strings.TrimSpace(inv.Note) == "" {
+		bad("has no check and no note; a rule with no check records why in its note")
 	}
 	nci := 0
 	scope := map[string]bool{}
@@ -364,11 +356,7 @@ func (inv Invariant) validate() []error {
 		bad("status %q disagrees with its checks: %d of %d are ci, which is %q", inv.Status, nci, len(inv.Checks), derived)
 	}
 	for i, r := range inv.Review {
-		at := fmt.Sprintf("review[%d]", i)
-		if strings.TrimSpace(r.Question) == "" || strings.TrimSpace(r.Expertise) == "" || strings.TrimSpace(r.When) == "" {
-			bad("%s needs question, expertise and when", at)
-		}
-		errs = append(errs, r.AppliesWhen.validate(at)...)
+		errs = append(errs, r.AppliesWhen.validate(fmt.Sprintf("review[%d]", i))...)
 	}
 	if inv.Target.Status != StatusCI {
 		bad("target.status %q: every invariant's target is ci", inv.Target.Status)
@@ -501,9 +489,11 @@ func (t Trigger) Matches(repo, name string) bool {
 	return false
 }
 
-// Question is one review question, with the invariant it belongs to.
+// Question is one review question, with the invariant it belongs to and its place, from 1,
+// among the questions the invariant's section asks.
 type Question struct {
 	ID string
+	N  int
 	Review
 }
 
@@ -517,13 +507,13 @@ func (r *Registry) Questions(repo string) []Question {
 		for _, s := range inv.Scope {
 			inScope = inScope || s == repo
 		}
-		for _, q := range inv.Review {
+		for n, q := range inv.Review {
 			in := q.AppliesWhen.Manual && inScope
 			for _, tr := range q.AppliesWhen.Repos {
 				in = in || tr == repo
 			}
 			if in {
-				out = append(out, Question{inv.ID, q})
+				out = append(out, Question{inv.ID, n + 1, q})
 			}
 		}
 	}

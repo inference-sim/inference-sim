@@ -13712,6 +13712,40 @@
     "name": "kv_transfer_config.kv_connector"
    }
   },
+  "kv_transfer_config.kv_port": {
+   "value_classes": {
+    "type": "numeric",
+    "covered_classes": [
+     0
+    ]
+   },
+   "basis": {
+    "kind": "numeric",
+    "numeric_type": "int",
+    "classes": [
+     {
+      "lo": null,
+      "hi": null,
+      "lo_closed": false,
+      "hi_closed": false,
+      "compared_at": [],
+      "uncut": true,
+      "covered_by": [
+       "oracle/inertness/kv_transfer_config.kv_port.json"
+      ]
+     }
+    ],
+    "relations": [],
+    "sites": [],
+    "stated": [
+     {
+      "value": 14579,
+      "trace": "oracle/inertness/kv_transfer_config.kv_port.json"
+     }
+    ],
+    "name": "kv_transfer_config.kv_port"
+   }
+  },
   "kv_transfer_config.kv_role": {
    "value_classes": {
     "type": "enumerated",

@@ -1,10 +1,10 @@
 name: blis
 
-# The BLIS pull-request checks (design §13.2), run from this repository's own tree (X21): the
+# The BLIS pull-request checks (design §13.3), run from this repository's own tree (X21): the
 # commit policy, workflow lint, version literals, documentation references, licence and notice
-# files, the generated AGENTS.md section and pull-request template, and the selected-version
-# lint. They are a local reusable workflow, so they run at the commit of this workflow. No check
-# reads the text of a pull request or an issue, and none runs on a schedule (design §4.2).
+# files, and the selected-version lint (the generated AGENTS.md blocks are checked by the design
+# job of ci.yml). They are a local reusable workflow, so they run at the commit of this workflow.
+# No check reads the text of a pull request or an issue, and none runs on a schedule (design §4.2).
 
 on:
   pull_request:

@@ -258,8 +258,8 @@ func TestTheEnginesCachePagingIsWhatTheGraphsStated(t *testing.T) {
 		}
 		rows++
 	}
-	if rows != 24 {
-		t.Errorf("the oracle has %d rows, want 24", rows)
+	if rows != 30 {
+		t.Errorf("the oracle has %d rows, want 30", rows)
 	}
 	// And no owned cache the oracle does not record is paged by the engine.
 	ents, _ := os.ReadDir("../../../../substrate/catalog/models")

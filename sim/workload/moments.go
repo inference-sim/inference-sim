@@ -1,10 +1,9 @@
 package workload
 
 // The statistics of a generated length distribution, from the distribution's own model and not
-// from a sample of its draws (design SIM-28). The estimate evaluator reads a generated source
-// through these: the mean and the spread of a request's prompt and output lengths, and a fixed
-// set of its quantiles. They are functions of the DistSpec alone, so one source gives one set of
-// statistics under every scenario and every seed.
+// from a sample of its draws (design SIM-28): the mean and the spread of a request's prompt and
+// output lengths, and a fixed set of its quantiles. They are functions of the DistSpec alone, so
+// one source gives one set of statistics under every scenario and every seed.
 
 import (
 	"fmt"

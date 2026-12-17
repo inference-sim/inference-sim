@@ -22,6 +22,9 @@ func simToHeaderOffload(c kvOffloadConfig) *workload.TraceKVOffloadConfig {
 		SelfDescribingKVEvents: c.SelfDescribingKVEvents,
 		SimpleCPUOffload:       c.Simple,
 		LazyOffload:            c.LazyOffload,
+		KVOffloadBackend:       c.KVOffloadBackend,
+		DiskCapacityBytes:      c.DiskCapacityBytes,
+		DiskDeviceClass:        c.DiskDeviceClass,
 	}
 	for _, t := range c.Tiers {
 		h.Tiers = append(h.Tiers, workload.TraceKVOffloadTier{
@@ -75,6 +78,9 @@ func headerToSimOffload(h *workload.TraceKVOffloadConfig) kvOffloadConfig {
 		SelfDescribingKVEvents: h.SelfDescribingKVEvents,
 		SimpleCPUOffload:       h.SimpleCPUOffload,
 		LazyOffload:            h.LazyOffload,
+		KVOffloadBackend:       h.KVOffloadBackend,
+		DiskCapacityBytes:      h.DiskCapacityBytes,
+		DiskDeviceClass:        h.DiskDeviceClass,
 	}
 	for _, t := range h.Tiers {
 		r.Tiers = append(r.Tiers, offloadTierRecord{

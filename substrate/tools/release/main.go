@@ -7,7 +7,7 @@
 //
 // Without -apply or -tag it is a dry run: it prints, for each repository bottom-up (X10), the
 // tag it would make, the pins it would write, the refusals that stop it, and the release
-// notes (LIF-4), and changes nothing. A repository whose tag is already on its staged tip is
+// notes (LIF-3), and changes nothing. A repository whose tag is already on its staged tip is
 // printed as done and skipped.
 //
 // A set is released one layer at a time, and every run re-plans the whole lock. -layer names
@@ -34,7 +34,7 @@
 //
 // It refuses a tag when:
 //   - a ci check of an invariant the repository owns has no passing result at the head
-//     (LIF-3), or a reached target milestone has not been met (design §13.3). A result is
+//     (LIF-3), or a reached target milestone has not been met (design §14.2). A result is
 //     read from the commit's check runs through .github/check-runs.yaml, never from a file;
 //   - an engine or router tag breaks LIF-5: not v<upstream>-blis.N, N not one above the
 //     previous on the same upstream release, or a plain tag;

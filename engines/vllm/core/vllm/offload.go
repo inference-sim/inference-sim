@@ -3,8 +3,10 @@
 package vllm
 
 import (
+	"encoding/binary"
 	"fmt"
 	"sort"
+	"strconv"
 
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine"
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine/plan"
@@ -54,7 +56,10 @@ type offloadConfig struct {
 	// Spec is spec_name: CPUOffloadingSpec (vLLM's default) or TieringOffloadingSpec with no
 	// secondary tiers.
 	Spec string `yaml:"spec,omitempty"`
-	// CPUBytes is cpu_bytes_to_use, required (cpu/spec.py:173-177@3b3ffc97).
+	// CPUBytes is cpu_bytes_to_use: required for the OffloadingConnector (cpu/spec.py:173-177@3b3ffc97),
+	// but OPTIONAL for the SimpleCPUOffloadConnector, which defaults it to 8 GiB
+	// (DEFAULT_CPU_CAPACITY_BYTES, simple_cpu_offload_connector.py:55-56, 106-108@3b3ffc97;
+	// buildSimpleCPUOffload applies the default).
 	CPUBytes int64 `yaml:"cpu_bytes"`
 	// BlockSize is block_size, the CPU chunk's tokens, a multiple of the GPU block size; 0 is one
 	// GPU block a chunk (offloading/config.py:107-144@3b3ffc97).
@@ -118,6 +123,34 @@ type offloadConfig struct {
 	// positive budget is refused (buildOffload).
 	SyncLoadBudgetBytes int64 `yaml:"sync_load_budget_bytes,omitempty"`
 
+	// --- SimpleCPUOffloadConnector (kv_connector: SimpleCPUOffloadConnector), its
+	// kv_connector_extra_config (simple_cpu_offload_connector.py:95-237@3b3ffc97). The connector's
+	// scheduler side is core/connector/simplecpu; buildSimpleCPUOffload reads these. ---
+	// LazyOffload is lazy_offload: stores only GPU blocks near eviction instead of every computed
+	// block (manager.py:637-683@3b3ffc97). Default false (eager).
+	LazyOffload bool `yaml:"lazy_offload,omitempty"`
+	// CanonicalKV is canonical_kv: the host pool is a byte-for-byte mirror of this engine's own KV
+	// cache, which the operator opts into (only_restores_canonical_kv, connector.py:81-93@3b3ffc97);
+	// honoured only for the cpu backend.
+	CanonicalKV bool `yaml:"canonical_kv,omitempty"`
+	// CPUBytesPerRank is cpu_bytes_to_use_per_rank: a per-rank host budget that overrides
+	// cpu_bytes_to_use/world_size (connector.py:109-122@3b3ffc97). 0 is unset.
+	CPUBytesPerRank int64 `yaml:"cpu_bytes_to_use_per_rank,omitempty"`
+	// NumCPUBlocks is num_cpu_blocks: an explicit host pool size overriding automatic sizing from
+	// the byte budget, bounded by it (connector.py:124-132@3b3ffc97; manager.py:299-311@3b3ffc97).
+	// 0 is unset (automatic).
+	NumCPUBlocks int `yaml:"num_cpu_blocks,omitempty"`
+	// KVOffloadBackend is kv_offload_backend: "cpu" (host DRAM, default) or "disk" (a file-backed
+	// pool sized from DiskCapacityBytes), the same scheduler path labelling a different medium
+	// (connector.py:58, 136-178@3b3ffc97; #3114). Empty is "cpu".
+	KVOffloadBackend string `yaml:"kv_offload_backend,omitempty"`
+	// DiskCapacityBytes is disk_capacity_bytes: the disk pool's size (manager.py:160-163@3b3ffc97).
+	DiskCapacityBytes int64 `yaml:"disk_capacity_bytes,omitempty"`
+	// DiskDeviceClass is the catalog storage device class the disk backend's local file-backed pool
+	// stands for (e.g. nvme_gen4_local): it prices the backend's CPU-mediated transfers through the
+	// kernel's TierTime (BLIS-only, the scenario tier's device; #3114). Empty for the cpu backend.
+	DiskDeviceClass string `yaml:"disk_device_class,omitempty"`
+
 	// env is the engine's environment (the engine block's env:), which the p2p tier reads its
 	// VLLM_P2P_* limits and the hash seed from. It is not a key of the block.
 	env map[string]string
@@ -174,6 +207,8 @@ type offload struct {
 	lastFlush []int
 	// tiers are TieringOffloadingSpec's secondary tiers (offloadtiers.go); nil with none.
 	tiers *tierSet
+	// stats are what the connector's Prometheus logger publishes from this engine (offloadmetrics.go).
+	stats offloadStats
 }
 
 // buildOffload installs the OffloadingConnector on the scheduler, refusing what it does not
@@ -181,6 +216,11 @@ type offload struct {
 // extra_retained_tokens the drafter's prefill lookahead sets (get_global_kv_cache_groups,
 // vllm/v1/core/kv_cache_planning.py:1551-1562@3b3ffc97).
 func buildOffload(s *sched.Scheduler, c *offloadConfig, spec sched.Spec, method string, prefixCaching bool, layout offloadLayoutFacts, at plan.Endpoint, install installer) (*offload, error) {
+	if c.Connector == simpleCPUConnector {
+		// The SimpleCPUOffloadConnector is built by buildSimpleOffload (simpleoffload.go) and dispatched
+		// from buildConnectors, not here; reaching buildOffload with it is a wiring bug.
+		return nil, fmt.Errorf("vllm: kv_offload.connector SimpleCPUOffloadConnector is built by buildSimpleOffload, not buildOffload")
+	}
 	if c.Connector != "OffloadingConnector" {
 		return nil, fmt.Errorf("vllm: kv_offload.connector %q is not modelled through the engine (modelled: "+
 			"OffloadingConnector; registry/connectors.yaml)", c.Connector)
@@ -300,7 +340,7 @@ func buildOffload(s *sched.Scheduler, c *offloadConfig, spec sched.Spec, method 
 		replicated = replicated && shared
 	}
 	perRankShared := shared && (c.Spec != "TieringOffloadingSpec" || replicated)
-	chunks, chunkBytes, _ := offloading.CPUSizing(offloading.CPUSizingInput{CPUBytes: c.CPUBytes,
+	chunks, chunkBytes, infoBytesPerChunk := offloading.CPUSizing(offloading.CPUSizingInput{CPUBytes: c.CPUBytes,
 		WorkerBytesPerBlock: c.BytesPerBlock, WorldSize: world, LocalWorldSize: world / copies, BlocksPerChunk: bpc,
 		Alignment: page, Replicated: replicated, SharedRegion: perRankShared})
 	if chunks < 1 {
@@ -323,11 +363,15 @@ func buildOffload(s *sched.Scheduler, c *offloadConfig, spec sched.Spec, method 
 	}
 	conn, err := offloading.New(offloading.Config{RetentionInterval: retention, Groups: groups, KVGroups: kvGroups, BlocksPerChunk: bpc, TokensPerHash: s.KV.HashBlockSize(),
 		NumChunks: chunks, OffloadPromptOnly: promptOnly, PrefixCaching: prefixCaching, Workers: world,
-		Manager: tiers.manager()})
+		EvictionPolicy: c.EvictionPolicy, Manager: tiers.manager()})
 	if err != nil {
 		return nil, fmt.Errorf("vllm: %w", err)
 	}
-	o := &offload{conn: conn, kvGroups: kvGroups, numGroups: s.KV.NumGroups(), blockSize: bs, at: at, next: new(engine.TransferID), early: map[engine.TransferID]bool{}, jobs: map[engine.TransferID]int{}, ids: map[int]engine.TransferID{},
+	stats, err := newOffloadStats(c, conn, tiers, chunks, bpc, infoBytesPerChunk, s.MaxModelLen(), world, copies)
+	if err != nil {
+		return nil, err
+	}
+	o := &offload{stats: stats, conn: conn, kvGroups: kvGroups, numGroups: s.KV.NumGroups(), blockSize: bs, at: at, next: new(engine.TransferID), early: map[engine.TransferID]bool{}, jobs: map[engine.TransferID]int{}, ids: map[int]engine.TransferID{},
 		groups: map[engine.TransferID][]int{}, flushed: map[int][]int{}, recv: map[string]bool{}, loadReq: map[int]string{}, tiers: tiers}
 	// kv_both: the CPU tier is both stored to and loaded from.
 	if err := install(conn, sched.ConnectorConfig{Consumer: true, Producer: true}); err != nil {
@@ -371,6 +415,7 @@ func (o *offload) started(batch int, cb any) []engine.Transfer {
 		if kind == engine.TransferLoad {
 			move.Kind = plan.TransferFromTier
 		}
+		o.stats.started(j, kind == engine.TransferLoad)
 		out = append(out, engine.Transfer{ID: id, Request: j.Req, Kind: kind, Tier: "cpu",
 			Tokens: widest * o.blockSize, Blocks: len(j.GPU), Move: move})
 	}
@@ -462,6 +507,7 @@ func (o *offload) take(batch int) (jobs []offloading.Completion, recv []string) 
 	o.tierStep()
 	sort.Ints(o.completed)
 	for _, j := range o.completed {
+		o.stats.completed(j)
 		jobs = append(jobs, offloading.Completion{Job: j, Workers: o.conn.Workers()})
 	}
 	for r := range o.recv {
@@ -479,6 +525,18 @@ func offloadTiers(c *offloadConfig) []plan.KVTier {
 	if c == nil {
 		return nil
 	}
+	if c.Connector == simpleCPUConnector {
+		// The SimpleCPUOffloadConnector has one tier, the medium its backend names: host DRAM
+		// (cpu_dram) for the cpu backend, a local disk device class for the disk backend. The move
+		// is priced at that device, so it must be a device of the pool's plan (CheckTransfer).
+		device := placement.CPUDRAM
+		bytes := c.CPUBytes
+		if c.KVOffloadBackend == "disk" {
+			device = c.DiskDeviceClass
+			bytes = c.DiskCapacityBytes
+		}
+		return []plan.KVTier{{Device: device, Bytes: units.Rank(units.Bytes(bytes / int64(max(c.Workers, 1))))}}
+	}
 	cpu := plan.KVTier{Device: placement.CPUDRAM, Bytes: units.Rank(units.Bytes(c.CPUBytes / int64(max(c.Workers, 1))))}
 	return append([]plan.KVTier{cpu}, secondaryPlanTiers(c)...)
 }
@@ -493,4 +551,67 @@ func (o *offload) workerMeta(jobs []offloading.Completion) any {
 	wm := make(multi.WorkerMeta, o.multi.Len())
 	wm[o.child] = jobs
 	return wm
+}
+
+// enableKVEvents turns on the offload connector's KV events — the CPU tier's, and each secondary
+// tier's whose enable_kv_events is set — so each step's Result carries them beside the GPU block
+// pool's. The engine calls it when the global enable_kv_cache_events is on (EnableKVEvents).
+func (o *offload) enableKVEvents() {
+	if o == nil {
+		return
+	}
+	o.conn.EnableEvents()
+	o.tiers.enableEvents()
+}
+
+// kvEvents is the offload connector's KV events of the last step in the contract's form, published
+// beside the GPU block pool's (OffloadingConnector.take_events, offloading_connector.py:250-252@3b3ffc97).
+// Each block names the tier it cached on — "cpu" for the CPU tier, "storage" for a storage tier (fs
+// or obj, medium STORAGE) — and its hash is the decimal 64-bit the GPU event used
+// (maybe_convert_block_hash), so the router keys the tier's copy onto the same prefix chain. Only
+// prefix-indexable groups' blocks are kept, as the GPU path's indexable is, and the events are
+// location-only (no tokens or parent), which the router takes for a non-device tier.
+func (o *offload) kvEvents(s *sched.Scheduler) []engine.KVEvent {
+	if o == nil {
+		return nil
+	}
+	var out []engine.KVEvent
+	for _, ev := range o.conn.TakeEvents() {
+		tier := offloadTierName(ev.Medium)
+		for _, k := range ev.Keys {
+			// The key's group is the index into the offloaded groups, not the KV cache group id; they
+			// differ on a model that offloads only some groups (a hybrid model, e.g. DeepSeek V4.1).
+			// kvGroups maps it to the KV group the router keys by and PrefixIndexable is asked about,
+			// as the GPU path's events carry the KV group id directly.
+			oi := k.Group()
+			if oi < 0 || oi >= len(o.kvGroups) {
+				continue
+			}
+			g := o.kvGroups[oi]
+			if !s.KV.PrefixIndexable(uint32(g)) {
+				continue
+			}
+			hb := k.HashBytes()
+			if len(hb) < 8 {
+				continue
+			}
+			gi := g
+			out = append(out, engine.KVEvent{Removed: ev.Removed, Tier: tier, GroupIdx: &gi,
+				Hash: strconv.FormatUint(binary.BigEndian.Uint64(hb[len(hb)-8:]), 10)})
+		}
+	}
+	return out
+}
+
+// offloadTierName is the router tier a medium names: the llm-d router keys a block's tier by the
+// medium string, lowercased (DeviceTier). vLLM 3b3ffc97 publishes only CPU and STORAGE from the
+// connector.
+func offloadTierName(m offloading.Medium) string {
+	switch m {
+	case offloading.MediumCPU:
+		return "cpu"
+	case offloading.MediumStorage:
+		return "storage"
+	}
+	return ""
 }

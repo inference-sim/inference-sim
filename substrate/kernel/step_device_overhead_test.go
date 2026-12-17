@@ -63,9 +63,8 @@ func TestAnEngineStepFactorScalesDecodeStepsOnly(t *testing.T) {
 	for i := 0; i < 32; i++ {
 		decode.Reqs = append(decode.Reqs, kernel.ReqShape{Scheduled: 1, Computed: 900 + i, PromptLen: 512})
 	}
-	// A decode batch as blis estimate's pricer states it: each request one token past a context
-	// it counts as its prompt (Computed one below PromptLen). The kernel's classifier is by
-	// tokens scheduled, so it is a decode step too.
+	// A decode batch: each request one token past a context it counts as its prompt (Computed one
+	// below PromptLen). The kernel's classifier is by tokens scheduled, so it is a decode step too.
 	priced := kernel.Batch{DecodeThreshold: 1}
 	for i := 0; i < 33; i++ {
 		priced.Reqs = append(priced.Reqs, kernel.ReqShape{Scheduled: 1, Computed: 1023, PromptLen: 1024})

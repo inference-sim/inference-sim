@@ -336,6 +336,14 @@
   },
   {
    "head_size": 64,
+   "num_q_heads": 40,
+   "num_kv_heads": 8,
+   "has_sink": false,
+   "has_sliding_window": false,
+   "use_mla": false
+  },
+  {
+   "head_size": 64,
    "num_q_heads": 64,
    "num_kv_heads": 8,
    "has_sink": true,
@@ -542,6 +550,15 @@
    "has_sliding_window": false,
    "use_mla": true,
    "model": "deepseek-r1-0528"
+  },
+  {
+   "head_size": 576,
+   "num_q_heads": 128,
+   "num_kv_heads": 1,
+   "has_sink": false,
+   "has_sliding_window": false,
+   "use_mla": true,
+   "model": "deepseek-r1-0528-fp4"
   },
   {
    "head_size": 576,

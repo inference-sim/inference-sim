@@ -2,8 +2,8 @@ package workload
 
 // Page keys: a rendered prompt (and the output generated after it) cut into pages of a fixed number
 // of tokens, each page named by one 64-bit key that is equal for two pages exactly when their tokens
-// are equal. A prefix cache keyed on whole pages (blis estimate drives the engines' own caches on
-// these keys) then sees the same hits as on the tokens, at a cost per page and per run, not per token.
+// are equal. A prefix cache keyed on whole pages then sees the same hits as on the tokens, at a
+// cost per page and per run, not per token.
 //
 // A page's key is a hash of its tokens written as pieces: a piece is a stretch of tokens that are
 // consecutive indices of one generator (agxToken(base, i) for i in [start, start+n): a tail run, the

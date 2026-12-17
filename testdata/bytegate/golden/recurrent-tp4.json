@@ -10,13 +10,13 @@
   "data": {
     "catalog": {
       "source": "path",
-      "hash": "fd50fb43bd6fb4ce442c811d04bd322710aa695526a35e6409c58a5391b4c618",
-      "combined_hash": "fd50fb43bd6fb4ce442c811d04bd322710aa695526a35e6409c58a5391b4c618"
+      "hash": "101b43aab7657f7a09bdab0b3430bbdcbd584f1225a30cdb00b36c74c191a86b",
+      "combined_hash": "101b43aab7657f7a09bdab0b3430bbdcbd584f1225a30cdb00b36c74c191a86b"
     },
     "registry": {
       "source": "path",
-      "hash": "4970a5e46cfc20b24d689b1aa210b8bf2ac513a5853335a2b22621bcc5d9bbd0",
-      "combined_hash": "4970a5e46cfc20b24d689b1aa210b8bf2ac513a5853335a2b22621bcc5d9bbd0"
+      "hash": "54cf53537ed7137afff2863d214725619f57598be24c96b2b0fe054368a190bc",
+      "combined_hash": "54cf53537ed7137afff2863d214725619f57598be24c96b2b0fe054368a190bc"
     },
     "released_data": false,
     "build": "unreleased"
@@ -545,18 +545,6 @@
           ]
         },
         "file": "coefficients/cost-model-memory.yaml",
-        "kernel_match": "unkeyed"
-      },
-      {
-        "set": "cost-model-primitives",
-        "name": "engine_workspace_bytes",
-        "method": "vendor_spec",
-        "scope": {
-          "hardware": [
-            "b200"
-          ]
-        },
-        "file": "coefficients/cost-model-primitives.yaml",
         "kernel_match": "unkeyed"
       },
       {
@@ -1242,8 +1230,8 @@
   "revisions": {
     "simulator": "(devel)",
     "substrate": "(devel)",
-    "router": "v1.0.0-blis.7",
-    "llm_d": "b9393d1a9f1d5a72ecd86f8d2b643ab54c2a9b92",
+    "router": "v1.1.0-blis.1",
+    "llm_d": "16d145f3078621f2ed4a7b795259be4692c58505",
     "engine_module": "(devel)"
   },
   "estimate": {
@@ -1962,7 +1950,7 @@
         "in_flight_requests_max": 18,
         "in_flight_requests_mean": 9.570567120902961,
         "kv_allocation_failures": 0,
-        "kv_capacity_tokens_per_replica": 3890380,
+        "kv_capacity_tokens_per_replica": 4074700,
         "kv_thrashing_rate": 0,
         "measured_cancelled_requests": 0,
         "measured_context_overflow_requests": 0,
@@ -2014,6 +2002,8 @@
             "BlockTokens": 64,
             "EntriesPerEndpoint": 31250,
             "FollowsEndpoint": true,
+            "FollowsHBM": true,
+            "FollowsOffload": true,
             "Implicit": true,
             "MinBlockTokens": 64,
             "Name": "approx-prefix-cache-producer"
@@ -2570,24 +2560,24 @@
           }
         ],
         "memory": {
-          "aggregate_blocks": 4748,
+          "aggregate_blocks": 4973,
           "block_size_tokens": 1088,
           "cuda_graph_in_budget": true,
           "data_parallel": 1,
           "engine": "vllm",
           "gpus_per_replica": 4,
-          "kv_blocks": 4748,
+          "kv_blocks": 4973,
           "kv_bytes_per_block": 16711680,
-          "num_gpu_blocks": 4749,
+          "num_gpu_blocks": 4974,
           "per_gpu": {
             "activation_peak_bytes": 2684354560,
-            "budget_bytes": 183291084801,
+            "budget_bytes": 187049181185,
             "comm_buffers_bytes": 0,
             "cuda_graph_bytes": 1159725056,
             "device_total_bytes": 191503007745,
             "engine_buffers_bytes": 0,
             "eplb_redundant_bytes": 0,
-            "kv_pool_bytes": 79367120457,
+            "kv_pool_bytes": 83125216841,
             "lora_reserved_bytes": 0,
             "non_torch_in_budget_bytes": 0,
             "slack_bytes": 0,
@@ -2595,13 +2585,13 @@
           },
           "per_replica": {
             "activation_peak_bytes": 10737418240,
-            "budget_bytes": 733164339204,
+            "budget_bytes": 748196724740,
             "comm_buffers_bytes": 0,
             "cuda_graph_bytes": 4638900224,
             "device_total_bytes": 766012030980,
             "engine_buffers_bytes": 0,
             "eplb_redundant_bytes": 0,
-            "kv_pool_bytes": 317468481828,
+            "kv_pool_bytes": 332500867364,
             "lora_reserved_bytes": 0,
             "non_torch_in_budget_bytes": 0,
             "slack_bytes": 0,

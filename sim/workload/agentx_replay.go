@@ -87,7 +87,7 @@ type AgentXReplay struct {
 type AgentXReplayConfig struct {
 	// LengthsOnly renders no prompt content: each request's InputTokens is a placeholder of the
 	// rendered prompt's length, and its shape (Shape) answers the prefix two prompts share. For a
-	// caller that prices requests by their lengths and shared prefixes (blis estimate); a replay
+	// caller that prices requests by their lengths and shared prefixes; a replay
 	// leaves it false and renders every prompt.
 	LengthsOnly bool
 	Concurrency int   // session-tree lanes

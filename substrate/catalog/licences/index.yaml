@@ -30,6 +30,12 @@ models:
       - file: MIT.deepseek.txt
         source: https://huggingface.co/deepseek-ai/DeepSeek-R1-0528/raw/4236a6af538feda4548eca9ab308586007567f52/LICENSE
         sha256: f2c6c602815669d292889e5be8c802f2ed950653b77999b1584e8e6aed25d040
+  - model: deepseek-r1-0528-fp4
+    licence: MIT
+    texts:
+      - file: MIT.nvidia.txt
+        source: https://huggingface.co/nvidia/DeepSeek-R1-0528-FP4/raw/14d2781f5bbc3578387152af672558efc1d093f5/LICENSE
+        sha256: c6bbdbdabe1aa56ade66f961688a8e4d5663b00c8566213f26d2cd9443fccc95
   - model: deepseek-r1-0528-fp4-v2
     licence: MIT
     texts:
@@ -72,6 +78,12 @@ models:
     texts:
       - file: MIT.deepseek.txt
         source: https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash/raw/5254448103b6254fc646dacbca1cbbf20e9216c1/LICENSE
+        sha256: f2c6c602815669d292889e5be8c802f2ed950653b77999b1584e8e6aed25d040
+  - model: deepseek-v4.1-flash-1017
+    licence: MIT
+    texts:
+      - file: MIT.deepseek.txt
+        source: https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1017/raw/08c8657f02291e11b6f6b63e0e16014f8e748518/LICENSE
         sha256: f2c6c602815669d292889e5be8c802f2ed950653b77999b1584e8e6aed25d040
   - model: glm-5
     licence: MIT
@@ -220,6 +232,17 @@ models:
         sha256: f456a3f5b15ab588c84d06cf095a245bfee0bbc1620b48ed00af2cca4a711735
     notice: "Llama 3.1 is licensed under the Llama 3.1 Community License, Copyright © Meta Platforms, Inc. All Rights Reserved."
     note: "The Hugging Face repository is gated, so the text is Meta's own copy at a pinned commit."
+  - model: llama-4-maverick-17b-128e-instruct
+    licence: LicenseRef-llama4
+    texts:
+      - file: LicenseRef-llama4.txt
+        source: https://raw.githubusercontent.com/meta-llama/llama-models/5fdf83110cc9daa7435dfba6eb304892cc0041b8/models/llama4/LICENSE
+        sha256: 6b346865267ef58a4592287a99e9417178223c9300e9da361ce7801be6dea61f
+      - file: LicenseRef-llama4.use-policy.txt
+        source: https://raw.githubusercontent.com/meta-llama/llama-models/5fdf83110cc9daa7435dfba6eb304892cc0041b8/models/llama4/USE_POLICY.md
+        sha256: bbf009b29f1dc413c2b3c9abb12637b0cdffa350cd0a3bd6eba89b270fc9e83f
+    notice: "Llama 4 is licensed under the Llama 4 Community License, Copyright © Meta Platforms, Inc. All Rights Reserved."
+    note: "The Hugging Face repository is gated, so the text is Meta's own copy at a pinned commit."
   - model: llama-4-scout-17b-16e-instruct-fp8-dynamic
     licence: LicenseRef-llama4
     texts:
@@ -232,6 +255,13 @@ models:
     notice: "Llama 4 is licensed under the Llama 4 Community License, Copyright © Meta Platforms, Inc. All Rights Reserved."
     note: "RedHatAI's repository holds no licence file; its card names llama4 and the base model meta-llama/Llama-4-Scout-17B-16E-Instruct, so the text is Meta's own copy at a pinned commit."
   - model: mimo-v2-flash
+    licence: MIT
+    texts:
+      - file: MIT.txt
+        source: https://raw.githubusercontent.com/spdx/license-list-data/279b7e997a87c09be00dd6bdda189519ade502cf/text/MIT.txt
+        sha256: b05785f9f18e6716bab63424b11454513b9943a222595b70411009202fc592b5
+    note: "The card names MIT, and the repository holds no licence file and names no copyright holder, so the text is SPDX's MIT licence."
+  - model: mimo-v2.5
     licence: MIT
     texts:
       - file: MIT.txt

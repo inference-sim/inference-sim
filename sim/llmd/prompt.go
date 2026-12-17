@@ -2,6 +2,10 @@ package llmd
 
 import (
 	"container/list"
+	"fmt"
+	"slices"
+
+	embed "github.com/llm-d/llm-d-router/blisembed"
 
 	"github.com/inference-sim/inference-sim/sim"
 )
@@ -11,25 +15,22 @@ import (
 // BLIS token values are placeholders: what a workload models is the prompts' lengths and which
 // prompts share a prefix. A replayed trace reproduces exactly that (INV-13), but draws new
 // placeholder values, while the router reads the prompt's content (its prefix-cache hashes, its
-// size). So the router is shown canonical values instead: the prompt is cut into KV blocks (the
-// last one possibly partial), each block is identified by its prefix chain (the block's tokens and
-// every block before it, hashed as the engines' prefix caches hash it), and every chain gets fixed
-// canonical tokens the first time it is seen.
-// Two prompts therefore present equal tokens exactly where they share a chain of whole blocks,
-// as the engines' prefix caches see them, and a run and its replay present identical prompts.
-// A router block size that is a multiple of the engine's block size hashes the canonical prompt
-// as it would the original.
+// size). So the router is shown canonical values instead. Each block is identified by its
+// prefix chain and gets fixed canonical tokens the first time it is seen. Cutting at every
+// precise producer's block boundary preserves shared prefixes even within an engine page.
 //
 // Chains an engine reports cached (KV events) are kept as long as it caches them; the others are
 // remembered in a least-recently-used set bounded by capacity. Eviction depends only on the
 // sequence of prompts and events, so it is the same in a run and its replay.
 type promptCanon struct {
 	seed      uint64
-	blockSize int
+	pageSize  int // tokens per hash in a BlockStored event
+	blockSize int // tokens per canonical chain
 	capacity  int
 	next      uint64 // canonical id of the next new chain
 	chains    map[string]*chain
-	lru       *list.List // the unpinned chains, most recent first
+	lru       *list.List             // the unpinned chains, most recent first
+	pages     map[string]*pinnedPage // only when a page spans several canonical blocks
 
 	// memos remember, per session, the last prompt canonicalSession saw, so the next prompt of the
 	// session reuses the chain hashes of the blocks it shares with it (see canonicalSession).
@@ -53,12 +54,25 @@ type chain struct {
 	dead bool          // forgotten by trim: the key now names a fresh chain, with a fresh id
 }
 
-func newPromptCanon(seed int64, blockSize, capacity int) *promptCanon {
-	return &promptCanon{
-		seed: uint64(seed), blockSize: max(blockSize, 1), capacity: max(capacity, 1),
+func newPromptCanon(seed int64, pageSize, capacity int, indexes ...embed.PrefixIndex) *promptCanon {
+	pageSize = max(pageSize, 1)
+	// Use the largest unit that divides every producer's block. Each of those
+	// sizes already divides the engine page (checkEngineSignals).
+	blockSize := pageSize
+	for _, index := range indexes {
+		for n := index.BlockSize; n > 0; {
+			blockSize, n = n, blockSize%n
+		}
+	}
+	c := &promptCanon{
+		seed: uint64(seed), pageSize: pageSize, blockSize: blockSize, capacity: max(capacity, 1),
 		chains: map[string]*chain{}, lru: list.New(),
 		memos: map[string]*canonMemo{}, memoLRU: list.New(), memoCap: defaultMemoCap,
 	}
+	if blockSize < pageSize {
+		c.pages = make(map[string]*pinnedPage)
+	}
+	return c
 }
 
 // canonical returns the router's view of prompt. It records the prompt's chains, so it must be
@@ -73,27 +87,90 @@ func (c *promptCanon) canonicalUnder(root string, prompt []sim.TokenID) []uint32
 	chain := root
 	for start := 0; start < len(prompt); start += c.blockSize {
 		end := min(start+c.blockSize, len(prompt))
-		// The engines' prefix caches key a block the same way (engines/vllm/core/kv/hash.go), so a KV event's
-		// block hash names the chain the router was shown (canonicalBlock).
 		chain = hashBlock(chain, prompt[start:end])
-		id := c.chainID(chain)
-		for i := start; i < end; i++ {
-			out[i] = c.token(id, i-start)
-		}
+		c.writeBlock(out[start:end], chain)
 	}
 	return out
+}
+
+// A pinnedPage holds the canonical chains of one engine hash until its last
+// removal reaches the router. Stores on other pods or tiers can share the page.
+type pinnedPage struct {
+	keys []string
+	refs int
+}
+
+func (c *promptCanon) pinBlock(e sim.KVEvent) error {
+	if c.pages == nil {
+		c.pin(e.Hash)
+		return nil
+	}
+	page := c.pages[e.Hash]
+	if page == nil {
+		page = &pinnedPage{}
+	}
+	// Duplicate stores and location-only tier updates share the original pins.
+	if len(page.keys) == 0 && len(e.Tokens) > 0 {
+		// Continue from the last canonical block of the parent page, just as
+		// canonicalUnder did when the router saw the request.
+		var key string
+		if e.Parent == "" {
+			key = identityRoot(e.LoRAName, e.ExtraKeys)
+		} else {
+			parent := c.pages[e.Parent]
+			if parent == nil || len(parent.keys) == 0 {
+				return fmt.Errorf("cannot reconstruct the prefix of block %s without tokens for parent %s", e.Hash, e.Parent)
+			}
+			key = parent.keys[len(parent.keys)-1]
+		}
+		page.keys = make([]string, 0, len(e.Tokens)/c.blockSize)
+		for block := range slices.Chunk(e.Tokens, c.blockSize) {
+			key = hashBlock(key, block)
+			page.keys = append(page.keys, key)
+			c.pin(key)
+		}
+	}
+	page.refs++
+	c.pages[e.Hash] = page
+	return nil
+}
+
+func (c *promptCanon) unpinBlock(hash string) {
+	if c.pages == nil {
+		c.unpin(hash)
+		return
+	}
+	page := c.pages[hash]
+	page.refs--
+	if page.refs == 0 {
+		for _, key := range page.keys {
+			c.unpin(key)
+		}
+		delete(c.pages, hash)
+	}
 }
 
 // canonicalBlock returns the router's tokens for the n-token block an engine's prefix cache keys
 // as blockHash: the tokens the router was shown for that block, or new canonical tokens for a block
 // no prompt contained (one an engine filled while decoding).
 func (c *promptCanon) canonicalBlock(blockHash string, n int) []uint32 {
-	id := c.chainID(blockHash)
 	out := make([]uint32, n)
+	if page := c.pages[blockHash]; page != nil {
+		for i, key := range page.keys {
+			start := i * c.blockSize
+			c.writeBlock(out[start:min(start+c.blockSize, n)], key)
+		}
+	} else {
+		c.writeBlock(out, blockHash)
+	}
+	return out
+}
+
+func (c *promptCanon) writeBlock(out []uint32, key string) {
+	id := c.chainID(key)
 	for i := range out {
 		out[i] = c.token(id, i)
 	}
-	return out
 }
 
 func (c *promptCanon) chainID(key string) uint64 { return c.lookup(key).id }

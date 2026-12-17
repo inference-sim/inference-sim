@@ -111,7 +111,7 @@ func TestStartupRefusalMessages(t *testing.T) {
 			return run(testDeployment(2), Options{EPPFlags: cfg("plugins:\n- type: precise-prefix-cache-producer\n  parameters:\n    indexerConfig:\n      kvBlockIndexConfig:\n        redisConfig:\n          address: x\n")})
 		},
 		"precise-costaware": func() error {
-			return run(testDeployment(2), Options{EPPFlags: cfg("plugins:\n- type: precise-prefix-cache-producer\n  parameters:\n    indexerConfig:\n      kvBlockIndexConfig:\n        costAwareMemoryConfig:\n          size: 1\n")})
+			return run(testDeployment(2), Options{EPPFlags: cfg("plugins:\n- type: precise-prefix-cache-producer\n  parameters:\n    indexerConfig:\n      kvBlockIndexConfig:\n        costAwareMemoryConfig:\n          size: 1GiB\n")})
 		},
 		"precise-engine": func() error {
 			return run(testDeployment(2), Options{EPPFlags: cfg("plugins:\n- type: precise-prefix-cache-producer\n  parameters:\n    kvEventsConfig:\n      engineType: sglang\n")})

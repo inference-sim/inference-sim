@@ -50,12 +50,13 @@ type layerKV struct {
 // ringed reports whether a layer whose cache is inferred holds a sliding-window ring: its
 // primary attention is a sliding window with a window stated, and the layer owns no index
 // cache. A sparse or compressed layer's window bounds its read, not its cache, so only the
-// swa kind is a ring; and a sliding-window layer that owns an indexer's cache is a sparse
-// attention whose main cache the engine registers as full attention -- MiniMax-M3's
+// swa kind and sliding-window MLA are a ring; and a sliding-window layer that owns an indexer's
+// cache is a sparse attention whose main cache the engine registers as full attention -- MiniMax-M3's
 // (get_kv_cache_config returns FullAttentionManager's layer config, vllm/models/minimax_m3/nvidia/model.py:
 // 1045-1055@3b3ffc97), the rule blis-vllm's KV layer mapping applies too.
 func ringed(l price.PlannedLayer) bool {
-	if l.AttnKind != model.AttentionSWA || l.AttnWindow <= 0 {
+	if (l.AttnKind != model.AttentionSWA && !slidingMLA(l.AttnKind, l.AttnWindow, l.AttnIndexTopK, l.AttnCompressRatio)) ||
+		l.AttnWindow <= 0 {
 		return false
 	}
 	for _, c := range layerCaches(l) {
@@ -64,6 +65,15 @@ func ringed(l price.PlannedLayer) bool {
 		}
 	}
 	return true
+}
+
+// slidingMLA reports whether a sparse-MLA attention selects by a sliding window alone: a window,
+// no top-k and no compression. Its cache is a ring of the window, as Hy4-flash's window layers
+// build MLAAttention with sliding_window set and get_kv_cache_spec returns SlidingWindowManager's
+// layer config (vllm/models/hy_v4_flash/nvidia/attention.py:196,
+// vllm/model_executor/layers/attention/mla_attention.py:1756-1759@3b3ffc97).
+func slidingMLA(kind model.AttentionKind, window, topk, ratio int) bool {
+	return kind == model.AttentionSparseMLA && window > 0 && topk == 0 && ratio < 2
 }
 
 // cacheTerm is one cache some layers own, with its paging resolved.
