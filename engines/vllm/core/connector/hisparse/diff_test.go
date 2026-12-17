@@ -141,8 +141,11 @@ func replay(t *testing.T, g goldenTrace) []map[string]any {
 					i, req, capt.Upfront, capt.Available, capt.Reclaimable, capt.EffShortfall, ok, capt.Result)
 			}
 			if ok {
-				pages := make([]int, 0, computed[req]/g.Config.BlockSize)
-				for p := 0; p < computed[req]/g.Config.BlockSize; p++ {
+				// vLLM's update_residency releases exactly the clean resident blocks it counted
+				// reclaimable; the hot region (the tail pages the hot buffer backs) stays resident
+				// (non-reclaimable). So release the first `reclaimable` pages and keep the rest.
+				pages := make([]int, 0, capt.Reclaimable)
+				for p := 0; p < capt.Reclaimable; p++ {
 					pages = append(pages, p)
 				}
 				c.UpdateResidency(req, pages)

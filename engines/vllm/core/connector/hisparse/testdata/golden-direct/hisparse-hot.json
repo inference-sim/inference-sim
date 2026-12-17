@@ -1,0 +1,336 @@
+{
+ "config": {
+  "block_size": 4,
+  "hisparse_host_num_blocks": 128,
+  "num_blocks": 40,
+  "page_bytes": 16384,
+  "watermark": 4
+ },
+ "constructed": true,
+ "drive": {
+  "reached": "op[4]:try_hot"
+ },
+ "managers": {
+  "host_group_id": 0,
+  "hot": 1,
+  "resident": 1
+ },
+ "steps": [
+  {
+   "op": "init",
+   "state": {
+    "h2d_bytes": 0,
+    "host_usage": 0.0,
+    "hot_leases": {},
+    "pending": [],
+    "planned": [],
+    "residency": {}
+   }
+  },
+  {
+   "detail": {
+    "req": "a",
+    "tokens": 40
+   },
+   "op": "prefill",
+   "state": {
+    "h2d_bytes": 0,
+    "host_usage": 0.078740157,
+    "hot_leases": {},
+    "pending": [
+     [
+      0,
+      "write-back",
+      1,
+      "a",
+      0
+     ],
+     [
+      1,
+      "write-back",
+      2,
+      "a",
+      1
+     ],
+     [
+      2,
+      "write-back",
+      3,
+      "a",
+      2
+     ],
+     [
+      3,
+      "write-back",
+      4,
+      "a",
+      3
+     ],
+     [
+      4,
+      "write-back",
+      5,
+      "a",
+      4
+     ],
+     [
+      5,
+      "write-back",
+      6,
+      "a",
+      5
+     ],
+     [
+      6,
+      "write-back",
+      7,
+      "a",
+      6
+     ],
+     [
+      7,
+      "write-back",
+      8,
+      "a",
+      7
+     ],
+     [
+      8,
+      "write-back",
+      9,
+      "a",
+      8
+     ],
+     [
+      9,
+      "write-back",
+      10,
+      "a",
+      9
+     ]
+    ],
+    "planned": [
+     [
+      0,
+      "write-back",
+      1,
+      "a",
+      0
+     ],
+     [
+      1,
+      "write-back",
+      2,
+      "a",
+      1
+     ],
+     [
+      2,
+      "write-back",
+      3,
+      "a",
+      2
+     ],
+     [
+      3,
+      "write-back",
+      4,
+      "a",
+      3
+     ],
+     [
+      4,
+      "write-back",
+      5,
+      "a",
+      4
+     ],
+     [
+      5,
+      "write-back",
+      6,
+      "a",
+      5
+     ],
+     [
+      6,
+      "write-back",
+      7,
+      "a",
+      6
+     ],
+     [
+      7,
+      "write-back",
+      8,
+      "a",
+      7
+     ],
+     [
+      8,
+      "write-back",
+      9,
+      "a",
+      8
+     ],
+     [
+      9,
+      "write-back",
+      10,
+      "a",
+      9
+     ]
+    ],
+    "residency": {
+     "a": {
+      "0": "pending_writeback",
+      "1": "pending_writeback",
+      "2": "pending_writeback",
+      "3": "pending_writeback",
+      "4": "pending_writeback",
+      "5": "pending_writeback",
+      "6": "pending_writeback",
+      "7": "pending_writeback",
+      "8": "pending_writeback",
+      "9": "pending_writeback"
+     }
+    }
+   }
+  },
+  {
+   "detail": {},
+   "op": "complete",
+   "state": {
+    "h2d_bytes": 0,
+    "host_usage": 0.078740157,
+    "hot_leases": {},
+    "pending": [],
+    "planned": [],
+    "residency": {
+     "a": {
+      "0": "host_synced_resident",
+      "1": "host_synced_resident",
+      "2": "host_synced_resident",
+      "3": "host_synced_resident",
+      "4": "host_synced_resident",
+      "5": "host_synced_resident",
+      "6": "host_synced_resident",
+      "7": "host_synced_resident",
+      "8": "host_synced_resident",
+      "9": "host_synced_resident"
+     }
+    }
+   }
+  },
+  {
+   "capture": {
+    "available": 0,
+    "eff_shortfall": 2,
+    "reclaimable": 8,
+    "result": false,
+    "upfront": 2
+   },
+   "detail": {
+    "available": 0,
+    "req": "a",
+    "shortfall": 0
+   },
+   "op": "try_hot",
+   "state": {
+    "h2d_bytes": 0,
+    "host_usage": 0.078740157,
+    "hot_leases": {},
+    "pending": [],
+    "planned": [],
+    "residency": {
+     "a": {
+      "0": "host_synced_resident",
+      "1": "host_synced_resident",
+      "2": "host_synced_resident",
+      "3": "host_synced_resident",
+      "4": "host_synced_resident",
+      "5": "host_synced_resident",
+      "6": "host_synced_resident",
+      "7": "host_synced_resident",
+      "8": "host_synced_resident",
+      "9": "host_synced_resident"
+     }
+    }
+   }
+  },
+  {
+   "capture": {
+    "available": 100,
+    "eff_shortfall": 1002,
+    "reclaimable": 8,
+    "result": false,
+    "upfront": 2
+   },
+   "detail": {
+    "available": 100,
+    "req": "a",
+    "shortfall": 1000
+   },
+   "op": "try_hot",
+   "state": {
+    "h2d_bytes": 0,
+    "host_usage": 0.078740157,
+    "hot_leases": {},
+    "pending": [],
+    "planned": [],
+    "residency": {
+     "a": {
+      "0": "host_synced_resident",
+      "1": "host_synced_resident",
+      "2": "host_synced_resident",
+      "3": "host_synced_resident",
+      "4": "host_synced_resident",
+      "5": "host_synced_resident",
+      "6": "host_synced_resident",
+      "7": "host_synced_resident",
+      "8": "host_synced_resident",
+      "9": "host_synced_resident"
+     }
+    }
+   }
+  },
+  {
+   "capture": {
+    "available": 100,
+    "eff_shortfall": 2,
+    "reclaimable": 8,
+    "result": true,
+    "upfront": 2
+   },
+   "detail": {
+    "available": 100,
+    "req": "a",
+    "shortfall": 0
+   },
+   "op": "try_hot",
+   "state": {
+    "h2d_bytes": 0,
+    "host_usage": 0.078740157,
+    "hot_leases": {
+     "a": 2
+    },
+    "pending": [],
+    "planned": [],
+    "residency": {
+     "a": {
+      "0": "cold_released",
+      "1": "cold_released",
+      "2": "cold_released",
+      "3": "cold_released",
+      "4": "cold_released",
+      "5": "cold_released",
+      "6": "cold_released",
+      "7": "cold_released",
+      "8": "host_synced_resident",
+      "9": "host_synced_resident"
+     }
+    }
+   }
+  }
+ ]
+}
