@@ -104,5 +104,17 @@ func (h *HotBuffer) Release(reqID string) {
 // Leased is the blocks a request currently holds.
 func (h *HotBuffer) Leased(reqID string) int { return h.leases[reqID] }
 
+// Leases is a copy of the per-request hot-buffer leases, for the trajectory snapshot. Requests with
+// no lease are omitted, as vLLM's hot managers hold no entry for them.
+func (h *HotBuffer) Leases() map[string]int {
+	out := make(map[string]int, len(h.leases))
+	for r, n := range h.leases {
+		if n > 0 {
+			out[r] = n
+		}
+	}
+	return out
+}
+
 // Held is the total hot-buffer blocks leased against the shared pool.
 func (h *HotBuffer) Held() int { return h.held }

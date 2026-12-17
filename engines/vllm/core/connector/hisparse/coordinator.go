@@ -47,14 +47,28 @@ type Coordinator struct {
 	// h2dBytes accumulates vllm:hisparse_host_to_device_bytes: a completed restore's bytes
 	// (stats.py:112-118@3b3ffc97); a write-back contributes none.
 	h2dBytes int64
+	// plannedStep is the transfer job ids started since the last Snapshot — the transfers "planned
+	// this step", the command build_offload_command drains (coordinator.py:956-962@3b3ffc97).
+	plannedStep []int
 }
 
 // NewCoordinator builds a HiSparse coordinator over a host pool of hostPoolGiB gibibytes (each page
 // bytesPerPage bytes), and a shared GPU pool of poolBlocks blocks with the given transition
 // watermark (max(hot_cost, num_blocks//10), coordinator.py:162-163@3b3ffc97).
 func NewCoordinator(hostPoolGiB float64, bytesPerPage int64, poolBlocks, watermark int) *Coordinator {
+	return newCoordinator(NewHostPool(hostPoolGiB, bytesPerPage), bytesPerPage, poolBlocks, watermark)
+}
+
+// NewCoordinatorBlocks builds a coordinator whose host pool holds exactly hostBlocks pages, as
+// HiSparse sizes it from hisparse_host_num_blocks. Used by the direct-interface oracle, which fixes
+// the host capacity rather than deriving it from a byte budget.
+func NewCoordinatorBlocks(hostBlocks int, bytesPerPage int64, poolBlocks, watermark int) *Coordinator {
+	return newCoordinator(NewHostPoolBlocks(hostBlocks), bytesPerPage, poolBlocks, watermark)
+}
+
+func newCoordinator(host *HostPool, bytesPerPage int64, poolBlocks, watermark int) *Coordinator {
 	return &Coordinator{
-		host:         NewHostPool(hostPoolGiB, bytesPerPage),
+		host:         host,
 		hot:          NewHotBuffer(poolBlocks, watermark),
 		transfers:    NewTransfers(),
 		pages:        map[pageRef]*Page{},
@@ -115,6 +129,7 @@ func (c *Coordinator) PlanWriteBack(req string, idx int) (jobID int, ok bool) {
 	p.StartWriteBack(hostID)
 	id := c.transfers.Start(WriteBackDir, req, 1, hostID)
 	c.jobPage[id] = pageRef{req, idx}
+	c.plannedStep = append(c.plannedStep, id)
 	return id, true
 }
 
@@ -144,6 +159,7 @@ func (c *Coordinator) Read(req string, idx int) (jobID int, transferred bool) {
 	p.StartRestore()
 	id := c.transfers.Start(RestoreDir, req, 1, p.HostID())
 	c.jobPage[id] = pageRef{req, idx}
+	c.plannedStep = append(c.plannedStep, id)
 	return id, true
 }
 
@@ -215,6 +231,93 @@ func (c *Coordinator) UpdateResidency(req string, pageIdxs []int) (released int)
 func (c *Coordinator) ReuseBlock(req string, idx int) {
 	if p := c.page(req, idx); p != nil {
 		p.ReuseBlock()
+	}
+}
+
+// TransferView is one transfer in a Snapshot: [id, dir, host_block_id, req, page], matching the
+// direct-interface oracle's row (drive_hisparse.py). host_block_id is 1-based (block 0 is the null
+// block), as vLLM's host BlockPool numbers it.
+type TransferView struct {
+	ID     int
+	Dir    string
+	HostID int
+	Req    string
+	Page   int
+}
+
+// Snapshot is the per-step observable state the direct-interface oracle compares against the real
+// HiSparseCoordinator: host-pool usage, the in-flight transfers, the transfers planned since the
+// last Snapshot, cumulative host-to-device bytes, per-request hot-buffer leases, and the derived
+// per-page residency (the Go Residency enum imaged onto the oracle's state names). Reading a
+// Snapshot drains the planned-this-step list, so each Snapshot reports exactly the transfers planned
+// in the op since the previous one.
+type Snapshot struct {
+	HostUsage float64
+	Pending   []TransferView
+	Planned   []TransferView
+	H2DBytes  int64
+	HotLeases map[string]int
+	Residency map[string]map[int]string
+}
+
+// jobOf returns the in-flight job with the given id (zero Job if absent).
+func (c *Coordinator) jobOf(id int) Job {
+	for _, j := range c.transfers.Inflight() {
+		if j.ID == id {
+			return j
+		}
+	}
+	return Job{}
+}
+
+// residencyState images a page's Go Residency onto the oracle's per-page state name. A GPU copy with
+// no host backing (gpu_only) is omitted by the caller, as vLLM omits a page not in valid/pinned/
+// pending.
+func residencyState(p *Page) string {
+	switch p.State() {
+	case WriteBack:
+		return "pending_writeback"
+	case Restore:
+		return "pending_restore"
+	case HostSynced:
+		return "host_synced_resident"
+	case Cold:
+		return "cold_released"
+	default:
+		return "gpu_only"
+	}
+}
+
+// Snapshot captures the comparison surface and drains the planned-this-step list.
+func (c *Coordinator) Snapshot() Snapshot {
+	pending := make([]TransferView, 0, c.transfers.Pending())
+	for _, j := range c.transfers.Inflight() {
+		ref := c.jobPage[j.ID]
+		pending = append(pending, TransferView{ID: j.ID, Dir: j.Dir.String(), HostID: j.HostID, Req: ref.req, Page: ref.idx})
+	}
+	planned := make([]TransferView, 0, len(c.plannedStep))
+	for _, id := range c.plannedStep {
+		ref := c.jobPage[id]
+		planned = append(planned, TransferView{ID: id, Dir: c.jobOf(id).Dir.String(), HostID: c.jobOf(id).HostID, Req: ref.req, Page: ref.idx})
+	}
+	c.plannedStep = nil
+	residency := map[string]map[int]string{}
+	for ref, p := range c.pages {
+		if p.State() == GPUCopy {
+			continue // vLLM omits a gpu-only page (not in valid/pinned/pending)
+		}
+		if residency[ref.req] == nil {
+			residency[ref.req] = map[int]string{}
+		}
+		residency[ref.req][ref.idx] = residencyState(p)
+	}
+	return Snapshot{
+		HostUsage: c.host.Usage(),
+		Pending:   pending,
+		Planned:   planned,
+		H2DBytes:  c.h2dBytes,
+		HotLeases: c.hot.Leases(),
+		Residency: residency,
 	}
 }
 

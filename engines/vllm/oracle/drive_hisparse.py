@@ -83,45 +83,73 @@ def build(vllm_root, cfg):
         enable_caching=cfg.get("enable_prefix_caching", True), num_hash_lookahead_tokens=0,
         collect_stats=True)
     coordinator = get_hisparse_coordinator(kv_manager, num_reprefillable_tokens=0, import_step_tokens=0)
-    return kv_manager, coordinator
+    return kv_manager, coordinator, int(page_bytes)
+
+
+def _dir(restore):
+    return "restore" if restore else "write-back"
 
 
 def coordinator_state(coordinator, command, h2d_bytes):
-    """The comprehensive per-step observable state the Go state-trajectory oracle compares: host-pool
-    usage, the in-flight transfers (id, dir, host block, resident blocks, request, page), the
-    transfers planned this step, cumulative host-to-device bytes, per-request hot-buffer leases and
-    hot_required, and per-request residency (valid / pinned-clean / in-flight pages, ready prefix).
-    Everything the coordinator decides, every step — rich enough to catch any divergence."""
+    """The per-step observable state the Go state-trajectory oracle compares — normalized to exactly
+    the connector-scheduler-side decisions the Go model owns, so a 0-mismatch compare means the Go
+    model reproduces the real coordinator's behavior (not the GPU pool's):
+
+      host_usage        host BlockPool.get_usage() (= used/(cap-1)); host allocation + eviction.
+      pending           in-flight transfers [sid, dir, host_block_id, req, page], sorted.
+      planned           transfers planned THIS step (same shape); from build_offload_command.
+      h2d_bytes         cumulative host->device bytes (completed restores); revive-vs-restore.
+      hot_leases        {req: hot blocks leased}; the all-or-nothing + reclaim admission decision.
+      residency         {req: {page: state}}, derived from the request state: gpu_only /
+                        pending_writeback / pending_restore / host_synced_resident / cold_released
+                        — a 1:1 image of the Go Residency enum.
+
+    Deliberately NOT compared: resident_block_id (the GPU pool's allocation, not this model's
+    decision, and no teeth for its mutations) and hot_required (a _fills_admission_window precursor
+    with no observable transfer consequence). See the PR's faithfulness note."""
     host_pool = coordinator.get_host_block_pool()
+
+    def transfer_row(sid, restore, host_block_id, req, page):
+        return [int(sid), _dir(restore), int(host_block_id), req, int(page)]
+
     pending = []
     for sid in sorted(coordinator.pending_spills):
         ps = coordinator.pending_spills[sid]
         req, pidx = ps.page
-        pending.append([int(sid), bool(ps.restore), int(ps.host_block.block_id),
-                        sorted(int(b.block_id) for b in ps.resident_blocks), req, int(pidx)])
-    planned = [[int(t.transfer_id), int(t.host_block_id),
-                sorted(int(x) for x in t.resident_block_ids), bool(t.restore)]
-               for t in (command.page_transfers if command is not None else ())]
+        pending.append(transfer_row(sid, ps.restore, ps.host_block.block_id, req, pidx))
+
+    planned = []
+    for t in (command.page_transfers if command is not None else ()):
+        ps = coordinator.pending_spills.get(t.transfer_id)
+        req, pidx = ps.page if ps is not None else ("", -1)
+        planned.append(transfer_row(t.transfer_id, t.restore, t.host_block_id, req, pidx))
+
     hot = {}
     for hm in coordinator.hot_managers:
         for req, blocks in hm.req_to_blocks.items():
             hot[req] = hot.get(req, 0) + len(blocks)
-    hot_required = sorted({req for hm in coordinator.hot_managers for req in getattr(hm, "hot_required", ())})
+
     residency = {}
     for req, st in sorted(coordinator.request_states.items()):
-        residency[req] = {
-            "valid": sorted(int(p) for p in st.valid_pages),
-            "pinned_clean": sorted(int(p) for p in st.pinned_clean),
-            "pending": sorted(int(p) for p in st.pending_pages),
-            "ready_prefix": int(st.ready_prefix_pages),
-        }
+        pages = set(st.valid_pages) | set(st.pinned_clean) | set(st.pending_pages)
+        page_state = {}
+        for p in sorted(pages):
+            if p in st.pending_pages:
+                ps = coordinator.pending_spills.get(st.pending_pages[p])
+                page_state[str(int(p))] = "pending_restore" if (ps is not None and ps.restore) else "pending_writeback"
+            elif p in st.valid_pages:
+                page_state[str(int(p))] = "host_synced_resident" if p in st.pinned_clean else "cold_released"
+            else:
+                page_state[str(int(p))] = "gpu_only"
+        if page_state:
+            residency[req] = page_state
+
     return {
         "host_usage": round(float(host_pool.get_usage()), 9) if host_pool is not None else None,
         "pending": pending,
         "planned": planned,
         "h2d_bytes": int(h2d_bytes),
         "hot_leases": hot,
-        "hot_required": hot_required,
         "residency": residency,
     }
 
@@ -142,13 +170,20 @@ def run_one(vllm_root, scenario_path):
     with open(scenario_path) as f:
         sc = json.load(f)
     cfg = sc["config"]
-    kv_manager, coordinator = build(vllm_root, cfg)
-    page_bytes = int(cfg.get("kv_page", {}).get("head_size", 1)) * int(cfg.get("kv_page", {}).get("num_kv_heads", 1))
+    kv_manager, coordinator, page_bytes = build(vllm_root, cfg)
     result = {
         "constructed": True,
         "managers": {"resident": len(coordinator.resident_managers),
                      "hot": len(coordinator.hot_managers), "host_group_id": coordinator.host_group_id},
-        "watermark": int(coordinator.transition_watermark),
+        # Self-contained config so the Go diff-test reads only the golden: the Go Coordinator is
+        # built from exactly these (host block count, GPU pool blocks, watermark, page bytes).
+        "config": {
+            "block_size": int(cfg["block_size"]),
+            "num_blocks": int(cfg["num_blocks"]),
+            "hisparse_host_num_blocks": int(cfg["hisparse_host_num_blocks"]),
+            "page_bytes": int(page_bytes),
+            "watermark": int(coordinator.transition_watermark),
+        },
     }
     steps = []
     h2d = [0]

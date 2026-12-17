@@ -54,8 +54,17 @@ func NewHostPool(hostPoolGiB float64, bytesPerPage int64) *HostPool {
 		panic(fmt.Sprintf("hisparse: host pool page size %d bytes", bytesPerPage))
 	}
 	capBytes := int64(hostPoolGiB * float64(GiB))
+	return NewHostPoolBlocks(int(capBytes / bytesPerPage))
+}
+
+// NewHostPoolBlocks is a host pool of exactly numBlocks pages, as HiSparse sizes it from
+// hisparse_host_num_blocks (coordinator.py:142 bind_host_pool@3b3ffc97). Block 0 is the null block
+// (never handed out), mirroring vLLM's BlockPool, so the first page allocated is id 1; capacity
+// counts the null block, and Usage divides by capacity-1.
+func NewHostPoolBlocks(numBlocks int) *HostPool {
 	return &HostPool{
-		capacity: int(capBytes / bytesPerPage),
+		capacity: numBlocks,
+		next:     1, // reserve id 0 as the null block, as vLLM's BlockPool does
 		pinned:   map[int]int{},
 		alloc:    map[int]bool{},
 		synced:   map[int]bool{},
