@@ -13535,7 +13535,7 @@
       },
       "status": "inert_unproven",
       "evidence": {
-        "note": "Source-verified inert at 3b3ffc97, harness proof pending (#2642, VLM-3): engine_id is the connector's identity string. KVTransferConfig.__post_init__ assigns a random uuid4 when it is unset (vllm/config/kv_transfer.py:92,132-133@3b3ffc97), so it cannot affect any deterministic modelled result (INV-6). Its reads are identity/registry only: a factory log line (kv_connector/factory.py:72-74), the NIXL/Mooncake agent-identity and remote-engine registry key (kv_connector/utils.py TransferTopology; Mooncake refused by name), and KVTransferConfig.compile_factors() returns {} (kv_transfer.py:122-131) so it does not enter the compiled graph. It reaches no scheduling, KV-sizing or step-time decision. Flipping to proven_inert needs oracle/inertness.py run against the pinned wheel to generate the proof result; that gate is not run in this change."
+        "note": "accuracy-dashboard orchestrator/vllm_arg_policy.yaml marks it inert; no inertness proof yet (VLM-3, due in M2). Policy note: A per-engine id."
       },
       "estimation": {
         "rule": "leave_unset"
@@ -13630,7 +13630,7 @@
       },
       "status": "inert_unproven",
       "evidence": {
-        "note": "Source-verified inert at 3b3ffc97, harness proof pending (#2642, VLM-3): kv_port is a transport port, \"The KV connector port, used to build distributed connection\" (vllm/config/kv_transfer.py:104-105@3b3ffc97), the same shape as the proven-inert data_parallel_rpc_port. It is read only to build a connection address (the MoRIIO connector's local_kv_port, moriio/moriio_connector.py:2134,2176,2183@3b3ffc97; MoRIIO refused by name), and KVTransferConfig.compile_factors() returns {} (kv_transfer.py:122-131) so it does not enter the compiled graph. It reaches no scheduling, KV-sizing or step-time decision. Flipping to proven_inert needs oracle/inertness.py run against the pinned wheel to generate the proof result; that gate is not run in this change."
+        "note": "accuracy-dashboard orchestrator/vllm_arg_policy.yaml marks it inert; no inertness proof yet (VLM-3, due in M2)"
       },
       "estimation": {
         "rule": "leave_unset"
