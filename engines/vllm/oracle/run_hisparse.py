@@ -43,6 +43,25 @@ resident block ids, restore), and has_pending_push_work.
 
 Only CPU: no tensors are allocated (kv_cache_tensors=[], DeviceConfig("cpu")); the HiSparse managers
 and coordinator are plain Python over block ids.
+
+PARKED (inference-sim#2610): this harness does NOT run in the CPU oracle yet, and there is no CI
+step for it. The feasibility review found the coordinator and managers are plain-Python and CPU-
+constructible, but two vLLM VllmConfig validation gates refuse HiSparse before construction is
+reached (verified in CI, run 49961580221):
+  1. current_platform.get_hisparse_backend_cls() is None on the CPU platform, so VllmConfig raises
+     "The current platform does not support HiSparse." (vllm/config/vllm.py:2078-2080@3b3ffc97; only
+     CUDA/ROCm override get_hisparse_backend_cls, cuda.py:276 / rocm.py:705).
+  2. HiSparse requires a DSA/QSA sparse-attention model — hf_text_config.index_topk (DSA) or
+     indexer_budget (QSA), vllm/config/vllm.py:2101-2110 — plus scheduler_reserve_full_isl. The
+     oracle's helper model is dense opt-125m (no index_topk/indexer_budget), and the oracle has no
+     tiny sparse-attention helper.
+Standing HiSparse up here would mean faking the platform's HiSparse backend AND the model's sparse-
+attention architecture AND the reserve-full-isl gate — i.e. fabricating the platform and model
+premises HiSparse exists for, which is beyond the GPU/worker mocking the other connector oracles do
+(they run the REAL connector over the REAL dense opt-125m on CPU) and would not be a faithful oracle.
+This is parked for a GPU oracle lane or a committed tiny DSA/QSA helper model. The Go model
+(core/connector/hisparse) is unaffected and unit-tested; its surface stays `refused` until a faithful
+oracle can diff-test it.
 """
 
 import json

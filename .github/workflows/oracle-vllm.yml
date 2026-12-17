@@ -392,22 +392,13 @@ jobs:
           python -I oracle/run_offloading.py vllm-source oracle/scenarios/offloading-tiering oracle/out/scenarios-offloading-tiering
       - name: every offloading-with-tiers golden trace is vLLM's own output
         run: python3 -I oracle/compare_goldens.py core/connector/tiering/testdata/golden-engine oracle/out/scenarios-offloading-tiering
-      # Tier 4: vLLM's real HiSparseConnector scheduler side over its HiSparseCoordinator, host pool,
-      # hot buffer and page-transfer state machine, with only the worker mocked (completions as
-      # HiSparseConnectorWorkerMetadata), on every HiSparse scenario (#2610). continue-on-error during
-      # the golden bootstrap only: the next commit adds the compare step and drops this, once the
-      # golden dir is packed from this job's uploaded oracle/out and registered in oracle/harness.json.
-      - name: run every HiSparse scenario through vLLM's Scheduler
-        continue-on-error: true
-        env:
-          ORACLE_LOCKFILE: ${{ github.workspace }}/engines/vllm/oracle-env.lock
-          ORACLE_MODEL: ${{ github.workspace }}/engines/vllm/oracle-model
-          ORACLE_MODEL_REVISION: 27dcfa74d334bc871f3234de431e71c6eeba5dd6
-          HF_HUB_OFFLINE: "1"
-          VLLM_ALLOW_LONG_MAX_MODEL_LEN: "1"
-        run: |
-          mkdir -p oracle/out/scenarios-hisparse
-          python -I oracle/run_hisparse.py vllm-source oracle/scenarios/hisparse oracle/out/scenarios-hisparse
+      # No HiSparse tier-4 step: HiSparse cannot be stood up in this CPU oracle (see
+      # oracle/run_hisparse.py's docstring and inference-sim#2610). vLLM's VllmConfig validation
+      # refuses HiSparse on the CPU platform (current_platform.get_hisparse_backend_cls() is None,
+      # config/vllm.py:2078-2080@3b3ffc97; only CUDA/ROCm return a backend), and it additionally
+      # requires a DSA/QSA sparse-attention model (hf_text_config.index_topk / indexer_budget,
+      # :2101-2110), which the oracle's dense opt-125m helper is not. run_hisparse.py and
+      # oracle/scenarios/hisparse are kept as parked harness code for a GPU oracle or a sparse helper.
       # Tier 4: vLLM's real MultiConnector over its NIXL and offloading children, both orders, on
       # every multi-connector scenario and 3000 fuzz seeds (1000 with hybrid KV cache groups, 1000 with
       # async scheduling).
