@@ -211,39 +211,54 @@ func configure(t *testing.T, sc scenario) setup {
 	return setup{s: s, conn: conn, host: host, cpuBlocks: numCPU, world: world}
 }
 
-// worker is the SimpleCPUOffloadWorker transport mock of oracle/run_simplecpu.py.
+// worker is the SimpleCPUOffloadWorker transport mock of oracle/run_simplecpu.py. A store event
+// completes across world_size steps, one per-rank report of {event: 1} per step (the scheduler
+// accumulates them until the count reaches world_size, manager.py:1068-1092@3b3ffc97); a
+// need_flush step (handle_preemptions) syncs every prior in-flight transfer at once.
 type worker struct {
 	world      int
 	loadDelay  func(reqs []string) int
 	storeDelay int
-	loads      [][2]int // [due, event]
-	stores     [][2]int
+	loads      []loadJob
+	stores     []storeJob
 	ev2reqs    map[int][]string
 }
 
+type loadJob struct {
+	due, ev int
+}
+
+type storeJob struct {
+	due, ev, remaining int
+	flush              bool
+}
+
 func (w *worker) execute(m Meta, step int) (sched.TransferOutcome, []int, []string) {
-	if m.NeedFlush {
-		for i := range w.loads {
-			w.loads[i][0] = step
-		}
-		for i := range w.stores {
-			w.stores[i][0] = step
-		}
-	}
 	for ev, reqs := range m.LoadEventToReqs {
 		w.ev2reqs[ev] = append([]string(nil), reqs...)
 	}
+	// handle_preemptions: a need_flush step syncs every PRIOR in-flight transfer now (before this
+	// step's load/store are submitted) — loads land this step, stores deliver all remaining reports.
+	if m.NeedFlush {
+		for i := range w.loads {
+			w.loads[i].due = step
+		}
+		for i := range w.stores {
+			w.stores[i].flush = true
+		}
+	}
 	if m.LoadEvent != InvalidJob {
-		w.loads = append(w.loads, [2]int{step + w.loadDelay(w.ev2reqs[m.LoadEvent]), m.LoadEvent})
+		w.loads = append(w.loads, loadJob{step + w.loadDelay(w.ev2reqs[m.LoadEvent]), m.LoadEvent})
 	}
 	if m.StoreEvent != InvalidJob {
-		w.stores = append(w.stores, [2]int{step + w.storeDelay, m.StoreEvent})
+		w.stores = append(w.stores, storeJob{due: step + w.storeDelay, ev: m.StoreEvent, remaining: w.world})
 	}
+	// get_finished: a load lands once (by request id), not accumulated.
 	recv := map[string]bool{}
-	var keepL [][2]int
+	var keepL []loadJob
 	for _, l := range w.loads {
-		if l[0] <= step {
-			for _, r := range w.ev2reqs[l[1]] {
+		if l.due <= step {
+			for _, r := range w.ev2reqs[l.ev] {
 				recv[r] = true
 			}
 		} else {
@@ -251,12 +266,22 @@ func (w *worker) execute(m Meta, step int) (sched.TransferOutcome, []int, []stri
 		}
 	}
 	w.loads = keepL
+	// build_connector_worker_meta: one per-rank report per step until world_size is reached; a
+	// flushed store delivers all its remaining reports at once.
 	completed := map[int]int{}
-	var keepS [][2]int
+	var keepS []storeJob
 	for _, s := range w.stores {
-		if s[0] <= step {
-			completed[s[1]] += w.world
-		} else {
+		switch {
+		case s.flush:
+			completed[s.ev] += s.remaining
+		case s.due <= step:
+			completed[s.ev]++
+			s.remaining--
+			s.due = step + 1
+			if s.remaining > 0 {
+				keepS = append(keepS, s)
+			}
+		default:
 			keepS = append(keepS, s)
 		}
 	}

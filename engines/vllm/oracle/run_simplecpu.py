@@ -24,9 +24,9 @@ What is replaced, as oracle/mocks.json describes:
   (store_event) are submitted. A load completes load_delay steps after submission and is reported
   in finished_recving by request id, via load_event_to_reqs (start_load_kv + get_finished,
   worker.py:330-394). A store completes store_delay steps after submission and is reported in
-  kv_connector_worker_meta as {store_event: world_size} (the mock stands in for all world_size
-  workers; the scheduler fires the completion once the accumulated count reaches world_size,
-  manager.py:1068-1092, _expected_worker_count). Events on each stream complete in submission order.
+  kv_connector_worker_meta as one per-rank {store_event: 1} per step, world_size reports in all, so
+  the scheduler accumulates them across steps until the count reaches world_size (manager.py:
+  1068-1092, _expected_worker_count); a need_flush step delivers a store's remaining reports at once.
 - the iteration order of finished_req_ids: a set of strings whose order depends on the hash seed;
   the runner hands the scheduler a set that iterates by request id (order_finished / IdOrderedSet,
   as run_offloading.py does), which the BLIS model mirrors (core/sched/connector_offload.go sorts
@@ -80,10 +80,11 @@ class WorkerMock:
 
     On each step's metadata: a need_flush step drains every in-flight transfer first (so a
     preempted request's blocks are safe to reuse); then this step's load and store are submitted.
-    A load completes `load_delay` steps after submission, a store `store_delay` steps after, both
-    in submission order on their stream. get_finished reports a completed load's request ids
-    (finished_recving); build_connector_worker_meta reports a completed store as
-    {store_event: world_size}."""
+    A load completes `load_delay` steps after submission and lands once (finished_recving, by
+    request id). A store completes `store_delay` steps after submission and is reported one per-rank
+    {store_event: 1} per step, world_size reports in all, so the scheduler accumulates them across
+    steps until the count reaches world_size (manager.py:1068-1092@3b3ffc97). A need_flush step
+    (handle_preemptions) syncs every prior in-flight transfer at once."""
 
     def __init__(self, world_size, load_delay, store_delay, by_id, transfer):
         self.world_size = world_size
@@ -91,9 +92,10 @@ class WorkerMock:
         self.store_delay = store_delay
         self.by_id = by_id
         self.transfer = transfer
-        # Submitted-and-pending transfers: lists of [due_step, event_idx].
-        self._loads: list[list] = []
-        self._stores: list[list] = []
+        # Submitted-and-pending transfers. A load is {"due", "ev"}; a store is {"due", "ev",
+        # "remaining" (reports still owed), "flush" (synced by a preemption)}.
+        self._loads: list[dict] = []
+        self._stores: list[dict] = []
         self._load_event_to_reqs: dict[int, list[str]] = {}
 
     def _delay(self, req_ids, store):
@@ -115,41 +117,49 @@ class WorkerMock:
             SimpleCPUOffloadWorkerMetadata,
         )
 
-        # handle_preemptions: a need_flush step synchronizes every in-flight transfer now.
-        if meta.need_flush:
-            for t in self._loads:
-                t[0] = step
-            for t in self._stores:
-                t[0] = step
-        # Record the load_event -> req_ids map and submit this step's transfers.
         for ev, reqs in meta.load_event_to_reqs.items():
             self._load_event_to_reqs[int(ev)] = list(reqs)
+        # handle_preemptions: a need_flush step syncs every PRIOR in-flight transfer now (before this
+        # step's load/store are submitted) — loads land this step, stores deliver all remaining reports.
+        if meta.need_flush:
+            for lj in self._loads:
+                lj["due"] = step
+            for sj in self._stores:
+                sj["flush"] = True
         if meta.load_event != INVALID_JOB_ID:
             reqs = self._load_event_to_reqs.get(meta.load_event, [])
-            self._loads.append([step + self._delay(reqs, store=False), meta.load_event])
+            self._loads.append({"due": step + self._delay(reqs, store=False), "ev": meta.load_event})
         if meta.store_event != INVALID_JOB_ID:
             # A store's req ids are not in the metadata; its delay uses the scenario default.
-            self._stores.append([step + self._delay(None, store=True), meta.store_event])
+            self._stores.append({"due": step + self._delay(None, store=True), "ev": meta.store_event,
+                                 "remaining": self.world_size, "flush": False})
 
-        # get_finished: loads whose event has completed (submission order on the load stream).
+        # get_finished: a load lands once (by request id), not accumulated.
         recving: set = set()
         keep = []
-        for due, ev in self._loads:
-            if due <= step:
-                recving.update(self._load_event_to_reqs.get(ev, []))
+        for lj in self._loads:
+            if lj["due"] <= step:
+                recving.update(self._load_event_to_reqs.get(lj["ev"], []))
             else:
-                keep.append([due, ev])
+                keep.append(lj)
         self._loads = keep
 
-        # build_connector_worker_meta: stores whose event has completed, reported once as
-        # {event: world_size} (all workers).
+        # build_connector_worker_meta: one per-rank report of {event: 1} per step until the scheduler
+        # has accumulated world_size of them (manager.py:1068-1092); a flushed store delivers all its
+        # remaining reports at once.
         completed: dict = {}
         keep = []
-        for due, ev in self._stores:
-            if due <= step:
-                completed[ev] = completed.get(ev, 0) + self.world_size
+        for sj in self._stores:
+            if sj["flush"]:
+                completed[sj["ev"]] = completed.get(sj["ev"], 0) + sj["remaining"]
+            elif sj["due"] <= step:
+                completed[sj["ev"]] = completed.get(sj["ev"], 0) + 1
+                sj["remaining"] -= 1
+                sj["due"] = step + 1
+                if sj["remaining"] > 0:
+                    keep.append(sj)
             else:
-                keep.append([due, ev])
+                keep.append(sj)
         self._stores = keep
 
         worker_meta = (
