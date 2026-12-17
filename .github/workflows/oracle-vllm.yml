@@ -469,10 +469,14 @@ jobs:
           VLLM_ALLOW_LONG_MAX_MODEL_LEN: "1"
         run: |
           mkdir -p oracle/out/fid5-connector "$RUNNER_TEMP/golden-fid5-connector"
-          python3 -I oracle/goldengz.py unpack core/connector/offloading/testdata/golden-fid5-connector "$RUNNER_TEMP/golden-fid5-connector" || true
+          if [ -d core/connector/offloading/testdata/golden-fid5-connector ]; then
+            python3 -I oracle/goldengz.py unpack core/connector/offloading/testdata/golden-fid5-connector "$RUNNER_TEMP/golden-fid5-connector"
+          fi
           # While the goldens are pending (golden-fid5-connector.pending.json committed, no trace yet),
           # carry the marker beside the unpacked dir so --check writes the traces and compares nothing.
-          cp core/connector/offloading/testdata/golden-fid5-connector.pending.json "$RUNNER_TEMP/golden-fid5-connector.pending.json" 2>/dev/null || true
+          if [ -f core/connector/offloading/testdata/golden-fid5-connector.pending.json ]; then
+            cp core/connector/offloading/testdata/golden-fid5-connector.pending.json "$RUNNER_TEMP/golden-fid5-connector.pending.json"
+          fi
           status=0
           python -I oracle/run_connector_interface.py vllm-source oracle/out/fid5-connector oracle/scenarios/offloading oracle/scenarios/multiconnector \
             --check "$RUNNER_TEMP/golden-fid5-connector" || status=1
