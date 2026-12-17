@@ -10983,6 +10983,7 @@
       "status": "modelled",
       "evidence": {
         "traces": [
+          "core/engineconfig/testdata/build-only/pr-72024.yaml",
           "core/sched/draft_pool_oracle_test.go",
           "core/sched/testdata/golden-overlay-72024/ergo-dspark-draft-kv-pool-plan.json",
           "core/sched/testdata/golden-overlay-72024/spec-dspark-draft-kv-pool-pressure.json",
@@ -11013,6 +11014,7 @@
       "evidence": {
         "traces": [
           "core/engineconfig/draftkvpool_test.go",
+          "core/engineconfig/testdata/build-only/pr-72024.yaml",
           "core/sched/draft_pool_oracle_test.go",
           "core/sched/testdata/golden-overlay-72024/spec-dspark-draft-kv-pool-pressure.json",
           "core/sched/testdata/golden-overlay-72024/spec-dspark-draft-kv-pool-watermark.json"
@@ -18227,6 +18229,8 @@
       "evidence": {
         "traces": [
           "core/engineconfig/builds_test.go",
+          "core/engineconfig/testdata/build-only/pr-71223.yaml",
+          "core/engineconfig/testdata/build-only/pr-72024.yaml",
           "core/lowering/ergo_megamoe_test.go",
           "core/vllm/draftpool_oracle_test.go",
           "core/vllm/draftpool_test.go"

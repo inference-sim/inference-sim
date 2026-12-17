@@ -34,6 +34,8 @@ vLLM does not have, keyed by the name, with the reason: a setting that only a na
 (the pin plus one open vLLM PR) adds, and vllm_build, which names that build. The block refuses
 each such setting at the pin and takes it under its build, so a tool that checks an engine block
 against this list finds it. A name the pin already derives is refused there: it is vLLM's.
+Only extra_config entries cite core/engineconfig/testdata/build-only/<build>.yaml in
+evidence.traces, one path for each build that accepts the key (every build for vllm_build).
 An environment variable is named as it is read. The list holds every key of vllm/envs.py's
 environment_variables and every variable the vLLM source reads by a literal name (READ RULE below).
 status.json's "extra_env" adds a variable a reviewer decides belongs in the list although no
