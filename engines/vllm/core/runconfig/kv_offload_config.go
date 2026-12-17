@@ -84,6 +84,14 @@ type KVOffloadConfig struct {
 	// config has no secondary tiers and blocks_per_chunk 1.
 	Simple      bool
 	LazyOffload bool
+	// KVOffloadBackend is the SimpleCPUOffloadConnector's kv_offload_backend: "cpu" (default) or
+	// "disk" (simple_cpu_offload_connector.py:58, 136-178@3b3ffc97; #3114). The same scheduler code
+	// path runs either way; the disk backend sizes the pool from DiskCapacityBytes and labels the
+	// medium "storage" instead of "cpu". Empty (the inert zero value) means "cpu".
+	KVOffloadBackend string `yaml:"kv_offload_backend,omitempty" json:"kv_offload_backend,omitempty"`
+	// DiskCapacityBytes is disk_capacity_bytes: the disk pool's size when KVOffloadBackend is
+	// "disk" (manager.py:160-163@3b3ffc97). 0 with the cpu backend.
+	DiskCapacityBytes int64 `yaml:"disk_capacity_bytes,omitempty" json:"disk_capacity_bytes,omitempty"`
 	// LazyTargetFree is the lazy store window: how many blocks at the head of the GPU free
 	// queue are offered each step, 2 x ceil(max_num_batched_tokens / block_size) for one
 	// full-attention group (simple_kv_offload/manager.py:331-352@3b3ffc97). Set by the caller from the engine config.

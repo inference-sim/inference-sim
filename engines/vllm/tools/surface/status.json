@@ -1749,7 +1749,7 @@
   },
   "offload_backend:SimpleCPUOffloadConnector kv_offload_backend=disk": {
    "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2604"
+   "issue": "https://github.com/inference-sim/inference-sim/issues/3114"
   },
   "offload_backend:kv_offloading_backend=lmcache": {
    "status": "refused",

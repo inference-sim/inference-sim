@@ -56,7 +56,10 @@ type offloadConfig struct {
 	// Spec is spec_name: CPUOffloadingSpec (vLLM's default) or TieringOffloadingSpec with no
 	// secondary tiers.
 	Spec string `yaml:"spec,omitempty"`
-	// CPUBytes is cpu_bytes_to_use, required (cpu/spec.py:173-177@3b3ffc97).
+	// CPUBytes is cpu_bytes_to_use: required for the OffloadingConnector (cpu/spec.py:173-177@3b3ffc97),
+	// but OPTIONAL for the SimpleCPUOffloadConnector, which defaults it to 8 GiB
+	// (DEFAULT_CPU_CAPACITY_BYTES, simple_cpu_offload_connector.py:55-56, 106-108@3b3ffc97;
+	// buildSimpleCPUOffload applies the default).
 	CPUBytes int64 `yaml:"cpu_bytes"`
 	// BlockSize is block_size, the CPU chunk's tokens, a multiple of the GPU block size; 0 is one
 	// GPU block a chunk (offloading/config.py:107-144@3b3ffc97).
@@ -119,6 +122,30 @@ type offloadConfig struct {
 	// bytes a step may load synchronously. 0, vLLM's default, loads every hit asynchronously; a
 	// positive budget is refused (buildOffload).
 	SyncLoadBudgetBytes int64 `yaml:"sync_load_budget_bytes,omitempty"`
+
+	// --- SimpleCPUOffloadConnector (kv_connector: SimpleCPUOffloadConnector), its
+	// kv_connector_extra_config (simple_cpu_offload_connector.py:95-237@3b3ffc97). The connector's
+	// scheduler side is core/connector/simplecpu; buildSimpleCPUOffload reads these. ---
+	// LazyOffload is lazy_offload: stores only GPU blocks near eviction instead of every computed
+	// block (manager.py:637-683@3b3ffc97). Default false (eager).
+	LazyOffload bool `yaml:"lazy_offload,omitempty"`
+	// CanonicalKV is canonical_kv: the host pool is a byte-for-byte mirror of this engine's own KV
+	// cache, which the operator opts into (only_restores_canonical_kv, connector.py:81-93@3b3ffc97);
+	// honoured only for the cpu backend.
+	CanonicalKV bool `yaml:"canonical_kv,omitempty"`
+	// CPUBytesPerRank is cpu_bytes_to_use_per_rank: a per-rank host budget that overrides
+	// cpu_bytes_to_use/world_size (connector.py:109-122@3b3ffc97). 0 is unset.
+	CPUBytesPerRank int64 `yaml:"cpu_bytes_to_use_per_rank,omitempty"`
+	// NumCPUBlocks is num_cpu_blocks: an explicit host pool size overriding automatic sizing from
+	// the byte budget, bounded by it (connector.py:124-132@3b3ffc97; manager.py:299-311@3b3ffc97).
+	// 0 is unset (automatic).
+	NumCPUBlocks int `yaml:"num_cpu_blocks,omitempty"`
+	// KVOffloadBackend is kv_offload_backend: "cpu" (host DRAM, default) or "disk" (a file-backed
+	// pool sized from DiskCapacityBytes), the same scheduler path labelling a different medium
+	// (connector.py:58, 136-178@3b3ffc97; #3114). Empty is "cpu".
+	KVOffloadBackend string `yaml:"kv_offload_backend,omitempty"`
+	// DiskCapacityBytes is disk_capacity_bytes: the disk pool's size (manager.py:160-163@3b3ffc97).
+	DiskCapacityBytes int64 `yaml:"disk_capacity_bytes,omitempty"`
 
 	// env is the engine's environment (the engine block's env:), which the p2p tier reads its
 	// VLLM_P2P_* limits and the hash seed from. It is not a key of the block.
@@ -185,6 +212,21 @@ type offload struct {
 // extra_retained_tokens the drafter's prefill lookahead sets (get_global_kv_cache_groups,
 // vllm/v1/core/kv_cache_planning.py:1551-1562@3b3ffc97).
 func buildOffload(s *sched.Scheduler, c *offloadConfig, spec sched.Spec, method string, prefixCaching bool, layout offloadLayoutFacts, at plan.Endpoint, install installer) (*offload, error) {
+	if c.Connector == simpleCPUConnector {
+		// The SimpleCPUOffloadConnector's scheduler-side model is implemented
+		// (core/connector/simplecpu, buildSimpleCPUOffload). Validate+construct it so a malformed
+		// config is refused by name here, then report the one remaining gap: the worker-side
+		// transfer translation through the engine (engine.Transfer pricing) and the sched.Connector
+		// adapter are not yet threaded, gated on the oracle diff-test (#2604 / #3114). Until
+		// registry/connectors.yaml marks it modelled, a run must not configure it.
+		if _, err := buildSimpleCPUOffload(s, c); err != nil {
+			return nil, err
+		}
+		return nil, fmt.Errorf("vllm: kv_offload.connector SimpleCPUOffloadConnector: its scheduler-side model is "+
+			"implemented (core/connector/simplecpu) and this config validates, but the worker-side transfer "+
+			"translation through the engine is not yet wired, gated on the oracle diff-test (%s / #3114); "+
+			"registry/connectors.yaml does not yet mark it modelled", issueSim+"2604")
+	}
 	if c.Connector != "OffloadingConnector" {
 		return nil, fmt.Errorf("vllm: kv_offload.connector %q is not modelled through the engine (modelled: "+
 			"OffloadingConnector; registry/connectors.yaml)", c.Connector)
