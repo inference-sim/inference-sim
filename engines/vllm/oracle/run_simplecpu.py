@@ -91,7 +91,6 @@ class WorkerMock:
         self.store_delay = store_delay
         self.by_id = by_id
         self.transfer = transfer
-        self.step = 0
         # Submitted-and-pending transfers: lists of [due_step, event_idx].
         self._loads: list[list] = []
         self._stores: list[list] = []
@@ -107,7 +106,7 @@ class WorkerMock:
                 return int(r[kind])
         return int(self.transfer.get(kind, 1))
 
-    def execute(self, meta):
+    def execute(self, meta, step):
         """Run the worker on this step's metadata; return (kv_connector_output, completed_store
         events, finished_recving req ids) for the trace. The output feeds update_from_output."""
         from vllm.v1.outputs import KVConnectorOutput
@@ -116,7 +115,6 @@ class WorkerMock:
             SimpleCPUOffloadWorkerMetadata,
         )
 
-        step = self.step
         # handle_preemptions: a need_flush step synchronizes every in-flight transfer now.
         if meta.need_flush:
             for t in self._loads:
@@ -307,7 +305,6 @@ def run_one(vllm_root: str, scenario_path: str) -> dict:
 
     step = 0
     while step < max_steps:
-        worker.step = step
         add_arrivals(step)
         if not scheduler.has_requests():
             if not pending:
@@ -325,7 +322,7 @@ def run_one(vllm_root: str, scenario_path: str) -> dict:
         }
         off = meta_rows(meta)
         # The worker (the transport mock) on this step's metadata.
-        kv_out, completed_stores, recving = worker.execute(meta)
+        kv_out, completed_stores, recving = worker.execute(meta, step)
 
         # The GPU mock: each non-prefill request samples its next assigned token, the last as EOS.
         req_ids, sampled = [], []
