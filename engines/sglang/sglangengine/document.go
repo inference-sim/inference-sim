@@ -216,17 +216,14 @@ func hybridSWA(a *config.ServerArgs, sa sglang.SchedArgs, g *model.Graph) (*cach
 	if a.DisaggregationDecodeExtraSlots != nil {
 		extra = *a.DisaggregationDecodeExtraSlots
 	}
-	decode := a.DisaggregationMode == "decode"
-	if a.MaxRunningRequests != nil && a.DisableRadixCache && (decode || chunk > 0) && s.Window > 0 {
-		// get_decode_reserve at top-k 1 (mem_cache/allocation_sizing.py:39-73@c4af57ff): twice the larger of
-		// the steps and the draft tokens.
-		s.RequestCap = cache.SWARequestCap(cache.SWARequestCapInput{
-			PageSize: sa.PageSize, Window: s.Window, AttnDPSize: max(a.AttnDpSize, 1),
-			MaxRunningRequests: *a.MaxRunningRequests, EvictionInterval: blissglang.SWAEvictionInterval,
-			DraftTokens: sa.SpeculativeNumDraftTokens, DecodeReserve: 2 * max(sa.SpeculativeNumSteps, sa.SpeculativeNumDraftTokens),
-			Decode: decode, DecodeExtraSlots: extra, DisableOverlap: a.DisableOverlapSchedule, ChunkedPrefill: chunk,
-		})
-	}
+	// get_decode_reserve at top-k 1 (mem_cache/allocation_sizing.py:39-73@c4af57ff): twice the larger of
+	// the steps and the draft tokens.
+	s.RequestCap = cache.SWARequestCapOf(a.MaxRunningRequests, a.DisableRadixCache, cache.SWARequestCapInput{
+		PageSize: sa.PageSize, Window: s.Window, AttnDPSize: max(a.AttnDpSize, 1),
+		EvictionInterval: blissglang.SWAEvictionInterval,
+		DraftTokens:      sa.SpeculativeNumDraftTokens, DecodeReserve: 2 * max(sa.SpeculativeNumSteps, sa.SpeculativeNumDraftTokens),
+		Decode: a.DisaggregationMode == "decode", DecodeExtraSlots: extra, DisableOverlap: a.DisableOverlapSchedule, ChunkedPrefill: chunk,
+	})
 	return s, nil
 }
 

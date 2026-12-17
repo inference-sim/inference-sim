@@ -9,8 +9,9 @@ import "fmt"
 
 // HybridSWA is what sizes the pools of a hybrid sliding-window model, which SGLang splits between a
 // full pool and an SWA pool (HybridSWAPoolConfigurator, model_executor/pool_configurator.py:783-1063@c4af57ff).
-// The configurator without a drafter's layers in the pool, a fused entry or unified memory, none of which
-// the engine takes.
+// The configurator without a fused entry or unified memory, neither of which the engine takes. A drafter's
+// layers are in the full pool through the full cell the split starts from, at the drafter's own per-token
+// size where SGLang charges each draft layer at the target's (:857-889, _full_cell_bytes :917).
 type HybridSWA struct {
 	// SWACellBytes is _swa_cell_bytes: the bytes one token takes across the SWA layers on a rank.
 	SWACellBytes int64
@@ -37,6 +38,18 @@ type SWARequestCapInput struct {
 	DecodeExtraSlots int
 	DisableOverlap   bool
 	ChunkedPrefill   int
+}
+
+// SWARequestCapOf is the request cap that sizes the SWA pool where SWARequestCapPoolConfigurator applies
+// (is_applicable, pool_configurator.py:1124-1138@c4af57ff): max_running_requests set, the radix cache
+// disabled, and chunked prefill on or a decode node. Zero otherwise, where the ratio sizes the SWA pool.
+// The input's MaxRunningRequests is taken from maxRunningRequests.
+func SWARequestCapOf(maxRunningRequests *int, disableRadixCache bool, in SWARequestCapInput) int {
+	if maxRunningRequests == nil || !disableRadixCache || !(in.Decode || in.ChunkedPrefill > 0) || in.Window <= 0 {
+		return 0
+	}
+	in.MaxRunningRequests = *maxRunningRequests
+	return SWARequestCap(in)
 }
 
 // SWARequestCap is compute_swa_request_cap (pool_configurator.py:1066-1103@c4af57ff):

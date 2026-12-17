@@ -124,13 +124,10 @@ func TestHybridSWASplitMatchesTheOracle(t *testing.T) {
 		if a.ChunkedPrefillSize != nil {
 			chunk = *a.ChunkedPrefillSize
 		}
-		decode := a.DisaggregationMode == "decode"
-		if a.MaxRunningRequests != nil && a.DisableRadixCache && (decode || chunk > 0) {
-			s.RequestCap = SWARequestCap(SWARequestCapInput{PageSize: e.PageSize, Window: e.Window, AttnDPSize: max(e.AttnDPSize, 1),
-				MaxRunningRequests: *a.MaxRunningRequests, EvictionInterval: 128, DraftTokens: a.NumDraftTokens,
-				DecodeReserve: 2 * max(a.NumSteps, a.NumDraftTokens), Decode: decode, DecodeExtraSlots: a.DecodeExtraSlots,
-				DisableOverlap: a.DisableOverlapSchedule, ChunkedPrefill: chunk})
-		}
+		s.RequestCap = SWARequestCapOf(a.MaxRunningRequests, a.DisableRadixCache, SWARequestCapInput{PageSize: e.PageSize,
+			Window: e.Window, AttnDPSize: max(e.AttnDPSize, 1), EvictionInterval: 128, DraftTokens: a.NumDraftTokens,
+			DecodeReserve: 2 * max(a.NumSteps, a.NumDraftTokens), Decode: a.DisaggregationMode == "decode",
+			DecodeExtraSlots: a.DecodeExtraSlots, DisableOverlap: a.DisableOverlapSchedule, ChunkedPrefill: chunk})
 		wantCap := g.Configurator == "SWARequestCapPoolConfigurator"
 		if (s.RequestCap > 0) != wantCap || s.RequestCap != g.SWACap {
 			t.Errorf("%s: request cap %d, SGLang's %s with cap %d", e.Name, s.RequestCap, g.Configurator, g.SWACap)
