@@ -185,6 +185,8 @@ by name with its reason, is listed in that section's second row.
 
 ## Named vLLM builds (`vllm_build`, opt-in)
 
+In `fields.json`, a field with `core/engineconfig/testdata/build-only/<build>.yaml` in `evidence.traces` is available only on the builds named by those paths. The `vllm_build` selector cites every named build.
+
 A named build is the pin plus one open vLLM PR's diff at a recorded head (`core/engineconfig/builds.go`). A pool runs one build: there is no build with both PRs. Without `vllm_build` the pool runs the pin, every setting below is refused or unread as the pin does, and every Result is unchanged. Each row below is opt-in under its build only. The oracle runs each build on the pin's wheel with the PR's changed files overlaid: `oracle/overlay/overlay.py` fetches the head and the merge base by commit and checks the diff and every file by sha256 against `oracle/overlay/<PR>/manifest.json` (no vLLM file is committed).
 
 | Feature | Sources | vLLM citation | Owner | Tier | Compared | Status |
