@@ -13,9 +13,15 @@ import "fmt"
 // _plan_page_transfers (vllm/v1/hisparse/coordinator.py:771-831@3b3ffc97) and frees a page's device
 // block only once its spill completes, in _complete_host_writes (:1012-1051@3b3ffc97) — so a
 // device block is never released before its host copy is durable (write-back-before-release). A
-// cold page the request reads again is restored from host (restore=True, :724-770). A released but
-// not-yet-reused GPU copy is revived through the published copies map (:186-190@3b3ffc97: "Lets a
-// host prefix hit come back GPU-resident").
+// cold page the request reads again is restored from host (restore=True, :724-770).
+//
+// SIMPLIFICATION (scaffold): vLLM also keeps a released-but-not-yet-reused GPU copy revivable
+// through the published copies map (coordinator.py:187-188@3b3ffc97: "Lets a host prefix hit come
+// back GPU-resident"; adopted at :278-284, recorded at :361, popped at :366), so a page whose
+// device block is unpinned can come back with NO transfer until the pool actually reuses that
+// block. This model does NOT represent that window: once ReleaseDevice makes a page Cold it must
+// Restore (Revive reports ok only while still device-resident), a conservative over-restore vs the
+// pin. The copies-map revival must be added when HiSparseCoordinator is wired in (#2610).
 type Residency int
 
 const (
@@ -100,9 +106,11 @@ func (p *Page) ReleaseDevice() {
 	p.state = Cold
 }
 
-// Revive reclaims a host-synced page's still-present GPU copy without a transfer: a released but
-// not-yet-evicted GPU copy returns to GPU use. Reported ok only from HostSynced; a cold page's
-// device block is gone and must be restored instead.
+// Revive reclaims a host-synced page's still-present GPU copy without a transfer: while the device
+// block is still held (HostSynced) the page returns to GPU use. Reported ok only from HostSynced; a
+// Cold page must Restore here. NOTE (scaffold simplification): the pin also revives a released
+// (unpinned) page via the copies map until its block is reused (see the Residency doc and #2610);
+// that window is not modelled here, so Cold always restores.
 func (p *Page) Revive() (ok bool) {
 	if p.state != HostSynced {
 		return false

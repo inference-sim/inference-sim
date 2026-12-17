@@ -58,11 +58,18 @@ func (h *HotBuffer) MustReadFromHost(residentUse int) bool {
 	return h.Free(residentUse) < h.watermark
 }
 
-// Lease grants a request blocks hot-buffer blocks from the shared pool, returning the blocks
+// Lease grants a request up to blocks hot-buffer blocks from the shared pool, returning the blocks
 // granted. It is bounded by the shared pool's free-block count after the resident use the caller
 // reports — Free(residentUse) = pool - residentUse - held — so a lease never overdraws the pool the
-// resident KV already occupies (the real preallocation is capped by gpu_pool.get_num_free_blocks(),
-// coordinator.py:753-757@3b3ffc97). A request gets what is left; its leases accumulate across calls.
+// resident KV already occupies.
+//
+// SIMPLIFICATION (scaffold): this is a best-effort partial grant whose leases accumulate across
+// calls. vLLM's hot region is ALL-OR-NOTHING and can RECLAIM evictable blocks to fund a shortfall:
+// try_preallocate_hot (vllm/v1/hisparse/coordinator.py:502-522@3b3ffc97) returns False when
+// upfront > available (:514) or reclaimable < shortfall (:516-517), otherwise preallocates the
+// FULL region (:519-520 -> single_type_kv_cache_manager.py:3209-3222 -> block_pool.get_new_blocks,
+// which raises on shortfall). The all-or-nothing admission and reclaim-to-fund are NOT modelled
+// here yet and must be added when HiSparseCoordinator is wired in (#2610).
 func (h *HotBuffer) Lease(reqID string, blocks, residentUse int) int {
 	if blocks <= 0 {
 		return 0
