@@ -181,6 +181,11 @@ type KVOffload struct {
 	// mode.
 	SimpleCPUOffload bool `yaml:"simple_cpu_offload,omitempty"`
 	LazyOffload      bool `yaml:"lazy_offload,omitempty"`
+	// KVOffloadBackend and DiskCapacityBytes record the SimpleCPUOffloadConnector's disk backend
+	// (kv_offload_backend: "disk", its pool size), so a disk run's trace replays byte-identically
+	// (INV-13). Empty/zero for the cpu backend.
+	KVOffloadBackend  string `yaml:"kv_offload_backend,omitempty"`
+	DiskCapacityBytes int64  `yaml:"disk_capacity_bytes,omitempty"`
 }
 
 // KVOffloadTier is one resolved secondary offload tier. Bandwidths are bytes per

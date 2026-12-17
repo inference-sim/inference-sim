@@ -126,7 +126,10 @@ type OffloadRecord struct {
 	CPUBytesToUse, PerBlockBytes, BlockSize, BlocksPerChunk, TokensPerHash   int64
 	EvictionPolicy                                                           string
 	OffloadPromptOnly, SelfDescribingKVEvents, SimpleCPUOffload, LazyOffload bool
-	Tiers                                                                    []OffloadTierRecord
+	// KVOffloadBackend and DiskCapacityBytes record the SimpleCPUOffloadConnector's disk backend.
+	KVOffloadBackend  string
+	DiskCapacityBytes int64
+	Tiers             []OffloadTierRecord
 }
 
 // OffloadTierRecord is one secondary tier of an OffloadRecord.
@@ -162,6 +165,8 @@ func KVOffloadOfRecord(r *OffloadRecord) runconfig.KVOffloadConfig {
 		SelfDescribingKVEvents: r.SelfDescribingKVEvents,
 		Simple:                 r.SimpleCPUOffload,
 		LazyOffload:            r.LazyOffload,
+		KVOffloadBackend:       r.KVOffloadBackend,
+		DiskCapacityBytes:      r.DiskCapacityBytes,
 	}
 	for _, t := range r.Tiers {
 		c.Tiers = append(c.Tiers, runconfig.KVOffloadTier{

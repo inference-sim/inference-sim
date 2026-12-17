@@ -149,6 +149,9 @@ type Engine struct {
 	pd *pd
 	// off is the engine's KV offload side, nil when it runs none (offload.go).
 	off *offload
+	// simpleOff is the engine's SimpleCPUOffloadConnector side, nil when it runs none
+	// (simpleoffloadworker.go). An engine runs at most one of off / simpleOff.
+	simpleOff *simpleOffload
 	// plan is the PoolPlan the engine's transfers are priced against, and at the node and rack its
 	// workers sit on (Plan); both are zero for a pool that states no placement.
 	plan plan.PoolPlan
@@ -196,6 +199,9 @@ type batchOutput struct {
 	pd *pd
 	// off is the engine's KV offload side, whose completed jobs the workers report likewise.
 	off *offload
+	// simpleOff is the engine's SimpleCPUOffloadConnector side, whose completed load/store events the
+	// workers report likewise (simpleoffloadworker.go).
+	simpleOff *simpleOffload
 }
 
 // Output implements core/engine.GPU.
@@ -701,6 +707,9 @@ func (e *Engine) batchOf(cb core.Batch) (engine.Batch, error) {
 	if e.off != nil {
 		b.TransfersStarted = append(b.TransfersStarted, e.off.started(cb.ID, cb.Out.KVConnectorMetadata)...)
 	}
+	if e.simpleOff != nil {
+		b.TransfersStarted = append(b.TransfersStarted, e.simpleOff.started(cb.ID, cb.Out.KVConnectorMetadata)...)
+	}
 	for _, id := range cb.Out.Preempted {
 		e.reqs[id].preemptions++
 	}
@@ -1097,6 +1106,11 @@ func (e *Engine) TransferDone(id engine.TransferID, ok bool, now engine.Time) er
 	if e.off != nil {
 		// The offload's and the P/D connector's transfers are one sequence of IDs (newEngine).
 		if err := e.off.done(id, ok); !errors.Is(err, engine.ErrUnknownTransfer) {
+			return err
+		}
+	}
+	if e.simpleOff != nil {
+		if err := e.simpleOff.done(id, ok); !errors.Is(err, engine.ErrUnknownTransfer) {
 			return err
 		}
 	}

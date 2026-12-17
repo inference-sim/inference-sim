@@ -73,6 +73,8 @@ var traceKVOffloadFields = map[string]FieldEntry{
 	"Tiers":                  {FieldConsumed, "the secondary tiers below the CPU tier"},
 	"SimpleCPUOffload":       {FieldConsumed, "vLLM's SimpleCPUOffloadConnector in place of the tiered one"},
 	"LazyOffload":            {FieldConsumed, "the simple connector's lazy mode"},
+	"KVOffloadBackend":       {FieldConsumed, "the simple connector's backend: cpu or the local-disk medium"},
+	"DiskCapacityBytes":      {FieldConsumed, "the simple connector's disk-backend pool size"},
 }
 
 var traceKVOffloadTierFields = map[string]FieldEntry{

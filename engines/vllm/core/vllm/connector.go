@@ -457,6 +457,15 @@ func (g *batchOutput) Transfers(b core.Batch) sched.TransferOutcome {
 		}
 		o.FinishedRecving = append(o.FinishedRecving, recv...)
 	}
+	if g.simpleOff != nil {
+		// The SimpleCPUOffloadConnector worker's completed store events (as a map[event]->count that
+		// update_connector_output reads) and completed loads by request id (simpleoffloadworker.go).
+		worker, recv := g.simpleOff.take(b.ID)
+		if worker != nil {
+			o.WorkerMeta = worker
+		}
+		o.FinishedRecving = append(o.FinishedRecving, recv...)
+	}
 	return o
 }
 
