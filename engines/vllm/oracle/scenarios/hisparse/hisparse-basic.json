@@ -21,7 +21,13 @@
    "kv_role": "kv_both"
   }
  },
- "max_steps": 200,
+ "ops": [
+  {"op": "prefill", "req": "a", "tokens": 40},
+  {"op": "complete"},
+  {"op": "prefill", "req": "b", "tokens": 28},
+  {"op": "complete"},
+  {"op": "step", "reqs": ["a", "b"]}
+ ],
  "requests": [
   {
    "id": "a",

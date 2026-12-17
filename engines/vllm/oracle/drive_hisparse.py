@@ -86,41 +86,72 @@ def build(vllm_root, cfg):
     return kv_manager, coordinator
 
 
-def coordinator_state(coordinator, command=None):
+def coordinator_state(coordinator, command, h2d_bytes):
+    """The comprehensive per-step observable state the Go state-trajectory oracle compares: host-pool
+    usage, the in-flight transfers (id, dir, host block, resident blocks, request, page), the
+    transfers planned this step, cumulative host-to-device bytes, per-request hot-buffer leases and
+    hot_required, and per-request residency (valid / pinned-clean / in-flight pages, ready prefix).
+    Everything the coordinator decides, every step — rich enough to catch any divergence."""
     host_pool = coordinator.get_host_block_pool()
-    transfers = []
-    for t in (command.page_transfers if command is not None else ()):
-        transfers.append([int(t.transfer_id), int(t.host_block_id),
-                          [int(x) for x in t.resident_block_ids], bool(t.restore)])
+    pending = []
+    for sid in sorted(coordinator.pending_spills):
+        ps = coordinator.pending_spills[sid]
+        req, pidx = ps.page
+        pending.append([int(sid), bool(ps.restore), int(ps.host_block.block_id),
+                        sorted(int(b.block_id) for b in ps.resident_blocks), req, int(pidx)])
+    planned = [[int(t.transfer_id), int(t.host_block_id),
+                sorted(int(x) for x in t.resident_block_ids), bool(t.restore)]
+               for t in (command.page_transfers if command is not None else ())]
+    hot = {}
+    for hm in coordinator.hot_managers:
+        for req, blocks in hm.req_to_blocks.items():
+            hot[req] = hot.get(req, 0) + len(blocks)
+    hot_required = sorted({req for hm in coordinator.hot_managers for req in getattr(hm, "hot_required", ())})
+    residency = {}
+    for req, st in sorted(coordinator.request_states.items()):
+        residency[req] = {
+            "valid": sorted(int(p) for p in st.valid_pages),
+            "pinned_clean": sorted(int(p) for p in st.pinned_clean),
+            "pending": sorted(int(p) for p in st.pending_pages),
+            "ready_prefix": int(st.ready_prefix_pages),
+        }
     return {
         "host_usage": round(float(host_pool.get_usage()), 9) if host_pool is not None else None,
-        "pending_transfers": len(coordinator.pending_spills),
-        "planned": transfers,
-        "has_pending_work": bool(coordinator.has_pending_work()),
-        "watermark": int(coordinator.transition_watermark),
+        "pending": pending,
+        "planned": planned,
+        "h2d_bytes": int(h2d_bytes),
+        "hot_leases": hot,
+        "hot_required": hot_required,
+        "residency": residency,
     }
 
 
 def run_one(vllm_root, scenario_path):
-    """Construct the real HiSparse object graph on CPU and drive a minimal scripted prefill.
-
-    The drive is guarded: construction is the pivotal feasibility fact (the VllmConfig gates that
-    refuse HiSparse on CPU are bypassed by building KVCacheManager + the coordinator directly), and
-    the minimal allocate_slots/advance/build drive is recorded best-effort with its traceback if any
-    step fails, so one CI dispatch reports both construction and the exact drive error, if any.
-    """
+    """Construct the real HiSparse object graph on CPU and drive the scenario's op sequence,
+    recording the comprehensive coordinator state after each op. Ops (scenario["ops"]):
+      {"op":"prefill","req":ID,"tokens":N}  allocate+cache N tokens for a (new) request, advance it,
+                                            and plan this step's transfers.
+      {"op":"step","reqs":[ID,...]}         advance the named requests and plan, with no new tokens
+                                            (lets residency/write-backs progress).
+      {"op":"complete"}                     acknowledge every in-flight transfer to completion
+                                            (update_spills), the worker mock.
+    The drive is guarded: on any exception the traceback and how far it got are recorded, so one CI
+    dispatch reports the whole trajectory or the exact failing op."""
     import traceback
 
     with open(scenario_path) as f:
         sc = json.load(f)
     cfg = sc["config"]
     kv_manager, coordinator = build(vllm_root, cfg)
-    managers = {
-        "resident": len(coordinator.resident_managers),
-        "hot": len(coordinator.hot_managers),
-        "host_group_id": coordinator.host_group_id,
+    page_bytes = int(cfg.get("kv_page", {}).get("head_size", 1)) * int(cfg.get("kv_page", {}).get("num_kv_heads", 1))
+    result = {
+        "constructed": True,
+        "managers": {"resident": len(coordinator.resident_managers),
+                     "hot": len(coordinator.hot_managers), "host_group_id": coordinator.host_group_id},
+        "watermark": int(coordinator.transition_watermark),
     }
-    result = {"constructed": True, "managers": managers, "initial_state": coordinator_state(coordinator)}
+    steps = []
+    h2d = [0]
 
     drive = {"reached": "start"}
     try:
@@ -131,27 +162,49 @@ def run_one(vllm_root, scenario_path):
 
         init_none_hash(sha256)
         hasher = get_request_block_hasher(cfg["block_size"], sha256, 0)
-        req = sc["requests"][0]
-        params = SamplingParams(max_tokens=req.get("max_tokens", 8))
-        request = Request(request_id=req["id"], prompt_token_ids=list(req["prompt"]),
-                          sampling_params=params, pooling_params=None, arrival_time=0.0,
-                          priority=0, block_hasher=hasher)
-        drive["reached"] = "request_built"
+        requests = {}
+        by_id = {r["id"]: r for r in sc["requests"]}
+        steps.append({"op": "init", "state": coordinator_state(coordinator, None, h2d[0])})
 
-        num_tokens = len(req["prompt"])
-        kv_manager.allocate_slots(request, num_new_tokens=num_tokens, num_new_computed_tokens=0)
-        drive["reached"] = "allocated"
-        request.num_computed_tokens = num_tokens
-        kv_manager.cache_blocks(request, num_tokens)
-        drive["reached"] = "cached"
-        coordinator.advance_scheduled([(req["id"], num_tokens)])
-        drive["reached"] = "advanced"
-        command = coordinator.build_offload_command()
-        drive["reached"] = "command_built"
-        drive["after_prefill"] = coordinator_state(coordinator, command)
+        def complete_all():
+            # Acknowledge every in-flight transfer, one per (single) worker, as the connector's
+            # worker metadata would (connector.py:376-386): enqueue then complete each id. Count the
+            # restores that finish for host-to-device bytes.
+            ids = sorted(coordinator.pending_spills)
+            restored = sum(1 for sid in ids if coordinator.pending_spills[sid].restore)
+            coordinator.update_spills({sid: 1 for sid in ids}, {sid: 1 for sid in ids})
+            h2d[0] += restored * page_bytes
+
+        for i, op in enumerate(sc.get("ops", [])):
+            drive["reached"] = f"op[{i}]:{op.get('op')}"
+            kind = op["op"]
+            if kind == "prefill":
+                rid, n = op["req"], int(op["tokens"])
+                r = by_id[rid]
+                if rid not in requests:
+                    params = SamplingParams(max_tokens=r.get("max_tokens", 1 << 20))
+                    requests[rid] = Request(request_id=rid, prompt_token_ids=list(r["prompt"]),
+                                            sampling_params=params, pooling_params=None,
+                                            arrival_time=float(i), priority=0, block_hasher=hasher)
+                request = requests[rid]
+                kv_manager.allocate_slots(request, num_new_tokens=n, num_new_computed_tokens=0)
+                request.num_computed_tokens = request.num_computed_tokens + n
+                kv_manager.cache_blocks(request, request.num_computed_tokens)
+                coordinator.advance_scheduled([(rid, request.num_computed_tokens)])
+            elif kind == "step":
+                coordinator.advance_scheduled([(rid, requests[rid].num_computed_tokens)
+                                               for rid in op["reqs"]])
+            elif kind == "complete":
+                complete_all()
+            else:
+                raise ValueError(f"unknown op {kind!r}")
+            command = coordinator.build_offload_command()
+            steps.append({"op": kind, "detail": {k: v for k, v in op.items() if k != "op"},
+                          "state": coordinator_state(coordinator, command, h2d[0])})
     except Exception:
         drive["traceback"] = traceback.format_exc()
     result["drive"] = drive
+    result["steps"] = steps
     return result
 
 
