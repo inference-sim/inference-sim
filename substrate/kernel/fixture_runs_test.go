@@ -50,8 +50,8 @@ func runsUnder(l resolve.Layout, c string) bool {
 // and states it from there: the layout of each node and the condition of each collective of a
 // catalog model, as the cases that price a catalog model have always had them. The oracle is frozen
 // to the models it records (#3139): a catalog model it does not record takes what the recorded rows
-// give a node with the same inputs of the engines' sharding rules, as the engines' oracle tests hold
-// it (engines/vllm/core/lowering/shardingoracle_test.go). A node of no catalog model (a synthetic
+// give a node with the same inputs of the engines' sharding rules, as each engine's sharding-oracle
+// test holds it. A node of no catalog model (a synthetic
 // graph), or one whose inputs no recorded model has, has none recorded: its collectives run under
 // the layout's tensor parallelism, or its expert dispatch, and it states no layouts.
 type fixtureMark struct{ tp, emit string }
