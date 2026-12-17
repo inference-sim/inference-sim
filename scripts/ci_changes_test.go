@@ -132,6 +132,13 @@ func TestCIChangesSampleChangeLists(t *testing.T) {
 		{"a script no job but the scripts package reads", []string{"scripts/deliver-gate.sh"}, groupsOf("scripts structure")},
 		{"the filter has its own unit tests: scripts+actionlint only", []string{"scripts/ci-changes.sh"}, groupsOf("scripts actionlint structure")},
 		{"ci.yml defines the jobs' commands: base Go groups, no oracles/substrate", []string{".github/workflows/ci.yml"}, withoutGroups(everything, "vllm", "sglang", "substrate")},
+		// A ci.yml edit narrowed to the jobs whose block changed (#2993): each #job:<id> maps to
+		// that job's own group(s), always plus actionlint+scripts (and structure, as every path).
+		{"ci.yml#job:build narrows to the build group", []string{".github/workflows/ci.yml#job:build"}, groupsOf("build actionlint scripts structure")},
+		{"ci.yml#job:stack narrows to stack", []string{".github/workflows/ci.yml#job:stack"}, groupsOf("stack actionlint scripts structure")},
+		{"ci.yml#job:test fans to the test job's matrix flags", []string{".github/workflows/ci.yml#job:test"}, groupsOf("bytegate cluster cmd core kernel other root scripts sglang substrate vllm actionlint structure")},
+		{"ci.yml#job:oracle-sglang narrows to sglang", []string{".github/workflows/ci.yml#job:oracle-sglang"}, groupsOf("sglang actionlint scripts structure")},
+		{"ci.yml#job:<unknown> fails closed to the ci.yml base groups", []string{".github/workflows/ci.yml#job:zzz"}, withoutGroups(everything, "vllm", "sglang", "substrate")},
 		{"go.sum", []string{"go.sum"}, everything},
 		{"a path no class names", []string{"newdir/file.txt"}, everything},
 		{"two changes add up", []string{"testdata/trace-v3/a.csv", "README.md"},

@@ -242,6 +242,35 @@ classify() {
     # composite actions below, which merely feed those jobs), exercising the commands it edits. It
     # still skips the engine oracles and substrate (a YAML edit can't change engine/substrate
     # behaviour, and those are heavy); the push to main and the nightly run everything.
+    #
+    # A ci.yml edit narrowed to the jobs whose block changed (scripts/ci-changed-jobs.sh, #2993):
+    # map each #job:<id> to that job's own group(s), and always re-lint the YAML (actionlint) and
+    # re-run the shape tests (scripts). The helper fails closed to the bare path below for a
+    # preamble / infra-job / add-or-remove change, so this arm only sees group-gated jobs; an id it
+    # does not know still falls back to the base groups. The map tracks ci.yml's jobs and is held to
+    # it by TestCIChangesJobMapCoversEveryJob.
+    *.github/workflows/ci.yml#job:*)
+      mark actionlint scripts
+      case "${p##*#job:}" in
+        build)                              mark build ;;
+        lint)                               mark lint ;;
+        stack)                              mark stack ;;
+        actionlint)                         ;;
+        claude-md-size)                     mark claudemd ;;
+        ratchets)                           ;;
+        design)                             ;;
+        x31)                                mark substrate ;;
+        test)                               mark bytegate cluster cmd core kernel other root scripts sglang substrate vllm ;;
+        test-shards)                        mark cmd vllm workload ;;
+        test-workload-cmd)                  mark workload cmd ;;
+        test-kernelmodel)                   mark vllm ;;
+        test-llmd|test-llmd-shards)         mark llmd ;;
+        selected-deps|selected-deps-shards) mark selected ;;
+        substrate-*)                        mark substrate ;;
+        vllm-checks|vllm-race|vllm-race-vllmengine|oracle-vllm) mark vllm ;;
+        oracle-sglang)                      mark sglang ;;
+        *)                                  for g in $base_groups structure; do mark "$g"; done ;;
+      esac ;;
     .github/workflows/ci.yml)
       for g in $base_groups structure; do mark "$g"; done ;;
     scripts/test-selected-deps.sh)        mark selected scripts ;;
