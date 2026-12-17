@@ -162,17 +162,24 @@ class ConnectorMonitor:
 
     def ret(self, m, v) -> object:
         if m == "get_num_new_matched_tokens":
+            # tuple[int | None, bool] (base.py:608-658@3b3ffc97): the first element is None when the
+            # connector needs more time and the scheduler must query again (the port's defer path,
+            # offloading.go MatchedTokensOrDefer). Record None as null, never int(None).
             n, async_load = v
-            return [int(n), bool(async_load)]
+            return [None if n is None else int(n), bool(async_load)]
         if m == "build_connector_meta":
             return self._meta(v)
         if m == "request_finished":
+            # tuple[bool, dict | None] (base.py:556-575@3b3ffc97): the kv_transfer_params are None
+            # when the request hands nothing to a remote side (the CPU tier always does).
             delay_free, params = v
             return [bool(delay_free), None if params is None else {str(k): params[k] for k in params}]
         if m == "has_pending_push_work":
             return bool(v)
         if m == "get_external_cache_hit_sources":
-            return {str(k): int(n) for k, n in (v or {}).items()}
+            # dict[CacheHitSource, int] (base.py:643-666@3b3ffc97), or None when the connector
+            # splits nothing; a per-tier count is an int but is recorded as null if ever absent.
+            return {str(k): (None if n is None else int(n)) for k, n in (v or {}).items()}
         if m == "take_events":
             return [getattr(e, "__class__", type(e)).__name__ for e in (v or [])]
         return None
