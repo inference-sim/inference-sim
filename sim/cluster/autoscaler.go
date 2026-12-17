@@ -14,12 +14,12 @@ import (
 	"github.com/sirupsen/logrus"
 )
 
-// VariantSpec identifies a specific hardware configuration for a replica.
+// VariantSpec describes a replica's GPU type and tensor-parallel degree.
 // Used as a map key in GPUInventory.byVariant and carried in ScaleDecision.Variant.
 // Both fields are comparable types (string, int) — safe for use as a Go map key.
-// Use NewVariantSpec to construct — it validates the invariants at the call site (R4).
+// Use NewVariantSpec for a concrete variant (R4).
 type VariantSpec struct {
-	GPUType  string // e.g. "A100-80GB", "H100-80GB"; must not be empty
+	GPUType  string // empty only in PendingPlacement, where it matches any pool
 	TPDegree int    // tensor-parallel degree: 1, 2, 4, 8, 16 (16 spans nodes, #1529); must be ≥1
 }
 
@@ -29,6 +29,12 @@ func NewVariantSpec(gpuType string, tpDegree int) VariantSpec {
 	if gpuType == "" {
 		panic("NewVariantSpec: gpuType must not be empty")
 	}
+	return placementVariant(gpuType, tpDegree)
+}
+
+// placementVariant also accepts a startup placement that can use any pool.
+// The pool supplies its GPU type when the pod is placed.
+func placementVariant(gpuType string, tpDegree int) VariantSpec {
 	if tpDegree < 1 {
 		panic(fmt.Sprintf("NewVariantSpec: tpDegree must be ≥1, got %d", tpDegree))
 	}

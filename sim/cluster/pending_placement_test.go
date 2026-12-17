@@ -21,6 +21,70 @@ func pendingFixture(t *testing.T) *ClusterSimulator {
 	return cs
 }
 
+// A pod deferred at startup can use either pool. A later request for an A100
+// must wait for that GPU type even when the other pool adds a node (#3103).
+func TestPendingPlacement_StartupPodCanUseAnotherPoolAfterScaleUp(t *testing.T) {
+	d := newTestDeploymentConfig(2)
+	d.TP, d.GPUs = 2, 4 // one startup pod fills the A100 node
+	d.NodePools = []NodePoolConfig{newTestPool("a", "A100", 4, 1), newTestPool("b", "B200", 8, 0)}
+	d.NodePools[0].MaxNodes = 1 // only the B200 pool can grow
+	d.ClusterAutoscaler.Policy = ClusterAutoscalerPendingDriven
+	cs := newTestCluster(d, NewSliceRequestSource(nil), nil)
+
+	cs.clock = 10
+	add := ScaleDecision{ModelID: d.Model, Variant: NewVariantSpec("A100", 2), Delta: 1}
+	if err := NewDirectActuator(cs).Apply([]ScaleDecision{add}); err != nil {
+		t.Fatal(err)
+	}
+	q := cs.placement.Pending()
+	if len(q) != 2 || q[0].ModelID != d.Model || q[0].Variant.GPUType != "" || q[0].Variant.TPDegree != 2 || q[0].RequestedAt != 0 {
+		t.Fatalf("pending = %+v, want the startup pod (any GPU, TP 2) first of two", q)
+	}
+	if q[1].Variant != add.Variant || q[1].RequestedAt != cs.clock {
+		t.Fatalf("second placement = %+v, want the A100 request at %d", q[1], cs.clock)
+	}
+
+	// Only the startup pod can trigger provisioning in pool b. The new node
+	// has room for both pods, but the A100 request must stay queued.
+	mustRun(t, cs)
+	inst := cs.instanceByID("instance_1")
+	if inst == nil {
+		t.Fatal("the deferred startup pod was never placed")
+	}
+	if inst.GPU() != "B200" || inst.TPDegree != 2 || len(inst.allocatedGPUIDs) != 4 {
+		t.Errorf("startup pod holds %d %s GPUs at TP %d, want 4 B200 GPUs at TP 2", len(inst.allocatedGPUIDs), inst.GPU(), inst.TPDegree)
+	}
+	if left := cs.placement.Pending(); len(left) != 1 || left[0] != q[1] {
+		t.Errorf("pending after provisioning = %+v, want only %+v", left, q[1])
+	}
+	if err := cs.placement.VerifyConservation(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The startup decode pod already owns its rank. A prefill scale-up waiting for
+// GPUs keeps its role alongside that pod in the same queue.
+func TestPendingPlacement_PDScaleUpWithDeferredStartupPod(t *testing.T) {
+	cs := pdScaleFixture(3, 1, 2) // two prefill pods fit, the decode pod waits
+	add := scaleUp(PoolRolePrefill, 1)
+	if err := NewDirectActuator(cs).Apply([]ScaleDecision{add}); err != nil {
+		t.Fatal(err)
+	}
+	q := cs.placement.Pending()
+	if len(q) != 2 || q[0].Variant.GPUType != "" || q[0].Role != 0 || q[1].Variant != add.Variant || q[1].Role != PoolRolePrefill {
+		t.Fatalf("pending = %+v, want the startup pod then the new prefill pod", q)
+	}
+}
+
+func TestNewVariantSpec_RequiresGPUType(t *testing.T) {
+	defer func() {
+		if recover() == nil {
+			t.Fatal("a concrete variant needs a GPU type")
+		}
+	}()
+	NewVariantSpec("", 1)
+}
+
 // A scale-up with no room is queued, not dropped (#741): it appears in the queue with its model,
 // variant and the time it was requested, a repeat of the same decision does not queue it twice, and
 // the queue is in arrival order.

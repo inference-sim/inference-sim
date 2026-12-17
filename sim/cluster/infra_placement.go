@@ -69,6 +69,7 @@ var ErrNoCapacity = errors.New("no capacity")
 // becomes Ready (#741). The cluster autoscaler reads the queue to decide how many nodes to add.
 type PendingPlacement struct {
 	ModelID string
+	// A startup pod still waiting for a pool has an empty GPU type and retains its requested TP.
 	Variant VariantSpec
 	// RequestedAt is the simulation time (microseconds) the placement was first requested.
 	RequestedAt int64
@@ -80,7 +81,7 @@ type PendingPlacement struct {
 func (pm *PlacementManager) Pending() []PendingPlacement {
 	out := make([]PendingPlacement, len(pm.pendingInsts))
 	for i, p := range pm.pendingInsts {
-		out[i] = PendingPlacement{ModelID: p.model, Variant: NewVariantSpec(p.gpuType, p.tpDegree), RequestedAt: p.requestedAt, Role: p.role}
+		out[i] = PendingPlacement{ModelID: p.model, Variant: placementVariant(p.gpuType, p.tpDegree), RequestedAt: p.requestedAt, Role: p.role}
 	}
 	return out
 }
