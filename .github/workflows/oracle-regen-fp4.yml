@@ -6,7 +6,8 @@ name: oracle-regen-fp4
 # committed by hand. Delete this workflow once the goldens are in. See inference-sim #3140 / PR #3141.
 
 on:
-  workflow_dispatch:
+  push:
+    branches: [onboard/deepseek-r1-0528-fp4]
 
 permissions:
   contents: read
