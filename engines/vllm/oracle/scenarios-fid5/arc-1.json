@@ -1,0 +1,282 @@
+{
+ "calls": [
+  {
+   "ctx": "r1",
+   "key": "k04",
+   "m": "pos",
+   "pos": 16
+  },
+  {
+   "m": "evict",
+   "n": 2,
+   "protected": []
+  },
+  {
+   "m": "evict",
+   "n": 1,
+   "protected": []
+  },
+  {
+   "ctx": "r2",
+   "key": "k06",
+   "m": "pos",
+   "pos": 16
+  },
+  {
+   "ctx": "r2",
+   "key": "k09",
+   "m": "pos",
+   "pos": 32
+  },
+  {
+   "ctx": "r2",
+   "key": "k00",
+   "m": "pos",
+   "pos": 48
+  },
+  {
+   "ctx": "r2",
+   "key": "k07",
+   "m": "pos",
+   "pos": 64
+  },
+  {
+   "m": "evict",
+   "n": 1,
+   "protected": []
+  },
+  {
+   "ctx": "obs",
+   "key": "k00",
+   "m": "get"
+  },
+  {
+   "ctx": "r3",
+   "key": "k06",
+   "m": "pos",
+   "pos": 16
+  },
+  {
+   "chunk": {
+    "id": 0,
+    "ref": 0
+   },
+   "ctx": "r3",
+   "key": "k06",
+   "m": "insert"
+  },
+  {
+   "chunk": {
+    "id": 1,
+    "ref": 0
+   },
+   "ctx": "r1",
+   "key": "k04",
+   "m": "insert"
+  },
+  {
+   "ctx": "r3",
+   "groups": [
+    [
+     "k06"
+    ]
+   ],
+   "insertion_only": [
+    "k06"
+   ],
+   "m": "on_request_finished",
+   "reused": []
+  },
+  {
+   "ctx": "obs",
+   "key": "k08",
+   "m": "get"
+  },
+  {
+   "ctx": "obs",
+   "key": "k11",
+   "m": "get"
+  },
+  {
+   "ctx": "obs",
+   "key": "k08",
+   "m": "get"
+  },
+  {
+   "ctx": "r1",
+   "keys": [
+    "k07"
+   ],
+   "m": "on_store_miss"
+  },
+  {
+   "m": "evict",
+   "n": 2,
+   "protected": [
+    "k06"
+   ]
+  },
+  {
+   "m": "evict",
+   "n": 3,
+   "protected": [
+    "k06"
+   ]
+  },
+  {
+   "ctx": "r4",
+   "key": "k10",
+   "m": "pos",
+   "pos": 16
+  },
+  {
+   "ctx": "r4",
+   "key": "k02",
+   "m": "pos",
+   "pos": 32
+  },
+  {
+   "ctx": "r4",
+   "key": "k11",
+   "m": "pos",
+   "pos": 48
+  },
+  {
+   "ctx": "r4",
+   "key": "k08",
+   "m": "pos",
+   "pos": 64
+  },
+  {
+   "ctx": "r1",
+   "groups": [
+    [
+     "k04"
+    ]
+   ],
+   "insertion_only": [
+    "k04"
+   ],
+   "m": "on_request_finished",
+   "reused": []
+  },
+  {
+   "chunk": {
+    "id": 2,
+    "ref": 0
+   },
+   "ctx": "r4",
+   "key": "k11",
+   "m": "insert"
+  },
+  {
+   "ctx": "r4",
+   "groups": [
+    [
+     "k11"
+    ]
+   ],
+   "insertion_only": [
+    "k11"
+   ],
+   "m": "on_request_finished",
+   "reused": []
+  },
+  {
+   "ctx": "obs",
+   "key": "k00",
+   "m": "get"
+  },
+  {
+   "ctx": "obs",
+   "key": "k01",
+   "m": "get"
+  },
+  {
+   "ctx": "obs",
+   "key": "k02",
+   "m": "get"
+  },
+  {
+   "ctx": "obs",
+   "key": "k03",
+   "m": "get"
+  },
+  {
+   "ctx": "obs",
+   "key": "k04",
+   "m": "get"
+  },
+  {
+   "ctx": "obs",
+   "key": "k05",
+   "m": "get"
+  },
+  {
+   "ctx": "obs",
+   "key": "k06",
+   "m": "get"
+  },
+  {
+   "ctx": "obs",
+   "key": "k07",
+   "m": "get"
+  },
+  {
+   "ctx": "obs",
+   "key": "k08",
+   "m": "get"
+  },
+  {
+   "ctx": "obs",
+   "key": "k09",
+   "m": "get"
+  },
+  {
+   "ctx": "obs",
+   "key": "k10",
+   "m": "get"
+  },
+  {
+   "ctx": "obs",
+   "key": "k11",
+   "m": "get"
+  },
+  {
+   "m": "evict",
+   "n": 1,
+   "protected": []
+  },
+  {
+   "m": "evict",
+   "n": 1,
+   "protected": []
+  },
+  {
+   "m": "evict",
+   "n": 1,
+   "protected": []
+  },
+  {
+   "m": "evict",
+   "n": 1,
+   "protected": []
+  },
+  {
+   "m": "evict",
+   "n": 1,
+   "protected": []
+  },
+  {
+   "m": "evict",
+   "n": 1,
+   "protected": []
+  }
+ ],
+ "description": "ARC eviction fuzz, seed 1, capacity 4",
+ "policy": {
+  "capacity": 4,
+  "kind": "arc"
+ },
+ "seed": 1
+}

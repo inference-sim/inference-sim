@@ -88,13 +88,22 @@ func TestKVOffloadFromDeployment_RefusesWhatTheModelDoesNotImplement(t *testing.
 		!strings.Contains(err.Error(), `scenario "s.yaml"`) || !strings.Contains(err.Error(), "offload.connector_options") {
 		t.Errorf("ResolveKVOffloadConfig: err = %v, want the connector_options refusal naming the scenario", err)
 	}
-	// arc is a valid vLLM policy the cache does not simulate: the shared resolver refuses it.
+	// arc is the OffloadingConnector's second in-tree policy (#2481), modelled by the cache: the
+	// shared resolver accepts it and carries it to the connector.
 	block, err := KVOffloadBlockFromDeployment(&deployment.Offload{Tiers: cpu, EvictionPolicy: "arc"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := ResolveKVOffload(block, nil, 64); err == nil || !strings.Contains(err.Error(), "eviction_policy") {
-		t.Fatalf("arc: err = %v, want the eviction_policy refusal", err)
+	if cfg, err := ResolveKVOffload(block, nil, 64); err != nil || cfg.EvictionPolicy != "arc" {
+		t.Fatalf("arc: cfg.EvictionPolicy = %q, err = %v, want arc accepted", cfg.EvictionPolicy, err)
+	}
+	// A policy that is neither lru nor arc is still refused, naming eviction_policy.
+	fifo, err := KVOffloadBlockFromDeployment(&deployment.Offload{Tiers: cpu, EvictionPolicy: "fifo"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ResolveKVOffload(fifo, nil, 64); err == nil || !strings.Contains(err.Error(), "eviction_policy") {
+		t.Fatalf("fifo: err = %v, want the eviction_policy refusal", err)
 	}
 	// Two configs that differ are reported field by field.
 	a, _ := ResolveKVOffload(&KVOffloadBlock{CPUBytesToUse: ptrInt64(1 << 30)}, nil, 64)

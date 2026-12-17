@@ -45,3 +45,10 @@ nvme_gen4_raid0_8x:
     NVMe U.2 drives in RAID 0 at /raid (PCIe Gen4); the drive model is not public. Its terms are the registry's
     offload_tier_nvme_gen4_raid0_8x_* entries: assumed, scoped to the DGX H100 node, and carried unchanged,
     as assumed, to the other chips.
+nvme_gen4_local:
+  _comment: >-
+    A single local enterprise PCIe Gen4 NVMe SSD (Samsung PM9A3 class; the Micron 7450 PRO is the same class),
+    the medium the SimpleCPUOffloadConnector's disk backend writes whole KV blocks to under disk_path
+    (kv_offload_backend=disk, #3114). Its terms are the registry's offload_tier_nvme_gen4_local_* entries:
+    SOURCED from the Samsung PM9A3 datasheet (PCIe Gen4 sequential read 6,900 MB/s, write 4,100 MB/s), not a
+    BLIS fit and not oracle-measured, so assumed, and the same on every chip since the drive is node-local.

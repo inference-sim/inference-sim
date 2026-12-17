@@ -146,6 +146,10 @@ type offloadConfig struct {
 	KVOffloadBackend string `yaml:"kv_offload_backend,omitempty"`
 	// DiskCapacityBytes is disk_capacity_bytes: the disk pool's size (manager.py:160-163@3b3ffc97).
 	DiskCapacityBytes int64 `yaml:"disk_capacity_bytes,omitempty"`
+	// DiskDeviceClass is the catalog storage device class the disk backend's local file-backed pool
+	// stands for (e.g. nvme_gen4_local): it prices the backend's CPU-mediated transfers through the
+	// kernel's TierTime (BLIS-only, the scenario tier's device; #3114). Empty for the cpu backend.
+	DiskDeviceClass string `yaml:"disk_device_class,omitempty"`
 
 	// env is the engine's environment (the engine block's env:), which the p2p tier reads its
 	// VLLM_P2P_* limits and the hash seed from. It is not a key of the block.
@@ -213,19 +217,9 @@ type offload struct {
 // vllm/v1/core/kv_cache_planning.py:1551-1562@3b3ffc97).
 func buildOffload(s *sched.Scheduler, c *offloadConfig, spec sched.Spec, method string, prefixCaching bool, layout offloadLayoutFacts, at plan.Endpoint, install installer) (*offload, error) {
 	if c.Connector == simpleCPUConnector {
-		// The SimpleCPUOffloadConnector's scheduler-side model is implemented
-		// (core/connector/simplecpu, buildSimpleCPUOffload). Validate+construct it so a malformed
-		// config is refused by name here, then report the one remaining gap: the worker-side
-		// transfer translation through the engine (engine.Transfer pricing) and the sched.Connector
-		// adapter are not yet threaded, gated on the oracle diff-test (#2604 / #3114). Until
-		// registry/connectors.yaml marks it modelled, a run must not configure it.
-		if _, err := buildSimpleCPUOffload(s, c); err != nil {
-			return nil, err
-		}
-		return nil, fmt.Errorf("vllm: kv_offload.connector SimpleCPUOffloadConnector: its scheduler-side model is "+
-			"implemented (core/connector/simplecpu) and this config validates, but the worker-side transfer "+
-			"translation through the engine is not yet wired, gated on the oracle diff-test (%s / #3114); "+
-			"registry/connectors.yaml does not yet mark it modelled", issueSim+"2604")
+		// The SimpleCPUOffloadConnector is built by buildSimpleOffload (simpleoffload.go) and dispatched
+		// from buildConnectors, not here; reaching buildOffload with it is a wiring bug.
+		return nil, fmt.Errorf("vllm: kv_offload.connector SimpleCPUOffloadConnector is built by buildSimpleOffload, not buildOffload")
 	}
 	if c.Connector != "OffloadingConnector" {
 		return nil, fmt.Errorf("vllm: kv_offload.connector %q is not modelled through the engine (modelled: "+
@@ -369,7 +363,7 @@ func buildOffload(s *sched.Scheduler, c *offloadConfig, spec sched.Spec, method 
 	}
 	conn, err := offloading.New(offloading.Config{RetentionInterval: retention, Groups: groups, KVGroups: kvGroups, BlocksPerChunk: bpc, TokensPerHash: s.KV.HashBlockSize(),
 		NumChunks: chunks, OffloadPromptOnly: promptOnly, PrefixCaching: prefixCaching, Workers: world,
-		Manager: tiers.manager()})
+		EvictionPolicy: c.EvictionPolicy, Manager: tiers.manager()})
 	if err != nil {
 		return nil, fmt.Errorf("vllm: %w", err)
 	}
@@ -530,6 +524,18 @@ func (o *offload) take(batch int) (jobs []offloading.Completion, recv []string) 
 func offloadTiers(c *offloadConfig) []plan.KVTier {
 	if c == nil {
 		return nil
+	}
+	if c.Connector == simpleCPUConnector {
+		// The SimpleCPUOffloadConnector has one tier, the medium its backend names: host DRAM
+		// (cpu_dram) for the cpu backend, a local disk device class for the disk backend. The move
+		// is priced at that device, so it must be a device of the pool's plan (CheckTransfer).
+		device := placement.CPUDRAM
+		bytes := c.CPUBytes
+		if c.KVOffloadBackend == "disk" {
+			device = c.DiskDeviceClass
+			bytes = c.DiskCapacityBytes
+		}
+		return []plan.KVTier{{Device: device, Bytes: units.Rank(units.Bytes(bytes / int64(max(c.Workers, 1))))}}
 	}
 	cpu := plan.KVTier{Device: placement.CPUDRAM, Bytes: units.Rank(units.Bytes(c.CPUBytes / int64(max(c.Workers, 1))))}
 	return append([]plan.KVTier{cpu}, secondaryPlanTiers(c)...)

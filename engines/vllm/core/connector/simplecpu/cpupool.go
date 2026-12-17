@@ -9,6 +9,8 @@
 
 package simplecpu
 
+import "fmt"
+
 // Block is one host (CPU/disk) KV block (vllm/v1/core/kv_cache_utils.py KVCacheBlock@3b3ffc97): its
 // id, whether it is the null block, its pin/reference count, and, when cached, its primary block
 // hash and the token count that hash covers (block_hash_num_tokens).
@@ -182,9 +184,13 @@ func (p *BlockPool) FreeBlocks(blocks []*Block, evictFirst bool) {
 		if b == nil || b.isNull {
 			continue
 		}
-		if b.ref > 0 {
-			b.ref--
+		if b.ref == 0 {
+			// vLLM's BlockPool.free_blocks decrements unconditionally and assumes a positive ref
+			// count (block_pool.py:804-845@3b3ffc97); a free of a block already at zero is a double
+			// free in the caller. Fail loud, as the sibling kv.Pool does, rather than silently clamp.
+			panic(fmt.Sprintf("simplecpu: freeing block %d at ref count 0 (a double free)", b.ID))
 		}
+		b.ref--
 		if b.ref == 0 && !b.inFree {
 			if evictFirst {
 				p.pushHead(b)
