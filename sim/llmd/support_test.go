@@ -57,6 +57,37 @@ func TestCheckMetricSpecs(t *testing.T) {
 	}
 }
 
+func TestCheckMetricSpecsThroughEngineConfigs(t *testing.T) {
+	const config = `apiVersion: llm-d.ai/v1
+kind: EndpointPickerConfig
+plugins:
+- type: core-metrics-extractor
+  parameters:
+    engineConfigs:
+    - name: vllm
+      %s: %s
+`
+	for _, tc := range []struct{ key, published string }{
+		{"deferredRequestsSpec", "vllm:num_requests_waiting"},
+		{"cacheTotalTokensSpec", "vllm:kv_offload_config_info"},
+		{"cacheOffloadDetectionSpec", "vllm:kv_offload_total_bytes_total"},
+	} {
+		t.Run(tc.key+"/unpublished", func(t *testing.T) {
+			const missing = "vllm:unpublished"
+			err := refusal(t, testDeployment(2), fmt.Sprintf(config, tc.key, missing), nil)
+			want := fmt.Sprintf("%s %q", tc.key, missing)
+			if err == nil || !strings.Contains(err.Error(), want) {
+				t.Fatalf("want refusal naming %s, got %v", want, err)
+			}
+		})
+		t.Run(tc.key+"/published", func(t *testing.T) {
+			if err := refusal(t, testDeployment(2), fmt.Sprintf(config, tc.key, tc.published), nil); err != nil {
+				t.Fatalf("refused a published series: %v", err)
+			}
+		})
+	}
+}
+
 func TestPrecisePrefixWithAnotherBlockSizeIsRefused(t *testing.T) {
 	// llm-d's test/e2e/artifacts/config/epp-precise-prefix-cache-config.yaml
 	config := `# Sample EPP config: split precise-prefix-cache pipeline
