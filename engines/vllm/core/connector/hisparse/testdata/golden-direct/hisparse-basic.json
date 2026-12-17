@@ -17,7 +17,7 @@
   "resident": 1
  },
  "provenance": {
-  "blis_vllm_commit": "2c8ed01b60087c6aa845ef2d6caa7de41ccedb90",
+  "blis_vllm_commit": "e50aa2915fd44617cf9432323208cc7715ec9b4d",
   "lockfile_sha256": "80a8e7ca785964dad798d5ac56e57434258a2baa60aa56fdd80cc8ca3e608f1a",
   "mock_version": "gpu-mock/16+8ff2d943439c",
   "mocks": [
@@ -57,7 +57,7 @@
   "model": "facebook/opt-125m",
   "model_revision": "27dcfa74d334bc871f3234de431e71c6eeba5dd6",
   "oracle_inputs": {
-   "oracle/drive_hisparse.py": "435a1f6949ae932b50539478276b5dcd5e552632256c80f684694667e481980e",
+   "oracle/drive_hisparse.py": "8aaba1e48d9b11808cc807401fc7775545f3d892f44ba91052cf592a295009d8",
    "oracle/mocks.json": "48ceff83ac21f02e965c51d465a97e53c6aa45ff1427375f9158b8faaeacd962",
    "oracle/requirements.lock": "94fc11a3d64443100a9e790415b27ce45f86847723a019ffca97f71a57759ef2",
    "oracle/run_scheduler.py": "58553b072c72996f3ef84bd20ef9ec158162a8383964b1ebbc7fbf1085830911",
