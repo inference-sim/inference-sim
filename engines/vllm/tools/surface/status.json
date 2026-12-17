@@ -1787,9 +1787,13 @@
    "why": "the CPU tier"
   },
   "offload_medium:STORAGE": {
-   "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2621",
-   "why": "the fs and obj secondary tiers"
+   "status": "modelled",
+   "evidence": [
+    "oracle/scenarios/tiering",
+    "core/connector/tiering/testdata/golden",
+    "oracle/scenarios/simplecpu"
+   ],
+   "why": "the medium of the fs and obj secondary tiers (both modelled over the CPU primary tier, a STORAGE chunk priced on its device_class offload_tier_<device>_* coefficients) and of the SimpleCPUOffloadConnector disk backend (#3114); the storage-tier chunk's decisions are diff-tested against vLLM 3b3ffc97 (oracle/scenarios/tiering obj-*/fs-*, oracle/scenarios/simplecpu disk), the transfer timing sourced and graded G2 as every secondary tier's is (#2621)"
   },
   "offload_spec:CPUOffloadingSpec": {
    "status": "modelled",
@@ -1918,7 +1922,7 @@
     "core/connector/tiering/testdata/golden",
     "core/vllm/offloadtiers_test.go"
    ],
-   "why": "over the CPU primary tier; each job a transfer to or from the tier's device_class, priced on its offload_tier_<device>_* coefficients; the lookup worker and thread pool timed by named substitution (inference-sim/inference-sim#2437); store backpressure refused (inference-sim/inference-sim#2484)"
+   "why": "over the CPU primary tier; each job a transfer to or from the tier's device_class, priced on its offload_tier_<device>_* coefficients; both I/O regimes priced (inference-sim/inference-sim#2462): O_DIRECT on the device rates, and the buffered (page-cache) fallback vLLM takes where O_DIRECT is unsupported (direct_io: false; tiering/fs/manager.py:181-191@3b3ffc97) on the device rate composed in series with a host page-cache copy (host_page_cache_copy_rate, assumed/G2 — a single-stream STREAM Copy figure; an upper bound, as the page cache's read-hit and deferred-write speed-ups are not modelled); the lookup worker and thread pool timed by named substitution (inference-sim/inference-sim#2437); store backpressure refused (inference-sim/inference-sim#2484)"
   },
   "secondary_tier:kvcr": {
    "status": "refused",

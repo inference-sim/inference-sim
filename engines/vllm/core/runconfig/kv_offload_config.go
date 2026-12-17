@@ -194,7 +194,9 @@ type KVOffloadTier struct {
 	// but a simulator cannot probe the operator's disk and the two modes have
 	// substantially different physics. BLIS requires it to be declared per fs tier
 	// (enforced in the resolver) and records it, since a buffered-I/O trace is not
-	// comparable to a direct-I/O one. BLIS-only; no vLLM knob.
+	// comparable to a direct-I/O one. Both regimes are priced (#2462): true on the
+	// device's O_DIRECT rates (TierTime), false on the buffered page-cache regime
+	// (TierTimeBuffered). BLIS-only; no vLLM knob.
 	DirectIO bool
 
 	// DeviceClass is a BLIS-only informational echo of the device_class that resolved

@@ -1,0 +1,25 @@
+{
+ "description": "request_finished for a request on_new_request never saw: the untracked path (scheduler.py:1937-1943@3b3ffc97) tells the manager the request started and finished at once. No feature finishes a request the connector never admitted; this drives it, then asks has_pending_push_work.",
+ "config": {
+  "max_num_seqs": 4,
+  "max_num_batched_tokens": 16,
+  "block_size": 4,
+  "num_blocks": 12,
+  "max_model_len": 256,
+  "enable_prefix_caching": true,
+  "scheduling_policy": "fcfs",
+  "kv_page": {"num_kv_heads": 1, "head_size": 512},
+  "connector": {
+   "name": "OffloadingConnector",
+   "kv_role": "kv_both",
+   "extra_config": {"cpu_bytes_to_use": 262144, "offload_prompt_only": false}
+  }
+ },
+ "requests": [
+  {"id": "ghost", "prompt": [11387, 23257, 18659, 12058, 15436, 8636, 11653, 9906], "max_tokens": 4}
+ ],
+ "ops": [
+  {"op": "finish", "req": "ghost", "block_ids": []},
+  {"op": "pending"}
+ ]
+}

@@ -332,8 +332,56 @@ def nvme_gen4_local() -> list[list[str]]:
     return out
 
 
+# --- host_page_cache_copy_rate ---------------------------------------------------------------
+#
+# A SOURCED host property (🟨), not a tier. When an fs offload tier's filesystem rejects O_DIRECT
+# (overlayfs, some NFS mounts, older tmpfs), vLLM falls back to BUFFERED I/O
+# (vllm/v1/kv_offload/tiering/fs/manager.py:181-191@3b3ffc97; probe_o_direct in fs/io.py:42@3b3ffc97,
+# which OR's O_DIRECT into the open iff the probe succeeds). Buffered I/O moves the same bytes over
+# the same device, but through the host page cache: every transfer additionally pays a host-memory
+# copy between the user buffer and the page cache (copy_to_user / copy_from_user). The kernel's
+# TierTimeBuffered composes THIS rate in series with the tier's device rate (inference-sim#2462).
+# It is a HOST property, not a tier's, so it has no offload_tier_ prefix and is one entry per chip,
+# the same figure everywhere (nothing about a single-stream host memcpy depends on the GPU).
+
+PAGE_CACHE_SOURCES = [
+    src("publication",
+        "John D. McCalpin, STREAM: Sustainable Memory Bandwidth in High Performance Computers "
+        "(https://www.cs.virginia.edu/stream/, accessed 2026-12-17): the standard single-kernel "
+        "memory-bandwidth benchmark; the Copy kernel is the memcpy this rate stands for", "primary"),
+    src("publication",
+        "Single-core STREAM Copy on an Intel Xeon Platinum 8592+ 'Emerald Rapids' (8 channels of "
+        "DDR5-5600): ~12.5 GB/s, range 11.8-13.5 "
+        "(https://notes.elimelt.com/systems/operating-systems/benchmarks/bandwidth, accessed "
+        "2026-12-17) — a measured single-thread DRAM-resident copy figure of a modern server core", "supporting"),
+]
+
+PAGE_CACHE_RATIONALE = (
+    "ASSUMED HOST PROPERTY (G2), not a datasheet figure of a device and not a BLIS fit: the rate at "
+    "which the host copies bytes between a user buffer and the page cache (copy_to_user / "
+    "copy_from_user) on a single stream, which buffered-I/O offload pays IN SERIES with the device "
+    "transfer (vLLM's O_DIRECT fallback, tiering/fs/manager.py:181-191@3b3ffc97; inference-sim#2462). "
+    "12,500 MB/s is a single-core STREAM Copy figure on a modern DDR5 server core (Intel Emerald "
+    "Rapids, 8 x DDR5-5600, ~12.5 GB/s). The dimension is bytes per microsecond (= MB/s), the unit "
+    "TierTimeBuffered needs. The CAVEAT is its size: a single-stream memcpy, not a device rate. A "
+    "DDR4 server core sits lower (~8-10 GB/s) and the kernel copy_to_user path can run slower than a "
+    "bare userspace memcpy, so the figure is OPTIMISTIC on older or contended hosts; it is the same on "
+    "every chip because a host memcpy does not depend on the GPU, and it makes buffered I/O a touch "
+    "slower than O_DIRECT (the extra copy), which is the conservative direction. The regime's two "
+    "page-cache SPEED-UPS — a read served from a recently-written block still cached, and a write that "
+    "returns before its asynchronous writeback — are NOT modelled, both in the faster direction, so "
+    "TierTimeBuffered is an upper bound. To replace it, time copy_to_user / copy_from_user (or a "
+    "single-thread memcpy of the KV block size) on the operator's host and fit bytes / rate."
+)
+
+
+def page_cache_copy_rate() -> list[list[str]]:
+    return [entry("host_page_cache_copy_rate", 12500.0, "bytes_per_us", "assumed", CHIPS,
+                  PAGE_CACHE_SOURCES, PAGE_CACHE_RATIONALE)]
+
+
 def all_entries() -> list[list[str]]:
-    return classes() + cpu_dram() + raid() + nvme_gen4_local()
+    return classes() + cpu_dram() + raid() + nvme_gen4_local() + page_cache_copy_rate()
 
 
 HEADER = """\

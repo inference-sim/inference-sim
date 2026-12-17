@@ -120,8 +120,8 @@ func TestRunTimeFailuresNeverPriceAFreeTransfer(t *testing.T) {
 		}()
 		f()
 	}
-	mustPanic("an unknown tier", func() { TierTicks(p.Prefill, "no-such-tier", true, 4096, 1, returning) })
-	if got := TierTicks(p.Prefill, KernelCPUTier, true, 4096, 1, noFatal(t)); got <= 0 {
+	mustPanic("an unknown tier", func() { TierTicks(p.Prefill, "no-such-tier", true, 4096, 1, false, returning) })
+	if got := TierTicks(p.Prefill, KernelCPUTier, true, 4096, 1, false, noFatal(t)); got <= 0 {
 		t.Errorf("a known tier: %d ticks, want a positive price", got)
 	}
 	// The handoff demand's run-time failure: a demand the kernel could not give.
@@ -277,7 +277,7 @@ func TestPriceColocatedOffload(t *testing.T) {
 	}
 	var none runconfig.KVOffloadConfig
 	ticks, err := PriceColocatedOffload(m, &none, OffloadPricing{BlockSizeTokens: 64, KVCPUBlocks: 10}, noFatal(t))
-	want, terr := tierTicks(m, KernelCPUTier, false, m.Kernel().SequenceVariableBytes(64), 1)
+	want, terr := tierTicks(m, KernelCPUTier, false, m.Kernel().SequenceVariableBytes(64), 1, false)
 	if err != nil || terr != nil || ticks != want || ticks <= 0 {
 		t.Errorf("legacy CPU tier: %d ticks (%v), want the kernel's %d (%v)", ticks, err, want, terr)
 	}
@@ -289,6 +289,44 @@ func TestPriceColocatedOffload(t *testing.T) {
 	if _, err := PriceColocatedOffload(m, &noClass, OffloadPricing{BlockSizeTokens: 64}, noFatal(t)); err == nil ||
 		!strings.Contains(err.Error(), "names no device_class") {
 		t.Errorf("a tier with no device class: %v", err)
+	}
+}
+
+// #2462: a secondary fs tier whose filesystem would reject O_DIRECT (direct_io: false) is no
+// longer refused at pricing. It is priced on the buffered (page-cache) regime (TierTimeBuffered),
+// which is slower than the same tier under O_DIRECT because of the extra host page-cache copy.
+func TestPriceColocatedOffload_BufferedTierIsPricedNotRefused(t *testing.T) {
+	m, err := kernelmodel.Open("glm-5-h200-tp8-mtp3.yaml", vendoredRepos(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	mk := func(directIO bool) runconfig.KVOffloadConfig {
+		return runconfig.KVOffloadConfig{Enabled: true, CPUBytesToUse: 1 << 34, BlockSize: 64, BlocksPerChunk: 1,
+			TokensPerHash: 64, EvictionPolicy: "lru", PerBlockBytes: 1,
+			Tiers: []runconfig.KVOffloadTier{{Type: "fs", RootDir: "/x", NReadThreads: 16, NWriteThreads: 16,
+				DeviceClass: "nvme_gen4", DirectIO: directIO}}}
+	}
+	direct := mk(true)
+	if _, err := PriceColocatedOffload(m, &direct, OffloadPricing{BlockSizeTokens: 64}, noFatal(t)); err != nil {
+		t.Fatalf("an O_DIRECT tier was refused: %v", err)
+	}
+	buffered := mk(false)
+	if _, err := PriceColocatedOffload(m, &buffered, OffloadPricing{BlockSizeTokens: 64}, noFatal(t)); err != nil {
+		t.Fatalf("a direct_io: false tier was refused, but #2462 prices the buffered regime: %v", err)
+	}
+	if direct.Tiers[0].ServiceTime == nil || buffered.Tiers[0].ServiceTime == nil {
+		t.Fatal("no ServiceTime pricer installed on the secondary tier")
+	}
+	const bytes = 1 << 20
+	for _, write := range []bool{true, false} {
+		dd := direct.Tiers[0].ServiceTime(write, bytes, 1)
+		bb := buffered.Tiers[0].ServiceTime(write, bytes, 1)
+		if dd <= 0 || bb <= 0 {
+			t.Fatalf("write=%v: non-positive price direct=%d buffered=%d", write, dd, bb)
+		}
+		if bb <= dd {
+			t.Errorf("write=%v: buffered %d ticks not slower than O_DIRECT %d; the page-cache copy must cost", write, bb, dd)
+		}
 	}
 }
 
@@ -314,7 +352,7 @@ func TestPoolsPriceOffload(t *testing.T) {
 	if err != nil || !ok || pre.TicksPerBlock <= 0 || dec.TicksPerBlock <= 0 {
 		t.Fatalf("legacy tier under a MultiConnector: %+v %+v %v %v", pre, dec, ok, err)
 	}
-	wantPre, _ := tierTicks(p.Prefill, KernelCPUTier, false, p.Prefill.Kernel().SequenceVariableBytes(64), 1)
+	wantPre, _ := tierTicks(p.Prefill, KernelCPUTier, false, p.Prefill.Kernel().SequenceVariableBytes(64), 1, false)
 	if pre.TicksPerBlock != wantPre {
 		t.Errorf("prefill reload %d ticks, want its own kernel's %d", pre.TicksPerBlock, wantPre)
 	}
@@ -375,7 +413,7 @@ func TestTierTicks_RoundUpToAWholeTick(t *testing.T) {
 	found := false
 	for _, bytes := range []int64{1, 1000, 4097, 65537, 1 << 20, 3<<20 + 7} {
 		d := m.Kernel().TierTime(KernelCPUTier, kernel.DirectionFromTier, bytes, 1)
-		got, err := tierTicks(m, KernelCPUTier, false, bytes, 1)
+		got, err := tierTicks(m, KernelCPUTier, false, bytes, 1, false)
 		if err != nil {
 			t.Fatal(err)
 		}

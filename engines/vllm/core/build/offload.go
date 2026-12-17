@@ -304,8 +304,9 @@ func resolveKVOffloadTier(index int, tb KVOffloadTierBlock, devices map[string]K
 	}
 
 	// direct_io: REQUIRED — BLIS makes vLLM's runtime O_DIRECT probe an explicit
-	// config axis (a simulator cannot probe the operator's disk). No silent default. A run
-	// refuses direct_io: false (priceOffload): the kernel prices only O_DIRECT I/O.
+	// config axis (a simulator cannot probe the operator's disk). No silent default. Both
+	// regimes are priced: direct_io: true on the device's O_DIRECT rates, direct_io: false
+	// on the buffered (page-cache) regime (priceOffload, TierTimeBuffered; #2462).
 	if tb.DirectIO == nil {
 		return tier, fmt.Errorf("kv_offload: secondary_tiers[%d].direct_io must be set explicitly (BLIS makes vLLM's runtime O_DIRECT probe an explicit config axis rather than guess the operator's disk)", index)
 	}

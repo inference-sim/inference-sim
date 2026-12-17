@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/inference-sim/inference-sim/substrate/contracts/kernel"
+	"github.com/inference-sim/inference-sim/substrate/contracts/spec/coefficient"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/deployment"
 
 	"github.com/inference-sim/inference-sim/engines/vllm/core/engineconfig"
@@ -558,13 +559,25 @@ const KernelCPUTier = "cpu_dram"
 // tierTicks is m's kernel's price for one transfer, in whole ticks rounded up: a transfer is
 // not done until its last byte lands. An unknown tier is refused rather than charged the
 // kernel's unbounded sentinel, which would stall the clock.
-func tierTicks(m *kernelmodel.Model, tier string, toTier bool, bytes int64, inService int) (int64, error) {
+func tierTicks(m *kernelmodel.Model, tier string, toTier bool, bytes int64, inService int, buffered bool) (int64, error) {
 	dir := kernel.DirectionFromTier
 	if toTier {
 		dir = kernel.DirectionToTier
 	}
 	d := m.Kernel().TierTime(tier, dir, bytes, inService)
+	if buffered {
+		// A direct_io: false tier fell back to buffered (page-cache) I/O: the device transfer
+		// in series with a host page-cache copy (#2462).
+		d = m.Kernel().TierTimeBuffered(tier, dir, bytes, inService)
+	}
 	if d >= time.Duration(math.MaxInt64/2) {
+		if buffered {
+			return 0, fmt.Errorf("the kernel cannot price a %d-byte buffered-I/O transfer %s storage tier %q "+
+				"(direct_io: false): either the catalog's %s names no such tier, or the scenario's coefficient "+
+				"sets carry no offload_tier_%s_* entries, or no %s, for the hardware (the set cost-model-offload-tiers)",
+				bytes, map[bool]string{true: "to", false: "from"}[toTier], tier, CatalogStorageDevicesRelPath, tier,
+				coefficient.HostPageCacheCopyRate)
+		}
 		return 0, fmt.Errorf("the kernel cannot price a %d-byte transfer %s storage tier %q: "+
 			"either the catalog's %s names no such tier, or the scenario's coefficient sets carry "+
 			"no offload_tier_%s_* entries for the hardware (the set cost-model-offload-tiers)",
@@ -574,9 +587,10 @@ func tierTicks(m *kernelmodel.Model, tier string, toTier bool, bytes int64, inSe
 }
 
 // TierTicks is tierTicks for a transfer the up-front checks priced already; an error then is a
-// broken kernel mid-run, reported through fatal.
-func TierTicks(m *kernelmodel.Model, tier string, toTier bool, bytes int64, inService int, fatal Fatal) int64 {
-	t, err := tierTicks(m, tier, toTier, bytes, inService)
+// broken kernel mid-run, reported through fatal. buffered selects the page-cache regime of a
+// direct_io: false tier (TierTimeBuffered).
+func TierTicks(m *kernelmodel.Model, tier string, toTier bool, bytes int64, inService int, buffered bool, fatal Fatal) int64 {
+	t, err := tierTicks(m, tier, toTier, bytes, inService, buffered)
 	if err != nil {
 		failRun(fatal, err)
 	}
@@ -669,41 +683,40 @@ func priceOffload(m *kernelmodel.Model, cfg *runconfig.KVOffloadConfig, in Offlo
 					"the kernel prices a tier by its catalog device, so every tier must name one",
 					i)
 			}
-			// A catalog device's rates are O_DIRECT rates; buffered (page-cache) I/O, vLLM's
-			// fallback where O_DIRECT is unsupported, is another regime the kernel does not
-			// price yet (inference-sim/inference-sim#2462), so it is refused rather than priced as O_DIRECT.
-			if !cfg.Tiers[i].DirectIO {
-				return 0, fmt.Errorf("kv_offload secondary_tiers[%d] (%s) uses buffered I/O (direct_io: "+
-					"false), which the kernel does not price (inference-sim/inference-sim#2462); only "+
-					"direct_io: true tiers can be simulated", i, class)
-			}
-			// Price one real block each way up front, so an unknown device or one with no
-			// bandwidth in a direction is refused now rather than at its first transfer.
+			// A catalog device's rates are O_DIRECT rates. Buffered (page-cache) I/O -- vLLM's
+			// fallback where O_DIRECT is unsupported (direct_io: false) -- is a different regime
+			// the kernel prices through TierTimeBuffered: the device transfer in series with a host
+			// page-cache copy (inference-sim/inference-sim#2462). A buffered tier whose scenario
+			// carries no host_page_cache_copy_rate is refused up front by the probe below.
+			buffered := !cfg.Tiers[i].DirectIO
+			// Price one real block each way up front, so an unknown device, one with no
+			// bandwidth in a direction, or a buffered tier the sets cannot price, is refused now
+			// rather than at its first transfer.
 			for _, toTier := range []bool{true, false} {
-				if _, err := tierTicks(m, class, toTier, perBlock, 1); err != nil {
+				if _, err := tierTicks(m, class, toTier, perBlock, 1, buffered); err != nil {
 					return 0, err
 				}
 			}
 			cfg.Tiers[i].ServiceTime = func(write bool, bytes int64, inService int) int64 {
-				return TierTicks(m, class, write, bytes, inService, fatal)
+				return TierTicks(m, class, write, bytes, inService, buffered, fatal)
 			}
 		}
 		// vLLM's CPU->GPU loads run one at a time on the handler's stream chain
 		// (kv_offload/cpu/worker.py:617-621@3b3ffc97), so each is priced alone.
-		if _, err := tierTicks(m, KernelCPUTier, false, perBlock, 1); err != nil {
+		if _, err := tierTicks(m, KernelCPUTier, false, perBlock, 1, false); err != nil {
 			return 0, err
 		}
 		cfg.CPULoadTime = func(bytes int64) int64 {
-			return TierTicks(m, KernelCPUTier, false, bytes, 1, fatal)
+			return TierTicks(m, KernelCPUTier, false, bytes, 1, false, fatal)
 		}
 		if cfg.Simple {
 			// The Simple connector's stores are device-to-host copies on their own stream
 			// (vllm/v1/simple_kv_offload/worker.py:182-185, 347-369@3b3ffc97).
-			if _, err := tierTicks(m, KernelCPUTier, true, perBlock, 1); err != nil {
+			if _, err := tierTicks(m, KernelCPUTier, true, perBlock, 1, false); err != nil {
 				return 0, err
 			}
 			cfg.CPUStoreTime = func(bytes int64) int64 {
-				return TierTicks(m, KernelCPUTier, true, bytes, 1, fatal)
+				return TierTicks(m, KernelCPUTier, true, bytes, 1, false, fatal)
 			}
 			if cfg.LazyOffload {
 				// target_free: 2 x ceil(max_num_batched_tokens / block_size) for one
@@ -715,7 +728,7 @@ func priceOffload(m *kernelmodel.Model, cfg *runconfig.KVOffloadConfig, in Offlo
 	if in.KVCPUBlocks <= 0 {
 		return 0, nil
 	}
-	return tierTicks(m, KernelCPUTier, false, perBlock, 1)
+	return tierTicks(m, KernelCPUTier, false, perBlock, 1, false)
 }
 
 // PoolOffload is one pool's offload as its own kernel sizes and prices it.
