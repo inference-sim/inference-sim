@@ -124,7 +124,10 @@ def run_sequence(vllm_root: str, path: str) -> dict:
                         # A request the scheduler never saw: request_finished's untracked path
                         # (scheduler.py:1937-1943@3b3ffc97).
                         req = make_request(Request, hasher, by_id[op["req"]], float(i))
-                    cs.request_finished(req, op.get("block_ids", []))
+                    # OffloadingConnectorScheduler.request_finished(self, request) takes no block_ids
+                    # (scheduler.py:1907-1910@3b3ffc97); the base's block_ids argument is dropped by
+                    # the override, which reads the request's own blocks.
+                    cs.request_finished(req)
                 elif kind == "pending":
                     cs.has_pending_push_work()
                 else:

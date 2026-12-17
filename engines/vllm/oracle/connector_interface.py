@@ -153,11 +153,8 @@ class ConnectorMonitor:
                 out["block_ids"] = bids
         elif m == "get_external_cache_hit_sources":
             out["num_external_tokens"] = int(a["num_external_tokens"])
-        elif m == "request_finished":
-            bid = a.get("block_ids")
-            if bid is not None:
-                out["block_ids"] = [[int(b) for b in g] for g in bid] if bid and isinstance(bid[0], (list, tuple)) \
-                    else [int(b) for b in bid]
+        # request_finished takes only (self, request) at the pin (scheduler.py:1907-1910@3b3ffc97):
+        # no block_ids argument, so "req" alone is its argument record.
         return out
 
     def ret(self, m, v) -> object:

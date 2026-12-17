@@ -4,32 +4,42 @@ package offloading
 
 import (
 	"encoding/json"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	blisvllm "github.com/inference-sim/inference-sim/engines/vllm"
+	"github.com/inference-sim/inference-sim/engines/vllm/core/sched"
 	"github.com/inference-sim/inference-sim/engines/vllm/internal/testgz"
 )
 
 // FID-5 (design §7.6): the KV connector's own interface, KVConnectorBase_V1 scheduler side
-// (vllm/distributed/kv_transfer/kv_connector/v1/base.py:182@3b3ffc97), is checked at the interface
+// (vllm/distributed/kv_transfer/kv_connector/v1/base.py:182@3b3ffc97), checked at the interface
 // itself, not inferred from scheduler-step state (core/connector/offloading/testdata/golden). Each
 // trace under testdata/golden-fid5-connector is vLLM's own calls and answers on its
 // OffloadingConnectorScheduler, either recorded while a real feature runs a scenario (recorded-*,
 // oracle/run_connector_interface.py) or made by this repository's driver in orderings no feature
-// makes (direct-*, oracle/drive_connector.py, sequences in oracle/scenarios-fid5-connector). The
-// goldens bootstrap from the first green oracle-vllm CI run on Linux (testdata/
-// golden-fid5-connector.pending.json), because this host has no vLLM wheel; until then this test
-// reports the traces pending and skips.
+// makes (direct-*, oracle/drive_connector.py, sequences in oracle/scenarios-fid5-connector).
 //
-// What this interface traces: on_new_request, get_num_new_matched_tokens,
-// update_state_after_alloc, build_connector_meta (whose return is the KVConnectorWorkerMetadata the
-// worker reads), update_connector_output, request_finished, has_pending_push_work,
-// get_external_cache_hit_sources and take_events. The worker side (start_load_kv, save_kv_layer,
-// wait_for_save) moves KV bytes; BLIS prices the transfer in the kernel cost model and reproduces
-// no byte movement, so it is FID-1 environment (oracle/run_offloading.py's OffloadingWorkerMetadata
-// transport mock), not a decision, and stays a separate unmodelled item (tools/surface/status.json).
+// Recorded vs direct, and what the port replays. The port models the connector scheduler side
+// INTEGRALLY: its methods read request state the core scheduler builds (s.reqs[r.ID], offloading.go),
+// so a recorded trace — the engine's full call mix over a running scenario — is replayed against the
+// port at the step level by TestOffloadingAgainstVLLM (testdata/golden), which compares the exact
+// Meta (build_connector_meta), the matched-token loads and the finished-driven stores call for call
+// against vLLM. The recorded interface traces here are the FID-5 evidence that those steps are the
+// connector's OWN interface calls; this file checks their shape (TestEveryConnectorCallIsAKnownMethod...).
+// The direct traces are the diff-test proper: their cold per-request sequences (on_new_request,
+// get_num_new_matched_tokens, request_finished, has_pending_push_work) need no engine around them, so
+// TestThePortAnswersEveryDirectConnectorCall replays each against a fresh port and compares every
+// answer with vLLM's. update_state_after_alloc and build_connector_meta (which need real GPU blocks
+// and a SchedulerOutput) are the step-level test's and the recorded evidence's; the direct replay
+// skips them, advancing only the state a cold sequence needs.
+//
+// The worker side (start_load_kv, save_kv_layer, wait_for_save) moves KV bytes; BLIS prices the
+// transfer in the kernel cost model and reproduces no byte movement, so it is FID-1 environment
+// (oracle/run_offloading.py's OffloadingWorkerMetadata transport mock), not a decision to trace, and
+// stays a separate unmodelled item (tools/surface/status.json).
 
 type connCall struct {
 	M    string          `json:"m"`
@@ -115,10 +125,9 @@ func TestConnectorInterfaceHasRecordedAndDirectTraces(t *testing.T) {
 }
 
 // Every traced call names a scheduler-side method the oracle records and carries vLLM's answer, and
-// each trace records the mock version it was taken under. This guards the interface's shape: a call
-// at a method the port does not know, or a return the port cannot read, fails here rather than
-// silently drifting. The per-call return parity against the port's Scheduler is replayed by
-// TestThePortAnswersEveryConnectorInterfaceCall below once the goldens are committed.
+// each trace records the mock version it was taken under. This guards the shape of every trace,
+// recorded and direct: a call at a method the port does not know, or a return the port cannot read,
+// fails here rather than silently drifting.
 func TestEveryConnectorCallIsAKnownMethodWithAnAnswer(t *testing.T) {
 	for name, tr := range loadFID5Connector(t) {
 		t.Run(name, func(t *testing.T) {
@@ -140,27 +149,147 @@ func TestEveryConnectorCallIsAKnownMethodWithAnAnswer(t *testing.T) {
 	}
 }
 
-// TestThePortAnswersEveryConnectorInterfaceCall is the self-contained half of the KVConnectorBase_V1
-// scheduler-side contract the port answers without the engine around it: a connector with no job in
-// flight reports no pending push work (offloading.go HasPendingPushWork). It runs only once the
-// goldens land (loadFID5Connector skips while pending), so the invariant is checked on the exact
-// release the traces were taken under.
-//
-// The full per-call replay — comparing the port's get_num_new_matched_tokens, build_connector_meta
-// (the KVConnectorWorkerMetadata job rows) and request_finished answers with each traced `ret` — is
-// NOT done here: the port models the connector scheduler side integrally (its methods read
-// s.reqs[r.ID], populated by the core scheduler, offloading.go), so it is already compared call for
-// call against vLLM at the step level by TestOffloadingAgainstVLLM (testdata/golden). The interface
-// trace is the FID-5 evidence that those steps are the connector's own calls; the interface-level
-// replay lands with the goldens (the bootstrap commit, which drives run()'s integrated scheduler
-// through each trace's request sequence). See tools/surface/status.json for the rows this gates.
-func TestThePortAnswersEveryConnectorInterfaceCall(t *testing.T) {
-	loadFID5Connector(t) // skips while the goldens are pending
-	s, err := New(Config{Groups: []Group{{BlockSize: 4}}, TokensPerHash: 4, NumChunks: 4})
+// connScenario is a direct sequence (oracle/scenarios-fid5-connector/*.json): just the fields the
+// port replay reads. The requests give each id its prompt; the config sizes the port's CPU tier.
+type connScenario struct {
+	Config struct {
+		BlockSize           int  `json:"block_size"`
+		EnablePrefixCaching bool `json:"enable_prefix_caching"`
+		TensorParallelSize  int  `json:"tensor_parallel_size"`
+		KVPage              struct {
+			NumKVHeads int `json:"num_kv_heads"`
+			HeadSize   int `json:"head_size"`
+		} `json:"kv_page"`
+		Connector struct {
+			ExtraConfig map[string]any `json:"extra_config"`
+		} `json:"connector"`
+	} `json:"config"`
+	Requests []struct {
+		ID     string  `json:"id"`
+		Prompt []int64 `json:"prompt"`
+	} `json:"requests"`
+}
+
+// buildPort is the port's Scheduler for a direct sequence, sized from its config exactly as
+// configure() in diff_test.go sizes it from an offloading scenario: one full-attention group of the
+// scenario's block size, the CPU tier sized from cpu_bytes_to_use.
+func buildPort(t *testing.T, sc connScenario) (*Scheduler, map[string][]int64) {
+	t.Helper()
+	c := sc.Config
+	bpc := 1
+	if v, ok := c.Connector.ExtraConfig["blocks_per_chunk"].(float64); ok {
+		bpc = int(v)
+	}
+	promptOnly := true
+	if v, ok := c.Connector.ExtraConfig["offload_prompt_only"].(bool); ok {
+		promptOnly = v
+	}
+	cpuBytes, _ := c.Connector.ExtraConfig["cpu_bytes_to_use"].(float64)
+	heads, head := max(c.KVPage.NumKVHeads, 1), max(c.KVPage.HeadSize, 1)
+	perBlock := int64(2 * c.BlockSize * heads * head * 4) // K and V, float32, one layer (AttentionSpec.page_size_bytes)
+	workers := max(c.TensorParallelSize, 1)
+	chunks := NumChunks(int64(cpuBytes), perBlock, workers, bpc, pageSize)
+	s, err := New(Config{Groups: []Group{{BlockSize: c.BlockSize}}, BlocksPerChunk: bpc, TokensPerHash: c.BlockSize,
+		NumChunks: chunks, OffloadPromptOnly: promptOnly, PrefixCaching: c.EnablePrefixCaching, Workers: workers})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s.HasPendingPushWork() {
-		t.Fatal("a fresh offloading scheduler reports pending push work")
+	prompts := map[string][]int64{}
+	for _, r := range sc.Requests {
+		prompts[r.ID] = r.Prompt
+	}
+	return s, prompts
+}
+
+// TestThePortAnswersEveryDirectConnectorCall replays each direct sequence against a fresh port and
+// compares every answer the port gives with vLLM's. The direct sequences are cold (no prior store,
+// empty CPU tier), so on_new_request, get_num_new_matched_tokens, request_finished and
+// has_pending_push_work decide on request state alone and need no engine; update_state_after_alloc
+// and build_connector_meta need real GPU blocks and a SchedulerOutput and are the step-level test's
+// (TestOffloadingAgainstVLLM), so the replay advances past them without calling the port.
+func TestThePortAnswersEveryDirectConnectorCall(t *testing.T) {
+	for name, tr := range loadFID5Connector(t) {
+		if !strings.HasPrefix(name, "direct-") {
+			continue
+		}
+		t.Run(name, func(t *testing.T) {
+			scName := strings.TrimSuffix(strings.TrimPrefix(name, "direct-"), ".connector.json")
+			var sc connScenario
+			readJSON(t, filepath.Join("..", "..", "..", "oracle", "scenarios-fid5-connector", scName+".json"), &sc)
+			s, prompts := buildPort(t, sc)
+			reqs := map[string]*sched.Request{}
+			req := func(id string) *sched.Request {
+				if reqs[id] == nil {
+					reqs[id] = &sched.Request{ID: id, Prompt: prompts[id], MaxTokens: 1 << 20, EOS: eosToken}
+				}
+				return reqs[id]
+			}
+			for i, c := range tr.Connector {
+				switch c.M {
+				case "on_new_request":
+					s.OnNewRequest(req(reqArg(t, c)))
+				case "get_num_new_matched_tokens":
+					var a struct {
+						Req         string `json:"req"`
+						NumComputed int    `json:"num_computed_tokens"`
+					}
+					unmarshalArgs(t, c, &a)
+					n, async, deferred := s.MatchedTokensOrDefer(req(a.Req), a.NumComputed)
+					if deferred {
+						sameJSON(t, i, c, []any{nil, async})
+					} else {
+						sameJSON(t, i, c, []any{n, async})
+					}
+				case "request_finished":
+					delayFree := s.Finished(req(reqArg(t, c)), nil)
+					// request_finished returns (delay_free, kv_transfer_params); the CPU tier hands
+					// nothing to a remote side, so the params are always null.
+					sameJSON(t, i, c, []any{delayFree, nil})
+				case "has_pending_push_work":
+					sameJSON(t, i, c, s.HasPendingPushWork())
+				case "update_state_after_alloc", "build_connector_meta", "update_connector_output",
+					"get_external_cache_hit_sources", "take_events":
+					// Needs real blocks / a SchedulerOutput / the engine around it: covered by the
+					// step-level TestOffloadingAgainstVLLM and the recorded evidence, not replayed here.
+				default:
+					t.Fatalf("call %d: KVConnectorBase_V1.%s has no direct replay", i, c.M)
+				}
+			}
+		})
+	}
+}
+
+func reqArg(t *testing.T, c connCall) string {
+	t.Helper()
+	var a struct {
+		Req string `json:"req"`
+	}
+	unmarshalArgs(t, c, &a)
+	return a.Req
+}
+
+func unmarshalArgs(t *testing.T, c connCall, v any) {
+	t.Helper()
+	if err := json.Unmarshal(c.Args, v); err != nil {
+		t.Fatalf("%s args %s: %v", c.M, c.Args, err)
+	}
+}
+
+// sameJSON compares the port's answer, as JSON, with vLLM's recorded return.
+func sameJSON(t *testing.T, i int, c connCall, got any) {
+	t.Helper()
+	g, err := json.Marshal(got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var a, b any
+	if err := json.Unmarshal(g, &a); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(c.Ret, &b); err != nil {
+		t.Fatal(err)
+	}
+	if fmt.Sprintf("%v", a) != fmt.Sprintf("%v", b) {
+		t.Fatalf("call %d %s: the port answers %s, vLLM %s", i, c.M, g, c.Ret)
 	}
 }
