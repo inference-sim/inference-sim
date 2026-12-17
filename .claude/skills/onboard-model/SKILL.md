@@ -170,7 +170,10 @@ attempt the upgrade by hand as a substitute.
   Elementwise or Attention node), or `""` to let the consumer infer it; add an architecture
   override in `decoderTPByArch` instead if it diverges from the default only for this
   architecture. Both tables are held to `testdata/graph-sharding/pre-strip.tsv` (named in each
-  file's own header) — update it too. This is genuinely engine-side
+  file's own header), which is frozen: a new model adds rows there only for a node whose rule
+  inputs (architecture, op, role, section class, whether its layer and its model run routed
+  experts) no recorded model has, and `TestTheEnginesShardingRulesAreWhatTheGraphsStated` names
+  each such node. A model built from recorded inputs adds none. This is genuinely engine-side
   (what a model graph holds: [SUB-15](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s5-1)) even though
   it's triggered by a new architecture; sibling precedent (Step C) usually covers it for free
   when the new model reuses an existing architecture's node/role vocabulary — it only becomes

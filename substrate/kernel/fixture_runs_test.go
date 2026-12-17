@@ -11,6 +11,7 @@ import (
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine/plan"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/model"
 	"github.com/inference-sim/inference-sim/substrate/kernel/internal/resolve"
+	"github.com/inference-sim/inference-sim/substrate/load"
 )
 
 // SUB-6, SUB-15: the kernel runs the collectives the plan says run (Plan.Collectives.Runs) and
@@ -47,20 +48,31 @@ func runsUnder(l resolve.Layout, c string) bool {
 // The sharding the catalog graphs stated before the engines took it over is recorded in
 // testdata/graph-sharding/pre-strip.tsv. A test plan of plain values stands for an engine's lowering
 // and states it from there: the layout of each node and the condition of each collective of a
-// catalog model, as the cases that price a catalog model have always had them. A node of no catalog
-// model (a synthetic graph) has none recorded: its collectives run under the layout's tensor
-// parallelism, or its expert dispatch, and it states no layouts.
+// catalog model, as the cases that price a catalog model have always had them. The oracle is frozen
+// to the models it records (#3139): a catalog model it does not record takes what the recorded rows
+// give a node with the same inputs of the engines' sharding rules, as the engines' oracle tests hold
+// it (engines/vllm/core/lowering/shardingoracle_test.go). A node of no catalog model (a synthetic
+// graph), or one whose inputs no recorded model has, has none recorded: its collectives run under
+// the layout's tensor parallelism, or its expert dispatch, and it states no layouts.
 type fixtureMark struct{ tp, emit string }
 
 var (
 	fixtureOracleOnce sync.Once
 	fixtureOracle     map[string]fixtureMark
 	fixtureModels     map[string]bool
+	// fixtureByRule is the recorded marking of each set of the rules' inputs (fixtureRuleKey); a
+	// key whose recorded node had no row maps to the zero mark with false.
+	fixtureByRule map[string]fixtureByRuleMark
 )
 
-func fixtureMarking(modelName, section, op, role string, k int) (fixtureMark, bool) {
+type fixtureByRuleMark struct {
+	mark fixtureMark
+	ok   bool
+}
+
+func loadFixtureOracle() {
 	fixtureOracleOnce.Do(func() {
-		fixtureOracle, fixtureModels = map[string]fixtureMark{}, map[string]bool{}
+		fixtureOracle, fixtureModels, fixtureByRule = map[string]fixtureMark{}, map[string]bool{}, map[string]fixtureByRuleMark{}
 		f, err := os.Open("../../testdata/graph-sharding/pre-strip.tsv")
 		if err != nil {
 			panic(err)
@@ -72,29 +84,108 @@ func fixtureMarking(modelName, section, op, role string, k int) (fixtureMark, bo
 			fixtureOracle[strings.Join(p[:5], "\t")] = fixtureMark{p[5], p[6]}
 			fixtureModels[p[0]] = true
 		}
+		d, err := load.Embedded()
+		if err != nil {
+			panic(err)
+		}
+		names := make([]string, 0, len(fixtureModels))
+		for name := range fixtureModels {
+			names = append(names, name)
+		}
+		sort.Strings(names)
+		for _, name := range names {
+			g, err := d.Model(name)
+			if err != nil {
+				continue
+			}
+			eachFixtureSection(g, func(section string, nodes []model.Node) {
+				nth := map[string]int{}
+				for _, n := range nodes {
+					i := nth[string(n.Op)+"/"+n.Role]
+					nth[string(n.Op)+"/"+n.Role]++
+					m, ok := fixtureOracle[fmt.Sprintf("%s\t%s\t%s\t%s\t%d", name, section, n.Op, n.Role, i)]
+					fixtureByRule[fixtureRuleKey(g, section, nodes, n)] = fixtureByRuleMark{m, ok}
+				}
+			})
+		}
 	})
-	m, ok := fixtureOracle[fmt.Sprintf("%s\t%s\t%s\t%s\t%d", modelName, section, op, role, k)]
-	return m, ok
 }
 
-// fixtureSection names a part of the kernel's graph as the oracle does, and the model it belongs to:
-// the kinds of a grafted drafter belong to the drafter's own graph.
-func fixtureSection(in Inputs, name string) (modelName, section string) {
-	modelName = in.Model.Name
+// eachFixtureSection calls f with each part of a graph the oracle names, and its nodes.
+func eachFixtureSection(g *model.Graph, f func(section string, nodes []model.Node)) {
+	f("embedding", g.Embedding)
+	for _, lk := range g.LayerKinds {
+		f("layer:"+lk.ID, lk.Nodes)
+	}
+	f("head", g.Head)
+	if sp := g.Speculator; sp != nil {
+		f("speculator.embedding", sp.Embedding)
+		f("speculator.head", sp.Head)
+		f("speculator.sequential_head", sp.SequentialHead)
+	}
+}
+
+// fixtureRuleKey is the inputs the engines' sharding rules read for node n of the named section of
+// g: for a collective's condition, the architecture, the section's class, whether its layer and
+// whether the model run routed experts, and its op and role; for a layout, the architecture, the op
+// and role, and for a GEMM recurrent_in_proj_ba the checkpoint's quantization method.
+func fixtureRuleKey(g *model.Graph, section string, nodes []model.Node, n model.Node) string {
+	routed := func(n model.Node) bool { return n.Op == model.OpGroupedGEMM && !n.IsSharedExpert() }
+	if n.Op.Collective() {
+		class := section
+		if strings.HasPrefix(section, "layer:") {
+			class = "layer"
+		}
+		layerMoE, modelMoE := false, false
+		for _, o := range nodes {
+			layerMoE = layerMoE || routed(o)
+		}
+		g.EachNode(func(_ string, o model.Node) { modelMoE = modelMoE || routed(o) })
+		return fmt.Sprintf("emit %s %s %t %t %s %s", g.Global.Architecture, class, layerMoE, modelMoE, n.Op, n.Role)
+	}
+	key := fmt.Sprintf("tp %s %s %s", g.Global.Architecture, n.Op, n.Role)
+	if n.Op == model.OpGEMM && n.Role == "recurrent_in_proj_ba" {
+		key += " " + strings.ToLower(g.Global.QuantMethod)
+	}
+	return key
+}
+
+// fixtureMarking is the recorded marking of the k-th node of n's op and role in the named section of
+// g: the graph's own row where the oracle records g, else the recorded marking of the same inputs.
+func fixtureMarking(g *model.Graph, section string, n model.Node, k int) (fixtureMark, bool) {
+	loadFixtureOracle()
+	if fixtureModels[g.Name] {
+		m, ok := fixtureOracle[fmt.Sprintf("%s\t%s\t%s\t%s\t%d", g.Name, section, n.Op, n.Role, k)]
+		return m, ok
+	}
+	var nodes []model.Node
+	eachFixtureSection(g, func(sn string, ns []model.Node) {
+		if sn == section {
+			nodes = ns
+		}
+	})
+	r := fixtureByRule[fixtureRuleKey(g, section, nodes, n)]
+	return r.mark, r.ok
+}
+
+// fixtureSection names a part of the kernel's graph as the oracle does, and the model graph it
+// belongs to: the kinds of a grafted drafter belong to the drafter's own graph.
+func fixtureSection(in Inputs, name string) (g *model.Graph, section string) {
+	g = in.Model
 	switch {
 	case strings.HasPrefix(name, "layer:"+draftKindPrefix):
 		if in.Draft != nil {
-			modelName = in.Draft.Name
+			g = in.Draft
 		}
-		return modelName, "layer:" + strings.TrimPrefix(name, "layer:"+draftKindPrefix)
+		return g, "layer:" + strings.TrimPrefix(name, "layer:"+draftKindPrefix)
 	case name == plan.SectionDraftEmbedding || name == plan.SectionDraftHead || name == plan.SectionDraftSeqHead:
 		if in.Draft != nil {
-			modelName = in.Draft.Name
+			g = in.Draft
 		}
-		return modelName, map[string]string{plan.SectionDraftEmbedding: "speculator.embedding",
+		return g, map[string]string{plan.SectionDraftEmbedding: "speculator.embedding",
 			plan.SectionDraftHead: "speculator.head", plan.SectionDraftSeqHead: "speculator.sequential_head"}[name]
 	}
-	return modelName, name
+	return g, name
 }
 
 // completeRuns is in with a plan that states every collective node of the graph the kernel will
@@ -183,7 +274,7 @@ func completeRuns(in Inputs) Inputs {
 		have[collectiveKey{r.Section, r.Op, r.Role}] = true
 	}
 	section := func(name string, nodes []model.Node) {
-		mn, sn := fixtureSection(in, name)
+		mg, sn := fixtureSection(in, name)
 		nth := map[string]int{}
 		for _, n := range nodes {
 			k := collectiveKey{name, string(n.Op), n.Role}
@@ -197,7 +288,7 @@ func completeRuns(in Inputs) Inputs {
 			if n.Op == model.OpAll2All {
 				label = "expert_parallel"
 			}
-			if m, ok := fixtureMarking(mn, sn, string(n.Op), n.Role, idx); ok {
+			if m, ok := fixtureMarking(mg, sn, n, idx); ok {
 				label = m.emit
 			}
 			l.Plan.Collectives.Runs = append(l.Plan.Collectives.Runs,
@@ -249,7 +340,7 @@ func ppIndices(layers, pp int) [][2]int {
 func fixtureLayouts(in Inputs, g *model.Graph) []plan.NodeLayout {
 	var out []plan.NodeLayout
 	section := func(name string, nodes []model.Node) {
-		mn, sn := fixtureSection(in, name)
+		mg, sn := fixtureSection(in, name)
 		nth := map[string]int{}
 		for pos, n := range nodes {
 			key := string(n.Op) + "/" + n.Role
@@ -258,7 +349,7 @@ func fixtureLayouts(in Inputs, g *model.Graph) []plan.NodeLayout {
 			if n.Op.Collective() {
 				continue
 			}
-			if m, ok := fixtureMarking(mn, sn, string(n.Op), n.Role, i); ok && m.tp != "" {
+			if m, ok := fixtureMarking(mg, sn, n, i); ok && m.tp != "" {
 				out = append(out, plan.NodeLayout{Section: name, Position: pos, Op: string(n.Op), TP: plan.TPLayout(m.tp)})
 			}
 		}
@@ -356,13 +447,23 @@ func restated(in Inputs) Inputs {
 var (
 	pagingOracleOnce sync.Once
 	pagingOracle     map[string]plan.CachePaging
+	pagingModels     map[string]bool
+	// pagingByRule is the recorded page by what the engines' paging rule reads: the architecture,
+	// the capability family and the cache's name.
+	pagingByRule map[string]plan.CachePaging
 )
 
 // fixturePaging is the page the catalog graphs of the target and the drafter stated for each owned
 // cache on this chip's capability family, from the recorded oracle: what an engine's lowering states.
+// The oracle is frozen to the models it records (#3139): a model it does not record takes the page
+// the recorded rows give the same architecture, family and cache.
 func fixturePaging(in Inputs, family int) []plan.CachePaging {
 	pagingOracleOnce.Do(func() {
-		pagingOracle = map[string]plan.CachePaging{}
+		pagingOracle, pagingModels, pagingByRule = map[string]plan.CachePaging{}, map[string]bool{}, map[string]plan.CachePaging{}
+		d, err := load.Embedded()
+		if err != nil {
+			panic(err)
+		}
 		f, err := os.Open("../../testdata/graph-sharding/pre-strip-paging.tsv")
 		if err != nil {
 			panic(err)
@@ -374,7 +475,12 @@ func fixturePaging(in Inputs, family int) []plan.CachePaging {
 			var b, a int
 			_, _ = fmt.Sscanf(p[3], "%d", &b)
 			_, _ = fmt.Sscanf(p[4], "%d", &a)
-			pagingOracle[strings.Join(p[:3], "\t")] = plan.CachePaging{Cache: p[2], BlockSize: b, PageAlignment: a}
+			pg := plan.CachePaging{Cache: p[2], BlockSize: b, PageAlignment: a}
+			pagingOracle[strings.Join(p[:3], "\t")] = pg
+			pagingModels[p[0]] = true
+			if g, err := d.Model(p[0]); err == nil {
+				pagingByRule[fmt.Sprintf("%s\t%s\t%s", g.Global.Architecture, p[1], p[2])] = pg
+			}
 		}
 	})
 	var out []plan.CachePaging
@@ -390,7 +496,12 @@ func fixturePaging(in Inputs, family int) []plan.CachePaging {
 		}
 		sort.Strings(sorted)
 		for _, name := range sorted {
-			if pg, ok := pagingOracle[fmt.Sprintf("%s\t%d\t%s", m.Name, family, name)]; ok && !seen[name] {
+			key := fmt.Sprintf("%s\t%d\t%s", m.Name, family, name)
+			pg, ok := pagingOracle[key]
+			if !pagingModels[m.Name] {
+				pg, ok = pagingByRule[fmt.Sprintf("%s\t%d\t%s", m.Global.Architecture, family, name)]
+			}
+			if ok && !seen[name] {
 				seen[name] = true
 				out = append(out, pg)
 			}
