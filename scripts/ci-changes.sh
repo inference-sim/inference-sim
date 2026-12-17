@@ -257,9 +257,12 @@ classify() {
         stack)                              mark stack ;;
         actionlint)                         ;;
         claude-md-size)                     mark claudemd ;;
+        # design, ratchets and x31 run on every PR regardless of the groups (no change-group `if:`;
+        # x31 is a reusable-workflow call), so an edit to their block needs only the always-on
+        # actionlint + scripts, not any group.
         ratchets)                           ;;
         design)                             ;;
-        x31)                                mark substrate ;;
+        x31)                                ;;
         test)                               mark bytegate cluster cmd core kernel other root scripts sglang substrate vllm ;;
         test-shards)                        mark cmd vllm workload ;;
         test-workload-cmd)                  mark workload cmd ;;

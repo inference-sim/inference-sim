@@ -138,6 +138,7 @@ func TestCIChangesSampleChangeLists(t *testing.T) {
 		{"ci.yml#job:stack narrows to stack", []string{".github/workflows/ci.yml#job:stack"}, groupsOf("stack actionlint scripts structure")},
 		{"ci.yml#job:test fans to the test job's matrix flags", []string{".github/workflows/ci.yml#job:test"}, groupsOf("bytegate cluster cmd core kernel other root scripts sglang substrate vllm actionlint structure")},
 		{"ci.yml#job:oracle-sglang narrows to sglang", []string{".github/workflows/ci.yml#job:oracle-sglang"}, groupsOf("sglang actionlint scripts structure")},
+		{"ci.yml#job:x31 runs every PR, so no group (not substrate)", []string{".github/workflows/ci.yml#job:x31"}, groupsOf("actionlint scripts structure")},
 		{"ci.yml#job:<unknown> fails closed to the ci.yml base groups", []string{".github/workflows/ci.yml#job:zzz"}, withoutGroups(everything, "vllm", "sglang", "substrate")},
 		{"go.sum", []string{"go.sum"}, everything},
 		{"a path no class names", []string{"newdir/file.txt"}, everything},
