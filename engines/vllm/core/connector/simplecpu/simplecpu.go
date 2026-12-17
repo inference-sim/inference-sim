@@ -168,7 +168,15 @@ type Scheduler struct {
 	storeEventCounter int
 	// storeEventPendingCounts accumulate partial TP/PP worker reports until world_size is reached.
 	storeEventPendingCounts map[int]int
+	// noPendingHitSkips counts update_state_after_alloc calls that accepted external tokens with no
+	// pinned CPU hit on record — vLLM's warn-and-skip path (manager.py:440-556@3b3ffc97). A nonzero
+	// value means some planned load was dropped; it is observable rather than a silent skip.
+	noPendingHitSkips int
 }
+
+// NoPendingHitSkips reports how many loads update_state_after_alloc dropped for want of a pinned
+// CPU hit (the warn-and-skip path). Zero in normal operation.
+func (s *Scheduler) NoPendingHitSkips() int { return s.noPendingHitSkips }
 
 // New builds a scheduler over a host pool and the engine's GPU block pool
 // (bind_gpu_block_pool). cpu is sized at cfg.NumCPUBlocks. gpu is nil until bound (the lazy and
@@ -263,7 +271,12 @@ func (s *Scheduler) UpdateStateAfterAlloc(r *Request, groupBlockIDs []int, numEx
 		return
 	}
 	if pending == nil {
-		return // vLLM warns and skips
+		// The scheduler accepted external tokens but no pinned CPU hit is on record for the request
+		// (get_num_new_matched_tokens never ran, or its pin was already consumed). vLLM logs a warning
+		// and skips the load (manager.py:440-556@3b3ffc97). Count it rather than skip silently, so a
+		// run where this fires is visible (NoPendingHitSkips) instead of a quiet missing load.
+		s.noPendingHitSkips++
+		return
 	}
 	// The scheduler may accept fewer blocks than the hit reported: take the leading N per group.
 	nTake := cdiv(numExternal, s.cfg.BlockSize)

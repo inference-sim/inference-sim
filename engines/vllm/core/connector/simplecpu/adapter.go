@@ -8,6 +8,8 @@
 package simplecpu
 
 import (
+	"fmt"
+
 	"github.com/inference-sim/inference-sim/engines/vllm/core/kv"
 	"github.com/inference-sim/inference-sim/engines/vllm/core/sched"
 )
@@ -65,9 +67,15 @@ func (g *GPUBridge) IterFreeBlocks() []FreeNode {
 func (g *GPUBridge) kvBlocks(bs []*Block) []*kv.Block {
 	out := make([]*kv.Block, 0, len(bs))
 	for _, b := range bs {
-		if blk := g.pool.BlockByID(b.ID); blk != nil {
-			out = append(out, blk)
+		blk := g.pool.BlockByID(b.ID)
+		if blk == nil {
+			// Every GPU block the scheduler touches or frees was handed to it by Block / GetOneBlock
+			// / IterFreeBlocks, so it is materialized and resolvable. A nil here means the set was
+			// built from an id the pool never allocated — a wiring bug. Fail loud rather than silently
+			// drop it (which would leave a transfer's block unpinned or unfreed).
+			panic(fmt.Sprintf("simplecpu: GPU block %d is not in the engine's pool (unresolvable by id)", b.ID))
 		}
+		out = append(out, blk)
 	}
 	return out
 }
@@ -186,7 +194,15 @@ func (c *Connector) FinishedAllGroups(r *sched.Request, blockIDs [][]int) bool {
 // store_events), aggregated across world_size workers by the model.
 func (c *Connector) AfterOutput(o sched.TransferOutcome) {
 	var worker map[int]int
-	if wm, ok := o.WorkerMeta.(map[int]int); ok {
+	if o.WorkerMeta != nil {
+		wm, ok := o.WorkerMeta.(map[int]int)
+		if !ok {
+			// The SimpleCPUOffloadConnector's worker reports completed store events as a
+			// map[int]int (event -> count); a non-nil WorkerMeta of any other type means the engine
+			// handed this connector another connector's metadata. Fail loud rather than silently
+			// drop it, which would wedge the store events (has_pending_stores never clears).
+			panic(fmt.Sprintf("simplecpu: AfterOutput got WorkerMeta of type %T, want map[int]int", o.WorkerMeta))
+		}
 		worker = wm
 	}
 	c.s.UpdateConnectorOutput(o.FinishedRecving, worker)
