@@ -41,6 +41,10 @@ type ClusterEvent interface {
 //	10+ router background work (metrics collection, KV events, timers, housekeeping): after
 //	    every cluster event of t, as in the router's own process.
 //
+// A hosted plugin's wakes take the class its seam's contract names (PluginSeam.WakeClass,
+// plugin_host.go), and the events a seam sends for an instance take the classes the seam gives
+// them; each instance sends as a sender of its own, so none of them moves an event above.
+//
 // Every cluster event of an instant runs before every instance event of that instant (the
 // cluster loop's "cluster first" rule, BC-4), so an engine sees the instant's arrivals and
 // routing before it steps. Instance events of one instant run in instance order (the
@@ -48,12 +52,23 @@ type ClusterEvent interface {
 
 // senderID names a component that sends cluster events: the sender in eventKey. Its value
 // orders two events of the same time and class from different senders, so each value's place
-// below is part of the model, and two components never share one.
+// below is part of the model, and two components never share one. Only the order of the values
+// matters, never the values themselves.
+//
+// The built-in senders sit senderSlot apart, so the senders of hosted plugin instances can sit
+// between them: a seam places its instances' senders after one built-in sender
+// (SenderPlacement), at that sender's value plus one, two, and so on, in the order
+// plugin_host.go assigns (seam name, then position). With no plugin hosted none of those values
+// is used, and the built-in senders keep their order.
 type senderID int
+
+// senderSlot is the distance between two built-in senders: the room for plugin senders after
+// each.
+const senderSlot = 1 << 16
 
 const (
 	// senderLifecycle is the cluster's placement and lifecycle controller.
-	senderLifecycle senderID = iota
+	senderLifecycle senderID = iota * senderSlot
 	// senderWorkload is the workload generator: the request source, closed-loop session
 	// follow-ups and the agentic arrival gate. It comes before every instance, so an arrival
 	// the workload planned at t is routed before a drained instance's redirect at t.
@@ -68,7 +83,8 @@ const (
 	// senderAutoscaler is the autoscaler: its ticks and actuations.
 	senderAutoscaler
 	// senderFirstInstance is the sender of the instance at index 0; instance i sends as
-	// senderFirstInstance + i, in the order the cluster loop breaks instance ties.
+	// senderFirstInstance + i, in the order the cluster loop breaks instance ties. It is above
+	// every plugin sender: senderAutoscaler + senderSlot - 1 < 1<<20.
 	senderFirstInstance senderID = 1 << 20
 )
 

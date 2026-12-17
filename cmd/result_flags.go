@@ -33,6 +33,7 @@ import (
 var resultFlagsExempt = map[string]map[string]string{
 	"run": {
 		"help":              "no effect",
+		"check":             "no Result: --check prints a check document instead (cmd/check.go)",
 		"format":            "output encoding only",
 		"output":            "output path only",
 		"view":              "stderr rendering only",
@@ -59,9 +60,9 @@ var resultFlagsExempt = map[string]map[string]string{
 		"slo-itl":           "goodput.targets",
 		"slo-e2e":           "goodput.targets",
 	},
-	"estimate": {}, // filled from run's by estimate.go: the same flags, less the replications
 	"replay": {
 		"help":                "no effect",
+		"check":               "no Result: --check prints a check document instead (cmd/check.go)",
 		"format":              "output encoding only",
 		"output":              "output path only",
 		"view":                "stderr rendering only",
@@ -173,7 +174,8 @@ var resultInputOptions []result.Option
 // and policy, and the data and file flags the caller supplies again.
 var optionsExcluded = map[string]string{
 	"help": "no effect", "format": "output encoding only", "output": "output path only",
-	"view": "stderr rendering only", "log": "stderr verbosity only",
+	"check": "no Result: --check prints a check document instead (cmd/check.go)",
+	"view":  "stderr rendering only", "log": "stderr verbosity only",
 	"saturation-report": "output path only; the report is not referenced by the Result",
 	"replications":      "estimate.replications and estimate.interval",
 	"max-replications":  "estimate.interval.max_replications",

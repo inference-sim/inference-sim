@@ -50,7 +50,9 @@ func (cs *ClusterSimulator) holdForColdStart(e *ClusterArrivalEvent) bool {
 	if last == nil {
 		return false // the model never had a replica: no variant to start
 	}
-	if !starting && !cs.coldStarted[model] {
+	// On a pool control loops scale, the hold still holds the request but starts no pod: the loop
+	// decides when the pool leaves zero, as KEDA's activation does (#2826 H2).
+	if !starting && !cs.coldStarted[model] && cs.loops == nil {
 		if cs.coldStarted == nil {
 			cs.coldStarted = map[string]bool{}
 		}

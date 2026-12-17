@@ -845,34 +845,20 @@ def test_the_artifact_records_the_support_of_its_training_data(tmp_path):
     assert json.load(open(out / "artifact.json"))["training_support"] == art["training_support"]
 
 
-# ------------------------------------------------------------------ design 15.5: a stage is fitted to one evaluator's values
-def estimate_of(doc):
-    d = copy.deepcopy(doc)
-    d["evaluator"] = {"command": "estimate", "form": "reduced", "regime": "r", "path": "p", "per_request": "absent"}
-    return d
-
-
-def test_an_artifact_names_the_evaluator_of_the_values_it_was_fitted_to(tmp_path):
-    make_operator(tmp_path)
-    sim = tmp_path / "simulated"
-    for p in sim.iterdir():
-        d = json.load(open(p))
-        if d.get("kind") != "Refusal":
-            json.dump(estimate_of(d), open(p, "w"))
-    art = F.run(F.parser().parse_args(argv(tmp_path, tmp_path / "est")))
-    assert art["evaluator"] == "estimate"
-    assert json.load(open(tmp_path / "est" / "artifact.json"))["evaluator"] == "estimate"
-
-
+# ------------------------------------------------------------------ design 15.5: a stage is fitted to blis run's values
 def test_an_artifact_fitted_to_run_names_no_evaluator_and_loads_as_before(fitted):
     tmp, out, roles, art = fitted
     assert "evaluator" not in art
 
 
-def test_simulated_values_of_two_evaluators_are_refused(tmp_path):
+def test_a_result_with_an_evaluator_section_is_refused(tmp_path):
+    # A stale blis estimate Result (the command is removed) states an evaluator section. frontfit
+    # refuses it rather than fitting a run stage to blis estimate's values (design 15.5).
     make_operator(tmp_path)
     p = sorted((tmp_path / "simulated").iterdir())[0]
-    json.dump(estimate_of(json.load(open(p))), open(p, "w"))
-    with pytest.raises(F.Refusal, match="more than one evaluator"):
-        F.run(F.parser().parse_args(argv(tmp_path, tmp_path / "mixed")))
-    assert not (tmp_path / "mixed").exists()
+    d = json.load(open(p))
+    d["evaluator"] = {"command": "estimate"}
+    json.dump(d, open(p, "w"))
+    with pytest.raises(F.Refusal, match="blis estimate"):
+        F.run(F.parser().parse_args(argv(tmp_path, tmp_path / "out")))
+    assert not (tmp_path / "out").exists()

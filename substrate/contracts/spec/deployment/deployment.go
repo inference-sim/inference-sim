@@ -57,7 +57,9 @@ type Deployment struct {
 
 	// ControlLoops are the cluster's control loops beside the router: the autoscaler, node
 	// pools, instance lifecycle, priority and preemption, in the simulator's policy-bundle form,
-	// carried unopened (SIM-14, SIM-19). They replace the policy configuration file.
+	// carried unopened (SIM-14, SIM-19). They replace the policy configuration file. The key
+	// plugins is the control-loop seam's plugins list, beside the bundle's keys and not part of
+	// the bundle (contracts/plugin/pluginconfig, #2888 H7).
 	ControlLoops map[string]any `yaml:"control_loops,omitempty"`
 	// Adapters are the LoRA adapters, their capacity and cost coefficients, as the lora: block
 	// of the adapter configuration file, carried unopened (SIM-19).

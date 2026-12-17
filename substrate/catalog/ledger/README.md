@@ -94,11 +94,13 @@ go run ./ledger/cmd/ledger supplement-records -out records.json catalog/ledger  
 `records.json` holds the pinned records as the API served them, each equal to its pin. It is an
 input for one run and is never committed. A unit's `measurements[].record` is the record id.
 
-To add records, a ledger owner runs the pin tool and opens a pull request that adds the
-supplement and the regenerated unit list and report:
+To add records, a ledger owner follows the API with `ledger feed` (see "Following the API"
+below), which proposes a supplement per upstream run and attempt for every record above the
+cutoff, or pins a single run by hand with `pin-supplement`, then opens a pull request that adds
+the supplements and the regenerated unit list and report:
 
 ```sh
-go run ./ledger/cmd/ledger pin-supplement -url 'https://inferencex.semianalysis.com/api/v1/benchmarks?model=DeepSeek-V4.1-Flash' -ids 447774-447789
+go run ./ledger/cmd/ledger pin-supplement -url 'https://inferencex.semianalysis.com/api/v1/benchmarks?model=<Display-Name>' -ids <low>-<high>
 ```
 
 Rules the tool enforces:
@@ -106,7 +108,10 @@ Rules the tool enforces:
 - Each record id is above every id of the pinned dump. A record the dump holds is not a
   supplement, because the dump's copy and the API's could print a number differently and become
   two measurements of one unit. When a new source revision holds a supplement's records, the
-  pull request that moves the revision removes the supplement.
+  pull request that moves the revision removes the supplement. If the API instead stops serving
+  a pinned record — the run was re-measured or aged out — and no newer revision holds it, ingest
+  fails on that supplement (`inferencex/supplement.go`), and a ledger owner repins or removes it
+  in a pull request of its own; a quarantine escape hatch for this case is tracked in #3095.
 - The dump owns the record ids up to its last (the cutoff) and the API those above it, so a run
   whose records are on both sides is ingested as one run: it keeps the earliest date of its
   dump records, and the API's records of it take that date. A supplement's records may be

@@ -632,6 +632,66 @@
     "name": "UCX_CUDA_IPC_ENABLE_MNNVL"
    }
   },
+  "VLLM_BEAM_ALWAYS_CONSTRAIN_OUTPUT": {
+   "value_classes": {
+    "type": "boolean",
+    "covered": [
+     "false",
+     "true"
+    ]
+   },
+   "basis": {
+    "kind": "boolean",
+    "classes": [
+     {
+      "values": [
+       false
+      ],
+      "compared_at": [
+       "vllm/parser/beam.py:194"
+      ],
+      "covered_by": [
+       "core/lowering/beam_startup_test.go"
+      ]
+     },
+     {
+      "values": [
+       true
+      ],
+      "compared_at": [
+       "vllm/parser/beam.py:194"
+      ],
+      "covered_by": [
+       "core/lowering/beam_startup_test.go"
+      ]
+     }
+    ],
+    "relations": [],
+    "sites": [
+     {
+      "at": "vllm/parser/beam.py:194",
+      "expr": "envs.VLLM_BEAM_ALWAYS_CONSTRAIN_OUTPUT",
+      "op": "Truth",
+      "values": [
+       true
+      ]
+     }
+    ],
+    "stated": [
+     {
+      "value": true,
+      "trace": "core/lowering/beam_startup_test.go",
+      "reviewed": true
+     },
+     {
+      "value": false,
+      "trace": "core/lowering/beam_startup_test.go",
+      "reviewed": true
+     }
+    ],
+    "name": "VLLM_BEAM_ALWAYS_CONSTRAIN_OUTPUT"
+   }
+  },
   "VLLM_ENABLE_GEMM_RS": {
    "value_classes": {
     "type": "boolean",
@@ -13652,6 +13712,40 @@
     "name": "kv_transfer_config.kv_connector"
    }
   },
+  "kv_transfer_config.kv_port": {
+   "value_classes": {
+    "type": "numeric",
+    "covered_classes": [
+     0
+    ]
+   },
+   "basis": {
+    "kind": "numeric",
+    "numeric_type": "int",
+    "classes": [
+     {
+      "lo": null,
+      "hi": null,
+      "lo_closed": false,
+      "hi_closed": false,
+      "compared_at": [],
+      "uncut": true,
+      "covered_by": [
+       "oracle/inertness/kv_transfer_config.kv_port.json"
+      ]
+     }
+    ],
+    "relations": [],
+    "sites": [],
+    "stated": [
+     {
+      "value": 14579,
+      "trace": "oracle/inertness/kv_transfer_config.kv_port.json"
+     }
+    ],
+    "name": "kv_transfer_config.kv_port"
+   }
+  },
   "kv_transfer_config.kv_role": {
    "value_classes": {
     "type": "enumerated",
@@ -18732,6 +18826,7 @@
      "dspark"
     ],
     "covered": [
+     "dflash",
      "dspark",
      "eagle3",
      "mtp"
@@ -18882,7 +18977,9 @@
       ],
       "uncompared": true,
       "compared_at": [],
-      "covered_by": []
+      "covered_by": [
+       "core/sched/testdata/golden/spec-dflash.json"
+      ]
      },
      {
       "unset": true,
@@ -19250,6 +19347,10 @@
      }
     ],
     "stated": [
+     {
+      "value": "dflash",
+      "trace": "core/sched/testdata/golden/spec-dflash.json"
+     },
      {
       "value": "dspark",
       "trace": "core/sched/testdata/golden/spec-dspark.json"

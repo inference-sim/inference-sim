@@ -2,7 +2,7 @@
 
 An engine-path coefficient (host admission, per-token and completion work, the scheduler's per-request
 cost, eager, per-kernel and graph-replay launch) is a property of the code the engine runs to do that
-work, on the CPU that runs it (M3.2 Table W row 6; design §3.2, Table DC). The registry states both:
+work, on the CPU that runs it (M3.2 Table W row 6; design §9.2, Table DC). The registry states both:
 
   scope.host_cpu  the CPU architectures of the chips the entry is scoped to (the catalog's Chip.HostCPU)
   code_ids        the CodeIDs, one per engine, that the engines' code_paths.json tables state for the

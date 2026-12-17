@@ -12,7 +12,8 @@ import (
 )
 
 // Each test declares its own seam, so no registration outlives the test that made it: a seam
-// is a value, and the package keeps no registry of its own.
+// is a value, and the package keeps no registry of its own beyond the list of declared seams
+// (Declare), which these tests do not use.
 
 // stub is a test plugin. It counts its calls in its own state, so two instances that shared
 // state would see each other's counts.
@@ -411,5 +412,29 @@ func TestGuard(t *testing.T) {
 	})
 	if err == nil || !strings.HasPrefix(err.Error(), "plugin kv_stores/store#3: Fetch panicked: ") {
 		t.Errorf("a runtime panic: %v", err)
+	}
+}
+
+type factories struct{}
+
+func (factories) build(b plugin.Build[host]) (loop, error) { return stubFactory(b) }
+
+// The package an instance reports is the package that defines its registered factory, read
+// from the binary, whether the factory is a function, a closure or a method value: here this
+// test's own package, and never a value the plugin states.
+func TestInstancePackageIsTheFactorysPackage(t *testing.T) {
+	const here = "github.com/inference-sim/inference-sim/substrate/contracts/plugin_test"
+	s := newSeam()
+	s.Register("func", stubFactory, struct{}{})
+	s.Register("closure", func(b plugin.Build[host]) (loop, error) { return stubFactory(b) }, struct{}{})
+	s.Register("method", factories{}.build, struct{}{})
+	for _, name := range s.Names() {
+		in, err := s.New(name, 0, nil, streams(name), host{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := in.Package(); got != here {
+			t.Errorf("plugin %s: Package() = %q, want %q", name, got, here)
+		}
 	}
 }

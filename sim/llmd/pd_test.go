@@ -8,7 +8,7 @@ import (
 	"github.com/inference-sim/inference-sim/sim/cluster"
 )
 
-// pdConfig is llm-d's deploy/config/pd-epp-config.yaml.
+// pdConfig is llm-d's test/e2e/artifacts/config/pd-epp-config.yaml.
 const pdConfig = `apiVersion: llm-d.ai/v1
 kind: EndpointPickerConfig
 plugins:

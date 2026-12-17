@@ -56,16 +56,23 @@ Known limitations:
 
 Example:
   blis replay --trace-header t.yaml --trace-data d.csv \
-    --scenario <scenario.yaml> --scenarios <dir>`,
+    --scenario <scenario.yaml> --scenarios <dir>
+
+With --check, replay applies every start-up rule (the trace load among them) and stops before the
+first simulated step: it prints one check document ({"valid", "refusals", "warnings"}) instead of a
+Result, and exits 0 when the replay is valid, 1 when it is refused, 2 when it could not run.`,
 	Run: func(cmd *cobra.Command, args []string) {
+		if checkOnly {
+			runCheck(func() { replayCommand(cmd, "replay", (*replaySession).check) })
+			return
+		}
 		replayCommand(cmd, "replay", (*replaySession).runExact)
 	},
 }
 
-// replaySession is what the start-up of a replayed source (blis replay, and blis estimate given a
-// trace or an agentic corpus) hands its evaluator: the requests as the one source resolver and
-// loaders built them, the deployment as the one resolution adopted it, and the cluster assembled
-// from both (SIM-25).
+// replaySession is what the start-up of a replayed source (blis replay) hands its evaluator: the
+// requests as the one source resolver and loaders built them, the deployment as the one resolution
+// adopted it, and the cluster assembled from both (SIM-21).
 type replaySession struct {
 	cmd            *cobra.Command
 	command        string
@@ -89,49 +96,45 @@ type replaySession struct {
 	thinkUsByReqID map[string]int64
 }
 
-// replayCommand is the start-up that blis replay and blis estimate share for a replayed source,
-// and then the evaluator the command names.
+// replayCommand is the start-up of blis replay for a replayed source, and then its evaluator.
 func replayCommand(cmd *cobra.Command, command string, evaluate func(*replaySession)) {
 	var err error
 	level, err := logrus.ParseLevel(logLevel)
 	if err != nil {
-		logrus.Fatalf("Invalid log level: %s", logLevel)
+		checkInputFatalf("Invalid log level: %s", logLevel)
 	}
 	logrus.SetLevel(level)
+	checkWarnLevel()
 	applyFrameDocument(command, cmd)
 	validateRouterFlags()
 	checkResultFlags()
 	defer applyFromResult(command, cmd)()
 	snapshotResultFlags(command, cmd)
 	defer applyScenarioHomes(cmd)()
+	// A plugin of a seam that does not state run/replay parity is refused here, as the
+	// autoscaler below is (INV-13).
+	checkScenarioPlugins(command, true)
 	validateRouterFlags()
 
 	// Validate required inputs (BC-6, BC-8). An agentic replay (#1937) reads its
 	// corpus instead of a TraceV2 file.
-	// One resolver names the workload source for every inference command (SIM-24).
+	// One resolver names the workload source for every inference command (SIM-19).
 	kind, srcErr := resolveWorkloadSource(cmd, command)
 	if srcErr != nil {
-		logrus.Fatalf("%v", srcErr)
-	}
-	if command == "estimate" && kind == sourceAgentic {
-		// estimate's one --workload-spec and --concurrency state the agentic replay's too
-		agxWorkloadSpec, agxConcurrency = workloadSpecPath, concurrency
-	}
-	if command == "estimate" && cmd.Flags().Changed("think-time-ms") {
-		replayThinkTimeMs = thinkTimeMs // estimate's one --think-time-ms states a trace's too
+		checkInputFatalf("%v", srcErr) // the command line names no source, or names two
 	}
 	if kind == sourceTrace {
 		if traceHeaderPath == "" {
-			logrus.Fatalf("--trace-header is required")
+			checkInputFatalf("--trace-header is required")
 		}
 		if traceDataPath == "" {
-			logrus.Fatalf("--trace-data is required")
+			checkInputFatalf("--trace-data is required")
 		}
 		if _, statErr := os.Stat(traceHeaderPath); os.IsNotExist(statErr) {
-			logrus.Fatalf("--trace-header file not found: %s", traceHeaderPath)
+			checkInputFatalf("--trace-header file not found: %s", traceHeaderPath)
 		}
 		if _, statErr := os.Stat(traceDataPath); os.IsNotExist(statErr) {
-			logrus.Fatalf("--trace-data file not found: %s", traceDataPath)
+			checkInputFatalf("--trace-data file not found: %s", traceDataPath)
 		}
 	}
 	// Same as runCmd: the deployment and the engine knobs come
@@ -647,11 +650,8 @@ func replayCommand(cmd *cobra.Command, command string, evaluate func(*replaySess
 	}
 	// INV-13: the router the trace was recorded with, unless the command line names one.
 	router := reconcileReplayRouter(cmd, traceData.Header.Router)
-	var gw *llmd.Gateway
-	if !lazyGateway(command, router) {
-		gw = newGateway(router, model, adapterIDsOf(loraCfg)...)
-		cs.SetGateway(gw)
-	}
+	gw := newGateway(router, model, adapterIDsOf(loraCfg)...)
+	cs.SetGateway(gw)
 	if agx != nil {
 		cs.SetArrivalGate(agx.driver.Gate)
 		cs.SetUnservedHook(agx.driver.OnUnserved)
@@ -680,13 +680,27 @@ func replayCommand(cmd *cobra.Command, command string, evaluate func(*replaySess
 
 // runExact is the evaluator of blis replay: the event loop over the cluster the start-up built, and
 // the Result with the sections for each request.
-func (s *replaySession) runExact() { s.runLoop(nil) }
+// It logs the kernel's skipped-rule findings as blis run does: both open the deployment's kernel
+// (adoptKernelDeployment), and the Result of each records the same findings.
+func (s *replaySession) runExact() {
+	warnSkippedRules()
+	s.runLoop()
+}
 
-// runLoop runs the event loop and emits the Result; with an evaluator named (blis estimate's timed
-// form) the Result states it and has no section for a request.
-func (s *replaySession) runLoop(ev *result.Evaluator) {
+// ensureGateway builds the embedded router and hands it to the cluster, unless the start-up did.
+// The start-up builds it eagerly, so this is a no-op at replay; blis replay --check calls it to
+// build and validate the router before stopping.
+func (s *replaySession) ensureGateway() {
+	if s.gw != nil {
+		return
+	}
+	s.gw = newGateway(s.router, s.model, s.loraAdapters...)
+	s.cs.SetGateway(s.gw)
+}
+
+// runLoop runs the event loop and emits the Result.
+func (s *replaySession) runLoop() {
 	cmd, traceData, agx, requests, allRequests := s.cmd, s.traceData, s.agx, s.requests, s.allRequests
-	s.ensureGateway()
 	gw := s.gw
 	sessionMgr, poolDriver, kvOffloadCfg, cs, router := s.sessionMgr, s.poolDriver, s.kvOffloadCfg, s.cs, s.router
 	satTracer, thinkUsByReqID, startTime := s.satTracer, s.thinkUsByReqID, s.started
@@ -744,7 +758,7 @@ func (s *replaySession) runLoop(ev *result.Evaluator) {
 		// frame's stop rule states the count it replays (the trace's records, or the
 		// agentic scenario's requests), which is what a pooled replay without a horizon
 		// stops on.
-		numRequestsCap: len(allRequests), evaluator: ev,
+		numRequestsCap: len(allRequests),
 	})
 
 	// Export trace if requested (runs LAST, after all primary metrics are emitted —
@@ -800,7 +814,7 @@ func (s *replaySession) runLoop(ev *result.Evaluator) {
 }
 
 // registerTraceSourceFlags registers the options that state a replayed trace and how its sessions
-// are driven: blis replay and blis estimate take the same (SIM-24).
+// are driven (SIM-19).
 func registerTraceSourceFlags(cmd *cobra.Command) {
 	cmd.Flags().StringVar(&traceHeaderPath, "trace-header", "", "Path to TraceV2 header YAML file (required)")
 	cmd.Flags().StringVar(&traceDataPath, "trace-data", "", "Path to TraceV2 data CSV file (required)")
@@ -818,7 +832,7 @@ func init() {
 
 	// Saturation trace flags (#1516): --detectors + --saturation-report.
 	registerDetectorFlags(replayCmd)
-	registerAgentXReplayFlags(replayCmd, false)
+	registerAgentXReplayFlags(replayCmd)
 	// The Result document's encoding, file and summary view (#1871).
 	registerResultFlags(replayCmd)
 
@@ -929,13 +943,4 @@ func replayRunControls(agx *agentXRun, trace *workload.TraceV2, requests []*sim.
 	// its last arrival), or the end an agentic replay moved it to, so a rerun from the document
 	// stops where this one did (#1871 B2).
 	return runControls{Seed: seed, NumRequests: numRequests, Load: load, Binding: binding}
-}
-
-// ensureGateway builds the embedded router and hands it to the cluster, unless the start-up did.
-func (s *replaySession) ensureGateway() {
-	if s.gw != nil {
-		return
-	}
-	s.gw = newGateway(s.router, s.model, s.loraAdapters...)
-	s.cs.SetGateway(s.gw)
 }

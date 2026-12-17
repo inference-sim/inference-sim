@@ -159,10 +159,16 @@ def cite(obj, what=None):
     return f"{rel}:{start}-{start + len(lines) - 1}{AT}" + (f" ({what})" if what else "")
 
 
+# The BLIS oracle scripts, whose own paths contain "/vllm/" (engines/vllm/oracle/...). A vLLM
+# checkout may sit inside the repository (CI's engines/vllm/vllm-source), so only this directory,
+# not the whole repository, is excluded from the frames that count as vLLM's.
+ORACLE_DIR = os.path.dirname(HERE)
+
+
 def frame_cite(tb):
     """The innermost frame of a traceback inside the vLLM tree: where vLLM raised."""
     for fr in reversed(traceback.extract_tb(tb)):
-        if "/vllm/" in fr.filename and not os.path.abspath(fr.filename).startswith(REPO + os.sep):
+        if "/vllm/" in fr.filename and not os.path.abspath(fr.filename).startswith(ORACLE_DIR + os.sep):
             return f"{fr.filename[fr.filename.rindex('/vllm/') + 1:]}:{fr.lineno}{AT}"
     return None
 

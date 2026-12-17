@@ -15,7 +15,7 @@ import (
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/model"
 )
 
-// Contract SUB-3 (design §5): a graph node exists only if it launches GPU work. So each node of
+// Contract SUB-3 (design §5). Each node of
 // each catalog graph, once more in its layer, costs at least one more kernel launch in every layer
 // of its kind. The test reads the launch count from prices alone: the host's per-launch cost is
 // charged once per kernel a step launches and adds to the step's no-overlap time, so scaling that

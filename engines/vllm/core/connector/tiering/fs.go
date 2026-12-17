@@ -268,6 +268,11 @@ func NewFSTier(cfg FSConfig, files FileStore) *FSTier {
 	return t
 }
 
+// EnableEvents starts recording this tier's BlockStored events (its enable_kv_events combined with
+// the global enable_kv_cache_events). The engine calls it when both are on; before it, the tier
+// records none, so a run that publishes no KV events records none (INV-6).
+func (t *FSTier) EnableEvents() { t.cfg.Events = true }
+
 func (t *FSTier) Type() string           { return "fs" }
 func (t *FSTier) Medium() Medium         { return MediumStorage }
 func (t *FSTier) Locality() Locality     { return t.cfg.Locality }

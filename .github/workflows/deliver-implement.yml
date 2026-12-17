@@ -387,27 +387,25 @@ jobs:
           set -uo pipefail
 
           body=$(gh issue view "$ISSUE_NUMBER" --repo "$REPO" --json body --jq .body) || {
-            echo "::error::could not read #$ISSUE_NUMBER; refusing to seed a branch without knowing its target branch or plan"
+            echo "::error::could not read #$ISSUE_NUMBER; refusing to seed a branch without knowing its target branch"
             exit 1
           }
 
-          # Target branch and plan declaration are read by a committed, tested script
+          # The target branch is read by a committed, tested script
           # (scripts/deliver_seed_refs_test.go) rather than inline, for the same reason
           # scripts/deliver-stall-candidates.jq is a file: getting the base wrong produces a PR
-          # whose diff is mostly unrelated commits, and dropping the plan line silently skips the
-          # dist ratchet. Neither shows up without reading a real delivery.
+          # whose diff is mostly unrelated commits, which does not show up without reading a real
+          # delivery.
           printf '%s\n' "$body" > "$RUNNER_TEMP/issue-body.md"
           if ! refs=$(scripts/deliver-seed-refs.sh "$RUNNER_TEMP/issue-body.md"); then
-            echo "::error::could not read the target branch and plan declaration out of #$ISSUE_NUMBER"
+            echo "::error::could not read the target branch out of #$ISSUE_NUMBER"
             exit 1
           fi
           declared=$(sed -n 's/^target_branch=//p' <<< "$refs")
-          plan=$(sed -n 's/^archon_plan=//p' <<< "$refs")
           heading_seen=$(sed -n 's/^heading_seen=//p' <<< "$refs")
-          plan_seen=$(sed -n 's/^plan_seen=//p' <<< "$refs")
           unclosed_fence=$(sed -n 's/^unclosed_fence=//p' <<< "$refs")
 
-          # An archon sub-issue targets its feature branch. The declared ref is used only if it
+          # A sub-issue of a multi-PR feature targets its feature branch. The declared ref is used only if it
           # actually exists on the remote — a typo falls back to the default branch loudly rather
           # than failing the whole delivery.
           base=$(gh api "/repos/$REPO" --jq .default_branch) || {
@@ -431,23 +429,16 @@ jobs:
           fi
 
           # An UNCLOSED fence swallows everything after it — correct per CommonMark, and the one
-          # case the parser cannot rescue. We cannot know WHAT was lost (the target branch, the plan
-          # line, both), so this refuses to seed rather than delivering onto a guessed base with a
-          # possibly-absent plan gate.
+          # case the parser cannot rescue. We cannot know WHAT was lost (the target branch among
+          # it), so this refuses to seed rather than delivering onto a guessed base.
           #
           # This deliberately does NOT fire for a declaration inside a CLOSED fence: that is an
           # author quoting the template, which is legitimate and must not block a delivery. An
-          # earlier revision keyed the error off `plan_seen` computed on the raw body and refused
+          # earlier revision keyed the error off a declaration seen in the raw body and refused
           # exactly that case, with a message that misdescribed it (#1723 review, F2).
           if [[ "$unclosed_fence" == "true" ]]; then
-            echo "::error::#$ISSUE_NUMBER contains an unclosed code fence, so everything after it was ignored — which may have included the 'Target branch' section or the 'archon-plan:' line. Refusing to seed a delivery that could land on the wrong base or silently skip the dist ratchet. Close the fence and re-issue."
+            echo "::error::#$ISSUE_NUMBER contains an unclosed code fence, so everything after it was ignored — which may have included the 'Target branch' section. Refusing to seed a delivery that could land on the wrong base. Close the fence and re-issue."
             exit 1
-          fi
-
-          # Visible-but-unreadable declarations only warn: the delivery is still correct on the
-          # default branch, and refusing would be disproportionate. R1 — never silent.
-          if [[ "$plan_seen" == "true" && -z "$plan" ]]; then
-            echo "::warning::#$ISSUE_NUMBER appears to declare an 'archon-plan:' line that could not be extracted; the seeded PR body will omit it. The agent is told to read it from the sub-issue as a fallback."
           fi
 
 
@@ -502,9 +493,6 @@ jobs:
 
           echo "base=$base" >> "$GITHUB_OUTPUT"
           echo "pr=$pr" >> "$GITHUB_OUTPUT"
-          # Handed to the prompt so the agent copies it into the PR body verbatim: the dist ratchet
-          # reads the plan FROM THE BODY, and a PR to a feature branch links no closing issue.
-          echo "plan=$plan" >> "$GITHUB_OUTPUT"
 
       - name: Implement the sub-issue
         if: steps.paused.outputs.paused == 'false'
@@ -560,14 +548,14 @@ jobs:
 
             It is one of two kinds, and BOTH are normal — decide which by reading it:
 
-            - **A sub-issue of an archon-planned feature.** It names one hole: a package path,
-              its surface, its contracts, its allowed imports, a target branch, and an
-              `archon-plan:` path. Honour all of them.
+            - **A sub-issue of a planned multi-PR feature.** It names one hole: a package path,
+              its surface, its contracts, its allowed imports, and a target branch. Honour all of
+              them.
             - **A standalone issue** — a bug, an enhancement, a hardening task. It has none of
               that machinery: no plan, no declared surface, no allow list, and it targets the
               default branch. That is not missing information; small issues in this repository
               legitimately skip the RFC and plan entirely. Take the issue's own acceptance
-              criteria as the contract, and do not invent an archon plan for it.
+              criteria as the contract, and do not invent a plan for it.
 
             YOU ARE RUNNING UNATTENDED. No human will read your messages or reply to them
             during this run, so a question, a design proposal, or a plan awaiting approval ends
@@ -607,13 +595,6 @@ jobs:
             The draft body must contain at least:
 
             - `Closes #${{ env.ISSUE_NUMBER }}`
-            - this line copied VERBATIM if it is not empty: `${{ steps.seed.outputs.plan }}`
-              — and if it IS empty, read the `archon-plan:` line out of the sub-issue yourself and
-              use that. Belt and braces on purpose: the dist ratchet reads the plan from the PR
-              BODY, a PR to a feature branch links no closing issue, and a body with no plan line
-              makes the gate read `absent` (which PASSES) instead of `unverified` (which blocks).
-              So a missed declaration would silently switch the ratchet off — do not rely on this
-              value alone being right.
             - a line saying the work is in progress and the PR is not ready to review
 
             If the PR value above is NOT empty, that PR already exists — use it, do not open
@@ -661,16 +642,10 @@ jobs:
               authority on build, test and lint, the verify phase dispatches it on this branch,
               and it runs on a GitHub-hosted runner with a cached linter. Duplicating it here
               buys nothing and is what exhausted the runner on #1706.
-            - If the sub-issue names an `archon-plan:`, run `scripts/archon-build.sh` and check
-              `archon plan dist` against the target branch to confirm you moved distance DOWN.
-              If it did not go down, you have implemented the wrong thing — fix that before
-              pushing, not after.
 
-            When the implementation is complete, replace the PR body — keeping the
-            `archon-plan:` line, if it has one, and `Closes #${{ env.ISSUE_NUMBER }}` — with a
-            contract-by-contract statement of what you did. The plan line is read FROM THE BODY,
-            and a PR to a feature branch links no closing issue, so dropping it stops the dist
-            ratchet, which the verify phase treats as a blocking signal rather than a pass.
+            When the implementation is complete, replace the PR body — keeping
+            `Closes #${{ env.ISSUE_NUMBER }}` — with a contract-by-contract statement of what you
+            did.
 
             Then mark the PR ready for review (`gh pr ready` on YOUR PR — do not paste the value
             above, it is empty on a first delivery) and

@@ -10,13 +10,13 @@
   "data": {
     "catalog": {
       "source": "path",
-      "hash": "a6f27c291caabcc8abaf0dceec509e0c85af13d8b6b48c28d07b454d2c1fa280",
-      "combined_hash": "a6f27c291caabcc8abaf0dceec509e0c85af13d8b6b48c28d07b454d2c1fa280"
+      "hash": "c5a80b386d221a500ef4d8828e05d87e8693c8c97526f42f74f6a1beb8a98159",
+      "combined_hash": "c5a80b386d221a500ef4d8828e05d87e8693c8c97526f42f74f6a1beb8a98159"
     },
     "registry": {
       "source": "path",
-      "hash": "5794f65b4f209c99de6879149cf1191b52fa527dd79afd806e253c6b8658052f",
-      "combined_hash": "5794f65b4f209c99de6879149cf1191b52fa527dd79afd806e253c6b8658052f"
+      "hash": "54cf53537ed7137afff2863d214725619f57598be24c96b2b0fe054368a190bc",
+      "combined_hash": "54cf53537ed7137afff2863d214725619f57598be24c96b2b0fe054368a190bc"
     },
     "released_data": false,
     "build": "unreleased"
@@ -564,18 +564,6 @@
       },
       {
         "set": "cost-model-primitives",
-        "name": "engine_workspace_bytes",
-        "method": "vendor_spec",
-        "scope": {
-          "hardware": [
-            "h100"
-          ]
-        },
-        "file": "coefficients/cost-model-primitives.yaml",
-        "kernel_match": "unkeyed"
-      },
-      {
-        "set": "cost-model-primitives",
         "name": "gemm_eps_max_bf16",
         "method": "measured",
         "scope": {
@@ -731,6 +719,7 @@
     "unread_files": [
       "acceptance/inferencex-golden-al.yaml",
       "acceptance/internal-deployment-measurements.yaml",
+      "acceptance/reflection-beam-dflash2.yaml",
       "coefficients/cost-model-collectives-inferencex.yaml",
       "coefficients/cost-model-offload-tiers.yaml",
       "routing/servingstudio-dsv41-flash.yaml"
@@ -1157,8 +1146,8 @@
   "revisions": {
     "simulator": "(devel)",
     "substrate": "(devel)",
-    "router": "v1.0.0-blis.6",
-    "llm_d": "b9393d1a9f1d5a72ecd86f8d2b643ab54c2a9b92",
+    "router": "v1.1.0-blis.1",
+    "llm_d": "16d145f3078621f2ed4a7b795259be4692c58505",
     "engine_module": "(devel)"
   },
   "estimate": {
@@ -1631,6 +1620,18 @@
       "hol_blocking_events": 0,
       "priority_inversions": 0,
       "requirements": {
+        "ApproxPrefixIndexes": [
+          {
+            "BlockTokens": 64,
+            "EntriesPerEndpoint": 31250,
+            "FollowsEndpoint": true,
+            "FollowsHBM": true,
+            "FollowsOffload": true,
+            "Implicit": true,
+            "MinBlockTokens": 64,
+            "Name": "approx-prefix-cache-producer"
+          }
+        ],
         "Disaggregates": false,
         "Extractors": [
           {

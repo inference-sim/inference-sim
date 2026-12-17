@@ -37,8 +37,7 @@ site/
 # .idea/
 # .vscode/
 .DS_Store
-__pycache__/*
-*/__pycache__/*
+__pycache__/
 
 # data files
 *.json
@@ -72,9 +71,6 @@ data/
 /blis
 /blis_iter*
 /inference-sim
-
-# archon-go pr-review --out
-.archon/
 
 # results
 results/

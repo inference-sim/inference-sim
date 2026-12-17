@@ -582,6 +582,33 @@ func TestPrefillWidthsPlacementAndShape(t *testing.T) {
 	}
 }
 
+// A gqa attention node may state a positive attention_chunk; a chunk on any other kind, op, or
+// beside a window, and a negative one, are refused.
+func TestAttentionChunkPlacementAndShape(t *testing.T) {
+	g := validGraph()
+	g.LayerKinds[0].Nodes[2].AttentionChunk = 8192
+	if p := g.Validate(); !p.OK() {
+		t.Fatalf("a gqa node stating an 8192-token chunk was rejected:\n%s", p.Error())
+	}
+	for name, mutate := range map[string]func(*Graph){
+		"a negative chunk": func(g *Graph) { g.LayerKinds[0].Nodes[2].AttentionChunk = -8192 },
+		"beside a window": func(g *Graph) {
+			g.LayerKinds[0].Nodes[2].AttentionChunk, g.LayerKinds[0].Nodes[2].Window = 8192, 4096
+		},
+		"on a swa node": func(g *Graph) {
+			n := &g.LayerKinds[0].Nodes[2]
+			n.AttentionKind, n.Window, n.AttentionChunk = AttentionSWA, 4096, 8192
+		},
+		"on a GEMM": func(g *Graph) { g.LayerKinds[0].Nodes[1].AttentionChunk = 8192 },
+	} {
+		g := validGraph()
+		mutate(g)
+		if p := g.Validate(); p.OK() || !strings.Contains(p.Error(), "attention_chunk") {
+			t.Errorf("%s: want an attention_chunk problem, got %v", name, p)
+		}
+	}
+}
+
 // SUB-15: a graph holds what the checkpoint states. How an engine shards a node and the condition
 // under which a collective exists are its lowering, so a graph that states either is refused by the
 // strict decoder rather than read.

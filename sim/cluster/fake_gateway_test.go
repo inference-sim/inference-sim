@@ -32,6 +32,9 @@ type fakeGateway struct {
 	// daemon tick every tickUs when positive.
 	swallow bool
 	tickUs  int64
+	// bgTickUs, when positive, runs a daemon background tick every bgTickUs from the start, as
+	// the router's metrics loop does, whatever the requests do.
+	bgTickUs int64
 	// abortWith, when set, aborts the run on the first arrival.
 	abortWith error
 	// heldUntil, when set, is reported through GatewayHoldHorizon.
@@ -53,6 +56,11 @@ func init() {
 func (g *fakeGateway) Start(host GatewayHost) error {
 	g.host = host
 	g.next = map[PoolRole]int{}
+	if g.bgTickUs > 0 {
+		var tick func()
+		tick = func() { g.host.Schedule(g.host.Now()+g.bgTickUs, PriorityGatewayBackground, true, tick) }
+		tick()
+	}
 	return nil
 }
 

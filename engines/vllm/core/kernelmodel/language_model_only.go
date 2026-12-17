@@ -22,6 +22,7 @@ import (
 // is accepted and nothing is disclosed.
 var towerlessMultimodalConfigs = map[string]string{
 	"8be45ce0476004a3f529fd896115a4a2e800a129ad2d3ec05b16050f52e21879": "deepseek-v4.1-flash",
+	"7d5bc3f3c80dce47e3b55c10fb39f9f1d9ccf7bd230c21f0527d7daac649753e": "hy4-flash",
 	"58720f145bcecef9a7ab2b419ab346e7c634af8d2f3e7362e900d00f789ea46c": "inkling",
 	"889658f2508e8c61d409b02e70e0d78d8d4452ec65aaafbe129805d213d2e74b": "qwen3.8-flash-next",
 	"c22eb0a053eed62e18f0184d3ca62d3798f208c3e00b9feee939fc3dbacdc8ca": "qwen3.8-flash-next-fp8",
@@ -40,6 +41,7 @@ var pricedTowerConfigs = map[string]string{
 	"ffc8a810f1d2e11dfd90756582ca5dee820e4f535ddf4423ec6d2c03256fc321": "gemma-4-31b-it-fp8-dynamic",
 	"bb8f01c42cb92a52ca72e65afb4d5bd8d11aef083cd210e8de25dfb904f23e9f": "glm-5.3-flash",
 	"41db2811023b40ba4c8f8bbba88bce7dff377af51ecd18b32469a2a07064ebaf": "glm-5.3-flash-nvfp4",
+	"f359b665851041fd2fbc53f14a2f92d3224d48b30028f184df7139f5d31ac469": "granite-vision-5.0-4b",
 	"acd5bb01a16f64b309599cd6ed196be056f613c99d6bc9300692b82cd10882f6": "kimi-k2.5",
 	"c375d7d566b6fa706ba46fec9ef938e829c5ba1accb20541d4f0c75dddefcd8f": "kimi-k2.5-nvfp4",
 	"85825ca6e18cbe539eb83ee09eedfb3f4222265929f06e9f535a6d9364f55899": "kimi-k2.6",
@@ -48,6 +50,7 @@ var pricedTowerConfigs = map[string]string{
 	"c8e3817171b33091d9e557bf1989f3ebf90953204b11e5ae4d0ad4581be568d6": "mistral-large-3-675b-instruct-2512-nvfp4",
 	"9710e121a58d03ac92c8d6da287a19541994319afbbe6d6202af001ffd379213": "kimi-k3",
 	"d95037631e3f23bf527a9f476f25209b231b46853a84877b9c56d5672b8d1202": "kimi-k3.1",
+	"793d9ac715167b775b1426244d8b02e59872dbf8b46ef70bab5cdad0311065c8": "llama-4-maverick-17b-128e-instruct",
 	"d4fbcc4bcefaf437121d74d355fe9bbe1d7bfd4262b15e1ed9ca75febafdd989": "llama-4-scout-17b-16e-instruct-fp8-dynamic",
 	"c9c97ce1e4eece60012d5a10ea87717458bfb1f19c2c7a615a3dbff83d090c6b": "minimax-m3",
 	"a3698fff231a6cd92f632dcbe50f0b1dbda716994f29ccde9f0fa9d2a87698bf": "minimax-m3-mxfp8",
@@ -68,6 +71,7 @@ var pricedTowerConfigs = map[string]string{
 	"dc6617d800bacc9d3caa41570f885467f733a7cee25f8eef3a60e01c1ff98343": "mistral-large-4-1t-a52b",
 	"c09dc9ea714c8de78f42f8a86dc6c1ecec039f8a8c465eb39cc33994f2f89cfd": "mistral-large-4-1t-a52b-nvfp4",
 	"61bea4a0f7a0dd8969f8cae528761e26b697dd12ff63e98804c3f0945492e621": "mimo-v2-flash",
+	"292a60e74ae9a6d53422b31b21468ce2111c0ab3f7f7a4f4e9c7cd5133b96587": "mimo-v2.5",
 }
 
 // languageModelOnlyAssumptions is the rule for engine.language_model_only, which depends on the model.

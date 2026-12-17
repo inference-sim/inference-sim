@@ -48,7 +48,7 @@ func writeDoc(t *testing.T, body string) string {
 const generatedDoc = "version: \"2\"\nseed: 1\naggregate_rate: 4\nclients:\n  - id: a\n    rate_fraction: 1\n"
 const replayDoc = "scenario: inferencex-agentx-mvp\nconcurrency: 4\n"
 
-// SIM-24: each command resolves the source kinds it accepts (run's generated clients, named or the
+// SIM-19: each command resolves the source kinds it accepts (run's generated clients, named or the
 // preset it falls back to; a replay's trace; a replay's agentic descriptor), and refuses the rest by
 // their own causes: a kind it does not accept is refused naming the kind, the command and the
 // commands that accept it; no source and two sources are refused as such.
@@ -112,8 +112,8 @@ func TestEachCommandResolvesTheKindsItAcceptsAndRefusesTheRest(t *testing.T) {
 	}
 }
 
-// SIM-24: replay's --concurrency states an agentic corpus's lanes. Beside a trace it states
-// generated clients, a second source, and replay refuses it by name as estimate does, rather than
+// SIM-19: replay's --concurrency states an agentic corpus's lanes. Beside a trace it states
+// generated clients, a second source, and replay refuses it by name, rather than
 // replaying the trace with the option silently unused.
 func TestReplayRefusesConcurrencyBesideATrace(t *testing.T) {
 	c := sourceCommand(t, "replay")

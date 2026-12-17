@@ -266,8 +266,74 @@ def classes() -> list[list[str]]:
     return out
 
 
+# --- nvme_gen4_local -------------------------------------------------------------------------
+#
+# A SOURCED class (🟨): a single local enterprise PCIe Gen4 NVMe SSD, the medium the
+# SimpleCPUOffloadConnector's disk backend (kv_offload_backend=disk, #3114) writes whole KV blocks
+# to under disk_path. Unlike the four PR1594 classes, the rates here are datasheet figures of a
+# named representative drive, not a value seeded without a source; unlike cpu_dram they are not a
+# BLIS fit, and no transfer-timing oracle covers them (no secondary tier's does). So the method is
+# `assumed` — a datasheet-sourced judgement with its evidence, scoped to the device class it
+# represents — NOT a measurement of the path priced.
+
+NVME_LOCAL_SOURCES = [
+    src("datasheet",
+        "Samsung PM9A3 NVMe PCIe Gen4 U.2 datacenter SSD datasheet (MZ-QL2 family, 960GB/1.92TB/3.84TB/7.68TB), "
+        "Samsung Semiconductor: PCIe 4.0 x4, sequential read up to 6,900 MB/s, sequential write up to 4,100 MB/s, "
+        "random read/write up to 1,100K/200K IOPS, V-NAND 3bit TLC; "
+        "https://www.dandh.com/media/pdf/pages/landing-technicalsolutions/Samsung-SSD-Datasheet-Enterprise-PM9A3.pdf "
+        "(accessed 2026-12-17)", "primary"),
+    src("vendor_doc",
+        "Lenovo Press 'ThinkSystem 7450 PRO Read Intensive NVMe PCIe 4.0 SSDs' product guide (Micron 7450 PRO "
+        "family, Micron 176-layer 3D TLC, U.3): PCIe 4.0 x4, up to 8 GBps overall throughput — a same-class Gen4 "
+        "enterprise NVMe drive corroborating the ~7 GB/s read class; https://lenovopress.lenovo.com/lp1590.pdf "
+        "(accessed 2026-12-17)", "supporting"),
+    src("datasheet",
+        "Samsung PM1733 datasheet: 128 KiB QD1 read 220 us and write 80 us — a single-drive QD1 per-transfer "
+        "latency figure of the Gen4 enterprise NVMe class", "upper_bound"),
+    src("publication", "FxMark, USENIX ATC 2016: 25-50 us of ext4 create/rename metadata per file", "supporting"),
+    src("publication", "XRP, OSDI 2022: ~3 us of O_DIRECT software path", "supporting"),
+]
+
+NVME_LOCAL_COMMON = (
+    "SOURCED CLASS (datasheet), not a BLIS fit and not independently oracle-measured: a single local enterprise "
+    "PCIe Gen4 NVMe SSD (Samsung PM9A3 class; the Micron 7450 PRO is the same class), the medium the "
+    "SimpleCPUOffloadConnector's disk backend writes whole KV blocks to under disk_path "
+    "(kv_offload_backend=disk, simple_cpu_offload_connector.py:58, 136-178@3b3ffc97; #3114). It is the same on "
+    "every chip because the drive is node-local and nothing about the class depends on the GPU. The caveat is "
+    "its size: these are datasheet SEQUENTIAL maxima; a device's sustained TLC write and its QD1 single-stream "
+    "rate sit below the datasheet maximum, and TierTime divides the rate by the queue depth rather than "
+    "modelling saturation, so the figure is optimistic at low concurrency. The transfer TIMING rests on these "
+    "datasheet rates, as every secondary tier's does — there is no transfer-timing oracle. To replace it, run "
+    "fio on the operator's disk_path volume at the concurrency vLLM's SimpleCPU disk backend uses and fit "
+    "floor + bytes / rate per direction as fit_host_link.py does for host memory."
+)
+
+NVME_LOCAL_TERMS = {
+    "read_rate": (6.9e3, "bytes_per_us",
+                  "Read 6,900 MB/s (tier to GPU, a load): the Samsung PM9A3 datasheet PCIe Gen4 sequential read "
+                  "maximum."),
+    "write_rate": (4.1e3, "bytes_per_us",
+                   "Write 4,100 MB/s (GPU to tier, a store): the Samsung PM9A3 datasheet PCIe Gen4 sequential "
+                   "write maximum."),
+    "base_latency": (1.0e2, "us_per_transfer",
+                     "Base latency 100 us per block-file transfer: a 128 KiB QD1 write is ~80 us and a read "
+                     "~220 us on the Gen4 enterprise class (Samsung PM1733 datasheet), plus 25-50 us of ext4 "
+                     "create/rename metadata on a store (FxMark, ATC 2016) and ~3 us of O_DIRECT software path "
+                     "(XRP, OSDI 2022); the range assumed is 50-250 us."),
+}
+
+
+def nvme_gen4_local() -> list[list[str]]:
+    out = []
+    for term, (value, units, why) in NVME_LOCAL_TERMS.items():
+        name = f"offload_tier_nvme_gen4_local_{term}"
+        out.append(entry(name, value, units, "assumed", CHIPS, NVME_LOCAL_SOURCES, why + " " + NVME_LOCAL_COMMON))
+    return out
+
+
 def all_entries() -> list[list[str]]:
-    return classes() + cpu_dram() + raid()
+    return classes() + cpu_dram() + raid() + nvme_gen4_local()
 
 
 HEADER = """\

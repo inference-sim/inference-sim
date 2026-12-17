@@ -87,7 +87,7 @@ lane_fields: [engine, modelled_commit, chip, model, layout]
 gated_sources: [vllm-ci-perf, sglang-nightly, sglang-traces]
 
 # Coefficient sets no record covers. A set here is not refit from the gated sources in this
-# milestone's plan or has no keying class settled by design section 3.2; a refit of one needs
+# milestone's plan or has no keying class settled by design section 9.2; a refit of one needs
 # its own record first (the validator fails on a set that is in neither place).
 not_preregistered_sets:
   - set: cost-model-fabric

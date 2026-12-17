@@ -40,7 +40,16 @@ const apidiffRef = "golang.org/x/exp/cmd/apidiff@v0.0.0-20260908205506-85c1c2202
 const experimentalMarker = "EXPERIMENTAL"
 
 var experimentalContracts = map[string]string{
-	"github.com/inference-sim/inference-sim/substrate/contracts/plugin": "inference-sim/inference-sim#2888",
+	"github.com/inference-sim/inference-sim/substrate/contracts/plugin":                                  "inference-sim/inference-sim#2888",
+	"github.com/inference-sim/inference-sim/substrate/contracts/plugin/pluginconfig":                     "inference-sim/inference-sim#2888",
+	"github.com/inference-sim/inference-sim/substrate/contracts/plugin/pluginrecord":                     "inference-sim/inference-sim#2888",
+	"github.com/inference-sim/inference-sim/substrate/contracts/spec/result/pluginrec":                   "inference-sim/inference-sim#2888",
+	"github.com/inference-sim/inference-sim/substrate/contracts/conformance/plugintest":                  "inference-sim/inference-sim#2888",
+	"github.com/inference-sim/inference-sim/substrate/contracts/conformance/plugincheck":                 "inference-sim/inference-sim#2888",
+	"github.com/inference-sim/inference-sim/substrate/contracts/conformance/plugincheck/cmd/plugincheck": "inference-sim/inference-sim#2888",
+	"github.com/inference-sim/inference-sim/substrate/contracts/controlloop":                             "inference-sim/inference-sim#2826",
+	"github.com/inference-sim/inference-sim/substrate/contracts/controlloop/controlloopconfig":           "inference-sim/inference-sim#2826",
+	"github.com/inference-sim/inference-sim/substrate/contracts/conformance/controllooptest":             "inference-sim/inference-sim#2826",
 }
 
 // stableContracts returns pkgs without the experimental packages exp.

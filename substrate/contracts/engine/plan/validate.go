@@ -131,6 +131,12 @@ func (p PoolPlan) Validate() error {
 	if p.Drafts.Chain > 0 && p.Drafts.TreeTopK > 0 {
 		add("Drafts is both a chain of %d and a tree; it is one", p.Drafts.Chain)
 	}
+	switch q := p.Drafts.BlockQueries; {
+	case q != 0 && p.Drafts.Chain == 0:
+		add("Drafts.BlockQueries is %d with no chain; a parallel-block drafter's query rows are stated with the chain it drafts", q)
+	case q != 0 && q < p.Drafts.Chain:
+		add("Drafts.BlockQueries is %d, fewer than the chain of %d it drafts; it is 0 or at least the chain", q, p.Drafts.Chain)
+	}
 	if r := p.Drafts.FirstPassRows; r != "" && !r.Valid() {
 		add("Drafts.FirstPassRows is %q; it is %q or %q, or empty for not stated", r, FirstPassPerRequest, FirstPassScheduled)
 	}

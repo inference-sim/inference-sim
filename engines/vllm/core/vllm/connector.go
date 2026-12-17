@@ -67,6 +67,12 @@ type connectorConfig struct {
 	// of its registry (vllm/distributed/kv_transfer/kv_connector/factory.py:112-133@3b3ffc97). A
 	// stated one is refused as code BLIS does not have (refuseNotVisible).
 	ModulePath *string `yaml:"kv_connector_module_path,omitempty"`
+	// KVPort is kv_transfer_config.kv_port (vllm/config/kv_transfer.py:104@3b3ffc97): accepted and
+	// ignored. It is proven inert (oracle/inertness/kv_transfer_config.kv_port.json): the pinned vLLM
+	// names kv_port only at its own declaration and never reads it, so a stated value changes no
+	// modelled result. The engine accepts it rather than refusing the deployment, and makes no
+	// decision from it.
+	KVPort *int `yaml:"kv_port,omitempty"`
 }
 
 // nixlNames are the names vLLM's connector factory resolves to the NIXL pull scheduler
@@ -163,6 +169,21 @@ func checkNixlWorker(k *kv.Manager, c *connectorConfig, pp int, f nixlFacts) err
 func buildConnector(s *sched.Scheduler, c *connectorConfig, pp int, spec sched.Spec, facts nixlFacts, at plan.Endpoint, install installer) (*pd, error) {
 	if c == nil {
 		return nil, nil
+	}
+	if c.Connector == "HiSparseConnector" {
+		// HiSparse's scheduler-side DECISIONS are modelled and oracle-matched against the real
+		// HiSparseCoordinator driven directly on CPU (core/connector/hisparse; oracle/drive_hisparse.py
+		// + oracle/mutate_hisparse.py; surface.json marks the decisions modelled). The LIVE run is
+		// refused here deliberately: wiring the engine-hooks->coordinator driving layer would make
+		// per-step DECISIONS (seal, write-back, hot admission, residency release) that cannot be
+		// oracle-validated on CPU — vLLM's full Scheduler+HiSparse will not run there (VllmConfig
+		// refuses it: current platform has no HiSparse backend, and HiSparse needs a DSA/QSA model,
+		// config/vllm.py:2078-2110@3b3ffc97). Shipping it invokable would overclaim decisions (FID-5),
+		// so live-invokability is gated on a GPU oracle lane (inference-sim/inference-sim#2610).
+		return nil, fmt.Errorf("vllm: kv_transfer.connector HiSparseConnector: its scheduler-side decisions are "+
+			"modelled and oracle-matched (core/connector/hisparse), but the live engine run is not yet wired — "+
+			"the engine-hooks to coordinator driving layer makes decisions that cannot be oracle-validated on CPU "+
+			"(vLLM's full Scheduler refuses HiSparse there), so it needs a GPU oracle lane; %s2610", issueSim)
 	}
 	if !nixlNames[c.Connector] {
 		return nil, fmt.Errorf("vllm: kv_transfer.connector %q is not modelled through the engine (modelled: NixlConnector, "+
@@ -448,6 +469,15 @@ func (g *batchOutput) Transfers(b core.Batch) sched.TransferOutcome {
 		jobs, recv := g.off.take(b.ID)
 		if len(jobs) > 0 {
 			o.WorkerMeta = g.off.workerMeta(jobs)
+		}
+		o.FinishedRecving = append(o.FinishedRecving, recv...)
+	}
+	if g.simpleOff != nil {
+		// The SimpleCPUOffloadConnector worker's completed store events (as a map[event]->count that
+		// update_connector_output reads) and completed loads by request id (simpleoffloadworker.go).
+		worker, recv := g.simpleOff.take(b.ID)
+		if worker != nil {
+			o.WorkerMeta = worker
 		}
 		o.FinishedRecving = append(o.FinishedRecving, recv...)
 	}

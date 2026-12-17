@@ -281,7 +281,7 @@ func TestNoSeedNoRoles(t *testing.T) {
 	}
 }
 
-// D3: "latest", "main" and "unknown" are refused, in any case, as are empty revisions and
+// D3: the revisions "latest", "main" and "unknown", in any case, fail, as do empty revisions and
 // branch URLs in licence evidence.
 func TestUnpinnedRevisionsRefused(t *testing.T) {
 	for _, ref := range []string{"latest", "main", "unknown", "MAIN", " Latest ", ""} {

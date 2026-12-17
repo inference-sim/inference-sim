@@ -20,7 +20,7 @@ package harness
 //	output_lens = np.random.randint(int(OSL*0.8), OSL+1, size=10*CONC)
 //
 // Those vectors are recoverable exactly. scripts/gen_inferencex_workloads.py reproduces the
-// calls and writes them, per (ISL, OSL, CONC), to testdata/inferencex-workloads/seed0.json;
+// calls and writes them, per (ISL, OSL, CONC), to testdata/inferencex-workloads/seed0.json.gz;
 // fixture_test.go cross-checks the file against an independent Go implementation of NumPy's
 // legacy generator. docs/kernel-exclusive/APPLES-TO-APPLES.md (removed by X29; read it at tag v0.18.0) carries the file:line citations.
 //
@@ -38,8 +38,11 @@ package harness
 // (max_tokens = output_len).
 
 import (
+	"bytes"
+	"compress/gzip"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -84,16 +87,28 @@ type BenchmarkWorkloads struct {
 // DefaultWorkloadsPath is the committed fixture for a numpy seed. Seed 0 is the benchmark's;
 // seeds 1 to 4 exist for tools/sensitivity's draw-sensitivity sweep.
 func DefaultWorkloadsPath(seed int) string {
-	return filepath.Join(repoRoot(), "testdata", "inferencex-workloads", "seed"+strconv.Itoa(seed)+".json")
+	return filepath.Join(repoRoot(), "testdata", "inferencex-workloads", "seed"+strconv.Itoa(seed)+".json.gz")
 }
 
-// LoadBenchmarkWorkloads reads a fixture and refuses one that does not state the benchmark's
+// LoadBenchmarkWorkloads reads a plain or gzipped JSON fixture and enforces the benchmark's
 // protocol: a different range ratio or request count, a prefix, or a point whose vectors have
-// the wrong length or leave the sampling interval.
+// the wrong length or leave the sampling interval are refused.
 func LoadBenchmarkWorkloads(path string) (*BenchmarkWorkloads, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("benchmark workloads: %w", err)
+	}
+	if filepath.Ext(path) == ".gz" {
+		z, err := gzip.NewReader(bytes.NewReader(raw))
+		if err != nil {
+			return nil, fmt.Errorf("benchmark workloads %s: %w", path, err)
+		}
+		// Read through the trailer to verify the checksum before accepting the JSON.
+		raw, err = io.ReadAll(z)
+		_ = z.Close()
+		if err != nil {
+			return nil, fmt.Errorf("benchmark workloads %s: %w", path, err)
+		}
 	}
 	var w BenchmarkWorkloads
 	if err := json.Unmarshal(raw, &w); err != nil {

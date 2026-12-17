@@ -234,6 +234,14 @@ func kvLayersRead(g *model.Graph, pool deployment.Pool, engine engineconfig.Engi
 			hybridMLA = hybridMLA || n.Op == model.OpRecurrentUpdate
 		}
 	}
+	// windowedMLA is a stack with a sliding-window MLA layer (Hy4-flash's), whose sparse-MLA
+	// layers are mapped by their latent record.
+	windowedMLA := false
+	for _, id := range g.Stack.Expand() {
+		for _, n := range kinds[id].Nodes {
+			windowedMLA = windowedMLA || n.Op == model.OpAttention && slidingMLA(n)
+		}
+	}
 	for _, id := range g.Stack.Expand() {
 		indexed := false
 		for _, n := range kinds[id].Nodes {
@@ -295,6 +303,31 @@ func kvLayersRead(g *model.Graph, pool deployment.Pool, engine engineconfig.Engi
 					} else {
 						runs = append(runs, r)
 					}
+				}
+				continue
+			}
+			if windowedMLA && n.AttentionKind == model.AttentionSparseMLA && len(n.Caches) == 0 {
+				// Beside sliding-window MLA layers each sparse-MLA layer registers its latent as an
+				// MLAAttentionSpec, under SlidingWindowManager on a window layer
+				// (MLAAttention.get_kv_cache_config, vllm/model_executor/layers/attention/mla_attention.py:
+				// 1734-1764@3b3ffc97), so the runs state the latent record in bytes. A scorer registers none here.
+				if !n.ReadsEngineKV() {
+					continue
+				}
+				record, err := windowedMLARecord(ds.cacheDType, g, n.HeadDim)
+				if err != nil {
+					return nil, fmt.Errorf("layer kind %s: sliding-window MLA: %w", id, err)
+				}
+				r := KVLayerRun{Count: 1, Spec: "mla", NumKVHeads: 1, HeadSize: record, ElemBytes: 1,
+					TokensPerState: 1}
+				if slidingMLA(n) {
+					r.Spec, r.SlidingWindow = "sliding_window_mla", n.Window
+				}
+				plain = false
+				if l := len(runs) - 1; l >= 0 && sameRun(runs[l], r) {
+					runs[l].Count++
+				} else {
+					runs = append(runs, r)
 				}
 				continue
 			}
@@ -472,6 +505,36 @@ func statedHeadBytes(n model.Node, c model.Cache, cacheDType string, g *model.Gr
 		return 0
 	}
 	return int(entry / int64(n.NumKVHeads))
+}
+
+// slidingMLA is a sparse-MLA attention that selects by a sliding window alone (a window, no top-k,
+// no compression, no stated cache): Hy4-flash's window layers, which build MLAAttention with
+// sliding_window set, so get_kv_cache_spec returns SlidingWindowManager's layer config
+// (vllm/models/hy_v4_flash/nvidia/attention.py:196,
+// vllm/model_executor/layers/attention/mla_attention.py:1756-1759@3b3ffc97).
+func slidingMLA(n model.Node) bool {
+	return n.AttentionKind == model.AttentionSparseMLA && n.Window > 0 && n.IndexTopK == 0 && n.CompressRatio < 2 &&
+		len(n.Caches) == 0
+}
+
+// windowedMLARecord is the latent record, in bytes a token, of a sparse-MLA layer in a stack with
+// sliding-window MLA layers. fp8_ds_mla packs the latent with its scales into 656 bytes
+// (DS_MLA_STATE_CONTENT_BYTES, vllm/v1/kv_cache_interface.py:37@3b3ffc97), which vLLM serves on
+// the window layers of a model that sets supports_fp8_ds_mla_sliding_window, as Hy4-flash does
+// (vllm/models/hy_v4_flash/nvidia/attention.py:31-35@3b3ffc97); nvfp4_ds_mla it refuses on any
+// sliding-window MLA layer (_check_sliding_window_kv_cache_dtype,
+// vllm/model_executor/layers/attention/mla_attention.py:883-893@3b3ffc97). Every other dtype is
+// the latent's head_dim elements at attentionElemBytes.
+func windowedMLARecord(cacheDType string, g *model.Graph, headDim int) (int, error) {
+	switch cacheDType {
+	case "fp8_ds_mla":
+		return 656, nil
+	case "nvfp4_ds_mla":
+		return 0, fmt.Errorf("cache_dtype %q: vLLM refuses it on a sliding-window MLA layer "+
+			"(vllm/model_executor/layers/attention/mla_attention.py:883-893@3b3ffc97)", cacheDType)
+	}
+	elem, err := attentionElemBytes(cacheDType, g)
+	return headDim * int(elem), err
 }
 
 // mlaLatent turns a full-attention run of an MLA node, the target's or the drafter's, into the

@@ -3,6 +3,7 @@
 package build
 
 import (
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -68,9 +69,11 @@ func TestKVOffloadFromDeployment_RefusesWhatTheModelDoesNotImplement(t *testing.
 		{"every option", deployment.Offload{Tiers: cpu, ConnectorOptions: connectorOptions(engineconfig.ConnectorOptions{
 			LoadAsync: ptrBool(true), LookupAsync: ptrBool(false), EnableOffload: ptrBool(true),
 			EnableCrossLayersBlocks: ptrBool(true), LazyOffload: ptrBool(false), BlocksPerChunk: 2,
-			KVLoadFailurePolicy: "recompute"})},
+			KVLoadFailurePolicy: "recompute", OffloadPromptOnly: ptrBool(false)})},
 			"offload.connector_options (load_async, lookup_async, enable_offload, enable_cross_layers_blocks, lazy_offload, blocks_per_chunk, kv_load_failure_policy)"},
 		{"an empty block", deployment.Offload{Tiers: cpu, ConnectorOptions: connectorOptions(engineconfig.ConnectorOptions{})}, "offload.connector_options (an empty block)"},
+		{"offload_prompt_only on the simple connector", deployment.Offload{Tiers: cpu, Connector: SimpleConnector,
+			ConnectorOptions: connectorOptions(engineconfig.ConnectorOptions{OffloadPromptOnly: ptrBool(false)})}, "offload_prompt_only is an OffloadingConnector option"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := KVOffloadBlockFromDeployment(&tc.o)
@@ -85,19 +88,63 @@ func TestKVOffloadFromDeployment_RefusesWhatTheModelDoesNotImplement(t *testing.
 		!strings.Contains(err.Error(), `scenario "s.yaml"`) || !strings.Contains(err.Error(), "offload.connector_options") {
 		t.Errorf("ResolveKVOffloadConfig: err = %v, want the connector_options refusal naming the scenario", err)
 	}
-	// arc is a valid vLLM policy the cache does not simulate: the shared resolver refuses it.
+	// arc is the OffloadingConnector's second in-tree policy (#2481), modelled by the cache: the
+	// shared resolver accepts it and carries it to the connector.
 	block, err := KVOffloadBlockFromDeployment(&deployment.Offload{Tiers: cpu, EvictionPolicy: "arc"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := ResolveKVOffload(block, nil, 64); err == nil || !strings.Contains(err.Error(), "eviction_policy") {
-		t.Fatalf("arc: err = %v, want the eviction_policy refusal", err)
+	if cfg, err := ResolveKVOffload(block, nil, 64); err != nil || cfg.EvictionPolicy != "arc" {
+		t.Fatalf("arc: cfg.EvictionPolicy = %q, err = %v, want arc accepted", cfg.EvictionPolicy, err)
+	}
+	// A policy that is neither lru nor arc is still refused, naming eviction_policy.
+	fifo, err := KVOffloadBlockFromDeployment(&deployment.Offload{Tiers: cpu, EvictionPolicy: "fifo"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ResolveKVOffload(fifo, nil, 64); err == nil || !strings.Contains(err.Error(), "eviction_policy") {
+		t.Fatalf("fifo: err = %v, want the eviction_policy refusal", err)
 	}
 	// Two configs that differ are reported field by field.
 	a, _ := ResolveKVOffload(&KVOffloadBlock{CPUBytesToUse: ptrInt64(1 << 30)}, nil, 64)
 	b, _ := ResolveKVOffload(&KVOffloadBlock{CPUBytesToUse: ptrInt64(2 << 30)}, nil, 64)
 	if d := OffloadConfigDiff(a, b); !strings.Contains(d, "CPUBytesToUse") || strings.Contains(d, "BlockSize") {
 		t.Fatalf("diff = %q, want exactly CPUBytesToUse", d)
+	}
+}
+
+// The OffloadingConnector's offload_prompt_only, stated in the scenario, resolves as the
+// equivalent kv_offload file does, for either value; unstated it is vLLM's default, true.
+func TestKVOffloadFromDeployment_OffloadPromptOnly(t *testing.T) {
+	cpu := []deployment.Tier{{Device: "cpu_dram", Bytes: 1 << 30}}
+	for _, v := range []bool{false, true} {
+		o := deployment.Offload{Tiers: cpu, ConnectorOptions: connectorOptions(engineconfig.ConnectorOptions{OffloadPromptOnly: ptrBool(v)})}
+		block, err := KVOffloadBlockFromDeployment(&o)
+		if err != nil {
+			t.Fatalf("offload_prompt_only %v: %v", v, err)
+		}
+		got, err := ResolveKVOffload(block, nil, 64)
+		if err != nil {
+			t.Fatal(err)
+		}
+		file, err := ParseKVOffloadBytes([]byte(fmt.Sprintf("kv_offload:\n  cpu_bytes_to_use: 1073741824\n  offload_prompt_only: %v\n", v)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		want, err := ResolveKVOffload(file.KVOffload, nil, 64)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.OffloadPromptOnly != v || !reflect.DeepEqual(got, want) {
+			t.Errorf("offload_prompt_only %v resolves to %+v, the equivalent file to %+v", v, got, want)
+		}
+	}
+	block, err := KVOffloadBlockFromDeployment(&deployment.Offload{Tiers: cpu})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := ResolveKVOffload(block, nil, 64); err != nil || !got.OffloadPromptOnly {
+		t.Errorf("unstated offload_prompt_only resolves to %v (%v), want vLLM's default, true", got.OffloadPromptOnly, err)
 	}
 }
 

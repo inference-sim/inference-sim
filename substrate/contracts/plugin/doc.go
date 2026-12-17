@@ -34,16 +34,26 @@
 //     plugin names (DEV-6). This package does not derive them; it imports nothing outside the
 //     standard library.
 //   - An instance's settings are the bytes of its settings block as the deployment gave it,
-//     unread: the plugin decodes them itself, refusing unknown keys. Returning them in
-//     canonical form, each with its source, arrives with the configuration rule and the
-//     Result's provenance (#2888 H7, H2); because the package is experimental (H6), that
-//     addition may change the Factory signature.
+//     unread: the plugin decodes them itself, refusing unknown keys. Every instance reports
+//     them back resolved (Configured): in canonical form, defaults included, each with its
+//     source, which the host checks (contracts/plugin/pluginconfig) and the Result records
+//     (#2888 H7, H2).
+//   - An instance knows the package of the factory it was built from (Instance.Package), read
+//     from the binary's symbol table, so the Result takes the plugin's module and version from
+//     the build information, never from the plugin (contracts/plugin/pluginrecord, #2888 H2).
 //   - An instance is finished once (Instance.Finish), after its run's last event, and what it
 //     reports there is returned to the caller.
+//   - A seam whose instances the simulator hosts on its simulated clock includes Hosted in its
+//     instance interface: after every call the host reads the instance's next wake, the work it
+//     holds and its progress counter (Status), and holds them to the rules Hosted states
+//     (#2888 H4).
 //   - An error or a panic from a factory, or from any call into an instance through
 //     Instance.Call, Instance.Finish or Guard, is returned as a *CallError naming the plugin
 //     instance and the call. A panic never escapes into the simulator, which never
 //     terminates the process.
+//   - A seam's contract package declares its Seam (Declare) so the binary can list the seams
+//     and plugins it carries, sorted by name (Declared); `blis plugins` reads that list and runs
+//     each seam's conformance suite (#2888 H5). A plugin never declares a seam.
 //
 // An Instance is not safe for concurrent use: the simulator calls a plugin at a simulated
 // instant, from the one goroutine that runs the event loop. A Seam is safe for concurrent
