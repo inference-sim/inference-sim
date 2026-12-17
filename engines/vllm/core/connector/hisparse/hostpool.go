@@ -17,14 +17,24 @@ const GiB int64 = 1 << 30
 // (vllm/v1/core/block_pool.py@3b3ffc97), not a byte allocator: a page is one GPU block's worth of
 // KV at the model's HiSparse hot-spec stride (bytesPerPage).
 //
-// A page is reclaimable only once its write-back has completed and no device lease holds it: it is
-// then a cached-but-free entry that a later Allocate reuses. A freshly allocated page is a live
-// write-back target — like a block vLLM's get_new_blocks hands out with ref_cnt = 1
-// (block_pool.py:697-711@3b3ffc97), it is NOT in the free queue, so reclaiming it would hand one
-// page to two write-backs. So the free queue a full-pool Allocate draws from holds only synced,
-// unpinned pages; it also draws never-used slots (get_new_blocks pops from free_block_queue,
-// block_pool.py:673-688@3b3ffc97). Eviction order is first-in-first-out over that queue, a
-// deterministic stand-in for BlockPool's LRU free queue (determinism, INV-6).
+// A page is reclaimable only once its write-back has completed, its request has released it, and no
+// device lease holds it: it is then a cached-but-free entry that a later Allocate reuses. A freshly
+// allocated page is a live write-back target — like a block vLLM's get_new_blocks hands out with
+// ref_cnt = 1 (block_pool.py:697-711@3b3ffc97), it is NOT in the free queue, so reclaiming it would
+// hand one page to two write-backs. So the free queue a full-pool Allocate draws from holds only
+// synced, released, unpinned pages; it also draws never-used slots (get_new_blocks pops from
+// free_block_queue, block_pool.py:673-688@3b3ffc97).
+//
+// DISCLOSED APPROXIMATION (blis-design §11/VAL, G2): eviction order is first-in-first-out over the
+// free queue by release order. vLLM's FreeKVCacheBlockQueue is LRU by free order — least-recently-
+// freed at the front, popleft on allocate (kv_cache_utils.py:257-264@3b3ffc97) — which this matches
+// for the across-request case (a page released earlier is reused first). It does NOT replicate
+// vLLM's per-request tail-first reversal within one request's freed blocks (kv_cache_utils.py:263),
+// and the oracle scenarios never force a host-pool-full eviction, so the eviction ORDER is
+// unit-tested for determinism (hostpool_test.go, TestHostPoolAllocateReclaimsEvictable) rather than
+// oracle-matched. The impact is bounded: it changes only which cached host page a reuse evicts when
+// the per-replica host pool is full, not the page counts, transfers, or residency the oracle pins.
+// Backlog: a host-pool-full oracle scenario to diff-test the order (then this becomes `modelled`).
 type HostPool struct {
 	// capacity is the whole number of pages host_pool_gib buys at bytesPerPage.
 	capacity int

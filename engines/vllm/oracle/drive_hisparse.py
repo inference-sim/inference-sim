@@ -215,11 +215,20 @@ def run_one(vllm_root, scenario_path):
     dispatch reports the whole trajectory or the exact failing op."""
     import traceback
 
+    import sys as _sys
+    here = os.path.dirname(os.path.abspath(__file__))
+    if here not in _sys.path:
+        _sys.path.insert(0, here)
+    from run_scheduler import provenance  # noqa: E402
+
     with open(scenario_path) as f:
         sc = json.load(f)
     cfg = sc["config"]
     kv_manager, coordinator, page_bytes = build(vllm_root, cfg)
+    prov = provenance(vllm_root, scenario_path)
+    prov["tier"] = 4
     result = {
+        "provenance": prov,
         "constructed": True,
         "managers": {"resident": len(coordinator.resident_managers),
                      "hot": len(coordinator.hot_managers), "host_group_id": coordinator.host_group_id},
