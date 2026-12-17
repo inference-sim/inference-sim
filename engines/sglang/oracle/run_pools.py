@@ -92,50 +92,29 @@ def cell_size(entry: dict) -> int:
         kv_lora_rank=entry.get("kv_lora_rank"), qk_rope_head_dim=entry.get("qk_rope_head_dim"),
         get_num_kv_heads=lambda tp_size, dcp_size=1: heads)
     layers = entry["layers"]
-    kvc = types.SimpleNamespace(
-        model_config=model_config, kv_cache_dtype=getattr(torch, entry["dtype"]),
-        use_mla_backend=entry["use_mla_backend"], server_args=types.SimpleNamespace(enable_hisparse=False),
-        is_draft_worker=False, mambaish_config=None, kv_cache_dtype_str="auto", modelslim_cache_layout=None, kv_shard_size=1,
-        layer_info=types.SimpleNamespace(start_layer=0, end_layer=layers, num_effective_layers=layers))
-
     class Configurator:
-        # The configurator's own methods, on an object holding only the KV dtype string.
-        kv_cache_dtype_str = "auto"
-        _compute_cell_size = DefaultPoolConfigurator._compute_cell_size
-        _compute_dsa_indexer_cell_size = DefaultPoolConfigurator._compute_dsa_indexer_cell_size
-        _compute_qsa_cell_size = staticmethod(DefaultPoolConfigurator._compute_qsa_cell_size)
+        """Holds only this entry's inputs; the configurator's own methods run on it."""
 
-    return int(Configurator()._compute_cell_size(kvc, layers))
+        _apply_token_constraints = KVCacheConfigurator._apply_token_constraints
 
+        def __init__(self):
+            self.model_config = model_config
+            self.kv_cache_dtype, self.kv_cache_dtype_str = getattr(torch, entry["dtype"]), "auto"
+            self.layer_info = types.SimpleNamespace(full_attention_layer_ids=list(range(entry["full_layers"])),
+                                                    swa_attention_layer_ids=list(range(entry["swa_layers"])))
+            self.sliding_window_size, self.page_size = entry["sliding_window_size"], entry["page_size"]
+            self.attn_dp_size = entry.get("attn_dp_size", 1)
+            self.spec_algorithm = SpeculativeAlgorithm.from_string(entry.get("server_args", {}).get("speculative_algorithm"))
+            self.spec_aux_config = types.SimpleNamespace(eagle_draft_num_layers=None)
+            self.is_draft_worker, self.is_hybrid_swa = False, True
 
-def swa_pool(entry: dict) -> dict:
-    """SGLang's own hybrid SWA sizing for one entry: create_memory_pool_configurator and
-    KVCacheConfigurator.config_from_budget (mem_cache/kv_cache_configurator.py:3525-3562), run on an
-    object that holds only the entry's inputs (the model shape, the KV dtype, the layer split, the
-    window, the page size) under the entry's server arguments. The head count is the per-rank count."""
-    import torch
-    from sglang.srt.configs.model_config import AttentionArch
-    from sglang.srt.mem_cache.kv_cache_configurator import KVCacheConfigurator
-    from sglang.srt.model_executor.pool_configurator import create_memory_pool_configurator
-    from sglang.srt.runtime_context import get_context
-    from sglang.srt.speculative.spec_info import SpeculativeAlgorithm
-    from transformers import PretrainedConfig
+        def fused_entry_bytes(self, name):
+            return None
 
-    heads, dim = entry["head_num"], entry["head_dim"]
-    model_config = types.SimpleNamespace(
-        hf_config=PretrainedConfig(architectures=[entry["architecture"]]), hf_text_config=PretrainedConfig(),
-        attention_arch=AttentionArch.MHA, head_dim=dim, v_head_dim=dim, swa_head_dim=dim, swa_v_head_dim=dim,
-        get_num_kv_heads=lambda tp_size, dcp_size=1: heads, get_swa_num_kv_heads=lambda tp_size: heads)
-    kvc = types.SimpleNamespace(
-        model_config=model_config, kv_cache_dtype=getattr(torch, entry["dtype"]), kv_cache_dtype_str="auto",
-        layer_info=types.SimpleNamespace(full_attention_layer_ids=list(range(entry["full_layers"])),
-                                         swa_attention_layer_ids=list(range(entry["swa_layers"]))),
-        sliding_window_size=entry["sliding_window_size"], page_size=entry["page_size"],
-        attn_dp_size=entry.get("attn_dp_size", 1),
-        spec_algorithm=SpeculativeAlgorithm.from_string(entry.get("server_args", {}).get("speculative_algorithm")),
-        spec_aux_config=types.SimpleNamespace(eagle_draft_num_layers=None), is_draft_worker=False, is_hybrid_swa=True,
-        fused_entry_bytes=lambda name: None, target_window_sub_pool=lambda: None)
-    kvc._apply_token_constraints = types.MethodType(KVCacheConfigurator._apply_token_constraints, kvc)
+        def target_window_sub_pool(self):
+            return None
+
+    kvc = Configurator()
     out = {"name": entry["name"]}
     with get_context().override_server_args(model_path="dummy", page_size=entry["page_size"],
                                             **entry.get("server_args", {})):
