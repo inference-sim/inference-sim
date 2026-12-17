@@ -77,8 +77,7 @@ func TestResidencyNeedsWriteBack(t *testing.T) {
 	}
 }
 
-// Revive reclaims a host-synced page's still-present GPU copy without a transfer; a cold page
-// cannot revive (its device block is gone).
+// Revive reclaims a host-synced page's still-present GPU copy without a transfer.
 func TestResidencyRevive(t *testing.T) {
 	p := NewPage()
 	p.StartWriteBack(2)
@@ -86,12 +85,42 @@ func TestResidencyRevive(t *testing.T) {
 	if ok := p.Revive(); !ok || p.State() != GPUCopy {
 		t.Fatalf("revive of a host-synced page ok=%v state=%s, want true and gpu-copy", ok, p.State())
 	}
-	// Drive it cold and confirm revive now fails.
-	p.StartWriteBack(2)
-	p.FinishWriteBack()
-	p.ReleaseDevice()
-	if ok := p.Revive(); ok {
-		t.Fatalf("revive of a cold page ok=%v, want false", ok)
+}
+
+// A Cold page's just-released GPU copy stays revivable (indexed in the copies map) until the pool
+// reuses its block, so a prefix hit comes back GPU-resident with no transfer and no write-back owed
+// (coordinator.py:278-284,361@3b3ffc97). The window closes on ReuseBlock, after which the page must
+// Restore.
+func TestResidencyColdReviveWindow(t *testing.T) {
+	cold := func() *Page {
+		p := NewPage()
+		p.StartWriteBack(2)
+		p.FinishWriteBack()
+		p.ReleaseDevice()
+		return p
+	}
+
+	// Still within the window: revive is a zero-cost, clean return to GPU.
+	p := cold()
+	if !p.Revivable() {
+		t.Fatal("a freshly released cold page is not revivable; the copies-map window is closed")
+	}
+	if ok := p.Revive(); !ok || p.State() != GPUCopy || p.NeedsWriteBack() {
+		t.Fatalf("cold revive ok=%v state=%s needsWB=%v, want true gpu-copy and clean", ok, p.State(), p.NeedsWriteBack())
+	}
+
+	// After the pool reuses the block, the copy is gone: no revive, a restore is required.
+	q := cold()
+	q.ReuseBlock()
+	if q.Revivable() {
+		t.Fatal("a cold page whose block was reused is still revivable; the window did not close")
+	}
+	if ok := q.Revive(); ok {
+		t.Fatalf("revive of a reused cold page ok=%v, want false (must restore)", ok)
+	}
+	q.StartRestore()
+	if q.State() != Restore {
+		t.Fatalf("after start restore: %s, want restore", q.State())
 	}
 }
 

@@ -15,13 +15,13 @@ import "fmt"
 // device block is never released before its host copy is durable (write-back-before-release). A
 // cold page the request reads again is restored from host (restore=True, :724-770).
 //
-// SIMPLIFICATION (scaffold): vLLM also keeps a released-but-not-yet-reused GPU copy revivable
-// through the published copies map (coordinator.py:187-188@3b3ffc97: "Lets a host prefix hit come
-// back GPU-resident"; adopted at :278-284, recorded at :361, popped at :366), so a page whose
-// device block is unpinned can come back with NO transfer until the pool actually reuses that
-// block. This model does NOT represent that window: once ReleaseDevice makes a page Cold it must
-// Restore (Revive reports ok only while still device-resident), a conservative over-restore vs the
-// pin. The copies-map revival must be added when HiSparseCoordinator is wired in (#2610).
+// The released-but-not-yet-reused GPU copy is revivable through the published copies map
+// (coordinator.py:187-188@3b3ffc97: "Lets a host prefix hit come back GPU-resident"; adopted at
+// :278-284, recorded at :361, dropped at :366 and on reuse at :456-459). A page whose device block
+// is unpinned (Cold) keeps its GPU copy readable until the pool actually reuses that block, so a
+// prefix hit on it comes back GPU-resident with NO transfer. ReuseBlock closes that window
+// (_on_block_reused -> _drop_copy), after which a Cold page must Restore. This is tracked by the
+// `revivable` flag below, set on ReleaseDevice and cleared on ReuseBlock, Revive or restart.
 type Residency int
 
 const (
@@ -65,10 +65,20 @@ type Page struct {
 	state  Residency
 	hostID int  // the host page (host_block_id) backing this page once a spill starts; -1 for none.
 	dirty  bool // the resident page has content not yet durable on host (needs a spill before free).
+	// revivable records that this page's just-released GPU copy is still indexed in the published
+	// copies map (coordinator.py:361@3b3ffc97) and so can come back GPU-resident with no transfer,
+	// until the pool reuses its block. It is set when ReleaseDevice makes the page Cold, and cleared
+	// by ReuseBlock (the pool reused the block, _on_block_reused -> _drop_copy :456-459) or once the
+	// copy is adopted back (Revive). A page that is not yet Cold is never revivable this way.
+	revivable bool
 }
 
 // NewPage is a freshly written GPU-copy page with no durable host copy yet.
 func NewPage() *Page { return &Page{state: GPUCopy, hostID: -1, dirty: true} }
+
+// Revivable reports whether a Cold page's released GPU copy is still indexed in the copies map, so
+// a prefix hit on it comes back GPU-resident with no transfer (coordinator.py:278-284@3b3ffc97).
+func (p *Page) Revivable() bool { return p.state == Cold && p.revivable }
 
 // State is the page's current residency.
 func (p *Page) State() Residency { return p.state }
@@ -96,27 +106,49 @@ func (p *Page) FinishWriteBack() {
 	p.dirty = false
 }
 
-// ReleaseDevice releases a host-synced page's device block: the page becomes cold. It panics unless
-// the page is host-synced — write-back-before-release forbids releasing a GPU copy or an in-flight
-// write-back.
+// ReleaseDevice releases a host-synced page's device block: the page becomes cold, and its just-
+// released GPU copy stays revivable (indexed in the copies map) until the pool reuses the block. It
+// panics unless the page is host-synced — write-back-before-release forbids releasing a GPU copy or
+// an in-flight write-back.
 func (p *Page) ReleaseDevice() {
 	if p.state != HostSynced {
 		panic(fmt.Sprintf("hisparse: release of a %s device block (write-back-before-release)", p.state))
 	}
 	p.state = Cold
+	// The released block's contents are still the host page's, so its GPU copy is indexed in the
+	// copies map and readable until the block is reused (coordinator.py:361,456-459@3b3ffc97).
+	p.revivable = true
 }
 
-// Revive reclaims a host-synced page's still-present GPU copy without a transfer: while the device
-// block is still held (HostSynced) the page returns to GPU use. Reported ok only from HostSynced; a
-// Cold page must Restore here. NOTE (scaffold simplification): the pin also revives a released
-// (unpinned) page via the copies map until its block is reused (see the Residency doc and #2610);
-// that window is not modelled here, so Cold always restores.
+// Revive brings a page back to GPU use with NO transfer, the copies-map hit path
+// (coordinator.py:278-284@3b3ffc97). Two windows qualify: a HostSynced page whose device block is
+// still held, and a Cold page whose released block the pool has not yet reused (Revivable). In both
+// the page returns clean — its contents match the durable host copy — so no write-back is owed
+// until it is Touched. A Cold page whose block has been reused (ReuseBlock) is not revivable and
+// must Restore; ok is false there.
 func (p *Page) Revive() (ok bool) {
-	if p.state != HostSynced {
+	switch {
+	case p.state == HostSynced:
+		p.state = GPUCopy
+		return true
+	case p.state == Cold && p.revivable:
+		p.state = GPUCopy
+		p.dirty = false
+		p.revivable = false
+		return true
+	default:
 		return false
 	}
-	p.state = GPUCopy
-	return true
+}
+
+// ReuseBlock closes a Cold page's copies-map window: the pool has reused the block that held its
+// GPU copy (_on_block_reused -> _drop_copy, coordinator.py:456-459@3b3ffc97), so the page can no
+// longer Revive and a later read must Restore from host. It is a no-op on a page that is not a
+// revivable Cold page, so a doubled reuse signal cannot corrupt the state.
+func (p *Page) ReuseBlock() {
+	if p.state == Cold {
+		p.revivable = false
+	}
 }
 
 // StartRestore begins a restore of a cold page from its host row into a hot physical row. It panics
@@ -129,6 +161,7 @@ func (p *Page) StartRestore() {
 		panic("hisparse: restore of a cold page with no host backing")
 	}
 	p.state = Restore
+	p.revivable = false
 }
 
 // FinishRestore completes a restore: the page is a GPU copy again, backed by its host page (clean,
