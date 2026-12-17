@@ -282,7 +282,12 @@ func residencyState(p *Page) string {
 	case HostSynced:
 		return "host_synced_resident"
 	case Cold:
-		return "cold_released"
+		// A released page whose GPU copy still survives in the copies map revives with no transfer;
+		// once the pool reuses its block (ReuseBlock), a read must restore it.
+		if p.Revivable() {
+			return "cold_revivable"
+		}
+		return "cold_reused"
 	default:
 		return "gpu_only"
 	}

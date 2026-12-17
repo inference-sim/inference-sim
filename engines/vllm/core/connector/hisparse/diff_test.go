@@ -39,6 +39,7 @@ type goldenTrace struct {
 		Op      string         `json:"op"`
 		Detail  map[string]any `json:"detail"`
 		State   map[string]any `json:"state"`
+		Reused  [][]any        `json:"reused"`
 		Capture *struct {
 			Upfront      int  `json:"upfront"`
 			Available    int  `json:"available"`
@@ -154,6 +155,13 @@ func replay(t *testing.T, g goldenTrace) []map[string]any {
 			// no new tokens; residency/transfer progress only
 		default:
 			t.Fatalf("unknown op %q", step.Op)
+		}
+		// Replay the block-reuse events vLLM recorded this step: each closes a cold page's revive
+		// window (Coordinator.ReuseBlock), so a later read of it must restore rather than revive.
+		for _, ru := range step.Reused {
+			if len(ru) == 2 {
+				c.ReuseBlock(ru[0].(string), int(ru[1].(float64)))
+			}
 		}
 		states = append(states, goState(c.Snapshot()))
 	}

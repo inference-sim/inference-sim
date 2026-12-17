@@ -113,29 +113,19 @@ def try_hot(coordinator, req, shortfall, available):
     }
 
 
-def reimport(coordinator, request, block_size):
-    """FID-5 decision capture for the revive-vs-restore gap. A request re-adopts its published host
-    prefix (commit_computed_blocks + complete_host_import, coordinator.py:211-226,694-718@3b3ffc97):
-    pages whose GPU copy still survives in the copies map are adopted with NO transfer (revive);
-    pages whose block the pool reused get a restore transfer planned (restore=True). Records, per
-    page, which revived vs restored, plus the copies-map size, so the Go diff-test replays
-    Coordinator.Read (revive) / ReuseBlock+Read (restore) and matches."""
-    rid = request.request_id
-    num_pages = request.num_computed_tokens // block_size
-    copies_before = len(coordinator.copies)
-    coordinator.commit_computed_blocks(rid, num_pages)
-    coordinator.complete_host_import(rid, request.num_computed_tokens, restore=True)
-    restored_pages = sorted(
-        int(coordinator.pending_spills[sid].page[1])
-        for sid in coordinator.pending_spills
-        if coordinator.pending_spills[sid].restore and coordinator.pending_spills[sid].page[0] == rid
-    )
-    return {
-        "num_pages": int(num_pages),
-        "copies_before": int(copies_before),
-        "restored_pages": restored_pages,
-        "revived_pages": [p for p in range(num_pages) if p not in restored_pages],
-    }
+def copy_survivors(coordinator):
+    """The (request, page) pairs whose published GPU copy still survives in the copies map — revivable
+    with no transfer (coordinator.copies, keyed by host block hash, dropped on block reuse via
+    _on_block_reused, coordinator.py:361,456-459@3b3ffc97). This is exactly the window Page.Revive
+    models: a cold page is revivable iff its copy is still here."""
+    out = set()
+    if coordinator.host_manager is None:
+        return out
+    for req, blocks in coordinator.host_manager.req_to_blocks.items():
+        for page_idx, blk in enumerate(blocks):
+            if not blk.is_null and blk.block_hash is not None and blk.block_hash in coordinator.copies:
+                out.add((req, int(page_idx)))
+    return out
 
 
 def _dir(restore):
@@ -181,6 +171,7 @@ def coordinator_state(coordinator, command, h2d_bytes):
         for req, blocks in hm.req_to_blocks.items():
             hot[req] = hot.get(req, 0) + len(blocks)
 
+    survivors = copy_survivors(coordinator)
     residency = {}
     for req, st in sorted(coordinator.request_states.items()):
         pages = set(st.valid_pages) | set(st.pinned_clean) | set(st.pending_pages)
@@ -190,7 +181,12 @@ def coordinator_state(coordinator, command, h2d_bytes):
                 ps = coordinator.pending_spills.get(st.pending_pages[p])
                 page_state[str(int(p))] = "pending_restore" if (ps is not None and ps.restore) else "pending_writeback"
             elif p in st.valid_pages:
-                page_state[str(int(p))] = "host_synced_resident" if p in st.pinned_clean else "cold_released"
+                if p in st.pinned_clean:
+                    page_state[str(int(p))] = "host_synced_resident"
+                elif (req, int(p)) in survivors:
+                    page_state[str(int(p))] = "cold_revivable"  # released, GPU copy still in the copies map
+                else:
+                    page_state[str(int(p))] = "cold_reused"  # released, copy dropped: a read must restore
             else:
                 page_state[str(int(p))] = "gpu_only"
         if page_state:
@@ -251,7 +247,8 @@ def run_one(vllm_root, scenario_path):
         hasher = get_request_block_hasher(cfg["block_size"], sha256, 0)
         requests = {}
         by_id = {r["id"]: r for r in sc["requests"]}
-        steps.append({"op": "init", "state": coordinator_state(coordinator, None, h2d[0])})
+        prev_survivors = [set()]
+        steps.append({"op": "init", "state": coordinator_state(coordinator, None, h2d[0]), "reused": []})
 
         def complete_all():
             # Acknowledge every in-flight transfer, one per (single) worker, as the connector's
@@ -285,21 +282,18 @@ def run_one(vllm_root, scenario_path):
                 complete_all()
             elif kind == "try_hot":
                 capture = try_hot(coordinator, op["req"], int(op["shortfall"]), int(op["available"]))
-            elif kind == "reimport":
-                capture = reimport(coordinator, requests[op["req"]], int(cfg["block_size"]))
             else:
                 raise ValueError(f"unknown op {kind!r}")
             command = coordinator.build_offload_command()
-            # A reimport's restores complete at once (the worker mock), so their host->device bytes
-            # land this step.
-            if kind == "reimport":
-                restored = sum(1 for t in command.page_transfers if t.restore)
-                complete_all()
-                h2d[0] += restored * page_bytes
-                command = coordinator.build_offload_command()
+            # Block-reuse events this step: pages whose published GPU copy dropped out of the copies
+            # map since the last step (the pool reused the block, _on_block_reused -> _drop_copy). The
+            # Go diff-test replays these as Coordinator.ReuseBlock, closing each page's revive window.
+            now = copy_survivors(coordinator)
+            reused = sorted([list(x) for x in (prev_survivors[0] - now)])
+            prev_survivors[0] = now
             step_rec = {"op": kind, "detail": {k: v for k, v in op.items() if k != "op"},
-                        "state": coordinator_state(coordinator, command, h2d[0])}
-            if kind in ("try_hot", "reimport"):
+                        "state": coordinator_state(coordinator, command, h2d[0]), "reused": reused}
+            if kind == "try_hot":
                 step_rec["capture"] = capture
             steps.append(step_rec)
     except Exception:
