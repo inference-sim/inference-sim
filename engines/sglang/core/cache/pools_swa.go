@@ -45,7 +45,7 @@ type SWARequestCapInput struct {
 // disabled, and chunked prefill on or a decode node. Zero otherwise, where the ratio sizes the SWA pool.
 // The input's MaxRunningRequests is taken from maxRunningRequests.
 func SWARequestCapOf(maxRunningRequests *int, disableRadixCache bool, in SWARequestCapInput) int {
-	if maxRunningRequests == nil || !disableRadixCache || !(in.Decode || in.ChunkedPrefill > 0) || in.Window <= 0 {
+	if maxRunningRequests == nil || !disableRadixCache || (!in.Decode && in.ChunkedPrefill <= 0) || in.Window <= 0 {
 		return 0
 	}
 	in.MaxRunningRequests = *maxRunningRequests
