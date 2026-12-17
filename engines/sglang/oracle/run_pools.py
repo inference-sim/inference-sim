@@ -92,6 +92,40 @@ def cell_size(entry: dict) -> int:
         kv_lora_rank=entry.get("kv_lora_rank"), qk_rope_head_dim=entry.get("qk_rope_head_dim"),
         get_num_kv_heads=lambda tp_size, dcp_size=1: heads)
     layers = entry["layers"]
+    kvc = types.SimpleNamespace(
+        model_config=model_config, kv_cache_dtype=getattr(torch, entry["dtype"]),
+        use_mla_backend=entry["use_mla_backend"], server_args=types.SimpleNamespace(enable_hisparse=False),
+        is_draft_worker=False, mambaish_config=None, kv_cache_dtype_str="auto", modelslim_cache_layout=None, kv_shard_size=1,
+        layer_info=types.SimpleNamespace(start_layer=0, end_layer=layers, num_effective_layers=layers))
+
+    class Configurator:
+        # The configurator's own methods, on an object holding only the KV dtype string.
+        kv_cache_dtype_str = "auto"
+        _compute_cell_size = DefaultPoolConfigurator._compute_cell_size
+        _compute_dsa_indexer_cell_size = DefaultPoolConfigurator._compute_dsa_indexer_cell_size
+        _compute_qsa_cell_size = staticmethod(DefaultPoolConfigurator._compute_qsa_cell_size)
+
+    return int(Configurator()._compute_cell_size(kvc, layers))
+
+
+def swa_pool(entry: dict) -> dict:
+    """SGLang's own hybrid SWA sizing for one entry: create_memory_pool_configurator and
+    KVCacheConfigurator.config_from_budget (mem_cache/kv_cache_configurator.py:3525-3562), run on an
+    object that holds only the entry's inputs (the model shape, the KV dtype, the layer split, the
+    window, the page size) under the entry's server arguments. The head count is the per-rank count."""
+    import torch
+    from sglang.srt.configs.model_config import AttentionArch
+    from sglang.srt.mem_cache.kv_cache_configurator import KVCacheConfigurator
+    from sglang.srt.model_executor.pool_configurator import create_memory_pool_configurator
+    from sglang.srt.runtime_context import get_context
+    from sglang.srt.speculative.spec_info import SpeculativeAlgorithm
+    from transformers import PretrainedConfig
+
+    heads, dim = entry["head_num"], entry["head_dim"]
+    model_config = types.SimpleNamespace(
+        hf_config=PretrainedConfig(architectures=[entry["architecture"]]), hf_text_config=PretrainedConfig(),
+        attention_arch=AttentionArch.MHA, head_dim=dim, v_head_dim=dim, swa_head_dim=dim, swa_v_head_dim=dim,
+        get_num_kv_heads=lambda tp_size, dcp_size=1: heads, get_swa_num_kv_heads=lambda tp_size: heads)
     class Configurator:
         """Holds only this entry's inputs; the configurator's own methods run on it."""
 
