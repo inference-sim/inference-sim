@@ -113,6 +113,31 @@ def try_hot(coordinator, req, shortfall, available):
     }
 
 
+def reimport(coordinator, request, block_size):
+    """FID-5 decision capture for the revive-vs-restore gap. A request re-adopts its published host
+    prefix (commit_computed_blocks + complete_host_import, coordinator.py:211-226,694-718@3b3ffc97):
+    pages whose GPU copy still survives in the copies map are adopted with NO transfer (revive);
+    pages whose block the pool reused get a restore transfer planned (restore=True). Records, per
+    page, which revived vs restored, plus the copies-map size, so the Go diff-test replays
+    Coordinator.Read (revive) / ReuseBlock+Read (restore) and matches."""
+    rid = request.request_id
+    num_pages = request.num_computed_tokens // block_size
+    copies_before = len(coordinator.copies)
+    coordinator.commit_computed_blocks(rid, num_pages)
+    coordinator.complete_host_import(rid, request.num_computed_tokens, restore=True)
+    restored_pages = sorted(
+        int(coordinator.pending_spills[sid].page[1])
+        for sid in coordinator.pending_spills
+        if coordinator.pending_spills[sid].restore and coordinator.pending_spills[sid].page[0] == rid
+    )
+    return {
+        "num_pages": int(num_pages),
+        "copies_before": int(copies_before),
+        "restored_pages": restored_pages,
+        "revived_pages": [p for p in range(num_pages) if p not in restored_pages],
+    }
+
+
 def _dir(restore):
     return "restore" if restore else "write-back"
 
@@ -260,12 +285,21 @@ def run_one(vllm_root, scenario_path):
                 complete_all()
             elif kind == "try_hot":
                 capture = try_hot(coordinator, op["req"], int(op["shortfall"]), int(op["available"]))
+            elif kind == "reimport":
+                capture = reimport(coordinator, requests[op["req"]], int(cfg["block_size"]))
             else:
                 raise ValueError(f"unknown op {kind!r}")
             command = coordinator.build_offload_command()
+            # A reimport's restores complete at once (the worker mock), so their host->device bytes
+            # land this step.
+            if kind == "reimport":
+                restored = sum(1 for t in command.page_transfers if t.restore)
+                complete_all()
+                h2d[0] += restored * page_bytes
+                command = coordinator.build_offload_command()
             step_rec = {"op": kind, "detail": {k: v for k, v in op.items() if k != "op"},
                         "state": coordinator_state(coordinator, command, h2d[0])}
-            if kind == "try_hot":
+            if kind in ("try_hot", "reimport"):
                 step_rec["capture"] = capture
             steps.append(step_rec)
     except Exception:
