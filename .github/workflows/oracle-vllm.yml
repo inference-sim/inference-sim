@@ -430,6 +430,22 @@ jobs:
           python -I oracle/drive_kv_interfaces.py vllm-source oracle/scenarios-fid5 oracle/out/fid5 \
             --check "$RUNNER_TEMP/golden-fid5" || status=1
           exit $status
+      # Tier 4: vLLM's real SimpleCPUOffloadConnector scheduler side (SimpleCPUOffloadScheduler over
+      # its own core BlockPool + KVCacheCoordinator), the worker mocked, on every simplecpu scenario
+      # (eager/lazy x cpu/disk, #2604 / #3114). The generate step always runs before the upload, so a
+      # first run with no committed golden still emits the fresh traces in the oracle-tier2 artifact.
+      - name: run every simplecpu scenario through vLLM's Scheduler
+        env:
+          ORACLE_LOCKFILE: ${{ github.workspace }}/engines/vllm/oracle-env.lock
+          ORACLE_MODEL: ${{ github.workspace }}/engines/vllm/oracle-model
+          ORACLE_MODEL_REVISION: 27dcfa74d334bc871f3234de431e71c6eeba5dd6
+          HF_HUB_OFFLINE: "1"
+          VLLM_ALLOW_LONG_MAX_MODEL_LEN: "1"
+        run: |
+          mkdir -p oracle/out/scenarios-simplecpu
+          python -I oracle/run_simplecpu.py vllm-source oracle/scenarios/simplecpu oracle/out/scenarios-simplecpu
+      - name: every simplecpu golden trace is vLLM's own output
+        run: python3 -I oracle/compare_goldens.py core/connector/simplecpu/testdata/golden oracle/out/scenarios-simplecpu
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:

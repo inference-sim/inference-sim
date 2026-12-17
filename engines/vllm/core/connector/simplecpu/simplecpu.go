@@ -126,11 +126,25 @@ type StepInput struct {
 	Finished  []string       // finished_req_ids
 }
 
+// GPUPool is the engine's GPU block pool as the scheduler reads and pins it (bind_gpu_block_pool,
+// simple_cpu_offload_connector.py:303@3b3ffc97): the free-queue walk the lazy store does, the
+// per-block hash/null/token-count lookups the eager store and completion read, the cached-by-hash
+// lookup, and the touch/free that pin a block while a transfer uses it. The standalone *BlockPool
+// (unit tests) satisfies it directly; the engine binds a kv.Pool-backed GPUBridge (adapter.go).
+// All hashes are the bare block hash (no group suffix), matching the request's block hashes.
+type GPUPool interface {
+	IterFreeBlocks() []FreeNode
+	Block(id int) *Block
+	GetOneBlock(hash []byte) *Block
+	Touch(blocks []*Block)
+	FreeBlocks(blocks []*Block, evictFirst bool)
+}
+
 // Scheduler is SimpleCPUOffloadScheduler for one full-attention group.
 type Scheduler struct {
 	cfg Config
 	cpu *BlockPool
-	gpu *BlockPool
+	gpu GPUPool
 
 	// Load state.
 	reqsToLoad       map[string]*loadState
@@ -157,8 +171,9 @@ type Scheduler struct {
 }
 
 // New builds a scheduler over a host pool and the engine's GPU block pool
-// (bind_gpu_block_pool). cpu is sized at cfg.NumCPUBlocks.
-func New(cfg Config, cpu, gpu *BlockPool) *Scheduler {
+// (bind_gpu_block_pool). cpu is sized at cfg.NumCPUBlocks. gpu is nil until bound (the lazy and
+// eager store short-circuit on a nil pool); pass a typed-nil *BlockPool as the interface's nil.
+func New(cfg Config, cpu *BlockPool, gpu GPUPool) *Scheduler {
 	if cfg.WorldSize < 1 {
 		cfg.WorldSize = 1
 	}

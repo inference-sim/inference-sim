@@ -200,7 +200,13 @@ func (p *Pool) Touch(bs []*Block) {
 // block must hold a reference: vLLM's free_blocks assumes it and checks nothing, and freeing
 // a free block (a double free in a caller) would leave a negative count and a block both free
 // and queued, so it panics here, before any block changes, instead of corrupting the pool.
-func (p *Pool) Free(ordered []*Block) {
+func (p *Pool) Free(ordered []*Block) { p.freeOrdered(ordered, false) }
+
+// freeOrdered is free_blocks(ordered_blocks, evict_first) (block_pool.py:804-845@3b3ffc97): with
+// evict_first, a freed cached block also goes to the front of the queue (evicted before other
+// cached blocks), for a block another tier already holds — the lazy KV-offload store's returned
+// GPU blocks (FreeEvictFirst). evict_first false is Free's own behaviour, unchanged.
+func (p *Pool) freeOrdered(ordered []*Block, evictFirst bool) {
 	// Check every block before changing any, so a refused call leaves the pool as it was: a
 	// block listed more times than it holds references is refused as a whole.
 	held := make(map[*Block]int, len(ordered))
@@ -220,7 +226,7 @@ func (p *Pool) Free(ordered []*Block) {
 		}
 		b.RefCnt--
 		if b.RefCnt == 0 {
-			if b.Hash == nil || !p.caching {
+			if b.Hash == nil || !p.caching || evictFirst {
 				first = append(first, b)
 			} else {
 				last = append(last, b)
@@ -230,6 +236,12 @@ func (p *Pool) Free(ordered []*Block) {
 	p.free.prependN(first)
 	p.free.appendN(last)
 }
+
+// FreeEvictFirst is free_blocks(ordered, evict_first=True): the freed blocks go to the eviction
+// end of the queue even when cached, because another tier already holds their contents. The KV
+// offload connector's lazy store returns the GPU blocks it offloaded this way
+// (vllm/v1/simple_kv_offload/manager.py:1133-1239@3b3ffc97).
+func (p *Pool) FreeEvictFirst(ordered []*Block) { p.freeOrdered(ordered, true) }
 
 // Deprioritize is deprioritize_blocks (block_pool.py:743-755@3b3ffc97): the free blocks among bs
 // move, in order, ahead of the blocks freed with a cached hash, so they are evicted after the
@@ -500,11 +512,18 @@ type freeQueue struct {
 	// cachedHead is _cached_head (kv_cache_utils.py:283-285@3b3ffc97): the first block still in
 	// the queue that was put there by an append, nil when there is none.
 	cachedHead *Block
+	// byID indexes every block this queue has ever materialized, by id. vLLM keeps the full
+	// self.blocks list (block_pool.py:147@3b3ffc97); this port materializes blocks lazily (the
+	// virgin run), so the index fills as blocks are first handed out and is never pruned (a block
+	// object is reused, not freed). It lets a caller resolve an allocated or cached block by id —
+	// the KV-offload connector pins and frees GPU blocks by id (BlockByID).
+	byID map[int]*Block
 }
 
 func (q *freeQueue) init(numBlocks int) {
 	q.head.next, q.virgin.prev, q.virgin.next, q.tail.prev = &q.virgin, &q.head, &q.tail, &q.virgin
 	q.nextID, q.endID, q.n = 0, numBlocks, numBlocks
+	q.byID = map[int]*Block{}
 }
 
 func (q *freeQueue) pushBack(b *Block) {
@@ -521,6 +540,7 @@ func (q *freeQueue) popLeft() *Block {
 	b := q.head.next
 	if b == &q.virgin {
 		b = &Block{ID: q.nextID}
+		q.byID[b.ID] = b
 		q.nextID++
 		q.n--
 		if q.nextID == q.endID {

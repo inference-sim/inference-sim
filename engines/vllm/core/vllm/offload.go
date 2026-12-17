@@ -223,9 +223,12 @@ func buildOffload(s *sched.Scheduler, c *offloadConfig, spec sched.Spec, method 
 			return nil, err
 		}
 		return nil, fmt.Errorf("vllm: kv_offload.connector SimpleCPUOffloadConnector: its scheduler-side model is "+
-			"implemented (core/connector/simplecpu) and this config validates, but the worker-side transfer "+
-			"translation through the engine is not yet wired, gated on the oracle diff-test (%s / #3114); "+
-			"registry/connectors.yaml does not yet mark it modelled", issueSim+"2604")
+			"modelled and diff-tested against vLLM 3b3ffc97 (core/connector/simplecpu, oracle/scenarios/simplecpu, "+
+			"TestSimpleCPUAgainstVLLM at 0 mismatches; registry/connectors.yaml marks it modelled), but the "+
+			"worker-side transfer-latency pricing through the engine (the started/done/take translation, as "+
+			"offload.go does for the OffloadingConnector; the disk backend also needs a cited disk/SSD coefficient) "+
+			"is not yet wired, a follow-up (%s); until then a live run is refused so offload does not run with "+
+			"unpriced transfers", issueSim+"3114")
 	}
 	if c.Connector != "OffloadingConnector" {
 		return nil, fmt.Errorf("vllm: kv_offload.connector %q is not modelled through the engine (modelled: "+
