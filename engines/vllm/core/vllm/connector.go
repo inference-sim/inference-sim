@@ -67,6 +67,12 @@ type connectorConfig struct {
 	// of its registry (vllm/distributed/kv_transfer/kv_connector/factory.py:112-133@3b3ffc97). A
 	// stated one is refused as code BLIS does not have (refuseNotVisible).
 	ModulePath *string `yaml:"kv_connector_module_path,omitempty"`
+	// KVPort is kv_transfer_config.kv_port (vllm/config/kv_transfer.py:104@3b3ffc97): accepted and
+	// ignored. It is proven inert (oracle/inertness/kv_transfer_config.kv_port.json): the pinned vLLM
+	// names kv_port only at its own declaration and never reads it, so a stated value changes no
+	// modelled result. The engine accepts it rather than refusing the deployment, and makes no
+	// decision from it.
+	KVPort *int `yaml:"kv_port,omitempty"`
 }
 
 // nixlNames are the names vLLM's connector factory resolves to the NIXL pull scheduler

@@ -13519,12 +13519,12 @@
       "write_as": {
         "in": "none"
       },
-      "status": "inert_unproven",
+      "status": "not_modelled",
       "evidence": {
-        "note": "accuracy-dashboard orchestrator/vllm_arg_policy.yaml marks it inert; no inertness proof yet (VLM-3, due in M2)"
+        "issue": "inference-sim/inference-sim#2642"
       },
       "estimation": {
-        "rule": "leave_unset"
+        "rule": "none"
       }
     },
     {
@@ -13549,7 +13549,7 @@
       },
       "status": "not_modelled",
       "evidence": {
-        "issue": "inference-sim/inference-sim#2889"
+        "issue": "inference-sim/inference-sim#2642"
       },
       "estimation": {
         "rule": "none"
@@ -13628,12 +13628,18 @@
       "write_as": {
         "in": "none"
       },
-      "status": "inert_unproven",
+      "status": "proven_inert",
       "evidence": {
-        "note": "accuracy-dashboard orchestrator/vllm_arg_policy.yaml marks it inert; no inertness proof yet (VLM-3, due in M2)"
+        "proof": "oracle/inertness/kv_transfer_config.kv_port.json"
+      },
+      "value_classes": {
+        "type": "numeric",
+        "covered_classes": [
+          0
+        ]
       },
       "estimation": {
-        "rule": "leave_unset"
+        "rule": "none"
       }
     },
     {

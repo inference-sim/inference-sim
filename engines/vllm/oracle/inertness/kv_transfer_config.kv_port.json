@@ -1,0 +1,49 @@
+{
+ "field": "kv_transfer_config.kv_port",
+ "kind": "named",
+ "release": "0.35.0+3b3ffc977c2a 3b3ffc977c2acdaebfd3b02ac61ad88584266408",
+ "claim": "Reviewed static fact, not a run of vLLM's code: the serving process names kv_port only at its own declaration, the KVTransferConfig dataclass field (vllm/config/kv_transfer.py:104, 'kv_port: int = 14579'), and reads it nowhere. Its docstring calls it 'The KV connector port, used to build distributed connection', but at this commit no connector reads kv_transfer_config.kv_port: the MoRIIO connector builds its service address from its own moriio_config.local_kv_port (a different variable, vllm/distributed/kv_transfer/kv_connector/v1/moriio/moriio_connector.py:2134,2176,2183), and a whole-word scan of vllm/, csrc/ and rust/ finds kv_port at no other site. KVTransferConfig.compile_factors() returns {} (vllm/config/kv_transfer.py:122-131), so the field does not enter the compiled graph. A value stated for it therefore reaches no scheduling, KV-sizing, step-time or transfer decision the engine models. The engine accepts the field and ignores it (core/vllm/connector.go connectorConfig.KVPort, never read). If a later release reads the field, the whole-word scan gains a site the proof does not list and this check fails, so the field is classified again.",
+ "argument": "reviewed_static_fact",
+ "names": [
+  "kv_port"
+ ],
+ "sites": {
+  "kv_port": [
+   {
+    "file": "vllm/config/kv_transfer.py",
+    "line": 104,
+    "text": "kv_port: int = 14579",
+    "role": "load"
+   }
+  ]
+ },
+ "probes": [
+  {
+   "label": "default (14579)",
+   "value": 14579
+  }
+ ],
+ "go_identifiers": [
+  "KVPort",
+  "kv_port"
+ ],
+ "go_files_allowed": [
+  "core/vllm/connector.go",
+  "core/vllm/multiconnector.go"
+ ],
+ "result": {
+  "vllm_commit": "0.35.0+3b3ffc977c2a 3b3ffc977c2acdaebfd3b02ac61ad88584266408",
+  "files_scanned": 5649,
+  "occurrences": {
+   "kv_port": [
+    {
+     "file": "vllm/config/kv_transfer.py",
+     "line": 104,
+     "role": "load"
+    }
+   ]
+  },
+  "problems": [],
+  "verdict": "inert"
+ }
+}
