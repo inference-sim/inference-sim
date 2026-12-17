@@ -558,6 +558,15 @@
    "has_sink": false,
    "has_sliding_window": false,
    "use_mla": true,
+   "model": "deepseek-r1-0528-fp4"
+  },
+  {
+   "head_size": 576,
+   "num_q_heads": 128,
+   "num_kv_heads": 1,
+   "has_sink": false,
+   "has_sliding_window": false,
+   "use_mla": true,
    "model": "deepseek-r1-0528-fp4-v2"
   },
   {
