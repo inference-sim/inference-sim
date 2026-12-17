@@ -36,9 +36,16 @@ type goldenTrace struct {
 		Watermark             int   `json:"watermark"`
 	} `json:"config"`
 	Steps []struct {
-		Op     string         `json:"op"`
-		Detail map[string]any `json:"detail"`
-		State  map[string]any `json:"state"`
+		Op      string         `json:"op"`
+		Detail  map[string]any `json:"detail"`
+		State   map[string]any `json:"state"`
+		Capture *struct {
+			Upfront      int  `json:"upfront"`
+			Available    int  `json:"available"`
+			Reclaimable  int  `json:"reclaimable"`
+			EffShortfall int  `json:"eff_shortfall"`
+			Result       bool `json:"result"`
+		} `json:"capture"`
 	} `json:"steps"`
 	Drive struct {
 		Traceback string `json:"traceback"`
@@ -95,12 +102,16 @@ func normalize(t *testing.T, v any) any {
 }
 
 // replay drives the golden's op sequence against a fresh Go Coordinator, taking a Snapshot after
-// each op (the "init" op snapshots the empty initial state), and returns the per-op Go states.
-func replay(g goldenTrace) []map[string]any {
+// each op (the "init" op snapshots the empty initial state), and returns the per-op Go states. For a
+// try_hot op it feeds HotBuffer.Lease the inputs vLLM's try_preallocate_hot decided on (captured in
+// the golden) and asserts the same admit/refuse, then — mirroring vLLM, which runs update_residency
+// on a successful admission — releases the request's clean resident pages.
+func replay(t *testing.T, g goldenTrace) []map[string]any {
+	t.Helper()
 	c := NewCoordinatorBlocks(g.Config.HiSparseHostNumBlocks, g.Config.PageBytes, g.Config.NumBlocks, g.Config.Watermark)
 	computed := map[string]int{} // request -> computed tokens so far
 	states := make([]map[string]any, 0, len(g.Steps))
-	for _, step := range g.Steps {
+	for i, step := range g.Steps {
 		switch step.Op {
 		case "init":
 			// no action; snapshot the initial state
@@ -118,10 +129,28 @@ func replay(g goldenTrace) []map[string]any {
 			for _, j := range c.transfers.Inflight() {
 				c.CompleteTransfer(j.ID)
 			}
+		case "try_hot":
+			req := step.Detail["req"].(string)
+			capt := step.Capture
+			if capt == nil {
+				t.Fatalf("step %d try_hot has no capture", i)
+			}
+			ok := c.TryPreallocateHot(req, capt.Upfront, capt.Available, capt.Reclaimable, capt.EffShortfall)
+			if ok != capt.Result {
+				t.Fatalf("step %d try_hot(%s up=%d avail=%d recl=%d short=%d): Go admitted=%v, vLLM=%v",
+					i, req, capt.Upfront, capt.Available, capt.Reclaimable, capt.EffShortfall, ok, capt.Result)
+			}
+			if ok {
+				pages := make([]int, 0, computed[req]/g.Config.BlockSize)
+				for p := 0; p < computed[req]/g.Config.BlockSize; p++ {
+					pages = append(pages, p)
+				}
+				c.UpdateResidency(req, pages)
+			}
 		case "step":
-			// no new tokens; residency/transfer progress only (gap scenarios drive this)
+			// no new tokens; residency/transfer progress only
 		default:
-			panic("unknown op " + step.Op)
+			t.Fatalf("unknown op %q", step.Op)
 		}
 		states = append(states, goState(c.Snapshot()))
 	}
@@ -157,7 +186,7 @@ func TestHiSparseAgainstVLLM(t *testing.T) {
 			if g.Drive.Traceback != "" {
 				t.Fatalf("golden %s recorded a drive traceback (the vLLM drive failed):\n%s", name, g.Drive.Traceback)
 			}
-			got := replay(g)
+			got := replay(t, g)
 			if len(got) != len(g.Steps) {
 				t.Fatalf("replayed %d states, golden has %d steps", len(got), len(g.Steps))
 			}

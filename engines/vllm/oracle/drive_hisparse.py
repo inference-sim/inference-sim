@@ -86,6 +86,33 @@ def build(vllm_root, cfg):
     return kv_manager, coordinator, int(page_bytes)
 
 
+def try_hot(coordinator, req, shortfall, available):
+    """FID-5 decision capture for the hot-admission gap. Records the inputs
+    try_preallocate_hot (coordinator.py:502-522@3b3ffc97) decides on — upfront (the hot blocks the
+    request is missing, summed over hot managers), the effective shortfall (the overall allocation's
+    shortfall plus any not-yet-required hot group's missing blocks, :513-515), the reclaimable clean
+    resident blocks, and the caller's `available` — then the real result. The Go diff-test feeds the
+    SAME inputs to HotBuffer.Lease and asserts the same admit/refuse + lease: the all-or-nothing +
+    reclaim logic is the Go model's responsibility; upfront/reclaimable are vLLM's manager-state
+    computations (the GPU resident blocks the Go model abstracts away)."""
+    upfront = 0
+    eff_shortfall = shortfall
+    for hm in coordinator.hot_managers:
+        missing = hm.get_num_required_blocks(req)
+        upfront += missing
+        if req not in hm.hot_required:
+            eff_shortfall += missing
+    reclaimable = coordinator.get_num_reclaimable_blocks(req)
+    result = bool(coordinator.try_preallocate_hot(req, shortfall, available))
+    return {
+        "upfront": int(upfront),
+        "available": int(available),
+        "reclaimable": int(reclaimable),
+        "eff_shortfall": int(eff_shortfall),
+        "result": result,
+    }
+
+
 def _dir(restore):
     return "restore" if restore else "write-back"
 
@@ -231,11 +258,16 @@ def run_one(vllm_root, scenario_path):
                                                for rid in op["reqs"]])
             elif kind == "complete":
                 complete_all()
+            elif kind == "try_hot":
+                capture = try_hot(coordinator, op["req"], int(op["shortfall"]), int(op["available"]))
             else:
                 raise ValueError(f"unknown op {kind!r}")
             command = coordinator.build_offload_command()
-            steps.append({"op": kind, "detail": {k: v for k, v in op.items() if k != "op"},
-                          "state": coordinator_state(coordinator, command, h2d[0])})
+            step_rec = {"op": kind, "detail": {k: v for k, v in op.items() if k != "op"},
+                        "state": coordinator_state(coordinator, command, h2d[0])}
+            if kind == "try_hot":
+                step_rec["capture"] = capture
+            steps.append(step_rec)
     except Exception:
         drive["traceback"] = traceback.format_exc()
     result["drive"] = drive
