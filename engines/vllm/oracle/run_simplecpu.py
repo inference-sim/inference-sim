@@ -227,6 +227,40 @@ def meta_rows(meta) -> dict:
     }
 
 
+def build_scheduler(helpers, cfg, vllm_config):
+    """create_scheduler with a KVCacheConfig whose kv_cache_tensors are populated, which
+    SimpleCPUOffloadScheduler._derive_cpu_config requires (manager.py:280-328@3b3ffc97) to size the
+    host pool from the GPU KV bytes (gpu_total_bytes reads kv_cache_tensors[0].size, sizing.py:25) —
+    unlike the OffloadingConnector, whose oracle leaves tensors empty. One full-attention group with
+    one layer (the connector oracle's scope): the backing allocation is num_blocks * page_size_bytes
+    (K and V, the scenario's kv_page, float32)."""
+    import torch
+
+    from run_connector import engine_kv_cache_config
+    from vllm.v1.core.single_type_kv_cache_manager import FullAttentionManager
+    from vllm.v1.kv_cache_interface import (
+        AttentionSpec,
+        KVCacheConfig,
+        KVCacheGroup,
+        KVCacheTensor,
+    )
+
+    page = cfg.get("kv_page") or {}
+    spec = AttentionSpec(block_size=cfg["block_size"], num_kv_heads=page.get("num_kv_heads", 1),
+                         head_size=page.get("head_size", 1), dtype=torch.float32)
+    layer = FullAttentionManager.layer_config(spec)
+    groups = [KVCacheGroup.from_layers({"layer0": layer})]
+    num_blocks = cfg["num_blocks"]
+    per_block = spec.page_size_bytes
+    tensors = [KVCacheTensor(size=num_blocks * per_block, layers=["layer0"],
+                             layer_stride=num_blocks * per_block, block_stride=per_block, offset=0)]
+    kv_config, sched_bs, hash_bs = engine_kv_cache_config(
+        KVCacheConfig(num_blocks=num_blocks, kv_cache_tensors=tensors, kv_cache_groups=groups),
+        vllm_config)
+    return helpers.create_scheduler(vllm_config, num_blocks=num_blocks, kv_cache_config=kv_config,
+                                    hash_block_size=hash_bs, scheduler_block_size=sched_bs)
+
+
 def run_one(vllm_root: str, scenario_path: str) -> dict:
     if vllm_root not in sys.path:
         sys.path.append(vllm_root)
@@ -247,7 +281,7 @@ def run_one(vllm_root: str, scenario_path: str) -> dict:
 
     here = os.path.dirname(os.path.abspath(__file__))
     sys.path.insert(0, here)
-    from run_offloading import build_config, create_scheduler, order_finished  # noqa: E402
+    from run_offloading import build_config, order_finished  # noqa: E402
     from run_scheduler import kv_state, provenance  # noqa: E402
 
     with open(scenario_path) as f:
@@ -259,7 +293,7 @@ def run_one(vllm_root: str, scenario_path: str) -> dict:
     _refuse_out_of_scope(cfg, scenario_path)
 
     vllm_config = build_config(cfg, model)
-    scheduler = create_scheduler(helpers, cfg, vllm_config)
+    scheduler = build_scheduler(helpers, cfg, vllm_config)
     assert scheduler.max_model_len == cfg["max_model_len"]
     cs = scheduler.connector.scheduler_manager
     if cs is None:
