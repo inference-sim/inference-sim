@@ -46,8 +46,8 @@ type omap struct {
 
 func newOmap() *omap { return &omap{nodes: map[Key]*omapNode{}} }
 
-func (o *omap) len() int        { return len(o.nodes) }
-func (o *omap) has(k Key) bool  { _, ok := o.nodes[k]; return ok }
+func (o *omap) len() int       { return len(o.nodes) }
+func (o *omap) has(k Key) bool { _, ok := o.nodes[k]; return ok }
 func (o *omap) get(k Key) *chunk {
 	if n, ok := o.nodes[k]; ok {
 		return n.c
@@ -447,11 +447,12 @@ func (p *arcPolicy) clear() {
 	p.bump()
 }
 
-// markEvictable, markNonEvictable: ARC does not override these (base.py no-ops): it keeps no
-// separate evictable index, reading chunk.ref_cnt at eviction time instead. The manager tracks
-// numEvictable itself, exactly as it does for the LRU policy.
-func (p *arcPolicy) markEvictable(k Key)    {}
-func (p *arcPolicy) markNonEvictable(k Key) {}
+// markEvictable, markNonEvictable, onRetentionChanged: ARC does not override these (base.py
+// no-ops): it keeps no separate evictable index, reading chunk.ref_cnt at eviction time instead,
+// and BLIS grants no retention leases. The manager tracks numEvictable itself, as for LRU.
+func (p *arcPolicy) markEvictable(k Key)                     {}
+func (p *arcPolicy) markNonEvictable(k Key)                  {}
+func (p *arcPolicy) onRetentionChanged(k Key, retained bool) {}
 
 // markReady marks a chunk's store complete (ChunkStatus.ref_cnt 0): the chunk, already in T1 or
 // T2, becomes readable. Mirrors the LRU manager's chunkSet.stored.
@@ -497,9 +498,9 @@ func (p *arcPolicy) evict(n int, protected map[Key]bool) []eviction {
 		}
 		for len(e.candidates) < e.n {
 			var (
-				k     Key
-				c     *chunk
-				ok    bool
+				k      Key
+				c      *chunk
+				ok     bool
 				fromT1 = e.virtualT1 >= e.targetT1
 			)
 			if fromT1 {

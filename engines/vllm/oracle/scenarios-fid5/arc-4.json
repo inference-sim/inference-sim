@@ -1,0 +1,344 @@
+{
+ "calls": [
+  {
+   "ctx": "r1",
+   "key": "k06",
+   "m": "pos",
+   "pos": 16
+  },
+  {
+   "chunk": {
+    "id": 0,
+    "ref": 0
+   },
+   "ctx": "r1",
+   "key": "k06",
+   "m": "insert"
+  },
+  {
+   "ctx": "obs",
+   "key": "k00",
+   "m": "get"
+  },
+  {
+   "ctx": "obs",
+   "key": "k04",
+   "m": "get"
+  },
+  {
+   "ctx": "r1",
+   "groups": [
+    [
+     "k06"
+    ]
+   ],
+   "insertion_only": [
+    "k06"
+   ],
+   "m": "on_request_finished",
+   "reused": []
+  },
+  {
+   "ctx": "r2",
+   "key": "k04",
+   "m": "pos",
+   "pos": 16
+  },
+  {
+   "ctx": "obs",
+   "key": "k03",
+   "m": "get"
+  },
+  {
+   "chunk": {
+    "id": 1,
+    "ref": 2
+   },
+   "ctx": "r2",
+   "key": "k04",
+   "m": "insert"
+  },
+  {
+   "m": "evict",
+   "n": 3,
+   "protected": []
+  },
+  {
+   "ctx": "r3",
+   "key": "k09",
+   "m": "pos",
+   "pos": 16
+  },
+  {
+   "ctx": "r3",
+   "key": "k04",
+   "m": "pos",
+   "pos": 32
+  },
+  {
+   "ctx": "r3",
+   "key": "k03",
+   "m": "pos",
+   "pos": 48
+  },
+  {
+   "ctx": "r3",
+   "keys": [
+    "k04"
+   ],
+   "m": "on_request_access"
+  },
+  {
+   "chunk": {
+    "id": 2,
+    "ref": 0
+   },
+   "ctx": "r3",
+   "key": "k03",
+   "m": "insert"
+  },
+  {
+   "ctx": "r3",
+   "keys": [
+    "k08",
+    "k09"
+   ],
+   "m": "on_store_miss"
+  },
+  {
+   "m": "evict",
+   "n": 1,
+   "protected": [
+    "k04",
+    "k03"
+   ]
+  },
+  {
+   "chunk": {
+    "id": 3,
+    "ref": 0
+   },
+   "ctx": "r3",
+   "key": "k03",
+   "m": "insert"
+  },
+  {
+   "m": "evict",
+   "n": 1,
+   "protected": [
+    "k04"
+   ]
+  },
+  {
+   "ctx": "r4",
+   "key": "k04",
+   "m": "pos",
+   "pos": 16
+  },
+  {
+   "m": "evict",
+   "n": 2,
+   "protected": []
+  },
+  {
+   "m": "evict",
+   "n": 2,
+   "protected": []
+  },
+  {
+   "ctx": "r3",
+   "keys": [
+    "k04",
+    "k02"
+   ],
+   "m": "on_store_miss"
+  },
+  {
+   "chunk": {
+    "id": 4,
+    "ref": 0
+   },
+   "ctx": "r3",
+   "key": "k09",
+   "m": "insert"
+  },
+  {
+   "chunk": {
+    "id": 5,
+    "ref": 0
+   },
+   "ctx": "r3",
+   "key": "k03",
+   "m": "insert"
+  },
+  {
+   "ctx": "r5",
+   "key": "k09",
+   "m": "pos",
+   "pos": 16
+  },
+  {
+   "ctx": "r5",
+   "key": "k02",
+   "m": "pos",
+   "pos": 32
+  },
+  {
+   "m": "evict",
+   "n": 2,
+   "protected": [
+    "k04",
+    "k09"
+   ]
+  },
+  {
+   "ctx": "r5",
+   "keys": [
+    "k09"
+   ],
+   "m": "on_request_access"
+  },
+  {
+   "chunk": {
+    "id": 6,
+    "ref": 0
+   },
+   "ctx": "r5",
+   "key": "k02",
+   "m": "insert"
+  },
+  {
+   "ctx": "r2",
+   "groups": [
+    [
+     "k04"
+    ]
+   ],
+   "insertion_only": [
+    "k04"
+   ],
+   "m": "on_request_finished",
+   "reused": []
+  },
+  {
+   "ctx": "r3",
+   "groups": [
+    [
+     "k09",
+     "k04",
+     "k03"
+    ]
+   ],
+   "insertion_only": [
+    "k03",
+    "k09"
+   ],
+   "m": "on_request_finished",
+   "reused": [
+    "k04"
+   ]
+  },
+  {
+   "ctx": "r5",
+   "groups": [
+    [
+     "k09",
+     "k02"
+    ]
+   ],
+   "insertion_only": [
+    "k02"
+   ],
+   "m": "on_request_finished",
+   "reused": [
+    "k09"
+   ]
+  },
+  {
+   "ctx": "obs",
+   "key": "k00",
+   "m": "get"
+  },
+  {
+   "ctx": "obs",
+   "key": "k01",
+   "m": "get"
+  },
+  {
+   "ctx": "obs",
+   "key": "k02",
+   "m": "get"
+  },
+  {
+   "ctx": "obs",
+   "key": "k03",
+   "m": "get"
+  },
+  {
+   "ctx": "obs",
+   "key": "k04",
+   "m": "get"
+  },
+  {
+   "ctx": "obs",
+   "key": "k05",
+   "m": "get"
+  },
+  {
+   "ctx": "obs",
+   "key": "k06",
+   "m": "get"
+  },
+  {
+   "ctx": "obs",
+   "key": "k07",
+   "m": "get"
+  },
+  {
+   "ctx": "obs",
+   "key": "k08",
+   "m": "get"
+  },
+  {
+   "ctx": "obs",
+   "key": "k09",
+   "m": "get"
+  },
+  {
+   "m": "evict",
+   "n": 1,
+   "protected": []
+  },
+  {
+   "m": "evict",
+   "n": 1,
+   "protected": []
+  },
+  {
+   "m": "evict",
+   "n": 1,
+   "protected": []
+  },
+  {
+   "m": "evict",
+   "n": 1,
+   "protected": []
+  },
+  {
+   "m": "evict",
+   "n": 1,
+   "protected": []
+  },
+  {
+   "m": "evict",
+   "n": 1,
+   "protected": []
+  }
+ ],
+ "description": "ARC eviction fuzz, seed 4, capacity 4",
+ "policy": {
+  "capacity": 4,
+  "kind": "arc"
+ },
+ "seed": 4
+}

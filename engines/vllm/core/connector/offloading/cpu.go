@@ -183,6 +183,7 @@ type policy interface {
 	clear()
 	markEvictable(k Key)
 	markNonEvictable(k Key)
+	onRetentionChanged(k Key, retained bool)
 	// markReady marks a chunk's store complete (ChunkStatus.ref_cnt -1 -> 0).
 	markReady(c *chunk)
 	// epoch advances on every change to which keys the policy holds or whether a chunk is ready,

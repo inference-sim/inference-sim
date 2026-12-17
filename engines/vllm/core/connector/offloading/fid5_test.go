@@ -36,6 +36,11 @@ type fid5Trace struct {
 	Spec       []fid5Call     `json:"spec"`
 	Manager    []fid5Call     `json:"manager"`
 	Policy     []fid5Call     `json:"policy"`
+	// PolicyKind and PolicyCapacity name the cache policy a policy-alone trace drove: "arc" with its
+	// capacity (drive_kv_interfaces.py records them for ARC). Absent (empty/0) means the LRU policy,
+	// which newLRU builds with no capacity.
+	PolicyKind     string `json:"policy_kind"`
+	PolicyCapacity int    `json:"policy_capacity"`
 }
 
 // pendingFID5 is testdata/golden-fid5/golden-fid5.pending.json: the traces wait for a named issue, for the
@@ -118,7 +123,7 @@ func TestThePortAnswersEveryOffloadInterfaceCallAsVLLMDoes(t *testing.T) {
 				tiering = tiering || arg[string](t, c, "spec") == "TieringOffloadingSpec"
 			}
 			built := replaySpec(t, tr.Spec)
-			replayPolicy(t, tr.Policy)
+			replayPolicy(t, tr)
 			if len(tr.Manager) == 0 {
 				return
 			}
@@ -162,6 +167,20 @@ func keys(t *testing.T, hs []string) []Key {
 	out := make([]Key, len(hs))
 	for i, h := range hs {
 		out[i] = key(t, h)
+	}
+	return out
+}
+
+// parseKeySet parses a JSON array of hex keys into a membership set, for ARC's insertion-only and reused.
+func parseKeySet(t *testing.T, raw json.RawMessage) map[Key]bool {
+	t.Helper()
+	var hs []string
+	if err := json.Unmarshal(raw, &hs); err != nil {
+		t.Fatal(err)
+	}
+	out := make(map[Key]bool, len(hs))
+	for _, h := range hs {
+		out[key(t, h)] = true
 	}
 	return out
 }
@@ -410,8 +429,16 @@ func compareStepEnd(t *testing.T, i int, c fid5Call, st cpuStats) {
 	}
 }
 
-func replayPolicy(t *testing.T, calls []fid5Call) {
-	p := newLRU()
+func replayPolicy(t *testing.T, tr fid5Trace) {
+	calls := tr.Policy
+	// A policy-alone trace names its policy; the manager's own policy calls (no policy_kind) are the
+	// LRU the CPU manager runs. newARC needs the cache capacity the trace records; newLRU needs none.
+	var p policy
+	if tr.PolicyKind == "arc" {
+		p = newARC(tr.PolicyCapacity)
+	} else {
+		p = newLRU()
+	}
 	ctxs := fid5Contexts{}
 	for i, c := range calls {
 		switch c.M {
@@ -427,7 +454,9 @@ func replayPolicy(t *testing.T, calls []fid5Call) {
 			p.onRequestAccess(keys(t, arg[[]string](t, c, "keys")), ctxs.get(t, c))
 			same(t, i, c, nil)
 		case "on_store_miss":
-			// The base policy's no-op, which the LRU keeps (cpu/policies/base.py:92-100@3b3ffc97).
+			// A no-op for the LRU policy (cpu/policies/base.py:92-100@3b3ffc97); ARC adapts its T1
+			// target on a B1/B2 ghost hit. Either way the call returns nothing.
+			p.onStoreMiss(keys(t, arg[[]string](t, c, "keys")), ctxs.get(t, c))
 			same(t, i, c, nil)
 		case "get":
 			// The chunk's ref_cnt is the manager's to change, outside the policy; its slot is the
@@ -462,8 +491,16 @@ func replayPolicy(t *testing.T, calls []fid5Call) {
 			for _, g := range arg[[][]string](t, c, "groups") {
 				groups = append(groups, keys(t, g))
 			}
-			// This fixture drives the LRU policy, which ignores insertionOnly/reused.
-			p.onRequestFinished(groups, nil, nil, ctxs.get(t, c))
+			// ARC traces record the insertion-only and reused sets (the recency-vs-frequency split);
+			// the LRU policy's traces omit them and ignore them.
+			var insOnly, reused map[Key]bool
+			if raw, ok := c.Args["insertion_only"]; ok {
+				insOnly = parseKeySet(t, raw)
+			}
+			if raw, ok := c.Args["reused"]; ok {
+				reused = parseKeySet(t, raw)
+			}
+			p.onRequestFinished(groups, insOnly, reused, ctxs.get(t, c))
 			same(t, i, c, nil)
 		case "evict":
 			prot := map[Key]bool{}
