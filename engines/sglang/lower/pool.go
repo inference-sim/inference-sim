@@ -270,13 +270,13 @@ func LowerWithDraft(a *config.ServerArgs, g, draft *model.Graph, chip *hardware.
 	p.WeightFormat = served
 
 	// The KV cache format: kv_cache_dtype (kv_cache_hook.py:40-47@297e54fd) names the element.
-	switch a.KvCacheDtype {
-	case "auto", "bfloat16", "float16", "half":
-		p.Cache.Record, p.Cache.ElementBytes = "", 2
-	case "fp8_e4m3", "fp8_e5m2":
-		p.Cache.Record, p.Cache.ElementBytes = "fp8", 1
-	default:
+	elem, ok := kvElementBytes(a.KvCacheDtype)
+	if !ok {
 		return nil, &NotLowered{Name: "kv_cache_dtype=" + a.KvCacheDtype, Issue: issueLower}
+	}
+	p.Cache.Record, p.Cache.ElementBytes = "", float64(elem)
+	if elem == 1 {
+		p.Cache.Record = "fp8"
 	}
 	// The kernel requires the recurrent state's width stated even for a model with no recurrent
 	// layer (SUB-6); a model with one states it from mamba_ssm_dtype (qwen35.go).
