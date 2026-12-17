@@ -6,9 +6,9 @@
   "commit": "3b3ffc977c2acdaebfd3b02ac61ad88584266408"
  },
  "counts": {
-  "modelled": 82,
+  "modelled": 84,
   "out_of_scope": 43,
-  "refused": 338
+  "refused": 336
  },
  "items": [
   {
@@ -187,8 +187,11 @@
    "name": "SimpleCPUOffloadConnector",
    "site": "vllm/distributed/kv_transfer/kv_connector/factory.py:283",
    "class": "vllm.distributed.kv_transfer.kv_connector.v1.simple_cpu_offload_connector.SimpleCPUOffloadConnector",
-   "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2604"
+   "status": "modelled",
+   "evidence": [
+    "oracle/scenarios/simplecpu",
+    "core/connector/simplecpu/testdata/golden"
+   ]
   },
   {
    "id": "connector:HF3FSKVConnector",
@@ -396,8 +399,11 @@
    "category": "offload_backend",
    "name": "SimpleCPUOffloadConnector kv_offload_backend=cpu",
    "site": "vllm/distributed/kv_transfer/kv_connector/v1/simple_cpu_offload_connector.py:58",
-   "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2604"
+   "status": "modelled",
+   "evidence": [
+    "oracle/scenarios/simplecpu",
+    "core/connector/simplecpu/testdata/golden"
+   ]
   },
   {
    "id": "offload_backend:SimpleCPUOffloadConnector kv_offload_backend=disk",
@@ -405,7 +411,8 @@
    "name": "SimpleCPUOffloadConnector kv_offload_backend=disk",
    "site": "vllm/distributed/kv_transfer/kv_connector/v1/simple_cpu_offload_connector.py:58",
    "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/3114"
+   "issue": "https://github.com/inference-sim/inference-sim/issues/3114",
+   "why": "the disk backend's scheduler-side decisions are modelled and diff-tested against vLLM 3b3ffc97 (core/connector/simplecpu, the disk scenarios of oracle/scenarios/simplecpu, 0 mismatches), but a live run additionally needs the local-disk transfer priced with a cited disk/SSD coefficient and the engine's started/done/take wiring, which no transfer-timing oracle covers; #3114 tracks that calibration+mechanism follow-up"
   },
   {
    "id": "kv_event_publisher:null",

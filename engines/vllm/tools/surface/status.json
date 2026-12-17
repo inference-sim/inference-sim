@@ -177,8 +177,11 @@
    "issue": "https://github.com/inference-sim/inference-sim/issues/2640"
   },
   "connector:SimpleCPUOffloadConnector": {
-   "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2604"
+   "status": "modelled",
+   "evidence": [
+    "oracle/scenarios/simplecpu",
+    "core/connector/simplecpu/testdata/golden"
+   ]
   },
   "connector:UMBPStoreConnector": {
    "status": "refused",
@@ -1744,12 +1747,16 @@
    "why": "the per-device tuned fused-MoE configuration is not selected or hashed into the kernel's CodeHash (design 9.2, G1); the Result carries no G1 data yet"
   },
   "offload_backend:SimpleCPUOffloadConnector kv_offload_backend=cpu": {
-   "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2604"
+   "status": "modelled",
+   "evidence": [
+    "oracle/scenarios/simplecpu",
+    "core/connector/simplecpu/testdata/golden"
+   ]
   },
   "offload_backend:SimpleCPUOffloadConnector kv_offload_backend=disk": {
    "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/3114"
+   "issue": "https://github.com/inference-sim/inference-sim/issues/3114",
+   "why": "the disk backend's scheduler-side decisions are modelled and diff-tested against vLLM 3b3ffc97 (core/connector/simplecpu, the disk scenarios of oracle/scenarios/simplecpu, 0 mismatches), but a live run additionally needs the local-disk transfer priced with a cited disk/SSD coefficient and the engine's started/done/take wiring, which no transfer-timing oracle covers; #3114 tracks that calibration+mechanism follow-up"
   },
   "offload_backend:kv_offloading_backend=lmcache": {
    "status": "refused",
