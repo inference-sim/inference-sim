@@ -9,7 +9,8 @@ import (
 	"testing"
 )
 
-// Contract T-M2 (design §12.1): every requested layout runs, or the simulator refuses it by name.
+// Contract T-M2 (design §12.1): each layout below either completes a run or is refused with an
+// error that names it.
 // The recorded matrix holds each model at one tensor-parallel width; this test asks each engine for
 // the other layouts a deployment states (pipeline stages, data-parallel replicas, expert parallelism
 // beside data parallelism, a wider tensor-parallel group) at that width, and requires each to run to

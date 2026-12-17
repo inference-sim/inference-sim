@@ -308,10 +308,6 @@ jobs:
           set -euo pipefail
           go run ./tools/prcheck vocab > "$RUNNER_TEMP/vocab.json"
           python3 -I tools/pyrules/pyrules.py "$RUNNER_TEMP/vocab.json"
-      # The AGENTS.md block, the pull-request template and the rendered index match the
-      # invariant registry (design §13.1). A test in the legs also checks this; the step names
-      # the command that fixes it.
-      - run: go run ./tools/invariants render -check
       # The contracts/ packages change only compatibly since the last release tag (SUB-1,
       # design 12.8). apidiff runs through go run at the version the check pins; it is a step
       # here and not a dependency. A contract-change review set names its issue in

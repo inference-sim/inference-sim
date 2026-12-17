@@ -58,7 +58,6 @@ blis-substrate:
   "kernel: TestTheKernelMeetsTheTrustAndStageLaws": [cost model]
   "kernel: TestTrustIsTheLeastTrustedEffectiveRank": [cost model]
   "validate/dataset: TestCheckOrdered": [contracts and validators]
-  "substrate/tools/release": [contracts and validators]
   "tools/release: CheckBugs": [contracts and validators]
   "tools/release: Notes": [contracts and validators]
   "nightly.yml job method-error: ledger method-error": ["method error, one chip left out (VAL-5)"]

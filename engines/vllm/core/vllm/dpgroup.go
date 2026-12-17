@@ -165,6 +165,11 @@ func newDPGroup(st settings, pricer Pricer) (*DPGroup, error) {
 			// (the engine block's bytes are one engine's), and numbers its jobs the same way.
 			e.off.stride, e.off.lane = n, i
 		}
+		if e.simpleOff != nil {
+			// Likewise the SimpleCPUOffloadConnector: each rank runs its own worker over its own host
+			// pool and numbers its transfers the same way, so a group's ranks' IDs stay distinct.
+			e.simpleOff.stride, e.simpleOff.lane = n, i
+		}
 		g.ranks = append(g.ranks, &rankState{e: e})
 		g.dp.Ranks = append(g.dp.Ranks, e.core)
 		g.dp.Waves = append(g.dp.Waves, &core.Wave{PrefillScheduleInterval: st.dp.prefillInterval,
@@ -580,6 +585,17 @@ func (g *DPGroup) TransferDone(id engine.TransferID, ok bool, now engine.Time) e
 		return engine.ErrUnknownTransfer
 	}
 	return g.ranks[int((id-1)%engine.TransferID(len(g.ranks)))].e.TransferDone(id, ok, now)
+}
+
+// TierStreamOf is the rank whose OffloadingConnector started the tier copy id. Each rank numbers
+// its transfer IDs so the ID names it ((id-1) mod ranks == lane == rank, offload.newID), the same
+// decoding TransferDone uses to route the outcome back. The host keys its per-direction tier stream
+// by this rank, so copies from different ranks overlap rather than serialising behind one group
+// stream, as vLLM runs one connector per DP rank (newDPGroup, inference-sim#2924). It reads the ID,
+// not the request, because a store can name an already-finished request (buildStores). An engine
+// alone does not implement this, and the host keeps one stream per direction (byte-identical).
+func (g *DPGroup) TierStreamOf(id engine.TransferID) int {
+	return int((id - 1) % engine.TransferID(len(g.ranks)))
 }
 
 // Finish ends a request on its rank.

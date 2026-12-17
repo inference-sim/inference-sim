@@ -287,14 +287,14 @@ func TestVersionLiterals(t *testing.T) {
 	if f := VersionFindings("docs/x.md", []byte("<!-- BEGIN GENERATED -->go1.27.2")); len(f) != 0 {
 		t.Errorf("a generated file is exempt: %v", f)
 	}
-	// A record under specs/ is exempt (design 13.1); the same text outside it is a finding.
+	// A record under specs/ is exempt (X23); the same text outside it is a finding.
 	if f := VersionFindings("specs/old/plan.md", []byte("Go 1.27")); len(f) != 0 {
 		t.Errorf("a specs/ record is exempt: %v", f)
 	}
 	if f := VersionFindings("docs/plan.md", []byte("Go 1.27")); len(f) != 1 {
 		t.Errorf("the same text outside specs/ is a finding: %v", f)
 	}
-	// A workflow reads the Go version from go.mod, so a literal one is a finding.
+	// A workflow takes the Go version through go-version-file, so a literal one is a finding.
 	wf := "      - uses: actions/setup-go@x\n        with:\n          go-version: '1.27'\n"
 	has(t, VersionFindings(".github/workflows/ci.yml", []byte(wf)), "go-version: '1.27")
 	none(t, VersionFindings(".github/workflows/ci.yml", []byte("          go-version-file: go.mod\n")))

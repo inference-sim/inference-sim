@@ -309,7 +309,16 @@
         "cpu_bytes_to_use": {
           "type": "integer"
         },
+        "disk_capacity_bytes": {
+          "type": "integer"
+        },
+        "disk_device_class": {
+          "type": "string"
+        },
         "eviction_policy": {
+          "type": "string"
+        },
+        "kv_offload_backend": {
           "type": "string"
         },
         "lazy_offload": {

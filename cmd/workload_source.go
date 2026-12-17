@@ -1,6 +1,6 @@
 package cmd
 
-// The workload source of an inference command (design SIM-24, SIM-25). A workload source is what
+// The workload source of an inference command (design SIM-19). A workload source is what
 // the workload says arrives, of one of three kinds: generated clients, the records of a trace, or
 // an agentic corpus. One resolver finds the source a command was given and refuses, by one cause
 // for every command, an input that names no source, names two, or names a kind the command does
@@ -38,8 +38,8 @@ type namedSource struct {
 	given []string
 }
 
-// errNoSource and errTwoSources are the causes of SIM-24's two refusals of a workload input as such,
-// the same for every command.
+// errNoSource and errTwoSources are the two refusals of a workload input as such (SIM-19), the
+// same for every command.
 var (
 	errNoSource   = fmt.Errorf("the workload names no source")
 	errTwoSources = fmt.Errorf("the workload names more than one source")

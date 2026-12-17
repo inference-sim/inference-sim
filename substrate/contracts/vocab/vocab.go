@@ -181,8 +181,8 @@ func (p Provenance) Valid() bool { return provenances[p] }
 
 // FieldSource says what one catalog field is (design SUB-18): a datasheet figure, a published
 // figure, or a measurement of one named device. Provenance is recorded per field, not per file.
-// A fitted or assumed value is not a catalog fact at all: it is a coefficient, and belongs in the
-// coefficient registry, where it carries a method and a scope.
+// Fitted and assumed values are coefficients instead: they go in the coefficient registry, where
+// each carries a method and a scope.
 //
 // The wire form is "datasheet", "published", or "measured:<device>", the device being the part
 // the figure was read from, such as "NVIDIA B300 SXM6 AC".
@@ -205,8 +205,8 @@ const (
 	FieldMeasured FieldSourceKind = "measured"
 )
 
-// ParseFieldSource reads the wire form. A fitted or assumed value is refused with the reason,
-// because it is a coefficient and not a catalog fact.
+// ParseFieldSource reads the wire form. A coefficient method, such as "fitted" or "assumed", is
+// refused with the reason (SUB-18).
 func ParseFieldSource(s string) (FieldSource, error) {
 	kind, device, hasDevice := strings.Cut(s, ":")
 	switch FieldSourceKind(kind) {
@@ -221,7 +221,7 @@ func ParseFieldSource(s string) (FieldSource, error) {
 		}
 		return FieldSource{Kind: FieldMeasured, Device: strings.TrimSpace(device)}, nil
 	case "fitted", "assumed", "calibrated", "transferred", "roofline", "literature":
-		return FieldSource{}, fmt.Errorf("%q is a coefficient method, not a source of a catalog fact: a fitted or assumed value is a coefficient and belongs in the coefficient registry (SUB-18)", s)
+		return FieldSource{}, fmt.Errorf("%q is a coefficient method, not a source of a catalog fact: a value with that method belongs in the coefficient registry (SUB-18)", s)
 	}
 	return FieldSource{}, fmt.Errorf("%q is not datasheet, published or measured:<device>", s)
 }

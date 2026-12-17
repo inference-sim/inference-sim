@@ -402,7 +402,7 @@ func (k *Kernel) priceStep(b, drafted kernel.Batch,
 		overlapSeconds *= f
 	}
 
-	// The engine-path device overhead (design 9.4): kernels no engine setting decides, device time
+	// The engine-path device overhead (design 9.5): kernels no engine setting decides, device time
 	// added once to the step as a stage of its own, reported in the elementwise class.
 	if o := k.stepDeviceOverhead.Seconds(); o > 0 {
 		perResource[idxSM] += o

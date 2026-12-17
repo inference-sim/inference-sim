@@ -78,6 +78,9 @@ type Config struct {
 	TokensPerHash int
 	// NumChunks is the CPU tier's capacity in chunks (NumChunks).
 	NumChunks int
+	// EvictionPolicy is eviction_policy (cpu/spec.py:238@3b3ffc97): "lru" (default, empty means lru)
+	// or "arc". It selects the CPU tier's cache policy (cpu.go / arc.go). Check refuses anything else.
+	EvictionPolicy string
 	// OffloadPromptOnly is offload_prompt_only (vllm/v1/kv_offload/base.py:877-883@3b3ffc97, default true).
 	OffloadPromptOnly bool
 	// PrefixCaching is enable_prefix_caching: with it, a chunk being loaded is tracked so a
@@ -390,7 +393,7 @@ func New(cfg Config) (*Scheduler, error) {
 	if cfg.Workers == 0 {
 		cfg.Workers = 1
 	}
-	cpu := newCPUManager(cfg.NumChunks)
+	cpu := newCPUManagerPolicy(cfg.NumChunks, cfg.EvictionPolicy)
 	var mgr Manager = cpuTier{cpu}
 	if cfg.Manager != nil {
 		var err error
@@ -487,6 +490,32 @@ func New(cfg Config) (*Scheduler, error) {
 	return s, nil
 }
 
+// tierEventSource is a Manager that also publishes its secondary tiers' KV events — the tiering
+// manager (core/connector/tiering); the plain CPU tier has no secondary tiers and does not
+// implement it. The CPU tier's own events always come from s.cpu, so the two paths never
+// double-count the primary tier. The engine enables each secondary tier itself (it knows each
+// tier's enable_kv_events), so this is a collection seam only.
+type tierEventSource interface {
+	TierEvents() []Event
+}
+
+// EnableEvents starts recording the CPU tier's KV cache events, so the engine can publish them
+// beside the GPU block pool's (OffloadingConnector.take_events, offloading_connector.py:250-252@3b3ffc97).
+// The engine calls it when the global enable_kv_cache_events is on; idempotent. Secondary tiers are
+// enabled separately by the engine, which holds each tier's enable_kv_events.
+func (s *Scheduler) EnableEvents() { s.cpu.enableEvents() }
+
+// TakeEvents returns the connector's KV cache events since the last call, in vLLM's order: the CPU
+// tier's stores and removals, then each secondary tier's stores, each tagged with its medium. nil
+// when events are off.
+func (s *Scheduler) TakeEvents() []Event {
+	ev := s.cpu.takeEvents()
+	if t, ok := s.manager.(tierEventSource); ok {
+		ev = append(ev, t.TierEvents()...)
+	}
+	return ev
+}
+
 // Options are the kv_connector_extra_config keys and engine settings Check refuses beside the
 // OffloadingConnector, with the vLLM code each would reach.
 type Options struct {
@@ -522,10 +551,12 @@ func Check(o Options) error {
 		// (https://github.com/inference-sim/inference-sim/issues/2621).
 		return fmt.Errorf("offloading: TieringOffloadingSpec with %d secondary tier(s) is not modelled, only its CPU "+
 			"primary tier (https://github.com/inference-sim/inference-sim/issues/2621)", o.SecondaryTiers)
-	case o.EvictionPolicy != "" && o.EvictionPolicy != "lru":
-		// ARC (cpu/policies/arc.py:26@3b3ffc97) is https://github.com/inference-sim/inference-sim/issues/2481.
-		return fmt.Errorf("offloading: eviction_policy %q is not modelled, only lru "+
-			"(https://github.com/inference-sim/inference-sim/issues/2481)", o.EvictionPolicy)
+	case o.EvictionPolicy != "" && o.EvictionPolicy != "lru" && o.EvictionPolicy != "arc":
+		// lru (cpu.go) and arc (arc.py:26@3b3ffc97 / arc.go, #2481) are the two in-tree policies the
+		// CPUOffloadingSpec registers (cpu/policies/factory.py:85-91@3b3ffc97); an out-of-tree policy
+		// (cache_policy_module_path) is not modelled.
+		return fmt.Errorf("offloading: eviction_policy %q is not modelled, only lru and arc "+
+			"(%s)", o.EvictionPolicy, Issue)
 	case o.StoreThreshold >= 2:
 		// The admission tracker (cpu/manager.py:152-178, 363-372@3b3ffc97); TieringOffloadingSpec
 		// refuses it itself (tiering/spec.py:441-444@3b3ffc97).
@@ -780,13 +811,13 @@ func (s *Scheduler) lookupComplete(st *reqState) (hit int, deferred bool, faBoun
 		return s.scanComplete(st)
 	}
 	m := &st.memo
-	if m.valid && m.numTokens == st.req.NumTokens() && m.local == st.localHit && m.epoch == s.cpu.lru.chunks.epoch &&
+	if m.valid && m.numTokens == st.req.NumTokens() && m.local == st.localHit && m.epoch == s.cpu.pol.epoch() &&
 		m.loadEpoch == s.loading.version() && sameKeyLens(m.keyLens, st.groups) {
 		s.memoReused++
 		return m.hit, m.deferred, m.faBoundary
 	}
 	hit, deferred, faBoundary = s.scanComplete(st)
-	m.valid, m.numTokens, m.local, m.epoch, m.loadEpoch = true, st.req.NumTokens(), st.localHit, s.cpu.lru.chunks.epoch, s.loading.version()
+	m.valid, m.numTokens, m.local, m.epoch, m.loadEpoch = true, st.req.NumTokens(), st.localHit, s.cpu.pol.epoch(), s.loading.version()
 	m.keyLens = m.keyLens[:0]
 	for _, gs := range st.groups {
 		m.keyLens = append(m.keyLens, len(gs.keys))
@@ -1685,8 +1716,8 @@ func sourceRank(src string) int {
 
 // CPU is the CPU tier, least recent first, with its free and evictable chunk counts.
 func (s *Scheduler) CPU() (chunks []CPUChunk, free, evictable int) {
-	for _, k := range s.cpu.lru.inRankOrder() {
-		c := s.cpu.lru.chunks.get(k)
+	for _, k := range s.cpu.pol.inRankOrder() {
+		c := s.cpu.pol.get(k)
 		chunks = append(chunks, CPUChunk{Key: k, ID: c.id, RefCnt: c.refCnt})
 	}
 	return chunks, s.cpu.numFree(), s.cpu.numEvictable

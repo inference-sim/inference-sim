@@ -750,7 +750,7 @@ func (r *Result) validateRows(p *validate.Problems) {
 		if row.ID == "" {
 			p.Field(at+".id", "required")
 		} else if ids[row.ID] {
-			p.Field(at+".id", "%q appears twice: a request identifier is never reused in a run (SIM-8)", row.ID)
+			p.Field(at+".id", "%q appears twice (SIM-8)", row.ID)
 		}
 		ids[row.ID] = true
 		if !row.Fate.Valid() {

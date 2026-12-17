@@ -1,6 +1,5 @@
 # Comparisons of a graph node's Role in the cost model and the model-graph package, found by
-# TestNoPriceDependsOnAFreeTextLabel (design SUB-20). SUB-20 says no price, size or engine
-# decision depends on a free-text label. The cost model's decisions are typed now:
+# TestNoPriceDependsOnAFreeTextLabel (design SUB-20). The cost model's decisions are typed now:
 # holds_engine_kv on an Attention node and shared on a GroupedGEMM node, both set by the
 # model-graph deriver and required by the validator.
 #

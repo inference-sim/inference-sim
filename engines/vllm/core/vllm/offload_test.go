@@ -203,7 +203,7 @@ func TestOffloadRefusals(t *testing.T) {
 		{"unknown connector", "kv_offload: {connector: LMCacheConnectorV1, cpu_bytes: 819200, bytes_per_block: 4096}\n"},
 		{"no cpu bytes", "kv_offload: {connector: OffloadingConnector, bytes_per_block: 4096}\n"},
 		{"no bytes a block", "kv_offload: {connector: OffloadingConnector, cpu_bytes: 819200}\n"},
-		{"arc", "kv_offload: {connector: OffloadingConnector, cpu_bytes: 819200, bytes_per_block: 4096, eviction_policy: arc}\n"},
+		{"unknown eviction policy", "kv_offload: {connector: OffloadingConnector, cpu_bytes: 819200, bytes_per_block: 4096, eviction_policy: fifo}\n"},
 		{"chunk not a multiple", "kv_offload: {connector: OffloadingConnector, cpu_bytes: 819200, bytes_per_block: 4096, block_size: 24}\n"},
 		{"smaller than a chunk", "kv_offload: {connector: OffloadingConnector, cpu_bytes: 100, bytes_per_block: 4096}\n"},
 		{"with nixl", cpuTier + producer},
@@ -211,6 +211,14 @@ func TestOffloadRefusals(t *testing.T) {
 		if _, err := build(t, c.extra)(); err == nil {
 			t.Errorf("%s: built, want refused", c.name)
 		}
+	}
+}
+
+// The OffloadingConnector builds with eviction_policy: arc, its second in-tree cache policy
+// (cpu/policies/factory.py:85-91@3b3ffc97, #2481), as it does with the default lru.
+func TestOffloadBuildsWithARC(t *testing.T) {
+	if _, err := build(t, "kv_offload: {connector: OffloadingConnector, cpu_bytes: 819200, bytes_per_block: 4096, eviction_policy: arc}\n")(); err != nil {
+		t.Fatalf("arc: %v, want built", err)
 	}
 }
 

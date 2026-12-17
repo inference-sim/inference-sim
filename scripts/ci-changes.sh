@@ -30,7 +30,7 @@
 # files are read by the scripts tests and actionlint, the agent prompts by the scripts tests, and
 # the invariant registry by the core and cluster tests too.
 #
-# substrate/, engines/vllm and engines/sglang (the DC3 merge, design v4.2.0 section 3.4) are
+# substrate/, engines/vllm and engines/sglang (design §3.4) are
 # classed by directory. Their non-test, non-testdata files are imported by the simulator, so a
 # change there runs the jobs that link them: substrate Go files run every group, substrate data
 # files run base+structure+substrate (tiered: nightly covers oracles), substrate/prereg, ledger
@@ -140,7 +140,7 @@ classify() {
     *.go)      mark lint cmd build ;;
   esac
 
-  # -- The merged modules: one directory each (design v4.2.0 section 3.4). ----------------------
+  # -- The merged modules: one directory each (design §3.4). --------------------------------------
   case "$p" in
     substrate/prereg/*|substrate/ledger/*|substrate/tools/*)
       mark substrate
@@ -186,6 +186,8 @@ classify() {
   case "$p" in
     go.mod|go.sum)           for g in $groups; do mark "$g"; done ;;
     stack.json|cmd/blismain/stack.json|guides.lock)  mark cmd other stack selected root bytegate ;;
+    # design.lock is read by the design and x31 jobs of ci.yml, which run on every pull request.
+    design.lock)                          hit=1 ;;
   esac
 
   # -- Data trees (grep evidence + deletion run in the header). --------------------------------
@@ -219,9 +221,8 @@ classify() {
     # block, and no `-check` names it. `structure` (every change) checks its links (#3072).
     CONTRIBUTING.md)                      hit=1 ;;
     # AGENTS.md: the root copy has no reader among ci.yml's jobs (deletion-run + CI-step audit,
-    # #3072). versions-doc renders only CLAUDE.md and README.md, and the substrate job's
-    # `invariants render -check` runs with working-directory: substrate, so it validates
-    # substrate/AGENTS.md (the substrate/* rule), not this one. `structure` checks its links.
+    # #3072). versions-doc renders only CLAUDE.md and README.md; its generated block is checked
+    # by the design job of ci.yml, which runs on every pull request. `structure` checks its links.
     AGENTS.md)                            hit=1 ;;
     # CLAUDE.md carries a stack.json generated block (stack job's `versions-doc -check`) and is
     # size-guarded by the claude-md-size job (scripts/claude-md-size.sh). No core/cluster/cmd/
@@ -241,6 +242,38 @@ classify() {
     # composite actions below, which merely feed those jobs), exercising the commands it edits. It
     # still skips the engine oracles and substrate (a YAML edit can't change engine/substrate
     # behaviour, and those are heavy); the push to main and the nightly run everything.
+    #
+    # A ci.yml edit narrowed to the jobs whose block changed (scripts/ci-changed-jobs.sh, #2993):
+    # map each #job:<id> to that job's own group(s), and always re-lint the YAML (actionlint) and
+    # re-run the shape tests (scripts). The helper fails closed to the bare path below for a
+    # preamble / infra-job / add-or-remove change, so this arm only sees group-gated jobs; an id it
+    # does not know still falls back to the base groups. The map tracks ci.yml's jobs and is held to
+    # it by TestCIChangesJobMapCoversEveryJob.
+    *.github/workflows/ci.yml#job:*)
+      mark actionlint scripts
+      case "${p##*#job:}" in
+        build)                              mark build ;;
+        lint)                               mark lint ;;
+        stack)                              mark stack ;;
+        actionlint)                         ;;
+        claude-md-size)                     mark claudemd ;;
+        # design, ratchets and x31 run on every PR regardless of the groups (no change-group `if:`;
+        # x31 is a reusable-workflow call), so an edit to their block needs only the always-on
+        # actionlint + scripts, not any group.
+        ratchets)                           ;;
+        design)                             ;;
+        x31)                                ;;
+        test)                               mark bytegate cluster cmd core kernel other root scripts sglang substrate vllm ;;
+        test-shards)                        mark cmd vllm workload ;;
+        test-workload-cmd)                  mark workload cmd ;;
+        test-kernelmodel)                   mark vllm ;;
+        test-llmd|test-llmd-shards)         mark llmd ;;
+        selected-deps|selected-deps-shards) mark selected ;;
+        substrate-*)                        mark substrate ;;
+        vllm-checks|vllm-race|vllm-race-vllmengine|oracle-vllm) mark vllm ;;
+        oracle-sglang)                      mark sglang ;;
+        *)                                  for g in $base_groups structure; do mark "$g"; done ;;
+      esac ;;
     .github/workflows/ci.yml)
       for g in $base_groups structure; do mark "$g"; done ;;
     scripts/test-selected-deps.sh)        mark selected scripts ;;
