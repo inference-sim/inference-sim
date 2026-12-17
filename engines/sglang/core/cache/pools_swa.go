@@ -82,7 +82,7 @@ func HybridSWATokenCapacity(budgetBytes, fullCellBytes int64, s HybridSWA, pageS
 		full = align(int((budgetBytes - fixed) / fullCellBytes))
 		if full <= 0 {
 			return 0, 0, fmt.Errorf("SWA pool cap (%d tokens, %.2f GiB) leaves no room for the full KV pool within the available %.2f GiB. "+
-				"Reduce --max-running-requests, lower SGLANG_SWA_EVICTION_INTERVAL, or increase --mem-fraction-static.",
+				"Reduce --max-running-requests, lower SGLANG_SWA_EVICTION_INTERVAL, or increase --mem-fraction-static",
 				swa, float64(fixed)/(1<<30), float64(budgetBytes)/(1<<30))
 		}
 		if maxTotalTokens != nil && *maxTotalTokens < full {
@@ -95,7 +95,7 @@ func HybridSWATokenCapacity(budgetBytes, fullCellBytes int64, s HybridSWA, pageS
 		// validate_swa_pool_size (:253-271).
 		if s.Window > 0 && s.Window+pageSize >= swa {
 			return 0, 0, fmt.Errorf("SWA pool (%d tokens) cannot hold even one request: the prefill admission floor is "+
-				"sliding_window_size (%d) + page_size (%d). Increase --swa-full-tokens-ratio or the total KV budget.", swa, s.Window, pageSize)
+				"sliding_window_size (%d) + page_size (%d). Increase --swa-full-tokens-ratio or the total KV budget", swa, s.Window, pageSize)
 		}
 		return full, swa, nil
 	}
