@@ -117,6 +117,8 @@ def build_hisparse_config(cfg: dict, model: str):
     run_offloading.build_config, which cannot be reused directly because the index_topk premise must
     be set on the ModelConfig between its construction and VllmConfig's. Neither premise feeds a
     scheduler / coordinator / connector decision — see the module docstring and oracle/mocks.json."""
+    import torch  # noqa: E402
+
     from vllm.config import (  # noqa: E402
         AttentionConfig,
         CacheConfig,
@@ -128,6 +130,7 @@ def build_hisparse_config(cfg: dict, model: str):
         VllmConfig,
     )
     from vllm.platforms import current_platform  # noqa: E402
+    from vllm.v1.kv_cache_interface import AttentionSpec  # noqa: E402
 
     # PLATFORM premise (oracle/mocks.json): the CPU platform returns None for the HiSparse device
     # backend, so vllm.py:2079 refuses HiSparse. The backend is worker-side tensor math (its only
@@ -160,8 +163,24 @@ def build_hisparse_config(cfg: dict, model: str):
     cache_config = CacheConfig(block_size=cfg["block_size"], gpu_memory_utilization=0.9, cache_dtype="auto",
                                enable_prefix_caching=cfg.get("enable_prefix_caching", True),
                                prefix_cache_retention_interval=None)
+    # HOST-POOL premise (a config value, not a mock — supplied through the KVTransferConfig
+    # constructor, so it is no check_mocks site): HiSparse requires host_pool_gib in the connector's
+    # extra config (vllm/config/kv_transfer.py:16-47 + the gate at vllm/config/vllm.py:2406-2415
+    # @3b3ffc97). Its value is read by NO decision on the path this oracle drives: the gate checks
+    # presence and positivity only, and its one value-consumer — get_hisparse_host_pool_bytes ->
+    # create_hisparse_layout (vllm/v1/hisparse/layout.py:152) — is bypassed, as index_topk's is,
+    # because hisparse_kv_cache_config sets hisparse_host_num_blocks by hand. Derive it from
+    # hisparse_host_num_blocks and the source group's page size so the stated host-pool size agrees
+    # with the host blocks the hand-built KV config carries (environment, consistent, not a decision);
+    # a scenario may override it in extra_config.
+    page = cfg.get("kv_page") or {}
+    host_spec = AttentionSpec(block_size=cfg["block_size"], num_kv_heads=page.get("num_kv_heads", 1),
+                              head_size=page.get("head_size", 1), dtype=torch.float32)
+    extra = dict(conn.get("extra_config") or {})
+    extra.setdefault("host_pool_gib",
+                     int(cfg["hisparse_host_num_blocks"]) * int(host_spec.page_size_bytes) / 2**30)
     kv_transfer_config = KVTransferConfig(kv_connector=conn["name"], kv_role=conn.get("kv_role", "kv_both"),
-                                          kv_connector_extra_config=conn.get("extra_config") or {},
+                                          kv_connector_extra_config=extra,
                                           kv_load_failure_policy=conn.get("kv_load_failure_policy", "fail"))
     parallel_config = ParallelConfig(tensor_parallel_size=cfg.get("tensor_parallel_size", 1),
                                      pipeline_parallel_size=cfg.get("pipeline_parallel_size", 1))
