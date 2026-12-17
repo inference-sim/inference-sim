@@ -1,0 +1,50 @@
+name: oracle-regen-fp4
+
+# One-off (workflow_dispatch): regenerate the attention-backend oracle for the new catalog model
+# deepseek-r1-0528-fp4 on a Linux runner with the pinned vLLM, and upload the two regenerated
+# goldens as an artifact. Nothing is committed here: the artifact is downloaded, size-checked and
+# committed by hand. Delete this workflow once the goldens are in. See inference-sim #3140 / PR #3141.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  GOTOOLCHAIN: local
+  HF_TOKEN: ${{ secrets.HF_TOKEN }}
+
+jobs:
+  regen:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/oracle-env-vllm
+        with:
+          engine-source: "true"
+      - uses: ./.github/actions/go-toolchain
+      - name: update domain.json from the catalog (Go; writes the file, the check still fails on the stale .gz)
+        run: go test ./engines/vllm/core/lowering -run TestAttentionBackendTableCoversTheCatalog -update-attention-domain || true
+      - name: record vLLM's attention-backend verdicts over the new domain (write the .gz)
+        working-directory: engines/vllm
+        timeout-minutes: 25
+        run: |
+          set -euo pipefail
+          # The sparse-MLA layers read their model's config.json; a config.json over 1 MB is committed gzipped (SUB-13).
+          catalog="$RUNNER_TEMP/catalog-models"
+          rm -rf "$catalog"; cp -R "$GITHUB_WORKSPACE/substrate/catalog/models" "$catalog"
+          find "$catalog" -name config.json.gz -exec gunzip {} +
+          BLIS_ORACLE_CATALOG="$catalog" python -I oracle/attnbackend/oracle.py vllm-engine-source oracle/attnbackend/domain.json write core/lowering/attention_backends.json.gz
+      - name: the regenerated goldens now pass the Go check
+        run: go test ./engines/vllm/core/lowering -run TestAttentionBackendTableCoversTheCatalog
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: attnbackend-regen
+          path: |
+            engines/vllm/oracle/attnbackend/domain.json
+            engines/vllm/core/lowering/attention_backends.json.gz
+          if-no-files-found: error
