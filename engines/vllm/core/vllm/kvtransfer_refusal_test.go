@@ -35,3 +35,21 @@ func TestNonInertKVTransferFieldsAreRefused(t *testing.T) {
 		}
 	}
 }
+
+// kv_transfer_config.kv_port is proven inert (oracle/inertness/kv_transfer_config.kv_port.json:
+// the pinned vLLM names kv_port only at its declaration and never reads it), so the engine ACCEPTS
+// a deployment that states it and ignores the value — it does not refuse it (connectorConfig.KVPort,
+// never read). A stated kv_port, at any value, builds exactly as the same block without it. This is
+// the accepted-and-ignored contract behind the proven_inert status (#2642).
+func TestInertKVPortIsAcceptedAndIgnored(t *testing.T) {
+	// Baseline (no kv_port) builds — pd_test.go runs this same producer block.
+	if _, err := build(t, producer)(); err != nil {
+		t.Fatalf("baseline NIXL producer did not build: %v", err)
+	}
+	for _, val := range []string{"14579", "1", "65535"} {
+		_, err := build(t, "kv_transfer: {connector: NixlConnector, kv_role: kv_producer, kv_port: "+val+"}\n")()
+		if err != nil {
+			t.Errorf("kv_port: %s was refused, want accepted-and-ignored (it is proven inert): %v", val, err)
+		}
+	}
+}

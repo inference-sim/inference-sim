@@ -3502,12 +3502,12 @@
   },
   "config:kv_transfer_config.kv_port": {
    "estimation": {
-    "rule": "leave_unset"
+    "rule": "none"
    },
    "evidence": {
-    "note": "accuracy-dashboard orchestrator/vllm_arg_policy.yaml marks it inert; no inertness proof yet (VLM-3, due in M2)"
+    "proof": "oracle/inertness/kv_transfer_config.kv_port.json"
    },
-   "status": "inert_unproven"
+   "status": "proven_inert"
   },
   "config:kv_transfer_config.kv_role": {
    "estimation": {
