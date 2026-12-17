@@ -24,6 +24,9 @@ gen_aiperf_runtime's Go counterpart computes identically.
 
     uv run --no-project --python 3.12 --with aiperf-0.12.0-py3-none-any.whl \
         python -I gen_aiperf_runtime.py CORPUS.jsonl CONCURRENCY DURATION_S > out.json
+
+A dump over internal/repocheck's PlainTableLimit (160000 bytes) is committed gzipped, as
+out.json.gz (`gzip -9n out.json`); the Go test reads either form.
 """
 
 import asyncio

@@ -514,7 +514,7 @@ def test_a_point_the_simulator_refused_trains_only_the_fallback(fitted):
 
 
 # ------------------------------------------------------------------ certification (protocol 62)
-CERT = json.load(open(os.path.join(TESTDATA, "certify.json")))
+CERT = json.load(gzip.open(os.path.join(TESTDATA, "certify.json.gz")))  # gzipped: internal/repocheck PlainTableLimit
 EPS = CERT["eps"]
 
 

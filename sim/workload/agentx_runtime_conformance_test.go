@@ -1,10 +1,15 @@
 package workload
 
 import (
+	"bytes"
+	"compress/gzip"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
+	"io/fs"
 	"math"
 	"os"
 	"sort"
@@ -241,9 +246,21 @@ func sortSends(s []agxSend) {
 	})
 }
 
+// loadAiperfRuntime reads one of gen_aiperf_runtime.py's dumps. A dump over internal/repocheck's
+// PlainTableLimit is committed gzipped, as path+".gz", and is read from there when path does not
+// exist.
 func loadAiperfRuntime(t *testing.T, path string) *aiperfRuntime {
 	t.Helper()
 	b, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		var z []byte
+		if z, err = os.ReadFile(path + ".gz"); err == nil {
+			var r *gzip.Reader
+			if r, err = gzip.NewReader(bytes.NewReader(z)); err == nil {
+				b, err = io.ReadAll(r)
+			}
+		}
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
