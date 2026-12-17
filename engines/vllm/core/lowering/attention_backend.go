@@ -330,6 +330,10 @@ var knownDrafterCausality = map[string]drafterCausality{
 	// (DFlash2BeamAttention, vllm/models/beam/nvidia/dflash2.py:78-81@3b3ffc97).
 	"beam-1.0-501b-a23b-dflash2": {Causal: false, Why: "its config.json (sha256 " +
 		"baf609fba9dd9c8c42b5dd49deff50ee52d515ff8a25758ba166607b1385648b) states is_causal false, so every layer is non-causal"},
+	// poolside/Laguna-S-2.1-DFlash at 13349818, config.json sha256 6195643943c01daa... (the catalog's
+	// config.sha256): no is_causal and dflash_config.causal true, which wins over the layer types.
+	"laguna-s-2.1-dflash": {Causal: true, Why: "its config.json (sha256 " +
+		"6195643943c01daa06379a5ee7fce70d9535463bcc02e60733bcd9a9cd2ccda6) states no is_causal and dflash_config.causal true, so every layer is causal"},
 }
 
 // draftAttentionBackend is the backend the draft model's layers are built with, by method: DSpark takes

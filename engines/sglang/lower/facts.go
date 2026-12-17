@@ -115,6 +115,9 @@ type archFacts struct {
 	// does not model, so a graph stating quant_method modelopt is refused by that cause rather than lowered
 	// as unquantized experts.
 	modelOptNotLowered string
+	// ctNVFP4NotLowered is an architecture whose compressed-tensors NVFP4 checkpoint takes a path this lowering
+	// does not model, so a graph stating quant_method compressed-tensors over nvfp4 nodes is refused by that cause.
+	ctNVFP4NotLowered string
 	// multimodal is a model whose checkpoint carries a vision tower: textModelType is the language
 	// model's own type, and the tower's depth and width are the vision_config's (the facts
 	// adjust_mem_fraction_for_vlm reads).
@@ -202,6 +205,16 @@ var archTable = map[string]archFacts{
 	// MoE takes the Qwen3 family's (model_overrides/qwen3_moe.py:32-43@c4af57ff).
 	"MixtralForCausalLM":  {modelType: "mixtral"},
 	"Qwen3MoeForCausalLM": {modelType: "qwen3_moe", fp8Block: []int{128, 128}},
+	// Laguna (models/laguna.py@c4af57ff): grouped-query attention, sliding-window on three layers of four, with a
+	// softplus output gate per head, over 256 routed experts and one shared expert, bf16 (the oracle's model_facts,
+	// cases laguna-s21-*). SGLang has no model override for it (arg_groups/model_overrides/ names none). Its
+	// compressed-tensors NVFP4 checkpoints serve the routed experts with CompressedTensorsW4A4Nvfp4MoE on SM100 and
+	// FP4 Marlin below it (layers/quantization/compressed_tensors/compressed_tensors.py:1100-1114@c4af57ff), and their
+	// NVFP4 linear layers with CompressedTensorsW4A4Fp4 or W4A16Fp4 (:865-880), which no oracle case covers.
+	"LagunaForCausalLM": {modelType: "laguna",
+		// The refusal keeps the architecture-level wording the agreement ratchets hold for these cases
+		// (internal/ratchetcheck admits no reworded cause); only the bf16 checkpoint lowers.
+		ctNVFP4NotLowered: "architecture LagunaForCausalLM"},
 }
 
 // ModelFactsOf is the model as SGLang's resolution reads it, from the catalog graph. The graph
@@ -216,6 +229,9 @@ func ModelFactsOf(g *model.Graph) (config.ModelFacts, error) {
 	}
 	if t.modelOptNotLowered != "" && g.Global.QuantMethod == "modelopt" {
 		return config.ModelFacts{}, &NotLowered{Name: t.modelOptNotLowered, Issue: issueLower}
+	}
+	if t.ctNVFP4NotLowered != "" && g.Global.QuantMethod == "compressed-tensors" && storesNVFP4(g) {
+		return config.ModelFacts{}, &NotLowered{Name: t.ctNVFP4NotLowered, Issue: issueLower}
 	}
 	hidden := g.Global.HiddenSize
 	f := config.ModelFacts{

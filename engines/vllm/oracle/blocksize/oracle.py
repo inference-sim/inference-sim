@@ -30,9 +30,9 @@ apply to the models here: none is a hybrid model, and none sets kv_cache_dtype_s
 Usage:
     python3 -I oracle/blocksize/oracle.py <vllm checkout> table     print the table
     python3 -I oracle/blocksize/oracle.py <vllm checkout> json      print it as JSON (the Go test's input)
-    python3 -I oracle/blocksize/oracle.py <vllm checkout> check <resolve.json[.gz]> [TABLE.tsv]
+    python3 -I oracle/blocksize/oracle.py <vllm checkout> check <resolve.json[.gz]> [TABLE.tsv[.gz]]
                                                                   fail unless the committed table (gunzipped when it
-                                                                  ends in .gz), and the readable TABLE.tsv beside it
+                                                                  ends in .gz), and the readable TABLE.tsv.gz beside it
                                                                   when named, equal what it prints
 """
 import gzip
@@ -179,6 +179,23 @@ LAYERS = {
         dict(head_size=128, num_heads=48, num_kv_heads=8, has_sink=False, has_sliding_window=True),
         dict(head_size=128, num_heads=48, num_kv_heads=8, has_sink=False, has_sliding_window=False),
     ],
+    # vllm/model_executor/models/laguna.py:249-462: LagunaAttention builds vLLM's Attention(num_heads, head_dim, ...,
+    # num_kv_heads, per_layer_sliding_window=config.sliding_window on the layer_types "sliding_attention" layers and None
+    # on the "full_attention" ones, sinks only when swa_attention_sink_enabled), with the layer's query-head count from
+    # num_attention_heads_per_layer (LagunaDecoderLayer, :491-497). config.json (catalog/models/laguna-s-2.1): head_dim
+    # 128, 8 KV heads, 48 query heads on the full layers and 72 on the sliding ones, sliding_window 512, no
+    # swa_attention_sink_enabled. Laguna-S-2.1-NVFP4 (compressed-tensors, fetched at the catalog's pinned revision and
+    # checked against the catalog's SHA-256, modelconfig.py) states the same attention fields and no kv_cache_scheme, so
+    # Attention takes no checkpoint KV dtype (layers/attention/attention.py:320-321) and the table's KV dtype names are run
+    # as for every model. With the DFlash drafter vLLM sizes the blocks after it loads the drafter too, which DRAFTERS runs.
+    "laguna-s-2.1": [
+        dict(head_size=128, num_heads=72, num_kv_heads=8, has_sink=False, has_sliding_window=True),
+        dict(head_size=128, num_heads=48, num_kv_heads=8, has_sink=False, has_sliding_window=False),
+    ],
+    "laguna-s-2.1-nvfp4": [
+        dict(head_size=128, num_heads=72, num_kv_heads=8, has_sink=False, has_sliding_window=True),
+        dict(head_size=128, num_heads=48, num_kv_heads=8, has_sink=False, has_sliding_window=False),
+    ],
     # vllm/model_executor/models/qwen3_moe.py:310-318: Qwen3MoeAttention builds vLLM's Attention(num_heads, head_dim,
     # scaling, num_kv_heads, ...) with no per_layer_sliding_window and no sinks, on every decoder layer (:360-372).
     # config.json (catalog/models/qwen3-coder-480b-a35b-instruct): 96 heads, 8 KV heads, head_dim 128,
@@ -207,7 +224,19 @@ LAYERS = {
 # so on the target's layers and on the drafter's (set_model_tag "dflash_head", dflash/utils.py:44).
 # A stated backend is checked alone and refused when invalid (CudaPlatform.get_attn_backend_cls,
 # platforms/cuda.py:471-488); the oracle calls that method for it.
+#
+# laguna-s-2.1-dflash (method dflash): vllm/model_executor/models/laguna_dflash.py:105-121 builds a LagunaDecoderLayer per
+# draft layer, whose LagunaAttention builds vLLM's Attention(num_heads, head_dim, ..., num_kv_heads,
+# per_layer_sliding_window=config.sliding_window) on the sliding_attention layers (laguna.py:300-306, 411-421), with no
+# sinks; _get_dflash_layer_types (:44-60) requires one layer type for every layer. Its config.json (pinned by sha256 in
+# catalog/models/laguna-s-2.1-dflash, fetched and checked by modelconfig.py): head_dim 128, 72 heads, 8 KV heads,
+# sliding_window 512, 6 layers, all sliding_attention, dflash_config.causal true, so dflash_has_any_non_causal is false.
 DRAFTERS = {
+    "laguna-s-2.1-dflash": dict(
+        method="dflash",
+        targets=["laguna-s-2.1", "laguna-s-2.1-nvfp4"],
+        layers=[dict(head_size=128, num_heads=72, num_kv_heads=8, has_sink=False, has_sliding_window=True)],
+    ),
     "beam-1.0-501b-a23b-dflash2": dict(
         method="dflash",
         targets=["beam-1.0-501b-a23b", "beam-1.0-501b-a23b-fp8", "beam-1.0-501b-a23b-nvfp4"],

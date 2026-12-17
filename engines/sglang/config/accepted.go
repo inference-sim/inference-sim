@@ -239,6 +239,7 @@ var acceptedModels = map[string][]int{
 	"MixtralForCausalLM":                 {8, 9, 10, 12},
 	"Qwen3MoeForCausalLM":                {8, 9, 10, 12},
 	"NemotronHForCausalLM":               {8, 9, 10, 12},
+	"LagunaForCausalLM":                  {8, 9, 10, 12},
 }
 
 // checkAccepted refuses an input outside the space Resolve models.

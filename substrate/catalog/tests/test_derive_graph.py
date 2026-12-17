@@ -364,7 +364,11 @@ def test_attention_shape_matches_config(d: Path):
             assert n["n_q"] == heads
             assert n["d_h"] == dim
             continue
-        if not (n["kind"] == "swa" and config_of(d).get("architectures") == ["InklingForConditionalGeneration"]):
+        if t.get("num_attention_heads_per_layer") is not None:
+            # Laguna states a query-head count per layer (48 on its full layers, 72 on its window
+            # ones), which the deriver reads layer by layer.
+            assert n["n_q"] in t["num_attention_heads_per_layer"]
+        elif not (n["kind"] == "swa" and config_of(d).get("architectures") == ["InklingForConditionalGeneration"]):
             assert n["n_q"] == t["num_attention_heads"]
         if n["kind"] in ("mla", "sparse_mla"):
             # A latent cache holds one vector per token whatever the config's KV head
@@ -12598,3 +12602,110 @@ def test_hy4_flash_refuses_what_it_does_not_price(tmp_path, change):
             raw[key] = value
     with pytest.raises(derive_graph.DeriveError):
         _derive_raw(raw, tmp_path, "hy4-test")
+
+
+# --- DFlashLagunaForCausalLM (poolside/Laguna-S-2.1-DFlash) -------------------------------------
+
+LAGUNA_DFLASH = MODELS / "laguna-s-2.1-dflash"
+
+
+def _laguna_dflash_cfg() -> dict:
+    """The drafter's configuration as the committed graph states it. Its config.json is pinned by
+    hash only (licence NONE), so the test rebuilds an equivalent one from the graph: 6 causal
+    window layers of 72 query heads over 8 at head_dim 128, window 512, SwiGLU 12288, the
+    per-head gate, six captured states and a block of 16."""
+    g = graph_of(LAGUNA_DFLASH)
+    kinds = {k["id"]: k for k in g["layer_kinds"]}
+    layer = kinds["dflash_layer"]["nodes"]
+    attn = [n for n in layer if n["op"] == "Attention"][0]
+    layers = g["speculator"]["stack"]["repeat"]
+    aux = g["speculator"]["aux_hidden_state_layers"]
+    return {
+        "architectures": ["DFlashLagunaForCausalLM"], "model_type": "laguna", "torch_dtype": "bfloat16",
+        "hidden_size": g["global"]["hidden_size"], "intermediate_size": _node(kinds["dflash_layer"], "mlp_down")["k"],
+        "num_hidden_layers": layers, "num_attention_heads": attn["n_q"], "num_key_value_heads": attn["n_kv"],
+        "head_dim": attn["d_h"], "vocab_size": g["global"]["vocab_size"],
+        "draft_vocab_size": g["global"]["vocab_size"], "max_position_embeddings": 1048576,
+        "attention_bias": False, "hidden_act": "silu", "rms_norm_eps": 1e-06, "num_experts": 0,
+        "gating": "per-head", "sliding_window": attn["window"], "sliding_windows": [attn["window"]] * 2,
+        "layer_types": ["sliding_attention"] * layers, "rope_theta": 500000.0,
+        "eagle_aux_hidden_state_layer_ids": aux,
+        "dflash_config": {"block_size": 16, "mask_token_id": 12, "num_target_layers": 48,
+                          "target_layer_ids": [i - 1 for i in aux], "causal": True},
+    }
+
+
+LAGUNA_DFLASH_CFG = _laguna_dflash_cfg()
+
+
+def test_laguna_dflash_weights_equal_the_checkpoints_tensor_total(tmp_path):
+    """Every matrix of the checkpoint is a node, counted once: poolside/Laguna-S-2.1-DFlash@
+    1334981872c58f5023614307b4536f8b23c262e5 model.safetensors holds 1,114,977,792 parameters,
+    of which 62,976 are norm vectors (six aux_hidden_norms, hidden_norm, norm, and each layer's
+    two norms and q/k norms). The context K/V projection reads the layers' own K and V rows, a
+    copy the engine makes, and the lm_head is the target's, so neither is a checkpoint tensor."""
+    g = _derive_raw(LAGUNA_DFLASH_CFG, tmp_path, "laguna-s-2.1-dflash")
+    kinds = {k["id"]: k for k in g["layer_kinds"]}
+    nodes = kinds["dflash_layer"]["nodes"] * g["speculator"]["stack"]["repeat"] + \
+        kinds["dflash_context"]["nodes"] + g["speculator"]["head"]
+    params = sum(n["n"] * n["k"] for n in nodes
+                 if n["op"] == "GEMM" and n["role"] not in ("dflash_context_kv", "dflash_lm_head"))
+    assert params == 1_114_977_792 - 62_976
+
+
+def test_laguna_dflash_drafts_a_causal_block_from_the_targets_captured_states(tmp_path):
+    g = _derive_raw(LAGUNA_DFLASH_CFG, tmp_path, "laguna-s-2.1-dflash")
+    assert g == graph_of(LAGUNA_DFLASH) | {"derived_from": g["derived_from"]}
+    sp = g["speculator"]
+    assert (sp["method"], sp["drafting"], sp["shares_target_head"]) == ("dflash", "parallel_block", True)
+    # The engine captures each target_layer_ids entry plus one, and fc reads one state each.
+    assert sp["aux_hidden_state_layers"] == [2, 11, 20, 30, 39, 48]
+    kinds = {k["id"]: k for k in g["layer_kinds"]}
+    layer, ctx = kinds["dflash_layer"], kinds["dflash_context"]
+    attn = [n for n in layer["nodes"] if n["op"] == "Attention"][0]
+    # Causal: a query reads its window, not the window plus the block.
+    assert (attn["kind"], attn["n_q"], attn["n_kv"], attn["window"]) == ("swa", 72, 8, 512)
+    # The per-head output gate and the layer's own projections, as the checkpoint stores them.
+    assert [(n["role"], n["n"], n["k"]) for n in layer["nodes"] if n["op"] == "GEMM"] == [
+        ("qkv_proj", 11264, 3072), ("g_proj", 72, 3072), ("o_proj", 3072, 9216),
+        ("mlp_gate_up", 24576, 3072), ("mlp_down", 3072, 12288)]
+    assert (_node(ctx, "dflash_fc")["n"], _node(ctx, "dflash_fc")["k"]) == (3072, 6 * 3072)
+    # One projection of every layer's K and V, then one K norm, RoPE and insert per layer.
+    assert _node(ctx, "dflash_context_kv")["n"] == 6 * 2 * 8 * 128
+    assert sum(1 for n in ctx["nodes"] if n["role"].startswith("dflash_context_kv_insert_")) == 6
+    assert _node(ctx, "dflash_context_input_norms")["bytes_per_token"] == 6 * 2 * 3072 * 2
+
+
+@pytest.mark.parametrize("edit,why", [
+    ({"dflash_config": {**LAGUNA_DFLASH_CFG["dflash_config"], "causal": False}}, "causality is False"),
+    ({"dflash_config": {k: v for k, v in LAGUNA_DFLASH_CFG["dflash_config"].items() if k != "causal"}},
+     "causality is None"),
+    ({"is_causal": False}, "causality is False"),
+    ({"dflash_config": {**LAGUNA_DFLASH_CFG["dflash_config"], "conv_kernel_size": 2}}, "does not read"),
+    ({"sample_from_anchor": True}, "anchor-first"),
+    ({"draft_vocab_size": 32000}, "draft_vocab_size differs"),
+    ({"layer_types": ["full_attention"] * 6}, "sliding-window"),
+    ({"num_experts": 8}, "routed experts"),
+    ({"gating": "per-element"}, "per-head output"),
+    ({"sliding_windows": [512, 1024]}, "sliding_windows"),
+    ({"eagle_aux_hidden_state_layer_ids": [1, 2, 3, 4, 5, 6]}, "plus one"),
+    ({"dflash_config": {**LAGUNA_DFLASH_CFG["dflash_config"], "target_layer_ids": []}}, "empty"),
+])
+def test_laguna_dflash_refuses_what_it_does_not_price(tmp_path, edit, why):
+    sys.path.insert(0, str(DERIVER.parent))
+    import derive_graph  # noqa: E402
+    with pytest.raises(derive_graph.DeriveError, match=why):
+        _derive_raw({**LAGUNA_DFLASH_CFG, **edit}, tmp_path, "laguna-s-2.1-dflash")
+
+
+def test_laguna_dflash_and_its_targets_name_each_other():
+    """The drafter lists both Laguna-S-2.1 checkpoints, each lists it, and its capture layers and
+    fc width fit the targets' depth and hidden size."""
+    drafter = yaml.safe_load((LAGUNA_DFLASH / "model.yaml").read_text())
+    assert drafter["targets"] == ["laguna-s-2.1", "laguna-s-2.1-nvfp4"]
+    g = graph_of(LAGUNA_DFLASH)
+    for t in drafter["targets"]:
+        assert "laguna-s-2.1-dflash" in yaml.safe_load((MODELS / t / "model.yaml").read_text())["drafters"]
+        tg = graph_of(MODELS / t)
+        assert max(g["speculator"]["aux_hidden_state_layers"]) <= len(layer_sequence(tg["stack"]))
+        assert tg["global"]["hidden_size"] == g["global"]["hidden_size"]

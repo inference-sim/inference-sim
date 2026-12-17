@@ -160,7 +160,7 @@ loads the target and the drafter (`uniproc_executor.py:71-72`, `multiproc_execut
 drafter with the three Beam checkpoints, with `speculative_config.attention_backend` unstated and
 `FLASH_ATTN`, and adaptive verification off and on. Such a row carries `speculative` in the JSON, and
 `ResolveBlockSize` resolves a pool only from a row with its drafter; every other drafter is refused.
-`oracle/blocksize/TABLE.tsv` is the table to read: each combination, its backend,
+`oracle/blocksize/TABLE.tsv.gz` is the table to read (`gunzip -c` it; gzip -n -9, as the JSON is): each combination, its backend,
 its size and the size under each setting of the facts. The committed table is
 `core/vllm/blocksize_table.json.gz` (gzip -n -9, so the module stays under 100 MB), which
 `core/vllm/blocksize.go` embeds, and CI fails if it differs from what the oracle prints at the pin
@@ -170,7 +170,7 @@ its size and the size under each setting of the facts. The committed table is
 # A config.json over 1 MB is committed as config.json.gz; unpack a copy of the catalog first:
 #   cp -R substrate/catalog/models /tmp/models && find /tmp/models -name config.json.gz -exec gunzip {} +
 BLIS_ORACLE_CATALOG=/tmp/models \
-  python -I oracle/blocksize/oracle.py <vllm checkout> table > oracle/blocksize/TABLE.tsv   # for reading
+  python -I oracle/blocksize/oracle.py <vllm checkout> table | gzip -n -9 > oracle/blocksize/TABLE.tsv.gz   # for reading
   python -I oracle/blocksize/oracle.py <vllm checkout> json | gzip -n -9 > core/vllm/blocksize_table.json.gz
 ```
 
