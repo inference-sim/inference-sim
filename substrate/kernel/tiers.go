@@ -78,6 +78,11 @@ func (k *Kernel) liftTiers(c *resolve.Coefficients, in Inputs) error {
 			for _, n := range names {
 				k.tierEntries[n] = true
 			}
+			// host_page_cache_copy_rate prices the buffered-I/O regime of a tier the deployment
+			// offloads to (TierTimeBuffered). Mark it read so provenance lists it beside the tier's
+			// own entries, and -- like an unused tier's entries -- omits it when the deployment
+			// offloads to nothing, so a no-offload run does not report it (inference-sim#3142).
+			k.tierEntries[coefficient.HostPageCacheCopyRate] = true
 		}
 	}
 	return nil

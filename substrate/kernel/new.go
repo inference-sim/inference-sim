@@ -2848,8 +2848,10 @@ func (k *Kernel) buildProvenance(c *resolve.Coefficients) {
 			continue
 		}
 		// A tier the deployment does not offload to is admitted but unread; listing its eighteen
-		// entries on every scenario would dilute what the evidence summary counts (liftTiers).
-		if isOffloadTierEntry(name) && !k.tierEntries[name] {
+		// entries on every scenario would dilute what the evidence summary counts (liftTiers). The
+		// host page-cache copy rate is the same: a host property in the offload-tiers set, read only
+		// when the deployment offloads to a tier, so it is omitted when nothing offloads (#3142).
+		if (isOffloadTierEntry(name) || name == coefficient.HostPageCacheCopyRate) && !k.tierEntries[name] {
 			continue
 		}
 		k.origins = append(k.origins, kernel.CoefficientOrigin{
