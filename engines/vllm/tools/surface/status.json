@@ -122,7 +122,7 @@
     "oracle/scenarios/hisparse",
     "core/connector/hisparse/testdata/golden-direct"
    ],
-   "why": "the scheduler-side DECISIONS are oracle-matched against the real HiSparseCoordinator driven directly on CPU (oracle/drive_hisparse.py, bypassing the VllmConfig platform/DSA-model gate), with mutation teeth (oracle/mutate_hisparse.py): eager write-back -> host-synced, all-or-nothing + reclaim-funded hot admission (try_preallocate_hot), and the copies-map REVIVABILITY window (which released pages stay revivable vs are dropped on block reuse, cold_revivable vs cold_reused). Two parts are modelled + unit-tested but NOT oracle-exercised, disclosed (blis-design §11/VAL, G2): (a) the Read ACTION a revivable/reused page takes (revive = no transfer; restore = transfer + host-to-device bytes) — no golden drives Read, so h2d_bytes is 0 throughout; genuinely oracle-matching it needs the import/prefix-hit drive; (b) the host-pool eviction ORDER, a FIFO-by-release approximation of vLLM's LRU-by-free-order (kv_cache_utils.py:257-264@3b3ffc97). The LIVE run stays refused (not invokable): the engine-hooks->coordinator driving layer makes DECISIONS that cannot be oracle-validated on CPU (vLLM's full Scheduler+HiSparse won't run there), so wiring it would overclaim decisions (FID-5); live-invokability is tracked on #2610, needs a GPU oracle lane"
+   "why": "the scheduler-side DECISIONS are oracle-matched against the real HiSparseCoordinator driven directly on CPU (oracle/drive_hisparse.py, bypassing the VllmConfig platform/DSA-model gate), with mutation teeth (oracle/mutate_hisparse.py): eager write-back -> host-synced, all-or-nothing + reclaim-funded hot admission (try_preallocate_hot), and the copies-map REVIVABILITY window (which released pages stay revivable vs are dropped on block reuse, cold_revivable vs cold_reused). Two parts are modelled + unit-tested but NOT oracle-exercised, disclosed (blis-design \u00a711/VAL, G2): (a) the Read ACTION a revivable/reused page takes (revive = no transfer; restore = transfer + host-to-device bytes) \u2014 no golden drives Read, so h2d_bytes is 0 throughout; genuinely oracle-matching it needs the import/prefix-hit drive; (b) the host-pool eviction ORDER, a FIFO-by-release approximation of vLLM's LRU-by-free-order (kv_cache_utils.py:257-264@3b3ffc97). The LIVE run stays refused (not invokable): the engine-hooks->coordinator driving layer makes DECISIONS that cannot be oracle-validated on CPU (vLLM's full Scheduler+HiSparse won't run there), so wiring it would overclaim decisions (FID-5); live-invokability is tracked on #2610, needs a GPU oracle lane"
   },
   "connector:LMCacheConnectorV1": {
    "status": "refused",
@@ -443,26 +443,6 @@
     "core/connector/offloading/fid5_connector_test.go"
    ],
    "recorded": [
-    "core/connector/offloading/testdata/golden-fid5-connector/recorded-multi-abort-mid-load.connector.json",
-    "core/connector/offloading/testdata/golden-fid5-connector/recorded-multi-async-nixl-first.connector.json",
-    "core/connector/offloading/testdata/golden-fid5-connector/recorded-multi-async-offload-first.connector.json",
-    "core/connector/offloading/testdata/golden-fid5-connector/recorded-multi-defer-pending-store-nixl-first.connector.json",
-    "core/connector/offloading/testdata/golden-fid5-connector/recorded-multi-defer-pending-store-offload-first.connector.json",
-    "core/connector/offloading/testdata/golden-fid5-connector/recorded-multi-fuzz-cpu-order-equal-ranks.connector.json",
-    "core/connector/offloading/testdata/golden-fid5-connector/recorded-multi-fuzz-hybrid-null-chunk-skipped.connector.json",
-    "core/connector/offloading/testdata/golden-fid5-connector/recorded-multi-fuzz-priority-self-preempt.connector.json",
-    "core/connector/offloading/testdata/golden-fid5-connector/recorded-multi-fuzz-restart-offers-chunks-again.connector.json",
-    "core/connector/offloading/testdata/golden-fid5-connector/recorded-multi-hybrid-swa-nixl-first.connector.json",
-    "core/connector/offloading/testdata/golden-fid5-connector/recorded-multi-hybrid-swa-offload-first.connector.json",
-    "core/connector/offloading/testdata/golden-fid5-connector/recorded-multi-hybrid-swa-sibling-alloc.connector.json",
-    "core/connector/offloading/testdata/golden-fid5-connector/recorded-multi-hybrid-swa-tight-nixl-first.connector.json",
-    "core/connector/offloading/testdata/golden-fid5-connector/recorded-multi-hybrid-two-windows-offload-first.connector.json",
-    "core/connector/offloading/testdata/golden-fid5-connector/recorded-multi-nixl-first-decode-cpu-hit.connector.json",
-    "core/connector/offloading/testdata/golden-fid5-connector/recorded-multi-offload-first-decode-cpu-hit.connector.json",
-    "core/connector/offloading/testdata/golden-fid5-connector/recorded-multi-plain-kv-both-cpu-hit.connector.json",
-    "core/connector/offloading/testdata/golden-fid5-connector/recorded-multi-preempt-stores-inflight.connector.json",
-    "core/connector/offloading/testdata/golden-fid5-connector/recorded-multi-prefiller-cpu-hit.connector.json",
-    "core/connector/offloading/testdata/golden-fid5-connector/recorded-multi-tight-pool.connector.json",
     "core/connector/offloading/testdata/golden-fid5-connector/recorded-offloading-abort-load.connector.json",
     "core/connector/offloading/testdata/golden-fid5-connector/recorded-offloading-admission-counters.connector.json",
     "core/connector/offloading/testdata/golden-fid5-connector/recorded-offloading-armd-pp2-tp4-dspark7.connector.json",
@@ -499,12 +479,12 @@
     "core/connector/offloading/testdata/golden-fid5-connector/direct-finish-unseen-request.connector.json",
     "core/connector/offloading/testdata/golden-fid5-connector/direct-match-twice-then-pending.connector.json"
    ],
-   "why": "the OffloadingConnectorScheduler scheduler side, traced at KVConnectorBase_V1 (recorded over every offloading and multi-connector scenario, and direct at the interface in orderings the engine never produces) and diff-tested call-for-call (FID-5)"
+   "why": "the OffloadingConnectorScheduler scheduler side, traced at KVConnectorBase_V1 (recorded over every offloading scenario, and direct at the interface in orderings the engine never produces) and diff-tested call-for-call (FID-5)"
   },
   "framework:KVConnectorBase_V1 worker side": {
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2643",
-   "why": "the worker side moves KV bytes (start_load_kv / save_kv_layer / wait_for_save); BLIS prices the transfer in the kernel cost model and reproduces no byte movement — the OffloadingWorker transport is FID-1 environment (oracle/mocks.json), not a decision to trace. Tracked separately on #2643"
+   "why": "the worker side moves KV bytes (start_load_kv / save_kv_layer / wait_for_save); BLIS prices the transfer in the kernel cost model and reproduces no byte movement \u2014 the OffloadingWorker transport is FID-1 environment (oracle/mocks.json), not a decision to trace. Tracked separately on #2643"
   },
   "framework:KVConnectorWorkerMetadata": {
    "status": "modelled",
@@ -517,26 +497,6 @@
     "core/connector/offloading/fid5_connector_test.go"
    ],
    "recorded": [
-    "core/connector/offloading/testdata/golden-fid5-connector/recorded-multi-abort-mid-load.connector.json",
-    "core/connector/offloading/testdata/golden-fid5-connector/recorded-multi-async-nixl-first.connector.json",
-    "core/connector/offloading/testdata/golden-fid5-connector/recorded-multi-async-offload-first.connector.json",
-    "core/connector/offloading/testdata/golden-fid5-connector/recorded-multi-defer-pending-store-nixl-first.connector.json",
-    "core/connector/offloading/testdata/golden-fid5-connector/recorded-multi-defer-pending-store-offload-first.connector.json",
-    "core/connector/offloading/testdata/golden-fid5-connector/recorded-multi-fuzz-cpu-order-equal-ranks.connector.json",
-    "core/connector/offloading/testdata/golden-fid5-connector/recorded-multi-fuzz-hybrid-null-chunk-skipped.connector.json",
-    "core/connector/offloading/testdata/golden-fid5-connector/recorded-multi-fuzz-priority-self-preempt.connector.json",
-    "core/connector/offloading/testdata/golden-fid5-connector/recorded-multi-fuzz-restart-offers-chunks-again.connector.json",
-    "core/connector/offloading/testdata/golden-fid5-connector/recorded-multi-hybrid-swa-nixl-first.connector.json",
-    "core/connector/offloading/testdata/golden-fid5-connector/recorded-multi-hybrid-swa-offload-first.connector.json",
-    "core/connector/offloading/testdata/golden-fid5-connector/recorded-multi-hybrid-swa-sibling-alloc.connector.json",
-    "core/connector/offloading/testdata/golden-fid5-connector/recorded-multi-hybrid-swa-tight-nixl-first.connector.json",
-    "core/connector/offloading/testdata/golden-fid5-connector/recorded-multi-hybrid-two-windows-offload-first.connector.json",
-    "core/connector/offloading/testdata/golden-fid5-connector/recorded-multi-nixl-first-decode-cpu-hit.connector.json",
-    "core/connector/offloading/testdata/golden-fid5-connector/recorded-multi-offload-first-decode-cpu-hit.connector.json",
-    "core/connector/offloading/testdata/golden-fid5-connector/recorded-multi-plain-kv-both-cpu-hit.connector.json",
-    "core/connector/offloading/testdata/golden-fid5-connector/recorded-multi-preempt-stores-inflight.connector.json",
-    "core/connector/offloading/testdata/golden-fid5-connector/recorded-multi-prefiller-cpu-hit.connector.json",
-    "core/connector/offloading/testdata/golden-fid5-connector/recorded-multi-tight-pool.connector.json",
     "core/connector/offloading/testdata/golden-fid5-connector/recorded-offloading-abort-load.connector.json",
     "core/connector/offloading/testdata/golden-fid5-connector/recorded-offloading-admission-counters.connector.json",
     "core/connector/offloading/testdata/golden-fid5-connector/recorded-offloading-armd-pp2-tp4-dspark7.connector.json",
@@ -1896,7 +1856,7 @@
     "core/connector/simplecpu/testdata/golden",
     "core/vllm/simpleoffloadworker.go"
    ],
-   "why": "the disk backend's scheduler-side decisions are diff-tested against vLLM 3b3ffc97 (the disk scenarios of oracle/scenarios/simplecpu, 0 mismatches); the live-run transfer is wired through the engine (core/vllm/simpleoffloadworker.go) and priced CPU<->disk at the sourced nvme_gen4_local coefficient (substrate/registry cost-model-offload-tiers; blis-design v10.0.0 §6.1-6.2). The timing has no oracle, as no secondary tier's does, so runs leaning on it grade G2 (estimated), not G1 (§9/§11.3, VAL-1/3); the decisions are G1-validated (#3114)"
+   "why": "the disk backend's scheduler-side decisions are diff-tested against vLLM 3b3ffc97 (the disk scenarios of oracle/scenarios/simplecpu, 0 mismatches); the live-run transfer is wired through the engine (core/vllm/simpleoffloadworker.go) and priced CPU<->disk at the sourced nvme_gen4_local coefficient (substrate/registry cost-model-offload-tiers; blis-design v10.0.0 \u00a76.1-6.2). The timing has no oracle, as no secondary tier's does, so runs leaning on it grade G2 (estimated), not G1 (\u00a79/\u00a711.3, VAL-1/3); the decisions are G1-validated (#3114)"
   },
   "offload_backend:kv_offloading_backend=lmcache": {
    "status": "refused",
@@ -2050,7 +2010,7 @@
     "core/connector/tiering/testdata/golden",
     "core/vllm/offloadtiers_test.go"
    ],
-   "why": "over the CPU primary tier; each job a transfer to or from the tier's device_class, priced on its offload_tier_<device>_* coefficients; both I/O regimes priced (inference-sim/inference-sim#2462): O_DIRECT on the device rates, and the buffered (page-cache) fallback vLLM takes where O_DIRECT is unsupported (direct_io: false; tiering/fs/manager.py:181-191@3b3ffc97) on the device rate composed in series with a host page-cache copy (host_page_cache_copy_rate, assumed/G2 — a single-stream STREAM Copy figure; an upper bound, as the page cache's read-hit and deferred-write speed-ups are not modelled); the lookup worker and thread pool timed by named substitution (inference-sim/inference-sim#2437); store backpressure refused (inference-sim/inference-sim#2484)"
+   "why": "over the CPU primary tier; each job a transfer to or from the tier's device_class, priced on its offload_tier_<device>_* coefficients; both I/O regimes priced (inference-sim/inference-sim#2462): O_DIRECT on the device rates, and the buffered (page-cache) fallback vLLM takes where O_DIRECT is unsupported (direct_io: false; tiering/fs/manager.py:181-191@3b3ffc97) on the device rate composed in series with a host page-cache copy (host_page_cache_copy_rate, assumed/G2 \u2014 a single-stream STREAM Copy figure; an upper bound, as the page cache's read-hit and deferred-write speed-ups are not modelled); the lookup worker and thread pool timed by named substitution (inference-sim/inference-sim#2437); store backpressure refused (inference-sim/inference-sim#2484)"
   },
   "secondary_tier:kvcr": {
    "status": "refused",

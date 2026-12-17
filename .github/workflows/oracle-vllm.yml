@@ -426,7 +426,7 @@ jobs:
           VLLM_ALLOW_LONG_MAX_MODEL_LEN: "1"
         run: |
           mkdir -p oracle/out/scenarios-multi
-          python -I oracle/run_multiconnector.py vllm-source oracle/scenarios/multiconnector oracle/out/scenarios-multi
+          python -I oracle/run_multiconnector.py vllm-source oracle/out/scenarios-multi
       - name: every multi-connector golden trace is vLLM's own output
         run: python3 -I oracle/compare_goldens.py core/connector/multi/testdata/golden oracle/out/scenarios-multi
       # FID-5 (design §7.6): the offload framework's interfaces, traced at the interface. Recorded: every
@@ -447,7 +447,7 @@ jobs:
           mkdir -p oracle/out/fid5
           python3 -I oracle/goldengz.py unpack core/connector/offloading/testdata/golden-fid5 "$RUNNER_TEMP/golden-fid5"
           status=0
-          python -I oracle/run_kv_interfaces.py vllm-source oracle/out/fid5 oracle/scenarios/offloading oracle/scenarios/multiconnector \
+          python -I oracle/run_kv_interfaces.py vllm-source oracle/out/fid5 oracle/scenarios/offloading \
             --check "$RUNNER_TEMP/golden-fid5" || status=1
           python -I oracle/drive_kv_interfaces.py vllm-source oracle/scenarios-fid5 oracle/out/fid5 \
             --check "$RUNNER_TEMP/golden-fid5" || status=1
@@ -478,7 +478,7 @@ jobs:
             cp core/connector/offloading/testdata/golden-fid5-connector.pending.json "$RUNNER_TEMP/golden-fid5-connector.pending.json"
           fi
           status=0
-          python -I oracle/run_connector_interface.py vllm-source oracle/out/fid5-connector oracle/scenarios/offloading oracle/scenarios/multiconnector \
+          python -I oracle/run_connector_interface.py vllm-source oracle/out/fid5-connector oracle/scenarios/offloading \
             --check "$RUNNER_TEMP/golden-fid5-connector" || status=1
           python -I oracle/drive_connector.py vllm-source oracle/scenarios-fid5-connector oracle/out/fid5-connector \
             --check "$RUNNER_TEMP/golden-fid5-connector" || status=1
