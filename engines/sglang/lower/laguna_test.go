@@ -117,14 +117,15 @@ func TestLagunaRefusesAHeadSplitSGLangAsserts(t *testing.T) {
 	}
 }
 
-// The compressed-tensors NVFP4 Laguna checkpoints are refused by name: SGLang serves them on
-// CompressedTensorsW4A4Nvfp4 schemes (compressed_tensors.py:865-880, 1100-1114@c4af57ff) that no oracle case covers.
+// The compressed-tensors NVFP4 Laguna checkpoints stay refused, with the architecture-level cause the agreement
+// ratchets hold: SGLang serves them on CompressedTensorsW4A4Nvfp4 schemes (compressed_tensors.py:865-880,
+// 1100-1114@c4af57ff) that no oracle case covers, while the bf16 checkpoint lowers.
 func TestLagunaNVFP4CheckpointsAreRefusedByName(t *testing.T) {
 	for _, name := range []string{"laguna-s-2.1-nvfp4", "laguna-xs-2.1-nvfp4"} {
 		_, err := ModelFactsOf(catalogGraph(t, name))
 		var nl *NotLowered
-		if !errors.As(err, &nl) || !strings.Contains(nl.Name, "compressed-tensors NVFP4 checkpoint of LagunaForCausalLM") {
-			t.Errorf("%s: err %v, want NotLowered naming the compressed-tensors NVFP4 checkpoint", name, err)
+		if !errors.As(err, &nl) || nl.Error() != "architecture LagunaForCausalLM is not lowered (inference-sim/inference-sim#2344)" {
+			t.Errorf("%s: err %v, want the architecture-level NotLowered the ratchets hold", name, err)
 		}
 	}
 	if _, err := ModelFactsOf(catalogGraph(t, "laguna-s-2.1")); err != nil {

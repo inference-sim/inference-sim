@@ -212,7 +212,9 @@ var archTable = map[string]archFacts{
 	// FP4 Marlin below it (layers/quantization/compressed_tensors/compressed_tensors.py:1100-1114@c4af57ff), and their
 	// NVFP4 linear layers with CompressedTensorsW4A4Fp4 or W4A16Fp4 (:865-880), which no oracle case covers.
 	"LagunaForCausalLM": {modelType: "laguna",
-		ctNVFP4NotLowered: "a compressed-tensors NVFP4 checkpoint of LagunaForCausalLM (its CompressedTensorsW4A4Nvfp4 experts and linear layers)"},
+		// The refusal keeps the architecture-level wording the agreement ratchets hold for these cases
+		// (internal/ratchetcheck admits no reworded cause); only the bf16 checkpoint lowers.
+		ctNVFP4NotLowered: "architecture LagunaForCausalLM"},
 }
 
 // ModelFactsOf is the model as SGLang's resolution reads it, from the catalog graph. The graph

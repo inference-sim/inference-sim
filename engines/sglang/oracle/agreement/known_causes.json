@@ -50,15 +50,15 @@
   },
   {
    "class": "cause_is_blis_gap",
-   "cause": "a compressed-tensors NVFP4 checkpoint of LagunaForCausalLM (its CompressedTensorsW4A4Nvfp4 experts and linear layers) is not lowered (inference-sim/inference-sim#2344)",
-   "cases": 52,
-   "pr_cases": 0
-  },
-  {
-   "class": "cause_is_blis_gap",
    "cause": "architecture Glm5NextForConditionalGeneration is not lowered (inference-sim/inference-sim#2344)",
    "cases": 52,
    "pr_cases": 1
+  },
+  {
+   "class": "cause_is_blis_gap",
+   "cause": "architecture LagunaForCausalLM is not lowered (inference-sim/inference-sim#2344)",
+   "cases": 52,
+   "pr_cases": 0
   },
   {
    "class": "cause_is_blis_gap",
@@ -584,7 +584,7 @@
   },
   {
    "class": "coverage_gap",
-   "cause": "a compressed-tensors NVFP4 checkpoint of LagunaForCausalLM (its CompressedTensorsW4A4Nvfp4 experts and linear layers) is not lowered (inference-sim/inference-sim#2344)",
+   "cause": "architecture LagunaForCausalLM is not lowered (inference-sim/inference-sim#2344)",
    "cases": 22,
    "pr_cases": 2
   },
