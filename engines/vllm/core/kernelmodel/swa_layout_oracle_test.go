@@ -139,8 +139,8 @@ func TestSWALayoutUnderPCPFollowsPrefixCaching(t *testing.T) {
 	}
 }
 
-// atPCP tells the opened model its pool states prefill context parallelism pcp. The pool cannot
-// open at a PCP above 1 on DeepSeek V4.1 (lowering refuses it first), so it is stated after the
+// atPCP tells the opened model its pool states prefill context parallelism pcp. The dspark
+// fixture's pool is one 8-GPU node, too few ranks for TP 8 x PCP 2, so the PCP is stated after the
 // open.
 func atPCP(m *Model, pcp int) {
 	pool := m.k.Deployment()
