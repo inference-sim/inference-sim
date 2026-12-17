@@ -399,7 +399,7 @@ func (p perTokenDPClassPricer) StepTimesClassesAcrossDP(ranks []engine.Batch) ([
 func externalDPGroupEnginePriced(t *testing.T, pricer vllm.Pricer, dp int) *vllm.DPGroup {
 	t.Helper()
 	src := fmt.Sprintf("block_size: 16\nmax_num_seqs: 8\nmax_num_batched_tokens: 256\nmax_model_len: 512\n"+
-		"num_gpu_blocks: 400\nuse_v2_model_runner: false\nasync_scheduling: false\npipeline_parallel_size: 1\n"+
+		"num_gpu_blocks: 400\nasync_scheduling: false\npipeline_parallel_size: 1\n"+
 		"enable_prefix_caching: false\ndata_parallel_size: %d\ndata_parallel_external_lb: true\n", dp)
 	var n yaml.Node
 	if err := yaml.Unmarshal([]byte(src), &n); err != nil {
@@ -418,14 +418,15 @@ func externalDPGroupEnginePriced(t *testing.T, pricer vllm.Pricer, dp int) *vllm
 }
 
 // TestGroupClassSharesAreThePerStepSlowestRanks pins the per-step reduction (#2827 review): a
-// lockstep step's classes are recorded at that step's slowest rank, not one rank's over the
-// whole window (ClassLedger.Over seconds derive from the recorded interval, so a whole-window
-// pick cannot see the slowest rank of any one step). A per-token pricer makes rank 0 the
-// prefill step's slowest (its request prefills 40 tokens against rank 1's two requests' 21)
-// and rank 1 the decode step's (two decode tokens against rank 0's one), so the leader's
-// ledger — the group's, which the Result reports — states the prefill phase as rank 0's
-// classes and the decode phase as rank 1's, at each step's own duration, while a member
-// rank's ledger states nothing.
+// lockstep step's classes are recorded at that step's slowest rank on the leader's separate
+// group ledger — the per-replica figure the Result's cluster block reads — not one rank's over
+// the whole window (ClassLedger.Over seconds derive from the recorded interval, so a
+// whole-window pick cannot see the slowest rank of any one step). A per-token pricer makes
+// rank 0 the prefill step's slowest (its request prefills 40 tokens against rank 1's two
+// requests' 21) and rank 1 the decode step's (two decode tokens against rank 0's one), so the
+// group ledger states the prefill phase as rank 0's classes and the decode phase as rank 1's,
+// at each step's own duration — while each rank's own ledger states the same steps at its own
+// classes, over the same intervals its busy ledger takes.
 func TestGroupClassSharesAreThePerStepSlowestRanks(t *testing.T) {
 	const dp = 2
 	g := externalDPGroupEnginePriced(t, perTokenDPClassPricer{}, dp)
@@ -467,12 +468,12 @@ func TestGroupClassSharesAreThePerStepSlowestRanks(t *testing.T) {
 		}
 	}
 
-	// The leader's ledger is the group's: the prefill step ran rank 0's classes for its
-	// duration (40 tokens x 10us), the decode step rank 1's (2 x 10us).
-	l := drivers[0].Metrics.Classes.Over(0, 1<<40)
-	pre, ok := l[PhasePrefill]
+	// The leader's group ledger is the per-replica figure: the prefill step ran rank 0's
+	// classes for its duration (40 tokens x 10us), the decode step rank 1's (2 x 10us).
+	grp := drivers[0].Metrics.GroupClasses.Over(0, 1<<40)
+	pre, ok := grp[PhasePrefill]
 	if !ok {
-		t.Fatalf("the leader's ledger states no prefill phase: %v", l)
+		t.Fatalf("the group ledger states no prefill phase: %v", grp)
 	}
 	if pre.Steps != 1 || math.Abs(pre.Seconds-40*perTokenUs*1e-6) > 1e-12 {
 		t.Errorf("the prefill step counts %v steps over %vs; one step at rank 0's 40-token price", pre.Steps, pre.Seconds)
@@ -483,9 +484,9 @@ func TestGroupClassSharesAreThePerStepSlowestRanks(t *testing.T) {
 	if _, is := pre.Shares["rank1"]; is {
 		t.Errorf("the prefill step's classes are rank 0's, but rank 1's appear: %v", pre.Shares)
 	}
-	dec, ok := l[PhaseDecode]
+	dec, ok := grp[PhaseDecode]
 	if !ok {
-		t.Fatalf("the leader's ledger states no decode phase: %v", l)
+		t.Fatalf("the group ledger states no decode phase: %v", grp)
 	}
 	if dec.Steps != 1 || math.Abs(dec.Seconds-2*perTokenUs*1e-6) > 1e-12 {
 		t.Errorf("the decode step counts %v steps over %vs; one step at rank 1's two-token price", dec.Steps, dec.Seconds)
@@ -497,8 +498,29 @@ func TestGroupClassSharesAreThePerStepSlowestRanks(t *testing.T) {
 		t.Errorf("the decode step's classes are rank 1's, but rank 0's appear: %v", dec.Shares)
 	}
 
-	// A member's ledger states nothing: only the leader's records the group's steps.
-	if m := drivers[1].Metrics.Classes.Over(0, 1<<40); len(m) != 0 {
-		t.Errorf("a member rank's own ledger states class shares %v; only the leader's records the group's", m)
+	// Each rank's own ledger states the same steps at its own classes, over the same
+	// [start, end) its busy ledger took — not the group's slowest-rank reduction.
+	for rank, name := range map[int]string{0: "rank0", 1: "rank1"} {
+		own := drivers[rank].Metrics.Classes.Over(0, 1<<40)
+		p, ok := own[PhasePrefill]
+		if !ok {
+			t.Fatalf("rank %d's own ledger states no prefill phase: %v", rank, own)
+		}
+		if p.Steps != 1 || math.Abs(p.Seconds-40*perTokenUs*1e-6) > 1e-12 {
+			t.Errorf("rank %d's prefill step counts %v steps over %vs; the whole group step, not the rank's own price", rank, p.Steps, p.Seconds)
+		}
+		if sh := p.Shares[name]; math.Abs(sh-0.6) > 1e-9 {
+			t.Errorf("rank %d's prefill classes are its own (0.6 %s / 0.4 host), got %v", rank, name, p.Shares)
+		}
+		d, ok := own[PhaseDecode]
+		if !ok {
+			t.Fatalf("rank %d's own ledger states no decode phase: %v", rank, own)
+		}
+		if d.Steps != 1 || math.Abs(d.Seconds-2*perTokenUs*1e-6) > 1e-12 {
+			t.Errorf("rank %d's decode step counts %v steps over %vs; the whole group step, not the rank's own price", rank, d.Steps, d.Seconds)
+		}
+		if sh := d.Shares[name]; math.Abs(sh-0.6) > 1e-9 {
+			t.Errorf("rank %d's decode classes are its own (0.6 %s / 0.4 host), got %v", rank, name, d.Shares)
+		}
 	}
 }

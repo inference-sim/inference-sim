@@ -77,6 +77,13 @@ func (v *view) StepTimeClasses(b engine.Batch) (engine.Duration, map[string]int6
 	return v.g.StepTimeClasses(b)
 }
 
+// StepClassesAcrossDP states each rank's class times for one lockstep step, as the group's own
+// StepClassesAcrossDP states them, for the leader's driver to record each rank's own classes
+// on that rank's own ledger, beside the group's slowest-rank figure (#2827 review).
+func (v *view) StepClassesAcrossDP(b engine.Batch) []map[string]int64 {
+	return v.g.StepClassesAcrossDP(b)
+}
+
 // Complete applies the group's in-flight step on the leader's view. A member view schedules no
 // batch, so it has none to complete: any id is unknown to it.
 func (v *view) Complete(id engine.BatchID, o engine.Outcome, end engine.Time) (engine.Result, error) {

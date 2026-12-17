@@ -53,19 +53,23 @@ func classFigures(ledgers []*sim.ClassLedger, startUs, endUs int64) map[string]a
 	return out
 }
 
-// clusterLedgers is one ledger per engine the cluster actually ran: each data-parallel lockstep
-// replica's leader's (rank 0's) — the group's, which the leader's driver records at the step's
-// slowest rank (kickGroup, from the group's own StepTimeClasses: a per-step reduction, because
-// the slowest rank is a property of one lockstep step, not of the report's window; design
-// section 9.5, VAL-16) — and each independent instance's own (an independent engine's time is
-// its own). A member rank's ledger states nothing, so it adds none.
+// clusterLedgers is one ledger per engine the cluster actually ran: each data-parallel
+// lockstep replica's leader's group ledger — the per-step slowest rank's classes, which the
+// leader's driver records beside the ranks' own (kickGroup, from the group's own
+// StepTimeClasses: a per-step reduction, because the slowest rank is a property of one
+// lockstep step, not of the report's window; design section 9.5, VAL-16) — and each
+// independent instance's own (an independent engine's time is its own). Every rank of a
+// replica is grouped: a member's own ledger states its own steps, which the group's figure
+// already counts at the slowest rank, so adding it would count the lockstep steps again.
 func clusterLedgers(cs *cluster.ClusterSimulator) []*sim.ClassLedger {
 	var out []*sim.ClassLedger
 	grouped := make(map[string]bool)
 	for _, ranks := range cs.DPReplicas() {
 		leader := ranks[0]
-		grouped[string(leader.ID())] = true
-		out = append(out, &leader.Metrics().Classes)
+		for _, r := range ranks {
+			grouped[string(r.ID())] = true
+		}
+		out = append(out, &leader.Metrics().GroupClasses)
 	}
 	for _, inst := range cs.Instances() {
 		if !grouped[string(inst.ID())] {
@@ -77,8 +81,8 @@ func clusterLedgers(cs *cluster.ClusterSimulator) []*sim.ClassLedger {
 
 // addClassShares adds the cluster's class shares to the engine section's cluster block, and each instance's to its measured_window block, beside the busy figures. A run with no measured window,
 // or an engine that states no class times, adds none. A data-parallel lockstep replica counts
-// at its slowest rank, per step, as the leader's ledger records it (clusterLedgers), not once
-// per rank.
+// at its slowest rank, per step, as the leader's group ledger records it (clusterLedgers), not once
+// per rank; each instance's measured window states that instance's own steps.
 func addClassShares(eng map[string]any, cs *cluster.ClusterSimulator, sum sim.MeasuredSummary) {
 	if sum.MeasuredWindowS <= 0 {
 		return
