@@ -144,11 +144,9 @@ func (c *Coordinator) Read(req string, idx int) (jobID int, transferred bool) {
 	if p == nil {
 		panic(fmt.Sprintf("hisparse: read of untracked page %s/%d", req, idx))
 	}
-	// Zero-cost: a still-held GPU copy, or a released copy the pool has not yet reused.
+	// Zero-cost: a still-held GPU copy, or a released copy the pool has not yet reused. A revived
+	// page keeps its durable host copy (no pin or unpin needed) — nothing to transfer.
 	if p.Revive() {
-		if p.HostID() >= 0 && c.host.Synced(p.HostID()) {
-			// A revived host-synced page keeps its host copy; nothing to pin or unpin.
-		}
 		return 0, false
 	}
 	if p.State() != Cold {
