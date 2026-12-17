@@ -32,6 +32,8 @@ A sparse-MLA layer the selector builds (domain.json's sparse_shapes: the DSA fam
 MLAAttention with use_sparse) is run the same way with each modelled backend stated, use_mla and use_sparse set,
 and the model's own config.json as the text config its backends read (BLIS_ORACLE_CATALOG, as the block-size
 oracle reads it). It has no automatic row: core/lowering resolves that choice itself (sparseMLABackend).
+The backends read the config, not the model, so domain.json holds such a shape once per config (its
+config_sha256), under one model with that config, and every model sharing it reads that row.
 
 Usage:
     BLIS_ORACLE_CATALOG=<catalog models, config.json unpacked> python3 -I oracle/attnbackend/oracle.py <vllm checkout> <domain.json> write <attention_backends.json.gz>

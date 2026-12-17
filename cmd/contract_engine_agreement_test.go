@@ -495,6 +495,64 @@ type agreementCauses struct {
 	UnenrolledCauses map[string]string `json:"unenrolled_causes,omitempty"`
 }
 
+// unenrolledCauses are the causes -update-agreement-gaps commits: each stated cause, and for a model
+// unenrolled for the first time with none stated, one this change adds to the catalog, the reason gen
+// writes. It lands in the committed file, so the ratchet (internal/ratchetcheck) still sees every new
+// model, and still refuses one the base's catalog holds.
+func unenrolledCauses(known agreementCauses, unenrolled []string, gen func(string) string) map[string]string {
+	causes := map[string]string{}
+	for m, why := range known.UnenrolledCauses {
+		causes[m] = why
+	}
+	for _, m := range unenrolled {
+		if _, stated := causes[m]; !stated && !contains(known.Unenrolled, m) {
+			causes[m] = gen(m)
+		}
+	}
+	if len(causes) == 0 {
+		return nil
+	}
+	return causes
+}
+
+// newToTheCatalogCause is the unenrolled cause of a model new to the catalog, written from its graph's
+// architecture, its model.yaml targets (a drafter) and the engine's pin, so no one types it.
+func newToTheCatalogCause(t *testing.T, engine, m string) string {
+	t.Helper()
+	dir := filepath.Join(testCatalogDir(), "models", m)
+	var g struct {
+		Global struct {
+			Architecture string `yaml:"architecture"`
+		} `yaml:"global"`
+	}
+	var y struct {
+		Targets []string `yaml:"targets"`
+	}
+	for _, f := range []struct {
+		name string
+		into any
+	}{{"graph.yaml", &g}, {"model.yaml", &y}} {
+		b, err := os.ReadFile(filepath.Join(dir, f.name))
+		if err != nil {
+			t.Fatalf("%s: %v", m, err)
+		}
+		if err := yaml.Unmarshal(b, f.into); err != nil {
+			t.Fatalf("%s/%s: %v", m, f.name, err)
+		}
+	}
+	if g.Global.Architecture == "" {
+		t.Fatalf("%s: graph.yaml states no global.architecture", m)
+	}
+	served := ""
+	if len(y.Targets) > 0 {
+		served = ", served only beside its targets (model.yaml targets: " + strings.Join(y.Targets, ", ") + "),"
+	}
+	return fmt.Sprintf("%s (graph.yaml global.architecture)%s is new to the catalog in this change, and the agreement "+
+		"space was not re-recorded with it: enrolment needs gen_cases.py run over the whole catalog, which changes "+
+		"the committed cases' sha256, and record.py then re-records every case's verdict at %s %s, including the "+
+		"hash-pinned configs fetched with the access token", g.Global.Architecture, served, engine, stackCommit(t, engine))
+}
+
 func readAgreementCauses(t *testing.T, engine string) agreementCauses {
 	t.Helper()
 	var k agreementCauses
@@ -654,7 +712,8 @@ func runEngineAgreement(t *testing.T, engine string) {
 				prSeen[key]++
 			}
 		}
-		out := agreementCauses{Unenrolled: unenrolled, Started: started, Classes: counts, UnenrolledCauses: known.UnenrolledCauses}
+		causes := unenrolledCauses(known, unenrolled, func(m string) string { return newToTheCatalogCause(t, engine, m) })
+		out := agreementCauses{Unenrolled: unenrolled, Started: started, Classes: counts, UnenrolledCauses: causes}
 		for key, n := range seen {
 			out.Causes = append(out.Causes, agreementCause{Class: key[0], Cause: key[1], Cases: n, PRCases: prSeen[key]})
 		}
@@ -677,6 +736,29 @@ func runEngineAgreement(t *testing.T, engine string) {
 		}
 		if err := os.WriteFile(agreementCausesPath(engine), b.Bytes(), 0o644); err != nil {
 			t.Fatal(err)
+		}
+	}
+}
+
+// A model unenrolled for the first time gets a written cause; a stated cause is kept, and a model
+// already listed as unenrolled is not given one. The cause names the architecture, a drafter's
+// targets and the engine's pin.
+func TestUnenrolledCausesAreWrittenForNewModels(t *testing.T) {
+	known := agreementCauses{Unenrolled: []string{"old"}, UnenrolledCauses: map[string]string{"stated": "by hand"}}
+	got := unenrolledCauses(known, []string{"old", "stated", "new"}, func(m string) string { return "gen " + m })
+	want := map[string]string{"stated": "by hand", "new": "gen new"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("causes %v, want %v", got, want)
+	}
+	if got := unenrolledCauses(agreementCauses{}, nil, nil); got != nil {
+		t.Errorf("no unenrolled model gives causes %v, want none", got)
+	}
+	for _, engine := range agreementEngines {
+		why := newToTheCatalogCause(t, engine, "laguna-s-2.1-dflash")
+		for _, part := range []string{"DFlashLagunaForCausalLM", "laguna-s-2.1-nvfp4", stackCommit(t, engine), "new to the catalog"} {
+			if !strings.Contains(why, part) {
+				t.Errorf("%s: cause %q does not name %s", engine, why, part)
+			}
 		}
 	}
 }
