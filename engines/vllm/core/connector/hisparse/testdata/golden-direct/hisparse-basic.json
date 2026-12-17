@@ -18,6 +18,7 @@
  "steps": [
   {
    "op": "init",
+   "reused": [],
    "state": {
     "h2d_bytes": 0,
     "host_usage": 0.0,
@@ -33,6 +34,7 @@
     "tokens": 40
    },
    "op": "prefill",
+   "reused": [],
    "state": {
     "h2d_bytes": 0,
     "host_usage": 0.078740157,
@@ -200,6 +202,7 @@
   {
    "detail": {},
    "op": "complete",
+   "reused": [],
    "state": {
     "h2d_bytes": 0,
     "host_usage": 0.078740157,
@@ -228,6 +231,7 @@
     "tokens": 28
    },
    "op": "prefill",
+   "reused": [],
    "state": {
     "h2d_bytes": 0,
     "host_usage": 0.133858268,
@@ -362,6 +366,7 @@
   {
    "detail": {},
    "op": "complete",
+   "reused": [],
    "state": {
     "h2d_bytes": 0,
     "host_usage": 0.133858268,
@@ -401,6 +406,7 @@
     ]
    },
    "op": "step",
+   "reused": [],
    "state": {
     "h2d_bytes": 0,
     "host_usage": 0.133858268,

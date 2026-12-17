@@ -18,6 +18,7 @@
  "steps": [
   {
    "op": "init",
+   "reused": [],
    "state": {
     "h2d_bytes": 0,
     "host_usage": 0.0,
@@ -33,6 +34,7 @@
     "tokens": 40
    },
    "op": "prefill",
+   "reused": [],
    "state": {
     "h2d_bytes": 0,
     "host_usage": 0.078740157,
@@ -200,6 +202,7 @@
   {
    "detail": {},
    "op": "complete",
+   "reused": [],
    "state": {
     "h2d_bytes": 0,
     "host_usage": 0.078740157,
@@ -236,6 +239,7 @@
     "shortfall": 0
    },
    "op": "try_hot",
+   "reused": [],
    "state": {
     "h2d_bytes": 0,
     "host_usage": 0.078740157,
@@ -272,6 +276,7 @@
     "shortfall": 1000
    },
    "op": "try_hot",
+   "reused": [],
    "state": {
     "h2d_bytes": 0,
     "host_usage": 0.078740157,
@@ -308,6 +313,7 @@
     "shortfall": 0
    },
    "op": "try_hot",
+   "reused": [],
    "state": {
     "h2d_bytes": 0,
     "host_usage": 0.078740157,
@@ -318,14 +324,14 @@
     "planned": [],
     "residency": {
      "a": {
-      "0": "cold_released",
-      "1": "cold_released",
-      "2": "cold_released",
-      "3": "cold_released",
-      "4": "cold_released",
-      "5": "cold_released",
-      "6": "cold_released",
-      "7": "cold_released",
+      "0": "cold_revivable",
+      "1": "cold_revivable",
+      "2": "cold_revivable",
+      "3": "cold_revivable",
+      "4": "cold_revivable",
+      "5": "cold_revivable",
+      "6": "cold_revivable",
+      "7": "cold_revivable",
       "8": "host_synced_resident",
       "9": "host_synced_resident"
      }
