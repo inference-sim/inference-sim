@@ -1,11 +1,14 @@
 # Original to blis-vllm.
-"""Mutation sweep for the ARC cache policy port (core/connector/offloading/arc.go, #2481): apply one
-mutant at a time to a scratch copy of the module, replay the FID-5 offload interface traces
-(testdata/golden-fid5, which include the direct-arc-* ARC policy traces) against it, and report
-whether each is caught. Proves the ARC interface oracle has teeth: a port that flips an ARC decision
-diverges from vLLM's recorded answers.
+"""Mutation sweep for the ARC cache policy port (engines/vllm/core/connector/offloading/arc.go,
+#2481): apply one mutant at a time to a scratch copy of the repository, replay the FID-5 offload
+interface traces (testdata/golden-fid5, which include the direct-arc-* ARC policy traces) against
+it, and report whether each is caught. Proves the ARC interface oracle has teeth: a port that flips
+an ARC decision diverges from vLLM's recorded answers.
 
-Usage: python3 -I oracle/mutate_arc.py <blis-vllm checkout> <scratch dir> [A1,...]
+engines/vllm is a package of the repository's one Go module, so (like oracle/mutate_dcp.py) this
+copies the repository root and runs the test by its full package path.
+
+Usage: python3 -I oracle/mutate_arc.py <blis-vllm checkout root> <scratch dir> [A1,...]
 Exits non-zero if a mutant outside EQUIVALENT survives, if an EQUIVALENT one is caught, or if a
 mutant breaks the build without a divergence.
 """
@@ -14,7 +17,9 @@ import shutil
 import subprocess
 import sys
 
-ARC = "core/connector/offloading/arc.go"
+ARC = "engines/vllm/core/connector/offloading/arc.go"
+PKG = "./engines/vllm/core/connector/offloading/"
+RUN = "TestThePortAnswersEveryOffloadInterfaceCallAsVLLMDoes"
 
 # (id, behaviour it guards, file, exact old text, new text)
 MUTANTS = [
@@ -38,8 +43,22 @@ MUTANTS = [
 EQUIVALENT: dict = {}
 
 
+def repo_root(start: str) -> str:
+    """The Go module root (the directory holding go.mod) at or above start: engines/vllm is a
+    package of the one module, so the test must run from the module root. Resolving it this way
+    accepts the checkout as "." or ".." whatever the caller's working directory."""
+    d = os.path.abspath(start)
+    while True:
+        if os.path.exists(os.path.join(d, "go.mod")):
+            return d
+        parent = os.path.dirname(d)
+        if parent == d:
+            raise SystemExit(f"mutate_arc: no go.mod at or above {start!r}")
+        d = parent
+
+
 def main() -> int:
-    src, scratch = sys.argv[1], sys.argv[2]
+    src, scratch = repo_root(sys.argv[1]), sys.argv[2]
     only = set(sys.argv[3].split(",")) if len(sys.argv) > 3 else None
     bad = 0
     for mid, row, path, old, new in MUTANTS:
@@ -47,7 +66,8 @@ def main() -> int:
             continue
         if os.path.exists(scratch):
             shutil.rmtree(scratch)
-        shutil.copytree(src, scratch, ignore=shutil.ignore_patterns(".git", "vllm-source", "oracle-model", "out"))
+        shutil.copytree(src, scratch, symlinks=True,
+                        ignore=shutil.ignore_patterns(".git", "vllm-source", "vllm-engine-source", "oracle-model", "out"))
         target = os.path.join(scratch, path)
         text = open(target).read()
         if text.count(old) != 1:
@@ -55,8 +75,8 @@ def main() -> int:
             bad += 1
             continue
         open(target, "w").write(text.replace(old, new))
-        r = subprocess.run(["go", "test", "-count=1", "-run", "TestThePortAnswersEveryOffloadInterfaceCallAsVLLMDoes",
-                            "./core/connector/offloading/"], cwd=scratch, capture_output=True, text=True, timeout=900)
+        r = subprocess.run(["go", "test", "-count=1", "-run", RUN, PKG],
+                           cwd=scratch, capture_output=True, text=True, timeout=900)
         if r.returncode == 0:
             if mid in EQUIVALENT:
                 print(f"EQUIV    {mid:4} {row}: {EQUIVALENT[mid]}")
