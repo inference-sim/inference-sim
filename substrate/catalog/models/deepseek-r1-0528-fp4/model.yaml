@@ -1,0 +1,351 @@
+name: deepseek-r1-0528-fp4
+# The earlier (non-V2) NVFP4 quantization of DeepSeek-R1-0528, the repository InferenceX's
+# b200 recipes serve as nvidia/DeepSeek-R1-0528-FP4 (it resolves to nvidia/DeepSeek-R1-0528-NVFP4
+# at revision 14d2781f). config.json states no quantization: ModelOpt writes it to
+# hf_quant_config.json, which vLLM reads and the deriver does not, so the stored widths come from
+# each shard's safetensors header (SUB-15) -- the routed and shared experts and the dense MLPs are
+# NVFP4; the attention projections (o_proj and the MLA latents), the router, the head and the MTP
+# layer are BF16. The headers are fetched
+# by range request and not committed; each is pinned here by the SHA-256 of its header bytes (X12).
+# The scorer finds a catalog model by the repository a recipe names, then by its base_model; this
+# repository's base_model is deepseek-ai/DeepSeek-R1-0528, whose entry holds the FP8 checkpoint's
+# widths, so without this entry its points would be priced as that checkpoint.
+source:
+  provider: huggingface
+  repo: nvidia/DeepSeek-R1-0528-FP4
+  revision: 14d2781f5bbc3578387152af672558efc1d093f5
+  retrieved: 2026-12-17
+licence:
+  id: MIT
+  evidence: https://huggingface.co/nvidia/DeepSeek-R1-0528-FP4/raw/14d2781f5bbc3578387152af672558efc1d093f5/README.md
+drafters: [speculator]
+shard_index:
+  path: model.safetensors.index.json
+  sha256: 991aaf2f2c7a5b21f6c6708bd736285640ebec92790d7882958dcc26b0c9f6f6
+headers:
+  - path: model-00001-of-000163.safetensors
+    sha256: c522137e6ab7ceaec76e13fe1c0e722c3edafe324531c15d0a91a351bd3916ae
+  - path: model-00002-of-000163.safetensors
+    sha256: 6dce064e0d50f5977308b636ea4f938d22e12aa220c4bbfad45736ffabf19415
+  - path: model-00003-of-000163.safetensors
+    sha256: 456fe2b975d8269f31d0d778f4db4b0491fa8b093183a0383e10c167007472d1
+  - path: model-00004-of-000163.safetensors
+    sha256: 799edc981d21180a53d9265fcce6f7d46c1b43b560bee808146377e501331ca5
+  - path: model-00005-of-000163.safetensors
+    sha256: 317a7494ffcc72282cf78b774b52e8659bff8b9376ef24e25e8687e4e21cfe1f
+  - path: model-00006-of-000163.safetensors
+    sha256: eb364867181a5be4a33baab93f049c0a463af1317acf0abb620d1a2480c320a5
+  - path: model-00007-of-000163.safetensors
+    sha256: 6ed1dd3db0421856ac04874f975bd78cb1c929d6ef51b1368c0f469abfb5a00d
+  - path: model-00008-of-000163.safetensors
+    sha256: 94c64ffd2cfa62328e478a6fb2567cdb0d8e6df41bf17b76624cfaf6ffda5c50
+  - path: model-00009-of-000163.safetensors
+    sha256: c54287d8a2d933b2f79e4339ef87548d471d0eb79258307c615cb4fbb75415fb
+  - path: model-00010-of-000163.safetensors
+    sha256: a194f3716b02ef140f11bfe6ad2afd35d8996c193fa4bf9e68382b0f310d3023
+  - path: model-00011-of-000163.safetensors
+    sha256: c0b3d5aec13259823f0dbb5afd390867bd6e6b89c234fbee5ad1592955f93a93
+  - path: model-00012-of-000163.safetensors
+    sha256: 03f4201c8d0563b8ebf424799458232337c3a2ccbfe589d535fe17dc188909e3
+  - path: model-00013-of-000163.safetensors
+    sha256: f0634444b9192f6b4e50be26e26d4db3da89e75a266d0ef7b046af077a9a3b3c
+  - path: model-00014-of-000163.safetensors
+    sha256: f4271cb9fb04beeb447c4f2773d536ae05c5f799829de7c6924c9b4a39662bbd
+  - path: model-00015-of-000163.safetensors
+    sha256: 00fe710c35cb946066a7b2f1e61de02b62054e8a78fb11a843c8b9c31743b102
+  - path: model-00016-of-000163.safetensors
+    sha256: f935fca5caef618e79a821689c0f9dcd6c62ba99dc0e2d9058430e89a4b58f57
+  - path: model-00017-of-000163.safetensors
+    sha256: 94baa8ee5a6ceffc208c3ea77382bd972bac2423d1f5af6a9a438e096e775142
+  - path: model-00018-of-000163.safetensors
+    sha256: ecc34e02aa21237d2709b1d151b12314e3e348c4eb9a516fd06b497a121c0c30
+  - path: model-00019-of-000163.safetensors
+    sha256: 48c274ae95900909f9d99997345dfebc225533e17e8991b7bdebb0ceca6e7ba9
+  - path: model-00020-of-000163.safetensors
+    sha256: 4bceee3846f10ae45e42430a35136fd30a1b87def88f2f11c1fe2aa1794a0da8
+  - path: model-00021-of-000163.safetensors
+    sha256: ac9f5181427b78c5db86dad87703474a57e3d43f1472ff6a487d34f1782be77d
+  - path: model-00022-of-000163.safetensors
+    sha256: 1e995171fcd98bfb16e1bbe9f49e53923f40d1d80575e08065643742f0ab47be
+  - path: model-00023-of-000163.safetensors
+    sha256: 90ceee564a7937814503c29875d4b9db32a1a50d9a1e6e24ebc4bc90b750ec08
+  - path: model-00024-of-000163.safetensors
+    sha256: 3ea1d2a0a5115996d27c0279b3ff576a11fbf155a2a7eefcccbebb7752ad2ca8
+  - path: model-00025-of-000163.safetensors
+    sha256: 2700c694bffb8bbd25f396ac2287043ade0826eeb57551bb5191aeba73a3c489
+  - path: model-00026-of-000163.safetensors
+    sha256: 8503f4a44c48b640cd30b829e71582ceed5615e93f10353765a4e427909fe1b4
+  - path: model-00027-of-000163.safetensors
+    sha256: d33ec1551f0b8038c335e2bf957f795b046d1fe22656949951e877cdccf83a6e
+  - path: model-00028-of-000163.safetensors
+    sha256: efb7e9c48a3ca587cc0b610a9c53d8de9377e8764da915bb97f3b218f453867d
+  - path: model-00029-of-000163.safetensors
+    sha256: e4cdcded4596f58a2ccf50f9acf2ba92206038049fb584f5d1b49ed032f11fcb
+  - path: model-00030-of-000163.safetensors
+    sha256: cf2068171b36f5a006b9ccc551a3de32be02414ab2d7736ea5aed9723b557958
+  - path: model-00031-of-000163.safetensors
+    sha256: e6eda2453e544084d72bf72ad166c86ce58fd9749957b7c4fb377f6447ad073c
+  - path: model-00032-of-000163.safetensors
+    sha256: e86db021658265142c00d5296689ea85e1f5c1d648786e95de797bae8dae0c1f
+  - path: model-00033-of-000163.safetensors
+    sha256: 56d56aa0195d7281cadf6ffbcd6b7ff46941fcf1bc8dcbd7c1ef1e31fc62e238
+  - path: model-00034-of-000163.safetensors
+    sha256: 131abc3b190f1d42589c69e0157310970f478bb8922c349eb8eea291583cd578
+  - path: model-00035-of-000163.safetensors
+    sha256: 8fffbfd88664f6ee9435f5035616a33a2f38af09e2acd1e9e8a9eff7b5da84cc
+  - path: model-00036-of-000163.safetensors
+    sha256: 12dc1fbf227032aaf7ab09d872ab4c62dfbd705c064de50c3a3528f3f7ff992d
+  - path: model-00037-of-000163.safetensors
+    sha256: 1aaa03cd6e78e0855ccb76b4ad17f54df0933f89982cb8f02873db011f7cf055
+  - path: model-00038-of-000163.safetensors
+    sha256: a754cf9a37aaf614c12e8634ff67642cb0fca8367cc62a8c28d56ba7c98a5fd5
+  - path: model-00039-of-000163.safetensors
+    sha256: 6c5c0c978e49142dc2e1c94c224977464b2e006ac7fa526a016ad8ea74b54120
+  - path: model-00040-of-000163.safetensors
+    sha256: 53c416736482f94dd973f2cf1d207b85f76b877f99fb9cdc142bcd0c22fc6c57
+  - path: model-00041-of-000163.safetensors
+    sha256: 354e249593b3bbf45c7d56777f60d65d46fb99b51eeec8336777881ff577b35b
+  - path: model-00042-of-000163.safetensors
+    sha256: 414c1aceda51afb4b92987b752131bcb894288599ccf892de7c8311d7e34e8e3
+  - path: model-00043-of-000163.safetensors
+    sha256: fbc5f142969a50962c43963149d03c084815cf3007ce26bf60cb7caf818f3bb0
+  - path: model-00044-of-000163.safetensors
+    sha256: 466d26d897d15c0142504cf6500a4f86383d0697d365db3cd6d4596fe20048d8
+  - path: model-00045-of-000163.safetensors
+    sha256: 766350545bac2132cf4e8f8529854598d9f0b5c5c31096e29cfb926ddb8d011a
+  - path: model-00046-of-000163.safetensors
+    sha256: 934e608e24eeb8c702051d99145619b26487f8ad1678ca6f6a2a0b687c37e256
+  - path: model-00047-of-000163.safetensors
+    sha256: a45c75c9fd0f132357a99a2e9c8b4f2ed1ad1358b75235e3816d54cc2714368e
+  - path: model-00048-of-000163.safetensors
+    sha256: 9086e66db33a71497e760fdffa208e8370827d6478df4f5fefd05d21abee170c
+  - path: model-00049-of-000163.safetensors
+    sha256: afc3930e1a186c51eeefbe35a46f083fd8a2f194a9b3121574d937f7cd7730d8
+  - path: model-00050-of-000163.safetensors
+    sha256: 2a0cd732e3e7515d6b1cd7925a8879b95f84f3df40040d865d85c3458b9891f7
+  - path: model-00051-of-000163.safetensors
+    sha256: 59a0a0a96f201a814ed49e0bee0a27fd334917aa997bf75ba4042c5f1a42818b
+  - path: model-00052-of-000163.safetensors
+    sha256: c4aa0bc445af74b33f3351d4d2e5f93b0cffecb8660bcf2ecae617000e475e20
+  - path: model-00053-of-000163.safetensors
+    sha256: 8850cf4b4543f3964e5d6d0ede330e88b1fbdd87029bed3e75cff1486c7e78bb
+  - path: model-00054-of-000163.safetensors
+    sha256: cd6f44e153d2996306949abafdc2430e86679c2464933b87ba32c59fc5479ccf
+  - path: model-00055-of-000163.safetensors
+    sha256: afc564f3c5c98c12545471e5bc1fb8797719139ca0f4897834f3a3656cf505b2
+  - path: model-00056-of-000163.safetensors
+    sha256: 80197f15e1fd000bb4d75444fa9467c3f99a17036bed30dd1b8e2eba9172a6bb
+  - path: model-00057-of-000163.safetensors
+    sha256: 9c15941b190bf1753f6bc7e06f3d2d30db6b58216bece5748612f2c9e3f05590
+  - path: model-00058-of-000163.safetensors
+    sha256: 7c7ceabc45d1855e664a314f5719ac31d385bacd907b066415aaf914898a7f01
+  - path: model-00059-of-000163.safetensors
+    sha256: bda65aad46247806977ef269360d4972c553011488842d74375a0ee3e8443c23
+  - path: model-00060-of-000163.safetensors
+    sha256: 84bb2f8cba23773828fc8a39f8546fd836aee51188623d05fd4e959c77ece24a
+  - path: model-00061-of-000163.safetensors
+    sha256: 277009f704a8a72c4e84f54e97a7cdca885a1e58329a0a2d8fb45ba99d4ecc0e
+  - path: model-00062-of-000163.safetensors
+    sha256: ee2a0128be53a84a103234ebaab0e18bba4bfb4182e9999b21c57c36b38e3b93
+  - path: model-00063-of-000163.safetensors
+    sha256: 4d2eb808ed059e56165343f93001b70af71a9dcd7d7ab669e1d28e3c592de4ca
+  - path: model-00064-of-000163.safetensors
+    sha256: 72fbdb3cdaf48be36e1a30f6b4f114dd9caf7fa489befcc56494fdb7dc0f42b0
+  - path: model-00065-of-000163.safetensors
+    sha256: 96af155b0a76462b7fbddb85e86dc86557d2d2a329747a1e92607866862aa44a
+  - path: model-00066-of-000163.safetensors
+    sha256: 0df47529948150b3f9ad7c1d44df09a1675be2911cf5a6703b1ed531138c50ae
+  - path: model-00067-of-000163.safetensors
+    sha256: e47bc8a0065a002a27c7d225a67a6e7c31755544c2b11903d3edd7f1cb74d165
+  - path: model-00068-of-000163.safetensors
+    sha256: 83796bc123dc7637bc91af5f1f9730f14c1a135f3973b9d7684fa0aab07c8adf
+  - path: model-00069-of-000163.safetensors
+    sha256: 16ea83673901c7bc266b096b4f135f0efede3e7d7d0d96e90af48bd4991ab2c3
+  - path: model-00070-of-000163.safetensors
+    sha256: 33039ec4c38366a9412fd99b15529b969a04595ee5dd3ba320f907aaa21d8b9f
+  - path: model-00071-of-000163.safetensors
+    sha256: dcd3fc9388971df4fa8f6c09b269b477f50f9c0bf0584a1566c115b5231f9f5d
+  - path: model-00072-of-000163.safetensors
+    sha256: ea1f5b8c51a2cced90c26b629952280373ab5c5a9eca5ebddda5029c6a1e32ee
+  - path: model-00073-of-000163.safetensors
+    sha256: f1168c745c8150e04834b7bdc41f2fb756a59d464911c78fe505e35374d33bd1
+  - path: model-00074-of-000163.safetensors
+    sha256: ad50e6b713a0c696b4b805311959d3eedebdedfbb3f059633a9f78d1a621561b
+  - path: model-00075-of-000163.safetensors
+    sha256: 1a126af5f0f7ce04a18c497e8880719bdb6616a428f5952c5317cabd7e2e632b
+  - path: model-00076-of-000163.safetensors
+    sha256: 215f57ce3b0af15dc8347d9bf7b705b6a02df3d42737c102c2ccef0ab153d4c5
+  - path: model-00077-of-000163.safetensors
+    sha256: a963d81a20dba1d39e73e7b5b89b36e68a297441eee2deaa86cec1a325c57521
+  - path: model-00078-of-000163.safetensors
+    sha256: 48d77552bcbb4468e76d066042b762e800cdac093d3f136d1a8dff472ed88dcc
+  - path: model-00079-of-000163.safetensors
+    sha256: c46d0dd766ea36fab7dd306f84b5d08e96913194f61abb3d89b04473dda88395
+  - path: model-00080-of-000163.safetensors
+    sha256: 065b2906eb368f029d495059f1d730ea46f0d1eef4e5a4bc4de7f48c0b82a27e
+  - path: model-00081-of-000163.safetensors
+    sha256: 318b80bf950450fc0960b1c0b5aa2d8b32b1d1b370067921da3f95687b7fff61
+  - path: model-00082-of-000163.safetensors
+    sha256: 193c22cae91a677276b96367007eee65a56270b4a11b038753b132e6a7abea6e
+  - path: model-00083-of-000163.safetensors
+    sha256: 750b742a0760f27c7e0648fdab062cfa1c8f3deb751003c12c64187dc617183e
+  - path: model-00084-of-000163.safetensors
+    sha256: 049618a766e7d52473841c45c408b135b5edf5a22b65af28981de73c4cb03611
+  - path: model-00085-of-000163.safetensors
+    sha256: c5722edaa0e37730f68e63ec763f766e1df735bc570b6e5f412f681e37cb6a23
+  - path: model-00086-of-000163.safetensors
+    sha256: 5cca7ce4f8225ff7a53c790372e195338570230b7389ee170e501f663131913c
+  - path: model-00087-of-000163.safetensors
+    sha256: ee8721f7a58d750fc5c84df75540b7ceb03907e862bc804dfe6153c23fd1d1f9
+  - path: model-00088-of-000163.safetensors
+    sha256: 3637bee638f32eb4889b1c08dc0a0e3ed46c5fb45f6100c535830456ef2fde73
+  - path: model-00089-of-000163.safetensors
+    sha256: 0c71b92d30376f80c9a638c54d05d047f3c239064c0c543761eb91d7c708c425
+  - path: model-00090-of-000163.safetensors
+    sha256: 279ae59fc62d5a32212e5240cf225ecdd1a21ad8283a232e07eef6848680c0e7
+  - path: model-00091-of-000163.safetensors
+    sha256: 1926b89409733201a9f15af8a2e8e95baaa7b4d7eccf5436409d54c4d8e583dc
+  - path: model-00092-of-000163.safetensors
+    sha256: f1ecb663bc80f8a767daa8e7cc6a39003eaa5edc3b455f1af09340aa14b0cddc
+  - path: model-00093-of-000163.safetensors
+    sha256: d44f0d2ab81852739a33957cb5358ae6fed2a59cbb4d617331ff7d2ca0383aa2
+  - path: model-00094-of-000163.safetensors
+    sha256: 86b83e11b984e188c5be502eb798fdd53d64a9326c96ae9e75b2b63ce7d9694b
+  - path: model-00095-of-000163.safetensors
+    sha256: 7de51155dddcf33ae3dbf2effbdf1de84d5676cf87ed3b465641a88379dd7b37
+  - path: model-00096-of-000163.safetensors
+    sha256: 2947f9f9c235d1f8f2e5e5466baff45d2a801068f6db9d3e36c9f8dc15430daa
+  - path: model-00097-of-000163.safetensors
+    sha256: dc30cc2cb318c457610b661b9342dc0ff4615c98215a334b3514409aef3823eb
+  - path: model-00098-of-000163.safetensors
+    sha256: d580dd875f996a804c2429d5be53188fb8ecca59daab722997d933f66ffa4724
+  - path: model-00099-of-000163.safetensors
+    sha256: 42821c32980a394247d5e226d299602e789291407c91e8452ccc230af6916971
+  - path: model-00100-of-000163.safetensors
+    sha256: 1f39efda4d32adae821193f33c1ee2eff6de2911a1bbd2a6c1b0971c1a5b6564
+  - path: model-00101-of-000163.safetensors
+    sha256: 2c952f49aa303b7bf32a9c400e167a84beadf91c850b28c896298cc9bb71de39
+  - path: model-00102-of-000163.safetensors
+    sha256: 568db64255651ee46dcecacccaccd9bcf3a95c902f789d52bc3df94c7edb672d
+  - path: model-00103-of-000163.safetensors
+    sha256: 410ea0b6ed9f8f82c512c065a3186407422e50299650fa880bb7a2fd2d427f75
+  - path: model-00104-of-000163.safetensors
+    sha256: eaf3b507fb924d9bd356b4a25dd9371ba688935346a98c452fb935fb77a5dc75
+  - path: model-00105-of-000163.safetensors
+    sha256: 5a680eefc9584857713da551ece9d0914c9c8ee365c2300ffe7adeefbc2539e1
+  - path: model-00106-of-000163.safetensors
+    sha256: daeedd39742ad3356b5fe6817759392c2750787ca46adb6e9aef5bbdb083e140
+  - path: model-00107-of-000163.safetensors
+    sha256: 2a7a4d3c2405ed36ee6fb87f78177582d2e4810ba90e45534caafa0f5be8a4c7
+  - path: model-00108-of-000163.safetensors
+    sha256: f2c7ea17778aeb9926b6bf1b7abefbbf0739b202b8665541b09705ab23fec284
+  - path: model-00109-of-000163.safetensors
+    sha256: 53f40f34ba9cdb95a21314af73aa323800afd8d6753ecf40900443e871740d8b
+  - path: model-00110-of-000163.safetensors
+    sha256: de614b94612117a76d17e0fd432862391cf6c015b31d6342e0477acd78386c37
+  - path: model-00111-of-000163.safetensors
+    sha256: efdf6a8d138ec9771acbd830b2269e067b86c50ff7cb1db6c6738a57e1ded4a2
+  - path: model-00112-of-000163.safetensors
+    sha256: 86b7ee28b64aab378809a3eebaad7f1d43f2dbed2225714bae94a0cdf25c6d3a
+  - path: model-00113-of-000163.safetensors
+    sha256: 232e13e2c547aa88fc4c8ba0c5a0fb7253d020c8d64adfc91d6295711886ab21
+  - path: model-00114-of-000163.safetensors
+    sha256: c4b300e8bfc672f7d5cc78941fbf98703799839cd378825a92601e5f0335c187
+  - path: model-00115-of-000163.safetensors
+    sha256: b74481fecdd5b9bf91969eb325bf0e61852beae814d5c686475e257528300b8a
+  - path: model-00116-of-000163.safetensors
+    sha256: 5efbfed4d7b96a2a2676248e6e2060455f0f7dbd3c763617e7d359c2de0ef8fa
+  - path: model-00117-of-000163.safetensors
+    sha256: 308ac0f03eeb407f332b599b3d6ff0b986c27738d53f3a4af7363a7ef8483c52
+  - path: model-00118-of-000163.safetensors
+    sha256: f9a6c7a36f82f23fe6f34f0fc1a3b5b102e2c66a7bcf6f273188dc6e3010a84f
+  - path: model-00119-of-000163.safetensors
+    sha256: 0ce305e4059502457921320348f2862570a067617ac2c91282972ee343c0ba6b
+  - path: model-00120-of-000163.safetensors
+    sha256: 6f1de1852656f4ffa11b4cbd57130ab007006e4abc4273960a3199603e99ad85
+  - path: model-00121-of-000163.safetensors
+    sha256: 6a66aa7c0cf6d2038cbe5bbd3069225dc5d13f24b098df1547324235e7f92c29
+  - path: model-00122-of-000163.safetensors
+    sha256: 6666692a571df468d49b20c4eb9c4d3dd1dc210f28f1e2e82ba9e9204abbe0ba
+  - path: model-00123-of-000163.safetensors
+    sha256: 1346dcbdaffc75a606a5bc484e52f026bd3dc0ba2b30d251498019c96705df0c
+  - path: model-00124-of-000163.safetensors
+    sha256: 93bb70c368c5efdb98b0366de08781011e373e8b5deec7bfbaef650e24bcb3ab
+  - path: model-00125-of-000163.safetensors
+    sha256: e6ddfadfbc65aabfb6471e4272025759013c4a26b6bda9a23d801abe5f4b3157
+  - path: model-00126-of-000163.safetensors
+    sha256: 6f85b581723c67a22b008566299f0b8931d5fbc50b35af7be7046f9b1d7b52d4
+  - path: model-00127-of-000163.safetensors
+    sha256: 6bc453fd4dd93ce835e2f1d178749619310120bba1920ae586900b32c8770242
+  - path: model-00128-of-000163.safetensors
+    sha256: 35a61f04d06c2fb25d4c15d0acac3205dae5caf3367fef045a7a54ec5bda7569
+  - path: model-00129-of-000163.safetensors
+    sha256: c29892003ee400926fc0a8cc509fbbc5a19ee1dc92e3779800c33083e8064276
+  - path: model-00130-of-000163.safetensors
+    sha256: 404348f028424c37a4c582e8c84ea96f619d5bce810545c28affee546bde7d6c
+  - path: model-00131-of-000163.safetensors
+    sha256: 27f94e0d66d05b1ee3115f691182a82ccb99df9cc2f2c387aa1b85d9fc9364f7
+  - path: model-00132-of-000163.safetensors
+    sha256: 611ec73035b746132c8dc7b137fe74bd4bf31b7ed4a8f48000561e2f221a48f7
+  - path: model-00133-of-000163.safetensors
+    sha256: 86ec19ee7940141595378c344257d60dfcaaf62addc52ae4c674001115974337
+  - path: model-00134-of-000163.safetensors
+    sha256: be8260ba9f9918f8810b6621b56ac59b2b4e10b2ab4a5296c8b1f280304efab1
+  - path: model-00135-of-000163.safetensors
+    sha256: 5ca45b82f3c395df07fb8c1af41714fdb90c5c036bf22ed08333282c071d88b8
+  - path: model-00136-of-000163.safetensors
+    sha256: b2d1588eb704e547b9227ca65493865e2b8d998de20b7b7cf0373ff43f886397
+  - path: model-00137-of-000163.safetensors
+    sha256: 8851787ee539217ed7ef6f7da20e6f315bc7f064c83b474b372a2a34d34a37a0
+  - path: model-00138-of-000163.safetensors
+    sha256: f04e509cad73ddea2240f921879b90c10e4d9c9f0c41ad2adbc6e9461c37b3fc
+  - path: model-00139-of-000163.safetensors
+    sha256: 21795099e875d017b1980d6429cb2f37cc515d87e6857429ef7468bbc4380480
+  - path: model-00140-of-000163.safetensors
+    sha256: c71e0917b46b889075e18ea2d992a1e1233353f939dbfe266ff7289e7afdd443
+  - path: model-00141-of-000163.safetensors
+    sha256: 519066b1477b9a6963152fd48c6e9a51b3bfa37677b4cab6c6cd4531248bbe89
+  - path: model-00142-of-000163.safetensors
+    sha256: f90cbcdd2f46e866fb383bd255cd549023014c8f7c636d2e5c4a2395d1109126
+  - path: model-00143-of-000163.safetensors
+    sha256: 51af3378fc39bd42cff2e0775f29bda366588f6d3822c65ad14d3f9006a7e6c3
+  - path: model-00144-of-000163.safetensors
+    sha256: 91f919412d1787df4f741b1e3e4d9b6db4d395f17534c7f351c27f8688b213c4
+  - path: model-00145-of-000163.safetensors
+    sha256: 869dc7bef67b5538def04fb1aa43b4dd202b3cd25c99d582ee128e5b346a0ea2
+  - path: model-00146-of-000163.safetensors
+    sha256: ee9771366f555e3dabecece027d8880325b56e58d69e36051a0802473a276e4f
+  - path: model-00147-of-000163.safetensors
+    sha256: bd2848a25786c4b5229c56e8c2714f04d26b90c8a4fa03d18a4772bca4584a01
+  - path: model-00148-of-000163.safetensors
+    sha256: cbc13526c6b39da06609c6620f60702fbb2ef8dd04dadf8763366986ba9b3ac7
+  - path: model-00149-of-000163.safetensors
+    sha256: db22a3c13bfb172ab00de59601f0d2dac7a327d782feda84b11d32b855a98311
+  - path: model-00150-of-000163.safetensors
+    sha256: 11836b14ac7db5815cbab9cddd0ab051859953f98e96076675875098f123b7f5
+  - path: model-00151-of-000163.safetensors
+    sha256: 8e4197cee0d862e6f3fbeb25db4518e1e590689b2e871337894ba63c715f7541
+  - path: model-00152-of-000163.safetensors
+    sha256: 5eaabe959d72dbac9d5ecf4cfaf35c7ac8215844e572a97fce8f61d4aad6c9a1
+  - path: model-00153-of-000163.safetensors
+    sha256: 80f3f2c6d6d63be452c057f93a17ea9ef85e4095da5b9a5eaae0be6d9f17bfdd
+  - path: model-00154-of-000163.safetensors
+    sha256: 2ef7fcc267529dd704d834416f0f7405b5b934d93c4dad7b3fd1162b16750e31
+  - path: model-00155-of-000163.safetensors
+    sha256: 7a07da2f7f55c6ab9ba92ff48c1b548ddff07826bbc2db37ac6e3f08cad763b2
+  - path: model-00156-of-000163.safetensors
+    sha256: 3bfcf8282efa73800c99ab0045d725477bca9d21c5d2a8075ad7b009fd60f4c6
+  - path: model-00157-of-000163.safetensors
+    sha256: 6940bbed79e0e62a75f46aa9e69ad0f8d5f4f90ac383e6bdcebe579b5c9ad3fd
+  - path: model-00158-of-000163.safetensors
+    sha256: f11f571b0cbb186f054b76f15d2e10ad5190fc2cbaf9ed5b84171af485550c56
+  - path: model-00159-of-000163.safetensors
+    sha256: 871bb5f87ca03faab0e810e86a547eb7d750eb70788e33ef258fadddada7b037
+  - path: model-00160-of-000163.safetensors
+    sha256: 557919d0d6ee9a4509b140b293be1f9de0cf94559e4f58e03adf7b79ef626977
+  - path: model-00161-of-000163.safetensors
+    sha256: e0a88f3cdbd917616dccc66c64855691dda66840e1e1fc47029687dbc2e59cad
+  - path: model-00162-of-000163.safetensors
+    sha256: 82015428792bf88df8e9bce3362ecdde8049391cebae960fd259015514ffedcb
+  - path: model-00163-of-000163.safetensors
+    sha256: 5b676e2ec741c929504654f86343054aff79b7b1344aeaa807708055b074b6c5
