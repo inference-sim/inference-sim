@@ -86,16 +86,18 @@ func TestUnifyPageSizesAreVLLMs(t *testing.T) {
 			t.Errorf("spec %v beside 65,536 bytes: %+v, %v (want block size 128, page 65,536)", spec, got, err)
 		}
 	}
-	// A page that does not divide: an MLA-kind layer is vLLM's own NotImplementedError (no padding for MLA) ...
-	for _, spec := range []LayerSpec{LayerMLA, LayerIndexer} {
-		l := Layer{Spec: spec, KVHeads: 1, HeadSize: 192, ElemBytes: 2, StateBytes: 384} // 16 x 384 = 6,144; 65,536 / 6,144 is not whole
+	// A page that does not divide: an MLA-kind layer is vLLM's own NotImplementedError (no padding for MLA)
+	// (vLLM pads only an AttentionSpec that is not an MLAAttentionSpec, kv_cache_planning.py:258-259@3b3ffc97, and the
+	// sliding-window MLA is an MLAAttentionSpec, vllm/v1/attention/backends/mla/sparse_swa.py:128-147@3b3ffc97) ...
+	for _, spec := range []LayerSpec{LayerMLA, LayerIndexer, LayerSlidingWindowMLA} {
+		l := Layer{Spec: spec, KVHeads: 1, HeadSize: 192, ElemBytes: 2, StateBytes: 384, Window: 128} // 16 x 384 = 6,144; 65,536 / 6,144 is not whole
 		_, err := unifyPageSizes([]Layer{big, l}, 16)
 		if err == nil || !strings.Contains(err.Error(), "NotImplementedError") || !strings.Contains(err.Error(), "MLA-kind") {
 			t.Errorf("spec %v that does not divide: %v (want vLLM's NotImplementedError)", spec, err)
 		}
 	}
 	// ... and any other attention layer is padded to the largest page, keeping its block size.
-	for _, spec := range []LayerSpec{LayerFull, LayerSlidingWindow, LayerSlidingWindowMLA, LayerCircularBuffer} {
+	for _, spec := range []LayerSpec{LayerFull, LayerSlidingWindow, LayerCircularBuffer} {
 		l := Layer{Spec: spec, KVHeads: 1, HeadSize: 192, ElemBytes: 2, StateBytes: 384, Window: 128}
 		got, err := unifyPageSizes([]Layer{big, l}, 16)
 		if err != nil || got[1].BlockSize != 0 || got[1].PageSizePadded != 65536 || pageAt(got[1], 16) != 65536 {
