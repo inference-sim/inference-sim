@@ -80,6 +80,11 @@ func (v *view) Complete(id engine.BatchID, o engine.Outcome, end engine.Time) (e
 func (v *view) TransferDone(id engine.TransferID, ok bool, now engine.Time) error {
 	return v.g.TransferDone(id, ok, now)
 }
+
+// TierStreamOf is the rank whose offload connector started the tier copy id, the group's: the sim
+// leader starts every rank's copies on the rank-0 view, and keys each copy's stream by this rank so
+// different ranks' copies overlap (inference-sim#2924, DPGroup.TierStreamOf).
+func (v *view) TierStreamOf(id engine.TransferID) int { return v.g.TierStreamOf(id) }
 func (v *view) Finish(id string, why engine.FinishReason, now engine.Time) error {
 	return v.g.Finish(id, why, now)
 }
