@@ -86,6 +86,9 @@ func (e *InstanceLoadedEvent) Priority() int    { return priorityInstanceLifecyc
 // Execute transitions the instance Loading → WarmingUp (or Active if no warm-up configured).
 func (e *InstanceLoadedEvent) Execute(cs *ClusterSimulator) {
 	if inst := cs.instanceByID(e.instanceID); inst != nil {
+		if cs.loops != nil && inst.State == sim.InstanceStateTerminated {
+			return // removed before it loaded by a control loop's scale-down (#2826 H2)
+		}
 		warmUpCount := cs.config.InstanceLifecycle.WarmUpRequestCount
 		if warmUpCount <= 0 {
 			// Skip WarmingUp phase entirely — go directly to Active

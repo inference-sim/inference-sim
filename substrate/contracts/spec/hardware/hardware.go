@@ -75,8 +75,7 @@ type Chip struct {
 	// FieldProvenance records, per field, a source other than the file's Provenance (design
 	// SUB-18): "datasheet", "published", or "measured:<device>". A field it does not name has
 	// the file's Provenance, so a file of datasheet figures states only its exceptions. The key
-	// is the field's wire name. A fitted or assumed value is not a catalog fact; it is a
-	// coefficient and belongs in the coefficient registry.
+	// is the field's wire name. Fitted and assumed values go in the coefficient registry.
 	FieldProvenance map[string]string `yaml:"FieldProvenance,omitempty"`
 
 	// Peak dense rates, in TFLOP/s. FP8Peak is zero on parts without native FP8.
@@ -196,7 +195,7 @@ type Fabric struct {
 //
 // What a transfer to or from the tier costs is not a declared fact of a device. Every figure
 // the catalog held for a tier was a fit to one host's measurements or a representative value
-// the simulator's authors chose, and a fitted or assumed value is a coefficient (SUB-18). The
+// the simulator's authors chose, which makes it a coefficient (SUB-18). The
 // read rate, the write rate and the fixed cost per transfer are therefore registry entries,
 // scoped to the hardware they describe and named by the tier: see coefficient.OffloadTierReadRate
 // and its two companions. A file that still states read_bandwidth_mb_s, write_bandwidth_mb_s or

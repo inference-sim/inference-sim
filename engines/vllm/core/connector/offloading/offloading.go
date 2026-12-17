@@ -487,6 +487,32 @@ func New(cfg Config) (*Scheduler, error) {
 	return s, nil
 }
 
+// tierEventSource is a Manager that also publishes its secondary tiers' KV events — the tiering
+// manager (core/connector/tiering); the plain CPU tier has no secondary tiers and does not
+// implement it. The CPU tier's own events always come from s.cpu, so the two paths never
+// double-count the primary tier. The engine enables each secondary tier itself (it knows each
+// tier's enable_kv_events), so this is a collection seam only.
+type tierEventSource interface {
+	TierEvents() []Event
+}
+
+// EnableEvents starts recording the CPU tier's KV cache events, so the engine can publish them
+// beside the GPU block pool's (OffloadingConnector.take_events, offloading_connector.py:250-252@3b3ffc97).
+// The engine calls it when the global enable_kv_cache_events is on; idempotent. Secondary tiers are
+// enabled separately by the engine, which holds each tier's enable_kv_events.
+func (s *Scheduler) EnableEvents() { s.cpu.enableEvents() }
+
+// TakeEvents returns the connector's KV cache events since the last call, in vLLM's order: the CPU
+// tier's stores and removals, then each secondary tier's stores, each tagged with its medium. nil
+// when events are off.
+func (s *Scheduler) TakeEvents() []Event {
+	ev := s.cpu.takeEvents()
+	if t, ok := s.manager.(tierEventSource); ok {
+		ev = append(ev, t.TierEvents()...)
+	}
+	return ev
+}
+
 // Options are the kv_connector_extra_config keys and engine settings Check refuses beside the
 // OffloadingConnector, with the vLLM code each would reach.
 type Options struct {

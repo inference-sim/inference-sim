@@ -1,8 +1,6 @@
 package cmd
 
-// DEV-6 (design §8.4): every random draw comes from a substream named by component, purpose and
-// entity, so a request gets the same random inputs whatever happened to earlier requests, in
-// every configuration. This test changes one server setting under a closed-loop session workload,
+// DEV-6 (design §8.4). This test changes one server setting under a closed-loop session workload,
 // which moves every completion and so every follow-up's arrival, and checks that every round both
 // runs produced has the same prompt and output lengths, byte for byte.
 

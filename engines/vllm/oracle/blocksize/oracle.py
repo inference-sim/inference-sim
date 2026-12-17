@@ -119,6 +119,13 @@ LAYERS = {
     "granite-guardian-4.1-8b": [
         dict(head_size=128, num_heads=32, num_kv_heads=8, has_sink=False, has_sliding_window=False),
     ],
+    # vllm/model_executor/models/granite4_vision.py:232-318: the language model is granite.py's GraniteModel
+    # (Granite4VisionLLMModel), so its layers are the ones above, from text_config: head_dim 2560 // 40 = 64, and
+    # no window or sink, as granite-vision-5.0-4b's text_config has no layer_types and no attention_sinks. The
+    # SigLIP tower's attention reads no KV cache (siglip.py:260-497).
+    "granite-vision-5.0-4b": [
+        dict(head_size=64, num_heads=40, num_kv_heads=8, has_sink=False, has_sliding_window=False),
+    ],
     # vllm/model_executor/layers/attention/mla_attention.py:506, 545-552:
     # head_size = kv_lora_rank + qk_rope_head_dim; get_attn_backend(..., use_mla=True,
     # use_sparse=False, num_heads=num_heads). DeepseekV3: 128 heads, kimi-k2.5: 64 (config.json).
@@ -247,6 +254,9 @@ NOT_RESOLVED = {
     "deepseek-v4.1-flash": "DeepSeek-V4.1 layers use their own sparse MLA and indexer backends "
                            "(vllm/models/deepseek_v41), which the oracle does not run",
     "glm-5": "its sparse MLA layers need the indexer backends' sizes (use_sparse); not modelled here",
+    "hy4-flash": "its layers use Hy4-flash's own sparse MLA and IndexPool caches, whose block size is the lcm of "
+                 "the cache's, the pool page and the window ring "
+                 "(vllm/models/hy_v4_flash/common/indexpool_cache.py:140-141); not modeled here",
     "qwen3.5-397b-a17b": "a hybrid model: its block size is aligned to the recurrent page "
                          "(platforms/interface.py:812-816, _align_hybrid_block_size :969)",
 }

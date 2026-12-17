@@ -43,9 +43,11 @@ type Block struct {
 }
 
 // blocks are the seams' blocks, sorted by seam. The control loops' block (#2826) is the
-// Deployment's control_loops; a seam adds its block here when it adds its contract.
+// Deployment's control_loops, whose entries also name the pools and roles each loop controls
+// (pools, read by substrate/contracts/controlloop/controlloopconfig, #2826 H5); a seam adds its
+// block here when it adds its contract.
 var blocks = []Block{
-	{Seam: "control_loops"},
+	{Seam: "control_loops", EntryKeys: []string{"pools"}},
 }
 
 // Blocks returns the seams' blocks, sorted by seam; the slice is the caller's.

@@ -12,6 +12,11 @@
 //	go test ./internal/bytegate -update
 //
 // and put the diff, with the reason and the price-change report, in the pull request.
+//
+// TestStubPluginBinaryRunsTheCorpusAsStockBlis runs the same cases through a plugin binary built
+// from a stub module outside this repository and through stock blis, and holds the two to the
+// same bytes outside the revisions members that name the binary (#2888 H3); it also runs the
+// stub's conformance suite with `blis plugins check` (H5, H6).
 package bytegate
 
 import (

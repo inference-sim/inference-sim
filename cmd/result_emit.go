@@ -153,6 +153,7 @@ func emitRunResult(p postRun) {
 			Source: "the workload generator's cap; closed-loop follow-up rounds are generated beyond it"})
 	}
 	r := buildResult(in, out)
+	runPlugins.attach(r) // the plugins the run hosted (#2888 H2); none in a replay
 	if len(r.Metrics) == 0 {
 		// Nothing arrived and simulated time never advanced (no horizon bounded it): there is no
 		// span to state any rate over, so the run measured nothing a Result can report.
@@ -220,7 +221,7 @@ func (p postRun) conclude(r *result.Result, data *load.Data, rules windowRules, 
 
 // inputs are the facts of a Result that are not its metrics: what the command was given, as the
 // shared resolution resolved it. blis run and blis replay state them by this one function, so
-// their inputs sections are equal (SIM-26).
+// their inputs sections are equal (DEV-7, SIM-10).
 func (p postRun) inputs(docs resultDocs, policy map[string]any, files []result.File, saturation map[string]any, data *load.Data) resultInputs {
 	cs := p.cs
 	artifacts, err := resultArtifacts(p.artifacts)

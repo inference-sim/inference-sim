@@ -8,7 +8,7 @@ kind: CalibrationPreRegistration
 id: refit-engine-path-sglang
 partition_version: 1
 hypothesis: "Refitting the sglang engine-path host-overhead coefficients, keyed by that engine's CodeIDs, on the fit share of the sources below lowers the error on the sglang lanes and leaves the other engine's lanes as they were."
-layer: "coefficient: engine-path host overheads of sglang, keyed by CodeID (design section 3.2)"
+layer: "coefficient: engine-path host overheads of sglang, keyed by CodeID (design section 9.2)"
 predicted_change: "Relative error on tpot_us and ttft_us does not rise on any sglang lane (margin 0), and falls on the target lanes the change names; no lane of the other engine moves."
 coefficient_class: engine-path
 coefficient_sets: [cost-model-host-overheads]

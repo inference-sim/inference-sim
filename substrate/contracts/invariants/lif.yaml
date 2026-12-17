@@ -1,16 +1,11 @@
 # The LIF invariants: Versions and releases (BLIS target design §14.2).
 #
-# One record per invariant, in the format of design §13.1. This file is the source of truth:
-# the design's appendix, each repository's AGENTS.md section, the pull-request checklist and
-# the release plan's status table are generated from it (go run ./tools/invariants render).
-# Edit a record here, never a rendered copy. contracts/invariants/doc.go describes every field.
+# One record per invariant, in the format of design §13.1: its scope, checks and status. The
+# rule's text is in the design (X31). The AGENTS.md blocks and the pull-request templates are
+# generated from these records and the design (go run ./substrate/tools/invariants render -design
+# <blis-design checkout>). contracts/invariants/doc.go describes every field.
 
 - id: LIF-1
-  section: §14.2
-  statement: >-
-    A tag names one commit forever, and a pinned commit stays on its branch forever. Tags are never
-    moved or deleted; a mistake gets a new tag. A main or release branch that an inference-sim
-    release pins is never rewritten.
   scope:
   - accuracy-dashboard
   - blis-config-search
@@ -22,8 +17,8 @@
   checks:
   - repo: inference-sim
     check: >-
-      The release bot confirms at each release that the tag is an annotated tag on the checked
-      commit and that every pinned commit is on its branch
+      The release bot confirms at each release that the tag is an annotated tag on the checked commit
+      and that every pinned commit is on its branch
     runs: release
     status: new
   - repo: inference-sim
@@ -64,17 +59,6 @@
     status: ci
     milestone: 1
 - id: LIF-2
-  section: §14.2
-  statement: >-
-    In every build, each BLIS module resolves to the exact commit the release records in stack.json,
-    and the router fork resolves to the commit stack.json records through inference-sim's one
-    replace directive (X11). inference-sim's own substrate requirement equals the version its build
-    selects, so no engine or router release can change the simulator's data. One Go toolchain
-    version is named in contracts/toolchain, at the substrate version inference-sim selects. No
-    module BLIS writes declares a go version above it. Every CI job sets GOTOOLCHAIN=local and
-    installs exactly that version, so no build downloads a toolchain. The router fork's go line
-    follows upstream llm-d; when upstream raises it, the release bot raises the toolchain file
-    first, in the same review set. Documented version strings are generated (X23).
   scope:
   - blis-sglang
   - blis-substrate
@@ -84,34 +68,34 @@
   checks:
   - repo: blis-substrate
     check: >-
-      Selected-version lint (go list -m all), which for the router reads the replace target that go
-      list -m -json reports, not the placeholder version on the require line
+      Selected-version lint (go list -m all), which for the router reads the replace target that go list
+      -m -json reports, not the placeholder version on the require line
     runs: pull_request
     status: ci
     test: 'tools/modlint: TestEachRuleHasAKnownBadInput'
     known_bad: 'tools/modlint: TestEachRuleHasAKnownBadInput'
   - repo: blis-vllm
     check: >-
-      Selected-version lint (go list -m all), which for the router reads the replace target that go
-      list -m -json reports, not the placeholder version on the require line
+      Selected-version lint (go list -m all), which for the router reads the replace target that go list
+      -m -json reports, not the placeholder version on the require line
     runs: pull_request
     status: new
   - repo: blis-sglang
     check: >-
-      Selected-version lint (go list -m all), which for the router reads the replace target that go
-      list -m -json reports, not the placeholder version on the require line
+      Selected-version lint (go list -m all), which for the router reads the replace target that go list
+      -m -json reports, not the placeholder version on the require line
     runs: pull_request
     status: new
   - repo: llm-d-router
     check: >-
-      Selected-version lint (go list -m all), which for the router reads the replace target that go
-      list -m -json reports, not the placeholder version on the require line
+      Selected-version lint (go list -m all), which for the router reads the replace target that go list
+      -m -json reports, not the placeholder version on the require line
     runs: pull_request
     status: new
   - repo: inference-sim
     check: >-
-      Selected-version lint (go list -m all), which for the router reads the replace target that go
-      list -m -json reports, not the placeholder version on the require line
+      Selected-version lint (go list -m all), which for the router reads the replace target that go list
+      -m -json reports, not the placeholder version on the require line
     runs: pull_request
     status: new
   - repo: blis-substrate
@@ -149,8 +133,8 @@
     known_bad: 'tools/modlint: TestEachRuleHasAKnownBadInput'
   - repo: blis-substrate
     check: >-
-      prcheck workflows refuses a step that uses actions/setup-go outside the go-toolchain action, so a
-      job in any repository that calls the shared checks installs contracts/toolchain's version
+      prcheck workflows refuses a step that uses actions/setup-go outside the go-toolchain action, so
+      a job in any repository that calls the shared checks installs contracts/toolchain's version
     runs: pull_request
     status: ci
     test: 'tools/prcheck: TestAJobThatInstallsGoFromGoModIsRefused'
@@ -174,7 +158,7 @@
   - repo: inference-sim
     check: >-
       The pre-release test of every engine and router package against the simulator's selected versions
-      (§3.2)
+      (§14.2)
     runs: release
     status: new
   review: null
@@ -183,13 +167,6 @@
     status: ci
     milestone: 1
 - id: LIF-3
-  section: §14.2
-  statement: >-
-    Only the release bot cuts releases. The one required release is inference-sim's, cut from a
-    commit where every ci invariant passed, with every pin on a commit where the pinned repository's
-    ci invariants passed. If the bot is unavailable, a person with write access to inference-sim may
-    follow the documented manual procedure (§13.6); a manual tag is an annotated tag on the checked
-    commit, recorded in the release notes.
   scope:
   - accuracy-dashboard
   - blis-config-search
@@ -200,31 +177,38 @@
   - llm-d-router
   checks:
   - repo: blis-substrate
-    check: Repository settings that let only the release bot and people with write access create tags
+    check: >-
+      Repository settings that let only the release bot and people with write access create tags
     runs: practice
     status: new
   - repo: blis-vllm
-    check: Repository settings that let only the release bot and people with write access create tags
+    check: >-
+      Repository settings that let only the release bot and people with write access create tags
     runs: practice
     status: new
   - repo: blis-sglang
-    check: Repository settings that let only the release bot and people with write access create tags
+    check: >-
+      Repository settings that let only the release bot and people with write access create tags
     runs: practice
     status: new
   - repo: llm-d-router
-    check: Repository settings that let only the release bot and people with write access create tags
+    check: >-
+      Repository settings that let only the release bot and people with write access create tags
     runs: practice
     status: new
   - repo: inference-sim
-    check: Repository settings that let only the release bot and people with write access create tags
+    check: >-
+      Repository settings that let only the release bot and people with write access create tags
     runs: practice
     status: new
   - repo: blis-config-search
-    check: Repository settings that let only the release bot and people with write access create tags
+    check: >-
+      Repository settings that let only the release bot and people with write access create tags
     runs: practice
     status: new
   - repo: accuracy-dashboard
-    check: Repository settings that let only the release bot and people with write access create tags
+    check: >-
+      Repository settings that let only the release bot and people with write access create tags
     runs: practice
     status: new
   - repo: blis-substrate
@@ -268,19 +252,6 @@
       A nightly check that every tag made by a person is annotated and listed in its release notes
     runs: nightly
     status: new
-  review: null
-  status: new
-  target:
-    status: ci
-    milestone: 1
-- id: LIF-4
-  section: §14.2
-  statement: >-
-    Release notes are generated (§13.3). For each repository the release pins, they list the pull requests
-    merged between the commit the previous release pinned and the commit this one pins.
-  scope:
-  - blis-substrate
-  checks:
   - repo: blis-substrate
     check: The release bot, which writes the notes from the release's changes
     runs: release
@@ -288,21 +259,11 @@
     test: 'tools/release: Notes'
     known_bad: 'tools/release: TestReviewSetIsPlannedBottomUp'
   review: null
-  status: ci
+  status: partial
   target:
     status: ci
-    milestone: null
+    milestone: 1
 - id: LIF-5
-  section: §14.2
-  statement: >-
-    An engine module, or the router fork, models one upstream release. A tag is optional. If one is
-    made, it is v<upstream>-blis.N, v<upstream>-post.K.blis.N for a post release, or
-    v<upstream>-rev.W.blis.N for a four-part version, with N from 1, and no plain upstream tag is
-    made; every tag stays (LIF-1). In an engine module, the Upstream record names that release and
-    commit, every ported file names that same release, and no code for another release remains. An
-    adapter file derived from a package the oracle's lock pins also names that package's version
-    (VLM-2). Release candidates are not modelled. The package that runs the modelled release depends
-    on no package that exists only for another release.
   scope:
   - blis-sglang
   - blis-substrate
@@ -311,20 +272,20 @@
   checks:
   - repo: blis-vllm
     check: >-
-      A test that lists the dependencies of the engine's entry package with go list -deps and fails
-      on any package kept for another release
+      A test that lists the dependencies of the engine's entry package with go list -deps and fails on
+      any package kept for another release
     runs: pull_request
     status: new
   - repo: blis-sglang
     check: >-
-      A test that lists the dependencies of the engine's entry package with go list -deps and fails
-      on any package kept for another release
+      A test that lists the dependencies of the engine's entry package with go list -deps and fails on
+      any package kept for another release
     runs: pull_request
     status: new
   - repo: llm-d-router
     check: >-
-      A test that lists the dependencies of the engine's entry package with go list -deps and fails
-      on any package kept for another release
+      A test that lists the dependencies of the engine's entry package with go list -deps and fails on
+      any package kept for another release
     runs: pull_request
     status: new
   - repo: blis-substrate
@@ -358,13 +319,6 @@
   note: >-
     the router fork follows it; blis-vllm also holds vLLM 0.29 and 0.31 code until M4 (§3.3)
 - id: LIF-6
-  section: §14.2
-  statement: >-
-    Each inference-sim release runs exactly one upstream release of each engine, of llm-d and of each KV
-    store blis-kvstore models, and lists them in stack.json. A scenario whose engine.version names a
-    different upstream release is refused, with a message naming the release it asked for, the one this
-    build runs, and the newest inference-sim release that runs the one it asked for, or says that none
-    does. The llm-d release is not stated by scenarios; it is the one stack.json lists.
   scope:
   - inference-sim
   checks:
@@ -384,25 +338,14 @@
   note: >-
     inference-sim runs vLLM 0.29, 0.31 and 0.32 in one build (cmd/engine_driver_build.go:20-33)
 - id: LIF-7
-  section: §14.2
-  statement: >-
-    A deprecated feature is removed by the first inference-sim release after its deprecation that
-    may break compatibility: a MAJOR release, or a MINOR release while inference-sim is at v0. A
-    repository below inference-sim, which has no releases of its own, removes it in the commit that
-    release pins; an engine module also removes deprecated code when main moves to a new upstream
-    release. Removal takes with it every code path, flag, field, test and document that existed only
-    for that feature. Each deprecation is recorded where the feature is defined (a command's or
-    flag's deprecation notice, or a // Deprecated: comment) with the release that deprecated it.
-    Nothing in this design depends on a deprecated feature, and no repository keeps code that none
-    of the binaries BLIS ships can reach.
   scope:
   - blis-substrate
   - inference-sim
   checks:
   - repo: blis-substrate
     check: >-
-      The release bot, which refuses a MAJOR release, or a MINOR release at v0, that still contains
-      a feature deprecated in an earlier release
+      The release bot, which refuses a MAJOR release, or a MINOR release at v0, that still contains a
+      feature deprecated in an earlier release
     runs: release
     status: new
     test: 'tools/release: CheckDeprecations'
@@ -410,8 +353,8 @@
   - repo: inference-sim
     check: >-
       A whole-program dead-code check (Go's deadcode), run in stack CI's workspace from the main packages
-      of every binary BLIS ships, with test files not counted as reaching code. Upstream files in
-      the router fork, and the interfaces in contracts/, are exempt
+      of every binary BLIS ships, with test files not counted as reaching code. Upstream files in the
+      router fork, and the interfaces in contracts/, are exempt
     runs: pull_request
     status: new
   review: null
@@ -420,5 +363,5 @@
     status: ci
     milestone: 1
   note: >-
-    observe, calibrate, --metrics-path and --results-path are deprecated but present; relaxed until
-    M4 for the features §3.3 lists
+    observe, calibrate, --metrics-path and --results-path are deprecated but present; relaxed until M4
+    for the features §3.3 lists

@@ -22,6 +22,7 @@ import (
 // is accepted and nothing is disclosed.
 var towerlessMultimodalConfigs = map[string]string{
 	"8be45ce0476004a3f529fd896115a4a2e800a129ad2d3ec05b16050f52e21879": "deepseek-v4.1-flash",
+	"7d5bc3f3c80dce47e3b55c10fb39f9f1d9ccf7bd230c21f0527d7daac649753e": "hy4-flash",
 	"58720f145bcecef9a7ab2b419ab346e7c634af8d2f3e7362e900d00f789ea46c": "inkling",
 	"889658f2508e8c61d409b02e70e0d78d8d4452ec65aaafbe129805d213d2e74b": "qwen3.8-flash-next",
 	"c22eb0a053eed62e18f0184d3ca62d3798f208c3e00b9feee939fc3dbacdc8ca": "qwen3.8-flash-next-fp8",
@@ -40,6 +41,7 @@ var pricedTowerConfigs = map[string]string{
 	"ffc8a810f1d2e11dfd90756582ca5dee820e4f535ddf4423ec6d2c03256fc321": "gemma-4-31b-it-fp8-dynamic",
 	"bb8f01c42cb92a52ca72e65afb4d5bd8d11aef083cd210e8de25dfb904f23e9f": "glm-5.3-flash",
 	"41db2811023b40ba4c8f8bbba88bce7dff377af51ecd18b32469a2a07064ebaf": "glm-5.3-flash-nvfp4",
+	"f359b665851041fd2fbc53f14a2f92d3224d48b30028f184df7139f5d31ac469": "granite-vision-5.0-4b",
 	"acd5bb01a16f64b309599cd6ed196be056f613c99d6bc9300692b82cd10882f6": "kimi-k2.5",
 	"c375d7d566b6fa706ba46fec9ef938e829c5ba1accb20541d4f0c75dddefcd8f": "kimi-k2.5-nvfp4",
 	"85825ca6e18cbe539eb83ee09eedfb3f4222265929f06e9f535a6d9364f55899": "kimi-k2.6",

@@ -9,7 +9,7 @@ in it (Isolation, below). What an approved run can still do, and how each risk i
 |---|---|---|---|
 | `blis-ci-large` | 16 CPU, 32 GiB (limit 48 GiB) | 3 | ci.yml: `substrate kernel`, `cmd cluster matrix`, `vllm-race (kernelmodel-census)`, `vllm-race (vllmengine-5)` |
 | `blis-ci-oracle` | 4 CPU, 16 GiB | 18 | oracle-vllm.yml: scenarios, inertness, 2 fuzz jobs; oracle-sglang.yml: the 16 `oracle-run` jobs, one case at a time as hosted |
-| `blis-ci-small` | 4 CPU, 16 GiB (request 8 GiB), with jq | 20 | ci.yml: every other job but `changes`, `required` and `cache-warm`'s arm64 entry (build, lint, the `test` entries and shards, the substrate and vLLM checks but `substrate-registry`, `selected-deps`, `actionlint`, `claude-md-size`) |
+| `blis-ci-small` | 4 CPU, 16 GiB (request 8 GiB), with jq | 20 | ci.yml: every other job but `changes`, `required` and `cache-warm`'s arm64 entry (build, lint, the on-group `test` entries and shards, the substrate and vLLM checks but `substrate-registry`, `selected-deps`, `actionlint`, `claude-md-size`; a `test (...)` entry whose change-filter group is off goes hosted instead — #2847) |
 
 `ci.yml`'s `changes` job decides once where the heavy jobs run, and every job reads its outputs
 (`runner-large`, `runner-oracle`, `runner-small`, and `large-workers` for the worker counts only the
@@ -17,7 +17,10 @@ larger pods can afford, `BLIS_PERTURBATION_WORKERS` and `BLIS_CLUSTER_MATRIX_WOR
 `ci.yml` can name a scale set for its default jobs with the `runner_small` input, which tries
 `blis-ci-small` on one run before `CI_RUNS_ON_SMALL` sends every run there.
 
-A job goes to a scale set whenever its variable is set. GitHub passes the variables to no fork's
+A job goes to a scale set whenever its variable is set, except a `test (...)` entry whose
+change-filter group is off: that entry goes hosted even when the variable is set, so its skipped
+run waits for no self-hosted slot (#2847). Those skip-only entries return to the account's
+hosted-job budget, but each is a few-second skip, not a runner it holds. GitHub passes the variables to no fork's
 pull request run, so a fork's pull request runs hosted, unless its author is on the list in
 `scripts/ci-runners.sh`, which names the scale sets for it (#2793). That list is a default, not a
 security boundary (approval is, below). With the variables unset, this repository's own runs go

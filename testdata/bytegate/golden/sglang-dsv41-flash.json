@@ -10,13 +10,13 @@
   "data": {
     "catalog": {
       "source": "path",
-      "hash": "ea617c90927d795e1fbefa1c174b02268678037021a41647a675af4effd83de5",
-      "combined_hash": "ea617c90927d795e1fbefa1c174b02268678037021a41647a675af4effd83de5"
+      "hash": "eb0f3ae6c26b71f9670b8d30abe774855c10e801bb0fb005310c2a7b0441d091",
+      "combined_hash": "eb0f3ae6c26b71f9670b8d30abe774855c10e801bb0fb005310c2a7b0441d091"
     },
     "registry": {
       "source": "path",
-      "hash": "4970a5e46cfc20b24d689b1aa210b8bf2ac513a5853335a2b22621bcc5d9bbd0",
-      "combined_hash": "4970a5e46cfc20b24d689b1aa210b8bf2ac513a5853335a2b22621bcc5d9bbd0"
+      "hash": "4bf91c65e3b4e9341c67933a531ee49560336943df4c4be7e98b15e6feca56b1",
+      "combined_hash": "4bf91c65e3b4e9341c67933a531ee49560336943df4c4be7e98b15e6feca56b1"
     },
     "released_data": false,
     "build": "unreleased"
@@ -591,18 +591,6 @@
           ]
         },
         "file": "coefficients/cost-model-memory.yaml",
-        "kernel_match": "unkeyed"
-      },
-      {
-        "set": "cost-model-primitives",
-        "name": "engine_workspace_bytes",
-        "method": "vendor_spec",
-        "scope": {
-          "hardware": [
-            "b200"
-          ]
-        },
-        "file": "coefficients/cost-model-primitives.yaml",
         "kernel_match": "unkeyed"
       },
       {

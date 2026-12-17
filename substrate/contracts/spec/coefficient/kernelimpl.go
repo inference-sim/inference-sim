@@ -229,7 +229,7 @@ func (e Entry) MatchImpls(consuming []KernelImpl) KernelMatch {
 }
 
 // Identity is what tells two entries of one set apart: the name, the scope, the method and the
-// implementations the entry is valid for (design 3.3). Two entries that differ only in the
+// implementations the entry is valid for (design 6.2). Two entries that differ only in the
 // kernel build they are valid for are different coefficients: a kernel whose source changed gets
 // a new key and its own value (design 6.2). The implementations are in sorted order, so listing
 // them differently does not change it.

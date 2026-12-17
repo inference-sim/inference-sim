@@ -33,6 +33,11 @@
 //   - A plugin reports its modeled parameters and the evidence for its behaviour by
 //     implementing Evidenced. It is optional: a plugin that does not implement it reports no
 //     parameter and no evidence, which the record shows as none.
+//   - A control loop's host gives each loop's upstream controller (Hosted.Upstream), and the
+//     record adds its status, derived from its evidence: verified evidence gives verified, not
+//     validated, and validated evidence gives validated (pluginrec.ControlLoopStatusOf). Start
+//     refuses a loop that names no upstream controller or version, or states no evidence or
+//     conformant evidence (SIM-14).
 //   - A run with no plugin instance has no record (Start returns nil), and its Result is
 //     unchanged.
 package pluginrecord

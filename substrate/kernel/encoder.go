@@ -163,30 +163,35 @@ func (k *Kernel) towerSeconds(t model.Tower, mode plan.EncoderMode, images []Enc
 		images = busiestShare(t, images, int(k.tp))
 	}
 	var patches, outRows float64
-	var segs []int // attention sequence lengths, one entry per sequence
+	// Attention sequence lengths, one entry per sequence: segs over the patch rows, and
+	// outSegs over the output-token rows (each image's tokens split evenly over its
+	// sequences, as its patches are), for an attention node that runs after the merge.
+	var segs, outSegs []int
 	for _, im := range images {
 		r := t.Rows(im.HeightPx, im.WidthPx, im.Frames)
 		patches += float64(r.Patches)
-		if t.Input.FixedRows > 0 {
-			outRows += float64(t.Input.FixedRows / max(t.MergeRatio, 1))
-		} else {
-			outRows += float64(t.OutputTokens(im.HeightPx, im.WidthPx, im.Frames))
+		out := t.Input.FixedRows / max(t.MergeRatio, 1)
+		if t.Input.FixedRows == 0 {
+			out = t.OutputTokens(im.HeightPx, im.WidthPx, im.Frames)
 		}
+		outRows += float64(out)
 		for s := 0; s < r.Segments; s++ {
 			segs = append(segs, r.Patches/max(r.Segments, 1))
+			outSegs = append(outSegs, out/max(r.Segments, 1))
 		}
 	}
-	rowsOf := func(n model.EncoderNode) float64 {
+	rowsOf := func(n model.EncoderNode) (float64, []int) {
 		if n.Rows == model.RowsOutputTokens {
-			return outRows
+			return outRows, outSegs
 		}
-		return patches
+		return patches, segs
 	}
 	var total float64
 	lt := k.laidTower(t)
 	run := func(nodes []towerNode, times float64) {
 		for _, n := range nodes {
-			total += times * k.towerNodeSeconds(t, mode, n, rowsOf(n.EncoderNode), segs)
+			rows, seqs := rowsOf(n.EncoderNode)
+			total += times * k.towerNodeSeconds(t, mode, n, rows, seqs)
 		}
 	}
 	run(lt.embedding, 1)

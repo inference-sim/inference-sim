@@ -382,7 +382,7 @@ func TestEachFailureModeIsRefused(t *testing.T) {
 		{"rows short of generated", func(r *Result) {
 			r.RequestRows = r.RequestRows[:3]
 		}, "request_rows", "one row per generated request"},
-		{"row id reused", row(1, func(x *RequestRow) { x.ID = "request_0" }), "request_rows[1].id", "never reused"},
+		{"row id reused", row(1, func(x *RequestRow) { x.ID = "request_0" }), "request_rows[1].id", "appears twice"},
 		{"row without id", row(1, func(x *RequestRow) { x.ID = "" }), "request_rows[1].id", "required"},
 		{"row with a seventh fate", row(2, func(x *RequestRow) { x.Fate = "length_capped" }), "request_rows[2].fate", "six fates"},
 		{"dropped row without reason", row(3, func(x *RequestRow) { x.DropReason = "" }), "request_rows[3].drop_reason", "names one of"},

@@ -147,7 +147,7 @@ collective_transition_rate_reduce_scatter_int8_<R>rank_l40s # never read
 cudagraph_capture_bytes_full # never read
 cudagraph_capture_bytes_full_decode_only # never read
 cudagraph_capture_bytes_piecewise # never read
-engine_workspace_bytes # read but changes no price
+engine_workspace_bytes # never read
 host_admission_per_token_rust_frontend # never read
 # host_launch_blocking_per_kernel: read only by a run that states CUDA_LAUNCH_BLOCKING=1; TestABlockingLaunchIsNeverPricedFasterThanAnAsynchronousOne prices it
 host_launch_blocking_per_kernel # never read

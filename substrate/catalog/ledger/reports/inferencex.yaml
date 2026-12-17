@@ -3,28 +3,179 @@ kind: IngestReport
 source: inferencex
 revision: db-dump/2026-09-28
 input: 226e3bf69ec0c4088e6d57155f4205fc3f9849f4cb7927e365f23a1472cf8b6c
-records: 85325
-units: 82347
-role_keys: 4617
+records: 85969
+units: 82991
+role_keys: 4814
 duplicates: 2941
 merged: 10
 joined_units: 17
 joined_records: 247
 left_out: {}
 units_by_framework:
-  atom: 1143
+  atom: 1150
   atom-disagg: 20
-  dynamo-sglang: 2404
-  dynamo-trt: 3502
-  dynamo-vllm: 1036
-  llmd-vllm: 12
+  dynamo-sglang: 2484
+  dynamo-trt: 3511
+  dynamo-vllm: 1088
+  llmd-vllm: 14
   mooncake-atom: 99
   mori-sglang: 968
-  sglang: 14010
+  sglang: 14312
   tilert: 11
-  trt: 18034
-  vllm: 40941
+  tokenspeed: 39
+  trt: 18041
+  vllm: 41087
   vllm-disagg: 167
 supplements:
-  - id: h200-dsv41flash-vllm-v0-33-0
+  - id: run-39942082663-attempt-1
+    records: 7
+  - id: run-40340506758-attempt-3
+    records: 13
+  - id: run-40634232927-attempt-2
+    records: 17
+  - id: run-40739120064-attempt-1
+    records: 13
+  - id: run-40739166138-attempt-1
     records: 16
+  - id: run-40739138596-attempt-1
+    records: 13
+  - id: run-40895671658-attempt-1
+    records: 6
+  - id: run-41054395691-attempt-2
+    records: 8
+  - id: run-41085412898-attempt-3
+    records: 13
+  - id: run-41277894342-attempt-4
+    records: 8
+  - id: run-41488743791-attempt-1
+    records: 8
+  - id: run-41552552280-attempt-1
+    records: 11
+  - id: run-41327192200-attempt-1
+    records: 10
+  - id: run-41932307764-attempt-1
+    records: 11
+  - id: run-42071652809-attempt-1
+    records: 11
+  - id: run-41297696082-attempt-1
+    records: 8
+  - id: run-41096285400-attempt-1
+    records: 9
+  - id: run-42051031914-attempt-1
+    records: 8
+  - id: run-42026173061-attempt-1
+    records: 18
+  - id: run-42024862281-attempt-1
+    records: 8
+  - id: run-42408233719-attempt-1
+    records: 10
+  - id: run-42932130835-attempt-1
+    records: 8
+  - id: run-43177885534-attempt-1
+    records: 9
+  - id: run-43835221171-attempt-2
+    records: 9
+  - id: run-44199027587-attempt-2
+    records: 8
+  - id: run-44212556803-attempt-1
+    records: 7
+  - id: run-44439972821-attempt-3
+    records: 11
+  - id: run-44263569706-attempt-1
+    records: 9
+  - id: run-44688950638-attempt-4
+    records: 6
+  - id: run-45490780339-attempt-1
+    records: 5
+  - id: run-45482286727-attempt-2
+    records: 11
+  - id: run-45929452347-attempt-1
+    records: 5
+  - id: run-45902317853-attempt-1
+    records: 1
+  - id: run-46090524272-attempt-1
+    records: 7
+  - id: run-45552885843-attempt-4
+    records: 7
+  - id: run-47089346632-attempt-1
+    records: 6
+  - id: run-47017275805-attempt-2
+    records: 12
+  - id: run-46951324685-attempt-2
+    records: 8
+  - id: run-47137460851-attempt-5
+    records: 12
+  - id: run-46839455148-attempt-1
+    records: 12
+  - id: run-47018574853-attempt-3
+    records: 20
+  - id: run-47059382670-attempt-2
+    records: 5
+  - id: run-47467230529-attempt-2
+    records: 14
+  - id: run-47018623431-attempt-6
+    records: 5
+  - id: run-47613613635-attempt-1
+    records: 1
+  - id: run-47633305654-attempt-1
+    records: 1
+  - id: run-44852391545-attempt-1
+    records: 8
+  - id: run-45830437127-attempt-2
+    records: 8
+  - id: run-46782435006-attempt-4
+    records: 9
+  - id: run-47197556825-attempt-1
+    records: 9
+  - id: run-46885763633-attempt-1
+    records: 11
+  - id: run-46857049375-attempt-7
+    records: 12
+  - id: run-47976344016-attempt-2
+    records: 11
+  - id: run-48121103353-attempt-1
+    records: 7
+  - id: run-48165927381-attempt-1
+    records: 9
+  - id: run-48164119517-attempt-2
+    records: 8
+  - id: run-48275760299-attempt-1
+    records: 9
+  - id: run-47977614604-attempt-3
+    records: 9
+  - id: run-48049590623-attempt-2
+    records: 7
+  - id: run-48233879661-attempt-1
+    records: 8
+  - id: run-48256787494-attempt-1
+    records: 11
+  - id: run-48714534532-attempt-1
+    records: 8
+  - id: run-48714554698-attempt-1
+    records: 6
+  - id: run-48710791197-attempt-2
+    records: 7
+  - id: run-48515514523-attempt-1
+    records: 6
+  - id: run-48873092502-attempt-1
+    records: 8
+  - id: run-48971660695-attempt-1
+    records: 4
+  - id: run-48930301627-attempt-1
+    records: 6
+  - id: run-49086659457-attempt-2
+    records: 2
+  - id: run-48810256770-attempt-2
+    records: 9
+  - id: run-49077843847-attempt-1
+    records: 8
+  - id: run-48370151103-attempt-2
+    records: 7
+  - id: run-49196020839-attempt-2
+    records: 6
+  - id: run-49660526613-attempt-1
+    records: 6
+  - id: run-49421931868-attempt-1
+    records: 7
+  - id: run-49339952378-attempt-2
+    records: 9

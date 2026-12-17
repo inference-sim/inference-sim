@@ -1,5 +1,5 @@
 // Command prcheck holds the checks the shared workflows in blis-substrate/.github/workflows
-// run in every BLIS repository (design §13.2). Each subcommand reads local files, git, and,
+// run in every BLIS repository (design §13.3). Each subcommand reads local files, git, and,
 // where it must, the GitHub API through the gh command (GH_TOKEN set by the workflow).
 //
 //	prcheck commits -base <rev> -head <rev> [-signatures <file>]

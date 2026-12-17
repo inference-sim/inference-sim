@@ -179,7 +179,7 @@ type Kernel struct {
 	// pipeline stage with no attention layer of its own (captureBreaks 0) still does.
 	breakableCapture bool
 
-	// stepDeviceOverhead is the engine-path device overhead (design 9.4): device time every step
+	// stepDeviceOverhead is the engine-path device overhead (design 9.5): device time every step
 	// carries for kernels no engine setting decides, keyed by the engine's code identity and the
 	// chip (engine_step_device_overhead). Zero where the registry carries no entry.
 	stepDeviceOverhead time.Duration
@@ -278,11 +278,10 @@ type Kernel struct {
 	laneByKind map[model.AttentionKind]prefillPair
 
 	// Memory occupancy outside the KV budget, every magnitude from the registry (see
-	// liftMemory): the communicator reservation, the engine workspace, the graph capture,
-	// and the activation form's multiple, floor, width and token bound.
-	commBytes      int64
-	workspaceBytes int64
-	captureBytes   int64
+	// liftMemory): the communicator reservation, the graph capture, and the activation
+	// form's multiple, floor, width and token bound.
+	commBytes    int64
+	captureBytes int64
 	// buildExtrapolated names the entries a build-time lookup read outside their fit range (VAL-10):
 	// the capture-memory terms, whose fit range is over the capture ceiling, not a step's tokens.
 	buildExtrapolated map[string]bool
@@ -1527,6 +1526,21 @@ func (k *Kernel) dcpDecodeCollectives(l *price.PlannedLayer,
 // of its head width.
 func (k *Kernel) pcpPrefillGathers(l *price.PlannedLayer,
 	localTokens int) (onNode, crossNode float64) {
+	for _, e := range k.low.PrefillExchanges {
+		if e.LayerKind == l.ID {
+			for _, bytes := range e.TokenBytes {
+				on, cross := k.prefillExchangeSeconds(localTokens, bytes)
+				onNode += on
+				crossNode += cross
+			}
+			for _, bytes := range e.TailBytes {
+				on, cross := k.prefillExchangeSeconds(min(localTokens, e.SegmentLimit), bytes)
+				onNode += on
+				crossNode += cross
+			}
+			return onNode, crossNode
+		}
+	}
 	const activationBytes = price.ActivationBytes
 	rows := float64(k.layout.PCP) * float64(localTokens)
 	key := collKey{Op: model.OpAllGather, Group: price.GroupPCP}
@@ -1635,9 +1649,7 @@ type prefillShape struct{ scheduled, computed int }
 // and gathers every rank's tokens to it (all2all_utils.py:230-242@3b3ffc97). So the funnel is dp
 // whenever there is an MoE group to gather into.
 //
-// COVERAGE LIMIT: prefill-context ranks are not counted here. A PCP rank's prefill tokens
-// are its own share while its decode rows are replicated across the group, and how the MoE
-// gathers that mixture is not modelled.
+// This funnel accounts for DP. shapeOf includes remote PCP rows when PrefillExpertsGathered is set.
 //
 // Returns 1 rather than 0 when DP is unset, so a scenario that omits it prices as it did
 // before this term existed.
@@ -1817,16 +1829,37 @@ func (k *Kernel) launchSeconds(b kernel.Batch, draftKernels int) float64 {
 	return k.launchPerKernel.Seconds() * float64(k.stepKernels(b)+draftKernels)
 }
 
+// prefillExchangeSeconds prices one gather of rows from every context rank.
+func (k *Kernel) prefillExchangeSeconds(localRows, rowBytes int) (onNode, crossNode float64) {
+	key := collKey{Op: model.OpAllGather, Group: price.GroupPCP}
+	payload := float64(k.layout.PCP) * float64(localRows) * float64(rowBytes)
+	if k.crossesNodes(key) {
+		return 0, k.collectiveSeconds(key, payload*k.spanFor(key))
+	}
+	return k.collectiveSeconds(key, payload), 0
+}
+
 // stepKernels is how many of the target's kernels a step launches: every planned kernel
 // when a request in it prefills, and all but the graph's prefill-only ones otherwise
 // (price.PlannedLayer.PrefillOnlyKernels). A request prefills on the rule shapeOf uses:
 // more scheduled tokens than the batch's decode threshold.
 func (k *Kernel) stepKernels(b kernel.Batch) int {
 	fused := k.fusedLaunches(b) * k.plan.TotalLayers
-	if stepPrefills(b) {
-		return k.plan.TotalKernels + fused
+	extra := 0
+	if k.layout.PCP > 1 && (stepPrefills(b) || k.layout.DCP <= 1) {
+		extra = len(k.low.PrefillMetadataBytes) + len(k.low.PrefillTailMetadataBytes)
+		for _, l := range k.plan.Layers {
+			for _, e := range k.low.PrefillExchanges {
+				if e.LayerKind == l.ID {
+					extra += l.Count * (len(e.TokenBytes) + len(e.TailBytes))
+				}
+			}
+		}
 	}
-	return k.plan.TotalKernels - k.plan.PrefillOnlyKernels + fused
+	if stepPrefills(b) {
+		return k.plan.TotalKernels + fused + extra
+	}
+	return k.plan.TotalKernels - k.plan.PrefillOnlyKernels + fused + extra
 }
 
 // fusedLaunches is the change the engine states its fused kernels make to each layer's launches
@@ -2120,22 +2153,31 @@ func (k *Kernel) PrefillContextParallelWidth() int { return max(k.layout.PCP, 1)
 
 // PreSnapshotBytes returns what a rank holds before vLLM measures the memory its
 // gpu_memory_utilization budget is drawn from: the collective library's communicator
-// reservation and the engine workspace -- NVIDIA's lumped allowance for the CUDA context,
-// cuBLAS and allocator slack (blis-registry nccl_communicator_bytes_<N>rank,
-// engine_workspace_bytes). vLLM initializes the device and the distributed
-// environment, NCCL included, and only then takes the snapshot both its requested memory
+// reservation alone (blis-registry nccl_communicator_bytes_<N>rank). vLLM sets the device,
+// initializes the distributed environment (NCCL buffers included), warms the cuBLAS
+// handles, and only then takes the snapshot both its requested memory
 // (total x gpu_memory_utilization) and its non-KV figure are measured against
 // (Worker.init_device, vllm/v1/worker/gpu_worker.py:467-577@3b3ffc97; request_memory,
 // vllm/v1/worker/utils.py:792-839@3b3ffc97; memory_profiling, vllm/utils/mem_utils.py:245-336@3b3ffc97). So
-// these take their room from the part's memory beyond the budget, not from the KV cache,
-// and FixedBytes leaves them out of its Total. A consumer checking that the deployment
+// NCCL takes its room from the part's memory beyond the budget, not from the KV cache,
+// and FixedBytes leaves it out of its Total. A consumer checking that the deployment
 // starts at all compares gpu_memory_utilization x memory + PreSnapshotBytes with the part.
 //
-// KNOWN DIVERGENCE: the workspace allowance is one lumped figure, and the part of it that
-// arises after the snapshot -- cuBLAS and other library workspaces made at the first
-// forward -- is charged against the KV cache by vLLM and is left out here with the rest;
-// the registry states no split.
-func (k *Kernel) PreSnapshotBytes() int64 { return k.commBytes + k.workspaceBytes }
+// WHAT IS NOT HERE. NVIDIA's engine_workspace_bytes (AISimulate's other_mem: CUDA context,
+// cuBLAS and allocator slack) is NOT in pre-snapshot. It is a lumped safety reserve with no
+// counterpart in vLLM's extensible-KV accounting: vLLM's only reserve there is the sizing
+// margin (max(1 GiB, 0.75 x transient), capacity.go), and the post-snapshot library
+// workspaces made at the first forward are charged INSIDE the budget (non_kv_used), which
+// FixedBytes already prices via NonTorchInBudget. Lumping the whole 3.5 GiB in here
+// over-reserved headroom and undersized the KV cache on tight-headroom parts (#3032).
+//
+// KNOWN UNDER-RESERVATION: the small CUDA-context + cuBLAS-handle residency vLLM does hold
+// before the snapshot (device less "Free memory on device ... on startup"; ~0.55 GiB on a
+// single-rank A30) is not priced -- no registry coefficient measures it per part (the
+// startup-fit anchors carry no init_free figure), and it is left as a documented
+// approximation here and in measuredKVBytes (#3032) rather than charged. It only affects the
+// result when the headroom limit binds; wherever the budget limit binds the answer is unchanged.
+func (k *Kernel) PreSnapshotBytes() int64 { return k.commBytes }
 
 // CaptureTokens returns the largest step, in tokens, a captured CUDA graph covers: the
 // deployment's max_cudagraph_capture_size or cudagraph_capture_sizes as the engine's plan

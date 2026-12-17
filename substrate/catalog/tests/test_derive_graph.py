@@ -12374,3 +12374,227 @@ def test_granite_refuses_what_it_does_not_price(tmp_path, extra):
     import derive_graph  # noqa: E402
     with pytest.raises(derive_graph.DeriveError):
         _derive_raw(dict(_granite_config(), **extra), tmp_path, "granite-test")
+
+
+# --- Granite Vision 4 (Granite4VisionForConditionalGeneration) -----------------------------------
+
+GRANITE_VISION = MODELS / "granite-vision-5.0-4b"
+
+
+def _tower_params(t: dict) -> int:
+    def count(n: dict) -> int:
+        if n["op"] == "gemm":
+            return n["n"] * n["k"] + (n["n"] if n.get("bias") else 0)
+        return n.get("params", 0)
+    block = sum(count(n) for n in t["layer_kinds"][0]["nodes"])
+    return (sum(count(n) for n in t["embedding"]) + block * t["stack"]["repeat"]
+            + sum(count(n) for n in t["projector"]))
+
+
+def test_granite_vision_decoder_is_granites_and_its_weights_equal_the_checkpoint(tmp_path):
+    """The decoder is GraniteForCausalLM's derivation of text_config, tied as it says
+    (granite4_vision.py:298-318@3b3ffc97). The safetensors headers of
+    ibm-granite/granite-vision-5.0-4b at 3f336654d2c97e104c69039dbaa86aad50754069 hold
+    3,145,932,800 decoder-layer, 256,901,120 embedding and 2,560 final-norm parameters, all BF16;
+    the graph's GEMMs are that less the layers' 40 x 2 x 2560 norm scales."""
+    g = graph_of(GRANITE_VISION)
+    ref = _derive_raw(dict(text_config(config_of(GRANITE_VISION)), architectures=["GraniteForCausalLM"]),
+                      tmp_path, "granite-test")
+    for k in ("layer_kinds", "stack", "head"):
+        assert g[k] == ref[k]
+    assert g["global"]["tie_word_embeddings"] is True
+    emb = g["global"]["vocab_size"] * g["global"]["hidden_size"] * 2
+    norms = (40 * 2 * 2560 + 2560) * 2
+    assert weight_bytes(g) + emb + norms == (3_145_932_800 + 256_901_120 + 2_560) * 2
+
+
+def test_granite_vision_tower_holds_the_checkpoints_tower_weights():
+    """The same headers hold 579,126,768 tower parameters vLLM builds: the SigLIP patch and
+    position embeddings (885,888 and 663,552), 27 blocks of 15,239,504, eight
+    WindowQFormerDownsamplers of 20,763,520 and the 2,560-wide image_newline. The SigLIP
+    post_layernorm and pooling head the checkpoint also holds (2,304 and 15,240,656) are not
+    built (require_post_norm=False, use_head=False; granite4_vision.py:489-494@3b3ffc97)."""
+    t = graph_of(GRANITE_VISION)["encoder"]["towers"][0]
+    assert _tower_params(t) == 885_888 + 663_552 + 27 * 15_239_504 + 8 * 20_763_520 + 2_560
+    assert (t["input"], t["merge_ratio"], t["parallel"]) == ({"patch_size": 16, "channels": 3, "tile_pixels": 384}, 4, "tensor")
+    per = [n for n in t["projector"] if n["role"].startswith("layerwise0_")]
+    assert len(per) == 18
+    assert _tower_params({"embedding": per, "layer_kinds": [{"nodes": []}], "stack": {"repeat": 0},
+                          "projector": []}) == 20_763_520
+    attn = {n["role"]: n for n in t["projector"] if n["op"] == "attention"}
+    assert len(attn) == 16
+    # A 3 x 3 grid of 8 x 8-patch windows a tile, 16 queries each: queries attend their window's
+    # 16 queries and its 64 patches.
+    assert {(a["n_heads"], a["d_h"], a["window"], a["rows"]) for r, a in attn.items() if r.endswith("self_attn")} == {(18, 64, 16, "output_tokens")}
+    assert {(a["n_heads"], a["d_h"], a["window"], a["rows"]) for r, a in attn.items() if r.endswith("cross_attn")} == {(18, 64, 64, "output_tokens")}
+
+
+@pytest.mark.parametrize("change", [
+    {"vision_feature_select_strategy": "default"},
+    {"qformer_config": {"hidden_size": 1152, "num_attention_heads": 16, "intermediate_size": 3072, "num_hidden_layers": 1}},
+    {"qformer_config": {"num_hidden_layers": 2}},
+    {"downsample_rate": "4/7"},
+    {"downsample_rate": "half"},
+    {"downsample_rate": "2/8"},
+    {"spatial_target_layers": [12, 15, 18]},
+    {"use_spatial_sampling": False},
+    {"deepstack_layer_map": [[-19, 9], [-13, 40]]},
+    {"deepstack_layer_map": [[-29, 9]]},
+    {"spatial_target_layers": [12, 15, 18, 9]},
+], ids=["select_default", "qformer_heads", "qformer_layers", "rate_not_dividing", "rate_not_fraction",
+        "spatial_rate", "three_spatial", "spatial_off", "decoder_layer_out_of_range", "tower_block_out_of_range",
+        "duplicate_target"])
+def test_granite_vision_refuses_what_it_does_not_price(tmp_path, change):
+    """A config the WindowQFormer vLLM builds would not run as stated (granite4_vision.py:112-216,
+    502-526@3b3ffc97) is refused rather than priced as the published shape."""
+    sys.path.insert(0, str(DERIVER.parent))
+    import derive_graph  # noqa: E402
+    with pytest.raises(derive_graph.DeriveError):
+        _derive_raw(dict(config_of(GRANITE_VISION), **change), tmp_path, "granite-vision-test")
+
+
+# --- Hy4-flash (HYV4FlashForConditionalGeneration) ------------------------------------------------
+
+HY4 = MODELS / "hy4-flash"
+
+
+def _hy4_flash_config() -> dict:
+    """A reduced Hy4-flash config: the checkpoint's field names and layout (DSA and sliding layers,
+    a dense prologue, latent MoE, iHC, Engram on two layers), at small widths. The catalog entry is
+    hash-pinned, so its config.json is not committed."""
+    layer_types = ["deepseek_sparse_attention", "deepseek_sparse_attention", "sliding_attention",
+                   "sliding_attention", "sliding_attention", "deepseek_sparse_attention"]
+    text = {
+        "architectures": ["HYV4FlashForCausalLM"], "model_type": "hy_v4_flash",
+        "hidden_size": 256, "num_hidden_layers": 6, "vocab_size": 1024,
+        "tie_word_embeddings": False, "rms_norm_eps": 1e-5, "max_position_embeddings": 4096,
+        "num_attention_heads": 4, "num_key_value_heads": 4, "swa_num_attention_heads": 8,
+        "q_lora_rank": 128, "kv_lora_rank": 64, "qk_nope_head_dim": 48, "qk_rope_head_dim": 16,
+        "v_head_dim": 64, "swa_qk_nope_head_dim": 48, "swa_qk_rope_head_dim": 16,
+        "swa_v_head_dim": 64, "head_dim": 16, "sliding_window": 128, "index_topk": 256,
+        "compressed_indexer_num_attention_heads": 2, "compressed_indexer_head_dim": 32,
+        "compressed_indexer_compress_ratio": 4, "use_dsa": True, "use_mla": True,
+        "layer_types": layer_types, "mlp_layer_types": ["dense"] + ["sparse"] * 5,
+        "intermediate_size": 512, "moe_intermediate_size": 96, "routed_expert_hidden_size": 96,
+        "n_routed_experts": 8, "num_experts_per_tok": 2, "n_shared_experts": 1,
+        "first_k_dense_replace": 1, "hidden_act": "silu",
+        "enable_ihc": True, "hc_mult": 4, "gated_mla": True, "gating_type": "elementwise",
+        "learnable_sink": True, "sandwich_norm": True, "dsa_skip_attn_post_norm": False,
+        "engram_layer_ids": [2, 5], "engram_max_ngram_size": 3, "engram_n_head_per_ngram": 2,
+        "engram_n_embed_per_ngram": 64, "engram_fp8_embedding": False,
+        "engram_layer_head_vocab_sizes": {"2": [[11, 13], [17, 19]], "5": [[23, 29], [31, 37]]},
+        "rope_parameters": {
+            "sliding_attention": {"rope_theta": 10000, "rope_type": "default"},
+            "deepseek_sparse_attention": {"rope_theta": 10000, "rope_type": "default"}},
+    }
+    return {"architectures": ["HYV4FlashForConditionalGeneration"], "model_type": "hy_v4_flash",
+            "dtype": "bfloat16", "text_config": text,
+            "vision_config": {"model_type": "hy_v4_vit", "hidden_size": 64, "num_hidden_layers": 2}}
+
+
+def test_hy4_flash_layers_follow_layer_types_mlp_layer_types_and_engram_ids(tmp_path):
+    """Each layer's kind is read from its own layer_types and mlp_layer_types entries, and the
+    1-based engram_layer_ids (nvidia/model.py:153-164@3b3ffc97) give the Engram layers their own
+    kinds, since each has its own tables."""
+    g = _derive_raw(_hy4_flash_config(), tmp_path, "hy4-test")
+    assert g["global"]["architecture"] == "HYV4FlashForConditionalGeneration"
+    assert layer_sequence(g["stack"]) == ["dsa_dense", "dsa_moe_engram2", "swa_moe", "swa_moe",
+                                          "swa_moe_engram5", "dsa_moe"]
+
+
+def test_hy4_flash_attention_reads_sinks_topk_and_window_per_layer(tmp_path):
+    """Every layer is sparse latent attention with learned sinks; the DSA layers read index_topk
+    positions over num_attention_heads and carry the compressed indexer, the sliding layers read
+    the last sliding_window positions over swa_num_attention_heads and carry none."""
+    g = _derive_raw(_hy4_flash_config(), tmp_path, "hy4-test")
+    dsa, swa = _kind_of(g, 5), _kind_of(g, 2)
+    main = lambda k: next(n for n in k["nodes"] if n["op"] == "Attention" and n["holds_engine_kv"])
+    a = main(dsa)
+    assert (a["kind"], a["n_q"], a["n_kv"], a["d_h"], a["sinks"], a["index_topk"]) == \
+        ("sparse_mla", 4, 1, 64 + 16, True, 256)
+    assert "window" not in a
+    b = main(swa)
+    assert (b["kind"], b["n_q"], b["sinks"], b["window"]) == ("sparse_mla", 8, True, 128)
+    assert "index_topk" not in b
+    idx = _node(dsa, "block_index_scores")
+    assert (idx["n_q"], idx["d_h"], idx["compress_ratio"]) == (2, 32, 4)
+    assert not [n for n in swa["nodes"] if n.get("role", "").startswith("index_")]
+    assert _node(dsa, "q_b_proj")["n"] == 4 * (48 + 16)
+    assert _node(swa, "q_b_proj")["n"] == 8 * (48 + 16)
+    assert _node(swa, "mla_g_proj")["n"] == 8 * 64
+
+
+def test_hy4_flash_ihc_boundaries_and_head_are_fp32_projections(tmp_path):
+    """iHC: each sub-block boundary is an FP32 [2 * hc_mult, hc_mult * hidden] projection, the
+    head's an FP32 [hc_mult, hc_mult * hidden] one before lm_head (hy_v4 nvidia/hc.py@3b3ffc97)."""
+    g = _derive_raw(_hy4_flash_config(), tmp_path, "hy4-test")
+    for side in ("attn", "ffn"):
+        n = _node(_kind_of(g, 0), f"hc_{side}_fn")
+        assert (n["n"], n["k"], n["weight_dtype"]) == (8, 4 * 256, "fp32")
+    head = {n["role"]: n for n in g["head"]}
+    assert (head["hc_head_fn"]["n"], head["hc_head_fn"]["k"]) == (4, 4 * 256)
+    assert head["hc_head_fn"]["weight_dtype"] == "fp32"
+    assert (head["lm_head"]["n"], head["lm_head"]["k"]) == (1024, 256)
+
+
+def test_hy4_flash_engram_reads_its_layers_own_tables(tmp_path):
+    """An Engram layer gathers (max_ngram - 1) * n_head_per_ngram rows a token, each
+    n_embed_per_ngram / n_head_per_ngram wide, from tables whose rows are that layer's own primes
+    (common/engram.py:340-455@3b3ffc97); the projection to hc_mult + 1 hidden-wide outputs is
+    all-reduced."""
+    g = _derive_raw(_hy4_flash_config(), tmp_path, "hy4-test")
+    for layer, rows in ((1, 11 + 13 + 17 + 19), (4, 23 + 29 + 31 + 37)):
+        k = _kind_of(g, layer)
+        look = _node(k, "engram_lookup")
+        assert (look["rows"], look["rows_per_token"], look["row_bytes"]) == (rows, 4, 32 * 2)
+        assert (look["residency"], look["residency_control"]) == ("host", "engram_cpu_offload")
+        wkv = _node(k, "engram_wkv")
+        assert (wkv["n"], wkv["k"]) == (5 * 256, 4 * 32)
+        assert _node(k, "engram_wkv_out")["bytes_per_token"] == 5 * 256 * 2
+    assert not [n for n in _kind_of(g, 2)["nodes"] if n.get("role", "").startswith("engram")]
+
+
+def test_hy4_flash_routes_in_fp32_with_a_gated_shared_expert(tmp_path):
+    """The router GEMM is FP32 and the shared expert gated (MOE_FAMILIES)."""
+    g = _derive_raw(_hy4_flash_config(), tmp_path, "hy4-test")
+    k = _kind_of(g, 5)
+    assert _node(k, "router")["weight_dtype"] == "fp32"
+    assert _node(k, "shared_gate_up")["n"] == 2 * 96
+    assert _node(_kind_of(g, 0), "mlp_gate_up")["n"] == 2 * 512
+
+
+def test_hy4_flash_catalog_graph_has_the_checkpoints_layout():
+    """The catalog graph: 42 layers, DSA at 0, 1 and every fourth from 5, a dense layer 0, and
+    Engram at the 1-based layers 2, 12, 22 and 32."""
+    g = graph_of(HY4)
+    seq = layer_sequence(g["stack"])
+    assert len(seq) == 42
+    dsa = [i for i, kid in enumerate(seq) if kid.startswith("dsa")]
+    assert dsa == [0, 1] + list(range(5, 42, 4))
+    assert seq[0] == "dsa_dense" and all("_moe" in kid for kid in seq[1:])
+    assert [i + 1 for i, kid in enumerate(seq) if "_engram" in kid] == [2, 12, 22, 32]
+
+
+@pytest.mark.parametrize("change", [
+    {"model_type": "hy_v4"},
+    {"vision_config": None},
+    {"text_config": {"enable_ihc": False}},
+    {"text_config": {"gating_type": "headwise"}},
+    {"text_config": {"sandwich_norm": False}},
+    {"text_config": {"swa_v_head_dim": 128}},
+    {"text_config": {"engram_fp8_embedding": True}},
+    {"text_config": {"engram_layer_ids": [2, 7]}},
+    {"text_config": {"layer_types": ["full_attention"] * 6}},
+], ids=["model_type", "no_vision", "no_ihc", "gating", "no_sandwich", "swa_width", "fp8_engram",
+        "engram_id", "layer_type"])
+def test_hy4_flash_refuses_what_it_does_not_price(tmp_path, change):
+    sys.path.insert(0, str(DERIVER.parent))
+    import derive_graph  # noqa: E402
+    raw = _hy4_flash_config()
+    for key, value in change.items():
+        if key == "text_config":
+            raw["text_config"].update(value)
+        else:
+            raw[key] = value
+    with pytest.raises(derive_graph.DeriveError):
+        _derive_raw(raw, tmp_path, "hy4-test")
