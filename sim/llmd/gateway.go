@@ -256,12 +256,12 @@ func (g *Gateway) Start(host cluster.GatewayHost) (err error) {
 	for _, inst := range host.Instances() {
 		endpointBlocks = append(endpointBlocks, inst.TotalKVBlocks())
 	}
-	capacity := canonCapacity(g.req, endpointBlocks, host.BlockSizeTokens())
-	if g.canonCapacity > 0 {
-		capacity = g.canonCapacity
-	}
 	page := promptPageSize(router.WantsKVEvents(), int(host.BlockSizeTokens()))
-	g.canon = newPromptCanon(g.rt.seed, page, capacity, g.req.PrefixIndexes...)
+	g.canon = newPromptCanon(g.rt.seed, page, 1, g.req.PrefixIndexes...)
+	g.canon.capacity = max(canonCapacity(g.req, endpointBlocks, host.BlockSizeTokens(), int64(g.canon.blockSize)), 1)
+	if g.canonCapacity > 0 {
+		g.canon.capacity = g.canonCapacity
+	}
 	g.kvHeld = map[cluster.InstanceID]map[string]int{}
 	g.kvChains = map[cluster.InstanceID]map[string]*engineChain{}
 	g.echoed = map[string]map[string]string{}
@@ -1260,17 +1260,19 @@ func promptPageSize(wantsKVEvents bool, enginePage int) int {
 // tokens, or the index sees a new prompt and the conversation loses its affinity. An index holds
 // EntriesPerEndpoint entries per endpoint (each endpoint's KV-cache blocks when it follows the
 // endpoint, as llm-d's autoTune does) of BlockTokens tokens each (the endpoint's block, floored at
-// MinBlockTokens, when it follows the endpoint); the canonicalizer's chains are one engine block
-// each. It keeps twice the indexes' total, a margin rather than a derived bound: the indexes evict
-// per endpoint and the canonicalizer across all of them, so their orders differ. It never keeps
-// less than twice the engines' KV blocks, the capacity before indexes were counted.
-func canonCapacity(req embed.Requirements, endpointBlocks []int64, engineBlock int64) int {
+// MinBlockTokens, when it follows the endpoint). The canonicalizer's chains are chainTokens each
+// (promptCanon.blockSize: the router's 64 tokens, or the engine's page or a smaller precise
+// producer's block when the router takes KV events), so an entry of b tokens is ceil(b /
+// chainTokens) chains. It keeps twice the indexes' total, a margin rather than a derived bound: the indexes
+// evict per endpoint and the canonicalizer across all of them, so their orders differ. It never
+// keeps less than twice the engines' KV blocks, the capacity before indexes were counted.
+func canonCapacity(req embed.Requirements, endpointBlocks []int64, engineBlock, chainTokens int64) int {
 	var kv int64
 	for _, b := range endpointBlocks {
 		kv += b
 	}
 	capacity := 2 * kv
-	if engineBlock <= 0 {
+	if chainTokens <= 0 {
 		return int(capacity)
 	}
 	var chains int64
@@ -1283,7 +1285,7 @@ func canonCapacity(req embed.Requirements, endpointBlocks []int64, engineBlock i
 				}
 				block = max(engineBlock, int64(ix.MinBlockTokens))
 			}
-			chains += entries * ((block + engineBlock - 1) / engineBlock)
+			chains += entries * ((block + chainTokens - 1) / chainTokens)
 		}
 	}
 	return int(max(capacity, 2*chains))
