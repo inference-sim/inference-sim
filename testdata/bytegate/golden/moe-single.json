@@ -10,13 +10,13 @@
   "data": {
     "catalog": {
       "source": "path",
-      "hash": "eb0f3ae6c26b71f9670b8d30abe774855c10e801bb0fb005310c2a7b0441d091",
-      "combined_hash": "eb0f3ae6c26b71f9670b8d30abe774855c10e801bb0fb005310c2a7b0441d091"
+      "hash": "c5a80b386d221a500ef4d8828e05d87e8693c8c97526f42f74f6a1beb8a98159",
+      "combined_hash": "c5a80b386d221a500ef4d8828e05d87e8693c8c97526f42f74f6a1beb8a98159"
     },
     "registry": {
       "source": "path",
-      "hash": "4bf91c65e3b4e9341c67933a531ee49560336943df4c4be7e98b15e6feca56b1",
-      "combined_hash": "4bf91c65e3b4e9341c67933a531ee49560336943df4c4be7e98b15e6feca56b1"
+      "hash": "54cf53537ed7137afff2863d214725619f57598be24c96b2b0fe054368a190bc",
+      "combined_hash": "54cf53537ed7137afff2863d214725619f57598be24c96b2b0fe054368a190bc"
     },
     "released_data": false,
     "build": "unreleased"
