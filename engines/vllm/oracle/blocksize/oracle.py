@@ -30,9 +30,9 @@ apply to the models here: none is a hybrid model, and none sets kv_cache_dtype_s
 Usage:
     python3 -I oracle/blocksize/oracle.py <vllm checkout> table     print the table
     python3 -I oracle/blocksize/oracle.py <vllm checkout> json      print it as JSON (the Go test's input)
-    python3 -I oracle/blocksize/oracle.py <vllm checkout> check <resolve.json[.gz]> [TABLE.tsv]
+    python3 -I oracle/blocksize/oracle.py <vllm checkout> check <resolve.json[.gz]> [TABLE.tsv[.gz]]
                                                                   fail unless the committed table (gunzipped when it
-                                                                  ends in .gz), and the readable TABLE.tsv beside it
+                                                                  ends in .gz), and the readable TABLE.tsv.gz beside it
                                                                   when named, equal what it prints
 """
 import gzip
