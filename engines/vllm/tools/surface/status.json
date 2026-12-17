@@ -117,8 +117,12 @@
    "issue": "https://github.com/inference-sim/inference-sim/issues/2640"
   },
   "connector:HiSparseConnector": {
-   "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2610"
+   "status": "modelled",
+   "evidence": [
+    "oracle/scenarios/hisparse",
+    "core/connector/hisparse/testdata/golden-direct"
+   ],
+   "why": "the scheduler-side DECISIONS are oracle-matched against the real HiSparseCoordinator driven directly on CPU (oracle/drive_hisparse.py, bypassing the VllmConfig platform/DSA-model gate), with mutation teeth (oracle/mutate_hisparse.py): eager write-back -> host-synced, all-or-nothing + reclaim-funded hot admission (try_preallocate_hot), and the copies-map REVIVABILITY window (which released pages stay revivable vs are dropped on block reuse, cold_revivable vs cold_reused). Two parts are modelled + unit-tested but NOT oracle-exercised, disclosed (blis-design §11/VAL, G2): (a) the Read ACTION a revivable/reused page takes (revive = no transfer; restore = transfer + host-to-device bytes) — no golden drives Read, so h2d_bytes is 0 throughout; genuinely oracle-matching it needs the import/prefix-hit drive; (b) the host-pool eviction ORDER, a FIFO-by-release approximation of vLLM's LRU-by-free-order (kv_cache_utils.py:257-264@3b3ffc97). The LIVE run stays refused (not invokable): the engine-hooks->coordinator driving layer makes DECISIONS that cannot be oracle-validated on CPU (vLLM's full Scheduler+HiSparse won't run there), so wiring it would overclaim decisions (FID-5); live-invokability is tracked on #2610, needs a GPU oracle lane"
   },
   "connector:LMCacheConnectorV1": {
    "status": "refused",

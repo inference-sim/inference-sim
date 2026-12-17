@@ -58,32 +58,43 @@ func (h *HotBuffer) MustReadFromHost(residentUse int) bool {
 	return h.Free(residentUse) < h.watermark
 }
 
-// Lease grants a request up to blocks hot-buffer blocks from the shared pool, returning the blocks
-// granted. It is bounded by the shared pool's free-block count after the resident use the caller
-// reports — Free(residentUse) = pool - residentUse - held — so a lease never overdraws the pool the
-// resident KV already occupies.
+// Lease preallocates a request's hot region of `upfront` blocks against the shared pool,
+// ALL-OR-NOTHING, mirroring HiSparseCoordinator.try_preallocate_hot
+// (vllm/v1/hisparse/coordinator.py:502-522@3b3ffc97). The region is admitted only when both gates
+// pass, and on refusal nothing is leased (vLLM preallocates the FULL region on success, :519-520,
+// or block_pool.get_new_blocks raises on shortfall):
 //
-// SIMPLIFICATION (scaffold): this is a best-effort partial grant whose leases accumulate across
-// calls. vLLM's hot region is ALL-OR-NOTHING and can RECLAIM evictable blocks to fund a shortfall:
-// try_preallocate_hot (vllm/v1/hisparse/coordinator.py:502-522@3b3ffc97) returns False when
-// upfront > available (:514) or reclaimable < shortfall (:516-517), otherwise preallocates the
-// FULL region (:519-520 -> single_type_kv_cache_manager.py:3209-3222 -> block_pool.get_new_blocks,
-// which raises on shortfall). The all-or-nothing admission and reclaim-to-fund are NOT modelled
-// here yet and must be added when HiSparseCoordinator is wired in (#2610).
-func (h *HotBuffer) Lease(reqID string, blocks, residentUse int) int {
-	if blocks <= 0 {
-		return 0
+//   - it is non-empty and fits the free blocks the caller reports: upfront > 0 and upfront <=
+//     available, the `not upfront or upfront > available` guard (:516). `available` is the shared
+//     pool's free blocks for the region, Free(residentUse) less any blocks the overall allocation
+//     needs up front.
+//   - the clean resident blocks the allocation can release immediately cover the allocation's
+//     shortfall: reclaimable >= shortfall (:518, get_num_reclaimable_blocks). `shortfall` is the
+//     overall allocation's block shortfall the caller computes (0 when the step fits without
+//     reclaim); a running request's additional, not-yet-required hot groups add their missing
+//     blocks to it (:513-515).
+//
+// On admission the FULL region is leased and ok is true; the lease accumulates, so a running
+// request charging a further hot group adds to what it already holds. Both gates must pass, as in
+// the pin, so neither a region that does not fit nor one whose shortfall reclaim cannot fund is
+// ever partly granted.
+func (h *HotBuffer) Lease(reqID string, upfront, available, reclaimable, shortfall int) (ok bool) {
+	if upfront <= 0 || upfront > available {
+		return false
 	}
-	avail := h.Free(residentUse)
-	if avail < 0 {
-		avail = 0
+	if reclaimable < shortfall {
+		return false
 	}
-	if blocks > avail {
-		blocks = avail
+	// Never overdraw the shared pool itself: the hot-buffer blocks held, plus this region, must fit
+	// the pool (gpu_pool.get_num_free_blocks() is pool - residentUse - held and is never negative).
+	// `available` is the caller's free-block count; this self-protects against a stale or wrong one,
+	// restoring the invariant the deleted TestHotBufferLeaseNeverUnderflows asserted.
+	if h.held+upfront > h.pool {
+		return false
 	}
-	h.leases[reqID] += blocks
-	h.held += blocks
-	return blocks
+	h.leases[reqID] += upfront
+	h.held += upfront
+	return true
 }
 
 // Release returns a request's hot-buffer blocks to the shared pool: on finish, or once its reads
@@ -99,6 +110,18 @@ func (h *HotBuffer) Release(reqID string) {
 
 // Leased is the blocks a request currently holds.
 func (h *HotBuffer) Leased(reqID string) int { return h.leases[reqID] }
+
+// Leases is a copy of the per-request hot-buffer leases, for the trajectory snapshot. Requests with
+// no lease are omitted, as vLLM's hot managers hold no entry for them.
+func (h *HotBuffer) Leases() map[string]int {
+	out := make(map[string]int, len(h.leases))
+	for r, n := range h.leases {
+		if n > 0 {
+			out[r] = n
+		}
+	}
+	return out
+}
 
 // Held is the total hot-buffer blocks leased against the shared pool.
 func (h *HotBuffer) Held() int { return h.held }

@@ -6,7 +6,10 @@
 
 package hisparse
 
-import "fmt"
+import (
+	"fmt"
+	"sort"
+)
 
 // Dir is a page transfer's direction, SparseKVPageTransfer.restore
 // (vllm/v1/hisparse/types.py:11-18@3b3ffc97): restore defaults to false, so the zero value is a
@@ -91,6 +94,21 @@ func (t *Transfers) Complete(id int) (Job, bool) {
 
 // Pending is vllm:hisparse_pending_page_transfers: the jobs in flight.
 func (t *Transfers) Pending() int { return len(t.inflight) }
+
+// Inflight is the jobs currently in flight, in ascending job-id order (the order
+// coordinator.pending_spills is read for the trajectory snapshot).
+func (t *Transfers) Inflight() []Job {
+	ids := make([]int, 0, len(t.inflight))
+	for id := range t.inflight {
+		ids = append(ids, id)
+	}
+	sort.Ints(ids)
+	out := make([]Job, len(ids))
+	for i, id := range ids {
+		out[i] = t.inflight[id]
+	}
+	return out
+}
 
 // HasPendingPushWork is HiSparseConnector.has_pending_push_work, which returns
 // coordinator.has_pending_work() (connector.py:290-293@3b3ffc97): true while any transfer is in
