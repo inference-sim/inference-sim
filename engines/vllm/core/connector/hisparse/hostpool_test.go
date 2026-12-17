@@ -30,7 +30,7 @@ func TestHostPoolCapacityIsWholePages(t *testing.T) {
 
 // Allocate hands out distinct pages up to capacity.
 func TestHostPoolAllocateDistinctUpToCapacity(t *testing.T) {
-	p := NewHostPool(4, GiB) // 4 pages
+	p := NewHostPool(5, GiB) // 4 usable pages (capacity 5 less the null block)
 	ids := map[int]bool{}
 	for i := 0; i < 4; i++ {
 		id, ok := p.Allocate()
@@ -47,12 +47,37 @@ func TestHostPoolAllocateDistinctUpToCapacity(t *testing.T) {
 	}
 }
 
+// A pool of N blocks hands out only N-1 pages: block 0 is the null block, reserved as vLLM's
+// BlockPool reserves it (mtoslalibu review issue M3). Before the fix an N-block pool gave out N
+// pages, and a 2-block pool's first allocation already reported 100% usage while the second still
+// succeeded.
+func TestHostPoolBlocksReservesNullBlock(t *testing.T) {
+	// A 2-block pool has exactly one usable page.
+	p := NewHostPoolBlocks(2)
+	a, ok := p.Allocate()
+	if !ok || a == 0 {
+		t.Fatalf("first allocation of a 2-block pool: id=%d ok=%v, want a non-null id and true", a, ok)
+	}
+	if _, ok := p.Allocate(); ok {
+		t.Fatal("a 2-block pool handed out a second page; the null block's slot leaked")
+	}
+	// A 4-block pool has three usable pages; the first is not 100% usage.
+	q := NewHostPoolBlocks(4)
+	id, _ := q.Allocate()
+	if id == 0 {
+		t.Fatal("handed out the null block (id 0)")
+	}
+	if u := q.Usage(); u < 0.33 || u > 0.34 {
+		t.Fatalf("first-of-three usage %v, want ~1/3 (not 100%% on the first allocation)", u)
+	}
+}
+
 // Allocation reclaims a cached (synced, unpinned) page when the pool is full, mirroring
 // BlockPool.get_new_blocks popping a cached block from the free queue. It fails only when no page
 // is reclaimable. This is mtoslalibu review issue #2 — the old contract wrongly refused while
 // reclaimable pages existed. (Fails before the reclaim fix: the full pool returned ok=false.)
 func TestHostPoolAllocateReclaimsEvictable(t *testing.T) {
-	p := NewHostPool(2, GiB) // 2 pages
+	p := NewHostPool(3, GiB) // 2 usable pages (capacity 3 less the null block)
 	a, _ := p.Allocate()
 	b, _ := p.Allocate()
 	// Both write-backs complete, both requests release them and neither is pinned => both are
@@ -89,7 +114,7 @@ func TestHostPoolAllocateReclaimsEvictable(t *testing.T) {
 // while a is unsynced. (Fails before the fix: fresh pages joined the free queue, so the third
 // Allocate reclaimed the unsynced page a and returned ok=true.)
 func TestHostPoolAllocateFullUnsyncedRefuses(t *testing.T) {
-	p := NewHostPool(2, GiB)
+	p := NewHostPool(3, GiB) // 2 usable (capacity 3 less the null block)
 	a, _ := p.Allocate()
 	b, _ := p.Allocate()
 	_ = b
@@ -171,7 +196,7 @@ func TestHostPoolUsageCountsUnsyncedAsUsed(t *testing.T) {
 // A full pool of in-flight (unsynced) write-back targets refuses allocation AND reports ~100%
 // usage: the two readers of "free" agree that an unsynced page is used/non-reclaimable (M5/M6).
 func TestHostPoolUsageFullInflightIsSaturated(t *testing.T) {
-	p := NewHostPool(3, GiB) // total for usage is 3-1 = 2
+	p := NewHostPool(4, GiB) // 3 usable (capacity 4 less the null block); usage total is 4-1 = 3
 	for i := 0; i < 3; i++ {
 		if _, ok := p.Allocate(); !ok {
 			t.Fatalf("allocation %d failed", i)
@@ -290,7 +315,7 @@ func TestHostPoolEvictGuardsBadIDs(t *testing.T) {
 // After an evict, the pool's accounting is intact: a live page keeps its id, and fresh allocations
 // never collide with it (the double-free the guard prevents would have handed it out again).
 func TestHostPoolNoDoubleFreeCollision(t *testing.T) {
-	p := NewHostPool(4, GiB)
+	p := NewHostPool(5, GiB) // 4 usable (capacity 5 less the null block)
 	a, _ := p.Allocate()
 	b, _ := p.Allocate()
 	p.Pin(b)     // keep b live
@@ -313,7 +338,7 @@ func TestHostPoolNoDoubleFreeCollision(t *testing.T) {
 // A page under several device leases stays pinned until the last lease drops; once synced and
 // unpinned it is evictable.
 func TestHostPoolPinRefCount(t *testing.T) {
-	p := NewHostPool(1, GiB)
+	p := NewHostPool(2, GiB) // 1 usable (capacity 2 less the null block)
 	a, _ := p.Allocate()
 	p.Sync(a)    // write-back done
 	p.Release(a) // request released, so only the leases gate evictability
@@ -335,7 +360,7 @@ func TestHostPoolUnpinUnderflowPanics(t *testing.T) {
 			t.Fatal("unpin of an unleased page did not panic")
 		}
 	}()
-	p := NewHostPool(1, GiB)
+	p := NewHostPool(2, GiB) // 1 usable (capacity 2 less the null block)
 	a, _ := p.Allocate()
 	p.Unpin(a)
 }

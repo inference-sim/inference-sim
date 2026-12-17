@@ -53,8 +53,13 @@ func TestCoordinatorReviveWindowNoTransfer(t *testing.T) {
 	if c.PendingTransfers() != 0 || c.HostToDeviceBytes() != 0 {
 		t.Fatalf("a revive moved bytes: pending=%d h2d=%d, want 0 and 0", c.PendingTransfers(), c.HostToDeviceBytes())
 	}
-	if p := c.page("r", 0); p.State() != GPUCopy || p.NeedsWriteBack() {
-		t.Fatalf("after revive the page is %s needsWB=%v, want gpu-copy and clean", p.State(), p.NeedsWriteBack())
+	// A revived page is resident again and backed by its durable host copy: host-synced-resident,
+	// clean (no write-back owed), and re-releasable by a later UpdateResidency.
+	if p := c.page("r", 0); p.State() != HostSynced || p.NeedsWriteBack() {
+		t.Fatalf("after revive the page is %s needsWB=%v, want host-synced and clean", p.State(), p.NeedsWriteBack())
+	}
+	if released := c.UpdateResidency("r", []int{0}); released != 1 {
+		t.Fatalf("a revived host-synced page is not re-releasable: UpdateResidency released %d, want 1", released)
 	}
 }
 
@@ -88,8 +93,43 @@ func TestCoordinatorReadAfterReuseRestores(t *testing.T) {
 	if got, want := c.HostToDeviceBytes(), int64(1<<20); got != want {
 		t.Fatalf("host_to_device_bytes=%d, want %d (one page restored)", got, want)
 	}
-	if p := c.page("r", 0); p.State() != GPUCopy {
-		t.Fatalf("after restore the page is %s, want gpu-copy", p.State())
+	// A restored page is resident again, backed by the durable host copy: host-synced-resident and
+	// re-releasable, as vLLM keeps it in pinned_clean + valid_pages.
+	if p := c.page("r", 0); p.State() != HostSynced {
+		t.Fatalf("after restore the page is %s, want host-synced", p.State())
+	}
+	if released := c.UpdateResidency("r", []int{0}); released != 1 {
+		t.Fatalf("a restored host-synced page is not re-releasable: UpdateResidency released %d, want 1", released)
+	}
+}
+
+// Finishing a request with a write-back in flight does not leak its host page (mtoslalibu review:
+// before the fix, Finish released only synced pages, then CompleteTransfer found the page gone and
+// never freed the host block). The in-flight transfer is cancelled and the host page returns to the
+// pool (ref_cnt 0 on finish).
+func TestCoordinatorFinishDoesNotLeakInflightHostPage(t *testing.T) {
+	c := newTestCoordinator()
+	c.SealPage("r", 0)
+	job, ok := c.PlanWriteBack("r", 0) // write-back in flight, host page allocated, not yet synced
+	if !ok {
+		t.Fatal("planning the write-back failed")
+	}
+	if c.HostUsage() == 0 {
+		t.Fatal("an in-flight write-back's host page reads as 0 usage")
+	}
+	c.Finish("r")
+	if c.HostUsage() != 0 {
+		t.Fatalf("after Finish, host usage %v, want 0 (the in-flight page must not leak)", c.HostUsage())
+	}
+	if c.PendingTransfers() != 0 {
+		t.Fatalf("Finish left %d transfers in flight, want 0 (they must be cancelled)", c.PendingTransfers())
+	}
+	// A late completion for the cancelled transfer is a harmless no-op (the page is gone).
+	if c.CompleteTransfer(job) {
+		t.Fatal("a cancelled transfer's completion was accepted; it should be unknown")
+	}
+	if c.HostUsage() != 0 {
+		t.Fatalf("a late completion re-leaked the host page: usage %v, want 0", c.HostUsage())
 	}
 }
 

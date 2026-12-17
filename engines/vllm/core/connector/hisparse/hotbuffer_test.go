@@ -79,6 +79,28 @@ func TestHotBufferLeaseAllOrNothing(t *testing.T) {
 	}
 }
 
+// A lease never overdraws the shared pool itself, even when the caller passes an `available` that
+// does not account for what is already held (restores mtoslalibu review issue #3 under the
+// all-or-nothing API): held is bounded by the pool, so Free never goes negative. Probe from the
+// review: NewHotBuffer(10, 0), Lease("r", 5, 5, 0, 0) three times — the third must be refused.
+func TestHotBufferLeaseNeverOverdrawsPool(t *testing.T) {
+	h := NewHotBuffer(10, 0)
+	got := []bool{
+		h.Lease("r", 5, 5, 0, 0),
+		h.Lease("r", 5, 5, 0, 0),
+		h.Lease("r", 5, 5, 0, 0),
+	}
+	if got[0] != true || got[1] != true || got[2] != false {
+		t.Fatalf("admissions %v, want [true true false] (the third overdraws the 10-block pool)", got)
+	}
+	if h.Held() != 10 {
+		t.Fatalf("held %d, want 10 (the whole pool, never more)", h.Held())
+	}
+	if h.Free(0) < 0 {
+		t.Fatalf("Free(0)=%d underflowed the shared pool", h.Free(0))
+	}
+}
+
 // A refused region leaves the shared pool untouched: no partial grant can push Free negative.
 func TestHotBufferRefusedLeaseLeavesPoolIntact(t *testing.T) {
 	h := NewHotBuffer(10, 0)

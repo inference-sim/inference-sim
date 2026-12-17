@@ -330,12 +330,23 @@ func (c *Coordinator) Snapshot() Snapshot {
 func (c *Coordinator) Finish(req string) {
 	c.hot.Release(req)
 	delete(c.reads, req)
+	// Cancel the request's in-flight transfers: a finished request's blocks drop to ref_cnt 0, so no
+	// worker completion will (or should) arrive for them. Clearing the job links first stops a later
+	// CompleteTransfer from finding a now-untracked page and orphaning its host block.
+	for id, ref := range c.jobPage {
+		if ref.req == req {
+			c.transfers.Complete(id)
+			delete(c.jobPage, id)
+		}
+	}
 	for k, p := range c.pages {
 		if k.req == req {
-			// The request no longer references its host prefix: the host page becomes an evictable
-			// cached block (free), as a finished request's blocks drop to ref_cnt 0 in vLLM.
-			if p.HostID() >= 0 && c.host.Synced(p.HostID()) {
-				c.host.Release(p.HostID())
+			// The request no longer references its host page — whether the write-back completed, is
+			// still in flight, or a restore pinned it — so the slot returns to the pool (ref_cnt 0).
+			// ForceFree, not Release, because a not-yet-synced write-back target is never evictable
+			// and would otherwise leak (the bug the review caught).
+			if p.HostID() >= 0 {
+				c.host.ForceFree(p.HostID())
 			}
 			delete(c.pages, k)
 		}

@@ -85,6 +85,13 @@ func (h *HotBuffer) Lease(reqID string, upfront, available, reclaimable, shortfa
 	if reclaimable < shortfall {
 		return false
 	}
+	// Never overdraw the shared pool itself: the hot-buffer blocks held, plus this region, must fit
+	// the pool (gpu_pool.get_num_free_blocks() is pool - residentUse - held and is never negative).
+	// `available` is the caller's free-block count; this self-protects against a stale or wrong one,
+	// restoring the invariant the deleted TestHotBufferLeaseNeverUnderflows asserted.
+	if h.held+upfront > h.pool {
+		return false
+	}
 	h.leases[reqID] += upfront
 	h.held += upfront
 	return true

@@ -120,19 +120,21 @@ func (p *Page) ReleaseDevice() {
 	p.revivable = true
 }
 
-// Revive brings a page back to GPU use with NO transfer, the copies-map hit path
-// (coordinator.py:278-284@3b3ffc97). Two windows qualify: a HostSynced page whose device block is
-// still held, and a Cold page whose released block the pool has not yet reused (Revivable). In both
-// the page returns clean — its contents match the durable host copy — so no write-back is owed
-// until it is Touched. A Cold page whose block has been reused (ReuseBlock) is not revivable and
-// must Restore; ok is false there.
+// Revive brings a page back to resident use with NO transfer, the copies-map hit path
+// (coordinator.py:278-284@3b3ffc97). Two windows qualify: a HostSynced page (already resident with a
+// durable host copy — a no-op), and a Cold page whose released block the pool has not yet reused
+// (Revivable), which comes back resident by adopting its surviving GPU copy. In both the page is
+// left HOST-SYNCED (resident, clean, backed by the durable host copy) — vLLM adds an adopted page to
+// pinned_clean and keeps it in valid_pages (coordinator.py:290-298@3b3ffc97), so it is
+// host-synced-resident and can be released again by a later update_residency, and owes no write-back
+// (NeedsWriteBack is false). A Cold page whose block has been reused (ReuseBlock) is not revivable
+// and must Restore; ok is false there.
 func (p *Page) Revive() (ok bool) {
 	switch {
 	case p.state == HostSynced:
-		p.state = GPUCopy
-		return true
+		return true // already resident with a durable host copy
 	case p.state == Cold && p.revivable:
-		p.state = GPUCopy
+		p.state = HostSynced
 		p.dirty = false
 		p.revivable = false
 		return true
@@ -164,23 +166,27 @@ func (p *Page) StartRestore() {
 	p.revivable = false
 }
 
-// FinishRestore completes a restore: the page is a GPU copy again, backed by its host page (clean,
-// so it need not be written back before its next release). It panics unless a restore is in flight.
+// FinishRestore completes a restore: the page is resident again, backed by its durable host page,
+// so it is host-synced (clean — it need not be written back before its next release — and
+// re-releasable by a later update_residency, as vLLM keeps a restored page in pinned_clean +
+// valid_pages). It panics unless a restore is in flight.
 func (p *Page) FinishRestore() {
 	if p.state != Restore {
 		panic(fmt.Sprintf("hisparse: finish restore of a %s page", p.state))
 	}
-	p.state = GPUCopy
+	p.state = HostSynced
 	p.dirty = false
 }
 
-// Touch marks a GPU copy as having content not yet durable on host, so a later release must spill
-// it first. A page restored from a durable host copy (FinishRestore) is clean until touched. It
-// panics unless the page is a GPU copy.
+// Touch records new content written into a resident page, so its host copy is now stale and a
+// later release must spill it first: the page becomes a dirty GPU copy. A revived or restored page
+// (HostSynced, clean, backed by a durable host copy) is clean until touched; touching it makes it
+// dirty again. It panics on a page that is not resident (a write-back/restore in flight, or cold).
 func (p *Page) Touch() {
-	if p.state != GPUCopy {
+	if p.state != GPUCopy && p.state != HostSynced {
 		panic(fmt.Sprintf("hisparse: touch of a %s page", p.state))
 	}
+	p.state = GPUCopy
 	p.dirty = true
 }
 

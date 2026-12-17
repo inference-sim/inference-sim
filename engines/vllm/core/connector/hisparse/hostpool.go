@@ -132,8 +132,12 @@ func (p *HostPool) Evictable(id int) bool {
 // block_pool.py:697-711@3b3ffc97) is never reclaimed from under its in-flight write-back. ok is
 // false only when the pool holds no free slot and no reclaimable page. A reclaimed or fully-freed
 // id is reused, so ids stay bounded by the high-water mark.
+//
+// The usable capacity is capacity-1: block 0 is the null block, reserved and never handed out, as
+// vLLM's BlockPool reserves it (block_pool.py:164@3b3ffc97). So the pool is full at capacity-1
+// live pages, matching get_num_free_blocks over capacity-1.
 func (p *HostPool) Allocate() (id int, ok bool) {
-	if len(p.alloc) >= p.capacity {
+	if len(p.alloc) >= p.capacity-1 {
 		// The pool is full: evict the oldest reclaimable page, as get_new_blocks pops a cached
 		// block from the free queue. If the queue is empty, every page is either a live write-back
 		// target or pinned, and allocation fails.
@@ -186,6 +190,22 @@ func (p *HostPool) Release(id int) {
 
 // Synced reports whether a page's write-back has completed.
 func (p *HostPool) Synced(id int) bool { return p.synced[id] }
+
+// ForceFree returns a host page to the pool unconditionally — regardless of its synced, pinned or
+// released state — for when the request that owns it finishes: its blocks drop to ref_cnt 0, so any
+// in-flight write-back or restore against it is abandoned and the slot is reclaimed. It is a no-op
+// on an unallocated id, so a finish that races a completion cannot double-free.
+func (p *HostPool) ForceFree(id int) {
+	if !p.alloc[id] {
+		return
+	}
+	p.removeFromEvictQ(id)
+	delete(p.alloc, id)
+	delete(p.synced, id)
+	delete(p.released, id)
+	delete(p.pinned, id)
+	p.freeIDs = append(p.freeIDs, id)
+}
 
 // Pin records a device lease that reads a host page (a restore in flight, or a revivable GPU
 // copy): the page may not be evicted while pinned, so it leaves the free queue on its first lease.

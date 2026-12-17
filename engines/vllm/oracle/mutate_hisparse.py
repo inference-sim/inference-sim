@@ -7,9 +7,14 @@ surface is too thin — widen it. Mirrors oracle/mutate_* for the other connecto
 run the gating test, require a non-zero exit, revert.
 
 Three decisions are pinned by the real-vLLM golden (run `go test -run TestHiSparseAgainstVLLM`):
-  - hot-admit        HotBuffer.Lease's reclaim gate (the all-or-nothing + reclaim admission).
-  - revive-vs-restore Page.ReuseBlock closing the copies-map window (cold_revivable -> cold_reused).
-  - host-page select HostPool.Allocate's id assignment (the host_block_id a write-back targets).
+  - hot-admit         HotBuffer.Lease's reclaim gate (the all-or-nothing + reclaim admission).
+  - revivability window Page.ReuseBlock closing the copies-map window (cold_revivable -> cold_reused):
+                       WHICH released pages stay revivable vs are dropped on block reuse. (The Read
+                       ACTION a page then takes — revive with no transfer vs restore with host-to-
+                       device bytes — is NOT oracle-exercised: no golden drives Read. It is modelled
+                       and unit-tested, disclosed in status.json. So this mutant pins the window, not
+                       the action.)
+  - host-page select  HostPool.Allocate's id assignment (the host_block_id a write-back targets).
 The fourth, eviction order, is a documented FIFO stand-in for vLLM's LRU (hostpool.go; not oracle-
 matched), so its teeth are the host-pool unit test's FIFO-victim assertion
 (TestHostPoolAllocateReclaimsEvictable), run instead of the diff-test.
