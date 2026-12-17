@@ -462,7 +462,8 @@ func replayPolicy(t *testing.T, calls []fid5Call) {
 			for _, g := range arg[[][]string](t, c, "groups") {
 				groups = append(groups, keys(t, g))
 			}
-			p.onRequestFinished(groups, ctxs.get(t, c))
+			// This fixture drives the LRU policy, which ignores insertionOnly/reused.
+			p.onRequestFinished(groups, nil, nil, ctxs.get(t, c))
 			same(t, i, c, nil)
 		case "evict":
 			prot := map[Key]bool{}

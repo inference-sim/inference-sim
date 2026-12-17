@@ -182,16 +182,17 @@ func ResolveKVOffload(block *KVOffloadBlock, devices map[string]KVOffloadDevice,
 		cfg.TokensPerHash = gpuBlockSizeTokens
 	}
 
-	// eviction_policy: vLLM default "lru".
+	// eviction_policy: vLLM default "lru". The OffloadingConnector's CPU tier models both in-tree
+	// policies the CPUOffloadingSpec registers (cpu/policies/factory.py:85-91@3b3ffc97): lru
+	// (cpu.go) and arc (arc.go, #2481). Anything else (an out-of-tree cache_policy_module_path) is
+	// refused here, at config time, rather than reaching the cache's constructor as a panic.
 	cfg.EvictionPolicy = "lru"
 	if block.EvictionPolicy != nil {
 		cfg.EvictionPolicy = *block.EvictionPolicy
 	}
-	// The offload cache simulates LRU only; vLLM's other in-tree policy (arc) is refused here,
-	// at config time, rather than reaching the cache's constructor as a panic.
-	if cfg.EvictionPolicy != "lru" {
+	if cfg.EvictionPolicy != "lru" && cfg.EvictionPolicy != "arc" {
 		return cfg, fmt.Errorf("kv_offload: eviction_policy %q is not simulated; the offload cache "+
-			"is LRU (vLLM's arc is not yet modelled)", cfg.EvictionPolicy)
+			"models lru and arc", cfg.EvictionPolicy)
 	}
 
 	// offload_prompt_only: vLLM DEFAULT TRUE (trap 1).
