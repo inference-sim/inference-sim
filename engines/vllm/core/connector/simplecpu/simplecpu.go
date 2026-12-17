@@ -13,6 +13,8 @@
 
 package simplecpu
 
+import "reflect"
+
 // Medium is the router tier a stored block is labelled with: the CPU backend publishes "cpu"
 // (MEDIUM_CPU), the disk backend "storage" (MEDIUM_STORAGE) (manager.py:185@3b3ffc97).
 type Medium int
@@ -178,10 +180,21 @@ type Scheduler struct {
 // CPU hit (the warn-and-skip path). Zero in normal operation.
 func (s *Scheduler) NoPendingHitSkips() int { return s.noPendingHitSkips }
 
-// New builds a scheduler over a host pool and the engine's GPU block pool
-// (bind_gpu_block_pool). cpu is sized at cfg.NumCPUBlocks. gpu is nil until bound (the lazy and
-// eager store short-circuit on a nil pool); pass a typed-nil *BlockPool as the interface's nil.
+// New builds a scheduler over a host pool and the engine's GPU block pool, which it binds at
+// construction (bind_gpu_block_pool, simple_cpu_offload_connector.py:303@3b3ffc97). cpu is sized at
+// cfg.NumCPUBlocks. gpu MUST be a live, non-nil pool: unlike vLLM — whose _gpu_block_pool starts
+// None and is bound in a later call, so its stores guard against the unbound window
+// (manager.py:228, 651, 712, 1307@3b3ffc97) — this port has no bind-later window and refuses a nil
+// pool rather than offer a nil-safety it cannot honour. A GPUPool is backed by a pointer
+// (*BlockPool or *GPUBridge), so a typed-nil pointer is NOT the interface's nil and would not trip
+// an `== nil` check; New detects it by reflection and panics loudly, as a wiring bug, rather than
+// deferring to a later nil-deref inside the stores (the engine's buildSimpleOffload always binds a
+// real GPUBridge, so this never fires in normal operation).
 func New(cfg Config, cpu *BlockPool, gpu GPUPool) *Scheduler {
+	if v := reflect.ValueOf(gpu); gpu == nil || (v.Kind() == reflect.Pointer && v.IsNil()) {
+		panic("simplecpu: New requires a bound, non-nil GPU block pool (bind_gpu_block_pool); " +
+			"got a nil GPUPool, which the stores cannot short-circuit safely")
+	}
 	if cfg.WorldSize < 1 {
 		cfg.WorldSize = 1
 	}
@@ -378,7 +391,10 @@ func (s *Scheduler) prepareStoreSpecs(step StepInput) (gpu, cpu []int, reqIDs []
 // queue from the eviction end, offloading hashed non-null blocks not already on the host, until
 // target_free blocks are covered or host capacity is reached.
 func (s *Scheduler) prepareLazyStore() (gpu, cpu []int, reqIDs []string) {
-	if s.gpu == nil || s.cfg.TargetFree <= 0 {
+	// New guarantees s.gpu is bound (non-nil), so only the eager/no-target case short-circuits here;
+	// vLLM's extra `gpu_pool is None` guard (manager.py:651@3b3ffc97) covers its bind-later window,
+	// which this port does not have.
+	if s.cfg.TargetFree <= 0 {
 		return nil, nil, nil
 	}
 	numCPUFree := s.cpu.GetNumFreeBlocks()
@@ -411,9 +427,8 @@ func (s *Scheduler) prepareLazyStore() (gpu, cpu []int, reqIDs []string) {
 // (non-boundary) path: preemption resets a request's cursor, then each scheduled request's
 // confirmed-computed blocks are offloaded. (Mamba boundary-state hand-offs are oracle-gated.)
 func (s *Scheduler) prepareEagerStore(step StepInput) (gpu, cpu []int, reqIDs []string) {
-	if s.gpu == nil {
-		return nil, nil, nil
-	}
+	// New guarantees s.gpu is bound (non-nil); vLLM's `gpu_block_pool is None` early return
+	// (manager.py:712@3b3ffc97) covers its bind-later window, which this port does not have.
 	preempted := map[string]bool{}
 	for _, rid := range step.Preempted {
 		preempted[rid] = true
@@ -683,7 +698,9 @@ func (s *Scheduler) RequestFinishedAllGroups(r *Request, groupBlockIDs []int) bo
 // fine-grained partial-tail source is oracle-gated.)
 func (s *Scheduler) queueFinishedEagerStore(r *Request, groupBlockIDs []int) {
 	st := s.reqsToStore[r.ID]
-	if st == nil || s.gpu == nil {
+	// New guarantees s.gpu is bound (non-nil); vLLM also guards `gpu_pool is None`
+	// (manager.py:1307@3b3ffc97) for its bind-later window, which this port does not have.
+	if st == nil {
 		return
 	}
 	// Point the cursor view at the finish-time full table for selection.

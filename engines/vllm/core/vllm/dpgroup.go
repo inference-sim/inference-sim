@@ -165,6 +165,11 @@ func newDPGroup(st settings, pricer Pricer) (*DPGroup, error) {
 			// (the engine block's bytes are one engine's), and numbers its jobs the same way.
 			e.off.stride, e.off.lane = n, i
 		}
+		if e.simpleOff != nil {
+			// Likewise the SimpleCPUOffloadConnector: each rank runs its own worker over its own host
+			// pool and numbers its transfers the same way, so a group's ranks' IDs stay distinct.
+			e.simpleOff.stride, e.simpleOff.lane = n, i
+		}
 		g.ranks = append(g.ranks, &rankState{e: e})
 		g.dp.Ranks = append(g.dp.Ranks, e.core)
 		g.dp.Waves = append(g.dp.Waves, &core.Wave{PrefillScheduleInterval: st.dp.prefillInterval,

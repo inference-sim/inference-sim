@@ -79,6 +79,34 @@ func TestSimpleOffloadWorkerPricesTheMovePerBackend(t *testing.T) {
 	}
 }
 
+// TestSimpleOffloadWorkerDPRanksIssueDistinctIDs checks that in a data-parallel group each rank's
+// transfers get distinct IDs (stride, lane), as the OffloadingConnector's do: rank lane of stride
+// issues lane+1, lane+1+stride, ... Without the stride/lane the group set, every rank would number
+// 1, 2, 3 and collide (the group tells transfers apart by ID alone at TransferDone).
+func TestSimpleOffloadWorkerDPRanksIssueDistinctIDs(t *testing.T) {
+	const n = 3 // a 3-rank data-parallel group
+	seen := map[engine.TransferID]int{}
+	for lane := 0; lane < n; lane++ {
+		o := newSimpleOffload(workerBlockSize, 1, plan.Endpoint{}, placement.CPUDRAM, "cpu")
+		o.stride, o.lane = n, lane // set as newDPGroup sets them
+		for k := 0; k < 3; k++ {
+			id := o.newID()
+			if prev, dup := seen[id]; dup {
+				t.Fatalf("rank %d issued transfer ID %d already issued by rank %d (DP collision)", lane, id, prev)
+			}
+			seen[id] = lane
+		}
+	}
+	if len(seen) != n*3 {
+		t.Fatalf("expected %d distinct IDs across the %d-rank group, got %d", n*3, n, len(seen))
+	}
+	// An engine alone (stride 0) still issues the plain 1, 2, 3.
+	solo := newSimpleOffload(workerBlockSize, 1, plan.Endpoint{}, placement.CPUDRAM, "cpu")
+	if a, b, c := solo.newID(), solo.newID(), solo.newID(); a != 1 || b != 2 || c != 3 {
+		t.Fatalf("a lone worker issued %d,%d,%d, want 1,2,3", a, b, c)
+	}
+}
+
 // TestSimpleOffloadWorkerReportsCompletions checks that a store reports its world_size count at once
 // and a load reports its requests in finished_recving, both only after the transfer is done.
 func TestSimpleOffloadWorkerReportsCompletions(t *testing.T) {

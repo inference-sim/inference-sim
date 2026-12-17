@@ -44,8 +44,11 @@ type simpleOffload struct {
 	at        plan.Endpoint
 	device    string
 	label     string
-	// next is the last transfer ID issued (IDs 1, 2, 3 ...; the connector runs alone).
-	next engine.TransferID
+	// next is the last transfer ID issued. stride and lane make a data-parallel group's ranks'
+	// IDs distinct, as the OffloadingConnector's do (offload.go): rank r of n issues IDs r+1,
+	// r+1+n, ... A zero stride is an engine alone, whose IDs are 1, 2, 3 ...
+	next         engine.TransferID
+	stride, lane int
 	// inflight are the transfers in flight, by ID, with what each is.
 	inflight map[engine.TransferID]*simpleXfer
 	// early are transfers reported complete by a preemption flush, whose later TransferDone is
@@ -127,10 +130,11 @@ func (o *simpleOffload) transfer(id engine.TransferID, req string, kind engine.T
 		Move: plan.Transfer{Tokens: units.Tokens(tokens), From: o.at, To: o.at, Tier: o.device, Kind: moveKind}}
 }
 
-// newID is the next transfer's ID (1, 2, 3 ...).
+// newID is the next transfer's ID, distinct across a data-parallel group's ranks (stride, lane),
+// as the OffloadingConnector's are: rank lane of stride issues lane+1, lane+1+stride, ...
 func (o *simpleOffload) newID() engine.TransferID {
 	o.next++
-	return o.next
+	return (o.next-1)*engine.TransferID(max(o.stride, 1)) + engine.TransferID(o.lane) + 1
 }
 
 // done records a transfer's end for the next applied output. A failed transfer is refused as not
