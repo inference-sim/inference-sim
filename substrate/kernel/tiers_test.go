@@ -25,6 +25,7 @@ var tierBefore = map[string][3]float64{
 	"cpu_dram":           {27058, 46089, 19.3},
 	"s3":                 {1000, 1000, 30000},
 	"nvme_gen4_raid0_8x": {50000, 30000, 100},
+	"nvme_gen4_local":    {6900, 4100, 100},
 }
 
 // tierCases builds a small model on every catalog chip with the deployment offloading to every
@@ -269,8 +270,9 @@ func TestOnlyTheTiersADeploymentUsesAreReported(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if o, s := count(k); o != 18 || s != 18 {
-			t.Errorf("%s: six tiers named, %d tier origins and %d selected, want 18 of each", c.in.Chip.Name, o, s)
+		want := len(tierBefore) * len([3]float64{}) // one origin per term of every catalog tier
+		if o, s := count(k); o != want || s != want {
+			t.Errorf("%s: %d tiers named, %d tier origins and %d selected, want %d of each", c.in.Chip.Name, len(tierBefore), o, s, want)
 		}
 		step := k.StepTime(kernel.Batch{DecodeThreshold: 1, Reqs: []kernel.ReqShape{{Scheduled: 1, Computed: 100, PromptLen: 101}}})
 		if strings.HasPrefix(step.Trust.Entry, coefficient.OffloadTierPrefix) {

@@ -226,9 +226,10 @@ func buildOffload(s *sched.Scheduler, c *offloadConfig, spec sched.Spec, method 
 			"modelled and diff-tested against vLLM 3b3ffc97 (core/connector/simplecpu, oracle/scenarios/simplecpu, "+
 			"TestSimpleCPUAgainstVLLM at 0 mismatches; registry/connectors.yaml marks it modelled), but the "+
 			"worker-side transfer-latency pricing through the engine (the started/done/take translation, as "+
-			"offload.go does for the OffloadingConnector; the disk backend also needs a cited disk/SSD coefficient) "+
-			"is not yet wired, a follow-up (%s); until then a live run is refused so offload does not run with "+
-			"unpriced transfers", issueSim+"3114")
+			"offload.go does for the OffloadingConnector) is not yet wired (the disk backend's cited disk/SSD "+
+			"coefficient is in place: offload_tier_nvme_gen4_local, registry cost-model-offload-tiers, catalog "+
+			"devices/storage.yaml nvme_gen4_local), a follow-up (%s); until then a live run is refused so offload "+
+			"does not run with unpriced transfers", issueSim+"3114")
 	}
 	if c.Connector != "OffloadingConnector" {
 		return nil, fmt.Errorf("vllm: kv_offload.connector %q is not modelled through the engine (modelled: "+
