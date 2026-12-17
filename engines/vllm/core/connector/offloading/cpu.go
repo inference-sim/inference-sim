@@ -284,13 +284,18 @@ func newCPUManager(numChunks int) *cpuManager {
 }
 
 // newCPUManagerPolicy builds a CPU manager with the named eviction policy (cpu/spec.py:238@3b3ffc97):
-// "lru" (default, cpu.go) or "arc" (arc.go). An unknown name falls back to LRU; the build layer
-// (core/build/offload.go) and the connector's Check refuse anything else before reaching here.
-func newCPUManagerPolicy(numChunks int, evictionPolicy string) *cpuManager {
-	if evictionPolicy == "arc" {
-		return &cpuManager{numChunks: numChunks, pol: newARC(numChunks), accesses: map[string]*cacheAccess{}, deferred: map[int]bool{}}
+// "" (vLLM's default) or "lru" (cpu.go), or "arc" (arc.go). The build layer (core/build/offload.go)
+// and the connector's Check refuse anything else before reaching here, so an unknown non-empty name
+// is a wiring bug and is refused rather than silently degraded to LRU (R1).
+func newCPUManagerPolicy(numChunks int, evictionPolicy string) (*cpuManager, error) {
+	switch evictionPolicy {
+	case "", "lru":
+		return newCPUManager(numChunks), nil
+	case "arc":
+		return &cpuManager{numChunks: numChunks, pol: newARC(numChunks), accesses: map[string]*cacheAccess{}, deferred: map[int]bool{}}, nil
+	default:
+		return nil, fmt.Errorf("offloading: unknown eviction policy %q (want lru or arc)", evictionPolicy)
 	}
-	return newCPUManager(numChunks)
 }
 
 // reqAccess is ReqContext (vllm/v1/kv_offload/base.py@3b3ffc97) as the manager and the policy read

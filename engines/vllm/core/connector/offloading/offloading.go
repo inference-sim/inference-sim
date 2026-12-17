@@ -393,7 +393,10 @@ func New(cfg Config) (*Scheduler, error) {
 	if cfg.Workers == 0 {
 		cfg.Workers = 1
 	}
-	cpu := newCPUManagerPolicy(cfg.NumChunks, cfg.EvictionPolicy)
+	cpu, err := newCPUManagerPolicy(cfg.NumChunks, cfg.EvictionPolicy)
+	if err != nil {
+		return nil, err
+	}
 	var mgr Manager = cpuTier{cpu}
 	if cfg.Manager != nil {
 		var err error

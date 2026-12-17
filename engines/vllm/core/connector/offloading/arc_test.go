@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // Behavioral contracts for the ARC cache policy (arc.go), the port of
 // vllm/v1/kv_offload/cpu/policies/arc.py at 3b3ffc97. Expected states are derived by tracing that
-// source (and cross-checked against the real ARCCachePolicy during development); the oracle diff
-// test (arc_diff_test.go) proves the port step for step against the real policy on CI.
+// source (and cross-checked against the real ARCCachePolicy during development); the FID-5 interface
+// oracle (fid5_test.go's TestThePortAnswersEveryOffloadInterfaceCallAsVLLMDoes, over the direct-arc-*
+// traces of testdata/golden-fid5) proves the port against the real policy's own answers on CI.
 package offloading
 
 import (
@@ -211,7 +212,8 @@ func TestARCEvictProtectedSkipped(t *testing.T) {
 	insertReady(p, r1, ak("a"), 0)
 	insertReady(p, r1, ak("b"), 1)
 	insertReady(p, r1, ak("c"), 2)
-	// Draining is tail-first (d... c, b, a); protect c, so the two taken are d? none; tail is c(skip),b,a.
+	// r1 is still running, so its T1 chunks drain tail first (c, b, a by position); c is protected
+	// and skipped, so evict(2) takes b then a.
 	ev := p.evict(2, map[Key]bool{ak("c"): true})
 	if got := evKeys(ev); got != "b/0 a/0" {
 		t.Fatalf("evict(2, protect c) = %s, want b/0 a/0", got)
@@ -221,6 +223,48 @@ func TestARCEvictProtectedSkipped(t *testing.T) {
 	}
 	if !p.t1.has(ak("c")) {
 		t.Fatalf("protected c was evicted: %s", arcState(p))
+	}
+}
+
+// TestARCGhostHitB2ShrinksTarget exercises the B2 branch of adaptive learning: a,b are promoted to
+// T2 (reused by a finished request), three B1 ghost hits grow the target to 3, b is evicted from T2
+// to the B2 ghost list, and a store miss on that B2 ghost shrinks the target by max(1, |B1|/|B2|)=2,
+// from 3 to 1 (arc.py _adapt_to_ghost_hit B2 branch, 148-152@3b3ffc97).
+func TestARCGhostHitB2ShrinksTarget(t *testing.T) {
+	p := newARC(4)
+	// a,b -> T2 via reuse by a finished request.
+	r1 := mkReq("r1", ak("a"), ak("b"))
+	insertReady(p, r1, ak("a"), 0)
+	insertReady(p, r1, ak("b"), 1)
+	p.onRequestFinished([][]Key{{ak("a"), ak("b")}}, map[Key]bool{ak("a"): true, ak("b"): true}, nil, r1)
+	r2 := mkReq("r2", ak("a"), ak("b"))
+	p.onRequestAccess([]Key{ak("a"), ak("b")}, r2)
+	p.onRequestFinished([][]Key{{ak("a"), ak("b")}}, nil, map[Key]bool{ak("a"): true, ak("b"): true}, r2)
+	// c,d fill T1 then evict to B1; three B1 ghost hits grow the target to 3.
+	r3 := mkReq("r3", ak("c"), ak("d"))
+	insertReady(p, r3, ak("c"), 2)
+	insertReady(p, r3, ak("d"), 3)
+	p.onRequestFinished([][]Key{{ak("c"), ak("d")}}, map[Key]bool{ak("c"): true, ak("d"): true}, nil, r3)
+	if ev := p.evict(2, nil); evKeys(ev) != "d/0 c/0" {
+		t.Fatalf("evict(2) = %s, want d/0 c/0", evKeys(ev))
+	}
+	for _, h := range []string{"c", "d", "c"} {
+		p.onStoreMiss([]Key{ak(h)}, mkReq("miss"))
+	}
+	if p.target != 3 {
+		t.Fatalf("after 3 B1 ghost hits target = %g, want 3", p.target)
+	}
+	// T1 is empty and target 3 > 0, so the next eviction comes from T2, filling B2.
+	if ev := p.evict(1, nil); evKeys(ev) != "b/0" {
+		t.Fatalf("evict(1) = %s, want b/0 (from T2)", evKeys(ev))
+	}
+	if !p.b2.has(ak("b")) {
+		t.Fatalf("B2 not populated: %s", arcState(p))
+	}
+	// A store miss on the B2 ghost shrinks the target: delta = max(1, |B1|/|B2|) = max(1, 2/1) = 2.
+	p.onStoreMiss([]Key{ak("b")}, mkReq("miss2"))
+	if got := arcState(p); got != "t1=[] t2=[a/0] b1=[d/0 c/0] b2=[b/0] target=1" {
+		t.Fatalf("after B2 ghost hit: %s", got)
 	}
 }
 

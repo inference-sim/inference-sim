@@ -237,7 +237,7 @@ func insortPosKey(s *[]posKey, x posKey) {
 	(*s)[i] = x
 }
 
-// arcPolicy is ARCCachePolicy (cpu/policies/arc.py:26-381@3b3ffc97).
+// arcPolicy is ARCCachePolicy (cpu/policies/arc.py:26-380@3b3ffc97).
 type arcPolicy struct {
 	capacity     int
 	target       float64 // target_t1_size
@@ -716,8 +716,16 @@ func (e *arcEvict) nextT1Candidate(retained bool) (Key, *chunk, bool) {
 		return k, c, true
 	}
 	firstState := e.p.runningByReq[owners.first()]
-	e.pushDraining(firstState, nil) // arc.py asserts this pushed
-	return e.takeTail(retained)     // arc.py asserts this is not None
+	// The scan reached the oldest T1 chunk of a running request, so that request has it to give:
+	// both the push and the drained candidate are invariants (arc.py:322, 324 assert them).
+	if !e.pushDraining(firstState, nil) {
+		panic("offloading: ARC evict could not drain a running request's oldest T1 chunk")
+	}
+	k, c, ok = e.takeTail(retained)
+	if !ok {
+		panic("offloading: ARC evict drained no candidate from a running request's T1 chunk")
+	}
+	return k, c, true
 }
 
 // orderRequestKeys is order_request_keys (cpu/policies/base.py:10-22@3b3ffc97): one head-to-tail

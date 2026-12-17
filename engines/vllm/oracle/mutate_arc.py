@@ -26,12 +26,15 @@ MUTANTS = [
      "\t\t\tc, _ := p.t1.pop(k)\n\t\t\tp.t2.set(k, c)", "\t\t\tc, _ := p.t1.pop(k)\n\t\t\tp.t1.set(k, c)"),
     ("A4", "a B1 ghost hit grows the adaptive T1 target", ARC,
      "\t\tp.target = p.target + delta", "\t\tp.target = p.target - delta"),
+    ("A6", "a B2 ghost hit shrinks the adaptive T1 target", ARC,
+     "\t\tp.target = p.target - delta", "\t\tp.target = p.target + delta"),
     ("A5", "an insertion-only key keeps tail-to-head recency at request finish", ARC,
      "\t\t\tif p.t1.has(k) {\n\t\t\t\tp.t1.moveToEnd(k)", "\t\t\tif p.t1.has(k) {\n\t\t\t\t_ = k"),
 ]
 
 # Mutants no interface trace can catch (none for ARC: the committed sequences expose each behaviour
-# through an eviction or lookup answer, including the adaptive target via arc-ghost-adapt).
+# through an eviction or lookup answer, including the adaptive target's growth via arc-ghost-adapt
+# and its shrink via arc-ghost-shrink).
 EQUIVALENT: dict = {}
 
 
