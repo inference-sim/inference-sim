@@ -78,7 +78,12 @@ func TestPrecisePrefix_PinsSharedKeysUntilTheLastRemoval(t *testing.T) {
 	b := []sim.TokenID{1, 2, 5, 6}
 	ha, hb := hashBlock("", a), hashBlock("", b)
 	before := c.canonical(a)
-	for _, e := range []sim.KVEvent{{Hash: ha, Tokens: a}, {Hash: ha, Tier: "cpu"}, {Hash: hb, Tokens: b}} {
+	for _, e := range []sim.KVEvent{
+		{Hash: ha, Tokens: a},
+		{Hash: ha, Tokens: a}, // a second pod stores the same GPU page
+		{Hash: ha, Tier: "cpu"},
+		{Hash: hb, Tokens: b},
+	} {
 		if err := c.pinBlock(e); err != nil {
 			t.Fatal(err)
 		}
@@ -87,9 +92,11 @@ func TestPrecisePrefix_PinsSharedKeysUntilTheLastRemoval(t *testing.T) {
 		c.canonical([]sim.TokenID{9, 8, 7, 6, 5, 4})
 		return c.canonical(a)
 	}
-	c.unpinBlock(ha)
-	if got := churn(); !slices.Equal(got, before) {
-		t.Fatalf("a tier still holds the page, but its tokens changed from %v to %v", before, got)
+	for remaining := 2; remaining > 0; remaining-- {
+		c.unpinBlock(ha)
+		if got := churn(); !slices.Equal(got, before) {
+			t.Fatalf("%d copies remain, but the page's tokens changed from %v to %v", remaining, before, got)
+		}
 	}
 	c.unpinBlock(ha)
 	if got := churn(); !slices.Equal(got[:2], before[:2]) || slices.Equal(got[2:], before[2:]) {

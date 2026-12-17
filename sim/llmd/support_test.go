@@ -231,7 +231,7 @@ func TestCheckEngineSignals(t *testing.T) {
 		{"implicit extractor, vllm pods", embed.Requirements{Extractors: []embed.MetricsExtractor{vllm}}, []map[string]string{{"llm-d.ai/engine-type": "vllm"}}, ""},
 		{"implicit extractor, an sglang pod", embed.Requirements{Extractors: []embed.MetricsExtractor{vllm}}, []map[string]string{{"llm-d.ai/engine-type": "sglang"}}, `"sglang" engine`},
 		{"smaller divisor", embed.Requirements{PrefixIndexes: []embed.PrefixIndex{{Name: "p", BlockSize: 8}}}, nil, ""},
-		{"smaller non-divisor", embed.Requirements{PrefixIndexes: []embed.PrefixIndex{{Name: "p", BlockSize: 7}}}, nil, "KV block size is 16"},
+		{"smaller non-divisor", embed.Requirements{PrefixIndexes: []embed.PrefixIndex{{Name: "p", BlockSize: 7}}}, nil, "tokenProcessorConfig.blockSizeTokens must divide it evenly (for example, 16 or 8)"},
 		{"larger block", embed.Requirements{PrefixIndexes: []embed.PrefixIndex{{Name: "p", BlockSize: 64}}}, nil, "KV block size is 16"},
 		{"zero block size", embed.Requirements{PrefixIndexes: []embed.PrefixIndex{{Name: "p"}}}, nil, "KV block size is 16"},
 		{"KV-event engine", embed.Requirements{PrefixIndexes: []embed.PrefixIndex{{Name: "p", BlockSize: 16, EngineType: "sglang"}}}, nil, "reads sglang KV events"},
@@ -254,6 +254,19 @@ func TestCheckEngineSignals(t *testing.T) {
 				t.Fatalf("checkEngineSignals = %v, want %q", err, tc.want)
 			}
 		})
+	}
+}
+
+// Check the same producer against each pool's resolved page size (SIM-22).
+func TestCheckEngineSignals_PrecisePrefixPageSizes(t *testing.T) {
+	req := embed.Requirements{PrefixIndexes: []embed.PrefixIndex{{Name: "p", BlockSize: 16}}}
+	for _, page := range []int{16, 64} {
+		if err := checkEngineSignals(req, nil, page); err != nil {
+			t.Errorf("16-token keys over %d-token pages: %v", page, err)
+		}
+	}
+	if err := checkEngineSignals(req, nil, 25); err == nil || !strings.Contains(err.Error(), "KV block size is 25") || strings.Contains(err.Error(), "or 12") {
+		t.Errorf("want a refusal for 25-token pages without suggesting an invalid half page, got %v", err)
 	}
 }
 

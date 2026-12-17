@@ -261,8 +261,12 @@ func checkTopologyLabels(t embed.Topology) error {
 func checkEngineSignals(req embed.Requirements, podLabels []map[string]string, engineBlockSize int) error {
 	for _, p := range req.PrefixIndexes {
 		if engineBlockSize > 0 && (p.BlockSize <= 0 || engineBlockSize%p.BlockSize != 0) {
+			examples := ""
+			if engineBlockSize%2 == 0 {
+				examples = fmt.Sprintf(" (for example, %d or %d)", engineBlockSize, engineBlockSize/2)
+			}
 			return fmt.Errorf("plugin %q cuts block keys every %d tokens, but the simulated engines' KV block size is %d; "+
-				"set tokenProcessorConfig.blockSizeTokens to %d", p.Name, p.BlockSize, engineBlockSize, engineBlockSize)
+				"tokenProcessorConfig.blockSizeTokens must divide it evenly%s", p.Name, p.BlockSize, engineBlockSize, examples)
 		}
 		if p.EngineType != "" && p.EngineType != "vllm" {
 			return fmt.Errorf("plugin %q reads %s KV events; the simulated engines publish vLLM's", p.Name, p.EngineType)
