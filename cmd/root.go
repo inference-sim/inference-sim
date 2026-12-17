@@ -889,6 +889,11 @@ func inferenceCommand(cmd *cobra.Command, command string, evaluate func(*inferen
 	if maxRequests <= 0 && simulationHorizon == math.MaxInt64 {
 		logrus.Fatalf("Workload requires either num_requests or --horizon to bound generation")
 	}
+	// Even if a horizon ends the run sooner, the warm-up cannot leave a measured
+	// request when it covers the entire cap. A horizon alone gives no such bound.
+	if maxRequests > 0 && int64(runProto.warmupRequests) >= maxRequests {
+		logrus.Fatalf("warmup_requests %d: the run is limited to %d requests, so none is left after the warm-up", runProto.warmupRequests, maxRequests)
+	}
 
 	// Requests are streamed from the workload generator (#1441): every workload class,
 	// including multi-session reasoning (#1458), concurrency clients (#1459) and
