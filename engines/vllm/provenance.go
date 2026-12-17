@@ -35,7 +35,7 @@ var Upstream = UpstreamRelease{
 }
 
 // UpstreamRelease is one vLLM release: blis-substrate's harness.Upstream, the record every engine
-// repository uses (design §14.3).
+// repository uses (design §14.1).
 type UpstreamRelease = harness.Upstream
 
 // Provenance is what a run must record to be reproduced: the engine kind, the upstream

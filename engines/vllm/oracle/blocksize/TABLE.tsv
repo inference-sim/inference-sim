@@ -35,6 +35,7 @@
 # Not resolved, whatever the GPU and dtype:
 #   deepseek-v4.1-flash: DeepSeek-V4.1 layers use their own sparse MLA and indexer backends (vllm/models/deepseek_v41), which the oracle does not run
 #   glm-5: its sparse MLA layers need the indexer backends' sizes (use_sparse); not modelled here
+#   hy4-flash: its layers use Hy4-flash's own sparse MLA and IndexPool caches, whose block size is the lcm of the cache's, the pool page and the window ring (vllm/models/hy_v4_flash/common/indexpool_cache.py:140-141); not modeled here
 #   minimax-m3: its sparse-attention layers pick MiniMaxM3SparseBackend directly (vllm/models/minimax_m3/nvidia/model.py:1043), outside the selector
 #   qwen3.5-397b-a17b: a hybrid model: its block size is aligned to the recurrent page (platforms/interface.py:812-816, _align_hybrid_block_size :969)
 #
@@ -159,6 +160,66 @@ gpt-oss-120b	b300/gb300	10.3	fp8	FLASHINFER/FLASH_ATTN	resolved	64	64	64	64	64	6
 gpt-oss-120b	b300/gb300	10.3	fp8_e4m3	FLASHINFER/FLASH_ATTN	resolved	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64
 gpt-oss-120b	b300/gb300	10.3	bfloat16	FLASHINFER/FLASH_ATTN	resolved	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64
 gpt-oss-120b	b300/gb300	10.3	float16	FLASHINFER/FLASH_ATTN	resolved	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64
+gpt-oss-20b	h100/h200	9.0	auto	FLASH_ATTN	resolved	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64
+gpt-oss-20b	h100/h200	9.0	fp8	FLASH_ATTN	resolved	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64
+gpt-oss-20b	h100/h200	9.0	fp8_e4m3	FLASH_ATTN	resolved	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64
+gpt-oss-20b	h100/h200	9.0	bfloat16	FLASH_ATTN	resolved	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64
+gpt-oss-20b	h100/h200	9.0	float16	FLASH_ATTN	resolved	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64
+gpt-oss-20b	b200/gb200-nvl72	10.0	auto	FLASHINFER/FLASH_ATTN	resolved	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64
+gpt-oss-20b	b200/gb200-nvl72	10.0	fp8	FLASHINFER/FLASH_ATTN	resolved	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64
+gpt-oss-20b	b200/gb200-nvl72	10.0	fp8_e4m3	FLASHINFER/FLASH_ATTN	resolved	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64
+gpt-oss-20b	b200/gb200-nvl72	10.0	bfloat16	FLASHINFER/FLASH_ATTN	resolved	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64
+gpt-oss-20b	b200/gb200-nvl72	10.0	float16	FLASHINFER/FLASH_ATTN	resolved	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64
+gpt-oss-20b	b300/gb300	10.3	auto	FLASHINFER/FLASH_ATTN	resolved	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64
+gpt-oss-20b	b300/gb300	10.3	fp8	FLASHINFER/FLASH_ATTN	resolved	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64
+gpt-oss-20b	b300/gb300	10.3	fp8_e4m3	FLASHINFER/FLASH_ATTN	resolved	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64
+gpt-oss-20b	b300/gb300	10.3	bfloat16	FLASHINFER/FLASH_ATTN	resolved	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64
+gpt-oss-20b	b300/gb300	10.3	float16	FLASHINFER/FLASH_ATTN	resolved	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64
+granite-4.2-30b	h100/h200	9.0	auto	FLASH_ATTN	resolved	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64
+granite-4.2-30b	h100/h200	9.0	fp8	FLASH_ATTN	resolved	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64
+granite-4.2-30b	h100/h200	9.0	fp8_e4m3	FLASH_ATTN	resolved	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64
+granite-4.2-30b	h100/h200	9.0	bfloat16	FLASH_ATTN	resolved	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64
+granite-4.2-30b	h100/h200	9.0	float16	FLASH_ATTN	resolved	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64
+granite-4.2-30b	b200/gb200-nvl72	10.0	auto	FLASHINFER	resolved	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64
+granite-4.2-30b	b200/gb200-nvl72	10.0	fp8	FLASHINFER	resolved	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64
+granite-4.2-30b	b200/gb200-nvl72	10.0	fp8_e4m3	FLASHINFER	resolved	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64
+granite-4.2-30b	b200/gb200-nvl72	10.0	bfloat16	FLASHINFER	resolved	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64
+granite-4.2-30b	b200/gb200-nvl72	10.0	float16	FLASHINFER	resolved	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64
+granite-4.2-30b	b300/gb300	10.3	auto	FLASHINFER	resolved	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64
+granite-4.2-30b	b300/gb300	10.3	fp8	FLASHINFER	resolved	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64
+granite-4.2-30b	b300/gb300	10.3	fp8_e4m3	FLASHINFER	resolved	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64
+granite-4.2-30b	b300/gb300	10.3	bfloat16	FLASHINFER	resolved	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64
+granite-4.2-30b	b300/gb300	10.3	float16	FLASHINFER	resolved	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64
+granite-guardian-4.1-8b	h100/h200	9.0	auto	FLASH_ATTN	resolved	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64
+granite-guardian-4.1-8b	h100/h200	9.0	fp8	FLASH_ATTN	resolved	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64
+granite-guardian-4.1-8b	h100/h200	9.0	fp8_e4m3	FLASH_ATTN	resolved	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64
+granite-guardian-4.1-8b	h100/h200	9.0	bfloat16	FLASH_ATTN	resolved	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64
+granite-guardian-4.1-8b	h100/h200	9.0	float16	FLASH_ATTN	resolved	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64
+granite-guardian-4.1-8b	b200/gb200-nvl72	10.0	auto	FLASHINFER	resolved	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64
+granite-guardian-4.1-8b	b200/gb200-nvl72	10.0	fp8	FLASHINFER	resolved	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64
+granite-guardian-4.1-8b	b200/gb200-nvl72	10.0	fp8_e4m3	FLASHINFER	resolved	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64
+granite-guardian-4.1-8b	b200/gb200-nvl72	10.0	bfloat16	FLASHINFER	resolved	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64
+granite-guardian-4.1-8b	b200/gb200-nvl72	10.0	float16	FLASHINFER	resolved	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64
+granite-guardian-4.1-8b	b300/gb300	10.3	auto	FLASHINFER	resolved	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64
+granite-guardian-4.1-8b	b300/gb300	10.3	fp8	FLASHINFER	resolved	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64
+granite-guardian-4.1-8b	b300/gb300	10.3	fp8_e4m3	FLASHINFER	resolved	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64
+granite-guardian-4.1-8b	b300/gb300	10.3	bfloat16	FLASHINFER	resolved	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64
+granite-guardian-4.1-8b	b300/gb300	10.3	float16	FLASHINFER	resolved	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64
+granite-vision-5.0-4b	h100/h200	9.0	auto	FLASH_ATTN	resolved	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64
+granite-vision-5.0-4b	h100/h200	9.0	fp8	FLASH_ATTN	resolved	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64
+granite-vision-5.0-4b	h100/h200	9.0	fp8_e4m3	FLASH_ATTN	resolved	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64
+granite-vision-5.0-4b	h100/h200	9.0	bfloat16	FLASH_ATTN	resolved	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64
+granite-vision-5.0-4b	h100/h200	9.0	float16	FLASH_ATTN	resolved	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64
+granite-vision-5.0-4b	b200/gb200-nvl72	10.0	auto	FLASHINFER	resolved	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64
+granite-vision-5.0-4b	b200/gb200-nvl72	10.0	fp8	FLASHINFER	resolved	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64
+granite-vision-5.0-4b	b200/gb200-nvl72	10.0	fp8_e4m3	FLASHINFER	resolved	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64
+granite-vision-5.0-4b	b200/gb200-nvl72	10.0	bfloat16	FLASHINFER	resolved	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64
+granite-vision-5.0-4b	b200/gb200-nvl72	10.0	float16	FLASHINFER	resolved	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64
+granite-vision-5.0-4b	b300/gb300	10.3	auto	FLASHINFER	resolved	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64
+granite-vision-5.0-4b	b300/gb300	10.3	fp8	FLASHINFER	resolved	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64
+granite-vision-5.0-4b	b300/gb300	10.3	fp8_e4m3	FLASHINFER	resolved	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64
+granite-vision-5.0-4b	b300/gb300	10.3	bfloat16	FLASHINFER	resolved	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64
+granite-vision-5.0-4b	b300/gb300	10.3	float16	FLASHINFER	resolved	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64
 kimi-k2.5	h100/h200	9.0	auto	FLASH_ATTN_MLA	resolved	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64
 kimi-k2.5	h100/h200	9.0	fp8	FLASHMLA/TRITON_MLA	resolved	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64
 kimi-k2.5	h100/h200	9.0	fp8_e4m3	FLASHMLA/TRITON_MLA	resolved	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64
@@ -264,6 +325,21 @@ minimax-m2.7	b300/gb300	10.3	fp8	FLASHINFER	resolved	64	64	64	64	64	64	64	64	64	
 minimax-m2.7	b300/gb300	10.3	fp8_e4m3	FLASHINFER	resolved	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64
 minimax-m2.7	b300/gb300	10.3	bfloat16	FLASHINFER	resolved	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64
 minimax-m2.7	b300/gb300	10.3	float16	FLASHINFER	resolved	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64
+qwen3-coder-480b-a35b-instruct	h100/h200	9.0	auto	FLASH_ATTN	resolved	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64
+qwen3-coder-480b-a35b-instruct	h100/h200	9.0	fp8	FLASH_ATTN	resolved	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64
+qwen3-coder-480b-a35b-instruct	h100/h200	9.0	fp8_e4m3	FLASH_ATTN	resolved	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64
+qwen3-coder-480b-a35b-instruct	h100/h200	9.0	bfloat16	FLASH_ATTN	resolved	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64
+qwen3-coder-480b-a35b-instruct	h100/h200	9.0	float16	FLASH_ATTN	resolved	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64
+qwen3-coder-480b-a35b-instruct	b200/gb200-nvl72	10.0	auto	FLASHINFER	resolved	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64
+qwen3-coder-480b-a35b-instruct	b200/gb200-nvl72	10.0	fp8	FLASHINFER	resolved	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64
+qwen3-coder-480b-a35b-instruct	b200/gb200-nvl72	10.0	fp8_e4m3	FLASHINFER	resolved	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64
+qwen3-coder-480b-a35b-instruct	b200/gb200-nvl72	10.0	bfloat16	FLASHINFER	resolved	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64
+qwen3-coder-480b-a35b-instruct	b200/gb200-nvl72	10.0	float16	FLASHINFER	resolved	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64
+qwen3-coder-480b-a35b-instruct	b300/gb300	10.3	auto	FLASHINFER	resolved	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64
+qwen3-coder-480b-a35b-instruct	b300/gb300	10.3	fp8	FLASHINFER	resolved	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64
+qwen3-coder-480b-a35b-instruct	b300/gb300	10.3	fp8_e4m3	FLASHINFER	resolved	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64
+qwen3-coder-480b-a35b-instruct	b300/gb300	10.3	bfloat16	FLASHINFER	resolved	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64
+qwen3-coder-480b-a35b-instruct	b300/gb300	10.3	float16	FLASHINFER	resolved	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64
 beam-1.0-501b-a23b+dflash:beam-1.0-501b-a23b-dflash2[auto,fixed]	h100/h200	9.0	auto	FLASH_ATTN	resolved	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64
 beam-1.0-501b-a23b+dflash:beam-1.0-501b-a23b-dflash2[auto,adaptive]	h100/h200	9.0	auto	FLASH_ATTN	resolved	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64
 beam-1.0-501b-a23b+dflash:beam-1.0-501b-a23b-dflash2[FLASH_ATTN,fixed]	h100/h200	9.0	auto	FLASH_ATTN	resolved	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64	64

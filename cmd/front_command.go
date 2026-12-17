@@ -512,7 +512,7 @@ type frontCandidate struct {
 	Reason    string
 	// Configured: the document states the deployment, so the stage can estimate the point from its configuration.
 	Configured bool
-	// Evaluator is the evaluator that made the Result: "run" (blis run and blis replay) or "estimate". Empty for a refusal document, which
+	// Evaluator is the evaluator that made the Result: "run" (blis run and blis replay). Empty for a refusal document, which
 	// carries no values.
 	Evaluator string
 	// Dims is the point's value of each dimension that `blis front` compares, when it states a configuration.
@@ -566,9 +566,6 @@ func readFrontPoint(path string, ctx map[string]caseContext, cc *decision.CaseCo
 		}
 		c.Name = r.Name
 		c.Evaluator = decision.EvaluatorRun
-		if r.Evaluator != nil && r.Evaluator.Command == decision.EvaluatorEstimate {
-			c.Evaluator = decision.EvaluatorEstimate
-		}
 		c.Point, c.Reason = frontPointOf(&r)
 		c.Simulated = c.Reason == ""
 		c.Configured = len(r.Input.Deployment.Pools) > 0

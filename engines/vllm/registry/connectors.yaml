@@ -26,6 +26,14 @@ connectors:
     behaves_like: offloading-cpu
     roles: [offload]
     evidence: "diff-test @ vLLM 3b3ffc97: core/connector/offloading, the 30 offloading scenarios (oracle/scenarios/offloading) against goldens vLLM 3b3ffc97 recorded, at 0 mismatches (CPU tier, LRU, full attention and sliding-window groups, several workers, async scheduling and PP, DSpark and EAGLE-3 drafters)"
+  # The SimpleCPUOffloadConnector's scheduler side: a block-granular host (CPU or disk) KV mirror of
+  # this engine's own cache, eager or lazy_offload, over vLLM's own core BlockPool
+  # (vllm/distributed/kv_transfer/kv_connector/v1/simple_cpu_offload_connector.py:68@3b3ffc97).
+  SimpleCPUOffloadConnector:
+    upstream: KVConnectorBase_V1
+    behaves_like: simplecpu-offload
+    roles: [offload]
+    evidence: "diff-test @ vLLM 3b3ffc97: core/connector/simplecpu, the 7 simplecpu scenarios (oracle/scenarios/simplecpu) against goldens vLLM 3b3ffc97 recorded, at 0 mismatches (cpu and disk backends, eager and lazy_offload, several workers, abort, explicit num_cpu_blocks)"
   # MultiConnector composes an ordered list of children behind one connector
   # (vllm/distributed/kv_transfer/kv_connector/v1/multi_connector.py:142@3b3ffc97). The schema's
   # "composite" role is for it: it names no transfer or offload of its own, so it is served as

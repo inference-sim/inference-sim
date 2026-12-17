@@ -85,8 +85,9 @@ func (c cpuPrimary) OnRequestFinished(r *ReqContext)  { c.p.OnRequestFinished(ac
 func (c cpuPrimary) OnScheduleEnd() {}
 func (c cpuPrimary) ResetCache()    { c.p.ResetCache() }
 
-// TakeEvents is the CPU tier's take_events: the port's CPU tier publishes no events
-// (https://github.com/inference-sim/inference-sim/issues/2618).
+// TakeEvents is the CPU tier's take_events. It publishes none here: the CPU tier's stored and
+// removed events are published by the offloading scheduler directly (offloading.Scheduler.TakeEvents
+// drains the shared cpuManager), so routing them through the tiering manager too would double-count.
 func (c cpuPrimary) TakeEvents() []Event { return nil }
 
 // Connector is the tiering manager as the OffloadingConnector's scheduler side calls it
@@ -168,6 +169,22 @@ func (c Connector) OnRequestFinished(a *offloading.Access) { c.M.OnRequestFinish
 func (c Connector) OnScheduleEnd(e offloading.ScheduleEnd) bool {
 	return c.M.OnScheduleEnd(ScheduleEnd{NewReqIDs: e.NewReqIDs, PreemptedReqIDs: e.PreemptedReqIDs,
 		LivePlanReqIDs: e.LivePlanReqIDs})
+}
+
+// TierEvents makes the tiering manager an offloading.tierEventSource: the offloading scheduler
+// drains the secondary tiers' events through it, beside the CPU tier's. Each tier decides whether
+// to record (its enable_kv_events, set by the engine when the global flag is on); the manager
+// accumulates whatever they emit.
+
+// TierEvents is the secondary tiers' KV events since the last call, as offloading events: fs and
+// obj stores carry medium STORAGE, which the router keys as the "storage" tier.
+func (c Connector) TierEvents() []offloading.Event {
+	ev := c.M.tierEvents()
+	out := make([]offloading.Event, 0, len(ev))
+	for _, e := range ev {
+		out = append(out, offloading.Event{Keys: okeys(e.Keys), Medium: offloading.Medium(e.Medium), Removed: e.Removed})
+	}
+	return out
 }
 
 // Stats is the CPU tier's get_stats (cpu/manager.py:664-712@3b3ffc97): its chunk eviction and

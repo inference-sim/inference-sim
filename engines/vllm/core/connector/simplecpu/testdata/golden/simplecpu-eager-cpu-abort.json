@@ -1,0 +1,879 @@
+{
+ "finished": {
+  "q00": {
+   "output_tokens": 3,
+   "reason": "stop",
+   "step": 2
+  },
+  "q02": {
+   "output_tokens": 3,
+   "reason": "stop",
+   "step": 14
+  }
+ },
+ "provenance": {
+  "blis_vllm_commit": "d3ace819a9098dae2ccc12493626e9f536976030",
+  "cpu_blocks": 4,
+  "lockfile_sha256": "80a8e7ca785964dad798d5ac56e57434258a2baa60aa56fdd80cc8ca3e608f1a",
+  "mock_version": "gpu-mock/16+8ff2d943439c",
+  "mocks": [
+   "vllm.v1.outputs.ModelRunnerOutput",
+   "tests.v1.core.utils.create_scheduler",
+   "sampled token stream",
+   "vllm.v1.core.sched.scheduler.time",
+   "vllm.v1.metrics.stats.time",
+   "vllm.v1.engine.time",
+   "vllm.v1.outputs.DraftTokenIds",
+   "spec-decode acceptance",
+   "tests.v1.core.utils.VllmConfig",
+   "tests.v1.core.utils.SchedulerConfig",
+   "KV event publisher",
+   "tests.v1.core.utils.KVCacheConfig",
+   "tests.v1.core.utils.CacheConfig",
+   "tests.v1.core.utils.ParallelConfig",
+   "vllm.v1.executor.abstract.Executor",
+   "EngineCore construction",
+   "vllm.platforms.cpu async override",
+   "vllm.config.ParallelConfig.sync_dp_state",
+   "DP coordinator stats transport",
+   "DPLBAsyncMPClient construction",
+   "DPEngineCoreProc construction",
+   "DP wave loop (harness copy of DPEngineCoreProc.run_busy_loop)",
+   "NIXL connector scheduler config",
+   "KV-transfer parameters on a request",
+   "OffloadingConnector scheduler config",
+   "OffloadingConnector worker (OffloadingWorkerMetadata transport)",
+   "finished_req_ids iteration order (per-process hash seed)",
+   "nixl._api.nixl_agent (OBJ and UCX backends)",
+   "zmq (pyzmq, as tiering/p2p/control/zmq.py uses it)",
+   "time.monotonic",
+   "vLLM environment variables of a tiering sequence",
+   "vllm.triton_utils.importing.HAS_TRITON"
+  ],
+  "model": "facebook/opt-125m",
+  "model_revision": "27dcfa74d334bc871f3234de431e71c6eeba5dd6",
+  "oracle_inputs": {
+   "oracle/mocks.json": "48ceff83ac21f02e965c51d465a97e53c6aa45ff1427375f9158b8faaeacd962",
+   "oracle/requirements.lock": "94fc11a3d64443100a9e790415b27ce45f86847723a019ffca97f71a57759ef2",
+   "oracle/run_connector.py": "c6241d8323077944b578afcc7b6dc14a8c456a3743e182f1b61f47d8974dc66d",
+   "oracle/run_offloading.py": "4b51ac6fb297e8ea7b62d534d5cdeac52190e3e36152f9e1f7631a48b4812927",
+   "oracle/run_scheduler.py": "58553b072c72996f3ef84bd20ef9ec158162a8383964b1ebbc7fbf1085830911",
+   "oracle/run_simplecpu.py": "d7b49049bdcc63b95db7390e603419897a00cb887e93d79b98076ad3af56e469",
+   "oracle/scenarios/simplecpu/simplecpu-eager-cpu-abort.json": "f815689ca18e994a095ccd0ce1eeb36f460eba89a10550760581be692c02ff9a"
+  },
+  "platform": "linux-x86_64",
+  "python": "3.12.16",
+  "requirements_lock_sha256": "94fc11a3d64443100a9e790415b27ce45f86847723a019ffca97f71a57759ef2",
+  "scenario_sha256": "f815689ca18e994a095ccd0ce1eeb36f460eba89a10550760581be692c02ff9a",
+  "seed": null,
+  "tier": 4,
+  "vllm_commit": "3b3ffc977c2acdaebfd3b02ac61ad88584266408",
+  "vllm_distribution": "0.35.0rc1.dev438+g3b3ffc977",
+  "vllm_version": "0.35.0rc1.dev438+g3b3ffc977"
+ },
+ "steps": [
+  {
+   "aborted": [],
+   "blocks": {
+    "q00": [
+     [
+      "f4602912c8daf985e36625a26849b4732c29664387437c90b6d35b9bbf9b3bc300000000",
+      1
+     ],
+     [
+      "dc09f91813290ef1b6956629c3b50e1e6af210937d780125cc98d431b3c5492d00000000",
+      1
+     ],
+     [
+      "9a6cfca8b8a5040a82c3b9ba01219207821af4f542080169ce951470539e028300000000",
+      1
+     ]
+    ]
+   },
+   "delay_freed": [],
+   "finished": [],
+   "free_blocks": 4,
+   "kv_fetch_stages": [
+    0,
+    0,
+    0
+   ],
+   "kv_holding_waiting": [],
+   "kv_usage": 0.4285714285714286,
+   "num_requests": 1,
+   "num_running": 1,
+   "num_waiting": 0,
+   "offload": {
+    "completed_stores": [],
+    "cpu": {
+     "cached": [],
+     "free": 3,
+     "pinned": [],
+     "queue": [
+      1,
+      2,
+      3
+     ]
+    },
+    "load_cpu": [],
+    "load_event": -1,
+    "load_gpu": [],
+    "need_flush": false,
+    "pending_push": false,
+    "recv": [],
+    "store_cpu": [],
+    "store_event": -1,
+    "store_gpu": []
+   },
+   "preempted": [],
+   "recv_landed": [],
+   "running": [
+    "q00"
+   ],
+   "scheduled": {
+    "q00": 12
+   },
+   "step": 0,
+   "waiting_for_remote_kv": []
+  },
+  {
+   "aborted": [],
+   "blocks": {
+    "q00": [
+     [
+      "f4602912c8daf985e36625a26849b4732c29664387437c90b6d35b9bbf9b3bc300000000",
+      2
+     ],
+     [
+      "dc09f91813290ef1b6956629c3b50e1e6af210937d780125cc98d431b3c5492d00000000",
+      2
+     ],
+     [
+      "9a6cfca8b8a5040a82c3b9ba01219207821af4f542080169ce951470539e028300000000",
+      2
+     ],
+     [
+      null,
+      1
+     ]
+    ]
+   },
+   "delay_freed": [],
+   "finished": [],
+   "free_blocks": 3,
+   "kv_fetch_stages": [
+    0,
+    0,
+    0
+   ],
+   "kv_holding_waiting": [],
+   "kv_usage": 0.5714285714285714,
+   "num_requests": 1,
+   "num_running": 1,
+   "num_waiting": 0,
+   "offload": {
+    "completed_stores": [],
+    "cpu": {
+     "cached": [],
+     "free": 0,
+     "pinned": [
+      [
+       1,
+       1
+      ],
+      [
+       2,
+       1
+      ],
+      [
+       3,
+       1
+      ]
+     ],
+     "queue": []
+    },
+    "load_cpu": [],
+    "load_event": -1,
+    "load_gpu": [],
+    "need_flush": false,
+    "pending_push": true,
+    "recv": [],
+    "store_cpu": [
+     1,
+     2,
+     3
+    ],
+    "store_event": 0,
+    "store_gpu": [
+     1,
+     2,
+     3
+    ]
+   },
+   "preempted": [],
+   "recv_landed": [],
+   "running": [
+    "q00"
+   ],
+   "scheduled": {
+    "q00": 1
+   },
+   "step": 1,
+   "waiting_for_remote_kv": []
+  },
+  {
+   "aborted": [],
+   "blocks": {},
+   "delay_freed": [],
+   "finished": [
+    "q00"
+   ],
+   "free_blocks": 7,
+   "kv_fetch_stages": [
+    0,
+    0,
+    0
+   ],
+   "kv_holding_waiting": [],
+   "kv_usage": 0.0,
+   "num_requests": 0,
+   "num_running": 0,
+   "num_waiting": 0,
+   "offload": {
+    "completed_stores": [
+     0
+    ],
+    "cpu": {
+     "cached": [
+      [
+       "f4602912c8daf985/0",
+       1,
+       0
+      ],
+      [
+       "dc09f91813290ef1/0",
+       2,
+       0
+      ],
+      [
+       "9a6cfca8b8a5040a/0",
+       3,
+       0
+      ]
+     ],
+     "free": 3,
+     "pinned": [],
+     "queue": [
+      3,
+      2,
+      1
+     ]
+    },
+    "load_cpu": [],
+    "load_event": -1,
+    "load_gpu": [],
+    "need_flush": false,
+    "pending_push": false,
+    "recv": [],
+    "store_cpu": [],
+    "store_event": -1,
+    "store_gpu": []
+   },
+   "preempted": [],
+   "recv_landed": [],
+   "running": [],
+   "scheduled": {
+    "q00": 1
+   },
+   "step": 2,
+   "waiting_for_remote_kv": []
+  },
+  {
+   "aborted": [],
+   "blocks": {},
+   "delay_freed": [],
+   "finished": [],
+   "free_blocks": 7,
+   "kv_fetch_stages": [
+    0,
+    0,
+    0
+   ],
+   "kv_holding_waiting": [],
+   "kv_usage": 0.0,
+   "num_requests": 0,
+   "num_running": 0,
+   "num_waiting": 0,
+   "offload": {
+    "completed_stores": [],
+    "cpu": {
+     "cached": [
+      [
+       "f4602912c8daf985/0",
+       1,
+       0
+      ],
+      [
+       "dc09f91813290ef1/0",
+       2,
+       0
+      ],
+      [
+       "9a6cfca8b8a5040a/0",
+       3,
+       0
+      ]
+     ],
+     "free": 3,
+     "pinned": [],
+     "queue": [
+      3,
+      2,
+      1
+     ]
+    },
+    "load_cpu": [],
+    "load_event": -1,
+    "load_gpu": [],
+    "need_flush": false,
+    "pending_push": false,
+    "recv": [],
+    "store_cpu": [],
+    "store_event": -1,
+    "store_gpu": []
+   },
+   "preempted": [],
+   "recv_landed": [],
+   "running": [],
+   "scheduled": {},
+   "step": 3,
+   "waiting_for_remote_kv": []
+  },
+  {
+   "idle": true,
+   "step": 4
+  },
+  {
+   "idle": true,
+   "step": 5
+  },
+  {
+   "aborted": [],
+   "blocks": {
+    "q01": [
+     [
+      "f4602912c8daf985e36625a26849b4732c29664387437c90b6d35b9bbf9b3bc300000000",
+      1
+     ],
+     [
+      "dc09f91813290ef1b6956629c3b50e1e6af210937d780125cc98d431b3c5492d00000000",
+      1
+     ],
+     [
+      "b3a2f54ff04c1eab5dc4ddf376928e7f1c63c58691f1be4496ec804fb670464a00000000",
+      1
+     ]
+    ]
+   },
+   "delay_freed": [],
+   "finished": [],
+   "free_blocks": 4,
+   "kv_fetch_stages": [
+    0,
+    0,
+    0
+   ],
+   "kv_holding_waiting": [],
+   "kv_usage": 0.4285714285714286,
+   "num_requests": 1,
+   "num_running": 1,
+   "num_waiting": 0,
+   "offload": {
+    "completed_stores": [],
+    "cpu": {
+     "cached": [
+      [
+       "f4602912c8daf985/0",
+       1,
+       0
+      ],
+      [
+       "dc09f91813290ef1/0",
+       2,
+       0
+      ],
+      [
+       "9a6cfca8b8a5040a/0",
+       3,
+       0
+      ]
+     ],
+     "free": 3,
+     "pinned": [],
+     "queue": [
+      3,
+      2,
+      1
+     ]
+    },
+    "load_cpu": [],
+    "load_event": -1,
+    "load_gpu": [],
+    "need_flush": false,
+    "pending_push": false,
+    "recv": [],
+    "store_cpu": [],
+    "store_event": -1,
+    "store_gpu": []
+   },
+   "preempted": [],
+   "recv_landed": [],
+   "running": [
+    "q01"
+   ],
+   "scheduled": {
+    "q01": 4
+   },
+   "step": 6,
+   "waiting_for_remote_kv": []
+  },
+  {
+   "aborted": [
+    "q01"
+   ],
+   "blocks": {},
+   "delay_freed": [],
+   "finished": [],
+   "free_blocks": 6,
+   "kv_fetch_stages": [
+    0,
+    0,
+    0
+   ],
+   "kv_holding_waiting": [],
+   "kv_usage": 0.1428571428571429,
+   "num_requests": 0,
+   "num_running": 0,
+   "num_waiting": 0,
+   "offload": {
+    "completed_stores": [],
+    "cpu": {
+     "cached": [
+      [
+       "f4602912c8daf985/0",
+       1,
+       0
+      ],
+      [
+       "dc09f91813290ef1/0",
+       2,
+       0
+      ]
+     ],
+     "free": 2,
+     "pinned": [
+      [
+       3,
+       1
+      ]
+     ],
+     "queue": [
+      2,
+      1
+     ]
+    },
+    "load_cpu": [],
+    "load_event": -1,
+    "load_gpu": [],
+    "need_flush": false,
+    "pending_push": true,
+    "recv": [],
+    "store_cpu": [
+     3
+    ],
+    "store_event": 1,
+    "store_gpu": [
+     4
+    ]
+   },
+   "preempted": [],
+   "recv_landed": [],
+   "running": [],
+   "scheduled": {
+    "q01": 1
+   },
+   "step": 7,
+   "waiting_for_remote_kv": []
+  },
+  {
+   "aborted": [],
+   "blocks": {},
+   "delay_freed": [],
+   "finished": [],
+   "free_blocks": 7,
+   "kv_fetch_stages": [
+    0,
+    0,
+    0
+   ],
+   "kv_holding_waiting": [],
+   "kv_usage": 0.0,
+   "num_requests": 0,
+   "num_running": 0,
+   "num_waiting": 0,
+   "offload": {
+    "completed_stores": [
+     1
+    ],
+    "cpu": {
+     "cached": [
+      [
+       "f4602912c8daf985/0",
+       1,
+       0
+      ],
+      [
+       "dc09f91813290ef1/0",
+       2,
+       0
+      ],
+      [
+       "b3a2f54ff04c1eab/0",
+       3,
+       0
+      ]
+     ],
+     "free": 3,
+     "pinned": [],
+     "queue": [
+      3,
+      2,
+      1
+     ]
+    },
+    "load_cpu": [],
+    "load_event": -1,
+    "load_gpu": [],
+    "need_flush": false,
+    "pending_push": false,
+    "recv": [],
+    "store_cpu": [],
+    "store_event": -1,
+    "store_gpu": []
+   },
+   "preempted": [],
+   "recv_landed": [],
+   "running": [],
+   "scheduled": {},
+   "step": 8,
+   "waiting_for_remote_kv": []
+  },
+  {
+   "idle": true,
+   "step": 9
+  },
+  {
+   "idle": true,
+   "step": 10
+  },
+  {
+   "idle": true,
+   "step": 11
+  },
+  {
+   "aborted": [],
+   "blocks": {
+    "q02": [
+     [
+      "f4602912c8daf985e36625a26849b4732c29664387437c90b6d35b9bbf9b3bc300000000",
+      1
+     ],
+     [
+      "dc09f91813290ef1b6956629c3b50e1e6af210937d780125cc98d431b3c5492d00000000",
+      1
+     ],
+     [
+      "6983ff7816a48d9942cf3fa5b7ea799edcea044bed321eef4580a53976a6450e00000000",
+      1
+     ]
+    ]
+   },
+   "delay_freed": [],
+   "finished": [],
+   "free_blocks": 4,
+   "kv_fetch_stages": [
+    0,
+    0,
+    0
+   ],
+   "kv_holding_waiting": [],
+   "kv_usage": 0.4285714285714286,
+   "num_requests": 1,
+   "num_running": 1,
+   "num_waiting": 0,
+   "offload": {
+    "completed_stores": [],
+    "cpu": {
+     "cached": [
+      [
+       "f4602912c8daf985/0",
+       1,
+       0
+      ],
+      [
+       "dc09f91813290ef1/0",
+       2,
+       0
+      ],
+      [
+       "b3a2f54ff04c1eab/0",
+       3,
+       0
+      ]
+     ],
+     "free": 3,
+     "pinned": [],
+     "queue": [
+      3,
+      2,
+      1
+     ]
+    },
+    "load_cpu": [],
+    "load_event": -1,
+    "load_gpu": [],
+    "need_flush": false,
+    "pending_push": false,
+    "recv": [],
+    "store_cpu": [],
+    "store_event": -1,
+    "store_gpu": []
+   },
+   "preempted": [],
+   "recv_landed": [],
+   "running": [
+    "q02"
+   ],
+   "scheduled": {
+    "q02": 4
+   },
+   "step": 12,
+   "waiting_for_remote_kv": []
+  },
+  {
+   "aborted": [],
+   "blocks": {
+    "q02": [
+     [
+      "f4602912c8daf985e36625a26849b4732c29664387437c90b6d35b9bbf9b3bc300000000",
+      1
+     ],
+     [
+      "dc09f91813290ef1b6956629c3b50e1e6af210937d780125cc98d431b3c5492d00000000",
+      1
+     ],
+     [
+      "6983ff7816a48d9942cf3fa5b7ea799edcea044bed321eef4580a53976a6450e00000000",
+      2
+     ],
+     [
+      null,
+      1
+     ]
+    ]
+   },
+   "delay_freed": [],
+   "finished": [],
+   "free_blocks": 3,
+   "kv_fetch_stages": [
+    0,
+    0,
+    0
+   ],
+   "kv_holding_waiting": [],
+   "kv_usage": 0.5714285714285714,
+   "num_requests": 1,
+   "num_running": 1,
+   "num_waiting": 0,
+   "offload": {
+    "completed_stores": [],
+    "cpu": {
+     "cached": [
+      [
+       "f4602912c8daf985/0",
+       1,
+       0
+      ],
+      [
+       "dc09f91813290ef1/0",
+       2,
+       0
+      ]
+     ],
+     "free": 2,
+     "pinned": [
+      [
+       3,
+       1
+      ]
+     ],
+     "queue": [
+      2,
+      1
+     ]
+    },
+    "load_cpu": [],
+    "load_event": -1,
+    "load_gpu": [],
+    "need_flush": false,
+    "pending_push": true,
+    "recv": [],
+    "store_cpu": [
+     3
+    ],
+    "store_event": 2,
+    "store_gpu": [
+     5
+    ]
+   },
+   "preempted": [],
+   "recv_landed": [],
+   "running": [
+    "q02"
+   ],
+   "scheduled": {
+    "q02": 1
+   },
+   "step": 13,
+   "waiting_for_remote_kv": []
+  },
+  {
+   "aborted": [],
+   "blocks": {},
+   "delay_freed": [],
+   "finished": [
+    "q02"
+   ],
+   "free_blocks": 7,
+   "kv_fetch_stages": [
+    0,
+    0,
+    0
+   ],
+   "kv_holding_waiting": [],
+   "kv_usage": 0.0,
+   "num_requests": 0,
+   "num_running": 0,
+   "num_waiting": 0,
+   "offload": {
+    "completed_stores": [
+     2
+    ],
+    "cpu": {
+     "cached": [
+      [
+       "f4602912c8daf985/0",
+       1,
+       0
+      ],
+      [
+       "dc09f91813290ef1/0",
+       2,
+       0
+      ],
+      [
+       "6983ff7816a48d99/0",
+       3,
+       0
+      ]
+     ],
+     "free": 3,
+     "pinned": [],
+     "queue": [
+      3,
+      2,
+      1
+     ]
+    },
+    "load_cpu": [],
+    "load_event": -1,
+    "load_gpu": [],
+    "need_flush": false,
+    "pending_push": false,
+    "recv": [],
+    "store_cpu": [],
+    "store_event": -1,
+    "store_gpu": []
+   },
+   "preempted": [],
+   "recv_landed": [],
+   "running": [],
+   "scheduled": {
+    "q02": 1
+   },
+   "step": 14,
+   "waiting_for_remote_kv": []
+  },
+  {
+   "aborted": [],
+   "blocks": {},
+   "delay_freed": [],
+   "finished": [],
+   "free_blocks": 7,
+   "kv_fetch_stages": [
+    0,
+    0,
+    0
+   ],
+   "kv_holding_waiting": [],
+   "kv_usage": 0.0,
+   "num_requests": 0,
+   "num_running": 0,
+   "num_waiting": 0,
+   "offload": {
+    "completed_stores": [],
+    "cpu": {
+     "cached": [
+      [
+       "f4602912c8daf985/0",
+       1,
+       0
+      ],
+      [
+       "dc09f91813290ef1/0",
+       2,
+       0
+      ],
+      [
+       "6983ff7816a48d99/0",
+       3,
+       0
+      ]
+     ],
+     "free": 3,
+     "pinned": [],
+     "queue": [
+      3,
+      2,
+      1
+     ]
+    },
+    "load_cpu": [],
+    "load_event": -1,
+    "load_gpu": [],
+    "need_flush": false,
+    "pending_push": false,
+    "recv": [],
+    "store_cpu": [],
+    "store_event": -1,
+    "store_gpu": []
+   },
+   "preempted": [],
+   "recv_landed": [],
+   "running": [],
+   "scheduled": {},
+   "step": 15,
+   "waiting_for_remote_kv": []
+  }
+ ]
+}

@@ -95,7 +95,7 @@ shape is deferred.)
 
 ## Baseline Analysis (Step 0)
 
-Traced by hand rather than `archon-go` — the question is about specific call sites, which a
+Traced by hand: the question is about specific call sites, which a
 targeted grep answers more precisely than the health/impact view:
 
 - `EngineDriver.JoinGroup` (`sim/engine_driver_group.go:18`) and the leader/member
@@ -356,6 +356,6 @@ tag** — #2688 stays as-is and is approved on its own. The stack is based off #
 rather than `main` to stay compatible with #2688's `EnableKVEvents` change that H1 extends.
 **Done means:** the RFC points above are resolved; the stacked PR carries the H1-H3 contracts
 as tests; the DP8 P/D external-balancing proof run clears the pre-registered numeric hit-rate
-gate above; and CI is green. The next step is encoding these holes into a `.archon` plan with
-sub-issue 0 (feature branch + plan, no implementation code) per
+gate above; and CI is green. The next step is filing these holes as sub-issues, starting with
+sub-issue 0 (feature branch, no implementation code) per
 `.github/agent-prompts/templates/rfc-to-plan.md`.

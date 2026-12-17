@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-// The mutation check (X13): every behaviour change has a test that fails without it. This
+// The mutation check (X13). This
 // breaks each guarded property in the source, one at a time, and requires the test that guards
 // it to fail. The break is applied with go test -overlay, which replaces a file's content for
 // one build and leaves the tree alone; the sweep runs in CI as the "mutants" job, and the

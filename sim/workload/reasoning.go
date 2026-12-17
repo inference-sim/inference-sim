@@ -49,6 +49,13 @@ func GenerateReasoningRequests(
 		}
 	}
 
+	// Rounds after the first draw their new prompt tokens from follow_up_input_distribution when
+	// the spec sets it, from the same per-round stream input_distribution would.
+	followUpSampler, fuErr := followUpInputSampler(mt, inputSampler)
+	if fuErr != nil {
+		return nil, fuErr
+	}
+
 	session := SessionStreams(seed, sessionID)
 	var requests []*sim.Request
 	currentTime := startTime
@@ -87,7 +94,7 @@ func GenerateReasoningRequests(
 		if round == 0 {
 			inputLen, outputLen = round0Input, round0Output
 		} else {
-			inputLen = inputSampler.Sample(rs.Stream(purposeInputLength))
+			inputLen = followUpSampler.Sample(rs.Stream(purposeInputLength))
 			outputLen = outputSampler.Sample(rs.Stream(purposeOutputLength))
 		}
 

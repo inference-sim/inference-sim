@@ -67,9 +67,6 @@ type postRun struct {
 	// numRequestsCap is the request cap the generator was given, 0 for none (the frame's
 	// stop rule).
 	numRequestsCap int
-	// evaluator, when set, names the evaluator of blis estimate: the Result states it and carries
-	// no section for a request (SIM-27).
-	evaluator *result.Evaluator
 }
 
 // emitRunResult builds, validates and prints the Result document, and renders --view summary.
@@ -143,7 +140,7 @@ func emitRunResult(p postRun) {
 		Router:          routerSection(routerReq, raw.ShedByTier, raw),
 		Kernel:          kernelSection(kernelProvenance(kernelOpened, kernelPDOpened), memorySection(pooled(kernelOpened, kernelPDOpened), cs)),
 		InjectedByClass: cs.InjectedByClass(),
-		Rows:            rowsOf(p, cs, aggregated),
+		Rows:            requestRows(cs, aggregated),
 		ClockUs:         cs.Clock(),
 		HorizonUs:       cs.Horizon(),
 	}
@@ -156,20 +153,7 @@ func emitRunResult(p postRun) {
 			Source: "the workload generator's cap; closed-loop follow-up rounds are generated beyond it"})
 	}
 	r := buildResult(in, out)
-	if p.evaluator != nil {
-		r.Evaluator = p.evaluator
-		r.Estimate.NoInterval = estimateNoInterval
-		// The timed form's loop knows each request's times though the Result states no section for a request: a static
-		// batch's statistics, as a batch benchmark measures them, are read from them here.
-		if bs := staticBatchStatistics(requestRows(cs, aggregated)); bs != nil {
-			if r.Evaluator.Summary == nil {
-				r.Evaluator.Summary = map[string]float64{}
-			}
-			for k, v := range bs {
-				r.Evaluator.Summary[k] = v
-			}
-		}
-	}
+	runPlugins.attach(r) // the plugins the run hosted (#2888 H2); none in a replay
 	if len(r.Metrics) == 0 {
 		// Nothing arrived and simulated time never advanced (no horizon bounded it): there is no
 		// span to state any rate over, so the run measured nothing a Result can report.
@@ -236,8 +220,8 @@ func (p postRun) conclude(r *result.Result, data *load.Data, rules windowRules, 
 }
 
 // inputs are the facts of a Result that are not its metrics: what the command was given, as the
-// shared resolution resolved it. blis run and blis estimate state them by this one function, so
-// their inputs sections are equal (SIM-26).
+// shared resolution resolved it. blis run and blis replay state them by this one function, so
+// their inputs sections are equal (DEV-7, SIM-10).
 func (p postRun) inputs(docs resultDocs, policy map[string]any, files []result.File, saturation map[string]any, data *load.Data) resultInputs {
 	cs := p.cs
 	artifacts, err := resultArtifacts(p.artifacts)
@@ -270,18 +254,6 @@ func (p postRun) inputs(docs resultDocs, policy map[string]any, files []result.F
 	}
 }
 
-// estimateNoInterval is Estimate.NoInterval of blis estimate: its figures are point estimates, and
-// the interval of DEV-17 is not computed yet.
-const estimateNoInterval = "the estimate evaluator states its figures as point estimates: it has no interval yet (DEV-17), so neither the coefficients' uncertainty, the workload's sampling error nor the reduced form's error against run is covered"
-
-// rowsOf is the per-request rows of the Result: none from an evaluator that states no section for a request.
-func rowsOf(p postRun, cs *cluster.ClusterSimulator, m *sim.Metrics) []result.RequestRow {
-	if p.evaluator != nil {
-		return nil
-	}
-	return requestRows(cs, m)
-}
-
 // resultPackaging is the packaging the Result's inputs record: the kernel's resolved
 // packaging when any value came from the chip's catalog entry, nil when the scenario stated
 // every value (input.scenario then records each as stated) or no kernel is open.
@@ -299,37 +271,4 @@ func resultPackaging(m *engineModel) *scenario.Packaging {
 		return nil
 	}
 	return &pk
-}
-
-// staticBatchStatistics is a static batch's statistics as a batch benchmark measures them, from its requests' rows, under the names
-// estimate's reduced form states them by: the last request's first token (ttft_last_s), the time to the last token (latency_s) and
-// the time per token after that first token (tpot_batch_s). A batch is static when every completed request arrives at one instant;
-// any other load states none.
-func staticBatchStatistics(rows []result.RequestRow) map[string]float64 {
-	var t0, t1 int64
-	first := true
-	var ttftLast, lat int64
-	osl := 0
-	for _, q := range rows {
-		if q.Fate != result.FateCompleted || q.Phase == result.PhaseWarmup || q.TTFTUs == nil || q.E2EUs == nil {
-			continue
-		}
-		if first || q.ArrivalUs < t0 {
-			t0 = q.ArrivalUs
-		}
-		if first || q.ArrivalUs > t1 {
-			t1 = q.ArrivalUs
-		}
-		first = false
-		ttftLast, lat = max(ttftLast, q.ArrivalUs+*q.TTFTUs), max(lat, q.ArrivalUs+*q.E2EUs)
-		osl = max(osl, q.OutputTokens)
-	}
-	if first || t0 != t1 {
-		return nil
-	}
-	out := map[string]float64{"ttft_last_s": float64(ttftLast-t0) / 1e6, "latency_s": float64(lat-t0) / 1e6}
-	if osl > 1 {
-		out["tpot_batch_s"] = (out["latency_s"] - out["ttft_last_s"]) / float64(osl-1)
-	}
-	return out
 }

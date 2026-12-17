@@ -146,3 +146,26 @@ type ClusterScaleRecord struct {
 	PendingCount   int     // pending placements at the decision
 	GPUUtilization float64 // the pool's allocated GPUs over its GPUs at the decision
 }
+
+// ControlLoopWakeRecord is one wake of a hosted control loop (#2826 H2): what its view held, by
+// pool role, and the replica counts it returned, in the order returned. The counts are applied
+// after the wake, in the scale-actuation class, and each change they make is a ModelScaleRecord
+// whose trigger names the loop.
+type ControlLoopWakeRecord struct {
+	Clock   int64  // simulation time of the wake, microseconds
+	Loop    string // the loop's instance ID, control_loops/<name>#<position>
+	Pools   []ControlLoopPoolSummary
+	Actions []ControlLoopActionRecord `json:",omitempty"`
+}
+
+// ControlLoopPoolSummary is one pool role of a control loop's view: its pods by state.
+type ControlLoopPoolSummary struct {
+	Pool, Role                        string
+	Pending, Loading, Ready, Draining int
+}
+
+// ControlLoopActionRecord is one replica count a control loop returned.
+type ControlLoopActionRecord struct {
+	Pool, Role string
+	Replicas   int
+}

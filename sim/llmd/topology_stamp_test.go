@@ -108,5 +108,6 @@ func TestTopologyConfig_StampReferences(t *testing.T) {
 	}
 }
 
-// peerTopologyHeader is the response header llm-d's topology-stamp-handler writes.
-const peerTopologyHeader = "x-peer-topology"
+// peerTopologyHeader is the response header llm-d's topology-stamp-handler writes
+// (request.PeerTopologyHeaderKey; "x-peer-topology" before llm-d v1.1.0).
+const peerTopologyHeader = "x-llm-d-peer-topology"

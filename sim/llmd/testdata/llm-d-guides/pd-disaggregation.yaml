@@ -1,4 +1,4 @@
-# EXTRACTED VERBATIM from llm-d/llm-d@4427f55cb6267cc07896968b4f69eda91a1efe75:guides/pd-disaggregation/router/pd-disaggregation.values.yaml
+# EXTRACTED VERBATIM from llm-d/llm-d@733f17d8e3c8ebaa25ef7cc4fbda199afe420000:guides/pd-disaggregation/router/pd-disaggregation.values.yaml
 # router.epp.pluginsCustomConfig[pd-config.yaml] (block scalar, dedented) -- do not edit.
 # sha256(extracted text): 599557ef909b36c65f0d2e1538c341f5a6d5d9bcf938027c34890e8a406172e2
 apiVersion: llm-d.ai/v1

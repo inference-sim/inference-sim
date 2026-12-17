@@ -91,6 +91,7 @@ def run_sequence(vllm_root: str, path: str) -> dict:
     name = os.path.basename(path)[:-5]
     ctxs: dict = {}
     chunks: dict = {}
+    policy_kind = sq.get("policy", {}).get("kind", "lru") if "policy" in sq else None
 
     def ctx(c: dict):
         return ctxs.setdefault(c["ctx"], ReqContext(req_id=c["ctx"]))
@@ -102,6 +103,9 @@ def run_sequence(vllm_root: str, path: str) -> dict:
         if "spec" in sq:
             spec = OffloadingSpecFactory.create_spec(offloading_config(sq["spec"], name))
             target = spec.get_manager()
+        elif policy_kind == "arc":
+            from vllm.v1.kv_offload.cpu.policies.arc import ARCCachePolicy  # noqa: E402
+            target = ARCCachePolicy(cache_capacity=sq["policy"]["capacity"])
         else:
             target = LRUCachePolicy(cache_capacity=sq["policy"]["capacity"])
         try:
@@ -120,7 +124,14 @@ def run_sequence(vllm_root: str, path: str) -> dict:
                 target.shutdown()
     prov = provenance(vllm_root, path)
     prov["kind"] = "direct"
-    return {"provenance": prov, **mon.trace}
+    trace = {"provenance": prov, **mon.trace}
+    # The ARC policy needs its cache capacity and name to replay (the Go port builds newARC(capacity));
+    # LRU needs neither, so these are recorded only for a non-default policy, leaving the LRU-alone and
+    # manager traces byte-identical.
+    if policy_kind is not None and policy_kind != "lru":
+        trace["policy_kind"] = policy_kind
+        trace["policy_capacity"] = sq["policy"]["capacity"]
+    return trace
 
 
 def call_manager(mgr, m: str, c: dict, ctx, ks, ScheduleEndContext) -> None:
@@ -171,7 +182,11 @@ def call_policy(pol, m: str, c: dict, ctx, ks, chunks: dict, ChunkStatus) -> Non
         getattr(pol, m)(ks(c), ctx(c))
     elif m == "on_request_finished":
         groups = tuple(tuple(key_of(k) for k in g) for g in c["groups"])
-        pol.on_request_finished(groups, set(), set(), ctx(c))
+        # ARC needs the insertion-only and reused sets; the LRU policy ignores them, and a sequence
+        # that omits them (every pre-ARC one) passes empty sets, exactly as before.
+        insertion_only = {key_of(k) for k in c.get("insertion_only", [])}
+        reused = {key_of(k) for k in c.get("reused", [])}
+        pol.on_request_finished(groups, insertion_only, reused, ctx(c))
     elif m == "evict":
         pol.evict(c["n"], {key_of(k) for k in c.get("protected", [])})
     elif m == "clear":

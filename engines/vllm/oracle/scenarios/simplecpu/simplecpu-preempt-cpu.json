@@ -1,0 +1,74 @@
+{
+ "name": "simplecpu-preempt-cpu",
+ "config": {
+  "max_num_seqs": 2,
+  "max_num_batched_tokens": 32,
+  "block_size": 4,
+  "num_blocks": 7,
+  "max_model_len": 64,
+  "enable_prefix_caching": true,
+  "scheduling_policy": "fcfs",
+  "kv_page": {
+   "num_kv_heads": 1,
+   "head_size": 512
+  },
+  "transfer": {
+   "load_delay": 1,
+   "store_delay": 2
+  },
+  "connector": {
+   "name": "SimpleCPUOffloadConnector",
+   "kv_role": "kv_both",
+   "extra_config": {
+    "cpu_bytes_to_use": 131072
+   }
+  }
+ },
+ "requests": [
+  {
+   "id": "q00",
+   "arrival_step": 0,
+   "prompt": [
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18
+   ],
+   "output": [
+    20,
+    21,
+    22,
+    23,
+    24,
+    25
+   ]
+  },
+  {
+   "id": "q01",
+   "arrival_step": 0,
+   "prompt": [
+    41,
+    42,
+    43,
+    44,
+    45,
+    46,
+    47,
+    48
+   ],
+   "output": [
+    50,
+    51,
+    52,
+    53,
+    54,
+    55
+   ]
+  }
+ ],
+ "max_steps": 120
+}

@@ -140,12 +140,23 @@ var matrixClasses = []matrixClass{
 		why: "the SGLang engine does not model prefill/decode disaggregation, so a pool of several nodes is refused at placement before a request is"},
 	{id: "sglang_not_lowered", re: regexp.MustCompile(`\(inference-sim/(?:blis-sglang|inference-sim)#\d+\)`), defect: true,
 		why: "the SGLang engine does not lower this architecture, chip or setting"},
+	// SGLang's own validate_deepseek_v41_features refuses pipeline parallelism for DeepSeek-V4.1
+	// (deepseek_v4_hook.py:validate_deepseek_v41_features, ported in engines/sglang/config/models.go);
+	// the model cannot be served that way on the pinned SGLang, so it is a limit, not a BLIS defect.
+	{id: "sglang_upstream_refuses_pp", re: regexp.MustCompile(`DeepSeek-V4\.1 does not support pipeline parallelism yet; disable it to serve this model`),
+		why: "SGLang refuses pipeline parallelism for DeepSeek-V4.1 (its own rule, quoted in the refusal)"},
 	{id: "recurrent_sparse_mla", re: regexp.MustCompile(`sparse_mla attention beside recurrent layers is not mapped`), defect: true,
 		issue: "inference-sim/inference-sim#2489", why: "sparse MLA attention beside recurrent layers is not mapped"},
 	{id: "recurrent_head_size_256", re: regexp.MustCompile(`an attention head size 256 beside recurrent layers`), defect: true,
 		issue: "inference-sim/inference-sim#2490", why: "a 256-wide attention head beside recurrent layers: the kernel block depends on the FlashAttention version"},
 	{id: "dense_data_parallel_not_modelled", re: regexp.MustCompile(`states dp \d+ for a dense model; DP placement is modelled for MoE models only`), defect: true,
 		why: "data-parallel ranks of a dense model are not placed; vLLM runs them, BLIS asks for independent instances instead"},
+	// substrate/kernel/pipeline.go liftPipeline: a stage holds no layers when there are fewer
+	// decoder layers than pipeline stages (a draft/EAGLE model of one layer under pp 2). vLLM's
+	// get_pp_indices allows it and checks nothing, so BLIS declining to price a no-layer stage is
+	// a modelled-feature gap, not a model that the cluster cannot serve.
+	{id: "pipeline_stage_without_layers", re: regexp.MustCompile(`pipeline parallelism \(pp \d+\) over \d+ decoder layers leaves a stage with none, which is not priced`), defect: true,
+		why: "the layout has more pipeline stages than the model has decoder layers, so a stage would hold none; vLLM runs it, BLIS does not price a stage of no layers"},
 	// The second form is Ergo's MoE refusing TP-sharded experts beside data parallelism, vLLM's own
 	// message (vllm/models/ergo/nvidia/moe.py:172-177@3b3ffc97, quoted by the engine's lowering); the
 	// third is Beam refusing a sequence-parallel MoE input (tp and dp above 1 with expert parallelism,
@@ -202,8 +213,9 @@ type matrixOutcome struct {
 }
 
 type matrixRunner struct {
-	blis string
-	dir  string
+	blis   string
+	dir    string
+	parity *checkParity // the --check leg, nil unless BLIS_CHECK_PARITY=1
 }
 
 func newMatrixRunner(t *testing.T) *matrixRunner {
@@ -219,7 +231,7 @@ func newMatrixRunner(t *testing.T) *matrixRunner {
 	if err := os.WriteFile(filepath.Join(dir, "router", "pd-always.yaml"), pick, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	return &matrixRunner{blis: builtBlis(t), dir: dir}
+	return &matrixRunner{blis: builtBlis(t), dir: dir, parity: newCheckParity()}
 }
 
 // matrixScenario is the Scenario + Deployment document of one cell. The engine settings are the
@@ -298,12 +310,22 @@ func (r *matrixRunner) run(t *testing.T, c matrixCell) matrixOutcome {
 	if err := os.WriteFile(filepath.Join(r.dir, file), []byte(doc), 0o644); err != nil {
 		return matrixOutcome{reason: "writing the scenario: " + err.Error()}
 	}
-	cmd := exec.Command(r.blis, "run", "--scenarios", r.dir, "--scenario", file,
+	args := []string{"run", "--scenarios", r.dir, "--scenario", file,
 		"--rate", "4", "--num-requests", fmt.Sprint(matrixRequests),
-		"--prompt-tokens", fmt.Sprint(matrixPromptTokens), "--output-tokens", fmt.Sprint(matrixOutputTokens))
+		"--prompt-tokens", fmt.Sprint(matrixPromptTokens), "--output-tokens", fmt.Sprint(matrixOutputTokens)}
+	cmd := exec.Command(r.blis, args...)
 	var out, errBuf bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errBuf
 	err := cmd.Run()
+	if _, isExit := err.(*exec.ExitError); err == nil || isExit {
+		// The parity leg (BLIS_CHECK_PARITY=1): an engine refusing every request is a refusal the
+		// run reports only while it runs.
+		var runtime string
+		if m := matrixEngineRefused.FindStringSubmatch(errBuf.String()); err == nil && m != nil {
+			runtime = m[1]
+		}
+		r.parity.leg(c.key(), r.blis, args, err, errBuf.String(), runtime)
+	}
 	_ = os.Remove(filepath.Join(r.dir, file))
 	if err != nil {
 		if _, isExit := err.(*exec.ExitError); !isExit {
@@ -875,6 +897,7 @@ func TestClusterMatrix_EveryCellSimulatesOrIsRefusedWithItsReason(t *testing.T) 
 	close(next)
 	wg.Wait()
 	close(results)
+	r.parity.report(t, "cluster matrix")
 	byKey := map[string]matrixOutcome{}
 	for res := range results {
 		byKey[res.cell.key()] = res.out
@@ -924,5 +947,36 @@ func TestClusterMatrix_ReadsAnEngineRefusalOfARequest(t *testing.T) {
 		if !known || !cls.defect || issue != tc.issue {
 			t.Errorf("classified %q as %+v, issue %q", m[1], cls.id, issue)
 		}
+	}
+}
+
+// The pp-over-few-layers refusals of the new draft/EAGLE and DeepSeek-V4.1 models are named: a
+// stage left with no layers by the kernel's pricing, and SGLang's own refusal of pipeline
+// parallelism for DeepSeek-V4.1. Each is read by exactly one class of matrixClasses, so a layout
+// at pp 2 is refused by name rather than falling to the unnamed bucket (contract T-M2).
+func TestClassify_NamesPipelineParallelRefusals(t *testing.T) {
+	for _, tc := range []struct {
+		name, reason, class string
+		defect              bool
+	}{
+		{"kernel leaves a stage without layers",
+			"pipeline parallelism (pp 2) over 1 decoder layers leaves a stage with none, which is not priced",
+			"pipeline_stage_without_layers", true},
+		{"SGLang refuses pp for DeepSeek-V4.1",
+			"DeepSeek-V4.1 does not support pipeline parallelism yet; disable it to serve this model.",
+			"sglang_upstream_refuses_pp", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cls, _, known := classify(tc.reason)
+			if !known {
+				t.Fatalf("an unnamed refusal: %s", tc.reason)
+			}
+			if cls.id != tc.class {
+				t.Errorf("classified %q as %q, want %q", tc.reason, cls.id, tc.class)
+			}
+			if cls.defect != tc.defect {
+				t.Errorf("%q: defect=%v, want %v", tc.class, cls.defect, tc.defect)
+			}
+		})
 	}
 }

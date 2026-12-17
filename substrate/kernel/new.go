@@ -437,6 +437,16 @@ func construct(in Inputs) (*Kernel, error) {
 	for _, r := range k.low.TokenShardedRoles {
 		tokenShardedRoles[r] = true
 	}
+	gatheredRoles := map[string]bool{}
+	for _, r := range k.low.GatheredTokenRoles {
+		gatheredRoles[r] = true
+	}
+	modelRoles := map[string]bool{}
+	for _, lk := range in.Model.LayerKinds {
+		for _, n := range lk.Nodes {
+			modelRoles[n.Role] = true
+		}
+	}
 	// The GEMMs the engine runs inside one fused launch, named by role as the token-sharded ones are.
 	fusedRoles := map[string]bool{}
 	for _, r := range k.low.FusedGEMMRoles {
@@ -447,6 +457,19 @@ func construct(in Inputs) (*Kernel, error) {
 		if !slices.ContainsFunc(in.Model.LayerKinds, func(lk model.LayerKind) bool { return plan.LayerSection(lk.ID) == c.Section }) {
 			return nil, fmt.Errorf("the plan adds a %s to %q (Plan.Collectives.Added), which is no layer kind of the "+
 				"model, so pricing would drop it", c.Op, c.Section)
+		}
+	}
+	// Reject unknown layer kinds and roles before they silently miss their work.
+	for i, e := range k.low.PrefillExchanges {
+		if !slices.ContainsFunc(in.Model.LayerKinds, func(lk model.LayerKind) bool { return lk.ID == e.LayerKind }) {
+			return nil, fmt.Errorf("the plan states Plan.PrefillExchanges[%d] on layer kind %q, which is no layer "+
+				"kind of the model, so pricing would fall back to the inferred gather", i, e.LayerKind)
+		}
+	}
+	for i, r := range k.low.GatheredTokenRoles {
+		if !modelRoles[r] {
+			return nil, fmt.Errorf("the plan names Plan.GatheredTokenRoles[%d] %q, which no node of the model "+
+				"carries, so its work would stay on the local stream unpriced", i, r)
 		}
 	}
 	built, err := price.BuildPlanWith(in.Model, newEmitter(k.low.Collectives.Runs, k.low.Sharding, k.low.Collectives.Added), price.PlanOptions{
@@ -484,6 +507,8 @@ func construct(in Inputs) (*Kernel, error) {
 		TokenSharded: func(n model.Node) bool {
 			return tokenShardedRoles[n.Role]
 		},
+		GatheredTokens:      func(n model.Node) bool { return gatheredRoles[n.Role] },
+		GatheredCacheWrites: k.low.GatheredCacheWrites,
 		Fused: func(n model.Node) bool {
 			return fusedRoles[n.Role]
 		},
@@ -1390,12 +1415,10 @@ func (k *Kernel) lift(c *resolve.Coefficients, g *model.Graph, cacheBytes float6
 // THE COMPOSITION IS NVIDIA'S, as blis-registry's cost-model-memory set states it
 // (blis-registry v0.1.1, methodology section 11): per rank,
 //
-//	weights + activation + nccl_communicator_bytes_<N>rank + engine_workspace_bytes
-//	        + cudagraph_capture_bytes_<mode>
+//	weights + activation + nccl_communicator_bytes_<N>rank + cudagraph_capture_bytes_<mode>
 //
 // where every term ADDS -- the communicator figure is the whole collective-buffer
-// reservation, the workspace is a separate allowance beside it, and neither contains the
-// graph capture -- and
+// reservation, and it does not contain the graph capture -- and
 //
 //	activation = max(activation_buffer_count_<dense|moe>_<N>rank
 //	                     * max_num_batched_tokens * h * 2,
@@ -1407,8 +1430,13 @@ func (k *Kernel) lift(c *resolve.Coefficients, g *model.Graph, cacheBytes float6
 // would overstate how many sequences fit by up to several gigabytes per rank.
 //
 // They replace three constants this kernel carried -- 512 MiB of capture, 392 MiB of
-// communicator, four buffers of activation -- which no Provenance entry could see, and the
-// engine workspace, which was loaded and never read.
+// communicator, four buffers of activation -- which no Provenance entry could see.
+//
+// NVIDIA's engine_workspace_bytes (AISimulate's other_mem) is deliberately NOT loaded: it
+// is a lumped safety reserve with no counterpart in vLLM's extensible-KV accounting, and
+// feeding it into PreSnapshotBytes over-reserved headroom and undersized the KV cache
+// (#3032). The small CUDA-context residency vLLM does hold before its snapshot is stated as
+// an assumption below rather than priced.
 func (k *Kernel) liftMemory(c *resolve.Coefficients, g *model.Graph) error {
 	need := func(name string) (float64, error) {
 		v, err := c.Value(name)
@@ -1431,11 +1459,12 @@ func (k *Kernel) liftMemory(c *resolve.Coefficients, g *model.Graph) error {
 		}
 		k.commBytes = int64(comm)
 	}
-	workspace, err := need("engine_workspace_bytes")
-	if err != nil {
-		return err
-	}
-	k.workspaceBytes = int64(workspace)
+	// The small CUDA-context + cuBLAS-handle residency vLLM holds before its start-up snapshot
+	// (device less "Free memory on device ... on startup"; ~0.55 GiB on a single-rank A30) is not
+	// priced: no registry coefficient measures it per part (the startup-fit anchors carry no
+	// init_free figure). It is documented as an approximation in measuredKVBytes and
+	// PreSnapshotBytes rather than charged (#3032), and only affects the KV cache where the
+	// headroom limit binds; wherever the budget limit binds the answer is unchanged.
 
 	// The non-torch memory vLLM counts inside the budget, measured per model and part on fit units
 	// (registry scripts/fit_memory_startup.py). Where no group measured it, nothing is charged and
@@ -2377,10 +2406,10 @@ func (k *Kernel) computeFixedBytes(g *model.Graph) kernel.MemoryBreakdown {
 		ActivationPeak: int64(k.activationBytes(g, true)),
 		CUDAGraph:      k.captureBytes,
 		EPLBRedundant:  int64(eplb),
-		// The NCCL communicator reservation and the engine workspace are not here: vLLM
-		// holds them before the memory snapshot its budget is measured from, so they are
-		// outside gpu_memory_utilization (PreSnapshotBytes). DeepEP's buffers are made
-		// after it, so they are (deepEPBufferBytes).
+		// The NCCL communicator reservation is not here: vLLM holds it before the memory
+		// snapshot its budget is measured from, so it is outside gpu_memory_utilization
+		// (PreSnapshotBytes). DeepEP's buffers are made after it, so they are
+		// (deepEPBufferBytes).
 		CommBuffers:      k.deepEPBufferBytes(g),
 		NonTorchInBudget: k.nonTorchInBudget,
 		EngineBuffers:    k.statedBufferBytes(),

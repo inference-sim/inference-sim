@@ -48,7 +48,7 @@ AISimulators.
 
 | Path | What it holds |
 |---|---|
-| `cmd/` | the `blis` command (`run`, `replay`, `estimate`, `front`, `convert`, `schema`, `fields`, `catalog`, ...) and the one site that builds each engine |
+| `cmd/` | the `blis` command (`run`, `replay`, `front`, `convert`, `schema`, `fields`, `catalog`, ...) and the one site that builds each engine |
 | `sim/` | the simulator library: clock, event loop, cluster (`sim/cluster`), workloads (`sim/workload`), the embedded router host (`sim/llmd`), saturation detection |
 | `internal/` | repository machinery: `stack` (the `stack.json` record), `repocheck` (layering and path checks), `bytegate` (the byte-identity gate), `substratedata` |
 | `substrate/` | `contracts/`, `kernel/` (the cost model), `catalog/`, `registry/`, `ledger/`, `validate/`, `tools/`; its [README](./substrate/README.md) says what each holds |
@@ -101,7 +101,7 @@ engine runs on an SGLang scenario. A prefill/decode pair runs on the default pat
 ## Build, test and run
 
 <!-- BEGIN GENERATED from stack.json: toolchain -->
-Requires Go 1.27.2, the toolchain substrate/contracts/toolchain names.
+Requires Go 1.27.4, the toolchain substrate/contracts/toolchain names.
 <!-- END GENERATED -->
 
 ```bash
@@ -121,20 +121,20 @@ within it). The catalog and the coefficient registry default to the copies embed
 `--registry`/`BLIS_REGISTRY` replace them whole (the flag wins). The Result records which data the
 run read under `data`.
 
-### `blis estimate`: the same scenario's figures, fast
+### `blis run --check`: the start-up's verdict, without simulating
 
-`blis estimate` takes the same scenario, workload and frame as `blis run`, with the same flags, and writes the same Result document, so it can stand in for `run` where only the headline figures matter, as in a sweep over many candidate configurations:
+`blis run --check` and `blis replay --check` take the same flags as the full command. They apply every start-up rule (the scenario load, the catalog resolve, the deployment adoption and lowering, the capacity gates, the engine build and the router) and stop before the first simulated step. Standard output is one JSON document instead of a Result:
 
 ```bash
-./blis estimate --scenarios examplescenarios \
-  --scenario deepseek-v4.1-flash-h100-tp8-dspark5.yaml \
-  --concurrency 64 --num-requests 640
+./blis run --check --scenarios examplescenarios \
+  --scenario gpt-oss-120b-h100-fp4-vllm-tp2.yaml --num-requests 1000000000
+# {"valid":true,"refusals":[],"warnings":["...","skipped rule quantization-known: ..."]}
 ```
 
-- **What it answers.** It does not step the event loop request by request. It solves the scenario's steady state with a reduced form of each pool (a closed loop of clients, an open loop at a rate, a P/D pair), and prices each step by the engine's own step price, the one `run` uses. It shares `run`'s start-up and plan resolution, so it refuses exactly the inputs `run` refuses, with `run`'s cause.
-- **What it states.** Only the headline figures the reduced form determines: mean and tail TTFT, mean and p90 TPOT, interactivity, ITL, step interval, and output, request and per-GPU throughput (`reducedFigures`, `cmd/estimate.go`). Other percentiles, per-request records and per-step series are absent from the Result, not zero.
-- **Open gaps.** A regime `run` answers but that has no reduced form yet (think time, sessions, shared prefixes, KV offload, LoRA, priorities, some agentic replays, and the rest listed in `cmd/estimate_gaps.go`) is answered by `run`'s event loop. `estimate` warns on stderr, and the Result's `evaluator.path` names the gap. The open gaps are tracked in inference-sim#2887.
-- **How to tell which form answered.** The Result's `evaluator` section names the form, the regime and the path.
+- **refusals** holds the message a full run refuses with, word for word. A start-up stops at its first refusal, so it holds at most one.
+- **warnings** holds each warning the start-up logs, the skipped-rule findings among them, whatever `--log` says.
+- **Exit status** follows `blis schema validate`: 0 valid, 1 refused, 2 could not run: a usage error (an unknown flag, `--replications`, an invalid `--log`, no `--scenario`, no workload source or two) or a file that cannot be read.
+- **Not seen**: rules that act only while the run runs, such as an SGLang prefill/decode request the engine drops as unservable, or an instance the autoscaler adds later.
 
 Every Result carries each opened pool's memory under `reports.kernel.<role>.memory`: the device,
 the engine whose sizing it states, the memory the pool may use (`budget_bytes`), the kernel's

@@ -42,19 +42,10 @@ func (r *Result) Validate() *validate.Problems {
 	r.Input.validate(p)
 	r.Frame.validate(p)
 	r.Revisions.validate(p)
-	r.validateRerun(p)
-	if r.Evaluator != nil {
-		e := r.Evaluator
-		if e.Command == "" || e.Regime == "" || e.Path == "" {
-			p.Field("evaluator", "must state its command, regime and path")
-		}
-		if e.Form != FormReduced && e.Form != FormTimed {
-			p.Field("evaluator.form", "must be %q or %q, got %q", FormReduced, FormTimed, e.Form)
-		}
-		if len(r.RequestRows) != 0 {
-			p.Field("request_rows", "an evaluator that simulates no request has no section for one")
-		}
+	if r.Plugins != nil {
+		r.Plugins.Validate(p, r.SimulatedSections())
 	}
+	r.validateRerun(p)
 	r.Estimate.validate(p)
 	r.Window.validate(p)
 	r.validateMetrics(p)
@@ -759,7 +750,7 @@ func (r *Result) validateRows(p *validate.Problems) {
 		if row.ID == "" {
 			p.Field(at+".id", "required")
 		} else if ids[row.ID] {
-			p.Field(at+".id", "%q appears twice: a request identifier is never reused in a run (SIM-8)", row.ID)
+			p.Field(at+".id", "%q appears twice (SIM-8)", row.ID)
 		}
 		ids[row.ID] = true
 		if !row.Fate.Valid() {

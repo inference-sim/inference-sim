@@ -444,7 +444,7 @@ func TestSGLangPDPairReportsEachPoolsMemoryAndEvidenceUnderItsRole(t *testing.T)
 }
 
 // A trace exported by an SGLang push-model P/D run, replayed with the same flags, reproduces the run
-// (design DEV-7: run, export and replay under the same configuration give an identical Result; INV-13).
+// (DEV-7, INV-13).
 // The replay builds the same placement, dual dispatch and peer WRITE pricing as the run, so nothing is
 // silently dropped: the per-request rows and the cluster figures match, and the P/D legs are really there.
 func TestSGLangPDReplayReproducesTheRun(t *testing.T) {

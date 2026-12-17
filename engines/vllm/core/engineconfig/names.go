@@ -357,6 +357,41 @@ func VLLMKeys() (top []string, nested map[string][]string) {
 	return slicesCompact(top), nested
 }
 
+// BlockNames is every name the engine block takes, as the dotted names fields.json uses: VLLMKeys'
+// top-level keys and nested keys, and under quantization_config each spec's own keys (QuantSpec's
+// yaml names: quantization_config.moe.weight). env is left out: its keys are environment
+// variables, which TranslatedEnv and the engine's own reads say. The field list's write_as is
+// generated from it (cmd/writeas), so a key the block gains or loses changes the list.
+func BlockNames() []string {
+	top, nested := VLLMKeys()
+	var out []string
+	for _, k := range top {
+		if k != "env" {
+			out = append(out, k)
+		}
+	}
+	st := reflect.TypeOf(QuantSpec{})
+	for g, leaves := range nested {
+		for _, l := range leaves {
+			out = append(out, g+"."+l)
+			if g != "quantization_config" {
+				continue
+			}
+			for i := 0; i < st.NumField(); i++ {
+				if leaf, _, _ := strings.Cut(st.Field(i).Tag.Get("yaml"), ","); leaf != "" && leaf != "-" {
+					out = append(out, g+"."+l+"."+leaf)
+				}
+			}
+		}
+	}
+	sort.Strings(out)
+	return slicesCompact(out)
+}
+
+// TranslatedEnv are the environment variables the block's env takes that FromVLLM moves out of env
+// into the block's own keys: VLLM_USE_RUST_FRONTEND, which selects the front end.
+func TranslatedEnv() []string { return []string{rustFrontendEnv} }
+
 func slicesCompact(s []string) []string {
 	out := s[:0]
 	for i, v := range s {
