@@ -232,6 +232,9 @@
         "bytes": {
           "type": "integer"
         },
+        "direct_io": {
+          "type": "boolean"
+        },
         "tier": {
           "type": "string"
         }

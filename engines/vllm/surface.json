@@ -6,9 +6,9 @@
   "commit": "3b3ffc977c2acdaebfd3b02ac61ad88584266408"
  },
  "counts": {
-  "modelled": 90,
+  "modelled": 89,
   "out_of_scope": 43,
-  "refused": 330
+  "refused": 331
  },
  "items": [
   {
@@ -1209,53 +1209,9 @@
    "category": "framework",
    "name": "KVConnectorWorkerMetadata",
    "site": "vllm/distributed/kv_transfer/kv_connector/v1/base.py:164",
-   "status": "modelled",
-   "evidence": [
-    "oracle/scenarios-fid5-connector/arrive-match-alloc-finish.json",
-    "oracle/scenarios-fid5-connector/finish-unseen-request.json",
-    "oracle/scenarios-fid5-connector/match-twice-then-pending.json",
-    "oracle/run_connector_interface.py",
-    "oracle/drive_connector.py",
-    "core/connector/offloading/fid5_connector_test.go"
-   ],
-   "recorded": [
-    "core/connector/offloading/testdata/golden-fid5-connector/recorded-offloading-abort-load.connector.json",
-    "core/connector/offloading/testdata/golden-fid5-connector/recorded-offloading-admission-counters.connector.json",
-    "core/connector/offloading/testdata/golden-fid5-connector/recorded-offloading-armd-pp2-tp4-dspark7.connector.json",
-    "core/connector/offloading/testdata/golden-fid5-connector/recorded-offloading-async-dspark7-hybrid.connector.json",
-    "core/connector/offloading/testdata/golden-fid5-connector/recorded-offloading-async.connector.json",
-    "core/connector/offloading/testdata/golden-fid5-connector/recorded-offloading-basic.connector.json",
-    "core/connector/offloading/testdata/golden-fid5-connector/recorded-offloading-chunk2-prompt-only.connector.json",
-    "core/connector/offloading/testdata/golden-fid5-connector/recorded-offloading-concurrent-load.connector.json",
-    "core/connector/offloading/testdata/golden-fid5-connector/recorded-offloading-eagle3-chunk2.connector.json",
-    "core/connector/offloading/testdata/golden-fid5-connector/recorded-offloading-eagle3-hybrid-full-async.connector.json",
-    "core/connector/offloading/testdata/golden-fid5-connector/recorded-offloading-eagle3-hybrid-full.connector.json",
-    "core/connector/offloading/testdata/golden-fid5-connector/recorded-offloading-eagle3-hybrid-window.connector.json",
-    "core/connector/offloading/testdata/golden-fid5-connector/recorded-offloading-eagle3-lru-evict.connector.json",
-    "core/connector/offloading/testdata/golden-fid5-connector/recorded-offloading-fuzz-cpu-order-equal-ranks.connector.json",
-    "core/connector/offloading/testdata/golden-fid5-connector/recorded-offloading-fuzz-hybrid-null-chunk-cpu-order.connector.json",
-    "core/connector/offloading/testdata/golden-fid5-connector/recorded-offloading-fuzz-hybrid-null-chunk-skipped.connector.json",
-    "core/connector/offloading/testdata/golden-fid5-connector/recorded-offloading-fuzz-priority-self-preempt-restart.connector.json",
-    "core/connector/offloading/testdata/golden-fid5-connector/recorded-offloading-fuzz-priority-self-preempt.connector.json",
-    "core/connector/offloading/testdata/golden-fid5-connector/recorded-offloading-fuzz-restart-offers-chunks-again.connector.json",
-    "core/connector/offloading/testdata/golden-fid5-connector/recorded-offloading-hybrid-swa.connector.json",
-    "core/connector/offloading/testdata/golden-fid5-connector/recorded-offloading-hybrid-two-windows.connector.json",
-    "core/connector/offloading/testdata/golden-fid5-connector/recorded-offloading-lru-evict.connector.json",
-    "core/connector/offloading/testdata/golden-fid5-connector/recorded-offloading-mtp1-hybrid-full-async.connector.json",
-    "core/connector/offloading/testdata/golden-fid5-connector/recorded-offloading-mtp1-hybrid-full.connector.json",
-    "core/connector/offloading/testdata/golden-fid5-connector/recorded-offloading-mtp1-hybrid-window.connector.json",
-    "core/connector/offloading/testdata/golden-fid5-connector/recorded-offloading-mtp1-lru-evict.connector.json",
-    "core/connector/offloading/testdata/golden-fid5-connector/recorded-offloading-mtp4-hybrid-full.connector.json",
-    "core/connector/offloading/testdata/golden-fid5-connector/recorded-offloading-muse-hybrid-swa2048.connector.json",
-    "core/connector/offloading/testdata/golden-fid5-connector/recorded-offloading-pp2-async.connector.json",
-    "core/connector/offloading/testdata/golden-fid5-connector/recorded-offloading-preempt-flush.connector.json"
-   ],
-   "direct": [
-    "core/connector/offloading/testdata/golden-fid5-connector/direct-arrive-match-alloc-finish.connector.json",
-    "core/connector/offloading/testdata/golden-fid5-connector/direct-finish-unseen-request.connector.json",
-    "core/connector/offloading/testdata/golden-fid5-connector/direct-match-twice-then-pending.connector.json"
-   ],
-   "why": "the worker metadata build_connector_meta emits each step, carried in the same recorded and direct traces and diff-tested at the interface (FID-5)"
+   "status": "refused",
+   "issue": "https://github.com/inference-sim/inference-sim/issues/2643",
+   "why": "the worker -> scheduler metadata (kv_connector_worker_meta, base.py:164-172@3b3ffc97), delivered to the scheduler through update_connector_output; the FID-5 traces record update_connector_output with empty args, so this object is not traced. build_connector_meta emits the other direction's KVConnectorMetadata, scheduler -> worker"
   },
   {
    "id": "framework:KVConnectorBase_V1 worker side",
@@ -1283,32 +1239,14 @@
    "recorded": [
     "core/connector/offloading/testdata/golden-fid5-connector/recorded-offloading-abort-load.connector.json",
     "core/connector/offloading/testdata/golden-fid5-connector/recorded-offloading-admission-counters.connector.json",
-    "core/connector/offloading/testdata/golden-fid5-connector/recorded-offloading-armd-pp2-tp4-dspark7.connector.json",
-    "core/connector/offloading/testdata/golden-fid5-connector/recorded-offloading-async-dspark7-hybrid.connector.json",
     "core/connector/offloading/testdata/golden-fid5-connector/recorded-offloading-async.connector.json",
     "core/connector/offloading/testdata/golden-fid5-connector/recorded-offloading-basic.connector.json",
-    "core/connector/offloading/testdata/golden-fid5-connector/recorded-offloading-chunk2-prompt-only.connector.json",
     "core/connector/offloading/testdata/golden-fid5-connector/recorded-offloading-concurrent-load.connector.json",
-    "core/connector/offloading/testdata/golden-fid5-connector/recorded-offloading-eagle3-chunk2.connector.json",
-    "core/connector/offloading/testdata/golden-fid5-connector/recorded-offloading-eagle3-hybrid-full-async.connector.json",
     "core/connector/offloading/testdata/golden-fid5-connector/recorded-offloading-eagle3-hybrid-full.connector.json",
-    "core/connector/offloading/testdata/golden-fid5-connector/recorded-offloading-eagle3-hybrid-window.connector.json",
-    "core/connector/offloading/testdata/golden-fid5-connector/recorded-offloading-eagle3-lru-evict.connector.json",
-    "core/connector/offloading/testdata/golden-fid5-connector/recorded-offloading-fuzz-cpu-order-equal-ranks.connector.json",
-    "core/connector/offloading/testdata/golden-fid5-connector/recorded-offloading-fuzz-hybrid-null-chunk-cpu-order.connector.json",
-    "core/connector/offloading/testdata/golden-fid5-connector/recorded-offloading-fuzz-hybrid-null-chunk-skipped.connector.json",
-    "core/connector/offloading/testdata/golden-fid5-connector/recorded-offloading-fuzz-priority-self-preempt-restart.connector.json",
     "core/connector/offloading/testdata/golden-fid5-connector/recorded-offloading-fuzz-priority-self-preempt.connector.json",
-    "core/connector/offloading/testdata/golden-fid5-connector/recorded-offloading-fuzz-restart-offers-chunks-again.connector.json",
     "core/connector/offloading/testdata/golden-fid5-connector/recorded-offloading-hybrid-swa.connector.json",
-    "core/connector/offloading/testdata/golden-fid5-connector/recorded-offloading-hybrid-two-windows.connector.json",
     "core/connector/offloading/testdata/golden-fid5-connector/recorded-offloading-lru-evict.connector.json",
-    "core/connector/offloading/testdata/golden-fid5-connector/recorded-offloading-mtp1-hybrid-full-async.connector.json",
     "core/connector/offloading/testdata/golden-fid5-connector/recorded-offloading-mtp1-hybrid-full.connector.json",
-    "core/connector/offloading/testdata/golden-fid5-connector/recorded-offloading-mtp1-hybrid-window.connector.json",
-    "core/connector/offloading/testdata/golden-fid5-connector/recorded-offloading-mtp1-lru-evict.connector.json",
-    "core/connector/offloading/testdata/golden-fid5-connector/recorded-offloading-mtp4-hybrid-full.connector.json",
-    "core/connector/offloading/testdata/golden-fid5-connector/recorded-offloading-muse-hybrid-swa2048.connector.json",
     "core/connector/offloading/testdata/golden-fid5-connector/recorded-offloading-pp2-async.connector.json",
     "core/connector/offloading/testdata/golden-fid5-connector/recorded-offloading-preempt-flush.connector.json"
    ],
@@ -1317,7 +1255,7 @@
     "core/connector/offloading/testdata/golden-fid5-connector/direct-finish-unseen-request.connector.json",
     "core/connector/offloading/testdata/golden-fid5-connector/direct-match-twice-then-pending.connector.json"
    ],
-   "why": "the OffloadingConnectorScheduler scheduler side, traced at KVConnectorBase_V1 (recorded over every offloading scenario, and direct at the interface in orderings the engine never produces) and diff-tested call-for-call (FID-5)"
+   "why": "the OffloadingConnectorScheduler scheduler side, traced at KVConnectorBase_V1: recorded over a representative subset of the offloading scenarios (one per behavioural family, oracle/fid5_connector_curated.json) and direct in orderings the engine never produces. The direct sequences are cold, so they replay the port's has_pending_push_work and request_finished answers and the cold-miss get_num_new_matched_tokens call-for-call; the matched-token hit path and the allocation and metadata decisions (update_state_after_alloc, build_connector_meta) are validated at the step level by TestOffloadingAgainstVLLM, not re-replayed here (FID-5)"
   },
   {
    "id": "framework:OffloadingManager",

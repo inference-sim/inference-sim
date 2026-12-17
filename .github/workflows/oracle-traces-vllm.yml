@@ -87,7 +87,11 @@ jobs:
           mkdir -p oracle/out/scenarios-offloading-tiering
           python -I oracle/run_offloading.py vllm-source oracle/scenarios/offloading-tiering oracle/out/scenarios-offloading-tiering
           mkdir -p oracle/out/fid5-connector
-          python -I oracle/run_connector_interface.py vllm-source oracle/out/fid5-connector oracle/scenarios/offloading
+          # FID-5 recorded connector traces are shape-checked only (the scheduler-decision oracle is
+          # TestOffloadingAgainstVLLM at the step level), so a representative subset satisfies the
+          # interface requirement; --curated restricts the recorded set for the module-size budget
+          # (SUB-13). The --check step in oracle-vllm.yml passes the same allowlist (committed == generated).
+          python -I oracle/run_connector_interface.py vllm-source oracle/out/fid5-connector oracle/scenarios/offloading --curated oracle/fid5_connector_curated.json
           python -I oracle/drive_connector.py vllm-source oracle/scenarios-fid5-connector oracle/out/fid5-connector
           # Tier 1: the engine-args resolution cases (core/vllm/testdata/engineargs.json).
           python -I oracle/run_engineargs.py vllm-source oracle/engineargs-cases.json > oracle/out/engineargs.json
@@ -105,7 +109,7 @@ jobs:
           mkdir -p oracle/out/scenarios-offloading-mamba
           python -I oracle/run_offloading_mamba.py vllm-source oracle/scenarios/offloading-mamba oracle/out/scenarios-offloading-mamba
           mkdir -p oracle/out/scenarios-multi
-          python -I oracle/run_multiconnector.py vllm-source oracle/out/scenarios-multi
+          python -I oracle/run_multiconnector.py vllm-source oracle/scenarios/multiconnector oracle/out/scenarios-multi
           mkdir -p oracle/out/scenarios-tiering
           python -I oracle/run_tiering.py vllm-source oracle/scenarios/tiering oracle/out/scenarios-tiering
           # core/kv's block hashes: the generator refuses to write if any hash differs.
@@ -126,7 +130,7 @@ jobs:
           VLLM_ALLOW_LONG_MAX_MODEL_LEN: "1"
         run: |
           mkdir -p oracle/out/fid5
-          python -I oracle/run_kv_interfaces.py vllm-source oracle/out/fid5 oracle/scenarios/offloading
+          python -I oracle/run_kv_interfaces.py vllm-source oracle/out/fid5 oracle/scenarios/offloading oracle/scenarios/multiconnector
           python -I oracle/drive_kv_interfaces.py vllm-source oracle/scenarios-fid5 oracle/out/fid5
       # With an overlay, only the scenarios that need the PR's code: each runner's overlay-<PR>
       # directory, recorded into oracle/out/<scenario dir>-overlay-<PR>. A run with none fails.

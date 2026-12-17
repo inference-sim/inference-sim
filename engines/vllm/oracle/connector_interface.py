@@ -14,7 +14,7 @@ records, for the scheduler side, every call and vLLM's answer:
     get_num_new_matched_tokens(request, num_computed)     -> (matched, load_async)
     update_state_after_alloc(request, blocks, external)   -> None
     build_connector_meta(scheduler_output)                -> OffloadingConnectorMetadata  (the
-                                                             KVConnectorWorkerMetadata the worker reads)
+                                                             KVConnectorMetadata the scheduler sends the worker)
     update_connector_output(connector_output)             -> None
     request_finished(request, block_ids)                  -> (delay_free, kv_xfer_params)
     has_pending_push_work()                               -> bool
@@ -30,9 +30,9 @@ interface (a nested dispatch) is the callee's business, not a call at the interf
 recorded.
 
 build_connector_meta's return is the OffloadingConnectorMetadata (offloading/common.py:93-100
-@3b3ffc97): the step's load and store jobs and the jobs to flush. That object IS the
-KVConnectorWorkerMetadata the worker consumes, so recording it traces that part of the interface
-too. The job rows are rendered as the Go port's Meta/Job hold them (core/connector/offloading:
+@3b3ffc97): the step's load and store jobs and the jobs to flush. It is the KVConnectorMetadata
+the scheduler sends the worker (scheduler -> worker, base.py:156-159@3b3ffc97), not the
+KVConnectorWorkerMetadata (worker -> scheduler, base.py:164-172), which these traces do not record. The job rows are rendered as the Go port's Meta/Job hold them (core/connector/offloading:
 offloading.go Meta, Job), so core/connector/offloading/fid5_connector_test.go compares them
 directly.
 
