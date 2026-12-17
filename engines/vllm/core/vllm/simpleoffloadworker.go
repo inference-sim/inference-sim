@@ -18,13 +18,17 @@ import (
 // (core/connector/simplecpu.Meta: one load event, one store event, and a preemption flush flag) into
 // engine.Transfer jobs the simulator prices from their Move, and feeds the completions back to the
 // scheduler-side model as the worker metadata update_connector_output expects (finished_recving by
-// request id, and completed store events as a map[event]->count that reaches world_size at once —
-// the mock worker of oracle/run_simplecpu.py stands in for all world_size workers the same way).
+// request id, and completed store events as a map[event]->count). This one worker-side object stands
+// in for all world_size workers, so a completed store reports the whole world_size count at once;
+// update_connector_output accumulates per-worker counts until they reach world_size
+// (manager.py:1068-1092@3b3ffc97). The oracle run_simplecpu.py drives the same contract by a
+// different route — one {event:1} per rank across steps, which the scheduler accumulates to the same
+// total — so the oracle's arrival order differs from this at-once report while the total agrees.
 //
 // Scope, matching core/connector/simplecpu: one full-attention KV cache group, synchronous
 // scheduling, no drafter. The connector runs alone (never a MultiConnector child), so its transfer
-// IDs are its own sequence. Design §6.1-6.2 (VLM-8): vLLM's connector API names these started/done/
-// take; this models the behavior, not the names.
+// IDs are its own sequence. Design §6.1-6.2 prices each Move; vLLM's connector API names these
+// started/done/take, and this models the behavior, not the names.
 //
 // The move is priced from Move.Tier, a catalog device: the cpu backend's host DRAM copy is cpu_dram,
 // and the disk backend's CPU-mediated local write/read is the disk device class (nvme_gen4_local),
@@ -185,13 +189,4 @@ func (o *simpleOffload) take(batch int) (worker map[int]int, recv []string) {
 	sort.Strings(recv)
 	o.completedStores, o.recv = map[int]int{}, nil
 	return worker, recv
-}
-
-// hasPending reports whether a store transfer is in flight (has_pending_push_work keeps vLLM
-// stepping until its completion, which the simulator reports at the TransferDone).
-func (o *simpleOffload) hasPending() bool {
-	if o == nil {
-		return false
-	}
-	return len(o.inflight) > 0
 }

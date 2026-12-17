@@ -56,6 +56,10 @@ type KVOffloadBlock struct {
 	// DiskCapacityBytes is disk_capacity_bytes: the disk pool's size when the backend is "disk"
 	// (manager.py:160-163@3b3ffc97). Nil with the disk backend defaults to vLLM's 100 GiB.
 	DiskCapacityBytes *int64 `yaml:"disk_capacity_bytes"`
+	// DiskDeviceClass is the catalog storage device class the disk backend's transfers are priced at
+	// (#3114). Recorded and reconciled so a replay cannot drift the pricing device (INV-13); required
+	// with the disk backend.
+	DiskDeviceClass *string `yaml:"disk_device_class"`
 }
 
 // KVOffloadTierBlock is one user-facing secondary tier. Pointer fields (R9).
@@ -243,6 +247,9 @@ func ResolveKVOffload(block *KVOffloadBlock, devices map[string]KVOffloadDevice,
 			return cfg, fmt.Errorf("kv_offload: disk_capacity_bytes must be > 0, got %d", *block.DiskCapacityBytes)
 		}
 		cfg.DiskCapacityBytes = *block.DiskCapacityBytes
+	}
+	if block.DiskDeviceClass != nil {
+		cfg.DiskDeviceClass = *block.DiskDeviceClass
 	}
 	if err := cfg.Validate(); err != nil {
 		return cfg, err
@@ -706,10 +713,11 @@ func simpleOffloadBlock(o *deployment.Offload) (*KVOffloadBlock, error) {
 	block := &KVOffloadBlock{CPUBytesToUse: &b, OffloadPromptOnly: &promptOnly, BlocksPerChunk: &one,
 		Simple: &simple, LazyOffload: &lazy}
 	if disk {
-		// The disk backend records its medium and sizes its pool from disk_capacity_bytes
-		// (manager.py:160-163@3b3ffc97); the cpu backend leaves the backend unset (empty == cpu).
-		be, cap := "disk", tier.Bytes
-		block.KVOffloadBackend, block.DiskCapacityBytes = &be, &cap
+		// The disk backend records its medium, sizes its pool from disk_capacity_bytes
+		// (manager.py:160-163@3b3ffc97), and records the device class that prices its transfers so a
+		// replay cannot drift it (INV-13); the cpu backend leaves the backend unset (empty == cpu).
+		be, cap, dev := "disk", tier.Bytes, tier.Device
+		block.KVOffloadBackend, block.DiskCapacityBytes, block.DiskDeviceClass = &be, &cap, &dev
 	}
 	if o.EvictionPolicy != "" && o.EvictionPolicy != "lru" {
 		return nil, fmt.Errorf("offload.eviction_policy %q: the SimpleCPUOffloadConnector's pool is LRU", o.EvictionPolicy)

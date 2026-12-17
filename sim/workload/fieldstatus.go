@@ -75,6 +75,7 @@ var traceKVOffloadFields = map[string]FieldEntry{
 	"LazyOffload":            {FieldConsumed, "the simple connector's lazy mode"},
 	"KVOffloadBackend":       {FieldConsumed, "the simple connector's backend: cpu or the local-disk medium"},
 	"DiskCapacityBytes":      {FieldConsumed, "the simple connector's disk-backend pool size"},
+	"DiskDeviceClass":        {FieldConsumed, "the disk backend's catalog device class, which prices its transfers"},
 }
 
 var traceKVOffloadTierFields = map[string]FieldEntry{

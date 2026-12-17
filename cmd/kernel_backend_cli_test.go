@@ -547,13 +547,18 @@ func TestRunCmd_KernelBackend_KVOffload(t *testing.T) {
 	// The offload cache models LRU and ARC (#2481): an arc eviction policy runs rather than being
 	// refused, and never panics.
 	arc := writeOffloadScenario(t, testScenarios, scenario, "", strings.Replace(block, "  tiers:\n", "  eviction_policy: arc\n  tiers:\n", 1))
-	_, stderr, err = runKernelCLI(t, "run", "--num-requests", "30", "--rate", "10",
+	arcOut, stderr, err := runKernelCLI(t, "run", "--num-requests", "30", "--rate", "10",
 		"--scenarios", arc, "--scenario", scenario, "--seed", "4", "--horizon", "600000000")
 	if err != nil {
 		t.Errorf("an arc eviction policy: want it to run (arc is modelled, #2481), got err=%v\n%s", err, lastLines(stderr, 3))
 	}
 	if strings.Contains(stderr, "panic:") {
 		t.Errorf("arc eviction ran into a panic:\n%s", lastLines(stderr, 10))
+	}
+	// A run that exits 0 having completed nothing is the eviction-drops-everything failure mode; the
+	// arc arm must complete its 30 requests like the lru arm, not merely avoid an error.
+	if err == nil && !completedIs(arcOut, 30) {
+		t.Errorf("an arc eviction run did not complete its 30 requests:\n%s", arcOut)
 	}
 }
 
@@ -930,6 +935,19 @@ func TestRunCmd_KernelBackend_SimpleCPUOffload(t *testing.T) {
 			}
 			if inv13View(t, repOut) != inv13View(t, runOut) {
 				t.Errorf("simplecpu %s: replay differs from run (INV-13)\n--- run\n%s\n--- replay\n%s", tc.name, runOut, repOut)
+			}
+			// INV-6: a second run with identical args at the same seed is byte-identical outside
+			// runtime timing. The worker iterates maps (inflight, completedStores) whose order
+			// determinism rests on the sort in started/take, which INV-13 parity (both legs share the
+			// code) cannot catch. The args match the first run exactly (same --trace-output prefix, so
+			// the recorded trace-output input and the artifacts digests are the same on both sides);
+			// the replay above already consumed the trace, so rewriting it here is harmless.
+			runOut2, stderr, err := runKernelCLI(t, append([]string{"run", "--trace-output", prefix}, base...)...)
+			if err != nil {
+				t.Fatalf("simplecpu %s second run: %v\n%s", tc.name, err, lastLines(stderr, 5))
+			}
+			if withoutRuntime(t, runOut2) != withoutRuntime(t, runOut) {
+				t.Errorf("simplecpu %s: a second run at the same seed is not byte-identical (INV-6)\n--- first\n%s\n--- second\n%s", tc.name, runOut, runOut2)
 			}
 		})
 	}

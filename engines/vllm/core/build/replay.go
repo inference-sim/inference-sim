@@ -126,9 +126,11 @@ type OffloadRecord struct {
 	CPUBytesToUse, PerBlockBytes, BlockSize, BlocksPerChunk, TokensPerHash   int64
 	EvictionPolicy                                                           string
 	OffloadPromptOnly, SelfDescribingKVEvents, SimpleCPUOffload, LazyOffload bool
-	// KVOffloadBackend and DiskCapacityBytes record the SimpleCPUOffloadConnector's disk backend.
+	// KVOffloadBackend, DiskCapacityBytes and DiskDeviceClass record the SimpleCPUOffloadConnector's
+	// disk backend (the pricing device class included, so replay refuses a drifted one — INV-13).
 	KVOffloadBackend  string
 	DiskCapacityBytes int64
+	DiskDeviceClass   string
 	Tiers             []OffloadTierRecord
 }
 
@@ -167,6 +169,7 @@ func KVOffloadOfRecord(r *OffloadRecord) runconfig.KVOffloadConfig {
 		LazyOffload:            r.LazyOffload,
 		KVOffloadBackend:       r.KVOffloadBackend,
 		DiskCapacityBytes:      r.DiskCapacityBytes,
+		DiskDeviceClass:        r.DiskDeviceClass,
 	}
 	for _, t := range r.Tiers {
 		c.Tiers = append(c.Tiers, runconfig.KVOffloadTier{
