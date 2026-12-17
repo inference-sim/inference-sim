@@ -22,5 +22,5 @@ substrate/decision/artifact/fallback-XI.json	the shipped decision artifact (DEC-
 substrate/decision/artifact/fallback-XT.json	the shipped decision artifact (DEC-5): LoadStage and substrate/tools/frontfit/frontfit.py share its file names with every artifact a user fits (blis front fit --out), so a .gz name is a format change
 substrate/decision/artifact/fallback-IT.json	the shipped decision artifact (DEC-5): LoadStage and substrate/tools/frontfit/frontfit.py share its file names with every artifact a user fits (blis front fit --out), so a .gz name is a format change
 substrate/decision/artifact/fallback-XIT.json	the shipped decision artifact (DEC-5): LoadStage and substrate/tools/frontfit/frontfit.py share its file names with every artifact a user fits (blis front fit --out), so a .gz name is a format change
-testdata/graph-sharding/pre-strip.tsv	hand-added rows, one per node an onboarded graph shards (#3139 item 5); a reviewer reads each new row
+testdata/graph-sharding/pre-strip.tsv	the frozen sharding oracle; a row is added only for a new rule input (#3139 item 5), and a reviewer reads it as a diff
 engines/sglang/oracle/platform_reads.json	the SGLang oracle platform-read listing at the pin (oracle/gen_platform_reads.py --write), written one site to a line so that an engine upgrade reviews it by site; it changes per upstream release, not per onboarding
