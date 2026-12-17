@@ -34,10 +34,17 @@ type HostPool struct {
 	pinned map[int]int
 	// alloc is every currently-allocated page id (a live write-back target, or synced and cached).
 	alloc map[int]bool
-	// synced marks host pages whose write-back has completed, so they may be published as host
-	// prefixes and their device blocks released, and only then reclaimed.
+	// synced marks host pages whose write-back has completed, so they hold a durable, published host
+	// prefix. A synced page is NOT reclaimable on its own: it stays referenced (used) by the request
+	// that wrote it, exactly as a vLLM host BlockPool block keeps ref_cnt >= 1 while a request
+	// references its cached prefix (so get_usage counts it used). It becomes reclaimable only when
+	// its request releases it (Release), as a finished request's blocks drop to ref_cnt 0 and join
+	// the free queue as evictable cached blocks.
 	synced map[int]bool
-	// evictQ is the free queue's cached entries: pages that are allocated, synced and unpinned, in
+	// released marks pages whose owning request has finished, so they are evictable cached blocks
+	// ("evictable counts as free", stats.py:131-136@3b3ffc97) rather than referenced ones.
+	released map[int]bool
+	// evictQ is the free queue's cached entries: pages that are synced, released and unpinned, in
 	// eviction order, front first. inEvictQ is its membership set, so a page joins at most once.
 	evictQ   []int
 	inEvictQ map[int]bool
@@ -68,6 +75,7 @@ func NewHostPoolBlocks(numBlocks int) *HostPool {
 		pinned:   map[int]int{},
 		alloc:    map[int]bool{},
 		synced:   map[int]bool{},
+		released: map[int]bool{},
 		inEvictQ: map[int]bool{},
 	}
 }
@@ -81,11 +89,11 @@ func (p *HostPool) Used() int { return len(p.alloc) }
 // Usage is vllm:hisparse_host_cache_usage_perc as a fraction in [0,1], the host BlockPool's
 // get_usage (vllm/v1/core/block_pool.py:929-940@3b3ffc97): 1 - free/(capacity-1), one block
 // subtracted for the null block. "free" is exactly the free queue, as get_num_free_blocks counts
-// it: never-allocated slots plus the reclaimable cached pages (synced and unpinned, len(evictQ)).
-// It does NOT include a live write-back target — an allocated page not yet synced, which
-// get_new_blocks handed out with ref_cnt = 1 and which is non-reclaimable (M5/M6 consistency): such
-// a page is used, so a full pool of in-flight write-backs reports ~100% usage, not 0%. The
-// "evictable counts as free" rule (stats.py:131-136@3b3ffc97) still holds for synced, unpinned
+// it: never-allocated slots plus the reclaimable cached pages (the evictQ: synced, released and
+// unpinned). A synced page a live request still references is USED, not free, exactly as a vLLM host
+// block keeps ref_cnt >= 1 while its prefix is referenced — so a pool holding N durable prefixes for
+// running requests reports N used, not 0. A not-yet-synced write-back target (ref_cnt = 1) is used
+// too. Only the "evictable counts as free" rule (stats.py:131-136@3b3ffc97) adds the released cached
 // pages. A pool of one page or fewer reports zero rather than dividing by a non-positive total.
 func (p *HostPool) Usage() float64 {
 	total := p.capacity - 1 // the null block (block_pool.py:937@3b3ffc97)
@@ -100,10 +108,12 @@ func (p *HostPool) Usage() float64 {
 	return 1.0 - float64(free)/float64(total)
 }
 
-// Evictable reports whether a host page can be reclaimed: it is allocated, no device lease pins
-// it, and — like a block vLLM keeps out of the free queue until it is released — its write-back
-// has completed (synced). A live, not-yet-synced write-back target is never evictable.
-func (p *HostPool) Evictable(id int) bool { return p.alloc[id] && p.pinned[id] == 0 && p.synced[id] }
+// Evictable reports whether a host page can be reclaimed: it is allocated, synced, released by its
+// request, and no device lease pins it. A synced page a request still references, or a live
+// not-yet-synced write-back target, is never evictable — like a vLLM host block with ref_cnt >= 1.
+func (p *HostPool) Evictable(id int) bool {
+	return p.alloc[id] && p.pinned[id] == 0 && p.synced[id] && p.released[id]
+}
 
 // Allocate reserves one host page for a write-back, returning its id. Mirroring
 // BlockPool.get_new_blocks (block_pool.py:673-688@3b3ffc97), it reclaims a cached page from the
@@ -125,6 +135,7 @@ func (p *HostPool) Allocate() (id int, ok bool) {
 		delete(p.inEvictQ, victim)
 		delete(p.alloc, victim)
 		delete(p.synced, victim)
+		delete(p.released, victim)
 		p.freeIDs = append(p.freeIDs, victim)
 	}
 	if n := len(p.freeIDs); n > 0 {
@@ -139,15 +150,26 @@ func (p *HostPool) Allocate() (id int, ok bool) {
 	return id, true
 }
 
-// Sync marks a host page's write-back complete: it is now host-synced and publishable as a host
-// prefix, and — if no device lease holds it — reclaimable, so it joins the free queue. It panics on
-// a page that is not allocated, a caller error.
+// Sync marks a host page's write-back complete: it now holds a durable, publishable host prefix. It
+// does NOT become reclaimable here — the request that wrote it still references the prefix (ref_cnt
+// >= 1), so it stays used until Release. It panics on a page that is not allocated, a caller error.
 func (p *HostPool) Sync(id int) {
 	if !p.alloc[id] {
 		panic(fmt.Sprintf("hisparse: sync of unallocated host page %d", id))
 	}
 	p.synced[id] = true
-	if p.pinned[id] == 0 {
+}
+
+// Release marks a host page's owning request as finished: its prefix is no longer referenced
+// (ref_cnt drops to 0), so a synced, unpinned page becomes an evictable cached block and joins the
+// free queue — "evictable counts as free". A not-yet-synced or pinned page joins once it is both. It
+// panics on a page that is not allocated, a caller error.
+func (p *HostPool) Release(id int) {
+	if !p.alloc[id] {
+		panic(fmt.Sprintf("hisparse: release of unallocated host page %d", id))
+	}
+	p.released[id] = true
+	if p.synced[id] && p.pinned[id] == 0 {
 		p.addToEvictQ(id)
 	}
 }
@@ -178,27 +200,28 @@ func (p *HostPool) Unpin(id int) {
 	p.pinned[id]--
 	if p.pinned[id] == 0 {
 		delete(p.pinned, id)
-		if p.alloc[id] && p.synced[id] {
+		if p.alloc[id] && p.synced[id] && p.released[id] {
 			p.addToEvictQ(id)
 		}
 	}
 }
 
 // Evict reclaims a host page, returning its id to the free pool. ok is false when the page cannot
-// be reclaimed — a device lease pins it, or its write-back has not completed (not synced), so
-// evicting it would lose data or orphan an in-flight write-back. It panics on a page that is not
-// allocated — an unallocated or already-evicted id — the same guard Sync uses, so a double evict
-// cannot corrupt the counts.
+// be reclaimed — a device lease pins it, its write-back has not completed (not synced), or its
+// request still references it (not released) — so evicting it would lose data, orphan an in-flight
+// write-back, or drop a live prefix. It panics on a page that is not allocated — an unallocated or
+// already-evicted id — so a double evict cannot corrupt the counts.
 func (p *HostPool) Evict(id int) (ok bool) {
 	if !p.alloc[id] {
 		panic(fmt.Sprintf("hisparse: evict of unallocated host page %d", id))
 	}
-	if p.pinned[id] > 0 || !p.synced[id] {
+	if p.pinned[id] > 0 || !p.synced[id] || !p.released[id] {
 		return false
 	}
 	p.removeFromEvictQ(id)
 	delete(p.alloc, id)
 	delete(p.synced, id)
+	delete(p.released, id)
 	p.freeIDs = append(p.freeIDs, id)
 	return true
 }

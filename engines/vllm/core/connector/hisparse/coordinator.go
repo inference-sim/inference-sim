@@ -327,8 +327,13 @@ func (c *Coordinator) Snapshot() Snapshot {
 func (c *Coordinator) Finish(req string) {
 	c.hot.Release(req)
 	delete(c.reads, req)
-	for k := range c.pages {
+	for k, p := range c.pages {
 		if k.req == req {
+			// The request no longer references its host prefix: the host page becomes an evictable
+			// cached block (free), as a finished request's blocks drop to ref_cnt 0 in vLLM.
+			if p.HostID() >= 0 && c.host.Synced(p.HostID()) {
+				c.host.Release(p.HostID())
+			}
 			delete(c.pages, k)
 		}
 	}
