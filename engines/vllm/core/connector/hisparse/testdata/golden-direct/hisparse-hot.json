@@ -10,10 +10,68 @@
  "drive": {
   "reached": "op[4]:try_hot"
  },
+ "finished": {},
  "managers": {
   "host_group_id": 0,
   "hot": 1,
   "resident": 1
+ },
+ "provenance": {
+  "blis_vllm_commit": "2c8ed01b60087c6aa845ef2d6caa7de41ccedb90",
+  "lockfile_sha256": "80a8e7ca785964dad798d5ac56e57434258a2baa60aa56fdd80cc8ca3e608f1a",
+  "mock_version": "gpu-mock/16+8ff2d943439c",
+  "mocks": [
+   "vllm.v1.outputs.ModelRunnerOutput",
+   "tests.v1.core.utils.create_scheduler",
+   "sampled token stream",
+   "vllm.v1.core.sched.scheduler.time",
+   "vllm.v1.metrics.stats.time",
+   "vllm.v1.engine.time",
+   "vllm.v1.outputs.DraftTokenIds",
+   "spec-decode acceptance",
+   "tests.v1.core.utils.VllmConfig",
+   "tests.v1.core.utils.SchedulerConfig",
+   "KV event publisher",
+   "tests.v1.core.utils.KVCacheConfig",
+   "tests.v1.core.utils.CacheConfig",
+   "tests.v1.core.utils.ParallelConfig",
+   "vllm.v1.executor.abstract.Executor",
+   "EngineCore construction",
+   "vllm.platforms.cpu async override",
+   "vllm.config.ParallelConfig.sync_dp_state",
+   "DP coordinator stats transport",
+   "DPLBAsyncMPClient construction",
+   "DPEngineCoreProc construction",
+   "DP wave loop (harness copy of DPEngineCoreProc.run_busy_loop)",
+   "NIXL connector scheduler config",
+   "KV-transfer parameters on a request",
+   "OffloadingConnector scheduler config",
+   "OffloadingConnector worker (OffloadingWorkerMetadata transport)",
+   "finished_req_ids iteration order (per-process hash seed)",
+   "nixl._api.nixl_agent (OBJ and UCX backends)",
+   "zmq (pyzmq, as tiering/p2p/control/zmq.py uses it)",
+   "time.monotonic",
+   "vLLM environment variables of a tiering sequence",
+   "vllm.triton_utils.importing.HAS_TRITON"
+  ],
+  "model": "facebook/opt-125m",
+  "model_revision": "27dcfa74d334bc871f3234de431e71c6eeba5dd6",
+  "oracle_inputs": {
+   "oracle/drive_hisparse.py": "435a1f6949ae932b50539478276b5dcd5e552632256c80f684694667e481980e",
+   "oracle/mocks.json": "48ceff83ac21f02e965c51d465a97e53c6aa45ff1427375f9158b8faaeacd962",
+   "oracle/requirements.lock": "94fc11a3d64443100a9e790415b27ce45f86847723a019ffca97f71a57759ef2",
+   "oracle/run_scheduler.py": "58553b072c72996f3ef84bd20ef9ec158162a8383964b1ebbc7fbf1085830911",
+   "oracle/scenarios/hisparse/hisparse-hot.json": "b9e456c77b3c7132a8b933f174df632d8fb5d5527667c993eb3555597a46a785"
+  },
+  "platform": "linux-x86_64",
+  "python": "3.12.16",
+  "requirements_lock_sha256": "94fc11a3d64443100a9e790415b27ce45f86847723a019ffca97f71a57759ef2",
+  "scenario_sha256": "b9e456c77b3c7132a8b933f174df632d8fb5d5527667c993eb3555597a46a785",
+  "seed": null,
+  "tier": 4,
+  "vllm_commit": "3b3ffc977c2acdaebfd3b02ac61ad88584266408",
+  "vllm_distribution": "0.35.0rc1.dev438+g3b3ffc977",
+  "vllm_version": "0.35.0rc1.dev438+g3b3ffc977"
  },
  "steps": [
   {

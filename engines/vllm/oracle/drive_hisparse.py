@@ -309,6 +309,9 @@ def run_one(vllm_root, scenario_path):
         drive["traceback"] = traceback.format_exc()
     result["drive"] = drive
     result["steps"] = steps
+    # No request finishes in the direct-interface drive (the scenarios exercise offload/residency,
+    # not completion); the key is present so compare_goldens' reproducibility gate can read it.
+    result["finished"] = {}
     return result
 
 

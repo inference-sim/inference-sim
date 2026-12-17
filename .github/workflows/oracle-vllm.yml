@@ -398,11 +398,11 @@ jobs:
       # live ONLY in VllmConfig. drive_hisparse.py builds the REAL HiSparseCoordinator + its three
       # managers DIRECTLY on CPU (KVCacheConfig -> KVCacheManager -> get_hisparse_coordinator, no
       # VllmConfig/Scheduler) and drives them at their own interface, the FID-5 pattern ARC used
-      # (drive_kv_interfaces.py). continue-on-error during the golden bootstrap: this dispatch confirms
-      # the object graph constructs + drives on CPU and captures the real state trajectory; the compare
-      # step + golden dir follow once the trajectory is packed from this job's uploaded oracle/out.
+      # (drive_kv_interfaces.py), recording the per-op decision trajectory the Go diff-test
+      # (core/connector/hisparse, TestHiSparseAgainstVLLM) replays. The scheduler-side DECISIONS are
+      # oracle-matched here; the connector's live-run wiring stays refused (not invokable), gated on a
+      # GPU oracle lane that can validate the engine hooks->coordinator drive (#2610).
       - name: run the HiSparse direct-interface oracle through vLLM's real coordinator
-        continue-on-error: true
         env:
           ORACLE_LOCKFILE: ${{ github.workspace }}/engines/vllm/oracle-env.lock
           ORACLE_MODEL: ${{ github.workspace }}/engines/vllm/oracle-model
@@ -412,6 +412,8 @@ jobs:
         run: |
           mkdir -p oracle/out/scenarios-hisparse-direct
           python -I oracle/drive_hisparse.py vllm-source oracle/scenarios/hisparse oracle/out/scenarios-hisparse-direct
+      - name: every HiSparse direct-interface golden is vLLM's own trajectory
+        run: python3 -I oracle/compare_goldens.py core/connector/hisparse/testdata/golden-direct oracle/out/scenarios-hisparse-direct
       # Tier 4: vLLM's real MultiConnector over its NIXL and offloading children, both orders, on
       # every multi-connector scenario and 3000 fuzz seeds (1000 with hybrid KV cache groups, 1000 with
       # async scheduling).
