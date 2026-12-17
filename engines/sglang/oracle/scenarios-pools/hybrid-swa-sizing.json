@@ -266,7 +266,7 @@
    "head_dim": 128,
    "sliding_window_size": 512,
    "page_size": 64,
-   "available_bytes": 20000000,
+   "available_bytes": 10000000,
    "name": "laguna-swa-pool-too-small"
   },
   {
