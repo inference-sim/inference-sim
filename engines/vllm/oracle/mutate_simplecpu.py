@@ -70,6 +70,10 @@ MUTANTS = [
      "\tif n < 1 {\n\t\treturn 1\n\t}", "\tif false {\n\t\treturn 1\n\t}"),
     ("M20", "the lazy target doubles the per-group reservation (WATERMARK 1.0)", SIZING,
      "\treturn target * 2", "\treturn target"),
+    ("M21", "an external host hit is reported as new matched tokens (a CPU->GPU load)", SCHED,
+     "\t\treturn hitLength, true\n", "\t\treturn 0, false\n"),
+    ("M22", "a preempted step sets need_flush so the worker syncs in-flight transfers", SCHED,
+     "\t\tNeedFlush: len(step.Preempted) > 0,\n", "\t\tNeedFlush: false,\n"),
 ]
 
 # EQUIVALENT mutants change nothing observable; the sweep expects them to survive.
