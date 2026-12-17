@@ -1,5 +1,0 @@
-{
- "release": "v0.35.0+3b3ffc977c2a",
- "waits_for": "https://github.com/inference-sim/inference-sim/issues/2643",
- "why": "the KVConnectorBase_V1 scheduler-side interface traces (recorded by oracle/run_connector_interface.py, direct by oracle/drive_connector.py) bootstrap from the first green oracle-vllm CI run on Linux; this host has no vLLM wheel. Remove this file in the commit that lands the recorded golden-fid5-connector/*.connector.json traces."
-}

@@ -24,11 +24,13 @@ oracle/connector_interface.py records the calls at the interface and vLLM's answ
 the recorded traces use, and core/connector/offloading/fid5_connector_test.go replays them against
 the port's Scheduler.
 
-CONSTRUCTION ONLY while the drive loop is finalized against the FID-5 precedent (drive_hisparse.py):
-the CI step is continue-on-error during the golden bootstrap, and the drive is guarded — on any
-exception the traceback and how far it got are recorded, so one CI dispatch reports the whole
-sequence or the exact failing op. build_connector_meta (which needs a full SchedulerOutput) is driven
-only when the sequence states it; the per-request methods are driven directly.
+The drive loop is guarded: on any exception the traceback and how far it got are recorded in the
+trace, so a dispatch reports the whole sequence or the exact failing op rather than dying on the
+first bad one. A guarded trace is never silently accepted — oracle-vllm.yml replays every sequence
+with --check against the committed golden, so a trace that carries a traceback (or stops short of
+its ops) differs from the clean golden and fails the gate. build_connector_meta (which needs a full
+SchedulerOutput) is driven only when the sequence states it; the per-request methods are driven
+directly.
 
 A sequence (oracle/scenarios-fid5-connector/*.json):
     {"description": "...",
