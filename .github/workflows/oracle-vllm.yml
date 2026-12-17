@@ -444,8 +444,8 @@ jobs:
         run: |
           mkdir -p oracle/out/scenarios-simplecpu
           python -I oracle/run_simplecpu.py vllm-source oracle/scenarios/simplecpu oracle/out/scenarios-simplecpu
-      # NOTE: the compare step against core/connector/simplecpu/testdata/golden is added together
-      # with the committed goldens (bootstrapped from this generate step's oracle-tier2 artifact).
+      - name: every simplecpu golden trace is vLLM's own output
+        run: python3 -I oracle/compare_goldens.py core/connector/simplecpu/testdata/golden oracle/out/scenarios-simplecpu
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:

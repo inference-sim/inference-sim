@@ -27,6 +27,14 @@ func TestIterFreeVirginAndOrder(t *testing.T) {
 	if got := iterIDs(p); !reflect.DeepEqual(got, []int{3, 4}) {
 		t.Fatalf("after New(2): IterFree ids %v, want [3 4]", got)
 	}
+	// BlockByID resolves a materialized (allocated) block, and the null block; an unmaterialized
+	// virgin id is nil.
+	if p.BlockByID(bs[0].ID) != bs[0] || p.BlockByID(0) != p.null {
+		t.Fatalf("BlockByID did not resolve an allocated block or the null block")
+	}
+	if p.BlockByID(4) != nil {
+		t.Fatalf("BlockByID of an unmaterialized virgin id should be nil")
+	}
 	// Freeing an uncached block prepends it (evicted first), ahead of the virgin run.
 	p.Free([]*Block{bs[0]})
 	if got := iterIDs(p); !reflect.DeepEqual(got, []int{1, 3, 4}) {

@@ -512,11 +512,18 @@ type freeQueue struct {
 	// cachedHead is _cached_head (kv_cache_utils.py:283-285@3b3ffc97): the first block still in
 	// the queue that was put there by an append, nil when there is none.
 	cachedHead *Block
+	// byID indexes every block this queue has ever materialized, by id. vLLM keeps the full
+	// self.blocks list (block_pool.py:147@3b3ffc97); this port materializes blocks lazily (the
+	// virgin run), so the index fills as blocks are first handed out and is never pruned (a block
+	// object is reused, not freed). It lets a caller resolve an allocated or cached block by id —
+	// the KV-offload connector pins and frees GPU blocks by id (BlockByID).
+	byID map[int]*Block
 }
 
 func (q *freeQueue) init(numBlocks int) {
 	q.head.next, q.virgin.prev, q.virgin.next, q.tail.prev = &q.virgin, &q.head, &q.tail, &q.virgin
 	q.nextID, q.endID, q.n = 0, numBlocks, numBlocks
+	q.byID = map[int]*Block{}
 }
 
 func (q *freeQueue) pushBack(b *Block) {
@@ -533,6 +540,7 @@ func (q *freeQueue) popLeft() *Block {
 	b := q.head.next
 	if b == &q.virgin {
 		b = &Block{ID: q.nextID}
+		q.byID[b.ID] = b
 		q.nextID++
 		q.n--
 		if q.nextID == q.endID {

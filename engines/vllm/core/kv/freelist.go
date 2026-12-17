@@ -16,6 +16,16 @@ type FreeBlock struct {
 	Null bool
 }
 
+// BlockByID returns the block with this id, or nil if the pool has never handed it out (an
+// unmaterialized virgin id). Every allocated, cached or freed block is resolvable; the KV-offload
+// connector uses it to pin and free the GPU blocks named in a transfer by id.
+func (p *Pool) BlockByID(id int) *Block {
+	if id == 0 {
+		return p.null
+	}
+	return p.free.byID[id]
+}
+
 // IterFree lists the free queue head to tail — least-recently-freed first, the eviction order a
 // lazy KV-offload store walks (free_block_queue.iter_blocks_after(None)). The never-handed-out
 // virgin run (this pool's lazy-materialization optimization, which vLLM does not have) is expanded
