@@ -3,8 +3,9 @@ name: deepseek-r1-0528-fp4
 # b200 recipes serve as nvidia/DeepSeek-R1-0528-FP4 (it resolves to nvidia/DeepSeek-R1-0528-NVFP4
 # at revision 14d2781f). config.json states no quantization: ModelOpt writes it to
 # hf_quant_config.json, which vLLM reads and the deriver does not, so the stored widths come from
-# each shard's safetensors header (SUB-15) -- the routed and shared experts, dense MLPs and o_proj
-# are NVFP4; the latent projections, router, head and the MTP layer are BF16. The headers are fetched
+# each shard's safetensors header (SUB-15) -- the routed and shared experts and the dense MLPs are
+# NVFP4; the attention projections (o_proj and the MLA latents), the router, the head and the MTP
+# layer are BF16. The headers are fetched
 # by range request and not committed; each is pinned here by the SHA-256 of its header bytes (X12).
 # The scorer finds a catalog model by the repository a recipe names, then by its base_model; this
 # repository's base_model is deepseek-ai/DeepSeek-R1-0528, whose entry holds the FP8 checkpoint's
