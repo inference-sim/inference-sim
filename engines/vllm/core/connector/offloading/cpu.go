@@ -166,6 +166,33 @@ func ConfigInfo(numChunks, blocksPerChunk int, bytesPerChunk int64, maxModelLen 
 		"cpu_kv_cache_size_bytes": int64(numChunks) * bytesPerChunk, "cpu_kv_cache_size_tokens": tokens}
 }
 
+// policy is the manager's view of a CachePolicy (cpu/policies/base.py:65-167@3b3ffc97): the subset
+// of its methods the CPUOffloadingManager calls, plus the two chunk-lifecycle helpers the Go
+// manager keeps on the policy (markReady, epoch) and the human-facing dump (inRankOrder).
+// LRUCachePolicy (cpu.go) and ARCCachePolicy (arc.go) both satisfy it, selected by eviction_policy.
+// The manager tracks numEvictable itself for either policy; markEvictable/markNonEvictable maintain
+// the LRU index and are no-ops for ARC, which reads chunk.ref_cnt at eviction time instead.
+type policy interface {
+	get(k Key) *chunk
+	insert(k Key, c *chunk, a *reqAccess)
+	remove(k Key)
+	onStoreMiss(keys []Key, a *reqAccess)
+	onRequestAccess(keys []Key, a *reqAccess)
+	onRequestFinished(groups [][]Key, insertionOnly, reused map[Key]bool, a *reqAccess)
+	evict(n int, protected map[Key]bool) []eviction
+	clear()
+	markEvictable(k Key)
+	markNonEvictable(k Key)
+	onRetentionChanged(k Key, retained bool)
+	// markReady marks a chunk's store complete (ChunkStatus.ref_cnt -1 -> 0).
+	markReady(c *chunk)
+	// epoch advances on every change to which keys the policy holds or whether a chunk is ready,
+	// so a lookup answer computed at one epoch holds while the epoch is unchanged (lookupMemo).
+	epoch() uint64
+	// inRankOrder lists the cached chunks for the connector's CPU() dump, least recent first.
+	inRankOrder() []Key
+}
+
 // cpuManager is CPUOffloadingManager (vllm/v1/kv_offload/cpu/manager.py:63-712@3b3ffc97) with the
 // LRU cache policy (cpu/policies/lru.py:137-319@3b3ffc97), store_threshold below 2 (no admission filter)
 // and no events. Each method named after an OffloadingManager method (vllm/v1/kv_offload/base.py)
@@ -181,7 +208,11 @@ type cpuManager struct {
 	numChunks, numAllocated int
 	freeList                []int
 	numEvictable            int
-	lru                     *lruPolicy
+	// pol is the active cache policy (LRU or ARC), driven through the policy interface; every
+	// manager method calls it. lru is the same object when the policy is LRU, and nil for ARC,
+	// kept so the LRU-specific tests and benchmarks can reach the concrete policy.
+	pol policy
+	lru *lruPolicy
 	// writePending counts chunks whose store is in flight (_num_write_pending_chunks), and
 	// allocations each prepare_store's chunk count since the last get_stats
 	// (allocation_sizes_in_current_batch).
@@ -248,7 +279,18 @@ type chunkStats struct {
 }
 
 func newCPUManager(numChunks int) *cpuManager {
-	return &cpuManager{numChunks: numChunks, lru: newLRU(), accesses: map[string]*cacheAccess{}, deferred: map[int]bool{}}
+	lru := newLRU()
+	return &cpuManager{numChunks: numChunks, pol: lru, lru: lru, accesses: map[string]*cacheAccess{}, deferred: map[int]bool{}}
+}
+
+// newCPUManagerPolicy builds a CPU manager with the named eviction policy (cpu/spec.py:238@3b3ffc97):
+// "lru" (default, cpu.go) or "arc" (arc.go). An unknown name falls back to LRU; the build layer
+// (core/build/offload.go) and the connector's Check refuse anything else before reaching here.
+func newCPUManagerPolicy(numChunks int, evictionPolicy string) *cpuManager {
+	if evictionPolicy == "arc" {
+		return &cpuManager{numChunks: numChunks, pol: newARC(numChunks), accesses: map[string]*cacheAccess{}, deferred: map[int]bool{}}
+	}
+	return newCPUManager(numChunks)
 }
 
 // reqAccess is ReqContext (vllm/v1/kv_offload/base.py@3b3ffc97) as the manager and the policy read
@@ -323,7 +365,7 @@ func (m *cpuManager) commitHits(keys []Key) (source string, ok bool) {
 
 // resetCache is reset_cache (cpu/manager.py:613-629@3b3ffc97).
 func (m *cpuManager) resetCache() {
-	m.lru.clear()
+	m.pol.clear()
 	clear(m.accesses)
 	m.numEvictable, m.writePending = 0, 0
 	m.freeList = m.freeList[:0]
@@ -391,7 +433,7 @@ func (m *cpuManager) record(keys []Key, a *reqAccess, reused []Key) {
 		fresh = append(fresh, k)
 	}
 	if len(fresh) > 0 {
-		m.lru.onRequestAccess(fresh, a)
+		m.pol.onRequestAccess(fresh, a)
 	}
 	for _, k := range reused {
 		if !st.inserted[k] {
@@ -412,7 +454,7 @@ func (m *cpuManager) markDemand(c *chunk) {
 // or not ready are skipped. The demand time is taken as no earlier than the chunk's readiness.
 func (m *cpuManager) onDemand(keys []Key) {
 	for _, k := range keys {
-		if c := m.lru.get(k); c != nil && c.ready() {
+		if c := m.pol.get(k); c != nil && c.ready() {
 			m.markDemand(c)
 		}
 	}
@@ -420,7 +462,7 @@ func (m *cpuManager) onDemand(keys []Key) {
 
 // lookup is lookup (cpu/manager.py:260-266@3b3ffc97).
 func (m *cpuManager) lookup(k Key) lookup {
-	c := m.lru.chunks.get(k)
+	c := m.pol.get(k)
 	switch {
 	case c == nil:
 		return miss
@@ -436,7 +478,7 @@ func (m *cpuManager) lookup(k Key) lookup {
 func (m *cpuManager) prepareLoad(keys []Key, a *reqAccess, recordAccess bool) []int {
 	ids := make([]int, len(keys))
 	for i, k := range keys {
-		c := m.lru.chunks.get(k)
+		c := m.pol.get(k)
 		if c == nil || !c.ready() {
 			panic(fmt.Sprintf("offloading: chunk %x is not ready for reading", []byte(k)))
 		}
@@ -444,7 +486,7 @@ func (m *cpuManager) prepareLoad(keys []Key, a *reqAccess, recordAccess bool) []
 			m.markDemand(c)
 		}
 		if c.refCnt == 0 {
-			m.lru.markNonEvictable(k)
+			m.pol.markNonEvictable(k)
 			m.numEvictable--
 		}
 		c.refCnt++
@@ -459,11 +501,11 @@ func (m *cpuManager) prepareLoad(keys []Key, a *reqAccess, recordAccess bool) []
 // completeLoad is complete_load (cpu/manager.py:311-321@3b3ffc97).
 func (m *cpuManager) completeLoad(keys []Key) {
 	for _, k := range keys {
-		c := m.lru.chunks.get(k)
+		c := m.pol.get(k)
 		c.refCnt--
 		if c.refCnt == 0 {
 			m.numEvictable++
-			m.lru.markEvictable(k)
+			m.pol.markEvictable(k)
 		}
 	}
 }
@@ -490,7 +532,7 @@ func (m *cpuManager) prepareStore(keys []Key, a *reqAccess, allowPartial bool) (
 	var toStore, readyExisting []Key
 	evictableExisting := 0
 	for _, k := range keys {
-		c := m.lru.chunks.get(k)
+		c := m.pol.get(k)
 		if c == nil {
 			toStore = append(toStore, k)
 			continue
@@ -502,9 +544,20 @@ func (m *cpuManager) prepareStore(keys []Key, a *reqAccess, allowPartial bool) (
 			evictableExisting++
 		}
 	}
-	// on_store_miss (once per request and key) is the base policy's no-op for the LRU.
+	// on_store_miss, once per request and key, before insert removes any ghost entry
+	// (cpu/manager.py:373-381@3b3ffc97): the keys not yet stored for this request go to the policy
+	// in offer order. The LRU policy ignores them; ARC adapts its T1 target on a B1/B2 ghost hit.
+	var newStoreMisses []Key
 	for _, k := range toStore {
-		st.storeMisses[k] = true
+		if !st.storeMisses[k] {
+			newStoreMisses = append(newStoreMisses, k)
+		}
+	}
+	if len(newStoreMisses) > 0 {
+		m.pol.onStoreMiss(newStoreMisses, a)
+		for _, k := range newStoreMisses {
+			st.storeMisses[k] = true
+		}
 	}
 	recorded := make(map[Key]bool, len(toStore)+len(readyExisting))
 	for _, k := range toStore {
@@ -581,7 +634,7 @@ func (m *cpuManager) prepareStore(keys []Key, a *reqAccess, allowPartial bool) (
 		for _, k := range keys {
 			protected[k] = true
 		}
-		ev := m.lru.evict(need, protected)
+		ev := m.pol.evict(need, protected)
 		if ev == nil {
 			return storeOutput{}, false
 		}
@@ -603,7 +656,7 @@ func (m *cpuManager) prepareStore(keys []Key, a *reqAccess, allowPartial bool) (
 	chunks := m.allocate(len(toStore))
 	out.chunkIDs = make([]int, len(chunks))
 	for i, k := range toStore {
-		m.lru.insert(k, chunks[i], a)
+		m.pol.insert(k, chunks[i], a)
 		out.chunkIDs[i] = chunks[i].id
 		st.inserted[k] = true
 	}
@@ -617,18 +670,18 @@ func (m *cpuManager) prepareStore(keys []Key, a *reqAccess, allowPartial bool) (
 func (m *cpuManager) completeStore(keys []Key, success bool) {
 	var stored []Key
 	for _, k := range keys {
-		c := m.lru.get(k)
+		c := m.pol.get(k)
 		if c == nil || c.ready() {
 			continue
 		}
 		m.writePending--
 		if success {
-			m.lru.chunks.stored(c)
+			m.pol.markReady(c)
 			m.numEvictable++
-			m.lru.markEvictable(k)
+			m.pol.markEvictable(k)
 			stored = append(stored, k)
 		} else {
-			m.lru.remove(k)
+			m.pol.remove(k)
 			m.freeList = append(m.freeList, c.id)
 		}
 	}
@@ -681,7 +734,18 @@ func (m *cpuManager) requestFinished(a *reqAccess) {
 		sortByPosition(ks, a.positions)
 		groups = append(groups, ks)
 	}
-	m.lru.onRequestFinished(groups, a)
+	// on_request_finished takes the keys this request only created (inserted_keys - reused_keys)
+	// apart from the ready ones it reused (cpu/manager.py:600-605@3b3ffc97), which ARC needs to
+	// tell a store from a frequency hit; the LRU policy ignores both sets. record() already keeps
+	// reused disjoint from inserted, so insertionOnly equals inserted, but it is computed as the
+	// difference for faithfulness.
+	insertionOnly := make(map[Key]bool, len(st.inserted))
+	for k := range st.inserted {
+		if !st.reused[k] {
+			insertionOnly[k] = true
+		}
+	}
+	m.pol.onRequestFinished(groups, insertionOnly, st.reused, a)
 }
 
 // sortByPosition orders the keys by position when every key has one, keeping the order of equal
@@ -788,6 +852,16 @@ func newLRU() *lruPolicy {
 // get is get (policies/lru.py:204-205@3b3ffc97).
 func (p *lruPolicy) get(k Key) *chunk { return p.chunks.get(k) }
 
+// onStoreMiss is the base policy's no-op (policies/base.py:92-100@3b3ffc97): the LRU policy does
+// not learn from store misses. ARC overrides it.
+func (p *lruPolicy) onStoreMiss(keys []Key, a *reqAccess) {}
+
+// markReady marks a chunk's store complete (chunkSet.stored): it becomes readable.
+func (p *lruPolicy) markReady(c *chunk) { p.chunks.stored(c) }
+
+// epoch is the policy's change counter (chunkSet.epoch), for the connector's lookupMemo.
+func (p *lruPolicy) epoch() uint64 { return p.chunks.epoch }
+
 // unindex is _unindex (policies/lru.py:174-177@3b3ffc97): the chunk leaves its class's index.
 func (p *lruPolicy) unindex(c *chunk) {
 	if c.hidx != 0 {
@@ -866,8 +940,11 @@ func (p *lruPolicy) onRequestAccess(keys []Key, a *reqAccess) {
 
 // onRequestFinished is on_request_finished (policies/lru.py:250-260@3b3ffc97): the request's provisional rank is
 // dropped and its keys in head-to-tail order across groups (order_request_keys,
-// cpu/policies/base.py:10-22@3b3ffc97) become most recent, the head last.
-func (p *lruPolicy) onRequestFinished(groups [][]Key, a *reqAccess) {
+// cpu/policies/base.py:10-22@3b3ffc97) become most recent, the head last. The LRU policy ignores
+// insertionOnly and reused (policies/lru.py:258, `del insertion_only_keys, reused_keys`); they are
+// in the interface for ARC.
+func (p *lruPolicy) onRequestFinished(groups [][]Key, insertionOnly, reused map[Key]bool, a *reqAccess) {
+	_, _ = insertionOnly, reused
 	if a != nil {
 		delete(p.requestRanks, a.id)
 	}

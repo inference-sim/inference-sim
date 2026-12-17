@@ -82,8 +82,12 @@
    "issue": "https://github.com/inference-sim/inference-sim/issues/2484"
   },
   "cache_policy:arc": {
-   "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2481"
+   "status": "modelled",
+   "evidence": [
+    "core/connector/offloading/arc.go",
+    "oracle/scenarios-fid5/arc-ghost-adapt.json",
+    "core/connector/offloading/testdata/golden-fid5"
+   ]
   },
   "cache_policy:lru": {
    "status": "modelled",

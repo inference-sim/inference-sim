@@ -6,9 +6,9 @@
   "commit": "3b3ffc977c2acdaebfd3b02ac61ad88584266408"
  },
  "counts": {
-  "modelled": 82,
+  "modelled": 83,
   "out_of_scope": 43,
-  "refused": 338
+  "refused": 337
  },
  "items": [
   {
@@ -319,8 +319,12 @@
    "name": "arc",
    "site": "vllm/v1/kv_offload/cpu/policies/factory.py:89",
    "class": "vllm.v1.kv_offload.cpu.policies.arc.ARCCachePolicy",
-   "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2481"
+   "status": "modelled",
+   "evidence": [
+    "core/connector/offloading/arc.go",
+    "oracle/scenarios-fid5/arc-ghost-adapt.json",
+    "core/connector/offloading/testdata/golden-fid5"
+   ]
   },
   {
    "id": "backpressure_class:DropAccountingPolicy",
