@@ -255,11 +255,28 @@ jobs:
               fi
               if [ -n "$last_green" ] && git cat-file -e "$last_green" 2>/dev/null && git merge-base --is-ancestor "$last_green" HEAD^2 2>/dev/null; then
                 echo "last green $last_green, diffing $last_green..HEAD^2" >&2
-                if ! git diff --name-only --no-renames "$last_green" HEAD^2 > changed.txt; then
+                if git diff --name-only --no-renames "$last_green" HEAD^2 > changed.txt; then
+                  DIFF_BASE="$last_green"; DIFF_HEAD="HEAD^2"
+                else
                   git diff --name-only --no-renames 'HEAD^1' HEAD > changed.txt
+                  DIFF_BASE="HEAD^1"; DIFF_HEAD="HEAD"
                 fi
               else
                 git diff --name-only --no-renames 'HEAD^1' HEAD > changed.txt
+                DIFF_BASE="HEAD^1"; DIFF_HEAD="HEAD"
+              fi
+              # #2993: when the diff includes ci.yml, narrow it to the jobs whose block changed.
+              # ci-changed-jobs.sh prints `<path>#job:<id>` per changed job, or the bare path
+              # (today's base_groups+structure behaviour) when it must fail closed; swap the bare
+              # line for its output. A helper crash falls back to the bare line too.
+              if grep -qxF '.github/workflows/ci.yml' changed.txt; then
+                narrowed=$(scripts/ci-changed-jobs.sh \
+                  <(git show "$DIFF_BASE:.github/workflows/ci.yml" 2>/dev/null) \
+                  <(git show "$DIFF_HEAD:.github/workflows/ci.yml" 2>/dev/null)) \
+                  || narrowed='.github/workflows/ci.yml'
+                { awk '$0 != ".github/workflows/ci.yml"' changed.txt; printf '%s\n' "$narrowed"; } > changed.txt.tmp
+                mv changed.txt.tmp changed.txt
+                echo "ci.yml narrowed: $(awk '/#job:/{n++} END{print n+0}' changed.txt) changed job(s) (0 = fail-closed to full ci.yml groups)" >&2
               fi
               scripts/ci-changes.sh < changed.txt > groups.txt
             fi
