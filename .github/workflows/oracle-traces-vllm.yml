@@ -86,6 +86,8 @@ jobs:
           python -I oracle/run_offloading.py vllm-source oracle/scenarios/offloading oracle/out/scenarios-offloading
           mkdir -p oracle/out/scenarios-offloading-tiering
           python -I oracle/run_offloading.py vllm-source oracle/scenarios/offloading-tiering oracle/out/scenarios-offloading-tiering
+          mkdir -p oracle/out/scenarios-hisparse-recorded
+          python -I oracle/run_hisparse_full.py vllm-source oracle/scenarios/hisparse oracle/out/scenarios-hisparse-recorded
           # Tier 1: the engine-args resolution cases (core/vllm/testdata/engineargs.json).
           python -I oracle/run_engineargs.py vllm-source oracle/engineargs-cases.json > oracle/out/engineargs.json
           # The inertness proofs, each re-run at the pin into its own file and copied out; a proof

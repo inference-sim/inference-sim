@@ -1,5 +1,5 @@
 {
-  "version": "gpu-mock/16+8ff2d943439c",
+  "version": "gpu-mock/17+5008060347e1",
   "description": "Everything the oracle replaces. Only the GPU, the clock, transports and external services may be replaced; check_mocks.py fails if an entry names decision code.",
   "mocks": [
     {
@@ -278,6 +278,28 @@
         "cpu_build.py:sys.meta_path",
         "cpu_build.py:_Finder.busy"
       ]
+    },
+    {
+      "symbol": "vllm.platforms.current_platform.get_hisparse_backend_cls",
+      "kind": "platform",
+      "how": "oracle/run_hisparse_full.py only: the CPU platform returns None for the HiSparse device backend (vllm/platforms/interface.py:202@3b3ffc97; only cuda.py:275 / rocm.py:705 override it), so VllmConfig refuses HiSparse at vllm/config/vllm.py:2079@3b3ffc97 before the Scheduler is built. A sentinel stands in so the gate's `is None` check passes. It stands in ONLY for the ENVIRONMENT/platform premise, never a decision: get_hisparse_backend_cls has exactly two callers in the release, this gate and vllm/v1/hisparse/backend.py:144 (get_hisparse_backend, worker-side device tensor math), neither on the scheduler/coordinator/connector path the recorded oracle drives; its value is never dereferenced here (no model is loaded, no worker tensor backend is built), so it reproduces no decision",
+      "sites": [
+        "run_hisparse_full.py:current_platform.get_hisparse_backend_cls"
+      ]
+    },
+    {
+      "symbol": "vllm.config.ModelConfig.hf_text_config.index_topk",
+      "kind": "environment",
+      "how": "oracle/run_hisparse_full.py only: VllmConfig requires a DSA/QSA sparse-attention model, checking hasattr(hf_text_config, 'index_topk') (or indexer_budget) at vllm/config/vllm.py:2101-2110@3b3ffc97; the dense opt-125m helper has neither, so HiSparse is refused. index_topk is set present on the ModelConfig so the gate passes. It stands in ONLY for the ENVIRONMENT (model-architecture) premise, never a decision: the gate reads presence only (hasattr), and the value is read by NO decision on the scheduler/coordinator/connector path — its one scheduler-side reader, vllm/v1/hisparse/layout.py:198 via get_hisparse_kv_cache_config->create_hisparse_layout (layout.py:443,454), is bypassed because oracle/run_hisparse.py:hisparse_kv_cache_config supplies the HiSparse KV groups by hand with hot_blocks_per_request taken directly from the scenario; every other reader is a GPU attention/sparse-MLA model path that needs a loaded DSA model and does not run on CPU. The DeepseekV32 config path keyed on index_topk (vllm/model_executor/models/config.py:114) is architecture-gated and never runs for opt",
+      "sites": [
+        "run_hisparse_full.py:model_config.hf_text_config.index_topk"
+      ]
+    },
+    {
+      "symbol": "HiSparseConnector worker (HiSparseConnectorWorkerMetadata transport)",
+      "kind": "transport",
+      "how": "oracle/run_hisparse.py and oracle/run_hisparse_full.py: the worker side (HiSparseConnectorWorker) is the transport mock, oracle/run_hisparse.py's Worker. Each step it acknowledges the page transfers the coordinator planned (SparseKVOffloadCommand.page_transfers, drained by build_offload_command, vllm/v1/hisparse/coordinator.py:956-962@3b3ffc97) as a HiSparseConnectorWorkerMetadata whose enqueued_transfer_counts and completed_transfer_counts carry one per worker per transfer id (vllm/distributed/kv_transfer/kv_connector/v1/hisparse/connector.py:376-386@3b3ffc97), and echoes completed_host_copy_dst_ids for the step's host_block_copies so release_completed_host_copies frees them (coordinator.py:247-257); a scenario may delay completion by transfer.complete_delay steps. It replaces only the device-to-device/host transport, never a decision: the real connector scheduler side and the real coordinator plan and account every transfer",
+      "sites": []
     }
   ]
 }
