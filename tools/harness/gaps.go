@@ -309,7 +309,7 @@ func (cv *Coverage) assessSweep(sw Sweep, cfg Config) {
 		} else if ok, why := evidence.Verified(sw, p.Concurrency); !ok {
 			cv.pointGap(sw, p.Concurrency, GapApproximate, promptLengthCause, OwnerSim, why)
 		}
-		pc := resolveAdmission(sw, p.Concurrency, stated, build.StatedBlockSize(m), d, cfg.EngineSettings)
+		pc := resolveAdmission(sw, p.Concurrency, stated, build.StatedBlockSize(m), m.ExtensibleKVCache(), d, cfg.EngineSettings)
 		ps := rec.At(p.Concurrency)
 		if ps == nil {
 			// No engine-args log: what the run passed is unknown, so even settings resolved

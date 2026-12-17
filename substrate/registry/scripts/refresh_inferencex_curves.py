@@ -6,7 +6,8 @@
 The repository commits no InferenceX file (X12), only validator/testdata/inferencex/curves.json:
 the commit, its date and the SHA-256 of every *.yaml file the emitter reads. Given a checkout's
 golden_al_distribution/ at <commit>, this script rewrites curves.json from it and moves
-INFERENCEX_SHA in .github/workflows/rederive.yml, then re-runs the emitter against the checkout,
+INFERENCEX_SHA in .github/workflows/rederive.yml, drops each curves.json "addition" whose file the
+new commit carries, then re-runs the emitter against the checkout,
 which regenerates acceptance/inferencex-golden-al.yaml.
 
 It prints "unchanged" and changes nothing when the checkout's files are the pinned ones, whatever
@@ -57,8 +58,15 @@ def refresh(src: Path, sha: str, date: str) -> bool:
         return False
     saved = {LOCK: LOCK.read_bytes(), REDERIVE: rederive.encode(), TARGET: TARGET.read_bytes()}
     try:
-        LOCK.write_text(json.dumps(dict(lock, commit=sha, date=date, files=files),
-                                   indent=2, sort_keys=True) + "\n")
+        # An addition the new pin carries is absorbed by it (the emitter refuses an addition that
+        # is also a pinned file); the others stay at their own commits.
+        moved = dict(lock, commit=sha, date=date, files=files)
+        additions = [a for a in lock.get("additions", []) if a["name"] not in files]
+        if additions:
+            moved["additions"] = additions
+        else:
+            moved.pop("additions", None)
+        LOCK.write_text(json.dumps(moved, indent=2, sort_keys=True) + "\n")
         REDERIVE.write_text(REDERIVE_PIN.sub(f"      INFERENCEX_SHA: {sha}", rederive, count=1))
         subprocess.run([sys.executable, "-I", str(EMITTER)], check=True, cwd=str(REGISTRY),
                        env=dict(os.environ, INFERENCEX_GOLDEN=str(src)))

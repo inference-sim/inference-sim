@@ -318,7 +318,9 @@ func (m *Metrics) BuildOutput(instanceID string) MetricsOutput {
 		output.E2EP99Ms = CalculatePercentile(sortedE2Es, 99)
 
 		// --- ITL Calculations --- (a sorted copy: AllITLs stays aligned with StepOwners)
-		sortedITLs := slices.Sorted(m.AllITLs.All)
+		sortedITLs := make([]int64, 0, m.AllITLs.Len())
+		sortedITLs = slices.AppendSeq(sortedITLs, m.AllITLs.All)
+		sortInt64s(sortedITLs)
 		output.ITLMeanMs = CalculateMean(sortedITLs)
 		output.ITLP90Ms = CalculatePercentile(sortedITLs, 90)
 		output.ITLP95Ms = CalculatePercentile(sortedITLs, 95)

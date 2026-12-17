@@ -56,20 +56,26 @@ import (
 	"fmt"
 	"math"
 	"path/filepath"
+	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/inference-sim/inference-sim/engines/vllm/core/engineconfig"
+	"github.com/inference-sim/inference-sim/engines/vllm/core/lower"
 	"github.com/inference-sim/inference-sim/engines/vllm/core/lowering"
 	"github.com/inference-sim/inference-sim/engines/vllm/core/placement"
 	vllmrules "github.com/inference-sim/inference-sim/engines/vllm/core/rulepack"
 	"github.com/inference-sim/inference-sim/engines/vllm/core/vllmsettings"
 	blisschemas "github.com/inference-sim/inference-sim/substrate/contracts"
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine/plan"
+	"github.com/inference-sim/inference-sim/substrate/contracts/enginefacts"
 	"github.com/inference-sim/inference-sim/substrate/contracts/kernel"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/acceptance"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/deployment"
+
+	"github.com/inference-sim/inference-sim/engines/vllm/core/rulepack/pack"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/hardware"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/model"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/scenario"
@@ -192,6 +198,9 @@ type Model struct {
 	// specTokens is the pool's draft length (engine.speculative_config.num_speculative_tokens), 0 when it
 	// does not speculate. See batchOf.
 	specTokens int
+	// blockQueries is a parallel-block drafter's query rows a request (vllmsettings.BlockQueries),
+	// 0 for any other drafter and for none.
+	blockQueries int
 	// pad is how a lockstep data-parallel step pads this pool's ranks (#1909).
 	pad dpPadding
 
@@ -212,7 +221,7 @@ type Model struct {
 	// (rules.EngineRules.ResolveCacheDType), the key a cache record is read by (KVLayers).
 	cacheDType string
 	// resolved is the pool's engine settings as its release resolves them (resolveEngine): for
-	// vLLM 0.32.0 the batch settings a deployment leaves unstated, with each one's source.
+	// the pinned vLLM the batch settings a deployment leaves unstated, with each one's source.
 	resolved resolvedEngine
 	// replay is the pool's decoder-side bounded replay as it resolved, nil where the model runs
 	// none (decoder_replay.go); the batches StepTimeOfShapes prices state its rows.
@@ -245,18 +254,20 @@ type identity struct {
 	// unstated or auto max_model_len starts from; 0 when the graph states none.
 	defaultWindow int
 
-	// The pool's extent in the cluster, which places its instances. A deployment's pools fill
-	// the cluster's nodes exactly (blis-schemas' placement contract); BLIS places them in
-	// declaration order, so pool i occupies the nodes after pools 0..i-1.
-	role        deployment.Role
-	firstNode   int
-	poolNodes   int
-	gpusPerNode int
-	gpusPerRack int
+	// The pool's extent in the cluster, which places its instances. Without explicit GPU
+	// allocations, pools fill the cluster's nodes exactly and pool i occupies the nodes after
+	// pools 0..i-1. Explicit placements use their physical node indices instead.
+	role          deployment.Role
+	firstNode     int
+	poolNodes     int
+	gpusPerNode   int
+	gpusPerRack   int
+	gpuPlacements []deployment.GPUPlacement
+	explicitNodes []int
 	// rackHandoff is whether a KV handoff between two nodes of one NVLink rack runs over NVLink.
 	// NIXL moves KV over multi-node NVLink only when UCX_CUDA_IPC_ENABLE_MNNVL=y and the KV cache is
 	// registered as VMM; otherwise it can only use RDMA or TCP across nodes
-	// (docs/features/nixl_connector_usage.md:401@5df63a72). The engine block states the flag
+	// (docs/features/nixl_connector_usage.md:466@3b3ffc97). The engine block states the flag
 	// (UCX_CUDA_IPC_ENABLE_MNNVL) and cannot yet state the VMM registration, so a stated "y" is read
 	// as the run's NVLink path and is disclosed (rackHandoffAssumption); anything else is the NIC.
 	rackHandoff bool
@@ -265,8 +276,8 @@ type identity struct {
 	packaging scenario.Packaging
 	// rankGPUs is the GPUs one data-parallel rank occupies: pp x tp x pcp.
 	rankGPUs int
-	// tpRanks is the pool's TP width; latentKV is whether every attention layer stores one
-	// latent vector per token (MLA), whose cache every TP rank holds alike.
+	// tpRanks is the pool's TP width; latentKV is whether vLLM uses MLA and every attention layer
+	// stores one latent vector per token, whose cache every TP rank holds alike.
 	tpRanks  int
 	latentKV bool
 	// prefillBackoff is NIXL's _prefill_backoff for this pool: the trailing prompt tokens a
@@ -298,31 +309,40 @@ func identityOf(in latencykernel.Inputs, engine engineconfig.Engine, pk scenario
 		smCount:         in.Chip.SMCount,
 		experts:         experts,
 		expertsPerTok:   topK,
-		defaultWindow:   in.Model.Global.DefaultWindow(),
+		defaultWindow:   defaultWindowOf(in.Model),
 		role:            pool.Role,
 		firstNode:       first,
 		poolNodes:       pool.Nodes,
 		gpusPerNode:     pk.GPUsPerNode,
 		gpusPerRack:     pk.GPUsPerRack,
+		gpuPlacements:   append([]deployment.GPUPlacement(nil), pool.GPUPlacements...),
+		explicitNodes:   explicitNodes(pool.GPUPlacements),
 		rackHandoff:     engine.Env[envMNNVL] == "y",
 		packaging:       pk,
 		rankGPUs:        max(1, pl.PP) * max(1, pl.TP) * max(1, pl.PCP),
 		tpRanks:         max(1, pl.TP),
-		latentKV:        allLatent(in.Model),
-		prefillBackoff:  prefillBackoffOf(in.Model, engine.Speculative),
+		latentKV:        latentKVOf(in.Model),
+		prefillBackoff:  prefillBackoffOf(in.Model, engine.Speculative, boundedReplayOf(in.Model, pool, engine)),
 		prefix:          prefixLayoutOf(in.Model, in.Deployment, in.PoolIndex, pool, engine, func() int { f, _ := in.Chip.CapabilityMajor(); return f }(), pagingOf(in.Rules)),
 		capabilityMajor: func() int { f, _ := in.Chip.CapabilityMajor(); return f }(),
 	}
 }
 
-// prefillBackoffOf is vLLM v0.31.0's NixlConnector _prefill_backoff
-// (nixl/base_scheduler.py:385-398): max(1 if the model has Mamba-style recurrent layers,
-// num_prefill_lookahead_tokens - 1). The lookahead (config/vllm.py:657-678) is 0 without an
-// Eagle-family drafter, num_speculative_tokens for multi-module MTP (method mtp with
-// min(draft layers, K) > 1, config/speculative.py:1973-1979), and 1 for every other Eagle-family
-// drafter -- DSpark included (speculative.py:1938-1942) -- so DSpark backs off nothing.
-func prefillBackoffOf(g *model.Graph, sp *engineconfig.Speculative) int {
+// prefillBackoffOf is the pinned vLLM's NixlConnector _prefill_backoff
+// (nixl/base_scheduler.py:459-474@3b3ffc97): max(1 if the model has Mamba-style recurrent layers
+// or the pool runs SWA bounded replay (boundedReplayOf), num_reprefillable_tokens), where
+// num_reprefillable_tokens is num_prefill_lookahead_tokens - 1 (vllm/config/vllm.py:733-755@3b3ffc97).
+// The lookahead is the speculator config's: 0 without a drafter that reads the target's hidden
+// states, 1 for every one that does -- DSpark included (speculator_config.py:151-155@3b3ffc97) --
+// so DSpark backs off nothing, and num_speculative_tokens for multi-module MTP
+// (multi_module_mtp/config.py:15-20@3b3ffc97; method mtp with min(n_predict, K) > 1,
+// use_multi_module_mtp, vllm/config/speculative.py:2132-2146@3b3ffc97). The bounded-replay term is
+// ef63c23d35 (vLLM PR 59197).
+func prefillBackoffOf(g *model.Graph, sp *engineconfig.Speculative, boundedReplay bool) int {
 	backoff := 0
+	if boundedReplay {
+		backoff = 1
+	}
 	g.EachNode(func(_ string, n model.Node) {
 		if n.Op == model.OpRecurrentUpdate {
 			backoff = 1
@@ -333,6 +353,22 @@ func prefillBackoffOf(g *model.Graph, sp *engineconfig.Speculative) int {
 		backoff = max(backoff, sp.NumSpecTokens-1)
 	}
 	return backoff
+}
+
+// boundedReplayOf is whether the pool runs DeepSeek-V4.1's SWA bounded replay, the
+// _bounded_replay NIXL reads off its KV cache groups (any prefix_replay_tokens > 0,
+// nixl/base_scheduler.py:109-111@3b3ffc97), by the rule KVLayers marks the sliding-window groups
+// with: on by default (vllm/config/cache.py:376@3b3ffc97), off when the engine block states
+// swa_bounded_replay false, and off under prefill context parallelism without prefix caching
+// (deepseek_v41/attention.py:632-639@3b3ffc97).
+func boundedReplayOf(g *model.Graph, pool deployment.Pool, e engineconfig.Engine) bool {
+	if g == nil || g.Global.Architecture != enginefacts.ArchDeepseekV41 {
+		return false
+	}
+	if e.SWABoundedReplay != nil && !*e.SWABoundedReplay {
+		return false
+	}
+	return max(pool.Parallel.PCP, 1) <= 1 || e.EnablePrefixCaching == nil || *e.EnablePrefixCaching
 }
 
 // PrefillBackoffTokens is the pool's NIXL prefill backoff (prefillBackoffOf): under P/D the
@@ -424,6 +460,9 @@ func fromDecoded(in latencykernel.Inputs, engine engineconfig.Engine, data *load
 	if err := checkSpeculativeMethod(in, engine); err != nil {
 		return nil, err
 	}
+	if err := checkParallelAgainstModel(in); err != nil {
+		return nil, err
+	}
 	pool := in.Deployment.Pools[in.PoolIndex]
 	pk, err := in.Scenario.Cluster.Packaging(in.Chip)
 	if err != nil {
@@ -438,6 +477,7 @@ func fromDecoded(in latencykernel.Inputs, engine engineconfig.Engine, data *load
 	// A KV connector is the deployment's P/D transfer or its offload tiers.
 	if err := checkQwen4Exp(qsaSettings{Arch: architectureOf(in.Model), TP: pool.Parallel.TP, PP: pool.Parallel.PP,
 		DCP: pool.Parallel.DCP, PCP: pool.Parallel.PCP, BlockSize: engine.BlockSize, CacheDType: engine.CacheDType,
+		IndexerKVDType: engine.IndexerKVDType, Capability: in.Chip.ComputeCapability,
 		KVConnector: in.Deployment.PoolPDTransfer(in.PoolIndex) != nil || in.Deployment.PoolOffload(in.PoolIndex) != nil}); err != nil {
 		return nil, fmt.Errorf("%s pool: %w", pool.Role, err)
 	}
@@ -459,9 +499,11 @@ func fromDecoded(in latencykernel.Inputs, engine engineconfig.Engine, data *load
 	}
 	// The cache dtype the architecture's hook resolves an unstated one to, priced as it runs.
 	settings.CacheDType = r.engine.CacheDType
-	// The batch settings Engine reports and the scheduler runs: left at zero the kernel would
-	// fall back to vLLM v0.31.0's defaults, which skip the caps 0.32.0 applies (batched-DP 256,
-	// min(max_num_seqs, max_num_batched_tokens), max_num_seqs x max_model_len).
+	// The batch settings Engine reports and the scheduler runs: left at zero the lowering would
+	// fall back to its per-chip defaults (core/lowering defaultMaxNumSeqs and
+	// defaultMaxNumBatchedTokens, with batched-DP 256), which skip two caps the pinned vLLM applies:
+	// max_num_seqs x max_model_len and min(max_num_seqs, max_num_batched_tokens)
+	// (vllm/engine/arg_utils.py:3305-3318@3b3ffc97).
 	if r.engine.MaxNumSeqs > 0 {
 		settings.MaxNumSeqs = r.engine.MaxNumSeqs
 	}
@@ -508,6 +550,11 @@ func fromDecoded(in latencykernel.Inputs, engine engineconfig.Engine, data *load
 	if m.resolved.mamba != nil {
 		m.assumed = append(m.assumed, m.resolved.mamba.assumptions...)
 	}
+	if m.resolved.skipRaised {
+		// The deployment's block_size is not the one the engine runs: say so, as the other raises do.
+		m.assumed = append(m.assumed, "block_size = "+strconv.Itoa(m.engine.BlockSize)+" (the deployment states "+
+			strconv.Itoa(engine.BlockSize)+"): "+m.resolved.sources["block_size"])
+	}
 	m.assumed = append(m.assumed, rackHandoffAssumptions(m.id)...)
 	if s := languageModelOnlySubstitution(in.Model, engine, pool.Parallel.PP); s != nil {
 		m.substitutions = append(m.substitutions, *s)
@@ -521,6 +568,15 @@ func fromDecoded(in latencykernel.Inputs, engine engineconfig.Engine, data *load
 	if quant != nil {
 		m.substitutions = append(m.substitutions, *quant)
 	}
+	// A stated attention backend priced from the automatic selection's pairs (core/lowering).
+	stated := engine.AttentionBackend
+	if engine.Speculative != nil && engine.Speculative.AttentionBackend != "" {
+		stated += " (speculative_config.attention_backend " + engine.Speculative.AttentionBackend + ")"
+	}
+	if s := attentionBackendSubstitution(low, stated); s != nil {
+		m.substitutions = append(m.substitutions, *s)
+	}
+	m.assumed = append(m.assumed, attentionBackendAssumptions(low)...)
 	m.indexerRules, _ = in.Rules.(indexerKVDTypeRules)
 	m.pagingRules, _ = in.Rules.(pagingRules)
 	if in.Rules != nil {
@@ -533,6 +589,7 @@ func fromDecoded(in latencykernel.Inputs, engine engineconfig.Engine, data *load
 	// speculative.draft_model grafted on, so the KV groups sized from it are the priced layers.
 	g := k.Graph()
 	m.graph = &g
+	m.pad.unrouted = lowering.MoESkipsPadding(m.graph, engine, m.id.capabilityMajor)
 	if in.Rules != nil {
 		m.cacheDType = in.Rules.ResolveCacheDType(architectureOf(in.Model), m.id.capabilityMajor,
 			max(pool.Parallel.TP, 1), engine.CacheDType)
@@ -552,12 +609,14 @@ func newModel(k kernel.Kernel, id identity) (*Model, error) {
 	return &Model{
 		k:  k,
 		id: id,
-		// vLLM classifies a verify of up to 1 + K tokens as a decode (reorder_batch_threshold
-		// is raised to it; for V4.1, vllm/models/deepseek_v41/sparse_mla.py:160), so a
+		// vLLM classifies a request of up to max_decode_query_len tokens as a decode
+		// (reorder_batch_threshold is raised to it; vllm/v1/attention/backend.py:597-615@3b3ffc97:
+		// 1 + K plus the speculator's drafting slots, one for the standalone draft model), so a
 		// speculating pool widens the threshold to cover its verify width (#1932).
-		decodeThreshold:  max(DecodeThreshold, 1+spec),
+		decodeThreshold:  decodeThresholdOf(k),
 		smBudget:         id.smCount,
 		specTokens:       spec,
+		blockQueries:     blockQueriesOf(k),
 		pad:              pad,
 		outputTokenTicks: ticks(k.OutputTokenOverhead()),
 		completionTicks:  ticks(k.CompletionOverhead()),
@@ -614,28 +673,65 @@ func (m *Model) EngineAssumptions() []string { return append([]string(nil), m.as
 // Role is the role of the pool this model prices.
 func (m *Model) Role() deployment.Role { return m.id.role }
 
-// OffloadCopies is how many workers' copies of a block vLLM's CPU offload tier holds for
-// this pool: 1 when every KV-holding attention layer is latent (MLA) and the engine runs one
-// node's TP group (the replicated layout, offloading/config.py:158-171 at v0.31.0), else the
-// engine's world size, PP x TP x PCP (kv_offload/cpu/spec.py:103-121).
+// OffloadCopies is how many copies of a block vLLM's CPU offload tier holds across this pool's
+// engine. Under the replicated layout -- vLLM uses MLA (UsesMLA), every KV-holding attention layer
+// is latent, the world is the TP group, and a host runs more than one of its workers
+// (local_world_size > 1, offloading/config.py:187-198@3b3ffc97) -- the workers of a host share one
+// copy, so the tier holds one a host: world_size // local_world_size (region_copies,
+// vllm/v1/kv_offload/cpu/spec.py:184-190@3b3ffc97; d619466567, vLLM PR 69677, which let the layout
+// span nodes). Otherwise every worker keeps its own, the engine's world size, PP x TP x PCP
+// (_num_kv_copies, spec.py:272-273@3b3ffc97). The hosts are the nodes the engine's workers fill,
+// gpus_per_node each.
 func (m *Model) OffloadCopies() int64 {
-	if m.id.latentKV && m.id.rankGPUs == m.id.tpRanks && m.id.rankGPUs <= max(1, m.id.gpusPerNode) {
-		return 1
+	return offloadCopies(m.id.latentKV, m.id.rankGPUs, m.id.tpRanks, m.id.gpusPerNode)
+}
+
+// offloadCopies is OffloadCopies for a layout: world workers, a TP group of tp, perNode GPUs a node.
+func offloadCopies(latent bool, world, tp, perNode int) int64 {
+	if latent && world == tp {
+		hosts := (world + max(perNode, 1) - 1) / max(perNode, 1)
+		if world/hosts > 1 {
+			return int64(hosts)
+		}
 	}
-	return int64(m.id.rankGPUs)
+	return int64(world)
 }
 
 // WorldSize is one engine's parallel world size, pp x tp x pcp (ParallelConfig.world_size): the
 // workers a KV connector runs on, which the OffloadingConnector pends every job on
-// (num_workers, vllm/distributed/kv_transfer/kv_connector/v1/offloading/scheduler.py:335@5df63a72).
+// (num_workers, vllm/distributed/kv_transfer/kv_connector/v1/offloading/state.py:234@3b3ffc97).
 func (m *Model) WorldSize() int { return m.id.rankGPUs }
 
-// UsesMLA is model_config.use_mla: some attention layer of the graph stores a latent KV (multi-head
-// latent attention, dense or sparse).
-func (m *Model) UsesMLA() bool {
-	for _, k := range m.graph.LayerKinds {
+// UsesMLA is model_config.use_mla (vllmUsesMLA).
+func (m *Model) UsesMLA() bool { return vllmUsesMLA(m.graph) }
+
+// vocabSize is the graph's vocab_size, zero for a model opened without a graph.
+func (m *Model) vocabSize() int {
+	if m.graph == nil {
+		return 0
+	}
+	return m.graph.Global.VocabSize
+}
+
+// vllmUsesMLA is model_config.use_mla for graph g: some attention layer stores a latent KV
+// (multi-head latent attention, dense or sparse), and vLLM counts the model as MLA. For its own
+// model implementations vLLM reads use_mla from a model type list, not from the layers, and every
+// latent graph in the catalog that vLLM implements itself is on it; on the Transformers backend it
+// reads the latent shape: a kv_lora_rank whose kv_lora_rank + qk_rope_head_dim an MLA kernel
+// supports (ModelConfig.use_mla, vllm/config/model.py:2351-2360@3b3ffc97; is_deepseek_mla,
+// vllm/transformers_utils/model_arch_config_convertor.py:301-368@3b3ffc97; the shape rule is
+// 65ada0c40e, vLLM PR 69689).
+func vllmUsesMLA(g *model.Graph) bool {
+	_, onTransformers := transformersBackendLatent[g.Global.Architecture]
+	for _, k := range g.LayerKinds {
 		for _, n := range k.Nodes {
-			if n.Op == model.OpAttention && n.AttentionKind.LatentKV() {
+			if n.Op != model.OpAttention || !n.AttentionKind.LatentKV() {
+				continue
+			}
+			if !onTransformers {
+				return true
+			}
+			if n.KVLoRARank > 0 && slices.Contains(mlaLatentSizes, n.KVLoRARank+n.QKRopeHeadDim) {
 				return true
 			}
 		}
@@ -643,10 +739,29 @@ func (m *Model) UsesMLA() bool {
 	return false
 }
 
+// latentKVOf is identity.latentKV for graph g: vLLM uses MLA and every attention layer stores
+// one latent vector per token.
+func latentKVOf(g *model.Graph) bool { return allLatent(g) && vllmUsesMLA(g) }
+
+// transformersBackendLatent names each architecture with latent attention that vLLM runs on the
+// Transformers backend, so use_mla follows the latent shape rather than the model type list;
+// the value is the backend class (vllm/model_executor/models/registry.py:833@3b3ffc97; Sarvam
+// moved there in fb159244e6, vLLM PR 68728).
+var transformersBackendLatent = map[string]string{
+	"SarvamMLAForCausalLM": "TransformersMoEForCausalLM",
+}
+
+// mlaLatentSizes are the latent widths an MLA kernel supports
+// (MLACommonBackend.get_supported_head_sizes, vllm/model_executor/layers/attention/mla_attention.py:2022-2024@3b3ffc97).
+var mlaLatentSizes = []int{320, 512, 576}
+
 // RankCapacity is how many data-parallel ranks the pool's nodes hold at its layout: the pool's
 // GPUs divided by the GPUs one rank occupies. A simulator running one replica per rank may run
 // at most this many in the pool.
 func (m *Model) RankCapacity() int {
+	if len(m.id.gpuPlacements) > 0 {
+		return len(m.id.gpuPlacements) / m.id.rankGPUs
+	}
 	return m.id.poolNodes * m.id.gpusPerNode / m.id.rankGPUs
 }
 
@@ -667,7 +782,9 @@ func (m *Model) PlacementOf(rank int) kernel.Placement { return m.placementAt(ra
 // placementAt places the pool's n-th unit of width GPUs, the units packed onto the nodes in order.
 func (m *Model) placementAt(n, width int) kernel.Placement {
 	node := m.id.firstNode
-	if m.id.gpusPerNode > 0 {
+	if len(m.id.gpuPlacements) > 0 {
+		node = m.id.gpuPlacements[n*width].Node
+	} else if m.id.gpusPerNode > 0 {
 		node += n * width / m.id.gpusPerNode
 	}
 	return kernel.Placement{Node: node, Rack: m.handoffRack(node), Pool: m.id.role}
@@ -742,16 +859,48 @@ func groupNodeOf(i, g, n int) int {
 // GroupLayoutError is the refusal for a group size the pool's nodes cannot hold without overlap, nil when they can.
 func (m *Model) GroupLayoutError() error { _, _, err := m.groupLayout(); return err }
 
+// RankTilingError is the refusal, for a host that runs each rank as its own instance (external DP load
+// balancing), of ranks whose groups would cross a node boundary they do not start at. Such a host places
+// rank r at its own GPUs (PlacementOf), packed across the pool, while the engine places a group's ranks from
+// the node its first rank sits on (core/vllm's DPGroup), so a group that starts inside a node and runs past
+// its end would put its later ranks where their instances do not sit. A group inside one node, or one that
+// starts at a node, sits alike in both: so do all groups whose GPUs divide, or are a whole number of, the
+// node's. Nil for such ranks, and for a pool placed GPU by GPU (gpu_placements), whose layout is stated.
+// Modelling the layout is inference-sim/inference-sim#2937.
+func (m *Model) RankTilingError(ranks int) error {
+	g, n := m.GroupGPUs(), m.id.gpusPerNode
+	if len(m.id.gpuPlacements) > 0 || n <= 0 || n%g == 0 || g%n == 0 {
+		return nil
+	}
+	dp := max(1, m.k.Resolved().DataParallel())
+	for k := 1; k*dp < ranks; k++ {
+		if start := k * g % n; start != 0 && start+g > n {
+			return fmt.Errorf("data-parallel group %d of %d GPUs would start at GPU %d of %d-GPU node %d and run past "+
+				"its end: under external load balancing each rank is placed at its own GPUs and the engine places a "+
+				"group from its first rank's node, so such a group is not modelled; state a dp, tp or pp whose "+
+				"product divides or is a multiple of the node's GPUs, or run one group (inference-sim/inference-sim#2937)",
+				k, g, start, n, k*g/n)
+		}
+	}
+	return nil
+}
+
 // GroupCapacity is how many groups the pool's nodes hold (groupLayout): 0 for a layout that is refused. A host that
 // runs a group as one instance may run at most this many in the pool (RankCapacity counts ranks, for a host that
 // runs one instance for each).
 func (m *Model) GroupCapacity() int {
+	if len(m.id.gpuPlacements) > 0 {
+		return len(m.id.gpuPlacements) / m.GroupGPUs()
+	}
 	return groupCapacityOf(m.id.poolNodes, m.GroupGPUs(), m.id.gpusPerNode)
 }
 
 // GroupPlacementOf places the pool's g-th group on the node holding its first GPU (groupLayout): the groups that
 // fit in a node fill it before the next, and a wider group starts at a whole node.
 func (m *Model) GroupPlacementOf(g int) kernel.Placement {
+	if len(m.id.gpuPlacements) > 0 {
+		return m.placementAt(g, m.GroupGPUs())
+	}
 	node := m.id.firstNode + groupNodeOf(g, m.GroupGPUs(), m.id.gpusPerNode)
 	return kernel.Placement{Node: node, Rack: m.handoffRack(node), Pool: m.id.role}
 }
@@ -760,6 +909,9 @@ func (m *Model) GroupPlacementOf(g int) kernel.Placement {
 // rack of the pool's g-th group, how many nodes the group spans, and whether the rack was declared.
 func (m *Model) EndpointGroupPlacement(g int) (kernel.Placement, int, bool) {
 	p := m.GroupPlacementOf(g)
+	if len(m.id.gpuPlacements) > 0 {
+		return p, 1, m.id.gpusPerRack > 0
+	}
 	if m.id.gpusPerNode <= 0 {
 		return p, 0, m.id.gpusPerRack > 0
 	}
@@ -769,22 +921,55 @@ func (m *Model) EndpointGroupPlacement(g int) (kernel.Placement, int, bool) {
 
 // EnginePlacement is where the pool sits, in the engine's terms (core/placement): the chip and fabric the
 // scenario names, the parallel widths the kernel resolved, the pool's nodes and the rack of each, and
-// the node of the pool's first replica (PlacementOf(0), counted from the pool's first node). A
-// Placement is what the engine states its transfers against, and the plan they are priced against.
+// the pool-local node of its first replica. Nodes are numbered from the pool's first node for
+// whole-node placement, or in order of first appearance in the explicit GPU allocation. A Placement
+// is what the engine states its transfers against, and the plan they are priced against.
 func (m *Model) EnginePlacement() placement.Placement { return m.EnginePlacementOf(0) }
 
 // EnginePlacementOf is the placement of the pool's rank-th replica: EnginePlacement with the node its ranks fill
-// (PlacementOf), counted from the pool's first node. A host that builds one engine for each instance states it
+// (PlacementOf), in the pool's node numbering. A host that builds one engine for each instance states it
 // with the engine's SetPlacement (placement.Placeable).
 func (m *Model) EnginePlacementOf(rank int) placement.Placement {
 	return m.enginePlacement(m.PlacementOf(rank))
 }
 
 // EngineGroupPlacementOf is the placement of the pool's g-th group: EnginePlacement with the node the
-// group's first rank fills (GroupPlacementOf), counted from the pool's first node. The group's own
+// group's first rank fills (GroupPlacementOf), in the pool's node numbering. The group's own
 // engine states where each of its ranks sits from it (core/vllm's DPGroup.SetPlacement).
 func (m *Model) EngineGroupPlacementOf(g int) placement.Placement {
 	return m.enginePlacement(m.GroupPlacementOf(g))
+}
+
+func explicitNodes(devices []deployment.GPUPlacement) []int {
+	var nodes []int
+	seen := make(map[int]bool)
+	for _, device := range devices {
+		if !seen[device.Node] {
+			seen[device.Node] = true
+			nodes = append(nodes, device.Node)
+		}
+	}
+	return nodes
+}
+
+// PoolNode maps a physical node to the pool's endpoint numbering.
+func (m *Model) PoolNode(physical int) (int, bool) {
+	if len(m.id.explicitNodes) > 0 {
+		index := slices.Index(m.id.explicitNodes, physical)
+		return index, index >= 0
+	}
+	return physical - m.id.firstNode, physical >= m.id.firstNode
+}
+
+// PhysicalNode maps a pool endpoint node back to the cluster.
+func (m *Model) PhysicalNode(local int) (int, bool) {
+	if nodes := m.id.explicitNodes; len(nodes) > 0 {
+		if local < 0 || local >= len(nodes) {
+			return 0, false
+		}
+		return nodes[local], true
+	}
+	return m.id.firstNode + local, local >= 0
 }
 
 func (m *Model) enginePlacement(at kernel.Placement) placement.Placement {
@@ -792,6 +977,18 @@ func (m *Model) enginePlacement(at kernel.Placement) placement.Placement {
 	p := placement.Placement{Hardware: m.id.hardware, Fabric: m.id.fabric, Tensor: m.id.tpRanks,
 		Pipeline: m.PipelineStages(), Data: r.DataParallel(), Expert: r.ExpertParallel(),
 		RanksPerNode: m.id.gpusPerNode, Nodes: m.id.poolNodes}
+	p.Node, _ = m.PoolNode(at.Node)
+	if nodes := m.id.explicitNodes; len(nodes) > 0 {
+		for _, node := range nodes {
+			rack := node
+			if m.id.gpusPerRack > 0 && m.id.gpusPerNode > 0 {
+				rack = node * m.id.gpusPerNode / m.id.gpusPerRack
+			}
+			p.NodeRacks = append(p.NodeRacks, rack)
+		}
+		p.Nodes = len(nodes)
+		return p
+	}
 	for n := 0; n < m.id.poolNodes; n++ {
 		rack := m.id.firstNode + n
 		if m.id.gpusPerRack > 0 && m.id.gpusPerNode > 0 {
@@ -799,7 +996,6 @@ func (m *Model) enginePlacement(at kernel.Placement) placement.Placement {
 		}
 		p.NodeRacks = append(p.NodeRacks, rack)
 	}
-	p.Node = at.Node - m.id.firstNode
 	return p
 }
 
@@ -809,6 +1005,9 @@ func (m *Model) enginePlacement(at kernel.Placement) placement.Placement {
 // rankGPUs <= gpusPerNode, so check both ends of its GPU allocation.
 func (m *Model) EndpointPlacement(rank int) (kernel.Placement, int, bool) {
 	p := m.PlacementOf(rank)
+	if len(m.id.gpuPlacements) > 0 {
+		return p, 1, m.id.gpusPerRack > 0
+	}
 	firstGPU := rank * m.id.rankGPUs
 	lastGPU := firstGPU + m.id.rankGPUs - 1
 	if m.id.gpusPerNode <= 0 {
@@ -887,16 +1086,14 @@ func (m *Model) StepTime(batch []*sim.Request) int64 {
 	return max(1, ticks(m.k.StepTime(b).NoOverlap))
 }
 
-// V032Pieces names the parts of the pool's deployment that blis-vllm's v0.32.0 engine
-// (core/vllm) does not build yet, from the kernel's model graph and resolved layout:
+// V032Pieces names the parts of the pool's deployment that blis-vllm's engine for the pinned vLLM
+// (core/vllm) does not build yet, from the kernel's model graph and resolved layout: "hybrid KV
+// groups", an attention layer whose KV cache spec KVLayers does not map, such as a window or
+// state cache or recurrent state, which vLLM manages as its own group
+// (HybridKVCacheCoordinator, vllm/v1/core/kv_cache_coordinator.py:580@3b3ffc97). The name is the
+// release the method was added for; it reports for the pin.
 //
-//   - "hybrid KV groups": an attention layer whose KV cache spec KVLayers does not map, such as
-//     a window or state cache or recurrent state, which vLLM manages as its own group
-//     (HybridKVCacheCoordinator, vllm/v1/core/kv_cache_coordinator.py:609@5df63a72);
-//   - "data parallelism (dp N)": more than one data-parallel rank, whose waves, lockstep and
-//     balancer run across engines (vllm/v1/engine/core.py:2143-2414@5df63a72).
-//
-// It returns none for a pool the v0.32.0 engine builds as it stands.
+// It returns none for a pool that engine builds as it stands.
 func (m *Model) V032Pieces() []string {
 	var out []string
 	if _, err := m.KVLayers(); err != nil {
@@ -907,8 +1104,8 @@ func (m *Model) V032Pieces() []string {
 
 // HasRecurrentLayers reports whether the pool's model graph has a recurrent (Mamba-style) layer,
 // which is when vLLM runs MambaModelConfig.verify_and_update_config for it
-// (vllm/model_executor/models/config.py:507-521, 672-708@5df63a72; ModelConfig.is_hybrid,
-// vllm/config/model.py:2023-2032@5df63a72). A Mamba-only architecture also has recurrent layers.
+// (vllm/model_executor/models/config.py:1196-1210, 1341-1368@3b3ffc97; ModelConfig.is_hybrid,
+// vllm/config/model.py:2313-2322@3b3ffc97). A Mamba-only architecture also has recurrent layers.
 func (m *Model) HasRecurrentLayers() bool {
 	has := false
 	if m.graph != nil {
@@ -923,8 +1120,9 @@ func (m *Model) HasRecurrentLayers() bool {
 
 // MTPDraftLayers is the pool's MTP drafter's layer count, the checkpoint's
 // num_nextn_predict_layers, as the model graph's speculator stack holds it; 0 when the pool does
-// not draft with method mtp or the graph describes no speculator. It sets the prefill lookahead
-// vLLM reserves (use_multi_module_mtp, vllm/config/speculative.py:1982-1988@5df63a72), as
+// not draft with method mtp or the graph describes no speculator. vLLM's MTP config conversions
+// take n_predict from it, and min(n_predict, K) > 1 sets the prefill lookahead vLLM reserves
+// (num_mtp_modules and use_multi_module_mtp, vllm/config/speculative.py:2127-2146@3b3ffc97), as
 // prefillBackoffOf reads it.
 func (m *Model) MTPDraftLayers() int {
 	return mtpDraftLayersOf(m.graph, m.engine.Speculative)
@@ -965,8 +1163,8 @@ func (m *Model) TierTransferTicksOf(tier string, toTier bool, bytes, blocks int6
 }
 
 // ReqShape is one request's share of a batch in the kernel's terms (blis-schemas
-// kernel.ReqShape), for a caller pricing batches it formed itself, such as blis-vllm's v0.32.0
-// engine through vllmengine.
+// kernel.ReqShape), for a caller pricing batches it formed itself, such as blis-vllm's engine for
+// the pinned vLLM through vllmengine.
 type ReqShape = kernel.ReqShape
 
 // StepTimeOfShapes prices a batch already in the kernel's shapes, exactly as StepTime prices a
@@ -976,7 +1174,8 @@ type ReqShape = kernel.ReqShape
 func (m *Model) StepTimeOfShapes(reqs []ReqShape) int64 { return m.StepTimeOfStep(reqs, false) }
 
 // StepTimeOfStep is StepTimeOfShapes for a step that states whether its drafter proposes drafts:
-// skipDrafts is vLLM v0.33.0's skip_drafts, already agreed across the data-parallel group, and
+// skipDrafts is the pinned vLLM's skip_drafts (vllm/v1/core/sched/scheduler.py:789,1892@3b3ffc97),
+// already agreed across the data-parallel group (vllm/v1/worker/gpu/dp_utils.py:62-106@3b3ffc97), and
 // the kernel then prices the drafter's work that keeps its KV in step but not the passes that
 // propose (kernel.Batch.SkipDrafts).
 func (m *Model) StepTimeOfStep(reqs []ReqShape, skipDrafts bool) int64 {
@@ -997,7 +1196,7 @@ type verifiedDrafter interface {
 // pool does not turn adaptive verification on, or its kernel does not trim. Under adaptive
 // verification vLLM's scheduler still budgets 1 + K tokens a decode, and the runner trims the
 // verified drafts on the GPU to a confidence-chosen budget (get_num_tokens and reallocate_drafts,
-// vllm/v1/worker/gpu/spec_decode/adaptive_verification.py:282-350,392-448@5df63a72); the batch is
+// vllm/v1/worker/gpu/spec_decode/adaptive_verification.py:407-478,519-596@3b3ffc97); the batch is
 // the one StepTimeOfShapes prices, so the widths are the ones its step time was priced at.
 func (m *Model) VerifiedDraftsOfShapes(reqs []ReqShape) []int {
 	v, ok := m.k.(verifiedDrafter)
@@ -1082,6 +1281,31 @@ func (m *Model) batchOf(batch []*sim.Request) kernel.Batch {
 }
 
 // specTokensOf is the draft length of the pool a kernel prices, from the pool's engine block.
+// decodeThresholdOf is the pool's decode threshold: the kernel's floor, or max_decode_query_len
+// when wider (lower.MaxDecodeQueryLen).
+func decodeThresholdOf(k kernel.Kernel) int {
+	spec := specTokensOf(k)
+	return max(DecodeThreshold, lower.MaxDecodeQueryLen(&spec, draftingSlotsOf(k)))
+}
+
+// draftingSlotsOf is the pool's max_num_new_slots_for_drafting (lower.DraftingSlots), 0 without
+// speculation.
+func draftingSlotsOf(k kernel.Kernel) int {
+	if e, err := decodeEngine(k.Deployment()); err == nil && e.Speculative != nil && e.Speculative.NumSpecTokens > 0 {
+		return lower.DraftingSlots(e.Speculative.Method)
+	}
+	return 0
+}
+
+// blockQueriesOf is the pool's parallel-block query rows a request (vllmsettings.BlockQueries),
+// 0 when it drafts none or drafts otherwise.
+func blockQueriesOf(k kernel.Kernel) int {
+	if e, err := decodeEngine(k.Deployment()); err == nil && e.Speculative != nil && e.Speculative.NumSpecTokens > 0 {
+		return vllmsettings.BlockQueries(e.Speculative.Method, e.Speculative.NumSpecTokens)
+	}
+	return 0
+}
+
 func specTokensOf(k kernel.Kernel) int {
 	if e, err := decodeEngine(k.Deployment()); err == nil && e.Speculative != nil && e.Speculative.NumSpecTokens > 0 {
 		return e.Speculative.NumSpecTokens
@@ -1178,6 +1402,7 @@ func (m *Model) Deployment() Deployment {
 		MoE:            m.id.experts > 0,
 		Experts:        m.id.experts,
 		ExpertsPerTok:  m.id.expertsPerTok,
+		VocabSize:      m.vocabSize(),
 		Quantization:   e.Quantization,
 		CacheDType:     e.CacheDType,
 		// The chip's total memory, which is what vLLM resolves its batch defaults from.
@@ -1212,8 +1437,11 @@ type Deployment struct {
 	// model rather than waived for this backend.
 	Experts       int
 	ExpertsPerTok int
-	Quantization  string
-	CacheDType    string
+	// VocabSize is the graph's vocab_size, a checkpoint fact: the ids a prompt may carry. Zero when the
+	// graph states none.
+	VocabSize    int
+	Quantization string
+	CacheDType   string
 	// PrefixCachingDisabled is the engine's --no-enable-prefix-caching, already resolved
 	// from the scenario's tri-state against vLLM's default of ON.
 	PrefixCachingDisabled bool
@@ -1267,7 +1495,7 @@ type Shape struct {
 }
 
 // unmodelledSettings are the engine settings a deployment states that the compatibility engine
-// does not model: the ones blis-schemas added with the v0.32.0 engine (https://github.com/inference-sim/blis-schemas/issues/102), which
+// does not model: the ones blis-schemas added for the core/vllm engine (https://github.com/inference-sim/blis-schemas/issues/102), which
 // core/vllm reads. It returns their scenario field names, in declaration order.
 func unmodelledSettings(e engineconfig.Engine) []string {
 	var out []string
@@ -1364,7 +1592,7 @@ func ShapeOf(scenario string, r Repos) (Shape, error) {
 // checkSpeculativeMethod refuses a pool whose engine.speculative_config.method the scenario's engine
 // release does not accept, read from that release's rules (rules.EngineRules
 // SpeculativeMethodAccepted), so the accepted set moves with the engine release: dspark is
-// accepted at vLLM 0.31.0 because that release ships it.
+// accepted at the pinned vLLM because that release ships it.
 //
 // The kernel does not check it itself. It refuses a method the model graph's speculator
 // does not describe, and a combination vLLM refuses (MTP on DeepSeek-V4.1), but it applies
@@ -1388,6 +1616,37 @@ func checkSpeculativeMethod(in latencykernel.Inputs, engine engineconfig.Engine)
 	return nil
 }
 
+// parallelModelRules are the release rules that read the model graph beside a pool's parallel
+// widths and that a run is refused on (ModelConfig.verify_with_parallel_config,
+// vllm/config/model.py:1680-1702@3b3ffc97): a tensor width that does not divide the model's
+// attention heads, and expert parallelism on a model with no routed experts. With EPLB on, an
+// expert-parallel width that does not divide the experts plus the redundant ones is refused too
+// (FusedMoEFactory, vllm/model_executor/layers/fused_moe/layer.py:284-291@3b3ffc97), as is
+// EPLB without expert parallelism ("enable_expert_parallel must be True to use EPLB.",
+// vllm/config/parallel.py:738-739@3b3ffc97) or with a single rank, and redundant experts
+// without EPLB, which the same EPLB checks of vllm/config/parallel.py refuse.
+var parallelModelRules = []string{"tp-divides-attention-heads", "expert-parallelism-needs-experts",
+	"expert-divisibility-under-eplb", "eplb-needs-expert-parallelism"}
+
+// checkParallelAgainstModel refuses the pool's layout where the release's rules in
+// parallelModelRules do, with the engine's own message.
+func checkParallelAgainstModel(in latencykernel.Inputs) error {
+	set, ok := in.Rules.(pack.RuleSet)
+	if !ok || in.Model == nil || in.Deployment == nil {
+		return nil
+	}
+	one := *in.Deployment
+	one.Pools = []deployment.Pool{in.Deployment.Pools[in.PoolIndex]}
+	for _, p := range set.Check(pack.Input{Deployment: &one, Model: in.Model}).Errors() {
+		for _, r := range parallelModelRules {
+			if p.Rule == r {
+				return fmt.Errorf("%s", p.Message)
+			}
+		}
+	}
+	return nil
+}
+
 // museSparkArchitecture is the architecture of the Muse-Spark checkpoints (the catalog graphs'
 // global.architecture).
 const museSparkArchitecture = "MuseSparkForConditionalGeneration"
@@ -1396,11 +1655,10 @@ const museSparkArchitecture = "MuseSparkForConditionalGeneration"
 // prefill-context parallelism above 1. Its MoE layers take the route-major Marlin and Triton path
 // on every capability-90 device (MuseSparkModelOptNvFp4FusedMoE.__init__ for NVFP4 experts, and
 // MuseSparkUnquantizedFusedMoE.__init__ for the layers the checkpoint excludes), and that path
-// calls _validate_route_major_deployment, which raises NotImplementedError "MuseSpark1x
-// Triton/Marlin currently requires DP1 and PCP1" (vllm/models/muse_spark/nvidia/muse_moe_runner.py
-// :140-146,569-581,745-751@0f6b2619). The model is not in the pinned v0.32.0 release; the
-// compatibility engine takes it from the commit the catalog's Muse graphs were derived from, as
-// kvlayers.go does. Blackwell takes the TRT-LLM path, which has no such check.
+// calls _validate_route_major_deployment, which raises NotImplementedError "Muse Spark
+// Triton/Marlin currently requires DP1 and PCP1." (vllm/models/muse_spark/nvidia/muse_moe_runner.py
+// :165-171,608-620,790-797@3b3ffc97; c3a347a548 renamed MuseSpark1x to Muse Spark). Blackwell takes
+// the TRT-LLM path, which has no such check.
 func checkMuseSparkParallel(arch string, chip *hardware.Chip, pl deployment.Parallelism) error {
 	if arch != museSparkArchitecture || chip == nil {
 		return nil
@@ -1411,8 +1669,8 @@ func checkMuseSparkParallel(arch string, chip *hardware.Chip, pl deployment.Para
 	if pl.DP > 1 || pl.PCP > 1 {
 		return fmt.Errorf("Muse-Spark on %s (compute capability %s) requires data parallelism 1 and prefill-context "+
 			"parallelism 1 (got dp %d, pcp %d): its MoE layers take the route-major Marlin path on Hopper, which "+
-			"vLLM refuses to build with more (\"MuseSpark1x Triton/Marlin currently requires DP1 and PCP1\", "+
-			"vllm/models/muse_spark/nvidia/muse_moe_runner.py:140-146@0f6b2619). Blackwell is not affected",
+			"vLLM refuses to build with more (\"Muse Spark Triton/Marlin currently requires DP1 and PCP1.\", "+
+			"vllm/models/muse_spark/nvidia/muse_moe_runner.py:165-171@3b3ffc97). Blackwell is not affected",
 			chip.Name, chip.ComputeCapability, pl.DP, pl.PCP)
 	}
 	return nil
@@ -1421,7 +1679,7 @@ func checkMuseSparkParallel(arch string, chip *hardware.Chip, pl deployment.Para
 // checkDPLocal refuses a stated parallel.dp_local that places a replica's ranks on other nodes
 // than PlacementOf's packing does. vLLM puts local data-parallel rank i at devices
 // [i x world, i x world + local_world) of its node (get_physical_gpu_ids_for_local_dp_rank,
-// vllm/v1/engine/utils.py:454-491@0fda86a3), dp_local ranks to a node, while PlacementOf packs
+// vllm/v1/engine/utils.py:458-495@3b3ffc97), dp_local ranks to a node, while PlacementOf packs
 // the ranks onto the pool's nodes in order. The two agree when every rank of a replica lands on
 // the same node either way; otherwise endpoint hosts and P/D transfer prices would come from
 // another layout than the deployment's, so the setting is refused rather than dropped.
@@ -1487,9 +1745,16 @@ func rackHandoffAssumptions(id identity) []string {
 	if id.rackHandoff {
 		return []string{"kv_handoff_path: " + envMNNVL + "=y is stated, so a handoff between nodes of one rack is " +
 			"priced over NVLink; that KV is registered as VMM, which NIXL needs for it " +
-			"(docs/features/nixl_connector_usage.md:401@5df63a72), is not checked"}
+			"(docs/features/nixl_connector_usage.md:466@3b3ffc97), is not checked"}
 	}
 	return []string{"kv_handoff_path: " + envMNNVL + "=y is not stated, so a handoff between nodes is priced over " +
 		"the NIC at the cluster fabric's rate even inside one NVLink rack; NIXL uses multi-node NVLink only with " +
-		"that flag and VMM-registered KV (docs/features/nixl_connector_usage.md:401@5df63a72)"}
+		"that flag and VMM-registered KV (docs/features/nixl_connector_usage.md:466@3b3ffc97)"}
+}
+
+// defaultWindowOf is the window an unstated max_model_len takes, by vLLM's rule over the graph's
+// position facts (engineconfig.MaxModelLenWindow); zero when the graph states none.
+func defaultWindowOf(g *model.Graph) int {
+	_, def, _ := engineconfig.MaxModelLenWindow(g)
+	return def
 }

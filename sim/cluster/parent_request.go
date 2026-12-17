@@ -11,7 +11,7 @@ type ParentRequest struct {
 	PrefillSubReqID string
 	PrefillSubReq   *sim.Request // Pointer to the prefill sub-request, set when the parent is created; its DepartureTime is when the KV the handoff moves exists.
 	DecodeSubReqID  string
-	DecodeSubReq    *sim.Request // Pointer to the decode sub-request. Set by KVTransferStartedEvent on successful ReserveTransferredKV (issue #1343); KVTransferCompletedEvent promotes it from StateWaitingForRemoteKVs to StateQueued and enqueues it on the decode instance. Nil after a late-drop (decode pod unroutable at transfer complete) when reserved KV is released.
+	DecodeSubReq    *sim.Request // Pointer to the decode sub-request. Set by KVTransferStartedEvent on successful ReserveTransferredKV (issue #1343); KVTransferCompletedEvent promotes it from StateWaitingForRemoteKVs to StateQueued and enqueues it on the decode instance. Nil after a late-drop (decode or prefill pod terminated at transfer complete) when reserved KV is released.
 	// DecodeWaiting is the decode sub-request the decode engine holds among its waiting handoffs,
 	// before its pull starts (cs.remotePulls). It is the request machine's waiting-for-decode-KV
 	// state (SIM-8): DecodeSubReq stays nil until the pull starts, and the gateway can evict the
@@ -45,11 +45,11 @@ type ParentRequest struct {
 	//     so that projectPDMetrics() computes the same client-visible E2E as non-PD
 	//     recordRequestCompletion (issue #846).
 	//   - Dropped at transfer start (issue #1343): set to KVTransferStartedEvent
-	//     time when ReserveTransferredKV fails or the decode pod is non-routable.
+	//     time when ReserveTransferredKV fails or the decode or prefill pod has terminated.
 	//     Signature: TransferStartTime > 0 && CompletionTime == TransferStartTime
 	//     && TransferCompleteTime == 0. No KVTransferCompletedEvent is scheduled.
 	//   - Dropped at transfer complete: set to KVTransferCompletedEvent time when
-	//     the decode pod transitioned non-routable during the transfer window.
+	//     the decode or prefill pod terminated during the transfer window.
 	//     Reserved KV is released before the drop. Signature:
 	//     TransferCompleteTime > 0 && DecodeSubReq == nil.
 	//   - Decode timeout: set by detectDecodeCompletions to the cluster clock at

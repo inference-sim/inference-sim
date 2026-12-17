@@ -8,3 +8,6 @@ licence:
   id: LicenseRef-minimax-community
   evidence: https://huggingface.co/nvidia/MiniMax-M3-NVFP4/raw/901464083161bf8612a29ff7ad29914cd4ab4a85/README.md
 drafters: [speculator, minimax-m3-eagle3, minimax-m3-eagle3-gqa]
+tokenizer:
+  path: tokenizer.json
+  sha256: bb1f1626cf01448f1e3b6036d0a061ffc66c91d9046aada14ea23a5441b5ad6e

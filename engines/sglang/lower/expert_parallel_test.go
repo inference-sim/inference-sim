@@ -28,18 +28,30 @@ func TestAnExpertParallelPoolStatesEpSizeEqualToTheTensorParallelWidth(t *testin
 	}
 }
 
-// What cannot be stated as an ep_size stays refused: data parallelism beside it (the experts would
-// span tp x dp), and an engine block that states another width.
-func TestExpertParallelStaysRefusedWhereEpSizeCannotStateIt(t *testing.T) {
+// Expert parallel beside data parallel is SGLang's attention data parallelism with its experts spread
+// over every GPU: tp_size = tp x dp, attn_dp_size = dp, ep_size = tp x dp. It was refused as "expert
+// parallel beside data parallel". What cannot be stated stays refused: an engine block that states
+// another width, or attention groups the pool's parallelism does not have.
+func TestExpertParallelBesideDataParallelIsAttentionDataParallelOverEveryGPU(t *testing.T) {
 	d := pool(t, 8, "mem_fraction_static: 0.82\n")
-	d.Pools[0].Parallel.EnableExpertParallel, d.Pools[0].Parallel.DP = true, 2
-	if _, err := Args(PoolInput{Deployment: d}); !refused(err) {
-		t.Errorf("expert parallel beside data parallel: want a NotLowered refusal, got %v", err)
+	d.Pools[0].Parallel.TP, d.Pools[0].Parallel.DP, d.Pools[0].Parallel.EnableExpertParallel = 2, 4, true
+	args, err := Args(PoolInput{Deployment: d})
+	if err != nil {
+		t.Fatalf("expert parallel beside data parallel: %v", err)
+	}
+	for name, want := range map[string]int{"tp_size": 8, "attn_dp_size": 4, "ep_size": 8, "dp_size": 1} {
+		if got, ok := asInt(args[name]); !ok || got != want {
+			t.Errorf("%s = %v, want %d", name, args[name], want)
+		}
 	}
 	d = pool(t, 8, "ep_size: 4\n")
 	d.Pools[0].Parallel.EnableExpertParallel = true
 	if _, err := Args(PoolInput{Deployment: d}); err == nil {
 		t.Error("a block stating ep_size 4 beside an expert-parallel pool of tp 8 was accepted")
+	}
+	d = pool(t, 8, "attn_dp_size: 4\n")
+	if _, err := Args(PoolInput{Deployment: d}); err == nil {
+		t.Error("a block stating attention groups the pool's parallelism does not have was accepted")
 	}
 }
 
@@ -57,6 +69,7 @@ func TestThePlanStatesWhereTheMoEDispatchesAndHowWide(t *testing.T) {
 		{"tensor parallel alone", false, 8, 1, 1, false},
 		{"data parallel gathers across tp x dp", false, 2, 4, 8, true},
 		{"expert parallel over the tensor group", true, 8, 1, 8, false},
+		{"expert parallel beside data parallel gathers across tp x dp", true, 2, 4, 8, true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			d := pool(t, c.tp, "mem_fraction_static: 0.82\n")

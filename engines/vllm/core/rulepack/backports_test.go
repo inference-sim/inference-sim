@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"github.com/inference-sim/inference-sim/engines/vllm/core/rulepack/pack"
-	"github.com/inference-sim/inference-sim/engines/vllm/core/rulepack/v0_33"
+	"github.com/inference-sim/inference-sim/engines/vllm/core/rulepack/v0_35"
 	"github.com/inference-sim/inference-sim/engines/vllm/internal/upstream"
 )
 
@@ -49,7 +49,7 @@ func TestWithBackports(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			applied = nil
-			got, err := WithBackports(v0_33.Pack(), tc.bs, tc.patches)
+			got, err := WithBackports(v0_35.Pack(), tc.bs, tc.patches)
 			if tc.wantErr != "" {
 				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
 					t.Fatalf("err = %v, want one mentioning %q", err, tc.wantErr)
@@ -72,14 +72,14 @@ func TestAPatchDoesNotReachTheNextPack(t *testing.T) {
 	patch := func(p *pack.Pack) {
 		p.CacheDTypeResolutions[arch] = pack.CacheDTypeResolutions{{CapabilityFamily: 10, Requested: []string{"auto"}, ResolvesTo: "fp8_e4m3"}}
 	}
-	patched, err := WithBackports(v0_33.Pack(), []upstream.Backport{backport(commitA)}, map[string]Patch{commitA: patch})
+	patched, err := WithBackports(v0_35.Pack(), []upstream.Backport{backport(commitA)}, map[string]Patch{commitA: patch})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, ok := patched.CacheDTypeResolutions[arch]; !ok {
 		t.Fatal("the patch did not apply")
 	}
-	if _, ok := v0_33.Pack().CacheDTypeResolutions[arch]; ok {
+	if _, ok := v0_35.Pack().CacheDTypeResolutions[arch]; ok {
 		t.Error("a patch reached a pack it was not given")
 	}
 }
@@ -98,7 +98,7 @@ func TestPatchesAreThoseOfTheRecordedBackports(t *testing.T) {
 	if !reflect.DeepEqual(listed, patched) {
 		t.Errorf("recorded backports %v, patched commits %v", listed, patched)
 	}
-	if Packs()[v0_33.Version] == nil {
+	if Packs()[v0_35.Version] == nil {
 		t.Error("Packs() has no pack for the release")
 	}
 }

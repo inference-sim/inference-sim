@@ -208,11 +208,11 @@ func TestResult_TPOTIsPerTokenAndTheStepIntervalIsPerStep(t *testing.T) {
 	// Non-vacuity: with drafts accepted, a step emits more than one token, so the median request's
 	// TPOT is below the median step interval. The comparison is at the median, not in the tail. A
 	// request with two output tokens has one decode step, which accepts no draft, so its TPOT is
-	// that step's interval. The step samples the request's last token, so vLLM v0.33.0 proposes no
-	// drafts after it (Scheduler._drafts_unused, vllm/v1/core/sched/scheduler.py:502-544@4ba787ec).
+	// that step's interval. The step samples the request's last token, so vLLM proposes no
+	// drafts after it (Scheduler._drafts_unused, vllm/v1/core/sched/scheduler.py:547-588@3b3ffc97).
 	// DSpark then stores its context K/V with eager launches and replays no graph
-	// (vllm/v1/worker/gpu/spec_decode/dflash/speculator.py:546-553@4ba787ec), where a drafting step
-	// stores it inside its captured graph (:190-206, replayed at :617-619). The eager launches cost
+	// (vllm/v1/worker/gpu/spec_decode/dflash/speculator.py:633-640@3b3ffc97), where a drafting step
+	// stores it inside its captured graph (:216-232, replayed at :707-709). The eager launches cost
 	// more than the skipped query pass, so that step can take longer than a drafting one, and such
 	// requests can put the TPOT tail above the step-interval tail.
 	step := metric(t, stdout, "step_interval_p50_ms")
@@ -1608,12 +1608,14 @@ clients:
 // that expired in flow control leaves at least the 2 s TTL after its arrival (the router's expiry
 // sweep notices it at the next sweep, so later, never earlier).
 func TestResult_ShedRowsStateWhenTheyWereShed(t *testing.T) {
+	// The arrival rate is high enough that the two instances' admission delay (16 ms) leaves requests queued
+	// in flow control past the 2 s TTL; at 2000 per second the faster instances drained the queue.
 	dir := colocatedRouterVariant(t, "router:\n  epp_flags: [--pool-name=vllm, --refresh-metrics-interval=20ms]\n"+
 		"  endpoint_picker_config: epp-config.yaml\n  manifests: [pool.yaml]\n", "      app: vllm\n",
 		map[string]string{"epp-config.yaml": writeRouterFile(t, "epp-config.yaml", inv13Config),
 			"pool.yaml": writeRouterFile(t, "pool.yaml", inv13Manifests)})
 	stdout, stderr, err := runKernelCLI(t, "run", "--scenarios", dir, "--scenario", "variant.yaml", "--num-instances", "2",
-		"--rate", "2000", "--num-requests", "1500", "--seed", "7", "--horizon", "600000000",
+		"--rate", "6000", "--num-requests", "4000", "--seed", "7", "--horizon", "600000000",
 		"--gateway-latency", "300", "--epp-scrape-jitter", "5000", noRenderQueue[0], noRenderQueue[1])
 	if err != nil {
 		t.Fatalf("run: %v\n%s", err, lastLines(stderr, 5))

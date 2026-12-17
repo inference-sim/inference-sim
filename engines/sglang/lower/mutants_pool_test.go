@@ -63,11 +63,15 @@ func TestAPoolIndexOutsideTheDeploymentIsRefused(t *testing.T) {
 	}
 }
 
-// Parallelism beyond tensor and data is refused one dimension at a time; a width of one in a dimension
-// is no parallelism and passes.
-func TestEachParallelismBeyondTensorAndDataIsRefusedOnItsOwn(t *testing.T) {
+// Context parallelism is refused one dimension at a time; a width of one in a dimension is no
+// parallelism and passes. A pipeline depth is the block's pp_size.
+func TestEachContextParallelismIsRefusedOnItsOwn(t *testing.T) {
+	pp := pool(t, 8, "mem_fraction_static: 0.82\n")
+	pp.Pools[0].Parallel.PP = 2
+	if args, err := Args(PoolInput{Deployment: pp}); err != nil || args["pp_size"] != 2 {
+		t.Errorf("pp 2: args %v, err %v; want pp_size 2", args["pp_size"], err)
+	}
 	for name, mutate := range map[string]func(*deployment.Parallelism){
-		"pp":  func(p *deployment.Parallelism) { p.PP = 2 },
 		"dcp": func(p *deployment.Parallelism) { p.DCP = 2 },
 		"pcp": func(p *deployment.Parallelism) { p.PCP = 2 },
 	} {

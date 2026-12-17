@@ -60,11 +60,11 @@ type LoRAStepOverheadDefaults struct {
 // directory, which is the repository root for a run from a checkout.
 const defaultDefaultsPath = "defaults.yaml"
 
-// bundledDefaults is the repository's defaults.yaml compiled into the binary (main.go embeds
-// it), so a run outside a checkout still has the shipped LoRA defaults.
+// bundledDefaults is the repository's defaults.yaml compiled into the binary (cmd/blismain
+// embeds it), so a run outside a checkout still has the shipped LoRA defaults.
 var bundledDefaults []byte
 
-// SetBundledDefaults installs the compiled-in defaults.yaml. Called once by main.
+// SetBundledDefaults installs the compiled-in defaults.yaml. Called once by blismain.Main.
 func SetBundledDefaults(b []byte) { bundledDefaults = b }
 
 // loadRunDefaults is the defaults a run uses. An explicit --defaults-filepath (explicit says

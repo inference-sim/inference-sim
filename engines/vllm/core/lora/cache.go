@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright contributors to the vLLM project
-// Derived from vllm/lora/worker_manager.py at vLLM v0.34.0+0fda86a35419 (0fda86a35419c9c70dbfada224c838c10fbb62ad).
+// Derived from vllm/lora/worker_manager.py at vLLM v0.35.0+3b3ffc977c2a (3b3ffc977c2acdaebfd3b02ac61ad88584266408).
 // LRUCacheWorkerLoRAManager is the class.
 // Also vllm/lora/model_manager.py (LoRAModelManager, LRUCacheLoRAModelManager, AdapterLRUCache) and
 // vllm/utils/cache.py (LRUCache).
@@ -118,7 +118,7 @@ func (c *Cache) SetActive(adapters []int) ([]Event, error) {
 
 // Load is add_lora, the worker's side of vLLM's dynamic adapter load (POST /v1/load_lora_adapter ->
 // EngineCore.add_lora -> LRUCacheWorkerLoRAManager.add_adapter, vllm/v1/worker/lora_model_runner_mixin.py:
-// 297-299@0fda86a3): the adapter is loaded unless the CPU cache holds it (the oldest is evicted for
+// 255-257@3b3ffc97): the adapter is loaded unless the CPU cache holds it (the oldest is evicted for
 // room), it is made most recent in both caches, and it is given a GPU slot. Unlike a batch's
 // SetActive it is one adapter and is not bounded by the slots.
 func (c *Cache) Load(adapter int) ([]Event, error) {
@@ -130,7 +130,7 @@ func (c *Cache) Load(adapter int) ([]Event, error) {
 
 // Unload is remove_lora (POST /v1/unload_lora_adapter -> EngineCore.remove_lora ->
 // WorkerLoRAManager.remove_adapter -> LoRAModelManager.remove_adapter, vllm/lora/model_manager.py:
-// 1412-1417@4ba787ec): the adapter loses its GPU slot and leaves the CPU cache. It reports whether
+// 1484-1489@3b3ffc97): the adapter loses its GPU slot and leaves the CPU cache. It reports whether
 // the adapter was loaded.
 func (c *Cache) Unload(adapter int) (bool, []Event) {
 	var ev []Event

@@ -1,4 +1,4 @@
-# EXTRACTED VERBATIM from llm-d/llm-d@4427f55cb6267cc07896968b4f69eda91a1efe75:guides/optimized-baseline/router/optimized-baseline.values.yaml
+# EXTRACTED VERBATIM from llm-d/llm-d@733f17d8e3c8ebaa25ef7cc4fbda199afe420000:guides/optimized-baseline/router/optimized-baseline.values.yaml
 # router.epp.pluginsCustomConfig[optimized-baseline-plugins.yaml] (block scalar, dedented) -- do not edit.
 # sha256(extracted text): 4dcd780551c1260805eada912130eacfb0a89c7ac4bd9f8f42b01ff1b1eb4ac2
 apiVersion: llm-d.ai/v1

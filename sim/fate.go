@@ -245,11 +245,11 @@ func NewFateLedger() *FateLedger {
 	return &FateLedger{entries: map[string]*fateEntry{}, counts: map[Fate]int{}, drops: map[string]int{}}
 }
 
-// Create registers a request the workload produced. A request ID is never reused within a run
-// (SIM-8): a second Create of the same ID is an error.
+// Create registers a request the workload produced. A second Create of the same ID is an
+// error (SIM-8).
 func (l *FateLedger) Create(id string) error {
 	if _, ok := l.entries[id]; ok {
-		return fmt.Errorf("request %q created twice: a request identifier is never reused within a run (SIM-8)", id)
+		return fmt.Errorf("request %q created twice (SIM-8)", id)
 	}
 	l.entries[id] = &fateEntry{state: LifecycleCreated, order: len(l.entries)}
 	l.created++
@@ -261,7 +261,7 @@ func (l *FateLedger) Create(id string) error {
 // counts and the conservation check leave it out, and Tally counts it as PlannedNotIssued.
 func (l *FateLedger) CreatePlanned(id string) error {
 	if _, ok := l.entries[id]; ok {
-		return fmt.Errorf("request %q created twice: a request identifier is never reused within a run (SIM-8)", id)
+		return fmt.Errorf("request %q created twice (SIM-8)", id)
 	}
 	l.entries[id] = &fateEntry{state: LifecycleCreated, order: len(l.entries), planned: true}
 	return nil

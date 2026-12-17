@@ -5,13 +5,14 @@
 
 package config
 
-// deepseekMoeQuantResolution is _deepseek_moe_quant_resolution (overrides.py:763-843) for the
+// deepseekMoeQuantResolution is _deepseek_moe_quant_resolution (overrides.py:943-1024) for the
 // accepted DeepSeek-family architectures on SM100: the quantization the checkpoint declares (or,
 // for DeepseekV3ForCausalLM with none declared, fp8 when its first expert tensor is float8_e4m3fn,
 // utils/common.py has_fp8_weights_in_checkpoint) becomes the quantization, and the MoE runner is
-// FlashInfer's TRT-LLM kernel unless an all-to-all backend or a runner is stated. The Kimi K2 int4
-// branch (a compressed-tensors checkpoint) and the LongCat fp8 GEMM branch belong to
-// architectures Resolve does not accept.
+// FlashInfer's TRT-LLM kernel unless an all-to-all backend or a runner is stated. A compressed-tensors
+// checkpoint of 4-bit integer groups of 32 (is_kimi_k2_k25_thinking_int4, ModelFacts.IsKimiInt4) takes the
+// TRT-LLM runner too (overrides.py:959-965, 990-1004). The LongCat fp8 GEMM branch belongs to an
+// architecture Resolve does not accept.
 func (r *resolver) deepseekMoeQuantResolution() {
 	const src = "_deepseek_moe_quant_resolution"
 	if !r.chip.isSM100() {
@@ -33,7 +34,7 @@ func (r *resolver) deepseekMoeQuantResolution() {
 			quantization = &q
 		}
 	}
-	runnerQuant := quantization == nil
+	runnerQuant := quantization == nil || r.model.IsKimiInt4
 	if quantization != nil {
 		switch *quantization {
 		case "fp8", "modelopt_fp8", "modelopt_fp4", "modelopt_mixed":

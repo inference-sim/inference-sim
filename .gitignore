@@ -37,13 +37,13 @@ site/
 # .idea/
 # .vscode/
 .DS_Store
-__pycache__/*
-*/__pycache__/*
+__pycache__/
 
 # data files
 *.json
 !testdata/goldendataset.json
 !/stack.json
+!/cmd/blismain/stack.json
 !testdata/bytegate/golden/*.json
 !specs/**/*.json
 !substrate/catalog/models/*/config.json
@@ -71,9 +71,6 @@ data/
 /blis
 /blis_iter*
 /inference-sim
-
-# archon-go pr-review --out
-.archon/
 
 # results
 results/

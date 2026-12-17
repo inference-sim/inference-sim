@@ -1,0 +1,11 @@
+name: hy4-flash
+source:
+  provider: huggingface
+  repo: tencent/Hy4-flash
+  revision: 1e3e4005da28b6ef7f53c1298b09c8e00bfc659e
+  retrieved: 2026-12-15
+licence:
+  id: LicenseRef-tencent-hy
+  evidence: https://huggingface.co/tencent/Hy4-flash/raw/1e3e4005da28b6ef7f53c1298b09c8e00bfc659e/LICENSE
+config:
+  sha256: 7d5bc3f3c80dce47e3b55c10fb39f9f1d9ccf7bd230c21f0527d7daac649753e

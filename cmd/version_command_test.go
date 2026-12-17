@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"bytes"
+	blisvllm "github.com/inference-sim/inference-sim/engines/vllm"
 	"os"
 	"reflect"
 	"regexp"
@@ -11,7 +12,6 @@ import (
 	"github.com/inference-sim/inference-sim/engines/sglang/sglangengine"
 	coreengine "github.com/inference-sim/inference-sim/engines/vllm/vllmengine"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/version"
-	latencykernel "github.com/inference-sim/inference-sim/substrate/kernel"
 )
 
 func withBundledStack(t *testing.T) {
@@ -97,26 +97,26 @@ func TestVersionJSONReportsEachEnginesPinsAndRoles(t *testing.T) {
 		t.Fatalf("no vLLM record: %+v", doc.Engines)
 	}
 	// The engine's own pin is the pair stack.json and a Result's engine record state, so it must
-	// be the build's upstream, not the kernel's older behaviour pin.
+	// be the build's upstream.
 	if b := built[engineKindVLLM]; vllm.Version != b.Version || vllm.Commit != b.Commit {
 		t.Errorf("vLLM version/commit = %s (%s), want the build's upstream %s (%s)",
 			vllm.Version, vllm.Commit, b.Version, b.Commit)
 	}
-	if vllm.KernelBehaviourVersion != latencykernel.EngineBehaviourVersion ||
-		vllm.KernelBehaviourCommit != latencykernel.EngineBehaviourCommit {
+	if vllm.KernelBehaviourVersion != blisvllm.BehaviourVersion ||
+		vllm.KernelBehaviourCommit != blisvllm.BehaviourCommit {
 		t.Errorf("vLLM kernel behaviour = %s (%s), want %s (%s)",
 			vllm.KernelBehaviourVersion, vllm.KernelBehaviourCommit,
-			latencykernel.EngineBehaviourVersion, latencykernel.EngineBehaviourCommit)
+			blisvllm.BehaviourVersion, blisvllm.BehaviourCommit)
 	}
 	if vllm.Version == "" || vllm.Commit == "" ||
 		vllm.KernelBehaviourVersion == "" || vllm.KernelBehaviourCommit == "" {
 		t.Errorf("the vLLM record leaves a pin unreported: %+v", vllm)
 	}
-	// Non-vacuity: the build's engine pin is not the kernel's behaviour pin, so a report that
-	// printed one for the other would be caught above.
-	if vllm.Version == vllm.KernelBehaviourVersion {
-		t.Errorf("this build's engine pin and the kernel's behaviour pin are both %q: the record "+
-			"cannot show the two are reported separately", vllm.Version)
+	// The lowering encodes the pin's behaviour (blisvllm.BehaviourVersion is upstream.Version), so,
+	// as for SGLang, both pairs name the one release the build runs.
+	if b := built[engineKindVLLM]; vllm.KernelBehaviourVersion != b.Version || vllm.KernelBehaviourCommit != b.Commit {
+		t.Errorf("vLLM kernel behaviour = %s (%s), want the build's upstream %s (%s): the lowering encodes the pin",
+			vllm.KernelBehaviourVersion, vllm.KernelBehaviourCommit, b.Version, b.Commit)
 	}
 	if want := coreengine.Roles(); !reflect.DeepEqual(vllm.Roles, want) {
 		t.Errorf("vLLM roles = %v, want the engine's declaration %v", vllm.Roles, want)
@@ -170,7 +170,7 @@ func TestVersionTextLeadsWithTheBuildPin(t *testing.T) {
 	built := builtEngines()[engineKindVLLM]
 	for _, want := range []string{
 		"engine vllm " + built.Version + " " + built.Commit +
-			" (kernel behaviour " + latencykernel.EngineBehaviourVersion + " ",
+			" (kernel behaviour " + blisvllm.BehaviourVersion + " " + blisvllm.BehaviourCommit + ";",
 		"roles colocated,prefill,decode",
 		"engine sglang " + builtEngines()[engineKindSGLang].Version + " ",
 	} {
@@ -178,11 +178,11 @@ func TestVersionTextLeadsWithTheBuildPin(t *testing.T) {
 			t.Errorf("output lacks %q:\n%s", want, out)
 		}
 	}
-	// A caller reading the positional columns must not see the kernel's older behaviour pin
-	// where a Result's engine pin belongs.
-	if strings.Contains(out, "engine vllm "+latencykernel.EngineBehaviourVersion+" ") {
-		t.Errorf("the text reports the kernel behaviour pin %q as the engine's own:\n%s",
-			latencykernel.EngineBehaviourVersion, out)
+	// The kernel behaviour is the pin itself (blisvllm.BehaviourVersion is upstream.Version), so
+	// the parenthesis names the build's own release, not another one.
+	if blisvllm.BehaviourVersion != built.Version || blisvllm.BehaviourCommit != built.Commit {
+		t.Errorf("the kernel behaviour pin %s (%s) is not the build's vLLM %s (%s)",
+			blisvllm.BehaviourVersion, blisvllm.BehaviourCommit, built.Version, built.Commit)
 	}
 }
 

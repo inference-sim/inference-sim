@@ -12,7 +12,7 @@ import (
 )
 
 // INV-PD-7 (#1934 point 3): a NIXL prefill engine keeps a finished request's KV blocks until
-// the decode side has pulled them (nixl/pull_scheduler.py:247-266 at v0.31.0). These tests pin
+// the decode side has pulled them (nixl/pull_scheduler.py:253-272@3b3ffc97). These tests pin
 // when the hold begins and ends, that it costs prefill KV capacity, and that it never leaks.
 
 // holdTestRequest is a request whose prompt is unique to id, so two of them share no prefix
@@ -110,7 +110,7 @@ func TestPrefillKVHold_HeldBlocksGateTheNextPrefill(t *testing.T) {
 }
 
 // A decode side that cannot take the request aborts it before pulling, which notifies the
-// prefill side to free at once (pull_scheduler.py:219-232): nothing waits for the lease.
+// prefill side to free at once (pull_scheduler.py:224-237@3b3ffc97): nothing waits for the lease.
 func TestPrefillKVHold_DropAtTransferStartFreesAtOnce(t *testing.T) {
 	cfg := holdConfig(true, 1000)
 	tiny := int64(2)
@@ -128,21 +128,24 @@ func TestPrefillKVHold_DropAtTransferStartFreesAtOnce(t *testing.T) {
 	}
 }
 
-// pdDrainAt is a test event that starts draining an instance.
-type pdDrainAt struct {
+// pdVanishAt is a test event that makes an instance vanish: it terminates at once, outside any
+// drain policy, and leaves the routable set. A Draining decode pod still takes the handoffs routed
+// to it (#2826 H3a), so a decode side that goes away is modelled as Terminated. It serves four
+// tests in two files: the two lease tests below and two in pd_decode_kv_wait_test.go.
+type pdVanishAt struct {
 	time int64
 	inst InstanceID
 }
 
-func (e *pdDrainAt) Timestamp() int64 { return e.time }
-func (e *pdDrainAt) Priority() int    { return 5 }
-func (e *pdDrainAt) Execute(cs *ClusterSimulator) {
-	cs.instanceByID(e.inst).TransitionTo(sim.InstanceStateDraining)
+func (e *pdVanishAt) Timestamp() int64 { return e.time }
+func (e *pdVanishAt) Priority() int    { return 5 }
+func (e *pdVanishAt) Execute(cs *ClusterSimulator) {
+	cs.instanceByID(e.inst).TransitionTo(sim.InstanceStateTerminated)
 }
 
 // A decode side that vanishes mid-pull sends neither a completion notice nor more heartbeats,
 // so the prefill side frees only at lease expiry: the later of prefill end + lease and the
-// vanish time + 2/3 lease (nixl/base_worker.py:563-567, 3056-3096).
+// vanish time + 2/3 lease (nixl/base_worker.py:599-603, 2629-2676@3b3ffc97).
 func TestPrefillKVHold_VanishedDecodeFreesAtLeaseExpiry(t *testing.T) {
 	const lease = 3_000_000
 	// A short pull vanishes before the decode side's heartbeats outlast the first deadline; a
@@ -153,7 +156,7 @@ func TestPrefillKVHold_VanishedDecodeFreesAtLeaseExpiry(t *testing.T) {
 			cfg.PDKVLeaseUs = lease
 			cfg.Horizon = horizon
 			cs := newTestCluster(cfg, NewSliceRequestSource([]*sim.Request{holdTestRequest("r", 1, 0, 160, 4)}), nil)
-			cs.scheduleTestEvent(&pdDrainAt{time: 500_000, inst: cs.Instances()[1].ID()})
+			cs.scheduleTestEvent(&pdVanishAt{time: 500_000, inst: cs.Instances()[1].ID()})
 			mustRun(t, cs)
 			return cs
 		}
@@ -177,7 +180,7 @@ func TestPrefillKVHold_VanishedDecodeFreesAtLeaseExpiry(t *testing.T) {
 // A decode instance that stopped being routable before the handoff began never received the
 // request, so it sends neither an abort nor a heartbeat: the prefill side's blocks are held, and
 // freed exactly when the first lease from the prefill's completion runs out
-// (nixl/base_worker.py:3056-3082), neither at once nor later.
+// (nixl/base_worker.py:2629-2658@3b3ffc97), neither at once nor later.
 //
 // Using the vanished-decode rule (NIXLExpiryAfterVanish) at this drop instead would be an
 // equivalent mutant, not a missed one: the transfer-start event runs at the prefill's completion
@@ -190,7 +193,7 @@ func TestPrefillKVHold_UnroutableDecodeAtStartWaitsOutTheFirstLease(t *testing.T
 		cfg.Horizon = horizon
 		cs := newTestCluster(cfg, NewSliceRequestSource([]*sim.Request{holdTestRequest("r", 1, 0, 160, 4)}), nil)
 		// The decode instance drains after routing (at arrival) and before the prefill ends.
-		cs.scheduleTestEvent(&pdDrainAt{time: 1, inst: cs.Instances()[1].ID()})
+		cs.scheduleTestEvent(&pdVanishAt{time: 1, inst: cs.Instances()[1].ID()})
 		mustRun(t, cs)
 		return cs
 	}
@@ -231,10 +234,10 @@ func (e *pdHandoffDropAt) Execute(cs *ClusterSimulator) {
 // The host applies the connector's release rule for each way a handoff can end without a pull
 // (code review S8 of #2033). The drop here comes well after the prefill completed, the one case
 // in which the rules' expiries differ: a decode side that never received the request leaves
-// the first lease, prefill end + lease (nixl/base_worker.py:3056-3082); one that had it and
+// the first lease, prefill end + lease (nixl/base_worker.py:2629-2658@3b3ffc97); one that had it and
 // vanished at the drop holds until drop + 2/3 lease, the extension its last heartbeat granted
-// (base_worker.py:563-567, 3084-3096); one that rejected it frees at once
-// (pull_scheduler.py:219-232). The cluster's own drops at transfer start run at the prefill's
+// (base_worker.py:599-603, 2664-2676@3b3ffc97); one that rejected it frees at once
+// (pull_scheduler.py:224-237@3b3ffc97). The cluster's own drops at transfer start run at the prefill's
 // completion, where the first two coincide (TestPrefillKVHold_UnroutableDecodeAtStartWaitsOutTheFirstLease).
 func TestPrefillKVHold_DropReleasesAsTheConnectorRuleSays(t *testing.T) {
 	const (

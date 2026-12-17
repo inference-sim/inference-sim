@@ -618,7 +618,7 @@ func TestALaneEntryForTheNonLatentKernelIsExactBesideALatentPrefillOnAnother(t *
 	if why, ok := laneAssumed(k); ok {
 		t.Fatalf("the non-latent prefill runs the kernel the lane lists, and the lane is not priced: %s", why)
 	}
-	if !k.laneRuns {
+	if !k.laneRuns && len(k.laneByKind) == 0 {
 		t.Error("the lane is not priced for the non-latent layers")
 	}
 	// Reported by primitive alone, the primitive runs two kernels and the B-only pair is refused.

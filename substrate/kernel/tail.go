@@ -79,7 +79,7 @@ func (k *Kernel) tailBatchOf(b kernel.Batch) (kernel.Batch, bool) {
 	// group's real combined load: zeroing GroupTokens here makes step.go's moeDPFunnel split
 	// (moeRows = GroupTokens/funnel) fall back to this rank's own token count, as if every DP
 	// rank carried the tail's tokens in an equal share. The real engine's replay layers instead
-	// gather and price each rank's actual group token count (model_state.py:633-636@0fda86a3),
+	// gather and price each rank's actual group token count (vllm/models/deepseek_v41/nvidia/model_state.py:633-636@3b3ffc97),
 	// which can differ from an equal split at dp > 1 under uneven routing. This is an accepted
 	// approximation, documented rather than resolved: TestTailBatchOfZerosGroupTokens
 	// (tail_rows_test.go) pins it, so a future per-rank group-tokens source for the tail changes

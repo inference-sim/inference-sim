@@ -15,9 +15,9 @@ import (
 // With pools of unequal tensor parallelism the cause is vLLM's, which the engine reproduces and BLIS
 // does not override: the p2p tier's connect handshake compares the run config, and the run config
 // names the tensor-parallel size unless the KV layout is parallelism-agnostic or replicated. At
-// vLLM 0.34.0+0fda86a35419 only kv_connector_extra_config.canonical_layout makes a layout agnostic
+// vLLM 3b3ffc97 only kv_connector_extra_config.canonical_layout makes a layout agnostic
 // (not modelled), and only an MLA model on a tensor-parallel-only pool is replicated
-// (offloading/config.py). The peer connect is then rejected ("config fingerprint mismatch",
+// (vllm/distributed/kv_transfer/kv_connector/v1/offloading/config.py:187-198, 200-247@3b3ffc97). The peer connect is then rejected ("config fingerprint mismatch",
 // tiering/p2p/session/session.py _on_connect) and vLLM goes on without the prefill engine's KV, so no
 // WRITE is priced because none is made. vLLM does not refuse the deployment: it warns at start-up that
 // secondary-tier KV is only valid between engines of one parallel configuration (tiering/spec.py).

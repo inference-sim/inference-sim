@@ -5,10 +5,10 @@
     python scripts/fit_hopper_fp8_grouped_ramp.py --check    # exit 1 if the file would change
 
 WHY THIS FAMILY EXISTS (inference-sim/inference-sim#2394). Block-FP8 routed experts on SM90
-run the grouped kernel the engine's MoE backend selects. vLLM v0.33.0 picks Triton's fused
+run the grouped kernel the engine's MoE backend selects. vLLM 3b3ffc97 picks Triton's fused
 experts (TritonExperts) at expert-parallel width 1 and FlashInfer's CUTLASS experts
 (FlashInferExperts) above it, unless moe_backend says otherwise
-(model_executor/layers/fused_moe/oracle/fp8.py:79-130@4ba787ec). Before this family the cost
+(model_executor/layers/fused_moe/oracle/fp8.py:84-136@3b3ffc97). Before this family the cost
 model priced both on the dense FP8 linear ramp (gemm_*_fp8, CUTLASS scaled-mm), with the expert
 work charged whole to every tensor-parallel rank and no floor. Scored on the same rows that
 puts FlashInfer's CUTLASS experts at 0.62x of their measured time on h200 (0.70x on h100), and
@@ -36,7 +36,7 @@ geometry (4096 / 2048 / top-8 of 288). Balanced rows, because the kernel applies
 imbalance (moe_routing_imbalance_median) on top of the ramp.
 
 WHY 0.30.0. It is the newest collection with more than one geometry; the 0.31.0 tables carry
-one, used as the hold-out. Neither is v0.33.0, which BLIS models; the hold-out's error is the
+one, used as the hold-out. Neither is 3b3ffc97, which BLIS models; the hold-out's error is the
 evidence the kernels did not move between builds.
 
 FORM LIMITS, REPORTED, NOT TUNED AWAY. Triton's latency at decode-sized steps tracks the weights
@@ -92,7 +92,7 @@ HARNESS = ("AISimulate collector/vllm/collect_moe.py at ai-dynamo/aisim "
            "over CUDA-graph replays on the autotuned tactic (collector/helper.py benchmark_with_power)")
 PARTS = [("h200_sxm", "h200"), ("h100_sxm", "h100")]
 
-# backend word -> (AISimulate kernel_source, which rows, vLLM experts class, when v0.33.0 runs it)
+# backend word -> (AISimulate kernel_source, which rows, vLLM experts class, when 3b3ffc97 runs it)
 KERNEL_PRIMITIVE = "moe.grouped_gemm"
 # backend word -> (selection, library, variant) of its rows in the engine's kernel_impls.json
 KERNELS = {"triton": ("fp8 moe backend TRITON", "vllm-csrc", "fused_moe_kernel"),
@@ -100,13 +100,13 @@ KERNELS = {"triton": ("fp8 moe backend TRITON", "vllm-csrc", "fused_moe_kernel")
 BACKENDS = {
     "triton": ("vllm_fp8moe_triton_tritonexperts", lambda tp, ep: ep == 1 and tp <= 8,
                "TritonExperts", "moe_tp 1-8 at moe_ep 1",
-               "vLLM v0.33.0 runs it by default on SM90 at expert-parallel width 1 "
-               "(fused_moe/oracle/fp8.py:122-130@4ba787ec), and wherever moe_backend is triton"),
+               "vLLM 3b3ffc97 runs it by default on SM90 at expert-parallel width 1 "
+               "(fused_moe/oracle/fp8.py:128-136@3b3ffc97), and wherever moe_backend is triton"),
     "flashinfer_cutlass": ("vllm_fp8moe_flashinfer_cutlass_flashinferexperts",
                            lambda tp, ep: tp == 1 and 2 <= ep <= 16,
                            "FlashInferExperts", "moe_ep 2-16 at moe_tp 1",
-                           "vLLM v0.33.0 runs it by default on SM90 above expert-parallel "
-                           "width 1 (fused_moe/oracle/fp8.py:122-130@4ba787ec), and wherever "
+                           "vLLM 3b3ffc97 runs it by default on SM90 above expert-parallel "
+                           "width 1 (fused_moe/oracle/fp8.py:128-136@3b3ffc97), and wherever "
                            "moe_backend is flashinfer_cutlass"),
 }
 

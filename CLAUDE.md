@@ -5,7 +5,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 > **Charter — read before adding anything here.** CLAUDE.md is agent *operating context*, not a
 > changelog. It is loaded into every session, so it stays small. Per-PR rationale, "behavior
 > change" notes, migration tables, and byte-identity evidence go in the **commit body** and the
-> design (https://inference-sim.github.io/blis-design/) — never here. Add to CLAUDE.md only a durable fact an agent needs
+> design (the version `design.lock` names, linked at the top of `AGENTS.md`) — never here. Add to CLAUDE.md only a durable fact an agent needs
 > *every* session that has no more-authoritative home; when a fact has a canonical doc, CLAUDE.md
 > carries a **pointer, not a copy**. A CI job enforces a size ceiling on this file.
 
@@ -31,22 +31,22 @@ export BLIS_CATALOG=$PWD/substrate/catalog   # optional: replaces the embedded c
 2. **A model runs iff it is in the catalog.** It is resolved from its derived graph, `<catalog>/models/<short-name>/graph.yaml`, never from `config.json`; an absent entry is refused naming that path (NS-6). No run-time HuggingFace fetch; no command creates or modifies a catalog file. Add a model by adding its catalog entry to `substrate/catalog/`.
 3. **A scenario is required** on both `run` and `replay`: `--scenario <file> --scenarios <dir>`. The scenario (a `substrate/contracts` Scenario + Deployment YAML) fixes model, hardware, parallelism and engine settings; there are no `--model`/`--hardware`/`--tp` flags. Pinned releases: `stack.json` (README.md prints them).
 4. **Named workload presets** come from `<catalog>/workloads/<name>.yaml` — used by `run --workload` and `convert preset --name` (both read the catalog in use).
-5. **Every input is a field of exactly one of three documents** (SIM-19): the scenario states what serves, the workload what arrives, and the frame document (`--frame <file>`, `cmd/frame_document.go`, §8.6) how the run is measured: the seed, stop rule, warm-up, replications and metric definitions. A field stated in another document, or twice, is refused naming the document it belongs in; the command line names documents and controls only the process. The Result records the frame document (`input.frame_document`) and every resolved input with its source (`input.resolved`, SIM-20); `--from-result <Result>` takes a run's documents out of its Result whole.
+5. **Every input is a field of exactly one of three documents** ([SIM-19](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s5-4)): the scenario states what serves, the workload what arrives, and the frame document (`--frame <file>`, `cmd/frame_document.go`, §8.6) how the run is measured: the seed, stop rule, warm-up, replications and metric definitions. A field stated in another document, or twice, is refused naming the document it belongs in; the command line names documents and controls only the process. The Result records the frame document (`input.frame_document`) and every resolved input with its source (`input.resolved`, [SIM-20](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s5-4)); `--from-result <Result>` takes a run's documents out of its Result whole.
 
 ## Build and Run Commands
 
 One canonical form per command. `--help` and the guides carry the full flag surface — by home:
 
-- routing, admission, flow control: the embedded llm-d router (the scenario's `router:` block) → the design (https://inference-sim.github.io/blis-design/); the router fork → `.github/agent-prompts/llm-d-router-fork.md`
-- the latency kernel, scenarios, P/D, DP/EP, speculative decoding → the design (https://inference-sim.github.io/blis-design/); `blis schema` and `blis fields` print the scenario reference
-- KV-offload (the scenario's `offload` block) → the design (https://inference-sim.github.io/blis-design/) and `blis schema`
-- `replay`, trace header modes, closed-loop/corpus sessions → the design (https://inference-sim.github.io/blis-design/); `blis replay --help`
-- workloads & `convert` → `blis convert --help` and the design (https://inference-sim.github.io/blis-design/)
+- routing, admission, flow control: the embedded llm-d router (the scenario's `router:` block) → the design; the router fork → `.github/agent-prompts/llm-d-router-fork.md`
+- the latency kernel, scenarios, P/D, DP/EP, speculative decoding → the design; `blis schema` and `blis fields` print the scenario reference
+- KV-offload (the scenario's `offload` block) → the design and `blis schema`
+- `replay`, trace header modes, closed-loop/corpus sessions → the design; `blis replay --help`
+- workloads & `convert` → `blis convert --help` and the design
 - saturation detectors → `.github/agent-prompts/saturation-analyzer-extension.md`
 
 ```bash
-# Build
-go build -o blis main.go
+# Build (a package build stamps the commit into every Result's revisions)
+go build -o blis .
 
 # Run. Scenario required; catalog and registry default to the embedded copies.
 ./blis run --scenario llama-3.1-70b-instruct-h200-fp8-vllm-tp4.yaml \
@@ -84,7 +84,7 @@ BLIS follows a layered design-document hierarchy (read the design guidelines fir
 
 - **Design guidelines** (`.github/agent-prompts/templates/design-guidelines.md`): target architecture, DES foundations, module contracts, extension framework.
 - **Design docs** (per-feature): behavioral specs — what modules do and why, never how.
-- **RFC + `.archon` plan** (multi-PR features): tracking issue with holes/surfaces/contracts (`.github/agent-prompts/rfc.md`), encoded into a machine-checkable plan.
+- **RFC** (multi-PR features): tracking issue with holes/surfaces/contracts (`.github/agent-prompts/rfc.md`), split into sub-issues.
 - **Implementation plans** (single PR): behavioral contracts + TDD tasks — follow `.github/agent-prompts/pr-workflow.md`.
 
 **Module architecture:** a domain-agnostic simulation kernel (event queue, clock, RNG, statistics) plus domain-specific modules (router, scheduler, KV cache manager, latency model, autoscaler, batch formation). Each module has a six-aspect behavioral contract; see design guidelines §4–§5 for the module map and the four extension recipes.
@@ -107,13 +107,13 @@ Full registry (19 core invariants INV-1…INV-19 plus INV-A, the LoRA/PD/pool fa
 
 ### Notable subsystems (pointers)
 
-Every cluster run routes with the real llm-d router (EPP) embedded in-process (`sim/llmd`); BLIS has no routing/admission/flow-control logic of its own: the design (https://inference-sim.github.io/blis-design/). LoRA control plane, MoE data-parallel placement + expert parallelism, speculative decoding/MTP, tiered KV-offload, and per-detector saturation live in the design and the code (and `git log` for history). Extension recipes for schedulers, KV tiers, trace records, and metrics: `.github/agent-prompts/extension-recipes.md`.
+Every cluster run routes with the real llm-d router (EPP) embedded in-process (`sim/llmd`); BLIS has no routing/admission/flow-control logic of its own: the design. LoRA control plane, MoE data-parallel placement + expert parallelism, speculative decoding/MTP, tiered KV-offload, and per-detector saturation live in the design and the code (and `git log` for history). Extension recipes for schedulers, KV tiers, trace records, and metrics: `.github/agent-prompts/extension-recipes.md`.
 
 ### Code Style
 
 - Composition over inheritance (e.g. `InstanceSimulator` wraps a `sim.EngineDriver`).
-- Timestamp-based event ordering via min-heap; the cluster queue uses `(time, class, sender, sender's count)` (DEV-2, `sim/cluster/cluster_event.go`), each instance's queue `(timestamp, priority, seqID)`; cluster ties broken by lowest instance index.
-- Every random draw comes from a named stream, `sim.NewStream` (DEV-6).
+- Timestamp-based event ordering via min-heap; the cluster queue uses `(time, class, sender, sender's count)` ([DEV-2](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s8-10), `sim/cluster/cluster_event.go`), each instance's queue `(timestamp, priority, seqID)`; cluster ties broken by lowest instance index.
+- Every random draw comes from a named stream, `sim.NewStream` ([DEV-6](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s8-10)).
 
 ### CI/CD
 
@@ -161,7 +161,7 @@ The cost model (`substrate/kernel/`, adapter `engines/vllm/core/kernelmodel`) is
 
 ## Post-Hoc Saturation Detection
 
-Analyzes completed runs (distinct from the real-time flow-control detector). Package `sim/saturation/`: one steady-state detector (DEV-10), `settle`, classifying the measured window SETTLED, OVERLOADED or INCOMPLETE from the trend of the backlog; the earlier roster (composite, threshold, backlog-drift, peak-rate) is gone. CLI (on `run` and `replay`): `--detectors settle`, `--saturation-report <path>` (writes the verdict). Statistic and measured false-alarm rate and power: `.github/agent-prompts/saturation-analyzer-extension.md`.
+Analyzes completed runs (distinct from the real-time flow-control detector). Package `sim/saturation/`: one steady-state detector ([DEV-10](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s8-10)), `settle`, classifying the measured window SETTLED, OVERLOADED or INCOMPLETE from the trend of the backlog; the earlier roster (composite, threshold, backlog-drift, peak-rate) is gone. CLI (on `run` and `replay`): `--detectors settle`, `--saturation-report <path>` (writes the verdict). Statistic and measured false-alarm rate and power: `.github/agent-prompts/saturation-analyzer-extension.md`.
 
 ## File Organization
 
@@ -182,10 +182,10 @@ Request pipeline: Arrival → Admission → Routing → WaitQueue → Batch Form
 
 ### Process (how to do each activity)
 
-- `.github/agent-prompts/pr-workflow.md` — end-to-end PR workflow. **Step 1.5:** the source document is the issue body **plus** the design refinements in its comment thread; `scripts/deliver-issue-refinements.sh <issue>` prints the comments that carry authority (author holds `admin`/`write`/`maintain`; a refinement overrides the body; later refinements win; target branch / `archon-plan:` / `Depends on:` stay body-only).
+- `.github/agent-prompts/pr-workflow.md` — end-to-end PR workflow. **Step 1.5:** the source document is the issue body **plus** the design refinements in its comment thread; `scripts/deliver-issue-refinements.sh <issue>` prints the comments that carry authority (author holds `admin`/`write`/`maintain`; a refinement overrides the body; later refinements win; target branch / `Depends on:` stay body-only).
 - `.github/agent-prompts/issue-comment-authority.md` — decision record for that rule.
 - `.github/agent-prompts/automated-delivery.md` — the L1 `/approve-issue-for-pr-delivery` loop.
-- `.github/agent-prompts/rfc.md`, `.github/agent-prompts/templates/rfc-to-plan.md` — RFC template and `.archon` encoding.
+- `.github/agent-prompts/rfc.md`, `.github/agent-prompts/templates/rfc-to-plan.md` — RFC template and turning an agreed RFC into sub-issues.
 
 ### Templates & Plans
 

@@ -1,6 +1,6 @@
-# EXTRACTED VERBATIM from llm-d/llm-d@4427f55cb6267cc07896968b4f69eda91a1efe75:guides/tiered-prefix-cache/router/single-host/tiered-prefix-cache-cpu.values.yaml
+# EXTRACTED VERBATIM from llm-d/llm-d@733f17d8e3c8ebaa25ef7cc4fbda199afe420000:guides/tiered-prefix-cache/router/single-host/tiered-prefix-cache-cpu.values.yaml
 # router.epp.pluginsCustomConfig[tiered-prefix-cache-plugins.yaml] (block scalar, dedented) -- do not edit.
-# sha256(extracted text): a1fd2a8b058e719b42a0d55b649c39a60b2a5a3c3a90878c998cc1d9665f1eed
+# sha256(extracted text): 8ebfd65a53ebb960892e9c47505ba9c61b89fefad33c0d8a678b22539464e036
 apiVersion: llm-d.ai/v1
 kind: EndpointPickerConfig
 plugins:
@@ -11,6 +11,11 @@ plugins:
     prefixMatchInfoProducerName: gpu-prefix-cache-producer
 - type: approx-prefix-cache-producer
   name: gpu-prefix-cache-producer
+  parameters:
+    # Keep this index at the HBM tier. Without it, a model server that
+    # reports its host tier (SGLang HiCache, vLLM after v0.32.0) sizes
+    # this index to the host tier too, the same as the CPU index below.
+    capacityTiers: [hbm]
 - type: approx-prefix-cache-producer
   name: cpu-prefix-cache-producer
   parameters:

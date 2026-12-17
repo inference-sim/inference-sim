@@ -6,7 +6,7 @@ This guide covers the engineering standards that keep BLIS (Blackbox Inference S
 
 ```bash
 # Build
-go build -o blis main.go
+go build -o blis .
 
 # Test
 go test ./...
@@ -155,12 +155,12 @@ The full pipeline for features that introduce new module boundaries, new interfa
 3. **Human approval** — agreement to proceed
 
 **Phase 2 — Plan** (after agreement):
-4. **Encode .archon plan** — following [`.github/agent-prompts/templates/rfc-to-plan.md`](.github/agent-prompts/templates/rfc-to-plan.md) (Claude encodes, creates sub-issues)
-5. **PR0** — create `feature/<name>` branch, persist plan to a new `specs/<NNN>-<feature>/` directory, push
+4. **Create sub-issues** — following [`.github/agent-prompts/templates/rfc-to-plan.md`](.github/agent-prompts/templates/rfc-to-plan.md) (Claude creates them)
+5. **PR0** — create `feature/<name>` branch, persist the design to a new `specs/<NNN>-<feature>/` directory, push
 
 **Phase 3 — Deliver** (repeat for each sub-issue, PRs target the feature branch):
 6. **Follow the Bug Fix journey** (steps 1–8) for each hole
-7. **Final PR** — merge feature branch → main when dist=0 + tests pass
+7. **Final PR** — merge feature branch → main when every hole is delivered + tests pass
 
 Each phase produces an artifact that feeds the next. Human approval gates between phases prevent wasted work.
 
@@ -173,9 +173,10 @@ If you are not using Claude Code, here is the simplified workflow:
 3. **Plan** — write behavioral contracts (GIVEN/WHEN/THEN) and a task breakdown. Post as a PR draft or issue comment for review.
 4. **Implement** — follow TDD: write a failing test, implement the minimal code to pass it, run `go test ./...`, run `golangci-lint run ./...`, commit. Repeat for each contract.
 5. **Self-review** — check the [Antipattern Checklist](#antipattern-checklist) below. Run `go build ./... && go test ./... && golangci-lint run ./...` one final time.
-6. **PR** — push your branch and open a PR. Maintainers will run `@claude /blis-pr-review` and `/archon-pr-review`.
+6. **PR** — push your branch and open a PR. Maintainers will run `@claude /blis-pr-review`.
+   Comment `/auto-review` on a pull request for the review loop: a reviewing agent picks it up and posts as `blis-review[bot]`.
 
-For large features: write the RFC following [`.github/agent-prompts/rfc.md`](.github/agent-prompts/rfc.md) and submit for team discussion. The `.archon` encoding can be done with Claude Code after agreement.
+For large features: write the RFC following [`.github/agent-prompts/rfc.md`](.github/agent-prompts/rfc.md) and submit for team discussion. Claude Code can create the sub-issues after agreement.
 
 Full process: [`.github/agent-prompts/pr-workflow.md`](.github/agent-prompts/pr-workflow.md) (the same workflow applies regardless of tooling)
 
@@ -238,7 +239,7 @@ A model runs **if and only if it is in the catalog** (NS-6). The catalog is `sub
 3. **Validate:** `cd substrate && go run ./validate/cmd/validate-catalog catalog`.
 4. **A scenario** that deploys the model (`examplescenarios/` and `testdata/kernel/` hold examples) names the coefficient sets that price it; the sets live in `substrate/registry/`. `blis schema scenario` prints the document and `blis fields --scenario <file> --scenarios <dir>` the engine settings it may state.
 
-`defaults.yaml` needs no edit and carries only the `lora:` block and `version`: it is decoded into a fixed struct with strict field checking (R10), so an added top-level key such as `defaults:` is a parse error.
+`defaults.yaml` needs no edit and carries only the `lora:` block and `version`: it is decoded into a fixed struct with strict field checking (R10), so an added top-level key such as `defaults:` is a parse error. `cmd/blismain` compiles in a copy of it; after any edit, `go test ./cmd/blismain -run TestBundledCopiesMatchTheRoot -update-bundle` rewrites the copy.
 
 ### Adding an engine setting
 
@@ -311,4 +312,4 @@ See design guidelines Section 5.4 for the full two-phase recipe.
 | `.github/agent-prompts/pr-workflow.md` | End-to-end PR lifecycle (worktree → plan → review → implement → audit → PR) | Before starting any PR |
 | `.github/agent-prompts/templates/design-guidelines.md` | DES foundations, module architecture, extension framework | Before designing a new feature or extending BLIS |
 | `.github/agent-prompts/rfc.md` | RFC template for large features (holes/surfaces/contracts) | When planning a multi-PR feature |
-| `.github/agent-prompts/templates/rfc-to-plan.md` | Claude prompt for encoding RFC into .archon plan | After RFC agreement, before implementation |
+| `.github/agent-prompts/templates/rfc-to-plan.md` | Claude prompt for turning an agreed RFC into sub-issues | After RFC agreement, before implementation |

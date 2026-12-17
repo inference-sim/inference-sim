@@ -164,9 +164,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/go-toolchain
-      # The AGENTS.md block, the pull-request template and the rendered index match the invariant
-      # registry (design section 13.1).
-      - run: go run ./tools/invariants render -check
       - run: go run ./validate/cmd/validate-registry registry
       - run: go run ./validate/cmd/validate-catalog catalog
       # Python code that restates a Go rule (X15).

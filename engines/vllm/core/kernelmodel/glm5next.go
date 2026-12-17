@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright contributors to the vLLM project
-// Derived from vllm/models/glm5next/common/attention.py at vLLM v0.34.0+0fda86a35419 (0fda86a35419c9c70dbfada224c838c10fbb62ad).
+// Derived from vllm/models/glm5next/common/attention.py at vLLM v0.35.0+3b3ffc977c2a (3b3ffc977c2acdaebfd3b02ac61ad88584266408).
 
 package kernelmodel
 
@@ -10,22 +10,24 @@ import (
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/model"
 
 	"github.com/inference-sim/inference-sim/engines/vllm/core/engineconfig"
-	v0_33 "github.com/inference-sim/inference-sim/engines/vllm/core/rulepack/v0_33"
+	v0_35 "github.com/inference-sim/inference-sim/engines/vllm/core/rulepack/v0_35"
 )
 
 func isGlm5Next(g *model.Graph) bool {
 	a := g.Global.Architecture
-	return a == v0_33.ArchGlm5NextCausal || a == v0_33.ArchGlm5NextConditional
+	return a == v0_35.ArchGlm5NextCausal || a == v0_35.ArchGlm5NextConditional
 }
 
 // glm5NextIndexerQuantBlock is the width one fp32 scale covers in the indexer's key cache
-// (Indexer.quant_block_size, attention.py:289-291).
+// (Indexer.quant_block_size, glm5next/common/attention.py:289@3b3ffc97).
 const glm5NextIndexerQuantBlock = 128
 
 // glm5NextLayerRuns is the KV cache specs the sparse-MLA layer whose main node is n in layer kind
 // lk registers, in construction order: the indexer's key cache (Glm5NextIndexerCache,
-// attention.py:93-140, built at :298-305), the kpool tail ring (Glm5NextTailCache, :142-200, built
-// at :308-316) and the main latent (MLAAttentionSpec, mla_attention.py:1636-1672). Nothing for the
+// glm5next/common/attention.py:90-137@3b3ffc97, built at glm5next/common/attention.py:295-301@3b3ffc97), the kpool
+// tail ring (Glm5NextTailCache, glm5next/common/attention.py:139-199@3b3ffc97, built at
+// glm5next/common/attention.py:306-312@3b3ffc97) and the main latent (MLAAttentionSpec,
+// mla_attention.py:1734-1768@3b3ffc97). Nothing for the
 // indexer's scorer node, which registers its caches with its main node. The drafter's layer has the
 // same caches, marked as the drafter's. Every cache states its element size, the main latent's the
 // cache dtype's, so no page is taken from the memory model's remainder (inference-sim/inference-sim#2489).
@@ -57,7 +59,7 @@ func glm5NextLayerRuns(g *model.Graph, id string, lk model.LayerKind, n model.No
 	ring := kpool * nextPowerOfTwo((kpool+numSpec+kpool-1)/kpool)
 	if e.BlockSize%ring != 0 {
 		return nil, fmt.Errorf("layer kind %s: block_size %d is not a multiple of the kpool tail ring %d (Glm5NextTailCache, "+
-			"attention.py:174-181@0fda86a3)", id, e.BlockSize, ring)
+			"attention.py:171-178@3b3ffc97)", id, e.BlockSize, ring)
 	}
 	runs := []KVLayerRun{
 		{Count: 1, Spec: "mla", NumKVHeads: 1, HeadSize: scorer.HeadDim + scorer.HeadDim/glm5NextIndexerQuantBlock*4,

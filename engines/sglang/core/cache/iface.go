@@ -529,6 +529,7 @@ type ReqToTokenPool interface {
 	Free(req *Req)
 	// Write sets row positions [start, start+len(values)) of row.
 	Write(row, start int, values []int64)
+	// Row is the pool's own row, which the caller reads and does not keep or change.
 	Row(row int) []int64
 	SchedulableTokenCapacity(physicalCapacity int) int
 	AllocAuxToLengths(reqPoolIndices, targetSeqLens []int)

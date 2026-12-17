@@ -22,7 +22,7 @@ import (
 //	  - repo: blis-vllm
 //	    branch: m2/units
 //	    head: <40-hex commit>
-//	    upstream: v0.32.0       # engines and the router: the upstream release modelled
+//	    upstream: v0.35.0       # engines and the router: the upstream release modelled
 //	    fixes: [48]             # issues this release closes, for X27
 //
 // Stack CI builds the heads together through a go.work it generates and never commits

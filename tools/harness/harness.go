@@ -9,7 +9,7 @@
 // it, and computes the client's own metrics from it:
 //
 //	workload     the 10*CONC target input/output lengths numpy drew at seed 0, in request
-//	             order (workload.go; testdata/inferencex-workloads/seed0.json)
+//	             order (workload.go; testdata/inferencex-workloads/seed0.json.gz)
 //	gating       a semaphore of CONC at --request-rate inf: the first CONC start at once,
 //	             each later one when a slot frees, in order (blis replay pool mode)
 //	output       --ignore-eos: exactly the target output length
@@ -373,7 +373,7 @@ func pointSettings(sw Sweep, concurrency int, cfg Config) (PointConfig, int, err
 		return PointConfig{}, 0, err
 	}
 	d := m.Deployment()
-	return resolveAdmission(sw, concurrency, stated, build.StatedBlockSize(m), d, cfg.EngineSettings), d.DP, nil
+	return resolveAdmission(sw, concurrency, stated, build.StatedBlockSize(m), m.ExtensibleKVCache(), d, cfg.EngineSettings), d.DP, nil
 }
 
 // RunCold is Run with the main phase started from an empty engine whatever the point's prefix

@@ -54,6 +54,20 @@ func buildTrust(selected []resolve.Resolved) []trustTerm {
 	return terms
 }
 
+// markBuildExtrapolated ranks the terms a build-time lookup read outside their fit range as
+// extrapolated for every step (VAL-10: transferred's rank), and records it for the selected-entry report.
+func markBuildExtrapolated(terms []trustTerm, names map[string]bool) {
+	for i := range terms {
+		if !names[terms[i].name] || terms[i].ranged == nil {
+			continue
+		}
+		if r, _ := terms[i].ranged.Entry.EffectiveRank(true); r > terms[i].base {
+			terms[i].base, terms[i].baseFlag = r, "extrapolated"
+		}
+		terms[i].extrapolated.Store(true)
+	}
+}
+
 // trustOf is the least trusted effective rank among the terms for a step whose inputs are in,
 // the entry that sets it, and why. Ties go to the entry whose name sorts first, so the answer
 // does not depend on lookup order.

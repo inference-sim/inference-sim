@@ -6,6 +6,6 @@
 package runconfig
 
 // DPSyncInterval is how many steps a data-parallel wave runs between the ranks'
-// unfinished-request all-reduces: vLLM v0.31.0's dp_sync_interval default
-// (vllm/config/parallel.py:150), which blis-schemas has no field to state.
+// unfinished-request all-reduces: vLLM's dp_sync_interval default
+// (vllm/config/parallel.py:281@3b3ffc97), which blis-schemas has no field to state.
 const DPSyncInterval = 16

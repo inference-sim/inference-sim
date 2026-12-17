@@ -13,7 +13,7 @@ import (
 
 // The DeepSeek-V4.1-Flash H200 rows of InferenceX state the Rust front end, synthetic rejection sampling
 // at a supplied acceptance length and PYTHONUNBUFFERED. testdata/deepseek-v41-flash-h200-tp8-dspark5-
-// synthetic-rust.yaml is that recipe at vLLM 0.32.0; these tests build it through the engine factory,
+// synthetic-rust.yaml is that recipe at the pin; these tests build it through the engine factory,
 // as a host does, with one setting changed.
 func buildRecipe(t *testing.T, swap map[string]string) error {
 	t.Helper()
@@ -33,7 +33,7 @@ func buildRecipe(t *testing.T, swap map[string]string) error {
 	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	_, err = engine.New(engine.Spec{Kind: "vllm", UpstreamVersion: "0.34.0+0fda86a35419", Roots: map[string]string{RootScenario: path}})
+	_, err = engine.New(engine.Spec{Kind: "vllm", UpstreamVersion: "0.35.0+3b3ffc977c2a", Roots: map[string]string{RootScenario: path}})
 	return err
 }
 

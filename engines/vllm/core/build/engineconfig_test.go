@@ -140,7 +140,7 @@ func TestEngineConfigOf_PlacesEverySetting(t *testing.T) {
 		KVOffload:               runconfig.KVOffloadConfig{CPUBytesToUse: 1 << 20},
 		KVTransferTicksPerBlock: 13,
 		SequenceState:           runconfig.KVSequenceState{Hold: func(int64, int64) int64 { return 4 }, Gate: func(int64) int64 { return 5 }},
-		PrefixHit:               runconfig.KVPrefixHit{FullEagle: true},
+		PrefixHit:               runconfig.KVPrefixHit{ReplayTokens: 128},
 		MaxNumSeqs:              64, MaxNumBatchedTokens: 4096, LongPrefillTokenThreshold: 256, PrefixCachingDisabled: true,
 		Model:     runconfig.ModelConfig{NumLocalExperts: 8, NumExpertsPerTok: 2},
 		ModelName: "m", GPU: "g", TP: 2, DP: 1, EnableExpertParallel: true, MaxModelLen: 8192,
@@ -152,7 +152,7 @@ func TestEngineConfigOf_PlacesEverySetting(t *testing.T) {
 	kv := c.KVCache
 	if kv.TotalKVBlocks != 100 || kv.BlockSizeTokens != 16 || kv.KVCPUBlocks != 7 || kv.KVOffloadThreshold != 0.5 ||
 		kv.KVTransferBandwidth != 3.5 || kv.KVTransferBaseLatency != 11 || kv.KVTransferTicksPerBlock != 13 || kv.Offload.CPUBytesToUse != 1<<20 ||
-		kv.SequenceState.Gate == nil || kv.SequenceState.Gate(0) != 5 || kv.SequenceState.Hold(0, 0) != 4 || !kv.PrefixHit.FullEagle {
+		kv.SequenceState.Gate == nil || kv.SequenceState.Gate(0) != 5 || kv.SequenceState.Hold(0, 0) != 4 || kv.PrefixHit.ReplayTokens != 128 {
 		t.Errorf("KV cache: %+v", kv)
 	}
 	if b := c.Batch; b.MaxNumSeqs != 64 || b.MaxNumBatchedTokens != 4096 || b.LongPrefillTokenThreshold != 256 || !b.PrefixCachingDisabled {

@@ -66,6 +66,7 @@ func indexOfConflictStep(steps []conflictStep, match func(conflictStep) bool) in
 // step ORDER, because an update placed after the agent would satisfy a `strings.Contains` check
 // while leaving the agent to start from a stale branch — which is the failure mode.
 func TestDeliverCorrectUpdatesTheBranchBeforeTheAgentRuns(t *testing.T) {
+	t.Parallel()
 	steps := loadConflictSteps(t, "deliver-correct.yml", "correct")
 
 	update := indexOfConflictStep(steps, func(s conflictStep) bool { return s.ID == "update" })
@@ -101,6 +102,7 @@ func TestDeliverCorrectUpdatesTheBranchBeforeTheAgentRuns(t *testing.T) {
 // After the agent, the phase must re-check whether the conflict was actually resolved, report it,
 // and withhold the hand-back — #1758(b), which PR #1778 did not satisfy.
 func TestDeliverCorrectVerifiesTheConflictWasResolved(t *testing.T) {
+	t.Parallel()
 	steps := loadConflictSteps(t, "deliver-correct.yml", "correct")
 
 	check := indexOfConflictStep(steps, func(s conflictStep) bool { return s.ID == "conflictcheck" })
@@ -154,6 +156,7 @@ func TestDeliverCorrectVerifiesTheConflictWasResolved(t *testing.T) {
 // Verify must decide whether to run the agent reviews BEFORE running them, and must not gate on
 // markers those skipped reviews could never produce (#1781, C3/C4).
 func TestDeliverVerifySkipsTheReviewsOnAConflictingBranch(t *testing.T) {
+	t.Parallel()
 	steps := loadConflictSteps(t, "deliver-verify.yml", "verify")
 
 	hint := indexOfConflictStep(steps, func(s conflictStep) bool { return s.ID == "mergehint" })
@@ -208,6 +211,7 @@ func TestDeliverVerifySkipsTheReviewsOnAConflictingBranch(t *testing.T) {
 // The conflicting paths must reach the gate, or its reason names the conflict but not the files —
 // half of #1758(b).
 func TestDeliverVerifyFeedsConflictFilesToTheGate(t *testing.T) {
+	t.Parallel()
 	steps := loadConflictSteps(t, "deliver-verify.yml", "verify")
 
 	merge := indexOfConflictStep(steps, func(s conflictStep) bool { return s.ID == "mergestate" })

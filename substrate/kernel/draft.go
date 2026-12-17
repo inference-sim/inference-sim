@@ -29,9 +29,11 @@ import (
 //
 //	autoregressive   num_spec_tokens passes of one position per request, each feeding
 //	                 the next, as MTP and EAGLE drafters run
-//	parallel_block   ONE pass of num_spec_tokens positions per request, DSpark's "each
-//	                 request emits exactly N = num_speculative_tokens query tokens"
-//	                 (vllm/v1/worker/gpu/spec_decode/dspark/speculator.py at v0.31.0)
+//	parallel_block   ONE pass of the engine's query rows per request (DraftPolicy.BlockQueries):
+//	                 DSpark's "each request emits exactly N = num_speculative_tokens query
+//	                 tokens" (vllm/v1/worker/gpu/spec_decode/dspark/speculator.py:10-11@3b3ffc97),
+//	                 DFlash's fill-in block one bonus query more, its head over the N
+//	                 sampled rows (dflash/speculator.py:93-96, 426-427@3b3ffc97)
 //
 // Around each pass run the draft's own embedding and head, over the same rows; a
 // parallel-block drafter's sequential head runs once per draft position over one row per
@@ -61,7 +63,7 @@ func (k *Kernel) liftDraft(c *resolve.Coefficients, inferred func(price.PlannedL
 			k.assume("sparse_read_per_query", "1 + num_spec_tokens",
 				"a verify step's sparse attention is charged one window-and-top-k read per "+
 					"query token, as vLLM gathers them (vllm/models/deepseek_v41/nvidia/"+
-					"flashmla.py:200-203); the registry's sparse rate was fitted on single-token "+
+					"flashmla.py:220-236@3b3ffc97); the registry's sparse rate was fitted on single-token "+
 					"decode, and how much of that read a request's tokens share in cache was "+
 					"never measured")
 			break
@@ -126,13 +128,13 @@ func (k *Kernel) liftDraft(c *resolve.Coefficients, inferred func(price.PlannedL
 // sequential head, runs for the requests DraftPassRequests names, and the engine states which:
 // vLLM's DFlash, and DSpark which subclasses it, run it for every request of the input batch
 // (num_reqs * num_query_per_req tokens, vllm/v1/worker/gpu/spec_decode/dflash/speculator.py:
-// 463-467@4ba787ec9959e566d3b587a796dff07673324da5), a request mid-prompt included.
+// 538-542@3b3ffc97), a request mid-prompt included.
 //
 // With FirstPassScheduled the first pass processes every token the target scheduled this step
 // (vLLM's draft "prefill", _prefill, vllm/v1/worker/gpu/spec_decode/target_dependent_ar/
-// speculator.py:432-478@v0.32.0), and with PassRequestsAll the head and the later passes run for
-// every request, one still in the middle of its prompt included (the same file, :232-295 and
-// :480-530).
+// speculator.py:339-389@3b3ffc97), and with PassRequestsAll the head and the later passes run for
+// every request, one still in the middle of its prompt included (the same file, propose
+// :103-271 and _decode :391-440).
 func (k *Kernel) liftDraftPasses(d *price.DraftPlan, drafter string) error {
 	if d.Drafting != model.DraftingAutoregressive && d.Drafting != model.DraftingParallelBlock {
 		return nil
@@ -177,7 +179,7 @@ func (k *Kernel) liftDraftPasses(d *price.DraftPlan, drafter string) error {
 // drafter (Batch.DraftPaddedTokens). vLLM's drafters coordinate their own padded count across the
 // data-parallel group, apart from the target's: the drafter's batch is the group's largest request
 // count times its query rows per request, uniform on every rank and never eager-by-sync
-// (_build_uniform_batch_dp_sync, vllm/v1/worker/gpu/spec_decode/speculator.py:747-765 at 0fda86a3).
+// (_build_uniform_batch_dp_sync, vllm/v1/worker/gpu/spec_decode/speculator.py:747-765@3b3ffc97).
 // It depends on every rank's batch, so it is the engine's to state and not the target's pad
 // (Batch.PadTokens). A caller that states none prices the draft at its own rows, as before.
 func (k *Kernel) priceDraft(b kernel.Batch, s *stepShape,
@@ -222,7 +224,7 @@ func (k *Kernel) priceDraft(b kernel.Batch, s *stepShape,
 	}
 	// A rank with no request to draft still launches the drafter when the group's agreed width
 	// (Batch.DraftPaddedTokens) is stated: vLLM's idle rank runs the dummy propose so the
-	// data-parallel group stays in step (model_runner.py:1014-1051 at 0fda86a3), all of it pad.
+	// data-parallel group stays in step (vllm/v1/worker/gpu/model_runner.py:1013-1050@3b3ffc97), all of it pad.
 	if len(drafting) == 0 && b.DraftPaddedTokens <= 0 {
 		if k.draftFirstPass {
 			// No pass is charged below, but the first one was launched: its layers and lookup,
@@ -232,9 +234,12 @@ func (k *Kernel) priceDraft(b kernel.Batch, s *stepShape,
 		return overlap, kernels
 	}
 
-	passes, positions := n, 1
+	// A parallel-block drafter's pass runs its query rows a request (blockQueries), and its head
+	// the n of them that sample a draft token: a fill-in block's bonus query reaches the layers
+	// and not the head.
+	passes, positions, sampled := n, 1, 1
 	if d.Drafting == model.DraftingParallelBlock {
-		passes, positions = 1, n
+		passes, positions, sampled = 1, k.blockQueries(), n
 	}
 	for i := range drafting {
 		drafting[i].Scheduled = positions
@@ -253,13 +258,28 @@ func (k *Kernel) priceDraft(b kernel.Batch, s *stepShape,
 	// What one pass costs before its head: the first pass of a drafter that runs one over the
 	// scheduled tokens has been charged above for these, so one pass fewer is charged here.
 	tBody, perBody := t, per
-	if d.Head.Count > 0 {
-		t += k.priceLayers([]price.PlannedLayer{d.Head}, nil, one, &ps, &per)
+	// The head's rows: the pass's own, or, where the pass runs queries that sample nothing, only
+	// the sampled ones, the group's agreed pad scaled to them.
+	hs := &ps
+	if sampled != positions {
+		head := make([]kernel.ReqShape, len(drafting))
+		for i := range drafting {
+			head[i] = drafting[i]
+			head[i].Scheduled = sampled
+		}
+		hb := kernel.Batch{Reqs: head, DecodeThreshold: sampled, SMBudget: b.SMBudget}
+		hb.PadTokens = max(b.DraftPaddedTokens/positions*sampled-len(drafting)*sampled, 0)
+		hshape := k.shapeOf(hb)
+		hs = &hshape
 	}
-	// The draft's logits are gathered like the target's, over every draft row
-	// (compute_draft_logits, vllm/models/deepseek_v41/nvidia/dspark.py:341-347 at v0.31.0).
 	if d.Head.Count > 0 {
-		on, cross := k.logitsGather(d.Head, ps.tokensF)
+		t += k.priceLayers([]price.PlannedLayer{d.Head}, nil, one, hs, &per)
+	}
+	// The draft's logits are gathered like the target's, over every sampled draft row
+	// (compute_draft_logits, vllm/models/deepseek_v41/nvidia/dspark.py:489-495@3b3ffc97;
+	// sample_indices, vllm/v1/worker/gpu/spec_decode/dflash/speculator.py:426-427@3b3ffc97).
+	if d.Head.Count > 0 {
+		on, cross := k.logitsGather(d.Head, hs.tokensF, price.ActivationBytes)
 		per[idxNVLink] += on
 		per[idxNIC] += cross
 		per[clsCollectives] += on + cross
@@ -300,9 +320,9 @@ func (k *Kernel) priceDraft(b kernel.Batch, s *stepShape,
 
 // draftHasOwnGraphs is whether the drafter runs under its own CUDA graph manager rather than
 // inside the target's forward. A parallel-block drafter does: DSpark subclasses DFlash
-// (vllm/v1/worker/gpu/spec_decode/dspark/speculator.py:22-23, 40), whose speculator builds a
-// DFlashCudaGraphManager of its own (dflash/speculator.py:126-150; dflash/cudagraph.py:74)
-// and replays it apart from the target's step (:506-507).
+// (vllm/v1/worker/gpu/spec_decode/dspark/speculator.py:48, 54@3b3ffc97), whose speculator builds a
+// DFlashCudaGraphManager of its own (dflash/speculator.py:165-193@3b3ffc97; dflash/cudagraph.py:75@3b3ffc97)
+// and replays it apart from the target's step (dflash/speculator.py:707-709@3b3ffc97).
 //
 // COVERAGE LIMIT: an autoregressive drafter (MTP, EAGLE) is charged under the target's
 // graph mode and ceiling, as before; its own capture under Model Runner V2 is not modelled.
@@ -315,17 +335,20 @@ func (k *Kernel) draftHasOwnGraphs() bool {
 // the drafter's own graphs.
 //
 // Its manager captures FULL graphs only, FULL_DECODE_ONLY when the target's decode mode is
-// FULL and NONE otherwise -- "PIECEWISE cudagraphs are not supported for dflash"
-// (dflash/speculator.py:126-150) -- over the same capture sizes, each rounded to its own
-// uniform query width, num_query_per_req, which is num_speculative_tokens for DSpark's
-// anchor-as-first layout (dspark/speculator.py:51-55) and is the positions priceDraft runs.
+// FULL and the draft attention supports uniform-batch graphs (and the drafter is neither
+// context-KV-only nor a replicated PCP draft), NONE otherwise -- "PIECEWISE cudagraphs are
+// not supported for dflash" (dflash/speculator.py:165-193@3b3ffc97) -- over the same capture sizes, each rounded to its own
+// uniform query width, num_query_per_req (blockQueries): num_speculative_tokens for DSpark's
+// anchor-as-first layout and one more for DFlash's fill-in layout (num_query_tokens,
+// dflash/config.py:104-107@3b3ffc97), the positions priceDraft runs.
 // So its ceiling is its own, the largest capture size rounded up to K that stays within the
 // capture ceiling and max_num_seqs (uniformCaptureTokens; _init_candidates,
-// cudagraph_utils.py:313-327): at K = 5 under a 64-token capture the target's 6-token
+// gpu/cudagraph_utils.py:330-354@3b3ffc97): at K = 5 under a 64-token capture the target's 6-token
 // decode rows graph up to 10 requests and the drafter's 5-token rows up to 12, and under a
 // 512-token one up to 100, not 102, as 512 rounds to 515 and is dropped. Every request in the
-// batch is drafted (num_query_tokens = num_reqs x num_query_per_req, :363) and dispatched on
-// that count (:448-458); past every captured size it runs eagerly (_generate_draft, :509-517).
+// batch is drafted (num_query_tokens = num_reqs x num_query_per_req, dflash/speculator.py:542@3b3ffc97) and dispatched on
+// that count (dflash/speculator.py:652-662@3b3ffc97); past every captured size it runs eagerly
+// (_generate_draft, dflash/speculator.py:710-722@3b3ffc97).
 //
 // A replay is one graph replay, which also covers the context rows of one verify per request
 // (_num_graph_context_tokens, :309-311); a step scheduling more target tokens than that --
@@ -346,11 +369,12 @@ func (k *Kernel) draftHost(b kernel.Batch, kernels int) time.Duration {
 	// agreed (Batch.DraftPaddedTokens, coordinate_batch_across_dp), not on this rank's own
 	// requests: a lighter rank replays the group's graph, and stores context rows up to that
 	// graph's width. A caller that states no pad prices the rank's own requests, as before.
+	q := k.blockQueries()
 	graphReqs := reqs
-	if n > 0 && b.DraftPaddedTokens > 0 {
-		graphReqs = max(reqs, b.DraftPaddedTokens/n)
+	if q > 0 && b.DraftPaddedTokens > 0 {
+		graphReqs = max(reqs, b.DraftPaddedTokens/q)
 	}
-	tokens := graphReqs * n
+	tokens := graphReqs * q
 	if k.graphDecode != graphModeFull || tokens == 0 || tokens > k.draftCaptureTokens {
 		return time.Duration(float64(k.launchEager) * float64(kernels))
 	}
@@ -488,17 +512,40 @@ func (k *Kernel) liftStepTerms(c *resolve.Coefficients, g *model.Graph) error {
 	}
 
 	// FlashMLA serves the family on SM90 and SM100 alike -- V4's FlashMLA class everywhere
-	// but SM120 (vllm/models/deepseek_v4/nvidia/model.py:1170-1177), and V4.1's SM100 mega
+	// but SM120 (vllm/models/deepseek_v4/nvidia/model.py:569-576@3b3ffc97), and V4.1's SM100 mega
 	// attention subclasses it, its cost scaling "with *padded* heads -- always 64"
-	// (deepseek_v41/nvidia/flash_mla_mega_attn.py:76-80, 143) -- so both pad. SM120 runs
+	// (deepseek_v41/nvidia/flash_mla_mega_attn.py:85-89, 185@3b3ffc97) -- so both pad. SM120 runs
 	// FlashInfer instead.
 	k.padFlashMLA = deepseekV4Family(g) && k.layout.TP > 1 && k.family != 12
+	// A DSA model's sparse prefill: the head pad of the kernel the engine chose (plan.SparsePrefillHeadPad,
+	// which applies only where tensor parallelism splits the heads) and whether it runs as a gather of the
+	// selected cache entries (plan.SparsePrefillGather).
+	if pad := k.low.SparsePrefillHeadPad; dsaFamily(g) && k.layout.TP > 1 && len(pad) > 0 {
+		k.dsaPad = func(h float64) float64 {
+			for _, s := range pad {
+				if s.Below == 0 || h < s.Below {
+					return s.Heads
+				}
+			}
+			return h
+		}
+	}
+	k.gatherSparsePrefill = dsaFamily(g) && k.low.SparsePrefillGather
 
 	// The eager regions of a breakable capture: one per attention layer -- each layer's
-	// indexer and attention are one @eager_break_during_capture region
-	// (vllm/models/deepseek_v41/attention.py:766-792, 947-971; deepseek_v4/attention.py:538,
-	// 733 at v0.31.0) -- and, on V4.1 with its tables in host memory, the Engram prefetch's
-	// start and finish (nvidia/engram.py:464-492).
+	// indexer and attention are one @eager_break_during_capture region, _sparse_indexer_and_attn
+	// (vllm/models/deepseek_v41/attention.py:1111-1134@3b3ffc97; deepseek_v4/attention.py:699-723@3b3ffc97)
+	// -- and, on V4.1 with its tables in host memory, each Engram layer's prefetch start and
+	// finish (Engram._start_prefetch, _finish_prefetch,
+	// vllm/models/deepseek_v41/common/engram.py:1819-1846@3b3ffc97). EngramBatch, which stages
+	// every layer's rows of DP-sharded tables in one region a step instead (engram.py:1583-1701@3b3ffc97,
+	// chosen at deepseek_v41/nvidia/model.py:1041-1051@3b3ffc97), is built only when every
+	// Engram wkv takes FlashInfer's or Torch's MXFP8 linear kernel (can_fuse_query_quant,
+	// vllm/models/deepseek_v41/common/ops/query_quant.py:148-171@3b3ffc97). The one Engram
+	// checkpoint the catalog holds, DeepSeek-V4.1-Flash, is fp8 block-quantized, its wkv
+	// included, and vLLM refuses a stated quantization that differs from the checkpoint's
+	// (vllm/config/model.py:1558-1566@3b3ffc97), so EngramBatch.create returns None for every
+	// deployment of it on NVIDIA and these per-layer breaks are the ones that run.
 	// Not under dual-batch overlap: vLLM leaves the breakable wrapper off when it micro-batches
 	// (vllm/v1/worker/gpu_model_runner.py:5396-5407).
 	dbo := k.low.Microbatch

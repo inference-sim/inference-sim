@@ -20,3 +20,29 @@ func TestAHandoffMayStateWhereItsKVSits(t *testing.T) {
 		t.Error("a handoff held on node -1 was accepted")
 	}
 }
+
+// A handoff may state the prompt tokens it computed, which the peer's decode request carries as
+// RemoteTokens: a count is never negative, and only a remote prefill carries one.
+func TestTheTokensAHandoffComputedReachThePeerOnlyAsARemotePrefill(t *testing.T) {
+	if err := (Handoff{ID: "r", Tokens: 99}).Validate(); err != nil {
+		t.Errorf("a handoff of 99 tokens: %v", err)
+	}
+	if err := (Handoff{ID: "r", Tokens: -1}).Validate(); err == nil {
+		t.Error("a handoff of -1 tokens was accepted")
+	}
+	peer := &plan.Endpoint{}
+	for _, c := range []struct {
+		name string
+		r    Request
+		ok   bool
+	}{
+		{"a remote prefill with the peer's count", Request{ID: "d", RemotePrefill: true, Peer: peer, RemoteTokens: 99}, true},
+		{"a remote prefill stating none", Request{ID: "d", RemotePrefill: true, Peer: peer}, true},
+		{"a negative count", Request{ID: "d", RemotePrefill: true, Peer: peer, RemoteTokens: -1}, false},
+		{"a count on a request that pulls nothing", Request{ID: "d", RemoteTokens: 99}, false},
+	} {
+		if err := c.r.Validate(); (err == nil) != c.ok {
+			t.Errorf("%s: Validate() = %v, want ok %v", c.name, err, c.ok)
+		}
+	}
+}

@@ -14,7 +14,7 @@ import (
 
 // TestWritePriceReport is the generator of the figures in the price-change reports in pull-request bodies (design
 // X13). It runs only when BLIS_PRICE_REPORT names an output file, and writes one tab-separated row
-// for each v0.32.0 pool of the committed scenario fixtures:
+// for each pool of the committed vLLM scenario fixtures (engine kind vllm, which runs the pinned vLLM):
 //
 //	fixture, pool, status, blocks, bytes_per_block, block_size, cache_dtype, then the kernel's
 //	NoOverlap step time in microseconds for decode at batch 1 and 256 (context 1024, one token
@@ -50,7 +50,8 @@ func TestWritePriceReport(t *testing.T) {
 		files = append(files, m...)
 	}
 	sort.Strings(files)
-	release := regexp.MustCompile(`(?m)^(?:engine_version:\s*"?0\.32\.0"?|\s+version:\s*"?0\.32\.0"?)\s*$`)
+	// A scenario states its engine's kind and no version: every vllm fixture runs the pin.
+	release := regexp.MustCompile(`(?m)^engine:\s*\{\s*kind:\s*vllm\s*\}\s*$`)
 	var rows []string
 	for _, f := range files {
 		raw, err := os.ReadFile(f)
@@ -90,6 +91,9 @@ func TestWritePriceReport(t *testing.T) {
 		for _, i := range idx {
 			rows = append(rows, priceRow(rel(f), i, r))
 		}
+	}
+	if len(rows) == 0 {
+		t.Fatal("no committed fixture states engine {kind: vllm}, so the report would be empty")
 	}
 	if err := os.WriteFile(out, []byte(strings.Join(rows, "\n")+"\n"), 0o644); err != nil {
 		t.Fatal(err)

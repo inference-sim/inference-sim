@@ -13,8 +13,8 @@ Seeds 10000 and up also run requests into max_model_len (LENGTH_CAP_SEEDS). Seed
 sliding windows), a drafter (DSpark with up to 7 drafts and sample_from_anchor, the default; an
 EAGLE-family draft; a four-module MTP drafter, whose lookahead sets NIXL's prefill backoff) with
 a per-request acceptance plan, or both. A load's block-level failures ("invalid_blocks") are
-drawn only beside one group: NIXL's worker reports none under HMA (nixl/base_worker.py:3248-3252
-@4ba787ec).
+drawn only beside one group: NIXL's worker reports none under HMA or beside several groups
+(nixl/base_worker.py:645-647, 2521-2524@3b3ffc97).
 
 Usage: python -I oracle/gen_connector_fuzz.py <out dir> <first seed> <count>
 """
@@ -141,17 +141,18 @@ def hybrid_scenario(seed: int) -> dict:
     sc["config"].update(dims)
     spec = dims.get("speculative")
     if spec and spec["method"] == "mtp" and spec["num_speculative_tokens"] > 1 and sc["config"]["enable_prefix_caching"]:
-        # vLLM refuses multi-module MTP with prefix caching below a block of num_speculative_tokens
-        # (kv_cache_coordinator.py:146-155@5df63a72), so such a seed draws a block that holds them.
+        # The pin no longer refuses multi-module MTP with prefix caching below a block of
+        # num_speculative_tokens (vLLM 7fb48d1567 removed the check); such a seed still draws a block
+        # that holds them, so the seeds' scenarios stay as recorded.
         sc["config"]["block_size"] = max(sc["config"]["block_size"], 4)
     if spec:
         k = spec["num_speculative_tokens"]
-        # The budget must exceed the draft slots (vllm/config/vllm.py:2285-2290@5df63a72).
+        # The budget must exceed the draft slots (vllm/config/vllm.py:2557-2563@3b3ffc97).
         sc["config"]["max_num_batched_tokens"] = max(sc["config"]["max_num_batched_tokens"], 2 * k + 2)
         sc["config"]["max_num_seqs"] = min(sc["config"]["max_num_seqs"], sc["config"]["max_num_batched_tokens"])
         if 0 < sc["config"]["long_prefill_token_threshold"] < 1 + k:
             # vLLM pads a first decode to 1 + K and then caps it at the long-prefill threshold,
-            # which its own assertion refuses (scheduler.py:1134-1156, 1371-1372@5df63a72): a
+            # which its own assertion refuses (vllm/v1/core/sched/scheduler.py:1416-1438, 1705-1706@3b3ffc97): a
             # cap below 1 + K crashes vLLM, so it is raised to 1 + K.
             sc["config"]["long_prefill_token_threshold"] = 1 + k
         for r in sc["requests"]:

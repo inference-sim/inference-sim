@@ -10,7 +10,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/inference-sim/inference-sim/engines/vllm/core/rulepack/v0_33"
+	"github.com/inference-sim/inference-sim/engines/vllm/core/rulepack/v0_35"
 	"github.com/inference-sim/inference-sim/engines/vllm/internal/testgz"
 	"github.com/inference-sim/inference-sim/substrate/contracts/enginefacts"
 )
@@ -36,7 +36,7 @@ func stride(m int) []int {
 }
 
 func TestCUDAGraphCaptureSizes(t *testing.T) {
-	p := v0_33.Pack()
+	p := v0_35.Pack()
 	for _, c := range []struct {
 		name     string
 		in       enginefacts.CUDAGraphCaptureInput
@@ -87,7 +87,7 @@ func TestCUDAGraphCaptureSizes(t *testing.T) {
 // Properties over many stated maxima: the sizes are ascending, at least 1, within both
 // the stated maximum and max_num_batched_tokens, and the last is the maximum that runs.
 func TestCUDAGraphCaptureSizesProperties(t *testing.T) {
-	p := v0_33.Pack()
+	p := v0_35.Pack()
 	for m := 1; m <= 1100; m++ {
 		for _, mnbt := range []int{1, 7, 64, 100, 512, 8192} {
 			c, _, err := p.CUDAGraphCaptureSizes(enginefacts.CUDAGraphCaptureInput{MaxNumBatchedTokens: mnbt, MaxCaptureSize: ip(m)})
@@ -107,13 +107,13 @@ func TestCUDAGraphCaptureSizesProperties(t *testing.T) {
 	}
 }
 
-// The v0.32.0 pack gives vLLM's own sizes for every configuration the oracle holds that states
+// The pin's pack gives vLLM's own sizes for every configuration the oracle holds that states
 // max_cudagraph_capture_size or cudagraph_capture_sizes (core/lower/testdata/vllm_lower.json,
-// resolved by VllmConfig._set_cudagraph_sizes at vllm/config/vllm.py@5df63a72): the stated
+// resolved by VllmConfig._set_cudagraph_sizes at vllm/config/vllm.py@3b3ffc97): the stated
 // values 2048, 2 and 1000 (992 on the stride), a maximum above or equal to
 // max_num_batched_tokens, and stated sizes. A deployment that states neither is the consumer's
 // to resolve, and the pack says so.
-func TestCUDAGraphCaptureSizesAreVLLMs032(t *testing.T) {
+func TestCUDAGraphCaptureSizesAreVLLMs(t *testing.T) {
 	raw, err := testgz.ReadFile(filepath.Join("..", "..", "lower", "testdata", "vllm_lower.json"))
 	if err != nil {
 		t.Fatal(err)
@@ -140,7 +140,7 @@ func TestCUDAGraphCaptureSizesAreVLLMs032(t *testing.T) {
 	if err := json.Unmarshal(raw, &f); err != nil {
 		t.Fatal(err)
 	}
-	p := v0_33.Pack()
+	p := v0_35.Pack()
 	stated := 0
 	for _, c := range f.Capture {
 		k := c.Case

@@ -8,10 +8,8 @@ import (
 	"strings"
 )
 
-// The cited-issue check (X28). An issue in a BLIS repository that is cited as the reason
-// for a refusal, for a refused or not-modelled item in fields.json or surface.json, or in a
-// code comment that marks a gap or a divergence, stays open; it closes only in the change
-// that removes or updates every citation of it.
+// The cited-issue check (X28) finds each citation of an issue in a BLIS repository and
+// fails on one whose issue is closed.
 //
 // A citation is any of these, in a tracked file:
 //   - in fields.json or surface.json, an "issue" value "<owner>/<repo>#<n>";
@@ -104,7 +102,7 @@ func CheckCitedOpen(cites []Citation, state IssueState) []string {
 			cache[c.Issue] = open
 		}
 		if !open {
-			bad = append(bad, fmt.Sprintf("%s:%d: cites %s, which is closed; a cited issue stays open until the change that removes every citation of it (X28)", c.File, c.Line, c.Issue))
+			bad = append(bad, fmt.Sprintf("%s:%d: cites %s, which is closed; reopen it or remove the citation (X28)", c.File, c.Line, c.Issue))
 		}
 	}
 	return bad

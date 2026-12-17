@@ -61,7 +61,11 @@ func TestDSAPrefillAtAnFP8CacheIsChargedTheMeasuredScale(t *testing.T) {
 	base := quantCase(t, d, "glm-5.3", "h200")
 	work := func(in Inputs) float64 {
 		price := func(rate float64) float64 {
-			e := mustKernel(t, withSparsePrefillFamily(in, "glm-5.3", rate)).StepTime(kernel.Batch{
+			k := mustKernel(t, withSparsePrefillFamily(in, "glm-5.3", rate))
+			// The head pad of the part-wide pair path (dsaPad) is not what this test reads: the scale entry
+			// measures the fp8 path as it runs, FP8 decode kernel and its padded heads included.
+			k.dsaPad = nil
+			e := k.StepTime(kernel.Batch{
 				DecodeThreshold: 1, Reqs: []kernel.ReqShape{
 					{Scheduled: 2048, Computed: 16384, PromptLen: 16384 + 2048}}})
 			return e.NoOverlap.Seconds()

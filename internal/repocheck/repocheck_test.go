@@ -2,6 +2,7 @@ package repocheck
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -199,6 +200,60 @@ func TestModuleZipSizeSumsUncompressedBytes(t *testing.T) {
 	}
 }
 
+func TestModuleZipSizeCountsOnlyTrackedModuleFiles(t *testing.T) {
+	for _, layout := range []string{"checkout", "separate git directory"} {
+		t.Run(layout, func(t *testing.T) {
+			root := t.TempDir()
+			git := func(args ...string) {
+				t.Helper()
+				cmd := exec.Command("git", args...)
+				cmd.Dir = root
+				cmd.Env = []string{"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=" + os.DevNull}
+				if out, err := cmd.CombinedOutput(); err != nil {
+					t.Fatalf("git %v: %v\n%s", args, err, out)
+				}
+			}
+			if layout == "checkout" {
+				git("init", "-q")
+			} else {
+				git("init", "-q", "--separate-git-dir", filepath.Join(t.TempDir(), "git"))
+			}
+			const (
+				manifest = "module example.com/m\n\ngo 1.21\n"
+				ignore   = "*.pyc\n"
+				edited   = "tracked working tree contents"
+			)
+			write(t, root, "go.mod", manifest)
+			write(t, root, ".gitignore", ignore)
+			write(t, root, "d/with space.pyc", "initial")
+			write(t, root, "vendor/example.com/p/p.go", "package p\n")
+			git("add", "-f", ".")
+
+			// Even a tracked file matching an ignore pattern counts, at its current size.
+			// An untracked go.mod must not hide it as part of a nested module.
+			write(t, root, "d/with space.pyc", edited)
+			write(t, root, "d/go.mod", "module example.com/local\n")
+			write(t, root, "scripts/__pycache__/local.pyc", "ignored")
+			write(t, root, "scratch", "untracked")
+			got, err := ModuleZipSize(root, "example.com/m")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if want := int64(len(manifest + ignore + edited)); got != want {
+				t.Fatalf("size %d, want %d", got, want)
+			}
+		})
+	}
+}
+
+func TestModuleZipSizeReportsBrokenCheckout(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, ".git", "gitdir: missing\n")
+	if _, err := ModuleZipSize(root, "example.com/m"); err == nil {
+		t.Fatal("a broken Git checkout was measured as an exported directory")
+	}
+}
+
 func repoRoot(t *testing.T) string {
 	t.Helper()
 	root, err := filepath.Abs(filepath.Join("..", ".."))
@@ -206,6 +261,65 @@ func repoRoot(t *testing.T) string {
 		t.Fatal(err)
 	}
 	return root
+}
+
+// TestListPackagesMatchesGoListShape builds a tiny synthetic module and checks the shape
+// ListPackages reports: the module path, an in-package test's import counted as TestImports,
+// an external test's import of the package under test counted as XTestImports, and the
+// directories go list itself never visits (testdata, a dot-prefixed, a "_"-prefixed
+// directory, and vendor) left out entirely.
+func TestListPackagesMatchesGoListShape(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "go.mod", "module example.com/synth\n\ngo 1.21\n")
+	write(t, root, "a/a.go", "package a\n\nimport (\n\t\"fmt\"\n\n\t\"example.com/synth/b\"\n)\n\nvar _ = fmt.Sprint\nvar _ = b.B\n")
+	write(t, root, "a/a_test.go", "package a\n\nimport \"testing\"\n\nfunc TestA(t *testing.T) {}\n")
+	write(t, root, "b/b.go", "package b\n\nconst B = 1\n")
+	write(t, root, "b/b_external_test.go", "package b_test\n\nimport (\n\t\"testing\"\n\n\t\"example.com/synth/b\"\n)\n\nfunc TestB(t *testing.T) { _ = b.B }\n")
+	write(t, root, "testdata/ignored.go", "package ignored\n")
+	write(t, root, ".hidden/ignored.go", "package ignored\n")
+	write(t, root, "_private/ignored.go", "package ignored\n")
+	write(t, root, "vendor/example.com/forbidden/x.go", "package forbidden\n")
+
+	module, pkgs, err := ListPackages(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if module != "example.com/synth" {
+		t.Fatalf("module = %q, want example.com/synth", module)
+	}
+	byPath := map[string]Package{}
+	for _, p := range pkgs {
+		byPath[p.ImportPath] = p
+	}
+	if len(byPath) != 2 {
+		t.Fatalf("got %d packages, want 2 (a, b): %v", len(byPath), pkgs)
+	}
+	a, ok := byPath["example.com/synth/a"]
+	if !ok {
+		t.Fatal("no package example.com/synth/a")
+	}
+	if !containsString(a.Imports, "fmt") || !containsString(a.Imports, "example.com/synth/b") {
+		t.Errorf("a.Imports = %v, want fmt and example.com/synth/b", a.Imports)
+	}
+	if !containsString(a.TestImports, "testing") {
+		t.Errorf("a.TestImports = %v, want testing", a.TestImports)
+	}
+	b, ok := byPath["example.com/synth/b"]
+	if !ok {
+		t.Fatal("no package example.com/synth/b")
+	}
+	if !containsString(b.XTestImports, "testing") || !containsString(b.XTestImports, "example.com/synth/b") {
+		t.Errorf("b.XTestImports = %v, want testing and example.com/synth/b", b.XTestImports)
+	}
+}
+
+func containsString(ss []string, s string) bool {
+	for _, v := range ss {
+		if v == s {
+			return true
+		}
+	}
+	return false
 }
 
 func TestImportGraphFollowsTable1(t *testing.T) {

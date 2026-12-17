@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"path/filepath"
 	"reflect"
 	"sort"
@@ -20,7 +21,7 @@ import (
 )
 
 // The replay: each sequence of oracle/scenarios/tiering is run on the port as oracle/run_tiering.py
-// ran it on vLLM v0.33.0, and every call at the OffloadingManager interface and at each tier's
+// ran it on vLLM 3b3ffc97, and every call at the OffloadingManager interface and at each tier's
 // SecondaryTierManager interface must give vLLM's recorded answer. The transport follows the
 // oracle's rule: after each call every submitted job runs (loads, then stores, each in submission
 // order) and every flushed lookup batch resolves. A sequence of several instances (p2p) builds one
@@ -56,7 +57,8 @@ func eventsJSON(ev []tiering.Event) []any {
 		if e.Locality != "" {
 			loc = string(e.Locality)
 		}
-		// metadata_only is set only by the CPU tier's failed allocations (vllm/v1/kv_offload/cpu/manager.py:408),
+		// metadata_only is set only by the CPU tier, on a failed store or a deferred write release
+		// (vllm/v1/kv_offload/cpu/manager.py:555@3b3ffc97, vllm/v1/kv_offload/tiering/manager.py:340@3b3ffc97),
 		// whose events are not compared (withoutCPUEvents): a secondary tier's event never sets it.
 		out = append(out, map[string]any{"keys": hexKeys(e.Keys), "medium": string(e.Medium), "removed": e.Removed, "locality": loc,
 			"metadata_only": false})
@@ -81,7 +83,12 @@ func (t *recTier) add(m string, args map[string]any, ret any) {
 	*t.log = append(*t.log, record{M: m, Args: args, Ret: ret})
 }
 
+// jobJSON is a job as run_tiering.py records it: an unmaterialized promotion by the keys it
+// requests and no chunks (c0e35334b8).
 func jobJSON(j *tiering.TransferJob) map[string]any {
+	if !j.IsMaterialized() && j.IsPromotion {
+		return map[string]any{"id": j.ID, "keys": hexKeys(j.RequestedKeys), "chunk_ids": nil, "promotion": true}
+	}
 	return map[string]any{"id": j.ID, "keys": hexKeys(j.Keys), "chunk_ids": j.ChunkIDs, "promotion": j.IsPromotion}
 }
 
@@ -90,13 +97,18 @@ func (t *recTier) Lookup(k tiering.Key, c *tiering.ReqContext) tiering.Lookup {
 	t.add("lookup", map[string]any{"key": hexKey(k)}, r.String())
 	return r
 }
+
+// SubmitStore and SubmitLoad record the job as the call is entered (PY_START), before the tier
+// materializes it.
 func (t *recTier) SubmitStore(j *tiering.TransferJob) {
+	args := map[string]any{"job": jobJSON(j)}
 	t.Tier.SubmitStore(j)
-	t.add("submit_store", map[string]any{"job": jobJSON(j)}, nil)
+	t.add("submit_store", args, nil)
 }
 func (t *recTier) SubmitLoad(j *tiering.TransferJob) {
+	args := map[string]any{"job": jobJSON(j)}
 	t.Tier.SubmitLoad(j)
-	t.add("submit_load", map[string]any{"job": jobJSON(j)}, nil)
+	t.add("submit_load", args, nil)
 }
 func (t *recTier) FinishedJobs() []tiering.JobResult {
 	rs := t.Tier.FinishedJobs()
@@ -106,7 +118,7 @@ func (t *recTier) FinishedJobs() []tiering.JobResult {
 		if r.SuccessfulKeys != nil {
 			ok = hexKeys(r.SuccessfulKeys)
 		}
-		if r.TransferBytes != 0 {
+		if r.HasTransferBytes {
 			bytes = r.TransferBytes
 		}
 		out = append(out, map[string]any{"id": r.ID, "success": r.Success, "successful_keys": ok, "transfer_bytes": bytes})
@@ -121,17 +133,26 @@ func (t *recTier) HasPendingWork() bool {
 }
 func (t *recTier) TakeEvents() []tiering.Event {
 	ev := t.Tier.TakeEvents()
+	if t.Type() == "p2p" {
+		// The p2p tier keeps SecondaryTierManager.take_events, a function that returns (), which
+		// the monitor records by its repr; the fs and obj tiers' are generators.
+		if len(ev) > 0 {
+			panic("p2p tier events")
+		}
+		t.add("take_events", nil, "()")
+		return ev
+	}
 	t.add("take_events", nil, eventsJSON(ev))
 	return ev
 }
-func (t *recTier) Touch(ks []tiering.Key, c *tiering.ReqContext) {
-	t.Tier.Touch(ks, c)
-	t.add("touch", map[string]any{"keys": hexKeys(ks)}, nil)
-}
-func (t *recTier) OnNewRequest(c *tiering.ReqContext) tiering.Policy {
+func (t *recTier) OnNewRequest(c *tiering.ReqContext) tiering.TierRequest {
 	p := t.Tier.OnNewRequest(c)
-	t.add("on_new_request", nil, map[string]any{"policy": p.String()})
+	t.add("on_new_request", nil, map[string]any{"policy": p.Policy.String()})
 	return p
+}
+func (t *recTier) ReportDemand(p tiering.Parent) {
+	t.Tier.ReportDemand(p)
+	t.add("report_demand", nil, nil)
 }
 func (t *recTier) OnRequestFinished(c *tiering.ReqContext) {
 	t.Tier.OnRequestFinished(c)
@@ -146,7 +167,8 @@ func (t *recTier) ServeExternal(p tiering.Parent) {
 }
 func (t *recTier) OnScheduleEnd(e tiering.ScheduleEnd) {
 	t.Tier.OnScheduleEnd(e)
-	t.add("on_schedule_end", map[string]any{"new": sorted(e.NewReqIDs), "preempted": sorted(e.PreemptedReqIDs)}, nil)
+	t.add("on_schedule_end", map[string]any{"new": sorted(e.NewReqIDs), "preempted": sorted(e.PreemptedReqIDs),
+		"live": sorted(e.LivePlanReqIDs)}, nil)
 }
 func (t *recTier) DrainJobs() {
 	t.Tier.DrainJobs()
@@ -172,8 +194,18 @@ func keyOf(label string) tiering.Key {
 	return tiering.MakeKey(h[:], g)
 }
 
+// transfer is one completed transfer of an on_step_end call.
+type transfer struct {
+	Ctx     string   `json:"ctx"`
+	Keys    []string `json:"keys"`
+	Trigger *string  `json:"trigger"`
+	Success *bool    `json:"success"`
+}
+
 type call struct {
 	M         string           `json:"m"`
+	Transfers []transfer       `json:"transfers"`
+	Live      []string         `json:"live"`
 	Ctx       string           `json:"ctx"`
 	Key       string           `json:"key"`
 	Keys      []string         `json:"keys"`
@@ -239,7 +271,7 @@ func namespace(t traceTier) tiering.Namespace {
 		n.Groups = append(n.Groups, tiering.KVGroupName{TokensPerBlock: int(gm["tokens_per_block"].(float64)), LayerNames: names})
 	}
 	// The recorded fields state the layout: parallel_agnostic is written only when False, and
-	// replicated_layout only when True (file_mapper.py:63-68@4ba787ec).
+	// replicated_layout only when True (file_mapper.py:63-68@3b3ffc97).
 	_, notAgnostic := rc["parallel_agnostic"]
 	n.ParallelAgnostic = !notAgnostic
 	_, n.Replicated = rc["replicated_layout"]
@@ -333,12 +365,7 @@ func (p *recParent) Lookup(k tiering.Key, c *tiering.ReqContext) tiering.Lookup 
 	return r
 }
 
-// CreateStoreJob is no interface method; the primary tier's calls inside it are nested.
-func (p *recParent) CreateStoreJob(keys []tiering.Key, c *tiering.ReqContext) *tiering.TransferJob {
-	p.poll.depth++
-	defer func() { p.poll.depth-- }()
-	return p.Parent.CreateStoreJob(keys, c)
-}
+// ClaimHits is no interface method: the primary tier's lookups inside it are recorded.
 
 func (p *recParent) OnRequestFinished(c *tiering.ReqContext) {
 	top := p.poll.enter()
@@ -347,7 +374,8 @@ func (p *recParent) OnRequestFinished(c *tiering.ReqContext) {
 }
 
 // recPrimary is the primary tier as the monitor sees it during poll_tiers: its interface calls
-// there are recorded (PrepareRead is _prepare_load, no interface method).
+// there are recorded (prepare_read, prepare_write, complete_load and complete_store are no interface
+// method at the pin, kv_interfaces.py MANAGER_METHODS).
 type recPrimary struct {
 	tiering.Primary
 	poll *pollRec
@@ -360,33 +388,11 @@ func (p recPrimary) Lookup(k tiering.Key, c *tiering.ReqContext) tiering.Lookup 
 	return r
 }
 
-func (p recPrimary) PrepareRead(ks []tiering.Key, c *tiering.ReqContext) []int {
-	p.poll.depth++
-	defer func() { p.poll.depth-- }()
-	return p.Primary.PrepareRead(ks, c)
-}
-
-func (p recPrimary) PrepareStore(ks []tiering.Key, c *tiering.ReqContext) ([]tiering.Key, []int, []tiering.Key, bool) {
-	top := p.poll.enter()
-	s, ids, ev, ok := p.Primary.PrepareStore(ks, c)
-	var ret any
-	if ok {
-		ret = map[string]any{"keys_to_store": hexKeys(s), "ids": ids, "evicted": hexKeys(ev)}
-	}
-	p.poll.leave(top, "prepare_store", ret)
-	return s, ids, ev, ok
-}
-
-func (p recPrimary) CompleteLoad(ks []tiering.Key, c *tiering.ReqContext) {
-	top := p.poll.enter()
-	p.Primary.CompleteLoad(ks, c)
-	p.poll.leave(top, "complete_load", nil)
-}
-
-func (p recPrimary) CompleteStore(ks []tiering.Key, c *tiering.ReqContext, ok bool) {
-	top := p.poll.enter()
-	p.Primary.CompleteStore(ks, c, ok)
-	p.poll.leave(top, "complete_store", nil)
+// Stats and ConfigInfo are the primary tier's get_stats and config_info, which the monitor does
+// not record here.
+func (p recPrimary) Stats() *tiering.Stats { return p.Primary.(tiering.PrimaryMetrics).Stats() }
+func (p recPrimary) ConfigInfo() map[string]any {
+	return p.Primary.(tiering.PrimaryMetrics).ConfigInfo()
 }
 
 func (p recPrimary) OnRequestFinished(c *tiering.ReqContext) {
@@ -613,45 +619,42 @@ func replay(t *testing.T, scenarioPath, tracePath string) {
 			recorded = false
 		case "on_reset_flushed":
 			mgr.OnResetFlushed()
+		case "on_workers_ready":
+			// start_background_init: every port tier is ready at once.
 		case "on_new_request":
 			ret = map[string]any{"policy": mgr.OnNewRequest(ctx(c)).String()}
 		case "lookup":
 			ret = mgr.Lookup(keyOf(c.Key), ctx(c)).String()
-		case "get_load_source":
-			ret = mgr.LoadSource(keyOf(c.Key), ctx(c))
+		case "commit_hits":
+			if src, ok := mgr.CommitHits(keys(c), ctx(c)); ok {
+				out := map[string]any{}
+				for k, v := range src {
+					out[hexKey(k)] = v
+				}
+				ret = out
+			}
 		case "prepare_load":
 			ret = mgr.PrepareLoad(keys(c), ctx(c))
-		case "touch":
-			mgr.Touch(keys(c), ctx(c))
-		case "complete_load":
-			mgr.CompleteLoad(keys(c), ctx(c))
 		case "prepare_store":
-			stored, ids, ev, ok := mgr.PrepareStore(keys(c), ctx(c))
-			if ok {
-				ret = map[string]any{"keys_to_store": hexKeys(stored), "ids": ids, "evicted": hexKeys(ev)}
+			if r, ok := mgr.PrepareStore(keys(c), ctx(c)); ok {
+				ret = map[string]any{"keys_to_store": hexKeys(r.Stored), "ids": r.ChunkIDs, "evicted": hexKeys(r.Evicted),
+					"retry": hexKeys(r.Retry)}
 			}
-		case "complete_store":
-			mgr.CompleteStore(keys(c), ctx(c), c.Success == nil || *c.Success)
+		case "on_step_end":
+			var in []tiering.Transfer
+			for _, x := range c.Transfers {
+				tc := call{Ctx: x.Ctx, Inst: c.Inst}
+				in = append(in, tiering.Transfer{Keys: keys(call{Keys: x.Keys}), Req: ctx(tc), Store: x.Trigger != nil,
+					Success: x.Success == nil || *x.Success})
+			}
+			ret = stepResultJSON(mgr.OnStepEnd(in))
 		case "on_request_finished":
 			mgr.OnRequestFinished(ctx(c))
 		case "on_schedule_end":
-			mgr.OnScheduleEnd(tiering.ScheduleEnd{NewReqIDs: c.New, PreemptedReqIDs: c.Preempted})
-		case "has_pending_work":
-			ret = mgr.HasPendingWork()
-		case "get_stats":
-			// vLLM's None is a null answer.
-			if st := mgr.Stats(); st != nil {
-				ret = st.Values()
-			}
+			ret = pyBool(mgr.OnScheduleEnd(tiering.ScheduleEnd{NewReqIDs: c.New, PreemptedReqIDs: c.Preempted,
+				LivePlanReqIDs: c.Live}))
 		case "config_info":
 			ret = mgr.ConfigInfo()
-		case "take_events":
-			ret = eventsJSON(mgr.TakeEvents())
-			// The trace's monitor records the primary tier's take_events generator, which the manager's
-			// iterates, as a call of its own (kv_interfaces.py starts a record for every generator that
-			// is not inside another generator's record). Its answer is the CPU tier's events.
-			manager = append(manager, record{M: c.M, Ret: ret})
-			ret = []any{}
 		case "reset_cache":
 			mgr.ResetCache()
 		default:
@@ -684,8 +687,10 @@ func replay(t *testing.T, scenarioPath, tracePath string) {
 		want = want[:len(want)-1]
 	}
 	for i := range want {
-		if want[i].M == "take_events" {
-			want[i].Ret = withoutCPUEvents(want[i].Ret)
+		if want[i].M == "on_step_end" {
+			if r, ok := want[i].Ret.(map[string]any); ok {
+				r["events"] = withoutCPUEvents(r["events"])
+			}
 		}
 	}
 	compare(t, "manager", manager, want, false)
@@ -693,7 +698,7 @@ func replay(t *testing.T, scenarioPath, tracePath string) {
 }
 
 // withoutCPUEvents drops the CPU tier's own BlockStored and BlockRemoved events from a recorded
-// take_events answer. The port's CPU tier emits none: KV events from the offloading connector are
+// on_step_end answer's events. The port's CPU tier emits none: KV events from the offloading connector are
 // https://github.com/inference-sim/inference-sim/issues/2618. The secondary tiers' events are compared.
 func withoutCPUEvents(v any) any {
 	evs, ok := v.([]any)
@@ -741,7 +746,8 @@ func compare(t *testing.T, iface string, got, want []record, args bool) {
 			t.Fatalf("%s call %d is %s, vLLM's %s", iface, i, g.M, w.M)
 		}
 		if !reflect.DeepEqual(normal(t, g.Ret), normal(t, w.Ret)) {
-			t.Fatalf("%s call %d (%s) answered %v, vLLM %v", iface, i, g.M, normal(t, g.Ret), normal(t, w.Ret))
+			t.Fatalf("%s call %d (%s) answered %v, vLLM %v; first difference: %s", iface, i, g.M, normal(t, g.Ret),
+				normal(t, w.Ret), firstDiff("", normal(t, g.Ret), normal(t, w.Ret)))
 		}
 		if args {
 			wa := stripContext(normal(t, w.Args))
@@ -793,4 +799,41 @@ func objCall(c call, ot *tiering.ObjTier, b *tiering.MemBucket, held map[*tierin
 	case "hold", "release":
 		held[ot] = c.M == "hold"
 	}
+}
+
+// firstDiff names the first place two decoded JSON values differ.
+func firstDiff(path string, a, b any) string {
+	switch x := a.(type) {
+	case map[string]any:
+		y, ok := b.(map[string]any)
+		if !ok {
+			return path + ": type"
+		}
+		var ks []string
+		for k := range x {
+			ks = append(ks, k)
+		}
+		for k := range y {
+			if _, in := x[k]; !in {
+				ks = append(ks, k)
+			}
+		}
+		sort.Strings(ks)
+		for _, k := range ks {
+			if !reflect.DeepEqual(x[k], y[k]) {
+				return firstDiff(path+"."+k, x[k], y[k])
+			}
+		}
+	case []any:
+		y, ok := b.([]any)
+		if !ok || len(x) != len(y) {
+			return fmt.Sprintf("%s: port %v, vLLM %v", path, a, b)
+		}
+		for i := range x {
+			if !reflect.DeepEqual(x[i], y[i]) {
+				return firstDiff(fmt.Sprintf("%s[%d]", path, i), x[i], y[i])
+			}
+		}
+	}
+	return fmt.Sprintf("%s: port %v, vLLM %v", path, a, b)
 }

@@ -287,7 +287,7 @@ func TestCapabilityMatrix_Policies(t *testing.T) {
 		// Two 20000-token prompts at once: each smaller chunk adds a step and its fixed cost, so
 		// TTFT rises monotonically as the threshold falls (0 = no per-request threshold). A
 		// prompt alone in the scheduler takes the whole budget whatever the threshold
-		// (vllm/v1/core/sched/scheduler.py:611-626 at v0.31.0, vLLM #57951).
+		// (vllm/v1/core/sched/scheduler.py:809-815, 3405-3415@3b3ffc97, vLLM #57951).
 		var prev, lone float64
 		for i, threshold := range []string{"0", "2048", "512"} {
 			// The threshold is the scenario's engine.long_prefill_token_threshold (#2021 B6).
@@ -480,7 +480,10 @@ func TestCapabilityMatrix_Compositions(t *testing.T) {
 		t.Parallel()
 		dir := t.TempDir()
 		weka := filepath.Join(dir, "weka")
-		if err := runConvertWeka(wekaSessions(t, 8), weka, workload.WekaConvertOptions{ContextGrowth: "accumulate", MinRounds: 1}); err != nil {
+		// Seven sessions on four instances: llm-d v1.1.0's max-score picker breaks load ties by a
+		// strict per-pool rotation (picker/maxscore/picker.go:108-121), so with a multiple of four
+		// sessions the load-only router would keep every session on one instance by rotation alone.
+		if err := runConvertWeka(wekaSessions(t, 7), weka, workload.WekaConvertOptions{ContextGrowth: "accumulate", MinRounds: 1}); err != nil {
 			t.Fatal(err)
 		}
 		replay := func(prefix string, scenarios ...string) (capOut, []capRequest) {
@@ -499,8 +502,8 @@ func TestCapabilityMatrix_Compositions(t *testing.T) {
 		}
 		rr, rrRows := replay(weka, routed("load-only.yaml", capLoadOnlyEPPConfig))
 		pa, paRows := replay(weka, routed("prefix-aware.yaml", capPrefixAwareEPPConfig))
-		rr.conserves(t, 24)
-		pa.conserves(t, 24)
+		rr.conserves(t, 21)
+		pa.conserves(t, 21)
 		spread := func(rows []capRequest) int { // sessions served by more than one instance
 			inst := map[string]map[string]bool{}
 			for _, r := range rows {

@@ -1,49 +1,40 @@
 #!/usr/bin/env bash
 #
-# deliver-seed-refs.sh — read the two references a delivery seed needs out of a sub-issue body.
+# deliver-seed-refs.sh — read the target branch a delivery seed needs out of a sub-issue body.
 #
 # Usage: scripts/deliver-seed-refs.sh <body-file>
 #
 # deliver-implement.yml pushes the delivery branch BEFORE the agent runs (#1722); the agent then
 # opens the draft PR as its own first action. Either way the WORKFLOW, not the agent, has to answer
-# two questions from the issue body alone before anything is created:
-#
-#   1. Which branch does this PR target? An archon sub-issue targets its feature branch, and
-#      basing the delivery on the default branch instead would put every unrelated commit
-#      between the two into the PR's diff.
-#   2. Does the issue declare an `archon-plan:`? The seeded PR body has to carry it verbatim,
-#      because scripts/archon-plan-resolve.sh reads the plan FROM THE PR BODY and a PR to a
-#      feature branch links no closing issue. Seeding it means the declaration survives an
-#      agent that never finishes writing the real body.
+# one question from the issue body alone before anything is created: which branch does this PR
+# target? A sub-issue of a multi-PR feature targets its feature branch, and basing the delivery on
+# the default branch instead would put every unrelated commit between the two into the PR's diff.
 #
 # It lives in a file rather than inline in the workflow so that it can be tested
-# (scripts/deliver_seed_refs_test.go). Getting (1) wrong produces a PR whose diff is mostly
-# other people's commits; getting (2) wrong silently skips the dist ratchet. Neither is
-# visible without reading a real delivery, which is not a property that survives the next edit.
+# (scripts/deliver_seed_refs_test.go). Getting it wrong produces a PR whose diff is mostly other
+# people's commits, which is not visible without reading a real delivery, and that is not a
+# property that survives the next edit.
 #
-# Prints exactly five lines on stdout, the value after `=` possibly empty:
+# Prints exactly three lines on stdout, the value after `=` possibly empty:
 #   target_branch=<ref or empty>
-#   archon_plan=<the declaration line verbatim, or empty>
 #   heading_seen=true|false   — a `Target branch` heading was present in the body
-#   plan_seen=true|false      — an `archon-plan:` declaration was present in the body
 #   unclosed_fence=true|false — the body ended inside a fence, so content was discarded
 #
-# The two `*_seen` flags exist so the caller can tell "nothing was declared" from "something was
-# declared that I could not read", and warn on the second (R1: never silent). Without them a heading
-# the pattern does not quite match — `## Target branch (base)`, say — or a declaration hidden by an
-# unclosed fence reads identically to a standalone issue, and the delivery quietly goes to the
-# default branch with the dist ratchet quietly off.
+# The `heading_seen` flag exists so the caller can tell "nothing was declared" from "something was
+# declared that I could not read", and warn on the second (R1: never silent). Without it a heading
+# the pattern does not quite match — `## Target branch (base)`, say — reads identically to a
+# standalone issue, and the delivery quietly goes to the default branch.
 #
-# Both are ADVISORY. This script does not decide whether the branch exists — the caller
+# The output is ADVISORY. This script does not decide whether the branch exists — the caller
 # checks that against the remote and falls back to the default branch — because a ref that
 # resolves here but not on the remote must not fail the delivery.
 #
-# Exits 0 whenever the body could be read; exit 2 only on a usage error. An absent section or
-# declaration is an empty value, never an error: most issues this loop delivers are standalone
-# and legitimately have neither.
+# Exits 0 whenever the body could be read; exit 2 only on a usage error. An absent section is an
+# empty value, never an error: most issues this loop delivers are standalone and legitimately have
+# none.
 #
-# `set -e` is deliberately off, matching archon-plan-resolve.sh: a missing section is expected
-# control flow and `grep` exits 1 on no match.
+# `set -e` is deliberately off: a missing section is expected control flow and `grep` exits 1 on
+# no match.
 
 set -uo pipefail
 
@@ -67,9 +58,8 @@ fi
 # This closes a class rather than an instance. `set -e` is deliberately off (a missing section is
 # expected control flow and `grep` exits 1 on no match), so a tool that fails for a REAL reason —
 # missing, broken, OOM-killed, or unwritable temp space — otherwise turns into an empty result at
-# exit 0. Two instances of that were reported on #1723: a failing `awk` reported a valid body as
-# empty, and a failing `sed` reported a body that DID declare `archon-plan:` as `plan_seen=false`,
-# silently disabling the dist ratchet. Guarding each pipeline individually cannot work, because a
+# exit 0. An instance of that was reported on #1723: a failing `awk` reported a valid body as
+# empty. Guarding each pipeline individually cannot work, because a
 # legitimate no-match is also a non-zero exit; proving the tools work once can.
 for tool in sed grep awk tr head tail; do
   if ! command -v "$tool" >/dev/null 2>&1; then
@@ -93,8 +83,8 @@ BODY=$(tr -d '\r' < "$BODY_FILE")
 # The previous plumbing did both and was unsafe in a way that mattered: `FENCE_STATE=$(mktemp)` was
 # unchecked and there is no `set -e`, so on a full or unwritable TMPDIR the redirect `2>""` failed,
 # `BODY` came back EMPTY, and a perfectly valid issue body produced
-# `target_branch= archon_plan= heading_seen=false plan_seen=false unclosed_fence=false` with exit 0 —
-# every guard silent, the delivery based on the default branch with no plan line. The trigger is the
+# `target_branch= heading_seen=false unclosed_fence=false` with exit 0 — every guard silent, the
+# delivery based on the default branch. The trigger is the
 # runner's known failure mode (storage exhaustion), so this was not theoretical. Reported on #1723.
 #
 # Using stderr as a data channel had a second symptom from the same root: a REAL awk diagnostic would
@@ -133,7 +123,7 @@ FENCE_OUT=$(printf '%s\n' "$BODY" | awk '
 
 # The marker is validated rather than merely read. Without this, ANY failure of the awk stage —
 # a missing or broken awk, an OOM kill, a syntax error introduced by a future edit — yields an empty
-# FENCE_OUT, which reads as "closed" with an empty body: all five values come back empty at exit 0
+# FENCE_OUT, which reads as "closed" with an empty body: all three values come back empty at exit 0
 # and every downstream guard stays silent. That is the same silent-empty class as the temp file this
 # replaced (#1723 review), reached by a different route, so it is closed explicitly here.
 FENCE_MARKER="${FENCE_OUT%%$'\n'*}"
@@ -153,8 +143,7 @@ else
   BODY=""
 fi
 
-# The `## Target branch` section's prose is not fixed. Both of these are documented in
-# .github/agent-prompts/templates/archon-issue-examples.md:
+# The `## Target branch` section's prose is not fixed. Sub-issues use both of these:
 #
 #     `feature/<name>` (PR against the feature branch, NOT main)
 #     `feature/<name>` → `main`
@@ -185,8 +174,7 @@ fi
 # runs on into what the author sees as a LATER section, and a ref from there became the delivery's
 # base with no warning. Reproduced: a `## Notes` heading inside a fence made `feature/WRONG` win.
 #
-# Every documented shape puts the ref on the first line of the section
-# (.github/agent-prompts/templates/archon-issue-examples.md):
+# Every shape sub-issues use puts the ref on the first line of the section:
 #
 #     `feature/<name>` (PR against the feature branch, NOT main)
 #     `feature/<name>` → `main`
@@ -241,18 +229,6 @@ if [[ "$TARGET_BRANCH" == *..* || "$TARGET_BRANCH" == *.lock || "$TARGET_BRANCH"
   TARGET_BRANCH=""
 fi
 
-# The SAME pattern archon-plan-resolve.sh matches, deliberately: if the two disagree, a plan
-# seeded here would not be the plan resolved there. Anchored so a sentence mentioning
-# `archon-plan:` in passing is not a declaration, and requiring `\S` after the colon so a bare
-# `archon-plan:` with no path is not treated as one.
-if ! BODY_NO_INDENT=$(printf '%s\n' "$BODY" | sed -E '/^ {4,}/d'); then
-  echo "$0: sed failed while removing indented lines" >&2
-  exit 2
-fi
-ARCHON_PLAN=$(printf '%s\n' "$BODY_NO_INDENT" \
-  | grep -m1 -E '^[^A-Za-z0-9]*archon-plan:[[:space:]]*\S') || true
-ARCHON_PLAN=${ARCHON_PLAN%%$'\n'*}
-
 # Deliberately LOOSER than the section pattern above: it answers "did the author try to declare a
 # target branch", so it must still match the headings the strict pattern rejects — that mismatch is
 # exactly what the caller needs to warn about.
@@ -261,17 +237,6 @@ if printf '%s\n' "$BODY" | grep -qiE '^ {0,3}#{1,6}[[:space:]]*Target branch'; t
   HEADING_SEEN=true
 fi
 
-# The plan half of the same idea. Without it, an extractor that misses a declaration leaves the PR
-# body with no `archon-plan:` line, deliver-verify.yml's grep finds nothing, and the gate reads
-# `absent` — which PASSES — rather than `unverified`, which blocks. So a silent miss here would
-# silently switch the dist ratchet off, the exact failure deliver-verify.yml warns about.
-PLAN_SEEN=false
-if printf '%s\n' "$BODY_NO_INDENT" | grep -qE '^[^A-Za-z0-9]*archon-plan:[[:space:]]*\S'; then
-  PLAN_SEEN=true
-fi
-
 echo "target_branch=$TARGET_BRANCH"
-echo "archon_plan=$ARCHON_PLAN"
 echo "heading_seen=$HEADING_SEEN"
-echo "plan_seen=$PLAN_SEEN"
 echo "unclosed_fence=$UNCLOSED_FENCE"

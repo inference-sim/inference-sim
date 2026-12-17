@@ -17,7 +17,7 @@ func row(id int64, run int64, attempt int64, conc int64, metrics string) string 
 		"id": id, "github_run_id": run, "run_url": fmt.Sprintf("https://github.com/SemiAnalysisAI/InferenceX/actions/runs/%d/attempts/%d", run, attempt),
 		"run_attempt": attempt, "run_conclusion": "success", "config_id": 7,
 		"model": "m", "hardware": "h200", "precision": "fp8", "framework": "vllm", "benchmark_type": "single_turn",
-		"conc": conc, "error": nil, "date": "2026-01-02", "recipe_fingerprint": nil, "image": "vllm/vllm-openai:v0.32.0",
+		"conc": conc, "error": nil, "date": "2026-01-02", "recipe_fingerprint": nil, "image": "vllm/vllm-openai:v0.35.0",
 		"isl": 1024, "osl": 1024, "offload_mode": "off", "spec_method": "none", "disagg": false, "is_multinode": false,
 		"prefill_tp": 8, "prefill_ep": 1, "decode_tp": 8, "decode_ep": 1, "prefill_dp_attention": false,
 		"decode_dp_attention": false, "prefill_num_workers": 0, "decode_num_workers": 0, "num_prefill_gpu": 8,
@@ -60,7 +60,7 @@ func ingest(t *testing.T, lines ...string) ([]ledger.Unit, *Report) {
 // The configuration hash covers all 17 fields, with nulls kept, and drops the image digest.
 func TestConfigurationHash(t *testing.T) {
 	rows, _ := ReadRows(strings.NewReader(row(1, 10, 1, 4, `{"a":1}`) + "\n" +
-		edit(row(2, 10, 1, 4, `{"a":1}`), func(m map[string]any) { m["image"] = "vllm/vllm-openai:v0.32.0@sha256:abc" }) + "\n" +
+		edit(row(2, 10, 1, 4, `{"a":1}`), func(m map[string]any) { m["image"] = "vllm/vllm-openai:v0.35.0@sha256:abc" }) + "\n" +
 		edit(row(3, 10, 1, 4, `{"a":1}`), func(m map[string]any) { m["isl"] = nil }) + "\n" +
 		edit(row(4, 10, 1, 4, `{"a":1}`), func(m map[string]any) { m["decode_dp_attention"] = true }) + "\n"))
 	h := func(r *Row) string { id, _ := r.Identity(); return id["configuration_hash"].(string) }
@@ -102,7 +102,7 @@ func TestBenchmarkRun(t *testing.T) {
 // records (the image digest) comes from it.
 func TestDuplicatesKeepSmallestRow(t *testing.T) {
 	a := row(5, 10, 2, 4, `{"ttft":0.1}`)
-	b := edit(row(9, 10, 3, 4, `{"ttft":0.1}`), func(m map[string]any) { m["image"] = "vllm/vllm-openai:v0.32.0@sha256:d1" })
+	b := edit(row(9, 10, 3, 4, `{"ttft":0.1}`), func(m map[string]any) { m["image"] = "vllm/vllm-openai:v0.35.0@sha256:d1" })
 	units, rep := ingest(t, a, b)
 	if len(units) != 1 || len(units[0].Measurements) != 1 {
 		t.Fatalf("units %+v", units)

@@ -66,7 +66,7 @@ func poolEngine(t *testing.T, scenario string) yaml.Node {
 	}
 }
 
-// compatBlocks is the compatibility engine's KV block count for the same deployment at 0.31.0.
+// compatBlocks is core/kernelmodel's KV block count (Settings().KVBlocks) for the same deployment.
 func compatBlocks(t *testing.T, scenario031 string) int64 {
 	t.Helper()
 	r := roots(t, scenario031)
@@ -82,9 +82,9 @@ func compatBlocks(t *testing.T, scenario031 string) int64 {
 	return s.KVBlocks
 }
 
-// A dashboard deployment at 0.32.0 builds through blis-schemas' registry with the latency
+// A dashboard deployment builds through blis-schemas' registry with the latency
 // kernel's pricing and KV sizing, runs requests to completion through the engine.Engine
-// contract, and holds exactly the compatibility engine's block count for the same deployment.
+// contract, and holds exactly core/kernelmodel's block count for the same deployment (compatBlocks).
 func TestDashboardDeploymentsBuildAndRun(t *testing.T) {
 	Register()
 	for _, name := range []string{
@@ -93,7 +93,7 @@ func TestDashboardDeploymentsBuildAndRun(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			spec := engine.Spec{Kind: "vllm", UpstreamVersion: "0.34.0+0fda86a35419", Config: poolEngine(t, name),
+			spec := engine.Spec{Kind: "vllm", UpstreamVersion: "0.35.0+3b3ffc977c2a", Config: poolEngine(t, name),
 				Roots: roots(t, name), Pool: 0}
 			e, err := engine.New(spec)
 			if err != nil {
@@ -125,7 +125,7 @@ func TestDashboardDeploymentsBuildAndRun(t *testing.T) {
 				}
 			}
 			if a, ok := e.(interface{ Assumptions() []string }); !ok || len(a.Assumptions()) == 0 {
-				t.Errorf("the engine discloses no pricing assumption; the kernel's 0.31.0 tuning prices 0.32.0")
+				t.Errorf("the engine discloses no pricing assumption")
 			}
 		})
 	}
@@ -151,7 +151,7 @@ func TestDashboardDataParallelDeploymentsAreNotRefused(t *testing.T) {
 	Register()
 	for _, scenario := range []string{"d116-032.yaml", "d079-032.yaml", "d088-032.yaml", "d103-032.yaml"} {
 		abs, _ := filepath.Abs(filepath.Join("testdata", scenario))
-		eng, err := engine.New(engine.Spec{Kind: "vllm", UpstreamVersion: "0.34.0+0fda86a35419",
+		eng, err := engine.New(engine.Spec{Kind: "vllm", UpstreamVersion: "0.35.0+3b3ffc977c2a",
 			Roots: map[string]string{RootScenario: abs}})
 		if err != nil {
 			if strings.Contains(err.Error(), "data parallelism") {
@@ -200,7 +200,7 @@ func stated(block yaml.Node, key string) string {
 
 // Prepare states an MTP drafter's layer count from the catalog: the model graph's speculator
 // stack, whose layers are the checkpoint's num_nextn_predict_layers (deepseek-v4-pro: one), so
-// the factory resolves the prefill lookahead vLLM reserves (vllm/config/vllm.py:655-675@4ba787ec).
+// the factory resolves the prefill lookahead vLLM reserves (vllm/config/vllm.py:733-748; vllm/config/speculative.py:2128-2146@3b3ffc97).
 // A block that states the field keeps its own value, and a pool drafting with DSpark states none.
 func TestPrepareStatesTheMTPDrafterLayers(t *testing.T) {
 	d001 := openPool(t, "d001-032.yaml")
@@ -233,7 +233,7 @@ func TestDashboardDrafterBlocksBuild(t *testing.T) {
 			p := openPool(t, c.scenario)
 			block := p.complete(yaml.Node{})
 			f := vllm.Factory{Pricer: func(engine.Spec) (vllm.Pricer, error) { return kernelPricer{m: p.model}, nil }}
-			spec := engine.Spec{Kind: "vllm", UpstreamVersion: "0.34.0+0fda86a35419", Config: block}
+			spec := engine.Spec{Kind: "vllm", UpstreamVersion: "0.35.0+3b3ffc977c2a", Config: block}
 			e, err := f.New(spec)
 			if err != nil {
 				t.Fatalf("%s's engine block with its %s drafter: refused: %v", c.scenario, c.method, err)
@@ -278,7 +278,7 @@ func TestDashboardDataParallelDeploymentsRun(t *testing.T) {
 			if par.DP != 2 {
 				t.Fatalf("%s states dp %d, want 2", name, par.DP)
 			}
-			spec := engine.Spec{Kind: "vllm", UpstreamVersion: "0.34.0+0fda86a35419", Roots: r}
+			spec := engine.Spec{Kind: "vllm", UpstreamVersion: "0.35.0+3b3ffc977c2a", Roots: r}
 			eng, err := engine.New(spec)
 			if err != nil {
 				t.Fatal(err)
@@ -322,7 +322,7 @@ func TestDashboardDataParallelDeploymentsRun(t *testing.T) {
 // The hybrid-KV dashboard models whose layers vLLM groups at one block size build through
 // engine.New with vLLM's groups and run requests to completion: gpt-oss-120b's windowed and
 // full layers are two groups, window first, and MiniMax-M3's full-attention and indexer layers
-// are one, as vLLM v0.32.0's get_kv_cache_groups groups them (core/sched's dashboard-* diff
+// are one, as vLLM's get_kv_cache_groups groups them (core/sched's dashboard-* diff
 // scenarios).
 func TestDashboardHybridKVDeploymentsBuildAndRun(t *testing.T) {
 	Register()
@@ -335,7 +335,7 @@ func TestDashboardHybridKVDeploymentsBuildAndRun(t *testing.T) {
 	} {
 		t.Run(c.scenario, func(t *testing.T) {
 			t.Parallel()
-			spec := engine.Spec{Kind: "vllm", UpstreamVersion: "0.34.0+0fda86a35419", Roots: roots(t, c.scenario)}
+			spec := engine.Spec{Kind: "vllm", UpstreamVersion: "0.35.0+3b3ffc977c2a", Roots: roots(t, c.scenario)}
 			done, err := prepare(spec, nil)
 			if err != nil {
 				t.Fatal(err)
@@ -346,7 +346,7 @@ func TestDashboardHybridKVDeploymentsBuildAndRun(t *testing.T) {
 			if err := done.Config.Decode(&block); err != nil {
 				t.Fatal(err)
 			}
-			got, err := vllm.KVGroups(block.Layers, false, false)
+			got, err := vllm.KVGroups(block.Layers, false)
 			if err != nil || !reflect.DeepEqual(got, c.want) {
 				t.Errorf("KV groups %v (%v), want %v", got, err, c.want)
 			}
@@ -364,12 +364,12 @@ func TestDashboardHybridKVDeploymentsBuildAndRun(t *testing.T) {
 }
 
 // The KV pool holds what vLLM's would for the same memory: the memory left for KV over the widest
-// KV cache group's bytes per block (get_kv_cache_config_from_groups,
-// vllm/v1/core/kv_cache_utils.py:1622-1628@5df63a72). gpt-oss-120b's 36 layers are two groups of
+// KV cache group's bytes per block (get_kv_cache_configs over
+// _pool_bytes_per_block_from_builder, vllm/v1/core/kv_cache_planning.py:1455-1460@3b3ffc97). gpt-oss-120b's 36 layers are two groups of
 // 18, a window and full attention, so a block is 18 layers' pages: the kernel's per-block bytes,
 // which are its 18 full-attention layers' (the window layers' rings are bounded per sequence, not
 // paged with context), and half its 36 layers' page bytes. A model of one group keeps the
-// compatibility engine's count: MiniMax-M3 (full attention and its indexers, one uniform-type
+// kernel's count (compatBlocks): MiniMax-M3 (full attention and its indexers, one uniform-type
 // group) and kimi-k2.5 (full attention only).
 func TestKVPoolBlocksAreVLLMsOverTheKVCacheGroups(t *testing.T) {
 	Register()
@@ -387,7 +387,7 @@ func TestKVPoolBlocksAreVLLMsOverTheKVCacheGroups(t *testing.T) {
 		// The catalog's MiniMax-M3 graph now holds the router of each of its 57 MoE layers: a
 		// float32 weight of 128 x 6144, replicated on every rank (MiniMaxM3MoE.gate is a
 		// GateLinear, a ReplicatedLinear with params_dtype float32, vllm/models/minimax_m3/nvidia/
-		// model.py:231-239@5df63a72). That is 57 x 3145728 = 179306496 bytes of weights the KV
+		// model.py:523-531@3b3ffc97). That is 57 x 3145728 = 179306496 bytes of weights the KV
 		// budget no longer has: 52667592213 bytes instead of 52846898709. vLLM's own
 		// get_kv_cache_config_from_groups on those bytes and the same layers sizes 72645 blocks
 		// (oracle/run_scheduler.py on the probe scenario with kv_available_bytes 52667592213).
@@ -404,7 +404,7 @@ func TestKVPoolBlocksAreVLLMsOverTheKVCacheGroups(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			e, err := engine.New(engine.Spec{Kind: "vllm", UpstreamVersion: "0.34.0+0fda86a35419", Roots: roots(t, c.scenario)})
+			e, err := engine.New(engine.Spec{Kind: "vllm", UpstreamVersion: "0.35.0+3b3ffc977c2a", Roots: roots(t, c.scenario)})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -418,8 +418,8 @@ func TestKVPoolBlocksAreVLLMsOverTheKVCacheGroups(t *testing.T) {
 	}
 }
 
-// vLLM v0.32.0 refuses to start an engine whose KV pool cannot hold one max_model_len request
-// across every KV cache group (get_kv_cache_configs, vllm/v1/core/kv_cache_utils.py:2627-2646@5df63a72),
+// vLLM refuses to start an engine whose KV pool cannot hold one max_model_len request
+// across every KV cache group (get_kv_cache_configs, vllm/v1/core/kv_cache_planning.py:1426-1447@3b3ffc97),
 // and so does the factory. Dashboard d025 (deepseek-v4-pro, h200, tp1 dp8, max_model_len 9472)
 // has 3.01 GiB of KV per rank, 2250 blocks. vLLM resolves async scheduling on for it, two
 // batches in flight, so each sliding window's admission cap holds window - 1 + 2 x 8192 tokens:
@@ -428,7 +428,7 @@ func TestKVPoolBlocksAreVLLMsOverTheKVCacheGroups(t *testing.T) {
 // deployment at max_model_len 4096 fits and builds.
 func TestADeploymentVLLMRefusesAtStartupIsRefusedWithVLLMsMessage(t *testing.T) {
 	Register()
-	_, err := engine.New(engine.Spec{Kind: "vllm", UpstreamVersion: "0.34.0+0fda86a35419", Roots: roots(t, "d025-032.yaml")})
+	_, err := engine.New(engine.Spec{Kind: "vllm", UpstreamVersion: "0.35.0+3b3ffc977c2a", Roots: roots(t, "d025-032.yaml")})
 	want := "To serve at least one request with the model's max seq len (9472), (5.2 GiB KV cache is needed, " +
 		"which is larger than the available KV cache memory (3.01 GiB). Based on the available memory, the " +
 		"estimated maximum model length is 5468."
@@ -447,7 +447,7 @@ func TestADeploymentVLLMRefusesAtStartupIsRefusedWithVLLMsMessage(t *testing.T) 
 	r := roots(t, "d025-032.yaml")
 	r[RootScenario] = filepath.Join(dir, "d025-4096.yaml")
 	tr, err := enginetest.Drive(func() (engine.Engine, error) {
-		return engine.New(engine.Spec{Kind: "vllm", UpstreamVersion: "0.34.0+0fda86a35419", Roots: r})
+		return engine.New(engine.Spec{Kind: "vllm", UpstreamVersion: "0.35.0+3b3ffc977c2a", Roots: r})
 	}, []enginetest.Arrival{{At: 0, Req: req("a", 2048, 16)}}, enginetest.Options{})
 	if err != nil {
 		t.Fatalf("d025 at max_model_len 4096: %v", err)
@@ -470,7 +470,7 @@ func TestMuseSparkDeploymentsBuildAndRun(t *testing.T) {
 		"muse-gb200-nvl-tep8.yaml", "muse-gb200-nvl-dep8-dspark.yaml"} {
 		t.Run(s, func(t *testing.T) {
 			t.Parallel()
-			spec := engine.Spec{Kind: "vllm", UpstreamVersion: "0.34.0+0fda86a35419", Roots: roots(t, s)}
+			spec := engine.Spec{Kind: "vllm", UpstreamVersion: "0.35.0+3b3ffc977c2a", Roots: roots(t, s)}
 			done, err := prepare(spec, nil)
 			if err != nil {
 				t.Fatal(err)
@@ -481,7 +481,7 @@ func TestMuseSparkDeploymentsBuildAndRun(t *testing.T) {
 			if err := done.Config.Decode(&block); err != nil {
 				t.Fatal(err)
 			}
-			if groups, err := vllm.KVGroups(block.Layers, false, false); err != nil || len(groups) < 2 {
+			if groups, err := vllm.KVGroups(block.Layers, false); err != nil || len(groups) < 2 {
 				t.Errorf("%d KV groups (%v): want the hybrid model's several", len(groups), err)
 			}
 			tr, err := enginetest.Drive(func() (engine.Engine, error) { return engine.New(spec) },
@@ -498,20 +498,20 @@ func TestMuseSparkDeploymentsBuildAndRun(t *testing.T) {
 }
 
 // What vLLM refuses to start, the engine refuses, with vLLM's reason. On Hopper
-// Muse-Spark's MoE layers take the route-major Marlin path, which raises "MuseSpark1x
-// Triton/Marlin currently requires DP1 and PCP1" at model construction, so every H200 DP8 x EP8
+// Muse-Spark's MoE layers take the route-major Marlin path, which raises "Muse Spark
+// Triton/Marlin currently requires DP1 and PCP1." at model construction, so every H200 DP8 x EP8
 // arm is refused, with and without the DSpark drafter and at either window
-// (vllm/models/muse_spark/nvidia/muse_moe_runner.py:140-146@0f6b2619). The Blackwell DP8 arm
+// (vllm/models/muse_spark/nvidia/muse_moe_runner.py:165-171@3b3ffc97). The Blackwell DP8 arm
 // (TestMuseSparkDeploymentsBuildAndRun) takes the TRT-LLM path and builds, which is the control.
 func TestMuseSparkOnHopperWithDataParallelismIsRefused(t *testing.T) {
 	Register()
 	for _, s := range []string{"muse-h200-ib-dep8.yaml", "muse-h200-ib-dep8-dspark.yaml",
 		"muse-h200-ib-dep8-dspark-128k.yaml"} {
 		t.Run(s, func(t *testing.T) {
-			spec := engine.Spec{Kind: "vllm", UpstreamVersion: "0.34.0+0fda86a35419", Roots: roots(t, s)}
+			spec := engine.Spec{Kind: "vllm", UpstreamVersion: "0.35.0+3b3ffc977c2a", Roots: roots(t, s)}
 			_, err := engine.New(spec)
 			if err == nil || !strings.Contains(err.Error(), "requires data parallelism 1") ||
-				!strings.Contains(err.Error(), "MuseSpark1x Triton/Marlin currently requires DP1 and PCP1") {
+				!strings.Contains(err.Error(), "Muse Spark Triton/Marlin currently requires DP1 and PCP1.") {
 				t.Errorf("err %v, want vLLM's Muse-Spark refusal on Hopper", err)
 			}
 		})
@@ -528,7 +528,7 @@ func TestMuseSparkPDPoolsRunThroughTheEngine(t *testing.T) {
 	const s = "muse-h100-roce-1p1d.yaml"
 	var engines [2]engine.Engine
 	for i, want := range []string{"kv_producer", "kv_consumer"} {
-		spec := engine.Spec{Kind: "vllm", UpstreamVersion: "0.34.0+0fda86a35419", Roots: roots(t, s), Pool: i}
+		spec := engine.Spec{Kind: "vllm", UpstreamVersion: "0.35.0+3b3ffc977c2a", Roots: roots(t, s), Pool: i}
 		done, err := prepare(spec, nil)
 		if err != nil {
 			t.Fatal(err)
@@ -632,7 +632,7 @@ func TestMuseSparkPDPoolsRunThroughTheEngine(t *testing.T) {
 
 // A pool's kv_transfer names the deployment's pd_transfer.connector, whatever it is: a deployment
 // naming NixlPullConnector runs NixlPullConnector (vLLM's factory resolves both to the pull
-// scheduler, factory.py:177-189@5df63a72).
+// scheduler, factory.py:209-221@3b3ffc97).
 func TestAPDPoolRunsTheDeploymentsConnector(t *testing.T) {
 	Register()
 	src, err := os.ReadFile(filepath.Join("testdata", "muse-h100-roce-1p1d.yaml"))
@@ -646,7 +646,7 @@ func TestAPDPoolRunsTheDeploymentsConnector(t *testing.T) {
 	}
 	r := roots(t, "muse-h100-roce-1p1d.yaml")
 	r[RootScenario] = filepath.Join(dir, "pull.yaml")
-	done, err := prepare(engine.Spec{Kind: "vllm", UpstreamVersion: "0.34.0+0fda86a35419", Roots: r, Pool: 1}, nil)
+	done, err := prepare(engine.Spec{Kind: "vllm", UpstreamVersion: "0.35.0+3b3ffc977c2a", Roots: r, Pool: 1}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -671,7 +671,7 @@ func TestARootDirectoryReplacesTheEmbeddedData(t *testing.T) {
 	r := roots(t, "d058-032.yaml")
 	empty := t.TempDir()
 	r[RootRegistry] = empty
-	_, err := engine.New(engine.Spec{Kind: "vllm", UpstreamVersion: "0.34.0+0fda86a35419", Roots: r})
+	_, err := engine.New(engine.Spec{Kind: "vllm", UpstreamVersion: "0.35.0+3b3ffc977c2a", Roots: r})
 	if err == nil || !strings.Contains(err.Error(), empty) {
 		t.Errorf("an empty registry directory: %v, want a refusal naming %s", err, empty)
 	}
@@ -686,7 +686,7 @@ func TestEnginesGivenOneDataShareItsReport(t *testing.T) {
 	if shared == other {
 		t.Fatal("two opens returned one Data: a report would outlive its run")
 	}
-	spec := engine.Spec{Kind: "vllm", UpstreamVersion: "0.34.0+0fda86a35419", Roots: roots(t, "d058-032.yaml")}
+	spec := engine.Spec{Kind: "vllm", UpstreamVersion: "0.35.0+3b3ffc977c2a", Roots: roots(t, "d058-032.yaml")}
 	if _, err := New(Input{Spec: spec, Data: shared}); err != nil {
 		t.Fatal(err)
 	}
@@ -719,7 +719,7 @@ func TestOverlayRootsAreRefusedWithoutTheHostsData(t *testing.T) {
 	for _, key := range []string{RootCatalogOverlays, RootRegistryOverlays} {
 		r := roots(t, "d058-032.yaml")
 		r[key] = t.TempDir()
-		spec := engine.Spec{Kind: "vllm", UpstreamVersion: "0.34.0+0fda86a35419", Roots: r}
+		spec := engine.Spec{Kind: "vllm", UpstreamVersion: "0.35.0+3b3ffc977c2a", Roots: r}
 		_, err := engine.New(spec)
 		if err == nil || !strings.Contains(err.Error(), "Input.Data") || !strings.Contains(err.Error(), key) {
 			t.Errorf("Roots[%s] set, no Data: %v, want a refusal telling the host to pass its Data", key, err)
@@ -739,7 +739,7 @@ func TestOneBuildOpensItsDataOnce(t *testing.T) {
 	was := openData
 	openData = func(o load.Options) (*load.Data, error) { opens++; return was(o) }
 	defer func() { openData = was }()
-	spec := engine.Spec{Kind: "vllm", UpstreamVersion: "0.34.0+0fda86a35419", Roots: roots(t, "d058-032.yaml")}
+	spec := engine.Spec{Kind: "vllm", UpstreamVersion: "0.35.0+3b3ffc977c2a", Roots: roots(t, "d058-032.yaml")}
 	if _, err := engine.New(spec); err != nil {
 		t.Fatal(err)
 	}
@@ -765,12 +765,12 @@ func TestRootsAreRefusedBesideTheHostsData(t *testing.T) {
 		r := roots(t, "d058-032.yaml")
 		dir := t.TempDir()
 		r[key] = dir
-		_, err := New(Input{Spec: engine.Spec{Kind: "vllm", UpstreamVersion: "0.34.0+0fda86a35419", Roots: r}, Data: embeddedData(t)})
+		_, err := New(Input{Spec: engine.Spec{Kind: "vllm", UpstreamVersion: "0.35.0+3b3ffc977c2a", Roots: r}, Data: embeddedData(t)})
 		if err == nil || !strings.Contains(err.Error(), key) || !strings.Contains(err.Error(), dir) || !strings.Contains(err.Error(), "load.Options") {
 			t.Errorf("Roots[%s] beside the host's Data: %v, want a refusal naming the root and telling the host to open its Data with it", key, err)
 		}
 	}
-	if _, err := New(Input{Spec: engine.Spec{Kind: "vllm", UpstreamVersion: "0.34.0+0fda86a35419", Roots: roots(t, "d058-032.yaml")}, Data: embeddedData(t)}); err != nil {
+	if _, err := New(Input{Spec: engine.Spec{Kind: "vllm", UpstreamVersion: "0.35.0+3b3ffc977c2a", Roots: roots(t, "d058-032.yaml")}, Data: embeddedData(t)}); err != nil {
 		t.Errorf("no root beside the host's Data: %v", err)
 	}
 }
@@ -780,7 +780,7 @@ func TestRootsAreRefusedBesideTheHostsData(t *testing.T) {
 func TestOneBuildWritesOneReport(t *testing.T) {
 	Register()
 	shared := embeddedData(t)
-	spec := engine.Spec{Kind: "vllm", UpstreamVersion: "0.34.0+0fda86a35419", Roots: roots(t, "d058-032.yaml")}
+	spec := engine.Spec{Kind: "vllm", UpstreamVersion: "0.35.0+3b3ffc977c2a", Roots: roots(t, "d058-032.yaml")}
 	if _, err := New(Input{Spec: spec, Data: shared}); err != nil {
 		t.Fatal(err)
 	}
@@ -814,7 +814,7 @@ func TestEngineDisclosesWhatLanguageModelOnlyLeavesUnpriced(t *testing.T) {
 			if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			e, err := engine.New(engine.Spec{Kind: "vllm", UpstreamVersion: "0.34.0+0fda86a35419", Roots: map[string]string{RootScenario: path}})
+			e, err := engine.New(engine.Spec{Kind: "vllm", UpstreamVersion: "0.35.0+3b3ffc977c2a", Roots: map[string]string{RootScenario: path}})
 			if err != nil {
 				t.Fatalf("%s %q: %v", f.fixture, c.stated, err)
 			}

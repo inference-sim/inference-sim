@@ -99,7 +99,7 @@ func (p *DecodeRequestPool) Write(row, start int, values []int64) {
 }
 
 // Row is the slots written to a row.
-func (p *DecodeRequestPool) Row(row int) []int64 { return slices.Clone(p.rows[row]) }
+func (p *DecodeRequestPool) Row(row int) []int64 { return p.rows[row] } // the pool's own row (RequestPool.Row)
 
 // SchedulableTokenCapacity is decode.py:284-285.
 func (p *DecodeRequestPool) SchedulableTokenCapacity(physicalCapacity int) int {

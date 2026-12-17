@@ -35,7 +35,7 @@ func TestOffloadConformance(t *testing.T) {
 		// and a drafter beside it.
 		{"async", cpuTier + tightGPU + "async_scheduling: true\n", true},
 		{"pp2 async v2", "kv_offload: {connector: OffloadingConnector, cpu_bytes: 1638400, bytes_per_block: 4096, workers: 2}\n" +
-			tightGPU + "async_scheduling: true\nuse_v2_model_runner: true\npipeline_parallel_size: 2\n", true},
+			tightGPU + "async_scheduling: true\npipeline_parallel_size: 2\n", true},
 		{"async eagle3", cpuTier + tightGPU + "async_scheduling: true\nspeculative_config: {method: eagle3, num_speculative_tokens: 3}\n", true},
 		{"sync eagle3", cpuTier + tightGPU + "speculative_config: {method: eagle3, num_speculative_tokens: 3}\n", true},
 	} {
@@ -214,8 +214,9 @@ func TestOffloadRefusals(t *testing.T) {
 	}
 }
 
-// The offloading connector runs beside an MTP drafter: vLLM marks the group that holds the drafter's layer, and
-// the connector treats its trailing chunk as volatile (offloading/scheduler.py:208-232@4ba787ec). Before it was
+// The offloading connector runs beside an MTP drafter: its block hashes cover the drafter's lookahead
+// (num_hash_lookahead_tokens, offloading/scheduler.py:366, 443@3b3ffc97; 7fb48d1567 removed the EAGLE
+// group marking it read before). Before it was
 // refused for want of a diff test; the offloading-mtp* scenarios replay against vLLM's own scheduler
 // (core/connector/offloading, TestOffloadingAgainstVLLM). A request runs and its prompt is stored.
 func TestOffloadRunsBesideAnMTPDrafter(t *testing.T) {
@@ -251,7 +252,7 @@ func TestOffloadFailedTransferIsRefused(t *testing.T) {
 }
 
 // The CPU tier holds a copy of each block per worker unless the layout is replicated
-// (cpu/spec.py:106-121): 3276800 bytes of 4096-byte blocks are 200 chunks for four workers, 800
+// (cpu/spec.py:183-211@3b3ffc97): 3276800 bytes of 4096-byte blocks are 200 chunks for four workers, 800
 // for one copy.
 func TestOffloadSizesTheCPUTierPerWorkerCopy(t *testing.T) {
 	for _, c := range []struct {
@@ -272,7 +273,7 @@ func TestOffloadSizesTheCPUTierPerWorkerCopy(t *testing.T) {
 
 // A job the scheduler tells the worker to flush (a preempted request's, or one reading a block the
 // step reallocated) is done when that step's output returns, as vLLM's worker waits for it
-// before the step runs (handle_preemptions, offloading/worker.py:198-224@4ba787ec): it never waits
+// before the step runs (handle_preemptions, offloading/worker.py:219-245@3b3ffc97): it never waits
 // for a TransferDone, and the one that arrives later is accepted once and changes nothing.
 func TestOffloadFlushedJobsCompleteWithTheStep(t *testing.T) {
 	e := mustEngine(t, cpuTier+"num_gpu_blocks: 9\nmax_model_len: 128\n")
@@ -358,9 +359,9 @@ func (g *groupPricer) GroupTransferTime(t engine.Transfer, groupBlocks []int) en
 }
 
 // A pricer that prices by KV cache group is handed each offload job's GPU blocks by group
-// (GPULoadStoreSpec.group_sizes, vllm/v1/kv_offload/base.py:438-469@5df63a72), which sum to the
+// (GPULoadStoreSpec.group_sizes, vllm/v1/kv_offload/base.py:615-646@3b3ffc97), which sum to the
 // transfer's blocks: vLLM's worker copies each group's blocks over that group's layers only
-// (gpu_worker.py:395-416), so a hybrid model's job is priced by them rather than by its blocks.
+// (kv_offload/cpu/worker.py:358-379@3b3ffc97), so a hybrid model's job is priced by them rather than by its blocks.
 func TestAnOffloadTransferIsPricedByItsGroups(t *testing.T) {
 	g := &groupPricer{FixedPricer: 100, got: map[engine.TransferID][]int{}}
 	s := spec(t, cpuTier+"num_gpu_blocks: 24\nmax_model_len: 160\nkv_layers:\n"+

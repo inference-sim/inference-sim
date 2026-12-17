@@ -1,0 +1,9 @@
+name: sarvam-105b
+source:
+  provider: huggingface
+  repo: sarvamai/sarvam-105b
+  revision: abe264bdb8fb2244daadaa59ebc2020b3c139e89
+  retrieved: 2026-12-02
+licence:
+  id: Apache-2.0
+  evidence: https://huggingface.co/sarvamai/sarvam-105b/raw/abe264bdb8fb2244daadaa59ebc2020b3c139e89/README.md

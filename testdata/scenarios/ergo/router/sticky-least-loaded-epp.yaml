@@ -1,0 +1,27 @@
+# The closest llm-d router configuration to the recipe's vllm-router --policy sticky_least_loaded
+# (recipes/models/Amazon-FMR/Ergo.yaml@3b3ffc97, gb200 presets): one endpoint per DP rank (the pool's
+# data_parallel_load_balancing: external, what vLLM runs at data_parallel_size_local 1), a session
+# pinned to the rank that served its first request (session-affinity scorer, strategy session_id,
+# reading x-session-id, idle TTL 7200 s, VLLM_ROUTER_SLL_SESSION_EXPIRATION_IN_S's default), and a
+# first request sent to the rank with the fewest requests in flight. What differs: vllm-router counts
+# active sessions, this counts requests in flight; bindings refresh on use and are swept every 10 s.
+apiVersion: llm-d.ai/v1
+kind: EndpointPickerConfig
+plugins:
+- type: session-affinity-scorer
+  parameters:
+    strategy: session_id
+    sessionIdConfig:
+      evictionTtlSeconds: 7200
+- type: inflight-load-producer
+- type: active-request-scorer
+- type: max-score-picker
+- type: single-profile-handler
+schedulingProfiles:
+- name: default
+  plugins:
+  - pluginRef: session-affinity-scorer
+    weight: 100
+  - pluginRef: active-request-scorer
+    weight: 1
+  - pluginRef: max-score-picker

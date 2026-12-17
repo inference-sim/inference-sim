@@ -12,6 +12,7 @@ import (
 // command pass (X22). It must never hide the failure: the warning and the job-summary line
 // carry the failed command's exit status and the message, and the step goes on.
 func TestBestEffort_LogsTheFailureAndGoesOn(t *testing.T) {
+	t.Parallel()
 	summary := filepath.Join(t.TempDir(), "summary.md")
 	cmd := exec.Command("bash", "-c", `source scripts/lib-best-effort.sh; sh -c 'exit 7' || best_effort "could not label #5"; echo after=$?`)
 	cmd.Dir = ".."
@@ -33,6 +34,7 @@ func TestBestEffort_LogsTheFailureAndGoesOn(t *testing.T) {
 // defines a second way to swallow an exit code: the lint exemptions that remain are few and
 // each carries its reason (grep -c 'lint-ok' .github/workflows/*.yml).
 func TestBestEffort_EveryCallerSourcesIt(t *testing.T) {
+	t.Parallel()
 	files, _ := filepath.Glob(filepath.Join("..", ".github", "workflows", "*.yml"))
 	for _, f := range files {
 		raw, _ := os.ReadFile(f)

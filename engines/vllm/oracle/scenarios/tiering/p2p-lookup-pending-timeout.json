@@ -216,11 +216,17 @@
    "inst": 1
   },
   {
-   "m": "complete_store",
+   "m": "on_step_end",
    "inst": 0,
-   "ctx": "a",
-   "keys": [
-    "k1"
+   "transfers": [
+    {
+     "ctx": "a",
+     "keys": [
+      "k1"
+     ],
+     "trigger": "ON_COMPUTE",
+     "success": true
+    }
    ]
   },
   {

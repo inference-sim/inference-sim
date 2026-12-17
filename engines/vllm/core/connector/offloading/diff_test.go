@@ -19,7 +19,7 @@ import (
 	"github.com/inference-sim/inference-sim/engines/vllm/internal/upstream"
 )
 
-// eosToken is tests/v1/core/utils.py:49@4ba787ec, which the GPU mock samples last.
+// eosToken is tests/v1/core/utils.py:54@3b3ffc97, which the GPU mock samples last.
 const eosToken = 50256
 
 // pageSize is the page size the CPU chunk size is rounded up to: the scenarios state a KV page
@@ -59,7 +59,9 @@ type scenario struct {
 		KVGroups []struct {
 			Kind          string `json:"kind"`
 			SlidingWindow int    `json:"sliding_window"`
-			// Eagle marks the group as holding a drafter's layer (KVCacheGroupSpec.is_eagle_group).
+			// Eagle marks the group as holding a drafter's layer, which oracle/run_offloading.py
+			// marks is_draft. It changes no outcome: vLLM 7fb48d1567 removed EAGLE block dropping,
+			// so the Go side reads no such mark.
 			Eagle bool `json:"eagle"`
 		} `json:"kv_groups"`
 		// Mamba is the MambaSpec of every "mamba" KV group (oracle/run_offloading_mamba.py): the mode
@@ -69,7 +71,10 @@ type scenario struct {
 			CheckpointBlocks    int `json:"num_prefill_checkpoint_blocks"`
 			CheckpointAlignment int `json:"prefill_checkpoint_alignment"`
 		} `json:"mamba"`
-		PrefixCacheRetentionInterval *int `json:"prefix_cache_retention_interval"`
+		// PrefixCacheRetentionInterval is raw so that a stated null (None, dense retention) is told
+		// from an absent key (vLLM's default 0 beside Mamba groups), as run_offloading_mamba.py's
+		// cfg.get("prefix_cache_retention_interval", 0) tells them.
+		PrefixCacheRetentionInterval json.RawMessage `json:"prefix_cache_retention_interval"`
 		Transfer                     struct {
 			LoadDelay  *int `json:"load_delay"`
 			StoreDelay *int `json:"store_delay"`
@@ -183,7 +188,7 @@ func configure(t *testing.T, sc scenario) setup {
 	}
 	var spec sched.Spec
 	if sp := c.Speculative; sp != nil {
-		spec = sched.ResolveSpec(sched.SpecOptions{Method: sp.Method, NumTokens: sp.NumTokens, NextnPredictLayers: draftNextnLayers(t, sp.Draft)})
+		spec = sched.ResolveSpec(sched.SpecOptions{Method: sp.Method, NumTokens: sp.NumTokens, NextnPredictLayers: draftNextnLayers(t, sp.Draft), DraftModelType: draftModelType(t, sp.Draft)})
 	}
 	var layers []kv.Group
 	var groups []Group
@@ -192,10 +197,10 @@ func configure(t *testing.T, sc scenario) setup {
 	for _, g := range c.KVGroups {
 		switch g.Kind {
 		case "full":
-			layers = append(layers, kv.Group{Kind: kv.FullAttention, Eagle: g.Eagle})
+			layers = append(layers, kv.Group{Kind: kv.FullAttention})
 			groups = append(groups, Group{BlockSize: c.BlockSize})
 		case "sliding_window":
-			layers = append(layers, kv.Group{Kind: kv.SlidingWindow, Window: g.SlidingWindow, Eagle: g.Eagle})
+			layers = append(layers, kv.Group{Kind: kv.SlidingWindow, Window: g.SlidingWindow})
 			groups = append(groups, Group{BlockSize: c.BlockSize, Window: g.SlidingWindow, ExtraRetained: extra})
 		case "mamba":
 			m := c.Mamba
@@ -211,24 +216,21 @@ func configure(t *testing.T, sc scenario) setup {
 		groups = []Group{{BlockSize: c.BlockSize}}
 	}
 	pp := max(c.PipelineParallelSize, 1)
-	v2 := c.UseV2ModelRunner || (c.Speculative != nil && c.Speculative.Method == "dspark")
 	queue := 1
 	if c.AsyncScheduling || pp > 1 {
-		queue = engine.MaxConcurrentBatches(pp, c.AsyncScheduling, v2)
+		queue = engine.MaxConcurrentBatches(pp, c.AsyncScheduling)
 	}
-	var retention *int
-	if hasMamba {
+	retention := statedRetention(t, c.PrefixCacheRetentionInterval)
+	if hasMamba && c.PrefixCacheRetentionInterval == nil {
 		zero := 0
-		if retention = c.PrefixCacheRetentionInterval; retention == nil {
-			retention = &zero
-		}
+		retention = &zero
 	}
 	s, err := sched.New(sched.Config{RetentionInterval: retention, KVTransfer: true, // the connector this test installs (kv_transfer_config)
 		MaxNumSeqs: c.MaxNumSeqs, MaxNumBatchedTokens: c.MaxNumBatchedTokens, BlockSize: c.BlockSize,
 		NumBlocks: c.NumBlocks, MaxModelLen: c.MaxModelLen, LongPrefillTokenThreshold: c.LongPrefillTokenThreshold,
 		EnableChunkedPrefill: chunked, Policy: sched.Policy(c.SchedulingPolicy), EnablePrefixCaching: caching,
 		ReserveFullSequence: true, Watermark: c.Watermark, Spec: spec, KVGroups: resolve(layers, hasMamba),
-		Async: c.AsyncScheduling, DecodeStagger: pp, UseV2ModelRunner: v2, MaxConcurrentBatches: queue,
+		Async: c.AsyncScheduling, DecodeStagger: pp, MaxConcurrentBatches: queue, SkipIdleSteps: pp > 1, PipelineParallelSize: pp, PPMicrobatchMinTokens: 4096,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -246,13 +248,13 @@ func configure(t *testing.T, sc scenario) setup {
 	heads, head := max(c.KVPage.NumKVHeads, 1), max(c.KVPage.HeadSize, 1)
 	// A layer's page: K and V, float32, block_size tokens (AttentionSpec.page_size_bytes); one
 	// layer per group, so the worker's bytes per block are the groups' pages
-	// (_group_kv_bytes_per_block, offloading/config.py:46-58; config.py:221-224).
+	// (worker_kv_bytes_per_block, offloading/config.py:160-181@3b3ffc97).
 	perBlock := int64(2*c.BlockSize*heads*head*4) * int64(len(groups))
 	// The world size, the connector's num_workers: tp x pp (ParallelConfig.world_size).
 	workers := max(c.TensorParallelSize, 1) * pp
 	chunks := NumChunks(int64(cpuBytes), perBlock, workers, bpc, pageSize)
 	conn, err := New(Config{RetentionInterval: retention, Groups: groups, BlocksPerChunk: bpc, TokensPerHash: s.KV.HashBlockSize(), NumChunks: chunks,
-		OffloadPromptOnly: promptOnly, PrefixCaching: caching, Workers: workers, EagleGroups: eagleGroups(spec, s)})
+		OffloadPromptOnly: promptOnly, PrefixCaching: caching, Workers: workers})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -260,20 +262,6 @@ func configure(t *testing.T, sc scenario) setup {
 		t.Fatal(err)
 	}
 	return setup{s: s, conn: conn, chunks: chunks, queue: queue, spec: spec}
-}
-
-// eagleGroups is the groups the scheduler's KV manager flags as the drafter's, which the
-// connector treats as volatile (GroupOffloadConfig.is_eagle_group, offloading/scheduler.py:208-
-// 239, :265@4ba787ec): none unless the drafter's block drop is on.
-func eagleGroups(spec sched.Spec, s *sched.Scheduler) []bool {
-	out := make([]bool, s.KV.NumGroups())
-	if !spec.EagleBlockDrop {
-		return out
-	}
-	for g := range out {
-		out[g] = s.KV.GroupSpec(g).Eagle
-	}
-	return out
 }
 
 // worker is the worker mock of oracle/run_offloading.py (Worker): on a step's metadata, when the
@@ -515,9 +503,9 @@ type admissionRecord struct {
 
 // admissionOf is what a schedule's admissions count, as the oracle records it (run_offloading.py
 // prefill_stats and admission_stats): each non-preempted request that took a prefix lookup has
-// PrefillStats [prompt, local, external] (scheduler.py:1251-1257@4ba787ec), counts one prefix-cache
-// query of its prompt and hit of its local part (:1508-1511), and, with a connector, one connector
-// query of the prompt past the local hit and hit of the external tokens split by tier (:1476-1503).
+// PrefillStats [prompt, local, external] (scheduler.py:1336-1342@3b3ffc97), counts one prefix-cache
+// query of its prompt and hit of its local part (:1637-1640), and, with a connector, one connector
+// query of the prompt past the local hit and hit of the external tokens split by tier (:1605-1632).
 func admissionOf(s *sched.Scheduler, conn *Scheduler, out sched.Output) (map[string][]int, *admissionRecord) {
 	prefill := map[string][]int{}
 	adm := &admissionRecord{}
@@ -868,7 +856,7 @@ func checkProvenance(t *testing.T, scenarioPath string, tr trace) {
 	p := tr.Provenance
 	for _, c := range []struct{ field, got, want string }{
 		{"scenario_sha256", p.ScenarioSHA256, hex.EncodeToString(sum[:])},
-		{"vllm_version", strings.SplitN(p.VLLMVersion, "+", 2)[0], upstream.OracleVersion},
+		{"vllm_version", p.VLLMVersion, upstream.OracleWheelVersion},
 		{"vllm_commit", p.VLLMCommit, upstream.OracleCommit},
 		{"mock_version", p.MockVersion, mocks.Version},
 	} {
@@ -884,7 +872,7 @@ func checkProvenance(t *testing.T, scenarioPath string, tr trace) {
 
 // TestOffloadingAgainstVLLM runs every OffloadingConnector scenario under
 // oracle/scenarios/offloading through core/sched with this package's scheduler side, and compares
-// each step with the trace vLLM v0.32.0's own Scheduler and OffloadingConnectorScheduler produced
+// each step with the trace vLLM 3b3ffc97's own Scheduler and OffloadingConnectorScheduler produced
 // (testdata/golden). The target is zero mismatches.
 func TestOffloadingAgainstVLLM(t *testing.T) {
 	scenarios, err := filepath.Glob("../../../oracle/scenarios/offloading/offloading-*.json")
@@ -900,7 +888,7 @@ func TestOffloadingAgainstVLLM(t *testing.T) {
 			readJSON(t, filepath.Join("testdata", "golden", name+".json"), &want)
 			checkProvenance(t, path, want)
 			if d := earliestDivergence(want, run(t, sc)); d != "" {
-				t.Fatalf("earliest divergence from vLLM v0.33.0: %s", d)
+				t.Fatalf("earliest divergence from vLLM 3b3ffc97: %s", d)
 			}
 		})
 	}
@@ -929,7 +917,7 @@ func TestOffloadingFuzzCorpusAgainstVLLM(t *testing.T) {
 		if d := earliestDivergence(want, run(t, sc)); d != "" {
 			mismatches++
 			if mismatches <= 20 {
-				t.Errorf("%s: earliest divergence from vLLM v0.33.0: %s", name, d)
+				t.Errorf("%s: earliest divergence from vLLM 3b3ffc97: %s", name, d)
 			}
 		}
 	}
@@ -970,7 +958,7 @@ func TestCheckRefusesWhatIsNotModelled(t *testing.T) {
 func TestCapabilitiesAndTheDrafterGroupRefusal(t *testing.T) {
 	for _, cfg := range []sched.Config{
 		{MaxNumSeqs: 2, MaxNumBatchedTokens: 32, BlockSize: 4, NumBlocks: 20, MaxModelLen: 64, MaxConcurrentBatches: 3,
-			Async: true, UseV2ModelRunner: true, DecodeStagger: 2},
+			Async: true, DecodeStagger: 2},
 		{MaxNumSeqs: 2, MaxNumBatchedTokens: 64, BlockSize: 4, NumBlocks: 20, MaxModelLen: 64, MaxConcurrentBatches: 2,
 			Async: true, Spec: sched.ResolveSpec(sched.SpecOptions{Method: "dspark", NumTokens: 7})},
 	} {
@@ -983,20 +971,14 @@ func TestCapabilitiesAndTheDrafterGroupRefusal(t *testing.T) {
 			t.Errorf("SetConnector refused the OffloadingConnector beside %+v: %v", cfg, err)
 		}
 	}
-	// A drafter's own group (EAGLE-3, MTP) is built: the volatile trailing chunk is diff-tested against vLLM
-	// v0.33.0 on the offloading-eagle3-* scenarios (TestOffloadingAgainstVLLM).
-	if _, err := New(Config{Groups: []Group{{BlockSize: 4}, {BlockSize: 4, Window: 8}}, TokensPerHash: 4, NumChunks: 4,
-		EagleGroups: []bool{false, true}}); err != nil {
-		t.Errorf("a drafter's own group: %v, want built", err)
-	}
 	if _, err := New(Config{Groups: []Group{{BlockSize: 4}, {BlockSize: 8}}, TokensPerHash: 4, NumChunks: 4}); err != nil {
 		t.Errorf("groups of several block sizes: %v, want built", err)
 	}
 }
 
-// A drafter whose method drops its last block (EAGLE-3) on a scheduler with prefix caching is
-// built with lookahead block hashes unless the engine states a kv_transfer_config
-// (vllm/config/vllm.py:678-692@4ba787ec); the offloading connector is one, so the scenario
+// A drafter (EAGLE-3) on a scheduler with prefix caching keeps the hash lookahead its speculator
+// config states beside a kv_transfer_config too (_resolve_num_hash_lookahead_tokens,
+// vllm/config/vllm.py:757-766@3b3ffc97); the offloading connector is one, so the scenario
 // must run. The seeded fuzz corpus draws EAGLE-3 scenarios from oracle/gen_offloading_fuzz.py.
 func TestAnEagle3ScenarioWithPrefixCachingRunsBesideTheConnector(t *testing.T) {
 	var sc scenario
@@ -1034,4 +1016,32 @@ func resolve(layers []kv.Group, hasMamba bool) []kv.Group {
 		return layers
 	}
 	return kv.ResolveGroups(layers, false)
+}
+
+// draftModelType is a drafter checkpoint's model_type (oracle/drafts/<name>), "" for none: a
+// minimax_m3_mtp drafter is single-module MTP whatever its module count
+// (use_multi_module_mtp, vllm/config/speculative.py:2132-2146@3b3ffc97).
+func draftModelType(t *testing.T, draft string) string {
+	t.Helper()
+	if draft == "" {
+		return ""
+	}
+	var c struct {
+		ModelType string `json:"model_type"`
+	}
+	readJSON(t, filepath.Join("..", "..", "..", "oracle", "drafts", draft, "config.json"), &c)
+	return c.ModelType
+}
+
+// statedRetention is a scenario's prefix_cache_retention_interval: nil when absent or null (dense).
+func statedRetention(t *testing.T, raw json.RawMessage) *int {
+	t.Helper()
+	if raw == nil || string(raw) == "null" {
+		return nil
+	}
+	var n int
+	if err := json.Unmarshal(raw, &n); err != nil {
+		t.Fatalf("prefix_cache_retention_interval %s: %v", raw, err)
+	}
+	return &n
 }

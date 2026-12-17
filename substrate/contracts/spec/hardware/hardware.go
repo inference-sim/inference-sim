@@ -75,8 +75,7 @@ type Chip struct {
 	// FieldProvenance records, per field, a source other than the file's Provenance (design
 	// SUB-18): "datasheet", "published", or "measured:<device>". A field it does not name has
 	// the file's Provenance, so a file of datasheet figures states only its exceptions. The key
-	// is the field's wire name. A fitted or assumed value is not a catalog fact; it is a
-	// coefficient and belongs in the coefficient registry.
+	// is the field's wire name. Fitted and assumed values go in the coefficient registry.
 	FieldProvenance map[string]string `yaml:"FieldProvenance,omitempty"`
 
 	// Peak dense rates, in TFLOP/s. FP8Peak is zero on parts without native FP8.
@@ -145,6 +144,18 @@ type Chip struct {
 	// IntraRackBwGBps applies between nodes inside one rack, where that differs
 	// from the inter-rack fabric. Zero means no such tier exists on this part.
 	IntraRackBwGBps float64 `yaml:"IntraRackBwGBps,omitempty"`
+
+	// NVLinkMulticast is whether the part's GPUs share NVLink multicast memory across their NVLink
+	// domain: the CUDA device attribute CU_DEVICE_ATTRIBUTE_MULTICAST_SUPPORTED, which an engine's
+	// multicast all-reduce kernels probe (FlashInfer's is_multicast_supported) and which NCCL's NVLink
+	// SHARP transport reads. It is a packaging fact rather than a die fact: NVLink SHARP is available in
+	// third-generation NVSwitch systems with Hopper and later GPUs, so the same die has it behind an
+	// NVSwitch and not where its GPUs are wired to each other directly. A part states it, citing the
+	// source, where its catalog entry fixes the packaging (an NVL72 rack's NVLink switch trays, a PCIe
+	// card with no NVLink switch); nil means not stated (a part sold on baseboards with and without
+	// NVSwitches, such as H100 and H200 on 4- and 8-GPU HGX boards, or one whose NVSwitch the entry does
+	// not yet cite), and a consumer that needs it treats it as unknown.
+	NVLinkMulticast *bool `yaml:"NVLinkMulticast,omitempty"`
 }
 
 // The host CPU architectures a chip may state (Chip.HostCPU).
@@ -184,7 +195,7 @@ type Fabric struct {
 //
 // What a transfer to or from the tier costs is not a declared fact of a device. Every figure
 // the catalog held for a tier was a fit to one host's measurements or a representative value
-// the simulator's authors chose, and a fitted or assumed value is a coefficient (SUB-18). The
+// the simulator's authors chose, which makes it a coefficient (SUB-18). The
 // read rate, the write rate and the fixed cost per transfer are therefore registry entries,
 // scoped to the hardware they describe and named by the tier: see coefficient.OffloadTierReadRate
 // and its two companions. A file that still states read_bandwidth_mb_s, write_bandwidth_mb_s or

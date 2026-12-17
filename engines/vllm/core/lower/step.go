@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright contributors to the vLLM project
-// Derived from vllm/v1/worker/gpu/dp_utils.py at vLLM v0.34.0+0fda86a35419 (0fda86a35419c9c70dbfada224c838c10fbb62ad):
+// Derived from vllm/v1/worker/gpu/dp_utils.py at vLLM v0.35.0+3b3ffc977c2a (3b3ffc977c2acdaebfd3b02ac61ad88584266408):
 // sync_cudagraph_and_dp_padding (:44-210) and dispatch_cg_and_sync_dp (:213-325). Also
 // vllm/v1/worker/gpu/model_runner.py (gather_batch_req_state, :1270-1355; _dummy_run, :815-905),
 // vllm/v1/worker/utils.py (get_uniform_decode_token_count, :967-975),
-// vllm/v1/attention/backend.py (max_decode_query_len, :569-586) and
+// vllm/v1/attention/backend.py (max_decode_query_len, :597-615) and
 // vllm/v1/worker/gpu/spec_decode/dflash/speculator.py (_num_graph_context_tokens, :315-317, and the
 // context store, :470-491).
 
@@ -20,11 +20,12 @@ type RankBatch struct {
 	// MaxQueryLen is the largest tokens any request schedules.
 	MaxQueryLen int
 	// HasPrefill is the batch's has_prefill: some request is still prefilling its prompt
-	// (model_runner.py:1305). Such a batch leaves out the query-length bound
-	// (max_query_len = None, model_runner.py:1759-1762).
+	// (gpu/model_runner.py:1442@3b3ffc97).
 	HasPrefill bool
 	// DecodeEligible is the batch's decode_graph_eligible: no request is prefilling, or each that
-	// is runs as a one-token extension over existing context (model_runner.py:1323-1334).
+	// is runs as a one-token extension over existing context (gpu/model_runner.py:1460-1471@3b3ffc97).
+	// A batch that is not leaves out the query-length bound (max_query_len = None,
+	// gpu/model_runner.py:1914-1916@3b3ffc97); a prefilling batch that is keeps it.
 	DecodeEligible bool
 }
 
@@ -37,16 +38,19 @@ func (b RankBatch) Uniform() *int {
 	return nil
 }
 
+// queryBound is the max_query_len the batch dispatches with: none unless it is
+// decode_graph_eligible ("A query-length bound alone would admit a short prefill",
+// gpu/model_runner.py:1914-1916@3b3ffc97).
 func (b RankBatch) queryBound() *int {
-	if b.HasPrefill {
+	if !b.DecodeEligible {
 		return nil
 	}
 	return ptr(b.MaxQueryLen)
 }
 
 // DummyBatch is the batch a rank with no work runs to stay in the collective: a uniform decode of
-// decode_query_len tokens for one request (execute_dummy_batch, gpu_worker.py:1431-1437;
-// _dummy_run with uniform_decode, model_runner.py:838-850).
+// decode_query_len tokens for one request (execute_dummy_batch, v1/worker/gpu_worker.py:1616-1622@3b3ffc97;
+// _dummy_run with uniform_decode, gpu/model_runner.py:931-934@3b3ffc97).
 func DummyBatch(decodeQueryLen int) RankBatch {
 	return RankBatch{Reqs: 1, Tokens: decodeQueryLen, MaxQueryLen: decodeQueryLen, DecodeEligible: true}
 }
@@ -145,7 +149,8 @@ func SyncDP(m *GraphManager, ranks []RankBatch) ([]Launch, []Sync, error) {
 		d := m.Dispatch(r.Reqs, maxTokens, uniform, bound)
 		out[i] = Launch{Mode: d.Mode, Tokens: d.Tokens}
 		// The agreement's request bound is the ranks' largest request count, whatever graph runs
-		// (vllm/v1/worker/gpu/dp_utils.py:197-203@4ba787ec); v0.32.0 took a FULL graph's padded count.
+		// (vllm/v1/worker/gpu/dp_utils.py:170-178, 192-199, 222-229@3b3ffc97); an earlier vLLM took
+		// a FULL graph's padded count.
 		syncs[i] = Sync{Reqs: maxReqs, Tokens: d.Tokens}
 	}
 	return out, syncs, nil
@@ -157,19 +162,27 @@ func GraphContextTokens(steps, maxNumTokens, reqs int) int {
 	return min(reqs*(steps+1), maxNumTokens)
 }
 
-// MaxDecodeQueryLen is max_decode_query_len (vllm/v1/attention/backend.py:572-589@4ba787ec): the
+// MaxDecodeQueryLen is max_decode_query_len (vllm/v1/attention/backend.py:597-615@3b3ffc97): the
 // widest request a spec-as-decode attention builder treats as a decode, and so the threshold
-// above which a request launches the prefill kernels. It is 1 + num_speculative_tokens, and
-// model runner V1's parallel drafter appends that many mask slots again.
-func MaxDecodeQueryLen(specTokens *int, parallelDrafting, v2Runner bool) int {
+// above which a request launches the prefill kernels. It is 1 + num_speculative_tokens plus the
+// speculator's max_num_new_slots_for_drafting (DraftingSlots).
+func MaxDecodeQueryLen(specTokens *int, draftingSlots int) int {
 	if specTokens == nil {
 		return 1
 	}
-	q := 1 + *specTokens
-	if parallelDrafting && !v2Runner {
-		q += *specTokens
+	return 1 + *specTokens + draftingSlots
+}
+
+// DraftingSlots is SpeculativeConfig.max_num_new_slots_for_drafting
+// (vllm/config/speculative.py:2110-2119@3b3ffc97): the speculator config's, 1 for the standalone
+// autoregressive draft model, method draft_model (spec_decode/standalone_ar/config.py:24-27@3b3ffc97;
+// speculator_config.py:370), whose input retains one unsliced token, and 0 for every other
+// speculator (speculator_config.py:166-169@3b3ffc97).
+func DraftingSlots(method string) int {
+	if method == "draft_model" {
+		return 1
 	}
-	return q
+	return 0
 }
 
 // DrafterInput describes a parallel-block drafter's step (DFlash).
@@ -199,11 +212,12 @@ type DrafterPass struct {
 // Drafter is the drafter pass: the draft query rows are padded through the drafter's own graph
 // manager m (a FULL_DECODE_ONLY manager of decode query length 1+Steps), and the eager context
 // store is decided on the padded request count of the graph, not on the unpadded one
-// (dflash/speculator.py:440-491). Beside other data-parallel ranks the batch is as wide as the
-// target's agreement (_build_uniform_batch_dp_sync, spec_decode/speculator.py:547-564), but the
+// (dflash/speculator.py:234-264, 642-685@3b3ffc97). Beside other data-parallel ranks the batch is
+// as wide as the target's agreement (_build_uniform_batch_dp_sync,
+// gpu/spec_decode/speculator.py:747-765@3b3ffc97), but the
 // drafter dispatches afresh on its own manager even when the target's ranks agreed to run eager:
 // the rebuilt agreement carries eager=False, so dispatch_cg_and_sync_dp reads no eager reuse
-// (dp_utils.py:261). The oracle runs both functions (oracle/lower/extract.py, "drafter").
+// (gpu/dp_utils.py:293@3b3ffc97). The oracle runs both functions (oracle/lower/extract.py, "drafter").
 func Drafter(m *GraphManager, in DrafterInput) (DrafterPass, error) {
 	nq := 1 + in.Steps
 	if in.Steps < 1 || in.Reqs < 1 {
@@ -213,7 +227,7 @@ func Drafter(m *GraphManager, in DrafterInput) (DrafterPass, error) {
 	if in.Sync != nil {
 		if in.Reqs > in.Sync.Reqs {
 			return DrafterPass{}, fmt.Errorf("lower: a drafter batch of %d requests beside an agreement that covers %d "+
-				"(spec_decode/speculator.py:553-555)", in.Reqs, in.Sync.Reqs)
+				"(_build_uniform_batch_dp_sync, vllm/v1/worker/gpu/spec_decode/speculator.py:753-756@3b3ffc97)", in.Reqs, in.Sync.Reqs)
 		}
 		tokens = in.Sync.Reqs * nq
 	}

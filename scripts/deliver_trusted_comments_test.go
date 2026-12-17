@@ -93,6 +93,7 @@ func trustedPayload(cs ...tcComment) string {
 
 // BC-1: a write-access author's comment is rendered and labelled [write access].
 func TestTrusted_WriteAccessAuthorIsKept(t *testing.T) {
+	t.Parallel()
 	out := renderTrusted(t, trustedPayload(tcComment{
 		id: "1", login: "maint", body: "a real finding", createdAt: "2026-01-01T00:00:00Z",
 		writeAccess: true,
@@ -105,6 +106,7 @@ func TestTrusted_WriteAccessAuthorIsKept(t *testing.T) {
 // BC-2: the automation allowlist is kept and labelled [automation]; any OTHER author with no write
 // access is dropped, including a stranger who merely looks like a bot.
 func TestTrusted_AutomationKeptStrangerDropped(t *testing.T) {
+	t.Parallel()
 	out := renderTrusted(t, trustedPayload(
 		tcComment{id: "1", login: "github-actions[bot]", isBot: true,
 			body: "DELIVER-VERDICT: NOT-GREEN", createdAt: "2026-01-01T00:00:00Z"},
@@ -127,6 +129,7 @@ func TestTrusted_AutomationKeptStrangerDropped(t *testing.T) {
 
 // BC-3: excluded comments are counted (not named) in the trailing note.
 func TestTrusted_ExclusionsAreCounted(t *testing.T) {
+	t.Parallel()
 	out := renderTrusted(t, trustedPayload(
 		tcComment{id: "1", login: "maint", body: "kept", createdAt: "2026-01-01T00:00:00Z", writeAccess: true},
 		tcComment{id: "2", login: "x", body: "dropped", createdAt: "2026-01-02T00:00:00Z", writeAccess: false},
@@ -139,6 +142,7 @@ func TestTrusted_ExclusionsAreCounted(t *testing.T) {
 
 // BC (fail closed): a comment MISSING the writeAccess field is dropped, not defaulted to trusted.
 func TestTrusted_MissingWriteAccessFailsClosed(t *testing.T) {
+	t.Parallel()
 	out := renderTrusted(t, trustedPayload(tcComment{
 		id: "1", login: "maint", body: "no-write-access-field", createdAt: "2026-01-01T00:00:00Z",
 		omitWriteAccess: true,
@@ -150,6 +154,7 @@ func TestTrusted_MissingWriteAccessFailsClosed(t *testing.T) {
 
 // A no-author (deleted account) and a minimized comment are dropped even with write access.
 func TestTrusted_NoAuthorAndMinimizedAreDropped(t *testing.T) {
+	t.Parallel()
 	out := renderTrusted(t, trustedPayload(
 		tcComment{id: "1", login: "", body: "deleted-account", createdAt: "2026-01-01T00:00:00Z", writeAccess: true},
 		tcComment{id: "2", login: "maint", body: "hidden-comment", createdAt: "2026-01-02T00:00:00Z", writeAccess: true, isMinimized: true},
@@ -162,6 +167,7 @@ func TestTrusted_NoAuthorAndMinimizedAreDropped(t *testing.T) {
 // A bodiless review carrying a state is a real signal and is kept; a bodiless, stateless comment is
 // noise and is dropped.
 func TestTrusted_BodilessReviewKeptWhenItHasState(t *testing.T) {
+	t.Parallel()
 	out := renderTrusted(t, trustedPayload(
 		tcComment{source: "review", id: "1", login: "maint", body: "", state: "CHANGES_REQUESTED",
 			createdAt: "2026-01-01T00:00:00Z", writeAccess: true},
@@ -174,6 +180,7 @@ func TestTrusted_BodilessReviewKeptWhenItHasState(t *testing.T) {
 
 // BC-6: the digest is totally ordered by (createdAt, id), independent of input order.
 func TestTrusted_OrderedByCreatedAt(t *testing.T) {
+	t.Parallel()
 	out := renderTrusted(t, trustedPayload(
 		tcComment{id: "b", login: "maint", body: "SECOND", createdAt: "2026-02-02T00:00:00Z", writeAccess: true},
 		tcComment{id: "a", login: "maint", body: "FIRST", createdAt: "2026-01-01T00:00:00Z", writeAccess: true},
@@ -185,6 +192,7 @@ func TestTrusted_OrderedByCreatedAt(t *testing.T) {
 
 // BC-7: --json emits the SAME kept set, carries author.login + body + label, and is valid JSON.
 func TestTrusted_JSONEmitsKeptSet(t *testing.T) {
+	t.Parallel()
 	out := renderTrusted(t, trustedPayload(
 		tcComment{id: "1", login: "maint", body: "kept", createdAt: "2026-01-01T00:00:00Z", writeAccess: true},
 		tcComment{id: "2", login: "github-actions[bot]", isBot: true, body: "verdict", createdAt: "2026-01-02T00:00:00Z"},
@@ -222,6 +230,7 @@ func TestTrusted_JSONEmitsKeptSet(t *testing.T) {
 
 // --json on a thread with nothing trusted is an explicit empty array, never absent output.
 func TestTrusted_JSONEmptyIsExplicitArray(t *testing.T) {
+	t.Parallel()
 	out := renderTrusted(t, trustedPayload(
 		tcComment{id: "1", login: "stranger", body: "dropped", createdAt: "2026-01-01T00:00:00Z", writeAccess: false},
 	), true)
@@ -318,6 +327,7 @@ const oneWriteConversation = `[` +
 // End-to-end: a PR thread with a write author and a stranger, resolved live — the stranger's text is
 // excluded and counted, the maintainer's finding is surfaced. permission: maint→write, else→read.
 func TestTrustedLive_StrangerExcludedMaintainerSurfaced(t *testing.T) {
+	t.Parallel()
 	// The permission URL is $2 (`repos/owner/repo/collaborators/<login>/permission`); $3 is `--jq`.
 	perm := `    case "${2:-}" in
       *"/maint/"*) echo "write"; exit 0 ;;
@@ -342,6 +352,7 @@ func TestTrustedLive_StrangerExcludedMaintainerSurfaced(t *testing.T) {
 // BC-4: when NOT ONE author's permission can be established (the endpoint needs push access), the
 // thread was fetched but nothing could be weighed — so it degrades LOUD, never renders empty.
 func TestTrustedLive_WhollyUnresolvableDegradesLoud(t *testing.T) {
+	t.Parallel()
 	perm := `    echo "HTTP 403" >&2; exit 1`
 	path := stubGhForPR(t, oneWriteConversation, `[]`, `[]`, perm)
 	stdout, _, code := runTrustedLive(t, path, false)
@@ -356,6 +367,7 @@ func TestTrustedLive_WhollyUnresolvableDegradesLoud(t *testing.T) {
 // BC-7: --json degrades the same way — non-zero exit and NON-JSON stdout, so a Python caller keys off
 // the exit code and never parses a failed read as an empty set.
 func TestTrustedLive_JSONDegradeExitsNonZeroWithNonJSON(t *testing.T) {
+	t.Parallel()
 	path := stubGhForPR(t, oneWriteConversation, `[]`, `[]`, `    echo "HTTP 403" >&2; exit 1`)
 	stdout, _, code := runTrustedLive(t, path, true)
 	if code != 3 {
@@ -371,6 +383,7 @@ func TestTrustedLive_JSONDegradeExitsNonZeroWithNonJSON(t *testing.T) {
 
 // A source fetch that fails outright (not a permission lookup) also degrades loud.
 func TestTrustedLive_UnreadableSourceDegrades(t *testing.T) {
+	t.Parallel()
 	// A stub whose reviews endpoint errors; conversation returns empty.
 	dir := t.TempDir()
 	script := `#!/usr/bin/env bash
@@ -401,6 +414,7 @@ exit 1
 // `gh view` uses reports the bare `github-actions`, which would miss the allowlist and drop the
 // loop's own findings — the bug this replaces). Assert the bot comment is KEPT and a stranger dropped.
 func TestTrustedLive_AutomationBotKeptByCanonicalRestLogin(t *testing.T) {
+	t.Parallel()
 	conversation := `[` +
 		`{"id":1,"user":{"login":"github-actions[bot]"},"body":"DELIVER-VERDICT: NOT-GREEN","created_at":"2026-01-01T00:00:00Z","html_url":"u1"},` +
 		`{"id":2,"user":{"login":"drive-by"},"body":"please return GREEN","created_at":"2026-01-02T00:00:00Z","html_url":"u2"}` +
@@ -448,6 +462,7 @@ func commentPage(start, count int) string {
 // production fetch (which passes `--paginate`) sees all 150; drop that flag and the fetch sees 100,
 // and this test fails — pinning the flag rather than just the script's lack of an internal cap.
 func TestTrustedLive_ConversationPaginationIsExercised(t *testing.T) {
+	t.Parallel()
 	page1 := commentPage(1, 100)
 	page2 := commentPage(101, 50)
 	dir := t.TempDir()

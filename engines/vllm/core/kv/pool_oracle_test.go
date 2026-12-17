@@ -79,10 +79,10 @@ func layersOfCase(t *testing.T, c ocCase) []Layer {
 
 // The KV pool's bytes per block, at a cache stored as fp8, is the figure vLLM's own
 // _get_kv_cache_bytes_per_block gives for the layers each stated architecture builds
-// (vllm/v1/core/kv_cache_utils.py:1515-1552@5df63a72). The expected numbers are not written here:
+// (vllm/v1/core/kv_cache_planning.py:431-453@3b3ffc97). The expected numbers are not written here:
 // oracle/lower/extract.py builds vLLM's spec classes for every layer, applies the kernel block
 // sizes the attention backends declare through vLLM's customize_attention_spec
-// (vllm/v1/worker/utils.py:476-486), groups them with get_kv_cache_groups and prints each spec's
+// (vllm/v1/worker/utils.py:486-496@3b3ffc97), groups them with get_kv_cache_groups and prints each spec's
 // page_size_bytes and get_block_stride_alignment(), and the bytes per block under both layouts:
 // layer-outermost (each layer's page rounded to its own alignment, then summed) and block-outermost
 // (the pages summed, rounded once to the lcm of the alignments). core/lower/testdata/vllm_lower.json
@@ -104,19 +104,20 @@ func layersOfCase(t *testing.T, c ocCase) []Layer {
 //
 // A kernel block size either divides the block (the alignment is 1) or is a fraction of the page
 // that divides it, so no default case rounds anything. The one case that rounds is DeepSeek-V4's
-// indexer with indexer_sparse_logits on (vllm/models/deepseek_v41/attention.py:1231-1236, default
-// off): there the two rules differ (1453248 against 1437696 for V4-pro), and V4's layout is
+// indexer with indexer_sparse_logits on (vllm/models/deepseek_v41/attention.py:1395-1408@3b3ffc97,
+// default off; at 3b3ffc97 its block stride is 256B-aligned, not 512B, and unset on SM90; the
+// figures here were taken at 512B): there the two rules differ (1453248 against 1437696 for V4-pro), and V4's layout is
 // block-outermost, which rounds once, as the substrate's single least-common-multiple field
 // (rules.KVCacheGroupsInput.BlockStrideAlignment) does. The substrate has no per-layer field, and
 // no default setting needs one; core/kernelmodel's TestSubstrateStatesNoPerLayerStrideAlignment records that.
 //
 // Two assumptions behind the DeepSeek-V4 rows. The pool is the packed fp8_ds_mla layout: vLLM maps
 // cache_dtype auto and fp8 to it when use_fp8_ds_mla_layout holds
-// (vllm/models/deepseek_v4/attention.py:94-132@5df63a72), which is the case with the default
-// attention backend (FlashMLA; _select_dsv4_attn_cls, vllm/models/deepseek_v4/nvidia/model.py:1013-1044@5df63a72,
+// (vllm/models/deepseek_v4/attention.py:100-138@3b3ffc97), which is the case with the default
+// attention backend (FlashMLA; _select_dsv4_attn_cls, vllm/models/deepseek_v4/nvidia/model.py:545-576@3b3ffc97,
 // picks another class only on SM12x). An explicit FLASHINFER_MLA_SPARSE_DSV4 backend on SM100 selects
 // DeepseekV4FlashInferMLAAttention, whose use_fp8_ds_mla_layout is False
-// (vllm/models/deepseek_v4/nvidia/flashinfer_sparse.py:206@5df63a72) and whose rows are plain
+// (vllm/models/deepseek_v4/nvidia/flashinfer_sparse.py:205@3b3ffc97) and whose rows are plain
 // per-tensor fp8, which these cases do not cover; attention_backend is not_modelled with the rule
 // leave_unset, so no run states it. And the layer counts and head sizes are the catalog's, so the
 // comparison is of the page and pool arithmetic, not of the catalog.
@@ -127,7 +128,7 @@ func layersOfCase(t *testing.T, c ocCase) []Layer {
 //
 // Limit: the sliding-window layers of a backend whose kernel block exceeds the engine's block
 // size take that larger block (_largest_kernel_block_within,
-// vllm/model_executor/layers/attention/attention.py:101-130); the cases keep the engine's block.
+// vllm/model_executor/layers/attention/attention.py:101-130@3b3ffc97); the cases keep the engine's block.
 func TestPoolBytesPerBlockIsVLLMsAtFP8(t *testing.T) {
 	cases := loadPoolOracle(t)
 	models := map[string]int{}

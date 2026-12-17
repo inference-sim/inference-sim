@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright contributors to the vLLM project
-// Derived from vllm/distributed/kv_transfer/kv_connector/v1/multi_connector.py at vLLM v0.34.0+0fda86a35419 (0fda86a35419c9c70dbfada224c838c10fbb62ad).
+// Derived from vllm/distributed/kv_transfer/kv_connector/v1/multi_connector.py at vLLM v0.35.0+3b3ffc977c2a (3b3ffc977c2acdaebfd3b02ac61ad88584266408).
 
 // Package multi is the scheduler side of vLLM's MultiConnector
-// (vllm/distributed/kv_transfer/kv_connector/v1/multi_connector.py:142@0fda86a3): an ordered list
+// (vllm/distributed/kv_transfer/kv_connector/v1/multi_connector.py:142@3b3ffc97): an ordered list
 // of child connectors behind the one Connector the scheduler calls. Each hook goes to every child
 // in order; the one choice the wrapper makes is which child loads a request's KV: the first, in
-// the configured order, that reports matched tokens (get_num_new_matched_tokens, :505-527). It
+// the configured order, that reports matched tokens (get_num_new_matched_tokens, :527-549). It
 // saves to all of them. The worker side, which moves the bytes, is the transport.
 //
 // It composes the scheduler sides this repository models, NIXL (core/connector/nixl) and the
@@ -25,12 +25,12 @@ type Child struct {
 	Name string
 	Conn sched.Connector
 	// Producer is whether the child's own kv_role is a producer role (KVTransferConfig.is_kv_producer
-	// of the child's config, multi_connector.py:174-190@5df63a72): the default of requires_kv_delivery
-	// for a child that does not state it (base.py:196-206@5df63a72).
+	// of the child's config, multi_connector.py:181-197@3b3ffc97): the default of requires_kv_delivery
+	// for a child that does not state it (base.py:227-237@3b3ffc97).
 	Producer bool
 }
 
-// Meta is MultiKVConnectorMetadata (multi_connector.py:49-52): each child's build_connector_meta
+// Meta is MultiKVConnectorMetadata (multi_connector.py:51-53@3b3ffc97): each child's build_connector_meta
 // result, in child order. Step.KVConnectorMetadata carries it.
 type Meta []any
 
@@ -42,7 +42,7 @@ func (m Meta) At(i int) any {
 	return m[i]
 }
 
-// WorkerMeta is MultiKVConnectorWorkerMetadata (multi_connector.py:55-72): each child's worker
+// WorkerMeta is MultiKVConnectorWorkerMetadata (multi_connector.py:57-73@3b3ffc97): each child's worker
 // metadata (kv_connector_worker_meta) in child order, nil for a child whose worker reported none.
 // TransferOutcome.WorkerMeta carries it.
 type WorkerMeta []any
@@ -64,7 +64,7 @@ type Connector struct {
 func New(children []Child) (*Connector, error) {
 	if len(children) == 0 {
 		return nil, fmt.Errorf("multi: MultiConnector needs at least one child connector " +
-			"(kv_connector_extra_config connectors, multi_connector.py:285-308@0fda86a3)")
+			"(kv_connector_extra_config connectors, multi_connector.py:308-330@3b3ffc97)")
 	}
 	c := &Connector{children: append([]Child(nil), children...), chosen: map[string]int{}, hma: true,
 		caps: sched.Capabilities{HybridGroups: true, Drafters: true, ConcurrentBatches: true, PackedGroups: true,
@@ -97,8 +97,8 @@ func New(children []Child) (*Connector, error) {
 func (c *Connector) ConnectorModels() sched.Capabilities { return c.caps }
 
 // LoadedGroups implements sched.GroupLoader: the groups the chosen child's load restores
-// (MultiConnector.get_loaded_kv_cache_group_ids, multi_connector.py:447-449@4ba787ec). A child that
-// states none restores the prefix-cacheable groups (base.py:505-515), which no bounded-replay window
+// (MultiConnector.get_loaded_kv_cache_group_ids, multi_connector.py:523-525@3b3ffc97). A child that
+// states none restores the prefix-cacheable groups (kv_connector/v1/base.py:597-605@3b3ffc97), which no bounded-replay window
 // is, so it restores none of the groups the scheduler asks about (sched.GroupLoader's only use).
 func (c *Connector) LoadedGroups(r *sched.Request, all []int) []int {
 	i, ok := c.chosen[r.ID]
@@ -138,6 +138,18 @@ func (c *Connector) RequiresKVDelivery() bool {
 	for _, ch := range c.children {
 		d, ok := ch.Conn.(sched.KVDelivery)
 		if (ok && d.RequiresKVDelivery()) || (!ok && ch.Producer) {
+			return true
+		}
+	}
+	return false
+}
+
+// HasUnorderedLoads is has_unordered_loads
+// (vllm/distributed/kv_transfer/kv_connector/v1/multi_connector.py:268-270@3b3ffc97): any child's
+// beyond its consumer role, which the scheduler checks itself.
+func (c *Connector) HasUnorderedLoads() bool {
+	for _, ch := range c.children {
+		if u, ok := ch.Conn.(sched.UnorderedLoads); ok && u.HasUnorderedLoads() {
 			return true
 		}
 	}
@@ -208,19 +220,19 @@ func (c *Connector) Finished(r *sched.Request, computedBlockIDs []int) bool {
 func (c *Connector) FinishedAllGroups(r *sched.Request, blockIDs [][]int) bool {
 	if !c.hma {
 		if len(blockIDs) != 1 {
-			panic("multi: HMA with several KV cache groups requires every child to support HMA (multi_connector.py:690-694@0fda86a3)")
+			panic("multi: HMA with several KV cache groups requires every child to support HMA (multi_connector.py:712-716@3b3ffc97)")
 		}
 		return c.Finished(r, blockIDs[0])
 	}
 	return c.finished(r, func(ch Child) bool { return ch.Conn.(sched.SupportsHMA).FinishedAllGroups(r, blockIDs) })
 }
 
-// finished is _aggregate_request_finished (:542-571): every child is called, the blocks are held
+// finished is _aggregate_request_finished (multi_connector.py:654-684@3b3ffc97): every child is called, the blocks are held
 // if any child holds them, and the request's chosen child is forgotten. vLLM also counts the
 // children that hold them (async_saves) and, above one, makes the worker report the request's
 // finished_sending once per holder (_extra_async_saves). That is not modelled: it needs two
 // children that both hold a finished request's blocks, and of the children modelled only NIXL does
-// (the offloading connector never does, offloading/scheduler.py:2005-2044).
+// (the offloading connector never does, offloading/scheduler.py:1907-1956@3b3ffc97).
 func (c *Connector) finished(r *sched.Request, one func(Child) bool) bool {
 	hold := false
 	for _, ch := range c.children {

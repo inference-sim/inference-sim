@@ -585,13 +585,14 @@ def scheduler_policies(src):
 
 
 def registry_loads(src, rel):
-    """The lines of rel that load a registered name's module: the import inside a register_*
-    method's lazy loader."""
+    """The lines of rel that load a registered name's module: the import inside a register or
+    register_* method's lazy loader (CopyEngineFactory.register's load, whose names only vLLM's own
+    platform code passes: vllm/v1/kv_offload/cpu/platforms/cuda.py:205-206@3b3ffc97)."""
     out = set()
     for node in ast.walk(parse(src, rel)):
-        if isinstance(node, ast.FunctionDef) and node.name.startswith("register_"):
+        if isinstance(node, ast.FunctionDef) and (node.name == "register" or node.name.startswith("register_")):
             for inner in ast.walk(node):
-                if isinstance(inner, ast.FunctionDef) and inner.name == "loader":
+                if isinstance(inner, ast.FunctionDef) and inner.name in ("loader", "load"):
                     out.update(range(inner.lineno, inner.end_lineno + 1))
     return out
 

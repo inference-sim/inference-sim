@@ -4,6 +4,7 @@ package engineconfig
 
 import (
 	"encoding/json"
+	"github.com/inference-sim/inference-sim/engines/vllm/internal/upstream"
 	"math"
 	"path/filepath"
 	"slices"
@@ -15,9 +16,11 @@ import (
 	"github.com/inference-sim/inference-sim/engines/vllm/internal/testgz"
 )
 
-// syntheticAcceptanceRecord is oracle/synthetic_acceptance's output: vLLM v0.32.0's own
+// syntheticAcceptanceRecord is oracle/synthetic_acceptance's output: vLLM's own
 // SpeculativeConfig._resolve_synthetic_acceptance_rates over a grid of (num_speculative_tokens,
-// length), valid and not.
+// length), valid and not. It was recorded at the commit it states; the function and the
+// synthetic-only refusal it reads are the same lines at the pin (vllm/config/speculative.py:653-685,
+// 2015-2018@3b3ffc97), and CI's oracle-vllm job checks the record against the pin's source.
 type syntheticAcceptanceRecord struct {
 	Commit               string `json:"commit"`
 	LengthNeedsSynthetic bool   `json:"length_needs_synthetic"`
@@ -39,8 +42,8 @@ func loadSyntheticAcceptance(t *testing.T) syntheticAcceptanceRecord {
 	if err := json.Unmarshal(raw, &r); err != nil {
 		t.Fatal(err)
 	}
-	if r.Commit != "4ba787ec9959e566d3b587a796dff07673324da5" {
-		t.Fatalf("the record is for commit %s, not the pinned release", r.Commit)
+	if r.Commit != upstream.Commit {
+		t.Fatalf("the record is for commit %s, not the pin %s", r.Commit, upstream.Commit)
 	}
 	return r
 }

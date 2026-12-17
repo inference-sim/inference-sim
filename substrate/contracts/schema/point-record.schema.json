@@ -88,6 +88,7 @@
             "busy_share",
             "cache_hit_rate",
             "decode_busy_share",
+            "decode_step_mean_ms",
             "e2e_mean_ms",
             "e2e_p50_ms",
             "e2e_p90_ms",

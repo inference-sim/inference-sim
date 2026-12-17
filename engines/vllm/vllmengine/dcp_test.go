@@ -68,7 +68,7 @@ func dcpScenario(t *testing.T, dcp string) string {
 func lowered(t *testing.T, dcp string) plan.Lowered {
 	t.Helper()
 	Register()
-	p, err := open(engine.Spec{Kind: "vllm", UpstreamVersion: "0.34.0+0fda86a35419",
+	p, err := open(engine.Spec{Kind: "vllm", UpstreamVersion: "0.35.0+3b3ffc977c2a",
 		Roots: map[string]string{RootScenario: dcpScenario(t, dcp)}}, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -80,7 +80,7 @@ func dcpEngine(t *testing.T, dcp string) engine.Engine {
 	t.Helper()
 	Register()
 	path := dcpScenario(t, dcp)
-	e, err := engine.New(engine.Spec{Kind: "vllm", UpstreamVersion: "0.34.0+0fda86a35419", Roots: map[string]string{RootScenario: path}})
+	e, err := engine.New(engine.Spec{Kind: "vllm", UpstreamVersion: "0.35.0+3b3ffc977c2a", Roots: map[string]string{RootScenario: path}})
 	if err != nil {
 		t.Fatalf("dcp %s: %v", dcp, err)
 	}

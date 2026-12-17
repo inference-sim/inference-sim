@@ -23,6 +23,7 @@ import (
 // the decision env, override present) AND ORDER (producer before consumer), not mere presence, so
 // a detached step, a step placed after the decision, or an unconsumed signal cannot pass.
 func TestDeliverVerifyGuardsUnauthorizedClaudeMdEdits(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join("..", ".github", "workflows", "deliver-verify.yml")
 	raw, err := os.ReadFile(path)
 	if err != nil {

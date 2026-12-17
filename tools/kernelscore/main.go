@@ -60,7 +60,7 @@ func main() {
 	seed := flag.Int64("seed", 42, "")
 	framework := flag.String("framework", "", "restrict to one framework (vllm, sglang, trt)")
 	verbose := flag.Bool("verbose", false, "print every point")
-	blis := flag.String("blis", "", "path of the blis binary every point is simulated with (`go build -o blis main.go`); required")
+	blis := flag.String("blis", "", "path of the blis binary every point is simulated with (`go build -o blis .`); required")
 	gaps := flag.String("gaps", "", "write the coverage-gap report here (default stderr; never stdout)")
 	flag.Parse()
 	if err := harness.RequireBlis(*blis); err != nil {

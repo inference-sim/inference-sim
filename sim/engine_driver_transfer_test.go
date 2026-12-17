@@ -89,7 +89,7 @@ func TestEngineDriver_APullIsPricedFromTheMoveTheEngineStates(t *testing.T) {
 		got, pulled, at = demand, tokens, now
 	}
 	peer := plan.Endpoint{Node: 3, Rack: 2}
-	d.AddRemote(&Request{ID: "r", InputTokens: tokens(40), OutputTokens: tokens(2), State: StateWaitingForRemoteKVs}, peer, 5)
+	d.AddRemote(&Request{ID: "r", InputTokens: tokens(40), OutputTokens: tokens(2), State: StateWaitingForRemoteKVs}, peer, 0, 5)
 
 	if eng.peer["r"] != peer {
 		t.Errorf("the engine was told its peer is %+v, want %+v", eng.peer["r"], peer)
@@ -197,7 +197,7 @@ func TestEngineDriver_APullCarriesTheBlocksTheEngineStates(t *testing.T) {
 	d := NewEngineDriver(eng, EngineDriverConfig{Horizon: 1 << 40, Environment: pe})
 	var blocks int64
 	d.OnPullPriced = func(_ *Request, _, b int64, _ kernel.TransferDemand, _ int64) { blocks = b }
-	d.AddRemote(&Request{ID: "r", InputTokens: tokens(40), OutputTokens: tokens(2), State: StateWaitingForRemoteKVs}, plan.Endpoint{Node: 3}, 5)
+	d.AddRemote(&Request{ID: "r", InputTokens: tokens(40), OutputTokens: tokens(2), State: StateWaitingForRemoteKVs}, plan.Endpoint{Node: 3}, 0, 5)
 	if blocks != 7 {
 		t.Errorf("the host received %d blocks for a pull the engine states as 7", blocks)
 	}

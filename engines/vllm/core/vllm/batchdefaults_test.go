@@ -7,8 +7,8 @@ import (
 	"github.com/inference-sim/inference-sim/engines/vllm/core/engineconfig"
 )
 
-// ResolveBatch is vLLM v0.32.0's resolution of an unstated max_num_seqs and
-// max_num_batched_tokens (vllm/engine/arg_utils.py:2893-2985, 3097-3186@5df63a72), one case
+// ResolveBatch is vLLM 3b3ffc97's resolution of an unstated max_num_seqs and
+// max_num_batched_tokens (vllm/engine/arg_utils.py:3023-3123, 3235-3324@3b3ffc97), one case
 // per branch of the rule; a stated value is kept whatever the branch.
 func TestResolveBatchFollowsVLLMsRule(t *testing.T) {
 	const g = int64(1) << 30
@@ -29,6 +29,11 @@ func TestResolveBatchFollowsVLLMsRule(t *testing.T) {
 		{"exactly 70 GiB", with(func(i *BatchInput) { i.DeviceMemoryBytes = 70 * g }), 1024, 8192, "", ""},
 		{"an 80 GiB A100, by name", with(func(i *BatchInput) { i.DeviceMemoryBytes, i.DeviceName = 80*g, "NVIDIA A100-SXM4-80GB" }),
 			256, 2048, "", ""},
+		// GB10 (compute capability 12.1) has the memory but stays on the small tier (2631afd3fe).
+		{"a GB10 of 70 GiB or more", with(func(i *BatchInput) { i.DeviceMemoryBytes, i.GB10 = 119*g, true }),
+			256, 2048, "", ""},
+		{"a GB10 of 160 GiB or more is not excluded", with(func(i *BatchInput) { i.DeviceMemoryBytes, i.GB10 = 160*g, true }),
+			1024, 16384, "", ""},
 		{"below 70 GiB (l40s)", with(func(i *BatchInput) { i.DeviceMemoryBytes, i.DeviceName = 48*g, "l40s" }), 256, 2048, "", ""},
 		{"batched data-parallel MoE", with(func(i *BatchInput) { i.DeviceMemoryBytes, i.BatchedDPMoE = 141*g, true }),
 			// max_num_seqs then caps at the 256-token budget: 1024 -> 256.

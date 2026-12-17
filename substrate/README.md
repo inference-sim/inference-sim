@@ -15,7 +15,7 @@ Go doc comments, the CLI output and the JSON Schemas under `contracts/schema`.
 
 | Directory | What it holds |
 |---|---|
-| `contracts/` | the interfaces (`engine.Engine`, the kernel interface, the router contract), the document types of `contracts/spec`, their validators, the JSON Schemas, the invariant registry and the conformance suites |
+| `contracts/` | the interfaces (`engine.Engine`, the kernel interface, the router contract), the document types of `contracts/spec`, their validators, the JSON Schemas, the invariant registry, the conformance suites and the plugin registration, configuration and provenance rules every seam shares (`contracts/plugin`, `contracts/plugin/pluginconfig`, `contracts/plugin/pluginrecord` and the Result's plugin record, `contracts/spec/result/pluginrec`), with the plugins' base conformance laws (`contracts/conformance/plugintest`) and static check (`contracts/conformance/plugincheck`), all experimental: outside the API-compatibility check until they graduate, inference-sim/inference-sim#2888; and the first seam on them, the control-loop contract (`contracts/controlloop`) with its conformance suite (`contracts/conformance/controllooptest`) and the reading of a deployment's control-loop list (`contracts/controlloop/controlloopconfig`), experimental too, inference-sim/inference-sim#2826 |
 | `catalog/` | declared facts: chips, networks, storage devices, workloads, the router table, and models, each with its vendor `config.json` and the graph derived from it |
 | `registry/` | coefficient sets, each coefficient with its method, sources and data units, and the scripts that fit them |
 | `kernel/` | the cost model, in Go |
@@ -23,6 +23,10 @@ Go doc comments, the CLI output and the JSON Schemas under `contracts/schema`.
 | `load/` | the loader that reads the catalog and the registry from a path or from the embedded copy |
 | `validate/` | the catalog, registry and measurement validators and their commands |
 | `tools/` | repository tools (the pull-request checks, the invariant renderer, the schema generator) |
+
+Deployment pools may optionally state ordered `gpu_placements` with zero-based `node` and `gpu` indices. When used, every pool must state a nonempty, disjoint allocation and each complete TP group must fit one physical node. PP and DP must be 1; PCP and local DP are unset or 1. `nodes` counts distinct allocated nodes; unused GPUs are allowed. Without explicit allocations, pools retain the disjoint whole-node, exact-fill placement contract. The field is documented in `contracts/spec/deployment` and published in `contracts/schema/deployment.schema.json`.
+
+Explicit placement is supported for vLLM and colocated SGLang. Disaggregated SGLang (P/D) requires whole-node placement and rejects `gpu_placements`.
 
 ## Connections
 
@@ -41,7 +45,7 @@ go run ./validate/cmd/validate-catalog catalog # every catalog entry
 go run ./validate/cmd/validate-registry registry
 (cd catalog && python3 scripts/derive_graph.py --check)   # graphs match their vendor configs
 go run ./tools/schemagen                       # regenerate the JSON Schemas
-go run ./tools/invariants render               # regenerate the invariant block of AGENTS.md
+(cd .. && go run ./substrate/tools/invariants render -design <blis-design checkout>)  # regenerate the AGENTS.md blocks
 ```
 
 CI runs these as the `substrate-*` jobs of `.github/workflows/ci.yml`, together with the cost

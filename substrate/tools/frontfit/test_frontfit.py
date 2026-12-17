@@ -843,3 +843,22 @@ def test_the_artifact_records_the_support_of_its_training_data(tmp_path):
     assert dims and set(dims) <= set(F.SUPPORT_COLUMNS)
     assert not {"instances", "router", "scheduler"} & set(dims)
     assert json.load(open(out / "artifact.json"))["training_support"] == art["training_support"]
+
+
+# ------------------------------------------------------------------ design 15.5: a stage is fitted to blis run's values
+def test_an_artifact_fitted_to_run_names_no_evaluator_and_loads_as_before(fitted):
+    tmp, out, roles, art = fitted
+    assert "evaluator" not in art
+
+
+def test_a_result_with_an_evaluator_section_is_refused(tmp_path):
+    # A stale blis estimate Result (the command is removed) states an evaluator section. frontfit
+    # refuses it rather than fitting a run stage to blis estimate's values (design 15.5).
+    make_operator(tmp_path)
+    p = sorted((tmp_path / "simulated").iterdir())[0]
+    d = json.load(open(p))
+    d["evaluator"] = {"command": "estimate"}
+    json.dump(d, open(p, "w"))
+    with pytest.raises(F.Refusal, match="blis estimate"):
+        F.run(F.parser().parse_args(argv(tmp_path, tmp_path / "out")))
+    assert not (tmp_path / "out").exists()

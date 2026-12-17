@@ -11,10 +11,11 @@ this repository. The per-PR workflow ([PR Workflow](pr-workflow.md)) and the sta
 
 1. `go.mod`: the fork's `replace` at its `vX.Y.Z-blis.N` tag, or, while the fork pull request is
    open, at its exact pushed head marked `TEMPORARY` with the pull request
-   ([The llm-d Router Fork](llm-d-router-fork.md)). It is the only `replace` (design X11). Run
+   ([The llm-d Router Fork](llm-d-router-fork.md)). It is the only `replace` (design [X11](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s4-proc)). Run
    `go mod tidy`.
 2. `stack.json` names the pinned engine releases and the router; a change to a pin updates it in the
-   same pull request (`blis version` prints the pins).
+   same pull request with `go run ./internal/stack/cmd/stackgen`, which also writes the copy
+   `cmd/blismain` compiles in (`blis version` prints the pins).
 3. The catalog and registry need no step: they are `substrate/catalog` and `substrate/registry`,
    embedded in the binary (`internal/substratedata` for tests).
 4. `go test ./...` and `golangci-lint run ./...`.

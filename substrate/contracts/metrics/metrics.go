@@ -24,8 +24,8 @@
 //     and inference-perf's inter_token_latency when no tokenizer is configured. With one token
 //     per chunk, icl and itl are the same samples.
 //
-// Time to first token and end-to-end latency follow `vllm bench serve` at v0.32.0
-// (vllm/benchmarks/serve.py:624-634). Output tokens per second follows aiperf.
+// Time to first token and end-to-end latency follow `vllm bench serve`
+// (vllm/benchmarks/serve.py:677-687@3b3ffc97). Output tokens per second follows aiperf.
 // interactivity_p50 and interactivity_p90 are 1000 over the time-per-output-token
 // percentile in milliseconds, and interactivity_of_mean_tpot is 1000 over its mean; neither
 // vllm bench serve nor aiperf reports them, and InferenceX stores them (median_intvty,
@@ -129,6 +129,8 @@ const (
 	// FormulaMFU is the model FLOPs the engine ran over the most it could have run in the window
 	// at the GPUs' datasheet dense peak.
 	FormulaMFU Formula = "mfu"
+	// FormulaDecodeStep is the length of an engine step that ran decode tokens only.
+	FormulaDecodeStep Formula = "decode_step"
 )
 
 // Statistic summarises a population.
@@ -363,7 +365,7 @@ func (d Definition) sameMeaning(o Definition) bool {
 }
 
 const (
-	vllmServe = "vllm v0.32.0 vllm/benchmarks/serve.py:624-634"
+	vllmServe = "vllm 3b3ffc97 vllm/benchmarks/serve.py:677-687"
 
 	// The latency definitions cite every client whose field equals them. aiperf and
 	// inference-perf are read at their release tags: aiperf v0.12.0
@@ -381,13 +383,13 @@ const (
 	itlFollows = "inference-perf v0.7.0 inference_perf/reportgen/base.py:614-622,659-662,734,781 " +
 		"(inter_token_latency, a tokenizer configured)"
 	// iclFollows: vllm appends one gap per streamed chunk after the first
-	// (endpoint_request_func.py:270 for completions, :442 for chat) and pools them
-	// (serve.py:632, :766-769); aiperf's inter_chunk_latency is one gap per content chunk
+	// (endpoint_request_func.py:298 for completions, :497 for chat, at 3b3ffc97) and pools them
+	// (serve.py:685, :826-829); aiperf's inter_chunk_latency is one gap per content chunk
 	// after the first, pooled; inference-perf without a tokenizer keeps one time per chunk
 	// (apis/chat.py:578) and pools their gaps. aiperf's percentiles of it are t-digest
 	// estimates (src/aiperf/metrics/list_metric_aggregation.py), not numpy_linear; its mean is
 	// exact.
-	iclFollows = "vllm v0.32.0 vllm/benchmarks/lib/endpoint_request_func.py:270,442 and vllm/benchmarks/serve.py:632,766-769 (ITL); " +
+	iclFollows = "vllm 3b3ffc97 vllm/benchmarks/lib/endpoint_request_func.py:298,497 and vllm/benchmarks/serve.py:685,826-829 (ITL); " +
 		"aiperf v0.12.0 src/aiperf/metrics/types/inter_chunk_latency_metric.py:31,63-73 (inter_chunk_latency; mean only, " +
 		"its percentiles are t-digest estimates); inference-perf v0.7.0 inference_perf/apis/chat.py:578 and " +
 		"inference_perf/reportgen/base.py:659-662,734,781 (inter_token_latency, no tokenizer)"
@@ -529,6 +531,9 @@ func build() map[string]Definition {
 		"The part of busy_share charged to decode: each step's time is split by the step's scheduled tokens (see prefill_busy_share). prefill_busy_share and decode_busy_share add up to busy_share.")
 	busy("mfu", FormulaMFU,
 		"Estimated model-FLOPs utilization: the model FLOPs of the steps run in the measured window (each step clipped to it, FLOPs in proportion), counted from the model graph as the kernel prices it (dense and expert GEMMs per token, the head over the sampling rows, attention over the keys each query reads; the elementwise work, recurrent mixers, sparse index scoring and drafter passes are not counted), over the window's length times the scope's GPUs times one GPU's datasheet dense peak at the format the linear layers run in. A model that is mostly recurrent therefore reads low.")
+	add(Definition{ID: "decode_step_mean_ms", Formula: FormulaDecodeStep, Statistic: StatMean, Population: PopulationRanSteps,
+		Window: WindowMeasured, Unit: UnitMs, Unfinished: UnfinishedNotApplicable,
+		Description: "Mean length of the engine steps that start inside the measured window and ran decode tokens only (no request still computing its prompt; speculative drafts count as decode), at a pool or the cluster over every instance's such steps. Unlike step_interval_mean_ms, the gap between a request's tokens, it leaves out the steps prefill chunks ride in, so a fit that targets TPOT can read the decode step alone. Absent when no such step ran."})
 	add(Definition{ID: "interactivity_mean", Formula: FormulaUserTPS, Statistic: StatMean,
 		Population: PopulationRequestsTwoTokens, Window: WindowMeasured, Unit: UnitTokensPerSUser,
 		Unfinished: UnfinishedExcluded, Follows: aiperfTPS,

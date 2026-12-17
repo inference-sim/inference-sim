@@ -30,26 +30,28 @@ func renderFailures(t *testing.T) float64 {
 
 // TestRenderCalls_AnswerAsTheEngineStatesEnableScaleOut: vLLM answers the router's render calls
 // only when the server runs with --enable-scale-out; otherwise each is HTTP 403
-// (register_scale_out_api_routers, vllm/entrypoints/scale_out/factories.py). With the setting
-// unset a router config with a render token-producer gets no token IDs: the router counts render
-// failures and routes as a config without the producer does. With it true the same config
-// routes on prefix (inference-sim#2129).
+// (register_scale_out_api_routers, vllm/entrypoints/scale_out/factories.py) (inference-sim#2129).
+//
+// llm-d v1.1.0's token-producer does not render a request that carries its prompt token IDs
+// (#3806; tokenizer.go:522-529 and client_tokens.go:34-46 at the fork pin). BLIS's text-only
+// requests are token-ID completions, so the router makes no render call for them: with the
+// setting unset, false or true it gets the same token IDs, counts no render failure and routes
+// on prefix alike. A chat request carrying an image still needs a render: with the setting unset
+// or false the router counts render failures, and with it true none.
 func TestRenderCalls_AnswerAsTheEngineStatesEnableScaleOut(t *testing.T) {
-	loadOnly := `apiVersion: llm-d.ai/v1
-kind: EndpointPickerConfig
-plugins:
-- type: max-score-picker
-- type: single-profile-handler
-schedulingProfiles:
-- name: default
-  plugins:
-  - pluginRef: max-score-picker
-`
-	run := func(stated, config string) ([]string, float64) {
+	run := func(stated string, multimodal bool) ([]string, float64) {
 		dep := testDeployment(4)
 		dep.NewEngine = compatEngineFactoryStating(false, pdTicks, stated)
+		reqs := prefixGroups(3, 15, 256, 30000)
+		if multimodal {
+			for i, r := range reqs {
+				if i%2 == 0 {
+					r.ImageTokenCount = len(r.InputTokens) / 2
+				}
+			}
+		}
 		before := renderFailures(t)
-		r := runPrecise(t, dep, prefixGroups(3, 15, 256, 30000), config, Options{})
+		r := runPrecise(t, dep, reqs, preciseConfig(""), Options{})
 		var at []string
 		for _, q := range r.reqs {
 			at = append(at, q.ID+"@"+q.AssignedInstance)
@@ -74,25 +76,29 @@ schedulingProfiles:
 		return true
 	}
 
-	unset, failed := run("", preciseConfig(""))
-	if failed == 0 {
-		t.Errorf("enable_scale_out unset: the router counted no render failures; vLLM answers 403")
-	}
-	if groupsKept(unset) {
-		t.Errorf("enable_scale_out unset: prefix groups stayed together; the router has no token IDs and ranks on load alone")
-	}
-	if base, _ := run("", loadOnly); fmt.Sprint(base) != fmt.Sprint(unset) {
-		t.Errorf("enable_scale_out unset: endpoint choices differ from a load-only config\n got  %v\n want %v", unset, base)
-	}
-	if at, failed := run("enable_scale_out: false\n", preciseConfig("")); failed == 0 || fmt.Sprint(at) != fmt.Sprint(unset) {
-		t.Errorf("enable_scale_out false behaves unlike unset (render failures %v)", failed)
-	}
-
-	set, failed := run("enable_scale_out: true\n", preciseConfig(""))
+	set, failed := run("enable_scale_out: true\n", false)
 	if failed != 0 {
-		t.Errorf("enable_scale_out true: %v render failures, want none", failed)
+		t.Errorf("token-ID prompts, enable_scale_out true: %v render failures, want none", failed)
 	}
 	if !groupsKept(set) {
-		t.Errorf("enable_scale_out true: prefix groups spread; the router routes on prefix: %v", set)
+		t.Errorf("token-ID prompts, enable_scale_out true: prefix groups spread; the router routes on prefix: %v", set)
+	}
+	for _, stated := range []string{"", "enable_scale_out: false\n"} {
+		at, failed := run(stated, false)
+		if failed != 0 {
+			t.Errorf("token-ID prompts, %q: %v render failures; the router renders no token-ID prompt", stated, failed)
+		}
+		if fmt.Sprint(at) != fmt.Sprint(set) {
+			t.Errorf("token-ID prompts, %q: endpoint choices differ from enable_scale_out true\n got  %v\n want %v", stated, at, set)
+		}
+	}
+
+	for _, stated := range []string{"", "enable_scale_out: false\n"} {
+		if _, failed := run(stated, true); failed == 0 {
+			t.Errorf("image requests, %q: the router counted no render failures; vLLM answers 403", stated)
+		}
+	}
+	if _, failed := run("enable_scale_out: true\n", true); failed != 0 {
+		t.Errorf("image requests, enable_scale_out true: %v render failures, want none", failed)
 	}
 }

@@ -306,3 +306,26 @@ func TestKVOffloadConfig_CPUTierHoldsWholeChunks(t *testing.T) {
 		t.Errorf("a three-block budget at blocks_per_chunk 4 was not refused: %v", err)
 	}
 }
+
+// Each worker's slot of a CPU chunk is rounded up to the page, BLOCK_SIZE_ALIGNMENT, before the
+// budget is divided (vllm/v1/kv_offload/cpu/spec.py:199-211@3b3ffc97): a 5000-byte block at one
+// block a chunk takes 8192 bytes per worker, so 4 workers' copies take 32768 a chunk and 100000
+// bytes hold 3 chunks, not the 5 of the unrounded 20000. The Simple connector does not round.
+func TestKVOffloadConfig_CPUChunkSlotsArePageAligned(t *testing.T) {
+	c := KVOffloadConfig{Enabled: true, CPUBytesToUse: 100000, PerBlockBytes: 5000, BlocksPerChunk: 1, CPUCopies: 4}
+	if got := c.CPUChunkCapacity(); got != 3 {
+		t.Errorf("capacity %d chunks, want 100000 // (4 x 8192) = 3", got)
+	}
+	c.CPUCopies = 1
+	if got := c.CPUChunkCapacity(); got != 12 {
+		t.Errorf("one copy: capacity %d chunks, want 100000 // 8192 = 12", got)
+	}
+	c.CPUBytesToUse = 8191
+	if err := c.CheckFitsOneChunk(); err == nil {
+		t.Error("a budget under one page-aligned chunk was not refused")
+	}
+	c.Simple, c.CPUBytesToUse = true, 100000
+	if got := c.CPUChunkCapacity(); got != 20 {
+		t.Errorf("Simple: capacity %d blocks, want 100000 // 5000 = 20", got)
+	}
+}

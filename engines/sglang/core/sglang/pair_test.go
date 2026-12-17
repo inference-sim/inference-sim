@@ -51,8 +51,17 @@ func (q *pairQueue) Pop() any {
 	return x
 }
 
+// pdEng is what the pair drives: one P/D node, a single scheduler or an attention-DP group.
+type pdEng interface {
+	engine.Engine
+	engine.Peered
+	engine.PeerPlaced
+	SetPeerAddr(addr string) error
+	PeerWriteBytes(t engine.Transfer) (int64, bool)
+}
+
 type node struct {
-	e        *Engine
+	e        pdEng
 	addr     string
 	inFlight int   // batches launched and not completed
 	lastEnd  int64 // when the last launched batch ends: batches complete in launch order
@@ -72,9 +81,14 @@ type pair struct {
 	// logs for the assertions
 	msgs      []msgLog
 	writes    []writeLog
+	started   []engine.Transfer
 	landed    map[engine.TransferID]int64
 	onFinish  func(n *node, f engine.Finished)
 	stepLimit int
+	// accept is the drafts every verify pass accepts per request (Outcome.Accepted); passes counts the
+	// passes each request ran in, by node.
+	accept int
+	passes map[string]int
 }
 
 type msgLog struct {
@@ -128,9 +142,9 @@ func pdEngine(t *testing.T, mode string, page, tokens, rows, extra int) *Engine 
 	return e
 }
 
-func newPair(t *testing.T, pre, dec *Engine) *pair {
+func newPair(t *testing.T, pre, dec pdEng) *pair {
 	p := &pair{t: t, nodes: map[string]*node{}, landed: map[engine.TransferID]int64{}, stepLimit: 100000}
-	for addr, e := range map[string]*Engine{"p:1": pre, "d:1": dec} {
+	for addr, e := range map[string]pdEng{"p:1": pre, "d:1": dec} {
 		if err := e.SetPeerAddr(addr); err != nil {
 			t.Fatal(err)
 		}
@@ -194,6 +208,7 @@ func (p *pair) kick(n *node) {
 			if !ok {
 				p.t.Fatalf("no bytes for WRITE %d", tr.ID)
 			}
+			p.started = append(p.started, tr)
 			p.writes = append(p.writes, writeLog{n.addr, p.now, tr.Request, tr.ID, bytes, tr.Blocks, tr.Tokens})
 			p.at(p.now+writeTime, kTransfer, func() {
 				p.landed[tr.ID] = p.now
@@ -216,11 +231,21 @@ func (p *pair) kick(n *node) {
 				n.firstRun[r.ID] = p.now
 			}
 		}
+		if p.passes == nil {
+			p.passes = map[string]int{}
+		}
+		acc := map[string]int{}
+		for _, r := range b.Reqs {
+			p.passes[n.addr+" "+r.ID]++
+			if p.accept > 0 {
+				acc[r.ID] = p.accept
+			}
+		}
 		id, dur := b.ID, n.e.StepTime(b)
 		end := max(p.now+dur, n.lastEnd)
 		n.lastEnd = end
 		p.at(end, kComplete, func() {
-			res, err := n.e.Complete(id, engine.Outcome{}, p.now)
+			res, err := n.e.Complete(id, engine.Outcome{Accepted: acc}, p.now)
 			if err != nil {
 				p.t.Fatalf("%s Complete at %d: %v", n.addr, p.now, err)
 			}

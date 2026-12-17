@@ -66,7 +66,7 @@ func TestProvenanceRestatesTheKernelsEvidence(t *testing.T) {
 
 	pack := vllmrules.Lookup(upstream.Version)
 	if pack == nil {
-		t.Fatal("no 0.31.0 rules pack registered")
+		t.Fatal("no rules pack registered for the pinned release " + upstream.Version)
 	}
 	if want := len(pack.Names()) - len(enforcedRules); len(p.SkippedRules) != want {
 		t.Errorf("%d skipped rules, want the pack's %d less the %d enforced", len(p.SkippedRules),

@@ -35,6 +35,11 @@ def tree(tmp_path: Path) -> Path:
                 ".github/workflows/rederive.yml"):
         (root / rel).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(ROOT / rel, root / rel)
+    # The curves.json "additions" are read from the fetch cache at their own commits; the copy
+    # carries them so the emitter in it sees what the repository's emitter sees.
+    for a in emit.ADDITIONS:
+        rel = emit.addition_dir(a).relative_to(ROOT)
+        shutil.copytree(ROOT / rel, root / rel)
     return root
 
 
@@ -55,6 +60,12 @@ def upstream(tmp_path: Path, new_curve: bool = True) -> Path:
             (src / f"{GLM52}.yaml").read_text().replace("glm-5.2-fp8", "glm-5.2"))
         ids = yaml.safe_load((src / "identities.yaml").read_text())
         ids[new] = ids[GLM52]
+        # A later upstream commit also carries each curve curves.json pins as an addition.
+        for a in emit.ADDITIONS:
+            d = emit.addition_dir(a)
+            shutil.copyfile(d / a["name"], src / a["name"])
+            ids[Path(a["name"]).stem] = yaml.safe_load((d / "identities.yaml").read_text())[
+                Path(a["name"]).stem]
         (src / "identities.yaml").write_text(yaml.safe_dump(ids, sort_keys=False))
     return src
 
@@ -70,6 +81,7 @@ def test_a_refresh_moves_every_pin_and_carries_the_new_curve(tmp_path):
     lock = json.loads((root / "registry/validator/testdata/inferencex/curves.json").read_text())
     assert (lock["commit"], lock["date"]) == (NEW_SHA, "2026-12-01")
     assert "glm-5.2__mtp__native__default-default.yaml" in lock["files"]
+    assert all(a["name"] in lock["files"] for a in emit.ADDITIONS) and "additions" not in lock
     assert f"INFERENCEX_SHA: {NEW_SHA}" in (root / ".github/workflows/rederive.yml").read_text()
     out = yaml.safe_load((root / "registry/acceptance/inferencex-golden-al.yaml").read_text())
     sources = {p["provenance"]["source"] for p in out["profiles"]}

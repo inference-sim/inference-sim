@@ -42,9 +42,9 @@ func openScenarioDir(t *testing.T, sub, scenario, extra string) (*Model, error) 
 // Mistral-Large-4 registers, per layer in model order, the indexer's key cache when the layer
 // runs its own indexer (44 of 72) and an MLA latent cache when it owns its KV (63 of 72: the 9
 // layers that share a source's KV register none), vllm/models/mistral/nvidia/attention.py and
-// indexer.py at 0fda86a3. A block of 64 tokens then holds 44 x 132 B + 63 x 656 B a token under
+// indexer.py at 3b3ffc97. A block of 64 tokens then holds 44 x 132 B + 63 x 656 B a token under
 // the fp8_ds_mla record, which MistralLarge4ForCausalLM.verify_and_update_config
-// (vllm/model_executor/models/config.py:147-178) makes of an unstated cache dtype, and 44 x 132 B
+// (vllm/model_executor/models/config.py:149-177@3b3ffc97) makes of an unstated cache dtype, and 44 x 132 B
 // + 63 x 1152 B once `bfloat16` opts out of it.
 func TestMistralLarge4KVLayersAreTheEnginesAndTheCacheDTypeIsFP8DSMLA(t *testing.T) {
 	for _, scenario := range []string{"mistral-nvfp4-gb200-tp8.yaml", "mistral-fp8-gb200-tp8.yaml"} {
@@ -101,8 +101,8 @@ func TestMistralLarge4KVLayersAreTheEnginesAndTheCacheDTypeIsFP8DSMLA(t *testing
 // A DSpark drafter's three layers register after the target's, each a SlidingWindowMLASpec of the
 // window 2048 widened by the draft block (num_speculative_tokens), holding the draft's own bf16
 // latent record (576 elements x 2 B) because the draft does not use fp8_ds_mla
-// (v1/worker/gpu/spec_decode/dspark/config.py:79-86@0fda86a3). A stated draft cache dtype of
-// fp8_ds_mla is refused where vLLM refuses it (mla_attention.py:524-530).
+// (v1/worker/gpu/spec_decode/dspark/config.py:120-127@3b3ffc97). A stated draft cache dtype of
+// fp8_ds_mla is refused where vLLM refuses it (mla_attention.py:535, 881-893@3b3ffc97).
 func TestMistralLarge4DSparkDraftLayersAreSlidingWindowMLA(t *testing.T) {
 	const spec = "speculative_config: {method: dspark, num_speculative_tokens: 3%s}"
 	for _, c := range []struct {
@@ -121,7 +121,7 @@ func TestMistralLarge4DSparkDraftLayersAreSlidingWindowMLA(t *testing.T) {
 			}
 			runs, err := m.KVLayers()
 			if c.refused {
-				if err == nil || !strings.Contains(err.Error(), "mla_attention.py:524") {
+				if err == nil || !strings.Contains(err.Error(), "mla_attention.py:535, :881-893") {
 					t.Fatalf("fp8_ds_mla draft cache: got %v, want vLLM's refusal named", err)
 				}
 				return

@@ -74,7 +74,7 @@ func TestScenariosDoNotCarryGuessedBatchDefaults(t *testing.T) {
 	}
 
 	// The scenario files were generated into blis-latency-kernel with the guessed 256. They are
-	// regenerated for vLLM 0.32.0 with only stated values when the compatibility engine's
+	// regenerated for the pinned vLLM with only stated values when the compatibility engine's
 	// scenarios are re-baselined (https://github.com/inference-sim/inference-sim/issues/2027).
 	// Until then failing here would leave a permanently red suite that says nothing new on
 	// each run.

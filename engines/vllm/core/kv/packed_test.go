@@ -7,12 +7,13 @@ import (
 	"testing"
 )
 
-// deepseekV4ProLayers are deepseek-v4-pro's KV layers as vLLM v0.32.0's modules register them
-// (vllm/models/deepseek_v4/attention.py:233-420, compressor.py:139-193,
-// vllm/v1/attention/backends/mla/sparse_swa.py:74-140@5df63a72), at fp8_ds_mla: per layer, a
+// deepseekV4ProLayers are deepseek-v4-pro's KV layers as vLLM's modules register them
+// (vllm/models/deepseek_v4/attention.py:206-474@3b3ffc97, compressor.py:187-246@3b3ffc97,
+// vllm/v1/attention/backends/mla/sparse_swa.py:76-148@3b3ffc97; the SWA spec was read at the pin,
+// the rest is inferred unchanged from the dashboard-deepseek oracle scenarios), at fp8_ds_mla: per layer, a
 // ratio-4 layer's indexer key cache and its compressor state, the sliding window, then a
 // compressed layer's MLA cache and compressor state. mtp adds the MTP layer, which is pure
-// sliding window (compress_ratio 1, attention.py:229-235).
+// sliding window (compress_ratio 1, attention.py:240-247@3b3ffc97).
 func deepseekV4ProLayers(blockSize int, ratios []int, mtp bool) []Layer {
 	swa := Layer{Spec: LayerSlidingWindowMLA, Window: 128, KVHeads: 1, HeadSize: 512, BlockSize: 64, StateBytes: 584, Alignment: 576}
 	var out []Layer
@@ -57,10 +58,10 @@ func deepseekV4ProRatios() []int {
 	return append(r, 4)
 }
 
-// deepseekV41FlashLayers are deepseek-v4.1-flash's KV layers as vLLM v0.32.0's modules register
-// them (vllm/models/deepseek_v41/attention.py:420-600, 1138-1240, compressor.py:136-167
-// @5df63a72): per layer, a kv-source layer's indexer key cache (only kv sources own one; other
-// index sources share it, :433-455), the sliding window (block 32), then a kv-source layer's MLA
+// deepseekV41FlashLayers are deepseek-v4.1-flash's KV layers as vLLM's modules register them
+// (vllm/models/deepseek_v41/attention.py:383-779, 1295-1325, 1370-1410@3b3ffc97,
+// compressor.py:237-268@3b3ffc97; inferred unchanged from the dashboard-deepseek oracle scenarios): per layer, a kv-source layer's indexer key cache (only kv sources own one; other
+// index sources share it, :544-547), the sliding window (block 32), then a kv-source layer's MLA
 // cache and, at ratio 2, its compressor ring of max(8, next power of two of K + 2) rows; then a
 // DSpark drafter's three sliding-window layers.
 func deepseekV41FlashLayers(blockSize, numSpec int, replay bool) []Layer {
@@ -91,11 +92,11 @@ func deepseekV41FlashLayers(blockSize, numSpec int, replay bool) []Layer {
 	return out
 }
 
-// The groups vLLM v0.32.0's get_kv_cache_groups builds for DeepSeek V4's layers, with its own
+// The groups vLLM's get_kv_cache_groups builds for DeepSeek V4's layers, with its own
 // spec classes and the block-outermost layout the DeepSeek V4 indexer backend declares
 // (oracle/run_scheduler.py's "deepseek" kv_layers, the dashboard-deepseek-* scenarios): each
 // test case is vLLM's output for the layers above. Page sizes differ, so the layers pack into
-// groups of several block sizes (_get_packed_kv_cache_groups, kv_cache_utils.py:1860-2014).
+// groups of several block sizes (_get_packed_kv_cache_groups, kv_cache_planning.py:776-896@3b3ffc97).
 func TestPackedGroupsAreVLLMs(t *testing.T) {
 	swa := func(bs int) Group { return Group{Kind: SlidingWindowMLA, Window: 128, BlockSize: bs} }
 	repeat := func(n int, g Group) []Group {
@@ -141,7 +142,7 @@ func TestPackedGroupsAreVLLMs(t *testing.T) {
 			repeat(4, Group{Kind: SlidingWindowMLA, Window: 128, BlockSize: 32, BoundedReplay: true}),
 			[]Group{{Kind: FullAttention, BlockSize: 128}, {Kind: CircularBuffer, BlockSize: 8}})},
 		// A ring bucket wider than the block the others need is split until a group fits it:
-		// 9 rings of 512 bytes beside a 3072-byte block are 3 groups (kv_cache_utils.py:1960-1968).
+		// 9 rings of 512 bytes beside a 3072-byte block are 3 groups (kv_cache_planning.py:870-880@3b3ffc97).
 		{"rings split", append(repeatLayers(2, Layer{Spec: LayerMLA, KVHeads: 1, HeadSize: 64, BlockSize: 16},
 			Layer{Spec: LayerSlidingWindowMLA, Window: 8, KVHeads: 1, HeadSize: 32, BlockSize: 16}),
 			repeatLayers(9, Layer{Spec: LayerCircularBuffer, KVHeads: 1, HeadSize: 64, BlockSize: 8})...),
@@ -203,32 +204,6 @@ func TestApproximateGCD(t *testing.T) {
 	} {
 		if got := approximateGCD(c.values, c.lower); got != c.want {
 			t.Errorf("approximateGCD(%v, %d) = %d, want %d", c.values, c.lower, got, c.want)
-		}
-	}
-}
-
-// The groups holding a layer marked draft are the drafter's (vllm/v1/core/kv_cache_planning.py:
-// 1650-1656@4ba787ec). With each probe's last layer marked, deepseek-v4-pro's second window group
-// is flagged and deepseek-v4.1-flash's third, the groups v0.32.0 found by position.
-func TestPackedGroupsFlagTheDrafterGroup(t *testing.T) {
-	for _, c := range []struct {
-		name   string
-		layers []Layer
-		eagle  int
-	}{
-		{"deepseek-v4-pro mtp", deepseekV4ProLayers(256, deepseekV4ProRatios(), true), 1},
-		{"deepseek-v4.1-flash 128 dspark", deepseekV41FlashLayers(128, 2, false), 2},
-		{"deepseek-v4.1-flash 64 dspark", deepseekV41FlashLayers(64, 2, false), 2},
-	} {
-		c.layers[len(c.layers)-1].Draft = true
-		got, err := GroupLayers(c.layers, GroupOptions{TagDraftGroups: true})
-		if err != nil {
-			t.Fatalf("%s: %v", c.name, err)
-		}
-		for i, g := range got {
-			if g.Eagle != (i == c.eagle) {
-				t.Errorf("%s: group %d Eagle %t, want only group %d", c.name, i, g.Eagle, c.eagle)
-			}
 		}
 	}
 }

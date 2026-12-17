@@ -3,6 +3,8 @@ package sim
 import (
 	"fmt"
 	"math"
+	"math/rand"
+	"slices"
 	"sort"
 	"testing"
 )
@@ -276,5 +278,64 @@ func TestBuildMeasured_ATimeoutIsAFailureNotACancellation(t *testing.T) {
 	out := m.Measured()
 	if out.CancelledRequests != 0 || out.FailedRequests != 2 {
 		t.Errorf("cancelled %d failed %d, want 0 and 2 (c1 timed out)", out.CancelledRequests, out.FailedRequests)
+	}
+}
+
+// sortInt64s returns what the comparison sort returns, for a narrow range, a wide one, negative
+// values and a short slice.
+func TestSortInt64sMatchesTheComparisonSort(t *testing.T) {
+	rng := rand.New(rand.NewSource(7))
+	for _, tc := range []struct {
+		name   string
+		n      int
+		spread int64
+		base   int64
+	}{{"narrow", 50000, 3000, 12000}, {"wide", 50000, 1 << 30, 0}, {"negative", 50000, 2000, -1000}, {"wide negative", 50000, 1 << 30, -1 << 20}, {"wide with a large maximum", 50000, 1 << 50, 5}, {"short", 100, 50, 5}, {"constant", 9000, 1, 77}} {
+		v := make([]int64, tc.n)
+		for i := range v {
+			v[i] = tc.base + rng.Int63n(tc.spread)
+		}
+		want := append([]int64(nil), v...)
+		slices.Sort(want)
+		sortInt64s(v)
+		if !slices.Equal(v, want) {
+			t.Errorf("%s: sortInt64s differs from slices.Sort", tc.name)
+		}
+	}
+}
+
+// A series whose range does not fit an int64 (a negative and a positive extreme) is still sorted,
+// not a panic from the counting sort's table size.
+func TestSortInt64sSortsASeriesWiderThanAnInt64Range(t *testing.T) {
+	v := make([]int64, 5000)
+	for i := range v {
+		switch i % 3 {
+		case 0:
+			v[i] = -(1 << 62) - int64(i)
+		case 1:
+			v[i] = 1<<62 + int64(i)
+		default:
+			v[i] = int64(i)
+		}
+	}
+	sortInt64s(v)
+	for i := 1; i < len(v); i++ {
+		if v[i-1] > v[i] {
+			t.Fatalf("not sorted at %d: %d > %d", i, v[i-1], v[i])
+		}
+	}
+}
+
+// The driver follows an engine's emitted order only when it names the step's emitted requests;
+// an order of other ids, or of a different count, is not trusted.
+func TestEmittedOrderIsFollowedOnlyWhenItNamesTheEmittedRequests(t *testing.T) {
+	emitted := map[string]int{"a": 1, "b": 1}
+	for _, c := range []struct {
+		order []string
+		want  bool
+	}{{[]string{"b", "a"}, true}, {[]string{"a"}, false}, {[]string{"a", "c"}, false}, {nil, false}} {
+		if got := emittedOrderNames(c.order, emitted); got != c.want {
+			t.Errorf("order %v: %v, want %v", c.order, got, c.want)
+		}
 	}
 }

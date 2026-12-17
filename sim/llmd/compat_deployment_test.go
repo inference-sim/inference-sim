@@ -41,7 +41,7 @@ func setPDPrice(d *cluster.DeploymentConfig, ticks func(tokens int64) int64) {
 }
 
 // This package's tests build every instance's engine as `blis run` builds a vLLM one: the
-// v0.33.0 engine (internal/vllmtest, which builds engines/vllm/core/vllm) behind engine.Engine,
+// vLLM engine (internal/vllmtest, which builds engines/vllm/core/vllm) behind engine.Engine,
 // driven by a sim.EngineDriver. A test describes the engine with its own configuration
 // (cengine.SimConfig, which test files may name); the helpers below are sim/cluster's test
 // helpers of the same names (compat_deployment_test.go there), which a test file there cannot
@@ -81,7 +81,7 @@ func newCluster(d cluster.DeploymentConfig, src cluster.RequestSource, onRequest
 	if d.NewEngine == nil {
 		d.NewEngine = compatEngineFactory(isDisaggregated(d))
 	}
-	// As cmd states it for a P/D deployment: the v0.33.0 engine needs the prefill leg to hold an output.
+	// As cmd states it for a P/D deployment: the vLLM engine needs the prefill leg to hold an output.
 	d.PDPrefillSamplesFirstToken = d.PDPrefillSamplesFirstToken || isDisaggregated(d)
 	return cluster.NewClusterSimulator(d, src, onRequestDone)
 }
@@ -105,7 +105,10 @@ func compatEngineFactoryWith(pd bool, ticks func(tokens int64) int64) func(int, 
 // the engines without it passes none.
 func compatEngineFactoryStating(pd bool, ticks func(tokens int64) int64, extra string) func(int, sim.InstanceConfig) (*sim.EngineDriver, error) {
 	driver := func(eng engine.Engine, cfg cengine.SimConfig) (*sim.EngineDriver, error) {
-		var pull env.Environment = testutil.FixedPull(cfg.BlockSizeTokens, func(tokens int64, _, _ plan.Endpoint) int64 { return ticks(tokens) })
+		fixed := testutil.FixedPull(cfg.BlockSizeTokens, func(tokens int64, _, _ plan.Endpoint) int64 { return ticks(tokens) })
+		// A KV offload tier's copy (an engine block with kv_offload) takes 100 us.
+		fixed.Tier = func(plan.Transfer) kernel.TransferDemand { return kernel.TransferDemand{Floor: 100 * time.Microsecond} }
+		var pull env.Environment = fixed
 		dcfg := sim.EngineDriverConfig{Horizon: cfg.Horizon,
 			Environment: pull}
 		if m := cfg.LatencyModel; m != nil {
@@ -144,7 +147,7 @@ func isDisaggregated(d cluster.DeploymentConfig) bool {
 }
 
 // skipRetiredEngine marks a test whose premise is behaviour or introspection of the retired
-// compatibility engine that the v0.33.0 engine, now the only engine, does not share. Each needs
+// compatibility engine that the vLLM engine, now the only engine, does not share. Each needs
 // restating against the engine before it can run again.
 func skipRetiredEngine(t *testing.T, why string) {
 	t.Helper()

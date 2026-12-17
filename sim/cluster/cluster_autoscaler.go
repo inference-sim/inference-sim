@@ -274,7 +274,7 @@ func (cs *ClusterSimulator) runClusterAutoscaler() {
 	if cs.clusterAutoscaler == nil || cs.placement == nil {
 		return
 	}
-	pending := cs.placement.Pending()
+	pending := cs.waitingForNodes(cs.placement.Pending())
 	if len(pending) == 0 && cs.config.ClusterAutoscaler.ScaleDown == "" {
 		return
 	}
@@ -334,4 +334,26 @@ func (cs *ClusterSimulator) removeNode(pool string) {
 		return
 	}
 	logrus.Debugf("[cluster-autoscaler] pool %q has no idle node to remove", pool)
+}
+
+// waitingForNodes is the pending placements a new node could serve: a pod of a P/D pool waits
+// for a free rank of its pool as well as GPUs, so only as many of a pool's pods as it has free
+// ranks, the earliest in queue order, ask for a node (#2826 H3b).
+func (cs *ClusterSimulator) waitingForNodes(pending []PendingPlacement) []PendingPlacement {
+	t := cs.pdRanks
+	if t == nil {
+		return pending
+	}
+	room := map[PoolRole]int{PoolRolePrefill: t.freeRanks(PoolRolePrefill), PoolRoleDecode: t.freeRanks(PoolRoleDecode)}
+	out := pending[:0]
+	for _, p := range pending {
+		if p.Role != 0 {
+			if room[p.Role] == 0 {
+				continue
+			}
+			room[p.Role]--
+		}
+		out = append(out, p)
+	}
+	return out
 }

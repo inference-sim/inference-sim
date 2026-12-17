@@ -1,1 +1,0 @@
-scenario "sglang-llama-no-context.yaml": engine sglang 1.0.0+c4af57ff93f3: sglang engine: the model graph states no context window and the engine block no context_length (inference-sim/inference-sim#2344)

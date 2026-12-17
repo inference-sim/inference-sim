@@ -14,6 +14,7 @@ import (
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/result"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/scenario"
 	schemaworkload "github.com/inference-sim/inference-sim/substrate/contracts/spec/workload"
+	"github.com/inference-sim/inference-sim/substrate/load"
 
 	sim "github.com/inference-sim/inference-sim/sim"
 	"github.com/inference-sim/inference-sim/sim/cluster"
@@ -124,35 +125,8 @@ func emitRunResult(p postRun) {
 		satFinal = map[string]any{"final": map[string]any{settleDetector: string(v.State)}, "detail": toGeneric(v)}
 	}
 	routerReq := p.gateway.Requirements()
-	artifacts, err := resultArtifacts(p.artifacts)
-	if err != nil {
-		logrus.Fatalf("%v", err)
-	}
 	data := mustRunData()
-	// The frame document as the run resolved it, and every resolved input with its source
-	// (SIM-19, SIM-20). The data is recorded by its hash.
-	rec := buildFrameRecord(frameFacts{g: p.frame, horizonUs: cs.Horizon(), goodput: p.goodputTargets, data: resultData(data)})
-	in := resultInputs{
-		FrameDocument:  rec.doc,
-		Resolved:       withRecordedSources(rec.resolved),
-		Scenario:       docs.Scenario,
-		Deployment:     docs.Deployment,
-		Packaging:      resultPackaging(kernelOpened),
-		Policy:         policy,
-		Options:        resultInputOptions,
-		Files:          files,
-		Generator:      result.Generator{Workload: p.run.Binding, Load: p.run.Load, Seed: p.frame.Seed},
-		NumRequests:    p.run.NumRequests,
-		Overrides:      runOverrides(p.extraOverrides...),
-		GPUs:           runGPUs(cs, docs.Deployment),
-		DecodeGPUs:     runDecodeGPUs(cs, docs.Deployment),
-		GoodputTargets: p.goodputTargets,
-		Saturation:     satFinal,
-		Artifacts:      artifacts,
-		Engine:         result.Engine{Kind: scenarioEngine.Kind, Version: scenarioEngine.Version, Commit: scenarioEngine.Commit},
-		Revisions:      resultRevisions(),
-		Data:           resultData(data),
-	}
+	in := p.inputs(docs, policy, files, satFinal, data)
 	eng := engineSection(aggregated, sum, raw, series, prefixCacheRecords, acceptanceRecord, poolAcceptanceRecords(), instanceSections(cs, sum), p.agentic)
 	addBusy(eng, cs, docs.Deployment, sum)
 	addClassShares(eng, cs, sum)
@@ -179,29 +153,14 @@ func emitRunResult(p postRun) {
 			Source: "the workload generator's cap; closed-loop follow-up rounds are generated beyond it"})
 	}
 	r := buildResult(in, out)
+	runPlugins.attach(r) // the plugins the run hosted (#2888 H2); none in a replay
 	if len(r.Metrics) == 0 {
 		// Nothing arrived and simulated time never advanced (no horizon bounded it): there is no
 		// span to state any rate over, so the run measured nothing a Result can report.
 		logrus.Fatalf("the run simulated no time: no request arrived (generated %d) and no --horizon bounds the run, "+
 			"so there is nothing to report; check the workload's arrival windows, or pass --horizon", out.Ledger.Generated)
 	}
-	// The experimental frame (DEV-7, result_frame.go), then the selected-entry report, read
-	// last so it covers every lookup the run made (VAL-6).
-	buildFrame(p.frame, r, windowRulesOf(aggregated, sum), p.numRequestsCap, cs.Horizon())
-	r.SelectedEntries = data.Report().Result()
-	res, err := engineResolutions(pooled(kernelOpened, kernelPDOpened), r.Input.Deployment)
-	if err != nil {
-		logrus.Fatalf("the engine's resolutions: %v", err)
-	}
-	r.Resolutions = res
-	for _, ir := range cs.EngineRefusals() {
-		r.EngineRefusals = append(r.EngineRefusals, result.EngineRefusal{Member: ir.Member, Pool: ir.Pool,
-			AtUs: ir.Refusal.AtUs, Cause: ir.Refusal.Cause, Held: ir.Refusal.Held, Dropped: ir.Refusal.Dropped})
-	}
-	r.Input.Resolved = withRecordedSources(append(r.Input.Resolved, resolutionInputs(res)...))
-	sort.Slice(r.Input.Resolved, func(i, j int) bool { return r.Input.Resolved[i].Field < r.Input.Resolved[j].Field })
-	markRerun(r)
-	r.Runtime = resultRuntime(p.started)
+	p.conclude(r, data, windowRulesOf(aggregated, sum), cs)
 
 	view := &summaryView{
 		Raw:               raw,
@@ -235,6 +194,64 @@ func emitRunResult(p postRun) {
 			"pass --view summary to also print them as text on stderr")
 	}
 	emitResult(r, view)
+}
+
+// conclude completes a Result the same way for every command: the frame, the selected-entry
+// report (read last, so it covers every lookup), the engine's resolutions and refusals, and the
+// rerun mark and runtime.
+func (p postRun) conclude(r *result.Result, data *load.Data, rules windowRules, cs *cluster.ClusterSimulator) {
+	// The experimental frame (DEV-7, result_frame.go), then the selected-entry report, read
+	// last so it covers every lookup the run made (VAL-6).
+	buildFrame(p.frame, r, rules, p.numRequestsCap, cs.Horizon())
+	r.SelectedEntries = data.Report().Result()
+	res, err := engineResolutions(pooled(kernelOpened, kernelPDOpened), r.Input.Deployment)
+	if err != nil {
+		logrus.Fatalf("the engine's resolutions: %v", err)
+	}
+	r.Resolutions = res
+	for _, ir := range cs.EngineRefusals() {
+		r.EngineRefusals = append(r.EngineRefusals, result.EngineRefusal{Member: ir.Member, Pool: ir.Pool,
+			AtUs: ir.Refusal.AtUs, Cause: ir.Refusal.Cause, Held: ir.Refusal.Held, Dropped: ir.Refusal.Dropped})
+	}
+	r.Input.Resolved = withRecordedSources(append(r.Input.Resolved, resolutionInputs(res)...))
+	sort.Slice(r.Input.Resolved, func(i, j int) bool { return r.Input.Resolved[i].Field < r.Input.Resolved[j].Field })
+	markRerun(r)
+	r.Runtime = resultRuntime(p.started)
+}
+
+// inputs are the facts of a Result that are not its metrics: what the command was given, as the
+// shared resolution resolved it. blis run and blis replay state them by this one function, so
+// their inputs sections are equal (DEV-7, SIM-10).
+func (p postRun) inputs(docs resultDocs, policy map[string]any, files []result.File, saturation map[string]any, data *load.Data) resultInputs {
+	cs := p.cs
+	artifacts, err := resultArtifacts(p.artifacts)
+	if err != nil {
+		logrus.Fatalf("%v", err)
+	}
+	// The frame document as the run resolved it, and every resolved input with its source
+	// (SIM-19, SIM-20). The data is recorded by its hash.
+	rec := buildFrameRecord(frameFacts{g: p.frame, horizonUs: cs.Horizon(), goodput: p.goodputTargets, data: resultData(data)})
+	return resultInputs{
+		FrameDocument:  rec.doc,
+		Resolved:       withRecordedSources(rec.resolved),
+		Scenario:       docs.Scenario,
+		Deployment:     docs.Deployment,
+		Packaging:      resultPackaging(kernelOpened),
+		Policy:         policy,
+		Options:        resultInputOptions,
+		Files:          files,
+		Generator:      result.Generator{Workload: p.run.Binding, Load: p.run.Load, Seed: p.frame.Seed},
+		NumRequests:    p.run.NumRequests,
+		Overrides:      runOverrides(p.extraOverrides...),
+		GPUs:           runGPUs(cs, docs.Deployment),
+		DecodeGPUs:     runDecodeGPUs(cs, docs.Deployment),
+		GoodputTargets: p.goodputTargets,
+		Saturation:     saturation,
+		Artifacts:      artifacts,
+		Engine:         result.Engine{Kind: scenarioEngine.Kind, Version: scenarioEngine.Version, Commit: scenarioEngine.Commit},
+		Revisions:      resultRevisions(),
+		Data:           resultData(data),
+	}
 }
 
 // resultPackaging is the packaging the Result's inputs record: the kernel's resolved

@@ -26,4 +26,6 @@ pools:
       max_num_seqs: 256
       max_model_len: 4096
       gpu_memory_utilization: 0.92
+      # The dashboard run is of vLLM 0.32, before the extensible KV cache (v0.34.0): estimate sizing.
+      enable_extensible_kv_cache: false
       compilation_config: {cudagraph_mode: PIECEWISE}

@@ -40,6 +40,9 @@ type SimulationTrace struct {
 	KVTransfers     []KVTransferRecord
 	ModelScales     []ModelScaleRecord   // model autoscaler decisions as applied (#743)
 	ClusterScales   []ClusterScaleRecord // cluster autoscaler decisions as applied (#743)
+	// ControlLoopWakes are the wakes of hosted control loops, each with its view's summary and
+	// the actions the loop returned (#2826 H2).
+	ControlLoopWakes []ControlLoopWakeRecord
 }
 
 // NewSimulationTrace creates a SimulationTrace ready for recording.
@@ -70,6 +73,11 @@ func (st *SimulationTrace) RecordRouting(record RoutingRecord) {
 // RecordModelScale appends a model-autoscaler scale record.
 func (st *SimulationTrace) RecordModelScale(record ModelScaleRecord) {
 	st.ModelScales = append(st.ModelScales, record)
+}
+
+// RecordControlLoopWake appends a control loop's wake record.
+func (st *SimulationTrace) RecordControlLoopWake(record ControlLoopWakeRecord) {
+	st.ControlLoopWakes = append(st.ControlLoopWakes, record)
 }
 
 // RecordClusterScale appends a cluster-autoscaler scale record.

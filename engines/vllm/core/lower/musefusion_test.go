@@ -14,8 +14,8 @@ import (
 	"github.com/inference-sim/inference-sim/engines/vllm/internal/upstream"
 )
 
-// muse_fusions.json is vLLM v0.33.0's own decisions for each case, printed by
-// oracle/musefusion/oracle.py, which runs the release's gating code on a CPU with only the GPU,
+// muse_fusions.json is vLLM 3b3ffc97's own decisions for each case, printed by
+// oracle/musefusion/oracle.py, which runs the pin's gating code on a CPU with only the GPU,
 // FlashInfer's workspaces and the process group replaced.
 type museOracle struct {
 	Commit  string `json:"commit"`

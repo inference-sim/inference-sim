@@ -15,7 +15,7 @@ import "fmt"
 // Qwen3_5MoeForConditionalGeneration; the other members of each set are listed as SGLang lists
 // them so that a set is the same set, and only the architectures acceptedModels names resolve.
 
-// mambaRadixCacheArchs is _MAMBA_RADIX_CACHE_ARCHS (overrides.py:371-407).
+// mambaRadixCacheArchs is _MAMBA_RADIX_CACHE_ARCHS (overrides.py:373-409).
 var mambaRadixCacheArchs = map[string]bool{
 	"KimiLinearForCausalLM": true, "KimiK3ForConditionalGeneration": true, "BailingMoeV2_5ForCausalLM": true,
 	"BailingMoeV3ForCausalLM": true, "BailingMoeV3VLForConditionalGeneration": true, "Qwen3NextForCausalLM": true,
@@ -23,13 +23,14 @@ var mambaRadixCacheArchs = map[string]bool{
 	"InternS2MobiusForConditionalGeneration": true, "Qwen3_5ForConditionalGeneration": true,
 	"Qwen3_5MoeForCausalLM": true, "Qwen3_5ForCausalLM": true, "Qwen4ExpForConditionalGeneration": true,
 	"MiniCPMV4_6ForConditionalGeneration": true, "MiniCPMV4_7ForConditionalGeneration": true,
-	"NemotronHForCausalLM": true, "NemotronHPuzzleForCausalLM": true, "NemotronH_Omni_Reasoning_V3": true,
+	"NemotronHForCausalLM": true, "NemotronHPuzzleForCausalLM": true, "Lfm3ForCausalLM": true,
+	"Lfm3VlForConditionalGeneration": true, "Lfm3AudioForConditionalGeneration": true, "NemotronH_Omni_Reasoning_V3": true,
 	"FalconH1ForCausalLM": true, "JetNemotronForCausalLM": true, "JetVLMForConditionalGeneration": true,
 	"Lfm2ForCausalLM": true, "Lfm2MoeForCausalLM": true, "ZayaForCausalLM": true,
 	"Glm5NextForConditionalGeneration": true,
 }
 
-// mambaExtraBufferArchs is _MAMBA_EXTRA_BUFFER_ARCHS (overrides.py:410-433), the architectures that
+// mambaExtraBufferArchs is _MAMBA_EXTRA_BUFFER_ARCHS (overrides.py:411-448), the architectures that
 // support the extra_buffer strategy without a registry spec opting in.
 var mambaExtraBufferArchs = map[string]bool{
 	"KimiLinearForCausalLM": true, "Qwen3_5ForConditionalGeneration": true,
@@ -38,7 +39,12 @@ var mambaExtraBufferArchs = map[string]bool{
 	"InternS2PreviewForConditionalGeneration": true, "MiniCPMV4_6ForConditionalGeneration": true,
 	"MiniCPMV4_7ForConditionalGeneration": true, "BailingMoeV2_5ForCausalLM": true,
 	"BailingMoeV3ForCausalLM": true, "BailingMoeV3VLForConditionalGeneration": true,
-	"FalconH1ForCausalLM": true,
+	"FalconH1ForCausalLM": true, "GraniteMoeHybridForCausalLM": true, "Glm5NextForConditionalGeneration": true,
+	"NemotronHForCausalLM": true, "NemotronHPuzzleForCausalLM": true, "Lfm3ForCausalLM": true,
+	"Lfm3VlForConditionalGeneration": true, "Lfm3AudioForConditionalGeneration": true,
+	"NemotronH_Omni_Reasoning_V3": true, "KimiK3ForConditionalGeneration": true,
+	"KimiK31ForConditionalGeneration": true, "InklingForConditionalGeneration": true,
+	"InklingForConditionalGenerationMTP": true, "Inkling2ForConditionalGeneration": true,
 }
 
 // qwen3MoeFamily is the registration of _qwen3_moe_family_overrides (qwen3_moe.py:29-37).
@@ -150,6 +156,10 @@ func (r *resolver) supportsMambaCacheExtraBuffer() bool {
 	}
 	return false
 }
+
+// HoldsMambaStates reports whether a model architecture is a hybrid that keeps a recurrent state
+// per request (the architectures of _MAMBA_RADIX_CACHE_ARCHS), whatever the radix cache setting.
+func HoldsMambaStates(architecture string) bool { return mambaRadixCacheArchs[architecture] }
 
 // handleMambaRadixCache is handle_mamba_radix_cache (model_hook.py:1048-1076): the resolution pass
 // and, for a model that uses the Mamba radix cache, the validation of the strategy it chose.

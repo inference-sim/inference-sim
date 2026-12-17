@@ -5,6 +5,7 @@
 package sglang
 
 import (
+	"errors"
 	"fmt"
 	"sort"
 	"strconv"
@@ -67,13 +68,30 @@ func EnvFrom(base Env, raw map[string]any) (Env, error) {
 				err = fmt.Errorf("environment variable %s=%s is not modelled: it forces every prefix-cache match to miss (mem_cache/common.py:240, schedule_policy.py:375@297e54fd) (inference-sim/inference-sim#2449)", name, text)
 			}
 		default:
-			err = fmt.Errorf("environment variable %s is not modelled (%s)", name, envIssue)
+			err = &UnreadEnvError{Name: name}
 		}
 		if err != nil {
 			return Env{}, err
 		}
 	}
 	return out, nil
+}
+
+// UnreadEnvError is EnvFrom's refusal of a variable the engine reads no value of: it is refused at its
+// name, whatever its value.
+type UnreadEnvError struct{ Name string }
+
+func (e *UnreadEnvError) Error() string {
+	return fmt.Sprintf("environment variable %s is not modelled (%s)", e.Name, envIssue)
+}
+
+// TakesEnv reports whether the engine block's env may state the variable name: EnvFrom refuses it at
+// its name when it does not (UnreadEnvError), and may refuse a value of it when it does. The field
+// list's write_as is generated from it (cmd/writeas).
+func TakesEnv(name string) bool {
+	var unread *UnreadEnvError
+	_, err := EnvFrom(DefaultEnv(), map[string]any{name: ""})
+	return !errors.As(err, &unread)
 }
 
 // envText is the text a process environment would hold for a value the scenario wrote.

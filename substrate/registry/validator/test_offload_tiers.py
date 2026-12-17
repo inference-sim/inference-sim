@@ -4,7 +4,7 @@ says what the figure is.
 A storage tier is a name in the catalog (devices/storage.yaml) and states no number there. What a
 transfer to or from it costs is three coefficients per tier, in the set cost-model-offload-tiers, written
 by scripts/emit_offload_tiers.py
-(SUB-18: a fitted or assumed value is a coefficient, not a catalog fact). The kernel's TierTime
+(SUB-18). The kernel's TierTime
 reads them, so a tier or a chip with one missing would price at nothing or refuse; the Go test
 kernel/tiers_test.go checks the same completeness through the loader and the values against the
 figures the catalog held. This file checks the file itself, without Go.

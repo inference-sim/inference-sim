@@ -11,6 +11,16 @@ global:
   tie_word_embeddings: false
   weight_dtype: bf16
   architecture: DeepseekV3ForCausalLM
+  positions:
+    length_keys:
+      max_position_embeddings: 163840
+    model_type: deepseek_v3
+    rope:
+      key: rope_scaling
+      blocks:
+      - type: yarn
+        factor: 40
+        original_max_position_embeddings: 4096
 layer_kinds:
 - id: attn_dense
   nodes:

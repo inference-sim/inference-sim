@@ -48,7 +48,7 @@ func TestAPiecewiseStageReplaysItsOwnSegments(t *testing.T) {
 
 // The binding pipeline rank is the one whose own budget less its own fixed bytes over its own
 // KV a token holds the fewest tokens, and FixedBytes and SequenceVariableBytes are that one
-// rank's (get_kv_cache_configs step 5, vllm/v1/core/kv_cache_utils.py:2660-2680@5df63a72). Here
+// rank's (get_kv_cache_configs step 5, vllm/v1/core/kv_cache_planning.py:1466-1483@3b3ffc97). Here
 // the weight-heaviest stage is not the KV-heaviest: pairing the one's weights with the other's
 // KV, as the kernel did, describes no worker and understates the pool.
 func TestTheBindingStageIsOneWorkersPool(t *testing.T) {
@@ -139,7 +139,7 @@ func TestAnUnsplittableKVHeadCountIsRefused(t *testing.T) {
 
 // The binding stage is compared at the deployment's gpu_memory_utilization, not vLLM's
 // default: each worker's pool is total x utilization less its own fixed bytes
-// (gpu_worker.py:535-540@v0.32.0), so a stage heavy on weights binds at a low utilization
+// (vllm/v1/worker/gpu_worker.py:574-579@3b3ffc97), so a stage heavy on weights binds at a low utilization
 // and the KV-heavy one at a high one.
 func TestTheBindingStageIsReadAtTheDeploymentsUtilization(t *testing.T) {
 	const gb = 1e9
@@ -208,11 +208,11 @@ func TestAZeroMemoryUtilizationIsRefusedNotDefaulted(t *testing.T) {
 
 // A boundary carries each auxiliary state the drafter reads that was captured upstream of it.
 // One captured on the sending stage crosses at the width the graph states (Muse Spark's fp32
-// stream); one captured on an earlier stage is relayed out of the receive slot the stage before
-// allocated at the model dtype (reserve_aux_intermediate_tensor_slots,
-// vllm/v1/worker/gpu/spec_decode/eagle/eagle3_utils.py:89-95@v0.32.0, sized at
-// model_config.dtype, gpu/model_runner.py:537-541, copied in at :1980, relayed as received,
-// gpu/pp_utils.py:109-123), so it crosses at one hidden-width activation.
+// stream); one captured on an earlier stage is relayed out of the receive slot the stage
+// allocated at the model dtype and the hidden width (PPHandler.allocate_intermediate_tensors,
+// vllm/v1/worker/gpu/pp_utils.py:169-209@3b3ffc97, called with model_config.dtype at
+// gpu/model_runner.py:596-601@3b3ffc97, copied in at pp_utils.py:290-292@3b3ffc97, relayed as received at
+// pp_utils.py:144-167@3b3ffc97), so it crosses at one hidden-width activation.
 func TestARelayedAuxStateCrossesAtTheModelDType(t *testing.T) {
 	aux := []int{14, 30, 46, 58, 62}
 	const own, act = 32768.0, 16384.0
@@ -236,5 +236,61 @@ func TestARelayedAuxStateCrossesAtTheModelDType(t *testing.T) {
 	// At pp 2 every carried state is the sending stage's own.
 	if got := auxCarriedBytes(aux, ppIndices(62, 2)[0], own, act); got != 2*own {
 		t.Errorf("pp 2 stage 0: %v B, want %v", got, 2*own)
+	}
+}
+
+// The target's input embedding is on the last pipeline stage too exactly when the plan says the
+// engine builds it there (plan.DraftPolicy.TargetEmbedOnLastStage; vLLM's
+// spec_decode_needs_target_embed, vllm/model_executor/models/utils.py:959-972@3b3ffc97). The
+// cost model decides nothing from the draft method's name. A 1000 x 100 bf16 table is
+// 200,000 B: stated, the last stage holds it beside the first; unstated, the first alone.
+func TestTheLastStageHoldsTheTargetEmbedWhereThePlanSays(t *testing.T) {
+	for _, on := range []bool{false, true} {
+		k := &Kernel{chip: hardware.Chip{MemoryGiB: 80}, blockSize: 16, speculating: true, tp: 1, expertTensorShards: 1,
+			graph:  &model.Graph{Global: model.GlobalShape{VocabSize: 1000, HiddenSize: 100, WeightDType: model.DTypeBF16}},
+			low:    plan.PoolPlan{MemoryFraction: 0.92, Drafts: plan.DraftPolicy{Chain: 1, TargetEmbedOnLastStage: on}},
+			plan:   &price.Plan{Draft: &price.DraftPlan{Method: "eagle3"}},
+			stages: []pipelineStage{{first: true}, {last: true}}}
+		if err := k.liftPipelineMemory(); err != nil {
+			t.Fatal(err)
+		}
+		want := 0.0
+		if on {
+			want = 200000
+		}
+		if w0, w1 := k.stages[0].memory.weights, k.stages[1].memory.weights; w0 != 200000 || w1 != want {
+			t.Errorf("TargetEmbedOnLastStage %t: the stages hold %v B and %v B of weights, want 200000 B and %v B",
+				on, w0, w1, want)
+		}
+	}
+}
+
+// A pipeline whose boundaries all stay in one NVLink domain names the transport its sends are
+// priced as: vLLM's default there may be the copy-engine transport (create_pp_transport,
+// vllm/distributed/pp_transport/__init__.py:212-262@3b3ffc97), which is not priced. A boundary
+// over a NIC runs NCCL in vLLM too, so that pipeline states nothing.
+func TestAnNVLinkPipelineNamesItsTransport(t *testing.T) {
+	named := func(k *Kernel) bool {
+		for _, a := range k.assumptions {
+			if a.Name == "pp_transport" && strings.HasPrefix(a.Scope, "nccl: ") && strings.Contains(a.Scope, "copy-engine") {
+				return true
+			}
+		}
+		return false
+	}
+	inDomain := &Kernel{stages: []pipelineStage{{}, {}, {}}}
+	inDomain.assumePPTransport()
+	if !named(inDomain) {
+		t.Errorf("a pipeline inside one NVLink domain does not name its transport: %+v", inDomain.assumptions)
+	}
+	overNIC := &Kernel{stages: []pipelineStage{{}, {overNIC: true}, {}}}
+	overNIC.assumePPTransport()
+	if named(overNIC) {
+		t.Errorf("a pipeline with a boundary over a NIC names the copy-engine transport: %+v", overNIC.assumptions)
+	}
+	one := &Kernel{stages: []pipelineStage{{}}}
+	one.assumePPTransport()
+	if len(one.assumptions) != 0 {
+		t.Errorf("one stage states %+v", one.assumptions)
 	}
 }

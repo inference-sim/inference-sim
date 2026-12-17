@@ -13,12 +13,22 @@ import (
 func cloneLowered(l plan.Lowered) plan.Lowered {
 	l.Overrides = slices.Clone(l.Overrides)
 	l.Notes = slices.Clone(l.Notes)
+	l.Release = slices.Clone(l.Release)
 	l.Plan.Graphs.Buckets = slices.Clone(l.Plan.Graphs.Buckets)
 	l.Plan.Launches = slices.Clone(l.Plan.Launches)
 	l.Plan.Cache.WindowHolds = slices.Clone(l.Plan.Cache.WindowHolds)
 	l.Plan.Stages = slices.Clone(l.Plan.Stages)
 	l.Plan.Sharding = slices.Clone(l.Plan.Sharding)
 	l.Plan.Collectives.Runs = slices.Clone(l.Plan.Collectives.Runs)
+	l.Plan.Collectives.Added = slices.Clone(l.Plan.Collectives.Added)
+	l.Plan.GatheredTokenRoles = slices.Clone(l.Plan.GatheredTokenRoles)
+	l.Plan.PrefillMetadataBytes = slices.Clone(l.Plan.PrefillMetadataBytes)
+	l.Plan.PrefillTailMetadataBytes = slices.Clone(l.Plan.PrefillTailMetadataBytes)
+	l.Plan.PrefillExchanges = slices.Clone(l.Plan.PrefillExchanges)
+	for i := range l.Plan.PrefillExchanges {
+		l.Plan.PrefillExchanges[i].TokenBytes = slices.Clone(l.Plan.PrefillExchanges[i].TokenBytes)
+		l.Plan.PrefillExchanges[i].TailBytes = slices.Clone(l.Plan.PrefillExchanges[i].TailBytes)
+	}
 	if e := l.Encoder; e != nil {
 		c := *e
 		c.Sharding = slices.Clone(c.Sharding)
@@ -87,6 +97,7 @@ func (k *Kernel) adoptLowered(l plan.Lowered) error {
 	k.layout.SequenceParallelMoE = c.SequenceParallelMoE
 	k.layout.ModelSequenceParallel = c.SequenceParallelModel
 	k.layout.MoEDispatch, k.layout.MoERoutedAll2All = c.MoEDispatches, c.MoERoutedAll2All
+	k.layout.MoEDispatchInKernel = c.MoEDispatchInKernel
 	k.layout.CustomAllReduce = l.Reported.SMAllReduce
 	k.allReduce = c.AllReduce
 	if k.allReduce == plan.AllReduceUnstated {
@@ -98,6 +109,7 @@ func (k *Kernel) adoptLowered(l plan.Lowered) error {
 		}
 	}
 	k.overrides = l.Overrides
+	k.releaseNotes = l.Release
 	for _, n := range l.Notes {
 		k.assume(n.Name, n.Value, n.Reason)
 	}

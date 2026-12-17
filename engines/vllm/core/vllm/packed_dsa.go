@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright contributors to the vLLM project
-// Derived from vllm/models/kimi_k3/common/dsa_cache.py at vLLM v0.34.0+0fda86a35419 (0fda86a35419c9c70dbfada224c838c10fbb62ad).
+// Derived from vllm/models/kimi_k3/common/dsa_cache.py at vLLM v0.35.0+3b3ffc977c2a (3b3ffc977c2acdaebfd3b02ac61ad88584266408).
 
 package vllm
 
@@ -9,7 +9,7 @@ import (
 )
 
 // packedPDReferenceTP is _PD_REFERENCE_TP: block sizes stay divisible across tensor-parallel sizes up
-// to it, so a prefill and a decode pool of different widths can pair blocks (dsa_cache.py:176-178).
+// to it, so a prefill and a decode pool of different widths can pair blocks (dsa_cache.py:170@3b3ffc97).
 const packedPDReferenceTP = 16
 
 // mxfp4BlockSize is MXFP4_BLOCK_SIZE, the values one UE8M0 scale covers

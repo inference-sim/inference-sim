@@ -11,16 +11,17 @@
 #
 # (v0.33.0 moved these functions from kv_cache_utils.py to kv_cache_planning.py.)
 #
-# At vLLM main head 0fda86a35419 the layer data model changed (KVCacheLayerConfig, KVCacheGroup,
-# ManagerConfig; kv_cache_planning.py _bucket_layers / can_share_block_table). A source that
-# defines _bucket_layers runs through the head stub below, which builds the same layer set with
-# the manager each cache kind uses at the head (FullAttentionManager for kv and index,
+# After v0.34.0 the layer data model changed (KVCacheLayerConfig, KVCacheGroup, ManagerConfig;
+# kv_cache_planning.py _bucket_layers / can_share_block_table), as it is at the pin 3b3ffc97. A
+# source that defines _bucket_layers runs through the head stub below, which builds the same layer
+# set with the manager each cache kind uses at the pin (FullAttentionManager for kv and index,
 # SlidingWindowManager for window, CircularBufferManager for state), so that a bucket is the
-# layers sharing a manager policy and block size:
+# layers sharing a manager policy and block size. The committed goldens are this path's output at
+# the pin (byte-identical to the v0.33.0 recordings; the file names keep v0_33, kvcache_test.go):
 #
-#   git -C vllm show 0fda86a35419:vllm/v1/core/kv_cache_planning.py > /tmp/kvp_head.py
-#   python -I golden.py /tmp/kvp_head.py synth-state.layers.json 64 0 \
-#     > synth-state.v0fda86a35419.block64.align0.json
+#   git -C vllm show 3b3ffc97:vllm/v1/core/kv_cache_planning.py > /tmp/kvp_pin.py
+#   python -I golden.py /tmp/kvp_pin.py synth-state.layers.json 64 0 \
+#     > synth-state.v0_33.block64.align0.json
 #
 # The next two arguments are the engine block size and a block_stride_alignment.
 #

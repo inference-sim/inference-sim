@@ -26,7 +26,7 @@
 // # The draw
 //
 // It also reports how much the score moves with the WORKLOAD DRAW. Every point replays the
-// benchmark's own seed-0 length vectors (testdata/inferencex-workloads/seed0.json); this
+// benchmark's own seed-0 length vectors (testdata/inferencex-workloads/seed0.json.gz); this
 // re-scores with the vectors numpy draws at seeds 1 to 4 from the same intervals, generated
 // by the same script. The spread is the draw-sensitivity an inexact workload would carry --
 // what scoring against BLIS's own Go draw used to add -- and what exact reproduction removes.
@@ -60,7 +60,7 @@ func main() {
 		"the settings each measured run was launched with; the baseline is the scored configuration")
 	draws := flag.Bool("draws", true, "also re-score with the numpy seed-1..4 length fixtures")
 	monotoneOnly := flag.Bool("monotone", true, "score only sweeps with a monotone measurement")
-	blis := flag.String("blis", "", "path of the blis binary every point is simulated with (`go build -o blis main.go`); required")
+	blis := flag.String("blis", "", "path of the blis binary every point is simulated with (`go build -o blis .`); required")
 	gaps := flag.String("gaps", "", "write the coverage-gap report here (default stderr; never stdout)")
 	flag.Parse()
 	if err := harness.RequireBlis(*blis); err != nil {

@@ -338,6 +338,36 @@ func TestChipValidatesHostCPU(t *testing.T) {
 	}
 }
 
+// NVLinkMulticast is a tri-state packaging fact: unstated, false, and true on a part of compute
+// capability 9.0 or above (NVLink SHARP is Hopper and later) are accepted; true on an earlier part,
+// or on one that states no capability, is refused at its field. It decodes from the catalog's key.
+func TestChipValidatesNVLinkMulticast(t *testing.T) {
+	yes, no := true, false
+	for _, c := range []struct {
+		cc string
+		mc *bool
+		ok bool
+	}{
+		{"9.0", nil, true}, {"9.0", &yes, true}, {"10.0", &yes, true}, {"8.0", &no, true}, {"", &no, true},
+		{"8.0", &yes, false}, {"8.9", &yes, false}, {"", &yes, false},
+	} {
+		ch := h200()
+		ch.ComputeCapability, ch.NVLinkMulticast = c.cc, c.mc
+		p := ch.Validate()
+		if p.OK() != c.ok || (!c.ok && !strings.Contains(p.Error(), "NVLinkMulticast")) {
+			t.Errorf("capability %q, multicast %v: ok %v, want %v:\n%s", c.cc, c.mc, p.OK(), c.ok, p.Error())
+		}
+	}
+	var stated, unstated Chip
+	if err := yaml.Unmarshal([]byte("NVLinkMulticast: false\n"), &stated); err != nil || stated.NVLinkMulticast == nil ||
+		*stated.NVLinkMulticast {
+		t.Errorf("a stated false is a fact read from the catalog: %v %v", err, stated.NVLinkMulticast)
+	}
+	if err := yaml.Unmarshal([]byte("HostCPU: x86\n"), &unstated); err != nil || unstated.NVLinkMulticast != nil {
+		t.Errorf("an omitted NVLinkMulticast is not stated: %v %v", err, unstated.NVLinkMulticast)
+	}
+}
+
 // TDPWatts is the board power the vendor states for the part, per GPU. The wire key and the
 // unstated encoding both matter: a stated figure decodes and validates, and an omitted one
 // stays valid and unstated rather than becoming a zero-watt part.

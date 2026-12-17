@@ -377,8 +377,8 @@ InterNodeBwGBps: 0
 }
 
 // TestRunStorageTierWithARateIsRefused: a tier that states a rate or a latency is refused,
-// named by tier and by key, and the message says where the value goes (SUB-18): a fitted or
-// assumed value is a coefficient, so the catalog does not hold it.
+// named by tier and by key, and the message says where the value goes: the coefficient registry
+// (SUB-18).
 func TestRunStorageTierWithARateIsRefused(t *testing.T) {
 	for _, key := range []string{"read_bandwidth_mb_s", "write_bandwidth_mb_s", "base_latency_us"} {
 		root := catalogWith(t, map[string]string{
@@ -704,7 +704,7 @@ bound:
   ratios:
     - metric: ttft_p50_ms
       against: [random-picker]
-      regime: {workload: balanced, concurrencies: [16, 64], model: m, hardware: h, engine_version: "0.32.0", fabric: ib-400g, prefill: {tp: 1, pp: 1, dp: 1, expert_parallel: false}, decode: {tp: 4, pp: 1, dp: 1, expert_parallel: true}, shapes: [1P1D]}
+      regime: {workload: balanced, concurrencies: [16, 64], model: m, hardware: h, engine_version: "0.35.0", fabric: ib-400g, prefill: {tp: 1, pp: 1, dp: 1, expert_parallel: false}, decode: {tp: 4, pp: 1, dp: 1, expert_parallel: true}, shapes: [1P1D]}
       max_ratio: 1.1
   not_measured: [x]
 evidence:

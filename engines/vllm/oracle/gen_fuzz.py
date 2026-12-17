@@ -9,8 +9,8 @@ scenario, from Python's random.Random alone, so a failing seed reproduces anywhe
 that finds a mismatch is shrunk and kept under oracle/scenarios as a permanent test.
 
 Seeds from 5000 on (`SPEC_FROM`) add what the base generator leaves at defaults: a
-speculative decoder in about half of them (EAGLE3, P-EAGLE, draft_model, PARD, MTP single
-and multi-module, DSpark; per-request acceptance drawn per verify step), LoRA adapters with
+speculative decoder in about half of them (EAGLE3, draft_model, MTP single and multi-module,
+DSpark; per-request acceptance drawn per verify step), LoRA adapters with
 max_loras, the scheduler knobs vLLM's test helper does not expose (watermark,
 max_num_active_seqs, max_num_scheduled_tokens, the adaptive long-prefill cap), KV events,
 and hybrid KV cache groups (full attention with sliding windows). Seeds below 5000 give exactly the scenarios they always gave, so the existing corpus
@@ -28,11 +28,13 @@ import sys
 SPEC_FROM = 5000
 
 # Speculative methods, each with the draft configuration it is built from (oracle/drafts).
+# P-EAGLE and PARD (parallel_drafting on eagle3 and draft_model) are gone: vLLM aac1b2a4f3
+# "[Core] Remove Model Runner V1" removed them, and at the pin only the dflash/dfly speculators
+# set parallel_drafting (vllm/config/speculative.py:2026-2030@3b3ffc97). Removing them moved the
+# speculative draw of seeds from SPEC_FROM on; seeds below it are unchanged.
 SPEC_METHODS = [
     {"method": "eagle3", "draft": "llama-eagle"},
-    {"method": "eagle3", "draft": "llama-eagle", "parallel_drafting": True},
     {"method": "draft_model", "draft": "llama-eagle"},
-    {"method": "draft_model", "draft": "llama-eagle", "parallel_drafting": True},
     {"method": "mtp", "draft": "mtp-1", "k": 1},
     {"method": "mtp", "draft": "mtp-4"},
     {"method": "dspark"},
@@ -115,7 +117,7 @@ def base_scenario(seed: int) -> dict:
     policy = rng.choice(["fcfs", "priority"])
     caching = rng.random() < 0.6
     # vLLM refuses a threshold above max_model_len and a budget below max_num_seqs
-    # (SchedulerConfig.verify_max_model_len, vllm/config/scheduler.py:317-360@4ba787ec).
+    # (SchedulerConfig.verify_max_model_len, vllm/config/scheduler.py:434-477@3b3ffc97).
     threshold = rng.choice([0, 0, 0, rng.randint(1, min(budget, max_len))])
     seqs = min(seqs, budget)
     n = rng.randint(1, 12)

@@ -25,7 +25,7 @@ type recordedRun struct {
 	// Evidence says where the run got its block size:
 	//   engine_line  the log has "Setting kv cache block size to N": vLLM picked N itself;
 	//   silent       vLLM v0.18.0 or later logged neither that line nor a block_size argument, so it
-	//                kept the default 16 (vllm/platforms/interface.py:757-781@5df63a72 logs the line
+	//                kept the default 16 (vllm/platforms/interface.py:804-828@3b3ffc97 logs the line
 	//                only for another size). A log cannot tell that from an explicit --block-size 16;
 	//   args         the log's non-default arguments state block_size N: an operator's flag, which
 	//                says nothing about what vLLM picks when none is passed.
@@ -40,7 +40,7 @@ var catalogModel = map[string]string{
 }
 
 // operatorFlag32 is why the minimax-m2.5 Blackwell rows that passed --block-size 32 differ from the
-// resolution: vLLM picks a size only when none is passed (vllm/platforms/interface.py:757-781@5df63a72),
+// resolution: vLLM picks a size only when none is passed (vllm/platforms/interface.py:804-828@3b3ffc97),
 // and the table's pick for minimax-m2.5 on compute capability 10.x is 16.
 const operatorFlag32 = "the run passed --block-size 32 (its log's non-default arguments state it); vLLM's own pick on Blackwell is 16"
 

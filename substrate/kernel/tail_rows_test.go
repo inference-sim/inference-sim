@@ -12,8 +12,8 @@ import (
 )
 
 // An engine can run the layers after the last one that produces KV on each request's trailing
-// window only (DeepSeek-V4.1 at vLLM v0.32.0: layers 21 to 39 of 40 on each request's last 128
-// tokens, vllm/models/deepseek_v41/nvidia/model_state.py:438-540@v0.32.0). The kernel prices the
+// window only (DeepSeek-V4.1's decoder replay, _prepare_replay_batch,
+// vllm/models/deepseek_v41/nvidia/model_state.py:528-600@3b3ffc97). The kernel prices the
 // rows the engine states: TailFrom and each request's TailRows. These tests read the price, not
 // the batch.
 

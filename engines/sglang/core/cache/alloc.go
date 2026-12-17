@@ -19,7 +19,10 @@ type TokenAllocator struct {
 	size     int
 	needSort bool
 	kv       KVPool
-	free     []int64
+	// The free list is the run of slots next..size, in order, followed by free: Clear states the
+	// whole pool free as that run, and the slots are written out only as frees add to the back.
+	next int64
+	free []int64
 	// release holds freed slots while needSort is set, until an alloc runs short
 	// (base.py:222-229).
 	release []int64
@@ -41,16 +44,28 @@ func (a *TokenAllocator) GetKVCache() KVPool { return a.kv }
 
 // Clear is token.py:42-48@297e54fd: slots 1..size free, in order.
 func (a *TokenAllocator) Clear() {
-	a.free = make([]int64, a.size)
-	for i := range a.free {
-		a.free[i] = int64(i + 1)
-	}
+	a.next, a.free = 1, nil
 	a.grouping, a.group = false, nil
 	a.release = nil
 }
 
+// run is how many slots of the initial run are still free.
+func (a *TokenAllocator) run() int { return int(int64(a.size) + 1 - a.next) }
+
+// flatten writes the initial run out in front of free, so that the whole free list is one slice.
+func (a *TokenAllocator) flatten() {
+	if n := a.run(); n > 0 {
+		all := make([]int64, n, n+len(a.free))
+		for i := range all {
+			all[i] = a.next + int64(i)
+		}
+		a.free = append(all, a.free...)
+	}
+	a.next = int64(a.size) + 1
+}
+
 // AvailableSize is token.py:50-52@297e54fd.
-func (a *TokenAllocator) AvailableSize() int { return len(a.free) + len(a.release) }
+func (a *TokenAllocator) AvailableSize() int { return a.run() + len(a.free) + len(a.release) }
 
 func (a *TokenAllocator) OwnerAvailableSize() int   { return a.AvailableSize() }
 func (a *TokenAllocator) WindowPoolNames() []string { return nil }
@@ -58,14 +73,20 @@ func (a *TokenAllocator) TargetWindowPool() *string { return nil }
 
 // Alloc is token.py:54-63@297e54fd: the first needSize free slots.
 func (a *TokenAllocator) Alloc(needSize int) ([]int64, bool) {
-	if a.needSort && needSize > len(a.free) {
+	if a.needSort && needSize > a.run()+len(a.free) {
 		a.mergeAndSortFree()
 	}
-	if needSize > len(a.free) {
+	if needSize > a.run()+len(a.free) {
 		return nil, false
 	}
-	out := slices.Clone(a.free[:needSize])
-	a.free = a.free[needSize:]
+	out := make([]int64, needSize)
+	k := min(needSize, a.run())
+	for i := 0; i < k; i++ {
+		out[i] = a.next + int64(i)
+	}
+	a.next += int64(k)
+	copy(out[k:], a.free[:needSize-k])
+	a.free = a.free[needSize-k:]
 	return out, true
 }
 
@@ -82,6 +103,7 @@ func (a *TokenAllocator) AllocDecode(seqLens []int, lastLoc []int64) ([]int64, b
 // mergeAndSortFree is base.py:222-229@297e54fd.
 func (a *TokenAllocator) mergeAndSortFree() {
 	if len(a.release) > 0 {
+		a.flatten()
 		a.free = append(slices.Clone(a.free), a.release...)
 		slices.Sort(a.free)
 		a.release = nil
@@ -100,7 +122,9 @@ func (a *TokenAllocator) Free(slots []int64) {
 	case a.needSort:
 		a.release = append(a.release, slots...)
 	default:
-		a.free = append(slices.Clone(a.free), slots...)
+		// The free list is the allocator's alone (Alloc copies out of it), so the slots are
+		// appended in place.
+		a.free = append(a.free, slots...)
 	}
 }
 

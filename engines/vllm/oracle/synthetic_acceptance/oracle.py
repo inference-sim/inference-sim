@@ -1,19 +1,19 @@
 # Original to blis-vllm.
-"""Synthetic-acceptance oracle: what vLLM v0.32.0 resolves speculative_config.synthetic_acceptance_length to.
+"""Synthetic-acceptance oracle: what the pinned vLLM resolves speculative_config.synthetic_acceptance_length to.
 
 With rejection_sample_method "synthetic", vLLM turns the stated mean acceptance length into
 per-position unconditional acceptance rates before the rejection sampler is built:
 
-  SpeculativeConfig._resolve_synthetic_acceptance_rates   vllm/config/speculative.py:566-598
-  SpeculativeConfig._acceptance_length_to_rates           vllm/config/speculative.py:557-564
+  SpeculativeConfig._resolve_synthetic_acceptance_rates   vllm/config/speculative.py:653-685
+  SpeculativeConfig._acceptance_length_to_rates           vllm/config/speculative.py:643-650
 
 This runs vLLM's own function over a grid of (num_speculative_tokens, length), valid and not, and
 records the rates it returns or the refusal it raises. Nothing is replaced (design FID-1): the
 function is a static method and reads no GPU. What this does not cover is the Triton rejection
-sampler that consumes the rates (vllm/v1/sample/rejection_sampler.py:734-761), which needs a GPU
+sampler that consumes the rates (vllm/v1/worker/gpu/spec_decode/rejection_sampler.py:176-186), which needs a GPU
 and whose sampled acceptance distribution therefore cannot be compared on a CPU; the record also
 states, from the source text, that the length is refused unless rejection_sample_method is
-synthetic (vllm/config/speculative.py:1843-1847).
+synthetic (vllm/config/speculative.py:2003-2019).
 
 Usage:
     python3 -I oracle/synthetic_acceptance/oracle.py <vllm checkout> json              print the record as JSON
@@ -27,7 +27,7 @@ import os
 import sys
 import warnings
 
-COMMIT = "4ba787ec9959e566d3b587a796dff07673324da5"
+COMMIT = "3b3ffc977c2acdaebfd3b02ac61ad88584266408"
 
 
 def lengths(k):

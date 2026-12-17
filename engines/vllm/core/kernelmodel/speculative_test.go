@@ -124,14 +124,14 @@ func openDrafting(t *testing.T, scenario string, sp *engineconfig.Speculative) (
 }
 
 // Which draft methods exist is the engine release's fact, read from the scenario's rules
-// pack: DSpark opens at vLLM 0.31.0, a name the release does not list is refused naming the
+// pack: DSpark opens at the pinned vLLM, a name the release does not list is refused naming the
 // release even on a graph whose speculator would not otherwise stop it, and a listed method
 // the model cannot run (MTP on DeepSeek-V4.1) is still refused, by the kernel.
 func TestTheReleaseRulesPackDecidesTheSpeculativeMethod(t *testing.T) {
 	r := repos()
 	r.Scenarios = "../../testdata/scenarios"
 	if _, err := OpenPool(dspark, r, 0); err != nil {
-		t.Errorf("DSpark at vLLM 0.31.0: %v", err)
+		t.Errorf("DSpark at vLLM %s: %v", upstream.Version, err)
 	}
 	for _, tt := range []struct {
 		name, scenario, method, want string

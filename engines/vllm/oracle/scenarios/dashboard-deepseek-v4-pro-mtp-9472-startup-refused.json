@@ -1,6 +1,6 @@
 {
  "name": "dashboard-deepseek-v4-pro-mtp-9472-startup-refused",
- "description": "dashboard d026's KV layers and memory (d013's, at max_model_len 9472) with the MTP drafter: vLLM v0.32.0's own start-up check refuses it. vLLM resolves async scheduling on for this deployment, two batches of 8192 tokens in flight; the start-up check reads that only as max_in_flight_tokens, max_concurrent_batches x max_num_batched_tokens (vllm/config/vllm.py:577-598@5df63a72), and the oracle's CPU platform runs one batch (vllm/platforms/cpu.py:329-331), so max_num_batched_tokens 16384 states the same in-flight tokens with one batch.",
+ "description": "dashboard d026's KV layers and memory (d013's, at max_model_len 9472) with the MTP drafter: vLLM's own start-up check at the pin 3b3ffc97 refuses it. vLLM resolves async scheduling on for this deployment, two batches of 8192 tokens in flight; the start-up check reads that only as max_in_flight_tokens, max_concurrent_batches x max_num_batched_tokens (vllm/config/vllm.py:660-677@3b3ffc97; two batches is pp_size + async_scheduling_depth - 1 at the default depth 2), and the oracle's CPU platform runs one batch (vllm/platforms/cpu.py:358-360@3b3ffc97), so max_num_batched_tokens 16384 states the same in-flight tokens with one batch.",
  "config": {
   "long_prefill_token_threshold": 0,
   "enable_prefix_caching": true,

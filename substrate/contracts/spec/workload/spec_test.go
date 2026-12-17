@@ -19,7 +19,8 @@ func spec() *Spec {
 				OutputDist: DistSpec{Type: DistExponential, Params: map[string]float64{"mean": 128}},
 				Lifecycle:  &LifecycleSpec{Windows: []ActiveWindow{{StartUs: 0, EndUs: 1_000_000}}},
 				Reasoning: &ReasoningSpec{ReasonRatioDist: DistSpec{Type: DistConstant, Params: map[string]float64{"value": 0}},
-					MultiTurn: &MultiTurnSpec{MaxRounds: 3, ThinkTimeUs: 1000, ContextGrowth: "accumulate"}}},
+					MultiTurn: &MultiTurnSpec{MaxRounds: 3, ThinkTimeUs: 1000, ContextGrowth: "accumulate",
+						FollowUpInputDist: &DistSpec{Type: DistConstant, Params: map[string]float64{"value": 32}}}}},
 		},
 		Cohorts: []CohortSpec{
 			{ID: "bulk", Population: 10, SLOClass: SLOBatch, RateFraction: 0.3,
@@ -84,6 +85,7 @@ func TestSpecRefusals(t *testing.T) {
 		{"empty lifecycle", func(s *Spec) { s.Clients[0].Lifecycle.Windows = nil }, "clients[0].lifecycle.windows", "at least one"},
 		{"zero rounds", func(s *Spec) { s.Clients[0].Reasoning.MultiTurn.MaxRounds = 0 }, "clients[0].reasoning.multi_turn.max_rounds", "at least 1"},
 		{"unknown context growth", func(s *Spec) { s.Clients[0].Reasoning.MultiTurn.ContextGrowth = "grow" }, "clients[0].reasoning.multi_turn.context_growth", "is not accumulate"},
+		{"unknown follow-up distribution", func(s *Spec) { s.Clients[0].Reasoning.MultiTurn.FollowUpInputDist.Type = "triangular" }, "clients[0].reasoning.multi_turn.follow_up_input_distribution.type", "is not gaussian"},
 		{"negative timeout", func(s *Spec) { s.Clients[0].Timeout = new(int64); *s.Clients[0].Timeout = -1 }, "clients[0].timeout", "negative"},
 		{"concurrency with multi-turn", func(s *Spec) {
 			s.Clients = append(s.Clients, ClientSpec{ID: "c", SLOClass: SLOStandard, Concurrency: 2,

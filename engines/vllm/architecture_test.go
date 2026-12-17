@@ -59,7 +59,7 @@ func TestNoClockNoGoroutines(t *testing.T) {
 	}
 }
 
-// TestHarnessCopiesAreCurrent: .golangci.yml and the oracle's guard scripts are copies of
+// TestHarnessCopiesAreCurrent: .golangci.yml, the oracle's guard scripts and oracle/hf_fetch.py are copies of
 // blis-substrate's contracts/harness at the substrate version go.mod selects (X7). Regenerate
 // them with `go run github.com/inference-sim/inference-sim/substrate/contracts/harness/cmd/harnessfiles`.
 func TestHarnessCopiesAreCurrent(t *testing.T) {

@@ -78,7 +78,7 @@ func (e *tiered) TransferDone(id engine.TransferID, ok bool, now engine.Time) er
 // chaining its transfers (a transfer's stream waits on the one before it), and every transfer's
 // stream first waits on the compute stream, so it starts after the forward pass of the step whose
 // metadata carries it (SingleDirectionOffloadingHandler.transfer_async,
-// vllm/v1/kv_offload/cpu/gpu_worker.py:665-670, 834-852@5df63a72). A batch of 50 us at 0 starting a
+// vllm/v1/kv_offload/cpu/worker.py:608-621, 845-846@3b3ffc97). A batch of 50 us at 0 starting a
 // store and two loads: the store runs 50-150, beside the loads, which run 50-150 and 150-250.
 func TestEngineDriver_TierTransfersRunOneStreamPerDirectionAfterTheirStep(t *testing.T) {
 	fifo, err := enginetest.NewFIFO(enginetest.FIFOConfig{MaxRunning: 1, TokenBudget: 8, InFlight: 1, StepBaseUs: 50})
@@ -94,6 +94,72 @@ func TestEngineDriver_TierTransfersRunOneStreamPerDirectionAfterTheirStep(t *tes
 		if eng.done[id] != at {
 			t.Errorf("transfers done at %v, want %v", eng.done, want)
 			break
+		}
+	}
+}
+
+// rankTiered is a FIFO whose first batch starts three CPU-tier stores: two whose connectors are
+// different data-parallel ranks (rank 0 and rank 1) and a third on rank 0 again. The ranks number
+// their transfer IDs so the ID names the rank ((id-1) mod ranks, as a DP group does —
+// DPGroup.TierStreamOf), which it reports through TierStreamOf. It records when each is reported done.
+type rankTiered struct {
+	*enginetest.FIFO
+	started bool
+	done    map[engine.TransferID]int64
+}
+
+func (e *rankTiered) Schedule(now engine.Time) (engine.Batch, error) {
+	b, err := e.FIFO.Schedule(now)
+	if err != nil || b.Empty() || e.started {
+		return b, err
+	}
+	e.started = true
+	// (id-1) mod 2 names the rank: 1001 and 1003 are rank 0's, 1002 is rank 1's — two ranks'
+	// connectors, with rank 0 starting two stores so same-rank serialisation shows too.
+	b.TransfersStarted = []engine.Transfer{
+		tierTransfer(1001, "a", engine.TransferStore),
+		tierTransfer(1002, "a", engine.TransferStore),
+		tierTransfer(1003, "a", engine.TransferStore),
+	}
+	return b, nil
+}
+
+// Plan implements engine.Planned.
+func (e *rankTiered) Plan() plan.PoolPlan { return tierPlan() }
+
+// TierStreamOf names the rank that owns a tier copy, as a DP group does.
+func (e *rankTiered) TierStreamOf(id engine.TransferID) int { return int((id - 1) % 2) }
+
+func (e *rankTiered) TransferDone(id engine.TransferID, ok bool, now engine.Time) error {
+	if id > 1000 {
+		e.done[id] = now
+		return nil
+	}
+	return e.FIFO.TransferDone(id, ok, now)
+}
+
+// On the priced-alone path (no host sharing links, so startTierTransfer chains each stream on
+// tierFreeAt), a tier copy's stream is its direction AND its owning rank. Different ranks' stores
+// overlap; a rank's own stores still serialise. After the 50 us batch, rank 0's first store and
+// rank 1's store both land at 150 (they overlap), and rank 0's second store lands at 250 (it waits
+// behind rank 0's first). Two mutations are pinned: keying by direction alone (one group stream)
+// would land rank 1's store at 250, and keying by transfer ID (every copy its own stream) would
+// land rank 0's second store at 150. This is the single-driver shape an internal-LB group is driven
+// with (one plain driver over the group, normal kick) (inference-sim#2924).
+func TestEngineDriver_TierCopiesKeyTheirStreamByDirectionAndRank(t *testing.T) {
+	fifo, err := enginetest.NewFIFO(enginetest.FIFOConfig{MaxRunning: 1, TokenBudget: 8, InFlight: 1, StepBaseUs: 50})
+	if err != nil {
+		t.Fatal(err)
+	}
+	eng := &rankTiered{FIFO: fifo, done: map[engine.TransferID]int64{}}
+	d := NewEngineDriver(eng, EngineDriverConfig{Horizon: 1 << 40, Environment: tierEnv(100)})
+	d.InjectArrival(&Request{ID: "a", InputTokens: tokens(8), OutputTokens: tokens(1)})
+	d.Run()
+	want := map[engine.TransferID]int64{1001: 150, 1002: 150, 1003: 250}
+	for id, at := range want {
+		if eng.done[id] != at {
+			t.Fatalf("stores done at %v, want %v — different ranks' streams overlap, a rank's own stores serialise",
+				eng.done, want)
 		}
 	}
 }
@@ -135,7 +201,7 @@ func (e *emptyTiered) TransferDone(id engine.TransferID, ok bool, now engine.Tim
 
 // A copy a schedule that ran no forward pass starts still waits on the compute stream, which
 // holds the batch already in flight (SingleDirectionOffloadingHandler.transfer_async's wait on
-// the current stream, vllm/v1/kv_offload/cpu/gpu_worker.py:665-670@5df63a72): with a 50 us batch
+// the current stream, vllm/v1/kv_offload/cpu/worker.py:618-622@3b3ffc97): with a 50 us batch
 // in flight from 0, a 100 us store an empty schedule at 0 starts runs 50-150, not 0-100.
 func TestEngineDriver_TierTransferOfAnEmptyScheduleWaitsForTheBatchInFlight(t *testing.T) {
 	fifo, err := enginetest.NewFIFO(enginetest.FIFOConfig{MaxRunning: 1, TokenBudget: 8, InFlight: 2, StepBaseUs: 50})

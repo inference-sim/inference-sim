@@ -11,8 +11,7 @@ import (
 
 // Whether expert selection is a launch of its own depends on the experts backend the engine
 // resolves: a modular backend runs router.select_experts before the experts, a monolithic one
-// takes the router logits (vllm/model_executor/layers/fused_moe/runner/moe_runner.py:620-643
-// @4ba787ec). The plan states it (MoEPlan.Routing); the same graph then launches one more kernel
+// takes the router logits (vllm/model_executor/layers/fused_moe/runner/moe_runner.py:677-692@3b3ffc97). The plan states it (MoEPlan.Routing); the same graph then launches one more kernel
 // in each routed MoE layer under a modular resolution than under a monolithic one.
 func TestRoutingLaunchSeparatesAModularFromAMonolithicResolution(t *testing.T) {
 	d, err := load.Embedded()

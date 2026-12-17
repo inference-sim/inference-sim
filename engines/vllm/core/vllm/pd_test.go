@@ -2,6 +2,7 @@ package vllm
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/inference-sim/inference-sim/substrate/contracts/conformance/enginetest"
@@ -132,7 +133,7 @@ func TestPDThroughTheEngine(t *testing.T) {
 	}
 }
 
-// kv_both is both a producer and a consumer (vllm/config/kv_transfer.py:129-135@4ba787ec), and
+// kv_both is both a producer and a consumer (vllm/config/kv_transfer.py:151-169@3b3ffc97), and
 // which side a request is comes from its own kv_transfer_params. One kv_both engine therefore
 // serves a prefill leg as a kv_producer does (one token, blocks held as a handoff) and a decode
 // leg as a kv_consumer does (a load of the prompt's KV, then every token), and the legs behave as
@@ -185,7 +186,7 @@ func TestKVBothServesEitherLegAsThatRoleDoes(t *testing.T) {
 }
 
 // A pull the simulator reports failed ends as vLLM's kv_load_failure_policy says
-// (scheduler.py:2057-2061, 3132-3153, 3341-3354@5df63a72): under "fail", the default, the request
+// (scheduler.py:2587-2591, 4000-4021, 4230-4244@3b3ffc97): under "fail", the default, the request
 // finishes as an error; under "recompute" the decoder computes the prompt itself and the request
 // completes. An error finish the step that applied the outcome made, which ran nothing, is
 // reported in that schedule's Batch.Finished. Either way the transfer is then unknown and every
@@ -294,11 +295,11 @@ func TestPDConformance(t *testing.T) {
 		{"prefiller", producer, func(r *engine.Request) { r.RemoteDecode = true }},
 		{"decoder", consumer, func(r *engine.Request) { r.RemotePrefill, r.Peer = true, peer }},
 		// The measured Muse P/D arm runs vLLM's default async scheduling: two batches in flight.
-		{"prefiller async", producer + "async_scheduling: true\nuse_v2_model_runner: true\n", func(r *engine.Request) { r.RemoteDecode = true }},
-		{"decoder async", consumer + "async_scheduling: true\nuse_v2_model_runner: true\n", func(r *engine.Request) { r.RemotePrefill, r.Peer = true, peer }},
+		{"prefiller async", producer + "async_scheduling: true\n", func(r *engine.Request) { r.RemoteDecode = true }},
+		{"decoder async", consumer + "async_scheduling: true\n", func(r *engine.Request) { r.RemotePrefill, r.Peer = true, peer }},
 		{"prefiller mamba", producer + mambaLayers, func(r *engine.Request) { r.RemoteDecode = true }},
 		{"decoder mamba", consumer + mambaLayers, func(r *engine.Request) { r.RemotePrefill, r.Peer = true, peer }},
-		{"decoder hybrid async", consumer + "async_scheduling: true\nuse_v2_model_runner: true\nkv_layers:\n" +
+		{"decoder hybrid async", consumer + "async_scheduling: true\nkv_layers:\n" +
 			"- {count: 1, spec: full, num_kv_heads: 1, head_size: 64}\n" +
 			"- {count: 1, spec: sliding_window, sliding_window: 32, num_kv_heads: 1, head_size: 64}\n",
 			func(r *engine.Request) { r.RemotePrefill, r.Peer = true, peer }},
@@ -327,15 +328,16 @@ func TestPDRefusals(t *testing.T) {
 	for _, c := range []struct{ name, extra string }{
 		{"unknown connector", "kv_transfer: {connector: LMCacheConnectorV1, kv_role: kv_producer}\n"},
 		{"unknown role", "kv_transfer: {connector: NixlConnector, kv_role: decoder}\n"},
-		{"consumer at pp 2", consumer + "pipeline_parallel_size: 2\nasync_scheduling: true\nuse_v2_model_runner: true\n"},
+		{"consumer at pp 2", consumer + "pipeline_parallel_size: 2\nasync_scheduling: true\n"},
 	} {
 		if _, err := build(t, c.extra)(); err == nil {
 			t.Errorf("%s: built, want refused", c.name)
 		}
 	}
-	// vLLM refuses a decoder at pp 2 by testing kv_role == "kv_consumer" alone (base_worker.py:886@4ba787ec),
-	// so a kv_both pool at pp 2 starts.
-	if _, err := build(t, both+"pipeline_parallel_size: 2\nasync_scheduling: true\nuse_v2_model_runner: true\n")(); err != nil {
+	// vLLM refuses a push decoder at pp 2 by testing kv_role == "kv_consumer" alone
+	// (base_worker.py:865-873@3b3ffc97), and the engine refuses a consumer whose transfer mode it
+	// cannot rule on (nixl.CheckWorker), so a kv_both pool at pp 2 starts.
+	if _, err := build(t, both+"pipeline_parallel_size: 2\nasync_scheduling: true\n")(); err != nil {
 		t.Errorf("kv_both at pp 2 refused, which vLLM starts: %v", err)
 	}
 	plain := mustEngine(t, "")
@@ -413,7 +415,7 @@ const mambaLayers = "kv_layers:\n" +
 	"- {count: 1, spec: mamba, state_bytes: 600, page_size_padded: 4096, block_size: 16, mamba_cache_mode: align}\n"
 
 // A Mamba model's prefiller stops one prompt token short, so the decoder can derive the last state
-// from the one before it (_prefill_backoff, nixl/base_scheduler.py:379-394), and hands off the
+// from the one before it (_prefill_backoff, nixl/base_scheduler.py:459-474@3b3ffc97), and hands off the
 // full-attention group's blocks for the tokens it computed and the Mamba group's one state block
 // (clip_ssm_state_blocks). The decoder, which pulls that and computes the last token itself, ends
 // the request with every output token (INV-1: nothing is lost across the handoff).
@@ -450,5 +452,35 @@ func TestPDMambaHandoffStopsOneTokenShortAndTheDecoderFinishes(t *testing.T) {
 	}
 	if got != output {
 		t.Errorf("the decoder returned %d output tokens, want %d", got, output)
+	}
+}
+
+// Under pipeline parallelism vLLM's NIXL pull worker refuses a hybrid (HMA) layout with MLA or
+// CSA-linear caches and every Mamba hybrid, and starts a pull decoder
+// (NixlBaseConnectorWorker.__init__, nixl/base_worker.py:837-875@3b3ffc97; ea0e80845d). The rule
+// reads use_mla; a block that does not state it keeps the stricter refusal (nixl.CheckWorker).
+func TestPDPipelineParallelRefusalsAreVLLMsWorker(t *testing.T) {
+	const pp2 = "pipeline_parallel_size: 2\nasync_scheduling: true\n"
+	const swa = "kv_layers:\n" +
+		"- {count: 1, spec: sliding_window, sliding_window: 32, num_kv_heads: 1, head_size: 64}\n" +
+		"- {count: 1, spec: full, num_kv_heads: 1, head_size: 64}\n"
+	for _, c := range []struct {
+		name, extra, want string // want "" is started
+	}{
+		{"hybrid without MLA", both + pp2 + swa + "use_mla: false\n", ""},
+		{"hybrid with MLA", both + pp2 + swa + "use_mla: true\n", "without MLA or CSA-linear"},
+		{"hybrid, use_mla unstated", both + pp2 + swa, "are stated"},
+		{"Mamba hybrid", both + pp2 + mambaLayers + "mamba_model: true\nuse_mla: false\n", "Mamba/SSM"},
+		{"pull decoder", consumer + pp2 + "use_mla: false\n", ""},
+		{"pull decoder, use_mla unstated", consumer + pp2, "transfer mode is stated"},
+		{"hybrid with MLA at pp 1", both + "async_scheduling: true\n" + swa + "use_mla: true\n", ""},
+	} {
+		_, err := build(t, c.extra)()
+		switch {
+		case c.want == "" && err != nil:
+			t.Errorf("%s: refused, which vLLM starts: %v", c.name, err)
+		case c.want != "" && (err == nil || !strings.Contains(err.Error(), c.want)):
+			t.Errorf("%s: err %v, want a refusal containing %q", c.name, err, c.want)
+		}
 	}
 }

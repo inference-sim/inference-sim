@@ -15,12 +15,12 @@ the cost model, a hardware fact, a coefficient or a router; those are the substr
 (`substrate/`) and the simulator's (`sim/`, `cmd/`).
 
 - **One release per build.** A build models one vLLM commit (`provenance.go`, `engines/vllm/internal/upstream/upstream.go`; now
-  `0.34.0+0fda86a35419`, the commit `0fda86a35419c9c70dbfada224c838c10fbb62ad`, which `stack.json`
-  also pins). That commit is a main-branch commit 1,043 commits past the `v0.34.0` tag (and 25 behind it, the tag's release-branch
-  cherry-picks), not the tag: it carries `Inkling2ForConditionalGeneration` and its DSpark drafter, which the
-  `v0.34.0` tag does not (the tag has only Inkling v1), beside `MistralLarge4ForCausalLM`, which both have. The release
-  models that commit, one upstream per release. The committed oracle recordings were taken at v0.33.0 and are evidence of that
-  release until a maintainer re-records them (`oracle/README.md`). Every statement about vLLM cites
+  `0.35.0+3b3ffc977c2a`, the commit `3b3ffc977c2acdaebfd3b02ac61ad88584266408`, which `stack.json`
+  also pins). That commit is a main-branch commit 438 commits past the `v0.35.0rc0` tag, not a release tag: no `v0.35.0`
+  tag exists, and the `v0.35.0rc1` and `v0.35.0rc2` tags carry 12 and 20 release-branch cherry-picks it does not. It
+  carries `Inkling2ForConditionalGeneration` and its DSpark drafter beside `MistralLarge4ForCausalLM`. The release
+  models that commit, one upstream per release. The committed oracle recordings are all taken at that commit (`OracleCommit` equals
+  `Commit`; `oracle/list_recordings.py` lists them), so they are evidence of the release the build models (`oracle/README.md`). Every statement about vLLM cites
   `vllm/<path>:<lines>@<commit8>` at that release. A ported file records its source and keeps
   vLLM's licence.
 - **Time is a value.** Nothing reads a clock or starts a goroutine. The simulator passes the
@@ -33,6 +33,9 @@ the cost model, a hardware fact, a coefficient or a router; those are the substr
 - **Every configuration field has a status.** `fields.json` lists each field and environment
   variable the release reads, with its status (`modelled` with evidence, `inert`, or
   `not_modelled` citing an open issue), written from `fields/status.json` and vLLM's own source.
+  Each entry's `write_as` says where a scenario states it (the engine block, its `env`, the
+  pool's `parallel` block, a command-line option, derived from another setting, or nowhere);
+  `engines/vllm/cmd/writeas` derives it from the keys the engine block takes.
   `surface.json` lists every connector, tier, speculative method, policy and KV-cache spec type
   with its status, and also the tuned-MoE selection rule and device files, the engine defaults,
   the KV-event emitters and report modes, the async-scheduling and step-input mechanisms, the
@@ -46,6 +49,18 @@ the cost model, a hardware fact, a coefficient or a router; those are the substr
 - **Upgrade reports.** `engines/upgrade/upgrade_report.py` reports, for one move of the modelled
   commit (design 12.4), the surface, field, source, model and coefficient changes; its docstring
   gives the command.
+
+## DeepSeek-V4.1-Flash prefill context parallelism
+
+On SM90/SM100, the V4.1 plan supports PCP with PP1/DP1/DCP1 and expert parallelism
+using AG/RS or DeepEP HT. Routed experts receive rows from all PCP ranks. DeepEP HT
+dispatch and combine use local rows. Graph capture and async scheduling can change host time.
+
+Without speculation, the plan models SWA KV, compressor latent and boundary gathers,
+shared metadata, and indexer and cache work on gathered rows. Fixed-length DSpark uses
+the same expert-input count but keeps inferred cache gathers for both prefill and verification.
+The pinned vLLM does not support PCP with KV transfer. These estimates use existing
+communication coefficients and have not been validated against GPU latency measurements.
 
 ## Connections
 
@@ -85,7 +100,8 @@ below, which CI fetches), and CI compares each with the committed file (`--check
 of each generator gives its full usage:
 
 ```sh
-python3 -I fields/gen_fields.py vllm-source fields/status.json > fields.json
+go run ./cmd/writeas | python3 -I fields/gen_fields.py vllm-source fields/status.json \
+    --value-classes fields/value_classes.json --write-as /dev/stdin > fields.json
 python3 -I fields/gen_classes.py vllm-source fields.json > fields/value_classes.json
 python3 -I kernels/regen.py            # kernel_impls.json; needs the network
 go run ./cmd/metricsmanifest -vllm vllm-source

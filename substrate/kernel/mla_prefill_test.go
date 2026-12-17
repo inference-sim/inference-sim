@@ -6,7 +6,6 @@ import (
 
 	"github.com/inference-sim/inference-sim/substrate/contracts/kernel"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/model"
-	"github.com/inference-sim/inference-sim/substrate/contracts/spec/scenario"
 	"github.com/inference-sim/inference-sim/substrate/load"
 )
 
@@ -169,24 +168,34 @@ func TestCatalogStatesPrefillWidthsOnMLAOnly(t *testing.T) {
 	}
 }
 
-// SGLang's prefill of a dense latent layer is the multi-head form or the absorbed one by backend, prefix and
-// graph capture (attention_backend_handler.py at v0.5.23); the kernel does not model that choice, so a scenario
-// of another engine keeps the cache width and its prices are those of a graph with no prefill widths.
-func TestMLAPrefillWidthsAreVLLMsOnly(t *testing.T) {
+// absorbedPrefill is in with a copy of its plan stating that a dense latent layer prefills in the
+// absorbed form (plan.MLAPrefillAbsorbed), as the SGLang lowering states it.
+func absorbedPrefill(in Inputs) Inputs {
+	low := cloneLowered(*in.Lowered)
+	low.Plan.MLAPrefillAbsorbed = true
+	in.Lowered = &low
+	return in
+}
+
+// A plan that states the absorbed MLA prefill form keeps the cache width: its prices are those of a
+// graph with no prefill widths, and differ from the multi-head form's. The plan, not the engine's
+// name, decides it.
+func TestAnAbsorbedMLAPrefillPlanKeepsTheCacheWidth(t *testing.T) {
 	d, err := load.Embedded()
 	if err != nil {
 		t.Fatal(err)
 	}
 	stated := quantCase(t, d, "kimi-k2.5", "h200")
-	other := stated
-	sc := *stated.Scenario
-	sc.Engine = &scenario.Engine{Kind: "sglang", Version: sc.EngineRelease()}
-	other.Scenario = &sc
+	other := absorbedPrefill(stated)
 	cleared := withMLAPrefill(other, 0, 0, true)
 	for _, c := range []struct{ scheduled, computed int }{{8192, 0}, {512, 16384}} {
-		if a, b := mlaStep(t, other, c.scheduled, c.computed), mlaStep(t, cleared, c.scheduled, c.computed); a != b {
-			t.Errorf("sglang scenario, %d scheduled over %d cached: %v s with the widths, %v s without; an engine other than vLLM keeps the cache width",
+		a, b := mlaStep(t, other, c.scheduled, c.computed), mlaStep(t, cleared, c.scheduled, c.computed)
+		if a != b {
+			t.Errorf("absorbed plan, %d scheduled over %d cached: %v s with the widths, %v s without; an absorbed prefill keeps the cache width",
 				c.scheduled, c.computed, a, b)
+		}
+		if m := mlaStep(t, stated, c.scheduled, c.computed); m == a {
+			t.Errorf("%d scheduled over %d cached: the multi-head and absorbed plans both price %v s", c.scheduled, c.computed, m)
 		}
 	}
 }
@@ -248,20 +257,17 @@ func TestStepFLOPsCountsMLAPrefillAtThePrefillWidths(t *testing.T) {
 	}
 }
 
-// An engine that is not vLLM keeps the cache width in the FLOPs count as in the price.
-func TestStepFLOPsOfAnotherEngineKeepsTheCacheWidth(t *testing.T) {
+// An absorbed-prefill plan keeps the cache width in the FLOPs count as in the price.
+func TestStepFLOPsOfAnAbsorbedPrefillPlanKeepCacheWidth(t *testing.T) {
 	d, err := load.Embedded()
 	if err != nil {
 		t.Fatal(err)
 	}
 	stated := quantCase(t, d, "kimi-k2.5", "h200")
-	other := stated
-	sc := *stated.Scenario
-	sc.Engine = &scenario.Engine{Kind: "sglang", Version: sc.EngineRelease()}
-	other.Scenario = &sc
+	other := absorbedPrefill(stated)
 	cleared := withMLAPrefill(other, 0, 0, true)
 	r := kernel.ReqShape{Scheduled: 512, Computed: 16384, PromptLen: 16896}
 	if a, b := stepFLOPs(t, other, r), stepFLOPs(t, cleared, r); a != b {
-		t.Errorf("sglang scenario: %v FLOPs with the widths, %v without", a, b)
+		t.Errorf("absorbed plan: %v FLOPs with the widths, %v without", a, b)
 	}
 }

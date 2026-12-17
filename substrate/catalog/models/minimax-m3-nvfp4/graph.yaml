@@ -12,6 +12,9 @@ global:
   weight_dtype: fp8
   architecture: MiniMaxM3SparseForConditionalGeneration
   quant_method: modelopt
+  positions:
+    length_keys:
+      max_position_embeddings: 1048576
   weight_scale:
     elements: 32
     bytes: 1

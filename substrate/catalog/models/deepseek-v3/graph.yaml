@@ -12,6 +12,16 @@ global:
   weight_dtype: fp8
   architecture: DeepseekV3ForCausalLM
   quant_method: fp8
+  positions:
+    length_keys:
+      max_position_embeddings: 163840
+    model_type: deepseek_v3
+    rope:
+      key: rope_scaling
+      blocks:
+      - type: yarn
+        factor: 40
+        original_max_position_embeddings: 4096
   weight_scale:
     elements: 16384
     bytes: 4

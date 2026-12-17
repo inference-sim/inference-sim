@@ -10,7 +10,7 @@ import (
 
 // Direction distinguishes the two transfer classes a tier serves.
 //
-// The vocabulary is vLLM's own (tiering/manager.py:109-115): read/write name
+// The vocabulary is vLLM's own (kv_offload/tiering/manager.py:251-259, 278-281@3b3ffc97): read/write name
 // CPU↔secondary transfers. A Read moves a block from the secondary tier up into
 // CPU (the "load queue" of the FS thread pool); a Write moves a block from CPU
 // down to the secondary tier (the "store queue").
@@ -60,8 +60,8 @@ type TransferJob struct {
 
 	// Files is how many files the job reads or writes, one after another on its one server:
 	// vLLM's fs tier runs a whole job as one thread task that opens, moves and closes each
-	// chunk's own file in turn (vllm/v1/kv_offload/tiering/fs/manager.py:222-276,
-	// fs/io.py:166-218 at v0.31.0). Its Bytes are split evenly among them, each priced as its
+	// chunk's own file in turn (vllm/v1/kv_offload/tiering/fs/manager.py:212-285@3b3ffc97,
+	// fs/io.py:185-244@3b3ffc97). Its Bytes are split evenly among them, each priced as its
 	// own transfer. 0 or 1 is one transfer of Bytes.
 	Files int
 }

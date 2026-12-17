@@ -64,7 +64,7 @@ func startUpArch(t *testing.T, arch string, args map[string]any, env map[string]
 	h := newHost()
 	h.arch = arch
 	var host Host = h
-	if arch == "Qwen3_5MoeForConditionalGeneration" {
+	if arch == "Qwen3_5MoeForConditionalGeneration" || arch == "NemotronHForCausalLM" {
 		// A hybrid model's cost model states its recurrent state.
 		host = hybridHost{fakeHost: h}
 	}

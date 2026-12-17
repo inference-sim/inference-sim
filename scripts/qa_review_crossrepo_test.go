@@ -39,6 +39,7 @@ json.dump({"calls": calls, "res": res}, sys.stdout)
 `
 
 func TestGhIssueReadsAnotherRepositoryAndFiltersByItsPermissions(t *testing.T) {
+	t.Parallel()
 	requirePython3(t)
 
 	type call struct{ Kind, Repo, Number string }
@@ -61,6 +62,7 @@ func TestGhIssueReadsAnotherRepositoryAndFiltersByItsPermissions(t *testing.T) {
 	for _, mod := range []string{"answerer", "adjudicator"} {
 		for _, tc := range cases {
 			t.Run(mod+"/"+tc.ref, func(t *testing.T) {
+				t.Parallel()
 				stdout, stderr, code := runPython(t, "", "-c", crossRepoIssueProbe, mod, tc.ref)
 				if code != 0 {
 					t.Fatalf("probe exit=%d stderr=%s", code, stderr)
@@ -101,6 +103,7 @@ func TestGhIssueReadsAnotherRepositoryAndFiltersByItsPermissions(t *testing.T) {
 // GH_REPO=other/repo, so the permission lookups are made against THAT repository. A stub gh grants
 // write only to "maint" on other/repo; a canary posted there by a reader must be absent.
 func TestGhIssueCrossRepoCommentsUseThatRepositorysPermissions(t *testing.T) {
+	t.Parallel()
 	requirePython3(t)
 	dir := t.TempDir()
 	stub := `#!/usr/bin/env bash
@@ -130,6 +133,7 @@ sys.stdout.write(mod.tool_gh_issue(".", "other/repo#5"))
 `
 	for _, mod := range []string{"answerer", "adjudicator"} {
 		t.Run(mod, func(t *testing.T) {
+			t.Parallel()
 			stdout, stderr, code := runPython(t, "", "-c", prog, mod, dir)
 			if code != 0 {
 				t.Fatalf("exit=%d stderr=%s", code, stderr)
@@ -147,6 +151,7 @@ sys.stdout.write(mod.tool_gh_issue(".", "other/repo#5"))
 // QA_ISSUE_REPO moves the closing issue (a plain --issue N) to another repository in the
 // answerer's hint, so the model calls gh_issue with the qualified reference.
 func TestAnswererIssueRepoOverride(t *testing.T) {
+	t.Parallel()
 	requirePython3(t)
 	prog := `
 import os, sys, answerer
@@ -298,10 +303,12 @@ func nonWriterThread() (trusted, raw []map[string]any) {
 }
 
 func TestAdjudicatorNamedNonWriterReport(t *testing.T) {
+	t.Parallel()
 	requirePython3(t)
 	trusted, raw := nonWriterThread()
 
 	t.Run("explicit-report-author-adjudicates-the-non-writer-report", func(t *testing.T) {
+		t.Parallel()
 		got, stderr := runNonWriter(t, trusted, raw, "Reviewer")
 		if got.RC != 0 {
 			t.Fatalf("main() = %d, want 0: the named non-writer's report must be adjudicated; stderr=%s", got.RC, stderr)
@@ -328,6 +335,7 @@ func TestAdjudicatorNamedNonWriterReport(t *testing.T) {
 	})
 
 	t.Run("no-report-author-still-ignores-the-non-writer-report", func(t *testing.T) {
+		t.Parallel()
 		got, stderr := runNonWriter(t, trusted, raw, "")
 		if got.RC != 3 {
 			t.Fatalf("main() = %d, want 3: without --report-author a non-writer's report must not be used", got.RC)
@@ -346,6 +354,7 @@ func TestAdjudicatorNamedNonWriterReport(t *testing.T) {
 	})
 
 	t.Run("a-different-named-author-finds-nothing-and-says-what-to-do", func(t *testing.T) {
+		t.Parallel()
 		got, stderr := runNonWriter(t, trusted, raw, "someone-else")
 		if got.RC != 3 || len(got.Prompts) != 0 {
 			t.Fatalf("rc=%d prompts=%d, want 3 and none", got.RC, len(got.Prompts))
@@ -358,6 +367,7 @@ func TestAdjudicatorNamedNonWriterReport(t *testing.T) {
 	})
 
 	t.Run("an-automation-login-never-takes-the-non-writer-path", func(t *testing.T) {
+		t.Parallel()
 		// A bare `github-actions` is a login a HUMAN could hold; the App's reports come only through
 		// the filter's automation label. A human "github-actions" report must not be admitted.
 		r := []map[string]any{rawComment(9, "github-actions", "2026-01-02T00:00:00Z", nonWriterReport)}
@@ -369,6 +379,7 @@ func TestAdjudicatorNamedNonWriterReport(t *testing.T) {
 	})
 
 	t.Run("a-non-writer-cannot-clear-findings-with-a-zero-finding-report", func(t *testing.T) {
+		t.Parallel()
 		// A newer report by the same non-writer whose Items-to-fix is the "none" sentinel would
 		// end in a model-free PASS if admitted. It must be refused, not fall back to an older one.
 		passReport := strings.ReplaceAll(nonWriterReport,
@@ -392,6 +403,7 @@ func TestAdjudicatorNamedNonWriterReport(t *testing.T) {
 	})
 
 	t.Run("an-edited-non-writer-report-is-refused", func(t *testing.T) {
+		t.Parallel()
 		r := append([]map[string]any(nil), raw...)
 		edited := rawComment(2, "reviewer", "2026-01-02T00:00:00Z", nonWriterReport)
 		edited["updated_at"] = "2026-01-09T00:00:00Z"
@@ -406,6 +418,7 @@ func TestAdjudicatorNamedNonWriterReport(t *testing.T) {
 	})
 
 	t.Run("a-non-writer-finding-text-is-length-capped", func(t *testing.T) {
+		t.Parallel()
 		long := strings.Repeat("A", 3000) + "CANARY-TAIL"
 		rep := strings.ReplaceAll(nonWriterReport, "The evidence line is never asserted.", long)
 		r := append([]map[string]any(nil), raw...)
@@ -421,6 +434,7 @@ func TestAdjudicatorNamedNonWriterReport(t *testing.T) {
 	})
 
 	t.Run("a-body-with-u0085-does-not-split-the-read", func(t *testing.T) {
+		t.Parallel()
 		// jq leaves U+0085 raw; splitting on it would cut the comment and drop the newer report.
 		newer := strings.ReplaceAll(nonWriterReport, "F1 · FLAW_FOUND", "H9 · FLAW_FOUND")
 		newer = strings.ReplaceAll(newer, "CANARY-PROSE", "prose\u0085more")
@@ -436,6 +450,7 @@ func TestAdjudicatorNamedNonWriterReport(t *testing.T) {
 	})
 
 	t.Run("exit-3-names-a-trusted-report-by-another-author", func(t *testing.T) {
+		t.Parallel()
 		tr := append([]map[string]any{trustedComment("maint", "write access", "2026-01-02T00:00:00Z",
 			strings.ReplaceAll(genuineReport, "PR #1736", "PR #100"))}, trusted...)
 		got, stderr := runNonWriter(t, tr, raw, "maintt")
@@ -448,6 +463,7 @@ func TestAdjudicatorNamedNonWriterReport(t *testing.T) {
 	})
 
 	t.Run("a-writer-report-still-wins-through-the-filter", func(t *testing.T) {
+		t.Parallel()
 		tr := append([]map[string]any{trustedComment("maint", "write access", "2026-01-02T00:00:00Z",
 			strings.ReplaceAll(genuineReport, "PR #1736", "PR #100"))}, trusted...)
 		got, stderr := runNonWriter(t, tr, raw, "maint")
@@ -462,6 +478,7 @@ func TestAdjudicatorNamedNonWriterReport(t *testing.T) {
 
 // The automation stems the non-writer path refuses must stay in step with the filter's allowlist.
 func TestAdjudicatorAutomationStemsMatchTheFilterAllowlist(t *testing.T) {
+	t.Parallel()
 	requirePython3(t)
 	src, err := os.ReadFile(scriptPath(t, "deliver-trusted-comments.sh"))
 	if err != nil {

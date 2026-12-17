@@ -18,6 +18,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -358,6 +359,17 @@ func (d *driver) complete(id engine.BatchID) error {
 	ran := map[string]bool{}
 	for _, s := range b.Reqs {
 		ran[s.ID] = true
+	}
+	if res.EmittedOrder != nil {
+		// EmittedOrder is the keys of Emitted, ascending: a simulator iterates it instead of sorting.
+		keys := make([]string, 0, len(res.Emitted))
+		for rid := range res.Emitted {
+			keys = append(keys, rid)
+		}
+		sort.Strings(keys)
+		if !slices.Equal(keys, res.EmittedOrder) {
+			return fmt.Errorf("at %d: Complete(%d) EmittedOrder %v is not the ascending keys of Emitted %v", d.now, id, res.EmittedOrder, keys)
+		}
 	}
 	for rid, n := range res.Emitted {
 		if !ran[rid] {

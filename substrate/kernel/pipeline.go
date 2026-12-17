@@ -20,27 +20,35 @@ import (
 // What a stage holds is the engine's split. vLLM gives each of pp ranks
 // num_hidden_layers // pp layers and spreads the remainder over all but the last stage,
 // counting from the second-to-last backwards (get_pp_indices,
-// vllm/distributed/utils.py:126-169@5df63a72); the embedding is on the first stage and the
+// vllm/distributed/utils.py:211-265@3b3ffc97); the embedding is on the first stage and the
 // final norm, LM head and sampling on the last (PPMissingLayer elsewhere,
-// vllm/model_executor/models/utils.py:895-919@5df63a72). The drafter runs on the last
+// vllm/model_executor/models/utils.py:984-1008@3b3ffc97). The drafter runs on the last
 // stage, which holds the sampled tokens.
 //
 // What crosses a boundary is the model's intermediate tensors, sent from one stage's TP
 // rank to the same rank of the next with each rank sending only its 1/tp slice
 // (isend_tensor_dict with all_gather_group=tp, vllm/distributed/parallel_state.py:
-// 1162-1230@5df63a72, gpu_worker.py:1306-1360): per token, the graph's
+// 1183-1249@3b3ffc97, PPTransport.send, vllm/distributed/pp_transport/__init__.py:144-162@3b3ffc97;
+// a tensor the model declares sequence-parallel is already one TP rank's rows and crosses whole,
+// the same 1/tp, vllm/v1/worker/gpu/pp_utils.py:182-191@3b3ffc97): per token, the graph's
 // pipeline_boundary_bytes_per_token -- vLLM's standard pair, hidden_states and residual, two
 // hidden-width activations, when unstated (make_empty_intermediate_tensors_factory(
-// ["hidden_states", "residual"]), vllm/model_executor/models/llama.py:399-401) -- plus every
+// ["hidden_states", "residual"]), vllm/model_executor/models/llama.py:399-401@3b3ffc97) -- plus every
 // auxiliary hidden state a drafter reads that was captured upstream of the boundary and is
 // carried to the last stage (Speculator.AuxHiddenStateLayers;
 // pack_local_aux_hidden_states and collect_remote_aux_hidden_states,
-// vllm/model_executor/models/interfaces.py:1569-1645; relay_aux_hidden_states,
-// vllm/v1/worker/gpu/pp_utils.py:102-123), over tp ranks in parallel. A boundary inside one
+// vllm/model_executor/models/interfaces.py:1738-1779@3b3ffc97, the remote half now the model
+// runner's; relay_aux_hidden_states, vllm/v1/worker/gpu/pp_utils.py:144-167@3b3ffc97), over tp ranks in parallel. A boundary inside one
 // node or one NVLink rack crosses NVLink; one between nodes the fabric's NIC, at its
 // effective rate. The receiving stage all-gathers the slices back over its TP group before
-// it runs (irecv_tensor_dict's _postprocess, parallel_state.py:1332-1356; waited at
-// gpu_worker.py:1316), which is charged to that stage as an all-gather over TP.
+// it runs (irecv_tensor_dict's _postprocess, parallel_state.py:1349-1373@3b3ffc97; received at
+// gpu_worker.py:1508-1510@3b3ffc97 through NcclTransport.recv,
+// vllm/distributed/pp_transport/__init__.py:155-164@3b3ffc97), which is charged to that stage as
+// an all-gather over TP. COVERAGE LIMIT: on CUDA, VLLM_PP_TRANSPORT=auto picks the copy-engine
+// transport when every PP GPU is an NVLink peer (create_pp_transport, pp_transport/__init__.py:
+// 212-262@3b3ffc97), where each TP rank sends all rows of a non-sequence-parallel tensor and
+// nothing is all-gathered (vllm/distributed/pp_transport/copy_engine.py:23-26@3b3ffc97); this
+// prices the NCCL transport.
 //
 // How the stages compose into what a simulator sees is the contract's (blis-schemas
 // kernel.StepEstimate.Stages, engine.Pipelined): each stage is priced as a step of its own
@@ -50,16 +58,17 @@ import (
 //
 // A stage's memory is its own: its layers' weights, KV, recurrent state and window rings,
 // the embedding on the first, the head, sampler and drafter on the last, and, where the
-// deployment drafts with an EAGLE-family method, the target's embedding on the last stage
-// too (spec_decode_needs_target_embed, vllm/model_executor/models/utils.py:863-883,
-// llama.py:377-382). Every worker sizes its pool from its own free memory and the engine
-// keeps the smallest (get_kv_cache_configs step 5, vllm/v1/core/kv_cache_utils.py:
-// 2531-2680), so the kernel reports the BINDING stage -- the one whose memory left for KV
+// deployment drafts with a drafter that reads the target's hidden states and may reuse its
+// embedding, the target's embedding on the last stage too (spec_decode_needs_target_embed,
+// vllm/model_executor/models/utils.py:959-972@3b3ffc97,
+// llama.py:377-382@3b3ffc97). Every worker sizes its pool from its own free memory and the engine
+// keeps the smallest (get_kv_cache_configs step 5, vllm/v1/core/kv_cache_planning.py:
+// 1355-1483@3b3ffc97), so the kernel reports the BINDING stage -- the one whose memory left for KV
 // over its own KV per token holds the fewest tokens -- through FixedBytes and the sequence
 // sizes, and every stage through PipelineStageMemory.
 //
 // ASSUMED: VLLM_PP_LAYER_PARTITION is unset. A deployment cannot state it, and with it the
-// split is the operator's (get_pp_indices, vllm/distributed/utils.py:142-163).
+// split is the operator's (get_pp_indices, vllm/distributed/utils.py:220-265@3b3ffc97).
 //
 // What is NOT priced: the engine's PP-specific rank placement of a TP group spanning nodes
 // (a TP group stays within its stage), and a stage-level split of DP or context
@@ -189,7 +198,7 @@ func (k *Kernel) liftPipeline(g *model.Graph) error {
 	}
 	seq := g.Stack.Expand()
 	// Not an engine refusal: get_pp_indices gives a stage no layers when there
-	// are fewer layers than stages (vllm/distributed/utils.py:152-163@v0.32.0) and vLLM
+	// are fewer layers than stages (vllm/distributed/utils.py:211-217, 252-260@3b3ffc97) and vLLM
 	// checks nothing there, but a stage of no layers is not one this pricing describes.
 	if len(seq) < pp {
 		return fmt.Errorf("pipeline parallelism (pp %d) over %d decoder layers leaves a stage "+
@@ -198,7 +207,7 @@ func (k *Kernel) liftPipeline(g *model.Graph) error {
 	boundary := float64(g.Global.PipelineBoundaryBytesPerToken)
 	if boundary <= 0 {
 		// vLLM's standard intermediate tensors: hidden_states and residual, each one
-		// hidden-width activation (llama.py:399-401@v0.32.0, and deepseek_v2.py,
+		// hidden-width activation (llama.py:399-401@3b3ffc97, and deepseek_v2.py,
 		// qwen3_moe.py, glm4_moe.py, minimax_m2.py, nemotron_h.py alike).
 		boundary = 2 * float64(g.Global.HiddenSize) * price.ActivationBytes
 	}
@@ -207,7 +216,7 @@ func (k *Kernel) liftPipeline(g *model.Graph) error {
 		return err
 	}
 	// The stage's ranks are pp-major consecutive blocks of tp (rank = pp_rank x tp + tp_rank
-	// within a DP rank, parallel_state.py:2045-2060@5df63a72), and TP rank r of one stage
+	// within a DP rank, parallel_state.py:2116-2131@3b3ffc97), and TP rank r of one stage
 	// sends to TP rank r of the next. A boundary crosses a node when some rank and its peer
 	// sit on different nodes, which for a tp that does not divide the node is not every
 	// rank's case: tp 6 on 8-GPU nodes puts stage 0's ranks 2-5 on node 0 and their peers
@@ -276,25 +285,56 @@ func (k *Kernel) liftPipeline(g *model.Graph) error {
 	}
 	k.assume("pipeline_stages", strconv.Itoa(pp),
 		"each stage is priced as its own step over its share of the layers (get_pp_indices, "+
-			"vllm/distributed/utils.py:126-169@5df63a72), the embedding on the first, the head "+
+			"vllm/distributed/utils.py:211-265@3b3ffc97), the embedding on the first, the head "+
 			"and drafter on the last, plus its boundary send and the receiving stage's TP "+
 			"all-gather; each stage's per-rank memory is its own, and the rank whose pool "+
 			"holds the fewest tokens binds")
 	k.assume("pp_layer_partition", "unset",
 		"VLLM_PP_LAYER_PARTITION is taken as unset, so the stages split the layers as "+
-			"get_pp_indices does by default (vllm/distributed/utils.py:142-169); a deployment "+
+			"get_pp_indices does by default (vllm/distributed/utils.py:211-265@3b3ffc97); a deployment "+
 			"cannot state the variable")
+	k.assumePPTransport()
 	return nil
+}
+
+// assumePPTransport names the transport the boundary sends are priced as where vLLM may pick
+// another. Under VLLM_PP_TRANSPORT=auto on CUDA vLLM runs the copy-engine transport when every
+// PP GPU is an NVLink peer (create_pp_transport, vllm/distributed/pp_transport/__init__.py:
+// 212-262@3b3ffc97; the one-node is_fully_connected check and the multi-node FABRIC mapping,
+// copy_engine.py:445-454@3b3ffc97): each TP rank then sends all rows of a non-sequence-parallel
+// tensor and the next stage all-gathers nothing (copy_engine.py:23-26@3b3ffc97). That pricing
+// needs two facts BLIS does not hold: which catalog parts are NVLink peers (the hardware entry
+// states a link rate, not its kind) and the copy engines' transfer floor (the registry measures
+// NCCL's only). So every boundary is priced as NCCL's, and a pipeline whose boundaries all stay
+// inside one NVLink domain says so (inference-sim/inference-sim#2889). A boundary over a NIC
+// leaves the domain, where vLLM runs NCCL too.
+func (k *Kernel) assumePPTransport() {
+	if len(k.stages) < 2 {
+		return
+	}
+	for _, st := range k.stages[:len(k.stages)-1] {
+		if st.overNIC {
+			return
+		}
+	}
+	k.assume("pp_transport", "nccl",
+		"each stage boundary is priced as vLLM's NCCL transport, a 1/tp slice per TP rank and an all-gather "+
+			"on the receiving stage; where every PP GPU is an NVLink peer vLLM's default (VLLM_PP_TRANSPORT=auto) "+
+			"runs the copy-engine transport instead, whole tensors per TP rank and no all-gather "+
+			"(vllm/distributed/pp_transport/__init__.py:212-262, copy_engine.py:23-26@3b3ffc97), which is not "+
+			"priced: the catalog does not state which parts are NVLink peers and the registry holds no "+
+			"copy-engine transfer floor (inference-sim/inference-sim#2889)")
 }
 
 // auxHiddenStates is the capture ids of the auxiliary hidden states the drafter reads, and one
 // state's bytes a token, where the deployment drafts with a speculator that states them.
 //
 // The engine captures them on the stage that holds the layer and carries them in the
-// intermediate tensors to the last stage (EagleModelMixin, interfaces.py:1569-1645@v0.32.0;
-// v2 model runner, vllm/v1/worker/gpu/model_runner.py:405-412), each a hidden-width tensor
-// at the activation dtype (reserve_aux_intermediate_tensor_slots,
-// eagle3_utils.py:62-95) unless the graph states a wider one.
+// intermediate tensors to the last stage (EagleModelMixin,
+// vllm/model_executor/models/interfaces.py:1686-1802@3b3ffc97; relayed by
+// vllm/v1/worker/gpu/pp_utils.py:133-166@3b3ffc97), each a hidden-width tensor
+// at the activation dtype (allocate_intermediate_tensors, pp_utils.py:198-207@3b3ffc97)
+// unless the graph states a wider one.
 func (k *Kernel) auxHiddenStates(g *model.Graph, layers int) ([]int, float64, error) {
 	sp := g.Speculator
 	if !k.speculating || sp == nil || len(sp.AuxHiddenStateLayers) == 0 {
@@ -316,13 +356,13 @@ func (k *Kernel) auxHiddenStates(g *model.Graph, layers int) ([]int, float64, er
 // auxCarriedBytes is the auxiliary hidden states a stage spanning layers [span[0], span[1])
 // sends the next a token: every state captured at or before its boundary (a capture id L is
 // the state entering layer L, so one at the boundary's own index is captured upstream,
-// bisect_right in _aux_slot_base, vllm/model_executor/models/interfaces.py:1595@v0.32.0).
+// bisect_right in _aux_slot_base, vllm/model_executor/models/interfaces.py:1714@3b3ffc97).
 // One captured on this stage crosses at own, the width the graph states; one captured on an
 // earlier stage is relayed out of the receive slot the engine allocated at the model dtype,
-// one hidden-width activation, act (reserve_aux_intermediate_tensor_slots,
-// vllm/v1/worker/gpu/spec_decode/eagle/eagle3_utils.py:89-95; the slots sized at
-// model_config.dtype, gpu/model_runner.py:537-541, and copied into at :1980; relayed as
-// received, gpu/pp_utils.py:109-123). The two differ only where the graph states a wider state
+// one hidden-width activation, act (PPHandler.allocate_intermediate_tensors,
+// vllm/v1/worker/gpu/pp_utils.py:199-209@3b3ffc97; the slots sized at model_config.dtype,
+// gpu/model_runner.py:596-601@3b3ffc97, and copied into by copy_received, gpu/pp_utils.py:249@3b3ffc97;
+// relayed as received, gpu/pp_utils.py:144-167@3b3ffc97). The two differ only where the graph states a wider state
 // than an activation, and only from the third stage on.
 func auxCarriedBytes(aux []int, span [2]int, own, act float64) float64 {
 	var b float64
@@ -357,8 +397,9 @@ func (k *Kernel) pipelineSendSeconds(st *pipelineStage, tokens float64) float64 
 // pipelineRecvGatherSeconds prices the receiving stage's reassembly of the previous stage's
 // slices: an all-gather over its TP group of the whole intermediate tensors
 // (irecv_tensor_dict's _postprocess, all_gather_group.all_gather(slice_tensor, dim=0),
-// vllm/distributed/parallel_state.py:1353-1377@0fda86a3, run when the stage waits on its
-// inputs, gpu_worker.py:1529, AsyncIntermediateTensors.wait_for_comm :210-219). It returns the
+// vllm/distributed/parallel_state.py:1349-1373@3b3ffc97, run when the stage waits on its
+// inputs, gpu_worker.py:1508-1510@3b3ffc97, AsyncIntermediateTensors.wait_for_comm,
+// vllm/distributed/pp_transport/__init__.py:80-89@3b3ffc97). It returns the
 // on-node and cross-node seconds, as a TP collective is booked.
 func (k *Kernel) pipelineRecvGatherSeconds(st *pipelineStage, tokens float64) (onNode, crossNode float64) {
 	if st.recvBytesPerToken <= 0 || tokens <= 0 || k.layout.TP <= 1 {
@@ -420,6 +461,10 @@ func (k *Kernel) stagedStepTime(b kernel.Batch,
 		per[clsCollectives] += on + cross
 		o += on + cross
 		host := k.stageHost(b, st, draftKernels)
+		if st.last {
+			// The last stage samples, and its logits processors launch eagerly (processorHost).
+			host += k.processorHost(s.logitsRows)
+		}
 		per[idxHost] = host.Seconds()
 		stageNo, _ := summarize(&per, nil)
 		if st.first {
@@ -499,10 +544,11 @@ func (k *Kernel) stageHost(b kernel.Batch, st *pipelineStage, draftKernels int) 
 // liftStageCaches splits the caches a graph states over the stages. Each stage's rank holds
 // the caches of its own layers, in the engine's shared block pool over the global KV cache
 // groups projected onto them: the groups are cut from the whole model's layers in stack order
-// (get_global_kv_cache_groups, vllm/v1/core/kv_cache_planning.py:1637@v0.33.0), every group
+// (get_global_kv_cache_groups, vllm/v1/core/kv_cache_planning.py:1530-1567@3b3ffc97), every group
 // stays on every worker with only that worker's layers (_project_kv_cache_groups_to_worker,
-// :1418-1453), and the pool's block costs the widest group's page bytes over the worker's own
-// layers (_get_kv_cache_bytes_per_block, :542-566), so a request holds the same blocks on every
+// :1298-1333), and the pool's block costs the widest group's page bytes over the worker's own
+// layers (_get_kv_cache_bytes_per_block, :436-453; KVCacheGroup.page_size_bytes,
+// vllm/v1/kv_cache_interface.py:857-859@3b3ffc97), so a request holds the same blocks on every
 // stage and each stage pays them at its own bytes. The drafter's caches are the last stage's.
 //
 // A cache one layer reads from an owner on an earlier stage is refused: an engine worker holds
@@ -638,25 +684,23 @@ func (k *Kernel) checkStageReaders(seq []string, kind map[string]int) error {
 // liftPipelineMemory sets each stage's per-rank memory and picks the binding stage.
 //
 // Each worker of vLLM's pipeline loads only its stage's modules (PPMissingLayer elsewhere,
-// make_layers, vllm/model_executor/models/utils.py:895-919@5df63a72), profiles its own
+// make_layers, vllm/model_executor/models/utils.py:984-1008@3b3ffc97), profiles its own
 // memory, and sizes its own KV pool over the global KV cache groups projected onto its layers
-// (_project_kv_cache_groups_to_worker, kv_cache_utils.py:2486-2528); the engine then keeps the
-// smallest pool (get_kv_cache_configs step 5, :2660-2680). So a stage's memory is its own:
+// (_project_kv_cache_groups_to_worker, kv_cache_planning.py:1298-1333@3b3ffc97); the engine then
+// keeps the smallest pool (get_kv_cache_configs step 5, kv_cache_planning.py:1468-1483@3b3ffc97). So a stage's memory is its own:
 //
 //   - weights: its layers'; the embedding on the first (stated, or inferred as a vocab x
 //     hidden table); the head and drafter on the last, and the target's embedding there too
-//     when the drafter is an EAGLE-family one that reads it under PP
-//     (spec_decode_needs_target_embed, vllm/model_executor/models/utils.py:863-883, built at
-//     llama.py:377-382, deepseek_v4/nvidia/model.py:1330, kimi_k3/nvidia/model.py:1143,
-//     minimax_m3/nvidia/model.py:814);
+//     where the engine builds it there for the drafter (plan.DraftPolicy.TargetEmbedOnLastStage;
+//     vLLM's spec_decode_needs_target_embed, vllm/model_executor/models/utils.py:959-972@3b3ffc97);
 //   - EPLB's redundant replicas, over its own MoE layers;
 //   - activation: every stage runs the profile forward at max_num_batched_tokens; only the
-//     last runs the dummy sampler (vllm/v1/worker/gpu/model_runner.py:1010-1015);
+//     last runs the dummy sampler (vllm/v1/worker/gpu/model_runner.py:1119-1125@3b3ffc97);
 //   - KV a token: its own layers' growing caches, the drafter's on the last.
 //
 // The binding stage is the one whose pool holds the fewest blocks: the memory left beside its
 // fixed bytes over its KV a block. The budget is the part's memory times the deployment's
-// gpu_memory_utilization (requested_memory, vllm/v1/worker/gpu_worker.py:535-540@v0.32.0),
+// gpu_memory_utilization (requested_memory, vllm/v1/worker/gpu_worker.py:574-579@3b3ffc97),
 // and where stages trade fixed bytes against KV a token the binding one depends on it, so the
 // stages are compared at the deployment's value. The kernel resolves no default (SUB-6): a
 // block that states none is refused, since the default belongs to the engine (vLLM's is
@@ -664,8 +708,7 @@ func (k *Kernel) checkStageReaders(seq []string, kind map[string]int) error {
 // pool at its own budget reads PipelineStageMemory.
 func (k *Kernel) liftPipelineMemory() error {
 	embedding := k.embeddingResidentBytes(k.graph)
-	targetEmbedOnLast := k.speculating && k.plan.Draft != nil &&
-		needsTargetEmbed(k.plan.Draft.Method) && len(k.stages) > 1
+	targetEmbedOnLast := k.speculating && k.low.Drafts.TargetEmbedOnLastStage && len(k.stages) > 1
 	for i := range k.stages {
 		st := &k.stages[i]
 		m := stageMemory{layers: st.layers, kv: st.kv, drafter: st.last, caches: st.caches}
@@ -740,27 +783,15 @@ func (k *Kernel) bindStage() error {
 		"FixedBytes and the sequence sizes are this pipeline rank's: of the stages' pools, "+
 			"each its own budget at the deployment's gpu_memory_utilization less its own fixed "+
 			"bytes over its own KV a token, it holds the fewest tokens "+
-			"(get_kv_cache_configs, vllm/v1/core/kv_cache_utils.py:2650-2680@v0.32.0); "+
+			"(get_kv_cache_configs, vllm/v1/core/kv_cache_planning.py:1450-1483@3b3ffc97); "+
 			"PipelineStageMemory reports every stage")
 	return nil
 }
 
-// needsTargetEmbed reports whether a draft method's drafter reads the target's input
-// embedding on the last pipeline stage, which the target then builds there:
-// spec_decode_needs_target_embed's methods (vllm/model_executor/models/utils.py:863-883@
-// v0.32.0), MTP excluded as by default.
-func needsTargetEmbed(method string) bool {
-	switch method {
-	case "eagle", "eagle3", "dflash", "dspark":
-		return true
-	}
-	return false
-}
-
 // StageMemory is one pipeline rank's memory: what the rank holds outside its KV pool, and
 // what a block of its KV pool costs. It is what an engine model sizing each stage's pool
-// separately reads, as vLLM sizes each worker's (get_kv_cache_configs, kv_cache_utils.py:
-// 2531-2680@5df63a72): a stage's pool is (budget - Fixed.Total()) over PerBlockBytes, and the
+// separately reads, as vLLM sizes each worker's (get_kv_cache_configs, vllm/v1/core/
+// kv_cache_planning.py:1355-1497@3b3ffc97): a stage's pool is (budget - Fixed.Total()) over PerBlockBytes, and the
 // engine keeps the smallest.
 type StageMemory struct {
 	// Fixed is the stage rank's request-independent occupancy, as FixedBytes reports the

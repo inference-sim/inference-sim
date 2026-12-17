@@ -15,12 +15,12 @@ func TestQwen35Bf16ExpertsUnderTheTRTLLMRunnerAreLowered(t *testing.T) {
 	g := graph(t, "deepseek-r1-0528")
 	g.Global.WeightDType = model.DTypeBF16
 	g.Global.Architecture = "Qwen3_5MoeForConditionalGeneration"
-	_, routing, err := expertsKernel(&a, g)
+	_, routing, err := expertsKernel(&a, g, chipFile(t, "b200"), func(string, string, string) {})
 	if err != nil || routing != plan.RoutingFused {
 		t.Errorf("qwen3.5 bf16: routing %q, err %v; want fused and no refusal", routing, err)
 	}
 	g.Global.Architecture = "DeepseekV3ForCausalLM"
-	if _, _, err := expertsKernel(&a, g); !isNotLowered(err) {
+	if _, _, err := expertsKernel(&a, g, chipFile(t, "b200"), func(string, string, string) {}); !isNotLowered(err) {
 		t.Errorf("deepseek bf16 experts must stay refused, got %v", err)
 	}
 }

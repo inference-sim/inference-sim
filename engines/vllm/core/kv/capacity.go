@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright contributors to the vLLM project
-// Derived from vllm/v1/core/kv_cache_utils.py at vLLM v0.34.0+0fda86a35419 (0fda86a35419c9c70dbfada224c838c10fbb62ad):
+// Derived from vllm/v1/core/kv_cache_utils.py at vLLM v0.35.0+3b3ffc977c2a (3b3ffc977c2acdaebfd3b02ac61ad88584266408):
 // get_max_concurrency_for_kv_cache_config (:1061-1093) and get_kv_cache_capacity (:1120-1128).
 
 package kv
@@ -9,7 +9,7 @@ import "fmt"
 
 // Capacity is the KV cache size an engine core logs at start-up: "GPU KV cache size: N tokens,
 // Maximum concurrency for M tokens per request: Cx" (update_kv_cache_capacity,
-// vllm/v1/core/kv_cache_utils.py:1112-1130@0fda86a3).
+// vllm/v1/core/kv_cache_utils.py:1207-1225@3b3ffc97).
 type Capacity struct {
 	// Tokens is int(Concurrency x max_model_len), the figure the log prints as the cache's size.
 	// It is not NumBlocks x block size: the groups of a hybrid model draw blocks from one pool

@@ -3,6 +3,7 @@
 package build
 
 import (
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -60,7 +61,7 @@ func TestKVOffloadFromDeployment_RefusesWhatTheModelDoesNotImplement(t *testing.
 		{"a prefetch depth", deployment.Offload{Tiers: cpu, PrefetchDepth: 2}, "offload.prefetch_depth"},
 		{"a secondary tier without the tiering spec", deployment.Offload{Tiers: append(cpu, deployment.Tier{Device: "nvme_gen4", Bytes: 1 << 40})}, `offload.tiers[1] ("nvme_gen4")`},
 		{"no CPU tier", deployment.Offload{Spec: "TieringOffloadingSpec", Tiers: []deployment.Tier{{Device: "nvme_gen4", Bytes: 1 << 40}}}, "offload.tiers[0]"},
-		// The connector options came with the v0.32.0 engine (https://github.com/inference-sim/blis-schemas/issues/102); a stated one
+		// The connector options are a blis-schemas field (https://github.com/inference-sim/blis-schemas/issues/102) this resolver does not read; a stated one
 		// would otherwise run at the model's default (blocks_per_chunk 1, eager stores).
 		{"blocks_per_chunk", deployment.Offload{Tiers: cpu, ConnectorOptions: connectorOptions(engineconfig.ConnectorOptions{BlocksPerChunk: 16})}, "offload.connector_options (blocks_per_chunk)"},
 		{"lazy_offload on the simple connector", deployment.Offload{Tiers: cpu, Connector: SimpleConnector,
@@ -68,9 +69,11 @@ func TestKVOffloadFromDeployment_RefusesWhatTheModelDoesNotImplement(t *testing.
 		{"every option", deployment.Offload{Tiers: cpu, ConnectorOptions: connectorOptions(engineconfig.ConnectorOptions{
 			LoadAsync: ptrBool(true), LookupAsync: ptrBool(false), EnableOffload: ptrBool(true),
 			EnableCrossLayersBlocks: ptrBool(true), LazyOffload: ptrBool(false), BlocksPerChunk: 2,
-			KVLoadFailurePolicy: "recompute"})},
+			KVLoadFailurePolicy: "recompute", OffloadPromptOnly: ptrBool(false)})},
 			"offload.connector_options (load_async, lookup_async, enable_offload, enable_cross_layers_blocks, lazy_offload, blocks_per_chunk, kv_load_failure_policy)"},
 		{"an empty block", deployment.Offload{Tiers: cpu, ConnectorOptions: connectorOptions(engineconfig.ConnectorOptions{})}, "offload.connector_options (an empty block)"},
+		{"offload_prompt_only on the simple connector", deployment.Offload{Tiers: cpu, Connector: SimpleConnector,
+			ConnectorOptions: connectorOptions(engineconfig.ConnectorOptions{OffloadPromptOnly: ptrBool(false)})}, "offload_prompt_only is an OffloadingConnector option"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := KVOffloadBlockFromDeployment(&tc.o)
@@ -98,6 +101,41 @@ func TestKVOffloadFromDeployment_RefusesWhatTheModelDoesNotImplement(t *testing.
 	b, _ := ResolveKVOffload(&KVOffloadBlock{CPUBytesToUse: ptrInt64(2 << 30)}, nil, 64)
 	if d := OffloadConfigDiff(a, b); !strings.Contains(d, "CPUBytesToUse") || strings.Contains(d, "BlockSize") {
 		t.Fatalf("diff = %q, want exactly CPUBytesToUse", d)
+	}
+}
+
+// The OffloadingConnector's offload_prompt_only, stated in the scenario, resolves as the
+// equivalent kv_offload file does, for either value; unstated it is vLLM's default, true.
+func TestKVOffloadFromDeployment_OffloadPromptOnly(t *testing.T) {
+	cpu := []deployment.Tier{{Device: "cpu_dram", Bytes: 1 << 30}}
+	for _, v := range []bool{false, true} {
+		o := deployment.Offload{Tiers: cpu, ConnectorOptions: connectorOptions(engineconfig.ConnectorOptions{OffloadPromptOnly: ptrBool(v)})}
+		block, err := KVOffloadBlockFromDeployment(&o)
+		if err != nil {
+			t.Fatalf("offload_prompt_only %v: %v", v, err)
+		}
+		got, err := ResolveKVOffload(block, nil, 64)
+		if err != nil {
+			t.Fatal(err)
+		}
+		file, err := ParseKVOffloadBytes([]byte(fmt.Sprintf("kv_offload:\n  cpu_bytes_to_use: 1073741824\n  offload_prompt_only: %v\n", v)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		want, err := ResolveKVOffload(file.KVOffload, nil, 64)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.OffloadPromptOnly != v || !reflect.DeepEqual(got, want) {
+			t.Errorf("offload_prompt_only %v resolves to %+v, the equivalent file to %+v", v, got, want)
+		}
+	}
+	block, err := KVOffloadBlockFromDeployment(&deployment.Offload{Tiers: cpu})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := ResolveKVOffload(block, nil, 64); err != nil || !got.OffloadPromptOnly {
+		t.Errorf("unstated offload_prompt_only resolves to %v (%v), want vLLM's default, true", got.OffloadPromptOnly, err)
 	}
 }
 

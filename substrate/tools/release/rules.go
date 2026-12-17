@@ -45,7 +45,7 @@ var (
 )
 
 // upstreamOf returns the upstream release an engine tag models, as stack.lock writes it
-// ("v0.32.0", "v0.5.6-post.1", "v0.10.1-rev.1"), and its N.
+// ("v0.35.0", "v0.5.6-post.1", "v0.10.1-rev.1"), and its N.
 func upstreamOf(tag string) (string, int, bool) {
 	m := engineTag.FindStringSubmatch(tag)
 	if m == nil {
@@ -183,7 +183,7 @@ func CheckDeprecations(repo string, found []Deprecation, relax []Relaxation, mil
 }
 
 // CheckInvariants refuses a tag unless every invariant check the repository owns with
-// status ci passed at the commit (LIF-3, design §13.3), and, for each invariant whose target
+// status ci passed at the commit (LIF-3, design §14.2), and, for each invariant whose target
 // milestone has been reached, unless the invariant has its target status. A milestone is
 // reached when its milestone release is cut (plan §3.1): the milestones before the current
 // one have been, and the current one is reached by its own milestone release. Releases

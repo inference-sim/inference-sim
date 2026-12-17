@@ -36,10 +36,10 @@ func openWithEngineLines(t *testing.T, path string, lines ...string) *Model {
 	return m
 }
 
-// A deployment that states cudagraph_mode or the capture sizes is priced under the kernel's
-// vLLM 0.31.0 policy, which agrees with 0.32.0's on the default, on the two forced-off cases and
-// on the sizes, and differs where 0.32.0 lowers a mode against the attention backend. The
-// difference is disclosed as an assumption that names the field, the stated value and
+// A deployment that states cudagraph_mode or the capture sizes is priced in the mode the engine
+// lowering resolves, which agrees with the pinned vLLM's on the default, on the two forced-off
+// cases and on the sizes, and differs where the pinned vLLM lowers a mode against the attention
+// backend. The difference is disclosed as an assumption that names the field, the stated value and
 // inference-sim/inference-sim#2626, for the point's substitution list; unstated and NONE disclose nothing.
 func TestStatedCUDAGraphSettingsDiscloseTheKernelsPolicy(t *testing.T) {
 	const fixture = "kerneltests/testdata/aisimulate/llama-3.1-70b-instruct-h200-fp8-vllm-tp2.yaml"
@@ -55,7 +55,7 @@ func TestStatedCUDAGraphSettingsDiscloseTheKernelsPolicy(t *testing.T) {
 		t.Errorf("a deployment that states neither discloses %v", got)
 	}
 	if got := mine(openWithEngineLines(t, fixture, "compilation_config: {cudagraph_mode: NONE}")); len(got) != 0 {
-		t.Errorf("cudagraph_mode NONE discloses %v; v0.32.0 keeps NONE", got)
+		t.Errorf("cudagraph_mode NONE discloses %v; the pinned vLLM keeps NONE", got)
 	}
 	got := mine(openWithEngineLines(t, fixture, "compilation_config: {cudagraph_mode: FULL}", "cudagraph_capture_sizes: [1, 2, 4, 8]"))
 	if len(got) != 2 || !strings.HasPrefix(got[0], "compilation_config.cudagraph_mode = FULL: ") ||
@@ -63,8 +63,8 @@ func TestStatedCUDAGraphSettingsDiscloseTheKernelsPolicy(t *testing.T) {
 		t.Fatalf("a deployment that states both discloses %q, want one assumption for each, naming the value", got)
 	}
 	for _, a := range got {
-		if !strings.Contains(a, "inference-sim/inference-sim#2626") || !strings.Contains(a, "0.31.0") || !strings.Contains(a, "0.32.0") {
-			t.Errorf("the assumption %q does not name the policies and inference-sim/inference-sim#2626", a)
+		if !strings.Contains(a, "inference-sim/inference-sim#2626") || !strings.Contains(a, "the pinned vLLM") {
+			t.Errorf("the assumption %q does not name the pinned vLLM and inference-sim/inference-sim#2626", a)
 		}
 	}
 }

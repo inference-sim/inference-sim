@@ -13,6 +13,10 @@ global:
   architecture: PixtralForConditionalGeneration
   quant_method: modelopt
   context_window: 1048576
+  positions:
+    length_keys:
+      max_position_embeddings: 1048576
+    model_type: mistral_large_4
 layer_kinds:
 - id: dense_rope_own_idx
   nodes:

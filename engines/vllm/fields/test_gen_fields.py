@@ -295,6 +295,34 @@ class GenFieldsTest(unittest.TestCase):
         self.assertIn("modelled", diff)
         self.assertIn("regenerate", err)
 
+    def test_write_as_is_written_after_the_source_for_every_field(self):
+        _, out, _ = self.run_main(self.src, self.status_path)
+        names = [(f["source"], f["name"]) for f in json.loads(out)["fields"]]
+        # Each placement's keys are in reverse, so the order the test sees is the generator's.
+        placed = {s + ":" + n: {"path": n, "in": "engine.env" if s == "env" else "engine"} for s, n in names}
+        path = os.path.join(self.src, "wa.json")
+        with open(path, "w") as f:
+            json.dump({"generator": "test", "fields": placed}, f)
+        code, out, _ = self.run_main(self.src, self.status_path, "--write-as", path)
+        self.assertEqual(code, 0)
+        for f in json.loads(out)["fields"]:
+            self.assertEqual(list(f)[:3], ["name", "source", "write_as"])
+            self.assertEqual(list(f["write_as"]), ["in", "path"])
+            self.assertEqual(f["write_as"]["path"], f["name"])
+        # A field the file does not place is refused, and so is a name vLLM does not read.
+        gone = names[0][0] + ":" + names[0][1]
+        missing = dict(placed)
+        del missing[gone]
+        with open(path, "w") as f:
+            json.dump({"fields": missing}, f)
+        code, _, _ = self.run_main(self.src, self.status_path, "--write-as", path)
+        self.assertIn(gone, str(code))
+        self.assertIn("go run ./cmd/writeas", str(code))
+        with open(path, "w") as f:
+            json.dump({"fields": dict(placed, **{"config:gone": {"in": "none"}})}, f)
+        code, _, _ = self.run_main(self.src, self.status_path, "--write-as", path)
+        self.assertIn("config:gone", str(code))
+
     def test_value_classes_are_written_after_the_evidence_for_a_modelled_field_and_for_no_other(self):
         self.status["fields"]["config:max_num_seqs"] = {
             "status": "modelled", "evidence": {"traces": ["a.json"]}, "estimation": {"rule": "none"}}
@@ -415,6 +443,25 @@ class GenFieldsTest(unittest.TestCase):
         self.write_status()
         code, _, _ = self.run_main(self.src, self.status_path)
         self.assertIn("config:gone", str(code))
+
+    def test_an_extra_config_name_is_listed_as_a_config_field(self):
+        self.status["extra_config"] = {"vllm_build": "the build a pool runs"}
+        self.status["fields"]["config:vllm_build"] = entry()
+        self.write_status()
+        code, out, _ = self.run_main(self.src, self.status_path)
+        self.assertEqual(code, 0)
+        self.assertIn(("vllm_build", "config"), [(f["name"], f["source"]) for f in json.loads(out)["fields"]])
+        # Without its status entry it is refused, as a name vLLM reads is.
+        del self.status["fields"]["config:vllm_build"]
+        self.write_status()
+        self.assertIn("config:vllm_build", str(self.run_main(self.src, self.status_path)[0]))
+
+    def test_an_extra_config_name_the_pin_has_is_refused(self):
+        self.status["extra_config"] = {"max_num_seqs": "listed twice"}
+        self.write_status()
+        code, _, _ = self.run_main(self.src, self.status_path)
+        self.assertIn("max_num_seqs", str(code))
+        self.assertIn("extra_config", str(code))
 
 
 if __name__ == "__main__":

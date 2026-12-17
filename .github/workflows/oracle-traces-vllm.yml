@@ -1,13 +1,27 @@
 name: oracle-traces-vllm
 
-# Re-runs vLLM v0.33.0, in CI's pinned environment, on every scenario that has a committed golden
+# Re-runs vLLM at internal/upstream's OracleCommit (the pin), in CI's pinned environment, on every scenario that has a committed golden
 # trace, and uploads the fresh traces with their provenance. It is run by hand
 # (workflow_dispatch) when a golden's provenance must be refreshed from CI's own environment:
 # oracle/refresh_provenance.py then copies each fresh trace's provenance block into its golden,
 # after checking that every decision is identical, which check_goldens.py accepts without a
 # reviewer's trailer (oracle/README.md, "Golden traces").
+#
+# The input overlay (empty by default) names a vLLM PR with a committed overlay (oracle/overlay):
+# the run is then the pin's wheel with that PR's changed .py files copied over it, it records only
+# the scenarios that need that PR's code, and every recording's provenance carries an `overlay`
+# block (PR, head, files and their sha256). Those scenarios live in a directory overlay-<PR> of a
+# runner's scenario directory (oracle/scenarios, oracle/scenarios-t3, oracle/scenarios-dp); the
+# runners read only the *.json directly in the directory they are given, so a run without an
+# overlay never reads them, and runs and records as before.
 on:
   workflow_dispatch:
+    inputs:
+      overlay:
+        description: "vLLM PR to overlay on the pin's wheel (72024 or 71223); empty for none"
+        required: false
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -28,9 +42,16 @@ jobs:
       - uses: ./.github/actions/go-toolchain
       - id: env
         uses: ./.github/actions/oracle-env-vllm
+        with:
+          overlay: ${{ inputs.overlay }}
       - name: the mocks replace no decision code
         run: python -I oracle/check_mocks.py oracle/mocks.json
+      # On this x86 runner vLLM's CPU platform needs HAS_TRITON (oracle/cpu_build.py); its test
+      # imports vllm.triton_utils with the installed triton-cpu and fails unless it is True.
+      - name: vLLM counts triton-cpu as its CPU build does
+        run: python -I oracle/test_cpu_build.py
       - name: run every scenario that has a golden trace
+        if: inputs.overlay == ''
         env:
           ORACLE_LOCKFILE: ${{ github.workspace }}/engines/vllm/oracle-env.lock
           ORACLE_MODEL: ${{ github.workspace }}/engines/vllm/oracle-model
@@ -65,6 +86,21 @@ jobs:
           python -I oracle/run_offloading.py vllm-source oracle/scenarios/offloading oracle/out/scenarios-offloading
           mkdir -p oracle/out/scenarios-offloading-tiering
           python -I oracle/run_offloading.py vllm-source oracle/scenarios/offloading-tiering oracle/out/scenarios-offloading-tiering
+          # Tier 1: the engine-args resolution cases (core/vllm/testdata/engineargs.json).
+          python -I oracle/run_engineargs.py vllm-source oracle/engineargs-cases.json > oracle/out/engineargs.json
+          # The inertness proofs, each re-run at the pin into its own file and copied out; a proof
+          # whose result changes is reviewed, not just installed (VLM-3).
+          mkdir -p oracle/out/inertness
+          inertness_failed=""
+          for f in oracle/inertness/*.json; do
+            if python -I oracle/inertness.py vllm-source "$f" --write; then
+              cp "$f" oracle/out/inertness/
+            else
+              inertness_failed="$inertness_failed $f"
+            fi
+          done
+          mkdir -p oracle/out/scenarios-offloading-mamba
+          python -I oracle/run_offloading_mamba.py vllm-source oracle/scenarios/offloading-mamba oracle/out/scenarios-offloading-mamba
           mkdir -p oracle/out/scenarios-multi
           python -I oracle/run_multiconnector.py vllm-source oracle/scenarios/multiconnector oracle/out/scenarios-multi
           mkdir -p oracle/out/scenarios-tiering
@@ -73,9 +109,12 @@ jobs:
           python -I oracle/gen_block_hashes.py vllm-source core/kv/testdata/block_hashes.json > oracle/out/block_hashes.json
           mkdir -p oracle/out/scenarios-dcp
           python -I oracle/run_scheduler.py vllm-source oracle/scenarios/dcp oracle/out/scenarios-dcp
+          # Every runner ran; a proof that did not re-run fails the step (the upload still runs).
+          if [ -n "$inertness_failed" ]; then echo "inertness proofs that did not re-run:$inertness_failed"; exit 1; fi
       # FID-5: the offload interface traces, recorded (the offloading and multi-connector scenarios) and
       # direct (oracle/scenarios-fid5), for core/connector/offloading/testdata/golden-fid5.
       - name: record the offload interface traces
+        if: inputs.overlay == ''
         env:
           ORACLE_LOCKFILE: ${{ github.workspace }}/engines/vllm/oracle-env.lock
           ORACLE_MODEL: ${{ github.workspace }}/engines/vllm/oracle-model
@@ -86,13 +125,74 @@ jobs:
           mkdir -p oracle/out/fid5
           python -I oracle/run_kv_interfaces.py vllm-source oracle/out/fid5 oracle/scenarios/offloading oracle/scenarios/multiconnector
           python -I oracle/drive_kv_interfaces.py vllm-source oracle/scenarios-fid5 oracle/out/fid5
+      # With an overlay, only the scenarios that need the PR's code: each runner's overlay-<PR>
+      # directory, recorded into oracle/out/<scenario dir>-overlay-<PR>. A run with none fails.
+      - name: run the scenarios that need the overlay
+        if: inputs.overlay != ''
+        env:
+          OVERLAY: ${{ inputs.overlay }}
+          ORACLE_LOCKFILE: ${{ github.workspace }}/engines/vllm/oracle-env.lock
+          ORACLE_MODEL: ${{ github.workspace }}/engines/vllm/oracle-model
+          ORACLE_MODEL_REVISION: 27dcfa74d334bc871f3234de431e71c6eeba5dd6
+          HF_HUB_OFFLINE: "1"
+          VLLM_ALLOW_LONG_MAX_MODEL_LEN: "1"
+        run: |
+          set -euo pipefail
+          ran=0
+          for pair in scenarios:run_scheduler.py scenarios-t3:run_enginecore.py scenarios-dp:run_dp.py; do
+            dir="${pair%%:*}"; runner="${pair##*:}"
+            src="oracle/$dir/overlay-$OVERLAY"
+            [ -d "$src" ] || continue
+            out="oracle/out/$dir-overlay-$OVERLAY"
+            mkdir -p "$out"
+            python -I "oracle/$runner" vllm-source "$src" "$out"
+            ran=$((ran + 1))
+          done
+          # An overlay with its own oracle (oracle/ergomoe/oracle_pr<PR>.py) may have no scheduler scenario.
+          if [ "$ran" -eq 0 ] && [ ! -f "oracle/ergomoe/oracle_pr$OVERLAY.py" ]; then echo "no scenario directory overlay-$OVERLAY"; exit 1; fi
+      # Build pr-71223's Ergo MegaMoE decisions (oracle/ergomoe/oracle_pr71223.py), run on the pin's
+      # checkout with the overlay's checked diff (oracle-overlay.diff, written by oracle-env-vllm)
+      # applied (HEAD stays the pin), recorded into
+      # oracle/out/ergomoe-pr71223.json for core/lowering's TestErgoMegaMoEIsTheOraclesUnderBuildPR71223.
+      - name: record the ergomoe decisions of build pr-71223
+        if: always() && inputs.overlay == '71223' && steps.env.outcome == 'success'
+        run: |
+          set -euo pipefail
+          src="$RUNNER_TEMP/vllm-source-71223"
+          rm -rf "$src"
+          cp -a vllm-source "$src"
+          git -C "$src" apply "$PWD/oracle-overlay.diff"
+          mkdir -p oracle/out
+          python -I oracle/ergomoe/oracle_pr71223.py "$src" json > oracle/out/ergomoe-pr71223.json
+      # Build pr-72024's --draft-kv-pool plans (oracle/draftpool/oracle_plan.py): vLLM's own
+      # get_kv_cache_configs over each kv_plan case of oracle/scenarios/overlay-72024, as the CPU
+      # platform leaves the config and with async scheduling restored after its override, on the
+      # wheel with the PR's files overlaid. Recorded into oracle/out/draftpool-pr72024.json for
+      # core/vllm's TestDraftKVPoolPlanAgainstVLLM.
+      - name: record the draft KV pool plans of build pr-72024
+        if: always() && inputs.overlay == '72024' && steps.env.outcome == 'success'
+        env:
+          ORACLE_LOCKFILE: ${{ github.workspace }}/engines/vllm/oracle-env.lock
+          HF_HUB_OFFLINE: "1"
+          VLLM_ALLOW_LONG_MAX_MODEL_LEN: "1"
+        run: |
+          set -euo pipefail
+          mkdir -p oracle/out
+          python -I oracle/draftpool/oracle_plan.py vllm-source json > oracle/out/draftpool-pr72024.json
+      # Runs whatever the recording steps did, so no uploaded recording made with an overlay lacks it.
+      - name: record the overlay in every recording's provenance
+        if: always() && inputs.overlay != '' && steps.env.outcome == 'success'
+        run: |
+          set -euo pipefail
+          python -I oracle/overlay/overlay.py stamp oracle-overlay.json oracle/out
+          cp oracle-overlay.json oracle/out/overlay.json
       - name: record the Go side's provenance
         run: go run ./cmd/provenance > oracle/out/provenance.json
       # Uploaded whatever the steps did, so a failing run still shows the traces it wrote.
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
-          name: oracle-traces
+          name: oracle-traces${{ inputs.overlay != '' && format('-overlay-{0}', inputs.overlay) || '' }}
           path: |
             engines/vllm/oracle/out/
             engines/vllm/oracle-env.lock

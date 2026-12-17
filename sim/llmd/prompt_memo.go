@@ -24,7 +24,7 @@ type canonMemo struct {
 // and every change to the chain table and its LRU order, are exactly those of canonicalUnder:
 // each block still records a use of its chain, in order. An empty session id uses no memo.
 func (c *promptCanon) canonicalSession(root, session string, prompt []sim.TokenID) []uint32 {
-	if session == "" || c.memoCap <= 0 || len(prompt) > c.memoCap {
+	if !memoOn || session == "" || c.memoCap <= 0 || len(prompt) > c.memoCap {
 		return c.canonicalUnder(root, prompt)
 	}
 	var m *canonMemo

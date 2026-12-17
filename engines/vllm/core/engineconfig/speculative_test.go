@@ -31,6 +31,8 @@ func TestSpeculativeKnobs(t *testing.T) {
 		{"an unknown draft sample method", Speculative{DraftSampleMethod: "beam"}, "speculative_config.draft_sample_method"},
 		{"block rejection sampling", Speculative{RejectionSampleMethod: "block"}, ""},
 		{"an unknown rejection sample method", Speculative{RejectionSampleMethod: "strict"}, "speculative_config.rejection_sample_method"},
+		// vLLM 3b3ffc97 accepts fly (c1dc2e9cf9); its acceptance is not priced, so it is refused by name.
+		{"FLy rejection sampling", Speculative{RejectionSampleMethod: "fly"}, "speculative_config.rejection_sample_method"},
 		{"adaptive verification", Speculative{EnableAdaptiveVerification: ptrBool(true)}, ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -45,6 +47,10 @@ func TestSpeculativeKnobs(t *testing.T) {
 				t.Fatalf("want a finding on engine.%s, got:\n%s", c.bad, p.Error())
 			}
 		})
+	}
+	// The FLy refusal cites the issue that tracks what this build refuses.
+	if p := spec(Speculative{RejectionSampleMethod: "fly"}).Validate(); !strings.Contains(p.Error(), NotInVLLMIssue) {
+		t.Errorf("the FLy refusal cites no issue:\n%s", p.Error())
 	}
 	// An absent draft_model is today's document: the target graph's own speculator.
 	var s Speculative

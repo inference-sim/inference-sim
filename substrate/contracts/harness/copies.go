@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 )
 
-//go:embed golangci.yml oracle/check_lock.py oracle/check_mocks.py oracle/check_goldens.py
+//go:embed golangci.yml oracle/check_lock.py oracle/check_mocks.py oracle/check_goldens.py oracle/hf_fetch.py
 var sources embed.FS
 
 // A Copy is a file an engine repository keeps as a copy of one of this package's files: Path is
@@ -25,6 +25,7 @@ var Copies = []Copy{
 	{Path: "oracle/check_lock.py", Source: "oracle/check_lock.py"},
 	{Path: "oracle/check_mocks.py", Source: "oracle/check_mocks.py"},
 	{Path: "oracle/check_goldens.py", Source: "oracle/check_goldens.py"},
+	{Path: "oracle/hf_fetch.py", Source: "oracle/hf_fetch.py"},
 }
 
 // Command is how an engine repository regenerates its copies.

@@ -42,32 +42,24 @@ type KVCacheConfig struct {
 	PrefixHit KVPrefixHit
 }
 
-// KVPrefixHit is how vLLM v0.31.0's KV cache coordinator reconciles a prefix-cache hit
-// across a model's KV cache groups (vllm/v1/core/kv_cache_coordinator.py
-// find_longest_cache_hit), beyond the full-attention prefix BLIS hashes. Every length is in
-// tokens and the full-attention block is the store's block, which must be the engine's
-// scheduler block (the LCM of the group block sizes) for the hit to land where vLLM's does.
+// KVPrefixHit is how vLLM's KV cache coordinator reconciles a prefix-cache hit across a model's
+// KV cache groups (HybridKVCacheCoordinator.find_longest_cache_hit,
+// vllm/v1/core/kv_cache_coordinator.py:710-760@3b3ffc97), beyond the full-attention prefix BLIS
+// hashes. Every length is in tokens and the full-attention block is the store's block, which must
+// be the engine's scheduler block (the LCM of the group block sizes) for the hit to land where
+// vLLM's does. No group drops an EAGLE block at the pin (vllm-project/vllm 7fb48d1567), so the
+// type carries no EAGLE term.
 type KVPrefixHit struct {
-	// FullEagle drops the last block of every full-attention hit: the full-attention group is
-	// an EAGLE group (FullAttentionManager.find_longest_cache_hit,
-	// single_type_kv_cache_manager.py:834-836).
-	FullEagle bool `json:"full_eagle,omitempty"`
 	// Window is a prefix-cacheable sliding-window group (SlidingWindowManager), 0 when the
 	// model has none or its window caches do not take part in prefix caching. WindowBlock is
 	// its page in tokens.
 	Window      int64 `json:"window,omitempty"`
 	WindowBlock int64 `json:"window_block,omitempty"`
-	// WindowEagle: the window group is an EAGLE group, which peeks one window block past a
-	// boundary and drops it (single_type_kv_cache_manager.py:960-971, 1056-1067).
-	WindowEagle bool `json:"window_eagle,omitempty"`
-	// EagleBoundaries: some group is an EAGLE group, so the replay boundaries a request
-	// retains window tails at sit one scheduler block below its prompt
-	// (KVCacheCoordinator.get_replay_boundaries, kv_cache_coordinator.py:316-338).
-	EagleBoundaries bool `json:"eagle_boundaries,omitempty"`
 	// ReplayTokens is DeepSeek-V4.1's SWA bounded replay window (prefix_replay_tokens,
-	// kv_cache_interface.py:953-955): a hit no longer than it is dropped, and the last
-	// min(ReplayTokens, hit) tokens of a hit are computed again (sched/scheduler.py:1016-1026,
-	// 1059-1079, 3038-3050). 0: off.
+	// single_type_kv_cache_manager.py:1089-1093@3b3ffc97): a hit no longer than it is dropped, and
+	// the last min(ReplayTokens, hit) tokens of a hit are computed again
+	// (sched/scheduler.py:1304-1322, 1401-1406, 3971-3989@3b3ffc97), unless a KV connector load
+	// restores the window (_load_restores_replay_window, sched/scheduler.py:3962-3969@3b3ffc97). 0: off.
 	ReplayTokens int64 `json:"replay_tokens,omitempty"`
 }
 
@@ -76,8 +68,8 @@ func WithPrefixHit(p KVPrefixHit) KVCacheOption {
 	return func(c *KVCacheConfig) { c.PrefixHit = p }
 }
 
-// KVSpeculation is how a speculating engine reserves KV slots (#1627), as vLLM v0.31.0's
-// KVCacheManager.allocate_slots does: a request holds slots for its computed tokens, every
+// KVSpeculation is how a speculating engine reserves KV slots (#1627), as vLLM's
+// KVCacheManager.allocate_slots does (vllm/v1/core/kv_cache_manager.py:603-606@3b3ffc97): a request holds slots for its computed tokens, every
 // token scheduled this step -- the whole verify width, accepted or not -- and
 // LookaheadTokens more that the drafter writes past them (num_tokens_need_slot,
 // vllm/v1/core/kv_cache_manager.py).
@@ -92,7 +84,7 @@ type KVSpeculation struct {
 	// async load reserves (Scheduler._spec_decode_step_blocks).
 	NumSpecTokens int64
 	// MaxModelLen caps the slots a request holds, as vLLM caps num_tokens_need_slot at
-	// max_model_len (kv_cache_manager.py:536-538 at v0.31.0); 0 is uncapped.
+	// max_model_len (vllm/v1/core/kv_cache_manager.py:604-606@3b3ffc97); 0 is uncapped.
 	MaxModelLen int64
 }
 
@@ -304,17 +296,21 @@ func (c SpeculativeConfig) Validate() error {
 }
 
 // LookaheadTokens is the KV slots a speculating engine reserves past the tokens it schedules
-// for a request, vLLM v0.31.0's VllmConfig.num_lookahead_tokens (vllm/config/vllm.py:630-654):
-// K + 1 for DFlash (one bonus query plus K mask queries), K for the methods that draft from the
-// target's hidden states or a draft model (eagle, eagle3, mtp and the model-specific *_mtp
-// names vLLM folds into it, dspark, draft_model), and 0 for the rest (ngram, ngram_gpu,
-// suffix, medusa, mlp_speculator, extract_hidden_states, custom_class). 0 when off.
+// for a request, vLLM's VllmConfig.num_lookahead_tokens, which reads the method's speculator
+// config (vllm/config/vllm.py:717-731@3b3ffc97): K + 1 for DFlash and DFly (one bonus query plus
+// K mask queries; dflash/config.py:104-111@3b3ffc97, dfly/config.py:63-65@3b3ffc97), K for the methods
+// that draft from the target's hidden states or a draft model (eagle, eagle3, mtp and the
+// model-specific *_mtp names vLLM folds into it, draft_model; eagle/config.py:64-66@3b3ffc97,
+// standalone_ar/config.py:20-22@3b3ffc97) and for DSpark, whose anchor query samples a draft
+// token (sample_from_anchor defaults to true, dspark/config.py:201-205@3b3ffc97), and 0 for the
+// rest (SpeculatorConfig.num_lookahead_tokens, speculator_config.py:140-143@3b3ffc97). The
+// config paths are under vllm/v1/worker/gpu/spec_decode/. 0 when off.
 func (c SpeculativeConfig) LookaheadTokens() int64 {
 	if c.K == 0 {
 		return 0
 	}
 	switch m := c.Method; {
-	case m == "dflash":
+	case m == "dflash", m == "dfly":
 		return int64(c.K) + 1
 	case m == "eagle", m == "eagle3", m == "dspark", m == "draft_model", strings.HasSuffix(m, "mtp"):
 		return int64(c.K)
@@ -323,26 +319,22 @@ func (c SpeculativeConfig) LookaheadTokens() int64 {
 	}
 }
 
-// DraftSlots is vLLM v0.31.0's SpeculativeConfig.max_num_new_slots_for_drafting
-// (vllm/config/speculative.py:1882-1919): the query slots a drafter adds to the forward pass
-// per scheduled request beyond the one already budgeted -- K for DFlash, K-1 for the other
-// parallel drafter DSpark (parallel_drafting is set for both, :1462-1463), 1 for a serial
-// draft model, 0 for the rest. The scheduler debits it from input_budget for every request
-// it schedules (scheduler.py:826, 1314). 0 when off.
+// DraftSlots is vLLM's SpeculativeConfig.max_num_new_slots_for_drafting
+// (vllm/config/speculative.py:2110-2119@3b3ffc97), which reads the method's speculator config:
+// the query slots a drafter adds to the target's forward pass per scheduled request beyond the
+// one already budgeted. Only the autoregressive draft model adds one, the unsliced token its
+// input retains (standalone_ar/config.py:24-27@3b3ffc97); DFlash and DSpark draft in a separate
+// query pass and every other method adds none (speculator_config.py:166-169@3b3ffc97). The
+// scheduler debits it from input_budget for every request it schedules
+// (vllm/v1/core/sched/scheduler.py:772@3b3ffc97). 0 when off.
 func (c SpeculativeConfig) DraftSlots() int64 {
 	if c.K == 0 {
 		return 0
 	}
-	switch c.Method {
-	case "dflash":
-		return int64(c.K)
-	case "dspark":
-		return int64(c.K) - 1
-	case "draft_model":
+	if c.Method == "draft_model" {
 		return 1
-	default:
-		return 0
 	}
+	return 0
 }
 
 // KV is the KV-slot reservation the config implies (#1627).

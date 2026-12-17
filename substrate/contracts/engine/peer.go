@@ -27,7 +27,8 @@ type Peered interface {
 	Outbox() []PeerMessage
 	// Deliver hands the engine a message that reached it at now. Its instant never decreases,
 	// as for TransferDone, and a Schedule may follow at the same instant. A message whose To is
-	// not this engine's PeerAddr is an error, as an unknown transfer is for TransferDone. The
+	// not one of this engine's addresses (PeerAddr, or each of a PeerAddressed engine's PeerAddrs)
+	// is an error, as an unknown transfer is for TransferDone. The
 	// simulator drops a message to an engine that has stopped, or to an address no engine
 	// holds, without calling Deliver, and counts it.
 	Deliver(m PeerMessage, now Time) error
@@ -46,11 +47,36 @@ type PeerPlaced interface {
 	PlacePeer(addr string, at plan.Endpoint) error
 }
 
+// PeerAddressed is implemented by a Peered engine that answers at more than one address, such as a
+// data-parallel group whose ranks each bind a side channel of their own. It is optional; an engine
+// that is not PeerAddressed answers at PeerAddr alone.
+//
+// PeerAddrs lists every address the engine answers at, PeerAddr's first, each with where it sits.
+// Deliver takes a message addressed to any of them, and Outbox's messages may come from any of them.
+// The simulator maps every address to the engine's instance, and places each address for the other
+// PeerPlaced engines at the address's endpoint. The engine places its own addresses for one another.
+type PeerAddressed interface {
+	PeerAddrs() []PeerAddress
+	// PeerAddrOf is the address that serves request id's KV to a peer: the one bound by the rank
+	// that computed it. "" means the engine knows no such request, and the simulator names PeerAddr.
+	PeerAddrOf(id string) string
+}
+
+// PeerAddress is one address a PeerAddressed engine answers at.
+type PeerAddress struct {
+	Addr string
+	// At is where the address sits, in the numbering of the engine's own pool, as Handoff.At is: the
+	// node and rack of the rank that binds it. Nil means the instance's own endpoint.
+	At *plan.Endpoint
+}
+
 // PeerMessage is one control message from one engine to another.
 type PeerMessage struct {
 	// From and To are PeerAddrs.
 	From, To string
-	// Seq is the sender's send sequence: 1 for its first message, one more for each after.
+	// Seq is the sender's send sequence: 1 for its first message, one more for each after. The
+	// sender is the From address, so a PeerAddressed engine numbers each of its addresses'
+	// messages on their own.
 	Seq uint64
 	// Bytes is the message's size on the wire, which a simulator may price; at least 1.
 	Bytes int64

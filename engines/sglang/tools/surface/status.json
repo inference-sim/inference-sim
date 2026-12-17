@@ -2058,8 +2058,11 @@
    "issue": "https://github.com/inference-sim/inference-sim/issues/2805"
   },
   "transfer_backend:mooncake": {
-   "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2446"
+   "status": "modelled",
+   "evidence": [
+    "core/disagg/testdata/golden-pd/chunked-send.trace.json.gz",
+    "core/disagg/mooncake_test.go"
+   ]
   },
   "transfer_backend:mooncake_tcp": {
    "status": "refused",

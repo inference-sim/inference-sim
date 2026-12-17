@@ -42,6 +42,9 @@ func (r *Result) Validate() *validate.Problems {
 	r.Input.validate(p)
 	r.Frame.validate(p)
 	r.Revisions.validate(p)
+	if r.Plugins != nil {
+		r.Plugins.Validate(p, r.SimulatedSections())
+	}
 	r.validateRerun(p)
 	r.Estimate.validate(p)
 	r.Window.validate(p)
@@ -747,7 +750,7 @@ func (r *Result) validateRows(p *validate.Problems) {
 		if row.ID == "" {
 			p.Field(at+".id", "required")
 		} else if ids[row.ID] {
-			p.Field(at+".id", "%q appears twice: a request identifier is never reused in a run (SIM-8)", row.ID)
+			p.Field(at+".id", "%q appears twice (SIM-8)", row.ID)
 		}
 		ids[row.ID] = true
 		if !row.Fate.Valid() {

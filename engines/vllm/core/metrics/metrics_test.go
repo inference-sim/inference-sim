@@ -52,18 +52,17 @@ func TestCountersFollowTheSteps(t *testing.T) {
 // vLLM counts a prompt's tokens and cache hits once, at its first admission: a request
 // resuming after preemption is counted under preempted_* (not exported) and its prompt
 // stats are not set again (vllm/v1/metrics/stats.py PrefixCacheStats.record;
-// vllm/v1/core/sched/scheduler.py:1074-1080@5df63a72).
+// vllm/v1/core/sched/scheduler.py:1336-1342@3b3ffc97).
 func TestAResumedRequestIsNotCountedAgain(t *testing.T) {
 	m := New(nil)
 	m.Step(Step{Admitted: []Admission{{ID: "r", PromptTokens: 8, LocalHit: 0, CacheLookup: true}}, Scheduled: map[string]int{"r": 8},
 		Emitted: map[string]int{"r": 1}, FirstTokens: []string{"r"}})
 	m.Step(Step{Preempted: []string{"r"}})
 	m.Step(Step{Admitted: []Admission{{ID: "r", PromptTokens: 9, LocalHit: 4, Preempted: true, CacheLookup: true}}, Scheduled: map[string]int{"r": 5}})
-	// The preemption is not counted yet: vLLM records it as an event on the request, which
-	// reaches the frontend with the request's next output (scheduler.py:1609-1610,
-	// 2200-2274@5df63a72), and IterationStats counts it there (stats.py:574-577).
-	if got := m.Series()["vllm:num_preemptions_total"]; got != 0 {
-		t.Errorf("num_preemptions_total = %v before the request emits again, want 0", got)
+	// The preemption is counted in the step it happened, before the request emits again: the
+	// scheduler counts it (_num_preempted_reqs, scheduler.py:1997, 3783@3b3ffc97, 2be71b1831 #65317).
+	if got := m.Series()["vllm:num_preemptions_total"]; got != 1 {
+		t.Errorf("num_preemptions_total = %v before the request emits again, want 1", got)
 	}
 	m.Step(Step{Scheduled: map[string]int{"r": 1}, Emitted: map[string]int{"r": 1}})
 	got := m.Series()
@@ -80,7 +79,8 @@ func TestAResumedRequestIsNotCountedAgain(t *testing.T) {
 }
 
 // With prefix caching off no lookup runs, so nothing is counted as a prefix-cache query
-// or hit (prefix_cache_lookup_enabled, vllm/v1/core/kv_cache_manager.py:251-264@4ba787ec),
+// or hit (prefix_cache_lookup_enabled and record_prefix_cache_stats,
+// vllm/v1/core/kv_cache_manager.py:260-262, 304-313@3b3ffc97),
 // though the prompt still is.
 func TestNoLookupNoPrefixCacheQueries(t *testing.T) {
 	m := New(nil)

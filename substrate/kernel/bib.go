@@ -23,7 +23,7 @@ func ballsInBins(n, r int) float64 {
 	}
 	type key struct{ n, r int }
 	ballsMu.Lock()
-	if v, ok := ballsMemo[key{n, r}]; ok {
+	if v, ok := ballsMemo[key{n, r}]; ok && memoOn {
 		ballsMu.Unlock()
 		return v
 	}
@@ -96,7 +96,7 @@ func exactExpectedMax(n, r int) float64 {
 // expectedMaxNormal is E[max of r iid N(0,1)] = integral of x r phi(x) Phi(x)^(r-1) dx.
 func expectedMaxNormal(r int) float64 {
 	ballsMu.Lock()
-	if v, ok := normMemo[r]; ok {
+	if v, ok := normMemo[r]; ok && memoOn {
 		ballsMu.Unlock()
 		return v
 	}

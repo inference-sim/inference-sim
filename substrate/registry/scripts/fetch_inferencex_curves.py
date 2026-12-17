@@ -100,10 +100,21 @@ def fetch(dest: Path, lock: dict, opener=urllib.request.urlopen, sleep=time.slee
     return fetched
 
 
+def addition_lock(lock: dict, a: dict) -> dict:
+    """The lock of one pinned addition: its curve file and that commit's identities.yaml, fetched
+    into the cache directory of its own commit (curves.json "additions")."""
+    return {"repository": lock["repository"], "commit": a["commit"], "path": lock["path"],
+            "files": {a["name"]: a["sha256"], "identities.yaml": a["identities_sha256"]}}
+
+
 def main(argv: list[str]) -> int:
     lock = load_lock()
     dest = Path(argv[1]) if len(argv) > 1 else default_dest(lock)
     n = fetch(dest, lock)
+    for a in lock.get("additions", []):
+        al = addition_lock(lock, a)
+        k = fetch(default_dest(al) if len(argv) <= 1 else dest.parent.parent / a["commit"] / dest.name, al)
+        print(f"addition {a['name']} at {a['commit'][:12]}, {k} downloaded")
     print(f"{dest}: {len(lock['files'])} file(s) at {lock['commit'][:12]}, {n} downloaded")
     return 0
 

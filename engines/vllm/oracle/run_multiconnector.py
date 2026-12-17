@@ -16,22 +16,22 @@ oracle/run_connector.py reads ("remote_prefill" with "recv_delay", "recv_failed"
 "remote_decode" with "send_delay") beside the offloading ones ("load_delay", "store_delay").
 vLLM's kv_offloading_size would replace kv_connector, so a scenario names MultiConnector itself.
 The scheduler-level kv_role and kv_load_failure_policy are the top-level KVTransferConfig's
-(scheduler.py:164-195@5df63a72); each child sees its own KVTransferConfig.
+(vllm/v1/core/sched/scheduler.py:185-225@3b3ffc97); each child sees its own KVTransferConfig.
 
 What the real MultiConnector does (vllm/distributed/kv_transfer/kv_connector/v1/multi_connector.py
-@5df63a72), all of it running here:
-- children are built in config order from kv_connector_extra_config["connectors"] (:184-190, 226-249);
+@3b3ffc97), all of it running here:
+- children are built in config order from kv_connector_extra_config["connectors"] (:191-197, 308-331);
 - get_num_new_matched_tokens asks EVERY child in order, returns (None, False) as soon as one
   returns None (a child's later siblings are then not asked), and assigns the request to the FIRST
-  child that returned tokens > 0 in _requests_to_connector (:434-453);
+  child that returned tokens > 0 in _requests_to_connector (:527-546);
 - update_state_after_alloc gives the chosen child the real num_external_tokens and every other
-  child the request's real blocks with 0 (:467-477);
+  child the request's real blocks with 0 (:560-570);
 - on_new_request and build_connector_meta go to all children, the metadata a tuple in child order
-  (:479-494); update_connector_output hands each child its own slice of
-  MultiKVConnectorWorkerMetadata (:496-515);
+  (:572-590); update_connector_output hands each child its own slice of
+  MultiKVConnectorWorkerMetadata (:592-611);
 - request_finished(_all_groups) asks all children, the delayed free is that of any child
   returning True, the transfer parameters are merged, and _requests_to_connector is popped
-  (:542-612); has_pending_push_work is any(child) (:621-622).
+  (:654-724); has_pending_push_work is any(child) (:733-734).
 
 What is replaced (oracle/mocks.json lists the replacements run_offloading.py and run_connector.py
 make; this runner adds none of its own to vLLM's objects):
@@ -40,17 +40,17 @@ make; this runner adds none of its own to vLLM's objects):
 - the OffloadingConnector's worker, as oracle/run_offloading.py (Worker): it runs on the
   offloading child's slice of the step's MultiKVConnectorMetadata, and its completions reach the
   scheduler as vLLM's own OffloadingWorkerMetadata inside a MultiKVConnectorWorkerMetadata that
-  holds None for the other child (build_connector_worker_meta, :426-436);
+  holds None for the other child (build_connector_worker_meta, :502-512);
 - the NIXL worker, as oracle/run_connector.py (transport_report): a pull lands recv_delay steps
   after it started, a hold ends send_delay steps after the finish. A pull is the NIXL child's
   only when the real MultiConnector chose it for the request (_requests_to_connector): a request
   that carries remote-prefill parameters but whose load the offloading child won is not pulled
   (NIXL's worker only notifies the remote side then and reports nothing, nixl/pull_worker.py:
-  461-481@4ba787ec), so the mock reports nothing for it. The two workers' reports reach the
+  476-496@3b3ffc97), so the mock reports nothing for it. The two workers' reports reach the
   scheduler as one KVConnectorOutput, as the engine's KVOutputAggregator hands it;
 - the iteration order of finished_req_ids, as oracle/run_offloading.py (order_finished).
 
-The engine step is EngineCore.step's (core.py:657-687@5df63a72): no schedule() while
+The engine step is EngineCore.step's (vllm/v1/engine/core.py:712-742@3b3ffc97): no schedule() while
 has_requests() is false, which counts the children's pending jobs. A scenario with async
 scheduling runs vLLM's own EngineCore.step_with_batch_queue on tier 3's bare EngineCore, as
 run_offloading.py does. Pipeline parallelism is refused: NIXL's worker refuses it for a decoder and
@@ -181,7 +181,7 @@ class Harness:
     def note_pulls(self, step: int) -> None:
         """A request the scheduler has just parked for remote KV starts a pull (NIXL's) only if
         the real MultiConnector assigned it to the NIXL child: the child that returned tokens
-        for it, multi_connector.py:465-469@4ba787ec. One the offloading child won is parked for
+        for it, multi_connector.py:541-545@3b3ffc97. One the offloading child won is parked for
         its CPU load and the NIXL worker, told 0 external tokens, only notifies the prefiller."""
         from vllm.v1.request import RequestStatus  # noqa: E402
 
@@ -226,7 +226,7 @@ class Harness:
         record.update(kv_state(self.scheduler))
         record.update(connector_state_of(self.scheduler))
         off = record["offload"]
-        off["jobs"] = sorted(self.cs._jobs)
+        off["jobs"] = sorted(self.cs._job_statuses)
         off["pending_push"] = self.cs.has_pending_push_work()
         off["cpu"] = cpu_state(self.cs.manager)
         record["pending_push"] = self.multi.has_pending_push_work()
@@ -266,7 +266,6 @@ def run_one(vllm_root: str, scenario_path: str) -> dict:
     here = os.path.dirname(os.path.abspath(__file__))
     sys.path.insert(0, here)
     import run_offloading as off  # noqa: E402
-    from run_scheduler import v2_runner_env  # noqa: E402
 
     with open(scenario_path) as f:
         sc = json.load(f)
@@ -286,26 +285,24 @@ def run_one(vllm_root: str, scenario_path: str) -> dict:
     groups = cfg.get("kv_groups")
     if groups and len(groups) > 1 and any(r.get("invalid_blocks") for r in sc["requests"]):
         sys.exit(f"{scenario_path}: invalid_blocks beside several KV cache groups: NIXL's worker reports no "
-                 "block-level failure under HMA (nixl/base_worker.py:3248-3252@4ba787ec)")
+                 "block-level failure under HMA (nixl/base_worker.py:640-647@3b3ffc97)")
     spec = cfg.get("speculative")
     async_sched = bool(cfg.get("async_scheduling", False))
     if int(cfg.get("pipeline_parallel_size", 1)) > 1:
-        sys.exit(f"{scenario_path}: pipeline_parallel_size > 1 is not run beside the NIXL child "
-                 "(nixl/base_worker.py:868-890@4ba787ec)")
-    v2 = bool(cfg.get("use_v2_model_runner", False)) or (bool(spec) and spec["method"] == "dspark")
+        sys.exit(f"{scenario_path}: pipeline_parallel_size > 1: this runner drives one stage beside the NIXL "
+                 "child (oracle/run_connector.py runs NIXL with PP)")
+    # A scenario's use_v2_model_runner true selects nothing: the pin has one model runner (aac1b2a4f3
+    # "[Core] Remove Model Runner V1 (#63373)"); false is refused, as vLLM refuses V1.
+    from run_scheduler import refuse_v1_runner  # noqa: E402
+    refuse_v1_runner(cfg, scenario_path)
     from run_enginecore import set_async  # noqa: E402
 
-    restore_env = v2_runner_env(v2)
-    try:
-        vllm_config = off.build_config(cfg, model)
-        # The CPU platform turns async scheduling off (vllm/platforms/cpu.py:329-331); tier 3's
-        # set_async sets the scenario's value back and returns vLLM's own max_concurrent_batches,
-        # before the Scheduler reads both (defer_block_free, scheduler.py:184-192).
-        batch_queue_size = set_async(vllm_config, async_sched, v2) if async_sched else 1
-        scheduler = helpers.create_scheduler(vllm_config, num_blocks=cfg["num_blocks"],
-                                             kv_cache_config=off.kv_cache_config(cfg, vllm_config))
-    finally:
-        restore_env()
+    vllm_config = off.build_config(cfg, model)
+    # The CPU platform turns async scheduling off (vllm/platforms/cpu.py:358-360@3b3ffc97); tier 3's
+    # set_async sets the scenario's value back and returns vLLM's own max_concurrent_batches,
+    # before the Scheduler reads both (defer_block_free, scheduler.py:188-220@3b3ffc97).
+    batch_queue_size = set_async(vllm_config, async_sched) if async_sched else 1
+    scheduler = off.create_scheduler(helpers, cfg, vllm_config)
     assert scheduler.max_model_len == cfg["max_model_len"]
     assert type(scheduler.connector).__name__ == "MultiConnector"
 
@@ -318,7 +315,7 @@ def run_one(vllm_root: str, scenario_path: str) -> dict:
 
     init_none_hash(sha256)
     # The engine core builds the hasher with vllm_config.num_hash_lookahead_tokens
-    # (vllm/v1/engine/core.py:220-230@4ba787ec), so an EAGLE-family drafter with prefix caching
+    # (vllm/v1/engine/core.py:258-268@3b3ffc97), so an EAGLE-family drafter with prefix caching
     # and no KV connector hashes the tokens past each block; the harness does the same.
     hasher = get_request_block_hasher(scheduler.hash_block_size, sha256,
                                       scheduler.vllm_config.num_hash_lookahead_tokens)
@@ -393,7 +390,7 @@ def run_one(vllm_root: str, scenario_path: str) -> dict:
             scheduler.finish_requests(aborts, RequestStatus.FINISHED_ABORTED)
         record["aborted"] = aborts
         mro = ModelRunnerOutput(
-            req_ids=req_ids, req_id_to_index={rid: i for i, rid in enumerate(req_ids)},
+            req_ids=req_ids,
             sampled_token_ids=sampled, logprobs=None, prompt_logprobs_dict={}, pooler_output=[],
             kv_connector_output=kv_out)
         engine_outputs = scheduler.update_from_output(out, mro)
@@ -434,8 +431,8 @@ def queued_gpu_class():
                 rec["spec_scheduled"] = dict(sorted(spec.items()))
             rec["offload"] = offload_record(meta)
             # The offloading worker runs on its metadata as the step's batch executes
-            # (kv_connector_no_forward for an empty one, kv_connector_model_runner_mixin.py:25-38,
-            # 66-110@5df63a72).
+            # (ActiveKVConnector.no_forward for an empty one; pre_forward and post_forward,
+            # vllm/v1/worker/gpu/kv_connector.py:177-204, 243-297@3b3ffc97).
             kv_out, done = self.worker.execute(meta, step)
             rec["offload"]["completed"] = done
             samples = [rid for rid in so.num_scheduled_tokens

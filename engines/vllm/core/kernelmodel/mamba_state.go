@@ -1,16 +1,21 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright contributors to the vLLM project
-// Derived from vllm/model_executor/layers/mamba/mamba_utils.py at vLLM v0.34.0+0fda86a35419 (0fda86a35419c9c70dbfada224c838c10fbb62ad).
+// Derived from vllm/model_executor/layers/mamba/mamba_utils.py at vLLM v0.35.0+3b3ffc977c2a (3b3ffc977c2acdaebfd3b02ac61ad88584266408).
 // The recurrent layers' state shapes and dtypes: MambaStateShapeCalculator.mamba2_state_shape
-// (:195-221), gated_delta_net_state_shape (:280-302), kda_state_shape (:304-327) and
-// extra_groups_for_head_shards (:269-278); MambaStateDtypeCalculator._mamba_state_dtype (:98-110)
-// and kda_state_dtype (:133-153). The spec each layer builds: MambaBase.get_kv_cache_spec
-// (vllm/model_executor/layers/mamba/abstract.py:65-85), MambaMixer2.get_kv_cache_spec
-// (mamba_mixer2.py:1098-1108), KimiK3DeltaAttention.get_kv_cache_spec
-// (vllm/models/kimi_k3/nvidia/kda.py:829-837) with resolve_kda_prefill_backend (:463-502) and
-// kda_prefill_checkpoint_alignment (vllm/model_executor/layers/mamba/kda_checkpoint.py:16-17).
+// (mamba/mamba_utils.py:184-210@3b3ffc97), gated_delta_net_state_shape (mamba/mamba_utils.py:279-311@3b3ffc97),
+// kda_state_shape (mamba/mamba_utils.py:313-337@3b3ffc97) and extra_groups_for_head_shards
+// (mamba/mamba_utils.py:268-277@3b3ffc97); MambaStateDtypeCalculator._mamba_state_dtype
+// (mamba/mamba_utils.py:100-113@3b3ffc97) and kda_state_dtype (mamba/mamba_utils.py:146-163@3b3ffc97). The spec
+// and layer config each layer builds: MambaBase.get_kv_cache_spec and get_kv_cache_config
+// (vllm/model_executor/layers/mamba/abstract.py:83-112@3b3ffc97), MambaMixer2.get_kv_cache_spec, a
+// component spec of x | B | C (mamba_mixer2.py:1251-1260@3b3ffc97), and each layer's
+// get_cache_checkpoint_alignment: Mamba2's (mamba_mixer2.py:1206-1211@3b3ffc97) and
+// KimiK3DeltaAttention's (vllm/models/kimi_k3/nvidia/kda.py:940-941@3b3ffc97), with
+// resolve_kda_prefill_backend (kimi_k3/nvidia/kda.py:492-531@3b3ffc97) and
+// kda_prefill_checkpoint_alignment (vllm/model_executor/layers/mamba/kda_checkpoint.py:22-33@3b3ffc97).
 // The engine settings the model hooks set: MambaModelConfig, NemotronHForCausalLMConfig and
-// Qwen3_5ForConditionalGenerationConfig (vllm/model_executor/models/config.py:672-733, 853-878);
+// Qwen3_5ForConditionalGenerationConfig (vllm/model_executor/models/config.py:1341-1368, 1411-1438,
+// 1588-1614@3b3ffc97);
 // the hybrid block alignment is core/vllm.AlignHybridBlockSize.
 
 package kernelmodel
@@ -27,18 +32,19 @@ import (
 
 // kdaGateLowerBoundAssumption is the one fact the KDA prefill backend turns on that the model
 // graph does not carry: whether the checkpoint states linear_attn_config.gate_lower_bound
-// (FlashKDA needs a bounded gate, kda.py:358-374@0fda86a3). The catalog's kimi-k3 config.json
+// (FlashKDA needs a bounded gate, kda.py:359-375@3b3ffc97). The catalog's kimi-k3 config.json
 // states -5.0, and this package takes every KDA graph to be a checkpoint that does.
 const kdaGateLowerBoundAssumption = "kda_prefill_backend = flashkda: the graph does not carry the checkpoint's " +
-	"linear_attn_config.gate_lower_bound, which FlashKDA needs bounded (vllm/models/kimi_k3/nvidia/kda.py:358-374@0fda86a3); " +
+	"linear_attn_config.gate_lower_bound, which FlashKDA needs bounded (vllm/models/kimi_k3/nvidia/kda.py:359-375@3b3ffc97); " +
 	"the catalog's Kimi-K3 config states -5.0, and a KDA graph is taken to state one. A checkpoint without it runs the " +
-	"triton backend, which takes no prefill checkpoint block"
+	"triton backend, whose prefill checkpoint alignment is FLA_CHUNK_SIZE, 64, not FlashKDA's 16 " +
+	"(vllm/model_executor/layers/mamba/kda_checkpoint.py:24-29@3b3ffc97)"
 
 // mambaEnv is what the recurrent layers' spec turns on beside the graph and the engine block.
 type mambaEnv struct {
 	// tp is the pool's tensor-parallel width; dcp and pcp its decode and prefill context
 	// parallel widths, which a recurrent layer does not shard under (MambaBase.supports_dcp is
-	// False, abstract.py:30).
+	// False, mamba/abstract.py:26@3b3ffc97).
 	tp, dcp, pcp int
 	// capability is the chip's compute capability major version, 0 when unknown.
 	capability int
@@ -58,7 +64,7 @@ type mambaPlan struct {
 	// run is the "mamba" run one layer of the model's main geometry is (Count 1); runs holds the
 	// run of every geometry the model has, which is that one alone unless the architecture builds
 	// several Mamba state layouts (Qwen4Exp's Gated DeltaNet layers and its per-layer embedding's
-	// short convolution, get_mamba_specs_from_config, qwen4_exp/nvidia/model.py:913-933@0fda86a3).
+	// short convolution, get_mamba_specs_from_config, qwen4_exp/nvidia/model.py:1006-1026@3b3ffc97).
 	run  KVLayerRun
 	runs map[geometry]KVLayerRun
 	// assumptions are the facts the plan could not read from the graph, as pricing assumptions.
@@ -103,7 +109,7 @@ func hasRecurrent(g *model.Graph) bool {
 	return found
 }
 
-// planMamba is the spec vLLM v0.32.0 builds for each of a graph's recurrent layers, and the block
+// planMamba is the spec the pinned vLLM builds for each of a graph's recurrent layers, and the block
 // size its platform leaves the engine, for the engine block e (its unstated cache dtype already
 // resolved). It is nil for a graph with no recurrent layer. What it does not read it refuses by
 // name, naming the setting or the graph field.
@@ -136,7 +142,7 @@ func planMamba(g *model.Graph, e engineconfig.Engine, env mambaEnv) (*mambaPlan,
 		case recurrentGeometry(*first) != recurrentGeometry(n):
 			mixed = fmt.Errorf("layer kind %s: a %s state of another geometry than the model's other recurrent layers; "+
 				"vLLM sizes one Mamba page for the model (Platform._align_hybrid_block_size, "+
-				"vllm/platforms/interface.py:1040-1056@5df63a72), so a model of several is not mapped", id, n.RecurrentKind)
+				"vllm/platforms/interface.py:1137-1153@3b3ffc97), so a model of several is not mapped", id, n.RecurrentKind)
 		}
 	})
 	if mixed != nil {
@@ -160,12 +166,12 @@ func planMamba(g *model.Graph, e engineconfig.Engine, env mambaEnv) (*mambaPlan,
 	if env.dcp > 1 || env.pcp > 1 {
 		return refuse("decode_context_parallel_size %d and prefill_context_parallel_size %d: a recurrent layer's state is "+
 			"replicated across context-parallel ranks (MambaBase.supports_dcp is False, "+
-			"vllm/model_executor/layers/mamba/abstract.py:26@5df63a72), which is not modelled "+
+			"vllm/model_executor/layers/mamba/abstract.py:26@3b3ffc97), which is not modelled "+
 			"(https://github.com/inference-sim/inference-sim/issues/2799)", env.dcp, env.pcp)
 	}
 
 	// The cache mode that runs: a recurrent layer's state is cached when prefix caching is on and
-	// not when it is off. The release has no mamba_cache_mode to state (#63830).
+	// not when it is off. The release has no mamba_cache_mode to state (vLLM PR 63830).
 	if e.MambaCacheMode != "" {
 		return refuse("mamba_cache_mode %q: this release has no mamba_cache_mode; the state is cached when enable_prefix_caching is on", e.MambaCacheMode)
 	}
@@ -188,8 +194,8 @@ func planMamba(g *model.Graph, e engineconfig.Engine, env mambaEnv) (*mambaPlan,
 		return refuse("%v", err)
 	}
 	state := conv*int64(convBytes) + ssm*int64(ssmBytes)
-	// Every geometry's own state; the model's page is the largest (platforms/interface.py:1119-1126
-	// @0fda86a3), and the smaller states are padded to it.
+	// Every geometry's own state; the model's page is the largest (platforms/interface.py:1140-1147
+	// @3b3ffc97), and the smaller states are padded to it.
 	states := map[geometry]int64{recurrentGeometry(n): state}
 	page := state
 	for _, x := range extra {
@@ -208,17 +214,23 @@ func planMamba(g *model.Graph, e engineconfig.Engine, env mambaEnv) (*mambaPlan,
 	plan := &mambaPlan{node: recurrentGeometry(n)}
 	run := KVLayerRun{Count: 1, Spec: "mamba", StateBytes: int(state), MambaCacheMode: mode,
 		NumSpeculativeBlocks: numSpec}
-	switch n.RecurrentKind {
-	case model.RecurrentMamba2:
-		run.NumPrefillCheckpointBlocks, run.PrefillCheckpointAlignment = 1, 1
-	case model.RecurrentKDA:
-		if kdaPrefillBackend(env.capability, modelBF16, n.StateSize, ssmBytes) == "flashkda" {
-			run.NumPrefillCheckpointBlocks, run.PrefillCheckpointAlignment = 1, 16
+	kdaBackend := ""
+	if n.RecurrentKind == model.RecurrentKDA {
+		kdaBackend = kdaPrefillBackend(env.capability, modelBF16, n.StateSize, ssmBytes)
+		if kdaBackend == "flashkda" {
 			plan.assumptions = append(plan.assumptions, kdaGateLowerBoundAssumption)
 		}
 	}
+	checkpoint, grid := 0, false
+	if mode == "align" {
+		checkpoint, grid = prefillCheckpointAlignment(n, kdaBackend, env.capability)
+	}
+	if checkpoint > 0 {
+		run.NumPrefillCheckpointBlocks, run.PrefillCheckpointAlignment = 1, checkpoint
+	}
 
-	// The window a "none" mode block covers is max_model_len (config.py:707-709@5df63a72).
+	// Without prefix caching the Mamba block covers max_model_len, and with it the Mamba block is the
+	// block_size (MambaModelConfig.verify_and_update_config, models/config.py:1361-1368@3b3ffc97).
 	mambaBlock := 0
 	if mode == "none" {
 		if env.maxModelLen <= 0 {
@@ -234,12 +246,13 @@ func planMamba(g *model.Graph, e engineconfig.Engine, env mambaEnv) (*mambaPlan,
 	}
 	if !attn.present {
 		// No attention layer, so no attention backend: update_block_size_for_backend returns
-		// before it chooses or aligns a block size (interface.py:763-766@5df63a72), and the
-		// block_size is the stated one or CacheConfig.DEFAULT_BLOCK_SIZE (cache.py:72,345).
+		// before it chooses or aligns a block size (interface.py:810-813@3b3ffc97), and the
+		// block_size is the stated one or CacheConfig.DEFAULT_BLOCK_SIZE, 64 at the pin
+		// (cache.py:185,487-488@3b3ffc97; 732e49d442 raised it from 16).
 		plan.blockSize, plan.source = e.BlockSize, "stated"
 		if plan.blockSize <= 0 {
-			plan.blockSize, plan.source = 16, "CacheConfig.DEFAULT_BLOCK_SIZE (vllm/config/cache.py:72@5df63a72): the model has no "+
-				"attention layer, so no attention backend aligns it (vllm/platforms/interface.py:763-766@5df63a72)"
+			plan.blockSize, plan.source = vllm.DefaultBlockSize(), fmt.Sprintf("CacheConfig.DEFAULT_BLOCK_SIZE, %d (vllm/config/cache.py:185,487-488@3b3ffc97): "+
+				"the model has no attention layer, so no attention backend aligns it (vllm/platforms/interface.py:810-812@3b3ffc97)", vllm.DefaultBlockSize())
 		}
 		run.BlockSize = mambaBlock
 		if mode == "align" {
@@ -260,16 +273,17 @@ func planMamba(g *model.Graph, e engineconfig.Engine, env mambaEnv) (*mambaPlan,
 			return refuse("block_size is not stated, and %v (%s)", attn.kernelErr, vllm.BlockSizeIssue)
 		default:
 			// Every non-MLA CUDA attention backend accepts a 16-token block (FlashAttention
-			// flash_attn.py:455-464, FlashInfer flashinfer.py:596-613, Triton triton_attn.py:339-340
-			// @0fda86a3) and prefers none other (backend.py:167-176; FlashAttention's preference
-			// differs only at fp8 KV and head size 512 on SM90, flash_attn.py:467-472), so the platform
+			// flash_attn.py:472-480, FlashInfer flashinfer.py:678-700,732-749, Triton
+			// triton_attn.py:345-346@3b3ffc97) and prefers none other (backend.py:167-176@3b3ffc97;
+			// FlashAttention's preference differs only at fp8 KV and head size 512 on SM90,
+			// flash_attn.py:484-490@3b3ffc97), so the platform
 			// keeps CacheConfig.DEFAULT_BLOCK_SIZE (_preferred_block_size_for_backends,
-			// vllm/platforms/interface.py:711-770@0fda86a3), for the head sizes attentionOf accepts.
+			// vllm/platforms/interface.py:729-788@3b3ffc97), for the head sizes attentionOf accepts.
 			block = vllm.DefaultBlockSize()
 			plan.assumptions = append(plan.assumptions, fmt.Sprintf("block_size = %d before the hybrid alignment: unstated, and every "+
 				"non-MLA CUDA attention backend accepts a 16-token block and any multiple of it up to the head size, and prefers none other, so vLLM keeps "+
-				"CacheConfig.DEFAULT_BLOCK_SIZE, %d at the pin (vllm/platforms/interface.py:710-776@0fda86a3, vllm/config/cache.py:185), "+
-				"and the alignment starts from it (:1139-1145); the block-size oracle does not run for a model with recurrent layers", block, block))
+				"CacheConfig.DEFAULT_BLOCK_SIZE, %d at the pin (vllm/platforms/interface.py:728-794@3b3ffc97, vllm/config/cache.py:185), "+
+				"and the alignment starts from it (:1159-1165); the block-size oracle does not run for a model with recurrent layers", block, block))
 		}
 	}
 	if attn.kernelErr != nil {
@@ -280,7 +294,7 @@ func planMamba(g *model.Graph, e engineconfig.Engine, env mambaEnv) (*mambaPlan,
 			"common multiple of the MLA backends' smallest kernel blocks, which the install selects", block)
 	}
 	// A model that packs every layer's page into one block row sizes the row itself, from the
-	// alignment lcm(backend_block_alignment, checkpoint_alignment) (interface.py:1170-1189@0fda86a3):
+	// alignment lcm(backend_block_alignment, checkpoint_alignment) (interface.py:1190-1209@3b3ffc97):
 	// the checkpoint alignment is the prefill checkpoint's with prefix caching on, else 1.
 	var packed int64
 	if attn.packed {
@@ -295,22 +309,61 @@ func planMamba(g *model.Graph, e engineconfig.Engine, env mambaEnv) (*mambaPlan,
 	}
 	hb, err := vllm.AlignHybridBlockSize(vllm.HybridBlockInput{
 		Block: block, AttnPage1Token: attn.page1Token, MambaPage: page,
-		KernelBlockMin: attn.kernelMin, BackendBlockLCM: attn.kernelMin, MLA: attn.mla,
-		MambaCacheMode: mode, MambaBlockSize: mambaBlock, Packed: packed,
+		KernelBlockMin: attn.kernelMin, BackendBlockLCM: int(lcm64(int64(attn.kernelMin), int64(max(attn.indexerAlign, 1)))), MLA: attn.mla,
+		MambaCacheMode: mode, MambaBlockSize: mambaBlock, Packed: packed, CheckpointAlignment: checkpoint,
 	})
 	if err != nil {
 		return refuse("%v", err)
 	}
 	plan.blockSize = hb.BlockSize
-	plan.source = fmt.Sprintf("vLLM v0.32.0 aligns a hybrid model's block_size so the attention page (%d bytes a token) holds the "+
-		"%d-byte Mamba page (Platform._align_hybrid_block_size, vllm/platforms/interface.py:939-1126@5df63a72)", attn.page1Token, page)
+	plan.source = fmt.Sprintf("vLLM 3b3ffc97 aligns a hybrid model's block_size so the attention page (%d bytes a token) holds the "+
+		"%d-byte Mamba page (Platform._align_hybrid_block_size, vllm/platforms/interface.py:987-1247@3b3ffc97)", attn.page1Token, page)
 	run.BlockSize, run.PageSizePadded = hb.MambaBlockSize, int(hb.PageSizePadded)
-	plan.run, plan.runs = run, runsOf(run, states)
-	if len(extra) > 0 {
-		plan.assumptions = append(plan.assumptions, "the per-layer embedding's short-convolution layer takes no prefill checkpoint block: "+
-			"its spec carries one only under mamba_cache_mode align and a grid the scheduler states (qwen4_exp/nvidia/ple_layer.py:196-211@4ba787ec), which is not modelled")
+	if grid {
+		// FlashInfer's GDN prefill keeps every checkpoint offset on the prefix-cache grid:
+		// lcm(prefix_match_unit, alignment), or with no prefix_match_unit the mamba_block_size, which the hybrid alignment made a multiple of the
+		// checkpoint alignment (get_mamba_prefill_checkpoint_grid and get_kv_cache_checkpoint_alignment,
+		// vllm/model_executor/layers/mamba/abstract.py:162-192@3b3ffc97).
+		run.PrefillCheckpointAlignment = hb.MambaBlockSize
+		if u := e.PrefixMatchUnit; u > 0 {
+			run.PrefillCheckpointAlignment = int(lcm64(int64(u), int64(checkpoint)))
+		}
 	}
+	// Every Mamba spec, the per-layer embedding's short convolutions too, takes the model-wide
+	// alignment (MambaBase.get_kv_cache_config, abstract.py:103-112@3b3ffc97); a short convolution
+	// exports 1 (qwen4_exp/nvidia/ple_layer.py:196-197@3b3ffc97), so the lcm is the main layer's.
+	plan.run, plan.runs = run, runsOf(run, states)
 	return plan, nil
+}
+
+// prefillCheckpointAlignment is the prefill checkpoint alignment a recurrent layer exports on CUDA
+// with prefix caching on (get_cache_checkpoint_alignment), or 0 where it exports none, and whether
+// the checkpoint offsets keep to the prefix-cache grid (requires_grid_checkpoint_alignment):
+//
+//   - Mamba2 and a short convolution: 1 (mamba_mixer2.py:1206-1211@3b3ffc97, mamba/short_conv.py:355-358@3b3ffc97).
+//   - KDA: its prefill backend's, 16 for FlashKDA and FLA_CHUNK_SIZE 64 for Triton
+//     (kda_checkpoint.py:22-33@3b3ffc97).
+//   - Gated DeltaNet: 64 on either CUDA prefill backend, FlashInfer's
+//     FLASHINFER_GDN_CHECKPOINT_ALIGNMENT or Triton/FLA's FLA_CHUNK_SIZE
+//     (qwen_gdn_linear_attn.py:1010-1022@3b3ffc97; gdn_attn.py:46@3b3ffc97, flash_linear_attention/ops/utils.py:32@3b3ffc97, vLLM
+//     29c6cfc457 for Triton), FlashInfer's on the grid. FlashInfer runs where head_k_dim and
+//     head_v_dim are 128 on SM90, and on SM10x and SM12x with CUDA runtime 13
+//     (_resolve_gdn_prefill_backend, qwen_gdn_linear_attn.py:455-485@3b3ffc97); the pin's image is
+//     CUDA 13.2.1 (docker/Dockerfile:25@3b3ffc97), so the runtime is taken as 13.
+func prefillCheckpointAlignment(n model.Node, kdaBackend string, capability int) (alignment int, grid bool) {
+	switch n.RecurrentKind {
+	case model.RecurrentMamba2, model.RecurrentShortConv:
+		return 1, false
+	case model.RecurrentKDA:
+		if kdaBackend == "flashkda" {
+			return 16, false
+		}
+		return 64, false
+	case model.RecurrentGDN:
+		flashinfer := n.StateSize == 128 && (capability == 9 || capability == 10 || capability == 12)
+		return 64, flashinfer
+	}
+	return 0, false
 }
 
 // runsOf is the "mamba" run of each geometry: the plan's run with that geometry's own state bytes.
@@ -326,7 +379,7 @@ func runsOf(run KVLayerRun, states map[geometry]int64) map[geometry]KVLayerRun {
 
 // modelDType is the width of the model's activations, which the conv state takes under
 // mamba_cache_dtype auto (MambaStateDtypeCalculator._mamba_state_dtype,
-// mamba_utils.py:106-118@0fda86a3), and whether they are bfloat16. The graph states the weights'
+// mamba/mamba_utils.py:101-113@3b3ffc97), and whether they are bfloat16. The graph states the weights'
 // dtype, not the model's: a weight format narrower than 16 bits is a storage width and the model
 // computes in bf16, as the kernel reads it; a 16- or 32-bit format is its own compute width.
 func modelDType(g *model.Graph) (bytes int, bf16 bool) {
@@ -356,8 +409,8 @@ func dtypeBytes(d model.DType) (int, bool) {
 //
 // The conv state is mamba_cache_dtype, the model's dtype under auto. The temporal state is
 // mamba_ssm_cache_dtype when stated. Under auto, KDA's is float32 (kda_state_dtype,
-// mamba_utils.py:133-153@5df63a72); a Mamba-2 layer's (NemotronH) and a GDN layer's (Qwen3.5) is
-// what the model's hook sets, the checkpoint's value (config.py:712-733, 853-866@5df63a72),
+// mamba/mamba_utils.py:147-164@3b3ffc97); a Mamba-2 layer's (NemotronH) and a GDN layer's (Qwen3.5) is
+// what the model's hook sets, the checkpoint's value (config.py:1411-1432, 1588-1601@3b3ffc97),
 // which the graph states as the node's state_dtype, and a graph without it is refused by name.
 func stateDTypes(n model.Node, e engineconfig.Engine, modelBytes int) (conv, ssm int, err error) {
 	stated := map[string]int{"float32": 4, "float16": 2, "bfloat16": 2}
@@ -367,7 +420,7 @@ func stateDTypes(n model.Node, e engineconfig.Engine, modelBytes int) (conv, ssm
 	default:
 		b, ok := stated[c]
 		if !ok {
-			return 0, 0, fmt.Errorf("mamba_cache_dtype %q is not auto, float32, float16 or bfloat16 (vllm/config/cache.py:62@5df63a72)", c)
+			return 0, 0, fmt.Errorf("mamba_cache_dtype %q is not auto, float32, float16 or bfloat16 (vllm/config/cache.py:176@3b3ffc97)", c)
 		}
 		conv = b
 	}
@@ -381,35 +434,39 @@ func stateDTypes(n model.Node, e engineconfig.Engine, modelBytes int) (conv, ssm
 		case n.RecurrentKind == model.RecurrentKDA:
 			if n.StateDType != "" && n.StateDType != model.DTypeFP32 {
 				return 0, 0, fmt.Errorf("the %s node states state_dtype %s, and KDA's recurrent state is float32 under "+
-					"mamba_ssm_cache_dtype auto (vllm/model_executor/layers/mamba/mamba_utils.py:133-153@5df63a72)", n.RecurrentKind, n.StateDType)
+					"mamba_ssm_cache_dtype auto (vllm/model_executor/layers/mamba/mamba_utils.py:147-164@3b3ffc97)", n.RecurrentKind, n.StateDType)
 			}
 			return conv, 4, nil
 		case !named:
 			return 0, 0, fmt.Errorf("the %s node states no state_dtype (fp32, bf16 or fp16), which the model's hook reads from the "+
-				"checkpoint to resolve mamba_ssm_cache_dtype auto (vllm/model_executor/models/config.py:712-733, 853-866@5df63a72)", n.RecurrentKind)
+				"checkpoint to resolve mamba_ssm_cache_dtype auto (vllm/model_executor/models/config.py:1411-1432, 1588-1601@3b3ffc97)", n.RecurrentKind)
 		}
 		return conv, node, nil
 	}
 	b, ok := stated[s]
 	if !ok {
-		return 0, 0, fmt.Errorf("mamba_ssm_cache_dtype %q is not auto, float32, float16 or bfloat16 (vllm/config/cache.py:62@5df63a72)", s)
+		return 0, 0, fmt.Errorf("mamba_ssm_cache_dtype %q is not auto, float32, float16 or bfloat16 (vllm/config/cache.py:176@3b3ffc97)", s)
 	}
 	if n.RecurrentKind == model.RecurrentKDA && s != "float32" && s != "bfloat16" {
 		return 0, 0, fmt.Errorf("mamba_ssm_cache_dtype %q: KDA recurrent state supports only auto, float32, and bfloat16 "+
-			"(vllm/model_executor/layers/mamba/mamba_utils.py:142-150@5df63a72)", s)
+			"(vllm/model_executor/layers/mamba/mamba_utils.py:156-164@3b3ffc97)", s)
 	}
 	return conv, b, nil
 }
 
 // stateElems is the elements of the conv state and of the temporal state one rank holds for one
-// layer, from the shape calculators (mamba_utils.py:195-327@5df63a72), in the "SD" layout whose
-// element count the layout does not change. numSpec widens the conv state's window.
+// layer, from the shape calculators (mamba/mamba_utils.py:183-337@3b3ffc97), in the "SD" layout whose
+// element count the layout does not change. numSpec widens the conv state's window. The ReplaySSM
+// rings and trackers (append_replayssm_ring, mamba/mamba_utils.py:82-98,213-254@3b3ffc97, and the rings
+// gated_delta_net_state_shape adds at :302-311) are appended only under use_replayssm, false by
+// default (vllm/config/cache.py:330@3b3ffc97) and refused where the engine block is read, so a
+// page holds the conv and temporal states alone.
 func stateElems(n model.Node, tp, numSpec int) (conv, ssm int64, err error) {
 	tp = max(tp, 1)
 	if n.RecurrentKind == model.RecurrentShortConv {
 		// short_conv_state_shape at tensor-parallel width 1 (the state is replicated), with the
 		// dilated window (conv_kernel - 1) x dilation plus the speculative rows
-		// (qwen4_exp/nvidia/model.py:790-809@4ba787ec; mamba_utils.py:248-260).
+		// (qwen4_exp/nvidia/model.py:913-932@3b3ffc97; mamba/mamba_utils.py:256-266@3b3ffc97).
 		if n.IntermediateSize <= 0 || n.ConvKernel <= 0 {
 			return 0, 0, fmt.Errorf("the short_conv node states no intermediate_size or conv_kernel")
 		}
@@ -459,7 +516,7 @@ func stateElems(n model.Node, tp, numSpec int) (conv, ssm int64, err error) {
 		return cdim * width, heads * int64(headDim) * int64(n.StateSize), nil
 	case model.RecurrentKDA:
 		// num_k_heads = num_heads and head_k_dim = head_dim = state_size (kda_state_shape,
-		// mamba_utils.py:304-327@5df63a72), so the conv state spans q, k and v.
+		// mamba/mamba_utils.py:314-337@3b3ffc97), so the conv state spans q, k and v.
 		cdim, err := div("the conv state's width", 3*n.NumHeads*n.StateSize)
 		if err != nil {
 			return 0, 0, err
@@ -473,7 +530,7 @@ func stateElems(n model.Node, tp, numSpec int) (conv, ssm int64, err error) {
 		// The conv state spans q, k and v: intermediate_size is its whole width, 2 x
 		// num_k_heads x head_k_dim + num_v_heads x head_v_dim, and the temporal state is
 		// (num_v_heads, head_v_dim, head_k_dim) with n_heads the value heads and state_size both
-		// head dimensions (gated_delta_net_state_shape, mamba_utils.py:280-302@5df63a72).
+		// head dimensions (gated_delta_net_state_shape, mamba/mamba_utils.py:280-303@3b3ffc97).
 		if err := need("intermediate_size", n.IntermediateSize); err != nil {
 			return 0, 0, err
 		}
@@ -491,7 +548,7 @@ func stateElems(n model.Node, tp, numSpec int) (conv, ssm int64, err error) {
 }
 
 // extraGroupsForHeadShards is MambaStateShapeCalculator.extra_groups_for_head_shards
-// (mamba_utils.py:269-278@0fda86a3): the groups added so every head's group is sharded with it.
+// (mamba/mamba_utils.py:269-278@3b3ffc97): the groups added so every head's group is sharded with it.
 func extraGroupsForHeadShards(groups, tp int) int {
 	if groups%tp == 0 {
 		return 0
@@ -501,9 +558,9 @@ func extraGroupsForHeadShards(groups, tp int) int {
 
 // kdaPrefillBackend is resolve_kda_prefill_backend for the default additional_config (backend
 // "auto": the engine block cannot state kda_prefill_backend), vllm/models/kimi_k3/nvidia/kda.py:
-// 463-502@5df63a72. "auto" takes FlashKDA where the chip is compute capability 9, 10 or 12, the
+// 492-531@3b3ffc97. "auto" takes FlashKDA where the chip is compute capability 9, 10 or 12, the
 // head is 128 wide, the model computes in bfloat16, the recurrent state is bfloat16 or float32 and
-// the gate is bounded (is_flashkda_supported, :341-357), and otherwise triton. FlashInfer is chosen
+// the gate is bounded (is_flashkda_supported, :359-375), and otherwise triton. FlashInfer is chosen
 // only when named. The gate bound is the graph's missing fact (kdaGateLowerBoundAssumption).
 func kdaPrefillBackend(capability int, modelBF16 bool, headDim, ssmBytes int) string {
 	switch capability {
@@ -525,21 +582,29 @@ type attentionFacts struct {
 	kernelErr error
 	// page1Token is the page of one token on a rank in bytes; kernelMin the smallest kernel block
 	// of the attention backends, 16 for every non-MLA CUDA backend at a head size up to 256
-	// (FlashAttention flash_attn.py:455-464, FlashInfer flashinfer.py:596-613 and Triton
-	// triton_attn.py:339-340 @0fda86a3).
+	// (FlashAttention flash_attn.py:472-480, FlashInfer flashinfer.py:678-700 and Triton
+	// triton_attn.py:345-346@3b3ffc97).
 	page1Token int64
 	kernelMin  int
+	// indexerAlign is the least common multiple of the smallest kernel blocks of the attention
+	// backends that hold no page of the model's attention, 1 when there are none: a QSA
+	// indexer's (qsaIndexerBlockAlignment). It joins the backend LCM.
+	indexerAlign int
 }
 
 // attentionOf reads the model-level attention geometry _align_hybrid_block_size uses
-// (model_config.get_num_kv_heads, get_head_size, use_mla, interface.py:970-1038@5df63a72) from
+// (model_config.get_num_kv_heads, get_head_size, use_mla, interface.py:1016-1139@3b3ffc97) from
 // the target's and its drafter's attention nodes, and refuses a model whose attention it cannot
 // reduce to one.
 func attentionOf(g *model.Graph, e engineconfig.Engine, tp int) (attentionFacts, error) {
-	var out attentionFacts
+	out := attentionFacts{indexerAlign: 1}
 	var shape [3]int
 	var err error
 	packedKinds := packedDSAKinds(g)
+	numSpec := 0
+	if e.Speculative != nil {
+		numSpec = e.Speculative.NumSpecTokens
+	}
 	visit := func(id string, n model.Node) {
 		if n.Op != model.OpAttention || err != nil {
 			return
@@ -550,10 +615,13 @@ func attentionOf(g *model.Graph, e engineconfig.Engine, tp int) (attentionFacts,
 			return
 		}
 		// A sparse-GQA layer's indexer scorer keeps caches of its own that size no page of the
-		// model's attention (qwen4ExpAttentionRuns); its main node is a FullAttentionSpec of
-		// K and V like a grouped-query layer's (qsa.py:552-561@4ba787ec).
+		// model's attention (qwen4ExpAttentionRuns); its main node is an AttentionSpec of
+		// K and V like a grouped-query layer's (qwen4_exp/nvidia/qsa.py:980-995@3b3ffc97).
 		qsa := n.AttentionKind == sparseGQA
 		if qsa && !n.ReadsEngineKV() {
+			if n.CompressRatio > 0 {
+				out.indexerAlign = int(lcm64(int64(out.indexerAlign), int64(qsaIndexerBlockAlignment(n.CompressRatio, numSpec))))
+			}
 			return
 		}
 		// GLM-5.3-Flash's sparse-MLA layer is an MLAAttentionSpec of its main latent
@@ -581,8 +649,8 @@ func attentionOf(g *model.Graph, e engineconfig.Engine, tp int) (attentionFacts,
 			err = fmt.Errorf("layer kind %s: the attention node states no n_kv or d_h", id)
 		case !mla && !qsa && head > 256 && out.kernelErr == nil:
 			// Only FlashAttention 4 serves a head above 256 (FlashAttentionBackend.supports_head_size,
-			// flash_attn.py:518-528@0fda86a3), whether the install has it is not stated, and on SM90 with
-			// an fp8 KV cache its kernel block at head size 512 is 64, not 16 (:408-451). Up to 256 every
+			// flash_attn.py:536-546@3b3ffc97), whether the install has it is not stated, and on SM90 with
+			// an fp8 KV cache its kernel block at head size 512 is 64, not 16 (:426-453). Up to 256 every
 			// backend's smallest kernel block is 16 and no FlashAttention version changes it.
 			out.kernelErr = fmt.Errorf("layer kind %s: an attention head size %d beside recurrent layers: only FlashAttention 4 serves "+
 				"a head above 256, and its kernel block at fp8 KV on SM90 is 64 where it is 16 otherwise, which the install and the "+
@@ -606,8 +674,8 @@ func attentionOf(g *model.Graph, e engineconfig.Engine, tp int) (attentionFacts,
 		return out, err
 	}
 	kv, head := int64(shape[0]), int64(shape[1])
-	// FullAttentionSpec: K and V, MLAAttentionSpec: the latent alone
-	// (vllm/v1/kv_cache_interface.py:511-575, 686-700@5df63a72).
+	// AttentionSpec: K and V, MLAAttentionSpec: the latent alone
+	// (vllm/v1/kv_cache_interface.py:589-649, 652-667@3b3ffc97).
 	out.page1Token = kv * head * elem * 2
 	out.kernelMin = 16
 	if out.mla {

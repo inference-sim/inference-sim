@@ -207,22 +207,29 @@ func (pc PointConfig) runSettings() build.RunSettings {
 		MaxNumSeqs: pc.MaxNumSeqs, MaxNumBatchedTokens: pc.MaxNumBatchedTokens, BlockSize: pc.BlockSize,
 		PrefixCachingDisabled: pc.PrefixCachingDisabled, MaxModelLen: pc.MaxModelLen,
 		GPUMemoryUtilization: pc.GPUMemoryUtilization, EnableExpertParallel: pc.EnableExpertParallel,
-		MaxCUDAGraphCaptureSize: pc.MaxCUDAGraphCaptureSize,
+		MaxCUDAGraphCaptureSize: pc.MaxCUDAGraphCaptureSize, EngineVersion: pc.EngineVersion,
 	}
 }
 
 // vLLM's CacheConfig.gpu_memory_utilization default, which changed in v0.20.0
 // (vllm-project/vllm 96a85c5750, #38284, "Enable CUDAGraph memory profiling by default"):
 // Field(default=0.9) in vllm/config/cache.py at v0.15.0 through v0.20.0rc1, Field(default=0.92)
-// from v0.20.0. The measured runs report engine versions on both sides of it.
+// from v0.20.0. From v0.34.0 an unset value depends on the KV sizing mode: 1.0 with the extensible
+// KV cache (sized from measured memory) and 0.92 without it (CacheConfig.resolved_gpu_memory_utilization,
+// vllm/config/cache.py:495-501@v0.34.0, :494-500@3b3ffc97). The measured runs report engine
+// versions on both sides of each change.
 const (
-	vllmGPUMemUtilBefore020 = 0.9
-	vllmGPUMemUtilFrom020   = 0.92
+	vllmGPUMemUtilBefore020  = 0.9
+	vllmGPUMemUtilFrom020    = 0.92
+	vllmGPUMemUtilExtensible = 1.0
 )
 
 // vllmDefaultGPUMemUtil is the default an engine of this version resolved, or false when the
-// version is unknown or unparseable -- then no default is claimed.
-func vllmDefaultGPUMemUtil(version string) (float64, bool) {
+// version is unknown or unparseable -- then no default is claimed. extensible is whether the
+// variant runs the extensible KV cache on a release that has it: a release before v0.34.0 is
+// restated with it off (build.PredatesExtensibleKVCache, as ScenarioVariant states it), and a later
+// one runs what the scenario resolves at the pin (kernelmodel.Model.ExtensibleKVCache).
+func vllmDefaultGPUMemUtil(version string, extensible bool) (float64, bool) {
 	parts := strings.SplitN(version, ".", 3)
 	if len(parts) < 2 {
 		return 0, false
@@ -232,10 +239,14 @@ func vllmDefaultGPUMemUtil(version string) (float64, bool) {
 	if err1 != nil || err2 != nil {
 		return 0, false
 	}
-	if major > 0 || minor >= 20 {
+	switch {
+	case major == 0 && minor < 20:
+		return vllmGPUMemUtilBefore020, true
+	case !build.PredatesExtensibleKVCache(version) && extensible:
+		return vllmGPUMemUtilExtensible, true
+	default:
 		return vllmGPUMemUtilFrom020, true
 	}
-	return vllmGPUMemUtilBefore020, true
 }
 
 // vllmBlockDefault16 reports whether an engine of this version defaulted block_size from 16, as
@@ -263,9 +274,11 @@ func vllmBlockDefault16(version string) (before, known bool) {
 //
 // stated is what the scenario's pool states (build.StatedRunSettings): the vLLM engine reads the
 // engine block, so this names none of its fields. block is what it says of block_size
-// (build.StatedBlockSize), which decides how an unpassed one resolves.
+// (build.StatedBlockSize), which decides how an unpassed one resolves. extensible is whether the
+// scenario's pool runs the extensible KV cache at the pin (kernelmodel.Model.ExtensibleKVCache),
+// which decides an unpassed gpu_memory_utilization on a release that has the cache.
 func resolveAdmission(sw Sweep, concurrency int, stated build.RunSettings, block build.BlockSizeStatement,
-	dep kernelmodel.Deployment, set *EngineSettingSet) PointConfig {
+	extensible bool, dep kernelmodel.Deployment, set *EngineSettingSet) PointConfig {
 	a := PointConfig{
 		MaxNumSeqs:          stated.MaxNumSeqs,
 		MaxNumBatchedTokens: stated.MaxNumBatchedTokens,
@@ -338,13 +351,13 @@ func resolveAdmission(sw Sweep, concurrency int, stated build.RunSettings, block
 		resolveBlockSize()
 		// vLLM caches unless told not to.
 		a.PrefixCachingDisabled, a.PrefixFrom = false, SourceResolved
-		// ParallelConfig.enable_expert_parallel defaults to False (vllm/config/parallel.py,
-		// unchanged from v0.11.0 through v0.31.0), so a run that did not pass it ran
+		// ParallelConfig.enable_expert_parallel defaults to False (vllm/config/parallel.py:101@v0.11.0
+		// through :308@3b3ffc97, the pin), so a run that did not pass it ran
 		// without expert parallelism whatever the scenario file states.
 		a.EnableExpertParallel, a.EPFrom = false, SourceResolved
 		// gpu_memory_utilization's default depends on the engine version, which only a
 		// log records; without one the scenario's value stands and says so.
-		if v, ok := vllmDefaultGPUMemUtil(version); ok {
+		if v, ok := vllmDefaultGPUMemUtil(version, extensible); ok {
 			a.GPUMemoryUtilization, a.MemoryFrom = v, SourceResolved
 		}
 		// max_model_len unpassed resolves from the model's max_position_embeddings, which

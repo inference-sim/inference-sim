@@ -23,6 +23,7 @@ func TestValidateResolvedRefusesEachMeaninglessSettingByName(t *testing.T) {
 		Launches:          []LaunchChange{{FromTokens: 1, ToTokens: 128, PerLayer: -3}, {FromTokens: 129, ToTokens: 256, PerLayer: -2}},
 		DecodeShards:      []DecodeShard{{Role: "pooler", FromTokens: 1, ToTokens: 256}, {Role: "unpooler", FromTokens: 32, ToTokens: 256}},
 		TokenShardedRoles: []string{"router", "experts"},
+		FusedGEMMRoles:    []string{"shared_up", "shared_down"},
 		Collectives: CollectivePlan{Runs: []CollectiveRun{
 			{Section: LayerSection("dense"), Op: "AllReduce", Role: "attn_out", Runs: true},
 			{Section: LayerSection("dense"), Op: "AllReduce", Role: "mlp_out"},
@@ -76,13 +77,38 @@ func TestValidateResolvedRefusesEachMeaninglessSettingByName(t *testing.T) {
 		{"Collectives.Runs[1] names AllReduce \"attn_out\" in \"layer:dense\", which Collectives.Runs[0] already does", func(p *PoolPlan) {
 			p.Collectives.Runs[1].Role = "attn_out"
 		}},
+		{"Collectives.Added[0] names section \"head\", which is not a layer kind", func(p *PoolPlan) {
+			p.Collectives.Added = []AddedCollective{{Section: SectionHead, Op: "AllReduce", BytesPerToken: 8}}
+		}},
+		{"Collectives.Added[0] names op \"All2All\", which is not a tensor-parallel collective", func(p *PoolPlan) {
+			p.Collectives.Added = []AddedCollective{{Section: LayerSection("dense"), Op: "All2All", BytesPerToken: 8}}
+		}},
+		{"Collectives.Added[0] moves 0 bytes a token", func(p *PoolPlan) {
+			p.Collectives.Added = []AddedCollective{{Section: LayerSection("dense"), Op: "AllReduce"}}
+		}},
 		{"TokenShardedRoles[0] names no role", func(p *PoolPlan) { p.TokenShardedRoles[0] = "" }},
+		{"GatheredTokenRoles", func(p *PoolPlan) { p.GatheredTokenRoles = []string{"k", "k"} }},
+		{"GatheredTokenRoles", func(p *PoolPlan) { p.GatheredTokenRoles = []string{""} }},
+		{"PrefillTailMetadataBytes", func(p *PoolPlan) { p.PrefillTailMetadataBytes = []int{0} }},
+		{"PrefillMetadataSegmentLimit", func(p *PoolPlan) { p.PrefillTailMetadataBytes = []int{8} }},
+		{"PrefillMetadataSegmentLimit", func(p *PoolPlan) { p.PrefillMetadataSegmentLimit = -1 }},
+		{"PrefillMetadataBytes", func(p *PoolPlan) { p.PrefillMetadataBytes = []int{0} }},
+		{"PrefillExchanges[0] names no layer kind", func(p *PoolPlan) { p.PrefillExchanges = []PrefillExchange{{TokenBytes: []int{8}}} }},
+		{"repeats a layer kind", func(p *PoolPlan) { p.PrefillExchanges = []PrefillExchange{{LayerKind: "x"}, {LayerKind: "x"}} }},
+		{"positive segment limit", func(p *PoolPlan) { p.PrefillExchanges = []PrefillExchange{{LayerKind: "x", TailBytes: []int{8}}} }},
+		{"TokenBytes", func(p *PoolPlan) { p.PrefillExchanges = []PrefillExchange{{LayerKind: "x", TokenBytes: []int{-1}}} }},
+		{"TailBytes", func(p *PoolPlan) {
+			p.PrefillExchanges = []PrefillExchange{{LayerKind: "x", TailBytes: []int{0}, SegmentLimit: 1}}
+		}},
 		{"TokenShardedRoles[1] names role \"router\", which TokenShardedRoles[0] already does", func(p *PoolPlan) { p.TokenShardedRoles[1] = "router" }},
+		{"FusedGEMMRoles[0] names no role", func(p *PoolPlan) { p.FusedGEMMRoles[0] = "" }},
+		{"FusedGEMMRoles[1] names role \"shared_up\", which FusedGEMMRoles[0] already does", func(p *PoolPlan) { p.FusedGEMMRoles[1] = "shared_up" }},
 	} {
 		p := ok
 		p.Launches = slices.Clone(ok.Launches)
 		p.DecodeShards = slices.Clone(ok.DecodeShards)
 		p.TokenShardedRoles = slices.Clone(ok.TokenShardedRoles)
+		p.FusedGEMMRoles = slices.Clone(ok.FusedGEMMRoles)
 		p.Collectives.Runs = slices.Clone(ok.Collectives.Runs)
 		c.edit(&p)
 		err := p.ValidateResolved()
@@ -103,6 +129,7 @@ func TestTPLayoutByOp(t *testing.T) {
 		{TPSharded, "Elementwise", true}, {TPReplicated, "Attention", true},
 		{TPColumn, "Attention", false}, {TPReplicated, "GroupedGEMM", false},
 		{TPReplicated, "AllGather", false},
+		{TPExpertRows, "Gather", true}, {TPExpertRows, "GEMM", false}, {TPReplicated, "Gather", false},
 	} {
 		if got := c.l.ValidFor(c.o); got != c.want {
 			t.Errorf("%q on %s: %v, want %v", c.l, c.o, got, c.want)

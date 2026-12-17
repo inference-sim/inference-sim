@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-// The mutation check (X13): every behaviour change has a test that fails without it. This
+// The mutation check (X13). This
 // breaks each guarded property in the source, one at a time, and requires the test that guards
 // it to fail. The break is applied with go test -overlay, which replaces a file's content for
 // one build and leaves the tree alone; the sweep runs in CI as the "mutants" job, and the
@@ -29,6 +29,9 @@ var mutants = []struct {
 	{"pipeline plan priced at a defaulted gpu_memory_utilization (#2375)",
 		"pipeline.go", "if util <= 0 {\n\t\treturn fmt.Errorf(", "if util <= 0 {\n\t\tutil = 0.92\n\t}\n\tif false {\n\t\treturn fmt.Errorf(",
 		"TestAZeroMemoryUtilizationIsRefusedNotDefaulted"},
+	{"a fused GEMM summed rather than the max of its compute and its weight read",
+		"step.go", "!allHidden && fSM > 0 && fHBM > 0 {", "false && !allHidden && fSM > 0 && fHBM > 0 {",
+		"TestAFusedSharedExpertIsPricedAsDeepGEMMMeasuresIt"},
 }
 
 func TestGuardedPropertiesKillTheirMutants(t *testing.T) {

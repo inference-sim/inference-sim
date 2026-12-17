@@ -72,7 +72,7 @@ type Scenario struct {
 type Engine struct {
 	// Kind names the engine, as its engine repository registers it: vllm or sglang.
 	Kind string `yaml:"kind"`
-	// Version is the upstream release the build runs for Kind, for example "0.33.0". It is
+	// Version is the upstream release the build runs for Kind, for example "0.35.0". It is
 	// never read from or written to a document: the code that opens the scenario sets it from
 	// the build (stack.json).
 	Version string `yaml:"-"`

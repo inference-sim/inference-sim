@@ -17,7 +17,8 @@ import (
 var (
 	listKeys       = keySet("kind", "engine", "fields")
 	engineKeys     = keySet("kind", "version")
-	fieldKeys      = keySet("name", "source", "status", "evidence", "value_classes", "estimation")
+	fieldKeys      = keySet("name", "source", "write_as", "status", "evidence", "value_classes", "estimation")
+	writeAsKeys    = keySet("in", "path", "from")
 	evidenceKeys   = keySet("traces", "proof", "issue", "note")
 	estimationKeys = keySet("rule", "setting", "reason", "preserves", "valid_when", "approximates")
 	approxKeys     = keySet("mode", "evidence", "differs", "when")
@@ -110,6 +111,7 @@ type level int
 const (
 	levelList level = iota
 	levelEngine
+	levelWriteAs
 	levelFields
 	levelField
 	levelEvidence
@@ -147,7 +149,7 @@ func (w *walker) value(path string, lv level) error {
 }
 
 func (w *walker) object(path string, lv level) error {
-	allowed := map[level]map[string]bool{levelList: listKeys, levelEngine: engineKeys,
+	allowed := map[level]map[string]bool{levelList: listKeys, levelEngine: engineKeys, levelWriteAs: writeAsKeys,
 		levelField: fieldKeys, levelEvidence: evidenceKeys, levelEstimation: estimationKeys,
 		levelClasses: classesKeys, levelThreshold: thresholdKeys, levelClause: clauseKeys, levelApprox: approxKeys,
 		levelComparison: comparisonKeys}[lv]
@@ -171,6 +173,8 @@ func (w *walker) object(path string, lv level) error {
 			child = levelEngine
 		case lv == levelList && key == "fields":
 			child = levelFields
+		case lv == levelField && key == "write_as":
+			child = levelWriteAs
 		case lv == levelField && key == "evidence":
 			child = levelEvidence
 		case lv == levelField && key == "estimation":

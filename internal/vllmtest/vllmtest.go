@@ -1,7 +1,7 @@
-// Package vllmtest builds the vLLM v0.33.0 engine for the simulator's own tests: from the
-// per-instance settings the cluster tests state (runconfig.SimConfig) and a latency model that
-// prices steps, with no catalog, registry or scenario. It is test support: nothing but _test.go
-// files links it (repocheck, X7).
+// Package vllmtest builds the vLLM engine at the pin (vllm.Version) for the simulator's own
+// tests: from the per-instance settings the cluster tests state (runconfig.SimConfig) and a
+// latency model that prices steps, with no catalog, registry or scenario. It is test support:
+// nothing but _test.go files links it (repocheck, X7).
 package vllmtest
 
 import (
@@ -52,7 +52,6 @@ func Block(cfg runconfig.SimConfig, o Options) (yaml.Node, error) {
 	// An unstated window is the model's, which a caller resolves: the longest sequence the cache holds
 	// stands in for "no cap".
 	line("max_model_len: %d", cmp.Or(cfg.MaxModelLen, max(cfg.TotalKVBlocks-1, 1)*max(cfg.BlockSizeTokens, 1)))
-	line("use_v2_model_runner: false")
 	line("async_scheduling: false")
 	line("pipeline_parallel_size: 1")
 	line("enable_prefix_caching: %t", !cfg.PrefixCachingDisabled)
@@ -92,7 +91,7 @@ func gpuOf(cfg runconfig.SimConfig) string {
 	return "test-gpu"
 }
 
-// Engine is the v0.33.0 engine for cfg, its steps priced by cfg.LatencyModel.
+// Engine is the vLLM engine at the pin (vllm.Version) for cfg, its steps priced by cfg.LatencyModel.
 func Engine(cfg runconfig.SimConfig, o Options) (engine.Engine, error) {
 	if cfg.LatencyModel == nil {
 		return nil, fmt.Errorf("vllmtest: SimConfig.LatencyModel is nil")
@@ -102,5 +101,19 @@ func Engine(cfg runconfig.SimConfig, o Options) (engine.Engine, error) {
 		return nil, err
 	}
 	f := vllm.Factory{Pricer: func(engine.Spec) (vllm.Pricer, error) { return pricer{cfg.LatencyModel}, nil }}
-	return f.New(engine.Spec{Kind: vllm.Kind, UpstreamVersion: vllm.Version, Config: blk, Seed: cfg.Seed})
+	eng, err := f.New(engine.Spec{Kind: vllm.Kind, UpstreamVersion: vllm.Version, Config: blk, Seed: cfg.Seed})
+	if err != nil || cfg.Frontend == (runconfig.FrontendConfig{}) {
+		return eng, err
+	}
+	// A stated front end is given as the host gives it (cmd/engine_build.go setEngineFrontend);
+	// unstated, the engine keeps vLLM's default.
+	fe, ok := eng.(vllm.Frontender)
+	if !ok {
+		return nil, fmt.Errorf("vllmtest: engine %T does not take API-server settings", eng)
+	}
+	if err := fe.SetFrontend(vllm.Frontend{RendererNumWorkers: cfg.Frontend.RendererNumWorkers,
+		APIServerCount: cfg.Frontend.APIServerCount}); err != nil {
+		return nil, err
+	}
+	return eng, nil
 }

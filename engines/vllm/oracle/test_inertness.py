@@ -275,6 +275,101 @@ class Controls(unittest.TestCase):
         self.assertEqual(got["ran_in"], ["config"])
 
 
+class RustTestModuleFile(unittest.TestCase):
+    """A named proof's "test" site may be in a tests.rs only when its parent declares it `#[cfg(test)] mod tests;`
+    (HF_HUB_CACHE's test sites at 3b3ffc97 are in model_files/tests.rs, declared at model_files.rs:746-747)."""
+
+    def tree(self, tmp, parent_text):
+        os.makedirs(os.path.join(tmp, "rust", "a", "b"))
+        os.makedirs(os.path.join(tmp, "vllm"))
+        with open(os.path.join(tmp, "rust", "a", "b.rs"), "w", encoding="utf-8") as f:
+            f.write(parent_text)
+        with open(os.path.join(tmp, "rust", "a", "b", "tests.rs"), "w", encoding="utf-8") as f:
+            f.write("fn t() {\n    std::env::var_os(\"SOME_VAR\");\n}\n")
+        return {"kind": "named", "release": "x", "names": ["SOME_VAR"],
+                "sites": {"SOME_VAR": [{"file": "rust/a/b/tests.rs", "line": 2,
+                                        "text": "std::env::var_os(\"SOME_VAR\");", "role": "test"}]}}
+
+    def test_a_declared_test_module_is_test_code(self):
+        h = load()
+        with tempfile.TemporaryDirectory() as tmp:
+            spec = self.tree(tmp, "fn x() {}\n#[cfg(test)]\nmod tests;\n")
+            problems = [p for p in h.evaluate_named(tmp, spec)["problems"] if "files were scanned" not in p]
+            self.assertEqual(problems, [])
+
+    def test_a_tests_rs_its_parent_does_not_declare_under_cfg_test_is_not_test_code(self):
+        h = load()
+        with tempfile.TemporaryDirectory() as tmp:
+            spec = self.tree(tmp, "fn x() {}\nmod tests;\n")
+            r = h.evaluate_named(tmp, spec)
+            self.assertIn("SOME_VAR at rust/a/b/tests.rs:2 is listed as test code and does not follow a #[cfg(test)] line",
+                          r["problems"])
+
+
+class NamedSiteRoles(unittest.TestCase):
+    """The frontend and structured_output roles and the test code beyond tests.rs (the parser proofs at
+    3b3ffc97): a frontend site only in FRONTEND_PREFIXES and not after #[cfg(test)]; test code in a cargo
+    crate's tests/ or examples/, or in a module its parent declares under #[cfg(test)]; a structured_output
+    site only with a gate the source holds."""
+
+    def problems(self, files, sites):
+        h = load()
+        with tempfile.TemporaryDirectory() as tmp:
+            for rel, text in files.items():
+                os.makedirs(os.path.dirname(os.path.join(tmp, rel)), exist_ok=True)
+                with open(os.path.join(tmp, rel), "w", encoding="utf-8") as f:
+                    f.write(text)
+            os.makedirs(os.path.join(tmp, "vllm"), exist_ok=True)
+            spec = {"kind": "named", "release": "x", "names": ["SOME_VAR"], "sites": {"SOME_VAR": sites}}
+            return [p for p in h.evaluate_named(tmp, spec)["problems"] if "files were scanned" not in p]
+
+    PY = "x = args.SOME_VAR\n"
+    RS = "fn f() {\n    let a = SOME_VAR;\n}\n"
+
+    def site(self, rel, line, text, role, **kw):
+        return dict({"file": rel, "line": line, "text": text, "role": role}, **kw)
+
+    def test_a_frontend_site_inside_an_allowed_prefix_passes(self):
+        for rel, text, line, t in [("vllm/entrypoints/a.py", self.PY, 1, "x = args.SOME_VAR"),
+                                   ("rust/src/chat/src/a.rs", self.RS, 2, "let a = SOME_VAR;")]:
+            self.assertEqual(self.problems({rel: text}, [self.site(rel, line, t, "frontend")]), [], rel)
+
+    def test_a_frontend_site_outside_the_prefixes_fails(self):
+        for rel, text, line, t in [("vllm/v1/a.py", self.PY, 1, "x = args.SOME_VAR"),
+                                   ("rust/src/engine-core-client/src/a.rs", self.RS, 2, "let a = SOME_VAR;")]:
+            self.assertIn("SOME_VAR at %s:%d is listed as front-end code and is not in the API server" % (rel, line),
+                          self.problems({rel: text}, [self.site(rel, line, t, "frontend")]))
+
+    def test_a_frontend_site_after_cfg_test_fails(self):
+        rel = "rust/src/chat/src/a.rs"
+        text = "fn x() {}\n#[cfg(test)]\nmod tests {\n    const B: u8 = SOME_VAR;\n}\n"
+        self.assertIn("SOME_VAR at %s:4 is listed as front-end code and is not in the API server" % rel,
+                      self.problems({rel: text}, [self.site(rel, 4, "const B: u8 = SOME_VAR;", "frontend")]))
+
+    def test_a_cargo_tests_or_examples_file_is_test_code(self):
+        for rel in ("rust/src/chat/tests/a.rs", "rust/src/server/examples/a.rs"):
+            self.assertEqual(self.problems({rel: self.RS}, [self.site(rel, 2, "let a = SOME_VAR;", "test")]), [], rel)
+
+    def test_a_module_declared_under_cfg_test_is_test_code(self):
+        files = {"rust/src/server/src/lib.rs": "fn x() {}\n#[cfg(test)]\nmod serve_tests;\n",
+                 "rust/src/server/src/serve_tests.rs": self.RS}
+        self.assertEqual(self.problems(files, [self.site("rust/src/server/src/serve_tests.rs", 2, "let a = SOME_VAR;", "test")]), [])
+
+    def test_a_module_not_declared_under_cfg_test_is_not_test_code(self):
+        files = {"rust/src/server/src/lib.rs": "fn x() {}\nmod serve_tests;\n",
+                 "rust/src/server/src/serve_tests.rs": self.RS}
+        self.assertIn("SOME_VAR at rust/src/server/src/serve_tests.rs:2 is listed as test code and does not follow a #[cfg(test)] line",
+                      self.problems(files, [self.site("rust/src/server/src/serve_tests.rs", 2, "let a = SOME_VAR;", "test")]))
+
+    def test_a_structured_output_site_needs_a_gate_the_source_holds(self):
+        files = {"vllm/entrypoints/a.py": self.PY, "vllm/v1/request.py": "if x:\n    if self.so is not None:\n"}
+        good = {"file": "vllm/v1/request.py", "line": 2, "text": "if self.so is not None:"}
+        site = self.site("vllm/entrypoints/a.py", 1, "x = args.SOME_VAR", "structured_output", gate=good)
+        self.assertEqual(self.problems(files, [site]), [])
+        bad = dict(site, gate=dict(good, line=1))
+        self.assertTrue(any("listed as structured_output and its gate" in p for p in self.problems(files, [bad])))
+
+
 class CoverageMatching(unittest.TestCase):
     """Coverage names a file by its path inside vLLM and matches the executed file by that path's suffix:
     CI installs vLLM from a wheel, so the code that runs is under site-packages, not under the checkout."""

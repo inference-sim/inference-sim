@@ -12,6 +12,9 @@ global:
   weight_dtype: bf16
   architecture: InklingForConditionalGeneration
   pipeline_boundary_bytes_per_token: 12288
+  positions:
+    length_keys:
+      model_max_length: 1048576
 layer_kinds:
 - id: swa_dense
   nodes:

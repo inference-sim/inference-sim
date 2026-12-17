@@ -56,12 +56,18 @@
    ]
   },
   {
-   "m": "complete_store",
+   "m": "on_step_end",
    "inst": 0,
-   "ctx": "a",
-   "keys": [
-    "k1",
-    "k2"
+   "transfers": [
+    {
+     "ctx": "a",
+     "keys": [
+      "k1",
+      "k2"
+     ],
+     "trigger": "ON_COMPUTE",
+     "success": true
+    }
    ]
   },
   {

@@ -13,11 +13,11 @@ import (
 )
 
 // Muse Spark computes its MoE pooler and unpooler a tensor-parallel slice at a time and
-// all-gathers the columns when the layer takes the replicated-token path (tep_default,
-// vllm/models/muse_spark/nvidia/model.py:505-523@4ba787ec9959): a part of capability 10 or later,
+// all-gathers the columns when the layer takes the replicated-token path (use_tep_optimizations,
+// vllm/models/muse_spark/nvidia/model.py:565-582@3b3ffc97): a part of capability 10 or later,
 // tensor parallelism above one, no data parallelism, no sequence parallelism and no mega-MoE. A
 // step of at most 256 tokens splits both; where the tensor-parallel group spans hosts the
-// unpooler splits only from 32 tokens (shards_unpooler, min_sharded_unpooler_tokens, :535-539).
+// unpooler splits only from 32 tokens (shards_unpooler, min_sharded_unpooler_tokens, :593-597).
 // The plan states the result (SUB-15: how an engine shards a tensor is its lowering, not a fact
 // of the checkpoint).
 var (
@@ -66,8 +66,10 @@ func TestMuseSparkUnpoolerSplitsOnlyFromThirtyTwoTokensWhereTheTPGroupSpansHosts
 	if err != nil {
 		t.Fatal(err)
 	}
-	chip.GPUsPerNode = 4
-	l, err := tryLowerOn(t, muse, chip, vllmsettings.Settings{})
+	// A copy: the catalog's chip is shared by every test of the package.
+	four := *chip
+	four.GPUsPerNode = 4
+	l, err := tryLowerOn(t, muse, &four, vllmsettings.Settings{})
 	if err != nil {
 		t.Fatal(err)
 	}

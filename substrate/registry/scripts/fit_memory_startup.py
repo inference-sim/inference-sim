@@ -13,10 +13,10 @@ Only vLLM >= 0.26 prints the decomposition this reads:
    and Z GiB for CUDAGraph memory"   and   "CUDA graph pool memory: A GiB (actual), E GiB
    (estimated)"  (or "Estimated CUDA graph memory: E GiB total")
 
-WHAT vLLM SUBTRACTS FROM THE KV BUDGET (v0.33.0 vllm/v1/worker/gpu_worker.py:720-756):
+WHAT vLLM SUBTRACTS FROM THE KV BUDGET (3b3ffc97 vllm/v1/worker/gpu_worker.py:785-822):
 available = requested - non_kv_cache_memory - E, where non_kv_cache_memory is the weights, the
 non-torch growth and the transient peak. The logged peak activation is
-peak_activation_memory = transient_peak_headroom + E (:748-750): it ALREADY HOLDS the CUDA-graph
+peak_activation_memory = transient_peak_headroom + E (:814-816): it ALREADY HOLDS the CUDA-graph
 estimate. On every unit, util x total - (Model loading took) - (Available KV cache memory)
 equals (X - load) + Y to within rounding: the logged Z is reported beside the budget, not in it
 again. So the three terms are fitted from:
@@ -277,7 +277,7 @@ def entry(name: str, value, units: str, sc: str, ci: tuple, fit_range: list[tupl
     lines += [f"      ci95: [{ci[0]}, {ci[1]}]", "      sources:",
               f'        - {{kind: discussion, cite: "InferenceX server logs of fit-role units, derived figures '
               f'vendored in validator/testdata/anchors/{ANCHOR.name}", role: primary}}',
-              '        - {kind: discussion, cite: "vLLM v0.33.0 vllm/v1/worker/gpu_worker.py:720-756 '
+              '        - {kind: discussion, cite: "vLLM 3b3ffc97 vllm/v1/worker/gpu_worker.py:785-822 '
               '(determine_available_memory: the budget, and peak activation holding the CUDA-graph estimate)", '
               'role: supporting}',
               "      rationale: >", f"        {rationale}"]

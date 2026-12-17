@@ -1,5 +1,5 @@
 // Command prcheck holds the checks the shared workflows in blis-substrate/.github/workflows
-// run in every BLIS repository (design §13.2). Each subcommand reads local files, git, and,
+// run in every BLIS repository (design §13.3). Each subcommand reads local files, git, and,
 // where it must, the GitHub API through the gh command (GH_TOKEN set by the workflow).
 //
 //	prcheck commits -base <rev> -head <rev> [-signatures <file>]
@@ -337,9 +337,17 @@ func run(args []string, w io.Writer) error {
 			_, _ = fmt.Fprintf(w, "contracts-api: no baseline: %s has no substrate/contracts; the first release that does becomes the baseline\n", prev)
 			return nil
 		}
-		findings, err := CheckContractsAPI(goTool{}, old, here, scratch)
+		findings, err := CheckContractsAPI(goTool{}, old, here, scratch, experimentalContracts)
 		if err != nil {
 			return err
+		}
+		exp := make([]string, 0, len(experimentalContracts))
+		for p, issue := range experimentalContracts {
+			exp = append(exp, p+" ("+issue+")")
+		}
+		sort.Strings(exp)
+		if len(exp) > 0 {
+			_, _ = fmt.Fprintf(w, "contracts-api: experimental, not compared: %s\n", strings.Join(exp, ", "))
 		}
 		bad, note, err := JudgeContractsAPI(findings, prev, *acceptBreak)
 		if err != nil {

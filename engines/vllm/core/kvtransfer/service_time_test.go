@@ -27,7 +27,7 @@ func TestInjectedServiceTimeIsTheWholePrice(t *testing.T) {
 
 // A job of n files is n transfers one after another on its server, each of its share of the
 // bytes (vLLM's fs tier opens, moves and closes each chunk's file in turn,
-// tiering/fs/io.py:166-218 at v0.31.0), so each pays the tier's floor: two 4 KiB files cost
+// tiering/fs/io.py:185-244@3b3ffc97), so each pays the tier's floor: two 4 KiB files cost
 // twice one, not one 8 KiB transfer.
 func TestAJobOfFilesIsPricedFileByFile(t *testing.T) {
 	price := func(_ Direction, bytes int64, _ int) int64 { return 100 + bytes/1024 }

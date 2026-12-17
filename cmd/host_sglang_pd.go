@@ -146,6 +146,9 @@ func openSGLangPDPools(name, dir string, ref engineRef, first openedSGLangPool) 
 	data := mustRunData()
 	firstNode := 0
 	for i, pool := range dep.Pools {
+		if len(pool.GPUPlacements) > 0 {
+			return nil, fmt.Errorf("SGLang P/D does not support gpu_placements; the %s pool must use whole-node placement", pool.Role)
+		}
 		if i > 0 {
 			spec := engine.Spec{Kind: ref.Kind, UpstreamVersion: ref.Version, Roots: contractRoots(filepath.Join(dir, name)), Pool: i, Seed: seed}
 			eng, err := newContractEngine(spec, data)

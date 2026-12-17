@@ -82,6 +82,7 @@ func loweredOperations(g *model.Graph, ops []plan.Operation, chip hardware.Chip,
 				break
 			}
 			kind := node.AttentionKind
+			r.AttentionKind = string(kind)
 			if c := string(kind); kind == model.AttentionSWA || kind == model.AttentionMLA || kind == model.AttentionSparseMLA {
 				r.Chain = append(r.Chain, c)
 			}

@@ -32,7 +32,7 @@ func kvMemoryWithEnv(t *testing.T, env map[string]string, edit ...func(*engineco
 }
 
 // VLLM_MEMORY_PROFILER_ESTIMATE_CUDAGRAPHS=0 stops the worker taking the graph-capture estimate out of
-// the KV budget (vllm/v1/worker/gpu_worker.py:720-724 and :753-757@4ba787ec), so the pool grows by
+// the KV budget (vllm/v1/worker/gpu_worker.py:785-790, 819-823@3b3ffc97), so the pool grows by
 // exactly the capture cost; 1 and an unstated variable are the same default.
 func TestAStatedZeroGraphEstimateGivesTheKVPoolTheCaptureCost(t *testing.T) {
 	m, base, err := kvMemoryWithEnv(t, nil)
@@ -67,7 +67,7 @@ func TestAGraphEstimateThatIsNotAnIntegerIsRefusedAsVLLMDoes(t *testing.T) {
 }
 
 // The variable is read where vLLM reads it, after the stated-kv_cache_memory_bytes return
-// (gpu_worker.py:655-686@4ba787ec): a stated cache size skips profiling, so a value int() would reject is
+// (gpu_worker.py:729-755@3b3ffc97): a stated cache size skips profiling, so a value int() would reject is
 // never looked at and the cache is the stated one.
 func TestAStatedCacheSizeNeverReadsTheGraphEstimate(t *testing.T) {
 	stated := int64(8) << 30

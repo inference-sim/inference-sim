@@ -203,3 +203,115 @@ func TestStatedRunSettingsAreTheScenarios(t *testing.T) {
 		t.Fatalf("non-vacuity: only %d pools compared", opened)
 	}
 }
+
+// A variant restates a recorded run in its release's KV sizing mode: a release before the
+// extensible KV cache became the default (v0.34.0, vLLM 860da3dafd) gets
+// enable_extensible_kv_cache: false, so the pool is sized by the profiling estimate and an
+// unstated gpu_memory_utilization is that release's 0.92. The pin, a later release, an unknown
+// version and a scenario that states the field are left as they are: the pin's default is on,
+// and an unstated utilization is then 1.0.
+func TestScenarioVariantStatesTheRecordedReleasesKVSizingMode(t *testing.T) {
+	src := filepath.Join(kernelmodel.DefaultScenarios(), "gpt-oss-120b-h200-fp4-vllm-tp4.yaml")
+	base, err := kernelmodel.Open(filepath.Base(src), kernelmodel.DefaultRepos())
+	if err != nil {
+		t.Fatal(err)
+	}
+	rs, err := StatedRunSettings(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rs.GPUMemoryUtilization = 0 // unstated: the release's default
+	open := func(version string, stated *bool) (*bool, float64) {
+		t.Helper()
+		in := src
+		if stated != nil {
+			raw, err := os.ReadFile(src)
+			if err != nil {
+				t.Fatal(err)
+			}
+			body := strings.Replace(string(raw), "    engine:\n", "    engine:\n      enable_extensible_kv_cache: "+map[bool]string{true: "true", false: "false"}[*stated]+"\n", 1)
+			if body == string(raw) {
+				t.Fatal("scenario has no engine block at the expected indent")
+			}
+			in = filepath.Join(t.TempDir(), filepath.Base(src))
+			if err := os.WriteFile(in, []byte(body), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		r := rs
+		r.EngineVersion = version
+		body, err := ScenarioVariant(in, r, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "variant.yaml"), body, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		_, dep, err := blisschemas.LoadBundle(filepath.Join(dir, "variant.yaml"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		e, err := kernelmodel.DecodeEngine(dep.Pools[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		repos := kernelmodel.DefaultRepos()
+		repos.Scenarios = dir
+		m, err := kernelmodel.Open("variant.yaml", repos)
+		if err != nil {
+			t.Fatal(err)
+		}
+		re, err := m.Engine()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return e.EnableExtensibleKVCache, re.GPUMemoryUtilization
+	}
+	f, tr := false, true
+	for _, c := range []struct {
+		version  string
+		stated   *bool
+		wantOff  bool // the variant states false
+		wantNil  bool // the variant states nothing
+		wantUtil float64
+	}{
+		{"0.25.0", nil, true, false, 0.92},
+		{"0.33.0", nil, true, false, 0.92},
+		{"0.23.1rc1.dev231+g8b00f4123", nil, true, false, 0.92},
+		{"0.34.0", nil, false, true, 1.0},
+		{"0.35.0+3b3ffc977c2a", nil, false, true, 1.0},
+		{"", nil, false, true, 1.0},
+		{"main", nil, false, true, 1.0},
+		{"0.25.0", &tr, false, false, 1.0},
+		{"0.35.0", &f, true, false, 0.92},
+	} {
+		got, util := open(c.version, c.stated)
+		switch {
+		case c.wantNil && got != nil:
+			t.Errorf("%q: variant states enable_extensible_kv_cache %v, want nothing", c.version, *got)
+		case c.wantOff && (got == nil || *got):
+			t.Errorf("%q: variant states %v, want enable_extensible_kv_cache: false", c.version, got)
+		case !c.wantNil && !c.wantOff && (got == nil || !*got):
+			t.Errorf("%q: the scenario's true was not kept: %v", c.version, got)
+		}
+		if util != c.wantUtil {
+			t.Errorf("%q (stated %v): an unstated gpu_memory_utilization resolved to %v, want %v", c.version, c.stated, util, c.wantUtil)
+		}
+	}
+}
+
+// PredatesAutoAll2All splits the releases at v0.34.1rc0, the first tag whose unstated
+// all2all_backend is "auto" (vLLM cf0a516f95); v0.34.0 still defaulted to allgather_reducescatter
+// (vllm/config/parallel.py:229@v0.34.0).
+func TestPredatesAutoAll2All(t *testing.T) {
+	for v, want := range map[string]bool{
+		"0.25.0": true, "0.26.1rc1.dev245+ge2fa28594": true, "0.33.0": true, "0.34": true, "0.34.0": true,
+		"0.34.1rc0": false, "0.34.1": false, "0.35.0": false, "0.35.0+3b3ffc977c2a": false,
+		"1.0.0": false, "": false, "main": false, "0.34.x": false,
+	} {
+		if got := PredatesAutoAll2All(v); got != want {
+			t.Errorf("PredatesAutoAll2All(%q) = %v, want %v", v, got, want)
+		}
+	}
+}

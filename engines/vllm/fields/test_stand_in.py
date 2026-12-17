@@ -36,10 +36,11 @@ NVLS = [("1", True), ("2", True), ("0", False), ("", False)]
 # only where the tensor-parallel group spans nodes; the unset case on one node never runs it.
 MNNVL = [("1", 1, False), ("1", 2, True), ("1", 4, True), ("1", None, False), ("2", 1, True), ("2", 2, True), ("2", None, True),
          ("0", 1, False), ("0", 2, False), ("", 2, False)]
-# The env vars an earlier release read (removed in v0.24.0, 03878d1c2): the rows are v0.33.0's own selection for the flags
-# that replaced them, fused_moe/oracle/mxfp4.py at 4ba787ec (map_mxfp4_backend :352-392, _filter_by_activation :614-631,
-# _get_requested_backends :634-647) and the device each kernel supports (TrtLlmMxfp4Experts: capability family 10,
-# experts/trtllm_mxfp4_moe.py:121-123; MarlinExperts: capability 7.5 and up, experts/marlin_moe.py:592-594).
+# The env vars an earlier release read (removed in v0.24.0, 03878d1c2): the rows are the pin's own selection for the flags
+# that replaced them, fused_moe/oracle/mxfp4.py at 3b3ffc97 (map_mxfp4_backend :408-451, _filter_by_activation :736-760,
+# _get_requested_backends :763-779; against v0.33.0 only the b12x branch and the default-off VLLM_STRICT_QUANT_SCHEME
+# differ, neither on these requests) and the device each kernel supports (TrtLlmMxfp4Experts: capability family 10,
+# experts/trtllm_mxfp4_moe.py:123-125@3b3ffc97; MarlinExperts: capability 7.5 and up, experts/marlin_moe.py:550-552@3b3ffc97).
 # "true" is how the dashboard renders a stated 1: both variables are read as bool(int(value)) (envs.py at 03878d1c2^), so a run
 # that completed stated an integer, and a recorded boolean is its 1.
 MXFP8 = [("true", "10.0", True), ("false", "10.0", False), ("1", "10.0", True), ("1", "10.3", True), ("1", "9.0", False), ("1", "12.0", False), ("0", "10.0", False), ("", "10.0", False)]

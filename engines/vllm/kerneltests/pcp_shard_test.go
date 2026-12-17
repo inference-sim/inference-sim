@@ -5,7 +5,6 @@ package latencykernel_test
 import (
 	. "github.com/inference-sim/inference-sim/substrate/kernel"
 
-	"math"
 	"path/filepath"
 	"testing"
 
@@ -22,17 +21,18 @@ import (
 // but only as a side effect of the expert group -- ExpertParallelWidth widens with pcp --
 // so a wider PCP sharded more experts and paid a wider all-to-all. The sharding PCP is
 // NAMED for -- "Number of ranks that split prefill sequence computation"
-// (vllm/config/parallel.py:131-133 at v0.31.0) -- was not credited at all, so a PCP
+// (vllm/config/parallel.py:256-258@3b3ffc97) -- was not credited at all, so a PCP
 // deployment's prefill was priced as whole work on every rank. The error is one-sided and
 // the opposite of DCP's: prefill was OVERSTATED.
 //
 // WHAT THE ENGINE DOES, which these tests encode:
 //
-//	a rank runs a forward over its own share   worker/gpu/pcp_manager.py:485
-//	the split is a zigzag over 2*pcp chunks    worker/gpu/pcp_manager.py:235-273
-//	decodes are replicated, not split          worker/gpu/pcp_manager.py:260-263
-//	the KV cache stays replicated              config/parallel.py:131-133
-//	so the ranks all-gather what they wrote     attention/ops/pcp.py:31-35
+//	a rank runs a forward over its own share   worker/gpu/pcp_manager.py:538@3b3ffc97
+//	the split is a zigzag over 2*pcp chunks    worker/gpu/pcp_manager.py:263-311@3b3ffc97
+//	a decode is not split: one owner rank      worker/gpu/pcp_manager.py:289-303@3b3ffc97
+//	runs it (pcp alone), every rank (with dcp)
+//	the KV cache stays replicated              config/parallel.py:256-258@3b3ffc97
+//	so the ranks all-gather what they wrote     attention/ops/pcp.py:11-65@3b3ffc97
 //
 // The asymmetry against DCP is the thing most easily got backwards, and two tests here
 // assert the non-effects rather than leaving them to inference.
@@ -54,7 +54,7 @@ func pcpKernel(t testing.TB, fixture string, pcp int) *Kernel {
 // pcp AND the nodes to hold it.
 //
 // PCP EXPANDS THE WORLD SIZE. vLLM's ParallelConfig sets world_size = pp * tp * pcp
-// (vllm/config/parallel.py:899-903 at v0.31.0) -- DCP reuses ranks, PCP adds them -- so a
+// (vllm/config/parallel.py:1222-1226@3b3ffc97) -- DCP reuses ranks, PCP adds them -- so a
 // tp=8 fixture on one 8-GPU node at pcp=2 needs sixteen GPUs. An earlier form of this
 // helper set the width alone and priced exactly that sixteen-rank layout on eight GPUs,
 // which the engine cannot start; blis-schemas v0.2.2 refuses it ("needs 16 GPUs (pp 1 x
@@ -111,19 +111,24 @@ func TestPCPLowersAPrefillStepAndWideningItLowersFurther(t *testing.T) {
 	}
 }
 
-// PCP MUST NOT TOUCH THE DECODE READ. It splits prefill computation and leaves the KV
-// cache replicated -- "PCP expands the process world size but does not increase the
-// KV-cache shard count" (config/parallel.py:131-133) -- which is exactly the opposite of
-// DCP. Conflating the two is the single easiest thing to get backwards, so the non-effect
-// is asserted rather than inferred.
-func TestPCPDoesNotShardTheDecodeRead(t *testing.T) {
-	decode := decodeBatch(32, 1, 32768)
-	want := pcpKernel(t, pcpFixture, 1).StepTime(decode).NoOverlap
+// PCP WITHOUT DCP SHARDS THE DECODE REQUESTS, NOT THE CACHE. Each decode runs on one PCP
+// rank, the n-th of the step on rank n mod pcp (_iter_rank_chunks,
+// vllm/v1/worker/gpu/pcp_manager.py:292-300@3b3ffc97; pcp_shard_decode_requests, on at pcp > 1 and
+// dcp 1, vllm/config/parallel.py:837-849@3b3ffc97; vLLM 8486f1ebfe), and each rank still
+// holds the whole cache, which the next test asserts. So a rank's SM and HBM work for 32
+// decodes at pcp p is what ceil(32/p) of them cost at pcp 1, plus the LM head over the other
+// rows: sampling runs every row, on the hidden states gathered back (restore_for_sampling,
+// pcp_manager.py:895-904@3b3ffc97), which here is under 1% of the step.
+func TestPCPShardsTheDecodeRequests(t *testing.T) {
+	work := func(pcp, n int) float64 {
+		e := pcpKernel(t, pcpFixture, pcp).StepTime(decodeBatch(n, 1, 32768))
+		return e.PerResource[kernel.ResourceSM].Seconds() + e.PerResource[kernel.ResourceHBM].Seconds()
+	}
 	for _, pcp := range []int{2, 4, 8} {
-		if got := pcpKernel(t, pcpFixture, pcp).StepTime(decode).NoOverlap; got != want {
-			t.Errorf("pcp=%d priced a decode-only step at %v against %v at pcp=1; a "+
-				"decode row is replicated across prefill-context ranks, and the cache "+
-				"it reads is replicated too", pcp, got, want)
+		got, want := work(pcp, 32), work(1, (32+pcp-1)/pcp)
+		if got < want || got > 1.01*want {
+			t.Errorf("pcp=%d: a rank's SM and HBM work for 32 decodes is %.6f ms, want %.6f ms, "+
+				"the work of the %d decodes it owns and at most 1%% more for the head", pcp, got*1e3, want*1e3, (32+pcp-1)/pcp)
 		}
 	}
 }
@@ -157,18 +162,19 @@ func collectiveSeconds(e kernel.StepEstimate) float64 {
 // cache, so the ranks all-gather what they wrote. Omitting it would make PCP look like a
 // pure win, which it is not.
 //
-// Two properties: the gather exists on a prefill step, and it does NOT exist on a
-// decode-only one -- the engine keeps replicated decode writes local and gathers
-// partitioned prefills only (vllm/v1/attention/ops/pcp.py:16, :31-35 at v0.31.0).
-func TestPCPAddsAKVGatherOnPrefillOnly(t *testing.T) {
+// Without decode-context parallelism the decodes are sharded over the PCP ranks too, so a
+// decode-only step gathers its decode rows' KV (_gather_prefill_cache_inputs,
+// vllm/v1/attention/ops/pcp.py:38-42@3b3ffc97; vLLM 8486f1ebfe). At 32 one-token decodes the
+// gather's per-layer floors outweigh the halved tensor-parallel payload, so the collective
+// total rises.
+func TestPCPAddsAKVGather(t *testing.T) {
 	coll := func(pcp int, b kernel.Batch) float64 {
 		return collectiveSeconds(pcpKernel(t, pcpFixture, pcp).StepTime(b))
 	}
-	// A decode-only step carries no PCP gather at all.
 	decode := decodeBatch(32, 1, 32768)
-	if on, off := coll(2, decode), coll(1, decode); on != off {
+	if on, off := coll(2, decode), coll(1, decode); on <= off {
 		t.Errorf("a decode-only step carried %.6f ms of collective at pcp=2 against "+
-			"%.6f ms at pcp=1; a replicated decode write is not gathered", on*1e3, off*1e3)
+			"%.6f ms at pcp=1; the sharded decodes' KV is gathered", on*1e3, off*1e3)
 	}
 
 	// ON A SHORT PREFILL THE GATHER CHANGES THE SIGN, which is the shape that makes its
@@ -198,7 +204,7 @@ func TestPCPAddsAKVGatherOnPrefillOnly(t *testing.T) {
 // group across nodes, and to NVLink otherwise.
 //
 // vLLM lays ranks out with the tensor-parallel axis innermost, so a PCP group's members are
-// tp ranks apart (vllm/distributed/parallel_state.py:2054-2060, :2155-2160 at v0.31.0). On
+// tp ranks apart (vllm/distributed/parallel_state.py:2206-2212, :2333-2338@3b3ffc97). On
 // 8-GPU nodes: tp=8, pcp=2 puts one member on each of two nodes, every hop crossing; tp=4,
 // pcp=2 and tp=2, pcp=4 fit one node. Only the gather moves between the two -- a decode
 // step has none, and the tensor-parallel group stays on a node in all three layouts -- so
@@ -230,49 +236,9 @@ func TestThePCPGatherCrossesTheFabricExactlyWhenItsGroupDoes(t *testing.T) {
 	}
 }
 
-// The gather is charged on PREFILL tokens only. The engine gathers "partitioned prefills"
-// while keeping "replicated decode writes local" (vllm/v1/attention/ops/pcp.py:16 at
-// v0.31.0), so a 64-token prefill alone and the same prefill beside 64 decode rows must add
-// exactly the same gather.
-//
-// The gather is also scoped to KV-holding layers in the code (it divides the KV figure by
-// the KV-holding layer count and skips a layer with no attention). That half is not
-// exercised here because no admissible deployment can see it: at v0.31.0 every stack with a
-// cache-free layer has a recurrent mixer, and no recurrent backend supports PCP, so the
-// engine refuses those layouts and New refuses them too (see TestPCPRunsOnlyOnLatentStacks).
-// An earlier form of this test exercised it on Nemotron-3-Ultra, a Mamba hybrid, which
-// priced a layout the engine does not start.
-func TestThePCPGatherIsScopedToPrefillTokens(t *testing.T) {
-	coll := func(pcp int, b kernel.Batch) float64 {
-		return collectiveSeconds(pcpKernel(t, pcpFixture, pcp).StepTime(b))
-	}
-	alone := kernel.Batch{DecodeThreshold: 8, Reqs: []kernel.ReqShape{
-		{Scheduled: 64, Computed: 0, PromptLen: 64},
-	}}
-	withDecodes := kernel.Batch{DecodeThreshold: 8, Reqs: append(
-		[]kernel.ReqShape{{Scheduled: 64, Computed: 0, PromptLen: 64}},
-		make([]kernel.ReqShape, 64)...)}
-	for i := 1; i < len(withDecodes.Reqs); i++ {
-		withDecodes.Reqs[i] = kernel.ReqShape{
-			Scheduled: 1, Computed: 32767, PromptLen: 32768,
-		}
-	}
-	addedAlone := coll(2, alone) - coll(1, alone)
-	addedMixed := coll(2, withDecodes) - coll(1, withDecodes)
-	if addedAlone <= 0 {
-		t.Fatalf("the split added %.6f ms of collective on a 64-token prefill; the KV "+
-			"gather must appear", addedAlone*1e3)
-	}
-	if math.Abs(addedMixed-addedAlone) > 2e-9 {
-		t.Errorf("the gather added %.6f ms beside 64 decode rows against %.6f ms without "+
-			"them, on the same 64-token prefill; a replicated decode write is not "+
-			"gathered", addedMixed*1e3, addedAlone*1e3)
-	}
-}
-
-// PCP runs only on a stack whose every layer's backend supports it, which at v0.31.0 is a
-// stack of latent attention alone (vllm/v1/worker/cp_utils.py:35-38; backend.py:843, :1048,
-// :230-235). New refuses the rest rather than pricing a layout the engine does not start,
+// PCP runs only on a stack whose every layer's backend supports it, which at the pin is a
+// stack of latent attention alone (vllm/v1/worker/cp_utils.py:31-36@3b3ffc97;
+// vllm/v1/attention/backend.py:833, 1065, 248-253@3b3ffc97). New refuses the rest rather than pricing a layout the engine does not start,
 // and admits the latent stacks. PCP with DCP narrows it further, to DSA sparse-MLA layers;
 // TestNewRefusesTheContextParallelLayoutsTheEngineRefuses covers that.
 func TestPCPRunsOnlyOnLatentStacks(t *testing.T) {
@@ -302,12 +268,12 @@ func TestPCPRunsOnlyOnLatentStacks(t *testing.T) {
 // The expert group spans the prefill-context ranks as well as the tensor- and data-parallel
 // ones: vLLM builds it over all three axes together, `data_parallel_size *
 // prefill_context_model_parallel_size * tensor_model_parallel_size`
-// (vllm/distributed/parallel_state.py:2212-2220 at v0.31.0).
+// (vllm/distributed/parallel_state.py:2404-2412@3b3ffc97).
 //
 // THE CASE THAT SEPARATES THE TWO FORMULAS is dp > 1 AND pcp > 1. blis-schemas v0.2.0
 // computed tp * max(dp, pcp), which agrees with the product whenever one of dp and pcp is
 // one -- every layout that version admitted -- and is a factor of min(dp, pcp) narrow once
-// both exceed one, which v0.31.0 runs ("DP 4 x PCP 8 is an expert group of 32, not 8", in
+// both exceed one, which vLLM runs ("DP 4 x PCP 8 is an expert group of 32, not 8", in
 // v0.2.2's own changelog). So the grid below includes that corner, and a regression to the
 // max would fail exactly there.
 //
@@ -386,19 +352,21 @@ func TestTheStepTokenCountStillCountsARequestTheLoopSkips(t *testing.T) {
 			"the step's token count", withSkipped.Tokens(), with, without,
 			withoutSkipped.Tokens())
 	}
-	// And PCP must not change that: it withholds only what it actually splits, and it
-	// splits nothing here, since neither request is in the prefill regime.
+	// And PCP must not change that: it withholds only what it shards. Here it shards the one
+	// decode, which rank 0 owns (the skipped request is no decode of the step), so the
+	// skipped request's tokens still count.
 	for _, pcp := range []int{2, 8} {
-		if got := pcpKernel(t, pcpFixture, pcp).StepTime(withSkipped).NoOverlap; got != with {
-			t.Errorf("pcp=%d repriced a batch it splits nothing in: %v against %v",
-				pcp, got, with)
+		k := pcpKernel(t, pcpFixture, pcp)
+		if with, without := k.StepTime(withSkipped).NoOverlap, k.StepTime(withoutSkipped).NoOverlap; with <= without {
+			t.Errorf("pcp=%d: a batch of %d tokens priced %v, at or below the %v of a batch of %d",
+				pcp, withSkipped.Tokens(), with, without, withoutSkipped.Tokens())
 		}
 	}
 }
 
 // THE PCP GATHER CROSSES AT THE MODEL DTYPE. It runs before the cache write quantizes
-// (vllm/model_executor/layers/attention/mla_attention.py:781-800 at v0.31.0; on a DSA
-// layer, vllm/models/deepseek_v32/attention.py:511-529), so an fp8
+// (vllm/model_executor/layers/attention/mla_attention.py:934-953@3b3ffc97; on a DSA
+// layer, vllm/models/deepseek_v32/attention.py:605-623@3b3ffc97), so an fp8
 // cache must not change what a prefill step's gather costs.
 func TestThePCPGatherIgnoresTheCacheDType(t *testing.T) {
 	prefill := decodeBatch(1, 4096, 4096)

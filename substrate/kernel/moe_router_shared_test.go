@@ -10,12 +10,15 @@ import (
 	"github.com/inference-sim/inference-sim/substrate/load"
 )
 
-// The MoE router and the shared expert's MLP are launches vLLM v0.33.0 runs on NVIDIA parts
+// The MoE router and the shared expert's MLP are launches vLLM 3b3ffc97 runs on NVIDIA parts
 // (inference-sim/blis-substrate#228): the gate GEMM, and the shared expert's gate/up, activation
-// and down. The catalog states them as GEMM and Elementwise nodes, and the kernel counts and
-// prices those generically: a decode step of a shared-expert MoE layer pays one launch for each
-// and the router's weight read, where the graph that folded the shared expert into the routed
-// node and stated no router paid neither.
+// and down (DeepSeek-V3's GateLinear and DeepseekV2MLP,
+// vllm/model_executor/models/deepseek_v2.py:247-285, 324-329, 367-375@3b3ffc97; the shared
+// expert folds into the routed kernel only under AITER, resolve_layer_fused_shared_expert,
+// fused_moe/utils.py:67-94@3b3ffc97, a ROCm path). The catalog states them as GEMM and
+// Elementwise nodes, and the kernel counts and prices those generically: a decode step of a
+// shared-expert MoE layer pays one launch for each and the router's weight read, where the
+// graph that folded the shared expert into the routed node and stated no router paid neither.
 
 // foldedMoE is the graph as the deriver stated it before #228: no router, and the shared
 // experts folded into the routed GroupedGEMM.

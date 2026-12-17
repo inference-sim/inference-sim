@@ -12,6 +12,16 @@ global:
   weight_dtype: int4
   architecture: KimiK25ForConditionalGeneration
   quant_method: compressed-tensors
+  positions:
+    length_keys:
+      max_position_embeddings: 262144
+    model_type: kimi_k2
+    rope:
+      key: rope_scaling
+      blocks:
+      - type: yarn
+        factor: 64.0
+        original_max_position_embeddings: 4096
   weight_scale:
     elements: 32
     bytes: 2

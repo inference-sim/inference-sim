@@ -11,11 +11,11 @@ func valid() *Registry {
 	return &Registry{Kind: "ConnectorRegistry", Name: "builtin", Connectors: map[string]Entry{
 		"OffloadingConnector": {
 			Upstream: "KVConnectorBase_V1", BehavesLike: "offloading",
-			Roles: []Role{RoleOffload}, Evidence: "diff-test @ vLLM v0.32.0",
+			Roles: []Role{RoleOffload}, Evidence: "diff-test @ vLLM 3b3ffc97",
 		},
 		"NixlConnector": {
 			Upstream: "KVConnectorBase_V1", BehavesLike: "nixl-pull",
-			Roles: []Role{RolePDTransfer}, Evidence: "diff-test @ vLLM v0.32.0",
+			Roles: []Role{RolePDTransfer}, Evidence: "diff-test @ vLLM 3b3ffc97",
 		},
 	}}
 }
@@ -118,7 +118,7 @@ connectors:
     upstream: KVConnectorBase_V1
     behaves_like: offloading
     roles: [offload]
-    evidence: diff-test @ vLLM v0.32.0
+    evidence: diff-test @ vLLM 3b3ffc97
 `
 	var r Registry
 	dec := yaml.NewDecoder(strings.NewReader(doc))

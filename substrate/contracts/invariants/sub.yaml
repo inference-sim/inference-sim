@@ -1,21 +1,11 @@
 # The SUB invariants: blis-substrate (BLIS target design §5).
 #
-# One record per invariant, in the format of design §13.1. This file is the source of truth:
-# the design's appendix, each repository's AGENTS.md section, the pull-request checklist and
-# the release plan's status table are generated from it (go run ./tools/invariants render).
-# Edit a record here, never a rendered copy. contracts/invariants/doc.go describes every field.
+# One record per invariant, in the format of design §13.1: its scope, checks and status. The
+# rule's text is in the design (X31). The AGENTS.md blocks and the pull-request templates are
+# generated from these records and the design (go run ./substrate/tools/invariants render -design
+# <blis-design checkout>). contracts/invariants/doc.go describes every field.
 
 - id: SUB-1
-  section: §5
-  statement: >-
-    Packages under contracts/ import only the Go standard library, the YAML parser and each other.
-    Between contract-change review sets they change only compatibly: an interface never gains a method,
-    optional abilities are separate interfaces, and new fields keep their zero-value meaning. An incompatible
-    change is allowed only as a contract-change review set (§12.8), which releases every implementer
-    against it together. From v1 on such a set raises the substrate's MAJOR version. While the substrate
-    is at v0 it raises MINOR, because Go treats every v0 version as one major. contracts/harness and
-    contracts/conformance may also use golang.org/x/tools, at the version blis-substrate's go.mod
-    requires, for their analysis checks.
   scope:
   - blis-substrate
   checks:
@@ -32,17 +22,22 @@
     status: ci
     test: 'ci.yml job contracts: prcheck contracts-apidiff'
     known_bad: 'tools/prcheck: TestContractsAPI'
+  - repo: blis-substrate
+    check: >-
+      The API-compatibility check skips only the experimental seam contracts prcheck lists (inference-sim/inference-sim#2888
+      H6), each saying so in its package documentation, and refuses listing a package that was stable
+      at the last tag
+    runs: pull_request
+    status: ci
+    test: >-
+      tools/prcheck: TestExperimentalContractsAreNotCompared; TestExperimentalContractsSayTheyAre
+    known_bad: 'tools/prcheck: TestExperimentalContractsAreNotCompared'
   review: null
   status: ci
   target:
     status: ci
     milestone: null
 - id: SUB-2
-  section: §5
-  statement: >-
-    Every new or changed data field ships with its validator, a failing example for each way it can
-    be wrong, and the JSON Schema the simulator prints for it (schema); no separate reference page
-    is kept (X29).
   scope:
   - blis-substrate
   checks:
@@ -67,27 +62,11 @@
     status: ci
     milestone: null
 - id: SUB-3
-  section: §5
-  statement: >-
-    The catalog holds declared facts only: figures read from a published source, each with a
-    citation a reader can follow. Each model's graph is generated from its vendor config.json and
-    the safetensors headers of its checkpoint, and never edited by hand. A graph node exists only if
-    it launches GPU work; a config field that changes no operation has no node. No runtime code
-    reads config.json. No model value is hard-coded in the cost model or an engine, and no setting
-    asks the user to copy a value from a checkpoint. A scenario's cluster names catalog entries for
-    its chip, fabric and storage devices, and states what the user provisions: the node count, which
-    nodes sit under each switch and how oversubscribed each group's uplink is, and the GPUs per
-    node, GPUs per rack and host memory per node where the chip's entry leaves them open. Where the
-    entry states them, as GB200 NVL72's does, the scenario may omit them or restate them unchanged,
-    and any other value is refused. On a chip whose entry has no rack tier, the scenario may not
-    state a rack size. On a chip that has one, the cluster's fabric is the network between racks. A
-    different packaging of the same chip is a catalog entry of its own. One function in
-    contracts/spec resolves a cluster's packaging from the scenario and the catalog, and every
-    reader calls it (X15).
   scope:
   - blis-sglang
   - blis-substrate
   - blis-vllm
+  - inference-sim
   checks:
   - repo: blis-substrate
     check: Deriver --check
@@ -120,19 +99,30 @@
       supports its figure
     runs: pull_request
     status: new
+  - repo: inference-sim
+    check: >-
+      A contract test that a catalog entry copied under another name, with the same checkpoint facts,
+      is planned, priced and refused by every engine exactly as the original, coefficient for coefficient
+    runs: pull_request
+    status: ci
+    test: 'cmd: TestContract_ACatalogEntryCopiedUnderAnotherNamePlansAndPricesTheSame'
+  - repo: blis-substrate
+    check: >-
+      A contract test that every compute node of every catalog graph, stated once more in its layer, adds
+      at least one kernel launch per layer of its kind to a step's price, except the listed nodes that
+      launch nothing (a ratchet that may only shrink)
+    runs: pull_request
+    status: ci
+    test: 'kernel: TestContract_EveryGraphNodeLaunchesGPUWork'
   review: null
   status: partial
   target:
     status: ci
     milestone: 4
   note: >-
-    M1 resolves hardware packaging from the catalog, refusing a scenario that contradicts it; model
-    values held in code move to graph fields in M4
+    M1 resolves hardware packaging from the catalog, refusing a scenario that contradicts it; model values
+    held in code move to graph fields in M4
 - id: SUB-4
-  section: §5
-  statement: >-
-    Every coefficient is generated by its family's writer script, never edited by hand. It records
-    its value, units, scope, method, sources and data units (§9).
   scope:
   - blis-substrate
   checks:
@@ -151,19 +141,13 @@
     status: ci
     milestone: 1
 - id: SUB-5
-  section: §5
-  statement: >-
-    Coefficients obey physics: no compute rate above the chip's dense datasheet peak for that data type;
-    no memory bandwidth above the datasheet peak for a working set larger than the chip's L2 cache; at a
-    fixed algorithm, topology tier and bytes per rank, a collective never gets faster as the group
-    grows; no transfer rate above the catalog peak of the link a leg crosses.
   scope:
   - blis-substrate
   checks:
   - repo: blis-substrate
     check: >-
-      Property tests: no compute rate above the dense datasheet peak, and a collective never gets
-      faster as the group grows
+      Property tests: no compute rate above the dense datasheet peak, and a collective never gets faster
+      as the group grows
     runs: pull_request
     status: ci
     test: registry/validator/test_coefficient_properties.py
@@ -178,17 +162,13 @@
     milestone: 2
   note: property tests exist; the per-data-type and L2-bounded checks are new
 - id: SUB-6
-  section: §5
-  statement: >-
-    The cost model resolves nothing. Every default, backend choice, padding and capture decision arrives
-    in the plan or the step shape.
   scope:
   - blis-substrate
   checks:
   - repo: blis-substrate
     check: >-
-      A test that the cost model's public functions accept only plans, step shapes, transfers, and
-      catalog and registry handles
+      A test that the cost model's public functions accept only plans, step shapes, transfers, and catalog
+      and registry handles
     runs: pull_request
     status: new
   review: null
@@ -197,11 +177,6 @@
     status: ci
     milestone: 4
 - id: SUB-7
-  section: §5
-  statement: >-
-    The cost model has a price for every primitive it can be asked about, and for every move form (§6.1)
-    on every catalog device, link and NIC it can cross. When no fitted coefficient exists it uses the
-    next source in a fixed order, and records which one it used (§9).
   scope:
   - blis-substrate
   checks:
@@ -217,10 +192,6 @@
     status: ci
     milestone: null
 - id: SUB-8
-  section: §5
-  statement: >-
-    A change to the substrate never breaks the data it releases: validators, deriver and writers all
-    pass on the tree being released.
   scope:
   - blis-substrate
   checks:
@@ -246,11 +217,6 @@
     milestone: 1
   note: validators run on every pull request; deriver and writer runs are new
 - id: SUB-9
-  section: §5
-  statement: >-
-    Data is loaded the same way from a path or from the embedded copy: the same file patterns, the
-    same validators (including the checks between the catalog and the coefficient registry), and the
-    same content hash. The embedded patterns equal the loader's patterns.
   scope:
   - blis-substrate
   checks:
@@ -272,12 +238,6 @@
     status: ci
     milestone: null
 - id: SUB-10
-  section: §5
-  statement: >-
-    contracts/conformance includes a set of unusual model shapes: every layer windowed, every layer
-    recurrent, MLA only, a draft layer declared last, a single layer, and no attention at all. Every
-    engine and the cost model either runs each one or refuses it with the upstream's reason. No size
-    or price may be non-finite or zero where a positive value is required.
   scope:
   - blis-sglang
   - blis-substrate
@@ -301,13 +261,6 @@
     status: ci
     milestone: 2
 - id: SUB-11
-  section: §5
-  statement: >-
-    Every field of PoolPlan, StepShape and Transfer, and every coefficient family, changes some price
-    when it is changed, or is listed as not yet priced with an issue. Here Transfer means the
-    plan.Transfer that the cost model receives; the lifecycle fields of engine.Transfer (ID, Request and
-    Blocks) are never priced. A setting that the engine resolves but the cost model never reads is a
-    gap, and it is visible.
   scope:
   - blis-substrate
   checks:
@@ -332,15 +285,6 @@
     status: ci
     milestone: 2
 - id: SUB-12
-  section: §5
-  statement: >-
-    Every loader of a BLIS document refuses unknown keys, duplicate keys, numbers that do not
-    convert exactly, non-finite numbers and recursive aliases. Every declared field is either used
-    or refused, never dropped. Validation has two layers. The field layer holds the checks whose
-    answer is the same under every engine release, and a field problem always means the document is
-    wrong. The rule layer asks whether a named engine release would run the document as written, and
-    runs only when the field layer reports no error; a rule problem may mean that the document is
-    right and the rule needs extending.
   scope:
   - blis-substrate
   - blis-vllm
@@ -366,16 +310,16 @@
     known_bad: 'contracts: TestEveryLoaderReadsEveryFieldItsExampleStates'
   - repo: blis-substrate
     check: >-
-      Non-finite numbers are refused in every field, except +infinity in a field that names itself
-      with the infinity tag, and a test names each such field
+      Non-finite numbers are refused in every field, except +infinity in a field that names itself with
+      the infinity tag, and a test names each such field
     runs: pull_request
     status: ci
     test: 'contracts/check: TestAFieldThatOptsInHoldsPlusInfinity'
     known_bad: 'contracts/check: TestNoFieldHoldsNaNOrMinusInfinity'
   - repo: blis-substrate
     check: >-
-      A write-then-read test of every field a Result writer can emit, in both encodings, filled from
-      the type so a new field is covered
+      A write-then-read test of every field a Result writer can emit, in both encodings, filled from the
+      type so a new field is covered
     runs: pull_request
     status: ci
     test: 'contracts/spec/result: TestEveryFieldAWriterCanEmitRoundTripsInBothEncodings'
@@ -397,10 +341,6 @@
     the malformed-document set in contracts/conformance runs against every blis-substrate loader from
     M1; M2 runs it against the loaders in blis-vllm, blis-sglang and inference-sim
 - id: SUB-13
-  section: §5
-  statement: >-
-    blis-substrate is one Go module: no go.mod exists below the repository root, and the files in
-    the module zip that Go fetches total under 100 MB uncompressed (Go's limit is 500 MB).
   scope:
   - blis-substrate
   checks:
@@ -420,19 +360,6 @@
     status: ci
     milestone: null
 - id: SUB-14
-  section: §5
-  statement: >-
-    The memory breakdown closes. Every figure an engine's upstream reports about memory at start-up
-    (weights, memory outside PyTorch's allocator, peak activations, the CUDA-graph pool, and the memory
-    left for KV) has one matching term, within a stated tolerance. Buffers and workspaces the engine
-    chooses are PoolPlan fields, sized by the engine as its upstream sizes them. Memory the engine
-    does not choose, such as the CUDA context and communication libraries, is a measured coefficient
-    per chip and library version. Anything left over is a named term on a list that may only shrink,
-    never folded into another term. Each term states its basis: per rank, per node or for the group
-    (SUB-16). Host memory closes the same way: the weights an engine keeps in host memory, its host
-    KV tier and its pinned buffers are PoolPlan figures. Each states whether the engines on a node
-    share it; a shared figure counts once per node. For each node, the sum fits the catalog's host
-    memory.
   scope:
   - blis-sglang
   - blis-substrate
@@ -466,21 +393,16 @@
     status: ci
     milestone: 2
 - id: SUB-15
-  section: §5
-  statement: >-
-    A model graph holds only what the checkpoint states: the tensors, their shapes and stored data
-    types, scale tensors, and the layer structure. Every graph field can be computed from config.json
-    and the safetensors header of every checkpoint shard (the header only, no tensor data). How an
-    engine shards, fuses, pads or repacks a tensor, which page size it uses, and which nodes it emits
-    under a layout are lowering, and belong to the engine (X3). The engine reports the resident weights
-    that result in its PoolPlan.
   scope:
   - blis-substrate
   checks:
   - repo: blis-substrate
     check: A test that rederives every graph field from those inputs
     runs: pull_request
-    status: new
+    status: ci
+    test: >-
+      catalog/tests/test_contract_deriver_reads_only_the_checkpoint.py: every graph is written byte-identical
+      from its checkpoint alone, with no engine package, no network and no engine file
   - repo: blis-substrate
     check: >-
       A check that graph vocabulary has no emit conditions. The deriver records each header's SHA-256
@@ -488,21 +410,12 @@
     runs: pull_request
     status: new
   review: null
-  status: new
+  status: partial
   target:
     status: ci
     milestone: 4
   note: graphs carry emit conditions and engine sharing choices
 - id: SUB-16
-  section: §5
-  statement: >-
-    Quantities carry units as types. Bytes, seconds, tokens, FLOPs, bytes per second and
-    dimensionless ratios are distinct Go types in contracts/, and so are per-rank, per-node and
-    per-group amounts, so adding a byte count to a token count, or a per-rank amount to a per-group
-    one, does not compile. A coefficient registry entry's unit equals the unit the formula reading
-    it requires, checked when the coefficient registry loads. An efficiency lies in (0, 1]. A
-    quantised format is one type (payload bits, scale bits, block shape) with one function for its
-    stored bytes.
   scope:
   - blis-substrate
   checks:
@@ -520,8 +433,8 @@
     known_bad: 'contracts/spec/coefficient: TestAUnitThatTheFormulaDoesNotNeedIsRefused'
   - repo: blis-substrate
     check: >-
-      Validator rules that catalog peaks are dense figures and that their ratios between data types
-      match the datasheet. The bounds on rates are SUB-5's
+      Validator rules that catalog peaks are dense figures and that their ratios between data types match
+      the datasheet. The bounds on rates are SUB-5's
     runs: pull_request
     status: ci
     test: 'contracts/spec/hardware: TestPeaksAreDenseFigures'
@@ -532,13 +445,6 @@
     status: ci
     milestone: null
 - id: SUB-17
-  section: §5
-  statement: >-
-    A transfer or collective names its endpoints by rank, and the cost model prices it over the path
-    between them through the catalog's links: the NVLink domain, the NIC and each switch tier. A collective's
-    step time is set by the cost model. A collective that leaves its NVLink domain also reports the
-    demand it places on each link during the step; that demand is reserved, and transfers share what
-    remains.
   scope:
   - blis-substrate
   - inference-sim
@@ -558,11 +464,6 @@
     milestone: 3
   note: placements name nodes, not ranks or NICs
 - id: SUB-18
-  section: §5
-  statement: >-
-    Provenance is recorded per field, not per file. A catalog field holds a datasheet figure, a
-    published figure, or a measurement of one named device, and says which. A fitted or assumed
-    value is a coefficient, and belongs in the coefficient registry.
   scope:
   - blis-substrate
   checks:
@@ -570,12 +471,14 @@
     check: Validator rules on catalog provenance fields
     runs: pull_request
     status: ci
-    test: 'contracts/spec/hardware: TestFieldProvenance; TestInheritedProvenanceObeysTheFieldSourceContract; TestCommittedChipsRecordTheirExceptions; TestLosingAnExceptionFailsTheCheck; TestEveryCommittedFactHasASource'
+    test: >-
+      contracts/spec/hardware: TestFieldProvenance; TestInheritedProvenanceObeysTheFieldSourceContract;
+      TestCommittedChipsRecordTheirExceptions; TestLosingAnExceptionFailsTheCheck; TestEveryCommittedFactHasASource
     known_bad: 'contracts/spec/hardware: TestFieldProvenance'
   - repo: blis-substrate
     check: >-
-      No catalog field holds a fitted or assumed value: the storage tiers state no rate or latency, and a
-      file that states one is refused with the reason
+      No catalog field holds a fitted or assumed value: the storage tiers state no rate or latency, and
+      a file that states one is refused with the reason
     runs: pull_request
     status: ci
     test: 'contracts/spec/hardware: TestStorageTierStatesNoRateOrLatency'
@@ -586,7 +489,8 @@
       catalog chip at the figures the catalog held, that the kernel's TierTime reads
     runs: pull_request
     status: ci
-    test: 'kernel: TestEveryTierHasItsTermsOnEveryChip; TestTierTimeReadsTheRegistryAndPricesAsTheCatalogDid'
+    test: >-
+      kernel: TestEveryTierHasItsTermsOnEveryChip; TestTierTimeReadsTheRegistryAndPricesAsTheCatalogDid
     known_bad: 'kernel: TestATierWithNoTermsIsRefusedWhereTheDeploymentUsesIt'
   review: null
   status: ci
@@ -594,15 +498,6 @@
     status: ci
     milestone: null
 - id: SUB-19
-  section: §5
-  statement: >-
-    Every document that crosses a repository boundary has one definition, in contracts/spec: the scenario,
-    the deployment, the Result, and the per-point record the scoring harness writes. Each substrate
-    release publishes them as JSON Schema, generated from the Go types. blis-config-search and accuracy-dashboard
-    validate every document they read or write with inference-sim schema validate, which runs the
-    Go validators (X15), and define none of their own. The published JSON Schema serves editors and
-    structural checks. The per-point record is defined there too, although the dashboard writes it,
-    because config search and the substrate's gates read it.
   scope:
   - accuracy-dashboard
   - blis-config-search
@@ -639,12 +534,6 @@
   note: >-
     the scenario and Result types exist in blis-schemas (#15); the applications define their own schemas
 - id: SUB-20
-  section: §5
-  statement: >-
-    No price, size or engine decision depends on a free-text label. Every property a consumer branches
-    on, such as which attention node in the model graph reads a cache the plan sizes or whether an
-    expert group is shared or routed, is a typed field with a closed set of values, derived from the
-    checkpoint and checked at load. Names and roles kept for people to read change no output.
   scope:
   - blis-sglang
   - blis-substrate
@@ -652,22 +541,22 @@
   checks:
   - repo: blis-substrate
     check: >-
-      A syntax-tree lint in blis-substrate and each engine repository that refuses a comparison on
-      a documentation-only string field outside tests
+      A syntax-tree lint in blis-substrate and each engine repository that refuses a comparison on a documentation-only
+      string field outside tests
     runs: pull_request
     status: ci
     test: 'contracts: TestNoPriceDependsOnAFreeTextLabel'
     known_bad: 'contracts: TestRoleLintFindsItsKnownBadInputs'
   - repo: blis-vllm
     check: >-
-      A syntax-tree lint in blis-substrate and each engine repository that refuses a comparison on
-      a documentation-only string field outside tests
+      A syntax-tree lint in blis-substrate and each engine repository that refuses a comparison on a documentation-only
+      string field outside tests
     runs: pull_request
     status: new
   - repo: blis-sglang
     check: >-
-      A syntax-tree lint in blis-substrate and each engine repository that refuses a comparison on
-      a documentation-only string field outside tests
+      A syntax-tree lint in blis-substrate and each engine repository that refuses a comparison on a documentation-only
+      string field outside tests
     runs: pull_request
     status: new
   - repo: blis-substrate
@@ -682,15 +571,6 @@
     status: ci
     milestone: 2
 - id: SUB-21
-  section: §5
-  statement: >-
-    Every move is priced by the form it states (§6.1), as legs over paths the catalog states, with the
-    coefficients the registry holds for that form, device, link and chip. A move that states no form
-    keeps the price it had before forms existed. A form's price never depends on an engine's name or
-    setting. A move whose form the plan or the catalog cannot make, such as ipc between GPUs in
-    different NVLink domains on different nodes, gpudirect_storage with buffered IO, or a staging buffer
-    that is not among the plan's Buffers, is refused by env.DemandFor with a message that names the form
-    and the reason.
   scope:
   - blis-substrate
   - inference-sim
@@ -701,8 +581,7 @@
     runs: pull_request
     status: new
   - repo: blis-substrate
-    check: >-
-      Every move stated without a form gets the price it got before
+    check: Every move stated without a form gets the price it got before
     runs: pull_request
     status: new
   - repo: blis-substrate
@@ -712,18 +591,15 @@
     runs: pull_request
     status: new
   - repo: inference-sim
-    check: >-
-      A property test of the two advance rules
+    check: A property test of the two advance rules
     runs: pull_request
     status: new
   - repo: inference-sim
-    check: >-
-      A refusal test pair for each move form (SIM-9)
+    check: A refusal test pair for each move form (SIM-9)
     runs: pull_request
     status: new
   - repo: blis-substrate
-    check: >-
-      The completeness test of SUB-7
+    check: The completeness test of SUB-7
     runs: pull_request
     status: new
   review: null
@@ -732,13 +608,6 @@
     status: ci
     milestone: 3
 - id: SUB-22
-  section: §5
-  statement: >-
-    The form a transport library chooses comes from one function in contracts/transport, over a table in
-    catalog/transport keyed on the library, its version, its settings and catalog facts about the two
-    ends (§6.1). Each table entry cites the library's selection code at that version. A setting or
-    combination the table does not cover is refused by name. No engine repository and no cost-model code
-    chooses a library's transport.
   scope:
   - blis-substrate
   checks:
@@ -749,18 +618,15 @@
     runs: pull_request
     status: new
   - repo: blis-substrate
-    check: >-
-      The catalog validators refuse an entry without a citation (SUB-3)
+    check: The catalog validators refuse an entry without a citation (SUB-3)
     runs: pull_request
     status: new
   - repo: blis-substrate
-    check: >-
-      A refusal test for a setting the table does not cover
+    check: A refusal test for a setting the table does not cover
     runs: pull_request
     status: new
   - repo: blis-substrate
-    check: >-
-      The review question of X2 for any entry that names an engine
+    check: The review question of X2 for any entry that names an engine
     runs: pull_request
     status: new
   review: null

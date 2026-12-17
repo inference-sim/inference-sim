@@ -326,6 +326,7 @@ func probeCatchPaths(t *testing.T, catchBlock string) (denialPath, escalationPat
 // fix is about how a failure is reported, and a reporting change that also widened access
 // would be a security regression wearing an observability hat.
 func TestClaudePermissionProbe_FailsClosedOnEveryError(t *testing.T) {
+	t.Parallel()
 	wf := loadClaudeWorkflow(t)
 	catchBlock := probeCatchBlock(t, permissionProbeScript(t, wf))
 
@@ -353,6 +354,7 @@ func TestClaudePermissionProbe_FailsClosedOnEveryError(t *testing.T) {
 
 // The classification itself. Without it every error is one verdict, which is the bug.
 func TestClaudePermissionProbe_DistinguishesDenialFromFailure(t *testing.T) {
+	t.Parallel()
 	wf := loadClaudeWorkflow(t)
 	catchBlock := probeCatchBlock(t, permissionProbeScript(t, wf))
 
@@ -392,6 +394,7 @@ func TestClaudePermissionProbe_DistinguishesDenialFromFailure(t *testing.T) {
 // this path reports anything. And it must escalate ONLY there — turning every drive-by
 // mention by a non-collaborator into a red run would make the signal worthless.
 func TestClaudePermissionProbe_OnlyANonDenialFailsTheJob(t *testing.T) {
+	t.Parallel()
 	wf := loadClaudeWorkflow(t)
 	denialPath, escalationPath := probeCatchPaths(t, probeCatchBlock(t, permissionProbeScript(t, wf)))
 
@@ -411,6 +414,7 @@ func TestClaudePermissionProbe_OnlyANonDenialFailsTheJob(t *testing.T) {
 // The log line must state the reason that occurred. A fixed reason is half the defect: the
 // run log asserted "is not a collaborator" for errors that were nothing of the kind.
 func TestClaudePermissionProbe_ReportsTheStatusThatOccurred(t *testing.T) {
+	t.Parallel()
 	wf := loadClaudeWorkflow(t)
 	denialPath, escalationPath := probeCatchPaths(t, probeCatchBlock(t, permissionProbeScript(t, wf)))
 
@@ -445,6 +449,7 @@ func TestClaudePermissionProbe_ReportsTheStatusThatOccurred(t *testing.T) {
 // The requester reads the issue or the PR, not the Actions tab, and this path publishes no
 // commit status — so a red run alone still looks like silence from where they are standing.
 func TestClaudePermissionProbe_CommentsOnTheTriggerOnlyWhenTheProbeFails(t *testing.T) {
+	t.Parallel()
 	wf := loadClaudeWorkflow(t)
 	denialPath, escalationPath := probeCatchPaths(t, probeCatchBlock(t, permissionProbeScript(t, wf)))
 
@@ -463,6 +468,7 @@ func TestClaudePermissionProbe_CommentsOnTheTriggerOnlyWhenTheProbeFails(t *test
 // A comment that cannot be posted must not become the diagnostic. If the escalation's own
 // error handling swallowed the probe failure, the fix would reintroduce the bug it fixes.
 func TestClaudePermissionProbe_CommentFailureDoesNotReplaceTheDiagnostic(t *testing.T) {
+	t.Parallel()
 	wf := loadClaudeWorkflow(t)
 	_, escalationPath := probeCatchPaths(t, probeCatchBlock(t, permissionProbeScript(t, wf)))
 
@@ -492,6 +498,7 @@ func TestClaudePermissionProbe_CommentFailureDoesNotReplaceTheDiagnostic(t *test
 // check-permissions declares none of its own. A future editor adding a narrow block to this
 // job would turn the comment into a 403 that only warns — silence again, one level down.
 func TestClaudePermissionProbe_TokenCanCommentOnTheTrigger(t *testing.T) {
+	t.Parallel()
 	wf := loadClaudeWorkflow(t)
 
 	// A job-level permissions block REPLACES the workflow-level one wholesale, so the
@@ -515,6 +522,7 @@ func TestClaudePermissionProbe_TokenCanCommentOnTheTrigger(t *testing.T) {
 // a bare substring test, and a comment naming a trigger command would also read to a human as
 // a fresh request rather than a report about a failed one.
 func TestClaudePermissionProbe_CommentCannotRetriggerTheWorkflow(t *testing.T) {
+	t.Parallel()
 	wf := loadClaudeWorkflow(t)
 	_, escalationPath := probeCatchPaths(t, probeCatchBlock(t, permissionProbeScript(t, wf)))
 
@@ -534,6 +542,7 @@ func TestClaudePermissionProbe_CommentCannotRetriggerTheWorkflow(t *testing.T) {
 // unbounded and carries incidental request detail that has no business in a permanent public
 // notification. The precise text still reaches core.setFailed, which is the diagnostic channel.
 func TestClaudePermissionProbe_CommentPublishesOnlyABoundedReason(t *testing.T) {
+	t.Parallel()
 	wf := loadClaudeWorkflow(t)
 	catchBlock := probeCatchBlock(t, permissionProbeScript(t, wf))
 	_, escalationPath := probeCatchPaths(t, catchBlock)
@@ -604,6 +613,7 @@ func declarationOf(code, name string) string {
 // output, so a hole in it weakens all of them at once — which is exactly what happened to the
 // line-based version it replaced.
 func TestCodeOnly_RemovesCommentsAndKeepsLiterals(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name        string
 		script      string
@@ -712,6 +722,7 @@ func TestCodeOnly_RemovesCommentsAndKeepsLiterals(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			got := codeOnly(tc.script)
 			for _, absent := range tc.wantAbsent {
 				if strings.Contains(got, absent) {
@@ -738,6 +749,7 @@ func TestCodeOnly_RemovesCommentsAndKeepsLiterals(t *testing.T) {
 // The tokens asserted on are ones the probe has regardless of how its catch classifies errors,
 // so this test guards codeOnly itself rather than the #1707 classification.
 func TestCodeOnly_LeavesTheRealScriptsCodeIntact(t *testing.T) {
+	t.Parallel()
 	script := permissionProbeScript(t, loadClaudeWorkflow(t))
 	stripped := codeOnly(script)
 

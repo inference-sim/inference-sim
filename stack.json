@@ -1,10 +1,10 @@
 {
   "kind": "Stack",
-  "toolchain": "go1.27.2",
+  "toolchain": "go1.27.4",
   "modules": [
     {
       "path": "github.com/inference-sim/llm-d-router",
-      "version": "v1.0.0-blis.6",
+      "version": "v1.1.0-blis.1",
       "replaces": "github.com/llm-d/llm-d-router"
     }
   ],
@@ -16,14 +16,14 @@
     },
     {
       "kind": "vllm",
-      "version": "0.34.0+0fda86a35419",
-      "commit": "0fda86a35419c9c70dbfada224c838c10fbb62ad"
+      "version": "0.35.0+3b3ffc977c2a",
+      "commit": "3b3ffc977c2acdaebfd3b02ac61ad88584266408"
     }
   ],
   "router": {
     "kind": "llm-d",
-    "version": "1.0.0",
-    "commit": "b9393d1a9f1d5a72ecd86f8d2b643ab54c2a9b92"
+    "version": "1.1.0",
+    "commit": "16d145f3078621f2ed4a7b795259be4692c58505"
   },
-  "guides_commit": "4427f55cb6267cc07896968b4f69eda91a1efe75"
+  "guides_commit": "733f17d8e3c8ebaa25ef7cc4fbda199afe420000"
 }

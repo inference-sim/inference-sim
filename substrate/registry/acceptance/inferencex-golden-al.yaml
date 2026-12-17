@@ -10,10 +10,10 @@ caveats:
 - Coding only. Every profile is SPEED-Bench's coding category, the only one InferenceX publishes;
   no other category has a value. A consumer must refuse other traffic, or fall back to coding
   with the substitution recorded; it must not substitute silently.
-- 'Measured on b300: deepseek-v4-pro, deepseek-v4-pro-0813, glm-5.2-fp8, glm-5.3, glm-5.3-flash,
-  glm-5.3-nvfp4, kimi-k3, kimi-k3.1, minimax-m3, qwen3.5-397b-a17b-nvfp4, qwen3.8-flash-next-fp8.
-  Acceptance depends mostly on the model, drafter and workload rather than the chip; a resolution
-  on another part records the reuse.'
+- 'Measured on b300: deepseek-v4-pro, deepseek-v4-pro-0813, ergo, ergo-bf16, ergo-mxfp8, glm-5.2-fp8,
+  glm-5.3, glm-5.3-flash, glm-5.3-nvfp4, kimi-k3, kimi-k3.1, minimax-m3, qwen3.5-397b-a17b-nvfp4,
+  qwen3.8-flash-next-fp8. Acceptance depends mostly on the model, drafter and workload rather
+  than the chip; a resolution on another part records the reuse.'
 - 'Measured on b200: deepseek-v4.1-flash, minimax-m3.1-flash, muse-spark-open-816b-a42b-nvfp4.
   Acceptance depends mostly on the model, drafter and workload rather than the chip; a resolution
   on another part records the reuse.'
@@ -26,7 +26,13 @@ caveats:
   no value.
 - glm-5.3 mtp is transferred from glm-5.3-nvfp4__mtp__native__default-default.yaml, measured
   on glm-5.3-nvfp4, not on glm-5.3.
-- 'Drafter revision unstated: kimi-k3+kimi-k3-dspark (kimi-k3__dspark__kimi-k3-dspark__default-default.yaml),
+- ergo dspark is transferred from ergo-mxfp8__dspark__ergo-dspark__probabilistic-block.yaml,
+  measured on ergo-mxfp8, not on ergo.
+- ergo-bf16 dspark is transferred from ergo-mxfp8__dspark__ergo-dspark__probabilistic-block.yaml,
+  measured on ergo-mxfp8, not on ergo-bf16.
+- 'Drafter revision unstated: ergo+ergo-dspark (ergo-mxfp8__dspark__ergo-dspark__probabilistic-block.yaml),
+  ergo-bf16+ergo-dspark (ergo-mxfp8__dspark__ergo-dspark__probabilistic-block.yaml), ergo-mxfp8+ergo-dspark
+  (ergo-mxfp8__dspark__ergo-dspark__probabilistic-block.yaml), kimi-k3+kimi-k3-dspark (kimi-k3__dspark__kimi-k3-dspark__default-default.yaml),
   kimi-k3+kimi-k3-dspark (kimi-k3__dspark__kimi-k3-dspark__probabilistic-block.yaml), kimi-k3+kimi-k3-dspark
   (kimi-k3__dspark__kimi-k3-dspark__probabilistic-default.yaml), minimax-m3+minimax-m3-eagle3
   (minimax-m3__eagle3__minimax-m3-eagle3__default-default.yaml), minimax-m3+minimax-m3-eagle3-gqa
@@ -36,16 +42,24 @@ caveats:
   (muse-spark-open-816b-a42b-nvfp4__dflash__muse-spark-open-dflash2__default-default.yaml).
   The source names the drafter but not the revision it was measured at, so the profile may
   describe a revision other than the catalog entry''s.'
+- 'ergo-mxfp8__dspark__ergo-dspark__probabilistic-block.yaml is pinned at its own commit 4c3062beeaf6,
+  SHA-256 69b8ccae6e4efcd59b392306777156dd60b3bbff4d8941693b7794ce19ca3fbd, its identity from
+  identities.yaml at that commit, SHA-256 f22a28c8bbbd28fbae3bce5987df1649cfd65723f382dd0aa6df5819e94f52b6
+  (https://github.com/SemiAnalysisAI/InferenceX/blob/4c3062beeaf6bf00536a03a52d49f9a1a0271920/inferencex-e2e/infx/golden_al_distribution/identities.yaml):
+  Ergo''s only curve is at a later commit than the pin, whose other curves changed after it
+  (glm-5.3-nvfp4, identities.yaml; a kimi-k3.1-pro file removed); the one file is added at
+  its own commit so no other profile moves. Moving the pin is the refresh workflow''s. It
+  is not fitted into the shapes.'
 - Collection settings are transcribed from identities.yaml at e63beeeee981, SHA-256 447547adf1b3f73a3d03482dea2d031fc4755cc4f0f91eba4a308ca2fd5ef039
   (https://github.com/SemiAnalysisAI/InferenceX/blob/e63beeeee981b5f7bd055685a32cc38ad30c7fdb/inferencex-e2e/infx/golden_al_distribution/identities.yaml).
 - Collection settings. Each profile states the engine, draft sampler and verifier as its source
   states them; a setting the source left at its engine's default is "default", which a lookup
   compares with the default the requesting engine states for its release. A setting the source
   does not state is unstated.
-- 'The source files for deepseek-v4-pro, deepseek-v4-pro-0813, glm-5.2-fp8, glm-5.3, glm-5.3-flash,
-  glm-5.3-nvfp4, kimi-k3, kimi-k3.1, minimax-m3, minimax-m3.1-flash, muse-spark-open-816b-a42b-nvfp4,
-  qwen3.5-397b-a17b-nvfp4, qwen3.8-flash-next-fp8 name no engine image, so their engine_image
-  reads "unrecorded: the source file names no engine image".'
+- 'The source files for deepseek-v4-pro, deepseek-v4-pro-0813, ergo, ergo-bf16, ergo-mxfp8,
+  glm-5.2-fp8, glm-5.3, glm-5.3-flash, glm-5.3-nvfp4, kimi-k3, kimi-k3.1, minimax-m3, minimax-m3.1-flash,
+  muse-spark-open-816b-a42b-nvfp4, qwen3.5-397b-a17b-nvfp4, qwen3.8-flash-next-fp8 name no
+  engine image, so their engine_image reads "unrecorded: the source file names no engine image".'
 - 'Not carried: kimi-k3.1-pro__dflash__kimi-k3.1-dflash2-preview__default-block.yaml (kimi-k3.1-pro),
   because its drafter RadixArk/Kimi-K3.1-Dflash2-Preview is not in the catalog as a drafter
   of kimi-k3.1.'
@@ -1191,6 +1205,2006 @@ profiles:
       chat_template_kwargs: '{"reasoning_effort": "high", "thinking": true}'
     sampling:
       temperature: 1.0
+      max_tokens: 4096
+- model: ergo
+  drafter: ergo-dspark
+  draft_sampler: probabilistic
+  verifier: block
+  engine: vllm
+  architecture: ErgoForCausalLM
+  speculative_method: dspark
+  num_spec_tokens: 1
+  thinking: 'off'
+  category: coding
+  acceptance_length: 1.85
+  method: transferred
+  transferred_from: ergo-mxfp8/dspark/k1/thinking-off/coding
+  transfer_rule: the acceptance length measured on Ergo-mxfp8 with the same DSpark drafter,
+    draft sampler and verifier is carried unchanged to Ergo, whose MXFP4 routed experts quantize
+    the same model
+  rationale: InferenceX measures Ergo's DSpark acceptance only on Amazon-FMR/Ergo-mxfp8 (benchmarks/single_node/speedbench/ergo_fp4_b300_vllm.sh
+    at 4c3062beeaf6). Ergo and Ergo-mxfp8 are one model, released with MXFP4 and MXFP8 routed
+    experts and every other weight BF16 (recipes/models/Amazon-FMR/Ergo.yaml@3b3ffc97, variants),
+    and share the drafter Amazon-FMR/Ergo-dspark. Acceptance depends on the target's token
+    distribution, which the coarser MXFP4 experts move from the MXFP8 ones by an amount no
+    curve measures.
+  provenance:
+    source: https://github.com/SemiAnalysisAI/InferenceX/blob/4c3062beeaf6bf00536a03a52d49f9a1a0271920/inferencex-e2e/infx/golden_al_distribution/ergo-mxfp8__dspark__ergo-dspark__probabilistic-block.yaml
+    sha256: 69b8ccae6e4efcd59b392306777156dd60b3bbff4d8941693b7794ce19ca3fbd
+    run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/46791957515
+    benchmark: SPEED-Bench
+    hardware: b300
+    engine_image: 'unrecorded: the source file names no engine image'
+    tp: 8
+    settings:
+      engine: vllm
+      draft_model: Amazon-FMR/Ergo-dspark
+      draft_sample: probabilistic
+      verify: block
+      adaptive: 'false'
+      topology: chain
+      draft_precision: bf16
+      kv_cache_dtype: fp8
+      repetition_penalty: '1.0'
+      chat_template_kwargs: '{"enable_thinking": false}'
+    sampling:
+      temperature: 1.0
+      top_p: 0.99
+      max_tokens: 4096
+- model: ergo
+  drafter: ergo-dspark
+  draft_sampler: probabilistic
+  verifier: block
+  engine: vllm
+  architecture: ErgoForCausalLM
+  speculative_method: dspark
+  num_spec_tokens: 2
+  thinking: 'off'
+  category: coding
+  acceptance_length: 2.54
+  method: transferred
+  transferred_from: ergo-mxfp8/dspark/k2/thinking-off/coding
+  transfer_rule: the acceptance length measured on Ergo-mxfp8 with the same DSpark drafter,
+    draft sampler and verifier is carried unchanged to Ergo, whose MXFP4 routed experts quantize
+    the same model
+  rationale: InferenceX measures Ergo's DSpark acceptance only on Amazon-FMR/Ergo-mxfp8 (benchmarks/single_node/speedbench/ergo_fp4_b300_vllm.sh
+    at 4c3062beeaf6). Ergo and Ergo-mxfp8 are one model, released with MXFP4 and MXFP8 routed
+    experts and every other weight BF16 (recipes/models/Amazon-FMR/Ergo.yaml@3b3ffc97, variants),
+    and share the drafter Amazon-FMR/Ergo-dspark. Acceptance depends on the target's token
+    distribution, which the coarser MXFP4 experts move from the MXFP8 ones by an amount no
+    curve measures.
+  provenance:
+    source: https://github.com/SemiAnalysisAI/InferenceX/blob/4c3062beeaf6bf00536a03a52d49f9a1a0271920/inferencex-e2e/infx/golden_al_distribution/ergo-mxfp8__dspark__ergo-dspark__probabilistic-block.yaml
+    sha256: 69b8ccae6e4efcd59b392306777156dd60b3bbff4d8941693b7794ce19ca3fbd
+    run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/46791957515
+    benchmark: SPEED-Bench
+    hardware: b300
+    engine_image: 'unrecorded: the source file names no engine image'
+    tp: 8
+    settings:
+      engine: vllm
+      draft_model: Amazon-FMR/Ergo-dspark
+      draft_sample: probabilistic
+      verify: block
+      adaptive: 'false'
+      topology: chain
+      draft_precision: bf16
+      kv_cache_dtype: fp8
+      repetition_penalty: '1.0'
+      chat_template_kwargs: '{"enable_thinking": false}'
+    sampling:
+      temperature: 1.0
+      top_p: 0.99
+      max_tokens: 4096
+- model: ergo
+  drafter: ergo-dspark
+  draft_sampler: probabilistic
+  verifier: block
+  engine: vllm
+  architecture: ErgoForCausalLM
+  speculative_method: dspark
+  num_spec_tokens: 3
+  thinking: 'off'
+  category: coding
+  acceptance_length: 3.13
+  method: transferred
+  transferred_from: ergo-mxfp8/dspark/k3/thinking-off/coding
+  transfer_rule: the acceptance length measured on Ergo-mxfp8 with the same DSpark drafter,
+    draft sampler and verifier is carried unchanged to Ergo, whose MXFP4 routed experts quantize
+    the same model
+  rationale: InferenceX measures Ergo's DSpark acceptance only on Amazon-FMR/Ergo-mxfp8 (benchmarks/single_node/speedbench/ergo_fp4_b300_vllm.sh
+    at 4c3062beeaf6). Ergo and Ergo-mxfp8 are one model, released with MXFP4 and MXFP8 routed
+    experts and every other weight BF16 (recipes/models/Amazon-FMR/Ergo.yaml@3b3ffc97, variants),
+    and share the drafter Amazon-FMR/Ergo-dspark. Acceptance depends on the target's token
+    distribution, which the coarser MXFP4 experts move from the MXFP8 ones by an amount no
+    curve measures.
+  provenance:
+    source: https://github.com/SemiAnalysisAI/InferenceX/blob/4c3062beeaf6bf00536a03a52d49f9a1a0271920/inferencex-e2e/infx/golden_al_distribution/ergo-mxfp8__dspark__ergo-dspark__probabilistic-block.yaml
+    sha256: 69b8ccae6e4efcd59b392306777156dd60b3bbff4d8941693b7794ce19ca3fbd
+    run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/46791957515
+    benchmark: SPEED-Bench
+    hardware: b300
+    engine_image: 'unrecorded: the source file names no engine image'
+    tp: 8
+    settings:
+      engine: vllm
+      draft_model: Amazon-FMR/Ergo-dspark
+      draft_sample: probabilistic
+      verify: block
+      adaptive: 'false'
+      topology: chain
+      draft_precision: bf16
+      kv_cache_dtype: fp8
+      repetition_penalty: '1.0'
+      chat_template_kwargs: '{"enable_thinking": false}'
+    sampling:
+      temperature: 1.0
+      top_p: 0.99
+      max_tokens: 4096
+- model: ergo
+  drafter: ergo-dspark
+  draft_sampler: probabilistic
+  verifier: block
+  engine: vllm
+  architecture: ErgoForCausalLM
+  speculative_method: dspark
+  num_spec_tokens: 4
+  thinking: 'off'
+  category: coding
+  acceptance_length: 3.49
+  method: transferred
+  transferred_from: ergo-mxfp8/dspark/k4/thinking-off/coding
+  transfer_rule: the acceptance length measured on Ergo-mxfp8 with the same DSpark drafter,
+    draft sampler and verifier is carried unchanged to Ergo, whose MXFP4 routed experts quantize
+    the same model
+  rationale: InferenceX measures Ergo's DSpark acceptance only on Amazon-FMR/Ergo-mxfp8 (benchmarks/single_node/speedbench/ergo_fp4_b300_vllm.sh
+    at 4c3062beeaf6). Ergo and Ergo-mxfp8 are one model, released with MXFP4 and MXFP8 routed
+    experts and every other weight BF16 (recipes/models/Amazon-FMR/Ergo.yaml@3b3ffc97, variants),
+    and share the drafter Amazon-FMR/Ergo-dspark. Acceptance depends on the target's token
+    distribution, which the coarser MXFP4 experts move from the MXFP8 ones by an amount no
+    curve measures.
+  provenance:
+    source: https://github.com/SemiAnalysisAI/InferenceX/blob/4c3062beeaf6bf00536a03a52d49f9a1a0271920/inferencex-e2e/infx/golden_al_distribution/ergo-mxfp8__dspark__ergo-dspark__probabilistic-block.yaml
+    sha256: 69b8ccae6e4efcd59b392306777156dd60b3bbff4d8941693b7794ce19ca3fbd
+    run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/46791957515
+    benchmark: SPEED-Bench
+    hardware: b300
+    engine_image: 'unrecorded: the source file names no engine image'
+    tp: 8
+    settings:
+      engine: vllm
+      draft_model: Amazon-FMR/Ergo-dspark
+      draft_sample: probabilistic
+      verify: block
+      adaptive: 'false'
+      topology: chain
+      draft_precision: bf16
+      kv_cache_dtype: fp8
+      repetition_penalty: '1.0'
+      chat_template_kwargs: '{"enable_thinking": false}'
+    sampling:
+      temperature: 1.0
+      top_p: 0.99
+      max_tokens: 4096
+- model: ergo
+  drafter: ergo-dspark
+  draft_sampler: probabilistic
+  verifier: block
+  engine: vllm
+  architecture: ErgoForCausalLM
+  speculative_method: dspark
+  num_spec_tokens: 5
+  thinking: 'off'
+  category: coding
+  acceptance_length: 3.76
+  method: transferred
+  transferred_from: ergo-mxfp8/dspark/k5/thinking-off/coding
+  transfer_rule: the acceptance length measured on Ergo-mxfp8 with the same DSpark drafter,
+    draft sampler and verifier is carried unchanged to Ergo, whose MXFP4 routed experts quantize
+    the same model
+  rationale: InferenceX measures Ergo's DSpark acceptance only on Amazon-FMR/Ergo-mxfp8 (benchmarks/single_node/speedbench/ergo_fp4_b300_vllm.sh
+    at 4c3062beeaf6). Ergo and Ergo-mxfp8 are one model, released with MXFP4 and MXFP8 routed
+    experts and every other weight BF16 (recipes/models/Amazon-FMR/Ergo.yaml@3b3ffc97, variants),
+    and share the drafter Amazon-FMR/Ergo-dspark. Acceptance depends on the target's token
+    distribution, which the coarser MXFP4 experts move from the MXFP8 ones by an amount no
+    curve measures.
+  provenance:
+    source: https://github.com/SemiAnalysisAI/InferenceX/blob/4c3062beeaf6bf00536a03a52d49f9a1a0271920/inferencex-e2e/infx/golden_al_distribution/ergo-mxfp8__dspark__ergo-dspark__probabilistic-block.yaml
+    sha256: 69b8ccae6e4efcd59b392306777156dd60b3bbff4d8941693b7794ce19ca3fbd
+    run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/46791957515
+    benchmark: SPEED-Bench
+    hardware: b300
+    engine_image: 'unrecorded: the source file names no engine image'
+    tp: 8
+    settings:
+      engine: vllm
+      draft_model: Amazon-FMR/Ergo-dspark
+      draft_sample: probabilistic
+      verify: block
+      adaptive: 'false'
+      topology: chain
+      draft_precision: bf16
+      kv_cache_dtype: fp8
+      repetition_penalty: '1.0'
+      chat_template_kwargs: '{"enable_thinking": false}'
+    sampling:
+      temperature: 1.0
+      top_p: 0.99
+      max_tokens: 4096
+- model: ergo
+  drafter: ergo-dspark
+  draft_sampler: probabilistic
+  verifier: block
+  engine: vllm
+  architecture: ErgoForCausalLM
+  speculative_method: dspark
+  num_spec_tokens: 6
+  thinking: 'off'
+  category: coding
+  acceptance_length: 4.1
+  method: transferred
+  transferred_from: ergo-mxfp8/dspark/k6/thinking-off/coding
+  transfer_rule: the acceptance length measured on Ergo-mxfp8 with the same DSpark drafter,
+    draft sampler and verifier is carried unchanged to Ergo, whose MXFP4 routed experts quantize
+    the same model
+  rationale: InferenceX measures Ergo's DSpark acceptance only on Amazon-FMR/Ergo-mxfp8 (benchmarks/single_node/speedbench/ergo_fp4_b300_vllm.sh
+    at 4c3062beeaf6). Ergo and Ergo-mxfp8 are one model, released with MXFP4 and MXFP8 routed
+    experts and every other weight BF16 (recipes/models/Amazon-FMR/Ergo.yaml@3b3ffc97, variants),
+    and share the drafter Amazon-FMR/Ergo-dspark. Acceptance depends on the target's token
+    distribution, which the coarser MXFP4 experts move from the MXFP8 ones by an amount no
+    curve measures.
+  provenance:
+    source: https://github.com/SemiAnalysisAI/InferenceX/blob/4c3062beeaf6bf00536a03a52d49f9a1a0271920/inferencex-e2e/infx/golden_al_distribution/ergo-mxfp8__dspark__ergo-dspark__probabilistic-block.yaml
+    sha256: 69b8ccae6e4efcd59b392306777156dd60b3bbff4d8941693b7794ce19ca3fbd
+    run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/46791957515
+    benchmark: SPEED-Bench
+    hardware: b300
+    engine_image: 'unrecorded: the source file names no engine image'
+    tp: 8
+    settings:
+      engine: vllm
+      draft_model: Amazon-FMR/Ergo-dspark
+      draft_sample: probabilistic
+      verify: block
+      adaptive: 'false'
+      topology: chain
+      draft_precision: bf16
+      kv_cache_dtype: fp8
+      repetition_penalty: '1.0'
+      chat_template_kwargs: '{"enable_thinking": false}'
+    sampling:
+      temperature: 1.0
+      top_p: 0.99
+      max_tokens: 4096
+- model: ergo
+  drafter: ergo-dspark
+  draft_sampler: probabilistic
+  verifier: block
+  engine: vllm
+  architecture: ErgoForCausalLM
+  speculative_method: dspark
+  num_spec_tokens: 7
+  thinking: 'off'
+  category: coding
+  acceptance_length: 4.2
+  method: transferred
+  transferred_from: ergo-mxfp8/dspark/k7/thinking-off/coding
+  transfer_rule: the acceptance length measured on Ergo-mxfp8 with the same DSpark drafter,
+    draft sampler and verifier is carried unchanged to Ergo, whose MXFP4 routed experts quantize
+    the same model
+  rationale: InferenceX measures Ergo's DSpark acceptance only on Amazon-FMR/Ergo-mxfp8 (benchmarks/single_node/speedbench/ergo_fp4_b300_vllm.sh
+    at 4c3062beeaf6). Ergo and Ergo-mxfp8 are one model, released with MXFP4 and MXFP8 routed
+    experts and every other weight BF16 (recipes/models/Amazon-FMR/Ergo.yaml@3b3ffc97, variants),
+    and share the drafter Amazon-FMR/Ergo-dspark. Acceptance depends on the target's token
+    distribution, which the coarser MXFP4 experts move from the MXFP8 ones by an amount no
+    curve measures.
+  provenance:
+    source: https://github.com/SemiAnalysisAI/InferenceX/blob/4c3062beeaf6bf00536a03a52d49f9a1a0271920/inferencex-e2e/infx/golden_al_distribution/ergo-mxfp8__dspark__ergo-dspark__probabilistic-block.yaml
+    sha256: 69b8ccae6e4efcd59b392306777156dd60b3bbff4d8941693b7794ce19ca3fbd
+    run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/46791957515
+    benchmark: SPEED-Bench
+    hardware: b300
+    engine_image: 'unrecorded: the source file names no engine image'
+    tp: 8
+    settings:
+      engine: vllm
+      draft_model: Amazon-FMR/Ergo-dspark
+      draft_sample: probabilistic
+      verify: block
+      adaptive: 'false'
+      topology: chain
+      draft_precision: bf16
+      kv_cache_dtype: fp8
+      repetition_penalty: '1.0'
+      chat_template_kwargs: '{"enable_thinking": false}'
+    sampling:
+      temperature: 1.0
+      top_p: 0.99
+      max_tokens: 4096
+- model: ergo
+  drafter: ergo-dspark
+  draft_sampler: probabilistic
+  verifier: block
+  engine: vllm
+  architecture: ErgoForCausalLM
+  speculative_method: dspark
+  num_spec_tokens: 8
+  thinking: 'off'
+  category: coding
+  acceptance_length: 4.28
+  method: transferred
+  transferred_from: ergo-mxfp8/dspark/k8/thinking-off/coding
+  transfer_rule: the acceptance length measured on Ergo-mxfp8 with the same DSpark drafter,
+    draft sampler and verifier is carried unchanged to Ergo, whose MXFP4 routed experts quantize
+    the same model
+  rationale: InferenceX measures Ergo's DSpark acceptance only on Amazon-FMR/Ergo-mxfp8 (benchmarks/single_node/speedbench/ergo_fp4_b300_vllm.sh
+    at 4c3062beeaf6). Ergo and Ergo-mxfp8 are one model, released with MXFP4 and MXFP8 routed
+    experts and every other weight BF16 (recipes/models/Amazon-FMR/Ergo.yaml@3b3ffc97, variants),
+    and share the drafter Amazon-FMR/Ergo-dspark. Acceptance depends on the target's token
+    distribution, which the coarser MXFP4 experts move from the MXFP8 ones by an amount no
+    curve measures.
+  provenance:
+    source: https://github.com/SemiAnalysisAI/InferenceX/blob/4c3062beeaf6bf00536a03a52d49f9a1a0271920/inferencex-e2e/infx/golden_al_distribution/ergo-mxfp8__dspark__ergo-dspark__probabilistic-block.yaml
+    sha256: 69b8ccae6e4efcd59b392306777156dd60b3bbff4d8941693b7794ce19ca3fbd
+    run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/46791957515
+    benchmark: SPEED-Bench
+    hardware: b300
+    engine_image: 'unrecorded: the source file names no engine image'
+    tp: 8
+    settings:
+      engine: vllm
+      draft_model: Amazon-FMR/Ergo-dspark
+      draft_sample: probabilistic
+      verify: block
+      adaptive: 'false'
+      topology: chain
+      draft_precision: bf16
+      kv_cache_dtype: fp8
+      repetition_penalty: '1.0'
+      chat_template_kwargs: '{"enable_thinking": false}'
+    sampling:
+      temperature: 1.0
+      top_p: 0.99
+      max_tokens: 4096
+- model: ergo
+  drafter: ergo-dspark
+  draft_sampler: probabilistic
+  verifier: block
+  engine: vllm
+  architecture: ErgoForCausalLM
+  speculative_method: dspark
+  num_spec_tokens: 1
+  thinking: 'on'
+  category: coding
+  acceptance_length: 1.85
+  method: transferred
+  transferred_from: ergo-mxfp8/dspark/k1/thinking-on/coding
+  transfer_rule: the acceptance length measured on Ergo-mxfp8 with the same DSpark drafter,
+    draft sampler and verifier is carried unchanged to Ergo, whose MXFP4 routed experts quantize
+    the same model
+  rationale: InferenceX measures Ergo's DSpark acceptance only on Amazon-FMR/Ergo-mxfp8 (benchmarks/single_node/speedbench/ergo_fp4_b300_vllm.sh
+    at 4c3062beeaf6). Ergo and Ergo-mxfp8 are one model, released with MXFP4 and MXFP8 routed
+    experts and every other weight BF16 (recipes/models/Amazon-FMR/Ergo.yaml@3b3ffc97, variants),
+    and share the drafter Amazon-FMR/Ergo-dspark. Acceptance depends on the target's token
+    distribution, which the coarser MXFP4 experts move from the MXFP8 ones by an amount no
+    curve measures.
+  provenance:
+    source: https://github.com/SemiAnalysisAI/InferenceX/blob/4c3062beeaf6bf00536a03a52d49f9a1a0271920/inferencex-e2e/infx/golden_al_distribution/ergo-mxfp8__dspark__ergo-dspark__probabilistic-block.yaml
+    sha256: 69b8ccae6e4efcd59b392306777156dd60b3bbff4d8941693b7794ce19ca3fbd
+    run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/46791957515
+    benchmark: SPEED-Bench
+    hardware: b300
+    engine_image: 'unrecorded: the source file names no engine image'
+    tp: 8
+    settings:
+      engine: vllm
+      draft_model: Amazon-FMR/Ergo-dspark
+      draft_sample: probabilistic
+      verify: block
+      adaptive: 'false'
+      topology: chain
+      draft_precision: bf16
+      kv_cache_dtype: fp8
+      repetition_penalty: '1.0'
+      chat_template_kwargs: '{"enable_thinking": true}'
+    sampling:
+      temperature: 1.0
+      top_p: 0.99
+      max_tokens: 4096
+- model: ergo
+  drafter: ergo-dspark
+  draft_sampler: probabilistic
+  verifier: block
+  engine: vllm
+  architecture: ErgoForCausalLM
+  speculative_method: dspark
+  num_spec_tokens: 2
+  thinking: 'on'
+  category: coding
+  acceptance_length: 2.52
+  method: transferred
+  transferred_from: ergo-mxfp8/dspark/k2/thinking-on/coding
+  transfer_rule: the acceptance length measured on Ergo-mxfp8 with the same DSpark drafter,
+    draft sampler and verifier is carried unchanged to Ergo, whose MXFP4 routed experts quantize
+    the same model
+  rationale: InferenceX measures Ergo's DSpark acceptance only on Amazon-FMR/Ergo-mxfp8 (benchmarks/single_node/speedbench/ergo_fp4_b300_vllm.sh
+    at 4c3062beeaf6). Ergo and Ergo-mxfp8 are one model, released with MXFP4 and MXFP8 routed
+    experts and every other weight BF16 (recipes/models/Amazon-FMR/Ergo.yaml@3b3ffc97, variants),
+    and share the drafter Amazon-FMR/Ergo-dspark. Acceptance depends on the target's token
+    distribution, which the coarser MXFP4 experts move from the MXFP8 ones by an amount no
+    curve measures.
+  provenance:
+    source: https://github.com/SemiAnalysisAI/InferenceX/blob/4c3062beeaf6bf00536a03a52d49f9a1a0271920/inferencex-e2e/infx/golden_al_distribution/ergo-mxfp8__dspark__ergo-dspark__probabilistic-block.yaml
+    sha256: 69b8ccae6e4efcd59b392306777156dd60b3bbff4d8941693b7794ce19ca3fbd
+    run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/46791957515
+    benchmark: SPEED-Bench
+    hardware: b300
+    engine_image: 'unrecorded: the source file names no engine image'
+    tp: 8
+    settings:
+      engine: vllm
+      draft_model: Amazon-FMR/Ergo-dspark
+      draft_sample: probabilistic
+      verify: block
+      adaptive: 'false'
+      topology: chain
+      draft_precision: bf16
+      kv_cache_dtype: fp8
+      repetition_penalty: '1.0'
+      chat_template_kwargs: '{"enable_thinking": true}'
+    sampling:
+      temperature: 1.0
+      top_p: 0.99
+      max_tokens: 4096
+- model: ergo
+  drafter: ergo-dspark
+  draft_sampler: probabilistic
+  verifier: block
+  engine: vllm
+  architecture: ErgoForCausalLM
+  speculative_method: dspark
+  num_spec_tokens: 3
+  thinking: 'on'
+  category: coding
+  acceptance_length: 3.06
+  method: transferred
+  transferred_from: ergo-mxfp8/dspark/k3/thinking-on/coding
+  transfer_rule: the acceptance length measured on Ergo-mxfp8 with the same DSpark drafter,
+    draft sampler and verifier is carried unchanged to Ergo, whose MXFP4 routed experts quantize
+    the same model
+  rationale: InferenceX measures Ergo's DSpark acceptance only on Amazon-FMR/Ergo-mxfp8 (benchmarks/single_node/speedbench/ergo_fp4_b300_vllm.sh
+    at 4c3062beeaf6). Ergo and Ergo-mxfp8 are one model, released with MXFP4 and MXFP8 routed
+    experts and every other weight BF16 (recipes/models/Amazon-FMR/Ergo.yaml@3b3ffc97, variants),
+    and share the drafter Amazon-FMR/Ergo-dspark. Acceptance depends on the target's token
+    distribution, which the coarser MXFP4 experts move from the MXFP8 ones by an amount no
+    curve measures.
+  provenance:
+    source: https://github.com/SemiAnalysisAI/InferenceX/blob/4c3062beeaf6bf00536a03a52d49f9a1a0271920/inferencex-e2e/infx/golden_al_distribution/ergo-mxfp8__dspark__ergo-dspark__probabilistic-block.yaml
+    sha256: 69b8ccae6e4efcd59b392306777156dd60b3bbff4d8941693b7794ce19ca3fbd
+    run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/46791957515
+    benchmark: SPEED-Bench
+    hardware: b300
+    engine_image: 'unrecorded: the source file names no engine image'
+    tp: 8
+    settings:
+      engine: vllm
+      draft_model: Amazon-FMR/Ergo-dspark
+      draft_sample: probabilistic
+      verify: block
+      adaptive: 'false'
+      topology: chain
+      draft_precision: bf16
+      kv_cache_dtype: fp8
+      repetition_penalty: '1.0'
+      chat_template_kwargs: '{"enable_thinking": true}'
+    sampling:
+      temperature: 1.0
+      top_p: 0.99
+      max_tokens: 4096
+- model: ergo
+  drafter: ergo-dspark
+  draft_sampler: probabilistic
+  verifier: block
+  engine: vllm
+  architecture: ErgoForCausalLM
+  speculative_method: dspark
+  num_spec_tokens: 4
+  thinking: 'on'
+  category: coding
+  acceptance_length: 3.44
+  method: transferred
+  transferred_from: ergo-mxfp8/dspark/k4/thinking-on/coding
+  transfer_rule: the acceptance length measured on Ergo-mxfp8 with the same DSpark drafter,
+    draft sampler and verifier is carried unchanged to Ergo, whose MXFP4 routed experts quantize
+    the same model
+  rationale: InferenceX measures Ergo's DSpark acceptance only on Amazon-FMR/Ergo-mxfp8 (benchmarks/single_node/speedbench/ergo_fp4_b300_vllm.sh
+    at 4c3062beeaf6). Ergo and Ergo-mxfp8 are one model, released with MXFP4 and MXFP8 routed
+    experts and every other weight BF16 (recipes/models/Amazon-FMR/Ergo.yaml@3b3ffc97, variants),
+    and share the drafter Amazon-FMR/Ergo-dspark. Acceptance depends on the target's token
+    distribution, which the coarser MXFP4 experts move from the MXFP8 ones by an amount no
+    curve measures.
+  provenance:
+    source: https://github.com/SemiAnalysisAI/InferenceX/blob/4c3062beeaf6bf00536a03a52d49f9a1a0271920/inferencex-e2e/infx/golden_al_distribution/ergo-mxfp8__dspark__ergo-dspark__probabilistic-block.yaml
+    sha256: 69b8ccae6e4efcd59b392306777156dd60b3bbff4d8941693b7794ce19ca3fbd
+    run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/46791957515
+    benchmark: SPEED-Bench
+    hardware: b300
+    engine_image: 'unrecorded: the source file names no engine image'
+    tp: 8
+    settings:
+      engine: vllm
+      draft_model: Amazon-FMR/Ergo-dspark
+      draft_sample: probabilistic
+      verify: block
+      adaptive: 'false'
+      topology: chain
+      draft_precision: bf16
+      kv_cache_dtype: fp8
+      repetition_penalty: '1.0'
+      chat_template_kwargs: '{"enable_thinking": true}'
+    sampling:
+      temperature: 1.0
+      top_p: 0.99
+      max_tokens: 4096
+- model: ergo
+  drafter: ergo-dspark
+  draft_sampler: probabilistic
+  verifier: block
+  engine: vllm
+  architecture: ErgoForCausalLM
+  speculative_method: dspark
+  num_spec_tokens: 5
+  thinking: 'on'
+  category: coding
+  acceptance_length: 3.73
+  method: transferred
+  transferred_from: ergo-mxfp8/dspark/k5/thinking-on/coding
+  transfer_rule: the acceptance length measured on Ergo-mxfp8 with the same DSpark drafter,
+    draft sampler and verifier is carried unchanged to Ergo, whose MXFP4 routed experts quantize
+    the same model
+  rationale: InferenceX measures Ergo's DSpark acceptance only on Amazon-FMR/Ergo-mxfp8 (benchmarks/single_node/speedbench/ergo_fp4_b300_vllm.sh
+    at 4c3062beeaf6). Ergo and Ergo-mxfp8 are one model, released with MXFP4 and MXFP8 routed
+    experts and every other weight BF16 (recipes/models/Amazon-FMR/Ergo.yaml@3b3ffc97, variants),
+    and share the drafter Amazon-FMR/Ergo-dspark. Acceptance depends on the target's token
+    distribution, which the coarser MXFP4 experts move from the MXFP8 ones by an amount no
+    curve measures.
+  provenance:
+    source: https://github.com/SemiAnalysisAI/InferenceX/blob/4c3062beeaf6bf00536a03a52d49f9a1a0271920/inferencex-e2e/infx/golden_al_distribution/ergo-mxfp8__dspark__ergo-dspark__probabilistic-block.yaml
+    sha256: 69b8ccae6e4efcd59b392306777156dd60b3bbff4d8941693b7794ce19ca3fbd
+    run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/46791957515
+    benchmark: SPEED-Bench
+    hardware: b300
+    engine_image: 'unrecorded: the source file names no engine image'
+    tp: 8
+    settings:
+      engine: vllm
+      draft_model: Amazon-FMR/Ergo-dspark
+      draft_sample: probabilistic
+      verify: block
+      adaptive: 'false'
+      topology: chain
+      draft_precision: bf16
+      kv_cache_dtype: fp8
+      repetition_penalty: '1.0'
+      chat_template_kwargs: '{"enable_thinking": true}'
+    sampling:
+      temperature: 1.0
+      top_p: 0.99
+      max_tokens: 4096
+- model: ergo
+  drafter: ergo-dspark
+  draft_sampler: probabilistic
+  verifier: block
+  engine: vllm
+  architecture: ErgoForCausalLM
+  speculative_method: dspark
+  num_spec_tokens: 6
+  thinking: 'on'
+  category: coding
+  acceptance_length: 3.96
+  method: transferred
+  transferred_from: ergo-mxfp8/dspark/k6/thinking-on/coding
+  transfer_rule: the acceptance length measured on Ergo-mxfp8 with the same DSpark drafter,
+    draft sampler and verifier is carried unchanged to Ergo, whose MXFP4 routed experts quantize
+    the same model
+  rationale: InferenceX measures Ergo's DSpark acceptance only on Amazon-FMR/Ergo-mxfp8 (benchmarks/single_node/speedbench/ergo_fp4_b300_vllm.sh
+    at 4c3062beeaf6). Ergo and Ergo-mxfp8 are one model, released with MXFP4 and MXFP8 routed
+    experts and every other weight BF16 (recipes/models/Amazon-FMR/Ergo.yaml@3b3ffc97, variants),
+    and share the drafter Amazon-FMR/Ergo-dspark. Acceptance depends on the target's token
+    distribution, which the coarser MXFP4 experts move from the MXFP8 ones by an amount no
+    curve measures.
+  provenance:
+    source: https://github.com/SemiAnalysisAI/InferenceX/blob/4c3062beeaf6bf00536a03a52d49f9a1a0271920/inferencex-e2e/infx/golden_al_distribution/ergo-mxfp8__dspark__ergo-dspark__probabilistic-block.yaml
+    sha256: 69b8ccae6e4efcd59b392306777156dd60b3bbff4d8941693b7794ce19ca3fbd
+    run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/46791957515
+    benchmark: SPEED-Bench
+    hardware: b300
+    engine_image: 'unrecorded: the source file names no engine image'
+    tp: 8
+    settings:
+      engine: vllm
+      draft_model: Amazon-FMR/Ergo-dspark
+      draft_sample: probabilistic
+      verify: block
+      adaptive: 'false'
+      topology: chain
+      draft_precision: bf16
+      kv_cache_dtype: fp8
+      repetition_penalty: '1.0'
+      chat_template_kwargs: '{"enable_thinking": true}'
+    sampling:
+      temperature: 1.0
+      top_p: 0.99
+      max_tokens: 4096
+- model: ergo
+  drafter: ergo-dspark
+  draft_sampler: probabilistic
+  verifier: block
+  engine: vllm
+  architecture: ErgoForCausalLM
+  speculative_method: dspark
+  num_spec_tokens: 7
+  thinking: 'on'
+  category: coding
+  acceptance_length: 4.07
+  method: transferred
+  transferred_from: ergo-mxfp8/dspark/k7/thinking-on/coding
+  transfer_rule: the acceptance length measured on Ergo-mxfp8 with the same DSpark drafter,
+    draft sampler and verifier is carried unchanged to Ergo, whose MXFP4 routed experts quantize
+    the same model
+  rationale: InferenceX measures Ergo's DSpark acceptance only on Amazon-FMR/Ergo-mxfp8 (benchmarks/single_node/speedbench/ergo_fp4_b300_vllm.sh
+    at 4c3062beeaf6). Ergo and Ergo-mxfp8 are one model, released with MXFP4 and MXFP8 routed
+    experts and every other weight BF16 (recipes/models/Amazon-FMR/Ergo.yaml@3b3ffc97, variants),
+    and share the drafter Amazon-FMR/Ergo-dspark. Acceptance depends on the target's token
+    distribution, which the coarser MXFP4 experts move from the MXFP8 ones by an amount no
+    curve measures.
+  provenance:
+    source: https://github.com/SemiAnalysisAI/InferenceX/blob/4c3062beeaf6bf00536a03a52d49f9a1a0271920/inferencex-e2e/infx/golden_al_distribution/ergo-mxfp8__dspark__ergo-dspark__probabilistic-block.yaml
+    sha256: 69b8ccae6e4efcd59b392306777156dd60b3bbff4d8941693b7794ce19ca3fbd
+    run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/46791957515
+    benchmark: SPEED-Bench
+    hardware: b300
+    engine_image: 'unrecorded: the source file names no engine image'
+    tp: 8
+    settings:
+      engine: vllm
+      draft_model: Amazon-FMR/Ergo-dspark
+      draft_sample: probabilistic
+      verify: block
+      adaptive: 'false'
+      topology: chain
+      draft_precision: bf16
+      kv_cache_dtype: fp8
+      repetition_penalty: '1.0'
+      chat_template_kwargs: '{"enable_thinking": true}'
+    sampling:
+      temperature: 1.0
+      top_p: 0.99
+      max_tokens: 4096
+- model: ergo
+  drafter: ergo-dspark
+  draft_sampler: probabilistic
+  verifier: block
+  engine: vllm
+  architecture: ErgoForCausalLM
+  speculative_method: dspark
+  num_spec_tokens: 8
+  thinking: 'on'
+  category: coding
+  acceptance_length: 4.28
+  method: transferred
+  transferred_from: ergo-mxfp8/dspark/k8/thinking-on/coding
+  transfer_rule: the acceptance length measured on Ergo-mxfp8 with the same DSpark drafter,
+    draft sampler and verifier is carried unchanged to Ergo, whose MXFP4 routed experts quantize
+    the same model
+  rationale: InferenceX measures Ergo's DSpark acceptance only on Amazon-FMR/Ergo-mxfp8 (benchmarks/single_node/speedbench/ergo_fp4_b300_vllm.sh
+    at 4c3062beeaf6). Ergo and Ergo-mxfp8 are one model, released with MXFP4 and MXFP8 routed
+    experts and every other weight BF16 (recipes/models/Amazon-FMR/Ergo.yaml@3b3ffc97, variants),
+    and share the drafter Amazon-FMR/Ergo-dspark. Acceptance depends on the target's token
+    distribution, which the coarser MXFP4 experts move from the MXFP8 ones by an amount no
+    curve measures.
+  provenance:
+    source: https://github.com/SemiAnalysisAI/InferenceX/blob/4c3062beeaf6bf00536a03a52d49f9a1a0271920/inferencex-e2e/infx/golden_al_distribution/ergo-mxfp8__dspark__ergo-dspark__probabilistic-block.yaml
+    sha256: 69b8ccae6e4efcd59b392306777156dd60b3bbff4d8941693b7794ce19ca3fbd
+    run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/46791957515
+    benchmark: SPEED-Bench
+    hardware: b300
+    engine_image: 'unrecorded: the source file names no engine image'
+    tp: 8
+    settings:
+      engine: vllm
+      draft_model: Amazon-FMR/Ergo-dspark
+      draft_sample: probabilistic
+      verify: block
+      adaptive: 'false'
+      topology: chain
+      draft_precision: bf16
+      kv_cache_dtype: fp8
+      repetition_penalty: '1.0'
+      chat_template_kwargs: '{"enable_thinking": true}'
+    sampling:
+      temperature: 1.0
+      top_p: 0.99
+      max_tokens: 4096
+- model: ergo-bf16
+  drafter: ergo-dspark
+  draft_sampler: probabilistic
+  verifier: block
+  engine: vllm
+  architecture: ErgoForCausalLM
+  speculative_method: dspark
+  num_spec_tokens: 1
+  thinking: 'off'
+  category: coding
+  acceptance_length: 1.85
+  method: transferred
+  transferred_from: ergo-mxfp8/dspark/k1/thinking-off/coding
+  transfer_rule: the acceptance length measured on Ergo-mxfp8 with the same DSpark drafter,
+    draft sampler and verifier is carried unchanged to Ergo-bf16 served with online MXFP8
+    routed experts
+  rationale: InferenceX measures Ergo's DSpark acceptance only on Amazon-FMR/Ergo-mxfp8. The
+    recipe serves Ergo-bf16 with --quantization online --quantization-config '{"moe":"mxfp8"}',
+    whose experts are quantized to MXFP8 at load, 'bit-identical to the reference's online
+    quantization' (recipes/models/Amazon-FMR/Ergo.yaml@3b3ffc97, variant bf16); the catalog
+    cannot check that against the Ergo-mxfp8 weights, and a run of Ergo-bf16 served BF16 has
+    a token distribution no curve measures.
+  provenance:
+    source: https://github.com/SemiAnalysisAI/InferenceX/blob/4c3062beeaf6bf00536a03a52d49f9a1a0271920/inferencex-e2e/infx/golden_al_distribution/ergo-mxfp8__dspark__ergo-dspark__probabilistic-block.yaml
+    sha256: 69b8ccae6e4efcd59b392306777156dd60b3bbff4d8941693b7794ce19ca3fbd
+    run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/46791957515
+    benchmark: SPEED-Bench
+    hardware: b300
+    engine_image: 'unrecorded: the source file names no engine image'
+    tp: 8
+    settings:
+      engine: vllm
+      draft_model: Amazon-FMR/Ergo-dspark
+      draft_sample: probabilistic
+      verify: block
+      adaptive: 'false'
+      topology: chain
+      draft_precision: bf16
+      kv_cache_dtype: fp8
+      repetition_penalty: '1.0'
+      chat_template_kwargs: '{"enable_thinking": false}'
+    sampling:
+      temperature: 1.0
+      top_p: 0.99
+      max_tokens: 4096
+- model: ergo-bf16
+  drafter: ergo-dspark
+  draft_sampler: probabilistic
+  verifier: block
+  engine: vllm
+  architecture: ErgoForCausalLM
+  speculative_method: dspark
+  num_spec_tokens: 2
+  thinking: 'off'
+  category: coding
+  acceptance_length: 2.54
+  method: transferred
+  transferred_from: ergo-mxfp8/dspark/k2/thinking-off/coding
+  transfer_rule: the acceptance length measured on Ergo-mxfp8 with the same DSpark drafter,
+    draft sampler and verifier is carried unchanged to Ergo-bf16 served with online MXFP8
+    routed experts
+  rationale: InferenceX measures Ergo's DSpark acceptance only on Amazon-FMR/Ergo-mxfp8. The
+    recipe serves Ergo-bf16 with --quantization online --quantization-config '{"moe":"mxfp8"}',
+    whose experts are quantized to MXFP8 at load, 'bit-identical to the reference's online
+    quantization' (recipes/models/Amazon-FMR/Ergo.yaml@3b3ffc97, variant bf16); the catalog
+    cannot check that against the Ergo-mxfp8 weights, and a run of Ergo-bf16 served BF16 has
+    a token distribution no curve measures.
+  provenance:
+    source: https://github.com/SemiAnalysisAI/InferenceX/blob/4c3062beeaf6bf00536a03a52d49f9a1a0271920/inferencex-e2e/infx/golden_al_distribution/ergo-mxfp8__dspark__ergo-dspark__probabilistic-block.yaml
+    sha256: 69b8ccae6e4efcd59b392306777156dd60b3bbff4d8941693b7794ce19ca3fbd
+    run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/46791957515
+    benchmark: SPEED-Bench
+    hardware: b300
+    engine_image: 'unrecorded: the source file names no engine image'
+    tp: 8
+    settings:
+      engine: vllm
+      draft_model: Amazon-FMR/Ergo-dspark
+      draft_sample: probabilistic
+      verify: block
+      adaptive: 'false'
+      topology: chain
+      draft_precision: bf16
+      kv_cache_dtype: fp8
+      repetition_penalty: '1.0'
+      chat_template_kwargs: '{"enable_thinking": false}'
+    sampling:
+      temperature: 1.0
+      top_p: 0.99
+      max_tokens: 4096
+- model: ergo-bf16
+  drafter: ergo-dspark
+  draft_sampler: probabilistic
+  verifier: block
+  engine: vllm
+  architecture: ErgoForCausalLM
+  speculative_method: dspark
+  num_spec_tokens: 3
+  thinking: 'off'
+  category: coding
+  acceptance_length: 3.13
+  method: transferred
+  transferred_from: ergo-mxfp8/dspark/k3/thinking-off/coding
+  transfer_rule: the acceptance length measured on Ergo-mxfp8 with the same DSpark drafter,
+    draft sampler and verifier is carried unchanged to Ergo-bf16 served with online MXFP8
+    routed experts
+  rationale: InferenceX measures Ergo's DSpark acceptance only on Amazon-FMR/Ergo-mxfp8. The
+    recipe serves Ergo-bf16 with --quantization online --quantization-config '{"moe":"mxfp8"}',
+    whose experts are quantized to MXFP8 at load, 'bit-identical to the reference's online
+    quantization' (recipes/models/Amazon-FMR/Ergo.yaml@3b3ffc97, variant bf16); the catalog
+    cannot check that against the Ergo-mxfp8 weights, and a run of Ergo-bf16 served BF16 has
+    a token distribution no curve measures.
+  provenance:
+    source: https://github.com/SemiAnalysisAI/InferenceX/blob/4c3062beeaf6bf00536a03a52d49f9a1a0271920/inferencex-e2e/infx/golden_al_distribution/ergo-mxfp8__dspark__ergo-dspark__probabilistic-block.yaml
+    sha256: 69b8ccae6e4efcd59b392306777156dd60b3bbff4d8941693b7794ce19ca3fbd
+    run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/46791957515
+    benchmark: SPEED-Bench
+    hardware: b300
+    engine_image: 'unrecorded: the source file names no engine image'
+    tp: 8
+    settings:
+      engine: vllm
+      draft_model: Amazon-FMR/Ergo-dspark
+      draft_sample: probabilistic
+      verify: block
+      adaptive: 'false'
+      topology: chain
+      draft_precision: bf16
+      kv_cache_dtype: fp8
+      repetition_penalty: '1.0'
+      chat_template_kwargs: '{"enable_thinking": false}'
+    sampling:
+      temperature: 1.0
+      top_p: 0.99
+      max_tokens: 4096
+- model: ergo-bf16
+  drafter: ergo-dspark
+  draft_sampler: probabilistic
+  verifier: block
+  engine: vllm
+  architecture: ErgoForCausalLM
+  speculative_method: dspark
+  num_spec_tokens: 4
+  thinking: 'off'
+  category: coding
+  acceptance_length: 3.49
+  method: transferred
+  transferred_from: ergo-mxfp8/dspark/k4/thinking-off/coding
+  transfer_rule: the acceptance length measured on Ergo-mxfp8 with the same DSpark drafter,
+    draft sampler and verifier is carried unchanged to Ergo-bf16 served with online MXFP8
+    routed experts
+  rationale: InferenceX measures Ergo's DSpark acceptance only on Amazon-FMR/Ergo-mxfp8. The
+    recipe serves Ergo-bf16 with --quantization online --quantization-config '{"moe":"mxfp8"}',
+    whose experts are quantized to MXFP8 at load, 'bit-identical to the reference's online
+    quantization' (recipes/models/Amazon-FMR/Ergo.yaml@3b3ffc97, variant bf16); the catalog
+    cannot check that against the Ergo-mxfp8 weights, and a run of Ergo-bf16 served BF16 has
+    a token distribution no curve measures.
+  provenance:
+    source: https://github.com/SemiAnalysisAI/InferenceX/blob/4c3062beeaf6bf00536a03a52d49f9a1a0271920/inferencex-e2e/infx/golden_al_distribution/ergo-mxfp8__dspark__ergo-dspark__probabilistic-block.yaml
+    sha256: 69b8ccae6e4efcd59b392306777156dd60b3bbff4d8941693b7794ce19ca3fbd
+    run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/46791957515
+    benchmark: SPEED-Bench
+    hardware: b300
+    engine_image: 'unrecorded: the source file names no engine image'
+    tp: 8
+    settings:
+      engine: vllm
+      draft_model: Amazon-FMR/Ergo-dspark
+      draft_sample: probabilistic
+      verify: block
+      adaptive: 'false'
+      topology: chain
+      draft_precision: bf16
+      kv_cache_dtype: fp8
+      repetition_penalty: '1.0'
+      chat_template_kwargs: '{"enable_thinking": false}'
+    sampling:
+      temperature: 1.0
+      top_p: 0.99
+      max_tokens: 4096
+- model: ergo-bf16
+  drafter: ergo-dspark
+  draft_sampler: probabilistic
+  verifier: block
+  engine: vllm
+  architecture: ErgoForCausalLM
+  speculative_method: dspark
+  num_spec_tokens: 5
+  thinking: 'off'
+  category: coding
+  acceptance_length: 3.76
+  method: transferred
+  transferred_from: ergo-mxfp8/dspark/k5/thinking-off/coding
+  transfer_rule: the acceptance length measured on Ergo-mxfp8 with the same DSpark drafter,
+    draft sampler and verifier is carried unchanged to Ergo-bf16 served with online MXFP8
+    routed experts
+  rationale: InferenceX measures Ergo's DSpark acceptance only on Amazon-FMR/Ergo-mxfp8. The
+    recipe serves Ergo-bf16 with --quantization online --quantization-config '{"moe":"mxfp8"}',
+    whose experts are quantized to MXFP8 at load, 'bit-identical to the reference's online
+    quantization' (recipes/models/Amazon-FMR/Ergo.yaml@3b3ffc97, variant bf16); the catalog
+    cannot check that against the Ergo-mxfp8 weights, and a run of Ergo-bf16 served BF16 has
+    a token distribution no curve measures.
+  provenance:
+    source: https://github.com/SemiAnalysisAI/InferenceX/blob/4c3062beeaf6bf00536a03a52d49f9a1a0271920/inferencex-e2e/infx/golden_al_distribution/ergo-mxfp8__dspark__ergo-dspark__probabilistic-block.yaml
+    sha256: 69b8ccae6e4efcd59b392306777156dd60b3bbff4d8941693b7794ce19ca3fbd
+    run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/46791957515
+    benchmark: SPEED-Bench
+    hardware: b300
+    engine_image: 'unrecorded: the source file names no engine image'
+    tp: 8
+    settings:
+      engine: vllm
+      draft_model: Amazon-FMR/Ergo-dspark
+      draft_sample: probabilistic
+      verify: block
+      adaptive: 'false'
+      topology: chain
+      draft_precision: bf16
+      kv_cache_dtype: fp8
+      repetition_penalty: '1.0'
+      chat_template_kwargs: '{"enable_thinking": false}'
+    sampling:
+      temperature: 1.0
+      top_p: 0.99
+      max_tokens: 4096
+- model: ergo-bf16
+  drafter: ergo-dspark
+  draft_sampler: probabilistic
+  verifier: block
+  engine: vllm
+  architecture: ErgoForCausalLM
+  speculative_method: dspark
+  num_spec_tokens: 6
+  thinking: 'off'
+  category: coding
+  acceptance_length: 4.1
+  method: transferred
+  transferred_from: ergo-mxfp8/dspark/k6/thinking-off/coding
+  transfer_rule: the acceptance length measured on Ergo-mxfp8 with the same DSpark drafter,
+    draft sampler and verifier is carried unchanged to Ergo-bf16 served with online MXFP8
+    routed experts
+  rationale: InferenceX measures Ergo's DSpark acceptance only on Amazon-FMR/Ergo-mxfp8. The
+    recipe serves Ergo-bf16 with --quantization online --quantization-config '{"moe":"mxfp8"}',
+    whose experts are quantized to MXFP8 at load, 'bit-identical to the reference's online
+    quantization' (recipes/models/Amazon-FMR/Ergo.yaml@3b3ffc97, variant bf16); the catalog
+    cannot check that against the Ergo-mxfp8 weights, and a run of Ergo-bf16 served BF16 has
+    a token distribution no curve measures.
+  provenance:
+    source: https://github.com/SemiAnalysisAI/InferenceX/blob/4c3062beeaf6bf00536a03a52d49f9a1a0271920/inferencex-e2e/infx/golden_al_distribution/ergo-mxfp8__dspark__ergo-dspark__probabilistic-block.yaml
+    sha256: 69b8ccae6e4efcd59b392306777156dd60b3bbff4d8941693b7794ce19ca3fbd
+    run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/46791957515
+    benchmark: SPEED-Bench
+    hardware: b300
+    engine_image: 'unrecorded: the source file names no engine image'
+    tp: 8
+    settings:
+      engine: vllm
+      draft_model: Amazon-FMR/Ergo-dspark
+      draft_sample: probabilistic
+      verify: block
+      adaptive: 'false'
+      topology: chain
+      draft_precision: bf16
+      kv_cache_dtype: fp8
+      repetition_penalty: '1.0'
+      chat_template_kwargs: '{"enable_thinking": false}'
+    sampling:
+      temperature: 1.0
+      top_p: 0.99
+      max_tokens: 4096
+- model: ergo-bf16
+  drafter: ergo-dspark
+  draft_sampler: probabilistic
+  verifier: block
+  engine: vllm
+  architecture: ErgoForCausalLM
+  speculative_method: dspark
+  num_spec_tokens: 7
+  thinking: 'off'
+  category: coding
+  acceptance_length: 4.2
+  method: transferred
+  transferred_from: ergo-mxfp8/dspark/k7/thinking-off/coding
+  transfer_rule: the acceptance length measured on Ergo-mxfp8 with the same DSpark drafter,
+    draft sampler and verifier is carried unchanged to Ergo-bf16 served with online MXFP8
+    routed experts
+  rationale: InferenceX measures Ergo's DSpark acceptance only on Amazon-FMR/Ergo-mxfp8. The
+    recipe serves Ergo-bf16 with --quantization online --quantization-config '{"moe":"mxfp8"}',
+    whose experts are quantized to MXFP8 at load, 'bit-identical to the reference's online
+    quantization' (recipes/models/Amazon-FMR/Ergo.yaml@3b3ffc97, variant bf16); the catalog
+    cannot check that against the Ergo-mxfp8 weights, and a run of Ergo-bf16 served BF16 has
+    a token distribution no curve measures.
+  provenance:
+    source: https://github.com/SemiAnalysisAI/InferenceX/blob/4c3062beeaf6bf00536a03a52d49f9a1a0271920/inferencex-e2e/infx/golden_al_distribution/ergo-mxfp8__dspark__ergo-dspark__probabilistic-block.yaml
+    sha256: 69b8ccae6e4efcd59b392306777156dd60b3bbff4d8941693b7794ce19ca3fbd
+    run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/46791957515
+    benchmark: SPEED-Bench
+    hardware: b300
+    engine_image: 'unrecorded: the source file names no engine image'
+    tp: 8
+    settings:
+      engine: vllm
+      draft_model: Amazon-FMR/Ergo-dspark
+      draft_sample: probabilistic
+      verify: block
+      adaptive: 'false'
+      topology: chain
+      draft_precision: bf16
+      kv_cache_dtype: fp8
+      repetition_penalty: '1.0'
+      chat_template_kwargs: '{"enable_thinking": false}'
+    sampling:
+      temperature: 1.0
+      top_p: 0.99
+      max_tokens: 4096
+- model: ergo-bf16
+  drafter: ergo-dspark
+  draft_sampler: probabilistic
+  verifier: block
+  engine: vllm
+  architecture: ErgoForCausalLM
+  speculative_method: dspark
+  num_spec_tokens: 8
+  thinking: 'off'
+  category: coding
+  acceptance_length: 4.28
+  method: transferred
+  transferred_from: ergo-mxfp8/dspark/k8/thinking-off/coding
+  transfer_rule: the acceptance length measured on Ergo-mxfp8 with the same DSpark drafter,
+    draft sampler and verifier is carried unchanged to Ergo-bf16 served with online MXFP8
+    routed experts
+  rationale: InferenceX measures Ergo's DSpark acceptance only on Amazon-FMR/Ergo-mxfp8. The
+    recipe serves Ergo-bf16 with --quantization online --quantization-config '{"moe":"mxfp8"}',
+    whose experts are quantized to MXFP8 at load, 'bit-identical to the reference's online
+    quantization' (recipes/models/Amazon-FMR/Ergo.yaml@3b3ffc97, variant bf16); the catalog
+    cannot check that against the Ergo-mxfp8 weights, and a run of Ergo-bf16 served BF16 has
+    a token distribution no curve measures.
+  provenance:
+    source: https://github.com/SemiAnalysisAI/InferenceX/blob/4c3062beeaf6bf00536a03a52d49f9a1a0271920/inferencex-e2e/infx/golden_al_distribution/ergo-mxfp8__dspark__ergo-dspark__probabilistic-block.yaml
+    sha256: 69b8ccae6e4efcd59b392306777156dd60b3bbff4d8941693b7794ce19ca3fbd
+    run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/46791957515
+    benchmark: SPEED-Bench
+    hardware: b300
+    engine_image: 'unrecorded: the source file names no engine image'
+    tp: 8
+    settings:
+      engine: vllm
+      draft_model: Amazon-FMR/Ergo-dspark
+      draft_sample: probabilistic
+      verify: block
+      adaptive: 'false'
+      topology: chain
+      draft_precision: bf16
+      kv_cache_dtype: fp8
+      repetition_penalty: '1.0'
+      chat_template_kwargs: '{"enable_thinking": false}'
+    sampling:
+      temperature: 1.0
+      top_p: 0.99
+      max_tokens: 4096
+- model: ergo-bf16
+  drafter: ergo-dspark
+  draft_sampler: probabilistic
+  verifier: block
+  engine: vllm
+  architecture: ErgoForCausalLM
+  speculative_method: dspark
+  num_spec_tokens: 1
+  thinking: 'on'
+  category: coding
+  acceptance_length: 1.85
+  method: transferred
+  transferred_from: ergo-mxfp8/dspark/k1/thinking-on/coding
+  transfer_rule: the acceptance length measured on Ergo-mxfp8 with the same DSpark drafter,
+    draft sampler and verifier is carried unchanged to Ergo-bf16 served with online MXFP8
+    routed experts
+  rationale: InferenceX measures Ergo's DSpark acceptance only on Amazon-FMR/Ergo-mxfp8. The
+    recipe serves Ergo-bf16 with --quantization online --quantization-config '{"moe":"mxfp8"}',
+    whose experts are quantized to MXFP8 at load, 'bit-identical to the reference's online
+    quantization' (recipes/models/Amazon-FMR/Ergo.yaml@3b3ffc97, variant bf16); the catalog
+    cannot check that against the Ergo-mxfp8 weights, and a run of Ergo-bf16 served BF16 has
+    a token distribution no curve measures.
+  provenance:
+    source: https://github.com/SemiAnalysisAI/InferenceX/blob/4c3062beeaf6bf00536a03a52d49f9a1a0271920/inferencex-e2e/infx/golden_al_distribution/ergo-mxfp8__dspark__ergo-dspark__probabilistic-block.yaml
+    sha256: 69b8ccae6e4efcd59b392306777156dd60b3bbff4d8941693b7794ce19ca3fbd
+    run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/46791957515
+    benchmark: SPEED-Bench
+    hardware: b300
+    engine_image: 'unrecorded: the source file names no engine image'
+    tp: 8
+    settings:
+      engine: vllm
+      draft_model: Amazon-FMR/Ergo-dspark
+      draft_sample: probabilistic
+      verify: block
+      adaptive: 'false'
+      topology: chain
+      draft_precision: bf16
+      kv_cache_dtype: fp8
+      repetition_penalty: '1.0'
+      chat_template_kwargs: '{"enable_thinking": true}'
+    sampling:
+      temperature: 1.0
+      top_p: 0.99
+      max_tokens: 4096
+- model: ergo-bf16
+  drafter: ergo-dspark
+  draft_sampler: probabilistic
+  verifier: block
+  engine: vllm
+  architecture: ErgoForCausalLM
+  speculative_method: dspark
+  num_spec_tokens: 2
+  thinking: 'on'
+  category: coding
+  acceptance_length: 2.52
+  method: transferred
+  transferred_from: ergo-mxfp8/dspark/k2/thinking-on/coding
+  transfer_rule: the acceptance length measured on Ergo-mxfp8 with the same DSpark drafter,
+    draft sampler and verifier is carried unchanged to Ergo-bf16 served with online MXFP8
+    routed experts
+  rationale: InferenceX measures Ergo's DSpark acceptance only on Amazon-FMR/Ergo-mxfp8. The
+    recipe serves Ergo-bf16 with --quantization online --quantization-config '{"moe":"mxfp8"}',
+    whose experts are quantized to MXFP8 at load, 'bit-identical to the reference's online
+    quantization' (recipes/models/Amazon-FMR/Ergo.yaml@3b3ffc97, variant bf16); the catalog
+    cannot check that against the Ergo-mxfp8 weights, and a run of Ergo-bf16 served BF16 has
+    a token distribution no curve measures.
+  provenance:
+    source: https://github.com/SemiAnalysisAI/InferenceX/blob/4c3062beeaf6bf00536a03a52d49f9a1a0271920/inferencex-e2e/infx/golden_al_distribution/ergo-mxfp8__dspark__ergo-dspark__probabilistic-block.yaml
+    sha256: 69b8ccae6e4efcd59b392306777156dd60b3bbff4d8941693b7794ce19ca3fbd
+    run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/46791957515
+    benchmark: SPEED-Bench
+    hardware: b300
+    engine_image: 'unrecorded: the source file names no engine image'
+    tp: 8
+    settings:
+      engine: vllm
+      draft_model: Amazon-FMR/Ergo-dspark
+      draft_sample: probabilistic
+      verify: block
+      adaptive: 'false'
+      topology: chain
+      draft_precision: bf16
+      kv_cache_dtype: fp8
+      repetition_penalty: '1.0'
+      chat_template_kwargs: '{"enable_thinking": true}'
+    sampling:
+      temperature: 1.0
+      top_p: 0.99
+      max_tokens: 4096
+- model: ergo-bf16
+  drafter: ergo-dspark
+  draft_sampler: probabilistic
+  verifier: block
+  engine: vllm
+  architecture: ErgoForCausalLM
+  speculative_method: dspark
+  num_spec_tokens: 3
+  thinking: 'on'
+  category: coding
+  acceptance_length: 3.06
+  method: transferred
+  transferred_from: ergo-mxfp8/dspark/k3/thinking-on/coding
+  transfer_rule: the acceptance length measured on Ergo-mxfp8 with the same DSpark drafter,
+    draft sampler and verifier is carried unchanged to Ergo-bf16 served with online MXFP8
+    routed experts
+  rationale: InferenceX measures Ergo's DSpark acceptance only on Amazon-FMR/Ergo-mxfp8. The
+    recipe serves Ergo-bf16 with --quantization online --quantization-config '{"moe":"mxfp8"}',
+    whose experts are quantized to MXFP8 at load, 'bit-identical to the reference's online
+    quantization' (recipes/models/Amazon-FMR/Ergo.yaml@3b3ffc97, variant bf16); the catalog
+    cannot check that against the Ergo-mxfp8 weights, and a run of Ergo-bf16 served BF16 has
+    a token distribution no curve measures.
+  provenance:
+    source: https://github.com/SemiAnalysisAI/InferenceX/blob/4c3062beeaf6bf00536a03a52d49f9a1a0271920/inferencex-e2e/infx/golden_al_distribution/ergo-mxfp8__dspark__ergo-dspark__probabilistic-block.yaml
+    sha256: 69b8ccae6e4efcd59b392306777156dd60b3bbff4d8941693b7794ce19ca3fbd
+    run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/46791957515
+    benchmark: SPEED-Bench
+    hardware: b300
+    engine_image: 'unrecorded: the source file names no engine image'
+    tp: 8
+    settings:
+      engine: vllm
+      draft_model: Amazon-FMR/Ergo-dspark
+      draft_sample: probabilistic
+      verify: block
+      adaptive: 'false'
+      topology: chain
+      draft_precision: bf16
+      kv_cache_dtype: fp8
+      repetition_penalty: '1.0'
+      chat_template_kwargs: '{"enable_thinking": true}'
+    sampling:
+      temperature: 1.0
+      top_p: 0.99
+      max_tokens: 4096
+- model: ergo-bf16
+  drafter: ergo-dspark
+  draft_sampler: probabilistic
+  verifier: block
+  engine: vllm
+  architecture: ErgoForCausalLM
+  speculative_method: dspark
+  num_spec_tokens: 4
+  thinking: 'on'
+  category: coding
+  acceptance_length: 3.44
+  method: transferred
+  transferred_from: ergo-mxfp8/dspark/k4/thinking-on/coding
+  transfer_rule: the acceptance length measured on Ergo-mxfp8 with the same DSpark drafter,
+    draft sampler and verifier is carried unchanged to Ergo-bf16 served with online MXFP8
+    routed experts
+  rationale: InferenceX measures Ergo's DSpark acceptance only on Amazon-FMR/Ergo-mxfp8. The
+    recipe serves Ergo-bf16 with --quantization online --quantization-config '{"moe":"mxfp8"}',
+    whose experts are quantized to MXFP8 at load, 'bit-identical to the reference's online
+    quantization' (recipes/models/Amazon-FMR/Ergo.yaml@3b3ffc97, variant bf16); the catalog
+    cannot check that against the Ergo-mxfp8 weights, and a run of Ergo-bf16 served BF16 has
+    a token distribution no curve measures.
+  provenance:
+    source: https://github.com/SemiAnalysisAI/InferenceX/blob/4c3062beeaf6bf00536a03a52d49f9a1a0271920/inferencex-e2e/infx/golden_al_distribution/ergo-mxfp8__dspark__ergo-dspark__probabilistic-block.yaml
+    sha256: 69b8ccae6e4efcd59b392306777156dd60b3bbff4d8941693b7794ce19ca3fbd
+    run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/46791957515
+    benchmark: SPEED-Bench
+    hardware: b300
+    engine_image: 'unrecorded: the source file names no engine image'
+    tp: 8
+    settings:
+      engine: vllm
+      draft_model: Amazon-FMR/Ergo-dspark
+      draft_sample: probabilistic
+      verify: block
+      adaptive: 'false'
+      topology: chain
+      draft_precision: bf16
+      kv_cache_dtype: fp8
+      repetition_penalty: '1.0'
+      chat_template_kwargs: '{"enable_thinking": true}'
+    sampling:
+      temperature: 1.0
+      top_p: 0.99
+      max_tokens: 4096
+- model: ergo-bf16
+  drafter: ergo-dspark
+  draft_sampler: probabilistic
+  verifier: block
+  engine: vllm
+  architecture: ErgoForCausalLM
+  speculative_method: dspark
+  num_spec_tokens: 5
+  thinking: 'on'
+  category: coding
+  acceptance_length: 3.73
+  method: transferred
+  transferred_from: ergo-mxfp8/dspark/k5/thinking-on/coding
+  transfer_rule: the acceptance length measured on Ergo-mxfp8 with the same DSpark drafter,
+    draft sampler and verifier is carried unchanged to Ergo-bf16 served with online MXFP8
+    routed experts
+  rationale: InferenceX measures Ergo's DSpark acceptance only on Amazon-FMR/Ergo-mxfp8. The
+    recipe serves Ergo-bf16 with --quantization online --quantization-config '{"moe":"mxfp8"}',
+    whose experts are quantized to MXFP8 at load, 'bit-identical to the reference's online
+    quantization' (recipes/models/Amazon-FMR/Ergo.yaml@3b3ffc97, variant bf16); the catalog
+    cannot check that against the Ergo-mxfp8 weights, and a run of Ergo-bf16 served BF16 has
+    a token distribution no curve measures.
+  provenance:
+    source: https://github.com/SemiAnalysisAI/InferenceX/blob/4c3062beeaf6bf00536a03a52d49f9a1a0271920/inferencex-e2e/infx/golden_al_distribution/ergo-mxfp8__dspark__ergo-dspark__probabilistic-block.yaml
+    sha256: 69b8ccae6e4efcd59b392306777156dd60b3bbff4d8941693b7794ce19ca3fbd
+    run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/46791957515
+    benchmark: SPEED-Bench
+    hardware: b300
+    engine_image: 'unrecorded: the source file names no engine image'
+    tp: 8
+    settings:
+      engine: vllm
+      draft_model: Amazon-FMR/Ergo-dspark
+      draft_sample: probabilistic
+      verify: block
+      adaptive: 'false'
+      topology: chain
+      draft_precision: bf16
+      kv_cache_dtype: fp8
+      repetition_penalty: '1.0'
+      chat_template_kwargs: '{"enable_thinking": true}'
+    sampling:
+      temperature: 1.0
+      top_p: 0.99
+      max_tokens: 4096
+- model: ergo-bf16
+  drafter: ergo-dspark
+  draft_sampler: probabilistic
+  verifier: block
+  engine: vllm
+  architecture: ErgoForCausalLM
+  speculative_method: dspark
+  num_spec_tokens: 6
+  thinking: 'on'
+  category: coding
+  acceptance_length: 3.96
+  method: transferred
+  transferred_from: ergo-mxfp8/dspark/k6/thinking-on/coding
+  transfer_rule: the acceptance length measured on Ergo-mxfp8 with the same DSpark drafter,
+    draft sampler and verifier is carried unchanged to Ergo-bf16 served with online MXFP8
+    routed experts
+  rationale: InferenceX measures Ergo's DSpark acceptance only on Amazon-FMR/Ergo-mxfp8. The
+    recipe serves Ergo-bf16 with --quantization online --quantization-config '{"moe":"mxfp8"}',
+    whose experts are quantized to MXFP8 at load, 'bit-identical to the reference's online
+    quantization' (recipes/models/Amazon-FMR/Ergo.yaml@3b3ffc97, variant bf16); the catalog
+    cannot check that against the Ergo-mxfp8 weights, and a run of Ergo-bf16 served BF16 has
+    a token distribution no curve measures.
+  provenance:
+    source: https://github.com/SemiAnalysisAI/InferenceX/blob/4c3062beeaf6bf00536a03a52d49f9a1a0271920/inferencex-e2e/infx/golden_al_distribution/ergo-mxfp8__dspark__ergo-dspark__probabilistic-block.yaml
+    sha256: 69b8ccae6e4efcd59b392306777156dd60b3bbff4d8941693b7794ce19ca3fbd
+    run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/46791957515
+    benchmark: SPEED-Bench
+    hardware: b300
+    engine_image: 'unrecorded: the source file names no engine image'
+    tp: 8
+    settings:
+      engine: vllm
+      draft_model: Amazon-FMR/Ergo-dspark
+      draft_sample: probabilistic
+      verify: block
+      adaptive: 'false'
+      topology: chain
+      draft_precision: bf16
+      kv_cache_dtype: fp8
+      repetition_penalty: '1.0'
+      chat_template_kwargs: '{"enable_thinking": true}'
+    sampling:
+      temperature: 1.0
+      top_p: 0.99
+      max_tokens: 4096
+- model: ergo-bf16
+  drafter: ergo-dspark
+  draft_sampler: probabilistic
+  verifier: block
+  engine: vllm
+  architecture: ErgoForCausalLM
+  speculative_method: dspark
+  num_spec_tokens: 7
+  thinking: 'on'
+  category: coding
+  acceptance_length: 4.07
+  method: transferred
+  transferred_from: ergo-mxfp8/dspark/k7/thinking-on/coding
+  transfer_rule: the acceptance length measured on Ergo-mxfp8 with the same DSpark drafter,
+    draft sampler and verifier is carried unchanged to Ergo-bf16 served with online MXFP8
+    routed experts
+  rationale: InferenceX measures Ergo's DSpark acceptance only on Amazon-FMR/Ergo-mxfp8. The
+    recipe serves Ergo-bf16 with --quantization online --quantization-config '{"moe":"mxfp8"}',
+    whose experts are quantized to MXFP8 at load, 'bit-identical to the reference's online
+    quantization' (recipes/models/Amazon-FMR/Ergo.yaml@3b3ffc97, variant bf16); the catalog
+    cannot check that against the Ergo-mxfp8 weights, and a run of Ergo-bf16 served BF16 has
+    a token distribution no curve measures.
+  provenance:
+    source: https://github.com/SemiAnalysisAI/InferenceX/blob/4c3062beeaf6bf00536a03a52d49f9a1a0271920/inferencex-e2e/infx/golden_al_distribution/ergo-mxfp8__dspark__ergo-dspark__probabilistic-block.yaml
+    sha256: 69b8ccae6e4efcd59b392306777156dd60b3bbff4d8941693b7794ce19ca3fbd
+    run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/46791957515
+    benchmark: SPEED-Bench
+    hardware: b300
+    engine_image: 'unrecorded: the source file names no engine image'
+    tp: 8
+    settings:
+      engine: vllm
+      draft_model: Amazon-FMR/Ergo-dspark
+      draft_sample: probabilistic
+      verify: block
+      adaptive: 'false'
+      topology: chain
+      draft_precision: bf16
+      kv_cache_dtype: fp8
+      repetition_penalty: '1.0'
+      chat_template_kwargs: '{"enable_thinking": true}'
+    sampling:
+      temperature: 1.0
+      top_p: 0.99
+      max_tokens: 4096
+- model: ergo-bf16
+  drafter: ergo-dspark
+  draft_sampler: probabilistic
+  verifier: block
+  engine: vllm
+  architecture: ErgoForCausalLM
+  speculative_method: dspark
+  num_spec_tokens: 8
+  thinking: 'on'
+  category: coding
+  acceptance_length: 4.28
+  method: transferred
+  transferred_from: ergo-mxfp8/dspark/k8/thinking-on/coding
+  transfer_rule: the acceptance length measured on Ergo-mxfp8 with the same DSpark drafter,
+    draft sampler and verifier is carried unchanged to Ergo-bf16 served with online MXFP8
+    routed experts
+  rationale: InferenceX measures Ergo's DSpark acceptance only on Amazon-FMR/Ergo-mxfp8. The
+    recipe serves Ergo-bf16 with --quantization online --quantization-config '{"moe":"mxfp8"}',
+    whose experts are quantized to MXFP8 at load, 'bit-identical to the reference's online
+    quantization' (recipes/models/Amazon-FMR/Ergo.yaml@3b3ffc97, variant bf16); the catalog
+    cannot check that against the Ergo-mxfp8 weights, and a run of Ergo-bf16 served BF16 has
+    a token distribution no curve measures.
+  provenance:
+    source: https://github.com/SemiAnalysisAI/InferenceX/blob/4c3062beeaf6bf00536a03a52d49f9a1a0271920/inferencex-e2e/infx/golden_al_distribution/ergo-mxfp8__dspark__ergo-dspark__probabilistic-block.yaml
+    sha256: 69b8ccae6e4efcd59b392306777156dd60b3bbff4d8941693b7794ce19ca3fbd
+    run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/46791957515
+    benchmark: SPEED-Bench
+    hardware: b300
+    engine_image: 'unrecorded: the source file names no engine image'
+    tp: 8
+    settings:
+      engine: vllm
+      draft_model: Amazon-FMR/Ergo-dspark
+      draft_sample: probabilistic
+      verify: block
+      adaptive: 'false'
+      topology: chain
+      draft_precision: bf16
+      kv_cache_dtype: fp8
+      repetition_penalty: '1.0'
+      chat_template_kwargs: '{"enable_thinking": true}'
+    sampling:
+      temperature: 1.0
+      top_p: 0.99
+      max_tokens: 4096
+- model: ergo-mxfp8
+  drafter: ergo-dspark
+  draft_sampler: probabilistic
+  verifier: block
+  engine: vllm
+  architecture: ErgoForCausalLM
+  speculative_method: dspark
+  num_spec_tokens: 1
+  thinking: 'off'
+  category: coding
+  acceptance_length: 1.85
+  method: measured
+  provenance:
+    source: https://github.com/SemiAnalysisAI/InferenceX/blob/4c3062beeaf6bf00536a03a52d49f9a1a0271920/inferencex-e2e/infx/golden_al_distribution/ergo-mxfp8__dspark__ergo-dspark__probabilistic-block.yaml
+    sha256: 69b8ccae6e4efcd59b392306777156dd60b3bbff4d8941693b7794ce19ca3fbd
+    run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/46791957515
+    benchmark: SPEED-Bench
+    hardware: b300
+    engine_image: 'unrecorded: the source file names no engine image'
+    tp: 8
+    settings:
+      engine: vllm
+      draft_model: Amazon-FMR/Ergo-dspark
+      draft_sample: probabilistic
+      verify: block
+      adaptive: 'false'
+      topology: chain
+      draft_precision: bf16
+      kv_cache_dtype: fp8
+      repetition_penalty: '1.0'
+      chat_template_kwargs: '{"enable_thinking": false}'
+    sampling:
+      temperature: 1.0
+      top_p: 0.99
+      max_tokens: 4096
+- model: ergo-mxfp8
+  drafter: ergo-dspark
+  draft_sampler: probabilistic
+  verifier: block
+  engine: vllm
+  architecture: ErgoForCausalLM
+  speculative_method: dspark
+  num_spec_tokens: 2
+  thinking: 'off'
+  category: coding
+  acceptance_length: 2.54
+  method: measured
+  provenance:
+    source: https://github.com/SemiAnalysisAI/InferenceX/blob/4c3062beeaf6bf00536a03a52d49f9a1a0271920/inferencex-e2e/infx/golden_al_distribution/ergo-mxfp8__dspark__ergo-dspark__probabilistic-block.yaml
+    sha256: 69b8ccae6e4efcd59b392306777156dd60b3bbff4d8941693b7794ce19ca3fbd
+    run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/46791957515
+    benchmark: SPEED-Bench
+    hardware: b300
+    engine_image: 'unrecorded: the source file names no engine image'
+    tp: 8
+    settings:
+      engine: vllm
+      draft_model: Amazon-FMR/Ergo-dspark
+      draft_sample: probabilistic
+      verify: block
+      adaptive: 'false'
+      topology: chain
+      draft_precision: bf16
+      kv_cache_dtype: fp8
+      repetition_penalty: '1.0'
+      chat_template_kwargs: '{"enable_thinking": false}'
+    sampling:
+      temperature: 1.0
+      top_p: 0.99
+      max_tokens: 4096
+- model: ergo-mxfp8
+  drafter: ergo-dspark
+  draft_sampler: probabilistic
+  verifier: block
+  engine: vllm
+  architecture: ErgoForCausalLM
+  speculative_method: dspark
+  num_spec_tokens: 3
+  thinking: 'off'
+  category: coding
+  acceptance_length: 3.13
+  method: measured
+  provenance:
+    source: https://github.com/SemiAnalysisAI/InferenceX/blob/4c3062beeaf6bf00536a03a52d49f9a1a0271920/inferencex-e2e/infx/golden_al_distribution/ergo-mxfp8__dspark__ergo-dspark__probabilistic-block.yaml
+    sha256: 69b8ccae6e4efcd59b392306777156dd60b3bbff4d8941693b7794ce19ca3fbd
+    run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/46791957515
+    benchmark: SPEED-Bench
+    hardware: b300
+    engine_image: 'unrecorded: the source file names no engine image'
+    tp: 8
+    settings:
+      engine: vllm
+      draft_model: Amazon-FMR/Ergo-dspark
+      draft_sample: probabilistic
+      verify: block
+      adaptive: 'false'
+      topology: chain
+      draft_precision: bf16
+      kv_cache_dtype: fp8
+      repetition_penalty: '1.0'
+      chat_template_kwargs: '{"enable_thinking": false}'
+    sampling:
+      temperature: 1.0
+      top_p: 0.99
+      max_tokens: 4096
+- model: ergo-mxfp8
+  drafter: ergo-dspark
+  draft_sampler: probabilistic
+  verifier: block
+  engine: vllm
+  architecture: ErgoForCausalLM
+  speculative_method: dspark
+  num_spec_tokens: 4
+  thinking: 'off'
+  category: coding
+  acceptance_length: 3.49
+  method: measured
+  provenance:
+    source: https://github.com/SemiAnalysisAI/InferenceX/blob/4c3062beeaf6bf00536a03a52d49f9a1a0271920/inferencex-e2e/infx/golden_al_distribution/ergo-mxfp8__dspark__ergo-dspark__probabilistic-block.yaml
+    sha256: 69b8ccae6e4efcd59b392306777156dd60b3bbff4d8941693b7794ce19ca3fbd
+    run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/46791957515
+    benchmark: SPEED-Bench
+    hardware: b300
+    engine_image: 'unrecorded: the source file names no engine image'
+    tp: 8
+    settings:
+      engine: vllm
+      draft_model: Amazon-FMR/Ergo-dspark
+      draft_sample: probabilistic
+      verify: block
+      adaptive: 'false'
+      topology: chain
+      draft_precision: bf16
+      kv_cache_dtype: fp8
+      repetition_penalty: '1.0'
+      chat_template_kwargs: '{"enable_thinking": false}'
+    sampling:
+      temperature: 1.0
+      top_p: 0.99
+      max_tokens: 4096
+- model: ergo-mxfp8
+  drafter: ergo-dspark
+  draft_sampler: probabilistic
+  verifier: block
+  engine: vllm
+  architecture: ErgoForCausalLM
+  speculative_method: dspark
+  num_spec_tokens: 5
+  thinking: 'off'
+  category: coding
+  acceptance_length: 3.76
+  method: measured
+  provenance:
+    source: https://github.com/SemiAnalysisAI/InferenceX/blob/4c3062beeaf6bf00536a03a52d49f9a1a0271920/inferencex-e2e/infx/golden_al_distribution/ergo-mxfp8__dspark__ergo-dspark__probabilistic-block.yaml
+    sha256: 69b8ccae6e4efcd59b392306777156dd60b3bbff4d8941693b7794ce19ca3fbd
+    run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/46791957515
+    benchmark: SPEED-Bench
+    hardware: b300
+    engine_image: 'unrecorded: the source file names no engine image'
+    tp: 8
+    settings:
+      engine: vllm
+      draft_model: Amazon-FMR/Ergo-dspark
+      draft_sample: probabilistic
+      verify: block
+      adaptive: 'false'
+      topology: chain
+      draft_precision: bf16
+      kv_cache_dtype: fp8
+      repetition_penalty: '1.0'
+      chat_template_kwargs: '{"enable_thinking": false}'
+    sampling:
+      temperature: 1.0
+      top_p: 0.99
+      max_tokens: 4096
+- model: ergo-mxfp8
+  drafter: ergo-dspark
+  draft_sampler: probabilistic
+  verifier: block
+  engine: vllm
+  architecture: ErgoForCausalLM
+  speculative_method: dspark
+  num_spec_tokens: 6
+  thinking: 'off'
+  category: coding
+  acceptance_length: 4.1
+  method: measured
+  provenance:
+    source: https://github.com/SemiAnalysisAI/InferenceX/blob/4c3062beeaf6bf00536a03a52d49f9a1a0271920/inferencex-e2e/infx/golden_al_distribution/ergo-mxfp8__dspark__ergo-dspark__probabilistic-block.yaml
+    sha256: 69b8ccae6e4efcd59b392306777156dd60b3bbff4d8941693b7794ce19ca3fbd
+    run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/46791957515
+    benchmark: SPEED-Bench
+    hardware: b300
+    engine_image: 'unrecorded: the source file names no engine image'
+    tp: 8
+    settings:
+      engine: vllm
+      draft_model: Amazon-FMR/Ergo-dspark
+      draft_sample: probabilistic
+      verify: block
+      adaptive: 'false'
+      topology: chain
+      draft_precision: bf16
+      kv_cache_dtype: fp8
+      repetition_penalty: '1.0'
+      chat_template_kwargs: '{"enable_thinking": false}'
+    sampling:
+      temperature: 1.0
+      top_p: 0.99
+      max_tokens: 4096
+- model: ergo-mxfp8
+  drafter: ergo-dspark
+  draft_sampler: probabilistic
+  verifier: block
+  engine: vllm
+  architecture: ErgoForCausalLM
+  speculative_method: dspark
+  num_spec_tokens: 7
+  thinking: 'off'
+  category: coding
+  acceptance_length: 4.2
+  method: measured
+  provenance:
+    source: https://github.com/SemiAnalysisAI/InferenceX/blob/4c3062beeaf6bf00536a03a52d49f9a1a0271920/inferencex-e2e/infx/golden_al_distribution/ergo-mxfp8__dspark__ergo-dspark__probabilistic-block.yaml
+    sha256: 69b8ccae6e4efcd59b392306777156dd60b3bbff4d8941693b7794ce19ca3fbd
+    run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/46791957515
+    benchmark: SPEED-Bench
+    hardware: b300
+    engine_image: 'unrecorded: the source file names no engine image'
+    tp: 8
+    settings:
+      engine: vllm
+      draft_model: Amazon-FMR/Ergo-dspark
+      draft_sample: probabilistic
+      verify: block
+      adaptive: 'false'
+      topology: chain
+      draft_precision: bf16
+      kv_cache_dtype: fp8
+      repetition_penalty: '1.0'
+      chat_template_kwargs: '{"enable_thinking": false}'
+    sampling:
+      temperature: 1.0
+      top_p: 0.99
+      max_tokens: 4096
+- model: ergo-mxfp8
+  drafter: ergo-dspark
+  draft_sampler: probabilistic
+  verifier: block
+  engine: vllm
+  architecture: ErgoForCausalLM
+  speculative_method: dspark
+  num_spec_tokens: 8
+  thinking: 'off'
+  category: coding
+  acceptance_length: 4.28
+  method: measured
+  provenance:
+    source: https://github.com/SemiAnalysisAI/InferenceX/blob/4c3062beeaf6bf00536a03a52d49f9a1a0271920/inferencex-e2e/infx/golden_al_distribution/ergo-mxfp8__dspark__ergo-dspark__probabilistic-block.yaml
+    sha256: 69b8ccae6e4efcd59b392306777156dd60b3bbff4d8941693b7794ce19ca3fbd
+    run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/46791957515
+    benchmark: SPEED-Bench
+    hardware: b300
+    engine_image: 'unrecorded: the source file names no engine image'
+    tp: 8
+    settings:
+      engine: vllm
+      draft_model: Amazon-FMR/Ergo-dspark
+      draft_sample: probabilistic
+      verify: block
+      adaptive: 'false'
+      topology: chain
+      draft_precision: bf16
+      kv_cache_dtype: fp8
+      repetition_penalty: '1.0'
+      chat_template_kwargs: '{"enable_thinking": false}'
+    sampling:
+      temperature: 1.0
+      top_p: 0.99
+      max_tokens: 4096
+- model: ergo-mxfp8
+  drafter: ergo-dspark
+  draft_sampler: probabilistic
+  verifier: block
+  engine: vllm
+  architecture: ErgoForCausalLM
+  speculative_method: dspark
+  num_spec_tokens: 1
+  thinking: 'on'
+  category: coding
+  acceptance_length: 1.85
+  method: measured
+  provenance:
+    source: https://github.com/SemiAnalysisAI/InferenceX/blob/4c3062beeaf6bf00536a03a52d49f9a1a0271920/inferencex-e2e/infx/golden_al_distribution/ergo-mxfp8__dspark__ergo-dspark__probabilistic-block.yaml
+    sha256: 69b8ccae6e4efcd59b392306777156dd60b3bbff4d8941693b7794ce19ca3fbd
+    run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/46791957515
+    benchmark: SPEED-Bench
+    hardware: b300
+    engine_image: 'unrecorded: the source file names no engine image'
+    tp: 8
+    settings:
+      engine: vllm
+      draft_model: Amazon-FMR/Ergo-dspark
+      draft_sample: probabilistic
+      verify: block
+      adaptive: 'false'
+      topology: chain
+      draft_precision: bf16
+      kv_cache_dtype: fp8
+      repetition_penalty: '1.0'
+      chat_template_kwargs: '{"enable_thinking": true}'
+    sampling:
+      temperature: 1.0
+      top_p: 0.99
+      max_tokens: 4096
+- model: ergo-mxfp8
+  drafter: ergo-dspark
+  draft_sampler: probabilistic
+  verifier: block
+  engine: vllm
+  architecture: ErgoForCausalLM
+  speculative_method: dspark
+  num_spec_tokens: 2
+  thinking: 'on'
+  category: coding
+  acceptance_length: 2.52
+  method: measured
+  provenance:
+    source: https://github.com/SemiAnalysisAI/InferenceX/blob/4c3062beeaf6bf00536a03a52d49f9a1a0271920/inferencex-e2e/infx/golden_al_distribution/ergo-mxfp8__dspark__ergo-dspark__probabilistic-block.yaml
+    sha256: 69b8ccae6e4efcd59b392306777156dd60b3bbff4d8941693b7794ce19ca3fbd
+    run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/46791957515
+    benchmark: SPEED-Bench
+    hardware: b300
+    engine_image: 'unrecorded: the source file names no engine image'
+    tp: 8
+    settings:
+      engine: vllm
+      draft_model: Amazon-FMR/Ergo-dspark
+      draft_sample: probabilistic
+      verify: block
+      adaptive: 'false'
+      topology: chain
+      draft_precision: bf16
+      kv_cache_dtype: fp8
+      repetition_penalty: '1.0'
+      chat_template_kwargs: '{"enable_thinking": true}'
+    sampling:
+      temperature: 1.0
+      top_p: 0.99
+      max_tokens: 4096
+- model: ergo-mxfp8
+  drafter: ergo-dspark
+  draft_sampler: probabilistic
+  verifier: block
+  engine: vllm
+  architecture: ErgoForCausalLM
+  speculative_method: dspark
+  num_spec_tokens: 3
+  thinking: 'on'
+  category: coding
+  acceptance_length: 3.06
+  method: measured
+  provenance:
+    source: https://github.com/SemiAnalysisAI/InferenceX/blob/4c3062beeaf6bf00536a03a52d49f9a1a0271920/inferencex-e2e/infx/golden_al_distribution/ergo-mxfp8__dspark__ergo-dspark__probabilistic-block.yaml
+    sha256: 69b8ccae6e4efcd59b392306777156dd60b3bbff4d8941693b7794ce19ca3fbd
+    run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/46791957515
+    benchmark: SPEED-Bench
+    hardware: b300
+    engine_image: 'unrecorded: the source file names no engine image'
+    tp: 8
+    settings:
+      engine: vllm
+      draft_model: Amazon-FMR/Ergo-dspark
+      draft_sample: probabilistic
+      verify: block
+      adaptive: 'false'
+      topology: chain
+      draft_precision: bf16
+      kv_cache_dtype: fp8
+      repetition_penalty: '1.0'
+      chat_template_kwargs: '{"enable_thinking": true}'
+    sampling:
+      temperature: 1.0
+      top_p: 0.99
+      max_tokens: 4096
+- model: ergo-mxfp8
+  drafter: ergo-dspark
+  draft_sampler: probabilistic
+  verifier: block
+  engine: vllm
+  architecture: ErgoForCausalLM
+  speculative_method: dspark
+  num_spec_tokens: 4
+  thinking: 'on'
+  category: coding
+  acceptance_length: 3.44
+  method: measured
+  provenance:
+    source: https://github.com/SemiAnalysisAI/InferenceX/blob/4c3062beeaf6bf00536a03a52d49f9a1a0271920/inferencex-e2e/infx/golden_al_distribution/ergo-mxfp8__dspark__ergo-dspark__probabilistic-block.yaml
+    sha256: 69b8ccae6e4efcd59b392306777156dd60b3bbff4d8941693b7794ce19ca3fbd
+    run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/46791957515
+    benchmark: SPEED-Bench
+    hardware: b300
+    engine_image: 'unrecorded: the source file names no engine image'
+    tp: 8
+    settings:
+      engine: vllm
+      draft_model: Amazon-FMR/Ergo-dspark
+      draft_sample: probabilistic
+      verify: block
+      adaptive: 'false'
+      topology: chain
+      draft_precision: bf16
+      kv_cache_dtype: fp8
+      repetition_penalty: '1.0'
+      chat_template_kwargs: '{"enable_thinking": true}'
+    sampling:
+      temperature: 1.0
+      top_p: 0.99
+      max_tokens: 4096
+- model: ergo-mxfp8
+  drafter: ergo-dspark
+  draft_sampler: probabilistic
+  verifier: block
+  engine: vllm
+  architecture: ErgoForCausalLM
+  speculative_method: dspark
+  num_spec_tokens: 5
+  thinking: 'on'
+  category: coding
+  acceptance_length: 3.73
+  method: measured
+  provenance:
+    source: https://github.com/SemiAnalysisAI/InferenceX/blob/4c3062beeaf6bf00536a03a52d49f9a1a0271920/inferencex-e2e/infx/golden_al_distribution/ergo-mxfp8__dspark__ergo-dspark__probabilistic-block.yaml
+    sha256: 69b8ccae6e4efcd59b392306777156dd60b3bbff4d8941693b7794ce19ca3fbd
+    run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/46791957515
+    benchmark: SPEED-Bench
+    hardware: b300
+    engine_image: 'unrecorded: the source file names no engine image'
+    tp: 8
+    settings:
+      engine: vllm
+      draft_model: Amazon-FMR/Ergo-dspark
+      draft_sample: probabilistic
+      verify: block
+      adaptive: 'false'
+      topology: chain
+      draft_precision: bf16
+      kv_cache_dtype: fp8
+      repetition_penalty: '1.0'
+      chat_template_kwargs: '{"enable_thinking": true}'
+    sampling:
+      temperature: 1.0
+      top_p: 0.99
+      max_tokens: 4096
+- model: ergo-mxfp8
+  drafter: ergo-dspark
+  draft_sampler: probabilistic
+  verifier: block
+  engine: vllm
+  architecture: ErgoForCausalLM
+  speculative_method: dspark
+  num_spec_tokens: 6
+  thinking: 'on'
+  category: coding
+  acceptance_length: 3.96
+  method: measured
+  provenance:
+    source: https://github.com/SemiAnalysisAI/InferenceX/blob/4c3062beeaf6bf00536a03a52d49f9a1a0271920/inferencex-e2e/infx/golden_al_distribution/ergo-mxfp8__dspark__ergo-dspark__probabilistic-block.yaml
+    sha256: 69b8ccae6e4efcd59b392306777156dd60b3bbff4d8941693b7794ce19ca3fbd
+    run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/46791957515
+    benchmark: SPEED-Bench
+    hardware: b300
+    engine_image: 'unrecorded: the source file names no engine image'
+    tp: 8
+    settings:
+      engine: vllm
+      draft_model: Amazon-FMR/Ergo-dspark
+      draft_sample: probabilistic
+      verify: block
+      adaptive: 'false'
+      topology: chain
+      draft_precision: bf16
+      kv_cache_dtype: fp8
+      repetition_penalty: '1.0'
+      chat_template_kwargs: '{"enable_thinking": true}'
+    sampling:
+      temperature: 1.0
+      top_p: 0.99
+      max_tokens: 4096
+- model: ergo-mxfp8
+  drafter: ergo-dspark
+  draft_sampler: probabilistic
+  verifier: block
+  engine: vllm
+  architecture: ErgoForCausalLM
+  speculative_method: dspark
+  num_spec_tokens: 7
+  thinking: 'on'
+  category: coding
+  acceptance_length: 4.07
+  method: measured
+  provenance:
+    source: https://github.com/SemiAnalysisAI/InferenceX/blob/4c3062beeaf6bf00536a03a52d49f9a1a0271920/inferencex-e2e/infx/golden_al_distribution/ergo-mxfp8__dspark__ergo-dspark__probabilistic-block.yaml
+    sha256: 69b8ccae6e4efcd59b392306777156dd60b3bbff4d8941693b7794ce19ca3fbd
+    run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/46791957515
+    benchmark: SPEED-Bench
+    hardware: b300
+    engine_image: 'unrecorded: the source file names no engine image'
+    tp: 8
+    settings:
+      engine: vllm
+      draft_model: Amazon-FMR/Ergo-dspark
+      draft_sample: probabilistic
+      verify: block
+      adaptive: 'false'
+      topology: chain
+      draft_precision: bf16
+      kv_cache_dtype: fp8
+      repetition_penalty: '1.0'
+      chat_template_kwargs: '{"enable_thinking": true}'
+    sampling:
+      temperature: 1.0
+      top_p: 0.99
+      max_tokens: 4096
+- model: ergo-mxfp8
+  drafter: ergo-dspark
+  draft_sampler: probabilistic
+  verifier: block
+  engine: vllm
+  architecture: ErgoForCausalLM
+  speculative_method: dspark
+  num_spec_tokens: 8
+  thinking: 'on'
+  category: coding
+  acceptance_length: 4.28
+  method: measured
+  provenance:
+    source: https://github.com/SemiAnalysisAI/InferenceX/blob/4c3062beeaf6bf00536a03a52d49f9a1a0271920/inferencex-e2e/infx/golden_al_distribution/ergo-mxfp8__dspark__ergo-dspark__probabilistic-block.yaml
+    sha256: 69b8ccae6e4efcd59b392306777156dd60b3bbff4d8941693b7794ce19ca3fbd
+    run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/46791957515
+    benchmark: SPEED-Bench
+    hardware: b300
+    engine_image: 'unrecorded: the source file names no engine image'
+    tp: 8
+    settings:
+      engine: vllm
+      draft_model: Amazon-FMR/Ergo-dspark
+      draft_sample: probabilistic
+      verify: block
+      adaptive: 'false'
+      topology: chain
+      draft_precision: bf16
+      kv_cache_dtype: fp8
+      repetition_penalty: '1.0'
+      chat_template_kwargs: '{"enable_thinking": true}'
+    sampling:
+      temperature: 1.0
+      top_p: 0.99
       max_tokens: 4096
 - model: glm-5.2-fp8
   draft_sampler: default

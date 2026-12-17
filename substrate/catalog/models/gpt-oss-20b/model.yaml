@@ -1,0 +1,12 @@
+name: gpt-oss-20b
+source:
+  provider: huggingface
+  repo: openai/gpt-oss-20b
+  revision: 6cee5e81ee83917806bbde320786a8fb61efebee
+  retrieved: 2026-12-14
+licence:
+  id: Apache-2.0
+  evidence: https://huggingface.co/openai/gpt-oss-20b/raw/6cee5e81ee83917806bbde320786a8fb61efebee/README.md
+tokenizer:
+  path: tokenizer.json
+  sha256: 0614fe83cadab421296e664e1f48f4261fa8fef6e03e63bb75c20f38e37d07d3

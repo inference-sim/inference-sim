@@ -136,7 +136,7 @@ func fixtureInputsAt(t testing.TB, path string) Inputs {
 	return in
 }
 
-// draftPasses is how vLLM v0.32.0 runs an autoregressive drafter's passes, from a pool's engine block:
+// draftPasses is how the pinned vLLM runs an autoregressive drafter's passes, from a pool's engine block:
 // the engine states them (SUB-6) and the kernel prices what it is told.
 func draftPasses(dep *deployment.Deployment, pool int) (plan.FirstPassRows, plan.PassRequests) {
 	e, err := vllmsettings.Decode(dep.Pools[pool])
@@ -332,10 +332,12 @@ func editInputsEngine(in *Inputs, edit func(*engineconfig.Engine)) {
 
 // resolveMemoryUtilization gives a pool that states no gpu_memory_utilization vLLM's default for the
 // release, as blis-vllm's resolver does before it builds the kernel; the cost model resolves none
-// (SUB-6), and a fixture states only what its run stated (X19).
+// (SUB-6), and a fixture states only what its run stated (X19). The default is the one with the
+// extensible KV cache off, 0.92: the kernel's own budget (pipeline stages) is vLLM's estimate rule,
+// and the measured sizing at 1.0 is the engine's (core/kernelmodel KVMemory).
 func resolveMemoryUtilization(eng *vllmsettings.Settings, release string) {
 	if eng.GPUMemoryUtilization == 0 {
-		if d, ok := vllm.DefaultMemoryUtilization(release); ok {
+		if d, ok := vllm.DefaultMemoryUtilization(release, false); ok {
 			eng.GPUMemoryUtilization = d.Value
 		}
 	}

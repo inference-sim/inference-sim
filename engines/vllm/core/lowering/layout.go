@@ -24,7 +24,8 @@ type layout struct {
 	ExpertWidth      int
 	// MoEGroupWidth is how many ranks an MoE layer's dispatch and combine span: the
 	// expert-parallel width with expert parallelism on, and with it off, tp x pcp x dp when dp
-	// exceeds one, as vLLM v0.31.0 shares the MoE across the data-parallel ranks.
+	// exceeds one, as vLLM shares the MoE across the data-parallel ranks
+	// (flatten_tp_across_dp_and_pcp, vllm/model_executor/layers/fused_moe/config.py:1181-1190@3b3ffc97).
 	MoEGroupWidth int
 	GPUsPerNode   int
 
@@ -49,10 +50,10 @@ func geometry(pk scenario.Packaging, pool deployment.Pool) (layout, error) {
 }
 
 // moeDispatches reports whether an MoE layer runs a dispatch and combine at all. With expert
-// parallelism on, vLLM v0.31.0 runs its all-to-all kernels only when use_all2all_kernels holds:
+// parallelism on, vLLM runs its all-to-all kernels only when use_all2all_kernels holds:
 // use_ep and (dp > 1, pcp > 1, or a sequence-parallel MoE input)
-// (vllm/model_executor/layers/fused_moe/config.py:1024-1027). With it off, the naive
-// all-gather/reduce-scatter dispatch runs when dp exceeds one (moe_runner.py:797-800).
+// (vllm/model_executor/layers/fused_moe/config.py:1093-1096@3b3ffc97). With it off, the naive
+// all-gather/reduce-scatter dispatch runs when dp exceeds one (all2all_utils.py:229-241@3b3ffc97).
 func (l layout) moeDispatches() bool {
 	if l.ExpertWidth > 1 {
 		return l.ExpertWidth > max(l.TP, 1) || l.SequenceParallelMoE || l.ModelSequenceParallel

@@ -26,6 +26,9 @@ type Layout struct {
 	// MoERoutedAll2All is whether the dispatch moves routed bytes point to point, as the plan
 	// states it (plan.CollectivePlan.MoERoutedAll2All).
 	MoERoutedAll2All bool
+	// MoEDispatchInKernel is whether the MoE kernel moves the dense dispatch and combine itself, with
+	// no collective launch, as the plan states it (plan.CollectivePlan.MoEDispatchInKernel).
+	MoEDispatchInKernel bool
 
 	GPUsPerNode int
 	GPUsPerRack int
@@ -42,8 +45,8 @@ type Layout struct {
 	// rules pack decides it for the architecture the graph names. DeepSeek-V4.1 then shards
 	// its residual stream by token across the tensor-parallel ranks, and replaces each
 	// attention all-reduce with an all-gather and a reduce-scatter
-	// (vllm/models/deepseek_v41/nvidia/model.py:239-247, _use_sequence_parallel, and
-	// 579-586 at v0.31.0).
+	// (vllm/models/deepseek_v41/nvidia/model.py:313-322@3b3ffc97, _use_sequence_parallel, and
+	// 739-746@3b3ffc97; the pin's _use_sequence_parallel no longer requires pp == 1).
 	ModelSequenceParallel bool
 
 	// CustomAllReduce is whether the SM-consuming reduction kernel will run. A request
@@ -130,10 +133,10 @@ func ResolveGeometry(pk scenario.Packaging, pool deployment.Pool, fab Fabric, mo
 	//
 	// A prefill-context group is narrow but SPREAD: its members are tp ranks apart, since
 	// the engine numbers ranks DP x PP x PCP x TP with TP innermost
-	// (vllm/distributed/parallel_state.py:2054-2060, :2155-2160 at v0.31.0), so it covers
+	// (vllm/distributed/parallel_state.py:2206-2212, :2333-2338@3b3ffc97), so it covers
 	// the whole tp x pcp block. At tp=8 and pcp=2 that is two nodes for a two-rank group,
 	// which counting its width alone would call one. The decode-context group never
-	// covers more than that block either (parallel.py:563-578), so the block bounds both.
+	// covers more than that block either (vllm/config/parallel.py:765-780@3b3ffc97), so the block bounds both.
 	l.MoEGroupWidth = max(moeGroupWidth, l.ExpertWidth)
 	widest := max(l.TP, l.MoEGroupWidth, l.TP*max(l.PCP, 1))
 	if l.GPUsPerNode > 0 {

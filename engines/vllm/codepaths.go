@@ -4,6 +4,7 @@ package blisvllm
 
 import (
 	_ "embed"
+	"sync"
 
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/codepaths"
 )
@@ -17,12 +18,14 @@ import (
 //go:embed code_paths.json
 var CodePathsJSON []byte
 
-// codePaths is the embedded table, parsed once when the package is initialised.
-var codePaths, codePathsErr = codepaths.Parse("code_paths.json", CodePathsJSON)
+// codePaths parses the embedded table once, on its first use.
+var codePaths = sync.OnceValues(func() (*codepaths.Table, error) {
+	return codepaths.Parse("code_paths.json", CodePathsJSON)
+})
 
 // CodePaths returns the table, loaded through the substrate's strict loader, which recomputes
 // every path's CodeID.
-func CodePaths() (*codepaths.Table, error) { return codePaths, codePathsErr }
+func CodePaths() (*codepaths.Table, error) { return codePaths() }
 
 // CodeIDOf returns the CodeID of one code path of this release (coefficient.CodePathHost,
 // coefficient.CodePathGraphs). It is what the lowering puts in plan.HostPlan.CodeID and
@@ -30,10 +33,11 @@ func CodePaths() (*codepaths.Table, error) { return codePaths, codePathsErr }
 // the code that runs. It panics when the embedded table is unreadable or lists no such path: the
 // build is wrong, and TestTheCodePathTableLoadsAndNamesThisRelease fails first.
 func CodeIDOf(path string) string {
-	if codePathsErr != nil {
-		panic("blis-vllm: code_paths.json does not load: " + codePathsErr.Error())
+	table, err := codePaths()
+	if err != nil {
+		panic("blis-vllm: code_paths.json does not load: " + err.Error())
 	}
-	id, ok := codePaths.CodeIDOf(path)
+	id, ok := table.CodeIDOf(path)
 	if !ok {
 		panic("blis-vllm: code_paths.json lists no path " + path)
 	}

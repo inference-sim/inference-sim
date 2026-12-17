@@ -58,7 +58,7 @@ func TestAnMHCNodeRunsOnItsSequenceParallelShard(t *testing.T) {
 }
 
 // A parallel-block drafter drafts every request in the batch, prefill rows included
-// (dflash/speculator.py:363, num_query_tokens = num_reqs x num_query_per_req), so the width
+// (dflash/speculator.py:542@3b3ffc97, num_query_tokens = num_reqs x num_query_per_req), so the width
 // compared with its capture ceiling counts every request that has a token, not only the decode
 // rows. Here K = 3 and the ceiling is 6 tokens, two requests: one decode row and one prefill
 // chunk are two requests and graph; adding a second prefill chunk makes three, past the

@@ -40,6 +40,7 @@ var (
 	agxOutputRatio      float64
 )
 
+// registerAgentXReplayFlags registers the options of an agentic replay.
 func registerAgentXReplayFlags(c *cobra.Command) {
 	c.Flags().StringVar(&agxScenarioFlag, "agentic-scenario", "", `Replay an agentic harness scenario from its raw corpus instead of a TraceV2 file. "inferencex-agentx-mvp" (aiperf 0.12.0 --scenario inferencex-agentx-mvp) or "aiperf-constant-load" (aiperf 0.12.0 without --scenario: --concurrency live root sessions, recycled as they end; its load block comes from --workload-spec). Excludes --trace-header/--trace-data/--session-mode`)
 	c.Flags().StringVar(&agxWorkloadSpec, "workload-spec", "", "With --agentic-scenario: a substrate/contracts replay workload YAML (a Replay, or a document whose workload.replay is one); the flags below override it")
@@ -61,6 +62,8 @@ type agentXRun struct {
 	corpus *simworkload.AgentXCorpus
 	driver *simworkload.AgentXReplay
 	limit  int
+	// cfg is the driver's configuration.
+	cfg simworkload.AgentXReplayConfig
 }
 
 // loadReplaySpec reads a replay workload document: a bare Replay or a document with a
@@ -343,7 +346,7 @@ func buildAgentXRun(cmd *cobra.Command) (*agentXRun, []*sim.Request) {
 	if drv.Lanes() < spec.Concurrency {
 		logrus.Warnf("agentic replay: built %d lanes for concurrency %d (too few spawnable traces)", drv.Lanes(), spec.Concurrency)
 	}
-	return &agentXRun{spec: spec, corpus: corpus, driver: drv, limit: limit}, drv.Start()
+	return &agentXRun{spec: spec, corpus: corpus, driver: drv, limit: limit, cfg: cfg}, drv.Start()
 }
 
 // agxRequestTimeoutUs is the agentic driver's per-request client timeout in µs (#2064).

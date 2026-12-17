@@ -13,8 +13,10 @@ import (
 // cluster keeps the holds, the
 // block reference counts and the lease event. It maps the handoff outcomes onto those rules: a
 // completed transfer frees at its completion; a drop at transfer start (the decode side never
-// took the request) frees at once; a decode instance that became unroutable mid-transfer is a
-// vanished decode side, so the blocks are freed when the lease runs out.
+// took the request) frees at once; a decode instance that terminated mid-transfer is a vanished
+// decode side, so the blocks are freed when the lease runs out (a draining one still takes the
+// handoff, pd_drain.go); a prefill instance that terminated holds nothing, so its hold ends at
+// once.
 
 func (c *ClusterSimulator) pdKVLeaseUs() int64 { return NIXLLease(c.config.PDKVLeaseUs) }
 

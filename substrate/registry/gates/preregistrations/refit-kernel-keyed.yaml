@@ -8,7 +8,7 @@ kind: CalibrationPreRegistration
 id: refit-kernel-keyed
 partition_version: 1
 hypothesis: "Refitting the kernel-keyed coefficients, which both engines read, on the fit share of the sources below lowers the error on the lanes that run the refit kernels and raises it on no lane of either engine."
-layer: "coefficient: kernel-keyed attention, collective, primitive and recurrent sets (design section 3.2, shared across engines)"
+layer: "coefficient: kernel-keyed attention, collective, primitive and recurrent sets (design section 9.2, shared across engines)"
 predicted_change: "Relative error on tpot_us and ttft_us does not rise on any lane of either engine (margin 0), and falls on the target lanes the change names."
 coefficient_class: kernel-keyed
 coefficient_sets: [cost-model-attention, cost-model-collectives, cost-model-collectives-inferencex, cost-model-primitives, cost-model-recurrent]

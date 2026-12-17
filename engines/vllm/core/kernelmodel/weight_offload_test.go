@@ -39,6 +39,7 @@ pools:
       block_size: 128
       max_num_seqs: %d
       gpu_memory_utilization: 0.9
+      enable_extensible_kv_cache: false
       max_cudagraph_capture_size: %d
       enable_prefix_caching: true
       language_model_only: true
@@ -58,7 +59,9 @@ pools:
 // more of the rank's budget is KV. The engine's own logged pool (InferenceX's m_kv_cache_pool_tokens,
 // the server log of each run states cpu_offload_gb 26.0) is the evidence: the pool this model sizes
 // from the offload is within 2% of every logged one, where without the offload it is 2.7 times
-// smaller and the engine would have refused the run.
+// smaller and the engine would have refused the run. The scenario holds the extensible KV cache off:
+// the logged runs do not record the sizing mode, and the pool is within 2% of each with the
+// estimate rule, and 2.5-2.8% below it with the pin's measured sizing.
 func TestWeightOffloadSizesTheKVPoolTheEngineLogged(t *testing.T) {
 	for _, c := range []struct {
 		id            string

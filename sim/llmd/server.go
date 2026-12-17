@@ -219,7 +219,7 @@ func publicationKey(ems []sim.EngineMetrics) string {
 // metricsText renders an instance's published engine metrics as vLLM's Prometheus exposition.
 //
 // A data-parallel replica endpoint (#1909) serves every rank's engine, and vLLM labels each
-// engine's series with its index (vllm/v1/metrics/loggers.py:480-486, :509-584 at v0.31.0): the
+// engine's series with its index (vllm/v1/metrics/loggers.py:513-519, 541-641@3b3ffc97): the
 // router's extractor sums the waiting and running series and takes the largest KV usage.
 func (m *modelServers) metricsText(inst *cluster.InstanceSimulator) []byte {
 	now := m.g.host.Now()
@@ -254,6 +254,7 @@ func (m *modelServers) metricsText(inst *cluster.InstanceSimulator) []byte {
 	series("counter", "vllm:num_preemptions_total", func(e sim.EngineMetrics) any { return e.Preemptions })
 	fmt.Fprintf(&b, "# TYPE vllm:cache_config_info gauge\nvllm:cache_config_info{block_size=\"%d\",num_gpu_blocks=\"%d\"} 1\n",
 		m.g.host.BlockSizeTokens(), inst.TotalKVBlocks())
+	offloadSeries(&b, ems, model)
 	if maxLoRA := inst.AdapterCapacity(); maxLoRA > 0 {
 		// vLLM stamps the series with the time of the update; the extractor keeps the newest.
 		fmt.Fprintf(&b, "# TYPE vllm:lora_requests_info gauge\nvllm:lora_requests_info{max_lora=\"%d\",running_lora_adapters=%q,waiting_lora_adapters=%q} %v\n",
@@ -265,11 +266,59 @@ func (m *modelServers) metricsText(inst *cluster.InstanceSimulator) []byte {
 	return text
 }
 
+// offloadSeries renders the KV offload connector's two series the llm-d router reads, for the
+// engines that run KV offload (OffloadInfoKeys set), as vLLM's OffloadPromMetrics exposes them:
+// the deprecated vllm:kv_offload_total_bytes counter with its transfer_type label, both series
+// registered at zero when the logger starts (vllm/distributed/kv_transfer/kv_connector/v1/offloading/
+// metrics.py:149-160, 414-453@3b3ffc97), and vllm:kv_offload_config_info, value 1, one series per
+// manager series with the spec's declared labels, from the engine's first step (:27-36, 555-579,
+// 596-600@3b3ffc97). The router sizes an approximate prefix index from config_info's
+// cpu_kv_cache_size_tokens and detects offload from the counter above zero (the fork's
+// extractor/metrics/factories.go:129-142 at v1.1.0-blis.1).
+func offloadSeries(b *bytes.Buffer, ems []sim.EngineMetrics, model string) {
+	labels := func(k int, extra string) string {
+		if len(ems) == 1 {
+			return fmt.Sprintf("model_name=%q%s", model, extra)
+		}
+		return fmt.Sprintf("engine=\"%d\",model_name=%q%s", k, model, extra)
+	}
+	var counter, info bool
+	for _, e := range ems {
+		counter = counter || e.OffloadInfoKeys != nil
+		info = info || len(e.OffloadInfo) > 0
+	}
+	if counter {
+		fmt.Fprintf(b, "# TYPE vllm:kv_offload_total_bytes_total counter\n")
+		for k, e := range ems {
+			if e.OffloadInfoKeys == nil {
+				continue
+			}
+			// _TransferType (metrics.py:59-64@3b3ffc97): a load is CPU_to_GPU, a store GPU_to_CPU.
+			fmt.Fprintf(b, "vllm:kv_offload_total_bytes_total{%s} %d\n", labels(k, `,transfer_type="CPU_to_GPU"`), e.OffloadLoadBytes)
+			fmt.Fprintf(b, "vllm:kv_offload_total_bytes_total{%s} %d\n", labels(k, `,transfer_type="GPU_to_CPU"`), e.OffloadStoreBytes)
+		}
+	}
+	if info {
+		fmt.Fprintf(b, "# TYPE vllm:kv_offload_config_info gauge\n")
+		for k, e := range ems {
+			for _, series := range e.OffloadInfo {
+				var extra strings.Builder
+				for _, key := range e.OffloadInfoKeys {
+					fmt.Fprintf(&extra, ",%s=%q", key, series[key])
+				}
+				fmt.Fprintf(b, "vllm:kv_offload_config_info{%s} 1\n", labels(k, extra.String()))
+			}
+		}
+	}
+}
+
 // publishedSeries are the engine series the simulated model servers expose. A configuration that
-// requires another series is refused at startup.
+// requires another series is refused at startup. The KV offload series are exposed only by an
+// engine that runs KV offload (offloadSeries), as vLLM registers them only with its offload connector.
 var publishedSeries = []string{
 	"vllm:num_requests_waiting", "vllm:num_requests_running", "vllm:kv_cache_usage_perc",
 	"vllm:num_preemptions_total", "vllm:cache_config_info", "vllm:lora_requests_info",
+	"vllm:kv_offload_config_info", "vllm:kv_offload_total_bytes_total",
 }
 
 func isPublished(series string) bool {

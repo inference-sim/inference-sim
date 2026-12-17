@@ -18,7 +18,7 @@ func TestDPGroupStatesWhetherItsServerAnswersRenderCalls(t *testing.T) {
 	for _, stated := range []string{"", "enable_scale_out: false\n", "enable_scale_out: true\n"} {
 		want := stated == "enable_scale_out: true\n"
 		src := fmt.Sprintf("block_size: 16\nmax_num_seqs: 8\nmax_num_batched_tokens: 256\nmax_model_len: 256\n"+
-			"num_gpu_blocks: 64\nuse_v2_model_runner: false\nasync_scheduling: false\npipeline_parallel_size: 1\n"+
+			"num_gpu_blocks: 64\nasync_scheduling: false\npipeline_parallel_size: 1\n"+
 			"data_parallel_size: 2\n%s", stated)
 		var node yaml.Node
 		if err := yaml.Unmarshal([]byte(src), &node); err != nil {

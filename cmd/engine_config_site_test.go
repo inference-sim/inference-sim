@@ -430,7 +430,7 @@ func f() FrontendConfig { return FrontendConfig{N: 1} }`,
 // engineSettingGlobals are the run's engine settings the build site adopts from the vLLM engine's
 // resolution of the first pool (adoptFirstPoolEngine, applyKernelLoRAReservation): the caps,
 // pages and window the kernel priced. the vLLM engine checks each when it resolves it (vLLM's own
-// bounds, e.g. max_num_seqs >= 1, vllm/config/scheduler.py:48@5df63a72; core/kernelmodel
+// bounds, e.g. max_num_seqs >= 1, vllm/config/scheduler.py:47@3b3ffc97; core/kernelmodel
 // Model.Engine), so cmd neither checks nor compares them.
 var engineSettingGlobals = map[string]bool{
 	"totalKVBlocks": true, "blockSizeTokens": true, "maxNumSeqs": true, "maxNumBatchedTokens": true,

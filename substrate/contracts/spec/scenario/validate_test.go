@@ -169,7 +169,7 @@ func TestEngine(t *testing.T) {
 	if p := withEngine(&Engine{Kind: "vllm"}).Validate(); !p.OK() {
 		t.Errorf("a kind-only engine rejected:\n%s", p.Error())
 	}
-	if got := withEngine(&Engine{Kind: "vllm", Version: "0.33.0"}).EngineRelease(); got != "0.33.0" {
+	if got := withEngine(&Engine{Kind: "vllm", Version: "0.36.0"}).EngineRelease(); got != "0.36.0" {
 		t.Errorf("EngineRelease = %q", got)
 	}
 	if got := withEngine(nil).EngineRelease(); got != "" {

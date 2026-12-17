@@ -8,7 +8,7 @@ import (
 
 // A schedule that runs no tokens can still change the prefix cache: a decoder admitting a remote
 // prefill allocates the pull's blocks, evicting cached ones (BlockRemoved). vLLM publishes the
-// events every update_from_output takes (scheduler.py:2370-2385@5df63a72), an empty step's too,
+// events every update_from_output takes (scheduler.py:2961-2976@3b3ffc97), an empty step's too,
 // so the engine reports them with the next applied result rather than dropping or reordering
 // them: every block it stored is removed in the stream before it is stored again.
 func TestKVEventsOfAnEmptyScheduleAreReported(t *testing.T) {

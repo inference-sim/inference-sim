@@ -35,9 +35,11 @@ Usage (numpy required; any version -- legacy RandomState streams are frozen by N
 
 --check regenerates every point already in the fixture and fails on any difference. With
 --corpus it also fails if the fixture's point set differs from the corpus's.
+The committed fixtures are gzipped for SUB-13. --check compares the decompressed JSON.
 """
 
 import argparse
+import gzip
 import json
 import os
 import sys
@@ -45,7 +47,7 @@ import sys
 import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-DEFAULT_OUT = os.path.join(HERE, "..", "testdata", "inferencex-workloads", "seed0.json")
+DEFAULT_OUT = os.path.join(HERE, "..", "testdata", "inferencex-workloads", "seed0.json.gz")
 
 # The benchmark's constants, from the source cited in the module docstring.
 RANGE_RATIO = 0.8          # RANDOM_RANGE_RATIO in .github/workflows/benchmark-tmpl.yml
@@ -118,13 +120,14 @@ def render(doc):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--corpus", help="aisimulate_e2e.json; enumerates the points")
-    ap.add_argument("--out", default=DEFAULT_OUT)
+    ap.add_argument("--out", default=DEFAULT_OUT, help="fixture path (gzip for .gz, plain JSON otherwise)")
     ap.add_argument("--seed", type=int, default=0, help="numpy seed (the benchmark's is 0)")
     ap.add_argument("--check", action="store_true", help="regenerate --out and fail on any difference")
     args = ap.parse_args()
 
     if args.check:
-        with open(args.out) as f:
+        opener = gzip.open if args.out.endswith(".gz") else open
+        with opener(args.out, "rt", encoding="utf-8") as f:
             text = f.read()
         doc = json.loads(text)
         points = [(p["isl"], p["osl"], p["concurrency"]) for p in doc["points"]]
@@ -141,8 +144,14 @@ def main():
         ap.error("--corpus is required to enumerate the points (or pass --check)")
     doc = build(corpus_points(args.corpus), args.seed)
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
-    with open(args.out, "w") as f:
-        f.write(render(doc))
+    data = render(doc).encode("utf-8")
+    with open(args.out, "wb") as f:
+        if args.out.endswith(".gz"):
+            # Keep the output independent of the path and generation time.
+            with gzip.GzipFile(filename="", mode="wb", fileobj=f, compresslevel=9, mtime=0) as z:
+                z.write(data)
+        else:
+            f.write(data)
     print(f"wrote {args.out}: {len(doc['points'])} points, seed {args.seed}")
     return 0
 

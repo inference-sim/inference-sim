@@ -472,3 +472,24 @@ func TestSpeculativeConfig_Helpers(t *testing.T) {
 	assert.InDelta(t, 1.0, noGain.EffectiveTokensPerStep(), 1e-9)
 	assert.Equal(t, 5, noGain.VerifyWidth())
 }
+
+// The draft slots and lookahead are vLLM's at the pin (speculator configs under
+// vllm/v1/worker/gpu/spec_decode/@3b3ffc97): only the autoregressive draft model takes an input
+// slot; DFlash and DSpark draft in their own query pass. DFly reserves K+1 lookahead slots.
+func TestDraftSlotsAndLookaheadAreThePins(t *testing.T) {
+	for _, c := range []struct {
+		method           string
+		slots, lookahead int64
+	}{
+		{"dflash", 0, 5}, {"dspark", 0, 4}, {"dfly", 0, 5}, {"draft_model", 1, 4},
+		{"eagle", 0, 4}, {"eagle3", 0, 4}, {"mtp", 0, 4}, {"ngram", 0, 0}, {"suffix", 0, 0},
+	} {
+		s := SpeculativeConfig{K: 4, Method: c.method}
+		if got := s.DraftSlots(); got != c.slots {
+			t.Errorf("%s: DraftSlots %d, want %d", c.method, got, c.slots)
+		}
+		if got := s.LookaheadTokens(); got != c.lookahead {
+			t.Errorf("%s: LookaheadTokens %d, want %d", c.method, got, c.lookahead)
+		}
+	}
+}

@@ -12,6 +12,10 @@ global:
   weight_dtype: fp16
   architecture: OPTForCausalLM
   context_window: 2048
+  positions:
+    length_keys:
+      max_position_embeddings: 2048
+    model_type: opt
 layer_kinds:
 - id: opt_layer
   nodes:
