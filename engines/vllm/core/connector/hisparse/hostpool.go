@@ -191,22 +191,6 @@ func (p *HostPool) Release(id int) {
 // Synced reports whether a page's write-back has completed.
 func (p *HostPool) Synced(id int) bool { return p.synced[id] }
 
-// ForceFree returns a host page to the pool unconditionally — regardless of its synced, pinned or
-// released state — for when the request that owns it finishes: its blocks drop to ref_cnt 0, so any
-// in-flight write-back or restore against it is abandoned and the slot is reclaimed. It is a no-op
-// on an unallocated id, so a finish that races a completion cannot double-free.
-func (p *HostPool) ForceFree(id int) {
-	if !p.alloc[id] {
-		return
-	}
-	p.removeFromEvictQ(id)
-	delete(p.alloc, id)
-	delete(p.synced, id)
-	delete(p.released, id)
-	delete(p.pinned, id)
-	p.freeIDs = append(p.freeIDs, id)
-}
-
 // Pin records a device lease that reads a host page (a restore in flight, or a revivable GPU
 // copy): the page may not be evicted while pinned, so it leaves the free queue on its first lease.
 // It panics on a page that is not allocated, a caller error.

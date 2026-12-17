@@ -174,6 +174,18 @@ func (c *Coordinator) CompleteTransfer(jobID int) (ok bool) {
 	delete(c.jobPage, jobID)
 	p := c.pages[k]
 	if p == nil {
+		// The request finished while this transfer was in flight. vLLM does not cancel it: the spill
+		// completes and its host block becomes a cached (evictable) block via the publication branch
+		// of _complete_host_writes (coordinator.py:1038-1047@3b3ffc97). Complete it on the host pool
+		// and release the block (ref_cnt 0) so it joins the free queue as a cached block.
+		switch job.Dir {
+		case WriteBackDir:
+			c.host.Sync(job.HostID)
+		case RestoreDir:
+			c.host.Unpin(job.HostID)
+			c.h2dBytes += job.HostToDeviceBytes(c.bytesPerPage)
+		}
+		c.host.Release(job.HostID)
 		return true
 	}
 	switch job.Dir {
@@ -330,23 +342,17 @@ func (c *Coordinator) Snapshot() Snapshot {
 func (c *Coordinator) Finish(req string) {
 	c.hot.Release(req)
 	delete(c.reads, req)
-	// Cancel the request's in-flight transfers: a finished request's blocks drop to ref_cnt 0, so no
-	// worker completion will (or should) arrive for them. Clearing the job links first stops a later
-	// CompleteTransfer from finding a now-untracked page and orphaning its host block.
-	for id, ref := range c.jobPage {
-		if ref.req == req {
-			c.transfers.Complete(id)
-			delete(c.jobPage, id)
-		}
-	}
 	for k, p := range c.pages {
 		if k.req == req {
-			// The request no longer references its host page — whether the write-back completed, is
-			// still in flight, or a restore pinned it — so the slot returns to the pool (ref_cnt 0).
-			// ForceFree, not Release, because a not-yet-synced write-back target is never evictable
-			// and would otherwise leak (the bug the review caught).
-			if p.HostID() >= 0 {
-				c.host.ForceFree(p.HostID())
+			// A finished request's host prefix OUTLIVES it: a synced page becomes an evictable cached
+			// block (ref_cnt 0 -> free queue), which a later prefix hit can reuse. An in-flight
+			// write-back or restore is NOT cancelled — vLLM's free() detaches and leases the blocks so
+			// the remaining spills finish and the prefix still publishes (coordinator.py:1085-1100,
+			// and _complete_host_writes's publication branch :1038-1047@3b3ffc97). So the transfer and
+			// its jobPage link are left in place; HasPendingWork / PendingTransfers stay true until the
+			// worker completes it, and CompleteTransfer then turns the host block into a cached block.
+			if p.HostID() >= 0 && c.host.Synced(p.HostID()) {
+				c.host.Release(p.HostID())
 			}
 			delete(c.pages, k)
 		}

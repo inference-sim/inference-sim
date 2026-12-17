@@ -103,33 +103,56 @@ func TestCoordinatorReadAfterReuseRestores(t *testing.T) {
 	}
 }
 
-// Finishing a request with a write-back in flight does not leak its host page (mtoslalibu review:
-// before the fix, Finish released only synced pages, then CompleteTransfer found the page gone and
-// never freed the host block). The in-flight transfer is cancelled and the host page returns to the
-// pool (ref_cnt 0 on finish).
-func TestCoordinatorFinishDoesNotLeakInflightHostPage(t *testing.T) {
+// Finishing a request with a write-back in flight does NOT cancel the spill (vLLM free() detaches
+// and leases the blocks so the spill finishes and the prefix publishes, coordinator.py:1085-1100,
+// 1038-1047@3b3ffc97): the transfer stays pending until the worker completes it, and the host block
+// then becomes an evictable cached block — not a leak, and not a cancellation (jgchn round-2).
+func TestCoordinatorFinishKeepsInflightSpillThenCaches(t *testing.T) {
 	c := newTestCoordinator()
 	c.SealPage("r", 0)
 	job, ok := c.PlanWriteBack("r", 0) // write-back in flight, host page allocated, not yet synced
 	if !ok {
 		t.Fatal("planning the write-back failed")
 	}
-	if c.HostUsage() == 0 {
-		t.Fatal("an in-flight write-back's host page reads as 0 usage")
-	}
 	c.Finish("r")
-	if c.HostUsage() != 0 {
-		t.Fatalf("after Finish, host usage %v, want 0 (the in-flight page must not leak)", c.HostUsage())
+	// The in-flight spill is kept, not cancelled.
+	if c.PendingTransfers() != 1 || !c.HasPendingWork() {
+		t.Fatalf("Finish cancelled the in-flight spill: pending=%d work=%v, want 1 and true", c.PendingTransfers(), c.HasPendingWork())
+	}
+	// It completes: the host block becomes an evictable cached block (ref_cnt 0), so usage returns to
+	// 0 — the page neither leaks (stuck allocated) nor is cancelled.
+	if !c.CompleteTransfer(job) {
+		t.Fatal("completing the finished request's in-flight spill failed")
 	}
 	if c.PendingTransfers() != 0 {
-		t.Fatalf("Finish left %d transfers in flight, want 0 (they must be cancelled)", c.PendingTransfers())
-	}
-	// A late completion for the cancelled transfer is a harmless no-op (the page is gone).
-	if c.CompleteTransfer(job) {
-		t.Fatal("a cancelled transfer's completion was accepted; it should be unknown")
+		t.Fatalf("pending=%d after completion, want 0", c.PendingTransfers())
 	}
 	if c.HostUsage() != 0 {
-		t.Fatalf("a late completion re-leaked the host page: usage %v, want 0", c.HostUsage())
+		t.Fatalf("host usage %v after the spill completed, want 0 (the cached block is evictable)", c.HostUsage())
+	}
+}
+
+// A finished request's synced host page stays a cached block (its prefix outlives it); a later
+// write-back gets a FRESH host id, not the finished request's block, so host-page selection (an
+// oracle-matched, mutation-checked decision) is unchanged (jgchn round-2 repro).
+func TestCoordinatorFinishCachesSyncedPageKeepsFreshID(t *testing.T) {
+	c := NewCoordinatorBlocks(8, 4096, 40, 4)
+	c.SealPage("r", 0)
+	id, _ := c.PlanWriteBack("r", 0)
+	c.CompleteTransfer(id) // r/0 synced on host block 1
+	c.Finish("r")          // block 1 becomes a cached block, its id retained
+	c.Snapshot()           // drain r's planned-this-step list
+
+	c.SealPage("s", 0)
+	if _, ok := c.PlanWriteBack("s", 0); !ok {
+		t.Fatal("planning s's write-back failed")
+	}
+	snap := c.Snapshot()
+	if len(snap.Planned) != 1 {
+		t.Fatalf("planned %d transfers, want 1", len(snap.Planned))
+	}
+	if got := snap.Planned[0].HostID; got != 2 {
+		t.Fatalf("new write-back host id %d, want 2 (a fresh block; block 1 stays cached, not reused)", got)
 	}
 }
 
