@@ -51,7 +51,7 @@
 # on it.
 #
 # WHAT KEYS THEM. Each entry is keyed by the two things its value depends on besides the part
-# (M3.2 Table W row 6; design section 3.2, Table DC). scope.host_cpu lists the CPU architectures
+# (M3.2 Table W row 6; design section 9.2). scope.host_cpu lists the CPU architectures
 # of the chips the entry names (the catalog's Chip.HostCPU: x86 for the H100, H200 and their
 # siblings, grace for the GB200 and GB300), and code_ids lists the CodeIDs of the code the cost
 # prices: the host path (admission, per-token and completion work) or the launch path (eager,

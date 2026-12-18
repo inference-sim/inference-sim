@@ -1,0 +1,12 @@
+name: granite-guardian-4.1-8b
+source:
+  provider: huggingface
+  repo: ibm-granite/granite-guardian-4.1-8b
+  revision: ab01ccca5dcfb80246369a086a4a87a29198f5af
+  retrieved: 2026-12-15
+licence:
+  id: Apache-2.0
+  evidence: https://huggingface.co/ibm-granite/granite-guardian-4.1-8b/raw/ab01ccca5dcfb80246369a086a4a87a29198f5af/README.md
+tokenizer:
+  path: tokenizer.json
+  sha256: e2bad66439538cb4d5a7580680932432ed9ece9d3b8577e675512bdf11599253

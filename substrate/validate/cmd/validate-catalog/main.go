@@ -210,9 +210,8 @@ func validateModelConfigs(r *reporter, dirs []string, ids map[string]*model.Iden
 		name := filepath.Base(dir)
 		label := name + "/config.json"
 		path := filepath.Join(dir, "config.json")
-		// A model whose licence is not on the allow-list commits only the file's hash and
-		// revision (X12): model.yaml's config.sha256 stands in for the file, which the
-		// nightly fetch job retrieves with the access token.
+		// Under a licence off the allow-list (X12), model.yaml's config.sha256 stands in for the
+		// file, which the nightly fetch job retrieves with the access token.
 		if id := ids[name]; id != nil && id.Config != nil {
 			if _, err := os.Stat(path); err == nil || committedGzipped(path) {
 				r.loadFail(label, "committed although model.yaml pins it by hash (config.sha256); commit one or the other (X12)")

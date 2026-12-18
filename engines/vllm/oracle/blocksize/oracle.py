@@ -8,7 +8,7 @@ the checkout's commit. Line numbers below are the pin's, 3b3ffc977c2acdaebfd3b02
 in the strings the table records (NOT_RESOLVED and the DeepSeek-V4 note), which change only with the table.
 
 For each combination of model, GPU compute capability and KV dtype, this builds the inputs each
-attention layer hands vLLM's selector (the values come from the model's code, cited in LAYERS),
+attention layer hands vLLM's selector (by its architecture's rule over its config.json, cited in ARCHITECTURES),
 and runs vLLM's own selection and block-size code on a CPU:
 
   CudaPlatform.get_valid_backends       platforms/cuda.py:419-452   (priority list from :82)
@@ -30,9 +30,9 @@ apply to the models here: none is a hybrid model, and none sets kv_cache_dtype_s
 Usage:
     python3 -I oracle/blocksize/oracle.py <vllm checkout> table     print the table
     python3 -I oracle/blocksize/oracle.py <vllm checkout> json      print it as JSON (the Go test's input)
-    python3 -I oracle/blocksize/oracle.py <vllm checkout> check <resolve.json[.gz]> [TABLE.tsv]
+    python3 -I oracle/blocksize/oracle.py <vllm checkout> check <resolve.json[.gz]> [TABLE.tsv[.gz]]
                                                                   fail unless the committed table (gunzipped when it
-                                                                  ends in .gz), and the readable TABLE.tsv beside it
+                                                                  ends in .gz), and the readable TABLE.tsv.gz beside it
                                                                   when named, equal what it prints
 """
 import gzip
@@ -49,150 +49,177 @@ sys.path.insert(0, HERE)
 
 # A layer of a model: what get_attn_backend receives (v1/attention/selector.py:111-123).
 #   head_size, num_heads, has_sink, has_sliding_window, use_mla, use_sparse
-# cited at the model code that builds the layer, at the pin. The attention-building code of every modelled model
-# (gpt_oss, minimax_m2, llama, gemma4, mla_attention) hands the selector the same inputs at the pin as at the earlier
-# pins; the one quantization-dependent line on this path is Attention's checkpoint KV dtype (attention.py:308-311),
-# which the base quantization config answers None for (quantization/base_config.py:273-275).
-LAYERS = {
-    # vllm/model_executor/models/gpt_oss.py: Attention(num_local_attention_heads, head_dim, ...,
-    # per_layer_sliding_window=config.sliding_window on even layers, sinks=self.sinks) :176-191.
-    # head_dim 64 and 64 query heads: config.json (catalog/models/gpt-oss-120b).
-    "gpt-oss-120b": [
-        dict(head_size=64, num_heads=64, num_kv_heads=8, has_sink=True, has_sliding_window=True),
-        dict(head_size=64, num_heads=64, num_kv_heads=8, has_sink=True, has_sliding_window=False),
-    ],
-    # vllm/model_executor/models/minimax_m2.py:204-213 Attention(num_heads, head_dim, ...,
-    # per_layer_sliding_window=attn_window_size); the layer is built at :270-282 with no window.
-    "minimax-m2.5": [
-        dict(head_size=128, num_heads=48, num_kv_heads=8, has_sink=False, has_sliding_window=False),
-    ],
-    # MiniMax-M2.5-NVFP4 (nvidia/MiniMax-M2.5-NVFP4) is the same class, MiniMaxM2ForCausalLM, with
-    # the same attention shape: its config.json, fetched at the catalog's pinned revision and
-    # checked against the catalog's SHA-256 (modelconfig.py), states 48 heads, 8 KV heads, head_dim
-    # 128 and no sliding_window, layer_types or attn_window_size, as minimax-m2.5's does. Its
-    # quantization_config excludes every model.layers.N.self_attn* module and declares
-    # kv_cache_scheme {type: float, num_bits: 8}, which vLLM reads as kv_cache_quant_algo FP8
-    # (modelopt.py:374-392), so the KV cache may be fp8 where the deployment states auto. The
-    # selector's inputs are the layer's shape, bfloat16 and the KV dtype name, and the table runs
-    # every KV dtype name: it is the same size under auto and fp8, so the checkpoint's KV scheme
-    # changes no size.
-    "minimax-m2.5-nvfp4": [
-        dict(head_size=128, num_heads=48, num_kv_heads=8, has_sink=False, has_sliding_window=False),
-    ],
-    # MiniMax-M2.7 is the same class with the same attention shape (config.json: 48 heads, 8 KV
-    # heads, head_dim 128, no sliding window).
-    "minimax-m2.7": [
-        dict(head_size=128, num_heads=48, num_kv_heads=8, has_sink=False, has_sliding_window=False),
-    ],
-    # vllm/model_executor/models/llama.py:158-219: head_dim = hidden_size // heads (8192 // 64 =
-    # 128); config.json has no layer_types, so sliding_window stays None (:185-204).
-    "llama-3.1-70b-instruct": [
-        dict(head_size=128, num_heads=64, num_kv_heads=8, has_sink=False, has_sliding_window=False),
-    ],
-    # Llama-3.3-70B-Instruct (FP8 and FP4 checkpoints of nvidia/Llama-3.3-70B-Instruct-*) is the same class,
-    # LlamaForCausalLM, with the same attention shape as Llama-3.1-70B: 64 heads, 8 KV heads, hidden 8192 so
-    # head_dim 128, no sliding window or layer_types (their config.json, fetched at the catalog's pinned revision
-    # and checked against the catalog's SHA-256, modelconfig.py). The quantization changes the weights and the
-    # linear layers, not the attention layer the selector sees; the KV dtype names are run as for every model.
-    "llama-3.3-70b-instruct-fp8": [
-        dict(head_size=128, num_heads=64, num_kv_heads=8, has_sink=False, has_sliding_window=False),
-    ],
-    "llama-3.3-70b-instruct-fp4": [
-        dict(head_size=128, num_heads=64, num_kv_heads=8, has_sink=False, has_sliding_window=False),
-    ],
-    # vllm/model_executor/layers/attention/mla_attention.py:506, 545-552:
-    # head_size = kv_lora_rank + qk_rope_head_dim; get_attn_backend(..., use_mla=True,
-    # use_sparse=False, num_heads=num_heads). DeepseekV3: 128 heads, kimi-k2.5: 64 (config.json).
-    "deepseek-v3": [dict(head_size=576, num_heads=128, num_kv_heads=1, use_mla=True)],
-    "kimi-k2.5": [dict(head_size=576, num_heads=64, num_kv_heads=1, use_mla=True)],
-    # vllm/model_executor/models/gemma4.py:454-601, 708-717: each layer is built with its own
-    # per_layer_config head_dim and num_key_value_heads, and the sliding layers pass the window
-    # (per_layer_sliding_window, :601). config.json (catalog/models/gemma-4-*): the sliding layers
-    # (layer_types sliding_attention) have head_dim 256 and num_key_value_heads, and the full layers
-    # global_head_dim 512 and num_global_key_value_heads; num_kv_shared_layers is 0 and no layer
-    # has a sink. The two layer kinds can select different backends (a backend may not take a head
-    # size of 512), and both join the block pool, so both are run.
-    "gemma-4-31b-it": [
-        dict(head_size=256, num_heads=32, num_kv_heads=16, has_sink=False, has_sliding_window=True),
-        dict(head_size=512, num_heads=32, num_kv_heads=4, has_sink=False, has_sliding_window=False),
-    ],
-    "gemma-4-26b-a4b-it": [
-        dict(head_size=256, num_heads=16, num_kv_heads=8, has_sink=False, has_sliding_window=True),
-        dict(head_size=512, num_heads=16, num_kv_heads=2, has_sink=False, has_sliding_window=False),
-    ],
-    # gemma-4-26b-a4b-it-fp8-dynamic (RedHatAI/gemma-4-26B-A4B-it-FP8-dynamic) is the same architecture. Its
-    # config.json (catalog/models/gemma-4-26b-a4b-it-fp8-dynamic, read from the catalog) differs from the
-    # BF16 model's in two keys only: transformers_version, and a quantization_config (compressed-tensors,
-    # FP8 weights, dynamic FP8 per-token activations, targets Linear, kv_cache_scheme null). Every attention
-    # field above is equal. The layer builds its attention from per_layer_config (gemma4.py:454-601) and
-    # never reads the quantization config, and get_attn_backend takes no weight-quantization argument
-    # (v1/attention/selector.py:111-185): the linear layers' quantization changes the weights, not the
-    # backend or block size. The KV dtype is not changed by it: Attention takes the quantization config's
-    # kv_cache_scheme only when it is not None (layers/attention/attention.py:320-321), and it is null here,
-    # so the table's KV dtype names are run as for every model.
-    "gemma-4-26b-a4b-it-fp8-dynamic": [
-        dict(head_size=256, num_heads=16, num_kv_heads=8, has_sink=False, has_sliding_window=True),
-        dict(head_size=512, num_heads=16, num_kv_heads=2, has_sink=False, has_sliding_window=False),
-    ],
-    # vllm/models/beam/nvidia/attention.py:131-144: BeamAttention builds vLLM's Attention(num_heads, head_dim, ...,
-    # num_kv_heads, per_layer_sliding_window=config.sliding_window on the layer_types "sliding_attention" layers and
-    # None on the "full_attention" ones), with no sinks. config.json (catalog/models/beam-1.0-501b-a23b*): head_dim
-    # 128, 48 heads, 8 KV heads, sliding_window 512; layer_types has both kinds. The FP8 (compressed-tensors) and
-    # NVFP4 (modelopt) checkpoints state no kv_cache_scheme or kv_cache_quant_algo, so the KV dtype is the
-    # deployment's, which the table runs over as for every model. These are the target's layers only: with a DFlash2
-    # drafter vLLM sizes the blocks after it loads the drafter too (uniproc_executor.py:71-72), which DRAFTERS runs.
-    "beam-1.0-501b-a23b": [
-        dict(head_size=128, num_heads=48, num_kv_heads=8, has_sink=False, has_sliding_window=True),
-        dict(head_size=128, num_heads=48, num_kv_heads=8, has_sink=False, has_sliding_window=False),
-    ],
-    "beam-1.0-501b-a23b-fp8": [
-        dict(head_size=128, num_heads=48, num_kv_heads=8, has_sink=False, has_sliding_window=True),
-        dict(head_size=128, num_heads=48, num_kv_heads=8, has_sink=False, has_sliding_window=False),
-    ],
-    "beam-1.0-501b-a23b-nvfp4": [
-        dict(head_size=128, num_heads=48, num_kv_heads=8, has_sink=False, has_sliding_window=True),
-        dict(head_size=128, num_heads=48, num_kv_heads=8, has_sink=False, has_sliding_window=False),
-    ],
-}
-
-# Drafters whose layers join the selection with their targets'. vLLM sizes the blocks after it loads the target
-# and the drafter (uniproc_executor.py:71-72, multiproc_executor.py:889-890), from every attention layer's
-# backend (Platform._find_non_ssm_backends, platforms/interface.py:708-726). A row is run for each target, each
-# stated draft attention backend (None is unstated) and adaptive verification off and on.
+# The layers are not written per model: each model's come from the rule for its architecture (ARCHITECTURES),
+# applied to its config.json (the catalog's, or for a derived-only model the file fetched at the revision its
+# model.yaml pins and checked against the SHA-256 it records, modelconfig.py). Each rule restates what vLLM's model
+# code for that architecture hands Attention, cited once at the pin (file:line@3b3ffc97). A model of a new
+# architecture needs a rule; a model of a known one needs only its name in MODELS. The one quantization-dependent
+# line on this path is Attention's checkpoint KV dtype (layers/attention/attention.py:308-311), which the base
+# quantization config answers None for (quantization/base_config.py:273-275); the table runs every KV dtype name.
 #
-# beam-1.0-501b-a23b-dflash2 (method dflash): vllm/models/beam/nvidia/dflash2.py:103-111 builds vLLM's
-# Attention(num_heads, head_dim, ..., num_kv_heads, per_layer_sliding_window=config.sliding_window) on every layer,
-# with no sinks; :79-81 asserts each layer is sliding_attention and config.is_causal is false. config.json
-# (catalog/models/beam-1.0-501b-a23b-dflash2): head_dim 128, 40 heads, 8 KV heads, sliding_window 4096, 5 layers.
-# The per-rank head counts are total // tp (:73-74), as for the target. load_dflash_model builds the drafter with
-# attention_config.use_non_causal = dflash_has_any_non_causal(draft config) and attention_config.backend =
-# speculative_config.attention_backend (v1/worker/gpu/spec_decode/dflash/utils.py:24-33); the oracle runs
-# dflash_has_any_non_causal (model_executor/models/qwen3_dflash.py:88-107) on the drafter's config.json. The
-# drafter keeps the target's model_config (model_loader/utils.py:84-104 builds the model under the draft
-# VllmConfig), and the target's cache dtype unless speculative_config.kv_cache_dtype is stated (:33-40), which
-# core/vllm refuses. Under adaptive verification the selector sets use_adaptive_verification on every layer but a dspark_head one (v1/attention/selector.py:148-157),
-# so on the target's layers and on the drafter's (set_model_tag "dflash_head", dflash/utils.py:44).
-# A stated backend is checked alone and refused when invalid (CudaPlatform.get_attn_backend_cls,
-# platforms/cuda.py:471-488); the oracle calls that method for it.
-DRAFTERS = {
-    "beam-1.0-501b-a23b-dflash2": dict(
-        method="dflash",
-        targets=["beam-1.0-501b-a23b", "beam-1.0-501b-a23b-fp8", "beam-1.0-501b-a23b-nvfp4"],
-        layers=[dict(head_size=128, num_heads=40, num_kv_heads=8, has_sink=False, has_sliding_window=True)],
-    ),
-}
-# The draft attention backends run: unstated, and the one Beam's recipe states (speculative_config.attention_backend).
-DRAFT_BACKENDS = [None, "FLASH_ATTN"]
+# Shared by every non-MLA rule: a layer's window is the per_layer_sliding_window its model code passes, else
+# CacheConfig.sliding_window (layers/attention/attention.py:293-301@3b3ffc97), which EngineArgs sets to the text
+# config's sliding_window only when the config has no layer_types or every layer is sliding_attention
+# (engine/arg_utils.py:2341-2347@3b3ffc97); has_sliding_window is whether that window is set (attention.py:393), and
+# has_sink whether the layer passes sinks (attention.py:373).
 
-# Model-level facts the selection reads from the model config (config/model.py:1918-1922, from
-# transformers_utils/model_arch_config_convertor.py): is_mm_prefix_lm is true for a Gemma-4 model
-# whose text config has use_bidirectional_attention "vision" (Gemma4ModelArchConfigConvertor,
-# :819-825) unless the deployment is configuration-disabled for multimodal inputs
-# (ModelConfig._supports_multimodal_for_mm_prefix, config/model.py:1082-1107: language_model_only, or every
-# modality's limit 0 without enable_mm_embeds). The table is for the default, multimodal on;
-# core/vllm.ResolveBlockSize refuses a pool that states either. rswa_window is None unless the
-# config states it (model_arch_config_convertor.py:395-399, ModelArchConfigConvertorBase.rswa_window): no catalog model does.
-MM_PREFIX_LM = {"gemma-4-31b-it": True, "gemma-4-26b-a4b-it": True, "gemma-4-26b-a4b-it-fp8-dynamic": True}
+
+def _text(c):
+    """The text config vLLM's language model is built from: text_config when the config nests one."""
+    return c.get("text_config", c)
+
+
+def _model_window(t):
+    """CacheConfig.sliding_window (engine/arg_utils.py:2341-2347@3b3ffc97)."""
+    lt = t.get("layer_types")
+    return t.get("sliding_window") if lt is None or all(x == "sliding_attention" for x in lt) else None
+
+
+def _layer(t, head_size, num_heads, num_kv_heads, per_layer_window, has_sink):
+    window = per_layer_window if per_layer_window is not None else _model_window(t)
+    return dict(head_size=head_size, num_heads=num_heads, num_kv_heads=num_kv_heads, has_sink=has_sink,
+                has_sliding_window=window is not None)
+
+
+def _is_sliding(t, i):
+    lt = t.get("layer_types")
+    return lt is not None and lt[i] == "sliding_attention"
+
+
+def _gpt_oss(c):
+    # vllm/model_executor/models/gpt_oss.py:111, :136, :180-191@3b3ffc97: head_dim from the config, sinks on every
+    # layer (make_attention_sink), and the config's sliding_window on the even layers only (layer_idx % 2 == 0).
+    t = _text(c)
+    return [_layer(t, t["head_dim"], t["num_attention_heads"], t["num_key_value_heads"],
+                   t.get("sliding_window") if i % 2 == 0 else None, True) for i in range(t["num_hidden_layers"])]
+
+
+def _minimax_m2(c):
+    # vllm/model_executor/models/minimax_m2.py:170, :204-213, :270-282@3b3ffc97: head_dim = config.head_dim or
+    # hidden_size // heads; per_layer_sliding_window is attn_window_size, which the decoder layer never passes; no sinks.
+    t = _text(c)
+    hd = t.get("head_dim") or t["hidden_size"] // t["num_attention_heads"]
+    return [_layer(t, hd, t["num_attention_heads"], t["num_key_value_heads"], None, False)
+            for _ in range(t["num_hidden_layers"])]
+
+
+def _transformers_backend(c):
+    # LlamaForCausalLM is served by the Transformers backend at the pin (model_executor/models/registry.py:820@3b3ffc97,
+    # TransformersForCausalLM). Its Attention per layer (model_executor/models/transformers/base.py:820-910@3b3ffc97):
+    # head_size from the arch config (transformers_utils/model_arch_config_convertor.py:96-122@3b3ffc97: head_dim when
+    # set and positive, else hidden_size // num_attention_heads), the config's sliding_window on a layer_types
+    # "sliding_attention" layer, and sinks only when the attention module has them (a Llama attention has none). A
+    # config with kv_lora_rank (MLA) or hidden_size_per_head takes another branch there, which no rule here covers.
+    t = _text(c)
+    if t.get("kv_lora_rank") is not None or t.get("hidden_size_per_head") is not None:
+        raise SystemExit("the Transformers-backend rule does not cover a config with kv_lora_rank or hidden_size_per_head")
+    hd = t.get("head_dim")
+    hd = hd if hd is not None and hd > 0 else t["hidden_size"] // t["num_attention_heads"]
+    kv = t.get("num_key_value_heads", t["num_attention_heads"])
+    return [_layer(t, hd, t["num_attention_heads"], kv, t.get("sliding_window") if _is_sliding(t, i) else None, False)
+            for i in range(t["num_hidden_layers"])]
+
+
+def _granite(c):
+    # vllm/model_executor/models/granite.py:80-110, :180-183, :206-234, :267-273@3b3ffc97: head_dim = config.head_dim,
+    # else hidden_size // heads; KV heads num_key_value_heads (default the head count); granite_layer_attn_params gives
+    # the sliding_window on a layer_types "sliding_attention" layer, and sinks per attention_sinks, defaulting to
+    # whether the config has layer_types. Granite4VisionForConditionalGeneration's language model is this model on
+    # text_config (granite4_vision.py:298, :532-535@3b3ffc97); its SigLIP tower reads no KV cache.
+    t = _text(c)
+    hd = t.get("head_dim")
+    hd = hd if hd is not None else t["hidden_size"] // t["num_attention_heads"]
+    kv = t.get("num_key_value_heads", t["num_attention_heads"])
+    sink = t.get("attention_sinks", t.get("layer_types") is not None)
+    return [_layer(t, hd, t["num_attention_heads"], kv, t.get("sliding_window") if _is_sliding(t, i) else None, sink)
+            for i in range(t["num_hidden_layers"])]
+
+
+def _deepseek_mla(c):
+    # vllm/model_executor/models/deepseek_v2.py:1215-1256@3b3ffc97 builds DeepseekV2MLAAttention with
+    # num_heads=config.num_attention_heads, whose MLAAttention (layers/attention/mla_attention.py:506, :513,
+    # :545-553@3b3ffc97) has head_size kv_lora_rank + qk_rope_head_dim and one KV head, and calls get_attn_backend with
+    # use_mla=True. KimiK25ForConditionalGeneration builds DeepseekV2ForCausalLM on text_config (kimi_k25.py:381-387).
+    # A config with index_topk is the sparse (V3.2) path (deepseek_v2.py:1077, is_sparse) and one with a
+    # sliding_window passes a window; neither is modelled here.
+    t = _text(c)
+    if "index_topk" in t or t.get("sliding_window") is not None:
+        raise SystemExit("the DeepSeek MLA rule covers dense MLA without a window only")
+    if t.get("model_type") == "deepseek" or not (t.get("qk_nope_head_dim") or t.get("qk_rope_head_dim")):
+        raise SystemExit("the config is not MLA (deepseek_v2.py:1220-1222 use_mha)")
+    return [dict(head_size=t["kv_lora_rank"] + t["qk_rope_head_dim"], num_heads=t["num_attention_heads"], num_kv_heads=1,
+                 use_mla=True)]
+
+
+def _gemma4(c):
+    # vllm/model_executor/models/gemma4.py:492-499, :543, :593-611, :707-717@3b3ffc97: each layer is built with its
+    # per_layer_config head_dim and num_key_value_heads, the config's sliding_window on a "sliding_attention" layer,
+    # and no sinks. per_layer_config is the Transformers config's (not in vLLM's tree): the sliding layers take
+    # head_dim and num_key_value_heads, the full layers global_head_dim and num_global_key_value_heads, so a config
+    # without the global fields is refused rather than guessed. Both layer kinds join the block pool.
+    t = _text(c)
+    if t.get("global_head_dim") is None or t.get("num_global_key_value_heads") is None:
+        raise SystemExit("the Gemma-4 rule needs global_head_dim and num_global_key_value_heads in the config")
+    out = []
+    for i in range(t["num_hidden_layers"]):
+        s = _is_sliding(t, i)
+        hd, kv = (t["head_dim"], t["num_key_value_heads"]) if s else (t["global_head_dim"], t["num_global_key_value_heads"])
+        out.append(_layer(t, hd, t["num_attention_heads"], kv, t["sliding_window"] if s else None, False))
+    return out
+
+
+def _beam(c):
+    # vllm/models/beam/nvidia/attention.py:58-67, :119, :133-144@3b3ffc97: BeamAttention builds Attention(num_heads,
+    # head_dim = config.head_dim or hidden_size // heads, num_kv_heads, per_layer_sliding_window=config.sliding_window
+    # on a layer_types "sliding_attention" layer and None on the others), with no sinks (model.py:94 on every layer).
+    t = _text(c)
+    hd = t.get("head_dim") or t["hidden_size"] // t["num_attention_heads"]
+    return [_layer(t, hd, t["num_attention_heads"], t["num_key_value_heads"],
+                   t["sliding_window"] if _is_sliding(t, i) else None, False) for i in range(t["num_hidden_layers"])]
+
+
+def _beam_dflash2(c):
+    # vllm/models/beam/nvidia/dflash2.py:66-74, :79-81, :103-111@3b3ffc97: Attention(num_heads, config.head_dim,
+    # num_kv_heads, per_layer_sliding_window=config.sliding_window) on every layer, with no sinks; :79-81 asserts each
+    # layer is sliding_attention and config.is_causal is false.
+    t = _text(c)
+    return [_layer(t, t["head_dim"], t["num_attention_heads"], t["num_key_value_heads"], t["sliding_window"], False)
+            for _ in range(t["num_hidden_layers"])]
+
+
+def _laguna(c):
+    # vllm/model_executor/models/laguna.py:291, :300-306, :355-359, :411-421, :480-497@3b3ffc97: LagunaDecoderLayer
+    # builds LagunaAttention with the layer's head count from num_attention_heads_per_layer (else
+    # num_attention_heads), head_dim = config.head_dim or hidden_size // heads, the config's sliding_window on a
+    # layer_types "sliding_attention" layer, and sinks on a sliding layer only when swa_attention_sink_enabled.
+    # DFlashLagunaForCausalLM builds a LagunaDecoderLayer per draft layer on the draft config
+    # (laguna_dflash.py:105-121@3b3ffc97), and _get_dflash_layer_types (:44-60) requires one layer type for all.
+    t = _text(c)
+    per = t.get("num_attention_heads_per_layer")
+    out = []
+    for i in range(t["num_hidden_layers"]):
+        nh = per[i] if per is not None else t["num_attention_heads"]
+        hd = t.get("head_dim") or t["hidden_size"] // nh
+        s = _is_sliding(t, i)
+        out.append(_layer(t, hd, nh, t["num_key_value_heads"], t["sliding_window"] if s else None,
+                          bool(s and t.get("swa_attention_sink_enabled", False))))
+    return out
+
+
+def _qwen3_moe(c):
+    # vllm/model_executor/models/qwen3_moe.py:280, :310-318, :360-372@3b3ffc97: Attention(num_heads, head_dim =
+    # config.head_dim or hidden_size // heads, num_kv_heads) with no per_layer_sliding_window and no sinks.
+    t = _text(c)
+    hd = t.get("head_dim") or t["hidden_size"] // t["num_attention_heads"]
+    return [_layer(t, hd, t["num_attention_heads"], t["num_key_value_heads"], None, False)
+            for _ in range(t["num_hidden_layers"])]
+
+
+def _gemma4_mm_prefix(c):
+    # Gemma4ModelArchConfigConvertor.is_mm_prefix_lm (transformers_utils/model_arch_config_convertor.py:819-825@3b3ffc97):
+    # the text config's use_bidirectional_attention is "vision".
+    return _text(c).get("use_bidirectional_attention") == "vision"
+
 
 # DeepSeek-V4 (vllm/models/deepseek_v4) does not go through the selector. Its layers hand the platform
 # their own backend classes (DeepseekV4Attention.get_attn_backend, attention.py:819 returns backend_cls;
@@ -205,7 +232,135 @@ MM_PREFIX_LM = {"gemma-4-31b-it": True, "gemma-4-26b-a4b-it": True, "gemma-4-26b
 # versus sparse_mla.py:60-61); the oracle fails if they differ. The sparse MLA
 # class takes compute capability major 9 or 10 (sparse_mla.py:95-96); the size is independent of the
 # KV dtype and of the facts a CPU cannot discover, which enter the selector and not this path.
-DSV4_MODELS = ["deepseek-v4-pro", "deepseek-v4-pro-0813", "deepseek-v4-pro-nvfp4"]
+LAYER_BACKENDS = "layer_backends"
+
+# architectures[0] of a config.json -> (rule, is_mm_prefix_lm), or LAYER_BACKENDS for the DeepSeek-V4 path. The rule
+# returns every layer's selector inputs; is_mm_prefix_lm is the model-level fact the selection reads
+# (ModelConfig.is_mm_prefix_lm, config/model.py:1918-1922), None where the architecture's convertor answers False.
+ARCHITECTURES = {
+    "GptOssForCausalLM": (_gpt_oss, None),
+    "MiniMaxM2ForCausalLM": (_minimax_m2, None),
+    "LlamaForCausalLM": (_transformers_backend, None),
+    "GraniteForCausalLM": (_granite, None),
+    "Granite4VisionForConditionalGeneration": (_granite, None),
+    "DeepseekV3ForCausalLM": (_deepseek_mla, None),
+    "KimiK25ForConditionalGeneration": (_deepseek_mla, None),
+    "Gemma4ForConditionalGeneration": (_gemma4, _gemma4_mm_prefix),
+    "BeamForCausalLM": (_beam, None),
+    "DFlash2BeamDraftModel": (_beam_dflash2, None),
+    "LagunaForCausalLM": (_laguna, None),
+    "DFlashLagunaForCausalLM": (_laguna, None),
+    "Qwen3MoeForCausalLM": (_qwen3_moe, None),
+    "DeepseekV4ForCausalLM": LAYER_BACKENDS,
+}
+
+# The catalog models the table is run for (its rows are keyed by model name, core/vllm/blocksize.go). Adding a
+# model of a known architecture is adding its name here; its layers, drafters and flags are derived.
+MODELS = [
+    "beam-1.0-501b-a23b", "beam-1.0-501b-a23b-fp8", "beam-1.0-501b-a23b-nvfp4",
+    "deepseek-v3", "deepseek-v4-pro", "deepseek-v4-pro-0813", "deepseek-v4-pro-nvfp4",
+    "gemma-4-26b-a4b-it", "gemma-4-26b-a4b-it-fp8-dynamic", "gemma-4-31b-it",
+    "gpt-oss-120b", "gpt-oss-20b",
+    "granite-4.2-30b", "granite-guardian-4.1-8b", "granite-vision-5.0-4b",
+    "kimi-k2.5",
+    "laguna-s-2.1", "laguna-s-2.1-nvfp4",
+    "llama-3.1-70b-instruct", "llama-3.3-70b-instruct-fp4", "llama-3.3-70b-instruct-fp8",
+    "minimax-m2.5", "minimax-m2.5-nvfp4", "minimax-m2.7",
+    "qwen3-coder-480b-a35b-instruct",
+]
+
+# Drafters whose layers join the selection with their targets'. vLLM sizes the blocks after it loads the target
+# and the drafter (uniproc_executor.py:71-72, multiproc_executor.py:889-890), from every attention layer's
+# backend (Platform._find_non_ssm_backends, platforms/interface.py:708-726). A row is run for each target, each
+# stated draft attention backend (None is unstated) and adaptive verification off and on. The targets are the
+# MODELS whose model.yaml lists the drafter under drafters:, and the drafter's layers come from its own config.json
+# by its architecture's rule.
+#
+# load_dflash_model builds the drafter with attention_config.use_non_causal = dflash_has_any_non_causal(draft
+# config) and attention_config.backend = speculative_config.attention_backend
+# (v1/worker/gpu/spec_decode/dflash/utils.py:24-33); the oracle runs dflash_has_any_non_causal
+# (model_executor/models/qwen3_dflash.py:88-107) on the drafter's config.json. The drafter keeps the target's
+# model_config (model_loader/utils.py:84-104 builds the model under the draft VllmConfig), and the target's cache
+# dtype unless speculative_config.kv_cache_dtype is stated (:33-40), which core/vllm refuses. Per-rank head counts
+# are total // tp, as for the target. Under adaptive verification the selector sets use_adaptive_verification on
+# every layer but a dspark_head one (v1/attention/selector.py:148-157), so on the target's layers and on the
+# drafter's (set_model_tag "dflash_head", dflash/utils.py:44). A stated backend is checked alone and refused when
+# invalid (CudaPlatform.get_attn_backend_cls, platforms/cuda.py:471-488); the oracle calls that method for it.
+DRAFTERS = {
+    "laguna-s-2.1-dflash": dict(method="dflash"),
+    "beam-1.0-501b-a23b-dflash2": dict(method="dflash"),
+}
+# The draft attention backends run: unstated, and the one Beam's recipe states (speculative_config.attention_backend).
+DRAFT_BACKENDS = [None, "FLASH_ATTN"]
+
+# The model-level facts besides is_mm_prefix_lm (config/model.py:1918-1922, from
+# transformers_utils/model_arch_config_convertor.py): is_mm_prefix_lm holds unless the deployment is
+# configuration-disabled for multimodal inputs (ModelConfig._supports_multimodal_for_mm_prefix, config/model.py:1082-1107:
+# language_model_only, or every modality's limit 0 without enable_mm_embeds). The table is for the default,
+# multimodal on; core/vllm.ResolveBlockSize refuses a pool that states either. rswa_window is None unless the
+# config states it (model_arch_config_convertor.py:395-399, ModelArchConfigConvertorBase.rswa_window): no model here does.
+
+
+def _config(model):
+    import modelconfig
+    return json.loads(modelconfig.config_bytes(model, os.path.join(CATALOG, model)))
+
+
+def _distinct(layers):
+    """The distinct layer inputs, the sliding-window ones first, each kind in layer order. Only the set reaches
+    the size (_preferred_block_size_for_backends); the order fixes the recorded backend names and which layer's
+    head counts stand for the model (resolve_once)."""
+    out = []
+    for L in layers:
+        if L not in out:
+            out.append(L)
+    return sorted(out, key=lambda L: not L.get("has_sliding_window", False))
+
+
+def model_rule(model):
+    """(rule, mm_prefix) for the model's architecture, or LAYER_BACKENDS."""
+    arch = (_config(model).get("architectures") or [None])[0]
+    if arch not in ARCHITECTURES:
+        raise SystemExit(f"{model}: no block-size rule for architecture {arch!r} (oracle/blocksize ARCHITECTURES)")
+    return ARCHITECTURES[arch]
+
+
+def model_layers(model):
+    """The distinct selector inputs of the model's attention layers, by its architecture's rule."""
+    rule = model_rule(model)
+    if rule == LAYER_BACKENDS:
+        raise SystemExit(f"{model} takes the layer-backends path, not the selector")
+    return _distinct(rule[0](_config(model)))
+
+
+def derive():
+    """What the table is run over, derived from the catalog: the selector models' layers, the drafters' layers and
+    targets, the DeepSeek-V4 (layer-backends) models and the models with is_mm_prefix_lm."""
+    import modelconfig
+    layers, dsv4, mm = {}, [], {}
+    for m in MODELS:
+        rule = model_rule(m)
+        if rule == LAYER_BACKENDS:
+            dsv4.append(m)
+            continue
+        layers[m] = model_layers(m)
+        if rule[1] and rule[1](_config(m)):
+            mm[m] = True
+    drafters = {}
+    for d, spec in DRAFTERS.items():
+        targets = [m for m in sorted(MODELS) if d in modelconfig.drafters(m, os.path.join(CATALOG, m))]
+        drafters[d] = dict(spec, targets=targets, layers=model_layers(d))
+    return types.SimpleNamespace(layers=layers, drafters=drafters, dsv4=sorted(dsv4), mm=mm)
+
+
+_DERIVED = None
+
+
+def derived():
+    global _DERIVED
+    if _DERIVED is None:
+        _DERIVED = derive()
+    return _DERIVED
 
 # Models not resolved, with the reason. A fixture of one of these keeps its block_size refused.
 NOT_RESOLVED = {
@@ -217,10 +372,13 @@ NOT_RESOLVED = {
     "minimax-m3": "its sparse-attention layers pick MiniMaxM3SparseBackend directly "
                   "(vllm/models/minimax_m3/nvidia/model.py:1043), outside the selector",
     # DeepSeek-V4.1 (vllm/models/deepseek_v41) has its own backends (a 64- or 128-row indexer by
-    # capability family, vllm/v1/attention/backends/mla/indexer.py:318-324, deepseek_v41/sparse_mla.py:116/:312); only DeepSeek-V4 is run (DSV4_MODELS).
+    # capability family, vllm/v1/attention/backends/mla/indexer.py:318-324, deepseek_v41/sparse_mla.py:116/:312); only DeepSeek-V4 is run (LAYER_BACKENDS).
     "deepseek-v4.1-flash": "DeepSeek-V4.1 layers use their own sparse MLA and indexer backends "
                            "(vllm/models/deepseek_v41), which the oracle does not run",
     "glm-5": "its sparse MLA layers need the indexer backends' sizes (use_sparse); not modelled here",
+    "hy4-flash": "its layers use Hy4-flash's own sparse MLA and IndexPool caches, whose block size is the lcm of "
+                 "the cache's, the pool page and the window ring "
+                 "(vllm/models/hy_v4_flash/common/indexpool_cache.py:140-141); not modeled here",
     "qwen3.5-397b-a17b": "a hybrid model: its block size is aligned to the recurrent page "
                          "(platforms/interface.py:812-816, _align_hybrid_block_size :969)",
 }
@@ -377,16 +535,16 @@ def resolve_once(v, model, cap, kv_dtype, facts, tp=1, spec=None):
     def per_rank(L, **kw):
         return dict(L, num_heads=max(1, L["num_heads"] // tp), num_kv_heads=max(1, L["num_kv_heads"] // tp), **kw)
     adaptive = bool(spec and spec[2])
-    layers = [per_rank(L, adaptive=adaptive) for L in LAYERS[model]]
+    layers = [per_rank(L, adaptive=adaptive) for L in derived().layers[model]]
     if spec:
-        layers += [per_rank(L, adaptive=adaptive, non_causal=spec[3], backend=spec[1]) for L in DRAFTERS[spec[0]]["layers"]]
+        layers += [per_rank(L, adaptive=adaptive, non_causal=spec[3], backend=spec[1]) for L in derived().drafters[spec[0]]["layers"]]
     # What the layer's backend consults from the config (flashinfer.py:544-552): the head counts.
     vc.model_config = types.SimpleNamespace(
         get_num_attention_heads=lambda pc: layers[0]["num_heads"],
         get_num_kv_heads=lambda pc: layers[0]["num_kv_heads"],
         get_head_size=lambda: layers[0]["head_size"],
         hf_text_config=hf_text_config(model),
-        is_mm_prefix_lm=MM_PREFIX_LM.get(model, False), rswa_window=None, is_diffusion=False, is_hybrid=False,
+        is_mm_prefix_lm=derived().mm.get(model, False), rswa_window=None, is_diffusion=False, is_hybrid=False,
     )
     # The KV dtype backends test in their validity checks (fa_utils.py:_fa4_hd256_fallback_reason).
     vc.cache_config.cache_dtype = kv_dtype
@@ -427,10 +585,10 @@ def run(vllm_dir):
     fact_names = sorted(v.stubs.FACTS)
     rows = []
     caps = sorted(set(COMPUTE_CAPABILITY.values()))
-    for model, cap, kv in itertools.product(sorted(LAYERS), caps, KV_DTYPES):
+    for model, cap, kv in itertools.product(sorted(derived().layers), caps, KV_DTYPES):
         rows.append(combination(v, fact_names, model, cap, kv))
     for drafter in sorted(DRAFTERS):
-        d = DRAFTERS[drafter]
+        d = derived().drafters[drafter]
         non_causal = draft_non_causal(vllm_dir, drafter)
         for model, cap, kv, backend, adaptive in itertools.product(
                 d["targets"], caps, KV_DTYPES, DRAFT_BACKENDS, [False, True]):
@@ -567,7 +725,7 @@ def dsv4_rows(v, fact_names, caps, vllm_dir):
     from vllm.config import VllmConfig
     backends = dsv4_backend_classes(vllm_dir)
     rows = []
-    for model, cap, kv in itertools.product(sorted(DSV4_MODELS), caps, KV_DTYPES):
+    for model, cap, kv in itertools.product(derived().dsv4, caps, KV_DTYPES):
         gpu = "/".join(sorted(g for g, c in COMPUTE_CAPABILITY.items() if c == cap))
         by = {",".join(f"{n}=0" if not x else f"{n}=1" for n, x in zip(fact_names, vals)): None
               for vals in itertools.product([False, True], repeat=len(fact_names))}
@@ -641,8 +799,8 @@ def as_json(v, fact_names, rows):
         "assumptions": {f"{cap[0]}.{cap[1]}": {f: {"value": want, "evidence": ev} for f, (want, ev) in facts.items()}
                         for cap, facts in ASSUMED_FACTS.items()},
         "not_resolved": NOT_RESOLVED,
-        # Model-level facts the rows were run with (MM_PREFIX_LM): a pool that changes one is refused.
-        "model_flags": {m: {"is_mm_prefix_lm": True} for m in sorted(MM_PREFIX_LM) if MM_PREFIX_LM[m]},
+        # Model-level facts the rows were run with (derived().mm): a pool that changes one is refused.
+        "model_flags": {m: {"is_mm_prefix_lm": True} for m in sorted(derived().mm) if derived().mm[m]},
         # A speculative row also names its drafter (speculative); other rows carry no such key.
         "combinations": [{k: r[k] for k in ("model", "gpu", "capability", "kv_cache_dtype", "status", "path", "block_size", "backends", "assumed_facts", "by_facts", "note", "speculative") if k in r} for r in rows],
     }, indent=1, sort_keys=True) + "\n"

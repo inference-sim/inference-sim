@@ -58,11 +58,11 @@ func TestFateLedger_SecondWriteFails(t *testing.T) {
 	}
 }
 
-// SIM-8: a request identifier is never reused within a run.
+// SIM-8: a second Create of the same identifier fails.
 func TestFateLedger_IDReuseFails(t *testing.T) {
 	l := NewFateLedger()
 	mustOK(t, l.Create("r"))
-	if err := l.Create("r"); err == nil || !strings.Contains(err.Error(), "never reused") {
+	if err := l.Create("r"); err == nil || !strings.Contains(err.Error(), "created twice") {
 		t.Fatalf("second Create: err %v, want an identifier-reuse error", err)
 	}
 }

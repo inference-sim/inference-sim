@@ -377,8 +377,8 @@ InterNodeBwGBps: 0
 }
 
 // TestRunStorageTierWithARateIsRefused: a tier that states a rate or a latency is refused,
-// named by tier and by key, and the message says where the value goes (SUB-18): a fitted or
-// assumed value is a coefficient, so the catalog does not hold it.
+// named by tier and by key, and the message says where the value goes: the coefficient registry
+// (SUB-18).
 func TestRunStorageTierWithARateIsRefused(t *testing.T) {
 	for _, key := range []string{"read_bandwidth_mb_s", "write_bandwidth_mb_s", "base_latency_us"} {
 		root := catalogWith(t, map[string]string{
@@ -585,8 +585,8 @@ func TestRunLicenceCheck(t *testing.T) {
 	)
 	sum := sha256.Sum256([]byte(text))
 	sha := hex.EncodeToString(sum[:])
-	index := func(model, lic, file, src, hash, note string) string {
-		s := "models:\n  - model: " + model + "\n    licence: " + lic + "\n    texts:\n      - file: " + file +
+	index := func(model, file, src, hash, note string) string {
+		s := "models:\n  - model: " + model + "\n    texts:\n      - file: " + file +
 			"\n        source: " + src + "\n        sha256: " + hash + "\n"
 		if note != "" {
 			s += "    notice: \"" + note + "\"\n"
@@ -597,7 +597,7 @@ func TestRunLicenceCheck(t *testing.T) {
 		return map[string]string{
 			"models/tiny-llm/config.json":      validConfigJSON,
 			"models/tiny-llm/model.yaml":       model("LicenseRef-llama2", ""),
-			licences + "index.yaml":            index("tiny-llm", "LicenseRef-llama2", "LicenseRef-llama2.txt", source, sha, notice),
+			licences + "index.yaml":            index("tiny-llm", "LicenseRef-llama2.txt", source, sha, notice),
 			licences + "LicenseRef-llama2.txt": text,
 			"NOTICE":                           "Third-party files.\n\n" + notice + "\n",
 		}
@@ -624,21 +624,22 @@ func TestRunLicenceCheck(t *testing.T) {
 		{"gzipped, not allowed", map[string]string{"models/tiny-llm/config.json.gz": gzipped(validConfigJSON), "models/tiny-llm/model.yaml": model("LicenseRef-proprietary", "")}, 1, "take the derived-only path"},
 		{"gzipped, MIT, no entry", map[string]string{"models/tiny-llm/config.json.gz": gzipped(validConfigJSON), "models/tiny-llm/model.yaml": model("MIT", "")}, 1, "has no entry in licences/index.yaml"},
 		{"MIT, no entry", map[string]string{"models/tiny-llm/config.json": validConfigJSON, "models/tiny-llm/model.yaml": model("MIT", "")}, 1, "has no entry in licences/index.yaml"},
-		{"entry under another licence", with(func(f map[string]string) {
-			f[licences+"index.yaml"] = index("tiny-llm", "LicenseRef-llama3.1", "LicenseRef-llama2.txt", source, sha, notice)
-		}), 1, "lists LicenseRef-llama3.1"},
+		// The licence is model.yaml's (X7): an entry that restates it is refused, naming its home.
+		{"entry restates the licence", with(func(f map[string]string) {
+			f[licences+"index.yaml"] = strings.Replace(f[licences+"index.yaml"], "    texts:", "    licence: LicenseRef-llama2\n    texts:", 1)
+		}), 1, "model.yaml's licence.id is its home"},
 		{"text missing", with(func(f map[string]string) { delete(f, licences+"LicenseRef-llama2.txt") }), 1, "licences/LicenseRef-llama2.txt is missing"},
 		{"text hashes wrong", with(func(f map[string]string) { f[licences+"LicenseRef-llama2.txt"] = text + "edited\n" }), 1, "but the index records " + sha},
 		{"source not at the pinned revision", with(func(f map[string]string) {
-			f[licences+"index.yaml"] = index("tiny-llm", "LicenseRef-llama2", "LicenseRef-llama2.txt", "https://huggingface.co/example/Tiny-LLM/raw/main/LICENSE", sha, notice)
+			f[licences+"index.yaml"] = index("tiny-llm", "LicenseRef-llama2.txt", "https://huggingface.co/example/Tiny-LLM/raw/main/LICENSE", sha, notice)
 		}), 1, "does not name the pinned revision"},
 		{"notice not in NOTICE", with(func(f map[string]string) { f["NOTICE"] = "Third-party files.\n" }), 1, "is not in NOTICE"},
 		{"notice not in its text", with(func(f map[string]string) {
-			f[licences+"index.yaml"] = index("tiny-llm", "LicenseRef-llama2", "LicenseRef-llama2.txt", source, sha, "Something else.")
+			f[licences+"index.yaml"] = index("tiny-llm", "LicenseRef-llama2.txt", source, sha, "Something else.")
 			f["NOTICE"] += "Something else.\n"
 		}), 1, "is not in its licence text"},
 		{"entry names no model", with(func(f map[string]string) {
-			f[licences+"index.yaml"] += strings.TrimPrefix(index("gone", "MIT", "LicenseRef-llama2.txt", source, sha, ""), "models:\n")
+			f[licences+"index.yaml"] += strings.TrimPrefix(index("gone", "LicenseRef-llama2.txt", source, sha, ""), "models:\n")
 		}), 1, "lists gone, which is not a model"},
 		{"entry for a model that commits no config.json", with(func(f map[string]string) {
 			delete(f, "models/tiny-llm/config.json")

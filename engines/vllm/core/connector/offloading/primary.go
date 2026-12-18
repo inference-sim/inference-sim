@@ -145,9 +145,10 @@ func (p *CPUPrimary) ConfigInfo() map[string]any { return p.info }
 func (p *CPUPrimary) OnNewRequest(a *Access) { p.m.onNewRequest(a.a) }
 
 // IsEvictable is is_evictable (cpu/manager.py:244-248@3b3ffc97) for a cached key: no reader pins its
-// chunk.
+// chunk. It reads the active policy (self._policy.get), so it holds for ARC as it does for LRU; the
+// concrete p.m.lru is nil under ARC.
 func (p *CPUPrimary) IsEvictable(k Key) bool {
-	c := p.m.lru.get(k)
+	c := p.m.pol.get(k)
 	return c != nil && c.refCnt == 0
 }
 
@@ -157,11 +158,11 @@ func (p *CPUPrimary) IsEvictable(k Key) bool {
 func (p *CPUPrimary) DeferWriteRelease(keys []Key) []int {
 	ids := make([]int, 0, len(keys))
 	for _, k := range keys {
-		c := p.m.lru.get(k)
+		c := p.m.pol.get(k)
 		if c == nil || c.ready() {
 			panic(fmt.Sprintf("offloading: defer_write_release: key %x is not a pending write", []byte(k)))
 		}
-		p.m.lru.remove(k)
+		p.m.pol.remove(k)
 		p.m.deferred[c.id] = true
 		ids = append(ids, c.id)
 	}

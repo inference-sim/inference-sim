@@ -147,6 +147,37 @@ func TestTowerAttentionDoesNotCrossImages(t *testing.T) {
 	}
 }
 
+// An attention node after the merge attends over each image's output tokens, not its
+// patches (Granite Vision's QFormer projectors): on a 2x2 merge, a 896px image's output
+// tokens are the patches of a 448px one, so the two attend the same pairs at the same width.
+func TestOutputTokenAttentionAttendsTheOutputTokens(t *testing.T) {
+	attnOn := func(rows model.EncoderRows, window int) func(int) model.Tower {
+		return func(h int) model.Tower {
+			tw := towerOf(h)
+			tw.Embedding, tw.Projector = nil, nil
+			tw.LayerKinds = []model.EncoderLayerKind{{ID: "block", Nodes: []model.EncoderNode{
+				{Op: model.EncoderAttention, NumHeads: 16, HeadDim: 72, Window: window, Rows: rows}}}}
+			return tw
+		}
+	}
+	for _, window := range []int{0, 16} {
+		after := build(t, towerCase(t, 4, attnOn(model.RowsOutputTokens, window), sharded))
+		before := build(t, towerCase(t, 4, attnOn(model.RowsPatches, window), sharded))
+		a, err := after.EncodeTime(EncodeBatch{Images: []EncodeImage{img(896, 896)}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := before.EncodeTime(EncodeBatch{Images: []EncodeImage{img(448, 448)}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if a.Total <= 0 || a.Total != b.Total {
+			t.Errorf("window %d: attention over a 896px image's 1024 output tokens (%v) should cost what it costs over a 448px image's 1024 patches (%v)",
+				window, a.Total, b.Total)
+		}
+	}
+}
+
 func TestEncodeIsRefusedByNameWhereNothingIsPriced(t *testing.T) {
 	// The engine serves the decoder only (language_model_only): an image cannot be encoded.
 	k := build(t, towerCase(t, 4, towerOf, &plan.EncoderRun{Resident: false}))

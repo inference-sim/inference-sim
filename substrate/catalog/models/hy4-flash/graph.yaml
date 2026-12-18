@@ -1,0 +1,1361 @@
+kind: ModelGraph
+name: hy4-flash
+derived_from:
+  format: hf_config_json
+  path: config.json
+  sha256: 7d5bc3f3c80dce47e3b55c10fb39f9f1d9ccf7bd230c21f0527d7daac649753e
+  deriver_version: 1
+global:
+  hidden_size: 3072
+  vocab_size: 120832
+  tie_word_embeddings: false
+  weight_dtype: bf16
+  architecture: HYV4FlashForConditionalGeneration
+  positions:
+    length_keys:
+      max_position_embeddings: 1048576
+    model_type: hy_v4_flash
+    rope:
+      key: rope_parameters
+      nested: true
+      blocks:
+      - layer_type: sliding_attention
+        rope_type: default
+      - layer_type: deepseek_sparse_attention
+        rope_type: default
+layer_kinds:
+- id: dsa_dense
+  nodes:
+  - op: GEMM
+    role: hc_attn_fn
+    n: 8
+    k: 12288
+    weight_dtype: fp32
+  - op: Elementwise
+    role: hc_attn_mix
+    bytes_per_token: 61472
+  - op: GEMM
+    role: qkv_a_proj
+    n: 1600
+    k: 3072
+  - op: Elementwise
+    role: q_a_layernorm
+  - op: Elementwise
+    role: kv_a_layernorm
+  - op: GEMM
+    role: q_b_proj
+    n: 8192
+    k: 1024
+  - op: GEMM
+    role: index_wq_b
+    n: 2048
+    k: 1024
+  - op: GEMM
+    role: index_weights_proj
+    n: 16
+    k: 3072
+  - op: GEMM
+    role: index_wk
+    n: 128
+    k: 3072
+  - op: Elementwise
+    role: index_k_norm
+    bytes_per_token: 512
+  - op: GEMM
+    role: index_kpool_compress_gate
+    n: 256
+    k: 128
+    weight_dtype: fp32
+  - op: Elementwise
+    role: index_kpool_compress
+    bytes_per_token: 2880
+  - op: Attention
+    holds_engine_kv: false
+    role: block_index_scores
+    kind: sparse_mla
+    n_q: 16
+    n_kv: 1
+    d_h: 128
+    compress_ratio: 4
+  - op: GEMM
+    role: kv_b_proj
+    n: 14336
+    k: 512
+  - op: Attention
+    holds_engine_kv: true
+    kind: sparse_mla
+    n_q: 32
+    n_kv: 1
+    d_h: 576
+    kv_lora_rank: 512
+    qk_rope_head_dim: 64
+    sinks: true
+    index_topk: 2048
+  - op: GEMM
+    role: mla_g_proj
+    n: 8192
+    k: 3072
+  - op: Elementwise
+    role: mla_output_gate
+    bytes_per_token: 49152
+  - op: GEMM
+    role: o_proj
+    n: 3072
+    k: 8192
+  - op: AllReduce
+    role: attn_out
+  - op: Elementwise
+    role: post_attn_norm
+  - op: GEMM
+    role: hc_ffn_fn
+    n: 8
+    k: 12288
+    weight_dtype: fp32
+  - op: Elementwise
+    role: hc_ffn_mix
+    bytes_per_token: 61472
+  - op: GEMM
+    role: mlp_gate_up
+    n: 27648
+    k: 3072
+  - op: GEMM
+    role: mlp_down
+    n: 3072
+    k: 13824
+  - op: AllReduce
+    role: mlp_out
+  - op: Elementwise
+    role: post_ffn_norm
+  edges:
+  - - 0
+    - 1
+  - - 1
+    - 2
+  - - 2
+    - 3
+  - - 3
+    - 4
+  - - 4
+    - 5
+  - - 5
+    - 6
+  - - 6
+    - 7
+  - - 7
+    - 8
+  - - 8
+    - 9
+  - - 9
+    - 10
+  - - 10
+    - 11
+  - - 11
+    - 12
+  - - 12
+    - 13
+  - - 13
+    - 14
+  - - 14
+    - 15
+  - - 15
+    - 16
+  - - 16
+    - 17
+  - - 17
+    - 18
+  - - 18
+    - 19
+  - - 19
+    - 20
+  - - 20
+    - 21
+  - - 21
+    - 22
+  - - 22
+    - 23
+  - - 23
+    - 24
+  - - 24
+    - 25
+- id: dsa_moe_engram2
+  nodes:
+  - op: Gather
+    role: engram_lookup
+    rows: 164994380
+    row_bytes: 192
+    rows_per_token: 16
+    out_bytes_per_token: 3072
+    residency: host
+    residency_control: engram_cpu_offload
+    shard: heads
+  - op: GEMM
+    role: engram_wkv
+    n: 15360
+    k: 1536
+  - op: AllReduce
+    role: engram_wkv_out
+    bytes_per_token: 30720
+  - op: Elementwise
+    role: engram_gate
+    bytes_per_token: 79872
+  - op: GEMM
+    role: hc_attn_fn
+    n: 8
+    k: 12288
+    weight_dtype: fp32
+  - op: Elementwise
+    role: hc_attn_mix
+    bytes_per_token: 61472
+  - op: GEMM
+    role: qkv_a_proj
+    n: 1600
+    k: 3072
+  - op: Elementwise
+    role: q_a_layernorm
+  - op: Elementwise
+    role: kv_a_layernorm
+  - op: GEMM
+    role: q_b_proj
+    n: 8192
+    k: 1024
+  - op: GEMM
+    role: index_wq_b
+    n: 2048
+    k: 1024
+  - op: GEMM
+    role: index_weights_proj
+    n: 16
+    k: 3072
+  - op: GEMM
+    role: index_wk
+    n: 128
+    k: 3072
+  - op: Elementwise
+    role: index_k_norm
+    bytes_per_token: 512
+  - op: GEMM
+    role: index_kpool_compress_gate
+    n: 256
+    k: 128
+    weight_dtype: fp32
+  - op: Elementwise
+    role: index_kpool_compress
+    bytes_per_token: 2880
+  - op: Attention
+    holds_engine_kv: false
+    role: block_index_scores
+    kind: sparse_mla
+    n_q: 16
+    n_kv: 1
+    d_h: 128
+    compress_ratio: 4
+  - op: GEMM
+    role: kv_b_proj
+    n: 14336
+    k: 512
+  - op: Attention
+    holds_engine_kv: true
+    kind: sparse_mla
+    n_q: 32
+    n_kv: 1
+    d_h: 576
+    kv_lora_rank: 512
+    qk_rope_head_dim: 64
+    sinks: true
+    index_topk: 2048
+  - op: GEMM
+    role: mla_g_proj
+    n: 8192
+    k: 3072
+  - op: Elementwise
+    role: mla_output_gate
+    bytes_per_token: 49152
+  - op: GEMM
+    role: o_proj
+    n: 3072
+    k: 8192
+  - op: AllReduce
+    role: attn_out
+  - op: Elementwise
+    role: post_attn_norm
+  - op: GEMM
+    role: hc_ffn_fn
+    n: 8
+    k: 12288
+    weight_dtype: fp32
+  - op: Elementwise
+    role: hc_ffn_mix
+    bytes_per_token: 61472
+  - op: GEMM
+    role: router
+    n: 512
+    k: 3072
+    weight_dtype: fp32
+  - op: GEMM
+    role: routed_expert_down_proj
+    n: 1536
+    k: 3072
+  - op: GroupedGEMM
+    shared: false
+    role: experts
+    n: 1536
+    k: 3072
+    experts: 512
+    top_k: 16
+    latent_size: 1536
+  - op: GEMM
+    role: routed_expert_up_proj
+    n: 3072
+    k: 1536
+  - op: GEMM
+    role: shared_gate_up
+    n: 3072
+    k: 3072
+  - op: Elementwise
+    role: shared_act
+    bytes_per_token: 9216
+  - op: GEMM
+    role: shared_down
+    n: 3072
+    k: 1536
+  - op: All2All
+    role: moe_dispatch_combine
+  - op: AllReduce
+    role: mlp_out
+  - op: Elementwise
+    role: post_ffn_norm
+  edges:
+  - - 0
+    - 1
+  - - 1
+    - 2
+  - - 2
+    - 3
+  - - 3
+    - 4
+  - - 4
+    - 5
+  - - 5
+    - 6
+  - - 6
+    - 7
+  - - 7
+    - 8
+  - - 8
+    - 9
+  - - 9
+    - 10
+  - - 10
+    - 11
+  - - 11
+    - 12
+  - - 12
+    - 13
+  - - 13
+    - 14
+  - - 14
+    - 15
+  - - 15
+    - 16
+  - - 16
+    - 17
+  - - 17
+    - 18
+  - - 18
+    - 19
+  - - 19
+    - 20
+  - - 20
+    - 21
+  - - 21
+    - 22
+  - - 22
+    - 23
+  - - 23
+    - 24
+  - - 24
+    - 25
+  - - 25
+    - 26
+  - - 26
+    - 27
+  - - 27
+    - 28
+  - - 28
+    - 29
+  - - 29
+    - 30
+  - - 30
+    - 31
+  - - 31
+    - 32
+  - - 32
+    - 33
+  - - 33
+    - 34
+  - - 34
+    - 35
+- id: swa_moe
+  nodes:
+  - op: GEMM
+    role: hc_attn_fn
+    n: 8
+    k: 12288
+    weight_dtype: fp32
+  - op: Elementwise
+    role: hc_attn_mix
+    bytes_per_token: 61472
+  - op: GEMM
+    role: qkv_a_proj
+    n: 1600
+    k: 3072
+  - op: Elementwise
+    role: q_a_layernorm
+  - op: Elementwise
+    role: kv_a_layernorm
+  - op: GEMM
+    role: q_b_proj
+    n: 16384
+    k: 1024
+  - op: GEMM
+    role: kv_b_proj
+    n: 28672
+    k: 512
+  - op: Attention
+    holds_engine_kv: true
+    kind: sparse_mla
+    n_q: 64
+    n_kv: 1
+    d_h: 576
+    kv_lora_rank: 512
+    qk_rope_head_dim: 64
+    sinks: true
+    window: 512
+  - op: GEMM
+    role: mla_g_proj
+    n: 16384
+    k: 3072
+  - op: Elementwise
+    role: mla_output_gate
+    bytes_per_token: 98304
+  - op: GEMM
+    role: o_proj
+    n: 3072
+    k: 16384
+  - op: AllReduce
+    role: attn_out
+  - op: Elementwise
+    role: post_attn_norm
+  - op: GEMM
+    role: hc_ffn_fn
+    n: 8
+    k: 12288
+    weight_dtype: fp32
+  - op: Elementwise
+    role: hc_ffn_mix
+    bytes_per_token: 61472
+  - op: GEMM
+    role: router
+    n: 512
+    k: 3072
+    weight_dtype: fp32
+  - op: GEMM
+    role: routed_expert_down_proj
+    n: 1536
+    k: 3072
+  - op: GroupedGEMM
+    shared: false
+    role: experts
+    n: 1536
+    k: 3072
+    experts: 512
+    top_k: 16
+    latent_size: 1536
+  - op: GEMM
+    role: routed_expert_up_proj
+    n: 3072
+    k: 1536
+  - op: GEMM
+    role: shared_gate_up
+    n: 3072
+    k: 3072
+  - op: Elementwise
+    role: shared_act
+    bytes_per_token: 9216
+  - op: GEMM
+    role: shared_down
+    n: 3072
+    k: 1536
+  - op: All2All
+    role: moe_dispatch_combine
+  - op: AllReduce
+    role: mlp_out
+  - op: Elementwise
+    role: post_ffn_norm
+  edges:
+  - - 0
+    - 1
+  - - 1
+    - 2
+  - - 2
+    - 3
+  - - 3
+    - 4
+  - - 4
+    - 5
+  - - 5
+    - 6
+  - - 6
+    - 7
+  - - 7
+    - 8
+  - - 8
+    - 9
+  - - 9
+    - 10
+  - - 10
+    - 11
+  - - 11
+    - 12
+  - - 12
+    - 13
+  - - 13
+    - 14
+  - - 14
+    - 15
+  - - 15
+    - 16
+  - - 16
+    - 17
+  - - 17
+    - 18
+  - - 18
+    - 19
+  - - 19
+    - 20
+  - - 20
+    - 21
+  - - 21
+    - 22
+  - - 22
+    - 23
+  - - 23
+    - 24
+- id: dsa_moe
+  nodes:
+  - op: GEMM
+    role: hc_attn_fn
+    n: 8
+    k: 12288
+    weight_dtype: fp32
+  - op: Elementwise
+    role: hc_attn_mix
+    bytes_per_token: 61472
+  - op: GEMM
+    role: qkv_a_proj
+    n: 1600
+    k: 3072
+  - op: Elementwise
+    role: q_a_layernorm
+  - op: Elementwise
+    role: kv_a_layernorm
+  - op: GEMM
+    role: q_b_proj
+    n: 8192
+    k: 1024
+  - op: GEMM
+    role: index_wq_b
+    n: 2048
+    k: 1024
+  - op: GEMM
+    role: index_weights_proj
+    n: 16
+    k: 3072
+  - op: GEMM
+    role: index_wk
+    n: 128
+    k: 3072
+  - op: Elementwise
+    role: index_k_norm
+    bytes_per_token: 512
+  - op: GEMM
+    role: index_kpool_compress_gate
+    n: 256
+    k: 128
+    weight_dtype: fp32
+  - op: Elementwise
+    role: index_kpool_compress
+    bytes_per_token: 2880
+  - op: Attention
+    holds_engine_kv: false
+    role: block_index_scores
+    kind: sparse_mla
+    n_q: 16
+    n_kv: 1
+    d_h: 128
+    compress_ratio: 4
+  - op: GEMM
+    role: kv_b_proj
+    n: 14336
+    k: 512
+  - op: Attention
+    holds_engine_kv: true
+    kind: sparse_mla
+    n_q: 32
+    n_kv: 1
+    d_h: 576
+    kv_lora_rank: 512
+    qk_rope_head_dim: 64
+    sinks: true
+    index_topk: 2048
+  - op: GEMM
+    role: mla_g_proj
+    n: 8192
+    k: 3072
+  - op: Elementwise
+    role: mla_output_gate
+    bytes_per_token: 49152
+  - op: GEMM
+    role: o_proj
+    n: 3072
+    k: 8192
+  - op: AllReduce
+    role: attn_out
+  - op: Elementwise
+    role: post_attn_norm
+  - op: GEMM
+    role: hc_ffn_fn
+    n: 8
+    k: 12288
+    weight_dtype: fp32
+  - op: Elementwise
+    role: hc_ffn_mix
+    bytes_per_token: 61472
+  - op: GEMM
+    role: router
+    n: 512
+    k: 3072
+    weight_dtype: fp32
+  - op: GEMM
+    role: routed_expert_down_proj
+    n: 1536
+    k: 3072
+  - op: GroupedGEMM
+    shared: false
+    role: experts
+    n: 1536
+    k: 3072
+    experts: 512
+    top_k: 16
+    latent_size: 1536
+  - op: GEMM
+    role: routed_expert_up_proj
+    n: 3072
+    k: 1536
+  - op: GEMM
+    role: shared_gate_up
+    n: 3072
+    k: 3072
+  - op: Elementwise
+    role: shared_act
+    bytes_per_token: 9216
+  - op: GEMM
+    role: shared_down
+    n: 3072
+    k: 1536
+  - op: All2All
+    role: moe_dispatch_combine
+  - op: AllReduce
+    role: mlp_out
+  - op: Elementwise
+    role: post_ffn_norm
+  edges:
+  - - 0
+    - 1
+  - - 1
+    - 2
+  - - 2
+    - 3
+  - - 3
+    - 4
+  - - 4
+    - 5
+  - - 5
+    - 6
+  - - 6
+    - 7
+  - - 7
+    - 8
+  - - 8
+    - 9
+  - - 9
+    - 10
+  - - 10
+    - 11
+  - - 11
+    - 12
+  - - 12
+    - 13
+  - - 13
+    - 14
+  - - 14
+    - 15
+  - - 15
+    - 16
+  - - 16
+    - 17
+  - - 17
+    - 18
+  - - 18
+    - 19
+  - - 19
+    - 20
+  - - 20
+    - 21
+  - - 21
+    - 22
+  - - 22
+    - 23
+  - - 23
+    - 24
+  - - 24
+    - 25
+  - - 25
+    - 26
+  - - 26
+    - 27
+  - - 27
+    - 28
+  - - 28
+    - 29
+  - - 29
+    - 30
+  - - 30
+    - 31
+- id: swa_moe_engram12
+  nodes:
+  - op: Gather
+    role: engram_lookup
+    rows: 164999008
+    row_bytes: 192
+    rows_per_token: 16
+    out_bytes_per_token: 3072
+    residency: host
+    residency_control: engram_cpu_offload
+    shard: heads
+  - op: GEMM
+    role: engram_wkv
+    n: 15360
+    k: 1536
+  - op: AllReduce
+    role: engram_wkv_out
+    bytes_per_token: 30720
+  - op: Elementwise
+    role: engram_gate
+    bytes_per_token: 79872
+  - op: GEMM
+    role: hc_attn_fn
+    n: 8
+    k: 12288
+    weight_dtype: fp32
+  - op: Elementwise
+    role: hc_attn_mix
+    bytes_per_token: 61472
+  - op: GEMM
+    role: qkv_a_proj
+    n: 1600
+    k: 3072
+  - op: Elementwise
+    role: q_a_layernorm
+  - op: Elementwise
+    role: kv_a_layernorm
+  - op: GEMM
+    role: q_b_proj
+    n: 16384
+    k: 1024
+  - op: GEMM
+    role: kv_b_proj
+    n: 28672
+    k: 512
+  - op: Attention
+    holds_engine_kv: true
+    kind: sparse_mla
+    n_q: 64
+    n_kv: 1
+    d_h: 576
+    kv_lora_rank: 512
+    qk_rope_head_dim: 64
+    sinks: true
+    window: 512
+  - op: GEMM
+    role: mla_g_proj
+    n: 16384
+    k: 3072
+  - op: Elementwise
+    role: mla_output_gate
+    bytes_per_token: 98304
+  - op: GEMM
+    role: o_proj
+    n: 3072
+    k: 16384
+  - op: AllReduce
+    role: attn_out
+  - op: Elementwise
+    role: post_attn_norm
+  - op: GEMM
+    role: hc_ffn_fn
+    n: 8
+    k: 12288
+    weight_dtype: fp32
+  - op: Elementwise
+    role: hc_ffn_mix
+    bytes_per_token: 61472
+  - op: GEMM
+    role: router
+    n: 512
+    k: 3072
+    weight_dtype: fp32
+  - op: GEMM
+    role: routed_expert_down_proj
+    n: 1536
+    k: 3072
+  - op: GroupedGEMM
+    shared: false
+    role: experts
+    n: 1536
+    k: 3072
+    experts: 512
+    top_k: 16
+    latent_size: 1536
+  - op: GEMM
+    role: routed_expert_up_proj
+    n: 3072
+    k: 1536
+  - op: GEMM
+    role: shared_gate_up
+    n: 3072
+    k: 3072
+  - op: Elementwise
+    role: shared_act
+    bytes_per_token: 9216
+  - op: GEMM
+    role: shared_down
+    n: 3072
+    k: 1536
+  - op: All2All
+    role: moe_dispatch_combine
+  - op: AllReduce
+    role: mlp_out
+  - op: Elementwise
+    role: post_ffn_norm
+  edges:
+  - - 0
+    - 1
+  - - 1
+    - 2
+  - - 2
+    - 3
+  - - 3
+    - 4
+  - - 4
+    - 5
+  - - 5
+    - 6
+  - - 6
+    - 7
+  - - 7
+    - 8
+  - - 8
+    - 9
+  - - 9
+    - 10
+  - - 10
+    - 11
+  - - 11
+    - 12
+  - - 12
+    - 13
+  - - 13
+    - 14
+  - - 14
+    - 15
+  - - 15
+    - 16
+  - - 16
+    - 17
+  - - 17
+    - 18
+  - - 18
+    - 19
+  - - 19
+    - 20
+  - - 20
+    - 21
+  - - 21
+    - 22
+  - - 22
+    - 23
+  - - 23
+    - 24
+  - - 24
+    - 25
+  - - 25
+    - 26
+  - - 26
+    - 27
+  - - 27
+    - 28
+- id: dsa_moe_engram22
+  nodes:
+  - op: Gather
+    role: engram_lookup
+    rows: 165004086
+    row_bytes: 192
+    rows_per_token: 16
+    out_bytes_per_token: 3072
+    residency: host
+    residency_control: engram_cpu_offload
+    shard: heads
+  - op: GEMM
+    role: engram_wkv
+    n: 15360
+    k: 1536
+  - op: AllReduce
+    role: engram_wkv_out
+    bytes_per_token: 30720
+  - op: Elementwise
+    role: engram_gate
+    bytes_per_token: 79872
+  - op: GEMM
+    role: hc_attn_fn
+    n: 8
+    k: 12288
+    weight_dtype: fp32
+  - op: Elementwise
+    role: hc_attn_mix
+    bytes_per_token: 61472
+  - op: GEMM
+    role: qkv_a_proj
+    n: 1600
+    k: 3072
+  - op: Elementwise
+    role: q_a_layernorm
+  - op: Elementwise
+    role: kv_a_layernorm
+  - op: GEMM
+    role: q_b_proj
+    n: 8192
+    k: 1024
+  - op: GEMM
+    role: index_wq_b
+    n: 2048
+    k: 1024
+  - op: GEMM
+    role: index_weights_proj
+    n: 16
+    k: 3072
+  - op: GEMM
+    role: index_wk
+    n: 128
+    k: 3072
+  - op: Elementwise
+    role: index_k_norm
+    bytes_per_token: 512
+  - op: GEMM
+    role: index_kpool_compress_gate
+    n: 256
+    k: 128
+    weight_dtype: fp32
+  - op: Elementwise
+    role: index_kpool_compress
+    bytes_per_token: 2880
+  - op: Attention
+    holds_engine_kv: false
+    role: block_index_scores
+    kind: sparse_mla
+    n_q: 16
+    n_kv: 1
+    d_h: 128
+    compress_ratio: 4
+  - op: GEMM
+    role: kv_b_proj
+    n: 14336
+    k: 512
+  - op: Attention
+    holds_engine_kv: true
+    kind: sparse_mla
+    n_q: 32
+    n_kv: 1
+    d_h: 576
+    kv_lora_rank: 512
+    qk_rope_head_dim: 64
+    sinks: true
+    index_topk: 2048
+  - op: GEMM
+    role: mla_g_proj
+    n: 8192
+    k: 3072
+  - op: Elementwise
+    role: mla_output_gate
+    bytes_per_token: 49152
+  - op: GEMM
+    role: o_proj
+    n: 3072
+    k: 8192
+  - op: AllReduce
+    role: attn_out
+  - op: Elementwise
+    role: post_attn_norm
+  - op: GEMM
+    role: hc_ffn_fn
+    n: 8
+    k: 12288
+    weight_dtype: fp32
+  - op: Elementwise
+    role: hc_ffn_mix
+    bytes_per_token: 61472
+  - op: GEMM
+    role: router
+    n: 512
+    k: 3072
+    weight_dtype: fp32
+  - op: GEMM
+    role: routed_expert_down_proj
+    n: 1536
+    k: 3072
+  - op: GroupedGEMM
+    shared: false
+    role: experts
+    n: 1536
+    k: 3072
+    experts: 512
+    top_k: 16
+    latent_size: 1536
+  - op: GEMM
+    role: routed_expert_up_proj
+    n: 3072
+    k: 1536
+  - op: GEMM
+    role: shared_gate_up
+    n: 3072
+    k: 3072
+  - op: Elementwise
+    role: shared_act
+    bytes_per_token: 9216
+  - op: GEMM
+    role: shared_down
+    n: 3072
+    k: 1536
+  - op: All2All
+    role: moe_dispatch_combine
+  - op: AllReduce
+    role: mlp_out
+  - op: Elementwise
+    role: post_ffn_norm
+  edges:
+  - - 0
+    - 1
+  - - 1
+    - 2
+  - - 2
+    - 3
+  - - 3
+    - 4
+  - - 4
+    - 5
+  - - 5
+    - 6
+  - - 6
+    - 7
+  - - 7
+    - 8
+  - - 8
+    - 9
+  - - 9
+    - 10
+  - - 10
+    - 11
+  - - 11
+    - 12
+  - - 12
+    - 13
+  - - 13
+    - 14
+  - - 14
+    - 15
+  - - 15
+    - 16
+  - - 16
+    - 17
+  - - 17
+    - 18
+  - - 18
+    - 19
+  - - 19
+    - 20
+  - - 20
+    - 21
+  - - 21
+    - 22
+  - - 22
+    - 23
+  - - 23
+    - 24
+  - - 24
+    - 25
+  - - 25
+    - 26
+  - - 26
+    - 27
+  - - 27
+    - 28
+  - - 28
+    - 29
+  - - 29
+    - 30
+  - - 30
+    - 31
+  - - 31
+    - 32
+  - - 32
+    - 33
+  - - 33
+    - 34
+  - - 34
+    - 35
+- id: swa_moe_engram32
+  nodes:
+  - op: Gather
+    role: engram_lookup
+    rows: 165008942
+    row_bytes: 192
+    rows_per_token: 16
+    out_bytes_per_token: 3072
+    residency: host
+    residency_control: engram_cpu_offload
+    shard: heads
+  - op: GEMM
+    role: engram_wkv
+    n: 15360
+    k: 1536
+  - op: AllReduce
+    role: engram_wkv_out
+    bytes_per_token: 30720
+  - op: Elementwise
+    role: engram_gate
+    bytes_per_token: 79872
+  - op: GEMM
+    role: hc_attn_fn
+    n: 8
+    k: 12288
+    weight_dtype: fp32
+  - op: Elementwise
+    role: hc_attn_mix
+    bytes_per_token: 61472
+  - op: GEMM
+    role: qkv_a_proj
+    n: 1600
+    k: 3072
+  - op: Elementwise
+    role: q_a_layernorm
+  - op: Elementwise
+    role: kv_a_layernorm
+  - op: GEMM
+    role: q_b_proj
+    n: 16384
+    k: 1024
+  - op: GEMM
+    role: kv_b_proj
+    n: 28672
+    k: 512
+  - op: Attention
+    holds_engine_kv: true
+    kind: sparse_mla
+    n_q: 64
+    n_kv: 1
+    d_h: 576
+    kv_lora_rank: 512
+    qk_rope_head_dim: 64
+    sinks: true
+    window: 512
+  - op: GEMM
+    role: mla_g_proj
+    n: 16384
+    k: 3072
+  - op: Elementwise
+    role: mla_output_gate
+    bytes_per_token: 98304
+  - op: GEMM
+    role: o_proj
+    n: 3072
+    k: 16384
+  - op: AllReduce
+    role: attn_out
+  - op: Elementwise
+    role: post_attn_norm
+  - op: GEMM
+    role: hc_ffn_fn
+    n: 8
+    k: 12288
+    weight_dtype: fp32
+  - op: Elementwise
+    role: hc_ffn_mix
+    bytes_per_token: 61472
+  - op: GEMM
+    role: router
+    n: 512
+    k: 3072
+    weight_dtype: fp32
+  - op: GEMM
+    role: routed_expert_down_proj
+    n: 1536
+    k: 3072
+  - op: GroupedGEMM
+    shared: false
+    role: experts
+    n: 1536
+    k: 3072
+    experts: 512
+    top_k: 16
+    latent_size: 1536
+  - op: GEMM
+    role: routed_expert_up_proj
+    n: 3072
+    k: 1536
+  - op: GEMM
+    role: shared_gate_up
+    n: 3072
+    k: 3072
+  - op: Elementwise
+    role: shared_act
+    bytes_per_token: 9216
+  - op: GEMM
+    role: shared_down
+    n: 3072
+    k: 1536
+  - op: All2All
+    role: moe_dispatch_combine
+  - op: AllReduce
+    role: mlp_out
+  - op: Elementwise
+    role: post_ffn_norm
+  edges:
+  - - 0
+    - 1
+  - - 1
+    - 2
+  - - 2
+    - 3
+  - - 3
+    - 4
+  - - 4
+    - 5
+  - - 5
+    - 6
+  - - 6
+    - 7
+  - - 7
+    - 8
+  - - 8
+    - 9
+  - - 9
+    - 10
+  - - 10
+    - 11
+  - - 11
+    - 12
+  - - 12
+    - 13
+  - - 13
+    - 14
+  - - 14
+    - 15
+  - - 15
+    - 16
+  - - 16
+    - 17
+  - - 17
+    - 18
+  - - 18
+    - 19
+  - - 19
+    - 20
+  - - 20
+    - 21
+  - - 21
+    - 22
+  - - 22
+    - 23
+  - - 23
+    - 24
+  - - 24
+    - 25
+  - - 25
+    - 26
+  - - 26
+    - 27
+  - - 27
+    - 28
+stack:
+  prologue:
+  - dsa_dense
+  - dsa_moe_engram2
+  - swa_moe
+  - swa_moe
+  - swa_moe
+  - dsa_moe
+  - swa_moe
+  - swa_moe
+  - swa_moe
+  - dsa_moe
+  - swa_moe
+  - swa_moe_engram12
+  - swa_moe
+  - dsa_moe
+  - swa_moe
+  - swa_moe
+  - swa_moe
+  - dsa_moe
+  - swa_moe
+  - swa_moe
+  - swa_moe
+  - dsa_moe_engram22
+  - swa_moe
+  - swa_moe
+  - swa_moe
+  - dsa_moe
+  - swa_moe
+  - swa_moe
+  - swa_moe
+  - dsa_moe
+  - swa_moe
+  - swa_moe_engram32
+  pattern:
+  - swa_moe
+  - dsa_moe
+  - swa_moe
+  - swa_moe
+  repeat: 2
+  epilogue:
+  - swa_moe
+  - dsa_moe
+modality: text_decoder_of_multimodal
+encoder:
+  towers: []
+  omitted:
+  - modality: image
+    reason: the hy_v4 vision encoder has no tower builder yet; the text path is priced
+    issue: inference-sim/inference-sim#3082
+head:
+- op: GEMM
+  role: hc_head_fn
+  n: 4
+  k: 12288
+  weight_dtype: fp32
+- op: Elementwise
+  role: hc_head_mix
+  bytes_per_token: 36880
+- op: GEMM
+  role: lm_head
+  n: 120832
+  k: 3072

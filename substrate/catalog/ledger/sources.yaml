@@ -48,31 +48,1712 @@ sources:
     units: units/inferencex.jsonl.gz
     # Records InferenceX published after the pinned dump, pinned by record id and by the SHA-256
     # of each record's content (D3). The ingest tool fetches them from the API, refuses any
-    # whose content differs, and adds their units to the one unit list; no value is committed
-    # (X12). Add one with `ledger pin-supplement`; remove it when a pinned revision holds its
-    # records. The licence entry below covers them, as it does the dump.
+    # whose content differs or that the API no longer serves, and adds their units to the one
+    # unit list; no value is committed (X12). Add them with `ledger feed` (a supplement per
+    # upstream run/attempt) or a single run with `ledger pin-supplement`; remove one when a
+    # pinned revision holds its records, or when the API stops serving it (see README,
+    # "Records published after the pinned dump"). The licence entry below covers them, as the dump.
     supplements:
-      - id: h200-dsv41flash-vllm-v0-33-0
+      - id: run-39942082663-attempt-1
         kind: api_records
-        url: https://inferencex.semianalysis.com/api/v1/benchmarks?model=DeepSeek-V4.1-Flash
-        run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/42341901521/attempts/1
+        url: https://inferencex.semianalysis.com/api/v1/benchmarks?model=MiniMax-M3.1-Flash
+        run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/39942082663/attempts/1
         records:
-          - {id: 447774, sha256: 3683c15db69e29532a1db00f92a7066e2e9020ae6de38611d68a3016e5701401}
-          - {id: 447775, sha256: 36e7bbe46eec5cb678be75b88d22021e5e61ea5e12fa479e71a2f6e9f7cb1fd2}
-          - {id: 447776, sha256: cb9ab431b79cecb05b2d6bc3a678ddd8aed5ab9f4f29efb04abb122ff9a4abcb}
-          - {id: 447777, sha256: bdc1674ab31fd96d8dad705b18e54ef51e2a1b7895a0af48b477b07c7d4082c3}
-          - {id: 447778, sha256: 054c7efdb8122d5efe00a3234c0b4aa7d7db939b96c812478477cb773b8b16c0}
-          - {id: 447779, sha256: 664704fddad0072d3bccf7a288e22e1d4c39835de64d6707b2b20f41ea15841e}
-          - {id: 447780, sha256: 9a5856b38796f16c98bcda94318c4b64d890e80cafea050c3e33e176cc9f9546}
-          - {id: 447781, sha256: 18e4dfaaf61426bf4dfdadf42ccf124700bafe93b9b10dc55566326b416d6d9b}
-          - {id: 447782, sha256: 35afd786168b952e49409820d6daff5373654b6843e1738cf4f923c4649c2910}
-          - {id: 447783, sha256: 36018ede0680a0df9f430bf122af47b05305dafee6449e9b24e0d921a937bf01}
-          - {id: 447784, sha256: 03b64996819bba0145e36f1ef51432cc66762f139c84ff5ea77ebc28882724ba}
-          - {id: 447785, sha256: 1d1424c550d1b3ce6a77976bd8b30fe37e26c3c7608138883796e2e04cdfa801}
-          - {id: 447786, sha256: 3c8444f75b299d71c8f0189e3c364fc3239e3184ac9e68b8d71e92ad998c9410}
-          - {id: 447787, sha256: c4ebfd91805bc6c3e9806e0a3ffce0f5e2b8a5def0ecfc654df042c7680f38cf}
-          - {id: 447788, sha256: 00f1ad17e3a923e52b17a2784f71b5b865af0f0439ac4046d34039c22fd6dcc7}
-          - {id: 447789, sha256: 59f12344295e7667f7fdc9529b3d66c6d2e67941361f3375ec342121f59275f8}
+          - id: 446262
+            sha256: cebd9a2358d346fa925c9ca1d06c1f748539ab78d42a90ae6255a675137671ed
+          - id: 446263
+            sha256: 3ac9fa6720edb1af1597f2393667d0a0236bf7a00bb60fa7686dec7d3749b4d4
+          - id: 446264
+            sha256: 34d18f56edec6992fb0bfec9a4ccb8f898e40aa263b879b166c7a40cad419a1e
+          - id: 446265
+            sha256: 2dc7e49841521e7f96a18d477c1ef582f6488c114312cb907368930d937aedb5
+          - id: 446266
+            sha256: ec27878280e33ee0a96755a68a6bf7bc173480c1121f0202ae71c5f4c8c8a76e
+          - id: 446267
+            sha256: 69f67f3d5674586aa88e9ab126281ef66bc097eba0d25d5933833b61ec99b3b1
+          - id: 446268
+            sha256: 63c0089a0ffb503e55347f5f2446bbfc55dd4d76bdc684f921d5a61f3d47c0b4
+      - id: run-40340506758-attempt-3
+        kind: api_records
+        url: https://inferencex.semianalysis.com/api/v1/benchmarks?model=MiniMax-M3.1-Flash
+        run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/40340506758/attempts/3
+        records:
+          - id: 446734
+            sha256: e7776afd94c22bacf45315207f1d826d26f5c14f23d669725ad64ea7804ca4a9
+          - id: 446735
+            sha256: 5393d1fddc66d97e2ff962cdf1f96449755aa35cc8c09484171c80f0ca7a9cc9
+          - id: 446736
+            sha256: 46476c277df1b86fcb5b8c27a60e573ab35e169eb8f0565d4851b4da252334ae
+          - id: 446737
+            sha256: 0ec6a6fa904d1064c30719a7cf6dfa442c3f4b80ec477ba25d20e1f8341f2735
+          - id: 446738
+            sha256: 5071fd30192243e2e1fadc520d963d8722f3819d66da7e0a655d215c6e6e1421
+          - id: 446739
+            sha256: b2f52080c64ee080f29997b78265627d73a334f57847cfa342bbb967876df131
+          - id: 446740
+            sha256: 552f9d06bb8281aeeb6ede084f0ff1a21f19012bd7e96535fcb789003b74b5d5
+          - id: 446741
+            sha256: 379763547818f3decd0d3c15fd7c803a7e917a0747d6430e5d0493ad0b1039c8
+          - id: 446742
+            sha256: 2c1670a5dc45d66c7343ed5d77f74a58636edafe37cc82f3fdc6fbd86520d8b2
+          - id: 446743
+            sha256: f9262f2ea2f53a28f28e6151b813ac48cdd25e157bd1d591fdf744f36bc18e2d
+          - id: 446744
+            sha256: b55e492a34d770d2f5fddb496ed1f47184ad8c3d4e747b70bdf3387657c483d3
+          - id: 446745
+            sha256: 86480914a2030967be12ee7a5f6d9fd57428fd73e1c266da29eeb805f045f88c
+          - id: 446746
+            sha256: ff67e1bc9a954963278f3772f8a4610637db41f1280dfdbbaf84dd5f416735c4
+      - id: run-40634232927-attempt-2
+        kind: api_records
+        url: https://inferencex.semianalysis.com/api/v1/benchmarks?model=MiniMax-M3.1-Flash
+        run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/40634232927/attempts/2
+        records:
+          - id: 446795
+            sha256: 63957e260d63ac5ed48b39b8a81cc801220d73364e6b21100f795d639a7755a6
+          - id: 446796
+            sha256: 14aed008f9ec5874cc33a38ec6d2a4918270d507e8de0fc0e667c7afd404f624
+          - id: 446797
+            sha256: 7cc42839630ebc151ebc482010cbe41783ff41862bf0014e67e5be9446d33635
+          - id: 446798
+            sha256: eb8ead700f81c4af6403c55a52569e8e52cd650a38513f407fffb4962801ccfc
+          - id: 446799
+            sha256: f6f83629506a839f1033651277dbd5dd548be5909190d7da57e0bfbaecff9f30
+          - id: 446800
+            sha256: 649c3d20b9745c4fe3e1a05781468d0d1d8d23c5bcc94d6b03635fe9b27ab20d
+          - id: 446801
+            sha256: a0a4e0459642f379d1f585d17c9942c9c63ce367a17bdb4d45dee79929109f31
+          - id: 446802
+            sha256: 354039d6a265cdbf730cde24928df0fa586216cc2548b9fa6072b43840d49995
+          - id: 446803
+            sha256: c7c972986896cfdfe2edbebf53c6556f906c2d78e4fe686839ed22260e06dc36
+          - id: 446804
+            sha256: 441644c79af50f7568c9519a43d03e904a1d4b32231689647c4da26b0c0ed86c
+          - id: 446805
+            sha256: bec38e9717b7a05a4548a68e7adcda6c4515acd85937e9d77fee0e93e684bc31
+          - id: 446806
+            sha256: b26a0545cbb3f3ebe51f9ccf8296af7ca29a43d1b760911e316fec21210cf1d0
+          - id: 446807
+            sha256: 1ac89994b2b80e9aa09f38a625dbe3442403849a6ea516bc45e1cb0f7573de97
+          - id: 446808
+            sha256: 6c5e8c55c1cb9e3629907ed4482a214689f96e90c4ccd69d2cd7a573141eca09
+          - id: 446809
+            sha256: 3df507d5318b376d0b8a350af4acedc482d3de2f60f27b44f277a95caae91f73
+          - id: 446810
+            sha256: 834f2ee714d6034889782f1058d6c12bd1c6496a23cc06aa020da16cc82d933e
+          - id: 446811
+            sha256: 254e32b08c2c67828fc24f04e5bffafaa0d3e1743f3bc1b03761c09eb20beec5
+      - id: run-40739120064-attempt-1
+        kind: api_records
+        url: https://inferencex.semianalysis.com/api/v1/benchmarks?model=MiniMax-M3.1-Flash
+        run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/40739120064/attempts/1
+        records:
+          - id: 446812
+            sha256: 461176671f40b72f61cf3926362998e7a136012590e23fd93e7918755b25df09
+          - id: 446813
+            sha256: 525f7463500e6e175d9ba473fe11afe0165ca7580e56193a4dd3a2bf41fae862
+          - id: 446814
+            sha256: 2534041390d2d55ba5c471bbee8def60b5886531dbf28bc3bc8c41572b3d339b
+          - id: 446815
+            sha256: b3bb10c3cda0c02062a8cc9f6b64e38d60cb814c061e97b8b1f9c50fd0d209c7
+          - id: 446816
+            sha256: 06b2cb3b76925bfb3ed51d74a8bf0961cc5d777d82884c33326ec4a369800852
+          - id: 446817
+            sha256: 6e3114a144ef38f0d9927bde634301039b5023e8f98677d94877ac1b97e55a00
+          - id: 446818
+            sha256: e188a51a4ce050730ed96e46f98aef76949df5ee69347080ea16f234d14718d8
+          - id: 446819
+            sha256: c8d4191b9703ea7b7daa748673b149a5d72a40435350dae31dd852ac86536738
+          - id: 446820
+            sha256: 75606ddd425d5b73db43baf0295f160549eac5e85986a851c759d6a8a9e78729
+          - id: 446821
+            sha256: 1963a3f6ea568ab088a06dc6bede98eca32fa2879108e79eaf28d3222c2c5384
+          - id: 446822
+            sha256: a88304f21bf5c05c6c1cf4aa9b07b42c15a5de4c55ca783bf0a1331a6ce8c316
+          - id: 446823
+            sha256: 498792e88b0ce96fabc4fc7bd021ef6e43f61866aada3572e1e1902714d9b4ec
+          - id: 446824
+            sha256: 01d2a66e76fc7f204101c7da6967d34c27c96e75fd1945de78a5fc8d497612ac
+      - id: run-40739166138-attempt-1
+        kind: api_records
+        url: https://inferencex.semianalysis.com/api/v1/benchmarks?model=MiniMax-M3.1-Flash
+        run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/40739166138/attempts/1
+        records:
+          - id: 446871
+            sha256: f68baf41ead029e9e52e7d2120e135da717d35dbb65d8c7e1095abb3b3211b46
+          - id: 446872
+            sha256: 2522db86f6eef5ca4886d1717e8088c63e2e430686a54464104eff12e51248cc
+          - id: 446873
+            sha256: fdd70eea4d962e89a0eae4b040865d352c281dcb9bdabf5a4d66663ec815b74b
+          - id: 446874
+            sha256: cb39ca55da8b869aaefa088f90d23dae2e422dcea4bf47f07e3f23cf52ae2a96
+          - id: 446875
+            sha256: bdd6bb5a7d690d651baa83077b24ccfdc54160e9246c7638c57f32940c26b93a
+          - id: 446876
+            sha256: da336c650df4be5be937fbc1086bbf4ce2e2c03fdfb354f31c3126f60d965cf5
+          - id: 446877
+            sha256: 886ae375f6305a2164eb6d1e7f9d7693687d1e1aed334602e40c11ecf44fded8
+          - id: 446878
+            sha256: 2a457dbe20d66a495620f7fe397a54518f21e47d17de9219ff835528074469fe
+          - id: 446879
+            sha256: 3be0aa218fd63946ded7e9763e61935d97fff6b43d8aacb4a622544e07bb721e
+          - id: 446880
+            sha256: 9dd111fb8eab6121f098ed7d91ee5c0c52c854a6f2cb841f9ed2ccf7285669c8
+          - id: 446881
+            sha256: d980884bc018edd4d223a8b8701a81748ea21f7e5d42a6b81a0e462e542070a8
+          - id: 446882
+            sha256: 7f85bdb4d896ad6e85e908f8559b35427740969c4e64834e3a097fcd926f10f8
+          - id: 446883
+            sha256: c61536dc1c936e483e8fa0c8b22cfb6a4198727e138f1b57e2429cfd0189276d
+          - id: 446884
+            sha256: 2d878ea7e677e1ef9c0009e3fd52134bfb01fa4de4b5e15863699d7a910e6a36
+          - id: 446885
+            sha256: fde2583f3a26db65efb40088722ba8b4512faacdddd72980b810bb30ced38353
+          - id: 446886
+            sha256: 0d6b2f395ba753be59f61eb323e2c714ee02ecbc4842ec72e488e51a10628a87
+      - id: run-40739138596-attempt-1
+        kind: api_records
+        url: https://inferencex.semianalysis.com/api/v1/benchmarks?model=MiniMax-M3.1-Flash
+        run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/40739138596/attempts/1
+        records:
+          - id: 446887
+            sha256: 180f5df5f5caacb3d13de5f589dba3ffd650d3e8cc36fd021b9a2e18e8ef627d
+          - id: 446888
+            sha256: ef2be0a932ba0e7980ef96809dfb17cd791bc8e8d85dd71f28ad01bc59e6b4d1
+          - id: 446889
+            sha256: ed5c5142699dfd1a950e99bda90574c96a61e1cfce1c6f434865d420ac6cdfda
+          - id: 446890
+            sha256: d71701cfc1e9fe84de2b8249fd652c35737fd1a6047fb110b5f35ff2a68c042a
+          - id: 446891
+            sha256: cd1cf05f5e7f51a5e28c6b4ec2e63421f3d930e6d29c5c0f87dd642c149d6ca9
+          - id: 446892
+            sha256: 864d3e0b33637105206c552df839a20b8cba290ad0cbd510103e4ed1e163c6a9
+          - id: 446893
+            sha256: f1dff4fb538c5a0b1e828801042c271f6a63409715d7616fe52c0545b5073f74
+          - id: 446894
+            sha256: 0dbb8345336718725b56668e597453d6ac856f29a2ed4d064a915f185f0c31b8
+          - id: 446895
+            sha256: ab1cf9cb4b5d8f5f78193b91b82e697eb16aa500f39f281f0abe149a8be7d33d
+          - id: 446896
+            sha256: f1d865e2e739111e89afb1c8def5a06c31b3850003bd8fb8fa0f1d6a9a3422b0
+          - id: 446897
+            sha256: c9995f96875796e0309dcc8a9c3e66dc0fbc05561ae69d88d5371e79ecf110c0
+          - id: 446898
+            sha256: e3c3ae5ec4b1e5289997dfa89c99da4334f4b85e78994010cdaa7835ef412411
+          - id: 446899
+            sha256: 0d0ece1e14b9059274e544f7834e6221430be5a0bdaff634513d3901e3e7acd0
+      - id: run-40895671658-attempt-1
+        kind: api_records
+        url: https://inferencex.semianalysis.com/api/v1/benchmarks?model=MiniMax-M3.1-Flash
+        run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/40895671658/attempts/1
+        records:
+          - id: 446900
+            sha256: 5c3fff6402bf517c5bb2c693ca9cf99f069f175fb9c44209c0ccab694beed770
+          - id: 446901
+            sha256: 3bd225b2a8e9982aa97df20108f348eee5ebb90493bffed6113b2f9b39566eaa
+          - id: 446902
+            sha256: 1f740488fa963febd3609ba843b976335e7a39b0d9e25403c50043ebe6321f31
+          - id: 446903
+            sha256: 296c45140d760c918e074fc14b51924b342dd8c8a379977167f0cf319c2c9dc8
+          - id: 446904
+            sha256: deb2c0ab7273cdab6f3119cc281b241eae55cab7cd6999e9d4ad4c8f49d1c85c
+          - id: 446905
+            sha256: 0a259a9772169031a2e8310949d70c9388f8a8b15bbff0177324b7fbff9ae907
+      - id: run-41054395691-attempt-2
+        kind: api_records
+        url: https://inferencex.semianalysis.com/api/v1/benchmarks?model=MiniMax-M3.1-Flash
+        run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/41054395691/attempts/2
+        records:
+          - id: 446977
+            sha256: 6d9605b9e46ed7184513578d29d7f5b4bbd6916c08a008f3849c80ccfad46694
+          - id: 446978
+            sha256: 0b7e26ac35b450ae50246ed7a82af94f324c41875b239c2305e4f2d0fd32a799
+          - id: 446979
+            sha256: 8a8ebed288de2bd89947422ed6c9785f4eeae3c02d30d1fee144c36e0fd622fa
+          - id: 446980
+            sha256: e8f2c7b55f4983b065f9a401eefb4c411cc1196f432e7a79020ffc8717c2feb8
+          - id: 446981
+            sha256: a8ead02a62d1f5ecc9f253ce630790d873373c163eb6f6fe04f96cd935cfdf88
+          - id: 446982
+            sha256: 28ff31c049688ab3e5158c989e33f9e10d3066a59ee05e280cb0396120f9560b
+          - id: 446983
+            sha256: cd245be8c6ded2e331e46df92c6c6d9b6ead86017feced8f11cbf69596834ca0
+          - id: 446984
+            sha256: 3148b2bdcd8ec0a0eaca89d30cafea55c2423e01a5a06608fce42fc2231b1c10
+      - id: run-41085412898-attempt-3
+        kind: api_records
+        url: https://inferencex.semianalysis.com/api/v1/benchmarks?model=MiniMax-M3.1-Flash
+        run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/41085412898/attempts/3
+        records:
+          - id: 446985
+            sha256: 35b11a567f2061ff1f1b212fe94a007e8c7cb6a57319c736489beb9fdde8cbb1
+          - id: 446986
+            sha256: f395e8d07002a54558202303fbe1f40320c08c08c3d5e5374233140df295254b
+          - id: 446987
+            sha256: 4ac4c7573912b1fb67ad1138c6897c913f41223e79aedd283c0e1587f74cbe1e
+          - id: 446988
+            sha256: f4222697dce7d5eb2385239e1a71d0dc2a80490595dfe0c8b92b68d7739840de
+          - id: 446989
+            sha256: dbb1e30c9f31db665b5d850b47335b45ad0b8fc35f24e3d934495b67a195736d
+          - id: 446990
+            sha256: 042968b56d1623381cee05e123e22685b5a58b798cd82a366cced8ec5adf52a0
+          - id: 446991
+            sha256: 9034b12bb43f82d57ed80ad425cf7cdbddafe23bbd1d1af7f8d570292ebf58c0
+          - id: 446992
+            sha256: 5db13c121b4c087949dfebb72b5d2081740a64c70f17425ee31b670b786d82bd
+          - id: 446993
+            sha256: 2cbe75baf24119c423c59c61e945d60bf135548ac8452e011ec66666fe9f9bde
+          - id: 446994
+            sha256: 17dd0127cdf86c7484d0851eaceaa45f2769616da1588c19ffa8134a1beb92ec
+          - id: 446995
+            sha256: 708ea6a83feca17e0a54663481f3c8fc338022c34bb62c70367d18af6c109cb8
+          - id: 446996
+            sha256: 547096e861d65d6c57bdb1168c87fac240644bfb299bac650f0b1ced96413c93
+          - id: 446997
+            sha256: 8e1a2705fdc4dc0084da0c9d5b945c9bea46d5cae897982eadacf1c3597bff33
+      - id: run-41277894342-attempt-4
+        kind: api_records
+        url: https://inferencex.semianalysis.com/api/v1/benchmarks?model=MiniMax-M3.1-Flash
+        run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/41277894342/attempts/4
+        records:
+          - id: 447038
+            sha256: 1c90ad421e8a1044555c4e7244c831e47044d7cdfaa8ac02c55b332ec157adc0
+          - id: 447039
+            sha256: 132c4cae8884a3775f69353a58f70afb4f41ce4fe9b0bf40cf08786fe43089b5
+          - id: 447040
+            sha256: 4abdeabf9fa2395b2c51942f3365e187b61b332db651090c3eaadda26aaf8700
+          - id: 447041
+            sha256: 087d07492d9df101467ffc6a67af6b1cd439fefd265a9acb451635b293896689
+          - id: 447042
+            sha256: 82cad44048af001d1358c0d8f35d78fe0d7c37158ec0f461d48285c4771fc860
+          - id: 447043
+            sha256: 328c6a0f3443aa26a4f57c339bf7f4e094dafc274478ab0d0239e85e39fdd5b2
+          - id: 447044
+            sha256: 7d2558110af4b3a6820261b5aba619f7041186a6237aed5a27b4e831008c30cf
+          - id: 447045
+            sha256: b0d5e760f9041410bf22022d69e679aa93f4098569d1a2686e53e2c2bf8e4916
+      - id: run-41488743791-attempt-1
+        kind: api_records
+        url: https://inferencex.semianalysis.com/api/v1/benchmarks?model=MiniMax-M3.1-Flash
+        run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/41488743791/attempts/1
+        records:
+          - id: 447150
+            sha256: 0e45559e6cf47383e0a9597786cbdf9312809bf6f2d587fad8b6b0f869763d75
+          - id: 447151
+            sha256: 28108640b1f0bd7f7e6aadfaec82ccc463807b3a514cace99a2dfb0d9b6626bb
+          - id: 447152
+            sha256: a73a5d7fdb601d96dfa10aa1cf3bb7e4cbaa38404e00575d0940311ae7068071
+          - id: 447153
+            sha256: 0cb6e8d1d3d615c17159e4a8530dac5687f729d5bf0eba4dc85a2a24d103193b
+          - id: 447154
+            sha256: b836da048098ef07335bf3e424ce4f64df29e68f67ccca1240047d7b88fc4ca2
+          - id: 447155
+            sha256: fb2e5b350e7c83a286ff1771402af821ba16d49f3de99cd4dbf51f761fa00fe8
+          - id: 447156
+            sha256: 76bf4f94f094634e30bcf3ed12726d4b1d5e595bbbb1ee082ee89048cb84c30b
+          - id: 447157
+            sha256: 2e21237d2c99d8efbffb34fb264837b6bd8373ad6d8a614b8ae9c913f4c5acd4
+      - id: run-41552552280-attempt-1
+        kind: api_records
+        url: https://inferencex.semianalysis.com/api/v1/benchmarks?model=MiniMax-M3.1-Flash
+        run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/41552552280/attempts/1
+        records:
+          - id: 447158
+            sha256: a3cb21d2846c0d7f3bd8d3d10e9b18c85754cb22b4319dffb50b6ebf61ca7fb6
+          - id: 447159
+            sha256: a0619464f751a53a27455f36f6db1560018bb8ca8a219312964541159cd1d26a
+          - id: 447160
+            sha256: 60735b28f1d69d5213813ba866b9e7a9e5c4cd372f6c2672a0c50dde80c816f0
+          - id: 447161
+            sha256: 22feaf118eac73c9eb47fe273040a7c1550ccdcf342b0265e1e8ca02b89de57c
+          - id: 447162
+            sha256: c0e111ea27b94fa7a7344414d9752afc655a577e5bf4994653400fc9aecfa6ef
+          - id: 447163
+            sha256: 9b87257823e11e57bc6f2566d38c0cb821d0f15cffdb7a8b86f683e844138927
+          - id: 447164
+            sha256: ec46a12e4568e32f890ae8870d67f75a8c9388ddd126e4000fc8d2f8acaf6dab
+          - id: 447165
+            sha256: 463860f04cd33886b1bef0d0a806393e74349b67d29f14d38853b116c06fb41f
+          - id: 447166
+            sha256: 07406ed17316ed2fd3f7bff17e4a84230824a46ef816b4961e2df09343498ce7
+          - id: 447167
+            sha256: cfec53a19c745a4b0e0e3d2405a9f5a8d27498eda60dcd0c24970ca1772c563a
+          - id: 447168
+            sha256: 55784572dbea32a1b3cda3009a8dabec32ae18c80d62198de2515ce480ee3e60
+      - id: run-41327192200-attempt-1
+        kind: api_records
+        url: https://inferencex.semianalysis.com/api/v1/benchmarks?model=Muse-Spark-Open
+        run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/41327192200/attempts/1
+        records:
+          - id: 447181
+            sha256: 44c77df254ad9b1fbeae31c6f47d65ea786f96d524f45fe7dd9a2055fe343def
+          - id: 447182
+            sha256: 0ddf3d529de5c42febbf0f77fe03beef25f389604675524be539be4998097dc3
+          - id: 447183
+            sha256: 69b3a17c65fa82f86b54d5c943c56eed0c4e9582f9a1239c8e255ff039aeca76
+          - id: 447184
+            sha256: bc1b9577c38c3e2ea37ab12828b115adf298d3e6273d5ae4e6ce79cfb15cd647
+          - id: 447185
+            sha256: 12f7967f3b70c408a229260474cab049682d90cf8ee71195f90b065f09c202bc
+          - id: 447186
+            sha256: cf824199e2489be1241b1e635b6de4267f114b78e7ea68a5f5c78be2ec480e49
+          - id: 447187
+            sha256: e457f56657f27435144d3ac63c7f0827ab898b3f15e214c25727864ffcf57351
+          - id: 447188
+            sha256: e8e85a1c3d9e88d605d9ee0112e8ba0e9c601d750063f6e020fd751783610fc8
+          - id: 447189
+            sha256: 7d7ded87e0fe754d6e4e1dc0e1202215591e9593f9f689e380eb15df5beaad4f
+          - id: 447190
+            sha256: 54322ab4093a5d90e9029f397a0d67682297ddf0c3988fa314235bfa9c668457
+      - id: run-41932307764-attempt-1
+        kind: api_records
+        url: https://inferencex.semianalysis.com/api/v1/benchmarks?model=Kimi-K3.1-Pro
+        run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/41932307764/attempts/1
+        records:
+          - id: 447214
+            sha256: 117dbf52f12a50c79b42eca11db4ca037c0e0adb4782f26998c44f04b9c682f4
+          - id: 447215
+            sha256: ab6b7459a03c39de3a79257b6c2493fcc1b01e4f7d432d78f1dea7c1a1c03aaf
+          - id: 447216
+            sha256: 1457c421c233a85767885413d483cd3610a9e79470f6a67f4b940bfd206dfe21
+          - id: 447217
+            sha256: da872274913774c083f11b884aa2bd16f6032e921de3aeff2c940142b3136fcf
+          - id: 447218
+            sha256: 4ff62e03ea40b9f0fb4adf5355433f3b3258e5568837b0ca1c8fe957c1c77c05
+          - id: 447219
+            sha256: 5ee519cc6e4aca8446beb292d74ff7be406b8ebd0b60134a29b71b10de1c7ffa
+          - id: 447220
+            sha256: 61ee5c1a2f80c37516eea7e1027fb4fd39c8496fa618a418e1a343467dbd7aa0
+          - id: 447221
+            sha256: 4ce1f913db2ee04d64722a3754bc009c11935b267e40badf10af3b1431cd4ea9
+          - id: 447222
+            sha256: 1e92e7c4ae4358d95cb52155a0c7c1dacd7577a783f63f287ca6715cbd634766
+          - id: 447223
+            sha256: 7d198918c0d08f8e3479c41aecef979719c28e2a95498e77fe121d23633b5515
+          - id: 447224
+            sha256: 4a6bdf2e85b965db0f045e99488031a56badd3c83ec1053c6662a2000727c3f7
+      - id: run-42071652809-attempt-1
+        kind: api_records
+        url: https://inferencex.semianalysis.com/api/v1/benchmarks?model=Kimi-K3.1-Pro
+        run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/42071652809/attempts/1
+        records:
+          - id: 447425
+            sha256: 8809fa7ec3df8035a13af3466a5a8b02e1ef990bd63baef37bded270ccd88a65
+          - id: 447426
+            sha256: f1fb4f9bd47058d14064104be719e1260363bc2b87409756152fbf1e32d96706
+          - id: 447427
+            sha256: 40d0d62c5971d4500281ce90bc0cfe5a442b15adb8779e3c0f7c03a0e1e3c0b4
+          - id: 447428
+            sha256: 7ce2ccb701655af395c7a52369980fff216ae860792b5da760b107e582c3bb20
+          - id: 447429
+            sha256: 5edbb882228fd02bc53405c3d2309760609ec6edfb4bb7b31bc0758a50f05ed9
+          - id: 447430
+            sha256: 373371a6a7103902ec4410564e5eb93bd8ffb8bef67f915abdb646b44d265e7f
+          - id: 447431
+            sha256: bd1f33139222e4a027f0c0dddac4ff340c5f71ac2dccda75b0cf9f138050efbc
+          - id: 447432
+            sha256: b1dae7b45a1e34f314654433e1aeef5f60a1522da90ae70fa11e2c3c89ea9d69
+          - id: 447433
+            sha256: 559b6c414268eb8c9604f700668cfbb5710914d985a1319f93c48bad9a577872
+          - id: 447434
+            sha256: 07e494777cd39ada91f0b24df1c5399b801ef7c552155b3fafa2be22ffad617e
+          - id: 447435
+            sha256: dd1e987d1088898cc7a3549be7a84532eeae6efecdb392e5be05cb03ff5137be
+      - id: run-41297696082-attempt-1
+        kind: api_records
+        url: https://inferencex.semianalysis.com/api/v1/benchmarks?model=Muse-Spark-Open
+        run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/41297696082/attempts/1
+        records:
+          - id: 447443
+            sha256: 3072f72064799c84b063d55acdf8230cfb5e9e4897bf86e4e7b551cb0abf0a21
+          - id: 447444
+            sha256: 3211da608242bfab32e9c4d1f423e0b492196e5a3ffea7d762eef87135385ab0
+          - id: 447445
+            sha256: d83f90060c5aed5e1ee383261e56b0cd39afba795a413ce2f448f548166131c9
+          - id: 447447
+            sha256: e7f364fde73f440e42b1c71d28b8011374b310326c8caa07bbe8552557ab72e1
+          - id: 447449
+            sha256: bbcdb093c1ab70442c2b993790640ed32261d42ed18591b30c97a72d15c5c97c
+          - id: 447450
+            sha256: 1df1b6930bafab03f97f9642cb58d210ac7ddcc2e5b7bc3f99d6bbc789e4e41a
+          - id: 447452
+            sha256: e8cdfade49decc11786172b1d32f560d20411a079b03316f1776b14444ea8f44
+          - id: 447453
+            sha256: a2e24731ad66d70208aac85ed9e96d5c339a65c683aa0ed4559b2a94a3ed83a9
+      - id: run-41096285400-attempt-1
+        kind: api_records
+        url: https://inferencex.semianalysis.com/api/v1/benchmarks?model=Muse-Spark-Open
+        run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/41096285400/attempts/1
+        records:
+          - id: 447458
+            sha256: acc672a46974e7bd2dee4923e446627a3dc41af653ac428e3eb7332437876da7
+          - id: 447459
+            sha256: 1e5a17bb3caf9ffc06af729b6ed5f838cc962a77128b836d52ac1f5fdc5b54a6
+          - id: 447460
+            sha256: 398e233c42e7074343751df15d376ca81c3b1d93b36cda2d782f7569b9c88c62
+          - id: 447461
+            sha256: 9a9cd9d4baebcb20bdbd81698f39caa018d7e88e0ca8e08bbe19260ec0b979ca
+          - id: 447462
+            sha256: b27e597deb84af7bc089338e2265de53a25b8bdfa48a5375a6ca774175400c63
+          - id: 447463
+            sha256: 97f9a6f8df6c837bb29407196331f80f1ecaed0205d5d50d69e4f746bee54d3c
+          - id: 447465
+            sha256: f87abaf7acf17334fc8350f8c7347bea0a1ce5122aa0fc239fb9baac9562ca55
+          - id: 447466
+            sha256: c97f7828746d76831dbb531cc6a6cee0a8e230b8c1393eeccdfea194af14b899
+          - id: 447467
+            sha256: 1aff3230d7f6a3c1addfd69cc07c5aebf5cbe6d54d525490828724375c7c96bb
+      - id: run-42051031914-attempt-1
+        kind: api_records
+        url: https://inferencex.semianalysis.com/api/v1/benchmarks?model=GLM-5.3-Flash
+        run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/42051031914/attempts/1
+        records:
+          - id: 447468
+            sha256: 72c716124da36ceda5611de99988cd136436dabc7e0ddcd67c6f74a981ecd87a
+          - id: 447470
+            sha256: 656c9ca4d2711d188a7ef3b0f6b9dfdadd72320eba467741f9cbacdfa02e7835
+          - id: 447472
+            sha256: 0cfa8f84561d023af78df1d80d0b7c7327bb02f9c83cd2456ebd9095f8c0a8e7
+          - id: 447474
+            sha256: b746e90724e07c207067b83284e68d91e0ede3bd0874d4fb3903b150be8776d9
+          - id: 447476
+            sha256: 55b8af87e5126fa8badb7cc3dbfdb1e1d770b45c23ac10e58276168567c9c3fb
+          - id: 447478
+            sha256: 470c5a28e889d1ce93aa7bbca20cdcbc13e0d64b14aab05c9aea1afa992b9dd6
+          - id: 447480
+            sha256: 0cd95f3b55d1eba7a8fd1ad47243d7b6a6291d630e4bb0d5283ec1cbc5fa8107
+          - id: 447482
+            sha256: 4a3146034d608903691718fd7f5359171a7cc67855c47cad93606c30281405ac
+      - id: run-42026173061-attempt-1
+        kind: api_records
+        url: https://inferencex.semianalysis.com/api/v1/benchmarks?model=GLM-5.3-Flash
+        run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/42026173061/attempts/1
+        records:
+          - id: 447495
+            sha256: 1e5b39b1c9d319c575da826622640a00f015b51f9c7697f6e895d229ad28cf65
+          - id: 447496
+            sha256: a89ae46e4c8fa10900f92e3c30ac78406edac7f262f0fa132f4e4b285c062984
+          - id: 447497
+            sha256: f4e7efc977b4cfe08eb8157b5d2f11c55b686bced7a3bcdd3a78e535af9556cd
+          - id: 447498
+            sha256: 9b3f10a2f4d9a5fc608ea8c969b5c46fe25737c2ef682b790ed1c742cd7239bb
+          - id: 447499
+            sha256: 83d51751f3833487bb3d79d10c380f726e40f5691983fe28e771e5f15789a9ec
+          - id: 447500
+            sha256: 210f9a930a1e50be226c7ce55b806825de2c8f4b70f3232a31e16966c47b8384
+          - id: 447501
+            sha256: 62fcb56b0e885c6713c52957ac4dc57474b61d56daa6739d02638d10130aca15
+          - id: 447502
+            sha256: 35b49e6feace5a6aaae46aa33139f8356aa4bf0116206af4dcf7009e2c97b002
+          - id: 447503
+            sha256: 45ab401b4a3808a077a28ddb97979e252f90e60ee9f420b17719080098c49cc1
+          - id: 447504
+            sha256: cfc516a7a49a4b30d8ed79b78df838cfd016665190b2e93774ac9c61e4d039f3
+          - id: 447505
+            sha256: 05d087418c48c2ea97273e4be8f3256e4ef8cf06a3c9ba30c5603d907d8df6d3
+          - id: 447506
+            sha256: 0baf39a74850ef7ca1e8ed2821439108fc94900b796469685efee97409a789ac
+          - id: 447507
+            sha256: 3b4d5ebdb3b4819e1d66628e3d33bbe3eb34635aec598e8dfd20dfd940b2b7da
+          - id: 447508
+            sha256: dcae1ca853c5802f45267d4108fe391fcb8406786e796c3fa589295b2ad15bd6
+          - id: 447509
+            sha256: 680ddcfd6843793330be7e1a4f13b6c5028bb0f7ae346ca09c254a35f53b1129
+          - id: 447510
+            sha256: c4f3c09d198224ea329d672459b9e5aa96328595bfa12ac63b87bb4c2f616c09
+          - id: 447511
+            sha256: 6d204acd4766d6991165c17d330182538e1f967c0eb10fae7cf91b1b50eca156
+          - id: 447512
+            sha256: 35d1c5bf2293c51e0b6a47692659ffdd2460896c6f8cc33d9efb0375b0d90931
+      - id: run-42024862281-attempt-1
+        kind: api_records
+        url: https://inferencex.semianalysis.com/api/v1/benchmarks?model=GLM-5.3-Flash
+        run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/42024862281/attempts/1
+        records:
+          - id: 447513
+            sha256: e076ecba7b3e9ba50c55991347f3d5c056600658bd89f6a964f79f9f7a138a01
+          - id: 447516
+            sha256: eb6ce75d84f9fbc44deae11779d6875ba1b7e0e436c2727e8fa0e031c6064b1b
+          - id: 447518
+            sha256: d07e0d3b550ca7384136887952f3fbb2ea7e69a1af6f069ed7d3f1b8601ef0e6
+          - id: 447520
+            sha256: 4d2c6b054261da9027b908ac3000486dbf74f9153e17dde4b4995552a7d867b9
+          - id: 447522
+            sha256: c93745a8196d7035f6d7b27b015de3b0b5f8bfb72a49838873529e04cadeac36
+          - id: 447524
+            sha256: 998d7befc38c311c242a7e3fb5d667bda34490a93e0e05f5c07fff5b4ba62354
+          - id: 447526
+            sha256: 9ff0af4819271c61161f0fe6eb6df98defbdcda1801a9264b883c077c142eb42
+          - id: 447528
+            sha256: 142c8a205705aa2a186246e5d1d39e94ab2e82b5f948d9ddfab2f29dda83c9d2
+      - id: run-42408233719-attempt-1
+        kind: api_records
+        url: https://inferencex.semianalysis.com/api/v1/benchmarks?model=GLM-5.3-Flash
+        run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/42408233719/attempts/1
+        records:
+          - id: 447685
+            sha256: 61cc149cd69460622b82552a87269a49d620a9d39377a077d0e5a68d630ab81c
+          - id: 447686
+            sha256: 6e53c2196d2d427902157742b082325d90c48a3200a2e7dc3a860868b1246d9f
+          - id: 447687
+            sha256: 951c02210992a3d849038cb14ad791c103224c1b65b8bace72d9810509091e52
+          - id: 447688
+            sha256: e2ac254d947a84a49a558f6ed785073c3a1d6f6ca061cab72abf67a626ba9517
+          - id: 447689
+            sha256: 5291b38b21c1a8882a575d06cdcd883861539423acdab509b35ffab3cc25594a
+          - id: 447690
+            sha256: 952e54b5a3674266a98db60fe6d03ad09793f97a7377513ab61c8881cad857db
+          - id: 447691
+            sha256: c69e5759b8d46403bc92587d4829a76e53bcd3aea07419a499b05661312e67f1
+          - id: 447692
+            sha256: c2b6c19e4bb305a307104d7013bfac5bc0111d1db8cdd9f1069c76674ee1e9cb
+          - id: 447693
+            sha256: 73f7d9bd72b4f60fd3133b9d72a958241a5fbebf0eaa791718ae9cea5aec796d
+          - id: 447694
+            sha256: 22d44b7c85a3822304f64c688a95e5bc63793cbc4e95fbb8d389644f919c3b71
+      - id: run-42932130835-attempt-1
+        kind: api_records
+        url: https://inferencex.semianalysis.com/api/v1/benchmarks?model=Kimi-K3.1-Pro
+        run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/42932130835/attempts/1
+        records:
+          - id: 448005
+            sha256: d837451388ec2de794dbe36244b9483197a3c3699e027790779995987d3ab995
+          - id: 448006
+            sha256: 7e38e6ffdea46f6aa21bdd35318c6cf3075a22edf9bf71c90c0144a25cc326db
+          - id: 448007
+            sha256: 4c36a5a91f35098956e60d212f61f9c93e4df54543fd76ee8db1b526d04acfcf
+          - id: 448008
+            sha256: 21b80956e01eab762ae8a7932e73822ad94bb3df3e0dff5281bf649103a8baa0
+          - id: 448009
+            sha256: 5fcd7cad5878d893ebf8aa36b2c9c29241c2233e4debfaf9e745d570e81fbec5
+          - id: 448010
+            sha256: 8e1d07feda92d805c90b2d6f1d22160a596954da65c8328ef660934294c58db0
+          - id: 448011
+            sha256: dd706b600fd61e35766bc5e2ee7fcd59c99507f49d173d310415fb450e9cc977
+          - id: 448012
+            sha256: 0c9045ddb2b2ee4100eb9480ff64c2fef84cfc8df0079f406bd179c48f0d143d
+      - id: run-43177885534-attempt-1
+        kind: api_records
+        url: https://inferencex.semianalysis.com/api/v1/benchmarks?model=Kimi-K3.1-Pro
+        run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/43177885534/attempts/1
+        records:
+          - id: 448108
+            sha256: f61cb335d57e502e01ff681f279c3fea33500af002af261d75c7909253665f2a
+          - id: 448109
+            sha256: dd42d8044abdd4186593ebb6b548360b9c77437a98734790737455abc2741fca
+          - id: 448110
+            sha256: 5716e7e8ad693c60ead0344ccfa3321e28e7349a89db27deb37e9edde8e793c3
+          - id: 448111
+            sha256: 4c7a3b1af2ef7e0de767f23a3e730506f306de79fa943f18940eddc237422b03
+          - id: 448112
+            sha256: ed8c2e4d93435ff5615bfe98cee16d2f8a54a4680e7762e5c4c440730c00e907
+          - id: 448113
+            sha256: f878623428d5ac2a7909cd86bb1ec4f7daee55d50355ba2e4545bed652fec17e
+          - id: 448114
+            sha256: 119d935017ad9c7d82ce2821e021f4ff512082a4f5907f6085dd612ae19943a3
+          - id: 448115
+            sha256: 24baa6f7d41870ff54a7b75f79760c4fd52b37e41813b720891889c71dc0613f
+          - id: 448116
+            sha256: 9ba914f0ca9c326cb305d30072afda9211ea703637505bcf528a8bb172200d3c
+      - id: run-43835221171-attempt-2
+        kind: api_records
+        url: https://inferencex.semianalysis.com/api/v1/benchmarks?model=Kimi-K3.1-Pro
+        run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/43835221171/attempts/2
+        records:
+          - id: 448187
+            sha256: ebab38f9ec9c1129684b2a80e4d25d1d7a8104104223cf501c7b60cd8f254a82
+          - id: 448188
+            sha256: 33a8a7bacc2555750d7aa00f1bef2e6ac71fa35fc0c8baa99d94385c5088d88f
+          - id: 448189
+            sha256: ddd767b4cb094a1850487fa387fa3ba7f91da515b8389ea17afb1786b369abed
+          - id: 448190
+            sha256: 55a7b68d414a8196b390eb1bee2fd1d32dd7fd6a3609d1f857ff4f7c2521f64c
+          - id: 448191
+            sha256: 69ba6b3cf94ca94eca08c758858cc07fd1f53a974706e1aa08fd999ebc126e5a
+          - id: 448192
+            sha256: 9e6ad481dc20a3225af48ab186e2cf3cae79d88e89f13ef1518f7f70edd636bd
+          - id: 448193
+            sha256: 0407b51e04af5963038479597cf7c460868dc7533c68aec2638980c62fd79ec6
+          - id: 448194
+            sha256: 258a94a91fb92e9bfa26fabffd7139b71d60e8ebf5dfb15f1ab4818ec1fa8587
+          - id: 448195
+            sha256: 4898bb57c72805df6ae25c421228ce8b479f08edc7750a44682aceddd652ddac
+      - id: run-44199027587-attempt-2
+        kind: api_records
+        url: https://inferencex.semianalysis.com/api/v1/benchmarks?model=MiniMax-M3.1-Flash
+        run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/44199027587/attempts/2
+        records:
+          - id: 448243
+            sha256: 2db52f8356109e8c1da5196bc703ab7a6f3aa41490ec0153c5c4ac90e9d92c03
+          - id: 448244
+            sha256: ce38ca915632806e5d7869f3fa98bb8ca2d8f32ee7bb59f54b2627b3e4335cff
+          - id: 448245
+            sha256: edefd998bb57b15923ada05d787b8d0250bc261ee0643cface07405413050059
+          - id: 448246
+            sha256: bcc9bb236152dc3bf5b744f6e31b190f33d72b11ef10ad2da7c2e692225c6889
+          - id: 448247
+            sha256: e747be999541ecec5255ffe38efe4bacc7b1f7c2589fc85d5e39138b81a13550
+          - id: 448248
+            sha256: 7752d22a42410ccc5944da64781967af57df625c254a66731cef93f7dfdeedaf
+          - id: 448249
+            sha256: a47cab3f0721b04ece2a012aca2b5316aefe296cb6f2ee265b6bca3fc5b94f32
+          - id: 448250
+            sha256: eaa522e47a224cea6d7470565ca500e648abcfd66ac3e4af1e06abfa39cf7b70
+      - id: run-44212556803-attempt-1
+        kind: api_records
+        url: https://inferencex.semianalysis.com/api/v1/benchmarks?model=MiniMax-M3.1-Flash
+        run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/44212556803/attempts/1
+        records:
+          - id: 448251
+            sha256: eae0ff955fa905c9fd6bcc237a89f92f52fef175ec8a3f8956382f5bb7d2652e
+          - id: 448252
+            sha256: 2689064ea0e03218d6ccd9f7c78b6d6a72b150f5b714699f8cd616833e861fc4
+          - id: 448253
+            sha256: cbd1e8a6e9d9b0f1cdb024bfd638bd4de5fce006c3a382c376f78a6b4abeeac1
+          - id: 448254
+            sha256: cdccbc8cb67089668bcedeee5f8bc14ec84a829fd72c755a9c2bf0702e4af2aa
+          - id: 448255
+            sha256: a743cea56807f7d0c53cc057b35c7e4066736652cdbeac2ff871a758a02f4ad5
+          - id: 448256
+            sha256: 4df7e37cb55a1196e41babc18f1900f65b66911307ac4e248003fb1fe5ea26aa
+          - id: 448257
+            sha256: 1af380e38a43a2a6d35e1e909cf2047f2e8c9f1a52c09aedbb0904731f1330b1
+      - id: run-44439972821-attempt-3
+        kind: api_records
+        url: https://inferencex.semianalysis.com/api/v1/benchmarks?model=Muse-Spark-Open
+        run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/44439972821/attempts/3
+        records:
+          - id: 448397
+            sha256: cfaaa445f9c464709e6a651c560da204efb18a45f798f3223c55dbfa689cfcc4
+          - id: 448398
+            sha256: 0c344fc200ce820384bf3ef1a0f1f46ba2575b68f80c24db3fc650f23c439949
+          - id: 448399
+            sha256: 3dd83aee16b41b69fac500ec1477a4822db6e5fe61edf0ff4c8675b310e9d30b
+          - id: 448400
+            sha256: 05181bb5f56e32ace384d486e88f8f33655ae20dbeeb138c338644e76f3199f0
+          - id: 448401
+            sha256: c1e331e5dc069d40a6a42d83d39836bc4a9454ace5575930ada049aefcd26d8a
+          - id: 448402
+            sha256: 3079a7204ef032345c07d73ac655aa8453aab346371fdfcf9d2d1281aff99336
+          - id: 448403
+            sha256: d21f1ed7a51cabc842910d4d695ed0ec2028a949eb41b3a9e2f0521722b7b8e7
+          - id: 448404
+            sha256: 481da2f1840a8d4957aef56162e48f55f5dffb3c130963af988e88fb542742b9
+          - id: 448405
+            sha256: 6fda01e8aa996e5d6a7e3fd1950c56cc184b2ce9c18f780bca69533bff1c3a67
+          - id: 448406
+            sha256: a5ac9694ed87c335410bb9077d69dde5331897d7bfe2f80659c27c9f1831f375
+          - id: 448407
+            sha256: 969ebdc5c9cbf4ce6c189549e6b00a66d332feec68fae6027f52dde5f5c0a0f0
+      - id: run-44263569706-attempt-1
+        kind: api_records
+        url: https://inferencex.semianalysis.com/api/v1/benchmarks?model=MiniMax-M3.1-Flash
+        run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/44263569706/attempts/1
+        records:
+          - id: 448440
+            sha256: f0caa7820028a218187ccaa671d6a825739adde04ac9b8565fa1adad959e0e12
+          - id: 448441
+            sha256: 1c63ee9374126e83487e6002fcf5610b7d62f7d205bf786a47f06473500621b2
+          - id: 448442
+            sha256: d05f488955aca8325727bfc3dc7c85bd684c51fe5310315d44f2d6e453e83cbd
+          - id: 448443
+            sha256: a9c0623d002962c5d400366c5cc293fb23813f6a5552b2797be2be8bd75314b0
+          - id: 448444
+            sha256: b832d52e001626505190efd1e464b77c683f28ed0c30ee402aabf1c8694ec814
+          - id: 448445
+            sha256: bdc5b7ef45d6fe3e5a688f616276ad29658bbdcd44f158cae831840af195c1d5
+          - id: 448446
+            sha256: de07f825a4467595537f2d9bd364c8c2996c5e4f493e1b4553c6a6c863b32c0b
+          - id: 448447
+            sha256: bed56855a1a90e5b4ba6e437807151609f0503cee29bdd4cf8a226cb41c11365
+          - id: 448448
+            sha256: d21d8e7b869bfafe1e5f45f2f0ec1fd43cc094298a7ebc58b0795504ec8987ea
+      - id: run-44688950638-attempt-4
+        kind: api_records
+        url: https://inferencex.semianalysis.com/api/v1/benchmarks?model=MiniMax-M3.1-Flash
+        run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/44688950638/attempts/4
+        records:
+          - id: 448515
+            sha256: 5f00b840b9e78c0a455438ca5525b5131a84defaf0d08f93dea47116e7801d21
+          - id: 448516
+            sha256: 4ad584190c0f51a5702c3679b257409053e861f7487c56c402e01e16427c8d7f
+          - id: 448517
+            sha256: 8a3dbded1e2c7a8a70babda7b74a47334ade7e9b91a0ef8caa3a13e6d57d9add
+          - id: 448518
+            sha256: 68666194c869eb4b840bd3cb8fa47a559f52f32bea6de39d95cef325a40203e6
+          - id: 448519
+            sha256: ab1ec805adcd863005322a39e223194e7045c74fd8fbb3f6c2436ede396959c2
+          - id: 448520
+            sha256: f62a6d4da5dc1ee60ed85ab76846b8806ddd03e2f4fee83c0c7ed00f9e255a2d
+      - id: run-45490780339-attempt-1
+        kind: api_records
+        url: https://inferencex.semianalysis.com/api/v1/benchmarks?model=MiniMax-M3.1-Flash
+        run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/45490780339/attempts/1
+        records:
+          - id: 448521
+            sha256: e8f9a08d4c5ea5dbbde6c3d14190a05072528cab1c1500f54f683af7397ae640
+          - id: 448522
+            sha256: 63ad07bb6899348978b38c1ba82a83723fe9515b6c85d83a5c228ba641d7889d
+          - id: 448523
+            sha256: 8d6fd446900083919825db76d17192cb502720e638d546e5e63d829a0db7d5ad
+          - id: 448524
+            sha256: 8a886d19d8e2d674773494b1f008d3baed153b082c236c6ba55a49c3e412beaf
+          - id: 448525
+            sha256: 58241159cfefd8723daed3986056b75225ca8a62fce2ab44552d1f27503b86a2
+      - id: run-45482286727-attempt-2
+        kind: api_records
+        url: https://inferencex.semianalysis.com/api/v1/benchmarks?model=Muse-Spark-Open
+        run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/45482286727/attempts/2
+        records:
+          - id: 448526
+            sha256: eddd90dfe1e27607c92653a491b74e9c20f58d9f7eb3ffe23973b6e127618115
+          - id: 448527
+            sha256: 2b717addbad5f48af68c46ef39547f3146de9b142be47efc4cb6ce8abb6b83d8
+          - id: 448528
+            sha256: 5fc5b278dbcd5f94605cdd7a65fe5c48a4711a5ad1e4f972a79659c36b5d089f
+          - id: 448529
+            sha256: 864540d75d4a30eb7cf46530ee73ac710f1d56d0a16a7fca25fa7581250130a9
+          - id: 448530
+            sha256: 8061837424c708f4633114ee0707bdb71a402fc947e7799b37b8719360da52ca
+          - id: 448531
+            sha256: d53b6272e459aa9db1633fa34d3f76e1f72ec5de37a36a7b6285ecee43a32026
+          - id: 448532
+            sha256: 8d4e6a5ee6831ef5708deb82fc997aadcec32a056d7b91ebb9ef9431355a5378
+          - id: 448533
+            sha256: 5f17f99059f871237a2a57a1f5b4895352f069a2271398427e50431c597d4e6f
+          - id: 448534
+            sha256: 60ac864944d20df0efb92f426bad1bfdb3a9a692652927537b202d52136f1fe1
+          - id: 448535
+            sha256: e115534c6c515917ac5279df0f6c310426c80767843a25ba342fe47c0513881b
+          - id: 448536
+            sha256: bc32049f5f48225385f68a7ce448d23543c7bc5822c1013328dcc11b24baf5f8
+      - id: run-45929452347-attempt-1
+        kind: api_records
+        url: https://inferencex.semianalysis.com/api/v1/benchmarks?model=MiniMax-M3.1-Flash
+        run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/45929452347/attempts/1
+        records:
+          - id: 448680
+            sha256: d7ba6ee9da2ea23de03366120dbfe710e0f3535ea95f590e4198bcd8ae4f0ea3
+          - id: 448681
+            sha256: 4b94b22046ae6ea6ea2740105f85cc8ccc7f2425b4ad890bc70996400dd9642e
+          - id: 448682
+            sha256: b2ae69f74e54431a3b8751001777a955b602df435db3066a5b7c87a5ae84194d
+          - id: 448683
+            sha256: f8b6821716a72123f749dc26bc63001fdb0c76ac755d9ee04a31b75585491eac
+          - id: 448684
+            sha256: 503bd2405df6671859ec90216d4a1bce8190dfff7b8da67c4b934e66975251eb
+      - id: run-45902317853-attempt-1
+        kind: api_records
+        url: https://inferencex.semianalysis.com/api/v1/benchmarks?model=MiniMax-M3.1-Flash
+        run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/45902317853/attempts/1
+        records:
+          - id: 448685
+            sha256: 2ca8e62d6f39c17a93b2191af6849e20cae3c001a8af189b6ced866034921333
+      - id: run-46090524272-attempt-1
+        kind: api_records
+        url: https://inferencex.semianalysis.com/api/v1/benchmarks?model=Muse-Spark-Open
+        run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/46090524272/attempts/1
+        records:
+          - id: 448686
+            sha256: b6bd8c7b0552ca047335ae5d0440d7dfaabd0e680c90faae1922219b98216883
+          - id: 448687
+            sha256: 24c11ae4a4b2e7cf88ec9c4f3a2dfa9c188345b92b11d4c03f7ea1668b8a1992
+          - id: 448688
+            sha256: 3cd685b22ab4d6035b44df87ba355a813b66fbeac4a3336fbb64ff0a0effad87
+          - id: 448689
+            sha256: ed1dad3f018d9c363462c12a416558b2dfb0c6795cf96a0394a734c428979e1a
+          - id: 448690
+            sha256: 7f3ad6412da44e0b92653227aef1998883fbfc15a76aa999d94650d8306116e4
+          - id: 448691
+            sha256: 6f75db0e78c59e1b282115f3d70c8b3e33762d0624ec57d8884fd04cfcdaae00
+          - id: 448692
+            sha256: c7ecfe11c14a05532eaf2a7918fab7fcf52d1e60a7c9527447e0d31150905e91
+      - id: run-45552885843-attempt-4
+        kind: api_records
+        url: https://inferencex.semianalysis.com/api/v1/benchmarks?model=MiniMax-M3.1-Flash
+        run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/45552885843/attempts/4
+        records:
+          - id: 448736
+            sha256: fdacb1c1c2865ea8507989dcc80133f3ebe90daf8413b6a4d2c4b46bb747aaa7
+          - id: 448737
+            sha256: 5f00ca435b3766300bbc9d457e2062eb08a2c7265bc9932a5c8fc122289e802f
+          - id: 448738
+            sha256: 7c123198e42991e784f709d9438e8eb21dbef81b7df59accb92abc6b353da26c
+          - id: 448739
+            sha256: 5eb0e9aa510985c228ff6431006bd5c24cf263f8db314458c205a9e304a8e908
+          - id: 448740
+            sha256: 97c20688eadb9475477f411f0e59b6059c418859b76a3133a31bb31884bdfc13
+          - id: 448741
+            sha256: 3c754439123d4e77df2a3cbf5184c6076af95f5bd26ec04e9ee9d4c8762dd2a7
+          - id: 448742
+            sha256: b708cfd12d2e02e4cfd73a917eff37df9adb5d0312bc336bada400e289a90b3f
+      - id: run-47089346632-attempt-1
+        kind: api_records
+        url: https://inferencex.semianalysis.com/api/v1/benchmarks?model=Kimi-K3.1-Pro
+        run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/47089346632/attempts/1
+        records:
+          - id: 448803
+            sha256: 5b3a21bbac9be66089a967065eaad4c3a5195d5b01f20cdfa88c3f85062b1cd6
+          - id: 448804
+            sha256: 42afc0c53bdeddf46fc2c4747d16a7dae93ba49f39a3b28c60f08fc7c1bbbe95
+          - id: 448805
+            sha256: 45f05da2c50320d47dccfca050497da5a9a23719780715c924e97080b44ddebe
+          - id: 448806
+            sha256: 019919794de6ac48ae243d42c68405573a534825d0dababa8f67088ed97972cb
+          - id: 448807
+            sha256: 913540c6cb8818a9c256fa82437d210278ef299cd791c0e1530c9886d15f410a
+          - id: 448808
+            sha256: a39db64416dec0b4da521b535b473434ea9d008f37011c07f95137a4d68390fc
+      - id: run-47017275805-attempt-2
+        kind: api_records
+        url: https://inferencex.semianalysis.com/api/v1/benchmarks?model=GLM-5.3-Flash
+        run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/47017275805/attempts/2
+        records:
+          - id: 448809
+            sha256: 8d83a5bf1427a8276bfb3f19d80516b536a633f94182ba986bcfd6e0938ae511
+          - id: 448810
+            sha256: afdc9b30b2c7af9a0b8127478c0c58520ca79c7a17e2af8ea9b25a295367c215
+          - id: 448811
+            sha256: e32f47d11aa3d0d305fa2fd1442a535bcdc99eee3943cf649866cb2aa7b7aadd
+          - id: 448812
+            sha256: c0143de99ea8033a5c1799bcf085c35d58fb13dcb6922eefeef2cbe05423b295
+          - id: 448813
+            sha256: 1e7449350a43d055a6fc1949095a4d26b4158c82a87aea7325a07715f97d2aab
+          - id: 448814
+            sha256: 8d9d4aca31fa92ae1cfedf16d6e984ec30f43d8a7901807f2eae1a364607a1e2
+          - id: 448815
+            sha256: 3bc7ec75298858ff482641ea29f001c00997ef281f01248c1be8e02e86fdacc2
+          - id: 448816
+            sha256: 0847c4b0f8f00830b7a08bd202c567f5b2d5e7c099327eba1d1f22f86bf81e5f
+          - id: 448817
+            sha256: 69c67a1227cdaeedc91526d5bf74e10e9de02fa927c9d3f711270fb2f03e725b
+          - id: 448818
+            sha256: 1569114c5556a001cf4f4dc4a32d651d0239e94c3d0ff43f0572f30f51de906e
+          - id: 448819
+            sha256: e3098fe4d5d6cb33bbf21113c0d4f9a4e9a7b393e9856fc730160f8737f29895
+          - id: 448820
+            sha256: 13e0c41ab463aafcbcb7b3b3c7f145d189bf96ed71fd4cd1a2b60521434637ff
+      - id: run-46951324685-attempt-2
+        kind: api_records
+        url: https://inferencex.semianalysis.com/api/v1/benchmarks?model=MiniMax-M3.1-Flash
+        run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/46951324685/attempts/2
+        records:
+          - id: 448847
+            sha256: 829d463ac3973db1f234b2537a531926fd0640500c9c8ddebfb79ab2f204ef5b
+          - id: 448848
+            sha256: dfb6c9114b269d85a79ef27e734b496b9c4af3aface8b372a3e099a752aecd02
+          - id: 448849
+            sha256: b64f6a58904b6a7017528c591c8a3ad5b73aa97bd9bcfd51e342e46c238ea141
+          - id: 448850
+            sha256: e9f332839ba4c64dd2674d657dc97353c2a986a441c52c110bfc38744cb011c9
+          - id: 448851
+            sha256: 9dbbd6440a3df7a4b73250d89b9d1e36592c7f3229384fb92a593a2dbb4f8833
+          - id: 448852
+            sha256: 2951b05c421bee9e3a3949dd6ae437aabbf41dc4a43d6f7105d73dac56045391
+          - id: 448853
+            sha256: 2a7d24a490135ef098c498449ab955716ee6818ea998ad33fc8c466937bbc6bc
+          - id: 448854
+            sha256: 6ec63854bcdece0ddd9e2e896adc4231c1a84a9701b8a6d793be71105d4c4c64
+      - id: run-47137460851-attempt-5
+        kind: api_records
+        url: https://inferencex.semianalysis.com/api/v1/benchmarks?model=Kimi-K3.1-Pro
+        run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/47137460851/attempts/5
+        records:
+          - id: 448862
+            sha256: 0575c9ce6ead1eaf7f640a2f876064d6433e1216db436d6b7d1270bcc92adecf
+          - id: 448863
+            sha256: 62f298aedeca3796c134ad9ef4219b66d1f1321750b82bc4dd166f8cefa0a07e
+          - id: 448864
+            sha256: f9844af5de563e0ff4e49f4c89b64906658af71531a99b988567322d47411522
+          - id: 448865
+            sha256: bf5486dc355b00ce76f66cd325277e0c9151e6bc4e761aa37226fabb804eaf60
+          - id: 448866
+            sha256: 080ce42731d07eddc7b10a5540d910a40faaa9691f0342645a5885201e2d7f6b
+          - id: 448867
+            sha256: 8145aa22be82f037f08fb551e7038db95f8ea547be7ad0e34842d1a4280d23cd
+          - id: 448868
+            sha256: adb6b2cd235a86a1e38ef3afad9533431ad2a7f7bf602f000e76bb9a27695a2a
+          - id: 448869
+            sha256: 90786f15812eeb039f5c3f67d6c93914f79e4d16387565b7e7763c48826d5ea8
+          - id: 448870
+            sha256: 42bea55b5c9a642d4f3998383f075eed3e81b0bad7998735e7be2c1378997b20
+          - id: 448871
+            sha256: 4a420b21d024c7fa7d416cf6c080e4c8e5a70a90972e55f02bd91721516145e1
+          - id: 448872
+            sha256: 2ba3da2b52274b1a92bd9bfb2ca36c1b740f436613eb642c3672d5790b877d77
+          - id: 448873
+            sha256: ce88ed51928c990f4b5846f91eb5eb4b4f5c17a1aa7ae8f17d53b478584e0103
+      - id: run-46839455148-attempt-1
+        kind: api_records
+        url: https://inferencex.semianalysis.com/api/v1/benchmarks?model=Kimi-K3.1-Pro
+        run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/46839455148/attempts/1
+        records:
+          - id: 448874
+            sha256: 3207f9f0060ac090b14878a51902663490194d6eca7e9220a693b0b1074a10de
+          - id: 448875
+            sha256: 68cc545ef561cf556facf10e34744bbc84ccb38ab342382421f4678314af443f
+          - id: 448876
+            sha256: d495a4fcbd645f6e58564da84ce5b80cff60d3b4baf5139736f20843866b82c2
+          - id: 448877
+            sha256: eacf06e27b82ef29fcc457f3ee6c24c82060bc114c67b1af3380127f4e8997db
+          - id: 448878
+            sha256: 1ca7ec6f08ea200cfd0d20359ef8b1c924e85ec34cb0e408e63f905bbc9f05d1
+          - id: 448879
+            sha256: f4f7901ad9b0bc14b7a86f01f09782c9d4732a74cd951f132cc10b324bddabcb
+          - id: 448880
+            sha256: e6f6ee84b2568bb247fe2a552e70f61b159b9e422bf192b97565c23bd70b338a
+          - id: 448881
+            sha256: 3b0d1f0e31237eee339409468424a258bcda4e3ae718e4fd391ad96e4e6d94d1
+          - id: 448882
+            sha256: b8ba10c5d85f0e6b02b7050c642daf264202fdec694b06c23ec7824d34490f39
+          - id: 448883
+            sha256: 0e8644e37b6f70ccc7849c0d9cc45c63384ed18f22d82fd898ff2ebee7b70ec7
+          - id: 448884
+            sha256: 58100af7751eb5d39e5d54814f991e2cde247ca47984cafd2a3b7c9866cd794e
+          - id: 448885
+            sha256: 6a33768c7f32a77e867830f9be68b1078a245e5fb6dd7d9e188b8094fc531848
+      - id: run-47018574853-attempt-3
+        kind: api_records
+        url: https://inferencex.semianalysis.com/api/v1/benchmarks?model=Kimi-K3.1-Pro
+        run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/47018574853/attempts/3
+        records:
+          - id: 448886
+            sha256: ff5d8e0486260a7b8c5458858d7f006059131298b1f84e8f4b4d3893459ef90c
+          - id: 448887
+            sha256: e8e22b801b7c25ae6dbc5fb830d76aad6c5acc260f2ed9d51973aa490515bb46
+          - id: 448888
+            sha256: e0824d6268f08d3185c23aab5efbf59f2743b70649d623b32d12ae981b1a07bd
+          - id: 448889
+            sha256: a6661b8aa2737a1544f78eb03ca5041835f9bada5f5b64273cda56fd1eb75655
+          - id: 448890
+            sha256: 797ff77bf0499c2a2affa860c8297112d3ec67959e16102c5581681644a97513
+          - id: 448891
+            sha256: 6183d92d784cbd1ef6d7a5c04dedfc5e43fe191833d0c42c72dabcadcee4d31a
+          - id: 448892
+            sha256: 816569c9decb528e10b10a59ae2f61be02337b28616ed53746b5bfbfe0895562
+          - id: 448893
+            sha256: 94f8da75a2730c3dd01c84e650a01b82131e004d05c17cd457ea8f64ce7da79b
+          - id: 448894
+            sha256: 34df9feb2dc18ff98f46436f04e84ecc6b9048b1ec42d4cb3ee002fe4568ec0c
+          - id: 448895
+            sha256: 062cfd803eeeac4456c7ba9641a07cb3e31f59c03fe51cdcb348ef702bd35664
+          - id: 448896
+            sha256: dad63ac1e628b4f256a94e62c05c4b1b45fa3735b1aba6375cf759a72167916d
+          - id: 448897
+            sha256: 17217f9caadcfc977b61f4ed6d978f3f0cad9c379b8b2228cc59f32963155aa9
+          - id: 448898
+            sha256: 9e10baf77f845b853a2ef84fdc2e08f044534287206c1a7c7c9d2b86cbe0e68e
+          - id: 448899
+            sha256: 59a35d8b788dca2716ea8b372d801a2eaa6db78a75e12b965b2dc32f1f461e85
+          - id: 448900
+            sha256: 39092321c2f8a68d63634570f4c4fbfe76ddc0950a5ae26dafa599aae7353c0f
+          - id: 448901
+            sha256: f7466707fc2fc21d4475f12142fb04e7af30cc1824c95326354cd34f2279307f
+          - id: 448902
+            sha256: 3eca8257b0efd7db4e0c888e54cd48c71a153b6d834fab40cf3eb02d25e2f8ad
+          - id: 448903
+            sha256: 48a6c4388687d713cadc4de7e49eeb8bbcc8d448cc12114eea5094dad2f4194e
+          - id: 448904
+            sha256: 7e3e0952ced7d5d50e38d8f6ac1456bec3e5a184211a016a3976c07ccc8023d0
+          - id: 448905
+            sha256: 70d932203e6e5a791a7eb281594d4f2125b1f362bec94fc7ee22452b14e4a1ca
+      - id: run-47059382670-attempt-2
+        kind: api_records
+        url: https://inferencex.semianalysis.com/api/v1/benchmarks?model=Kimi-K3.1-Pro
+        run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/47059382670/attempts/2
+        records:
+          - id: 448906
+            sha256: 72eff5b083fbf160162bc5dfd4f55843aca656b127889b8d384e39f94b59f355
+          - id: 448907
+            sha256: b109aa3194f2a3dbdba38f6a75619a8d90ab838a5402295b0fa008dd9a08aefe
+          - id: 448908
+            sha256: 9a91fce2723db04992a28dfd0a33617ba704c0dc91eb268db9d6582634a5380b
+          - id: 448909
+            sha256: f76235754b368d675ca4a2dc6a2b8961f2459b9336e1ab05513e708c6b28b5a4
+          - id: 448910
+            sha256: 5efe06fd7bc46f615a7aa535d404e4ae29d50c7b6c8995b4a5599d62cd5dfff0
+      - id: run-47467230529-attempt-2
+        kind: api_records
+        url: https://inferencex.semianalysis.com/api/v1/benchmarks?model=Kimi-K3.1-Pro
+        run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/47467230529/attempts/2
+        records:
+          - id: 448926
+            sha256: 608fb5ac5d76e330f68c8c065d1504b714fa808193b73f3421f73dfd541124ea
+          - id: 448927
+            sha256: 126f5523a0df97acfa12e105577b82778f0a1e67b79ab0d3ded53e80f01e5739
+          - id: 448928
+            sha256: d29e433f61c785bc0b02a7c6342e7bdccc2cced72402b3f84d157579bac19366
+          - id: 448929
+            sha256: 72f41092edbf7597150c3761103de9ffebe7b39f0c49430dadd57454b53a8c65
+          - id: 448930
+            sha256: ed73fd7a70fa083afd1417e8aa2704d0134e8745ffb8d80aaea021a962aadc73
+          - id: 448931
+            sha256: 1f2dc039bb811ef6d0c6d906da03853a79295fd5669ee8924840f741bcce1451
+          - id: 448932
+            sha256: 2c67d08eeb13f74151b0aa3de0d63ca998da8584f2cb8a456a2dfae19bf02571
+          - id: 448933
+            sha256: a9004cbc8994ff2c748d57185bc196bfd48361664e80b209392c57f6cac2b94e
+          - id: 448934
+            sha256: 96a7d818bca3741db68892fc256c1547644ced6b665ce7f5e3c972870ab77e79
+          - id: 448935
+            sha256: a667bf26c2c6baf5925815ff74feae40fc0ebf498d6f1961a98fdeafcf575d9d
+          - id: 448936
+            sha256: 9f5e45005e89fb01ea9d7314655e4eb726279582d6c2e815490d257487b7843f
+          - id: 448937
+            sha256: 5c7385a37c6cce5b96ffaed48fbd1d95d65ebb807001e141a1d2075889e5efa6
+          - id: 448938
+            sha256: 2ddbbd56432a636630d1386e7b4f213184addfd866a800081e2e644321e4c1d1
+          - id: 448939
+            sha256: 0579cf33a462937bbf99d3bc848e7c7b932e233d1140b8705526a69cd572dcf6
+      - id: run-47018623431-attempt-6
+        kind: api_records
+        url: https://inferencex.semianalysis.com/api/v1/benchmarks?model=Kimi-K3.1-Pro
+        run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/47018623431/attempts/6
+        records:
+          - id: 448940
+            sha256: cb2addfd3a8a9135b69156a93eaf93da7b25d95f14c8d69b8a4fec19e1936525
+          - id: 448942
+            sha256: 50578c5315cf6258ba37a7d6df0075299d317beb8525bacce90eadf4767bfe08
+          - id: 448943
+            sha256: 07d4f126c021629677ee1ed41cd2b983f6b041dc25f01435eaba12ad6c9c1fa6
+          - id: 448945
+            sha256: 78a166f116c6dc26f9825c20d54ddf7818d7049fbe8eeb0411f4a1b6b3b37099
+          - id: 448947
+            sha256: c385ac6f34d51d653bf7966f07e5c532c526add7e82bcec150f71eb31760e027
+      - id: run-47613613635-attempt-1
+        kind: api_records
+        url: https://inferencex.semianalysis.com/api/v1/benchmarks?model=Kimi-K3.1-Pro
+        run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/47613613635/attempts/1
+        records:
+          - id: 448950
+            sha256: 82e848a4c536a56c5a513eccb17407a4c7132af8f77b24f8a36499e379381e5c
+      - id: run-47633305654-attempt-1
+        kind: api_records
+        url: https://inferencex.semianalysis.com/api/v1/benchmarks?model=Kimi-K3.1-Pro
+        run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/47633305654/attempts/1
+        records:
+          - id: 448951
+            sha256: a2d98338b38672fe6a4465952e13cfc8e35c238aa598747414ec01c8a94e1909
+      - id: run-44852391545-attempt-1
+        kind: api_records
+        url: https://inferencex.semianalysis.com/api/v1/benchmarks?model=GLM-5.3-Flash
+        run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/44852391545/attempts/1
+        records:
+          - id: 448981
+            sha256: 160c20b41831a58d0ca9fb3d208b1203499c2296f6235fdeec1ae37f8bb7d1d9
+          - id: 448982
+            sha256: daed06711597e18cf7b939d287b3f4dab82a99fab8cdddb381074ca4ab0bf323
+          - id: 448983
+            sha256: d8c74f7a65d3e7906ce261fae402407df765058b5b2dfc947b964b656c235530
+          - id: 448984
+            sha256: 1927078df4bf34634ee84661e2397d3759c4ca3b5f5871de1039a7914dddf330
+          - id: 448985
+            sha256: 333bae66211b8591b6fe33f5bcac5ee6700bf49ad6a54c524e5d1842d2741eef
+          - id: 448986
+            sha256: 90be1cabd3e3c61a577c094d69edb096bc4a8c847bcec4fe18be9bca4329f1d9
+          - id: 448987
+            sha256: 977e65e5fcb7926e77257f04773fb664007f3d336dddc857147860740bc934d6
+          - id: 448988
+            sha256: e46830b5bfddee0387b3d56c84dbd94f0876e3d20bc1af399c944dc73b22c436
+      - id: run-45830437127-attempt-2
+        kind: api_records
+        url: https://inferencex.semianalysis.com/api/v1/benchmarks?model=GLM-5.3-Flash
+        run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/45830437127/attempts/2
+        records:
+          - id: 448996
+            sha256: 188518edf014760453e19917614bd3f01b9376a3d4d4f1d13bdd7cfb059044ed
+          - id: 448997
+            sha256: 51ac378724223e0fe53559c666841d455234736e3173fb6e8fe5ea7fbfd546aa
+          - id: 448998
+            sha256: cc6fdada1b8169ab8eb1e1a1f6041c680704fb2046a3d262ca620bc9ab31e0da
+          - id: 448999
+            sha256: b852cc389fb0d184cbf7bd497dc3f1264ea8e21f87fddc66b62fb720375a2b6e
+          - id: 449000
+            sha256: fcc2f201e00692bef7e45389c1419ac77200a48d820003e2c293f2f7a1072b7b
+          - id: 449001
+            sha256: 567e17301dfe7130fda05c025289394fdf78455844e2bd0ad80b67b8bc323908
+          - id: 449002
+            sha256: 41795b272270f069c6322f9aeda66bd7ea87646ed8369595dbefaa8636749475
+          - id: 449003
+            sha256: 36703299419c078dd5eeba38a19d8b339e861b05ea95f2cd0bfa70c692eccf86
+      - id: run-46782435006-attempt-4
+        kind: api_records
+        url: https://inferencex.semianalysis.com/api/v1/benchmarks?model=Muse-Spark-Open
+        run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/46782435006/attempts/4
+        records:
+          - id: 449009
+            sha256: 0d70fbb666a9c8fa9e8c93f370086d86a092aecc40225623e1d037d66a821261
+          - id: 449010
+            sha256: 857e76725760be0ceac6ba8e8b1295e89c6beae6b471caa1b4eecfe7517a2dfe
+          - id: 449011
+            sha256: 2186ffd6cf302dc2e7edd9a7658c4d5b0a9407c90a5dc08905868656da3cd806
+          - id: 449012
+            sha256: 996752df7f6da0a8803e14dd8acd6fc64caaacc5815fe9659452714a69d19020
+          - id: 449013
+            sha256: 55874a3e718dd564d63ed047be6daae5854e3a0e1a0e86e844b4465cb092fca4
+          - id: 449014
+            sha256: c441b74f91b60e8becf22bccbbab3a6a319a62e9660a665069f81a0fcc3937cf
+          - id: 449015
+            sha256: 15fe7dcea4ebc92ec07672b43c5d1242f40b4fb88d53e686d684a928cfe0ac7d
+          - id: 449016
+            sha256: ccd941a86b707037f32d60f2b0dd98cfeaef0e7ba4b1a7ad5c57be11e7339858
+          - id: 449017
+            sha256: 7d33857c4ca1952c47e0a355f39d549817010cb9cbdc78c1b7466f2c5211403a
+      - id: run-47197556825-attempt-1
+        kind: api_records
+        url: https://inferencex.semianalysis.com/api/v1/benchmarks?model=GLM-5.3-Flash
+        run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/47197556825/attempts/1
+        records:
+          - id: 449078
+            sha256: 8261e690e93bc2a2c4dc5c0f5d1199b90740e8c22565aa81cccf55ab9ef513d0
+          - id: 449079
+            sha256: 8b60100cccb9cd15b34d35ec767a97bb7121332f58080dea56782b7d12aa08c5
+          - id: 449080
+            sha256: bc0008fd5d6e7d5a5d188ec5ff6c812d2c13363736f767eef617d8cc59378e48
+          - id: 449081
+            sha256: ace84d50835a7e86c1e4c10593aa0698434029d24edce04711c50215454842bb
+          - id: 449082
+            sha256: 04735a28056c08f40c267c9997caca14ef8acccbeab252ccec05e5558a19053b
+          - id: 449083
+            sha256: 9a26681bba5a8b4873507c951fb3008ce1729ecba6f180bd969a7261fb5b1efc
+          - id: 449084
+            sha256: 10af9c06e28120c03dba7f50c04a3ac90ecceaa94173b9202ba2a003fe803990
+          - id: 449085
+            sha256: ade9e1bd49628254b9e46b7d58f09b8780b51359f0fb62e9c22a028e88bca626
+          - id: 449086
+            sha256: 7454f79b9c8476e382482ea3ae72fe7e846c39381f9b900989487d06470346d6
+      - id: run-46885763633-attempt-1
+        kind: api_records
+        url: https://inferencex.semianalysis.com/api/v1/benchmarks?model=GLM-5.3-Flash
+        run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/46885763633/attempts/1
+        records:
+          - id: 449095
+            sha256: b7c99f612f35994056bd9fb7692f356ffd37afe147199ad5c13d9f9fdfa926b0
+          - id: 449096
+            sha256: 33267910e284ec34324bfdab74ac70043dfbb68554ec2665486f0f1669956055
+          - id: 449097
+            sha256: 81bbd87ed261b7c9d33d0613223b58c6ad2b8a027c9e71b3e9d27bc7ade4bcab
+          - id: 449098
+            sha256: f653ff0228237f7a4293ae00441bec6d4d55837acc2587bc4b98da156f5910e1
+          - id: 449099
+            sha256: 6580185d73be21db8576210c57c78abf2fb40e8ccb7eb37aa00c631e456d64cb
+          - id: 449100
+            sha256: 00dfa927b19e6380a1f75a5d62e884180258c9d13311442a167181116b9a8a1b
+          - id: 449101
+            sha256: 4e572681788e20994418b4b7e6946cabf9d901c54c02c556b6ce1a720cd38a73
+          - id: 449102
+            sha256: 439855f4d1e7f8ad883e814a1760b749a190d9142f844b13f3c7a97077fc0218
+          - id: 449103
+            sha256: 9c0a0b3e5b813284a20e89c92a36e1be7262acf07197c53cc31493b567ff5c53
+          - id: 449104
+            sha256: 49ef18e40d91fc277262b7c82ed34c2a3e0e9e97af839417e282d1fc9b95efcd
+          - id: 449105
+            sha256: 5bf587dba1071e7299fc6425b09d1e148f7ac3654faf83ef5abf6431138a494c
+      - id: run-46857049375-attempt-7
+        kind: api_records
+        url: https://inferencex.semianalysis.com/api/v1/benchmarks?model=Muse-Spark-Open
+        run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/46857049375/attempts/7
+        records:
+          - id: 449141
+            sha256: 5c2dc26492ac636b872ef34c95696c00b5df401e705b673b5e38442b74f383e2
+          - id: 449142
+            sha256: 931dd5f7a04e9a140ab5eec096f61c37c294a19964a85eb6060aff4346c801d9
+          - id: 449143
+            sha256: 031ab221fd3e4b2ba94f3ac4f3b7319689e8f918ca26bed886cf73cca2932be8
+          - id: 449144
+            sha256: 19f7c36c06c554595489eca0fd426acd79f606b10d114671a77d325e129348b6
+          - id: 449145
+            sha256: b2051231f5a0a0c2ba8123089e36d798ee609ea9df645de857456fb5ad672b73
+          - id: 449146
+            sha256: d3fd5a70cf7bcc51d8b1ed1ed20cd057f4ba470f2b17a58fc023850c6c4a93cd
+          - id: 449147
+            sha256: d30d2d84f71a1842fb67c0a9e1f36d95d352bbe11057de252ffe7a9bc393645d
+          - id: 449148
+            sha256: e7ce4cc6951d008a70f4966e45bc34acb30036104d8258e0b26a574ad70df3b0
+          - id: 449149
+            sha256: 5ae184ba4d0f598225a272063e9df65be0bdbcd81a2a7a0a073d504532405bf8
+          - id: 449150
+            sha256: 628125d7778eb64490edbcb6b0c4b02334e37314d6e94a383a7a2204a9f867e1
+          - id: 449151
+            sha256: 101bd1ee5070ba87e88ed82254accec5848e8169e41606d1bf41088bcc66395e
+          - id: 449152
+            sha256: 8f62da1f64690716e71bc6ef15856ca5fbe08e7a5886046d2b863110741d8bd1
+      - id: run-47976344016-attempt-2
+        kind: api_records
+        url: https://inferencex.semianalysis.com/api/v1/benchmarks?model=Muse-Spark-Open
+        run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/47976344016/attempts/2
+        records:
+          - id: 449177
+            sha256: 5c7e814edf23a8963ac4814b4e86eb7c99e5cc0eb94fb727fd869c11fa524aae
+          - id: 449178
+            sha256: e151cc02dac10569a49722d63eb175c4d24944941d782cd98c136b86ec21742c
+          - id: 449179
+            sha256: fa8cafdc3154d0a9a0d86ef3b18423fd995ac852826989fc18b534df6321f7c2
+          - id: 449180
+            sha256: 8ed4f716b942ca5ed78b4eb58caef2435fa17efe30ee6bd2607c650d46aa601b
+          - id: 449181
+            sha256: 03ab05cf839b6f0e46c99753ca21aa13f584af535ea25ec7060cf6d08cc716f0
+          - id: 449182
+            sha256: 65fd111001aeaff34582c881add653139fabf468796e85ac8d8a6fde1775bf4f
+          - id: 449183
+            sha256: 2608f7495a1b0768f068b956853ffcf7eb3bf6f9033b6c39af4c1f7dfdd6762a
+          - id: 449184
+            sha256: dfcb7040c26f80cb14fe3a49245b51cd085771946f016cff0f1fff4841e49726
+          - id: 449185
+            sha256: d8f912862869c40b352f11fd6ee9e6e483c50bb6bfd84fb12e6318bf39bcd02a
+          - id: 449186
+            sha256: 2997b3309d5d390152970e38c2ca5c4be8de998c39b4fd11be0fe4af57ed626f
+          - id: 449187
+            sha256: 6393db1875c62b0f4dee27f539116e0d554e821e1e6ffb05123f15d231196d2e
+      - id: run-48121103353-attempt-1
+        kind: api_records
+        url: https://inferencex.semianalysis.com/api/v1/benchmarks?model=GLM-5.3-Flash
+        run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/48121103353/attempts/1
+        records:
+          - id: 449206
+            sha256: d05711d6356a071ea4cbb1db8992924f6610a74bf57f61ac6bc7a5e68bdaf094
+          - id: 449207
+            sha256: fa1b0490e51fe77c6e50cfba5afd87c34f23b861923b8fa7887d1d2a832db7d4
+          - id: 449208
+            sha256: 3e1e4b5f5e68e8a5353d317e7da2361712d5f1733f8e8f4e8c4fcb8f9213e6a9
+          - id: 449209
+            sha256: 70b759369a50be13ceab7aeced8c051f2d808f498db375dc0769f84cc7e57338
+          - id: 449210
+            sha256: d1dd3e0eb6fd9ac2a72e7f5c245f2978e29f2f69d91db0cc99a35a3e3e24dc2e
+          - id: 449211
+            sha256: 4bd17ea59ded05a1dbbc9d27f8168eb6d85f165a484db8c193832273fadd5b2a
+          - id: 449212
+            sha256: 0fada462a07e649ad69d0493e0f3fb43c354c8238ce470f0f19d3c2eed93cb74
+      - id: run-48165927381-attempt-1
+        kind: api_records
+        url: https://inferencex.semianalysis.com/api/v1/benchmarks?model=GLM-5.3-Flash
+        run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/48165927381/attempts/1
+        records:
+          - id: 449213
+            sha256: 10219f9a4a7e4d1da803ddce4f645618f23c61d7b7df19fad73460677763ce63
+          - id: 449214
+            sha256: 048752c028d89412e6fc7f3cb4c7bf38ffe522f94a747c4461ff2724a4f8b0a5
+          - id: 449215
+            sha256: a8ac34e37f9675fe97c085d99e7c5714384d84406dd92c851f3b685f68b1ad01
+          - id: 449216
+            sha256: 2633489d8fee351cbfdc8a00219dbd78c76e5f163e0c60821357c38270e5eb34
+          - id: 449217
+            sha256: a414436249de22587d98f184e87cc0c81cff12dc88ff86fa2290a56f0d9b2bf5
+          - id: 449218
+            sha256: ac22f09e8fc1b730acf399f22627526f4773bf5d4bc6886a23fcabd4b4b58291
+          - id: 449219
+            sha256: de7e0c7939a5697cd86d371fecdaafb810c74446808caf630c48769069efc45e
+          - id: 449220
+            sha256: 9c0d6724d968f4e5555fcc9ba0f1e72c069f8ef9f89a780fcba953365daf49f7
+          - id: 449221
+            sha256: 4791aa741cf14fdbc9a4bc929432353041d45db259962ddebbf80d15064d0375
+      - id: run-48164119517-attempt-2
+        kind: api_records
+        url: https://inferencex.semianalysis.com/api/v1/benchmarks?model=GLM-5.3-Flash
+        run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/48164119517/attempts/2
+        records:
+          - id: 449222
+            sha256: 606d2b5a02114e330990ad5fa59e5c1537e6a32cdbd295fb7eaf9f2f6724d8be
+          - id: 449223
+            sha256: 4539e161c83d438873792945b3d8861178e65b1bb58b263fab5c65bc0450f2bf
+          - id: 449224
+            sha256: ced2e0e6292372340bf21655beda414a56395c8b58169350dfa38679d1963919
+          - id: 449225
+            sha256: 625ec9ec9ce615fa14c1f65707c7cb43339031d1597c573809ab7580b52f1100
+          - id: 449226
+            sha256: b6906644a569cae7f22fba9559e7878b1e259c6381840c153ae512c426e55b44
+          - id: 449227
+            sha256: 3a1a135f84760d78a189da17a5e9a7bb50d3f07d6dc9d20a8d03ec262abc34b4
+          - id: 449228
+            sha256: 7e9f2278db0f703673b88ade9cc1b0bacfe40423e4caf6042650b18302412eff
+          - id: 449229
+            sha256: 23b84b6d3dc78dddba4fab2e5c85db6687dd59f081df925bd5093a73832541ce
+      - id: run-48275760299-attempt-1
+        kind: api_records
+        url: https://inferencex.semianalysis.com/api/v1/benchmarks?model=Muse-Spark-Open
+        run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/48275760299/attempts/1
+        records:
+          - id: 449248
+            sha256: 5260404198ff5a4b69fde3f013bf5ba274c26c96ec9bf5f0e0291f152fd517f7
+          - id: 449249
+            sha256: b2c757c88b36e92b1e146fc20062cc9462505484a3aa0cf1134cf4a97328b67e
+          - id: 449250
+            sha256: fb6f1591853aac91d7d67d19a1a276ad1ef550f0ed4629ddc3a1fdf1cf326f70
+          - id: 449251
+            sha256: 6cd8bd2a3ce11960a211115ceb0ce56665378f988e908a537c4645a996698b60
+          - id: 449252
+            sha256: 53b048bcafe2ba86e03498f828810dd6c5311c5f2519f5a6783b316a63cb1b05
+          - id: 449253
+            sha256: 1f5ead9ce62beb631b48240c94917934aedc51b0d3a5adb52c31094d2fcedfc2
+          - id: 449254
+            sha256: e7e9cbdb421e5f87eb919cf442f7d352bc49df5855777691fa029f26c559ebc9
+          - id: 449255
+            sha256: 49d0318b6d0dc2b5101612de304d8fb73e4a1266eb8c84a17f5143bb87e5e010
+          - id: 449256
+            sha256: 7b334b2720a3b016aa9ec810fd4353c99ace98534f07ae423a3108a2645b72a6
+      - id: run-47977614604-attempt-3
+        kind: api_records
+        url: https://inferencex.semianalysis.com/api/v1/benchmarks?model=Kimi-K3.1-Pro
+        run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/47977614604/attempts/3
+        records:
+          - id: 449305
+            sha256: 0533103cc06faae7fb7ad82803dbd433b642dbdb1dfc834ab10dac72b4574820
+          - id: 449306
+            sha256: 356b8dc6e80c5388377f5fe2328decb48b034f6f1369cf984e0eb53691c5fb3b
+          - id: 449307
+            sha256: 9414b4a5f248abf9b24b4b483f17c161b1c1d59e4e6a635c8c49b64ab6ee9b12
+          - id: 449308
+            sha256: b1236fc6f0e336dafaa18b67bf49fbd38487a4b7a3ec3124e9958d1d3458a766
+          - id: 449309
+            sha256: 2621a0df8dbe24314f83cb5b0eb355d13ea5e1f0b6425ab644df525ea9baad20
+          - id: 449310
+            sha256: c89ad1ec155b967bcad514e14c60ce3a1fb1406ac46f51815b0f09a7c8e504c0
+          - id: 449311
+            sha256: a79dbc556ad18a0ec9e4b59dd0395b46c8bf92bfb46b5c3154aef5e2299d99f2
+          - id: 449312
+            sha256: d48ee7bad40f88d441ec8b6cd6a592237143a760f50a340783f03dc3d5afc684
+          - id: 449313
+            sha256: 2587c54855cd8dd770fd15477231e6a5123dcbb7b2eb4ab8094f441adc3c3deb
+      - id: run-48049590623-attempt-2
+        kind: api_records
+        url: https://inferencex.semianalysis.com/api/v1/benchmarks?model=MiniMax-M3.1-Flash
+        run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/48049590623/attempts/2
+        records:
+          - id: 449314
+            sha256: bf016e2444f7868348899790f1e8f14eb1aa336b489af493aee79d513c0e54d4
+          - id: 449315
+            sha256: 5288b91eca6e099416b17f4071d7daa7ae8a80e180b7bfb393a4fc9b7ca1f775
+          - id: 449316
+            sha256: 53e76b5e386a5ceb7da02a8fd55b2a9607fedc387b726a555e97bbb0a1883f0c
+          - id: 449317
+            sha256: 9d0a9e1cdee19be2e033eeccb6993e3aaff4cc892d928f25aac09cfd75c58963
+          - id: 449318
+            sha256: e124616055139026c376015d347b94f4440eb762f8652a71accd90164d1593d0
+          - id: 449319
+            sha256: a8ab05e4a8ddd9ae34d51914804ac725401d84654ce22cf9e4330352d58077d3
+          - id: 449320
+            sha256: a84e162881aa1b74dd7b327f7c77aafc87d83763911b29fbdd07f55dd244a4a6
+      - id: run-48233879661-attempt-1
+        kind: api_records
+        url: https://inferencex.semianalysis.com/api/v1/benchmarks?model=GLM-5.3-Flash
+        run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/48233879661/attempts/1
+        records:
+          - id: 449333
+            sha256: 564c5002c649168c971dbfb4a74c059a23f34a0ec2f497baa8d326ef08f0cbcb
+          - id: 449334
+            sha256: 6dbf391f977b76e3e2367d4977035da6fadf4b2920747e26afcb70b8b9efaa5a
+          - id: 449335
+            sha256: 951ebf97452dfed48e0b45556d5c06c53eab4ed0fcafead90729e2acc5d0bbf1
+          - id: 449336
+            sha256: 2185b24f923cc3f27e3ce41c49aeac1f2045b1de2ed9f3a22182d29beb80d1ca
+          - id: 449337
+            sha256: 7600fa3db2a41415ed4f53a92f81e778f463de6f813e68187558976f97edf4ef
+          - id: 449338
+            sha256: b81fdfa7687e135373e3deb19dd8ebc54d77b7c7084f4c139663340f0f24a2d6
+          - id: 449339
+            sha256: d635a240f9efa0654d6eeef2c5ab763a9b7a991e3b1ab7086e185c0f77cdbefd
+          - id: 449340
+            sha256: afd628e9ea0cf7e158747c3c287d12fd1934b84d5181013618e8cc6004dd74ff
+      - id: run-48256787494-attempt-1
+        kind: api_records
+        url: https://inferencex.semianalysis.com/api/v1/benchmarks?model=MiniMax-M3.1-Flash
+        run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/48256787494/attempts/1
+        records:
+          - id: 449341
+            sha256: 62bf2645f5aa94dc4b3adbce83e2aecc4d22c9ee885ddd1a20b2d81c1a9139a4
+          - id: 449342
+            sha256: 3353247bb80ae95161807e31d65aab04795236812f4f29b3ea2de19fee2f41db
+          - id: 449343
+            sha256: aba69efd736127283bc271de438d93923a7fd0fd812b0c6b867684618212b482
+          - id: 449344
+            sha256: e74472ef08aa311ad405efc50872798a328689c555843d320893d6504855827e
+          - id: 449345
+            sha256: be5799127f6db07aaf69a0c3417cc513d0c64661ee8a62cea1d9ca039b3dc9be
+          - id: 449346
+            sha256: e567bc822636be607656d4efbebffcd1d69c5898500f3b73faaba7beb21fbd12
+          - id: 449347
+            sha256: 6dfc7250409ee3a057faa69fefa586c9483bd9715476f969b094cfca8482a921
+          - id: 449348
+            sha256: 06c474b9ea388f0ead171f70b52ee59a6a3fc76200538856c46d3ead7ec5957b
+          - id: 449349
+            sha256: 96372817bfdedfaf292a5ecc4433cbbb239d931e849c5e814783abe7ce23ddf6
+          - id: 449350
+            sha256: e4362ed1f295e2fcb931bd10b5fc9d85396967ca5ebb29df55ea6ca7f213da5f
+          - id: 449351
+            sha256: a48ff1d7e452c7da839dfc65a19db6c8a993c6c86935c72e632326b98b3358cd
+      - id: run-48714534532-attempt-1
+        kind: api_records
+        url: https://inferencex.semianalysis.com/api/v1/benchmarks?model=Ergo
+        run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/48714534532/attempts/1
+        records:
+          - id: 449352
+            sha256: ebf32eb6e20f39d5e6fd4e6043d79615b6b05ded067b9b769e7147f95516fbee
+          - id: 449355
+            sha256: aa83fa28480a4dd565dfae64f071ff56bfa65050869c0198d14af0bec89ab5dd
+          - id: 449356
+            sha256: a60168930f985a05825c9c4b1a707cbd21c3dc9d1e63909cbf526c8ed7118a72
+          - id: 449358
+            sha256: 3c6ec207d7389320da26cbfd37f903b05547761bfccd17dff1c6e448aaf2af42
+          - id: 449360
+            sha256: 07f694f4fd5fc29233b8071a93604c6cd52ef5545b0dbb6db63ccfe41c40816a
+          - id: 449362
+            sha256: 88473e7b38bf2b127f5ea895600261ca4340549fddd507e946a29692e66c857a
+          - id: 449363
+            sha256: 7b36461d305fe0591646e120d1a1bc4bffc507e4567317ccf7bac875fbe75000
+          - id: 449364
+            sha256: 4126b0606f74a73130a0919f83983737fe73b50b3d26ac3c350482b050859377
+      - id: run-48714554698-attempt-1
+        kind: api_records
+        url: https://inferencex.semianalysis.com/api/v1/benchmarks?model=Ergo
+        run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/48714554698/attempts/1
+        records:
+          - id: 449353
+            sha256: db836228fedeb6118de8c6d2ae499357e2d3fc9e1f3d026af2bbaa4f47729245
+          - id: 449354
+            sha256: f5ec13eecf7a0a9a91d2c08b8bae72d2bbb3ac7d39c79c4a52aaa70209988dee
+          - id: 449357
+            sha256: d5fd1a6c3e6c220f1fdca9e09242ba4ee0adec172eee2ce11a9ed059d41d924c
+          - id: 449359
+            sha256: fa82bad129730909bb0430e1da3a76b1b0330bfeaec2e5a22b6f500406d388a7
+          - id: 449361
+            sha256: 11f86ecd161ec1a5e69361b2db05aa4922d24de4fee5da114bd6bd3c6164cb3c
+          - id: 449365
+            sha256: 65917c5ccd51e402a868954a22f05e6ee67e28e00dafaf3cefbf098bdfc12ddc
+      - id: run-48710791197-attempt-2
+        kind: api_records
+        url: https://inferencex.semianalysis.com/api/v1/benchmarks?model=Ergo
+        run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/48710791197/attempts/2
+        records:
+          - id: 449378
+            sha256: f14961b80c985f85f3a168444c4aa6a6983be0608c0564330858ae96bb14ce8b
+          - id: 449379
+            sha256: 5cfafe2210f5642910a7f2b04641fa7f266e93b7282408e0b05c40c89515971d
+          - id: 449380
+            sha256: d7aa6bf3da4f81d79a3dcffb6004a4115c2d1de95183f6a3196a5426eb6cc8e4
+          - id: 449381
+            sha256: e0f2599aae0a0f50d82144e6ed69446d9f4e6620de442ee3be66634f34d8c9f9
+          - id: 449382
+            sha256: 9e8897f365da1e1fd782453bef47b47f4bcd8d877a3293aea95cc735da0c3e5f
+          - id: 449383
+            sha256: 1e3bb5951ce7ac6b846c1040b189beaee4ac993c0adc3120715ad5f7657ba245
+          - id: 449384
+            sha256: 5912819ec0b500740deed679dcd4e470f934c70ee1adab4abf64a010f3b77ba2
+      - id: run-48515514523-attempt-1
+        kind: api_records
+        url: https://inferencex.semianalysis.com/api/v1/benchmarks?model=GLM-5.3-Flash
+        run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/48515514523/attempts/1
+        records:
+          - id: 449385
+            sha256: 0d078686268a005bc01105ad8511e115fbad6d5b818f5e29ddf7e51a7024afc7
+          - id: 449386
+            sha256: cb7f12df8299037fa0f385c28298df0398a6e1698acee703af38394289e81c50
+          - id: 449387
+            sha256: ba6b43e3a9bc1e5de1aeba2e57a2f7687e8932f26311ef7233f283bba7eb8542
+          - id: 449388
+            sha256: a7c24b0959868f120ffb0dfd0cff40a23418645a48aaef8305423f37648896cf
+          - id: 449389
+            sha256: b7e34ce1c16308839618b7b79166923500c728cd08eb8703da9d07acf2f988fc
+          - id: 449390
+            sha256: c8adab096beaddd6bad14c49ec97d8614d34cd18d7cc1222db0f6aac7765ae80
+      - id: run-48873092502-attempt-1
+        kind: api_records
+        url: https://inferencex.semianalysis.com/api/v1/benchmarks?model=Ergo
+        run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/48873092502/attempts/1
+        records:
+          - id: 449458
+            sha256: bec00f774af04c280418b8bf060060f4d659b528910eed3fad51377cd875c56e
+          - id: 449459
+            sha256: 717e80f294216871615f067c5623954e1c0b8bcbfe6ab634f33031a8dc7f8116
+          - id: 449460
+            sha256: 3bf6acd8c102bfb1937d320ffd3d8c1865c3be0bc4af442f743a8d661adbb080
+          - id: 449461
+            sha256: a880d279e6c229696f8c78920a8445f2a7d562e9e572dd0fb48b441f25a17845
+          - id: 449462
+            sha256: adc03d0597bf8967c20392e306fc950570310bf554ed496602f706e4779f610d
+          - id: 449463
+            sha256: b5e98d82e673f2fec0b9584a3d5365fcfa9706a79f315b3f87f88e29b2ecd855
+          - id: 449464
+            sha256: cec9f1e20773619b7e2392b3776ef5b1b4a9f97dd004b063231bf131cebf6e0d
+          - id: 449465
+            sha256: 5c64d943e64053828035d7a6cfed2e7b1ccbe88899240a5a2ad3d874ab62151c
+      - id: run-48971660695-attempt-1
+        kind: api_records
+        url: https://inferencex.semianalysis.com/api/v1/benchmarks?model=Ergo
+        run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/48971660695/attempts/1
+        records:
+          - id: 449476
+            sha256: 30d29bcbd496722573e8ba442211b65c1c63a9c2b8a2c46a784d2a5052128b39
+          - id: 449477
+            sha256: 7e726927cb834f89c551e68a5bb1093a14b6f0ce3191e7da64199ba1ce053d29
+          - id: 449478
+            sha256: 9f782ff8828b9381f653ab332f99f601615f0bc40b37de386d3376be0cb5c051
+          - id: 449479
+            sha256: 1628341f573ca4917c35e73ca9456812646eb87bfb324257294fe2c6ba0bd8e4
+      - id: run-48930301627-attempt-1
+        kind: api_records
+        url: https://inferencex.semianalysis.com/api/v1/benchmarks?model=Ergo
+        run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/48930301627/attempts/1
+        records:
+          - id: 449490
+            sha256: db6ffbdd86343f501498a8d9523fcaa8acb53bfe672fe897582f9ac160e2b1ee
+          - id: 449491
+            sha256: e043c499c3652a6555b4433d549591332d6890df06be503396edfad90d118665
+          - id: 449492
+            sha256: 6411ec7f516565538b65f2850319ce8d16059cce5197a70156c320f5e3d4af96
+          - id: 449493
+            sha256: a7b06ad89f8e58c5914496303c2c99c4781bcffe496c8b9e708a8525d0c38d3f
+          - id: 449494
+            sha256: cba8df0e344424f731e56d9b215cd3f315a224daf4cf96481f618d20183214a3
+          - id: 449495
+            sha256: 3cbb1cf0e061a3acac3181f3517a5ce1d671b79caed8aaa069830ed83b2bb7b6
+      - id: run-49086659457-attempt-2
+        kind: api_records
+        url: https://inferencex.semianalysis.com/api/v1/benchmarks?model=Kimi-K3.1-Pro
+        run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/49086659457/attempts/2
+        records:
+          - id: 449505
+            sha256: a984b38c299575e367cc1befb35fa99c663690610b2aca18aab0e4d9716c32ca
+          - id: 449508
+            sha256: c13094a3260e0be28d8609a1eb9d5e474fd0153fbe24c7edb73d6ad840e4d14f
+      - id: run-48810256770-attempt-2
+        kind: api_records
+        url: https://inferencex.semianalysis.com/api/v1/benchmarks?model=MiniMax-M3.1-Flash
+        run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/48810256770/attempts/2
+        records:
+          - id: 449520
+            sha256: ab01a1d7b8cdb118bd0f6fe00b0a9bdd85fe39790f1a706d5cd1bcbd9e7f8c18
+          - id: 449521
+            sha256: cfcfa90d26cb502cbba28f31d63b76774925ae2bee8c8527fc70354ffe06d8e3
+          - id: 449522
+            sha256: ee959ff92dc532cc46a68d35eff9118071fc9c1cc24267a62a55eb781c5d4fa5
+          - id: 449523
+            sha256: b0f58b7dd805a906a2053423101b1fbfb8dca43fad5ed04dbb16dc76e018c5ab
+          - id: 449524
+            sha256: 81e637bfe1fbafe7c57b164ed61428100336a21f2c867f35cc027efa362f306a
+          - id: 449525
+            sha256: de5c987cf56fa287d3781034742793ed01d57e2c694a93a7c2e3c0642c4c2e7f
+          - id: 449526
+            sha256: 5b5bd2aa3cc6f62c922a3a43dabb5a67e4ac3e71e6747c3bf52b15c7aefc7055
+          - id: 449527
+            sha256: 6d51385a1dca12dafa0e8abd2fcfb23d3b837511e6ea7d61ef677a05d84fdf89
+          - id: 449528
+            sha256: d5782b62b4bb6b9547f2add1940bbc886da3ba33d40d11a630ffb9477db24591
+      - id: run-49077843847-attempt-1
+        kind: api_records
+        url: https://inferencex.semianalysis.com/api/v1/benchmarks?model=Kimi-K3.1-Pro
+        run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/49077843847/attempts/1
+        records:
+          - id: 449534
+            sha256: 7fb85509069e3d6c333af3e1a81cd62763923dbc1f00fa43862edfbdc0f348dc
+          - id: 449535
+            sha256: 9f873ded06449c5973eb0af8eb456831ad7e7293e2f101881d197f14a4231aa9
+          - id: 449536
+            sha256: 5d35044ff2bd66d6fdb8651dbc297ed97a54231135e0f14f8e7d7f45610b2277
+          - id: 449537
+            sha256: 7e44ccb0dc8b0ee3ffa5a66af664d2c9164f76e033e7a5dc050db1519e4b47f2
+          - id: 449538
+            sha256: 0004f94c1f744430a331d3d5709c0d380b6fd8cb014893244074c07690cb1b5d
+          - id: 449539
+            sha256: 7aae96f7a8a0ece2baa3d370c0460fb7e48810c3d576ccfc9f214d78b7605294
+          - id: 449540
+            sha256: c3b9920897a06e59e3774e98327cd2cefa5c8fe4c303c6b32fabd8842e506350
+          - id: 449541
+            sha256: 353d0a667894916eb64ec95968d00c38f7b2da001de584c434f6d40234d17bfd
+      - id: run-48370151103-attempt-2
+        kind: api_records
+        url: https://inferencex.semianalysis.com/api/v1/benchmarks?model=MiniMax-M3.1-Flash
+        run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/48370151103/attempts/2
+        records:
+          - id: 449562
+            sha256: 02f65e470e3a94f7a23d6f2e3644221b6659656a5629f2fb81a062bb9462ce50
+          - id: 449563
+            sha256: c3968ca353ab8f887956d5aaa685079c1aeac7f90406c4b951067a7dee3d7b05
+          - id: 449564
+            sha256: f0cdce5c45e3d22369463531f95ab803dd3ccfb72de19774ffc6de9c045ec6cb
+          - id: 449565
+            sha256: a1eabd554c0187569abe9016d5c9af294c1db02633a40ba7a9e0384c16a8f0bc
+          - id: 449566
+            sha256: 23c3a5b21ac2305d022bc2b391740cde6794acc1e7e69a5c04415e2644cab2d9
+          - id: 449567
+            sha256: 82e4bda3482616d5dc0bd047c8dd58ce3e12ff014eddd64d10943aad5123b891
+          - id: 449568
+            sha256: b683497d6c66107f325795554718ade8cea23aaed30a86effe42fc83c329575b
+      - id: run-49196020839-attempt-2
+        kind: api_records
+        url: https://inferencex.semianalysis.com/api/v1/benchmarks?model=Kimi-K3.1-Pro
+        run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/49196020839/attempts/2
+        records:
+          - id: 449594
+            sha256: 921d760266104cfcfa3ab0d9a4ddca23b1232784a6b427ff1b9c4aa904974254
+          - id: 449595
+            sha256: ad873f5fa138d29a797e378213f9864f5ed3f212e1e4225d6266169d4b574305
+          - id: 449596
+            sha256: a92d1dd3e6f283f80780d8c5b481a5228bbafc82ba1d9cd1490a0582f799ab30
+          - id: 449597
+            sha256: 2b44f2ca09a28cc75a36ec290d7892ed26bf45c2efcbba4103f212ba270f9bc5
+          - id: 449598
+            sha256: 74768f8f1a62e3b892440de6b35989a4dfb49e9b2ea75ffe8525158f0c16dc34
+          - id: 449599
+            sha256: 8e41fdb4cd18371a25fb0d23d1b37acdff5c5c0d27aec24060a358ce1fecdc3c
+      - id: run-49660526613-attempt-1
+        kind: api_records
+        url: https://inferencex.semianalysis.com/api/v1/benchmarks?model=Ergo
+        run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/49660526613/attempts/1
+        records:
+          - id: 449624
+            sha256: b152a222af3e1d3eeccdd9941d73972f6b56c001198ace4ee05578bfa46e361c
+          - id: 449625
+            sha256: 3bad409dcc4b760313da92fcc2e1ab91685ff6121116c831f0c426227bb03163
+          - id: 449626
+            sha256: d4d1b383fd63531b43ce52e61915bee32f3454f805a902c6e84dbed0f78fcef5
+          - id: 449627
+            sha256: 6d8c8fad80562bec057a15dbcec9385b3c13b7b8eaf1fe06ed8b979b4a0963d4
+          - id: 449628
+            sha256: fab6c3ea7d7939e1e9d343fc1d6c905474f9d66fbb2c3a12b7061c772b10e84c
+          - id: 449629
+            sha256: 959378e031b34f262ec1ddb699bbe98a12295fe3c8d2a54c973e3f85e66a1661
+      - id: run-49421931868-attempt-1
+        kind: api_records
+        url: https://inferencex.semianalysis.com/api/v1/benchmarks?model=Ergo
+        run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/49421931868/attempts/1
+        records:
+          - id: 449630
+            sha256: 0f11d379e0cf04b63631ed3bbf5fac5ec11dea9d1a2ae96c800f6da32924f732
+          - id: 449631
+            sha256: 7431409c355a73f25840da504c0be993e7299a1c0715d9788838ea0276854dcc
+          - id: 449632
+            sha256: e79e26df69d072ce4b2fa278cb0c243aa5218546ef489dc41cc81fb821a12e97
+          - id: 449633
+            sha256: 94781b881962d23e7e32efafd68ced4403abfef26c7852cb3eb3195a661d0553
+          - id: 449634
+            sha256: d247e0fa155adc0d86d628df3e0899901119536d862653aec298d45af8e1ce94
+          - id: 449635
+            sha256: c6c71bcf8b0c1d7a06cda74a306ef9a2dba58de4164825866a67de133f80e88d
+          - id: 449636
+            sha256: dcf02148c90515212f055987d4d6097828848aef8b4b323bd971360faff2603a
+      - id: run-49339952378-attempt-2
+        kind: api_records
+        url: https://inferencex.semianalysis.com/api/v1/benchmarks?model=Ergo
+        run: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/49339952378/attempts/2
+        records:
+          - id: 449644
+            sha256: 1ce27871d162aac1839ceb8caf68eb5b4aeb768a13893322db659ca1ae61847e
+          - id: 449645
+            sha256: 116723719e50c999586b2b737c4bbf16bcf5825520bd79827b11af880ef32dc4
+          - id: 449646
+            sha256: dafafb920849018e3e738ef68c9899718f48405237f4a66c5071c23c81439ef4
+          - id: 449647
+            sha256: dffd3a7426e832e4703992270f13090deb4d673c81f048bee3511ea82fcf8c14
+          - id: 449648
+            sha256: c2a28acd6b7c4cc63592ce546f5ea5db1f1b522fa1cc7089c5de49a4b85d3ba4
+          - id: 449649
+            sha256: a94dca9f9d5c7c2b128d55f3f1bbcadf7272f65b6800e21f4f133ec868f236f8
+          - id: 449650
+            sha256: 869c1423e82efea1f2d965d3360aeda3036b8ea148aad0da7920cb895c7c80fa
+          - id: 449651
+            sha256: 1caaafb2b6a48dbe060c380b4e1c3d284f573a47a78b10c11bcf8622a002370d
+          - id: 449652
+            sha256: e66e70a38be1994b94d7e0ac7713ac77068ee162aa287af36b4da53b17639bd5
     # How InferenceX's client sizes a run: per unit of concurrency it sends 10 measured requests
     # and 2 warm-up requests, so a run logs 12 (measurement_contaminated, G5). Both quotes are
     # from SemiAnalysisAI/InferenceX at f4a002ef1ef9a063ea021ac95dd001f6d052e327.

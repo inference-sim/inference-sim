@@ -1,5 +1,5 @@
 # Original to blis-sglang.
-"""The step-driven runner (design FID-1, §7.6): HiCache's controller threads and device events,
+"""The step-driven runner (design FID-1, §7.7): HiCache's controller threads and device events,
 run at declared step boundaries instead of concurrently.
 
 SGLang v0.5.23's HiCache controller does its storage work in threads

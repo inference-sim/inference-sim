@@ -1,0 +1,106 @@
+{
+ "name": "simplecpu-load-tp2",
+ "config": {
+  "max_num_seqs": 1,
+  "max_num_batched_tokens": 32,
+  "block_size": 4,
+  "num_blocks": 6,
+  "max_model_len": 64,
+  "enable_prefix_caching": true,
+  "scheduling_policy": "fcfs",
+  "kv_page": {
+   "num_kv_heads": 1,
+   "head_size": 512
+  },
+  "transfer": {
+   "load_delay": 2,
+   "store_delay": 1
+  },
+  "connector": {
+   "name": "SimpleCPUOffloadConnector",
+   "kv_role": "kv_both",
+   "extra_config": {
+    "cpu_bytes_to_use": 655360
+   }
+  },
+  "tensor_parallel_size": 2
+ },
+ "requests": [
+  {
+   "id": "q00",
+   "arrival_step": 0,
+   "prompt": [
+    101,
+    102,
+    103,
+    104,
+    105,
+    106,
+    107,
+    108,
+    109,
+    110,
+    111,
+    112
+   ],
+   "output": [
+    301
+   ]
+  },
+  {
+   "id": "q01",
+   "arrival_step": 3,
+   "prompt": [
+    500,
+    501,
+    502,
+    503,
+    504,
+    505,
+    506,
+    507,
+    508,
+    509,
+    510,
+    511,
+    512,
+    513,
+    514,
+    515,
+    516,
+    517,
+    518,
+    519
+   ],
+   "output": [
+    401
+   ]
+  },
+  {
+   "id": "q02",
+   "arrival_step": 9,
+   "prompt": [
+    101,
+    102,
+    103,
+    104,
+    105,
+    106,
+    107,
+    108,
+    109,
+    110,
+    111,
+    112,
+    601,
+    602,
+    603,
+    604
+   ],
+   "output": [
+    701
+   ]
+  }
+ ],
+ "max_steps": 300
+}

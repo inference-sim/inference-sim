@@ -251,6 +251,51 @@ type MultiTurnSpec struct {
 	ThinkTimeUs   int64  `yaml:"think_time_us"`
 	ContextGrowth string `yaml:"context_growth"`
 	SingleSession bool   `yaml:"single_session,omitempty"`
+	// FollowUpInputDist (yaml follow_up_input_distribution) is the length of the NEW prompt
+	// tokens of every round after the first: under context_growth accumulate, round k's prompt is
+	// round k-1's prompt, round k-1's output and this many new tokens (a document then short
+	// questions about it). Round 0 keeps the client's input_distribution. Unset, every round
+	// draws its new tokens from input_distribution, as before the field existed. It draws from
+	// the same per-round stream (DEV-6) input_distribution would, so setting it changes those
+	// lengths and tokens only. It is validated as input_distribution is.
+	FollowUpInputDist *DistSpec `yaml:"follow_up_input_distribution,omitempty"`
+}
+
+// followUpInputSampler returns the sampler of the new prompt tokens of a session's rounds after
+// the first: mt's follow_up_input_distribution when set, else input, the client's
+// input_distribution sampler.
+func followUpInputSampler(mt *MultiTurnSpec, input LengthSampler) (LengthSampler, error) {
+	if mt == nil || mt.FollowUpInputDist == nil {
+		return input, nil
+	}
+	s, err := NewLengthSampler(*mt.FollowUpInputDist)
+	if err != nil {
+		return nil, fmt.Errorf("follow_up_input_distribution: %w", err)
+	}
+	return s, nil
+}
+
+// validateMultiTurn checks a client's or cohort's multi_turn block: max_rounds of at least 1
+// (NewSessionManager panics otherwise) and a follow_up_input_distribution generation can build,
+// checked as a window's input_distribution is (validateDistSpec, then NewLengthSampler).
+func validateMultiTurn(prefix string, r *ReasoningSpec) error {
+	if r == nil || r.MultiTurn == nil {
+		return nil
+	}
+	mt := r.MultiTurn
+	if mt.MaxRounds < 1 {
+		return fmt.Errorf("%s: reasoning.multi_turn.max_rounds must be >= 1, got %d", prefix, mt.MaxRounds)
+	}
+	if mt.FollowUpInputDist != nil {
+		name := prefix + ".reasoning.multi_turn.follow_up_input_distribution"
+		if err := validateDistSpec(name, mt.FollowUpInputDist); err != nil {
+			return err
+		}
+		if _, err := NewLengthSampler(*mt.FollowUpInputDist); err != nil {
+			return fmt.Errorf("%s: %w", name, err)
+		}
+	}
+	return nil
 }
 
 // ServeGenDataSpec configures native ServeGen data file loading.
@@ -540,8 +585,8 @@ func validateClient(c *ClientSpec, idx int) error {
 		}
 	}
 	// Validate MaxRounds for reasoning/multi-turn (prevents panic in NewSessionManager)
-	if c.Reasoning != nil && c.Reasoning.MultiTurn != nil && c.Reasoning.MultiTurn.MaxRounds < 1 {
-		return fmt.Errorf("%s: reasoning.multi_turn.max_rounds must be >= 1, got %d", prefix, c.Reasoning.MultiTurn.MaxRounds)
+	if err := validateMultiTurn(prefix, c.Reasoning); err != nil {
+		return err
 	}
 	// Validate lifecycle windows (#1131): empty or degenerate windows would cause
 	// the generator to loop indefinitely against a MaxInt64 horizon.
@@ -699,8 +744,8 @@ func validateCohort(c *CohortSpec, idx int) error {
 			return err
 		}
 	}
-	if c.Reasoning != nil && c.Reasoning.MultiTurn != nil && c.Reasoning.MultiTurn.MaxRounds < 1 {
-		return fmt.Errorf("%s: reasoning.multi_turn.max_rounds must be >= 1, got %d", prefix, c.Reasoning.MultiTurn.MaxRounds)
+	if err := validateMultiTurn(prefix, c.Reasoning); err != nil {
+		return err
 	}
 	return nil
 }

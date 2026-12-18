@@ -1,0 +1,290 @@
+{
+ "description": "How SGLang splits a hybrid sliding-window model's KV budget between its full and SWA pools: the configurator create_memory_pool_configurator picks, its cells and request cap, and the two pools' tokens config_from_budget returns, for the Laguna-S-2.1 and GPT-OSS-120B shapes at BLIS's h200 budgets and around the ratio, the request cap, --max-total-tokens and the two refusals.",
+ "model": "none: the driver sizes SGLang's hybrid SWA pools from the sequence's swa_pools block",
+ "seed": 0,
+ "page_size": 1,
+ "pools": [],
+ "calls": [],
+ "swa_pools": [
+  {
+   "architecture": "LagunaForCausalLM",
+   "dtype": "bfloat16",
+   "full_layers": 12,
+   "swa_layers": 36,
+   "head_num": 1,
+   "head_dim": 128,
+   "sliding_window_size": 512,
+   "page_size": 1,
+   "available_bytes": 102829358954,
+   "name": "laguna-s21-h200-tp8"
+  },
+  {
+   "architecture": "LagunaForCausalLM",
+   "dtype": "bfloat16",
+   "full_layers": 12,
+   "swa_layers": 36,
+   "head_num": 2,
+   "head_dim": 128,
+   "sliding_window_size": 512,
+   "page_size": 1,
+   "available_bytes": 74040725266,
+   "name": "laguna-s21-h200-tp4"
+  },
+  {
+   "architecture": "GptOssForCausalLM",
+   "dtype": "bfloat16",
+   "full_layers": 18,
+   "swa_layers": 18,
+   "head_num": 1,
+   "head_dim": 64,
+   "sliding_window_size": 127,
+   "page_size": 1,
+   "available_bytes": 116663075290,
+   "name": "gpt-oss-120b-h200-tp8"
+  },
+  {
+   "architecture": "LagunaForCausalLM",
+   "dtype": "bfloat16",
+   "full_layers": 12,
+   "swa_layers": 36,
+   "head_num": 1,
+   "head_dim": 128,
+   "sliding_window_size": 512,
+   "page_size": 64,
+   "available_bytes": 102829358954,
+   "name": "laguna-page64"
+  },
+  {
+   "architecture": "LagunaForCausalLM",
+   "dtype": "float8_e4m3fn",
+   "full_layers": 12,
+   "swa_layers": 36,
+   "head_num": 1,
+   "head_dim": 128,
+   "sliding_window_size": 512,
+   "page_size": 1,
+   "available_bytes": 102829358954,
+   "name": "laguna-fp8"
+  },
+  {
+   "architecture": "LagunaForCausalLM",
+   "dtype": "bfloat16",
+   "full_layers": 12,
+   "swa_layers": 36,
+   "head_num": 1,
+   "head_dim": 128,
+   "sliding_window_size": 512,
+   "page_size": 1,
+   "available_bytes": 102829358954,
+   "name": "laguna-ratio-half",
+   "server_args": {
+    "swa_full_tokens_ratio": 0.5
+   }
+  },
+  {
+   "architecture": "LagunaForCausalLM",
+   "dtype": "bfloat16",
+   "full_layers": 12,
+   "swa_layers": 36,
+   "head_num": 1,
+   "head_dim": 128,
+   "sliding_window_size": 512,
+   "page_size": 64,
+   "available_bytes": 102829358954,
+   "name": "laguna-max-total-tokens",
+   "server_args": {
+    "max_total_tokens": 1000000
+   }
+  },
+  {
+   "architecture": "LagunaForCausalLM",
+   "dtype": "bfloat16",
+   "full_layers": 12,
+   "swa_layers": 36,
+   "head_num": 1,
+   "head_dim": 128,
+   "sliding_window_size": 512,
+   "page_size": 1,
+   "available_bytes": 102829358954,
+   "name": "laguna-radix-on-ratio",
+   "server_args": {
+    "max_running_requests": 64,
+    "chunked_prefill_size": 8192
+   }
+  },
+  {
+   "architecture": "LagunaForCausalLM",
+   "dtype": "bfloat16",
+   "full_layers": 12,
+   "swa_layers": 36,
+   "head_num": 1,
+   "head_dim": 128,
+   "sliding_window_size": 512,
+   "page_size": 1,
+   "available_bytes": 102829358954,
+   "name": "laguna-unchunked-ratio",
+   "server_args": {
+    "max_running_requests": 64,
+    "disable_radix_cache": true,
+    "chunked_prefill_size": -1
+   }
+  },
+  {
+   "architecture": "LagunaForCausalLM",
+   "dtype": "bfloat16",
+   "full_layers": 12,
+   "swa_layers": 36,
+   "head_num": 1,
+   "head_dim": 128,
+   "sliding_window_size": 512,
+   "page_size": 64,
+   "available_bytes": 102829358954,
+   "name": "laguna-request-cap",
+   "server_args": {
+    "max_running_requests": 64,
+    "disable_radix_cache": true,
+    "chunked_prefill_size": 8192
+   }
+  },
+  {
+   "architecture": "LagunaForCausalLM",
+   "dtype": "bfloat16",
+   "full_layers": 12,
+   "swa_layers": 36,
+   "head_num": 1,
+   "head_dim": 128,
+   "sliding_window_size": 512,
+   "page_size": 64,
+   "available_bytes": 102829358954,
+   "name": "laguna-request-cap-no-overlap",
+   "server_args": {
+    "max_running_requests": 64,
+    "disable_radix_cache": true,
+    "chunked_prefill_size": 8192,
+    "disable_overlap_schedule": true
+   }
+  },
+  {
+   "architecture": "LagunaForCausalLM",
+   "dtype": "bfloat16",
+   "full_layers": 12,
+   "swa_layers": 36,
+   "head_num": 1,
+   "head_dim": 128,
+   "sliding_window_size": 512,
+   "page_size": 64,
+   "available_bytes": 102829358954,
+   "name": "laguna-request-cap-attn-dp",
+   "attn_dp_size": 4,
+   "server_args": {
+    "max_running_requests": 64,
+    "disable_radix_cache": true,
+    "chunked_prefill_size": 8192
+   }
+  },
+  {
+   "architecture": "LagunaForCausalLM",
+   "dtype": "bfloat16",
+   "full_layers": 12,
+   "swa_layers": 36,
+   "head_num": 1,
+   "head_dim": 128,
+   "sliding_window_size": 512,
+   "page_size": 64,
+   "available_bytes": 102829358954,
+   "name": "laguna-request-cap-max-total-tokens",
+   "server_args": {
+    "max_running_requests": 64,
+    "disable_radix_cache": true,
+    "chunked_prefill_size": 8192,
+    "max_total_tokens": 1000000
+   }
+  },
+  {
+   "architecture": "LagunaForCausalLM",
+   "dtype": "bfloat16",
+   "full_layers": 12,
+   "swa_layers": 36,
+   "head_num": 1,
+   "head_dim": 128,
+   "sliding_window_size": 512,
+   "page_size": 64,
+   "available_bytes": 102829358954,
+   "name": "laguna-request-cap-eagle",
+   "server_args": {
+    "max_running_requests": 64,
+    "disable_radix_cache": true,
+    "chunked_prefill_size": 8192,
+    "speculative_algorithm": "EAGLE",
+    "speculative_num_steps": 3,
+    "speculative_eagle_topk": 1,
+    "speculative_num_draft_tokens": 4
+   }
+  },
+  {
+   "architecture": "LagunaForCausalLM",
+   "dtype": "bfloat16",
+   "full_layers": 12,
+   "swa_layers": 36,
+   "head_num": 1,
+   "head_dim": 128,
+   "sliding_window_size": 512,
+   "page_size": 64,
+   "available_bytes": 102829358954,
+   "name": "laguna-request-cap-decode",
+   "server_args": {
+    "max_running_requests": 64,
+    "disable_radix_cache": true,
+    "chunked_prefill_size": 8192,
+    "disaggregation_mode": "decode",
+    "disaggregation_decode_extra_slots": 8
+   }
+  },
+  {
+   "architecture": "GptOssForCausalLM",
+   "dtype": "bfloat16",
+   "full_layers": 18,
+   "swa_layers": 18,
+   "head_num": 1,
+   "head_dim": 64,
+   "sliding_window_size": 127,
+   "page_size": 1,
+   "available_bytes": 116663075290,
+   "name": "gpt-oss-request-cap",
+   "server_args": {
+    "max_running_requests": 256,
+    "disable_radix_cache": true,
+    "chunked_prefill_size": 16384
+   }
+  },
+  {
+   "architecture": "LagunaForCausalLM",
+   "dtype": "bfloat16",
+   "full_layers": 12,
+   "swa_layers": 36,
+   "head_num": 1,
+   "head_dim": 128,
+   "sliding_window_size": 512,
+   "page_size": 64,
+   "available_bytes": 10000000,
+   "name": "laguna-swa-pool-too-small"
+  },
+  {
+   "architecture": "LagunaForCausalLM",
+   "dtype": "bfloat16",
+   "full_layers": 12,
+   "swa_layers": 36,
+   "head_num": 1,
+   "head_dim": 128,
+   "sliding_window_size": 512,
+   "page_size": 64,
+   "available_bytes": 1000000000,
+   "name": "laguna-request-cap-leaves-no-full-pool",
+   "server_args": {
+    "max_running_requests": 64,
+    "disable_radix_cache": true,
+    "chunked_prefill_size": 8192
+   }
+  }
+ ]
+}

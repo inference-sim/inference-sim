@@ -213,8 +213,9 @@ type matrixOutcome struct {
 }
 
 type matrixRunner struct {
-	blis string
-	dir  string
+	blis   string
+	dir    string
+	parity *checkParity // the --check leg, nil unless BLIS_CHECK_PARITY=1
 }
 
 func newMatrixRunner(t *testing.T) *matrixRunner {
@@ -230,7 +231,7 @@ func newMatrixRunner(t *testing.T) *matrixRunner {
 	if err := os.WriteFile(filepath.Join(dir, "router", "pd-always.yaml"), pick, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	return &matrixRunner{blis: builtBlis(t), dir: dir}
+	return &matrixRunner{blis: builtBlis(t), dir: dir, parity: newCheckParity()}
 }
 
 // matrixScenario is the Scenario + Deployment document of one cell. The engine settings are the
@@ -309,12 +310,22 @@ func (r *matrixRunner) run(t *testing.T, c matrixCell) matrixOutcome {
 	if err := os.WriteFile(filepath.Join(r.dir, file), []byte(doc), 0o644); err != nil {
 		return matrixOutcome{reason: "writing the scenario: " + err.Error()}
 	}
-	cmd := exec.Command(r.blis, "run", "--scenarios", r.dir, "--scenario", file,
+	args := []string{"run", "--scenarios", r.dir, "--scenario", file,
 		"--rate", "4", "--num-requests", fmt.Sprint(matrixRequests),
-		"--prompt-tokens", fmt.Sprint(matrixPromptTokens), "--output-tokens", fmt.Sprint(matrixOutputTokens))
+		"--prompt-tokens", fmt.Sprint(matrixPromptTokens), "--output-tokens", fmt.Sprint(matrixOutputTokens)}
+	cmd := exec.Command(r.blis, args...)
 	var out, errBuf bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errBuf
 	err := cmd.Run()
+	if _, isExit := err.(*exec.ExitError); err == nil || isExit {
+		// The parity leg (BLIS_CHECK_PARITY=1): an engine refusing every request is a refusal the
+		// run reports only while it runs.
+		var runtime string
+		if m := matrixEngineRefused.FindStringSubmatch(errBuf.String()); err == nil && m != nil {
+			runtime = m[1]
+		}
+		r.parity.leg(c.key(), r.blis, args, err, errBuf.String(), runtime)
+	}
 	_ = os.Remove(filepath.Join(r.dir, file))
 	if err != nil {
 		if _, isExit := err.(*exec.ExitError); !isExit {
@@ -417,62 +428,18 @@ func fabricOf(chip matrixChip, roce bool) string {
 	return "ib-" + chip.rate
 }
 
-// search finds the cells of a model on a chip for an engine: it climbs tensor-parallel and block
-// sizes over the aggregated InfiniBand cell to the first that runs or is refused for a reason
-// the climb does not step past, then runs that size in every other mode and fabric.
+// search finds the cells of a model on a chip for an engine: it climbs to the model's shape (climb)
+// and then runs that size in every other mode and fabric.
 func (r *matrixRunner) search(t *testing.T, model, engine string, chip matrixChip) []matrixCell {
 	t.Helper()
-	cell := func(tp, bs int, mode string, roce bool) matrixCell {
-		if engine == "sglang" {
-			bs = 0
-		}
-		return matrixCell{Model: model, Engine: engine, Chip: chip.name, Fabric: fabricOf(chip, roce), Mode: mode, TP: tp, BlockSize: bs}
-	}
-	blocks := matrixBlockSizes
-	if engine == "sglang" {
-		blocks = []int{0}
-	}
-	var found matrixCell
-	var foundOut matrixOutcome
-	var last matrixOutcome
-	var lastCell matrixCell
-search:
-	for _, tp := range matrixTPs {
-		for _, bs := range blocks {
-			c := cell(tp, bs, "agg", false)
-			o := r.run(t, c)
-			last, lastCell = o, c
-			if o.ok {
-				found, foundOut = c, o
-				break search
-			}
-			cls, _, known := classify(o.reason)
-			if !known {
-				t.Errorf("%s: an unclassified refusal: %s", c.key(), o.reason)
-				found, foundOut = c, o
-				break search
-			}
-			if cls.step == "block" {
-				continue
-			}
-			if cls.step == "tp" {
-				break
-			}
-			found, foundOut = c, o
-			break search
-		}
-	}
-	if found.Model == "" {
-		found, foundOut = lastCell, last
+	found, foundOut, known := r.climb(t, model, engine, chip)
+	if !known {
+		t.Errorf("%s: an unclassified refusal: %s", found.key(), foundOut.reason)
 	}
 	var cells []matrixCell
 	for _, mode := range matrixModes {
 		for _, roce := range []bool{false, true} {
-			tp := found.TP
-			if mode == "pd" && !chip.statesGPN && tp < chip.gpusPerNode {
-				tp = chip.gpusPerNode
-			}
-			c := cell(tp, found.BlockSize, mode, roce)
+			c := matrixModeCell(found, mode, roce)
 			o := foundOut
 			if mode != "agg" || roce {
 				o = r.run(t, c)
@@ -481,6 +448,98 @@ search:
 		}
 	}
 	return cells
+}
+
+// climb finds a model's shape on a chip for an engine: it climbs tensor-parallel and block sizes
+// over the aggregated InfiniBand cell to the first that runs or is refused for a reason the climb
+// does not step past, and returns that cell with its outcome. known is false when the climb ended
+// at a refusal no class of matrixClasses reads. The contract tests take their cells from it, so
+// they hold a full set of cells whatever docs/support-matrix.tsv commits.
+func (r *matrixRunner) climb(t *testing.T, model, engine string, chip matrixChip) (found matrixCell, foundOut matrixOutcome, known bool) {
+	t.Helper()
+	blocks := matrixBlockSizes
+	if engine == "sglang" {
+		blocks = []int{0}
+	}
+	var last matrixOutcome
+	var lastCell matrixCell
+	for _, tp := range matrixTPs {
+		for _, bs := range blocks {
+			c := matrixCell{Model: model, Engine: engine, Chip: chip.name, Fabric: fabricOf(chip, false), Mode: "agg", TP: tp, BlockSize: bs}
+			o := r.run(t, c)
+			last, lastCell = o, c
+			if o.ok {
+				return c, o, true
+			}
+			cls, _, known := classify(o.reason)
+			if !known {
+				return c, o, false
+			}
+			if cls.step == "block" {
+				continue
+			}
+			if cls.step == "tp" {
+				break
+			}
+			return c, o, true
+		}
+	}
+	return lastCell, last, true
+}
+
+// matrixModeCell is the cell of a shape (an aggregated InfiniBand cell from climb) in a serving mode
+// over a fabric: the same sizes, except that a P/D pool on a chip whose catalog entry fixes the
+// packaging takes at least a whole node.
+func matrixModeCell(shape matrixCell, mode string, roce bool) matrixCell {
+	chip := matrixChipOf(shape.Chip)
+	c := shape
+	c.Mode, c.Fabric = mode, fabricOf(chip, roce)
+	if mode == "pd" && !chip.statesGPN && c.TP < chip.gpusPerNode {
+		c.TP = chip.gpusPerNode
+	}
+	return c
+}
+
+// matrixShapeKey names the shape of a model on a chip under an engine.
+func matrixShapeKey(model, engine, chip string) string { return model + "/" + engine + "/" + chip }
+
+// climbAll climbs each model, engine and chip that want names (by its Model, Engine and Chip), as
+// many at once as clusterMatrixWorkers allows, and returns each shape keyed by matrixShapeKey.
+func (r *matrixRunner) climbAll(t *testing.T, want []matrixCell) map[string]matrixShape {
+	t.Helper()
+	out := map[string]matrixShape{}
+	var mu sync.Mutex
+	next := make(chan matrixCell)
+	var wg sync.WaitGroup
+	for w, workers := 0, clusterMatrixWorkers(t); w < workers; w++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for c := range next {
+				cell, o, known := r.climb(t, c.Model, c.Engine, matrixChipOf(c.Chip))
+				mu.Lock()
+				out[matrixShapeKey(c.Model, c.Engine, c.Chip)] = matrixShape{cell, o, known}
+				mu.Unlock()
+			}
+		}()
+	}
+	seen := map[string]bool{}
+	for _, c := range want {
+		if k := matrixShapeKey(c.Model, c.Engine, c.Chip); !seen[k] {
+			seen[k] = true
+			next <- c
+		}
+	}
+	close(next)
+	wg.Wait()
+	return out
+}
+
+// matrixShape is the result of one climb.
+type matrixShape struct {
+	cell  matrixCell
+	out   matrixOutcome
+	known bool
 }
 
 // record turns an outcome into a row.
@@ -886,6 +945,7 @@ func TestClusterMatrix_EveryCellSimulatesOrIsRefusedWithItsReason(t *testing.T) 
 	close(next)
 	wg.Wait()
 	close(results)
+	r.parity.report(t, "cluster matrix")
 	byKey := map[string]matrixOutcome{}
 	for res := range results {
 		byKey[res.cell.key()] = res.out

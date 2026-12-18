@@ -70,6 +70,9 @@ type ClusterSimulator struct {
 	pluginWakeGuard int
 	// pluginsHeld is the work hosted plugins held when the run ended (PluginsHeldAtEnd).
 	pluginsHeld []PluginHeldWork
+	// loops is the pool hosted control loops scale (control_loop_host.go); nil when no loop is
+	// hosted, and then nothing of it runs.
+	loops *loopPool
 	// permuteSchedule, set only by the permutation test, gives every queued event a random
 	// salt that orders events of equal key (eventKey). Equal keys never occur, so a run's
 	// Result must not depend on it.
@@ -809,17 +812,27 @@ func (cs *ClusterSimulator) SetArrivalHook(hook func(*sim.Request)) {
 // replaying such a trace would silently be faster than the run it came from.
 func (cs *ClusterSimulator) MaxNodesSpanned() int { return cs.maxNodesSpanned }
 
-// Run executes the cluster simulation using online routing pipeline: drains the
-// configured RequestSource into ClusterArrivalEvents, runs a shared-clock event
-// loop processing cluster events before instance events, then finalizes.
-// Panics if called more than once.
-func (c *ClusterSimulator) Run() error {
+// CheckStartup runs Run's start-up and no step: the refusal construction recorded, the gateway's
+// start (then its stop) and the hosted plugins' start, each refusing as Run would (blis run
+// --check, #3012). The cluster cannot run afterwards: Run panics, as on a second call.
+func (c *ClusterSimulator) CheckStartup() error {
+	stop, err := c.begin()
+	if stop != nil {
+		stop()
+	}
+	return err
+}
+
+// begin is Run's start-up, before any arrival is scheduled or any event runs: the refusal
+// construction recorded, the gateway's start, the autoscaler's first tick and the hosted plugins'
+// start. stop, when not nil, stops the gateway it started.
+func (c *ClusterSimulator) begin() (stop func(), err error) {
 	if c.hasRun {
 		panic("ClusterSimulator.Run() called more than once")
 	}
 	c.hasRun = true
 	if c.startupErr != nil {
-		return c.startupErr
+		return nil, c.startupErr
 	}
 
 	// 1. Schedule ClusterArrivalEvents (NC-1: no pre-dispatch before event loop)
@@ -831,9 +844,9 @@ func (c *ClusterSimulator) Run() error {
 		panic("ClusterSimulator.Run: no gateway installed (SetGateway)")
 	}
 	if err := c.gateway.Start(c); err != nil {
-		return fmt.Errorf("gateway: %w", err)
+		return nil, fmt.Errorf("gateway: %w", err)
 	}
-	defer c.gateway.Stop()
+	stop = c.gateway.Stop
 
 	// Phase 1C: schedule the first ScalingTickEvent when the autoscaler is enabled (T015).
 	// The autoscaler is enabled when ModelAutoscalerIntervalUs > 0 AND cs.autoscaler is non-nil.
@@ -844,8 +857,23 @@ func (c *ClusterSimulator) Run() error {
 	// #2888 H4: the hosted plugins take their senders and name their first wakes.
 	if c.plugins != nil {
 		if err := c.plugins.start(); err != nil {
-			return err
+			return stop, err
 		}
+	}
+	return stop, nil
+}
+
+// Run executes the cluster simulation using online routing pipeline: drains the
+// configured RequestSource into ClusterArrivalEvents, runs a shared-clock event
+// loop processing cluster events before instance events, then finalizes.
+// Panics if called more than once.
+func (c *ClusterSimulator) Run() error {
+	stop, err := c.begin()
+	if stop != nil {
+		defer stop()
+	}
+	if err != nil {
+		return err
 	}
 
 	// 2. Drain the request source to schedule arrival events. The source is

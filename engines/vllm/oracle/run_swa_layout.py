@@ -3,14 +3,15 @@
 
 oracle/run_scheduler.py is given DeepSeek-V4.1's KV layers already resolved: each sliding-window
 MLA run states its own bounded_replay. This runner is given the deployment's STATEMENT instead,
-`config.swa_bounded_replay` (absent: the field's default) and `config.prefill_context_parallel_size`,
-and lets vLLM resolve it into the layers. A scenario's
+`config.swa_bounded_replay` (absent: the field's default), `config.prefill_context_parallel_size`
+and `config.enable_prefix_caching`, and lets vLLM resolve it into the layers. A scenario's
 sliding_window_mla runs state no bounded_replay; the layout they get is the one vLLM's own code
 decides.
 
 vLLM's decision is the statements in DeepseekV4Attention.__init__ that read
 CacheConfig.swa_bounded_replay and turn it off under prefill context parallelism without prefix
-caching and on ROCm (vllm/models/deepseek_v41/attention.py:632-653@3b3ffc97). The V2 model runner is
+caching and on ROCm (vllm/models/deepseek_v41/attention.py:632-653@3b3ffc97). The CacheConfig
+they read is built with the scenario's enable_prefix_caching. The V2 model runner is
 the only runner (vLLM aac1b2a4f3, "[Core] Remove Model Runner V1"), so a scenario stating
 `use_v2_model_runner: false` cannot be expressed and is refused. That module
 imports CUDA wheels, so, as oracle/lower/extract.py does, this parses it with `ast`, takes those
@@ -70,7 +71,10 @@ def resolve(vllm_root: str, cfg: dict) -> dict:
     from vllm.platforms import current_platform  # noqa: E402
 
     stated = cfg.get("swa_bounded_replay")
-    cache_config = CacheConfig() if stated is None else CacheConfig(swa_bounded_replay=stated)
+    # The default is oracle/run_scheduler.py's, so the resolution and the run it feeds agree.
+    caching = bool(cfg.get("enable_prefix_caching", False))
+    cache_config = CacheConfig(enable_prefix_caching=caching) if stated is None else \
+        CacheConfig(enable_prefix_caching=caching, swa_bounded_replay=stated)
     ns = {
         "cache_config": cache_config,
         "vllm_config": types.SimpleNamespace(

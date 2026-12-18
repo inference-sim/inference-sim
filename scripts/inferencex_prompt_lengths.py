@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Reproduce InferenceX's random-prompt construction offline, at pinned tokenizer revisions, and
 record per scored point how far the prompt length the benchmark client SENT lies from its numpy
-TARGET -- the evidence testdata/inferencex-workloads/prompt-lengths.json carries.
+TARGET -- the evidence testdata/inferencex-workloads/prompt-lengths.json.gz carries.
 
 The client (SemiAnalysisAI/InferenceX utils/bench_serving/benchmark_serving.py) builds request
 i's prompt from token ids (offsets[i] + i + j) % vocab_size, decodes it to text, and re-encodes
@@ -36,11 +36,15 @@ Usage:
     python -I scripts/inferencex_prompt_lengths.py \\
         --corpus "$BLIS_MEASUREMENTS"/aisimulate_e2e.json \\
         --engine-settings "$BLIS_MEASUREMENTS"/inferencex_engine_settings.json \\
-        --out testdata/inferencex-workloads/prompt-lengths.json
+        --out testdata/inferencex-workloads/prompt-lengths.json.gz
+
+An --out path ending in .gz is written gzipped (mtime 0, so the bytes are reproducible): the
+committed file is, being over internal/repocheck's PlainTableLimit.
 """
 
 import argparse
 import datetime
+import gzip
 import hashlib
 import json
 import logging
@@ -230,9 +234,13 @@ def main():
                     "server_added_tokens": sorted({t for e in p["evidence"] if e for t in e["server_added_tokens"]})}
                    for p in points],
     }
-    with open(args.out, "w") as f:
-        json.dump(doc, f, indent=1)
-        f.write("\n")
+    text = (json.dumps(doc, indent=1) + "\n").encode()
+    if args.out.endswith(".gz"):
+        with open(args.out, "wb") as raw, gzip.GzipFile(filename="", mode="wb", fileobj=raw, compresslevel=9, mtime=0) as f:
+            f.write(text)
+    else:
+        with open(args.out, "wb") as f:
+            f.write(text)
     print(f"wrote {args.out}: {len(points)} points, {len(revisions)} revisions, {len(results)} constructions")
     return 0
 

@@ -206,11 +206,13 @@ func StageGroupCopyBytes(layers []Layer, on []bool, o GroupOptions, blockSize in
 
 // copyPageBytes is the bytes the offload worker copies for one layer's page: the unpadded page
 // (canonical_mapping.py:395-398@3b3ffc97), which for a Mamba layer is its states' bytes, not
-// the page_size_padded the hybrid alignment sets.
+// the page_size_padded the hybrid alignment sets, and for an attention layer its page before
+// unify_kv_cache_spec_page_size pads it.
 func copyPageBytes(l Layer) int64 {
 	if l.Spec == LayerMamba {
 		return int64(l.StateBytes)
 	}
+	l.PageSizePadded = 0
 	return int64(pageBytes(l))
 }
 

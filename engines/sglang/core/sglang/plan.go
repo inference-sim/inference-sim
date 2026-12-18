@@ -4,6 +4,7 @@ package sglang
 
 import (
 	"fmt"
+	"math"
 
 	"github.com/inference-sim/inference-sim/substrate/contracts/kernel"
 
@@ -264,6 +265,9 @@ type PoolInput struct {
 	AttnDPSize int
 	// Mamba is a hybrid model whose states live in the radix cache; nil is any other model.
 	Mamba *MambaPoolInput
+	// SWA is a hybrid sliding-window model, whose pools HybridSWAPoolConfigurator splits between its full
+	// and its sliding-window layers; nil is any other model.
+	SWA *cache.HybridSWA
 }
 
 // MambaPoolInput is what sizes the state pool of a hybrid model (_handle_max_mamba_cache,
@@ -306,10 +310,23 @@ func PoolPlan(k kernel.Kernel, in PoolInput) (Runtime, error) {
 	// bytes come in pages is not rounded to zero.
 	cell := KVCellBytes(k)
 	if m := in.Mamba; m != nil {
+		if in.SWA != nil {
+			return Runtime{}, fmt.Errorf("sglang: a hybrid model with both recurrent and sliding-window layers is not modelled (inference-sim/inference-sim#2359)")
+		}
 		return hybridPoolPlan(k, in, *m, budget, cell)
 	}
-	tokens, err := cache.TokenCapacity(budget, cell, in.PageSize, in.MaxTotalTokens, in.ContextLen)
-	if err != nil {
+	var tokens int
+	if s := in.SWA; s != nil {
+		// The full layers' cell is the kernel's, which prices a window layer's ring per request and not per
+		// token; the SWA pool's share of the budget is the configurator's. The SWA pool's own token count
+		// bounds no allocation here: the SWA allocator is not modelled (inference-sim/inference-sim#2343).
+		if tokens, _, err = cache.HybridSWATokenCapacity(budget, cell, *s, in.PageSize, in.MaxTotalTokens); err != nil {
+			return Runtime{}, err
+		}
+		if s.RequestCap == 0 {
+			cell = int64(math.Ceil(float64(cell) + s.Ratio*float64(s.SWACellBytes)))
+		}
+	} else if tokens, err = cache.TokenCapacity(budget, cell, in.PageSize, in.MaxTotalTokens, in.ContextLen); err != nil {
 		return Runtime{}, err
 	}
 	reqs := cache.MaxNumReqs(tokens, in.ContextLen, in.MaxRunningRequests, in.AttnDPSize)

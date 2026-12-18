@@ -5,10 +5,10 @@ configuration, copied byte for byte from the repository and revision that the mo
 model.yaml names, and redistributed unchanged. It is not licensed under this repository's
 Apache-2.0 licence. It remains under the licence that model.yaml's licence.id names.
 
-catalog/licences/index.yaml lists, for every committed config.json whose licence is not
-Apache-2.0, the licence, the licence text and any use policy that travel with the file
-(in catalog/licences/), the URL each text was read from at a pinned revision, and its
-SHA-256. The copyright notices of those files are in those texts.
+catalog/licences/index.yaml lists, for every committed config.json whose licence (its
+model.yaml's licence.id) is not Apache-2.0, the licence text and any use policy that travel
+with the file (in catalog/licences/), the URL each text was read from at a pinned revision,
+and its SHA-256. The copyright notices of those files are in those texts.
 
 Some of these licences restrict use. The Llama 2, Llama 3.1, Llama 4, DeepSeek, MiniMax
 and Muse Spark Open texts each incorporate a use policy or list of prohibited uses. The

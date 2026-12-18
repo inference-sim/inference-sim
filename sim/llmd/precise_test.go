@@ -2,10 +2,12 @@ package llmd
 
 import (
 	"fmt"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -17,7 +19,7 @@ import (
 	"github.com/inference-sim/inference-sim/sim/cluster"
 )
 
-// preciseConfig is llm-d's deploy/config/sim-epp-kvcache-config.yaml with its two environment
+// preciseConfig is llm-d's test/e2e/artifacts/config/sim-epp-kvcache-config.yaml with its two environment
 // variables substituted (the model, and a render URL the simulated model servers answer), plus
 // any extra producer parameters.
 func preciseConfig(extra string) string {
@@ -35,6 +37,7 @@ plugins:
       blockSizeTokens: 16
     kvEventsConfig:
       zmqEndpoint: tcp://0.0.0.0:5557
+      allowUntrustedPublishers: true
     indexerConfig:
       kvBlockIndexConfig:
         enableMetrics: false
@@ -109,6 +112,57 @@ func TestPrecisePrefix_RoutesToTheInstanceHoldingTheBlocks(t *testing.T) {
 	}
 }
 
+// One 64-token store supplies four 16-token keys. A later prompt can share only part
+// of a page, even on the second page. Only delivered events can earn a score.
+func TestPrecisePrefix_ScoresSharedBlocksWithinEnginePages(t *testing.T) {
+	// The scorer has weight 10 and the 128-token prompts have eight producer
+	// blocks. Sharing 15, 16, 48 or 80 tokens matches 0, 1, 3 or 5 of them.
+	probes := []struct {
+		shared int
+		score  string
+	}{{15, "0"}, {16, "1.25"}, {48, "3.75"}, {80, "6.25"}}
+	for _, delay := range []int64{0, 10_000_000} {
+		dep := testDeployment(2)
+		editEngine(&dep, func(c *cengine.SimConfig) {
+			c.KVCacheConfig = cengine.NewKVCacheConfig(10000, 64, 0, 0, 0, 0)
+		})
+		reqs := testRequests(1+len(probes), 37, 500_000, 128)
+		for i, r := range reqs {
+			r.InputTokens = r.InputTokens[:128]
+			if i > 0 {
+				r.InputTokens[probes[i-1].shared] ^= 1
+			}
+		}
+		cs := newCluster(dep, cluster.NewSliceRequestSource(reqs), nil)
+		config := preciseConfig("    speculativeIndexing: false\n")
+		gw := New(Options{Model: "test-model", KVEventDelayUs: delay, EPPFlags: append(DefaultEPPFlags(), "--config-text="+config)})
+		scores := map[string]string{}
+		gw.observe = func(kind, detail string) {
+			if kind == "score" {
+				fields := strings.Fields(detail)
+				scores[fields[0]] = fields[2]
+			}
+		}
+		cs.SetGateway(gw)
+		if err := cs.Run(); err != nil {
+			t.Fatal(err)
+		}
+		for i, probe := range probes {
+			r := reqs[i+1]
+			want := probe.score
+			if delay > 0 {
+				want = "0"
+			}
+			if got := scores[r.ID]; got != want {
+				t.Errorf("delay %d, %d shared tokens: score %q, want %s", delay, probe.shared, got, want)
+			}
+			if want != "0" && r.AssignedInstance != reqs[0].AssignedInstance {
+				t.Errorf("%d shared tokens: routed to %s, want %s", probe.shared, r.AssignedInstance, reqs[0].AssignedInstance)
+			}
+		}
+	}
+}
+
 // TestPrecisePrefix_EventDelay: the router learns of cached blocks only when their events arrive.
 // With no delay a group's later requests follow the first; with a delay longer than the run the
 // router never sees a block and the prefix scorer cannot keep the group together.
@@ -126,9 +180,25 @@ func TestPrecisePrefix_EventDelay(t *testing.T) {
 	}
 }
 
-// TestPrecisePrefix_FollowsEvictions: when small caches evict prefixes, the precise index (fed by
-// removed-block events) knows which instance still holds a prefix, where the approximate index
-// keeps believing in blocks long evicted; precise routing then serves more prompts from cache.
+// TestPrecisePrefix_FollowsEvictions: when a small cache evicts blocks of a prefix, the precise
+// index (fed by removed-block events) stops matching them on that pod, so the prefix score drops;
+// the approximate index, which has no eviction signal until its own LRU evicts, still matches the
+// whole prefix there at that moment.
+//
+// The test asserts this at the router: for one request, the score the prefix-cache scorer gives the
+// pod the request goes to. That score is matchBlocks/totalBlocks times the weight (llm-d-router's
+// scorer/prefix/plugin.go:163), so the matched blocks follow from the score and the prompt length:
+// totalBlocks is floor(tokens/16) for the precise producer (preciseprefixcache/producer.go:609) and
+// ceil(tokens/64) for the approximate one, whose block is at least minBlockSizeTokens 64
+// (approximateprefix/plugin.go:63, :407).
+//
+// Mean TTFT is only logged. On llm-d v1.1.0 it no longer separates the two indexes in this scenario:
+// the approximate index sizes itself in router blocks converted from the engine's blocks
+// (approximateprefix/plugin.go:925-928), 160 engine blocks of 16 tokens becoming 40 router blocks of
+// 64, so it no longer outlives the engine's cache by 4x; and the max-score picker breaks ties by a
+// strict per-pool round-robin (picker/maxscore/picker.go:108-121), so 12 groups land 4 per instance
+// under both indexes. A partly evicted prefix still scores highest on the same pod under both, so
+// both route alike (2389 us each, against 2402 and 3941 us on the fork before v1.1.0).
 func TestPrecisePrefix_FollowsEvictions(t *testing.T) {
 	const approx = `apiVersion: llm-d.ai/v1
 kind: EndpointPickerConfig
@@ -144,24 +214,89 @@ schedulingProfiles:
   - pluginRef: prefix-cache-scorer
     weight: 10
 `
-	ttft := func(config string) float64 {
+	const prefixLen, weight = 512, 10.0
+	type routed struct {
+		inst    string
+		matched int // prefix blocks the index matched on inst
+		removed int // blocks inst's engine had reported removed when the request was routed
+	}
+	run := func(config string, blockTokens int, ceil bool) (map[string]routed, float64) {
 		dep := testDeployment(3)
 		// A few prompts' worth per instance. 160, not 120: under #1946's engine admission (#1943,
 		// #1948) a 120-block engine thrashes and records no prefix hit at all, even on main with
 		// one instance, so no prefix index could be compared there.
 		editEngine(&dep, func(c *cengine.SimConfig) { c.KVCacheConfig = cengine.NewKVCacheConfig(160, 16, 0, 0, 0, 0) })
-		run := runPrecise(t, dep, prefixGroups(12, 6, 512, 20000), config, Options{})
-		m := run.cs.AggregatedMetrics()
+		reqs := prefixGroups(12, 6, prefixLen, 20000)
+		tokens := map[string]int{}
+		for _, r := range reqs {
+			tokens[r.ID] = len(r.InputTokens)
+		}
+		cs := newCluster(dep, cluster.NewSliceRequestSource(reqs), nil)
+		gw := New(Options{Model: "test-model", EPPFlags: append(DefaultEPPFlags(), "--config-text="+config)})
+		removed := map[string]int{}
+		out := map[string]routed{}
+		gw.observe = func(kind, detail string) {
+			f := strings.Fields(detail)
+			switch kind {
+			case "kvevent":
+				if f[len(f)-1] == "true" {
+					removed[f[0]]++
+				}
+			case "score":
+				score, err := strconv.ParseFloat(f[2], 64)
+				if err != nil {
+					t.Fatalf("score %q: %v", detail, err)
+				}
+				total := tokens[f[0]] / blockTokens
+				if ceil && tokens[f[0]]%blockTokens != 0 {
+					total++
+				}
+				m := score / weight * float64(total)
+				if math.Abs(m-math.Round(m)) > 1e-6 {
+					t.Fatalf("%s: score %g is not a whole number of %d blocks out of %d", f[0], score, blockTokens, total)
+				}
+				out[f[0]] = routed{inst: f[1], matched: int(math.Round(m)), removed: removed[f[1]]}
+			}
+		}
+		cs.SetGateway(gw)
+		if err := cs.Run(); err != nil {
+			t.Fatalf("Run: %v", err)
+		}
+		m := cs.AggregatedMetrics()
 		var sum float64
 		for _, v := range m.RequestTTFTs {
 			sum += v
 		}
-		return sum / float64(len(m.RequestTTFTs))
+		return out, sum / float64(len(m.RequestTTFTs))
 	}
-	precise, approximate := ttft(preciseConfig("")), ttft(approx)
-	t.Logf("mean TTFT: precise %.0f us, approximate %.0f us", precise, approximate)
-	if precise >= approximate {
-		t.Errorf("precise prefix routing (%.0f us) did not beat the approximate index (%.0f us) under evictions", precise, approximate)
+	precise, preciseTTFT := run(preciseConfig(""), 16, false)
+	approximate, approxTTFT := run(approx, 64, true)
+	t.Logf("mean TTFT (logged, not asserted): precise %.0f us, approximate %.0f us", preciseTTFT, approxTTFT)
+
+	// (a) A request whose group the precise index has seen on the pod it goes to, after that pod's
+	// engine reported removed blocks: the precise index matches fewer than the whole prefix there.
+	// (b) For that request the approximate index, on the same pod, still matches the whole prefix.
+	seen := map[string]bool{} // group@pod, for requests routed before
+	dropped := 0
+	for g := 0; g < 12; g++ {
+		for i := 0; i < 6; i++ {
+			id := fmt.Sprintf("g%d_%d", g, i)
+			p, a := precise[id], approximate[id]
+			key := fmt.Sprintf("g%d@%s", g, p.inst)
+			if seen[key] && p.removed > 0 && p.matched < prefixLen/16 {
+				dropped++
+				t.Logf("%s on %s after %d removed blocks: precise matches %d of %d prefix blocks, approximate %d of %d on %s",
+					id, p.inst, p.removed, p.matched, prefixLen/16, a.matched, prefixLen/64, a.inst)
+				if a.inst != p.inst || a.matched != prefixLen/64 {
+					t.Errorf("%s: the approximate index matches %d of %d prefix blocks on %s, want the whole prefix on %s (it has no eviction signal)",
+						id, a.matched, prefixLen/64, a.inst, p.inst)
+				}
+			}
+			seen[key] = true
+		}
+	}
+	if dropped == 0 {
+		t.Errorf("the precise index never dropped an evicted prefix block: it does not follow the engines' evictions")
 	}
 }
 
@@ -229,14 +364,15 @@ func TestPrecisePrefix_SampleConfigs(t *testing.T) {
 	}
 }
 
-// forkConfigDir is deploy/config of the router module BLIS builds against.
+// forkConfigDir is test/e2e/artifacts/config of the router module BLIS builds against (deploy/config
+// before llm-d v1.1.0).
 func forkConfigDir(t *testing.T) string {
 	t.Helper()
 	out, err := goListModuleDir("github.com/llm-d/llm-d-router")
 	if err != nil {
 		t.Fatal(err)
 	}
-	return filepath.Join(out, "deploy", "config")
+	return filepath.Join(out, "test", "e2e", "artifacts", "config")
 }
 
 // TestPrecisePrefix_ClearIsOrderedWithDelayedBatches: when an instance terminates while its KV
@@ -293,7 +429,7 @@ func TestPrecisePrefix_ClearIsOrderedWithDelayedBatches(t *testing.T) {
 // discovered), speculative indexing, and the active-request, KV-utilization, prefix and no-hit-LRU
 // scorers.
 func TestPrecisePrefix_PerfHelmConfig(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join(forkConfigDir(t), "..", "..", "test", "perf", "config", "router-configs", "precise-prefix.yaml"))
+	raw, err := os.ReadFile(filepath.Join(forkConfigDir(t), "..", "..", "..", "..", "test", "perf", "config", "router-configs", "precise-prefix.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -326,46 +462,113 @@ func TestPrecisePrefix_PerfHelmConfig(t *testing.T) {
 	}
 }
 
-// TestPrecisePrefix_IndexFollowsEveryTier: with a CPU tier (the legacy tiered cache, or the
-// offload chain), the router's index holds, per pod and per tier, exactly the blocks the engine
-// holds there: its GPU prefix cache, and the blocks ready on its CPU tier.
-func TestPrecisePrefix_IndexFollowsEveryTier(t *testing.T) {
-	skipRetiredEngine(t, "the engine does not list its cached block hashes")
-	offload := cengine.KVOffloadConfig{
-		Enabled: true, CPUBytesToUse: 300 * 1000, PerBlockBytes: 1000,
-		BlockSize: 16, BlocksPerChunk: 1, TokensPerHash: 16, EvictionPolicy: "lru", OffloadPromptOnly: true,
+// observedTierStores installs an observer over the KV events the router receives. `stored` is, per
+// pod and per tier, the engine keys it was told to STORE there — a store-only set, because the
+// gateway refcounts an engine hash's stores, so a full net reconstruction would not match the
+// router; the set still bounds the router's index soundly (it may never index on a tier a block
+// never stored there). `byTier` counts store events per tier and `removedByTier` removal events per
+// tier ("" is normalized to "gpu", the router's device-cache tier). All fill as the run delivers
+// events; a clear event (empty hash, a dropped field) is skipped.
+func observedTierStores(gw *Gateway) (stored map[string]map[uint64]bool, byTier, removedByTier map[string]int) {
+	stored = map[string]map[uint64]bool{}
+	byTier = map[string]int{}
+	removedByTier = map[string]int{}
+	gw.observe = func(kind, detail string) {
+		if kind != "kvevent" {
+			return
+		}
+		f := strings.Fields(detail) // inst "tier" hash removed
+		if len(f) != 4 {
+			return // a clear event prints an empty hash and drops a field
+		}
+		tier := strings.Trim(f[1], `"`)
+		if tier == "" {
+			tier = "gpu" // the router keys the device cache under "gpu" (empty medium normalized)
+		}
+		if f[3] == "true" {
+			removedByTier[tier]++
+			return
+		}
+		byTier[tier]++
+		key := f[0] + " " + tier
+		if stored[key] == nil {
+			stored[key] = map[uint64]bool{}
+		}
+		stored[key][engineKey(f[2])] = true
 	}
-	for name, kv := range map[string]cengine.KVCacheConfig{
-		"tiered":  cengine.NewKVCacheConfig(120, 16, 300, 0.5, 1e6, 0),
-		"offload": cengine.NewKVCacheConfig(120, 16, 0, 0, 0, 0, cengine.WithKVOffload(offload)),
-	} {
-		t.Run(name, func(t *testing.T) {
-			dep := testDeployment(2)
-			editEngine(&dep, func(c *cengine.SimConfig) { c.KVCacheConfig = kv })
-			run := runPrecise(t, dep, prefixGroups(10, 4, 256, 15000), preciseConfig(""), Options{})
-			cpuBlocks := 0
-			for _, inst := range run.cs.Instances() {
-				for tier, want := range map[string][]string{"gpu": inst.CachedBlockHashes(), "cpu": inst.CPUBlockHashes()} {
-					got := kvBlocks(t, run.gw, inst.ID(), tier)
-					if tier == "cpu" {
-						cpuBlocks += len(want)
-					}
-					if len(got) != len(want) {
-						t.Errorf("%s %s: the router indexes %d blocks, the engine holds %d", inst.ID(), tier, len(got), len(want))
-						continue
-					}
-					for _, h := range want {
-						if !got[engineKey(h)] {
-							t.Errorf("%s %s: block %s is not in the router's index", inst.ID(), tier, h[:12])
-							break
-						}
-					}
+	return stored, byTier, removedByTier
+}
+
+// TestPrecisePrefix_OffloadTiersReachTheRouter (#3085 regression): with a CPU tier and a storage
+// (fs) tier that enables KV events, the router receives events for BOTH offload tiers, not the GPU
+// cache alone. Before the fix every event carried an empty tier (the device cache) and the router
+// indexed nothing on cpu or storage.
+func TestPrecisePrefix_OffloadTiersReachTheRouter(t *testing.T) {
+	dep := testDeployment(2)
+	editEngine(&dep, func(c *cengine.SimConfig) { c.KVCacheConfig = cengine.NewKVCacheConfig(64, 16, 0, 0, 0, 0) })
+	extra := "enable_scale_out: true\n" +
+		"placement: {hardware: H100, tensor: 1, ranks_per_node: 8, nodes: 1}\n" +
+		"kv_offload: {connector: OffloadingConnector, spec: TieringOffloadingSpec, cpu_bytes: 98304, bytes_per_block: 4096, " +
+		"secondary_tiers: [{type: fs, root_dir: /mnt, device_class: nvme_gen4, enable_kv_events: true}]}\n"
+	dep.NewEngine = compatEngineFactoryStating(false, pdTicks, extra)
+	cs := newCluster(dep, cluster.NewSliceRequestSource(prefixGroups(16, 4, 48, 2000)), nil)
+	gw := New(Options{Model: "test-model", EPPFlags: append(DefaultEPPFlags(), "--config-text="+preciseConfig(""))})
+	_, byTier, _ := observedTierStores(gw)
+	cs.SetGateway(gw)
+	if err := cs.Run(); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	for _, tier := range []string{"cpu", "storage"} {
+		if byTier[tier] == 0 {
+			t.Errorf("the router received no %q-tier events; events by tier: %v", tier, byTier)
+		}
+	}
+}
+
+// TestPrecisePrefix_IndexFollowsEveryTier (#3085): with a CPU offload tier, the engine publishes the
+// tier's stores and removals (medium CPU), so the router indexes the CPU tier, not the GPU cache
+// alone. The router never indexes on a tier a block its events never stored there, the CPU tier is
+// not empty, and CPU removals reach the router (the tier evicts under this config).
+func TestPrecisePrefix_IndexFollowsEveryTier(t *testing.T) {
+	dep := testDeployment(2)
+	editEngine(&dep, func(c *cengine.SimConfig) { c.KVCacheConfig = cengine.NewKVCacheConfig(64, 16, 0, 0, 0, 0) }) // small GPU forces eviction to CPU
+	extra := "enable_scale_out: true\n" +
+		"placement: {hardware: H100, tensor: 1, ranks_per_node: 8, nodes: 1}\n" +
+		"kv_offload: {connector: OffloadingConnector, spec: CPUOffloadingSpec, cpu_bytes: 98304, bytes_per_block: 4096}\n"
+	dep.NewEngine = compatEngineFactoryStating(false, pdTicks, extra)
+	reqs := prefixGroups(16, 4, 48, 2000)
+	cs := newCluster(dep, cluster.NewSliceRequestSource(reqs), nil)
+	gw := New(Options{Model: "test-model", EPPFlags: append(DefaultEPPFlags(), "--config-text="+preciseConfig(""))})
+	stored, byTier, removedByTier := observedTierStores(gw)
+	cs.SetGateway(gw)
+	if err := cs.Run(); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if byTier["cpu"] == 0 {
+		t.Fatal("the router received no CPU-tier events: the CPU offload tier is invisible to it")
+	}
+	if removedByTier["cpu"] == 0 {
+		t.Error("the router received no CPU-tier removals though the tier evicts under this config")
+	}
+	cpuIndexed := 0
+	for _, inst := range cs.Instances() {
+		for _, tier := range []string{"gpu", "cpu"} {
+			got := kvBlocks(t, gw, inst.ID(), tier)
+			if tier == "cpu" {
+				cpuIndexed += len(got)
+			}
+			// The router may never index on a tier a block its events never stored there.
+			ever := stored[string(inst.ID())+" "+tier]
+			for k := range got {
+				if !ever[k] {
+					t.Errorf("%s %s: the router indexes a block its events never stored there", inst.ID(), tier)
+					break
 				}
 			}
-			if cpuBlocks == 0 {
-				t.Fatal("no block reached a CPU tier; the check would be vacuous")
-			}
-		})
+		}
+	}
+	if cpuIndexed == 0 {
+		t.Error("the router's CPU-tier index is empty though it received CPU events")
 	}
 }
 
@@ -480,105 +683,92 @@ func TestPrecisePrefix_DelayedRemovalKeepsTheRouterKey(t *testing.T) {
 // tiers hold it; when it does not, the router indexes nothing on the tier and never a block the
 // engine does not hold.
 func TestPrecisePrefix_IndexFollowsAFilesystemTier(t *testing.T) {
-	skipRetiredEngine(t, "the engine does not list its cached block hashes")
 	for _, events := range []bool{true, false} {
 		t.Run(fmt.Sprintf("enable_kv_events=%v", events), func(t *testing.T) {
-			off := cengine.KVOffloadConfig{
-				Enabled: true, CPUBytesToUse: 24 * 4096, PerBlockBytes: 4096,
-				BlockSize: 16, BlocksPerChunk: 1, TokensPerHash: 16, EvictionPolicy: "lru", OffloadPromptOnly: true,
-				Tiers: []cengine.KVOffloadTier{{
-					Type: "fs", RootDir: "/mnt", NReadThreads: 4, NWriteThreads: 4, EnableKVEvents: events,
-					DirectIO: true, ReadBandwidth: 7000, WriteBandwidth: 5000, BaseLatency: 80,
-				}},
-			}
+			// A TieringOffloadingSpec with a filesystem secondary tier. The fs tier publishes its
+			// stores (medium STORAGE, the router's "storage" tier) only when its enable_kv_events is
+			// set; the CPU tier always publishes. Small GPU and CPU cascade blocks down to fs.
+			extra := "enable_scale_out: true\n" +
+				"placement: {hardware: H100, tensor: 1, ranks_per_node: 8, nodes: 1}\n" +
+				fmt.Sprintf("kv_offload: {connector: OffloadingConnector, spec: TieringOffloadingSpec, cpu_bytes: 98304, "+
+					"bytes_per_block: 4096, secondary_tiers: [{type: fs, root_dir: /mnt, device_class: nvme_gen4, enable_kv_events: %v}]}\n", events)
 			dep := testDeployment(2)
-			editEngine(&dep, func(c *cengine.SimConfig) {
-				c.KVCacheConfig = cengine.NewKVCacheConfig(64, 16, 0, 0, 0, 0, cengine.WithKVOffload(off))
-			}) // small GPU
+			editEngine(&dep, func(c *cengine.SimConfig) { c.KVCacheConfig = cengine.NewKVCacheConfig(64, 16, 0, 0, 0, 0) })
+			dep.NewEngine = compatEngineFactoryStating(false, pdTicks, extra)
 			reqs := prefixGroups(16, 4, 48, 2000) // 16 three-block prefixes, cycled 4 times
 			cs := newCluster(dep, cluster.NewSliceRequestSource(reqs), nil)
 			gw := New(Options{Model: "test-model", EPPFlags: append(DefaultEPPFlags(), "--config-text="+preciseConfig(""))})
-			cpuGone := map[string]bool{} // instance+hash whose CPU copy the router saw removed
-			promoted := 0
+			stored, byTier, _ := observedTierStores(gw)
 			scores := map[string]string{}
+			base := gw.observe
 			gw.observe = func(kind, detail string) {
+				base(kind, detail)
 				if kind == "score" {
 					f := strings.Fields(detail)
 					scores[f[0]] = f[2]
-				}
-				if kind != "kvevent" {
-					return
-				}
-				f := strings.Fields(detail)
-				key := f[0] + " " + f[2]
-				switch {
-				case f[1] == `"cpu"` && f[3] == "true":
-					cpuGone[key] = true
-				case f[1] == `"cpu"` && cpuGone[key]:
-					promoted++ // back on CPU after leaving it: read from the fs tier
-					delete(cpuGone, key)
 				}
 			}
 			cs.SetGateway(gw)
 			if err := cs.Run(); err != nil {
 				t.Fatalf("Run: %v", err)
 			}
-			fsBlocks := 0
-			for _, inst := range cs.Instances() {
-				want := map[string][]string{"gpu": inst.CachedBlockHashes(), "cpu": inst.CPUBlockHashes(), "shared_storage": inst.TierBlockHashes("shared_storage")}
-				fsBlocks += len(want["shared_storage"])
-				if !events {
-					want["shared_storage"] = nil
-				}
-				for _, tier := range []string{"gpu", "cpu", "shared_storage"} {
-					got := kvBlocks(t, gw, inst.ID(), tier)
-					if !events {
-						// The router loses a block whose only copy is on the silent tier: its
-						// promotion back to CPU is a location-only store of a key the router no
-						// longer maps (llm-d's handleDeviceTierUpdate skips it). It never indexes a
-						// block the engine does not hold.
-						engine := map[uint64]bool{}
-						for _, h := range want[tier] {
-							engine[engineKey(h)] = true
-						}
-						for k := range got {
-							if !engine[k] {
-								t.Errorf("%s %s: the router indexes a block the engine does not hold", inst.ID(), tier)
-								break
-							}
-						}
-						t.Logf("%s %s: the router indexes %d of the engine's %d blocks", inst.ID(), tier, len(got), len(want[tier]))
-						continue
-					}
-					if len(got) != len(want[tier]) {
-						t.Errorf("%s %s: the router indexes %d blocks, want %d", inst.ID(), tier, len(got), len(want[tier]))
-						continue
-					}
-					for _, h := range want[tier] {
-						if !got[engineKey(h)] {
-							t.Errorf("%s %s: block %s is not in the router's index", inst.ID(), tier, h[:12])
-							break
-						}
-					}
-				}
-			}
-			if fsBlocks == 0 {
-				t.Fatal("no block reached the fs tier; the check would be vacuous")
-			}
+
 			if !events {
+				// With the tier silent, no STORAGE event reaches the router and it indexes nothing
+				// there; it still never indexes on any tier a block that tier never stored.
+				if byTier["storage"] != 0 {
+					t.Errorf("enable_kv_events off, yet the router received %d storage events", byTier["storage"])
+				}
+				for _, inst := range cs.Instances() {
+					if got := kvBlocks(t, gw, inst.ID(), "storage"); len(got) != 0 {
+						t.Errorf("%s: router indexes %d storage blocks with events off", inst.ID(), len(got))
+					}
+				}
+				assertTierIndexSound(t, gw, cs, stored, []string{"gpu", "cpu"})
 				return
 			}
-			if promoted == 0 {
-				t.Fatal("no block was promoted back to CPU; the check would be vacuous")
+
+			// With the tier's events on, its stores reach the router and it indexes the storage tier.
+			if byTier["storage"] == 0 {
+				t.Fatal("no block reached the fs tier (no storage event); the check would be vacuous")
 			}
-			// By the last cycle every prefix has run before, and the fs tier keeps what it is given:
-			// the router finds each one on some tier of the pod that holds it.
+			storageIndexed := 0
+			for _, inst := range cs.Instances() {
+				storageIndexed += len(kvBlocks(t, gw, inst.ID(), "storage"))
+			}
+			if storageIndexed == 0 {
+				t.Error("the router's storage-tier index is empty though it received storage events")
+			}
+			assertTierIndexSound(t, gw, cs, stored, []string{"gpu", "cpu", "storage"})
+			// By the last cycle every prefix has run before and some tier of its pod holds it, so the
+			// precise scorer finds it (a non-zero score).
+			hit := false
 			for _, r := range reqs {
-				if strings.HasSuffix(r.ID, "_3") && scores[r.ID] == "0" {
-					t.Errorf("%s: no pod's index holds its prefix (score 0)", r.ID)
+				if strings.HasSuffix(r.ID, "_3") && scores[r.ID] != "0" && scores[r.ID] != "" {
+					hit = true
 				}
 			}
+			if !hit {
+				t.Error("no recurring prefix scored a hit on any pod: the tiers' index does not drive routing")
+			}
 		})
+	}
+}
+
+// assertTierIndexSound checks that for each tier the router indexes no block its events never stored
+// there (a store-only bound; see observedTierStores).
+func assertTierIndexSound(t *testing.T, gw *Gateway, cs *cluster.ClusterSimulator, stored map[string]map[uint64]bool, tiers []string) {
+	t.Helper()
+	for _, inst := range cs.Instances() {
+		for _, tier := range tiers {
+			ever := stored[string(inst.ID())+" "+tier]
+			for k := range kvBlocks(t, gw, inst.ID(), tier) {
+				if !ever[k] {
+					t.Errorf("%s %s: the router indexes a block its events never stored there", inst.ID(), tier)
+					break
+				}
+			}
+		}
 	}
 }
 

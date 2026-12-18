@@ -274,6 +274,11 @@ const (
 // cpuTier is the catalog device class of host DRAM, the OffloadingConnector's CPU tier.
 const cpuTier = "cpu_dram"
 
+// simpleConnector is vLLM's SimpleCPUOffloadConnector (core/vllm simpleoffload.go, #2604/#3114): one
+// host tier whose medium its single tier's device selects — cpu_dram is the cpu backend, a local
+// disk device class the disk backend.
+const simpleConnector = "SimpleCPUOffloadConnector"
+
 // offloadOf maps a deployment's offload block onto the engine block's kv_offload, or refuses what
 // the engine does not model. The OffloadingConnector's kv_connector_extra_config is its CPU tier:
 // cpu_bytes_to_use is the tier's bytes, the engine's, which vLLM divides among its workers'
@@ -290,13 +295,16 @@ func offloadOf(m *kernelmodel.Model, o *deployment.Offload) (*yaml.Node, error) 
 	if o == nil {
 		return nil, nil
 	}
-	if o.Connector != "" && o.Connector != "OffloadingConnector" {
+	if o.Connector != "" && o.Connector != "OffloadingConnector" && o.Connector != simpleConnector {
 		return nil, fmt.Errorf("offload.connector %q is not built by this vLLM engine, which runs vLLM's "+
-			"OffloadingConnector (%s)", o.Connector, offloadIssue)
+			"OffloadingConnector and SimpleCPUOffloadConnector (%s)", o.Connector, offloadIssue)
 	}
 	if o.PrefetchDepth != 0 {
 		return nil, fmt.Errorf("offload.prefetch_depth %d is not a vLLM setting: the OffloadingConnector loads a hit "+
 			"when the scheduler admits the request (%s)", o.PrefetchDepth, prefetchIssue)
+	}
+	if o.Connector == simpleConnector {
+		return simpleOffloadNode(m, o)
 	}
 	var cpu int64
 	var secondary []map[string]any
@@ -324,6 +332,7 @@ func offloadOf(m *kernelmodel.Model, o *deployment.Offload) (*yaml.Node, error) 
 		return nil, fmt.Errorf("offload.connector_options: %w", err)
 	}
 	bpc := 0
+	var promptOnly *bool
 	if opts != nil {
 		bpc = opts.BlocksPerChunk
 		// A p2p tier sits on no device, so it is stated in the connector's own options, as vLLM states it
@@ -340,9 +349,11 @@ func offloadOf(m *kernelmodel.Model, o *deployment.Offload) (*yaml.Node, error) 
 			}
 			secondary = append(secondary, t)
 		}
-		*opts = engineconfig.ConnectorOptions{BlocksPerChunk: opts.BlocksPerChunk, SecondaryTiers: opts.SecondaryTiers}
+		promptOnly = opts.OffloadPromptOnly
+		*opts = engineconfig.ConnectorOptions{BlocksPerChunk: opts.BlocksPerChunk, SecondaryTiers: opts.SecondaryTiers,
+			OffloadPromptOnly: opts.OffloadPromptOnly}
 		if again, _ := engineconfig.DecodeConnectorOptions(o.ConnectorOptions); again != nil && !reflect.DeepEqual(*again, *opts) {
-			return nil, fmt.Errorf("offload.connector_options: only blocks_per_chunk and secondary_tiers are OffloadingConnector "+
+			return nil, fmt.Errorf("offload.connector_options: only blocks_per_chunk, secondary_tiers and offload_prompt_only are OffloadingConnector "+
 				"options (%s)", offloadIssue)
 		}
 	}
@@ -374,8 +385,78 @@ func offloadOf(m *kernelmodel.Model, o *deployment.Offload) (*yaml.Node, error) 
 	if bpc > 0 {
 		c["block_size"] = bpc * e.BlockSize
 	}
+	if promptOnly != nil {
+		c["offload_prompt_only"] = *promptOnly
+	}
 	if len(secondary) > 0 {
 		c["secondary_tiers"] = secondary
+	}
+	var n yaml.Node
+	if err := n.Encode(c); err != nil {
+		return nil, err
+	}
+	return &n, nil
+}
+
+// simpleOffloadNode emits the engine block for vLLM's SimpleCPUOffloadConnector (#2604/#3114): one
+// host tier, every block offloaded, LRU. Its single tier's device picks the backend — cpu_dram is
+// the cpu backend (host DRAM), and a local disk device class (e.g. nvme_gen4_local) the disk
+// backend, a file-backed pool whose CPU-mediated transfers the kernel prices at that device. An
+// object-store tier is refused (the disk backend is a local file). lazy_offload is the connector's
+// lazy mode, stated as offload.spec: "lazy" (eager, vLLM's default, when unstated). Mirrors
+// core/build simpleOffloadBlock so run and emit agree.
+func simpleOffloadNode(m *kernelmodel.Model, o *deployment.Offload) (*yaml.Node, error) {
+	if o.Spec != "" && o.Spec != "lazy" && o.Spec != "eager" {
+		return nil, fmt.Errorf("offload.spec %q: the SimpleCPUOffloadConnector has no offloading spec; state "+
+			"\"lazy\" for lazy_offload, \"eager\" or nothing for its default (%s)", o.Spec, offloadIssue)
+	}
+	if o.EvictionPolicy != "" && o.EvictionPolicy != "lru" {
+		return nil, fmt.Errorf("offload.eviction_policy %q: the SimpleCPUOffloadConnector's pool is LRU (%s)", o.EvictionPolicy, offloadIssue)
+	}
+	if opts, err := engineconfig.DecodeConnectorOptions(o.ConnectorOptions); err != nil {
+		return nil, fmt.Errorf("offload.connector_options: %w", err)
+	} else if opts != nil {
+		return nil, fmt.Errorf("offload.connector_options is not a SimpleCPUOffloadConnector setting: it offloads "+
+			"prompt and generated blocks alike and takes no OffloadingConnector options; drop it (%s)", offloadIssue)
+	}
+	if len(o.Tiers) != 1 {
+		return nil, fmt.Errorf("offload: the SimpleCPUOffloadConnector has exactly one host tier (%s for the cpu "+
+			"backend, or a local disk device for the disk backend), got %d (%s)", cpuTier, len(o.Tiers), offloadIssue)
+	}
+	t := o.Tiers[0]
+	perBlock, err := offloadBytesPerBlock(m)
+	if err != nil {
+		return nil, err
+	}
+	c := map[string]any{
+		"connector":       simpleConnector,
+		"cpu_bytes":       t.Bytes,
+		"bytes_per_block": perBlock,
+		"workers":         m.WorldSize(),
+	}
+	if o.Spec == "lazy" {
+		c["lazy_offload"] = true
+	}
+	if t.Device != cpuTier { // disk backend
+		if objectStores[t.Device] {
+			return nil, fmt.Errorf("offload.tiers[0] (%q): the SimpleCPUOffloadConnector's disk backend is a local "+
+				"file-backed pool, not an object store; state %s (cpu backend) or a local disk device (%s)", t.Device, cpuTier, offloadIssue)
+		}
+		// The disk device must be one the kernel can price both ways, as a secondary tier must be.
+		for _, toTier := range []bool{true, false} {
+			dir := kernel.DirectionFromTier
+			if toTier {
+				dir = kernel.DirectionToTier
+			}
+			if d := m.Kernel().TierTime(t.Device, dir, 1<<20, 1); d >= time.Duration(math.MaxInt64/2) {
+				return nil, fmt.Errorf("offload.tiers[0] (%q): the kernel cannot price a move %s the SimpleCPUOffloadConnector "+
+					"disk backend's device: the catalog names no such device, or it has no offload_tier_%s_* coefficients "+
+					"for the hardware (%s)", t.Device, map[bool]string{true: "to", false: "from"}[toTier], t.Device, secondaryTierIssue)
+			}
+		}
+		c["kv_offload_backend"] = "disk"
+		c["disk_capacity_bytes"] = t.Bytes
+		c["disk_device_class"] = t.Device
 	}
 	var n yaml.Node
 	if err := n.Encode(c); err != nil {

@@ -15,7 +15,7 @@ import (
 	"github.com/inference-sim/inference-sim/sim/cluster"
 )
 
-// softCeilingConfig is llm-d's deploy/config/soft-reflective-ceiling-epp-config.yaml.
+// softCeilingConfig is llm-d's test/e2e/artifacts/config/soft-reflective-ceiling-epp-config.yaml.
 const softCeilingConfig = `apiVersion: llm-d.ai/v1
 kind: EndpointPickerConfig
 featureGates:

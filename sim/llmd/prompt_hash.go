@@ -1,7 +1,6 @@
-// Moved from blis-vllm/compat/prefix/hash.go at 635b7bf (HashBlock), byte for byte: the router's
-// prompt-chain hash, which must key a block exactly as the engines' prefix caches do, so a KV
-// event's block hash names the chain the router was shown (canonicalBlock). It is pinned to the
-// engine's by TestHashBlockIsTheEnginesPrefixHash (phase 2c).
+// Moved from blis-vllm/compat/prefix/hash.go at 635b7bf (HashBlock).
+// chainEvents hashes whole engine pages. When a producer uses smaller blocks,
+// promptCanon also hashes the stored tokens at the same boundaries as requests.
 
 package llmd
 

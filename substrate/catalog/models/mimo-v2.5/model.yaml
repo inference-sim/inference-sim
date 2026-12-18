@@ -1,0 +1,9 @@
+name: mimo-v2.5
+source:
+  provider: huggingface
+  repo: XiaomiMiMo/MiMo-V2.5
+  revision: e810e497e21470fcaa726f403ecbf2c369cddb13
+  retrieved: 2026-12-14
+licence:
+  id: MIT
+  evidence: https://huggingface.co/XiaomiMiMo/MiMo-V2.5/raw/e810e497e21470fcaa726f403ecbf2c369cddb13/README.md

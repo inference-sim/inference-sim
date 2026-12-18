@@ -181,12 +181,50 @@ func resolveFromPool(pool Pool, s engine.Spec) (resolution, error) {
 			sa.MambaStrategy = a.MambaRadixCacheStrategy
 		}
 	}
+	if pool.Graph != nil && !a.DisableHybridSwaMemory {
+		if in.SWA, err = hybridSWA(&a, sa, pool.Graph); err != nil {
+			return resolution{}, err
+		}
+	}
 	rt, err := sglang.PoolPlan(pool.Kernel, in)
 	if err != nil {
 		return resolution{}, err
 	}
 	rt.EOSTokenIDs, rt.VocabSize = pool.EOSTokenIDs, pool.VocabSize
 	return resolution{pool: pool, args: a, env: env, sa: sa, rt: rt}, nil
+}
+
+// hybridSWA is how SGLang splits a hybrid sliding-window model's KV budget between its full and its SWA
+// pools: by swa_full_tokens_ratio (HybridSWAPoolConfigurator), or from the request cap when
+// SWARequestCapPoolConfigurator applies, which create_memory_pool_configurator tries first
+// (model_executor/pool_configurator.py:1124-1138, 1893-1905@c4af57ff). Nil is a model SGLang sizes otherwise.
+func hybridSWA(a *config.ServerArgs, sa sglang.SchedArgs, g *model.Graph) (*cache.HybridSWA, error) {
+	cell, err := lower.SWACellBytes(g, lower.ParallelOf(a).AttnTPSize, a.KvCacheDtype)
+	if err != nil || cell == 0 {
+		return nil, err
+	}
+	// swa_full_tokens_ratio falls back to 0.8 when unset (arg_groups/fields/schedule.py:186-197@c4af57ff).
+	ratio := 0.8
+	if a.SwaFullTokensRatio != nil {
+		ratio = *a.SwaFullTokensRatio
+	}
+	s := &cache.HybridSWA{SWACellBytes: cell, Ratio: ratio, Window: lower.SlidingWindowSize(g)}
+	chunk, extra := 0, 0
+	if a.ChunkedPrefillSize != nil {
+		chunk = *a.ChunkedPrefillSize
+	}
+	if a.DisaggregationDecodeExtraSlots != nil {
+		extra = *a.DisaggregationDecodeExtraSlots
+	}
+	// get_decode_reserve at top-k 1 (mem_cache/allocation_sizing.py:39-73@c4af57ff): twice the larger of
+	// the steps and the draft tokens.
+	s.RequestCap = cache.SWARequestCapOf(a.MaxRunningRequests, a.DisableRadixCache, cache.SWARequestCapInput{
+		PageSize: sa.PageSize, Window: s.Window, AttnDPSize: max(a.AttnDpSize, 1),
+		EvictionInterval: blissglang.SWAEvictionInterval,
+		DraftTokens:      sa.SpeculativeNumDraftTokens, DecodeReserve: 2 * max(sa.SpeculativeNumSteps, sa.SpeculativeNumDraftTokens),
+		Decode: a.DisaggregationMode == "decode", DecodeExtraSlots: extra, DisableOverlap: a.DisableOverlapSchedule, ChunkedPrefill: chunk,
+	})
+	return s, nil
 }
 
 // newFromDocument resolves the document's ServerArgs as SGLang resolves them, sizes the pools,

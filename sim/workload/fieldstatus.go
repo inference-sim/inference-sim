@@ -1,9 +1,9 @@
 package workload
 
 // The status of every field of a TraceV2 trace, as `blis replay` reads it (design SIM-11): each
-// is consumed, refused or inert, and says which. A consumed field changes some byte of the
-// Result when it changes; cmd's TestSIM11_TraceFieldsConsumedChangeTheResult toggles each one and
-// checks. A refused value is refused by package check, the same validator its kind meets on the
+// is consumed, refused or inert, and says which. cmd's
+// TestSIM11_TraceFieldsConsumedChangeTheResult toggles each consumed field and checks that the
+// Result moves. A refused value is refused by package check, the same validator its kind meets on the
 // command line. An inert field is read and recorded, or carried to a re-exported trace, and
 // changes nothing the simulation computes; the reason is stated.
 //
@@ -73,6 +73,9 @@ var traceKVOffloadFields = map[string]FieldEntry{
 	"Tiers":                  {FieldConsumed, "the secondary tiers below the CPU tier"},
 	"SimpleCPUOffload":       {FieldConsumed, "vLLM's SimpleCPUOffloadConnector in place of the tiered one"},
 	"LazyOffload":            {FieldConsumed, "the simple connector's lazy mode"},
+	"KVOffloadBackend":       {FieldConsumed, "the simple connector's backend: cpu or the local-disk medium"},
+	"DiskCapacityBytes":      {FieldConsumed, "the simple connector's disk-backend pool size"},
+	"DiskDeviceClass":        {FieldConsumed, "the disk backend's catalog device class, which prices its transfers"},
 }
 
 var traceKVOffloadTierFields = map[string]FieldEntry{

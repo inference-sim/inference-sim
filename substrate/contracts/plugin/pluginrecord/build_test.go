@@ -43,7 +43,8 @@ func (stub) Finish() (struct{}, error)            { return struct{}{}, nil }
 func (stub) Settings() (plugin.Settings, error)   { return plugin.Settings{}, nil }
 func (stub) Evidence() (pluginrecord.Evidence, error) {
 	src := []coefficient.Source{{Kind: "model", Cite: "evidence/latency.md", Role: "primary"}}
-	return pluginrecord.Evidence{Parameters: []pluginrec.Parameter{{Name: "latency", Value: 2, Units: "s", Method: "measured", Sources: src}}}, nil
+	return pluginrecord.Evidence{Parameters: []pluginrec.Parameter{{Name: "latency", Value: 2, Units: "s", Method: "measured", Sources: src}},
+		Status: &pluginrec.Evidence{Status: "verified", Sources: src, Strength: pluginrec.Strength{Coverage: "a stub", Cases: 1, Sampling: "exhaustive", Bound: "exact"}}}, nil
 }
 `,
 }
@@ -65,6 +66,7 @@ import (
 	"github.com/inference-sim/inference-sim/substrate/contracts/plugin/pluginconfig"
 	"github.com/inference-sim/inference-sim/substrate/contracts/plugin/pluginrecord"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/result"
+	"github.com/inference-sim/inference-sim/substrate/contracts/spec/result/pluginrec"
 )
 
 func main() {
@@ -79,6 +81,7 @@ func main() {
 	if err != nil {
 		fail(err)
 	}
+	h.Upstream = &pluginrec.Upstream{Controller: "a stub", Version: "v1"} // a control loop's host gives it
 	rec, err := pluginrecord.Start(pluginrecord.RunningBuild(), []pluginrecord.Hosted{h})
 	if err != nil {
 		fail(err)

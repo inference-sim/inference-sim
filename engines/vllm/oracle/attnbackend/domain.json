@@ -336,6 +336,14 @@
   },
   {
    "head_size": 64,
+   "num_q_heads": 40,
+   "num_kv_heads": 8,
+   "has_sink": false,
+   "has_sliding_window": false,
+   "use_mla": false
+  },
+  {
+   "head_size": 64,
    "num_q_heads": 64,
    "num_kv_heads": 8,
    "has_sink": true,
@@ -399,7 +407,8 @@
    "has_sink": false,
    "has_sliding_window": false,
    "use_mla": true,
-   "model": "glm-5.3-flash"
+   "model": "glm-5.3-flash-nvfp4",
+   "config_sha256": "41db2811023b40ba4c8f8bbba88bce7dff377af51ecd18b32469a2a07064ebaf"
   },
   {
    "head_size": 512,
@@ -408,7 +417,8 @@
    "has_sink": false,
    "has_sliding_window": false,
    "use_mla": true,
-   "model": "glm-5.3-flash-nvfp4"
+   "model": "glm-5.3-flash",
+   "config_sha256": "bb8f01c42cb92a52ca72e65afb4d5bd8d11aef083cd210e8de25dfb904f23e9f"
   },
   {
    "head_size": 576,
@@ -417,7 +427,8 @@
    "has_sink": false,
    "has_sliding_window": false,
    "use_mla": true,
-   "model": "glm-5"
+   "model": "glm-5.2",
+   "config_sha256": "185f93ee6d12548e16a847e279dc0c3c90b1524c970b0866b42fb545747d859a"
   },
   {
    "head_size": 576,
@@ -426,7 +437,8 @@
    "has_sink": false,
    "has_sliding_window": false,
    "use_mla": true,
-   "model": "glm-5-nvfp4"
+   "model": "glm-5.2-fp8",
+   "config_sha256": "22e49334abf8562fecf70ca3292ba3f5b33f5602fb2bf10b52dd64a66cfe65ff"
   },
   {
    "head_size": 576,
@@ -435,7 +447,8 @@
    "has_sink": false,
    "has_sliding_window": false,
    "use_mla": true,
-   "model": "glm-5.1-fp8"
+   "model": "glm-5-nvfp4",
+   "config_sha256": "308d3ceebe7bd9c2246d20550d5b793098dd03838d1e504f8236063ae152bcae"
   },
   {
    "head_size": 576,
@@ -444,7 +457,8 @@
    "has_sink": false,
    "has_sliding_window": false,
    "use_mla": true,
-   "model": "glm-5.1-nvfp4"
+   "model": "glm-5.3",
+   "config_sha256": "3ac72612095574542f7fff847ada8e59d9199dd8af44bdf625d7e02615572e69"
   },
   {
    "head_size": 576,
@@ -453,7 +467,8 @@
    "has_sink": false,
    "has_sliding_window": false,
    "use_mla": true,
-   "model": "glm-5.2"
+   "model": "glm-5.2-nvfp4-fp8",
+   "config_sha256": "431f24a513b8eb7a57b103d00584547ffa1c934b9806c81b3bf996631bac6dd4"
   },
   {
    "head_size": 576,
@@ -462,7 +477,8 @@
    "has_sink": false,
    "has_sliding_window": false,
    "use_mla": true,
-   "model": "glm-5.2-fp8"
+   "model": "glm-5",
+   "config_sha256": "5ea2d79d3a77fe90836c18893de00996d096cd01516b52b88c6fc18993cb4df8"
   },
   {
    "head_size": 576,
@@ -471,7 +487,8 @@
    "has_sink": false,
    "has_sliding_window": false,
    "use_mla": true,
-   "model": "glm-5.2-nvfp4"
+   "model": "glm-5.1-fp8",
+   "config_sha256": "69b4e81fafca7389fa1e102046ea13aa1c6ec9ed64a9a00f2056fe402034c8ec"
   },
   {
    "head_size": 576,
@@ -480,7 +497,8 @@
    "has_sink": false,
    "has_sliding_window": false,
    "use_mla": true,
-   "model": "glm-5.2-nvfp4-fp8"
+   "model": "glm-5.3-mxfp4",
+   "config_sha256": "6b60cb5262933f94354c727060ed8477bb365fb679254fc7964f83ec693fe34d"
   },
   {
    "head_size": 576,
@@ -489,7 +507,8 @@
    "has_sink": false,
    "has_sliding_window": false,
    "use_mla": true,
-   "model": "glm-5.3"
+   "model": "glm-5.3-nvfp4",
+   "config_sha256": "b0b6b9ab922a82e3688bc39a4117bc443e106fcf88969ef48b3627778f4bdf7b"
   },
   {
    "head_size": 576,
@@ -498,7 +517,8 @@
    "has_sink": false,
    "has_sliding_window": false,
    "use_mla": true,
-   "model": "glm-5.3-mxfp4"
+   "model": "glm-5.1-nvfp4",
+   "config_sha256": "cdd21b8a536b06387c099363df529d6bebdd4c88a890686a7bbbcc32c196f0d6"
   },
   {
    "head_size": 576,
@@ -507,7 +527,8 @@
    "has_sink": false,
    "has_sliding_window": false,
    "use_mla": true,
-   "model": "glm-5.3-nvfp4"
+   "model": "glm-5.2-nvfp4",
+   "config_sha256": "d3783a603e5aa9cb58eff7a5d8ac9c42d83156b229efe185c72e9e2dc8444923"
   }
  ],
  "sparse_kv_cache_dtypes": [
@@ -541,7 +562,8 @@
    "has_sink": false,
    "has_sliding_window": false,
    "use_mla": true,
-   "model": "deepseek-r1-0528"
+   "model": "deepseek-r1-0528",
+   "config_sha256": "79ddea672a62e95d3f0be27be434375538e1988975971cffcf87c96c1de84a65"
   },
   {
    "head_size": 576,
@@ -550,7 +572,8 @@
    "has_sink": false,
    "has_sliding_window": false,
    "use_mla": true,
-   "model": "deepseek-r1-0528-fp4-v2"
+   "model": "deepseek-r1-0528-fp4",
+   "config_sha256": "a80de10ccf70e7e98dcc6730b45872298937b232d3e8eb0321cfd2bce4cb40e0"
   },
   {
    "head_size": 576,
@@ -559,7 +582,8 @@
    "has_sink": false,
    "has_sliding_window": false,
    "use_mla": true,
-   "model": "deepseek-r1-0528-nvfp4-v2"
+   "model": "mistral-large-3-675b-instruct-2512",
+   "config_sha256": "c142d4eb0664efe71df035bfa8cc1342438adef2352096c847790ec5cafd644c"
   },
   {
    "head_size": 576,
@@ -568,7 +592,8 @@
    "has_sink": false,
    "has_sliding_window": false,
    "use_mla": true,
-   "model": "deepseek-v3"
+   "model": "mistral-large-3-675b-instruct-2512-nvfp4",
+   "config_sha256": "c8e3817171b33091d9e557bf1989f3ebf90953204b11e5ae4d0ad4581be568d6"
   },
   {
    "head_size": 576,
@@ -577,16 +602,8 @@
    "has_sink": false,
    "has_sliding_window": false,
    "use_mla": true,
-   "model": "mistral-large-3-675b-instruct-2512"
-  },
-  {
-   "head_size": 576,
-   "num_q_heads": 128,
-   "num_kv_heads": 1,
-   "has_sink": false,
-   "has_sliding_window": false,
-   "use_mla": true,
-   "model": "mistral-large-3-675b-instruct-2512-nvfp4"
+   "model": "deepseek-v3",
+   "config_sha256": "cbf0b95dc614de208a109bb5fd4e7eed11385e9c68411d2c17db5319443035d9"
   },
   {
    "head_size": 576,
@@ -595,7 +612,8 @@
    "has_sink": false,
    "has_sliding_window": false,
    "use_mla": true,
-   "model": "deepseek-v2-lite"
+   "model": "deepseek-v2-lite",
+   "config_sha256": "f346286b0f1c8b044252fd54cb4fa78b9fab6472a6e8bebb9edfe03d414ea03d"
   },
   {
    "head_size": 576,
@@ -604,7 +622,8 @@
    "has_sink": false,
    "has_sliding_window": false,
    "use_mla": true,
-   "model": "longcat-flash-lite-fp8"
+   "model": "longcat-flash-lite-fp8",
+   "config_sha256": "dcbad85b67303e07faba9bacf18be12a215e63637ca9a908c594a8789b018a68"
   },
   {
    "head_size": 576,
@@ -613,7 +632,8 @@
    "has_sink": false,
    "has_sliding_window": false,
    "use_mla": true,
-   "model": "kimi-k2.5"
+   "model": "kimi-k3-dspark",
+   "config_sha256": "5a3c2f4f91c965ed93b14de5f12a4e9c17fd98d8c99916ed2deb26ce8702f970"
   },
   {
    "head_size": 576,
@@ -622,7 +642,8 @@
    "has_sink": false,
    "has_sliding_window": false,
    "use_mla": true,
-   "model": "kimi-k2.5-nvfp4"
+   "model": "kimi-k2.6",
+   "config_sha256": "85825ca6e18cbe539eb83ee09eedfb3f4222265929f06e9f535a6d9364f55899"
   },
   {
    "head_size": 576,
@@ -631,7 +652,8 @@
    "has_sink": false,
    "has_sliding_window": false,
    "use_mla": true,
-   "model": "kimi-k2.6"
+   "model": "kimi-k2.5",
+   "config_sha256": "acd5bb01a16f64b309599cd6ed196be056f613c99d6bc9300692b82cd10882f6"
   },
   {
    "head_size": 576,
@@ -640,7 +662,8 @@
    "has_sink": false,
    "has_sliding_window": false,
    "use_mla": true,
-   "model": "kimi-k2.6-nvfp4"
+   "model": "kimi-k2.6-nvfp4",
+   "config_sha256": "af4c0fea7ec43d5438532eeef8daa9fcabbdf97ddedc9da2319aa675f68f51ff"
   },
   {
    "head_size": 576,
@@ -649,7 +672,8 @@
    "has_sink": false,
    "has_sliding_window": false,
    "use_mla": true,
-   "model": "kimi-k3-dspark"
+   "model": "mistral-large-4-1t-a52b-nvfp4",
+   "config_sha256": "c09dc9ea714c8de78f42f8a86dc6c1ecec039f8a8c465eb39cc33994f2f89cfd"
   },
   {
    "head_size": 576,
@@ -658,7 +682,8 @@
    "has_sink": false,
    "has_sliding_window": false,
    "use_mla": true,
-   "model": "mistral-large-4-1t-a52b"
+   "model": "kimi-k2.5-nvfp4",
+   "config_sha256": "c375d7d566b6fa706ba46fec9ef938e829c5ba1accb20541d4f0c75dddefcd8f"
   },
   {
    "head_size": 576,
@@ -667,7 +692,8 @@
    "has_sink": false,
    "has_sliding_window": false,
    "use_mla": true,
-   "model": "mistral-large-4-1t-a52b-nvfp4"
+   "model": "mistral-large-4-1t-a52b",
+   "config_sha256": "dc6617d800bacc9d3caa41570f885467f733a7cee25f8eef3a60e01c1ff98343"
   },
   {
    "head_size": 576,
@@ -676,7 +702,8 @@
    "has_sink": false,
    "has_sliding_window": false,
    "use_mla": true,
-   "model": "sarvam-105b"
+   "model": "sarvam-105b",
+   "config_sha256": "f5f015b8f7a7d036cb368ee186348365a7f0f9a3061e0a754976fd88195ce1f9"
   },
   {
    "head_size": 576,
@@ -685,7 +712,8 @@
    "has_sink": false,
    "has_sliding_window": false,
    "use_mla": true,
-   "model": "kimi-k3"
+   "model": "kimi-k3.1-dspark",
+   "config_sha256": "5b4b99b3f8c1b447e2c335b1aa448096ebe0a980fe987bc97c0fdb47f0d50824"
   },
   {
    "head_size": 576,
@@ -694,7 +722,8 @@
    "has_sink": false,
    "has_sliding_window": false,
    "use_mla": true,
-   "model": "kimi-k3.1-dspark"
+   "model": "kimi-k3",
+   "config_sha256": "9710e121a58d03ac92c8d6da287a19541994319afbbe6d6202af001ffd379213"
   }
  ],
  "mla_backends": [

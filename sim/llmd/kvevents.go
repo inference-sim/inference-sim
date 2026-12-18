@@ -42,9 +42,12 @@ func (g *Gateway) subscribeKVEvents(inst *cluster.InstanceSimulator) {
 		// while the router may still index the block (promptCanon). A removal unpins only when
 		// the router receives it (deliverKVEvents).
 		for _, e := range events {
-			if !e.Removed {
+			if !e.Removed && !e.Cleared {
+				if err := g.canon.pinBlock(e); err != nil {
+					g.host.Abort(fmt.Errorf("llm-d router: KV events of %s: %w", inst.ID(), err))
+					return
+				}
 				held[e.Hash]++
-				g.canon.pin(e.Hash)
 			}
 		}
 		// The router receives an engine's batches in the order the engine published them, as over
@@ -56,30 +59,52 @@ func (g *Gateway) subscribeKVEvents(inst *cluster.InstanceSimulator) {
 }
 
 // engineChain is the prefix chain an engine-keyed block hash names, and how many of the engine's
-// published stores hold it.
+// stores hold it. stores counts every holder (GPU and offload-tier), for the mapping's lifetime.
+// pinned counts, per tier (the router indexes a tier's blocks apart, "" the GPU cache), the stores
+// published to the router on that tier — fewer than stores when a location-only tier store rode a
+// hash whose chain was not yet known. A removal publishes on its own tier only while that tier has a
+// published store to undo, so the router's per-tier index and the canonicalizer's pins both balance
+// even though a removal does not name the individual store it undoes.
 type engineChain struct {
 	chain  string
 	stores int
+	pinned map[string]int
+}
+
+// pin and unpin track, per tier, the published stores of an engineChain. unpin reports whether a
+// removal on that tier has a published store to undo.
+func (c *engineChain) pin(tier string) {
+	if c.pinned == nil {
+		c.pinned = map[string]int{}
+	}
+	c.pinned[tier]++
+}
+
+func (c *engineChain) unpin(tier string) bool {
+	if c.pinned[tier] == 0 {
+		return false
+	}
+	c.pinned[tier]--
+	return true
 }
 
 // chainEvents rewrites events an engine keys in its own form into BLIS's prefix chains. An engine
 // whose prefix cache keys blocks as BLIS does (the compatibility engines: SHA-256 chain hashes in
 // hex) is passed through. The vLLM engine keys a block by its own 64-bit hash, published in decimal;
-// its stored block's chain is BLIS's hash of its parent's chain and its tokens, the same
-// hashBlock the canonicalizer applies to the prompt (promptCanon.canonical), so a block the
-// engine cached from a prompt names the chain the router was shown for it. Removals resolve
+// its stored block's chain is BLIS's hash of its parent's chain and its tokens. It names one
+// engine page even when promptCanon splits the page into smaller keys. Removals resolve
 // through the chains of the stores they undo; the mapping is dropped once no store holds it.
 func chainEvents(chains map[string]*engineChain, events []sim.KVEvent) []sim.KVEvent {
 	if len(events) == 0 || isChainHash(events[0].Hash) {
 		return events
 	}
-	out := make([]sim.KVEvent, len(events))
-	for i, e := range events {
+	out := make([]sim.KVEvent, 0, len(events))
+	for _, e := range events {
 		if e.Cleared {
 			if e.Tier == "" {
 				clear(chains)
 			}
-			out[i] = sim.KVEvent{Cleared: true, Tier: e.Tier}
+			out = append(out, sim.KVEvent{Cleared: true, Tier: e.Tier})
 			continue
 		}
 		parent := ""
@@ -91,29 +116,68 @@ func chainEvents(chains map[string]*engineChain, events []sim.KVEvent) []sim.KVE
 		c := chains[e.Hash]
 		if e.Removed {
 			if c == nil {
+				// A tier removal whose hash was never mapped (its store rode no GPU block, so it was
+				// never held) has nothing to undo. A GPU removal (Tier "") of an unpublished block is a bug.
+				if e.Tier != "" {
+					continue
+				}
 				panic(fmt.Sprintf("llmd: the engine removed block %s, which it has not published", e.Hash))
 			}
-			if c.stores--; c.stores == 0 {
+			c.stores--
+			// Undo a published store on this removal's own tier; a tier with no published store of the
+			// chain (an unmapped placeholder, or the GPU side of a block only ever offloaded) has
+			// nothing to unindex and must not consume another tier's pin.
+			pub := c.unpin(e.Tier)
+			if c.stores == 0 {
 				delete(chains, e.Hash)
 			}
-			out[i] = sim.KVEvent{Removed: true, Hash: c.chain, Tier: e.Tier, GroupIdx: e.GroupIdx}
+			if pub {
+				out = append(out, sim.KVEvent{Removed: true, Hash: c.chain, Tier: e.Tier, GroupIdx: e.GroupIdx})
+			}
 			continue
 		}
-		// A prefix's first block is keyed under the extra keys the engine folded into it (the
-		// adapter, a cache salt), and the blocks after it inherit them through their parent.
+		if e.Tier != "" {
+			// An offload tier's store (CPU, storage) is location-only: it carries no tokens, so it
+			// cannot name a chain. Its block's chain is the one the GPU store already named; the tier
+			// store rides that mapping and is published only once the chain is known. For a hash with
+			// no chain yet — the GPU block was evicted, or the block returned from a tier that
+			// published no store (a silent fs/obj, or p2p) — it holds the mapping so its own removal
+			// stays balanced, but publishes nothing and never invents a chain from no tokens: that
+			// chain is hashBlock(identityRoot, nil), one bogus value shared by every such block, which
+			// a later GPU store would otherwise reuse. The pinned router drops it the same way
+			// (handleDeviceTierUpdate skips a store whose key resolves to nothing).
+			if c == nil {
+				chains[e.Hash] = &engineChain{stores: 1}
+				continue
+			}
+			c.stores++
+			if c.chain == "" {
+				continue
+			}
+			c.pin(e.Tier)
+			kept := e
+			kept.Hash = c.chain
+			out = append(out, kept)
+			continue
+		}
+		// A GPU store names its chain from its tokens, under the extra keys the engine folded into its
+		// first block (the adapter, a cache salt); later blocks inherit them through their parent. It
+		// sets the chain, overwriting any placeholder a location-only store left for the hash.
 		root := parent
 		if e.Parent == "" {
 			root = identityRoot(e.LoRAName, e.ExtraKeys)
 		}
 		chain := hashBlock(root, e.Tokens)
 		if c == nil {
-			c = &engineChain{chain: chain}
+			c = &engineChain{}
 			chains[e.Hash] = c
 		}
+		c.chain = chain
 		c.stores++
+		c.pin("") // the GPU cache tier
 		kept := e
-		kept.Hash, kept.Parent = c.chain, parent
-		out[i] = kept
+		kept.Hash, kept.Parent = chain, parent
+		out = append(out, kept)
 	}
 	return out
 }
@@ -156,7 +220,7 @@ func (g *Gateway) deliverKVEvents(inst *cluster.InstanceSimulator, at int64, eve
 			if held[e.Hash]--; held[e.Hash] == 0 {
 				delete(held, e.Hash)
 			}
-			g.canon.unpin(e.Hash)
+			g.canon.unpinBlock(e.Hash)
 		}
 	}
 	if err := g.router.IngestKVEvents(g.ctx, ep.ep.Address(), g.servedModel(inst), batch); err != nil {
@@ -178,7 +242,7 @@ func (g *Gateway) clearKVEvents(ep *endpoint) {
 	sort.Strings(keys)
 	for _, h := range keys {
 		for ; held[h] > 0; held[h]-- {
-			g.canon.unpin(h)
+			g.canon.unpinBlock(h)
 		}
 	}
 	delete(g.kvHeld, ep.inst.ID())
@@ -237,7 +301,7 @@ func (g *Gateway) kvEventBatch(at int64, events []sim.KVEvent) embed.KVBatch {
 			flush()
 		}
 		if stored == nil {
-			stored = &embed.BlockStored{BlockSize: g.canon.blockSize, Tier: e.Tier,
+			stored = &embed.BlockStored{BlockSize: g.canon.pageSize, Tier: e.Tier,
 				LoRAID: e.LoRAID, LoRAName: e.LoRAName, CacheSalt: e.CacheSalt, GroupIdx: e.GroupIdx,
 				SpecKind: embed.KVCacheSpecKind(e.SpecKind), SlidingWindow: e.SlidingWindow}
 			runID = e

@@ -257,6 +257,10 @@
    "kind": "fixed",
    "reason": "Recorded only on the step that sent the ShutdownReq, as true."
   },
+  "swa_pools": {
+   "kind": "no_neutral",
+   "reason": "oracle/run_pools.py writes swa_pools only for a scenario that states entries for it, so the list is never empty where it occurs."
+  },
   "truncated": {
    "kind": "fixed",
    "reason": "A run that did not finish within max_steps writes no trace."

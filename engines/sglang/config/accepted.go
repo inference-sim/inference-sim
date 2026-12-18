@@ -227,6 +227,7 @@ var acceptedModels = map[string][]int{
 	"Qwen3ForCausalLM":                   {8, 9, 10, 12},
 	"LlamaForCausalLM":                   {8, 9, 10, 12},
 	"MistralForCausalLM":                 {8, 9, 10, 12},
+	"GraniteForCausalLM":                 {8, 9, 10, 12},
 	"GlmMoeDsaForCausalLM":               {8, 9, 10, 12},
 	"DeepseekV3ForCausalLM":              {8, 9, 10, 12},
 	"DeepseekV4ForCausalLM":              {8, 9, 10, 12},
@@ -238,6 +239,7 @@ var acceptedModels = map[string][]int{
 	"MixtralForCausalLM":                 {8, 9, 10, 12},
 	"Qwen3MoeForCausalLM":                {8, 9, 10, 12},
 	"NemotronHForCausalLM":               {8, 9, 10, 12},
+	"LagunaForCausalLM":                  {8, 9, 10, 12},
 }
 
 // checkAccepted refuses an input outside the space Resolve models.
