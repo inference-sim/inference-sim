@@ -23,7 +23,9 @@
 # too. When a gate that reads one of them fails, the script says so. --linux records them: it needs
 # the branch pushed at HEAD with a clean tree, dispatches .github/workflows/oracle-regen.yml on it
 # (gh), waits, and unpacks the artifacts into the tree, before the local regenerations that read them
-# (the agreement causes read the verdicts). Review the diff and commit it.
+# (the agreement causes read the verdicts). Review the diff and commit it. It needs write access to
+# inference-sim/inference-sim and the branch pushed there: a fork's branch is dispatched by a
+# maintainer, since a fork has neither the workflow's secrets nor the dispatch right.
 #
 # The helpers are shell functions; scripts/onboard_regen_test.go drives --dry-run.
 set -uo pipefail
@@ -92,6 +94,18 @@ linux_ready() {
 		echo "onboard-regen --linux: HEAD is not what is pushed; push it first" >&2
 		return 1
 	}
+	# The workflow is dispatched on $repo, with its HF_TOKEN; a branch only on a fork cannot be, and
+	# dispatching needs write access to $repo. A fork's branch is dispatched by a maintainer.
+	local remote url
+	remote=$(git rev-parse --abbrev-ref '@{u}' | cut -d/ -f1)
+	url=$(git remote get-url "$remote")
+	case "$url" in
+	*"$repo" | *"$repo.git") ;;
+	*)
+		echo "onboard-regen --linux: the branch is pushed to $url, not $repo; a maintainer dispatches oracle-regen for a fork's branch" >&2
+		return 1
+		;;
+	esac
 }
 
 # linux_record: dispatch oracle-regen on the pushed HEAD, wait for it, unpack what it recorded.
@@ -100,9 +114,9 @@ linux_record() {
 	branch=$(git rev-parse --abbrev-ref HEAD)
 	head=$(git rev-parse HEAD)
 	start=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-	gh workflow run oracle-regen.yml --ref "$branch" -f tables="$tables" -f sha="$head" || return 1
+	gh workflow run oracle-regen.yml -R "$repo" --ref "$branch" -f tables="$tables" -f sha="$head" || return 1
 	for _ in $(seq 1 36); do
-		id=$(gh run list --workflow oracle-regen.yml --branch "$branch" --event workflow_dispatch -L 10 \
+		id=$(gh run list -R "$repo" --workflow oracle-regen.yml --branch "$branch" --event workflow_dispatch -L 10 \
 			--json databaseId,headSha,createdAt \
 			--jq "[.[] | select(.headSha == \"$head\" and .createdAt >= \"$start\")][0].databaseId // empty")
 		[ -n "$id" ] && break
@@ -113,17 +127,17 @@ linux_record() {
 		return 1
 	}
 	echo "onboard-regen --linux: waiting for run $id"
-	gh run watch "$id" --exit-status || return 1
+	gh run watch -R "$repo" "$id" --exit-status || return 1
 	# A run that found every table current uploads nothing, and gh run download refuses a run with
 	# no artifact, so count them first.
 	local count
-	count=$(gh api "repos/{owner}/{repo}/actions/runs/$id/artifacts" --jq .total_count) || return 1
+	count=$(gh api "repos/$repo/actions/runs/$id/artifacts" --jq .total_count) || return 1
 	if [ "$count" = 0 ]; then
 		echo "onboard-regen --linux: every requested table is current"
 		return 0
 	fi
 	tmp=$(mktemp -d)
-	gh run download "$id" -D "$tmp" || return 1
+	gh run download -R "$repo" "$id" -D "$tmp" || return 1
 	# Each artifact holds repository paths; an absent one recorded nothing that changed.
 	for d in "$tmp"/*/; do
 		[ -d "$d" ] && cp -R "$d". "$root"/
@@ -132,6 +146,7 @@ linux_record() {
 	git status --short
 }
 
+repo=inference-sim/inference-sim
 tables=${ORACLE_TABLES:-attention-backends,blocksize,agreement-vllm,agreement-sglang}
 if [ "$linux_first" = 1 ]; then
 	regen linux-ready linux_ready

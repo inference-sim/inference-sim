@@ -146,6 +146,13 @@ func TestOracleRegenWorkflow_WritesWhatTheChecksCheck(t *testing.T) {
 	stored := regexp.MustCompile(`oracle_regen_store\.py" "\S+" (\S+) `)
 	n := 0
 	engines := map[string]bool{}
+	// Writes no check job mirrors, each with the test that holds what it records instead. A listed
+	// write the workflow no longer makes is itself a finding.
+	unchecked := map[string]string{
+		"engines/vllm oracle/blocksize/oracle.py vllm-recorded-source": "the as-recorded table, held by " +
+			"engines/vllm/core/vllm TestPinAndRecordedTablesDifferOnlyByTheDefault, which the job runs",
+	}
+	used := map[string]bool{}
 	for name, j := range w.Jobs {
 		// One binding per matrix entry, read from the workflow itself, so the source each entry
 		// states is the one held to its engine's check job.
@@ -167,6 +174,10 @@ func TestOracleRegenWorkflow_WritesWhatTheChecksCheck(t *testing.T) {
 			for _, line := range strings.Split(expand(j.runs()), "\n") {
 				if m := oracle.FindStringSubmatch(line); m != nil {
 					n++
+					if k := dir + " " + m[1] + " " + m[2]; unchecked[k] != "" {
+						used[k] = true
+						continue
+					}
 					if !strings.Contains(checks[dir], "python -I "+m[1]+" "+m[2]+" ") {
 						t.Errorf("%s runs %s %s in %s, which no check job running in %s runs", name, m[1], m[2], dir, dir)
 					}
@@ -178,6 +189,14 @@ func TestOracleRegenWorkflow_WritesWhatTheChecksCheck(t *testing.T) {
 				}
 			}
 		}
+	}
+	for k := range unchecked {
+		if !used[k] {
+			t.Errorf("the exception %q names a write the regen workflow does not make", k)
+		}
+	}
+	if !strings.Contains(regen, "go test ./engines/vllm/core/vllm -count=1") {
+		t.Error("the regen workflow records the as-recorded block-size table without running the tests that hold it")
 	}
 	if !engines["vllm"] || !engines["sglang"] {
 		t.Errorf("the regen workflow records for the engines %v, want vllm and sglang", engines)

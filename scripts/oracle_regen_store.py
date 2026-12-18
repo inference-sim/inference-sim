@@ -9,6 +9,8 @@ ones written by `gzip -n -9` (OS byte 3) keep theirs, so the diff a reviewer see
 table new to the repository is written with `gzip -n -9`, as the oracle READMEs state. A changed
 path is appended to <changed list>, one repository-relative path per line. Standard library only.
 """
+from __future__ import annotations
+
 import gzip
 import io
 import os

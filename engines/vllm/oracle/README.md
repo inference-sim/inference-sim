@@ -175,9 +175,10 @@ BLIS_ORACLE_CATALOG=/tmp/models \
 ```
 
 Without a Linux host, the `oracle-regen` workflow (`.github/workflows/oracle-regen.yml`) records the
-pin's block-size table, the attention-backend table and both engines' agreement cases and verdicts on
-a pushed branch and uploads them as an artifact; `scripts/onboard-regen.sh --linux` dispatches it and
-unpacks the result.
+pin's block-size table with `TABLE.tsv`, the as-recorded block-size table (over vLLM v0.33.0,
+`recordedRunsCommit`, described below; an onboarding that adds rows moves it too), the attention-backend
+table and both engines' agreement cases and verdicts on a pushed branch, and uploads them as an
+artifact; `scripts/onboard-regen.sh --linux` dispatches it and unpacks the result.
 
 The default block size is part of the answer: `CacheConfig.DEFAULT_BLOCK_SIZE` is 64 at the pin
 (`vllm/config/cache.py:185`) and 16 at v0.33.0 (`cache.py:71`), and the preferred size starts from it.
