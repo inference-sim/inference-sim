@@ -7,7 +7,11 @@
 githubConfigUrl: https://github.com/inference-sim/inference-sim
 githubConfigSecret: blis-ci-github
 runnerScaleSetName: blis-ci-small
-minRunners: 0
+# Keep a small warm pool so a burst of jobs is not entirely cold-start: a cold runner pod's git
+# checkout can stall under contention and burn the whole job's timeout. Two of the 20 stay hot;
+# the rest scale from zero as before. (ci.yml's checkout retry is the primary guard; this trims
+# the cold-start surface that triggers it.)
+minRunners: 2
 # As many as the hosted limit: a full run's jobs go no slower than on hosted runners, and those
 # 20 hosted slots stay free for the gate jobs and the other workflows.
 maxRunners: 20
