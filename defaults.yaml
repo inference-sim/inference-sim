@@ -25,12 +25,12 @@
 # build (INV-6). adapter_capacity is intentionally absent (nil => inert); the adapter
 # registry is declared per-run via a config file, not here.
 #
-# Each coefficient below is labelled by how it was obtained (design §9.1), using the
+# Each coefficient below is labelled by how it was obtained (design VAL-1), using the
 # method names of the coefficient registry (substrate/registry). Every one is ASSUMED:
 # none was measured, fitted or taken from a source. The values copy the LoRA config
 # schema's example, which cites nothing for them, so do not cite them as a calibration
-# (#1826). #1508 is the source of the cost FORM, not of these values. Supply real values
-# per run with --lora-config.
+# (#1826). #1508 (Agullo et al., arXiv:2508.08343, Eq. 1) is the source of the cost
+# FORM, not of these values. Supply real values per run with --lora-config.
 lora:
   # assumed. microseconds: fixed cost of one cold adapter load.
   load_base_latency_us: 1500.0
