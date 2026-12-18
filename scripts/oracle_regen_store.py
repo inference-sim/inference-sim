@@ -10,6 +10,7 @@ table new to the repository is written with `gzip -n -9`, as the oracle READMEs 
 path is appended to <changed list>, one repository-relative path per line. Standard library only.
 """
 import gzip
+import io
 import os
 import subprocess
 import sys
@@ -19,7 +20,12 @@ PYTHON_GZIP_OS = 0xFF
 
 def compress(raw: bytes, like: bytes | None) -> bytes:
     if like is not None and len(like) > 9 and like[9] == PYTHON_GZIP_OS:
-        return gzip.compress(raw, 9, mtime=0)
+        # GzipFile writes its own header, OS byte 255 on every platform; gzip.compress with mtime 0
+        # hands the header to zlib, which stamps the host's OS code (3 on Linux, so not this form).
+        buf = io.BytesIO()
+        with gzip.GzipFile(fileobj=buf, mode="wb", compresslevel=9, mtime=0) as f:
+            f.write(raw)
+        return buf.getvalue()
     return subprocess.run(["gzip", "-n", "-9"], input=raw, capture_output=True, check=True).stdout
 
 
