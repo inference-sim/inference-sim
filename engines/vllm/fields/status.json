@@ -9129,9 +9129,9 @@
     "rule": "none"
    },
    "evidence": {
-    "issue": "inference-sim/inference-sim#2611"
+    "proof": "oracle/inertness/VLLM_HTTP_TIMEOUT_KEEP_ALIVE.json"
    },
-   "status": "not_modelled"
+   "status": "proven_inert"
   },
   "env:VLLM_HUMMING_INPUT_QUANT_CONFIG": {
    "estimation": {

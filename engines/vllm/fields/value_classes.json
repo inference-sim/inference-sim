@@ -798,6 +798,40 @@
     "name": "VLLM_ENGINE_READY_TIMEOUT_S"
    }
   },
+  "VLLM_HTTP_TIMEOUT_KEEP_ALIVE": {
+   "value_classes": {
+    "type": "numeric",
+    "covered_classes": [
+     0
+    ]
+   },
+   "basis": {
+    "kind": "numeric",
+    "numeric_type": "int",
+    "classes": [
+     {
+      "lo": null,
+      "hi": null,
+      "lo_closed": false,
+      "hi_closed": false,
+      "compared_at": [],
+      "uncut": true,
+      "covered_by": [
+       "oracle/inertness/VLLM_HTTP_TIMEOUT_KEEP_ALIVE.json"
+      ]
+     }
+    ],
+    "relations": [],
+    "sites": [],
+    "stated": [
+     {
+      "value": 900,
+      "trace": "oracle/inertness/VLLM_HTTP_TIMEOUT_KEEP_ALIVE.json"
+     }
+    ],
+    "name": "VLLM_HTTP_TIMEOUT_KEEP_ALIVE"
+   }
+  },
   "VLLM_MEMORY_PROFILER_ESTIMATE_CUDAGRAPHS": {
    "value_classes": {
     "type": "boolean",

@@ -698,6 +698,10 @@
   "kind": "numeric",
   "why": "the serving process reads the variable only to bound start-up waits and compares no stated value with a threshold, so one class holds every value"
  },
+ "VLLM_HTTP_TIMEOUT_KEEP_ALIVE": {
+  "kind": "numeric",
+  "why": "the API server reads the variable only as the idle timeout of its HTTP connections and compares no stated value with a threshold, so one class holds every value"
+ },
  "override_generation_config": {
   "kind": "enumerated",
   "values": [

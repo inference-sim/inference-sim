@@ -1,0 +1,140 @@
+{
+ "field": "VLLM_HTTP_TIMEOUT_KEEP_ALIVE",
+ "kind": "named",
+ "release": "0.35.0+3b3ffc977c2a 3b3ffc977c2acdaebfd3b02ac61ad88584266408",
+ "claim": "Reviewed static fact, not a run of vLLM's code: the serving process names VLLM_HTTP_TIMEOUT_KEEP_ALIVE only at the sites listed, and each sets how long the API server keeps an idle HTTP connection open before it closes it. vllm/envs.py:117,1191-1192 declares it (default 5 s), and :2629 lists it in compile_factors' ignored_factors, so it is not part of the torch.compile cache key. vllm/entrypoints/launchers/api_server/entry.py:152 and vllm/entrypoints/launchers/render/entry.py:53 pass it to uvicorn as timeout_keep_alive when the server is built. vllm/v1/utils.py:436-439 forwards it to the Rust front end's launch arguments, which declare it at rust/src/cmd/src/cli.rs:512 and use it as the server's keep_alive_timeout (rust/src/server/src/config.rs:455, a doc comment of that field). No site is in the engine core: the value never reaches the scheduler, the KV-cache manager or a worker, so no scheduling, KV-cache or step-time decision depends on it. A connection the timeout closes while idle costs the client a new connection on its next request, a client-side cost outside the engine that the simulator prices for no value. The Kimi-K3.1-Pro and Kimi-K3 recipes state 900 (recipes/models/moonshotai/Kimi-K3.1-Pro.yaml:1105, Kimi-K3.yaml:1236@3b3ffc97).",
+ "argument": "reviewed_static_fact",
+ "names": [
+  "VLLM_HTTP_TIMEOUT_KEEP_ALIVE"
+ ],
+ "sites": {
+  "VLLM_HTTP_TIMEOUT_KEEP_ALIVE": [
+   {
+    "file": "rust/src/cmd/src/cli.rs",
+    "line": 512,
+    "text": "#[arg(long = \"http-timeout-keep-alive\", env = \"VLLM_HTTP_TIMEOUT_KEEP_ALIVE\")]",
+    "role": "load"
+   },
+   {
+    "file": "rust/src/server/src/config.rs",
+    "line": 455,
+    "text": "/// closes it (`VLLM_HTTP_TIMEOUT_KEEP_ALIVE`, default 5s).",
+    "role": "frontend"
+   },
+   {
+    "file": "vllm/entrypoints/launchers/api_server/entry.py",
+    "line": 152,
+    "text": "timeout_keep_alive=envs.VLLM_HTTP_TIMEOUT_KEEP_ALIVE,",
+    "role": "frontend"
+   },
+   {
+    "file": "vllm/entrypoints/launchers/render/entry.py",
+    "line": 53,
+    "text": "timeout_keep_alive=envs.VLLM_HTTP_TIMEOUT_KEEP_ALIVE,",
+    "role": "frontend"
+   },
+   {
+    "file": "vllm/envs.py",
+    "line": 117,
+    "text": "VLLM_HTTP_TIMEOUT_KEEP_ALIVE: int = 5  # seconds",
+    "role": "load"
+   },
+   {
+    "file": "vllm/envs.py",
+    "line": 1191,
+    "text": "\"VLLM_HTTP_TIMEOUT_KEEP_ALIVE\": lambda: int(",
+    "role": "load"
+   },
+   {
+    "file": "vllm/envs.py",
+    "line": 1192,
+    "text": "os.environ.get(\"VLLM_HTTP_TIMEOUT_KEEP_ALIVE\", \"5\")",
+    "role": "load"
+   },
+   {
+    "file": "vllm/envs.py",
+    "line": 2629,
+    "text": "\"VLLM_HTTP_TIMEOUT_KEEP_ALIVE\",",
+    "role": "load"
+   },
+   {
+    "file": "vllm/v1/utils.py",
+    "line": 436,
+    "text": "# VLLM_HTTP_TIMEOUT_KEEP_ALIVE behave the same on both Python and Rust",
+    "role": "load"
+   },
+   {
+    "file": "vllm/v1/utils.py",
+    "line": 439,
+    "text": "args_dict[\"http_timeout_keep_alive\"] = envs.VLLM_HTTP_TIMEOUT_KEEP_ALIVE",
+    "role": "load"
+   }
+  ]
+ },
+ "probes": [
+  {
+   "label": "900 (the Kimi-K3.1-Pro recipe)",
+   "value": 900
+  }
+ ],
+ "result": {
+  "vllm_commit": "0.35.0+3b3ffc977c2a 3b3ffc977c2acdaebfd3b02ac61ad88584266408",
+  "files_scanned": 5649,
+  "occurrences": {
+   "VLLM_HTTP_TIMEOUT_KEEP_ALIVE": [
+    {
+     "file": "rust/src/cmd/src/cli.rs",
+     "line": 512,
+     "role": "load"
+    },
+    {
+     "file": "rust/src/server/src/config.rs",
+     "line": 455,
+     "role": "frontend"
+    },
+    {
+     "file": "vllm/entrypoints/launchers/api_server/entry.py",
+     "line": 152,
+     "role": "frontend"
+    },
+    {
+     "file": "vllm/entrypoints/launchers/render/entry.py",
+     "line": 53,
+     "role": "frontend"
+    },
+    {
+     "file": "vllm/envs.py",
+     "line": 117,
+     "role": "load"
+    },
+    {
+     "file": "vllm/envs.py",
+     "line": 1191,
+     "role": "load"
+    },
+    {
+     "file": "vllm/envs.py",
+     "line": 1192,
+     "role": "load"
+    },
+    {
+     "file": "vllm/envs.py",
+     "line": 2629,
+     "role": "load"
+    },
+    {
+     "file": "vllm/v1/utils.py",
+     "line": 436,
+     "role": "load"
+    },
+    {
+     "file": "vllm/v1/utils.py",
+     "line": 439,
+     "role": "load"
+    }
+   ]
+  },
+  "problems": [],
+  "verdict": "inert"
+ }
+}
