@@ -55,7 +55,7 @@ AISimulators.
 | `engines/vllm`, `engines/sglang` | the two engine models; see their READMEs |
 | `examplescenarios/`, `testdata/` | ready-to-run scenarios; test inputs, the byte-gate goldens |
 | `tools/`, `scripts/` | scoring and validation harnesses; CI and delivery scripts |
-| `docs/` | [support-matrix.md](./docs/support-matrix.md) (generated, below) and [deferred.md](./docs/deferred.md) |
+| `docs/` | [support-matrix.md](./docs/support-matrix.md) (generated, below), [deferred.md](./docs/deferred.md) and [external-catalog.md](./docs/external-catalog.md) (models kept outside the core) |
 
 The router fork is the one external module that is substituted: `go.mod` carries a single
 `replace` of `github.com/llm-d/llm-d-router` by `github.com/inference-sim/llm-d-router` at the
