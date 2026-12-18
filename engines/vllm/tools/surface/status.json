@@ -465,12 +465,12 @@
   },
   "framework:KVConnectorBase_V1 worker side": {
    "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2643",
-   "why": "the worker side moves KV bytes (start_load_kv / save_kv_layer / wait_for_save); BLIS prices the transfer in the kernel cost model and reproduces no byte movement \u2014 the OffloadingWorker transport is FID-1 environment (oracle/mocks.json), not a decision to trace. Tracked separately on #2643"
+   "issue": "https://github.com/inference-sim/inference-sim/issues/3148",
+   "why": "the worker side moves KV bytes (start_load_kv / save_kv_layer / wait_for_save); BLIS prices the transfer in the kernel cost model and reproduces no byte movement \u2014 the OffloadingWorker transport is FID-1 environment (oracle/mocks.json), not a decision to trace. Tracked separately on #3148"
   },
   "framework:KVConnectorWorkerMetadata": {
    "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2643",
+   "issue": "https://github.com/inference-sim/inference-sim/issues/3148",
    "why": "the worker -> scheduler metadata (kv_connector_worker_meta, base.py:164-172@3b3ffc97), delivered to the scheduler through update_connector_output; the FID-5 traces record update_connector_output with empty args, so this object is not traced. build_connector_meta emits the other direction's KVConnectorMetadata, scheduler -> worker"
   },
   "framework:OffloadingManager": {
@@ -579,8 +579,8 @@
   },
   "framework:OffloadingWorker": {
    "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2643",
-   "why": "no recorded or direct trace at its interface (FID-5)"
+   "issue": "https://github.com/inference-sim/inference-sim/issues/3148",
+   "why": "the worker-side transport (base.py:786@3b3ffc97) that executes the load/store jobs the scheduler decides; it moves KV bytes, which the kernel cost model prices and no BLIS decision reproduces -- FID-1 environment (oracle/mocks.json), not a decision to trace. Held with the worker-transport interfaces on #3148"
   },
   "framework:ParentManager": {
    "status": "refused",
@@ -594,8 +594,8 @@
   },
   "framework:SupportsHMA": {
    "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2643",
-   "why": "no recorded or direct trace at its interface (FID-5)"
+   "issue": "https://github.com/inference-sim/inference-sim/issues/3151",
+   "why": "request_finished_all_groups makes no independent decision -- it drops block_ids and delegates to connector_scheduler.request_finished (offloading_connector.py:242-248@3b3ffc97), the decision modelled and FID-5-replayed at framework:KVConnectorBase_V1 scheduler side. But the method is on the outer OffloadingConnector, unobserved by the scheduler-side monitor, so there is no recorded or direct trace at its OWN interface (FID-5); tracing it (and the golden churn that implies) is split to #3151"
   },
   "framework:TransferJob": {
    "status": "refused",
@@ -763,23 +763,28 @@
   },
   "metric_family:vllm:<kvcr \"kvcr_unserved_blocks\">": {
    "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2621"
+   "issue": "https://github.com/inference-sim/inference-sim/issues/2898",
+   "why": "emitted by the external kvcr secondary tier (tiering/kvcr/manager.py@3b3ffc97, not vendored -- code_not_visible); external KV store plugins are tracked on #2898"
   },
   "metric_family:vllm:<kvcr DURATION_METRIC>": {
    "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2621"
+   "issue": "https://github.com/inference-sim/inference-sim/issues/2898",
+   "why": "emitted by the external kvcr secondary tier (tiering/kvcr/manager.py@3b3ffc97, not vendored -- code_not_visible); external KV store plugins are tracked on #2898"
   },
   "metric_family:vllm:<kvcr STATE_METRIC>": {
    "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2621"
+   "issue": "https://github.com/inference-sim/inference-sim/issues/2898",
+   "why": "emitted by the external kvcr secondary tier (tiering/kvcr/manager.py@3b3ffc97, not vendored -- code_not_visible); external KV store plugins are tracked on #2898"
   },
   "metric_family:vllm:<kvcr TRANSFER_BLOCKS_METRIC>": {
    "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2621"
+   "issue": "https://github.com/inference-sim/inference-sim/issues/2898",
+   "why": "emitted by the external kvcr secondary tier (tiering/kvcr/manager.py@3b3ffc97, not vendored -- code_not_visible); external KV store plugins are tracked on #2898"
   },
   "metric_family:vllm:<kvcr TRANSFER_BYTES_METRIC>": {
    "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2621"
+   "issue": "https://github.com/inference-sim/inference-sim/issues/2898",
+   "why": "emitted by the external kvcr secondary tier (tiering/kvcr/manager.py@3b3ffc97, not vendored -- code_not_visible); external KV store plugins are tracked on #2898"
   },
   "metric_family:vllm:admission_rejections": {
    "status": "refused",
@@ -1047,15 +1052,18 @@
   },
   "metric_family:vllm:kv_offload_tiering_backpressure_blocks_dropped": {
    "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2621"
+   "issue": "https://github.com/inference-sim/inference-sim/issues/2484",
+   "why": "emitted by the store-backpressure detector, whose EMA clocks on virtual time (decay, cooldown); refused on #2484 as every tier's store backpressure is (secondary_tier:fs/obj/p2p)"
   },
   "metric_family:vllm:kv_offload_tiering_backpressure_store_latency_ema": {
    "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2621"
+   "issue": "https://github.com/inference-sim/inference-sim/issues/2484",
+   "why": "emitted by the store-backpressure detector, whose EMA clocks on virtual time (decay, cooldown); refused on #2484 as every tier's store backpressure is (secondary_tier:fs/obj/p2p)"
   },
   "metric_family:vllm:kv_offload_tiering_backpressure_stores_dropped": {
    "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2621"
+   "issue": "https://github.com/inference-sim/inference-sim/issues/2484",
+   "why": "emitted by the store-backpressure detector, whose EMA clocks on virtual time (decay, cooldown); refused on #2484 as every tier's store backpressure is (secondary_tier:fs/obj/p2p)"
   },
   "metric_family:vllm:kv_offload_tiering_cascade_job_failures": {
    "status": "refused",
@@ -1121,7 +1129,8 @@
   },
   "metric_family:vllm:kv_offload_tiering_read_time": {
    "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2621"
+   "issue": "https://github.com/inference-sim/inference-sim/issues/2437",
+   "why": "the transfer-duration counter; BLIS leaves JobResult.TransferTime at 0 -- the kernel prices each tier transfer, it is not fed back to the tracker, so (unlike the clock histograms, which keep an observation count) the counter has no value to reproduce on virtual time. It populates once the kernel-priced transfer time is threaded into the tracker's JobResult, the fs thread-pool timing tracked on #2437 (the obj move's pricing on #2436)"
   },
   "metric_family:vllm:kv_offload_tiering_write_bytes": {
    "status": "refused",
@@ -1129,7 +1138,8 @@
   },
   "metric_family:vllm:kv_offload_tiering_write_time": {
    "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2621"
+   "issue": "https://github.com/inference-sim/inference-sim/issues/2437",
+   "why": "the transfer-duration counter; BLIS leaves JobResult.TransferTime at 0 -- the kernel prices each tier transfer, it is not fed back to the tracker, so (unlike the clock histograms, which keep an observation count) the counter has no value to reproduce on virtual time. It populates once the kernel-priced transfer time is threaded into the tracker's JobResult, the fs thread-pool timing tracked on #2437 (the obj move's pricing on #2436)"
   },
   "metric_family:vllm:kv_offload_total_bytes": {
    "status": "refused",
@@ -1938,8 +1948,8 @@
   },
   "secondary_tier:example": {
    "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2621",
-   "why": "refused by type, as every secondary tier is; an in-memory reference tier"
+   "issue": "https://github.com/inference-sim/inference-sim/issues/3150",
+   "why": "the in-tree ExampleSecondaryTierManager reference tier: an in-memory dict with immediate synchronous completion (manager.py:56-57,129-208@3b3ffc97), a vLLM test fixture. It sits on the serving path (not out_of_scope/no_priced_work), but #2621 scoped only fs/obj, so it is split to #3150"
   },
   "secondary_tier:fs": {
    "status": "modelled",
@@ -1952,8 +1962,9 @@
   },
   "secondary_tier:kvcr": {
    "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2621",
-   "why": "refused by type, as every secondary tier is; its store is the external kvcr package"
+   "issue": "https://github.com/inference-sim/inference-sim/issues/2898",
+   "refusal": "code_not_visible",
+   "why": "its store is the external kvcr package (tiering/kvcr/manager.py@3b3ffc97), not vendored; external KV store plugins are tracked on #2898"
   },
   "secondary_tier:obj": {
    "status": "modelled",
