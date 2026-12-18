@@ -88,6 +88,10 @@ type tierSet struct {
 	// (time.monotonic in vLLM), which stamps a job's submit time and drives each backpressure
 	// detector's moving average, idle decay and cooldown.
 	now engine.Time
+	// published is the cumulative get_stats the manager's connector folds in each OnStepEnd (the
+	// payload the offloading scheduler otherwise drops for its pending bool): the tiering series the
+	// engine exposes on its /metrics, as vLLM's OffloadingConnector logger accumulates them.
+	published *kvtier.Stats
 }
 
 // clock is the manager's and the detectors' time.monotonic: the engine's virtual time in seconds.
@@ -355,7 +359,8 @@ func (ts *tierSet) manager() func(cpu *offloading.CPUPrimary) (offloading.Manage
 		}
 		ts.cpu = cpu
 		ts.mgr = kvtier.New(kvtier.CPU(cpu), tiers, ts.clock)
-		return kvtier.Connector{M: ts.mgr}, nil
+		ts.published = kvtier.NewStats()
+		return kvtier.Connector{M: ts.mgr, Sink: ts.published}, nil
 	}
 }
 

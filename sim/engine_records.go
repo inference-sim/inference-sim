@@ -10,6 +10,7 @@ package sim
 import (
 	"slices"
 
+	"github.com/inference-sim/inference-sim/substrate/contracts/engine"
 	"github.com/inference-sim/inference-sim/substrate/contracts/kernel"
 	"github.com/inference-sim/inference-sim/substrate/contracts/metrics"
 	"github.com/inference-sim/inference-sim/substrate/contracts/vocab"
@@ -77,6 +78,11 @@ type EngineMetrics struct {
 	OffloadInfoKeys                     []string
 	OffloadInfo                         []map[string]string
 	OffloadLoadBytes, OffloadStoreBytes int64
+	// OffloadTiering are the TieringOffloadingManager's own series the engine publishes beside the
+	// two above (its lookups, promotions, cascades, transfer bytes and the observation counts of its
+	// clock histograms), nil without a tiering secondary tier. They accumulate over the run, so the
+	// family set and each sample's value stand for them in sameState.
+	OffloadTiering []engine.Family
 }
 
 // sameState reports whether o carries the same published values as m, whatever their Seq.
@@ -85,7 +91,33 @@ func (m EngineMetrics) sameState(o EngineMetrics) bool {
 		m.KVUsage == o.KVUsage && m.Preemptions == o.Preemptions &&
 		slices.Equal(m.RunningAdapters, o.RunningAdapters) && slices.Equal(m.WaitingAdapters, o.WaitingAdapters) &&
 		slices.Equal(m.OffloadInfoKeys, o.OffloadInfoKeys) && len(m.OffloadInfo) == len(o.OffloadInfo) &&
-		m.OffloadLoadBytes == o.OffloadLoadBytes && m.OffloadStoreBytes == o.OffloadStoreBytes
+		m.OffloadLoadBytes == o.OffloadLoadBytes && m.OffloadStoreBytes == o.OffloadStoreBytes &&
+		sameFamilies(m.OffloadTiering, o.OffloadTiering)
+}
+
+// sameFamilies reports whether two published family lists carry the same samples and values. The
+// tiering families accumulate over the run, so a change in any sample marks a new published state.
+func sameFamilies(a, b []engine.Family) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i].Name != b[i].Name || a[i].Kind != b[i].Kind || len(a[i].Samples) != len(b[i].Samples) {
+			return false
+		}
+		for j := range a[i].Samples {
+			sa, sb := a[i].Samples[j], b[i].Samples[j]
+			if sa.Name != sb.Name || sa.Value != sb.Value || len(sa.Labels) != len(sb.Labels) {
+				return false
+			}
+			for k, v := range sa.Labels {
+				if sb.Labels[k] != v {
+					return false
+				}
+			}
+		}
+	}
+	return true
 }
 
 // KVEvent is a change to the set of block hashes an engine's prefix cache can serve, as vLLM

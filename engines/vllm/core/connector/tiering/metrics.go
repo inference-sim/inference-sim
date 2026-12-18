@@ -8,6 +8,7 @@ package tiering
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 )
 
@@ -64,10 +65,13 @@ const (
 	kindHistogram
 )
 
-// series is one label tuple's value: a number, or a histogram's observations.
+// series is one label tuple's value: a number, or a histogram's observations. labels keeps the
+// tuple's values in the order they were given, so a published sample can name them without parsing
+// the Python repr the vals map keys with.
 type series struct {
-	num float64
-	obs []float64
+	num    float64
+	obs    []float64
+	labels []string
 }
 
 // Stats is OffloadingConnectorStats (offloading/metrics.py:191-373@3b3ffc97): metric families, each a value per
@@ -104,7 +108,7 @@ func (s *Stats) at(name string, kind metricKind, labels []string) *series {
 	}
 	k := labelRepr(labels)
 	if m[k] == nil {
-		m[k] = &series{}
+		m[k] = &series{labels: append([]string(nil), labels...)}
 	}
 	return m[k]
 }
@@ -146,7 +150,7 @@ func (s *Stats) Aggregate(o *Stats) {
 		for k, v := range byLabel {
 			cur := m[k]
 			if cur == nil {
-				cur = &series{}
+				cur = &series{labels: append([]string(nil), v.labels...)}
 				m[k] = cur
 			}
 			switch kind {
@@ -193,6 +197,132 @@ func (s *Stats) Values() map[string]map[string]any {
 		out[name] = m
 	}
 	return out
+}
+
+// publishedFamilies are the TieringOffloadingMetrics families #2621 surfaces to the engine's
+// published series: the manager's own lookups, promotions, cascades, transfer bytes and the clock
+// histograms (as observation counts). It deliberately omits the primary tier's CPU families, which
+// Manager.Stats folds in from the CPU tier (those are #2290's, not this workstream's), the keys-
+// queried and sync-time counters (#2290, added after the pin), the backpressure families (#2484)
+// and the external kvcr families (#2898). read_time and write_time are listed but publish nothing:
+// the clock rule in PublishedSamples drops a counter whose value is a wall-clock duration.
+var publishedFamilies = map[string]bool{
+	MetricActiveCascadeJobs: true, MetricActivePromotionJobs: true, MetricCascadeJobFailures: true,
+	MetricChunkHits: true, MetricChunkQueries: true, MetricDeferredReleaseChunks: true,
+	MetricDeferredReleaseHold: true, MetricLookupAsyncDelay: true, MetricLookupSyncDelay: true,
+	MetricPrimaryReadUsage: true, MetricPrimaryWriteUsage: true, MetricPromotionAllocFailures: true,
+	MetricPromotionJobFailures: true, MetricPromotionLatency: true, MetricReadBytes: true,
+	MetricReadTime: true, MetricWriteBytes: true, MetricWriteTime: true,
+}
+
+// publishedLabelNames is each family's Prometheus label names, in the order on_lookup, take and the
+// job handlers pass their label values (the tier label, which TIER_LABEL names "tier", and for the
+// promotion-latency histogram the "result" of the promotion). A family absent here is labelled by
+// the tier alone; promotion_allocation_failures carries no label (metrics.py:85-195@3b3ffc97).
+var publishedLabelNames = map[string][]string{
+	MetricPromotionLatency:       {TierLabelKey, "result"},
+	MetricPromotionAllocFailures: {},
+}
+
+// PublishedSample is one series the tiering manager exposes on the engine's /metrics, as vLLM's
+// OffloadingConnector logger publishes it: the family, its Prometheus kind, its label values by
+// name, and the value. Counters and gauges carry their number; a histogram whose value is a virtual
+// clock reading (its name ends _seconds or _time) carries only its observation count, the honest
+// part on a simulator with no wall clock (Values records it the same way). A counter or gauge clock
+// family (read_time, write_time) carries no honest value and is dropped.
+type PublishedSample struct {
+	// Family is the metric family name (no _total/_count suffix); Suffix is "" for a gauge, "_total"
+	// for a counter, "_count" for a histogram's observation count.
+	Family string
+	Suffix string
+	Kind   string // "gauge", "counter", or "histogram" (the _count of a clock histogram)
+	Labels map[string]string
+	Value  float64
+}
+
+// PublishedSamples is the accumulated payload as the engine's published series, each family's label
+// tuples flattened to a sample with named labels, sorted by family then by the sample's rendered
+// labels. It applies the same honesty rule as Values: a clock histogram publishes its observation
+// count, and a clock counter or gauge (read_time, write_time) publishes nothing, because the port
+// runs on virtual time and derives no wall-clock duration (the tier's real transfer time is priced
+// by the engine's kernel, not fed into the tracker's JobResult; fs.go:435, obj.go:266 leave it zero).
+func (s *Stats) PublishedSamples() []PublishedSample {
+	if s == nil {
+		return nil
+	}
+	var out []PublishedSample
+	for name, byLabel := range s.vals {
+		if !publishedFamilies[name] {
+			continue
+		}
+		kind := s.kinds[name]
+		clock := strings.HasSuffix(name, "_seconds") || strings.HasSuffix(name, "_time")
+		names, named := publishedLabelNames[name]
+		if !named {
+			names = []string{TierLabelKey}
+		}
+		for _, v := range byLabel {
+			ps := PublishedSample{Family: name, Labels: labelMap(names, v.labels)}
+			switch {
+			case kind == kindHistogram && clock:
+				ps.Suffix, ps.Kind, ps.Value = "_count", "histogram", float64(len(v.obs))
+			case kind == kindHistogram:
+				// No non-clock histogram family is published here; count it rather than drop it.
+				ps.Suffix, ps.Kind, ps.Value = "_count", "histogram", float64(len(v.obs))
+			case clock:
+				// A counter or gauge whose value is a wall-clock reading: no honest value.
+				continue
+			case kind == kindCounter:
+				ps.Suffix, ps.Kind, ps.Value = "_total", "counter", v.num
+			default:
+				ps.Kind, ps.Value = "gauge", v.num
+			}
+			out = append(out, ps)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Family != out[j].Family {
+			return out[i].Family < out[j].Family
+		}
+		return labelKey(out[i].Labels) < labelKey(out[j].Labels)
+	})
+	return out
+}
+
+// labelMap zips a family's label names with a tuple's values; extra values beyond the names (none
+// at the pin) fall off, as do names a shorter tuple does not fill.
+func labelMap(names, values []string) map[string]string {
+	if len(names) == 0 {
+		return nil
+	}
+	out := make(map[string]string, len(names))
+	for i, n := range names {
+		if i >= len(values) {
+			break
+		}
+		out[n] = values[i]
+	}
+	return out
+}
+
+// labelKey renders a label map as sorted key=value pairs, the stable order a sample is sorted by.
+func labelKey(m map[string]string) string {
+	if len(m) == 0 {
+		return ""
+	}
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	var b strings.Builder
+	for _, k := range keys {
+		b.WriteString(k)
+		b.WriteByte('=')
+		b.WriteString(m[k])
+		b.WriteByte(',')
+	}
+	return b.String()
 }
 
 // Optional parts of a primary tier and of a secondary tier that report metrics. A tier that has none

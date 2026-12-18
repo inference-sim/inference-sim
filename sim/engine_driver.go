@@ -1669,6 +1669,10 @@ func (d *EngineDriver) engineMetricsAt(t int64) EngineMetrics {
 	}); ok {
 		em.OffloadInfoKeys, em.OffloadInfo, em.OffloadLoadBytes, em.OffloadStoreBytes = q.OffloadMetrics()
 	}
+	// The tiering manager's own published series, for an engine that runs a tiering secondary tier.
+	if q, ok := d.eng.(interface{ OffloadTieringMetrics() []engine.Family }); ok {
+		em.OffloadTiering = q.OffloadTieringMetrics()
+	}
 	return em
 }
 
