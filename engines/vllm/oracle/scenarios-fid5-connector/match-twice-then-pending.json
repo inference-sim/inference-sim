@@ -1,0 +1,27 @@
+{
+ "description": "The engine asks get_num_new_matched_tokens once per request per admission; this driver asks it twice in a row for the same request with no allocation between, then asks has_pending_push_work (an ordering no feature makes), testing the connector's lookup/commit contract in isolation.",
+ "config": {
+  "max_num_seqs": 4,
+  "max_num_batched_tokens": 16,
+  "block_size": 4,
+  "num_blocks": 12,
+  "max_model_len": 256,
+  "enable_prefix_caching": true,
+  "scheduling_policy": "fcfs",
+  "kv_page": {"num_kv_heads": 1, "head_size": 512},
+  "connector": {
+   "name": "OffloadingConnector",
+   "kv_role": "kv_both",
+   "extra_config": {"cpu_bytes_to_use": 262144, "offload_prompt_only": false}
+  }
+ },
+ "requests": [
+  {"id": "a", "prompt": [3501, 20182, 23023, 24747, 21367, 17273, 8092, 8884], "max_tokens": 4}
+ ],
+ "ops": [
+  {"op": "arrive", "req": "a"},
+  {"op": "match", "req": "a", "num_computed_tokens": 0},
+  {"op": "match", "req": "a", "num_computed_tokens": 0},
+  {"op": "pending"}
+ ]
+}

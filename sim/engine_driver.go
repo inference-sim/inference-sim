@@ -19,6 +19,7 @@ import (
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine/env"
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine/plan"
 	"github.com/inference-sim/inference-sim/substrate/contracts/kernel"
+	"github.com/inference-sim/inference-sim/substrate/contracts/metrics"
 )
 
 // EngineDriverConfig is the host side of an engine-driven instance.
@@ -129,15 +130,16 @@ type EngineDriver struct {
 	// one device's.
 	stageFreeAt []int64
 	// tierFreeAt is when the engine's offload-tier streams finish the transfers they hold, by
-	// direction: vLLM's CPU offload worker runs stores and loads on separate handlers, each
-	// chaining its own transfers (startTierTransfer).
-	tierFreeAt map[engine.TransferKind]int64
+	// stream (direction, and owning rank for a data-parallel group): vLLM's CPU offload worker runs
+	// stores and loads on separate handlers, each chaining its own transfers, and each DP rank runs
+	// its own OffloadingConnector, so a rank's stream is its own (startTierTransfer, tierStreamOf).
+	tierFreeAt map[tierStream]int64
 	// tierQueue, tierRunning and tierOf serve a host that shares link capacity among tier copies
-	// (OnTierPriced): the copies waiting for their kind's stream, the copy each stream runs, and the
-	// kind of each copy in flight.
-	tierQueue   map[engine.TransferKind][]queuedTier
-	tierRunning map[engine.TransferKind]bool
-	tierOf      map[engine.TransferID]engine.TransferKind
+	// (OnTierPriced): the copies waiting for their stream, the copy each stream runs, and the
+	// stream of each copy in flight.
+	tierQueue   map[tierStream][]queuedTier
+	tierRunning map[tierStream]bool
+	tierOf      map[engine.TransferID]tierStream
 	// recentStages are the last pipelined runner steps, newest last, at most one per stage: each
 	// one's sampling requests, the requests its schedule freed and when it leaves the last stage
 	// (timeBatch's T-pp dependency). Through an engine that counts its runner steps (RunnerSteps)
@@ -293,7 +295,7 @@ func NewEngineDriver(eng engine.Engine, cfg EngineDriverConfig) *EngineDriver {
 // HostFacts are the host-side facts an instance's driver was built with: the plan its engine
 // states (when it is Planned), the cost model that prices the host's demands, and the host's
 // per-token and per-request work. A reduced evaluator reads them from here and holds no copy of
-// how the driver applies them (SIM-21, SIM-25).
+// how the driver applies them (SIM-21).
 type HostFacts struct {
 	Plan    plan.PoolPlan
 	Planned bool
@@ -1076,19 +1078,19 @@ func (d *EngineDriver) admit(b engine.Batch, now, start int64) {
 			d.Metrics.RequestSchedulingDelays[s.ID] = now - r.req.ArrivalTime
 			if s.PrefixLookup && !r.lookedUp {
 				// The first admission's prefix-cache lookup, as the engine reports it
-				// (Scheduled.PrefixLookup): the prompt, and what the cache supplied of it, split
-				// into the device cache's part and the KV offload tier's (an engine with an
-				// offload tier says how much it supplied: OffloadCachedTokens). The report's
+				// (Scheduled.PrefixLookup). Engines with a connector report their own split.
+				// Without one, the scheduled cache hit is entirely local. The report's
 				// hit rate is vLLM's prefix-cache stat over first admissions: a preempted
 				// request's lookup again is not counted (PrefixCacheStats.record,
 				// vllm/v1/metrics/stats.py:139-156@3b3ffc97).
 				r.lookedUp = true
-				var offload int
-				if o, ok := d.eng.(interface{ OffloadCachedTokens(id string) int }); ok {
-					offload = o.OffloadCachedTokens(s.ID)
+				hits := metrics.CacheHits{Device: int64(s.CachedTokens)}
+				if o, ok := d.eng.(interface {
+					CachedTokensBySource(string) metrics.CacheHits
+				}); ok {
+					hits = o.CachedTokensBySource(s.ID)
 				}
-				d.Metrics.recordPrefixLookup(r.req, PrefixLookup{QueryTokens: r.req.InputLen(),
-					HitTokens: int64(s.CachedTokens - offload), CPUHitTokens: int64(offload)})
+				d.Metrics.recordPrefixLookup(r.req, PrefixLookup{QueryTokens: r.req.InputLen(), Hits: hits})
 			}
 		}
 	}
@@ -1659,6 +1661,18 @@ func (d *EngineDriver) EngineMetricsAt(t int64) EngineMetrics {
 }
 
 func (d *EngineDriver) engineMetricsAt(t int64) EngineMetrics {
+	em := d.engineGaugesAt(t)
+	// The KV offload series, for an engine that reports them (an OffloadMetrics query). The info
+	// series is static once published, so its count stands for it in sameState.
+	if q, ok := d.eng.(interface {
+		OffloadMetrics() ([]string, []map[string]string, int64, int64)
+	}); ok {
+		em.OffloadInfoKeys, em.OffloadInfo, em.OffloadLoadBytes, em.OffloadStoreBytes = q.OffloadMetrics()
+	}
+	return em
+}
+
+func (d *EngineDriver) engineGaugesAt(t int64) EngineMetrics {
 	if d.cfg.ScrapeEngineMetrics {
 		// The engine's own published view (the compatibility engine's, at its last step end).
 		m := d.eng.Metrics(t)

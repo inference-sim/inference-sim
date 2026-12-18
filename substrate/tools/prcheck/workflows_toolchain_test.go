@@ -26,9 +26,11 @@ func TestAJobThatInstallsGoFromGoModIsRefused(t *testing.T) {
 	has(t, mustLint(t, ".github/workflows/ci.yml", lit), "go-toolchain")
 	// The go-toolchain action itself installs Go through setup-go, with a version it has read.
 	none(t, mustLint(t, ".github/actions/go-toolchain/action.yml", setupGo))
-	// Installing through the action passes.
+	// Installing through the action passes: by commit, or from a checkout of inference-sim.
 	none(t, mustLint(t, ".github/workflows/ci.yml",
-		"name: ci\non: pull_request\njobs:\n  b:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: inference-sim/blis-substrate/.github/actions/go-toolchain@40f1582b2485089dde7abd97c1529aa768e1baff\n"))
+		"name: ci\non: pull_request\njobs:\n  b:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: inference-sim/inference-sim/.github/actions/go-toolchain@40f1582b2485089dde7abd97c1529aa768e1baff\n"))
+	none(t, mustLint(t, ".github/workflows/ci.yml",
+		"name: ci\non: pull_request\njobs:\n  b:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: ./upstream/.github/actions/go-toolchain\n"))
 }
 
 func mustLint(t *testing.T, name, src string) []string {

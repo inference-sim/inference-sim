@@ -10,13 +10,13 @@
   "data": {
     "catalog": {
       "source": "path",
-      "hash": "fd50fb43bd6fb4ce442c811d04bd322710aa695526a35e6409c58a5391b4c618",
-      "combined_hash": "fd50fb43bd6fb4ce442c811d04bd322710aa695526a35e6409c58a5391b4c618"
+      "hash": "0fce9ab05d6553cc39091fb246e92210a83e155f68bc03ba769a8eb05116607b",
+      "combined_hash": "0fce9ab05d6553cc39091fb246e92210a83e155f68bc03ba769a8eb05116607b"
     },
     "registry": {
       "source": "path",
-      "hash": "4970a5e46cfc20b24d689b1aa210b8bf2ac513a5853335a2b22621bcc5d9bbd0",
-      "combined_hash": "4970a5e46cfc20b24d689b1aa210b8bf2ac513a5853335a2b22621bcc5d9bbd0"
+      "hash": "f2f5daadbf3e47a7add1c80a8940f0d8b5fcbb465b0d5c0db91aaae0c32d05ff",
+      "combined_hash": "f2f5daadbf3e47a7add1c80a8940f0d8b5fcbb465b0d5c0db91aaae0c32d05ff"
     },
     "released_data": false,
     "build": "unreleased"
@@ -545,18 +545,6 @@
           ]
         },
         "file": "coefficients/cost-model-memory.yaml",
-        "kernel_match": "unkeyed"
-      },
-      {
-        "set": "cost-model-primitives",
-        "name": "engine_workspace_bytes",
-        "method": "vendor_spec",
-        "scope": {
-          "hardware": [
-            "b200"
-          ]
-        },
-        "file": "coefficients/cost-model-primitives.yaml",
         "kernel_match": "unkeyed"
       },
       {
@@ -1242,8 +1230,8 @@
   "revisions": {
     "simulator": "(devel)",
     "substrate": "(devel)",
-    "router": "v1.0.0-blis.6",
-    "llm_d": "b9393d1a9f1d5a72ecd86f8d2b643ab54c2a9b92",
+    "router": "v1.1.0-blis.1",
+    "llm_d": "16d145f3078621f2ed4a7b795259be4692c58505",
     "engine_module": "(devel)"
   },
   "estimate": {
@@ -1956,21 +1944,33 @@
         "cpu_tier_hit_rate": 0,
         "decode_busy_share": 0.9384138783817397,
         "decode_step_mean_ms": 9.222599348534203,
+        "device_tier_hit_rate": 0,
+        "disk_tier_hit_rate": 0,
         "engine_admissions": 30,
+        "external_unspecified_tier_hit_rate": 0,
         "gateway_queue_delay_mean_ms": 0,
         "gateway_queue_delay_p90_ms": 0,
+        "host_tier_hit_rate": 0,
         "in_flight_requests_max": 18,
         "in_flight_requests_mean": 9.570567120902961,
         "kv_allocation_failures": 0,
-        "kv_capacity_tokens_per_replica": 3890380,
+        "kv_capacity_tokens_per_replica": 4074700,
         "kv_thrashing_rate": 0,
         "measured_cancelled_requests": 0,
         "measured_context_overflow_requests": 0,
         "measured_failed_requests": 0,
         "mfu": 0.003483515217758453,
+        "p2p_tier_hit_rate": 0,
         "preemption_rate": 0,
         "preemptions": 0,
         "prefill_busy_share": 0.056905756480050765,
+        "prompt_tokens_cached_by_source": {
+          "device": 0,
+          "disk": 0,
+          "external_unspecified": 0,
+          "host": 0,
+          "p2p": 0
+        },
         "scheduling_delay_p99_ms": 25.68874,
         "simulated_duration_s": 15.311116,
         "step_interval_mean_ms": 10.833674898051653,
@@ -2009,6 +2009,18 @@
       "hol_blocking_events": 0,
       "priority_inversions": 0,
       "requirements": {
+        "ApproxPrefixIndexes": [
+          {
+            "BlockTokens": 64,
+            "EntriesPerEndpoint": 31250,
+            "FollowsEndpoint": true,
+            "FollowsHBM": true,
+            "FollowsOffload": true,
+            "Implicit": true,
+            "MinBlockTokens": 64,
+            "Name": "approx-prefix-cache-producer"
+          }
+        ],
         "Disaggregates": false,
         "Extractors": [
           {
@@ -2560,24 +2572,24 @@
           }
         ],
         "memory": {
-          "aggregate_blocks": 4748,
+          "aggregate_blocks": 4973,
           "block_size_tokens": 1088,
           "cuda_graph_in_budget": true,
           "data_parallel": 1,
           "engine": "vllm",
           "gpus_per_replica": 4,
-          "kv_blocks": 4748,
+          "kv_blocks": 4973,
           "kv_bytes_per_block": 16711680,
-          "num_gpu_blocks": 4749,
+          "num_gpu_blocks": 4974,
           "per_gpu": {
             "activation_peak_bytes": 2684354560,
-            "budget_bytes": 183291084801,
+            "budget_bytes": 187049181185,
             "comm_buffers_bytes": 0,
             "cuda_graph_bytes": 1159725056,
             "device_total_bytes": 191503007745,
             "engine_buffers_bytes": 0,
             "eplb_redundant_bytes": 0,
-            "kv_pool_bytes": 79367120457,
+            "kv_pool_bytes": 83125216841,
             "lora_reserved_bytes": 0,
             "non_torch_in_budget_bytes": 0,
             "slack_bytes": 0,
@@ -2585,13 +2597,13 @@
           },
           "per_replica": {
             "activation_peak_bytes": 10737418240,
-            "budget_bytes": 733164339204,
+            "budget_bytes": 748196724740,
             "comm_buffers_bytes": 0,
             "cuda_graph_bytes": 4638900224,
             "device_total_bytes": 766012030980,
             "engine_buffers_bytes": 0,
             "eplb_redundant_bytes": 0,
-            "kv_pool_bytes": 317468481828,
+            "kv_pool_bytes": 332500867364,
             "lora_reserved_bytes": 0,
             "non_torch_in_budget_bytes": 0,
             "slack_bytes": 0,

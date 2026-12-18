@@ -1,7 +1,6 @@
 package cmd
 
 import (
-	"errors"
 	"fmt"
 	"path/filepath"
 	"reflect"
@@ -2208,38 +2207,4 @@ func (s *adoptedSGLangRun) acceptanceInputs(in build.AcceptanceInputs) build.Acc
 	in.DraftSampler, in.Verifier = acceptance.DraftSampler(d.DraftSampler), acceptance.Verifier(d.Verifier)
 	in.DefaultDraftSampler, in.DefaultVerifier = acceptance.DraftSampler(d.DefaultDraftSampler), acceptance.Verifier(d.DefaultVerifier)
 	return in
-}
-
-// vllmPrefixReplay is the vLLM engine's own KV cache manager as blis estimate drives it (one
-// request's cache calls at a time, on block keys): a single engine's, or a data-parallel group's
-// ranks' behind the group's own load balancer; or false for another engine.
-func vllmPrefixReplay(eng engine.Engine) (agxPrefixReplay, bool, error) {
-	r, ok, err := build.PrefixReplay(eng)
-	if !ok || err != nil {
-		return nil, ok, err
-	}
-	return &vllmReplay{r: r}, true, nil
-}
-
-type vllmReplay struct{ r build.CacheReplay }
-
-func (v *vllmReplay) At(now int64) {
-	if t, ok := v.r.(interface{ At(int64) }); ok {
-		t.At(now)
-	}
-}
-func (v *vllmReplay) CanAdmit() bool                        { return v.r.CanAdmit() }
-func (v *vllmReplay) Decode(id string, committed int) error { return v.r.Decode(id, committed) }
-
-func (v *vllmReplay) Admit(id string, shape workload.AgentXPromptShape, out int, _ *workload.AgentXPrompt) (int, []int64, error) {
-	c, err := v.r.Admit(id, shape.BlockKeys(v.r.HashBlockTokens(), v.r.Lookahead(), out), shape.Len())
-	if errors.Is(err, build.ErrNoRoom) {
-		err = errAgxNoRoom
-	}
-	return c, nil, err
-}
-
-func (v *vllmReplay) Finish(id string, shape workload.AgentXPromptShape, out int, _ []int64) error {
-	// The last sampled token is never computed: its KV is not written.
-	return v.r.Finish(id, shape.Len()+max(out-1, 0))
 }

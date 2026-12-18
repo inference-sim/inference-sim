@@ -47,6 +47,18 @@ type KVOffloadBlock struct {
 	// Simple selects the SimpleCPUOffloadConnector; LazyOffload is its lazy_offload.
 	Simple      *bool `yaml:"simple_cpu_offload"`
 	LazyOffload *bool `yaml:"lazy_offload"`
+	// KVOffloadBackend is the SimpleCPUOffloadConnector's kv_offload_backend: "cpu" (host DRAM,
+	// default) or "disk" (a file-backed pool sized from disk_capacity_bytes), the same scheduler
+	// code path labelling a different medium (simple_cpu_offload_connector.py:58, 136-178@3b3ffc97;
+	// #3114). Nil is "cpu".
+	KVOffloadBackend *string `yaml:"kv_offload_backend"`
+	// DiskCapacityBytes is disk_capacity_bytes: the disk pool's size when the backend is "disk"
+	// (manager.py:160-163@3b3ffc97). Nil with the disk backend defaults to vLLM's 100 GiB.
+	DiskCapacityBytes *int64 `yaml:"disk_capacity_bytes"`
+	// DiskDeviceClass is the catalog storage device class the disk backend's transfers are priced at
+	// (#3114). Recorded and reconciled so a replay cannot drift the pricing device (INV-13); required
+	// with the disk backend.
+	DiskDeviceClass *string `yaml:"disk_device_class"`
 }
 
 // KVOffloadTierBlock is one user-facing secondary tier. Pointer fields (R9).
@@ -173,16 +185,17 @@ func ResolveKVOffload(block *KVOffloadBlock, devices map[string]KVOffloadDevice,
 		cfg.TokensPerHash = gpuBlockSizeTokens
 	}
 
-	// eviction_policy: vLLM default "lru".
+	// eviction_policy: vLLM default "lru". The OffloadingConnector's CPU tier models both in-tree
+	// policies the CPUOffloadingSpec registers (cpu/policies/factory.py:85-91@3b3ffc97): lru
+	// (cpu.go) and arc (arc.go, #2481). Anything else (an out-of-tree cache_policy_module_path) is
+	// refused here, at config time, rather than reaching the cache's constructor as a panic.
 	cfg.EvictionPolicy = "lru"
 	if block.EvictionPolicy != nil {
 		cfg.EvictionPolicy = *block.EvictionPolicy
 	}
-	// The offload cache simulates LRU only; vLLM's other in-tree policy (arc) is refused here,
-	// at config time, rather than reaching the cache's constructor as a panic.
-	if cfg.EvictionPolicy != "lru" {
+	if cfg.EvictionPolicy != "lru" && cfg.EvictionPolicy != "arc" {
 		return cfg, fmt.Errorf("kv_offload: eviction_policy %q is not simulated; the offload cache "+
-			"is LRU (vLLM's arc is not yet modelled)", cfg.EvictionPolicy)
+			"models lru and arc", cfg.EvictionPolicy)
 	}
 
 	// offload_prompt_only: vLLM DEFAULT TRUE (trap 1).
@@ -210,6 +223,32 @@ func ResolveKVOffload(block *KVOffloadBlock, devices map[string]KVOffloadDevice,
 	}
 	if block.LazyOffload != nil {
 		cfg.LazyOffload = *block.LazyOffload
+	}
+	// kv_offload_backend: cpu (default) or disk (#3114). The disk backend runs the same
+	// SimpleCPUOffloadScheduler code path; it sizes the pool from disk_capacity_bytes and labels
+	// the medium "storage". The inert empty value means cpu, so a cpu-backend or non-Simple config
+	// leaves it unset and stays byte-identical (INV-6); only the disk backend records a value.
+	if block.KVOffloadBackend != nil {
+		switch *block.KVOffloadBackend {
+		case "cpu":
+			// Empty (the default) already means cpu; leave it unset to stay byte-identical.
+		case "disk":
+			cfg.KVOffloadBackend = "disk"
+		default:
+			return cfg, fmt.Errorf("kv_offload: kv_offload_backend %q: want cpu or disk (simple_cpu_offload_connector.py:58@3b3ffc97)", *block.KVOffloadBackend)
+		}
+	}
+	if cfg.KVOffloadBackend == "disk" && !cfg.Simple {
+		return cfg, fmt.Errorf("kv_offload: kv_offload_backend: disk is a SimpleCPUOffloadConnector backend; the OffloadingConnector has no disk backend")
+	}
+	if block.DiskCapacityBytes != nil {
+		if *block.DiskCapacityBytes <= 0 {
+			return cfg, fmt.Errorf("kv_offload: disk_capacity_bytes must be > 0, got %d", *block.DiskCapacityBytes)
+		}
+		cfg.DiskCapacityBytes = *block.DiskCapacityBytes
+	}
+	if block.DiskDeviceClass != nil {
+		cfg.DiskDeviceClass = *block.DiskDeviceClass
 	}
 	if err := cfg.Validate(); err != nil {
 		return cfg, err
@@ -264,8 +303,9 @@ func resolveKVOffloadTier(index int, tb KVOffloadTierBlock, devices map[string]K
 	}
 
 	// direct_io: REQUIRED — BLIS makes vLLM's runtime O_DIRECT probe an explicit
-	// config axis (a simulator cannot probe the operator's disk). No silent default. A run
-	// refuses direct_io: false (priceOffload): the kernel prices only O_DIRECT I/O.
+	// config axis (a simulator cannot probe the operator's disk). No silent default. Both
+	// regimes are priced: direct_io: true on the device's O_DIRECT rates, direct_io: false
+	// on the buffered (page-cache) regime (priceOffload, TierTimeBuffered; #2462).
 	if tb.DirectIO == nil {
 		return tier, fmt.Errorf("kv_offload: secondary_tiers[%d].direct_io must be set explicitly (BLIS makes vLLM's runtime O_DIRECT probe an explicit config axis rather than guess the operator's disk)", index)
 	}
@@ -378,10 +418,12 @@ func KnownDeviceClasses(devices map[string]KVOffloadDevice) string {
 func ResolveKVOffloadConfig(scenario string, scenarioOffload *deployment.Offload, configPath string,
 	blockSizeTokens int64, data *load.Data) (runconfig.KVOffloadConfig, error) {
 	var fromScenario, fromFlag runconfig.KVOffloadConfig
+	var scenarioStatesChunkSize bool
 	if scenarioOffload != nil {
 		block, err := KVOffloadBlockFromDeployment(scenarioOffload)
 		var devices map[string]KVOffloadDevice
 		if err == nil {
+			scenarioStatesChunkSize = block.BlocksPerChunk != nil
 			devices, err = ResolveKVOffloadDevices(block, data)
 		}
 		if err == nil {
@@ -400,9 +442,11 @@ func ResolveKVOffloadConfig(scenario string, scenarioOffload *deployment.Offload
 	}
 	switch {
 	case scenarioOffload != nil && configPath != "":
-		// blis-schemas' Offload cannot state the chunk width (proposed field:
-		// offload.blocks_per_chunk), so the scenario leaves it unstated and the flag's applies.
-		fromScenario.BlockSize, fromScenario.BlocksPerChunk = fromFlag.BlockSize, fromFlag.BlocksPerChunk
+		// A file may supply an omitted width. Even an explicit one-block
+		// chunk must agree with the file after conversion to tokens.
+		if !scenarioStatesChunkSize {
+			fromScenario.BlockSize, fromScenario.BlocksPerChunk = fromFlag.BlockSize, fromFlag.BlocksPerChunk
+		}
 		if diff := OffloadConfigDiff(fromScenario, fromFlag); diff != "" {
 			return runconfig.KVOffloadConfig{}, fmt.Errorf("--kv-offload-config %q disagrees with scenario %q's offload block (%s); the "+
 				"scenario is the deployment, so the flag may only restate it -- drop the flag, or "+
@@ -462,7 +506,7 @@ func RefuseExplicitTierPhysics(block *KVOffloadBlock) error {
 // hierarchy as
 //
 //	offload: {tiers: [{tier: <catalog device class>, bytes}], connector, spec,
-//	          eviction_policy, prefetch_depth}
+//	          eviction_policy, prefetch_depth, connector_options}
 //
 // and BLIS simulates vLLM's OffloadingConnector, whose CPU tier is TieringOffloadingSpec's
 // cpu_bytes_to_use (vllm/v1/kv_offload/cpu/spec.py:173-190@3b3ffc97 and tiering/spec.py:9@3b3ffc97).
@@ -526,20 +570,37 @@ func KVOffloadBlockFromDeployment(o *deployment.Offload) (*KVOffloadBlock, error
 		return nil, fmt.Errorf("offload.connector %q is not simulated: BLIS models vLLM's "+
 			"OffloadingConnector, so state it (or leave the field out)", o.Connector)
 	}
-	if c, err := engineconfig.DecodeConnectorOptions(o.ConnectorOptions); err != nil {
+	block := &KVOffloadBlock{}
+	c, err := engineconfig.DecodeConnectorOptions(o.ConnectorOptions)
+	if err != nil {
 		return nil, fmt.Errorf("offload.connector_options: %w", err)
-	} else if c != nil && (len(c.SecondaryTiers) == 0 || len(statedConnectorOptions(c)) > 0) {
-		// A block stating only secondary_tiers names vLLM's p2p tier (engineconfig.ConnectorOptions
-		// accepts no other), which the vLLM engine builds itself (core/vllm offloadtiers_p2p.go);
-		// the offload this resolves is the CPU tier.
-		names := statedConnectorOptions(c)
-		if len(names) == 0 {
-			names = []string{"an empty block"}
+	}
+	if c != nil {
+		if c.OffloadPromptOnly != nil {
+			if o.Connector == SimpleConnector {
+				return nil, fmt.Errorf("offload.connector_options.offload_prompt_only is an OffloadingConnector " +
+					"option: the SimpleCPUOffloadConnector offloads prompt and generated blocks alike, so drop it")
+			}
+			// The OffloadingConnector's own option (vllm/v1/kv_offload/base.py:880-882@3b3ffc97).
+			block.OffloadPromptOnly = c.OffloadPromptOnly
 		}
-		return nil, fmt.Errorf("offload.connector_options (%s) is not simulated: blis-schemas added the "+
-			"connector options, and this offload resolver models the offload block's connector, spec, "+
-			"tiers and eviction_policy, so drop them",
-			strings.Join(names, ", "))
+		if c.BlocksPerChunk != 0 {
+			if o.Connector == SimpleConnector {
+				return nil, fmt.Errorf("offload.connector_options.blocks_per_chunk is an OffloadingConnector option: " +
+					"the SimpleCPUOffloadConnector offloads one GPU block at a time")
+			}
+			blocks := int64(c.BlocksPerChunk)
+			block.BlocksPerChunk = &blocks
+		}
+		// The engine builds the p2p tier in secondary_tiers itself. Its CPU
+		// tier uses the same chunk width as a standalone CPU tier.
+		if names := unsupportedConnectorOptions(c); len(names) > 0 {
+			return nil, fmt.Errorf("offload.connector_options (%s) is not simulated: remove the unsupported options",
+				strings.Join(names, ", "))
+		}
+		if len(c.SecondaryTiers) == 0 && block.BlocksPerChunk == nil && block.OffloadPromptOnly == nil {
+			return nil, fmt.Errorf("offload.connector_options (an empty block) is not simulated: omit the block")
+		}
 	}
 	if o.Connector == SimpleConnector {
 		return simpleOffloadBlock(o)
@@ -552,9 +613,12 @@ func KVOffloadBlockFromDeployment(o *deployment.Offload) (*KVOffloadBlock, error
 		return nil, fmt.Errorf("offload.prefetch_depth %d is not simulated: a tier fetch is issued "+
 			"when batch formation needs it, so leave prefetch_depth out", o.PrefetchDepth)
 	}
-	block := &KVOffloadBlock{}
 	for i, t := range o.Tiers {
 		if t.Device == OffloadCPUTier {
+			if t.DirectIO != nil {
+				return nil, fmt.Errorf("offload.tiers[%d] (%s): direct_io is a file-system secondary tier's O_DIRECT axis; "+
+					"the %s primary tier is host DRAM and has no O_DIRECT probe, so drop it", i, OffloadCPUTier, OffloadCPUTier)
+			}
 			b := t.Bytes
 			block.CPUBytesToUse = &b
 			continue
@@ -581,9 +645,8 @@ func KVOffloadBlockFromDeployment(o *deployment.Offload) (*KVOffloadBlock, error
 	return block, nil
 }
 
-// statedConnectorOptions are the connector options c states, by their scenario field names, in
-// declaration order, other than secondary_tiers (KVOffloadBlockFromDeployment).
-func statedConnectorOptions(c *engineconfig.ConnectorOptions) []string {
+// unsupportedConnectorOptions names unsupported settings in declaration order.
+func unsupportedConnectorOptions(c *engineconfig.ConnectorOptions) []string {
 	var out []string
 	add := func(stated bool, name string) {
 		if stated {
@@ -595,7 +658,6 @@ func statedConnectorOptions(c *engineconfig.ConnectorOptions) []string {
 	add(c.EnableOffload != nil, "enable_offload")
 	add(c.EnableCrossLayersBlocks != nil, "enable_cross_layers_blocks")
 	add(c.LazyOffload != nil, "lazy_offload")
-	add(c.BlocksPerChunk != 0, "blocks_per_chunk")
 	add(c.KVLoadFailurePolicy != "", "kv_load_failure_policy")
 	return out
 }
@@ -617,37 +679,67 @@ func OffloadConfigDiff(a, b runconfig.KVOffloadConfig) string {
 
 // fsTierBlock is the fs secondary tier a scenario tier states: vLLM's fs tier on the device
 // (secondary_tiers [{type: fs, root_dir}], tiering/fs/manager.py:86-97@3b3ffc97) with its
-// default 16 read and 16 write threads, holding up to the stated bytes. It runs O_DIRECT, which
-// vLLM probes and uses where the filesystem accepts it (fs/manager.py:180-193@3b3ffc97) -- a local NVMe
-// ext4 or xfs mount does -- and which is the regime the kernel prices.
+// default 16 read and 16 write threads, holding up to the stated bytes. Its I/O regime is the
+// scenario tier's direct_io: absent (nil) is vLLM's default, O_DIRECT, which vLLM probes and uses
+// where the filesystem accepts it (fs/manager.py:180-193@3b3ffc97) -- a local NVMe ext4 or xfs
+// mount does -- priced on the device's O_DIRECT rates; direct_io: false is the buffered
+// (page-cache) fallback, priced through TierTimeBuffered (priceOffload; inference-sim#2462). A
+// nil value resolves to O_DIRECT, so a scenario that omits the field stays byte-identical.
 func fsTierBlock(t deployment.Tier) KVOffloadTierBlock {
-	fs, root, direct, class := "fs", fsTierRoot, true, t.Device
+	direct := true
+	if t.DirectIO != nil {
+		direct = *t.DirectIO
+	}
+	fs, root, class := "fs", fsTierRoot, t.Device
 	capacity := t.Bytes
 	return KVOffloadTierBlock{Type: &fs, RootDir: &root, DirectIO: &direct, DeviceClass: &class,
 		CapacityBytes: &capacity}
 }
 
-// simpleOffloadBlock maps a SimpleCPUOffloadConnector block: one cpu_dram tier, block-granular,
-// every block offloaded (its eager store has no prompt-only clamp, manager.py:685-876@3b3ffc97). The connector takes no spec; its lazy_offload mode is OffloadSpec "lazy" here,
-// since blis-schemas has no field for it (eager, vLLM's default, when unstated).
+// simpleOffloadBlock maps a SimpleCPUOffloadConnector block: one host tier, block-granular, every
+// block offloaded (its eager store has no prompt-only clamp, manager.py:685-876@3b3ffc97). The
+// single tier's device selects the backend (simple_cpu_offload_connector.py:58, 136-178@3b3ffc97;
+// #3114): cpu_dram is the cpu backend, and a local disk device (an nvme/sata class) is the disk
+// backend, a file-backed pool sized from its bytes — the same scheduler code path, a different
+// medium. An object-store tier (s3) is refused: the disk backend is a local file, not an object
+// store. The connector takes no spec; its lazy_offload mode is OffloadSpec "lazy" here, since
+// blis-schemas has no field for it (eager, vLLM's default, when unstated).
 func simpleOffloadBlock(o *deployment.Offload) (*KVOffloadBlock, error) {
 	if o.Spec != "" && o.Spec != "lazy" && o.Spec != "eager" {
 		return nil, fmt.Errorf("offload.spec %q: the SimpleCPUOffloadConnector has no offloading spec; "+
 			"state \"lazy\" for lazy_offload, \"eager\" or nothing for its default", o.Spec)
 	}
-	if len(o.Tiers) != 1 || o.Tiers[0].Device != OffloadCPUTier {
-		return nil, fmt.Errorf("offload: the SimpleCPUOffloadConnector has one %s tier (its disk backend "+
-			"replaces the CPU tier and is not simulated: https://github.com/inference-sim/inference-sim/issues/2604)", OffloadCPUTier)
+	if len(o.Tiers) != 1 {
+		return nil, fmt.Errorf("offload: the SimpleCPUOffloadConnector has exactly one host tier (%s for the cpu "+
+			"backend, or a local disk device for the disk backend), got %d", OffloadCPUTier, len(o.Tiers))
 	}
 	if o.PrefetchDepth != 0 {
 		return nil, fmt.Errorf("offload.prefetch_depth %d is not simulated", o.PrefetchDepth)
 	}
-	b := o.Tiers[0].Bytes
+	tier := o.Tiers[0]
+	if tier.DirectIO != nil {
+		return nil, fmt.Errorf("offload.tiers[0] (%q): direct_io is a TieringOffloadingSpec file-system tier's O_DIRECT "+
+			"axis; the SimpleCPUOffloadConnector models no such axis, so drop it", tier.Device)
+	}
+	disk := tier.Device != OffloadCPUTier
+	if disk && objectStoreDevices[tier.Device] {
+		return nil, fmt.Errorf("offload.tiers[0] (%q): the SimpleCPUOffloadConnector's disk backend is a "+
+			"local file-backed pool, not an object store; state %s (cpu backend) or a local disk device "+
+			"(disk backend)", tier.Device, OffloadCPUTier)
+	}
+	b := tier.Bytes
 	promptOnly, one, simple, lazy := false, int64(1), true, o.Spec == "lazy"
 	block := &KVOffloadBlock{CPUBytesToUse: &b, OffloadPromptOnly: &promptOnly, BlocksPerChunk: &one,
 		Simple: &simple, LazyOffload: &lazy}
+	if disk {
+		// The disk backend records its medium, sizes its pool from disk_capacity_bytes
+		// (manager.py:160-163@3b3ffc97), and records the device class that prices its transfers so a
+		// replay cannot drift it (INV-13); the cpu backend leaves the backend unset (empty == cpu).
+		be, cap, dev := "disk", tier.Bytes, tier.Device
+		block.KVOffloadBackend, block.DiskCapacityBytes, block.DiskDeviceClass = &be, &cap, &dev
+	}
 	if o.EvictionPolicy != "" && o.EvictionPolicy != "lru" {
-		return nil, fmt.Errorf("offload.eviction_policy %q: the SimpleCPUOffloadConnector's CPU pool is LRU", o.EvictionPolicy)
+		return nil, fmt.Errorf("offload.eviction_policy %q: the SimpleCPUOffloadConnector's pool is LRU", o.EvictionPolicy)
 	}
 	return block, nil
 }

@@ -167,9 +167,17 @@ func TestSIM11_TraceFieldsConsumedChangeTheResult(t *testing.T) {
 	// The configurations a field is read under, each applied to sim11Trace's fixture; "plain" is
 	// the fixture itself.
 	bases := map[string]mutate{
-		"plain":        func(*workload.TraceHeader, []workload.TraceRecord) {},
-		"precise":      precise,
-		"events-only":  eventsOnly,
+		"plain":       func(*workload.TraceHeader, []workload.TraceRecord) {},
+		"precise":     precise,
+		"events-only": eventsOnly,
+		"random-picker": func(h *workload.TraceHeader, r []workload.TraceRecord) {
+			precise(h, r)
+			flags := make([]string, len(h.Router.EPPFlags)) // a copy: precise shares its slice across calls
+			for i, f := range h.Router.EPPFlags {
+				flags[i] = strings.ReplaceAll(f, "max-score-picker", "random-picker")
+			}
+			h.Router.EPPFlags = flags
+		},
 		"pool":         sim11Pool,
 		"lengths":      func(_ *workload.TraceHeader, r []workload.TraceRecord) { r[0].PrefixLength, r[1].PrefixLength = 64, 64 },
 		"slo-deadline": sim11SLODeadline,
@@ -196,7 +204,10 @@ func TestSIM11_TraceFieldsConsumedChangeTheResult(t *testing.T) {
 		"TraceRouterConfig.GatewayLatencyUs": {"precise", func(h *workload.TraceHeader, _ []workload.TraceRecord) { h.Router.GatewayLatencyUs = 500 }},
 		"TraceRouterConfig.ScrapeJitterUs":   {"pool", func(h *workload.TraceHeader, _ []workload.TraceRecord) { h.Router.ScrapeJitterUs = 15_000 }},
 		"TraceRouterConfig.KVEventDelayUs":   {"events-only", func(h *workload.TraceHeader, _ []workload.TraceRecord) { h.Router.KVEventDelayUs = 20_000 }},
-		"TraceRouterConfig.Seed": {"precise", func(h *workload.TraceHeader, _ []workload.TraceRecord) {
+		// Under the random picker: llm-d v1.1.0's max-score picker breaks ties by a strict
+		// per-pool rotation (picker/maxscore/picker.go:108-121) and draws nothing from the seed;
+		// the random picker shuffles with it (picker/random/picker.go:115).
+		"TraceRouterConfig.Seed": {"random-picker", func(h *workload.TraceHeader, _ []workload.TraceRecord) {
 			s := int64(1234)
 			h.Router.Seed = &s
 		}},

@@ -313,5 +313,18 @@ class ModelConfig(unittest.TestCase):
         self.assertEqual(sleeps, [2.0])
 
 
+class ParseDraftersTest(unittest.TestCase):
+    def test_flow_list(self):
+        self.assertEqual(mc.parse_drafters("name: m\ndrafters: [a-1, b.2]\n", "m"), ["a-1", "b.2"])
+
+    def test_none(self):
+        self.assertEqual(mc.parse_drafters("name: m\n", "m"), [])
+
+    def test_refused(self):
+        for text in ("drafters:\n  - a\n", "drafters: [a]\ndrafters: [b]\n", "drafters: [A]\n"):
+            with self.assertRaises(mc.ConfigError, msg=text):
+                mc.parse_drafters(text, "m")
+
+
 if __name__ == "__main__":
     unittest.main()

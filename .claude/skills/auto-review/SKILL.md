@@ -113,7 +113,7 @@ Read `others.json` before writing any finding, including points raised before th
    | types or interfaces | **type design**: the type makes invalid states hard to build, and its constructor checks what its users rely on |
    | a design or specification document | **contract completeness**: everything the prose says is declared, read or refused exists in the interfaces shown; and **cross-section consistency**: each new rule, check or ban against every existing section it touches |
    | a procedure an agent or person follows: a skill, runbook, checklist or agent prompt | **walk-through**: follow each step as whoever runs it, where it runs (CI is Linux). Every command, flag and path exists on the base or in this PR; every gate is decidable (a written threshold, the statistic, repeats against noise); no two rules contradict; the evidence a review judges exists before that review; the procedure always ends at "done" or a stated refusal |
-   | accuracy, coefficients, refits, measurements, held-out data or the dashboard | **evaluation integrity**, against the substrate's invariant registry (see "BLIS checks") |
+   | accuracy, coefficients, refits, measurements, held-out data or the dashboard | **evaluation integrity**, against the design's rules (see "BLIS checks") |
 3. Do everything in "Reading closely".
 4. Apply the BLIS checks below that the diff touches. In another repository, read its own `CLAUDE.md`/`AGENTS.md` and apply those rules instead; the BLIS checks then apply only to claims about BLIS.
 5. Prove each candidate (above). Keep the proven findings at the requested depth.
@@ -140,7 +140,7 @@ Read `others.json` before writing any finding, including points raised before th
 
 Apply the ones the diff touches. The linked documents are the source; read them, don't rely on memory.
 
-- **Design parity:** the change agrees with the current design (https://inference-sim.github.io/blis-design/).
+- **Design parity:** the change agrees with the design at the version `design.lock` names (linked at the top of `AGENTS.md`).
 - **Issue completeness:** the PR does what its issue asks, including the refinements in `issues/<N>.md`, without unrelated additions. For an RFC hole, each promised contract has a test of the promised evidence type.
 - **Invariants** (`.github/agent-prompts/standards/invariants.md`), especially:
   - INV-1, request conservation;
@@ -161,13 +161,13 @@ Apply the ones the diff touches. The linked documents are the source; read them,
   - dependencies are pinned by release tag or pushed head;
   - no internal names appear in public files.
 - **Docs and comments** are current after the change. CLAUDE.md holds operating context only.
-- **The substrate's invariant registry** (`substrate/contracts/invariants/*.yaml`): every ID a changed file, the PR or its issue names, and the families whose scope the change touches (DEV, D, X, VAL, VLM, FID and the rest).
+- **The design's rules**, at the version linked at the top of `AGENTS.md`: every ID a changed file, the PR or its issue names, and the rules of the families whose scope the change touches (DEV, D, X, VAL, VLM, FID and the rest). The invariant registry (`substrate/contracts/invariants/*.yaml`) records each rule's scope, checks and status, not its text.
 - **Accuracy claims and evaluation:**
   - the same quantity is compared on the same points;
-  - the gates were declared before the data (X13), and no data point both fits and judges (X8);
-  - the held-out evidence comes from a script, and held-out data is reached only through the gated jobs (D7);
-  - a change that is both verification and validation is split, and each is judged as such (DEV-12);
-  - a fidelity fix is never rejected for exposing an error elsewhere (X13, VAL-11);
+  - the gates were declared before the data ([X13](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s4-proc)), and no data point both fits and judges ([X8](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s4));
+  - the held-out evidence comes from a script, and held-out data is reached only through the gated jobs ([D7](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s10-4));
+  - a change that is both verification and validation is split, and each is judged as such ([DEV-12](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s8-10));
+  - a fidelity fix is never rejected for exposing an error elsewhere ([X13](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s4-proc), [VAL-11](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s9-4));
   - ground truth was measured on the exact version being judged; other versions only report;
   - the PR says how like-for-like the comparison is.
 - **Domain perspectives** (`.github/agent-prompts/perspectives.md`, Code Review): DES event ordering and the clock, vLLM/SGLang behaviour, distributed routing and admission, performance at scale.
@@ -195,7 +195,7 @@ Could you return on any 4xx?
 
 1. For a PR reviewed in parts, the part and what is left (see "Large pull requests"). `post.py` opens the review with a **Result** line written from the findings; don't write a verdict of your own.
 2. **Claims checked**: anchored to what the PR *claims*, not to what you happened to read. Each line quotes or names a claim from the PR body, the closed issue, a commit message or a comment, and ends in a verdict with a pointer:
-   - "no figure moves": `cmd/estimate_contract_test.go:309` walks 1…128 clients; the bounds list is empty.
+   - "a check runs no simulated step": `cmd/check_test.go:360` re-execs with the event loop stubbed and asserts it is never reached; confirmed.
    - "only paths that exist are named": docrefs reproduced over the head; clean.
    - "CI is green": 28 checks were still queued on `ef28b665`; not confirmed (see **Not checked**).
 

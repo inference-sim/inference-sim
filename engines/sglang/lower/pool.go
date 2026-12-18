@@ -270,13 +270,13 @@ func LowerWithDraft(a *config.ServerArgs, g, draft *model.Graph, chip *hardware.
 	p.WeightFormat = served
 
 	// The KV cache format: kv_cache_dtype (kv_cache_hook.py:40-47@297e54fd) names the element.
-	switch a.KvCacheDtype {
-	case "auto", "bfloat16", "float16", "half":
-		p.Cache.Record, p.Cache.ElementBytes = "", 2
-	case "fp8_e4m3", "fp8_e5m2":
-		p.Cache.Record, p.Cache.ElementBytes = "fp8", 1
-	default:
+	elem, ok := kvElementBytes(a.KvCacheDtype)
+	if !ok {
 		return nil, &NotLowered{Name: "kv_cache_dtype=" + a.KvCacheDtype, Issue: issueLower}
+	}
+	p.Cache.Record, p.Cache.ElementBytes = "", float64(elem)
+	if elem == 1 {
+		p.Cache.Record = "fp8"
 	}
 	// The kernel requires the recurrent state's width stated even for a model with no recurrent
 	// layer (SUB-6); a model with one states it from mamba_ssm_dtype (qwen35.go).
@@ -541,6 +541,14 @@ func LowerWithDraft(a *config.ServerArgs, g, draft *model.Graph, chip *hardware.
 			note("flashinfer_allreduce_fusion", "auto",
 				"two norm launches per layer run inside the all-reduce kernel for steps of at most "+
 					"2048 tokens; the first layer's input norm follows no all-reduce and is counted as fused too")
+		}
+	}
+	if g.Global.Architecture == lagunaArch {
+		if err := lagunaHeads(g, ParallelOf(a).AttnTPSize); err != nil {
+			return nil, err
+		}
+		if moe {
+			note("router_dtype", "float32", lagunaRouterReason)
 		}
 	}
 	runs, err := collectiveRuns(a, g, draft)

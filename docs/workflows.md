@@ -6,8 +6,8 @@ for a maintainer of BLIS or of the decision stage: what to do, and which checks 
 model, an engine release, a coefficient or the data changes. Each part states commands that exist in
 this tree. A command that does not exist yet is marked **pending**, with no flags guessed.
 
-Rules are cited by their identifier in the design (<https://inference-sim.github.io/blis-design/>,
-v4.2.0; the DEC rules are those of v5.0.0). This page does not restate them.
+Rules are cited by their identifier in the design, at the version `design.lock` names (linked at
+the top of `AGENTS.md`). This page does not restate them.
 
 ## Part 1. The operator's workflow
 
@@ -41,7 +41,8 @@ Write one scenario file per configuration you want to compare: the same model, c
 workload, with different layouts (tensor-, expert- and data-parallel widths, prefill and decode
 pools) or engine settings. `examplescenarios/` shows the format; the two `gpt-oss-120b-h100-*`
 files there are two candidates of one case. A configuration BLIS does not support is refused by
-name when you run it; keep it in the case (step 4).
+name when you run it; keep it in the case (step 4). `blis run --check` with the same flags gives
+that verdict and the refusal's message without simulating (README.md, `blis run --check`).
 
 **Decide** here: which configurations are worth simulating. Each one costs a run per rung of the
 ladder, a few seconds for a fixed-length workload and up to hours for an agentic trace.
@@ -144,8 +145,9 @@ GPU, the interactivity and the p90 TTFT of each, at cluster scope, as `blis fron
 
 `blis front fit` refits the decision artifact on your measured runs. It runs the writer of the shipped
 artifact, `substrate/tools/frontfit/frontfit.py`, on your data, so the same rows give the same models. It
-needs python3 with the packages in `substrate/tools/frontfit/requirements.txt` (numpy, scikit-learn,
-xgboost 2.1.4), and it finds the tool in a checkout, or at `$BLIS_FRONTFIT`.
+needs python3 with the packages in `substrate/tools/frontfit/requirements.in` (numpy, scikit-learn,
+xgboost 2.1.4); `requirements.txt` is the pinned Linux lock CI installs and does not resolve on macOS. It
+finds the tool in a checkout, or at `$BLIS_FRONTFIT`.
 
 You give it three things, one file per point named by the point:
 
@@ -358,11 +360,7 @@ go test ./internal/bytegate
    every launch; no default is resolved in the cost model.
 7. Update `stack.json` in the same change with `go run ./internal/stack/cmd/stackgen`, which also writes the copy `cmd/blismain` compiles in; `blis version` prints the pins.
 8. Refresh the decision artifact (§4), because the simulator's results moved. Then the release is
-   scored once, and COV-9 (design v4.2.0, §11.9) holds it to the previous release: "Against the previous
-   release on the same anchor units, it does not lower the number of scored points, the share in G1
-   and G2, the weighted share of modelled surface items (X9) or the accuracy on any headline metric,
-   judged by the paired interval of two releases (§11.8) against the margin d of VAL-6, unless the
-   release notes name the cause: a defect in another term (VAL-11) or a change of the unit set."
+   scored once, and COV-9 holds it to the previous release.
 
 What a move to a new engine version changes, and what it must not change:
 
@@ -480,7 +478,7 @@ may not cut a release (`substrate/AGENTS.md`). Read before tagging:
 
 ### 7. The quality bar
 
-- **Behavioural tests.** Every behaviour change has a test that fails without it (X13). The test
+- **Behavioural tests.** Each behaviour change follows X13: its test
   asserts what a run produces, not source text, order, hashes or recorded output. Show the failure:
   revert the change, watch the test fail, restore, and say so in the commit message. CI runs the
   substrate's mutation check (`substrate-mutants`) and the engines' oracle mutation sweeps.

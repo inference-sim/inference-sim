@@ -128,6 +128,10 @@ func NewObjTier(cfg ObjConfig, bucket Bucket) *ObjTier {
 	return t
 }
 
+// EnableEvents starts recording this tier's BlockStored events (its enable_kv_events combined with
+// the global enable_kv_cache_events); see FSTier.EnableEvents.
+func (t *ObjTier) EnableEvents() { t.cfg.Events = true }
+
 func (t *ObjTier) Type() string           { return "obj" }
 func (t *ObjTier) Medium() Medium         { return MediumStorage }
 func (t *ObjTier) Locality() Locality     { return t.cfg.Locality }

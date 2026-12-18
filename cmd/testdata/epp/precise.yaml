@@ -1,4 +1,4 @@
-# llm-d's deploy/config/sim-epp-kvcache-config.yaml with its environment variables substituted,
+# llm-d's test/e2e/artifacts/config/sim-epp-kvcache-config.yaml with its environment variables substituted,
 # speculative indexing on.
 apiVersion: llm-d.ai/v1
 kind: EndpointPickerConfig
@@ -15,6 +15,7 @@ plugins:
       blockSizeTokens: 16
     kvEventsConfig:
       zmqEndpoint: tcp://0.0.0.0:5557
+      allowUntrustedPublishers: true
 - type: prefix-cache-scorer
   parameters:
     prefixMatchInfoProducerName: precise-prefix-cache-producer

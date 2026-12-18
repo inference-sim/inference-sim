@@ -191,3 +191,87 @@ func TestPluginImportsOnlyTheStandardLibrary(t *testing.T) {
 		}
 	}
 }
+
+// TestPluginChecksImportOnlyWhatSUB1Allows: every plugin module imports the base laws and runs
+// the static check (inference-sim/inference-sim#2888 H5), so they bring with them only what
+// SUB-1 allows a contracts/conformance package: the standard library, the registration contract
+// and, for the analyzer, golang.org/x/tools (with the golang.org/x/mod and golang.org/x/sync
+// packages it requires itself). The base laws do not import golang.org/x/tools.
+func TestPluginChecksImportOnlyWhatSUB1Allows(t *testing.T) {
+	const mod = "github.com/inference-sim/inference-sim/substrate/contracts/"
+	for pkg, allowed := range map[string]func(dep string) bool{
+		"./conformance/plugintest": func(dep string) bool {
+			return dep == mod+"conformance/plugintest" || dep == mod+"plugin"
+		},
+		"./conformance/plugincheck/...": func(dep string) bool {
+			return strings.HasPrefix(dep, mod+"conformance/plugincheck") || strings.HasPrefix(dep, "golang.org/x/tools/") ||
+				strings.HasPrefix(dep, "golang.org/x/mod/") || strings.HasPrefix(dep, "golang.org/x/sync/")
+		},
+	} {
+		out, err := exec.Command("go", "list", "-deps", "-f", "{{if not .Standard}}{{.ImportPath}}{{end}}", pkg).Output()
+		if err != nil {
+			t.Fatalf("go list -deps %s: %v", pkg, err)
+		}
+		deps := strings.Fields(string(out))
+		if len(deps) == 0 {
+			t.Fatalf("go list -deps %s listed nothing; the check processes at least the package itself (X22)", pkg)
+		}
+		for _, dep := range deps {
+			if !allowed(dep) {
+				t.Errorf("%s depends on %s; SUB-1 allows a contracts/conformance package only the standard library, other contracts and golang.org/x/tools (#2888 H5)", pkg, dep)
+			}
+		}
+	}
+}
+
+// TestControlLoopImportsOnlyThePluginLayer: a control loop imports the control-loop contract and
+// runs its conformance suite (inference-sim/inference-sim#2826 H1), so they bring with them only
+// the standard library and the shared plugin layer they build on (#2888): the contract imports
+// contracts/plugin, and the suite also the contract and the base laws. Neither imports the
+// simulator.
+func TestControlLoopImportsOnlyThePluginLayer(t *testing.T) {
+	const mod = "github.com/inference-sim/inference-sim/substrate/contracts/"
+	for pkg, allowed := range map[string][]string{
+		"./controlloop":                 {"controlloop", "plugin"},
+		"./conformance/controllooptest": {"conformance/controllooptest", "controlloop", "plugin", "conformance/plugintest"},
+	} {
+		out, err := exec.Command("go", "list", "-deps", "-f", "{{if not .Standard}}{{.ImportPath}}{{end}}", pkg).Output()
+		if err != nil {
+			t.Fatalf("go list -deps %s: %v", pkg, err)
+		}
+		deps := strings.Fields(string(out))
+		if len(deps) == 0 {
+			t.Fatalf("go list -deps %s listed nothing; the check processes at least the package itself (X22)", pkg)
+		}
+		for _, dep := range deps {
+			ok := false
+			for _, a := range allowed {
+				ok = ok || dep == mod+a
+			}
+			if !ok {
+				t.Errorf("%s depends on %s; it uses only the standard library and the plugin layer (#2826 H1)", pkg, dep)
+			}
+		}
+	}
+}
+
+// TestControlLoopConfigDoesNotLinkTheContract: stock blis reads a deployment's control-loop list
+// (inference-sim/inference-sim#2826 H5) through controlloopconfig, so the package does not
+// import the control-loop contract, whose initializer declares its seam: a binary that only
+// reads the list declares no seam it does not host. It imports no simulator package either.
+func TestControlLoopConfigDoesNotLinkTheContract(t *testing.T) {
+	const mod = "github.com/inference-sim/inference-sim/"
+	out, err := exec.Command("go", "list", "-deps", "-f", "{{if not .Standard}}{{.ImportPath}}{{end}}", "./controlloop/controlloopconfig").Output()
+	if err != nil {
+		t.Fatalf("go list -deps ./controlloop/controlloopconfig: %v", err)
+	}
+	deps := strings.Fields(string(out))
+	if len(deps) == 0 {
+		t.Fatal("go list -deps listed nothing; the check processes at least the package itself (X22)")
+	}
+	for _, dep := range deps {
+		if dep == mod+"substrate/contracts/controlloop" || strings.HasPrefix(dep, mod+"sim") || strings.HasPrefix(dep, mod+"cmd") {
+			t.Errorf("controlloopconfig depends on %s; it reads the list without linking the contract or the simulator (#2826 H5)", dep)
+		}
+	}
+}

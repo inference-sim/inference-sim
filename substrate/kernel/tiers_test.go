@@ -25,6 +25,7 @@ var tierBefore = map[string][3]float64{
 	"cpu_dram":           {27058, 46089, 19.3},
 	"s3":                 {1000, 1000, 30000},
 	"nvme_gen4_raid0_8x": {50000, 30000, 100},
+	"nvme_gen4_local":    {6900, 4100, 100},
 }
 
 // tierCases builds a small model on every catalog chip with the deployment offloading to every
@@ -234,6 +235,125 @@ func TestTierTimeFollowsTheRegistryEntry(t *testing.T) {
 	}
 }
 
+// pageCacheCopyRate is the chip's registry host_page_cache_copy_rate, bytes per microsecond.
+func pageCacheCopyRate(t *testing.T, c perturbationCase) float64 {
+	t.Helper()
+	for _, s := range c.in.Coefficients {
+		for _, e := range s.Coefficients {
+			if e.Name == coefficient.HostPageCacheCopyRate && e.Scope.Admits(coefficient.Point{Hardware: c.in.Chip.Name}) {
+				return e.Value
+			}
+		}
+	}
+	t.Fatalf("no host_page_cache_copy_rate for %s", c.in.Chip.Name)
+	return 0
+}
+
+// dropCoefficient returns the sets with every entry named dropped removed.
+func dropCoefficient(sets []*coefficient.Set, drop string) []*coefficient.Set {
+	var out []*coefficient.Set
+	for _, s := range sets {
+		cp := *s
+		cp.Coefficients = nil
+		for _, e := range s.Coefficients {
+			if e.Name != drop {
+				cp.Coefficients = append(cp.Coefficients, e)
+			}
+		}
+		out = append(out, &cp)
+	}
+	return out
+}
+
+// TierTimeBuffered prices a tier that fell back to buffered (page-cache) I/O where O_DIRECT is
+// unsupported (#2462): the device transfer composed IN SERIES with a single host page-cache copy
+// (copy_to_user / copy_from_user, host_page_cache_copy_rate). It is TierTime's formula with the
+// device rate replaced by the harmonic series of itself and the copy rate, so it is never faster
+// than O_DIRECT and is strictly slower whenever the rate, not the floor, binds.
+func TestTierTimeBufferedPricesTheDeviceInSeriesWithThePageCacheCopy(t *testing.T) {
+	d, err := load.Embedded()
+	if err != nil {
+		t.Fatal(err)
+	}
+	checked := 0
+	for _, c := range tierCases(t, d, true) {
+		k, err := New(c.in)
+		if err != nil {
+			t.Fatalf("%s: %v", c.label, err)
+		}
+		cap := hostCap(t, c)
+		pc := pageCacheCopyRate(t, c) * 1e6
+		for _, tier := range []string{"nvme_gen4", "sata_ssd", "s3"} {
+			f := tierBefore[tier]
+			for _, dir := range []kernel.Direction{kernel.DirectionFromTier, kernel.DirectionToTier} {
+				rate := f[0]
+				if dir == kernel.DirectionToTier {
+					rate = f[1]
+				}
+				for _, bytes := range []int64{0, 4096, 1 << 20, 1 << 30} {
+					for _, qd := range []int{1, 3} {
+						r := math.Min(rate, cap) * 1e6
+						r = 1 / (1/r + 1/pc) // the page-cache copy, in series with the device
+						if qd > 1 {
+							r /= float64(qd)
+						}
+						want := seconds(math.Max(f[2]*1e-6, float64(bytes)/r))
+						if bytes <= 0 {
+							want = seconds(f[2] * 1e-6)
+						}
+						got := k.TierTimeBuffered(tier, dir, bytes, qd)
+						if got != want {
+							t.Errorf("%s %s %s %d bytes qd %d: buffered %v, want %v", c.in.Chip.Name, tier, dir, bytes, qd, got, want)
+						}
+						// Never cheaper than O_DIRECT, and strictly slower where the rate binds (1 GiB).
+						direct := k.TierTime(tier, dir, bytes, qd)
+						if got < direct {
+							t.Errorf("%s %s %s %d bytes qd %d: buffered %v cheaper than O_DIRECT %v", c.in.Chip.Name, tier, dir, bytes, qd, got, direct)
+						}
+						if bytes == 1<<30 && got <= direct {
+							t.Errorf("%s %s %s %d bytes qd %d: buffered %v not slower than O_DIRECT %v, but the extra copy must cost", c.in.Chip.Name, tier, dir, bytes, qd, got, direct)
+						}
+						checked++
+					}
+				}
+			}
+		}
+	}
+	if checked == 0 {
+		t.Fatal("no buffered prices checked")
+	}
+}
+
+// An unknown tier, and a tier whose scenario carries no host_page_cache_copy_rate, are both
+// unpriceable buffered: TierTimeBuffered returns the unknown-tier sentinel rather than silently
+// pricing the transfer as O_DIRECT. The same tier still prices O_DIRECT without the copy rate.
+func TestTierTimeBufferedRefusesWithoutThePageCacheRate(t *testing.T) {
+	d, err := load.Embedded()
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := tierCases(t, d, true)[0]
+	k, err := New(c.in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := k.TierTimeBuffered("no-such-tier", kernel.DirectionFromTier, 4096, 1); got != time.Duration(math.MaxInt64) {
+		t.Errorf("an unknown tier priced buffered at %v; it is not a free transfer", got)
+	}
+	in := c.in
+	in.Coefficients = dropCoefficient(c.in.Coefficients, coefficient.HostPageCacheCopyRate)
+	k2, err := New(in)
+	if err != nil {
+		t.Fatalf("dropping the page-cache copy rate broke the build: %v", err)
+	}
+	if got := k2.TierTime("nvme_gen4", kernel.DirectionFromTier, 1<<20, 1); got <= 0 || got == time.Duration(math.MaxInt64) {
+		t.Errorf("O_DIRECT pricing must not need the page-cache rate; got %v", got)
+	}
+	if got := k2.TierTimeBuffered("nvme_gen4", kernel.DirectionFromTier, 1<<20, 1); got != time.Duration(math.MaxInt64) {
+		t.Errorf("buffered priced at %v with no page-cache rate; it must refuse rather than price as O_DIRECT", got)
+	}
+}
+
 // A kernel reports the tier entries its deployment offloads to, and no others: a scenario that
 // offloads nowhere lists none of them in Provenance, so they do not dilute its evidence summary,
 // and no tier entry enters the trust of a step price, which no tier term prices.
@@ -269,8 +389,9 @@ func TestOnlyTheTiersADeploymentUsesAreReported(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if o, s := count(k); o != 18 || s != 18 {
-			t.Errorf("%s: six tiers named, %d tier origins and %d selected, want 18 of each", c.in.Chip.Name, o, s)
+		want := len(tierBefore) * len([3]float64{}) // one origin per term of every catalog tier
+		if o, s := count(k); o != want || s != want {
+			t.Errorf("%s: %d tiers named, %d tier origins and %d selected, want %d of each", c.in.Chip.Name, len(tierBefore), o, s, want)
 		}
 		step := k.StepTime(kernel.Batch{DecodeThreshold: 1, Reqs: []kernel.ReqShape{{Scheduled: 1, Computed: 100, PromptLen: 101}}})
 		if strings.HasPrefix(step.Trust.Entry, coefficient.OffloadTierPrefix) {

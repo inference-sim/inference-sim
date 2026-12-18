@@ -111,7 +111,7 @@ type Record struct {
 	Layer            string `yaml:"layer"`
 	PredictedChange  string `yaml:"predicted_change"`
 
-	// CoefficientClass is kernel-keyed (shared by the engines, design section 3.2) or
+	// CoefficientClass is kernel-keyed (shared by the engines, design section 9.2) or
 	// engine-path (keyed by the engine's CodeID, so one engine's).
 	CoefficientClass string   `yaml:"coefficient_class"`
 	CoefficientSets  []string `yaml:"coefficient_sets"`
@@ -490,7 +490,7 @@ func (r *Registry) verifyScope(rec *Record, engines map[string]CodeIDs) []error 
 			e("engine_code_ids: a kernel-keyed record is shared across engines and names no engine's code")
 		}
 		if len(rec.TargetEngines) < 2 {
-			e("target_engines: a kernel-keyed coefficient is shared, so every engine is a lane it must not harm (design section 3.2): %v", rec.TargetEngines)
+			e("target_engines: a kernel-keyed coefficient is shared, so every engine is a lane it must not harm (design section 9.2): %v", rec.TargetEngines)
 		}
 	case ClassEnginePath:
 		if len(rec.TargetEngines) != 1 {

@@ -287,7 +287,7 @@
    "method": "dspark",
    "num_speculative_tokens": 8
   },
-  "kv_available_bytes": 100205592576,
+  "kv_available_bytes": 103963688960,
   "kv_startup_check": true,
   "kv_plan": true,
   "cache_config": {

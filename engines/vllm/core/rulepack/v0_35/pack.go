@@ -74,6 +74,18 @@ var mtpMethods = []string{"deepseek_mtp", "dots3_note_mtp", "mimo_mtp", "mimo_v2
 // with 6841d5fd5a).
 var engramRefusesDBO = set(enginefacts.ArchDeepseekV41, "HYV4FlashForCausalLM", "HYV4FlashVLForConditionalGeneration")
 
+// servedArchitecture is the architecture vLLM serves a checkpoint's architecture as. A Hy4-flash
+// checkpoint names HYV4FlashForConditionalGeneration, which vLLM's registry lacks; its config has a
+// vision_config, so HYV4FlashConfig.from_dict builds a HYV4FlashVLConfig, which rewrites that name
+// to HYV4FlashVLForConditionalGeneration (vllm/models/hy_v4_flash/configs.py:66-71,
+// 338-354@3b3ffc97). Every other name is served as it is.
+func servedArchitecture(arch string) string {
+	if arch == "HYV4FlashForConditionalGeneration" {
+		return "HYV4FlashVLForConditionalGeneration"
+	}
+	return arch
+}
+
 // mlaPrefillBackends are the in-tree members of the engine's MLAPrefillBackendEnum
 // (vllm/v1/attention/backends/mla/prefill/registry.py:37-69@3b3ffc97). attention_config parses
 // mla_prefill_backend by looking the upper-cased name up in it and refuses one it lacks
@@ -986,7 +998,7 @@ func ruleList(p *pack.Pack) []pack.Rule {
 				if !modelHasEngram(in) {
 					return
 				}
-				arch := in.Model.Global.Architecture
+				arch := servedArchitecture(in.Model.Global.Architecture)
 				if arch != "" && !engramRefusesDBO[arch] {
 					return
 				}
@@ -1016,7 +1028,7 @@ func ruleList(p *pack.Pack) []pack.Rule {
 						return
 					}
 					if in.Model != nil {
-						arch := in.Model.Global.Architecture
+						arch := servedArchitecture(in.Model.Global.Architecture)
 						switch {
 						case !modelHasEngram(in):
 							out.RuleErrorf("engram-config-valid",

@@ -330,6 +330,10 @@ var knownDrafterCausality = map[string]drafterCausality{
 	// (DFlash2BeamAttention, vllm/models/beam/nvidia/dflash2.py:78-81@3b3ffc97).
 	"beam-1.0-501b-a23b-dflash2": {Causal: false, Why: "its config.json (sha256 " +
 		"baf609fba9dd9c8c42b5dd49deff50ee52d515ff8a25758ba166607b1385648b) states is_causal false, so every layer is non-causal"},
+	// poolside/Laguna-S-2.1-DFlash at 13349818, config.json sha256 6195643943c01daa... (the catalog's
+	// config.sha256): no is_causal and dflash_config.causal true, which wins over the layer types.
+	"laguna-s-2.1-dflash": {Causal: true, Why: "its config.json (sha256 " +
+		"6195643943c01daa06379a5ee7fce70d9535463bcc02e60733bcd9a9cd2ccda6) states no is_causal and dflash_config.causal true, so every layer is causal"},
 }
 
 // draftAttentionBackend is the backend the draft model's layers are built with, by method: DSpark takes
@@ -516,7 +520,7 @@ func resolveAttentionBackends(in Input, eng vllmsettings.Settings, g *model.Grap
 				q := attnQueryFor(n, cap, tp, layerKV, stated, gr.backend)
 				q.NonCausal, q.Adaptive = gr.nonCausal, gr.adaptive
 				if modelKeyed(q) {
-					q.Model = gr.holder.Name
+					q.Model = attentionConfigModel(gr.holder)
 				}
 				a, err := lookupAttention(q)
 				if err != nil {
@@ -661,6 +665,33 @@ func lookupAttention(q attnQuery) (attnAnswer, error) {
 	return a, nil
 }
 
+// attentionConfigModels maps the digest of each model-keyed config of the table's domain to the model
+// its rows are recorded under (attnShape).
+var attentionConfigModels = sync.OnceValues(func() (map[string]string, error) {
+	t, err := readAttentionTable()
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]string{}
+	for _, s := range append(append([]attnShape{}, t.Domain.SparseShapes...), t.Domain.MLAShapes...) {
+		if s.ConfigSHA256 != "" {
+			out[s.ConfigSHA256] = s.Model
+		}
+	}
+	return out, nil
+})
+
+// attentionConfigModel is the model whose rows answer g's model-keyed layers: the one the domain records
+// g's config under, or g itself when the domain does not hold its config (the lookup then names the gap).
+func attentionConfigModel(g *model.Graph) string {
+	if m, err := attentionConfigModels(); err == nil && g.DerivedFrom.SHA256 != "" {
+		if name, ok := m[g.DerivedFrom.SHA256]; ok {
+			return name
+		}
+	}
+	return g.Name
+}
+
 // targetBackend is the backend a stated attention_backend builds the target's layer kind with, and
 // whether one is stated for it.
 func (s *attentionSelection) targetBackend(kind string) (string, bool) {
@@ -679,8 +710,13 @@ type attnShape struct {
 	HasSink       bool `json:"has_sink"`
 	SlidingWindow bool `json:"has_sliding_window"`
 	UseMLA        bool `json:"use_mla"`
-	// Model is the catalog model of a sparse-MLA shape, whose config.json the backends read.
-	Model string `json:"model,omitempty"`
+	// Model is the catalog model of a model-keyed shape (sparse-MLA, or latent for the backends of
+	// modelKeyed), whose config.json the backends read; ConfigSHA256 is that config's digest (the
+	// graph's derived_from). The backends read nothing else of the model, so the domain holds one shape
+	// per config, under one of the models that share it, and every model with that config reads its row
+	// (attentionConfigModel): a model added with a config already in the catalog re-records nothing.
+	Model        string `json:"model,omitempty"`
+	ConfigSHA256 string `json:"config_sha256,omitempty"`
 	// NonCausal and Adaptive are a non-causal drafter's layer, under adaptive verification or not
 	// (attnQuery).
 	NonCausal bool `json:"use_non_causal,omitempty"`
@@ -700,8 +736,9 @@ type attnDomain struct {
 	SparseShapes        []attnShape `json:"sparse_shapes"`
 	SparseKVCacheDTypes []string    `json:"sparse_kv_cache_dtypes"`
 	SparseBackends      []string    `json:"sparse_backends"`
-	// MLAShapes are the latent (non-sparse) layers, each with its model, for the backends whose
-	// answer reads the model's config.json (modelKeyed); the dense shapes answer the others.
+	// MLAShapes are the latent (non-sparse) layers, each with a model of its config (attnShape), for
+	// the backends whose answer reads the model's config.json (modelKeyed); the dense shapes answer
+	// the others.
 	MLAShapes   []attnShape `json:"mla_shapes"`
 	MLABackends []string    `json:"mla_backends"`
 }

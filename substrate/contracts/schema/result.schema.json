@@ -430,6 +430,9 @@
         "bytes": {
           "type": "integer"
         },
+        "direct_io": {
+          "type": "boolean"
+        },
         "tier": {
           "type": "string"
         }
@@ -618,6 +621,34 @@
       },
       "type": "object"
     },
+    "metrics.CacheHits": {
+      "additionalProperties": false,
+      "properties": {
+        "device": {
+          "type": "integer"
+        },
+        "disk": {
+          "type": "integer"
+        },
+        "external_unspecified": {
+          "type": "integer"
+        },
+        "host": {
+          "type": "integer"
+        },
+        "p2p": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "device",
+        "disk",
+        "external_unspecified",
+        "host",
+        "p2p"
+      ],
+      "type": "object"
+    },
     "pluginrec.Build": {
       "additionalProperties": false,
       "properties": {
@@ -635,6 +666,26 @@
         "blis",
         "main",
         "reproducibility"
+      ],
+      "type": "object"
+    },
+    "pluginrec.ControlLoop": {
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "enum": [
+            "verified, not validated",
+            "validated"
+          ],
+          "type": "string"
+        },
+        "upstream": {
+          "$ref": "#/$defs/pluginrec.Upstream"
+        }
+      },
+      "required": [
+        "status",
+        "upstream"
       ],
       "type": "object"
     },
@@ -671,6 +722,9 @@
       "properties": {
         "acted": {
           "type": "boolean"
+        },
+        "control_loop": {
+          "$ref": "#/$defs/pluginrec.ControlLoop"
         },
         "evidence": {
           "$ref": "#/$defs/pluginrec.Evidence"
@@ -957,6 +1011,22 @@
       ],
       "type": "object"
     },
+    "pluginrec.Upstream": {
+      "additionalProperties": false,
+      "properties": {
+        "controller": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "controller",
+        "version"
+      ],
+      "type": "object"
+    },
     "result.AcceptanceCondition": {
       "additionalProperties": false,
       "properties": {
@@ -1066,19 +1136,24 @@
               "enum": [
                 "busy_share",
                 "cache_hit_rate",
+                "cpu_tier_hit_rate",
                 "decode_busy_share",
                 "decode_step_mean_ms",
+                "device_tier_hit_rate",
+                "disk_tier_hit_rate",
                 "e2e_mean_ms",
                 "e2e_p50_ms",
                 "e2e_p90_ms",
                 "e2e_p95_ms",
                 "e2e_p99_ms",
+                "external_unspecified_tier_hit_rate",
                 "gateway_queue_delay_mean_ms",
                 "gateway_queue_delay_p50_ms",
                 "gateway_queue_delay_p90_ms",
                 "gateway_queue_delay_p95_ms",
                 "gateway_queue_delay_p99_ms",
                 "goodput_rps",
+                "host_tier_hit_rate",
                 "icl_mean_ms",
                 "icl_p50_ms",
                 "icl_p90_ms",
@@ -1097,8 +1172,10 @@
                 "output_tok_s",
                 "output_tok_s_per_gpu",
                 "output_tokens_per_second_per_decode_gpu",
+                "p2p_tier_hit_rate",
                 "preemptions",
                 "prefill_busy_share",
+                "prompt_tokens_cached_by_source",
                 "request_throughput",
                 "scheduling_delay_mean_ms",
                 "scheduling_delay_p50_ms",
@@ -1138,19 +1215,24 @@
               "enum": [
                 "busy_share",
                 "cache_hit_rate",
+                "cpu_tier_hit_rate",
                 "decode_busy_share",
                 "decode_step_mean_ms",
+                "device_tier_hit_rate",
+                "disk_tier_hit_rate",
                 "e2e_mean_ms",
                 "e2e_p50_ms",
                 "e2e_p90_ms",
                 "e2e_p95_ms",
                 "e2e_p99_ms",
+                "external_unspecified_tier_hit_rate",
                 "gateway_queue_delay_mean_ms",
                 "gateway_queue_delay_p50_ms",
                 "gateway_queue_delay_p90_ms",
                 "gateway_queue_delay_p95_ms",
                 "gateway_queue_delay_p99_ms",
                 "goodput_rps",
+                "host_tier_hit_rate",
                 "icl_mean_ms",
                 "icl_p50_ms",
                 "icl_p90_ms",
@@ -1169,8 +1251,10 @@
                 "output_tok_s",
                 "output_tok_s_per_gpu",
                 "output_tokens_per_second_per_decode_gpu",
+                "p2p_tier_hit_rate",
                 "preemptions",
                 "prefill_busy_share",
+                "prompt_tokens_cached_by_source",
                 "request_throughput",
                 "scheduling_delay_mean_ms",
                 "scheduling_delay_p50_ms",
@@ -1210,19 +1294,24 @@
               "enum": [
                 "busy_share",
                 "cache_hit_rate",
+                "cpu_tier_hit_rate",
                 "decode_busy_share",
                 "decode_step_mean_ms",
+                "device_tier_hit_rate",
+                "disk_tier_hit_rate",
                 "e2e_mean_ms",
                 "e2e_p50_ms",
                 "e2e_p90_ms",
                 "e2e_p95_ms",
                 "e2e_p99_ms",
+                "external_unspecified_tier_hit_rate",
                 "gateway_queue_delay_mean_ms",
                 "gateway_queue_delay_p50_ms",
                 "gateway_queue_delay_p90_ms",
                 "gateway_queue_delay_p95_ms",
                 "gateway_queue_delay_p99_ms",
                 "goodput_rps",
+                "host_tier_hit_rate",
                 "icl_mean_ms",
                 "icl_p50_ms",
                 "icl_p90_ms",
@@ -1241,8 +1330,10 @@
                 "output_tok_s",
                 "output_tok_s_per_gpu",
                 "output_tokens_per_second_per_decode_gpu",
+                "p2p_tier_hit_rate",
                 "preemptions",
                 "prefill_busy_share",
+                "prompt_tokens_cached_by_source",
                 "request_throughput",
                 "scheduling_delay_mean_ms",
                 "scheduling_delay_p50_ms",
@@ -1440,46 +1531,6 @@
       ],
       "type": "object"
     },
-    "result.Evaluator": {
-      "additionalProperties": false,
-      "properties": {
-        "command": {
-          "type": "string"
-        },
-        "form": {
-          "type": "string"
-        },
-        "path": {
-          "type": "string"
-        },
-        "per_request": {
-          "type": "string"
-        },
-        "regime": {
-          "type": "string"
-        },
-        "statistics": {
-          "additionalProperties": {
-            "type": "number"
-          },
-          "type": "object"
-        },
-        "summary": {
-          "additionalProperties": {
-            "type": "number"
-          },
-          "type": "object"
-        }
-      },
-      "required": [
-        "command",
-        "form",
-        "path",
-        "per_request",
-        "regime"
-      ],
-      "type": "object"
-    },
     "result.Figure": {
       "additionalProperties": false,
       "properties": {
@@ -1589,19 +1640,24 @@
             "enum": [
               "busy_share",
               "cache_hit_rate",
+              "cpu_tier_hit_rate",
               "decode_busy_share",
               "decode_step_mean_ms",
+              "device_tier_hit_rate",
+              "disk_tier_hit_rate",
               "e2e_mean_ms",
               "e2e_p50_ms",
               "e2e_p90_ms",
               "e2e_p95_ms",
               "e2e_p99_ms",
+              "external_unspecified_tier_hit_rate",
               "gateway_queue_delay_mean_ms",
               "gateway_queue_delay_p50_ms",
               "gateway_queue_delay_p90_ms",
               "gateway_queue_delay_p95_ms",
               "gateway_queue_delay_p99_ms",
               "goodput_rps",
+              "host_tier_hit_rate",
               "icl_mean_ms",
               "icl_p50_ms",
               "icl_p90_ms",
@@ -1620,8 +1676,10 @@
               "output_tok_s",
               "output_tok_s_per_gpu",
               "output_tokens_per_second_per_decode_gpu",
+              "p2p_tier_hit_rate",
               "preemptions",
               "prefill_busy_share",
+              "prompt_tokens_cached_by_source",
               "request_throughput",
               "scheduling_delay_mean_ms",
               "scheduling_delay_p50_ms",
@@ -2102,6 +2160,9 @@
         "cached_local_tokens": {
           "type": "integer"
         },
+        "cached_tokens_by_source": {
+          "$ref": "#/$defs/metrics.CacheHits"
+        },
         "completion_index": {
           "type": "integer"
         },
@@ -2344,9 +2405,6 @@
         "estimate": {
           "$ref": "#/$defs/result.Estimate"
         },
-        "evaluator": {
-          "$ref": "#/$defs/result.Evaluator"
-        },
         "frame": {
           "$ref": "#/$defs/result.Frame"
         },
@@ -2367,19 +2425,24 @@
             "enum": [
               "busy_share",
               "cache_hit_rate",
+              "cpu_tier_hit_rate",
               "decode_busy_share",
               "decode_step_mean_ms",
+              "device_tier_hit_rate",
+              "disk_tier_hit_rate",
               "e2e_mean_ms",
               "e2e_p50_ms",
               "e2e_p90_ms",
               "e2e_p95_ms",
               "e2e_p99_ms",
+              "external_unspecified_tier_hit_rate",
               "gateway_queue_delay_mean_ms",
               "gateway_queue_delay_p50_ms",
               "gateway_queue_delay_p90_ms",
               "gateway_queue_delay_p95_ms",
               "gateway_queue_delay_p99_ms",
               "goodput_rps",
+              "host_tier_hit_rate",
               "icl_mean_ms",
               "icl_p50_ms",
               "icl_p90_ms",
@@ -2398,8 +2461,10 @@
               "output_tok_s",
               "output_tok_s_per_gpu",
               "output_tokens_per_second_per_decode_gpu",
+              "p2p_tier_hit_rate",
               "preemptions",
               "prefill_busy_share",
+              "prompt_tokens_cached_by_source",
               "request_throughput",
               "scheduling_delay_mean_ms",
               "scheduling_delay_p50_ms",
@@ -3102,7 +3167,16 @@
         "cpu_bytes_to_use": {
           "type": "integer"
         },
+        "disk_capacity_bytes": {
+          "type": "integer"
+        },
+        "disk_device_class": {
+          "type": "string"
+        },
         "eviction_policy": {
+          "type": "string"
+        },
+        "kv_offload_backend": {
           "type": "string"
         },
         "lazy_offload": {

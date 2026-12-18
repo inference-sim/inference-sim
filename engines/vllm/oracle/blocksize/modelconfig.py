@@ -72,6 +72,35 @@ def parse_pin(text, model):
     return repo, rev, sha
 
 
+def parse_drafters(text, model):
+    """The names in a model.yaml's top-level `drafters: [a, b]` (empty when it has none), read strictly: the
+    flow list on one line is the only form; a repeated key, a block list or a malformed name is refused."""
+    out = None
+    for n, line in enumerate(text.splitlines(), 1):
+        if not line.startswith("drafters:"):
+            continue
+        if out is not None:
+            raise ConfigError(f"{model}: model.yaml repeats drafters (line {n})")
+        m = re.fullmatch(r"drafters:\s*\[([^\]]*)\]\s*", line)
+        if not m:
+            raise ConfigError(f"{model}: model.yaml line {n} is not a one-line drafters: [...] list: {line!r}")
+        out = [x.strip() for x in m.group(1).split(",") if x.strip()]
+        for x in out:
+            if not re.fullmatch(r"[a-z0-9][a-z0-9._-]*", x):
+                raise ConfigError(f"{model}: model.yaml drafter {x!r} is not a catalog name")
+    return out or []
+
+
+def drafters(model, model_dir):
+    """The drafters the catalog's model.yaml lists for the model (the design's section 12.1 makes it their home)."""
+    ypath = os.path.join(model_dir, "model.yaml")
+    try:
+        with open(ypath, encoding="utf-8") as f:
+            return parse_drafters(f.read(), model)
+    except OSError as e:
+        raise ConfigError(f"{model}: {ypath} cannot be read: {e}") from e
+
+
 def http_fetcher(url, opener=None, sleep=time.sleep):
     """The bytes at url, fetched as oracle/hf_fetch.py fetches (https on huggingface.co only,
     HF_TOKEN as a bearer token there, retries on 429, 5xx and transport failures).

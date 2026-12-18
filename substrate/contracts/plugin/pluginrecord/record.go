@@ -47,6 +47,11 @@ type Hosted struct {
 	Settings pluginconfig.Resolved
 	// Evidence is what the instance reported through Evidenced, or none.
 	Evidence Evidence
+	// Upstream is, for a control loop, the upstream controller it models, which its seam's
+	// host reads from the loop's registration; nil for a plugin of any other seam. Start records
+	// it with the status the loop's evidence gives (pluginrec.ControlLoopStatusOf), and refuses
+	// a loop whose evidence gives none.
+	Upstream *pluginrec.Upstream
 }
 
 // HostedOf reads an instance a run built (pluginconfig.Build) for the record: its factory's
@@ -191,7 +196,9 @@ var _ Recorder = (*Record)(nil)
 // naming the instance: an instance given twice, settings resolved for another instance, a
 // factory package the build information names no module for, and a record the Result's rule
 // refuses (a setting with no source, a modeled parameter the registry coefficient's rule
-// rejects or that cites no source, evidence outside its vocabulary or without its strength).
+// rejects or that cites no source, evidence outside its vocabulary or without its strength, a
+// control loop with no upstream controller, no version of it, or evidence that is absent or
+// conformant).
 // It refuses build information it does not have, and a not_reproducible build whose
 // executable's digest it cannot read.
 func Start(b Build, hosted []Hosted) (*Record, error) {
@@ -236,6 +243,14 @@ func Start(b Build, hosted []Hosted) (*Record, error) {
 			Parameters: ev.Parameters, Evidence: ev.Status,
 		}
 		slices.SortStableFunc(in.Parameters, func(a, c pluginrec.Parameter) int { return strings.Compare(a.Name, c.Name) })
+		if h.Upstream != nil {
+			// The status is the evidence's, never stated apart from it; evidence that gives
+			// none leaves it empty, which the Result's rule refuses below, naming the loop.
+			in.ControlLoop = &pluginrec.ControlLoop{Upstream: *h.Upstream}
+			if ev.Status != nil {
+				in.ControlLoop.Status, _ = pluginrec.ControlLoopStatusOf(ev.Status.Status)
+			}
+		}
 		rec.plugins.Instances = append(rec.plugins.Instances, in)
 	}
 	reasons := reasonsOf(b.Info, rec.plugins)

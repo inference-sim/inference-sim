@@ -32,6 +32,7 @@ var decoderTP = map[string]plan.TPLayout{
 	"Elementwise/dflash_context_kv_insert_2":      "",
 	"Elementwise/dflash_context_kv_insert_3":      "",
 	"Elementwise/dflash_context_kv_insert_4":      "",
+	"Elementwise/dflash_context_kv_insert_5":      "",
 	"Elementwise/dflash_final_norm":               "replicated",
 	"Elementwise/dflash_hidden_norm":              "replicated",
 	"Elementwise/dspark_context_dummy_q_0":        "sharded",
@@ -325,6 +326,18 @@ var decoderTPByArch = map[string]map[string]plan.TPLayout{
 	"LagunaForCausalLM": {
 		"GEMM/g_proj": "column",
 	},
+	// Laguna's DFlash drafter builds LagunaDecoderLayer, so its output gate is the same
+	// ColumnParallelLinear (vllm/model_executor/models/laguna.py:326-353@3b3ffc97); its context path
+	// normalizes every captured state and every layer's copy of the context whole on every rank
+	// (aux_hidden_norms and _project_context_kv, laguna_dflash.py:126-134, 175-207@3b3ffc97), and the
+	// head is the target's vocabulary-parallel lm_head (ParallelLMHead, :264-268).
+	"DFlashLagunaForCausalLM": {
+		"Elementwise/dflash_aux_hidden_norms":    "replicated",
+		"Elementwise/dflash_context_input_norms": "replicated",
+		"Elementwise/final_norm":                 "replicated",
+		"GEMM/g_proj":                            "column",
+		"GEMM/lm_head":                           "column",
+	},
 	// Beam's output-gate projection is a ColumnParallelLinear, or the gate shard of the merged
 	// qkv_gate_proj (vllm/models/beam/nvidia/attention.py:72-102@3b3ffc97), and its residual
 	// boundaries and layer 0's input norm run over the whole hidden width on every rank
@@ -376,6 +389,12 @@ var decoderTPByArch = map[string]map[string]plan.TPLayout{
 		"GEMM/hc_attn_fn":  "",
 		"GEMM/hc_ffn_fn":   "",
 		"GEMM/mtp_eh_proj": "",
+	},
+	// Hy4-flash's Engram projection is split on its input: each rank holds its own hash heads'
+	// rows of proj_weight, (hc_mult+1, hidden, local width), and all-reduces the partial sums
+	// (vllm/models/hy_v4_flash/common/engram.py:340-366, 431-446@3b3ffc97).
+	"HYV4FlashForConditionalGeneration": {
+		"GEMM/engram_wkv": "row",
 	},
 	"Inkling2ForConditionalGeneration": {
 		"Elementwise/dspark_context_kv_insert": "sharded",
@@ -539,7 +558,23 @@ var collectiveEmitByArch = map[string]map[string]emitCondition{
 	"Gemma4ForConditionalGeneration": {
 		"layer|true|true|AllReduce|mlp_out|false": "tensor_parallel",
 	},
+	// Hy4-flash's Engram partial projection is all-reduced across TP whenever TP splits the hash
+	// heads (vllm/models/hy_v4_flash/common/engram.py:443-445@3b3ffc97). Its dense layer 0 reduces
+	// under any TP layout: the feed-forward defers its reduction to the sandwich norm's fused
+	// all-reduce, or reduces itself when sequence-parallel MoE turns that off
+	// (vllm/models/hy_v4_flash/nvidia/moe.py:13-21, 47-62@3b3ffc97).
+	"HYV4FlashForConditionalGeneration": {
+		"layer|false|true|AllReduce|mlp_out|false":       "tensor_parallel",
+		"layer|true|true|AllReduce|engram_wkv_out|false": "tensor_parallel",
+	},
 	"Inkling2ForConditionalGeneration": {
+		"layer|false|true|AllReduce|mlp_out|false": "tensor_parallel",
+	},
+	// Llama-4's dense layers are a plain LlamaMLP whose down projection reduces itself under any
+	// layout (reduce_results defaults to True, vllm/model_executor/models/llama.py:82-110@3b3ffc97;
+	// built without it at llama4.py:346-353@3b3ffc97); only its Llama4MoE layers follow
+	// use_sequence_parallel_moe.
+	"Llama4ForConditionalGeneration": {
 		"layer|false|true|AllReduce|mlp_out|false": "tensor_parallel",
 	},
 	"PixtralForConditionalGeneration": {

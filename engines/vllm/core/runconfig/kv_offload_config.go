@@ -84,6 +84,20 @@ type KVOffloadConfig struct {
 	// config has no secondary tiers and blocks_per_chunk 1.
 	Simple      bool
 	LazyOffload bool
+	// KVOffloadBackend is the SimpleCPUOffloadConnector's kv_offload_backend: "cpu" (default) or
+	// "disk" (simple_cpu_offload_connector.py:58, 136-178@3b3ffc97; #3114). The same scheduler code
+	// path runs either way; the disk backend sizes the pool from DiskCapacityBytes and labels the
+	// medium "storage" instead of "cpu". Empty (the inert zero value) means "cpu".
+	KVOffloadBackend string `yaml:"kv_offload_backend,omitempty" json:"kv_offload_backend,omitempty"`
+	// DiskCapacityBytes is disk_capacity_bytes: the disk pool's size when KVOffloadBackend is
+	// "disk" (manager.py:160-163@3b3ffc97). 0 with the cpu backend.
+	DiskCapacityBytes int64 `yaml:"disk_capacity_bytes,omitempty" json:"disk_capacity_bytes,omitempty"`
+	// DiskDeviceClass is the catalog storage device class whose coefficients price the disk backend's
+	// CPU-mediated transfers (#3114). It is recorded and reconciled (not a derived number like a
+	// secondary tier's resolved bandwidths), so a replay whose scenario drifts the pricing device
+	// from the one the run used is refused rather than silently repriced (INV-13). Empty for the cpu
+	// backend; required when KVOffloadBackend is "disk".
+	DiskDeviceClass string `yaml:"disk_device_class,omitempty" json:"disk_device_class,omitempty"`
 	// LazyTargetFree is the lazy store window: how many blocks at the head of the GPU free
 	// queue are offered each step, 2 x ceil(max_num_batched_tokens / block_size) for one
 	// full-attention group (simple_kv_offload/manager.py:331-352@3b3ffc97). Set by the caller from the engine config.
@@ -180,7 +194,9 @@ type KVOffloadTier struct {
 	// but a simulator cannot probe the operator's disk and the two modes have
 	// substantially different physics. BLIS requires it to be declared per fs tier
 	// (enforced in the resolver) and records it, since a buffered-I/O trace is not
-	// comparable to a direct-I/O one. BLIS-only; no vLLM knob.
+	// comparable to a direct-I/O one. Both regimes are priced (#2462): true on the
+	// device's O_DIRECT rates (TierTime), false on the buffered page-cache regime
+	// (TierTimeBuffered). BLIS-only; no vLLM knob.
 	DirectIO bool
 
 	// DeviceClass is a BLIS-only informational echo of the device_class that resolved
@@ -289,6 +305,10 @@ func (c KVOffloadConfig) Validate() error {
 	if !c.Simple && c.LazyOffload {
 		return fmt.Errorf("kv_offload: lazy_offload is a SimpleCPUOffloadConnector setting")
 	}
+	if c.KVOffloadBackend == "disk" && c.DiskDeviceClass == "" {
+		return fmt.Errorf("kv_offload: disk_device_class is required with the disk backend: the catalog device " +
+			"class that prices its CPU-mediated transfers (#3114)")
+	}
 	return nil
 }
 
@@ -371,11 +391,19 @@ func (c KVOffloadConfig) CPUChunkCapacity() int64 {
 	if c.PerBlockBytes <= 0 || c.BlocksPerChunk <= 0 {
 		return 0
 	}
-	slot := c.PerBlockBytes * c.BlocksPerChunk
-	if !c.Simple {
-		slot = (slot + CPUOffloadPageBytes - 1) / CPUOffloadPageBytes * CPUOffloadPageBytes
+	// Check the budget per copy before multiplying. A chunk's token count
+	// can fit in int64 even when its byte count would overflow.
+	budget := c.CPUBytesToUse / max(1, c.CPUCopies)
+	if c.BlocksPerChunk > budget/c.PerBlockBytes {
+		return 0
 	}
-	return c.CPUBytesToUse / (slot * max(1, c.CPUCopies))
+	slot := c.PerBlockBytes * c.BlocksPerChunk
+	if c.Simple {
+		return budget / slot
+	}
+	// Count whole pages so rounding up cannot overflow either.
+	pagesPerSlot := (slot-1)/CPUOffloadPageBytes + 1
+	return (budget / CPUOffloadPageBytes) / pagesPerSlot
 }
 
 // CheckFitsOneChunk refuses an enabled config, PerBlockBytes resolved, whose CPU budget holds

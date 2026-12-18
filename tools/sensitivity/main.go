@@ -26,7 +26,7 @@
 // # The draw
 //
 // It also reports how much the score moves with the WORKLOAD DRAW. Every point replays the
-// benchmark's own seed-0 length vectors (testdata/inferencex-workloads/seed0.json); this
+// benchmark's own seed-0 length vectors (testdata/inferencex-workloads/seed0.json.gz); this
 // re-scores with the vectors numpy draws at seeds 1 to 4 from the same intervals, generated
 // by the same script. The spread is the draw-sensitivity an inexact workload would carry --
 // what scoring against BLIS's own Go draw used to add -- and what exact reproduction removes.

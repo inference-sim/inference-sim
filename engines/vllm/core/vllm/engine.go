@@ -149,6 +149,9 @@ type Engine struct {
 	pd *pd
 	// off is the engine's KV offload side, nil when it runs none (offload.go).
 	off *offload
+	// simpleOff is the engine's SimpleCPUOffloadConnector side, nil when it runs none
+	// (simpleoffloadworker.go). An engine runs at most one of off / simpleOff.
+	simpleOff *simpleOffload
 	// plan is the PoolPlan the engine's transfers are priced against, and at the node and rack its
 	// workers sit on (Plan); both are zero for a pool that states no placement.
 	plan plan.PoolPlan
@@ -196,6 +199,9 @@ type batchOutput struct {
 	pd *pd
 	// off is the engine's KV offload side, whose completed jobs the workers report likewise.
 	off *offload
+	// simpleOff is the engine's SimpleCPUOffloadConnector side, whose completed load/store events the
+	// workers report likewise (simpleoffloadworker.go).
+	simpleOff *simpleOffload
 }
 
 // Output implements core/engine.GPU.
@@ -671,7 +677,7 @@ func (e *Engine) batchOf(cb core.Batch) (engine.Batch, error) {
 			// computed tokens, when prefix caching is on (record_prefix_cache_stats,
 			// vllm/v1/core/sched/scheduler.py:1637-1640@3b3ffc97 and kv_cache_manager.py:260-262, 304-313@3b3ffc97).
 			// A request that waited for an asynchronous load reports it in the batch that first
-			// runs it, with the tokens the KV offload tier supplied (OffloadCachedTokens).
+			// runs it, with the tokens the KV offload tier supplied (CachedTokensBySource).
 			sc.CachedTokens = st.lookup.cached
 			sc.PrefixLookup = e.prefixCaching()
 			st.lookup.reported = true
@@ -700,6 +706,9 @@ func (e *Engine) batchOf(cb core.Batch) (engine.Batch, error) {
 	b.TransfersStarted = e.pd.started(e.s)
 	if e.off != nil {
 		b.TransfersStarted = append(b.TransfersStarted, e.off.started(cb.ID, cb.Out.KVConnectorMetadata)...)
+	}
+	if e.simpleOff != nil {
+		b.TransfersStarted = append(b.TransfersStarted, e.simpleOff.started(cb.ID, cb.Out.KVConnectorMetadata)...)
 	}
 	for _, id := range cb.Out.Preempted {
 		e.reqs[id].preemptions++
@@ -1044,6 +1053,9 @@ func (e *Engine) apply(b core.Batch, outcome engine.Outcome, end engine.Time, ta
 	// @3b3ffc97). The contract carries KV events only in a Result, so they ride the next one, in
 	// order, published that much later.
 	res.KVEvents = kvEvents(e.indexable(e.s.TakeKVEvents()))
+	// Beside the GPU block pool's events, the offload connector publishes its tiers' (the CPU tier's
+	// stores and removals, each storage tier's stores), as vLLM's OffloadingConnector.take_events does.
+	res.KVEvents = append(res.KVEvents, e.off.kvEvents(e.s)...)
 	res.Handoffs = e.pd.handoffs(e.s, fins)
 	e.finishStep(pb.b, emitted, drafts, fins, end)
 	// A request that finished here has had its final step consumed: its result and its metrics
@@ -1094,6 +1106,11 @@ func (e *Engine) TransferDone(id engine.TransferID, ok bool, now engine.Time) er
 	if e.off != nil {
 		// The offload's and the P/D connector's transfers are one sequence of IDs (newEngine).
 		if err := e.off.done(id, ok); !errors.Is(err, engine.ErrUnknownTransfer) {
+			return err
+		}
+	}
+	if e.simpleOff != nil {
+		if err := e.simpleOff.done(id, ok); !errors.Is(err, engine.ErrUnknownTransfer) {
 			return err
 		}
 	}
@@ -1218,8 +1235,12 @@ func (e *Engine) KVCacheCapacity() kv.Capacity { return e.kvCapacity }
 
 // EnableKVEvents turns on the engine's KV cache events (kv_events_config.enable_kv_cache_events),
 // which a simulator calls when a router indexes them: each completed batch then reports its
-// prefix-cache changes in Result.KVEvents.
-func (e *Engine) EnableKVEvents() { e.s.EnableKVEvents() }
+// prefix-cache changes in Result.KVEvents, for the GPU prefix cache and every offload tier that
+// publishes (the CPU tier always, a storage tier when its enable_kv_events is set).
+func (e *Engine) EnableKVEvents() {
+	e.s.EnableKVEvents()
+	e.off.enableKVEvents()
+}
 
 // KVEventsCarryIdentity reports that the engine's stored blocks name the adapter and the extra
 // keys that keyed their hashes (engine.KVEvent LoRAName, LoRAID and ExtraKeys), so a router

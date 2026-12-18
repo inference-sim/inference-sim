@@ -136,7 +136,7 @@ func Plan(env Env, lock *StackLock, dirs map[string]string, base string) ([]Step
 				st.Refusals = append(st.Refusals, CheckDeprecations(r.Repo, found, relaxations, lock.Milestone)...)
 			}
 		}
-		// LIF-3 and design §13.3: every ci check passed at the head.
+		// LIF-3 and design §14.2: every ci check passed at the head.
 		passed, err := env.Passed(r.Repo, r.Head)
 		if err != nil {
 			return nil, err
@@ -570,7 +570,7 @@ func Stage(env Env, steps []Step, layer string, sign bool) error {
 // staged branch, and on nothing else. layer names the repository; empty means the first layer
 // in lock order that is not yet tagged. The layers below must already be tagged. Before it
 // tags, it checks that the tip still contains the planned head and that the environment
-// records a passing result for every ci check at the tip's own SHA (LIF-3, design §13.3). A
+// records a passing result for every ci check at the tip's own SHA (LIF-3, design §14.2). A
 // tip that moved since it was checked has no results and is refused.
 func Tag(env Env, lock *StackLock, steps []Step, layer string, sign bool) error {
 	i, err := pickLayer(steps, layer)

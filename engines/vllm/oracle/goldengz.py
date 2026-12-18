@@ -22,7 +22,7 @@ import io
 import json
 import os
 
-GZIP_MIN = 16000
+GZIP_MIN = 2000
 
 
 def exists(path: str) -> bool:

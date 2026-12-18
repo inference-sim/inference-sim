@@ -1886,6 +1886,10 @@ MOE_FAMILIES: dict[str, dict[str, Any]] = {
     # HYV3MoE (hy_v3.py@3b3ffc97): a ReplicatedLinear gate in float32, one gated-SiLU shared
     # expert of the routed expert's width (num_shared_experts 1).
     "HYV3ForCausalLM": {"router": "fp32", "shared": "gated"},
+    # HYV4FlashMoE (vllm/models/hy_v4_flash/nvidia/moe.py@3b3ffc97) routes with hy_v4's
+    # GateLinear, fp32 parameters and fp32 out (hy_v4 nvidia/moe.py:114-120), and runs one gated
+    # SiLU shared expert (n_shared_experts 1) on the un-projected hidden states.
+    "HYV4FlashForConditionalGeneration": {"router": "fp32", "shared": "gated"},
     # Glm4MoE (vllm/model_executor/models/glm4_moe.py@v0.33.0:141-147, 165-181): a GateLinear with
     # params_dtype and out_dtype float32, and n_shared_experts Glm4MoeMLPs of width
     # moe_intermediate_size (a gated SiLU MLP, folded into one MLP of n_shared x that width).
@@ -3045,6 +3049,37 @@ def handler_dense(cfg, raw, model):
     return [kind], {"pattern": ["dense"], "repeat": layers}
 
 
+# The per-layer attention keys of a Granite config that make its layers differ from one
+# another: vLLM's granite_layer_attn_params reads layer_types (a sliding window on the layers
+# it names), attention_sinks (per-head sink logits) and layer_rope_theta (a per-layer RoPE base)
+# (vllm/model_executor/models/granite.py:80-109@3b3ffc97). handler_dense prices one uniform
+# full-attention layer, so a config stating any of them is refused rather than mispriced.
+GRANITE_PER_LAYER_KEYS = ("layer_types", "attention_sinks", "layer_rope_theta")
+
+
+def handler_granite(cfg, raw, model):
+    """Granite (GraniteForCausalLM): Llama's decoder, GQA attention and a SiLU-gated dense MLP,
+    with four scalar multipliers (embedding, attention scale, residual branch, logits), none of
+    which is a weight or a GEMM. vLLM's GraniteModel scales the embedding, each residual branch
+    and the logits by a constant (granite.py:306, 311, 379, 447-452@3b3ffc97), elementwise work
+    torch.compile fuses into the neighboring kernels, so the layer is handler_dense's.
+
+    The head ties to the embedding exactly when the config's tie_word_embeddings says so
+    (granite.py:444-445@3b3ffc97); transformers' GraniteConfig defaults it to false, the
+    deriver's reading of an absent key. A sliding_window value alone is inert: vLLM reads it only
+    on the layers layer_types names, which this handler refuses."""
+    stated = [k for k in GRANITE_PER_LAYER_KEYS if cfg.get(k) is not None]
+    if stated:
+        raise DeriveError(f"{model}: the config states {stated}, per-layer attention this "
+                          f"handler does not price (granite.py:80-109@3b3ffc97)")
+    act = cfg.get("hidden_act", "silu")
+    if act != "silu":
+        # GraniteMLP raises on any other activation (granite.py:138-141@3b3ffc97).
+        raise DeriveError(f"{model}: hidden_act is {act!r}; vLLM's GraniteMLP runs silu only")
+    dense = {k: v for k, v in cfg.items() if k not in ALIASES["sliding_window"]}
+    return handler_dense(dense, raw, model)
+
+
 def handler_dense_placed(cfg, raw, model):
     """Llama, priced by handler_dense, with a ModelOpt checkpoint's widths placed node by
     node: NVIDIA's Llama-3.3-70B-Instruct FP8 and FP4 state their quantization only in
@@ -3143,6 +3178,56 @@ def inkling_layers(cfg, raw, model, layers, local, window, sparse_nodes, dense_n
     return kinds, sequence
 
 
+def llama4_layers(cfg, model, layers, sparse_nodes, dense_nodes):
+    """Llama-4's decoder layers, each the pair (MLP kind, attention kind).
+
+    MLP: vLLM builds layer i as Llama4MoE where interleave_moe_layer_step > 0 and
+    (i + 1) % interleave_moe_layer_step == 0, and as a dense LlamaMLP of
+    intermediate_size_mlp otherwise (Llama4DecoderLayer,
+    vllm/model_executor/models/llama4.py:336-355@3b3ffc97). A stated moe_layers is not what
+    vLLM reads, so one that disagrees with the step is refused rather than either priced.
+
+    Attention: layer i is NoPE where no_rope_layers[i] == 0, and every other layer runs
+    ChunkedLocalAttention over attention_chunk_size (llama4.py:182-184, 248-262@3b3ffc97).
+    An empty or absent no_rope_layers takes transformers' default, NoPE on every
+    no_rope_layer_interval-th layer (default 4), as an unset attention_chunk_size takes
+    8192 (Llama4TextConfig, configuration_llama4.py:168-183 in transformers v5.19.0,
+    b39d97c8, the release the oracle lock pins). The chunk bounds the read, not the
+    cache: vLLM keeps every token's KV for these layers (see Node.AttentionChunk).
+    """
+    step = int(cfg.get("interleave_moe_layer_step", 1))
+    moe = [step > 0 and (i + 1) % step == 0 for i in range(layers)]
+    stated = cfg.get("moe_layers")
+    if stated is not None and sorted(int(i) for i in stated) != [i for i in range(layers) if moe[i]]:
+        raise DeriveError(
+            f"{model}: moe_layers {stated} disagrees with interleave_moe_layer_step {step}, "
+            f"which is what vLLM builds from (llama4.py:336-339@3b3ffc97)")
+    interval = int(cfg.get("no_rope_layer_interval", 4))
+    rope = cfg.get("no_rope_layers") or [int((i + 1) % interval != 0) for i in range(layers)]
+    if len(rope) != layers:
+        raise DeriveError(f"{model}: no_rope_layers has {len(rope)} entries for {layers} layers")
+    chunk = cfg.get("attention_chunk_size", 8192)
+    if chunk is not None and int(chunk) < 1:
+        raise DeriveError(f"{model}: attention_chunk_size {chunk} is not a positive span")
+    dense_ffn = int(require_key(cfg, "intermediate_size_mlp", model)) if not all(moe) else None
+
+    def chunked(nodes):
+        return [dict(n, attention_chunk=int(chunk)) if n.get("op") == "Attention" else n
+                for n in nodes]
+
+    kinds, sequence = [], []
+    for i in range(layers):
+        local = bool(rope[i]) and bool(chunk)
+        kid = ("chunked" if local else "full") + ("_moe" if moe[i] else "_dense")
+        sequence.append(kid)
+        if kid in {k["id"] for k in kinds}:
+            continue
+        nodes = sparse_nodes() if moe[i] else dense_nodes(ffn=dense_ffn)
+        nodes = chunked(nodes) if local else nodes
+        kinds.append({"id": kid, "nodes": nodes, "edges": chain(nodes)})
+    return kinds, compress(sequence)
+
+
 def handler_moe(cfg, raw, model):
     """Mixtral, Qwen3-MoE, Llama-4, Granite-MoE, Inkling, DeepSeek-V2, GLM: attention
     plus a routed expert layer.
@@ -3150,27 +3235,7 @@ def handler_moe(cfg, raw, model):
     Where a config alternates dense and sparse MLP layers, the dense ones become a
     prologue: the sequence has no repeating unit that includes them.
 
-    KNOWN GAP (Llama-4): this family uses chunked local attention bounded by
-    attention_chunk_size on most layers, with periodic full-attention NoPE layers, and
-    this handler prices every layer as unbounded GQA. The split is NOT derivable from the
-    committed Scout checkpoint: transformers reads it from config.layer_types
-    (modeling_llama4.py dispatches create_chunked_causal_mask per layer from that list),
-    and this config declares no layer_types, no moe_layers, and an EMPTY no_rope_layers.
-    Deriving a pattern would mean inventing one, which is what this deriver's handler
-    registry exists to prevent.
-
-    The cost of the gap is not uniform across the catalog's workloads, and is larger than
-    "chunk size exceeds every context" would suggest. At attention_chunk_size 8192,
-    chatbot (512) and contentgen (2048) sit well inside one chunk, where a bounded and an
-    unbounded read coincide exactly. summarization reaches 8704 only at its maximum. But
-    multidoc's TYPICAL context is 11776 and its maximum 22016, so on that workload this
-    handler overstates the per-token read on the chunked layers by roughly the ratio of
-    context to chunk -- about 1.4x typical, 2.7x at the tail.
-
-    Recorded rather than silently accepted: a reader comparing a Llama-4 multidoc
-    prediction against a measurement should suspect this first. Closing it needs the
-    per-layer split, which needs either a checkpoint that declares layer_types or the
-    vendor pattern confirmed against an implementation.
+    Llama-4 interleaves on two axes of its own and is derived by llama4_layers.
     """
     hidden = int(require(cfg, "hidden_size", model))
     layers = int(require(cfg, "num_layers", model))
@@ -3258,6 +3323,9 @@ def handler_moe(cfg, raw, model):
                 nodes.append(norm("mtp_final_norm"))
         kinds.append({"id": DRAFT_KIND_ID, "nodes": nodes, "edges": chain(nodes)})
 
+
+    if architecture_of(raw, model) == "Llama4ForConditionalGeneration":
+        return llama4_layers(cfg, model, layers, sparse_nodes, dense_nodes)
 
     # A per-layer ATTENTION-kind vector, which is a different thing from the per-layer
     # MLP-type vector handled below: this one says which layers see a bounded window
@@ -7471,6 +7539,254 @@ def handler_glm5_next(cfg, raw, model):
     return kinds, compress(sequence)
 
 
+# --- Hy4-flash ----------------------------------------------------------------------
+
+# The two architecture names Hy4-flash goes by. The checkpoint states the first; vLLM's own
+# config class rewrites it to the second before the registry is read (configs.py:66-71,
+# 338-354@3b3ffc97), and SGLang registers the first itself (models/hunyuan_v4_flash.py:1528
+# @c4af57ff). The graph records the checkpoint's name (SUB-15).
+HY_V4_FLASH_ARCH = "HYV4FlashForConditionalGeneration"
+
+
+def handler_hy_v4_flash(cfg, raw, model):
+    """Hy4-flash (Tencent Hunyuan 4 Flash): gated MLA with learned sinks on every layer,
+    a compressed indexer on the sparse layers, latent MoE, iHC residual streams and
+    Engram lookups, read off vLLM's hy_v4_flash and hy_v4 packages at 3b3ffc97.
+
+    Layer composition. `layer_types` (equivalently `swa_pattern`) names each layer's
+    attention: `deepseek_sparse_attention` layers read the top-k positions a compressed
+    indexer selects; `sliding_attention` layers read the last sliding_window positions
+    through the same sparse latent kernel (FlashWindowIndexer), with
+    swa_num_attention_heads query heads rather than num_attention_heads
+    (nvidia/attention.py:38-245). `mlp_layer_types` names the MLP: one dense prologue,
+    then the routed layers. The Engram layers are 1-based `engram_layer_ids`
+    (nvidia/model.py:153-164); each has its own hash tables, so each is its own kind.
+
+    Attention (nvidia/attention.py). fused_qkv_a_proj is one replicated GEMM to
+    [q_lora_rank, kv_lora_rank + rope]; q_a_layernorm and kv_a_layernorm norm the two
+    halves; q_b_proj and kv_b_proj are column parallel; the elementwise output gate is a
+    column-parallel linear_gate over the hidden states and a fused sigmoid multiply;
+    o_proj is row parallel and its all-reduce feeds the sandwich norm (post_proj_norm).
+
+    Compressed indexer (nvidia/compressed_indexer.py:33-90). Three replicated
+    projections (query from the q latent, head weights and the token key from hidden),
+    the token-key norm, an FP32 merged value/gate projection over each key and an FP32
+    intra-group position table pooling `compressed_indexer_compress_ratio` keys into one,
+    then a scoring scan over the pooled keys. The scan is unbounded and the main read
+    carries index_topk, as for the other pooled indexers.
+
+    iHC (hy_v4 nvidia/hc.py, model.py:200-237). Two boundaries a layer, each one fused
+    post+pre op over hc_mult residual streams that also applies the norm it stands in
+    for. The projection is [2 * hc_mult, hc_mult * hidden] in FP32: a post gate and a
+    pre gate a stream, with no stream-mixing matrix and no Sinkhorn rounds, which is
+    what separates it from mHC. The head collapses the streams with its own FP32
+    [hc_mult, hc_mult * hidden] projection, fused with the final norm.
+
+    Engram (common/engram.py:340-455). Before the attention boundary of an Engram layer
+    the model gathers (engram_max_ngram_size - 1) * engram_n_head_per_ngram rows, one a
+    hash head, from that layer's tables; each head's rows are
+    engram_n_embed_per_ngram / engram_n_head_per_ngram wide. The tables split across TP
+    by hash head, so the projection to (hc_mult + 1) hidden-wide outputs is split on its
+    input and all-reduced, then a gated update rewrites the stream bundle.
+
+    Not in the graph, each a corner a layer kind does not price: the vision tower (the
+    text path only, as for the other multimodal entries), the dfly drafter the config
+    describes (no speculator is stated), the standalone iHC post that precedes an Engram
+    layer's lookup and layer 0's standalone pre, the compressed indexer's tail cache and
+    two-stage group selection, and the MRoPE section split."""
+    if raw.get("model_type") != "hy_v4_flash":
+        raise DeriveError(f"{model}: {HY_V4_FLASH_ARCH} with model_type "
+                          f"{raw.get('model_type')!r}, not hy_v4_flash")
+    if not raw.get("vision_config"):
+        # Without a vision tower vLLM keeps HYV4FlashForCausalLM (configs.py:66-71), a
+        # checkpoint this handler has not read.
+        raise DeriveError(f"{model}: {HY_V4_FLASH_ARCH} with no vision_config")
+    if not cfg.get("enable_ihc"):
+        raise DeriveError(f"{model}: enable_ihc is off, a layout this handler has not read")
+    if not cfg.get("gated_mla") or cfg.get("gating_type") != "elementwise":
+        raise DeriveError(f"{model}: only the elementwise-gated MLA is read here")
+    if not cfg.get("sandwich_norm"):
+        raise DeriveError(f"{model}: sandwich_norm is off, a layout this handler has not read")
+
+    hidden = int(require(cfg, "hidden_size", model))
+    layers = int(require(cfg, "num_layers", model))
+    act = DTYPE_WIDTHS[base_dtype(cfg, raw, model)]
+    fp32 = DTYPE_WIDTHS["fp32"]
+
+    attn_types = cfg.get("layer_types") or []
+    mlp_types = cfg.get("mlp_layer_types") or []
+    if len(attn_types) != layers or len(mlp_types) != layers:
+        raise DeriveError(f"{model}: layer_types and mlp_layer_types must each have "
+                          f"{layers} entries")
+
+    hc = int(require_key(cfg, "hc_mult", model))
+    if hc < 2:
+        raise DeriveError(f"{model}: iHC needs at least two residual streams, not {hc}")
+    bundle = hc * hidden * act
+
+    def traffic(role, nbytes):
+        return {"op": "Elementwise", "role": role, "bytes_per_token": int(nbytes)}
+
+    def fp32_gemm(role, n, k):
+        return dict(gemm(role, n, k), weight_dtype="fp32")
+
+    # One fused post+pre boundary (ops.hy_v4_ihc_boundary): read the sub-block output,
+    # the bundle and the FP32 post gates; write the bundle, the next post gates and the
+    # normed sub-block input. The projection's own read of the bundle is the GEMM's.
+    boundary_bytes = hidden * act + bundle + hc * fp32 + bundle + hc * fp32 + hidden * act
+
+    def boundary(side):
+        return [fp32_gemm(f"hc_{side}_fn", 2 * hc, hc * hidden),
+                traffic(f"hc_{side}_mix", boundary_bytes)]
+
+    # Attention geometry. Both kinds share the latent ranks and the per-head widths; only
+    # the query head count differs (configs.py: swa_* mirror the dsa widths here).
+    q_lora = int(require_key(cfg, "q_lora_rank", model))
+    kv_lora = int(require(cfg, "kv_lora_rank", model))
+    rope = int(require(cfg, "qk_rope_head_dim", model))
+    nope = int(require(cfg, "qk_nope_head_dim", model))
+    v_dim = int(require(cfg, "v_head_dim", model))
+    for key, want in (("swa_qk_rope_head_dim", rope), ("swa_qk_nope_head_dim", nope),
+                      ("swa_v_head_dim", v_dim)):
+        if int(cfg.get(key, want)) != want:
+            raise DeriveError(f"{model}: {key} differs from the sparse layers', which "
+                              f"this handler does not price")
+    heads = {"dsa": int(require(cfg, "num_q_heads", model)),
+             "swa": int(require_key(cfg, "swa_num_attention_heads", model))}
+    window = int(require(cfg, "sliding_window", model))
+    topk = int(require(cfg, "index_topk", model))
+
+    def indexer():
+        n_idx = int(require_key(cfg, "compressed_indexer_num_attention_heads", model))
+        d_idx = int(require_key(cfg, "compressed_indexer_head_dim", model))
+        ratio = int(require_key(cfg, "compressed_indexer_compress_ratio", model))
+        # Per pooled group of `ratio` keys, amortized a token: the FP32 value and gate
+        # projection written and read back, the FP32 position table read, the bf16 key
+        # read and the pooled key written. Counted from the module's shapes; the pooling
+        # kernel itself has not been read.
+        pool = (d_idx * act + 2 * 2 * d_idx * fp32 + d_idx * fp32
+                + (d_idx * act) // ratio)
+        return [
+            gemm("index_wq_b", n_idx * d_idx, q_lora),
+            gemm("index_weights_proj", n_idx, hidden),
+            gemm("index_wk", d_idx, hidden),
+            traffic("index_k_norm", 2 * d_idx * act),
+            fp32_gemm("index_kpool_compress_gate", 2 * d_idx, d_idx),
+            traffic("index_kpool_compress", pool),
+            {"op": "Attention", "holds_engine_kv": False, "role": "block_index_scores",
+             "kind": "sparse_mla", "n_q": n_idx, "n_kv": 1, "d_h": d_idx,
+             "compress_ratio": ratio},
+        ]
+
+    def attention_side(kind):
+        h = heads[kind]
+        main = {"op": "Attention", "holds_engine_kv": True, "kind": "sparse_mla",
+                "n_q": h, "n_kv": 1, "d_h": kv_lora + rope, "kv_lora_rank": kv_lora,
+                "qk_rope_head_dim": rope, "sinks": True}
+        if kind == "dsa":
+            main["index_topk"] = topk
+        else:
+            main["window"] = window
+        nodes = [
+            *boundary("attn"),
+            gemm("qkv_a_proj", q_lora + kv_lora + rope, hidden),
+            norm("q_a_layernorm"),
+            norm("kv_a_layernorm"),
+            gemm("q_b_proj", h * (nope + rope), q_lora),
+            *(indexer() if kind == "dsa" else []),
+            gemm("kv_b_proj", h * (nope + v_dim), kv_lora),
+            main,
+            gemm("mla_g_proj", h * v_dim, hidden),
+            # sigmoid(gate) * out: read both, write the product.
+            traffic("mla_output_gate", 3 * h * v_dim * act),
+            gemm("o_proj", hidden, h * v_dim),
+            collective("AllReduce", "attn_out"),
+        ]
+        if not (kind == "dsa" and cfg.get("dsa_skip_attn_post_norm")):
+            nodes.append(norm("post_attn_norm"))
+        return nodes
+
+    def mlp_side(kind):
+        nodes = boundary("ffn")
+        if kind == "dense":
+            nodes += [*dense_mlp(cfg, model, hidden), collective("AllReduce", "mlp_out")]
+        else:
+            nodes += [*moe_block(cfg, model, hidden, raw, family=HY_V4_FLASH_ARCH),
+                      collective("All2All", "moe_dispatch_combine"),
+                      collective("AllReduce", "mlp_out")]
+        return nodes + [norm("post_ffn_norm")]
+
+    # Engram. The ids are 1-based: layer i (0-based) carries one where i + 1 is listed.
+    engram_ids = [int(i) for i in cfg.get("engram_layer_ids") or []]
+    tables = cfg.get("engram_layer_head_vocab_sizes") or {}
+    if engram_ids:
+        ngram = int(require_key(cfg, "engram_max_ngram_size", model))
+        per_ngram = int(require_key(cfg, "engram_n_head_per_ngram", model))
+        width = int(require_key(cfg, "engram_n_embed_per_ngram", model))
+        if width % per_ngram:
+            raise DeriveError(f"{model}: engram_n_embed_per_ngram {width} does not split "
+                              f"into {per_ngram} heads")
+        row_dim = width // per_ngram
+        n_heads = (ngram - 1) * per_ngram
+        # The tables are FP8 with UE8M0 scales only under engram_fp8_embedding.
+        if cfg.get("engram_fp8_embedding"):
+            raise DeriveError(f"{model}: FP8 Engram tables are not read here")
+        row_bytes = row_dim * act
+
+    def engram_side(layer_id):
+        sizes = tables.get(str(layer_id))
+        flat = [int(v) for group in (sizes or []) for v in group]
+        if len(flat) != n_heads:
+            raise DeriveError(f"{model}: Engram layer {layer_id} states {len(flat)} hash "
+                              f"tables for {n_heads} heads")
+        out = n_heads * row_bytes
+        return [
+            {"op": "Gather", "role": "engram_lookup", "rows": sum(flat),
+             "row_bytes": row_bytes, "rows_per_token": n_heads,
+             "out_bytes_per_token": out, "residency": "host",
+             "residency_control": "engram_cpu_offload", "shard": "heads"},
+            gemm("engram_wkv", (hc + 1) * hidden, n_heads * row_dim),
+            {**collective("AllReduce", "engram_wkv_out"),
+             "bytes_per_token": (hc + 1) * hidden * act},
+            traffic("engram_gate", bundle + (hc + 1) * hidden * act + bundle),
+        ]
+
+    kinds, sequence, seen = [], [], set()
+    for i, (a, m) in enumerate(zip(attn_types, mlp_types)):
+        attn = {"deepseek_sparse_attention": "dsa", "sliding_attention": "swa"}.get(a)
+        if attn is None:
+            raise DeriveError(f"{model}: unknown layer_types entry {a!r}")
+        if m not in ("dense", "sparse"):
+            raise DeriveError(f"{model}: unknown mlp_layer_types entry {m!r}")
+        mlp = "dense" if m == "dense" else "moe"
+        kid = f"{attn}_{mlp}"
+        engram = (i + 1) in engram_ids
+        if engram:
+            kid += f"_engram{i + 1}"
+        sequence.append(kid)
+        if kid in seen:
+            continue
+        seen.add(kid)
+        nodes = [*(engram_side(i + 1) if engram else []), *attention_side(attn),
+                 *mlp_side(mlp)]
+        kinds.append({"id": kid, "nodes": nodes, "edges": chain(nodes)})
+    missing = sorted(set(engram_ids) - set(range(1, layers + 1)))
+    if missing:
+        raise DeriveError(f"{model}: engram_layer_ids {missing} name no layer")
+
+    vocab = int(require(cfg, "vocab_size", model))
+    # The head collapses the streams and applies the final norm in one boundary op
+    # (hc.py:294-330, model.py:172): read the last output, the bundle and its post gates,
+    # write the normed hidden state. enable_lm_head_fp32 widens the logits, not the head's
+    # weights, which stay at the model dtype (hy_v4 nvidia/model.py:709-717).
+    head = [
+        fp32_gemm("hc_head_fn", hc, hc * hidden),
+        traffic("hc_head_mix", hidden * act + bundle + hc * fp32 + hidden * act),
+        gemm("lm_head", vocab, hidden),
+    ]
+    return kinds, compress(sequence), {"head": head}
+
+
 # --- Muse Spark -------------------------------------------------------------------
 # Every fact below is read from vLLM's Muse Spark model code at the pin, 3b3ffc97
 # (3b3ffc977c2acdaebfd3b02ac61ad88584266408): bare model.py is
@@ -10515,10 +10831,201 @@ def handler_qwen3_dspark(cfg, raw, model):
     return kinds, {"pattern": ["dspark_layer"], "repeat": layers}, extras
 
 
+# The dflash_config keys a Laguna DFlash drafter's configuration may state, each read by vLLM's
+# DFlashLagunaModel (model_executor/models/laguna_dflash.py@3b3ffc97) or by the DFlashQwen3Model
+# and speculator code it runs under: target_layer_ids (the capture layers and the fc's width,
+# laguna_dflash.py:81-86, 122-143), mask_token_id (:94), causal (_dflash_layer_causal,
+# qwen3_dflash.py:88-99@3b3ffc97, read for the backend by load_dflash_model, dflash/utils.py:24-33,
+# and the speculator, dflash/speculator.py:104-106), block_size (the block the checkpoint was trained
+# on, read by no vLLM code at the pin) and num_target_layers (the target's depth, which the engine
+# reads from the target instead, laguna_dflash.py:250-251). Any other key may change the draft and is
+# refused.
+LAGUNA_DFLASH_KEYS = frozenset({
+    "block_size", "causal", "mask_token_id", "num_target_layers", "target_layer_ids",
+})
+
+
+def handler_dflash_laguna(cfg, raw, model):
+    """Laguna's DFlash drafter (DFlashLagunaForCausalLM, vllm/model_executor/models/
+    laguna_dflash.py@3b3ffc97, registry.py:744), a checkpoint of its own that a deployment names
+    as its speculative draft model with method dflash. poolside/Laguna-S-2.1-DFlash is the case
+    in hand.
+
+    The graph is the drafter, stated as the speculator a kernel prices beside the target.
+    num_hidden_layers Laguna decoder layers (LagunaDecoderLayer, laguna.py:464-568@3b3ffc97, built
+    from the drafter's config, laguna_dflash.py:105-121): the input norm, the fused QKV
+    projection, the per-head Q and K norms and RoPE, the attention, the softplus output gate of
+    one g_proj row per head (gating "per-head", a ColumnParallelLinear, laguna.py:326-353), o_proj,
+    the post-attention norm and the dense SwiGLU MLP of intermediate_size (num_experts 0, so no
+    layer is sparse, laguna.py:518-538). vLLM requires one layer type for every layer
+    (_get_dflash_layer_types, laguna_dflash.py:44-60); every layer here is sliding-window over
+    sliding_window tokens, and CAUSAL: dflash_config.causal states it (_dflash_layer_causal,
+    qwen3_dflash.py:88-99), so each query reads its window, current token included, and not the
+    whole block. The stack runs ONCE a step over the block (parallel drafting,
+    DFlashSpeculatorConfig.parallel_drafting, dflash/config.py:14-20).
+
+    Before the pass, the context stack runs over the target's scheduled tokens (combine_hidden_states,
+    laguna_dflash.py:303-323): one RMSNorm per captured state (aux_hidden_norms, :126-134), the fc
+    projection of their concatenation (a ReplicatedLinear of len(target_layer_ids) x the target's
+    hidden width, :135-143) and the hidden norm. Then precompute_and_store_context_kv
+    (qwen3_dflash.py:778-830 over Laguna's _project_context_kv, laguna_dflash.py:175-207): every
+    layer's own input norm over the context states (one rms_norm over num_hidden_layers copies),
+    ONE batched projection of every layer's K and V (the layers' qkv_proj K and V rows stacked after
+    loading, _build_context_kv_buffers, :153-173, so those rows are resident twice), and each
+    layer's K norm, RoPE and cache insert. After the pass: the final norm and the target's lm_head.
+
+    NOT PRICED, each small: the token lookup, which reads the target's table (has_own_embed_tokens
+    False, :248); the softplus gate multiply and the norms' weight vectors; the drafter's own RoPE
+    table, resident once. THE HEAD IS THE TARGET'S: the checkpoint ships no lm_head
+    (has_own_lm_head False, :249; draft_vocab_size must equal the target's vocabulary, :252-258),
+    so the graph states one lm_head, as every graph must, aliased to the target's."""
+    def whole(v, key):
+        if isinstance(v, bool) or not isinstance(v, int):
+            raise DeriveError(f"{model}: {key} is {v!r}, not a whole number")
+        return v
+
+    def positive(v, key):
+        if whole(v, key) < 1:
+            raise DeriveError(f"{model}: {key} is {v}; this architecture needs at least 1")
+        return v
+
+    draft = cfg.get("dflash_config")
+    if not isinstance(draft, dict):
+        raise DeriveError(f"{model}: no dflash_config; the engine reads the capture layers and "
+                          f"the mask token from it")
+    unread = sorted(set(draft) - LAGUNA_DFLASH_KEYS)
+    if unread:
+        raise DeriveError(f"{model}: dflash_config states {unread}, which this handler does not "
+                          f"read; each changes the draft the engine builds")
+    # Causality: is_causal at the top level wins, then dflash_config.causal (_dflash_layer_causal,
+    # qwen3_dflash.py:88-99@3b3ffc97). Only a stated causal draft is priced here.
+    causal = cfg.get("is_causal", draft.get("causal"))
+    if causal is not True:
+        raise DeriveError(f"{model}: the draft's causality is {causal!r}; this handler prices the "
+                          f"causal draft that dflash_config.causal true states, whose queries read "
+                          f"their window and not the whole block")
+    # sample_from_anchor true is the anchor-first layout, K query rows a request rather than the
+    # fill-in block's K + 1 (DFlashSpeculatorConfig.sample_from_anchor and num_query_tokens,
+    # dflash/config.py:72-107@3b3ffc97), which the engine's plan does not state for dflash.
+    if cfg.get("sample_from_anchor", draft.get("sample_from_anchor", False)) is not False:
+        raise DeriveError(f"{model}: sample_from_anchor is set; vLLM then drafts anchor-first, "
+                          f"which this handler does not price")
+    hidden = positive(require(cfg, "hidden_size", model), "hidden_size")
+    layers = positive(require(cfg, "num_layers", model), "num_hidden_layers")
+    nq = positive(require(cfg, "num_q_heads", model), "num_attention_heads")
+    nkv = positive(require(cfg, "num_kv_heads", model), "num_key_value_heads")
+    dh = head_dim(cfg, model)
+    vocab = positive(require(cfg, "vocab_size", model), "vocab_size")
+    ffn = positive(require(cfg, "ffn_size", model), "intermediate_size")
+    if whole(require_key(cfg, "draft_vocab_size", model), "draft_vocab_size") != vocab:
+        raise DeriveError(f"{model}: draft_vocab_size differs from vocab_size; vLLM's Laguna DFlash "
+                          f"shares the target's lm_head and refuses the mismatch "
+                          f"(laguna_dflash.py:252-258@3b3ffc97)")
+    if cfg.get("attention_bias"):
+        raise DeriveError(f"{model}: attention_bias is set; this handler prices bias-free projections")
+    if cfg.get("hidden_act", "silu") != "silu":
+        raise DeriveError(f"{model}: hidden_act {cfg.get('hidden_act')!r}; this handler prices the "
+                          f"SwiGLU LagunaMLP")
+    if int(pick(cfg, "num_experts") or 0):
+        raise DeriveError(f"{model}: routed experts in a drafter this handler prices as dense")
+    for key in ("num_attention_heads_per_layer", "swa_attention_sink_enabled", "mlp_layer_types"):
+        if cfg.get(key):
+            raise DeriveError(f"{model}: {key} is set, which changes the draft layers this handler "
+                              f"prices")
+    gating = cfg.get("gating")
+    if gating != "per-head":
+        raise DeriveError(f"{model}: gating {gating!r}; this handler prices the per-head output "
+                          f"gate (one g_proj row per head)")
+    layer_types = cfg.get("layer_types")
+    if layer_types is None or len(layer_types) != layers or set(layer_types) != {"sliding_attention"}:
+        raise DeriveError(f"{model}: layer_types {layer_types!r}; this handler prices a draft whose "
+                          f"every layer is causal sliding-window attention")
+    window = positive(require(cfg, "sliding_window", model), "sliding_window")
+    windows = cfg.get("sliding_windows")
+    if windows is not None and set(windows) != {window}:
+        raise DeriveError(f"{model}: sliding_windows {windows!r} differs from sliding_window "
+                          f"{window}, which is the one vLLM reads (laguna.py:300-306@3b3ffc97)")
+    positive(draft.get("block_size"), "dflash_config.block_size")
+    if not 0 <= whole(draft.get("mask_token_id"), "dflash_config.mask_token_id") < vocab:
+        raise DeriveError(f"{model}: the mask token is outside the vocabulary")
+    targets = draft.get("target_layer_ids") or ()
+    if not targets:
+        raise DeriveError(f"{model}: dflash_config.target_layer_ids is empty, which vLLM refuses "
+                          f"(laguna_dflash.py:81-86@3b3ffc97)")
+    target_layers = positive(draft.get("num_target_layers"), "dflash_config.num_target_layers")
+    aux_layers = draft_aux_hidden_state_layers(cfg, model, target_layers, states=len(targets))
+    if aux_layers != sorted(int(t) + 1 for t in targets):
+        raise DeriveError(f"{model}: the capture layers {aux_layers} are not "
+                          f"dflash_config.target_layer_ids plus one; the fc's inputs would not be "
+                          f"the states the drafter was trained on")
+    if raw_quant(cfg, model) or raw_quant(raw, model):
+        raise DeriveError(f"{model}: a quantized Laguna DFlash checkpoint; this handler prices the "
+                          f"unquantized one")
+    base = base_dtype(cfg, raw, model)
+    act = DTYPE_WIDTHS[base]
+
+    def traffic(role, nbytes):
+        return dict(norm(role), bytes_per_token=int(nbytes))
+
+    attention = {"op": "Attention", "holds_engine_kv": True, "kind": "swa", "n_q": nq,
+                 "n_kv": nkv, "d_h": dh, "window": window}
+    layer = [
+        norm("input_norm"),
+        gemm("qkv_proj", (nq + 2 * nkv) * dh, hidden),
+        gemm("g_proj", nq, hidden),
+        # The per-head Q and K norms and RoPE over q and k.
+        traffic("qk_norm_rope", 2 * (nq + nkv) * dh * act),
+        attention,
+        gemm("o_proj", hidden, nq * dh),
+        collective("AllReduce", "attn_out"),
+        norm("post_attn_norm"),
+        *dense_mlp(cfg, model, hidden),
+        collective("AllReduce", "mlp_out"),
+    ]
+    context = [
+        # One RMSNorm per captured state, each read and written at the target's hidden width.
+        traffic("dflash_aux_hidden_norms", 2 * hidden * act * len(targets)),
+        gemm("dflash_fc", hidden, hidden * len(targets)),
+        traffic("dflash_hidden_norm", 2 * hidden * act),
+        # Every layer's input norm over the context states, one launch over num_hidden_layers copies.
+        traffic("dflash_context_input_norms", 2 * hidden * act * layers),
+        gemm("dflash_context_kv", layers * 2 * nkv * dh, hidden),
+    ]
+    for d in range(layers):
+        # The K norm, RoPE and the cache insert over the projected K and V.
+        context.append(traffic(f"dflash_context_kv_insert_{d}", 2 * 2 * nkv * dh * act))
+    kinds = [{"id": "dflash_layer", "nodes": layer, "edges": chain(layer)},
+             {"id": "dflash_context", "nodes": context, "edges": chain(context)}]
+    head = [traffic("final_norm", 2 * hidden * act), gemm("lm_head", vocab, hidden)]
+    extras = {
+        "global": {"architecture": raw["architectures"][0]},
+        "head": head,
+        "speculator": {
+            # dflash has no default draft length (a deployment must state one), so the graph
+            # states 1, the least a deployment can, as handler_dflash2 does.
+            "method": "dflash",
+            "num_spec_tokens": 1,
+            "drafting": "parallel_block",
+            "shares_target_head": True,
+            "stack": {"pattern": ["dflash_layer"], "repeat": layers},
+            "context_stack": {"pattern": ["dflash_context"], "repeat": 1},
+            "head": [traffic("dflash_final_norm", 2 * hidden * act),
+                     {**gemm("dflash_lm_head", vocab, hidden), "aliases": "head.lm_head"}],
+            "aux_hidden_state_layers": aux_layers,
+        },
+    }
+    return kinds, {"pattern": ["dflash_layer"], "repeat": layers}, extras
+
+
 HANDLERS = {
     "LlamaForCausalLM": handler_dense_placed,
     "LlamaForCausalLMEagle3": handler_llama_eagle3,
     "MistralForCausalLM": handler_dense,
+    "GraniteForCausalLM": handler_granite,
+    # Granite Vision 4: GraniteForCausalLM's decoder under text_config, with the deepstack
+    # injection on image rows unpriced (granite4_vision.py:232-296@3b3ffc97; see
+    # tower_granite4_vision). Its head ties as the text config says (:310-318).
+    "Granite4VisionForConditionalGeneration": handler_granite,
     "Qwen2ForCausalLM": handler_dense,
     "Qwen3ForCausalLM": handler_dense,
     # vLLM v0.33.0 builds Qwen3-VL's decoder as Qwen3LLMForCausalLM from text_config with
@@ -10576,6 +11083,7 @@ HANDLERS = {
     # architecture is routed to vllm.models.kimi_k3 in vLLM v0.34.0rc0 (registry.py:489-492).
     "KimiK31ForConditionalGeneration": handler_kimi_k3,
     "Glm5NextForConditionalGeneration": handler_glm5_next_placed,
+    HY_V4_FLASH_ARCH: handler_hy_v4_flash,
     # Muse Spark's language model is the text decoder of a multimodal checkpoint; the
     # vision and audio towers are not priced (modality text_decoder_of_multimodal).
     "MuseSparkForConditionalGeneration": handler_muse_spark,
@@ -10594,6 +11102,8 @@ HANDLERS = {
     # handler_dflash2_beam.
     "BeamForCausalLM": handler_beam,
     "DFlash2BeamDraftModel": handler_dflash2_beam,
+    # Laguna's causal DFlash drafter (poolside/Laguna-S-2.1-DFlash); see handler_dflash_laguna.
+    "DFlashLagunaForCausalLM": handler_dflash_laguna,
     # Kimi-K2.5 is a vision-language model whose TEXT decoder vLLM instantiates as
     # DeepseekV2ForCausalLM over config.text_config
     # (model_executor/models/kimi_k25.py:371-376, architectures=["DeepseekV2ForCausalLM"]),
@@ -11053,6 +11563,119 @@ def tower_pixtral(vc: dict[str, Any], raw: dict[str, Any], text_hidden: int, dty
                   parallel="tensor", embedding=emb, block=block, layers=int(L), projector=proj)
 
 
+# The QFormer vLLM builds in each Granite Vision projector, whatever the config's
+# qformer_config says (WindowQFormerDownsampler, granite4_vision.py:132-141@3b3ffc97); a config
+# whose block differs is refused, since the checkpoint would not load into that module.
+GRANITE4_VISION_QFORMER = {"hidden_size": None, "encoder_hidden_size": None, "num_attention_heads": None,
+                           "intermediate_size": 3072, "num_hidden_layers": 1, "cross_attention_frequency": 1}
+
+
+def _granite4_qformer(pre: str, H: int, text_hidden: int, q: int, w: int, reads: int) -> list[dict[str, Any]]:
+    """One WindowQFormerDownsampler (granite4_vision.py:112-216@3b3ffc97) over a tile: a
+    LayerNorm on the patches, a window of w x w patches with its learned positions, a
+    downsample to q x q query rows a window (reads input rows each) plus the learned queries, then
+    one Blip2 QFormer layer (blip2.py:79-424@3b3ffc97): self-attention among a window's queries,
+    cross-attention from them to the window's patches, the query MLP, each with a residual
+    LayerNorm, and out_linear into the text width. Every module is nn.Linear or nn.LayerNorm, so
+    the projector is replicated on every rank; its roles have no sharding entry.
+
+    Self-attention attends q*q rows of a window and cross-attention w*w keys a query; on the
+    output rows, with q*q rows a window, the pair counts are rows x q*q and rows x w*w, which
+    window states (the kernel counts each row attending window rows)."""
+    heads, inter = H // 64, GRANITE4_VISION_QFORMER["intermediate_size"]
+    out = "output_tokens"
+    return [
+        _norm(f"{pre}_norm", H, 2 * H),
+        _vnode("elementwise", f"{pre}_window_positions", bytes_per_row=3 * H * 2, params=w * w * H),
+        _vnode("elementwise", f"{pre}_downsample_queries", bytes_per_row=(reads + 2) * H * 2,
+               params=q * q * H, rows=out),
+        _norm(f"{pre}_qformer_ln", H, 2 * H, rows=out),
+        _gemm(f"{pre}_self_qkv", 3 * H, H, bias=True, rows=out),
+        _vnode("attention", f"{pre}_self_attn", n_heads=heads, d_h=64, window=q * q, rows=out),
+        _gemm(f"{pre}_self_out", H, H, bias=True, rows=out),
+        _norm(f"{pre}_self_ln", H, 2 * H, rows=out),
+        _gemm(f"{pre}_cross_q", H, H, bias=True, rows=out),
+        _gemm(f"{pre}_cross_kv", 2 * H, H, bias=True),
+        _vnode("attention", f"{pre}_cross_attn", n_heads=heads, d_h=64, window=w * w, rows=out),
+        _gemm(f"{pre}_cross_out", H, H, bias=True, rows=out),
+        _norm(f"{pre}_cross_ln", H, 2 * H, rows=out),
+        _gemm(f"{pre}_fc1", inter, H, bias=True, rows=out),
+        _vnode("elementwise", f"{pre}_act", bytes_per_row=2 * inter * 2, rows=out),
+        _gemm(f"{pre}_fc2", H, inter, bias=True, rows=out),
+        _norm(f"{pre}_mlp_ln", H, 2 * H, rows=out),
+        _gemm(f"{pre}_out", text_hidden, H, bias=True, rows=out),
+    ]
+
+
+def tower_granite4_vision(vc: dict[str, Any], raw: dict[str, Any], text_hidden: int, dtype: str,
+                          model: str) -> dict[str, Any]:
+    """Granite Vision 4's path (vllm/model_executor/models/granite4_vision.py@3b3ffc97): a SigLIP
+    tower built whole, every block run (return_all_hidden_states, :578-594) and no post norm or
+    pooling head (require_post_norm=False and use_head's False default, :489-494; siglip.py:
+    645-720), over 384-pixel LLaVA-Next tiles; then one WindowQFormerDownsampler for each
+    deepstack_layer_map entry, reading the block it names, and four reading
+    spatial_vision_layer, each sampling one corner of every 2x2 patch block (:502-526, :662-731).
+    SigLIP's linears are tensor-parallel and its patch embedding a replicated convolution
+    (siglip.py:260-497@3b3ffc97). Which block a projector reads does not change its cost.
+
+    Not priced: the eight levels' addition into the decoder's residual stream on image rows,
+    as Qwen3-VL's deepstack is not (inference-sim/inference-sim#2751); the image_newline rows
+    and the unpadding of the anyres grid, which change an image's tokens by its rows of tiles;
+    and the levels packed eight wide in what the encoder hands the decoder."""
+    H, I, nh, L, p, img = _need(vc, ("hidden_size", "intermediate_size", "num_attention_heads",
+                                     "num_hidden_layers", "patch_size", "image_size"), model)
+    H, L, side = int(H), int(L), int(img) // int(p)
+    if vc.get("hidden_act", "gelu_pytorch_tanh") != "gelu_pytorch_tanh":
+        raise DeriveError(f"{model}: vision hidden_act {vc.get('hidden_act')!r}; SigLIP is priced at gelu_pytorch_tanh")
+    if raw.get("vision_feature_select_strategy") != "full":
+        # "default" drops a row SigLIP does not have, and the window then fails vLLM's assertion (:194-197).
+        raise DeriveError(f"{model}: vision_feature_select_strategy {raw.get('vision_feature_select_strategy')!r}; "
+                          f"only 'full' runs on a SigLIP tile")
+    qf = raw.get("qformer_config") or {}
+    want = dict(GRANITE4_VISION_QFORMER, hidden_size=H, encoder_hidden_size=H, num_attention_heads=H // 64)
+    off = {k: (qf.get(k), v) for k, v in want.items() if k in qf and qf[k] != v}
+    if H % 64 or off:
+        raise DeriveError(f"{model}: qformer_config {off} differs from the QFormer vLLM builds "
+                          f"(granite4_vision.py:132-141@3b3ffc97)")
+    rate = str(raw.get("downsample_rate", ""))
+    try:
+        q, w = (int(x) for x in rate.split("/"))
+    except ValueError:
+        raise DeriveError(f"{model}: downsample_rate {rate!r} is not q/w") from None
+    if not 0 < q <= w or side % w:
+        raise DeriveError(f"{model}: downsample_rate {rate!r} needs 0 < q <= w and w dividing the {side}-patch side")
+    spatial = raw.get("spatial_target_layers") or []
+    if spatial and (not raw.get("use_spatial_sampling") or len(spatial) != 4 or 2 * q != w):
+        # SpatialOffsetDownsampler keeps one patch of each 2x2 block, so its query side is half
+        # the window's, and vLLM builds exactly four of them (:90-109, :517-526).
+        raise DeriveError(f"{model}: spatial sampling needs four spatial_target_layers and a q/w of 1/2, "
+                          f"got {spatial!r} at {rate!r}")
+    text_layers = int(require(text_config(raw), "num_layers", model))
+    ds = raw.get("deepstack_layer_map") or []
+    for pair in ds:
+        if (not isinstance(pair, list) or len(pair) != 2 or not -L - 1 <= int(pair[0]) <= L
+                or not 0 <= int(pair[1]) < text_layers):
+            raise DeriveError(f"{model}: deepstack_layer_map entry {pair!r} names no tower block or decoder layer")
+    targets = [int(x[1]) for x in ds] + [int(x) for x in spatial]
+    if any(not 0 <= t < text_layers for t in targets) or len(set(targets)) != len(targets):
+        raise DeriveError(f"{model}: the levels' decoder layers {targets} must be distinct layers of {text_layers}")
+    merge = (w // q) ** 2
+    emb = [_gemm("patch_embed", H, int(vc.get("num_channels", 3)) * int(p) * int(p), bias=True),
+           _vnode("elementwise", "pos_embed", bytes_per_row=2 * H * 2, params=side * side * H)]
+    block = _vit_block(H, int(nh), H // int(nh), int(I), qkv_bias=True, o_bias=True, mlp_bias=True,
+                       gated=False, norm_params=4 * H)
+    proj: list[dict[str, Any]] = []
+    for i in range(len(ds)):
+        proj += _granite4_qformer(f"layerwise{i}", H, text_hidden, q, w, reads=merge)
+    for i in range(len(spatial)):
+        proj += _granite4_qformer(f"spatial{i}", H, text_hidden, q, w, reads=1)
+    proj.append(_vnode("elementwise", "image_newline", bytes_per_row=2 * len(targets) * text_hidden * 2,
+                       params=text_hidden if raw.get("use_image_newline_parameter") else 0, rows="output_tokens"))
+    return _tower(vc, text_hidden, dtype, patch=int(p), temporal=1, channels=int(vc.get("num_channels", 3)),
+                  merge=merge, parallel="tensor", embedding=emb, block=block, layers=L, projector=proj,
+                  tile=int(img))
+
+
 # Architecture -> (builder, the audio tower the source also carries, if any).
 TOWER_BUILDERS = {
     "KimiK25ForConditionalGeneration": lambda *a: tower_moonvit(*a, v2=False),
@@ -11065,6 +11688,7 @@ TOWER_BUILDERS = {
     "DeepseekV41ForCausalLM": tower_deepseek_v41,
     "Gemma4ForConditionalGeneration": tower_gemma4,
     "Llama4ForConditionalGeneration": tower_llama4,
+    "Granite4VisionForConditionalGeneration": tower_granite4_vision,
     "MiniMaxM3SparseForConditionalGeneration": tower_minimax_m3,
     "MuseSparkForConditionalGeneration": tower_muse_spark,
     "Inkling2ForConditionalGeneration": tower_inkling2,
@@ -11078,6 +11702,8 @@ UNPRICED_IMAGE_TOWERS = {
                                          "inference-sim/inference-sim#2477"),
     "InklingForConditionalGeneration": ("the hmlp tower's layer widths come from a planner that has been read, "
                                         "not run", ENCODER_ISSUES["inkling"]),
+    HY_V4_FLASH_ARCH: ("the hy_v4 vision encoder has no tower builder yet; the text path is priced",
+                       "inference-sim/inference-sim#3082"),
 }
 AUDIO_TOWERS = {
     "MuseSparkForConditionalGeneration": "a ConvNeXt-style stack with depthwise convolutions, which have no primitive",

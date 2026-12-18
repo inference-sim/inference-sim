@@ -51,6 +51,7 @@ import (
 
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine"
 	"github.com/inference-sim/inference-sim/substrate/contracts/kernel"
+	"github.com/inference-sim/inference-sim/substrate/contracts/spec/coefficient"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/deployment"
 	"github.com/inference-sim/inference-sim/substrate/load"
 
@@ -158,6 +159,11 @@ type pool struct {
 	// offload is the deployment's offload block as the engine block's kv_offload, nil when it
 	// states none (offloadOf).
 	offload *yaml.Node
+	// bufferedTiers is the set of secondary-tier device classes the deployment marked direct_io:
+	// false, which the pricer routes through the kernel's buffered (page-cache) regime
+	// (TierTimeBuffered; inference-sim#2462). nil or empty means every tier is O_DIRECT, the
+	// default, so a scenario that states no direct_io prices exactly as before (INV-6).
+	bufferedTiers map[string]bool
 }
 
 // open opens the spec's pool through core/kernelmodel, as the compatibility engine opens it.
@@ -241,7 +247,7 @@ func open(s engine.Spec, given *load.Data) (pool, error) {
 	if i := s.Pool; i >= 0 && i < len(shape.PoolOffloads) {
 		poolOffload, poolConnector = shape.PoolOffloads[i], shape.PoolPDConnectors[i]
 	}
-	off, err := offloadOf(m, poolOffload)
+	off, buffered, err := offloadOf(m, poolOffload)
 	if err != nil {
 		return pool{}, fmt.Errorf("vllmengine: %s: %w", filepath.Base(path), err)
 	}
@@ -259,7 +265,7 @@ func open(s engine.Spec, given *load.Data) (pool, error) {
 	}
 	return pool{model: m, resolved: resolved, blocks: blocks, kvBytes: kvBytes, kvPage: kvPage, maxModelLen: st.MaxModelLen, engine: node, pp: max(par.PP, 1), dp: max(par.DP, 1), dcp: max(par.DCP, 1),
 		externalLB: max(par.DP, 1) > 1 && m.ResolveDPLoadBalancing(par) == deployment.DPLBExternal,
-		role:       m.Role(), connector: poolConnector, offload: off}, nil
+		role:       m.Role(), connector: poolConnector, offload: off, bufferedTiers: buffered}, nil
 }
 
 // offloadIssue tracks the offload connectors and options the engine does not model (the tier-4
@@ -274,6 +280,11 @@ const (
 // cpuTier is the catalog device class of host DRAM, the OffloadingConnector's CPU tier.
 const cpuTier = "cpu_dram"
 
+// simpleConnector is vLLM's SimpleCPUOffloadConnector (core/vllm simpleoffload.go, #2604/#3114): one
+// host tier whose medium its single tier's device selects — cpu_dram is the cpu backend, a local
+// disk device class the disk backend.
+const simpleConnector = "SimpleCPUOffloadConnector"
+
 // offloadOf maps a deployment's offload block onto the engine block's kv_offload, or refuses what
 // the engine does not model. The OffloadingConnector's kv_connector_extra_config is its CPU tier:
 // cpu_bytes_to_use is the tier's bytes, the engine's, which vLLM divides among its workers'
@@ -286,44 +297,63 @@ const cpuTier = "cpu_dram"
 // latent layout, offloading/config.py:187-198@3b3ffc97).
 // The tier's bytes are not reduced by the host memory the model holds (DeepSeek-V4.1's engram
 // tables), and the engram's PCIe reads are not charged: a documented deviation, issue 1924.
-func offloadOf(m *kernelmodel.Model, o *deployment.Offload) (*yaml.Node, error) {
+func offloadOf(m *kernelmodel.Model, o *deployment.Offload) (*yaml.Node, map[string]bool, error) {
 	if o == nil {
-		return nil, nil
+		return nil, nil, nil
 	}
-	if o.Connector != "" && o.Connector != "OffloadingConnector" {
-		return nil, fmt.Errorf("offload.connector %q is not built by this vLLM engine, which runs vLLM's "+
-			"OffloadingConnector (%s)", o.Connector, offloadIssue)
+	if o.Connector != "" && o.Connector != "OffloadingConnector" && o.Connector != simpleConnector {
+		return nil, nil, fmt.Errorf("offload.connector %q is not built by this vLLM engine, which runs vLLM's "+
+			"OffloadingConnector and SimpleCPUOffloadConnector (%s)", o.Connector, offloadIssue)
 	}
 	if o.PrefetchDepth != 0 {
-		return nil, fmt.Errorf("offload.prefetch_depth %d is not a vLLM setting: the OffloadingConnector loads a hit "+
+		return nil, nil, fmt.Errorf("offload.prefetch_depth %d is not a vLLM setting: the OffloadingConnector loads a hit "+
 			"when the scheduler admits the request (%s)", o.PrefetchDepth, prefetchIssue)
+	}
+	if o.Connector == simpleConnector {
+		n, err := simpleOffloadNode(m, o)
+		return n, nil, err
 	}
 	var cpu int64
 	var secondary []map[string]any
+	// buffered is the set of secondary-tier device classes stated direct_io: false, which the
+	// pricer routes through TierTimeBuffered (inference-sim#2462); nil when every tier is O_DIRECT.
+	var buffered map[string]bool
 	for i, t := range o.Tiers {
 		if i == 0 && t.Device == cpuTier {
+			if t.DirectIO != nil {
+				return nil, nil, fmt.Errorf("offload.tiers[%d] (%s): direct_io is a file-system secondary tier's O_DIRECT axis; "+
+					"the %s primary tier is host DRAM and has no O_DIRECT probe, so drop it", i, cpuTier, cpuTier)
+			}
 			cpu = t.Bytes
 			continue
 		}
 		if i == 0 || o.Spec != "TieringOffloadingSpec" {
-			return nil, fmt.Errorf("offload.tiers[%d] (%q): the first tier is the OffloadingConnector's %s tier, and a "+
+			return nil, nil, fmt.Errorf("offload.tiers[%d] (%q): the first tier is the OffloadingConnector's %s tier, and a "+
 				"tier below it is TieringOffloadingSpec's (%s)", i, t.Device, cpuTier, secondaryTierIssue)
 		}
-		tier, err := deviceTierOf(m, i, t)
+		isBuffered := t.DirectIO != nil && !*t.DirectIO
+		tier, err := deviceTierOf(m, i, t, isBuffered)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
+		}
+		if isBuffered {
+			if buffered == nil {
+				buffered = map[string]bool{}
+			}
+			buffered[t.Device] = true
 		}
 		secondary = append(secondary, tier)
 	}
 	if cpu <= 0 {
-		return nil, fmt.Errorf("offload states no %s tier: the OffloadingConnector's tier is host DRAM "+
+		return nil, nil, fmt.Errorf("offload states no %s tier: the OffloadingConnector's tier is host DRAM "+
 			"(cpu_bytes_to_use, required by vLLM, cpu/spec.py:174-178@3b3ffc97)", cpuTier)
 	}
 	opts, err := engineconfig.DecodeConnectorOptions(o.ConnectorOptions)
 	if err != nil {
-		return nil, fmt.Errorf("offload.connector_options: %w", err)
+		return nil, nil, fmt.Errorf("offload.connector_options: %w", err)
 	}
 	bpc := 0
+	var promptOnly *bool
 	if opts != nil {
 		bpc = opts.BlocksPerChunk
 		// A p2p tier sits on no device, so it is stated in the connector's own options, as vLLM states it
@@ -331,28 +361,30 @@ func offloadOf(m *kernelmodel.Model, o *deployment.Offload) (*yaml.Node, error) 
 		// (core/vllm offloadtiers_p2p.go) and refuses what it cannot run.
 		for i, t := range opts.SecondaryTiers {
 			if t["type"] != "p2p" {
-				return nil, fmt.Errorf("offload.connector_options.secondary_tiers[%d]: %v is not a tier on no device: only "+
+				return nil, nil, fmt.Errorf("offload.connector_options.secondary_tiers[%d]: %v is not a tier on no device: only "+
 					"p2p is stated here, and a tier on a catalog device is one of offload.tiers (%s)", i, t["type"], secondaryTierIssue)
 			}
 			if o.Spec != "TieringOffloadingSpec" {
-				return nil, fmt.Errorf("offload.connector_options.secondary_tiers[%d]: a p2p tier is TieringOffloadingSpec's, "+
+				return nil, nil, fmt.Errorf("offload.connector_options.secondary_tiers[%d]: a p2p tier is TieringOffloadingSpec's, "+
 					"and the offload's spec is %q (%s)", i, o.Spec, secondaryTierIssue)
 			}
 			secondary = append(secondary, t)
 		}
-		*opts = engineconfig.ConnectorOptions{BlocksPerChunk: opts.BlocksPerChunk, SecondaryTiers: opts.SecondaryTiers}
+		promptOnly = opts.OffloadPromptOnly
+		*opts = engineconfig.ConnectorOptions{BlocksPerChunk: opts.BlocksPerChunk, SecondaryTiers: opts.SecondaryTiers,
+			OffloadPromptOnly: opts.OffloadPromptOnly}
 		if again, _ := engineconfig.DecodeConnectorOptions(o.ConnectorOptions); again != nil && !reflect.DeepEqual(*again, *opts) {
-			return nil, fmt.Errorf("offload.connector_options: only blocks_per_chunk and secondary_tiers are OffloadingConnector "+
+			return nil, nil, fmt.Errorf("offload.connector_options: only blocks_per_chunk, secondary_tiers and offload_prompt_only are OffloadingConnector "+
 				"options (%s)", offloadIssue)
 		}
 	}
 	perBlock, err := offloadBytesPerBlock(m)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	e, err := m.Engine()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	c := map[string]any{
 		"connector":       "OffloadingConnector",
@@ -374,8 +406,78 @@ func offloadOf(m *kernelmodel.Model, o *deployment.Offload) (*yaml.Node, error) 
 	if bpc > 0 {
 		c["block_size"] = bpc * e.BlockSize
 	}
+	if promptOnly != nil {
+		c["offload_prompt_only"] = *promptOnly
+	}
 	if len(secondary) > 0 {
 		c["secondary_tiers"] = secondary
+	}
+	var n yaml.Node
+	if err := n.Encode(c); err != nil {
+		return nil, nil, err
+	}
+	return &n, buffered, nil
+}
+
+// simpleOffloadNode emits the engine block for vLLM's SimpleCPUOffloadConnector (#2604/#3114): one
+// host tier, every block offloaded, LRU. Its single tier's device picks the backend — cpu_dram is
+// the cpu backend (host DRAM), and a local disk device class (e.g. nvme_gen4_local) the disk
+// backend, a file-backed pool whose CPU-mediated transfers the kernel prices at that device. An
+// object-store tier is refused (the disk backend is a local file). lazy_offload is the connector's
+// lazy mode, stated as offload.spec: "lazy" (eager, vLLM's default, when unstated). Mirrors
+// core/build simpleOffloadBlock so run and emit agree.
+func simpleOffloadNode(m *kernelmodel.Model, o *deployment.Offload) (*yaml.Node, error) {
+	if o.Spec != "" && o.Spec != "lazy" && o.Spec != "eager" {
+		return nil, fmt.Errorf("offload.spec %q: the SimpleCPUOffloadConnector has no offloading spec; state "+
+			"\"lazy\" for lazy_offload, \"eager\" or nothing for its default (%s)", o.Spec, offloadIssue)
+	}
+	if o.EvictionPolicy != "" && o.EvictionPolicy != "lru" {
+		return nil, fmt.Errorf("offload.eviction_policy %q: the SimpleCPUOffloadConnector's pool is LRU (%s)", o.EvictionPolicy, offloadIssue)
+	}
+	if opts, err := engineconfig.DecodeConnectorOptions(o.ConnectorOptions); err != nil {
+		return nil, fmt.Errorf("offload.connector_options: %w", err)
+	} else if opts != nil {
+		return nil, fmt.Errorf("offload.connector_options is not a SimpleCPUOffloadConnector setting: it offloads "+
+			"prompt and generated blocks alike and takes no OffloadingConnector options; drop it (%s)", offloadIssue)
+	}
+	if len(o.Tiers) != 1 {
+		return nil, fmt.Errorf("offload: the SimpleCPUOffloadConnector has exactly one host tier (%s for the cpu "+
+			"backend, or a local disk device for the disk backend), got %d (%s)", cpuTier, len(o.Tiers), offloadIssue)
+	}
+	t := o.Tiers[0]
+	perBlock, err := offloadBytesPerBlock(m)
+	if err != nil {
+		return nil, err
+	}
+	c := map[string]any{
+		"connector":       simpleConnector,
+		"cpu_bytes":       t.Bytes,
+		"bytes_per_block": perBlock,
+		"workers":         m.WorldSize(),
+	}
+	if o.Spec == "lazy" {
+		c["lazy_offload"] = true
+	}
+	if t.Device != cpuTier { // disk backend
+		if objectStores[t.Device] {
+			return nil, fmt.Errorf("offload.tiers[0] (%q): the SimpleCPUOffloadConnector's disk backend is a local "+
+				"file-backed pool, not an object store; state %s (cpu backend) or a local disk device (%s)", t.Device, cpuTier, offloadIssue)
+		}
+		// The disk device must be one the kernel can price both ways, as a secondary tier must be.
+		for _, toTier := range []bool{true, false} {
+			dir := kernel.DirectionFromTier
+			if toTier {
+				dir = kernel.DirectionToTier
+			}
+			if d := m.Kernel().TierTime(t.Device, dir, 1<<20, 1); d >= time.Duration(math.MaxInt64/2) {
+				return nil, fmt.Errorf("offload.tiers[0] (%q): the kernel cannot price a move %s the SimpleCPUOffloadConnector "+
+					"disk backend's device: the catalog names no such device, or it has no offload_tier_%s_* coefficients "+
+					"for the hardware (%s)", t.Device, map[bool]string{true: "to", false: "from"}[toTier], t.Device, secondaryTierIssue)
+			}
+		}
+		c["kv_offload_backend"] = "disk"
+		c["disk_capacity_bytes"] = t.Bytes
+		c["disk_device_class"] = t.Device
 	}
 	var n yaml.Node
 	if err := n.Encode(c); err != nil {
@@ -398,19 +500,42 @@ var objectStores = map[string]bool{"s3": true}
 //
 // On a file system it is the fs tier. The deployment states no root_dir: the tier's files are under
 // one named by the device, and which engines share them is the simulator's (core/vllm.TierStorage).
+// buffered is the tier's direct_io: false, its buffered (page-cache) I/O regime: it changes no
+// engine-config key (vLLM has no direct_io field, so the tier runs identically), only how the
+// transfer is priced (the caller routes a buffered tier's jobs through TierTimeBuffered and probes
+// it there up front, refusing a device the buffered regime cannot price; inference-sim#2462).
 //
 // On an object store it is the obj tier (ObjTierManager, vllm/v1/kv_offload/tiering/obj/manager.py:134-145@3b3ffc97), in a bucket named by the
 // device, which the simulator shares between engines as it shares an fs tier's files
 // (core/vllm.TierBuckets). ObjStoreConfig requires an endpoint_override (tiering/obj/config.py:43@3b3ffc97); a
 // simulated bucket is reached at no address, so the engine is given the device's name as one, a
 // value no simulated outcome depends on.
-func deviceTierOf(m *kernelmodel.Model, i int, t deployment.Tier) (map[string]any, error) {
+func deviceTierOf(m *kernelmodel.Model, i int, t deployment.Tier, buffered bool) (map[string]any, error) {
+	if objectStores[t.Device] && t.DirectIO != nil {
+		// direct_io is a file-system tier's O_DIRECT axis; an object store is reached through the obj
+		// tier, which has no O_DIRECT probe, so a stated value is refused rather than ignored (R1).
+		return nil, fmt.Errorf("offload.tiers[%d] (%q): direct_io is a file-system tier's O_DIRECT axis; this device is an "+
+			"object store, reached through the obj tier, which has no O_DIRECT probe, so drop it (%s)", i, t.Device, secondaryTierIssue)
+	}
 	for _, toTier := range []bool{true, false} {
 		dir := kernel.DirectionFromTier
 		if toTier {
 			dir = kernel.DirectionToTier
 		}
-		if d := m.Kernel().TierTime(t.Device, dir, 1<<20, 1); d >= time.Duration(math.MaxInt64/2) {
+		// A buffered tier (direct_io: false) is priced in the page-cache regime, so it is probed
+		// there too: a scenario that carries no host_page_cache_copy_rate is then refused up front
+		// (TierTimeBuffered's sentinel) rather than silently priced as O_DIRECT (inference-sim#2462).
+		d := m.Kernel().TierTime(t.Device, dir, 1<<20, 1)
+		if buffered {
+			d = m.Kernel().TierTimeBuffered(t.Device, dir, 1<<20, 1)
+		}
+		if d >= time.Duration(math.MaxInt64/2) {
+			if buffered {
+				return nil, fmt.Errorf("offload.tiers[%d] (%q, direct_io: false): the kernel cannot price a buffered-I/O move %s it: "+
+					"the catalog names no such device, or the coefficients carry no offload_tier_%s_* entries, or no %s, for the "+
+					"hardware (the registry set cost-model-offload-tiers; %s)", i, t.Device,
+					map[bool]string{true: "to", false: "from"}[toTier], t.Device, coefficient.HostPageCacheCopyRate, secondaryTierIssue)
+			}
 			return nil, fmt.Errorf("offload.tiers[%d] (%q): the kernel cannot price a move %s it: the catalog names no "+
 				"such device, or the coefficients carry no offload_tier_%s_* entries for the hardware (%s)", i, t.Device,
 				map[bool]string{true: "to", false: "from"}[toTier], t.Device, secondaryTierIssue)
@@ -844,7 +969,7 @@ func pricerFor(s engine.Spec, data *load.Data) (vllm.Pricer, error) {
 
 // pricerOf is the kernel's pricing for an opened pool.
 func pricerOf(p pool) vllm.Pricer {
-	k := kernelPricer{m: p.model}
+	k := kernelPricer{m: p.model, bufferedTiers: p.bufferedTiers}
 	if per, err := offloadBytesPerBlock(p.model); err == nil {
 		k.blockBytes = per
 	}
@@ -866,6 +991,11 @@ type kernelPricer struct {
 	// groupBytes are, by pipeline rank and KV cache group, the bytes a worker copies for one
 	// block of the group (offloadGroupBytes); nil prices every block at blockBytes.
 	groupBytes [][]int64
+	// bufferedTiers is the set of secondary-tier device classes the deployment marked direct_io:
+	// false (offloadOf): TierTransferTime prices a job to or from one of them through the kernel's
+	// buffered (page-cache) regime (TierTimeBuffered) instead of O_DIRECT (inference-sim#2462). nil
+	// or empty means every tier is O_DIRECT, so pricing is byte-identical to before (INV-6).
+	bufferedTiers map[string]bool
 }
 
 // StepTime implements core/vllm.Pricer.
@@ -892,8 +1022,13 @@ func (k kernelPricer) TransferTime(t engine.Transfer) engine.Duration {
 // TierTransferTime implements core/vllm.TierPricer: a secondary tier's job of bytes between the CPU
 // tier and its catalog device, t.Move.Tier, as the kernel prices that device (TierTime, one at a
 // time). TierTime's contract is a GPU<->tier move; the job crosses the same device and host link,
-// as core/build prices the compatibility engine's tier jobs.
+// as core/build prices the compatibility engine's tier jobs. A tier the deployment marked direct_io:
+// false is priced in the buffered (page-cache) regime instead -- the device transfer in series with
+// a host page-cache copy (TierTimeBuffered; inference-sim#2462); every other tier is O_DIRECT.
 func (k kernelPricer) TierTransferTime(t engine.Transfer, bytes int64) engine.Duration {
+	if k.bufferedTiers[t.Move.Tier] {
+		return engine.Duration(k.m.TierTransferTicksOfBuffered(t.Move.Tier, t.Kind == engine.TransferStore, bytes, int64(t.Blocks)))
+	}
 	return engine.Duration(k.m.TierTransferTicksOf(t.Move.Tier, t.Kind == engine.TransferStore, bytes, int64(t.Blocks)))
 }
 

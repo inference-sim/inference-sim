@@ -170,6 +170,11 @@ type Manager struct {
 	// inflight is _inflight_promotion_keys; promotionFailed is _promotion_failed_requests.
 	inflight        map[Key]bool
 	promotionFailed map[string]bool
+	// pending accumulates the secondary tiers' KV events drained each OnStepEnd, until the connector
+	// hands them to the engine (tierEvents). The primary (CPU) tier's events are published by the
+	// offloading scheduler directly (offloading.Scheduler.TakeEvents), not here, so this holds the
+	// secondary tiers' stores alone.
+	pending []Event
 }
 
 // New is TieringOffloadingManager.__init__ (kv_offload/tiering/manager.py:434-520@3b3ffc97). clock is time.monotonic on the
@@ -1078,7 +1083,19 @@ func (m *Manager) OnStepEnd(ts []Transfer) StepResult {
 			m.CompleteLoad(t.Keys, t.Req)
 		}
 	}
-	return StepResult{Pending: m.HasPendingWork(), Events: m.TakeEvents(), Stats: m.Stats()}
+	// Keep vLLM's call order (has_pending_work, then take_events, then get_stats): the replay oracle
+	// checks the tier methods run in that sequence.
+	pending := m.HasPendingWork()
+	ev := m.TakeEvents()
+	m.pending = append(m.pending, ev...)
+	return StepResult{Pending: pending, Events: ev, Stats: m.Stats()}
+}
+
+// tierEvents drains the secondary tiers' events accumulated since the last call.
+func (m *Manager) tierEvents() []Event {
+	out := m.pending
+	m.pending = nil
+	return out
 }
 
 // OnScheduleEnd is on_schedule_end (kv_offload/tiering/manager.py:1680-1736@3b3ffc97), the last manager call of a step; it

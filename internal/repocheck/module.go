@@ -3,7 +3,11 @@ package repocheck
 import (
 	"archive/zip"
 	"bytes"
+	"fmt"
+	"io"
 	"io/fs"
+	"os"
+	"os/exec"
 	"path/filepath"
 
 	"golang.org/x/mod/module"
@@ -37,12 +41,13 @@ func NestedModules(repo string) ([]string, error) {
 	return out, err
 }
 
-// ModuleZipSize builds the module zip the way the proxy would (golang.org/x/mod/zip, which applies
-// the module's own file rules) and returns the sum of its uncompressed file sizes.
+// ModuleZipSize measures the uncompressed files in the module zip. In a Git checkout the
+// index supplies the paths and the working tree supplies the contents, so local edits count
+// but untracked files (including ignored build products) cannot affect the result.
 func ModuleZipSize(repo, modulePath string) (int64, error) {
 	var buf bytes.Buffer
 	v := module.Version{Path: modulePath, Version: "v0.0.0"}
-	if err := modzip.CreateFromDir(&buf, v, repo); err != nil {
+	if err := writeModuleZip(&buf, v, repo); err != nil {
 		return 0, err
 	}
 	zr, err := zip.NewReader(bytes.NewReader(buf.Bytes()), int64(buf.Len()))
@@ -55,3 +60,38 @@ func ModuleZipSize(repo, modulePath string) (int64, error) {
 	}
 	return total, nil
 }
+
+func writeModuleZip(w io.Writer, v module.Version, repo string) error {
+	// A linked worktree has a .git file. Only an exported tree lacks both forms.
+	if _, err := os.Lstat(filepath.Join(repo, ".git")); os.IsNotExist(err) {
+		return modzip.CreateFromDir(w, v, repo)
+	} else if err != nil {
+		return err
+	}
+	names, err := exec.Command("git", "-C", repo, "ls-files", "-z").Output()
+	if err != nil {
+		return fmt.Errorf("git ls-files: %w", err)
+	}
+	root, err := os.OpenRoot(repo)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = root.Close() }()
+	var files []modzip.File
+	for name := range bytes.SplitSeq(names, []byte{0}) {
+		if len(name) != 0 {
+			files = append(files, trackedFile{root, string(name)})
+		}
+	}
+	return modzip.Create(w, v, files)
+}
+
+// trackedFile lets x/mod/zip apply its normal exclusions to the tracked paths.
+type trackedFile struct {
+	root *os.Root
+	name string
+}
+
+func (f trackedFile) Path() string                 { return f.name }
+func (f trackedFile) Lstat() (fs.FileInfo, error)  { return f.root.Lstat(filepath.FromSlash(f.name)) }
+func (f trackedFile) Open() (io.ReadCloser, error) { return f.root.Open(filepath.FromSlash(f.name)) }

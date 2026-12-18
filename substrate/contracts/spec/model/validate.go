@@ -497,6 +497,10 @@ func (n Node) validate(p *validate.Problems, at string) {
 		p.Field(at+".prefill_qk_head_dim", "only an mla attention node states prefill widths")
 	}
 
+	if n.AttentionChunk != 0 && n.Op != OpAttention {
+		p.Field(at+".attention_chunk", "only a gqa attention node runs chunked local attention")
+	}
+
 	// conv_dilation spaces a short convolution's taps, so any other node that states it
 	// would price a convolution it does not run.
 	if n.ConvDilation != 0 && (n.Op != OpRecurrentUpdate || n.RecurrentKind != RecurrentShortConv) {
@@ -573,6 +577,17 @@ func (n Node) validate(p *validate.Problems, at string) {
 			case n.PrefillQKHeadDim <= n.QKRopeHeadDim:
 				p.Field(at+".prefill_qk_head_dim", "must exceed qk_rope_head_dim %d (the non-rope part is the rest), got %d",
 					n.QKRopeHeadDim, n.PrefillQKHeadDim)
+			}
+		}
+		// A chunk bounds a full-cache gqa read; it is not a window, so the two never meet.
+		if n.AttentionChunk != 0 {
+			switch {
+			case n.AttentionChunk < 0:
+				p.Field(at+".attention_chunk", "must be positive, got %d", n.AttentionChunk)
+			case n.AttentionKind != AttentionGQA:
+				p.Field(at+".attention_chunk", "only a gqa attention node runs chunked local attention, got %s", n.AttentionKind)
+			case n.Window != 0:
+				p.Field(at+".attention_chunk", "a chunked node attends within its chunk, not a window; remove the window")
 			}
 		}
 		if n.AttentionKind == AttentionSWA && n.Window < 1 {

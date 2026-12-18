@@ -46,18 +46,6 @@ func (r *Result) Validate() *validate.Problems {
 		r.Plugins.Validate(p, r.SimulatedSections())
 	}
 	r.validateRerun(p)
-	if r.Evaluator != nil {
-		e := r.Evaluator
-		if e.Command == "" || e.Regime == "" || e.Path == "" {
-			p.Field("evaluator", "must state its command, regime and path")
-		}
-		if e.Form != FormReduced && e.Form != FormTimed {
-			p.Field("evaluator.form", "must be %q or %q, got %q", FormReduced, FormTimed, e.Form)
-		}
-		if len(r.RequestRows) != 0 {
-			p.Field("request_rows", "an evaluator that simulates no request has no section for one")
-		}
-	}
 	r.Estimate.validate(p)
 	r.Window.validate(p)
 	r.validateMetrics(p)
@@ -762,7 +750,7 @@ func (r *Result) validateRows(p *validate.Problems) {
 		if row.ID == "" {
 			p.Field(at+".id", "required")
 		} else if ids[row.ID] {
-			p.Field(at+".id", "%q appears twice: a request identifier is never reused in a run (SIM-8)", row.ID)
+			p.Field(at+".id", "%q appears twice (SIM-8)", row.ID)
 		}
 		ids[row.ID] = true
 		if !row.Fate.Valid() {
@@ -784,6 +772,30 @@ func (r *Result) validateRows(p *validate.Problems) {
 			"computed_tokens": row.ComputedTokens} {
 			if v < 0 {
 				p.Field(at+"."+f, "must not be negative")
+			}
+		}
+		if h := row.CachedTokensBySource; h != nil {
+			path := at + ".cached_tokens_by_source"
+			if h.Device != int64(row.CachedLocalTokens) {
+				p.Field(path, "device must equal cached_local_tokens")
+			}
+			// Subtract from the total so that even malformed counts cannot wrap a sum.
+			left := int64(row.CachedExternalTokens)
+			for _, part := range []struct {
+				name string
+				n    int64
+			}{{"host", h.Host}, {"disk", h.Disk}, {"p2p", h.P2P}, {"external_unspecified", h.ExternalUnspecified}} {
+				if part.n < 0 {
+					p.Field(path+"."+part.name, "must not be negative")
+				} else if left >= 0 {
+					left -= part.n
+				}
+			}
+			if left != 0 {
+				p.Field(path, "external sources must sum to cached_external_tokens")
+			}
+			if row.PromptTokens-row.CachedLocalTokens-row.CachedExternalTokens != row.ComputedTokens {
+				p.Field(path, "cached and computed tokens must sum to prompt_tokens")
 			}
 		}
 		if row.ArrivalUs < 0 {

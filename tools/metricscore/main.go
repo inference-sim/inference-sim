@@ -446,7 +446,7 @@ func main() {
 	fmt.Println("`blis replay`: the 10*CONC target lengths numpy drew at seed 0, in request order, at a")
 	fmt.Println("concurrency gate of CONC, exactly the target output length; TTFT and TPOT are")
 	fmt.Println("calculate_metrics's means over those requests. The sent prompt lengths are verified")
-	fmt.Println("equal to those targets per point by testdata/inferencex-workloads/prompt-lengths.json; a")
+	fmt.Println("equal to those targets per point by testdata/inferencex-workloads/prompt-lengths.json.gz; a")
 	fmt.Println("point it does not verify carries a gap (-gaps). Not reproduced: run settings")
 	fmt.Println("blis-schemas cannot express. See docs/kernel-exclusive/APPLES-TO-APPLES.md (removed by X29; read it at tag v0.18.0).")
 	fmt.Println()

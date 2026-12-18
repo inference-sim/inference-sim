@@ -57,8 +57,8 @@ func TestCheckMetricSpecs(t *testing.T) {
 	}
 }
 
-func TestPrecisePrefixWithAnotherBlockSizeIsRefused(t *testing.T) {
-	// llm-d's deploy/config/epp-precise-prefix-cache-config.yaml
+func TestPrecisePrefixLargerThanTheEngineBlockIsRefused(t *testing.T) {
+	// llm-d's test/e2e/artifacts/config/epp-precise-prefix-cache-config.yaml
 	config := `# Sample EPP config: split precise-prefix-cache pipeline
 #   token-producer -> precise-prefix-cache-producer -> prefix-cache-scorer
 apiVersion: llm-d.ai/v1
@@ -109,8 +109,7 @@ schedulingProfiles:
 `
 	cs := newCluster(testDeployment(2), cluster.NewSliceRequestSource(testRequests(4, 1, 1000, 0)), nil)
 	cs.SetGateway(New(Options{Model: "test-model", EPPFlags: append(DefaultEPPFlags(), "--config-text="+config)}))
-	// It cuts block keys every 64 tokens; the test engines' blocks are 16 tokens, so the KV events
-	// they publish could never match a request's keys.
+	// A single 16-token engine store cannot supply a complete 64-token key.
 	err := cs.Run()
 	if err == nil || !strings.Contains(err.Error(), "KV block size is 16") {
 		t.Fatalf("want precise-prefix-cache-producer refused for its block size, got %v", err)
@@ -130,7 +129,7 @@ func refusal(t *testing.T, dep cluster.DeploymentConfig, config string, labels f
 }
 
 // TestUnsupportedPluginReachedThroughFlowControlIsRefused: a plugin the configuration reaches only
-// through a flow-control reference (llm-d's deploy/config/sim-program-aware-config.yaml names
+// through a flow-control reference (llm-d's test/e2e/artifacts/config/sim-program-aware-config.yaml names
 // program-aware-fairness as the default band's fairness policy) is refused at startup like any
 // other unsupported plugin, instead of running unconverted.
 func TestUnsupportedPluginReachedThroughFlowControlIsRefused(t *testing.T) {
@@ -231,13 +230,23 @@ func TestCheckEngineSignals(t *testing.T) {
 	}{
 		{"implicit extractor, vllm pods", embed.Requirements{Extractors: []embed.MetricsExtractor{vllm}}, []map[string]string{{"llm-d.ai/engine-type": "vllm"}}, ""},
 		{"implicit extractor, an sglang pod", embed.Requirements{Extractors: []embed.MetricsExtractor{vllm}}, []map[string]string{{"llm-d.ai/engine-type": "sglang"}}, `"sglang" engine`},
-		{"block size", embed.Requirements{PrefixIndexes: []embed.PrefixIndex{{Name: "p", BlockSize: 64, EngineType: "vllm"}}}, nil, "KV block size is 16"},
+		{"smaller divisor", embed.Requirements{PrefixIndexes: []embed.PrefixIndex{{Name: "p", BlockSize: 8}}}, nil, ""},
+		{"smaller non-divisor", embed.Requirements{PrefixIndexes: []embed.PrefixIndex{{Name: "p", BlockSize: 7}}}, nil, "tokenProcessorConfig.blockSizeTokens must divide it evenly (for example, 16 or 8)"},
+		{"larger block", embed.Requirements{PrefixIndexes: []embed.PrefixIndex{{Name: "p", BlockSize: 64}}}, nil, "KV block size is 16"},
+		{"zero block size", embed.Requirements{PrefixIndexes: []embed.PrefixIndex{{Name: "p"}}}, nil, "KV block size is 16"},
 		{"KV-event engine", embed.Requirements{PrefixIndexes: []embed.PrefixIndex{{Name: "p", BlockSize: 16, EngineType: "sglang"}}}, nil, "reads sglang KV events"},
 		{"metrics path", embed.Requirements{MetricsSources: []embed.MetricsSource{{Name: "m", Path: "/stats"}}}, nil, `scrapes "/stats"`},
 		{"optional custom series", embed.Requirements{Extractors: []embed.MetricsExtractor{{Name: "x", Engines: []embed.EngineMapping{{Name: "vllm",
 			Custom: []embed.CustomMetric{{Series: "vllm:not_published", Optional: true}}}}}}}, nil, ""},
 		{"required custom series", embed.Requirements{Extractors: []embed.MetricsExtractor{{Name: "x", Engines: []embed.EngineMapping{{Name: "vllm",
 			Series: map[string]string{"kvUsageSpec": "vllm:kv_cache_usage_perc{a=\"b\"}"}, Custom: []embed.CustomMetric{{Series: "vllm:not_published"}}}}}}}, nil, `custom metric "vllm:not_published"`},
+		// The KV offload series are published (by an offload engine); the deferred-requests one is not.
+		{"v1.1.0 series keys", embed.Requirements{Extractors: []embed.MetricsExtractor{{Name: "x", Engines: []embed.EngineMapping{{Name: "vllm",
+			Series: map[string]string{
+				"deferredRequestsSpec":      `vllm:num_requests_kv_fetch_by_stage{stage="in_progress"}`,
+				"cacheTotalTokensSpec":      "vllm:kv_offload_config_info",
+				"cacheOffloadDetectionSpec": "vllm:kv_offload_total_bytes_total",
+			}}}}}}, nil, `deferredRequestsSpec "vllm:num_requests_kv_fetch_by_stage{stage=\"in_progress\"}" (published`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			err := checkEngineSignals(tc.req, tc.pods, 16)
@@ -245,6 +254,19 @@ func TestCheckEngineSignals(t *testing.T) {
 				t.Fatalf("checkEngineSignals = %v, want %q", err, tc.want)
 			}
 		})
+	}
+}
+
+// Check the same producer against each pool's resolved page size (SIM-22).
+func TestCheckEngineSignals_PrecisePrefixPageSizes(t *testing.T) {
+	req := embed.Requirements{PrefixIndexes: []embed.PrefixIndex{{Name: "p", BlockSize: 16}}}
+	for _, page := range []int{16, 64} {
+		if err := checkEngineSignals(req, nil, page); err != nil {
+			t.Errorf("16-token keys over %d-token pages: %v", page, err)
+		}
+	}
+	if err := checkEngineSignals(req, nil, 25); err == nil || !strings.Contains(err.Error(), "KV block size is 25") || strings.Contains(err.Error(), "or 12") {
+		t.Errorf("want a refusal for 25-token pages without suggesting an invalid half page, got %v", err)
 	}
 }
 
@@ -423,27 +445,44 @@ func TestLatePodIsChecked(t *testing.T) {
 }
 
 // TestUnreleasedRouterFeaturesAreRefusedByName: a feature that exists only in an open upstream pull request is not in
-// the router fork (v1.0.0 plus the BLIS patches), so a configuration naming it is refused at start-up with the
-// feature's name and the pull request (inference-sim#2206 moves to the release after next). Before this check the
-// router said only that the plugin type was not registered, or that a parameter was an unknown field.
+// the router fork (a release plus the BLIS patches), so a configuration naming it is refused at start-up with the
+// feature's name and the pull request (inference-sim#2206). Before this check the router said only that the plugin
+// type was not registered, or that a parameter was an unknown field.
 func TestUnreleasedRouterFeaturesAreRefusedByName(t *testing.T) {
+	saved := unreleased
+	defer func() { unreleased = saved }()
+	unreleased = append(unreleased, struct{ name, pr, what string }{"blisTestUnreleased", "llm-d/llm-d-router#1", "a test feature"})
 	const head = "apiVersion: llm-d.ai/v1\nkind: EndpointPickerConfig\nplugins:\n"
 	const tail = "- type: queue-scorer\n- type: max-score-picker\n- type: single-profile-handler\nschedulingProfiles:\n" +
 		"- name: default\n  plugins:\n  - pluginRef: queue-scorer\n  - pluginRef: max-score-picker\n"
-	cases := map[string]struct{ config, name, pr string }{
-		"the kv-events-source plugin": {head + "- type: kv-events-source\n" + tail, "kv-events-source", "llm-d/llm-d-router#3911"},
-		"the in-flight producer's prefillCompletionFromKVEvents": {head + "- type: inflight-load-producer\n  parameters:\n" +
-			"    prefillCompletionFromKVEvents: true\n" + tail, "prefillCompletionFromKVEvents", "llm-d/llm-d-router#3975"},
+	config := head + "- type: inflight-load-producer\n  parameters:\n    blisTestUnreleased: true\n" + tail
+	err := refusal(t, testDeployment(2), config, nil, "--allow-experimental-plugins")
+	if err == nil || !strings.Contains(err.Error(), "blisTestUnreleased") || !strings.Contains(err.Error(), "llm-d/llm-d-router#1") ||
+		!strings.Contains(err.Error(), "no llm-d router release") {
+		t.Errorf("want a refusal naming blisTestUnreleased and llm-d/llm-d-router#1, got %v", err)
 	}
-	for name, c := range cases {
-		err := refusal(t, testDeployment(2), c.config, nil, "--allow-experimental-plugins")
-		if err == nil || !strings.Contains(err.Error(), c.name) || !strings.Contains(err.Error(), c.pr) ||
-			!strings.Contains(err.Error(), "no llm-d router release") {
-			t.Errorf("%s: want a refusal naming %s and %s, got %v", name, c.name, c.pr, err)
-		}
-	}
-	// A configuration that names neither still runs.
+	// A configuration that names none still runs.
 	if err := refusal(t, testDeployment(2), head+tail, nil); err != nil {
-		t.Errorf("a configuration with neither feature must run: %v", err)
+		t.Errorf("a configuration with no unreleased feature must run: %v", err)
+	}
+}
+
+// TestReleasedKVEventsFeaturesAreRefused: kv-events-source (llm-d/llm-d-router#3911) and the in-flight
+// producer's prefillCompletionFromKVEvents (#3975) were listed as unreleased; both are in llm-d router v1.1.0,
+// the parameter as kvEventsSourceRef. The source is not audited for the hosting runtime, and the old parameter
+// name is an unknown field, so each is still refused at start-up, naming it.
+func TestReleasedKVEventsFeaturesAreRefused(t *testing.T) {
+	const head = "apiVersion: llm-d.ai/v1\nkind: EndpointPickerConfig\nplugins:\n"
+	const tail = "- type: queue-scorer\n- type: max-score-picker\n- type: single-profile-handler\nschedulingProfiles:\n" +
+		"- name: default\n  plugins:\n  - pluginRef: queue-scorer\n  - pluginRef: max-score-picker\n"
+	cases := map[string]string{
+		"kv-events-source":              head + "- type: kv-events-source\n" + tail,
+		"prefillCompletionFromKVEvents": head + "- type: inflight-load-producer\n  parameters:\n    prefillCompletionFromKVEvents: true\n" + tail,
+	}
+	for name, config := range cases {
+		err := refusal(t, testDeployment(2), config, nil, "--allow-experimental-plugins")
+		if err == nil || !strings.Contains(err.Error(), name) {
+			t.Errorf("want a start-up refusal naming %s, got %v", name, err)
+		}
 	}
 }

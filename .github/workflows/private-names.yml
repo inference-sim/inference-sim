@@ -8,6 +8,7 @@ name: private-names
 on:
   pull_request:
     types: [opened, synchronize, reopened]
+  merge_group:
   push:
     branches: [main]
 
@@ -29,8 +30,8 @@ jobs:
       - name: Scan
         env:
           PATTERNS: ${{ secrets.INTERNAL_NAME_PATTERNS }}
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.sha }}
         run: |
           set -uo pipefail
           # grep -v exits 1 when it selects no lines (no secret, as on a fork pull request);

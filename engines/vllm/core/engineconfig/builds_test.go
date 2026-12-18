@@ -50,3 +50,27 @@ func TestBuild_NamedBuildDecodes(t *testing.T) {
 		}
 	}
 }
+
+// Each build-only trace cited by fields.json must exercise the keys the build adds.
+func TestBuild_FieldsEvidence(t *testing.T) {
+	for name, b := range builds {
+		path := "testdata/build-only/" + name + ".yaml"
+		input := block(t, path)
+		e, err := Decode(input)
+		if err != nil || e.VLLMBuild != name {
+			t.Fatalf("%s: decoded build %q, error %v", path, e.VLLMBuild, err)
+		}
+		if p := engineOnly(e).Validate(); !p.OK() {
+			t.Errorf("%s: %v", path, p.All())
+		}
+		var settings map[string]any
+		if err := input.Decode(&settings); err != nil {
+			t.Fatal(err)
+		}
+		for _, key := range b.Keys {
+			if _, ok := settings[key]; !ok {
+				t.Errorf("%s: missing build setting %s", path, key)
+			}
+		}
+	}
+}

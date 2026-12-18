@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/inference-sim/inference-sim/sim/workload"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/deployment"
 )
 
@@ -93,6 +94,70 @@ func TestRunCmd_ScenarioOffloadBlock(t *testing.T) {
 				t.Errorf("a 0-byte tier must be refused by the schema: err=%v\n%s", err, lastLines(stderr, 3))
 			}
 		})
+	}
+}
+
+// The CPU example uses 16-token GPU blocks. Four of them form a 64-token offload
+// chunk, while each hash still covers one GPU block.
+func TestRunCmd_ScenarioOffloadBlocksPerChunk(t *testing.T) {
+	const scenario = "cpu-tier.yaml"
+	dir := writeOffloadScenario(t, capExamplesDir, scenario, "  tiers:", "  connector_options: {blocks_per_chunk: 4}\n")
+	common := []string{"--scenario", scenario, "--num-instances", "1", "--seed", "42", "--horizon", "25000000"}
+	args := append([]string{"--num-requests", "8", "--rate", "4"}, common...)
+	prefix := filepath.Join(t.TempDir(), "trace")
+	run := capExampleRun(t, dir, append([]string{"run", "--trace-output", prefix}, args...)...)
+	if got := run.completed(); got != 8 {
+		t.Fatalf("run completed %d requests, want 8", got)
+	}
+	trace, err := workload.LoadTraceV2(prefix+".yaml", prefix+".csv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if h := trace.Header.KVOffload; h == nil || h.BlocksPerChunk != 4 || h.BlockSize != 64 || h.TokensPerHash != 16 {
+		t.Fatalf("trace offload = %+v, want four 16-token blocks per chunk and one block per hash", h)
+	}
+	replay := append([]string{"replay", "--trace-header", prefix + ".yaml", "--trace-data", prefix + ".csv"}, common...)
+	if got := capExampleRun(t, dir, replay...); inv13View(t, got.stdout) != inv13View(t, run.stdout) {
+		t.Error("replaying the four-block chunks changed the run's results")
+	}
+	if stderr := capExampleFails(t, capExamplesDir, replay...); !strings.Contains(stderr, "conflicts with the kv_offload config recorded in the trace header") {
+		t.Errorf("replay with the default chunk width: %s", lastLines(stderr, 3))
+	}
+}
+
+// #2977: the OffloadingConnector's offload_prompt_only, stated in the scenario's
+// connector_options, reaches the run: a run with it false records it in the trace header and
+// replays byte-identically, and a replay under a scenario stating true is refused.
+func TestRunCmd_ScenarioOffloadPromptOnly(t *testing.T) {
+	scenarios, _, _ := kernelRepos(t)
+	const scenario = "llama-3.1-70b-instruct-h200-fp8-vllm-tp4.yaml"
+	scenarios = scenarioWithOffloadSet(t, scenarios, scenario)
+	tier := func(promptOnly string) string {
+		return "offload:\n  connector: OffloadingConnector\n  spec: TieringOffloadingSpec\n  eviction_policy: lru\n" +
+			"  connector_options: {offload_prompt_only: " + promptOnly + "}\n  tiers:\n    - tier: cpu_dram\n      bytes: 1099511627776\n"
+	}
+	args := []string{"--num-requests", "20", "--rate", "4", "--prefix-tokens", "512", "--seed", "5", "--horizon", "600000000"}
+	replayArgs := []string{"--seed", "5", "--horizon", "600000000"}
+	tmp := t.TempDir()
+	stated := writeOffloadScenario(t, scenarios, scenario, "", tier("false"))
+	run, stderr, err := runKernelCLI(t, append(append([]string{"run", "--trace-output", filepath.Join(tmp, "f")}, args...),
+		"--scenarios", stated, "--scenario", scenario)...)
+	if err != nil {
+		t.Fatalf("a run stating offload_prompt_only false: %v\n%s", err, lastLines(stderr, 3))
+	}
+	if h := readFile(t, filepath.Join(tmp, "f.yaml")); !strings.Contains(h, "offload_prompt_only: false") {
+		t.Errorf("the trace header does not record offload_prompt_only false:\n%s", h)
+	}
+	replay := func(dir string) (string, string, error) {
+		return runKernelCLI(t, append(append([]string{"replay", "--trace-header", filepath.Join(tmp, "f.yaml"),
+			"--trace-data", filepath.Join(tmp, "f.csv")}, replayArgs...), "--scenarios", dir, "--scenario", scenario)...)
+	}
+	if rep, stderr, err := replay(stated); err != nil || inv13View(t, rep) != inv13View(t, run) {
+		t.Errorf("the run's replay differs: err=%v\n%s", err, lastLines(stderr, 3))
+	}
+	if _, stderr, err := replay(writeOffloadScenario(t, scenarios, scenario, "", tier("true"))); err == nil ||
+		!strings.Contains(stderr, "conflicts with the kv_offload config recorded in the trace header") {
+		t.Errorf("a replay under a scenario stating true must be refused: err=%v\n%s", err, lastLines(stderr, 3))
 	}
 }
 

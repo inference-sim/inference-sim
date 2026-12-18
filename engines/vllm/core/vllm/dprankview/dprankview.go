@@ -22,6 +22,7 @@ import (
 	vllm "github.com/inference-sim/inference-sim/engines/vllm/core/vllm"
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine"
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine/plan"
+	"github.com/inference-sim/inference-sim/substrate/contracts/metrics"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/fields"
 )
 
@@ -80,6 +81,11 @@ func (v *view) Complete(id engine.BatchID, o engine.Outcome, end engine.Time) (e
 func (v *view) TransferDone(id engine.TransferID, ok bool, now engine.Time) error {
 	return v.g.TransferDone(id, ok, now)
 }
+
+// TierStreamOf is the rank whose offload connector started the tier copy id, the group's: the sim
+// leader starts every rank's copies on the rank-0 view, and keys each copy's stream by this rank so
+// different ranks' copies overlap (inference-sim#2924, DPGroup.TierStreamOf).
+func (v *view) TierStreamOf(id engine.TransferID) int { return v.g.TierStreamOf(id) }
 func (v *view) Finish(id string, why engine.FinishReason, now engine.Time) error {
 	return v.g.Finish(id, why, now)
 }
@@ -91,20 +97,25 @@ func (v *view) InFlightLimit() int                           { return v.g.InFlig
 func (v *view) Fields() fields.FieldList                     { return v.g.Fields() }
 func (v *view) Plan() plan.PoolPlan                          { return v.g.Plan() }
 
-// Metrics, Snapshot and KVCacheCapacity are this view's rank alone — what the router scrapes per
+// Metrics, Snapshot, KVCacheCapacity and OffloadMetrics are this view's rank alone — what the router scrapes per
 // endpoint.
 func (v *view) Metrics(now engine.Time) engine.Metrics { return v.g.RankMetrics(v.rank, now) }
 func (v *view) Snapshot() engine.State                 { return v.g.RankSnapshot(v.rank) }
 func (v *view) KVCacheCapacity() kv.Capacity           { return v.g.RankKVCacheCapacity(v.rank) }
 
-// Assumptions, EnableKVEvents, KVEventsRefusal and OffloadCachedTokens forward to the group. Each
+// OffloadMetrics is this view's rank's KV offload series, which its endpoint serves.
+func (v *view) OffloadMetrics() ([]string, []map[string]string, int64, int64) {
+	return v.g.RankOffloadMetrics(v.rank)
+}
+
+// Assumptions, EnableKVEvents, KVEventsRefusal and CachedTokensBySource forward to the group. Each
 // view enabling events enables every rank's (idempotent); the leader then routes each rank's events
-// to its endpoint (LastKVEventsByRank). OffloadCachedTokens acts by request id, so it reaches the
+// to its endpoint (LastKVEventsByRank). CachedTokensBySource acts by request id, so it reaches the
 // request's rank whichever view the host asks.
-func (v *view) Assumptions() []string             { return v.g.Assumptions() }
-func (v *view) EnableKVEvents()                   { v.g.EnableKVEvents() }
-func (v *view) KVEventsRefusal() error            { return v.g.KVEventsRefusal() }
-func (v *view) OffloadCachedTokens(id string) int { return v.g.OffloadCachedTokens(id) }
+func (v *view) Assumptions() []string                            { return v.g.Assumptions() }
+func (v *view) EnableKVEvents()                                  { v.g.EnableKVEvents() }
+func (v *view) KVEventsRefusal() error                           { return v.g.KVEventsRefusal() }
+func (v *view) CachedTokensBySource(id string) metrics.CacheHits { return v.g.CachedTokensBySource(id) }
 
 // StepDue, LockstepSteps, LastActive and LastKVEventsByRank are the group-step surface the sim
 // leader drives (the groupEngine it steps). They are the group's; the leader view is the one the

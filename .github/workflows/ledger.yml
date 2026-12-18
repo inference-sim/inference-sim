@@ -1,0 +1,75 @@
+name: ledger
+
+# The data ledger's release job (design §10.2, §13.5, D7): it draws the published fit and anchor
+# lists from the ledger at main under the role seed.
+#
+# The role seed lives only in the GitHub environment "ledger", whose branch policy allows only
+# main. A ledger owner created the environment and the seed (catalog/ledger/README.md); the job
+# refuses a secret whose SHA-256 is not the one ledger.yaml records, so it never draws under the
+# wrong seed.
+#
+# Scope: this file activates the release job alone. The scoring half — the candidate job and the
+# select / error / gate-nightly seed-holding jobs — stays in substrate/.github/workflows/ (inert
+# there, and covered by substrate/ledger/cmd/ledger's lint test) until its prerequisites exist on
+# this repository:
+#   - a PostgreSQL 17 service for ledger/inferencex/restore.sh (select, error, gate-nightly);
+#   - at least one consumer uploading a unit-reads-<consumer> artifact for the D2 join
+#     (gate-nightly exits non-zero until then — README, "What is not in place yet");
+#   - a candidate run on main for select/error to reduce (ledger-candidate.yml runs on
+#     pull_request only, so no run has head_branch == main yet).
+# A follow-up ports them once those are in place. `ledger lint-workflows` (run by ci.yml) refuses
+# any shape that would let a pull request reach the seed.
+#
+# Every action is pinned by commit (X21).
+
+on:
+  workflow_dispatch:
+    inputs:
+      job:
+        description: "release: write the published fit and anchor lists"
+        type: choice
+        options: [release]
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  GOTOOLCHAIN: local
+
+# Ported from the former blis-substrate repo: every run step executes with substrate/ as its
+# working directory, so each command path is the one it had when substrate was its own repo.
+defaults:
+  run:
+    working-directory: substrate
+
+concurrency:
+  group: ledger-${{ github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  # The release job (D7): computes the two published lists from the ledger at main. The release
+  # bot commits them in the release pull request; nothing here pushes. It needs no source dump —
+  # it draws roles from the committed unit list under the seed.
+  release:
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.job == 'release'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: ledger
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: ./.github/actions/go-toolchain
+      - name: Compute fit and anchor
+        env:
+          LEDGER_SEED: ${{ secrets.LEDGER_SEED }}
+        run: go run ./ledger/cmd/ledger release -out "$RUNNER_TEMP/published" catalog/ledger
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: published
+          path: ${{ runner.temp }}/published
+          retention-days: 7

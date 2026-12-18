@@ -251,6 +251,13 @@ func (e *Engine) buildConnectors(s *sched.Scheduler, st settings) error {
 		}
 		e.gpu.pd = e.pd
 		if st.offload != nil {
+			if st.offload.Connector == simpleCPUConnector {
+				if e.simpleOff, err = buildSimpleOffload(s, st.offload, e.at, s.SetConnector); err != nil {
+					return err
+				}
+				e.gpu.simpleOff = e.simpleOff
+				return nil
+			}
 			if e.off, err = buildOffload(s, st.offload, st.sched.Spec, st.specMethod, st.sched.EnablePrefixCaching, st.layout, e.at, s.SetConnector); err != nil {
 				return err
 			}

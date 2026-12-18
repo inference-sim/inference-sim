@@ -13,6 +13,7 @@ import (
 
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine"
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine/plan"
+	"github.com/inference-sim/inference-sim/substrate/contracts/metrics"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/fields"
 	"github.com/inference-sim/inference-sim/substrate/load"
 
@@ -164,6 +165,11 @@ func newDPGroup(st settings, pricer Pricer) (*DPGroup, error) {
 			// Likewise the offloading connector: each rank runs its own, with its own CPU tier
 			// (the engine block's bytes are one engine's), and numbers its jobs the same way.
 			e.off.stride, e.off.lane = n, i
+		}
+		if e.simpleOff != nil {
+			// Likewise the SimpleCPUOffloadConnector: each rank runs its own worker over its own host
+			// pool and numbers its transfers the same way, so a group's ranks' IDs stay distinct.
+			e.simpleOff.stride, e.simpleOff.lane = n, i
 		}
 		g.ranks = append(g.ranks, &rankState{e: e})
 		g.dp.Ranks = append(g.dp.Ranks, e.core)
@@ -582,6 +588,17 @@ func (g *DPGroup) TransferDone(id engine.TransferID, ok bool, now engine.Time) e
 	return g.ranks[int((id-1)%engine.TransferID(len(g.ranks)))].e.TransferDone(id, ok, now)
 }
 
+// TierStreamOf is the rank whose OffloadingConnector started the tier copy id. Each rank numbers
+// its transfer IDs so the ID names it ((id-1) mod ranks == lane == rank, offload.newID), the same
+// decoding TransferDone uses to route the outcome back. The host keys its per-direction tier stream
+// by this rank, so copies from different ranks overlap rather than serialising behind one group
+// stream, as vLLM runs one connector per DP rank (newDPGroup, inference-sim#2924). It reads the ID,
+// not the request, because a store can name an already-finished request (buildStores). An engine
+// alone does not implement this, and the host keeps one stream per direction (byte-identical).
+func (g *DPGroup) TierStreamOf(id engine.TransferID) int {
+	return int((id - 1) % engine.TransferID(len(g.ranks)))
+}
+
 // Finish ends a request on its rank.
 func (g *DPGroup) Finish(id string, why engine.FinishReason, now engine.Time) error {
 	r, ok := g.rankOf[id]
@@ -721,6 +738,12 @@ func (g *DPGroup) RankSnapshot(rank int) engine.State {
 // the same figure KVCacheCapacity reports for the group.
 func (g *DPGroup) RankKVCacheCapacity(rank int) kv.Capacity { return g.ranks[rank].e.KVCacheCapacity() }
 
+// RankOffloadMetrics is one rank's OffloadMetrics: each rank's engine core runs its own connector
+// and its logger publishes under that engine's index.
+func (g *DPGroup) RankOffloadMetrics(rank int) ([]string, []map[string]string, int64, int64) {
+	return g.ranks[rank].e.OffloadMetrics()
+}
+
 // StepDue reports whether a lockstep iteration would run at now: the group has work on ANY rank
 // (not only rank 0), no iteration is under way or mid-dummy, and a batch slot is free. It is the
 // guard the leader's group step uses to decide whether to step; the conditions are Schedule's own
@@ -856,15 +879,12 @@ func (g *DPGroup) EnableKVEvents() {
 // KVEventsRefusal is the ranks' (Engine.KVEventsRefusal): every rank runs one configuration.
 func (g *DPGroup) KVEventsRefusal() error { return g.ranks[0].e.KVEventsRefusal() }
 
-// OffloadCachedTokens is how much of id's Scheduled.CachedTokens the KV offload tier supplied, as
-// its rank's engine says.
-func (g *DPGroup) OffloadCachedTokens(id string) int {
-	for _, r := range g.ranks {
-		if n := r.e.OffloadCachedTokens(id); n > 0 {
-			return n
-		}
+// CachedTokensBySource reads the lookup on the rank serving id.
+func (g *DPGroup) CachedTokensBySource(id string) metrics.CacheHits {
+	if rank, ok := g.rankOf[id]; ok {
+		return g.ranks[rank].e.CachedTokensBySource(id)
 	}
-	return 0
+	return metrics.CacheHits{}
 }
 
 // Ranks is the group's data-parallel width.

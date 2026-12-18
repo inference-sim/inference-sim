@@ -44,7 +44,7 @@ func TestCommittedPreregistrationsVerify(t *testing.T) {
 	}
 }
 
-// Both engines are covered, and the shared versus engine-specific split of design section 3.2
+// Both engines are covered, and the shared versus engine-specific split of design section 9.2
 // holds: one kernel-keyed record that guards both engines, one engine-path record per engine.
 func TestFamiliesCoverBothEngines(t *testing.T) {
 	r := mustLoad(t, committedGates)

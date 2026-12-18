@@ -5,7 +5,7 @@
 # declared fact of a device, so it is not in this file (SUB-18, SUB-3). Every figure this file
 # held was one of two things: a fit to one host's measurements (cpu_dram), or a value the
 # simulator's authors chose for a class (the rest), with no datasheet, benchmark or other
-# source cited for it. A fitted or assumed value is a coefficient, and the coefficient registry
+# source cited for it. Such values are coefficients (SUB-18), and the coefficient registry
 # holds each one scoped to the hardware it describes, with its method and its evidence:
 #
 #   offload_tier_<tier>_read_rate     bytes per microsecond (equal to MB/s), tier to GPU
@@ -45,3 +45,10 @@ nvme_gen4_raid0_8x:
     NVMe U.2 drives in RAID 0 at /raid (PCIe Gen4); the drive model is not public. Its terms are the registry's
     offload_tier_nvme_gen4_raid0_8x_* entries: assumed, scoped to the DGX H100 node, and carried unchanged,
     as assumed, to the other chips.
+nvme_gen4_local:
+  _comment: >-
+    A single local enterprise PCIe Gen4 NVMe SSD (Samsung PM9A3 class; the Micron 7450 PRO is the same class),
+    the medium the SimpleCPUOffloadConnector's disk backend writes whole KV blocks to under disk_path
+    (kv_offload_backend=disk, #3114). Its terms are the registry's offload_tier_nvme_gen4_local_* entries:
+    SOURCED from the Samsung PM9A3 datasheet (PCIe Gen4 sequential read 6,900 MB/s, write 4,100 MB/s), not a
+    BLIS fit and not oracle-measured, so assumed, and the same on every chip since the drive is node-local.

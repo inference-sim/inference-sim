@@ -9,8 +9,9 @@ import (
 	"testing"
 )
 
-// Contract T-M2 (design §12.1): every requested layout runs, or the simulator refuses it by name.
-// The recorded matrix holds each model at one tensor-parallel width; this test asks each engine for
+// Contract T-M2 (design §12.1): each layout below either completes a run or is refused with an
+// error that names it.
+// The matrix search settles each model at one tensor-parallel width; this test asks each engine for
 // the other layouts a deployment states (pipeline stages, data-parallel replicas, expert parallelism
 // beside data parallelism, a wider tensor-parallel group) at that width, and requires each to run to
 // completion with every price carrying a method, or to be refused for a reason a class of
@@ -20,7 +21,7 @@ import (
 // Whether a layout ought to run, against the pinned engine's own verdict, is a separate check; this
 // one holds only that no layout falls outside the named outcomes.
 
-// layoutVariants are the layouts tried at a recorded cell's width.
+// layoutVariants are the layouts tried at a starting cell's width.
 var layoutVariants = []struct {
 	name string
 	set  func(c *matrixCell)
@@ -31,29 +32,35 @@ var layoutVariants = []struct {
 	{"tp-wider", func(c *matrixCell) { c.TP *= 2 }},
 }
 
-// layoutCells are the recorded cells the variants start from: aggregated serving over InfiniBand on
-// h200 and gb200-nvl72, the two chips that stand for the 8-GPU boards and the NVL72 racks, for every
-// eighth model and each engine, where the recorded cell runs. BLIS_MATRIX_FULL=1 takes every model
-// on every chip.
-func layoutCells(t *testing.T) []matrixCell {
+// layoutCells are the cells the variants start from: each model's shape (climb) in aggregated
+// serving over InfiniBand on h200 and gb200-nvl72, the two chips that stand for the 8-GPU boards
+// and the NVL72 racks, for every eighth model and each engine, where that shape runs. They come from
+// the catalog and the climb, not from docs/support-matrix.tsv, so the test keeps every cell whatever
+// the committed matrix holds. BLIS_MATRIX_FULL=1 takes every model on every chip.
+func layoutCells(t *testing.T, r *matrixRunner) []matrixCell {
 	t.Helper()
 	full := os.Getenv("BLIS_MATRIX_FULL") == "1"
-	models := matrixCatalogModels(t)
-	pick := map[string]bool{}
-	for i, m := range models {
-		if full || i%matrixSampleEvery == 0 {
-			pick[m] = true
-		}
-	}
-	var out []matrixCell
-	for _, c := range readMatrixTSV(t) {
-		if c.Outcome != "runs" || c.Mode != "agg" || c.isRoCE() || !pick[c.Model] {
+	var want []matrixCell
+	for i, m := range matrixCatalogModels(t) {
+		if !full && i%matrixSampleEvery != 0 {
 			continue
 		}
-		if full || c.Chip == "h200" || c.Chip == "gb200-nvl72" {
-			out = append(out, c)
+		for _, e := range matrixEngines {
+			for _, chip := range matrixChips {
+				if full || chip.name == "h200" || chip.name == "gb200-nvl72" {
+					want = append(want, matrixCell{Model: m, Engine: e, Chip: chip.name})
+				}
+			}
 		}
 	}
+	shapes := r.climbAll(t, want)
+	var out []matrixCell
+	for _, w := range want {
+		if s := shapes[matrixShapeKey(w.Model, w.Engine, w.Chip)]; s.out.ok {
+			out = append(out, s.cell)
+		}
+	}
+	sortCells(out)
 	return out
 }
 
@@ -88,8 +95,9 @@ func TestContract_EveryLayoutRunsOrIsRefusedByName(t *testing.T) {
 		cell    matrixCell
 		variant string
 	}
+	r := newMatrixRunner(t)
 	var jobs []job
-	for _, c := range layoutCells(t) {
+	for _, c := range layoutCells(t, r) {
 		for _, v := range layoutVariants {
 			cc := c
 			v.set(&cc)
@@ -100,11 +108,10 @@ func TestContract_EveryLayoutRunsOrIsRefusedByName(t *testing.T) {
 		}
 	}
 	if len(jobs) == 0 {
-		t.Fatal("no recorded cell to vary")
+		t.Fatal("no cell of the catalog runs to vary")
 	}
 	listed := readLayoutUnnamed(t)
 	seenUnnamed := map[string]bool{}
-	r := newMatrixRunner(t)
 	var mu sync.Mutex
 	tally := map[string]int{}
 	next := make(chan job)
