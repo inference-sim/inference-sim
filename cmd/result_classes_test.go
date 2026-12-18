@@ -4,6 +4,7 @@ package cmd
 
 import (
 	"math"
+	"reflect"
 	"testing"
 )
 
@@ -55,5 +56,67 @@ func TestResultStatesClassSharesThatSumToOneAndMatchTheBusyTime(t *testing.T) {
 	c, _ := resultValue(resultDoc(t, string(stdout)), "reports.engine.cluster")
 	if _, ok := c.(map[string]any)["class_shares"].(map[string]any); !ok {
 		t.Errorf("the cluster block states no class shares")
+	}
+}
+
+// The external-DP production path states a group's class shares (design section 9.5, VAL-16,
+// #2827: a data-parallel group reports the slowest rank's classes, per step). A dp=2
+// external-balancing run (one instance per rank, the leader driving the shared group) reports
+// the cluster's class_shares from the leader's group ledger — the per-step slowest rank's
+// classes, not any one instance's own — while each instance's measured window states its own
+// steps' classes: both ranks report their own, so per-instance class seconds match busy time
+// (TestResultStatesClassSharesThatSumToOneAndMatchTheBusyTime), and a member is no longer
+// silent.
+func TestResultStatesExternalDPGroupClassSharesAtItsSlowestRank(t *testing.T) {
+	stdout, _ := runAgentXReplay(t, "--concurrency", "4", "--scenarios", "testdata/scenarios",
+		"--scenario", "agentx-dsv41-flash-h100-2x-tp8-dspark5-dp2-extlb.yaml", "--num-instances", "1")
+	insts := instanceFigures(t, string(stdout))
+	if len(insts) != 2 {
+		t.Fatalf("external dp=2 runs one instance per rank, got %d instances: %v", len(insts), insts)
+	}
+	var windows []float64
+	for _, id := range []string{"instance_0", "instance_1"} {
+		b := insts[id]
+		mw, ok := b["measured_window"].(map[string]any)
+		if !ok {
+			t.Fatalf("%s states no measured window: %v", id, b)
+		}
+		own, ok := mw["class_shares"].(map[string]any)
+		if !ok || len(own) == 0 {
+			t.Fatalf("%s's own ledger states no class shares; every rank records its own steps now: %v", id, mw)
+		}
+		// The per-instance invariant: each phase's class seconds, summed, are the busy time
+		// the busy figure states over the same window (the same steps, same intervals).
+		var seconds float64
+		for _, v := range own {
+			seconds += v.(map[string]any)["seconds"].(float64)
+		}
+		busy := mw["busy_share"].(float64)
+		if busy <= 0 || seconds <= 0 {
+			t.Fatalf("%s: no busy time or no class time: busy %v, seconds %v", id, busy, seconds)
+		}
+		windows = append(windows, seconds/busy)
+	}
+	if math.Abs(windows[0]-windows[1]) > 1e-9*windows[0] {
+		t.Errorf("the instances' class seconds / busy_share differ (%v vs %v): the steps are not the busy ledger's", windows[0], windows[1])
+	}
+	c, _ := resultValue(resultDoc(t, string(stdout)), "reports.engine.cluster")
+	cluster, ok := c.(map[string]any)["class_shares"].(map[string]any)
+	if !ok || len(cluster) == 0 {
+		t.Fatalf("the external-DP run's cluster block states no class shares: %v", c)
+	}
+	// The cluster figure is the group's slowest-rank reduction, which is no longer any one
+	// instance's own figures: it must differ from at least one rank's own where the ranks ran
+	// unequal shares, and every rank's own figures are present beside it.
+	same := 0
+	for _, id := range []string{"instance_0", "instance_1"} {
+		mw := insts[id]["measured_window"].(map[string]any)
+		own := mw["class_shares"].(map[string]any)
+		if reflect.DeepEqual(cluster, own) {
+			same++
+		}
+	}
+	if same == 2 {
+		t.Errorf("the cluster's class shares equal both ranks' own; it must be the group's per-step slowest-rank reduction, not an instance's own")
 	}
 }

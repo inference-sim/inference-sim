@@ -184,6 +184,14 @@ type groupEngine interface {
 	LastActive() []bool
 }
 
+// groupClassTimed is a group engine that states each rank's class times for one lockstep
+// step (the per-rank view of DPGroup.StepClassesAcrossDP), for kickGroup to record each
+// rank's own classes on that rank's own ledger. vLLM's dprankview.view implements it; a
+// leader whose engine does not records only the group's slowest-rank figure.
+type groupClassTimed interface {
+	StepClassesAcrossDP(b engine.Batch) []map[string]int64
+}
+
 // groupBatch is one lockstep step the leader keeps in flight: the contract batch, each driver's
 // share of it (from splitGroupBatch, so the completion applies to the same drivers that ran it),
 // and when the step ends. It is the group analog of driverBatch.
@@ -298,9 +306,27 @@ func (d *EngineDriver) kickGroup(now int64) {
 		// run of dummy-only steps, whichever ranks ran.
 		d.idleSteps = 0
 		// A real step runs a forward pass: time it (gpuFreeAt serialises steps exactly as the normal
-		// driver's timeBatch does over this same engine), admit each driver's share at the step's
-		// start, record each rank busy, and keep the batch in flight to complete at its end.
-		start, end := d.timeBatch(b, now)
+		// driver's timeBatch does over this same engine), admit each driver's share at the step
+		// start, record each rank busy, and keep the batch in flight to complete at its end. The
+		// step's class times are recorded twice, from the one estimate that priced the step
+		// (DPGroup.StepTimeClasses and StepClassesAcrossDP through the leader's view): the group's
+		// per-step slowest rank's classes on the leader's separate group ledger — the per-replica
+		// figure the Result's cluster block reads (clusterLedgers), reduced per step here at the
+		// recording boundary because the slowest rank is a property of one lockstep step, not of
+		// the window — and each rank's own classes for its own share on that rank's own ledger,
+		// over the same [start, end) its busy ledger takes, so every instance's measured window
+		// states its own steps (#2740; per-instance class seconds match busy time, as
+		// TestResultStatesClassSharesThatSumToOneAndMatchTheBusyTime checks).
+		start, end, classes := d.timeBatchClasses(b, now, true)
+		d.Metrics.GroupClasses.RecordNanos(b, classes, start, end)
+		if rankClasses, ok := d.eng.(groupClassTimed); ok {
+			per := rankClasses.StepClassesAcrossDP(b)
+			for i, o := range drivers {
+				if ob, ran := shares[o]; ran && i < len(per) && len(per[i]) > 0 {
+					o.Metrics.Classes.RecordNanos(ob, per[i], start, end)
+				}
+			}
+		}
 		// The worker submits a step's offload copies after its forward pass (startTierTransfer).
 		d.startTransfersAfter(copies, now, end)
 		for _, o := range drivers {
