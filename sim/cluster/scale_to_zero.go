@@ -71,15 +71,32 @@ func (cs *ClusterSimulator) idleForScaleToZero(model string) bool {
 }
 
 // checkScaleToZero drains every replica of each idle model, and flags the nodes that are left empty.
+// It works in two passes. The first finds the idle models and cancels all of their Pending pods; the
+// second drains their replicas. Cancelling every idle model's Pending pods before any drain matters
+// when idle models share a pool: a drained replica's release places a Pending pod at once (#3100),
+// and a pod of another idle model placed that way would be Loading when that model's turn came, so
+// it would be skipped, load, and be drained by a later check.
 func (cs *ClusterSimulator) checkScaleToZero() {
 	if cs.config.ScaleToZeroIdleUs <= 0 || math.IsNaN(cs.config.ScaleToZeroIdleUs) {
 		return
 	}
-	actuator := NewDirectActuator(cs)
+	var idle []string
 	for _, model := range cs.servedModels() {
-		if !cs.idleForScaleToZero(model) {
-			continue
+		if cs.idleForScaleToZero(model) {
+			idle = append(idle, model)
 		}
+	}
+	for _, model := range idle {
+		cancelled := 0
+		for cs.placement != nil && cs.placement.cancelNewestPending(func(p pendingInstance) bool { return p.model == model }) {
+			cancelled++
+		}
+		if cancelled > 0 {
+			logrus.Infof("[scale-to-zero] model %q idle for more than %gμs: cancelled %d Pending pod(s)", model, cs.config.ScaleToZeroIdleUs, cancelled)
+		}
+	}
+	actuator := NewDirectActuator(cs)
+	for _, model := range idle {
 		n := 0
 		for _, inst := range cs.instances {
 			if inst.Model == model && (inst.State == sim.InstanceStateActive || inst.State == sim.InstanceStateWarmingUp) {
