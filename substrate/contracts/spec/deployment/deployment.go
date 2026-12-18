@@ -93,8 +93,11 @@ type Router struct {
 
 // RouterEnvironment is the router's surroundings, in microseconds.
 type RouterEnvironment struct {
-	// GatewayLatencyUs is the time from a request's arrival to the router's first look at it.
+	// GatewayLatencyUs is the fixed delay before the router sees each request.
 	GatewayLatencyUs *int64 `yaml:"gateway_latency_us,omitempty"`
+	// GatewayLatencyPer1KTokensUs adds a delay proportional to the full prompt length,
+	// in microseconds per 1,000 tokens. Both gateway timings default to zero.
+	GatewayLatencyPer1KTokensUs *int64 `yaml:"gateway_latency_per_1k_tokens_us,omitempty"`
 	// ScrapeJitterUs bounds the seeded phase offset of each endpoint's metrics collection; 0 scrapes
 	// every endpoint in phase.
 	ScrapeJitterUs *int64 `yaml:"scrape_jitter_us,omitempty"`

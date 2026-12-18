@@ -121,6 +121,24 @@ within it). The catalog and the coefficient registry default to the copies embed
 `--registry`/`BLIS_REGISTRY` replace them whole (the flag wins). The Result records which data the
 run read under `data`.
 
+### Gateway latency
+
+The deployment's `router.environment` can charge a fixed delay per request and a delay
+proportional to the full prompt length before the Endpoint Picker sees it. Both settings
+are non-negative integers and default to zero.
+
+```yaml
+router:
+  environment:
+    gateway_latency_us: 1700
+    gateway_latency_per_1k_tokens_us: 1850
+```
+
+With these [example settings](https://github.com/inference-sim/inference-sim/issues/2985),
+a 1,500-token prompt adds 1,700 + 1.5 × 1,850 = 4,475 µs. BLIS rounds the total to the
+nearest microsecond, with a minimum of 1 µs for a positive delay. Each turn includes
+the prompt tokens shared with earlier turns. A trace records both settings for replay.
+
 ### `blis run --check`: the start-up's verdict, without simulating
 
 `blis run --check` and `blis replay --check` take the same flags as the full command. They apply every start-up rule (the scenario load, the catalog resolve, the deployment adoption and lowering, the capacity gates, the engine build and the router) and stop before the first simulated step. Standard output is one JSON document instead of a Result:

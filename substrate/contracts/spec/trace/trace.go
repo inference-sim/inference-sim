@@ -222,11 +222,12 @@ type Router struct {
 	Manifests string `yaml:"manifests,omitempty"`
 	// PodLabels are the extra labels the engines' pods carry.
 	PodLabels map[string]string `yaml:"pod_labels,omitempty"`
-	// GatewayLatencyUs, ScrapeJitterUs and KVEventDelayUs model the environment around the
-	// router.
-	GatewayLatencyUs int64 `yaml:"gateway_latency_us,omitempty"`
-	ScrapeJitterUs   int64 `yaml:"scrape_jitter_us,omitempty"`
-	KVEventDelayUs   int64 `yaml:"kv_event_delay_us,omitempty"`
+	// The router environment records the fixed and prompt-dependent gateway delays,
+	// the metrics scrape jitter and the KV event delivery delay.
+	GatewayLatencyUs            int64 `yaml:"gateway_latency_us,omitempty"`
+	GatewayLatencyPer1KTokensUs int64 `yaml:"gateway_latency_per_1k_tokens_us,omitempty"`
+	ScrapeJitterUs              int64 `yaml:"scrape_jitter_us,omitempty"`
+	KVEventDelayUs              int64 `yaml:"kv_event_delay_us,omitempty"`
 	// Seed is the router's seed.
 	Seed *int64 `yaml:"seed,omitempty"`
 }

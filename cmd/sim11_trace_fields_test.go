@@ -202,8 +202,11 @@ func TestSIM11_TraceFieldsConsumedChangeTheResult(t *testing.T) {
 			h.Router.PodLabels = map[string]string{"app": "other"}
 		}},
 		"TraceRouterConfig.GatewayLatencyUs": {"precise", func(h *workload.TraceHeader, _ []workload.TraceRecord) { h.Router.GatewayLatencyUs = 500 }},
-		"TraceRouterConfig.ScrapeJitterUs":   {"pool", func(h *workload.TraceHeader, _ []workload.TraceRecord) { h.Router.ScrapeJitterUs = 15_000 }},
-		"TraceRouterConfig.KVEventDelayUs":   {"events-only", func(h *workload.TraceHeader, _ []workload.TraceRecord) { h.Router.KVEventDelayUs = 20_000 }},
+		"TraceRouterConfig.GatewayLatencyPer1KTokensUs": {"precise", func(h *workload.TraceHeader, _ []workload.TraceRecord) {
+			h.Router.GatewayLatencyPer1KTokensUs = 1850
+		}},
+		"TraceRouterConfig.ScrapeJitterUs": {"pool", func(h *workload.TraceHeader, _ []workload.TraceRecord) { h.Router.ScrapeJitterUs = 15_000 }},
+		"TraceRouterConfig.KVEventDelayUs": {"events-only", func(h *workload.TraceHeader, _ []workload.TraceRecord) { h.Router.KVEventDelayUs = 20_000 }},
 		// Under the random picker: llm-d v1.1.0's max-score picker breaks ties by a strict
 		// per-pool rotation (picker/maxscore/picker.go:108-121) and draws nothing from the seed;
 		// the random picker shuffles with it (picker/random/picker.go:115).
