@@ -607,6 +607,14 @@ func (e *Engine) admit(cb core.Batch, now engine.Time) (engine.Batch, error) {
 		fins := e.core.Drop(cb)
 		e.emptyFinished = append(e.emptyFinished, fins...)
 		e.finishStep(cb, nil, nil, fins, now)
+		if e.off != nil {
+			// vLLM's loop runs update_from_output -- and the OffloadingConnector's on_step_end
+			// get_stats -- on every has_requests() step, the empty settling steps that drain a
+			// trailing cascade included (run_offloading.py run_tiered). A non-empty step folds that
+			// through Complete; an empty one skips Complete, so fold the tiering series here so a
+			// trailing cascade reaches /metrics. Metrics-only (tierSet.foldStats).
+			e.off.tiers.foldStats()
+		}
 		e.idleWake = 0
 		if e.polls() && len(e.pending) == 0 {
 			e.idleWake = now + idlePollUs

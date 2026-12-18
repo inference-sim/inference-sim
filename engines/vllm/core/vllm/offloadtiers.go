@@ -97,6 +97,26 @@ type tierSet struct {
 // clock is the manager's and the detectors' time.monotonic: the engine's virtual time in seconds.
 func (ts *tierSet) clock() float64 { return float64(ts.now) / 1e6 }
 
+// foldStats folds the tiering manager's accumulated get_stats into the published series, as the
+// connector's OnStepEnd does on a step that runs a forward pass (connector.go, Sink.Aggregate). A
+// synchronous step whose batch runs nothing applies no output (admit, "update_from_output with
+// nothing scheduled changes no request"), so its OnStepEnd fold is otherwise skipped; vLLM's loop
+// still runs update_from_output -- and thus the OffloadingConnector's on_step_end get_stats -- on
+// every has_requests() step, the empty settling steps that drain a trailing cascade included
+// (oracle/run_offloading.py run_tiered; vllm/v1/engine/core.py:712-742@3b3ffc97, where has_requests
+// counts the connector's pending transfer work). This folds the step's get_stats so a trailing
+// cascade collected in build_connector_meta reaches the engine's /metrics. It is metrics-only:
+// Manager.Stats() reads and resets metric accumulators and recomputes the active-transfer gauges from
+// tier state; it completes no transfer, takes no KV event and advances no scheduling decision.
+func (ts *tierSet) foldStats() {
+	if ts == nil || ts.published == nil {
+		return
+	}
+	if s := ts.mgr.Stats(); !s.IsEmpty() {
+		ts.published.Aggregate(s)
+	}
+}
+
 // enableEvents turns on KV events for each secondary tier whose enable_kv_events is set. The engine
 // calls it only when the global enable_kv_cache_events is on, so the pair gates emission, as vLLM's
 // FileSystemTierManager ANDs them (fs/manager.py:120-137@3b3ffc97). A p2p tier publishes none and is
