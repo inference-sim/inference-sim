@@ -11,6 +11,51 @@ import (
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/model"
 )
 
+// EagleFullCellBytes sizes the full pool for a per-head KV cache. Both the
+// default and hybrid SWA configurators charge each full draft layer at the
+// target's per-layer size (model_executor/pool_configurator.py:314-378,
+// 584-595,833-844,857-889,912-919@c4af57ff). Zero keeps the kernel's sizing
+// for a pool without a full draft layer or with a specialized cache layout.
+func EagleFullCellBytes(g *model.Graph, attnTP int, kvCacheDtype string) (int64, error) {
+	if g.Speculator == nil || archTable[g.Global.Architecture].compressedKV {
+		return 0, nil
+	}
+	elem, err := poolElementBytes(attnTP, kvCacheDtype)
+	if err != nil {
+		return 0, err
+	}
+	full := make(map[string]int64, len(g.LayerKinds))
+	for _, k := range g.LayerKinds {
+		for _, n := range k.Nodes {
+			if !n.ReadsEngineKV() || n.Window > 0 {
+				continue
+			}
+			if n.AttentionKind.LatentKV() || len(n.Caches) > 0 {
+				return 0, nil
+			}
+			full[k.ID] = layerKVBytes(n, attnTP, elem)
+		}
+	}
+	// Count only layers that keep full KV. A draft stack can also contain
+	// non-attention layers, and it runs multiple times over the same pool.
+	var targetBytes, targetLayers, draftLayers int64
+	for _, id := range g.Stack.Expand() {
+		if b := full[id]; b > 0 {
+			targetBytes += b
+			targetLayers++
+		}
+	}
+	for _, id := range g.Speculator.Stack.Expand() {
+		if full[id] > 0 {
+			draftLayers++
+		}
+	}
+	if targetLayers == 0 || draftLayers == 0 {
+		return 0, nil
+	}
+	return targetBytes + targetBytes*draftLayers/targetLayers, nil
+}
+
 // SWACellBytes is HybridSWAPoolConfigurator._swa_cell_bytes on one attention rank: the bytes one token
 // takes in the SWA pool, swa_per_token = max(1, kv_heads // attn_tp_size) x (head_dim + v_head_dim) x the
 // KV element, times the main stack's sliding-window attention layers (pool_configurator.py:790-793,
@@ -23,12 +68,9 @@ import (
 // sliding window), or one on the compressed-KV path, whose own configurator create_memory_pool_configurator
 // picks first (pool_configurator.py:1893-1901@c4af57ff).
 func SWACellBytes(g *model.Graph, attnTP int, kvCacheDtype string) (int64, error) {
-	if attnTP < 1 {
-		return 0, fmt.Errorf("lower: attention tensor parallel width %d", attnTP)
-	}
-	elem, ok := kvElementBytes(kvCacheDtype)
-	if !ok {
-		return 0, &NotLowered{Name: "kv_cache_dtype=" + kvCacheDtype, Issue: issueLower}
+	elem, err := poolElementBytes(attnTP, kvCacheDtype)
+	if err != nil {
+		return 0, err
 	}
 	kinds := map[string]*model.LayerKind{}
 	for i := range g.LayerKinds {
@@ -49,13 +91,28 @@ func SWACellBytes(g *model.Graph, attnTP int, kvCacheDtype string) (int64, error
 				full = true
 				continue
 			}
-			total += int64(max(1, n.NumKVHeads/attnTP)) * int64(2*n.HeadDim) * int64(elem)
+			total += layerKVBytes(n, attnTP, elem)
 		}
 	}
 	if !full || archTable[g.Global.Architecture].compressedKV {
 		return 0, nil
 	}
 	return total, nil
+}
+
+func poolElementBytes(attnTP int, kvCacheDtype string) (int, error) {
+	if attnTP < 1 {
+		return 0, fmt.Errorf("lower: attention tensor parallel width %d", attnTP)
+	}
+	elem, ok := kvElementBytes(kvCacheDtype)
+	if !ok {
+		return 0, &NotLowered{Name: "kv_cache_dtype=" + kvCacheDtype, Issue: issueLower}
+	}
+	return elem, nil
+}
+
+func layerKVBytes(n model.Node, attnTP, elem int) int64 {
+	return int64(max(1, n.NumKVHeads/attnTP)) * 2 * int64(n.HeadDim) * int64(elem)
 }
 
 // SlidingWindowSize is the KV cache configurator's sliding_window_size, the window its SWA request cap
