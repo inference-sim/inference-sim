@@ -40,6 +40,10 @@ func TestOnboardRegen_RegeneratesInOrderThenRunsEveryGate(t *testing.T) {
 	if strings.Join(all, ",") != strings.Join(want, ",") {
 		t.Errorf("steps %v, want %v", all, want)
 	}
+	linux := names(run("--linux", "--dry-run"))
+	if strings.Join(linux, ",") != strings.Join(append([]string{"regen linux-ready", "regen linux-record"}, want...), ",") {
+		t.Errorf("--linux steps %v, want the Linux recording before %v", linux, want)
+	}
 	for _, s := range names(run("--gates", "--dry-run")) {
 		if strings.HasPrefix(s, "regen ") {
 			t.Errorf("--gates ran %s", s)
