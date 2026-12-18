@@ -96,3 +96,29 @@ func TestPlacingAGroupKeepsTheRacksOfItsOtherNodes(t *testing.T) {
 		}
 	}
 }
+
+// SimpleCPU copies are local to the host's chosen node. Even a completed copy
+// prevents a later move because the engine has already reported its endpoint.
+func TestSimpleCPUTransfersUseThePlacedEndpoint(t *testing.T) {
+	const simple = "kv_offload: {connector: SimpleCPUOffloadConnector, cpu_bytes: 819200, bytes_per_block: 4096}\n"
+	e := mustEngine(t, simple+pool4)
+	at := plan.Endpoint{Node: 3, Rack: 1}
+	if err := engine.Place(e, at, 4); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Add(req("a", 96, 2), 0); err != nil {
+		t.Fatal(err)
+	}
+	_, transfers, _ := runOne(t, e, 10)
+	if len(transfers) == 0 {
+		t.Fatal("expected a SimpleCPU store")
+	}
+	for _, tr := range transfers {
+		if tr.Move.From != at || tr.Move.To != at {
+			t.Errorf("%s from %+v to %+v, want both ends at %+v", tr.Kind, tr.Move.From, tr.Move.To, at)
+		}
+	}
+	if err := engine.Place(e, plan.Endpoint{}, 4); !errors.Is(err, engine.ErrPlacementRejected) {
+		t.Errorf("placement after a SimpleCPU transfer: %v, want ErrPlacementRejected", err)
+	}
+}
