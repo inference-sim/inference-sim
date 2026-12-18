@@ -495,17 +495,18 @@ type agreementCauses struct {
 	UnenrolledCauses map[string]string `json:"unenrolled_causes,omitempty"`
 }
 
-// unenrolledCauses are the causes -update-agreement-gaps commits: each stated cause, and for a model
-// unenrolled for the first time with none stated, one this change adds to the catalog, the reason gen
-// writes. It lands in the committed file, so the ratchet (internal/ratchetcheck) still sees every new
-// model, and still refuses one the base's catalog holds.
+// unenrolledCauses are the causes -update-agreement-gaps commits, one per model still unenrolled: its
+// stated cause, or, for a model unenrolled for the first time with none stated, one this change adds to
+// the catalog, the reason gen writes. A model the run enrolled loses its cause, as the agreement test
+// requires. The causes land in the committed file, so the ratchet (internal/ratchetcheck) still sees
+// every new model, and still refuses one the base's catalog holds.
 func unenrolledCauses(known agreementCauses, unenrolled []string, gen func(string) string) map[string]string {
 	causes := map[string]string{}
-	for m, why := range known.UnenrolledCauses {
-		causes[m] = why
-	}
 	for _, m := range unenrolled {
-		if _, stated := causes[m]; !stated && !contains(known.Unenrolled, m) {
+		switch why, stated := known.UnenrolledCauses[m]; {
+		case stated:
+			causes[m] = why
+		case !contains(known.Unenrolled, m):
 			causes[m] = gen(m)
 		}
 	}
@@ -618,8 +619,10 @@ func runEngineAgreement(t *testing.T, engine string) {
 			t.Errorf("%s: listed as unenrolled in known_causes.json, now has verdicts: take it off the list", m)
 		}
 	}
+	// The update drops the cause of a model this run enrolled (unenrolledCauses), as it takes the model
+	// off the list above.
 	for m := range known.UnenrolledCauses {
-		if !contains(unenrolled, m) {
+		if !*updateAgreementGaps && !contains(unenrolled, m) {
 			t.Errorf("%s: known_causes.json states why it is unenrolled, and it is not: drop the cause", m)
 		}
 	}
@@ -740,11 +743,12 @@ func runEngineAgreement(t *testing.T, engine string) {
 	}
 }
 
-// A model unenrolled for the first time gets a written cause; a stated cause is kept, and a model
-// already listed as unenrolled is not given one. The cause names the architecture, a drafter's
-// targets and the engine's pin.
+// A model unenrolled for the first time gets a written cause; a stated cause is kept while its model
+// is unenrolled and dropped once the run enrolls it; a model already listed as unenrolled is not given
+// one. The cause names the architecture, a drafter's targets and the engine's pin.
 func TestUnenrolledCausesAreWrittenForNewModels(t *testing.T) {
-	known := agreementCauses{Unenrolled: []string{"old"}, UnenrolledCauses: map[string]string{"stated": "by hand"}}
+	known := agreementCauses{Unenrolled: []string{"old"}, UnenrolledCauses: map[string]string{"stated": "by hand",
+		"enrolled": "was new to the catalog"}}
 	got := unenrolledCauses(known, []string{"old", "stated", "new"}, func(m string) string { return "gen " + m })
 	want := map[string]string{"stated": "by hand", "new": "gen new"}
 	if !reflect.DeepEqual(got, want) {
