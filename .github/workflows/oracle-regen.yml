@@ -79,6 +79,10 @@ jobs:
     if: contains(format(',{0},', inputs.tables), ',attention-backends,') || contains(format(',{0},', inputs.tables), ',blocksize,')
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    # As oracle-scenarios: the oracles fetch a derived-only model's config with it, and without it a
+    # gated one reads as config_unavailable, which the check (run with it) would then reject.
+    env:
+      HF_TOKEN: ${{ secrets.HF_TOKEN }}
     defaults:
       run:
         working-directory: engines/vllm
@@ -103,7 +107,9 @@ jobs:
         run: |
           set -euo pipefail
           # The domain is the catalog's layer shapes (core/lowering attention_backend_table_test.go). The
-          # test also fails when the table is stale, which is why this job runs, so only the write counts.
+          # test also fails when the table is stale, which is why this job runs, so only the write counts;
+          # the line before fails on a package that does not build.
+          (cd "$GITHUB_WORKSPACE" && go test -c -o /dev/null ./engines/vllm/core/lowering)
           (cd "$GITHUB_WORKSPACE" && go test ./engines/vllm/core/lowering -count=1 -run '^TestAttentionBackendTableCoversTheCatalog$' -update-attention-domain) || true
           git -C "$GITHUB_WORKSPACE" diff --quiet -- engines/vllm/oracle/attnbackend/domain.json || echo engines/vllm/oracle/attnbackend/domain.json >> "$RUNNER_TEMP/changed"
           BLIS_ORACLE_CATALOG="$RUNNER_TEMP/catalog-models" python -I oracle/attnbackend/oracle.py vllm-engine-source oracle/attnbackend/domain.json write "$RUNNER_TEMP/attention_backends.json.gz"
@@ -144,7 +150,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 180
     env:
-      HF_TOKEN: ${{ secrets.HF_TOKEN }}
       WANTED: ${{ contains(format(',{0},', inputs.tables), format(',agreement-{0},', matrix.engine)) }}
     defaults:
       run:
@@ -163,9 +168,8 @@ jobs:
       - name: the configurations of the catalog's hash-pinned models
         if: env.WANTED == 'true'
         working-directory: substrate/catalog
-        run: |
-          [ -n "$HF_TOKEN" ] || { echo "HF_TOKEN is not set: the hash-pinned configs cannot be fetched" >&2; exit 1; }
-          python -I scripts/fetch_pinned_configs.py "$RUNNER_TEMP/fetched" --catalog .
+        # As verdicts-vllm and verdicts-sglang: the public pinned configs, with no token.
+        run: python -I scripts/fetch_pinned_configs.py "$RUNNER_TEMP/fetched" --catalog .
       - name: the cases and the verdicts
         if: env.WANTED == 'true'
         run: |

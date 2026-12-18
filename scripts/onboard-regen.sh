@@ -114,6 +114,14 @@ linux_record() {
 	}
 	echo "onboard-regen --linux: waiting for run $id"
 	gh run watch "$id" --exit-status || return 1
+	# A run that found every table current uploads nothing, and gh run download refuses a run with
+	# no artifact, so count them first.
+	local count
+	count=$(gh api "repos/{owner}/{repo}/actions/runs/$id/artifacts" --jq .total_count) || return 1
+	if [ "$count" = 0 ]; then
+		echo "onboard-regen --linux: every requested table is current"
+		return 0
+	fi
 	tmp=$(mktemp -d)
 	gh run download "$id" -D "$tmp" || return 1
 	# Each artifact holds repository paths; an absent one recorded nothing that changed.
