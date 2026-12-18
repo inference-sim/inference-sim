@@ -252,16 +252,9 @@ func (g *Gateway) Start(host cluster.GatewayHost) (err error) {
 	g.router = router
 	g.rt.setScope(router.Pool().ID())
 
-	var endpointBlocks []int64
-	for _, inst := range host.Instances() {
-		endpointBlocks = append(endpointBlocks, inst.TotalKVBlocks())
-	}
 	page := promptPageSize(router.WantsKVEvents(), int(host.BlockSizeTokens()))
 	g.canon = newPromptCanon(g.rt.seed, page, 1, g.req.PrefixIndexes...)
-	g.canon.capacity = max(canonCapacity(g.req, endpointBlocks, host.BlockSizeTokens(), int64(g.canon.blockSize)), 1)
-	if g.canonCapacity > 0 {
-		g.canon.capacity = g.canonCapacity
-	}
+	g.growCanonCapacity()
 	g.kvHeld = map[cluster.InstanceID]map[string]int{}
 	g.kvChains = map[cluster.InstanceID]map[string]*engineChain{}
 	g.echoed = map[string]map[string]string{}
@@ -370,6 +363,9 @@ func (g *Gateway) OnInstanceChange(inst *cluster.InstanceSimulator) {
 		if err != nil {
 			g.host.Abort(err)
 			return
+		}
+		if !g.rt.warm {
+			g.growCanonCapacity()
 		}
 	}
 	if inst.State == sim.InstanceStateTerminated && !ep.cleared {
@@ -1252,6 +1248,25 @@ func promptPageSize(wantsKVEvents bool, enginePage int) int {
 		return enginePage
 	}
 	return routerDefaultBlockSizeTokens
+}
+
+// growCanonCapacity keeps the peak capacity across live pods. A surviving pod
+// may still index a shared prefix after scale-down. Exclude terminated pods
+// from the next count so replacements cannot raise the limit indefinitely.
+func (g *Gateway) growCanonCapacity() {
+	if g.canonCapacity > 0 {
+		g.canon.capacity = g.canonCapacity
+		return
+	}
+	instances := g.host.Instances()
+	endpointBlocks := make([]int64, 0, len(instances))
+	for _, inst := range instances {
+		if inst.State != sim.InstanceStateTerminated {
+			endpointBlocks = append(endpointBlocks, inst.TotalKVBlocks())
+		}
+	}
+	needed := canonCapacity(g.req, endpointBlocks, g.host.BlockSizeTokens(), int64(g.canon.blockSize))
+	g.canon.capacity = max(g.canon.capacity, needed)
 }
 
 // canonCapacity is how many prefix chains the prompt canonicalizer remembers. It remembers a
