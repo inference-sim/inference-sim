@@ -1,5 +1,0 @@
-{
- "release": "v0.35.0+3b3ffc977c2a",
- "waits_for": "https://github.com/inference-sim/inference-sim/issues/2621",
- "why": "the ParentManager and SecondaryTierManager FID-5 interface traces (recorded by oracle/run_tiering_interface.py over the offloading-tiering scenarios, direct by oracle/drive_tiering_interface.py) bootstrap from the first green oracle-vllm CI run on Linux; this host has no vLLM wheel. Remove this file in the commit that lands the golden-fid5-tiering/*.fid5-tiering.json traces and flips framework:ParentManager and framework:SecondaryTierManager to modelled."
-}

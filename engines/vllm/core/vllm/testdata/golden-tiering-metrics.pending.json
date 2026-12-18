@@ -1,5 +1,0 @@
-{
-  "release": "v0.35.0+3b3ffc977c2a",
-  "waits_for": "https://github.com/inference-sim/inference-sim/issues/2607",
-  "why": "the derived tiering-metrics goldens are vLLM 3b3ffc97's own TieringOffloadingManager get_stats, recorded by the Linux-only oracle (oracle/run_offloading.py run_tiered, extended to dump the manager's accumulated get_stats); this macOS/arm64 host cannot run the oracle, so the goldens land by a Linux dispatch, and the family is reclassified refused->modelled only once they do (#2621, #2607)"
-}

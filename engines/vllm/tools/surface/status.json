@@ -583,14 +583,44 @@
    "why": "the worker-side transport (base.py:786@3b3ffc97) that executes the load/store jobs the scheduler decides; it moves KV bytes, which the kernel cost model prices and no BLIS decision reproduces -- FID-1 environment (oracle/mocks.json), not a decision to trace. Held with the worker-transport interfaces on #3148"
   },
   "framework:ParentManager": {
-   "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2621",
-   "why": "no recorded or direct trace at its interface (FID-5)"
+   "status": "modelled",
+   "evidence": [
+    "oracle/scenarios/offloading-tiering",
+    "oracle/run_tiering_interface.py",
+    "oracle/drive_tiering_interface.py",
+    "core/connector/tiering/fid5_test.go"
+   ],
+   "recorded": [
+    "core/connector/tiering/testdata/golden-fid5-tiering/recorded-tiering-fs-cascade-promote.fid5-tiering.json",
+    "core/connector/tiering/testdata/golden-fid5-tiering/recorded-tiering-fs-load-tier-filter.fid5-tiering.json",
+    "core/connector/tiering/testdata/golden-fid5-tiering/recorded-tiering-fs-max-load-tokens.fid5-tiering.json",
+    "core/connector/tiering/testdata/golden-fid5-tiering/recorded-tiering-fs-max-offload-tokens.fid5-tiering.json",
+    "core/connector/tiering/testdata/golden-fid5-tiering/recorded-tiering-fs-two-readers.fid5-tiering.json"
+   ],
+   "direct": [
+    "core/connector/tiering/testdata/golden-fid5-tiering/direct-cold-parent-contract.fid5-tiering.json"
+   ],
+   "why": "the _SecondaryTierFacingParent's decisions (on_new_request, lookup, claim_hits, on_request_finished, on_demand; tiering/manager.py:379-415@3b3ffc97), replayed call-for-call against the recorded traces over oracle/scenarios/offloading-tiering and the cold direct parent contract (FID-5)"
   },
   "framework:SecondaryTierManager": {
-   "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2621",
-   "why": "no recorded or direct trace at its interface (FID-5)"
+   "status": "modelled",
+   "evidence": [
+    "oracle/scenarios/offloading-tiering",
+    "oracle/run_tiering_interface.py",
+    "oracle/drive_tiering_interface.py",
+    "core/connector/tiering/fid5_test.go"
+   ],
+   "recorded": [
+    "core/connector/tiering/testdata/golden-fid5-tiering/recorded-tiering-fs-cascade-promote.fid5-tiering.json",
+    "core/connector/tiering/testdata/golden-fid5-tiering/recorded-tiering-fs-load-tier-filter.fid5-tiering.json",
+    "core/connector/tiering/testdata/golden-fid5-tiering/recorded-tiering-fs-max-load-tokens.fid5-tiering.json",
+    "core/connector/tiering/testdata/golden-fid5-tiering/recorded-tiering-fs-max-offload-tokens.fid5-tiering.json",
+    "core/connector/tiering/testdata/golden-fid5-tiering/recorded-tiering-fs-two-readers.fid5-tiering.json"
+   ],
+   "direct": [
+    "core/connector/tiering/testdata/golden-fid5-tiering/direct-cold-tier-contract.fid5-tiering.json"
+   ],
+   "why": "the fs tier's SecondaryTierManager decisions (lookup, has_pending_work, take_events, on_new_request, on_request_finished, report_demand, serve_external_requests, on_schedule_end, get_stats, config_info; tiering/base.py:254-566@3b3ffc97), replayed call-for-call against the recorded and cold direct tier traces (FID-5)"
   },
   "framework:SupportsHMA": {
    "status": "refused",
@@ -1043,12 +1073,18 @@
    "issue": "https://github.com/inference-sim/inference-sim/issues/2596"
   },
   "metric_family:vllm:kv_offload_tiering_active_cascade_jobs": {
-   "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2621"
+   "status": "modelled",
+   "evidence": [
+    "core/vllm/testdata/golden-tiering-metrics/tiering-fs-cascade-promote.metrics.json",
+    "oracle/scenarios/offloading-tiering"
+   ]
   },
   "metric_family:vllm:kv_offload_tiering_active_promotion_jobs": {
-   "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2621"
+   "status": "modelled",
+   "evidence": [
+    "core/vllm/testdata/golden-tiering-metrics/tiering-fs-cascade-promote.metrics.json",
+    "oracle/scenarios/offloading-tiering"
+   ]
   },
   "metric_family:vllm:kv_offload_tiering_backpressure_blocks_dropped": {
    "status": "refused",
@@ -1066,28 +1102,46 @@
    "why": "emitted by the store-backpressure detector, whose EMA clocks on virtual time (decay, cooldown); refused on #2484 as every tier's store backpressure is (secondary_tier:fs/obj/p2p)"
   },
   "metric_family:vllm:kv_offload_tiering_cascade_job_failures": {
-   "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2621"
+   "status": "modelled",
+   "evidence": [
+    "core/vllm/testdata/golden-tiering-metrics/tiering-fs-cascade-promote.metrics.json",
+    "oracle/scenarios/offloading-tiering"
+   ]
   },
   "metric_family:vllm:kv_offload_tiering_chunk_hits": {
-   "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2621"
+   "status": "modelled",
+   "evidence": [
+    "core/vllm/testdata/golden-tiering-metrics/tiering-fs-cascade-promote.metrics.json",
+    "oracle/scenarios/offloading-tiering"
+   ]
   },
   "metric_family:vllm:kv_offload_tiering_chunk_queries": {
-   "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2621"
+   "status": "modelled",
+   "evidence": [
+    "core/vllm/testdata/golden-tiering-metrics/tiering-fs-cascade-promote.metrics.json",
+    "oracle/scenarios/offloading-tiering"
+   ]
   },
   "metric_family:vllm:kv_offload_tiering_deferred_release_chunks": {
-   "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2621"
+   "status": "modelled",
+   "evidence": [
+    "core/vllm/testdata/golden-tiering-metrics/tiering-fs-cascade-promote.metrics.json",
+    "oracle/scenarios/offloading-tiering"
+   ]
   },
   "metric_family:vllm:kv_offload_tiering_deferred_release_hold_seconds": {
-   "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2621"
+   "status": "modelled",
+   "evidence": [
+    "core/vllm/testdata/golden-tiering-metrics/tiering-fs-cascade-promote.metrics.json",
+    "oracle/scenarios/offloading-tiering"
+   ]
   },
   "metric_family:vllm:kv_offload_tiering_lookup_async_delay_seconds": {
-   "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2621"
+   "status": "modelled",
+   "evidence": [
+    "core/vllm/testdata/golden-tiering-metrics/tiering-fs-cascade-promote.metrics.json",
+    "oracle/scenarios/offloading-tiering"
+   ]
   },
   "metric_family:vllm:kv_offload_tiering_lookup_keys_queried": {
    "status": "refused",
@@ -1095,8 +1149,11 @@
    "why": "a family new at the pin 3b3ffc97 (the previous pin names it nowhere); engines/vllm does not emit it"
   },
   "metric_family:vllm:kv_offload_tiering_lookup_sync_delay_seconds": {
-   "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2621"
+   "status": "modelled",
+   "evidence": [
+    "core/vllm/testdata/golden-tiering-metrics/tiering-fs-cascade-promote.metrics.json",
+    "oracle/scenarios/offloading-tiering"
+   ]
   },
   "metric_family:vllm:kv_offload_tiering_lookup_sync_time_seconds": {
    "status": "refused",
@@ -1104,28 +1161,46 @@
    "why": "a family new at the pin 3b3ffc97 (the previous pin names it nowhere); engines/vllm does not emit it"
   },
   "metric_family:vllm:kv_offload_tiering_primary_read_usage_perc": {
-   "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2621"
+   "status": "modelled",
+   "evidence": [
+    "core/vllm/testdata/golden-tiering-metrics/tiering-fs-cascade-promote.metrics.json",
+    "oracle/scenarios/offloading-tiering"
+   ]
   },
   "metric_family:vllm:kv_offload_tiering_primary_write_usage_perc": {
-   "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2621"
+   "status": "modelled",
+   "evidence": [
+    "core/vllm/testdata/golden-tiering-metrics/tiering-fs-cascade-promote.metrics.json",
+    "oracle/scenarios/offloading-tiering"
+   ]
   },
   "metric_family:vllm:kv_offload_tiering_promotion_allocation_failures": {
-   "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2621"
+   "status": "modelled",
+   "evidence": [
+    "core/vllm/testdata/golden-tiering-metrics/tiering-fs-cascade-promote.metrics.json",
+    "oracle/scenarios/offloading-tiering"
+   ]
   },
   "metric_family:vllm:kv_offload_tiering_promotion_job_failures": {
-   "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2621"
+   "status": "modelled",
+   "evidence": [
+    "core/vllm/testdata/golden-tiering-metrics/tiering-fs-cascade-promote.metrics.json",
+    "oracle/scenarios/offloading-tiering"
+   ]
   },
   "metric_family:vllm:kv_offload_tiering_promotion_latency_seconds": {
-   "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2621"
+   "status": "modelled",
+   "evidence": [
+    "core/vllm/testdata/golden-tiering-metrics/tiering-fs-cascade-promote.metrics.json",
+    "oracle/scenarios/offloading-tiering"
+   ]
   },
   "metric_family:vllm:kv_offload_tiering_read_bytes": {
-   "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2621"
+   "status": "modelled",
+   "evidence": [
+    "core/vllm/testdata/golden-tiering-metrics/tiering-fs-cascade-promote.metrics.json",
+    "oracle/scenarios/offloading-tiering"
+   ]
   },
   "metric_family:vllm:kv_offload_tiering_read_time": {
    "status": "refused",
@@ -1133,8 +1208,11 @@
    "why": "the transfer-duration counter; BLIS leaves JobResult.TransferTime at 0 -- the kernel prices each tier transfer, it is not fed back to the tracker, so (unlike the clock histograms, which keep an observation count) the counter has no value to reproduce on virtual time. It populates once the kernel-priced transfer time is threaded into the tracker's JobResult, the fs thread-pool timing tracked on #2437 (the obj move's pricing on #2436)"
   },
   "metric_family:vllm:kv_offload_tiering_write_bytes": {
-   "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2621"
+   "status": "modelled",
+   "evidence": [
+    "core/vllm/testdata/golden-tiering-metrics/tiering-fs-cascade-promote.metrics.json",
+    "oracle/scenarios/offloading-tiering"
+   ]
   },
   "metric_family:vllm:kv_offload_tiering_write_time": {
    "status": "refused",
