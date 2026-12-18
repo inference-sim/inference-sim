@@ -24,8 +24,9 @@
 //   - a re-drawn space (a catalog change re-draws it) re-baselines too: when the head's cases differ
 //     from the base's, the head's verdicts were recorded at the pin over exactly those cases (their
 //     cases_sha256), the head's classes count 0 accepts_refused cases, and the head's code holds the
-//     base's counts over the base's own cases (HoldToBase runs the agreement test on the base's
-//     space, whose verdicts the unchanged pin keeps true), the head's counts are the new baseline;
+//     base's code's counts over the base's own cases (HoldToBase runs the agreement test on the
+//     base's space, whose verdicts the unchanged pin keeps true), the head's counts are the new
+//     baseline;
 //     the check says so with both cases digests and the cases by class. Any other re-record is held
 //     to the counts;
 //   - a newly unenrolled model passes only when the base's catalog lacks it and unenrolled_causes
@@ -204,9 +205,10 @@ func (sp Space) pinCommit(b []byte, ok bool) string {
 	return ""
 }
 
-// HoldToBase runs the head's agreement test for an engine over another space, the base's files
+// HoldToBase runs the head's agreement test for an engine over every case of another space, the base's files
 // by name (cases.json.gz, verdicts.json.gz, known_causes.json), and fails when the head loosens
-// its counts. The command runs go test; nil refuses every re-drawn space.
+// the base's counts. The command recounts the base's code over that space first, as the base's
+// file may predate later commits, and runs go test; nil refuses every re-drawn space.
 var HoldToBase func(engine string, space map[string][]byte) error
 
 // rebaseline reports whether the head's counts of cause file p are a new baseline (a pin move,

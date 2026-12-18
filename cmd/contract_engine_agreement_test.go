@@ -698,7 +698,9 @@ func runEngineAgreement(t *testing.T, engine string) {
 				t.Errorf("%s: %d cases, more than the %d known_causes.json holds, e.g. %s\n  BLIS: %s", key[0], n, max, example[key], key[1])
 			}
 		}
-		if full {
+		// Another space holds the head to its counts only from above: a head that improves on them
+		// passes.
+		if full && !other {
 			for key, max := range limit {
 				if n := seen[key]; n < max {
 					t.Errorf("%s: %d cases now, below the %d known_causes.json holds: commit the lower count (-update-agreement-gaps)\n  BLIS: %s", key[0], n, max, key[1])
