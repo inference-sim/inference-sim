@@ -355,8 +355,11 @@ matrix and the byte-gate goldens in dependency order, then runs every gate CI ru
 (snapshot, `validate-catalog`, both vLLM oracle tables, agreement, matrix, ratchets, byte gate,
 module size) and lists each failure at the end. `--gates` reruns only the gates. A gate it marks as
 needing a Linux recording (the attention-backend or blocksize table, agreement enrolment) cannot be
-produced on a macOS host: record it against vLLM at the pin on Linux (the oracle READMEs), then
-rerun with `--gates`. A model whose config.json equals a catalog sibling's reuses that sibling's
+produced on a macOS host: commit and push the branch, then run `scripts/onboard-regen.sh --linux`. It
+dispatches the `oracle-regen` workflow on the pushed HEAD (the same pinned Linux environment the
+checks use), waits for it, unpacks the recorded tables into the tree and then regenerates and gates
+as above; review the diff and commit it. `ORACLE_TABLES=attention-backends,blocksize` limits what it
+records (the agreement tables take the longest). A model whose config.json equals a catalog sibling's reuses that sibling's
 attention-backend rows and needs no such recording.
 
 ## Phase 3 — registry/pricing

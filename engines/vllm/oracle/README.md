@@ -174,6 +174,11 @@ BLIS_ORACLE_CATALOG=/tmp/models \
   python -I oracle/blocksize/oracle.py <vllm checkout> json | gzip -n -9 > core/vllm/blocksize_table.json.gz
 ```
 
+Without a Linux host, the `oracle-regen` workflow (`.github/workflows/oracle-regen.yml`) records the
+pin's block-size table, the attention-backend table and both engines' agreement cases and verdicts on
+a pushed branch and uploads them as an artifact; `scripts/onboard-regen.sh --linux` dispatches it and
+unpacks the result.
+
 The default block size is part of the answer: `CacheConfig.DEFAULT_BLOCK_SIZE` is 64 at the pin
 (`vllm/config/cache.py:185`) and 16 at v0.33.0 (`cache.py:71`), and the preferred size starts from it.
 The runs this repository holds logs for (vLLM 0.18 to 0.22) predate that change, so they cannot be
