@@ -19,6 +19,7 @@ import (
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine/env"
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine/plan"
 	"github.com/inference-sim/inference-sim/substrate/contracts/kernel"
+	"github.com/inference-sim/inference-sim/substrate/contracts/metrics"
 )
 
 // EngineDriverConfig is the host side of an engine-driven instance.
@@ -1077,19 +1078,19 @@ func (d *EngineDriver) admit(b engine.Batch, now, start int64) {
 			d.Metrics.RequestSchedulingDelays[s.ID] = now - r.req.ArrivalTime
 			if s.PrefixLookup && !r.lookedUp {
 				// The first admission's prefix-cache lookup, as the engine reports it
-				// (Scheduled.PrefixLookup): the prompt, and what the cache supplied of it, split
-				// into the device cache's part and the KV offload tier's (an engine with an
-				// offload tier says how much it supplied: OffloadCachedTokens). The report's
+				// (Scheduled.PrefixLookup). Engines with a connector report their own split.
+				// Without one, the scheduled cache hit is entirely local. The report's
 				// hit rate is vLLM's prefix-cache stat over first admissions: a preempted
 				// request's lookup again is not counted (PrefixCacheStats.record,
 				// vllm/v1/metrics/stats.py:139-156@3b3ffc97).
 				r.lookedUp = true
-				var offload int
-				if o, ok := d.eng.(interface{ OffloadCachedTokens(id string) int }); ok {
-					offload = o.OffloadCachedTokens(s.ID)
+				hits := metrics.CacheHits{Device: int64(s.CachedTokens)}
+				if o, ok := d.eng.(interface {
+					CachedTokensBySource(string) metrics.CacheHits
+				}); ok {
+					hits = o.CachedTokensBySource(s.ID)
 				}
-				d.Metrics.recordPrefixLookup(r.req, PrefixLookup{QueryTokens: r.req.InputLen(),
-					HitTokens: int64(s.CachedTokens - offload), CPUHitTokens: int64(offload)})
+				d.Metrics.recordPrefixLookup(r.req, PrefixLookup{QueryTokens: r.req.InputLen(), Hits: hits})
 			}
 		}
 	}

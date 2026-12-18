@@ -22,6 +22,7 @@ import (
 	vllm "github.com/inference-sim/inference-sim/engines/vllm/core/vllm"
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine"
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine/plan"
+	"github.com/inference-sim/inference-sim/substrate/contracts/metrics"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/fields"
 )
 
@@ -107,14 +108,14 @@ func (v *view) OffloadMetrics() ([]string, []map[string]string, int64, int64) {
 	return v.g.RankOffloadMetrics(v.rank)
 }
 
-// Assumptions, EnableKVEvents, KVEventsRefusal and OffloadCachedTokens forward to the group. Each
+// Assumptions, EnableKVEvents, KVEventsRefusal and CachedTokensBySource forward to the group. Each
 // view enabling events enables every rank's (idempotent); the leader then routes each rank's events
-// to its endpoint (LastKVEventsByRank). OffloadCachedTokens acts by request id, so it reaches the
+// to its endpoint (LastKVEventsByRank). CachedTokensBySource acts by request id, so it reaches the
 // request's rank whichever view the host asks.
-func (v *view) Assumptions() []string             { return v.g.Assumptions() }
-func (v *view) EnableKVEvents()                   { v.g.EnableKVEvents() }
-func (v *view) KVEventsRefusal() error            { return v.g.KVEventsRefusal() }
-func (v *view) OffloadCachedTokens(id string) int { return v.g.OffloadCachedTokens(id) }
+func (v *view) Assumptions() []string                            { return v.g.Assumptions() }
+func (v *view) EnableKVEvents()                                  { v.g.EnableKVEvents() }
+func (v *view) KVEventsRefusal() error                           { return v.g.KVEventsRefusal() }
+func (v *view) CachedTokensBySource(id string) metrics.CacheHits { return v.g.CachedTokensBySource(id) }
 
 // StepDue, LockstepSteps, LastActive and LastKVEventsByRank are the group-step surface the sim
 // leader drives (the groupEngine it steps). They are the group's; the leader view is the one the

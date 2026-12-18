@@ -10,12 +10,16 @@ package cmd
 // state, so the tests run in parallel.
 
 import (
+	"encoding/json"
 	"math"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/inference-sim/inference-sim/sim"
 )
 
 // capExamplesDir is the examples, relative to cmd/.
@@ -49,7 +53,6 @@ func capExampleFails(t *testing.T, dir string, args ...string) string {
 	return stderr
 }
 
-// num reads a number from the Result by its dotted path.
 // promptHitRate is the share of prompt tokens the engine served from a cache: its own prefix-cache hit
 // rate plus the share an offload tier served (vLLM's prompt_tokens_cached is local plus external,
 // PrefillStats, vllm/v1/core/sched/scheduler.py:1336-1342@3b3ffc97). Since blis-vllm#248 the engine
@@ -57,11 +60,9 @@ func capExampleFails(t *testing.T, dir string, args ...string) string {
 // own hit rate alone no longer includes what a tier keeps.
 func (d capDoc) promptHitRate() float64 {
 	d.t.Helper()
-	rate := d.num("engine.cluster.cache_hit_rate")
-	if v, ok := resultValue(d.doc, "engine.cluster.cpu_tier_hit_rate"); ok {
-		if f, ok := v.(float64); ok {
-			rate += f
-		}
+	var rate float64
+	for _, src := range []string{"device", "host", "disk", "p2p", "external_unspecified"} {
+		rate += d.num("engine.cluster." + src + "_tier_hit_rate")
 	}
 	return rate
 }
@@ -188,6 +189,7 @@ func TestCapabilityExample_CPUTierKeepsEvictedPrefixes(t *testing.T) {
 		"--workload-spec", filepath.Join(capExamplesDir, "spill-workload.yaml")}
 	with := capExampleRun(t, capExamplesDir, args...)
 	without := capExampleRun(t, withoutOffload(t, "cpu-tier.yaml"), args...)
+	checkTierHits(t, with, false)
 	hit, hitOff := with.promptHitRate(), without.promptHitRate()
 	if hit <= hitOff+0.03 {
 		t.Errorf("cache hit rate %.3f with the CPU tier, %.3f without: the tier keeps nothing", hit, hitOff)
@@ -565,9 +567,18 @@ func TestCapabilityExample_InstancesStateTheirMeasuredWindow(t *testing.T) {
 // link's concurrent copies (copies share link capacity with each other and with P/D pulls).
 func TestCapabilityExample_FSTierKeepsWhatTheCPUTierEvicts(t *testing.T) {
 	t.Parallel()
-	args := []string{"run", "--scenario", "fs-tier.yaml", "--num-instances", "1", "--horizon", "25000000",
-		"--workload-spec", filepath.Join(capExamplesDir, "spill-workload.yaml")}
-	with := capExampleRun(t, capExamplesDir, args...)
+	prefix := filepath.Join(t.TempDir(), "spill")
+	common := []string{"--scenario", "fs-tier.yaml", "--num-instances", "1", "--horizon", "25000000", "--server-series-interval-s", "0.1"}
+	args := append([]string{"run", "--workload-spec", filepath.Join(capExamplesDir, "spill-workload.yaml")}, common...)
+	with := capExampleRun(t, capExamplesDir, append(args, "--trace-output", prefix)...)
+	checkTierHits(t, with, true)
+	checkTransferBins(t, with, "disk")
+	replay := capExampleRun(t, capExamplesDir, append([]string{"replay", "--trace-header", prefix + ".yaml", "--trace-data", prefix + ".csv"}, common...)...)
+	for _, section := range []string{"reports", "request_rows"} {
+		if !reflect.DeepEqual(with.doc[section], replay.doc[section]) {
+			t.Errorf("the fs tier run and replay differ in %s", section)
+		}
+	}
 	raw := readFile(t, filepath.Join(capExamplesDir, "fs-tier.yaml"))
 	line := "\n    - {tier: nvme_gen4, bytes: 4398046511104}"
 	without := capExampleRun(t, exampleVariant(t, "fs-tier.yaml", line, ""), args...)
@@ -586,6 +597,84 @@ func TestCapabilityExample_FSTierKeepsWhatTheCPUTierEvicts(t *testing.T) {
 	}
 }
 
+// On these single-instance runs every scheduled prompt is queried once and there is no
+// warm-up. The old combined offload count can be recovered from the request rows.
+func checkTierHits(t *testing.T, d capDoc, disk bool) {
+	t.Helper()
+	const cluster = "engine.cluster."
+	counts := map[string]float64{}
+	var queried, external float64
+	for _, r := range d.rows() {
+		if _, ok := r["scheduling_delay_us"]; !ok {
+			continue
+		}
+		prompt := rowNum(r, "prompt_tokens")
+		queried += prompt
+		external += rowNum(r, "cached_external_tokens")
+		split, _ := r["cached_tokens_by_source"].(map[string]any)
+		local, host, storage := rowNum(split, "device"), rowNum(split, "host"), rowNum(split, "disk")
+		if local != rowNum(r, "cached_local_tokens") || host+storage != rowNum(r, "cached_external_tokens") ||
+			local+host+storage+rowNum(r, "computed_tokens") != prompt {
+			t.Fatalf("prompt tokens do not balance for %v", r)
+		}
+		for _, src := range []string{"device", "host", "disk"} {
+			counts[src] += rowNum(split, src)
+		}
+	}
+	if queried == 0 || external == 0 || (counts["disk"] > 0) != disk {
+		t.Fatalf("queried %v, external %v, sources %v, want disk hits %t", queried, external, counts, disk)
+	}
+	for _, src := range []string{"device", "host", "disk", "p2p", "external_unspecified"} {
+		got := d.num(cluster + "prompt_tokens_cached_by_source." + src)
+		rate := d.num(cluster + src + "_tier_hit_rate")
+		if got != counts[src] || math.Abs(rate-counts[src]/queried) > 1e-12 {
+			t.Errorf("%s: count %v and rate %v, want %v over %v queried", src, got, rate, counts[src], queried)
+		}
+	}
+	if d.num(cluster+"cpu_tier_hit_rate") != d.num(cluster+"host_tier_hit_rate") ||
+		d.num(cluster+"cache_hit_rate") != d.num(cluster+"device_tier_hit_rate") {
+		t.Error("the CPU and GPU rates must count only host and device hits respectively")
+	}
+}
+
+func (d capDoc) serverSeries() sim.ServerSeriesOutput {
+	d.t.Helper()
+	raw, _ := resultValue(d.doc, "engine.cluster.server_series")
+	data, err := json.Marshal(raw)
+	if err != nil {
+		d.t.Fatal(err)
+	}
+	var series sim.ServerSeriesOutput
+	if err := json.Unmarshal(data, &series); err != nil {
+		d.t.Fatal(err)
+	}
+	return series
+}
+
+func checkTransferBins(t *testing.T, d capDoc, source string) {
+	t.Helper()
+	var read int64
+	for _, e := range d.serverSeries().Engines {
+		split := e.PromptTokensExternalKVTransferBySource
+		for i, total := range e.PromptTokensExternalKVTransfer {
+			var sum int64
+			for _, src := range []string{"host", "disk", "p2p", "external_unspecified"} {
+				if len(split[src]) != len(e.PromptTokensExternalKVTransfer) {
+					t.Fatalf("%s: %s series has %d bins, want %d", e.ID, src, len(split[src]), e.Bins)
+				}
+				sum += split[src][i]
+			}
+			read += split[source][i]
+			if sum != total {
+				t.Fatalf("%s bin %d: sources sum to %d, external %d", e.ID, i, sum, total)
+			}
+		}
+	}
+	if read == 0 {
+		t.Fatalf("the %s transfers never reached the server series", source)
+	}
+}
+
 // figureOf finds a named number anywhere in the Result document.
 func (d capDoc) figureOf(name string) (float64, bool) { return figure(d.doc, name) }
 
@@ -595,8 +684,9 @@ func (d capDoc) figureOf(name string) (float64, bool) { return figure(d.doc, nam
 func TestCapabilityExample_PDOverTheP2PTier(t *testing.T) {
 	t.Parallel()
 	args := []string{"run", "--scenario", "pd-p2p.yaml", "--num-instances", "3", "--prefill-instances", "2",
-		"--decode-instances", "1", "--rate", "2", "--num-requests", "6", "--seed", "1"}
+		"--decode-instances", "1", "--rate", "2", "--num-requests", "6", "--seed", "1", "--server-series-interval-s", "0.1"}
 	d := capExampleRun(t, capExamplesDir, args...)
+	checkTransferBins(t, d, "p2p")
 	sent, ok := d.figureOf("peer_messages_sent")
 	if !ok || sent == 0 {
 		t.Fatalf("the Result states no peer messages (%v, %v): the engines did not talk", sent, ok)
@@ -616,7 +706,12 @@ func TestCapabilityExample_PDOverTheP2PTier(t *testing.T) {
 		t.Errorf("completed %d, disaggregated %v, want 6 of each", d.completed(), d.num("breakdowns.pd.disaggregated_requests"))
 	}
 	nixl := capExampleRun(t, capExamplesDir, "run", "--scenario", "pd-unequal-tp.yaml", "--num-instances", "5",
-		"--prefill-instances", "4", "--decode-instances", "1", "--rate", "2", "--num-requests", "6", "--seed", "1")
+		"--prefill-instances", "4", "--decode-instances", "1", "--rate", "2", "--num-requests", "6", "--seed", "1",
+		"--server-series-interval-s", "0.1")
+	checkTransferBins(t, nixl, "p2p")
+	if n := nixl.num("engine.cluster.prompt_tokens_cached_by_source.p2p"); n != 0 {
+		t.Errorf("a remote prefill counted %v tokens a second time at decode", n)
+	}
 	if n, _ := nixl.figureOf("peer_messages_sent"); n != 0 {
 		t.Errorf("the NIXL control sent %v peer messages", n)
 	}

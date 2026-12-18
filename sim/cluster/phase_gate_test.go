@@ -73,7 +73,7 @@ func TestPhaseGate_MeasuredPhaseStartsAfterWarmupDrainsWithCacheCarried(t *testi
 	hits := 0
 	for _, rm := range cs.AggregatedMetrics().RequestRows() {
 		if rm.ID[:4] == "meas" {
-			hits += rm.CachedLocalTokens
+			hits += int(rm.CacheHits.Device)
 		}
 	}
 	if hits == 0 {
