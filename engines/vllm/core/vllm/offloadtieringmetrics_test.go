@@ -169,7 +169,7 @@ func TestTieringMetricsAgainstVLLM(t *testing.T) {
 		name := strings.TrimSuffix(filepath.Base(g), ".metrics.json")
 		t.Run(name, func(t *testing.T) {
 			var sc tierScenario
-			readTierJSON(t, filepath.Join("..", "..", "oracle", "scenarios", "tiering", name+".json"), &sc)
+			readTierJSON(t, filepath.Join("..", "..", "oracle", "scenarios", "offloading-tiering", name+".json"), &sc)
 			var want tieringMetricsGolden
 			readTierJSON(t, g, &want)
 			if want.Provenance.VLLMCommit != upstream.OracleCommit {

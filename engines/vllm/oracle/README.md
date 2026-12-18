@@ -68,6 +68,7 @@ so, when it is unset.
 | T2 whether the server answers render calls (`enable_scale_out`) | `run_render.py` | `scenarios/render/` | | `./core/vllm` (`TestRenderGoldensAreVLLMsDecision`) |
 | T4 MultiConnector over NIXL and the OffloadingConnector, both orders | `run_multiconnector.py` | `scenarios/multiconnector/` | `gen_multiconnector_fuzz.py` (seeds 20000+ add sliding-window groups; 40000+ async scheduling) | `./core/connector/multi` (`BLIS_VLLM_MULTI_FUZZ_DIR`) |
 | T5 metrics | `run_metrics.py` | `scenarios/` (tier-2 scenarios) | `gen_fuzz.py` | `./core/metrics` (`BLIS_VLLM_METRICS_FUZZ_DIR`) |
+| T5 tiering metrics (the `TieringOffloadingManager`'s own accumulated `get_stats`, #2621) | `run_tiering_metrics.py` (reuses `run_offloading.py` `run_tiered`) | `scenarios/offloading-tiering/` | | `./core/vllm` (`TestTieringMetricsAgainstVLLM`, `core/vllm/testdata/golden-tiering-metrics`) |
 
 The guards: `check_mocks.py` (every write a runner makes into vLLM is listed in `mocks.json`),
 `check_goldens.py <base> <head>` (a golden's decisions change only in a commit whose

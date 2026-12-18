@@ -392,6 +392,33 @@ jobs:
           python -I oracle/run_offloading.py vllm-source oracle/scenarios/offloading-tiering oracle/out/scenarios-offloading-tiering
       - name: every offloading-with-tiers golden trace is vLLM's own output
         run: python3 -I oracle/compare_goldens.py core/connector/tiering/testdata/golden-engine oracle/out/scenarios-offloading-tiering
+      # The tiering manager's OWN accumulated get_stats series (#2621), recorded over the same
+      # offloading-with-tiers scenarios, for core/vllm/testdata/golden-tiering-metrics (the derived
+      # diff-test TestTieringMetricsAgainstVLLM). Each fresh series must equal its committed golden.
+      # While the goldens are pending (golden-tiering-metrics.pending.json committed, no series yet),
+      # --check writes the fresh series to the artifact and compares nothing (they bootstrap from the
+      # first green run on Linux); the step is a no-op comparison until the dispatch records them.
+      - name: every tiering-metrics golden is vLLM's own series
+        env:
+          ORACLE_LOCKFILE: ${{ github.workspace }}/engines/vllm/oracle-env.lock
+          ORACLE_MODEL: ${{ github.workspace }}/engines/vllm/oracle-model
+          ORACLE_MODEL_REVISION: 27dcfa74d334bc871f3234de431e71c6eeba5dd6
+          HF_HUB_OFFLINE: "1"
+          VLLM_ALLOW_LONG_MAX_MODEL_LEN: "1"
+        run: |
+          mkdir -p oracle/out/tiering-metrics "$RUNNER_TEMP/golden-tiering-metrics"
+          if [ -d core/vllm/testdata/golden-tiering-metrics ]; then
+            python3 -I oracle/goldengz.py unpack core/vllm/testdata/golden-tiering-metrics "$RUNNER_TEMP/golden-tiering-metrics"
+          fi
+          # While the goldens are pending (golden-tiering-metrics.pending.json committed, no series yet),
+          # carry the marker beside the unpacked dir so --check writes the series and compares nothing.
+          if [ -f core/vllm/testdata/golden-tiering-metrics.pending.json ]; then
+            cp core/vllm/testdata/golden-tiering-metrics.pending.json "$RUNNER_TEMP/golden-tiering-metrics.pending.json"
+          fi
+          status=0
+          python -I oracle/run_tiering_metrics.py vllm-source oracle/scenarios/offloading-tiering oracle/out/tiering-metrics \
+            --check "$RUNNER_TEMP/golden-tiering-metrics" || status=1
+          exit $status
       # FID-5 direct-interface oracle for HiSparse (#2610): the full-scheduler path (run_hisparse.py)
       # is refused by VllmConfig on the CPU platform (get_hisparse_backend_cls() is None,
       # config/vllm.py:2078-2080@3b3ffc97, + a DSA/QSA model requirement :2101-2110), but those gates

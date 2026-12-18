@@ -86,6 +86,12 @@ jobs:
           python -I oracle/run_offloading.py vllm-source oracle/scenarios/offloading oracle/out/scenarios-offloading
           mkdir -p oracle/out/scenarios-offloading-tiering
           python -I oracle/run_offloading.py vllm-source oracle/scenarios/offloading-tiering oracle/out/scenarios-offloading-tiering
+          # The tiering manager's OWN accumulated get_stats series (#2621) for the same
+          # offloading-with-tiers scenarios, for core/vllm/testdata/golden-tiering-metrics (the derived
+          # diff-test TestTieringMetricsAgainstVLLM). While the goldens are pending the --check step in
+          # oracle-vllm.yml writes these and compares nothing; the goldens bootstrap from this dispatch.
+          mkdir -p oracle/out/tiering-metrics
+          python -I oracle/run_tiering_metrics.py vllm-source oracle/scenarios/offloading-tiering oracle/out/tiering-metrics
           mkdir -p oracle/out/fid5-connector
           # FID-5 recorded connector traces are shape-checked only (the scheduler-decision oracle is
           # TestOffloadingAgainstVLLM at the step level), so a representative subset satisfies the
