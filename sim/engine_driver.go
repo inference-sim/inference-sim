@@ -1075,7 +1075,7 @@ func (d *EngineDriver) admit(b engine.Batch, now, start int64) {
 				d.OnRunState(r.req, true)
 			}
 			r.scheduledIdx = d.stepIdx
-			d.Metrics.RequestSchedulingDelays[s.ID] = now - r.req.ArrivalTime
+			var lookup PrefixLookup
 			if s.PrefixLookup && !r.lookedUp {
 				// The first admission's prefix-cache lookup, as the engine reports it
 				// (Scheduled.PrefixLookup). Engines with a connector report their own split.
@@ -1090,8 +1090,9 @@ func (d *EngineDriver) admit(b engine.Batch, now, start int64) {
 				}); ok {
 					hits = o.CachedTokensBySource(s.ID)
 				}
-				d.Metrics.recordPrefixLookup(r.req, PrefixLookup{QueryTokens: r.req.InputLen(), Hits: hits})
+				lookup = PrefixLookup{QueryTokens: r.req.InputLen(), Hits: hits}
 			}
+			d.Metrics.RecordScheduled(r.req, now, lookup)
 		}
 	}
 }
