@@ -37,8 +37,8 @@ func TestPendingPlacement_StartupPodCanUseAnotherPoolAfterScaleUp(t *testing.T) 
 		t.Fatal(err)
 	}
 	q := cs.placement.Pending()
-	if len(q) != 2 || q[0].ModelID != d.Model || q[0].Variant.GPUType != "" || q[0].Variant.TPDegree != 2 || q[0].RequestedAt != 0 {
-		t.Fatalf("pending = %+v, want the startup pod (any GPU, TP 2) first of two", q)
+	if len(q) != 2 || q[0].ModelID != d.Model || q[0].Variant.GPUType != "" || q[0].Variant.TPDegree != 2 || q[0].GPUs != 4 || q[0].RequestedAt != 0 {
+		t.Fatalf("pending = %+v, want the startup pod (any GPU, TP 2, four GPUs) first of two", q)
 	}
 	if q[1].Variant != add.Variant || q[1].RequestedAt != cs.clock {
 		t.Fatalf("second placement = %+v, want the A100 request at %d", q[1], cs.clock)

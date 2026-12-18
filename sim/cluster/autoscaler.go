@@ -36,7 +36,7 @@ func NewVariantSpec(gpuType string, tpDegree int) VariantSpec {
 // The pool supplies its GPU type when the pod is placed.
 func placementVariant(gpuType string, tpDegree int) VariantSpec {
 	if tpDegree < 1 {
-		panic(fmt.Sprintf("NewVariantSpec: tpDegree must be ≥1, got %d", tpDegree))
+		panic(fmt.Sprintf("VariantSpec: tpDegree must be ≥1, got %d", tpDegree))
 	}
 	return VariantSpec{GPUType: gpuType, TPDegree: tpDegree}
 }
