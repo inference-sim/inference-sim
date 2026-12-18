@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/inference-sim/inference-sim/sim"
@@ -254,7 +255,9 @@ func (m *modelServers) metricsText(inst *cluster.InstanceSimulator) []byte {
 	series("counter", "vllm:num_preemptions_total", func(e sim.EngineMetrics) any { return e.Preemptions })
 	fmt.Fprintf(&b, "# TYPE vllm:cache_config_info gauge\nvllm:cache_config_info{block_size=\"%d\",num_gpu_blocks=\"%d\"} 1\n",
 		m.g.host.BlockSizeTokens(), inst.TotalKVBlocks())
-	offloadSeries(&b, ems, model)
+	if tokens := offloadSeries(&b, ems, model); tokens > 0 {
+		m.g.observeOffloadCapacity(inst.ID(), tokens)
+	}
 	tieringSeries(&b, ems, model)
 	if maxLoRA := inst.AdapterCapacity(); maxLoRA > 0 {
 		// vLLM stamps the series with the time of the update; the extractor keeps the newest.
@@ -275,8 +278,9 @@ func (m *modelServers) metricsText(inst *cluster.InstanceSimulator) []byte {
 // manager series with the spec's declared labels, from the engine's first step (:27-36, 555-579,
 // 596-600@3b3ffc97). The router sizes an approximate prefix index from config_info's
 // cpu_kv_cache_size_tokens and detects offload from the counter above zero (the fork's
-// extractor/metrics/factories.go:129-142 at v1.1.0-blis.1).
-func offloadSeries(b *bytes.Buffer, ems []sim.EngineMetrics, model string) {
+// extractor/metrics/factories.go:129-142 at v1.1.0-blis.1). Return the largest reported
+// token count across series, matching the router's metrics extractor.
+func offloadSeries(b *bytes.Buffer, ems []sim.EngineMetrics, model string) int64 {
 	labels := func(k int, extra string) string {
 		if len(ems) == 1 {
 			return fmt.Sprintf("model_name=%q%s", model, extra)
@@ -299,10 +303,16 @@ func offloadSeries(b *bytes.Buffer, ems []sim.EngineMetrics, model string) {
 			fmt.Fprintf(b, "vllm:kv_offload_total_bytes_total{%s} %d\n", labels(k, `,transfer_type="GPU_to_CPU"`), e.OffloadStoreBytes)
 		}
 	}
+	var tokens int64
 	if info {
 		fmt.Fprintf(b, "# TYPE vllm:kv_offload_config_info gauge\n")
 		for k, e := range ems {
 			for _, series := range e.OffloadInfo {
+				// Match maxValue in the router. Secondary tiers can leave
+				// this label empty and an unknown capacity reads "None".
+				if n, err := strconv.ParseInt(series["cpu_kv_cache_size_tokens"], 10, 64); err == nil {
+					tokens = max(tokens, n)
+				}
 				var extra strings.Builder
 				for _, key := range e.OffloadInfoKeys {
 					fmt.Fprintf(&extra, ",%s=%q", key, series[key])
@@ -311,6 +321,7 @@ func offloadSeries(b *bytes.Buffer, ems []sim.EngineMetrics, model string) {
 			}
 		}
 	}
+	return tokens
 }
 
 // tieringSeries renders the TieringOffloadingManager's own series the engine publishes beside the
