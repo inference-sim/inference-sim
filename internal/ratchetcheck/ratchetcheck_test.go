@@ -3,6 +3,7 @@ package ratchetcheck
 import (
 	"bytes"
 	"compress/gzip"
+	"crypto/sha256"
 	"fmt"
 	"strings"
 	"testing"
@@ -152,6 +153,93 @@ func TestAPinMoveRebaselinesTheSpaceOnlyWithNoDefect(t *testing.T) {
 			}
 			if c.noted && !strings.Contains(notes[0], oldPin+" -> "+newPin) || c.noted && !strings.Contains(notes[0], "head accepts_refused=0 agrees=90") {
 				t.Errorf("the note must name both commits and the cases by class: %s", notes[0])
+			}
+		})
+	}
+}
+
+func gz(t *testing.T, s string) string {
+	t.Helper()
+	var b bytes.Buffer
+	zw := gzip.NewWriter(&b)
+	if _, err := zw.Write([]byte(s)); err != nil {
+		t.Fatal(err)
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return b.String()
+}
+
+func digest(s string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(s))) }
+
+func stackFile(sglang string) string {
+	return fmt.Sprintf(`{"engines":[{"kind":"vllm","commit":%q},{"kind":"sglang","commit":%q}]}`, oldPin, sglang)
+}
+
+// A space re-drawn at the pin re-baselines only with no defect, with verdicts recorded over exactly
+// the head's cases; the same cases, or verdicts over other cases, are held to the counts. Both
+// engines' spaces are covered: SGLang's pin is stated in stack.json.
+func TestARedrawnSpaceRebaselinesOnlyOverItsOwnCases(t *testing.T) {
+	const (
+		sglang  = "engines/sglang/oracle/agreement/known_causes.json"
+		sgCases = "engines/sglang/oracle/agreement/cases.json.gz"
+		sgVerd  = "engines/sglang/oracle/agreement/verdicts.json.gz"
+		vlCases = "engines/vllm/oracle/agreement/cases.json.gz"
+		sgPin   = "c4af57ff93f301846fa1da4c31f8523c08c7510d"
+	)
+	was, is := `{"cases":[1,2]}`, `{"cases":[3,4,5]}`
+	risen := row("cause_differs", "x", 60, 2) + "," + row("coverage_gap", "new", 7, 1)
+	ok := withClasses(risen, `"agrees":90,"accepts_refused":0,"cause_differs":60,"coverage_gap":7`)
+	base := tree{
+		vllm: causes(row("cause_differs", "x", 10, 2), ``), verdicts: recorded(t, oldPin, digest(was)), pin: pinFile(oldPin), vlCases: gz(t, was),
+		sglang: causes(row("cause_differs", "x", 10, 2), ``), sgVerd: recorded(t, sgPin, digest(was)), "stack.json": stackFile(sgPin), sgCases: gz(t, was),
+	}
+	head := func(f string, edit func(tree)) tree {
+		h := tree{}
+		for k, v := range base {
+			h[k] = v
+		}
+		h[f] = ok
+		edit(h)
+		return h
+	}
+	for _, c := range []struct {
+		name string
+		head tree
+		want string // substring of the failure; "" passes
+		note string // substring of the note; "" for none
+	}{
+		{"vllm re-drawn at the pin", head(vllm, func(h tree) { h[vlCases] = gz(t, is); h[verdicts] = recorded(t, oldPin, digest(is)) }), "", digest(was) + " -> " + digest(is)},
+		{"sglang re-drawn at the pin", head(sglang, func(h tree) { h[sgCases] = gz(t, is); h[sgVerd] = recorded(t, sgPin, digest(is)) }), "", "pin " + sgPin},
+		{"re-drawn, 1 defect", head(vllm, func(h tree) {
+			h[vllm] = withClasses(risen, `"accepts_refused":1`)
+			h[vlCases] = gz(t, is)
+			h[verdicts] = recorded(t, oldPin, digest(is))
+		}), "1 accepts_refused cases", ""},
+		{"same cases re-recorded", head(vllm, func(h tree) { h[verdicts] = recorded(t, oldPin, digest(was)) }), "cases rose 10 -> 60", ""},
+		{"verdicts over other cases", head(vllm, func(h tree) { h[vlCases] = gz(t, is); h[verdicts] = recorded(t, oldPin, digest(was)) }), "cases rose 10 -> 60", ""},
+		{"re-drawn off the pin", head(sglang, func(h tree) {
+			h[sgCases] = gz(t, is)
+			h[sgVerd] = recorded(t, sgPin, digest(is))
+			h["stack.json"] = stackFile(newPin)
+		}), "cases rose 10 -> 60", ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			bad, notes, err := Check(base.read, c.head.read)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := strings.Join(bad, "\n")
+			if c.want == "" && got != "" {
+				t.Errorf("want pass, got %s", got)
+			}
+			if c.want != "" && !strings.Contains(got, c.want) {
+				t.Errorf("want failure containing %q, got %q", c.want, got)
+			}
+			note := strings.Join(notes, "\n")
+			if c.note == "" && note != "" || c.note != "" && !(strings.Contains(note, c.note) && strings.Contains(note, "head accepts_refused=0 agrees=90")) {
+				t.Errorf("note %q, want one containing %q and the cases by class", note, c.note)
 			}
 		})
 	}
