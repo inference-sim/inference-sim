@@ -1,0 +1,17 @@
+{
+  "why": "The FID-5 recorded connector traces exist to show that vLLM's scheduler-side calls on KVConnectorBase_V1 were captured at the interface; they are SHAPE-checked only (every call names a method the port knows and carries vLLM's answer, core/connector/offloading/fid5_connector_test.go). The scheduler-DECISION validation -- update_state_after_alloc, build_connector_meta, allocation and eviction order -- is done at the step level by TestOffloadingAgainstVLLM over every oracle/scenarios/offloading scenario, not by replaying these recordings. So recording every scenario here is redundant for coverage and only costs committed bytes: the 30 gzipped recordings left the Go module ~2.5 KB under the 100 MiB SUB-13 ceiling (internal/repocheck TestModuleZipIsUnder100MB). This curated allowlist restricts run_connector_interface.py to a representative subset -- one scenario per behavioural family -- so FID-5 'recorded traces exist at the interface' still holds with comfortable module-size margin. Add a family here, not every scenario; the step-level oracle is where a scenario earns its keep.",
+  "scenarios": [
+    "offloading-basic.json",
+    "offloading-async.json",
+    "offloading-lru-evict.json",
+    "offloading-hybrid-swa.json",
+    "offloading-mtp1-hybrid-full.json",
+    "offloading-eagle3-hybrid-full.json",
+    "offloading-fuzz-priority-self-preempt.json",
+    "offloading-pp2-async.json",
+    "offloading-preempt-flush.json",
+    "offloading-concurrent-load.json",
+    "offloading-admission-counters.json",
+    "offloading-abort-load.json"
+  ]
+}

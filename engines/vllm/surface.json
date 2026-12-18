@@ -6,9 +6,9 @@
   "commit": "3b3ffc977c2acdaebfd3b02ac61ad88584266408"
  },
  "counts": {
-  "modelled": 87,
+  "modelled": 89,
   "out_of_scope": 43,
-  "refused": 333
+  "refused": 331
  },
  "items": [
   {
@@ -268,7 +268,7 @@
     "core/connector/tiering/testdata/golden",
     "core/vllm/offloadtiers_test.go"
    ],
-   "why": "over the CPU primary tier; each job a transfer to or from the tier's device_class, priced on its offload_tier_<device>_* coefficients; the lookup worker and thread pool timed by named substitution (inference-sim/inference-sim#2437); store backpressure refused (inference-sim/inference-sim#2484)"
+   "why": "over the CPU primary tier; each job a transfer to or from the tier's device_class, priced on its offload_tier_<device>_* coefficients; both I/O regimes priced (inference-sim/inference-sim#2462): O_DIRECT on the device rates, and the buffered (page-cache) fallback vLLM takes where O_DIRECT is unsupported (direct_io: false; tiering/fs/manager.py:181-191@3b3ffc97) on the device rate composed in series with a host page-cache copy (host_page_cache_copy_rate, assumed/G2 — a single-stream STREAM Copy figure; an upper bound, as the page cache's read-hit and deferred-write speed-ups are not modelled); the lookup worker and thread pool timed by named substitution (inference-sim/inference-sim#2437); store backpressure refused (inference-sim/inference-sim#2484)"
   },
   {
    "id": "secondary_tier:p2p",
@@ -382,9 +382,13 @@
    "category": "offload_medium",
    "name": "STORAGE",
    "site": "vllm/v1/kv_offload/base.py:61",
-   "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2621",
-   "why": "the fs and obj secondary tiers"
+   "status": "modelled",
+   "evidence": [
+    "oracle/scenarios/tiering",
+    "core/connector/tiering/testdata/golden",
+    "oracle/scenarios/simplecpu"
+   ],
+   "why": "the medium of the fs and obj secondary tiers (both modelled over the CPU primary tier, a STORAGE chunk priced on its device_class offload_tier_<device>_* coefficients) and of the SimpleCPUOffloadConnector disk backend (#3114); the storage-tier chunk's decisions are diff-tested against vLLM 3b3ffc97 (oracle/scenarios/tiering obj-*/fs-*, oracle/scenarios/simplecpu disk), the transfer timing sourced and graded G2 as every secondary tier's is (#2621)"
   },
   {
    "id": "offload_backend:kv_offloading_backend=native",
@@ -1207,7 +1211,7 @@
    "site": "vllm/distributed/kv_transfer/kv_connector/v1/base.py:164",
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2643",
-   "why": "no recorded or direct trace at its interface (FID-5)"
+   "why": "the worker -> scheduler metadata (kv_connector_worker_meta, base.py:164-172@3b3ffc97), delivered to the scheduler through update_connector_output; the FID-5 traces record update_connector_output with empty args, so this object is not traced. build_connector_meta emits the other direction's KVConnectorMetadata, scheduler -> worker"
   },
   {
    "id": "framework:KVConnectorBase_V1 worker side",
@@ -1216,16 +1220,42 @@
    "site": "vllm/distributed/kv_transfer/kv_connector/v1/base.py:316",
    "status": "refused",
    "issue": "https://github.com/inference-sim/inference-sim/issues/2643",
-   "why": "no recorded or direct trace at its interface (FID-5)"
+   "why": "the worker side moves KV bytes (start_load_kv / save_kv_layer / wait_for_save); BLIS prices the transfer in the kernel cost model and reproduces no byte movement — the OffloadingWorker transport is FID-1 environment (oracle/mocks.json), not a decision to trace. Tracked separately on #2643"
   },
   {
    "id": "framework:KVConnectorBase_V1 scheduler side",
    "category": "framework",
    "name": "KVConnectorBase_V1 scheduler side",
    "site": "vllm/distributed/kv_transfer/kv_connector/v1/base.py:579",
-   "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2643",
-   "why": "no recorded or direct trace at its interface (FID-5)"
+   "status": "modelled",
+   "evidence": [
+    "oracle/scenarios-fid5-connector/arrive-match-alloc-finish.json",
+    "oracle/scenarios-fid5-connector/finish-unseen-request.json",
+    "oracle/scenarios-fid5-connector/match-twice-then-pending.json",
+    "oracle/run_connector_interface.py",
+    "oracle/drive_connector.py",
+    "core/connector/offloading/fid5_connector_test.go"
+   ],
+   "recorded": [
+    "core/connector/offloading/testdata/golden-fid5-connector/recorded-offloading-abort-load.connector.json",
+    "core/connector/offloading/testdata/golden-fid5-connector/recorded-offloading-admission-counters.connector.json",
+    "core/connector/offloading/testdata/golden-fid5-connector/recorded-offloading-async.connector.json",
+    "core/connector/offloading/testdata/golden-fid5-connector/recorded-offloading-basic.connector.json",
+    "core/connector/offloading/testdata/golden-fid5-connector/recorded-offloading-concurrent-load.connector.json",
+    "core/connector/offloading/testdata/golden-fid5-connector/recorded-offloading-eagle3-hybrid-full.connector.json",
+    "core/connector/offloading/testdata/golden-fid5-connector/recorded-offloading-fuzz-priority-self-preempt.connector.json",
+    "core/connector/offloading/testdata/golden-fid5-connector/recorded-offloading-hybrid-swa.connector.json",
+    "core/connector/offloading/testdata/golden-fid5-connector/recorded-offloading-lru-evict.connector.json",
+    "core/connector/offloading/testdata/golden-fid5-connector/recorded-offloading-mtp1-hybrid-full.connector.json",
+    "core/connector/offloading/testdata/golden-fid5-connector/recorded-offloading-pp2-async.connector.json",
+    "core/connector/offloading/testdata/golden-fid5-connector/recorded-offloading-preempt-flush.connector.json"
+   ],
+   "direct": [
+    "core/connector/offloading/testdata/golden-fid5-connector/direct-arrive-match-alloc-finish.connector.json",
+    "core/connector/offloading/testdata/golden-fid5-connector/direct-finish-unseen-request.connector.json",
+    "core/connector/offloading/testdata/golden-fid5-connector/direct-match-twice-then-pending.connector.json"
+   ],
+   "why": "the OffloadingConnectorScheduler scheduler side, traced at KVConnectorBase_V1: recorded over a representative subset of the offloading scenarios (one per behavioural family, oracle/fid5_connector_curated.json) and direct in orderings the engine never produces. The direct sequences are cold, so they replay the port's has_pending_push_work and request_finished answers and the cold-miss get_num_new_matched_tokens call-for-call; the matched-token hit path and the allocation and metadata decisions (update_state_after_alloc, build_connector_meta) are validated at the step level by TestOffloadingAgainstVLLM, not re-replayed here (FID-5)"
   },
   {
    "id": "framework:OffloadingManager",

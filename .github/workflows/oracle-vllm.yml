@@ -452,6 +452,43 @@ jobs:
           python -I oracle/drive_kv_interfaces.py vllm-source oracle/scenarios-fid5 oracle/out/fid5 \
             --check "$RUNNER_TEMP/golden-fid5" || status=1
           exit $status
+      # FID-5 (design §7.6): the KV connector's own interface, KVConnectorBase_V1 scheduler side
+      # (base.py:182@3b3ffc97), traced at the OffloadingConnectorScheduler. Recorded: every scheduler-side
+      # call the engine makes on the connector, observed (oracle/connector_interface.py, sys.monitoring,
+      # nothing replaced) while a representative subset of the offloading scenarios run (curated,
+      # oracle/fid5_connector_curated.json). Direct: this
+      # repository's driver drives the real connector scheduler in orderings no feature makes
+      # (oracle/scenarios-fid5-connector). Each must equal its committed trace, which
+      # core/connector/offloading's fid5_connector_test.go replays against the port. While the goldens
+      # are pending (golden-fid5-connector.pending.json), --check writes the traces and compares nothing.
+      - name: the connector interface traces are vLLM's own calls and answers
+        env:
+          ORACLE_LOCKFILE: ${{ github.workspace }}/engines/vllm/oracle-env.lock
+          ORACLE_MODEL: ${{ github.workspace }}/engines/vllm/oracle-model
+          ORACLE_MODEL_REVISION: 27dcfa74d334bc871f3234de431e71c6eeba5dd6
+          HF_HUB_OFFLINE: "1"
+          VLLM_ALLOW_LONG_MAX_MODEL_LEN: "1"
+        run: |
+          mkdir -p oracle/out/fid5-connector "$RUNNER_TEMP/golden-fid5-connector"
+          if [ -d core/connector/offloading/testdata/golden-fid5-connector ]; then
+            python3 -I oracle/goldengz.py unpack core/connector/offloading/testdata/golden-fid5-connector "$RUNNER_TEMP/golden-fid5-connector"
+          fi
+          # While the goldens are pending (golden-fid5-connector.pending.json committed, no trace yet),
+          # carry the marker beside the unpacked dir so --check writes the traces and compares nothing.
+          if [ -f core/connector/offloading/testdata/golden-fid5-connector.pending.json ]; then
+            cp core/connector/offloading/testdata/golden-fid5-connector.pending.json "$RUNNER_TEMP/golden-fid5-connector.pending.json"
+          fi
+          status=0
+          # --curated restricts the recorded set to the representative subset the generate step
+          # (oracle-traces-vllm.yml) commits, so committed == generated with no missing/extra; the
+          # recorded traces are shape-checked only (the decision oracle is TestOffloadingAgainstVLLM),
+          # and the subset keeps the Go module under the SUB-13 size ceiling.
+          python -I oracle/run_connector_interface.py vllm-source oracle/out/fid5-connector oracle/scenarios/offloading \
+            --curated oracle/fid5_connector_curated.json \
+            --check "$RUNNER_TEMP/golden-fid5-connector" || status=1
+          python -I oracle/drive_connector.py vllm-source oracle/scenarios-fid5-connector oracle/out/fid5-connector \
+            --check "$RUNNER_TEMP/golden-fid5-connector" || status=1
+          exit $status
       # Tier 4: vLLM's real SimpleCPUOffloadConnector scheduler side (SimpleCPUOffloadScheduler over
       # its own core BlockPool + KVCacheCoordinator), the worker mocked, on every simplecpu scenario
       # (eager/lazy x cpu/disk, #2604 / #3114). The generate step always runs before the upload, so a

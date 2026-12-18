@@ -78,6 +78,13 @@ func (k *Kernel) liftTiers(c *resolve.Coefficients, in Inputs) error {
 			for _, n := range names {
 				k.tierEntries[n] = true
 			}
+			// host_page_cache_copy_rate prices the buffered-I/O regime (TierTimeBuffered). It is read
+			// on every run (new.go), but this layer cannot tell which tiers fell back to buffered I/O,
+			// so mark it read whenever the deployment offloads to any tier: a no-offload run omits it
+			// (like an unused tier's entries), an offloading run lists it beside them. A tier priced
+			// only O_DIRECT therefore lists a rate nothing reads -- imprecise, but equal across a
+			// scenario's deployment-form and option-form, which is what SIM-19 needs (inference-sim#3142).
+			k.tierEntries[coefficient.HostPageCacheCopyRate] = true
 		}
 	}
 	return nil

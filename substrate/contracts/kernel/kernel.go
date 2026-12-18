@@ -52,10 +52,17 @@ type Kernel interface {
 
 	// --- Transfers -----------------------------------------------------------
 
-	// TierTime prices one transfer between GPU and an offload tier. Two links are
-	// crossed on a CPU tier — the host interconnect and host memory — and the slower
+	// TierTime prices one transfer between GPU and an offload tier under O_DIRECT I/O. Two
+	// links are crossed on a CPU tier — the host interconnect and host memory — and the slower
 	// one binds, so an implementation takes the minimum rather than trusting either.
 	TierTime(tier string, dir Direction, bytes int64, queueDepth int) time.Duration
+
+	// TierTimeBuffered prices the same transfer when the tier's filesystem rejected O_DIRECT and
+	// fell back to buffered (page-cache) I/O: the device transfer composed in series with a host
+	// page-cache copy. It is an upper bound on the buffered regime (the page cache's read-hit and
+	// deferred-write speed-ups are not modelled). An implementation that cannot price it (no host
+	// page-cache copy rate) returns the same unbounded sentinel as an unknown tier.
+	TierTimeBuffered(tier string, dir Direction, bytes int64, queueDepth int) time.Duration
 
 	// PDTransferTime prices moving one request's KV between pools. The byte count is
 	// not tokens times a constant: it depends on the attention kind and on which

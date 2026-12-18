@@ -1,0 +1,29 @@
+{
+ "description": "A single request driven through the connector's per-request scheduler-side contract in the engine's order but in isolation, with no step/worker: on_new_request, get_num_new_matched_tokens (a cold miss, no offloaded hit yet), update_state_after_alloc over real GPU blocks, then request_finished and has_pending_push_work. Exercises the interface without the engine loop around it.",
+ "config": {
+  "max_num_seqs": 4,
+  "max_num_batched_tokens": 16,
+  "block_size": 4,
+  "num_blocks": 12,
+  "max_model_len": 256,
+  "enable_prefix_caching": true,
+  "scheduling_policy": "fcfs",
+  "kv_page": {"num_kv_heads": 1, "head_size": 512},
+  "connector": {
+   "name": "OffloadingConnector",
+   "kv_role": "kv_both",
+   "extra_config": {"cpu_bytes_to_use": 262144, "offload_prompt_only": false}
+  }
+ },
+ "requests": [
+  {"id": "a", "prompt": [3501, 20182, 23023, 24747, 21367, 17273, 8092, 8884], "max_tokens": 4}
+ ],
+ "ops": [
+  {"op": "arrive", "req": "a"},
+  {"op": "match", "req": "a", "num_computed_tokens": 0},
+  {"op": "alloc", "req": "a", "tokens": 8, "num_computed_tokens": 0, "num_external_tokens": 0},
+  {"op": "pending"},
+  {"op": "finish", "req": "a", "block_ids": []},
+  {"op": "pending"}
+ ]
+}
