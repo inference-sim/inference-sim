@@ -170,7 +170,10 @@ attempt the upgrade by hand as a substitute.
   Elementwise or Attention node), or `""` to let the consumer infer it; add an architecture
   override in `decoderTPByArch` instead if it diverges from the default only for this
   architecture. Both tables are held to `testdata/graph-sharding/pre-strip.tsv` (named in each
-  file's own header) — update it too. This is genuinely engine-side
+  file's own header), which is frozen: a new model adds rows there only for a node whose rule
+  inputs (architecture, op, role, section class, whether its layer and its model run routed
+  experts) no recorded model has, and `TestTheEnginesShardingRulesAreWhatTheGraphsStated` names
+  each such node. A model built from recorded inputs adds none. This is genuinely engine-side
   (what a model graph holds: [SUB-15](https://inference-sim.github.io/blis-design/v9.0.0/blis-target-design.html#s5-1)) even though
   it's triggered by a new architecture; sibling precedent (Step C) usually covers it for free
   when the new model reuses an existing architecture's node/role vocabulary — it only becomes
@@ -344,6 +347,17 @@ prefix. Same discipline as the oracle goldens in Phase 5. **Done when:** `derive
 succeeds, whatever else the precedent commits revealed is also done, and
 `docs/support-matrix.md` (regenerated via `go test ./cmd -run ClusterMatrix -update-matrix`)
 reflects it.
+
+**Regenerate and gate in one run.** After the catalog entry is in place, run
+`scripts/onboard-regen.sh`: it regenerates the embedded snapshot, the attention-backend domain, the
+agreement causes (a model new to the catalog gets its unenrolled cause written for it), the support
+matrix and the byte-gate goldens in dependency order, then runs every gate CI runs on them
+(snapshot, `validate-catalog`, both vLLM oracle tables, agreement, matrix, ratchets, byte gate,
+module size) and lists each failure at the end. `--gates` reruns only the gates. A gate it marks as
+needing a Linux recording (the attention-backend or blocksize table, agreement enrolment) cannot be
+produced on a macOS host: record it against vLLM at the pin on Linux (the oracle READMEs), then
+rerun with `--gates`. A model whose config.json equals a catalog sibling's reuses that sibling's
+attention-backend rows and needs no such recording.
 
 ## Phase 3 — registry/pricing
 

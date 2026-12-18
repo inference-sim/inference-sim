@@ -39,6 +39,8 @@ var models = map[string]model{
 		connectors: []string{"OffloadingConnector"}, tier: 4},
 	"multi-nixl-offload": {pkg: "core/connector/multi", scenarios: "oracle/scenarios/multiconnector/multi-*.json",
 		connectors: []string{"MultiConnector"}, tier: 4},
+	"simplecpu-offload": {pkg: "core/connector/simplecpu", scenarios: "oracle/scenarios/simplecpu/simplecpu-*.json",
+		connectors: []string{"SimpleCPUOffloadConnector"}, tier: 4},
 }
 
 // Load returns the registry, validated against blis-schemas' connector-registry schema.

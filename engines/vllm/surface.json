@@ -6,9 +6,9 @@
   "commit": "3b3ffc977c2acdaebfd3b02ac61ad88584266408"
  },
  "counts": {
-  "modelled": 82,
+  "modelled": 87,
   "out_of_scope": 43,
-  "refused": 338
+  "refused": 333
  },
  "items": [
   {
@@ -103,8 +103,12 @@
    "name": "HiSparseConnector",
    "site": "vllm/distributed/kv_transfer/kv_connector/factory.py:233",
    "class": "vllm.distributed.kv_transfer.kv_connector.v1.hisparse.connector.HiSparseConnector",
-   "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2610"
+   "status": "modelled",
+   "evidence": [
+    "oracle/scenarios/hisparse",
+    "core/connector/hisparse/testdata/golden-direct"
+   ],
+   "why": "the scheduler-side DECISIONS are oracle-matched against the real HiSparseCoordinator driven directly on CPU (oracle/drive_hisparse.py, bypassing the VllmConfig platform/DSA-model gate), with mutation teeth (oracle/mutate_hisparse.py): eager write-back -> host-synced, all-or-nothing + reclaim-funded hot admission (try_preallocate_hot), and the copies-map REVIVABILITY window (which released pages stay revivable vs are dropped on block reuse, cold_revivable vs cold_reused). Two parts are modelled + unit-tested but NOT oracle-exercised, disclosed (blis-design §11/VAL, G2): (a) the Read ACTION a revivable/reused page takes (revive = no transfer; restore = transfer + host-to-device bytes) — no golden drives Read, so h2d_bytes is 0 throughout; genuinely oracle-matching it needs the import/prefix-hit drive; (b) the host-pool eviction ORDER, a FIFO-by-release approximation of vLLM's LRU-by-free-order (kv_cache_utils.py:257-264@3b3ffc97). The LIVE run stays refused (not invokable): the engine-hooks->coordinator driving layer makes DECISIONS that cannot be oracle-validated on CPU (vLLM's full Scheduler+HiSparse won't run there), so wiring it would overclaim decisions (FID-5); live-invokability is tracked on #2610, needs a GPU oracle lane"
   },
   {
    "id": "connector:MoRIIOConnector",
@@ -187,8 +191,11 @@
    "name": "SimpleCPUOffloadConnector",
    "site": "vllm/distributed/kv_transfer/kv_connector/factory.py:283",
    "class": "vllm.distributed.kv_transfer.kv_connector.v1.simple_cpu_offload_connector.SimpleCPUOffloadConnector",
-   "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2604"
+   "status": "modelled",
+   "evidence": [
+    "oracle/scenarios/simplecpu",
+    "core/connector/simplecpu/testdata/golden"
+   ]
   },
   {
    "id": "connector:HF3FSKVConnector",
@@ -319,8 +326,12 @@
    "name": "arc",
    "site": "vllm/v1/kv_offload/cpu/policies/factory.py:89",
    "class": "vllm.v1.kv_offload.cpu.policies.arc.ARCCachePolicy",
-   "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2481"
+   "status": "modelled",
+   "evidence": [
+    "core/connector/offloading/arc.go",
+    "oracle/scenarios-fid5/arc-ghost-adapt.json",
+    "core/connector/offloading/testdata/golden-fid5"
+   ]
   },
   {
    "id": "backpressure_class:DropAccountingPolicy",
@@ -396,16 +407,24 @@
    "category": "offload_backend",
    "name": "SimpleCPUOffloadConnector kv_offload_backend=cpu",
    "site": "vllm/distributed/kv_transfer/kv_connector/v1/simple_cpu_offload_connector.py:58",
-   "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/2604"
+   "status": "modelled",
+   "evidence": [
+    "oracle/scenarios/simplecpu",
+    "core/connector/simplecpu/testdata/golden"
+   ]
   },
   {
    "id": "offload_backend:SimpleCPUOffloadConnector kv_offload_backend=disk",
    "category": "offload_backend",
    "name": "SimpleCPUOffloadConnector kv_offload_backend=disk",
    "site": "vllm/distributed/kv_transfer/kv_connector/v1/simple_cpu_offload_connector.py:58",
-   "status": "refused",
-   "issue": "https://github.com/inference-sim/inference-sim/issues/3114"
+   "status": "modelled",
+   "evidence": [
+    "oracle/scenarios/simplecpu",
+    "core/connector/simplecpu/testdata/golden",
+    "core/vllm/simpleoffloadworker.go"
+   ],
+   "why": "the disk backend's scheduler-side decisions are diff-tested against vLLM 3b3ffc97 (the disk scenarios of oracle/scenarios/simplecpu, 0 mismatches); the live-run transfer is wired through the engine (core/vllm/simpleoffloadworker.go) and priced CPU<->disk at the sourced nvme_gen4_local coefficient (substrate/registry cost-model-offload-tiers; blis-design v10.0.0 §6.1-6.2). The timing has no oracle, as no secondary tier's does, so runs leaning on it grade G2 (estimated), not G1 (§9/§11.3, VAL-1/3); the decisions are G1-validated (#3114)"
   },
   {
    "id": "kv_event_publisher:null",

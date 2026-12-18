@@ -1,0 +1,46 @@
+{
+ "name": "swa-pcp2-prefix-caching-on",
+ "description": "deepseek-v4.1-flash's KV layers as swa-stated-true-v2 states them, with the sliding-window runs stating no bounded_replay: the deployment leaves engine.swa_bounded_replay unstated (the field's default) on the V2 model runner at prefill context parallelism 2 with prefix caching on, and vLLM's own DeepseekV4Attention resolution decides the layout the scheduler runs. Bounded: under prefill context parallelism only prefix caching off turns the replay off, so the window cache stays out of prefix caching and the repeated prompt's hit replays its last window.",
+ "config": {
+  "max_num_seqs": 4,
+  "max_num_batched_tokens": 512,
+  "num_blocks": 400,
+  "long_prefill_token_threshold": 0,
+  "enable_prefix_caching": true,
+  "scheduling_policy": "fcfs",
+  "block_size": 128,
+  "max_model_len": 1024,
+  "kv_layers": [
+   {"count": 2, "spec": "sliding_window_mla", "sliding_window": 128, "head_size": 512, "block_size": 32, "state_bytes": 528, "alignment": 512},
+   {"count": 1, "spec": "mla", "head_size": 132, "block_size": 128, "tokens_per_state": 2, "alignment": 512},
+   {"count": 1, "spec": "sliding_window_mla", "sliding_window": 128, "head_size": 512, "block_size": 32, "state_bytes": 528, "alignment": 512},
+   {"count": 1, "spec": "mla", "head_size": 512, "block_size": 128, "tokens_per_state": 2, "state_bytes": 288, "alignment": 512},
+   {"count": 1, "spec": "circular_buffer", "head_size": 1024, "block_size": 8, "elem_bytes": 4},
+   {"count": 5, "spec": "sliding_window_mla", "sliding_window": 128, "head_size": 512, "block_size": 32, "state_bytes": 528, "alignment": 512},
+   {"count": 1, "spec": "mla", "head_size": 132, "block_size": 128, "tokens_per_state": 2, "alignment": 512},
+   {"count": 1, "spec": "sliding_window_mla", "sliding_window": 128, "head_size": 512, "block_size": 32, "state_bytes": 528, "alignment": 512},
+   {"count": 1, "spec": "mla", "head_size": 512, "block_size": 128, "tokens_per_state": 2, "state_bytes": 288, "alignment": 512},
+   {"count": 1, "spec": "circular_buffer", "head_size": 1024, "block_size": 8, "elem_bytes": 4},
+   {"count": 5, "spec": "sliding_window_mla", "sliding_window": 128, "head_size": 512, "block_size": 32, "state_bytes": 528, "alignment": 512},
+   {"count": 1, "spec": "mla", "head_size": 132, "block_size": 128, "tokens_per_state": 2, "alignment": 512},
+   {"count": 1, "spec": "sliding_window_mla", "sliding_window": 128, "head_size": 512, "block_size": 32, "state_bytes": 528, "alignment": 512},
+   {"count": 1, "spec": "mla", "head_size": 512, "block_size": 128, "tokens_per_state": 2, "state_bytes": 288, "alignment": 512},
+   {"count": 1, "spec": "circular_buffer", "head_size": 1024, "block_size": 8, "elem_bytes": 4},
+   {"count": 5, "spec": "sliding_window_mla", "sliding_window": 128, "head_size": 512, "block_size": 32, "state_bytes": 528, "alignment": 512},
+   {"count": 1, "spec": "mla", "head_size": 132, "block_size": 128, "tokens_per_state": 1, "alignment": 512},
+   {"count": 1, "spec": "sliding_window_mla", "sliding_window": 128, "head_size": 512, "block_size": 32, "state_bytes": 528, "alignment": 512},
+   {"count": 1, "spec": "mla", "head_size": 512, "block_size": 128, "tokens_per_state": 1, "state_bytes": 288, "alignment": 512},
+   {"count": 22, "spec": "sliding_window_mla", "sliding_window": 128, "head_size": 512, "block_size": 32, "state_bytes": 528, "alignment": 512}
+  ],
+  "use_v2_model_runner": true,
+  "prefill_context_parallel_size": 2
+ },
+ "requests": [
+  {"id": "r0", "arrival_step": 0,
+   "prompt": [34448, 38371, 8205, 13873, 22028, 3515, 11198, 9516, 15553, 39081, 21965, 7977, 25356, 461, 32204, 4080, 32691, 35853, 8312, 5318, 34436, 13539, 26382, 25351, 12557, 14141, 7551, 13590, 29662, 24718, 274, 29639, 24374, 25675, 5619, 23025, 13116, 39148, 22407, 22228, 26773, 39344, 38926, 22112, 4014, 791, 8049, 24647, 1217, 5078, 15434, 4305, 19386, 19113, 2956, 18429, 3329, 10011, 180, 17317, 25284, 36857, 20843, 34092, 13259, 11566, 39898, 9431, 13620, 28294, 20878, 529, 2752, 39236, 23347, 25700, 22629, 7771, 26673, 15032, 22372, 13610, 8917, 9676, 21193, 20956, 18572, 37908, 17182, 8270, 7031, 18521, 23322, 33609, 37488, 17167, 30003, 9779, 15489, 31293, 35932, 38928, 9000, 31897, 26350, 36996, 10993, 19952, 15507, 11488, 25288, 7726, 32698, 31535, 14987, 15155, 38364, 39913, 20981, 29639, 133, 133, 24965, 6223, 38486, 14955, 19103, 10379, 4627, 18401, 2432, 32611, 21089, 36197, 35894, 29910, 31137, 39617, 30278, 25382, 28065, 33097, 7446, 28132, 5802, 29438, 7870, 19603, 4433, 1960, 13455, 32730, 5119, 35130, 36135, 36908, 39223, 11781, 33832, 6464, 8178, 39646, 23245, 29108, 14704, 16306, 36868, 1398, 19411, 17653, 33208, 22409, 26564, 24400, 18979, 27173, 20242, 19799, 33172, 9691, 23240, 16512, 6975, 20543, 3320, 11925, 9371, 17776, 18618, 21942, 12004, 4734, 27658, 14043, 39850, 1142, 27933, 37448, 30909, 3136, 16526, 30153, 39632, 30018, 7639, 34484, 10630, 32784, 6036, 36253, 27072, 6538, 14801, 19912, 4953, 15108, 22612, 34814, 5996, 31828, 20297, 33268, 25624, 26217, 17976, 33443, 21864, 12771, 23416, 2125, 5078, 15756, 9376, 5234, 1309, 9424, 12510, 25761, 14367, 13632, 5189, 26079, 25417, 39669, 12260, 4296, 709, 23259, 36326, 4650, 23899, 1909, 22790, 35617, 26382, 21763, 22297, 35021, 38161, 31125],
+   "output": [30154, 23399, 12137, 32783, 40697, 38065, 12062, 16585, 1741, 33945, 22897, 3959, 40247, 22835, 48944, 12773, 37010, 29770]},
+  {"id": "r1", "arrival_step": 30,
+   "prompt": [34448, 38371, 8205, 13873, 22028, 3515, 11198, 9516, 15553, 39081, 21965, 7977, 25356, 461, 32204, 4080, 32691, 35853, 8312, 5318, 34436, 13539, 26382, 25351, 12557, 14141, 7551, 13590, 29662, 24718, 274, 29639, 24374, 25675, 5619, 23025, 13116, 39148, 22407, 22228, 26773, 39344, 38926, 22112, 4014, 791, 8049, 24647, 1217, 5078, 15434, 4305, 19386, 19113, 2956, 18429, 3329, 10011, 180, 17317, 25284, 36857, 20843, 34092, 13259, 11566, 39898, 9431, 13620, 28294, 20878, 529, 2752, 39236, 23347, 25700, 22629, 7771, 26673, 15032, 22372, 13610, 8917, 9676, 21193, 20956, 18572, 37908, 17182, 8270, 7031, 18521, 23322, 33609, 37488, 17167, 30003, 9779, 15489, 31293, 35932, 38928, 9000, 31897, 26350, 36996, 10993, 19952, 15507, 11488, 25288, 7726, 32698, 31535, 14987, 15155, 38364, 39913, 20981, 29639, 133, 133, 24965, 6223, 38486, 14955, 19103, 10379, 4627, 18401, 2432, 32611, 21089, 36197, 35894, 29910, 31137, 39617, 30278, 25382, 28065, 33097, 7446, 28132, 5802, 29438, 7870, 19603, 4433, 1960, 13455, 32730, 5119, 35130, 36135, 36908, 39223, 11781, 33832, 6464, 8178, 39646, 23245, 29108, 14704, 16306, 36868, 1398, 19411, 17653, 33208, 22409, 26564, 24400, 18979, 27173, 20242, 19799, 33172, 9691, 23240, 16512, 6975, 20543, 3320, 11925, 9371, 17776, 18618, 21942, 12004, 4734, 27658, 14043, 39850, 1142, 27933, 37448, 30909, 3136, 16526, 30153, 39632, 30018, 7639, 34484, 10630, 32784, 6036, 36253, 27072, 6538, 14801, 19912, 4953, 15108, 22612, 34814, 5996, 31828, 20297, 33268, 25624, 26217, 17976, 33443, 21864, 12771, 23416, 2125, 5078, 15756, 9376, 5234, 1309, 9424, 12510, 25761, 14367, 13632, 5189, 26079, 25417, 39669, 12260, 4296, 709, 23259, 36326, 4650, 23899, 1909, 22790, 35617, 26382, 21763, 22297, 35021, 38161, 31125],
+   "output": [30154, 23399, 12137, 32783, 40697, 38065, 12062, 16585, 1741, 33945, 22897, 3959, 40247, 22835, 48944, 12773, 37010, 29770]}
+ ]
+}

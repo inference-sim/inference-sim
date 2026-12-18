@@ -13,6 +13,8 @@
 
 package simplecpu
 
+import "reflect"
+
 // Medium is the router tier a stored block is labelled with: the CPU backend publishes "cpu"
 // (MEDIUM_CPU), the disk backend "storage" (MEDIUM_STORAGE) (manager.py:185@3b3ffc97).
 type Medium int
@@ -126,11 +128,25 @@ type StepInput struct {
 	Finished  []string       // finished_req_ids
 }
 
+// GPUPool is the engine's GPU block pool as the scheduler reads and pins it (bind_gpu_block_pool,
+// simple_cpu_offload_connector.py:303@3b3ffc97): the free-queue walk the lazy store does, the
+// per-block hash/null/token-count lookups the eager store and completion read, the cached-by-hash
+// lookup, and the touch/free that pin a block while a transfer uses it. The standalone *BlockPool
+// (unit tests) satisfies it directly; the engine binds a kv.Pool-backed GPUBridge (adapter.go).
+// All hashes are the bare block hash (no group suffix), matching the request's block hashes.
+type GPUPool interface {
+	IterFreeBlocks() []FreeNode
+	Block(id int) *Block
+	GetOneBlock(hash []byte) *Block
+	Touch(blocks []*Block)
+	FreeBlocks(blocks []*Block, evictFirst bool)
+}
+
 // Scheduler is SimpleCPUOffloadScheduler for one full-attention group.
 type Scheduler struct {
 	cfg Config
 	cpu *BlockPool
-	gpu *BlockPool
+	gpu GPUPool
 
 	// Load state.
 	reqsToLoad       map[string]*loadState
@@ -154,11 +170,31 @@ type Scheduler struct {
 	storeEventCounter int
 	// storeEventPendingCounts accumulate partial TP/PP worker reports until world_size is reached.
 	storeEventPendingCounts map[int]int
+	// noPendingHitSkips counts update_state_after_alloc calls that accepted external tokens with no
+	// pinned CPU hit on record — vLLM's warn-and-skip path (manager.py:440-556@3b3ffc97). A nonzero
+	// value means some planned load was dropped; it is observable rather than a silent skip.
+	noPendingHitSkips int
 }
 
-// New builds a scheduler over a host pool and the engine's GPU block pool
-// (bind_gpu_block_pool). cpu is sized at cfg.NumCPUBlocks.
-func New(cfg Config, cpu, gpu *BlockPool) *Scheduler {
+// NoPendingHitSkips reports how many loads update_state_after_alloc dropped for want of a pinned
+// CPU hit (the warn-and-skip path). Zero in normal operation.
+func (s *Scheduler) NoPendingHitSkips() int { return s.noPendingHitSkips }
+
+// New builds a scheduler over a host pool and the engine's GPU block pool, which it binds at
+// construction (bind_gpu_block_pool, simple_cpu_offload_connector.py:303@3b3ffc97). cpu is sized at
+// cfg.NumCPUBlocks. gpu MUST be a live, non-nil pool: unlike vLLM — whose _gpu_block_pool starts
+// None and is bound in a later call, so its stores guard against the unbound window
+// (manager.py:228, 651, 712, 1307@3b3ffc97) — this port has no bind-later window and refuses a nil
+// pool rather than offer a nil-safety it cannot honour. A GPUPool is backed by a pointer
+// (*BlockPool or *GPUBridge), so a typed-nil pointer is NOT the interface's nil and would not trip
+// an `== nil` check; New detects it by reflection and panics loudly, as a wiring bug, rather than
+// deferring to a later nil-deref inside the stores (the engine's buildSimpleOffload always binds a
+// real GPUBridge, so this never fires in normal operation).
+func New(cfg Config, cpu *BlockPool, gpu GPUPool) *Scheduler {
+	if v := reflect.ValueOf(gpu); gpu == nil || (v.Kind() == reflect.Pointer && v.IsNil()) {
+		panic("simplecpu: New requires a bound, non-nil GPU block pool (bind_gpu_block_pool); " +
+			"got a nil GPUPool, which the stores cannot short-circuit safely")
+	}
 	if cfg.WorldSize < 1 {
 		cfg.WorldSize = 1
 	}
@@ -248,7 +284,12 @@ func (s *Scheduler) UpdateStateAfterAlloc(r *Request, groupBlockIDs []int, numEx
 		return
 	}
 	if pending == nil {
-		return // vLLM warns and skips
+		// The scheduler accepted external tokens but no pinned CPU hit is on record for the request
+		// (get_num_new_matched_tokens never ran, or its pin was already consumed). vLLM logs a warning
+		// and skips the load (manager.py:440-556@3b3ffc97). Count it rather than skip silently, so a
+		// run where this fires is visible (NoPendingHitSkips) instead of a quiet missing load.
+		s.noPendingHitSkips++
+		return
 	}
 	// The scheduler may accept fewer blocks than the hit reported: take the leading N per group.
 	nTake := cdiv(numExternal, s.cfg.BlockSize)
@@ -350,7 +391,10 @@ func (s *Scheduler) prepareStoreSpecs(step StepInput) (gpu, cpu []int, reqIDs []
 // queue from the eviction end, offloading hashed non-null blocks not already on the host, until
 // target_free blocks are covered or host capacity is reached.
 func (s *Scheduler) prepareLazyStore() (gpu, cpu []int, reqIDs []string) {
-	if s.gpu == nil || s.cfg.TargetFree <= 0 {
+	// New guarantees s.gpu is bound (non-nil), so only the eager/no-target case short-circuits here;
+	// vLLM's extra `gpu_pool is None` guard (manager.py:651@3b3ffc97) covers its bind-later window,
+	// which this port does not have.
+	if s.cfg.TargetFree <= 0 {
 		return nil, nil, nil
 	}
 	numCPUFree := s.cpu.GetNumFreeBlocks()
@@ -383,9 +427,8 @@ func (s *Scheduler) prepareLazyStore() (gpu, cpu []int, reqIDs []string) {
 // (non-boundary) path: preemption resets a request's cursor, then each scheduled request's
 // confirmed-computed blocks are offloaded. (Mamba boundary-state hand-offs are oracle-gated.)
 func (s *Scheduler) prepareEagerStore(step StepInput) (gpu, cpu []int, reqIDs []string) {
-	if s.gpu == nil {
-		return nil, nil, nil
-	}
+	// New guarantees s.gpu is bound (non-nil); vLLM's `gpu_block_pool is None` early return
+	// (manager.py:712@3b3ffc97) covers its bind-later window, which this port does not have.
 	preempted := map[string]bool{}
 	for _, rid := range step.Preempted {
 		preempted[rid] = true
@@ -655,7 +698,9 @@ func (s *Scheduler) RequestFinishedAllGroups(r *Request, groupBlockIDs []int) bo
 // fine-grained partial-tail source is oracle-gated.)
 func (s *Scheduler) queueFinishedEagerStore(r *Request, groupBlockIDs []int) {
 	st := s.reqsToStore[r.ID]
-	if st == nil || s.gpu == nil {
+	// New guarantees s.gpu is bound (non-nil); vLLM also guards `gpu_pool is None`
+	// (manager.py:1307@3b3ffc97) for its bind-later window, which this port does not have.
+	if st == nil {
 		return
 	}
 	// Point the cursor view at the finish-time full table for selection.

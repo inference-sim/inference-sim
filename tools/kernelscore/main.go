@@ -107,7 +107,7 @@ func main() {
 	fmt.Printf("  TPOT is calculate_metrics's mean over those requests. A prefix-caching point\n")
 	fmt.Printf("  is scored after the warm-up's state (request 0's prompt cached).\n")
 	fmt.Printf("  The sent prompt lengths are verified equal to the targets per point by\n")
-	fmt.Printf("  testdata/inferencex-workloads/prompt-lengths.json; an unverified point is a gap.\n")
+	fmt.Printf("  testdata/inferencex-workloads/prompt-lengths.json.gz; an unverified point is a gap.\n")
 	fmt.Printf("  Not reproduced: settings blis-schemas cannot express.\n")
 	fmt.Printf("  See docs/kernel-exclusive/APPLES-TO-APPLES.md (removed by X29; read it at tag v0.18.0).\n")
 	fmt.Printf("error: anchor EXCLUDED, matching build_e2e_accuracy_overview.py. Both sides\n")

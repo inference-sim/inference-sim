@@ -1,0 +1,18 @@
+{
+ "description": "ARC: a chunk pinned by two in-flight loads (ref_cnt 2) is never evicted; the running request gives up its free chunks tail first, and when only the pinned chunk remains an eviction of one finds too few and returns None, changing nothing (arc.py evict ref_cnt skip + atomic failure, 236-243/360-361@3b3ffc97).",
+ "policy": {"capacity": 8, "kind": "arc"},
+ "calls": [
+  {"m": "pos", "ctx": "r1", "key": "a", "pos": 16},
+  {"m": "pos", "ctx": "r1", "key": "b", "pos": 32},
+  {"m": "pos", "ctx": "r1", "key": "c", "pos": 48},
+  {"m": "insert", "ctx": "r1", "key": "a", "chunk": {"id": 0, "ref": 2}},
+  {"m": "insert", "ctx": "r1", "key": "b", "chunk": {"id": 1, "ref": 0}},
+  {"m": "insert", "ctx": "r1", "key": "c", "chunk": {"id": 2, "ref": 0}},
+  {"m": "evict", "n": 2, "protected": []},
+  {"m": "get", "ctx": "obs", "key": "a"},
+  {"m": "get", "ctx": "obs", "key": "b"},
+  {"m": "get", "ctx": "obs", "key": "c"},
+  {"m": "evict", "n": 1, "protected": []},
+  {"m": "get", "ctx": "obs", "key": "a"}
+ ]
+}

@@ -1,0 +1,281 @@
+kind: ModelGraph
+name: laguna-s-2.1
+derived_from:
+  format: hf_config_json
+  path: config.json
+  sha256: 8309d2ab0da8ac0981b8803b1a4637d843c10fdf7851ddd202ca918fb682392c
+  deriver_version: 1
+global:
+  hidden_size: 3072
+  vocab_size: 100352
+  tie_word_embeddings: false
+  weight_dtype: bf16
+  architecture: LagunaForCausalLM
+  positions:
+    length_keys:
+      max_position_embeddings: 1048576
+    model_type: laguna
+    rope:
+      key: rope_parameters
+      nested: true
+      blocks:
+      - layer_type: full_attention
+        rope_type: yarn
+        factor: 128.0
+        original_max_position_embeddings: 8192
+      - layer_type: sliding_attention
+        rope_type: default
+layer_kinds:
+- id: full_dense
+  nodes:
+  - op: Elementwise
+    role: input_norm
+  - op: GEMM
+    role: qkv_proj
+    n: 8192
+    k: 3072
+    weight_dtype: bf16
+  - op: GEMM
+    role: g_proj
+    n: 48
+    k: 3072
+    weight_dtype: bf16
+  - op: Attention
+    holds_engine_kv: true
+    kind: gqa
+    n_q: 48
+    n_kv: 8
+    d_h: 128
+  - op: GEMM
+    role: o_proj
+    n: 3072
+    k: 6144
+    weight_dtype: bf16
+  - op: AllReduce
+    role: attn_out
+  - op: Elementwise
+    role: post_attn_norm
+  - op: GEMM
+    role: mlp_gate_up
+    n: 24576
+    k: 3072
+    weight_dtype: bf16
+  - op: GEMM
+    role: mlp_down
+    n: 3072
+    k: 12288
+    weight_dtype: bf16
+  - op: AllReduce
+    role: mlp_out
+  edges:
+  - - 0
+    - 1
+  - - 1
+    - 2
+  - - 2
+    - 3
+  - - 3
+    - 4
+  - - 4
+    - 5
+  - - 5
+    - 6
+  - - 6
+    - 7
+  - - 7
+    - 8
+  - - 8
+    - 9
+- id: swa_moe
+  nodes:
+  - op: Elementwise
+    role: input_norm
+  - op: GEMM
+    role: qkv_proj
+    n: 11264
+    k: 3072
+    weight_dtype: bf16
+  - op: GEMM
+    role: g_proj
+    n: 72
+    k: 3072
+    weight_dtype: bf16
+  - op: Attention
+    holds_engine_kv: true
+    kind: swa
+    n_q: 72
+    n_kv: 8
+    d_h: 128
+    window: 512
+  - op: GEMM
+    role: o_proj
+    n: 3072
+    k: 9216
+    weight_dtype: bf16
+  - op: AllReduce
+    role: attn_out
+  - op: Elementwise
+    role: post_attn_norm
+  - op: GEMM
+    role: router
+    n: 256
+    k: 3072
+    weight_dtype: bf16
+  - op: GroupedGEMM
+    shared: false
+    role: experts
+    n: 1024
+    k: 3072
+    experts: 256
+    top_k: 10
+    weight_dtype: bf16
+  - op: GEMM
+    role: shared_gate_up
+    n: 2048
+    k: 3072
+    weight_dtype: bf16
+  - op: Elementwise
+    role: shared_act
+    bytes_per_token: 6144
+  - op: GEMM
+    role: shared_down
+    n: 3072
+    k: 1024
+    weight_dtype: bf16
+  - op: All2All
+    role: moe_dispatch_combine
+  - op: AllReduce
+    role: mlp_out
+  edges:
+  - - 0
+    - 1
+  - - 1
+    - 2
+  - - 2
+    - 3
+  - - 3
+    - 4
+  - - 4
+    - 5
+  - - 5
+    - 6
+  - - 6
+    - 7
+  - - 7
+    - 8
+  - - 8
+    - 9
+  - - 9
+    - 10
+  - - 10
+    - 11
+  - - 11
+    - 12
+  - - 12
+    - 13
+- id: full_moe
+  nodes:
+  - op: Elementwise
+    role: input_norm
+  - op: GEMM
+    role: qkv_proj
+    n: 8192
+    k: 3072
+    weight_dtype: bf16
+  - op: GEMM
+    role: g_proj
+    n: 48
+    k: 3072
+    weight_dtype: bf16
+  - op: Attention
+    holds_engine_kv: true
+    kind: gqa
+    n_q: 48
+    n_kv: 8
+    d_h: 128
+  - op: GEMM
+    role: o_proj
+    n: 3072
+    k: 6144
+    weight_dtype: bf16
+  - op: AllReduce
+    role: attn_out
+  - op: Elementwise
+    role: post_attn_norm
+  - op: GEMM
+    role: router
+    n: 256
+    k: 3072
+    weight_dtype: bf16
+  - op: GroupedGEMM
+    shared: false
+    role: experts
+    n: 1024
+    k: 3072
+    experts: 256
+    top_k: 10
+    weight_dtype: bf16
+  - op: GEMM
+    role: shared_gate_up
+    n: 2048
+    k: 3072
+    weight_dtype: bf16
+  - op: Elementwise
+    role: shared_act
+    bytes_per_token: 6144
+  - op: GEMM
+    role: shared_down
+    n: 3072
+    k: 1024
+    weight_dtype: bf16
+  - op: All2All
+    role: moe_dispatch_combine
+  - op: AllReduce
+    role: mlp_out
+  edges:
+  - - 0
+    - 1
+  - - 1
+    - 2
+  - - 2
+    - 3
+  - - 3
+    - 4
+  - - 4
+    - 5
+  - - 5
+    - 6
+  - - 6
+    - 7
+  - - 7
+    - 8
+  - - 8
+    - 9
+  - - 9
+    - 10
+  - - 10
+    - 11
+  - - 11
+    - 12
+  - - 12
+    - 13
+stack:
+  prologue:
+  - full_dense
+  pattern:
+  - swa_moe
+  - swa_moe
+  - swa_moe
+  - full_moe
+  repeat: 11
+  epilogue:
+  - swa_moe
+  - swa_moe
+  - swa_moe
+head:
+- op: Elementwise
+  role: final_norm
+- op: GEMM
+  role: lm_head
+  n: 100352
+  k: 3072

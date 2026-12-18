@@ -6,10 +6,12 @@ import (
 	"encoding/json"
 	"os"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/deployment"
+	"github.com/inference-sim/inference-sim/substrate/contracts/spec/fields"
 	"gopkg.in/yaml.v3"
 )
 
@@ -251,40 +253,64 @@ func TestEveryBlockKeyIsAFieldsJSONName(t *testing.T) {
 	}
 }
 
-// vllm_build and every setting a named build takes are fields.json names too, though the pin has
-// none of them (status.json extra_config): a tool that checks an engine block against the list
-// (`blis fields`) must find each, or it refuses a deployment `blis run` accepts. Each is modelled.
+// The pin has none of the extra_config keys. Each is modelled, and its evidence in
+// blis fields must name exactly the builds that take it. The selector names every build.
+// No other field may cite a build-only example.
 func TestNamedBuildKeysAreFieldsJSONNames(t *testing.T) {
-	raw, err := os.ReadFile("../../fields.json")
+	raw, err := os.ReadFile("../../fields/status.json")
 	if err != nil {
 		t.Fatal(err)
 	}
-	var fl struct {
-		Fields []struct {
-			Name   string `json:"name"`
-			Source string `json:"source"`
-			Status string `json:"status"`
-		} `json:"fields"`
+	var status struct {
+		ExtraConfig map[string]string `json:"extra_config"`
 	}
-	if err := json.Unmarshal(raw, &fl); err != nil {
+	if err := json.Unmarshal(raw, &status); err != nil {
 		t.Fatal(err)
 	}
-	status := map[string]string{}
+	fl, err := fields.Load("../../fields.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const dir = "core/engineconfig/testdata/build-only/"
+	config := map[string]fields.Status{}
+	got := map[string][]string{}
 	for _, f := range fl.Fields {
-		if f.Source == "config" {
-			status[f.Name] = f.Status
+		if f.Source == fields.SourceConfig {
+			config[f.Name] = f.Status
+		}
+		for _, trace := range f.Evidence.Traces {
+			if !strings.HasPrefix(trace, dir) {
+				continue
+			}
+			if _, extra := status.ExtraConfig[f.Name]; f.Source != fields.SourceConfig || !extra {
+				t.Errorf("%s:%s cites %s, reserved for extra_config settings", f.Source, f.Name, trace)
+				continue
+			}
+			got[f.Name] = append(got[f.Name], trace)
 		}
 	}
-	want := []string{"vllm_build"}
-	for _, b := range builds {
-		want = append(want, b.Keys...)
+
+	want := map[string][]string{}
+	for name, b := range builds {
+		for _, key := range append([]string{"vllm_build"}, b.Keys...) {
+			if !strings.Contains(status.ExtraConfig[key], name) {
+				t.Errorf("extra_config[%s] must name build %s", key, name)
+			}
+			want[key] = append(want[key], dir+name+".yaml")
+		}
 	}
-	for _, k := range want {
-		switch s, ok := status[k]; {
-		case !ok:
-			t.Errorf("%s: an engine block key of a named build that fields.json does not list", k)
-		case s != "modelled":
-			t.Errorf("%s: fields.json marks it %s; the engine block takes and prices it under its build", k, s)
+	for key := range status.ExtraConfig {
+		if len(want[key]) == 0 {
+			t.Errorf("extra_config[%s] belongs to no named build", key)
+			continue
+		}
+		if config[key] != fields.StatusModelled {
+			t.Errorf("fields.json must list %s as a modelled config field", key)
+		}
+		slices.Sort(got[key])
+		slices.Sort(want[key])
+		if !slices.Equal(got[key], want[key]) {
+			t.Errorf("%s: build-only evidence %v, want %v from builds.go", key, got[key], want[key])
 		}
 	}
 }

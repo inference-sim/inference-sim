@@ -1,0 +1,528 @@
+{
+ "config": {
+  "block_size": 4,
+  "hisparse_host_num_blocks": 128,
+  "num_blocks": 14,
+  "page_bytes": 16384,
+  "watermark": 2
+ },
+ "constructed": true,
+ "drive": {
+  "reached": "op[4]:complete"
+ },
+ "finished": {},
+ "managers": {
+  "host_group_id": 0,
+  "hot": 1,
+  "resident": 1
+ },
+ "provenance": {
+  "blis_vllm_commit": "e50aa2915fd44617cf9432323208cc7715ec9b4d",
+  "lockfile_sha256": "80a8e7ca785964dad798d5ac56e57434258a2baa60aa56fdd80cc8ca3e608f1a",
+  "mock_version": "gpu-mock/16+8ff2d943439c",
+  "mocks": [
+   "vllm.v1.outputs.ModelRunnerOutput",
+   "tests.v1.core.utils.create_scheduler",
+   "sampled token stream",
+   "vllm.v1.core.sched.scheduler.time",
+   "vllm.v1.metrics.stats.time",
+   "vllm.v1.engine.time",
+   "vllm.v1.outputs.DraftTokenIds",
+   "spec-decode acceptance",
+   "tests.v1.core.utils.VllmConfig",
+   "tests.v1.core.utils.SchedulerConfig",
+   "KV event publisher",
+   "tests.v1.core.utils.KVCacheConfig",
+   "tests.v1.core.utils.CacheConfig",
+   "tests.v1.core.utils.ParallelConfig",
+   "vllm.v1.executor.abstract.Executor",
+   "EngineCore construction",
+   "vllm.platforms.cpu async override",
+   "vllm.config.ParallelConfig.sync_dp_state",
+   "DP coordinator stats transport",
+   "DPLBAsyncMPClient construction",
+   "DPEngineCoreProc construction",
+   "DP wave loop (harness copy of DPEngineCoreProc.run_busy_loop)",
+   "NIXL connector scheduler config",
+   "KV-transfer parameters on a request",
+   "OffloadingConnector scheduler config",
+   "OffloadingConnector worker (OffloadingWorkerMetadata transport)",
+   "finished_req_ids iteration order (per-process hash seed)",
+   "nixl._api.nixl_agent (OBJ and UCX backends)",
+   "zmq (pyzmq, as tiering/p2p/control/zmq.py uses it)",
+   "time.monotonic",
+   "vLLM environment variables of a tiering sequence",
+   "vllm.triton_utils.importing.HAS_TRITON"
+  ],
+  "model": "facebook/opt-125m",
+  "model_revision": "27dcfa74d334bc871f3234de431e71c6eeba5dd6",
+  "oracle_inputs": {
+   "oracle/drive_hisparse.py": "8aaba1e48d9b11808cc807401fc7775545f3d892f44ba91052cf592a295009d8",
+   "oracle/mocks.json": "48ceff83ac21f02e965c51d465a97e53c6aa45ff1427375f9158b8faaeacd962",
+   "oracle/requirements.lock": "94fc11a3d64443100a9e790415b27ce45f86847723a019ffca97f71a57759ef2",
+   "oracle/run_scheduler.py": "58553b072c72996f3ef84bd20ef9ec158162a8383964b1ebbc7fbf1085830911",
+   "oracle/scenarios/hisparse/hisparse-reuse.json": "b0f7819eff72f243725a1d47f7e91fc6314492e24c84fbdd6ea9c1fa3832d01f"
+  },
+  "platform": "linux-x86_64",
+  "python": "3.12.16",
+  "requirements_lock_sha256": "94fc11a3d64443100a9e790415b27ce45f86847723a019ffca97f71a57759ef2",
+  "scenario_sha256": "b0f7819eff72f243725a1d47f7e91fc6314492e24c84fbdd6ea9c1fa3832d01f",
+  "seed": null,
+  "tier": 4,
+  "vllm_commit": "3b3ffc977c2acdaebfd3b02ac61ad88584266408",
+  "vllm_distribution": "0.35.0rc1.dev438+g3b3ffc977",
+  "vllm_version": "0.35.0rc1.dev438+g3b3ffc977"
+ },
+ "steps": [
+  {
+   "op": "init",
+   "reused": [],
+   "state": {
+    "h2d_bytes": 0,
+    "host_usage": 0.0,
+    "hot_leases": {},
+    "pending": [],
+    "planned": [],
+    "residency": {}
+   }
+  },
+  {
+   "detail": {
+    "req": "a",
+    "tokens": 40
+   },
+   "op": "prefill",
+   "reused": [],
+   "state": {
+    "h2d_bytes": 0,
+    "host_usage": 0.078740157,
+    "hot_leases": {},
+    "pending": [
+     [
+      0,
+      "write-back",
+      1,
+      "a",
+      0
+     ],
+     [
+      1,
+      "write-back",
+      2,
+      "a",
+      1
+     ],
+     [
+      2,
+      "write-back",
+      3,
+      "a",
+      2
+     ],
+     [
+      3,
+      "write-back",
+      4,
+      "a",
+      3
+     ],
+     [
+      4,
+      "write-back",
+      5,
+      "a",
+      4
+     ],
+     [
+      5,
+      "write-back",
+      6,
+      "a",
+      5
+     ],
+     [
+      6,
+      "write-back",
+      7,
+      "a",
+      6
+     ],
+     [
+      7,
+      "write-back",
+      8,
+      "a",
+      7
+     ],
+     [
+      8,
+      "write-back",
+      9,
+      "a",
+      8
+     ],
+     [
+      9,
+      "write-back",
+      10,
+      "a",
+      9
+     ]
+    ],
+    "planned": [
+     [
+      0,
+      "write-back",
+      1,
+      "a",
+      0
+     ],
+     [
+      1,
+      "write-back",
+      2,
+      "a",
+      1
+     ],
+     [
+      2,
+      "write-back",
+      3,
+      "a",
+      2
+     ],
+     [
+      3,
+      "write-back",
+      4,
+      "a",
+      3
+     ],
+     [
+      4,
+      "write-back",
+      5,
+      "a",
+      4
+     ],
+     [
+      5,
+      "write-back",
+      6,
+      "a",
+      5
+     ],
+     [
+      6,
+      "write-back",
+      7,
+      "a",
+      6
+     ],
+     [
+      7,
+      "write-back",
+      8,
+      "a",
+      7
+     ],
+     [
+      8,
+      "write-back",
+      9,
+      "a",
+      8
+     ],
+     [
+      9,
+      "write-back",
+      10,
+      "a",
+      9
+     ]
+    ],
+    "residency": {
+     "a": {
+      "0": "pending_writeback",
+      "1": "pending_writeback",
+      "2": "pending_writeback",
+      "3": "pending_writeback",
+      "4": "pending_writeback",
+      "5": "pending_writeback",
+      "6": "pending_writeback",
+      "7": "pending_writeback",
+      "8": "pending_writeback",
+      "9": "pending_writeback"
+     }
+    }
+   }
+  },
+  {
+   "detail": {},
+   "op": "complete",
+   "reused": [],
+   "state": {
+    "h2d_bytes": 0,
+    "host_usage": 0.078740157,
+    "hot_leases": {},
+    "pending": [],
+    "planned": [],
+    "residency": {
+     "a": {
+      "0": "host_synced_resident",
+      "1": "host_synced_resident",
+      "2": "host_synced_resident",
+      "3": "host_synced_resident",
+      "4": "host_synced_resident",
+      "5": "host_synced_resident",
+      "6": "host_synced_resident",
+      "7": "host_synced_resident",
+      "8": "host_synced_resident",
+      "9": "host_synced_resident"
+     }
+    }
+   }
+  },
+  {
+   "capture": {
+    "available": 100,
+    "eff_shortfall": 2,
+    "reclaimable": 8,
+    "result": true,
+    "upfront": 2
+   },
+   "detail": {
+    "available": 100,
+    "req": "a",
+    "shortfall": 0
+   },
+   "op": "try_hot",
+   "reused": [],
+   "state": {
+    "h2d_bytes": 0,
+    "host_usage": 0.078740157,
+    "hot_leases": {
+     "a": 2
+    },
+    "pending": [],
+    "planned": [],
+    "residency": {
+     "a": {
+      "0": "cold_revivable",
+      "1": "cold_revivable",
+      "2": "cold_revivable",
+      "3": "cold_revivable",
+      "4": "cold_revivable",
+      "5": "cold_revivable",
+      "6": "cold_revivable",
+      "7": "cold_revivable",
+      "8": "host_synced_resident",
+      "9": "host_synced_resident"
+     }
+    }
+   }
+  },
+  {
+   "detail": {
+    "req": "b",
+    "tokens": 28
+   },
+   "op": "prefill",
+   "reused": [
+    [
+     "a",
+     2
+    ],
+    [
+     "a",
+     3
+    ],
+    [
+     "a",
+     4
+    ],
+    [
+     "a",
+     5
+    ],
+    [
+     "a",
+     6
+    ],
+    [
+     "a",
+     7
+    ]
+   ],
+   "state": {
+    "h2d_bytes": 0,
+    "host_usage": 0.133858268,
+    "hot_leases": {
+     "a": 2
+    },
+    "pending": [
+     [
+      10,
+      "write-back",
+      11,
+      "b",
+      0
+     ],
+     [
+      11,
+      "write-back",
+      12,
+      "b",
+      1
+     ],
+     [
+      12,
+      "write-back",
+      13,
+      "b",
+      2
+     ],
+     [
+      13,
+      "write-back",
+      14,
+      "b",
+      3
+     ],
+     [
+      14,
+      "write-back",
+      15,
+      "b",
+      4
+     ],
+     [
+      15,
+      "write-back",
+      16,
+      "b",
+      5
+     ],
+     [
+      16,
+      "write-back",
+      17,
+      "b",
+      6
+     ]
+    ],
+    "planned": [
+     [
+      10,
+      "write-back",
+      11,
+      "b",
+      0
+     ],
+     [
+      11,
+      "write-back",
+      12,
+      "b",
+      1
+     ],
+     [
+      12,
+      "write-back",
+      13,
+      "b",
+      2
+     ],
+     [
+      13,
+      "write-back",
+      14,
+      "b",
+      3
+     ],
+     [
+      14,
+      "write-back",
+      15,
+      "b",
+      4
+     ],
+     [
+      15,
+      "write-back",
+      16,
+      "b",
+      5
+     ],
+     [
+      16,
+      "write-back",
+      17,
+      "b",
+      6
+     ]
+    ],
+    "residency": {
+     "a": {
+      "0": "cold_revivable",
+      "1": "cold_revivable",
+      "2": "cold_reused",
+      "3": "cold_reused",
+      "4": "cold_reused",
+      "5": "cold_reused",
+      "6": "cold_reused",
+      "7": "cold_reused",
+      "8": "host_synced_resident",
+      "9": "host_synced_resident"
+     },
+     "b": {
+      "0": "pending_writeback",
+      "1": "pending_writeback",
+      "2": "pending_writeback",
+      "3": "pending_writeback",
+      "4": "pending_writeback",
+      "5": "pending_writeback",
+      "6": "pending_writeback"
+     }
+    }
+   }
+  },
+  {
+   "detail": {},
+   "op": "complete",
+   "reused": [],
+   "state": {
+    "h2d_bytes": 0,
+    "host_usage": 0.133858268,
+    "hot_leases": {
+     "a": 2
+    },
+    "pending": [],
+    "planned": [],
+    "residency": {
+     "a": {
+      "0": "cold_revivable",
+      "1": "cold_revivable",
+      "2": "cold_reused",
+      "3": "cold_reused",
+      "4": "cold_reused",
+      "5": "cold_reused",
+      "6": "cold_reused",
+      "7": "cold_reused",
+      "8": "host_synced_resident",
+      "9": "host_synced_resident"
+     },
+     "b": {
+      "0": "host_synced_resident",
+      "1": "host_synced_resident",
+      "2": "host_synced_resident",
+      "3": "host_synced_resident",
+      "4": "host_synced_resident",
+      "5": "host_synced_resident",
+      "6": "host_synced_resident"
+     }
+    }
+   }
+  }
+ ]
+}
