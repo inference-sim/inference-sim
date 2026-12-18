@@ -386,7 +386,8 @@ func TestRunCheck_LeavesTraceFilesUntouched(t *testing.T) {
 	if testing.Short() {
 		t.Skip("runs the blis binary")
 	}
-	prefix := filepath.Join(t.TempDir(), "trace")
+	dir := t.TempDir()
+	prefix := filepath.Join(dir, "trace")
 	if err := os.WriteFile(prefix+".yaml", []byte("original"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -398,8 +399,12 @@ func TestRunCheck_LeavesTraceFilesUntouched(t *testing.T) {
 	if got, err := os.ReadFile(prefix + ".yaml"); err != nil || string(got) != "original" {
 		t.Errorf("check changed the header: %q, %v", got, err)
 	}
-	if _, err := os.Stat(prefix + ".csv"); !errors.Is(err, os.ErrNotExist) {
-		t.Errorf("check should leave the CSV absent, stat returned %v", err)
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 || entries[0].Name() != "trace.yaml" {
+		t.Errorf("check should leave only the original header, got %v", entries)
 	}
 }
 

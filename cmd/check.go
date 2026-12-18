@@ -241,7 +241,6 @@ func checkTracePath(path, action string) {
 
 // traceWriteAccess checks permissions without creating or truncating trace files.
 func traceWriteAccess(path string) error {
-	const write, search = 2, 1 // access(2) W_OK and X_OK
 	// Bound the walk as filepath.EvalSymlinks does, even if links change under us.
 	for range 255 {
 		// Stat follows links, so a link cycle fails here. If the target exists,
@@ -251,7 +250,7 @@ func traceWriteAccess(path string) error {
 			if info.IsDir() {
 				return syscall.EISDIR
 			}
-			return syscall.Access(path, write)
+			return traceFileAccess(path)
 		}
 		if !errors.Is(err, os.ErrNotExist) {
 			return errors.Unwrap(err)
@@ -265,7 +264,7 @@ func traceWriteAccess(path string) error {
 			if dir == "" {
 				dir = "."
 			}
-			return syscall.Access(dir, write|search)
+			return traceDirAccess(dir)
 		}
 		if err != nil {
 			return errors.Unwrap(err)
