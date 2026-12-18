@@ -1,6 +1,6 @@
 {
  "name": "t3-chunked-prefill-off-async",
- "description": "enable_chunked_prefill false with async scheduling on the V1 runner at PP 1 (a batch queue of 2), budget 24 equal to max_model_len: a request whose whole prompt does not fit the step's remaining budget waits (scheduler.py:1161).",
+ "description": "enable_chunked_prefill false with async scheduling at PP 1 (a batch queue of 2), budget 24 equal to max_model_len: a request whose whole prompt does not fit the step's remaining budget waits (scheduler.py:1161).",
  "config": {
   "max_num_seqs": 3,
   "max_num_batched_tokens": 24,
@@ -11,7 +11,6 @@
   "scheduling_policy": "fcfs",
   "pipeline_parallel_size": 1,
   "async_scheduling": true,
-  "use_v2_model_runner": false,
   "enable_chunked_prefill": false
  },
  "requests": [

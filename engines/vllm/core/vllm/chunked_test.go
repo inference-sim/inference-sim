@@ -7,13 +7,13 @@ import (
 )
 
 // chunkedBase is an engine block whose token budget equals max_model_len, which vLLM requires
-// of a block with chunked prefill off (vllm/config/scheduler.py:317-330@4ba787ec), and which
+// of a block with chunked prefill off (vllm/config/scheduler.py:434-447@3b3ffc97), and which
 // matches the oracle scenario chunked-prefill-off: a 64-token budget, four sequences.
 const chunkedBase = "max_num_batched_tokens: 64\nmax_model_len: 64\nnum_gpu_blocks: 120\nblock_size: 4\n" +
 	"enable_prefix_caching: false\n"
 
 // The stated enable_chunked_prefill reaches the scheduler's configuration, and unstated is
-// vLLM's default, true (vllm/config/scheduler.py:134@4ba787ec).
+// vLLM's default, true (vllm/config/scheduler.py:165@3b3ffc97).
 func TestEnableChunkedPrefillReachesTheScheduler(t *testing.T) {
 	for _, c := range []struct {
 		name, extra string
@@ -80,9 +80,10 @@ func TestChunkedPrefillOffRefusals(t *testing.T) {
 		// vLLM's own refusals.
 		{"budget below max_model_len", "max_num_batched_tokens: 63\n",
 			"max_num_batched_tokens (63) is smaller than max_model_len (64)", "max_num_batched_tokens: 64\n"},
+		// What the engine does not model with it off. vLLM no longer asserts chunked prefill for a
+		// Mamba model under prefix caching (b3a483bc56), and no oracle scenario runs it.
 		{"a Mamba model with prefix caching", "mamba_model: true\nenable_prefix_caching: true\n",
-			"Chunked prefill is required for mamba cache mode 'align'", "mamba_model: true\nenable_prefix_caching: false\n"},
-		// What the engine does not model with it off.
+			"enable_chunked_prefill false with a Mamba model with enable_prefix_caching", "mamba_model: true\nenable_prefix_caching: false\n"},
 		{"speculative decoding", "speculative_config: {method: eagle3, num_speculative_tokens: 3}\n",
 			"enable_chunked_prefill false with speculative decoding", ""},
 		{"LoRA", "max_loras: 2\n", "enable_chunked_prefill false with max_loras", "max_loras: 0\n"},
@@ -95,8 +96,8 @@ func TestChunkedPrefillOffRefusals(t *testing.T) {
 		{"hybrid KV cache groups", "kv_layers: [{count: 2, spec: full, num_kv_heads: 1, head_size: 8}, " +
 			"{count: 2, spec: sliding_window, sliding_window: 16, num_kv_heads: 1, head_size: 8}]\n",
 			"with hybrid KV cache groups", "kv_layers: [{count: 4, spec: full, num_kv_heads: 1, head_size: 8}]\n"},
-		{"pipeline parallelism", "pipeline_parallel_size: 2\nasync_scheduling: true\nuse_v2_model_runner: true\n",
-			"with pipeline parallelism", "pipeline_parallel_size: 1\nasync_scheduling: true\nuse_v2_model_runner: true\n"},
+		{"pipeline parallelism", "pipeline_parallel_size: 2\nasync_scheduling: true\n",
+			"with pipeline parallelism", "pipeline_parallel_size: 1\nasync_scheduling: true\n"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			err := buildErr(t, merge(off, c.extra))
@@ -124,7 +125,7 @@ func TestChunkedPrefillOffRefusals(t *testing.T) {
 // decision does not depend on the connector, and the NIXL scenarios run with it off match vLLM
 // (core/connector/nixl, nixl-chunked-off-*). A prefiller, a decoder and kv_both all build, and the
 // first step is the one without a connector: the prompt that fits is scheduled whole, the one that does not
-// waits (vllm/v1/core/sched/scheduler.py:1334-1343@4ba787ec).
+// waits (vllm/v1/core/sched/scheduler.py:1439-1448@3b3ffc97).
 func TestChunkedPrefillOffRunsWithAKVConnector(t *testing.T) {
 	for name, conn := range map[string]string{
 		"producer": producer, "consumer": consumer,
@@ -204,7 +205,7 @@ func TestChunkedPrefillOffBuildsWhatTheOracleCovers(t *testing.T) {
 		"long-prefill cap":    "long_prefill_token_threshold: 16\nscheduling_policy: priority\n",
 		"KV events":           "enable_prefix_caching: true\nkv_events_config: {enable_kv_cache_events: true}\n",
 		"async scheduling":    "async_scheduling: true\n",
-		"async on the V2 run": "async_scheduling: true\nuse_v2_model_runner: true\n",
+		"async on the V2 run": "async_scheduling: true\n",
 		"uniform KV layers": "kv_layers: [{count: 4, spec: full, num_kv_heads: 1, head_size: 8}, " +
 			"{count: 2, spec: indexer, num_kv_heads: 1, head_size: 8}]\n",
 	} {
@@ -215,7 +216,7 @@ func TestChunkedPrefillOffBuildsWhatTheOracleCovers(t *testing.T) {
 }
 
 // The batch defaults read the resolved value: with chunked prefill off an unstated token budget
-// is raised to max_model_len (vllm/engine/arg_utils.py:3190-3195@4ba787ec), which the engine
+// is raised to max_model_len (vllm/engine/arg_utils.py:3274-3279@3b3ffc97), which the engine
 // block's stated enable_chunked_prefill decides.
 func TestBatchDefaultsReadTheResolvedChunkedPrefill(t *testing.T) {
 	const g = int64(1) << 30

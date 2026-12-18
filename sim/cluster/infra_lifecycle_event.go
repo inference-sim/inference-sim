@@ -47,23 +47,7 @@ func (e *NodeReadyEvent) Execute(cs *ClusterSimulator) {
 	}
 
 	// Retry pending instances that may now fit on the newly-ready node.
-	placed := cs.placement.RetryPendingInstances()
-	for idx := range placed {
-		p := &placed[idx]
-		// Deferred construction: set pool's GPU type (authoritative per SC-003).
-		p.simCfg.GPU = p.gpuType
-
-		// Record the instance's node span (mirrors the startup path).
-		cs.recordNodeSpan(p.gpuIDs)
-
-		// #1529: cost = distinct-nodes-spanned × the cost_per_hour of the pool the GPUs sit in (mirrors startup path).
-		instCost := cs.placement.PlacedInstanceCostPerHour(p.gpuIDs)
-		model := p.model
-		if model == "" {
-			model = cs.config.Model
-		}
-		cs.addLiveInstance(p.id, model, p.simCfg, p.nodeID, p.gpuIDs, p.tpDegree, instCost)
-	}
+	cs.placePending()
 }
 
 // NodeDrainedEvent fires when a draining node has no more allocated instances.
@@ -196,42 +180,55 @@ func (d *drainImmediate) Drain(inst *InstanceSimulator, cs *ClusterSimulator) {
 			cs.releaseInstanceGPUs(inst)
 		}
 	}
+	if cs != nil {
+		// A p2p decode that is loading its prompt from this pod has nothing to load (pd_drain.go).
+		cs.dropP2PHandoffsFrom(inst)
+	}
 }
 
 // drainWait stops routing new requests to the instance and waits for in-flight
-// requests to complete before transitioning to Terminated.
+// requests to complete before transitioning to Terminated. A P/D pod also waits for every
+// handoff open to or from it, and a draining decode pod takes the handoffs routed to it
+// (pd_drain.go, #2826 H3a).
 type drainWait struct{}
 
 func (d *drainWait) Drain(inst *InstanceSimulator, cs *ClusterSimulator) {
 	inst.TransitionTo(sim.InstanceStateDraining)
 	// The gateway removes the endpoint when it observes the transition.
+	if cs != nil {
+		cs.watchDrain(inst)
+	}
 
-	// I3: If the instance is already idle (no queued or running requests), transition
-	// immediately to Terminated and release GPUs. Otherwise the drain completion check
-	// in the main event loop (cluster.go:264, T042 marker) handles the transition when
-	// work finishes. This ensures GPUs are always released (INV-4 conservation).
-	if cs != nil && inst.HasSim() && inst.QueueDepth() == 0 && inst.BatchSize() == 0 {
-		inst.TransitionTo(sim.InstanceStateTerminated)
-		cs.releaseInstanceGPUs(inst)
+	// I3: If the instance is already idle (no queued or running requests, and for a P/D pod
+	// nothing in flight and no handoff open), transition immediately to Terminated and release
+	// GPUs. Otherwise the drain completion check in the main event loop (afterInstanceEvent,
+	// T042 marker, and checkDrains for a P/D pod) handles the transition when work finishes.
+	// This ensures GPUs are always released (INV-4 conservation).
+	if cs != nil && inst.HasSim() && cs.drainDone(inst) {
+		cs.finishDrain(inst)
 	}
 }
 
-// drainRedirect stops routing new requests and re-injects all queued (not yet
-// scheduled) requests as new ClusterArrivalEvents so they can be routed elsewhere.
+// drainRedirect stops routing new requests and re-injects the queued requests that have not
+// started (never scheduled, or preempted before their first token) as new ClusterArrivalEvents,
+// in queue order, so they can be routed elsewhere, then waits for the rest as drainWait does. On a P/D pod, the sub-requests of a disaggregated
+// request are not re-routed: the router placed the pair, and they finish as their handoff
+// does (pd_drain.go, #2826 H3a).
 type drainRedirect struct{}
 
 func (d *drainRedirect) Drain(inst *InstanceSimulator, cs *ClusterSimulator) {
 	inst.TransitionTo(sim.InstanceStateDraining)
+	cs.watchDrain(inst)
 	// The instance remains alive while processing in-flight and late-arriving requests.
-	// Cleanup happens via the T042 drain-completion check (QueueDepth==0 && BatchSize==0)
-	// in the main event loop (cluster.go), which transitions the instance to Terminated.
+	// Cleanup happens via the T042 drain-completion check in the main event loop
+	// (cluster.go), which transitions the instance to Terminated.
 
 	// Extract queued requests from the instance WaitQ and re-inject into the cluster.
 	// Simulation simplification: re-injected at current clock (cs.clock), not original ArrivalTime.
 	// The request's ArrivalTime field is preserved, so E2E latency correctly accounts for the
 	// full wait time including the pre-drain queue time. INV-5 (arrival ≤ enqueue ≤ schedule ≤
 	// completion) is preserved because the new ClusterArrivalEvent fires at cs.clock ≥ ArrivalTime.
-	queued := inst.DrainWaitQueue()
+	queued := inst.DrainWaitQueue(func(req *sim.Request) bool { return cs.parentOf(req) != nil })
 
 	// C1 (INV-1 conservation): Decrement inFlightRequests for re-injected requests.
 	// These requests are leaving this instance and will get fresh inFlight counts
@@ -248,18 +245,21 @@ func (d *drainRedirect) Drain(inst *InstanceSimulator, cs *ClusterSimulator) {
 	// This is deliberate — re-validates capacity after the drain event rather than
 	// assuming the cluster can absorb the redirected load.
 	for _, req := range queued {
-		// Remove from source Metrics.Requests so aggregateMetrics() does not log
-		// a false-alarm "duplicate request ID" warning. The destination re-registers
-		// the entry when the request is enqueued there.
-		inst.ForgetRequest(req.ID)
+		// The drain took the request's per-request records off the source (DrainWaiting), so
+		// aggregateMetrics() sees each once; the destination records them when it serves it.
 		req.Redirected = true
 		cs.pushArrival(req, cs.clock, cs.instanceSender(inst))
 	}
 
 	// I5 (known edge case): Arrival events already in the instance event queue for
 	// previously-routed requests may still enqueue into this draining instance. The
-	// drain completion check (QueueDepth==0 && BatchSize==0) in the main event loop
-	// will eventually transition the instance to Terminated once those requests complete.
+	// drain completion check in the main event loop will eventually transition the
+	// instance to Terminated once those requests complete.
+
+	// Then as WAIT: an instance left with nothing to finish terminates now.
+	if inst.HasSim() && cs.drainDone(inst) {
+		cs.finishDrain(inst)
+	}
 }
 
 // ─── Helper: releaseInstanceGPUs ────────────────────────────────────────────
@@ -275,6 +275,8 @@ func (cs *ClusterSimulator) releaseInstanceGPUs(inst *InstanceSimulator) {
 		// Log at debug level so placement bugs surface during investigation.
 		logrus.Debugf("[cluster] releaseInstanceGPUs %s: %v", inst.ID(), err)
 	}
+	// A P/D pod frees its pool's rank too, and the pods waiting for room are placed (#2826 H3b).
+	cs.releasePDRank(inst)
 }
 
 // weightLoadDelay is the time, in ticks, to read inst's resident weights from the configured

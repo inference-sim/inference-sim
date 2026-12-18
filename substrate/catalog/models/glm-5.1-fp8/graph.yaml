@@ -12,6 +12,14 @@ global:
   weight_dtype: fp8
   architecture: GlmMoeDsaForCausalLM
   quant_method: fp8
+  positions:
+    length_keys:
+      max_position_embeddings: 202752
+    model_type: glm_moe_dsa
+    rope:
+      key: rope_parameters
+      blocks:
+      - rope_type: default
   weight_scale:
     elements: 16384
     bytes: 4

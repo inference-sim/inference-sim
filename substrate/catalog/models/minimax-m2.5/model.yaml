@@ -7,3 +7,6 @@ source:
 licence:
   id: LicenseRef-modified-mit
   evidence: https://huggingface.co/MiniMaxAI/MiniMax-M2.5/raw/f710177d938eff80b684d42c5aa84b382612f21f/README.md
+tokenizer:
+  path: tokenizer.json
+  sha256: 757622126525aeeb131756849d93298070ff3f0319c455ec8c5bb0f6b1cebbe8

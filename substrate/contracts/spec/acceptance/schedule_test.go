@@ -22,7 +22,7 @@ func sameRates(a, b []float64) bool {
 	return true
 }
 
-// The expected lists are what vLLM v0.31.0's _acceptance_length_to_rates returns for the
+// The expected lists are what vLLM's _acceptance_length_to_rates returns for the
 // same arguments, including its truncation at AL = K+1.
 func TestMinimumVarianceRates(t *testing.T) {
 	for _, c := range []struct {
@@ -136,7 +136,7 @@ func TestMinimumVarianceScheduleMatchSource(t *testing.T) {
 	}
 	if root == "" {
 		skip("VLLM_SOURCE is unset: MinimumVarianceRates was NOT checked against " +
-			"vLLM v0.31.0's _acceptance_length_to_rates")
+			"vLLM's _acceptance_length_to_rates")
 	}
 	if _, err := os.Stat(filepath.Join(root, "vllm", "config")); err != nil {
 		skip("VLLM_SOURCE=%s has no vllm/config: MinimumVarianceRates was NOT checked", root)

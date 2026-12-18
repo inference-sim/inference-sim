@@ -13,6 +13,15 @@ global:
   architecture: LongcatFlashNgramForCausalLM
   quant_method: fp8
   context_window: 327680
+  positions:
+    length_keys:
+      max_position_embeddings: 327680
+    rope:
+      key: rope_scaling
+      blocks:
+      - rope_type: yarn
+        factor: 10
+        original_max_position_embeddings: 32768
   weight_scale:
     elements: 16384
     bytes: 4

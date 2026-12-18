@@ -12,6 +12,16 @@ global:
   weight_dtype: bf16
   architecture: GptOssForCausalLM
   quant_method: mxfp4
+  positions:
+    length_keys:
+      max_position_embeddings: 131072
+    model_type: gpt_oss
+    rope:
+      key: rope_scaling
+      blocks:
+      - rope_type: yarn
+        factor: 32.0
+        original_max_position_embeddings: 4096
 layer_kinds:
 - id: swa_moe
   nodes:
@@ -30,6 +40,7 @@ layer_kinds:
     n_kv: 8
     d_h: 64
     window: 128
+    sinks: true
   - op: GEMM
     role: o_proj
     n: 2880
@@ -94,6 +105,7 @@ layer_kinds:
     n_q: 64
     n_kv: 8
     d_h: 64
+    sinks: true
   - op: GEMM
     role: o_proj
     n: 2880
@@ -147,6 +159,16 @@ stack:
   - swa_moe
   - full_moe
   repeat: 18
+embedding:
+- op: Gather
+  role: embed_tokens
+  rows: 201088
+  row_bytes: 5760
+  rows_per_token: 1
+  out_bytes_per_token: 5760
+  shard: rows
+- op: AllReduce
+  role: embed_out
 head:
 - op: Elementwise
   role: final_norm

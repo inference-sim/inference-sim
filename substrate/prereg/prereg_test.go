@@ -269,7 +269,7 @@ func TestVerifyRefuses(t *testing.T) {
 			f.edit(f.rec(kernel), "target_engines: [vllm, sglang]", "target_engines: [vllm]")
 		}, "every engine is a lane it must not harm"},
 		"an engine-path record names another engine's code": {func(f *fixture) {
-			f.edit(f.rec(vllm), "host: 1226cbf6", "host: 2226cbf6")
+			f.edit(f.rec(vllm), "host: c8c35a81", "host: d8c35a81")
 		}, "engine_code_ids.json states"},
 		"an engine-path record has no engine code": {func(f *fixture) {
 			f.edit(f.rec(sglang), "engine_code_ids:\n  sglang:\n    host: 633f073b5ee057417583d09b720db20df2545a8ff841c478d713743fc6bbe40a\n    graphs: ddea61b29bbff8a0106f156182383a143609b269ca1c4db051b6508b019e6dc4\n", "")

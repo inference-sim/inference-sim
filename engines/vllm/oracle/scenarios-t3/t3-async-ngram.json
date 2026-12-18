@@ -1,6 +1,6 @@
 {
  "name": "t3-async-ngram",
- "description": "Async scheduling with an ngram drafter (K=2) on the V2 model runner: the AsyncScheduler's placeholder drafts through the batch queue of pp+1 = 2 batches; v0.33.0 runs this combination (v1_async_sched_incompat applies to V1 only, vllm/config/vllm.py:1651-1719@4ba787ec).",
+ "description": "Async scheduling with an ngram drafter (K=2) on the V2 model runner: the AsyncScheduler's placeholder drafts through the batch queue of pp+1 = 2 batches; the pin 3b3ffc97 runs this combination: Model Runner V1 is removed (vllm/platforms/interface.py:1697-1707@3b3ffc97), and the async-scheduling check refuses no speculative method (vllm/config/vllm.py:1852-1891@3b3ffc97).",
  "config": {
   "max_num_seqs": 4,
   "max_num_batched_tokens": 64,

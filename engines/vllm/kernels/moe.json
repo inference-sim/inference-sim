@@ -122,6 +122,18 @@
         "FLASHINFER_MOE_EP_CUTEDSL": {
           "status": "gap",
           "issue": "inference-sim/inference-sim#2394"
+        },
+        "AITER_TRITON_MXFP8_MXFP8": {
+          "status": "not_cuda",
+          "reason": "AMD's AITer Triton MXFP8 kernels on gfx942 only (oracle/fp8.py:78-79@3b3ffc97)"
+        },
+        "FLASHINFER_CUTEDSL_BATCHED": {
+          "status": "gap",
+          "issue": "inference-sim/inference-sim#2394"
+        },
+        "OOT": {
+          "status": "not_cuda",
+          "reason": "an out-of-tree platform's registered backend (oracle/fp8.py:46-51@3b3ffc97)"
         }
       },
       "kernels": [

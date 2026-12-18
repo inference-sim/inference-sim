@@ -23,5 +23,14 @@
     "qwen3.8-flash-next-fp8__mtp__native__default-default.yaml": "f52db72cf40207edfef2b23028edbbe60e739618b680b8c44ed089373f187b70"
   },
   "path": "inferencex-e2e/infx/golden_al_distribution",
-  "repository": "https://github.com/SemiAnalysisAI/InferenceX"
+  "repository": "https://github.com/SemiAnalysisAI/InferenceX",
+  "additions": [
+    {
+      "commit": "4c3062beeaf6bf00536a03a52d49f9a1a0271920",
+      "name": "ergo-mxfp8__dspark__ergo-dspark__probabilistic-block.yaml",
+      "sha256": "69b8ccae6e4efcd59b392306777156dd60b3bbff4d8941693b7794ce19ca3fbd",
+      "identities_sha256": "f22a28c8bbbd28fbae3bce5987df1649cfd65723f382dd0aa6df5819e94f52b6",
+      "why": "Ergo's only curve is at a later commit than the pin, whose other curves changed after it (glm-5.3-nvfp4, identities.yaml; a kimi-k3.1-pro file removed); the one file is added at its own commit so no other profile moves. Moving the pin is the refresh workflow's."
+    }
+  ]
 }

@@ -13,6 +13,14 @@ global:
   architecture: MuseSparkForConditionalGeneration
   context_window: 1048576
   pipeline_boundary_bytes_per_token: 32768
+  positions:
+    length_keys:
+      max_position_embeddings: 1048576
+    model_type: muse_spark_text
+    rope:
+      key: rope_parameters
+      blocks:
+      - rope_type: default
 layer_kinds:
 - id: swa_moe
   nodes:
@@ -26,11 +34,6 @@ layer_kinds:
   - op: Elementwise
     role: qk_norm_rope
     bytes_per_token: 36864
-  - op: Gather
-    role: rope_cos_sin_cache
-    rows: 1048576
-    row_bytes: 256
-    resident_only: true
   - op: Attention
     holds_engine_kv: true
     kind: swa
@@ -119,8 +122,6 @@ layer_kinds:
     - 15
   - - 15
     - 16
-  - - 16
-    - 17
 - id: full_moe
   nodes:
   - op: Elementwise
@@ -418,6 +419,11 @@ embedding:
   shard: rows
 - op: AllReduce
   role: embed_out
+- op: Gather
+  role: rope_cos_sin_cache
+  rows: 1048576
+  row_bytes: 256
+  resident_only: true
 head:
 - op: Elementwise
   role: final_norm

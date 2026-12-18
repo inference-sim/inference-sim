@@ -4,6 +4,7 @@ package vllm
 
 import (
 	"fmt"
+	"sync"
 
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/fields"
 
@@ -13,7 +14,7 @@ import (
 // fieldList is fields.json, parsed once. The engine reports it through engine.Engine.Fields
 // (design VLM-3); the file is the one list for this build, so the engine and the `fields` command
 // cannot disagree.
-var fieldList = mustFieldList()
+var fieldList = sync.OnceValue(mustFieldList)
 
 func mustFieldList() fields.FieldList {
 	l, err := fields.Parse(blisvllm.FieldListJSON)

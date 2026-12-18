@@ -281,8 +281,10 @@ def test_a_model_scoped_entry_never_shadows_a_part_wide_one():
     for i, (setname, name, body) in enumerate(ENTRIES):
         scope = body.get("scope") or {}
         for hw in scope.get("hardware", []):
-            if "model" in scope:
-                scoped.append((setname, name, hw, scope["model"], i))
+            # A tokenizer-scoped entry is scoped to the checkpoints that ship that tokenizer, as narrow a claim
+            # as a model scope (coefficient.Scope.Tokenizer).
+            if "model" in scope or "tokenizer" in scope:
+                scoped.append((setname, name, hw, scope.get("model") or scope["tokenizer"], i))
             else:
                 partwide.setdefault((name, hw), []).append((setname, i))
     clashes = [s[:4] for s in scoped
@@ -304,7 +306,7 @@ def test_every_name_resolves_to_one_entry_per_part_model_and_method():
     clashes = []
     for setname, name, body in ENTRIES:
         scope = body.get("scope") or {}
-        models = scope.get("model") or [None]
+        models = scope.get("model") or [("tokenizer", t) for t in scope.get("tokenizer") or []] or [None]
         # An engine's lookup finds the entries that list its CodeID, so an entry for one engine's code
         # does not clash with one for the other's (code_ids; M3.2 Table W row 6).
         for eng in _engines_of(body):
@@ -435,6 +437,21 @@ def test_the_v41_host_entries_re_derive_from_their_vendored_measurements():
                        timeout=300)
     assert r.returncode == 0, (
         "the DeepSeek-V4.1 host entries are not what their vendored measurements give:\n"
+        f"{r.stdout}\n{r.stderr}")
+
+
+def test_the_ergo_admission_entry_re_derives_from_its_vendored_measurement():
+    """`fit_ergo_admission.py --check`: Ergo's measured per-token admission on GB200 re-derives
+    from validator/testdata/anchors/ergo_gb200_render_duration.json."""
+    import subprocess
+    import sys
+
+    repo = Path(__file__).resolve().parent.parent
+    r = subprocess.run([sys.executable, str(repo / "scripts" / "fit_ergo_admission.py"),
+                        "--check"], capture_output=True, text=True, cwd=str(repo),
+                       timeout=300)
+    assert r.returncode == 0, (
+        "the Ergo admission entry is not what its vendored measurement gives:\n"
         f"{r.stdout}\n{r.stderr}")
 
 
@@ -658,7 +675,7 @@ def test_hardware_independent_sets_cover_every_catalog_part():
         if setname not in ("cost-model-host-overheads.yaml", "cost-model-memory.yaml"):
             continue
         scope = body.get("scope") or {}
-        models = tuple(scope.get("model") or ())
+        models = tuple(scope.get("model") or ()) + tuple("tokenizer:" + t for t in scope.get("tokenizer") or ())
         # `host_*` in cost-model-host-overheads only. `host_link_bandwidth` lives in
         # cost-model-primitives and is a genuinely PER-PART figure -- NVIDIA's descriptor
         # states a different PCIe or NVLink-C2C rate per platform -- so it is scoped to
@@ -734,6 +751,14 @@ def test_hardware_independent_sets_cover_every_catalog_part():
         # the term and the Result says "not modelled" (kernel new.go), not zeroed silently.
         if (name == "host_launch_blocking_per_kernel" and tuple(models) == ("kimi-k3",)
                 and covered == {"h200"}):
+            continue
+        # Ergo's tokenizer-scoped host_admission_per_token is measured on GB200 NVL72 only. Where its scope
+        # ends the lookup takes the part-wide host_admission_per_token, which scopes every part, so a part it
+        # does not scope is priced at the generic rate, not zeroed (kernel
+        # TestErgoAdmissionOnGB200IsItsMeasuredRenderRate, its b200 case).
+        if (name == "host_admission_per_token"
+                and tuple(models) == ("tokenizer:c93b11a3d64e1cd925d2264178fce1741f31bf44d20ee1f2259ea2bdd01f8282",)
+                and covered == {"gb200-nvl72"}):
             continue
         missing = sorted(cat - covered)
         assert not missing, (
@@ -1045,7 +1070,8 @@ def test_the_h100_host_link_is_the_cpu_tier_fit_not_a_second_number():
 # states CUDA_LAUNCH_BLOCKING=1, calibrated on one deployment and not held out. It stands in for a general
 # per-launch blocking rate that one deployment cannot identify (it also carries that run's eager dispatch cost);
 # a second deployment that states the variable lowers this back.
-MAX_SINGLE_MODEL_ENTRIES = 75
+# Lowered by one, 76 -> 75: gpt-oss-120b's frontend tokenizer rate is keyed by its tokenizer, not its model.
+MAX_SINGLE_MODEL_ENTRIES = 72
 
 
 def single_model_entries(entries):
@@ -1109,6 +1135,13 @@ FITTED = [(s, n, b) for s, n, b in ENTRIES if b.get("method") in ("measured", "c
 # of measured NCCL sweep statistics, like the ~895 collective entries beside them. A collective has
 # no fit_range to state (the dimensions are tokens, requests and context_tokens; a collective's are
 # message bytes and ranks), and the collective writers do not write measures or ci95 yet.
+# Lowered by one (1029 to 1028 fitted entries) at vLLM 3b3ffc977c2a: vLLM's admission delay for b200, b300, h100 and
+# h200 is a transfer to the changed host path c8c35a81ddb3, not a calibration on it (inference-sim#2890 review). It
+# stated measures, fit_range and ci95, so the three counts below do not move.
+# Raised by one (1028 to 1029 fitted entries): Ergo's per-token admission on GB200, a measured entry
+# (scripts/fit_ergo_admission.py) that states measures, fit_range and ci95, so the three counts below do not move.
+# Raised by one (1028 to 1029 fitted entries): vLLM's admission delay, a calibrated entry that states measures, fit_range
+# and ci95 (it replaces an assumed 40 ms), so the three counts below do not move.
 # Raised by one (1027 to 1028 fitted entries): host_launch_blocking_per_kernel for Kimi-K3 on h200, a calibrated entry
 # that states measures, fit_range and ci95, so the three counts below do not move.
 # Raised by one (1026 to 1027 fitted entries): SGLang's admission delay on B200, a calibrated entry that states
@@ -1122,7 +1155,7 @@ def test_fitted_entries_without_an_evidence_record_only_go_down(field):
     assert len(missing) <= MAX_FITTED_WITHOUT[field], (
         f"{len(missing)} measured or calibrated entries state no {field}, above the "
         f"{MAX_FITTED_WITHOUT[field]} committed. A new fitted entry records {field}.")
-    assert len(FITTED) == 1028, f"{len(FITTED)} fitted entries; update the ratchets with it"
+    assert len(FITTED) == 1029, f"{len(FITTED)} fitted entries; update the ratchets with it"
 
 
 def fitted_without(field, entries):
@@ -1138,3 +1171,71 @@ def test_the_evidence_ratchet_counts_a_new_fitted_entry_with_no_record():
         assert len(fitted_without(field, ENTRIES)) == committed, (
             f"the committed count of fitted entries without {field} differs from the ratchet: "
             f"lower MAX_FITTED_WITHOUT[{field!r}] to match")
+
+
+# --------------------------------------------------------------------------------------
+# A fitted entry's scope is the parts its fit data covers (VAL-10)
+# --------------------------------------------------------------------------------------
+
+def parts_its_fit_recorded(body: dict) -> set[str] | None:
+    """The chips of the residual points the fit script named in `measures.harness` records, or None
+    when the entry names no script, or its script records no chip per point."""
+    import importlib.util
+    m = re.search(r"scripts/(fit_\w+)\.py", (body.get("measures") or {}).get("harness", ""))
+    if not m:
+        return None
+    path = REPO / "scripts" / f"{m.group(1)}.py"
+    spec = importlib.util.spec_from_file_location(m.group(1), path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    rows = getattr(mod, "RESIDUALS", None)
+    if not rows:
+        return None
+    known = {p.stem for p in (CATALOG / "hardware").glob("*.yaml")}
+    chips = {f for row in rows.values() for f in row if isinstance(f, str) and f in known}
+    return chips or None
+
+
+def scope_beyond_fit_data(body: dict) -> set[str]:
+    """The parts a measured or calibrated entry claims that its fit data does not cover."""
+    if body.get("method") not in ("measured", "calibrated"):
+        return set()
+    covered = parts_its_fit_recorded(body)
+    if covered is None:
+        return set()
+    return set((body.get("scope") or {}).get("hardware", [])) - covered
+
+
+def test_a_calibrated_entry_is_scoped_to_the_parts_its_fit_data_covers():
+    """A calibrated value never measured on a part must not be reported as calibrated there.
+
+    The vLLM host_admission_per_request was once one calibrated entry over ten parts and both
+    host CPU architectures, from residuals on four x86 parts (B200, B300, H100, H200); the
+    other six parts and Grace read as measured in provenance (X12). Where the fit script records
+    a chip per point, the entry's scope may not list a part it has no point on."""
+    checked = 0
+    for setname, name, body in ENTRIES:
+        if parts_its_fit_recorded(body) is None or body.get("method") not in ("measured", "calibrated"):
+            continue
+        checked += 1
+        assert not scope_beyond_fit_data(body), (
+            f"{setname}: {name} ({body['method']}) is scoped to {sorted(scope_beyond_fit_data(body))}, "
+            f"parts its fit script records no point on; scope the {body['method']} entry to the fitted "
+            f"parts and give the rest a transferred or assumed entry")
+    # At vLLM 3b3ffc977c2a no measured or calibrated entry names such a fit script: the one that did, vLLM's
+    # host_admission_per_request for b200, b300, h100 and h200, is a transfer to the changed host path
+    # (inference-sim#2890), and a transfer carries no measures block. So this loop may check nothing; what keeps
+    # the rule from being vacuous is the next test, which runs it on that entry's old broad form.
+    if checked == 0:
+        assert scope_beyond_fit_data({"method": "calibrated",
+                                      "measures": {"harness": "(scripts/fit_host_admission.py)"},
+                                      "scope": {"hardware": ["b200", "l40s"]}}) == {"l40s"}
+
+
+def test_the_check_flags_the_broad_vllm_admission_entry_it_was_written_for():
+    old = {"method": "calibrated",
+           "measures": {"harness": "median of the residuals (scripts/fit_host_admission.py)"},
+           "scope": {"hardware": ["a100-80", "a100-sxm", "b200", "b300", "gb200-nvl72", "gb300", "h100",
+                                  "h200", "l40s", "rtx6000pro-server"], "host_cpu": ["x86", "grace"]}}
+    assert scope_beyond_fit_data(old) == {"a100-80", "a100-sxm", "gb200-nvl72", "gb300", "l40s",
+                                          "rtx6000pro-server"}

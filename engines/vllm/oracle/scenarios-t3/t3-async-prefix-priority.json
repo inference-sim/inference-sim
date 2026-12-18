@@ -10,8 +10,7 @@
   "enable_prefix_caching": true,
   "scheduling_policy": "priority",
   "pipeline_parallel_size": 1,
-  "async_scheduling": true,
-  "use_v2_model_runner": false
+  "async_scheduling": true
  },
  "requests": [
   {

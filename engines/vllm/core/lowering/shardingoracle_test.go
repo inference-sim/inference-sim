@@ -153,8 +153,8 @@ func TestTheEnginesShardingRulesAreWhatTheGraphsStated(t *testing.T) {
 
 // The fused A-projection of a GLM DSA layer runs whole on every rank: vLLM builds it as
 // DeepSeekV2FusedQkvAProjLinear, a MergedColumnParallelLinear with disable_tp=True
-// (deepseek_v2.py:953-969, built at deepseek_v32/attention.py:247 and glm5next/common/attention.py:428,
-// v0.33.0 4ba787ec). A node left at the default split charged a TP8 rank an eighth of its weight and
+// (deepseek_v2.py:892-907@3b3ffc97, built at deepseek_v32/attention.py:259@3b3ffc97 and
+// glm5next/common/attention.py:465-471@3b3ffc97). A node left at the default split charged a TP8 rank an eighth of its weight and
 // work. The engine states it replicated for every GLM graph.
 func TestGLMFusedAProjectionIsReplicated(t *testing.T) {
 	for _, name := range []string{"glm-5", "glm-5.2", "glm-5.2-fp8", "glm-5.3", "glm-5.3-flash"} {
@@ -182,7 +182,7 @@ func TestGLMFusedAProjectionIsReplicated(t *testing.T) {
 
 // A Qwen3.5 DeltaNet layer's packed in_proj_ba is a MergedColumnParallelLinear that maybe_disable_tp
 // replicates where the quantization config is AutoAWQConfig, AutoGPTQConfig or INCConfig on CUDA
-// (vllm/model_executor/layers/mamba/gdn/qwen_gdn_linear_attn.py:853-871 at v0.33.0 4ba787ec9959),
+// (vllm/model_executor/layers/mamba/gdn/qwen_gdn_linear_attn.py:1278-1294@3b3ffc97),
 // which the quant_method spellings awq, gptq, auto-round and inc build. Any other method (fp8,
 // modelopt, compressed-tensors) or none splits it by columns, as the catalog's graphs stated for
 // every Qwen3.5 entry. The deployment's stated method decides, in the plan's layouts.

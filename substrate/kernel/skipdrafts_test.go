@@ -8,12 +8,12 @@ import (
 	"github.com/inference-sim/inference-sim/substrate/load"
 )
 
-// A step whose drafter proposes no drafts (kernel.Batch.SkipDrafts, vLLM v0.33.0's skip_drafts)
+// A step whose drafter proposes no drafts (kernel.Batch.SkipDrafts, vLLM's skip_drafts at 3b3ffc97)
 // is priced without the passes that propose. The EAGLE3 drafter here runs its head and later
 // passes for every request (PassRequestsAll), so a step whose only request is a non-final
 // prefill chunk pays for them unless the step skips its drafts. Skipped, it pays what a drafter
 // that drafts for no request pays: the first pass over the scheduled tokens, which keeps the
-// drafter's KV in step (target_dependent_ar/speculator.py:281-300@4ba787ec), and nothing more.
+// drafter's KV in step (target_dependent_ar/speculator.py:233-252@3b3ffc97), and nothing more.
 func TestAStepThatSkipsItsDraftsIsPricedWithoutTheProposingPasses(t *testing.T) {
 	d, err := load.Embedded()
 	if err != nil {

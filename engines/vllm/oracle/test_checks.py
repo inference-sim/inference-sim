@@ -11,6 +11,10 @@ manifest, the mutants) are blis-vllm's own.
 
 Usage: python3 -I oracle/test_checks.py   (stdlib only; exits non-zero on a failure)
 """
+import contextlib
+import fnmatch
+import importlib.util
+import io
 import json
 import os
 import shutil
@@ -96,8 +100,11 @@ class CheckMocks(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.mkdtemp()
         shutil.copy(os.path.join(HERE, "mocks.json"), self.dir)
+        # Every harness file harness.json names (run_*.py, cpu_build.py), as check_mocks reads them.
+        with open(os.path.join(HERE, "harness.json")) as f:
+            patterns = json.load(f)["harness_files"]
         for f in os.listdir(HERE):
-            if f.startswith("run_") and f.endswith(".py"):
+            if any(fnmatch.fnmatch(f, p) for p in patterns):
                 shutil.copy(os.path.join(HERE, f), self.dir)
 
     def tearDown(self):
@@ -208,7 +215,7 @@ class WallClockGauge(unittest.TestCase):
 
     def test_the_committed_trace_carries_the_adapter_label_sets(self):
         # vLLM's frontend fills running_lora_adapters and waiting_lora_adapters from
-        # update_scheduler_stats (stats.py:696-700@5df63a72); a trace recorded without that call has
+        # update_scheduler_stats (vllm/v1/metrics/stats.py:727-732@3b3ffc97); a trace recorded without that call has
         # the empty set alone and compares no adapter label.
         keys = [k for k in goldengz.load(self.GOLDEN)["series"] if k.startswith(self.FAM + "{")]
         self.assertGreaterEqual(len(keys), 3, keys)
@@ -421,6 +428,126 @@ class KeyNamesFromSource(unittest.TestCase):
         got = self.answer()
         self.assertEqual(got["nested"]["cache_config"], {"block_size": True, "ignored": False})
         self.assertEqual(got["nested"]["no_such_group"], {"x": False})
+
+
+class GoldensHoldNoHarnessCrash(unittest.TestCase):
+    """oracle/install_traces.py refuses a recording of the harness crashing; no committed golden holds one."""
+
+    def setUp(self):
+        spec = importlib.util.spec_from_file_location("install_traces", os.path.join(HERE, "install_traces.py"))
+        self.it = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.it)
+
+    def test_a_planted_crash_is_found_and_a_vllm_refusal_is_not(self):
+        self.assertIsNotNone(self.it.crash({"groups_error": {"type": "ValueError",
+                                                             "message": "too many values to unpack (expected 1)"}}))
+        self.assertIsNotNone(self.it.crash({"steps": [{"error": {"type": "TypeError", "message": "x"}}]}))
+        self.assertIsNone(self.it.crash({"groups_error": {"type": "ValueError",
+                                                          "message": "Failed to promote local KV cache specs to one unified type."}}))
+
+    def test_no_committed_golden_holds_a_harness_crash(self):
+        engine = os.path.dirname(HERE)
+        found = []
+        for root, _, files in os.walk(os.path.join(engine, "core")):
+            if "/testdata/golden" not in root.replace(os.sep, "/") + "/":
+                continue
+            for f in files:
+                if f.endswith(".json") or f.endswith(".json.gz"):
+                    c = self.it.crash(goldengz.load(os.path.join(root, f[:-3] if f.endswith(".gz") else f)))
+                    if c:
+                        found.append(f"{f}: {c}")
+        self.assertEqual(found, [])
+
+
+
+class NoScenarioNamesTheV1Runner(unittest.TestCase):
+    """vLLM removed the V1 model runner and refuses it (vllm/platforms/interface.py:1697-1702@3b3ffc97).
+    The runners refuse a scenario that states use_v2_model_runner false (run_scheduler.refuse_v1_runner),
+    and no committed scenario states it, so no golden records V2's run under a V1 label."""
+
+    def test_false_is_refused_and_true_or_unstated_runs(self):
+        import run_scheduler
+        with self.assertRaises(SystemExit) as e:
+            run_scheduler.refuse_v1_runner({"use_v2_model_runner": False}, "s.json")
+        self.assertIn("Model Runner V1 has been removed", str(e.exception))
+        run_scheduler.refuse_v1_runner({"use_v2_model_runner": True}, "s.json")
+        run_scheduler.refuse_v1_runner({}, "s.json")
+
+    def test_every_runner_that_reads_a_scenario_config_refuses_it(self):
+        for name in ("run_enginecore.py", "run_connector.py", "run_multiconnector.py", "run_offloading.py"):
+            with open(os.path.join(HERE, name)) as f:
+                self.assertIn("refuse_v1_runner(cfg, scenario_path)", f.read(), name)
+        with open(os.path.join(HERE, "run_scheduler.py")) as f:
+            self.assertIn('refuse_v1_runner(cfg, "config")', f.read())
+
+    def test_no_committed_scenario_states_false(self):
+        found = []
+        for root, _, files in os.walk(HERE):
+            for f in files:
+                if not f.endswith(".json") or f.endswith(".trace.json"):
+                    continue
+                with open(os.path.join(root, f)) as fh:
+                    doc = json.load(fh)
+                cfg = doc.get("config") if isinstance(doc, dict) else None
+                if isinstance(cfg, dict) and cfg.get("use_v2_model_runner", True) is not True:
+                    found.append(os.path.relpath(os.path.join(root, f), HERE))
+        self.assertEqual(sorted(found), [])
+
+
+
+class ListRecordingsFailsOnWhatItCannotRead(unittest.TestCase):
+    """oracle/list_recordings.py over a scratch engine tree: a recording at the pin passes, a golden
+    that does not parse fails (BAD, its commit is unread), a .gz that is not gzip fails, and a tree
+    with no recording fails rather than reading as a pass."""
+
+    PIN = "3b3ffc977c2acdaebfd3b02ac61ad88584266408"
+
+    def tree(self, files):
+        root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, root)
+        files = dict(files)
+        files["internal/upstream/upstream.go"] = f'package upstream\n\nconst (\n\tCommit = "{self.PIN}"\n)\n'
+        for rel, body in files.items():
+            p = os.path.join(root, rel)
+            os.makedirs(os.path.dirname(p), exist_ok=True)
+            with open(p, "wb") as f:
+                f.write(body if isinstance(body, bytes) else body.encode())
+        return root
+
+    def run_on(self, root):
+        spec = importlib.util.spec_from_file_location("list_recordings", os.path.join(HERE, "list_recordings.py"))
+        lr = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(lr)
+        lr.ENGINE = root
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            rc = lr.main([])
+        return rc, out.getvalue()
+
+    def test_a_tree_at_the_pin_passes(self):
+        rc, out = self.run_on(self.tree({"core/x/testdata/golden/a.json": json.dumps({"vllm_commit": self.PIN})}))
+        self.assertEqual(rc, 0, out)
+
+    def test_a_golden_that_does_not_parse_fails(self):
+        rc, out = self.run_on(self.tree({
+            "core/x/testdata/golden/a.json": json.dumps({"vllm_commit": self.PIN}),
+            "core/x/testdata/golden/trunc.json": '{"vllm_commit": "' + "0" * 40 + '", ',
+        }))
+        self.assertEqual(rc, 1, out)
+        self.assertIn("BAD does not parse core/x/testdata/golden/trunc.json", out)
+
+    def test_a_gz_that_is_not_gzip_fails(self):
+        rc, out = self.run_on(self.tree({
+            "core/x/testdata/golden/a.json": json.dumps({"vllm_commit": self.PIN}),
+            "core/x/testdata/golden/b.json.gz": b"not gzip",
+        }))
+        self.assertEqual(rc, 1, out)
+        self.assertIn("BAD does not parse core/x/testdata/golden/b.json.gz", out)
+
+    def test_no_recording_fails(self):
+        rc, out = self.run_on(self.tree({"core/x/notes.txt": "nothing"}))
+        self.assertEqual(rc, 1, out)
+        self.assertIn("no recording", out)
 
 
 if __name__ == "__main__":

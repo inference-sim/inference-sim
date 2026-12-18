@@ -95,7 +95,10 @@ func TestAScorerWithoutItsOwnRateIsRecorded(t *testing.T) {
 	}
 }
 
-// The DeepSeek-V4.1 layouts vLLM v0.31.0 refuses at startup are refused, not priced.
+// The DeepSeek-V4.1 layouts vLLM refuses at startup are refused, not priced. Checked at the pin:
+// a bf16 cache (attention.py:245-253@3b3ffc97, under vllm/models/deepseek_v41/) and Engram with
+// dual-batch overlap (vllm/config/vllm.py:1610-1622@3b3ffc97). The other two are inferred from the
+// release the kernel encodes (blisvllm.BehaviourVersion), not re-checked at the pin.
 func TestV41LayoutsTheEngineRefuses(t *testing.T) {
 	for name, edit := range map[string]func(*Inputs){
 		"a bf16 cache": func(in *Inputs) { editInputsEngine(in, func(e *engineconfig.Engine) { e.CacheDType = "bfloat16" }) },
@@ -112,7 +115,7 @@ func TestV41LayoutsTheEngineRefuses(t *testing.T) {
 		in := fixtureInputs(t, v41)
 		edit(&in)
 		if _, err := newKernel(in); err == nil {
-			t.Errorf("%s: priced a layout vLLM v0.31.0 refuses at startup", name)
+			t.Errorf("%s: priced a layout vLLM refuses at startup", name)
 		}
 	}
 }
@@ -135,7 +138,8 @@ func TestSparseReadsArePerQueryToken(t *testing.T) {
 	}
 }
 
-// nvfp4_ds_mla is the SM100 record: vLLM v0.31.0 refuses it on SM90.
+// nvfp4_ds_mla is the SM100 record: vLLM refuses it on SM90 (inferred from the release the kernel
+// encodes, blisvllm.BehaviourVersion; not re-checked at the pin).
 func TestNVFP4CacheIsRefusedOnSM90(t *testing.T) {
 	in := fixtureInputs(t, v41)
 	editEngine(t, &in, func(e *engineconfig.Engine) { e.CacheDType = "nvfp4_ds_mla" })
@@ -178,8 +182,8 @@ func TestUncapturableDispatchRunsEager(t *testing.T) {
 	}
 }
 
-// Expert parallelism at dp 1 with no sequence-parallel MoE input runs no dispatch
-// (use_all2all_kernels, vllm/model_executor/layers/fused_moe/config.py:1024-1027), so every
+// Expert parallelism at dp 1 and pcp 1 with no sequence-parallel MoE input runs no dispatch
+// (use_all2all_kernels, vllm/model_executor/layers/fused_moe/config.py:1093-1096@3b3ffc97), so every
 // all2all backend prices the same step, and a stated one is reported as not taking effect.
 // At tp 4 dp 2 the dispatch runs and the backend still decides its volume.
 func TestAnAll2AllBackendTakesEffectOnlyWhereTheEngineDispatches(t *testing.T) {
@@ -229,8 +233,9 @@ func TestAnAll2AllBackendTakesEffectOnlyWhereTheEngineDispatches(t *testing.T) {
 	}
 }
 
-// Layouts vLLM v0.31.0 refuses for the DeepSeek-V4 family because its own attention and MoE
-// backends cannot run them.
+// Layouts vLLM refuses for the DeepSeek-V4 family because its own attention and MoE backends
+// cannot run them (inferred from the release the kernel encodes, blisvllm.BehaviourVersion; not
+// re-checked at the pin).
 func TestV4FamilyLayoutsItsBackendsCannotRun(t *testing.T) {
 	for name, edit := range map[string]func(*Inputs){
 		"prefill-context parallelism": func(in *Inputs) { in.Deployment.Pools[0].Parallel.PCP = 2 },
@@ -247,7 +252,7 @@ func TestV4FamilyLayoutsItsBackendsCannotRun(t *testing.T) {
 		in := fixtureInputs(t, v41)
 		edit(&in)
 		if _, err := newKernel(in); err == nil {
-			t.Errorf("%s: priced a DeepSeek-V4.1 layout vLLM v0.31.0 cannot run", name)
+			t.Errorf("%s: priced a DeepSeek-V4.1 layout vLLM cannot run", name)
 		}
 	}
 }

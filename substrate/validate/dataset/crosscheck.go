@@ -132,7 +132,7 @@ func CheckOrdered(sets map[string]*coefficient.Set) []Problem {
 func overlap(a, b coefficient.Scope) bool {
 	return shareS(a.Hardware, b.Hardware) && shareS(a.Model, b.Model) && shareI(a.TP, b.TP) &&
 		shareI(a.EP, b.EP) && shareI(a.NodesSpanned, b.NodesSpanned) && shareS(a.Fabric, b.Fabric) &&
-		shareS(a.HostCPU, b.HostCPU)
+		shareS(a.HostCPU, b.HostCPU) && shareS(a.Tokenizer, b.Tokenizer)
 }
 
 // shareS reports whether two stated value lists admit a common value: an unstated list

@@ -78,7 +78,7 @@ type KVOffloadConfig struct {
 	CPULoadTime func(bytes int64) int64 `yaml:"-" json:"-"`
 
 	// Simple selects vLLM's SimpleCPUOffloadConnector instead of the OffloadingConnector
-	// (vllm/v1/simple_kv_offload/manager.py at v0.31.0): a block-granular CPU cache whose stores
+	// (SimpleCPUOffloadScheduler, vllm/v1/simple_kv_offload/manager.py:143-153@3b3ffc97): a block-granular CPU cache whose stores
 	// are asynchronous copies, readable once they land. LazyOffload is its lazy_offload (default
 	// false): stores only GPU blocks near eviction instead of every computed block. A Simple
 	// config has no secondary tiers and blocks_per_chunk 1.
@@ -86,19 +86,21 @@ type KVOffloadConfig struct {
 	LazyOffload bool
 	// LazyTargetFree is the lazy store window: how many blocks at the head of the GPU free
 	// queue are offered each step, 2 x ceil(max_num_batched_tokens / block_size) for one
-	// full-attention group (manager.py:312-330). Set by the caller from the engine config.
+	// full-attention group (simple_kv_offload/manager.py:331-352@3b3ffc97). Set by the caller from the engine config.
 	LazyTargetFree int64
 	// CPUStoreTime prices one GPU->CPU store of bytes, in ticks (the Simple connector's stores
-	// run on their own stream, worker.py:164-167); nil makes a store readable at once.
+	// run on their own stream, simple_kv_offload/worker.py:182-185@3b3ffc97); nil makes a store readable at once.
 	// Supplied at run time and never serialized.
 	CPUStoreTime func(bytes int64) int64 `yaml:"-" json:"-"`
 
-	// CPUCopies is how many workers' copies of each block the CPU tier holds: vLLM sizes the
-	// tier as cpu_bytes_to_use // (worker bytes per block x num_copies), num_copies = 1 under
-	// the replicated layout (an MLA cache that every TP rank holds alike) and world_size =
-	// PP x TP x PCP otherwise (vllm/v1/kv_offload/cpu/spec.py:103-121 at v0.31.0;
-	// offloading/config.py:158-171; the Simple connector divides the same way,
-	// simple_cpu_offload_connector.py:85-137). 0 is 1. Set from the engine layout; never
+	// CPUCopies is how many copies of each block the CPU tier holds: vLLM sizes the tier as
+	// cpu_bytes_to_use // (worker bytes per block x num_copies), num_copies = world_size =
+	// PP x TP x PCP, or, under the replicated layout (an MLA cache that every TP rank holds alike),
+	// num_copies 1 with the budget divided by the engine's hosts, region_copies
+	// (vllm/v1/kv_offload/cpu/spec.py:184-196, 272-273@3b3ffc97; d619466567), so CPUCopies is the
+	// hosts there (kernelmodel OffloadCopies);
+	// offloading/config.py:187-198@3b3ffc97; the Simple connector divides the same way,
+	// simple_cpu_offload_connector.py:85-137@3b3ffc97). 0 is 1. Set from the engine layout; never
 	// serialized (it is derived).
 	CPUCopies int64 `yaml:"-" json:"-"`
 
@@ -110,9 +112,9 @@ type KVOffloadConfig struct {
 
 // OffloadTierSharing places engines' secondary tiers by node. vLLM's fs tier names a chunk's
 // file from the model, the layout and the chunk hash, with no data-parallel rank
-// (vllm/v1/kv_offload/file_mapper.py:21-144 at v0.31.0; the scheduler-side rank is 0,
-// config/parallel.py:347), and block hashes agree across processes by default
-// (tiering/fs/manager.py:96-104): the engines of a node that name one root_dir read and write
+// (vllm/v1/kv_offload/file_mapper.py:21-144@3b3ffc97; the scheduler-side rank is 0,
+// config/parallel.py:545@3b3ffc97), and block hashes agree across processes by default
+// (tiering/fs/manager.py:72-80@3b3ffc97): the engines of a node that name one root_dir read and write
 // the same files on the same device.
 type OffloadTierSharing struct {
 	// NodeOf is the node an engine (its instance ID) runs on.
@@ -353,14 +355,27 @@ func validatePositiveFinite(v float64, index int, field string) error {
 	return nil
 }
 
-// CPUChunkCapacity is the CPU tier's size in offload chunks, as vLLM's CPU spec sizes it:
-// cpu_bytes_to_use // (kv_bytes_per_block * blocks_per_chunk)
-// (vllm/v1/kv_offload/cpu/spec.py:108-121 at v0.31.0). 0 until PerBlockBytes is resolved.
+// CPUOffloadPageBytes is the CPU spec's BLOCK_SIZE_ALIGNMENT, the shared offload region's
+// mmap.PAGESIZE (vllm/v1/kv_offload/cpu/shared_offload_region.py:176@3b3ffc97, cpu/spec.py:53@3b3ffc97):
+// 4096 on the x86-64 Linux hosts BLIS models, as core/vllm's offload PageSize defaults to.
+const CPUOffloadPageBytes = 4096
+
+// CPUChunkCapacity is the CPU tier's size in offload chunks, as vLLM's CPU spec sizes it on a
+// device runtime with the shared region (CUDA, cpu/platforms/cuda.py:171@3b3ffc97): each worker's
+// slot of a chunk, kv_bytes_per_block x blocks_per_chunk, is rounded up to BLOCK_SIZE_ALIGNMENT,
+// and a chunk holds one slot for each of the CPUCopies workers, so num_chunks is
+// cpu_bytes_to_use // (copies x round_up(slot, page)) (cpu/spec.py:190-211@3b3ffc97: the
+// per-rank region at :203-210, and round_up(kv_bytes_per_chunk, page) at :199-201 when one copy is
+// kept). The Simple connector sizes its pool without the rounding. 0 until PerBlockBytes is resolved.
 func (c KVOffloadConfig) CPUChunkCapacity() int64 {
 	if c.PerBlockBytes <= 0 || c.BlocksPerChunk <= 0 {
 		return 0
 	}
-	return c.CPUBytesToUse / (c.PerBlockBytes * c.BlocksPerChunk * max(1, c.CPUCopies))
+	slot := c.PerBlockBytes * c.BlocksPerChunk
+	if !c.Simple {
+		slot = (slot + CPUOffloadPageBytes - 1) / CPUOffloadPageBytes * CPUOffloadPageBytes
+	}
+	return c.CPUBytesToUse / (slot * max(1, c.CPUCopies))
 }
 
 // CheckFitsOneChunk refuses an enabled config, PerBlockBytes resolved, whose CPU budget holds

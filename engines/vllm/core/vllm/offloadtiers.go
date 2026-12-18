@@ -18,7 +18,7 @@ import (
 )
 
 // modelledTiers are the secondary tier types TieringOffloadingSpec registers
-// (SecondaryTierFactory.register_tier, vllm/v1/kv_offload/tiering/factory.py:146-174@0fda86a3)
+// (SecondaryTierFactory.register_tier, vllm/v1/kv_offload/tiering/factory.py:146-174@3b3ffc97)
 // that the engine builds beside the CPU tier, each run by the connector's TieringOffloadingManager
 // (offloading.Config.Manager). buildOffload refuses every other registered type by name; a type
 // vLLM does not register is refused first, as code_not_visible. surface.json marks exactly these
@@ -31,10 +31,10 @@ var modelledTiers = map[string]bool{"fs": true, "obj": true, "p2p": true}
 // it moves no bytes and reads no clock. Each job between the CPU tier and a secondary tier is
 // reported as a Transfer among the next batch's TransfersStarted: a cascade as a store to the
 // tier's catalog device, a promotion as a load from it, both on the node that holds the CPU tier.
-// Its Tier is vLLM's tier label ("<index>:<type>", tiering/metrics.py:65-67@0fda86a3), its Move.Tier
+// Its Tier is vLLM's tier label ("<index>:<type>", tiering/metrics.py:69-71@3b3ffc97), its Move.Tier
 // the device_class the tier block names, and its bytes the job's chunks at the CPU tier's chunk
 // size over every worker's copy (the fs tier reads and writes the primary view's chunks whole,
-// fs/manager.py:169-173). When the simulator reports the transfer done, the job runs (FSTier.Run),
+// fs/manager.py:157, 217-228@3b3ffc97). When the simulator reports the transfer done, the job runs (FSTier.Run),
 // and the manager collects it at its next call, as vLLM's get_finished_jobs does.
 //
 // Two of the tier's threads are timed by named substitution (inference-sim/inference-sim#2437): a lookup batch
@@ -67,7 +67,7 @@ type TierFiles = interface {
 
 // TierStorage gives each secondary tier the files its root_dir names. Engines that name one
 // root_dir through one TierStorage share its block files, as vLLM instances do over one shared
-// file system (fs/manager.py:86-104@4ba787ec); the caller keeps different models' files apart.
+// file system (fs/manager.py:62-80@3b3ffc97); the caller keeps different models' files apart.
 type TierStorage = func(rootDir string) TierFiles
 
 // tierSet is an offload's secondary tiers as the engine runs them.
@@ -139,10 +139,37 @@ type peerHost interface {
 type tierFiles struct{ kvtier.FileStore }
 
 // fsKeys are the fs tier's keys in secondary_tiers (FileSystemTierManager.__init__,
-// fs/manager.py:108-119@0fda86a3), and device_class, the simulator's: the catalog device the tier's
-// moves are priced on. type and module_path are the factory's (tiering/factory.py:59-63).
+// fs/manager.py:86-98@3b3ffc97), and device_class, the simulator's: the catalog device the tier's
+// moves are priced on. type and module_path are the factory's (tiering/factory.py:68-71@3b3ffc97).
+// access_mode is read by checkTierAccessMode.
 var fsKeys = map[string]bool{"type": true, "root_dir": true, "n_read_threads": true, "n_write_threads": true,
-	"enable_kv_events": true, "locality": true, "device_class": true}
+	"enable_kv_events": true, "locality": true, "device_class": true, "access_mode": true}
+
+// checkTierAccessMode reads a secondary tier's access_mode (9ae9c15c56) as
+// OffloadAccessMode.from_config does (vllm/v1/kv_offload/config.py:26-43@3b3ffc97): unstated or
+// null is readwrite, a string is matched after strip and lower-casing, and anything else is
+// refused with vLLM's message. readwrite, the default, is what the tier engine runs; read (loads
+// only, the tiering manager skips its stores) and write (stores only, it skips its lookups;
+// vllm/v1/kv_offload/tiering/base.py:309-339@3b3ffc97) are not modelled and are refused.
+func checkTierAccessMode(raw map[string]any) error {
+	v, stated := raw["access_mode"]
+	if !stated || v == nil {
+		return nil
+	}
+	s, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("access_mode must be a string, got %T: %v (vllm/v1/kv_offload/config.py:32-35@3b3ffc97)", v, v)
+	}
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "readwrite":
+		return nil
+	case "read", "write":
+		return fmt.Errorf("access_mode %q is not modelled: the tier engine runs a tier that both loads and stores "+
+			"(the read-only and write-only tiers of 9ae9c15c56)", s)
+	}
+	return fmt.Errorf("invalid access_mode %q; expected one of 'read', 'write', 'readwrite' "+
+		"(vllm/v1/kv_offload/config.py:36-42@3b3ffc97)", s)
+}
 
 // buildTiers builds the block's secondary tiers, refusing what it does not model; nil for a block
 // with none. bpc is the CPU tier's blocks a chunk, blockSize the GPU block's tokens, chunkBytes the
@@ -195,13 +222,16 @@ func buildFS(i int, raw map[string]any, topBackpressure map[string]any, chunkByt
 		}
 		if !fsKeys[k] {
 			// vLLM passes every other key to FileSystemTierManager, which takes no such argument
-			// (create_secondary_tier, tiering/factory.py:59-96).
-			return nil, at("%q is not a key of the fs tier (fs/manager.py:108-119@0fda86a3)", k)
+			// (create_secondary_tier, tiering/factory.py:61-97@3b3ffc97).
+			return nil, at("%q is not a key of the fs tier (fs/manager.py:86-98@3b3ffc97)", k)
 		}
+	}
+	if err := checkTierAccessMode(raw); err != nil {
+		return nil, at("%v", err)
 	}
 	root, ok := raw["root_dir"].(string)
 	if !ok || root == "" {
-		return nil, at("root_dir must be stated: FileSystemTierManager requires it (fs/manager.py:112@0fda86a3)")
+		return nil, at("root_dir must be stated: FileSystemTierManager requires it (fs/manager.py:91@3b3ffc97)")
 	}
 	for _, k := range []string{"n_read_threads", "n_write_threads"} {
 		if v, stated := raw[k]; stated {
@@ -211,7 +241,7 @@ func buildFS(i int, raw map[string]any, topBackpressure map[string]any, chunkByt
 		}
 	}
 	if threads(raw, "n_read_threads")+threads(raw, "n_write_threads") == 0 {
-		// DualQueueThreadPool with no thread runs no job (fs/thread_pool.py:60-112@0fda86a3).
+		// DualQueueThreadPool with no thread runs no job (fs/thread_pool.py:60-115@3b3ffc97).
 		return nil, at("n_read_threads and n_write_threads are both 0: no thread would run a job")
 	}
 	var loc kvtier.Locality
@@ -248,7 +278,7 @@ func buildFS(i int, raw map[string]any, topBackpressure map[string]any, chunkByt
 }
 
 // tierBackpressure is the tier's detector: the top-level backpressure block and the tier's own merged
-// field by field, the tier's winning (TieringOffloadingSpec.__init__, tiering/spec.py:360-382@0fda86a3),
+// field by field, the tier's winning (TieringOffloadingSpec.__init__, tiering/spec.py:391-413@3b3ffc97),
 // then built as the factory builds it. nil when neither states one; a tier that states
 // "backpressure: {}" has a block of defaults, which still names no class and is refused as vLLM
 // refuses it.
@@ -277,7 +307,7 @@ func tierBackpressure(raw, top map[string]any, locality string, clock func() flo
 	return d, nil
 }
 
-// threads is a thread count key, vLLM's default 16 unstated (fs/manager.py:113-114@0fda86a3).
+// threads is a thread count key, vLLM's default 16 unstated (fs/manager.py:91-92@3b3ffc97).
 func threads(raw map[string]any, k string) int {
 	if v, ok := raw[k].(int); ok {
 		return v
@@ -301,7 +331,7 @@ func (ts *tierSet) manager() func(cpu *offloading.CPUPrimary) (offloading.Manage
 }
 
 // secondaryPlanTiers are the pool plan's devices for the secondary tiers: each tier's catalog
-// device (device_class), with no capacity of its own (an fs tier has none, fs/manager.py:86-104),
+// device (device_class), with no capacity of its own (an fs tier has none, fs/manager.py:86-98@3b3ffc97),
 // shared by the node. A tier that names none has no device; buildOffload refuses it.
 func secondaryPlanTiers(c *offloadConfig) []plan.KVTier {
 	if c.Spec != "TieringOffloadingSpec" {
@@ -455,7 +485,7 @@ func (e *Engine) ShareTierStorage(s TierStorage) {
 }
 
 // tierNamespace is what the fs tier's FileMapper reads from the spec (FileMapper.from_offloading_spec,
-// vllm/v1/kv_offload/file_mapper.py@4ba787ec), as the engine knows it: the hash and chunk sizes, each
+// vllm/v1/kv_offload/file_mapper.py@3b3ffc97), as the engine knows it: the hash and chunk sizes, each
 // KV cache group's block size, and the world size, collapsed by parallel_agnostic, which is the
 // connector's is_parallelism_agnostic or replicated_layout (offloadLayout). A block file's
 // name is then the same for every engine of one KV layout; the model is the TierStorage's to keep
@@ -491,7 +521,7 @@ func tierTransferTime(p Pricer, t engine.Transfer, bytes int64) (engine.Duration
 // TagKVTransferParams is the engine.Request.Tags key whose value is the JSON object of the request's
 // kv_transfer_params, as the client gave them (Request.kv_transfer_params, from
 // SamplingParams.extra_args): the offloading connector reads max_load_tokens and max_offload_tokens
-// from it (offloading/scheduler.py:383-410@4ba787ec) and hands it to its tiers (ReqContext), which read
+// from it (offloading/state.py:373-395@3b3ffc97) and hands it to its tiers (ReqContext), which read
 // kv_load_tiers and their own keys from it. An engine with no kv_offload ignores it, and a key vLLM's
 // offload connector does not read is ignored, as vLLM ignores it.
 const TagKVTransferParams = "kv_transfer_params"

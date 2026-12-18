@@ -2,20 +2,21 @@
 """Tier-2 oracle for the worker's LoRA adapter cache (max_cpu_loras, blis-vllm#5).
 
 vLLM's scheduler never reads max_cpu_loras. The worker does: LRUCacheWorkerLoRAManager keeps an LRU of
-loaded adapters of that capacity (vllm/lora/model_manager.py LRUCacheLoRAModelManager and
-vllm/lora/worker_manager.py LRUCacheWorkerLoRAManager at v0.33.0), and an adapter missing from it is
+loaded adapters of that capacity (vllm/lora/model_manager.py:1498 LRUCacheLoRAModelManager and
+vllm/lora/worker_manager.py:277 LRUCacheWorkerLoRAManager@3b3ffc97), and an adapter missing from it is
 loaded before its batch runs. This runner builds vLLM's real manager over the dummy LoRA model that
 vLLM's own test suite uses (tests/lora/conftest.py DummyLoRAModel, tests/lora/utils.py create_peft_lora,
 as tests/lora/test_lora_manager.py::test_lru_cache_worker_adapter_manager does), on CPU, and calls
 set_active_adapters once per scenario step, as the model runner does once per scheduled batch
-(vllm/v1/worker/lora_model_runner_mixin.py set_active_loras).
+(vllm/v1/worker/lora_model_runner_mixin.py:42-61 _set_active_loras, called from
+vllm/v1/worker/gpu/model_runner.py:1990@3b3ffc97).
 
 Nothing is patched. The runner subclasses the manager classes only to record what they do: it
 overrides _load_adapter, remove_oldest_adapter, activate_adapter and _deactivate_adapter to note the
 adapter and call super unchanged.
 
 One input is the runner's, not the scenario's: vLLM hands set_active_adapters a Python set of
-LoRARequest (make_lora_inputs, vllm/v1/worker/gpu_input_batch.py), whose iteration order follows
+LoRARequest (make_lora_inputs, vllm/v1/worker/gpu/lora_utils.py:103-125@3b3ffc97), whose iteration order follows
 hash(lora_name), so it varies with PYTHONHASHSEED. The runner passes the requests as a list in the
 scenario's order, as the unit test does, and the trace records that order; a Go engine replays it.
 

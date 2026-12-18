@@ -5,6 +5,7 @@ package lower
 import (
 	"encoding/json"
 	"errors"
+	"os"
 	"reflect"
 	"testing"
 
@@ -12,6 +13,7 @@ import (
 
 	"github.com/inference-sim/inference-sim/engines/sglang/config"
 	"github.com/inference-sim/inference-sim/engines/sglang/internal/testgz"
+	"github.com/inference-sim/inference-sim/engines/sglang/internal/vendorfacts"
 )
 
 // lowerAnswers is lower/testdata/sglang_lower.json: SGLang's own lowering functions run on each
@@ -64,6 +66,31 @@ func readLower(t *testing.T) lowerAnswers {
 	}
 	if len(a.Cases) == 0 {
 		t.Fatal("testdata/sglang_lower.json holds no case")
+	}
+	// The oracle's model_facts do not record is_kimi_k2_k25_thinking_int4, which SGLang computes from the
+	// checkpoint's quantization_config; it is read from the same config.json, as the resolution test reads it.
+	modelOf := map[string]string{}
+	for _, f := range []string{"../oracle/serverargs/cases.json", "../oracle/lower/cases.json"} {
+		var cases struct {
+			Cases []struct{ Name, Model string } `json:"cases"`
+		}
+		cb, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(cb, &cases); err != nil {
+			t.Fatal(err)
+		}
+		for _, c := range cases.Cases {
+			modelOf[c.Name] = c.Model
+		}
+	}
+	for i := range a.Cases {
+		k, err := vendorfacts.KimiInt4("../../../substrate/catalog/models", modelOf[a.Cases[i].Name])
+		if err != nil {
+			t.Fatal(err)
+		}
+		a.Cases[i].ModelFacts.IsKimiInt4 = k
 	}
 	return a
 }

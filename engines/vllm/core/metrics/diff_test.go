@@ -17,7 +17,7 @@ import (
 	"github.com/inference-sim/inference-sim/engines/vllm/internal/upstream"
 )
 
-// eosToken is tests/v1/core/utils.py:49@4ba787ec, which the GPU mock samples last.
+// eosToken is tests/v1/core/utils.py:54@3b3ffc97, which the GPU mock samples last.
 const eosToken = 50256
 
 type scenario struct {
@@ -86,7 +86,7 @@ func checkProvenance(t *testing.T, scenarioPath string, tr metricsTrace) {
 	p := tr.Provenance
 	for _, c := range []struct{ field, got, want string }{
 		{"scenario_sha256", p.ScenarioSHA256, hex.EncodeToString(sum[:])},
-		{"vllm_version", strings.SplitN(p.VLLMVersion, "+", 2)[0], upstream.OracleVersion},
+		{"vllm_version", p.VLLMVersion, upstream.OracleWheelVersion},
 		{"vllm_commit", p.VLLMCommit, upstream.OracleCommit},
 		{"mock_version", p.MockVersion, mocks.Version},
 	} {
@@ -126,7 +126,7 @@ func histogramBounds(t *testing.T, maxModelLen int) []Bucketed {
 		out = append(out, Bucketed{Family: name, Bounds: b[name]})
 	}
 	// request_tokens: a 1-2-5 series capped at max_model_len (vllm/v1/metrics/buckets.py:172-203,
-	// 223-228@4ba787ec).
+	// 223-228@3b3ffc97).
 	tokens := build125(maxModelLen)
 	for _, name := range []string{"vllm:request_prompt_tokens", "vllm:request_generation_tokens",
 		"vllm:request_max_num_generation_tokens", "vllm:request_params_max_tokens",
@@ -157,11 +157,7 @@ func drive(t *testing.T, sc scenario, after func(step int, m *Model)) *Model {
 	if maxLen == 0 {
 		maxLen = c.MaxNumBatchedTokens
 	}
-	var spec sched.Spec
-	if c.Speculative != nil {
-		spec = sched.ResolveSpec(sched.SpecOptions{Method: c.Speculative.Method, NumTokens: c.Speculative.K,
-			ParallelDrafting: c.Speculative.ParallelDrafting, NextnPredictLayers: draftNextnLayers(t, c.Speculative.Draft)})
-	}
+	spec := scenarioSpec(t, sc)
 	s, err := sched.New(sched.Config{
 		Spec: spec, MaxNumSeqs: c.MaxNumSeqs, MaxNumBatchedTokens: c.MaxNumBatchedTokens, BlockSize: c.BlockSize,
 		NumBlocks: c.NumBlocks, MaxModelLen: maxLen, LongPrefillTokenThreshold: c.LongPrefillTokenThreshold,
@@ -204,7 +200,7 @@ func drive(t *testing.T, sc scenario, after func(step int, m *Model)) *Model {
 				Prompt: r.Prompt, MaxTokens: mt, EOS: eosToken}
 			if r.LoRA != "" {
 				// Adapter ids number from 1 in name order, as the oracle numbers them, and the block
-				// key carries the adapter's name and path (kv_cache_utils.py:578-595@5df63a72).
+				// key carries the adapter's name and path (kv_cache_utils.py:630-647@3b3ffc97).
 				req.LoRA = adapterID(sc, r.LoRA)
 				req.LoRAName = r.LoRA
 				req.Keys.Extra = []kv.ExtraKey{{"lora", r.LoRA, "/adapters/" + r.LoRA}}
@@ -303,7 +299,7 @@ func drive(t *testing.T, sc scenario, after func(step int, m *Model)) *Model {
 			}
 			if drafts := out.SpecDecode[id]; len(drafts) > 0 {
 				// observe_draft counts the accepted drafts: the tokens sampled beyond the one
-				// the step always samples (scheduler.py:2118-2135@5df63a72).
+				// the step always samples, num_sampled_tokens_per_step (scheduler.py:2659-2686@3b3ffc97).
 				step.Drafts = append(step.Drafts, Draft{Proposed: len(drafts), Accepted: max(got-1, 0)})
 			}
 			if generated[id] == 0 {
@@ -358,7 +354,7 @@ func drive(t *testing.T, sc scenario, after func(step int, m *Model)) *Model {
 }
 
 // TestMetricsAgainstVLLM compares, for every tier-2 scenario, each sample of the exact
-// families with what vLLM v0.32.0's own PrometheusStatLogger recorded for the same steps
+// families with what vLLM 3b3ffc97's own PrometheusStatLogger recorded for the same steps
 // (testdata/golden/<name>.metrics.json, written by oracle/run_metrics.py). The target is
 // zero mismatches.
 func TestMetricsAgainstVLLM(t *testing.T) {
@@ -402,7 +398,7 @@ func TestMetricsAgainstVLLM(t *testing.T) {
 				}
 			}).Series()
 			if first != "" {
-				t.Errorf("earliest divergence from vLLM v0.33.0: %s", first)
+				t.Errorf("earliest divergence from vLLM 3b3ffc97: %s", first)
 			}
 			if steps != want.Steps {
 				t.Errorf("blis-vllm ran %d steps, vLLM %d", steps, want.Steps)
@@ -433,7 +429,7 @@ func TestMetricsAgainstVLLM(t *testing.T) {
 
 // TestMetricsFuzzCorpusAgainstVLLM runs the seeded fuzz corpus (#2021 B8) through the
 // metrics comparison: BLIS_VLLM_METRICS_FUZZ_DIR names a directory of oracle/gen_fuzz.py
-// scenarios with the series vLLM v0.32.0's logger recorded for each (<name>.metrics.json,
+// scenarios with the series vLLM 3b3ffc97's logger recorded for each (<name>.metrics.json,
 // oracle/run_metrics.py in directory mode). CI generates both from the tier-2 seeds.
 func TestMetricsFuzzCorpusAgainstVLLM(t *testing.T) {
 	dir := os.Getenv("BLIS_VLLM_METRICS_FUZZ_DIR")
@@ -484,7 +480,7 @@ func TestMetricsFuzzCorpusAgainstVLLM(t *testing.T) {
 		}
 		if first != "" {
 			mismatches++
-			t.Errorf("%s: earliest divergence from vLLM v0.33.0: %s", name, first)
+			t.Errorf("%s: earliest divergence from vLLM 3b3ffc97: %s", name, first)
 		}
 	}
 	t.Logf("metrics fuzz corpus: %d scenarios, %d samples compared, %d mismatches", len(goldens), compared, mismatches)
@@ -549,6 +545,33 @@ func draftNextnLayers(t *testing.T, draft string) int {
 	return c.Layers
 }
 
+// scenarioSpec is the speculative configuration a scenario states, resolved as core/sched's driver
+// resolves it (and oracle/run_metrics.py's vLLM): the zero Spec without a drafter.
+func scenarioSpec(t *testing.T, sc scenario) sched.Spec {
+	t.Helper()
+	c := sc.Config.Speculative
+	if c == nil {
+		return sched.Spec{}
+	}
+	return sched.ResolveSpec(sched.SpecOptions{Method: c.Method, NumTokens: c.K, ParallelDrafting: c.ParallelDrafting,
+		NextnPredictLayers: draftNextnLayers(t, c.Draft), DraftModelType: draftModelType(t, c.Draft)})
+}
+
+// draftModelType is a drafter checkpoint's model_type, "" for none (as core/sched's driver reads
+// it): a minimax_m3_mtp drafter is one module whatever its num_nextn_predict_layers, so its prefill
+// lookahead is 1 (use_multi_module_mtp, vllm/config/speculative.py:2132-2146@3b3ffc97).
+func draftModelType(t *testing.T, draft string) string {
+	t.Helper()
+	if draft == "" {
+		return ""
+	}
+	var c struct {
+		ModelType string `json:"model_type"`
+	}
+	readJSON(t, filepath.Join("..", "..", "oracle", "drafts", draft, "config.json"), &c)
+	return c.ModelType
+}
+
 // adapterID is the lora_int_id the oracle gives an adapter: numbered from 1 in name order.
 func adapterID(sc scenario, name string) int {
 	names := map[string]bool{}
@@ -563,4 +586,35 @@ func adapterID(sc scenario, name string) int {
 	}
 	sort.Strings(sorted)
 	return sort.SearchStrings(sorted, name) + 1
+}
+
+// The metrics driver resolves a drafter as core/sched's driver does. The mtp-4 checkpoint is a
+// minimax_m3_mtp drafter with four nextn layers: vLLM runs it as one module, so its prefill
+// lookahead is 1, not K (use_multi_module_mtp, vllm/config/speculative.py:2132-2146@3b3ffc97).
+// Without the model type the driver reserved K-1 more blocks per prefill and drifted from vLLM's
+// kv_cache_usage_perc (fuzz-5004 of oracle/gen_fuzz.py, step 3). A multi-module drafter keeps K.
+func TestDriverResolvesTheDrafterAsTheSchedulerDriverDoes(t *testing.T) {
+	for _, tc := range []struct {
+		draft string
+		want  int
+	}{{"mtp-4", 1}, {"", 4}} {
+		var sc scenario
+		sc.Config.Speculative = &struct {
+			Method           string `json:"method"`
+			K                int    `json:"num_speculative_tokens"`
+			Draft            string `json:"draft"`
+			ParallelDrafting bool   `json:"parallel_drafting"`
+		}{Method: "mtp", K: 4, Draft: tc.draft}
+		if tc.draft == "" {
+			// A multi-module MTP drafter: four nextn layers and no model type.
+			got := sched.ResolveSpec(sched.SpecOptions{Method: "mtp", NumTokens: 4, NextnPredictLayers: 4}).PrefillLookahead
+			if got != tc.want {
+				t.Errorf("multi-module MTP drafter: prefill lookahead %d, want %d", got, tc.want)
+			}
+			continue
+		}
+		if got := scenarioSpec(t, sc).PrefillLookahead; got != tc.want {
+			t.Errorf("drafter %s: prefill lookahead %d, want %d", tc.draft, got, tc.want)
+		}
+	}
 }

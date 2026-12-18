@@ -23,7 +23,7 @@ import (
 
 // The fs tier through the engine against vLLM: each scenario under oracle/scenarios/offloading-tiering
 // is driven through engine.Engine (Add, Schedule, Complete) and compared, step by step, with the trace
-// vLLM v0.33.0's own Scheduler, OffloadingConnector and TieringOffloadingManager with an fs tier
+// the pinned vLLM's own Scheduler, OffloadingConnector and TieringOffloadingManager with an fs tier
 // produced for it (oracle/run_offloading.py, run_tiered; core/connector/tiering/testdata/golden-engine).
 //
 // The oracle's worker mock completes a CPU<->GPU job a stated number of steps after it submits it, and
@@ -268,7 +268,6 @@ func tierRun(t *testing.T, sc *tierScenario, steps int) []map[string]any {
 		// The jobs the step submitted, in its schedule and in its output (a batch that runs no model applies
 		// its output inside Schedule), before the transport settles.
 		tierJobs := tierJobRows(e)
-		settleTiers(e)
 		sort.Strings(fins)
 		rec["finished"] = fins
 		rec["aborted"] = []string{}
@@ -293,8 +292,10 @@ func tierRun(t *testing.T, sc *tierScenario, steps int) []map[string]any {
 		rec["offload"] = map[string]any{
 			"loads": loads, "stores": stores, "jobs": e.off.conn.Jobs(), "pending_push": e.off.conn.HasPendingPushWork(),
 			"cpu":       map[string]any{"chunks": cpu, "free": free, "evictable": evictable},
-			"tier_jobs": tierJobs, "tier_files": tierFileRows(e),
+			"tier_jobs": tierJobs,
 		}
+		settleTiers(e)
+		rec["offload"].(map[string]any)["tier_files"] = tierFileRows(e)
 		out = append(out, rec)
 	}
 	return out
@@ -502,7 +503,7 @@ func TestFSTierEngineAgainstVLLM(t *testing.T) {
 			sum := sha256.Sum256(raw)
 			p := want.Provenance
 			if p.ScenarioSHA256 != hex.EncodeToString(sum[:]) || p.VLLMCommit != upstream.OracleCommit ||
-				strings.SplitN(p.VLLMVersion, "+", 2)[0] != upstream.OracleVersion || p.MockVersion != mocks.Version ||
+				p.VLLMVersion != upstream.OracleWheelVersion || p.MockVersion != mocks.Version ||
 				p.Tier != 4 || p.Kind != "tiered" {
 				t.Fatalf("golden provenance %+v does not match this scenario, vLLM %s and mock %s",
 					p, upstream.OracleVersion, mocks.Version)

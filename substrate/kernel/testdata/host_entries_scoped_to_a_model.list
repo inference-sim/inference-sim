@@ -1,0 +1,4 @@
+# Engine-path host entries still scoped to a model (design §9 keys them by code identity and host
+# CPU only), as "<entry name> model: <model> # the general form that would replace it". A ratchet
+# that may only shrink: TestContract_AHostCostIsKeyedByCodeIdentityAndHostCPUNotByName.
+host_launch_eager_per_kernel model: deepseek-v4.1-flash # per-op dispatch of a forward the engine runs uncompiled (the H200 entry and its transfers); needs the plan to state an uncompiled forward and the model code's identity

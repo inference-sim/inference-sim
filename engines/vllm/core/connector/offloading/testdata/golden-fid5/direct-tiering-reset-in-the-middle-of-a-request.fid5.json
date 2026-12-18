@@ -18,7 +18,8 @@
      "db77fd01af957221a4989b64b3770a83a3c56068405b9f0e9408feae57fd17e400000000"
     ],
     "positions": {},
-    "req": "a"
+    "req": "a",
+    "trigger": "ON_COMPUTE"
    },
    "m": "prepare_store",
    "ret": {
@@ -30,20 +31,51 @@
     "keys_to_store": [
      "82f3e9c695dc6b8d1b11818d5701919e286de8d47f7c3eb3100c485f79e5782800000000",
      "db77fd01af957221a4989b64b3770a83a3c56068405b9f0e9408feae57fd17e400000000"
-    ]
+    ],
+    "retry": []
    }
   },
   {
    "args": {
-    "ctx": "c1",
-    "keys": [
-     "82f3e9c695dc6b8d1b11818d5701919e286de8d47f7c3eb3100c485f79e5782800000000"
-    ],
-    "req": "a",
-    "success": true
+    "transfers": [
+     {
+      "ctx": "c1",
+      "keys": [
+       "82f3e9c695dc6b8d1b11818d5701919e286de8d47f7c3eb3100c485f79e5782800000000"
+      ],
+      "req": "a",
+      "success": true,
+      "trigger": "ON_COMPUTE"
+     }
+    ]
    },
-   "m": "complete_store",
-   "ret": null
+   "m": "on_step_end",
+   "ret": {
+    "events": [],
+    "pending": false,
+    "stats": {
+     "vllm:kv_offload_cpu_allocation_size": {
+      "()": [
+       2
+      ]
+     },
+     "vllm:kv_offload_cpu_cache_read_usage_perc": {
+      "()": 0.0
+     },
+     "vllm:kv_offload_cpu_cache_resident_perc": {
+      "()": 1.0
+     },
+     "vllm:kv_offload_cpu_cache_retained_perc": {
+      "()": 0.0
+     },
+     "vllm:kv_offload_cpu_cache_usage_perc": {
+      "()": 0.5
+     },
+     "vllm:kv_offload_cpu_cache_write_usage_perc": {
+      "()": 0.5
+     }
+    }
+   }
   },
   {
    "args": {},
@@ -90,7 +122,8 @@
      "e49d63b2a8a78f048bafc4b4590029603a5a4165ee8bf98af15d62f24cd8347900000000"
     ],
     "positions": {},
-    "req": "a"
+    "req": "a",
+    "trigger": "ON_COMPUTE"
    },
    "m": "prepare_store",
    "ret": {
@@ -100,20 +133,65 @@
     ],
     "keys_to_store": [
      "e49d63b2a8a78f048bafc4b4590029603a5a4165ee8bf98af15d62f24cd8347900000000"
-    ]
+    ],
+    "retry": []
    }
   },
   {
    "args": {
-    "ctx": "c1",
-    "keys": [
-     "e49d63b2a8a78f048bafc4b4590029603a5a4165ee8bf98af15d62f24cd8347900000000"
-    ],
-    "req": "a",
-    "success": true
+    "transfers": [
+     {
+      "ctx": "c1",
+      "keys": [
+       "e49d63b2a8a78f048bafc4b4590029603a5a4165ee8bf98af15d62f24cd8347900000000"
+      ],
+      "req": "a",
+      "success": true,
+      "trigger": "ON_COMPUTE"
+     }
+    ]
    },
-   "m": "complete_store",
-   "ret": null
+   "m": "on_step_end",
+   "ret": {
+    "events": [],
+    "pending": false,
+    "stats": {
+     "vllm:kv_offload_cpu_allocation_size": {
+      "()": [
+       1
+      ]
+     },
+     "vllm:kv_offload_cpu_cache_read_usage_perc": {
+      "()": 0.0
+     },
+     "vllm:kv_offload_cpu_cache_resident_perc": {
+      "()": 0.5
+     },
+     "vllm:kv_offload_cpu_cache_retained_perc": {
+      "()": 0.0
+     },
+     "vllm:kv_offload_cpu_cache_usage_perc": {
+      "()": 0.0
+     },
+     "vllm:kv_offload_cpu_cache_write_usage_perc": {
+      "()": 0.0
+     },
+     "vllm:kv_offload_tiering_chunk_queries": {
+      "('0:primary',)": 2
+     },
+     "vllm:kv_offload_tiering_lookup_keys_queried": {
+      "('0:primary',)": 2
+     },
+     "vllm:kv_offload_tiering_lookup_sync_delay_seconds": {
+      "('0:primary',)": {
+       "observations": 2
+      }
+     },
+     "vllm:kv_offload_tiering_lookup_sync_time_seconds": {
+      "('0:primary',)": "clock"
+     }
+    }
+   }
   },
   {
    "args": {
@@ -134,33 +212,45 @@
    "ret": null
   },
   {
-   "args": {},
-   "m": "get_stats",
+   "args": {
+    "transfers": []
+   },
+   "m": "on_step_end",
    "ret": {
-    "vllm:kv_offload_cpu_allocation_size": {
-     "()": [
-      2,
-      1
-     ]
-    },
-    "vllm:kv_offload_cpu_cache_read_usage_perc": {
-     "()": 0.0
-    },
-    "vllm:kv_offload_cpu_cache_usage_perc": {
-     "()": 0.0
-    },
-    "vllm:kv_offload_cpu_cache_write_usage_perc": {
-     "()": 0.0
-    },
-    "vllm:kv_offload_tiering_chunk_hits": {
-     "('0:primary',)": 1
-    },
-    "vllm:kv_offload_tiering_chunk_queries": {
-     "('0:primary',)": 3
-    },
-    "vllm:kv_offload_tiering_lookup_sync_delay_seconds": {
-     "('0:primary',)": {
-      "observations": 3
+    "events": [],
+    "pending": false,
+    "stats": {
+     "vllm:kv_offload_cpu_cache_read_usage_perc": {
+      "()": 0.0
+     },
+     "vllm:kv_offload_cpu_cache_resident_perc": {
+      "()": 0.5
+     },
+     "vllm:kv_offload_cpu_cache_retained_perc": {
+      "()": 0.0
+     },
+     "vllm:kv_offload_cpu_cache_usage_perc": {
+      "()": 0.0
+     },
+     "vllm:kv_offload_cpu_cache_write_usage_perc": {
+      "()": 0.0
+     },
+     "vllm:kv_offload_tiering_chunk_hits": {
+      "('0:primary',)": 1
+     },
+     "vllm:kv_offload_tiering_chunk_queries": {
+      "('0:primary',)": 1
+     },
+     "vllm:kv_offload_tiering_lookup_keys_queried": {
+      "('0:primary',)": 1
+     },
+     "vllm:kv_offload_tiering_lookup_sync_delay_seconds": {
+      "('0:primary',)": {
+       "observations": 1
+      }
+     },
+     "vllm:kv_offload_tiering_lookup_sync_time_seconds": {
+      "('0:primary',)": "clock"
      }
     }
    }
@@ -348,6 +438,16 @@
   },
   {
    "args": {
+    "key": "e49d63b2a8a78f048bafc4b4590029603a5a4165ee8bf98af15d62f24cd8347900000000"
+   },
+   "m": "get",
+   "ret": {
+    "id": 0,
+    "ref": 0
+   }
+  },
+  {
+   "args": {
     "ctx": "c1",
     "groups": [
      [
@@ -362,10 +462,10 @@
   }
  ],
  "provenance": {
-  "blis_vllm_commit": "75c60d4b4b3427f0f6955d86a182f7d524155f41",
+  "blis_vllm_commit": "27bb6a0b0315374a358037f4c7be3330e55276c3",
   "kind": "direct",
-  "lockfile_sha256": "b506453042a0cc429fbcc68423217b73f3facb3894490cd7178930b4760a260b",
-  "mock_version": "gpu-mock/10+e852b1959401",
+  "lockfile_sha256": "80a8e7ca785964dad798d5ac56e57434258a2baa60aa56fdd80cc8ca3e608f1a",
+  "mock_version": "gpu-mock/16+8ff2d943439c",
   "mocks": [
    "vllm.v1.outputs.ModelRunnerOutput",
    "tests.v1.core.utils.create_scheduler",
@@ -377,7 +477,6 @@
    "spec-decode acceptance",
    "tests.v1.core.utils.VllmConfig",
    "tests.v1.core.utils.SchedulerConfig",
-   "vllm.config.vllm.HAS_TRITON",
    "KV event publisher",
    "tests.v1.core.utils.KVCacheConfig",
    "tests.v1.core.utils.CacheConfig",
@@ -385,7 +484,6 @@
    "vllm.v1.executor.abstract.Executor",
    "EngineCore construction",
    "vllm.platforms.cpu async override",
-   "use_v2_model_runner (CPU wheel without Triton)",
    "vllm.config.ParallelConfig.sync_dp_state",
    "DP coordinator stats transport",
    "DPLBAsyncMPClient construction",
@@ -399,27 +497,28 @@
    "nixl._api.nixl_agent (OBJ and UCX backends)",
    "zmq (pyzmq, as tiering/p2p/control/zmq.py uses it)",
    "time.monotonic",
-   "vLLM environment variables of a tiering sequence"
+   "vLLM environment variables of a tiering sequence",
+   "vllm.triton_utils.importing.HAS_TRITON"
   ],
   "model": "facebook/opt-125m",
   "model_revision": "27dcfa74d334bc871f3234de431e71c6eeba5dd6",
   "oracle_inputs": {
-   "oracle/drive_kv_interfaces.py": "edb41c5303e50d8b3827ba87c3314e696d1984cf79a2830e3327cc0844a6a022",
-   "oracle/kv_interfaces.py": "4bcde8955836b6ef732f8c901fa94c89a5b7592dcf1db8f6322e3be451c81c10",
-   "oracle/mocks.json": "4126183cd3b79f9b0e65edf9bc83ea57ed622d27dcfed30c3e0da3fb283afa50",
-   "oracle/requirements.lock": "d0a821f41c1462b95afb42d2aea808534c65456ac2ee2376a7ba309458560f2c",
-   "oracle/run_scheduler.py": "2ff07b88baf6950be94bb78bda03c5915cfe49ca06a58be0d8b1828101557b6a",
-   "oracle/scenarios-fid5/tiering-reset-in-the-middle-of-a-request.json": "35ba991150a61dfdb89ddee30b1ed4f8968a5ac83c6ff4ec736ab47b623f44f7"
+   "oracle/drive_kv_interfaces.py": "be1e3134c3301106c9f2a479c64756dd6e29091cd3d90fbbc17fd0c47610f48a",
+   "oracle/kv_interfaces.py": "19b4a76414472b13942860aab01a75f73088428dc64ace354fcc4986bac66f80",
+   "oracle/mocks.json": "48ceff83ac21f02e965c51d465a97e53c6aa45ff1427375f9158b8faaeacd962",
+   "oracle/requirements.lock": "94fc11a3d64443100a9e790415b27ce45f86847723a019ffca97f71a57759ef2",
+   "oracle/run_scheduler.py": "eab413161d3f234c1352681de301867ba0a6569965ca0a60f0f913feff29949a",
+   "oracle/scenarios-fid5/tiering-reset-in-the-middle-of-a-request.json": "089c4440ee0c114eb7e30caee6d61b7b4b2414853e1fc67728aa27aaa774a361"
   },
   "platform": "linux-x86_64",
   "python": "3.12.16",
-  "requirements_lock_sha256": "d0a821f41c1462b95afb42d2aea808534c65456ac2ee2376a7ba309458560f2c",
-  "scenario_sha256": "35ba991150a61dfdb89ddee30b1ed4f8968a5ac83c6ff4ec736ab47b623f44f7",
+  "requirements_lock_sha256": "94fc11a3d64443100a9e790415b27ce45f86847723a019ffca97f71a57759ef2",
+  "scenario_sha256": "089c4440ee0c114eb7e30caee6d61b7b4b2414853e1fc67728aa27aaa774a361",
   "seed": null,
   "tier": 2,
-  "vllm_commit": "4ba787ec9959e566d3b587a796dff07673324da5",
-  "vllm_distribution": "0.33.0+cpu",
-  "vllm_version": "0.33.0"
+  "vllm_commit": "3b3ffc977c2acdaebfd3b02ac61ad88584266408",
+  "vllm_distribution": "0.35.0rc1.dev438+g3b3ffc977",
+  "vllm_version": "0.35.0rc1.dev438+g3b3ffc977"
  },
  "spec": [
   {

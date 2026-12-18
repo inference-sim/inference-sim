@@ -25,7 +25,7 @@ func TestExternalDPPoolBuildsOneEndpointPerRank(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	eng, err := engine.New(engine.Spec{Kind: "vllm", UpstreamVersion: "0.34.0+0fda86a35419",
+	eng, err := engine.New(engine.Spec{Kind: "vllm", UpstreamVersion: "0.35.0+3b3ffc977c2a",
 		Roots: map[string]string{RootScenario: abs}})
 	if err != nil {
 		t.Fatalf("building the external dp=4 pool: %v", err)
@@ -50,7 +50,7 @@ func TestInternalDPPoolStaysOneEndpoint(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	eng, err := engine.New(engine.Spec{Kind: "vllm", UpstreamVersion: "0.34.0+0fda86a35419",
+	eng, err := engine.New(engine.Spec{Kind: "vllm", UpstreamVersion: "0.35.0+3b3ffc977c2a",
 		Roots: map[string]string{RootScenario: abs}})
 	if err != nil {
 		t.Fatalf("building the internal dp=4 pool: %v", err)

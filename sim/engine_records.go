@@ -26,13 +26,13 @@ type Completion struct {
 	Overhead     int64 // the post-decode overhead e2e includes
 }
 
-// PrefixLookup is one admission's prefix-cache lookup in prompt tokens, as vLLM v0.31.0
+// PrefixLookup is one admission's prefix-cache lookup in prompt tokens, as vLLM
 // counts it: recorded when a new request is admitted, not when a lookup is attempted
-// (vllm/v1/core/sched/scheduler.py:1252-1256 "Record at admission so unscheduled lookups are
+// (vllm/v1/core/sched/scheduler.py:1637-1641@3b3ffc97 "Record at admission so unscheduled lookups are
 // not counted"), with queries = the request's tokens and hits = its locally computed prefix
-// (vllm/v1/core/kv_cache_manager.py:253-262). A previously preempted request is kept out of
+// (vllm/v1/core/kv_cache_manager.py:304-313@3b3ffc97). A previously preempted request is kept out of
 // these counts, as PrefixCacheStats keeps it in separate preempted_* fields
-// (vllm/v1/metrics/stats.py:132-143). CPUHitTokens is the prefix the offload tier supplies
+// (vllm/v1/metrics/stats.py:139-156@3b3ffc97). CPUHitTokens is the prefix the offload tier supplies
 // beyond the GPU hit, vLLM's external computed tokens.
 type PrefixLookup struct {
 	QueryTokens  int64
@@ -218,31 +218,22 @@ type RuleFinding struct {
 	Message  string `json:"message"`
 }
 
-// KVPrefixHit is how vLLM v0.31.0's KV cache coordinator reconciles a prefix-cache hit
-// across a model's KV cache groups (vllm/v1/core/kv_cache_coordinator.py
-// find_longest_cache_hit), beyond the full-attention prefix BLIS hashes. Every length is in
-// tokens and the full-attention block is the store's block, which must be the engine's
-// scheduler block (the LCM of the group block sizes) for the hit to land where vLLM's does.
+// KVPrefixHit is how vLLM's KV cache coordinator reconciles a prefix-cache hit across a model's
+// KV cache groups (HybridKVCacheCoordinator.find_longest_cache_hit,
+// vllm/v1/core/kv_cache_coordinator.py:710-760@3b3ffc97), beyond the full-attention prefix BLIS
+// hashes; the record of runconfig.KVPrefixHit. Every length is in tokens and the full-attention
+// block is the store's block, which must be the engine's scheduler block (the LCM of the group
+// block sizes) for the hit to land where vLLM's does. No group drops an EAGLE block at the pin
+// (vllm-project/vllm 7fb48d1567), so the record carries no EAGLE term.
 type KVPrefixHit struct {
-	// FullEagle drops the last block of every full-attention hit: the full-attention group is
-	// an EAGLE group (FullAttentionManager.find_longest_cache_hit,
-	// single_type_kv_cache_manager.py:834-836).
-	FullEagle bool `json:"full_eagle,omitempty"`
 	// Window is a prefix-cacheable sliding-window group (SlidingWindowManager), 0 when the
 	// model has none or its window caches do not take part in prefix caching. WindowBlock is
 	// its page in tokens.
 	Window      int64 `json:"window,omitempty"`
 	WindowBlock int64 `json:"window_block,omitempty"`
-	// WindowEagle: the window group is an EAGLE group, which peeks one window block past a
-	// boundary and drops it (single_type_kv_cache_manager.py:960-971, 1056-1067).
-	WindowEagle bool `json:"window_eagle,omitempty"`
-	// EagleBoundaries: some group is an EAGLE group, so the replay boundaries a request
-	// retains window tails at sit one scheduler block below its prompt
-	// (KVCacheCoordinator.get_replay_boundaries, kv_cache_coordinator.py:316-338).
-	EagleBoundaries bool `json:"eagle_boundaries,omitempty"`
 	// ReplayTokens is DeepSeek-V4.1's SWA bounded replay window (prefix_replay_tokens,
-	// kv_cache_interface.py:953-955): a hit no longer than it is dropped, and the last
-	// min(ReplayTokens, hit) tokens of a hit are computed again (sched/scheduler.py:1016-1026,
-	// 1059-1079, 3038-3050). 0: off.
+	// single_type_kv_cache_manager.py:1089-1093@3b3ffc97): a hit no longer than it is dropped
+	// unless a KV load restores the window, and the last min(ReplayTokens, hit) tokens of a hit
+	// are computed again (sched/scheduler.py:1302-1321, 1368-1406, 3971-3989@3b3ffc97). 0: off.
 	ReplayTokens int64 `json:"replay_tokens,omitempty"`
 }

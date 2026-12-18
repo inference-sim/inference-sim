@@ -3,6 +3,7 @@ package load
 import (
 	"fmt"
 	"reflect"
+	"sort"
 	"strings"
 
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/acceptance"
@@ -25,6 +26,43 @@ func (d *Data) Model(name string) (*model.Graph, error) {
 		return g, nil
 	}
 	return nil, d.missing(d.Catalog, "model", name, "models/"+name+"/graph.yaml", sortedKeys(d.catalog.Models))
+}
+
+// SameCheckpoint returns, sorted, the other catalog names of name's checkpoint: the catalog
+// entries whose graph is name's graph in every field but the name, derived from the same
+// config.json (design §9: a coefficient is keyed by the checkpoint, not by its catalog label).
+// A model with no other name returns nil.
+func (d *Data) SameCheckpoint(name string) []string {
+	d.sameCheckpointOnce.Do(func() {
+		byConfig := map[string][]string{}
+		for n, g := range d.catalog.Models {
+			if g != nil && g.DerivedFrom.SHA256 != "" {
+				byConfig[g.DerivedFrom.SHA256] = append(byConfig[g.DerivedFrom.SHA256], n)
+			}
+		}
+		d.sameCheckpoint = map[string][]string{}
+		for _, names := range byConfig {
+			if len(names) < 2 {
+				continue
+			}
+			sort.Strings(names)
+			for _, a := range names {
+				for _, b := range names {
+					if a != b && sameGraphButName(d.catalog.Models[a], d.catalog.Models[b]) {
+						d.sameCheckpoint[a] = append(d.sameCheckpoint[a], b)
+					}
+				}
+			}
+		}
+	})
+	return d.sameCheckpoint[name]
+}
+
+// sameGraphButName reports whether two graphs are equal in every field but the name.
+func sameGraphButName(a, b *model.Graph) bool {
+	x, y := *a, *b
+	x.Name, y.Name = "", ""
+	return reflect.DeepEqual(x, y)
 }
 
 // ModelIdentity returns a model's model.yaml.

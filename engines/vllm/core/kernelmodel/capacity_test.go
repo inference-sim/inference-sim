@@ -218,7 +218,12 @@ func TestRaisingMemoryUtilizationNeverLowersTheSequenceCeiling(t *testing.T) {
 		t.Fatal(err)
 	}
 	budgetAt := func(util float64) KVBudget {
-		editPoolEngine(t, &in.Deployment.Pools[0], func(e *engineconfig.Engine) { e.GPUMemoryUtilization = util })
+		// The estimate rule's law: the extensible KV cache, the pin's default, is held off (its own
+		// sizing is TestExtensibleKVCacheHonoursAStatedUtilizationAndTheGraphEstimate's).
+		off := false
+		editPoolEngine(t, &in.Deployment.Pools[0], func(e *engineconfig.Engine) {
+			e.GPUMemoryUtilization, e.EnableExtensibleKVCache = util, &off
+		})
 		m, err := fromInputs(in)
 		if err != nil {
 			t.Fatal(err)
@@ -251,7 +256,7 @@ func TestRaisingMemoryUtilizationNeverLowersTheSequenceCeiling(t *testing.T) {
 // context, 8,192 batched tokens, gpu_memory_utilization 0.80 -- reported 61.18 GiB of KV cache
 // and "GPU KV cache size: 28,706,997 tokens": the pool's blocks over one request's blocks at
 // max_model_len, times max_model_len (get_kv_cache_capacity,
-// vllm/v1/core/kv_cache_utils.py:2444-2471), a request sized at its admission cap plus its
+// vllm/v1/core/kv_cache_utils.py:1191-1225@3b3ffc97), a request sized at its admission cap plus its
 // tokens' pages. This is the STARTUP figure the engine reports, not a runtime hold: vLLM gates
 // admission on that cap but holds a sequence's window rings on demand (INV-K3). In vLLM's 61.18 GiB, BLIS's per-
 // request sizing gives vLLM's count, to the 0.005 GiB rounding of the logged figure (about
@@ -380,7 +385,7 @@ func TestMuseSparkOnHopperRefusesDataAndPrefillContextParallelism(t *testing.T) 
 }
 
 // vLLM asks for ceil(total memory x utilization) bytes (request_memory,
-// vllm/v1/worker/utils.py:724-726 at v0.32.0), so a total whose product has a fractional byte is
+// vllm/v1/worker/utils.py:800-801@3b3ffc97), so a total whose product has a fractional byte is
 // rounded up, not truncated. 141 GiB at 0.9 is 136.2... GiB-bytes with a fractional byte (141 x 9 x
 // 2^30 is not a multiple of 10), written here in integers so the expectation does not share the
 // float expression the code uses.
@@ -389,7 +394,12 @@ func TestMemoryBudgetRoundsUpAFractionalByteAsVLLMDoes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	editPoolEngine(t, &in.Deployment.Pools[0], func(e *engineconfig.Engine) { e.GPUMemoryUtilization = 0.9 })
+	// The estimate rule's budget, with the extensible KV cache off (it requests the same bytes,
+	// and reports the measured sizing's budget instead, KVMemory).
+	off := false
+	editPoolEngine(t, &in.Deployment.Pools[0], func(e *engineconfig.Engine) {
+		e.GPUMemoryUtilization, e.EnableExtensibleKVCache = 0.9, &off
+	})
 	m, err := fromInputs(in)
 	if err != nil {
 		t.Fatal(err)

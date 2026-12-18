@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"reflect"
 	"sort"
-	"strings"
 	"testing"
 
 	"gopkg.in/yaml.v3"
@@ -120,7 +119,7 @@ func TestAdapterAgainstVLLM(t *testing.T) {
 				t.Fatal(err)
 			}
 			sum := sha256.Sum256(raw)
-			wantCommit, wantVersion := upstream.OracleCommit, upstream.OracleVersion
+			wantCommit, wantVersion := upstream.OracleCommit, upstream.OracleWheelVersion
 			if want.Provenance.DerivedFromSource != "" {
 				if want.Provenance.OracleRun == nil || *want.Provenance.OracleRun {
 					t.Fatalf("golden %s is derived from source and must record oracle_run false", name)
@@ -129,13 +128,13 @@ func TestAdapterAgainstVLLM(t *testing.T) {
 			}
 			if want.Provenance.ScenarioSHA256 != hex.EncodeToString(sum[:]) ||
 				want.Provenance.VLLMCommit != wantCommit ||
-				strings.SplitN(want.Provenance.VLLMVersion, "+", 2)[0] != wantVersion ||
+				want.Provenance.VLLMVersion != wantVersion ||
 				want.Provenance.MockVersion != mockVersion {
 				t.Fatalf("golden provenance %+v does not match this scenario, vLLM %s and mock %s",
 					want.Provenance, Version, mockVersion)
 			}
 			if d := adapterDivergence(t, sc, want); d != "" {
-				t.Errorf("earliest divergence from vLLM v0.33.0: %s", d)
+				t.Errorf("earliest divergence from vLLM %s: %s", Version, d)
 			}
 		})
 	}
@@ -154,7 +153,7 @@ func adapterDivergence(t *testing.T, sc oracleScenario, want oracleTrace) string
 		policy = "fcfs"
 	}
 	src := fmt.Sprintf("block_size: %d\nmax_num_seqs: %d\nmax_num_batched_tokens: %d\nmax_model_len: %d\n"+
-		"num_gpu_blocks: %d\nuse_v2_model_runner: false\nasync_scheduling: false\npipeline_parallel_size: 1\nscheduling_policy: %s\n"+
+		"num_gpu_blocks: %d\nasync_scheduling: false\npipeline_parallel_size: 1\nscheduling_policy: %s\n"+
 		"enable_prefix_caching: %t\nlong_prefill_token_threshold: %d\nmax_num_active_seqs: %d\n",
 		c.BlockSize, c.MaxNumSeqs, c.MaxNumBatchedTokens, maxLen, c.NumBlocks, policy,
 		c.EnablePrefixCaching, c.LongPrefillTokenThreshold, c.MaxNumActiveSeqs)

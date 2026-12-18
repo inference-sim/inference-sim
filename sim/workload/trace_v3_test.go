@@ -24,7 +24,9 @@ func v3Fixture(t *testing.T) (header, data string) {
 func v4Golden(t *testing.T) (header, data string) {
 	t.Helper()
 	root := repoRootFromHere(t)
-	return filepath.Join(root, "testdata", "bytegate", "trace", "moe-prefix.yaml"), filepath.Join(root, "testdata", "bytegate", "trace", "moe-prefix.csv")
+	// The version 4 bytes of the same run as the version 3 fixture, written by the build that
+	// recorded both. The byte gate's own moe-prefix trace moved to another seed since.
+	return filepath.Join(root, "testdata", "trace-v3", "moe-prefix.v4.yaml"), filepath.Join(root, "testdata", "trace-v3", "moe-prefix.v4.csv")
 }
 
 func repoRootFromHere(t *testing.T) string {

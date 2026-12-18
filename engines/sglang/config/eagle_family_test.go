@@ -120,3 +120,33 @@ func TestOtherSpeculativeAlgorithmsCiteTheirOwnIssue(t *testing.T) {
 		}
 	}
 }
+
+// A separate draft checkpoint (speculative_draft_model_path) is resolved only for EAGLE3 on the architectures
+// whose oracle cases state one (eagleSeparateDraft: GPT-OSS, cases gptoss-*-eagle3). Elsewhere it is refused by
+// that field, with the rule named: EAGLE with a draft path on GPT-OSS, and EAGLE3 with a draft path on an
+// architecture whose drafts ship in the checkpoint (GLM-5.3).
+func TestSeparateDraftResolvesOnlyWhereTheOracleStatesOne(t *testing.T) {
+	var gptoss eagleInput
+	for _, c := range readAnswers(t).Cases {
+		if c.Name == "gptoss-b200-tp8-eagle3" && c.Refused == nil {
+			gptoss = eagleInput{Args: c.Args, Chip: c.Chip, Model: c.ModelFacts}
+		}
+	}
+	if gptoss.Args == nil {
+		t.Fatal("the oracle case gptoss-b200-tp8-eagle3 is missing or refused")
+	}
+	if _, err := Resolve(gptoss.with(nil)); err != nil {
+		t.Fatalf("GPT-OSS EAGLE3 with its draft path: %v, want it resolved as the oracle does", err)
+	}
+	refusedByPath := func(label string, in Input) {
+		t.Helper()
+		_, err := Resolve(in)
+		var nm *NotModelled
+		if !errors.As(err, &nm) || nm.Name != "speculative_draft_model_path" || !strings.Contains(nm.Reason, "eagleSeparateDraft") {
+			t.Errorf("%s: got %v, want NotModelled naming speculative_draft_model_path and the eagleSeparateDraft rule", label, err)
+		}
+	}
+	refusedByPath("GPT-OSS EAGLE with a draft path", gptoss.with(map[string]any{"speculative_algorithm": "EAGLE"}))
+	refusedByPath("GLM-5.3 EAGLE3 with a draft path", eagleReference(t).with(map[string]any{
+		"speculative_algorithm": "EAGLE3", "speculative_draft_model_path": "org/eagle3-draft"}))
+}

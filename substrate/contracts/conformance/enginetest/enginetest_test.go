@@ -3,6 +3,7 @@ package enginetest
 import (
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"sync"
 	"testing"
@@ -269,6 +270,18 @@ func (e overEmits) Complete(id engine.BatchID, o engine.Outcome, end engine.Time
 	return r, err
 }
 
+// misordersEmitted lists the emitted requests in descending order.
+type misordersEmitted struct{ *FIFO }
+
+func (e misordersEmitted) Complete(id engine.BatchID, o engine.Outcome, end engine.Time) (engine.Result, error) {
+	r, err := e.FIFO.Complete(id, o, end)
+	for rid := range r.Emitted {
+		r.EmittedOrder = append(r.EmittedOrder, rid)
+	}
+	sort.Sort(sort.Reverse(sort.StringSlice(r.EmittedOrder)))
+	return r, err
+}
+
 // miscounts reports a finished request's output tokens one higher than it emitted.
 type miscounts struct{ *FIFO }
 
@@ -457,6 +470,7 @@ func TestTheDriverCatchesBrokenEngines(t *testing.T) {
 		{"a wake at the instant asked", func(f *FIFO) engine.Engine { return wakesNow{f} }, nil, []Arrival{at(0, held)}, "want an instant after now"},
 		{"a step that takes no time", func(f *FIFO) engine.Engine { return freeSteps{f} }, nil, two, "want at least 1"},
 		{"a never-added request finished", func(f *FIFO) engine.Engine { return finishesAStranger{f} }, nil, two, "never added"},
+		{"emitted order that is not ascending", func(f *FIFO) engine.Engine { return misordersEmitted{f} }, nil, two, "EmittedOrder"},
 		{"more tokens emitted than a step samples", func(f *FIFO) engine.Engine { return overEmits{f} }, nil, two, "one sampled plus"},
 		{"a finish that miscounts its output", func(f *FIFO) engine.Engine { return miscounts{f} }, nil, two, "emitted"},
 		{"a never-added request scheduled", func(f *FIFO) engine.Engine { return schedulesAStranger{f} }, nil, two, "never added"},

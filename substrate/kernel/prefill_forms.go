@@ -83,7 +83,7 @@ func (k *Kernel) liftPrefillForms(c *resolve.Coefficients, layers []price.Planne
 // read and computed per byte. It does not: with fewer than 32 heads a rank, vLLM runs an
 // fp8_ds_mla prefill through FlashMLA's FP8 decode kernel in one mixed batch, its heads padded
 // (MIN_HEADS_FOR_BF16_PREFILL, fp8_use_mixed_batch, vllm/v1/attention/backends/mla/
-// flashmla_sparse.py:66-75 and :443-447 at v0.32.0). So the rate is moved to price W at the
+// flashmla_sparse.py:67-76, 97-104 and 486-488 at 3b3ffc97). So the rate is moved to price W at the
 // cell as the BF16 record's W times the measured scale. Where the entry is absent, or the
 // layers state their own cache records, the form is used as fitted.
 func (k *Kernel) packedFP8Prefill(c *resolve.Coefficients, f prefillForm,

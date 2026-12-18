@@ -29,8 +29,29 @@ func (d *EngineDriver) PeerAddr() string {
 	return ""
 }
 
+// PeerAddrs are every address the engine answers at: an engine.PeerAddressed engine's, else its
+// PeerAddr alone, at the instance's own endpoint. Nil when it is not Peered.
+func (d *EngineDriver) PeerAddrs() []engine.PeerAddress {
+	if p, ok := d.eng.(engine.PeerAddressed); ok {
+		return p.PeerAddrs()
+	}
+	if a := d.PeerAddr(); a != "" {
+		return []engine.PeerAddress{{Addr: a}}
+	}
+	return nil
+}
+
+// PeerAddrOf is the address that serves request id's KV to a peer when the engine answers at several
+// (engine.PeerAddressed); "" otherwise, or when it does not know the request.
+func (d *EngineDriver) PeerAddrOf(id string) string {
+	if p, ok := d.eng.(engine.PeerAddressed); ok {
+		return p.PeerAddrOf(id)
+	}
+	return ""
+}
+
 // SetPeerAddr gives the engine the address its peers reach it at, when the engine takes one
-// (interface{ SetPeerAddr(string) error }, an engine-specific method of the vLLM engine's v0.33.0
+// (interface{ SetPeerAddr(string) error }, an engine-specific method of the vLLM
 // engine); false when it does not. It is called before the engine's first Schedule.
 func (d *EngineDriver) SetPeerAddr(addr string) (bool, error) {
 	s, ok := d.eng.(interface{ SetPeerAddr(string) error })
@@ -103,38 +124,9 @@ type peerWriteBytes interface {
 // states no bytes for the WRITE, a host with no Environment or an Environment that cannot price a
 // WRITE, and a WRITE the cost model refuses are each a failure of the run, never a zero price.
 func (d *EngineDriver) priceWrite(t engine.Transfer) kernel.TransferDemand {
-	p, ok := d.eng.(engine.Planned)
-	if !ok {
-		panic(fmt.Sprintf("engine driver: the engine started a peer WRITE %d for %q and states no plan "+
-			"(engine.Planned), so the cost model cannot price it", t.ID, t.Request))
-	}
-	b, ok := d.eng.(peerWriteBytes)
-	if !ok {
-		panic(fmt.Sprintf("engine driver: the engine started a peer WRITE %d for %q and cannot state its bytes "+
-			"(PeerWriteBytes), so the cost model cannot price it", t.ID, t.Request))
-	}
-	bytes, ok := b.PeerWriteBytes(t)
-	if !ok {
-		panic(fmt.Sprintf("engine driver: the engine states no bytes for its peer WRITE %d of %q", t.ID, t.Request))
-	}
-	if d.cfg.Environment == nil {
-		panic(fmt.Sprintf("engine driver: the engine started peer WRITE %d for %q, and the driver has no "+
-			"Environment to price it", t.ID, t.Request))
-	}
-	w, ok := d.cfg.Environment.(PeerWritePricer)
-	if !ok {
-		panic(fmt.Sprintf("engine driver: peer WRITE %d of %q: the driver's Environment (%T) cannot price a "+
-			"peer WRITE (PeerWriteDemand)", t.ID, t.Request, d.cfg.Environment))
-	}
-	if err := t.Validate(); err != nil {
-		panic(fmt.Sprintf("engine driver: peer WRITE %d of %q: %v", t.ID, t.Request, err))
-	}
-	if err := p.Plan().CheckTransfer(t.Move); err != nil {
-		panic(fmt.Sprintf("engine driver: peer WRITE %d of %q: %v", t.ID, t.Request, err))
-	}
-	demand, err := w.PeerWriteDemand(p.Plan(), t, bytes)
+	demand, err := TransferDemandOf(d.eng, d.cfg.Environment, t)
 	if err != nil {
-		panic(fmt.Sprintf("engine driver: peer WRITE %d of %q: %v", t.ID, t.Request, err))
+		panic("engine driver: " + err.Error())
 	}
 	return demand
 }
@@ -166,7 +158,7 @@ func (d *EngineDriver) PeerWriteLanded(id engine.TransferID, now int64) {
 		// Its request was aborted (AbortLeg) and the engine told the WRITE is over.
 		return
 	}
-	if err := d.eng.TransferDone(id, true, now); err != nil {
+	if err := d.transferLanded(id, now); err != nil {
 		panic(fmt.Sprintf("engine driver: TransferDone(%d) of a peer WRITE: %v", id, err))
 	}
 	d.kick(now)

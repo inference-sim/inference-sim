@@ -14,11 +14,11 @@ import (
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/version"
 )
 
-// bundledStack is the repository's stack.json compiled into the binary (main.go embeds it):
+// bundledStack is the repository's stack.json compiled into the binary (cmd/blismain embeds it):
 // the upstream commits this build runs (LIF-6).
 var bundledStack []byte
 
-// SetBundledStack installs the compiled-in stack.json. Called once by main.
+// SetBundledStack installs the compiled-in stack.json. Called once by blismain.Main.
 func SetBundledStack(b []byte) { bundledStack = b }
 
 // buildStack is the compiled-in stack.json, or nil when the build has none (a test binary).

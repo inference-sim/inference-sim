@@ -280,6 +280,7 @@
   scope:
   - blis-sglang
   - blis-vllm
+  - inference-sim
   checks:
   - repo: blis-vllm
     check: >-
@@ -307,8 +308,18 @@
       a windowed gather priced over the whole context
     runs: pull_request
     status: new
+  - repo: inference-sim
+    check: >-
+      Priced equals launched, matrix multiplies and attention (vLLM): each catalog model built by
+      vLLM's model code at the pin on meta tensors at tp 1 under a one-rank process group states
+      its work per token, per sampling row and per attention layer; the kernel's step FLOPs for a
+      prefill and a decode step match it within 1%, and each model that differs is listed with its
+      cause, the list only shrinking. It reads the built modules, not a forward pass
+    runs: pull_request
+    status: ci
+    test: 'kernelmodel: TestPricedEqualsLaunched_EachStepPricesTheWorkVLLMBuildsForIt'
   review: null
-  status: new
+  status: partial
   target:
     status: ci
     milestone: 3

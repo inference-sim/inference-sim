@@ -10,7 +10,7 @@ import (
 )
 
 // A pre-quantized checkpoint is loaded with its own method, and vLLM raises when another is stated
-// (ModelConfig._verify_quantization, vllm/config/model.py:1383-1462@v0.33.0). Stating that method
+// (ModelConfig._verify_quantization, vllm/config/model.py:1475-1567@3b3ffc97). Stating that method
 // therefore serves the checkpoint exactly as stating nothing does: its BF16 attention and head stay
 // BF16 beside the quantized experts. It lowered to a four-bit served format instead, and the
 // kernel priced the step's unshaped work at that format's compute peak.

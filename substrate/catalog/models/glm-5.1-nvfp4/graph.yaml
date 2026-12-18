@@ -12,6 +12,14 @@ global:
   weight_dtype: bf16
   architecture: GlmMoeDsaForCausalLM
   quant_method: modelopt
+  positions:
+    length_keys:
+      max_position_embeddings: 202752
+    model_type: glm_moe_dsa
+    rope:
+      key: rope_parameters
+      blocks:
+      - rope_type: default
 layer_kinds:
 - id: attn_dense
   nodes:

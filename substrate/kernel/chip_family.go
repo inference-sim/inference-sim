@@ -15,6 +15,12 @@ func deepseekV4Family(g *model.Graph) bool {
 	return false
 }
 
+// dsaFamily reports whether the model's sparse attention is DeepSeek Sparse Attention served through
+// FlashMLA's sparse kernels, as GLM-5 and its successors are (GlmMoeDsaForCausalLM).
+func dsaFamily(g *model.Graph) bool {
+	return g.Global.Architecture == "GlmMoeDsaForCausalLM"
+}
+
 // hopper reports whether the chip is the SM90 family, which decides the kernels vLLM
 // selects for several formats and layouts. The catalog states the compute capability; for a
 // chip that does not, it is inferred -- data-center Blackwell by native NVFP4, everything

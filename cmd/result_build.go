@@ -102,8 +102,14 @@ type resultMetrics struct {
 // buildResult assembles the Result document. The frame is filled by buildFrame once the
 // metrics are known, since frame.metrics lists them.
 func buildResult(in resultInputs, out resultMetrics) *result.Result {
+	return buildResultOf(in, out, out.Aggregated.Summary(), false)
+}
+
+// buildResultOf assembles the Result from a measured summary. A summary a reduced evaluator stated
+// (summaryOnly) has no per-request metrics behind it, so it states no engine-wide figure, split or
+// goodput that is made from them.
+func buildResultOf(in resultInputs, out resultMetrics, sum sim.MeasuredSummary, summaryOnly bool) *result.Result {
 	m := out.Aggregated
-	sum := m.Summary()
 	r := &result.Result{
 		Kind:            result.Kind,
 		SchemaVersion:   result.SchemaVersion,
@@ -138,6 +144,10 @@ func buildResult(in resultInputs, out resultMetrics) *result.Result {
 	}
 
 	r.Window = windowOf(m, sum, out.ClockUs, out.HorizonUs)
+	if summaryOnly {
+		r.Metrics = standardMetrics(sum, nil, in.GPUs, in.DecodeGPUs, r.Window.DurationS)
+		return r
+	}
 	r.Metrics = standardMetrics(sum, m, in.GPUs, in.DecodeGPUs, r.Window.DurationS)
 	r.Breakdowns = breakdownsOf(m, sum, r.Metrics, out.PD, out.TierLinks, out.Peer)
 	r.Goodput = goodputOf(m, in.GoodputTargets, out.InjectedByClass, r.Metrics)

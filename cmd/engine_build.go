@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
 	"path/filepath"
 	"reflect"
@@ -39,7 +40,6 @@ import (
 	"github.com/inference-sim/inference-sim/substrate/contracts/kernel"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/hardware"
 	specmodel "github.com/inference-sim/inference-sim/substrate/contracts/spec/model"
-	latencykernel "github.com/inference-sim/inference-sim/substrate/kernel"
 )
 
 // The one place inference-sim builds the vLLM engine (#2021 B2). The engine's configuration -- the
@@ -331,15 +331,27 @@ func (p *kernelPools) holdsPrefillKV() bool {
 }
 
 // instanceEndpoint is where each instance's workers sit, in the numbering of its own pool: the
-// node and the rack of its rank's placement, each counted from the pool's lowest (poolOrigin). It is what a decode
-// engine is told about the prefill it pulls from (engine.Request.Peer). Instances are numbered
-// prefill first, then decode (build.RankInPool). Nil for a colocated run (nil receiver).
+// node and the rack of its placement, each counted from the pool's lowest (poolOrigin). An instance
+// is a data-parallel group, placed as the pool's group of its number (Model.GroupPlacementOf),
+// except under external DP load balancing, where every rank is its own instance, placed as the
+// pool's rank of its number (Model.PlacementOf), as the run's endpoint topology places it
+// (scenarioEndpointTopology). It is what a decode engine is told about the prefill it pulls from
+// (engine.Request.Peer). Instances are numbered prefill first, then decode (build.RankInPool). Nil
+// for a colocated run (nil receiver).
 func (p *kernelPools) instanceEndpoint() func(cluster.InstanceID) plan.Endpoint {
 	if p == nil {
 		return nil
 	}
 	firstDecode := runTopology().Prefill
+	place := (*kernelmodel.Model).GroupPlacementOf
+	if externalDPActive() {
+		place = (*kernelmodel.Model).PlacementOf
+	}
 	return func(id cluster.InstanceID) plan.Endpoint {
+		// A pod an autoscaler added names its pool and rank (cluster.PDRankID).
+		if role, rank, ok := cluster.ParsePDRankID(id); ok {
+			return p.rankEndpoint(role, rank)
+		}
 		n, err := strconv.Atoi(strings.TrimPrefix(string(id), "instance_"))
 		if err != nil || n < 0 {
 			panic(fmt.Sprintf("instance endpoint: unexpected instance id %q", id))
@@ -348,8 +360,8 @@ func (p *kernelPools) instanceEndpoint() func(cluster.InstanceID) plan.Endpoint 
 		if n >= firstDecode {
 			m = p.decode
 		}
-		at := m.GroupPlacementOf(build.RankInPool(string(id), firstDecode))
-		local, err := poolOrigin(m).Local(plan.Endpoint{Node: at.Node, Rack: at.Rack})
+		at := place(m, build.RankInPool(string(id), firstDecode))
+		local, err := poolEndpoint(m, at)
 		if err != nil {
 			panic(fmt.Sprintf("instance endpoint: instance %q: %v", id, err))
 		}
@@ -357,11 +369,40 @@ func (p *kernelPools) instanceEndpoint() func(cluster.InstanceID) plan.Endpoint 
 	}
 }
 
+// rankEndpoint is where a pod on rank of role's pool sits, in the numbering of its pool: the pool's
+// group of that number (Model.GroupPlacementOf), as a startup instance of the rank is placed.
+func (p *kernelPools) rankEndpoint(role cluster.PoolRole, rank int) plan.Endpoint {
+	m := p.prefill
+	if role == cluster.PoolRoleDecode {
+		m = p.decode
+	}
+	local, err := poolEndpoint(m, m.GroupPlacementOf(rank))
+	if err != nil {
+		panic(fmt.Sprintf("instance endpoint: %v rank %d: %v", role, rank, err))
+	}
+	return local
+}
+
+// poolCapacity is how many pods each P/D pool holds at its layout, the count
+// build.RequireGroupCapacity checks the startup instances against: the room an autoscaler's
+// scale-up has (cluster.DeploymentConfig.PDPoolCapacity). Zero for a colocated run (nil
+// receiver) and under external DP load balancing, whose ranks are instances of their own, which
+// the cluster does not scale up.
+func (p *kernelPools) poolCapacity() cluster.PDPoolCapacity {
+	if p == nil || externalDPActive() {
+		return cluster.PDPoolCapacity{}
+	}
+	return cluster.PDPoolCapacity{Prefill: p.prefill.GroupCapacity(), Decode: p.decode.GroupCapacity()}
+}
+
 // requirePullPricing refuses, before the run starts, a run whose handoffs the cost model could not
 // price: contention in a colocated run, and any prefill-decode pair whose link the fabric states no
 // bandwidth for. Every pair is asked for one block, as the run's first handoff between them would
 // be, so a pair the fabric cannot price is refused here and not by a stopped run.
-func requirePullPricing(p *kernelPools, contention bool) {
+//
+// With the model autoscaler on (autoscaled), a pod may be added on any rank of either pool
+// (cluster.PDPoolCapacity), so every pair of ranks is priced.
+func requirePullPricing(p *kernelPools, contention, autoscaled bool) {
 	if p == nil {
 		if contention {
 			logrus.Fatalf("--pd-transfer-contention needs a disaggregated run: " +
@@ -376,6 +417,17 @@ func requirePullPricing(p *kernelPools, contention bool) {
 	top := runTopology()
 	endpoint := p.instanceEndpoint()
 	pl := plan.PoolPlan{Hardware: "pool", Layout: plan.Layout{Tensor: 1, RanksPerNode: 1, Nodes: 1 << 20}}
+	if capacity := p.poolCapacity(); autoscaled && capacity.Prefill > 0 {
+		for i := 0; i < capacity.Prefill; i++ {
+			for j := 0; j < capacity.Decode; j++ {
+				if _, err := e.TransferDemand(pl, plan.Transfer{Tokens: units.Tokens(e.blockSize),
+					From: p.rankEndpoint(cluster.PoolRolePrefill, i), To: p.rankEndpoint(cluster.PoolRoleDecode, j), Kind: plan.TransferPeer}); err != nil {
+					logrus.Fatalf("scenario %q: a KV handoff from prefill rank %d to decode rank %d: %v", kernelScenario, i, j, err)
+				}
+			}
+		}
+		return
+	}
 	for i := 0; i < top.Prefill; i++ {
 		for j := 0; j < top.Decode; j++ {
 			from, to := cluster.InstanceID(fmt.Sprintf("instance_%d", i)), cluster.InstanceID(fmt.Sprintf("instance_%d", top.Prefill+j))
@@ -395,12 +447,12 @@ func setEngineFrontend(eng engine.Engine, version string) error {
 	fe, ok := eng.(coreengine.Frontender)
 	if !ok {
 		// SGLang has no such settings; the flags at their defaults state nothing to refuse.
-		if scenarioEngine.Kind == engineKindSGLang && rendererNumWorkers == 1 && apiServerCount == 0 {
+		if scenarioEngine.Kind == engineKindSGLang && rendererNumWorkers == defaultRendererNumWorkers && apiServerCount == 0 {
 			return nil
 		}
 		return fmt.Errorf("engine %s does not take API-server settings", version)
 	}
-	// An unstated count is vLLM's default for the balancing mode (serve.py:113-129): the ranks
+	// An unstated count is vLLM's default for the balancing mode (entrypoints/cli/serve.py:114-130@3b3ffc97): the ranks
 	// behind one endpoint, which is every rank of an internal balancer, a node's under hybrid, and
 	// one under external. The engine takes an unstated count as one client, so the host states it
 	// (the vLLM engine api_server_count: "a caller states the count it ran").
@@ -426,6 +478,17 @@ func setEngineFrontend(eng engine.Engine, version string) error {
 // wrong link.
 func placeInstance(eng engine.Engine, p *kernelPools, index int) error {
 	if p == nil {
+		return nil
+	}
+	if role, rank, ok := cluster.ParsePDRankIndex(index); ok {
+		// A pod an autoscaler added: its pool and rank are in its index (cluster.PDRankIndex).
+		m := p.prefill
+		if role == cluster.PoolRoleDecode {
+			m = p.decode
+		}
+		if err := engine.Place(eng, p.rankEndpoint(role, rank), m.EnginePlacement().Nodes); err != nil {
+			return fmt.Errorf("%v rank %d: %w", role, rank, err)
+		}
 		return nil
 	}
 	m := p.prefill
@@ -875,6 +938,12 @@ func checkParallelism(moe bool) error {
 	return build.CheckParallelism(kernelScenario, model, dataParallelism, enableExpertParallel, moe)
 }
 
+// checkDataParallelism refuses data parallelism a dense model cannot run, and leaves expert
+// parallelism to the engine (build.CheckParallelism with no expert parallelism stated).
+func checkDataParallelism(moe bool) error {
+	return build.CheckParallelism(kernelScenario, model, dataParallelism, false, moe)
+}
+
 // The engine's types that the rest of cmd names: the kernel for one pool, the scenario's
 // deployment shape, and the routing overrides handed to the pools; and the compatibility
 // engine's configuration types, which only the build site opens (the host holds the engine's
@@ -908,9 +977,22 @@ func setAcceptanceOverrides(fl *pflag.FlagSet, k int) {
 	kernelmodel.SetAcceptanceOverrides(acceptanceOverridesOf(fl, k))
 }
 
+// setCommandLineAcceptanceOverrides hands the kernel the command line's acceptance layers alone,
+// before the first pool opens: an adaptive pool resolves its acceptance when it opens
+// (kernelmodel resolveAcceptance), which is before the workload is read and setAcceptanceOverrides
+// runs. The CLI value is stated at K 0; cliAtK restates it at each pool's own K.
+func setCommandLineAcceptanceOverrides(fl *pflag.FlagSet) {
+	kernelmodel.SetAcceptanceOverrides(acceptanceOverridesWith(fl, 0, nil))
+}
+
 // acceptanceOverridesOf is the run's acceptance layers beyond the scenario file
 // (setAcceptanceOverrides).
 func acceptanceOverridesOf(fl *pflag.FlagSet, k int) kernelmodel.AcceptanceOverrides {
+	return acceptanceOverridesWith(fl, k, workloadAcceptance)
+}
+
+// acceptanceOverridesWith is acceptanceOverridesOf with the workload's terms given.
+func acceptanceOverridesWith(fl *pflag.FlagSet, k int, workload *acceptance.Workload) kernelmodel.AcceptanceOverrides {
 	var cli *acceptance.Value
 	switch {
 	case fl.Changed(build.AcceptanceRateFlag):
@@ -924,10 +1006,10 @@ func acceptanceOverridesOf(fl *pflag.FlagSet, k int) kernelmodel.AcceptanceOverr
 		cli.Realisation = acceptance.Realisation(speculativeRealisation)
 	}
 	var terms *acceptance.Workload
-	if workloadAcceptance != nil || fl.Changed(build.AcceptanceThinkingFlag) || fl.Changed(build.AcceptanceCategoryFlag) {
+	if workload != nil || fl.Changed(build.AcceptanceThinkingFlag) || fl.Changed(build.AcceptanceCategoryFlag) {
 		var w acceptance.Workload
-		if workloadAcceptance != nil {
-			w = *workloadAcceptance
+		if workload != nil {
+			w = *workload
 		}
 		if fl.Changed(build.AcceptanceThinkingFlag) {
 			w.Thinking = acceptance.Thinking(speculativeThinking)
@@ -1046,7 +1128,7 @@ func hostOverheads(dcfg *sim.EngineDriverConfig, m latencyModel) {
 }
 
 // streamIntervalOf is the pool's engine.stream_interval, how many tokens the API server holds
-// before streaming them to the client (vllm/config/scheduler.py:284@0fda86a3), which the driver
+// before streaming them to the client (vllm/config/scheduler.py:313@3b3ffc97), which the driver
 // applies to the delivery of tokens. Zero, unstated, is vLLM's default of 1. A negative value never
 // gets here: the scenario's validation refuses it. A model that is not the engine's own reports
 // none.
@@ -1340,7 +1422,7 @@ func frontendConfigFromCLI() cengine.FrontendConfig {
 }
 
 // registerContractEngines registers the engine kind a contract-built release is built by:
-// the vLLM engine's translated v0.33.0 engine, with the latency kernel's step pricing and KV sizing
+// the vLLM engine's translated engine, with the latency kernel's step pricing and KV sizing
 // (its Register). It is the one place this binary links an engine the contract reaches;
 // later calls are no-ops.
 func registerContractEngines() { coreengine.Register() }
@@ -1362,7 +1444,7 @@ func EngineReleases() []stack.Upstream {
 //     stack.json records and every Result's engine record states, and the tree the engine's rules
 //     were ported from.
 //   - KernelBehaviourVersion and KernelBehaviourCommit are the release whose engine behaviour the
-//     cost model runs (the substrate's EngineBehaviourVersion). They are a separate pin from the
+//     cost model runs (blisvllm.BehaviourVersion). They are a separate pin from the
 //     engine tree the rules came from, and need not name the same release.
 //
 // Roles are the engine's own declaration (core/vllm.Roles), not a list held here. A vLLM pool can
@@ -1377,8 +1459,8 @@ func vllmEngineModel() engineReport {
 		Kind:                   upstream.Kind,
 		Version:                upstream.Version,
 		Commit:                 upstream.Commit,
-		KernelBehaviourVersion: latencykernel.EngineBehaviourVersion,
-		KernelBehaviourCommit:  latencykernel.EngineBehaviourCommit,
+		KernelBehaviourVersion: blisvllm.BehaviourVersion,
+		KernelBehaviourCommit:  blisvllm.BehaviourCommit,
 		Roles:                  coreengine.Roles(),
 	}
 }
@@ -1634,9 +1716,9 @@ func resolvePoolConfig(global engineConfig, overrides poolOverrides) engineConfi
 //
 //   - A move between pools (plan.TransferPeer) is a decode engine's pull. The KV is the prefill
 //     pool's, so the prefill pool's kernel states it (Kernel.PDTransferDemand) between the two
-//     placements; the move's endpoints are each in their own pool's numbering, and a placement
-//     is the pool's first node plus the endpoint's node. The KV moves in whole blocks, so the
-//     tokens priced are the blocks' capacity.
+//     placements. Each endpoint uses its own pool's numbering: whole-node pools use offsets
+//     from their first node, and explicit pools number physical nodes in allocation order.
+//     The KV moves in whole blocks, so the tokens priced are the blocks' capacity.
 //   - A move to or from a tier (plan.TransferToTier, plan.TransferFromTier) is an offload copy.
 //     The kernel prices it as a time (Kernel.TierTime) and not as a demand, so the tier's link
 //     is recovered from that price: the floor is the price of no bytes, and the rate is what a
@@ -1678,7 +1760,7 @@ func newTransferEnvironment(own, peer *kernelmodel.Model) (*transferEnvironment,
 
 // poolOrigin is where the pool's own numbering starts in the cluster's: the lowest node and the
 // lowest rack among the places of the pool's groups (GroupPlacementOf, the places instanceEndpoint
-// states). Every plan.Endpoint is counted from it in both coordinates (engine.PoolOrigin), so two
+// states). Endpoints count racks and legacy whole-node placements from this origin, so two
 // pools whose local rack 0 are different racks of the cluster stay different when a pull's two
 // ends are turned back into cluster placements. It is the minimum over the groups and not the
 // first group's place, so that no group of the pool is below it.
@@ -1745,11 +1827,22 @@ func (e *transferEnvironment) blocksOf(tokens int64) int64 {
 	return (tokens + e.blockSize - 1) / e.blockSize
 }
 
-// placement is the cluster's placement of an endpoint in the numbering of pool m, node and rack
-// both: the pool's origin added to each coordinate.
-func placement(m *kernelmodel.Model, at plan.Endpoint) kernel.Placement {
-	g := poolOrigin(m).Global(at)
-	return kernel.Placement{Node: g.Node, Rack: g.Rack, Pool: m.PlacementOf(0).Pool}
+func poolEndpoint(m *kernelmodel.Model, at kernel.Placement) (plan.Endpoint, error) {
+	node, ok := m.PoolNode(at.Node)
+	if !ok {
+		return plan.Endpoint{}, fmt.Errorf("physical node %d is not allocated to pool %s", at.Node, m.Role())
+	}
+	return plan.Endpoint{Node: node, Rack: at.Rack - poolOrigin(m).Rack}, nil
+}
+
+// placement reverses poolEndpoint. The host derives instance endpoints from the same validated
+// placements, so a node outside the mapping indicates an inconsistent endpoint, not a layout choice.
+func placement(m *kernelmodel.Model, at plan.Endpoint) (kernel.Placement, error) {
+	node, ok := m.PhysicalNode(at.Node)
+	if !ok {
+		return kernel.Placement{}, fmt.Errorf("endpoint node %d is not in pool %s", at.Node, m.Role())
+	}
+	return kernel.Placement{Node: node, Rack: at.Rack + poolOrigin(m).Rack, Pool: m.Role()}, nil
 }
 
 // ownEndpoint refuses an endpoint of the engine's own pool that the pool's plan does not have;
@@ -1774,7 +1867,14 @@ func (e *transferEnvironment) pullDemand(p plan.PoolPlan, t plan.Transfer) (kern
 	if err := ownEndpoint(p, t.To); err != nil {
 		return kernel.TransferDemand{}, fmt.Errorf("pull destination: %w", err)
 	}
-	from, to := placement(e.peer, t.From), placement(e.own, t.To)
+	from, err := placement(e.peer, t.From)
+	if err != nil {
+		return kernel.TransferDemand{}, err
+	}
+	to, err := placement(e.own, t.To)
+	if err != nil {
+		return kernel.TransferDemand{}, err
+	}
 	tokens := e.blocksOf(int64(t.Tokens)) * e.blockSize
 	d := e.peer.Kernel().PDTransferDemand(int(tokens), from, to)
 	if err := d.Check(); err != nil {
@@ -1821,7 +1921,14 @@ func (e *transferEnvironment) PeerWriteDemand(p plan.PoolPlan, t engine.Transfer
 	if t.Move.To.Node < 0 || t.Move.To.Rack < 0 || t.Move.From.Node < 0 || t.Move.From.Rack < 0 {
 		return kernel.TransferDemand{}, fmt.Errorf("peer WRITE ends %+v -> %+v do not resolve", t.Move.From, t.Move.To)
 	}
-	from, to := placement(e.own, t.Move.From), placement(dest, t.Move.To)
+	from, err := placement(e.own, t.Move.From)
+	if err != nil {
+		return kernel.TransferDemand{}, err
+	}
+	to, err := placement(dest, t.Move.To)
+	if err != nil {
+		return kernel.TransferDemand{}, err
+	}
 	k := e.own.Kernel()
 	if from.Node == to.Node {
 		rate := e.hostRate()
@@ -1871,7 +1978,10 @@ func (e *transferEnvironment) tierDemand(t plan.Transfer) (kernel.TransferDemand
 		dir = kernel.DirectionToTier
 	}
 	k := e.own.Kernel()
-	node := placement(e.own, t.From)
+	node, err := placement(e.own, t.From)
+	if err != nil {
+		return kernel.TransferDemand{}, err
+	}
 	bytes := e.blocksOf(int64(t.Tokens)) * k.SequenceVariableBytes(int(e.blockSize))
 	price := k.TierTime(t.Tier, dir, bytes, 1)
 	if price < 0 || price >= time.Duration(math.MaxInt64/2) {
@@ -2015,8 +2125,10 @@ func requireWeightSource(tier string, def *engineModel, variants map[string]*poo
 // disaggregated run's instances are where instanceEndpoint puts them. A colocated run's instance n
 // is the pool's n-th group, as the run's endpoint topology places it (build.EndpointGroupPlacements):
 // the node holding the group's first GPU, counted from the pool's lowest node and rack
-// (poolOrigin). Two instances on one node get one endpoint, and a WRITE between them is a move
-// within the node. Nil when no kernel is open.
+// (poolOrigin). Under external DP load balancing every rank is its own instance, and instance n is
+// the pool's n-th rank (Model.PlacementOf), as the endpoint topology places it then
+// (build.EndpointPlacements, inference-sim#2926). Two instances on one node get one endpoint, and a
+// WRITE between them is a move within the node. Nil when no kernel is open.
 func peerEndpoint(pd *kernelPools, colocated *kernelmodel.Model) func(cluster.InstanceID) plan.Endpoint {
 	if pd != nil {
 		return pd.instanceEndpoint()
@@ -2024,14 +2136,17 @@ func peerEndpoint(pd *kernelPools, colocated *kernelmodel.Model) func(cluster.In
 	if colocated == nil {
 		return nil
 	}
-	origin := poolOrigin(colocated)
+	capacity, place, unit := colocated.GroupCapacity(), colocated.GroupPlacementOf, "groups"
+	if externalDPActive() {
+		capacity, place, unit = colocated.RankCapacity(), colocated.PlacementOf, "ranks"
+	}
 	return func(id cluster.InstanceID) plan.Endpoint {
 		n, err := strconv.Atoi(strings.TrimPrefix(string(id), "instance_"))
-		if err != nil || n < 0 || n >= colocated.GroupCapacity() {
-			panic(fmt.Sprintf("peer endpoint: instance %q is not one of the pool's %d groups", id, colocated.GroupCapacity()))
+		if err != nil || n < 0 || n >= capacity {
+			panic(fmt.Sprintf("peer endpoint: instance %q is not one of the pool's %d %s", id, capacity, unit))
 		}
-		at := colocated.GroupPlacementOf(n)
-		local, err := origin.Local(plan.Endpoint{Node: at.Node, Rack: at.Rack})
+		at := place(n)
+		local, err := poolEndpoint(colocated, at)
 		if err != nil {
 			panic(fmt.Sprintf("peer endpoint: instance %q: %v", id, err))
 		}
@@ -2087,4 +2202,38 @@ func (s *adoptedSGLangRun) acceptanceInputs(in build.AcceptanceInputs) build.Acc
 	in.DraftSampler, in.Verifier = acceptance.DraftSampler(d.DraftSampler), acceptance.Verifier(d.Verifier)
 	in.DefaultDraftSampler, in.DefaultVerifier = acceptance.DraftSampler(d.DefaultDraftSampler), acceptance.Verifier(d.DefaultVerifier)
 	return in
+}
+
+// vllmPrefixReplay is the vLLM engine's own KV cache manager as blis estimate drives it (one
+// request's cache calls at a time, on block keys): a single engine's, or a data-parallel group's
+// ranks' behind the group's own load balancer; or false for another engine.
+func vllmPrefixReplay(eng engine.Engine) (agxPrefixReplay, bool, error) {
+	r, ok, err := build.PrefixReplay(eng)
+	if !ok || err != nil {
+		return nil, ok, err
+	}
+	return &vllmReplay{r: r}, true, nil
+}
+
+type vllmReplay struct{ r build.CacheReplay }
+
+func (v *vllmReplay) At(now int64) {
+	if t, ok := v.r.(interface{ At(int64) }); ok {
+		t.At(now)
+	}
+}
+func (v *vllmReplay) CanAdmit() bool                        { return v.r.CanAdmit() }
+func (v *vllmReplay) Decode(id string, committed int) error { return v.r.Decode(id, committed) }
+
+func (v *vllmReplay) Admit(id string, shape workload.AgentXPromptShape, out int, _ *workload.AgentXPrompt) (int, []int64, error) {
+	c, err := v.r.Admit(id, shape.BlockKeys(v.r.HashBlockTokens(), v.r.Lookahead(), out), shape.Len())
+	if errors.Is(err, build.ErrNoRoom) {
+		err = errAgxNoRoom
+	}
+	return c, nil, err
+}
+
+func (v *vllmReplay) Finish(id string, shape workload.AgentXPromptShape, out int, _ []int64) error {
+	// The last sampled token is never computed: its KV is not written.
+	return v.r.Finish(id, shape.Len()+max(out-1, 0))
 }

@@ -11,6 +11,10 @@ global:
   tie_word_embeddings: false
   weight_dtype: bf16
   architecture: Qwen2ForCausalLM
+  positions:
+    length_keys:
+      max_position_embeddings: 32768
+    model_type: qwen2
 layer_kinds:
 - id: dense
   nodes:

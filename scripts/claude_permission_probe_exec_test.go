@@ -44,6 +44,7 @@ type probeResult struct {
 }
 
 func TestClaudeCheckPermissions_Executes(t *testing.T) {
+	t.Parallel()
 	node, err := exec.LookPath("node")
 	if err != nil {
 		if os.Getenv("REQUIRE_NODE") != "" {
@@ -107,6 +108,7 @@ func TestClaudeCheckPermissions_Executes(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			r := run(tc.in)
 			if r.Out["allowed"] != tc.allowed {
 				t.Errorf("allowed = %q, want %q", r.Out["allowed"], tc.allowed)
@@ -120,12 +122,14 @@ func TestClaudeCheckPermissions_Executes(t *testing.T) {
 		})
 	}
 	t.Run("a comment that cannot be posted still fails the job with the real reason", func(t *testing.T) {
+		t.Parallel()
 		r := run(map[string]any{"probeError": map[string]any{"status": 500}, "commentFails": true})
 		if len(r.Failed) != 1 || !strings.Contains(r.Failed[0], "HTTP 500") || len(r.Warnings) == 0 {
 			t.Errorf("failed=%v warnings=%v: want one failure naming HTTP 500 and a warning about the comment", r.Failed, r.Warnings)
 		}
 	})
 	t.Run("a transport failure's text stays out of the public comment", func(t *testing.T) {
+		t.Parallel()
 		r := run(map[string]any{"probeError": map[string]any{"message": "connect ECONNRESET 10.0.0.1:443"}})
 		if len(r.Comments) != 1 || strings.Contains(r.Comments[0], "ECONNRESET") || !strings.Contains(r.Comments[0], "no HTTP status") {
 			t.Errorf("comment %v: want the bounded category only", r.Comments)
@@ -135,6 +139,7 @@ func TestClaudeCheckPermissions_Executes(t *testing.T) {
 		}
 	})
 	t.Run("a body quoting the review command routes to review, in any case", func(t *testing.T) {
+		t.Parallel()
 		if r := run(map[string]any{"permission": "write", "body": "please /BLIS-PR-REVIEW this"}); r.Out["is_review"] != "true" {
 			t.Errorf("is_review = %q, want true", r.Out["is_review"])
 		}

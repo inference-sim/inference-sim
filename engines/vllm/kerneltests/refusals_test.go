@@ -11,7 +11,7 @@ import (
 )
 
 // WHAT THE KERNEL DOES NOT PRICE, IT REFUSES. Each case is a deployment that either does not
-// start in vLLM v0.31.0 or that this kernel cannot price truthfully, and each sits beside a
+// start in the vLLM release the kernel encodes (blisvllm.BehaviourVersion) or that this kernel cannot price truthfully, and each sits beside a
 // control that differs in the one setting and does start, so a refusal for some other reason
 // cannot pass for the right one.
 func TestWhatTheKernelCannotPriceItRefuses(t *testing.T) {

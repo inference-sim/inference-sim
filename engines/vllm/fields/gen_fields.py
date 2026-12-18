@@ -8,10 +8,13 @@ entry, or a status entry names a field vLLM does not have, so the list is comple
 (VLM-3) and cannot carry a stale entry.
 
 Usage:
-    python3 -I fields/gen_fields.py <vllm-source> fields/status.json > fields.json
-    python3 -I fields/gen_fields.py <vllm-source> fields/status.json --value-classes fields/value_classes.json --check fields.json
+    go run ./cmd/writeas | python3 -I fields/gen_fields.py <vllm-source> fields/status.json --value-classes fields/value_classes.json --write-as /dev/stdin > fields.json
+    go run ./cmd/writeas | python3 -I fields/gen_fields.py <vllm-source> fields/status.json --value-classes fields/value_classes.json --write-as /dev/stdin --check fields.json
     python3 -I fields/gen_fields.py <vllm-source> fields/status.json --value-classes fields/value_classes.json
                                     (also write each modelled and proven-inert field's value_classes, VLM-3)
+    go run ./cmd/writeas | python3 -I fields/gen_fields.py <vllm-source> fields/status.json --write-as /dev/stdin
+                                    (also write each field's write_as: where a scenario states it, as
+                                     `go run ./cmd/writeas` places it, inference-sim/inference-sim#3012)
     python3 -I fields/gen_fields.py <vllm-source> --names           (the derived names, one per line)
     python3 -I fields/gen_fields.py <vllm-source> --env-reads       (each variable read, and where)
 
@@ -26,8 +29,13 @@ Name spaces. A configuration field is named as `vllm serve` accepts it, in snake
     class, named <field>.<subfield>, recursively, and no entry for the object itself. A field
     declared init=False, or typed SkipValidation[...] (set by vLLM's own code, not by a user),
     is not a setting and gets no entry.
+status.json's "extra_config" adds a configuration name the engine block takes that the pinned
+vLLM does not have, keyed by the name, with the reason: a setting that only a named vLLM build
+(the pin plus one open vLLM PR) adds, and vllm_build, which names that build. The block refuses
+each such setting at the pin and takes it under its build, so a tool that checks an engine block
+against this list finds it. A name the pin already derives is refused there: it is vLLM's.
 An environment variable is named as it is read. The list holds every key of vllm/envs.py's
-environment_variables and every variable vLLM v0.32.0 reads by a literal name (READ RULE below).
+environment_variables and every variable the vLLM source reads by a literal name (READ RULE below).
 status.json's "extra_env" adds a variable a reviewer decides belongs in the list although no
 literal read names it.
 
@@ -616,7 +624,7 @@ def rs_call_args(text, open_paren):
 
 def rs_parameter_reads(text, rel, consts, m):
     """A read through a &str parameter of the enclosing function, fn env_limit(name: &str, ...) {
-    std::env::var(name) } (rust/src/text/src/lower/token_ids.rs:63-65@4ba787ec): each call of the
+    std::env::var(name) } (rust/src/text/src/lower/token_ids.rs:87-89@3b3ffc97): each call of the
     function in the same file passes the name, a literal or a const &str, and is a read sited at
     that call. None when the identifier is not such a parameter; a call passing anything else, or
     a function no call in the file reaches, stops the generator."""
@@ -698,11 +706,18 @@ def key(source, name):
 
 
 def field_keys(src, status):
-    """The (source, name) of every field the tree reads; status gives extra_env and dynamic_reads."""
-    return [("config", n) for n in config_names(src)] + [("env", n) for n in env_names(src, status.get("extra_env", []), status.get("dynamic_reads", {}))]
+    """The (source, name) of every field the tree reads; status gives extra_env and dynamic_reads,
+    and extra_config the engine-block names the pin does not have."""
+    config = config_names(src)
+    extra = sorted(status.get("extra_config", {}))
+    clash = sorted(set(extra) & set(config))
+    if clash:
+        raise SystemExit("gen_fields: status.json extra_config names fields the pinned vLLM has; remove them there:\n  "
+                         + "\n  ".join(clash))
+    return [("config", n) for n in config + extra] + [("env", n) for n in env_names(src, status.get("extra_env", []), status.get("dynamic_reads", {}))]
 
 
-def build(src, status, value_classes=None):
+def build(src, status, value_classes=None, write_as=None):
     derived = field_keys(src, status)
     entries = status["fields"]
     missing = [key(s, n) for s, n in derived if key(s, n) not in entries]
@@ -714,6 +729,17 @@ def build(src, status, value_classes=None):
         if stale:
             msg.append("status for %d names vLLM does not read:\n  %s" % (len(stale), "\n  ".join(stale)))
         raise SystemExit("gen_fields: " + "\n".join(msg))
+    if write_as is not None:
+        placed = set(write_as)
+        unplaced = sorted({key(s, n) for s, n in derived} - placed)
+        extra = sorted(placed - {key(s, n) for s, n in derived})
+        if unplaced or extra:
+            msg = []
+            if unplaced:
+                msg.append("the write_as document places no write_as for %d fields:\n  %s" % (len(unplaced), "\n  ".join(unplaced)))
+            if extra:
+                msg.append("the write_as document places %d names vLLM does not read:\n  %s" % (len(extra), "\n  ".join(extra)))
+            raise SystemExit("gen_fields: " + "\n".join(msg) + "\nwrite it with: go run ./cmd/writeas")
     fields = []
     for source, name in sorted(derived, key=lambda x: (x[1], x[0])):
         e = entries[key(source, name)]
@@ -724,6 +750,8 @@ def build(src, status, value_classes=None):
             "evidence": e["evidence"],
             "estimation": e["estimation"],
         }
+        if write_as is not None:
+            f["write_as"] = write_as[key(source, name)]
         if value_classes is not None and e["status"] in ("modelled", "proven_inert"):
             if name not in value_classes:
                 raise SystemExit("gen_fields: %s is %s and fields/value_classes.json has no classes for it" % (name, e["status"]))
@@ -737,7 +765,8 @@ def build(src, status, value_classes=None):
 ORDER = {
     "list": ("kind", "engine", "fields"),
     "engine": ("kind", "version"),
-    "field": ("name", "source", "status", "evidence", "value_classes", "estimation"),
+    "field": ("name", "source", "write_as", "status", "evidence", "value_classes", "estimation"),
+    "write_as": ("in", "path", "from"),
     "value_classes": ("type", "values", "covered", "thresholds", "covered_classes"),
     "threshold": ("value", "closed"),
     "evidence": ("traces", "proof", "issue", "note"),
@@ -759,6 +788,8 @@ def canonical(doc):
     fields = []
     for f in doc["fields"]:
         g = ordered(f, "field")
+        if "write_as" in f:
+            g["write_as"] = ordered(f["write_as"], "write_as")
         g["evidence"] = ordered(f["evidence"], "evidence")
         if "value_classes" in f:
             vc = ordered(f["value_classes"], "value_classes")
@@ -803,6 +834,8 @@ def main(argv):
     ap.add_argument("--check", metavar="FIELDS_JSON")
     ap.add_argument("--value-classes", metavar="VALUE_CLASSES_JSON",
                     help="write each modelled and proven-inert field's value_classes from fields/gen_classes.py's file")
+    ap.add_argument("--write-as", metavar="WRITE_AS_JSON",
+                    help="write each field's write_as from the document `go run ./cmd/writeas` writes (/dev/stdin to pipe it)")
     ap.add_argument("--names", action="store_true", help="print the derived names and exit")
     ap.add_argument("--env-reads", action="store_true", help="print every variable read (READ RULE) and where, then exit")
     a = ap.parse_args(argv)
@@ -827,7 +860,11 @@ def main(argv):
     if a.value_classes:
         with open(a.value_classes, encoding="utf-8") as f:
             classes = {n: r["value_classes"] for n, r in json.load(f)["fields"].items()}
-    out = render(build(a.vllm_source, status, classes))
+    placements = None
+    if a.write_as:
+        with open(a.write_as, encoding="utf-8") as f:
+            placements = json.load(f)["fields"]
+    out = render(build(a.vllm_source, status, classes, placements))
     if a.check:
         with open(a.check, encoding="utf-8") as f:
             have = f.read()

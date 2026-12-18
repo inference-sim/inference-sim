@@ -34,18 +34,20 @@ type Config struct {
 	MaxContextLen      int    `json:"max_context_len"`
 	// PPMaxMicroBatchSize bounds the requests running and admitted together: max_running_requests
 	// divided by the pipeline size (scheduler.py:1237-1244@297e54fd). PPSize above 1 is refused.
-	PPMaxMicroBatchSize int                 `json:"pp_max_micro_batch_size"`
-	PPSize              int                 `json:"pp_size"`
-	MaxReqLen           int                 `json:"max_req_len"`
-	MaxReqInputLen      int                 `json:"max_req_input_len"`
-	IsMixedChunk        bool                `json:"is_mixed_chunk"`
-	Disable             bool                `json:"radix_cache_disabled"`
-	NeedSort            bool                `json:"need_sort"`
-	EOSTokenIDs         []int64             `json:"eos_token_ids"`
-	VocabSize           int                 `json:"vocab_size"`
-	NewTokenRatio       NewTokenRatioConfig `json:"new_token_ratio"`
-	RetractDecodeSteps  int                 `json:"retract_decode_steps"`
-	ClipMaxNewTokens    int                 `json:"clip_max_new_tokens"`
+	PPMaxMicroBatchSize int `json:"pp_max_micro_batch_size"`
+	PPSize              int `json:"pp_size"`
+	// PPAsyncBatchDepth is pp_async_batch_depth; only 0 is modelled (pp.go).
+	PPAsyncBatchDepth  int                 `json:"pp_async_batch_depth,omitempty"`
+	MaxReqLen          int                 `json:"max_req_len"`
+	MaxReqInputLen     int                 `json:"max_req_input_len"`
+	IsMixedChunk       bool                `json:"is_mixed_chunk"`
+	Disable            bool                `json:"radix_cache_disabled"`
+	NeedSort           bool                `json:"need_sort"`
+	EOSTokenIDs        []int64             `json:"eos_token_ids"`
+	VocabSize          int                 `json:"vocab_size"`
+	NewTokenRatio      NewTokenRatioConfig `json:"new_token_ratio"`
+	RetractDecodeSteps int                 `json:"retract_decode_steps"`
+	ClipMaxNewTokens   int                 `json:"clip_max_new_tokens"`
 	// InBatchPrefixCheckThreshold and InBatchPrefixDeprioritizeThreshold are the module constants
 	// of schedule_policy.py:106-117@297e54fd.
 	InBatchPrefixCheckThreshold        int    `json:"in_batch_prefix_check_threshold"`
@@ -171,10 +173,12 @@ type Scheduler struct {
 	waiting []*Req
 	// recvPending are the requests the scheduler has been sent and not yet polled; recvCounter is the recv
 	// skipper's running sum (SchedulerRecvInterval above 1).
-	recvPending   []*Req
-	recvCounter   int
-	running       *Batch
-	last          *Batch
+	recvPending []*Req
+	recvCounter int
+	running     *Batch
+	last        *Batch
+	// pp is the micro-batch state of a pipeline-parallel loop (pp.go); nil without pipeline parallelism.
+	pp            *ppState
 	chunkedReq    *Req
 	newTokenRatio struct{ current float64 }
 	waitTree      simTree
@@ -238,14 +242,15 @@ func New(cfg Config, tree cache.PrefixCache, alloc cache.Allocator, pool cache.R
 		return nil, fmt.Errorf("sched: the %s retraction policy does not exist in SGLang v0.5.23 (choices: length, priority)", cfg.RetractionPolicy)
 	case cfg.DisaggregationMode != "null" && cfg.DisaggregationMode != "" && cfg.pdMode() == "":
 		return nil, fmt.Errorf("sched: disaggregation mode %q does not exist in SGLang (choices: null, prefill, decode)", cfg.DisaggregationMode)
-	case cfg.PPSize > 1:
-		return nil, fmt.Errorf("sched: pipeline parallelism belongs to S37 (%s)", Refusal)
 	case cfg.TreeCache != "UnifiedRadixCache":
 		return nil, refused("tree cache " + cfg.TreeCache)
 	case cfg.Allocator != "TokenToKVPoolAllocator" && cfg.Allocator != "PagedTokenToKVPoolAllocator":
 		return nil, refused("allocator " + cfg.Allocator)
 	case cfg.ChunkedPrefillSize != nil && *cfg.ChunkedPrefillSize <= 0:
 		return nil, fmt.Errorf("sched: a non-positive chunked prefill size is chunked prefill off, which SGLang spells None")
+	}
+	if err := validatePP(cfg); err != nil {
+		return nil, err
 	}
 	if cfg.pdMode() != "" {
 		if err := validatePD(cfg); err != nil {
@@ -262,6 +267,9 @@ func New(cfg Config, tree cache.PrefixCache, alloc cache.Allocator, pool cache.R
 	s := &Scheduler{cfg: cfg, policy: p, tree: tree, alloc: alloc, pool: pool, sampledToken: sampledToken,
 		running: &Batch{}}
 	s.newTokenRatio.current = cfg.NewTokenRatio.Init
+	if cfg.PPSize > 1 {
+		s.pp = newPPState(cfg)
+	}
 	if hp, ok := pool.(*cache.HybridRequestPool); ok {
 		if cfg.Mamba == nil {
 			return nil, fmt.Errorf("sched: a hybrid request pool needs the mamba settings")
@@ -583,6 +591,9 @@ func (s *Scheduler) pdSpin(batch *Batch) {
 
 // isFullyIdle is is_fully_idle (:5337-5365) outside pipeline parallelism and disaggregation.
 func (s *Scheduler) isFullyIdle() bool {
+	if s.pp != nil {
+		return s.ppIdle()
+	}
 	return s.running.IsEmpty() && s.chunkedReq == nil && (s.last == nil || s.last.IsEmpty()) &&
 		(!s.cfg.EnableOverlap || len(s.resultQueue) == 0) && len(s.waiting) == 0
 }
@@ -1098,6 +1109,9 @@ func (s *Scheduler) Step(arrivals []Arrival) (rec StepRecord, err error) {
 	if s.pd != nil {
 		return rec, fmt.Errorf("sched: a %s node runs StepPrefill or StepDecode", s.pd.mode)
 	}
+	if s.pp != nil {
+		return rec, fmt.Errorf("sched: a pipeline-parallel scheduler runs Launch and Complete, not Step (%s)", PPRefusal)
+	}
 	defer func() {
 		if p := recover(); p != nil {
 			if rf, ok := p.(refusal); ok {
@@ -1134,7 +1148,11 @@ func (s *Scheduler) Step(arrivals []Arrival) (rec StepRecord, err error) {
 
 // State reads what the scheduler holds now.
 func (s *Scheduler) State() State {
-	st := State{BatchIsFull: s.running.BatchIsFull, Chunked: ridOrNil(s.chunkedReq),
+	running := s.running
+	if s.pp != nil {
+		running = &Batch{Reqs: s.ppRunning(), BatchIsFull: s.pp.running[s.pp.ptr].BatchIsFull}
+	}
+	st := State{BatchIsFull: running.BatchIsFull, Chunked: ridOrNil(s.chunkedReq),
 		AvailableTokens: s.alloc.AvailableSize(), Evictable: s.tree.EvictableSize(),
 		Protected: s.tree.ProtectedSize(), ReqPoolAvail: s.pool.AvailableSize(),
 		NewTokenRatio: s.newTokenRatio.current, ForwardCt: s.forwardCt, ProcessedTokens: s.processedTokens,
@@ -1142,7 +1160,7 @@ func (s *Scheduler) State() State {
 	for _, r := range s.waiting {
 		st.Waiting = append(st.Waiting, r.RID())
 	}
-	for _, r := range s.running.Reqs {
+	for _, r := range running.Reqs {
 		st.Running = append(st.Running, RunningReq{r.RID(), len(r.C.OutputIDs) + r.OverAccepted, r.C.KV.KVCommittedLen,
 			r.C.KV.KVAllocatedLen, r.C.PrefixLen})
 	}

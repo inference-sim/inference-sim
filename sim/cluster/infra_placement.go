@@ -54,6 +54,9 @@ type pendingInstance struct {
 	gpus        int                // GPUs the instance reserves: its whole parallel layout
 	simCfg      sim.InstanceConfig // per-instance simulator configuration
 	requestedAt int64              // simulation time the placement was first requested
+	// role is the P/D pool a pod an autoscaler added waits to join (0: none). Such a pod also
+	// needs a free rank of its pool, and id is then its name, its ID given at placement (PDRankID).
+	role PoolRole
 }
 
 // ErrNoCapacity is wrapped by the error PlaceInstance returns when no Ready node has room for the
@@ -69,13 +72,15 @@ type PendingPlacement struct {
 	Variant VariantSpec
 	// RequestedAt is the simulation time (microseconds) the placement was first requested.
 	RequestedAt int64
+	// Role is the P/D pool the pod joins once placed; 0 for a pod of no P/D pool.
+	Role PoolRole
 }
 
 // Pending returns the queued placements in arrival order, as a copy.
 func (pm *PlacementManager) Pending() []PendingPlacement {
 	out := make([]PendingPlacement, len(pm.pendingInsts))
 	for i, p := range pm.pendingInsts {
-		out[i] = PendingPlacement{ModelID: p.model, Variant: NewVariantSpec(p.gpuType, p.tpDegree), RequestedAt: p.requestedAt}
+		out[i] = PendingPlacement{ModelID: p.model, Variant: NewVariantSpec(p.gpuType, p.tpDegree), RequestedAt: p.requestedAt, Role: p.role}
 	}
 	return out
 }
@@ -89,6 +94,7 @@ type placedInstance struct {
 	gpuType  string             // gpu_type from the matched pool config
 	tpDegree int                // tensor-parallel degree from the pending instance request
 	simCfg   sim.InstanceConfig // per-instance simulator configuration
+	role     PoolRole           // the P/D pool the pod joins (0: none); id then names its rank
 }
 
 // NewPlacementManager creates a PlacementManager from the given node pool configs.
@@ -659,6 +665,14 @@ func (pm *PlacementManager) MarkNodeReady(nodeID string) error {
 // NodeReadyEvent. This ensures O(pending) per call with no unbounded retry.
 // Returns the list of instances that were successfully placed, with their node and GPU assignments.
 func (pm *PlacementManager) RetryPendingInstances() []placedInstance {
+	return pm.retryPending(nil, nil)
+}
+
+// retryPending is RetryPendingInstances for pending pods whose ID is given at placement. Before a
+// queued pod is tried, claim (when set) returns the ID it is placed under, or false to leave it
+// queued in its place; once it is placed, took (when set) is told, before the next pod is
+// claimed. Nil claim places every pod under its queued ID.
+func (pm *PlacementManager) retryPending(claim func(pendingInstance) (InstanceID, bool), took func(pendingInstance, InstanceID)) []placedInstance {
 	if len(pm.pendingInsts) == 0 {
 		return nil
 	}
@@ -668,9 +682,20 @@ func (pm *PlacementManager) RetryPendingInstances() []placedInstance {
 	i := 0
 	for i < len(pm.pendingInsts) && i < maxIter {
 		p := pm.pendingInsts[i]
-		nodeID, gpuIDs, matchedGPUType, err := pm.PlaceInstance(p.id, p.model, p.gpuType, p.gpus)
+		id := p.id
+		if claim != nil {
+			var ok bool
+			if id, ok = claim(p); !ok {
+				i++
+				continue
+			}
+		}
+		nodeID, gpuIDs, matchedGPUType, err := pm.PlaceInstance(id, p.model, p.gpuType, p.gpus)
 		if err == nil {
-			nowPlaced = append(nowPlaced, placedInstance{id: p.id, nodeID: nodeID, gpuIDs: gpuIDs, model: p.model, gpuType: matchedGPUType, tpDegree: p.tpDegree, simCfg: p.simCfg})
+			if took != nil {
+				took(p, id)
+			}
+			nowPlaced = append(nowPlaced, placedInstance{id: id, nodeID: nodeID, gpuIDs: gpuIDs, model: p.model, gpuType: matchedGPUType, tpDegree: p.tpDegree, simCfg: p.simCfg, role: p.role})
 			// Remove from pending, keeping the rest in arrival order: placements are retried in
 			// the order they were requested (#741), so the queue is never reordered by a removal.
 			pm.pendingInsts = slices.Delete(pm.pendingInsts, i, i+1)
@@ -700,6 +725,25 @@ func (pm *PlacementManager) AddPendingAt(id InstanceID, model, gpuType string, t
 		simCfg:      simCfg,
 		requestedAt: at,
 	})
+}
+
+// addPendingPD queues a pod of a P/D pool under its name: it is placed once a rank of role's pool
+// and GPUs are free, under the ID its rank gives it (PDRankID).
+func (pm *PlacementManager) addPendingPD(name InstanceID, role PoolRole, model, gpuType string, tpDegree, gpus int, simCfg sim.InstanceConfig, at int64) {
+	pm.AddPendingAt(name, model, gpuType, tpDegree, gpus, simCfg, at)
+	pm.pendingInsts[len(pm.pendingInsts)-1].role = role
+}
+
+// cancelNewestPendingPD removes the newest Pending pod of model's role pool, reporting whether
+// there was one.
+func (pm *PlacementManager) cancelNewestPendingPD(model string, role PoolRole) bool {
+	for i := len(pm.pendingInsts) - 1; i >= 0; i-- {
+		if p := pm.pendingInsts[i]; p.role == role && p.model == model {
+			pm.pendingInsts = slices.Delete(pm.pendingInsts, i, i+1)
+			return true
+		}
+	}
+	return false
 }
 
 // SampleLoadingDelay samples and returns a loading delay in microsecond ticks.

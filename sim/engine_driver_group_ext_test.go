@@ -30,8 +30,8 @@ func externalDPGroupEngine(t *testing.T, dp int) *vllm.DPGroup {
 func externalDPGroupEngineAsync(t *testing.T, dp int, async bool) *vllm.DPGroup {
 	t.Helper()
 	src := fmt.Sprintf("block_size: 16\nmax_num_seqs: 8\nmax_num_batched_tokens: 256\nmax_model_len: 512\n"+
-		"num_gpu_blocks: 400\nuse_v2_model_runner: %t\nasync_scheduling: %t\npipeline_parallel_size: 1\n"+
-		"enable_prefix_caching: true\ndata_parallel_size: %d\ndata_parallel_external_lb: true\n", async, async, dp)
+		"num_gpu_blocks: 400\nasync_scheduling: %t\npipeline_parallel_size: 1\n"+
+		"enable_prefix_caching: true\ndata_parallel_size: %d\ndata_parallel_external_lb: true\n", async, dp)
 	var n yaml.Node
 	if err := yaml.Unmarshal([]byte(src), &n); err != nil {
 		t.Fatal(err)

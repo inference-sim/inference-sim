@@ -12,40 +12,41 @@ import (
 )
 
 // ConnectorOptions are the KV connector options a deployment states, from vLLM's
-// kv_transfer_config (vllm/config/kv_transfer.py@5df63a72) and its kv_connector_extra_config,
+// kv_transfer_config (KVTransferConfig, vllm/config/kv_transfer.py:85-219@3b3ffc97) and its kv_connector_extra_config,
 // each read by the connector named. Typed rather than a free map, so a misspelled option fails
 // to load instead of being dropped. Every one is a tri-state request: nil is the connector's
 // default.
 type ConnectorOptions struct {
 	// LoadAsync loads a hit asynchronously (MooncakeStoreConnector, default true:
-	// vllm/distributed/kv_transfer/kv_connector/v1/mooncake/store/worker.py:1397@5df63a72).
+	// vllm/distributed/kv_transfer/kv_connector/v1/mooncake_store/worker.py:1723@3b3ffc97).
 	LoadAsync *bool `yaml:"load_async,omitempty"`
 	// LookupAsync looks a prefix up without blocking the scheduler (MooncakeStoreConnector,
-	// default false: .../mooncake/store/scheduler.py:147@5df63a72).
+	// default false: .../mooncake_store/scheduler.py:128@3b3ffc97).
 	LookupAsync *bool `yaml:"lookup_async,omitempty"`
 	// EnableOffload writes KV to the store as well as reading it (Mooncake's store config,
-	// default false: vllm/distributed/mooncake_store.py:37,66@5df63a72).
+	// default false: vllm/distributed/mooncake_store.py:37,81@3b3ffc97).
 	EnableOffload *bool `yaml:"enable_offload,omitempty"`
 	// EnableCrossLayersBlocks stores one block across all layers rather than per layer
-	// (MooncakeStoreConnector's layout check, .../mooncake/store/worker.py:1553@5df63a72).
+	// (MooncakeStoreConnector's layout check, where it is a fallback reason,
+	// .../mooncake_store/worker.py:1969-1972@3b3ffc97).
 	EnableCrossLayersBlocks *bool `yaml:"enable_cross_layers_blocks,omitempty"`
 	// LazyOffload defers a CPU write until a block is evicted (SimpleCPUOffloadConnector,
-	// default false: .../simple_cpu_offload_connector.py:104@5df63a72).
+	// default false: .../simple_cpu_offload_connector.py:134@3b3ffc97).
 	LazyOffload *bool `yaml:"lazy_offload,omitempty"`
 	// BlocksPerChunk groups GPU blocks into one offload chunk (OffloadingConnector,
-	// .../offloading/config.py:99-112@5df63a72). Zero means unset; a stated one is positive.
+	// .../offloading/config.py:108-121@3b3ffc97). Zero means unset; a stated one is positive.
 	BlocksPerChunk int `yaml:"blocks_per_chunk,omitempty"`
 	// KVLoadFailurePolicy is what a failed KV load does: "recompute" the failed blocks, or
-	// "fail" the request, the default (vllm/config/kv_transfer.py:88@5df63a72).
+	// "fail" the request, the default (vllm/config/kv_transfer.py:117@3b3ffc97).
 	KVLoadFailurePolicy string `yaml:"kv_load_failure_policy,omitempty"`
 	// SecondaryTiers are TieringOffloadingSpec's tiers that sit on no catalog device, stated as vLLM
-	// states them in kv_connector_extra_config.secondary_tiers (tiering/spec.py:316-318@4ba787ec): a
-	// p2p tier, the host memory of a peer instance (tiering/p2p/manager.py:232-246). A tier on a
+	// states them in kv_connector_extra_config.secondary_tiers (tiering/spec.py:367-369@3b3ffc97): a
+	// p2p tier, the host memory of a peer instance (P2PSecondaryTierManager, tiering/p2p/manager.py:226-244@3b3ffc97). A tier on a
 	// device (fs, obj) is one of the offload block's tiers instead.
 	SecondaryTiers []map[string]any `yaml:"secondary_tiers,omitempty"`
 }
 
-// kvLoadFailurePolicies is vLLM v0.32.0's closed literal (vllm/config/kv_transfer.py:117@0fda86a3).
+// kvLoadFailurePolicies is vLLM's closed literal (vllm/config/kv_transfer.py:117@3b3ffc97).
 var kvLoadFailurePolicies = map[string]bool{"recompute": true, "fail": true}
 
 // DecodeConnectorOptions opens an offload's connector options strictly, as Decode opens an

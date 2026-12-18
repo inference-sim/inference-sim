@@ -34,7 +34,7 @@ type FieldList struct {
 type Engine struct {
 	// Kind is the engine kind the repository registers, for example "vllm".
 	Kind string `json:"kind" yaml:"kind"`
-	// Version is the upstream release, for example "0.32.0".
+	// Version is the upstream release, for example "0.35.0".
 	Version string `json:"version" yaml:"version"`
 }
 
@@ -45,6 +45,12 @@ type Field struct {
 	Name string `json:"name" yaml:"name"`
 	// Source says which kind of name Name is.
 	Source Source `json:"source" yaml:"source"`
+	// WriteAs says where a scenario states the field's value, so a tool that writes scenarios
+	// learns it from the list and keeps no copy of the engine's rules. The engine derives it
+	// from the keys its engine block takes. It was added to the list after the list's first
+	// form, so it is optional: a list written before it still parses (SUB-1). An engine that
+	// publishes it states it on every entry.
+	WriteAs *WriteAs `json:"write_as,omitempty" yaml:"write_as,omitempty"`
 	// Status is how the engine port treats the field.
 	Status Status `json:"status" yaml:"status"`
 	// Evidence supports Status. Exactly one of its keys is set, the one Status requires.
@@ -66,6 +72,39 @@ const (
 	SourceConfig Source = "config"
 	// SourceEnv is an environment variable.
 	SourceEnv Source = "env"
+)
+
+// WriteAs is where a scenario states a field's value.
+type WriteAs struct {
+	// In is the part of the scenario that takes the value.
+	In Placement `json:"in" yaml:"in"`
+	// Path is the dotted path of the key under In: each dot is one level of nesting, so
+	// "quantization_config.moe.weight" is written quantization_config: {moe: {weight: ...}}.
+	// For PlacementFlag it is the command-line option, "--api-server-count". Required with
+	// engine, engine.env, pool.parallel and flag; not allowed with derived and none.
+	Path string `json:"path,omitempty" yaml:"path,omitempty"`
+	// From is the scenario setting the engine derives the value from, as a dotted path of the
+	// Deployment document in which "pool" is the pool's own block: "pd_transfer.connector",
+	// "pool.role". Required with derived, and not allowed with any other placement.
+	From string `json:"from,omitempty" yaml:"from,omitempty"`
+}
+
+// Placement is the part of a scenario that takes a field's value.
+type Placement string
+
+const (
+	// PlacementEngine: a key of the pool's engine block, at Path.
+	PlacementEngine Placement = "engine"
+	// PlacementEngineEnv: a key of the engine block's env map; Path is the variable.
+	PlacementEngineEnv Placement = "engine.env"
+	// PlacementPoolParallel: a key of the pool's parallel block, at Path.
+	PlacementPoolParallel Placement = "pool.parallel"
+	// PlacementFlag: a command-line option of the simulator; Path is the option.
+	PlacementFlag Placement = "flag"
+	// PlacementDerived: no key states it; the engine derives it from the setting From names.
+	PlacementDerived Placement = "derived"
+	// PlacementNone: no scenario key takes the field, and the engine refuses it at its name.
+	PlacementNone Placement = "none"
 )
 
 // Status is how the engine port treats a field (design VLM-3).

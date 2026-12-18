@@ -13,8 +13,8 @@ import (
 
 // multiBlock states vLLM's MultiConnector over the named children, in the order vLLM tries them: the
 // first that reports matched tokens loads a request's KV (vllm/distributed/kv_transfer/kv_connector/v1/
-// multi_connector.py:451-473@4ba787ec). Each child is a KVTransferConfig object under
-// kv_connector_extra_config.connectors (:244-249), the offloading child with its CPU tier as
+// multi_connector.py:527-549@3b3ffc97). Each child is a KVTransferConfig object under
+// kv_connector_extra_config.connectors (:317-321), the offloading child with its CPU tier as
 // cpu_bytes_to_use; kv_offload carries only what vLLM derives from the model.
 func multiBlock(order string) string {
 	var kids []string
@@ -269,7 +269,7 @@ func TestMultiConnectorRefusals(t *testing.T) {
 // kv_connector_extra_config.connectors, a list of child KVTransferConfig objects. Every connector
 // the MultiConnector oracle runs on vLLM's real MultiConnector (oracle/scenarios/multiconnector) is
 // taken verbatim, only its top-level key spelling (connector for kv_connector) changed, and must
-// reach the children and order vLLM builds from it (multi_connector.py:235-258@4ba787ec), each
+// reach the children and order vLLM builds from it (multi_connector.py:308-330@3b3ffc97), each
 // child under its own kv_role.
 func TestMultiConnectorTakesVLLMsNestedChildConfigs(t *testing.T) {
 	files, err := filepath.Glob("../../oracle/scenarios/multiconnector/*.json")
@@ -325,5 +325,27 @@ func TestMultiConnectorNIXLChildKeepsItsOwnRole(t *testing.T) {
 	r.RemoteDecode, r.MaxOutputTokens = true, 1
 	if err := e.Add(r, 0); err == nil || !strings.Contains(err.Error(), "kv_producer") {
 		t.Fatalf("a prefill leg on a kv_consumer NIXL child: %v, want a refusal naming kv_producer", err)
+	}
+}
+
+// A MultiConnector is a KV consumer when one of its children is: its own kv_role is not passed on,
+// so only its children's count (KVTransferConfig._connector_roles, vllm/config/kv_transfer.py:151-168
+// @3b3ffc97). The offloading child is kv_both, so with async scheduling the scheduler defers
+// freeing a finished request's blocks (defer_block_free, vllm/v1/core/sched/scheduler.py:208-216)
+// even when the wrapper and the NIXL child are kv_producer. The fuzz case that found it:
+// mfuzz-40030 (seed 40030 of oracle/gen_multiconnector_fuzz.py), step 1.
+func TestMultiConnectorConsumerRoleIsItsChildrens(t *testing.T) {
+	for _, order := range []string{nixlFirst, offloadFirst} {
+		for _, async := range []bool{true, false} {
+			blk := strings.Replace(multiBlock(order), "{kv_connector: NixlConnector, kv_role: kv_both}",
+				"{kv_connector: NixlConnector, kv_role: kv_producer}", 1)
+			blk = strings.Replace(blk, "connector: MultiConnector, kv_role: kv_both", "connector: MultiConnector, kv_role: kv_producer", 1)
+			if async {
+				blk += "async_scheduling: true\n"
+			}
+			if got := mustEngine(t, blk).s.DefersBlockFree(); got != async {
+				t.Errorf("%s, async scheduling %t: defer_block_free %t, want %t", order, async, got, async)
+			}
+		}
 	}
 }

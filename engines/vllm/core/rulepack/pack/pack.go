@@ -3,7 +3,7 @@
 // Package pack is the shape of a vLLM rules pack: one release's accepted values, its
 // defaults and its version-scoped checks, as data (Pack), and the behaviour a consumer
 // resolves against it. It implements blis-schemas' engine-neutral rules.EngineRules. The
-// packs themselves (v0_29, v0_31, v0_32) declare their data with it.
+// pin's pack (v0_35) declares its data with it.
 //
 // It moved from blis-schemas, which keeps only the engine-neutral contract (GOAL.md phase 2b).
 package pack
@@ -59,12 +59,15 @@ type Pack struct {
 	// AutoAll2AllBackend is the backend an unstated or "auto" all2all_backend runs when the
 	// default is "auto" (vllm/config/parallel.py _resolve_all2all_backend). Empty where the
 	// default is a concrete backend.
-	AutoAll2AllBackend    string
+	AutoAll2AllBackend string
+	// OneSidedAll2All is the release's rule for when "auto" runs flashinfer_nvlink_one_sided
+	// (ResolveAll2AllBackend); nil where "auto" always runs AutoAll2AllBackend.
+	OneSidedAll2All       *OneSidedAll2All
 	All2AllBackendRenames map[string]string
 	// SelfCommunicatingMoEBackends are the MoE backends that dispatch and combine tokens inside
 	// their own kernels (the FlashInfer MoE-EP megakernels), which the engine binds to
 	// all2all_backend passthrough when the backend is left at its default
-	// (bind_passthrough_all2all_backend, vllm/config/kernel.py:194-227@4ba787ec). Empty for a
+	// (bind_passthrough_all2all_backend, vllm/config/kernel.py:223-256@3b3ffc97). Empty for a
 	// release without the binding (a pack built for a test).
 	SelfCommunicatingMoEBackends map[string]bool
 
@@ -212,7 +215,7 @@ func (p *Pack) ResolvedAll2AllBackend(backend, moeBackend string) string {
 }
 
 // All2AllBindingRefusal is what vLLM's bind_passthrough_all2all_backend refuses for a stated
-// all2all_backend beside a stated MoE backend (vllm/config/kernel.py:206-227), or "" when it
+// all2all_backend beside a stated MoE backend (vllm/config/kernel.py:236-257@3b3ffc97), or "" when it
 // accepts the pair or this release has no such binding: an all2all_backend other than the default
 // or passthrough beside a MoE backend that dispatches and combines itself, and passthrough beside
 // any other MoE backend. The rules pack and the lowering both ask here, so the two cannot drift.
@@ -224,12 +227,12 @@ func (p *Pack) All2AllBindingRefusal(backend, moeBackend string) string {
 	switch self := p.SelfCommunicatingMoEBackends[NormalizeMoEBackend(moeBackend)]; {
 	case self && stated != p.EffectiveAll2AllBackend("") && stated != "passthrough":
 		return fmt.Sprintf("all2all_backend %q beside moe_backend %q: the MoE backend dispatches and combines itself, "+
-			"and vLLM refuses any explicit all2all_backend with it; leave all2all_backend unset "+
-			"(vllm/config/kernel.py:206-215)", backend, moeBackend)
+			"and vLLM refuses any all2all_backend but allgather_reducescatter or passthrough with it; "+
+			"leave all2all_backend unset (vllm/config/kernel.py:235-244@3b3ffc97)", backend, moeBackend)
 	case !self && stated == "passthrough":
 		return fmt.Sprintf("all2all_backend passthrough beside moe_backend %q: passthrough is valid only beside a MoE backend "+
 			"that dispatches and combines itself, and vLLM refuses it otherwise "+
-			"(vllm/config/kernel.py:216-227)", moeBackend)
+			"(vllm/config/kernel.py:252-257@3b3ffc97)", moeBackend)
 	}
 	return ""
 }

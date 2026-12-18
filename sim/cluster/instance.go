@@ -528,6 +528,10 @@ func (i *InstanceSimulator) ReleaseHeldKV(req *sim.Request, now int64) {
 // pool's numbering; nil when it states nothing.
 func (i *InstanceSimulator) HandoffAt(req *sim.Request) *plan.Endpoint { return i.drv.HandoffAt(req) }
 
+// HandoffTokens are the prompt tokens this instance's engine says req's prefill computed
+// (engine.Handoff.Tokens); 0 when it states none.
+func (i *InstanceSimulator) HandoffTokens(req *sim.Request) int { return i.drv.HandoffTokens(req) }
+
 // KVBlocksOf returns the GPU blocks req holds on this instance (the store's own slice).
 func (i *InstanceSimulator) KVBlocksOf(req *sim.Request) []int64 {
 	return i.drv.HandoffBlocks(req) // the KV its engine holds for the pull (Result.Handoffs)
@@ -551,11 +555,11 @@ func (i *InstanceSimulator) InjectDecodeOnline(req *sim.Request, clusterTime int
 	i.drv.LandRemote(req, clusterTime)
 }
 
-// DrainWaitQueue extracts all pending (queued but not yet scheduled) requests
-// from the instance's wait queue and returns them.
+// DrainWaitQueue extracts the pending (queued, never started) requests from the instance's
+// wait queue, except those keep names, and returns them (sim.EngineDriver.DrainWaiting).
 // Used by DrainRedirect to re-inject requests elsewhere.
-func (i *InstanceSimulator) DrainWaitQueue() []*sim.Request {
-	return i.drv.DrainWaiting(i.drv.Clock)
+func (i *InstanceSimulator) DrainWaitQueue(keep func(*sim.Request) bool) []*sim.Request {
+	return i.drv.DrainWaiting(i.drv.Clock, keep)
 }
 
 // Abandon drops every request this instance holds, for an IMMEDIATE drain (sim.EngineDriver.Abandon),
@@ -579,9 +583,9 @@ func (i *InstanceSimulator) EvictRequest(req *sim.Request, now int64) bool {
 
 // AddRemote hands the instance's engine a decode sub-request whose transfer may start, at now
 // (sim.EngineDriver.AddRemote): the engine holds it and starts its pull by its own admission
-// rule, from the prefill instance at peer.
-func (i *InstanceSimulator) AddRemote(req *sim.Request, peer plan.Endpoint, now int64) {
-	i.drv.AddRemote(req, peer, now)
+// rule, from the prefill instance at peer, which computed remoteTokens of the prompt.
+func (i *InstanceSimulator) AddRemote(req *sim.Request, peer plan.Endpoint, remoteTokens int, now int64) {
+	i.drv.AddRemote(req, peer, remoteTokens, now)
 }
 
 // setPullPriced installs the cluster's handling of a pull the instance's engine starts, which the
@@ -682,12 +686,6 @@ func (i *InstanceSimulator) SetRunStateHook(h func(req *sim.Request, running boo
 	i.drv.OnRunState = h
 }
 
-// ForgetRequest drops a request's per-request record from the engine's metrics, for a request
-// drained away to another instance (the destination re-registers it).
-func (i *InstanceSimulator) ForgetRequest(id string) {
-	delete(i.drv.Metrics.Requests, id)
-}
-
 // AdapterCapacity returns the resident LoRA adapter slots (vLLM max_loras), 0 when LoRA is inert.
 func (i *InstanceSimulator) AdapterCapacity() int {
 	return i.drv.AdapterCapacity()
@@ -696,3 +694,8 @@ func (i *InstanceSimulator) AdapterCapacity() int {
 // AdapterPins is how many of the instance's requests pin each LoRA adapter's resident slot (nil
 // when LoRA is inert): an eviction must release its victim's pin (INV-L5).
 func (i *InstanceSimulator) AdapterPins() map[string]int { return i.drv.AdapterPins() }
+
+// Driver returns the instance's engine driver, nil for an instance built with no engine. A
+// caller that reads an instance's host facts (sim.EngineDriver.HostFacts) or summarizes its
+// engine's schedule (sim.SummarizeEngine) reaches the instance's engine through it.
+func (i *InstanceSimulator) Driver() *sim.EngineDriver { return i.drv }

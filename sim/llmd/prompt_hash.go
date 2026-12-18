@@ -36,7 +36,7 @@ func hashBlock(prevHash string, tokens []sim.TokenID) string {
 // identityRoot is the start of the prefix chain of blocks an engine keys with an adapter and extra
 // keys besides their tokens: "" for none, which leaves the chain as it was for a base-model request.
 // adapter is the stored block's LoRAName (the request's adapter), keys its ExtraKeys. The adapter
-// enters the root once, whichever way the engine writes it into the keys (vLLM v0.32.0's
+// enters the root once, whichever way the engine writes it into the keys (vLLM's, at 3b3ffc97,
 // ("lora", name, path), or the bare name), so the router-side prompt, which knows only the adapter,
 // and the engine's events name one chain; the rest of the keys (a cache salt, multimodal
 // identifiers) enter as they are. Equal identities give equal roots and different ones different

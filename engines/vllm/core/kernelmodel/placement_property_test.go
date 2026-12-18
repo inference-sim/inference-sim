@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/inference-sim/inference-sim/engines/vllm/core/placement"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/deployment"
 	"pgregory.net/rapid"
 )
@@ -65,6 +66,70 @@ func TestPlacementAndHandoffLaws(t *testing.T) {
 			rt.Fatalf("moving %d tokens cost %d ticks, less than %d tokens' %d", b, pb, a, pa)
 		}
 	})
+}
+
+func TestExplicitPlacementSharesNodeWithoutSharingGPUCapacity(t *testing.T) {
+	prefill, decode := pdFixtureWithExplicitPlacements(t)
+	for _, m := range []*Model{prefill, decode} {
+		if m.RankCapacity() != 1 || m.GroupCapacity() != 1 {
+			t.Fatalf("pool %s capacities are rank=%d group=%d, want one each", m.Role(), m.RankCapacity(), m.GroupCapacity())
+		}
+		endpoint, nodes, _ := m.EndpointPlacement(0)
+		group, groupNodes, _ := m.EndpointGroupPlacement(0)
+		if endpoint.Node != 0 || nodes != 1 || group != endpoint || groupNodes != 1 {
+			t.Fatalf("explicit endpoint and group placement differ: endpoint=%+v/%d group=%+v/%d", endpoint, nodes, group, groupNodes)
+		}
+		for _, engine := range []placement.Placement{m.EnginePlacementOf(0), m.EngineGroupPlacementOf(0)} {
+			if engine.Node != 0 || engine.Nodes != 1 || len(engine.NodeRacks) != 1 || engine.NodeRacks[0] != 0 {
+				t.Fatalf("explicit engine placement must map physical node 0 to pool node 0: %+v", engine)
+			}
+		}
+	}
+	if prefill.PlacementOf(0) == decode.PlacementOf(0) {
+		t.Fatal("prefill and decode must retain distinct pool identities")
+	}
+	from, same := prefill.PlacementOf(0), decode.PlacementOf(0)
+	remote := same
+	remote.Node, remote.Rack = 1, 1
+	if localCost, remoteCost := prefill.PDTransferTicks(4096, from, same), prefill.PDTransferTicks(4096, from, remote); localCost >= remoteCost {
+		t.Fatalf("same-node transfer should cost less than remote transfer, got %d ticks versus %d", localCost, remoteCost)
+	}
+}
+
+func pdFixtureWithExplicitPlacements(t *testing.T) (prefill, decode *Model) {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join("../../testdata/scenarios", "glm-5-h200-3p1d-ib.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := string(raw)
+	for _, replacement := range [][2]string{
+		{"  nodes: 4\n", "  nodes: 1\n"},
+		{"    nodes: 3\n", "    nodes: 1\n"},
+		{"      tp: 8\n", "      tp: 1\n"},
+		{"      tp: 8\n", "      tp: 1\n"},
+		{"  - role: prefill\n    nodes: 1\n", "  - role: prefill\n    nodes: 1\n    gpu_placements: [{node: 0, gpu: 0}]\n"},
+		{"  - role: decode\n    nodes: 1\n", "  - role: decode\n    nodes: 1\n    gpu_placements: [{node: 0, gpu: 1}]\n"},
+		{"  fabric: ib-400g\n", "  fabric: roce-200g\n"},
+	} {
+		if !strings.Contains(body, replacement[0]) {
+			t.Fatalf("fixture is missing %q", strings.TrimSpace(replacement[0]))
+		}
+		body = strings.Replace(body, replacement[0], replacement[1], 1)
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "explicit.yaml"), []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r := repos()
+	r.Scenarios = dir
+	if prefill, err = OpenRole("explicit.yaml", r, deployment.RolePrefill); err != nil {
+		t.Fatal(err)
+	}
+	if decode, err = OpenRole("explicit.yaml", r, deployment.RoleDecode); err != nil {
+		t.Fatal(err)
+	}
+	return prefill, decode
 }
 
 // pdFixtureWithFabric opens the 3P1D fixture's prefill and decode pools with cluster.fabric

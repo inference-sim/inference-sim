@@ -176,6 +176,7 @@ func nonPayloadStdoutLines(stdout string) []string {
 // because "the state parsed correctly" is exactly the weaker claim that passed while the leak
 // shipped. The `current` and `merged` cases are the two the merge actually printed on.
 func TestUpdateBranchStdoutCarriesOnlyGitHubOutputGrammar(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name  string
 		setup func(t *testing.T) (work, branch string)
@@ -222,6 +223,7 @@ func TestUpdateBranchStdoutCarriesOnlyGitHubOutputGrammar(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			work, branch := tc.setup(t)
 			stdout, state, _, code := runStateScriptRaw(t, work, "deliver-update-branch.sh", branch)
 			if code != 0 {
@@ -251,6 +253,7 @@ func TestUpdateBranchStdoutCarriesOnlyGitHubOutputGrammar(t *testing.T) {
 // state lives. The assertion is on raw stdout, and the `merged` gate makes it non-vacuous — without
 // it the test would pass on any path that never reaches the push.
 func TestUpdateBranchStdoutStaysCleanWhenAGitHookWritesToStdout(t *testing.T) {
+	t.Parallel()
 	work, branch := deliveryRepos(t)
 	advanceMain(t, work, branch, "unrelated.md", "main moved on\n")
 
@@ -298,6 +301,7 @@ func remoteTip(t *testing.T, work, branch string) string {
 // must be distinguishable from a failure — a round that reports "unknown" here would send a
 // perfectly healthy delivery to the agent to redo work that was not needed.
 func TestUpdateBranchAlreadyCurrent(t *testing.T) {
+	t.Parallel()
 	work, branch := deliveryRepos(t)
 	tipBefore := remoteTip(t, work, branch)
 
@@ -320,6 +324,7 @@ func TestUpdateBranchAlreadyCurrent(t *testing.T) {
 // this step, with no agent involved. This is the case that silently no-op'd on #1778, and it is
 // the majority of rounds, so it must not depend on anything an agent chooses to do.
 func TestUpdateBranchMergesAndPushesCleanDrift(t *testing.T) {
+	t.Parallel()
 	work, branch := deliveryRepos(t)
 	advanceMain(t, work, branch, "unrelated.md", "main moved on\n")
 	tipBefore := remoteTip(t, work, branch)
@@ -355,6 +360,7 @@ func TestUpdateBranchMergesAndPushesCleanDrift(t *testing.T) {
 // half-merged tree would break the agent's `gh pr checkout` and turn a resolvable conflict into a
 // confusing checkout failure.
 func TestUpdateBranchReportsAConflictAndLeavesTheTreeClean(t *testing.T) {
+	t.Parallel()
 	work, branch := deliveryRepos(t)
 	// main edits the SAME line the PR edited — the shape of the real #1778 CLAUDE.md conflict.
 	advanceMain(t, work, branch, "CLAUDE.md", "line one — main's change\nline two\n")
@@ -387,6 +393,7 @@ func TestUpdateBranchReportsAConflictAndLeavesTheTreeClean(t *testing.T) {
 // anywhere, so it reports `unknown` and leaves the working tree exactly as it found it — proven
 // here by dirtying a tracked file over a drift that WOULD otherwise merge cleanly.
 func TestUpdateBranchRefusesADirtyWorktreeAndPreservesTheEdit(t *testing.T) {
+	t.Parallel()
 	work, branch := deliveryRepos(t)
 	advanceMain(t, work, branch, "unrelated.md", "main moved on\n") // a merge here would be clean
 	tipBefore := remoteTip(t, work, branch)
@@ -417,6 +424,7 @@ func TestUpdateBranchRefusesADirtyWorktreeAndPreservesTheEdit(t *testing.T) {
 // git forbids only NUL in a path, so the newline-delimited transport must carry spaces and commas
 // through untouched (an earlier comma-join + whitespace-split mangled them).
 func TestUpdateBranchNamesAConflictingPathWithSpaceAndComma(t *testing.T) {
+	t.Parallel()
 	requireGit(t)
 	root := t.TempDir()
 	remote := filepath.Join(root, "remote.git")
@@ -454,6 +462,7 @@ func TestUpdateBranchNamesAConflictingPathWithSpaceAndComma(t *testing.T) {
 // An unreachable origin is `unknown` — never `current` (which would claim the branch is up to
 // date) and never `conflicting` (which would stop the delivery for a human over an outage).
 func TestUpdateBranchUnreachableOriginIsUnknown(t *testing.T) {
+	t.Parallel()
 	work, branch := deliveryRepos(t)
 	gitCmd(t, work, "remote", "set-url", "origin", filepath.Join(work, "..", "does-not-exist.git"))
 
@@ -470,6 +479,7 @@ func TestUpdateBranchUnreachableOriginIsUnknown(t *testing.T) {
 }
 
 func TestUpdateBranchRequiresABranchArgument(t *testing.T) {
+	t.Parallel()
 	work, _ := deliveryRepos(t)
 	if _, _, code := runStateScript(t, work, "deliver-update-branch.sh"); code != 2 {
 		t.Errorf("exit %d with no branch argument, want 2 (a wiring error, not a state)", code)
@@ -480,6 +490,7 @@ func TestUpdateBranchRequiresABranchArgument(t *testing.T) {
 // claude-code-action and the workflow's own checkout does not have that commit. A check that read
 // the local HEAD would report a resolved conflict as still conflicting and stop a healthy delivery.
 func TestConflictCheckReadsTheRemoteTipNotTheLocalCheckout(t *testing.T) {
+	t.Parallel()
 	work, branch := deliveryRepos(t)
 	advanceMain(t, work, branch, "CLAUDE.md", "line one — main's change\nline two\n")
 
@@ -515,6 +526,7 @@ func TestConflictCheckReadsTheRemoteTipNotTheLocalCheckout(t *testing.T) {
 // signal that makes #1758(b) hold without depending on the agent: the caller posts the naming
 // comment from `files` and withholds the hand-back.
 func TestConflictCheckNamesAnUnresolvedConflict(t *testing.T) {
+	t.Parallel()
 	work, branch := deliveryRepos(t)
 	advanceMain(t, work, branch, "CLAUDE.md", "line one — main's change\nline two\n")
 
@@ -534,6 +546,7 @@ func TestConflictCheckNamesAnUnresolvedConflict(t *testing.T) {
 // delimiter that survives a git path containing a space or comma, so the transport is one path per
 // line rather than a comma- or space-joined single line that could not be split back losslessly.
 func TestConflictCheckEmitsMultiplePathsOnePerLine(t *testing.T) {
+	t.Parallel()
 	work, branch := deliveryRepos(t)
 
 	// Both sides touch two files.
@@ -565,6 +578,7 @@ func TestConflictCheckEmitsMultiplePathsOnePerLine(t *testing.T) {
 // on positive evidence of a conflict; treating "could not tell" as a conflict would stop healthy
 // deliveries at needs-human over a transient fetch failure.
 func TestConflictCheckMissingBranchIsUnknownNotConflicting(t *testing.T) {
+	t.Parallel()
 	work, _ := deliveryRepos(t)
 
 	state, files, code := runStateScript(t, work, "deliver-conflict-check.sh", "deliver/issue-999")
@@ -583,6 +597,7 @@ func TestConflictCheckMissingBranchIsUnknownNotConflicting(t *testing.T) {
 }
 
 func TestConflictCheckRequiresABranchArgument(t *testing.T) {
+	t.Parallel()
 	work, _ := deliveryRepos(t)
 	if _, _, code := runStateScript(t, work, "deliver-conflict-check.sh"); code != 2 {
 		t.Errorf("exit %d with no branch argument, want 2", code)

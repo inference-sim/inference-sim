@@ -9,14 +9,15 @@ import (
 	"testing"
 
 	"github.com/inference-sim/inference-sim/engines/vllm/internal/testgz"
+	"github.com/inference-sim/inference-sim/engines/vllm/internal/upstream"
 )
 
-// The Mamba oracle is vLLM v0.34.0's own Scheduler and OffloadingConnectorScheduler over KV cache
-// groups that include Mamba align state (oracle/run_offloading_mamba.py); the other offloading
-// goldens are v0.33.0's (oracle/run_offloading.py). Each trace names the checkout it ran against.
+// The Mamba oracle is the pinned vLLM's own Scheduler and OffloadingConnectorScheduler over KV
+// cache groups that include Mamba align state (oracle/run_offloading_mamba.py), recorded at the
+// pin as every other offloading golden is. Each trace names the checkout it ran against.
 const (
-	mambaOracleVersion = "0.34.0"
-	mambaOracleCommit  = "62d4bc3c7e33b1b6c906e233e6af2d3506c482ca"
+	mambaOracleVersion = upstream.OracleWheelVersion
+	mambaOracleCommit  = upstream.OracleCommit
 )
 
 // TestOffloadingBesideMambaAgainstVLLM replays every scenario under oracle/scenarios/offloading-mamba
@@ -34,7 +35,7 @@ func TestOffloadingBesideMambaAgainstVLLM(t *testing.T) {
 			readJSON(t, path, &sc)
 			var want trace
 			readJSON(t, filepath.Join("testdata", "golden-mamba", name+".json"), &want)
-			if v := strings.SplitN(want.Provenance.VLLMVersion, "+", 2)[0]; v != mambaOracleVersion || want.Provenance.VLLMCommit != mambaOracleCommit {
+			if v := want.Provenance.VLLMVersion; v != mambaOracleVersion || want.Provenance.VLLMCommit != mambaOracleCommit {
 				t.Fatalf("trace records vLLM %s at %s, want %s at %s", v, want.Provenance.VLLMCommit, mambaOracleVersion, mambaOracleCommit)
 			}
 			if d := earliestDivergence(want, run(t, sc)); d != "" {

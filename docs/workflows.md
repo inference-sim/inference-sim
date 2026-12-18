@@ -41,7 +41,8 @@ Write one scenario file per configuration you want to compare: the same model, c
 workload, with different layouts (tensor-, expert- and data-parallel widths, prefill and decode
 pools) or engine settings. `examplescenarios/` shows the format; the two `gpt-oss-120b-h100-*`
 files there are two candidates of one case. A configuration BLIS does not support is refused by
-name when you run it; keep it in the case (step 4).
+name when you run it; keep it in the case (step 4). `blis run --check` with the same flags gives
+that verdict and the refusal's message without simulating (README.md, `blis run --check`).
 
 **Decide** here: which configurations are worth simulating. Each one costs a run per rung of the
 ladder, a few seconds for a fixed-length workload and up to hours for an agentic trace.
@@ -144,8 +145,9 @@ GPU, the interactivity and the p90 TTFT of each, at cluster scope, as `blis fron
 
 `blis front fit` refits the decision artifact on your measured runs. It runs the writer of the shipped
 artifact, `substrate/tools/frontfit/frontfit.py`, on your data, so the same rows give the same models. It
-needs python3 with the packages in `substrate/tools/frontfit/requirements.txt` (numpy, scikit-learn,
-xgboost 2.1.4), and it finds the tool in a checkout, or at `$BLIS_FRONTFIT`.
+needs python3 with the packages in `substrate/tools/frontfit/requirements.in` (numpy, scikit-learn,
+xgboost 2.1.4); `requirements.txt` is the pinned Linux lock CI installs and does not resolve on macOS. It
+finds the tool in a checkout, or at `$BLIS_FRONTFIT`.
 
 You give it three things, one file per point named by the point:
 
@@ -254,9 +256,15 @@ Rules: SUB-3 (the catalog holds declared facts, and a graph is generated, never 
 graph holds what the checkpoint states; lowering is the engine's).
 
 1. Add `substrate/catalog/models/<name>/model.yaml`. Pin the Hugging Face repository at an exact
-   revision. Commit `config.json` only when its licence is on the allow-list; otherwise commit its
-   SHA-256, and pin each safetensors shard header (and the shard index) by hash, as the existing
-   entries do (X12).
+   revision. Commit `config.json` only when its licence is on the allow-list; otherwise commit only
+   its SHA-256 (X12). Separately, pin each safetensors shard header and the shard index by hash
+   (`headers` and `shard_index`, `substrate/contracts/spec/model/identity.go:54-65`) when
+   `config.json` alone does not give the deriver the checkpoint's stored widths or tensor shapes.
+   That covers three cases: a quantized checkpoint whose `config.json` states no quantization
+   (`deepseek-r1-0528-fp4-v2`); one whose stated quantization does not cover every tensor
+   (`inkling-2-small`); and a shape only the tensors hold (the n-gram embedding of
+   `qwen3.8-flash-next`). A checkpoint whose `config.json` gives all of these, such as `opt-350m`,
+   pins none.
 2. Derive the graph, then check it. From `substrate/catalog/`:
 
 ```sh
@@ -350,7 +358,7 @@ go test ./internal/bytegate
 6. State the lowering launches (SUB-6): in the pull request, which launches the new release adds,
    removes or changes, from the report's source and kernel-implementation parts. The plan states
    every launch; no default is resolved in the cost model.
-7. Update `stack.json` in the same change; `blis version` prints the pins.
+7. Update `stack.json` in the same change with `go run ./internal/stack/cmd/stackgen`, which also writes the copy `cmd/blismain` compiles in; `blis version` prints the pins.
 8. Refresh the decision artifact (§4), because the simulator's results moved. Then the release is
    scored once, and COV-9 (design v4.2.0, §11.9) holds it to the previous release: "Against the previous
    release on the same anchor units, it does not lower the number of scored points, the share in G1

@@ -13,7 +13,7 @@ import (
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine"
 )
 
-// scenarioWithout writes a committed 0.32.0 fixture to a temporary directory with the named
+// scenarioWithout writes a committed fixture to a temporary directory with the named
 // settings removed, as a regenerated deployment states none (X19), and returns its roots.
 func scenarioWithout(t *testing.T, fixture string, drop ...string) map[string]string {
 	t.Helper()
@@ -73,7 +73,7 @@ func TestAnEngineBuildsFromAnUnstatedDeploymentWithOneSetOfValues(t *testing.T) 
 	t.Cleanup(kernelmodel.ReadBlockSizeTableAsRecorded())
 	const fixture = "gpt-oss-120b-h200-fp4-vllm-tp4.yaml"
 	roots := scenarioWithout(t, fixture, "block_size", "max_num_seqs", "max_num_batched_tokens", "gpu_memory_utilization")
-	spec := engine.Spec{Kind: "vllm", UpstreamVersion: "0.34.0+0fda86a35419", Roots: roots, Pool: 0}
+	spec := engine.Spec{Kind: "vllm", UpstreamVersion: "0.35.0+3b3ffc977c2a", Roots: roots, Pool: 0}
 	p, err := open(spec, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -101,12 +101,12 @@ func TestAnEngineBuildsFromAnUnstatedDeploymentWithOneSetOfValues(t *testing.T) 
 }
 
 // The block-size oracle's table is recorded at the pin, so an unstated block_size resolves to the size
-// the pinned vLLM picks (default 64, vllm/config/cache.py:185@0fda86a3) and the engine builds with it
+// the pinned vLLM picks (default 64, vllm/config/cache.py:185@3b3ffc97) and the engine builds with it
 // (inference-sim/inference-sim#2425), instead of being refused.
 func TestAnUnstatedBlockSizeResolvesAtThePin(t *testing.T) {
 	Register()
 	roots := scenarioWithout(t, "gpt-oss-120b-h200-fp4-vllm-tp4.yaml", "block_size")
-	spec := engine.Spec{Kind: "vllm", UpstreamVersion: "0.34.0+0fda86a35419", Roots: roots, Pool: 0}
+	spec := engine.Spec{Kind: "vllm", UpstreamVersion: "0.35.0+3b3ffc977c2a", Roots: roots, Pool: 0}
 	if _, err := engine.New(spec); err != nil {
 		t.Fatalf("an unstated block_size: %v", err)
 	}
@@ -126,7 +126,7 @@ func TestAnUnstatedBlockSizeResolvesAtThePin(t *testing.T) {
 // A value the file states wins: complete never replaces it.
 func TestAStatedEngineSettingIsNeverReplaced(t *testing.T) {
 	Register()
-	spec := engine.Spec{Kind: "vllm", UpstreamVersion: "0.34.0+0fda86a35419", Pool: 0,
+	spec := engine.Spec{Kind: "vllm", UpstreamVersion: "0.35.0+3b3ffc977c2a", Pool: 0,
 		Roots: scenarioWithout(t, "gpt-oss-120b-h200-fp4-vllm-tp4.yaml", "max_num_seqs", "max_num_batched_tokens")}
 	p, err := open(spec, nil)
 	if err != nil {
@@ -150,7 +150,7 @@ func TestAStatedEngineSettingIsNeverReplaced(t *testing.T) {
 // carries that window, so the factory builds instead of refusing the unstated one (#2625).
 func TestAnUnstatedMaxModelLenIsTheGraphsContextWindow(t *testing.T) {
 	Register()
-	spec := engine.Spec{Kind: "vllm", UpstreamVersion: "0.34.0+0fda86a35419", Pool: 0,
+	spec := engine.Spec{Kind: "vllm", UpstreamVersion: "0.35.0+3b3ffc977c2a", Pool: 0,
 		Roots: scenarioWithout(t, "deepseek-v4-pro-b200-fp4-vllm-tp8.yaml", "max_model_len")}
 	p, err := open(spec, nil)
 	if err != nil {

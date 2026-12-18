@@ -11,6 +11,10 @@ global:
   tie_word_embeddings: false
   weight_dtype: bf16
   architecture: MixtralForCausalLM
+  positions:
+    length_keys:
+      max_position_embeddings: 32768
+    model_type: mixtral
 layer_kinds:
 - id: attn_moe
   nodes:

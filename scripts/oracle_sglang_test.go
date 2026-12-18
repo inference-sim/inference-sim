@@ -95,6 +95,7 @@ func sortedUnique(items []string) []string {
 // (hosted, or a scale set's pod of that size) now gives each its own job, so a push's cheap shards
 // get a verdict without waiting on the slowest of the three.
 func TestOracleSglangCacheMambaSchedMambaSpecAreSeparateJobsOneAPart(t *testing.T) {
+	t.Parallel()
 	_, oneAPart := oracleSglangMatrices(t)
 	for _, c := range []struct {
 		job  string
@@ -119,6 +120,7 @@ func TestOracleSglangCacheMambaSchedMambaSpecAreSeparateJobsOneAPart(t *testing.
 // four-job layout runs every part side by side within a job, so splitting them there would not
 // save wall clock, only add jobs.
 func TestOracleSglangCacheMambaSchedMambaSpecAreOneJobWhenParallel(t *testing.T) {
+	t.Parallel()
 	parallel, _ := oracleSglangMatrices(t)
 	var bundling []string
 	for _, e := range parallel {
@@ -134,6 +136,7 @@ func TestOracleSglangCacheMambaSchedMambaSpecAreOneJobWhenParallel(t *testing.T)
 // cache, mamba and sched-mamba-spec each gate at least one step on their own name alone, not
 // sharing the one `cache` guard every one of their steps used before the split.
 func TestOracleSglangCacheMambaSchedMambaSpecEachGateTheirOwnStep(t *testing.T) {
+	t.Parallel()
 	groups := oracleSglangStepGateGroups(t)
 	for _, name := range []string{"cache", "mamba", "sched-mamba-spec"} {
 		found := false
@@ -154,6 +157,7 @@ func TestOracleSglangCacheMambaSchedMambaSpecEachGateTheirOwnStep(t *testing.T) 
 // run, and no gate waits on a run-name that no layout ever sets (a typo in either would otherwise
 // only surface as a quietly-skipped or quietly-dead step, never a failure).
 func TestOracleSglangRunNamesAndStepGatesMatch(t *testing.T) {
+	t.Parallel()
 	parallel, oneAPart := oracleSglangMatrices(t)
 	var fromMatrices []string
 	for _, e := range parallel {

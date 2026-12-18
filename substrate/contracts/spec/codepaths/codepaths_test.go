@@ -9,14 +9,14 @@ import (
 )
 
 const (
-	commit = "4ba787ec9959e566d3b587a796dff07673324da5"
+	commit = "c0ffee0011223344556677889900aabbccddeeff"
 	h1     = "1111111111111111111111111111111111111111111111111111111111111111"
 	h2     = "2222222222222222222222222222222222222222222222222222222222222222"
 	h3     = "3333333333333333333333333333333333333333333333333333333333333333"
 )
 
 func fn(id, hash string) Function {
-	return Function{ID: id, Source: "vllm/x.py:10@4ba787ec", Hash: hash}
+	return Function{ID: id, Source: "vllm/x.py:10@c0ffee00", Hash: hash}
 }
 
 // valid builds a table whose code ids are the ones the rule computes.
@@ -25,7 +25,7 @@ func valid() *Table {
 	graphs := []Function{fn("vllm/c.py::C.h", h3)}
 	return &Table{
 		Kind:   Kind,
-		Engine: Engine{Kind: "vllm", Version: "0.33.0", Commit: commit},
+		Engine: Engine{Kind: "vllm", Version: "0.35.0", Commit: commit},
 		Paths: []Path{
 			{Path: coefficient.CodePathHost, CodeID: CodeID(coefficient.CodePathHost, host), Functions: host},
 			{Path: coefficient.CodePathGraphs, CodeID: CodeID(coefficient.CodePathGraphs, graphs), Functions: graphs},
@@ -80,7 +80,7 @@ func TestCodeIDFollowsTheCode(t *testing.T) {
 	if CodeID("host", []Function{a[1], a[0]}) != base {
 		t.Error("the CodeID depends on the order the functions are listed in")
 	}
-	if CodeID("host", []Function{{ID: "a", Source: "other.py:1@4ba787ec", Hash: h1}, a[1]}) != base {
+	if CodeID("host", []Function{{ID: "a", Source: "other.py:1@c0ffee00", Hash: h1}, a[1]}) != base {
 		t.Error("the CodeID depends on a function's citation, which is not the code")
 	}
 	if len(base) != 64 || strings.Trim(base, "0123456789abcdef") != "" {

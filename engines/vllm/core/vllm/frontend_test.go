@@ -10,7 +10,7 @@ import (
 )
 
 const dpBlock = "block_size: 4\nmax_num_seqs: 4\nmax_num_batched_tokens: 32\nmax_model_len: 256\nnum_gpu_blocks: 80\n" +
-	"use_v2_model_runner: false\nasync_scheduling: false\npipeline_parallel_size: 1\n"
+	"async_scheduling: false\npipeline_parallel_size: 1\n"
 
 func frontendEngine(t *testing.T, extra string) engine.Engine {
 	t.Helper()
@@ -23,7 +23,7 @@ func frontendEngine(t *testing.T, extra string) engine.Engine {
 
 // An engine states the queue requests wait in before it admits them from its API-server
 // settings: renderer_num_workers threads on each of api_server_count servers. Unset, they are
-// vLLM's defaults, one thread on one server; a data-parallel group behind the internal balancer
+// vLLM's defaults, four threads on one server; a data-parallel group behind the internal balancer
 // has one server per rank unless the count is stated.
 func TestThePlanStatesTheAdmissionQueueFromTheAPIServerSettings(t *testing.T) {
 	type frontender interface {
@@ -31,8 +31,8 @@ func TestThePlanStatesTheAdmissionQueueFromTheAPIServerSettings(t *testing.T) {
 		Frontender
 	}
 	one := frontendEngine(t, dpBlock).(frontender)
-	if got := one.Plan().Host.Admission; got != (plan.AdmissionQueue{Servers: 1, WorkersPerServer: 1}) {
-		t.Errorf("unset: %+v, want vLLM's one thread on one server", got)
+	if got := one.Plan().Host.Admission; got != (plan.AdmissionQueue{Servers: 1, WorkersPerServer: 4}) {
+		t.Errorf("unset: %+v, want vLLM's four threads on one server (DEFAULT_RENDERER_NUM_WORKERS)", got)
 	}
 	for _, c := range []struct {
 		f    Frontend
@@ -54,8 +54,8 @@ func TestThePlanStatesTheAdmissionQueueFromTheAPIServerSettings(t *testing.T) {
 	}
 
 	grp := frontendEngine(t, dpBlock+"data_parallel_size: 4\n").(frontender)
-	if got := grp.Plan().Host.Admission; got != (plan.AdmissionQueue{Servers: 4, WorkersPerServer: 1}) {
-		t.Errorf("a group of four ranks: %+v, want four servers of one thread", got)
+	if got := grp.Plan().Host.Admission; got != (plan.AdmissionQueue{Servers: 4, WorkersPerServer: 4}) {
+		t.Errorf("a group of four ranks: %+v, want four servers of four threads", got)
 	}
 	if err := grp.SetFrontend(Frontend{RendererNumWorkers: 1, APIServerCount: 2}); err != nil {
 		t.Fatal(err)

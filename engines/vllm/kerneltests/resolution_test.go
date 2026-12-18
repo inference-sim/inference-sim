@@ -100,7 +100,7 @@ func TestDeploymentIsTheRequestAndResolvedIsTheResolution(t *testing.T) {
 // definitions say it does.
 //
 // The expert group is tp x pcp x dp with expert parallelism on and one rank with it off,
-// whatever tp and dp are (vllm/distributed/parallel_state.py:2212-2220 at v0.31.0; the
+// whatever tp and dp are (vllm/distributed/parallel_state.py:2404-2412@3b3ffc97; the
 // width-of-one case is ExpertParallelWidth's own definition). So doubling dp doubles the
 // data-parallel width in both cases, and the expert width only when the group exists.
 func TestResolvedFollowsTheLayoutWhenItChanges(t *testing.T) {

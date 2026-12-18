@@ -4,14 +4,15 @@
 // engine serves, for the catalog checkpoints that state their own quantization recipe.
 //
 // vLLM does not serve what `--quantization` names. ModelConfig._verify_quantization
-// (vllm/config/model.py:1370-1449@5df63a72) reads the checkpoint's quantization_config, asks every
+// (vllm/config/model.py:1475-1567@3b3ffc97) reads the checkpoint's quantization_config, asks every
 // quantization class whether it claims the checkpoint (override_quantization_method,
-// vllm/model_executor/layers/quantization/modelopt.py:449-455, 772-778, 1205-1211,
-// 1627-1633@5df63a72), and then either takes the claimed method whatever was stated (:1416-1437),
-// accepts a stated value equal to the checkpoint's method, or raises (:1440-1448). The method it
+// vllm/model_executor/layers/quantization/modelopt.py:492-498, 835-841, 1336-1342, 1751-1756,
+// 2192-2198@3b3ffc97), and then either takes the claimed method whatever was stated
+// (vllm/config/model.py:1534-1555@3b3ffc97), accepts a stated value equal to the checkpoint's
+// method, or raises (vllm/config/model.py:1558-1566@3b3ffc97). The method it
 // settles on builds each layer's weights per the checkpoint's recipe: for a ModelOpt mixed-precision
 // checkpoint, per layer, from the `quantized_layers` mapping
-// (ModelOptMixedPrecisionConfig._resolve_quant_algo, modelopt.py:1692-1790@5df63a72).
+// (ModelOptMixedPrecisionConfig._resolve_quant_algo, modelopt.py:2282-2366@3b3ffc97).
 //
 // The kernel prices a layer by the dtype its weights are stored in, and its catalog graph records
 // that dtype for each class of layers. The engine model therefore states the layout vLLM serves
@@ -30,11 +31,13 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/inference-sim/inference-sim/engines/vllm/internal/upstream"
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine/plan"
 )
 
-// Upstream is the vLLM commit the recorded answers are for.
-const Upstream = "4ba787ec9959e566d3b587a796dff07673324da5"
+// Upstream is the vLLM commit the recorded answers are for: the pin, which the quantization
+// oracle (oracle/quantization) records at.
+const Upstream = upstream.Commit
 
 // unlisted is the stated value oracle.py uses for "a string no vLLM release names"; vLLM's answer to
 // it is its answer to every value the oracle did not list.
@@ -148,13 +151,13 @@ func lower(by map[string]checkpoint, configSHA256, stated string) (*Lowered, err
 			msg = strings.ReplaceAll(msg, unlisted, stated)
 		}
 		return nil, &Refusal{Stated: stated, Message: fmt.Sprintf(
-			"quantization %q is refused: vLLM v0.32.0 raises, ModelConfig._verify_quantization "+
-				"(vllm/config/model.py:1522-1530@0fda86a3): %s", stated, msg)}
+			"quantization %q is refused: vLLM raises, ModelConfig._verify_quantization "+
+				"(vllm/config/model.py:1558-1566@3b3ffc97): %s", stated, msg)}
 	}
 	method := *r.Resolved
 	if method != cp.OwnMethod {
 		return nil, &Refusal{Stated: stated, Message: fmt.Sprintf(
-			"quantization %q resolves to %q in vLLM v0.32.0, not the checkpoint's own %q; this engine "+
+			"quantization %q resolves to %q in vLLM, not the checkpoint's own %q; this engine "+
 				"model states no served layout for it, so the kernel cannot price it",
 			stated, method, cp.OwnMethod)}
 	}
@@ -196,9 +199,10 @@ func (c checkpoint) rowFor(stated string) (row, error) {
 //
 // The router and the token embedding are not read from the recipe, because it does not govern them:
 // MiniMax-M3's router is a GateLinear built with no quantization config and float32 weights
-// (vllm/models/minimax_m3/nvidia/model.py:231-238@5df63a72), and no ModelOpt config quantizes the token
-// embedding (get_quant_method returns None for it, modelopt.py:244-257, 1810-1860@5df63a72), so it stays
-// in the model dtype.
+// (vllm/models/minimax_m3/nvidia/model.py:523-530@3b3ffc97), and no ModelOpt config quantizes a catalog
+// checkpoint's token embedding, so it stays in the model dtype: get_quant_method returns None for an
+// embedding (modelopt.py:270-303@3b3ffc97), and the mixed-precision config quantizes one only for a
+// W4A16_NVFP4 entry (modelopt.py:2447-2460@3b3ffc97), which no catalog recipe states.
 func (l layout) served() (plan.WeightLayout, error) {
 	model, err := dtypeWord(l.UnquantizedDType)
 	if err != nil {
@@ -242,7 +246,7 @@ func (l layout) served() (plan.WeightLayout, error) {
 
 // format is the dtype word of a ModelOpt algorithm and the number of weights that share one scale
 // byte where the format keeps a block scale (0 for none): MXFP8 is e4m3 with one e8m0 scale per 32
-// (MXFP8_BLOCK_SIZE, vllm/model_executor/layers/quantization/utils/mxfp8_utils.py:13@0fda86a3).
+// (MXFP8_BLOCK_SIZE, vllm/model_executor/layers/quantization/utils/mxfp8_utils.py:13@3b3ffc97).
 func (l layout) format(algo, modelDType string) (string, int, error) {
 	switch algo {
 	case "MXFP8":

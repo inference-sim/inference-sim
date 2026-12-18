@@ -48,8 +48,8 @@ func indexerElemBytes(t *testing.T, m *Model) (n, elem int) {
 	return n, elem
 }
 
-// vLLM stores MiniMax-M3's indexer keys as torch.float8_e4m3fn with no scale when
-// attention_config.indexer_kv_dtype is fp8 (common/indexer.py:118-121, :145-154@5df63a72), one byte
+// vLLM stores MiniMax-M3's indexer keys as torch.float8_e4m3fn (on CUDA) with no scale when
+// attention_config.indexer_kv_dtype is fp8 (common/indexer.py:133-138, :170-179@3b3ffc97), one byte
 // a value where bf16 takes two. The deployment opens, the pool sizes the indexer's keys at one byte,
 // and the latency kernel prices the cache at the same record: the page the pool draws is smaller, the
 // graph the kernel reads is the one stated, and a long-context decode is cheaper than at bf16.
@@ -120,5 +120,18 @@ func TestLoweringTheIndexerRecordLeavesTheGivenGraphAlone(t *testing.T) {
 		if lowerIndexerKV(m.graph, d) != m.graph {
 			t.Errorf("indexer_kv_dtype %q changed the graph", d)
 		}
+	}
+}
+
+// vLLM's MiniMax M3 indexer cache accepts nvfp4 (vllm/models/minimax_m3/common/indexer.py:139-142
+// @3b3ffc97, vLLM commit dbd49af222), whose packed keys BLIS does not model: it is refused as not
+// modelled, not as a dtype vLLM refuses, and a dtype vLLM refuses names nvfp4 among the accepted.
+func TestMiniMaxM3NVFP4IndexerIsRefusedAsNotModelled(t *testing.T) {
+	c := model.Cache{Name: "index", BytesPerEntry: 256}
+	if _, err := m3IndexerElemBytes("nvfp4", c, 128); err == nil || !strings.Contains(err.Error(), "accepts it, but") {
+		t.Errorf("nvfp4: %v, want refused as not modelled", err)
+	}
+	if _, err := m3IndexerElemBytes("mxfp4", c, 128); err == nil || !strings.Contains(err.Error(), "or 'nvfp4'") {
+		t.Errorf("mxfp4: %v, want vLLM's refusal naming nvfp4 among the accepted", err)
 	}
 }

@@ -10,11 +10,12 @@ and the front end's admission cost, each derived from a vendored measurement.
     V41_EAGER_ANCHOR_REPORT=<report.html> python scripts/fit_deepseek_v41_host.py --check
         # also verify the vendored inputs against the full report (sha256 and values)
 
-Owns, in cost-model-host-overheads.yaml, scoped to model deepseek-v4.1-flash:
+Owns, in cost-model-host-overheads.yaml, scoped to model deepseek-v4.1-flash (the two admission
+entries host_admission_per_token and host_admission_per_request to its tokenizer, TOKENIZER below):
 
   host_launch_eager_per_kernel  {hardware: [h200]}       assumed  backed out of an H200 enforce-eager anchor
   host_launch_eager_per_kernel  {hardware: [8 others]}   transferred   the h200 value, carried unchanged
-  host_admission_per_token      {hardware: [all]}   assumed  vLLM v0.31.0's V4.1 encoder +
+  host_admission_per_token      {hardware: [all]}   assumed  the engine's V4.1 encoder +
                                                              tokenizer + block hash, timed on an
                                                              M1 Max: a transfer to every part
   host_admission_per_token_rust_frontend
@@ -92,6 +93,9 @@ BENCH_JSON = ANCHORS / "v41_frontend_bench.json"
 KERNEL_BASIS_JSON = ANCHORS / "v41_kernel_eager_basis.json"
 RUST_BOUND_JSON = ANCHORS / "v41_rust_frontend_ttft_bound.json"
 MODEL = "deepseek-v4.1-flash"
+# The SHA-256 of the checkpoint's tokenizer.json at its pinned revision (the catalog's model.yaml
+# pins it): the admission entries are keyed by it, not by the catalog's name for the model.
+TOKENIZER = "c90dfa01249db1be4245780a052ede752e1361c612ac6d08e2bdada7d599476b"
 
 # The decode levels over which the report's ITL is flat (host-bound, no queueing): c1-c64.
 ANCHOR_LEVELS = (1, 2, 4, 8, 16, 32, 64)
@@ -445,6 +449,7 @@ def entries(ea: dict, ad: dict) -> list:
         f"conventional 5-10 us launch, host_launch_eager_per_layer), which priced V4.1's "
         f"eager step at 12.7 ms against the ~95 ms measured.")
     scope_all = f"{{hardware: [{', '.join(ALL_PARTS)}], model: [{MODEL}]}}"
+    scope_tok = f"{{hardware: [{', '.join(ALL_PARTS)}], tokenizer: [{TOKENIZER}]}}"
     others = [c for c in ALL_PARTS if c != ANCHOR_PART]
     head = (f"ASSUMED (backed out of an end-to-end anchor, as host_launch_per_kernel is): "
             f"{ea['e']} us of per-launch Python dispatch in DeepSeek-V4.1-Flash's eager step "
@@ -477,10 +482,16 @@ def entries(ea: dict, ad: dict) -> list:
                      transfer_rule=TRANSFER_RULE))
     nr = ad["nearest"]
     share = ad["share"]
+    # The anchor records the bench script's private path and the engine's encoder by name; the
+    # registry cites neither (design 9: no engine named in substrate/).
+    procedure = re.sub(r"\S+ v[0-9.]+ deepseek_v41_encoding\.encode_messages \(verbatim, thinking_mode=thinking\)",
+                       "the serving engine's DeepSeek-V4.1 chat encoder at its pinned release (verbatim, thinking mode)",
+                       ad["procedure"].replace("diagnosis/frontend/bench_frontend.py (sha256 ",
+                                               "a frontend microbenchmark of internal experiments (script sha256 "))
     bench_src = [("discussion", f"validator/testdata/anchors/{BENCH_JSON.name}: "
-                  f"{ad['procedure']}", "primary")]
+                  f"{procedure}", "primary")]
     out.append(lines(
-        "host_admission_per_token", ad["value"], "us_per_token", "assumed", False, scope_all,
+        "host_admission_per_token", ad["value"], "us_per_token", "assumed", False, scope_tok,
         bench_src,
         f"ASSUMED: A MEASUREMENT ON ANOTHER HOST, TRANSFERRED. {ad['value']} us per prompt "
         f"token was measured on {ad['host']}, with synthetic token text -- NOT on any serving "
@@ -489,35 +500,38 @@ def entries(ea: dict, ad: dict) -> list:
         f"say 'measured on another host'). DIRECTION: a server core slower per thread than "
         f"the M1 Max makes it optimistic; real conversation text tokenizes at a different "
         f"rate than random vocabulary ids, direction unknown. TO REPLACE IT: the same timing "
-        f"(diagnosis/frontend/bench_frontend.py: vLLM v0.31.0's V4.1 encoder, tokenizer and "
+        f"(the engine's V4.1 chat encoder, tokenizer and "
         f"block hash) on the serving node's CPU, ideally over real corpus prompts. WHAT WAS "
         f"TIMED: front-end work before a "
-        f"DeepSeek-V4.1-Flash request can be scheduled, on vLLM v0.31.0's own code path "
-        f"for this model: json.loads of the request body, deepseek_v41_encoding."
-        f"encode_messages (the v0.31.0 file, verbatim), the HF tokenizers encode of the "
+        f"DeepSeek-V4.1-Flash request can be scheduled, on the engine's own code path "
+        f"for this model at its pinned release: json.loads of the request body, the V4.1 "
+        f"chat encoder (verbatim), the HF tokenizers encode of the "
         f"rendered prompt (DeepSeek-V4.1 tokenizer.json), and sha256 block hashing over "
-        f"pickled 64-token blocks (vllm/config/cache.py:144-150). The value is the row "
+        f"pickled 64-token blocks (the engine's prefix-cache hash). The value is the row "
         f"nearest the transfer workload's ~{WORKLOAD_PROMPT_TOKENS // 1000}k-token mean "
         f"prompt: {nr['tokens']:,} tokens in {nr['total_ms']} ms. Across the bench it is "
         f"{ad['lo']:.2f}-{ad['hi']:.2f} us/token ({', '.join(f'{t:,}: {p:.2f}' for t, p in ad['per'])}): "
         f"it rises with length, so a short-prompt workload is over-priced by up to "
         f"{ad['value'] / ad['lo'] - 1:.0%}. Tokenization is {share['tokenize_ms']:.0%} of "
         f"it, rendering {share['encode_ms']:.1%}, hashing {share['hash_ms']:.1%}, JSON "
-        f"{share['json_ms']:.1%}. CROSS-CHECKS, not used to derive it: an internal v0.30.0 "
+        f"{share['json_ms']:.1%}. CROSS-CHECKS, not used to derive it: an internal "
         f"TP8 run of this model at an 8,030-token prompt, 99.6% hit, c1 measures TTFT 37.15 ms "
         f"in total, bounding any fixed + per-token front-end cost at 8k below 37 ms (this "
         f"value charges ~{8030 * ad['value'] / 1e3:.0f} ms there); and the in-sample "
         f"calibration on the transfer check's TP8 c8 TTFT gave 2.24 us/token, which is not "
-        f"used. MODEL-SCOPED because the cost is V4.1's Python encoder and tokenizer; nothing "
-        f"here shows it general. Not modelled: vLLM's renderer is one FIFO thread shared by "
-        f"every request, so under load requests also wait for each other's admission, which "
-        f"a per-request cost cannot carry. Reproduce with scripts/fit_deepseek_v41_host.py."))
+        f"used. KEYED BY CODE IDENTITY, HOST CPU AND TOKENIZER (design 9): code_ids are the "
+        f"frontend call closure, host_cpu the CPU class it is applied on, and the tokenizer "
+        f"scope is the data that code runs on. Tokenization is 98% of the cost, so every "
+        f"checkpoint shipping this tokenizer.json is covered and the catalog's name for the "
+        f"model does not choose it; the chat encoder (0.2%) is not keyed apart. Not modelled: "
+        f"whether requests that arrive together queue for one frontend thread is the engine's "
+        f"to state, and the queue is the simulator's. Reproduce with scripts/fit_deepseek_v41_host.py."))
     rust = round(ad["value"] / FASTOKENS_SPEEDUP, 3)
     rb = rust_ttft_bound(json.loads(RUST_BOUND_JSON.read_text()))
     rb_rate = f"{rb['rate']:.2f}"
     out.append(lines(
         "host_admission_per_token_rust_frontend", rust, "us_per_token", "assumed", False,
-        scope_all, [("discussion", f"{FASTOKENS}: 'on average achieves a 10x+ faster "
+        scope_tok, [("discussion", f"{FASTOKENS}: 'on average achieves a 10x+ faster "
                      f"tokenization compared to the tokenizers library'", "primary"),
                     ("discussion", "vllm-project/vllm#47583 benchmark: DeepSeek-V3 "
                      "tokenizer cold encode 35.66 ms at 32K, 160.40 ms at 128K tokens",
@@ -528,10 +542,13 @@ def entries(ea: dict, ad: dict) -> list:
                      f"validation); an upper bound of {rb_rate} us/token, not a derivation",
                      "supporting")],
         f"ASSUMED: A VENDOR CLAIM APPLIED TO THE PYTHON-PATH VALUE. The per-prompt-token "
-        f"admission cost when the pool serves through vLLM's Rust frontend (blis-schemas "
-        f"engine.frontend: rust; vLLM launches vllm-rs only with VLLM_USE_RUST_FRONTEND=1, "
-        f"vllm/envs.py:169 and vllm/entrypoints/cli/serve.py:64 at v0.31.0), which renders "
-        f"and tokenizes in Rust and loads its tokenizer through fastokens. Value = "
+        f"admission cost when the pool serves through the engine's native (Rust) frontend "
+        f"(engine.frontend: rust in the deployment), which renders and tokenizes in Rust and "
+        f"loads its tokenizer through fastokens. KEYED BY CODE IDENTITY, HOST CPU AND "
+        f"TOKENIZER (design 9): code_ids are the frontend call closure, host_cpu the CPU class "
+        f"it is applied on, and the tokenizer the SHA-256 of the checkpoint's tokenizer.json "
+        f"(the catalog's model.yaml pins it), so every checkpoint shipping this tokenizer is "
+        f"covered and the catalog's name for the model does not choose it. Value = "
         f"host_admission_per_token ({ad['value']} us, the Python path) / {FASTOKENS_SPEEDUP}, "
         f"fastokens' stated average speedup over HF tokenizers = {rust} us/token. RANGE "
         f"{PY_PATH_LOW_US / FASTOKENS_SPEEDUP:.2f}-{rust} us/token: the low end divides the "
@@ -539,7 +556,7 @@ def entries(ea: dict, ad: dict) -> list:
         f"token) instead, and the README says '10x+' and that the gap widens with prompt "
         f"length, so this value is the slow end. NOT MEASURED on any serving node, not fitted, "
         f"and NOT derived from any InferenceX TTFT. ONE-SIDED CHECK, not used to set it: the "
-        f"client export of the H200 DeepSeek-V4.1-Flash rows (vLLM v0.33.0, which logged "
+        f"client export of the H200 DeepSeek-V4.1-Flash rows (the engine logged "
         f"'Launching Rust frontend' and 'loading tokenizer with fastokens'; development "
         f"split validation, in-sample) shows that at {rb['gpus']} GPUs and {rb['c']} client "
         f"some request with a prompt of at least {rb['isl']:,.0f} tokens ({rb['a']} of TTFT = "
@@ -561,8 +578,9 @@ def entries(ea: dict, ad: dict) -> list:
         f"host_admission_per_token. Reproduce with scripts/fit_deepseek_v41_host.py."))
     out.append(lines(
         "host_admission_per_request", "0.0", "us_per_request", "not_charged", False,
-        scope_all, bench_src,
-        f"NOT CHARGED (0.0) for DeepSeek-V4.1-Flash -- but the zero is an empirical inference, "
+        scope_tok, bench_src,
+        f"NOT CHARGED (0.0) for the DeepSeek-V4.1 tokenizer (scope: the SHA-256 of its "
+        f"tokenizer.json, which the catalog's model.yaml pins) -- but the zero is an empirical inference, "
         f"not a structural zero; it carries not_charged only because blis-schemas requires that "
         f"method for a value of 0, and is an assumption in substance. What was timed has no fixed per-request component above noise -- a "
         f"least-squares line over the {len(ad['per'])} bench rows has slope "
@@ -570,7 +588,7 @@ def entries(ea: dict, ad: dict) -> list:
         f"and every timed step (JSON, render, tokenize, hash) scales with the prompt -- but "
         f"the bench does not time HTTP handling, request validation, the IPC to EngineCore or "
         f"scheduler admission, so it cannot show those carry no fixed cost. THE BOUND that "
-        f"is the actual argument is end-to-end: an internal v0.30.0 TP8 run of this model at "
+        f"is the actual argument is end-to-end: an internal TP8 run of this model at "
         f"an 8,030-token prompt, 99.6% prefix hit, c1, measures TTFT 37.15 ms in total, so a "
         f"fixed per-request cost is well under 37 ms there, which rules out the part-wide "
         f"40 ms (backed out of InferenceX TTFT ratios; its own rationale calls it misnamed "

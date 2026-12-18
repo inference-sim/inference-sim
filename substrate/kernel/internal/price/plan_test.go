@@ -711,8 +711,10 @@ func TestPiecewiseSegmentsOfAShare(t *testing.T) {
 }
 
 // TestGatedDeltaNetInputProjectionsAreTwoMatmuls pins the launch count of a Gated DeltaNet layer's
-// input projections. vLLM v0.33.0 builds in_proj_qkvz and in_proj_ba as two modules and calls them
-// one after the other (QwenGatedDeltaNetAttention.forward_cuda), so the plan holds two GEMMs, each
+// input projections. vLLM builds in_proj_qkvz and in_proj_ba as two modules and calls them
+// as two GEMMs (QwenGatedDeltaNetAttention, vllm/model_executor/layers/mamba/gdn/
+// qwen_gdn_linear_attn.py:907-924, 1599-1615@3b3ffc97; under capture at few tokens the ba GEMM
+// runs on an aux stream, still its own launch), so the plan holds two GEMMs, each
 // at its own width. Fusing them as consecutive column-parallel projections would price one matmul at
 // the summed width and hide a launch; the same two roles under an attention layer's names (qkv_proj
 // then index_qk_proj, which the engine does merge) still fuse.

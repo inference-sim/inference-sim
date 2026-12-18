@@ -121,6 +121,7 @@ var validReply = map[string]string{
 // final-answer parse, so all three are covered. Every unusable shape — empty, no content key, prose,
 // a JSON value of the wrong type — must be retried, and the retry must re-send the same input.
 func TestUnusableReplyIsRetriedThenSucceeds(t *testing.T) {
+	t.Parallel()
 	requirePython3(t)
 
 	unusable := []struct {
@@ -141,6 +142,7 @@ func TestUnusableReplyIsRetriedThenSucceeds(t *testing.T) {
 		for i, c := range shapes {
 			unusable := c
 			t.Run(mod+"/element-shape-"+itoa(i), func(t *testing.T) {
+				t.Parallel()
 				got, stderr := runReplyProbe(t, mod, []any{unusable, validReply[mod]})
 				if got.RC != 0 || got.Attempts != 2 {
 					t.Errorf("%s reply %v: rc=%d attempts=%d, want a retry then success; stderr=%s",
@@ -152,6 +154,7 @@ func TestUnusableReplyIsRetriedThenSucceeds(t *testing.T) {
 	for _, mod := range []string{"questioner", "answerer", "adjudicator"} {
 		for _, u := range unusable {
 			t.Run(mod+"/"+u.name, func(t *testing.T) {
+				t.Parallel()
 				got, stderr := runReplyProbe(t, mod, []any{u.content, validReply[mod]})
 				if got.RC != 0 {
 					t.Fatalf("%s exited %d after an unusable reply followed by a valid one, want 0 (the "+
@@ -189,10 +192,12 @@ func TestUnusableReplyIsRetriedThenSucceeds(t *testing.T) {
 // carries tool calls is executed whatever its content (empty, null or prose), so the hook must not
 // retry it — that would re-send the same history and burn the attempt budget on a healthy loop.
 func TestToolCallTurnIsNeverTreatedAsUnusable(t *testing.T) {
+	t.Parallel()
 	requirePython3(t)
 	for _, mod := range []string{"answerer", "adjudicator"} {
 		for i, content := range []any{"", nil, "thinking out loud, not JSON"} {
 			t.Run(mod+"/"+itoa(i), func(t *testing.T) {
+				t.Parallel()
 				turn := map[string]any{"tool_call_with_content": content}
 				got, stderr := runReplyProbe(t, mod, []any{turn, validReply[mod]})
 				if got.RC != 0 {
@@ -218,6 +223,7 @@ sys.stdout.write(_http._reply_detail(ValueError(sys.argv[1])))
 // TestReplyDetailEscapesControlCharacters: an unusable reply's reason can quote model text and is
 // written to stderr; ESC/BEL and other control characters must be escaped, not passed through.
 func TestReplyDetailEscapesControlCharacters(t *testing.T) {
+	t.Parallel()
 	requirePython3(t)
 	stdout, stderr, code := runPython(t, "", "-c", replyDetailProbe, "bad \x1b[31mred\x07\nnext\u2028line")
 	if code != 0 {
@@ -238,9 +244,11 @@ func TestReplyDetailEscapesControlCharacters(t *testing.T) {
 // but stderr must say WHY, with the attempt count and the input size, instead of a bare traceback
 // that reads as MISSING with no cause (the https://github.com/inference-sim/blis-schemas/issues/100 case was three empty replies in a row).
 func TestUnusableReplyExhaustionFailsClosedAndNamesTheCause(t *testing.T) {
+	t.Parallel()
 	requirePython3(t)
 	for _, mod := range []string{"questioner", "answerer", "adjudicator"} {
 		t.Run(mod, func(t *testing.T) {
+			t.Parallel()
 			got, stderr := runReplyProbe(t, mod, []any{""})
 			if got.RC == 0 {
 				t.Fatalf("%s exited 0 with only unusable replies; it must fail closed", mod)
@@ -276,6 +284,7 @@ json.dump({"body": b, "diff": d, "notes": notes}, sys.stdout)
 // and the diff are each cut to a bounded size, at a line boundary, with an explicit marker the model
 // can see, and the cut is deterministic (same input, same prompt).
 func TestQuestionerCapsOversizedInput(t *testing.T) {
+	t.Parallel()
 	requirePython3(t)
 
 	run := func(bodyUnit string, bodyN int, diffUnit string, diffN, limit int) (string, string, []string) {
@@ -297,6 +306,7 @@ func TestQuestionerCapsOversizedInput(t *testing.T) {
 	}
 
 	t.Run("small-input-is-untouched", func(t *testing.T) {
+		t.Parallel()
 		b, d, notes := run("body line\n", 10, "+diff line\n", 10, 4096)
 		if b != strings.Repeat("body line\n", 10) || d != strings.Repeat("+diff line\n", 10) {
 			t.Errorf("an input under the threshold was changed")
@@ -307,6 +317,7 @@ func TestQuestionerCapsOversizedInput(t *testing.T) {
 	})
 
 	t.Run("oversized-input-is-capped-at-a-line-boundary", func(t *testing.T) {
+		t.Parallel()
 		const limit = 4096
 		b, d, notes := run("body line\n", 2000, "+diff line\n", 2000, limit)
 		if total := len(b) + len(d); total > limit {
@@ -330,6 +341,7 @@ func TestQuestionerCapsOversizedInput(t *testing.T) {
 	})
 
 	t.Run("a-tiny-configured-cap-is-raised-to-the-minimum", func(t *testing.T) {
+		t.Parallel()
 		b, d, notes := run("body line\n", 2000, "+diff line\n", 2000, 10)
 		// Raised to the minimum, the cut still keeps real content, not just the two markers.
 		if total := len(b) + len(d); total > 4096 || total < 3000 {
@@ -341,6 +353,7 @@ func TestQuestionerCapsOversizedInput(t *testing.T) {
 	})
 
 	t.Run("a-small-body-leaves-its-share-to-the-diff", func(t *testing.T) {
+		t.Parallel()
 		const limit = 4096
 		b, d, _ := run("b\n", 5, "+diff line\n", 2000, limit)
 		if b != strings.Repeat("b\n", 5) {
@@ -355,6 +368,7 @@ func TestQuestionerCapsOversizedInput(t *testing.T) {
 // TestQuestionerMainLogsTheCap: main() applies the cap from the default threshold before the call
 // and says so on stderr, naming the original and capped sizes.
 func TestQuestionerMainLogsTheCap(t *testing.T) {
+	t.Parallel()
 	requirePython3(t)
 	diff := writeFixture(t, "big.diff", strings.Repeat("+a line of an enormous diff\n", 40000)) // ~1.1 MB
 	got, stderr := runReplyProbe(t, "questioner", []any{validReply["questioner"]}, diff)

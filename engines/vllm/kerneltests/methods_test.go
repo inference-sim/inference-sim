@@ -50,7 +50,7 @@ func TestFixedBytesAccountsForTheWholeModelAcrossRanks(t *testing.T) {
 // share. The three minimax-m2.5 layouts all run tp=8, so a rank's dense weights are the same
 // on each and its weights are D + n*E, with n the experts its BUSIEST rank holds: vLLM gives
 // the first experts % width ranks one more (vllm/model_executor/layers/fused_moe/
-// expert_map_manager.py:67-69 at v0.31.0), and that rank's memory fills first. 256 experts
+// expert_map_manager.py:67-69@3b3ffc97), and that rank's memory fills first. 256 experts
 // over 8, 16 and 72 ranks is 32, 16 and ceil(256/72) = 4. So with D and E unknown,
 //
 //	(W8 - W72) / (W8 - W16) = (32 - 4) / (32 - 16)

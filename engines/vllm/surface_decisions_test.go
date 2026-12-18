@@ -9,7 +9,7 @@ import (
 )
 
 // Three groups of settings had no decision: moe_backend, mm_encoder_tp_mode and the environment
-// variables of the DeepSeek-V4 serving path. Each is decided here, for vLLM v0.33.0, as "refused
+// variables of the DeepSeek-V4 serving path. Each is decided here, for the pinned vLLM, as "refused
 // by name": the engine neither prices the setting nor claims it inert, so a run that states it away
 // from its default is not scored as if it had not (VLM-3). moe_backend alone is also approximated
 // where the engine prices the backend another way (fields_test.go,

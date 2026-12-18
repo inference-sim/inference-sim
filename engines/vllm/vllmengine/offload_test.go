@@ -49,7 +49,7 @@ func preparedOffload(t *testing.T, spec engine.Spec) (kvOffload, int64) {
 // Both run through engine.New (runWithReload).
 func TestMuseSparkArmDOffload(t *testing.T) {
 	Register()
-	armD := engine.Spec{Kind: "vllm", UpstreamVersion: "0.34.0+0fda86a35419", Roots: roots(t, "muse-h100-roce-armD.yaml")}
+	armD := engine.Spec{Kind: "vllm", UpstreamVersion: "0.35.0+3b3ffc977c2a", Roots: roots(t, "muse-h100-roce-armD.yaml")}
 	o, _ := preparedOffload(t, armD)
 	if o.Connector != "OffloadingConnector" || o.CPUBytes != 1<<40 || o.Workers != 16 || o.Copies != 16 ||
 		o.EvictionPolicy != "lru" || o.BytesPerBlock != 32768 {
@@ -57,10 +57,10 @@ func TestMuseSparkArmDOffload(t *testing.T) {
 			"32768 bytes a block", o)
 	}
 	// A worker's bytes a block are its KV tensor over its blocks (worker_kv_bytes_per_block,
-	// offloading/config.py:174-183@4ba787ec): vLLM groups Muse's layers so each worker's block is 8
+	// offloading/config.py:160-171@3b3ffc97): vLLM groups Muse's layers so each worker's block is 8
 	// layer pages at PP2 (16 at PP1), each 16 tokens x 2 KV heads a rank at TP8 x 64 x K,V x 1 byte
 	// of fp8 = 4096 bytes.
-	twinO, _ := preparedOffload(t, engine.Spec{Kind: "vllm", UpstreamVersion: "0.34.0+0fda86a35419",
+	twinO, _ := preparedOffload(t, engine.Spec{Kind: "vllm", UpstreamVersion: "0.35.0+3b3ffc977c2a",
 		Roots: roots(t, "muse-h200-roce-armD-pp1-sync.yaml")})
 	if twinO.BytesPerBlock != 65536 || twinO.Workers != 8 || twinO.Copies != 8 {
 		t.Fatalf("the PP1 twin's kv_offload %+v, want 65536 bytes a block over 8 workers and copies", twinO)
@@ -81,7 +81,7 @@ func TestMuseSparkArmDOffload(t *testing.T) {
 	setIfAbsent(&armD.Config, "num_gpu_blocks", "20000")
 	runWithReload(t, armD, 6144, 30_000_000)
 
-	twin := engine.Spec{Kind: "vllm", UpstreamVersion: "0.34.0+0fda86a35419", Roots: roots(t, "muse-h200-roce-armD-pp1-sync.yaml")}
+	twin := engine.Spec{Kind: "vllm", UpstreamVersion: "0.35.0+3b3ffc977c2a", Roots: roots(t, "muse-h200-roce-armD-pp1-sync.yaml")}
 	o, blocks := preparedOffload(t, twin)
 	if o.CPUBytes != 512<<30 || o.Workers != 8 || o.Copies != 8 {
 		t.Fatalf("the twin's kv_offload %+v, want 512 GiB over 8 workers' copies", o)
@@ -198,7 +198,7 @@ func TestOffloadMappingRefusals(t *testing.T) {
 			}
 			r := roots(t, "muse-h200-roce-armD-pp1-sync.yaml")
 			r[RootScenario] = path
-			_, err := prepare(engine.Spec{Kind: "vllm", UpstreamVersion: "0.34.0+0fda86a35419", Roots: r}, nil)
+			_, err := prepare(engine.Spec{Kind: "vllm", UpstreamVersion: "0.35.0+3b3ffc977c2a", Roots: r}, nil)
 			if err == nil || !strings.Contains(err.Error(), c.want) {
 				t.Fatalf("err %v, want a refusal naming %q", err, c.want)
 			}
@@ -207,7 +207,7 @@ func TestOffloadMappingRefusals(t *testing.T) {
 }
 
 // blocks_per_chunk in the connector options is the CPU chunk's GPU blocks, stated to the engine as
-// the chunk's tokens (kv_connector_extra_config block_size, offloading/config.py:98-134@5df63a72).
+// the chunk's tokens (kv_connector_extra_config block_size, offloading/config.py:107-143@3b3ffc97).
 func TestOffloadMappingBlocksPerChunk(t *testing.T) {
 	Register()
 	raw, err := os.ReadFile(filepath.Join("testdata", "muse-h200-roce-armD-pp1-sync.yaml"))
@@ -221,7 +221,7 @@ func TestOffloadMappingBlocksPerChunk(t *testing.T) {
 	}
 	r := roots(t, "muse-h200-roce-armD-pp1-sync.yaml")
 	r[RootScenario] = path
-	o, _ := preparedOffload(t, engine.Spec{Kind: "vllm", UpstreamVersion: "0.34.0+0fda86a35419", Roots: r})
+	o, _ := preparedOffload(t, engine.Spec{Kind: "vllm", UpstreamVersion: "0.35.0+3b3ffc977c2a", Roots: r})
 	if o.BlockSize != 64 {
 		t.Fatalf("kv_offload block_size %d, want 4 blocks of 16 tokens", o.BlockSize)
 	}
@@ -232,7 +232,7 @@ func TestOffloadMappingBlocksPerChunk(t *testing.T) {
 // the kernel's cpu_dram TierTime for n x those bytes.
 func TestAnOffloadTransferMovesThePoolsBytes(t *testing.T) {
 	Register()
-	spec := engine.Spec{Kind: "vllm", UpstreamVersion: "0.34.0+0fda86a35419", Roots: roots(t, "muse-h100-roce-armD.yaml")}
+	spec := engine.Spec{Kind: "vllm", UpstreamVersion: "0.35.0+3b3ffc977c2a", Roots: roots(t, "muse-h100-roce-armD.yaml")}
 	o, _ := preparedOffload(t, spec)
 	p, err := pricerFor(spec, nil)
 	if err != nil {
@@ -273,19 +273,20 @@ func armDVariant(t *testing.T, parallel string) map[string]string {
 	return r
 }
 
-// Under pipeline parallelism the CPU tier is sized from pipeline rank 0's bytes a block, not the
-// binding stage's: the scheduler's KV cache config, which its OffloadingConnector reads
-// worker_kv_bytes_per_block from (offloading/config.py:137-147), is a deep copy of worker 0's
-// (generate_scheduler_kv_cache_config, vllm/v1/core/kv_cache_utils.py:2289; vllm/v1/engine/
-// core.py:339@5df63a72). Arm D at PP8 x TP2 holds 8 KV heads a rank (16 x 8 x 64 x K,V x 1 byte of
-// fp8 = 16384 bytes a page). Muse's 51 window layers (DSpark's 5 included) fall into four window
-// groups by [i::4] and its 16 full layers into one: rank 0 holds window layers 0-4 and full
-// layers 0-1, at most 2 pages in a group, 32768 bytes; the last rank holds window layers 41-50,
-// 3 of them in groups 1 and 2, 49152 bytes, and with the least memory binds the pool.
-func TestAPipelinedCPUTierIsSizedFromRankZero(t *testing.T) {
+// Under pipeline parallelism the CPU tier is sized from the largest stage's bytes a block, not
+// rank 0's: every KV cache config, the scheduler's included, carries each stage's pool bytes a
+// block (get_pipeline_stages, vllm/v1/core/kv_cache_planning.py:1336-1352@3b3ffc97; vllm/v1/engine/
+// core.py:401-408@3b3ffc97), and the OffloadingConnector takes the largest as
+// worker_kv_bytes_per_block (offloading/config.py:172-177@3b3ffc97; vLLM b6fc215006). Arm D at
+// PP8 x TP2 holds 8 KV heads a rank (16 x 8 x 64 x K,V x 1 byte of fp8 = 16384 bytes a page).
+// Muse's 51 window layers (DSpark's 5 included) fall into four window groups by [i::4] and its 16
+// full layers into one: rank 0 holds window layers 0-4 and full layers 0-1, at most 2 pages in a
+// group, 32768 bytes; the last rank holds window layers 41-50, 3 of them in groups 1 and 2, 49152
+// bytes, the largest, and with the least memory binds the pool.
+func TestAPipelinedCPUTierIsSizedFromTheLargestStage(t *testing.T) {
 	Register()
 	r := armDVariant(t, "{tp: 2, pp: 8, dp: 1, enable_expert_parallel: true}")
-	p, err := open(engine.Spec{Kind: "vllm", UpstreamVersion: "0.34.0+0fda86a35419", Roots: r}, nil)
+	p, err := open(engine.Spec{Kind: "vllm", UpstreamVersion: "0.35.0+3b3ffc977c2a", Roots: r}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -301,23 +302,28 @@ func TestAPipelinedCPUTierIsSizedFromRankZero(t *testing.T) {
 		t.Fatalf("stage bytes a block %v binding %d, want rank 0 at 32768 and the binding last rank at 49152",
 			sp.perBlock, sp.binding)
 	}
-	o, _ := preparedOffload(t, engine.Spec{Kind: "vllm", UpstreamVersion: "0.34.0+0fda86a35419", Roots: r})
-	if o.BytesPerBlock != 32768 || o.Workers != 16 || o.Copies != 16 {
-		t.Fatalf("kv_offload %+v, want rank 0's 32768 bytes a block over 16 workers and copies", o)
+	o, _ := preparedOffload(t, engine.Spec{Kind: "vllm", UpstreamVersion: "0.35.0+3b3ffc977c2a", Roots: r})
+	for _, b := range sp.perBlock {
+		if b > 49152 {
+			t.Fatalf("stage bytes a block %v: a stage holds more than the last rank's 49152", sp.perBlock)
+		}
+	}
+	if o.BytesPerBlock != 49152 || o.Workers != 16 || o.Copies != 16 {
+		t.Fatalf("kv_offload %+v, want the largest stage's 49152 bytes a block over 16 workers and copies", o)
 	}
 }
 
 // An offload job moves, on each worker, its blocks' pages of each group's layers on that worker:
 // vLLM's CPU offload worker copies one (block, layer) page at a time over the group's layers
-// (_fill_direct_ops, vllm/v1/kv_offload/cpu/gpu_worker.py:424-445; group_data_refs,
-// offloading/worker.py:202-207@4ba787ec), and the job ends with the slowest worker. Arm D's
+// (_fill_direct_ops, vllm/v1/kv_offload/cpu/worker.py:341-379@3b3ffc97; group_data_refs,
+// offloading/worker.py:226-231@3b3ffc97), and the job ends with the slowest worker. Arm D's
 // groups are four window groups of 13, 13, 13 and 12 layers and one of 16 full layers, 4096 bytes
 // a page: rank 0 holds window layers 0-22 (6, 6, 6, 5 of the groups) and 8 full layers, rank 1
 // window layers 23-50 (7 of each) and 8 full layers. A job of n blocks in every group moves
 // n x (4 x 7 + 8) pages on rank 1, 147456n bytes, not 5n blocks x the pool's 32768.
 func TestAnOffloadJobMovesEachGroupsLayers(t *testing.T) {
 	Register()
-	spec := engine.Spec{Kind: "vllm", UpstreamVersion: "0.34.0+0fda86a35419", Roots: roots(t, "muse-h100-roce-armD.yaml")}
+	spec := engine.Spec{Kind: "vllm", UpstreamVersion: "0.35.0+3b3ffc977c2a", Roots: roots(t, "muse-h100-roce-armD.yaml")}
 	p, err := pricerFor(spec, nil)
 	if err != nil {
 		t.Fatal(err)

@@ -187,6 +187,16 @@ func TestResult_ReportsExtrapolatedUnidentifiedKernelImplAndFitRange(t *testing.
 		if name == "gemm_eps_max_fp8" || name == "gemm_m_half_fp8" {
 			continue
 		}
+		// vLLM's admission delay is a calibrated entry that states the prompt lengths it was measured
+		// over, so it reports that range; it is neither extrapolated nor unidentified here.
+		if name == "host_admission_per_request" {
+			for _, k := range []string{"kernel_impls", "extrapolated", "unidentified", "priced"} {
+				if e[k] != nil {
+					t.Errorf("%s reports %s = %v", name, k, e[k])
+				}
+			}
+			continue
+		}
 		for _, k := range []string{"kernel_impls", "fit_range", "extrapolated", "unidentified", "priced"} {
 			if e[k] != nil {
 				t.Errorf("%s reports %s = %v though its entry states none", name, k, e[k])

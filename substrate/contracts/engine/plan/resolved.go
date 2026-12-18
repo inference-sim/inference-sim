@@ -49,6 +49,11 @@ type CacheFormat struct {
 	// ElementBytes is the bytes of one KV element of a layer whose caches the catalog does not
 	// state; 0 is not stated.
 	ElementBytes float64
+	// SlidingWindowElementBytes is the bytes of one KV element of a sliding-window layer where the
+	// engine stores it at another width than ElementBytes: vLLM's kv_cache_dtype_skip_layers
+	// sliding_window keeps those layers at the model dtype under a quantized cache. 0 is
+	// ElementBytes.
+	SlidingWindowElementBytes float64
 	// LatentCellBytes is the bytes one token of a latent-attention layer takes when the backend
 	// packs the latent and its scales into one cell; 0 when the per-element width applies.
 	LatentCellBytes float64
@@ -69,6 +74,10 @@ type CacheFormat struct {
 	// that they fix the page of, by the cache's name: its tokens and the alignment its page's bytes
 	// round up to (SUB-15). A cache with no entry takes the engine's block size and no padding.
 	Paging []CachePaging
+	// BlockStrideAlignment is the least common multiple of the block-stride alignments the
+	// engine's KV cache specs state, which the graph does not carry: a block-outermost pool's
+	// block rounds up to a multiple of it. 0 or 1 is none.
+	BlockStrideAlignment int
 }
 
 // CachePaging is the page of one owned cache of the pool's model graph.
@@ -140,6 +149,47 @@ type MoEPlan struct {
 	// first, a monolithic one takes the router logits and selects inside its kernel. The zero
 	// value is not stated, and no selection launch is counted.
 	Routing MoERouting
+	// ServedExperts is the format the engine quantizes the routed experts to when it loads them
+	// (vLLM's online quantization, --quantization online with a moe spec), where the checkpoint
+	// stores them wider; the zero value is the stored format.
+	ServedExperts ServedFormat
+}
+
+// SamplingPlan is how the engine turns the head's output into sampled tokens each step: the width
+// of the logits it gathers and samples from. The zero value is the activation width (two bytes an
+// element).
+type SamplingPlan struct {
+	// LogitsElementBytes is the bytes of one logits element as the head writes it, which the
+	// vocabulary-parallel gather moves and the sampler reads: 4 where the head accumulates into and
+	// returns fp32 logits from bf16 operands, 0 for the activation width.
+	LogitsElementBytes float64
+	// RowSharded is the engine sampling by request across the tensor-parallel ranks: each rank
+	// computes its vocabulary shard of every logits row and the ranks exchange the shards
+	// (an all-to-all), so each holds the whole vocabulary of its own requests' rows, about 1/TP of
+	// them, and samples only those. false is the gather of every row's whole vocabulary to every
+	// rank. Read only above one tensor-parallel rank.
+	RowSharded bool
+	// ProcessorLaunches is the kernels the engine's logits processors launch in each step that
+	// samples, outside any captured graph, so each is an eager launch; 0 is none.
+	ProcessorLaunches int
+	// ProcessorBytesPerElement is the HBM bytes those processors move for each logits element of the
+	// rows a rank samples (reads and writes together); 0 is none.
+	ProcessorBytesPerElement float64
+	// AwaitsHost is the engine sampling a step only after the host has processed the previous
+	// step's output (for example, to fill a grammar bitmask from the tokens it accepted). Under
+	// asynchronous scheduling the device then runs the next step's forward pass while the host
+	// works, but not its head, sampling or drafter passes, so the cost model lets the host's per-step
+	// work overlap only the forward pass (an approximation it states, latencykernel hostAwaited).
+	// false is a sampler that waits for nothing on the host.
+	AwaitsHost bool
+}
+
+// ServedFormat is a weight format the engine serves: a dtype word of the model schema and, for a
+// block-scaled format, the weights one scale covers and the scale's bytes (MXFP8: fp8, 32, 1).
+type ServedFormat struct {
+	DType         string
+	ScaleElements int
+	ScaleBytes    int
 }
 
 // MoERouting says where an MoE layer's expert selection runs.
@@ -212,6 +262,12 @@ type CollectivePlan struct {
 	// MoERoutedAll2All is true when the dispatch moves each token's top-k-selected bytes point to
 	// point, rather than gathering every rank's tokens. It is false whenever MoEDispatches is.
 	MoERoutedAll2All bool
+	// MoEDispatchInKernel is true when the MoE kernel moves the dispatch and combine itself, over
+	// memory every rank of the group maps (a symmetric buffer), so no collective is launched for
+	// them. The cost model prices the same bytes at the group's link rates with no collective's
+	// launch floor, and credits no overlap with the expert GEMMs. It is read only where the
+	// dispatch is the dense one (MoEDispatches, not MoERoutedAll2All).
+	MoEDispatchInKernel bool
 	// Runs states, for each collective node of the pool's model graph, whether the engine
 	// runs it under this layout. Which collectives an engine's layers launch -- an all-reduce
 	// where the layout is tensor-parallel, an all-gather and reduce-scatter where its
@@ -220,6 +276,21 @@ type CollectivePlan struct {
 	// evaluating a condition of its own (SUB-6). A collective node of the graph that the pool
 	// runs and that has no entry is refused.
 	Runs []CollectiveRun
+	// Added are the collectives a layer launches that no node of the graph states: the engine's
+	// lowering of a node the graph does state, such as a norm whose weight spans a width the
+	// layout splits, which then reduces its statistics across the tensor-parallel group. Whether
+	// such a collective exists, and what it moves, depends on the layout and on the engine's code,
+	// so it is lowering and not a checkpoint fact (SUB-15). The cost model prices each once per
+	// layer of its section, beside the graph's own collectives, and decides none (SUB-6).
+	Added []AddedCollective
+}
+
+// AddedCollective is one collective an engine adds to every layer of one layer kind (Section, as
+// LayerSection names it), over the tensor-parallel group, moving BytesPerToken bytes a token.
+type AddedCollective struct {
+	Section       string
+	Op            string
+	BytesPerToken int
 }
 
 // The parts of a graph outside its layer kinds that a CollectiveRun can name as its Section.
@@ -403,6 +474,16 @@ func (p PoolPlan) ValidateResolved() error {
 			}
 		}
 	}
+	for i, r := range p.FusedGEMMRoles {
+		if r == "" {
+			bad = append(bad, fmt.Sprintf("FusedGEMMRoles[%d] names no role", i))
+		}
+		for j := range i {
+			if p.FusedGEMMRoles[j] == r {
+				bad = append(bad, fmt.Sprintf("FusedGEMMRoles[%d] names role %q, which FusedGEMMRoles[%d] already does", i, r, j))
+			}
+		}
+	}
 	for i, c := range p.Cache.Paging {
 		switch {
 		case c.Cache == "":
@@ -442,6 +523,16 @@ func (p PoolPlan) ValidateResolved() error {
 			}
 		}
 	}
+	for i, c := range p.Collectives.Added {
+		switch {
+		case !strings.HasPrefix(c.Section, sectionLayerPrefix) || c.Section == sectionLayerPrefix:
+			bad = append(bad, fmt.Sprintf("Collectives.Added[%d] names section %q, which is not a layer kind", i, c.Section))
+		case c.Op != "AllReduce" && c.Op != "AllGather" && c.Op != "ReduceScatter":
+			bad = append(bad, fmt.Sprintf("Collectives.Added[%d] names op %q, which is not a tensor-parallel collective", i, c.Op))
+		case c.BytesPerToken <= 0:
+			bad = append(bad, fmt.Sprintf("Collectives.Added[%d] moves %d bytes a token", i, c.BytesPerToken))
+		}
+	}
 	if len(bad) > 0 {
 		return fmt.Errorf("the plan's resolved settings: %s", strings.Join(bad, "; "))
 	}
@@ -459,6 +550,10 @@ type Lowered struct {
 	// Notes are the values the engine took where the deployment stated none, each with the rule
 	// that set it.
 	Notes []Note
+	// Release are the engine's notes on the upstream release it models, such as a behaviour that is
+	// another release's than the one the scenario declares. The cost model reports them after its own
+	// assumptions, as it received them, and prices nothing from them.
+	Release []Note
 	// ServedLayout is the engine's statement of the format each class of weights is served in,
 	// which the cost model checks against the catalog graph and refuses when they differ; nil
 	// states none. It is a check, not a price: the plan's WeightFormat and the graph's own

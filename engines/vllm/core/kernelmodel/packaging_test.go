@@ -64,7 +64,7 @@ func withMNNVL(t *testing.T) string {
 
 // NIXL hands KV over multi-node NVLink only when UCX_CUDA_IPC_ENABLE_MNNVL=y (and the KV is VMM
 // registered); otherwise it uses RDMA across nodes, even inside one NVLink rack
-// (docs/features/nixl_connector_usage.md:401@5df63a72). Without the flag the two decode trays that
+// (docs/features/nixl_connector_usage.md:466@3b3ffc97). Without the flag the two decode trays that
 // sit in one rack are therefore in different racks as far as a handoff is concerned, so the cost
 // model prices it over the NIC.
 func TestWithoutTheMNNVLFlagEveryNodeIsItsOwnRackForAHandoff(t *testing.T) {

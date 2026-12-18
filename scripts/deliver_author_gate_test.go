@@ -72,9 +72,11 @@ exit 1
 // ── The decision, offline via the --permission seam ─────────────────────────────────────────────
 
 func TestAuthorGate_AllowsWriteAccessLevels(t *testing.T) {
+	t.Parallel()
 	// A write-access author is who the flows exist to serve; all three levels must pass identically.
 	for _, perm := range []string{"admin", "write", "maintain"} {
 		t.Run(perm, func(t *testing.T) {
+			t.Parallel()
 			out, code := gate(t, os.Getenv("PATH"), "--permission", perm, "someone")
 			if code != 0 {
 				t.Fatalf("permission=%q: exit %d, want 0\n%s", perm, code, out)
@@ -87,11 +89,13 @@ func TestAuthorGate_AllowsWriteAccessLevels(t *testing.T) {
 }
 
 func TestAuthorGate_BlocksReadAccessAndNone(t *testing.T) {
+	t.Parallel()
 	// A genuine non-collaborator on a PUBLIC repo returns 200 with `read` (verified on this repo by
 	// the sibling script) — the common untrusted case. `none` is the other definitive negative.
 	// Both must be a DENIAL (exit 1), not a read failure (exit 3): the gate answered.
 	for _, perm := range []string{"read", "none", "triage"} {
 		t.Run(perm, func(t *testing.T) {
+			t.Parallel()
 			out, code := gate(t, os.Getenv("PATH"), "--permission", perm, "outsider")
 			if code != 1 {
 				t.Fatalf("permission=%q: exit %d, want 1 (blocked)\n%s", perm, code, out)
@@ -104,11 +108,13 @@ func TestAuthorGate_BlocksReadAccessAndNone(t *testing.T) {
 }
 
 func TestAuthorGate_TrustsKnownBotsWithoutNetwork(t *testing.T) {
+	t.Parallel()
 	// The permission API 404s for a bot login, so probing would DENY the delivery loop's own PRs.
 	// The bots must be trusted BEFORE any probe — asserted by a stub that fails if queried.
 	stub := gateStubGh(t, `    echo "stub gh: a bot author must not be probed" >&2; exit 1`)
 	for _, bot := range []string{"github-actions[bot]", "claude[bot]"} {
 		t.Run(bot, func(t *testing.T) {
+			t.Parallel()
 			out, code := gate(t, stub, bot)
 			if code != 0 {
 				t.Fatalf("bot=%q: exit %d, want 0\n%s", bot, code, out)
@@ -121,6 +127,7 @@ func TestAuthorGate_TrustsKnownBotsWithoutNetwork(t *testing.T) {
 }
 
 func TestAuthorGate_UntrustedBotIsBlockedNotTrusted(t *testing.T) {
+	t.Parallel()
 	// A bot-shaped login that is NOT on the allowlist (a third-party App on a fork PR) must not get
 	// a free pass off its `[bot]` suffix. It is a definitive denial (exit 1) WITHOUT a probe — an
 	// App is not a collaborator, and this keeps the `[ ]` of a bot login out of a probe URL. The
@@ -138,6 +145,7 @@ func TestAuthorGate_UntrustedBotIsBlockedNotTrusted(t *testing.T) {
 // ── The live path, against a gh stub ────────────────────────────────────────────────────────────
 
 func TestAuthorGate_LiveWriteAccessAllowed(t *testing.T) {
+	t.Parallel()
 	stub := gateStubGh(t, `    echo "write"; exit 0`)
 	out, code := gate(t, stub, "maintainer")
 	if code != 0 {
@@ -149,6 +157,7 @@ func TestAuthorGate_LiveWriteAccessAllowed(t *testing.T) {
 }
 
 func TestAuthorGate_LiveNonCollaborator404IsDenial(t *testing.T) {
+	t.Parallel()
 	// A clean 404 is a definitive "not a collaborator", not a probe failure: DENY (exit 1), do not
 	// escalate. Distinguishing the two is the mistake the sibling script's comment records.
 	stub := gateStubGh(t, `    echo "HTTP 404: Not Found" >&2; exit 1`)
@@ -162,6 +171,7 @@ func TestAuthorGate_LiveNonCollaborator404IsDenial(t *testing.T) {
 }
 
 func TestAuthorGate_LiveProbeFailureFailsClosedLoud(t *testing.T) {
+	t.Parallel()
 	// A 5xx / 403 / network error is NOT an answer. The agent must not run (fail closed), but the
 	// outcome must be reported as a probe failure (exit 3, read-failed marker), never a silent drop
 	// (R1) and never mistaken for a denial.
@@ -171,6 +181,7 @@ func TestAuthorGate_LiveProbeFailureFailsClosedLoud(t *testing.T) {
 		"network": `    echo "could not resolve host" >&2; exit 1`,
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			stub := gateStubGh(t, script)
 			out, code := gate(t, stub, "someone")
 			if code != 3 {
@@ -184,6 +195,7 @@ func TestAuthorGate_LiveProbeFailureFailsClosedLoud(t *testing.T) {
 }
 
 func TestAuthorGate_LiveDeadlineFailsClosed(t *testing.T) {
+	t.Parallel()
 	// A stalled probe must be bounded and treated as a probe failure, not left to hang the job until
 	// its 60/120-minute timeout. Force a short deadline against a stub that sleeps.
 	stub := gateStubGh(t, `    exec sleep 30`)
@@ -209,6 +221,7 @@ func TestAuthorGate_LiveDeadlineFailsClosed(t *testing.T) {
 // ── Input validation ────────────────────────────────────────────────────────────────────────────
 
 func TestAuthorGate_EmptyOrMissingLoginFailsClosed(t *testing.T) {
+	t.Parallel()
 	// No author to weigh is not "allowed" — it is a read failure the caller must surface. An empty
 	// login must never fall through to a probe of `repos/…/collaborators//permission`.
 	for _, args := range [][]string{{}, {""}, {"--permission", "write", ""}} {
@@ -220,6 +233,7 @@ func TestAuthorGate_EmptyOrMissingLoginFailsClosed(t *testing.T) {
 }
 
 func TestAuthorGate_MalformedLoginRejected(t *testing.T) {
+	t.Parallel()
 	// A login carrying shell metacharacters or path separators must be refused before it reaches a
 	// URL or the shell, so a crafted value can neither be interpolated nor traverse.
 	for _, bad := range []string{"a/b", "a;rm -rf", "a b", "../x", "a$(id)"} {

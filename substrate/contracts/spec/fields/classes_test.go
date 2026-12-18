@@ -9,7 +9,7 @@ import (
 
 // list wraps one field in a list, as a document, so a case goes through Parse.
 func list(field string) []byte {
-	return []byte(`{"kind":"FieldList","engine":{"kind":"vllm","version":"0.32.0"},"fields":[` + field + `]}`)
+	return []byte(`{"kind":"FieldList","engine":{"kind":"vllm","version":"0.35.0"},"fields":[` + field + `]}`)
 }
 
 const (

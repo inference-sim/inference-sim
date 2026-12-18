@@ -314,6 +314,11 @@ func runFront(w io.Writer, o frontOptions) error {
 		if err != nil {
 			return fmt.Errorf("front: %s: %w", file, err)
 		}
+		if c.Evaluator != "" && c.Evaluator != art.EvaluatorName() {
+			return fmt.Errorf("front: %s: the Result %q was made by blis %s, and the stage in %s was fitted to the values of blis %s (design 15.5); "+
+				"a stage gives no output for another evaluator's Result: fit one to blis %s's values (blis front fit) or give it Results of blis %s",
+				file, c.Name, c.Evaluator, artifactName, art.EvaluatorName(), c.Evaluator, art.EvaluatorName())
+		}
 		if _, dup := byName[c.Name]; dup {
 			return fmt.Errorf("front: two documents name the point %q", c.Name)
 		}
@@ -507,6 +512,9 @@ type frontCandidate struct {
 	Reason    string
 	// Configured: the document states the deployment, so the stage can estimate the point from its configuration.
 	Configured bool
+	// Evaluator is the evaluator that made the Result: "run" (blis run and blis replay) or "estimate". Empty for a refusal document, which
+	// carries no values.
+	Evaluator string
 	// Dims is the point's value of each dimension that `blis front` compares, when it states a configuration.
 	Dims map[string]string
 }
@@ -557,6 +565,10 @@ func readFrontPoint(path string, ctx map[string]caseContext, cc *decision.CaseCo
 			return c, fmt.Errorf("the Result has no name")
 		}
 		c.Name = r.Name
+		c.Evaluator = decision.EvaluatorRun
+		if r.Evaluator != nil && r.Evaluator.Command == decision.EvaluatorEstimate {
+			c.Evaluator = decision.EvaluatorEstimate
+		}
 		c.Point, c.Reason = frontPointOf(&r)
 		c.Simulated = c.Reason == ""
 		c.Configured = len(r.Input.Deployment.Pools) > 0

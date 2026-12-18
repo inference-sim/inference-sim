@@ -10,7 +10,7 @@ subsets (e.g., PR1–2 give adapter metrics + capacity with no cost effect).
 With no LoRA config, output is unchanged:
 
 ```bash
-go build -o blis main.go
+go build -o blis .
 ./blis run --model qwen/qwen3-14b > baseline.json      # pre- and post-feature identical
 ```
 

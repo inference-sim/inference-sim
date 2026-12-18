@@ -31,7 +31,7 @@ func TestTwoClientsStartTheirScansApart(t *testing.T) {
 }
 
 // A client scales its own in-flight count by the client count, to estimate the group's total
-// (max(client_count x in_flight, waiting + running), core_client.py:1786@4ba787ec). Two ranks, two
+// (max(client_count x in_flight, waiting + running), core_client.py:1872@3b3ffc97). Two ranks, two
 // clients, every request through client 0: a goes to rank 0, b to rank 1 (rank 0 now scores 2),
 // then b ends and the coordinator publishes rank 1 running one request. Client 0 holds one
 // request on rank 0, so it scores rank 0 at 2 x 1 and rank 1 at 1, and picks rank 1. A lone

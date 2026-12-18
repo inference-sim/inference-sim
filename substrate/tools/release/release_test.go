@@ -108,7 +108,7 @@ func env(t *testing.T, bugs map[string][]Bug) Env {
 
 const subMod = "module github.com/inference-sim/blis-substrate\n\ngo 1.24\n"
 const vllmMod = "module github.com/inference-sim/blis-vllm\n\ngo 1.27.2\n\nrequire github.com/inference-sim/blis-substrate v0.11.0\n"
-const simMod = "module github.com/inference-sim/inference-sim\n\ngo 1.27.2\n\nrequire (\n\tgithub.com/inference-sim/blis-substrate v0.11.0\n\tgithub.com/inference-sim/blis-vllm v0.32.0-blis.2\n)\n"
+const simMod = "module github.com/inference-sim/inference-sim\n\ngo 1.27.2\n\nrequire (\n\tgithub.com/inference-sim/blis-substrate v0.11.0\n\tgithub.com/inference-sim/blis-vllm v0.36.0-blis.2\n)\n"
 
 // A review set across three repositories is planned bottom-up, each tag follows its scheme,
 // each upper repository pins the tags the set gives the lower ones, and a dry run changes
@@ -118,8 +118,8 @@ func TestReviewSetIsPlannedBottomUp(t *testing.T) {
 	sub.git("tag", "v0.11.0")
 	subHead := sub.branch("m2/units", "contracts/units.go", "package contracts\n", "Add unit types\n\nSUB-16.")
 	vllm := newRepo(t, vllmMod)
-	vllm.git("tag", "v0.32.0-blis.1")
-	vllm.git("tag", "v0.32.0-blis.2")
+	vllm.git("tag", "v0.36.0-blis.1")
+	vllm.git("tag", "v0.36.0-blis.2")
 	vllmHead := vllm.branch("m2/units", "core/a.go", "package core\n", "Use unit types")
 	sim := newRepo(t, simMod)
 	sim.git("tag", "v0.16.0")
@@ -129,7 +129,7 @@ func TestReviewSetIsPlannedBottomUp(t *testing.T) {
 milestone: 1
 repos:
   - {repo: inference-sim, branch: m2/units, head: ` + simHead + `, bump: minor}
-  - {repo: blis-vllm, branch: m2/units, head: ` + vllmHead + `, upstream: v0.32.0}
+  - {repo: blis-vllm, branch: m2/units, head: ` + vllmHead + `, upstream: v0.36.0}
   - {repo: blis-substrate, branch: m2/units, head: ` + subHead + `, bump: minor}
 `
 	l, err := ParseStackLock([]byte(lock))
@@ -145,7 +145,7 @@ repos:
 	if strings.Join(order, ",") != "blis-substrate,blis-vllm,inference-sim" {
 		t.Fatalf("order %v; the set is released bottom-up (X10)", order)
 	}
-	want := []string{"v0.12.0", "v0.32.0-blis.3", "v0.17.0"}
+	want := []string{"v0.12.0", "v0.36.0-blis.3", "v0.17.0"}
 	for i, st := range steps {
 		if st.Tag != want[i] {
 			t.Errorf("%s: tag %s, want %s", st.Repo, st.Tag, want[i])
@@ -157,7 +157,7 @@ repos:
 	if steps[1].Pins["github.com/inference-sim/blis-substrate"] != "v0.12.0" {
 		t.Errorf("blis-vllm pins %v; it must pin the set's substrate tag", steps[1].Pins)
 	}
-	if steps[2].Pins["github.com/inference-sim/blis-vllm"] != "v0.32.0-blis.3" || steps[2].Pins["github.com/inference-sim/blis-substrate"] != "v0.12.0" {
+	if steps[2].Pins["github.com/inference-sim/blis-vllm"] != "v0.36.0-blis.3" || steps[2].Pins["github.com/inference-sim/blis-substrate"] != "v0.12.0" {
 		t.Errorf("inference-sim pins %v", steps[2].Pins)
 	}
 	if !strings.Contains(steps[0].Notes, "SUB-16") || !strings.Contains(steps[0].Notes, "Changed contracts\n\n- contracts/units.go") {
@@ -195,7 +195,7 @@ repos:
 		}
 		published[st.Tag] = true
 	}
-	if got := sim.git("show", "v0.17.0:go.mod"); !strings.Contains(got, "github.com/inference-sim/blis-vllm v0.32.0-blis.3") || !strings.Contains(got, "github.com/inference-sim/blis-substrate v0.12.0") {
+	if got := sim.git("show", "v0.17.0:go.mod"); !strings.Contains(got, "github.com/inference-sim/blis-vllm v0.36.0-blis.3") || !strings.Contains(got, "github.com/inference-sim/blis-substrate v0.12.0") {
 		t.Errorf("inference-sim's tagged go.mod:\n%s", got)
 	}
 	if msg := sub.git("tag", "-l", "--format=%(contents)", "v0.12.0"); !strings.Contains(msg, "blis-substrate v0.12.0") {
@@ -247,11 +247,11 @@ func TestRefusals(t *testing.T) {
 		has(t, st.Refusals, "milestone M1 is reached")
 	})
 	t.Run("an engine tag that skips N (LIF-5)", func(t *testing.T) {
-		has(t, CheckEngineTag("v0.32.0-blis.4", []string{"v0.32.0-blis.1", "v0.32.0-blis.2"}), "N must be 3")
-		has(t, CheckEngineTag("v0.32.0", nil), "is a plain tag")
-		has(t, CheckEngineTag("v0.32.0-blis.0", nil), "is not v<upstream>-blis.N")
-		has(t, CheckEngineTag("v0.32.0-blis.2", []string{"v0.32.0-blis.2"}), "already exists")
-		if bad := CheckEngineTag("v0.33.0-blis.1", []string{"v0.32.0-blis.5"}); len(bad) > 0 {
+		has(t, CheckEngineTag("v0.36.0-blis.4", []string{"v0.36.0-blis.1", "v0.36.0-blis.2"}), "N must be 3")
+		has(t, CheckEngineTag("v0.36.0", nil), "is a plain tag")
+		has(t, CheckEngineTag("v0.36.0-blis.0", nil), "is not v<upstream>-blis.N")
+		has(t, CheckEngineTag("v0.36.0-blis.2", []string{"v0.36.0-blis.2"}), "already exists")
+		if bad := CheckEngineTag("v0.37.0-blis.1", []string{"v0.36.0-blis.5"}); len(bad) > 0 {
 			t.Errorf("a new upstream release starts at blis.1: %v", bad)
 		}
 		if bad := CheckEngineTag("v0.5.6-post.1.blis.1", []string{"v0.5.6-blis.3"}); len(bad) > 0 {
@@ -260,10 +260,10 @@ func TestRefusals(t *testing.T) {
 	})
 	t.Run("an engine requires a newer substrate than inference-sim (design §3.2)", func(t *testing.T) {
 		vllm := newRepo(t, strings.Replace(vllmMod, "v0.11.0", "v0.12.0", 1))
-		vllm.git("tag", "v0.32.0-blis.2")
+		vllm.git("tag", "v0.36.0-blis.2")
 		h := vllm.branch("b", "core/a.go", "package core\n", "Change")
 		sim := newRepo(t, simMod)
-		lock := "set: s\nmilestone: 1\nrepos:\n  - {repo: blis-vllm, branch: b, head: " + h + ", upstream: v0.32.0}\n"
+		lock := "set: s\nmilestone: 1\nrepos:\n  - {repo: blis-vllm, branch: b, head: " + h + ", upstream: v0.36.0}\n"
 		l, err := ParseStackLock([]byte(lock))
 		if err != nil {
 			t.Fatal(err)
@@ -613,7 +613,7 @@ func TestPreviousTagSeesTheBareAndEarlierUpstreamTags(t *testing.T) {
 	if got := previousTag([]string{"v1.0.0-blis", "v1.0.0-blis.1", "v1.0.0-blis.2"}, KindRouter, "v1.0.0"); got != "v1.0.0-blis.2" {
 		t.Errorf("previous = %q", got)
 	}
-	if got := previousTag([]string{"v0.31.0-blis.4", "v0.29.0-blis.9"}, KindEngine, "v0.32.0"); got != "v0.31.0-blis.4" {
+	if got := previousTag([]string{"v0.35.0-blis.4", "v0.29.0-blis.9"}, KindEngine, "v0.36.0"); got != "v0.35.0-blis.4" {
 		t.Errorf("previous on a new upstream = %q", got)
 	}
 	// The first -blis.1 of a new router upstream: the baseline is the last release of the old
@@ -680,7 +680,7 @@ func TestTagRefusesAStagedTipThatFailsTheModuleLint(t *testing.T) {
 		if err != nil {
 			return nil, err
 		}
-		return []string{"github.com/inference-sim/blis-vllm resolves to v0.32.1-0.20261105193227-4a3becf2d09a, which is not a release tag (X11, LIF-2)"}, nil
+		return []string{"github.com/inference-sim/blis-vllm resolves to v0.36.1-0.20261105193227-4a3becf2d09a, which is not a release tag (X11, LIF-2)"}, nil
 	}
 	err := Tag(e, l, steps, "", false)
 	if err == nil || !strings.Contains(err.Error(), "fails the module lint") {
@@ -746,7 +746,7 @@ func TestRealModlintRefusesABLISReplaceInAStagedTip(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	mod := subMod + "\nrequire github.com/inference-sim/blis-sub v0.32.0-blis.2\n\nreplace github.com/inference-sim/blis-sub => " + lower + "\n"
+	mod := subMod + "\nrequire github.com/inference-sim/blis-sub v0.36.0-blis.2\n\nreplace github.com/inference-sim/blis-sub => " + lower + "\n"
 	e := env(t, nil)
 	e.Lint = func(dir string) ([]string, error) { return runModlint(bin, dir) }
 	sub := newRepo(t, mod)
@@ -778,12 +778,12 @@ func layered(t *testing.T) (*StackLock, map[string]string, map[string]*repo) {
 	sub.git("tag", "v0.11.0")
 	subHead := sub.branch("m2/units", "contracts/units.go", "package contracts\n", "Add unit types")
 	vllm := newRepo(t, vllmMod)
-	vllm.git("tag", "v0.32.0-blis.2")
+	vllm.git("tag", "v0.36.0-blis.2")
 	vllmHead := vllm.branch("m2/units", "core/a.go", "package core\n", "Use unit types")
 	sim := newRepo(t, simMod)
 	sim.git("tag", "v0.16.0")
 	simHead := sim.branch("m2/units", "sim/a.go", "package sim\n", "Use unit types")
-	l, err := ParseStackLock([]byte("set: s\nmilestone: 1\nrepos:\n  - {repo: inference-sim, branch: m2/units, head: " + simHead + ", bump: minor}\n  - {repo: blis-vllm, branch: m2/units, head: " + vllmHead + ", upstream: v0.32.0}\n  - {repo: blis-substrate, branch: m2/units, head: " + subHead + ", bump: minor}\n"))
+	l, err := ParseStackLock([]byte("set: s\nmilestone: 1\nrepos:\n  - {repo: inference-sim, branch: m2/units, head: " + simHead + ", bump: minor}\n  - {repo: blis-vllm, branch: m2/units, head: " + vllmHead + ", upstream: v0.36.0}\n  - {repo: blis-substrate, branch: m2/units, head: " + subHead + ", bump: minor}\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -799,7 +799,7 @@ func TestLayeredReleaseResumesAfterEveryInterruption(t *testing.T) {
 	e := env(t, nil)
 	published := map[string]bool{}
 	e.TagPublished = func(_, tag string) bool { return published[tag] }
-	want := map[string]string{"blis-substrate": "v0.12.0", "blis-vllm": "v0.32.0-blis.3", "inference-sim": "v0.17.0"}
+	want := map[string]string{"blis-substrate": "v0.12.0", "blis-vllm": "v0.36.0-blis.3", "inference-sim": "v0.17.0"}
 	order := []string{"blis-substrate", "blis-vllm", "inference-sim"}
 	// check re-plans and compares each layer's tag, and its done and staged state.
 	check := func(when string, done, staged []string) []Step {
@@ -846,21 +846,21 @@ func TestLayeredReleaseResumesAfterEveryInterruption(t *testing.T) {
 	if err := Stage(e, steps, "", false); err != nil {
 		t.Fatal(err)
 	}
-	if got := repos["blis-vllm"].git("show", "release/v0.32.0-blis.3:go.mod"); !strings.Contains(got, "blis-substrate v0.12.0") {
+	if got := repos["blis-vllm"].git("show", "release/v0.36.0-blis.3:go.mod"); !strings.Contains(got, "blis-substrate v0.12.0") {
 		t.Errorf("layer 2 is not pinned to layer 1's real tag:\n%s", got)
 	}
 	steps = check("after tagging layer 1 and staging layer 2", []string{"blis-substrate"}, []string{"blis-vllm"})
 	if err := Stage(e, steps, "", false); err != nil {
 		t.Fatalf("staging layer 2 again: %v", err)
 	}
-	tip := repos["blis-vllm"].git("rev-parse", "release/v0.32.0-blis.3")
+	tip := repos["blis-vllm"].git("rev-parse", "release/v0.36.0-blis.3")
 	if err := Tag(e, l, steps, "", false); err != nil {
 		t.Fatal(err)
 	}
-	if got := repos["blis-vllm"].git("rev-list", "-n1", "v0.32.0-blis.3"); got != tip {
+	if got := repos["blis-vllm"].git("rev-list", "-n1", "v0.36.0-blis.3"); got != tip {
 		t.Errorf("restaging moved the tip: tag on %s, tip was %s", got, tip)
 	}
-	published["v0.32.0-blis.3"] = true
+	published["v0.36.0-blis.3"] = true
 	steps = check("after tagging layer 2", order[:2], nil)
 	if err := Stage(e, steps, "", false); err != nil {
 		t.Fatal(err)
@@ -896,10 +896,10 @@ func TestEngineSetNeedsTheInferenceSimCheckout(t *testing.T) {
 	plan := func(t *testing.T, vllmGomod string, dirs func(vllm, sim string) map[string]string, simGomod string) ([]Step, error) {
 		t.Helper()
 		vllm := newRepo(t, vllmGomod)
-		vllm.git("tag", "v0.32.0-blis.2")
+		vllm.git("tag", "v0.36.0-blis.2")
 		h := vllm.branch("b", "core/a.go", "package core\n", "Change")
 		sim := newRepo(t, simGomod)
-		l, err := ParseStackLock([]byte("set: s\nmilestone: 1\nrepos:\n  - {repo: blis-vllm, branch: b, head: " + h + ", upstream: v0.32.0}\n"))
+		l, err := ParseStackLock([]byte("set: s\nmilestone: 1\nrepos:\n  - {repo: blis-vllm, branch: b, head: " + h + ", upstream: v0.36.0}\n"))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -935,10 +935,10 @@ func TestEngineSetNeedsTheInferenceSimCheckout(t *testing.T) {
 		sub.git("tag", "v0.11.0")
 		sh := sub.branch("s", "a.go", "package a\n", "Change")
 		vllm := newRepo(t, vllmMod)
-		vllm.git("tag", "v0.32.0-blis.2")
+		vllm.git("tag", "v0.36.0-blis.2")
 		vh := vllm.branch("b", "core/a.go", "package core\n", "Change")
 		sim := newRepo(t, simMod)
-		l, err := ParseStackLock([]byte("set: s\nmilestone: 1\nrepos:\n  - {repo: blis-substrate, branch: s, head: " + sh + ", bump: minor}\n  - {repo: blis-vllm, branch: b, head: " + vh + ", upstream: v0.32.0}\n"))
+		l, err := ParseStackLock([]byte("set: s\nmilestone: 1\nrepos:\n  - {repo: blis-substrate, branch: s, head: " + sh + ", bump: minor}\n  - {repo: blis-vllm, branch: b, head: " + vh + ", upstream: v0.36.0}\n"))
 		if err != nil {
 			t.Fatal(err)
 		}

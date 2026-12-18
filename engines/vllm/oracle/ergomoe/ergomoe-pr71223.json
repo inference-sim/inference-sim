@@ -1,0 +1,414 @@
+{
+ "answer_is_under": "deep_gemm_mega_moe_api true; `without_fact` is the answer with no DeepGEMM where it differs",
+ "cases": [
+  {
+   "capability": "10.0",
+   "catalog": "ergo",
+   "checkpoint": "ergo",
+   "config_sha256": "898f80bc1fd903ea427308eba3c1f0a67bc30f6e58cf31455ccbdf76ec9538f5",
+   "depends_on_fact": [
+    "deep_gemm_mega_moe_api"
+   ],
+   "dp": 2,
+   "enable_expert_parallel": true,
+   "experts_class": "ErgoMegaMoEExperts",
+   "moe_backend": "deep_gemm_mega_moe",
+   "num_shared_experts": 2,
+   "prequantized": true,
+   "quantization": null,
+   "raised": null,
+   "sequence_parallel": true,
+   "tp": 4,
+   "weight_format": "mxfp4",
+   "without_fact": {
+    "experts_class": null,
+    "num_shared_experts": null,
+    "prequantized": null,
+    "raised": {
+     "at": "vllm/model_executor/layers/fused_moe/deep_gemm_mega_moe.py:311@42df5c5d",
+     "message": "DeepGEMM MegaMoE mxfp4 experts need the relu2 activation and the post-expert norm, which the installed DeepGEMM lacks. Install a DeepGEMM build with the FP8/FP4 MegaMoE extension, or build vLLM with DEEPGEMM_SRC_DIR pointing to that source.",
+     "stage": "layer",
+     "type": "RuntimeError"
+    },
+    "sequence_parallel": true,
+    "weight_format": null
+   }
+  },
+  {
+   "capability": "10.0",
+   "catalog": "ergo",
+   "checkpoint": "ergo",
+   "config_sha256": "898f80bc1fd903ea427308eba3c1f0a67bc30f6e58cf31455ccbdf76ec9538f5",
+   "depends_on_fact": [
+    "deep_gemm_mega_moe_api"
+   ],
+   "dp": 1,
+   "enable_expert_parallel": true,
+   "experts_class": "ErgoMegaMoEExperts",
+   "moe_backend": "deep_gemm_mega_moe",
+   "num_shared_experts": 2,
+   "prequantized": true,
+   "quantization": null,
+   "raised": null,
+   "sequence_parallel": true,
+   "tp": 4,
+   "weight_format": "mxfp4",
+   "without_fact": {
+    "experts_class": null,
+    "num_shared_experts": null,
+    "prequantized": null,
+    "raised": {
+     "at": "vllm/model_executor/layers/fused_moe/deep_gemm_mega_moe.py:311@42df5c5d",
+     "message": "DeepGEMM MegaMoE mxfp4 experts need the relu2 activation and the post-expert norm, which the installed DeepGEMM lacks. Install a DeepGEMM build with the FP8/FP4 MegaMoE extension, or build vLLM with DEEPGEMM_SRC_DIR pointing to that source.",
+     "stage": "layer",
+     "type": "RuntimeError"
+    },
+    "sequence_parallel": true,
+    "weight_format": null
+   }
+  },
+  {
+   "capability": "10.0",
+   "catalog": "ergo",
+   "checkpoint": "ergo",
+   "config_sha256": "898f80bc1fd903ea427308eba3c1f0a67bc30f6e58cf31455ccbdf76ec9538f5",
+   "depends_on_fact": [],
+   "dp": 1,
+   "enable_expert_parallel": false,
+   "experts_class": null,
+   "moe_backend": "deep_gemm_mega_moe",
+   "num_shared_experts": null,
+   "prequantized": null,
+   "quantization": null,
+   "raised": {
+    "at": "vllm/models/ergo/nvidia/mega_moe.py:187@42df5c5d",
+    "message": "Ergo MegaMoE requires expert parallel. Enable it with --enable-expert-parallel.",
+    "stage": "layer",
+    "type": "NotImplementedError"
+   },
+   "sequence_parallel": false,
+   "tp": 4,
+   "weight_format": null,
+   "without_fact": null
+  },
+  {
+   "capability": "10.0",
+   "catalog": "ergo",
+   "checkpoint": "ergo",
+   "config_sha256": "898f80bc1fd903ea427308eba3c1f0a67bc30f6e58cf31455ccbdf76ec9538f5",
+   "depends_on_fact": [
+    "deep_gemm_mega_moe_api"
+   ],
+   "dp": 8,
+   "enable_expert_parallel": true,
+   "experts_class": "ErgoMegaMoEExperts",
+   "moe_backend": "deep_gemm_mega_moe",
+   "num_shared_experts": 2,
+   "prequantized": true,
+   "quantization": null,
+   "raised": null,
+   "sequence_parallel": false,
+   "tp": 1,
+   "weight_format": "mxfp4",
+   "without_fact": {
+    "experts_class": null,
+    "num_shared_experts": null,
+    "prequantized": null,
+    "raised": {
+     "at": "vllm/model_executor/layers/fused_moe/deep_gemm_mega_moe.py:311@42df5c5d",
+     "message": "DeepGEMM MegaMoE mxfp4 experts need the relu2 activation and the post-expert norm, which the installed DeepGEMM lacks. Install a DeepGEMM build with the FP8/FP4 MegaMoE extension, or build vLLM with DEEPGEMM_SRC_DIR pointing to that source.",
+     "stage": "layer",
+     "type": "RuntimeError"
+    },
+    "sequence_parallel": false,
+    "weight_format": null
+   }
+  },
+  {
+   "capability": "9.0",
+   "catalog": "ergo",
+   "checkpoint": "ergo",
+   "config_sha256": "898f80bc1fd903ea427308eba3c1f0a67bc30f6e58cf31455ccbdf76ec9538f5",
+   "depends_on_fact": [],
+   "dp": 1,
+   "enable_expert_parallel": true,
+   "experts_class": null,
+   "moe_backend": "deep_gemm_mega_moe",
+   "num_shared_experts": null,
+   "prequantized": null,
+   "quantization": null,
+   "raised": {
+    "at": "vllm/model_executor/layers/fused_moe/deep_gemm_mega_moe.py:424@42df5c5d",
+    "message": "DeepGEMM MegaMoE mxfp4 experts support ['swiglu'], not 'relu2'.",
+    "stage": "layer",
+    "type": "NotImplementedError"
+   },
+   "sequence_parallel": true,
+   "tp": 4,
+   "weight_format": null,
+   "without_fact": null
+  },
+  {
+   "capability": "10.0",
+   "catalog": "ergo-mxfp8",
+   "checkpoint": "ergo-mxfp8",
+   "config_sha256": "03a2eaf7b45d291d1367f03a0c5c502457ec725935b430bcbce882ddd03ce51a",
+   "depends_on_fact": [
+    "deep_gemm_mega_moe_api"
+   ],
+   "dp": 4,
+   "enable_expert_parallel": true,
+   "experts_class": "ErgoMegaMoEExperts",
+   "moe_backend": "deep_gemm_mega_moe",
+   "num_shared_experts": 2,
+   "prequantized": true,
+   "quantization": null,
+   "raised": null,
+   "sequence_parallel": true,
+   "tp": 4,
+   "weight_format": "mxfp8",
+   "without_fact": {
+    "experts_class": null,
+    "num_shared_experts": null,
+    "prequantized": null,
+    "raised": {
+     "at": "vllm/model_executor/layers/fused_moe/deep_gemm_mega_moe.py:311@42df5c5d",
+     "message": "DeepGEMM MegaMoE mxfp8 experts need the relu2 activation and the post-expert norm, which the installed DeepGEMM lacks. Install a DeepGEMM build with the FP8/FP4 MegaMoE extension, or build vLLM with DEEPGEMM_SRC_DIR pointing to that source.",
+     "stage": "layer",
+     "type": "RuntimeError"
+    },
+    "sequence_parallel": true,
+    "weight_format": null
+   }
+  },
+  {
+   "capability": "9.0",
+   "catalog": "ergo-mxfp8",
+   "checkpoint": "ergo-mxfp8",
+   "config_sha256": "03a2eaf7b45d291d1367f03a0c5c502457ec725935b430bcbce882ddd03ce51a",
+   "depends_on_fact": [],
+   "dp": 1,
+   "enable_expert_parallel": true,
+   "experts_class": null,
+   "moe_backend": "deep_gemm_mega_moe",
+   "num_shared_experts": null,
+   "prequantized": null,
+   "quantization": null,
+   "raised": {
+    "at": "vllm/model_executor/layers/fused_moe/deep_gemm_mega_moe.py:240@42df5c5d",
+    "message": "DeepGEMM MegaMoE on SM90 supports MXFP4 and block-FP8 experts only, not mxfp8.",
+    "stage": "layer",
+    "type": "NotImplementedError"
+   },
+   "sequence_parallel": true,
+   "tp": 4,
+   "weight_format": null,
+   "without_fact": null
+  },
+  {
+   "capability": "10.0",
+   "catalog": "ergo-bf16",
+   "checkpoint": "ergo-bf16+online-mxfp8",
+   "config_sha256": "f57d7aae41634f1348aa973799d6309adbf6a3073ea2999b1618c805c86c243b",
+   "depends_on_fact": [
+    "deep_gemm_mega_moe_api"
+   ],
+   "dp": 4,
+   "enable_expert_parallel": true,
+   "experts_class": "ErgoMegaMoEExperts",
+   "moe_backend": "deep_gemm_mega_moe",
+   "num_shared_experts": 2,
+   "prequantized": false,
+   "quantization": "online",
+   "raised": null,
+   "sequence_parallel": true,
+   "tp": 4,
+   "weight_format": "mxfp8",
+   "without_fact": {
+    "experts_class": null,
+    "num_shared_experts": null,
+    "prequantized": null,
+    "raised": {
+     "at": "vllm/model_executor/layers/fused_moe/deep_gemm_mega_moe.py:311@42df5c5d",
+     "message": "DeepGEMM MegaMoE mxfp8 experts need the relu2 activation and the post-expert norm, which the installed DeepGEMM lacks. Install a DeepGEMM build with the FP8/FP4 MegaMoE extension, or build vLLM with DEEPGEMM_SRC_DIR pointing to that source.",
+     "stage": "layer",
+     "type": "RuntimeError"
+    },
+    "sequence_parallel": true,
+    "weight_format": null
+   }
+  },
+  {
+   "capability": "10.0",
+   "catalog": "ergo-bf16",
+   "checkpoint": "ergo-bf16",
+   "config_sha256": "f57d7aae41634f1348aa973799d6309adbf6a3073ea2999b1618c805c86c243b",
+   "depends_on_fact": [],
+   "dp": 4,
+   "enable_expert_parallel": true,
+   "experts_class": null,
+   "moe_backend": "deep_gemm_mega_moe",
+   "num_shared_experts": null,
+   "prequantized": null,
+   "quantization": null,
+   "raised": {
+    "at": "vllm/models/ergo/nvidia/mega_moe.py:64@42df5c5d",
+    "message": "Ergo MegaMoE runs MXFP8 routed experts; pass --quantization online --quantization-config '{\"moe\": \"mxfp8\"}'.",
+    "stage": "layer",
+    "type": "NotImplementedError"
+   },
+   "sequence_parallel": true,
+   "tp": 4,
+   "weight_format": null,
+   "without_fact": null
+  }
+ ],
+ "fact": {
+  "evidence": "mega_moe.py:122-126@42df5c5d requires the DeepGEMM build vLLM pins (cmake/external_projects/deepgemm.cmake) to fuse Ergo's shared expert; that build's API is not read here",
+  "name": "deep_gemm_mega_moe_api",
+  "stated": true
+ },
+ "gemm_rs_min_rows": 768,
+ "provenance": {
+  "build": "pr-71223",
+  "mega_moe_py_sha256": "21f03583d544e582f51e4546d68f557e1c17f691b9e9f023a427f176aceff89a",
+  "overlay": {
+   "files": [
+    {
+     "path": "vllm/envs.py",
+     "sha256": "59110c47bc7bb3c0e0de26c9df7f428907126b9a6becb938393f7a6d52160b7b"
+    },
+    {
+     "path": "vllm/model_executor/layers/fused_moe/deep_gemm_mega_moe.py",
+     "sha256": "bc960bbffe7a77f3b7df4c487efc69cbfcc23cd793e0ec0eb53e2e68770dde15"
+    },
+    {
+     "path": "vllm/models/ergo/nvidia/attention.py",
+     "sha256": "c1cd73abd5d3aea55a6b63472b511efdd6b196c97b3ab1ad807590fcb1f74d30"
+    },
+    {
+     "path": "vllm/models/ergo/nvidia/mega_moe.py",
+     "sha256": "21f03583d544e582f51e4546d68f557e1c17f691b9e9f023a427f176aceff89a"
+    },
+    {
+     "path": "vllm/models/ergo/nvidia/model.py",
+     "sha256": "b1a116fe540f4126498f50fda149455f33f5f856bdfddd1b26745191b1a7d441"
+    },
+    {
+     "path": "vllm/models/ergo/nvidia/moe.py",
+     "sha256": "7854fd1d8d0e90beb23395da8ad034fd0a2748b035bda39f898c95727e7ee474"
+    }
+   ],
+   "head": "42df5c5d3588efcce8cd643aa311da26443c223f",
+   "merge_base": "19d5513c311412275c2e054e2ed4221a8f93c1a1",
+   "patch_sha256": "c906474fe1bf7fc4565d4dc8db03c5c996e0bd6aeb0d074c52e80da33a10188a",
+   "pin": "3b3ffc977c2acdaebfd3b02ac61ad88584266408",
+   "pr": 71223
+  },
+  "pr": 71223,
+  "pr_head": "42df5c5d3588efcce8cd643aa311da26443c223f",
+  "vllm": "3b3ffc977c2acdaebfd3b02ac61ad88584266408"
+ },
+ "replacements": [
+  {
+   "what": "module vllm._C_stable_libtorch",
+   "why": "compiled extension or NVML, imported by vllm.platforms.cuda; decides no block size"
+  },
+  {
+   "what": "module vllm._C",
+   "why": "compiled extension or NVML, imported by vllm.platforms.cuda; decides no block size"
+  },
+  {
+   "what": "module pynvml",
+   "why": "compiled extension or NVML, imported by vllm.platforms.cuda; decides no block size"
+  },
+  {
+   "what": "module flashinfer",
+   "why": "GPU-only wheel imported by the FlashInfer backends; its kernels are not run. ASSUMED: flashinfer-python is installed, as requirements/cuda.txt:13 pins it"
+  },
+  {
+   "what": "module flashinfer.decode",
+   "why": "GPU-only wheel imported by the FlashInfer backends; its kernels are not run. ASSUMED: flashinfer-python is installed, as requirements/cuda.txt:13 pins it"
+  },
+  {
+   "what": "module flashinfer.prefill",
+   "why": "GPU-only wheel imported by the FlashInfer backends; its kernels are not run. ASSUMED: flashinfer-python is installed, as requirements/cuda.txt:13 pins it"
+  },
+  {
+   "what": "module flashinfer.utils",
+   "why": "GPU-only wheel imported by the FlashInfer backends; its kernels are not run. ASSUMED: flashinfer-python is installed, as requirements/cuda.txt:13 pins it"
+  },
+  {
+   "what": "module flashinfer.page",
+   "why": "GPU-only wheel imported by the FlashInfer backends; its kernels are not run. ASSUMED: flashinfer-python is installed, as requirements/cuda.txt:13 pins it"
+  },
+  {
+   "what": "module flashinfer.mla",
+   "why": "GPU-only wheel imported by the FlashInfer backends; its kernels are not run. ASSUMED: flashinfer-python is installed, as requirements/cuda.txt:13 pins it"
+  },
+  {
+   "what": "module flashinfer.trtllm_low_latency_gemm",
+   "why": "GPU-only wheel imported by the FlashInfer backends; its kernels are not run. ASSUMED: flashinfer-python is installed, as requirements/cuda.txt:13 pins it"
+  },
+  {
+   "what": "module flashinfer.fused_moe",
+   "why": "GPU-only wheel imported by the FlashInfer backends; its kernels are not run. ASSUMED: flashinfer-python is installed, as requirements/cuda.txt:13 pins it"
+  },
+  {
+   "what": "module flashinfer.comm",
+   "why": "GPU-only wheel imported by the FlashInfer backends; its kernels are not run. ASSUMED: flashinfer-python is installed, as requirements/cuda.txt:13 pins it"
+  },
+  {
+   "what": "module vllm.vllm_flash_attn",
+   "why": "CUDA flash-attention wheel; FA2 is assumed present, FA3 and FA4 are the facts fa3_available and fa4_available"
+  },
+  {
+   "what": "torch.empty(device='cuda')",
+   "why": "allocates on the CPU instead, so cutlass_mla.py:99's import-time workspace (a module global, never read for selection) can be built"
+  },
+  {
+   "what": "vllm.utils.platform_utils.num_compute_units",
+   "why": "a fixed SM count for cutlass_mla.py:73, read only to size that workspace"
+  },
+  {
+   "what": "vllm.utils.flashinfer.can_use_trtllm_attention / supports_trtllm_attention",
+   "why": "the fact trtllm_usable replaces them; the capability rules (:663-670) are copied and the artifactory and cubin probes (:620-645) are what the fact stands for"
+  },
+  {
+   "what": "vllm.v1.attention.ops.flashmla._is_flashmla_available",
+   "why": "the fact flashmla_built replaces the probe of the compiled extensions; the capability rules in is_flashmla_dense_supported (:51-58) and is_flashmla_sparse_supported (:61-74) run as written"
+  },
+  {
+   "what": "CudaPlatform.get_cpu_architecture",
+   "why": "ARM: a GB200 node's host is a Grace CPU; read by _is_gb200_gb300_or_vr200 (config/parallel.py:75-87) when the all2all backend is resolved"
+  },
+  {
+   "what": "torch.ops._C",
+   "why": "compiled ops that quantization modules probe when imported (w8a8_utils.py:28-41); the oracle refuses a case during whose selection one is called"
+  },
+  {
+   "what": "vllm.distributed.parallel_state groups (_TP, _DP, _PCP, _DCP, _PP, _EP)",
+   "why": "sizes of the case's layout and rank 0: the selection reads sizes; the rank only says which experts this process holds"
+  },
+  {
+   "what": "the seven FACTS' probe functions",
+   "why": "rebound in every loaded vllm module to the fact's value (FACTS)"
+  },
+  {
+   "what": "MoEKernelOracle.try_backend",
+   "why": "wrapped to record each rejected candidate and its reason; it calls vLLM's own"
+  },
+  {
+   "what": "DeepGemmMegaMoEExperts._create_weights",
+   "why": "allocates the experts' GPU weights (deep_gemm_mega_moe.py:584@42df5c5d); no decision"
+  },
+  {
+   "what": "torch.accelerator.current_device_index",
+   "why": "0: no device on a CPU; read only to name the device (deep_gemm_mega_moe.py:411-415)"
+  },
+  {
+   "what": "vllm.utils.deep_gemm._import_deep_gemm",
+   "why": "the fact deep_gemm_mega_moe_api: a DeepGEMM with the MegaMoE API, or none"
+  }
+ ]
+}

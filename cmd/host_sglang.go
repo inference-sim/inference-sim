@@ -161,6 +161,7 @@ func adoptSGLangRun(cmd *cobra.Command, ref engineRef) {
 	tensorParallelism, dataParallelism = pool.Parallel.TP, max(pool.Parallel.DP, 1)
 	enableExpertParallel = pool.Parallel.EnableExpertParallel
 	kernelDeploymentExperts, kernelDeploymentTopK = expertCountsOf(in)
+	kernelDeploymentVocab = in.Model.Global.VocabSize
 	// What the engine resolved, as the plan states it.
 	p := a.Plan
 	// The simulator's cluster configuration still wants a KV block count; the engine's own pool is

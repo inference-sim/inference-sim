@@ -11,6 +11,14 @@ global:
   tie_word_embeddings: false
   weight_dtype: bf16
   architecture: GlmMoeDsaForCausalLM
+  positions:
+    length_keys:
+      max_position_embeddings: 202752
+    model_type: glm_moe_dsa
+    rope:
+      key: rope_parameters
+      blocks:
+      - rope_type: default
 layer_kinds:
 - id: attn_dense
   nodes:

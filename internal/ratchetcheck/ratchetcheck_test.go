@@ -1,0 +1,184 @@
+package ratchetcheck
+
+import (
+	"bytes"
+	"compress/gzip"
+	"fmt"
+	"strings"
+	"testing"
+)
+
+const vllm = "engines/vllm/oracle/agreement/known_causes.json"
+const list = "substrate/kernel/testdata/nodes_without_a_launch.list"
+
+type tree map[string]string
+
+func (t tree) read(p string) ([]byte, bool, error) {
+	s, ok := t[p]
+	return []byte(s), ok, nil
+}
+
+func causes(rows string, unenrolled string) string {
+	return fmt.Sprintf(`{"causes":[%s],"unenrolled":[%s]}`, rows, unenrolled)
+}
+
+func row(class, cause string, cases, pr int) string {
+	return fmt.Sprintf(`{"class":%q,"cause":%q,"cases":%d,"pr_cases":%d}`, class, cause, cases, pr)
+}
+
+func run(t *testing.T, base, head tree) []string {
+	t.Helper()
+	got, _, err := Check(base.read, head.read)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return got
+}
+
+func TestRatchetsMayOnlyFall(t *testing.T) {
+	baseJSON := causes(row("a", "x", 10, 2)+","+row("b", "y", 5, 0), `"m1"`)
+	baseList := "# header\nm1 swa rope # why\nm2 swa rope # why\n"
+	base := tree{vllm: baseJSON, list: baseList}
+	for _, c := range []struct {
+		name string
+		head tree
+		want string // substring of the failure; "" passes
+	}{
+		{"unchanged", base, ""},
+		{"cases fall", tree{vllm: causes(row("a", "x", 9, 2)+","+row("b", "y", 5, 0), `"m1"`), list: baseList}, ""},
+		{"cause removed", tree{vllm: causes(row("a", "x", 10, 2), `"m1"`), list: baseList}, ""},
+		{"cases rise", tree{vllm: causes(row("a", "x", 60, 2)+","+row("b", "y", 5, 0), `"m1"`), list: baseList}, "cases rose 10 -> 60"},
+		{"pr_cases rise", tree{vllm: causes(row("a", "x", 10, 52)+","+row("b", "y", 5, 0), `"m1"`), list: baseList}, "pr_cases rose 2 -> 52"},
+		{"new cause in an old class", tree{vllm: causes(row("a", "x", 10, 2)+","+row("b", "y", 5, 0)+","+row("a", "z", 1, 0), `"m1"`), list: baseList}, "new cause"},
+		{"new class", tree{vllm: causes(row("a", "x", 10, 2)+","+row("b", "y", 5, 0)+","+row("c", "x", 0, 0), `"m1"`), list: baseList}, "new cause"},
+		{"unenrolled grows", tree{vllm: causes(row("a", "x", 10, 2)+","+row("b", "y", 5, 0), `"m1","m2"`), list: baseList}, "newly unenrolled"},
+		{"unenrolled shrinks", tree{vllm: causes(row("a", "x", 10, 2)+","+row("b", "y", 5, 0), ``), list: baseList}, ""},
+		{"list line added", tree{vllm: baseJSON, list: baseList + "m3 swa rope # why\n"}, "new entry"},
+		{"list line removed", tree{vllm: baseJSON, list: "m1 swa rope # why\n"}, ""},
+		{"list note reworded", tree{vllm: baseJSON, list: "m1 swa rope # other words\nm2 swa rope\n"}, ""},
+		{"file removed", tree{list: baseList}, ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			got := strings.Join(run(t, base, c.head), "\n")
+			if c.want == "" && got != "" {
+				t.Errorf("want pass, got %s", got)
+			}
+			if c.want != "" && !strings.Contains(got, c.want) {
+				t.Errorf("want failure containing %q, got %q", c.want, got)
+			}
+		})
+	}
+}
+
+// A file the base lacks is new in the change: it passes and is the baseline for the next one.
+func TestNewFilePasses(t *testing.T) {
+	head := tree{vllm: causes(row("a", "x", 99, 9), `"m1"`), list: "m1 a b\n"}
+	if got := run(t, tree{}, head); len(got) != 0 {
+		t.Errorf("new files must pass, got %v", got)
+	}
+}
+
+// Duplicate keys in a file add up, so splitting a cause across two rows cannot hide a rise.
+func TestDuplicateRowsAdd(t *testing.T) {
+	base := tree{vllm: causes(row("a", "x", 10, 0), ``)}
+	head := tree{vllm: causes(row("a", "x", 10, 0)+","+row("a", "x", 5, 0), ``)}
+	if got := run(t, base, head); len(got) != 1 {
+		t.Errorf("got %v", got)
+	}
+}
+
+const (
+	verdicts = "engines/vllm/oracle/agreement/verdicts.json.gz"
+	pin      = "engines/vllm/internal/upstream/upstream.go"
+	oldPin   = "0fda86a35419c9c70dbfada224c838c10fbb62ad"
+	newPin   = "3b3ffc977c2acdaebfd3b02ac61ad88584266408"
+)
+
+// recorded is a verdicts file recorded at commit, gzipped as the oracle writes it; sha tells two
+// recordings at one commit apart.
+func recorded(t *testing.T, commit, sha string) string {
+	t.Helper()
+	var b bytes.Buffer
+	zw := gzip.NewWriter(&b)
+	if _, err := fmt.Fprintf(zw, `{"provenance":{"commit":%q,"cases_sha256":%q},"verdicts":{}}`, commit, sha); err != nil {
+		t.Fatal(err)
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return b.String()
+}
+
+func pinFile(commit string) string {
+	return fmt.Sprintf("package upstream\n\nconst (\n\tCommit = %q\n)\n", commit)
+}
+
+func withClasses(rows string, classes string) string {
+	return fmt.Sprintf(`{"causes":[%s],"unenrolled":[],"classes":{%s}}`, rows, classes)
+}
+
+// A pin move re-baselines the space only with no defect, at the pin the head states; any other
+// re-record is held to the counts.
+func TestAPinMoveRebaselinesTheSpaceOnlyWithNoDefect(t *testing.T) {
+	base := tree{vllm: causes(row("cause_differs", "x", 10, 2), ``), verdicts: recorded(t, oldPin, "a"), pin: pinFile(oldPin)}
+	risen := row("cause_differs", "x", 60, 2) + "," + row("coverage_gap", "new", 7, 1)
+	for _, c := range []struct {
+		name  string
+		head  tree
+		want  string // substring of the failure; "" passes
+		noted bool
+	}{
+		{"pin moved, 0 defects", tree{vllm: withClasses(risen, `"agrees":90,"accepts_refused":0,"cause_differs":60,"coverage_gap":7`), verdicts: recorded(t, newPin, "b"), pin: pinFile(newPin)}, "", true},
+		{"pin moved, 1 defect", tree{vllm: withClasses(risen, `"agrees":90,"accepts_refused":1,"cause_differs":60,"coverage_gap":7`), verdicts: recorded(t, newPin, "b"), pin: pinFile(newPin)}, "1 accepts_refused cases", false},
+		{"pin moved, no classes stated", tree{vllm: causes(risen, ``), verdicts: recorded(t, newPin, "b"), pin: pinFile(newPin)}, "cases rose 10 -> 60", false},
+		{"space re-recorded, pin unchanged", tree{vllm: withClasses(risen, `"accepts_refused":0`), verdicts: recorded(t, oldPin, "b"), pin: pinFile(oldPin)}, "cases rose 10 -> 60", false},
+		{"space at a commit other than the pin", tree{vllm: withClasses(risen, `"accepts_refused":0`), verdicts: recorded(t, newPin, "b"), pin: pinFile("1111111111111111111111111111111111111111")}, "new cause", false},
+		{"a defect fails without a re-record too", tree{vllm: withClasses(row("cause_differs", "x", 10, 2), `"accepts_refused":2`), verdicts: recorded(t, oldPin, "a"), pin: pinFile(oldPin)}, "2 accepts_refused cases", false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			bad, notes, err := Check(base.read, c.head.read)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := strings.Join(bad, "\n")
+			if c.want == "" && got != "" {
+				t.Errorf("want pass, got %s", got)
+			}
+			if c.want != "" && !strings.Contains(got, c.want) {
+				t.Errorf("want failure containing %q, got %q", c.want, got)
+			}
+			if noted := len(notes) > 0; noted != c.noted {
+				t.Errorf("re-baseline note %v, want %v: %v", noted, c.noted, notes)
+			}
+			if c.noted && !strings.Contains(notes[0], oldPin+" -> "+newPin) || c.noted && !strings.Contains(notes[0], "head accepts_refused=0 agrees=90") {
+				t.Errorf("the note must name both commits and the cases by class: %s", notes[0])
+			}
+		})
+	}
+}
+
+// A newly unenrolled model passes only when it is new to the catalog and its cause is stated.
+func TestANewlyUnenrolledModelNeedsAStatedCauseAndANewEntry(t *testing.T) {
+	base := tree{vllm: causes(row("a", "x", 1, 0), ``)}
+	stated := `{"causes":[` + row("a", "x", 1, 0) + `],"unenrolled":["m"],"unenrolled_causes":{"m":"the engine has no configuration for it (file.py:1)"}}`
+	for _, c := range []struct {
+		name string
+		base tree
+		head tree
+		want string
+	}{
+		{"new model, cause stated", base, tree{vllm: stated}, ""},
+		{"new model, no cause", base, tree{vllm: causes(row("a", "x", 1, 0), `"m"`)}, "does not state why"},
+		{"model in the base catalog", tree{vllm: base[vllm], "substrate/catalog/models/m/model.yaml": "name: m\n"}, tree{vllm: stated}, "the base's catalog holds it"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			got := strings.Join(run(t, c.base, c.head), "\n")
+			if c.want == "" && got != "" {
+				t.Errorf("want pass, got %s", got)
+			}
+			if c.want != "" && !strings.Contains(got, c.want) {
+				t.Errorf("want failure containing %q, got %q", c.want, got)
+			}
+		})
+	}
+}

@@ -176,7 +176,7 @@ func TestPropertiesHoldOnRandomScenarios(t *testing.T) {
 
 // The two metamorphic claims of #2021 B8 are false for vLLM itself, not only under real
 // pricing as the design review noted, and the counterexamples below were checked against
-// vLLM v0.32.0's own Scheduler (oracle/scenarios/meta-*.json):
+// vLLM 3b3ffc97's own Scheduler (oracle/scenarios/meta-*.json):
 //
 //   - "More KV never adds preemptions": with FCFS, no prefix caching and every request at
 //     step 0, 33 blocks preempt nothing and 40 blocks preempt once (meta-more-kv): the larger

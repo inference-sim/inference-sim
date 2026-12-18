@@ -11,6 +11,7 @@ import (
 // A change that moves a byte-gate golden must carry a statement of what moved and why (#2107 I7).
 // The check is run in a throwaway repository on commits that do and do not move a golden.
 func TestGoldenChangeCheck(t *testing.T) {
+	t.Parallel()
 	script, err := filepath.Abs("golden-change-check.sh")
 	if err != nil {
 		t.Fatal(err)

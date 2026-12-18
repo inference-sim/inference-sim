@@ -103,11 +103,20 @@ func runAgentXWith(t agxTB, c *AgentXCorpus, cfg AgentXReplayConfig, service fun
 // driveAgentX runs the replay to its last event, which it returns, without calling Finish.
 func driveAgentX(t agxTB, c *AgentXCorpus, cfg AgentXReplayConfig, service func(*sim.Request) int64, reject func(*sim.Request) bool) (*agxHarness, int64) {
 	t.Helper()
+	return driveAgentXHook(t, c, cfg, service, reject, nil)
+}
+
+// driveAgentXHook is driveAgentX that hands the harness to hook before the first event.
+func driveAgentXHook(t agxTB, c *AgentXCorpus, cfg AgentXReplayConfig, service func(*sim.Request) int64, reject func(*sim.Request) bool, hook func(*agxHarness)) (*agxHarness, int64) {
+	t.Helper()
 	x, err := NewAgentXReplay(c, cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
 	h := &agxHarness{x: x, service: service, reject: reject, horizon: math.MaxInt64, inFl: map[*sim.Request]bool{}}
+	if hook != nil {
+		hook(h)
+	}
 	x.SetHorizon = func(v int64) { h.horizon = v }
 	for _, r := range x.Start() {
 		h.push(r.ArrivalTime, true, r)

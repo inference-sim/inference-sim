@@ -52,7 +52,7 @@ func openTP(t *testing.T, model string, tp int) (*Model, error) {
 // MiMo-V2-Flash's layers are the engine's two specs in model order: the 9 full-attention layers
 // (4 KV heads, 2 a rank at tp 2) and the 39 sliding-window layers (8 KV heads, 4 a rank, a
 // 128-token window), each with a value head of 128 against a key head of 192, so the page is
-// kv heads x block x (192 + 128) x dtype, vllm/v1/kv_cache_interface.py:511-604@0fda86a35419.
+// kv heads x block x (192 + 128) x dtype, vllm/v1/kv_cache_interface.py:243-252, :590-649@3b3ffc97.
 // The runs state that page's content, 640 B a head and token in bf16 (320 x 2), not the
 // symmetric 2 x 192 x 2 = 768 B the elements would give.
 func TestMiMoKVLayersStateTheNarrowValueHeadsPage(t *testing.T) {

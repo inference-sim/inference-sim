@@ -16,7 +16,7 @@ import (
 )
 
 // An offload block whose connector options state only vLLM's p2p tier resolves to its CPU tier:
-// the v0.33.0 engine builds the p2p tier itself (inference-sim/inference-sim#2439), so the offload the simulator
+// the vLLM engine builds the p2p tier itself (inference-sim/inference-sim#2439), so the offload the simulator
 // prices is the CPU tier the block states. Before, any connector option was refused, so a p2p
 // deployment could not run. A block stating any other option alongside is still refused, naming it.
 func TestAP2PTierOnlyConnectorOptionsResolveToTheCPUTier(t *testing.T) {
@@ -37,7 +37,7 @@ func TestAP2PTierOnlyConnectorOptionsResolveToTheCPUTier(t *testing.T) {
 	}
 }
 
-// A scenario stating vLLM's p2p tier adopts: the v0.33.0 engine builds the tier.
+// A scenario stating vLLM's p2p tier adopts: the vLLM engine builds the tier.
 func TestAdopt_AdoptsTheP2PTier(t *testing.T) {
 	repos := vendoredRepos(t)
 	raw, err := os.ReadFile(filepath.Join(repos.Scenarios, "glm-5-h200-tp8-mtp3.yaml"))
@@ -52,7 +52,7 @@ func TestAdopt_AdoptsTheP2PTier(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := Adopt(AdoptInputs{Scenario: "v.yaml", ScenariosDir: dir, Data: repos.Data}); err != nil {
-		t.Errorf("a p2p tier: %v, want it adopted to the v0.33.0 engine", err)
+		t.Errorf("a p2p tier: %v, want it adopted to the vLLM engine", err)
 	}
 }
 
@@ -116,8 +116,8 @@ func TestOpenPools_OpensAP2PHandoff(t *testing.T) {
 }
 
 // A tier on the catalog's object store (s3) resolves as a secondary tier on its device, which the
-// v0.33.0 engine runs as vLLM's obj tier; before, it was refused as "BLIS simulates the fs tier
-// only". Adopt takes it as it does any tier a 0.33.0 deployment states.
+// vLLM engine runs as vLLM's obj tier; before, it was refused as "BLIS simulates the fs tier
+// only". Adopt takes it as it does any tier a deployment states.
 func TestAnObjectStoreTierResolvesAndAdopts(t *testing.T) {
 	o := &deployment.Offload{Spec: "TieringOffloadingSpec", Tiers: []deployment.Tier{
 		{Device: OffloadCPUTier, Bytes: 1 << 34}, {Device: "s3", Bytes: 1 << 40}}}
@@ -140,7 +140,7 @@ func TestAnObjectStoreTierResolvesAndAdopts(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := Adopt(AdoptInputs{Scenario: "v.yaml", ScenariosDir: dir, Data: repos.Data}); err != nil {
-		t.Errorf("an s3 tier: %v, want it adopted to the v0.33.0 engine", err)
+		t.Errorf("an s3 tier: %v, want it adopted to the vLLM engine", err)
 	}
 }
 

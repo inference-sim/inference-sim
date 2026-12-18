@@ -154,7 +154,7 @@ func checkLast(t *testing.T, e ServerSeriesEngine, k int, s engine.State) {
 
 // A data-parallel group reports one engine per rank, as vLLM labels each engine core's series.
 func TestDPGroupServerSeriesIsOneEnginePerRank(t *testing.T) {
-	src := "use_v2_model_runner: false\nasync_scheduling: false\npipeline_parallel_size: 1\ndata_parallel_size: 2\n"
+	src := "async_scheduling: false\npipeline_parallel_size: 1\ndata_parallel_size: 2\n"
 	var last engine.Engine
 	newE := func() (engine.Engine, error) {
 		e, err := build(t, src)()

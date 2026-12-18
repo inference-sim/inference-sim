@@ -7,19 +7,19 @@ import (
 	"github.com/inference-sim/inference-sim/substrate/kernel/internal/resolve"
 )
 
-// vllmGroups transcribes how vLLM v0.31.0 builds one parallel group, rank by rank, for a
+// vllmGroups transcribes how vLLM builds one parallel group, rank by rank, for a
 // world of dp x pcp x tp ranks (pp is 1 throughout this repository's layouts).
 //
 // It is the ORACLE for groupPerNode: rather than restating the stride rule the kernel
 // encodes, it rebuilds the groups the way initialize_model_parallel does
-// (vllm/distributed/parallel_state.py at v0.31.0) and lets the test count where their
+// (vllm/distributed/parallel_state.py:2127-2476@3b3ffc97) and lets the test count where their
 // members land.
 //
-//	all_ranks = arange(world).reshape(-1, dp, pp, pcp, tp)            :2054-2060
-//	TP   all_ranks.view(-1, tp)                                       :2065
-//	DCP  all_ranks.transpose(-1, -2).reshape(-1, dcp)  when dcp > 1   :2139-2144
-//	PCP  all_ranks.transpose(3, 4).reshape(-1, pcp)                   :2155-2160
-//	EP   all_ranks.transpose(1, 2).reshape(-1, dp*pcp*tp)             :2212-2220
+//	all_ranks = arange(world).reshape(-1, dp, pp, pcp, tp)            :2206-2212
+//	TP   all_ranks.view(-1, tp)                                       :2217
+//	DCP  all_ranks.transpose(-1, -2).reshape(-1, dcp)  when dcp > 1   :2316-2320
+//	PCP  all_ranks.transpose(3, 4).reshape(-1, pcp)                   :2333-2337
+//	EP   all_ranks.transpose(1, 2).reshape(-1, dp*pcp*tp)             :2404-2413
 func vllmGroups(axis price.GroupAxis, dp, pcp, tp, dcp int) [][]int {
 	// rank(d, p, t) = ((d*pcp)+p)*tp + t, with pp = 1.
 	rank := func(d, p, t int) int { return (d*pcp+p)*tp + t }

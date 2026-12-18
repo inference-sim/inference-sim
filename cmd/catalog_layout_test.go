@@ -184,19 +184,25 @@ func TestReplayCmd_CatalogCloneRootLayout_ResolvesAndRuns(t *testing.T) {
 // naming such a model is refused, and the refusal names the canonical clone-root path the
 // entry belongs at (NS-6, #1733). #1771 removed the flat fallback, so the only path an
 // entry can live at is the one the refusal names.
+//
+// The removed model is one no registry entry is scoped to: the loader refuses a registry entry
+// scoped to a model the catalog in use lacks, at load time and with that entry's message, so
+// removing a model the registry names (gpt-oss-120b carries a measured tokenizer rate) would test
+// that rule instead of scenario resolution.
 func TestRunCmd_CatalogCloneRootLayout_UncataloguedModelStillRefused(t *testing.T) {
+	const model, scenario = "glm-5", "glm-5-h200-fp8-sglang-tp8.yaml"
 	scenarios, _, registry := kernelRepos(t)
 	root := copyKernelCatalog(t)
-	entry := filepath.Join(root, catalogModelsSubdir, "gpt-oss-120b")
+	entry := filepath.Join(root, catalogModelsSubdir, model)
 	if err := os.RemoveAll(entry); err != nil {
 		t.Fatal(err)
 	}
-	_, err := kernelmodel.Open(kernelTestScenario, reposOf(scenarios, root, registry))
+	_, err := kernelmodel.Open(scenario, reposOf(scenarios, root, registry))
 	if err == nil {
 		t.Fatal("expected refusal for a model absent from the catalog")
 	}
 	// The loader names the entry relative to the catalog it was refused in, and the catalog itself.
-	for _, want := range []string{root, filepath.Join(catalogModelsSubdir, "gpt-oss-120b", catalogModelGraphFile)} {
+	for _, want := range []string{root, filepath.Join(catalogModelsSubdir, model, catalogModelGraphFile)} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("refusal must name %q, got: %v", want, err)
 		}

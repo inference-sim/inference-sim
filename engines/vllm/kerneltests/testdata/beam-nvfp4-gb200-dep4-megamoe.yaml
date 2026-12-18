@@ -1,0 +1,25 @@
+kind: Scenario
+name: beam-nvfp4-gb200-dep4-megamoe
+engine: {kind: vllm}
+model: beam-1.0-501b-a23b-nvfp4
+coefficients: [cost-model-primitives, cost-model-collectives, cost-model-host-overheads, cost-model-attention, cost-model-recurrent, cost-model-memory, cost-model-fabric]
+cluster:
+  hardware: gb200-nvl72
+  fabric: ib-400g
+  # The MegaMoE layout of the model's recipe (recipes/models/reflection/Beam-1.0-501B-A23B.yaml:442-446@3b3ffc97):
+  # --moe-backend flashinfer_moe_ep_cutedsl --data-parallel-size 4 --enable-expert-parallel on one tray.
+  nodes: 1
+---
+kind: Deployment
+name: beam-nvfp4-gb200-dep4-megamoe
+pools:
+  - role: colocated
+    nodes: 1
+    parallel: {tp: 1, pp: 1, dp: 4, enable_expert_parallel: true}
+    engine:
+      block_size: 16
+      kv_cache_dtype: fp8
+      max_num_seqs: 64
+      max_num_batched_tokens: 8192
+      max_model_len: 32768
+      moe_backend: flashinfer_moe_ep_cutedsl

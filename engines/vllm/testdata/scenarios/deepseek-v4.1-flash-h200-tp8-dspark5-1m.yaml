@@ -37,6 +37,8 @@ pools:
       max_num_batched_tokens: 8192
       max_model_len: 1048576
       gpu_memory_utilization: 0.8
+      # The logged run is of vLLM v0.31.0, which sized the KV cache from the profiling estimate.
+      enable_extensible_kv_cache: false
       engram_config:
         cpu_offload: true
       speculative_config: {method: dspark, num_speculative_tokens: 5}

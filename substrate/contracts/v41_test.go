@@ -98,8 +98,8 @@ func TestV41KVPerContextToken(t *testing.T) {
 }
 
 // TestV41WindowRingTerm is the constant term beside #2535's 1,790 B: what the 43 window
-// rings hold per request, by vLLM v0.31.0's admission cap
-// (max_admission_blocks_per_request): cdiv(min(window - 1 + extra retained + in flight,
+// rings hold per request, by vLLM's admission cap (SlidingWindowManager.max_admission_blocks,
+// vllm/v1/core/single_type_kv_cache_manager.py:1102-1129@3b3ffc97): cdiv(min(window - 1 + extra retained + in flight,
 // max_model_len), block) + 1 pages, each page's bytes rounded up to the alignment. The
 // formula is the engine's and so the consumer's to apply; the test shows the graph
 // carries every input it needs. One decode token in flight and no extra retention.

@@ -55,7 +55,7 @@ SUMMARY="$OUT_DIR/summary.csv"
 # Build blis once if needed
 if [[ ! -x ./blis ]]; then
   echo "Building blis..."
-  go build -o blis main.go
+  go build -o blis .
 fi
 
 echo "intended_rate,sustained_throughput,goodput_rps,goodput_vs_intended,timeout_frac,e2e_p99_ms,ttft_p99_ms,still_queued,still_running,settle_verdict" > "$SUMMARY"

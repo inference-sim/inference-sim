@@ -163,6 +163,116 @@ func TestValidateAgainstCluster(t *testing.T) {
 	}
 }
 
+func TestGPUPlacementsRejectNull(t *testing.T) {
+	const base = "kind: Deployment\nname: explicit\npools:\n- role: colocated\n  nodes: 1\n  parallel: {tp: 1, dp: 1, pp: 1}\n"
+	for _, tc := range []struct {
+		name, fields, wantError string
+		wantCount               int
+	}{
+		{name: "omitted"},
+		{name: "valid", fields: "  gpu_placements: [{node: 0, gpu: 0}]\n", wantCount: 1},
+		{name: "null field", fields: "  gpu_placements: null\n", wantError: "pools[0].gpu_placements must not be null"},
+		{name: "null item", fields: "  gpu_placements: [{node: 0, gpu: 0}, null]\n", wantError: "pools[0].gpu_placements[1] must not be null"},
+		{name: "null alias", fields: "  offload: &none null\n  gpu_placements: *none\n", wantError: "pools[0].gpu_placements must not be null"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var got Deployment
+			err := validate.DecodeStrict("deployment.yaml", []byte(base+tc.fields), &got)
+			if tc.wantError != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.wantError) {
+					t.Fatalf("decode error = %v, want %q", err, tc.wantError)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if count := len(got.Pools[0].GPUPlacements); count != tc.wantCount {
+				t.Fatalf("decoded %d placements, want %d", count, tc.wantCount)
+			}
+		})
+	}
+}
+
+func TestGPUPlacementRequiresCoordinates(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		doc  string
+	}{
+		{"missing node", "gpu: 0\n"},
+		{"missing gpu", "node: 0\n"},
+		{"both missing", "{}\n"},
+		{"null node", "node: null\ngpu: 0\n"},
+		{"null gpu", "node: 0\ngpu: null\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var got GPUPlacement
+			if err := yaml.Unmarshal([]byte(tc.doc), &got); err == nil {
+				t.Fatalf("decoding %q should require both coordinates", tc.doc)
+			}
+		})
+	}
+	var zero GPUPlacement
+	if err := yaml.Unmarshal([]byte("node: 0\ngpu: 0\n"), &zero); err != nil {
+		t.Fatalf("explicit zero-based coordinates should be valid: %v", err)
+	}
+	if zero != (GPUPlacement{}) {
+		t.Fatalf("decoded coordinates = %+v, want explicit zero values", zero)
+	}
+}
+
+func TestExplicitGPUPlacement(t *testing.T) {
+	base := func() *Deployment {
+		return &Deployment{Kind: "Deployment", Name: "explicit", Pools: []Pool{
+			{Role: RolePrefill, Nodes: 1, Parallel: Parallelism{TP: 1, PP: 1, DP: 1}, GPUPlacements: []GPUPlacement{{Node: 0, GPU: 0}}},
+			{Role: RoleDecode, Nodes: 1, Parallel: Parallelism{TP: 1, PP: 1, DP: 1}, GPUPlacements: []GPUPlacement{{Node: 0, GPU: 1}}},
+		}}
+	}
+	if p := base().ValidateAgainstCluster(ClusterConstraints{Nodes: 1, GPUsPerNode: 2}); !p.OK() {
+		t.Fatalf("disjoint pools sharing a node should pass:\n%s", p.Error())
+	}
+
+	cases := []struct {
+		name   string
+		change func(*Deployment)
+	}{
+		{"all allocations explicitly empty", func(d *Deployment) {
+			d.Pools[0].GPUPlacements = []GPUPlacement{}
+			d.Pools[1].GPUPlacements = []GPUPlacement{}
+		}},
+		{"allocation missing on a pool", func(d *Deployment) { d.Pools[1].GPUPlacements = nil }},
+		{"overlapping GPU", func(d *Deployment) { d.Pools[1].GPUPlacements[0].GPU = 0 }},
+		{"unknown node", func(d *Deployment) { d.Pools[1].GPUPlacements[0].Node = 2 }},
+		{"unknown GPU", func(d *Deployment) { d.Pools[1].GPUPlacements[0].GPU = 2 }},
+		{"negative node", func(d *Deployment) { d.Pools[1].GPUPlacements[0].Node = -1 }},
+		{"negative GPU", func(d *Deployment) { d.Pools[1].GPUPlacements[0].GPU = -1 }},
+		{"node count mismatch", func(d *Deployment) { d.Pools[0].Nodes = 2 }},
+		{"PP greater than one", func(d *Deployment) { d.Pools[0].Parallel.PP = 2 }},
+		{"DP greater than one", func(d *Deployment) { d.Pools[0].Parallel.DP = 2 }},
+		{"PCP greater than one", func(d *Deployment) { d.Pools[0].Parallel.PCP = 2 }},
+		{"local DP greater than one", func(d *Deployment) { d.Pools[0].Parallel.DPLocal = 2 }},
+		{"zero tensor width", func(d *Deployment) { d.Pools[0].Parallel.TP = 0 }},
+		{"incomplete tensor group", func(d *Deployment) {
+			d.Pools[0].Parallel.TP = 2
+			d.Pools[0].GPUPlacements = []GPUPlacement{{Node: 0, GPU: 0}}
+		}},
+		{"tensor group crosses nodes", func(d *Deployment) {
+			d.Pools[0].Parallel.TP = 2
+			d.Pools[0].GPUPlacements = []GPUPlacement{{Node: 0, GPU: 0}, {Node: 1, GPU: 0}}
+			d.Pools[0].Nodes = 2
+		}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			d := base()
+			tc.change(d)
+			if p := d.ValidateAgainstCluster(ClusterConstraints{Nodes: 2, GPUsPerNode: 2}); p.OK() {
+				t.Fatal("malformed explicit allocation must be rejected")
+			}
+		})
+	}
+}
+
 // TestValidateAgainstClusterStorage covers the coupling check that an offload tier may
 // only name a storage class the cluster's inventory declares. The inventory lives on the
 // Scenario, so the composition layer supplies it; a cluster that lists no storage

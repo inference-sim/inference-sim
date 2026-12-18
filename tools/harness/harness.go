@@ -373,7 +373,7 @@ func pointSettings(sw Sweep, concurrency int, cfg Config) (PointConfig, int, err
 		return PointConfig{}, 0, err
 	}
 	d := m.Deployment()
-	return resolveAdmission(sw, concurrency, stated, build.StatedBlockSize(m), d, cfg.EngineSettings), d.DP, nil
+	return resolveAdmission(sw, concurrency, stated, build.StatedBlockSize(m), m.ExtensibleKVCache(), d, cfg.EngineSettings), d.DP, nil
 }
 
 // RunCold is Run with the main phase started from an empty engine whatever the point's prefix

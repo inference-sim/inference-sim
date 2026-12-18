@@ -20,7 +20,7 @@ type Spec struct {
 	// Kind names the engine model, as its factory registers it.
 	Kind string
 	// UpstreamVersion is the release of the real engine the configuration was written
-	// for, such as "0.32.0". An engine refuses a release it does not model rather than
+	// for, such as "0.35.0". An engine refuses a release it does not model rather than
 	// running it as another; the version is a check, not a selector.
 	UpstreamVersion string
 	// Config is the engine's configuration block, exactly as the document gave it. A
@@ -34,6 +34,8 @@ type Spec struct {
 	// Pool selects one pool of a multi-pool document, such as the prefill or the decode
 	// pool of a disaggregated deployment. Each pool is one engine.
 	Pool int
+	// Replica selects the zero-based engine replica within the pool's explicit placement.
+	Replica int
 	// Seed is the run's seed, for an engine that draws anything at random.
 	Seed int64
 }

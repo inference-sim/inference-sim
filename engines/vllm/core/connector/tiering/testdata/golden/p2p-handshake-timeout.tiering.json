@@ -22,25 +22,14 @@
   },
   {
    "args": {
+    "live": [],
     "new": [
      "d"
     ],
     "preempted": []
    },
    "m": "on_schedule_end",
-   "ret": null
-  },
-  {
-   "args": {
-    "ctx": "c1",
-    "keys": [
-     "6ab9f1eb8f7d3388f4f9d586f66e99fd54080df2c446f0e58668b09c08a16dd000000000"
-    ],
-    "req": "d",
-    "success": false
-   },
-   "m": "complete_store",
-   "ret": null
+   "ret": "True"
   },
   {
    "args": {
@@ -61,9 +50,82 @@
    "ret": null
   },
   {
-   "args": {},
-   "m": "has_pending_work",
-   "ret": true
+   "args": {
+    "transfers": []
+   },
+   "m": "on_step_end",
+   "ret": {
+    "events": [],
+    "pending": true,
+    "stats": {
+     "vllm:kv_offload_cpu_allocation_size": {
+      "()": [
+       1
+      ]
+     },
+     "vllm:kv_offload_cpu_cache_read_usage_perc": {
+      "()": 0.0
+     },
+     "vllm:kv_offload_cpu_cache_resident_perc": {
+      "()": 0.0
+     },
+     "vllm:kv_offload_cpu_cache_retained_perc": {
+      "()": 0.0
+     },
+     "vllm:kv_offload_cpu_cache_usage_perc": {
+      "()": 0.0
+     },
+     "vllm:kv_offload_cpu_cache_write_usage_perc": {
+      "()": 0.0
+     },
+     "vllm:kv_offload_tiering_active_cascade_jobs": {
+      "('1:p2p',)": 0
+     },
+     "vllm:kv_offload_tiering_active_promotion_jobs": {
+      "('1:p2p',)": 0
+     },
+     "vllm:kv_offload_tiering_chunk_hits": {
+      "('1:p2p',)": 1
+     },
+     "vllm:kv_offload_tiering_chunk_queries": {
+      "('0:primary',)": 1,
+      "('1:p2p',)": 1
+     },
+     "vllm:kv_offload_tiering_deferred_release_chunks": {
+      "('1:p2p',)": 0
+     },
+     "vllm:kv_offload_tiering_lookup_keys_queried": {
+      "('0:primary',)": 2,
+      "('1:p2p',)": 2
+     },
+     "vllm:kv_offload_tiering_lookup_sync_delay_seconds": {
+      "('0:primary',)": {
+       "observations": 1
+      },
+      "('1:p2p',)": {
+       "observations": 1
+      }
+     },
+     "vllm:kv_offload_tiering_lookup_sync_time_seconds": {
+      "('0:primary',)": "clock",
+      "('1:p2p',)": "clock"
+     },
+     "vllm:kv_offload_tiering_primary_read_usage_perc": {
+      "('1:p2p',)": 0.0
+     },
+     "vllm:kv_offload_tiering_primary_write_usage_perc": {
+      "('1:p2p',)": 0.0
+     },
+     "vllm:kv_offload_tiering_promotion_job_failures": {
+      "('1:p2p',)": 1
+     },
+     "vllm:kv_offload_tiering_promotion_latency_seconds": {
+      "('1:p2p', 'failure')": {
+       "observations": 1
+      }
+     }
+    }
+   }
   },
   {
    "args": {},
@@ -168,10 +230,10 @@
   }
  ],
  "provenance": {
-  "blis_vllm_commit": "75c60d4b4b3427f0f6955d86a182f7d524155f41",
+  "blis_vllm_commit": "27bb6a0b0315374a358037f4c7be3330e55276c3",
   "kind": "direct",
-  "lockfile_sha256": "b506453042a0cc429fbcc68423217b73f3facb3894490cd7178930b4760a260b",
-  "mock_version": "gpu-mock/10+e852b1959401",
+  "lockfile_sha256": "80a8e7ca785964dad798d5ac56e57434258a2baa60aa56fdd80cc8ca3e608f1a",
+  "mock_version": "gpu-mock/16+8ff2d943439c",
   "mocks": [
    "vllm.v1.outputs.ModelRunnerOutput",
    "tests.v1.core.utils.create_scheduler",
@@ -183,7 +245,6 @@
    "spec-decode acceptance",
    "tests.v1.core.utils.VllmConfig",
    "tests.v1.core.utils.SchedulerConfig",
-   "vllm.config.vllm.HAS_TRITON",
    "KV event publisher",
    "tests.v1.core.utils.KVCacheConfig",
    "tests.v1.core.utils.CacheConfig",
@@ -191,7 +252,6 @@
    "vllm.v1.executor.abstract.Executor",
    "EngineCore construction",
    "vllm.platforms.cpu async override",
-   "use_v2_model_runner (CPU wheel without Triton)",
    "vllm.config.ParallelConfig.sync_dp_state",
    "DP coordinator stats transport",
    "DPLBAsyncMPClient construction",
@@ -205,31 +265,33 @@
    "nixl._api.nixl_agent (OBJ and UCX backends)",
    "zmq (pyzmq, as tiering/p2p/control/zmq.py uses it)",
    "time.monotonic",
-   "vLLM environment variables of a tiering sequence"
+   "vLLM environment variables of a tiering sequence",
+   "vllm.triton_utils.importing.HAS_TRITON"
   ],
   "model": "facebook/opt-125m",
   "model_revision": "27dcfa74d334bc871f3234de431e71c6eeba5dd6",
   "oracle_inputs": {
-   "oracle/drive_kv_interfaces.py": "edb41c5303e50d8b3827ba87c3314e696d1984cf79a2830e3327cc0844a6a022",
+   "oracle/drive_kv_interfaces.py": "be1e3134c3301106c9f2a479c64756dd6e29091cd3d90fbbc17fd0c47610f48a",
    "oracle/fake_nixl/nixl/__init__.py": "ca247dfae8186f95a1755b77cd056200ab911ca15256299f4bff38ed366cf85d",
-   "oracle/fake_nixl/nixl/_api.py": "7faa1f42756519afd3e941720ea5fa023bce86744c0fc665b6b7fb6590b06d3a",
-   "oracle/fake_zmq/__init__.py": "61ed6913d9232401428e2397815ab319f9b6724deb454ab6a8b456817b19126a",
-   "oracle/kv_interfaces.py": "4bcde8955836b6ef732f8c901fa94c89a5b7592dcf1db8f6322e3be451c81c10",
-   "oracle/mocks.json": "4126183cd3b79f9b0e65edf9bc83ea57ed622d27dcfed30c3e0da3fb283afa50",
-   "oracle/requirements.lock": "d0a821f41c1462b95afb42d2aea808534c65456ac2ee2376a7ba309458560f2c",
-   "oracle/run_scheduler.py": "2ff07b88baf6950be94bb78bda03c5915cfe49ca06a58be0d8b1828101557b6a",
-   "oracle/run_tiering.py": "27ca9f6f4563d50b49b4bf801ee03da98ce00a049eead0ad4a2cfeb3783ef8b6",
-   "oracle/scenarios/tiering/p2p-handshake-timeout.json": "ce7457b63927c728377525653f0ef6df4e2caf76c6795d1459dc7544eced55df"
+   "oracle/fake_nixl/nixl/_api.py": "598443457269e3d5a5142569ad823bc65b4fed236dd29aee3e6874784b369681",
+   "oracle/fake_zmq/__init__.py": "d6ec93b43467a27753c7acd006cf72ac83275d8ef41337e80b483b76a7033d53",
+   "oracle/fixed_hash_seed.py": "902b38c45ec4a0e53392ffa05196aaade6ed35d46db902c45f4e092a1030968c",
+   "oracle/kv_interfaces.py": "19b4a76414472b13942860aab01a75f73088428dc64ace354fcc4986bac66f80",
+   "oracle/mocks.json": "48ceff83ac21f02e965c51d465a97e53c6aa45ff1427375f9158b8faaeacd962",
+   "oracle/requirements.lock": "94fc11a3d64443100a9e790415b27ce45f86847723a019ffca97f71a57759ef2",
+   "oracle/run_scheduler.py": "eab413161d3f234c1352681de301867ba0a6569965ca0a60f0f913feff29949a",
+   "oracle/run_tiering.py": "37d72f8a4b0837ed0eb460beef2306e8585dae66f36f25f7b9dedca436313c87",
+   "oracle/scenarios/tiering/p2p-handshake-timeout.json": "960741a34261af3b2875216a19f6e67ef0db43e74d7b6d1edda2dd3f7a1f6cc2"
   },
   "platform": "linux-x86_64",
   "python": "3.12.16",
-  "requirements_lock_sha256": "d0a821f41c1462b95afb42d2aea808534c65456ac2ee2376a7ba309458560f2c",
-  "scenario_sha256": "ce7457b63927c728377525653f0ef6df4e2caf76c6795d1459dc7544eced55df",
+  "requirements_lock_sha256": "94fc11a3d64443100a9e790415b27ce45f86847723a019ffca97f71a57759ef2",
+  "scenario_sha256": "960741a34261af3b2875216a19f6e67ef0db43e74d7b6d1edda2dd3f7a1f6cc2",
   "seed": null,
   "tier": 2,
-  "vllm_commit": "4ba787ec9959e566d3b587a796dff07673324da5",
-  "vllm_distribution": "0.33.0+cpu",
-  "vllm_version": "0.33.0"
+  "vllm_commit": "3b3ffc977c2acdaebfd3b02ac61ad88584266408",
+  "vllm_distribution": "0.35.0rc1.dev438+g3b3ffc977",
+  "vllm_version": "0.35.0rc1.dev438+g3b3ffc977"
  },
  "spec": [
   {
@@ -308,6 +370,13 @@
   },
   {
    "args": {
+    "tier": 1
+   },
+   "m": "report_demand",
+   "ret": null
+  },
+  {
+   "args": {
     "ctx": "c1",
     "key": "6ab9f1eb8f7d3388f4f9d586f66e99fd54080df2c446f0e58668b09c08a16dd000000000",
     "req": "d",
@@ -326,9 +395,7 @@
   {
    "args": {
     "job": {
-     "chunk_ids": [
-      0
-     ],
+     "chunk_ids": null,
      "ctx": "c1",
      "id": 0,
      "keys": [
@@ -344,6 +411,7 @@
   },
   {
    "args": {
+    "live": [],
     "new": [
      "d"
     ],
@@ -364,6 +432,13 @@
    "args": {
     "tier": 1
    },
+   "m": "report_demand",
+   "ret": null
+  },
+  {
+   "args": {
+    "tier": 1
+   },
    "m": "serve_external_requests",
    "ret": null
   },
@@ -373,6 +448,13 @@
    },
    "m": "get_finished_jobs",
    "ret": []
+  },
+  {
+   "args": {
+    "tier": 1
+   },
+   "m": "report_demand",
+   "ret": null
   },
   {
    "args": {
@@ -399,6 +481,13 @@
    "args": {
     "tier": 1
    },
+   "m": "report_demand",
+   "ret": null
+  },
+  {
+   "args": {
+    "tier": 1
+   },
    "m": "serve_external_requests",
    "ret": null
   },
@@ -408,6 +497,13 @@
    },
    "m": "get_finished_jobs",
    "ret": []
+  },
+  {
+   "args": {
+    "tier": 1
+   },
+   "m": "report_demand",
+   "ret": null
   },
   {
    "args": {
@@ -432,8 +528,8 @@
    "args": {
     "tier": 1
    },
-   "m": "has_pending_work",
-   "ret": true
+   "m": "take_events",
+   "ret": "()"
   }
  ],
  "tiers": [

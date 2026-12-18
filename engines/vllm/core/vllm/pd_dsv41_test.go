@@ -28,8 +28,8 @@ func cdiv(a, b int) int { return (a + b - 1) / b }
 // holds held of them already, summed over the engine's KV cache groups: every block of a
 // full-attention or MLA group, a ring's one, and of a sliding window the blocks that cover its
 // last window-1 tokens (the only ones the manager allocates, the rest being null), at most
-// cdiv(window, block)+1 (nixl/base_scheduler.py:262-300 and pull_scheduler.py:149-155 at vLLM
-// v0.32.0). A window of 128 tokens in 32-token blocks moves 4 blocks when the prompt ends on a
+// cdiv(window, block)+1 (nixl/base_scheduler.py:160-163, 351-353@3b3ffc97 and
+// pull_scheduler.py:151-158@3b3ffc97). A window of 128 tokens in 32-token blocks moves 4 blocks when the prompt ends on a
 // block boundary and 5 when it does not.
 func connectorBlocks(e *Engine, tokens, held int) int {
 	n := 0
@@ -159,11 +159,11 @@ func TestPDConformanceDeepSeekV41Groups(t *testing.T) {
 }
 
 // What vLLM refuses stays refused beside V4.1's layout, each with the reason it gives: the NIXL
-// pull worker does not take a hybrid layout (this one needs the hybrid manager) under pipeline
-// parallelism (nixl/base_worker.py:871-876@4ba787ec).
+// pull worker does not take a hybrid layout (this one needs the hybrid manager) with MLA caches
+// under pipeline parallelism (nixl/base_worker.py:839-848@3b3ffc97).
 func TestPDRefusalsBesideDeepSeekV41Layers(t *testing.T) {
 	for _, c := range []struct{ name, extra, want string }{
-		{"producer at pp 2", producer + dsv41Layers + "pipeline_parallel_size: 2\nasync_scheduling: true\nuse_v2_model_runner: true\n", ""},
+		{"producer at pp 2", producer + dsv41Layers + "pipeline_parallel_size: 2\nasync_scheduling: true\n", ""},
 	} {
 		_, err := build(t, c.extra)()
 		if err == nil || (c.want != "" && !strings.Contains(err.Error(), c.want)) {

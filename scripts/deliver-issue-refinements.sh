@@ -108,7 +108,7 @@ render() {
   if ! out=$(jq -r -f "$FILTER" < "$payload"); then
     degrade "the selection filter failed on $payload"
   fi
-  if [[ -z "${out//[[:space:]]/}" ]]; then
+  if [[ "$out" != *[![:space:]]* ]]; then
     echo "No design refinements were made in the comment thread."
     echo "The issue body is the whole specification."
   else

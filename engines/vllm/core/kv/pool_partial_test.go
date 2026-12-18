@@ -4,9 +4,9 @@ package kv
 
 import "testing"
 
-// A partial entry (cache_partial_block, block_pool.py:449-547@5df63a72) makes a block with a
-// primary hash reachable under a second key; evicting the block removes both
-// (_remove_cached_block_hashes, :549-573), and each removal is reported.
+// A partial entry (cache_partial_block, vllm/v1/core/block_pool.py:459-596@3b3ffc97) makes a
+// block with a primary hash reachable under a second key; evicting the block removes both
+// (_remove_cached_block_hashes, :597-616), and each removal is reported.
 func TestPoolCachePartialBlock_SecondKeyAndEviction(t *testing.T) {
 	p := NewPool(6, true)
 	p.EnableEvents()
@@ -16,7 +16,7 @@ func TestPoolCachePartialBlock_SecondKeyAndEviction(t *testing.T) {
 
 	// Full hash at 8 tokens (primary), then a partial entry at 4 tokens.
 	p.insert(WithGroup(hashes[1], 0), b, 8)
-	key := p.CachePartialBlock(0, b, hashes, 4, 4, run, false)
+	key := p.CachePartialBlock(0, b, hashes, 4, 4, run)
 	if string(key) != string(WithGroup(hashes[0], 0)) {
 		t.Fatalf("partial key = %x, want the hash at 4 tokens", key)
 	}
@@ -30,7 +30,7 @@ func TestPoolCachePartialBlock_SecondKeyAndEviction(t *testing.T) {
 		t.Errorf("events after a partial entry = %+v, want one BlockStored of the hash at 4 tokens", ev)
 	}
 	// Registering the same entry again stores nothing new.
-	p.CachePartialBlock(0, b, hashes, 4, 4, run, false)
+	p.CachePartialBlock(0, b, hashes, 4, 4, run)
 	if ev := p.TakeEvents(); len(ev) != 0 {
 		t.Errorf("a repeated partial entry queued %d events", len(ev))
 	}
@@ -56,16 +56,18 @@ func TestPoolCachePartialBlock_Replace(t *testing.T) {
 	b := p.New(1)[0]
 	hashes := []BlockHash{BlockHash("a"), BlockHash("b"), BlockHash("c")}
 	run := StoredRun{Tokens: make([]int64, 12)}
-	p.CachePartialBlock(0, b, hashes, 8, 4, run, false)
-	p.CachePartialBlock(0, b, hashes, 12, 4, run, false) // longer: replaces
+	p.CachePartialBlock(0, b, hashes, 8, 4, run)
+	p.CachePartialBlock(0, b, hashes, 12, 4, run) // longer: replaces
 	if p.CachedIn(hashes[1], 0) != nil || p.CachedIn(hashes[2], 0) != b || b.HashTokens != 12 {
 		t.Error("a longer partial entry should replace the shorter one")
 	}
-	p.CachePartialBlock(0, b, hashes, 4, 4, run, true) // replace: only the new key remains
-	if p.CachedIn(hashes[2], 0) != nil || p.CachedIn(hashes[0], 0) != b || b.HashTokens != 4 {
-		t.Error("replace should leave only the new key")
+	// A shorter entry is added beside the longer one, which stays primary: since 436f5d674a
+	// cache_partial_block replaces only a shorter entry (block_pool.py:494-504@3b3ffc97).
+	p.CachePartialBlock(0, b, hashes, 4, 4, run)
+	if p.CachedIn(hashes[2], 0) != b || p.CachedIn(hashes[0], 0) != b || b.HashTokens != 12 {
+		t.Error("a shorter partial entry should be added beside the longer one")
 	}
-	if p.CachePartialBlock(0, p.null, hashes, 4, 4, run, false) != nil {
+	if p.CachePartialBlock(0, p.null, hashes, 4, 4, run) != nil {
 		t.Error("a null block takes no entry")
 	}
 }

@@ -386,7 +386,7 @@ func TestAPointOutsideTheSampledRegimeHasNoBound(t *testing.T) {
 			"a count above the sampled ones":         func(p *Point) { p.Concurrency = 2048 },
 			"another model":                          func(p *Point) { p.Model = "minimax-m3" },
 			"another part":                           func(p *Point) { p.Hardware = "h200" },
-			"another engine release":                 func(p *Point) { p.EngineVersion = "0.33.0" },
+			"another engine release":                 func(p *Point) { p.EngineVersion = "0.36.0" },
 			"another fabric":                         func(p *Point) { p.Fabric = "roce-400g" },
 			"a prefill instance of two GPUs":         func(p *Point) { p.Prefill.TP = 2 },
 			"a decode instance without expert split": func(p *Point) { p.Decode.ExpertParallel = false },
@@ -554,7 +554,7 @@ func TestABoundWithSeveralEvidencesGivesAPointOnlyItsOwn(t *testing.T) {
 		return BoundEvidence{File: f, SHA256: strings.Repeat("a", 64), Producer: "inference-sim/inference-sim", Commit: strings.Repeat("b", 40), Command: "sweep"}
 	}
 	regime := func(model string) Regime {
-		return Regime{Workload: WorkloadLongPrompt, Concurrencies: []int{1, 2}, Model: model, Hardware: "b300", EngineVersion: "0.33.0", Fabric: "ib-800g",
+		return Regime{Workload: WorkloadLongPrompt, Concurrencies: []int{1, 2}, Model: model, Hardware: "b300", EngineVersion: "0.36.0", Fabric: "ib-800g",
 			Prefill: Parallel{TP: 1, PP: 1, DP: 1}, Decode: Parallel{TP: 4, PP: 1, DP: 1, ExpertParallel: true}, Shapes: []string{"1P1D"}}
 	}
 	b := &Bound{Evidence: ev("runs.csv"), MoreEvidence: []BoundEvidence{ev("layouts.csv")}, NotMeasured: []string{"x"},
@@ -565,7 +565,7 @@ func TestABoundWithSeveralEvidencesGivesAPointOnlyItsOwn(t *testing.T) {
 	if p := b.Validate(PolicyRoundRobin); len(p.All()) > 0 {
 		t.Fatalf("a bound with two evidences is refused: %v", p.All())
 	}
-	got := b.For(Point{Workload: WorkloadLongPrompt, Concurrency: 2, Model: "m-b", Hardware: "b300", EngineVersion: "0.33.0", Fabric: "ib-800g", Shape: "1P1D",
+	got := b.For(Point{Workload: WorkloadLongPrompt, Concurrency: 2, Model: "m-b", Hardware: "b300", EngineVersion: "0.36.0", Fabric: "ib-800g", Shape: "1P1D",
 		Prefill: Parallel{TP: 1, PP: 1, DP: 1}, Decode: Parallel{TP: 4, PP: 1, DP: 1, ExpertParallel: true}})
 	if got == nil || len(got.Ratios) != 1 || got.Evidence.File != "layouts.csv" || len(got.MoreEvidence) != 0 {
 		t.Fatalf("the point carries %+v, want the one ratio and only layouts.csv", got)

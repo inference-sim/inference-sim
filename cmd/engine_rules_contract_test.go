@@ -320,7 +320,7 @@ func okValidate(r enginefacts.EngineRules) bool {
 		"field write":                         `func f(r enginefacts.EngineRules) { if p, ok := r.(*pack.Pack); ok { p.Version = "x" } }`,
 		"alias":                               `type myPack = pack.Pack`,
 		"conversion":                          `func f(r any) any { return (*pack.Pack)(r.(*pack.Pack)) }`,
-		"global lookup":                       `func f() bool { return vllmrules.Lookup("0.31.0") != nil }`,
+		"global lookup":                       `func f() bool { return vllmrules.Lookup("0.35.0") != nil }`,
 		"global packs":                        `func f() int { return len(vllmrules.Packs()) }`,
 		"validate without the caller's rules": `func f() bool { return blisschemas.Validate(blisschemas.Bundle{}).OK() }`,
 		"validate a bundle built elsewhere":   `func f(b blisschemas.Bundle) bool { return blisschemas.Validate(b).OK() }`,
@@ -443,7 +443,7 @@ func onlyThroughBuildSite(t *testing.T, module, site string) {
 	}
 }
 
-// inference-sim reaches the vLLM engine's v0.33.0 engine only through blis-schemas' engine.Engine
+// inference-sim reaches the vLLM engine only through blis-schemas' engine.Engine
 // contract (GOAL.md): no inference-sim package imports engines/vllm/core/... directly, the
 // build site's registration package included only through its facade, and the host's driver
 // (sim/engine_driver.go) imports the contract's engine package and no engine implementation.
@@ -472,7 +472,7 @@ func TestTheHostReachesTheV032EngineOnlyThroughTheContract(t *testing.T) {
 		}
 		for _, imp := range strings.Split(imports, ",") {
 			if strings.HasPrefix(imp, "github.com/inference-sim/inference-sim/engines/vllm/core") && !hostFacade[imp] {
-				t.Errorf("%s imports %s; inference-sim reaches the v0.33.0 engine only through engine.Engine", pkg, imp)
+				t.Errorf("%s imports %s; inference-sim reaches the vLLM engine only through engine.Engine", pkg, imp)
 			}
 		}
 	}

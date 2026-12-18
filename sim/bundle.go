@@ -86,6 +86,9 @@ type InstanceLifecycleBundleConfig struct {
 	// whole loading time.
 	WeightSource string `yaml:"weight_source"`
 	// DrainPolicy is how a scale-down drains an instance (#910): IMMEDIATE, WAIT or REDIRECT. Empty is WAIT.
+	// In a P/D deployment WAIT and REDIRECT also wait for every KV handoff to or from the pod, and
+	// REDIRECT re-routes nothing on a prefill pod (every request there is a prefill leg) and, on a
+	// decode pod, only the requests the router sent there whole (#2826 H3a).
 	DrainPolicy string `yaml:"drain_policy"`
 }
 
@@ -128,6 +131,12 @@ var removedBundleKeys = map[string]string{
 	"preemption": "state engine.scheduling_policy (fcfs or priority, vLLM's) in each pool's engine block of the scenario; it sets the preemption victim too",
 }
 
+// bundlePluginsKey is the key of the control_loops block's plugins list (pluginconfig.Key, held
+// equal by cmd's TestPolicyBundleReservesThePluginsKey), which the bundle reserves: no bundle
+// setting takes it, and a policy file that states it is refused, pointing at the deployment. It
+// is a literal so the simulator's core does not import an experimental contract.
+const bundlePluginsKey = "plugins"
+
 // LoadPolicyBundle reads and parses a YAML policy configuration file.
 // Uses strict parsing: unrecognized keys (typos) are rejected, and a removed key is refused
 // with what replaces it.
@@ -145,6 +154,9 @@ func LoadPolicyBundle(path string) (*PolicyBundle, error) {
 			}
 		}
 		sort.Strings(removed)
+		if _, ok := top[bundlePluginsKey]; ok {
+			return nil, fmt.Errorf("parsing policy config: %s is not a policy bundle key: a control-loop plugin is named in the deployment's control_loops.%s (#2888 H7)", bundlePluginsKey, bundlePluginsKey)
+		}
 		if len(removed) > 0 {
 			k := removed[0]
 			return nil, fmt.Errorf("parsing policy config: %s was removed from the policy bundle: %s", k, removedBundleKeys[k])

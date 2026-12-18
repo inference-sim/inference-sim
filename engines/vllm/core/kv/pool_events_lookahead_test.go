@@ -7,10 +7,10 @@ import (
 	"testing"
 )
 
-// With a hash lookahead of L, vLLM v0.33.0's BlockStored carries, for each stored block, the L
+// With a hash lookahead of L, vLLM 3b3ffc97's BlockStored carries, for each stored block, the L
 // tokens after it that its hash covers, fewer at the end of the request's tokens
-// (lookahead_token_ids; cache_full_blocks and _lookahead_token_ids,
-// vllm/v1/core/block_pool.py:322-354, 368-371@4ba787ec). A pool that hashes no lookahead reports
+// (lookahead_token_ids; cache_full_blocks and get_lookahead_token_ids,
+// vllm/v1/core/block_pool.py:295-327, 341-344@3b3ffc97). A pool that hashes no lookahead reports
 // none, as vLLM's None.
 func TestBlockStoredCarriesEachBlocksLookaheadTokens(t *testing.T) {
 	tokens := []int64{10, 11, 12, 13, 14, 15, 16, 17, 18, 19}
@@ -48,7 +48,7 @@ func TestBlockStoredCarriesEachBlocksLookaheadTokens(t *testing.T) {
 }
 
 // cache_partial_block's BlockStored reports the lookahead after the partial entry's end
-// (block_pool.py:598-600@4ba787ec).
+// (block_pool.py:563-567@3b3ffc97).
 func TestAPartialEntrysBlockStoredCarriesItsLookahead(t *testing.T) {
 	p := NewPool(6, true)
 	p.EnableEvents()
@@ -56,7 +56,7 @@ func TestAPartialEntrysBlockStoredCarriesItsLookahead(t *testing.T) {
 	b := p.New(1)[0]
 	hashes := []BlockHash{BlockHash("a"), BlockHash("b"), BlockHash("c")}
 	run := StoredRun{Tokens: []int64{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11}}
-	p.CachePartialBlock(0, b, hashes, 8, 4, run, false)
+	p.CachePartialBlock(0, b, hashes, 8, 4, run)
 	if ev := p.TakeEvents(); len(ev) != 1 || !reflect.DeepEqual(ev[0].Lookahead, [][]int64{{8, 9}}) {
 		t.Errorf("a partial entry at 8 tokens: lookahead_token_ids %v, want [[8 9]]", lookaheadOf(ev))
 	}

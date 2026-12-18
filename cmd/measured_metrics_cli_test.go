@@ -107,12 +107,66 @@ func TestVersionsFromBuildInfo(t *testing.T) {
 	if w := versionsFrom(&debug.BuildInfo{Main: debug.Module{Version: "(devel)"}}); w.BLIS != "(devel)+def456-dirty" {
 		t.Errorf("an injected revision must be reported, got %q", w.BLIS)
 	}
+	// A build from a file list (go build main.go) has no main module, though it lists BLIS's
+	// module among its dependencies: it is BLIS's own build, not a plugin binary, so the
+	// injected revision names it, appended to the unknown version.
+	fileList := &debug.BuildInfo{Deps: []*debug.Module{{Path: "github.com/inference-sim/inference-sim", Version: "(devel)"}}}
+	buildRevision = "abc"
+	if f := versionsFrom(fileList); f.BLIS != "unknown+abc" {
+		t.Errorf("a file-list build: got %q, want unknown+abc", f.BLIS)
+	}
+	buildRevision = "def456-dirty"
 	if s := versionsFrom(info); s.BLIS != "(devel)+abc123-dirty" {
 		t.Errorf("a stamped revision must win over an injected one, got %q", s.BLIS)
 	}
 	buildRevision = ""
+	// A package build (go build .) since Go 1.24 stamps a pseudo-version that already names the
+	// revision and the dirty tree; the revision is not appended a second time.
+	pseudo := &debug.BuildInfo{
+		Main: debug.Module{Version: "v0.22.1-0.20261205165447-2b7d315c717b+dirty"},
+		Settings: []debug.BuildSetting{{Key: "vcs.revision", Value: "2b7d315c717bbbedf73f2bab0679231773878539"},
+			{Key: "vcs.modified", Value: "true"}},
+	}
+	if p := versionsFrom(pseudo); p.BLIS != "v0.22.1-0.20261205165447-2b7d315c717b+dirty" {
+		t.Errorf("a pseudo-version naming its revision: got %q, want it unchanged", p.BLIS)
+	}
 	if none := versionsFrom(nil); none.BLIS != "unknown" || none.Kernel != "unknown" || none.Schemas != "unknown" {
 		t.Errorf("versionsFrom(nil) = %+v, want every pin unknown", *none)
+	}
+}
+
+// In a plugin binary, whose main module is the plugin's, BLIS is a dependency: its version is
+// its own module entry's, never the main module's, and the main module's VCS revision and an
+// -ldflags revision are not appended to it (#2888 H2). A replacement by another version is that
+// version; a local replacement names no directory.
+func TestVersionsFromBuildInfo_BLISAsADependency(t *testing.T) {
+	saved := buildRevision
+	t.Cleanup(func() { buildRevision = saved })
+	buildRevision = "def456"
+	dep := func(r *debug.Module) *debug.BuildInfo {
+		return &debug.BuildInfo{
+			Main:     debug.Module{Path: "example.com/scaler", Version: "v1.2.0"},
+			Settings: []debug.BuildSetting{{Key: "vcs.revision", Value: "abcdefabcdefabcdef"}, {Key: "vcs.modified", Value: "true"}},
+			Deps: []*debug.Module{{Path: "github.com/inference-sim/inference-sim", Version: "v0.26.0", Replace: r},
+				{Path: modulePathRouter, Version: "v1.0.0"}},
+		}
+	}
+	for name, c := range map[string]struct {
+		info *debug.BuildInfo
+		want string
+	}{
+		"at its version":       {dep(nil), "v0.26.0"},
+		"replaced by another":  {dep(&debug.Module{Path: "example.com/blis-fork", Version: "v0.26.1"}), "v0.26.1"},
+		"replaced by a folder": {dep(&debug.Module{Path: "/home/me/inference-sim"}), "v0.26.0+replace:local"},
+		"replaced by a folder, as build information states it": {dep(&debug.Module{Path: "../inference-sim", Version: "(devel)"}), "v0.26.0+replace:local"},
+	} {
+		got := versionsFrom(c.info)
+		if got.BLIS != c.want || got.Kernel != c.want || got.Schemas != c.want {
+			t.Errorf("%s: versionsFrom = %+v, want BLIS %q for all three", name, *got, c.want)
+		}
+		if r := revisionsFrom(c.info); r.Simulator != c.want || r.EngineModule != c.want || r.Substrate != c.want {
+			t.Errorf("%s: revisionsFrom = %+v, want simulator, substrate and engine_module %q", name, r, c.want)
+		}
 	}
 }
 
@@ -127,7 +181,7 @@ func TestKernelProvenance_IsEmptyNotAbsentWithoutAKernel(t *testing.T) {
 
 // The Result's engine report carries, per pool, a prefix_cache block: each pool's prefix-hit resolution as the engine model
 // gives it (build.PrefixHitOf), --swa-bounded-replay included: DeepSeek-V4.1's bounded replay on
-// by vLLM v0.31.0's default (a replay window), and off by the flag (the window group instead).
+// by the pin's default (vllm/config/cache.py:376@3b3ffc97, a replay window), and off by the flag (the window group instead).
 func TestResult_PrefixCacheIsTheModelsResolution(t *testing.T) {
 	_, catalog, registry := kernelRepos(t)
 	m, err := kernelmodel.Open(dsparkScenario, reposOf(pdScenarios, catalog, registry))
@@ -144,7 +198,7 @@ func TestResult_PrefixCacheIsTheModelsResolution(t *testing.T) {
 		model     *kernelmodel.Model
 		from      string
 	}{
-		{"the scenario as stated", pdScenarios, m, "v0.31.0 default"},
+		{"the scenario as stated", pdScenarios, m, "the default (vllm/config/cache.py:376@3b3ffc97)"},
 		{"swa_bounded_replay: false", offDir, mOff, "engine.swa_bounded_replay"},
 	} {
 		args := []string{"run", "--scenarios", c.dir, "--scenario", dsparkScenario,

@@ -14,6 +14,7 @@ import (
 // with the proxy's stream error, and checks the retry carries it through. Modeled on
 // TestCIShardRetriesAFailedFetch. The fake stands in for every `go` the script runs, so no network.
 func TestSelectedDepsRetriesAFailedFetch(t *testing.T) {
+	t.Parallel()
 	if testing.Short() {
 		t.Skip("runs test-selected-deps.sh with a stubbed go")
 	}

@@ -83,6 +83,26 @@ type PoolPlan struct {
 	Cache CacheFormat
 	// MoE is how the engine runs mixture-of-experts layers.
 	MoE MoEPlan
+	// Sampling is how the engine gathers and samples the logits each step.
+	Sampling SamplingPlan
+	// SparsePrefillHeadPad is how a sparse-MLA layer's prefill kernel pads one rank's query heads under
+	// tensor parallelism, as the engine's chosen kernel does: the first step whose Below exceeds the
+	// rank's own head count (or whose Below is 0) gives the heads the kernel computes. Empty is no pad:
+	// the rank computes its own heads.
+	SparsePrefillHeadPad []HeadPad
+	// SparsePrefillGather is a sparse-MLA layer's prefill running as a gather of each query's selected
+	// cache entries from HBM (bound by those bytes, no head factor), as the engine's chosen kernel runs
+	// it; false is the head-scaled form.
+	SparsePrefillGather bool
+	// MLAPrefillAbsorbed is a dense latent (MLA) layer's prefill running in the absorbed form, at the
+	// cache width, as decode does; false is the multi-head form, at the graph's prefill widths, with the
+	// cached prefix's latents re-expanded each step. The engine's kernel choice decides it.
+	MLAPrefillAbsorbed bool
+	// PrefillSmallKernelPasses is the engine's whole count of passes over the hidden state, per token and decoder layer, that the
+	// small kernels of a step with prefill tokens make (norms, activation quantisation, gates and their combine, copies and
+	// fills), as the engine's lowering counts them for the architecture and quantization. The cost model prices the part its
+	// graph's elementwise nodes already carry and adds the rest. 0 is not counted: the nodes' bytes are priced and nothing is added.
+	PrefillSmallKernelPasses float64
 	// Collectives says which collectives the engine's layers run.
 	Collectives CollectivePlan
 	// Sharding is how the engine divides each node of the pool's model graph across the
@@ -121,6 +141,21 @@ type PoolPlan struct {
 	// states only what each node is and the engine names the ones it shards. Every node of
 	// the pool's model with a listed role is token-sharded. Empty is none.
 	TokenShardedRoles []string
+	// FusedGEMMRoles are the roles of the model graph's GEMM nodes that the engine runs inside
+	// one fused kernel launch with other work, where the GEMM's weight read and its compute
+	// overlap. Such a GEMM costs the longer of its compute and its weight read, not their sum,
+	// whatever composition the layer's other GEMMs take. Which GEMMs an engine's kernel fuses is
+	// the engine's lowering of the model (SUB-15), so the graph states only what each node is and
+	// the engine names the ones it fuses. Every GEMM of the pool's model with a listed role is
+	// fused. Empty is none.
+	FusedGEMMRoles []string
+}
+
+// HeadPad is one step of a kernel's query-head padding: a rank whose own head count is below Below
+// (any count when Below is 0) computes Heads heads.
+type HeadPad struct {
+	Below float64
+	Heads float64
 }
 
 // DecodeShard is one replicated GEMM the engine splits over the tensor-parallel ranks for a step
@@ -518,12 +553,23 @@ type DraftPolicy struct {
 	// Adaptive is true when the verifier runs a draft budget chosen each step from the expected
 	// acceptance, rather than every drafted token.
 	Adaptive bool
+	// BlockQueries is the query rows a parallel-block drafter's pass runs for each request: its
+	// Chain draft positions, plus any query that predicts no draft token of its own, such as a
+	// bonus query ahead of the mask queries. The pass's head runs over the Chain rows that
+	// sample. 0 is Chain, one query a draft position; it is never below Chain, and is stated only
+	// with a Chain.
+	BlockQueries int
 	// RetainedTokens is the KV tokens a request keeps beyond its context for the drafter to read
 	// ahead; 0 is none.
 	RetainedTokens units.Tokens
 	// OwnWorkspace is true when the drafter's attention runs in a workspace of its own, held
 	// beside the target's, rather than inside the target's.
 	OwnWorkspace bool
+	// TargetEmbedOnLastStage is true when, under pipeline parallelism, the target also builds its
+	// input embedding on the last stage, for the drafter there to read: the engine's decision from
+	// the target model and the drafter, stated here so the cost model resolves none (SUB-6). It
+	// is false at one stage, where the first stage is the last.
+	TargetEmbedOnLastStage bool
 }
 
 // FirstPassRows is which rows an autoregressive drafter's first pass processes. Every pass
@@ -783,8 +829,8 @@ type DraftShape struct {
 	// draft rows, and the engine states how wide (the target's padding is PaddedShape).
 	Passes []DraftPass
 	// Skip says the drafter proposes no drafts in this step, because no request on any rank of
-	// the data-parallel group can use them; the engine decides it (vLLM v0.33.0's skip_drafts,
-	// vllm/v1/worker/gpu/model_runner.py:2234-2252@0fda86a3) and the cost model prices the step
+	// the data-parallel group can use them; the engine decides it (vLLM's skip_drafts,
+	// vllm/v1/worker/gpu/model_runner.py:2250-2268@3b3ffc97) and the cost model prices the step
 	// without the passes that propose (kernel.Batch.SkipDrafts). The drafter still keeps its KV in
 	// step with the target, which the cost model prices from the requests. A skipped step states
 	// no drafted tokens and no drafter pass (Validate). False is a step that proposes as before.
@@ -932,6 +978,12 @@ const (
 	// TPColumn, on a GEMM: the output width n splits across ranks (ColumnParallelLinear). Each rank
 	// holds n/tp x k and computes its share.
 	TPColumn TPLayout = "column"
+	// TPColumnWorld, on a GEMM: the output width n splits across every rank of the pool, the
+	// attention groups' ranks included, not across one group's tensor-parallel ranks. An engine whose
+	// attention runs in data-parallel groups (attention data parallelism) still shards a vocabulary-parallel
+	// head over the whole tensor-parallel group; each rank then computes its columns for the tokens of
+	// every group, which are gathered to it. With no data parallelism the layout is TPColumn.
+	TPColumnWorld TPLayout = "column_world"
 	// TPRow, on a GEMM: the input width k splits across ranks (RowParallelLinear), and the partial
 	// outputs are summed by a collective.
 	TPRow TPLayout = "row"
@@ -942,16 +994,23 @@ const (
 	// token it holds. Under a layout that shards tokens across the tensor-parallel ranks (sequence
 	// parallelism), each rank holds fewer tokens; the weight is still whole.
 	TPReplicated TPLayout = "replicated"
+	// TPExpertRows, on a resident Gather whose table holds one block of rows per routed expert (a
+	// per-expert parameter laid out as layers x experts rows): each rank holds the blocks of the
+	// experts it holds, so under expert parallelism its share of the experts, and every block
+	// without it.
+	TPExpertRows TPLayout = "expert_rows"
 )
 
 // tpLayoutsByOp lists the layouts each op accepts. A GEMM splits along one of its two dimensions or
-// not at all; an Elementwise or Attention node is sharded with its heads or replicated. Other ops
+// not at all; an Elementwise or Attention node is sharded with its heads or replicated; a Gather's
+// table follows the experts or is divided as the graph's shard says. Other ops
 // have no per-node choice: a GroupedGEMM's split is decided by the expert- and tensor-parallel
 // layout together, and a collective is defined by its group.
 var tpLayoutsByOp = map[string]map[TPLayout]bool{
-	"GEMM":        {TPColumn: true, TPRow: true, TPReplicated: true},
+	"GEMM":        {TPColumn: true, TPColumnWorld: true, TPRow: true, TPReplicated: true},
 	"Elementwise": {TPSharded: true, TPReplicated: true},
 	"Attention":   {TPSharded: true, TPReplicated: true},
+	"Gather":      {TPExpertRows: true},
 }
 
 // ValidFor reports whether l is a layout the op (a primitive's name) accepts. The default is valid

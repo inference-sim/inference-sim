@@ -242,8 +242,8 @@ func TestANonVLLMSweepDoesNotTakeVLLMDefaults(t *testing.T) {
 
 // The three run settings added for #1920 follow the same order as the admission four: a value
 // the run passed wins and reads "measured"; an unpassed one takes vLLM's own default where one
-// is defined (expert parallelism off; gpu_memory_utilization 0.9 before v0.20.0 and 0.92 from
-// it) and reads "resolved"; with no default the scenario's value stands and says so.
+// is defined (expert parallelism off; gpu_memory_utilization 0.9 before v0.20.0, 0.92 from it,
+// and from v0.34.0 1.0 with the extensible KV cache) and reads "resolved"; with no default the scenario's value stands and says so.
 func TestTheWindowMemoryAndExpertParallelSettingsResolveLikeTheOthers(t *testing.T) {
 	sw := committedSweep("vllm")
 	m, err := kernelmodel.Open(sw.Scenario, testRepos())
@@ -257,7 +257,10 @@ func TestTheWindowMemoryAndExpertParallelSettingsResolveLikeTheOthers(t *testing
 	at := func(ps *PointSettings) PointConfig {
 		set := &EngineSettingSet{Settings: []SweepSettings{{Scenario: sw.Scenario, Label: sw.Label,
 			ByConcurrency: map[string]*PointSettings{"4": ps}}}}
-		return resolveAdmission(sw, 4, eng, build.StatedBlockSize(m), m.Deployment(), set)
+		return resolveAdmission(sw, 4, eng, build.StatedBlockSize(m), m.ExtensibleKVCache(), m.Deployment(), set)
+	}
+	if !m.ExtensibleKVCache() {
+		t.Fatalf("%s does not run the extensible KV cache at the pin: the v0.34+ cases below assume it", sw.Scenario)
 	}
 	ml, gmu, ep := 2304, 0.95, true
 	got := at(&PointSettings{Passed: PassedSettings{MaxModelLen: &ml, GPUMemoryUtilization: &gmu,
@@ -272,13 +275,30 @@ func TestTheWindowMemoryAndExpertParallelSettingsResolveLikeTheOthers(t *testing
 		from    SettingSource
 	}{
 		{"0.15.1", 0.9, SourceResolved}, {"0.18.0", 0.9, SourceResolved}, {"0.19.1", 0.9, SourceResolved},
-		{"0.20.0", 0.92, SourceResolved}, {"0.25.0", 0.92, SourceResolved},
+		{"0.20.0", 0.92, SourceResolved}, {"0.25.0", 0.92, SourceResolved}, {"0.33.0", 0.92, SourceResolved},
+		// From v0.34.0 an unset value is 1.0 with the extensible KV cache and 0.92 without
+		// (CacheConfig.resolved_gpu_memory_utilization, vllm/config/cache.py:495-501@v0.34.0); the
+		// variant states nothing of the cache there, so the scenario's resolution at the pin decides.
+		{"0.34.0", 1.0, SourceResolved}, {"0.35.0+3b3ffc977c2a", 1.0, SourceResolved},
 		{"", eng.GPUMemoryUtilization, SourceScenario},
 	} {
 		got := at(&PointSettings{Resolved: ResolvedSettings{EngineVersion: tc.version}})
 		if got.GPUMemoryUtilization != tc.want || got.MemoryFrom != tc.from {
 			t.Errorf("engine %q: gpu_memory_utilization %v (%s), want %v (%s)", tc.version,
 				got.GPUMemoryUtilization, got.MemoryFrom, tc.want, tc.from)
+		}
+		// The same scenario with the cache off at the pin (a pool stating
+		// enable_extensible_kv_cache: false, or one vLLM cannot run it on) resolves 0.92 on every
+		// release from v0.20.0; an unknown release keeps the scenario's value either way.
+		off := resolveAdmission(sw, 4, eng, build.StatedBlockSize(m), false, m.Deployment(),
+			&EngineSettingSet{Settings: []SweepSettings{{Scenario: sw.Scenario, Label: sw.Label,
+				ByConcurrency: map[string]*PointSettings{"4": {Resolved: ResolvedSettings{EngineVersion: tc.version}}}}}})
+		want := tc.want
+		if tc.from == SourceResolved && want == 1.0 {
+			want = 0.92
+		}
+		if off.GPUMemoryUtilization != want {
+			t.Errorf("engine %q, extensible KV cache off: gpu_memory_utilization %v, want %v", tc.version, off.GPUMemoryUtilization, want)
 		}
 		if got.EnableExpertParallel || got.EPFrom != SourceResolved {
 			t.Errorf("engine %q: unpassed expert parallelism %v (%s), want vLLM's default false (resolved)",

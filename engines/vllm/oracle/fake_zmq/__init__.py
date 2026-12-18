@@ -1,7 +1,7 @@
 # Original to blis-vllm.
 """An in-memory stand-in for the part of pyzmq the p2p tier's control transport uses.
 
-vLLM v0.33.0's ZmqTransport (vllm/v1/kv_offload/tiering/p2p/control/zmq.py@4ba787ec) carries the
+vLLM's ZmqTransport (vllm/v1/kv_offload/tiering/p2p/control/zmq.py@3b3ffc97) carries the
 p2p session protocol between instances: each instance binds a ROUTER, and opens one DEALER per
 peer, whose identity is the instance's own id, connected to that peer's ROUTER. A monitor socket
 on each DEALER reports a lost connection (EVENT_DISCONNECTED). Over real sockets the time a
@@ -102,6 +102,12 @@ class _Socket:
     def monitor(self, addr: str, mask: int) -> None:
         self._monitor_addr = addr
         _MONITORS.setdefault(addr, [])
+
+    def disable_monitor(self) -> None:
+        # pyzmq's Socket.disable_monitor: the DEALER reports no further events. ZmqConnection.close
+        # calls it before it closes the monitor (vllm/v1/kv_offload/tiering/p2p/control/zmq.py:
+        # 129-140@3b3ffc97).
+        self._monitor_addr = None
 
     def send(self, data, flags: int = 0) -> None:
         if self._closed:

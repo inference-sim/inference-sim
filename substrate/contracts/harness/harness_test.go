@@ -220,3 +220,17 @@ func TestTheOracleChecksFailOnTheirKnownBadInputs(t *testing.T) {
 		t.Fatalf("oracle/test_checks.py: %v\n%s", err, out)
 	}
 }
+
+// The Hugging Face fetch policy the engines' oracle fetchers import: hosts, redirects, token
+// placement and retries. Its tests inject the opener and need no network; without python3 this
+// fails rather than skips (X16).
+func TestTheHFFetchPolicyHoldsItsRules(t *testing.T) {
+	py, err := exec.LookPath("python3")
+	if err != nil {
+		t.Fatal("python3 is not on PATH; the fetch policy's tests cannot run")
+	}
+	out, err := exec.Command(py, "-I", "oracle/test_hf_fetch.py").CombinedOutput()
+	if err != nil {
+		t.Fatalf("oracle/test_hf_fetch.py: %v\n%s", err, out)
+	}
+}

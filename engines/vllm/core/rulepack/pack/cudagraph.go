@@ -10,8 +10,8 @@ import (
 )
 
 // CUDAGraphCaptureSizes resolves the CUDA graph capture a deployment's stated knobs give,
-// as both registered releases' VllmConfig._set_cudagraph_sizes does (v0.31.0
-// vllm/config/vllm.py:2388-2660, v0.29.0 :1940-2210). It reports false when the
+// as VllmConfig._set_cudagraph_sizes does (vllm/config/vllm.py:2587-2990@3b3ffc97;
+// TestCUDAGraphCaptureSizesAreVLLMs compares it with vLLM's own output at the pin). It reports false when the
 // deployment states neither max_cudagraph_capture_size nor cudagraph_capture_sizes and
 // leaves cudagraph_mode on: the release default then depends on the platform and the
 // decode query length, and is the consumer's to compute.

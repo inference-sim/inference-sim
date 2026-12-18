@@ -315,8 +315,32 @@ var decoderTP = map[string]plan.TPLayout{
 var decoderTPByArch = map[string]map[string]plan.TPLayout{
 	// Architectures catalogued after the engine took the sharding over from the graphs; each entry is held to
 	// the graph's former annotation by testdata/graph-sharding/pre-strip.tsv.
+	// Ergo's per-expert output-norm scales are a parameter of each MoE layer's routed experts with one
+	// row per local expert slot (n_local_physical_experts x hidden, fp32): each rank loads only its
+	// own experts' rows (ErgoMoE.__init__, vllm/models/ergo/nvidia/moe.py:180-211@3b3ffc97), so the
+	// table follows the experts.
+	"ErgoForCausalLM": {
+		"Gather/expert_output_norm_scale": "expert_rows",
+	},
 	"LagunaForCausalLM": {
 		"GEMM/g_proj": "column",
+	},
+	// Beam's output-gate projection is a ColumnParallelLinear, or the gate shard of the merged
+	// qkv_gate_proj (vllm/models/beam/nvidia/attention.py:72-102@3b3ffc97), and its residual
+	// boundaries and layer 0's input norm run over the whole hidden width on every rank
+	// (beam_norm_residual_norm and beam_rms_norm, layernorm.py:48-69, 148-191; model.py:158-187).
+	"BeamForCausalLM": {
+		"Elementwise/input_norm":     "replicated",
+		"Elementwise/post_attn_norm": "replicated",
+		"Elementwise/post_ffn_norm":  "replicated",
+		"GEMM/g_proj":                "column",
+	},
+	// Beam's DFlash2 drafter: layer 0's input norm runs once over the block, whole on every rank
+	// (vllm/models/beam/nvidia/dflash2.py:520-523@3b3ffc97), and the head is the target's
+	// vocabulary-parallel lm_head, as DFlash2DraftModel's.
+	"DFlash2BeamDraftModel": {
+		"Elementwise/input_norm": "replicated",
+		"GEMM/lm_head":           "column",
 	},
 	"LongcatFlashNgramForCausalLM": {
 		"GEMM/ngram_post_projs": "replicated",
@@ -503,6 +527,14 @@ var collectiveEmitByArch = map[string]map[string]emitCondition{
 		"layer|true|true|AllReduce|attn_out_1|false":           "tensor_parallel",
 		"layer|true|true|AllReduce|mlp_out_0|false":            "tensor_parallel",
 		"layer|true|true|AllReduce|mlp_out_1|false":            "tensor_parallel",
+	},
+	// Ergo's dense layer 0 is a plain RowParallelLinear that reduces itself under any layout, and
+	// its shared expert's down projection reduces itself only when the routed experts are whole on a
+	// rank (expert parallelism); without it the shared rows are packed into moe_route_rows
+	// (vllm/models/ergo/nvidia/moe.py:76-82,170-178,222-229@3b3ffc97).
+	"ErgoForCausalLM": {
+		"layer|false|true|AllReduce|mlp_out|false":   "tensor_parallel",
+		"layer|true|true|AllReduce|shared_out|false": "tensor_parallel_with_expert_parallel",
 	},
 	"Gemma4ForConditionalGeneration": {
 		"layer|true|true|AllReduce|mlp_out|false": "tensor_parallel",

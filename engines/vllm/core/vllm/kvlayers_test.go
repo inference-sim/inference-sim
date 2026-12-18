@@ -78,7 +78,7 @@ func TestKVPoolBlocksAreTheMemoryOverTheWidestGroup(t *testing.T) {
 
 // A layer that states its element size keeps it, and the others share what the memory model's
 // block leaves: MiniMax-M3's indexer keys at bf16, their own dtype, beside attention KV at fp8
-// (vllm/models/minimax_m3/nvidia/model.py:505-509@4ba787ec). Its 60 attention layers of two
+// (vllm/models/minimax_m3/nvidia/model.py:959-963@3b3ffc97). Its 60 attention layers of two
 // heads and 57 one-head indexer layers at 16 tokens are one uniform-type group of two page sizes,
 // whose pool vLLM sizes at 72893 blocks from 52846898709 bytes (oracle/scenarios/
 // dashboard-minimax-m3-fp8-kv-probe.json): 60 x 16 x 2x2x128 x 1 + 57 x 16 x 128 x 2 = 724992
@@ -100,45 +100,41 @@ func TestKVPoolBlocksKeepAStatedElementSize(t *testing.T) {
 	}
 }
 
-// The drafter's groups are the ones holding a layer marked draft (KVCacheSpec.is_draft), tagged
-// when the method drops the EAGLE block (vllm/v1/core/kv_cache_planning.py:1650-1656@4ba787ec).
-// Here two DeepSeek V4 windows and a compressed cache, packed as two window groups beside the
-// compressed one. v0.32.0 flagged the group of the model's last layer for MTP and DSpark alike
-// (_uses_trailing_mtp_layers, vllm/v1/core/kv_cache_utils.py:1997-2013@5df63a72). v0.33.0 flags
-// the group of the marked layer, which need not be last; flags none for DSpark, which drops no
-// block; and flags none when no layer is marked, so the coordinator then flags every group
-// (kv_cache_coordinator.py:129-135).
-func TestTheTrailingDrafterGroupIsFlagged(t *testing.T) {
+// A drafter leaves the KV cache groups as they are without one, whichever layer is marked draft
+// and whatever the method: vLLM 7fb48d1567 removed EAGLE block dropping and
+// KVCacheGroupSpec.is_eagle_group, so get_kv_cache_groups (vllm/v1/core/kv_cache_planning.py:
+// 943-1033@3b3ffc97) gives a draft layer's group no mark. Here two DeepSeek V4 windows and a
+// compressed cache, packed as two window groups beside the compressed one.
+func TestNoDrafterGroupIsFlagged(t *testing.T) {
 	const deepseek = "kv_layers:\n" +
 		"- {count: 1, spec: sliding_window_mla, sliding_window: 128, num_kv_heads: 1, head_size: 512, block_size: 64, state_bytes: 584, alignment: 576}\n" +
 		"- {count: 1, spec: mla, num_kv_heads: 1, head_size: 512, block_size: 256, tokens_per_state: 128, state_bytes: 584, alignment: 576}\n" +
 		"- {count: 1, spec: sliding_window_mla, sliding_window: 128, num_kv_heads: 1, head_size: 512, block_size: 64, state_bytes: 584, alignment: 576%s}\n"
 	const mtp = "speculative_config: {method: mtp, num_speculative_tokens: 1}\nmtp_nextn_predict_layers: 1\n"
-	for _, c := range []struct {
-		name, mark, extra string
-		eagle             []bool
-	}{
-		{"mtp, the last layer marked draft", ", draft: true", mtp, []bool{false, true, false}},
-		{"mtp, no layer marked", "", mtp, []bool{false, false, false}},
-		{"dspark", ", draft: true", "speculative_config: {method: dspark, num_speculative_tokens: 2}\nuse_v2_model_runner: true\n", []bool{false, false, false}},
-		{"no drafter", "", "", []bool{false, false, false}},
+	groups := func(t *testing.T, mark, extra string) []kv.Group {
+		t.Helper()
+		cfg, err := decodeConfig(block(t, fmt.Sprintf(deepseek, mark)+"block_size: 256\n"+extra))
+		if err != nil {
+			t.Fatal(err)
+		}
+		s, err := resolve(cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s.sched.KVGroups
+	}
+	want := groups(t, "", "")
+	if len(want) != 3 {
+		t.Fatalf("groups %v, want three", want)
+	}
+	for _, c := range []struct{ name, mark, extra string }{
+		{"mtp, the last layer marked draft", ", draft: true", mtp},
+		{"mtp, no layer marked", "", mtp},
+		{"dspark", ", draft: true", "speculative_config: {method: dspark, num_speculative_tokens: 2}\n"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			cfg, err := decodeConfig(block(t, fmt.Sprintf(deepseek, c.mark)+"block_size: 256\n"+c.extra))
-			if err != nil {
-				t.Fatal(err)
-			}
-			s, err := resolve(cfg)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if len(s.sched.KVGroups) != len(c.eagle) {
-				t.Fatalf("groups %v, want %d", s.sched.KVGroups, len(c.eagle))
-			}
-			for i, g := range s.sched.KVGroups {
-				if g.Eagle != c.eagle[i] {
-					t.Errorf("group %d (%v) Eagle %t, want %t", i, g, g.Eagle, c.eagle[i])
-				}
+			if got := groups(t, c.mark, c.extra); !reflect.DeepEqual(got, want) {
+				t.Errorf("groups %v, want %v as without a drafter", got, want)
 			}
 		})
 	}
@@ -196,7 +192,7 @@ func TestMuseSparkPoolPerStageIsVLLMs(t *testing.T) {
 
 // A pipeline stage's pool is sized over the model's KV cache groups projected onto its layers,
 // not over groups formed from its own layers alone, and a stage of full attention only is sized
-// too (_project_kv_cache_groups_to_worker, vllm/v1/core/kv_cache_utils.py:2486-2528@5df63a72).
+// too (_project_kv_cache_groups_to_worker, vllm/v1/core/kv_cache_planning.py:1298-1333@3b3ffc97).
 // 20 full then 30 sliding-window layers group as one full group of 20 and two window groups of
 // 15; at pp 2 stage 0 holds 20 full + 5 window layers and pages max(20, 3, 2) = 20 layers a
 // block, stage 1 the other 25 window layers and pages max(0, 12, 13) = 13.
@@ -265,5 +261,42 @@ func TestUnequalPagesAreUnifiedAgainstTheEnginesBlockSize(t *testing.T) {
 				t.Errorf("a sliding group states block size %d, want the engine's", g.BlockSize)
 			}
 		}
+	}
+}
+
+// A pipeline rank's page sizes the model's block of every layer with the layers that state their
+// dtype at their own width: MiniMax-M3's indexer caches state theirs, and a rank holding more of
+// them than its share of the other layers must not count them at the cache dtype. The model's
+// page then derives the rank's own page back, and the pool sizes each stage.
+func TestTheModelPageCountsStatedLayersAtTheirOwnWidth(t *testing.T) {
+	runs := []KVLayerRun{
+		{Count: 3, Spec: "full", NumKVHeads: 2, HeadSize: 128},
+		{Count: 3, Spec: "indexer", NumKVHeads: 1, HeadSize: 132, ElemBytes: 1},
+		{Count: 5, Spec: "full", NumKVHeads: 2, HeadSize: 128},
+	}
+	const block, elem = 16, 2
+	// One block of a layer at one byte an element, as deriveElemBytes counts it.
+	full, idx := int64(block*2*2*128), int64(block*132)
+	stages := [][2]int{{0, 6}, {6, 11}}
+	page := func(fulls, indexers int64) int64 { return fulls*full*elem + indexers*idx }
+	want := page(8, 3)
+	for s, kernel := range []int64{page(3, 3), page(5, 0)} {
+		got, err := KVModelPageBytes(runs, stages[s], block, kernel)
+		if err != nil || got != want {
+			t.Errorf("stage %d's page %d: the model's page is %d (%v), want %d", s, kernel, got, err, want)
+		}
+	}
+	per, err := KVStagePoolBytesPerBlock(runs, stages, false, block, want)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if per[0] <= 0 || per[1] <= 0 {
+		t.Errorf("stage pools %v: each stage holds KV layers", per)
+	}
+	if !StatesElemBytes(runs) || StatesElemBytes(runs[:1]) {
+		t.Error("StatesElemBytes: the indexer runs state their element size, the full runs do not")
+	}
+	if _, err := KVModelPageBytes(runs, stages[0], block, page(3, 3)+1); err == nil {
+		t.Error("a stage page that is no whole number of bytes an element was accepted")
 	}
 }

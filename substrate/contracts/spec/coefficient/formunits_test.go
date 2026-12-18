@@ -105,7 +105,10 @@ func TestFormUnitsHaveNoDeadRowAndNoConflict(t *testing.T) {
 	}
 	// A row for a coefficient the cost model reads and no committed set carries yet is allowed
 	// by name; every other row must match an entry.
-	notYetCarried := map[string]bool{`^host_step_per_request$`: true}
+	// engine_step_device_overhead and engine_step_factor (design 9.4) have no value until a device timeline of the pinned
+	// code measures it; only a calibration overlay (scripts/write_calibration_overlay.py) carries one.
+	notYetCarried := map[string]bool{`^host_step_per_request$`: true, `^engine_step_device_overhead$`: true,
+		`^engine_step_factor$`: true}
 	for i, n := range hit {
 		if n == 0 && !notYetCarried[FormUnits[i].Pattern] {
 			t.Errorf("the family %q matches no committed entry; remove the row or fix its pattern", FormUnits[i].Pattern)

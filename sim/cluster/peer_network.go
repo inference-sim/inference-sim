@@ -28,8 +28,8 @@ type peerNetwork struct {
 	due  map[int64][]engine.PeerMessage
 	wake map[int64]bool
 
-	// onNode counts the Peered instances registered on each node's hostname, for the ports.
-	onNode map[string]int
+	// nextPort is the next port free on each node's hostname, for the ports (assignPeerAddr).
+	nextPort map[string]int
 
 	sent, delivered, dropped int
 }
@@ -50,21 +50,24 @@ type peerRouterFunc func(m engine.PeerMessage, now int64)
 
 func (f peerRouterFunc) SendPeer(m engine.PeerMessage, now int64) { f(m, now) }
 
-// registerPeer makes inst's engine reachable by its peer address, tells it where every earlier
-// peer sits and every earlier peer where it sits (engine.PeerPlaced), and installs the router.
-// An instance whose engine is not Peered is ignored.
+// registerPeer makes inst's engine reachable at every peer address it answers at (PeerAddr, or each
+// of an engine.PeerAddressed engine's PeerAddrs, such as a data-parallel group's ranks), tells it
+// where every earlier peer sits and every earlier peer where it sits (engine.PeerPlaced), and
+// installs the router. An instance whose engine is not Peered is ignored.
 func (cs *ClusterSimulator) registerPeer(inst *InstanceSimulator) {
 	if inst.drv == nil || inst.drv.PeerAddr() == "" {
 		return
 	}
 	if cs.peers == nil {
 		cs.peers = &peerNetwork{latency: cs.config.PeerMessageLatency, byAddr: map[string]*InstanceSimulator{},
-			due: map[int64][]engine.PeerMessage{}, wake: map[int64]bool{}, onNode: map[string]int{}}
+			due: map[int64][]engine.PeerMessage{}, wake: map[int64]bool{}, nextPort: map[string]int{}}
 	}
 	cs.assignPeerAddr(inst)
-	addr := inst.drv.PeerAddr()
-	if prev, dup := cs.peers.byAddr[addr]; dup {
-		panic(fmt.Sprintf("ClusterSimulator: instances %s and %s both have the peer address %q", prev.id, inst.id, addr))
+	addrs := inst.drv.PeerAddrs()
+	for _, a := range addrs {
+		if prev, dup := cs.peers.byAddr[a.Addr]; dup {
+			panic(fmt.Sprintf("ClusterSimulator: instances %s and %s both have the peer address %q", prev.id, inst.id, a.Addr))
+		}
 	}
 	inst.drv.SetPeerRouter(peerRouterFunc(func(m engine.PeerMessage, now int64) { cs.sendPeer(m, now) }))
 	if cs.config.PeerEndpoint != nil {
@@ -73,16 +76,22 @@ func (cs *ClusterSimulator) registerPeer(inst *InstanceSimulator) {
 			cs.placePeer(inst, other)
 		}
 	}
-	cs.peers.byAddr[addr] = inst
+	for _, a := range addrs {
+		cs.peers.byAddr[a.Addr] = inst
+	}
 }
 
 // assignPeerAddr gives inst's engine the address "<host>:<port>": the hostname the router is told
 // for the instance (EndpointTopology.Hostname) when it has one, and the port the engine's own
-// address states plus the instance's index among the Peered instances counted against that key (0
-// for the first). An instance with no single hostname (none stated, or one spanning nodes,
-// endpoint_topology.go) has no router-told host to key the count on, so it keys on its own stated
-// host instead: still disambiguating two such instances that state the identical literal port, as a
-// deployment- or sweep-level offload: block applied to every pool does. It runs before the instance
+// address states, or the next port free against that key when an earlier instance took it. Instances
+// that state one port therefore take it and the ports after it, in the order they register, and an
+// engine that answers at several addresses (a data-parallel group, its ranks at the port plus their
+// index) takes a port for each. A rank of an external data-parallel group, its own instance, states
+// the base port plus its rank already, and keeps it when it is free (inference-sim#2926). An instance
+// with no single hostname (none stated, or one spanning nodes, endpoint_topology.go) has no
+// router-told host to key the ports on, so it keys on its own stated host instead: still
+// disambiguating two such instances that state the identical literal port, as a deployment- or
+// sweep-level offload: block applied to every pool does. It runs before the instance
 // is placed with its peers, and so before any engine places a peer by address, and before the
 // engine's first Schedule. A engine that takes no address (no SetPeerAddr) keeps the one it states.
 //
@@ -100,25 +109,33 @@ func (cs *ClusterSimulator) assignPeerAddr(inst *InstanceSimulator) {
 		host = stated[:i]
 		key = "stated:" + host
 	}
-	addr := fmt.Sprintf("%s:%d", host, port+cs.peers.onNode[key])
+	port = max(port, cs.peers.nextPort[key])
+	addr := fmt.Sprintf("%s:%d", host, port)
 	taken, err := inst.drv.SetPeerAddr(addr)
 	if err != nil {
 		panic(fmt.Sprintf("ClusterSimulator: instance %s refused the peer address %q: %v", inst.id, addr, err))
 	}
 	if taken {
-		cs.peers.onNode[key]++
+		cs.peers.nextPort[key] = port + len(inst.drv.PeerAddrs())
 	}
 }
 
-// placePeer tells at's engine where peer sits, in the numbering of at's own pool.
+// placePeer tells at's engine where each of peer's addresses sits: the address's own endpoint when its
+// engine states one (engine.PeerAddress.At, a rank's), else peer's, in the numbering of peer's pool.
 func (cs *ClusterSimulator) placePeer(at, peer *InstanceSimulator) {
 	ep := cs.config.PeerEndpoint(peer.id)
-	if err := at.drv.PlacePeer(peer.drv.PeerAddr(), ep); err != nil {
-		panic(fmt.Sprintf("ClusterSimulator: placing peer %s for %s: %v", peer.id, at.id, err))
+	for _, a := range peer.drv.PeerAddrs() {
+		where := ep
+		if a.At != nil {
+			where = *a.At
+		}
+		if err := at.drv.PlacePeer(a.Addr, where); err != nil {
+			panic(fmt.Sprintf("ClusterSimulator: placing peer %s (%s) for %s: %v", peer.id, a.Addr, at.id, err))
+		}
 	}
 }
 
-// peerInstances are the registered peers, in address order.
+// peerInstances are the registered peers, each once, in the order of their first address.
 func (cs *ClusterSimulator) peerInstances() []*InstanceSimulator {
 	addrs := make([]string, 0, len(cs.peers.byAddr))
 	for a := range cs.peers.byAddr {
@@ -126,8 +143,12 @@ func (cs *ClusterSimulator) peerInstances() []*InstanceSimulator {
 	}
 	sort.Strings(addrs)
 	out := make([]*InstanceSimulator, 0, len(addrs))
+	seen := map[*InstanceSimulator]bool{}
 	for _, a := range addrs {
-		out = append(out, cs.peers.byAddr[a])
+		if inst := cs.peers.byAddr[a]; !seen[inst] {
+			seen[inst] = true
+			out = append(out, inst)
+		}
 	}
 	return out
 }
@@ -202,7 +223,7 @@ func (cs *ClusterSimulator) recordP2PWrite(request string, start, land, alone in
 //
 // The gateway keeps its order, prefill first and the decode at the prefill's end, as it does for every
 // connector. vLLM leaves when to send each sub-request to the orchestrator (docs/features/
-// kv_offloading_usage.md, "Orchestration-Layer Protocol", vllm-project/vllm v0.33.0): the prefill
+// kv_offloading_usage.md, "Orchestration-Layer Protocol", vllm-project/vllm@3b3ffc97): the prefill
 // side keeps its stored blocks for the decoder's fetch, so the decode may start at its end.
 func (cs *ClusterSimulator) p2pHandoff(parent *ParentRequest) (prefill, decode string, ok bool) {
 	p := cs.instanceByID(parent.PrefillInstanceID)
@@ -234,6 +255,13 @@ func (cs *ClusterSimulator) p2pDecodeParams(parent *ParentRequest) (string, bool
 	prefill, _, ok := cs.p2pHandoff(parent)
 	if !ok {
 		return "", false
+	}
+	// An instance that answers at several addresses names the one whose rank computed the prefill,
+	// whose tier keeps its KV for the fetch (engine.PeerAddressed.PeerAddrOf).
+	if p := cs.instanceByID(parent.PrefillInstanceID); p != nil && p.drv != nil && parent.PrefillSubReq != nil {
+		if at := p.drv.PeerAddrOf(parent.PrefillSubReq.ID); at != "" {
+			prefill = at
+		}
 	}
 	host, portText, found := strings.Cut(prefill, ":")
 	port, err := strconv.Atoi(portText)

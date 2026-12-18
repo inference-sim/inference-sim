@@ -8,8 +8,8 @@ import (
 	"testing"
 )
 
-// The pool's block is the widest group's bytes (get_kv_cache_config_from_groups,
-// kv_cache_utils.py:1521-1553@5df63a72). nemotronLike's four groups are 4 layers of a 1024-byte
+// The pool's block is the widest group's bytes (_get_kv_cache_bytes_per_block,
+// kv_cache_planning.py:436-453@3b3ffc97). nemotronLike's four groups are 4 layers of a 1024-byte
 // page each: 4096. Each group's own block size is its spec's: Mamba's is max_model_len in none
 // mode.
 func TestHybridMambaPoolAndGroupPages(t *testing.T) {
@@ -38,7 +38,7 @@ func TestHybridMambaPoolAndGroupPages(t *testing.T) {
 }
 
 // The offload worker copies a block of a group layer by layer at the unpadded page
-// (canonical_mapping.py:396-399, _fill_direct_ops, gpu_worker.py:395-416@5df63a72): a Mamba
+// (canonical_mapping.py:394-399@3b3ffc97, _fill_direct_ops, cpu/worker.py:358-377@3b3ffc97): a Mamba
 // layer's is its states' 600 bytes, not the 1024 it is padded to. Stage layers 0-7 hold two
 // layers of every group.
 func TestMambaOffloadCopiesTheUnpaddedState(t *testing.T) {
@@ -66,9 +66,10 @@ func startupLayers(mode string) []Layer {
 	return ls
 }
 
-// MambaSpec.max_memory_usage_bytes over its page (kv_cache_interface.py:1136-1142@4ba787ec): in
-// none mode 1 + num_speculative_blocks pages, in align mode 2 + num_speculative_blocks +
-// num_prefill_checkpoint_blocks. Three Mamba groups and the attention group, max_model_len 1000
+// MambaManager.max_allocated_blocks_per_request (single_type_kv_cache_manager.py:
+// 1884-1915@3b3ffc97): without prefix caching ("none") 1 + num_speculative_blocks pages, with it
+// ("align") 2 + decode_hold + num_speculative_blocks + num_prefill_checkpoint_blocks (decode_hold
+// 0 here). Three Mamba groups and the attention group, max_model_len 1000
 // at 16-token blocks (cdiv(1000, 16) = 63): none 63 + 3 x 2 = 69; align 63 + 3 x 4 = 75.
 func TestMaxRequestBlocksCountsMambaStates(t *testing.T) {
 	limits := RequestLimits{MaxModelLen: 1000}
@@ -83,8 +84,8 @@ func TestMaxRequestBlocksCountsMambaStates(t *testing.T) {
 	}
 }
 
-// The start-up check and the longest model length that fits (kv_cache_utils.py:1003-1040,
-// 2369-2412@5df63a72): in none mode the three Mamba groups take 6 blocks at any length, so a pool
+// The start-up check and the longest model length that fits (kv_cache_planning.py:99-138@3b3ffc97,
+// 1113-1155@3b3ffc97): in none mode the three Mamba groups take 6 blocks at any length, so a pool
 // of 70 usable blocks leaves 64 for attention: cdiv(n, 16) <= 64, n <= 1024; one token more needs
 // 65 blocks.
 func TestEstimateMaxModelLenWithMambaStates(t *testing.T) {
@@ -104,7 +105,7 @@ func TestEstimateMaxModelLenWithMambaStates(t *testing.T) {
 	}
 }
 
-// MambaSpec.max_num_blocks_per_req (kv_cache_interface.py:1144-1151@4ba787ec): none mode holds
+// MambaManager.max_num_blocks_per_req (single_type_kv_cache_manager.py:1926-1935@3b3ffc97): none mode holds
 // 1 + num_speculative_blocks pages; align mode's row is position-indexed over the sequence,
 // cdiv(1000, 16) + num_speculative_blocks = 63 + 2.
 func TestMaxNumBlocksPerReq(t *testing.T) {
@@ -118,5 +119,39 @@ func TestMaxNumBlocksPerReq(t *testing.T) {
 	}
 	if _, err := MaxNumBlocksPerReq(Group{Kind: FullAttention}, 16, 1000); err == nil {
 		t.Error("an attention group has no Mamba block-table width")
+	}
+}
+
+// decode_hold (MambaManager.max_allocated_blocks_per_request, single_type_kv_cache_manager.py:
+// 1893-1914@3b3ffc97; 8e7295ed44): with prefix caching and retention interval 0, a Mamba group
+// whose block is finer than the attention block x DCP holds one block more for its decode state;
+// at equal blocks, with dense retention (None), or without prefix caching it holds none.
+func TestMambaDecodeHoldTakesABlockWhenTheGridIsCoarser(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		mamba int
+		l     RequestLimits
+		want  int
+	}{
+		{"equal blocks", 16, RequestLimits{AttnBlockSize: 16}, 0},
+		{"mamba below attention", 8, RequestLimits{AttnBlockSize: 16}, 1},
+		{"dcp coarsens attention", 16, RequestLimits{AttnBlockSize: 16, DCP: 2}, 1},
+		{"dense retention", 8, RequestLimits{AttnBlockSize: 16, DenseRetention: true}, 0},
+	} {
+		if got := MambaDecodeHold(c.mamba, c.l); got != c.want {
+			t.Errorf("%s: decode_hold %d, want %d", c.name, got, c.want)
+		}
+	}
+	// Through the start-up count: the three align-mode Mamba groups at 8-token blocks beside
+	// 16-token attention take 2 + 1 + 1 + 1 = 5 pages each, 63 + 3 x 5 = 78.
+	layers := startupLayers("align")
+	for i := range layers {
+		if layers[i].Spec == LayerMamba {
+			layers[i].BlockSize = 8
+		}
+	}
+	got, err := MaxRequestBlocks(layers, GroupOptions{}, hybridBlock, RequestLimits{MaxModelLen: 1000})
+	if err != nil || got != 78 {
+		t.Errorf("MaxRequestBlocks = %d (%v), want 78", got, err)
 	}
 }

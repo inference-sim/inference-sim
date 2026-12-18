@@ -5,10 +5,9 @@ package sched
 import "testing"
 
 // max_loras counts the adapter of every running request, including one this step does not
-// schedule (vllm/v1/core/sched/scheduler.py:1038-1047@4ba787ec). Under async scheduling, a
+// schedule (vllm/v1/core/sched/scheduler.py:1089-1098@3b3ffc97). Under async scheduling, a
 // request whose last output token is still in flight is running but not scheduled; with
-// max_loras 1, a waiting request under another adapter must wait for it to finish. v0.32.0
-// counted only the scheduled requests and admitted it beside.
+// max_loras 1, a waiting request under another adapter must wait for it to finish.
 func TestMaxLoRAsCountsARunningRequestThisStepDoesNotSchedule(t *testing.T) {
 	s, err := New(Config{MaxNumSeqs: 4, MaxNumBatchedTokens: 64, BlockSize: 4, NumBlocks: 40,
 		MaxModelLen: 128, Async: true, MaxLoRAs: 1})

@@ -44,9 +44,11 @@ print("OK")
 `
 
 func TestQaTools_ReadCommentsThroughTheFilterAndSurfaceUnread(t *testing.T) {
+	t.Parallel()
 	requirePython3(t)
 	for _, mod := range []string{"answerer", "adjudicator"} {
 		t.Run(mod, func(t *testing.T) {
+			t.Parallel()
 			stdout, stderr, code := runPython(t, "", "-c", commentFilterRoutingProbe, mod)
 			if code != 0 {
 				t.Fatalf("comment-filter routing probe exit=%d stdout=%s stderr=%s", code, stdout, stderr)

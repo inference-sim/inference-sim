@@ -5,6 +5,7 @@
 package lowering
 
 import (
+	"github.com/inference-sim/inference-sim/engines/vllm/core/rulepack/pack"
 	"github.com/inference-sim/inference-sim/substrate/contracts/check"
 	"github.com/inference-sim/inference-sim/substrate/contracts/enginefacts"
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/deployment"
@@ -140,6 +141,18 @@ func (r panicTagged) ResolveDPLoadBalancing(pl deployment.Parallelism) deploymen
 func (r panicTagged) ResolvedAll2AllBackend(backend, moeBackend string) string {
 	defer tag()
 	return resolvedAll2AllBackend(r.EngineRules, backend, moeBackend)
+}
+
+// ResolvedAll2AllBackendFor is likewise offered by a pack that resolves "auto" against the
+// deployment (core/rulepack/pack); the wrapper passes it on, or answers as resolvedAll2AllBackend.
+func (r panicTagged) ResolvedAll2AllBackendFor(backend, moeBackend string, d pack.All2AllDeployment) (string, string) {
+	defer tag()
+	if b, ok := r.EngineRules.(interface {
+		ResolvedAll2AllBackendFor(backend, moeBackend string, d pack.All2AllDeployment) (string, string)
+	}); ok {
+		return b.ResolvedAll2AllBackendFor(backend, moeBackend, d)
+	}
+	return resolvedAll2AllBackend(r.EngineRules, backend, moeBackend), ""
 }
 
 // All2AllBindingRefusal is likewise offered by a pack that knows the binding.

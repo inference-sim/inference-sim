@@ -139,21 +139,24 @@ func TestTheSelectedEntryReport(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := d.Report()
-	if len(r.Selected) != 0 || len(r.Unloaded) != 12 {
+	if len(r.Selected) != 0 || len(r.Unloaded) != 13 {
 		t.Fatalf("a fresh load selects nothing and has loaded no file: %+v", r)
 	}
-	// Both acceptance sets are among the files no reader has loaded yet.
+	// Every acceptance set is among the files no reader has loaded yet.
 	fresh := strings.Join(r.Unloaded, " ")
-	for _, f := range []string{"acceptance/inferencex-golden-al.yaml", "acceptance/internal-deployment-measurements.yaml"} {
+	for _, f := range []string{"acceptance/inferencex-golden-al.yaml", "acceptance/internal-deployment-measurements.yaml",
+		"acceptance/reflection-beam-dflash2.yaml"} {
 		if !strings.Contains(fresh, f) {
 			t.Errorf("%s is missing from the unloaded files of a fresh load", f)
 		}
 	}
 	d.RecordCoefficient("cost-model-fabric", "fabric_bandwidth_efficiency", coefficient.Scope{Fabric: []string{"ib-400g"}}, "literature")
 	acc := d.AcceptanceSets()
-	// Two acceptance sets are committed: InferenceX's golden curves and the internal deployment
-	// measurements. The acceptance reader loads every set it returns, so both leave the list.
-	if len(acc) != 2 || acc[0].Name != "inferencex-golden-al" || acc[1].Name != "internal-deployment-measurements" {
+	// Three acceptance sets are committed: InferenceX's golden curves, the internal deployment
+	// measurements and the published Beam DFlash2 values. The acceptance reader loads every set it
+	// returns, so all three leave the list.
+	if len(acc) != 3 || acc[0].Name != "inferencex-golden-al" || acc[1].Name != "internal-deployment-measurements" ||
+		acc[2].Name != "reflection-beam-dflash2" {
 		t.Fatalf("acceptance sets: %d", len(acc))
 	}
 	p := acc[0].Profiles[0]
@@ -170,7 +173,7 @@ func TestTheSelectedEntryReport(t *testing.T) {
 		}
 	}
 	for _, f := range r.Unloaded {
-		if f == "acceptance/internal-deployment-measurements.yaml" {
+		if f == "acceptance/internal-deployment-measurements.yaml" || f == "acceptance/reflection-beam-dflash2.yaml" {
 			t.Errorf("%s was read by the acceptance reader and is reported unloaded", f)
 		}
 	}
@@ -284,5 +287,36 @@ func TestAnOverlayMayAddTheSameNameAndScopeAtAnotherMethod(t *testing.T) {
 	set, _ := d.CoefficientSet("cost-model-fabric")
 	if len(set.Coefficients) != len(baseSet.Coefficients)+1 {
 		t.Errorf("the overlay should add one entry: %d, base %d", len(set.Coefficients), len(baseSet.Coefficients))
+	}
+}
+
+// Overlays compose in the order given (design 3.3): a later overlay's entry with the identity of
+// an earlier one replaces it. This is how a calibration's deviation overlay (an image or a month)
+// is layered on its model's overlay: listed second, its values are the ones a run reads; listed
+// first, the model's replace them.
+func TestRegistryOverlaysComposeInOrderALaterEntryReplacesAnEarlierOne(t *testing.T) {
+	model, deviation := t.TempDir(), t.TempDir()
+	write(t, filepath.Join(model, "coefficients", "cost-model-fabric.yaml"), fabricOverlay)
+	write(t, filepath.Join(deviation, "coefficients", "cost-model-fabric.yaml"),
+		strings.Replace(fabricOverlay, "value: 0.7", "value: 0.6", 1))
+	read := func(dirs ...string) float64 {
+		d, err := Open(Options{RegistryOverlays: dirs})
+		if err != nil {
+			t.Fatal(err)
+		}
+		set, _ := d.CoefficientSet("cost-model-fabric")
+		for _, e := range set.Coefficients {
+			if e.Rationale == "an overlay's addition" {
+				return e.Value
+			}
+		}
+		t.Fatal("the overlay's entry is missing")
+		return 0
+	}
+	if got := read(model, deviation); got != 0.6 {
+		t.Errorf("model then deviation: %v, want the deviation's 0.6", got)
+	}
+	if got := read(deviation, model); got != 0.7 {
+		t.Errorf("deviation then model: %v, want the model's 0.7", got)
 	}
 }

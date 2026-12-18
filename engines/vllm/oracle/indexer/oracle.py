@@ -1,5 +1,5 @@
 # Original to blis-vllm.
-"""Oracle for attention_config.indexer_kv_dtype on DeepSeek V4 and V4.1: vLLM v0.32.0's own code, run unmodified.
+"""Oracle for attention_config.indexer_kv_dtype on DeepSeek V4 and V4.1: the pinned vLLM's own code, run unmodified.
 
 Which dtype the DeepSeek sparse indexer's key cache runs in, and how many bytes one key record
 takes, is decided in four places that sit in modules importing torch and CUDA wheels. This script
@@ -23,7 +23,7 @@ Usage:
     python -I oracle/indexer/oracle.py <vllm source root> print            the table, as JSON
     python -I oracle/indexer/oracle.py <vllm source root> check <file>     fail unless <file> is what print gives
 
-<vllm source root> is a directory holding vllm/ at commit 4ba787ec9959e566d3b587a796dff07673324da5. The Python needs
+<vllm source root> is a directory holding vllm/ at commit 3b3ffc977c2acdaebfd3b02ac61ad88584266408, the pin. The Python needs
 pydantic only (the oracle environment, oracle/requirements.lock, has it).
 """
 import ast
@@ -33,7 +33,7 @@ import sys
 import types
 from typing import Any, Literal
 
-COMMIT = "4ba787ec9959e566d3b587a796dff07673324da5"
+COMMIT = "3b3ffc977c2acdaebfd3b02ac61ad88584266408"
 # DeepSeek V4's and V4.1's index_head_dim (the catalog graphs state d_h 128 for the indexer).
 HEAD_DIM = 128
 REQUESTED = ["auto", "bf16", "fp8", "mxfp4", "nvfp4", "fp8_e4m3"]

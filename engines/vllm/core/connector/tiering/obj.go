@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright contributors to the vLLM project
-// Derived from vllm/v1/kv_offload/tiering/obj/manager.py at vLLM v0.34.0+0fda86a35419 (0fda86a35419c9c70dbfada224c838c10fbb62ad).
+// Derived from vllm/v1/kv_offload/tiering/obj/manager.py at vLLM v0.35.0+3b3ffc977c2a (3b3ffc977c2acdaebfd3b02ac61ad88584266408).
 // Also tiering/obj/config.py (ObjStoreConfig), whose connection keys reach only the transport.
 
 package tiering
@@ -8,12 +8,12 @@ package tiering
 import "fmt"
 
 // Bucket is the object store an obj tier's store_config names (bucket and endpoint_override,
-// obj/config.py:42-49@0fda86a3). Two instances whose obj tiers name the same bucket share one
+// obj/config.py:42-49@3b3ffc97). Two instances whose obj tiers name the same bucket share one
 // Bucket, which is how vLLM shares KV between them through an object store. An object exists once
 // a WRITE that put it has finished.
 //
 // The tier reaches the bucket only through NIXL's OBJ backend, which reports each transfer as a
-// whole (obj/manager.py:432-437): Write puts every object of one transfer or none, and Read is
+// whole (obj/manager.py:461-466@3b3ffc97): Write puts every object of one transfer or none, and Read is
 // whether every object of one transfer is present.
 type Bucket interface {
 	Exists(key string) bool
@@ -61,7 +61,7 @@ func (b *MemBucket) Put(k string) { b.objects[k] = true }
 func (b *MemBucket) Remove(k string) { delete(b.objects, k) }
 
 // ObjConfig is a secondary tier of type "obj": its keys in secondary_tiers
-// (ObjectStoreSecondaryTierManager.__init__, obj/manager.py:106-117) and what the spec hands it.
+// (ObjectStoreSecondaryTierManager.__init__, obj/manager.py:134-146@3b3ffc97) and what the spec hands it.
 // store_config's connection keys and io_threads reach only NIXL: they change where and how fast
 // the bytes move, which the host prices, not what the tier decides.
 type ObjConfig struct {
@@ -87,7 +87,7 @@ type objXfer struct {
 	done, ok bool
 }
 
-// ObjTier is ObjectStoreSecondaryTierManager (obj/manager.py:97-464). Its objects are in a Bucket.
+// ObjTier is ObjectStoreSecondaryTierManager (obj/manager.py:125-535@3b3ffc97). Its objects are in a Bucket.
 // NIXL's transfers are the host's: a submitted transfer is in flight until the host calls Run,
 // which ends it; DrainJobs ends every one in flight.
 type ObjTier struct {
@@ -110,14 +110,14 @@ type ObjTier struct {
 // NewObjTier builds an obj tier over bucket.
 func NewObjTier(cfg ObjConfig, bucket Bucket) *ObjTier {
 	// root_dir is "<prefix>/" or "" (:170), so a prefixed key holds "<prefix>//" and an unprefixed
-	// one starts "/" (FileMapper._compute_base_path, file_mapper.py:134-144).
+	// one starts "/" (FileMapper._compute_base_path, file_mapper.py:134-144@3b3ffc97).
 	root := ""
 	if cfg.Prefix != "" {
 		root = cfg.Prefix + "/"
 	}
 	t := &ObjTier{cfg: cfg, bucket: bucket, mapper: newFileMapper(root, cfg.Namespace),
 		storeKeys: map[int][]Key{}, loadKeys: map[int][]Key{}}
-	// ObjAsyncLookupManager.batch_lookup (:81-94): one existence probe per key.
+	// ObjAsyncLookupManager.batch_lookup (obj/manager.py:109-122@3b3ffc97): one existence probe per key.
 	t.lookup = newAsyncLookup(func(keys []Key, _ *ReqContext) []bool {
 		out := make([]bool, len(keys))
 		for i, k := range keys {
@@ -128,22 +128,29 @@ func NewObjTier(cfg ObjConfig, bucket Bucket) *ObjTier {
 	return t
 }
 
-func (t *ObjTier) Type() string                    { return "obj" }
-func (t *ObjTier) Medium() Medium                  { return MediumStorage }
-func (t *ObjTier) Locality() Locality              { return t.cfg.Locality }
-func (t *ObjTier) HitSource() string               { return hitSourceOf(MediumStorage) }
-func (t *ObjTier) BlockBytes() int64               { return t.cfg.BlockBytes }
-func (t *ObjTier) Backpressure() Detector          { return nil }
-func (t *ObjTier) OffThreadPolling() bool          { return false }
-func (t *ObjTier) HasPendingWork() bool            { return false }
-func (t *ObjTier) Touch([]Key, *ReqContext)        {}
-func (t *ObjTier) ServeExternal(Parent)            {}
-func (t *ObjTier) OnNewRequest(*ReqContext) Policy { return ChunkLevel }
+func (t *ObjTier) Type() string           { return "obj" }
+func (t *ObjTier) Medium() Medium         { return MediumStorage }
+func (t *ObjTier) Locality() Locality     { return t.cfg.Locality }
+func (t *ObjTier) HitSource() string      { return hitSourceOf(MediumStorage) }
+func (t *ObjTier) BlockBytes() int64      { return t.cfg.BlockBytes }
+func (t *ObjTier) Backpressure() Detector { return nil }
+func (t *ObjTier) OffThreadPolling() bool { return false }
+func (t *ObjTier) HasPendingWork() bool   { return false }
+func (t *ObjTier) ServeExternal(Parent)   {}
+func (t *ObjTier) ReportDemand(Parent)    {}
+
+// OnNewRequest is on_new_request: the tier's region is registered at once (async_init off,
+// DeferredPrimaryRegionSetup, tiering/deferred_setup.py@3b3ffc97), so every request is admitted.
+func (t *ObjTier) OnNewRequest(*ReqContext) TierRequest {
+	return TierRequest{Policy: ChunkLevel, ReceivesStores: true}
+}
+
+var _ Tier = (*ObjTier)(nil)
 
 // ObjectName is the object key a key is stored under.
 func (t *ObjTier) ObjectName(k Key) string { return t.mapper.name(k) }
 
-// Lookup is lookup (:290-294): RETRY until the key's probe batch has resolved.
+// Lookup is lookup (obj/manager.py:331-337@3b3ffc97): RETRY until the key's probe batch has resolved.
 func (t *ObjTier) Lookup(k Key, c *ReqContext) Lookup {
 	r := t.lookup.lookup(k, c)
 	switch {
@@ -160,21 +167,25 @@ func (t *ObjTier) Lookup(k Key, c *ReqContext) Lookup {
 // transfer's later completion.
 func (t *ObjTier) RefuseNextSubmission() { t.refuse++ }
 
-// SubmitStore is submit_store (:296-302).
+// SubmitStore is submit_store (obj/manager.py:339-349@3b3ffc97): the job is kept for its lookup
+// invalidation and events.
 func (t *ObjTier) SubmitStore(j *TransferJob) {
-	if t.cfg.Events {
-		t.storeKeys[j.ID] = append([]Key(nil), j.Keys...)
-	}
+	t.storeKeys[j.ID] = append([]Key(nil), j.Keys...)
 	t.submit(j, true)
 }
 
-// SubmitLoad is submit_load (:304-309).
+// SubmitLoad is submit_load (obj/manager.py:351-366@3b3ffc97): the promotion materializes at once;
+// one that cannot, or that has no key to read, succeeds with no transfer.
 func (t *ObjTier) SubmitLoad(j *TransferJob) {
+	if !j.Materialize() || len(j.Keys) == 0 {
+		t.pending = append(t.pending, JobResult{ID: j.ID, Success: true})
+		return
+	}
 	t.loadKeys[j.ID] = append([]Key(nil), j.Keys...)
 	t.submit(j, false)
 }
 
-// submit is _submit_transfer (:230-288).
+// submit is _submit_transfer (obj/manager.py:271-329@3b3ffc97).
 func (t *ObjTier) submit(j *TransferJob, write bool) {
 	if t.refuse > 0 {
 		t.refuse--
@@ -237,7 +248,7 @@ func (t *ObjTier) ResolveLookups() { t.lookup.resolve() }
 // PendingLookupBatches is how many flushed probe batches have not resolved.
 func (t *ObjTier) PendingLookupBatches() int { return t.lookup.submitted() }
 
-// poll is _poll_active_transfers (:320-373): each ended transfer, in submission order, moves to
+// poll is _poll_active_transfers (obj/manager.py:376-439@3b3ffc97): each ended transfer, in submission order, moves to
 // pending; one still in flight (PROC) stays.
 func (t *ObjTier) poll() {
 	var still []*objXfer
@@ -246,12 +257,14 @@ func (t *ObjTier) poll() {
 			still = append(still, x)
 			continue
 		}
-		t.pending = append(t.pending, JobResult{ID: x.id, Success: x.ok})
+		// A completed transfer is timed by NIXL's telemetry (transfer_time, obj/manager.py:394-407@3b3ffc97);
+		// the port's time is zero, as the transfer's duration is the host's.
+		t.pending = append(t.pending, JobResult{ID: x.id, Success: x.ok, HasTransferTime: x.ok})
 	}
 	t.inflight = still
 }
 
-// FinishedJobs is get_finished_jobs (:375-404): the queued results (submission failures, then the
+// FinishedJobs is get_finished_jobs (obj/manager.py:441-472@3b3ffc97): the queued results (submission failures, then the
 // transfers that ended, in submission order). A successful store is reported as a BlockStored
 // event when events are on; a failed load marks all its keys a miss, since NIXL reports a
 // transfer as a whole.
@@ -260,10 +273,11 @@ func (t *ObjTier) FinishedJobs() []JobResult {
 	out := t.pending
 	t.pending = nil
 	for _, r := range out {
-		if t.cfg.Events {
-			keys, ok := t.storeKeys[r.ID]
-			delete(t.storeKeys, r.ID)
-			if ok && r.Success && len(keys) > 0 {
+		keys, ok := t.storeKeys[r.ID]
+		delete(t.storeKeys, r.ID)
+		if ok && r.Success {
+			t.lookup.markPresent(keys)
+			if t.cfg.Events && len(keys) > 0 {
 				t.events = append(t.events, Event{Keys: keys, Medium: MediumStorage, Locality: t.cfg.Locality})
 			}
 		}
@@ -292,22 +306,22 @@ func failedKeys(keys, ok []Key) []Key {
 	return out
 }
 
-// TakeEvents is take_events (:406-409).
+// TakeEvents is take_events (obj/manager.py:474-477@3b3ffc97).
 func (t *ObjTier) TakeEvents() []Event {
 	out := t.events
 	t.events = nil
 	return out
 }
 
-// DrainJobs is drain_jobs (:411-433): it blocks until every transfer has ended, so each one in
+// DrainJobs is drain_jobs (obj/manager.py:479-501@3b3ffc97): it blocks until every transfer has ended, so each one in
 // flight runs, and their results wait in pending for the next FinishedJobs.
 func (t *ObjTier) DrainJobs() {
 	t.RunAll()
 	t.poll()
 }
 
-// OnRequestFinished is on_request_finished (:311-312).
+// OnRequestFinished is on_request_finished (obj/manager.py:368-370@3b3ffc97).
 func (t *ObjTier) OnRequestFinished(c *ReqContext) { t.lookup.cleanup(c.ReqID) }
 
-// OnScheduleEnd is on_schedule_end (:314-315): the step's probes go to the worker.
+// OnScheduleEnd is on_schedule_end (obj/manager.py:372-374@3b3ffc97): the step's probes go to the worker.
 func (t *ObjTier) OnScheduleEnd(ScheduleEnd) { t.lookup.flush() }

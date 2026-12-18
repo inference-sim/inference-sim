@@ -57,7 +57,7 @@ func runKey(spec string, window, heads, head, count int) string {
 	return fmt.Sprintf("%s window %d heads %d head %d x%d", spec, window, heads, head, count)
 }
 
-// A deployment that states kv_cache_dtype fp8 sizes its KV pool as vLLM v0.32.0 does, for each
+// A deployment that states kv_cache_dtype fp8 sizes its KV pool as vLLM does, for each
 // architecture the dashboard states it for. The engine block's key is cache_dtype, not
 // kv_cache_dtype (the name of vLLM's flag and of fields.json's entry), until a later change renames
 // it; the stated value here is cache_dtype fp8 in a committed fixture of each model, one per
@@ -124,9 +124,9 @@ func TestKVPoolAtFP8IsVLLMsForEachArchitecture(t *testing.T) {
 			}
 			if strings.HasPrefix(f.model, "kimi-k3") {
 				// Kimi-K3 is a hybrid of 24 MLA layers and 69 KDA layers: its recurrent state is a
-				// MambaSpec padded to the MLA page at the aligned block size (platforms/interface.py:
-				// 1087-1126@5df63a72), and vLLM groups them at one page size
-				// (_get_kv_cache_groups_uniform_page_size, kv_cache_utils.py:1362-1502): one group
+				// MambaSpec padded to the MLA page at the aligned block size (_align_hybrid_block_size,
+				// platforms/interface.py:987-1249@3b3ffc97), and vLLM groups them at one page size
+				// (_get_kv_cache_groups_uniform_page_size, kv_cache_planning.py:296-430@3b3ffc97): one group
 				// of the 24 MLA layers and three of the 69 KDA layers (23 each), so one pool block is
 				// the widest group's 24 pages. The vLLM comparison for this shape is the oracle
 				// scenario mamba-kimi-k3-like (oracle/scenarios, core/sched/testdata/golden).

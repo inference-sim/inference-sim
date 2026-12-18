@@ -1,0 +1,3 @@
+# Layouts that TestContract_EveryLayoutRunsOrIsRefusedByName finds refused for a reason no class of
+# matrixClasses names: "<model>/<engine>/<chip>/<fabric>/<mode> <variant> # <reason>". The list may only
+# shrink: a listed layout that runs or is refused by name fails the test until its line is deleted.

@@ -140,6 +140,7 @@ func TestCIShardsPartitionTheTests(t *testing.T) {
 // A test keeps its shard when others are added, so a pull request that adds a test does not move
 // the rest between runners.
 func TestCIShardAssignmentIsStableUnderAdditions(t *testing.T) {
+	t.Parallel()
 	if testing.Short() {
 		t.Skip("runs go test on a generated module")
 	}
@@ -253,6 +254,7 @@ func TestCIShardRejectsABadDuration(t *testing.T) {
 
 // A failing test fails its shard, and a package without tests is not a pass.
 func TestCIShardFailsWhenATestFailsOrThereAreNone(t *testing.T) {
+	t.Parallel()
 	if testing.Short() {
 		t.Skip("runs go test on a generated module")
 	}
@@ -312,6 +314,7 @@ func TestCIShardRetriesAFailedFetch(t *testing.T) {
 
 // The closing proof fails on each way the evidence can be wrong.
 func TestCIShardVerifyRejectsBadEvidence(t *testing.T) {
+	t.Parallel()
 	if testing.Short() {
 		t.Skip("runs go test on a generated module")
 	}

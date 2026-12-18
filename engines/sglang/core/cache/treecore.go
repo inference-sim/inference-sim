@@ -352,13 +352,15 @@ func (t *treeCore) emptyMatch() MatchResult {
 func (t *treeCore) CollectFullDeviceIndices(from, until NodeID) []int64 {
 	stop := t.node(until)
 	var chunks [][]int64
+	total := 0
 	for n := t.node(from); n != stop; n = n.parent {
 		if n.value == nil {
 			panic("cache: an evicted node on a device path")
 		}
 		chunks = append(chunks, n.value)
+		total += len(n.value)
 	}
-	out := []int64{}
+	out := make([]int64, 0, total)
 	for i := len(chunks) - 1; i >= 0; i-- {
 		out = append(out, chunks[i]...)
 	}

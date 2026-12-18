@@ -5,11 +5,11 @@ package sched
 import "testing"
 
 // With speculative decoding on, update_from_output caches the blocks a running request's output
-// fills, right after that output (vllm/v1/core/sched/scheduler.py:2401-2415@4ba787ec). The case it
+// fills, right after that output (vllm/v1/core/sched/scheduler.py:2711-2734@3b3ffc97). The case it
 // decides: accepted drafts complete a block whose tokens were unknown when the step was allocated,
 // and the request stops on that output, so no later allocate caches the block before it is freed.
-// A request arriving after then hits the block. v0.32.0 cached after output only for async
-// placeholders, and the block was freed uncached.
+// A request arriving after then hits the block. Caching after output only for async placeholders
+// would free the block uncached.
 func TestAcceptedDraftsCacheTheBlockTheyFillBeforeTheRequestIsFreed(t *testing.T) {
 	s, err := New(Config{MaxNumSeqs: 4, MaxNumBatchedTokens: 64, BlockSize: 4, NumBlocks: 40, MaxModelLen: 128,
 		EnablePrefixCaching: true, Spec: ResolveSpec(SpecOptions{Method: "ngram", NumTokens: 3})})

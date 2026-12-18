@@ -1,0 +1,217 @@
+{
+ "field": "VLLM_ENGINE_READY_TIMEOUT_S",
+ "kind": "named",
+ "release": "0.35.0+3b3ffc977c2a 3b3ffc977c2acdaebfd3b02ac61ad88584266408",
+ "claim": "Reviewed static fact, not a run of vLLM's code: the serving process names VLLM_ENGINE_READY_TIMEOUT_S only at the sites listed, and each bounds a wait for an engine to report ready before it serves. vllm/envs.py:25,836-837 declares it (default 600 s). vllm/v1/utils.py:435-438 passes it to the Rust front end's launch arguments, which read it at rust/src/cmd/src/cli.rs:431 as the engine-ready wait of the handshake at start-up. vllm/v1/engine/core_client.py:801-810 is the front end's poll for the engine cores' READY message at start-up, and :2080-2087 the same poll for engines added by an elastic expert-parallel scale-up (_wait_for_new_engine_ready), which is the start-up of those engines; the simulator models no elastic scale-up. vllm/distributed/engram_pool/group.py:25,47 is the timeout of the Engram pool's rendezvous store, whose peers meet only at start-up. None is read after the engines are ready, so no scheduling, KV-cache or step-time decision depends on the value: a deployment that waits longer to start runs the same steps. The Ergo recipe states 1800 (recipes/models/Amazon-FMR/Ergo.yaml@3b3ffc97).",
+ "argument": "reviewed_static_fact",
+ "names": [
+  "VLLM_ENGINE_READY_TIMEOUT_S"
+ ],
+ "sites": {
+  "VLLM_ENGINE_READY_TIMEOUT_S": [
+   {
+    "file": "vllm/envs.py",
+    "line": 25,
+    "text": "VLLM_ENGINE_READY_TIMEOUT_S: int = 600",
+    "role": "load"
+   },
+   {
+    "file": "vllm/envs.py",
+    "line": 836,
+    "text": "\"VLLM_ENGINE_READY_TIMEOUT_S\": lambda: int(",
+    "role": "load"
+   },
+   {
+    "file": "vllm/envs.py",
+    "line": 837,
+    "text": "os.environ.get(\"VLLM_ENGINE_READY_TIMEOUT_S\", \"600\")",
+    "role": "load"
+   },
+   {
+    "file": "vllm/v1/utils.py",
+    "line": 435,
+    "text": "# values explicitly so VLLM_ENGINE_READY_TIMEOUT_S and",
+    "role": "load"
+   },
+   {
+    "file": "vllm/v1/utils.py",
+    "line": 438,
+    "text": "args_dict[\"engine_ready_timeout_secs\"] = envs.VLLM_ENGINE_READY_TIMEOUT_S",
+    "role": "load"
+   },
+   {
+    "file": "vllm/v1/engine/core_client.py",
+    "line": 31,
+    "text": "from vllm.envs import VLLM_ENGINE_READY_TIMEOUT_S",
+    "role": "load"
+   },
+   {
+    "file": "vllm/v1/engine/core_client.py",
+    "line": 801,
+    "text": "timeout=VLLM_ENGINE_READY_TIMEOUT_S * 1000  # convert to ms",
+    "role": "load"
+   },
+   {
+    "file": "vllm/v1/engine/core_client.py",
+    "line": 807,
+    "text": "f\"{VLLM_ENGINE_READY_TIMEOUT_S}s (configured by \"",
+    "role": "load"
+   },
+   {
+    "file": "vllm/v1/engine/core_client.py",
+    "line": 808,
+    "text": "f\"VLLM_ENGINE_READY_TIMEOUT_S). To increase the \"",
+    "role": "load"
+   },
+   {
+    "file": "vllm/v1/engine/core_client.py",
+    "line": 810,
+    "text": "f\"VLLM_ENGINE_READY_TIMEOUT_S=<seconds>\"",
+    "role": "load"
+   },
+   {
+    "file": "vllm/v1/engine/core_client.py",
+    "line": 2080,
+    "text": "if not sync_input_socket.poll(timeout=VLLM_ENGINE_READY_TIMEOUT_S * 1000):",
+    "role": "load"
+   },
+   {
+    "file": "vllm/v1/engine/core_client.py",
+    "line": 2084,
+    "text": "f\"{VLLM_ENGINE_READY_TIMEOUT_S}s (configured by \"",
+    "role": "load"
+   },
+   {
+    "file": "vllm/v1/engine/core_client.py",
+    "line": 2085,
+    "text": "f\"VLLM_ENGINE_READY_TIMEOUT_S). To increase the \"",
+    "role": "load"
+   },
+   {
+    "file": "vllm/v1/engine/core_client.py",
+    "line": 2087,
+    "text": "f\"VLLM_ENGINE_READY_TIMEOUT_S=<seconds>\"",
+    "role": "load"
+   },
+   {
+    "file": "vllm/distributed/engram_pool/group.py",
+    "line": 25,
+    "text": "self.store.set_timeout(timedelta(seconds=envs.VLLM_ENGINE_READY_TIMEOUT_S))",
+    "role": "load"
+   },
+   {
+    "file": "vllm/distributed/engram_pool/group.py",
+    "line": 47,
+    "text": "\"VLLM_ENGINE_READY_TIMEOUT_S), and none may restart alone\"",
+    "role": "load"
+   },
+   {
+    "file": "rust/src/cmd/src/cli.rs",
+    "line": 431,
+    "text": "env = \"VLLM_ENGINE_READY_TIMEOUT_S\",",
+    "role": "load"
+   }
+  ]
+ },
+ "probes": [
+  {
+   "label": "1800 (the Ergo recipe)",
+   "value": 1800
+  }
+ ],
+ "result": {
+  "vllm_commit": "0.35.0+3b3ffc977c2a 3b3ffc977c2acdaebfd3b02ac61ad88584266408",
+  "files_scanned": 5649,
+  "occurrences": {
+   "VLLM_ENGINE_READY_TIMEOUT_S": [
+    {
+     "file": "rust/src/cmd/src/cli.rs",
+     "line": 431,
+     "role": "load"
+    },
+    {
+     "file": "vllm/distributed/engram_pool/group.py",
+     "line": 25,
+     "role": "load"
+    },
+    {
+     "file": "vllm/distributed/engram_pool/group.py",
+     "line": 47,
+     "role": "load"
+    },
+    {
+     "file": "vllm/envs.py",
+     "line": 25,
+     "role": "load"
+    },
+    {
+     "file": "vllm/envs.py",
+     "line": 836,
+     "role": "load"
+    },
+    {
+     "file": "vllm/envs.py",
+     "line": 837,
+     "role": "load"
+    },
+    {
+     "file": "vllm/v1/engine/core_client.py",
+     "line": 31,
+     "role": "load"
+    },
+    {
+     "file": "vllm/v1/engine/core_client.py",
+     "line": 801,
+     "role": "load"
+    },
+    {
+     "file": "vllm/v1/engine/core_client.py",
+     "line": 807,
+     "role": "load"
+    },
+    {
+     "file": "vllm/v1/engine/core_client.py",
+     "line": 808,
+     "role": "load"
+    },
+    {
+     "file": "vllm/v1/engine/core_client.py",
+     "line": 810,
+     "role": "load"
+    },
+    {
+     "file": "vllm/v1/engine/core_client.py",
+     "line": 2080,
+     "role": "load"
+    },
+    {
+     "file": "vllm/v1/engine/core_client.py",
+     "line": 2084,
+     "role": "load"
+    },
+    {
+     "file": "vllm/v1/engine/core_client.py",
+     "line": 2085,
+     "role": "load"
+    },
+    {
+     "file": "vllm/v1/engine/core_client.py",
+     "line": 2087,
+     "role": "load"
+    },
+    {
+     "file": "vllm/v1/utils.py",
+     "line": 435,
+     "role": "load"
+    },
+    {
+     "file": "vllm/v1/utils.py",
+     "line": 438,
+     "role": "load"
+    }
+   ]
+  },
+  "problems": [],
+  "verdict": "inert"
+ }
+}

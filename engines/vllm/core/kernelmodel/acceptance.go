@@ -16,7 +16,7 @@ import (
 // Speculative acceptance reaches the kernel only for DSpark adaptive verification
 // (blis-substrate kernel/adaptive.go): vLLM's verifier then sizes its draft budget from each request's
 // survival probability (AdaptiveVerificationManager.get_num_tokens,
-// vllm/v1/worker/gpu/spec_decode/adaptive_verification.py:282-350@5df63a72), which the kernel
+// vllm/v1/worker/gpu/spec_decode/adaptive_verification.py:407-478@3b3ffc97), which the kernel
 // derives from the run's acceptance. It is resolved here, per pool, by blis-schemas'
 // acceptance.Resolve from the same layers the simulator's own resolution reads (core/build
 // ResolveAcceptance): the registry's profiles, the workload, the scenario's pin and the
@@ -36,8 +36,8 @@ type AcceptanceOverrides struct {
 const Engine = "vllm"
 
 // vLLM's defaults for the drafting and verification settings: SpeculativeConfig.draft_sample_method
-// "greedy" (vllm/config/speculative.py:726@0fda86a3) and rejection_sample_method "standard"
-// (vllm/config/speculative.py:645@0fda86a3), at v0.33.0.
+// "greedy" (vllm/config/speculative.py:687@3b3ffc97) and rejection_sample_method "standard"
+// (vllm/config/speculative.py:606@3b3ffc97).
 const (
 	DefaultDraftSampler = acceptance.DraftGreedy
 	DefaultVerifier     = acceptance.VerifierStandard
@@ -137,8 +137,8 @@ var acceptanceOverrides AcceptanceOverrides
 func SetAcceptanceOverrides(o AcceptanceOverrides) { acceptanceOverrides = o }
 
 // adaptiveVerification reports whether the pool's engine block turns DSpark adaptive
-// verification on (speculative.enable_adaptive_verification, vllm/config/speculative.py:668
-// @0fda86a3; unstated is false).
+// verification on (speculative.enable_adaptive_verification, vllm/config/speculative.py:629
+// @3b3ffc97; unstated is false).
 func adaptiveVerification(e engineconfig.Engine) bool {
 	sp := e.Speculative
 	return sp != nil && sp.EnableAdaptiveVerification != nil && *sp.EnableAdaptiveVerification

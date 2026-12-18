@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: Copyright contributors to the vLLM project
-// Derived from vllm/v1/kv_offload/tiering/metrics.py at vLLM v0.34.0+0fda86a35419 (0fda86a35419c9c70dbfada224c838c10fbb62ad).
+// Derived from vllm/v1/kv_offload/tiering/metrics.py at vLLM v0.35.0+3b3ffc977c2a (3b3ffc977c2acdaebfd3b02ac61ad88584266408).
 // Also derived from tiering/manager.py (get_stats, config_info) and from
 // vllm/distributed/kv_transfer/kv_connector/v1/offloading/metrics.py at the same commit.
 
@@ -11,10 +11,12 @@ import (
 	"strings"
 )
 
-// The metric families the tiering manager reports (TieringOffloadingMetrics, tiering/base.py:44-67), and
-// the CPU tier's (CPUOffloadingMetrics, cpu/common.py:13-18).
+// The metric families the tiering manager reports (TieringOffloadingMetrics, tiering/base.py:53-82@3b3ffc97),
+// and the CPU tier's (CPUOffloadingMetrics, vllm/v1/kv_offload/cpu/common.py@3b3ffc97).
 const (
 	MetricLookupSyncDelay           = "vllm:kv_offload_tiering_lookup_sync_delay_seconds"
+	MetricLookupSyncTime            = "vllm:kv_offload_tiering_lookup_sync_time_seconds"
+	MetricLookupKeysQueried         = "vllm:kv_offload_tiering_lookup_keys_queried"
 	MetricLookupAsyncDelay          = "vllm:kv_offload_tiering_lookup_async_delay_seconds"
 	MetricReadBytes                 = "vllm:kv_offload_tiering_read_bytes"
 	MetricReadTime                  = "vllm:kv_offload_tiering_read_time"
@@ -33,17 +35,25 @@ const (
 	MetricBackpressureStoresDropped = "vllm:kv_offload_tiering_backpressure_stores_dropped"
 	MetricBackpressureBlocksDropped = "vllm:kv_offload_tiering_backpressure_blocks_dropped"
 	MetricPromotionLatency          = "vllm:kv_offload_tiering_promotion_latency_seconds"
+	MetricDeferredReleaseChunks     = "vllm:kv_offload_tiering_deferred_release_chunks"
+	MetricDeferredReleaseHold       = "vllm:kv_offload_tiering_deferred_release_hold_seconds"
 
 	MetricCPUUsage      = "vllm:kv_offload_cpu_cache_usage_perc"
 	MetricCPUAllocation = "vllm:kv_offload_cpu_allocation_size"
 	MetricCPUWriteUsage = "vllm:kv_offload_cpu_cache_write_usage_perc"
 	MetricCPUReadUsage  = "vllm:kv_offload_cpu_cache_read_usage_perc"
+	MetricCPURetained   = "vllm:kv_offload_cpu_cache_retained_perc"
+	MetricCPUResident   = "vllm:kv_offload_cpu_cache_resident_perc"
+	MetricCPUEvictions  = "vllm:kv_offload_cpu_chunk_evictions"
+	MetricCPULifetime   = "vllm:kv_offload_cpu_chunk_lifetime_seconds"
+	MetricCPUIdle       = "vllm:kv_offload_cpu_chunk_idle_before_evict_seconds"
+	MetricCPUFirst      = "vllm:kv_offload_cpu_chunk_time_to_first_demand_seconds"
 )
 
-// TierLabelKey is TIER_LABEL, the label name of a tier in config_info (tiering/base.py:40).
+// TierLabelKey is TIER_LABEL, the label name of a tier in config_info (tiering/base.py:42@3b3ffc97).
 const TierLabelKey = "tier"
 
-// PrimaryLabel is the primary tier's label (PRIMARY_TIER_LABEL, tiering/metrics.py:20).
+// PrimaryLabel is the primary tier's label (PRIMARY_TIER_LABEL, tiering/metrics.py:25@3b3ffc97).
 const PrimaryLabel = "0:primary"
 
 type metricKind int
@@ -60,7 +70,7 @@ type series struct {
 	obs []float64
 }
 
-// Stats is OffloadingConnectorStats (offloading/metrics.py:160-340): metric families, each a value per
+// Stats is OffloadingConnectorStats (offloading/metrics.py:191-373@3b3ffc97): metric families, each a value per
 // label tuple. A counter sums, a gauge keeps the latest, a histogram is the list of its observations.
 type Stats struct {
 	kinds map[string]metricKind
@@ -197,15 +207,15 @@ type (
 	TierMetrics interface{ Stats() *Stats }
 	// TierInfo is a secondary tier's config_info series.
 	TierInfo interface{ ConfigInfo() map[string]any }
-	// DetectorMetrics is a backpressure detector's part of get_stats (tiering/metrics.py:130-166).
+	// DetectorMetrics is a backpressure detector's part of get_stats (record_backpressure, tiering/metrics.py:197-225@3b3ffc97).
 	DetectorMetrics interface {
 		StoreLatencyEMA() float64
 		PopStoresDropped() (stores, blocks int)
 	}
 )
 
-// tierState is _TierState (tiering/metrics.py:46-50).
-type tierState struct{ promotions, cascades, writeChunks, readChunks int }
+// tierState is _TierState (tiering/metrics.py:43-49@3b3ffc97).
+type tierState struct{ promotions, cascades, writeChunks, readChunks, deferredChunks int }
 
 // reqLookups is _RequestMetricsState: the lookups observed until the request is allocated, per tier
 // label and key, the clock reading when a lookup first returned RETRY (nil once resolved).
@@ -213,7 +223,7 @@ type reqLookups struct {
 	observed map[string]map[Key]*float64 // nil: the request is allocated
 }
 
-// tracker is TieringMetricsTracker (tiering/metrics.py:53-320).
+// tracker is TieringMetricsTracker (tiering/metrics.py:52-374@3b3ffc97).
 type tracker struct {
 	tierTypes  []string
 	numPrimary int
@@ -243,8 +253,11 @@ func (t *tracker) onRequestAllocated(c *ReqContext) {
 
 func (t *tracker) onRequestFinished(c *ReqContext) { delete(t.requests, c.ReqID) }
 
-// onLookup is on_lookup (:105-135). The lookup call itself takes no virtual time.
+// onLookup is on_lookup (metrics.py:86-126@3b3ffc97). The lookup call itself takes no virtual time.
+// Every call counts its key and its time (c45b659681 #67535).
 func (t *tracker) onLookup(c *ReqContext, k Key, label string, r Lookup) {
+	t.stats.IncreaseCounter(MetricLookupSyncTime, 0, label)
+	t.stats.IncreaseCounter(MetricLookupKeysQueried, 1, label)
 	st := t.requests[c.ReqID]
 	if st == nil {
 		st = &reqLookups{observed: map[string]map[Key]*float64{}}
@@ -275,7 +288,7 @@ func (t *tracker) onLookup(c *ReqContext, k Key, label string, r Lookup) {
 	}
 }
 
-// resolved is _observe_resolved_lookup (:294-320).
+// resolved is _observe_resolved_lookup (tiering/metrics.py:348-374@3b3ffc97).
 func (t *tracker) resolved(label string, r Lookup, asyncStart *float64) {
 	t.stats.IncreaseCounter(MetricChunkQueries, 1, label)
 	if r == Hit {
@@ -287,21 +300,36 @@ func (t *tracker) resolved(label string, r Lookup, asyncStart *float64) {
 	}
 }
 
+// onJobRegistered is on_job_registered (metrics.py:128-135@3b3ffc97): a promotion's chunks are counted
+// when it materializes (onPromotionAllocated).
 func (t *tracker) onJobRegistered(jm jobMeta) {
 	s := &t.tiers[jm.tier]
-	n := len(jm.job.ChunkIDs)
 	if jm.job.IsPromotion {
 		s.promotions++
-		s.writeChunks += n
 	} else {
 		s.cascades++
-		s.readChunks += n
+		s.readChunks += len(jm.job.ChunkIDs)
 	}
 }
 
-// onJobFinished is on_job_finished (:137-143).
+// onJobFinished is on_job_finished (metrics.py:137-171@3b3ffc97): an unmaterialized job counts only
+// as one less active.
 func (t *tracker) onJobFinished(jm jobMeta, r JobResult) {
 	j := jm.job
+	s := &t.tiers[jm.tier]
+	if j.IsPromotion {
+		s.promotions--
+	} else {
+		s.cascades--
+	}
+	if !j.IsMaterialized() {
+		return
+	}
+	if j.IsPromotion {
+		s.writeChunks -= len(j.ChunkIDs)
+	} else {
+		s.readChunks -= len(j.ChunkIDs)
+	}
 	label := t.label(jm.tier)
 	n := len(j.Keys)
 	counted := true
@@ -322,7 +350,11 @@ func (t *tracker) onJobFinished(jm jobMeta, r JobResult) {
 		if j.IsPromotion {
 			bytes, tm = MetricReadBytes, MetricReadTime
 		}
-		t.stats.IncreaseCounter(bytes, float64(int64(n)*t.chunkBytes), label)
+		size := int64(n) * t.chunkBytes
+		if r.Success && r.HasTransferBytes {
+			size = r.TransferBytes
+		}
+		t.stats.IncreaseCounter(bytes, float64(size), label)
 		if r.HasTransferTime {
 			t.stats.IncreaseCounter(tm, r.TransferTime, label)
 		}
@@ -334,22 +366,25 @@ func (t *tracker) onJobFinished(jm jobMeta, r JobResult) {
 		}
 		t.stats.ObserveHistogram(MetricPromotionLatency, t.clock()-j.SubmitTime, label, res)
 	}
-	s := &t.tiers[jm.tier]
-	n = len(j.ChunkIDs)
-	if j.IsPromotion {
-		s.promotions--
-		s.writeChunks -= n
-	} else {
-		s.cascades--
-		s.readChunks -= n
-	}
+}
+
+// onReleaseDeferred is on_release_deferred (metrics.py:173-174@3b3ffc97).
+func (t *tracker) onReleaseDeferred(tier, n int) { t.tiers[tier].deferredChunks += n }
+
+// onDeferredReleaseDone is on_deferred_release_done (metrics.py:176-186@3b3ffc97).
+func (t *tracker) onDeferredReleaseDone(tier, n int, hold float64) {
+	t.tiers[tier].deferredChunks -= n
+	t.stats.ObserveHistogram(MetricDeferredReleaseHold, hold, t.label(tier))
 }
 
 func (t *tracker) onPromotionAllocationFailure() {
 	t.stats.IncreaseCounter(MetricPromotionAllocFailures, 1)
 }
 
-// recordBackpressure is record_backpressure (:130-166).
+// onPromotionAllocated is on_promotion_allocated (metrics.py:193-195@3b3ffc97).
+func (t *tracker) onPromotionAllocated(tier, n int) { t.tiers[tier].writeChunks += n }
+
+// recordBackpressure is record_backpressure (tiering/metrics.py:197-225@3b3ffc97).
 func (t *tracker) recordBackpressure(tiers []Tier) {
 	for i, tier := range tiers {
 		d, ok := tier.Backpressure().(DetectorMetrics)
@@ -368,7 +403,7 @@ func (t *tracker) recordBackpressure(tiers []Tier) {
 	}
 }
 
-// take is take_stats (:168-183): the active-transfer gauges of the moment, and what was counted since.
+// take is take_stats (tiering/metrics.py:227-240@3b3ffc97): the active-transfer gauges of the moment, and what was counted since.
 func (t *tracker) take() *Stats {
 	active := NewStats()
 	for i, s := range t.tiers {
@@ -381,6 +416,7 @@ func (t *tracker) take() *Stats {
 		active.SetGauge(MetricPrimaryReadUsage, r, label)
 		active.SetGauge(MetricActivePromotionJobs, float64(s.promotions), label)
 		active.SetGauge(MetricActiveCascadeJobs, float64(s.cascades), label)
+		active.SetGauge(MetricDeferredReleaseChunks, float64(s.deferredChunks), label)
 	}
 	var out *Stats
 	if !active.IsEmpty() {
@@ -397,7 +433,7 @@ func (t *tracker) take() *Stats {
 	return out
 }
 
-// idle is assert_idle (:185-193).
+// idle is assert_idle (tiering/metrics.py:242-250@3b3ffc97).
 func (t *tracker) idle() bool {
 	for _, s := range t.tiers {
 		if s != (tierState{}) {
@@ -407,7 +443,7 @@ func (t *tracker) idle() bool {
 	return true
 }
 
-// Stats is get_stats (manager.py:1205-1229): the primary tier's, then the manager's own, then each
+// Stats is get_stats (kv_offload/tiering/manager.py:1848-1871@3b3ffc97): the primary tier's, then the manager's own, then each
 // secondary tier's; nil when there are none.
 func (m *Manager) Stats() *Stats {
 	var out *Stats
@@ -442,7 +478,7 @@ func (m *Manager) Stats() *Stats {
 	return out
 }
 
-// ConfigInfo is config_info (manager.py:1231-1248): one series for the primary tier, then one for each
+// ConfigInfo is config_info (kv_offload/tiering/manager.py:1873-1891@3b3ffc97): one series for the primary tier, then one for each
 // secondary tier, each with its tier label.
 func (m *Manager) ConfigInfo() []map[string]any {
 	var primary map[string]any

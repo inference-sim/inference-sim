@@ -220,8 +220,8 @@ func TestAReusedLookupAnswerIsTheFreshScansAnswer(t *testing.T) {
 			switch rng.Intn(7) {
 			case 0: // a store starts, evicting if it must
 				if keys, st := pick(); keys != nil {
-					if stored, _, _, ok := conn.cpu.prepareStore(keys, st.access.a); ok && len(stored) > 0 {
-						pending = append(pending, stored)
+					if out, ok := conn.cpu.prepareStore(keys, st.access.a, true); ok && len(out.stored) > 0 {
+						pending = append(pending, out.stored)
 					}
 				}
 			case 1: // a store completes, or fails
@@ -239,7 +239,7 @@ func TestAReusedLookupAnswerIsTheFreshScansAnswer(t *testing.T) {
 						}
 					}
 					if len(ready) > 0 {
-						conn.cpu.prepareLoad(ready, st.access.a)
+						conn.cpu.prepareLoad(ready, st.access.a, true)
 						conn.loading.add(ready)
 						loading = append(loading, ready)
 					}

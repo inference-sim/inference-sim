@@ -22,6 +22,9 @@ type DirectActuator struct {
 	// drainPolicy is how scale-down drains an instance (InstanceLifecycleConfig.DrainPolicy),
 	// resolved once at construction; WAIT when the config states none (#910).
 	drainPolicy DrainPolicy
+	// refusalsLogged is the refusals (model and reason) already logged: an autoscaler repeats a
+	// refused decision every tick, and the actuator logs it once (Apply still returns it).
+	refusalsLogged map[string]bool
 }
 
 // NewDirectActuator constructs a DirectActuator. Panics if cluster is nil.
@@ -41,10 +44,24 @@ func NewDirectActuator(cluster *ClusterSimulator) *DirectActuator {
 // fails; partial success is possible (some decisions applied, others failed).
 // Individual failures are always logged (R1, INV-A2).
 func (a *DirectActuator) Apply(decisions []ScaleDecision) error {
-	var errs []error
+	var errs, refused []error
 	for _, d := range decisions {
 		before := a.modelReplicas(d.ModelID)
-		if d.Delta > 0 {
+		if d.Role != 0 && (d.Delta < 0 || !a.pdDeployment()) {
+			refused = append(refused, a.refuse(d, fmt.Errorf("names pool role %v: a role is read only by a scale-up "+
+				"of a prefill/decode deployment (per-role scale-down is inference-sim#2969)", d.Role)))
+			continue
+		}
+		if d.Delta > 0 && a.pdDeployment() {
+			if reason := a.pdScaleUpRefusal(d); reason != nil {
+				// A refused decision changes nothing, so it is not recorded as applied (#743).
+				refused = append(refused, a.refuse(d, reason))
+				continue
+			}
+			if err := a.scaleUpPD(d); err != nil {
+				errs = append(errs, err)
+			}
+		} else if d.Delta > 0 {
 			if err := a.scaleUp(d); err != nil {
 				errs = append(errs, err)
 			}
@@ -58,8 +75,15 @@ func (a *DirectActuator) Apply(decisions []ScaleDecision) error {
 	if len(errs) > 0 {
 		return fmt.Errorf("actuator: %d operation(s) failed; first: %w", len(errs), errs[0])
 	}
+	if len(refused) > 0 {
+		return fmt.Errorf("actuator: %d decision(s) refused; first: %w", len(refused), refused[0])
+	}
 	return nil
 }
+
+// ErrDecisionRefused is wrapped by the error Apply returns when every failing decision was refused
+// before anything was applied (the actuator has logged each refusal once already).
+var ErrDecisionRefused = errors.New("scale decision refused")
 
 // modelReplicas counts the model's instances that are serving or coming up: not draining or terminated.
 func (a *DirectActuator) modelReplicas(model string) int {
@@ -124,9 +148,8 @@ func (a *DirectActuator) scaleUp(d ScaleDecision) error {
 
 		// Build simCfg: start from the cluster default, then apply the pool-authoritative GPU
 		// type (SC-004, mirrors NewClusterSimulator startup path).
-		// PoolRole(0) returns the global SimConfig unchanged — autoscaler does not yet
-		// support PD disaggregation. If PD + autoscaler are combined in future, this
-		// will need to resolve the correct prefill/decode role for the pool.
+		// A deployment without prefill/decode pools: every pod takes the global configuration
+		// (a P/D scale-up is scaleUpPD's).
 		simCfg := a.cluster.config.resolveConfigForRole(PoolRole(0))
 		simCfg.GPU = matchedGPU
 
@@ -180,8 +203,19 @@ func (a *DirectActuator) queuePending(id InstanceID, d ScaleDecision, cause erro
 // each removal it declines (#2015).
 func (a *DirectActuator) scaleDown(d ScaleDecision) error {
 	minReplicas := effectiveAnalyzerConfig(a.cluster.config.AutoscalerAnalyzerConfig).MinReplicas
+	// On a P/D pool, a Pending pod is removed before a placed one, as a ReplicaSet deletes an
+	// unscheduled pod first; otherwise the drained pod's rank would start a Pending one at once
+	// and the pool would not shrink (#2826 H3b; the rest of the order is #2969).
+	pdRole := PoolRole(0)
+	if a.pdDeployment() && a.cluster.placement != nil {
+		pdRole, _ = a.decisionRole(d)
+	}
 	var lastErr error
 	for i := 0; i < -d.Delta; i++ {
+		if pdRole != 0 && a.cluster.placement.cancelNewestPendingPD(d.ModelID, pdRole) {
+			logrus.Infof("[actuator] scale-down for model %q: cancelled a Pending %s pod", d.ModelID, pdRoleName(pdRole))
+			continue
+		}
 		if n := a.routableReplicas(d.ModelID); n <= minReplicas {
 			logrus.Warnf("[actuator] scale-down for model %q: %d of %d removals not applied; %d routable replica(s) "+
 				"remain and the minimum is %d (the decision predates earlier removals)", d.ModelID, -d.Delta-i, -d.Delta, n, minReplicas)
@@ -242,4 +276,132 @@ func (a *DirectActuator) findOldestActive(model string, variant VariantSpec) *In
 		return string(candidates[i].ID()) < string(candidates[j].ID())
 	})
 	return candidates[0]
+}
+
+// pdDeployment reports whether the deployment has prefill or decode pools, whose scale-ups place
+// a pod on a free rank of its pool (scaleUpPD).
+func (a *DirectActuator) pdDeployment() bool {
+	return a.cluster.config.PrefillInstances > 0 || a.cluster.config.DecodeInstances > 0
+}
+
+// scaleUpPD adds d.Delta pods to a prefill or decode pool (#2826 H3b), as a Kubernetes
+// Deployment of that role would: each pod is built from its pool's configuration, labelled with
+// its role, and placed on the lowest free rank of its pool and on free GPUs. A pod that finds no
+// free rank (the pool holds DeploymentConfig.PDPoolCapacity pods) or no free GPUs waits in the
+// pending queue (#741), and is placed, in arrival order, when both free.
+func (a *DirectActuator) scaleUpPD(d ScaleDecision) error {
+	cs := a.cluster
+	role, _ := a.decisionRole(d) // pdScaleUpRefusal has resolved it
+	t := cs.pdRankTable()
+	simCfg := cs.config.resolveConfigForRole(role)
+	tp := max(simCfg.TP, 1)
+	gpus := simCfg.GPUFootprint()
+	var lastErr error
+	for i := 0; i < d.Delta; i++ {
+		name := InstanceID(fmt.Sprintf("autoscale-%s-%06d", d.ModelID, a.nextInstSeq+1))
+		rank, free := t.freeRank(role)
+		if !free {
+			cause := fmt.Errorf("the %s pool holds %d pods, its capacity", pdRoleName(role), t.capacity[role])
+			if a.queuePendingPD(name, role, d, tp, gpus, simCfg, cause) {
+				a.nextInstSeq++
+			}
+			continue
+		}
+		id := PDRankID(string(name), role, rank)
+		nodeID, gpuIDs, matchedGPU, err := cs.placement.PlaceInstance(id, d.ModelID, d.Variant.GPUType, gpus)
+		if err != nil {
+			if errors.Is(err, ErrNoCapacity) {
+				if a.queuePendingPD(name, role, d, tp, gpus, simCfg, err) {
+					a.nextInstSeq++
+				}
+				continue
+			}
+			logrus.Errorf("[actuator] scale-up for model %q %s pool: PlaceInstance failed: %v (INV-A2)", d.ModelID, pdRoleName(role), err)
+			lastErr = err
+			continue
+		}
+		a.nextInstSeq++
+		t.take(role, rank, id)
+		podCfg := simCfg
+		podCfg.GPU = matchedGPU
+		cs.recordNodeSpan(gpuIDs)
+		cs.addLivePDInstance(id, role, d.ModelID, podCfg, nodeID, gpuIDs, tp, cs.placement.PlacedInstanceCostPerHour(gpuIDs))
+		logrus.Infof("[actuator] scale-up: placed %s pod %s for model %q on %s rank %d, node %s (gpu=%s, tp=%d)",
+			pdRoleName(role), id, d.ModelID, pdRoleName(role), rank, nodeID, matchedGPU, tp)
+	}
+	return lastErr
+}
+
+// refuse logs a refused decision, once per model and reason, and returns the refusal.
+func (a *DirectActuator) refuse(d ScaleDecision, reason error) error {
+	err := fmt.Errorf("%w: model %q (delta %d): %w", ErrDecisionRefused, d.ModelID, d.Delta, reason)
+	key := d.ModelID + "\x00" + reason.Error()
+	if !a.refusalsLogged[key] {
+		if a.refusalsLogged == nil {
+			a.refusalsLogged = map[string]bool{}
+		}
+		a.refusalsLogged[key] = true
+		logrus.Warnf("[actuator] %v", err)
+	}
+	return err
+}
+
+// pdScaleUpRefusal is why a scale-up of a P/D deployment cannot be applied, or nil. (A deployment
+// of data-parallel lockstep replicas never gets here: BuildClusterSimulator refuses it with an
+// autoscaler, dp_replica.go.)
+func (a *DirectActuator) pdScaleUpRefusal(d ScaleDecision) error {
+	if a.cluster.placement == nil {
+		return errors.New("PlacementManager not available (INV-A2)")
+	}
+	if a.cluster.config.PDPush {
+		return errors.New("a push-model (SGLang) P/D pool cannot be scaled up yet")
+	}
+	_, err := a.decisionRole(d)
+	return err
+}
+
+// decisionRole is the P/D pool a scale-up decision adds pods to: its Role, or for a decision that
+// names none, the one prefill or decode pool whose pods of the model have the decision's variant.
+func (a *DirectActuator) decisionRole(d ScaleDecision) (PoolRole, error) {
+	if d.Role != 0 {
+		if d.Role != PoolRolePrefill && d.Role != PoolRoleDecode {
+			return 0, fmt.Errorf("decision for model %q names pool role %v; only a prefill or decode pool is scaled", d.ModelID, d.Role)
+		}
+		return d.Role, nil
+	}
+	// The pools' configured shapes, not their live pods, so a pool with no pod left (scaled to
+	// zero, or drained to the model's minimum) is still found. A pod's GPU type is its node pool's,
+	// which the configuration does not state, so the tensor-parallel degree decides.
+	var roles []PoolRole
+	for _, role := range []PoolRole{PoolRolePrefill, PoolRoleDecode} {
+		if max(a.cluster.config.resolveConfigForRole(role).TP, 1) == d.Variant.TPDegree {
+			roles = append(roles, role)
+		}
+	}
+	if len(roles) != 1 {
+		return 0, fmt.Errorf("decision for model %q variant %v names no pool role, and %d of the prefill and decode pools "+
+			"are configured with its tensor-parallel degree: the decision must name the pool it scales", d.ModelID, d.Variant, len(roles))
+	}
+	return roles[0], nil
+}
+
+// queuePendingPD is queuePending for a pod of role's pool: it queues one, under its name, unless
+// the queue already holds as many pods of the model's pool as d asks for. It reports whether it
+// queued one.
+func (a *DirectActuator) queuePendingPD(name InstanceID, role PoolRole, d ScaleDecision, tp, gpus int, simCfg sim.InstanceConfig, cause error) bool {
+	waiting := 0
+	for _, p := range a.cluster.placement.Pending() {
+		if p.ModelID == d.ModelID && p.Role == role {
+			waiting++
+		}
+	}
+	if waiting >= d.Delta {
+		logrus.Debugf("[actuator] scale-up for model %q %s pool: %d pod(s) already pending", d.ModelID, pdRoleName(role), waiting)
+		return false
+	}
+	a.cluster.placement.addPendingPD(name, role, d.ModelID, d.Variant.GPUType, tp, gpus, simCfg, a.cluster.clock)
+	logrus.Infof("[actuator] scale-up for model %q %s pool: %v; %s left Pending", d.ModelID, pdRoleName(role), cause, name)
+	// The cluster autoscaler hears of the new placement at once (#740).
+	a.cluster.runClusterAutoscaler()
+	return true
 }

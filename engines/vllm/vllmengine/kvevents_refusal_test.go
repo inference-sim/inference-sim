@@ -7,7 +7,7 @@ import (
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine"
 )
 
-// DeepSeek V4's 0.32.0 deployments keep their packed full-attention group at the engine's block
+// DeepSeek V4's dashboard deployments keep their packed full-attention group at the engine's block
 // size (V4 Pro at 256 beside 64-token windows, V4.1 Flash at 128 beside 32-token windows), so a
 // router keying blocks at the engine's block size indexes their KV events, as it does Muse
 // Spark's (core/vllm Engine.KVEventsRefusal).
@@ -21,7 +21,7 @@ func TestDashboardDeploymentsKVEventsAreIndexable(t *testing.T) {
 		{"d027-032.yaml", false},
 		{"muse-h100-roce-armC.yaml", false},
 	} {
-		eng, err := engine.New(engine.Spec{Kind: "vllm", UpstreamVersion: "0.34.0+0fda86a35419", Roots: roots(t, c.scenario)})
+		eng, err := engine.New(engine.Spec{Kind: "vllm", UpstreamVersion: "0.35.0+3b3ffc977c2a", Roots: roots(t, c.scenario)})
 		if err != nil {
 			t.Fatalf("%s: %v", c.scenario, err)
 		}

@@ -121,7 +121,7 @@ func TestAReplayedPointIsTheBenchmarksMainPhase(t *testing.T) {
 	ps := &PointSettings{Passed: PassedSettings{EnablePrefixCaching: &disabled}}
 	set := &EngineSettingSet{Settings: []SweepSettings{{Scenario: sw.Scenario, Label: sw.Label,
 		ByConcurrency: map[string]*PointSettings{"4": ps}}}}
-	pc := resolveAdmission(sw, conc, eng, build.StatedBlockSize(m), m.Deployment(), set)
+	pc := resolveAdmission(sw, conc, eng, build.StatedBlockSize(m), m.ExtensibleKVCache(), m.Deployment(), set)
 	cfg := Config{Repos: testRepos(), Blis: testBlis(t), Seed: 42}
 	out, err := runBlis(cfg, sw.Scenario, pc, mainPhase(pl))
 	if err != nil {
@@ -232,8 +232,9 @@ func prefixPoint(t *testing.T, enabled bool) (Sweep, Config) {
 // is the information-only empty-engine run.
 //
 // The mechanism is asserted on request 0 itself. A full prefix hit computes only the prompt's
-// last block (vLLM v0.31.0 KVCacheManager.get_computed_blocks, max_cache_hit_length =
-// num_tokens - 1, vllm/v1/core/kv_cache_manager.py:289-299), so its prefill is shorter. The
+// last block (vLLM KVCacheManager.get_computed_blocks, max_cache_hit_length = num_tokens - 1:
+// vllm/v1/core/kv_cache_manager.py:345-351@3b3ffc97, vllm/v1/request.py:359-363@3b3ffc97), so
+// its prefill is shorter. The
 // main-phase MEAN is not a measure of it: the client is closed-loop, each completion sends the
 // next request, so request 0 finishing sooner shifts every later arrival, and a shifted
 // arrival can land on another's prefill. At this point request 5 then queues ~19 ms longer and
@@ -304,7 +305,7 @@ func TestThePrimedMainPhaseDoesNotDependOnHowManyCopiesRan(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pc := resolveAdmission(sw, 4, eng, build.StatedBlockSize(m), m.Deployment(), cfg.EngineSettings)
+	pc := resolveAdmission(sw, 4, eng, build.StatedBlockSize(m), m.ExtensibleKVCache(), m.Deployment(), cfg.EngineSettings)
 	if pc.PrefixCachingDisabled || m.Deployment().DP != 1 {
 		t.Fatalf("the reference point must cache prefixes on one replica: %+v dp=%d", pc, m.Deployment().DP)
 	}

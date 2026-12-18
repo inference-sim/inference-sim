@@ -64,7 +64,7 @@ type engineChain struct {
 
 // chainEvents rewrites events an engine keys in its own form into BLIS's prefix chains. An engine
 // whose prefix cache keys blocks as BLIS does (the compatibility engines: SHA-256 chain hashes in
-// hex) is passed through. vLLM v0.32.0 keys a block by its own 64-bit hash, published in decimal;
+// hex) is passed through. The vLLM engine keys a block by its own 64-bit hash, published in decimal;
 // its stored block's chain is BLIS's hash of its parent's chain and its tokens, the same
 // hashBlock the canonicalizer applies to the prompt (promptCanon.canonical), so a block the
 // engine cached from a prompt names the chain the router was shown for it. Removals resolve

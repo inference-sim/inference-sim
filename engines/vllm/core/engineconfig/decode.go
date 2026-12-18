@@ -16,6 +16,9 @@ import (
 func Decode(b deployment.EngineBlock) (Engine, error) {
 	var e Engine
 	if n := b.Node(); n != nil {
+		if err := refuseNotInVLLM(n); err != nil {
+			return Engine{}, err
+		}
 		inner, err := FromVLLM(n)
 		if err != nil {
 			return Engine{}, err

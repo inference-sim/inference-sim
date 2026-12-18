@@ -8,7 +8,7 @@ import (
 )
 
 // vLLM refuses PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True beside any KV connector unless the CuMem
-// allocator is enabled (VllmConfig._verify_kv_transfer_compat, vllm/config/vllm.py:1337-1389@0fda86a3), and
+// allocator is enabled (VllmConfig._verify_kv_transfer_compat, vllm/config/vllm.py:1373-1425@3b3ffc97), and
 // the engine refuses it too. Every other combination runs: the variable alone, another value beside a
 // connector, and a connector with no variable.
 func TestExpandableSegmentsBesideAKVConnectorIsRefusedAsVLLMRefusesIt(t *testing.T) {

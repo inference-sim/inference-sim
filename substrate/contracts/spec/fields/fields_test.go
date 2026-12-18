@@ -10,17 +10,22 @@ import (
 	"testing"
 )
 
-// valid is a list that exercises every status, both sources and every estimation rule.
+// valid is a list that exercises every status, both sources and every estimation rule, and
+// write_as both stated and left out.
 const valid = `{
   "kind": "FieldList",
   "engine": {
     "kind": "vllm",
-    "version": "0.32.0"
+    "version": "0.35.0"
   },
   "fields": [
     {
       "name": "VLLM_USE_V2_MODEL_RUNNER",
       "source": "env",
+      "write_as": {
+        "in": "engine.env",
+        "path": "VLLM_USE_V2_MODEL_RUNNER"
+      },
       "status": "inert_unproven",
       "evidence": {
         "note": "the dashboard's table marked it inert"
@@ -32,6 +37,10 @@ const valid = `{
     {
       "name": "kv_cache_dtype",
       "source": "config",
+      "write_as": {
+        "in": "engine",
+        "path": "kv_cache_dtype"
+      },
       "status": "not_modelled",
       "evidence": {
         "issue": "a/b#5"
@@ -48,6 +57,10 @@ const valid = `{
     {
       "name": "max_num_seqs",
       "source": "config",
+      "write_as": {
+        "in": "derived",
+        "from": "pool.role"
+      },
       "status": "modelled",
       "evidence": {
         "traces": [
@@ -101,7 +114,7 @@ func TestAValidListParsesAndMarshalsToItsOwnBytes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(l.Fields) != 4 || l.Engine != (Engine{Kind: "vllm", Version: "0.32.0"}) {
+	if len(l.Fields) != 4 || l.Engine != (Engine{Kind: "vllm", Version: "0.35.0"}) {
 		t.Fatalf("parsed %+v", l)
 	}
 	if got := l.Fields[1].Estimation.Setting["max_num_seqs"]; got != json.Number("256") {
@@ -155,7 +168,7 @@ func TestEveryMalformedListIsRefusedNamingWhatIsWrong(t *testing.T) {
 			[]string{"unknown key \"extra\"", "the top level"}},
 		{"key differing only in case", edit(t, `"kind": "FieldList",`, `"Kind": "FieldList",`),
 			[]string{"unknown key \"Kind\""}},
-		{"unknown engine key", edit(t, `"version": "0.32.0"`, `"version": "0.32.0", "commit": "x"`),
+		{"unknown engine key", edit(t, `"version": "0.35.0"`, `"version": "0.35.0", "commit": "x"`),
 			[]string{"engine", "unknown key \"commit\""}},
 		{"unknown field key", edit(t, `"name": "max_num_seqs",
       "source": "config",`, `"name": "max_num_seqs",
@@ -178,16 +191,16 @@ func TestEveryMalformedListIsRefusedNamingWhatIsWrong(t *testing.T) {
 			[]string{"outside the range"}},
 		{"a non-finite number", edit(t, `"max_num_seqs": 256`, `"max_num_seqs": NaN`),
 			[]string{"invalid character"}},
-		{"wrong type", edit(t, `"version": "0.32.0"`, `"version": 32`), []string{"version"}},
+		{"wrong type", edit(t, `"version": "0.35.0"`, `"version": 32`), []string{"version"}},
 
 		// The validator.
 		{"wrong kind", edit(t, `"kind": "FieldList"`, `"kind": "Fields"`), []string{"kind", "must be \"FieldList\""}},
 		{"no engine kind", edit(t, `"kind": "vllm",`, `"kind": "",`), []string{"engine.kind", "required"}},
-		{"no engine version", edit(t, `"version": "0.32.0"`, `"version": ""`), []string{"engine.version", "required"}},
+		{"no engine version", edit(t, `"version": "0.35.0"`, `"version": ""`), []string{"engine.version", "required"}},
 		{"empty name", edit(t, `"name": "VLLM_USE_V2_MODEL_RUNNER"`, `"name": ""`), []string{"fields[0].name", "required"}},
 		{"unknown source", edit(t, `"source": "env",
-      "status": "inert_unproven"`, `"source": "cli",
-      "status": "inert_unproven"`), []string{"fields[0](VLLM_USE_V2_MODEL_RUNNER).source", "\"cli\""}},
+      "write_as"`, `"source": "cli",
+      "write_as"`), []string{"fields[0](VLLM_USE_V2_MODEL_RUNNER).source", "\"cli\""}},
 		{"unknown status", edit(t, `"status": "inert_unproven"`, `"status": "inert"`), []string{"status", "\"inert\""}},
 		{"modelled without traces", edit(t, `"traces": [
           "oracle/traces/t2-basic.json"
@@ -217,6 +230,31 @@ func TestEveryMalformedListIsRefusedNamingWhatIsWrong(t *testing.T) {
         "reason": "an fp8 cache is priced as the model's own dtype"`, ``), []string{"estimation.reason", "required for rule \"substitute\""}},
 		{"a setting without substitute", edit(t, `"rule": "none"`, `"rule": "none", "setting": {"a": 1}`), []string{"estimation.setting", "only with rule \"substitute\""}},
 		{"a reason without substitute", edit(t, `"rule": "none"`, `"rule": "none", "reason": "x"`), []string{"estimation.reason", "only with rule \"substitute\""}},
+		{"unknown write_as key", edit(t, `"in": "engine",`, `"in": "engine", "shape": "x",`),
+			[]string{"fields[1](kv_cache_dtype).write_as", "unknown key \"shape\""}},
+		{"unknown placement", edit(t, `"in": "engine",`, `"in": "cli",`),
+			[]string{"fields[1](kv_cache_dtype).write_as.in", "\"cli\""}},
+		{"a placement without a path", edit(t, `"path": "kv_cache_dtype"`, `"path": ""`),
+			[]string{"write_as.path", "required with in \"engine\""}},
+		{"a path with an empty key", edit(t, `"path": "kv_cache_dtype"`, `"path": "quantization_config..weight"`),
+			[]string{"write_as.path", "none empty"}},
+		{"a dotted environment variable", edit(t, `"path": "VLLM_USE_V2_MODEL_RUNNER"`, `"path": "env.VLLM_USE_V2_MODEL_RUNNER"`),
+			[]string{"fields[0](VLLM_USE_V2_MODEL_RUNNER).write_as.path", "one environment variable"}},
+		{"a flag that is not an option", edit(t, `"in": "engine",
+        "path": "kv_cache_dtype"`, `"in": "flag",
+        "path": "kv-cache-dtype"`), []string{"write_as.path", "starting --"}},
+		{"a placement with a from", edit(t, `"path": "kv_cache_dtype"`, `"path": "kv_cache_dtype", "from": "pool.role"`),
+			[]string{"write_as.from", "only with in \"derived\""}},
+		{"derived without a from", edit(t, `"from": "pool.role"`, `"from": ""`),
+			[]string{"fields[2](max_num_seqs).write_as.from", "required with in \"derived\""}},
+		{"derived with a path", edit(t, `"from": "pool.role"`, `"from": "pool.role", "path": "max_num_seqs"`),
+			[]string{"write_as.path", "not allowed with in \"derived\""}},
+		{"derived from an empty key", edit(t, `"from": "pool.role"`, `"from": "pool."`),
+			[]string{"write_as.from", "none empty"}},
+		{"none with a path", edit(t, `"in": "engine",`, `"in": "none",`),
+			[]string{"write_as.path", "not allowed with in \"none\""}},
+		{"none with a from", edit(t, `"in": "derived",`, `"in": "none",`),
+			[]string{"write_as.from", "only with in \"derived\""}},
 		{"fields out of order", edit(t, `"name": "VLLM_USE_V2_MODEL_RUNNER"`, `"name": "zz"`), []string{"fields[1](kv_cache_dtype)", "out of order"}},
 		{"sources out of order", bytes.Replace(edit(t, `"name": "max_num_seqs",
       "source": "config",`, `"name": "max_num_seqs",
@@ -257,10 +295,63 @@ func TestValidateReportsEveryProblem(t *testing.T) {
 	}
 }
 
+// Every placement parses, and a list written before write_as (no entry states it) still parses:
+// the key is optional (SUB-1).
+func TestEveryPlacementParses(t *testing.T) {
+	for _, w := range []WriteAs{
+		{In: PlacementEngine, Path: "quantization_config.moe.weight"},
+		{In: PlacementEngineEnv, Path: "VLLM_USE_RUST_FRONTEND"},
+		{In: PlacementPoolParallel, Path: "tp"},
+		{In: PlacementFlag, Path: "--api-server-count"},
+		{In: PlacementDerived, From: "pd_transfer.connector"},
+		{In: PlacementNone},
+	} {
+		l, err := Parse([]byte(valid))
+		if err != nil {
+			t.Fatal(err)
+		}
+		l.Fields[1].WriteAs = &w
+		b, err := l.Marshal()
+		if err != nil {
+			t.Fatal(err)
+		}
+		back, err := Parse(b)
+		if err != nil {
+			t.Errorf("%+v: %v", w, err)
+			continue
+		}
+		if got := *back.Fields[1].WriteAs; got != w {
+			t.Errorf("read back %+v, want %+v", got, w)
+		}
+	}
+	old := []byte(valid)
+	for _, cut := range []string{`
+      "write_as": {
+        "in": "engine.env",
+        "path": "VLLM_USE_V2_MODEL_RUNNER"
+      },`, `
+      "write_as": {
+        "in": "engine",
+        "path": "kv_cache_dtype"
+      },`, `
+      "write_as": {
+        "in": "derived",
+        "from": "pool.role"
+      },`} {
+		old = bytes.Replace(old, []byte(cut), nil, 1)
+	}
+	if bytes.Contains(old, []byte("write_as")) {
+		t.Fatal("the list still states write_as")
+	}
+	if _, err := Parse(old); err != nil {
+		t.Errorf("a list without write_as: %v", err)
+	}
+}
+
 func ExampleParse() {
 	l, err := Parse([]byte(`{
   "kind": "FieldList",
-  "engine": {"kind": "vllm", "version": "0.32.0"},
+  "engine": {"kind": "vllm", "version": "0.35.0"},
   "fields": [
     {"name": "max_num_seqs", "source": "config", "status": "modelled",
      "evidence": {"traces": ["oracle/traces/t2-basic.json"]},

@@ -17,7 +17,7 @@ import (
 func apiJSON(id int64, run int64, conc int64, tp int64, ttft string) json.RawMessage {
 	return json.RawMessage(fmt.Sprintf(`{"id":"%d","model":"m","hardware":"h200","precision":"fp4","framework":"vllm",`+
 		`"benchmark_type":"agentic_traces","conc":%d,"date":"2026-11-09","run_url":"https://github.com/SemiAnalysisAI/InferenceX/actions/runs/%d/attempts/1",`+
-		`"recipe_fingerprint":"fp%d","image":"vllm/vllm-openai:v0.33.0@sha256:abc","isl":null,"osl":null,"offload_mode":"off",`+
+		`"recipe_fingerprint":"fp%d","image":"vllm/vllm-openai:v0.36.0@sha256:abc","isl":null,"osl":null,"offload_mode":"off",`+
 		`"spec_method":"mtp","disagg":false,"is_multinode":false,"prefill_tp":%d,"prefill_ep":1,"prefill_dp_attention":false,`+
 		`"prefill_num_workers":0,"num_prefill_gpu":%d,"decode_tp":%d,"decode_ep":1,"decode_dp_attention":false,`+
 		`"decode_num_workers":0,"num_decode_gpu":%d,"power_audit":{"gpus":["a","b"]},"workers":[{"role":"agg"}],`+
@@ -97,7 +97,7 @@ func TestAPIRecordAndExportedRowMakeOneUnit(t *testing.T) {
 	exported := edit(row(900, 42, 1, 8, `{"mean_ttft":382.0,"mean_tpot":0.0345}`), func(m map[string]any) {
 		m["model"], m["precision"], m["benchmark_type"] = "m", "fp4", "agentic_traces"
 		m["date"], m["recipe_fingerprint"] = "2026-11-09", "fp4"
-		m["image"] = "vllm/vllm-openai:v0.33.0@sha256:abc"
+		m["image"] = "vllm/vllm-openai:v0.36.0@sha256:abc"
 		m["isl"], m["osl"], m["spec_method"] = nil, nil, "mtp"
 		m["prefill_tp"], m["decode_tp"], m["num_prefill_gpu"], m["num_decode_gpu"] = 4, 4, 4, 4
 	})

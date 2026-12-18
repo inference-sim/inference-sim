@@ -15,14 +15,14 @@ import (
 
 // EnginePolicy is a vLLM scheduling_policy in the compatibility engine's terms: it decides
 // both the waiting queue's order and which running request is preempted under KV pressure
-// (vLLM v0.31.0 v1/core/sched/scheduler.py: the preemption victim is chosen by priority when
-// the policy is PRIORITY, else the last-scheduled request).
+// (vllm/v1/core/sched/scheduler.py:946-954@3b3ffc97: the preemption victim is chosen by priority
+// when the policy is PRIORITY, else the last-scheduled request).
 type EnginePolicy struct{ Scheduler, Preemption string }
 
 // EnginePolicyOf resolves a pool's engine.scheduling_policy: fcfs is FCFS queueing and
 // tail-of-batch preemption; priority is priority-fcfs queueing (lowest priority value first,
 // then arrival) and priority preemption. Each pool resolves on its own, and an unstated
-// policy is vLLM's default, fcfs (v0.31.0 vllm/config/scheduler.py:160) -- never another
+// policy is vLLM's default, fcfs (vllm/config/scheduler.py:200@3b3ffc97) -- never another
 // pool's. Any other value is refused; scenario names the scenario in the error.
 func EnginePolicyOf(scenario string, m *kernelmodel.Model) (EnginePolicy, error) {
 	eng, err := m.Engine()

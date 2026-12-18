@@ -1,7 +1,7 @@
 {
  "field": "PYTHONNOUSERSITE",
  "kind": "unread",
- "release": "v0.33.0 4ba787ec9959e566d3b587a796dff07673324da5",
+ "release": "0.35.0+3b3ffc977c2a 3b3ffc977c2acdaebfd3b02ac61ad88584266408",
  "claim": "Reviewed static fact, not a run of vLLM's code: no file of vLLM v0.33.0's serving process (vllm/, csrc/, rust/) names PYTHONNOUSERSITE; the result lists the files the scan read. CPython reads it when the interpreter starts, to leave the user's site-packages directory off sys.path. That it changes which installed packages are importable and no scheduling, KV-cache or pricing decision of the engine is a reading of the interpreter's documented behaviour, not something the harness shows. Recorded InferenceX runs state it as an environment variable of the container.",
  "argument": "reviewed_static_fact",
  "names": [
@@ -14,8 +14,8 @@
   }
  ],
  "result": {
-  "vllm_commit": "v0.33.0 4ba787ec9959e566d3b587a796dff07673324da5",
-  "files_scanned": 4528,
+  "vllm_commit": "0.35.0+3b3ffc977c2a 3b3ffc977c2acdaebfd3b02ac61ad88584266408",
+  "files_scanned": 5649,
   "occurrences": {
    "PYTHONNOUSERSITE": []
   },

@@ -20,11 +20,11 @@ import (
 // up to max_num_seqs (_split_cudagraph_capture_sizes, :2698-2870, with CUDA family 100's
 // defaults, vllm/platforms/cuda.py:640-652; pack.DefaultCUDAGraphCapture), and a step above
 // that runs with no graph, a uniform decode included
-// (vllm/v1/worker/gpu/cudagraph_utils.py:499-529). The fixture's own max_num_seqs, 256, puts
+// (vllm/v1/worker/gpu/cudagraph_utils.py:554-598@3b3ffc97). The fixture's own max_num_seqs, 256, puts
 // it at 512 on h200, which fixes neither the Blackwell figure nor the seqs term; these cases
 // move each:
 //
-//   - h200 marked Blackwell, seqs 1024: ceiling 8192, the head's prefill grid (v0.33.0's
+//   - h200 marked Blackwell, seqs 1024: ceiling 8192, the pin's prefill grid (the earlier
 //     shared ladder stopped at 1024; derived from the head's source, oracle not re-run).
 //   - h200, seqs 64: ceiling 128 (the seqs term binds).
 //   - h200, seqs 1024: ceiling 512, and a uniform decode of 513 requests -- admissible at
@@ -95,8 +95,8 @@ func TestTheCaptureCeilingFollowsTheEngineDefault(t *testing.T) {
 // Without the stride it would be priced as two adjacent ranks on one node's NVLink.
 //
 // glm5 states the ag_rs combine here and in the next test: GLM-5's model hook would
-// otherwise choose a2a (vllm/model_executor/models/config.py:43-50), which PCP with DCP
-// refuses (vllm/v1/worker/gpu/pcp_manager.py:187-194).
+// otherwise choose a2a (vllm/model_executor/models/config.py:204-208@3b3ffc97), which PCP with DCP
+// refuses (vllm/v1/worker/gpu/pcp_manager.py:215-222@3b3ffc97).
 func TestADCPGroupSitsWhereTheRankLayoutPutsIt(t *testing.T) {
 	k := mustDCPVariant(t, dcpSparseFixture, 8, 2, 2, agRS)
 	if got := k.StepTime(decodeBatch(8, 1, 4096)).PerResource[kernel.ResourceNIC]; got <= 0 {
@@ -108,7 +108,7 @@ func TestADCPGroupSitsWhereTheRankLayoutPutsIt(t *testing.T) {
 // UNDER PCP WITH DCP A SHORT PREFILL IS REPLICATED, and the step pays for it. With DCP on,
 // MRV2 gives every PCP rank the whole query of a prefill too short to fill all 2 x pcp
 // chunks: (2pcp - 1) x ceil(q / 2pcp) >= q (replicated_requests,
-// vllm/v1/worker/gpu/pcp_manager.py:222-232 at v0.31.0). At pcp=4 a 17-token prefill drops a
+// vllm/v1/worker/gpu/pcp_manager.py:250-260@3b3ffc97). At pcp=4 a 17-token prefill drops a
 // chunk (7 x 3 >= 17) and a 16-token one does not (7 x 2 < 16). So on glm5 at tp=2, pcp=4,
 // the 17-token prefill must cost more SM at dcp=4 than at dcp=1, where nothing is
 // replicated, and the 16-token one the same at both.

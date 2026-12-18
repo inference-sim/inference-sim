@@ -12,6 +12,10 @@ global:
   weight_dtype: bf16
   architecture: NemotronHForCausalLM
   context_window: 262144
+  positions:
+    length_keys:
+      max_position_embeddings: 262144
+    model_type: nemotron_h
 layer_kinds:
 - id: mamba
   nodes:

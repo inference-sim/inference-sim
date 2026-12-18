@@ -5,7 +5,7 @@ A hybrid model's attention block size is the smallest that holds one Mamba page
 (Platform._align_hybrid_block_size, platforms/interface.py). A model that packs every layer's page
 into one block row (the BLHNC layout) sizes the row itself: the platform asks the model class for
 get_packed_hybrid_block_size and, when it answers, takes that as the block size and pads no page
-(interface.py:1170-1189). Kimi-K3.1 answers with packed_dsa_block_size
+(interface.py:1190-1209). Kimi-K3.1 answers with packed_dsa_block_size
 (vllm/models/kimi_k3/common/dsa_cache.py), over the indexer's entry bytes
 (indexer_cache_entry_bytes) and the page of one token of the main latent.
 
@@ -23,7 +23,7 @@ Usage:
     python -I oracle/kimik3/oracle.py <vllm source root> print          the cases and vLLM's answers, as JSON
     python -I oracle/kimik3/oracle.py <vllm source root> check <file>   fail unless <file> is what print gives
 
-<vllm source root> is a directory holding vllm/ at commit 0fda86a35419c9c70dbfada224c838c10fbb62ad.
+<vllm source root> is a directory holding vllm/ at commit 3b3ffc977c2acdaebfd3b02ac61ad88584266408, the pin.
 """
 import __future__
 import ast
@@ -34,7 +34,7 @@ import os
 import sys
 import types
 
-COMMIT = "0fda86a35419c9c70dbfada224c838c10fbb62ad"
+COMMIT = "3b3ffc977c2acdaebfd3b02ac61ad88584266408"
 MODULE = "vllm/models/kimi_k3/common/dsa_cache.py"
 
 

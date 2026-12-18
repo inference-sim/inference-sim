@@ -4,9 +4,9 @@ package pack
 
 import "github.com/inference-sim/inference-sim/substrate/contracts/spec/deployment"
 
-// ResolveDPLoadBalancing returns the load-balancing mode a pool runs, as both registered
-// releases' EngineArgs.create_engine_config resolves it (v0.31.0 vllm/engine/arg_utils.py
-// :2360-2399, v0.29.0 :2229-2268): hybrid with one rank per node runs external, and
+// ResolveDPLoadBalancing returns the load-balancing mode a pool runs, as
+// EngineArgs.create_engine_config resolves it (vllm/engine/arg_utils.py:2519-2558@3b3ffc97):
+// hybrid with one rank per node runs external, and
 // hybrid with every rank on one node runs internal. The other modes run as stated, and
 // one rank runs internal whatever is stated.
 func (p *Pack) ResolveDPLoadBalancing(pl deployment.Parallelism) deployment.DPLoadBalancing {

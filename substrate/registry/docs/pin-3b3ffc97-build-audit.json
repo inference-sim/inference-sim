@@ -1,0 +1,1181 @@
+{
+ "script": "substrate/registry/scripts/audit_pin_builds.py",
+ "flashinfer": {
+  "v0.7.4": "77039051b0be921788dc2784ec41423b558878ec",
+  "v0.7.6.post1": "f0f9df2bc4f0f8115cc128a6ea15891b2cd152bd"
+ },
+ "vllm": {
+  "old": "0fda86a35419c9c70dbfada224c838c10fbb62ad",
+  "new": "3b3ffc977c2acdaebfd3b02ac61ad88584266408"
+ },
+ "builds": [
+  {
+   "variant": "BatchMLAPagedAttentionWrapper[fa3]",
+   "arch": "sm_90a",
+   "primitive": "attention.decode",
+   "old": {
+    "version": "0.7.4",
+    "commit": "77039051b0be921788dc2784ec41423b558878ec",
+    "code_hash": "a504c1db15b2833828e351340653762df80de846664326a65a1f5d7b6729aaa0"
+   },
+   "new": {
+    "version": "0.7.6.post1",
+    "commit": "f0f9df2bc4f0f8115cc128a6ea15891b2cd152bd",
+    "code_hash": "69595a41c4ffe7799fdcd244f174a4ce718ea57714d3cc21ede76da340afebdf"
+   },
+   "same": [
+    "3rdparty/cutlass",
+    "csrc/batch_mla_config.jinja",
+    "csrc/batch_mla_sm90_binding.cu",
+    "csrc/batch_mla_sm90_plan.cu",
+    "csrc/batch_mla_sm90_run.cu",
+    "csrc/tvm_ffi_utils.h",
+    "flashinfer/jit/attention/utils.py",
+    "flashinfer/jit/attention/variants.py",
+    "flashinfer/mla.py",
+    "include/flashinfer/allocator.h",
+    "include/flashinfer/attention/cascade.cuh",
+    "include/flashinfer/attention/heap.h",
+    "include/flashinfer/attention/hopper.cuh",
+    "include/flashinfer/attention/mask.cuh",
+    "include/flashinfer/attention/mla_hopper.cuh",
+    "include/flashinfer/attention/mla_params.cuh",
+    "include/flashinfer/attention/prefill.cuh",
+    "include/flashinfer/attention/state.cuh",
+    "include/flashinfer/attention/variant_helper.cuh",
+    "include/flashinfer/attention/variants.cuh",
+    "include/flashinfer/cp_async.cuh",
+    "include/flashinfer/exception.h",
+    "include/flashinfer/fastdiv.cuh",
+    "include/flashinfer/fp16.h",
+    "include/flashinfer/frag_layout_swizzle.cuh",
+    "include/flashinfer/layout.cuh",
+    "include/flashinfer/mma.cuh",
+    "include/flashinfer/permuted_smem.cuh",
+    "include/flashinfer/profiler.cuh"
+   ],
+   "changed": [
+    {
+     "path": "flashinfer/jit/attention/modules.py",
+     "old": [
+      "blob",
+      "43f12ccafdbf9925925d9fdebd2ad4e03be3d443"
+     ],
+     "new": [
+      "blob",
+      "85021b9f169ec94408c6b8b930769005cf79f8bf"
+     ],
+     "numstat": [
+      "48\t9\tflashinfer/jit/attention/modules.py"
+     ]
+    },
+    {
+     "path": "flashinfer/prefill.py",
+     "old": [
+      "blob",
+      "c4cedaf966fc19cbedfc9dab30aebeb8ff21ff21"
+     ],
+     "new": [
+      "blob",
+      "bf98e1402ad8ef3342bd85f409a78b9bd741fa4a"
+     ],
+     "numstat": [
+      "1024\t151\tflashinfer/prefill.py"
+     ]
+    },
+    {
+     "path": "flashinfer/utils.py",
+     "old": [
+      "blob",
+      "f24e332759b12a5e899105ed6d0e808184579c5b"
+     ],
+     "new": [
+      "blob",
+      "5daf8cd0866cd8cd8cf49f8d9fce1cf6bd94f4b9"
+     ],
+     "numstat": [
+      "67\t1\tflashinfer/utils.py"
+     ]
+    },
+    {
+     "path": "include/flashinfer/attention/mla.cuh",
+     "old": [
+      "blob",
+      "d40d1f6e196030326c8bab89f52e8ac89d6c0037"
+     ],
+     "new": [
+      "blob",
+      "17519b589d5ee741ca653c404e0f2eb4366d6858"
+     ],
+     "numstat": [
+      "3\t3\tinclude/flashinfer/attention/mla.cuh"
+     ]
+    },
+    {
+     "path": "include/flashinfer/attention/scheduler.cuh",
+     "old": [
+      "blob",
+      "4c46f9a78e0d7b5caa9e9ea26e32d196a1a6a2cc"
+     ],
+     "new": [
+      "blob",
+      "ded373d2ddf89555738aa7dbf97abd341568e76d"
+     ],
+     "numstat": [
+      "23\t7\tinclude/flashinfer/attention/scheduler.cuh"
+     ]
+    },
+    {
+     "path": "include/flashinfer/math.cuh",
+     "old": [
+      "blob",
+      "49ea903b0383dd2d25d9f2fa037a8b0217994e9c"
+     ],
+     "new": [
+      "blob",
+      "f0d6786dcc2e9db4647b7693896545e1b6cd9d15"
+     ],
+     "numstat": [
+      "4\t0\tinclude/flashinfer/math.cuh"
+     ]
+    },
+    {
+     "path": "include/flashinfer/page.cuh",
+     "old": [
+      "blob",
+      "7af6d91adef9f3b51d5f895cd5bab53839950625"
+     ],
+     "new": [
+      "blob",
+      "3f546e990e7df3f0980f05cc13c684939c64a64e"
+     ],
+     "numstat": [
+      "174\t0\tinclude/flashinfer/page.cuh"
+     ]
+    },
+    {
+     "path": "include/flashinfer/pos_enc.cuh",
+     "old": [
+      "blob",
+      "5d814f38cff78108fb997679fde35913b068e2d5"
+     ],
+     "new": [
+      "blob",
+      "6a92778746abb81ab48b953ae3fddf67a53cf595"
+     ],
+     "numstat": [
+      "281\t86\tinclude/flashinfer/pos_enc.cuh"
+     ]
+    },
+    {
+     "path": "include/flashinfer/utils.cuh",
+     "old": [
+      "blob",
+      "9f78fd05c0b6ad58663c0fd86f27c73d40b07160"
+     ],
+     "new": [
+      "blob",
+      "43273b8e2a3aefc13d6cfa5e4d33ea52974b5c05"
+     ],
+     "numstat": [
+      "6\t5\tinclude/flashinfer/utils.cuh"
+     ]
+    },
+    {
+     "path": "include/flashinfer/vec_dtypes.cuh",
+     "old": [
+      "blob",
+      "d0cfa148e12448c1f1311b01f485a0fa6b003a8c"
+     ],
+     "new": [
+      "blob",
+      "23c190efbf25526a5bbc064a65ac8f47105d0e84"
+     ],
+     "numstat": [
+      "4\t0\tinclude/flashinfer/vec_dtypes.cuh"
+     ]
+    },
+    {
+     "path": "vllm:vllm/utils/flashinfer.py",
+     "old": [
+      "blob",
+      "76918ed0f12a7b675f287e2c78128b1155d4aff8"
+     ],
+     "new": [
+      "blob",
+      "47ba447fab4bfab78b483da2c948216941707df7"
+     ],
+     "numstat": [
+      "27\t2\tvllm/utils/flashinfer.py"
+     ]
+    },
+    {
+     "path": "vllm:vllm/v1/attention/backends/mla/flashinfer_mla_sparse_sm90.py",
+     "old": [
+      "blob",
+      "bbf845f26843e37fd43949a101c94e0b2a7a6953"
+     ],
+     "new": [
+      "blob",
+      "8156ef56a217d484b90f9759aa076a66cfce051b"
+     ],
+     "numstat": [
+      "344\t70\tvllm/v1/attention/backends/mla/flashinfer_mla_sparse_sm90.py"
+     ]
+    }
+   ]
+  },
+  {
+   "variant": "BatchMLAPagedAttentionWrapper[fa3]",
+   "arch": "sm_90a",
+   "primitive": "attention.prefill",
+   "old": {
+    "version": "0.7.4",
+    "commit": "77039051b0be921788dc2784ec41423b558878ec",
+    "code_hash": "a504c1db15b2833828e351340653762df80de846664326a65a1f5d7b6729aaa0"
+   },
+   "new": {
+    "version": "0.7.6.post1",
+    "commit": "f0f9df2bc4f0f8115cc128a6ea15891b2cd152bd",
+    "code_hash": "69595a41c4ffe7799fdcd244f174a4ce718ea57714d3cc21ede76da340afebdf"
+   },
+   "same": [
+    "3rdparty/cutlass",
+    "csrc/batch_mla_config.jinja",
+    "csrc/batch_mla_sm90_binding.cu",
+    "csrc/batch_mla_sm90_plan.cu",
+    "csrc/batch_mla_sm90_run.cu",
+    "csrc/tvm_ffi_utils.h",
+    "flashinfer/jit/attention/utils.py",
+    "flashinfer/jit/attention/variants.py",
+    "flashinfer/mla.py",
+    "include/flashinfer/allocator.h",
+    "include/flashinfer/attention/cascade.cuh",
+    "include/flashinfer/attention/heap.h",
+    "include/flashinfer/attention/hopper.cuh",
+    "include/flashinfer/attention/mask.cuh",
+    "include/flashinfer/attention/mla_hopper.cuh",
+    "include/flashinfer/attention/mla_params.cuh",
+    "include/flashinfer/attention/prefill.cuh",
+    "include/flashinfer/attention/state.cuh",
+    "include/flashinfer/attention/variant_helper.cuh",
+    "include/flashinfer/attention/variants.cuh",
+    "include/flashinfer/cp_async.cuh",
+    "include/flashinfer/exception.h",
+    "include/flashinfer/fastdiv.cuh",
+    "include/flashinfer/fp16.h",
+    "include/flashinfer/frag_layout_swizzle.cuh",
+    "include/flashinfer/layout.cuh",
+    "include/flashinfer/mma.cuh",
+    "include/flashinfer/permuted_smem.cuh",
+    "include/flashinfer/profiler.cuh"
+   ],
+   "changed": [
+    {
+     "path": "flashinfer/jit/attention/modules.py",
+     "old": [
+      "blob",
+      "43f12ccafdbf9925925d9fdebd2ad4e03be3d443"
+     ],
+     "new": [
+      "blob",
+      "85021b9f169ec94408c6b8b930769005cf79f8bf"
+     ],
+     "numstat": [
+      "48\t9\tflashinfer/jit/attention/modules.py"
+     ]
+    },
+    {
+     "path": "flashinfer/prefill.py",
+     "old": [
+      "blob",
+      "c4cedaf966fc19cbedfc9dab30aebeb8ff21ff21"
+     ],
+     "new": [
+      "blob",
+      "bf98e1402ad8ef3342bd85f409a78b9bd741fa4a"
+     ],
+     "numstat": [
+      "1024\t151\tflashinfer/prefill.py"
+     ]
+    },
+    {
+     "path": "flashinfer/utils.py",
+     "old": [
+      "blob",
+      "f24e332759b12a5e899105ed6d0e808184579c5b"
+     ],
+     "new": [
+      "blob",
+      "5daf8cd0866cd8cd8cf49f8d9fce1cf6bd94f4b9"
+     ],
+     "numstat": [
+      "67\t1\tflashinfer/utils.py"
+     ]
+    },
+    {
+     "path": "include/flashinfer/attention/mla.cuh",
+     "old": [
+      "blob",
+      "d40d1f6e196030326c8bab89f52e8ac89d6c0037"
+     ],
+     "new": [
+      "blob",
+      "17519b589d5ee741ca653c404e0f2eb4366d6858"
+     ],
+     "numstat": [
+      "3\t3\tinclude/flashinfer/attention/mla.cuh"
+     ]
+    },
+    {
+     "path": "include/flashinfer/attention/scheduler.cuh",
+     "old": [
+      "blob",
+      "4c46f9a78e0d7b5caa9e9ea26e32d196a1a6a2cc"
+     ],
+     "new": [
+      "blob",
+      "ded373d2ddf89555738aa7dbf97abd341568e76d"
+     ],
+     "numstat": [
+      "23\t7\tinclude/flashinfer/attention/scheduler.cuh"
+     ]
+    },
+    {
+     "path": "include/flashinfer/math.cuh",
+     "old": [
+      "blob",
+      "49ea903b0383dd2d25d9f2fa037a8b0217994e9c"
+     ],
+     "new": [
+      "blob",
+      "f0d6786dcc2e9db4647b7693896545e1b6cd9d15"
+     ],
+     "numstat": [
+      "4\t0\tinclude/flashinfer/math.cuh"
+     ]
+    },
+    {
+     "path": "include/flashinfer/page.cuh",
+     "old": [
+      "blob",
+      "7af6d91adef9f3b51d5f895cd5bab53839950625"
+     ],
+     "new": [
+      "blob",
+      "3f546e990e7df3f0980f05cc13c684939c64a64e"
+     ],
+     "numstat": [
+      "174\t0\tinclude/flashinfer/page.cuh"
+     ]
+    },
+    {
+     "path": "include/flashinfer/pos_enc.cuh",
+     "old": [
+      "blob",
+      "5d814f38cff78108fb997679fde35913b068e2d5"
+     ],
+     "new": [
+      "blob",
+      "6a92778746abb81ab48b953ae3fddf67a53cf595"
+     ],
+     "numstat": [
+      "281\t86\tinclude/flashinfer/pos_enc.cuh"
+     ]
+    },
+    {
+     "path": "include/flashinfer/utils.cuh",
+     "old": [
+      "blob",
+      "9f78fd05c0b6ad58663c0fd86f27c73d40b07160"
+     ],
+     "new": [
+      "blob",
+      "43273b8e2a3aefc13d6cfa5e4d33ea52974b5c05"
+     ],
+     "numstat": [
+      "6\t5\tinclude/flashinfer/utils.cuh"
+     ]
+    },
+    {
+     "path": "include/flashinfer/vec_dtypes.cuh",
+     "old": [
+      "blob",
+      "d0cfa148e12448c1f1311b01f485a0fa6b003a8c"
+     ],
+     "new": [
+      "blob",
+      "23c190efbf25526a5bbc064a65ac8f47105d0e84"
+     ],
+     "numstat": [
+      "4\t0\tinclude/flashinfer/vec_dtypes.cuh"
+     ]
+    },
+    {
+     "path": "vllm:vllm/utils/flashinfer.py",
+     "old": [
+      "blob",
+      "76918ed0f12a7b675f287e2c78128b1155d4aff8"
+     ],
+     "new": [
+      "blob",
+      "47ba447fab4bfab78b483da2c948216941707df7"
+     ],
+     "numstat": [
+      "27\t2\tvllm/utils/flashinfer.py"
+     ]
+    },
+    {
+     "path": "vllm:vllm/v1/attention/backends/mla/flashinfer_mla_sparse_sm90.py",
+     "old": [
+      "blob",
+      "bbf845f26843e37fd43949a101c94e0b2a7a6953"
+     ],
+     "new": [
+      "blob",
+      "8156ef56a217d484b90f9759aa076a66cfce051b"
+     ],
+     "numstat": [
+      "344\t70\tvllm/v1/attention/backends/mla/flashinfer_mla_sparse_sm90.py"
+     ]
+    }
+   ]
+  },
+  {
+   "variant": "trtllm_batch_context_with_kv_cache",
+   "arch": "sm_100a",
+   "primitive": "attention.prefill",
+   "old": {
+    "version": "0.7.4",
+    "commit": "77039051b0be921788dc2784ec41423b558878ec",
+    "code_hash": "20b772f141e1821d4627f61db1f33e8d30f0ae4e2e0954bd35b635108fa55721"
+   },
+   "new": {
+    "version": "0.7.6.post1",
+    "commit": "f0f9df2bc4f0f8115cc128a6ea15891b2cd152bd",
+    "code_hash": "3d38e8040754f2b1d1960572df5050a7351b7965ce2b78ea71be22de5a0afa86"
+   },
+   "same": [
+    "3rdparty/cutlass",
+    "TRTLLM_GEN_FMHA checksums.txt",
+    "csrc/fmhaReduction.cu",
+    "csrc/nv_internal/tensorrt_llm/common/sageQuant.cu",
+    "csrc/trtllm_sage_quant.cu",
+    "csrc/tvm_ffi_utils.h",
+    "flashinfer/jit/attention/utils.py",
+    "flashinfer/jit/attention/variants.py",
+    "include/flashinfer/allocator.h",
+    "include/flashinfer/exception.h",
+    "include/flashinfer/layout.cuh",
+    "include/flashinfer/trtllm/common.h",
+    "include/flashinfer/trtllm/common/cudaBf16Fallbacks.cuh",
+    "include/flashinfer/trtllm/common/cudaBf16Wrapper.h",
+    "include/flashinfer/trtllm/common/cudaFp8Utils.h",
+    "include/flashinfer/trtllm/common/cudaTypeUtils.cuh",
+    "include/flashinfer/trtllm/common/cudaUtils.h",
+    "include/flashinfer/trtllm/common/sageQuant.h",
+    "include/flashinfer/trtllm/fmha/decoder_impl_common.h",
+    "include/flashinfer/trtllm/fmha/decoder_params.h",
+    "include/flashinfer/trtllm/fmha/fmhaReduction.h",
+    "include/flashinfer/trtllm/fmha/fmhaRunner.cuh",
+    "include/flashinfer/trtllm/fmha/fmhaRunnerParams.h",
+    "include/flashinfer/trtllm/fmha/kernelParams.h",
+    "include/flashinfer/trtllm/fmha/kernelUtils.h",
+    "include/flashinfer/trtllm/fmha/lse.cuh"
+   ],
+   "changed": [
+    {
+     "path": "csrc/trtllm_fmha_kernel_launcher.cu",
+     "old": [
+      "blob",
+      "75ca505a4946e1aa3d75009df6d8e29d8ce8548f"
+     ],
+     "new": [
+      "blob",
+      "2f693691fdf5abf9efdbb0e205f6eb1d58a02c36"
+     ],
+     "numstat": [
+      "18\t8\tcsrc/trtllm_fmha_kernel_launcher.cu"
+     ]
+    },
+    {
+     "path": "flashinfer/artifacts.py",
+     "old": [
+      "blob",
+      "e44fa8eed503575535d0bd8ff950a07abfe4b068"
+     ],
+     "new": [
+      "blob",
+      "e5308a1c018a210956d9e3e78f2cd3a82f73d7d2"
+     ],
+     "numstat": [
+      "2\t2\tflashinfer/artifacts.py"
+     ]
+    },
+    {
+     "path": "flashinfer/decode.py",
+     "old": [
+      "blob",
+      "bcb46117e4f652f1c16ff73b1851d7e604f278f5"
+     ],
+     "new": [
+      "blob",
+      "6fd56549f682dc74664dd2dd92cc170b80f4b839"
+     ],
+     "numstat": [
+      "211\t54\tflashinfer/decode.py"
+     ]
+    },
+    {
+     "path": "flashinfer/jit/attention/modules.py",
+     "old": [
+      "blob",
+      "43f12ccafdbf9925925d9fdebd2ad4e03be3d443"
+     ],
+     "new": [
+      "blob",
+      "85021b9f169ec94408c6b8b930769005cf79f8bf"
+     ],
+     "numstat": [
+      "48\t9\tflashinfer/jit/attention/modules.py"
+     ]
+    },
+    {
+     "path": "flashinfer/prefill.py",
+     "old": [
+      "blob",
+      "c4cedaf966fc19cbedfc9dab30aebeb8ff21ff21"
+     ],
+     "new": [
+      "blob",
+      "bf98e1402ad8ef3342bd85f409a78b9bd741fa4a"
+     ],
+     "numstat": [
+      "1024\t151\tflashinfer/prefill.py"
+     ]
+    },
+    {
+     "path": "flashinfer/utils.py",
+     "old": [
+      "blob",
+      "f24e332759b12a5e899105ed6d0e808184579c5b"
+     ],
+     "new": [
+      "blob",
+      "5daf8cd0866cd8cd8cf49f8d9fce1cf6bd94f4b9"
+     ],
+     "numstat": [
+      "67\t1\tflashinfer/utils.py"
+     ]
+    },
+    {
+     "path": "include/flashinfer/cubin_loader.h",
+     "old": [
+      "blob",
+      "86c0457fbaabddff8738e6499287f21c88a36e3d"
+     ],
+     "new": [
+      "blob",
+      "37d286c63d7dec8247f4a1ffe58f81f982a1c896"
+     ],
+     "numstat": [
+      "25\t8\tinclude/flashinfer/cubin_loader.h"
+     ]
+    },
+    {
+     "path": "include/flashinfer/math.cuh",
+     "old": [
+      "blob",
+      "49ea903b0383dd2d25d9f2fa037a8b0217994e9c"
+     ],
+     "new": [
+      "blob",
+      "f0d6786dcc2e9db4647b7693896545e1b6cd9d15"
+     ],
+     "numstat": [
+      "4\t0\tinclude/flashinfer/math.cuh"
+     ]
+    },
+    {
+     "path": "include/flashinfer/trtllm/fmha/fmhaKernels.cuh",
+     "old": [
+      "blob",
+      "d585b16883bba2376a71eb06407e143c2aeb39c2"
+     ],
+     "new": [
+      "blob",
+      "ef212d082c0e2cd742f7b18b42c1cd0b8e8a99e9"
+     ],
+     "numstat": [
+      "109\t18\tinclude/flashinfer/trtllm/fmha/fmhaKernels.cuh"
+     ]
+    },
+    {
+     "path": "include/flashinfer/utils.cuh",
+     "old": [
+      "blob",
+      "9f78fd05c0b6ad58663c0fd86f27c73d40b07160"
+     ],
+     "new": [
+      "blob",
+      "43273b8e2a3aefc13d6cfa5e4d33ea52974b5c05"
+     ],
+     "numstat": [
+      "6\t5\tinclude/flashinfer/utils.cuh"
+     ]
+    },
+    {
+     "path": "vllm:vllm/utils/flashinfer.py",
+     "old": [
+      "blob",
+      "76918ed0f12a7b675f287e2c78128b1155d4aff8"
+     ],
+     "new": [
+      "blob",
+      "47ba447fab4bfab78b483da2c948216941707df7"
+     ],
+     "numstat": [
+      "27\t2\tvllm/utils/flashinfer.py"
+     ]
+    }
+   ]
+  },
+  {
+   "variant": "trtllm_batch_context_with_kv_cache",
+   "arch": "sm_103a",
+   "primitive": "attention.prefill",
+   "old": {
+    "version": "0.7.4",
+    "commit": "77039051b0be921788dc2784ec41423b558878ec",
+    "code_hash": "21456cf0dbe7b20b1f233422c3d97802aef4bb236f4cc308b5f2852db18a59b8"
+   },
+   "new": {
+    "version": "0.7.6.post1",
+    "commit": "f0f9df2bc4f0f8115cc128a6ea15891b2cd152bd",
+    "code_hash": "63a79acd25231e619551cd388668e32f4c4be948a67416695f2d90e1eedcd144"
+   },
+   "same": [
+    "3rdparty/cutlass",
+    "TRTLLM_GEN_FMHA checksums.txt",
+    "csrc/fmhaReduction.cu",
+    "csrc/nv_internal/tensorrt_llm/common/sageQuant.cu",
+    "csrc/trtllm_sage_quant.cu",
+    "csrc/tvm_ffi_utils.h",
+    "flashinfer/jit/attention/utils.py",
+    "flashinfer/jit/attention/variants.py",
+    "include/flashinfer/allocator.h",
+    "include/flashinfer/exception.h",
+    "include/flashinfer/layout.cuh",
+    "include/flashinfer/trtllm/common.h",
+    "include/flashinfer/trtllm/common/cudaBf16Fallbacks.cuh",
+    "include/flashinfer/trtllm/common/cudaBf16Wrapper.h",
+    "include/flashinfer/trtllm/common/cudaFp8Utils.h",
+    "include/flashinfer/trtllm/common/cudaTypeUtils.cuh",
+    "include/flashinfer/trtllm/common/cudaUtils.h",
+    "include/flashinfer/trtllm/common/sageQuant.h",
+    "include/flashinfer/trtllm/fmha/decoder_impl_common.h",
+    "include/flashinfer/trtllm/fmha/decoder_params.h",
+    "include/flashinfer/trtllm/fmha/fmhaReduction.h",
+    "include/flashinfer/trtllm/fmha/fmhaRunner.cuh",
+    "include/flashinfer/trtllm/fmha/fmhaRunnerParams.h",
+    "include/flashinfer/trtllm/fmha/kernelParams.h",
+    "include/flashinfer/trtllm/fmha/kernelUtils.h",
+    "include/flashinfer/trtllm/fmha/lse.cuh"
+   ],
+   "changed": [
+    {
+     "path": "csrc/trtllm_fmha_kernel_launcher.cu",
+     "old": [
+      "blob",
+      "75ca505a4946e1aa3d75009df6d8e29d8ce8548f"
+     ],
+     "new": [
+      "blob",
+      "2f693691fdf5abf9efdbb0e205f6eb1d58a02c36"
+     ],
+     "numstat": [
+      "18\t8\tcsrc/trtllm_fmha_kernel_launcher.cu"
+     ]
+    },
+    {
+     "path": "flashinfer/artifacts.py",
+     "old": [
+      "blob",
+      "e44fa8eed503575535d0bd8ff950a07abfe4b068"
+     ],
+     "new": [
+      "blob",
+      "e5308a1c018a210956d9e3e78f2cd3a82f73d7d2"
+     ],
+     "numstat": [
+      "2\t2\tflashinfer/artifacts.py"
+     ]
+    },
+    {
+     "path": "flashinfer/decode.py",
+     "old": [
+      "blob",
+      "bcb46117e4f652f1c16ff73b1851d7e604f278f5"
+     ],
+     "new": [
+      "blob",
+      "6fd56549f682dc74664dd2dd92cc170b80f4b839"
+     ],
+     "numstat": [
+      "211\t54\tflashinfer/decode.py"
+     ]
+    },
+    {
+     "path": "flashinfer/jit/attention/modules.py",
+     "old": [
+      "blob",
+      "43f12ccafdbf9925925d9fdebd2ad4e03be3d443"
+     ],
+     "new": [
+      "blob",
+      "85021b9f169ec94408c6b8b930769005cf79f8bf"
+     ],
+     "numstat": [
+      "48\t9\tflashinfer/jit/attention/modules.py"
+     ]
+    },
+    {
+     "path": "flashinfer/prefill.py",
+     "old": [
+      "blob",
+      "c4cedaf966fc19cbedfc9dab30aebeb8ff21ff21"
+     ],
+     "new": [
+      "blob",
+      "bf98e1402ad8ef3342bd85f409a78b9bd741fa4a"
+     ],
+     "numstat": [
+      "1024\t151\tflashinfer/prefill.py"
+     ]
+    },
+    {
+     "path": "flashinfer/utils.py",
+     "old": [
+      "blob",
+      "f24e332759b12a5e899105ed6d0e808184579c5b"
+     ],
+     "new": [
+      "blob",
+      "5daf8cd0866cd8cd8cf49f8d9fce1cf6bd94f4b9"
+     ],
+     "numstat": [
+      "67\t1\tflashinfer/utils.py"
+     ]
+    },
+    {
+     "path": "include/flashinfer/cubin_loader.h",
+     "old": [
+      "blob",
+      "86c0457fbaabddff8738e6499287f21c88a36e3d"
+     ],
+     "new": [
+      "blob",
+      "37d286c63d7dec8247f4a1ffe58f81f982a1c896"
+     ],
+     "numstat": [
+      "25\t8\tinclude/flashinfer/cubin_loader.h"
+     ]
+    },
+    {
+     "path": "include/flashinfer/math.cuh",
+     "old": [
+      "blob",
+      "49ea903b0383dd2d25d9f2fa037a8b0217994e9c"
+     ],
+     "new": [
+      "blob",
+      "f0d6786dcc2e9db4647b7693896545e1b6cd9d15"
+     ],
+     "numstat": [
+      "4\t0\tinclude/flashinfer/math.cuh"
+     ]
+    },
+    {
+     "path": "include/flashinfer/trtllm/fmha/fmhaKernels.cuh",
+     "old": [
+      "blob",
+      "d585b16883bba2376a71eb06407e143c2aeb39c2"
+     ],
+     "new": [
+      "blob",
+      "ef212d082c0e2cd742f7b18b42c1cd0b8e8a99e9"
+     ],
+     "numstat": [
+      "109\t18\tinclude/flashinfer/trtllm/fmha/fmhaKernels.cuh"
+     ]
+    },
+    {
+     "path": "include/flashinfer/utils.cuh",
+     "old": [
+      "blob",
+      "9f78fd05c0b6ad58663c0fd86f27c73d40b07160"
+     ],
+     "new": [
+      "blob",
+      "43273b8e2a3aefc13d6cfa5e4d33ea52974b5c05"
+     ],
+     "numstat": [
+      "6\t5\tinclude/flashinfer/utils.cuh"
+     ]
+    },
+    {
+     "path": "vllm:vllm/utils/flashinfer.py",
+     "old": [
+      "blob",
+      "76918ed0f12a7b675f287e2c78128b1155d4aff8"
+     ],
+     "new": [
+      "blob",
+      "47ba447fab4bfab78b483da2c948216941707df7"
+     ],
+     "numstat": [
+      "27\t2\tvllm/utils/flashinfer.py"
+     ]
+    }
+   ]
+  },
+  {
+   "variant": "cutlass_fused_moe",
+   "arch": "sm_90a",
+   "primitive": "moe.grouped_gemm",
+   "old": {
+    "version": "0.7.4",
+    "commit": "77039051b0be921788dc2784ec41423b558878ec",
+    "code_hash": "2eb9160a5521722bd004b85476914a24145c338a4f57f40588b854da3178f8ff"
+   },
+   "new": {
+    "version": "0.7.6.post1",
+    "commit": "f0f9df2bc4f0f8115cc128a6ea15891b2cd152bd",
+    "code_hash": "278063be714aedae19ae271ca1e21f58aab75acd5d2755e55009f4758b97e477"
+   },
+   "same": [
+    "3rdparty/cutlass"
+   ],
+   "changed": [
+    {
+     "path": "csrc/fused_moe/cutlass_backend",
+     "old": [
+      "tree",
+      "0e7b95b4ae51edd5c786102e260304b048593efb"
+     ],
+     "new": [
+      "tree",
+      "16f14045f9a3e53780904c88dda7bfb70c81429e"
+     ],
+     "numstat": [
+      "203\t133\tcsrc/fused_moe/cutlass_backend/cutlass_fused_moe_kernels.cuh",
+      "16\t0\tcsrc/fused_moe/cutlass_backend/flashinfer_cutlass_fused_moe_binding.cu"
+     ]
+    },
+    {
+     "path": "csrc/nv_internal/tensorrt_llm/kernels/cutlass_kernels",
+     "old": [
+      "tree",
+      "be907ff88c5943a40e22a583765942d021b5a603"
+     ],
+     "new": [
+      "tree",
+      "aec315be9e4c27a3d600f45bd6f02100abaf4aeb"
+     ],
+     "numstat": [
+      "6\t0\tcsrc/nv_internal/tensorrt_llm/kernels/cutlass_kernels/cutlass_heuristic.cpp",
+      "14\t5\tcsrc/nv_internal/tensorrt_llm/kernels/cutlass_kernels/fp8_blockscale_gemm/fp8_blockscale_gemm_kernel.cuh",
+      "2\t1\tcsrc/nv_internal/tensorrt_llm/kernels/cutlass_kernels/include/moe_kernels.h",
+      "31\t1\tcsrc/nv_internal/tensorrt_llm/kernels/cutlass_kernels/moe_gemm/launchers/moe_gemm_tma_ws_launcher.inl",
+      "90\t15\tcsrc/nv_internal/tensorrt_llm/kernels/cutlass_kernels/moe_gemm/launchers/moe_gemm_tma_ws_mixed_input_launcher.inl",
+      "13\t2\tcsrc/nv_internal/tensorrt_llm/kernels/cutlass_kernels/moe_gemm/launchers/moe_gemm_tma_ws_mixed_input_prebuild.h",
+      "24\t7\tcsrc/nv_internal/tensorrt_llm/kernels/cutlass_kernels/moe_gemm/moe_gemm_template_dispatch.h",
+      "64\t41\tcsrc/nv_internal/tensorrt_llm/kernels/cutlass_kernels/moe_gemm/moe_gemm_template_dispatch_tma_ws.h"
+     ]
+    },
+    {
+     "path": "flashinfer/fused_moe/core.py",
+     "old": [
+      "blob",
+      "3f17afe2f8f26c9e74902850031df24f37865bd8"
+     ],
+     "new": [
+      "blob",
+      "4da9974d516dba753cdf6af17d1f669fd3731ec1"
+     ],
+     "numstat": [
+      "549\t46\tflashinfer/fused_moe/core.py"
+     ]
+    },
+    {
+     "path": "flashinfer/jit/fused_moe.py",
+     "old": [
+      "blob",
+      "41fa75d2bfcd129e0b4c9b41a820eab22539422d"
+     ],
+     "new": [
+      "blob",
+      "e41eb60bb80714a03e7dd43ce8ec8488e72c2b40"
+     ],
+     "numstat": [
+      "93\t12\tflashinfer/jit/fused_moe.py"
+     ]
+    },
+    {
+     "path": "vllm:vllm/model_executor/layers/fused_moe/experts/flashinfer_cutlass_moe.py",
+     "old": [
+      "blob",
+      "7bd0b26d41b1c3def6d4d4b8839a7f291dc804b1"
+     ],
+     "new": [
+      "blob",
+      "67759b11139fcb3715074c1316e91bb0303df601"
+     ],
+     "numstat": [
+      "30\t0\tvllm/model_executor/layers/fused_moe/experts/flashinfer_cutlass_moe.py"
+     ]
+    }
+   ]
+  },
+  {
+   "variant": "fused_moe_kernel",
+   "arch": "sm_90a",
+   "primitive": "moe.grouped_gemm",
+   "old": {
+    "version": "0fda86a35419c9c70dbfada224c838c10fbb62ad",
+    "commit": "0fda86a35419c9c70dbfada224c838c10fbb62ad",
+    "code_hash": "c2b40c697c5e7ac386dab1c076891fef2ce0052f76040ef36fcd4c7b30a1c7dc"
+   },
+   "new": {
+    "version": "3b3ffc977c2acdaebfd3b02ac61ad88584266408",
+    "commit": "3b3ffc977c2acdaebfd3b02ac61ad88584266408",
+    "code_hash": "a1e3cad5bade7ce23edb67a7a6a245dd471e365a23daf5edcc93c4de8de27116"
+   },
+   "same": [],
+   "changed": [
+    {
+     "path": "vllm/model_executor/layers/fused_moe/configs",
+     "old": [
+      "tree",
+      "1ebf2967c58fd58e7bcf57b91bbf7448734e0c66"
+     ],
+     "new": [
+      "tree",
+      "3eb6f3908c6019961030a0fc32d4a4d3b3ea0506"
+     ],
+     "numstat": [
+      "66\t0\tvllm/model_executor/layers/fused_moe/configs/E=256,N=512,device_name=AMD_Radeon_8060S,dtype=fp8_w8a8,block_shape=[128,128].json",
+      "138\t0\tvllm/model_executor/layers/fused_moe/configs/E=36,N=4096,device_name=AMD_Instinct_MI300X,dtype=fp8_w8a8.json",
+      "138\t0\tvllm/model_executor/layers/fused_moe/configs/E=36,N=4096,device_name=AMD_Instinct_MI325X,dtype=fp8_w8a8.json",
+      "93\t0\tvllm/model_executor/layers/fused_moe/configs/E=512,N=160,device_name=AMD_Instinct_MI325X,dtype=fp8_w8a8,block_shape=[32,32].json",
+      "147\t0\tvllm/model_executor/layers/fused_moe/configs/E=64,N=1408,device_name=NVIDIA_GB10,dtype=fp8_w8a8.json",
+      "147\t0\tvllm/model_executor/layers/fused_moe/configs/E=64,N=1408,device_name=NVIDIA_GeForce_RTX_5090,dtype=fp8_w8a8.json",
+      "201\t0\tvllm/model_executor/layers/fused_moe/configs/E=64,N=4096,device_name=AMD_Instinct_MI350P.json"
+     ]
+    },
+    {
+     "path": "vllm/model_executor/layers/fused_moe/experts/triton_moe.py",
+     "old": [
+      "blob",
+      "d40d1a8b4f7c4a1f43ae3c045eeb3fd3d1486846"
+     ],
+     "new": [
+      "blob",
+      "64ee2766d05519e514850211c5b9aa5d33ac3618"
+     ],
+     "numstat": [
+      "19\t12\tvllm/model_executor/layers/fused_moe/experts/triton_moe.py"
+     ]
+    },
+    {
+     "path": "vllm/model_executor/layers/fused_moe/fused_moe.py",
+     "old": [
+      "blob",
+      "7b729a1f1ecf797c764178e6bdb041f505df4d35"
+     ],
+     "new": [
+      "blob",
+      "28642a016b22e5ee910bf8d25ab410e668be1c07"
+     ],
+     "numstat": [
+      "6\t0\tvllm/model_executor/layers/fused_moe/fused_moe.py"
+     ]
+    }
+   ]
+  }
+ ],
+ "code_paths": [
+  {
+   "path": "host",
+   "old_code_id": "1226cbf6d263677d0a3a56d37b914386fc4cd9b945eccdf96b038c6b0299d521",
+   "new_code_id": "c8c35a81ddb3f773886ae571ba101e2e66235ae8ef70994edc07aa7a01bd94d7",
+   "functions": [
+    {
+     "id": "vllm/renderers/base.py::BaseRenderer._tokenize_prompt",
+     "same_hash": true
+    },
+    {
+     "id": "vllm/v1/core/sched/scheduler.py::Scheduler._free_request",
+     "same_hash": false,
+     "lines_added": 2,
+     "lines_removed": 0
+    },
+    {
+     "id": "vllm/v1/core/sched/scheduler.py::Scheduler._update_request_with_output",
+     "same_hash": true
+    },
+    {
+     "id": "vllm/v1/core/sched/scheduler.py::Scheduler.finish_requests",
+     "same_hash": true
+    },
+    {
+     "id": "vllm/v1/core/sched/scheduler.py::Scheduler.schedule",
+     "same_hash": false,
+     "lines_added": 135,
+     "lines_removed": 52
+    },
+    {
+     "id": "vllm/v1/core/sched/scheduler.py::Scheduler.update_from_output",
+     "same_hash": false,
+     "lines_added": 43,
+     "lines_removed": 4
+    },
+    {
+     "id": "vllm/v1/engine/async_llm.py::AsyncLLM.add_request",
+     "same_hash": true
+    },
+    {
+     "id": "vllm/v1/engine/core.py::EngineCore.preprocess_add_request",
+     "same_hash": false,
+     "lines_added": 8,
+     "lines_removed": 1
+    },
+    {
+     "id": "vllm/v1/engine/detokenizer.py::BaseIncrementalDetokenizer.update",
+     "same_hash": true
+    },
+    {
+     "id": "vllm/v1/engine/detokenizer.py::FastIncrementalDetokenizer.decode_next",
+     "same_hash": true
+    },
+    {
+     "id": "vllm/v1/engine/input_processor.py::InputProcessor.process_inputs",
+     "same_hash": false,
+     "lines_added": 16,
+     "lines_removed": 1
+    },
+    {
+     "id": "vllm/v1/engine/output_processor.py::OutputProcessor._update_stats_from_finished",
+     "same_hash": true
+    },
+    {
+     "id": "vllm/v1/engine/output_processor.py::OutputProcessor.process_outputs",
+     "same_hash": false,
+     "lines_added": 11,
+     "lines_removed": 11
+    },
+    {
+     "id": "vllm/v1/engine/output_processor.py::RequestState.make_request_output",
+     "same_hash": false,
+     "lines_added": 9,
+     "lines_removed": 0
+    }
+   ]
+  },
+  {
+   "path": "graphs",
+   "old_code_id": "83cd605daf97a2ed4d96602bb5b26435e0c60586da3922a3a503cad2a0415776",
+   "new_code_id": "898e7d15b852a1781d220106436084edb24fba7a18cc0219174d7dc9bc12be1e",
+   "functions": [
+    {
+     "id": "vllm/compilation/cuda_graph.py::CUDAGraphWrapper.__call__",
+     "same_hash": false,
+     "lines_added": 13,
+     "lines_removed": 0
+    },
+    {
+     "id": "vllm/v1/worker/gpu/cudagraph_utils.py::CudaGraphManager.dispatch",
+     "same_hash": true
+    },
+    {
+     "id": "vllm/v1/worker/gpu/cudagraph_utils.py::CudaGraphManager.run_fullgraph",
+     "same_hash": true
+    },
+    {
+     "id": "vllm/v1/worker/gpu/dp_utils.py::dispatch_cg_and_sync_dp",
+     "same_hash": true
+    }
+   ]
+  }
+ ],
+ "checks": [
+  {
+   "holds": true,
+   "fact": "configs tree: 7 files, all added"
+  },
+  {
+   "holds": true,
+   "fact": "no added config names H100 or H200"
+  },
+  {
+   "holds": true,
+   "fact": "fused_moe.py: additions only, gated on an integrated GPU"
+  },
+  {
+   "holds": true,
+   "fact": "the one caller that sets defer_finalize=True is glm5next's specialized decode (a model BLIS does not list)"
+  },
+  {
+   "holds": true,
+   "fact": "the same torch (and Triton) at both pins"
+  },
+  {
+   "holds": true,
+   "fact": "sm_100a: the FMHA cubin package checksum is unchanged"
+  },
+  {
+   "holds": true,
+   "fact": "sm_103a: the FMHA cubin package checksum is unchanged"
+  },
+  {
+   "holds": true,
+   "fact": "prefill.py: trtllm_batch_context_with_kv_cache has the same body"
+  },
+  {
+   "holds": true,
+   "fact": "launcher: SM103 paged context now selects the Static tile scheduler (the sm_103a change)"
+  },
+  {
+   "holds": true,
+   "fact": "launcher: each of the 11 code lines changed is in an SM103 condition or keeps Persistent"
+  },
+  {
+   "holds": true,
+   "fact": "fmhaKernels.cuh: the split change is behind the opt-in environment variable"
+  },
+  {
+   "holds": true,
+   "fact": "the SM90 MLA device and binding sources are unchanged"
+  },
+  {
+   "holds": true,
+   "fact": "vLLM's SM90 sparse MLA backend changed (the host plan path)"
+  },
+  {
+   "holds": true,
+   "fact": "scheduler.cuh: the MLAPlan change is a Windows branch and integer casts"
+  },
+  {
+   "holds": true,
+   "fact": "the CUTLASS MoE backend source tree changed"
+  },
+  {
+   "holds": true,
+   "fact": "graphs: only CUDAGraphWrapper.__call__ changed"
+  },
+  {
+   "holds": true,
+   "fact": "graphs: the change only adds the capture-time empty_cache patch"
+  }
+ ]
+}

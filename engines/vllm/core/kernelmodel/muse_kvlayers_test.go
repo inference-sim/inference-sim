@@ -9,7 +9,7 @@ import (
 	"github.com/inference-sim/inference-sim/substrate/contracts/spec/deployment"
 )
 
-// Muse-Spark-Open-816B-A42B's KV layers, as vLLM v0.32.0 registers them: 16 full-attention and
+// Muse-Spark-Open-816B-A42B's KV layers, as the pinned vLLM registers them: 16 full-attention and
 // 46 sliding-window (2048) layers in layer_types order; with its DSpark drafter named by
 // speculative.draft_model, five sliding-window draft layers after them; and under pipeline
 // parallelism, each stage only its own share, the drafter's on the last.
@@ -64,8 +64,8 @@ func TestMuseSparkKVLayersAreTheEngines(t *testing.T) {
 	}
 }
 
-// Each stage's layers are vLLM's own split: get_pp_indices at v0.32.0
-// (vllm/distributed/utils.py:126-169@5df63a72), printed from the pinned source, for layer
+// Each stage's layers are vLLM's own split: get_pp_indices at the pin
+// (vllm/distributed/utils.py:211-265@3b3ffc97), printed from the pinned source, for layer
 // counts with and without a remainder.
 func TestPipelineStagesSplitLayersAsVLLMDoes(t *testing.T) {
 	for _, c := range []struct {

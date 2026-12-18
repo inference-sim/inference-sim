@@ -38,6 +38,7 @@ func runMapMergeState(t *testing.T, raw string) (string, int) {
 // `dirtry)`) would map a conflicting branch to `unknown` (no longer to `mergeable`, since the
 // wildcard now fails closed) — still caught here because it would not be `conflicting`.
 func TestMapMergeState(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		raw, want string
 	}{
@@ -59,6 +60,7 @@ func TestMapMergeState(t *testing.T) {
 	valid := map[string]bool{"mergeable": true, "conflicting": true, "unknown": true}
 	for _, tc := range cases {
 		t.Run("state-"+tc.raw, func(t *testing.T) {
+			t.Parallel()
 			got, code := runMapMergeState(t, tc.raw)
 			if code != 0 {
 				t.Errorf("exit code = %d, want 0", code)
@@ -79,6 +81,7 @@ func TestMapMergeState(t *testing.T) {
 // the next run) until it is classified in the mapper deliberately, never silently treated as
 // safe to merge. It must still be an in-domain value and exit 0, so the gate keeps deciding.
 func TestMapMergeStateUnknownFutureValueFailsClosed(t *testing.T) {
+	t.Parallel()
 	got, code := runMapMergeState(t, "some_future_state")
 	if code != 0 {
 		t.Errorf("exit code = %d, want 0", code)

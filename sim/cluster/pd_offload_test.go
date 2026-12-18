@@ -9,9 +9,9 @@ import (
 
 // Offload tiers under P/D (#1940): each pool's engine carries its own OffloadingConnector
 // tier. A prefill engine is an ordinary engine for its prompts, so its tier stores what it
-// computes and serves a later turn's prefix before compute (offloading/scheduler.py:1036-1094
-// at v0.31.0, reached through MultiConnector.get_num_new_matched_tokens since a prefill
-// request has no remote KV for NIXL to claim, multi_connector.py:429-448).
+// computes and serves a later turn's prefix before compute (offloading/scheduler.py:1034-1112@3b3ffc97,
+// reached through MultiConnector.get_num_new_matched_tokens since a prefill
+// request has no remote KV for NIXL to claim, multi_connector.py:527-546@3b3ffc97).
 
 func cpuTier() *cengine.KVOffloadConfig {
 	return &cengine.KVOffloadConfig{

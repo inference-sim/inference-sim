@@ -10,8 +10,8 @@ import (
 
 // p2pRun runs pd-p2p.yaml (two prefill nodes, one decode node, six requests) with the prefill pool at
 // prefillTP and the decode pool at decodeTP, and returns the Result and stderr. variant "v1" runs the
-// V1 model runner (enable_dbo makes the V2 runner unsupported), which vLLM 0.34.0+0fda86a35419 has
-// removed and which makes no layout agnostic; "mla" runs an MLA model, whose latent is replicated
+// V1 model runner (enable_dbo makes the V2 runner unsupported), which vLLM has removed at 3b3ffc97
+// (no vllm/v1/worker/gpu_model_runner.py) and which makes no layout agnostic; "mla" runs an MLA model, whose latent is replicated
 // across the tensor-parallel ranks.
 func p2pRun(t *testing.T, prefillTP, decodeTP, variant string, extra ...string) (capDoc, string) {
 	t.Helper()
@@ -94,8 +94,10 @@ func TestP2PWriteQueueDelayReportsWithoutPDPullContention(t *testing.T) {
 func TestP2PHandoffCutOffDuringWriteDoesNotWarnNoKV(t *testing.T) {
 	// The first request has started its peer WRITE, but the horizon comes
 	// before the write lands. Its NIC concurrency distinguishes this from
-	// a handshake rejection where no write is started.
-	d, stderr := p2pRun(t, "8", "8", "", "--horizon", "604000")
+	// a handshake rejection where no write is started. The horizon is the write's start in this fixture's
+	// timeline: 604 ms with vLLM's assumed 40 ms admission delay, 556 ms with the measured 16 ms (the
+	// first handoff and its write both wait on the host, so the window moves by twice the 24 ms).
+	d, stderr := p2pRun(t, "8", "8", "", "--horizon", "556000")
 	if d.num("breakdowns.pd.p2p_handoffs") != 1 || d.num("breakdowns.pd.p2p_writes") != 0 {
 		t.Fatal("fixture must stop one peer handoff before its write lands")
 	}
@@ -111,12 +113,12 @@ func TestP2PHandoffCutOffDuringWriteDoesNotWarnNoKV(t *testing.T) {
 }
 
 // With pools of unequal tensor parallelism and a model that is not MLA, the p2p tier's connect
-// handshake rejects the peer (its run config names the tensor-parallel size: at vLLM
-// 0.34.0+0fda86a35419 only canonical_layout makes a layout agnostic, and the engine does not model
-// it), so vLLM, and the engine that reproduces it, go on without the prefill engine's KV: no WRITE is
+// handshake rejects the peer (its run config names the tensor-parallel size: at vLLM 3b3ffc97
+// only canonical_layout makes a layout agnostic, offloading/config.py:200-247@3b3ffc97, and the
+// engine does not model it), so vLLM, and the engine that reproduces it, go on without the prefill engine's KV: no WRITE is
 // made and none can be priced. vLLM does not refuse the deployment, so neither does BLIS: the run
 // says so (inference-sim#2214, #2220) instead of reporting an unpriced success. The V1 model runner,
-// which made the layout agnostic at v0.33.0, is removed at the target and makes no difference.
+// which once made the layout agnostic, is removed at the pin and makes no difference.
 func TestP2PUnequalTPOfANonMLAModelSaysNoKVMoved(t *testing.T) {
 	for _, variant := range []string{"", "v1"} {
 		d, stderr := p2pRun(t, "4", "8", variant, "--pd-transfer-contention")

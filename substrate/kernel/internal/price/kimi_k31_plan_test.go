@@ -36,7 +36,7 @@ func kimiK31Plan(t *testing.T) PlannedLayer {
 // vLLM builds the K3.1 DSA layer's A-projection (fused_qkv_a_proj), the indexer's query
 // projection (wq_index) and its key and weights projection (wkv_index) replicated: every rank
 // holds and runs each whole (KimiK3DSAAttention and KimiK3DSAIndexer, vllm/models/kimi_k3/
-// nvidia/dsa.py:150-166, 469-475 at v0.34.0rc0). The plan must say so: left to inference it
+// nvidia/dsa.py:155-171, 482-488@3b3ffc97). The plan must say so: left to inference it
 // shards the A-projection and the key projection by output width (k equals the hidden size)
 // and the query projection by reduction, and a step divides both their work and their weight
 // reads by tp, pricing a tp-th of matrices every rank runs whole.
@@ -80,7 +80,7 @@ func TestKimiK31AttentionFrontEndIsPlannedAsTheEnginePacksIt(t *testing.T) {
 
 // The replicated dense weights of the layer are exactly the A-projection (with wk and
 // weights_proj), wq_index and the MoE router (a GateLinear, a ReplicatedLinear [896 x 7168],
-// vllm/models/kimi_k3/nvidia/model.py:437-443 at v0.33.0): no other projection of the layer is
+// vllm/models/kimi_k3/nvidia/model.py:465-471@3b3ffc97): no other projection of the layer is
 // replicated, and these are, whatever else changes.
 func TestKimiK31ReplicatedProjectionsAreExactlyTheOnesVLLMReplicates(t *testing.T) {
 	l := kimiK31Plan(t)

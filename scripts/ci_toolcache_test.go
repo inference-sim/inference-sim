@@ -18,6 +18,7 @@ const (
 // A scale set that seeds the tool cache with Go seeds the toolchain substrate/contracts/toolchain
 // names: any other version is one setup-go does not find, so every job downloads it again.
 func TestToolCacheGoMatchesTheToolchain(t *testing.T) {
+	t.Parallel()
 	raw, err := os.ReadFile(filepath.Join("..", "substrate", "contracts", "toolchain"))
 	if err != nil {
 		t.Fatal(err)

@@ -273,7 +273,7 @@ func openPools(t *testing.T, dir, scenario string, prefill, decode int) (*kernel
 }
 
 // Two decode instances of one pool, on two nodes, state different nodes for themselves through the
-// engine this binary builds (0.32.0): the host places each instance (placeInstance) from the
+// engine this binary builds (the pin's): the host places each instance (placeInstance) from the
 // endpoint it states to a decode engine as its peer, so a pull's near end is the instance's own
 // node and rack and not the pool's first. Without the call both would report node 0. The pools are
 // the 3P1D scenario with a decode pool of two nodes, one instance on each.
@@ -300,7 +300,7 @@ func TestPlaceInstance_TwoDecodeInstancesStateTheirOwnNodes(t *testing.T) {
 	}
 	pull := func(index int) engine.Transfer {
 		t.Helper()
-		spec := engine.Spec{Kind: "vllm", UpstreamVersion: "0.34.0+0fda86a35419",
+		spec := engine.Spec{Kind: "vllm", UpstreamVersion: "0.35.0+3b3ffc977c2a",
 			Roots: contractRoots(filepath.Join(dir, "glm-5-two-decode-nodes.yaml")), Pool: 1, Seed: 1}
 		eng, err := newContractEngine(spec, data)
 		if err != nil {
@@ -357,7 +357,7 @@ func TestPlaceInstance_AnEngineThatAcceptsNoPlacementIsRefusedInADisaggregatedRu
 	if err != nil {
 		t.Fatal(err)
 	}
-	spec := engine.Spec{Kind: "vllm", UpstreamVersion: "0.34.0+0fda86a35419",
+	spec := engine.Spec{Kind: "vllm", UpstreamVersion: "0.35.0+3b3ffc977c2a",
 		Roots: contractRoots(filepath.Join(pdScenarios, "glm-5-h200-3p1d-ib.yaml")), Pool: 0, Seed: 1}
 	eng, err := newContractEngine(spec, data)
 	if err != nil {

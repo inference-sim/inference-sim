@@ -1,0 +1,5 @@
+name: tiny-qwen3.5-hybrid
+source:
+  provider: synthetic
+  repo: inference-sim/inference-sim/cmd/testdata/onboarding
+  revision: fixture

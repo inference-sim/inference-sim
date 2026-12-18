@@ -1,0 +1,3 @@
+# Contract cases whose reduced answer is outside contractBounds against run, each with its measured error and cause.
+# The list may only shrink: a case outside the bounds that is not listed fails its test, a listed case back inside the
+# bounds fails until its line is deleted, and internal/ratchetcheck fails a pull request that adds a line.

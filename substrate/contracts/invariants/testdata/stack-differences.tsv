@@ -14,3 +14,8 @@ VAL-8	partial	M2	open
 X10	ci	now	m3 plan publish (#84: the plan table still lists M1)
 X27	ci	now	m3 plan publish (#84: the plan table still lists M1)
 LIF-4	ci	now	m3 plan publish (#84: the plan table still lists M1)
+SUB-15	partial	M4	the deriver-isolation contract test is in CI; the emit-condition check is not yet
+X9	partial	M3	contract test: catalog-only onboarding (T-M1) runs in CI ahead of the plan table
+SGL-3	partial	M3	the checkpoint-facts contract test is in CI; the field-list completeness check and the T1 tier are not yet
+X2	partial	M4	the engine-neutral pricing contract tests are in CI; the engine-word ratchet, the public-signature and scope-key checks are not yet
+FID-11	partial	M3	contract test: priced equals launched over the built modules (vLLM, tp 1) runs in CI ahead of the plan table

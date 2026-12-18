@@ -13,12 +13,12 @@ import (
 
 // vLLM's MultiConnector through engine.Engine: a NIXL connector and the OffloadingConnector behind
 // one connector, as llm-d's P/D with KV offload runs them
-// (vllm/distributed/kv_transfer/kv_connector/v1/multi_connector.py:135@5df63a72). The engine block
+// (vllm/distributed/kv_transfer/kv_connector/v1/multi_connector.py:142@3b3ffc97). The engine block
 // states it as vLLM does. kv_transfer names MultiConnector, and its kv_connector_extra_config
 // carries "connectors": a list of child KVTransferConfig objects in the order vLLM tries them, each
 // with its own kv_connector, kv_role and kv_connector_extra_config; vLLM builds each child with
-// KVTransferConfig(**ktc) (multi_connector.py:235-240@5df63a72), and the wrapper's own kv_role and
-// kv_load_failure_policy are the top-level object's (vllm/v1/core/sched/scheduler.py:176-194@5df63a72).
+// KVTransferConfig(**ktc) (multi_connector.py:317-321@3b3ffc97), and the wrapper's own kv_role and
+// kv_load_failure_policy are the top-level object's (vllm/v1/core/sched/scheduler.py:193-206@3b3ffc97).
 // So a MultiConnector config handed to vLLM is the one handed here:
 //
 //	kv_transfer:
@@ -37,7 +37,7 @@ import (
 // workers, copies) stays in the engine block's kv_offload, which a MultiConnector therefore still
 // needs; stating a vLLM key in both places is refused. vLLM's kv_offloading_size cannot stand for the
 // offloading child: it replaces kv_connector with the OffloadingConnector
-// (vllm/config/vllm.py:1105-1130@5df63a72), so a NIXL connector stated beside kv_offload without
+// (vllm/config/vllm.py:1279-1304@3b3ffc97), so a NIXL connector stated beside kv_offload without
 // MultiConnector is refused.
 
 const multiConnector = "MultiConnector"
@@ -47,7 +47,7 @@ const offloadChild = "OffloadingConnector"
 
 // multiExtraConfig is a MultiConnector's kv_connector_extra_config.
 type multiExtraConfig struct {
-	// Connectors are the children, first tried first (multi_connector.py:289-308@0fda86a3).
+	// Connectors are the children, first tried first (multi_connector.py:312-330@3b3ffc97).
 	Connectors []childConfig `yaml:"connectors"`
 }
 
@@ -82,31 +82,37 @@ type childConfig struct {
 }
 
 // childExtra holds the OffloadingConnector's kv_connector_extra_config keys the engine models, under
-// vLLM's names (offloading/config.py:98-134, cpu/spec.py:96-139, kv_offload/base.py:617-623@5df63a72).
+// vLLM's names (offloading/config.py:107-144@3b3ffc97, cpu/spec.py:173-241@3b3ffc97, kv_offload/base.py:877-883@3b3ffc97).
 type childExtra struct {
 	SpecName      string `yaml:"spec_name,omitempty"`
 	CPUBytesToUse int64  `yaml:"cpu_bytes_to_use,omitempty"`
 	BlockSize     int    `yaml:"block_size,omitempty"`
-	// BlocksPerChunk is blocks_per_chunk (offloading/config.py:121-135@4ba787ec), as offloadConfig's.
+	// BlocksPerChunk is blocks_per_chunk (offloading/config.py:107-121@3b3ffc97), as offloadConfig's.
 	BlocksPerChunk    *int   `yaml:"blocks_per_chunk,omitempty"`
 	EvictionPolicy    string `yaml:"eviction_policy,omitempty"`
 	OffloadPromptOnly *bool  `yaml:"offload_prompt_only,omitempty"`
 	// The keys that choose the code the offloading connector runs, read so that what vLLM would load
 	// from outside the release is refused (refuseNotVisible) and a secondary tier is refused by its
-	// type (buildOffload): spec_module_path (vllm/v1/kv_offload/factory.py:30-51),
-	// cache_policy_module_path (cpu/spec.py:135-137), secondary_tiers and backpressure
-	// (tiering/spec.py:285-313@5df63a72).
+	// type (buildOffload): spec_module_path (vllm/v1/kv_offload/factory.py:30-51@3b3ffc97),
+	// cache_policy_module_path (cpu/spec.py:239-241@3b3ffc97), secondary_tiers and backpressure
+	// (tiering/spec.py:367-413@3b3ffc97).
 	SpecModulePath        string           `yaml:"spec_module_path,omitempty"`
 	CachePolicyModulePath string           `yaml:"cache_policy_module_path,omitempty"`
 	SecondaryTiers        []map[string]any `yaml:"secondary_tiers,omitempty"`
 	Backpressure          map[string]any   `yaml:"backpressure,omitempty"`
 	TierPollIntervalS     *float64         `yaml:"tier_poll_interval_s,omitempty"`
+	// FSBackend and FSBackendModulePath are FSOffloadingSpec's, as offloadConfig's.
+	FSBackend           string `yaml:"fs_backend,omitempty"`
+	FSBackendModulePath string `yaml:"fs_backend_module_path,omitempty"`
+	// SyncLoadBudgetBytes is sync_load_budget_bytes, as offloadConfig's.
+	SyncLoadBudgetBytes int64 `yaml:"sync_load_budget_bytes,omitempty"`
 }
 
 // offloadKeys are the child's code-choosing keys.
 func (x *childExtra) offloadKeys() offloadKeys {
 	return offloadKeys{spec: x.SpecName, specModulePath: x.SpecModulePath, policy: x.EvictionPolicy,
-		policyModulePath: x.CachePolicyModulePath, tiers: x.SecondaryTiers, backpressure: x.Backpressure}
+		policyModulePath: x.CachePolicyModulePath, tiers: x.SecondaryTiers, backpressure: x.Backpressure,
+		fsBackend: x.FSBackend, fsBackendModulePath: x.FSBackendModulePath}
 }
 
 // installer hands the scheduler the connector an engine's block built (Scheduler.SetConnector), or
@@ -148,12 +154,12 @@ func childOrder(c *connectorConfig) (pair, error) {
 				"beside the offloading connector (modelled: NixlConnector, NixlPullConnector, %s; registry/connectors.yaml)",
 				k.KVConnector, offloadChild)
 		}
-		// KVTransferConfig refuses a kv_connector without a kv_role (kv_transfer.py:141-145@0fda86a3).
+		// KVTransferConfig refuses a kv_connector without a kv_role (kv_transfer.py:141-145@3b3ffc97).
 		switch k.KVRole {
 		case roleProducer, roleConsumer, roleBoth:
 		default:
 			return p, fmt.Errorf("vllm: kv_transfer.kv_connector_extra_config.connectors: child %q kv_role %q: want kv_producer, "+
-				"kv_consumer or kv_both (vLLM requires a kv_role beside a kv_connector, vllm/config/kv_transfer.py:141-145@0fda86a3)",
+				"kv_consumer or kv_both (vLLM requires a kv_role beside a kv_connector, vllm/config/kv_transfer.py:141-145@3b3ffc97)",
 				k.KVConnector, k.KVRole)
 		}
 	}
@@ -184,7 +190,7 @@ func checkConnectorPair(c *connectorConfig, off *offloadConfig) (*offloadConfig,
 		if off != nil {
 			return nil, fmt.Errorf("vllm: kv_transfer connector %q beside kv_offload: vLLM runs a NIXL connector and an "+
 				"offload tier together only as a %s (kv_offloading_size replaces kv_connector with the "+
-				"OffloadingConnector, vllm/config/vllm.py:1260-1285@0fda86a3); state kv_transfer.connector: %s "+
+				"OffloadingConnector, vllm/config/vllm.py:1279-1304@3b3ffc97); state kv_transfer.connector: %s "+
 				"with kv_connector_extra_config.connectors: [NixlConnector, %s]", c.Connector, multiConnector, multiConnector, offloadChild)
 		}
 		return nil, nil
@@ -212,7 +218,8 @@ func checkConnectorPair(c *connectorConfig, off *offloadConfig) (*offloadConfig,
 		{"offload_prompt_only", off.OffloadPromptOnly != nil}, {"spec", off.Spec != ""},
 		{"spec_module_path", off.SpecModulePath != ""}, {"cache_policy_module_path", off.CachePolicyModulePath != ""},
 		{"secondary_tiers", off.SecondaryTiers != nil}, {"backpressure", off.Backpressure != nil},
-		{"tier_poll_interval_s", off.TierPollIntervalS != nil}} {
+		{"tier_poll_interval_s", off.TierPollIntervalS != nil}, {"fs_backend", off.FSBackend != ""},
+		{"fs_backend_module_path", off.FSBackendModulePath != ""}, {"sync_load_budget_bytes", off.SyncLoadBudgetBytes != 0}} {
 		if d.stated {
 			return nil, fmt.Errorf("vllm: kv_offload.%s beside a MultiConnector: the offloading child's own "+
 				"kv_connector_extra_config states it as vLLM does; state it there once", d.key)
@@ -220,7 +227,7 @@ func checkConnectorPair(c *connectorConfig, off *offloadConfig) (*offloadConfig,
 	}
 	if x.CPUBytesToUse <= 0 {
 		return nil, fmt.Errorf("vllm: the %s child's kv_connector_extra_config.cpu_bytes_to_use must be stated: vLLM requires it "+
-			"(vllm/v1/kv_offload/cpu/spec.py:119-123@0fda86a3)", offloadChild)
+			"(vllm/v1/kv_offload/cpu/spec.py:174-178@3b3ffc97)", offloadChild)
 	}
 	merged.Spec, merged.CPUBytes, merged.BlockSize = x.SpecName, x.CPUBytesToUse, x.BlockSize
 	merged.BlocksPerChunk = x.BlocksPerChunk
@@ -228,16 +235,18 @@ func checkConnectorPair(c *connectorConfig, off *offloadConfig) (*offloadConfig,
 	merged.SpecModulePath, merged.CachePolicyModulePath = x.SpecModulePath, x.CachePolicyModulePath
 	merged.SecondaryTiers, merged.Backpressure = x.SecondaryTiers, x.Backpressure
 	merged.TierPollIntervalS = x.TierPollIntervalS
+	merged.FSBackend, merged.FSBackendModulePath = x.FSBackend, x.FSBackendModulePath
+	merged.SyncLoadBudgetBytes = x.SyncLoadBudgetBytes
 	return &merged, nil
 }
 
 // buildConnectors installs the engine's connector on the scheduler: the NIXL connector alone, the
 // offloading connector alone, or both behind a MultiConnector in the order the block states.
 func (e *Engine) buildConnectors(s *sched.Scheduler, st settings) error {
-	hybrid := len(st.sched.KVGroups) > 1
+	facts := nixlFacts{mla: st.useMLA, disableHybrid: st.disableHybrid}
 	if st.connector == nil || st.connector.Connector != multiConnector {
 		var err error
-		if e.pd, err = buildConnector(s, st.connector, st.pp, st.sched.Spec, hybrid, e.at, s.SetConnector); err != nil {
+		if e.pd, err = buildConnector(s, st.connector, st.pp, st.sched.Spec, facts, e.at, s.SetConnector); err != nil {
 			return err
 		}
 		e.gpu.pd = e.pd
@@ -258,17 +267,20 @@ func (e *Engine) buildConnectors(s *sched.Scheduler, st settings) error {
 	var conf sched.ConnectorConfig
 	nc := *st.connector
 	// The NIXL child's own kv_role gates its transfers; the scheduler's producer and consumer flags
-	// are the wrapper's (below).
+	// are its children's (below).
 	nc.Connector, nc.Role, nc.ExtraConfig = nixlName, kids.nixl.KVRole, nil
 	switch st.connector.Role {
 	case roleProducer, roleConsumer, roleBoth:
 	default:
 		return fmt.Errorf("vllm: kv_transfer.kv_role %q: want kv_producer, kv_consumer or kv_both", st.connector.Role)
 	}
-	if e.pd, err = buildConnector(s, &nc, st.pp, st.sched.Spec, hybrid, e.at, func(c sched.Connector, cf sched.ConnectorConfig) error {
-		// The MultiConnector's own roles and load-failure policy are kv_transfer's (scheduler.py:176-194).
+	if e.pd, err = buildConnector(s, &nc, st.pp, st.sched.Spec, facts, e.at, func(c sched.Connector, cf sched.ConnectorConfig) error {
+		// The MultiConnector's load-failure policy is kv_transfer's (scheduler.py:205-206@3b3ffc97); it is a KV
+		// consumer or producer when one of its children is, its own kv_role not counting
+		// (KVTransferConfig._connector_roles, vllm/config/kv_transfer.py:151-168@3b3ffc97). The
+		// offloading child is kv_both.
 		nixlConn, conf = c, cf
-		conf.Consumer, conf.Producer = st.connector.Role.consumer(), st.connector.Role.producer()
+		conf.Consumer, conf.Producer = true, true
 		return nil
 	}); err != nil {
 		return err

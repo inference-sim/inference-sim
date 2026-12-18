@@ -60,7 +60,7 @@ func main() {
 		"the settings each measured run was launched with; the baseline is the scored configuration")
 	draws := flag.Bool("draws", true, "also re-score with the numpy seed-1..4 length fixtures")
 	monotoneOnly := flag.Bool("monotone", true, "score only sweeps with a monotone measurement")
-	blis := flag.String("blis", "", "path of the blis binary every point is simulated with (`go build -o blis main.go`); required")
+	blis := flag.String("blis", "", "path of the blis binary every point is simulated with (`go build -o blis .`); required")
 	gaps := flag.String("gaps", "", "write the coverage-gap report here (default stderr; never stdout)")
 	flag.Parse()
 	if err := harness.RequireBlis(*blis); err != nil {

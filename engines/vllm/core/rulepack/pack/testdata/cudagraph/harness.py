@@ -129,10 +129,17 @@ def resolve(c):
     cfg.uniform_decode_query_len = 1 + spec
     cfg.speculative_config = None
     if spec:
+        multi = c["method"] == "mtp" and min(c.get("npredict", 1), spec) > 1
+        # The speculator config class the method selects decides one_token_draft_decodes
+        # (vllm/v1/worker/gpu/spec_decode, 56762eb614): True for EagleSpeculatorConfig and its
+        # MTP subclass, and StandaloneARSpeculatorConfig; False for MultiModuleMTPSpeculatorConfig
+        # and the base class.
+        one_token = c["method"] in ("eagle", "eagle3", "draft_model") or (c["method"] == "mtp" and not multi)
         cfg.speculative_config = SimpleNamespace(
             method=c["method"], uses_dynamic_speculative_decoding=lambda: False,
-            use_multi_module_mtp=lambda: c["method"] == "mtp" and min(c.get("npredict", 1), spec) > 1, use_gemma4_mtp=lambda: False,
+            use_multi_module_mtp=lambda: multi, use_gemma4_mtp=lambda: False,
             enable_adaptive_verification=False,
+            speculator_config=SimpleNamespace(one_token_draft_decodes=one_token),
         )
     cfg._set_cudagraph_sizes()
     cc = cfg.compilation_config

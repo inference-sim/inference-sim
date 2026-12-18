@@ -325,6 +325,12 @@ type Scope struct {
 	// the chip's node packaging (x86 or grace). An engine-path cost is paid on the host's cores, so
 	// it moves with the CPU and not with the GPU it drives. Matched without regard to case.
 	HostCPU []string `yaml:"host_cpu,omitempty"`
+	// Tokenizer lists the tokenizers the value holds for, by the SHA-256 of the checkpoint's tokenizer
+	// file as the catalog's model.yaml pins it: part of the checkpoint identity (design 6.1), so every
+	// checkpoint that ships the same tokenizer is covered whatever the catalog calls it. A frontend cost
+	// that scales with the prompt's tokens moves with the tokenizer's code and vocabulary, not with the
+	// model's name. A point whose model pins no tokenizer is outside a tokenizer-scoped entry.
+	Tokenizer []string `yaml:"tokenizer,omitempty"`
 }
 
 // UnmarshalYAML rejects unknown scope keys before decoding. The typed fields alone would
@@ -348,7 +354,8 @@ func (s *Scope) UnmarshalYAML(node *yaml.Node) error {
 // Empty reports whether no dimension is stated.
 func (s Scope) Empty() bool {
 	return len(s.Hardware) == 0 && len(s.Model) == 0 && len(s.TP) == 0 &&
-		len(s.EP) == 0 && len(s.NodesSpanned) == 0 && len(s.Fabric) == 0 && len(s.HostCPU) == 0
+		len(s.EP) == 0 && len(s.NodesSpanned) == 0 && len(s.Fabric) == 0 && len(s.HostCPU) == 0 &&
+		len(s.Tokenizer) == 0
 }
 
 // Key returns a canonical string identifying this scope, for use as a map key.
@@ -393,6 +400,7 @@ func (s Scope) Key() string {
 	writeInts("nodes_spanned", s.NodesSpanned)
 	writeStrings("fabric", s.Fabric)
 	writeStrings("host_cpu", s.HostCPU)
+	writeStrings("tokenizer", s.Tokenizer)
 	return b.String()
 }
 

@@ -2,6 +2,7 @@ package coefficient
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -19,6 +20,13 @@ type Point struct {
 	// HostCPU is the host CPU family of the deployment's node packaging, or "" when the chip
 	// states none.
 	HostCPU string
+	// Tokenizer is the SHA-256 of the model's tokenizer file as its catalog entry pins it, or "" when
+	// the entry pins none.
+	Tokenizer string
+	// SameCheckpoint are the other catalog names of the model's checkpoint: entries whose graph is
+	// the model's in every field but the name. A model-scoped entry names a checkpoint by one of its
+	// catalog names, and covers the checkpoint under any of them (design §9).
+	SameCheckpoint []string
 }
 
 // Admits reports whether the scope covers the point. A dimension the scope does not state
@@ -30,7 +38,7 @@ func (s Scope) Admits(p Point) bool {
 	if len(s.Hardware) > 0 && !containsFold(s.Hardware, p.Hardware) {
 		return false
 	}
-	if len(s.Model) > 0 && !containsFold(s.Model, p.Model) {
+	if len(s.Model) > 0 && !containsFold(s.Model, p.Model) && !slices.ContainsFunc(p.SameCheckpoint, func(m string) bool { return containsFold(s.Model, m) }) {
 		return false
 	}
 	if len(s.TP) > 0 && !containsInt(s.TP, p.TP) {
@@ -48,6 +56,9 @@ func (s Scope) Admits(p Point) bool {
 	if len(s.HostCPU) > 0 && (p.HostCPU == "" || !containsFold(s.HostCPU, p.HostCPU)) {
 		return false
 	}
+	if len(s.Tokenizer) > 0 && (p.Tokenizer == "" || !containsFold(s.Tokenizer, p.Tokenizer)) {
+		return false
+	}
 	return true
 }
 
@@ -63,11 +74,12 @@ func (s Scope) Admits(p Point) bool {
 //     lists disjoint or identical.
 //
 // The model comes first, as the cost model's lookup has always had it: a value fitted on one
-// model is a narrower claim than a part-wide one, whichever part it names. Then the chip, the
+// model is a narrower claim than a part-wide one, whichever part it names. The tokenizer is next:
+// a value that holds for one tokenizer is narrower than one for every model. Then the chip, the
 // layout widths (tp, ep), the nodes spanned, the fabric, and last the host CPU, which narrows a
 // value the GPU-side dimensions have already placed. Two entries equal on every dimension are
 // not ordered either.
-var PrecedenceOrder = []string{"model", "hardware", "tp", "ep", "nodes_spanned", "fabric", "host_cpu"}
+var PrecedenceOrder = []string{"model", "tokenizer", "hardware", "tp", "ep", "nodes_spanned", "fabric", "host_cpu"}
 
 // ComparePrecedence orders two scopes by PrecedenceOrder. It returns -1 when a is chosen
 // over b, +1 when b is chosen over a, and ordered=false when the order does not choose.
@@ -77,6 +89,8 @@ func ComparePrecedence(a, b Scope) (cmp int, ordered bool) {
 		switch dim {
 		case "model":
 			sa, sb = a.Model, b.Model
+		case "tokenizer":
+			sa, sb = a.Tokenizer, b.Tokenizer
 		case "hardware":
 			sa, sb = a.Hardware, b.Hardware
 		case "tp":

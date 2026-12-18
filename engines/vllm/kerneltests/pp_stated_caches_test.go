@@ -53,7 +53,7 @@ func truncated(t testing.TB, in Inputs, lo, hi int) Inputs {
 }
 
 // ppSplit is get_pp_indices: layers // pp each, the remainder one layer apiece to the stages
-// second-to-last backwards (vllm/distributed/utils.py:211-265).
+// second-to-last backwards (vllm/distributed/utils.py:211-265@3b3ffc97).
 func ppSplit(layers, pp int) []int {
 	n := make([]int, pp)
 	for i := range n {

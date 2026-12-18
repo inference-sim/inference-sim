@@ -2,10 +2,12 @@ package cmd
 
 import (
 	"runtime/debug"
+	"strings"
 
 	"github.com/sirupsen/logrus"
 
 	sim "github.com/inference-sim/inference-sim/sim"
+	"github.com/inference-sim/inference-sim/substrate/contracts/plugin/pluginrecord"
 )
 
 // kernelProvenance is each opened pool's kernel evidence (#1942), keyed by pool role: the
@@ -52,6 +54,19 @@ func versionsFrom(info *debug.BuildInfo) *sim.BuildVersions {
 	if info == nil {
 		return v
 	}
+	// In a binary whose main module is another, a plugin binary (#2888 H2, H3), BLIS is a
+	// dependency: its version is its own module entry's, and the VCS settings and an -ldflags
+	// revision are the main module's, never BLIS's.
+	if info.Main.Path != "" {
+		if blis, ok := pluginrecord.BLISModule(info); ok && blis.Path != info.Main.Path {
+			v.BLIS = depVersion(&blis)
+			if pluginrecord.LocalReplacement(blis) {
+				v.BLIS = blis.Version + "+replace:local" // a host path is never a Result value
+			}
+			v.Kernel, v.Schemas = v.BLIS, v.BLIS
+			return v
+		}
+	}
 	if info.Main.Version != "" {
 		v.BLIS = info.Main.Version // empty when built from a file list (go build main.go)
 	}
@@ -66,9 +81,13 @@ func versionsFrom(info *debug.BuildInfo) *sim.BuildVersions {
 			}
 		}
 	}
-	if revision != "" {
+	// A package build's pseudo-version (under the pinned release in go.mod) already names the revision and the dirty tree,
+	// v0.22.1-0.<time>-<rev12>+dirty, so the revision is appended only where it is not there.
+	named := len(revision) >= 12 && strings.Contains(v.BLIS, revision[:12])
+	switch {
+	case revision != "" && !named:
 		v.BLIS += "+" + revision + dirty
-	} else if buildRevision != "" {
+	case revision == "" && buildRevision != "":
 		v.BLIS += "+" + buildRevision
 	}
 	// The cost model and the contracts are packages of this module (M3.2), so the kernel and

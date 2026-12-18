@@ -17,7 +17,7 @@ import (
 	"github.com/inference-sim/inference-sim/engines/vllm/internal/upstream"
 )
 
-// eosToken is tests/v1/core/utils.py:49@4ba787ec, which the GPU mock samples last.
+// eosToken is tests/v1/core/utils.py:54@3b3ffc97, which the GPU mock samples last.
 const eosToken = 50256
 
 type scenario struct {
@@ -35,7 +35,15 @@ type scenario struct {
 		PipelineParallelSize int   `json:"pipeline_parallel_size"`
 		AsyncScheduling      bool  `json:"async_scheduling"`
 		UseV2ModelRunner     bool  `json:"use_v2_model_runner"`
-		Speculative          *struct {
+		// SchedulerConfig holds the SchedulerConfig fields the scenario states by name, as the
+		// oracle hands them to vLLM's SchedulerConfig (oracle/run_enginecore.py).
+		SchedulerConfig struct {
+			// PrefillScheduleInterval is scheduler_config.prefill_schedule_interval, which
+			// EngineCore's _should_throttle_prefills reads (vllm/v1/engine/core.py:281,
+			// 706-710@3b3ffc97).
+			PrefillScheduleInterval int `json:"prefill_schedule_interval"`
+		} `json:"scheduler_config"`
+		Speculative *struct {
 			Method    string `json:"method"`
 			NumTokens int    `json:"num_speculative_tokens"`
 			Draft     string `json:"draft"`
@@ -167,14 +175,14 @@ func run(t *testing.T, sc scenario) trace {
 	var spec sched.Spec
 	if sp := c.Speculative; sp != nil {
 		spec = sched.ResolveSpec(sched.SpecOptions{Method: sp.Method, NumTokens: sp.NumTokens,
-			NextnPredictLayers: draftNextnLayers(t, sp.Draft)})
+			NextnPredictLayers: draftNextnLayers(t, sp.Draft), DraftModelType: draftModelType(t, sp.Draft)})
 	}
-	queue := MaxConcurrentBatches(pp, c.AsyncScheduling, c.UseV2ModelRunner)
+	queue := MaxConcurrentBatches(pp, c.AsyncScheduling)
 	s, err := sched.New(sched.Config{
 		MaxNumSeqs: c.MaxNumSeqs, MaxNumBatchedTokens: c.MaxNumBatchedTokens, BlockSize: c.BlockSize,
 		NumBlocks: c.NumBlocks, MaxModelLen: maxLen, LongPrefillTokenThreshold: c.LongPrefillTokenThreshold,
 		EnableChunkedPrefill: c.EnableChunkedPrefill == nil || *c.EnableChunkedPrefill, Policy: sched.Policy(c.SchedulingPolicy), EnablePrefixCaching: c.EnablePrefixCaching,
-		ReserveFullSequence: true, Async: c.AsyncScheduling, DecodeStagger: pp, UseV2ModelRunner: c.UseV2ModelRunner,
+		ReserveFullSequence: true, Async: c.AsyncScheduling, DecodeStagger: pp, SkipIdleSteps: pp > 1, PipelineParallelSize: pp, PPMicrobatchMinTokens: 4096,
 		Spec: spec, MaxConcurrentBatches: queue,
 	})
 	if err != nil {
@@ -182,7 +190,7 @@ func run(t *testing.T, sc scenario) trace {
 	}
 	gpu := &mockGPU{outputs: map[string][]int64{}, sampled: map[string]int{}, accepted: map[string][]int{},
 		verified: map[string]int{}, async: c.AsyncScheduling}
-	core := &Core{Sched: s, QueueSize: queue, GPU: gpu}
+	core := &Core{Sched: s, QueueSize: queue, GPU: gpu, PrefillScheduleInterval: c.SchedulerConfig.PrefillScheduleInterval}
 	reqs := append(sc.Requests[:0:0], sc.Requests...)
 	sort.SliceStable(reqs, func(i, j int) bool {
 		if reqs[i].ArrivalStep != reqs[j].ArrivalStep {
@@ -225,7 +233,7 @@ func run(t *testing.T, sc scenario) trace {
 		}
 		res := core.Step()
 		if spec.NumTokens > 0 && !c.AsyncScheduling && res.Executed && res.Scheduled != nil {
-			// EngineCore.post_step (core.py:689-696): without async scheduling, the drafter's
+			// EngineCore.post_step (engine/core.py:765-772@3b3ffc97): without async scheduling, the drafter's
 			// proposals reach the scheduler after a step that ran, num_speculative_tokens for
 			// every request it ran, as the oracle's drafter mock proposes them.
 			drafts := map[string][]int64{}
@@ -388,7 +396,7 @@ func checkProvenance(t *testing.T, scenarioPath string, tr trace) {
 	p := tr.Provenance
 	for _, c := range []struct{ field, got, want string }{
 		{"scenario_sha256", p.ScenarioSHA256, hex.EncodeToString(sum[:])},
-		{"vllm_version", strings.SplitN(p.VLLMVersion, "+", 2)[0], upstream.OracleVersion},
+		{"vllm_version", p.VLLMVersion, upstream.OracleWheelVersion},
 		{"vllm_commit", p.VLLMCommit, upstream.OracleCommit},
 		{"mock_version", p.MockVersion, mocks.Version},
 	} {
@@ -414,7 +422,7 @@ func readJSON(t *testing.T, path string, v any) {
 }
 
 // TestEngineCoreAgainstVLLM runs every tier-3 scenario (oracle/scenarios-t3) through Core
-// and compares it, batch by batch and step by step, with the trace vLLM v0.32.0's own
+// and compares it, batch by batch and step by step, with the trace vLLM 3b3ffc97's own
 // EngineCore.step_with_batch_queue produced (testdata/golden/<name>.json). The target is
 // zero mismatches.
 func TestEngineCoreAgainstVLLM(t *testing.T) {
@@ -431,11 +439,11 @@ func TestEngineCoreAgainstVLLM(t *testing.T) {
 			readJSON(t, filepath.Join("testdata", "golden", name+".json"), &want)
 			checkProvenance(t, path, want)
 			got := run(t, sc)
-			if q := MaxConcurrentBatches(max(sc.Config.PipelineParallelSize, 1), sc.Config.AsyncScheduling, sc.Config.UseV2ModelRunner); q != want.Provenance.Engine.MaxConcurrentBatches {
+			if q := MaxConcurrentBatches(max(sc.Config.PipelineParallelSize, 1), sc.Config.AsyncScheduling); q != want.Provenance.Engine.MaxConcurrentBatches {
 				t.Fatalf("max_concurrent_batches: vLLM %d, blis-vllm %d", want.Provenance.Engine.MaxConcurrentBatches, q)
 			}
 			if d := earliestDivergence(want, got); d != "" {
-				t.Fatalf("earliest divergence from vLLM v0.33.0: %s", d)
+				t.Fatalf("earliest divergence from vLLM 3b3ffc97: %s", d)
 			}
 		})
 	}
@@ -464,7 +472,7 @@ func TestEngineCoreFuzzCorpusAgainstVLLM(t *testing.T) {
 		if d := earliestDivergence(want, run(t, sc)); d != "" {
 			mismatches++
 			if mismatches <= 20 {
-				t.Errorf("%s: earliest divergence from vLLM v0.33.0: %s", name, d)
+				t.Errorf("%s: earliest divergence from vLLM 3b3ffc97: %s", name, d)
 			}
 		}
 	}
@@ -486,7 +494,7 @@ func TestScenarioFromEnv(t *testing.T) {
 	var want trace
 	readJSON(t, tp, &want)
 	if d := earliestDivergence(want, run(t, sc)); d != "" {
-		t.Fatalf("earliest divergence from vLLM v0.33.0: %s", d)
+		t.Fatalf("earliest divergence from vLLM 3b3ffc97: %s", d)
 	}
 }
 
@@ -502,4 +510,19 @@ func draftNextnLayers(t *testing.T, draft string) int {
 	}
 	readJSON(t, filepath.Join("..", "..", "oracle", "drafts", draft, "config.json"), &c)
 	return c.Layers
+}
+
+// draftModelType is a drafter checkpoint's model_type (oracle/drafts/<name>), "" for none: a
+// minimax_m3_mtp drafter is single-module MTP whatever its module count
+// (use_multi_module_mtp, vllm/config/speculative.py:2132-2146@3b3ffc97).
+func draftModelType(t *testing.T, draft string) string {
+	t.Helper()
+	if draft == "" {
+		return ""
+	}
+	var c struct {
+		ModelType string `json:"model_type"`
+	}
+	readJSON(t, filepath.Join("..", "..", "oracle", "drafts", draft, "config.json"), &c)
+	return c.ModelType
 }

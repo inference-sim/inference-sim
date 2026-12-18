@@ -97,7 +97,7 @@ MUTANTS = [
     ("M39", "BlockRemoved on eviction", "core/kv/pool.go",
      "\tif p.events != nil {\n\t\t*p.events = append(*p.events, Event{Removed: true,", "\tif false {\n\t\t*p.events = append(*p.events, Event{Removed: true,"),
     ("M40", "BlockStored adapter name", "core/sched/scheduler.go",
-     "return kv.StoredRun{Tokens: r.allTokens(), LoRA: r.LoRAName}", "return kv.StoredRun{Tokens: r.allTokens()}"),
+     "Tokens: r.Prompt, Output: r.Output, LoRA: r.LoRAName,", "Tokens: r.Prompt, Output: r.Output,"),
     # Hybrid KV cache (full attention with sliding windows).
     ("M41", "sliding window skipped tokens", "core/kv/manager.go",
      "\treturn max(0, computed-g.spec.Window+1-g.extraRetained)\n", "\treturn max(0, computed-g.spec.Window-g.extraRetained)\n"),
