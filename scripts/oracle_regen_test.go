@@ -9,6 +9,8 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"gopkg.in/yaml.v3"
 )
 
 func gz(t *testing.T, raw []byte, gnu bool) []byte {
@@ -130,35 +132,55 @@ func TestOracleRegenWorkflow_WritesWhatTheChecksCheck(t *testing.T) {
 		return string(b)
 	}
 	regen := read(".github/workflows/oracle-regen.yml")
-	checks := read(".github/workflows/oracle-vllm.yml") + read(".github/workflows/engine-agreement.yml")
 
-	sources := map[string]string{"vllm": "vllm-engine-source", "sglang": "sglang-source"}
-	expand := func(s, engine string) string {
-		s = strings.ReplaceAll(s, "${{ matrix.source }}", sources[engine])
-		return strings.ReplaceAll(s, "${{ matrix.engine }}", engine)
+	// Each check job's oracle commands, by the directory they run in (the job's, else the workflow's).
+	checks := map[string]string{}
+	for _, f := range []string{".github/workflows/oracle-vllm.yml", ".github/workflows/engine-agreement.yml"} {
+		w := parseWorkflow(t, read(f))
+		for _, j := range w.Jobs {
+			checks[j.dir(w)] += j.runs()
+		}
 	}
+	w := parseWorkflow(t, regen)
 	oracle := regexp.MustCompile(`python -I (oracle/\S+\.py) (\S+)`)
 	stored := regexp.MustCompile(`oracle_regen_store\.py" "\S+" (\S+) `)
 	n := 0
-	for _, line := range strings.Split(regen, "\n") {
-		engines := []string{"vllm"}
-		if strings.Contains(line, "matrix.") {
-			engines = []string{"vllm", "sglang"}
+	engines := map[string]bool{}
+	for name, j := range w.Jobs {
+		// One binding per matrix entry, read from the workflow itself, so the source each entry
+		// states is the one held to its engine's check job.
+		bindings := j.Strategy.Matrix.Include
+		if len(bindings) == 0 {
+			bindings = []map[string]string{{}}
 		}
-		for _, e := range engines {
-			l := expand(line, e)
-			if m := oracle.FindStringSubmatch(l); m != nil {
-				n++
-				if !strings.Contains(checks, "python -I "+m[1]+" "+m[2]) {
-					t.Errorf("the regen workflow runs %s %s, which no check job runs", m[1], m[2])
+		for _, b := range bindings {
+			expand := func(s string) string {
+				for k, v := range b {
+					s = strings.ReplaceAll(s, "${{ matrix."+k+" }}", v)
+				}
+				return s
+			}
+			dir := expand(j.dir(w))
+			if strings.HasPrefix(dir, "engines/") {
+				engines[strings.TrimPrefix(dir, "engines/")] = true
+			}
+			for _, line := range strings.Split(expand(j.runs()), "\n") {
+				if m := oracle.FindStringSubmatch(line); m != nil {
+					n++
+					if !strings.Contains(checks[dir], "python -I "+m[1]+" "+m[2]+" ") {
+						t.Errorf("%s runs %s %s in %s, which no check job running in %s runs", name, m[1], m[2], dir, dir)
+					}
+				}
+				if m := stored.FindStringSubmatch(line); m != nil {
+					if _, err := os.Stat(filepath.Join("..", dir, m[1])); err != nil {
+						t.Errorf("%s stores %s, which is not a committed file of %s", name, m[1], dir)
+					}
 				}
 			}
-			if m := stored.FindStringSubmatch(l); m != nil {
-				if _, err := os.Stat(filepath.Join("..", "engines", e, m[1])); err != nil {
-					t.Errorf("the regen workflow stores %s, which is not a committed file of engines/%s", m[1], e)
-				}
-			}
 		}
+	}
+	if !engines["vllm"] || !engines["sglang"] {
+		t.Errorf("the regen workflow records for the engines %v, want vllm and sglang", engines)
 	}
 	if n < 6 {
 		t.Fatalf("found %d oracle commands in oracle-regen.yml, want the attention, blocksize and agreement ones", n)
@@ -177,4 +199,54 @@ func TestOracleRegenWorkflow_WritesWhatTheChecksCheck(t *testing.T) {
 	if strings.Contains(regen, "contents: write") || strings.Contains(regen, "persist-credentials: true") {
 		t.Error("the regen workflow must not be able to push")
 	}
+}
+
+type workflowDoc struct {
+	Defaults struct {
+		Run struct {
+			WorkingDirectory string `yaml:"working-directory"`
+		} `yaml:"run"`
+	} `yaml:"defaults"`
+	Jobs map[string]workflowJob `yaml:"jobs"`
+}
+
+type workflowJob struct {
+	Defaults struct {
+		Run struct {
+			WorkingDirectory string `yaml:"working-directory"`
+		} `yaml:"run"`
+	} `yaml:"defaults"`
+	Strategy struct {
+		Matrix struct {
+			Include []map[string]string `yaml:"include"`
+		} `yaml:"matrix"`
+	} `yaml:"strategy"`
+	Steps []struct {
+		Run string `yaml:"run"`
+	} `yaml:"steps"`
+}
+
+func (j workflowJob) dir(w workflowDoc) string {
+	if d := j.Defaults.Run.WorkingDirectory; d != "" {
+		return d
+	}
+	return w.Defaults.Run.WorkingDirectory
+}
+
+func (j workflowJob) runs() string {
+	var b strings.Builder
+	for _, s := range j.Steps {
+		b.WriteString(s.Run)
+		b.WriteString("\n")
+	}
+	return b.String()
+}
+
+func parseWorkflow(t *testing.T, src string) workflowDoc {
+	t.Helper()
+	var w workflowDoc
+	if err := yaml.Unmarshal([]byte(src), &w); err != nil {
+		t.Fatal(err)
+	}
+	return w
 }
