@@ -196,9 +196,9 @@ func (a *DirectActuator) scaleUp(d ScaleDecision) error {
 	return lastErr
 }
 
-// queuePending queues one replica of d in the placement manager's pending queue, unless the queue
-// already holds as many placements for the same model and variant as d's remaining demand asks
-// for. It reports whether it queued one.
+// queuePending reports whether it queued a replica of d. Only placements for
+// the same model and variant count toward d's remaining demand. A startup pod
+// waiting for any GPU type cannot cover a request for a specific GPU type.
 func (a *DirectActuator) queuePending(id InstanceID, d ScaleDecision, gpus int, cause error) bool {
 	waiting := 0
 	for _, p := range a.cluster.placement.Pending() {
