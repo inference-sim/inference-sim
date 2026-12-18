@@ -332,7 +332,16 @@ func tieringSeries(b *bytes.Buffer, ems []sim.EngineMetrics, model string) {
 		}
 	}
 	for _, name := range order {
-		fmt.Fprintf(b, "# TYPE %s %s\n", name, kind[name])
+		// A counter's sample is <family>_total, so its TYPE line names the sample (with _total), as
+		// vLLM's prometheus_client does and offloadSeries does for vllm:kv_offload_total_bytes_total;
+		// naming the bare family would make a parser read the _total sample as UNTYPED. A gauge's
+		// sample is the family itself and a clock histogram publishes <family>_count under a <family>
+		// histogram TYPE line, both of which already match the sample a parser sees.
+		typeName := name
+		if kind[name] == "counter" {
+			typeName += "_total"
+		}
+		fmt.Fprintf(b, "# TYPE %s %s\n", typeName, kind[name])
 		for k, e := range ems {
 			for _, f := range e.OffloadTiering {
 				if f.Name != name {

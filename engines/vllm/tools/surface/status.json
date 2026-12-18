@@ -1102,11 +1102,9 @@
    "why": "emitted by the store-backpressure detector, whose EMA clocks on virtual time (decay, cooldown); refused on #2484 as every tier's store backpressure is (secondary_tier:fs/obj/p2p)"
   },
   "metric_family:vllm:kv_offload_tiering_cascade_job_failures": {
-   "status": "modelled",
-   "evidence": [
-    "core/vllm/testdata/golden-tiering-metrics/tiering-fs-cascade-promote.metrics.json",
-    "oracle/scenarios/offloading-tiering"
-   ]
+   "status": "refused",
+   "issue": "https://github.com/inference-sim/inference-sim/issues/2607",
+   "why": "the tiering tracker computes this family, but the oracle scenarios (oracle/scenarios/offloading-tiering) do not exercise a cascade (primary->secondary store) failure, so no golden sample diff-validates it against vLLM; refused until a golden that exercises it lands (#2607)"
   },
   "metric_family:vllm:kv_offload_tiering_chunk_hits": {
    "status": "modelled",
@@ -1130,11 +1128,9 @@
    ]
   },
   "metric_family:vllm:kv_offload_tiering_deferred_release_hold_seconds": {
-   "status": "modelled",
-   "evidence": [
-    "core/vllm/testdata/golden-tiering-metrics/tiering-fs-cascade-promote.metrics.json",
-    "oracle/scenarios/offloading-tiering"
-   ]
+   "status": "refused",
+   "issue": "https://github.com/inference-sim/inference-sim/issues/2607",
+   "why": "the tiering tracker computes this family, but the oracle scenarios (oracle/scenarios/offloading-tiering) do not exercise a deferred write-release hold, so no golden sample diff-validates it against vLLM; refused until a golden that exercises it lands (#2607)"
   },
   "metric_family:vllm:kv_offload_tiering_lookup_async_delay_seconds": {
    "status": "modelled",
@@ -1175,18 +1171,14 @@
    ]
   },
   "metric_family:vllm:kv_offload_tiering_promotion_allocation_failures": {
-   "status": "modelled",
-   "evidence": [
-    "core/vllm/testdata/golden-tiering-metrics/tiering-fs-cascade-promote.metrics.json",
-    "oracle/scenarios/offloading-tiering"
-   ]
+   "status": "refused",
+   "issue": "https://github.com/inference-sim/inference-sim/issues/2607",
+   "why": "the tiering tracker computes this family, but the oracle scenarios (oracle/scenarios/offloading-tiering) do not exercise a promotion that cannot allocate a primary chunk, so no golden sample diff-validates it against vLLM; refused until a golden that exercises it lands (#2607)"
   },
   "metric_family:vllm:kv_offload_tiering_promotion_job_failures": {
-   "status": "modelled",
-   "evidence": [
-    "core/vllm/testdata/golden-tiering-metrics/tiering-fs-cascade-promote.metrics.json",
-    "oracle/scenarios/offloading-tiering"
-   ]
+   "status": "refused",
+   "issue": "https://github.com/inference-sim/inference-sim/issues/2607",
+   "why": "the tiering tracker computes this family, but the oracle scenarios (oracle/scenarios/offloading-tiering) do not exercise a promotion (secondary->primary load) failure, so no golden sample diff-validates it against vLLM; refused until a golden that exercises it lands (#2607)"
   },
   "metric_family:vllm:kv_offload_tiering_promotion_latency_seconds": {
    "status": "modelled",

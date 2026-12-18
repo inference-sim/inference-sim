@@ -366,6 +366,14 @@ func (g *DPGroup) schedule(now engine.Time) (engine.Batch, error) {
 		res := e.core.StepEnd(st.Step)
 		steps[i].Step = res
 		e.finishStep(*res.Processed, nil, nil, res.Finished, now)
+		if e.off != nil {
+			// This rank applied an empty step here instead of through Complete (apply), so its
+			// OnStepEnd tiering fold is skipped; fold its get_stats so a trailing cascade reaches the
+			// rank's /metrics, as Engine's synchronous admit branch and batch-queue drainEmpty do.
+			// Metrics-only (tierSet.foldStats); a rank's non-empty step folds through apply in
+			// Complete, so there is no double-fold.
+			e.off.tiers.foldStats()
+		}
 		// A request this step ended without running it (a failed pull under kv_load_failure_policy
 		// "fail") finishes in the iteration's batch, as Engine.Schedule reports it.
 		e.emptyFinished = append(e.emptyFinished, res.Finished...)
@@ -742,6 +750,13 @@ func (g *DPGroup) RankKVCacheCapacity(rank int) kv.Capacity { return g.ranks[ran
 // and its logger publishes under that engine's index.
 func (g *DPGroup) RankOffloadMetrics(rank int) ([]string, []map[string]string, int64, int64) {
 	return g.ranks[rank].e.OffloadMetrics()
+}
+
+// RankOffloadTieringMetrics is one rank's OffloadTieringMetrics: each rank's engine core runs its own
+// tiering manager, which publishes its own series under that engine's index (vLLM labels each DP
+// engine core's connector stats with its engine, v1/metrics/loggers.py:1214-1216@3b3ffc97).
+func (g *DPGroup) RankOffloadTieringMetrics(rank int) []engine.Family {
+	return g.ranks[rank].e.OffloadTieringMetrics()
 }
 
 // StepDue reports whether a lockstep iteration would run at now: the group has work on ANY rank

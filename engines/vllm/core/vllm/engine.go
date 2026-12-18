@@ -591,6 +591,15 @@ func (e *Engine) drainEmpty(at engine.Time) {
 		res := e.core.StepEnd(core.StepResult{})
 		e.emptyFinished = append(e.emptyFinished, res.Finished...)
 		e.finishStep(*res.Processed, nil, nil, res.Finished, at)
+		if e.off != nil {
+			// The batch-queue path (async scheduling or PP) applies an empty step here instead of
+			// through Complete, so its OnStepEnd tiering fold is otherwise skipped; vLLM folds
+			// get_kv_connector_stats in every update_from_output, the empty ones included
+			// (v1/core/sched/scheduler.py:2931-2933@3b3ffc97). Fold the step's get_stats so a trailing
+			// cascade reaches /metrics, as the synchronous admit branch does. Metrics-only
+			// (tierSet.foldStats); non-empty steps fold through Complete, so there is no double-fold.
+			e.off.tiers.foldStats()
+		}
 	}
 }
 

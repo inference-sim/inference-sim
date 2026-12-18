@@ -53,7 +53,7 @@ func TestTieringSeries_ReachTheServedMetrics(t *testing.T) {
 		t.Fatalf("no non-trivial vllm:kv_offload_tiering_chunk_queries_total in any served scrape:\n%s", text)
 	}
 	for _, want := range []string{
-		"# TYPE vllm:kv_offload_tiering_chunk_queries counter",
+		"# TYPE vllm:kv_offload_tiering_chunk_queries_total counter",
 		"# TYPE vllm:kv_offload_tiering_primary_write_usage_perc gauge",
 		"vllm:kv_offload_tiering_lookup_sync_delay_seconds_count{",
 	} {
