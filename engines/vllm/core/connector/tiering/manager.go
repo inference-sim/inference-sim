@@ -1234,6 +1234,13 @@ func (m *Manager) OnResetFlushed() { m.promotionsHeld = false }
 // InFlight is the number of jobs between the primary and the secondary tiers.
 func (m *Manager) InFlight() int { return len(m.jobs) }
 
+// ParentFor is the ParentManager handle the manager passes tier i when it serves external requests
+// (_SecondaryTierFacingParent, kv_offload/tiering/manager.py:379-416@3b3ffc97): calls on it exclude
+// tier i from the fan-out. The engine only ever reaches it inside a tier's serve_external_requests;
+// the FID-5 direct interface replay (fid5_test.go) uses it to drive the ParentManager interface in
+// orderings the engine never makes, as vLLM's drive_tiering_interface.py drives its own.
+func (m *Manager) ParentFor(i int) Parent { return m.parents[i] }
+
 // tierParent is _SecondaryTierFacingParent (kv_offload/tiering/manager.py:379-416@3b3ffc97).
 type tierParent struct {
 	m      *Manager

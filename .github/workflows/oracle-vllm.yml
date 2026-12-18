@@ -489,6 +489,38 @@ jobs:
           python -I oracle/drive_connector.py vllm-source oracle/scenarios-fid5-connector oracle/out/fid5-connector \
             --check "$RUNNER_TEMP/golden-fid5-connector" || status=1
           exit $status
+      # FID-5 (design §7.6): the offload tiering framework's two interfaces, ParentManager
+      # (kv_offload/tiering/manager.py:379@3b3ffc97) and SecondaryTierManager (tiering/base.py:254@3b3ffc97),
+      # traced at the interface. Recorded: the calls a real engine makes on each secondary tier over the
+      # offloading-with-tiers scenarios, observed (oracle/tiering_interface.py, sys.monitoring, nothing
+      # replaced); shape-checked only, the tier decisions are TestTieringTracesReplayEqual at the step
+      # level. Direct: this repository's driver drives the parent and tier interfaces in orderings no
+      # feature makes (oracle/scenarios-fid5-tiering). Each must equal its committed trace, which
+      # core/connector/tiering's fid5_test.go replays against the port. While the goldens are pending
+      # (golden-fid5-tiering.pending.json), --check writes the traces and compares nothing.
+      - name: the tiering interface traces are vLLM's own calls and answers
+        env:
+          ORACLE_LOCKFILE: ${{ github.workspace }}/engines/vllm/oracle-env.lock
+          ORACLE_MODEL: ${{ github.workspace }}/engines/vllm/oracle-model
+          ORACLE_MODEL_REVISION: 27dcfa74d334bc871f3234de431e71c6eeba5dd6
+          HF_HUB_OFFLINE: "1"
+          VLLM_ALLOW_LONG_MAX_MODEL_LEN: "1"
+        run: |
+          mkdir -p oracle/out/fid5-tiering "$RUNNER_TEMP/golden-fid5-tiering"
+          if [ -d core/connector/tiering/testdata/golden-fid5-tiering ]; then
+            python3 -I oracle/goldengz.py unpack core/connector/tiering/testdata/golden-fid5-tiering "$RUNNER_TEMP/golden-fid5-tiering"
+          fi
+          # While the goldens are pending (golden-fid5-tiering.pending.json committed, no trace yet),
+          # carry the marker beside the unpacked dir so --check writes the traces and compares nothing.
+          if [ -f core/connector/tiering/testdata/golden-fid5-tiering.pending.json ]; then
+            cp core/connector/tiering/testdata/golden-fid5-tiering.pending.json "$RUNNER_TEMP/golden-fid5-tiering.pending.json"
+          fi
+          status=0
+          python -I oracle/run_tiering_interface.py vllm-source oracle/out/fid5-tiering oracle/scenarios/offloading-tiering \
+            --check "$RUNNER_TEMP/golden-fid5-tiering" || status=1
+          python -I oracle/drive_tiering_interface.py vllm-source oracle/scenarios-fid5-tiering oracle/out/fid5-tiering \
+            --check "$RUNNER_TEMP/golden-fid5-tiering" || status=1
+          exit $status
       # Tier 4: vLLM's real SimpleCPUOffloadConnector scheduler side (SimpleCPUOffloadScheduler over
       # its own core BlockPool + KVCacheCoordinator), the worker mocked, on every simplecpu scenario
       # (eager/lazy x cpu/disk, #2604 / #3114). The generate step always runs before the upload, so a
