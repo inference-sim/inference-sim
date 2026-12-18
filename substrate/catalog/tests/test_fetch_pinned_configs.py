@@ -205,3 +205,56 @@ def test_the_token_is_sent_for_config_files_and_not_for_headers(tmp_path):
     assert not bad and not unfetched and sorted(fetched) == ["m", "m (headers)"]
     assert auth["config.json"] == "Bearer secret"
     assert auth["model-1.safetensors"] is None and auth["model.safetensors.index.json"] is None
+
+
+class _Resp:
+    def __init__(self, body):
+        self.body = body
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+    def read(self):
+        return self.body
+
+
+def _rate_limited(n, after=None):
+    """An opener that answers 429 n times (with Retry-After `after`, if given), then the body."""
+    calls = []
+
+    def opener(req, timeout=0):
+        calls.append(req.full_url)
+        if len(calls) <= n:
+            raise urllib.error.HTTPError(req.full_url, 429, "Too Many Requests",
+                                         {"Retry-After": after} if after else {}, None)
+        return _Resp(b"ok")
+    return opener, calls
+
+
+def test_a_rate_limited_fetch_is_waited_out_without_spending_its_retries():
+    waits = []
+    opener, calls = _rate_limited(5)
+    assert fp.fetch("https://h/u", opener, retries=1, sleep=waits.append) == b"ok"
+    assert len(calls) == 6
+    assert waits == [5.0, 10.0, 20.0, 40.0, 80.0]
+
+
+def test_a_rate_limit_honors_retry_after_and_the_cap():
+    waits = []
+    opener, _ = _rate_limited(2, after="7")
+    assert fp.fetch("https://h/u", opener, sleep=waits.append) == b"ok"
+    assert waits == [7.0, 7.0]
+    waits.clear()
+    opener, _ = _rate_limited(1, after="9999")
+    assert fp.fetch("https://h/u", opener, sleep=waits.append) == b"ok"
+    assert waits == [fp.RATE_LIMIT_MAX_WAIT]
+
+
+def test_a_rate_limit_that_never_lifts_ends_as_a_network_failure():
+    waits = []
+    opener, calls = _rate_limited(10 ** 6)
+    assert fp.fetch("https://h/u", opener, retries=2, sleep=waits.append) is None
+    assert len(calls) == fp.RATE_LIMIT_WAITS + 2

@@ -52,12 +52,32 @@ def url_of(source: dict) -> str:
     return f"{HOST}/{source['repo']}/resolve/{source['revision']}/{source.get('path', 'config.json')}"
 
 
+# A rate-limited request (HTTP 429) is waited out, not counted as a network failure: a checkpoint of
+# 131 shards is 262 header requests, which an anonymous client can run into, and a model whose
+# headers are not fetched loses every agreement verdict for want of its configuration.
+RATE_LIMIT_WAITS = 8
+RATE_LIMIT_MAX_WAIT = 120
+
+
+def rate_limit_wait(err: urllib.error.HTTPError, waited: int) -> float:
+    """Seconds to wait before retrying a 429: the server's Retry-After when it states seconds, else a
+    doubling backoff from 5 s, each capped at RATE_LIMIT_MAX_WAIT."""
+    after = (err.headers or {}).get("Retry-After", "") if hasattr(err, "headers") else ""
+    if str(after).strip().isdigit():
+        return min(float(after), RATE_LIMIT_MAX_WAIT)
+    return min(5.0 * 2 ** waited, RATE_LIMIT_MAX_WAIT)
+
+
 def fetch(url: str, opener=urllib.request.urlopen, retries: int = 3,
-          span: tuple[int, int] | None = None, token: str | None = None) -> bytes | int | None:
+          span: tuple[int, int] | None = None, token: str | None = None,
+          sleep=None) -> bytes | int | None:
     """The file's bytes, or bytes span[0] to span[1] inclusive by range request; the HTTP status
-    for a refusal (401, 403, 404); None after the network failed `retries` times. `token`, where
-    given, is sent as a bearer token (the nightly job's, for a gated repository)."""
-    for attempt in range(retries):
+    for a refusal (401, 403, 404); None after the network failed `retries` times, or the server
+    rate-limited the request RATE_LIMIT_WAITS times. `token`, where given, is sent as a bearer token
+    (the nightly job's, for a gated repository)."""
+    sleep = sleep or time.sleep
+    attempt = waited = 0
+    while attempt < retries:
         try:
             req = urllib.request.Request(url)
             if span:
@@ -69,11 +89,19 @@ def fetch(url: str, opener=urllib.request.urlopen, retries: int = 3,
         except urllib.error.HTTPError as e:
             if e.code in (401, 403, 404):
                 return e.code
+            if e.code == 429 and waited < RATE_LIMIT_WAITS:
+                wait = rate_limit_wait(e, waited)
+                waited += 1
+                print(f"fetch {url}: rate-limited; waiting {wait:.0f} s ({waited} of {RATE_LIMIT_WAITS})",
+                      file=sys.stderr)
+                sleep(wait)
+                continue
             err = e
         except (urllib.error.URLError, TimeoutError, OSError) as e:
             err = e
-        print(f"fetch {url}: {err}; attempt {attempt + 1} of {retries}", file=sys.stderr)
-        time.sleep(2 * (attempt + 1))
+        attempt += 1
+        print(f"fetch {url}: {err}; attempt {attempt} of {retries}", file=sys.stderr)
+        sleep(2 * attempt)
     return None
 
 
