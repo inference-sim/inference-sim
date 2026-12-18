@@ -178,7 +178,7 @@ func stackCommit(t *testing.T, kind string) string {
 // commit stack.json pins and of the committed cases.
 func agreementSpace(t *testing.T, engine string) (agreementCases, map[string]agreementVerdict, agreementVerdicts) {
 	t.Helper()
-	dir := filepath.Join("..", "engines", engine, "oracle", "agreement")
+	dir := agreementDir(engine)
 	raw := readMaybeGz(t, filepath.Join(dir, "cases.json"))
 	var cases agreementCases
 	if err := json.Unmarshal(raw, &cases); err != nil {
@@ -465,8 +465,21 @@ func classifyAgreement(v agreementVerdict, ok bool, blisAccepted bool, blisCause
 	return agreeCause
 }
 
+// agreementSpaceEnv names a directory holding another agreement space for each engine,
+// <dir>/<engine>/{cases.json.gz,verdicts.json.gz,known_causes.json}, that the test reads in place of
+// the committed one. internal/ratchetcheck writes the base's space there to hold the head's code to
+// the base's counts over the base's cases when a pull request re-draws the space at the pin.
+const agreementSpaceEnv = "BLIS_AGREEMENT_SPACE"
+
+func agreementDir(engine string) string {
+	if d := os.Getenv(agreementSpaceEnv); d != "" {
+		return filepath.Join(d, engine)
+	}
+	return filepath.Join("..", "engines", engine, "oracle", "agreement")
+}
+
 func agreementCausesPath(engine string) string {
-	return filepath.Join("..", "engines", engine, "oracle", "agreement", "known_causes.json")
+	return filepath.Join(agreementDir(engine), "known_causes.json")
 }
 
 // agreementCause is one line of known_causes.json: a class of disagreement, the BLIS cause, and
@@ -596,6 +609,8 @@ func runEngineAgreement(t *testing.T, engine string) {
 	full := len(selected) == len(cases.Cases)
 	known := readAgreementCauses(t, engine)
 	// Enrolment: every catalog model (a separate drafter beside a target) has a recorded verdict.
+	// Another space (agreementSpaceEnv) was enrolled against its own catalog: only its counts bind.
+	other := os.Getenv(agreementSpaceEnv) != ""
 	enrolled := map[string]bool{}
 	for _, c := range cases.Cases {
 		if v, ok := verdicts[c.Name]; ok && v.InputMissing == "" {
@@ -612,7 +627,7 @@ func runEngineAgreement(t *testing.T, engine string) {
 			unenrolled = append(unenrolled, m)
 		}
 		switch {
-		case *updateAgreementGaps:
+		case *updateAgreementGaps, other:
 		case !enrolled[m] && !listed:
 			t.Errorf("%s: the catalog model has no recorded %s verdict (no configuration: %v)", m, engine, contains(run.rec.Provenance.NoConfiguration, m))
 		case enrolled[m] && listed:
@@ -622,7 +637,7 @@ func runEngineAgreement(t *testing.T, engine string) {
 	// The update drops the cause of a model this run enrolled (unenrolledCauses), as it takes the model
 	// off the list above.
 	for m := range known.UnenrolledCauses {
-		if !*updateAgreementGaps && !contains(unenrolled, m) {
+		if !*updateAgreementGaps && !other && !contains(unenrolled, m) {
 			t.Errorf("%s: known_causes.json states why it is unenrolled, and it is not: drop the cause", m)
 		}
 	}

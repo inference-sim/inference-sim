@@ -3,7 +3,8 @@
 //	go run ./internal/ratchetcheck/cmd/ratchetcheck -base org/main
 //
 // -base is a revision; the base versions are those at its merge-base with HEAD, and the head
-// versions are the working tree. CI passes the pull request's base commit.
+// versions are the working tree. CI passes the pull request's base commit. A space re-drawn at
+// the pin runs the head's agreement test over the base's space (go test ./cmd, a few minutes).
 package main
 
 import (
@@ -40,6 +41,7 @@ func main() {
 		}
 		return b, err == nil, err
 	}
+	ratchetcheck.HoldToBase = holdToBase
 	bad, notes, err := ratchetcheck.Check(base, head)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "ratchetcheck:", err)
@@ -60,4 +62,30 @@ func main() {
 		os.Exit(1)
 	}
 	fmt.Printf("ratchetcheck: no ratchet loosened against %s (merge-base %s)\n", *rev, sha[:12])
+}
+
+// holdToBase writes the base's space for engine where the agreement test reads another space
+// (BLIS_AGREEMENT_SPACE=<dir>/<engine>/...) and runs the head's test over it.
+func holdToBase(engine string, space map[string][]byte) error {
+	dir, err := os.MkdirTemp("", "ratchetcheck-")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	if err := os.Mkdir(filepath.Join(dir, engine), 0o755); err != nil {
+		return err
+	}
+	for name, b := range space {
+		if err := os.WriteFile(filepath.Join(dir, engine, name), b, 0o644); err != nil {
+			return err
+		}
+	}
+	fmt.Fprintf(os.Stderr, "ratchetcheck: %s space re-drawn: running the head's agreement test over the base's space\n", engine)
+	cmd := exec.Command("go", "test", "-count=1", "-timeout", "0", "-run", "^TestEngineAgreement$/^"+engine+"$", "./cmd")
+	cmd.Env = append(os.Environ(), "BLIS_AGREEMENT_SPACE="+dir)
+	cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("go test ./cmd -run TestEngineAgreement/%s over the base's space: %w (its output is above)", engine, err)
+	}
+	return nil
 }

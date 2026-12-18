@@ -209,24 +209,45 @@ func TestARedrawnSpaceRebaselinesOnlyOverItsOwnCases(t *testing.T) {
 		head tree
 		want string // substring of the failure; "" passes
 		note string // substring of the note; "" for none
+		hold error  // what the head's agreement test over the base's space returns
+		none bool   // no hold runs
 	}{
-		{"vllm re-drawn at the pin", head(vllm, func(h tree) { h[vlCases] = gz(t, is); h[verdicts] = recorded(t, oldPin, digest(is)) }), "", digest(was) + " -> " + digest(is)},
-		{"sglang re-drawn at the pin", head(sglang, func(h tree) { h[sgCases] = gz(t, is); h[sgVerd] = recorded(t, sgPin, digest(is)) }), "", "pin " + sgPin},
+		{"vllm re-drawn at the pin", head(vllm, func(h tree) { h[vlCases] = gz(t, is); h[verdicts] = recorded(t, oldPin, digest(is)) }), "", digest(was) + " -> " + digest(is), nil, false},
+		{"sglang re-drawn at the pin", head(sglang, func(h tree) { h[sgCases] = gz(t, is); h[sgVerd] = recorded(t, sgPin, digest(is)) }), "", "pin " + sgPin, nil, false},
+		{"re-drawn, the head loosens the base's counts", head(vllm, func(h tree) { h[vlCases] = gz(t, is); h[verdicts] = recorded(t, oldPin, digest(is)) }), "loosens the base's counts over the base's cases: 61 cases", "", fmt.Errorf("61 cases"), false},
+		{"re-drawn, nothing holds the head", head(sglang, func(h tree) { h[sgCases] = gz(t, is); h[sgVerd] = recorded(t, sgPin, digest(is)) }), "nothing holds the head", "", nil, true},
 		{"re-drawn, 1 defect", head(vllm, func(h tree) {
 			h[vllm] = withClasses(risen, `"accepts_refused":1`)
 			h[vlCases] = gz(t, is)
 			h[verdicts] = recorded(t, oldPin, digest(is))
-		}), "1 accepts_refused cases", ""},
-		{"same cases re-recorded", head(vllm, func(h tree) { h[verdicts] = recorded(t, oldPin, digest(was)) }), "cases rose 10 -> 60", ""},
-		{"verdicts over other cases", head(vllm, func(h tree) { h[vlCases] = gz(t, is); h[verdicts] = recorded(t, oldPin, digest(was)) }), "cases rose 10 -> 60", ""},
+		}), "1 accepts_refused cases", "", nil, false},
+		{"same cases re-recorded", head(vllm, func(h tree) { h[verdicts] = recorded(t, oldPin, digest(was)) }), "cases rose 10 -> 60", "", nil, false},
+		{"verdicts over other cases", head(vllm, func(h tree) { h[vlCases] = gz(t, is); h[verdicts] = recorded(t, oldPin, digest(was)) }), "cases rose 10 -> 60", "", nil, false},
 		{"re-drawn off the pin", head(sglang, func(h tree) {
 			h[sgCases] = gz(t, is)
 			h[sgVerd] = recorded(t, sgPin, digest(is))
 			h["stack.json"] = stackFile(newPin)
-		}), "cases rose 10 -> 60", ""},
+		}), "cases rose 10 -> 60", "", nil, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			ran := ""
+			HoldToBase = func(engine string, space map[string][]byte) error {
+				ran = engine
+				for _, f := range []string{"cases.json.gz", "verdicts.json.gz", "known_causes.json"} {
+					if want := base["engines/"+engine+"/oracle/agreement/"+f]; string(space[f]) != want {
+						t.Errorf("the hold got %s %q, not the base's", f, space[f])
+					}
+				}
+				return c.hold
+			}
+			if c.none {
+				HoldToBase = nil
+			}
+			defer func() { HoldToBase = nil }()
 			bad, notes, err := Check(base.read, c.head.read)
+			if c.note != "" && ran == "" {
+				t.Error("a re-drawn space re-baselined without holding the head to the base")
+			}
 			if err != nil {
 				t.Fatal(err)
 			}
