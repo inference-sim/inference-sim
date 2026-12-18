@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	blisvllm "github.com/inference-sim/inference-sim/engines/vllm"
 	"github.com/inference-sim/inference-sim/engines/vllm/core/connector/offloading"
 	"github.com/inference-sim/inference-sim/engines/vllm/core/connector/tiering"
 	"github.com/inference-sim/inference-sim/engines/vllm/internal/testgz"
@@ -284,4 +285,326 @@ func withoutCPUStepEvents(t *testing.T, raw json.RawMessage) json.RawMessage {
 		t.Fatal(err)
 	}
 	return b
+}
+
+// FID-5 (design §7.6): the offload tiering framework's two interfaces, traced at the interface, not
+// inferred from manager/step state. Each trace under testdata/golden-fid5-tiering is vLLM's own
+// calls and answers on a secondary tier's SecondaryTierManager and on the ParentManager a tier
+// calls back into, either recorded while a real engine runs an offloading-with-tiers scenario
+// (recorded-*, oracle/run_tiering_interface.py) or made by this repository's driver in orderings no
+// feature makes (direct-*, oracle/drive_tiering_interface.py, oracle/scenarios-fid5-tiering).
+//
+// Recorded vs direct, and what the port replays. An fs/obj tier never calls serve_external_requests
+// back into the parent, so a recorded trace carries the SecondaryTierManager evidence (its "tier"
+// calls) and an empty "parent" array; the tier DECISIONS of the recorded mix are validated at the
+// step level by TestTieringTracesReplayEqual, so the recorded traces here are the FID-5 evidence
+// that those steps are the tiers' OWN interface calls (TestEveryTieringCallIsAKnownMethod...). The
+// direct traces are the diff-test proper: their cold sequences (an empty tier, an empty primary)
+// decide on request state, keys and config alone, so TestThePortAnswersEveryDirectTieringCall
+// replays each call against a fresh port and compares every answer with vLLM's.
+//
+// The byte-movement methods (submit_store, submit_load, get_finished_jobs, drain_jobs) move KV
+// bytes; the kernel cost model prices the transfer and the package reproduces no byte movement, so
+// they are FID-1 environment (oracle/tiering_interface.py excludes them), not decisions to trace. A
+// tier's per-series config_info and get_stats are folded into the manager's aggregate (Manager.ConfigInfo /
+// Manager.Stats) rather than exposed on the Tier interface, so the direct replay shape-checks them
+// and leaves their values to the step-level TestTieringTracesReplayEqual.
+
+type fid5TCall struct {
+	M    string          `json:"m"`
+	Args json.RawMessage `json:"args"`
+	Ret  json.RawMessage `json:"ret"`
+}
+
+type fid5TBuild struct {
+	NumChunks       int                       `json:"num_chunks"`
+	KVBytesPerChunk int64                     `json:"kv_bytes_per_chunk"`
+	BlocksPerChunk  int                       `json:"blocks_per_chunk"`
+	MaxModelLen     int                       `json:"max_model_len"`
+	Groups          []offloading.OffloadGroup `json:"groups"`
+}
+
+type fid5TTrace struct {
+	Provenance map[string]any `json:"provenance"`
+	Build      fid5TBuild     `json:"build"`
+	Tiers      []traceTier    `json:"tiers"`
+	Parent     []fid5TCall    `json:"parent"`
+	Tier       []fid5TCall    `json:"tier"`
+}
+
+type fid5TArgs struct {
+	Ctx       string   `json:"ctx"`
+	Req       string   `json:"req"`
+	Key       string   `json:"key"`
+	Keys      []string `json:"keys"`
+	Promote   bool     `json:"promote"`
+	Origin    int      `json:"origin"`
+	Tier      int      `json:"tier"`
+	New       []string `json:"new"`
+	Preempted []string `json:"preempted"`
+	Live      []string `json:"live"`
+}
+
+// pendingTiering is testdata/golden-fid5-tiering.pending.json: the traces wait for an issue, for the
+// release the build models now only.
+type pendingTiering struct {
+	Release  string `json:"release"`
+	WaitsFor string `json:"waits_for"`
+	Why      string `json:"why"`
+}
+
+// parentMethodSet and tierMethodSet are the ParentManager and SecondaryTierManager decision methods
+// the oracle traces (oracle/tiering_interface.py PARENT_METHODS and TIER_METHODS). A trace naming
+// any other method is refused: the interface grew and the port has not caught up.
+var parentMethodSet = map[string]bool{
+	"on_new_request": true, "lookup": true, "claim_hits": true, "on_request_finished": true, "on_demand": true,
+}
+
+var tierMethodSet = map[string]bool{
+	"lookup": true, "on_new_request": true, "on_request_finished": true, "report_demand": true,
+	"serve_external_requests": true, "on_schedule_end": true, "has_pending_work": true, "take_events": true,
+	"config_info": true, "get_stats": true,
+}
+
+const fid5TieringDir = "testdata/golden-fid5-tiering"
+
+func loadFID5Tiering(t *testing.T) map[string]fid5TTrace {
+	t.Helper()
+	paths, err := testgz.Glob(filepath.Join(fid5TieringDir, "*.fid5-tiering.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if raw, err := testgz.ReadFile(filepath.Join("testdata", "golden-fid5-tiering.pending.json")); err == nil {
+		var p pendingTiering
+		if err := json.Unmarshal(raw, &p); err != nil {
+			t.Fatalf("golden-fid5-tiering.pending.json: %v", err)
+		}
+		switch {
+		case len(paths) > 0:
+			t.Fatalf("testdata/golden-fid5-tiering holds %d trace(s) and golden-fid5-tiering.pending.json: remove golden-fid5-tiering.pending.json", len(paths))
+		case p.Release != blisvllm.Upstream.Tag:
+			t.Fatalf("golden-fid5-tiering.pending.json defers the traces for %s, and the build models %s: record them (%s)",
+				p.Release, blisvllm.Upstream.Tag, p.WaitsFor)
+		case !strings.HasPrefix(p.WaitsFor, "https://github.com/inference-sim/"):
+			t.Fatalf("golden-fid5-tiering.pending.json waits for %q, not an inference-sim issue", p.WaitsFor)
+		}
+		// Reported, not passed: the tiering FID-5 traces of this release are not committed yet (X16).
+		t.Skipf("FID-5 tiering interface traces pending for %s until %s: %s", p.Release, p.WaitsFor, p.Why)
+	}
+	out := map[string]fid5TTrace{}
+	for _, p := range paths {
+		raw, err := testgz.ReadFile(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var tr fid5TTrace
+		if err := json.Unmarshal(raw, &tr); err != nil {
+			t.Fatalf("%s: %v", p, err)
+		}
+		out[filepath.Base(p)] = tr
+	}
+	return out
+}
+
+// Both kinds of trace exist, so neither can silently be missing.
+func TestTieringInterfaceHasRecordedAndDirectTraces(t *testing.T) {
+	have := map[string]bool{}
+	for name, tr := range loadFID5Tiering(t) {
+		if len(tr.Parent)+len(tr.Tier) == 0 {
+			continue
+		}
+		have[strings.SplitN(name, "-", 2)[0]] = true
+	}
+	for _, k := range []string{"recorded", "direct"} {
+		if !have[k] {
+			t.Errorf("no %s tiering interface trace in testdata/golden-fid5-tiering", k)
+		}
+	}
+}
+
+// Every traced call names a decision method the oracle records and carries vLLM's answer, and each
+// trace records the mock version it was taken under. This guards the shape of every trace, recorded
+// and direct: a call at a method the port does not know, or a return the port cannot read, fails
+// here rather than silently drifting.
+func TestEveryTieringCallIsAKnownMethodWithAnAnswer(t *testing.T) {
+	for name, tr := range loadFID5Tiering(t) {
+		t.Run(name, func(t *testing.T) {
+			if v, _ := tr.Provenance["mock_version"].(string); v == "" {
+				t.Error("the trace records no mock version")
+			}
+			if len(tr.Parent)+len(tr.Tier) == 0 {
+				t.Fatal("the trace records no interface call")
+			}
+			for i, c := range tr.Parent {
+				if !parentMethodSet[c.M] {
+					t.Errorf("parent call %d: ParentManager.%s is not a method the oracle traces", i, c.M)
+				}
+				if c.Ret == nil {
+					t.Errorf("parent call %d (%s): the trace records no answer", i, c.M)
+				}
+			}
+			for i, c := range tr.Tier {
+				if !tierMethodSet[c.M] {
+					t.Errorf("tier call %d: SecondaryTierManager.%s is not a method the oracle traces", i, c.M)
+				}
+				if c.Ret == nil {
+					t.Errorf("tier call %d (%s): the trace records no answer", i, c.M)
+				}
+			}
+		})
+	}
+}
+
+// buildTieringPort is the port's Manager for a direct sequence, the CPU primary sized from the
+// trace's build record and each fs tier built as the replay builds run_tiering.py's (an empty
+// MemFiles store, no transport driven -- the sequences are cold).
+func buildTieringPort(t *testing.T, tr fid5TTrace) *tiering.Manager {
+	t.Helper()
+	cpu := offloading.NewCPUPrimary(tr.Build.NumChunks)
+	cpu.SetConfigInfo(offloading.ConfigInfo(tr.Build.NumChunks, tr.Build.BlocksPerChunk, tr.Build.KVBytesPerChunk,
+		tr.Build.MaxModelLen, tr.Build.Groups))
+	files := tiering.MemFiles{}
+	var tiers []tiering.Tier
+	for i, tt := range tr.Tiers {
+		if tt.Type != "fs" {
+			t.Fatalf("tier %d is %q; the direct FID-5 replay builds fs tiers only", i, tt.Type)
+		}
+		loc := tiering.LocalityNone
+		if tt.Locality != nil {
+			loc = tiering.Locality(*tt.Locality)
+		}
+		tiers = append(tiers, tiering.NewFSTier(tiering.FSConfig{Locality: loc, Events: tt.Events, BlockBytes: tt.BlockBytes,
+			Namespace: namespace(tt)}, files))
+	}
+	return tiering.New(tiering.CPU(cpu), tiers, func() float64 { return 1000 })
+}
+
+// TestThePortAnswersEveryDirectTieringCall replays each direct sequence against a fresh port and
+// compares every answer the port gives with vLLM's. The sequences are cold (empty tier, empty
+// primary), so each ParentManager and SecondaryTierManager decision is self-contained and replayed
+// call for call; the per-tier config_info and get_stats, which the port folds into the manager's
+// aggregate, are the step-level test's (TestTieringTracesReplayEqual), so the replay skips them.
+func TestThePortAnswersEveryDirectTieringCall(t *testing.T) {
+	for name, tr := range loadFID5Tiering(t) {
+		if !strings.HasPrefix(name, "direct-") {
+			continue
+		}
+		t.Run(name, func(t *testing.T) {
+			m := buildTieringPort(t, tr)
+			ctxs := map[string]*tiering.ReqContext{}
+			parse := func(c fid5TCall) fid5TArgs {
+				var a fid5TArgs
+				if len(c.Args) > 0 {
+					if err := json.Unmarshal(c.Args, &a); err != nil {
+						t.Fatalf("%s args %s: %v", c.M, c.Args, err)
+					}
+				}
+				return a
+			}
+			ctxFor := func(a fid5TArgs) *tiering.ReqContext {
+				if ctxs[a.Ctx] == nil {
+					ctxs[a.Ctx] = tiering.NewReqContext(a.Req)
+				}
+				return ctxs[a.Ctx]
+			}
+			key := func(h string) tiering.Key {
+				b, err := hex.DecodeString(h)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return tiering.Key(b)
+			}
+			keyList := func(hs []string) []tiering.Key {
+				out := make([]tiering.Key, len(hs))
+				for i, h := range hs {
+					out[i] = key(h)
+				}
+				return out
+			}
+			for i, c := range tr.Parent {
+				a := parse(c)
+				p := m.ParentFor(a.Origin)
+				var got any
+				switch c.M {
+				case "on_new_request":
+					got = map[string]any{"policy": p.OnNewRequest(ctxFor(a)).String()}
+				case "lookup":
+					got = p.Lookup(key(a.Key), ctxFor(a)).String()
+				case "claim_hits":
+					got = claimJSON(p.ClaimHits(keyList(a.Keys), ctxFor(a), a.Promote))
+				case "on_request_finished":
+					p.OnRequestFinished(ctxFor(a))
+				case "on_demand":
+					p.OnDemand(keyList(a.Keys))
+				default:
+					t.Fatalf("parent call %d: ParentManager.%s has no direct replay", i, c.M)
+				}
+				compareTiering(t, "parent", i, c, got)
+			}
+			for i, c := range tr.Tier {
+				a := parse(c)
+				ti := m.Tiers()[a.Tier]
+				var got any
+				driven := true
+				switch c.M {
+				case "on_new_request":
+					r := ti.OnNewRequest(ctxFor(a))
+					got = map[string]any{"policy": r.Policy.String(), "receives_stores": r.ReceivesStores}
+				case "lookup":
+					got = ti.Lookup(key(a.Key), ctxFor(a)).String()
+				case "has_pending_work":
+					got = ti.HasPendingWork()
+				case "take_events":
+					got = eventsJSON(ti.TakeEvents())
+				case "on_request_finished":
+					ti.OnRequestFinished(ctxFor(a))
+				case "report_demand":
+					ti.ReportDemand(m.ParentFor(a.Tier))
+				case "serve_external_requests":
+					ti.ServeExternal(m.ParentFor(a.Tier))
+				case "on_schedule_end":
+					ti.OnScheduleEnd(tiering.ScheduleEnd{NewReqIDs: a.New, PreemptedReqIDs: a.Preempted, LivePlanReqIDs: a.Live})
+				case "config_info", "get_stats":
+					// Folded into the manager's aggregate (Manager.ConfigInfo / Stats), validated at the
+					// step level by TestTieringTracesReplayEqual, not replayed per tier here.
+					driven = false
+				default:
+					t.Fatalf("tier call %d: SecondaryTierManager.%s has no direct replay", i, c.M)
+				}
+				if driven {
+					compareTiering(t, "tier", i, c, got)
+				}
+			}
+		})
+	}
+}
+
+// claimJSON is a ClaimResult as the oracle records it (oracle/tiering_interface.py claim): the
+// pinning job by id and promotion (never its bytes), and the pending, missing and rejected keys.
+func claimJSON(r tiering.ClaimResult) map[string]any {
+	var job any
+	if r.Job != nil {
+		job = map[string]any{"id": r.Job.ID, "promotion": r.Job.IsPromotion}
+	}
+	return map[string]any{"job": job, "pending": hexKeys(r.Pending), "missing": hexKeys(r.Missing),
+		"rejected": hexKeys(r.Rejected)}
+}
+
+// compareTiering checks the port's answer, as JSON, against vLLM's recorded return.
+func compareTiering(t *testing.T, iface string, i int, c fid5TCall, got any) {
+	t.Helper()
+	g, err := json.Marshal(got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var a, b any
+	if err := json.Unmarshal(g, &a); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(c.Ret, &b); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(a, b) {
+		t.Fatalf("%s call %d %s: the port answers %s, vLLM %s", iface, i, c.M, g, c.Ret)
+	}
 }
