@@ -707,6 +707,20 @@ func (g *DPGroup) Snapshot() engine.State {
 	return st
 }
 
+// PublishedCounter sums a counter across the ranks served by the group endpoint.
+func (g *DPGroup) PublishedCounter(family, source string) float64 {
+	var total float64
+	for _, r := range g.ranks {
+		total += r.e.PublishedCounter(family, source)
+	}
+	return total
+}
+
+// RankPublishedCounter reads the counter of a single externally balanced rank.
+func (g *DPGroup) RankPublishedCounter(rank int, family, source string) float64 {
+	return g.ranks[rank].e.PublishedCounter(family, source)
+}
+
 // RankMetrics is one rank's exported metrics, each sample labelled with the rank index as vLLM
 // labels a DP engine's series (engine="i"), the same label Metrics gives the group's samples.
 // Under external balancing an endpoint reports only its own rank's series, which the router then

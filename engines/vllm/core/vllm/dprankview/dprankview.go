@@ -103,6 +103,11 @@ func (v *view) Metrics(now engine.Time) engine.Metrics { return v.g.RankMetrics(
 func (v *view) Snapshot() engine.State                 { return v.g.RankSnapshot(v.rank) }
 func (v *view) KVCacheCapacity() kv.Capacity           { return v.g.RankKVCacheCapacity(v.rank) }
 
+// PublishedCounter reads only the counter published by this endpoint's rank.
+func (v *view) PublishedCounter(family, source string) float64 {
+	return v.g.RankPublishedCounter(v.rank, family, source)
+}
+
 // OffloadMetrics is this view's rank's KV offload series, which its endpoint serves.
 func (v *view) OffloadMetrics() ([]string, []map[string]string, int64, int64) {
 	return v.g.RankOffloadMetrics(v.rank)
