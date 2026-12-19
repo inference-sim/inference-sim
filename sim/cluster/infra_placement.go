@@ -66,7 +66,8 @@ var ErrNoCapacity = errors.New("no capacity")
 
 // PendingPlacement is an instance placement that could not be satisfied because no Ready node had
 // room: it waits in the placement manager's queue and is retried, in arrival order, when a node
-// becomes Ready (#741). The cluster autoscaler reads the queue to decide how many nodes to add.
+// becomes Ready (#741) or a terminated pod's release frees room (#3100). The cluster autoscaler
+// reads the queue to decide how many nodes to add.
 type PendingPlacement struct {
 	ModelID string
 	Variant VariantSpec
@@ -658,11 +659,11 @@ func (pm *PlacementManager) MarkNodeReady(nodeID string) error {
 	return nil
 }
 
-// RetryPendingInstances attempts placement for all pending instances now that a
-// new node is Ready. Uses index-based iteration (R21: slice can shrink when instances placed).
+// RetryPendingInstances attempts placement for all pending instances now that room may exist: a
+// new node is Ready, or a terminated pod released its GPUs (#3100). Uses index-based iteration (R21: slice can shrink when instances placed).
 // Bounded by initial pending count (R19: circuit breaker preventing livelock). Each instance
 // is tried at most once per call; unplaced instances remain in pendingInsts for the next
-// NodeReadyEvent. This ensures O(pending) per call with no unbounded retry.
+// retry. This ensures O(pending) per call with no unbounded retry.
 // Returns the list of instances that were successfully placed, with their node and GPU assignments.
 func (pm *PlacementManager) RetryPendingInstances() []placedInstance {
 	return pm.retryPending(nil, nil)

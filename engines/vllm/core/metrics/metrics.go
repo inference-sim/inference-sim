@@ -132,7 +132,10 @@ type Model struct {
 	cached map[string]int
 }
 
-type prefill struct{ prompt, localHit, external int }
+type prefill struct {
+	prompt, localHit, external int
+	sources                    map[string]int
+}
 
 type histogram struct {
 	bounds []float64
@@ -200,8 +203,10 @@ func (m *Model) WithSpeculation(numSpecTokens int) *Model {
 }
 
 // Step records one engine step: its scheduler stats, then the iteration stats its outputs
-// carry, in the order PrometheusStatLogger.record applies them.
-func (m *Model) Step(s Step) {
+// carry, in the order PrometheusStatLogger.record applies them. It returns the split
+// of this step's external_kv_transfer increment for the server series. The cache
+// counters advance at admission, which can be several steps earlier.
+func (m *Model) Step(s Step) map[string]int {
 	// SchedulerStats (loggers.py:1160-1189@3b3ffc97).
 	m.gauges["vllm:num_requests_running"] = float64(s.Running)
 	m.gauges["vllm:num_requests_waiting"] = float64(s.Waiting)
@@ -231,13 +236,14 @@ func (m *Model) Step(s Step) {
 		}
 		// PrefillStats.set at the first admission (scheduler.py:1336-1342@3b3ffc97): a request
 		// not preempted before is being admitted for the first time.
-		m.pending[a.ID] = prefill{prompt: a.PromptTokens, localHit: a.LocalHit, external: a.External}
+		m.pending[a.ID] = prefill{prompt: a.PromptTokens, localHit: a.LocalHit, external: a.External, sources: a.ExternalBySource}
 	}
 	// The scheduler counts each preemption when it happens (_num_preempted_reqs, sched/scheduler.py:1997@3b3ffc97
 	// @3b3ffc97) and reports the step's count in its SchedulerStats (make_stats, :3783), which
 	// increments vllm:num_preemptions (loggers.py:1160-1163@3b3ffc97, 2be71b1831 #65317).
 	m.counters["vllm:num_preemptions_total"] += float64(len(s.Preempted))
 	computed := 0
+	var transfers map[string]int
 	for _, id := range s.FirstTokens {
 		// The first output carries the request's PrefillStats (PromptTokenStats.update_from_output).
 		p, ok := m.pending[id]
@@ -254,6 +260,14 @@ func (m *Model) Step(s Step) {
 		m.counters["vllm:prompt_tokens_by_source_total{source=local_compute}"] += float64(p.prompt - cached)
 		m.counters["vllm:prompt_tokens_by_source_total{source=local_cache_hit}"] += float64(p.localHit)
 		m.counters["vllm:prompt_tokens_by_source_total{source=external_kv_transfer}"] += float64(p.external)
+		if p.external > 0 {
+			if transfers == nil {
+				transfers = make(map[string]int)
+			}
+			for src, n := range p.sources {
+				transfers[src] += n
+			}
+		}
 		computed += p.prompt - cached
 	}
 	generated := 0
@@ -305,6 +319,7 @@ func (m *Model) Step(s Step) {
 		}
 		delete(m.pending, f.ID)
 	}
+	return transfers
 }
 
 // Value is a gauge's or a counter's current value by its series key, as Series names it; 0 for

@@ -591,6 +591,15 @@ func (e *Engine) drainEmpty(at engine.Time) {
 		res := e.core.StepEnd(core.StepResult{})
 		e.emptyFinished = append(e.emptyFinished, res.Finished...)
 		e.finishStep(*res.Processed, nil, nil, res.Finished, at)
+		if e.off != nil {
+			// The batch-queue path (async scheduling or PP) applies an empty step here instead of
+			// through Complete, so its OnStepEnd tiering fold is otherwise skipped; vLLM folds
+			// get_kv_connector_stats in every update_from_output, the empty ones included
+			// (v1/core/sched/scheduler.py:2931-2933@3b3ffc97). Fold the step's get_stats so a trailing
+			// cascade reaches /metrics, as the synchronous admit branch does. Metrics-only
+			// (tierSet.foldStats); non-empty steps fold through Complete, so there is no double-fold.
+			e.off.tiers.foldStats()
+		}
 	}
 }
 
@@ -607,6 +616,14 @@ func (e *Engine) admit(cb core.Batch, now engine.Time) (engine.Batch, error) {
 		fins := e.core.Drop(cb)
 		e.emptyFinished = append(e.emptyFinished, fins...)
 		e.finishStep(cb, nil, nil, fins, now)
+		if e.off != nil {
+			// vLLM's loop runs update_from_output -- and the OffloadingConnector's on_step_end
+			// get_stats -- on every has_requests() step, the empty settling steps that drain a
+			// trailing cascade included (run_offloading.py run_tiered). A non-empty step folds that
+			// through Complete; an empty one skips Complete, so fold the tiering series here so a
+			// trailing cascade reaches /metrics. Metrics-only (tierSet.foldStats).
+			e.off.tiers.foldStats()
+		}
 		e.idleWake = 0
 		if e.polls() && len(e.pending) == 0 {
 			e.idleWake = now + idlePollUs
@@ -677,7 +694,7 @@ func (e *Engine) batchOf(cb core.Batch) (engine.Batch, error) {
 			// computed tokens, when prefix caching is on (record_prefix_cache_stats,
 			// vllm/v1/core/sched/scheduler.py:1637-1640@3b3ffc97 and kv_cache_manager.py:260-262, 304-313@3b3ffc97).
 			// A request that waited for an asynchronous load reports it in the batch that first
-			// runs it, with the tokens the KV offload tier supplied (OffloadCachedTokens).
+			// runs it, with the tokens the KV offload tier supplied (CachedTokensBySource).
 			sc.CachedTokens = st.lookup.cached
 			sc.PrefixLookup = e.prefixCaching()
 			st.lookup.reported = true

@@ -1,0 +1,223 @@
+name: oracle-regen
+
+# The write counterpart of the check-only oracle jobs (#3144): it records the engine oracle tables a
+# catalog change moves, over the dispatched branch's catalog, in the same pinned Linux environment the
+# checks run in (oracle-vllm.yml oracle-scenarios, engine-agreement.yml verdicts-*), and uploads them as
+# one artifact per job. It commits nothing and needs no push credential: the author downloads the
+# artifact, reviews the diff and commits it (scripts/onboard-regen.sh --linux does both). A table whose
+# content is unchanged is left as committed (scripts/oracle_regen_store.py), so the artifact holds only
+# what moved. Every command here is the write form of a command a check job runs, with the same oracle
+# and the same engine source (scripts/oracle_regen_test.go holds them together).
+#
+#   gh workflow run oracle-regen.yml --ref <branch> -f tables=attention-backends,blocksize
+#
+# Tables: attention-backends (engines/vllm/oracle/attnbackend, with the domain from the catalog),
+# blocksize (engines/vllm/oracle/blocksize: the pin's table and TABLE.tsv, and the as-recorded table at
+# recordedRunsCommit, whose grid must match the pin's), agreement-vllm and agreement-sglang (each
+# engine's oracle/agreement cases and verdicts).
+
+on:
+  # Another workflow may call it with the same inputs (the trial run of a change to it is one).
+  workflow_call:
+    inputs:
+      tables:
+        type: string
+        default: "attention-backends,blocksize,agreement-vllm,agreement-sglang"
+      sha:
+        type: string
+        default: ""
+    secrets:
+      HF_TOKEN:
+        required: false
+  workflow_dispatch:
+    inputs:
+      tables:
+        description: "Comma-separated: attention-backends, blocksize, agreement-vllm, agreement-sglang"
+        type: string
+        default: "attention-backends,blocksize,agreement-vllm,agreement-sglang"
+      sha:
+        description: "The commit the author expects the branch to be at; empty to take the branch head"
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+env:
+  GOTOOLCHAIN: local
+  GOPROXY: "https://proxy.golang.org|direct"
+  TABLES: ",${{ inputs.tables }},"
+
+jobs:
+  # Refuses a table name the jobs below do not record, and a branch that moved since the author
+  # dispatched, so a typo or a race records nothing rather than the wrong thing.
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: the requested tables are known, and the branch is at the expected commit
+        env:
+          WANT_SHA: ${{ inputs.sha }}
+          REQUESTED: ${{ inputs.tables }}
+        run: |
+          set -euo pipefail
+          IFS=, read -ra names <<< "$REQUESTED"
+          [ ${#names[@]} -gt 0 ] || { echo "no table requested" >&2; exit 1; }
+          for n in "${names[@]}"; do
+            case "$n" in
+              attention-backends|blocksize|agreement-vllm|agreement-sglang) ;;
+              *) echo "unknown table '$n'" >&2; exit 1 ;;
+            esac
+          done
+          if [ -n "$WANT_SHA" ] && [ "$WANT_SHA" != "$GITHUB_SHA" ]; then
+            echo "the branch is at $GITHUB_SHA, not $WANT_SHA: push, or dispatch again" >&2
+            exit 1
+          fi
+
+  # The vLLM selection tables, both derived from the source the engine models (vllm-engine-source).
+  vllm-tables:
+    needs: plan
+    if: contains(format(',{0},', inputs.tables), ',attention-backends,') || contains(format(',{0},', inputs.tables), ',blocksize,')
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    # As oracle-scenarios: the oracles fetch a derived-only model's config with it, and without it a
+    # gated one reads as config_unavailable, which the check (run with it) would then reject.
+    env:
+      HF_TOKEN: ${{ secrets.HF_TOKEN }}
+    defaults:
+      run:
+        working-directory: engines/vllm
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/oracle-env-vllm
+        with:
+          engine-source: "true"
+      - uses: ./.github/actions/go-toolchain
+      - name: the catalog's config files, decompressed as the oracles read them
+        run: |
+          set -euo pipefail
+          catalog="$RUNNER_TEMP/catalog-models"
+          rm -rf "$catalog"; cp -R "$GITHUB_WORKSPACE/substrate/catalog/models" "$catalog"
+          find "$catalog" -name config.json.gz -exec gunzip {} +
+          : > "$RUNNER_TEMP/changed"
+      - name: the attention-backend domain and table
+        if: contains(env.TABLES, ',attention-backends,')
+        timeout-minutes: 40
+        run: |
+          set -euo pipefail
+          # The domain is the catalog's layer shapes (core/lowering attention_backend_table_test.go). Once
+          # it has written the domain, the test fails on a table that answers another domain, which is why
+          # this job runs; any other failure (a graph or chip that does not load, a package that does not
+          # build) stops the step, so the table is never recorded against a domain that was not written.
+          if ! (cd "$GITHUB_WORKSPACE" && go test ./engines/vllm/core/lowering -count=1 -run '^TestAttentionBackendTableCoversTheCatalog$' -update-attention-domain) > "$RUNNER_TEMP/domain.log" 2>&1; then
+            cat "$RUNNER_TEMP/domain.log"
+            if ! grep -Eq 'attention_backends\.json\.gz (holds another domain|answers the domain of sha256)' "$RUNNER_TEMP/domain.log"; then
+              echo "the domain test failed for another reason than a stale table" >&2
+              exit 1
+            fi
+            echo "the table answers the committed domain, not the catalog's: recording it"
+          fi
+          if ! git -C "$GITHUB_WORKSPACE" diff --quiet -- engines/vllm/oracle/attnbackend/domain.json; then
+            echo engines/vllm/oracle/attnbackend/domain.json >> "$RUNNER_TEMP/changed"
+          fi
+          BLIS_ORACLE_CATALOG="$RUNNER_TEMP/catalog-models" python -I oracle/attnbackend/oracle.py vllm-engine-source oracle/attnbackend/domain.json write "$RUNNER_TEMP/attention_backends.json.gz"
+          gzip -dc "$RUNNER_TEMP/attention_backends.json.gz" > "$RUNNER_TEMP/attention_backends.json"
+          python3 -I "$GITHUB_WORKSPACE/scripts/oracle_regen_store.py" "$RUNNER_TEMP/attention_backends.json" core/lowering/attention_backends.json.gz "$RUNNER_TEMP/changed"
+          BLIS_ORACLE_CATALOG="$RUNNER_TEMP/catalog-models" python -I oracle/attnbackend/oracle.py vllm-engine-source oracle/attnbackend/domain.json check core/lowering/attention_backends.json.gz
+      # The as-recorded table is the same oracle run over vLLM v0.33.0 (recordedRunsCommit in
+      # core/vllm/blocksize.go, as the oracle README states); its grid must match the pin's
+      # (TestPinAndRecordedTablesDifferOnlyByTheDefault), so an onboarding that adds rows moves both.
+      - name: the commit the as-recorded block-size table is taken at
+        id: recorded
+        if: contains(env.TABLES, ',blocksize,')
+        run: |
+          set -euo pipefail
+          c=$(sed -n 's/^const recordedRunsCommit = "\([0-9a-f]\{40\}\)"$/\1/p' core/vllm/blocksize.go)
+          [ -n "$c" ] || { echo "core/vllm/blocksize.go states no recordedRunsCommit" >&2; exit 1; }
+          echo "commit=$c" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        if: contains(env.TABLES, ',blocksize,')
+        with:
+          repository: vllm-project/vllm
+          ref: ${{ steps.recorded.outputs.commit }}
+          path: engines/vllm/vllm-recorded-source
+          persist-credentials: false
+      - name: the block-size tables
+        if: contains(env.TABLES, ',blocksize,')
+        run: |
+          set -euo pipefail
+          BLIS_ORACLE_CATALOG="$RUNNER_TEMP/catalog-models" python -I oracle/blocksize/oracle.py vllm-engine-source json > "$RUNNER_TEMP/blocksize_table.json"
+          BLIS_ORACLE_CATALOG="$RUNNER_TEMP/catalog-models" python -I oracle/blocksize/oracle.py vllm-engine-source table > "$RUNNER_TEMP/TABLE.tsv"
+          python3 -I "$GITHUB_WORKSPACE/scripts/oracle_regen_store.py" "$RUNNER_TEMP/blocksize_table.json" core/vllm/blocksize_table.json.gz "$RUNNER_TEMP/changed"
+          python3 -I "$GITHUB_WORKSPACE/scripts/oracle_regen_store.py" "$RUNNER_TEMP/TABLE.tsv" oracle/blocksize/TABLE.tsv.gz "$RUNNER_TEMP/changed"
+          BLIS_ORACLE_CATALOG="$RUNNER_TEMP/catalog-models" python -I oracle/blocksize/oracle.py vllm-engine-source check core/vllm/blocksize_table.json.gz oracle/blocksize/TABLE.tsv.gz
+          # No check job runs the oracle over this checkout; the Go tests that read both tables hold it.
+          BLIS_ORACLE_CATALOG="$RUNNER_TEMP/catalog-models" python -I oracle/blocksize/oracle.py vllm-recorded-source json > "$RUNNER_TEMP/blocksize_table_recorded.json"
+          python3 -I "$GITHUB_WORKSPACE/scripts/oracle_regen_store.py" "$RUNNER_TEMP/blocksize_table_recorded.json" core/vllm/blocksize_table_recorded.json.gz "$RUNNER_TEMP/changed"
+          (cd "$GITHUB_WORKSPACE" && go test ./engines/vllm/core/vllm -count=1)
+      - name: summary
+        run: bash "$GITHUB_WORKSPACE/scripts/oracle-regen-summary.sh" "$RUNNER_TEMP/changed" "$RUNNER_TEMP/artifact"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: oracle-regen-vllm-tables
+          path: ${{ runner.temp }}/artifact/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # Each engine's agreement cases, from the generator at the pin over the catalog, and its verdicts over
+  # those cases (engine-agreement.yml verdicts-vllm and verdicts-sglang run the same two commands to check).
+  agreement:
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - engine: vllm
+            source: vllm-engine-source
+          - engine: sglang
+            source: sglang-source
+    if: contains(format(',{0},', inputs.tables), ',agreement-vllm,') || contains(format(',{0},', inputs.tables), ',agreement-sglang,')
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      WANTED: ${{ contains(format(',{0},', inputs.tables), format(',agreement-{0},', matrix.engine)) }}
+    defaults:
+      run:
+        working-directory: engines/${{ matrix.engine }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        if: env.WANTED == 'true'
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/oracle-env-vllm
+        if: env.WANTED == 'true' && matrix.engine == 'vllm'
+        with:
+          engine-source: "true"
+      - uses: ./.github/actions/oracle-env-sglang
+        if: env.WANTED == 'true' && matrix.engine == 'sglang'
+      - name: the configurations of the catalog's hash-pinned models
+        if: env.WANTED == 'true'
+        working-directory: substrate/catalog
+        # As verdicts-vllm and verdicts-sglang: the public pinned configs, with no token.
+        run: python -I scripts/fetch_pinned_configs.py "$RUNNER_TEMP/fetched" --catalog .
+      - name: the cases and the verdicts
+        if: env.WANTED == 'true'
+        run: |
+          set -euo pipefail
+          : > "$RUNNER_TEMP/changed"
+          python -I oracle/agreement/gen_cases.py ${{ matrix.source }} ../../substrate/catalog > "$RUNNER_TEMP/cases.json"
+          python3 -I "$GITHUB_WORKSPACE/scripts/oracle_regen_store.py" "$RUNNER_TEMP/cases.json" oracle/agreement/cases.json.gz "$RUNNER_TEMP/changed"
+          python -I oracle/agreement/record.py ${{ matrix.source }} "$RUNNER_TEMP/cases.json" ../../substrate/catalog "$RUNNER_TEMP/fetched" > "$RUNNER_TEMP/verdicts.json"
+          python3 -I "$GITHUB_WORKSPACE/scripts/oracle_regen_store.py" "$RUNNER_TEMP/verdicts.json" oracle/agreement/verdicts.json.gz "$RUNNER_TEMP/changed"
+      - name: summary
+        if: env.WANTED == 'true'
+        run: bash "$GITHUB_WORKSPACE/scripts/oracle-regen-summary.sh" "$RUNNER_TEMP/changed" "$RUNNER_TEMP/artifact"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: env.WANTED == 'true'
+        with:
+          name: oracle-regen-agreement-${{ matrix.engine }}
+          path: ${{ runner.temp }}/artifact/
+          if-no-files-found: ignore
+          retention-days: 7

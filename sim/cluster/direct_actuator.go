@@ -157,8 +157,9 @@ func (a *DirectActuator) scaleUp(d ScaleDecision) error {
 		)
 		if err != nil {
 			if errors.Is(err, ErrNoCapacity) {
-				// No Ready node has room: the replica waits in the pending queue for a node (#741),
-				// and is placed, in arrival order, when one becomes Ready. It is not dropped.
+				// No Ready node has room: the replica waits in the pending queue (#741), and is
+				// placed, in arrival order, when a node becomes Ready or a terminated pod's release
+				// frees room (#3100). It is not dropped.
 				// The queued replica keeps this number for when it is placed; a repeat of a decision
 				// the model already has enough placements waiting for queues nothing and uses none.
 				if a.queuePending(id, d, gpus, err) {
@@ -218,9 +219,11 @@ func (a *DirectActuator) queuePending(id InstanceID, d ScaleDecision, gpus int, 
 	return true
 }
 
-// scaleDown drains existing instance(s) for the given decision. Returns error if
-// any iteration finds no active instance to drain.
-// TODO(1C-4b): cancel pending placements for the same model before draining (specs/010).
+// scaleDown removes instance(s) for the given decision: a Pending pod of the model first, newest
+// first, as a ReplicaSet deletes an unscheduled pod before a running one, then the oldest Active
+// replica, drained. Returns error if any iteration finds no active instance to drain. Were a ready
+// pod drained while one waited, its release would place the waiting pod at once (#3100), and the
+// model would trade a warm replica for a cold one without shrinking.
 //
 // The decision was computed from the cluster as it stood at its tick; with an HPA scrape delay
 // it is applied later, after other decisions computed from the same view may have drained
@@ -245,6 +248,10 @@ func (a *DirectActuator) scaleDown(d ScaleDecision) error {
 			logrus.Infof("[actuator] scale-down for model %q: cancelled a Pending %s pod", d.ModelID, pdRoleName(pdRole))
 			continue
 		}
+		if pdRole == 0 && a.cancelNewestPendingOf(d) {
+			logrus.Infof("[actuator] scale-down for model %q variant %v: cancelled a Pending pod", d.ModelID, d.Variant)
+			continue
+		}
 		if n := a.routableReplicas(d.ModelID); n <= minReplicas {
 			logrus.Warnf("[actuator] scale-down for model %q: %d of %d removals not applied; %d routable replica(s) "+
 				"remain and the minimum is %d (the decision predates earlier removals)", d.ModelID, -d.Delta-i, -d.Delta, n, minReplicas)
@@ -261,6 +268,20 @@ func (a *DirectActuator) scaleDown(d ScaleDecision) error {
 		logrus.Infof("[actuator] scale-down: draining instance %s for model %q (%T)", inst.ID(), d.ModelID, a.drainPolicy)
 	}
 	return lastErr
+}
+
+// cancelNewestPendingOf removes the newest Pending pod of d's model that d's variant names, or that
+// names no GPU type (a startup pod deferred for room, which takes any pool), and has no P/D role,
+// reporting whether there was one.
+func (a *DirectActuator) cancelNewestPendingOf(d ScaleDecision) bool {
+	cs := a.cluster
+	if cs.placement == nil {
+		return false
+	}
+	return cs.placement.cancelNewestPending(func(p pendingInstance) bool {
+		return p.model == d.ModelID && cs.pendingRole(p) == 0 &&
+			(p.gpuType == "" || p.gpuType == d.Variant.GPUType && p.tpDegree == d.Variant.TPDegree)
+	})
 }
 
 // routableReplicas counts the model's instances the router can send requests to now.

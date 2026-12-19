@@ -5,6 +5,8 @@ package sim
 import (
 	"slices"
 	"sort"
+
+	"github.com/inference-sim/inference-sim/substrate/contracts/metrics"
 )
 
 // Metrics aggregates statistics about the simulation
@@ -66,15 +68,14 @@ type Metrics struct {
 	// Prompt-token prefix-cache lookups (#1904), recorded at admission as vLLM counts them
 	// (PrefixLookup): the whole run's, and the measured requests' (#1938). Summed across
 	// instances, so the cluster CacheHitRate is hits over queries rather than a mean of
-	// per-instance rates. CPUTierHitTokens is the prompt prefix the offload tier supplied.
+	// per-instance rates. CPUTierHitTokens counts only the host tier in the pool report.
 	// KVThrashEvents/KVThrashOpportunities are the counts behind KVThrashingRate, summed
 	// the same way.
 	PrefixCacheQueryTokens         int64
 	PrefixCacheHitTokens           int64
 	CPUTierHitTokens               int64
 	MeasuredPrefixCacheQueryTokens int64
-	MeasuredPrefixCacheHitTokens   int64
-	MeasuredCPUTierHitTokens       int64
+	MeasuredCacheHits              metrics.CacheHits
 	KVThrashEvents                 int64
 	KVThrashOpportunities          int64
 
@@ -160,16 +161,15 @@ func (m *Metrics) recordPrefixLookup(req *Request, l PrefixLookup) {
 		return
 	}
 	if rm, ok := m.Requests[req.ID]; ok {
-		rm.CachedLocalTokens, rm.CachedExternalTokens = int(l.HitTokens), int(l.CPUHitTokens)
+		rm.CacheHits = l.Hits
 		m.Requests[req.ID] = rm
 	}
 	m.PrefixCacheQueryTokens += l.QueryTokens
-	m.PrefixCacheHitTokens += l.HitTokens
-	m.CPUTierHitTokens += l.CPUHitTokens
+	m.PrefixCacheHitTokens += l.Hits.Device
+	m.CPUTierHitTokens += l.Hits.Host
 	if req.Phase.Measured() {
 		m.MeasuredPrefixCacheQueryTokens += l.QueryTokens
-		m.MeasuredPrefixCacheHitTokens += l.HitTokens
-		m.MeasuredCPUTierHitTokens += l.CPUHitTokens
+		m.MeasuredCacheHits.Add(l.Hits)
 	}
 }
 

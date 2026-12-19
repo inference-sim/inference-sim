@@ -1495,6 +1495,13 @@
       "completion_index": 6,
       "prompt_tokens": 2524,
       "cached_local_tokens": 2048,
+      "cached_tokens_by_source": {
+        "device": 2048,
+        "host": 0,
+        "disk": 0,
+        "p2p": 0,
+        "external_unspecified": 0
+      },
       "computed_tokens": 476,
       "output_tokens": 254,
       "instance": "instance_0"
@@ -1511,6 +1518,13 @@
       "completion_index": 36,
       "prompt_tokens": 2406,
       "cached_local_tokens": 2048,
+      "cached_tokens_by_source": {
+        "device": 2048,
+        "host": 0,
+        "disk": 0,
+        "p2p": 0,
+        "external_unspecified": 0
+      },
       "computed_tokens": 358,
       "output_tokens": 766,
       "instance": "instance_1"
@@ -1527,6 +1541,13 @@
       "completion_index": 23,
       "prompt_tokens": 2953,
       "cached_local_tokens": 2048,
+      "cached_tokens_by_source": {
+        "device": 2048,
+        "host": 0,
+        "disk": 0,
+        "p2p": 0,
+        "external_unspecified": 0
+      },
       "computed_tokens": 905,
       "output_tokens": 630,
       "instance": "instance_0"
@@ -1543,6 +1564,13 @@
       "completion_index": 15,
       "prompt_tokens": 2737,
       "cached_local_tokens": 2048,
+      "cached_tokens_by_source": {
+        "device": 2048,
+        "host": 0,
+        "disk": 0,
+        "p2p": 0,
+        "external_unspecified": 0
+      },
       "computed_tokens": 689,
       "output_tokens": 441,
       "instance": "instance_1"
@@ -1559,6 +1587,13 @@
       "completion_index": 40,
       "prompt_tokens": 2689,
       "cached_local_tokens": 2048,
+      "cached_tokens_by_source": {
+        "device": 2048,
+        "host": 0,
+        "disk": 0,
+        "p2p": 0,
+        "external_unspecified": 0
+      },
       "computed_tokens": 641,
       "output_tokens": 778,
       "instance": "instance_0"
@@ -1575,6 +1610,13 @@
       "completion_index": 18,
       "prompt_tokens": 2794,
       "cached_local_tokens": 2048,
+      "cached_tokens_by_source": {
+        "device": 2048,
+        "host": 0,
+        "disk": 0,
+        "p2p": 0,
+        "external_unspecified": 0
+      },
       "computed_tokens": 746,
       "output_tokens": 539,
       "instance": "instance_1"
@@ -1591,6 +1633,13 @@
       "completion_index": 30,
       "prompt_tokens": 2576,
       "cached_local_tokens": 2048,
+      "cached_tokens_by_source": {
+        "device": 2048,
+        "host": 0,
+        "disk": 0,
+        "p2p": 0,
+        "external_unspecified": 0
+      },
       "computed_tokens": 528,
       "output_tokens": 692,
       "instance": "instance_0"
@@ -1607,6 +1656,13 @@
       "completion_index": 3,
       "prompt_tokens": 2846,
       "cached_local_tokens": 2048,
+      "cached_tokens_by_source": {
+        "device": 2048,
+        "host": 0,
+        "disk": 0,
+        "p2p": 0,
+        "external_unspecified": 0
+      },
       "computed_tokens": 798,
       "output_tokens": 149,
       "instance": "instance_1"
@@ -1623,6 +1679,13 @@
       "completion_index": 33,
       "prompt_tokens": 2442,
       "cached_local_tokens": 2048,
+      "cached_tokens_by_source": {
+        "device": 2048,
+        "host": 0,
+        "disk": 0,
+        "p2p": 0,
+        "external_unspecified": 0
+      },
       "computed_tokens": 394,
       "output_tokens": 704,
       "instance": "instance_0"
@@ -1639,6 +1702,13 @@
       "completion_index": 56,
       "prompt_tokens": 2399,
       "cached_local_tokens": 2048,
+      "cached_tokens_by_source": {
+        "device": 2048,
+        "host": 0,
+        "disk": 0,
+        "p2p": 0,
+        "external_unspecified": 0
+      },
       "computed_tokens": 351,
       "output_tokens": 986,
       "instance": "instance_1"
@@ -1655,6 +1725,13 @@
       "completion_index": 4,
       "prompt_tokens": 2707,
       "cached_local_tokens": 2048,
+      "cached_tokens_by_source": {
+        "device": 2048,
+        "host": 0,
+        "disk": 0,
+        "p2p": 0,
+        "external_unspecified": 0
+      },
       "computed_tokens": 659,
       "output_tokens": 146,
       "instance": "instance_0"
@@ -1671,6 +1748,13 @@
       "completion_index": 37,
       "prompt_tokens": 2587,
       "cached_local_tokens": 2048,
+      "cached_tokens_by_source": {
+        "device": 2048,
+        "host": 0,
+        "disk": 0,
+        "p2p": 0,
+        "external_unspecified": 0
+      },
       "computed_tokens": 539,
       "output_tokens": 699,
       "instance": "instance_1"
@@ -1687,6 +1771,13 @@
       "completion_index": 31,
       "prompt_tokens": 2357,
       "cached_local_tokens": 2048,
+      "cached_tokens_by_source": {
+        "device": 2048,
+        "host": 0,
+        "disk": 0,
+        "p2p": 0,
+        "external_unspecified": 0
+      },
       "computed_tokens": 309,
       "output_tokens": 663,
       "instance": "instance_0"
@@ -1703,6 +1794,13 @@
       "completion_index": 57,
       "prompt_tokens": 2455,
       "cached_local_tokens": 2048,
+      "cached_tokens_by_source": {
+        "device": 2048,
+        "host": 0,
+        "disk": 0,
+        "p2p": 0,
+        "external_unspecified": 0
+      },
       "computed_tokens": 407,
       "output_tokens": 975,
       "instance": "instance_1"
@@ -1719,6 +1817,13 @@
       "completion_index": 22,
       "prompt_tokens": 2396,
       "cached_local_tokens": 2048,
+      "cached_tokens_by_source": {
+        "device": 2048,
+        "host": 0,
+        "disk": 0,
+        "p2p": 0,
+        "external_unspecified": 0
+      },
       "computed_tokens": 348,
       "output_tokens": 533,
       "instance": "instance_0"
@@ -1735,6 +1840,13 @@
       "completion_index": 24,
       "prompt_tokens": 2730,
       "cached_local_tokens": 2048,
+      "cached_tokens_by_source": {
+        "device": 2048,
+        "host": 0,
+        "disk": 0,
+        "p2p": 0,
+        "external_unspecified": 0
+      },
       "computed_tokens": 682,
       "output_tokens": 551,
       "instance": "instance_1"
@@ -1751,6 +1863,13 @@
       "completion_index": 52,
       "prompt_tokens": 2412,
       "cached_local_tokens": 2048,
+      "cached_tokens_by_source": {
+        "device": 2048,
+        "host": 0,
+        "disk": 0,
+        "p2p": 0,
+        "external_unspecified": 0
+      },
       "computed_tokens": 364,
       "output_tokens": 914,
       "instance": "instance_0"
@@ -1767,6 +1886,13 @@
       "completion_index": 17,
       "prompt_tokens": 2438,
       "cached_local_tokens": 2048,
+      "cached_tokens_by_source": {
+        "device": 2048,
+        "host": 0,
+        "disk": 0,
+        "p2p": 0,
+        "external_unspecified": 0
+      },
       "computed_tokens": 390,
       "output_tokens": 448,
       "instance": "instance_1"
@@ -1783,6 +1909,13 @@
       "completion_index": 42,
       "prompt_tokens": 2711,
       "cached_local_tokens": 2048,
+      "cached_tokens_by_source": {
+        "device": 2048,
+        "host": 0,
+        "disk": 0,
+        "p2p": 0,
+        "external_unspecified": 0
+      },
       "computed_tokens": 663,
       "output_tokens": 730,
       "instance": "instance_0"
@@ -1799,6 +1932,13 @@
       "completion_index": 12,
       "prompt_tokens": 2647,
       "cached_local_tokens": 2048,
+      "cached_tokens_by_source": {
+        "device": 2048,
+        "host": 0,
+        "disk": 0,
+        "p2p": 0,
+        "external_unspecified": 0
+      },
       "computed_tokens": 599,
       "output_tokens": 256,
       "instance": "instance_1"
@@ -1815,6 +1955,13 @@
       "completion_index": 26,
       "prompt_tokens": 2658,
       "cached_local_tokens": 2048,
+      "cached_tokens_by_source": {
+        "device": 2048,
+        "host": 0,
+        "disk": 0,
+        "p2p": 0,
+        "external_unspecified": 0
+      },
       "computed_tokens": 610,
       "output_tokens": 543,
       "instance": "instance_0"
@@ -1831,6 +1978,13 @@
       "completion_index": 2,
       "prompt_tokens": 2203,
       "cached_local_tokens": 2048,
+      "cached_tokens_by_source": {
+        "device": 2048,
+        "host": 0,
+        "disk": 0,
+        "p2p": 0,
+        "external_unspecified": 0
+      },
       "computed_tokens": 155,
       "output_tokens": 58,
       "instance": "instance_1"
@@ -1847,6 +2001,13 @@
       "completion_index": 27,
       "prompt_tokens": 2174,
       "cached_local_tokens": 2048,
+      "cached_tokens_by_source": {
+        "device": 2048,
+        "host": 0,
+        "disk": 0,
+        "p2p": 0,
+        "external_unspecified": 0
+      },
       "computed_tokens": 126,
       "output_tokens": 549,
       "instance": "instance_0"
@@ -1863,6 +2024,13 @@
       "completion_index": 58,
       "prompt_tokens": 2530,
       "cached_local_tokens": 2048,
+      "cached_tokens_by_source": {
+        "device": 2048,
+        "host": 0,
+        "disk": 0,
+        "p2p": 0,
+        "external_unspecified": 0
+      },
       "computed_tokens": 482,
       "output_tokens": 924,
       "instance": "instance_1"
@@ -1879,6 +2047,13 @@
       "completion_index": 13,
       "prompt_tokens": 2708,
       "cached_local_tokens": 2048,
+      "cached_tokens_by_source": {
+        "device": 2048,
+        "host": 0,
+        "disk": 0,
+        "p2p": 0,
+        "external_unspecified": 0
+      },
       "computed_tokens": 660,
       "output_tokens": 272,
       "instance": "instance_0"
@@ -1895,6 +2070,13 @@
       "completion_index": 32,
       "prompt_tokens": 2600,
       "cached_local_tokens": 2048,
+      "cached_tokens_by_source": {
+        "device": 2048,
+        "host": 0,
+        "disk": 0,
+        "p2p": 0,
+        "external_unspecified": 0
+      },
       "computed_tokens": 552,
       "output_tokens": 583,
       "instance": "instance_1"
@@ -1911,6 +2093,13 @@
       "completion_index": 1,
       "prompt_tokens": 2937,
       "cached_local_tokens": 2048,
+      "cached_tokens_by_source": {
+        "device": 2048,
+        "host": 0,
+        "disk": 0,
+        "p2p": 0,
+        "external_unspecified": 0
+      },
       "computed_tokens": 889,
       "output_tokens": 2,
       "instance": "instance_0"
@@ -1927,6 +2116,13 @@
       "completion_index": 46,
       "prompt_tokens": 2849,
       "cached_local_tokens": 2048,
+      "cached_tokens_by_source": {
+        "device": 2048,
+        "host": 0,
+        "disk": 0,
+        "p2p": 0,
+        "external_unspecified": 0
+      },
       "computed_tokens": 801,
       "output_tokens": 711,
       "instance": "instance_1"
@@ -1943,6 +2139,13 @@
       "completion_index": 21,
       "prompt_tokens": 2815,
       "cached_local_tokens": 2048,
+      "cached_tokens_by_source": {
+        "device": 2048,
+        "host": 0,
+        "disk": 0,
+        "p2p": 0,
+        "external_unspecified": 0
+      },
       "computed_tokens": 767,
       "output_tokens": 448,
       "instance": "instance_0"
@@ -1959,6 +2162,13 @@
       "completion_index": 55,
       "prompt_tokens": 2482,
       "cached_local_tokens": 2048,
+      "cached_tokens_by_source": {
+        "device": 2048,
+        "host": 0,
+        "disk": 0,
+        "p2p": 0,
+        "external_unspecified": 0
+      },
       "computed_tokens": 434,
       "output_tokens": 858,
       "instance": "instance_1"
@@ -1975,6 +2185,13 @@
       "completion_index": 9,
       "prompt_tokens": 2864,
       "cached_local_tokens": 2048,
+      "cached_tokens_by_source": {
+        "device": 2048,
+        "host": 0,
+        "disk": 0,
+        "p2p": 0,
+        "external_unspecified": 0
+      },
       "computed_tokens": 816,
       "output_tokens": 153,
       "instance": "instance_0"
@@ -1991,6 +2208,13 @@
       "completion_index": 39,
       "prompt_tokens": 2634,
       "cached_local_tokens": 2048,
+      "cached_tokens_by_source": {
+        "device": 2048,
+        "host": 0,
+        "disk": 0,
+        "p2p": 0,
+        "external_unspecified": 0
+      },
       "computed_tokens": 586,
       "output_tokens": 608,
       "instance": "instance_1"
@@ -2007,6 +2231,13 @@
       "completion_index": 51,
       "prompt_tokens": 2322,
       "cached_local_tokens": 2048,
+      "cached_tokens_by_source": {
+        "device": 2048,
+        "host": 0,
+        "disk": 0,
+        "p2p": 0,
+        "external_unspecified": 0
+      },
       "computed_tokens": 274,
       "output_tokens": 835,
       "instance": "instance_0"
@@ -2023,6 +2254,13 @@
       "completion_index": 35,
       "prompt_tokens": 2414,
       "cached_local_tokens": 2048,
+      "cached_tokens_by_source": {
+        "device": 2048,
+        "host": 0,
+        "disk": 0,
+        "p2p": 0,
+        "external_unspecified": 0
+      },
       "computed_tokens": 366,
       "output_tokens": 581,
       "instance": "instance_1"
@@ -2039,6 +2277,13 @@
       "completion_index": 45,
       "prompt_tokens": 2809,
       "cached_local_tokens": 2048,
+      "cached_tokens_by_source": {
+        "device": 2048,
+        "host": 0,
+        "disk": 0,
+        "p2p": 0,
+        "external_unspecified": 0
+      },
       "computed_tokens": 761,
       "output_tokens": 693,
       "instance": "instance_0"
@@ -2055,6 +2300,13 @@
       "completion_index": 43,
       "prompt_tokens": 2290,
       "cached_local_tokens": 2048,
+      "cached_tokens_by_source": {
+        "device": 2048,
+        "host": 0,
+        "disk": 0,
+        "p2p": 0,
+        "external_unspecified": 0
+      },
       "computed_tokens": 242,
       "output_tokens": 637,
       "instance": "instance_1"
@@ -2071,6 +2323,13 @@
       "completion_index": 47,
       "prompt_tokens": 2469,
       "cached_local_tokens": 2048,
+      "cached_tokens_by_source": {
+        "device": 2048,
+        "host": 0,
+        "disk": 0,
+        "p2p": 0,
+        "external_unspecified": 0
+      },
       "computed_tokens": 421,
       "output_tokens": 717,
       "instance": "instance_0"
@@ -2087,6 +2346,13 @@
       "completion_index": 19,
       "prompt_tokens": 2802,
       "cached_local_tokens": 2048,
+      "cached_tokens_by_source": {
+        "device": 2048,
+        "host": 0,
+        "disk": 0,
+        "p2p": 0,
+        "external_unspecified": 0
+      },
       "computed_tokens": 754,
       "output_tokens": 377,
       "instance": "instance_1"
@@ -2103,6 +2369,13 @@
       "completion_index": 8,
       "prompt_tokens": 2428,
       "cached_local_tokens": 2048,
+      "cached_tokens_by_source": {
+        "device": 2048,
+        "host": 0,
+        "disk": 0,
+        "p2p": 0,
+        "external_unspecified": 0
+      },
       "computed_tokens": 380,
       "output_tokens": 73,
       "instance": "instance_0"
@@ -2119,6 +2392,13 @@
       "completion_index": 10,
       "prompt_tokens": 2365,
       "cached_local_tokens": 2048,
+      "cached_tokens_by_source": {
+        "device": 2048,
+        "host": 0,
+        "disk": 0,
+        "p2p": 0,
+        "external_unspecified": 0
+      },
       "computed_tokens": 317,
       "output_tokens": 151,
       "instance": "instance_1"
@@ -2135,6 +2415,13 @@
       "completion_index": 20,
       "prompt_tokens": 2773,
       "cached_local_tokens": 2048,
+      "cached_tokens_by_source": {
+        "device": 2048,
+        "host": 0,
+        "disk": 0,
+        "p2p": 0,
+        "external_unspecified": 0
+      },
       "computed_tokens": 725,
       "output_tokens": 396,
       "instance": "instance_0"
@@ -2151,6 +2438,13 @@
       "completion_index": 44,
       "prompt_tokens": 2274,
       "cached_local_tokens": 2048,
+      "cached_tokens_by_source": {
+        "device": 2048,
+        "host": 0,
+        "disk": 0,
+        "p2p": 0,
+        "external_unspecified": 0
+      },
       "computed_tokens": 226,
       "output_tokens": 624,
       "instance": "instance_1"
@@ -2167,6 +2461,13 @@
       "completion_index": 41,
       "prompt_tokens": 2693,
       "cached_local_tokens": 2048,
+      "cached_tokens_by_source": {
+        "device": 2048,
+        "host": 0,
+        "disk": 0,
+        "p2p": 0,
+        "external_unspecified": 0
+      },
       "computed_tokens": 645,
       "output_tokens": 620,
       "instance": "instance_0"
@@ -2183,6 +2484,13 @@
       "completion_index": 60,
       "prompt_tokens": 3051,
       "cached_local_tokens": 2048,
+      "cached_tokens_by_source": {
+        "device": 2048,
+        "host": 0,
+        "disk": 0,
+        "p2p": 0,
+        "external_unspecified": 0
+      },
       "computed_tokens": 1003,
       "output_tokens": 896,
       "instance": "instance_1"
@@ -2199,6 +2507,13 @@
       "completion_index": 16,
       "prompt_tokens": 2757,
       "cached_local_tokens": 2048,
+      "cached_tokens_by_source": {
+        "device": 2048,
+        "host": 0,
+        "disk": 0,
+        "p2p": 0,
+        "external_unspecified": 0
+      },
       "computed_tokens": 709,
       "output_tokens": 264,
       "instance": "instance_0"
@@ -2215,6 +2530,13 @@
       "completion_index": 29,
       "prompt_tokens": 2406,
       "cached_local_tokens": 2048,
+      "cached_tokens_by_source": {
+        "device": 2048,
+        "host": 0,
+        "disk": 0,
+        "p2p": 0,
+        "external_unspecified": 0
+      },
       "computed_tokens": 358,
       "output_tokens": 469,
       "instance": "instance_1"
@@ -2231,6 +2553,13 @@
       "completion_index": 14,
       "prompt_tokens": 2104,
       "cached_local_tokens": 2048,
+      "cached_tokens_by_source": {
+        "device": 2048,
+        "host": 0,
+        "disk": 0,
+        "p2p": 0,
+        "external_unspecified": 0
+      },
       "computed_tokens": 56,
       "output_tokens": 230,
       "instance": "instance_0"
@@ -2247,6 +2576,13 @@
       "completion_index": 25,
       "prompt_tokens": 2603,
       "cached_local_tokens": 2048,
+      "cached_tokens_by_source": {
+        "device": 2048,
+        "host": 0,
+        "disk": 0,
+        "p2p": 0,
+        "external_unspecified": 0
+      },
       "computed_tokens": 555,
       "output_tokens": 408,
       "instance": "instance_1"
@@ -2263,6 +2599,13 @@
       "completion_index": 53,
       "prompt_tokens": 2088,
       "cached_local_tokens": 2048,
+      "cached_tokens_by_source": {
+        "device": 2048,
+        "host": 0,
+        "disk": 0,
+        "p2p": 0,
+        "external_unspecified": 0
+      },
       "computed_tokens": 40,
       "output_tokens": 805,
       "instance": "instance_0"
@@ -2279,6 +2622,13 @@
       "completion_index": 59,
       "prompt_tokens": 2522,
       "cached_local_tokens": 2048,
+      "cached_tokens_by_source": {
+        "device": 2048,
+        "host": 0,
+        "disk": 0,
+        "p2p": 0,
+        "external_unspecified": 0
+      },
       "computed_tokens": 474,
       "output_tokens": 862,
       "instance": "instance_1"
@@ -2295,6 +2645,13 @@
       "completion_index": 49,
       "prompt_tokens": 2459,
       "cached_local_tokens": 2048,
+      "cached_tokens_by_source": {
+        "device": 2048,
+        "host": 0,
+        "disk": 0,
+        "p2p": 0,
+        "external_unspecified": 0
+      },
       "computed_tokens": 411,
       "output_tokens": 727,
       "instance": "instance_0"
@@ -2311,6 +2668,13 @@
       "completion_index": 28,
       "prompt_tokens": 2227,
       "cached_local_tokens": 2048,
+      "cached_tokens_by_source": {
+        "device": 2048,
+        "host": 0,
+        "disk": 0,
+        "p2p": 0,
+        "external_unspecified": 0
+      },
       "computed_tokens": 179,
       "output_tokens": 445,
       "instance": "instance_1"
@@ -2327,6 +2691,13 @@
       "completion_index": 38,
       "prompt_tokens": 2456,
       "cached_local_tokens": 2048,
+      "cached_tokens_by_source": {
+        "device": 2048,
+        "host": 0,
+        "disk": 0,
+        "p2p": 0,
+        "external_unspecified": 0
+      },
       "computed_tokens": 408,
       "output_tokens": 545,
       "instance": "instance_0"
@@ -2343,6 +2714,13 @@
       "completion_index": 7,
       "prompt_tokens": 2596,
       "cached_local_tokens": 2048,
+      "cached_tokens_by_source": {
+        "device": 2048,
+        "host": 0,
+        "disk": 0,
+        "p2p": 0,
+        "external_unspecified": 0
+      },
       "computed_tokens": 548,
       "output_tokens": 2,
       "instance": "instance_1"
@@ -2359,6 +2737,13 @@
       "completion_index": 48,
       "prompt_tokens": 2667,
       "cached_local_tokens": 2048,
+      "cached_tokens_by_source": {
+        "device": 2048,
+        "host": 0,
+        "disk": 0,
+        "p2p": 0,
+        "external_unspecified": 0
+      },
       "computed_tokens": 619,
       "output_tokens": 671,
       "instance": "instance_0"
@@ -2375,6 +2760,13 @@
       "completion_index": 54,
       "prompt_tokens": 2811,
       "cached_local_tokens": 2048,
+      "cached_tokens_by_source": {
+        "device": 2048,
+        "host": 0,
+        "disk": 0,
+        "p2p": 0,
+        "external_unspecified": 0
+      },
       "computed_tokens": 763,
       "output_tokens": 729,
       "instance": "instance_1"
@@ -2391,6 +2783,13 @@
       "completion_index": 34,
       "prompt_tokens": 2640,
       "cached_local_tokens": 2048,
+      "cached_tokens_by_source": {
+        "device": 2048,
+        "host": 0,
+        "disk": 0,
+        "p2p": 0,
+        "external_unspecified": 0
+      },
       "computed_tokens": 592,
       "output_tokens": 494,
       "instance": "instance_0"
@@ -2407,6 +2806,13 @@
       "completion_index": 50,
       "prompt_tokens": 2395,
       "cached_local_tokens": 2048,
+      "cached_tokens_by_source": {
+        "device": 2048,
+        "host": 0,
+        "disk": 0,
+        "p2p": 0,
+        "external_unspecified": 0
+      },
       "computed_tokens": 347,
       "output_tokens": 659,
       "instance": "instance_1"
@@ -2459,9 +2865,13 @@
         "cpu_tier_hit_rate": 0,
         "decode_busy_share": 0.8738145775397305,
         "decode_step_mean_ms": 8.621545411985018,
+        "device_tier_hit_rate": 0.7740539695158904,
+        "disk_tier_hit_rate": 0,
         "engine_admissions": 60,
+        "external_unspecified_tier_hit_rate": 0,
         "gateway_queue_delay_mean_ms": 0,
         "gateway_queue_delay_p90_ms": 0,
+        "host_tier_hit_rate": 0,
         "in_flight_requests_max": 53,
         "in_flight_requests_mean": 31.872862972931244,
         "kv_allocation_failures": 0,
@@ -2471,9 +2881,17 @@
         "measured_context_overflow_requests": 0,
         "measured_failed_requests": 0,
         "mfu": 0.008325433722360054,
+        "p2p_tier_hit_rate": 0,
         "preemption_rate": 0,
         "preemptions": 0,
         "prefill_busy_share": 0.08256435554373438,
+        "prompt_tokens_cached_by_source": {
+          "device": 118784,
+          "disk": 0,
+          "external_unspecified": 0,
+          "host": 0,
+          "p2p": 0
+        },
         "scheduling_delay_p99_ms": 28.894999999999992,
         "simulated_duration_s": 10.579503,
         "step_interval_mean_ms": 10.447056970718611,

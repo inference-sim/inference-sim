@@ -10,7 +10,9 @@ package sim
 import (
 	"slices"
 
+	"github.com/inference-sim/inference-sim/substrate/contracts/engine"
 	"github.com/inference-sim/inference-sim/substrate/contracts/kernel"
+	"github.com/inference-sim/inference-sim/substrate/contracts/metrics"
 	"github.com/inference-sim/inference-sim/substrate/contracts/vocab"
 )
 
@@ -32,12 +34,11 @@ type Completion struct {
 // not counted"), with queries = the request's tokens and hits = its locally computed prefix
 // (vllm/v1/core/kv_cache_manager.py:304-313@3b3ffc97). A previously preempted request is kept out of
 // these counts, as PrefixCacheStats keeps it in separate preempted_* fields
-// (vllm/v1/metrics/stats.py:139-156@3b3ffc97). CPUHitTokens is the prefix the offload tier supplies
-// beyond the GPU hit, vLLM's external computed tokens.
+// (vllm/v1/metrics/stats.py:139-156@3b3ffc97). Hits partitions the tokens the device and
+// connector supplied, including external hits for which the connector named no tier.
 type PrefixLookup struct {
-	QueryTokens  int64
-	HitTokens    int64
-	CPUHitTokens int64
+	QueryTokens int64
+	Hits        metrics.CacheHits
 }
 
 // EngineMetrics is the state a model server publishes on its Prometheus endpoint, as vLLM's
@@ -77,6 +78,11 @@ type EngineMetrics struct {
 	OffloadInfoKeys                     []string
 	OffloadInfo                         []map[string]string
 	OffloadLoadBytes, OffloadStoreBytes int64
+	// OffloadTiering are the TieringOffloadingManager's own series the engine publishes beside the
+	// two above (its lookups, promotions, cascades, transfer bytes and the observation counts of its
+	// clock histograms), nil without a tiering secondary tier. They accumulate over the run, so the
+	// family set and each sample's value stand for them in sameState.
+	OffloadTiering []engine.Family
 }
 
 // sameState reports whether o carries the same published values as m, whatever their Seq.
@@ -85,7 +91,33 @@ func (m EngineMetrics) sameState(o EngineMetrics) bool {
 		m.KVUsage == o.KVUsage && m.Preemptions == o.Preemptions &&
 		slices.Equal(m.RunningAdapters, o.RunningAdapters) && slices.Equal(m.WaitingAdapters, o.WaitingAdapters) &&
 		slices.Equal(m.OffloadInfoKeys, o.OffloadInfoKeys) && len(m.OffloadInfo) == len(o.OffloadInfo) &&
-		m.OffloadLoadBytes == o.OffloadLoadBytes && m.OffloadStoreBytes == o.OffloadStoreBytes
+		m.OffloadLoadBytes == o.OffloadLoadBytes && m.OffloadStoreBytes == o.OffloadStoreBytes &&
+		sameFamilies(m.OffloadTiering, o.OffloadTiering)
+}
+
+// sameFamilies reports whether two published family lists carry the same samples and values. The
+// tiering families accumulate over the run, so a change in any sample marks a new published state.
+func sameFamilies(a, b []engine.Family) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i].Name != b[i].Name || a[i].Kind != b[i].Kind || len(a[i].Samples) != len(b[i].Samples) {
+			return false
+		}
+		for j := range a[i].Samples {
+			sa, sb := a[i].Samples[j], b[i].Samples[j]
+			if sa.Name != sb.Name || sa.Value != sb.Value || len(sa.Labels) != len(sb.Labels) {
+				return false
+			}
+			for k, v := range sa.Labels {
+				if sb.Labels[k] != v {
+					return false
+				}
+			}
+		}
+	}
+	return true
 }
 
 // KVEvent is a change to the set of block hashes an engine's prefix cache can serve, as vLLM
@@ -138,13 +170,14 @@ type ServerSeriesEngine struct {
 	NumRequestsWaiting     []float64 `json:"num_requests_waiting"`
 	NumRequestsWaitingLast []float64 `json:"num_requests_waiting_last"`
 
-	PrefixCacheQueries             []int64 `json:"prefix_cache_queries"`
-	PrefixCacheHits                []int64 `json:"prefix_cache_hits"`
-	PromptTokens                   []int64 `json:"prompt_tokens"`
-	PromptTokensLocalCompute       []int64 `json:"prompt_tokens_local_compute"`
-	PromptTokensLocalCacheHit      []int64 `json:"prompt_tokens_local_cache_hit"`
-	PromptTokensExternalKVTransfer []int64 `json:"prompt_tokens_external_kv_transfer"`
-	GenerationTokens               []int64 `json:"generation_tokens"`
+	PrefixCacheQueries                     []int64            `json:"prefix_cache_queries"`
+	PrefixCacheHits                        []int64            `json:"prefix_cache_hits"`
+	PromptTokens                           []int64            `json:"prompt_tokens"`
+	PromptTokensLocalCompute               []int64            `json:"prompt_tokens_local_compute"`
+	PromptTokensLocalCacheHit              []int64            `json:"prompt_tokens_local_cache_hit"`
+	PromptTokensExternalKVTransfer         []int64            `json:"prompt_tokens_external_kv_transfer"`
+	PromptTokensExternalKVTransferBySource map[string][]int64 `json:"prompt_tokens_external_kv_transfer_by_source"`
+	GenerationTokens                       []int64            `json:"generation_tokens"`
 }
 
 // The kernel provenance and routing records the latency kernel's adapter (sim/kernelmodel)

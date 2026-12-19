@@ -471,7 +471,7 @@ func setEngineFrontend(eng engine.Engine, version string) error {
 // engine's factory builds every instance of a pool from the same engine block, so each would state
 // the pool's first node for itself, and a pull's near end would be priced there whichever instance
 // pulls. The node and rack are the instance's endpoint (instanceEndpoint, the one source the
-// cluster also states to a decode engine as its peer). A colocated run is left as built. A
+// cluster also states to a decode engine as its peer). See placeColocatedInstance for a colocated run. A
 // disaggregated run whose engine must be placed and cannot be (engine.ErrPlacementUnsupported), or
 // refuses the place (engine.ErrPlacementRejected), is refused by that error and not run on the
 // wrong link.
@@ -2162,14 +2162,20 @@ func peerEndpointOf(pd *kernelPools, colocated *kernelmodel.Model) func(cluster.
 	return peerEndpoint(pd, colocated)
 }
 
-// placePeerInstance states where a colocated run's instance sits when its engine exchanges KV with
-// peers (engine.Peered with an address): such an engine states its WRITEs from its own endpoint, so
-// left as built every instance would state the pool's first node. Other colocated engines are left as
-// built (placeInstance), and a disaggregated run's are placed there.
-func placePeerInstance(eng engine.Engine, colocated *kernelmodel.Model, index int) error {
-	p, ok := eng.(engine.Peered)
-	if !ok || p.PeerAddr() == "" || colocated == nil {
+// placeColocatedInstance gives a colocated engine the same endpoint its peers see.
+// An engine with a KV tier needs its own node for copies even without a peer address.
+// Engines with no transfers have no placement in their plan and reject a nonzero endpoint.
+func placeColocatedInstance(eng engine.Engine, colocated *kernelmodel.Model, index int) error {
+	if colocated == nil {
 		return nil
+	}
+	if peer, ok := eng.(engine.Peered); !ok || peer.PeerAddr() == "" {
+		// Only startup indices identify colocated groups. The autoscaler numbers
+		// later builds monotonically even when they reuse freed GPUs.
+		p, ok := eng.(engine.Planned)
+		if index >= numInstances || !ok || len(p.Plan().Tiers) == 0 {
+			return nil
+		}
 	}
 	at := peerEndpoint(nil, colocated)(cluster.InstanceID(fmt.Sprintf("instance_%d", index)))
 	if err := engine.Place(eng, at, colocated.EnginePlacement().Nodes); err != nil {

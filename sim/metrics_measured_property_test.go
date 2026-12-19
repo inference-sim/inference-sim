@@ -32,7 +32,13 @@ func drawRows(rt *rapid.T) []genRow {
 		}
 		q := rapid.Int64Range(0, 4096).Draw(rt, "query")
 		hit := rapid.Int64Range(0, q).Draw(rt, "hit")
-		r.lookup = PrefixLookup{QueryTokens: q, HitTokens: hit, CPUHitTokens: rapid.Int64Range(0, q-hit).Draw(rt, "cpuHit")}
+		r.lookup.QueryTokens, r.lookup.Hits.Device = q, hit
+		left := q - hit
+		h := &r.lookup.Hits
+		for _, part := range []*int64{&h.Host, &h.Disk, &h.P2P, &h.ExternalUnspecified} {
+			*part = rapid.Int64Range(0, left).Draw(rt, "externalHit")
+			left -= *part
+		}
 		if rapid.IntRange(0, 4).Draw(rt, "completed") > 0 {
 			r.e2e = r.ttft + rapid.Int64Range(0, 10_000_000).Draw(rt, "decode")
 			for k := 0; k < min(max(r.osl-1, 0), 5); k++ {
