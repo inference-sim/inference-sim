@@ -20,8 +20,10 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 
 	"github.com/sirupsen/logrus"
 	"github.com/spf13/cobra"
@@ -56,8 +58,7 @@ type checkRecorder struct {
 	stdout   io.Writer
 	warnings []string
 	refusal  string
-	// exit is the status a refusal exits with when it is set: checkInputFatalf sets it to
-	// checkExitCouldNotRun.
+	// exit is an explicit status for a refusal, taking precedence over inputUnreadable.
 	exit    int
 	written bool
 }
@@ -130,9 +131,13 @@ func inputUnreadable(msg string) bool {
 // checkInputFatalf is logrus.Fatalf for an input the command could not run with (usage, or a file
 // that is not there): under --check it exits checkExitCouldNotRun, not checkExitRefused.
 func checkInputFatalf(format string, args ...any) {
+	checkFatalf(checkExitCouldNotRun, format, args...)
+}
+
+func checkFatalf(exit int, format string, args ...any) {
 	if activeCheck != nil {
 		activeCheck.mu.Lock()
-		activeCheck.exit = checkExitCouldNotRun
+		activeCheck.exit = exit
 		activeCheck.mu.Unlock()
 	}
 	logrus.Fatalf(format, args...)
@@ -193,9 +198,8 @@ const checkGeneratorRequests = 1000
 // under --check at most checkGeneratorRequests. The lazy generator dry-runs its streaming loop over
 // every request up to the cap when it is built (enumerateSurvivingSessionsPerClient,
 // sim/workload/stream.go:1306), which is time linear in the cap and no rule: the loop has no exit
-// but the cap and the empty heap, and returns no error. After the generator is built the start-up
-// reads the cap only for the Result (recordWorkloadInputs and runLoop, cmd/root.go), so a check of
-// 1e9 requests applies the rules a check of 1000 does, in milliseconds.
+// but the cap and the empty heap, and returns no error. The warm-up has already been checked
+// against the run's actual cap before this limit applies.
 func checkGeneratorCap(maxRequests int64) int64 {
 	if checkOnly && (maxRequests == 0 || maxRequests > checkGeneratorRequests) {
 		return checkGeneratorRequests
@@ -206,24 +210,91 @@ func checkGeneratorCap(maxRequests int64) int64 {
 // checkStartup is what the check evaluators of run and replay share: the router built, the
 // skipped-rule findings logged as a full run logs them, the cluster's own start-up
 // (ClusterSimulator.CheckStartup: what Run refuses before its first event, refused with the text
-// the full command gives, failed names its prefix), and the goodput thresholds a full run
-// resolves after its loop. It runs no simulated step.
+// the full command gives, failed names its prefix). It runs no simulated step.
 func checkStartup(ensureGateway func(), cs *cluster.ClusterSimulator, failed string) {
 	ensureGateway()
 	warnSkippedRules()
 	if err := cs.CheckStartup(); err != nil {
 		logrus.Fatalf("%s: %v", failed, err)
 	}
+}
+
+// checkOutputs follows the order in which run and replay resolve goodput and export
+// their traces. An unwritable output is a refusal even when its error ends like a
+// missing input file.
+func checkOutputs(prefix string) {
 	if _, _, _, err := resolveGoodputCLIFlags(goodputSLOTTFT, goodputSLOITL, goodputSLOE2E); err != nil {
 		logrus.Fatalf("%v", err)
 	}
+	if prefix != "" {
+		checkTracePath(prefix+".yaml", "writing trace header")
+		checkTracePath(prefix+".csv", "creating trace data file")
+	}
+}
+
+// Report the open error against the original path, as ExportTraceV2 does.
+func checkTracePath(path, action string) {
+	if err := traceWriteAccess(path); err != nil {
+		checkFatalf(checkExitRefused, "Trace export failed: %s: %v", action, &os.PathError{Op: "open", Path: path, Err: err})
+	}
+}
+
+// traceWriteAccess checks permissions without creating or truncating trace files.
+func traceWriteAccess(path string) error {
+	// Bound the walk as filepath.EvalSymlinks does, even if links change under us.
+	for range 255 {
+		// Stat follows links, so a link cycle fails here. If the target exists,
+		// only the file itself needs to be writable.
+		info, err := os.Stat(path)
+		if err == nil {
+			if info.IsDir() {
+				return syscall.EISDIR
+			}
+			return traceFileAccess(path)
+		}
+		if !errors.Is(err, os.ErrNotExist) {
+			return errors.Unwrap(err)
+		}
+
+		// Creation needs write and search permission in the target's parent.
+		// A dangling link may name a different directory from its own.
+		dir, _ := filepath.Split(path)
+		target, err := os.Readlink(path)
+		if errors.Is(err, os.ErrNotExist) {
+			if dir == "" {
+				dir = "."
+			}
+			return traceDirAccess(dir)
+		}
+		if err != nil {
+			return errors.Unwrap(err)
+		}
+		path = target
+		if !filepath.IsAbs(target) {
+			path = dir + target
+		}
+	}
+	return syscall.ELOOP
 }
 
 // check is the evaluator of blis run --check.
-func (s *inferenceSession) check() { checkStartup(s.ensureGateway, s.cs, "Simulation failed") }
+func (s *inferenceSession) check() {
+	checkStartup(s.ensureGateway, s.cs, "Simulation failed")
+	// Building the source already draws each client's first request.
+	if err := s.requestSource.Err(); err != nil {
+		logrus.Fatalf("Workload sampler failure: %v", err)
+	}
+	checkOutputs(traceOutput)
+	if fitnessWeights != "" {
+		runFitness(&cluster.RawMetrics{}, fitnessWeights)
+	}
+}
 
 // check is the evaluator of blis replay --check.
-func (s *replaySession) check() { checkStartup(s.ensureGateway, s.cs, "Replay simulation failed") }
+func (s *replaySession) check() {
+	checkStartup(s.ensureGateway, s.cs, "Replay simulation failed")
+	checkOutputs(replayTraceOutput)
+}
 
 // codedError is an error that exits with its code (Execute) and prints its own message.
 type codedError struct {
