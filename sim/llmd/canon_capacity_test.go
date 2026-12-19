@@ -7,6 +7,7 @@ import (
 	embed "github.com/llm-d/llm-d-router/blisembed"
 
 	cengine "github.com/inference-sim/inference-sim/engines/vllm/core/runconfig"
+	"github.com/inference-sim/inference-sim/sim"
 	"github.com/inference-sim/inference-sim/sim/cluster"
 )
 
@@ -154,6 +155,137 @@ func TestGateway_CanonCapacityFollowsTheDefaultRoutersIndex(t *testing.T) {
 		}
 		if got, want := gw.canon.capacity, 2*int(kv)*tc.chains; got != want {
 			t.Errorf("%d-token blocks: %d chains, want %d", tc.block, got, want)
+		}
+	}
+}
+
+// Start with one pod and leave room for three more on the same node.
+func canonScaleDeployment(block int64) cluster.DeploymentConfig {
+	dep := testDeployment(1)
+	editEngine(&dep, func(c *cengine.SimConfig) {
+		c.KVCacheConfig = cengine.NewKVCacheConfig(32, block, 0, 0, 0, 0)
+	})
+	dep.NodePools = []cluster.NodePoolConfig{{Name: "p", GPUType: "H100", GPUsPerNode: 4, InitialNodes: 1, MaxNodes: 1, GPUMemoryGiB: 80}}
+	return dep
+}
+
+// A turn before scale-up and its follow-up must show the router the same prefix.
+// Nine intervening prompts introduce 72 chains, more than one pod's capacity
+// but fewer than the four pods' combined index entries.
+func TestGateway_ScaleUpPreservesPromptPrefixes(t *testing.T) {
+	dep := canonScaleDeployment(64)
+	dep.InstanceLifecycle.WarmStartInitialInstances = true
+	dep.InstanceLifecycle.LoadingDelay = cluster.DelaySpec{Mean: 0.01}
+	reqs := testRequests(11, 7, 100000, 0)
+	for i, r := range reqs {
+		r.InputTokens = make([]sim.TokenID, 512)
+		r.InputTokens[0] = sim.TokenID(i)
+		r.OutputTokens = r.OutputTokens[:1]
+	}
+	first, follow := reqs[0], reqs[len(reqs)-1]
+	first.SessionID, follow.SessionID = "chat", "chat"
+	follow.InputTokens = append(slices.Clone(first.InputTokens), 1)
+
+	cs := newCluster(dep, cluster.NewSliceRequestSource(reqs), nil)
+	gw := New(Options{Model: "test-model"})
+	cs.SetGateway(gw)
+	var before, after []uint32
+	gw.observe = func(kind, id string) {
+		if kind == "request" {
+			switch id {
+			case first.ID:
+				before = slices.Clone(gw.flights[id].prompt)
+			case follow.ID:
+				after = slices.Clone(gw.flights[id].prompt)
+			}
+		}
+	}
+	cs.Schedule(50000, cluster.PriorityGatewayBackground, false, func() {
+		if len(before) == 0 {
+			t.Fatal("scale-up preceded the first turn")
+		}
+		if err := cluster.NewDirectActuator(cs).Apply([]cluster.ScaleDecision{{
+			ModelID: dep.Model, Variant: cluster.NewVariantSpec("H100", 1), Delta: 3,
+		}}); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if err := cs.Run(); err != nil {
+		t.Fatal(err)
+	}
+	if got := cs.AggregatedMetrics().CompletedRequests; got != len(reqs) {
+		t.Fatalf("completed %d of %d requests", got, len(reqs))
+	}
+	if len(after) <= len(before) || !slices.Equal(before, after[:len(before)]) {
+		t.Error("the router saw different tokens for the same prefix after scale-up")
+	}
+}
+
+// When a second pod joins, its GPU index adds to the first pod's reported
+// CPU tier. A later scrape updates just the second pod's contribution.
+func TestGateway_ScaleUpKeepsReportedOffloadCapacity(t *testing.T) {
+	dep := canonScaleDeployment(64)
+	cs := newCluster(dep, cluster.NewSliceRequestSource(nil), nil)
+	gw := New(Options{Model: "test-model"})
+	cs.SetGateway(gw)
+	if err := gw.Start(cs); err != nil {
+		t.Fatal(err)
+	}
+	defer gw.Stop()
+	gpu := gw.canon.capacity
+	const cpu = 2 * 250 // 16,000 tokens in 64-token blocks, doubled
+	gw.observeOffloadCapacity(cs.Instances()[0].ID(), 16000)
+	if err := cluster.NewDirectActuator(cs).Apply([]cluster.ScaleDecision{{
+		ModelID: dep.Model, Variant: cluster.NewVariantSpec("H100", 1), Delta: 1,
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := gw.canon.capacity, cpu+gpu; got != want {
+		t.Fatalf("capacity after scale-up = %d, want %d", got, want)
+	}
+	gw.observeOffloadCapacity(cs.Instances()[1].ID(), 16000)
+	if got, want := gw.canon.capacity, 2*cpu; got != want {
+		t.Errorf("capacity after second pod's scrape = %d, want %d", got, want)
+	}
+}
+
+// The peak number of live pods bounds the capacity even when old pods remain
+// in the cluster's history. Each index entry spans four 64-token chains here.
+func TestGateway_CanonCapacityAcrossPodReplacement(t *testing.T) {
+	for _, override := range []int{0, 7} {
+		dep := canonScaleDeployment(256)
+		cs := newCluster(dep, cluster.NewSliceRequestSource(nil), nil)
+		gw := New(Options{Model: "test-model"})
+		gw.canonCapacity = override
+		cs.SetGateway(gw)
+		if err := gw.Start(cs); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(gw.Stop)
+		act := cluster.NewDirectActuator(cs)
+		one := gw.canon.capacity
+		for _, step := range []struct{ delta, peak int }{
+			{2, 3},  // grow from one to three
+			{0, 3},  // repeat a lifecycle notification
+			{-2, 3}, // drain two idle pods
+			{1, 3},  // replace one, still below the peak
+			{2, 4},  // exceed the previous peak
+		} {
+			if step.delta == 0 {
+				pods := cs.Instances()
+				gw.OnInstanceChange(pods[len(pods)-1])
+			} else if err := act.Apply([]cluster.ScaleDecision{{
+				ModelID: dep.Model, Variant: cluster.NewVariantSpec("H100", 1), Delta: step.delta,
+			}}); err != nil {
+				t.Fatal(err)
+			}
+			want := step.peak * one
+			if override > 0 {
+				want = override
+			}
+			if got := gw.canon.capacity; got != want {
+				t.Errorf("override %d, delta %+d, peak %d: got %d chains, want %d", override, step.delta, step.peak, got, want)
+			}
 		}
 	}
 }
