@@ -5,8 +5,9 @@
 // -base is a revision; the base versions are those at its merge-base with HEAD, and the head
 // versions are the working tree. CI passes the pull request's base commit. A space re-drawn at
 // the pin recounts the base's code over every case of the base's space, in a worktree of the
-// merge-base, and holds the head's code to those counts (go test ./cmd twice per engine, a few
-// minutes each).
+// merge-base, and holds the head's code to those counts; any new baseline (that, or a pin move)
+// also checks every count the head commits against the head's code over its own space (go test
+// ./cmd up to three times per engine, a few minutes each).
 package main
 
 import (
@@ -44,6 +45,7 @@ func main() {
 		return b, err == nil, err
 	}
 	ratchetcheck.HoldToBase = func(engine string, space map[string][]byte) error { return holdToBase(sha, engine, space) }
+	ratchetcheck.HeadCounts = headCounts
 	bad, notes, err := ratchetcheck.Check(base, head)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "ratchetcheck:", err)
@@ -66,6 +68,30 @@ func main() {
 	fmt.Printf("ratchetcheck: no ratchet loosened against %s (merge-base %s)\n", *rev, sha[:12])
 }
 
+// run runs a command with its output on stderr; tests replace it.
+var run = func(c *exec.Cmd) error {
+	c.Stdout, c.Stderr = os.Stderr, os.Stderr
+	return c.Run()
+}
+
+// agreementTest is go test of one engine's agreement test in dir ("" for this tree), every case.
+func agreementTest(dir, engine string, env []string, args ...string) *exec.Cmd {
+	c := exec.Command("go", append([]string{"test", "-count=1", "-timeout", "0", "-run", "^TestEngineAgreement$/^" + engine + "$", "./cmd"}, args...)...)
+	c.Dir = dir
+	c.Env = append(append(os.Environ(), "BLIS_AGREEMENT_FULL=1"), env...)
+	return c
+}
+
+// headCounts runs the head's agreement test over every case of the head's own space, which fails
+// unless every count its known_causes.json commits is the code's.
+func headCounts(engine string) error {
+	fmt.Fprintf(os.Stderr, "ratchetcheck: %s: a new baseline: checking its counts against the head's code over every case\n", engine)
+	if err := run(agreementTest("", engine, nil)); err != nil {
+		return fmt.Errorf("go test ./cmd -run TestEngineAgreement/%s over every case: %w (its output is above)", engine, err)
+	}
+	return nil
+}
+
 // holdToBase holds the head's code to the base's over the base's space for engine: it recounts
 // the base's code over every case of that space (-update-agreement-gaps in a worktree of the
 // merge-base sha, since the base's committed counts come from a full run that later commits may
@@ -77,18 +103,16 @@ func holdToBase(sha, engine string, space map[string][]byte) error {
 		return err
 	}
 	defer func() { _ = os.RemoveAll(dir) }()
+	_ = run(exec.Command("git", "worktree", "prune")) // an interrupted run leaves its worktree registered
 	wt := filepath.Join(dir, "base")
-	if out, err := exec.Command("git", "worktree", "add", "--detach", wt, sha).CombinedOutput(); err != nil {
-		return fmt.Errorf("git worktree add %s: %v: %s", sha, err, out)
+	if err := run(exec.Command("git", "worktree", "add", "--detach", wt, sha)); err != nil {
+		return fmt.Errorf("git worktree add %s: %w", sha, err)
 	}
-	defer func() { _ = exec.Command("git", "worktree", "remove", "--force", wt).Run() }()
+	defer func() { _ = run(exec.Command("git", "worktree", "remove", "--force", wt)) }()
 	fmt.Fprintf(os.Stderr, "ratchetcheck: %s space re-drawn: recounting the base's code over every case of the base's space\n", engine)
-	recount := exec.Command("go", "test", "-count=1", "-timeout", "0", "-run", "^TestEngineAgreement$/^"+engine+"$", "./cmd", "-update-agreement-gaps")
-	recount.Dir, recount.Stdout, recount.Stderr = wt, os.Stderr, os.Stderr
-	if err := recount.Run(); err != nil {
-		// The update writes the counts before it reports what else it found (an enrolment check
-		// the base's own code fails, say); those counts are still the base's.
-		fmt.Fprintf(os.Stderr, "ratchetcheck: the base's recount exited %v; its counts are the ones it wrote\n", err)
+	if err := run(agreementTest(wt, engine, nil, "-update-agreement-gaps")); err != nil {
+		// The base's own file may be stale, so without a recount there is nothing to hold to.
+		return fmt.Errorf("recounting the base's code over its space: %w (its output is above)", err)
 	}
 	counted, err := os.ReadFile(filepath.Join(wt, "engines", engine, "oracle", "agreement", "known_causes.json"))
 	if err != nil {
@@ -104,12 +128,9 @@ func holdToBase(sha, engine string, space map[string][]byte) error {
 		}
 	}
 	fmt.Fprintf(os.Stderr, "ratchetcheck: %s: running the head's agreement test over every case of the base's space\n", engine)
-	cmd := exec.Command("go", "test", "-count=1", "-timeout", "0", "-run", "^TestEngineAgreement$/^"+engine+"$", "./cmd")
 	// Every case: a rise outside the PR subset would otherwise pass here and be counted into the
 	// head's new baseline, where no later run could see it.
-	cmd.Env = append(os.Environ(), "BLIS_AGREEMENT_SPACE="+dir, "BLIS_AGREEMENT_FULL=1")
-	cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
-	if err := cmd.Run(); err != nil {
+	if err := run(agreementTest("", engine, []string{"BLIS_AGREEMENT_SPACE=" + dir})); err != nil {
 		return fmt.Errorf("go test ./cmd -run TestEngineAgreement/%s over the base's space: %w (its output is above)", engine, err)
 	}
 	return nil

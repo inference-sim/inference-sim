@@ -35,6 +35,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import struct
 import sys
 import time
@@ -60,10 +61,13 @@ RATE_LIMIT_MAX_WAIT = 120
 
 
 def rate_limit_wait(err: urllib.error.HTTPError, waited: int) -> float:
-    """Seconds to wait before retrying a 429: the server's Retry-After when it states seconds, else a
-    doubling backoff from 5 s, each capped at RATE_LIMIT_MAX_WAIT."""
-    after = (err.headers or {}).get("Retry-After", "") if hasattr(err, "headers") else ""
-    if str(after).strip().isdigit():
+    """Seconds to wait before retrying a 429: the seconds the server states (the Hub's
+    `RateLimit: ...;t=<seconds>` header, huggingface/hub-docs docs/hub/rate-limits.md, else
+    Retry-After), else a doubling backoff from 5 s, each capped at RATE_LIMIT_MAX_WAIT."""
+    headers = (err.headers or {}) if hasattr(err, "headers") else {}
+    limit = re.search(r"(?:^|[;,\s])t=(\d+)", str(headers.get("RateLimit", "") or ""))
+    after = limit.group(1) if limit else str(headers.get("Retry-After", "") or "").strip()
+    if after.isdigit():
         return min(float(after), RATE_LIMIT_MAX_WAIT)
     return min(5.0 * 2 ** waited, RATE_LIMIT_MAX_WAIT)
 

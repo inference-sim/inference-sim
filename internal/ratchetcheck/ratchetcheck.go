@@ -27,8 +27,9 @@
 //     base's code's counts over the base's own cases (HoldToBase runs the agreement test on the
 //     base's space, whose verdicts the unchanged pin keeps true), the head's counts are the new
 //     baseline;
-//     the check says so with both cases digests and the cases by class. Any other re-record is held
-//     to the counts;
+//     the check says so with both cases digests and the cases by class. Either new baseline also
+//     needs every count the head commits (cases, pr_cases, classes, started) to be the head's code's
+//     over its own space (HeadCounts). Any other re-record is held to the counts;
 //   - a newly unenrolled model passes only when the base's catalog lacks it and unenrolled_causes
 //     states why the engine gives it no verdict.
 package ratchetcheck
@@ -211,10 +212,32 @@ func (sp Space) pinCommit(b []byte, ok bool) string {
 // file may predate later commits, and runs go test; nil refuses every re-drawn space.
 var HoldToBase func(engine string, space map[string][]byte) error
 
-// rebaseline reports whether the head's counts of cause file p are a new baseline (a pin move,
+// HeadCounts runs the head's agreement test for an engine over every case of the head's own
+// space, and fails unless every count the head's known_causes.json commits (cases, pr_cases,
+// classes, started) is the one the head's code gives. A re-baseline takes those counts without
+// comparing them with the base's, so it needs them to be the code's. nil refuses every re-baseline.
+var HeadCounts func(engine string) error
+
+// rebaseline is rebaselineOf, with the head's counts checked against the head's code (HeadCounts)
+// whenever they become the new baseline.
+func rebaseline(p string, base, head Reader, hf, bf causeFile) (bool, string, string, error) {
+	fresh, note, problem, err := rebaselineOf(p, base, head, hf, bf)
+	if err != nil || !fresh || problem != "" {
+		return fresh, note, problem, err
+	}
+	if HeadCounts == nil {
+		return true, "", fmt.Sprintf("%s: a new baseline, and nothing checks its counts against the head's code", p), nil
+	}
+	if err := HeadCounts(Spaces[p].Engine); err != nil {
+		return true, "", fmt.Sprintf("%s: a new baseline, and its counts are not the ones the head's code gives over the head's space: %v", p, err), nil
+	}
+	return true, note, "", nil
+}
+
+// rebaselineOf reports whether the head's counts of cause file p are a new baseline (a pin move,
 // or a space re-drawn at the pin, with no defect), and the note that says so; or why a re-drawn
 // space is not one.
-func rebaseline(p string, base, head Reader, hf, bf causeFile) (bool, string, string, error) {
+func rebaselineOf(p string, base, head Reader, hf, bf causeFile) (bool, string, string, error) {
 	sp, ok := Spaces[p]
 	if !ok || hf.Classes == nil || hf.Classes[defectClass] != 0 {
 		return false, "", "", nil
@@ -281,7 +304,7 @@ func rebaseline(p string, base, head Reader, hf, bf causeFile) (bool, string, st
 		return true, "", fmt.Sprintf("%s: the space was re-drawn at the pin, and nothing holds the head to the base's counts over the base's cases", p), nil
 	}
 	if err := HoldToBase(sp.Engine, map[string][]byte{"cases.json.gz": bc, "verdicts.json.gz": bv, "known_causes.json": bk}); err != nil {
-		return true, "", fmt.Sprintf("%s: the space was re-drawn at the pin, and the head loosens the base's counts over the base's cases: %v", p, err), nil
+		return true, "", fmt.Sprintf("%s: the space was re-drawn at the pin, and the head could not be held to the base's counts over the base's cases: %v", p, err), nil
 	}
 	return true, fmt.Sprintf("%s: the space was re-drawn and re-recorded at the pin %s, cases %s -> %s, with 0 %s cases: the head holds the base's counts over the base's cases, and its counts are the new baseline (%s)",
 		p, pin, was, is, defectClass, counts), "", nil

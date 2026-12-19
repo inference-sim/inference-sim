@@ -258,3 +258,12 @@ def test_a_rate_limit_that_never_lifts_ends_as_a_network_failure():
     opener, calls = _rate_limited(10 ** 6)
     assert fp.fetch("https://h/u", opener, retries=2, sleep=waits.append) is None
     assert len(calls) == fp.RATE_LIMIT_WAITS + 2
+
+
+def test_the_hubs_ratelimit_header_states_the_wait():
+    def err(headers):
+        return urllib.error.HTTPError("https://h/u", 429, "Too Many Requests", headers, None)
+    assert fp.rate_limit_wait(err({"RateLimit": '"api";r=0;t=42'}), 0) == 42
+    assert fp.rate_limit_wait(err({"RateLimit": '"api";r=0;t=42', "Retry-After": "7"}), 0) == 42
+    assert fp.rate_limit_wait(err({"RateLimit": '"api";r=0;t=999'}), 0) == fp.RATE_LIMIT_MAX_WAIT
+    assert fp.rate_limit_wait(err({"RateLimit": '"api";r=0'}), 1) == 10
