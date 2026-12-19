@@ -1110,6 +1110,11 @@ func (k *Kernel) lift(c *resolve.Coefficients, g *model.Graph, cacheBytes float6
 
 	k.hostBytesPerSecond = k.optional(c, "host_link_bandwidth", true,
 		"no host-link rate, so an offload transfer is not capped at it") * 1e6
+	// Optional: a buffered-I/O offload transfer (a tier whose filesystem rejected O_DIRECT)
+	// needs the host page-cache copy rate. Absent, TierTimeBuffered returns the sentinel and
+	// the run refuses a direct_io: false tier at startup rather than pricing it as O_DIRECT.
+	k.pageCacheBytesPerSecond = k.optional(c, coefficient.HostPageCacheCopyRate, false,
+		"no host page-cache copy rate, so a buffered-I/O offload tier cannot be priced") * 1e6
 	k.moeImbalance = 1
 	if v := k.optional(c, "moe_routing_imbalance_median", moe,
 		"no measured routing imbalance, so experts are priced as evenly loaded"); v > 0 {
@@ -2843,8 +2848,10 @@ func (k *Kernel) buildProvenance(c *resolve.Coefficients) {
 			continue
 		}
 		// A tier the deployment does not offload to is admitted but unread; listing its eighteen
-		// entries on every scenario would dilute what the evidence summary counts (liftTiers).
-		if isOffloadTierEntry(name) && !k.tierEntries[name] {
+		// entries on every scenario would dilute what the evidence summary counts (liftTiers). The
+		// host page-cache copy rate is the same: a host property in the offload-tiers set, read only
+		// when the deployment offloads to a tier, so it is omitted when nothing offloads (#3142).
+		if (isOffloadTierEntry(name) || name == coefficient.HostPageCacheCopyRate) && !k.tierEntries[name] {
 			continue
 		}
 		k.origins = append(k.origins, kernel.CoefficientOrigin{

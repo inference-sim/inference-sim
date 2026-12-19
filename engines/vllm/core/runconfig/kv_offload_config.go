@@ -194,7 +194,9 @@ type KVOffloadTier struct {
 	// but a simulator cannot probe the operator's disk and the two modes have
 	// substantially different physics. BLIS requires it to be declared per fs tier
 	// (enforced in the resolver) and records it, since a buffered-I/O trace is not
-	// comparable to a direct-I/O one. BLIS-only; no vLLM knob.
+	// comparable to a direct-I/O one. Both regimes are priced (#2462): true on the
+	// device's O_DIRECT rates (TierTime), false on the buffered page-cache regime
+	// (TierTimeBuffered). BLIS-only; no vLLM knob.
 	DirectIO bool
 
 	// DeviceClass is a BLIS-only informational echo of the device_class that resolved
@@ -389,11 +391,19 @@ func (c KVOffloadConfig) CPUChunkCapacity() int64 {
 	if c.PerBlockBytes <= 0 || c.BlocksPerChunk <= 0 {
 		return 0
 	}
-	slot := c.PerBlockBytes * c.BlocksPerChunk
-	if !c.Simple {
-		slot = (slot + CPUOffloadPageBytes - 1) / CPUOffloadPageBytes * CPUOffloadPageBytes
+	// Check the budget per copy before multiplying. A chunk's token count
+	// can fit in int64 even when its byte count would overflow.
+	budget := c.CPUBytesToUse / max(1, c.CPUCopies)
+	if c.BlocksPerChunk > budget/c.PerBlockBytes {
+		return 0
 	}
-	return c.CPUBytesToUse / (slot * max(1, c.CPUCopies))
+	slot := c.PerBlockBytes * c.BlocksPerChunk
+	if c.Simple {
+		return budget / slot
+	}
+	// Count whole pages so rounding up cannot overflow either.
+	pagesPerSlot := (slot-1)/CPUOffloadPageBytes + 1
+	return (budget / CPUOffloadPageBytes) / pagesPerSlot
 }
 
 // CheckFitsOneChunk refuses an enabled config, PerBlockBytes resolved, whose CPU budget holds

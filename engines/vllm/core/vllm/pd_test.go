@@ -12,6 +12,40 @@ import (
 const producer = "kv_transfer: {connector: NixlConnector, kv_role: kv_producer}\n"
 const consumer = "kv_transfer: {connector: NixlConnector, kv_role: kv_consumer}\n"
 
+// The request has no cached prefix. Even with a CPU tier ahead of NIXL, the
+// entire prompt comes from its peer and none of it is a batch cache hit.
+func TestNIXLPullIsAPeerTransferWithoutABatchCacheHit(t *testing.T) {
+	for _, tc := range []struct{ name, config string }{
+		{"standalone", consumer},
+		{"first child", multiBlock(nixlFirst)},
+		{"second child", multiBlock(offloadFirst)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := mustEngine(t, tc.config)
+			r := req("d", 80, 6)
+			r.RemotePrefill, r.Peer = true, peer
+			tr, err := enginetest.Drive(func() (engine.Engine, error) { return e, nil }, arrivals(r), enginetest.Options{
+				TransferTime: func(engine.Transfer) engine.Duration { return 250 },
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, step := range tr.Steps {
+				for _, s := range step.Batch.Reqs {
+					if s.CachedTokens != 0 {
+						t.Errorf("the batch counted %d tokens from a remote prefill as cache hits", s.CachedTokens)
+					}
+				}
+			}
+			const bySource = "vllm:prompt_tokens_cached_by_source_total{source="
+			counts := e.metrics.Series()
+			if got, unnamed := counts[bySource+"p2p}"], counts[bySource+"external_unspecified}"]; got != float64(len(r.Prompt)) || unnamed != 0 {
+				t.Errorf("peer hits %v, unspecified %v, want %d and 0", got, unnamed, len(r.Prompt))
+			}
+		})
+	}
+}
+
 // runOne drives one engine through e's batches until it has no requests, completing each batch
 // at its step time and reporting each transfer it starts done after delay; it returns every
 // result and every transfer started.

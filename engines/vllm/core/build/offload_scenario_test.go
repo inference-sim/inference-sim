@@ -4,6 +4,8 @@ package build
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -48,6 +50,46 @@ func TestKVOffloadFromDeployment_ResolvesAsTheEquivalentFile(t *testing.T) {
 	}
 }
 
+// The default OffloadingConnector accepts a chunk width in GPU blocks. A file
+// can supply an omitted width or restate it in tokens, but cannot override it.
+func TestKVOffloadFromDeployment_BlocksPerChunk(t *testing.T) {
+	o := &deployment.Offload{Tiers: []deployment.Tier{{Device: OffloadCPUTier, Bytes: 1 << 30}}}
+	file := filepath.Join(t.TempDir(), "offload.yaml")
+	if err := os.WriteFile(file, []byte("kv_offload:\n  cpu_bytes_to_use: 1073741824\n  block_size: 64\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name   string
+		blocks int
+		path   string
+		want   int64
+	}{
+		{"default", 0, "", 1},
+		{"file supplies width", 0, file, 4},
+		{"scenario alone", 4, "", 4},
+		{"file restates width", 4, file, 4},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			scenario := *o
+			if tc.blocks != 0 {
+				scenario.ConnectorOptions = connectorOptions(engineconfig.ConnectorOptions{BlocksPerChunk: tc.blocks})
+			}
+			cfg, err := ResolveKVOffloadConfig("s.yaml", &scenario, tc.path, 16, nil)
+			if err != nil || cfg.BlocksPerChunk != tc.want || cfg.BlockSize != 16*tc.want || cfg.TokensPerHash != 16 {
+				t.Fatalf("got %+v, %v, want %d blocks per chunk and one per hash", cfg, err, tc.want)
+			}
+		})
+	}
+	o.ConnectorOptions = connectorOptions(engineconfig.ConnectorOptions{BlocksPerChunk: 4, OffloadPromptOnly: ptrBool(false)})
+	if cfg, err := ResolveKVOffloadConfig("s.yaml", o, "", 16, nil); err != nil || cfg.BlocksPerChunk != 4 || cfg.OffloadPromptOnly {
+		t.Errorf("combined options: got %+v, %v, want four blocks per chunk and offload_prompt_only false", cfg, err)
+	}
+	o.ConnectorOptions = connectorOptions(engineconfig.ConnectorOptions{BlocksPerChunk: 1})
+	if _, err := ResolveKVOffloadConfig("s.yaml", o, file, 16, nil); err == nil || !strings.Contains(err.Error(), "BlocksPerChunk") {
+		t.Errorf("a file overriding an explicit one-block chunk: %v, want the width conflict", err)
+	}
+}
+
 // Every field the model does not implement is refused by name.
 func TestKVOffloadFromDeployment_RefusesWhatTheModelDoesNotImplement(t *testing.T) {
 	cpu := []deployment.Tier{{Device: "cpu_dram", Bytes: 1 << 30}}
@@ -61,16 +103,15 @@ func TestKVOffloadFromDeployment_RefusesWhatTheModelDoesNotImplement(t *testing.
 		{"a prefetch depth", deployment.Offload{Tiers: cpu, PrefetchDepth: 2}, "offload.prefetch_depth"},
 		{"a secondary tier without the tiering spec", deployment.Offload{Tiers: append(cpu, deployment.Tier{Device: "nvme_gen4", Bytes: 1 << 40})}, `offload.tiers[1] ("nvme_gen4")`},
 		{"no CPU tier", deployment.Offload{Spec: "TieringOffloadingSpec", Tiers: []deployment.Tier{{Device: "nvme_gen4", Bytes: 1 << 40}}}, "offload.tiers[0]"},
-		// The connector options are a blis-schemas field (https://github.com/inference-sim/blis-schemas/issues/102) this resolver does not read; a stated one
-		// would otherwise run at the model's default (blocks_per_chunk 1, eager stores).
-		{"blocks_per_chunk", deployment.Offload{Tiers: cpu, ConnectorOptions: connectorOptions(engineconfig.ConnectorOptions{BlocksPerChunk: 16})}, "offload.connector_options (blocks_per_chunk)"},
+		{"blocks_per_chunk on the simple connector", deployment.Offload{Tiers: cpu, Connector: SimpleConnector,
+			ConnectorOptions: connectorOptions(engineconfig.ConnectorOptions{BlocksPerChunk: 4})}, "offload.connector_options.blocks_per_chunk"},
 		{"lazy_offload on the simple connector", deployment.Offload{Tiers: cpu, Connector: SimpleConnector,
 			ConnectorOptions: connectorOptions(engineconfig.ConnectorOptions{LazyOffload: ptrBool(true)})}, "offload.connector_options (lazy_offload)"},
 		{"every option", deployment.Offload{Tiers: cpu, ConnectorOptions: connectorOptions(engineconfig.ConnectorOptions{
 			LoadAsync: ptrBool(true), LookupAsync: ptrBool(false), EnableOffload: ptrBool(true),
 			EnableCrossLayersBlocks: ptrBool(true), LazyOffload: ptrBool(false), BlocksPerChunk: 2,
 			KVLoadFailurePolicy: "recompute", OffloadPromptOnly: ptrBool(false)})},
-			"offload.connector_options (load_async, lookup_async, enable_offload, enable_cross_layers_blocks, lazy_offload, blocks_per_chunk, kv_load_failure_policy)"},
+			"offload.connector_options (load_async, lookup_async, enable_offload, enable_cross_layers_blocks, lazy_offload, kv_load_failure_policy)"},
 		{"an empty block", deployment.Offload{Tiers: cpu, ConnectorOptions: connectorOptions(engineconfig.ConnectorOptions{})}, "offload.connector_options (an empty block)"},
 		{"offload_prompt_only on the simple connector", deployment.Offload{Tiers: cpu, Connector: SimpleConnector,
 			ConnectorOptions: connectorOptions(engineconfig.ConnectorOptions{OffloadPromptOnly: ptrBool(false)})}, "offload_prompt_only is an OffloadingConnector option"},
@@ -84,7 +125,7 @@ func TestKVOffloadFromDeployment_RefusesWhatTheModelDoesNotImplement(t *testing.
 	}
 	// The scenario's path to the engine refuses them too, naming the scenario.
 	if _, err := ResolveKVOffloadConfig("s.yaml", &deployment.Offload{Tiers: cpu,
-		ConnectorOptions: connectorOptions(engineconfig.ConnectorOptions{BlocksPerChunk: 16})}, "", 16, nil); err == nil ||
+		ConnectorOptions: connectorOptions(engineconfig.ConnectorOptions{LoadAsync: ptrBool(true)})}, "", 16, nil); err == nil ||
 		!strings.Contains(err.Error(), `scenario "s.yaml"`) || !strings.Contains(err.Error(), "offload.connector_options") {
 		t.Errorf("ResolveKVOffloadConfig: err = %v, want the connector_options refusal naming the scenario", err)
 	}

@@ -1162,6 +1162,23 @@ func (m *Model) TierTransferTicksOf(tier string, toTier bool, bytes, blocks int6
 	return max(1, ticks(m.k.TierTime(tier, dir, bytes, 1)))
 }
 
+// TierTransferTicksOfBuffered is TierTransferTicksOf for a tier whose file system rejected
+// O_DIRECT and fell back to buffered (page-cache) I/O (direct_io: false): priced through the
+// kernel's TierTimeBuffered, the device transfer in series with a host page-cache copy
+// (inference-sim#2462). A tier whose scenario carries no host_page_cache_copy_rate cannot be
+// priced buffered; the kernel returns its unknown-tier sentinel, which a caller refuses at
+// start-up (vllmengine deviceTierOf prices one block each way up front).
+func (m *Model) TierTransferTicksOfBuffered(tier string, toTier bool, bytes, blocks int64) int64 {
+	if bytes <= 0 {
+		bytes = blocks * m.k.SequenceVariableBytes(m.engine.BlockSize)
+	}
+	dir := kernel.DirectionFromTier
+	if toTier {
+		dir = kernel.DirectionToTier
+	}
+	return max(1, ticks(m.k.TierTimeBuffered(tier, dir, bytes, 1)))
+}
+
 // ReqShape is one request's share of a batch in the kernel's terms (blis-schemas
 // kernel.ReqShape), for a caller pricing batches it formed itself, such as blis-vllm's engine for
 // the pinned vLLM through vllmengine.

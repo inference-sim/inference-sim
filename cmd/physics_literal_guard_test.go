@@ -719,9 +719,12 @@ func findingsFor(t *testing.T, src string) []flagDefaultFinding {
 // LIVE defaults.yaml, so an edit here would silently make the two disagree and the registry's
 // entry would quietly describe a number BLIS no longer ships. This is that missing half.
 //
-// If you are changing a LoRA coefficient: change it here AND in blis-registry in the same
-// change set, and argue the physics — that is exactly the conversation this guard exists to
-// force (#1508 carries the provenance: the Agullo Digital Twin, arXiv:2508.08343).
+// If you are changing a LoRA coefficient: change it in defaults.yaml (both copies) AND in
+// registryLoRACoefficients() in this test in the same change set, and argue the physics —
+// that is exactly the conversation this guard exists to force. (blis-registry's
+// lora-adapter-costs.yaml is not part of this repository; substrate/registry has no LoRA
+// entry.) The values are ASSUMED (defaults.yaml, #1826); #1508 (the Agullo Digital Twin,
+// arXiv:2508.08343) is the source of the cost form, not of the values.
 func registryLoRACoefficients() map[string]float64 {
 	return map[string]float64{
 		"load_base_latency_us":     1500.0,
@@ -773,9 +776,9 @@ func TestLoRADefaults_MatchRegistrySnapshot(t *testing.T) {
 		}
 		if got != want[name] {
 			t.Errorf("defaults.yaml lora %s = %v, but blis-registry's lora-adapter-costs.yaml "+
-				"froze %v.\n  These must move together: update blis-registry "+
-				"coefficients/lora-adapter-costs.yaml in the same change set and argue the "+
-				"physics (#1508 carries the provenance).", name, got, want[name])
+				"froze %v.\n  These must move together: update registryLoRACoefficients() in "+
+				"cmd/physics_literal_guard_test.go in the same change set and argue the "+
+				"physics (the values are assumed, #1826).", name, got, want[name])
 		}
 	}
 	for _, name := range sortedKeys(live) {

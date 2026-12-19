@@ -12,6 +12,7 @@ import (
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine/env"
 	"github.com/inference-sim/inference-sim/substrate/contracts/engine/plan"
 	"github.com/inference-sim/inference-sim/substrate/contracts/kernel"
+	"github.com/inference-sim/inference-sim/substrate/contracts/metrics"
 
 	"github.com/inference-sim/inference-sim/sim/internal/testutil"
 )
@@ -392,6 +393,48 @@ func TestEngineDriver_RecordsEachRequestsFirstPrefixLookup(t *testing.T) {
 		t.Errorf("queries %d, hits %d; want 32 and 8: only the looked-up request's first admission",
 			m.PrefixCacheQueryTokens, m.PrefixCacheHitTokens)
 	}
+}
+
+type tieredLookupEngine struct{ *lookupEngine }
+
+func (e *tieredLookupEngine) CachedTokensBySource(id string) metrics.CacheHits {
+	if id == "resumed" && e.seen[id] == 1 {
+		return metrics.CacheHits{Device: 2, Host: 1, Disk: 3, P2P: 2, ExternalUnspecified: 4}
+	}
+	return metrics.CacheHits{Device: 8}
+}
+
+// Different prompt lengths, a preempted request, a skipped lookup and a warm-up
+// distinguish a share of measured prompt tokens from a mean of per-request rates.
+func TestEngineDriver_CacheSourcesCountOnlyFirstMeasuredLookups(t *testing.T) {
+	fifo, err := enginetest.NewFIFO(enginetest.FIFOConfig{MaxRunning: 4, TokenBudget: 128, StepBaseUs: 100})
+	if err != nil {
+		t.Fatal(err)
+	}
+	eng := &tieredLookupEngine{&lookupEngine{Engine: fifo, waiting: map[string]bool{}, seen: map[string]int{}}}
+	d := NewEngineDriver(eng, EngineDriverConfig{Horizon: 1 << 40})
+	for _, r := range []*Request{
+		{ID: "resumed", InputTokens: tokens(32)},
+		{ID: "skipped", InputTokens: tokens(32)},
+		{ID: "warm", InputTokens: tokens(24), Phase: PhaseWarmup},
+		{ID: "other", InputTokens: tokens(40)},
+	} {
+		r.OutputTokens = tokens(4)
+		d.InjectArrival(r)
+	}
+	d.Run()
+	m := d.Metrics
+	want := metrics.CacheHits{Device: 10, Host: 1, Disk: 3, P2P: 2, ExternalUnspecified: 4}
+	if eng.resumes != 1 || m.MeasuredPrefixCacheQueryTokens != 72 || m.MeasuredCacheHits != want {
+		t.Fatalf("resumes %d, queries %d, hits %+v, want one resumption and %+v over 72 tokens",
+			eng.resumes, m.MeasuredPrefixCacheQueryTokens, m.MeasuredCacheHits, want)
+	}
+	s := m.Summary()
+	near(t, "device", s.CacheHitRate, 10.0/72)
+	near(t, "host", s.CPUTierHitRate, 1.0/72)
+	near(t, "disk", s.DiskTierHitRate, 3.0/72)
+	near(t, "peer", s.P2PTierHitRate, 2.0/72)
+	near(t, "unspecified", s.ExternalUnspecifiedTierHitRate, 4.0/72)
 }
 
 // A request that reached the host but has not reached the engine when the horizon ends the run

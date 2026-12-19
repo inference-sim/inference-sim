@@ -153,9 +153,15 @@ func TestMultiConnectorLoadsFromTheFirstChildThatMatches(t *testing.T) {
 		t.Errorf("NIXL listed first: the decode leg emitted %d tokens, want 6", emitted)
 	}
 
-	leg, emitted, _ = decodeAfterEviction(t, offloadFirst)
+	leg, emitted, e := decodeAfterEviction(t, offloadFirst)
 	if n, tok := cpuLoads(leg); n != 1 || tok == 0 || tok%16 != 0 {
 		t.Errorf("offload listed first: transfers %+v, want one CPU load of the stored prompt blocks", leg)
+	} else {
+		const bySource = "vllm:prompt_tokens_cached_by_source_total{source="
+		counts := e.metrics.Series()
+		if host, peer := counts[bySource+"host}"], counts[bySource+"p2p}"]; host != float64(tok) || peer != 0 {
+			t.Errorf("offload chosen: host hits %v, peer hits %v, want %d and 0", host, peer, tok)
+		}
 	}
 	if n, tok := pulls(leg); n != 1 || tok != 0 {
 		t.Errorf("offload listed first: transfers %+v, want one pull of no tokens (the prefiller's release)", leg)

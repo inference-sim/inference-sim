@@ -1,0 +1,33 @@
+{
+ "description": "The SecondaryTierManager cold contract: a fresh fs tier is driven at its own interface in orderings the manager never makes -- a new request, a lookup with no prior store, has_pending_work and take_events on an idle tier, config_info and get_stats on a cold tier, a schedule end with no plan, a request finished the tier saw only through on_new_request, and serve_external_requests / report_demand that an fs tier leaves a no-op.",
+ "spec": {
+  "name": "TieringOffloadingSpec",
+  "cpu_bytes_to_use": 32768,
+  "worker_kv_bytes_per_block": 16384,
+  "world_size": 1,
+  "blocks_per_chunk": 1,
+  "extra": {
+   "secondary_tiers": [
+    {
+     "type": "fs",
+     "root_dir": "@root/a",
+     "n_read_threads": 1,
+     "n_write_threads": 0
+    }
+   ]
+  }
+ },
+ "ops": [
+  {"op": "tier_new_request", "tier": 0, "ctx": "a"},
+  {"op": "tier_lookup", "tier": 0, "ctx": "a", "key": "k1"},
+  {"op": "tier_has_pending_work", "tier": 0},
+  {"op": "tier_take_events", "tier": 0},
+  {"op": "tier_config_info", "tier": 0},
+  {"op": "tier_get_stats", "tier": 0},
+  {"op": "tier_serve_external", "tier": 0},
+  {"op": "tier_report_demand", "tier": 0},
+  {"op": "tier_schedule_end", "tier": 0, "new": ["a"], "preempted": [], "live": []},
+  {"op": "tier_request_finished", "tier": 0, "ctx": "a"},
+  {"op": "tier_has_pending_work", "tier": 0}
+ ]
+}

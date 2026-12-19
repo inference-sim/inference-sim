@@ -108,6 +108,19 @@ func TestValidResultWithPreemptedRowPasses(t *testing.T) {
 	}
 }
 
+func TestRequestCacheSourcesMatchThePrompt(t *testing.T) {
+	r := valid()
+	row := &r.RequestRows[0]
+	row.CachedLocalTokens, row.CachedExternalTokens, row.ComputedTokens = 2, 7, 1
+	if p := r.Validate(); !p.OK() {
+		t.Fatalf("a previous Result without sources must still validate: %s", p.Error())
+	}
+	row.CachedTokensBySource = &metrics.CacheHits{Device: 2, Host: 1, Disk: 2, P2P: 3, ExternalUnspecified: 1}
+	if p := r.Validate(); !p.OK() {
+		t.Fatalf("a complete split must validate: %s", p.Error())
+	}
+}
+
 func TestValidResultPasses(t *testing.T) {
 	if p := valid().Validate(); !p.OK() {
 		t.Fatalf("the fixture must validate:\n%s", p.Error())
@@ -395,6 +408,21 @@ func TestEachFailureModeIsRefused(t *testing.T) {
 		{"completed row without tpot", row(0, func(x *RequestRow) { x.TPOTUs = nil }), "request_rows[0].tpot_us", "required"},
 		{"e2e below ttft", row(0, func(x *RequestRow) { x.E2EUs = ptr(int64(50)) }), "request_rows[0].e2e_us", "less than ttft_us"},
 		{"negative scheduling delay", row(0, func(x *RequestRow) { x.SchedulingDelayUs = ptr(int64(-1)) }), "request_rows[0].scheduling_delay_us", "negative"},
+		{"negative cache source", row(0, func(x *RequestRow) {
+			x.CachedTokensBySource = &metrics.CacheHits{Disk: -1, Host: 1}
+			x.ComputedTokens = x.PromptTokens
+		}), "request_rows[0].cached_tokens_by_source.disk", "negative"},
+		{"wrong device hit", row(0, func(x *RequestRow) {
+			x.CachedTokensBySource = &metrics.CacheHits{Device: 1}
+			x.ComputedTokens = x.PromptTokens
+		}), "request_rows[0].cached_tokens_by_source", "cached_local_tokens"},
+		{"wrong external hit", row(0, func(x *RequestRow) {
+			x.CachedTokensBySource = &metrics.CacheHits{P2P: 1}
+			x.ComputedTokens = x.PromptTokens
+		}), "request_rows[0].cached_tokens_by_source", "cached_external_tokens"},
+		{"missing computed tokens", row(0, func(x *RequestRow) {
+			x.CachedTokensBySource = &metrics.CacheHits{}
+		}), "request_rows[0].cached_tokens_by_source", "prompt_tokens"},
 		{"negative queue entry", row(0, func(x *RequestRow) { x.QueueEntryUs = ptr(int64(-1)) }), "request_rows[0].queue_entry_us", "negative"},
 		{"queue entry before arrival", row(1, func(x *RequestRow) { x.QueueEntryUs = ptr(int64(4)) }), "request_rows[1].queue_entry_us", "before the request's arrival_us"},
 		{"first token without a token", row(3, func(x *RequestRow) { x.FirstTokenUs = ptr(int64(20)) }), "request_rows[3].first_token_us", "emitted no token"},

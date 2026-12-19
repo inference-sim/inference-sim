@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/inference-sim/inference-sim/sim"
@@ -254,7 +255,10 @@ func (m *modelServers) metricsText(inst *cluster.InstanceSimulator) []byte {
 	series("counter", "vllm:num_preemptions_total", func(e sim.EngineMetrics) any { return e.Preemptions })
 	fmt.Fprintf(&b, "# TYPE vllm:cache_config_info gauge\nvllm:cache_config_info{block_size=\"%d\",num_gpu_blocks=\"%d\"} 1\n",
 		m.g.host.BlockSizeTokens(), inst.TotalKVBlocks())
-	offloadSeries(&b, ems, model)
+	if tokens := offloadSeries(&b, ems, model); tokens > 0 {
+		m.g.observeOffloadCapacity(inst.ID(), tokens)
+	}
+	tieringSeries(&b, ems, model)
 	if maxLoRA := inst.AdapterCapacity(); maxLoRA > 0 {
 		// vLLM stamps the series with the time of the update; the extractor keeps the newest.
 		fmt.Fprintf(&b, "# TYPE vllm:lora_requests_info gauge\nvllm:lora_requests_info{max_lora=\"%d\",running_lora_adapters=%q,waiting_lora_adapters=%q} %v\n",
@@ -274,8 +278,9 @@ func (m *modelServers) metricsText(inst *cluster.InstanceSimulator) []byte {
 // manager series with the spec's declared labels, from the engine's first step (:27-36, 555-579,
 // 596-600@3b3ffc97). The router sizes an approximate prefix index from config_info's
 // cpu_kv_cache_size_tokens and detects offload from the counter above zero (the fork's
-// extractor/metrics/factories.go:129-142 at v1.1.0-blis.1).
-func offloadSeries(b *bytes.Buffer, ems []sim.EngineMetrics, model string) {
+// extractor/metrics/factories.go:129-142 at v1.1.0-blis.1). Return the largest reported
+// token count across series, matching the router's metrics extractor.
+func offloadSeries(b *bytes.Buffer, ems []sim.EngineMetrics, model string) int64 {
 	labels := func(k int, extra string) string {
 		if len(ems) == 1 {
 			return fmt.Sprintf("model_name=%q%s", model, extra)
@@ -298,10 +303,16 @@ func offloadSeries(b *bytes.Buffer, ems []sim.EngineMetrics, model string) {
 			fmt.Fprintf(b, "vllm:kv_offload_total_bytes_total{%s} %d\n", labels(k, `,transfer_type="GPU_to_CPU"`), e.OffloadStoreBytes)
 		}
 	}
+	var tokens int64
 	if info {
 		fmt.Fprintf(b, "# TYPE vllm:kv_offload_config_info gauge\n")
 		for k, e := range ems {
 			for _, series := range e.OffloadInfo {
+				// Match maxValue in the router. Secondary tiers can leave
+				// this label empty and an unknown capacity reads "None".
+				if n, err := strconv.ParseInt(series["cpu_kv_cache_size_tokens"], 10, 64); err == nil {
+					tokens = max(tokens, n)
+				}
 				var extra strings.Builder
 				for _, key := range e.OffloadInfoKeys {
 					fmt.Fprintf(&extra, ",%s=%q", key, series[key])
@@ -310,6 +321,68 @@ func offloadSeries(b *bytes.Buffer, ems []sim.EngineMetrics, model string) {
 			}
 		}
 	}
+	return tokens
+}
+
+// tieringSeries renders the TieringOffloadingManager's own series the engine publishes beside the
+// two offloadSeries renders, for the engines that run a tiering secondary tier (OffloadTiering set),
+// as vLLM's OffloadingConnector logger exposes them: each family with vLLM's label names (the tier,
+// and the promotion-latency histogram's result), one TYPE line then one sample per engine and label
+// tuple. A clock histogram publishes only its observation count (the engine runs on virtual time);
+// read_time and write_time, whose values are wall-clock, are published by neither (OffloadTiering
+// drops them). The llm-d router reads none of these today; they make the simulated endpoint faithful.
+func tieringSeries(b *bytes.Buffer, ems []sim.EngineMetrics, model string) {
+	var order []string
+	kind := map[string]string{}
+	for _, e := range ems {
+		for _, f := range e.OffloadTiering {
+			if _, ok := kind[f.Name]; !ok {
+				kind[f.Name] = string(f.Kind)
+				order = append(order, f.Name)
+			}
+		}
+	}
+	for _, name := range order {
+		// A counter's sample is <family>_total, so its TYPE line names the sample (with _total), as
+		// vLLM's prometheus_client does and offloadSeries does for vllm:kv_offload_total_bytes_total;
+		// naming the bare family would make a parser read the _total sample as UNTYPED. A gauge's
+		// sample is the family itself and a clock histogram publishes <family>_count under a <family>
+		// histogram TYPE line, both of which already match the sample a parser sees.
+		typeName := name
+		if kind[name] == "counter" {
+			typeName += "_total"
+		}
+		fmt.Fprintf(b, "# TYPE %s %s\n", typeName, kind[name])
+		for k, e := range ems {
+			for _, f := range e.OffloadTiering {
+				if f.Name != name {
+					continue
+				}
+				for _, s := range f.Samples {
+					fmt.Fprintf(b, "%s{%s} %v\n", s.Name, tieringLabels(k, len(ems), model, s.Labels), s.Value)
+				}
+			}
+		}
+	}
+}
+
+// tieringLabels renders a tiering sample's labels: model_name (and engine for a multi-engine
+// endpoint) first, then the sample's own labels in sorted order, as a Prometheus label set.
+func tieringLabels(engineIdx, engines int, model string, own map[string]string) string {
+	var b strings.Builder
+	if engines != 1 {
+		fmt.Fprintf(&b, "engine=\"%d\",", engineIdx)
+	}
+	fmt.Fprintf(&b, "model_name=%q", model)
+	keys := make([]string, 0, len(own))
+	for k := range own {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		fmt.Fprintf(&b, ",%s=%q", k, own[k])
+	}
+	return b.String()
 }
 
 // publishedSeries are the engine series the simulated model servers expose. A configuration that
@@ -319,6 +392,21 @@ var publishedSeries = []string{
 	"vllm:num_requests_waiting", "vllm:num_requests_running", "vllm:kv_cache_usage_perc",
 	"vllm:num_preemptions_total", "vllm:cache_config_info", "vllm:lora_requests_info",
 	"vllm:kv_offload_config_info", "vllm:kv_offload_total_bytes_total",
+	// The TieringOffloadingManager's own series an engine with a tiering secondary tier exposes
+	// (tieringSeries): counters carry _total, gauges their bare name, the clock histograms their
+	// _count alone. read_time and write_time are not here — they publish no honest value on virtual
+	// time.
+	"vllm:kv_offload_tiering_active_cascade_jobs", "vllm:kv_offload_tiering_active_promotion_jobs",
+	"vllm:kv_offload_tiering_cascade_job_failures_total", "vllm:kv_offload_tiering_chunk_hits_total",
+	"vllm:kv_offload_tiering_chunk_queries_total", "vllm:kv_offload_tiering_deferred_release_chunks",
+	"vllm:kv_offload_tiering_deferred_release_hold_seconds_count",
+	"vllm:kv_offload_tiering_lookup_async_delay_seconds_count",
+	"vllm:kv_offload_tiering_lookup_sync_delay_seconds_count",
+	"vllm:kv_offload_tiering_primary_read_usage_perc", "vllm:kv_offload_tiering_primary_write_usage_perc",
+	"vllm:kv_offload_tiering_promotion_allocation_failures_total",
+	"vllm:kv_offload_tiering_promotion_job_failures_total",
+	"vllm:kv_offload_tiering_promotion_latency_seconds_count",
+	"vllm:kv_offload_tiering_read_bytes_total", "vllm:kv_offload_tiering_write_bytes_total",
 }
 
 func isPublished(series string) bool {

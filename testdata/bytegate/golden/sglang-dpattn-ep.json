@@ -15,8 +15,8 @@
     },
     "registry": {
       "source": "path",
-      "hash": "54cf53537ed7137afff2863d214725619f57598be24c96b2b0fe054368a190bc",
-      "combined_hash": "54cf53537ed7137afff2863d214725619f57598be24c96b2b0fe054368a190bc"
+      "hash": "f2f5daadbf3e47a7add1c80a8940f0d8b5fcbb465b0d5c0db91aaae0c32d05ff",
+      "combined_hash": "f2f5daadbf3e47a7add1c80a8940f0d8b5fcbb465b0d5c0db91aaae0c32d05ff"
     },
     "released_data": false,
     "build": "unreleased"
@@ -1904,9 +1904,13 @@
         "cpu_tier_hit_rate": 0,
         "decode_busy_share": 0.9538814590626408,
         "decode_step_mean_ms": 26.16091606133979,
+        "device_tier_hit_rate": 0,
+        "disk_tier_hit_rate": 0,
         "engine_admissions": 24,
+        "external_unspecified_tier_hit_rate": 0,
         "gateway_queue_delay_mean_ms": 0,
         "gateway_queue_delay_p90_ms": 0,
+        "host_tier_hit_rate": 0,
         "in_flight_requests_max": 22,
         "in_flight_requests_mean": 9.97049670209918,
         "kv_allocation_failures": 0,
@@ -1915,9 +1919,17 @@
         "measured_cancelled_requests": 0,
         "measured_context_overflow_requests": 0,
         "measured_failed_requests": 0,
+        "p2p_tier_hit_rate": 0,
         "preemption_rate": 0,
         "preemptions": 0,
         "prefill_busy_share": 0.043334617194192154,
+        "prompt_tokens_cached_by_source": {
+          "device": 0,
+          "disk": 0,
+          "external_unspecified": 0,
+          "host": 0,
+          "p2p": 0
+        },
         "scheduling_delay_p99_ms": 67.13631,
         "simulated_duration_s": 34.104034,
         "step_interval_mean_ms": 29.916116208766784,

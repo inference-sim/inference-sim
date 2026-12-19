@@ -3,6 +3,8 @@ package sim
 
 import (
 	"math"
+
+	"github.com/inference-sim/inference-sim/substrate/contracts/metrics"
 )
 
 type IntOrFloat64 interface {
@@ -39,11 +41,8 @@ type RequestMetrics struct {
 	// is the same count as NumDecodeTokens.
 	OutputTokens int `json:"output_tokens,omitempty"`
 
-	// CachedLocalTokens and CachedExternalTokens are the prompt tokens the device prefix cache and
-	// the KV offload tier supplied at the request's first admission (its Result row's
-	// cached_local_tokens and cached_external_tokens). Not part of the legacy file.
-	CachedLocalTokens    int `json:"-"`
-	CachedExternalTokens int `json:"-"`
+	// CacheHits is the prompt's first lookup, including the connector's source split.
+	CacheHits metrics.CacheHits `json:"-"`
 
 	// CompletionIndex is this request's 1-based position in the run's completion order,
 	// or 0 for a request that never completed (#1902). Assigned by RequestRows. A consumer that

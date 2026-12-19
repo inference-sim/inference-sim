@@ -68,6 +68,7 @@ so, when it is unset.
 | T2 whether the server answers render calls (`enable_scale_out`) | `run_render.py` | `scenarios/render/` | | `./core/vllm` (`TestRenderGoldensAreVLLMsDecision`) |
 | T4 MultiConnector over NIXL and the OffloadingConnector, both orders | `run_multiconnector.py` | `scenarios/multiconnector/` | `gen_multiconnector_fuzz.py` (seeds 20000+ add sliding-window groups; 40000+ async scheduling) | `./core/connector/multi` (`BLIS_VLLM_MULTI_FUZZ_DIR`) |
 | T5 metrics | `run_metrics.py` | `scenarios/` (tier-2 scenarios) | `gen_fuzz.py` | `./core/metrics` (`BLIS_VLLM_METRICS_FUZZ_DIR`) |
+| T5 tiering metrics (the `TieringOffloadingManager`'s own accumulated `get_stats`, #2621) | `run_tiering_metrics.py` (reuses `run_offloading.py` `run_tiered`) | `scenarios/offloading-tiering/` | | `./core/vllm` (`TestTieringMetricsAgainstVLLM`, `core/vllm/testdata/golden-tiering-metrics`) |
 
 The guards: `check_mocks.py` (every write a runner makes into vLLM is listed in `mocks.json`),
 `check_goldens.py <base> <head>` (a golden's decisions change only in a commit whose
@@ -173,6 +174,12 @@ BLIS_ORACLE_CATALOG=/tmp/models \
   python -I oracle/blocksize/oracle.py <vllm checkout> table | gzip -n -9 > oracle/blocksize/TABLE.tsv.gz   # for reading
   python -I oracle/blocksize/oracle.py <vllm checkout> json | gzip -n -9 > core/vllm/blocksize_table.json.gz
 ```
+
+Without a Linux host, the `oracle-regen` workflow (`.github/workflows/oracle-regen.yml`) records the
+pin's block-size table with `TABLE.tsv`, the as-recorded block-size table (over vLLM v0.33.0,
+`recordedRunsCommit`, described below; an onboarding that adds rows moves it too), the attention-backend
+table and both engines' agreement cases and verdicts on a pushed branch, and uploads them as an
+artifact; `scripts/onboard-regen.sh --linux` dispatches it and unpacks the result.
 
 The default block size is part of the answer: `CacheConfig.DEFAULT_BLOCK_SIZE` is 64 at the pin
 (`vllm/config/cache.py:185`) and 16 at v0.33.0 (`cache.py:71`), and the preferred size starts from it.

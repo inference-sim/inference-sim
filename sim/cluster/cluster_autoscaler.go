@@ -15,7 +15,8 @@ import (
 // replica counts: the two meet only in the pending-placement queue (#741). The model autoscaler
 // asks for a replica, no node has room, the placement waits in the queue; the cluster autoscaler
 // reads the queue, with a read-only view of each pool, and answers with node decisions; a node
-// that becomes Ready retries the queue. It acts only on those published values.
+// that becomes Ready retries the queue, as does a pod's release that frees room (#3100). It acts
+// only on those published values.
 
 // NodeDecision is a request to add or remove a node of a pool. Delta > 0 provisions nodes.
 type NodeDecision struct {
