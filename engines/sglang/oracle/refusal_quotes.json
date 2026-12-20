@@ -79,6 +79,39 @@
         "file": "sglangengine/refusals_test.go",
         "fragments": ["--retraction-policy priority requires --enable-priority-scheduling"]
       }
+    },
+    {
+      "name": "FlashAttention v3 on an unsupported CUDA device or MLA on SM8x",
+      "file": "layers/attention/attention_registry.py",
+      "lines": [292, 302],
+      "source_literals": ["FlashAttention v3 Backend requires SM>=80 and SM<=90. Please use `--attention-backend flashinfer`."],
+      "source_code": ["def create_flashattention_v3_backend(runner):", "major == 8 and (_is_sail or not runner.use_mla_backend)", ") or major == 9,"],
+      "go": {
+        "file": "lower/attention.go",
+        "fragments": ["FlashAttention v3 Backend requires SM>=80 and SM<=90. Please use `--attention-backend flashinfer`."]
+      },
+      "test": {
+        "file": "lower/attention_test.go",
+        "fragments": ["FlashAttention v3 Backend requires SM>=80 and SM<=90. Please use `--attention-backend flashinfer`."]
+      }
+    },
+    {
+      "name": "TRT-LLM MHA on an MLA model",
+      "file": "layers/attention/attention_registry.py",
+      "lines": [340, 343],
+      "source_literals": ["trtllm_mha backend can only be used with non-MLA models."],
+      "source_code": ["def create_trtllm_mha_backend(runner):", "if runner.use_mla_backend:"],
+      "go": {"file": "lower/attention.go", "fragments": ["trtllm_mha backend can only be used with non-MLA models."]},
+      "test": {"file": "lower/attention_test.go", "fragments": ["trtllm_mha backend can only be used with non-MLA models."]}
+    },
+    {
+      "name": "TRT-LLM MLA on a non-MLA model",
+      "file": "layers/attention/attention_registry.py",
+      "lines": [114, 117],
+      "source_literals": ["trtllm_mla backend can only be used with MLA models."],
+      "source_code": ["def create_trtllm_mla_backend(runner):", "if not runner.use_mla_backend:"],
+      "go": {"file": "lower/attention.go", "fragments": ["trtllm_mla backend can only be used with MLA models."]},
+      "test": {"file": "lower/attention_test.go", "fragments": ["trtllm_mla backend can only be used with MLA models."]}
     }
   ]
 }

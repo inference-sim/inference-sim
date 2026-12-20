@@ -217,6 +217,20 @@ var archTable = map[string]archFacts{
 		ctNVFP4NotLowered: "architecture LagunaForCausalLM"},
 }
 
+// modelAttention gives ModelConfig.attention_arch and whether any node holds the engine's KV
+// cache. Compressed KV uses MHA (python/sglang/srt/configs/model_config.py:1632-1645@c4af57ff).
+func modelAttention(g *model.Graph) (arch string, holdsKV bool) {
+	arch = "MHA"
+	compressedKV := archTable[g.Global.Architecture].compressedKV
+	g.EachNode(func(_ string, n model.Node) {
+		holdsKV = holdsKV || n.ReadsEngineKV()
+		if !compressedKV && n.Op == model.OpAttention && (n.AttentionKind == model.AttentionMLA || n.AttentionKind == model.AttentionSparseMLA) {
+			arch = "MLA"
+		}
+	})
+	return arch, holdsKV
+}
+
 // ModelFactsOf is the model as SGLang's resolution reads it, from the catalog graph. The graph
 // states the architecture, the hidden width, the served weight format and its block scale; the
 // rest is the architecture's own (archTable). An architecture, or a weight format, outside what the
@@ -236,7 +250,7 @@ func ModelFactsOf(g *model.Graph) (config.ModelFacts, error) {
 	hidden := g.Global.HiddenSize
 	f := config.ModelFacts{
 		Architecture: cmp.Or(t.translatedTo, arch), ModelType: t.modelType, TextModelType: cmp.Or(t.textModelType, t.modelType),
-		AttentionArch: "MHA", IsDeepseekDSA: t.dsa, DSAIndexKpool: t.dsaIndexKpool,
+		IsDeepseekDSA: t.dsa, DSAIndexKpool: t.dsaIndexKpool,
 		HasAsymmetricKV: t.asymmetricKV, HiddenSize: &hidden,
 	}
 	if t.nestedHidden {
@@ -276,11 +290,7 @@ func ModelFactsOf(g *model.Graph) (config.ModelFacts, error) {
 		}
 		f.VisionNumHiddenLayers, f.VisionHiddenSize = ptr(layers), ptr(hidden)
 	}
-	g.EachNode(func(_ string, n model.Node) {
-		if !t.compressedKV && n.Op == model.OpAttention && (n.AttentionKind == model.AttentionMLA || n.AttentionKind == model.AttentionSparseMLA) {
-			f.AttentionArch = "MLA"
-		}
-	})
+	f.AttentionArch, _ = modelAttention(g)
 	// _deepseek_moe_quant_resolution reads the first expert tensor of a DeepseekV3ForCausalLM
 	// checkpoint's safetensors header when the checkpoint declares no quantization. The lowering has
 	// no header: this fact is read from the graph's weight dtype (an fp8 graph stands for a

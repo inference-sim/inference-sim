@@ -12,9 +12,8 @@ package config
 func (r *resolver) handleAttentionBackendCompatibility() {
 	r.attentionBackendDefault()
 	r.mlaBackendPageConstraints()
-	// The TRTLLM MHA checks (attention_hook.py:202-240) refuse trtllm_mha off SM90, SM100 and SM120, and its
-	// prefill on SM120 with an fp8_e4m3 cache. trtllm_mha is not an accepted input and Resolve resolves it only
-	// on SM100 (defaultAttentionBackend, gptOssOverrides), so no accepted input reaches either refusal.
+	// The platform and cache checks for trtllm_mha (python/sglang/srt/arg_groups/attention_hook.py:202-240@c4af57ff)
+	// are not ported here. The model architecture check runs after resolution in lower.CheckAttentionBackends.
 	r.fa4PageConstraint()
 	// torch_native, flex_attention, Whisper, cutedsl_mla, an fp8_e5m2 cache on fa3, aiter, the
 	// Intel backends and XPU decode context parallelism are not reached by an accepted input.
