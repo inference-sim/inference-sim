@@ -190,7 +190,8 @@ func (p *checkParity) report(t *testing.T, harness string) {
 // The exit status and the document: 0 valid, 1 refused with the full run's message, 2 could not
 // run (as `blis schema validate`), and the warnings the full run logs. Each refusal stage is one
 // case: the scenario's model, the kernel's memory fit, the MegaMoE lowering, the pool-topology gate
-// and a flag value; usage and an unreadable file exit 2.
+// and a flag value. Also compare the input errors a full run raises after its loop.
+// Usage and an unreadable file exit 2.
 func TestRunCheck_ExitStatusAndDocument(t *testing.T) {
 	if testing.Short() {
 		t.Skip("runs the blis binary")
@@ -251,6 +252,37 @@ schedulingProfiles:
   - pluginRef: no-such-plugin-type
   - pluginRef: max-score-picker
 `)
+	const multimodal = `version: "2"
+aggregate_rate: 5
+num_requests: 2
+clients:
+  - id: mm
+    slo_class: batch
+    rate_fraction: 1
+    arrival: {process: poisson}
+    input_distribution: {type: constant, params: {value: 128}}
+    output_distribution: {type: constant, params: {value: 16}}
+    multimodal:
+      text_distribution: {type: %s, params: {value: 128}}
+`
+	variant("bad-sampler", fmt.Sprintf(multimodal, "bogus"))
+	variant("sampler", fmt.Sprintf(multimodal, "constant"))
+	variant("warmup", closedLoopSpecBody("warmup_requests: 5\n"))
+	variant("long-warmup", closedLoopSpecBody(fmt.Sprintf("warmup_requests: %d\n", checkGeneratorRequests)))
+	variant("open-warmup", "version: \"2\"\naggregate_rate: 5\nnum_requests: 4\nwarmup_requests: 4\nclients:\n"+
+		capClient("open", "standard", 1, 128, 16, ""))
+	variant("mixed-warmup", closedLoopSpecBody("aggregate_rate: 5\nwarmup_requests: 30\n")+
+		capClient("multi", "standard", 1, 128, 16, "    reasoning:\n      multi_turn: {max_rounds: 3, think_time_us: 1000}\n"))
+	warmup := filepath.Join(dir, "warmup.yaml")
+	missingResult := filepath.Join(dir, "missing", "result.json")
+	blocked := filepath.Join(dir, "blocked")
+	if err := os.Mkdir(blocked+".csv", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	linked := filepath.Join(dir, "linked")
+	if err := os.Symlink(filepath.Join("missing", "header"), linked+".yaml"); err != nil {
+		t.Fatal(err)
+	}
 	example := []string{"--scenarios", "../examplescenarios", "--scenario", "gpt-oss-120b-h100-fp4-vllm-tp2.yaml"}
 	in := func(name string) []string { return []string{"--scenarios", dir, "--scenario", name + ".yaml"} }
 	with := func(base []string, rest ...string) []string { return append(append([]string{"run"}, base...), rest...) }
@@ -271,6 +303,34 @@ schedulingProfiles:
 			"Simulation failed: autoscaler collector_window_size must be >= 0, got -1", true},
 		{"cluster start-up: the gateway's start", with(in("unknown-router-plugin"), "--num-requests", "2"), 1,
 			"Simulation failed: gateway: llm-d router", true},
+		{"sampler", with(example, "--workload-spec", filepath.Join(dir, "bad-sampler.yaml")), 1, `unknown distribution type "bogus"`, true},
+		{"valid sampler", with(example, "--workload-spec", filepath.Join(dir, "sampler.yaml")), 0, "", true},
+		{"open loop before warmup cap", with(example, "--workload-spec", filepath.Join(dir, "open-warmup.yaml")), 1,
+			"no client states a concurrency", true},
+		{"mixed clients before warmup cap", with(example, "--workload-spec", filepath.Join(dir, "mixed-warmup.yaml")), 1,
+			"concurrency clients and multi-turn clients cannot be mixed", true},
+		{"warmup exceeds cap", with(example, "--workload-spec", warmup, "--num-requests", "4"), 1, "warmup_requests 5: the run is limited to 4", true},
+		{"warmup equals cap", with(example, "--workload-spec", warmup, "--num-requests", "5"), 1, "none is left after the warm-up", true},
+		{"warmup covers cap even with a horizon", with(example, "--workload-spec", warmup, "--num-requests", "5", "--horizon", "1"), 1,
+			"none is left after the warm-up", true},
+		{"warmup leaves one", with(example, "--workload-spec", warmup, "--num-requests", "6"), 0, "", true},
+		{"warmup uses the full run cap", with(example, "--workload-spec", filepath.Join(dir, "long-warmup.yaml"),
+			"--num-requests", strconv.Itoa(checkGeneratorRequests+1)), 0, "", false},
+		{"warmup with horizon only", with(example, "--workload-spec", warmup, "--num-requests", "0", "--horizon", "1000000"), 0, "", true},
+		{"fitness weights", with(example, "--num-requests", "2", "--fitness-weights", "bogus"), 1, "Invalid fitness weights", true},
+		{"fitness metric", with(example, "--num-requests", "2", "--fitness-weights", "bogus:1"), 1, "unknown fitness metric key", true},
+		{"valid weights", with(example, "--num-requests", "2", "--fitness-weights", "throughput:1"), 0, "", true},
+		{"result output", with(example, "--num-requests", "2", "--output", missingResult), 1, "--output " + missingResult, true},
+		{"fitness before result", with(example, "--num-requests", "2", "--fitness-weights", "bogus", "--output", missingResult), 1,
+			"Invalid fitness weights", true},
+		{"trace before result", with(example, "--num-requests", "2", "--trace-output", filepath.Join(dir, "missing", "t"),
+			"--output", missingResult), 1, "Trace export failed: writing trace header", true},
+		{"trace header", with(example, "--num-requests", "2", "--trace-output", filepath.Join(dir, "missing", "t")), 1,
+			"Trace export failed: writing trace header", true},
+		{"trace data before fitness", with(example, "--num-requests", "2", "--trace-output", blocked, "--fitness-weights", "bogus"), 1,
+			"Trace export failed: creating trace data file", true},
+		{"trace link to missing directory", with(example, "--num-requests", "2", "--trace-output", linked), 1,
+			"Trace export failed: writing trace header", true},
 		{"usage: an unknown flag", with(example, "--no-such-flag"), 2, "unknown flag: --no-such-flag", false},
 		{"usage: replications", with(example, "--replications", "5"), 2, "does not take replications", false},
 		{"usage: replications below the interval's minimum", with(example, "--replications", "3"), 2, "does not take replications", false},
@@ -339,6 +399,33 @@ schedulingProfiles:
 	}
 }
 
+func TestRunCheck_LeavesTraceFilesUntouched(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs the blis binary")
+	}
+	dir := t.TempDir()
+	prefix := filepath.Join(dir, "trace")
+	if err := os.WriteFile(prefix+".yaml", []byte("original"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r, err := runCheckLeg(builtBlis(t), []string{"run", "--scenarios", "../examplescenarios",
+		"--scenario", "gpt-oss-120b-h100-fp4-vllm-tp2.yaml", "--num-requests", "2", "--trace-output", prefix,
+		"--output", filepath.Join(dir, "result.json")})
+	if err != nil || r.exit != 0 || !r.doc.Valid {
+		t.Fatalf("check of a writable prefix: %v, exit %d, %s", err, r.exit, r.raw)
+	}
+	if got, err := os.ReadFile(prefix + ".yaml"); err != nil || string(got) != "original" {
+		t.Errorf("check changed the header: %q, %v", got, err)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 || entries[0].Name() != "trace.yaml" {
+		t.Errorf("check should leave only the original header, got %v", entries)
+	}
+}
+
 // warningMessages is the message of each warning line of a stderr, in order.
 var warningLine = regexp.MustCompile(`(?m)^time="[^"]*" level=warning msg=("(?:[^"\\]|\\.)*"|\S*)`)
 
@@ -394,6 +481,10 @@ func TestReplayCheck_Fixtures(t *testing.T) {
 	blis := builtBlis(t)
 	trace := []string{"--trace-header", "../testdata/bytegate/trace/moe-prefix.yaml", "--trace-data", "../testdata/bytegate/trace/moe-prefix.csv"}
 	base := append([]string{"replay", "--scenarios", "../testdata/bytegate/scenarios", "--seed", "21"}, trace...)
+	resultPath := filepath.Join(t.TempDir(), "result.json")
+	if err := os.WriteFile(resultPath, []byte("original"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	// A trace whose recorded router names a plugin type the router does not register: the cluster's
 	// gateway refuses it when the replay starts, before its first event.
 	header, err := os.ReadFile("../testdata/bytegate/trace/moe-prefix.yaml")
@@ -414,7 +505,14 @@ func TestReplayCheck_Fixtures(t *testing.T) {
 		{"refused: the gateway's start", []string{"replay", "--scenarios", "../testdata/bytegate/scenarios", "--seed", "21",
 			"--trace-header", badHeader, "--trace-data", "../testdata/bytegate/trace/moe-prefix.csv",
 			"--scenario", "gpt-oss-120b-h100-fp4-vllm-tp2.yaml", "--num-instances", "2"}, 1},
-		{"valid", append(append([]string{}, base...), "--scenario", "gpt-oss-120b-h100-fp4-vllm-tp2.yaml", "--num-instances", "2"), 0},
+		{"valid", append(append([]string{}, base...), "--scenario", "gpt-oss-120b-h100-fp4-vllm-tp2.yaml",
+			"--num-instances", "2", "--output", resultPath), 0},
+		{"refused: trace output", append(append([]string{}, base...), "--scenario", "gpt-oss-120b-h100-fp4-vllm-tp2.yaml",
+			"--num-instances", "2", "--trace-output", filepath.Join(t.TempDir(), "missing", "t")), 1},
+		{"refused: result output", append(append([]string{}, base...), "--scenario", "gpt-oss-120b-h100-fp4-vllm-tp2.yaml",
+			"--num-instances", "2", "--output", filepath.Join(t.TempDir(), "missing", "result.json")), 1},
+		{"refused: result before trace", append(append([]string{}, base...), "--scenario", "gpt-oss-120b-h100-fp4-vllm-tp2.yaml",
+			"--num-instances", "2", "--output", t.TempDir(), "--trace-output", filepath.Join(t.TempDir(), "missing", "t")), 1},
 		{"refused: the pool topology", append(append([]string{}, base...), "--scenario", "gpt-oss-120b-h100-fp4-vllm-tp2.yaml", "--prefill-instances", "1"), 1},
 		{"could not run: the trace", []string{"replay", "--scenarios", "../testdata/bytegate/scenarios", "--scenario", "gpt-oss-120b-h100-fp4-vllm-tp2.yaml",
 			"--trace-header", filepath.Join(t.TempDir(), "absent.yaml"), "--trace-data", filepath.Join(t.TempDir(), "absent.csv")}, 2},
@@ -426,6 +524,11 @@ func TestReplayCheck_Fixtures(t *testing.T) {
 			}
 			if r.exit != tc.exit || r.doc.Valid != (tc.exit == 0) {
 				t.Fatalf("exit %d valid=%v, want exit %d: %s\n%s", r.exit, r.doc.Valid, tc.exit, r.raw, lastLines(r.stderr, 5))
+			}
+			if tc.exit == 0 {
+				if got, err := os.ReadFile(resultPath); err != nil || string(got) != "original" {
+					t.Fatalf("check changed the Result file: %q, %v", got, err)
+				}
 			}
 			full := exec.Command(blis, tc.args...)
 			var out, errBuf bytes.Buffer

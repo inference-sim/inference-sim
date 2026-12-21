@@ -929,6 +929,11 @@ func inferenceCommand(cmd *cobra.Command, command string, evaluate func(*inferen
 		}
 		requestSource = vocabStream{lazy, kernelDeploymentVocab}
 	}
+	// Let the workload reject an invalid spec first. Even if a horizon ends the
+	// run sooner, a warm-up covering the full request cap leaves nothing to measure.
+	if maxRequests > 0 && int64(runProto.warmupRequests) >= maxRequests {
+		logrus.Fatalf("warmup_requests %d: the run is limited to %d requests, so none is left after the warm-up", runProto.warmupRequests, maxRequests)
+	}
 	recordWorkloadInputs(cmd, spec, maxRequests, presetUsed)
 	wl := &workload.GeneratedWorkload{Sessions: sessions, FollowUpBudget: followUpBudget}
 	// Apply the timeout to the session blueprints, which expansion inside the generator may
