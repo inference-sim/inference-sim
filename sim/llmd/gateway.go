@@ -29,6 +29,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"math/bits"
 	"net"
 	"slices"
 	"sort"
@@ -64,9 +65,10 @@ type Options struct {
 	Adapters []string
 	// PodLabels returns the labels of an instance's pod.
 	PodLabels func(id cluster.InstanceID, role cluster.PoolRole) map[string]string
-	// GatewayLatencyUs is the time from a request's arrival to the router's first look at it:
-	// the network and proxy hops before the Endpoint Picker.
+	// GatewayLatencyUs is the fixed delay before the Endpoint Picker sees a request.
 	GatewayLatencyUs int64
+	// GatewayLatencyPer1KTokensUs adds microseconds per 1,000 prompt tokens to that delay.
+	GatewayLatencyPer1KTokensUs int64
 	// ScrapeJitter bounds the seeded phase offset of each endpoint's metrics collection.
 	ScrapeJitter time.Duration
 	// KVEventDelayUs is the time from an engine publishing its KV events (at the end of a step)
@@ -555,12 +557,45 @@ func (g *Gateway) sortedFlights() []string {
 // LiveCoroutines returns the number of router coroutines that have not finished.
 func (g *Gateway) LiveCoroutines() int { return g.rt.co.Live() }
 
+// routerArrival rounds the whole gateway delay once to the nearest microsecond.
+// A positive trip takes at least one tick. Keep the full product until division
+// so even a large rate that fits after scaling gives the right timestamp.
+func (o *Options) routerArrival(now, tokens int64) (int64, bool) {
+	fixed, rate := o.GatewayLatencyUs, o.GatewayLatencyPer1KTokensUs
+	if fixed < 0 || rate < 0 || fixed > math.MaxInt64-now {
+		return 0, false
+	}
+	at := now + fixed
+	if rate == 0 || tokens == 0 {
+		return at, true
+	}
+	hi, lo := bits.Mul64(uint64(tokens), uint64(rate))
+	if hi >= 500 { // product >= 1,000 * 2^63, so even the quotient overflows int64
+		return 0, false
+	}
+	us, remainder := bits.Div64(hi, lo, 1000)
+	if remainder >= 500 || (fixed == 0 && us == 0) {
+		us++
+	}
+	if us > uint64(math.MaxInt64-at) {
+		return 0, false
+	}
+	return at + int64(us), true
+}
+
 // OnArrival implements cluster.Gateway: the router sees the request after the gateway latency.
 func (g *Gateway) OnArrival(req *sim.Request) {
+	at, ok := g.opts.routerArrival(g.host.Now(), req.InputLen())
+	if !ok {
+		g.host.Abort(fmt.Errorf("request %s at %d µs: gateway_latency_us=%d and gateway_latency_per_1k_tokens_us=%d "+
+			"for %d prompt tokens must give a non-negative delay that fits the simulation clock",
+			req.ID, g.host.Now(), g.opts.GatewayLatencyUs, g.opts.GatewayLatencyPer1KTokensUs, req.InputLen()))
+		return
+	}
 	g.pending++
 	f := &flight{req: req, held: true, stream: req.Streaming}
 	g.flights[req.ID] = f
-	g.host.Schedule(g.host.Now()+g.opts.GatewayLatencyUs, PriorityRequest, false, func() { g.handleRequest(f) })
+	g.host.Schedule(at, PriorityRequest, false, func() { g.handleRequest(f) })
 	if req.Deadline > 0 {
 		// The client gives up at its deadline. While the router still holds the request (flow
 		// control), that cancels the request's context, as a client disconnect does; once it is
