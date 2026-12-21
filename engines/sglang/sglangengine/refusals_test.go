@@ -86,6 +86,7 @@ func isRefusal(err error) bool {
 // enforce the builder's refusal (python/sglang/srt/layers/attention/attention_registry.py:114-117@c4af57ff).
 func TestAttentionBackendRefusalFromOpenedPool(t *testing.T) {
 	h := newHost()
+	h.oracleCase = "mixtral-b200-tp2" // A Blackwell GPU passes the earlier ServerArgs platform check.
 	s := specOf(t, "model_path: m\nattention_backend: trtllm_mla\n")
 	_, buildErr := FactoryFor(h).New(s)
 	_, memoryErr := MemoryOf(h, s)

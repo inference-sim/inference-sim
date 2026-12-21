@@ -81,6 +81,70 @@
       }
     },
     {
+      "name": "TRT-LLM MLA platform and KV cache dtype",
+      "file": "arg_groups/overrides.py",
+      "lines": [1462, 1476],
+      "source_literals": [
+        "TRTLLM MLA backend is only supported on Blackwell GPUs (SM100/SM12x). Please use a different backend.",
+        "TensorRT-LLM MLA backend only supports kv-cache-dtype of fp8_e4m3, bf16, or auto."
+      ],
+      "source_code": [
+        "def _mla_kv_cache_dtype_checks(view: Any)",
+        "view.attention_backend == \"trtllm_mla\"",
+        "or view.decode_attention_backend == \"trtllm_mla\"",
+        "if not get_platform().is_blackwell:",
+        "if view.kv_cache_dtype not in [\"fp8_e4m3\", \"bf16\", \"auto\"]:"
+      ],
+      "go": {
+        "file": "config/attention.go",
+        "fragments": [
+          "TRTLLM MLA backend is only supported on Blackwell GPUs (SM100/SM12x). Please use a different backend.",
+          "TensorRT-LLM MLA backend only supports kv-cache-dtype of fp8_e4m3, bf16, or auto."
+        ]
+      },
+      "test": {
+        "file": "config/attention_test.go",
+        "fragments": [
+          "TRTLLM MLA backend is only supported on Blackwell GPUs (SM100/SM12x). Please use a different backend.",
+          "TensorRT-LLM MLA backend only supports kv-cache-dtype of fp8_e4m3, bf16, or auto."
+        ]
+      }
+    },
+    {
+      "name": "TRT-LLM MHA prefill and decode platform checks",
+      "file": "arg_groups/attention_hook.py",
+      "lines": [203, 232],
+      "source_literals": [
+        "TRTLLM MHA backend for prefill requires Hopper (SM90), Blackwell (SM100), or SM120 GPUs. Please use a different prefill backend.",
+        "TRTLLM FMHAv2 prefill on SM120 does not support fp8_e4m3 KV cache or skip-softmax.",
+        "TRTLLM MHA backend for decode is only supported on Hopper (SM90), Blackwell (SM100) and (SM120) GPUs. Please use a different decode backend."
+      ],
+      "source_code": [
+        "prefill_backend, decode_backend = attention_backends_of(resolved_view(server_args))",
+        "if prefill_backend == \"trtllm_mha\" and not (",
+        "get_platform().is_sm90 or get_platform().is_sm100 or get_platform().is_sm120",
+        "and get_platform().is_sm120",
+        "cfg.kv_cache_dtype == \"fp8_e4m3\"",
+        "if decode_backend == \"trtllm_mha\" and not ("
+      ],
+      "go": {
+        "file": "config/attention.go",
+        "fragments": [
+          "TRTLLM MHA backend for prefill requires Hopper (SM90), Blackwell (SM100), or SM120 GPUs. Please use a different prefill backend.",
+          "TRTLLM FMHAv2 prefill on SM120 does not support fp8_e4m3 KV cache or skip-softmax.",
+          "TRTLLM MHA backend for decode is only supported on Hopper (SM90), Blackwell (SM100) and (SM120) GPUs. Please use a different decode backend."
+        ]
+      },
+      "test": {
+        "file": "config/attention_test.go",
+        "fragments": [
+          "TRTLLM MHA backend for prefill requires Hopper (SM90), Blackwell (SM100), or SM120 GPUs. Please use a different prefill backend.",
+          "TRTLLM FMHAv2 prefill on SM120 does not support fp8_e4m3 KV cache or skip-softmax.",
+          "TRTLLM MHA backend for decode is only supported on Hopper (SM90), Blackwell (SM100) and (SM120) GPUs. Please use a different decode backend."
+        ]
+      }
+    },
+    {
       "name": "FlashAttention v3 on an unsupported CUDA device or MLA on SM8x",
       "file": "layers/attention/attention_registry.py",
       "lines": [292, 302],

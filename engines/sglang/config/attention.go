@@ -6,20 +6,21 @@
 
 package config
 
-// handleAttentionBackendCompatibility is handle_attention_backend_compatibility
-// (attention_hook.py:110-278) on CUDA: the default backend, then the page sizes the chosen
-// backends require.
+// handleAttentionBackendCompatibility follows the CUDA steps for the accepted backends in
+// python/sglang/srt/arg_groups/attention_hook.py:113-246@c4af57ff.
 func (r *resolver) handleAttentionBackendCompatibility() {
 	r.attentionBackendDefault()
 	r.mlaBackendPageConstraints()
-	// The platform and cache checks for trtllm_mha (python/sglang/srt/arg_groups/attention_hook.py:202-240@c4af57ff)
-	// are not ported here. The model architecture check runs after resolution in lower.CheckAttentionBackends.
+	r.mlaKVCacheDtypeChecks()
+	r.checkTRTLLMMHA()
+	// python/sglang/srt/arg_groups/overrides.py:1521-1528@c4af57ff.
+	if is(r.cfg.AttentionBackend, "fa3") && r.cfg.KvCacheDtype == "fp8_e5m2" {
+		r.declare("_attention_backend_fa3_fp8_fallback", "attention_backend", "triton")
+	}
 	r.fa4PageConstraint()
-	// torch_native, flex_attention, Whisper, cutedsl_mla, an fp8_e5m2 cache on fa3, aiter, the
-	// Intel backends and XPU decode context parallelism are not reached by an accepted input.
 }
 
-// attentionBackends is attention_backends_of (model_override_base.py:138-152): the prefill and
+// attentionBackends is attention_backends_of (model_override_base.py:154-168@c4af57ff): the prefill and
 // decode backends, each falling back to attention_backend.
 func (r *resolver) attentionBackends() (prefill, decode *string) {
 	prefill, decode = r.cfg.PrefillAttentionBackend, r.cfg.DecodeAttentionBackend
@@ -32,7 +33,7 @@ func (r *resolver) attentionBackends() (prefill, decode *string) {
 	return prefill, decode
 }
 
-// attentionBackendDefault is _attention_backend_default (overrides.py:1126-1140).
+// attentionBackendDefault is _attention_backend_default (overrides.py:1385-1398@c4af57ff).
 func (r *resolver) attentionBackendDefault() {
 	const src = "_attention_backend_default"
 	p, d := r.cfg.PrefillAttentionBackend, r.cfg.DecodeAttentionBackend
@@ -51,7 +52,7 @@ func (r *resolver) noSpecOrTopkOne() bool {
 	return k == nil || (*k == 1 && (r.cfg.PageSize == nil || *r.cfg.PageSize == 1))
 }
 
-// defaultAttentionBackend is get_default_attn_backend (model_override_base.py:277-351) on CUDA.
+// defaultAttentionBackend is get_default_attn_backend (model_override_base.py:304-378@c4af57ff) on CUDA.
 func (r *resolver) defaultAttentionBackend() string {
 	if !r.model.useMLA() {
 		switch {
@@ -80,7 +81,7 @@ func (r *resolver) defaultAttentionBackend() string {
 	return "triton"
 }
 
-// mlaBackendPageConstraints is _mla_backend_page_constraints (overrides.py:1143-1200): each
+// mlaBackendPageConstraints is _mla_backend_page_constraints (overrides.py:1402-1458@c4af57ff): each
 // backend's page sizes, the adjustments chained on one value.
 func (r *resolver) mlaBackendPageConstraints() {
 	page := r.cfg.PageSize
@@ -117,7 +118,45 @@ func (r *resolver) mlaBackendPageConstraints() {
 	}
 }
 
-// fa4PageConstraint is _fa4_page_constraint (overrides.py:1273-1297) for the accepted
+// _mla_kv_cache_dtype_checks reads the base and decode fields, even with a prefill override
+// (python/sglang/srt/arg_groups/overrides.py:1462-1476@c4af57ff).
+func (r *resolver) mlaKVCacheDtypeChecks() {
+	if !is(r.cfg.AttentionBackend, "trtllm_mla") && !is(r.cfg.DecodeAttentionBackend, "trtllm_mla") {
+		return
+	}
+	const site = "overrides.py:_mla_kv_cache_dtype_checks"
+	// is_blackwell (python/sglang/srt/runtime_context.py:1867@c4af57ff,
+	// python/sglang/srt/utils/device.py:292-295@c4af57ff) includes SM11x.
+	if major := r.chip.Capability[0]; major < 10 || major > 12 {
+		r.raise(site, "TRTLLM MLA backend is only supported on Blackwell GPUs (SM100/SM12x). Please use a different backend.")
+	}
+	switch r.cfg.KvCacheDtype {
+	case "fp8_e4m3", "bf16", "auto":
+	default:
+		r.raise(site, "TensorRT-LLM MLA backend only supports kv-cache-dtype of fp8_e4m3, bf16, or auto.")
+	}
+}
+
+// python/sglang/srt/arg_groups/attention_hook.py:203-242@c4af57ff checks effective prefill
+// before decode. The accepted inputs have skip-softmax off and no prefill context parallelism.
+func (r *resolver) checkTRTLLMMHA() {
+	const site = "attention_hook.py:handle_attention_backend_compatibility"
+	prefill, decode := r.attentionBackends()
+	supported := r.chip.isSM90() || r.chip.isSM100() || r.chip.isSM120()
+	if is(prefill, "trtllm_mha") {
+		if !supported {
+			r.raise(site, "TRTLLM MHA backend for prefill requires Hopper (SM90), Blackwell (SM100), or SM120 GPUs. Please use a different prefill backend.")
+		}
+		if r.chip.isSM120() && r.cfg.KvCacheDtype == "fp8_e4m3" {
+			r.raise(site, "TRTLLM FMHAv2 prefill on SM120 does not support fp8_e4m3 KV cache or skip-softmax.")
+		}
+	}
+	if is(decode, "trtllm_mha") && !supported {
+		r.raise(site, "TRTLLM MHA backend for decode is only supported on Hopper (SM90), Blackwell (SM100) and (SM120) GPUs. Please use a different decode backend.")
+	}
+}
+
+// fa4PageConstraint is _fa4_page_constraint (overrides.py:1532-1555@c4af57ff) for the accepted
 // architectures, none of which is DiffusionGemma.
 func (r *resolver) fa4PageConstraint() {
 	a, d, p := r.cfg.AttentionBackend, r.cfg.DecodeAttentionBackend, r.cfg.PrefillAttentionBackend

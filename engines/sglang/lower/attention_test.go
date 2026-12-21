@@ -57,6 +57,22 @@ func TestAttentionBackendBuildAfterResolution(t *testing.T) {
 	}
 }
 
+// python/sglang/srt/arg_groups/overrides.py:1521-1528@c4af57ff replaces FA3 before the builder runs.
+func TestAttentionBackendFA3FallbackBeforeBuild(t *testing.T) {
+	in := PoolInput{Deployment: pool(t, 2, "attention_backend: fa3\nkv_cache_dtype: fp8_e5m2\n"),
+		Model: catalogGraph(t, "mixtral-8x7b-v0.1"), Chip: bareChip("b200", "10.0")}
+	res, err := Resolve(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b := res.Args.AttentionBackend; b == nil || *b != "triton" {
+		t.Fatal("FA3 with fp8_e5m2 must resolve to triton")
+	}
+	if _, err := Pool(in); err != nil {
+		t.Fatalf("the FA3 builder must not run after fallback: %v", err)
+	}
+}
+
 // python/sglang/srt/model_executor/model_runner_components/attention_backend_setup.py:216-230@c4af57ff
 // builds decode first. Only the effective backends are built.
 func TestAttentionBackendBuildOrder(t *testing.T) {
