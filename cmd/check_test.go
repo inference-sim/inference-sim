@@ -245,6 +245,14 @@ pools:
 	if !found {
 		t.Fatal("B60 example is missing pools")
 	}
+	extendedB60 := strings.NewReplacer(
+		"block_size: 64", "block_size: 32",
+		"max_num_batched_tokens: 2048", "max_num_batched_tokens: 4096",
+		"max_num_seqs: 16", "max_num_seqs: 32",
+		"max_model_len: 9216", "max_model_len: 12288",
+	).Replace(string(b60Doc))
+	variant("b60-extended", extendedB60)
+	variant("b60-insufficient-kv", strings.Replace(extendedB60, "kv_cache_memory_bytes: 2146959360", "kv_cache_memory_bytes: 67108864", 1))
 	variant("b60-pd", strings.Replace(header, "gpus_per_node: 1", "gpus_per_node: 2\n  fabric: ib-800g", 1)+
 		"\npd_transfer: {connector: NixlConnector}\npools:\n"+
 		strings.Replace(pool, "role: colocated", "role: prefill\n    gpu_placements: [{node: 0, gpu: 0}]", 1)+
@@ -274,6 +282,8 @@ schedulingProfiles:
 		fullRuns bool   // the full run refuses with the same message
 	}{
 		{"valid", with(example, "--num-requests", "2"), 0, "", true},
+		{"B60 extended KV block, batch and context", with(in("b60-extended"), "--num-requests", "2"), 0, "", true},
+		{"B60 extended context needs enough KV capacity", with(in("b60-insufficient-kv")), 1, "max seq len (12288)", true},
 		{"B60 refuses P/D", with(in("b60-pd"), "--num-instances", "2", "--prefill-instances", "1", "--decode-instances", "1"), 1, "P/D disaggregation is not supported", true},
 		{"adopt: the scenario's model", with(in("unknown-model")), 1, `model "no-such-model" is not in the data in use`, true},
 		{"kernel: the memory fit", with(in("does-not-fit")), 1, "does not fit", true},
@@ -345,7 +355,7 @@ schedulingProfiles:
 					}
 				}
 			}
-			if skipped == 0 {
+			if tc.name == "valid" && skipped == 0 {
 				t.Error("non-vacuity: the scenario's run logs no skipped rule")
 			}
 		})

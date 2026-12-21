@@ -28,9 +28,17 @@ the file, so `blis run` needs no `--speculative-*` flag.
 
 Each file's header records where its deployment came from.
 
-B60 supports aggregated vLLM Dense BF16 GQA deployments with TP1/2/4 and 64-token KV blocks.
-Set `kv_cache_memory_bytes` to the observed per-device budget; BLIS does not infer it from
-unmodeled XPU runtime residency. TP2 uses the four-rank XCCL calibration as an approximation.
+B60 supports aggregated vLLM Dense BF16 GQA deployments with TP1/2/4, including decoders
+with multiple layer kinds that use the supported primitives. vLLM's `block_size` sets tokens
+per KV block (default 64); the per-device `kv_cache_memory_bytes` budget and bytes per block
+determine the number of blocks. Set the budget to the observed value: BLIS does not infer it
+from unmodeled XPU runtime residency.
+
+The 64-token blocks, up to 16 requests and 2048 tokens per step, and up to 9216 context tokens
+describe the original B60 calibration settings, not simulator limits. Other settings remain
+subject to normal vLLM startup and KV capacity checks; native backend compatibility and
+prediction accuracy outside the validated settings are not established. TP2 uses the four-rank
+XCCL calibration as an approximation.
 P/D disaggregation and KV offload are not supported on B60.
 
 ### Workload shapes

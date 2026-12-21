@@ -1,6 +1,7 @@
 package latencykernel
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -46,6 +47,31 @@ func TestB60CatalogPricingAndOffloadRefusal(t *testing.T) {
 	in.Deployment = &dep
 	if _, err := New(in); err == nil || !strings.Contains(err.Error(), "offload") {
 		t.Fatalf("got %v, want the XPU offload refusal", err)
+	}
+}
+
+func TestB60PricesMultipleDenseLayerKinds(t *testing.T) {
+	d, err := load.Embedded()
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := b60PricingFixture(t, d)
+	graph := *in.Model
+	extra := graph.LayerKinds[0]
+	extra.ID = "dense_tail"
+	graph.LayerKinds = append(slices.Clone(graph.LayerKinds), extra)
+	graph.Stack.Repeat--
+	graph.Stack.Epilogue = []string{extra.ID}
+	in.Model = &graph
+	in.Lowered.Plan.Sharding = nil
+	in = completeRuns(in)
+	k, err := New(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := k.StepTime(kernel.Batch{Reqs: []kernel.ReqShape{{Scheduled: 512, PromptLen: 512}}, DecodeThreshold: 1})
+	if e.Overlap <= 0 || e.NoOverlap < e.Overlap {
+		t.Fatalf("invalid multi-kind B60 prefill price: %+v", e)
 	}
 }
 

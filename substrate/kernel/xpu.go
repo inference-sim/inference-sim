@@ -30,7 +30,7 @@ func xpuPreflight(in Inputs) error {
 		in.Deployment.StatesOffload() {
 		return fmt.Errorf("XPU pricing requires B60, TP 1/2/4, PP=DP=1, no expert or context parallelism, offload or draft")
 	}
-	if in.Model.Global.WeightDType != model.DTypeBF16 || len(in.Model.LayerKinds) != 1 ||
+	if in.Model.Global.WeightDType != model.DTypeBF16 ||
 		in.Model.Speculator != nil || in.Model.Encoder != nil {
 		return fmt.Errorf("XPU pricing requires a dense BF16 decoder without a speculator or encoder")
 	}
@@ -39,6 +39,10 @@ func xpuPreflight(in Inputs) error {
 	}
 	var unsupported string
 	in.Model.EachNode(func(at string, n model.Node) {
+		if n.WeightDType != "" && n.WeightDType != model.DTypeBF16 {
+			unsupported = at
+			return
+		}
 		switch n.Op {
 		case model.OpGEMM, model.OpGather, model.OpElementwise, model.OpAllReduce:
 		case model.OpAttention:
@@ -53,12 +57,13 @@ func xpuPreflight(in Inputs) error {
 		return fmt.Errorf("XPU pricing has no primitive qualification for %s", unsupported)
 	}
 	if low.Graphs.Decode != plan.LaunchEager || low.Graphs.Other != plan.LaunchEager ||
-		low.PageTokens != 64 || low.Cache.ElementBytes != 2 || low.WeightFormat != "bf16" ||
-		low.Batch.Requests < 1 || low.Batch.Requests > 16 || low.Batch.Tokens < 1 || low.Batch.Tokens > 2048 ||
-		low.MaxContext < 1 || low.MaxContext > 9216 ||
+		low.Cache.ElementBytes != 2 || low.WeightFormat != "bf16" ||
 		(low.InFlight != 1 && low.InFlight != 2) ||
 		low.Microbatch || low.Drafts.Enabled() {
-		return fmt.Errorf("XPU pricing requires explicit eager BF16, page64, requests<=16, tokens<=2048, context<=9216, in-flight 1/2")
+		return fmt.Errorf("XPU pricing requires eager BF16 with in-flight 1/2, no microbatching or drafts")
+	}
+	if low.PageTokens <= 0 || low.Batch.Requests <= 0 || low.Batch.Tokens <= 0 || low.MaxContext <= 0 {
+		return fmt.Errorf("XPU pricing requires positive KV page size, batch limits and context length")
 	}
 	return nil
 }
