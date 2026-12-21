@@ -457,6 +457,9 @@
           },
           "type": "array"
         },
+        "gateway_latency_per_1k_tokens_us": {
+          "type": "integer"
+        },
         "gateway_latency_us": {
           "type": "integer"
         },

@@ -70,10 +70,14 @@ var ErrNoCapacity = errors.New("no capacity")
 // reads the queue to decide how many nodes to add.
 type PendingPlacement struct {
 	ModelID string
+	// A startup pod still waiting for a pool has an empty GPU type and retains its requested TP.
 	Variant VariantSpec
+	// GPUs is the pod's full GPU footprint, which can exceed its TP degree.
+	GPUs int
 	// RequestedAt is the simulation time (microseconds) the placement was first requested.
 	RequestedAt int64
-	// Role is the P/D pool the pod joins once placed; 0 for a pod of no P/D pool.
+	// Role is the P/D pool a runtime pod waits to join. It is zero outside P/D
+	// and for startup pods, whose ranks are already assigned.
 	Role PoolRole
 }
 
@@ -81,7 +85,10 @@ type PendingPlacement struct {
 func (pm *PlacementManager) Pending() []PendingPlacement {
 	out := make([]PendingPlacement, len(pm.pendingInsts))
 	for i, p := range pm.pendingInsts {
-		out[i] = PendingPlacement{ModelID: p.model, Variant: NewVariantSpec(p.gpuType, p.tpDegree), RequestedAt: p.requestedAt, Role: p.role}
+		out[i] = PendingPlacement{
+			ModelID: p.model, Variant: placementVariant(p.gpuType, p.tpDegree),
+			GPUs: p.gpus, RequestedAt: p.requestedAt, Role: p.role,
+		}
 	}
 	return out
 }

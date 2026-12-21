@@ -26,6 +26,16 @@ func saveOutput(m *Metrics, instanceID string, _ int64, _ int64, path string) er
 	return os.WriteFile(path, data, 0o644)
 }
 
+func TestRecordScheduled_KeepsFirstSchedulingDelay(t *testing.T) {
+	m := NewMetrics()
+	req := &Request{ID: "r", ArrivalTime: 10}
+	m.RecordScheduled(req, 25, PrefixLookup{})
+	m.RecordScheduled(req, 60, PrefixLookup{})
+	if got := m.RequestSchedulingDelays[req.ID]; got != 15 {
+		t.Errorf("scheduling delay = %d, want 15", got)
+	}
+}
+
 // TestSaveResults_InstanceID_InJSON verifies BC-8: JSON output includes instance_id field.
 //
 // Given: A Metrics struct with completed requests
